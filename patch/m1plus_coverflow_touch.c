@@ -20,7 +20,8 @@ static int covers_touched(void *ctx, void *e) {
         return 0;
     if (far < ART_SIZE / 2) /* the centre cover */
         return pick((void *)(long)I(cf.slide, SLIDE_INDEX), 0);
-    int k = !depth || far < CF_X1 + CF_XS / 2 ? 1 : 2 + (far - CF_X1 - CF_XS / 2) / CF_XS;
+    int xs = cfs.xs > 0 ? cfs.xs : 1; /* the theme's shelf (1.8.1): zs 0 stacks them, xs still spaces them */
+    int k = !depth || far < cfs.x1 + xs / 2 ? 1 : 2 + (far - cfs.x1 - xs / 2) / xs;
     slide_step(cf.slide, d < 0 ? -k : k, bounded);
     return 0;
 }

@@ -841,11 +841,6 @@ static inline int arc_out(int r, int y) {
 #define CF_VIEW_H 260
 #define CF_CX 160
 #define CF_TOP 16
-#define CF_EYE 300
-#define CF_X1 100
-#define CF_XS 40
-#define CF_Z1 80
-#define CF_ZS 18
 #define CF_BRIGHT1 192
 #define CF_BRIGHT2 128
 #define CF_REFLECT 24
@@ -1018,6 +1013,15 @@ extern unsigned char m1_return_latch;
 /* Classic's swipe up from Quick Settings' slider (quick_swipe, classic_pages() only): Classic is unported */
 #define QS_SWIPE_STOCK M1_UNPORTED
 #define QS_SWIPE_Y M1_UNPORTED
+/* 1.8.1: upstream's tunables, as offsets.inc's */
+#define DARK_TURN_MS 500
+#define QS_HOLD_MS 1000
+#define VOL_PCT_PX 20 /* Classic's volume percentage: Classic is unported */
+#define REC_YEAR REC_CUE_END /* a Year ranking row's year (coverflow.c), matched, never played */
+/* 1.8.1: Shut Down?'s touch held below stock's pull band (on_wm_tsmove_fun's): V2.1's band not pinned */
+#define QS_PULL_Y M1_UNPORTED
+/* 1.8.1: dialog_modal's queued close (system.c dialog_close): DIALOG_CLOSE is unported */
+#define IDLE_CTX M1_UNPORTED
 #define STREAM_BG M1_UNPORTED
 #define GLIDE_MS 300 /* a remembered row's recall glide */
 #define HOME_SLIDE_MS 200 /* Cover Flow's and the carousel's wheel step */
