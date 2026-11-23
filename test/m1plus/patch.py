@@ -1180,13 +1180,15 @@ for name in ['playing_page','volume_dialog','saverscreen_page','usbmode_page','u
     m=Machine(); m.page(name); assert m.call()==0 and not m.moved(); passed()
 # A volume dialog in front that is not yet the window manager's key target (its open event comes on the pass's idle): the
 # tick would pass it and open another dialog over it (#303). The filter steps the volume and the dialog's slider and stops
-# the key, at the limit too; dark as lit.
-for lit in (1,0):
-    m=Machine(); m.mock('device_set_volume','write_int_config'); slider=m.node('slider','slider_vol')
-    m.top=m.node('dialog','volume_dialog',[slider])
-    for name,v in (('g_backlight_status',lit),('g_volume',30),('g_maxvolume',31)): m.byte(syms[name],v)
-    assert [m.call(O['KEY_NEXT']) for _ in range(3)]==[11]*3 and m.u.mem_read(syms['g_volume'],1)[0]==31 and m.nodes[slider]['value']==31
-    assert m.call(O['KEY_PREV'])==11 and m.u.mem_read(syms['g_volume'],1)[0]==30 and m.nodes[slider]['value']==30; passed()
+# the key, at the limit too; dark as lit. M1 Plus: the knob is V2.1's own volume keys, which its dialog takes (VOL_DARK).
+if not is_m1plus:
+    for lit in (1,0):
+        m=Machine(); m.mock('device_set_volume','write_int_config'); slider=m.node('slider','slider_vol')
+        m.top=m.node('dialog','volume_dialog',[slider])
+        for name,v in (('g_backlight_status',lit),('g_volume',30),('g_maxvolume',31)): m.byte(syms[name],v)
+        assert [m.call(O['KEY_NEXT']) for _ in range(3)]==[11]*3 and m.u.mem_read(syms['g_volume'],1)[0]==31 and m.nodes[slider]['value']==31
+        assert m.call(O['KEY_PREV'])==11 and m.u.mem_read(syms['g_volume'],1)[0]==30 and m.nodes[slider]['value']==30; passed()
+else: not_ported("A wheel tick steps a volume dialog that isn't the key target yet (#303; the M1's knob is V2.1's volume keys)")
 GATES=[('g_backlight_status',0),('g_lockscreen_pageflag',1),('g_testmode_flag',1),
        ('g_guideflag',1),('g_poweroff_state',2),('g_usblink_status',2)]
 for flag,value in GATES:
@@ -4359,12 +4361,14 @@ if not is_m1plus:
 # Now Playing More's Artist info (stock's 0x5398fc, build.py MORE_ARTIST_CLOSE, #303) closes the artist page and the
 # album page the song was played from before it opens the artist's: stock asked for both by name and closed them by
 # their asset paths, which no window is named, so a second artist page shared the first's record and each close freed it.
-m=LookupMachine(['home_page','localclass_page','artistinfo_page','albuminfo_page','playing_page','playermore_page'],lookup=False)
-m.byte(syms['g_play_id3_info']+0x504,1); m.word(O['MCL_POS'],1)  # the playing track names an artist
-assert m.call(address=0x5398fc,args=(m.top,m.event,0,0),gap=0)==0
-assert m.closed==['playermore_page','artistinfo_page','albuminfo_page'] and m.backs==0
-assert m.opened==[('localmusic/artistinfo_page',0xf001,m.items(m.get(syms['mcl_pdeqplaylist']))[1])]
-assert m.u.mem_read(syms['g_songerinfo_flag'],1)==b'\1'; passed()
+if not is_m1plus:  # M1 Plus: V2.1 has no artistinfo_page (M1PLUS_PORTS MORE_ARTIST_CLOSE)
+    m=LookupMachine(['home_page','localclass_page','artistinfo_page','albuminfo_page','playing_page','playermore_page'],lookup=False)
+    m.byte(syms['g_play_id3_info']+0x504,1); m.word(O['MCL_POS'],1)  # the playing track names an artist
+    assert m.call(address=0x5398fc,args=(m.top,m.event,0,0),gap=0)==0
+    assert m.closed==['playermore_page','artistinfo_page','albuminfo_page'] and m.backs==0
+    assert m.opened==[('localmusic/artistinfo_page',0xf001,m.items(m.get(syms['mcl_pdeqplaylist']))[1])]
+    assert m.u.mem_read(syms['g_songerinfo_flag'],1)==b'\1'; passed()
+else: not_ported("Now Playing More's Artist info closes the pages it replaces (MORE_ARTIST_CLOSE; V2.1 has no artistinfo_page)")
 
 # Folder view's row click (ringnav_folder_click over stock's 0x532414): a video file goes to books_video,
 # as Library's Videos row plays it, and stock never queues it as a song; a song row, a video books_video
@@ -4980,67 +4984,67 @@ if not is_m1plus:
     assert (m.get(info+O['W_X']),m.get(info+O['W_W']),m.get(more+O['W_X']),m.get(more+O['W_W']))==(20,289,321,50)
     assert signed(m.get(title+O['W_Y']))==-1 and m.get(second+O['W_Y'])==28; passed()
 
-# Each playlist row's art (playlist_art.c), under Row Art alone (Classic's): stock's 52 px image takes the playlist's
-# small art by name once its file is made, stock's placeholder till then. The songs are read once a rebuild; a build
-# finished asks again for its playlist's rows alone (an ask can queue a failed one anew); the page closed stops the
-# builds and the rows hear no more.
-PL_ART=lambda cd: f'file:///mnt/mmc/.coverflow/pl_{cd}_0000abcd_s.jpg'
-def pl_art_lists(m,n):  # List i at cd_num 10+i, as ClassicPlaylistMachine.lists
-    records=[m.song(f'List {i}') for i in range(n)]
-    for i,r in enumerate(records): m.word(r+O['REC_TITLE'],m.string(f'List {i}')); m.word(r+O['REC_DISC'],10+i)
-    m.word(syms['p_deque_playlist'],m.deque(records))
-def pl_art_of(m,button): return next(k for k in m.nodes[button]['children'] if m.nodes[k]['type']=='image' and not (m.nodes[k].get('name') or '').startswith('img_'))
-def pl_ready(m,cd): m.call(address=m.get(payload_syms['playlist_art_ready']),args=(cd,0,0,0),gap=0,clear=False)
-m=ClassicPlaylistMachine(rowart='1'); m.art={11:PL_ART(11)}; m.rebuild()
-buttons=[m.row_button(name) for name in LISTS]
-assert [m.nodes[pl_art_of(m,b)]['image'] for b in buttons]==['playlist_default',PL_ART(11),'playlist_default']
-assert m.refreshes==1 and m.asks==[(10,'List 0',1),(11,'List 1',1),(12,'List 2',1)]
-m.asks=[]; m.art[12]=PL_ART(12); pl_ready(m,12)
-assert m.asks==[(12,'List 2',1)] and m.nodes[pl_art_of(m,buttons[2])]['image']==PL_ART(12) and m.refreshes==1
-m.asks=[]; pl_ready(m,99); assert not m.asks  # a playlist no longer listed
-# ... a playlist emptied, or left with albums without art: its re-ask finds none, and its row shows the placeholder, not
-# the old 2x2.
-del m.art[12]; pl_ready(m,12); assert m.nodes[pl_art_of(m,buttons[2])]['image']=='playlist_default'
-m.art[12]=PL_ART(12); pl_ready(m,12); assert m.nodes[pl_art_of(m,buttons[2])]['image']==PL_ART(12)
-# ... the image cache dropped (Light Mode, Corners, Theme: image_manager_unload_all): the rows hold names, not bitmaps, so
-# stock's image paint loads each again by name; a rebuild names them again.
-assert not [c for c in m.calls if c[0] in ('widget_load_image','image_manager_unload_all','image_manager_unload_bitmap_by_name')]
-m.rebuild(); assert [m.nodes[pl_art_of(m,m.row_button(name))]['image'] for name in LISTS]==['playlist_default',PL_ART(11),PL_ART(12)]
-f,ctx=m.handler(m.top,O['EVT_DESTROY']); m.call(address=f,args=(ctx,0,0,0),gap=0,clear=False)
-assert m.stops==1; m.asks=[]; pl_ready(m,12); assert not m.asks; passed()
-# ... Import, which writes every song it reads, stops the builds before stock's import runs; its rebuild asks again.
-m=ClassicPlaylistMachine(rowart='1'); m.rebuild(); m.tap(m.row_button(EDIT)); m.stack_rows(); stops=m.stops
-m.tap(m.row_button('Import Playlists')); assert m.stops==stops+1 and any(c[0]=='importPlayList' for c in m.calls); passed()
-# Minimal and Modern, which have no Row Art, keep 1.7.6's rows: stock's placeholder, nothing asked, read or stopped;
-# and the Add to Playlist picker shares the page and stays as it is.
-for theme,mode in (('0',0),('2',0),('0',1),('0',2)):
-    CONFIG.update(THEME=theme); m=PlaylistMachine(0,mode); CONFIG.clear(); pl_art_lists(m,3); m.art={11:PL_ART(11)}; kids=m.rebuild()
-    assert [m.nodes[pl_art_of(m,m.nodes[r]['children'][0])]['image'] for r in kids[-3:]]==['playlist_default']*3
-    assert not m.asks and not m.refreshes and not [h for h in m.nodes[m.top].get('handlers',()) if h[0]==O['EVT_DESTROY']]; passed()
-# Classic with Row Art on: a playlist's row is an album row, its art at x 22 and 52 px, the text from 80 to the dots'
-# column; the dots, and select mode's marks, where they were.
-m=ClassicPlaylistMachine(rowart='1'); m.art={11:PL_ART(11)}; m.rebuild()
-assert m.rows()==[NEW,EDIT]+LISTS and m.asks==[(10,'List 0',1),(11,'List 1',1),(12,'List 2',1)]
-for name,image in zip(LISTS,('playlist_default',PL_ART(11),'playlist_default')):
-    button=m.row_button(name); art=pl_art_of(m,button); info=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name']=='view_info')
-    more=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name'].startswith('img_more'))
-    assert m.nodes[art]['visible'] and m.nodes[art]['image']==image and [m.get(art+O[k]) for k in ('W_X','W_Y','W_W','W_H')]==[22,0,52,52]
-    assert (m.get(info+O['W_X']),m.get(info+O['W_W']),m.get(more+O['W_X']),m.nodes[more]['visible'])==(80,229,321,1)
-m.art[12]=PL_ART(12); pl_ready(m,12); assert m.nodes[pl_art_of(m,m.row_button('List 2'))]['image']==PL_ART(12)
-native_row_layout(m,m.row_button('List 1')); info=next(k for k in m.nodes[m.row_button('List 1')]['children'] if m.nodes[k]['name']=='view_info')
-assert (m.get(info+O['W_X']),m.get(info+O['W_W']))==(80,229)
-m.tap(m.row_button(EDIT)); m.stack_rows(); button=m.row_button('List 0'); art=pl_art_of(m,button)
-choice=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name'].startswith('img_choice'))
-info=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name']=='view_info')
-assert m.nodes[art]['visible'] and m.get(art+O['W_X'])==22 and m.get(choice+O['W_X'])==333 and (m.get(info+O['W_X']),m.get(info+O['W_W']))==(80,249); passed()
-# ... the picker keeps its text rows; with Row Art off, the rows are as they were (the tests above), their art hidden
-# and none built for them.
-for mode,rowart in ((1,'1'),(0,'0')):
-    m=ClassicPlaylistMachine(3,mode,rowart); m.art={11:PL_ART(11)}; m.rebuild()
-    for name in LISTS:
-        button=m.row_button(name); info=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name']=='view_info')
-        assert not m.nodes[pl_art_of(m,button)]['visible'] and (m.get(info+O['W_X']),m.get(info+O['W_W']))==(20,289)
-    assert not m.asks and not m.refreshes; passed()
+    # Each playlist row's art (playlist_art.c), under Row Art alone (Classic's): stock's 52 px image takes the playlist's
+    # small art by name once its file is made, stock's placeholder till then. The songs are read once a rebuild; a build
+    # finished asks again for its playlist's rows alone (an ask can queue a failed one anew); the page closed stops the
+    # builds and the rows hear no more.
+    PL_ART=lambda cd: f'file:///mnt/mmc/.coverflow/pl_{cd}_0000abcd_s.jpg'
+    def pl_art_lists(m,n):  # List i at cd_num 10+i, as ClassicPlaylistMachine.lists
+        records=[m.song(f'List {i}') for i in range(n)]
+        for i,r in enumerate(records): m.word(r+O['REC_TITLE'],m.string(f'List {i}')); m.word(r+O['REC_DISC'],10+i)
+        m.word(syms['p_deque_playlist'],m.deque(records))
+    def pl_art_of(m,button): return next(k for k in m.nodes[button]['children'] if m.nodes[k]['type']=='image' and not (m.nodes[k].get('name') or '').startswith('img_'))
+    def pl_ready(m,cd): m.call(address=m.get(payload_syms['playlist_art_ready']),args=(cd,0,0,0),gap=0,clear=False)
+    m=ClassicPlaylistMachine(rowart='1'); m.art={11:PL_ART(11)}; m.rebuild()
+    buttons=[m.row_button(name) for name in LISTS]
+    assert [m.nodes[pl_art_of(m,b)]['image'] for b in buttons]==['playlist_default',PL_ART(11),'playlist_default']
+    assert m.refreshes==1 and m.asks==[(10,'List 0',1),(11,'List 1',1),(12,'List 2',1)]
+    m.asks=[]; m.art[12]=PL_ART(12); pl_ready(m,12)
+    assert m.asks==[(12,'List 2',1)] and m.nodes[pl_art_of(m,buttons[2])]['image']==PL_ART(12) and m.refreshes==1
+    m.asks=[]; pl_ready(m,99); assert not m.asks  # a playlist no longer listed
+    # ... a playlist emptied, or left with albums without art: its re-ask finds none, and its row shows the placeholder, not
+    # the old 2x2.
+    del m.art[12]; pl_ready(m,12); assert m.nodes[pl_art_of(m,buttons[2])]['image']=='playlist_default'
+    m.art[12]=PL_ART(12); pl_ready(m,12); assert m.nodes[pl_art_of(m,buttons[2])]['image']==PL_ART(12)
+    # ... the image cache dropped (Light Mode, Corners, Theme: image_manager_unload_all): the rows hold names, not bitmaps, so
+    # stock's image paint loads each again by name; a rebuild names them again.
+    assert not [c for c in m.calls if c[0] in ('widget_load_image','image_manager_unload_all','image_manager_unload_bitmap_by_name')]
+    m.rebuild(); assert [m.nodes[pl_art_of(m,m.row_button(name))]['image'] for name in LISTS]==['playlist_default',PL_ART(11),PL_ART(12)]
+    f,ctx=m.handler(m.top,O['EVT_DESTROY']); m.call(address=f,args=(ctx,0,0,0),gap=0,clear=False)
+    assert m.stops==1; m.asks=[]; pl_ready(m,12); assert not m.asks; passed()
+    # ... Import, which writes every song it reads, stops the builds before stock's import runs; its rebuild asks again.
+    m=ClassicPlaylistMachine(rowart='1'); m.rebuild(); m.tap(m.row_button(EDIT)); m.stack_rows(); stops=m.stops
+    m.tap(m.row_button('Import Playlists')); assert m.stops==stops+1 and any(c[0]=='importPlayList' for c in m.calls); passed()
+    # Minimal and Modern, which have no Row Art, keep 1.7.6's rows: stock's placeholder, nothing asked, read or stopped;
+    # and the Add to Playlist picker shares the page and stays as it is.
+    for theme,mode in (('0',0),('2',0),('0',1),('0',2)):
+        CONFIG.update(THEME=theme); m=PlaylistMachine(0,mode); CONFIG.clear(); pl_art_lists(m,3); m.art={11:PL_ART(11)}; kids=m.rebuild()
+        assert [m.nodes[pl_art_of(m,m.nodes[r]['children'][0])]['image'] for r in kids[-3:]]==['playlist_default']*3
+        assert not m.asks and not m.refreshes and not [h for h in m.nodes[m.top].get('handlers',()) if h[0]==O['EVT_DESTROY']]; passed()
+    # Classic with Row Art on: a playlist's row is an album row, its art at x 22 and 52 px, the text from 80 to the dots'
+    # column; the dots, and select mode's marks, where they were.
+    m=ClassicPlaylistMachine(rowart='1'); m.art={11:PL_ART(11)}; m.rebuild()
+    assert m.rows()==[NEW,EDIT]+LISTS and m.asks==[(10,'List 0',1),(11,'List 1',1),(12,'List 2',1)]
+    for name,image in zip(LISTS,('playlist_default',PL_ART(11),'playlist_default')):
+        button=m.row_button(name); art=pl_art_of(m,button); info=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name']=='view_info')
+        more=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name'].startswith('img_more'))
+        assert m.nodes[art]['visible'] and m.nodes[art]['image']==image and [m.get(art+O[k]) for k in ('W_X','W_Y','W_W','W_H')]==[22,0,52,52]
+        assert (m.get(info+O['W_X']),m.get(info+O['W_W']),m.get(more+O['W_X']),m.nodes[more]['visible'])==(80,229,321,1)
+    m.art[12]=PL_ART(12); pl_ready(m,12); assert m.nodes[pl_art_of(m,m.row_button('List 2'))]['image']==PL_ART(12)
+    native_row_layout(m,m.row_button('List 1')); info=next(k for k in m.nodes[m.row_button('List 1')]['children'] if m.nodes[k]['name']=='view_info')
+    assert (m.get(info+O['W_X']),m.get(info+O['W_W']))==(80,229)
+    m.tap(m.row_button(EDIT)); m.stack_rows(); button=m.row_button('List 0'); art=pl_art_of(m,button)
+    choice=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name'].startswith('img_choice'))
+    info=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name']=='view_info')
+    assert m.nodes[art]['visible'] and m.get(art+O['W_X'])==22 and m.get(choice+O['W_X'])==333 and (m.get(info+O['W_X']),m.get(info+O['W_W']))==(80,249); passed()
+    # ... the picker keeps its text rows; with Row Art off, the rows are as they were (the tests above), their art hidden
+    # and none built for them.
+    for mode,rowart in ((1,'1'),(0,'0')):
+        m=ClassicPlaylistMachine(3,mode,rowart); m.art={11:PL_ART(11)}; m.rebuild()
+        for name in LISTS:
+            button=m.row_button(name); info=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name']=='view_info')
+            assert not m.nodes[pl_art_of(m,button)]['visible'] and (m.get(info+O['W_X']),m.get(info+O['W_W']))==(20,289)
+        assert not m.asks and not m.refreshes; passed()
 
     # Stock's add mode is one global, left by a picker however it closes: a page coming back rebuilds as what it opened as.
     for cls in (PlaylistMachine,ClassicPlaylistMachine):
@@ -5813,13 +5817,14 @@ if 'SCAN_LIMIT' in SITES:
         """(return, songs added, stop flag, count): 1 finished, 0 stopped."""
         m=ScanMachine(tree,songs,**kw)
         return m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m'),0,0,0),gap=0),m.added,m.u.mem_read(STOP,1)[0],m.get(SONGS)
-    for patched in (True,False):
+    for patched,limit in ((True,65000),(False,20000)):  # M1 Plus: V2.1's scanner keeps stock's 20,000 (V1.36 has none)
         for songs in (19999,20000,32767,32768,64999,65000,65001):
-            assert scan(songs,patched=patched)==(1,['/m/a'],0,songs+1),(patched,songs); passed()
+            more=songs<limit
+            assert scan(songs,patched=patched)==(more,['/m/a']*more,1-more,songs+more),(patched,songs); passed()
     nested={'/m':['a','sub','b'],'/m/sub':['c','d']}
     assert scan(0,nested)==(1,['/m/a','/m/sub/c','/m/sub/d','/m/b'],0,4); passed()
-    assert scan(64998,nested)==(1,['/m/a','/m/sub/c','/m/sub/d','/m/b'],0,65002); passed()  # past 65,000 inside a subfolder
-    assert scan(0,nested,stop_at=2)==(0,['/m/a','/m/sub/c'],1,2); passed()  # stock's look at the stop flag before each entry
+    assert scan(64998,nested)==(0,['/m/a','/m/sub/c'],1,65000); passed()  # the limit inside a subfolder ends the scan
+    assert scan(0,nested,stop_at=2)==(0,['/m/a','/m/sub/c'],1,2); passed()  # the bnez delay slot's stop flag
     assert scan(0,{'/m':['a','b','c']},stop_at=1)==(0,['/m/a'],1,1); passed()
 else:
     not_ported('65,000-song scan (SCAN_LIMIT not patched in V2.1)')
@@ -7126,7 +7131,11 @@ for name,cls,sort,shown in (('upnext_page',0xf001,0,False),('chapters_page',0xf0
                             ('allmusic_page',0xf001,3,False),('allmusic_page',0xf001,4,False),('allmusic_page',0xf001,1,True),
                             ('allmusic_page',0xf001,2,True),('allmusic_page',0xf001,5,True),('allmusic_page',0xf002,3,True),
                             ('localclass_page',0xf009,3,True)):
-    m=Machine(); m.word(syms['g_class_type'],cls); m.word(syms['g_playlistsort_flag' if cls==0xff13 else 'g_sort_flag'],sort)
+    if is_m1plus:  # V2.1's getAllMusic reads its own sort (g_sort_flag a zero stub), and a playlist has one order, Time added
+        if cls==0xf001 and sort: continue
+        if cls==0xff13: shown=False
+    m=Machine(); m.word(syms['g_class_type'],cls)
+    if not is_m1plus: m.word(syms['g_playlistsort_flag' if cls==0xff13 else 'g_sort_flag'],sort)
     w,es=m.page_list(40,extent=40*48,name=name)
     for e in es: m.nodes[e]['text']='row'
     m.paint(w,gap=0)
@@ -10736,112 +10745,114 @@ m.close(); m.advance(0); assert not any(p[0]=='dialog/sortselect_dialog' for p i
 # under Classic, Edit Playlists… last (a toolbar's page edits from its toolbar). The playlist is found in the live list by its cd_num, as New, Rename and Delete
 # read that list again under the covers after they copied it: More… opens the More page at its index there, and a
 # playlist gone from it holds nothing.
-PL_COVER_MENU=['Play Next','Add to Queue','Shuffle','More…','New Playlist','Edit Playlists…']
-class PlaylistCoverMachine(CoverflowMachine):
-    def __init__(self):
-        super().__init__()
-        self.handlers[syms['navigator_to_with_context']]='q:navigator_to_with_context'  # the More page's index
-        for n in ('playlist_art','playlist_art_refresh','playlist_art_stop','playlist_songs','playlists_edit'):
-            if n in payload_syms: self.handlers[payload_syms[n]]='pl:'+n
-        self.handlers[syms['getAllPlayList']]='pl:getAllPlayList'  # stock's headers, as the page reads them
-        self.edits=[]; self.lists=[self.song(f'List {i}',4) for i in range(3)]; self.heads=self.lists
-        for i,r in enumerate(self.lists): self.word(r+O['REC_TITLE'],self.string(f'List {i}')); self.word(r+O['REC_DISC'],10+i)
-        self.word(syms['p_deque_playlist'],self.deque(self.lists))
-        self.under=self.node('window','playlist_page'); self.stack=[self.under]; self.top=self.under
-        self.nodes[self.wm]={'children':self.stack}
-        assert self.call(address=payload_syms['coverflow_playlists'],args=(self.get(syms['p_deque_playlist']),0,0,0),gap=0)==1
-        self.page=self.top; self.slide=self.find('slide_menu')
-    def hook(self,u,address,size,unused):
-        name=self.handlers.get(address,'')
-        if not name.startswith('pl:'): return super().hook(u,address,size,unused)
-        if name=='pl:playlists_edit': self.edits.append(u.reg_read(REGS[0]))
-        if name=='pl:getAllPlayList':
-            self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',r) for r in self.heads]
-            return self.returns(len(self.heads))
-        self.returns(0)
-for theme in (None,'1','2'):
-    if theme: CONFIG.update(THEME=theme)
-    try: m=PlaylistCoverMachine()
-    finally: CONFIG.pop('THEME',None)
-    if theme=='1': classic_light_boot(m)  # its set, as the first load picks it
-    m.word(m.slide+O['SLIDE_INDEX'],1); m.press(100); assert m.hold()==11 and m.release()==0
-    want=PL_COVER_MENU if theme=='1' else PL_COVER_MENU[:-1]
-    assert m.labels()==want and m.nodes[m.title]['text']=='List 1',(theme,m.labels()); passed()
-m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))  # read again, reordered
-m.press(100); assert m.hold()==11 and m.nodes[m.title]['text']=='List 0'
-m.pick(3); m.advance(0); assert m.opened[-1]==('localmusic/playlistsmore_page',2); passed()
-for row in (0,1):  # its songs, by cd_num 10's query
-    m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))
-    assert m.run(row) is None and m.query[:2]==('getMusicByPlayList',10) and len(m.names())==5; passed()
-# ... each runs once the menu's dialog is destroyed (its close may still be animating, the dialog on top, and the
-# Playlists page's own click acts only on the top page), and from the pass after: the covers never close inside the
-# dialog's destroy.
-class ClosingCoverMachine(PlaylistCoverMachine):  # window_close animates: the dialog stays on top until destroyed
-    def hook(self,u,address,size,unused):
-        if address!=syms['window_close']: return super().hook(u,address,size,unused)
-        self.closing.append(u.reg_read(REGS[0])); self.returns(0,clobber=True)
-def destroyed(m,w):  # w gone from the stack, then its destroy handlers, in order
-    if w in m.stack: m.stack.remove(w); m.top=m.stack[-1]
-    for t,f,ctx in list(m.nodes[w].get('handlers',())):
-        if t==O['EVT_DESTROY']: m.call(address=f,args=(ctx,m.event,0,0),gap=0,clear=False)
-for row,edit,theme in ((4,0,None),(5,1,'1')):
-    if theme: CONFIG.update(THEME=theme)
-    try: m=ClosingCoverMachine()
-    finally: CONFIG.pop('THEME',None)
-    if theme: classic_light_boot(m)
-    m.closing=[]; m.press(100); assert m.hold()==11 and m.release()==0; dlg=m.top
-    m.pick(row); m.advance(0,clear=False); m.advance(0,clear=False)
-    assert m.closing==[dlg] and m.top==dlg and not m.edits,(m.closing,m.edits)
-    destroyed(m,dlg); assert not m.edits; m.advance(0,clear=False)
-    assert m.edits==[edit] and [o[0] for o in m.opened]==['dialog/sortselect_dialog'],(m.edits,m.opened); passed()
-m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[1:]))  # List 0 deleted under the covers
-m.press(100); assert m.hold()!=11 and not any(p[0]=='dialog/sortselect_dialog' for p in m.opened); passed()
-# More's Rename or Delete over the covers: as the covers come back to the front the playlists are read again
-# (getAllPlayList, the page under them keeping its list), a deleted one's cover gone, the centre on its playlist; nothing
-# changed, the covers stay; none left, the covers close for the list.
-def pl_front(m):
-    f,ctx=m.handler(m.page,O['EVT_WINDOW_FOREGROUND']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.advance(0)
-    return m.find('slide_menu')
-cover_cd=lambda m: m.get(m.call(address=payload_syms['coverflow_playlist'],args=(m.page,0,0,0),gap=0)+O['REC_DISC'])
-m=PlaylistCoverMachine(); m.word(m.slide+O['SLIDE_INDEX'],1); m.advance(0)
-assert pl_front(m)==m.slide and len(m.nodes[m.slide]['children'])==3; passed()
-m.heads=m.lists[1:]; s=pl_front(m)  # List 0 deleted
-assert len(m.nodes[s]['children'])==2 and m.get(s+O['SLIDE_INDEX'])==0 and cover_cd(m)==11,(m.get(s+O['SLIDE_INDEX'])); passed()
-m.heads=[]; closes=sum(c[0]=='window_manager_close_window_force' for c in m.calls); pl_front(m)
-assert sum(c[0]=='window_manager_close_window_force' for c in m.calls)==closes+1; passed()
-# A Rename under the covers: the covers show the new name and so does the hold's title, from the cover's own record, the
-# live list (p_deque_playlist) keeping the old name until the page is on top; More… still goes by its index there.
-m=PlaylistCoverMachine(); m.word(m.slide+O['SLIDE_INDEX'],1); m.advance(0)
-new_one=m.song('Renamed',4); m.word(new_one+O['REC_TITLE'],m.string('Renamed')); m.word(new_one+O['REC_DISC'],11)
-m.heads=[m.lists[0],new_one,m.lists[2]]; pl_front(m); assert cover_cd(m)==11
-m.press(100); assert m.hold()==11 and m.release()==0 and m.nodes[m.title]['text']=='Renamed',m.nodes[m.title]['text']
-m.pick(3); m.advance(0); assert m.opened[-1]==('localmusic/playlistsmore_page',1); passed()
-# New Playlist and Edit Playlists… (playlists.c playlists_edit): the covers close (coverflow_playlists_close) and New
-# runs as the page's own: Classic's row's target, Minimal's toolbar button, stock's dialog either way. Edit Playlists…
-# (Classic's alone) is stock's select mode, Import in it. With no covers up, nothing.
-def pl_edit(edit,classic=True,covers=True,theme=None):
-    class M(ClassicPlaylistMachine):
+if not is_m1plus:  # M1 Plus: Playlist View: Cover Flow is unported (docs/m1plus-unported.md), no Display row opens it
+    PL_COVER_MENU=['Play Next','Add to Queue','Shuffle','More…','New Playlist','Edit Playlists…']
+    class PlaylistCoverMachine(CoverflowMachine):
+        def __init__(self):
+            super().__init__()
+            self.handlers[syms['navigator_to_with_context']]='q:navigator_to_with_context'  # the More page's index
+            for n in ('playlist_art','playlist_art_refresh','playlist_art_stop','playlist_songs','playlists_edit'):
+                if n in payload_syms: self.handlers[payload_syms[n]]='pl:'+n
+            self.handlers[syms['getAllPlayList']]='pl:getAllPlayList'  # stock's headers, as the page reads them
+            self.edits=[]; self.lists=[self.song(f'List {i}',4) for i in range(3)]; self.heads=self.lists
+            for i,r in enumerate(self.lists): self.word(r+O['REC_TITLE'],self.string(f'List {i}')); self.word(r+O['REC_DISC'],10+i)
+            self.word(syms['p_deque_playlist'],self.deque(self.lists))
+            self.under=self.node('window','playlist_page'); self.stack=[self.under]; self.top=self.under
+            self.nodes[self.wm]={'children':self.stack}
+            assert self.call(address=payload_syms['coverflow_playlists'],args=(self.get(syms['p_deque_playlist']),0,0,0),gap=0)==1
+            self.page=self.top; self.slide=self.find('slide_menu')
         def hook(self,u,address,size,unused):
-            if address!=payload_syms['coverflow_playlists_close']: return super().hook(u,address,size,unused)
-            self.shut+=1; page=0
-            if self.covers in self.stack: self.stack.remove(self.covers); self.top=page=self.stack[-1]
-            self.returns(page)
-    if theme: CONFIG.update(THEME=theme)
-    try: m=M(classic=classic)
-    finally: CONFIG.pop('THEME',None)
-    m.rebuild(); m.paint(m.view); m.shut=0; m.page=m.top; m.covers=m.node('window','coverflow_page')
-    if covers: m.stack.append(m.covers); m.top=m.covers
-    m.before=m.bar(); m.calls.clear()
-    m.call(address=payload_syms['playlists_edit'],args=(edit,0,0,0),gap=0,clear=False); m.advance(0,clear=False); m.stack_rows()
-    return m
-for classic in (True,False):
-    m=pl_edit(0,classic); assert m.shut==1 and m.top==m.page and m.dialogs==['dialog/addplaylist_dialog'] and m.navbar()==0
-    assert m.bar()==m.before or classic,(m.bar(),m.before); passed()  # Minimal's toolbar keeps its own words
-m=pl_edit(1); assert m.shut==1 and m.top==m.page and m.navbar()==1 and not m.dialogs
-assert m.rows()==['Select All']+LISTS+['Import Playlists','Done'] and m.bar()=='Edit Playlists'; passed()
-m=pl_edit(0,classic=False,theme='2'); assert m.shut==1 and m.top==m.page and m.dialogs==['dialog/addplaylist_dialog'] and m.navbar()==0 and m.bar()==m.before; passed()
-for edit in (0,1):
-    m=pl_edit(edit,covers=False); assert m.shut==1 and m.top==m.page and not m.dialogs and m.navbar()==0; passed()
+            name=self.handlers.get(address,'')
+            if not name.startswith('pl:'): return super().hook(u,address,size,unused)
+            if name=='pl:playlists_edit': self.edits.append(u.reg_read(REGS[0]))
+            if name=='pl:getAllPlayList':
+                self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',r) for r in self.heads]
+                return self.returns(len(self.heads))
+            self.returns(0)
+    for theme in (None,'1','2'):
+        if theme: CONFIG.update(THEME=theme)
+        try: m=PlaylistCoverMachine()
+        finally: CONFIG.pop('THEME',None)
+        if theme=='1': classic_light_boot(m)  # its set, as the first load picks it
+        m.word(m.slide+O['SLIDE_INDEX'],1); m.press(100); assert m.hold()==11 and m.release()==0
+        want=PL_COVER_MENU if theme=='1' else PL_COVER_MENU[:-1]
+        assert m.labels()==want and m.nodes[m.title]['text']=='List 1',(theme,m.labels()); passed()
+    m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))  # read again, reordered
+    m.press(100); assert m.hold()==11 and m.nodes[m.title]['text']=='List 0'
+    m.pick(3); m.advance(0); assert m.opened[-1]==('localmusic/playlistsmore_page',2); passed()
+    for row in (0,1):  # its songs, by cd_num 10's query
+        m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))
+        assert m.run(row) is None and m.query[:2]==('getMusicByPlayList',10) and len(m.names())==5; passed()
+    # ... each runs once the menu's dialog is destroyed (its close may still be animating, the dialog on top, and the
+    # Playlists page's own click acts only on the top page), and from the pass after: the covers never close inside the
+    # dialog's destroy.
+    class ClosingCoverMachine(PlaylistCoverMachine):  # window_close animates: the dialog stays on top until destroyed
+        def hook(self,u,address,size,unused):
+            if address!=syms['window_close']: return super().hook(u,address,size,unused)
+            self.closing.append(u.reg_read(REGS[0])); self.returns(0,clobber=True)
+    def destroyed(m,w):  # w gone from the stack, then its destroy handlers, in order
+        if w in m.stack: m.stack.remove(w); m.top=m.stack[-1]
+        for t,f,ctx in list(m.nodes[w].get('handlers',())):
+            if t==O['EVT_DESTROY']: m.call(address=f,args=(ctx,m.event,0,0),gap=0,clear=False)
+    for row,edit,theme in ((4,0,None),(5,1,'1')):
+        if theme: CONFIG.update(THEME=theme)
+        try: m=ClosingCoverMachine()
+        finally: CONFIG.pop('THEME',None)
+        if theme: classic_light_boot(m)
+        m.closing=[]; m.press(100); assert m.hold()==11 and m.release()==0; dlg=m.top
+        m.pick(row); m.advance(0,clear=False); m.advance(0,clear=False)
+        assert m.closing==[dlg] and m.top==dlg and not m.edits,(m.closing,m.edits)
+        destroyed(m,dlg); assert not m.edits; m.advance(0,clear=False)
+        assert m.edits==[edit] and [o[0] for o in m.opened]==['dialog/sortselect_dialog'],(m.edits,m.opened); passed()
+    m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[1:]))  # List 0 deleted under the covers
+    m.press(100); assert m.hold()!=11 and not any(p[0]=='dialog/sortselect_dialog' for p in m.opened); passed()
+    # More's Rename or Delete over the covers: as the covers come back to the front the playlists are read again
+    # (getAllPlayList, the page under them keeping its list), a deleted one's cover gone, the centre on its playlist; nothing
+    # changed, the covers stay; none left, the covers close for the list.
+    def pl_front(m):
+        f,ctx=m.handler(m.page,O['EVT_WINDOW_FOREGROUND']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.advance(0)
+        return m.find('slide_menu')
+    cover_cd=lambda m: m.get(m.call(address=payload_syms['coverflow_playlist'],args=(m.page,0,0,0),gap=0)+O['REC_DISC'])
+    m=PlaylistCoverMachine(); m.word(m.slide+O['SLIDE_INDEX'],1); m.advance(0)
+    assert pl_front(m)==m.slide and len(m.nodes[m.slide]['children'])==3; passed()
+    m.heads=m.lists[1:]; s=pl_front(m)  # List 0 deleted
+    assert len(m.nodes[s]['children'])==2 and m.get(s+O['SLIDE_INDEX'])==0 and cover_cd(m)==11,(m.get(s+O['SLIDE_INDEX'])); passed()
+    m.heads=[]; closes=sum(c[0]=='window_manager_close_window_force' for c in m.calls); pl_front(m)
+    assert sum(c[0]=='window_manager_close_window_force' for c in m.calls)==closes+1; passed()
+    # A Rename under the covers: the covers show the new name and so does the hold's title, from the cover's own record, the
+    # live list (p_deque_playlist) keeping the old name until the page is on top; More… still goes by its index there.
+    m=PlaylistCoverMachine(); m.word(m.slide+O['SLIDE_INDEX'],1); m.advance(0)
+    new_one=m.song('Renamed',4); m.word(new_one+O['REC_TITLE'],m.string('Renamed')); m.word(new_one+O['REC_DISC'],11)
+    m.heads=[m.lists[0],new_one,m.lists[2]]; pl_front(m); assert cover_cd(m)==11
+    m.press(100); assert m.hold()==11 and m.release()==0 and m.nodes[m.title]['text']=='Renamed',m.nodes[m.title]['text']
+    m.pick(3); m.advance(0); assert m.opened[-1]==('localmusic/playlistsmore_page',1); passed()
+    # New Playlist and Edit Playlists… (playlists.c playlists_edit): the covers close (coverflow_playlists_close) and New
+    # runs as the page's own: Classic's row's target, Minimal's toolbar button, stock's dialog either way. Edit Playlists…
+    # (Classic's alone) is stock's select mode, Import in it. With no covers up, nothing.
+    def pl_edit(edit,classic=True,covers=True,theme=None):
+        class M(ClassicPlaylistMachine):
+            def hook(self,u,address,size,unused):
+                if address!=payload_syms['coverflow_playlists_close']: return super().hook(u,address,size,unused)
+                self.shut+=1; page=0
+                if self.covers in self.stack: self.stack.remove(self.covers); self.top=page=self.stack[-1]
+                self.returns(page)
+        if theme: CONFIG.update(THEME=theme)
+        try: m=M(classic=classic)
+        finally: CONFIG.pop('THEME',None)
+        m.rebuild(); m.paint(m.view); m.shut=0; m.page=m.top; m.covers=m.node('window','coverflow_page')
+        if covers: m.stack.append(m.covers); m.top=m.covers
+        m.before=m.bar(); m.calls.clear()
+        m.call(address=payload_syms['playlists_edit'],args=(edit,0,0,0),gap=0,clear=False); m.advance(0,clear=False); m.stack_rows()
+        return m
+    for classic in (True,False):
+        m=pl_edit(0,classic); assert m.shut==1 and m.top==m.page and m.dialogs==['dialog/addplaylist_dialog'] and m.navbar()==0
+        assert m.bar()==m.before or classic,(m.bar(),m.before); passed()  # Minimal's toolbar keeps its own words
+    m=pl_edit(1); assert m.shut==1 and m.top==m.page and m.navbar()==1 and not m.dialogs
+    assert m.rows()==['Select All']+LISTS+['Import Playlists','Done'] and m.bar()=='Edit Playlists'; passed()
+    m=pl_edit(0,classic=False,theme='2'); assert m.shut==1 and m.top==m.page and m.dialogs==['dialog/addplaylist_dialog'] and m.navbar()==0 and m.bar()==m.before; passed()
+    for edit in (0,1):
+        m=pl_edit(edit,covers=False); assert m.shut==1 and m.top==m.page and not m.dialogs and m.navbar()==0; passed()
+else: not_ported('Playlist View: Cover Flow, its hold menu, New and Edit Playlists over the covers (1.8.0)')
 
 # Album favourites and ratings (ratings.c rate_*, coverflow.c album_id): a cover keeps 0-5 hearts of its own in
 # /mnt/data/ringnav-album-ratings by album_id, the low three bits its hearts, 5 its favourite and its songs My Fav's; songs'
@@ -20676,6 +20687,8 @@ if 'usbmode_page_init' in HOOKS:
         # card (there is none for the M1, and S90play would boot the Q2's), and the check asks GitHub for
         # the five apps' releases alone; then Spotify's update and remove, as on the Q2.
         class M1ShelfMachine(ShelfMachine):
+            def __init__(self,files):  # the card, for card_mounted before a remove (1.8.1)
+                super().__init__({'/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'),**files})
             def hook(self,u,address,size,unused):
                 if self.handlers.get(address,'').endswith('curl_easy_setopt') and u.reg_read(UC_MIPS_REG_A1)==10002:
                     self.urls.append(self.text(u.reg_read(UC_MIPS_REG_A2)))
@@ -20684,12 +20697,12 @@ if 'usbmode_page_init' in HOOKS:
                           '/mnt/mmc/.spotify/run':bytearray(b'sh'),'/mnt/mmc/.spotify/librespot':bytearray(b'ELF')})
         m.urls=[]; m.rockbox_mode=0o100755; m.wifi=-1; apps_open(m)
         BLANK=m.labels()[2]; assert BLANK in ('',' ')  # Check for Updates' blank detail: ' ' under a theme's separators
-        assert m.labels()==['App Store','Check for Updates',BLANK,'Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Podcasts','Install','Live Music Archive','Install','Buddy','Install','Groovebox','Install','Apple Music','Install','AirPlay','Install','Soloify','Install'] and not m.threads; passed()  # Soloify: M1 Plus's own, after the list's
+        assert m.labels()==['App Store','Check for Updates',BLANK,'Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Podcasts','Install','Live Music Archive','Install','Buddy','Install','Groovebox','Install','Soloify','Install'] and not m.threads; passed()  # Soloify: M1 Plus's own, after the list's
         m.close(); m.wifi=3; m.dirs['/mnt/mmc/.spotify']=[]; apps_open(m)
-        assert m.labels()==['App Store','Check for Updates','Checking…','Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Podcasts','Install','Live Music Archive','Install','Buddy','Install','Groovebox','Install','Apple Music','Install','AirPlay','Install','Soloify','Install']  # Erase is Configuration's (1.5.9)
+        assert m.labels()==['App Store','Check for Updates','Checking…','Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Podcasts','Install','Live Music Archive','Install','Buddy','Install','Groovebox','Install','Soloify','Install']  # Erase is Configuration's (1.5.9)
         m.reply=(ROOT/'test/shelf/q2-librespot.json').read_bytes(); shelf_job(m)
         assert m.urls==['https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list']+[f'https://api.github.com/repos/{r}/releases/latest' for r in
-                        ('DiamondBond/q2-librespot','group-a-study/q2-deezer','group-a-study/q2-soulseek','group-a-study/q2-filebrowser','andsuor/q2-subsonic','m-d-e-v/q2-podcasts','harpmudd/q2-lma','DiamondBond/q2-fidget','DiamondBond/q2-groovebox','group-a-study/q2-applemusic','group-a-study/q2-airplay','jtliang24/q2-soloify')],m.urls
+                        ('DiamondBond/q2-librespot','group-a-study/q2-deezer','group-a-study/q2-soulseek','group-a-study/q2-filebrowser','andsuor/q2-subsonic','m-d-e-v/q2-podcasts','harpmudd/q2-lma','DiamondBond/q2-fidget','DiamondBond/q2-groovebox','jtliang24/q2-soloify')],m.urls
         assert m.opts[10065]=='/etc/scrobble-ca.pem' and m.labels()[4]=='Update' and m.labels()[2]==BLANK  # q2-v1.8 against the latest q2-v1.9
         assert m.toasts[-1][3]=='1 app can be updated'; passed()  # the opening check's end, the page on top
         m.row(1); assert m.labels()[4]=='Checking…' and KILL in m.systems[-1]; m.row(1); assert m.labels()[4]=='Cancelling…'
@@ -20705,7 +20718,7 @@ if 'usbmode_page_init' in HOOKS:
                           '/mnt/mmc/.soloify/.delay':bytearray(b'4000'),'/mnt/mmc/.soloify/.quality':bytearray(b'96')})
         m.urls=[]; m.rockbox_mode=0o100755; m.wifi=-1; apps_open(m)
         assert m.labels()[-2:]==['Soloify','Installed'],m.labels()
-        m.row(12); m.row(12); assert m.labels()[-1]=='Removing…'; shelf_job(m)
+        m.row(10); m.row(10); assert m.labels()[-1]=='Removing…'; shelf_job(m)  # Soloify: after Groovebox (1.8.1 lists no Apple Music or AirPlay)
         assert m.toasts[-1][3]=='Soloify removed' and KILL in m.systems[-3] and KILL in m.systems[-1],m.systems
         assert not {SOLO_TAG,SOLO_FILES,'/mnt/mmc/.soloify/run','/mnt/mmc/.soloify/q2-soloify'}&set(m.files) and m.labels()[-1]=='Install'
         assert {'/mnt/mmc/.soloify/remote','/mnt/mmc/.soloify/.delay','/mnt/mmc/.soloify/.quality'}<=set(m.files); m.close(); passed()
@@ -23811,46 +23824,48 @@ for owner,page,want in ((2,'spotbrowse_page',[(2,O['KEY_PLAY'])]),(1,'spotify_pa
 # refuses only with the switch on, outside test mode, and no output, which is a Bluetooth link with its codec up, a
 # USB DAC (g_otg_status 2, not 1) or either jack plugged. Refusing, it opens stock's 2 s message when asked with 0, as
 # Q2 Pod asks, and calls notifyPrompt when asked with 1.
-GATE=syms['check_forbid_play_no_headset']
-def hp_on(m,**state):
-    """m with stock's gate run, not answered, and the switch on; state's bytes are an output, test mode or the switch off."""
-    del m.handlers[GATE]; m.byte(syms['g_block_withoutphone_flag'],1)
-    for name,v in state.items(): (m.word if name=='bt_showcoding' else m.byte)(syms[name],v)
-    return m
-def forbids(patched,ask=0,**state):
-    c=hp_on(Machine(patched),**state); c.mock('notifyPrompt'); ret=c.call(address=GATE,args=(ask,0,0,0),gap=0)
-    return ret,[(c.text(x[1]),c.get(x[2]),c.get(x[2]+4)) if x[0]=='navigator_to_with_context' else x[0] for x in c.calls if x[0]!='memset']
-NOTICE=['getFormatString',('dialog/msginfo_dialog',1,2000)]
-for patched in (True,False):
-    assert forbids(patched)==(1,NOTICE) and forbids(patched,1)==(1,['getFormatString','notifyPrompt'])
-    for state in (dict(g_block_withoutphone_flag=0),dict(g_testmode_flag=1),dict(bt_linkstatus=1,bt_showcoding=1),
-                  dict(g_otg_status=2),dict(g_po_status=1),dict(g_bal_status=1)):
-        assert forbids(patched,**state)==(0,[]),state
-    for state in (dict(bt_linkstatus=1),dict(bt_showcoding=1),dict(g_otg_status=1)):
-        assert forbids(patched,**state)==(1,NOTICE),state
-passed()
-# Q2 Pod's two starts of its own, with stock's gate run: each asks with 0 and starts nothing it refuses. Play/Pause
-# when not playing (ringnav_play_pause, the hook on stock's player_play_pause, whose body is the toggle here; a pause
-# always goes through), the side buttons' and a headset's skip (media_key, playing or not). The toggle answers at +12,
-# past the 3-word PIC prologue the hook's trampoline skips (build.py), so ringnav_play_pause and the real gate run.
-def hp_keys(key,playing=False,**state):
-    m=hp_on(HeadsetMachine(),**state); toggle=syms['player_play_pause']; del m.handlers[toggle]; m.handlers[toggle+12]='hs:local_toggle'
-    m.playing=playing; m.fn('media_key',O[key]); return m.actions,sum(x[0]=='navigator_to_with_context' for x in m.calls)
-for key,does in (('KEY_PLAY','play'),('KEY_FWD_BTN','local_next'),('KEY_BACK_BTN','local_prev')):
-    assert hp_keys(key)==([],1) and hp_keys(key,g_po_status=1)==hp_keys(key,g_block_withoutphone_flag=0)==([(1,does)],0),key
-assert hp_keys('KEY_PLAY',True)==([(1,'pause')],0) and hp_keys('KEY_FWD_BTN',True)==([],1); passed()
-# Stock's own start runs through Q2 Pod's hook: Now Playing opened with a track to start, the way a list row's tap
-# goes. Stock's playing_page_init, whole: refused, it shows the message, closes the window it was given and returns
-# STOP before it starts or builds anything, and ringnav_playing binds nothing to a window that is gone. With an
-# output the track starts and the labels bind, as they do opened with nothing to start (0xff), which asks nothing.
-def np_opens(start=1,**state):
-    m=hp_on(QueueMachine(queue=3,pos=1),**state); win=m.node('window','playing_page'); m.word(win+O['W_PARENT'],m.wm)
-    m.stack.append(win); m.top=win; ctx=m.alloc(16)
-    for i,v in enumerate((m.get(syms['mcl_pdeqplaylist']),0,start,0)): m.word(ctx+4*i,v)
-    ret=m.call(address=HOOKS['playing_page_init'][0],args=(win,ctx,0,0),gap=0)
-    return ret,[x[0] for x in m.calls if x[0] in ('player_start','window_close')],any(x[0]=='widget_lookup' for x in m.calls),len(m.toasts)
-assert np_opens()==(11,['window_close'],False,1) and np_opens(0xff)==(0,[],True,0)
-assert np_opens(g_po_status=1)==np_opens(g_block_withoutphone_flag=0)==(0,['player_start'],True,0); passed()
+if not is_m1plus:  # M1 Plus: V2.1 has no Headphones Required; m1plus_nav_shims.c's check_forbid_play_no_headset never forbids
+    GATE=syms['check_forbid_play_no_headset']
+    def hp_on(m,**state):
+        """m with stock's gate run, not answered, and the switch on; state's bytes are an output, test mode or the switch off."""
+        del m.handlers[GATE]; m.byte(syms['g_block_withoutphone_flag'],1)
+        for name,v in state.items(): (m.word if name=='bt_showcoding' else m.byte)(syms[name],v)
+        return m
+    def forbids(patched,ask=0,**state):
+        c=hp_on(Machine(patched),**state); c.mock('notifyPrompt'); ret=c.call(address=GATE,args=(ask,0,0,0),gap=0)
+        return ret,[(c.text(x[1]),c.get(x[2]),c.get(x[2]+4)) if x[0]=='navigator_to_with_context' else x[0] for x in c.calls if x[0]!='memset']
+    NOTICE=['getFormatString',('dialog/msginfo_dialog',1,2000)]
+    for patched in (True,False):
+        assert forbids(patched)==(1,NOTICE) and forbids(patched,1)==(1,['getFormatString','notifyPrompt'])
+        for state in (dict(g_block_withoutphone_flag=0),dict(g_testmode_flag=1),dict(bt_linkstatus=1,bt_showcoding=1),
+                      dict(g_otg_status=2),dict(g_po_status=1),dict(g_bal_status=1)):
+            assert forbids(patched,**state)==(0,[]),state
+        for state in (dict(bt_linkstatus=1),dict(bt_showcoding=1),dict(g_otg_status=1)):
+            assert forbids(patched,**state)==(1,NOTICE),state
+    passed()
+    # Q2 Pod's two starts of its own, with stock's gate run: each asks with 0 and starts nothing it refuses. Play/Pause
+    # when not playing (ringnav_play_pause, the hook on stock's player_play_pause, whose body is the toggle here; a pause
+    # always goes through), the side buttons' and a headset's skip (media_key, playing or not). The toggle answers at +12,
+    # past the 3-word PIC prologue the hook's trampoline skips (build.py), so ringnav_play_pause and the real gate run.
+    def hp_keys(key,playing=False,**state):
+        m=hp_on(HeadsetMachine(),**state); toggle=syms['player_play_pause']; del m.handlers[toggle]; m.handlers[toggle+12]='hs:local_toggle'
+        m.playing=playing; m.fn('media_key',O[key]); return m.actions,sum(x[0]=='navigator_to_with_context' for x in m.calls)
+    for key,does in (('KEY_PLAY','play'),('KEY_FWD_BTN','local_next'),('KEY_BACK_BTN','local_prev')):
+        assert hp_keys(key)==([],1) and hp_keys(key,g_po_status=1)==hp_keys(key,g_block_withoutphone_flag=0)==([(1,does)],0),key
+    assert hp_keys('KEY_PLAY',True)==([(1,'pause')],0) and hp_keys('KEY_FWD_BTN',True)==([],1); passed()
+    # Stock's own start runs through Q2 Pod's hook: Now Playing opened with a track to start, the way a list row's tap
+    # goes. Stock's playing_page_init, whole: refused, it shows the message, closes the window it was given and returns
+    # STOP before it starts or builds anything, and ringnav_playing binds nothing to a window that is gone. With an
+    # output the track starts and the labels bind, as they do opened with nothing to start (0xff), which asks nothing.
+    def np_opens(start=1,**state):
+        m=hp_on(QueueMachine(queue=3,pos=1),**state); win=m.node('window','playing_page'); m.word(win+O['W_PARENT'],m.wm)
+        m.stack.append(win); m.top=win; ctx=m.alloc(16)
+        for i,v in enumerate((m.get(syms['mcl_pdeqplaylist']),0,start,0)): m.word(ctx+4*i,v)
+        ret=m.call(address=HOOKS['playing_page_init'][0],args=(win,ctx,0,0),gap=0)
+        return ret,[x[0] for x in m.calls if x[0] in ('player_start','window_close')],any(x[0]=='widget_lookup' for x in m.calls),len(m.toasts)
+    assert np_opens()==(11,['window_close'],False,1) and np_opens(0xff)==(0,[],True,0)
+    assert np_opens(g_po_status=1)==np_opens(g_block_withoutphone_flag=0)==(0,['player_start'],True,0); passed()
+else: not_ported('Headphones Required: stock V1.36\'s check_forbid_play_no_headset gates starts (1.8.0)')
 # Resume on connect (docs/internals.md#resume-on-connect), local music and Spotify. Off (default): a
 # headset's PLAY within CONNECT_HOLD_MS (5 s) of the link starts nothing, a later one plays. On: it plays.
 for owner in (1,2):
