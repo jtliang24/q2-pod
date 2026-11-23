@@ -975,7 +975,9 @@ extern unsigned char m1_return_latch;
 #define LCD_OFFLINE_FB M1_UNPORTED
 #define LCD_LINE_LENGTH M1_UNPORTED
 #define LCD_FORMAT M1_UNPORTED
-#define LCD_BGRA8888 M1_UNPORTED
+/* AWTK's BITMAP_FMT_BGRA8888, V2.1's too (bitmap_t's format above): Cover Flow's frames since 1.8.1 (opaque_frame),
+ * filled BGRA (bgra) for the Q2's screen, so the M1's must say so or they draw with no format */
+#define LCD_BGRA8888 3
 /* The state record and S90play's crash log (1.6.1) run on M1: /mnt/data is V2.1's writable UBIFS. The hardware
  * watchdog (1.6.2) runs on every M1 build (2.9; navigation.c wdt_poll): V2.1 ships the Q2's soc_watchdog.ko and
  * libhardware2.so byte for byte, and nothing of its own opens /dev/jz_watchdog. */
