@@ -49,10 +49,10 @@ CARD = "/mnt/mmc"
 LOG = "/tmp/q2-demo.log"  # --dev builds' demo output (tools/build.py LOG_HOOK)
 TRAILER = re.compile(rb"\n\0q2rc=(\d+)\n\Z")  # run()'s last line: the exit status
 SETTLE_S, SETTLE_POLL_S, REBOOT_WAIT_S = 5, .15, 360
-# demo's byte globals at stock V1.32's addresses, as build/*/peq_platform.h has them; test/remote.py checks them.
-GLOBALS = {"backlight": ("g_backlight_status", 0x99f5b0), "usb": ("g_usblink_status", 0xa38aef),
-           "keylock": ("g_keylock_flag", 0xa38c32), "lockscreen": ("g_lockscreen_pageflag", 0xa38b0f),
-           "volume": ("g_volume", 0xa38c41)}
+# demo's byte globals at stock V1.36's addresses, as build/*/peq_platform.h has them; test/remote.py checks them.
+GLOBALS = {"backlight": ("g_backlight_status", 0x9b3214), "usb": ("g_usblink_status", 0xa4ca5f),
+           "keylock": ("g_keylock_flag", 0xa4cba5), "lockscreen": ("g_lockscreen_pageflag", 0xa4ca7f),
+           "volume": ("g_volume", 0xa4cbb5)}
 # The same bytes in V2.1's demo (an M1 Plus build's peq_platform.h: backlight_status, usblink_status, keylock_flag,
 # lockscreen_pageflag, volume), read on a Q2 with an md-rotary-knob.
 M1_GLOBALS = {"backlight": 0x97cae4, "usb": 0xa059f4, "keylock": 0xa05aa0, "lockscreen": 0xa059fc, "volume": 0x97cb10}
@@ -422,13 +422,26 @@ def install(tar):
         raise ValueError("update.tar reads back differently from the card; check the card")
 
 
+def local_addrs():
+    """This PC's IPv4 addresses: every interface's, by Linux's `ip` (a Q2 on a hotspot while the default
+    route is Ethernet's), else the default route's alone."""
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"], capture_output=True, text=True).stdout
+    except OSError:
+        out = ""
+    if addrs := re.findall(r"inet ([\d.]+)", out):
+        return addrs
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("8.8.8.8", 80))  # picks the route's local address; sends nothing
+        return [s.getsockname()[0]]
+
+
 def find(hosts=None):
-    """Addresses of this PC's /24 (by its default route) where q2remote answers. The probe sends no key:
-    a q2remote answers ERR to any wrong one."""
+    """Addresses of this PC's /24s (local_addrs) where q2remote answers. The probe sends no key: a
+    q2remote answers ERR to any wrong one."""
     if hosts is None:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("8.8.8.8", 80))  # picks the route's local address; sends nothing
-            hosts = [str(h) for h in ipaddress.ip_network(f"{s.getsockname()[0]}/24", strict=False).hosts()]
+        nets = {ipaddress.ip_network(f"{a}/24", strict=False) for a in local_addrs()}
+        hosts = [str(h) for net in sorted(nets) for h in net.hosts()]
     def probe(host):
         try:
             with socket.create_connection((host, PORT), 2) as s:
@@ -470,6 +483,14 @@ def symbol_table(path):
     return keys, [table[k] for k in keys], bisect.bisect_right
 
 
+def cache_file(cache, base):
+    """cache/base when base is one plain file name, else None: base is the Q2's word, and a separator or a
+    drive/stream colon in it would name a file outside cache on Windows."""
+    # ponytail: Windows device names (CON, NUL, COM1...) still pass; only a reply from something posing as the Q2 sends one
+    if base in ("", ".", "..") or set(base) & set(':/\\'): return None
+    return cache / base
+
+
 def profile(seconds, all_threads, build):
     """Sample demo's threads with q2remote --prof; the most frequent functions by thread state."""
     import collections
@@ -498,8 +519,7 @@ def profile(seconds, all_threads, build):
                 cands = []
                 if base == "demo" and build:
                     cands = [(pathlib.Path(build) / "patch.elf", 0), (pathlib.Path(build) / "demo", 0)]
-                else:
-                    local = cache / base
+                elif local := cache_file(cache, base):
                     if not local.exists(): pull(path, str(local))
                     cands = [(local, lo - off)]
                 for f, bias in cands:

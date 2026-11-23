@@ -1,6 +1,6 @@
 /* M1 Plus: logo_sync's checks of a 320x480 card logo. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-    const char *err = "Boot logo must be a 320x480 JPEG";
+    const char *err = logo_refused;
     (void)unused;
     if (access(LOGO_SRC, 0))
         unlink(LOGO_DST), err = 0;

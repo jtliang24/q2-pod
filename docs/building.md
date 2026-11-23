@@ -16,7 +16,7 @@
 - The test dependencies: `pip install -r requirements.txt`
 - Alternatively, use the included Nix flake devshell for a hermetic build environment: `nix develop`
 - The original stock firmware:
-  - **Shanling Q2 (V1.32 ZIP):** SHA-256 `154c17822d09be001be35c03d2d3488424dee195221790bd70864480d55b0f00`, or the `update.tar` in it, `0a910790ef7902b0fe7de7d0f9f26cdac3f2c0909368c6c90778a67ee3b5dab1`
+  - **Shanling Q2 (V1.36 ZIP):** SHA-256 `4e298cab6c12d86cfc55565645f7e3ae11d3fb44677a93ca13991e7184ecec4e`, or the `update.tar` in it, `7f57884420e324ac3263571d96a35f04bbef79f35dac34162655c5822bdaa684`
   - **Shanling M1 Plus (V2.1 ZIP):** SHA-256 `db7bdbc42ffe6d5c1e3fdca9363edb78a01898b9a725c34793394cf6abfa33c0`, or the `update.bin` in it, `1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925`
 
   `tools/build.py` refuses any other input.
@@ -25,8 +25,8 @@
 
 ### Shanling Q2
 ```sh
-python3 tools/build.py 'Q2 Firmware V1.32.zip' --out /tmp/q2-build                 # release build
-python3 tools/build.py 'Q2 Firmware V1.32.zip' --out /tmp/q2-dev --dev             # test build
+python3 tools/build.py 'Q2 Firmware V1.36.zip' --out /tmp/q2-build                 # release build
+python3 tools/build.py 'Q2 Firmware V1.36.zip' --out /tmp/q2-dev --dev             # test build
 ```
 
 ### Shanling M1 Plus
@@ -54,20 +54,20 @@ buffer limits are unchanged. See
 [audio-notifier.md](audio-notifier.md) for the exact scope.
 
 ```sh
-python3 tools/build.py 'Q2 Firmware V1.32.zip' --out /tmp/q2-notifier --dev --aic-idle-wait
+python3 tools/build.py 'Q2 Firmware V1.36.zip' --out /tmp/q2-notifier --dev --aic-idle-wait
 ```
 
 ### FLAC fast paths
 
-On by default: `--flac-experiments sync,lpc,output` (all three). Pass a subset to build only some, or `--flac-experiments ""` for the stock decoder paths. Each is checked against the pinned V1.32 player.
+On by default: `--flac-experiments sync,lpc,output` (all three). Pass a subset to build only some, or `--flac-experiments ""` for the stock decoder paths. Each is checked against the pinned V1.36 player.
 
 ### Versioning
 
-The updater refuses only a firmware whose version literal is identical to the installed one (`update_firmware`, `0x4f8440`; the online check `check_otginfo`, `0x4f8968`). So each build carries a 5-character tag, `VERSION` (`x.y.z`, single digits) packed as `V<xyz>I`. For example, 1.0.0 is `V100I`. The mod installs over stock and over any other build, and stock V1.32 installs back over it.
+The updater refuses only a firmware whose version literal is identical to the installed one (`update_firmware`, `0x502bd0`; the online check `check_otginfo`, `0x5030f8`). So each build carries a 5-character tag, `VERSION` (`x.y.z`, single digits) and `BETA` (a pre-release's beta number, 0 for the release) packed as `V<xyz><beta>`; a release build stops unless both are single digits. For example, 1.8.0 beta 2 is `V1802` and 1.8.0 is `V1800`, so each beta and then the release installs over the one before. Releases up to 1.8.0 BETA were packed as `V<xyz>I` (1.0.0 was `V100I`). The mod installs over stock and over any other build, and stock V1.36 installs back over it.
 
-About's **FW. Version** row reads the same literal, so it shows the stock firmware's version (`STOCK_VERSION`, from the stock `firmware_v20.info`). A **CFW. Version** row below it shows `<version> Pod`, plus ` dev N` in `--dev` builds. Release tags use the plain version (`1.0.0`); releases up to 1.0 were `V`-prefixed. Each release carries `update.tar`.
+About's **FW. Version** row reads the same literal, so it shows the stock firmware's version (`STOCK_VERSION`, from the stock `firmware_v20.info`). A **CFW. Version** row below it shows `<version> Pod`, plus ` beta N` in a beta, or ` dev N` in `--dev` builds. Release tags use the plain version (`1.0.0`); releases up to 1.0 were `V`-prefixed. Each release carries `update.tar`.
 
-`--dev` numbers each test build from the untracked `.build-number` and tags it `V` plus that number in three base-36 digits, then `i` (`V001i`, `V002i` … `VZZZi`). No two test builds share a tag, and none equals a release's, so the updater installs each test build over the last and the release over any of them. `--dev` applies to that build only: the release procedure never passes it, and the manifest records the build number as `dev` (`false` otherwise).
+`--dev` numbers each test build one past the untracked `.build-number` and the `build-number` in the git directory that every worktree of the checkout shares, and tags it `V` plus that number in three base-36 digits, then `i` (`V001i`, `V002i` … `VZZZi`). No two test builds from one repository's worktrees share a tag (a separate clone counts on its own), and none equals a release's, so the updater installs each test build over the last and the release over any of them. `--dev` applies to that build only: the release procedure never passes it, and the manifest records the build number as `dev` (`false` otherwise).
 
 `--update-repo OWNER/NAME` points **Network Update** at another GitHub repo's latest release, so a fork's test builds update from the fork's own releases. It defaults to `DiamondBond/q2-pod`, so a build without it is unchanged. The manifest records it as `update_repo`, and `tools/release.py` refuses a build that points anywhere else.
 
@@ -92,7 +92,7 @@ python3 test/mp3.py                        # native Xing seek bounds, CRC and tr
 python3 test/mp3_gapless.py                # gapless parser/PCM and generated LAME/FFmpeg comparisons (cc, lame, ffmpeg, pkg-config, libavcodec/libavutil/libmad development files)
 python3 test/mp3_gapless_player.py BUILD   # the built gapless hooks, then stock's demuxer and libmad under Unicorn on generated files (lame, unsquashfs, readelf)
 python3 test/build.py                      # JPEG headers, dev tags, and the boot scripts (S90play's dual boot and crash log, S11logo's splash) under the host sh; no ZIP or emulator
-python3 test/build.py 'Q2 Firmware V1.32.zip'   # packaging checks (custom logo, quoted paths)
+python3 test/build.py 'Q2 Firmware V1.36.zip'   # packaging checks (custom logo, quoted paths)
 python3 test/m1plus/build.py 'M1 Plus Firmware V2.1.zip'  # the same for M1 Plus (and its --ipod refusal)
 python3 test/m1plus/build.py --build /tmp/m1plus-build    # audit a build: hook jumps, demo and rootfs diffs, boot scripts
 python3 test/build.py --build BUILD         # a finished build's payloads and packaging
@@ -101,8 +101,8 @@ python3 test/aic_build.py STOCKFS BUILD    # notifier development guard, ABI, de
 python3 test/remote.py                     # q2remote protocol, auth, event and framebuffer checks
 python3 test/rotator.py STOCK_MODULE        # actual MIPS rotator clock ownership and failure paths
 python3 test/rotator_build.py [BUILD...]    # dev-only guard (no build needed); given builds, packed/default module isolation
-python3 test/playback.py /tmp/q2-build     # grouped traversal, snapshots and the wheel's ticks
-python3 test/patch.py /tmp/q2-build        # the patched MIPS payload, wheel and UI scenarios
+python3 test/playback.py /tmp/q2-build     # grouped traversal, snapshots and the wheel's ticks (cc)
+python3 test/patch.py /tmp/q2-build        # the patched MIPS payload, wheel and UI scenarios (cc)
 python3 test/chapters.py                   # embedded chapter parsing, both MP4 formats and async extraction
 python3 test/m4b.py /tmp/q2-build          # native TagLib M4B/MP4 metadata dispatch
 python3 test/id3.py /tmp/q2-build          # the built player's MP3 ReplayGain on ID3v2.3/2.4 tags
@@ -114,7 +114,7 @@ python3 test/hci_natural.py /tmp/q2-build   # natural changes in the real player
 python3 test/player_seam.py /tmp/q2-build   # AAC, Opus and Vorbis gapless trims in the real player, each format's seam and each wrong tag against stock (ffmpeg, unsquashfs)
 python3 test/mp3_gapless_player.py /tmp/q2-build  # built MIPS gapless hooks, preload isolation, seeks and cleanup
 python3 test/ldac.py /tmp/q2-build         # shipped LDAC intermediate rates and native adaptive controller
-python3 test/headset_io.py /tmp/q2-build   # real MIPS headset worker with simulated kernel I/O
+python3 test/headset_io.py /tmp/q2-build   # real MIPS headset worker with simulated kernel I/O (cc)
 python3 test/bluealsa.py /tmp/q2-build     # the patched bluealsa's DROP paths against stock's, delayed encoder signal
 python3 test/alsa.py BUILD QEMU_MIPSEL     # ALSA startup lock regression (see internals.md)
 python3 test/m1plus/boot.py /tmp/m1plus-build     # M1 Plus: the build's demo and V2.1's under qemu-mipsel, started and walked by touch and keys
@@ -127,6 +127,7 @@ python3 -m pytest test/fw --basetemp ~/.cache/q2-pytest/fw  # the firmware's C o
 - **MIPS suite:** `test/patch.py` executes the actual patched payload and the stock key and touch filters under Unicorn. UI services are mocked; the one other mocked boundary is the `system()` call that Key Tone uses to click the speaker. Case coverage lives in `test/patch.py`. Run the payload, headset worker, metadata dispatch and packaging checks for both Stock and iPod builds.
 - **M1 Plus:** run the M1's copies of the suites, in `test/m1plus/` (`build`, `patch`, `boot`, `playback`, `id3`, `m4b`, `headset_io`), and the shared `ldac` and `bluealsa`, on an M1 Plus build; `test/` holds upstream's, for the Q2. `test/m1plus/build.py --build` checks that V2.1's demo differs from stock only at the `M1PLUS_HOOKS` jumps, `window_manager_paint`, the version, clock literals, the zeroed `.pdr` and the appended payload. It also checks that the rootfs differs only in the files the build names, and it runs the dual boot and splash scenarios on the image's own `S90play` and `S11logo_display_shell`. The MIPS suites print two kinds of lines for what the port lacks. `KNOWN GAP: <name>` is a real check that fails today, shown with its failing assertion; it must go on failing, and a run fails once it passes, so the marker is removed with the fix. `NOT PORTED: <name>` is a check M1 Plus skips, because the feature isn't in the M1 Plus build (named with the missing hook or patch) or the test still needs V1.32 code (`test: ...`). `test/m1plus/patch.py` ends with a count of both.
 - **M1 Plus startup and touch:** `test/m1plus/boot.py` runs V2.1's whole demo, stock and patched, in a bwrap sandbox under qemu-mipsel (`qemu-user` and `bubblewrap` are in the devShell), with V2.1's own dbus-daemon, a preloaded shim for the framebuffer, the device's serial, the touchscreen (it stands in for tslib, replaying touches) and the buttons and knob (their devices are FIFOs the harness writes Linux key events to), and the first-boot language set. The patched demo must stay up as long as stock, draw the same Home below the status bar, and enter the payload through the hooks startup reaches (QEMU's execution log of the payload's range). Then both take the same touches and keys through Home, System Setting, About, Playback Setting and its EQ: each screen must match stock's, or differ where the payload changes it (About's CFW. Version row, the PEQ editor), the knob must turn the volume on both, and the editor's back button must close it and Previous (Knob: Volume) must not; Back from Advanced's Preamp screen must step back to Advanced, not close it; with Knob: Navigation, Previous must close System Setting and leave Home as it is; Home's last page must match stock's but for the Q2 Pod card, which opens its page (and Shuffle from it), closed by Previous and by the back button. `--home-menu` seeds V2.1's Home with six cards instead (`[MAIN] HOMEMENU`): Home must match stock's but for the page dots, and the Q2 Pod card, alone on the second page, must open its page. `--media` mounts a small card on a tmpfs: two 11-minute songs, a book and a photo, with V2.1's `songtable` listing the songs. On the Q2 Pod page, Long Songs must measure both songs at 660 s, a tap on the first book and the first photo must open the reader and the viewer, and Shuffle Songs must save Shuffle as the play mode. Otherwise the card is empty, and the DAC, GPIO and battery are not emulated. `--captures DIR` writes every screen.
+- **Where a machine's hook runs:** `Machine.hook` (the mocks, and what a test's subclass adds) is Python, so Unicorn does not call it at every instruction: a small C filter, compiled as the suite starts (`cc`), calls it at each symbol's address, at each address a mock is set at and anywhere in the mocks' own region (`0x1000000` up). A hook that tests any other address itself (a place inside a stock function) names it first with `watch(address)`, or is never called there. `test/playback.py` and `test/headset_io.py` run the same machine.
 - **Draw-call trace:** `Q2_TRACE=FILE python3 test/patch.py BUILD` also writes every draw and widget-property call, each hook's return and each passed case to FILE, by value: payload addresses appear as symbol names (or `P`), stack ones as `S`. Two builds that draw the same give byte-identical files, so `cmp` checks a refactor that should change nothing on screen.
 - **Known gap:** the stock rounded vgcanvas branch can't run end to end under Unicorn 2.1.4. Stock is built `-mfp64`, and Unicorn's MIPS32 FPU only implements `FR=0`, so its 64-bit conversions trap. The test runs the branch up to that instruction and asserts the calls before it.
 - **Reproducibility:** two fresh builds must produce identical `update.tar` files. Packaging verifies MD5 entries, unchanged kernel and rootfs metadata, and a rootfs no larger than stock.
@@ -155,6 +156,7 @@ Q2_FW_STRICT=1 python3 -m pytest test/fw    # fail a test that reaches a stub to
 - **q2video:** `patch/video.c` is a program of its own on the Q2, so `test/fw/video_host.py` builds it into a library of its own, the same way: the glibc and alsa-lib calls it declares are stubs, and `fw_video_run` runs `main` to its return or its `_exit`. There is no second process: when `fork` answers a pid, the harness first runs `ffmpeg()`'s child's half in place, with that call's own arguments read off its frame where the debug info puts them, so the child's `dup2`s and `execv` reach the stubs too. Reading that frame takes x86-64's layout, so the harness builds nowhere else. `test/fw/test_video.py` answers the stubs as a simulated Q2.
 
 - **Writing one:** `fw.fn('lyrics__lrc_time', restype, *argtypes)` reaches a static as `<file>__<name>`, and `fw.mock` and `fw.calls` take stub names: a stock function's, or `fw_<name>` for libc (`fw_fopen`). Work out the expected answer from what the function is for before running it.
+- **Song durations:** `python3 -m pytest test/fw/test_durations.py test/fw/test_nav_library_pages.py -k 'durations or long_songs or lengths or cue'` covers the shared cache, Long Songs and Update Local Music's pass; Classic's turned panel and the MIPS worker are `test/patch.py`'s.
 - **A known bug** stays as `@pytest.mark.xfail(strict=True, reason='BUG: ...')`: the test fails the job as soon as the bug is fixed, until the mark goes.
 - **Limits:** the code runs 64-bit, so `long` and pointers are wider than on the Q2, and stock widgets' layouts don't hold. Code that depends on those stays with `test/patch.py`. `peq_player.c`, `mp3_gapless.c` and the FLAC paths are the player's, tested by `test/peq.py`, `test/mp3_gapless.py` and the `test/flac_*.py` scripts.
 
@@ -228,7 +230,7 @@ All 13,658 took 38 minutes one file after another, pinned with `CMUT_CPUS` to fo
 
 The order for the rest:
 
-1. The rest of `test/fw`'s files, by size: `navigation.c` and `playback.c` among them. `test/patch.py` takes about 6 minutes a run and needs a stock build, so it can't run per mutant in public CI.
+1. The rest of `test/fw`'s files, by size: `navigation.c` and `playback.c` among them. `test/patch.py` takes about 3.5 minutes a run and needs a stock build, so it can't run per mutant in public CI.
 2. `coverflow.c` and the `peq*` files, through `test/coverflow.py` and `test/peq.py`, which need the 32-bit libraries.
 
 ## Coverage

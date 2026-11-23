@@ -370,7 +370,7 @@ static struct {
     unsigned m, cap;
 } era __attribute__((section(".scratch")));
 
-static int era_sql(const char *sql, int (*row)(void *, int, char **, char **), void *ctx) {
+int era_sql(const char *sql, int (*row)(void *, int, char **, char **), void *ctx) {
     void *db = 0;
     /* Era uses SQLite directly rather than the stock library query wrappers. */
     char *expanded = library_scope_query(sql); /* none: the whole library, as library_query */
@@ -426,27 +426,33 @@ static const char *era_name(char *buf, int decade) {
     return buf;
 }
 
-/* Album i's record: the album name's songs, the one at its path. *songs holds it, the caller's. */
+/* Album i's record: the album name's songs, the one at its path. *songs holds it, the caller's;
+ * *n is the query's count, -1 when it failed. */
 static int era_by_name(void *name) { return getMusicByAlbum(name); }
-static void *era_record(unsigned i, void **songs) {
-    int n;
-    *songs = staged_music(era_by_name, era.v[i].album, &n);
+static void *era_record(unsigned i, void **songs, int *n) {
+    *songs = staged_music(era_by_name, era.v[i].album, n);
     for (unsigned k = 0; k < deque_size(*songs); ++k)
         if (!strcmp(P(deque_at(*songs, k), REC_PATH), era.v[i].path)) return deque_at(*songs, k);
     return 0;
 }
-/* Every album's tracks, in the page's order, each in album order. ponytail: two queries an album,
- * as Coverflow's All albums; one decade query split back into albums if a large decade drags. */
+/* Every album's tracks, in the page's order, each in album order; an album whose query failed is
+ * skipped, and 0 if every album's did.
+ * ponytail: two queries an album, as Coverflow's All albums; one decade query split back into
+ * albums if a large decade drags. */
 static void *era_songs(void) {
     void *all = _create_deque("stSongInfo");
     deque_init(all);
+    unsigned failed = 0;
     for (unsigned i = 0; i < era.m; ++i) {
-        void *songs, *r = era_record(i, &songs);
-        void *t = r ? coverflow_album_tracks(r) : 0;
+        int n;
+        void *songs, *r = era_record(i, &songs, &n);
+        failed += n < 0;
+        void *t = r && n >= 0 ? coverflow_album_tracks(r) : 0;
         for (unsigned j = 0; t && j < deque_size(t); ++j) _deque_push_back(all, deque_at(t, j));
         if (t) deque_destroy(t);
         deque_destroy(songs);
     }
+    if (era.m && failed == era.m) return deque_destroy(all), (void *)0;
     return all;
 }
 /* Shuffle's songs: one query for the decade's files, then the library filtered by them; its
@@ -470,11 +476,9 @@ static int era_key_cmp(const void *a, const void *b) {
     unsigned x = *(const unsigned *)a, y = *(const unsigned *)b;
     return x < y ? -1 : x > y;
 }
-static void *era_shuffle_songs(void) {
+static void *era_shuffle_songs(void) { /* 0 if the query failed */
     char sql[2048];
     int from = era.m ? era.v[0].year / 10 * 10 : 0, n;
-    void *out = _create_deque("stSongInfo");
-    deque_init(out);
     /* The songs of ERA_ALBUMS' groups dated in the decade, matched on ALBUM_GROUP's keys. */
     tk_snprintf(
         sql, sizeof sql,
@@ -485,10 +489,13 @@ static void *era_shuffle_songs(void) {
         "(g.d is null or rtrim(s.fileurl,replace(s.fileurl,'/',''))=g.d)",
         "select distinct s.id", ALBUM_YEAR, MUSIC_WHERE, ALBUM_GROUP, from, from + 9);
     era_keys.n = 0;
-    if (era.m && era_sql(sql, era_key_row, 0) && era_keys.n) {
+    void *out = 0;
+    if (!era.m || era_sql(sql, era_key_row, 0)) out = _create_deque("stSongInfo"), deque_init(out);
+    if (out && era_keys.n) {
         qsort(era_keys.v, era_keys.n, sizeof *era_keys.v, era_key_cmp);
         void *all = staged(songs_unsorted, (void *)1, &n);
-        for (unsigned i = 0; i < deque_size(all); ++i) {
+        if (n < 0) deque_destroy(out), out = 0; /* the library load failed */
+        for (unsigned i = 0; out && i < deque_size(all); ++i) {
             unsigned key = (unsigned)I(deque_at(all, i), REC_ID), lo = 0, hi = era_keys.n;
             while (lo < hi) /* the first key not below this one */
                 if (era_keys.v[(lo + hi) / 2] < key)
@@ -509,6 +516,10 @@ static int era_pick(void *ctx, void *event) {
     int i = (int)(long)ctx;
     if (i < 2) {
         void *all = i ? era_shuffle_songs() : era_songs();
+        if (!all) {
+            toast("Era unavailable"); /* as a decade's albums: not a card that's away */
+            return 0;
+        }
         if (!deque_size(all) || access(P(deque_at(all, 0), REC_PATH), 0))
             toast("Storage unavailable");
         else if (i)
@@ -518,15 +529,18 @@ static int era_pick(void *ctx, void *event) {
         deque_destroy(all);
         return 0;
     }
-    void *songs, *r = (unsigned)(i - 2) < era.m ? era_record((unsigned)(i - 2), &songs) : 0;
-    if (!r || !coverflow_goto_album(r)) toast("Album not found");
+    int n = 0;
+    void *songs, *r = (unsigned)(i - 2) < era.m ? era_record((unsigned)(i - 2), &songs, &n) : 0;
+    if (n < 0) /* partial rows then an error: not an album to open */
+        toast("Era unavailable");
+    else if (!r || !coverflow_goto_album(r))
+        toast("Album not found");
     if ((unsigned)(i - 2) < era.m) deque_destroy(songs);
     return 0;
 }
 static int era_open_decade(void *ctx, void *event) {
     int k = (int)(long)ctx, from = era.decade[k];
-    if (era.albums || !(era.albums = page_open("era_albums_page", era_closed, page_keyup)))
-        return 0;
+    if (era.albums) return 0;
     char sql[1024], name[16], detail[300];
     tk_snprintf(
         sql, sizeof sql, /* MUSIC_WHERE's like patterns hold '%': an argument, not the format */
@@ -535,7 +549,15 @@ static int era_open_decade(void *ctx, void *event) {
     era.v =
         calloc((unsigned)era.count[k] + 1, sizeof *era.v); /* the decade's count, from era_menu */
     era.cap = era.v ? (unsigned)era.count[k] : 0;
-    era_sql(sql, era_album_row, 0);
+    if (!era.v || !era_sql(sql, era_album_row, 0)) { /* as era_menu: not a decade of no albums */
+        era_free();
+        toast("Era unavailable");
+        return 0;
+    }
+    if (!(era.albums = page_open("era_albums_page", era_closed, page_keyup))) {
+        era_free();
+        return 0;
+    }
     void *view = page_list(era.albums, era.albums, 0, era_name(name, from), (int)era.m + 2, 64);
     tk_snprintf(detail, sizeof detail, era.m == 1 ? "%u album" : "%u albums", era.m);
     page_row_detail(view, 0, "Play All", detail, era_pick);
@@ -572,109 +594,16 @@ int era_menu(void *ctx, void *event) {
     return 0;
 }
 
-/* Long Songs (docs/internals.md#long-songs): the library's songs over LONG_SONG_S, longest first.
- * The database keeps no length, so each file's is probed once, through stock's TagLib, on a worker
- * thread, and kept in LENGTHS_FILE by path hash: {key, seconds} pairs sorted by key, 0 seconds for
- * a file TagLib can't read. A CUE track with both ends needs no probe. */
-#define LENGTHS_FILE "/mnt/data/ringnav-lengths"
+/* Long Songs shares durations.c's cache and worker with Cover Flow. With Scan Song Durations off,
+ * closing the page stops its pass as Cancel does, keeping what was measured; on, the pass goes on
+ * and Cover Flow shows what it measures. */
 typedef struct {
     unsigned key, sec;
 } length_t;
 static struct {
-    length_t *tab, *jobs; /* the cache, sorted; the files to probe, sec filled as done */
-    char **paths;         /* the jobs' files, the worker's own copies */
-    unsigned n, read, timer;
-    unsigned long thread;
-    int total, running;
-    volatile int done, cancel;
-    void *songs, *title; /* the library, while its lengths are probed, and the count's title */
+    unsigned timer;
+    void *songs, *title;
 } ls __attribute__((section(".scratch")));
-
-static void lengths_read(void) {
-    if (ls.read) return;
-    unsigned size;
-    length_t *tab = read_all(LENGTHS_FILE, ~0u, &size);
-    ls.read = tab || file_size(LENGTHS_FILE) <=
-                         0; /* unread, not empty: not saved over, read again next time */
-    ls.n = size / sizeof(length_t);
-    if (!ls.n) free(tab), tab = 0;
-    ls.tab = tab;
-}
-
-/* key's seconds, -1 when never probed. */
-static int length_of(unsigned key) {
-    unsigned lo = 0, hi = ls.n;
-    while (lo < hi) {
-        unsigned mid = lo + (hi - lo) / 2;
-        if (ls.tab[mid].key < key)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    return lo < ls.n && ls.tab[lo].key == key ? (int)ls.tab[lo].sec : -1;
-}
-
-/* ponytail: a 32-bit path hash; two files that collide share a length (~1% across 10k files). */
-static unsigned file_key(void *r) { return fnv(FNV_SEED, P(r, REC_PATH)); }
-
-/* r's seconds: a CUE track's from its ends (to the file's end for the last), else the file's;
- * -1 when the file was never probed. */
-static int song_length(void *r) {
-    int start = I(r, REC_CUE_START), end = I(r, REC_CUE_END), len;
-    if (end > start) return end - start;
-    len = length_of(file_key(r));
-    return len < 0 ? -1 : len > start ? len - start : 0;
-}
-
-static int by_key(const void *a, const void *b) {
-    unsigned x = ((const length_t *)a)->key, y = ((const length_t *)b)->key;
-    return (x > y) - (x < y);
-}
-
-/* AudioProperties::length(), as libtag_c's taglib_audioproperties_length calls it: vtable +0xc. */
-static void *ls_worker(void *unused) {
-    while (ls.done < ls.total && !ls.cancel) {
-        /* ponytail: an oversized Ogg header (ogg_tags) would cost TagLib ~4 times it; no length */
-#if M1PLUS
-        void *f = ogg_tags(ls.paths[ls.done], 0) ? 0 : taglib_file_open(ls.paths[ls.done], 1); /* read audio properties: the length */
-#else
-        void *f = ogg_tags(ls.paths[ls.done], 0) ? 0 : taglib_file_new(ls.paths[ls.done], 1);
-#endif
-        void *p = f ? taglib_file_audioproperties(f) : (void *)0;
-        int sec = p ? ((int (*)(void *))(*(void ***)p)[3])(p) : 0;
-        ls.jobs[ls.done].sec = sec > 0 ? (unsigned)sec : 0;
-        if (f) taglib_file_free(f);
-        ++ls.done;
-    }
-    return 0;
-}
-
-/* The worker stopped, what it probed merged into the cache and saved, its jobs freed. */
-static void ls_stop(void) {
-    worker_stop(ls.thread, &ls.running, &ls.cancel, &ls.timer);
-    unsigned n = ls.n + (unsigned)ls.done;
-    length_t *tab = calloc(n + 1, sizeof *tab);
-    if (tab && ls.done) {
-        if (ls.n) memcpy(tab, ls.tab, ls.n * sizeof *tab);
-        memcpy(tab + ls.n, ls.jobs, (unsigned)ls.done * sizeof *tab);
-        qsort(tab, n, sizeof *tab, by_key);
-        unsigned k = 0; /* a file probed twice (two CUE tracks to its end) is kept once */
-        for (unsigned i = 0; i < n; i++)
-            if (!k || tab[i].key != tab[k - 1].key) tab[k++] = tab[i];
-        n = k;
-        free(ls.tab);
-        ls.tab = tab;
-        ls.n = n;
-        if (ls.read) blob_io(LENGTHS_FILE, LENGTHS_FILE ".tmp", ls.tab, ls.n * sizeof *ls.tab, 1);
-    } else
-        free(tab);
-    for (int i = 0; i < ls.total; i++) free(ls.paths[i]);
-    free(ls.paths);
-    free(ls.jobs);
-    ls.paths = 0;
-    ls.jobs = 0;
-    ls.total = ls.done = ls.cancel = 0;
-}
 
 static int by_length(const void *a, const void *b) {
     unsigned x = ((const length_t *)a)->sec, y = ((const length_t *)b)->sec;
@@ -689,7 +618,7 @@ static void ls_show(void) {
     length_t *v = calloc(size + 1, sizeof *v); /* key: the song's index */
     deque_init(list);
     for (unsigned i = 0; v && i < size; i++) {
-        int sec = song_length(deque_at(songs, i));
+        int sec = duration_seconds(deque_at(songs, i));
         if (sec > LONG_SONG_S) v[n].key = i, v[n++].sec = (unsigned)sec;
     }
     if (n) qsort(v, n, sizeof *v, by_length);
@@ -715,7 +644,9 @@ static void ls_show(void) {
  * (rt_play). */
 static int ls_page_closed(void *ctx, void *event) {
     rt_closed(ctx, event);
-    ls_stop();
+    stop_timer(&ls.timer);
+    if (!st.scan_durations) durations_cancel(); /* switch off: the pass is the page's own */
+    durations_busy(0, 0); /* harvest if finished; with the switch on a pass goes on */
     if (ls.songs) deque_destroy(ls.songs);
     ls.songs = 0;
     return 0;
@@ -723,56 +654,38 @@ static int ls_page_closed(void *ctx, void *event) {
 
 static int ls_done(const void *unused) {
     ls.timer = 0;
-    ls_stop();
     if (st.rt_page && ls.songs) ls_show();
     return 0;
 }
 
 static int ls_cancel(void *ctx, void *event) {
-    ls.cancel = 1; /* the poll shows what is known */
+    durations_cancel(); /* publish completed jobs when the worker exits */
     return 0;
 }
 
 static int ls_poll(const void *unused) {
-    if (ls.done >= ls.total || ls.cancel) return ls_done(0);
+    int done, total;
+    if (!durations_busy(&done, &total)) return ls_done(0);
     char t[64];
-    tk_snprintf(t, sizeof t, "Measuring songs\xe2\x80\xa6 %d/%d", ls.done, ls.total);
+    tk_snprintf(t, sizeof t, "Measuring songs\xe2\x80\xa6 %d/%d", done, total);
     page_retitle(st.rt_page, ls.title, t);
     return 8; /* RET_REPEAT */
 }
 
-/* Cover Flow's tracks panel (coverflow.c): r's seconds from the cache, -1 when never probed. */
-int song_seconds(void *r) {
-    lengths_read();
-    return song_length(r);
-}
-
-/* Long Songs' row: the files never probed are probed first, with their count and Cancel, which
- * keeps what is done; the page closing does the same. */
+/* Long Songs' row: every song measured first, whatever Scan Song Durations is, unless a whole pass
+ * already covered this library or every song already has a length; a pass running is observed,
+ * never duplicated. */
 int long_songs(void *ctx, void *event) {
     if (st.rt_page || !(st.rt_page = page_open("longsongs_page", ls_page_closed, page_keyup)))
         return 0;
     int n;
-    lengths_read();
     ls.songs = staged(songs_unsorted, (void *)1, &n);
-    unsigned size = deque_size(ls.songs);
-    ls.jobs = calloc(size + 1, sizeof *ls.jobs);
-    ls.paths = calloc(size + 1, sizeof *ls.paths);
-    for (unsigned i = 0; ls.jobs && ls.paths && i < size; i++) {
-        void *r = deque_at(ls.songs, i);
-        unsigned key = file_key(r);
-        if (song_length(r) < 0 && P(r, REC_PATH) && (ls.paths[ls.total] = strdup(P(r, REC_PATH))))
-            ls.jobs[ls.total++].key = key;
-    }
-    if (ls.total && !pthread_create(&ls.thread, 0, ls_worker, 0)) {
-        ls.running = 1;
+    if (durations_start(ls.songs)) {
         page_row_detail(
             page_list(st.rt_page, st.rt_page, &ls.title, "Measuring songs\xe2\x80\xa6", 1, 48), 0,
             "Cancel", 0, ls_cancel);
         ls.timer = timer_add(ls_poll, (void *)0, 250);
-    } else {
-        ls_stop();
+    } else
         ls_show();
-    }
     return 0;
 }

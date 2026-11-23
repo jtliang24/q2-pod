@@ -518,16 +518,16 @@ def test_a_set_the_boot_cant_write_runs_minimal_until_the_next_boot(fw, library,
 
 
 @pytest.mark.xfail(strict=True, reason='BUG: settings_read checks each option against the theme stored in THEME '
-                   'before theme_boot falls back to Minimal (st.theme = 0), so a stored Battery: Percent reads as '
-                   'Classic\'s default, Percent Inside, on a Minimal that takes Percent; the bar draws it and a press '
+                   'before theme_boot falls back to Minimal (st.theme = 0), so a stored Battery: Icon + Percent reads as '
+                   'Classic\'s default, Percent Inside, on a Minimal that takes Icon + Percent; the bar draws it and a press '
                    'saves it over')
 @in_fork
 def test_a_boot_fallen_back_to_minimal_reads_the_settings_as_minimal_does(fw, library, tmp_path):
-    q2 = Q2(fw, library, tmp_path, Flash(IPOD_THEME='1', IPOD_BATTERY='1'))
+    q2 = Q2(fw, library, tmp_path, Flash(IPOD_THEME='1', IPOD_BATTERY='2'))
     boot(q2, refuse=1)
     appearance(q2)
     assert q2.screen.row('Theme') == 'Theme: Minimal'
-    assert q2.screen.row('Battery') == 'Battery: Percent'  # Minimal takes every style; Classic only Icon and Inside
+    assert q2.screen.row('Battery') == 'Battery: Icon + Percent'  # Minimal takes every style; Classic not this one
     q2.close()
 
 
@@ -717,7 +717,7 @@ def no_such_file(q2):
 
 def startup_picture(q2):
     """Stock's config_init: SYSSET SCREENSAVERPATH into the picture, or the default when it is not a file by its
-    access call, which tools/build.py points at lockscreen_access (0x4fa41c)."""
+    access call, which tools/build.py points at lockscreen_access (0x504d24)."""
     saved = q2.flash.ini.get((b'SYSSET', b'SCREENSAVERPATH'), DEFAULT_WALL)
     access = q2.fw.fn('lockscreen_access', C.c_int, C.c_char_p, C.c_int)
     picture(q2).value = saved if saved == DEFAULT_WALL or access(saved, 4) == 0 else DEFAULT_WALL  # R_OK
@@ -726,7 +726,7 @@ def startup_picture(q2):
 class Pictures:
     """Stock's get_screensaver_image (stock_saverlist_trampoline) and p_deque_screensaverlist, which it fills: the
     default and the card's images. It resets a picture that is neither the default nor a file by its access call
-    (0x4fad60): hooked, tools/build.py's lockscreen_access; unhooked, stock's own, to which no built-in is a file."""
+    (0x505724): hooked, tools/build.py's lockscreen_access; unhooked, stock's own, to which no built-in is a file."""
     def __init__(self, q2, names, hooked=True):
         self.names, self.held = list(names), []
         access = q2.fw.fn('lockscreen_access', C.c_int, C.c_char_p, C.c_int)
@@ -1222,9 +1222,9 @@ def nearest(x):
 @pytest.fixture
 def response_level():
     """Stock's responseSetVolume level, a byte at a fixed address the poll writes: put back after."""
-    saved = C.c_byte.from_address(0xa38c41).value
+    saved = C.c_byte.from_address(0xa4cbb5).value
     yield
-    C.c_byte.from_address(0xa38c41).value = saved
+    C.c_byte.from_address(0xa4cbb5).value = saved
 
 
 def test_control_device_volume_hands_the_volume_to_the_headset_and_follows_its_keys(q2, response_level):

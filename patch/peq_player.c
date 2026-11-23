@@ -12,14 +12,14 @@ _Static_assert(__builtin_offsetof(af_instance, mul) == 40, "multiplier ABI");
 
 /* DSD (the vendor's dsdiff driver: dsf, dff, SACD iso; or FFmpeg's ffdsd*) reaches the chain as integer PCM,
  * possibly DoP, whose bits must arrive unchanged: pass it through. Never detach (2): the insert's af_add
- * (0x44d098) returns the filter its reinit just freed, and the caller (0x4291ac) then calls into it.
+ * (0x44ce18) returns the filter its reinit just freed, and the caller (0x42920c) then calls into it.
  * Codec lookup: docs/internals.md. */
 #ifdef PEQ_HOST
 extern char *peq_mpctx;
 #define MPCTX peq_mpctx
 #else
 #ifndef MPCTX_ADDR
-#define MPCTX_ADDR 0xaf9e30
+#define MPCTX_ADDR 0xafae30
 #endif
 #define MPCTX (*(char *volatile *)MPCTX_ADDR)
 #endif
@@ -159,20 +159,20 @@ static double decoded(void) { return peq_pts; }
 #define STOP_FLAG peq_next_flag
 #else
 #ifndef WRITTEN_AUDIO_PTS
-#define WRITTEN_AUDIO_PTS 0x44641c
+#define WRITTEN_AUDIO_PTS 0x44619c
 #endif
 #ifndef LENGTH_ADDR
-#define LENGTH_ADDR 0xb10e84
+#define LENGTH_ADDR 0xb11e84
 #endif
 #ifndef NEXT_FLAG_ADDR
-#define NEXT_FLAG_ADDR 0xb10e6c
+#define NEXT_FLAG_ADDR 0xb11e6c
 #endif
 #ifndef STOP_FLAG_ADDR
-#define STOP_FLAG_ADDR 0xb10e70
+#define STOP_FLAG_ADDR 0xb11e70
 #endif
 #if !M1PLUS
-/* written_audio_pts (0x44641c, a leaf): seconds decoded so far, NOPTS (-2^63) without a stream;
- * the length is {media-info}'s whole seconds (0xb10e84, demo's mclGetPlayTime). */
+/* written_audio_pts (0x44619c, a leaf): seconds decoded so far, NOPTS (-2^63) without a stream;
+ * the length is {media-info}'s whole seconds (0xb11e84, demo's mclGetPlayTime). */
 static double decoded(void) {
     char *mp = MPCTX, *sh = mp ? *(char **)(mp + 0x2c) : 0, *ds = mp ? *(char **)(mp + 0x34) : 0;
     return sh && ds ? ((double (*)(void *, void *))WRITTEN_AUDIO_PTS)(sh, ds) : -1;
@@ -321,6 +321,166 @@ static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, i
     return k;
 }
 
+/* AirPlay's tap (peq.h): what plays, at CAST_RATE, 16-bit, while the q2-airplay app reads. Another rate
+ * goes through a windowed sinc (Blackman, RS_ZEROS zero crossings a side at the lower rate's cutoff),
+ * its kernel tabled at RS_PHASES points an input frame, read between the nearest two. Dither (TPDF, 1 LSB)
+ * only where a sample isn't 16-bit already. */
+#define RS_PHASES 512
+#define RS_ZEROS 12
+#define CAST_SEEK_S 0.5 /* the song's place moving this much off its run: a seek */
+#define CAST_END_S 2.5  /* a song left this close to its end runs into the next: no skip */
+static struct {
+    cast_tap *t;
+    unsigned look;           /* frames since the file or, idle, its beat was last looked at */
+    int live;                /* the app beat at the last look: looked at every block */
+    int rate, half;          /* the kernel's input rate, its taps a side */
+    float *kernel;           /* half * RS_PHASES + 1 points, from the centre out */
+    float *buf;              /* stereo history, then the block */
+    unsigned cap, held;      /* buf's frames, those held from earlier blocks */
+    double pos;              /* the next output frame's place in buf */
+    unsigned noise, id;      /* the dither's LCG; the last block's filter instance */
+    double pts;              /* its end's place in its song, s */
+    int len, muted, in;      /* its song's length, s; the last block muted; its rate */
+} cs;
+
+static cast_tap *cast_live(int rate, unsigned frames) {
+    if (!cs.live && cs.look < (unsigned)rate) { /* idle: looked at once a second of audio, no clock read */
+        cs.look += frames;
+        return 0;
+    }
+    cs.look = 0;
+    if (!cs.t) {
+        unsigned head[2] = { 0, 0 };
+        int fd = open(CAST_FILE, 2); /* O_RDWR */
+        if (fd < 0) return 0;
+        if (read(fd, head, sizeof head) == sizeof head && head[0] == CAST_MAGIC &&
+            head[1] == sizeof(cast_tap)) {
+            void *p = mmap64(0, sizeof(cast_tap), 3, 1, fd, 0); /* PROT_READ | PROT_WRITE, MAP_SHARED */
+            if (p != (void *)-1) cs.t = p;
+        }
+        close(fd);
+        if (!cs.t) return 0;
+    }
+    cs.live = CAST_CLOCK(now_ns()) - cs.t->want < CAST_STALE_PLAYER;
+    return cs.live ? cs.t : 0;
+}
+
+static void rs_reset(void) {
+    cs.held = (unsigned)cs.half; /* a silent run-in, so the first output frame has its history */
+    cs.pos = cs.half;
+    if (cs.buf) memset(cs.buf, 0, 8 * cs.held);
+}
+
+static void rs_kernel(int rate) {
+    float ratio = rate > CAST_RATE ? (float)CAST_RATE / rate : 1.0f, fc = 0.46f * ratio,
+          pi = 3.14159265f;
+    cs.half = (int)(RS_ZEROS / (2 * fc)) + 1;
+    free(cs.kernel);
+    free(cs.buf);
+    cs.buf = 0, cs.cap = 0;
+    cs.kernel = calloc((unsigned)cs.half * RS_PHASES + 1, sizeof(float));
+    for (int j = 0; cs.kernel && j <= cs.half * RS_PHASES; ++j) {
+        float x = (float)j / RS_PHASES, a = 2 * pi * fc * x, w = x / cs.half;
+        cs.kernel[j] = 2 * fc * (j ? sinf(a) / a : 1.0f) *
+                       (0.42f + 0.5f * cosf(pi * w) + 0.08f * cosf(2 * pi * w));
+    }
+    cs.rate = cs.kernel ? rate : 0;
+}
+
+static short s16(float x) {
+    float v = x * 32768.0f;
+    if (v != (float)(int)v) { /* not a 16-bit sample: TPDF dither */
+        cs.noise = cs.noise * 1664525u + 1013904223u;
+        v += (float)((int)(cs.noise >> 16 & 255) - (int)(cs.noise >> 24)) * (1.0f / 256);
+    }
+    return v >= 32767.0f ? 32767 : v <= -32768.0f ? -32768 : (short)(v + (v >= 0 ? 0.5f : -0.5f));
+}
+
+static void cast_put(cast_tap *t, unsigned seq, float l, float r) {
+    short *o = t->ring[seq & (CAST_RING - 1)];
+    o[0] = s16(l), o[1] = s16(r);
+}
+
+/* frames of a (interleaved, nch) at rate into the ring; the new seq. */
+static unsigned cast_copy(cast_tap *t, const float *a, unsigned frames, int nch, int rate) {
+    unsigned seq = t->seq, r = nch > 1;
+    if (rate == CAST_RATE) {
+        for (unsigned i = 0; i < frames; ++i, a += nch) cast_put(t, seq++, a[0], a[r]);
+        cs.in = rate;
+        return seq;
+    }
+    if (rate != cs.in) { /* another rate: the resampler's history starts again */
+        if (rate != cs.rate) rs_kernel(rate);
+        rs_reset();
+    }
+    cs.in = rate;
+    if (!cs.kernel) return seq;
+    unsigned n = cs.held + frames;
+    if (n > cs.cap) { /* room for the block after the history */
+        float *b = calloc(2 * (n + 4096), sizeof(float));
+        if (!b) return seq;
+        if (cs.buf) memcpy(b, cs.buf, 8 * cs.held);
+        free(cs.buf);
+        cs.buf = b, cs.cap = n + 4096;
+    }
+    for (unsigned i = 0; i < frames; ++i, a += nch)
+        cs.buf[2 * (cs.held + i)] = a[0], cs.buf[2 * (cs.held + i) + 1] = a[r];
+    double step = (double)rate / CAST_RATE;
+    const float *k = cs.kernel;
+    int half = cs.half;
+    while (cs.pos + half < n) {
+        int i = (int)cs.pos;
+        float x = (float)(cs.pos - i) * RS_PHASES, ff = x - (int)x;
+        int jf = (int)x;
+        const float *p = cs.buf + 2 * (i - half + 1), *q;
+        float l = 0, rr = 0;
+        for (int d = half - 1; d >= 0; --d, p += 2) { /* frames at and before the point */
+            q = k + d * RS_PHASES + jf;
+            float c = q[0] + ff * (q[1] - q[0]);
+            l += p[0] * c, rr += p[1] * c;
+        }
+        for (int d = 1; d <= half; ++d, p += 2) { /* after it */
+            q = k + d * RS_PHASES - jf - 1;
+            float c = q[0] + (1 - ff) * (q[1] - q[0]);
+            l += p[0] * c, rr += p[1] * c;
+        }
+        cast_put(t, seq++, l, rr);
+        cs.pos += step;
+    }
+    unsigned drop = (unsigned)((int)cs.pos - half + 1); /* frames no output needs again */
+    if (drop > n) drop = n;
+    for (unsigned i = 0; i < 2 * (n - drop); ++i) cs.buf[i] = cs.buf[2 * drop + i];
+    cs.held = n - drop, cs.pos -= drop;
+    return seq;
+}
+
+/* A block about to play (frames in, before a fade holds any back): a seek, or a skip (a new song while
+ * the last wasn't near its end), marks jump_seq, and the resampler starts afresh there. */
+static void cast_jump(cast_tap *t, player_state *s, unsigned frames, int rate) {
+    double pts = decoded(), start = pts - (double)frames / rate;
+    int jump = cs.id && ((unsigned)s->id != cs.id ? !(cs.len > 0 && cs.pts >= cs.len - CAST_END_S)
+                                        : pts >= 0 && cs.pts >= 0 &&
+                                              __builtin_fabs(start - cs.pts) > CAST_SEEK_S);
+    if (jump) {
+        t->jump_seq = t->seq;
+        __asm__ volatile("" ::: "memory");
+        ++t->jumps;
+        if (cs.rate) rs_reset();
+    }
+    cs.id = (unsigned)s->id, cs.pts = pts, cs.len = LENGTH;
+}
+
+static void cast_tap_block(cast_tap *t, player_state *s, const float *a, unsigned frames, int nch, int rate) {
+    unsigned seq = cast_copy(t, a, frames, nch, rate);
+    double pts = decoded();
+    t->id = (unsigned)s->id;
+    t->pts_ms = pts >= 0 ? (int)(pts * 1000) : 0;
+    t->dsd = 0;
+    t->stamp = now_ns();
+    __asm__ volatile("" ::: "memory"); /* the frames before seq */
+    t->seq = seq;
+}
+
 static af_data *play(af_instance *af, af_data *data) {
     player_state *s = af->setup;
     if (data && data->len > 0 && data->format == 0x1d && data->bps == 4 &&
@@ -333,7 +493,14 @@ static af_data *play(af_instance *af, af_data *data) {
             s->ending = LENGTH > 0 && pts >= 0 && pts > LENGTH - XF_LEAD_S;
             if (s->ending) last_at = now_ns();
         }
-        peq_process(&s->dsp, data->audio, frames);
+        /* AirPlay: the EQ is for the Q2's own output, so a speaker gets the song without it */
+        cast_tap *cast = cast_live(data->rate, frames);
+        /* silent while the app mutes, and until demo has the earphones' volume back (volume -1) */
+        int mute = (cast && cast->mute) || (cs.t && cs.t->volume >= 0);
+        if (cast) cast_jump(cast, s, frames, data->rate);
+        if (mute != cs.muted && !(cs.muted = mute)) /* the EQ's filters start again from rest */
+            peq_reset(&s->dsp, data->rate, data->nch, &s->preset);
+        if (!mute) peq_process(&s->dsp, data->audio, frames);
         static watched mono = { 0, ~0u }; /* Mono Audio (crossfade.c mono_sync), after the EQ's sides */
         if (data->nch == 2 && watch(&mono, MONO_FILE, data->rate, frames))
             for (float *a = data->audio, *end = a + 2 * frames; a < end; a += 2)
@@ -345,9 +512,13 @@ static af_data *play(af_instance *af, af_data *data) {
             }
         frames = crossfade(s, data->audio, frames, data->nch, data->rate);
         data->len = (int)(frames * 4 * data->nch);
+        if (cast) cast_tap_block(cast, s, data->audio, frames, data->nch, data->rate);
         tap(data->audio, frames, data->nch, data->rate);
+        if (mute) memset(data->audio, 0, (unsigned)data->len);
     } else if (data && data->len > 0 && !s->dsp.channels) {
         xf.len = xf.total = 0; /* DSD or the like plays between: the tail has nothing to mix under */
+        cast_tap *cast = cast_live(data->rate, 4096);
+        if (cast) cast->dsd = 1; /* played untouched: the app says so */
     }
     if (data && data->len > 0) last_id = s->id;
     return data;
@@ -357,7 +528,7 @@ static void uninit(af_instance *af) {
     if (af->setup) {
         player_state *s = af->setup;
         leave(s);
-        /* Before the idle loop clears them (0x42da10): a skip or stop has one up here, a file's end neither. */
+        /* Before the idle loop clears them (0x42da70): a skip or stop has one up here, a file's end neither. */
         if (xf.len && xf.owner == s->id) xf.ended = !NEXT_FLAG && !STOP_FLAG;
     }
     free(af->data);
@@ -381,9 +552,9 @@ int peq_open(af_instance *af) {
 
 #ifndef PEQ_HOST
 /* Bluetooth's resampler across a gapless change (docs/internals.md#bluetooth-resampler). ALSA runs at
- * 48 kHz there, so for any other rate the player appends lavcresample (af_info at 0x8a4540), a new
+ * 48 kHz there, so for any other rate the player appends lavcresample (af_info at 0x8a4c60), a new
  * instance each file. Its SwrContext holds the last half filter of input back until more comes:
- * freed with the instance (0x4ac534), that never plays, and the next file arrives about 10 frames
+ * freed with the instance (0x4aca54), that never plays, and the next file arrives about 10 frames
  * early, a click. An instance freed after a block within XF_LEAD_S of its track's end (read here,
  * as the PEQ filter is not in the chain with the EQ off from boot) keeps its context here; the next
  * one swaps it for its own fresh one on its first block, if both were set up alike (ctx_*, what
@@ -397,16 +568,16 @@ typedef struct {
 } lavc_resample;
 _Static_assert(sizeof(lavc_resample) == 0x48 && __builtin_offsetof(lavc_resample, ctx) == 0x28, "lavcresample ABI");
 #ifndef SWR_FREE_ADDR
-#define SWR_FREE_ADDR 0x41e2d0
+#define SWR_FREE_ADDR 0x41e330
 #endif
 #ifndef STOCK_RS_OPEN_ADDR
-#define STOCK_RS_OPEN_ADDR 0x4ac2c0 /* lavcresample's open, play and uninit */
+#define STOCK_RS_OPEN_ADDR 0x4ac7e0 /* lavcresample's open, play and uninit */
 #endif
 #ifndef STOCK_RS_PLAY_ADDR
-#define STOCK_RS_PLAY_ADDR 0x4ac35c
+#define STOCK_RS_PLAY_ADDR 0x4ac87c
 #endif
 #ifndef STOCK_RS_UNINIT_ADDR
-#define STOCK_RS_UNINIT_ADDR 0x4ac534
+#define STOCK_RS_UNINIT_ADDR 0x4aca54
 #endif
 #define SWR_FREE ((void (*)(void **))SWR_FREE_ADDR)
 static struct { void *swr; char ctx[32]; int nch; long long at; } rs;
@@ -447,71 +618,71 @@ int rs_open(af_instance *af) {
 }
 
 /* Bluetooth and a USB DAC across a gapless change (docs/internals.md#usb-output-buffer). ao_alsa's init
- * (0x438988, the descriptor's slot 0x88f760) keeps the PCM open when the file's rate, channels and format equal
- * what the last call asked, but it saves the negotiated rate and format as that (0x4393b8, 0x43934c). The player
- * asks Bluetooth for 48 kHz whatever the file (0x42efcc) and bluealsa's ioplug offers the transport's one rate
+ * (0x438248, the descriptor's slot 0x88fc7c) keeps the PCM open when the file's rate, channels and format equal
+ * what the last call asked, but it saves the negotiated rate and format as that (0x438c78, 0x438c0c). The player
+ * asks Bluetooth for 48 kHz whatever the file (0x42ecc0) and bluealsa's ioplug offers the transport's one rate
  * (LDAC 96 kHz; 48 kHz for AAC and SBC, so those matched), and it runs a USB DAC whose top rate is 48 kHz at
- * 48 kHz for any file (0x43999c), so at any other answer every change drained or lost the buffer, closed and
+ * 48 kHz for any file (0x43925c), so at any other answer every change drained or lost the buffer, closed and
  * reopened the PCM. The same request asks for what it got last time instead: the compare matches and ao_data
  * keeps the negotiated values, so the chain resamples as before. The pair moves as one, on a fresh open (another
  * DAC or transport may have come), when the request was changed, or when the request it holds was taken as asked
  * (a reopen found a new answer); another request taken as asked leaves it, so a 44.1 and 48 kHz mix stays
- * matched. Another request, a closed PCM (a stop; stock's own init calls at 0x439b5c, the hw_params retry, and
- * 0x439d14, reset's, bypass the slot) or the headphone jack negotiate as stock, and a pair that changes nothing
+ * matched. Another request, a closed PCM (a stop; stock's own init calls at 0x43941c, the hw_params retry, and
+ * 0x4395d4, reset's, bypass the slot) or the headphone jack negotiate as stock, and a pair that changes nothing
  * (AAC, SBC, a DAC that takes the file's format) isn't even looked at. A transport gone under an open PCM
  * (reconnect, codec change) leaves the ioplug disconnected or, when it had underrun first, in XRUN with its dead
  * FIFO, and stock's play and reset only prepare it, so only a PCM still running or prepared is kept. The ioplug's
  * state op only reads (libasound 0x904d0): the plugin's pointer callback moves it, and that runs from
- * snd_pcm_status, hence stock's get_space (0x43815c) first. Every other state, and another output way (the pair is
+ * snd_pcm_status, hence stock's get_space (0x437a1c) first. Every other state, and another output way (the pair is
  * that way's), negotiates as stock. ponytail: one request remembered, so a queue that changes bit depth or channels
  * reopens at each change, as AAC does; a next track later than the buffer underruns, so it reopens, as stock did at
  * every change; on a USB DAC or the jack a dry PCM is caught below: at init it reopens, and by the first write ao_write
  * moves past it; a server that closed the FIFO under a PCM with nothing yet underrun stays the hole stock AAC has:
  * the first write finds it (docs/internals.md#usb-output-buffer). */
 #ifndef OUTPUT_WAY_ADDR
-#define OUTPUT_WAY_ADDR 0xb10e54
+#define OUTPUT_WAY_ADDR 0xb11e54
 #endif
 #ifndef ALSA_PCM_ADDR
-#define ALSA_PCM_ADDR 0xb115a8
+#define ALSA_PCM_ADDR 0xb22540
 #endif
 #ifndef AO_RATE_ADDR
-#define AO_RATE_ADDR 0xafa1a0 /* ao_data */
+#define AO_RATE_ADDR 0xafb1a0 /* ao_data */
 #endif
 #ifndef AO_CHANNELS_ADDR
-#define AO_CHANNELS_ADDR 0xafa1a4
+#define AO_CHANNELS_ADDR 0xafb1a4
 #endif
 #ifndef AO_FORMAT_ADDR
-#define AO_FORMAT_ADDR 0xafa1a8
+#define AO_FORMAT_ADDR 0xafb1a8
 #endif
 #ifndef AO_OUTBURST_ADDR
-#define AO_OUTBURST_ADDR 0xafa1b0
+#define AO_OUTBURST_ADDR 0xafb1b0
 #endif
 #ifndef AO_BUFFERSIZE_ADDR
-#define AO_BUFFERSIZE_ADDR 0xafa1b4
+#define AO_BUFFERSIZE_ADDR 0xafb1b4
 #endif
 #ifndef STOCK_GET_SPACE_ADDR
-#define STOCK_GET_SPACE_ADDR 0x43815c
+#define STOCK_GET_SPACE_ADDR 0x437a1c
 #endif
 #ifndef PCM_STATE_ADDR
-#define PCM_STATE_ADDR 0xadb680 /* the PLT stubs: snd_pcm_state, _status, _status_get_avail, _drain, _drop */
+#define PCM_STATE_ADDR 0xadbed0 /* the PLT stubs: snd_pcm_state, _status, _status_get_avail, _drain, _drop */
 #endif
 #ifndef PCM_STATUS_ADDR
-#define PCM_STATUS_ADDR 0xadabd0
+#define PCM_STATUS_ADDR 0xadb400
 #endif
 #ifndef PCM_STATUS_AVAIL_ADDR
-#define PCM_STATUS_AVAIL_ADDR 0xadb7b0
+#define PCM_STATUS_AVAIL_ADDR 0xadc020
 #endif
 #ifndef PCM_DRAIN_ADDR
-#define PCM_DRAIN_ADDR 0xadb6a0
+#define PCM_DRAIN_ADDR 0xadbf00
 #endif
 #ifndef PCM_DROP_ADDR
-#define PCM_DROP_ADDR 0xadaf60
+#define PCM_DROP_ADDR 0xadb7a0
 #endif
 #define OUTPUT_WAY (*(volatile int *)OUTPUT_WAY_ADDR)
 #define ALSA_PCM (*(void *volatile *)ALSA_PCM_ADDR)
 #define AO_RATE (*(volatile int *)AO_RATE_ADDR)
 #define AO_FORMAT (*(volatile int *)AO_FORMAT_ADDR)
-#define PCM_PREPARED 2 /* SND_PCM_STATE_*, from snd_pcm_state (0xadb680) */
+#define PCM_PREPARED 2 /* SND_PCM_STATE_*, from snd_pcm_state (0xadbed0) */
 #define PCM_RUNNING 3
 static int ao_asked[2], ao_got[2], ao_way; /* the last request the output changed, what it got, and on which way */
 static int ao_free;                        /* get_space's last answer, in bytes */
@@ -521,29 +692,29 @@ static int ao_playing(void) {
     return state == PCM_RUNNING || state == PCM_PREPARED;
 }
 /* The old track's end at a natural change that reopens the PCM (docs/internals.md#usb-output-buffer). Init's reopen
- * mutes the DAC (0x4395dc) before it drains (0x438d04), and on USB closes without draining (0x438cfc), so up to the
+ * mutes the DAC (0x438e9c) before it drains (0x4385c4), and on USB closes without draining (0x4385bc), so up to the
  * buffer (500 ms at 44.1 kHz, 85 ms at 192) of a track played to its end went unheard. So a change nobody pressed for drains first, then
  * stock's mute, drain (bad state, returning at once in libasound, its answer unread), close and open run.
- * What says nobody pressed: every file's end reaches the uninit slot (0x88f764), whose immed is 0 only when the
- * loop ended it naturally (eof 1); a skip (set-nexturl, the next flag 0xb10e6c) and a stop (mcl-stop, the stop flag
- * 0xb10e70) make eof 4, immed 1. A next flag up then, or a next or stop flag set by a command before the drain
+ * What says nobody pressed: every file's end reaches the uninit slot (0x88fc80), whose immed is 0 only when the
+ * loop ended it naturally (eof 1); a skip (set-nexturl, the next flag 0xb11e6c) and a stop (mcl-stop, the stop flag
+ * 0xb11e70) make eof 4, immed 1. A next flag up then, or a next or stop flag set by a command before the drain
  * (hci_command, and init's own look), means a press and stock's mute-first order. A stop flag up at the slot closes
  * the PCM there, so init finds nothing to drain. The arm is that way's, so it can't drain across outputs.
- * A press during the drain, which stock's handler only notes, must silence: hci_command mutes the jack (0x43b280:
+ * A press during the drain, which stock's handler only notes, must silence: hci_command mutes the jack (0x43b004:
  * its flag is what stock's unmute reads) and drops USB, whose mute wouldn't reach the DAC. snd_pcm_drain holds no
  * lock (libasound 0x3ff44, hw 0x4f784) and plug forwards it, and a kernel DROP ends a blocked DRAIN. A rise of the
  * play flag is a press here too: set-songurl (demo's not-playing path, whose mute a hardware-type word and its
- * output way decide, 0x5ad1bc) sets
- * no other word, and the flag was cleared on the way to this init (0x42d9fc). ao_draining keeps the PCM open
+ * output way decide, 0x5bf8c4) sets
+ * no other word, and the flag was cleared on the way to this init (0x42da5c). ao_draining keeps the PCM open
  * while the other thread uses it: 1 draining, 2 being cut. The triple can't say: a cold natural change (Gapless off, stock Shuffle,
  * Repeat One, a track under 3 s) resets it just as a skip does. Same-format gapless changes match stock's compare,
- * so nothing is called. DSD (0xb10e5c, at either end) keeps its mute, which may guard an end pop. Bluetooth drains
+ * so nothing is called. DSD (0xb11e5c, at either end) keeps its mute, which may guard an end pop. Bluetooth drains
  * unmuted in stock's own code. A stop flag with immed 0 (a stop within one loop of the natural end) stays stock's.
  * The drain runs on the player's main thread, as stock's muted one did, for the same time; on USB it adds what
  * was lost, the buffer's rest.
  * ponytail: a press from demo's not-playing state before the drain starts (within a UI pass of the end) can't be
  * told from the cold route's own set-songurl and hears the tail play out, up to the buffer's rest; demo's press word
- * would close that. Demo's mute on the cold route (0x5ad1bc, 100 ms before set-songurl) is skipped by start_mute for a
+ * would close that. Demo's mute on the cold route (0x5bf8c4, 100 ms before set-songurl) is skipped by start_mute for a
  * natural start from a local queue, and marks PRESS_FILE even: then a same format with Gapless on matches stock's
  * compare, so the PCM never closes and nothing mutes, and any real reopen is drain, stock's mute, close, open, unmute,
  * wait, frames (dac_ioctl). No mark means demo may have muted: stock's timing, no wait. Only the jacks have that mute,
@@ -552,44 +723,44 @@ static int ao_playing(void) {
  * stamp would close that.
  * mcl-orderstop's close on the command thread during the drain races it as it races stock's own
  * drain. ponytail: a USB stream hung during this drain runs to the kernel's 10 s, past the heartbeat's 6 ticks
- * (0x42d95c), and hciplayer exits; stock's 0x438768 has the same exposure. A close always stays under stock's mute, and the PCM only stops unmuted once drained. */
+ * (0x42d9bc), and hciplayer exits; stock's 0x438028 has the same exposure. A close always stays under stock's mute, and the PCM only stops unmuted once drained. */
 #if !M1PLUS /* the M1's: m1plus_peq_player_pts.c */
 #define NEXT_FLAG (*(volatile int *)NEXT_FLAG_ADDR)
 #define STOP_FLAG (*(volatile int *)STOP_FLAG_ADDR)
 #endif
 #ifndef DSD_FILE_ADDR
-#define DSD_FILE_ADDR 0xb10e5c
+#define DSD_FILE_ADDR 0xb11e5c
 #endif
 #ifndef KEEP_GAPLESS_ADDR
-#define KEEP_GAPLESS_ADDR 0xb10e58
+#define KEEP_GAPLESS_ADDR 0xb11e58
 #endif
 #ifndef PREV_FORMAT_ADDR
-#define PREV_FORMAT_ADDR 0xafa164
+#define PREV_FORMAT_ADDR 0xafb164
 #endif
 #ifndef PREV_RATE_ADDR
-#define PREV_RATE_ADDR 0xafa168
+#define PREV_RATE_ADDR 0xafb168
 #endif
 #ifndef PREV_CHANNELS_ADDR
-#define PREV_CHANNELS_ADDR 0xafa16c
+#define PREV_CHANNELS_ADDR 0xafb16c
 #endif
 #ifndef AO_BYTES_ADDR
-#define AO_BYTES_ADDR 0xb11598
+#define AO_BYTES_ADDR 0xb22530
 #endif
 #ifndef STOCK_AO_UNINIT_ADDR
-#define STOCK_AO_UNINIT_ADDR 0x43868c /* ao_alsa's uninit and init */
+#define STOCK_AO_UNINIT_ADDR 0x437f4c /* ao_alsa's uninit and init */
 #endif
 #ifndef STOCK_AO_INIT_ADDR
-#define STOCK_AO_INIT_ADDR 0x438988
+#define STOCK_AO_INIT_ADDR 0x438248
 #endif
 #ifndef MQA_MODE_ADDR
-#define MQA_MODE_ADDR 0xb10c54 /* isMQA, and the MQA width bt_margin reads */
+#define MQA_MODE_ADDR 0xb11c5c /* isMQA, and the MQA width bt_margin reads */
 #endif
 #ifndef MQA_WIDTH_ADDR
-#define MQA_WIDTH_ADDR 0xb10b6c
+#define MQA_WIDTH_ADDR 0xb11b74
 #endif
 #define DSD_FILE (*(volatile int *)DSD_FILE_ADDR)
 #define KEEP_GAPLESS (*(volatile int *)KEEP_GAPLESS_ADDR)
-#define PREV_FORMAT (*(volatile int *)PREV_FORMAT_ADDR) /* stock's triple, compared at 0x438cc0, 0x439598, 0x43972c */
+#define PREV_FORMAT (*(volatile int *)PREV_FORMAT_ADDR) /* stock's triple, compared at 0x438580, 0x438e58, 0x438fec */
 #define PREV_RATE (*(volatile int *)PREV_RATE_ADDR)
 #define PREV_CHANNELS (*(volatile int *)PREV_CHANNELS_ADDR)
 #define AO_CHANNELS (*(volatile int *)AO_CHANNELS_ADDR)
@@ -602,13 +773,13 @@ static int ao_stayed; /* a natural change kept the PCM open: ao_write looks at e
 static int ao_pcm[3]; /* what the open PCM is: reinit_audio_chain overwrites ao_data with the request before init */
 static int dac_word(int pressed);
 #ifndef DAC_FD_ADDR
-#define DAC_FD_ADDR 0xb1158c
+#define DAC_FD_ADDR 0xb22524
 #endif
 #ifndef DAC_MUTED_ADDR
-#define DAC_MUTED_ADDR 0xb11584
+#define DAC_MUTED_ADDR 0xb12514
 #endif
 #ifndef DAC_HELPER_ADDR
-#define DAC_HELPER_ADDR 0x43b280 /* stock's DAC mute helper */
+#define DAC_HELPER_ADDR 0x43b004 /* stock's DAC mute helper */
 #endif
 /* Frames free, hw_ptr past appl_ptr making it more than the ring. Not stock's get_space, which caps MQA's below it.
  * ~0u if the status fails: ao_init takes that as dry, and reopens; ao_write forwards nothing. */
@@ -627,7 +798,7 @@ void ao_uninit(int immed) {
  * bluealsa's silence fill (tools/bt_silence.S) doesn't start: a first write later than the ring sends no packet for
  * the whole stall and the headset's buffer can run dry. With less left, stock's reopen and its Drain run.
  * ponytail: a stall starting after ao_init has no fill, as a late preload already hasn't. A failed status reads as a
- * full ring, leaving it to the ioplug's state. MQA's get_space counts 6 bytes a frame (0x4382d4), not the ring's, so
+ * full ring, leaving it to the ioplug's state. MQA's get_space counts 6 bytes a frame (0x437b94), not the ring's, so
  * it isn't comparable and MQA reopens. */
 #define BT_STAY_MS 200 /* derived, not measured: the fill's 100 ms poll twice over, under the ~440 ms a natural end leaves */
 static int bt_margin(int rate) {
@@ -650,7 +821,7 @@ int ao_init(int rate, int channels, int format, int flags) {
             PREV_CHANNELS = channels, PREV_RATE = rate, PREV_FORMAT = format; /* nothing to reopen for */
         if (OUTPUT_WAY != 1) { /* Bluetooth's stock drains unmuted, and its plugin stops at its own underrun */
             int reopens = !KEEP_GAPLESS || channels != PREV_CHANNELS || rate != PREV_RATE || format != PREV_FORMAT;
-            /* Ran dry: stop_threshold and silence_size are the boundary (0x4394dc, 0x4394f0, every way), so the PCM
+            /* Ran dry: stop_threshold and silence_size are the boundary (0x438d9c, 0x438db0, every way), so the PCM
              * still runs, on silence, with hw_ptr past appl_ptr, and the new track's first frames would land behind it. */
             if (!reopens && ao_avail(ALSA_PCM) >= AO_BUFFERSIZE / AO_BYTES) reopens = 1, PREV_RATE = -1;
             ao_stayed = !reopens;
@@ -685,7 +856,7 @@ static void ao_cut(void) { /* a press during ao_init's drain, on the command thr
  * at once was cut, heard as a swift fade-up. Each place stock releases on output way 0 with the DAC open now
  * releases, waits, then lets audio flow: the PCM is prepared or paused, so nothing runs out and the clock
  * stands still, and no frame is written, so DSD stays bit-exact. Stock unmutes once per mute: the flag
- * (0xb11584, 1 after hciplayer's mute) gates every site and each clears it, so one action waits once.
+ * (0xb12514, 1 after hciplayer's mute) gates every site and each clears it, so one action waits once.
  * Init and seek wait only when demo's PRESS_FILE holds a fresh stamp, so a track change nobody pressed for
  * has no sleep, Crossfade's and Gapless's above all; a resume always waits, only ever a press or a phone's.
  * ponytail: a wired manual start comes about 130 ms later. A stamp left unspent under 5 s (a refused Next, a
@@ -715,7 +886,7 @@ static int dac_word(int pressed) { /* odd: a press's stamp; even: start_mute's m
     return 1;
 }
 static int dac_told(void) { return dac_word(1); }
-/* The end of init (0x4391b0), past stock's checks of the way and the fd: the ioctl is stock's own. A mark still unread
+/* The end of init (0x438a70), past stock's checks of the way and the fd: the ioctl is stock's own. A mark still unread
  * is a natural start ao_init's branch didn't take (DSD at either end, no PCM open, the arm dropped): demo skipped its
  * mute and sleep for it, so this is what stands in for them. dac_word answers each word once, so a mark ao_init read
  * can't wait here too. Every natural end out of DSD waits, mark or not, through ao_uninit's ao_wait; ao_init's line
@@ -727,7 +898,7 @@ int dac_ioctl(int fd, unsigned request, void *arg) {
     if (dac_told() || dac_word(0) || ao_wait) usleep(DAC_RELEASE_MS * 1000);
     return r;
 }
-/* seek (0x42b164), a start offset's or an mcl-seek's: demo stamps a user's, not A-B Repeat's loop. */
+/* seek (0x42b1c4), a start offset's or an mcl-seek's: demo stamps a user's, not A-B Repeat's loop. */
 void dac_unmute(int value) {
     int wait = !OUTPUT_WAY && DAC_FD > 0 && dac_told();
     DAC_HELPER(value);
@@ -747,16 +918,16 @@ void dac_unmute(int value) {
 #define PS_TRIM_MS (-29)    /* the stamp to mute(2)'s second volume write: the join (docs/internals.md#unpause) */
 #define PS_FADE_MS 4        /* the first frames rise from 0: the line is open, and they'd step from silence */
 #ifndef PCM_WRITEI_ADDR
-#define PCM_WRITEI_ADDR 0xadb220 /* the PLT stubs: snd_pcm_writei, _pause, _prepare */
+#define PCM_WRITEI_ADDR 0xadba80 /* the PLT stubs: snd_pcm_writei, _pause, _prepare */
 #endif
 #ifndef PCM_PAUSE_ADDR
-#define PCM_PAUSE_ADDR 0xadacf0
+#define PCM_PAUSE_ADDR 0xadb530
 #endif
 #ifndef PCM_PREPARE_ADDR
-#define PCM_PREPARE_ADDR 0xadb2b0
+#define PCM_PREPARE_ADDR 0xadbb10
 #endif
 #ifndef SEEK_PENDING_ADDR
-#define SEEK_PENDING_ADDR 0xb10c38
+#define SEEK_PENDING_ADDR 0xb11c40
 #endif
 #define PCM_WRITEI ((long (*)(void *, const void *, unsigned long))PCM_WRITEI_ADDR)
 #define PCM_PAUSE ((int (*)(void *, int))PCM_PAUSE_ADDR)
@@ -771,8 +942,8 @@ _Static_assert(sizeof(pcm_status) == 0x6c, "snd_pcm_status_t ABI");
 static char ps_ring[PS_BYTES] __attribute__((aligned(8)));
 static struct { unsigned at, fill, cap, frame; int rate; } ps; /* at: the next byte's place; fill: bytes held */
 
-/* ao_alsa's play (0x43afa4), its one writei. A kept PCM can still run dry while the new track's first block decodes
- * (nearly a whole buffer, 0x42f3f4), and what it then writes lands behind hw_ptr and is lost. The ring there is silence
+/* ao_alsa's play (0x43ad0c), its one writei. A kept PCM can still run dry while the new track's first block decodes
+ * (nearly a whole buffer, 0x42eef0), and what it then writes lands behind hw_ptr and is lost. The ring there is silence
  * (silence_size), so appl_ptr moves up to a period past hw_ptr first: a short gap, not a cut. The kernel limits the
  * forward to avail, which is more than asked for here. hciplayer doesn't import snd_pcm_forward. The frames kept below
  * lead up to that gap, not across it, so they go: a resume goes back no further than the new track, and with the gap
@@ -873,8 +1044,8 @@ static void ps_write(void *pcm, unsigned n) {
     }
 }
 
-/* Resume (0x43881c) calls snd_pcm_pause(pcm, 0) before its unmute (0x438978): that one goes first now, and with the
- * flag clear, stock's check after the call (0x438844) passes it over. On way 0 the PCM is dropped and prepared
+/* Resume (0x4380dc) calls snd_pcm_pause(pcm, 0) before its unmute (0x438238): that one goes first now, and with the
+ * flag clear, stock's check after the call (0x438104) passes it over. On way 0 the PCM is dropped and prepared
  * under the mute, the release waited for, and only then is anything written; with a seek pending nothing is, as
  * its reset comes next and no old frame should sound. Anything but a paused PCM whose ring is all held (a pause
  * that failed, Bluetooth, USB; hw_ptr past appl_ptr reads as more than is held) is stock's. */
@@ -948,23 +1119,23 @@ unsigned id3_txxx(const unsigned char *f, unsigned n, char *out, unsigned cap) {
 
 #ifndef PEQ_HOST
 /* MP3 ReplayGain (docs/internals.md#mp3-replaygain). demux_audio_open hands the stream, just past a
- * leading ID3v2 header, to the vendor's frame walker (0x48e6b0), which stops after 2 KB of frames, reads
+ * leading ID3v2 header, to the vendor's frame walker (0x48e430), which stops after 2 KB of frames, reads
  * ID3v2.4's syncsafe sizes as plain ones and keeps a UTF-8 frame's encoding byte in its description,
  * so cover art, a long frame or a UTF-8 TXXX (most 2.4 taggers) hides the gains. This
  * runs it, then walks the whole tag again through the stream's fd, as mp3_seek reads, puts each TXXX
  * into a dictionary and gives it to stock's ff_replaygain_export, as the walker does. That stores
  * the gains only when it finds one, for the replaygain filter's next setup. */
 #ifndef STOCK_ID3_ADDR
-#define STOCK_ID3_ADDR 0x48e6b0
+#define STOCK_ID3_ADDR 0x48e430
 #endif
 #ifndef AV_DICT_SET_ADDR
-#define AV_DICT_SET_ADDR 0x6ea744
+#define AV_DICT_SET_ADDR 0x6eac64
 #endif
 #ifndef AV_DICT_FREE_ADDR
-#define AV_DICT_FREE_ADDR 0x6eabfc
+#define AV_DICT_FREE_ADDR 0x6eb11c
 #endif
 #ifndef RG_EXPORT_ADDR
-#define RG_EXPORT_ADDR 0x538764
+#define RG_EXPORT_ADDR 0x538c84
 #endif
 #define STOCK_ID3 ((void (*)(void *, int))STOCK_ID3_ADDR)
 #define AV_DICT_SET ((int (*)(void **, const char *, const char *, int))AV_DICT_SET_ADDR)
@@ -996,7 +1167,8 @@ void id3_gain(void *s, int size) {
             if (!memcmp(h, "TXXX", 4) && n <= sizeof f && read(fd, f, n) == (int)n &&
                 (k = id3_txxx(f, n, t, sizeof t)) > (key = strlen(t)) + 1)
                 AV_DICT_SET(&dict, t, t + key + 1, 0);
-            at += 10 + n;
+            at += 10LL + n; /* 32-bit, 0xfffffff6 + 10 = 0: the same frame for ever */
+            /* ponytail: stock's own walker (runs first, 2 KB of frames) still hangs on such a frame; only a hand-made file has one */
         }
         RG_EXPORT(0, dict);
         AV_DICT_FREE(&dict);
@@ -1005,7 +1177,7 @@ void id3_gain(void *s, int size) {
 }
 #endif
 
-/* demux_audio_seek (0x48d1ac, the audio demuxer's seek slot). For an MP3 (priv->frmt 1, priv at
+/* demux_audio_seek (0x48cf2c, the audio demuxer's seek slot). For an MP3 (priv->frmt 1, priv at
  * demuxer+0xc70) without hr_mp3_seek, stock lands at movi_start + seconds * average bytes per
  * second and sets priv->next_pts (a double at +8) from that place. With a Xing table this seeks to
  * the table's place for the second instead, as a fraction of movi_start..movi_end (stock's
@@ -1014,10 +1186,10 @@ void id3_gain(void *s, int size) {
  * stream_seek may reuse its buffer without seeking. STOCK_SEEK is SEEK_SLOT's pinned stock value
  * in tools/peq.py. */
 #ifndef STOCK_SEEK_ADDR
-#define STOCK_SEEK_ADDR 0x48d1ac
+#define STOCK_SEEK_ADDR 0x48cf2c
 #endif
 #ifndef HR_MP3_SEEK_ADDR
-#define HR_MP3_SEEK_ADDR 0xb152b8
+#define HR_MP3_SEEK_ADDR 0xb26258
 #endif
 #define STOCK_SEEK ((void (*)(void *, float, float, int))STOCK_SEEK_ADDR)
 #define HR_MP3_SEEK (*(volatile int *)HR_MP3_SEEK_ADDR)
@@ -1049,7 +1221,7 @@ void mp3_seek(void *demuxer, float rel, float delay, int flags) {
     if (priv && AT(priv, 0, int) == 1) mp3_gapless_seek(demuxer, AT(priv, 8, double) <= 0);
 }
 
-/* The eof stock forces once the whole-second position passes the header's length by more than a second (0x4232bc).
+/* The eof stock forces once the whole-second position passes the header's length by more than a second (0x42331c).
  * Only an MP3's Xing or Info frame count is trusted: past it, libmad finding false syncs in whatever follows the
  * audio (a big APE tag's cover, junk) is noise, up to full scale, about 0.6 s per MB. But a stale count, or files
  * joined with cat, has real audio there, so it stores only if frames_follow finds no chain of frames. Every other length (WMA's preroll, a VBR MP3 with no
@@ -1061,7 +1233,7 @@ void mp3_seek(void *demuxer, float rel, float delay, int flags) {
  * A joined file's own big tag, or a sample rate change, past the count + 1 s ends it there, as stock. Junk after a
  * joined file can end it a little early: the chain is read ahead of what's playing. */
 #ifndef AUDIO_DEMUXER
-#define AUDIO_DEMUXER 0x89fd90 /* demux_audio's demuxer_desc */
+#define AUDIO_DEMUXER 0x8a0360 /* demux_audio's demuxer_desc */
 #endif
 /* Two frames in a row at the cursor, the second's header where the first's length says and both of the first frame's
  * kind: an MP3's longest frame is 1441 bytes, so one starts in the first 1441. False syncs don't chain. With under a
@@ -1086,7 +1258,7 @@ static int frames_follow(int fd, unsigned head, unsigned hz) {
 int forced_eof_c(char *mp, int pos) {
     static const unsigned short rates[3] = { 44100, 48000, 32000 };
     unsigned char h[64];
-    if (DSD_FILE == 1) return 1; /* stock's 0x4232cc mutes it from length - 1, and this store is what ends that */
+    if (DSD_FILE == 1) return 1; /* stock's 0x42332c mutes it from length - 1, and this store is what ends that */
     void *d = AT(mp, 0x28, void *), *priv = d ? AT(d, 0xc70, void *) : 0, *s = d ? AT(d, 0x20, void *) : 0;
     if (!s || AT(d, 0, unsigned) != AUDIO_DEMUXER || !priv || AT(priv, 0, int) != 1) return 0;
     int fd = AT(s, 0x14, int), got = 0;
@@ -1113,7 +1285,7 @@ int forced_eof_c(char *mp, int pos) {
     }
     return 0;
 }
-/* From 0x4232bc, $a0 mpctx, $s0 position: stock's store if that says so; every register else as it was. V2.1's
+/* From 0x42331c, $a0 mpctx, $s0 position: stock's store if that says so; every register else as it was. V2.1's
  * site differs (mpctx in $v1, overwritten by the jal's delay slot): the M1's is m1plus_peq_player_hooks.c's. */
 #if !M1PLUS
 __asm__(".set push\n.set noreorder\n.set noat\n.globl forced_eof\nforced_eof:\naddiu $sp, $sp, -88\n"
@@ -1129,28 +1301,28 @@ __asm__(".set push\n.set noreorder\n.set noat\n.globl forced_eof\nforced_eof:\na
 #endif
 #endif
 
-/* Stopped, the main thread's idle loop (0x42d994) polled the play flag (PLAY_FLAG) with usleep(10000), and
- * paused, MPlayer's loop (0x42fff0) checked for a command and slept usec_sleep(20000): 100 or 50 wakeups a
+/* Stopped, the main thread's idle loop (0x42d9f4) polled the play flag (PLAY_FLAG) with usleep(10000), and
+ * paused, MPlayer's loop (0x42f8b8) checked for a command and slept usec_sleep(20000): 100 or 50 wakeups a
  * second, more than everything else on a dark, idle Q2 together. IDLE_WAIT and PAUSE_WAIT make both sleeps
  * futex waits: the stopped loop's on the flag, the paused loop's on cmd_gen. Every command reaches the player
- * through the command thread's handler (0x42be20), which CMD_DONE wraps: when the handler changed the flag
+ * through the command thread's handler (0x42be80), which CMD_DONE wraps: when the handler changed the flag
  * (set-songurl, set-nexturl) it wakes the stopped loop, and when it changed anything the paused loop reacts
  * to (cmd_words, and the MPlayer context's state, which mcl-play and mcl-pause set) it moves cmd_gen and
  * wakes that. demo's status queries, several a second, change none and wake nothing. A cmd_gen that moved
  * since the last wait (a command handled while the loop checked) returns at once. Both loops still run
- * their bodies after a wait, so the command thread's heartbeat (0xb10e68) is set again within WAIT_S: that
- * thread clears it each second and exits hciplayer after 6 checks find it clear (0x42d95c).
+ * their bodies after a wait, so the command thread's heartbeat (0xb11e68) is set again within WAIT_S: that
+ * thread clears it each second and exits hciplayer after 6 checks find it clear (0x42d9bc).
  * docs/internals.md#battery. ponytail: anything else the loops watch waits for WAIT_S. */
 #ifndef PEQ_HOST
 #ifndef PLAY_FLAG
-#define PLAY_FLAG 0xb10e34
+#define PLAY_FLAG 0xb11e34
 #endif
 #ifndef STOCK_CMD_HANDLER_ADDR
-#define STOCK_CMD_HANDLER_ADDR 0x42be20 /* the command thread's handler */
+#define STOCK_CMD_HANDLER_ADDR 0x42be80 /* the command thread's handler */
 #endif
 #define MPCTX_STATE 4 /* mpctx's word: 1 playing (the pause loop returns), 2 paused */
 #define WAIT_S 1
-_Static_assert(WAIT_S <= 2, "stock watchdog: exit after 6 s without 0xb10e68");
+_Static_assert(WAIT_S <= 2, "stock watchdog: exit after 6 s without 0xb11e68");
 extern int hci_futex(volatile int *addr, int op, int value, const void *timeout);
 __asm__(".globl hci_futex\nhci_futex:\nli $v0, 4238\nsyscall\njr $ra\nnop\n");
 static const long wait_s[2] = { WAIT_S, 0 };
@@ -1172,7 +1344,7 @@ int hci_pause_wait(unsigned us) {
     return 0;
 }
 /* What the two loops read that a command sets: the play flag (first: hci_command wakes the stopped loop on
- * it), the next and stop flags; then the context's state. The context (MPCTX) is always the static 0xaf9e38. */
+ * it), the next and stop flags; then the context's state. The context (MPCTX) is always the static 0xafae38. */
 static const unsigned cmd_words[] = { PLAY_FLAG, NEXT_FLAG_ADDR, STOP_FLAG_ADDR };
 #define CMD_WORDS (sizeof cmd_words / sizeof *cmd_words)
 static void cmd_state(int *v) {
@@ -1198,20 +1370,20 @@ void hci_command(void *buf) {
     if (before[0] != after[0]) hci_futex((volatile int *)PLAY_FLAG, 129, 1, 0);
 }
 
-/* A file no demuxer knows: the DSF, DFF and SACD ISO checks (0x47b8f0, 0x47a1ac, 0x478444) store the global
- * stop, code 2, on failure, and the probe loop (0x485934) stops on it, before lavf. On the preload thread
- * (0x42b8d0) that stops the song still playing, about 5 s before its end. There the checks now store nothing;
+/* A file no demuxer knows: the DSF, DFF and SACD ISO checks (0x47b670, 0x479f2c, 0x4781c4) store the global
+ * stop, code 2, on failure, and the probe loop (0x4856b4) stops on it, before lavf. On the preload thread
+ * (0x42b930) that stops the song still playing, about 5 s before its end. There the checks now store nothing;
  * the loop still stops, as it reads the flag through $18, which probe_stop points at a word of our own (its
  * epilogue restores $18). Called by the forced path, a check returns to more probing, which reaches the loop.
  * Saving and restoring the flag around the thread's open would lose a real stop landing in it, and the main
  * thread and the FLAC check (flac_sync.c) could read it between. docs/internals.md#a-bad-file-next.
- * ponytail: stores deep in the decoders (0x4ee61c, 0x508370, 0x52f584, 0x5b6260) aren't covered; a preload
+ * ponytail: stores deep in the decoders (0x4eeb3c, 0x508890, 0x52faa4, 0x5b6780) aren't covered; a preload
  * thread's decode of a next file reaching one still stops the song. */
 #ifndef PROBE_LOOP_RA
-#define PROBE_LOOP_RA 0x4859a4 /* after the unsafe pass's jalr; the forced path comes back elsewhere */
+#define PROBE_LOOP_RA 0x485724 /* after the unsafe pass's jalr; the forced path comes back elsewhere */
 #endif
 #ifndef STOP_CODE_ADDR
-#define STOP_CODE_ADDR 0xb10e74 /* the global stop's code, beside STOP_FLAG_ADDR */
+#define STOP_CODE_ADDR 0xb11e74 /* the global stop's code, beside STOP_FLAG_ADDR */
 #endif
 #ifndef PLAYER_GLOBALS
 #define PLAYER_GLOBALS 0xb10000 /* the lui 0xb1 base stock's code reads these words from */
@@ -1236,14 +1408,14 @@ __asm__(".set push\n.set noreorder\n"
         "lw $ra, 20($sp)\nbeqz $v0, 1f\naddiu $sp, $sp, 24\nmove $s2, $v0\n"
         "1:\njr $ra\nmove $v0, $zero\n.set pop\n");
 
-/* The same store in the checks' other shapes. A SACD ISO's TOC with no tracks (0x478b5c), an AAC scan that found no
- * frame (0x48018c) and an ASF with no streams (0x4826bc, in its open, after its check took the file) each store the
+/* The same store in the checks' other shapes. A SACD ISO's TOC with no tracks (0x4788dc), an AAC scan that found no
+ * frame (0x47ff0c) and an ASF with no streams (0x48243c, in its open, after its check took the file) each store the
  * stop and return. stop_base gives a store's base: stock's on the main thread, on any other a word of our own, with
  * the saved $18 of the frame the probe loop's call made pointed at probe_stopped so the loop still gives up.
- * The ISO's fill (0x46c184, no track data after its retries) has no loop to stop if the thread's first read of the
- * image lands there. 0x42a47c is exit_sighandler, the process's own crash: left. */
+ * The ISO's fill (0x46bf04, no track data after its retries) has no loop to stop if the thread's first read of the
+ * image lands there. 0x42a4dc is exit_sighandler, the process's own crash: left. */
 #ifndef PROBE_OPEN_RA
-#define PROBE_OPEN_RA 0x4859f0
+#define PROBE_OPEN_RA 0x485770
 #endif
 static int stop_sink[2];
 char *stop_base(unsigned ra, void **saved18) {
@@ -1259,14 +1431,14 @@ __asm__(".set push\n.set noreorder\n"
         STOP_SITE("stop_iso", 0x5c, 0x40)
         STOP_SITE("stop_aac", 0x78 + 0x6c, 0x78 + 0x50)
         STOP_SITE("stop_asf", 0xb0 + 0x2c, 0xb0 + 0x28)
-        /* From 0x46c184 by j, $v1 2, epilogue done but for the $sp in the jr's delay slot. */
+        /* From 0x46bf04 by j, $v1 2, epilogue done but for the $sp in the jr's delay slot. */
         ".globl stop_fill\nstop_fill:\nli $v0, 4222\nsyscall\nmove $t0, $v0\nli $v0, 4020\nsyscall\nbne $v0, $t0, 1f\nnop\n"
         "lui $v0, " ASM_STR(PLAYER_GLOBALS) " >> 16\nli $t0, 2\nsw $t0, " ASM_STR(STOP_CODE_ADDR) " - " ASM_STR(PLAYER_GLOBALS) "($v0)\n"
         "li $t0, 1\nsw $t0, " ASM_STR(STOP_FLAG_ADDR) " - " ASM_STR(PLAYER_GLOBALS) "($v0)\n"
         "1:\nmove $v0, $zero\njr $ra\naddiu $sp, $sp, 0x50\n.set pop\n");
 
-/* demo learns of a track's end only from the newest player-status it reads (0x5a8688, 0x5a7e88): one value, cleared by
- * a read of exit and overwritten by any later reply. An exit moves it on at its next UI pass (0xa3be55, mclAutoChange).
+/* demo learns of a track's end only from the newest player-status it reads (0x5bad38, 0x5ba538): one value, cleared by
+ * a read of exit and overwritten by any later reply. An exit moves it on at its next UI pass (0xa5002d, mclAutoChange).
  * So a second exit within a pass of the first, from a next file that ends as it starts, is lost; hciplayer then idles
  * answering ready, demo keeps asking, and with no length to pass the queue sits on that file until a key. exit_hold
  * sends an exit no sooner than EXIT_HOLD_MS after the last: requests are answered on the command thread, so nothing
@@ -1290,7 +1462,7 @@ void exit_hold_c(void) {
     }
     last = now;
 }
-/* From 0x4226d4, in the main loop's exit send: every register as it was, $a0 stock's lui. V1.32's: V2.1's site
+/* From 0x422734, in the main loop's exit send: every register as it was, $a0 stock's lui. V1.32's: V2.1's site
  * differs (lui $a1, $a0 kept), so the M1 gets its own variant. */
 #if !M1PLUS
 __asm__(".set push\n.set noreorder\n.set noat\n.globl exit_hold\nexit_hold:\naddiu $sp, $sp, -80\n"
@@ -1303,31 +1475,31 @@ __asm__(".set push\n.set noreorder\n.set noat\n.globl exit_hold\nexit_hold:\nadd
         "jr $ra\naddiu $sp, $sp, 80\n.set pop\n");
 #endif
 
-/* A preload the song outran: the main thread reached its EOF first, cleared 0xb10de8 (0 none, 1 thread
+/* A preload the song outran: the main thread reached its EOF first, cleared 0xb11de8 (0 none, 1 thread
  * running, 2 ready, -1 failed) and cold-started that file. The thread then stored 2 regardless, so the
  * next set-gapless found it non-zero and started nothing, and the song after played the stale context:
  * the same song again under the next title. Now the cold path's clear (cold_clear) leaves 3 while a
  * thread runs, the thread publishes only over a 1, and a thread that finds 3 frees its context with
- * stock's 0x42a9ac and clears it to 0. While it's 3 no new thread starts (0x42358c wants 0), so two never
+ * stock's 0x42aa0c and clears it to 0. While it's 3 no new thread starts (0x4235ec wants 0), so two never
  * share the context; a next set-gapless waits for that. ll/sc, since the main thread's store can land
  * between a load and a store. A preload that wins the race keeps every stock store after this one.
  * docs/internals.md#a-preload-too-late. ponytail: a thread that publishes just before the cold path's
  * clear leaves its context unfreed till the next preload zeroes it, as stock's mcl-closegapless does (a
- * file handle); under MQA decode (0xb10c54 == 2) a stale thread's decoder isn't uninitialised either. */
+ * file handle); under MQA decode (0xb11c5c == 2) a stale thread's decoder isn't uninitialised either. */
 #ifndef PRELOAD_STATE_ADDR
-#define PRELOAD_STATE_ADDR 0xb10de8 /* the preload word */
+#define PRELOAD_STATE_ADDR 0xb11de8 /* the preload word */
 #endif
 #ifndef PRELOAD_FREE_ADDR
-#define PRELOAD_FREE_ADDR 0x42a9ac /* stock's context free */
+#define PRELOAD_FREE_ADDR 0x42aa0c /* stock's context free */
 #endif
 #ifndef PRELOAD_PUBLISH_RET
-#define PRELOAD_PUBLISH_RET 0x42bb1c /* the thread's next instruction after its store */
+#define PRELOAD_PUBLISH_RET 0x42bb7c /* the thread's next instruction after its store */
 #endif
 #ifndef PRELOAD_CLOSE_RET
-#define PRELOAD_CLOSE_RET 0x42c26c /* mcl-closegapless's, and the direct stop's, test of the word */
+#define PRELOAD_CLOSE_RET 0x42c2cc /* mcl-closegapless's, and the direct stop's, test of the word */
 #endif
 #ifndef PRELOAD_STOP_RET
-#define PRELOAD_STOP_RET 0x42c99c
+#define PRELOAD_STOP_RET 0x42c9fc
 #endif
 #define PRELOAD_LO ASM_STR(PRELOAD_STATE_ADDR) " - " ASM_STR(PLAYER_GLOBALS) /* off $v0, 0xb10000 */
 void preload_stale(void) {
@@ -1343,17 +1515,17 @@ int preload_failed(void) {
     return 0;
 }
 __asm__(".set push\n.set noreorder\n.set noat\n"
-        /* From 0x42bb18: $v0 0xb10000, $v1 the thread's 0xb15df0, $a0 2, its saved registers restored. */
+        /* From 0x42bb78: $v0 0xb10000, $v1 the thread's 0xb26d90, $a0 2, its saved registers restored. */
         ".globl preload_publish\npreload_publish:\nli $a2, 1\n"
         "1:\nll $a1, " PRELOAD_LO "($v0)\nbne $a1, $a2, 2f\nmove $a1, $a0\nsc $a1, " PRELOAD_LO "($v0)\nbeqz $a1, 1b\nnop\n"
         "j " ASM_STR(PRELOAD_PUBLISH_RET) "\nnop\n"
         "2:\njal preload_stale\nnop\nlw $ra, 0x65c($sp)\njr $ra\naddiu $sp, $sp, 0x660\n"
-        /* From 0x421a3c, in the main loop, between stock's uses of $v0 and $v1: touches only $t8, $t9. V1.32's word
+        /* From 0x421a9c, in the main loop, between stock's uses of $v0 and $v1: touches only $t8, $t9. V1.32's word
          * and base register: V2.1's base differs, so the M1 gets its own variant. */
 #if !M1PLUS
         ".globl cold_clear\ncold_clear:\n"
-        "1:\nll $t8, 0xde8($v1)\naddiu $t8, $t8, -1\nins $t8, $zero, 1, 1\nli $t9, 3\nmovn $t9, $zero, $t8\n"
-        "sc $t9, 0xde8($v1)\nbeqz $t9, 1b\nnop\njr $ra\nnop\n"
+        "1:\nll $t8, 0x1de8($v1)\naddiu $t8, $t8, -1\nins $t8, $zero, 1, 1\nli $t9, 3\nmovn $t9, $zero, $t8\n"
+        "sc $t9, 0x1de8($v1)\nbeqz $t9, 1b\nnop\njr $ra\nnop\n"
 #endif
         /* mcl-closegapless and the direct stop, from the stock li $v1, 2 before their read of the word ($v0 0xb10000):
          * a running thread is stale now, so 1 becomes 3. $a0 is the value stock's next instruction tests, not 2 for a 1. */
@@ -1364,40 +1536,40 @@ __asm__(".set push\n.set noreorder\n.set noat\n"
         "1:\nll $a0, " PRELOAD_LO "($v0)\nli $at, 1\nbne $a0, $at, 2f\nli $at, 3\nsc $at, " PRELOAD_LO "($v0)\nbeqz $at, 1b\nnop\n"
         "2:\nj " ASM_STR(PRELOAD_STOP_RET) "\nnop\n.set pop\n");
 
-/* A FLAC seek (demux_audio 0x48d1ac) ends with a gate in the decoder (0x5b6aac): a frame whose time is before the
- * target (0xb152b0, until the file closes) failed, unplayed. Two things went wrong with that.
+/* A FLAC seek (demux_audio 0x48cf2c) ends with a gate in the decoder (0x5b6fcc): a frame whose time is before the
+ * target (0xb26250, until the file closes) failed, unplayed. Two things went wrong with that.
  * The time is frame number x this frame's own block size, so a short last frame's is far too early: for a target past
  * last frame x its size / rate (a 40 s track's 3497-sample last frame: 34.1 s; a 20 s file's 2137: 10.4 s) it failed,
  * and the file's end was lost with a step at the seam. flac_last lets a frame through when it's shorter than STREAMINFO's
  * maximum, frame number x maximum + its size, over rate, isn't before the target, and, with a total in STREAMINFO, the total less this
  * frame divides evenly into frames at least as long as it: that's a last frame, not a stream of blocks below the maximum,
  * whose every frame is short. Variable block sizes have a sample number, so stay gated.
- * And a failure is a failure: ad_ffmpeg stops (0x4ad0c0) and, if the demuxer has already read to EOF, the main loop
+ * And a failure is a failure: ad_ffmpeg stops (0x4ad5e0) and, if the demuxer has already read to EOF, the main loop
  * ends the track with the rest of the frames still queued: one block, or nothing, then silence until the next track.
  * Now a gated frame is consumed with no samples (its whole size returned, got_frame still 0), and decoding goes on.
  * Comes only from a gated frame, so a track not sought runs no new instruction.
- * Near the end the seek went forward blind: within 64 KB of the end its probe loop (0x48d418) left at the
- * unprobed next position, and a probe past the target (0x48d80c) stepped on instead of back. A 40 s track at
+ * Near the end the seek went forward blind: within 64 KB of the end its probe loop (0x48d198) left at the
+ * unprobed next position, and a probe past the target (0x48d58c) stepped on instead of back. A 40 s track at
  * this bitrate lost 2 s (37 landed at 39), or everything, when that next position held the last frame or
  * nothing: no audio, the demuxer ended, then the next song cold-started. tools/peq.py now keeps the probed
  * position, and the gate plays from the target.
- * The scan (0x48d5b8) still starts from a seek with no probe, an estimate within 64 KB of the end; with no sync
+ * The scan (0x48d338) still starts from a seek with no probe, an estimate within 64 KB of the end; with no sync
  * in what's left of the file, it landed on the last bytes. seek_nosync steps that back 64 KB instead.
  * docs/internals.md#a-flac-seek-near-the-end.
  * ponytail: that estimate isn't checked against the target, so on a file of very uneven bitrate a seek into the
  * last 64 KB can start after it, by however far the estimate is off; a total of zero leaves only the maximum's test, so a
  * stream of blocks below its maximum can land early. Nothing past the landing is lost. */
 #ifndef FLAC_TARGET_ADDR
-#define FLAC_TARGET_ADDR 0xb152b0 /* the seek's target, a float */
+#define FLAC_TARGET_ADDR 0xb26250 /* the seek's target, a float */
 #endif
 #ifndef FLAC_PASS_RET
-#define FLAC_PASS_RET 0x5b6ab8 /* the gate's pass, and the decoder's epilogue */
+#define FLAC_PASS_RET 0x5b6fd8 /* the gate's pass, and the decoder's epilogue */
 #endif
 #ifndef FLAC_EPILOGUE_RET
-#define FLAC_EPILOGUE_RET 0x5b7128
+#define FLAC_EPILOGUE_RET 0x5b7648
 #endif
 #ifndef SEEK_NOSYNC_RET
-#define SEEK_NOSYNC_RET 0x48d5f4 /* the scan's subtraction after 0x48d5ec */
+#define SEEK_NOSYNC_RET 0x48d374 /* the scan's subtraction after 0x48d36c */
 #endif
 int flac_last(const char *c, const char *st) {
     int own = AT(st, 0xac, int), max = AT(c, 0x14, int), rate = AT(st, 0xa0, int);
@@ -1411,13 +1583,13 @@ int flac_last(const char *c, const char *st) {
     return (int)rest % f == 0 && (int)rest / f >= own;
 }
 __asm__(".set push\n.set noreorder\n.set noat\n"
-        /* From 0x5b7dc4, the gate's failure, with $v1 stock's; the frame's fields are on stock's stack. */
+        /* From 0x5b82e4, the gate's failure, with $v1 stock's; the frame's fields are on stock's stack. */
         ".globl flac_gate\nflac_gate:\nlw $a1, 0xc0($sp)\nbnez $a1, 1f\nnop\naddiu $sp, $sp, -24\nsw $v1, 16($sp)\n"
         "move $a0, $s0\njal flac_last\naddiu $a1, $sp, 24\nlw $v1, 16($sp)\naddiu $sp, $sp, 24\n"
         "beqz $v0, 1f\nnop\nj " ASM_STR(FLAC_PASS_RET) "\nnop\n"
         /* $s4 is still the packet's size: stock's epilogue returns it. */
         "1:\nj " ASM_STR(FLAC_EPILOGUE_RET) "\nnop\n"
-        /* From 0x48d5ec: $a0 at $a3 is the scan's end, no sync found; a found one is below it. */
+        /* From 0x48d36c: $a0 at $a3 is the scan's end, no sync found; a found one is below it. */
         ".globl seek_nosync\nseek_nosync:\nlw $v0, 0x30($sp)\nbne $a0, $a3, 1f\nnop\n"
         "lui $a1, 1\naddiu $a1, $a1, -1\nsubu $a0, $v0, $a1\n"
         "1:\nj " ASM_STR(SEEK_NOSYNC_RET) "\nsubu $a0, $a0, $v0\n.set pop\n");
