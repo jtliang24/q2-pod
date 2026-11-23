@@ -732,6 +732,7 @@ static inline int arc_out(int r, int y) {
 /* The hold menu's Go to (m1plus_nav_goto.c): albuminfo_page is the album's, and an artist's albums are
  * album_page with classinfo CLASS_ARTIST_ALBUMS, the Albums list's own page too */
 #define GOTO_ALBUM_PAGE "albuminfo_page"
+#define SCAN_DIALOG "scanmusic_dialog" /* dialog_scanmusic_dialog_init's: V2.1's Update Local Music */
 #define GOTO_ARTIST_SHOWN (I(g_local_classinfo_save, 0) == CLASS_ARTIST_ALBUMS)
 /* playlist_page_init's context >> 16 (0x53eb9c): Add to Playlist's mode, 0 when browsing; its row
  * click adds in a mode > 0 (0x53d470), as V1.32's 0xa27894 */

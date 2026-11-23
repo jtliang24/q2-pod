@@ -156,6 +156,7 @@
 #define LYRIC_ROW_BUILDER 0x53b67c /* Now Playing's lyric rows, from the page's refresh (LYRIC_ROWS) */
 /* The hold menu's Go to: Album's page (hidden while one is open) and whether Go to Artist's is open */
 #define GOTO_ALBUM_PAGE "playerjumpinfo_page"
+#define SCAN_DIALOG "updatemusic_dialog" /* Update Local Music's dialog (durations.c) */
 #define GOTO_ARTIST_SHOWN navigator_window_is_exist("artistinfo_page")
 #define PLE_TICK_X 340 /* the playlist editor's tick on an Add Songs row (ple_tick), PLE_ROW_H tall */
 #define PLE_ROW_H 48
