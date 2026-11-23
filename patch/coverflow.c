@@ -2894,7 +2894,7 @@ static void covers(int dir) {
         static const unsigned touch[] = { EVT_INPUT_POINTER_DOWN, EVT_INPUT_POINTER_MOVE,
                                           EVT_POINTER_UP, EVT_POINTER_ABORT };
         for (unsigned i = 0; i < sizeof touch / sizeof *touch; ++i)
-            widget_on(cf.covers, touch[i], touched, 0);
+            widget_on(cf.covers, touch[i], covers_touched, 0);
 #endif
         slide_menu_set_value(cf.slide, cf.album);
         widget_on(cf.slide, EVT_VALUE_CHANGED, changed, 0);
@@ -4049,7 +4049,7 @@ static int home_tex(const char *url) {
     int zw = cw * DRIFT_ZOOM_PCT / 100, zh = ch * DRIFT_ZOOM_PCT / 100, tw = zw / BACK_DIV,
         th = zh / BACK_DIV;
     const unsigned char *data = 0;
-    if (!home.frame) home.frame = opaque_frame(HOME_PW, HOME_PH);
+    if (!home.frame) home.frame = opaque_frame(HOME_PW, HOME_PH, 1);
     if (home.frame && format < 4 && w && h && w <= 8192 && h <= 8192 && zw <= DRIFT_TEXELS / zh) {
         free(home.tex);
         home.tex = calloc((unsigned)(th + 3) * (unsigned)(tw + 3) + (unsigned)fw * (unsigned)fh, 4);

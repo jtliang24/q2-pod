@@ -4,7 +4,11 @@
  * the frame draws them (the flat fallback's at its own stride). A tap on the centre cover opens
  * it, as Centre does, and one on a side cover brings that cover to the centre. The back button's
  * press is its own. */
-static int touched(void *ctx, void *e) {
+/* A finger on the covers (the frame's still test, fx_render): the M1's swipe holds them from its press to its
+ * release (m1plus_nav_slide.c slide_swipe), as the Q2's tc.down. */
+static int touched(void) { return slide_held(cf.slide); }
+
+static int covers_touched(void *ctx, void *e) {
     (void)ctx;
     if (cf.screen != COVERS || !cf.slide || cf.timer) return 0;
     int xy[2] = { I(e, EVENT_X), I(e, EVENT_Y) }, depth = fx.frame != 0;

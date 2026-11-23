@@ -1778,7 +1778,8 @@ static void draw_letter(void *canvas, const unsigned *c, unsigned n, rect_t *box
 static int own_order(const char *page) {
     if (!tk_strcmp(page, "allmusic_page")) {
         int cls = I(g_class_type, 0), sort = I(g_sort_flag, 0);
-        return (cls >= 0xf007 && cls <= 0xf009) || (cls == 0xff13 && I(g_playlistsort_flag, 0)) ||
+        /* M1 Plus: V2.1 has no playlist Sort (g_playlistsort_flag a zero stub): its one order is Time added */
+        return (cls >= 0xf007 && cls <= 0xf009) || (cls == 0xff13 && (M1PLUS || I(g_playlistsort_flag, 0))) ||
                (cls == 0xf001 && (sort == 3 || sort == 4));
     }
     return !tk_strcmp(page, "albuminfo_page") || !tk_strcmp(page, "playerjumpinfo_page") ||
@@ -11592,6 +11593,7 @@ int ringnav(void *ctx, void *event) {
      * it; a dark pass takes several ticks, so a dark turn left a stack, each dialog closing 3 s
      * after the last and showing the volume it opened at (#303). The tick steps the volume here,
      * and the dialog's slider with it. */
+#if !M1PLUS /* the M1's knob is V2.1's own volume keys, which its dialog takes (M1PLUS_PORTS VOL_DARK) */
     void *vol = key == KEY_PREV || key == KEY_NEXT ? vol_top() : (void *)0;
     if (vol && P(window_manager(), W_KEY_TARGET) != vol) {
         vol_step(key);
@@ -11599,6 +11601,7 @@ int ringnav(void *ctx, void *event) {
         if (slider) widget_set_prop_int(slider, "value", g_volume);
         return STOP;
     }
+#endif
 #if M1PLUS /* Spotify's page ends its own, by its keyup */
     if (key == KEY_RETURN && st.scrub && !spot_page(window_manager_get_top_window(window_manager()))) {
 #else
