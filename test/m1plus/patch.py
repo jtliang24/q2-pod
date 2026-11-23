@@ -249,6 +249,13 @@ def render(m,code,v):
 
 BATTERY_CAPACITY='/sys/class/power_supply/battery/capacity'  # system.c ringnav_battery_level's file (M1 Plus)
 CAPACITY_FD=0x5a  # the fd Machine opens it as
+class Handlers(dict):
+    """A machine's mocks, by address: one at an address no symbol names is marked for FILTER."""
+    def __setitem__(self,a,name):
+        if a not in ENTRIES: watch(a)
+        super().__setitem__(a,name)
+    def update(self,other):
+        for a,name in other.items(): self[a]=name
 class Machine:
     capacity=None  # what the kernel's capacity file says (a number or text); None: no such file
     def __init__(self, patched=True):
@@ -366,6 +373,9 @@ class Machine:
         self.mock('sqrtf@GLIBC_2.0','sinf@GLIBC_2.0','acosf@GLIBC_2.0',prefix='float:')
         self.mock(*VG_MOCKS,prefix='vg:')
         self.handlers[payload_syms['peq_lib_localtime_r']]='localtime_r'
+        # M1 Plus: the payload's free (peq_lib_free) loads V2.1's lazy GOT slot, and since 1.8.1 every shutdown path
+        # frees the duration jobs (durations_shutdown); a stub there, as Coverflow's. Machines that count frees set their own.
+        if is_m1plus: self.word(FREE_GOT,0x1000010); self.handlers[0x1000010]='free'
         self.code_hook=self.hooked()
         for name in GLOBALS:
             if name in syms and (patched or syms[name] < BASE): self.byte(syms[name],0)
@@ -905,7 +915,9 @@ class Machine:
         self.hooked(SCRATCH,0xffffffff)
         for a in list(self.handlers):
             if BASE<=a<SCRATCH: self.u.hook_add(UC_HOOK_CODE,self.hook,begin=a,end=a)
-    budget=100000  # instructions per call
+    # instructions per call: the M1's theme paint (flip, mix, ui_ink over V2.1's widgets) runs about 106k since 1.8.1,
+    # past upstream's 100k
+    budget=200000
     def call(self,key=O['KEY_NEXT'],address=HOOKS['on_wm_keyup_before_fun'][0],args=None,event_type=O['EVT_KEY_UP'],gap=1000,stack=(),clear=True,debounce=False,count=None):
         # Independent input steps occur after the stock key debounce timer expires.
         if gap: self.advance(gap,clear=False)
@@ -7478,7 +7490,7 @@ if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no pl
             self.db.execute("insert into playlist values(200,1,'/p/other',0,0,'Other')")
             self.fail=''; self.sql=[]; self.closed_db=0
             for n in ('sqlite3_open','sqlite3_close','sqlite3_exec','sort_playlist_addtime','getAllMusic','checkPlayListExist','batch_add_file','navigator_back','_create_vector','vector_init','_vector_push_back'):
-                self.handlers[syms[n]]='edit:'+n
+                self.handlers[syms[n] if n in syms else payload_syms[n]]='edit:'+n  # M1 Plus: sort_playlist_addtime is a stand-in
             self.handlers[int(manifest['patch_symbols']['stock_playlistsmore_trampoline'],16)]='edit:more'
             r=self.song('Mix',4); self.word(r+O['REC_TITLE'],self.string('Mix')); self.word(r+O['REC_DISC'],0)
             self.word(syms['p_deque_playlist'],self.deque([r]))
@@ -11907,6 +11919,9 @@ def host_render(textures,cases,style=None,paper=None,windows=False,still=False):
     import subprocess, tempfile
     from coverflow import CF_SOURCES, SHIM_H
     from theme import ROLE_MACROS, builtins
+    if is_m1plus and not style:  # M1 Plus: Minimal over the M1's screen (m1_themes: its view_h, top), as the payload has it
+        from m1plus import m1_themes
+        builtins=lambda: m1_themes()[0]
     style=style or {f:v for f,v in builtins()[0].items() if f.startswith('cf.')}  # Minimal's, as the payload has it: a thumb theme, its shelf draws seven covers a side
     if len(textures)==7:  # the seven round the centre, the wide ring's ends left out
         textures=[textures[0]]*4+list(textures)+[textures[0]]*4; cases=[(c[0],c[1]<<4,*c[2:]) for c in cases]
@@ -12061,6 +12076,28 @@ class Starved(DepthMachine):
 m=Starved(); m.open(); s=m.slide
 assert cf_geometry(m,s)==(0,24,O['UI_W'],160) and all(m.nodes[c].get('image') for c in m.nodes[s]['children'])
 paint(m); assert not m.draws; passed()
+
+# The duration cache and the worker's syscalls: the flip panel's (Q2) and RateMachine's (both)
+DUR_CACHE='/mnt/data/ringnav-durations-v1'
+def dur_key(p):
+    h=0xcbf29ce484222325
+    for c in p.encode(): h=(h^c)*0x100000001b3&(1<<64)-1
+    return h
+def duration_cache(*pairs):
+    return b'Q2DUR2\0\0'+b''.join(struct.pack('<Q3Ii',k,1000,2000,0,v) for k,v in sorted((dur_key(p),v) for p,v in pairs))
+def duration_pairs(data,paths):
+    assert data[:8]==b'Q2DUR2\0\0'
+    keys={k:sec for k,_,_,_,sec in struct.iter_unpack('<Q3Ii',data[8:])}
+    return {p:keys[dur_key(p)] for p in paths if dur_key(p) in keys}
+def duration_syscalls(m):
+    """The duration worker's syscalls: thread_lower's, answered 0, and ringnav_statx's (4366), a regular file of
+    1000 bytes at mtime 2000 (struct statx: stx_mode at 28, stx_size 40, stx_mtime 112), its buffer the fifth argument."""
+    def syscall(u,intno,unused):
+        if u.reg_read(UC_MIPS_REG_V0)==4366:
+            buf=m.get(u.reg_read(UC_MIPS_REG_SP)+16); u.mem_write(buf,bytes(256))
+            m.word(buf+28,0o100644); m.word(buf+40,1000); m.word(buf+112,2000)
+        u.reg_write(UC_MIPS_REG_A3,0); u.reg_write(UC_MIPS_REG_V0,0)
+    m.u.hook_add(UC_HOOK_INTR,syscall)
 
 if not is_m1plus:
     # The flip: Centre on a cover under Classic. Its stock calls are mocked here; the offline canvas is
@@ -12619,26 +12656,6 @@ if not is_m1plus:
     assert m.face(m.row_labels(0)[0])==('bold',21); passed()
     # An unknown length is blank and what the cache has shows, toolsTimeItoa's 4:54, hours when long. The panel starts no worker and
     # writes nothing; Long Songs fills the cache, and the next panel has it.
-    DUR_CACHE='/mnt/data/ringnav-durations-v1'
-    def dur_key(p):
-        h=0xcbf29ce484222325
-        for c in p.encode(): h=(h^c)*0x100000001b3&(1<<64)-1
-        return h
-    def duration_cache(*pairs):
-        return b'Q2DUR2\0\0'+b''.join(struct.pack('<Q3Ii',k,1000,2000,0,v) for k,v in sorted((dur_key(p),v) for p,v in pairs))
-    def duration_pairs(data,paths):
-        assert data[:8]==b'Q2DUR2\0\0'
-        keys={k:sec for k,_,_,_,sec in struct.iter_unpack('<Q3Ii',data[8:])}
-        return {p:keys[dur_key(p)] for p in paths if dur_key(p) in keys}
-    def duration_syscalls(m):
-        """The duration worker's syscalls: thread_lower's, answered 0, and ringnav_statx's (4366), a regular file of
-        1000 bytes at mtime 2000 (struct statx: stx_mode at 28, stx_size 40, stx_mtime 112), its buffer the fifth argument."""
-        def syscall(u,intno,unused):
-            if u.reg_read(UC_MIPS_REG_V0)==4366:
-                buf=m.get(u.reg_read(UC_MIPS_REG_SP)+16); u.mem_write(buf,bytes(256))
-                m.word(buf+28,0o100644); m.word(buf+40,1000); m.word(buf+112,2000)
-            u.reg_write(UC_MIPS_REG_A3,0); u.reg_write(UC_MIPS_REG_V0,0)
-        m.u.hook_add(UC_HOOK_INTR,syscall)
 
     class FlipLengths(FileMocks,FlipMachine):
         def __init__(self,**kw):
