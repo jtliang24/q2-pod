@@ -9,7 +9,7 @@ from build import ROOT, ZIP_SHA, sha
 # 1.5.9 deleted Legacy (4fee7d5): the iPod build is the Q2's only one, with no flag.
 VARIANTS = {'ipod': []}
 # Every upstream tree's tools/build.py takes only the audited ZIP, so both sides build from it.
-ZIPS = [ROOT/'stock/Q2 Firmware V1.32.zip']
+ZIPS = [ROOT/'stock/Q2 Firmware V1.36.zip']
 CACHE = ROOT/'work/q2compare'  # the base's builds, by commit: a base never changes
 # source_sha256 hashes tools/*.py and patch/*, which the M1 files are in; tools is the toolchain's versions.
 IGNORED = {'source_sha256', 'tools'}
@@ -132,10 +132,11 @@ def differences(a, b):
 
 
 def stock_fs(build):
-    """V1.32's rootfs, unpacked once from a build's stock.squashfs into work/q2compare/stockfs."""
-    d = CACHE/'stockfs'
+    """The stock rootfs, unpacked once from a build's stock.squashfs into work/q2compare/stockfs-<ZIP_SHA>: keyed by
+    the vendor ZIP, so a new stock base (V1.32 to V1.36 at 1.8.1) never runs the suites on the old one's files."""
+    d = CACHE/f'stockfs-{ZIP_SHA[:16]}'
     if not d.is_dir():
-        tmp = CACHE/'stockfs.tmp'
+        tmp = d.with_name(d.name + '.tmp')
         shutil.rmtree(tmp, ignore_errors=True); tmp.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['unsquashfs', '-no-xattrs', '-ignore-errors', '-d', tmp, build/'stock.squashfs'], check=True,
                        stdout=subprocess.DEVNULL)

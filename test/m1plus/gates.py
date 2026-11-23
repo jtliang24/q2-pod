@@ -21,7 +21,7 @@ sys.path.insert(0, sys.path[0] + '/../../tools')  # tools/ first
 from build import ROOT, source_sha256
 
 M1_ZIP = ROOT/'stock/M1 Plus Firmware V2.1.zip'
-Q2_ZIP = ROOT/'stock/Q2 Firmware V1.32.zip'
+Q2_ZIP = ROOT/'stock/Q2 Firmware V1.36.zip'
 MODEL = 'Shanling M1 Plus'
 
 
