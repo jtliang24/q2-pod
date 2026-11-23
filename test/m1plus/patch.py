@@ -18142,10 +18142,12 @@ if 'LYRIC_SAVE' in SITES:
     # No lyrics chosen there (ringnav_lyric_drop, at LYRIC_DROP_CALL): stock's snprintf of rm -rf "/mnt/mmc/.downpic/<name>"
     # for the same system() becomes an unlink of that copy, and system() gets ":" again, whatever the name holds.
     from build import LYRIC_DROP_CALL
+    if is_m1plus: LYRIC_DROP_CALL,LYRIC_DROP_FMT=SITES['LYRIC_SAVE'][2][0],0x751bb4  # V2.1's, as LYRIC_SAVE_FMT
+    else: LYRIC_DROP_FMT=0x786814
     def lyric_drop(m,name):
-        cmd=m.alloc(0x400); m.call(address=payload_syms['ringnav_lyric_drop'],args=(cmd,0x3ff,0x786814,m.string(name)),gap=0)
+        cmd=m.alloc(0x400); m.call(address=payload_syms['ringnav_lyric_drop'],args=(cmd,0x3ff,LYRIC_DROP_FMT,m.string(name)),gap=0)
         return m.text(cmd)
-    assert m.text(0x786814)=='rm -rf "/mnt/mmc/.downpic/%s"' and m.get(LYRIC_DROP_CALL)==jal(payload_syms['ringnav_lyric_drop'])
+    assert m.text(LYRIC_DROP_FMT)=='rm -rf "/mnt/mmc/.downpic/%s"' and m.get(LYRIC_DROP_CALL)==jal(payload_syms['ringnav_lyric_drop'])
     m=lyric_save(); assert lyric_drop(m,'01 Yellow.lrc')==':' and m.unlinked==['/mnt/mmc/.downpic/01 Yellow.lrc']; passed()
     m=lyric_save(); assert lyric_drop(m,'x$(touch p)`id`".lrc')==':' and m.unlinked==['/mnt/mmc/.downpic/x$(touch p)`id`".lrc']; passed()
     m=lyric_save(); assert lyric_drop(m,'../../x.lrc')==':' and lyric_drop(m,'y'*0x201)==':' and not m.unlinked  # a '/', or too long
@@ -18153,18 +18155,22 @@ if 'LYRIC_SAVE' in SITES:
     # Now Playing's cover thread showing that pick (ringnav_cover_copy, at COVER_PICK_CALL): stock's snprintf of
     # cp -f "/mnt/mmc/.downpic/<file name>.jpg" '/tmp/externpic.jpg' for system() becomes the copy, through .part.
     from build import COVER_PICK_CALL
+    if is_m1plus: COVER_PICK_CALL,COVER_PICK_FMT=SITES['COVER_PICK'][0][0],0x74afb8  # V2.1's parseplaycover_thd
+    else: COVER_PICK_FMT=0x782974
     def cover_copy(m,src):
-        cmd=m.alloc(0x600); m.call(address=payload_syms['ringnav_cover_copy'],args=(cmd,0x600,0x782974,m.string(src)),stack=(m.string('/tmp/externpic.jpg'),),gap=0)
+        cmd=m.alloc(0x600); m.call(address=payload_syms['ringnav_cover_copy'],args=(cmd,0x600,COVER_PICK_FMT,m.string(src)),stack=(m.string('/tmp/externpic.jpg'),),gap=0)
         return m.text(cmd)
-    assert m.text(0x782974)=='cp -f "%s" \'%s\'' and m.get(COVER_PICK_CALL)==jal(payload_syms['ringnav_cover_copy'])
+    assert m.text(COVER_PICK_FMT)=='cp -f "%s" \'%s\'' and m.get(COVER_PICK_CALL)==jal(payload_syms['ringnav_cover_copy'])
     src='/mnt/mmc/.downpic/x$(touch p)`id`.flac.jpg'
     m=LyricSaveMachine({src:LRC}); assert cover_copy(m,src)==':' and m.files=={src:LRC,'/tmp/externpic.jpg':LRC}; passed()
     m=LyricSaveMachine({}); assert cover_copy(m,src)==':' and not m.files; passed()  # gone since stock's access()
     # A folder's delete (folder_delete.c ringnav_folder_rm, at FOLDER_RM_CALL): remove_file's rm -rf "<folder>" puts the
     # path in single quotes instead, so the shell expands nothing in it; test/fw runs the command through /bin/sh.
     from build import FOLDER_RM_CALL
-    assert m.text(0x782ff8)=='rm -rf "%s"' and m.get(FOLDER_RM_CALL)==jal(payload_syms['ringnav_folder_rm'])
-    cmd=m.alloc(0x61b); m.call(address=payload_syms['ringnav_folder_rm'],args=(cmd,0x61b,0x782ff8,m.string("/mnt/mmc/$NOT/Guns N' Roses")),gap=0)
+    if is_m1plus: FOLDER_RM_CALL,FOLDER_RM_FMT=SITES['FOLDER_RM'][0][0],0x74b294  # V2.1's remove_file
+    else: FOLDER_RM_FMT=0x782ff8
+    assert m.text(FOLDER_RM_FMT)=='rm -rf "%s"' and m.get(FOLDER_RM_CALL)==jal(payload_syms['ringnav_folder_rm'])
+    cmd=m.alloc(0x61b); m.call(address=payload_syms['ringnav_folder_rm'],args=(cmd,0x61b,FOLDER_RM_FMT,m.string("/mnt/mmc/$NOT/Guns N' Roses")),gap=0)
     assert m.text(cmd)=="rm -rf '/mnt/mmc/$NOT/Guns N'\\'' Roses'"; passed()
 else:
     not_ported("Download Cover & Lyrics saved beside the song (LYRIC_SAVE, 1.5.0)")

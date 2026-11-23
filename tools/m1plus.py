@@ -256,8 +256,17 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'SCAN_DIRS': ((0x5ea6a8, 0x0320f809, 'ringnav_scan_dir'), (0x5ea6ac, 0x24a53ed4, None)),
         # mclLoadExLyric's private loader: fopen of the final (possibly converted) .lrc.
         'LYRIC_OPEN': ((0x5d3bdc, 0x0320f809, 'ringnav_lrc_open'),),
-        # onlinesearch's accept: snprintf(cp -rf tmp, .downpic/name), after both access checks.
-        'LYRIC_SAVE': ((0x537ca0, 0x0320f809, 'ringnav_lyric_save'), (0x537c9c, 0x24c61b90, None)),
+        # onlinesearch's accept: snprintf(cp -rf tmp, .downpic/name), after both access checks; and no lyrics chosen,
+        # snprintf(rm -rf ".downpic/name") for the same system(), its format's addiu in the delay slot (1.8.1's
+        # LYRIC_DROP_CALL: the name never reaches the shell)
+        'LYRIC_SAVE': ((0x537ca0, 0x0320f809, 'ringnav_lyric_save'), (0x537c9c, 0x24c61b90, None),
+                       (0x537d24, 0x0320f809, 'ringnav_lyric_drop'), (0x537d28, 0x24c61bb4, None)),
+        # parseplaycover_thd's snprintf(cp -f ".downpic/<file name>.jpg" '/tmp/externpic.jpg') for system(), its
+        # format's addiu (0x74afb8) in the delay slot: the pick copied without the shell (1.8.1's COVER_PICK_CALL)
+        'COVER_PICK': ((0x4df154, 0x0320f809, 'ringnav_cover_copy'), (0x4df158, 0x24c6afb8, None)),
+        # remove_file's snprintf(rm -rf "<folder>") for system(), its format's addiu (0x74b294) in the delay slot: the
+        # path single-quoted (1.8.1's FOLDER_RM_CALL, folder_delete.c)
+        'FOLDER_RM': ((0x4e1364, 0x0320f809, 'ringnav_folder_rm'), (0x4e1368, 0x24c6b294, None)),
         # Cover accept: preserve its native thumbnail and also save the JPEG beside the song.
         'COVER_SAVE': ((0x537b10, 0x0320f809, 'm1plus_cover_save'),),
         # mclNextSong's bal to the shuffle pick (0x5d03b0).
@@ -411,6 +420,8 @@ CALL_SITE_PURPOSES = {
     'DARK_POLLS': 'stock polls idle while dark',
     'LYRIC_OPEN': 'lyric files read as tags are',
     'LYRIC_SAVE': 'lyrics saved beside the song',
+    'COVER_PICK': "a picked cover's file name never reaches the shell",
+    'FOLDER_RM': "a folder's delete quotes its path",
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
