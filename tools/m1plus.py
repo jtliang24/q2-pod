@@ -2,8 +2,9 @@
 """The M1 Plus target: its V2.1 tables and its own build pipeline, beside upstream's tools/build.py.
 
 build.py keeps upstream's Q2 code; its build() hands an M1 Plus input to build() here
-(docs/m1plus-roadmap.md U1). The pipeline reuses build.py's helpers and tables where V2.1 matches V1.32,
-and every V2.1 address here was found in V2.1's own code."""
+(docs/m1plus-roadmap.md U1). The pipeline reuses build.py's helpers and tables where V2.1 matches the Q2's stock
+(V1.36 since upstream 1.8.1; V2.1 is V1.32's twin, as the comments here name it), and every V2.1 address here was
+found in V2.1's own code."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,

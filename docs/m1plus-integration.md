@@ -19,7 +19,7 @@ Sizes are rough: **S** is a day or less, **M** a few days.
 `tools/build.py <input>` picks the target from the audited input's SHA-256 (`ZIP_SHA` and `Q2_TAR_SHA` in
 `tools/build.py`, `INPUTS` in `tools/m1plus.py`):
 
-- a Q2 V1.32 input (the vendor ZIP or its `update.tar`) gives `UPSTREAM_BASE`'s Q2 Pod, Legacy or iPod;
+- a Q2 input, stock V1.36 since 1.8.1 (the vendor ZIP or its `update.tar`), gives `UPSTREAM_BASE`'s Q2 Pod;
 - an M1 Plus V2.1 input (the vendor ZIP or its `update.bin`) gives the M1 Plus build.
 
 The dispatch works, and `test/q2compare.py` proves the Q2 output is `UPSTREAM_BASE`'s (R1 below).
@@ -241,7 +241,7 @@ and tests alike.
 
 Run these in `nix develop`. `<scratch>` is any fresh directory, and the build commands refuse an existing
 output directory. `test/q2compare.py` needs the vendor ZIP, the only input upstream's `tools/build.py`
-takes: it takes `stock/Q2 Firmware V1.32.zip`, or `--zip`.
+takes: it takes `stock/Q2 Firmware V1.36.zip` (V1.32's before 1.8.1), or `--zip`.
 
 ```sh
 # R1–R3: Legacy and iPod update.tar byte-identical to UPSTREAM_BASE's build, then the base's suites on
@@ -253,7 +253,7 @@ python3 test/q2compare.py --suites
 python3 test/m1plus/gates.py <scratch>/m1
 
 # Before a Q2 release
-python3 tools/release.py package 'stock/Q2 Firmware V1.32/update.tar' --out <scratch>/release
+python3 tools/release.py package 'stock/Q2 Firmware V1.36/update.tar' --out <scratch>/release
 ```
 
 On a difference, `q2compare.py` names the differing `manifest.json` components and the first patch symbol

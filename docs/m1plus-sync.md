@@ -26,8 +26,9 @@ git remote add upstream https://github.com/DiamondBond/q2-pod.git
 ```
 
 `test/q2compare.py` builds upstream's trees, whose `tools/build.py` takes only the vendor ZIP
-(`Q2 Firmware V1.32.zip`). It is at `stock/Q2 Firmware V1.32.zip`, beside `stock/M1 Plus Firmware V2.1.zip`; `--zip`
-takes another path.
+(`Q2 Firmware V1.36.zip` since 1.8.1, which rebased Q2 Pod from stock V1.32). It is at `stock/Q2 Firmware V1.36.zip`,
+beside `stock/M1 Plus Firmware V2.1.zip`; `--zip` takes another path. A base before 1.8.1 builds from
+`stock/Q2 Firmware V1.32.zip`, given by `--zip`.
 
 ## Cadence
 
