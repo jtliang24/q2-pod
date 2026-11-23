@@ -3,6 +3,8 @@
 /* Playback settings' rows after stock's, flat as before upstream 1.6.4's Library & Folders page (navigation.c
  * library_open, not ported: docs/m1plus-unported.md); reorder takes the Q2's row ids, so V2.1's list keeps its
  * order. */
+void mqa_row(void *label);                /* m1plus_mqa.c: upstream dropped MQA at 1.8.1 */
+int mqa_click(void *ctx, void *event);
 static void audioset_rows(void *win) {
     static const char *const icons[] = { ICON_COVERMODE, ICON_FOLDERJUMP };
     pod_rows(win, VIEW_PLAYSET, POD_YEAR_OLD, 2, icons);
@@ -17,7 +19,7 @@ static void audioset_rows(void *win) {
         resume_row(list_row_into(view, ICON_MEMPLAY, xfade_open, (void *)2)); /* crossfade.c */
         mono_row(list_row(view, ICON_BALANCE, mono_click, 0));
         swap_row(list_row(view, ICON_BALANCE, swap_click, 0));
-        mqa_row(list_row(view, ICON_DSDOUTPUT, mqa_click, 0)); /* crossfade.c */
+        mqa_row(list_row(view, ICON_DSDOUTPUT, mqa_click, 0)); /* m1plus_mqa.c */
     }
     reorder(view, playset_order, sizeof playset_order);
 }

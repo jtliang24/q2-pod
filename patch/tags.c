@@ -239,6 +239,9 @@ static int scan_quote(char *sql, unsigned cap, unsigned *n, const char *s) {
  * creation time and library count, so saved queues/favourites still refer to the same song. */
 int ringnav_scan_refresh(void *row, const char *table, int type) {
     int exists = toolsCheckItemExist(row, table, type);
+#if M1PLUS /* V2.1 keeps the song limit: a new row at capacity is skipped (m1plus_scan_room.c) */
+    if (!exists && table && !strcmp(table, "songtable")) return m1_scan_full();
+#endif
     if (!exists || !table || strcmp(table, "songtable")) return exists;
     const char *path = P(row, REC_PATH), *name = P(row, REC_NAME);
     if (!path || !name) return exists;

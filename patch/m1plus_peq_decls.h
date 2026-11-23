@@ -15,6 +15,7 @@ int ringnav_knob_nav(void); /* navigation.c: the knob navigates here (Knob: Navi
 #if M1PLUS
 int slide_swipe(void *s, void *e, int px, int bounded); /* navigation.c: a finger on a carousel */
 int slide_held(void *s); /* navigation.c: a finger is on s, from its press to its release */
+int m1_scan_full(void); /* m1plus_scan_room.c: the song table is at the M1's 65,000 */
 void slide_step(void *s, int k, int bounded);
 #endif
 /* A page's full-size view shown or hidden. AWTK's hit test skips insensitive children but not
