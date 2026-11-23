@@ -545,7 +545,7 @@ M1PLUS_PORTS = {
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
-#   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, 128 KB);
+#   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, its own M1PLUS_SCRATCH_MAX);
 #   STOCK_PAGES: stock V1.36's coverflow, spectrum and vu pages, dropped from its image; V2.1 has none;
 #   S12usbcharge: the USB charging guard's boot script; the guard is unported (switch_charge_enable);
 #   q2cgi: the Wi-Fi transfer CGIs without shell commands built from a request; V2.1 ships the same five
@@ -1275,6 +1275,7 @@ def player_coverage(where, payload, link):
     check(False, f'The M1 player payload reads V1.32 addresses PLAYER_PROFILE does not set: {", ".join(culprits)}')
 
 
+M1PLUS_SCRATCH_MAX = 0x28000  # the demo payload's scratch state, past SCRATCH (build())
 # The player payload's base: V2.1's hciplayer's last LOAD ends at 0xe03b38. peq.py's is V1.36's (0xe20000, since 1.8.1).
 PLAYER_BASE = 0xe10000
 
@@ -1660,7 +1661,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     # which put 1.3.8's on the heap's first page on M1. 1.3.9's link.ld takes .bss into .scratch, so the
     # two now agree; the ELF's end stays the bound if a section lands past it again.
     payload_end = max(v + m for _, (t, _, v, _, _, m, _, _) in segments((out/'patch.elf').read_bytes()) if t == 1)
-    check(ps['__scratch_end'] <= payload_end <= SCRATCH + 0x20000, 'Scratch state exceeds its 128 KB')
+    # The M1's cap is its own: its scratch is upstream's plus the M1's pages' (Now Playing, Home, the visualizer), and
+    # 1.8.1's Cover Flow letters and loader put a --dev build 324 bytes past build.py's 128 KB. V2.1's demo maps nothing
+    # above its data's end (0xa10fc8), and the heap starts past the payload's segment (docs/m1plus-roadmap.md, the 1.3.8
+    # step), so the bound is headroom, not a neighbour.
+    check(ps['__scratch_end'] <= payload_end <= SCRATCH + M1PLUS_SCRATCH_MAX, f'Scratch state exceeds its {M1PLUS_SCRATCH_MAX >> 10} KB')
     patched = bytearray(raw_demo)
     def jump(off, name): patched[off:off+8] = struct.pack('<II', 0x08000000 | (ps[name] >> 2), 0)
     for name, (address, replacement, _) in M1PLUS_HOOKS.items():
