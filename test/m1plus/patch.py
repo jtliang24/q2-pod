@@ -6764,6 +6764,8 @@ if is_m1plus: from m1plus_ipod import ipod as home_ipod
 else: import ipod as home_ipod
 HOME_TEXT_X, HOME_LIST_W, HOME_PAGE, HOME_ROW, HOME_ROWS, HOME_TOP = (home_ipod.HOME_TEXT_X, home_ipod.HOME_LIST_W,
     home_ipod.HOME_PAGE, home_ipod.HOME_ROW, home_ipod.HOME_ROWS, home_ipod.HOME_TOP)
+# Upstream's Cover Flow row is img_cover_flow since 1.8.1; the M1's keeps img_coverflow (m1plus_ipod.home_list)
+HOME_OURS = {} if is_m1plus else home_ipod.HOME_OURS
 from ipod import decode
 cards=[c[2]['name'] for c in decode((B/'ui'/HOME_PAGE).read_bytes())[3][1][3][0][3]]  # list_view_home's scroll_view's rows
 assert len(cards)==7 and cards[2]=='btn_coverflow', cards
