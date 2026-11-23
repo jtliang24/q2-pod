@@ -24065,7 +24065,7 @@ if is_m1plus:
         return [x[:2] for x in b.calls if x[0]=='widget_invalidate_force']
     bar_paint(); bar_paint(w=slot); bar_paint(); b.advance(0)  # the first paint measures the digits, which sizes it
     wide=b.get(slot+O['W_W']); assert ('widget_invalidate_force',bar) in bar_paint(99) and b.get(slot+O['W_W'])<wide
-    narrow=b.get(slot+O['W_W']); assert ('widget_invalidate_force',bar) in bar_paint(88) and b.get(slot+O['W_W'])==narrow; assert ('widget_invalidate_force',slot) in bar_paint(87)
+    narrow=b.get(slot+O['W_W']); assert ('widget_invalidate_force',bar) in bar_paint(88) and b.get(slot+O['W_W'])==narrow; assert ('widget_invalidate_force',bar) in bar_paint(87)
     assert ('widget_invalidate_force',bar) in bar_paint(100); assert ('widget_invalidate_force',bar) not in bar_paint(); passed()
     # Charging to Full at 100 % keeps the width but turns the percentage from green to white: the slot's own invalidate, made mid-paint, is dropped too
     # (#116), and only the digits another dirty rect covered went white (V07Rm's L). A new colour repaints the whole bar after the frame; an unchanged
