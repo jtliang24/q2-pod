@@ -1136,7 +1136,7 @@ if __name__ == '__main__':
             assert hits['to_reader'], 'book: the tap on the book\'s row never opened the reader'
             assert hits['to_viewer'], 'photo: the tap on the tile never opened the viewer'
             assert hits['swiped'] and hits['moved'], 'photo_swipes: the swipes never moved the viewer to another photo'
-            assert hits['touched'], 'cover_next: no touch reached the covers'
+            assert hits['covers_touched'], 'cover_next: no touch reached the covers'  # the M1's handler (1.8.1's touched() is the frame's still test)
             assert hits['to_tracks'], 'cover_open: the tap on the centre cover never opened its tracks'
             assert hits['era_menu'] and hits['era_open_decade'] and hits['stream_config']
             assert hits['spot_np'] and hits['radio_open'], 'spotify, radio: the rows never opened their pages'
