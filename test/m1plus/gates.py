@@ -88,7 +88,19 @@ def pytest(ctx, suite):
         links.mkdir()
         for tool in ('clang', 'clang++'):
             (links/tool).symlink_to(wrapper/tool)
-    return ['env', 'TMPDIR=/tmp', f'PATH={links}:{os.environ["PATH"]}', *runner, '-q', f'test/{suite}']
+    # 1.8.x's playlist art and durations tests run real SQLite, by ctypes.util.find_library('sqlite3'), which
+    # finds nothing here: no ldconfig cache, and nixpkgs' libsqlite3.so has no SONAME. A preload would put it over
+    # the harness's sqlite3_* mocks, so a sitecustomize names nixpkgs' library to that lookup alone.
+    shim = ctx.out/'pyshim'
+    if not shim.is_dir():
+        shim.mkdir()
+        (shim/'sitecustomize.py').write_text(
+            'import ctypes.util, os\n_find = ctypes.util.find_library\n'
+            "ctypes.util.find_library = lambda name: os.environ['GATES_SQLITE'] if name == 'sqlite3' else _find(name)\n")
+    sqlite = os.environ.get('GATES_SQLITE') or str(nix_out('sqlite.out')/'lib/libsqlite3.so')
+    pythonpath = ':'.join(filter(None, (str(shim), os.environ.get('PYTHONPATH'))))
+    return ['env', 'TMPDIR=/tmp', f'PATH={links}:{os.environ["PATH"]}', f'PYTHONPATH={pythonpath}',
+            f'GATES_SQLITE={sqlite}', *runner, '-q', f'test/{suite}']
 
 
 def boot(*flags, caps=None):
