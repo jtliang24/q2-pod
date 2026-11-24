@@ -5739,7 +5739,9 @@ has Auto; Battery has four modes (Percent Inside too); a theme pick applies its 
 reopened track list keeps its scroll; Cover Flow starts at the last-played album. Last.fm has no login page on the M1
 or upstream (`tools/lastfm_key.py`), and with no `.scrobble.ini` there is no Upload Scrobbles row.
 
-**9, after:** Screen Off back to 1 min (`LIGHTTIME=3`) and Boot to back to Rockbox, both through the UI; `/mnt/mmc/Test` and step 5's five `.downpic` files removed, and a rescan brought the count back to 489 (`9-cleanup.txt`). `config.ini` differs from `before/` only in VOLUME, BTVOLUME and USBMODE, which the user's section 8 checks moved (`9-config-diff.txt`). The old queue wasn't restored, at the user's choice. The device stays on V07Ym; V07Um is kept as `/mnt/mmc/.q2/update-V07Um.bin`.
+**9, after:** Screen Off back to 1 min (`LIGHTTIME=3`) and Boot to back to Rockbox, both through the UI; `/mnt/mmc/Test` and step 5's five `.downpic` files removed, and a rescan brought the count back to 489 (`9-cleanup.txt`). `config.ini` differs from `before/` only in VOLUME, BTVOLUME and USBMODE, which the user's section 8 checks moved (`9-config-diff.txt`). The old queue wasn't restored, at the user's choice.
+
+**Decisions (Nov 24):** A waits for upstream's custom-app loading, which Soloify will likely move to once the port catches up; B follows upstream (neither page checks the link; the checklist was wrong); C and D are fine as they are. Nothing to fix from this pass. The device stays on V07Ym; V07Um is kept as `/mnt/mmc/.q2/update-V07Um.bin`.
 
 ## How to check a build now
 
