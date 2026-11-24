@@ -23,7 +23,7 @@ to its [progress](m1plus-progress.md) section.
 |---|---|---|---|
 | [The extra time zones](#the-extra-time-zones) | 1.2.9 | `select_timezone`; `timezone_row`, `TIMEZONES` (1.5.0) | Planned |
 | [Network Update](#network-update) | 1.3.8 | `systemset_fwupdate_page_init`, `netupdate.c`, `fwupdate_tf` | Planned |
-| [Battery: the MQA side chain](#battery-fixes) | 1.2.9 | `MQA_GATE`, `MQA_PROBE` (`tools/peq.py`) | Planned |
+| [Battery: the MQA side chain](#battery-fixes) | 1.2.9 | `MQA_GATE`, `MQA_PROBE` (`tools/peq.py` up to 1.7.6: 1.8.1 dropped them with stock V1.36's MQA) | Planned |
 | [Battery: Tidal's stream thread parked](#battery-fixes) | 1.4.5 | `STREAM_POLL_CALLS` and `get_tidal_trackurl` (1.5.0; 1.4.5's `STREAM_POLLS`) | Native; live validation pending |
 | [Battery: the kernel modules' idle clocks](#battery-fixes) | 1.5.0 | `tools/aic.py`, `rotator.py`, `pwm.py`, `mcu_park.py` (`--aic-idle-wait`, `--rotator-lazy-clock`, `--pwm-idle-clock`, `--mcu-idle-sleep`) | Unplanned: experiments on the Q2 too, off by default and `--dev` only |
 | [FLAC fast paths](#flac-fast-paths) | 1.5.0 | `tools/flac.py`, `patch/flac_*.c` (`tools/peq.py`, `--flac-experiments`) | Planned (measure V2.1's decoder first) |
@@ -41,7 +41,7 @@ to its [progress](m1plus-progress.md) section.
 | [q2remote's demo log](#q2remotes-demo-log) | 1.4.5 | `LOG_HOOK` (`tools/build.py`) | Planned |
 | [An artist's albums tab's album-artist rewrite](#an-artists-albums-tab) | 1.2.9 | `toolsQueryContentDbTable` | Planned |
 | [Folder's roots without OTG](#folders-roots-without-otg) | 1.2.2 | `folder_load_top` | Planned |
-| [The Wi-Fi transfer page](#the-wi-fi-transfer-page) | 1.3.0 | `WEB` | Planned |
+| [The Wi-Fi transfer page](#the-wi-fi-transfer-page) | 1.3.0, 1.8.1 | `WEB`; `assets/web/q2cgi` over the five stock CGIs (1.8.1) | Planned |
 | [The rip-complete toast in Light Mode](#the-rip-complete-toast) | the M1's own | `dialog/rippercompleted_dialog.bin` (`tools/m1plus_ipod.py` `REWRITES`) | Planned |
 | [Knob: Navigation on Set Time Manually](#set-time-manually) | the M1's own | an `m1plus_contexts.inc` row | Planned |
 | [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID` | Planned |
@@ -68,6 +68,17 @@ to its [progress](m1plus-progress.md) section.
 | Display → Status Bar: the bar's look picked on its own | 1.7.4 | `OWN_STATUSBAR`, `bar_theme`, Display's `status_row` | NOT PORTED; the M1's Display page keeps its rows, so the bar follows the theme |
 | Scan Folders: a tap on a folder with no folders inside ticks it | 1.7.4 | `scan_folders.c`, `specfolder_click` | NOT PORTED; V2.1's Scan Folders page not pinned |
 | USB Audio/DAC to a host that never reads the card | 1.7.5 | `usb_dac.c`, `check_usb_status` | NOT PORTED; V2.1's `check_usb_status` not pinned |
+| Headphones Required | 1.8.0 | stock V1.36's setting: `check_forbid_play_no_headset` in `headset.c`, `upnext.c` | NOT PORTED; V2.1 has no such setting, and the M1's stand-in (`m1plus_nav_shims.c`) never forbids |
+| Playlist Sort (Time added, or by name) | 1.8.0 | stock V1.36's `sort_playlist_addtime`, `g_playlistsort_flag` | NOT PORTED; V2.1 has one order, Time added: `sort_playlist_addtime` stands in as its `getMusicByPlayList` |
+| Battery History | 1.8.0 | `battery.c` (`battery_page`, 375 px wide), Power's row (`ringnav_power`) | NOT PORTED; its row is the Q2's Power page's |
+| The USB charging guard (DAC charging before insertion) | 1.8.0 | `usb_charge.c`, the hooks `switch_charge_enable`, `config_init`, `usb_detect`, `S12usbcharge` | NOT PORTED; the M1's charge enable GPIO and V2.1's usbmode page not pinned |
+| Playlist View: Cover Flow, and each playlist's art | 1.8.0 | `playlist_art.c`, `POD_PL_CF`, `STOCK_DB_OPEN` (stock's database waits out its reader) | NOT PORTED; the M1's Display page has no Playlist View row. The M1's own playlist writes take the wait (`pl_db`) |
+| Fast Navigation: Cover Flow's letters, years and half copies | 1.8.0 | `coverflow_letters.c`, `coverflow_loader.c`, `POD_BIG_LIB` (`ringnav_big_library`) | NOT PORTED; the files build, but the M1's Display page has no row |
+| Scan Song Durations: lengths for every song after an update | 1.8.1 | `durations.c`'s background pass, `POD_SCAN_DURATIONS` | NOT PORTED; no row on the M1's Display page. Long Songs' own pass runs, as before |
+| AirPlay on Now Playing's ⋯ page | 1.8.1 | `airplay.c`, `airplay_more` (`onlinematch.c`) | NOT PORTED; V2.1 has its own AirPlay, which the M1's Streaming page opens |
+| Card apps' field rows, ⋯ page, hearts and now playing | 1.8.0 | `addon.c`'s caps `field`, `more`, `fav`, `now` | NOT PORTED; the M1's `ADDON_CAPS` stays `playlist progress pages goto sleep` |
+| A modal dialog's late close skips one already freed | 1.8.0 | `DIALOG_CLOSE`, `ringnav_dialog_close` (`system.c`), `IDLE_CTX` | NOT PORTED; V2.1's `dialog_modal` queues its close the same way (`bal idle_add`, `0x64f350`), its `idle_info_t` not pinned |
+| Shut Down? kept below Quick Settings' pull-down | 1.8.0 | `QS_PULL_Y` (`ringnav_input`) | NOT PORTED; V2.1's pull band not pinned |
 
 Ported in round 2 and passed on the device ([progress section 91](m1plus-progress.md#91-unported-round-2-nov-15)):
 the player's 1.6.5 to 1.6.7 fixes (stop, preload, seek, DSD/ISO probes, forced end, the DAC release wait), the MP3
@@ -276,6 +287,11 @@ porting.
 
 The Q2's page is in English and takes folder uploads. V2.1 has `/usr/share/web`, whose files are to be
 checked against the patch's strings.
+
+1.8.1's `q2cgi` replaces the five stock CGIs (`usr/share/web/cgi-bin/{create,delete,list,download,upload}.cgi`),
+which build shell commands from the request and pass a name with `$(...)` or a backtick to `system()` as root.
+V2.1 ships the same five, so the M1 has the same hole while Wi-Fi transfer runs; the swap is a `build()` step the
+M1's pipeline doesn't take yet (`tools/m1plus.py`'s list of 1.8.1's steps ruled out).
 
 ### The rip-complete toast
 
