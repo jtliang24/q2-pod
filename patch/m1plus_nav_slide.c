@@ -56,6 +56,7 @@ void slide_step(void *s, int k, int bounded) {
  * press on a moving carousel catches it, and px 0 on the press is one the carousel doesn't take
  * (the back button's). Returns 1 on the release of a tap, a press that neither moved nor caught
  * anything. */
+int slide_held(void *s) { return s && st.sw_slide == s; }
 int slide_swipe(void *s, void *e, int px, int bounded) {
     unsigned type = (unsigned)I(e, EVENT_TYPE), now = time_now_ms();
     int x = I(e, EVENT_X), stride = slide_stride(s), n = (int)widget_count_children(s);

@@ -26,8 +26,9 @@ git remote add upstream https://github.com/DiamondBond/q2-pod.git
 ```
 
 `test/q2compare.py` builds upstream's trees, whose `tools/build.py` takes only the vendor ZIP
-(`Q2 Firmware V1.32.zip`). It is at `stock/Q2 Firmware V1.32.zip`, beside `stock/M1 Plus Firmware V2.1.zip`; `--zip`
-takes another path.
+(`Q2 Firmware V1.36.zip` since 1.8.1, which rebased Q2 Pod from stock V1.32). It is at `stock/Q2 Firmware V1.36.zip`,
+beside `stock/M1 Plus Firmware V2.1.zip`; `--zip` takes another path. A base before 1.8.1 builds from
+`stock/Q2 Firmware V1.32.zip`, given by `--zip`.
 
 ## Cadence
 
@@ -285,3 +286,4 @@ stay flat or fall.
 | Merge step: sync to 1.7.1 (Nov 18) | 1.7.1 (`dc1c017`) | +4,620/−1,755 over 42 files: `np_full`'s restack under the column's parent, `np_line_hold`'s Q2-only `SCROLL_Y`, `lyric_seek` Q2-only beside the M1 scrub's |
 | Merge step: sync to 1.7.3 (Nov 18) | 1.7.3 (`01a48b2`) | +4,631/−1,746 over 53 files: the same seams spread over 1.7.3's split `navigation.c` (`navigation.h`, `home.c`, `ratings.c`, `volume.c`, `library_lists.c`, `np_bar.c`, `playlists.c`, `theme_engine.c`, `coverflow_thumb.c`); `take_find`'s M1 line |
 | Merge step: sync to 1.7.6 (Nov 18) | 1.7.6 (`37a37bd`) | +4,633/−1,747 over 54 files: `theme_rows`' M1 pair moved to `theme_engine.c`, the pull prompt's style in `band_create`, `lyrics.c`'s card-app lookup Q2-only |
+| Merge step: sync to 1.8.1, stock V1.36 (Nov 23) | 1.8.1 (`272f6c6`) | +5,041/−1,768 over 60 files: about as before (staging over 1.7.6 was +5,044/−1,772 over 59); MQA and the scan limit moved into `m1plus_mqa.c` and `m1plus_scan_room.c` as V1.36 drops them, `bar_sync`'s M1 repaint gone into upstream's own |

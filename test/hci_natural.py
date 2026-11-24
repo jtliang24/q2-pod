@@ -16,13 +16,13 @@ from hci_emu import Emu
 build = pathlib.Path(sys.argv[1]).resolve()
 player = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else build/'peq'/'hciplayer'
 work, root, aud = build/'hci_natural', build/'hci_natural'/'root', build/'hci_natural'/'aud'
-AUTH, STOP, NEXT = 0x43084c, 0xb10e70, 0xb10de8  # the licence check; the stop flag; the preload's state
-TOUCH_NOTSUPPORT, COLD_PATH = 0x4234e8, 0x421a3c
-LAVF_CHECK, LAVF_PREFERRED, FREE_PRELOAD = 0x4ae664, 0x4af03c, 0x42a9ac  # lavf's check; from the preferred one, stock's first try; the thread's free of its context
-STOP_READ, FORCED = 0x4223c8, (0x485aec, 0x485af4)  # the main loop's read of the stop flag; either side of the thread's forced checks
-ISO_STOP, AAC_STOP, ASF_STOP = 0x478b40, 0x480184, 0x4826a4  # the stores STOP_SITES hook
-ISO_TOC, ISO_ZEROS = 0x46a010, (0x46bd18, 0x469e90)  # the ISO check's TOC read, and the two it calls after
-DAC_HELPER, LENGTH = 0x43b280, 0xb10e84  # stock's DAC mute helper; the length in whole seconds
+AUTH, STOP, NEXT = 0x430114, 0xb11e70, 0xb11de8  # the licence check; the stop flag; the preload's state
+TOUCH_NOTSUPPORT, COLD_PATH = 0x423548, 0x421a9c
+LAVF_CHECK, LAVF_PREFERRED, FREE_PRELOAD = 0x4aeb84, 0x4af55c, 0x42aa0c  # lavf's check; from the preferred one, stock's first try; the thread's free of its context
+STOP_READ, FORCED = 0x422428, (0x48586c, 0x485874)  # the main loop's read of the stop flag; either side of the thread's forced checks
+ISO_STOP, AAC_STOP, ASF_STOP = 0x4788c0, 0x47ff04, 0x482424  # the stores STOP_SITES hook
+ISO_TOC, ISO_ZEROS = 0x469d90, (0x46ba98, 0x469c10)  # the ISO check's TOC read, and the two it calls after
+DAC_HELPER, LENGTH = 0x43b004, 0xb11e84  # stock's DAC mute helper; the length in whole seconds
 LAVF_LAST = True  # the probe list tries lavf after the DSD and ISO checks, so a thread that gives up never reaches it
 SECONDS, RATE = 5, 44100
 N = SECONDS * RATE
@@ -288,12 +288,12 @@ def metadata_cut():
 
 def music_info_no_stream():
     """get-music-info, on the command thread, while the main thread has no sh_audio: the no-stream reply, not a fault. The loads
-    are forced to NULL on that thread alone, since the race itself can't be timed here. Stock faults at 0x42c094, then 0x42c064."""
-    for name, load, length in ('sh_audio', 0x42c068, 1), ('mpctx after the length call', 0x42c588, 0):
+    are forced to NULL on that thread alone, since the race itself can't be timed here. Stock faults at 0x42c0f4, then 0x42c0c4."""
+    for name, load, length in ('sh_audio', 0x42c0c8, 1), ('mpctx after the length call', 0x42c5e8, 0):
         p = Player()
         p.song('a.flac')
         p.run(1)
-        if not length: p.e.w32(0xb10e84, 0)
+        if not length: p.e.w32(0xb11e84, 0)
         p.e.watch_fn(load, lambda e: e.u.reg_write(UC_MIPS_REG_V1, 0) if e.cur.tid != 1 else None)
         p.e.replies.clear()
         p.e.send_cmd('{media-info\\get-music-info}')
@@ -305,11 +305,11 @@ def music_info_no_stream():
 
 
 def eq_enable_no_stream():
-    """mcl-seteq's enable with nothing playing: no sh_audio to read. Stock faults at 0x42cec4 or 0x42cec8. A song then plays."""
+    """mcl-seteq's enable with nothing playing: no sh_audio to read. Stock faults at 0x42cf24 or 0x42cf28. A song then plays."""
     p = Player()
     p.eq()
     p.run(0.2)
-    check(p.e.r32(0xb10e08) == 2, f'EQ enable, no stream: state {p.e.r32(0xb10e08)}')
+    check(p.e.r32(0xb11e08) == 2, f'EQ enable, no stream: state {p.e.r32(0xb11e08)}')
     p.song('a.flac')
     p.run(1)
     check(p.frames() > 0, f'EQ enable, no stream: a song then plays, {p.frames()} frames')
@@ -490,7 +490,7 @@ def close_while_open(again):
 
 
 def iso_no_tracks():
-    """A SACD ISO with a good TOC and no tracks (0x478b40), next: the check's hooks return a TOC of our own, as making a real
+    """A SACD ISO with a good TOC and no tracks (0x4788c0), next: the check's hooks return a TOC of our own, as making a real
     one for this one branch isn't worth it. The stop stays clear, and it's reported at a's end."""
     p = Player()
     toc, area = 0x6fe00000, 0x6fe00800

@@ -6,7 +6,7 @@
 extern int stock_pause_trampoline(void);
 extern int ringnav_bt_resume(void);
 /* Stock drops an unlisted device's Connected (3) while a link thread waits; adopt it when the wait
- * is for BTLINKMAC (0xa38168), its Connect running (5); checkBluetoothStatus then judges it last.
+ * is for BTLINKMAC (0xa4c0d8), its Connect running (5); checkBluetoothStatus then judges it last.
  * ponytail: the target's Connect still runs; powered on within its page timeout, both may link. */
 static void headset_bt_status(int event, char *address, char *name, void *data) {
     char target[32] = { 0 };
@@ -59,9 +59,14 @@ void headset_manual(void) {
         hs.recent_owner = 0;
     }
 }
+/* player_play_pause. Headphones required with none to play to: nothing starts, as stock's own
+ * Play key (playpause_quick_click, 0x4f2fc8), which toasts so; a pause always goes through.
+ * ponytail: a card app's own player and a card app's song through player_start aren't asked
+ * (docs/internals.md, Headphones Required); gate addon.c's starts if that matters. */
 int ringnav_play_pause(void) {
     headset_manual();
     int status = mclGetPlayStatus();
+    if (status != 2 && check_forbid_play_no_headset(0)) return 0;
     if (status == 1) press_stamp(); /* Play from a stop starts a track */
     if (status == 2) mute_stamp();  /* stock's next step is mclSetMute(2), then a pause */
     return stock_pause_trampoline();
@@ -122,6 +127,8 @@ void media_key(unsigned key) {
         spot_media(key);
     else if (key == KEY_PLAY)
         player_play_pause();
+    else if (check_forbid_play_no_headset(0)) /* Headphones required: as stock's skip keys */
+        ;
     else if (key == KEY_FWD_BTN)
         player_next_music();
     else if (key == KEY_BACK_BTN)

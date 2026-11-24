@@ -5574,6 +5574,93 @@ compared), and the user published it on Nov 21 (05:58Z). The tag `1.7.6-m1.1` is
 c4cd4883 (1.7.0-m1.1 and §89's docs) to cc3dbe3e. The release build wasn't flashed; the M1 stays on V07Um. Next: the upstream sync
 past 1.7.6 waits for the V1.34 rebase (`.plan/sync-1-7-6.md`).
 
+## 101. Merge step: sync to 1.8.1, the Q2 on stock V1.36 (Nov 23)
+
+`.plan/sync-1-8-1.md`, one step on its own: 1.8.1 rebases the Q2's patcher from stock V1.32 onto V1.36 (`ZIP_SHA`
+`4e298cab…`; the user added `stock/Q2 Firmware V1.36.zip`). `sync/1.8.1` from `staging` at `37940d26` (backup
+`refs/backup/pre-sync-1.8.1`). 301 upstream commits (247 not merges, 19 of them tests) over 1.8.0 and 1.8.1: Scan
+Song Durations (`durations.c`), Battery History, the USB charging guard, Headphones Required, playlist Sort,
+Playlist View: Cover Flow and each playlist's art, Fast Navigation's letters and years, AirPlay on Now Playing's ⋯
+page, card apps' field rows, ⋯ page, hearts and now playing, the themes' Cover Flow shelf geometry, the volume
+dialog with the screen off (#303), `q2cgi` in place of the Wi-Fi transfer's stock CGIs, and three shell commands
+that no longer take a user's name (lyrics, a picked cover, a folder's delete).
+
+**Conflicts** (`48a59508`, 28 files), upstream's side with the M1 lines back as seams; `unifdef -DM1PLUS=0` of each
+merged `patch/*` file equals the tag's but for seam lines:
+- `navigation.c` (24 hunks): `battery_now`'s M1 level, the display rows' arrays, the Shut Down?/Quick Settings hold
+  code, and `np_art`'s `now_cover_written` order (the unifdef check caught it).
+- `peq_player.c` (33 address hunks): the in-file V1.32 defaults carried to V1.36 by a map.
+- the five suites the M1 had refactored, merged by text (`suitemerge.merge`); `system.c`'s `logo_refused` per model.
+
+**The V1.36 rebase on the M1's side:** q2compare and the gates take the V1.36 ZIP, the stock-fs cache keyed by
+`ZIP_SHA` (`92e6ff68`); `m1plus_q2.inc`'s 15 addresses and `LOAD_DIRECTORY_RET` (`fc7b9890`); `CALL_SITES['q2']`
+carried word by word to V1.36's demo, 14 new sites in, `SCAN_LIMIT` and `MQA_ACCEPT` out, the M1's own
+`PLAYER_BASE` 0xe10000 (upstream's is 0xe20000), shims for `check_forbid_play_no_headset` and
+`sort_playlist_addtime` (`234414ba`); V2.1 values for the new `offsets.inc` names, the shelf's `CF_EYE`/`X1`/`XS`/
+`Z1`/`ZS` gone into the themes (`c72fb3f9`). Upstream drops MQA and the scan limit with V1.36; the M1 keeps both in
+`m1plus_mqa.c` and `m1plus_scan_room.c` (`f321f6df`).
+
+**Follow-ups:**
+- `9013d29e`, `aa0e4f8e`: the M1's playlist delete waits out playlist art's reader through `pl_db`, as upstream's
+  writes do; `durations.c` waits for V2.1's `scanmusic_dialog` by its name.
+- `751ed24a`: Cover Flow's side-cover taps at the theme shelf's projected places (98 and 125 px).
+- `8a5c16be`: the M1's own scratch cap, `M1PLUS_SCRATCH_MAX` 160 KB (the `--dev` build was 324 B past 128 KB).
+- `84a0e08f`: Home's Cover Flow row is `img_/label_cover_flow` upstream since 1.8.1 (stock V1.34's Album Wall card
+  took `img_coverflow`); the M1's carousel binds `img_coverflow`, so the row had no click. `home_list` names it back.
+- `4596d0ad`: 1.8.1 fills Cover Flow's frame as BGRA and makes it `LCD_BGRA8888`, which was `M1_UNPORTED` (0) on the
+  M1: a frame with no format. V2.1's bitmap formats are AWTK's, 3 BGRA. The patch suite's frame check found it once
+  its host render took the M1's Minimal (260 rows) instead of the Q2's.
+- `d0996ffa`: 1.8.0's three shell-command fixes, which `build.py` patches outside `CALL_SITES`, so the port report
+  never asked for them. V2.1 makes the same three calls with a name a user controls, run as root: no lyrics chosen
+  (`rm -rf`, `0x537d24`, joined to the `LYRIC_SAVE` row), a picked cover (`cp -f … '/tmp/externpic.jpg'`,
+  `parseplaycover_thd` `0x4df154`, `COVER_PICK`) and a folder's delete (`remove_file` `0x4e1364`, `FOLDER_RM`).
+- `f001fcfb`: 1.8.1's `bar_sync` repaints the whole bar after the frame on any battery change, as the M1's block did
+  (#116, V07Rm's L); the block goes.
+- `a42244d4`, `79297dae`, `e2945148`: the suites. The merge missed upstream's `Handlers` hunk, left the duration
+  helpers in a Q2-only block and split the Q2-only playlist block around the new playlist art cases; suitemerge took
+  V1.36's unlimited scan. `free`'s lazy GOT slot is stubbed on every M1 machine (each shutdown path now frees the
+  duration jobs), a call may run 200k instructions (the M1's theme paint is about 106k since 1.8.1), and the M1's
+  shelf machine has the card mounted (`card_mounted` before a remove). The Classic gaps re-keyed (22), one passes now.
+
+Not the M1's, each with its `not_ported` line: the volume dialog's tick before it is the key target (`VOL_DARK`: the
+knob is V2.1's volume keys), More's Artist info (`MORE_ARTIST_CLOSE`: no `artistinfo_page`), Playlist View: Cover
+Flow, Headphones Required. The Q2-side Playback cases in the copies still expect V1.32's 15 rows (V1.36 has 13);
+the gates don't run the Q2 side of the copies.
+
+**Decisions for the user:** `q2cgi` (the Wi-Fi transfer's CGIs build shell commands from a request, as root) is in
+V2.1 too and stays unported, its row in [m1plus-unported.md](m1plus-unported.md); the M1's own 160 KB scratch cap;
+Cover Flow takes the themes' new shelf geometry; Minimal's accent default is Graphite (upstream); Home's row keeps
+`img_coverflow`.
+
+`q2only.py` (481 lines): almost all the Q2's thumb (`coverflow_thumb.c`), `offsets.inc`'s Q2 values and the Q2's
+Display, Power and Playback pages; the M1 follows the playlist delete's `pl_db`. No new V1.36 literal reaches M1
+code; of the names `M1_UNPORTED` on the M1, only `LCD_BGRA8888` reached an M1 path (fixed above); `TIMER_CTX` in
+`qm_edit_run` is reached only from the playlist covers, which nothing opens on the M1.
+
+**Gates** (from `work/gatetree` at `cf67da7e`): all 25 pass. The Q2's `update.tar` is byte-identical to 1.8.1's build (iPod `567650b6d4a7`). `--dev`
+**V07Ym** in `work/sync/1.8.1/` (`update.bin` `bfeda7129d91…`): `patch.py` runs 2,274 scenarios, 125 `NOT PORTED`, 211
+checks in the two known gaps; `pytest test/unit` passes 1,519 and `test/fw` 8,580 (11 skipped, 3 xfailed). Logs:
+`work/sync/1.8.1-gates/`. Four suites needed the M1's side of 1.8.1 on the way: the media walk reads Long Songs'
+lengths from `durations.c`'s `ringnav-durations-v1` (`b98d5f20`) and asks for `covers_touched` (`f4d05397`); `id3.py`'s
+gain slot stays V1.32's on the M1, which the rebase had moved (`30741a7b`); and the gates' pytest names nixpkgs'
+SQLite to `ctypes.util.find_library` (a `sitecustomize`, `cf67da7e`), which 1.8.0's playlist art and durations tests
+load for real: the lookup found nothing here (no `ldconfig` cache, no SONAME), and a preload would bind past the
+harness's mocks. The function diff against `V07Um` (`work/sync/1.8.1-fndiff.txt`): 495 changed, 190 added, 22
+removed, of 1,963.
+
+**Unported rows:** Headphones Required, playlist Sort, Battery History, the USB charging guard, Playlist View: Cover
+Flow and playlist art, Fast Navigation, Scan Song Durations, AirPlay on ⋯, card apps' `field more fav now`,
+`DIALOG_CLOSE` (V2.1 has the same fault, `0x64f350`), `QS_PULL_Y`; the Wi-Fi transfer row gains `q2cgi`; the MQA
+side chain row notes that 1.8.1's `peq.py` dropped it.
+
+**For the device pass** (`--dev` **V07Ym**, `work/sync/1.8.1/update.bin`, on `V07Um`'s ground, the fndiff checklist):
+- MQA (a file shows its badge, the MQA mode setting) and Update Local Music on a large library;
+- Cover Flow: the shelf (its new geometry, the colours: the frames are BGRA now), side-cover taps, Centre;
+- Home's Cover Flow row opens Cover Flow (`img_coverflow`);
+- Settings → Playback's rows; the status bar's battery while charging and as the level drops;
+- Download Cover & Lyrics: pick a cover, pick no lyrics; delete a folder (all three without the shell);
+- Last.fm login, card apps, volume and the knob.
+
 ## How to check a build now
 
 ```sh

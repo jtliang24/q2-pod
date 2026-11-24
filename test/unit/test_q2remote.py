@@ -381,7 +381,7 @@ def test_state_reads_demo_memory(shell):
     fake = shell(b'7 1.5 01 02 03 04 05\n')
     assert q.state() == {'demo': 7, 'uptime': 1.5, 'backlight': 1, 'usb': 2, 'keylock': 3, 'lockscreen': 4, 'volume': 5}
     reads = ''.join(f'v=$(dd if=/proc/$p/mem bs=1 skip={a} count=1 2>/dev/null | xxd -p); echo "${{v:--}}"; '
-                    for a in (0x99f5b0, 0xa38aef, 0xa38c32, 0xa38b0f, 0xa38c41))
+                    for a in (0x9b3214, 0xa4ca5f, 0xa4cba5, 0xa4ca7f, 0xa4cbb5))
     assert fake.calls[0].cmd == f'p=$(pidof -s demo) && echo $p && cut -d" " -f1 /proc/uptime && {{ {reads}}}'
 
 
@@ -804,10 +804,19 @@ def test_find_scans_this_network(probes, monkeypatch):
         def getsockname(self):
             return ('192.168.7.9', 1234)
     monkeypatch.setattr(socket, 'socket', Udp)
+    def no_ip(*a, **k):
+        raise FileNotFoundError('ip')  # not Linux: the default route's address alone
+    monkeypatch.setattr(q.subprocess, 'run', no_ip)
     seen = probes({'192.168.7.1': b'ERR\n', '192.168.7.254': b'ERR\n'})
     assert q.find() == ['192.168.7.1', '192.168.7.254']
     assert udp == [(socket.AF_INET, socket.SOCK_DGRAM), ('8.8.8.8', 80)]
     assert len(seen) == 254
+
+
+def test_local_addrs_takes_every_interface_s_from_ip(monkeypatch):
+    out = '2: eth0    inet 10.1.2.3/24 brd 10.1.2.255 scope global eth0\n3: wlan0    inet 192.168.43.7/24 scope global wlan0\n'
+    monkeypatch.setattr(q.subprocess, 'run', lambda *a, **k: types.SimpleNamespace(stdout=out))
+    assert q.local_addrs() == ['10.1.2.3', '192.168.43.7']
 
 
 def test_reboot_without_waiting(shell):
@@ -869,7 +878,7 @@ def prof(monkeypatch, tmp_path):
     tables = {'demo': ([0x400100, 0x400200], ['stock_a', 'stock_b'], bisect.bisect_right),
               'patch.elf': ([0x400000], ['patch_entry'], bisect.bisect_right),
               'libc.so': ([0x1000, 0xb011], ['libc_f', 'libc_g'], bisect.bisect_right)}
-    monkeypatch.setattr(q, 'symbol_table', lambda path: tables[pathlib.Path(path).name])
+    monkeypatch.setattr(q, 'symbol_table', lambda path: tables.get(pathlib.Path(path).name, ([], [], bisect.bisect_right)))
     pulled = []
     def pull(path, local):
         pulled.append((path, local))
@@ -1020,6 +1029,22 @@ def test_profile_far_symbol_is_not_used(prof, tmp_path, capsys):
                                            'demo': ([0x400000], ['near_demo'], bisect_right)})
     q.profile(1, False, str(tmp_path/'build'))
     assert '     1  demo  <- near\n' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('base,kept', [('demo', 1), ('libc.so', 1), ('libstdc++.so.6.0.28', 1), ('', 0), ('.', 0), ('..', 0),
+                                        (r'..\..\x', 0), (r'C:\dir\x', 0), ('D:x', 0), ('ab:x', 0), ('a/b', 0)])
+def test_cache_file_keeps_one_plain_name(base, kept):
+    cache = pathlib.Path('/c')
+    assert q.cache_file(cache, base) == (cache/base if kept else None)
+
+
+def test_profile_pulls_nothing_under_a_name_that_is_no_file_of_the_cache(prof, monkeypatch, tmp_path, capsys):
+    maps = '1234\n1234\n10000000-10001000 r-xp 00000000 08:01 2 /lib/a:x\n'
+    _, pulled = prof('')
+    replies = [(maps.encode(), 0), (b'1234 R 10000010 10000010\n', 0)]
+    monkeypatch.setattr(q, 'run', lambda *a, **k: replies.pop(0))
+    q.profile(1, False, None)
+    assert not pulled and '     1  a:x\n' in capsys.readouterr().out and not list((tmp_path/'.cache/q2-prof').iterdir())
 
 
 class Input:

@@ -1,5 +1,5 @@
 /* The names the M1 Plus port adds to the shared C files, at the Q2's values: patch/offsets.inc
- * includes this after upstream's own names. Each is V1.32's, or an upstream literal the shared code
+ * includes this after upstream's own names. Each is V1.36's, or an upstream literal the shared code
  * now names; patch/m1plus_offsets.inc gives V2.1's. */
 #ifndef M1PLUS
 #define M1PLUS 0
@@ -90,14 +90,15 @@
 #define VIEW_MORE "img_more"
 #define VIEW_VOL "slider_vol"
 #define ICON_BIGCOVER "default_bigcover"
-#define FAV_CLICK_ADDR 0x52b154
+#define FAV_CLICK_ADDR 0x53c968
 #define ICON_FAV "play_fav"
 #define ICON_UNFAV "play_unfav"
 /* The playlist page's row click, which in add mode 2 (Now Playing's hold) adds the queue's selected
  * record, with the row as context. */
-#define PLAYLIST_PICK_ADDR 0x4b1d24
-/* playlist_page's Return (bound with its window as context, 0x4b3304), which Classic's Playlists wraps (pl_keyup) */
-#define PLAYLIST_KEYUP_ADDR 0x4b1310
+#define PLAYLIST_PICK_ADDR 0x4b4840
+/* playlist_page's Return (bound with its window as context, 0x4b6024), which Classic's Playlists wraps (pl_keyup):
+ * on_common_keyup, the shared one stock binds since V1.34 */
+#define PLAYLIST_KEYUP_ADDR 0x4f2394
 /* Quick Settings' window (dialog_statusbar_dialog_init's), which navigation.c tells by name */
 #define QUICK_NAME "statusbar_dialog"
 /* Lock screen (lockscreen.c): the lock window's clock and battery, which Large lays out again. */
@@ -125,7 +126,7 @@
 #define WM_KEY_SLEEP KEY_CENTER
 #define ANIM_X_FROM 0x68
 #define slide_stride(w) (slide_menu_item_width(w) + I(w, SLIDE_SPACER))
-#define INITCONFIG_SPEED_RET 0x51339c /* player_initconfig's mclSetPlaySpeed call returns here */
+#define INITCONFIG_SPEED_RET 0x51e04c /* player_initconfig's mclSetPlaySpeed call returns here */
 #define SORTSELECT_BACK "img_return"
 #define SORTSELECT_VIEW "scroll_view"
 #define VIEW_SORTSELECT_TITLE "scrlabel_title"
@@ -148,13 +149,14 @@
 #define VIEW_BOOTVOL_VALUE "label_vol"
 #define ICON_SWITCH_ON "switch_on"
 #define ICON_SWITCH_OFF "switch_off"
-#define BT_PAIRLIST 0xa38110 /* stock pdeq_btpairlist */
-#define BTLINKMAC 0xa38168 /* readBtLinkMac's buffer: the saved device a link thread connects (headset.c) */
-#define BT_STATUS_CB 0x4f1a50 /* openBluetooth's btctl_device_status_callback */
-#define BT_PROMPT_CB 0x4ef600 /* openBluetooth's btctl_set_prompt_callback */
-#define LYRIC_ROW_BUILDER 0x529f0c /* Now Playing's lyric rows, from the page's refresh (LYRIC_ROWS) */
+#define BT_PAIRLIST 0xa4c080 /* stock pdeq_btpairlist */
+#define BTLINKMAC 0xa4c0d8 /* readBtLinkMac's buffer: the saved device a link thread connects (headset.c) */
+#define BT_STATUS_CB 0x4fc180 /* openBluetooth's btctl_device_status_callback */
+#define BT_PROMPT_CB 0x4f9d20 /* openBluetooth's btctl_set_prompt_callback */
+#define LYRIC_ROW_BUILDER 0x53b67c /* Now Playing's lyric rows, from the page's refresh (LYRIC_ROWS) */
 /* The hold menu's Go to: Album's page (hidden while one is open) and whether Go to Artist's is open */
 #define GOTO_ALBUM_PAGE "playerjumpinfo_page"
+#define SCAN_DIALOG "updatemusic_dialog" /* Update Local Music's dialog (durations.c) */
 #define GOTO_ARTIST_SHOWN navigator_window_is_exist("artistinfo_page")
 #define PLE_TICK_X 340 /* the playlist editor's tick on an Add Songs row (ple_tick), PLE_ROW_H tall */
 #define PLE_ROW_H 48
@@ -175,14 +177,14 @@
 #define TIDAL_ID_REG "$s2"
 
 /* The CUE parser's in-place charset converter, native to this firmware. */
-#define CUE_CONVERT_ADDR 0x5bccac
+#define CUE_CONVERT_ADDR 0x5cf83c
 /* playback.c's return addresses (1.6.7): View Queue's row, past its bounds checks (ringnav_start_queue), and
  * on_wm_timer_dialog's skip past a file it can't play (ringnav_change) */
-#define VIEW_QUEUE_RET 0x529944
-#define UNPLAYABLE_NEXT_RET 0x4ea848
+#define VIEW_QUEUE_RET 0x53acf8
+#define UNPLAYABLE_NEXT_RET 0x4f4ddc
 /* ringnav_player_start's (1.6.7): picks of the playing file from these play on, or open Now Playing */
-#define PAGE_PICK_RET 0x52cc1c  /* playing_page_init, which opens Now Playing itself */
-#define ALBUM_PLAY_RET 0x4a5d6c /* the album page's play (0x4a5c6c), which stays on its page */
-#define ALBUMINFO_PLAY_RET 0x4a9c48
+#define PAGE_PICK_RET 0x53e514  /* playing_page_init, which opens Now Playing itself */
+#define ALBUM_PLAY_RET 0x4a97c0 /* the album page's play (0x4a96c0), which stays on its page */
+#define ALBUMINFO_PLAY_RET 0x4ac008 /* a song list's Play All (localmusic_songs_play_all) */
 
 #define M1_BACK_W 48 /* M1-only page title clearance, unused on Q2 */

@@ -23,7 +23,7 @@ int ringnav_playlist_delete(void *ctx, void *event) {
     unsigned n = vector_size(chosen), rows = deque_size(list);
     int ok = 0;
     char sql[256];
-    if (sqlite3_open("/mnt/data/database.db", &db)) goto done;
+    if (pl_db(&db)) goto done; /* waits out a reader, as upstream's delete since 1.8.0 */
     if (sqlite3_exec(db, "begin immediate", 0, 0, 0)) goto done;
     for (unsigned i = 0; i < n && i < rows; ++i) {
         if (!*(int *)vector_at(chosen, i)) continue;

@@ -524,7 +524,7 @@ int widget_set_focused(void *x, int v) {
     if ((long)x == edit_widget && focused != v) {
         focused = v;
         input_method_request(input_method(), v ? x : 0);
-        if (v && !select_none) selected[0] = 0, selected[1] = strlen(w[edit_widget].text); /* stock's idle, 0x60f560 */
+        if (v && !select_none) selected[0] = 0, selected[1] = strlen(w[edit_widget].text); /* stock's idle, 0x6223f0 */
         if (v) snprintf(at_focus, sizeof at_focus, "%s", w[edit_widget].text);
         if (v && w[edit_widget].focus) w[edit_widget].focus(0, 0);
     }
@@ -1787,6 +1787,52 @@ static void mono_check(void) {
     peq_pts = -1;
 }
 
+/* AirPlay's tap (peq_player.c cast_live, cast_copy): CAST_FILE found within a second of audio; while the
+ * app beats, what plays goes to the ring at CAST_RATE, 16-bit, and mute silences the Q2's own output;
+ * a stale beat gives the sound back and writes nothing; another rate is resampled at unity gain. */
+static void cast_check(void) {
+    static float buf[2 * 1024];
+    af_instance a;
+    int fd = open(CAST_FILE, O_RDWR | O_CREAT, 0644);
+    assert(fd >= 0 && !ftruncate(fd, sizeof(cast_tap)));
+    cast_tap *t = mmap(0, sizeof *t, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    assert(t != MAP_FAILED && !close(fd));
+    t->magic = CAST_MAGIC, t->size = sizeof *t, t->mute = 1, t->want = CAST_CLOCK(now_ns());
+    unlink(PEQ_ACTIVE); /* bypass */
+    track(&a, CAST_RATE);
+    unsigned n = 0, k = 0;
+    for (int i = 0; i < 60; ++i) k = block(&a, buf, 1024, &n, 0.25f, CAST_RATE); /* found within a second */
+    assert(t->seq && t->seq % 1024 == 0 && t->seq < n);
+    for (unsigned i = 1; i <= 1024; ++i) assert(t->ring[(t->seq - i) & (CAST_RING - 1)][1] == 8192);
+    for (unsigned i = 0; i < 2 * k; ++i) assert(buf[i] == 0); /* muted */
+    unsigned seq = t->seq;
+    t->want = CAST_CLOCK(now_ns()) - CAST_STALE_PLAYER; /* the app stopped beating */
+    t->volume = 40; /* demo still at the speaker's level: silent */
+    k = block(&a, buf, 1024, &n, 0.25f, CAST_RATE);
+    assert(t->seq == seq && buf[1] == 0 && buf[2 * k - 1] == 0);
+    t->volume = -1; /* the earphones' level back */
+    k = block(&a, buf, 1024, &n, 0.25f, CAST_RATE);
+    assert(t->seq == seq && buf[1] == 0.25f && buf[2 * k - 1] == 0.25f);
+    a.uninit(&a);
+    t->want = CAST_CLOCK(now_ns());
+    track(&a, 48000);
+    n = 0;
+    for (int i = 0; i < 60 && t->seq == seq; ++i) block(&a, buf, 1024, &n, 0.25f, 48000); /* idle: a second */
+    assert(t->seq != seq);
+    unsigned from = n;
+    seq = t->seq;
+    for (int i = 0; i < 47; ++i) block(&a, buf, 1024, &n, 0.25f, 48000); /* 1 s */
+    unsigned got = t->seq - seq, want = (n - from) * 441u / 480; /* at CAST_RATE */
+    assert(got + 2 >= want && got <= want + 2);
+    short last = t->ring[(t->seq - 1) & (CAST_RING - 1)][1];
+    assert(last >= 8192 - 2 && last <= 8192 + 2);
+    a.uninit(&a);
+    t->want = CAST_CLOCK(now_ns()) - CAST_STALE_PLAYER; /* the filter keeps its map: the app gone */
+    munmap(t, sizeof *t);
+    unlink(CAST_FILE);
+    peq_pts = -1;
+}
+
 /* A gapless change (#137): the next instance, or this one renegotiated, carries on the last one's filter
  * memory, so a continuous signal comes out as one uninterrupted DSP puts it; another preset, a skip
  * mid-track, a pause and a passed-through track start from zero. */
@@ -2161,6 +2207,7 @@ int main(void) {
     crossfade_check();
     midmix_check();
     mono_check();
+    cast_check();
     carry_check();
 
     /* Exact VBR seeking: a 44.1 kHz stereo MPEG-1 Layer III Xing frame, 3600 s long, whose table
@@ -2271,11 +2318,13 @@ void check_styles(void) {
 
 SCROBBLE = r"""
 #include <assert.h>
+#include <signal.h>
 #include <stdarg.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include "peq.h"
 int scrobble_ready(void), scrobble_start(void), scrobble_poll(int *), scrobble_flag(const char *);
-void scrobble_append(const char *, unsigned);
+int scrobble_append(const char *, unsigned);
 
 static const char *cfg[7]; /* TOKEN, USER, PASSWORD, API_KEY, API_SECRET, ALBUM_ARTIST, AUTO */
 int toolsReadConfig(const char *path, const char *section, const char *key, char *out, const char *def) {
@@ -2432,6 +2481,17 @@ int main(void) {
                  "Art \"1\" \\ &=+%\xc3\xa9\tAlb/um\tTitle 1\t1\t201\tL\t1700000001\t\n", f);
     fclose(f);
     assert(run(&sent) == 1 && sent == 1 && !strcmp(slurp(LOG), HEADER));
+    /* A full card on real stdio (a file size limit just past the log): fclose reports the write that
+     * stopped short, and the log is cut back to what it was, or is gone when the listen started it. */
+    struct rlimit was, full;
+    assert(!getrlimit(RLIMIT_FSIZE, &was));
+    full = was, full.rlim_cur = sizeof HEADER + 9;
+    signal(SIGXFSZ, SIG_IGN);
+    const char *listen = "Full\tB\tCard\t\t100\tL\t1700009999\t\n";
+    assert(!setrlimit(RLIMIT_FSIZE, &full) && !scrobble_append(listen, (unsigned)strlen(listen)) && !strcmp(slurp(LOG), HEADER));
+    unlink(LOG);
+    assert(!scrobble_append(listen, (unsigned)strlen(listen)) && access(LOG, 0));
+    assert(!setrlimit(RLIMIT_FSIZE, &was) && scrobble_append(listen, (unsigned)strlen(listen)) && !strcmp(slurp(LOG), HEADER "Full\tB\tCard\t\t100\tL\t1700009999\t\n"));
     fclose(dump);
     return 0;
 }
@@ -2942,6 +3002,7 @@ def audio_writer_check(tmp):
 #define snd_pcm_writei mock_write
 #define snd_pcm_recover mock_recover
 #define snd_pcm_delay mock_delay
+#define snd_pcm_avail mock_avail
 #define usleep mock_sleep
 #include "video.c"
 #undef main
@@ -2974,6 +3035,7 @@ int mock_recover(void *pcm, int err, int silent) {
     return err==-19 ? err : 0;
 }
 int mock_delay(void *pcm, long *delay) { *delay=mode==3 ? 100 : 0; return 0; }
+long mock_avail(void *pcm) { return 0; } /* au.buffer 0: nothing held in the ring */
 const char *snd_strerror(int err) { return "mock error"; }
 int mock_sleep(unsigned n) { CHECK(n==1000); ++sleeps; return 0; }
 int main(void) {
@@ -3086,7 +3148,7 @@ static int thumb(const char *s, const char *d, int w, int h) { return 0; }
 #define REC_PATH 0
 #define REC_TYPE 0
 #define tk_str_start_with(s, p) (!strncmp(s, p, strlen(p)))
-static unsigned char savestartbt, transposition, tidalfurlstart;
+static unsigned char savestartbt, transposition, tidalfurlstart, isFav_playing;
 static unsigned playback_loads;
 static int networkGetConnectStatus(void) { return 0; }
 static int mclStop(void) { return 0; }
@@ -3102,6 +3164,9 @@ static int quality = 27; static void *queue;
 #define mcl_pdeqplaylist (&queue)
 static int play_pos;
 #define MCL_POS (&play_pos)
+static int play_type;
+#define MCL_TYPE (&play_type)
+static int addon_fav(const char *id, const char *kind, const char *key, int on) { return 0; }
 static _Atomic int status = 1, gate, performing, performs, ended;
 static _Atomic unsigned long long clk = 1000;
 static char last[64];

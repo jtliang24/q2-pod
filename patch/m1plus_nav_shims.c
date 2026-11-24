@@ -7,6 +7,10 @@ static void bar_key_target(void *e); /* m1plus_nav_back.c, likewise */
 /* V1.32 routines V2.1 has no twin of that the iPod code the M1 now compiles reaches (M1PLUS_SHIMS in
  * tools/m1plus.py, listed by test/m1plus/ports.py); the Phase 4 item that ports each retires its stand-in. */
 int buzzeer_switch(int on) { return 0; } /* Key Tone: V2.1 has no buzzer command (progress 15) */
+/* Headphones Required (1.8.1): V2.1 has no such setting; playback is never forbidden */
+int check_forbid_play_no_headset(int notify) { return 0; }
+/* A playlist's songs in V1.36's Time added order: V2.1's getMusicByPlayList has only that one (playlists.c ple_query) */
+int sort_playlist_addtime(int id) { return getMusicByPlayList(id); }
 /* AWTK's tk_str_end_with, which V2.1's AWTK lacks */
 int tk_str_end_with(const char *str, const char *part) {
     unsigned n = 0, m = 0;

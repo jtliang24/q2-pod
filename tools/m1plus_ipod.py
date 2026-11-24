@@ -236,6 +236,15 @@ HOME_CARD_ART = {'playing': 'mymusic', 'localmusic': 'playlist', 'coverflow': 'a
 def home_list(name, rows, extra=None):
     """ipod.home_list with V2.1's label style and every label's text."""
     node = ipod.home_list(name, rows, ipod.SET0, extra)
+    # Upstream's rows are img_/label_cover_flow since 1.8.1 (ipod.HOME_OURS: stock V1.34's own Album Wall card took
+    # img_coverflow). V2.1 has no such card, and the M1's carousel and bindings (coverflow.c home_names) keep the row's
+    # own name.
+    ours = {f'{kind}_{v}': f'{kind}_{k}' for k, v in ipod.HOME_OURS.items() for kind in ('img', 'label')}
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if n[2].get('name') in ours: n[2]['name'] = ours[n[2]['name']]
+        stack += n[3]
     for view, row in zip(node[3][0][3], rows):
         label = view[3][0]
         check(label[0] == 'hscroll_label', f'{name}: unexpected Home row')

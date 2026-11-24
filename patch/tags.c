@@ -59,7 +59,7 @@ void crash_note(const char *path, const char *file, const char *log, unsigned ev
 }
 static unsigned scan_counts[2];
 
-/* toolsGetMusicInfo's TagLib branch (0x5c6084-0x5c64d0) for an Ogg file whose comment header is
+/* toolsGetMusicInfo's TagLib branch (0x5d8cdc-0x5d9128) for an Ogg file whose comment header is
  * over OGG_TAGS_MAX, from xiph.c's fields: each text field through stock's toolsFixId3ErrorCode as
  * libtag_c's pair of copies (Latin-1, UTF-8) and isLatin1 would reach it, then strcpy'd (the genre
  * through GENRE_COPY's ringnav_genre_copy); year, track() split into disc (high half, +0x684) and
@@ -239,8 +239,10 @@ static int scan_quote(char *sql, unsigned cap, unsigned *n, const char *s) {
  * creation time and library count, so saved queues/favourites still refer to the same song. */
 int ringnav_scan_refresh(void *row, const char *table, int type) {
     int exists = toolsCheckItemExist(row, table, type);
-    if (!table || strcmp(table, "songtable")) return exists;
-    if (!exists) return toolsGetMusicNum() >= 65000;
+#if M1PLUS /* V2.1 keeps the song limit: a new row at capacity is skipped (m1plus_scan_room.c) */
+    if (!exists && table && !strcmp(table, "songtable")) return m1_scan_full();
+#endif
+    if (!exists || !table || strcmp(table, "songtable")) return exists;
     const char *path = P(row, REC_PATH), *name = P(row, REC_NAME);
     if (!path || !name) return exists;
     char info[0x698] = { 0 }, sql[8192];

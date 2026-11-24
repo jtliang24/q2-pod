@@ -4,7 +4,11 @@
  * the frame draws them (the flat fallback's at its own stride). A tap on the centre cover opens
  * it, as Centre does, and one on a side cover brings that cover to the centre. The back button's
  * press is its own. */
-static int touched(void *ctx, void *e) {
+/* A finger on the covers (the frame's still test, fx_render): the M1's swipe holds them from its press to its
+ * release (m1plus_nav_slide.c slide_swipe), as the Q2's tc.down. */
+static int touched(void) { return slide_held(cf.slide); }
+
+static int covers_touched(void *ctx, void *e) {
     (void)ctx;
     if (cf.screen != COVERS || !cf.slide || cf.timer) return 0;
     int xy[2] = { I(e, EVENT_X), I(e, EVENT_Y) }, depth = fx.frame != 0;
@@ -16,7 +20,12 @@ static int touched(void *ctx, void *e) {
         return 0;
     if (far < ART_SIZE / 2) /* the centre cover */
         return pick((void *)(long)I(cf.slide, SLIDE_INDEX), 0);
-    int k = !depth || far < CF_X1 + CF_XS / 2 ? 1 : 2 + (far - CF_X1 - CF_XS / 2) / CF_XS;
+    /* The side covers' places on the screen: the theme's shelf (coverflow.shelf, 1.8.1), its first cover x1 out and z1
+     * back, each next one xs and zs further, seen from eye (coverflow.c pose's projection at rest). */
+    int eye = cfs.eye > 0 ? cfs.eye : 1, x1 = cfs.x1 * eye / (eye + cfs.z1),
+        xs = (cfs.x1 + cfs.xs) * eye / (eye + cfs.z1 + cfs.zs) - x1;
+    if (xs < 1) xs = 1;
+    int k = !depth || far < x1 + xs / 2 ? 1 : 2 + (far - x1 - xs / 2) / xs;
     slide_step(cf.slide, d < 0 ? -k : k, bounded);
     return 0;
 }

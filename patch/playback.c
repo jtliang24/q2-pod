@@ -250,7 +250,7 @@ static void wl_note_tick(unsigned now, unsigned before) {
 
 /* main_loop_queue_event (tools/build.py QUEUE_LEAF): the one way into the UI loop's queue, for every
  * input thread, SyncLink's keys and idle requests alike; full, it drops its oldest event. The touch
- * thread (tslib_run, 0x622d70) posts an event of type 0 for every sample with no pressure while it
+ * thread (tslib_run, 0x635c50) posts an event of type 0 for every sample with no pressure while it
  * holds no finger down, which the loop hands the window manager as EVT_NONE. Twenty of them would
  * evict a queued release, and the wheel and Centre were dead until a tap (inferred; q2-wheel.log
  * showed thread=0, last=move). They mean nothing, so they are not queued; everything else goes to
@@ -291,7 +291,7 @@ void wheel_sample(int *s, int ret, char *info) {
     if (ret <= 0) return;
     wl_note_frame(s); /* x as it came, before anything judges it */
     if (!s[2]) { /* lifted */
-        /* Stock's lift path (0x625b88) ticks on an x away from its touch-down x, 0 once it has seen
+        /* Stock's lift path (0x638a68) ticks on an x away from its touch-down x, 0 once it has seen
          * this touch's lift, per sample and past wheel_post's guard: it only ever sees that x. */
         s[0] = wh_anchor;
         wh_anchor = 0;
@@ -434,22 +434,33 @@ int ringnav_speed(int mode) {
 
 /* A local track whose MP4 index would not fit in RAM (mp4_fits) is never opened: the decoder
  * would take the whole device down with it, at boot again through Memory Playback. */
-static int track_fits(int at) {
+static const char *track_path(int at) {
     void *q = queue();
     void *r = q && at >= 0 && (unsigned)at < deque_size(q) ? deque_at(q, (unsigned)at) : 0;
-    return !r || I(r, REC_TYPE) != 8 || mp4_fits(P(r, REC_PATH));
+    return r && I(r, REC_TYPE) == 8 ? P(r, REC_PATH) : 0;
 }
 static int too_long; /* set where mclStartPlayer runs, maybe off the UI thread; toasted by the poll */
+/* The file the player holds: the last one started. A start closes it before it opens the next, yet
+ * MemAvailable still counts its index here. The same file again (a CUE book's next chapter) would
+ * need room for two, so it starts unchecked; another book is checked with that index given back
+ * (mp4_start_fits). A preload, which opens beside the playing file, is checked in full.
+ * ponytail: RAM taken since that file's start is not counted; a boot's first start always checks. */
+static char started[1024];
 int playback_start_fits(void) {
-    if (track_fits(M(MCL_POS))) return 1;
-    too_long = 1;
-    return 0;
+    const char *path = track_path(M(MCL_POS));
+    if (path && strcmp(path, started) && !mp4_start_fits(path, started)) {
+        too_long = 1;
+        return 0;
+    }
+    tk_snprintf(started, sizeof started, "%s", path ? path : ""); /* a stream: the book is closed */
+    return 1;
 }
 
 int ringnav_open_preload(void) {
     /* A gapless handoff does not run player_initconfig: reopen at a speed boundary. A track too
      * long to open goes through mclStartPlayer, whose hook declines it. */
-    if (speed_read(M(MCL_PREPOS)) != g_playspeed_mode || !track_fits(M(MCL_PREPOS))) {
+    const char *path = track_path(M(MCL_PREPOS));
+    if (speed_read(M(MCL_PREPOS)) != g_playspeed_mode || (path && !mp4_fits(path))) {
         M(MCL_PRELOAD) = -1; /* stock's failed attempt: do not rescan on every auto-change tick */
         return 1;
     }
@@ -893,6 +904,7 @@ static void *no_videos(void *q, int *at) {
 }
 int ringnav_load(void *q, int at, int type) {
     ++playback_loads;
+    app_fav_load(); /* tidal.c: an app song's heart isn't the new queue's */
     if (s.restoring == 2) type = M(MCL_TYPE);
     close_preload();
     /* After Shuffle Songs, before stock loads; ringnav_mode's playback_clear ends its shuffle. */
@@ -949,7 +961,7 @@ int ringnav_mode(int mode) {
     int initconfig = __builtin_return_address(0) == (void *)INITCONFIG_MODE_RET;
     if (initconfig) {
         /* A new hciplayer has no filter: peq_chain attaches again. With the EQ on, player_initconfig's
-         * own set_equalizer_value (0x5133b8, before this call) has put it in already. */
+         * own set_equalizer_value (0x51e068, before this call) has put it in already. */
         if (!g_equalizer_flag) peq_chained = 0;
     }
 #if M1PLUS /* V1.32's comes through ringnav_bootmode */
@@ -1098,7 +1110,7 @@ static int change_music(int next) {
     *skip = was;
     return result;
 }
-/* on_wm_timer_dialog's skip past a file it can't play (jalr player_next_music, 0x4ea840, which tail-branches
+/* on_wm_timer_dialog's skip past a file it can't play (jalr player_next_music, 0x4f4dd4, which tail-branches
  * here with ra restored) is the only Next nobody pressed; its Folder Skip load stamps nothing either. */
 /* UNPLAYABLE_NEXT_RET: m1plus_q2.inc, m1plus_offsets.inc */
 int ringnav_change(int next) {
@@ -1142,7 +1154,7 @@ void playback_np(void) {
 }
 /* Picks of the playing file reach player_start from PAGE_PICK_RET, ALBUM_PLAY_RET and ALBUMINFO_PLAY_RET
  * (m1plus_q2.inc, m1plus_offsets.inc); none reads its result. */
-/* The same row of the same list: nothing starts. SyncLink's (0x51b73c, 0x51b90c), off the UI thread, stays
+/* The same row of the same list: nothing starts. SyncLink's (0x5264c4, 0x5266b4), off the UI thread, stays
  * silent, the track playing on. From another list stock loads it, and the poll goes back to the place. Not a
  * press: an app's .play (press_natural), Shuffle Albums' load, DLNA and online. */
 int ringnav_player_start(void *q, int at, int cls, int mode) {
@@ -1258,7 +1270,7 @@ static void reverse_rows(void *queue, unsigned from, unsigned to) {
 }
 /* Play Next or Add: the tracks land at pos+1 (next) or the end, and every queue index moves with
  * them. The stock side (deque, shuffle pool, last pick, previous index, gapless preload) is kept
- * whether or not advanced play is on; the preload closes as mclSetPlayMode @0x5ab29c does, flag -1,
+ * whether or not advanced play is on; the preload closes as mclSetPlayMode @0x5bd98c does, flag -1,
  * then advanced play's own state follows. Returns the index the first track lands at. */
 unsigned playback_queue_insert(void *queue, void *add, int next) {
     unsigned size = deque_size(queue), n = deque_size(add), pos = (unsigned)M(MCL_POS);
@@ -1661,7 +1673,7 @@ int playback_resumed(void *r) {
     return pending && s.resume_elapsed && (unsigned)M(MCL_POS) == s.resume_pos &&
            fnv(FNV_SEED, P(r, REC_PATH)) == s.resume_key;
 }
-/* Stock Shuffle's next, drawn ahead so Crossfade can ask about the file. Stock's pick (0x5a8120) takes
+/* Stock Shuffle's next, drawn ahead so Crossfade can ask about the file. Stock's pick (0x5ba7d0) takes
  * the current index out of the pool and sets the position to a random one left there, which stays
  * until it is current: so ringnav_shuffle overrides the position with this draw, a uniform one of the
  * same set. Neither touches the pool. The two records say the queue under it hasn't changed.

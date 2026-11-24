@@ -1126,15 +1126,17 @@ if __name__ == '__main__':
         assert args.home_menu or hits['coverflow_home_back'], "settings: Home's Settings list never went back"
         if args.media:
             data = tmp/'patched/root/mnt/data'
-            lengths = (data/'ringnav-lengths').read_bytes() if (data/'ringnav-lengths').exists() else b''
-            secs = sorted(struct.unpack_from('<2I', lengths, i)[1] for i in range(0, len(lengths), 8))
+            # durations.c's cache (1.8.1): Q2DUR2, then (path hash, size, mtime, 0, seconds) a song
+            cache = (data/'ringnav-durations-v1').read_bytes() if (data/'ringnav-durations-v1').exists() else b''
+            assert not cache or cache[:8] == b'Q2DUR2\0\0', f'long_songs: the cache starts {cache[:8]!r}'
+            secs = sorted(r[4] for r in struct.iter_unpack('<Q3Ii', cache[8:]))
             # TagLib rounds the MP3's frames down a second
             assert len(secs) == len(MEDIA_SONGS) and all(LONG_S - 1 <= x <= LONG_S for x in secs), (
                 f'long_songs: lengths cached as {secs}, not {LONG_S} s each')
             assert hits['to_reader'], 'book: the tap on the book\'s row never opened the reader'
             assert hits['to_viewer'], 'photo: the tap on the tile never opened the viewer'
             assert hits['swiped'] and hits['moved'], 'photo_swipes: the swipes never moved the viewer to another photo'
-            assert hits['touched'], 'cover_next: no touch reached the covers'
+            assert hits['covers_touched'], 'cover_next: no touch reached the covers'  # the M1's handler (1.8.1's touched() is the frame's still test)
             assert hits['to_tracks'], 'cover_open: the tap on the centre cover never opened its tracks'
             assert hits['era_menu'] and hits['era_open_decade'] and hits['stream_config']
             assert hits['spot_np'] and hits['radio_open'], 'spotify, radio: the rows never opened their pages'

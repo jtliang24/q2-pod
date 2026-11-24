@@ -25,7 +25,7 @@ for line in subprocess.check_output(['readelf', '-rW', path], text=True).splitli
     s = line.split()
     if len(s) >= 5 and s[2] == 'R_MIPS_JUMP_SLOT': slots[int(s[0], 16)] = s[4].split('@')[0]
 plt = {IMPORTS + 4*i: name for i, name in enumerate(slots.values())}
-PENDING, UNKNOWN = 0xafc790, -0x80000000
+PENDING, UNKNOWN = 0xafc790 if is_m1plus else 0xafd790, -0x80000000  # M1 Plus: its player keeps V1.32's
 for site in id3_calls:
     assert struct.unpack_from('<I', raw, site-0x400000)[0] == jal(id3_gain), hex(site)
 
@@ -108,8 +108,8 @@ def run(data, entry):
             return v & 0xffffffff
         raise AssertionError('unmodelled import ' + name)
     def hook(u, addr, size, _):
-        if addr in (0x4cc6b4, 0x4cc134): r = fill()        # stream_fill_buffer (Q2: 0x4cc6b4, M1 Plus: 0x4cc134)
-        elif addr == 0x4460fc: r = 0           # mp_msg
+        if addr in (0x4ccbd4, 0x4cc134): r = fill()        # stream_fill_buffer (Q2: 0x4ccbd4, M1 Plus: 0x4cc134)
+        elif addr in (0x445e7c, 0x4460fc): r = 0  # mp_msg (Q2: 0x445e7c, M1 Plus: V1.32's 0x4460fc)
         elif addr in plt: r = libc(plt[addr])
         else: return
         u.reg_write(UC_MIPS_REG_V0, r & 0xffffffff)
