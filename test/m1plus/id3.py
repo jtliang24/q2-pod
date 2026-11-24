@@ -25,7 +25,7 @@ for line in subprocess.check_output(['readelf', '-rW', path], text=True).splitli
     s = line.split()
     if len(s) >= 5 and s[2] == 'R_MIPS_JUMP_SLOT': slots[int(s[0], 16)] = s[4].split('@')[0]
 plt = {IMPORTS + 4*i: name for i, name in enumerate(slots.values())}
-PENDING, UNKNOWN = 0xafd790, -0x80000000
+PENDING, UNKNOWN = 0xafc790 if is_m1plus else 0xafd790, -0x80000000  # M1 Plus: its player keeps V1.32's
 for site in id3_calls:
     assert struct.unpack_from('<I', raw, site-0x400000)[0] == jal(id3_gain), hex(site)
 
