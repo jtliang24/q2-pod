@@ -5661,6 +5661,86 @@ side chain row notes that 1.8.1's `peq.py` dropped it.
 - Download Cover & Lyrics: pick a cover, pick no lyrics; delete a folder (all three without the shell);
 - Last.fm login, card apps, volume and the knob.
 
+## 102. Device pass: V07Ym, upstream 1.8.1 (Nov 23–24)
+
+`.plan/device-pass-1-8-1.md` on `V07Ym` (§101: `staging` `668fe0d1`, `update.bin` `bfeda7129d91…`, About "1.8.1 dev
+3"), flashed by the user over V07Um. Sections 0-7 over `q2remote`; the user did section 8 by hand on Nov 24. Notes,
+shots and logs: `work/sync/1.8.1-pass/`.
+
+**Passed:**
+- **0, the flash:** V07Um before (`demo` `cefb9ef4…`), `ringnav-lengths` there and no `ringnav-durations-v1`; after
+  the user's OK `demo` is `7350901c…`, the build's, and About reads "1.8.1 dev 3" (`0-about.png`); no new
+  `q2-crash.log`.
+- **1, Home and the bar:** boot with no stall; Split, Full and Carousel on Modern and Minimal, Light Mode on and off
+  (`1.1-home-*.png`). Home's Cover Flow row opens Cover Flow by a tap and by the knob and Centre in every layout, and
+  Back returns (`1.2-*-coverflow.png`; `84a0e08f`). Theme offers Minimal and Modern only; no Playlist View, Fast
+  Navigation or Scan Song Durations rows (`1.3-display.png`, `1.3-theme-options.png`). Minimal shows Graphite
+  (`1.4-minimal-appearance.png`). Each Battery mode on both themes, with no stale digits or second battery
+  (`1.5-*-battery-*.png`).
+- **2, Cover Flow:** true colours on Modern, Minimal and Light Mode's paper, Lover as in Now Playing
+  (`2.1-light-coverflow.png`, `2.1-lover-play.png`; `4596d0ad`); the side covers at the shelf's places, unclipped
+  (`2.1-modern-coverflow.png`, `2.2-minimal-coverflow.png`); a slow swipe moves one cover, a fast one settles on one
+  (`2.3-swipe-*.png`); a tap on the first or second side cover, each way and on both themes, centres it (`2.4-*.png`;
+  `751ed24a`); Centre and a tap open the tracks, Back returns to the same cover, a long press opens the album menu
+  (`2.5-*.png`). The track lists show no lengths, so none stale (`2.6-tracks-scrolled.png`): Long Songs hadn't
+  measured yet.
+- **3, the Library:** all 20 rows open and Back returns (`3.1-row-*.png`). Long Songs measures through `durations.c`
+  (489 songs in 2-3 s); Cancel at 365 keeps a partial cache, the next open goes on from it, and 4 songs over 10
+  minutes list (`3.2-measuring-*.png`, `3.2-reopen-b.png`). `ringnav-durations-v1` starts `Q2DUR2`, 8 + 489 × 24
+  bytes, and a third open measures nothing. Update Local Music takes ~15 s, 489 songs before and after, with no
+  durations pass after it (`3.3-update-*.png`, `3.4-longsongs-after-scan-a.png`). A rated song and album list in Top
+  Rated, Loved and the rated albums (`3.5-*.png`), then are unrated, the rating files byte-identical to the backup.
+  The card holds 489 songs, so the 65,000-song scan wasn't tried.
+- **4, playback:** every Playback row and no Headphones Required (`4.1-*.png`). MQA saves at once and holds over a
+  reboot (`4.2-mqa-after-reboot.png`); the card has no MQA file for the badge. Gapless and Crossfade move on to the
+  next track (`4.3-gapless-c.png`, `4.4-xf-c.png`); the side keys; Play from a stopped queue. The knob: volume's first
+  detent opens the bar (`4.7-vol-open.png`), Navigation on Home and the lists (`4.8-lib-knob-*.png`).
+- **5, `d0996ffa`'s shell fixes** (test files ``A$x`id`.mp3``, ``B$x`id`.mp3`` and `plain.mp3`): no lyrics removes
+  only that track's `.downpic` `.lrc`, with nothing made anywhere (`5.1-*-ok.png`, `5.1-snap-*.txt`); a picked cover
+  shows on Now Playing and `/tmp/externpic.jpg` has its md5 (`5.2-*-np-after.png`, `5.2-snap-*.txt`). Both for a plain
+  and a `$` name.
+- **6, apps:** Check for Updates is first and says "1 app can be updated" (`6.1-as-check1.png`); 2048 installs and
+  removes with no trace (`6.1-as-rm2.png`, `6-snap-after-remove.txt`). File Browser, Podcasts (search; a downloaded
+  episode plays) and Soloify (lists, search; a track plays) work (`6.2-*.png`). Internet Radio plays at 320 kbps
+  (`6.3-radio-play.png`). The Wi-Fi transfer page lists the card (`6.7-transfer.png`).
+- **7, faults:** a shell reboot keeps the queue, its position and `config.ini` (`7.3-np-after-reboot.png`). Since the
+  flash `q2-crash.log` has two entries, both from the shell reboots (forced restarts; `7-q2-crash.log`), and there is
+  no stall record.
+- **8, by hand:** Bluetooth (a sink, LDAC HQ, Resume on Connect), USB DAC, the jack, Cover Flow by touch, the bar
+  while charging, the volume dialog with the screen off, and a power-off and on (the queue and settings kept).
+
+**`demo`'s memory** (`/proc/<pid>/status`, kB):
+
+| When | VmRSS | VmHWM |
+|---|---|---|
+| Home, after the section 7 reboot | 25,708 | 25,708 |
+| Cover Flow, 10 swipes | 27,200 | 27,200 |
+| Long Songs, from the cache | 26,236 | 27,200 |
+| Library: Artists, Albums, All Songs | 26,248–27,164 | 28,452 |
+| Before that reboot: Home idle (section 3), after Long Songs' pass | 27,104, 28,256 | |
+| After Update Local Music (D below) | ~14,700 | 35,412 by section 7 |
+
+§95's V067m held 28,480–28,528 over 12 Songs and 10 Albums rounds; V07Ym's Library peaks at 28,452, so no growth.
+§96-§99 record no figure for V07Um, and none for Cover Flow.
+
+**Findings** (to `/plan`, `.plan/v07ym-pass-findings.md`):
+- **A (bug):** the App Store has no Soloify row; it ends at Q2 Hero (`6.1-as-p9.png`). The live `sources.list` has 32
+  apps, `SH_MAX`, so `soloify_listed()` has no room: §95's G again. The list also carries AirPlay, which upstream's
+  `main` listed again after 1.8.1.
+- **B (the checklist):** with Wi-Fi off, Radio says "Can't play this station" and Soloify can't reach its bridge, not
+  "Connect to Wi-Fi first". Neither calls `need_link`, nor does upstream's; the line came from §93's list.
+- **C (a question):** a folder's delete (`FOLDER_RM`) can't be reached: Multi-select → Delete is on Folder view's
+  toolbar, which the iPod pages hide (`5.3-hold.png`). Nothing was deleted.
+- **D (to check):** after Update Local Music the bar's play icon went and RSS fell to ~14.7 MB, `demo`'s pid
+  unchanged. V2.1's scan dialog stops the player (`stop_player`), the same code on V07Um.
+
+Notes, not findings: on Carousel a knob call of 3 or 4 detents moved fewer rows (single steps were exact); Light Mode
+has Auto; Battery has four modes (Percent Inside too); a theme pick applies its Light Mode preset (§99's K); a
+reopened track list keeps its scroll; Cover Flow starts at the last-played album. Last.fm has no login page on the M1
+or upstream (`tools/lastfm_key.py`), and with no `.scrobble.ini` there is no Upload Scrobbles row.
+
+**9, after:** Screen Off back to 1 min (`LIGHTTIME=3`) and Boot to back to Rockbox, both through the UI; `/mnt/mmc/Test` and step 5's five `.downpic` files removed, and a rescan brought the count back to 489 (`9-cleanup.txt`). `config.ini` differs from `before/` only in VOLUME, BTVOLUME and USBMODE, which the user's section 8 checks moved (`9-config-diff.txt`). The old queue wasn't restored, at the user's choice. The device stays on V07Ym; V07Um is kept as `/mnt/mmc/.q2/update-V07Um.bin`.
+
 ## How to check a build now
 
 ```sh
