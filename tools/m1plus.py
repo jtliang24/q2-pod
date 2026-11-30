@@ -229,6 +229,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'STOCK_DB_OPEN': ((0x5c8d64, 0x0320f809, 'stock_db_open'),),
         'VOL_DARK': ((0x4a36b4, 0x10400045, 0),),
         'WHEEL_MODE': ((0x504ba4, 0x0003100a, 0x24020001),),
+        # 1.8.5: config_init's jalr atoi of SYSSET LANGUAGE becomes li $v0, 2 (en_US), whatever an older version saved.
+        'LANGUAGE_EN': ((0x50482c, 0x0320f809, 0x24020002),),
     },
     # V2.1's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.1's copy.
     'm1plus': {
@@ -374,9 +376,14 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # mute leans on ao_init's after the drain and dac_ioctl's wait (PLAYER_PROFILE's ao_init_slot, dac_release).
         'START_MUTE_CALL': ((0x5d50fc, 0x0411ff2b, 'start_mute'),),
         'START_SLEEP_CALL': ((0x5d5114, 0x0320f809, 'start_sleep'),),
+        # 1.8.5's LANGUAGE_EN at V2.1's twin: config_init (0x4e5030) reads [SYSSET] LANGUAGE from /mnt/data/config.ini,
+        # then jalr atoi, its result stored to language (0xa05ab8) in the next jalr's slot. V2.1's switch_language
+        # takes en_US at 2, as V1.36's, and the M1 hides System Setting's Language row as the Q2 does (1.8.4).
+        'LANGUAGE_EN': ((0x4e6510, 0x0320f809, 0x24020002),),
     },
 }
 CALL_SITE_PURPOSES = {
+    'LANGUAGE_EN': 'every unit boots in English',
     'START_MUTE_CALL': 'natural start: no mute before the end',
     'START_SLEEP_CALL': 'natural start: no sleep before the end',
     'BOOT_MODE_CALL': 'config_init preserves the saved queue when applying the boot play mode',
