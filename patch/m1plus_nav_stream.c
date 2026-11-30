@@ -147,6 +147,7 @@ static int sc_click(void *ctx, void *event) {
         spot_stop();
         radio_stop();
         addon_stop();
+        tidal_all_stop(); /* as the Q2's (1.8.4): Download All, which nothing starts on the M1 yet */
         if (type != 1 && (type & 0xf000) != 0xf000 && mclGetPlayStatus() != 1) player_stop();
         toast("Streaming stopped");
         return 0;
