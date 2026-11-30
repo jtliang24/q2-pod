@@ -778,8 +778,16 @@ static int soloify_listed(shelf_app *out, int n, int max) {
     return n + shelf_sources("jtliang24/q2-soloify Soloify\n", out + n, 1);
 }
 #define IS_SPOT(i) (is(i, "spotify") || is(i, "soloify"))
+/* The apps the M1 Plus can't run, for hardware reasons, so its App Store neither lists nor checks
+ * them: Rockbox and its themes (S90play would boot the Q2's), AirPlay (its sender was rejected on
+ * the M1: PipeWire) and RockWheel (the Q2's wheel app). */
+static int m1_hidden(const char *id) {
+    return !strcmp(id, "rockbox") || !strcmp(id, "themes") || !strcmp(id, "airplay") ||
+           !strcmp(id, "rockwheel");
+}
 #else
 #define IS_SPOT(i) is(i, "spotify")
+#define m1_hidden(id) 0
 #endif
 
 static int sh_find(const char *id) {
@@ -849,8 +857,8 @@ static int check(void) {
     sh.n = n;
     if (!n) sh.result = SH_NET, ok = 0; /* no list at all: said, and the next press fetches it */
     for (int k = 0; k < n && !sh.cancel; ++k) {
-        if (M1PLUS && (!strcmp(sh.next[k].id, "rockbox") || !strcmp(sh.next[k].id, "themes")))
-            continue; /* M1 Plus: no Rockbox rows (sh_rows) */
+        if (M1PLUS && m1_hidden(sh.next[k].id))
+            continue; /* M1 Plus: no Rockbox rows (sh_rows), nor AirPlay's or RockWheel's */
         if (sh.next[k].dropped) continue;
         int r = release(&sh.next[k], tag, url, &size);
         if (r == SH_MISSING) continue; /* checked: no release yet */
@@ -1119,8 +1127,8 @@ static int sh_closed(void *ctx, void *event) {
 static void sh_rows(void) {
     int map[SH_MAX + 1] = { ROW_CHECK }, n = 1;
     for (int i = 0; i < shelf_n; ++i) {
-        if (M1PLUS && (is(i, "rockbox") || is(i, "themes")))
-            continue; /* M1 Plus: no Rockbox for it, and S90play would boot the Q2's */
+        if (M1PLUS && m1_hidden(apps[i].id))
+            continue; /* M1 Plus: no Rockbox for it, and S90play would boot the Q2's; m1_hidden */
         if ((!is(i, "themes") || rockbox_available()) && (!apps[i].dropped || sh_tagged(i) >= 0))
             map[n++] = i;
     }
