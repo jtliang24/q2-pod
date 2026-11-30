@@ -201,7 +201,6 @@ extern void coverflow_home_clip(void *w, void *canvas, int begin);
 extern void coverflow_slant(void *w, void *canvas, unsigned paper), coverflow_slant_close(void);
 extern int coverflow_home_back(void *top), coverflow_home_owns(void *w);
 extern void coverflow_home_top(void);
-extern const char *coverflow_home_title(void);
 extern void coverflow_home_row(void *surface, void *row, int id, int painting);
 extern void lockscreen_paint(void *w, void *canvas);
 extern void coverflow_paint(void *w, void *canvas), photos_paint(void *w, void *canvas),
@@ -468,7 +467,7 @@ static int is_home(void *top, void *w) { return w && kind(w) == 3 && carousel_pa
 
 /* iPod Home's lists (the main menu and its Settings list): their ends wrap at once, and Return
  * goes back to the first row. */
-static int home_menu(void *top) {
+int home_menu(void *top) {
     return top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "home_page");
 }
 
@@ -662,7 +661,7 @@ int usable(void) {
         return 0;
     void *top = window_manager_get_top_window(window_manager());
     int confirm = top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "confirminfo_dialog");
-    /* A held power key sets g_poweroff_state to 1 while its Confirm Shutdown prompt is up
+    /* A held power key sets g_poweroff_state to 1 while its Shut Down? prompt is up
      * (on_wm_keylong_fun); 2 is the power-off page itself. */
     if (g_poweroff_state) return confirm;
     if (g_usblink_status != 2) return 1;
@@ -894,6 +893,7 @@ static void select(menu_t *m, int id) {
 int load_rows(menu_t *m, void *w) {
     m->w = w;
     m->n = 0;
+    m->cols = 1;
     m->kind = kind(w);
     m->height = I(w, W_H);
     if (!m->kind || m->height <= 0) return 0;
@@ -911,14 +911,31 @@ int load_rows(menu_t *m, void *w) {
         for (int i = 0; i < m->n; ++i) m->id[i] = i;
     } else {
         if (m->kind == 3) m->rows = (int)n;
+        /* The album grid's ids are its albums, as stock's own (row * ALBUM_GRID + cell), so the
+         * wheel steps tile by tile and Centre opens the tile it shows; the count is the showlist's,
+         * which a reload changes before the table catches up. ponytail: by the page and mode, as
+         * stock builds it; another table of tiles would still take one entry a row. */
+        void *win = m->kind == 2 && I(album_modetype, 0) ? window_of(w) : (void *)0;
+        if (win && !tk_strcmp(widget_get_prop_str(win, "name", ""), "album_page")) {
+            void *list = P(p_deque_showlist, 0);
+            int albums = list ? (int)deque_size(list) : 0;
+            /* Under another page the showlist is that page's (an album's songs, as it slides in
+             * and until its Return reloads the albums): the count this one last had. */
+            if (win != window_manager_get_top_window(window_manager()))
+                albums = widget_get_prop_int(w, COUNT, albums);
+            m->cols = ALBUM_GRID;
+            m->rows = albums / ALBUM_GRID < m->rows ? albums : m->rows * ALBUM_GRID;
+        }
         for (unsigned i = 0; i < n && m->n < MAX_ENTRIES; ++i) {
-            void *r = widget_get_child(w, i), *e = (void *)0;
-            entries_t s = { &e, 0, 1, 256 };
+            void *r = widget_get_child(w, i), *e[ALBUM_GRID];
+            entries_t s = { e, 0, m->cols, 256 };
             collect(r, &s, 0);
             int id = m->kind == 2 ? I(r, ROW_INDEX) : (int)i;
-            if (e && id >= 0 && id < m->rows) {
-                m->at[m->n] = e;
-                m->id[m->n++] = id;
+            if (id < 0 || id > (m->rows - 1) / m->cols) continue;
+            /* A last row's missing albums are hidden, so a row's cells are its first entries. */
+            for (int j = 0; j < s.n && id * m->cols + j < m->rows && m->n < MAX_ENTRIES; ++j) {
+                m->at[m->n] = e[j];
+                m->id[m->n++] = id * m->cols + j;
             }
         }
     }
@@ -1030,7 +1047,7 @@ static int sel_height(menu_t *m) {
 
 /* Largest viewport top that still shows content; the clamp bound for every glide. */
 static int scroll_end(menu_t *m, int height) {
-    if (m->kind == 2) return m->rows * m->row - height;
+    if (m->kind == 2) return (m->rows + m->cols - 1) / m->cols * m->row - height;
     return m->kind == 1 ? I(m->w, VIEW_CONTENT_H) - height : 0;
 }
 static int max_top(menu_t *m) { return scroll_end(m, sel_height(m)); }
@@ -1107,7 +1124,7 @@ void reveal(menu_t *m, int id, int immediate) {
     int top = view_top(m);
     int y, h;
     if (m->kind == 2) {
-        y = id * m->row;
+        y = id / m->cols * m->row;
         h = m->row;
     } else {
         int i = index_of(m, id);
@@ -2731,10 +2748,12 @@ static void paint_into(void *w, void *canvas) {
         (sel_only && !tk_strcmp(widget_get_prop_str(window_of(w), "name", ""), "folder_page")) ||
         widget_load_image(w, box ? "classic_light_chevron" : LIST_INTO_WHITE, bitmap))
         return;
-    /* Only the middle half is cleared, where the glyph's ink is (rows 16-33 of 50): the whole
-     * 50 px image would cross a 48 px row's top, over the bar's highlight and the row above. */
+    /* Only the middle half is cleared, each way, where the glyph's ink is (columns 20-30, rows
+     * 16-33 of 50): the whole 50 px image would cross a 48 px row's top, over the bar's highlight
+     * and the row above, and its left columns the end of a settings row's text, which runs to
+     * 8 px inside the image (list_row_into). */
     int x = box ? box + (int)bitmap[0] / 2 - I(canvas, CANVAS_X) : I(w, W_W) / 2, y = I(w, W_H) / 2;
-    rect_t clear = { x - (int)bitmap[0] / 2, y - (int)bitmap[1] / 4, (int)bitmap[0],
+    rect_t clear = { x - (int)bitmap[0] / 4, y - (int)bitmap[1] / 4, (int)bitmap[0] / 2,
                      (int)bitmap[1] / 2 };
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
     if (!sel_only) fill_box(canvas, &clear, RGBA(tones()[0]), 0);
@@ -2861,6 +2880,7 @@ int ringnav_paint(void *w, void *canvas) {
     sel_arrow(w, canvas);
 #endif
     night_paint(canvas);
+    font_weight_paint(w, canvas);
     coverflow_paint(w, canvas);
     lockscreen_paint(w, canvas);
     if (w == st.cf_letter_surface && st.cf_letter &&
@@ -2951,16 +2971,19 @@ void *list_row(void *view, const char *icon, int (*click)(void *, void *), void 
 
 /* A settings row that opens a page, its label clear of the chevron. */
 static void *list_row_into(void *view, const char *icon, int (*click)(void *, void *), void *ctx) {
-    return list_row_core(view, icon, click, ctx, 202, 1);
+    return list_row_core(view, icon, click, ctx, 220, 1); /* laid out, to 10 px before its ink */
 }
 
+static void value_row(void *label, const char *title, const char *value, int w);
+/* Classic's On or Off at 27 px, laid out 42 wide: a switch's title takes the rest */
+#define TOGGLE_VALUE_W 48
 #if !M1PLUS /* M1 Plus: V2.1's switch (m1plus_nav_rows.c) */
 /* Use the same trailing switch images and hit target as Shanling's settings rows: at screen x 302
  * whether the label sits in a settings button (x 20) or a full-width page row (page_row_detail,
  * peq_ui.c's). */
 void list_toggle(void *label, const char *title, int on) {
     if (theme()->set_text) {
-        list_value(label, title, on ? "On" : "Off");
+        value_row(label, title, on ? "On" : "Off", TOGGLE_VALUE_W);
         return;
     }
     void *button = P(label, W_PARENT);
@@ -2978,22 +3001,27 @@ void list_toggle(void *label, const char *title, int on) {
 #endif
 
 /* Classic's settings rows (set_text): the title left and the value right-aligned in the
- * trailing column, the title ending short of it. Switches read On or Off as values. */
-void list_value(void *label, const char *title, const char *value) {
+ * trailing column, w wide to screen x 356, the title's box ending where it starts. set_row moves
+ * both 5 px right and stops the value at 355, so a value has 136 px, a switch's 42. Switches read
+ * On or Off as values. */
+static void value_row(void *label, const char *title, const char *value, int w) {
     void *button = P(label, W_PARENT);
     void *text = widget_lookup(button, "_setting_value", 0);
     if (!text) {
-        int x = 302 - I(button, W_X) - 80;
-        text = hscroll_label_create(button, x, 0, 134, I(button, W_H));
+        int x = 356 - I(button, W_X) - w;
+        text = hscroll_label_create(button, x, 0, w, I(button, W_H));
         widget_set_name(text, "_setting_value");
         widget_use_style(text, "s_scrlabel_white20r");
         hscroll_label_set_only_focus(text, 1);
         hscroll_label_set_ellipses(text, 1);
-        widget_move_resize(label, I(label, W_X), 0, x - 8 - I(label, W_X), I(button, W_H));
+        widget_move_resize(label, I(label, W_X), 0, x - I(label, W_X), I(button, W_H));
     }
     widget_set_text_utf8(label, title);
     widget_set_text_utf8(text, value);
     theme_font(text, ROLE_TITLE, FONT_ROW);
+}
+void list_value(void *label, const char *title, const char *value) {
+    value_row(label, title, value, 142);
 }
 
 /* Under a set without stock's toolbars (toolbar 0) a page's switch is a row: stock's img_switch
@@ -3274,8 +3302,6 @@ int ringnav_quick_settings(void *win, void *ctx) {
  */
 /* Bluetooth's Control Device Volume on: the Q2's volume is the device's own (bt_audio_ready). */
 static int bt_vol_link __attribute__((section(".scratch")));
-#define STR_(x) #x
-#define STR(x) STR_(x)
 static int *const pod_values[] = { &st.charge_limit,
                                    &st.wake_double,
                                    &st.artist_cf,
@@ -3299,12 +3325,18 @@ static int *const pod_values[] = { &st.charge_limit,
                                    &st.big_library,
                                    &st.playlist_cf,
                                    &st.scan_durations,
+                                   &st.cf_position,
+                                   &st.hide_stream,
+                                   &st.hide_folder,
+                                   &st.remind_daily,
+                                   0,
 #if M1PLUS
                                    &st.knob_mode,
                                    &st.knob_reverse,
 #endif
 };
 _Static_assert(POD_LOCKCLOCK == 6, "lockscreen.c passes pod_rows 6");
+_Static_assert(POD_REMIND_DAILY == 26, "netupdate.c passes pod_rows 26");
 _Static_assert(sizeof pod_values / sizeof *pod_values == POD_COUNT, "a pod_values per row");
 static const char *const pod_keys[] = { "CHARGELIMIT",
                                         "WAKEDOUBLE",
@@ -3329,6 +3361,11 @@ static const char *const pod_keys[] = { "CHARGELIMIT",
                                         "BIGLIBRARY",
                                         "PLAYLISTCF",
                                         "SCANDURATIONS",
+                                        "CFPOSITION",
+                                        "HIDESTREAM",
+                                        "HIDEFOLDER",
+                                        "REMINDDAILY",
+                                        0,
 #if M1PLUS
                                         "KNOB",
                                         "KNOBDIR",
@@ -3342,14 +3379,18 @@ static int pod_default(unsigned i) {
 #if M1PLUS
     if (i == POD_KNOB) return 1;
 #endif
-    return i == POD_ARTIST_CF;
+    return i == POD_ARTIST_CF || i == POD_REMIND_DAILY;
 }
 void pod_settings(void) {
     if (st.pod_read) return;
     for (unsigned i = 0; i < sizeof pod_keys / sizeof *pod_keys; ++i)
-        if (pod_keys[i])
+        if (pod_keys[i]) /* Artist albums defaults to Coverflow, Update Notifications to On */
             *pod_values[i] = config_value("Q2POD", pod_keys[i], pod_choices(i), pod_default(i));
     st.pod_read = 1;
+}
+int ringnav_remind_daily(void) {
+    pod_settings();
+    return st.remind_daily;
 }
 int ringnav_year_old(void) {
     pod_settings();
@@ -3376,6 +3417,18 @@ int ringnav_lock_clock(void) {
 int ringnav_big_library(void) {
     pod_settings();
     return st.big_library;
+}
+int coverflow_position_enabled(void) {
+    pod_settings();
+    return st.cf_position;
+}
+int ringnav_hide_stream(void) {
+    pod_settings();
+    return st.hide_stream;
+}
+int ringnav_hide_folder(void) {
+    pod_settings();
+    return st.hide_folder;
 }
 int ringnav_eq_output(void) {
     pod_settings();
@@ -3430,7 +3483,7 @@ static void pod_text(int i) {
           "Standby Limit: " STR(STANDBY_LIMIT_2) " h",
           "Standby Limit: " STR(STANDBY_LIMIT_3) " h" },
         { 0 }, /* Control Device Volume: a switch */
-        { 0 }, /* Coverflow Sort's from coverflow.c */
+        { 0 }, /* Sort's from coverflow.c */
         { "Refresh Cover Flow" },
         { 0 }, /* EQ per Output: a switch */
         { 0 }, /* Key Tone: a switch */
@@ -3441,19 +3494,23 @@ static void pod_text(int i) {
         { 0 }, /* Fast Navigation: a switch */
         { "Playlist View: List", "Playlist View: Cover Flow" },
         { 0 }, /* Scan Song Durations: a switch */
+        { 0 }, /* Position Bar: a switch */
+        { 0 }, /* Hide Streaming: a switch */
+        { 0 }, /* Hide Folder: a switch */
+        { "Update Notifications: Off", "Update Notifications: On" },
+        { "Album View: List", "Album View: Grid" },
 #if M1PLUS
         { "Knob: Volume", "Knob: Navigation" },
         { "Knob Up: List Up", "Knob Up: List Down" },
 #endif
     };
     _Static_assert(sizeof names / sizeof *names == POD_COUNT, "a names entry per row");
-    if (i == POD_CF_SORT) {
-        char sort[48];
-        tk_snprintf(sort, sizeof sort, "Cover Flow %s", coverflow_sort_name());
-        widget_set_text_utf8(st.pod_label[i], sort);
+    if (i == POD_CF_SORT) { /* the Sort card's words, as Cover Flow's page holds the row */
+        widget_set_text_utf8(st.pod_label[i], coverflow_sort_name());
         return;
     }
     int v = i == POD_ARTISTS       ? I(artist_type, 0) == 1
+            : i == POD_ALBUM_GRID  ? I(album_modetype, 0) == 1
             : i == POD_KEYTONE     ? g_keytone_flag != 0
             : i == POD_CARMODE     ? g_carmode != 0
             : i == POD_COVERMODE   ? g_bigcovermode == 1
@@ -3471,6 +3528,9 @@ static void pod_text(int i) {
                          : i == POD_FOLDERCOVER    ? "Folder Album Cover"
                          : i == POD_BIG_LIB        ? "Fast Navigation"
                          : i == POD_SCAN_DURATIONS ? "Scan Song Durations"
+                         : i == POD_CF_POSITION    ? "Position Bar"
+                         : i == POD_HIDE_STREAM    ? "Hide Streaming"
+                         : i == POD_HIDE_FOLDER    ? "Hide Folder"
                                                    : 0;
     if (toggle)
         list_toggle(st.pod_label[i], toggle, v);
@@ -3484,10 +3544,10 @@ static void pod_text(int i) {
 }
 /* Centre or tap toggles and saves. Charge limit takes effect on the next UI loop pass
  * (power_poll), Smart Wi-Fi within SMART_POLL_MS; Artists on the next load of an artist list, as
- * the artist page's switch does; Fast Navigation's letters at the next spin, its half copies at
- * Cover Flow's next idle pass; Standby limit at the next Standby; Coverflow Sort and Refresh
- * Coverflow at Coverflow's next open (coverflow.c), Refresh with a toast, as it changes nothing in
- * view. */
+ * the artist page's switch does; Album View at Albums' next open, or at once on one that is open;
+ * Fast Navigation's letters at the next spin, its half copies at Cover Flow's next idle pass;
+ * Standby limit at the next Standby; Sort and Refresh Coverflow at Coverflow's next open
+ * (coverflow.c), Refresh with a toast, as it changes nothing in view. */
 static int pod_click(void *ctx, void *event) {
     int i = (int)(long)ctx;
     pod_settings();
@@ -3500,6 +3560,8 @@ static int pod_click(void *ctx, void *event) {
         int v = I(artist_type, 0) != 1;
         I(artist_type, 0) = v;
         write_int_config(v, "PLAYSET", "ARTISTTYPE");
+    } else if (i == POD_ALBUM_GRID) {
+        album_view_toggle();
     } else if (i == POD_KEYTONE) {
         g_keytone_flag = !g_keytone_flag;
         write_int_config(g_keytone_flag, "SYSSET", "KEYTONE");
@@ -3522,6 +3584,8 @@ static int pod_click(void *ctx, void *event) {
         *value = (*value + 1) % pod_choices(i);
         write_int_config(*value, "Q2POD", pod_keys[i]);
         if (i == POD_SCAN_DURATIONS && !*value) durations_cancel();
+        if (i == POD_CF_POSITION) coverflow_position_reset();
+        if (i == POD_HIDE_STREAM || i == POD_HIDE_FOLDER) coverflow_home_layout();
         st.charge_at = 0;
         /* Control Device Volume: off, stock's gain back at once; on, bt_volume_poll's next pass
          * sends the Q2's level to the device. */
@@ -3560,9 +3624,10 @@ int ringnav_powermanager(void *win, void *ctx) {
     pod_rows(win, "scroll_view_powermanager", POD_STANDBY, 1,
              icons + 1); /* beside stock's Standby */
     pod_rows(win, "scroll_view_powermanager", POD_CHARGE, 1, icons);
+    void *view = win ? widget_lookup(win, "scroll_view_powermanager", 1) : (void *)0;
+    usb_charge_row(win, view);
     pod_rows(win, "scroll_view_powermanager", POD_SMART_WIFI, 1, icons + 3);
     pod_rows(win, "scroll_view_powermanager", POD_CARMODE, 1, icons + 2);
-    void *view = win ? widget_lookup(win, "scroll_view_powermanager", 1) : (void *)0;
     if (view) /* battery.c's page */
         widget_set_text_utf8(list_row_into(view, "system_powermanager", battery_history, 0),
                              "Battery History");
@@ -3630,8 +3695,8 @@ static const unsigned char playset_order[] = {
 };
 /* Library & Folders: stock's Folder skip (0), then ours as built. */
 static const unsigned char library_order[] = {
-    2 /* Artists */,     3 /* Artist album order */, 1 /* Year order */,
-    4 /* Folder Root */, 0 /* Folder skip */,        5 /* Folder art */,
+    2 /* Artists */,     6 /* Album View */,  3 /* Artist album order */, 1 /* Year order */,
+    4 /* Folder Root */, 0 /* Folder skip */, 5 /* Folder art */,
 };
 /* Connections, personalisation and daily controls, then device maintenance; About stays last.
  * Stock's Wheel Function, In-Vehicle, General and System stay hidden, its page left whole: the
@@ -3645,7 +3710,7 @@ static const unsigned char sysset_order[] = {
     10 /* Controls */,
     4 /* Power */,
     11 /* Date and time */,
-    0 /* Language */,
+    0 /* Language, hidden */,
     9 /* App Store */,
     12 /* Update */,
     13 /* Reset */,
@@ -3746,6 +3811,7 @@ int ringnav_audioset(void *win, void *ctx) {
         st.root_label = list_row(view, ICON_FOLDERJUMP, root_click, 0);
         root_text(name);
         pod_rows(win, "scroll_view_playset", POD_FOLDERCOVER, 1, cover_icons + 1);
+        pod_rows(win, "scroll_view_playset", POD_ALBUM_GRID, 1, icons); /* under Artists */
         reorder(view, library_order, sizeof library_order);
         return result;
     }
@@ -4105,6 +4171,7 @@ static void dark_title(void *t) {
     int px = theme()->font_px[ROLE_BAR];
     const char *face = theme_face(s, (int)wide_len(s), &px);
     slider_label(t, 0, dark_title_y(), 375, 25, px, face ? face : "default");
+    font_weight_mark(t, !face); /* theme_font's rule: only stock's face stands in for bold */
 }
 /* w at x, y on the screen, unless it's there. */
 void bar_place(void *w, int x, int y, int ww, int h) {
@@ -4145,23 +4212,31 @@ static void bar_dark_sync(void *bar) {
     /* this paint may have drawn the bar already, and an invalidate mid-paint is lost */
     if (!st.bar_timer) st.bar_timer = timer_add(bar_repaint, (void *)0, 0);
 }
+/* Charging, as the bar says it: stock's icon is bar_charge whenever a cable is in, the charge
+ * enable held off or not (usb_charge.c's guard, Charge Limit), so a held one is not charging. */
+static int bar_charging(void) {
+    const char *icon = st.bar_icon ? widget_get_prop_str(st.bar_icon, "image", "") : "";
+    return icon && !tk_strcmp(icon, "bar_charge") && !usb_charge_held();
+}
 /* The battery view_battery shows: the level from label_battery's "88%" (stock zeroes
  * progress_battery while charging), then under Classic full on power (get_battery_capacity's
  * status 2 and stock's cable flag, memory both, as stock shows the plain icon then), charging
- * (bar_charge) and low (bar_lowcharge), as stock picks the icon. Reads stock's widgets, no I/O. */
+ * (bar_charging) and low (bar_lowcharge, or under 15% on a cable that charges nothing), as stock
+ * picks the icon. Reads stock's widgets, no I/O. */
 static unsigned battery_now(int classic_light) {
     const char *icon = widget_get_prop_str(st.bar_icon, "image", "");
-    int level = 0;
 #if M1PLUS /* V2.1's bar has a progress bar, not a "88%" label: the level it shows is the kernel's, as power_capacity follows the charging animation */
-    level = ringnav_battery_level();
+    int level = ringnav_battery_level(), charging = bar_charging();
 #else
     const unsigned *t = widget_get_text(st.bar_pct);
+    int level = 0, charging = bar_charging();
     while (t && *t >= '0' && *t <= '9') level = level * 10 + (int)(*t++ - '0');
 #endif
+    int held = !charging && icon && !tk_strcmp(icon, "bar_charge");
     return (unsigned)(level > 100 ? 100 : level) << 3 |
            (unsigned)(classic_light && I(g_power_chargestate, 0) == 2 && g_usbdet_value) << 2 |
-           (unsigned)(icon && !tk_strcmp(icon, "bar_charge")) << 1 |
-           (unsigned)(icon && !tk_strcmp(icon, STATUS_LOWCHARGE));
+           (unsigned)charging << 1 |
+           (unsigned)((icon && !tk_strcmp(icon, STATUS_LOWCHARGE)) || (held && level < 15));
 }
 static void bar_sync(void *bar) {
     bar_dark_sync(bar);
@@ -4205,9 +4280,12 @@ static void bar_sync(void *bar) {
         inside = classic_light ? body : BATT_INSIDE_W;
     int mode = st.battery;
     if (mode) {
-        int reach = mode == 1   ? BATT_PCT_W
+        /* the widest the face in use draws it: Classic's 100% is 37 px, which fits beside
+         * Bluetooth, Wi-Fi and the play state where BATT_PCT_W, the stand-in, did not */
+        int pct = pct_width(100);
+        int reach = mode == 1   ? pct
                     : mode == 3 ? inside + BATT_NUB_W
-                                : body + BATT_NUB_W + BATT_GAP + BATT_PCT_W;
+                                : body + BATT_NUB_W + BATT_GAP + pct;
         if (widget_get_visible(st.bar_wifi)) reach += I(st.bar_wifi, W_W) + STATUS_GAP;
 #if M1PLUS /* the play state is in this group on the M1 (ipod-ui 4.2) */
         if (st.bar_state && widget_get_visible(st.bar_state)) reach += I(st.bar_state, W_W) + STATUS_GAP;
@@ -4219,8 +4297,10 @@ static void bar_sync(void *bar) {
         /* Classic: the play state shares the group */
         if (classic_row && st.bar_state && widget_get_visible(st.bar_state))
             reach += I(st.bar_state, W_W) + STATUS_GAP;
-        /* Classic's Percent Inside is the icon's own width: the icon would win no room */
-        if (reach > BATT_ROOM && !(classic_light && mode == 3)) mode = 0;
+        /* Classic's Percent Inside is the icon's own width: the icon would win no room, and
+         * Icon + Percent with none becomes it, which keeps the number */
+        if (reach > BATT_ROOM && !(classic_light && mode == 3))
+            mode = classic_light && mode == 2 ? 3 : 0;
     }
     widget_set_visible(st.bar_icon, 0, 0);
     widget_set_visible(st.bar_pct, 0, 0);
@@ -4390,6 +4470,8 @@ static void paint_battery(void *w, void *canvas) {
         st.pct_digit = (int)(canvas_measure_text(canvas, &c, 1) + 0.5f);
         c = '%';
         st.pct_sign = (int)(canvas_measure_text(canvas, &c, 1) + 0.5f);
+        /* bar_sync fitted the mode to BATT_PCT_W: again, with these */
+        if (!st.bar_timer) st.bar_timer = timer_add(bar_repaint, (void *)0, 0);
     }
     if (st.batt_mode == 1) {
         rect_t r = { 0, 0, I(w, W_W), I(w, W_H) };
@@ -4555,8 +4637,12 @@ int theme_font(void *w, int role, int was) {
                                                 "style:disable:font_size" };
     const theme_t *T = theme();
     int face = w ? T->font[role] : FONT_DEFAULT, px = T->font_px[role], row = was == FONT_ROW;
+    int wanted_bold = face != FONT_DEFAULT;
     if (row) {
-        if (!face && !px) return 0;
+        if (!face && !px) {
+            font_weight_mark(w, 0);
+            return 0;
+        }
         was = widget_get_prop_int(w, "_font", -1);
     }
     const unsigned *text = face ? widget_get_text(w) : (void *)0, none[1] = { 0 };
@@ -4564,6 +4650,9 @@ int theme_font(void *w, int role, int was) {
     int fell = face == FONT_CLASSIC_LIGHT && !face_has(FONT_CLASSIC_LIGHT, text, -1);
     if (fell) face = FONT_BOLD, px = fallback_px(px); /* Cyrillic: still bold */
     if (face == FONT_BOLD && !face_has(FONT_BOLD, text, -1)) face = FONT_DEFAULT; /* CJK */
+    /* Keep weight separately from face/size: a cached answer or a reused row can change its
+     * bold intent even when its fallback face and size stay the same. */
+    font_weight_mark(w, wanted_bold && face == FONT_DEFAULT);
     int answer = face | px << 2, kept = row ? answer | role << 16 : answer;
     if (!w || kept == was) return answer;
     for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
@@ -4807,7 +4896,8 @@ static void lyric_poll(void) {
     if (st.np_full && !page) np_full(0); /* full-screen lyrics end off their page */
     int touch = lrc && window_manager_get_top_window(wm) == st.np_win && pointer_down();
     int shown = page && lyrics_shown(),
-        on = shown && widget_count_children(lrc) && mclGetLyricSize() > 0;
+        /* not during a scrub: its ticks are np_key's, the lyrics' again once it ends */
+        on = shown && !st.scrub && widget_count_children(lrc) && mclGetLyricSize() > 0;
     if (touch && !st.lyric_touch) {
         st.lyric_touch = page ? 1 : 2;
         st.lyric_drag_y = page ? I(lrc, SCROLL_Y) : 0;
@@ -4888,10 +4978,11 @@ static void lyric_poll(void) {
 }
 
 /* A tick on the lyrics page while the track has lyrics, which comes only before lyric_poll takes
- * the wheel raw, glides them to the next or previous row's top, ahead of scrub and the volume. */
+ * the wheel raw, glides them to the next or previous row's top, ahead of the volume; never during
+ * a scrub, whose ticks move its target. */
 static int np_lyrics(unsigned key) {
     void *lrc = st.np_lrc;
-    if (!st.np_slide || !lrc || widget_get_prop_int(st.np_slide, "value", 0) != 1 ||
+    if (st.scrub || !st.np_slide || !lrc || widget_get_prop_int(st.np_slide, "value", 0) != 1 ||
         !widget_count_children(lrc) || mclGetLyricSize() <= 0)
         return 0;
     lyric_hold();
@@ -5632,11 +5723,9 @@ void final_text(void *canvas, const char *face, const unsigned *s, const void *r
 }
 /* A key for paint_dark_bar: a battery label's "88%", charging as the status bar's icon says. */
 unsigned dark_bar_key(const unsigned *t) {
-    const char *icon = st.bar_icon ? widget_get_prop_str(st.bar_icon, "image", "") : "";
     unsigned level = 0;
     while (t && *t >= '0' && *t <= '9') level = level * 10 + (*t++ - '0');
-    return (level > 100 ? 100 : level) << 3 | (unsigned)(icon && !tk_strcmp(icon, "bar_charge"))
-                                                  << 1;
+    return (level > 100 ? 100 : level) << 3 | (unsigned)bar_charging() << 1;
 }
 /* The dark bar's rows and its line, the last of h rows from y: the scheme's dark half in either
  * half, over the bar's own line, with no second one; a flat Status Bar's plain black. Final
@@ -6832,7 +6921,8 @@ static void setting_text(int i) {
         if (i == 3)
             tk_snprintf(text, sizeof text, "Theme: %s", theme()->name);
         else if (i == 4)
-            tk_snprintf(text, sizeof text, "Shortcut: %s", ipod_home_shortcut());
+            tk_snprintf(text, sizeof text, "Shortcut: %s",
+                        shortcut() == SHORTCUT_NONE ? "None" : ipod_home_shortcut());
         else {
             const theme_key_t *K = &theme_keys[i - SETTING_OWN];
             if (theme()->set_text) { /* the label and the value's name, unsplit */
@@ -6902,11 +6992,13 @@ static int setting_click(void *ctx, void *event) {
     int *value = option_slot(T, i), was = *value;
     const char *key = option_key(T, i);
     /* Rockbox, Favorites, Shuffle, Rated Albums, Playlists, Artists, Albums, Games, Podcasts,
-     * Audiobooks, Groovebox (skipped unless the card has it; Rockbox is always offered) */
+     * Audiobooks, Groovebox (skipped unless the card has it; Rockbox is always offered), None */
 #if M1PLUS /* Favorites, Shuffle, Rated Albums, Artists, Albums: the rest aren't the M1's (shortcut()) */
-    static const int shortcut_next[] = { 3, 2, 3, 5, 1, 4, 3, 3, 3, 3, 3 }; /* as 1.6.4: Rated Albums wraps to Artists */
+    static const int shortcut_next[] = { 3, 2, 3, 5, 1, 4, 3, 3, 3, 3, 3, 3 }; /* as 1.6.4: Rated Albums wraps to Artists */
 #else
-    static const int shortcut_next[] = { 3, 2, 6, 5, 7, 4, 8, 1, 9, SHORTCUT_GROOVEBOX, 0 };
+    static const int shortcut_next[] = {
+        3, 2, 6, 5, 7, 4, 8, 1, 9, SHORTCUT_GROOVEBOX, SHORTCUT_NONE, 0
+    };
 #endif
     _Static_assert(sizeof shortcut_next / sizeof *shortcut_next == SETTING_N_SHORTCUT,
                    "one per shortcut");
@@ -7176,7 +7268,7 @@ static void setting_row(void *view, int i) {
  * opening its slider page, crossfade.c) join them, then Appearance and Coverflow, each opening
  * stock's page again (display_open) with its stock rows dropped and its own instead: Theme, Light
  * Mode, Accent, Corners, Home, Shortcut, Battery, Time in Title, Centred Now Playing; Artist View,
- * Coverflow Sort and Refresh Coverflow. Controls is System settings' row (ringnav_systemset) on the
+ * Sort and Refresh Cover Flow. Controls is System settings' row (ringnav_systemset) on the
  * same page: the wheel, the buttons and what the buttons do. The value rows show it in the label
  * and have no chevron, since they change in place. ponytail: stock's page opened over itself; its
  * own rows' state is never touched on a sub-page. */
@@ -7188,7 +7280,8 @@ int ringnav_display(void *win, void *ctx) {
                                             "system_update", "playset_covermode" };
     static const char *const hold_icon[] = { "playset_folderjump" },
                              *const tone_icon[] = { "system_keytone" },
-                             *const lock_icon[] = { "system_keylock" };
+                             *const lock_icon[] = { "system_keylock" },
+                             *const home_icons[] = { "system_display", "system_display" };
     static const unsigned char main_order[] = { 0, 1, 3, 4, 2, 5, 6 };
     int sub = display_sub, result = stock_display_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_DISPLAY, 1) : (void *)0;
@@ -7223,6 +7316,7 @@ int ringnav_display(void *win, void *ctx) {
         pod_rows(win, VIEW_DISPLAY, POD_CF_SORT, 2, cf_icons + 1);
         pod_rows(win, VIEW_DISPLAY, POD_BIG_LIB, 1, cf_icons + 3);
         pod_rows(win, VIEW_DISPLAY, POD_SCAN_DURATIONS, 1, cf_icons + 3);
+        pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons + 3);
         return result;
     }
     if (sub == DISPLAY_APPEARANCE) {
@@ -7230,6 +7324,7 @@ int ringnav_display(void *win, void *ctx) {
         const theme_t *T = theme();
         setting_row(view, SETTING_THEME);
         for (int k = 0; k < T->n_opts; ++k) setting_row(view, T->opts[k].setting);
+        pod_rows(win, "scroll_view_display", POD_HIDE_STREAM, 2, home_icons);
         return result;
     }
     wheel_row(list_row_into(view, "system_display", xfade_open, (void *)1));
@@ -7304,6 +7399,9 @@ int ringnav_systemset(void *win, void *ctx) {
             widget_set_tr_text(list_row_into(view, moved[i][0], to_page, (void *)moved[i][1]),
                                moved[i][0]);
         for (unsigned i = 5; i <= 8; ++i) widget_set_visible(widget_get_child(view, i), 0, 0);
+        /* Language: Q2 Pod's pages and labels are English only, so stock's other languages read
+         * half-blank; hidden until they are translated (docs/internals.md, English). */
+        widget_set_visible(widget_get_child(view, 0), 0, 0);
     }
     reorder(view, sysset_order, sizeof sysset_order);
     return result;
@@ -7911,12 +8009,14 @@ int ipod_list_layout(void *layout, void *view) {
 
 /* Replaces home_page_init's boot resume, navigator_to_with_context("playing_page", ctx) with ctx
  * {queue, index, class, mode}. Car mode (mode 2, plays) keeps that call; otherwise this is the
- * paused start playing_page_init would make, without the page. */
+ * paused start playing_page_init would make, without the page. Headphones Required no longer skips
+ * the resume (ipod.py nops stock's test): a paused queue plays nothing, and car mode's start is
+ * asked here, as the page would (it would refuse and restore nothing), and comes back paused. */
 void ringnav_boot(const char *page, const int *ctx) {
-    if (ctx[3] == 2)
+    if (ctx[3] == 2 && !check_forbid_play_no_headset(0))
         navigator_to_with_context(page, ctx);
     else if (ctx[2] != 0xff)
-        player_start((void *)ctx[0], ctx[1], ctx[2], ctx[3]);
+        player_start((void *)ctx[0], ctx[1], ctx[2], 3);
 }
 
 /* Called by stock long Return and short Return on Home, after their gates.
@@ -8573,19 +8673,27 @@ void *rec_find(void *songs, const unsigned *slot, unsigned mask, void *r) {
 /* My Fav's, Frequent's and Recent's rows are stock's copies of the songs as added or played, some
  * with an empty title though the library has the tag (a song played from Folder): an empty one
  * takes the library's, by path, so it reads as every other list's instead of falling back to its
- * file name and track number.
- * ponytail: the library is staged and indexed once per list load (O(library)) when any row is
- * untitled; keep an index across loads if that shows. */
+ * file name and track number. Only the untitled rows' songs are read (songs_by_path).
+ * ponytail: still a table scan (O(library)) per list load when any row is untitled; keep the titles
+ * across loads if that shows. */
+static int untitled(void *r) {
+    const char *title = P(r, REC_TITLE);
+    return I(r, REC_TYPE) == 8 && !(title && *title) && P(r, REC_PATH);
+}
 static void fav_titles(void *list, int n) {
-    void *songs = 0;
-    unsigned mask = 0, *slot = 0;
-    for (int i = 0; i < n; ++i) {
+    const char **paths = calloc((unsigned)n, sizeof *paths);
+    unsigned k = 0, mask = 0, *slot = 0;
+    for (int i = 0; paths && i < n; ++i) {
+        void *r = deque_at(list, (unsigned)i);
+        if (untitled(r)) paths[k++] = P(r, REC_PATH);
+    }
+    void *songs = k ? songs_by_path(paths, k) : 0;
+    free(paths);
+    if (songs) slot = rec_index(songs, &mask);
+    for (int i = 0; slot && i < n; ++i) {
         void *r = deque_at(list, (unsigned)i), *s;
         char **title = (char **)((char *)r + REC_TITLE), *t;
-        if (I(r, REC_TYPE) != 8 || (*title && **title) || !P(r, REC_PATH)) continue;
-        int k;
-        if (!songs && (songs = staged(songs_unsorted, 0, &k))) slot = rec_index(songs, &mask);
-        if (!slot || !(s = rec_find(songs, slot, mask, r))) continue;
+        if (!untitled(r) || !(s = rec_find(songs, slot, mask, r))) continue;
         const char *lib = P(s, REC_TITLE);
         if (lib && *lib && (t = strdup(lib))) free(*title), *title = t;
     }
@@ -8970,7 +9078,7 @@ static void sc_text(int i) {
     widget_set_text_utf8(widget_get_child(st.sc_row[i], 0),
                          i < 2            ? s
                          : shelf_erase(0) ? "Erasing…"
-                         : st.sc_armed    ? "Press again to erase the login and cache"
+                         : st.sc_armed    ? "Press again to erase login and cache"
                                           : "Erase Spotify Data");
 }
 
@@ -9049,6 +9157,7 @@ static int sc_click(void *ctx, void *event) {
         spot_stop();
         radio_stop();
         addon_stop();
+        tidal_all_stop();
         if (type != 1 && (type & 0xf000) != 0xf000 && mclGetPlayStatus() != 1) player_stop();
         toast("Streaming stopped");
         return 0;
@@ -9262,9 +9371,10 @@ int ringnav_folder_click(void *ctx, void *event) {
 
 /* usbmode_page_init, as a cable to a computer opens USB mode, before stock unmounts the card for
  * USB storage: the card apps, which write to it (downloads, uploads), end first, so nothing of
- * theirs keeps it busy (they run from /tmp: addon.c), as do Download Album Lyrics' job, playlist
- * art's worker and the song durations' (durations.c). */
+ * theirs keeps it busy (they run from /tmp: addon.c), as do Tidal's downloads (tidal.c), Download
+ * Album Lyrics' job, playlist art's worker and the song durations' (durations.c). */
 int ringnav_usbmode(void *a, void *b, void *c, void *d) {
+    tidal_card_away();
     addon_card_away();
     album_lyrics_stop();
     playlist_art_stop();
@@ -9382,9 +9492,9 @@ static void qm_goto(void *r, int album) {
 /* Deferred so the dialog is never closed under its own click dispatch. */
 static int qm_open(const void *unused);
 
-/* New Playlist (edit 0) and Edit Playlists… run once the dialog is destroyed, so the Playlists page
- * is on top however its close animates (playlists.c's click acts on the top page only), and from
- * the pass after, so the covers never close inside the dialog's destroy. */
+/* New Playlist (edit 0) and Select Playlists… run once the dialog is destroyed, so the Playlists
+ * page is on top however its close animates (playlists.c's click acts on the top page only), and
+ * from the pass after, so the covers never close inside the dialog's destroy. */
 static int qm_edit_run(const void *info) {
     playlists_edit((int)(long)P(info, TIMER_CTX));
     return 0;
@@ -9723,7 +9833,7 @@ static int qm_open(const void *unused) {
         if (np_more()) acts[n++] = QA_MORE; /* last: Now Playing's own menu */
     }
     if (st.qm_kind == QM_PLAYLIST) acts[n++] = QA_MORE; /* its dots' page */
-    /* the list's own rows, which its covers hide: Edit Playlists… is Classic's select mode; a
+    /* the list's own rows, which its covers hide: Select Playlists… is Classic's select mode; a
      * toolbar's page edits from its toolbar */
     if (st.qm_kind == QM_PLAYLIST && coverflow_playlist(page)) {
         acts[n++] = QA_NEW_PLAYLIST;
@@ -9749,7 +9859,7 @@ static int qm_open(const void *unused) {
                                         "Chapters",
                                         "More…",
                                         "New Playlist",
-                                        "Edit Playlists…" };
+                                        "Select Playlists…" };
     char rated[32];
     /* stock sortselect row styles */
     int painted = dialogs_painted(), pitch = painted ? theme()->page_row : QM_ROW;
@@ -9922,23 +10032,10 @@ static int qm_hold(void) {
 }
 
 /* Quick Settings' wheel: 0 its brightness slider, 1 stock's volume (Q2POD QSVOLUME). A held
- * Play/Pause there switches it (ringnav_keylong) and says so in a band for QS_HINT_MS, not a toast:
- * its msginfo_dialog would cover the pull-down, taking the wheel and Centre for 2 s. The band sits
- * between the second row's first label line and the slider. */
-#define QS_HINT "ringnav_qs_hint"
-#define QS_HINT_MS 1500
-static int quick_hint_end(const void *info) {
-    widget_set_visible(P(info, TIMER_CTX), 0, 0);
-    return 7; /* RET_REMOVE */
-}
-static void quick_hint(void *top, int volume) {
-    void *old = widget_lookup(top, QS_HINT, 1);
-    if (old) widget_destroy(old); /* its timer goes with it: a second hold gets its whole time */
-    void *band = band_create(top, QS_HINT, 226, 28);
-    if (!band) return;
-    widget_set_text_utf8(band, volume ? "Wheel: Volume" : "Wheel: Brightness");
-    widget_add_timer(band, quick_hint_end, QS_HINT_MS);
-}
+ * Play/Pause there switches it (ringnav_keylong) and says so in the theme's own toast, over the
+ * pull-down as stock's own messages are.
+ * ponytail: the toast is modal, so it takes the wheel and Centre for its 2 s; a floating band kept
+ * them live (until 1.8.2) but had no theme's look. */
 static int quick_volume(void) {
 #if M1PLUS /* the knob stays volume in Quick Settings (the user's choice, 2026-11-11): brightness is touch-only */
     return 1;
@@ -9946,15 +10043,15 @@ static int quick_volume(void) {
     if (!st.qs_wheel) st.qs_wheel = 1 + config_value("Q2POD", "QSVOLUME", 2, 0);
     return st.qs_wheel - 1;
 }
-static int quick_wheel_toggle(void *top) {
+/* The words for ringnav_keylong's toast; 0 when the hold is not Quick Settings'. */
+static const char *quick_wheel_toggle(void *top) {
     if (M1PLUS) return 0; /* no wheel to switch (quick_volume): the hold is stock's */
     if (!usable() || !top || tk_strcmp(widget_get_prop_str(top, "name", ""), QUICK_NAME))
         return 0;
     int volume = !quick_volume();
     st.qs_wheel = 1 + volume;
     write_int_config(volume, "Q2POD", "QSVOLUME");
-    quick_hint(top, volume);
-    return 1;
+    return volume ? "Wheel: Volume" : "Wheel: Brightness";
 }
 /* The window manager's pointer stays "pressed" when a touch's release never reaches it: every tick
  * and Centre press on a list is then dropped (ringnav's gate) and the selection stays hidden until
@@ -10064,8 +10161,8 @@ int ringnav_keylong(void *ctx, void *event) {
     if (!event || I(event, EVENT_KEY) != KEY_PLAY) return stock_keylong_trampoline(ctx, event);
     void *top = window_manager_get_top_window(window_manager());
     const char *fav = radio_hold(top);
-    int taken = fav || quick_wheel_toggle(top) || spot_hold(top) || addon_hold(top) ||
-                un_hold(top) || home_cf_hold(top);
+    if (!fav) fav = quick_wheel_toggle(top);
+    int taken = fav || spot_hold(top) || addon_hold(top) || un_hold(top) || home_cf_hold(top);
     if (!taken && qm_hold()) return STOP;
     /* Stock has no Play/Pause hold, so its release would play or pause: Classic's does nothing. */
     if (taken || (usable() && classic_pages())) {
@@ -10584,6 +10681,7 @@ int ringnav_sleep(void *loop) {
     video_poll();
     spot_poll();
     radio_poll();
+    tidal_poll();
     addon_poll();
     airplay_poll();
     playback_poll();
@@ -11709,9 +11807,13 @@ int ringnav(void *ctx, void *event) {
     else if (key == KEY_CENTER || st.scrub)
         return np_key(st.np_win, key);
 #endif
+    /* A keyboard (T9's, every text box's) on top takes Centre as a listed page does: a single press
+     * does nothing, a double turns the screen off; stock turned it off on each one (#365). Its
+     * wheel stays stock's volume. */
+    int kb = key == KEY_CENTER && top && !tk_strcmp(widget_get_type(top), "keyboard");
     if (!allowed_top(top) && !usb_prompt()) {
         drop_input();
-        return result;
+        if (!kb) return result;
     }
     /* A double Centre turns the screen off on every listed page, also where the page takes Centre
      * itself (the Books reader's caption), has no row selected or is still sliding in. A list's
@@ -11732,6 +11834,7 @@ int ringnav(void *ctx, void *event) {
         st.dc_top = top;
         st.dc_at = now;
     }
+    if (kb) return STOP;
     int dir = key == KEY_NEXT ? 1 : key == KEY_PREV ? -1 : 0;
     if (window_manager_is_animating(wm) || pointer_down()) {
         drop_input();

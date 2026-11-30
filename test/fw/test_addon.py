@@ -483,6 +483,7 @@ def test_quit_gives_up_after_its_wait(fw):
 
 
 @pytest.mark.parametrize('folder', [b'foo', b'.', b'..', b'.a;b', b".a'b", b'.' + b'a' * 16, b'', None])
+@pytest.mark.hostile('addon.c:addon_quit')
 def test_quit_never_builds_a_command_from_a_bad_folder(fw, folder):
     world = World(fw)
     fw.fn('addon_quit', None, C.c_char_p)(folder)
@@ -4996,6 +4997,18 @@ def test_a_stop_between_songs_isnt_told_and_a_real_stop_is_told_once(fw, mcl):
         n.step()
     assert len(n.writes()) == writes
     n.step(status=PLAYING, sec=0)  # played again
+    assert n.now() == b'4\t1\tplaying\t0\t200\n'
+
+
+# A load or a seek: the player has no place yet (-1); and a state outside 1-3, which stock never sets, must not index `names[]`.
+@pytest.mark.parametrize('status, sec', [(PLAYING, -1), (PAUSED, -1), (0, 30)])
+def test_a_pass_with_no_place_or_state_to_tell_writes_nothing_and_a_later_one_tells(fw, mcl, status, sec):
+    n = Now(fw, mcl)
+    n.start()
+    n.step()
+    n.step(status=status, sec=sec, pos=1)
+    assert n.now() == b'4\t0\tplaying\t0\t200\n' and len(n.writes()) == 1
+    n.step(status=PLAYING, sec=0)
     assert n.now() == b'4\t1\tplaying\t0\t200\n'
 
 

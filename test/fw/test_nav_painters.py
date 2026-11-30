@@ -1508,13 +1508,27 @@ def test_light_modes_chevron_on_a_coloured_bar_is_white(fw, st, layout, light):
     if not light:
         assert not canvas.icons and not canvas.boxes
         return
-    # the glyph's middle half cleared in the bar's tone, then the white glyph, on the image's middle
+    # the glyph's middle half each way cleared in the bar's tone (a row's text runs under the image's left columns),
+    # then the white glyph, on the image's middle
     (box, color, _), = canvas.boxes
     mx, my = middle(box)
-    assert box[2:] == (art[0], art[1] // 2) and mx == MIDDLE[0] and abs(my - MIDDLE[1]) <= 1
+    assert box[2:] == (art[0] // 2, art[1] // 2) and abs(mx - MIDDLE[0]) <= 1 and abs(my - MIDDLE[1]) <= 1
     tone = Scheme(fw, layout).tones[0]
     assert not neutral(tone) and color == rgba(tone)  # a coloured bar's own tone
     assert canvas.icons == [(art, MIDDLE[0] // 2, MIDDLE[1] // 2)]
+
+
+@pytest.mark.parametrize('marked', [1, 0])
+def test_a_bold_marked_label_paints_its_text_again_one_pixel_right(fw, marked):
+    """font_weight.c, through the border hook: stock's self painter once more, 1 px right and back."""
+    ui = Ui(fw)
+    label = ui.add('label', ui.window('songs_page'), (0, 0, 200, 30), _q2_bold_fallback=marked)
+    ui.set_text(label, '专辑')
+    log: list = []
+    fw.mock('canvas_translate', lambda c, x, y, *_: log.append(('translate', i32(x), i32(y))))
+    fw.mock('widget_vtable_on_paint_self', lambda w, c, *_: log.append(('self', w)))
+    fw.fn('ringnav_paint', C.c_int, C.c_void_p, C.c_void_p)(label.addr, Canvas(fw).addr)
+    assert log == ([('translate', 1, 0), ('self', label.addr), ('translate', -1, 0)] if marked else [])
 
 
 # ringnav_paint's own work around the painters.
@@ -1646,14 +1660,15 @@ def test_power_adds_standby_charge_and_in_vehicle_rows_after_stocks(fw):
     fw.mock('stock_power_trampoline', build)
     assert fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None) == 3
     stock, ours = view.children[:2], view.children[2:]
-    assert [s.name for s in stock] == ['s0', 's1'] and len(ours) == 5
+    assert [s.name for s in stock] == ['s0', 's1'] and len(ours) == 6
     icons = [next(c.props['image'] for c in r.walk() if c.kind == 'image') for r in ours]
-    # Standby, Charge, Smart Wi-Fi, In-Vehicle, Battery History
-    assert icons == ['system_powermanager', 'usb_chargeswitch', 'wifiset_wifi', 'system_carmode', 'system_powermanager']
+    # Standby, Charge, USB DAC Charging, Smart Wi-Fi, In-Vehicle, Battery History
+    assert icons == ['system_powermanager', 'usb_chargeswitch', 'usb_chargeswitch', 'wifiset_wifi', 'system_carmode',
+                     'system_powermanager']
     standby, charge, *_, history = (ui.text(label_of(r)) for r in ours)
     assert standby.endswith('Off') and f'{O["CHARGE_STOP"]}%' in charge  # Standby off; where Charge stops
     assert history == 'Battery History' and 'list_into' in [c.props.get('image') for c in ours[-1].walk()]  # opens a page
-    assert [switch(r) for r in ours] == [None, 'switch_off', 'switch_off', 'switch_off', None]
+    assert [switch(r) for r in ours] == [None, 'switch_off', 'switch_off', 'switch_off', 'switch_off', None]
     for r in ours:  # stock's settings row: its button, the title clear of the icon, both the row's height
         button, label = r.children[0], label_of(r)
         icon = next(c for c in r.walk() if c.kind == 'image')
@@ -1662,6 +1677,30 @@ def test_power_adds_standby_charge_and_in_vehicle_rows_after_stocks(fw):
         assert icon.box[3] == label.box[3] == button.box[3]
     tr = [C.string_at(c[1][1]) for c in fw.calls('widget_set_tr_text')]
     assert tr == [b'system_carmode']  # stock's row, stock's translation
+
+
+def test_system_update_adds_remind_daily_under_network_update_on_by_default(fw):
+    ui, win, view, settings, build = settings_page(fw, MINIMAL, 'fwupdate_page', 'scroll_view_fwupdate', 2)
+
+    def stock(*_):
+        build()
+        for item in view.children:
+            ui.add('hscroll_label', item.children[0], (0, 0, 200, 70), 'label')
+        return 3
+    fw.mock('stock_fwupdate_trampoline', stock)
+    assert fw.fn('ringnav_fwupdate', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None) == 3
+    assert len(view.children) == 3
+    remind = view.children[2]
+    assert ui.text(label_of(remind)) == 'Update Notifications: On' and switch(remind) is None  # a missing key reads On
+    click(ui, remind)
+    assert ui.text(label_of(remind)) == 'Update Notifications: Off' and settings.written == [('REMINDDAILY', 0)]
+    click(ui, remind)
+    assert ui.text(label_of(remind)) == 'Update Notifications: On' and settings.written[-1] == ('REMINDDAILY', 1)
+
+
+def test_remind_daily_off_in_config_reads_off(fw):
+    fw.mock('toolsReadConfig', lambda p, s, key, out, d, *_: C.memmove(out, b'0\0', 2) if C.string_at(key) == b'REMINDDAILY' else 0)
+    assert fw.fn('ringnav_remind_daily', C.c_int)() == 0
 
 
 def test_standby_limit_cycles_its_four_choices_and_saves_each(fw):
@@ -1689,11 +1728,63 @@ def test_charge_limit_switches_and_takes_effect_on_the_next_pass(fw, st):
     assert switch(charge) == 'switch_off' and settings.written[-1] == ('CHARGELIMIT', 0)
 
 
+def dac_power(fw, **charging):
+    """The Power page over usb_charge.c's guard, its settings loaded (test_usb_charge.Charging); its USB DAC
+    Charging row."""
+    from test_usb_charge import Charging
+    ui, win, view, settings, build = settings_page(fw, MINIMAL, 'powermanager_page', 'scroll_view_powermanager')
+    q = Charging(fw, **charging)
+    q.config()
+    fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
+    dac = view.children[2]
+    assert ui.text(label_of(dac)) == 'USB DAC Charging'
+    return ui, win, dac, q
+
+
+def test_usb_dac_charging_is_the_dac_screens_choice_and_drives_the_pin_at_once(fw):
+    ui, win, dac, q = dac_power(fw, pref=1, cable=1)  # Audio and DAC, a cable in
+    assert switch(dac) == 'switch_on' and q.gpio == 0
+    click(ui, dac)
+    assert q.flag.value == 0 and q.saved == [('PLAYSET', 'USBDAC_CHARGE', 0)] and switch(dac) == 'switch_off'
+    assert q.gpio == 1  # inhibited now, not at the next poll
+    click(ui, dac)
+    assert q.flag.value == 1 and q.saved[-1] == ('PLAYSET', 'USBDAC_CHARGE', 1) and switch(dac) == 'switch_on'
+    assert q.gpio == 0
+
+
+def test_usb_dac_charging_on_charges_after_the_dac_screens_off_and_off_leaves_usb_storage_charging(fw):
+    ui, win, dac, q = dac_power(fw, pref=0, cable=1)
+    q.charge(0)  # the DAC screen's switch turned Off: stock's switch_charge_enable(0)
+    click(ui, dac)
+    assert q.gpio == 0
+    q.usbmode.value = 0  # USB Storage: Off is for Audio and DAC only
+    click(ui, dac)
+    assert q.flag.value == 0 and q.gpio == 0
+
+
+def test_the_dac_screens_switch_shows_in_the_row_when_power_is_back(fw):
+    ui, win, dac, q = dac_power(fw, pref=1)
+    q.flag.value = 0  # the DAC screen's switch, over this page
+    ui.fire(win, O['EVT_WINDOW_FOREGROUND'])
+    assert switch(dac) == 'switch_off'
+
+
+def test_charge_limits_hold_wins_over_usb_dac_charging_on(fw, st):
+    ui, win, dac, q = dac_power(fw, pref=0, cable=1)
+    st('charge_held').value = 1
+    q.charge(0)  # charge_poll's hold
+    click(ui, dac)
+    assert q.flag.value == 1 and q.gpio == 1
+    st('charge_held').value = 0
+    q.charge(1)  # its hand-back at CHARGE_RESUME
+    assert q.gpio == 0
+
+
 def test_in_vehicle_mode_is_stocks_byte_and_key(fw):
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'powermanager_page', 'scroll_view_powermanager')
     fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
     g(fw, 'g_carmode_state', 4)
-    standby, charge, smart, car, history = view.children
+    standby, charge, dac, smart, car, history = view.children
     click(ui, car)
     assert (g(fw, 'g_carmode'), g(fw, 'g_carmode_state')) == (1, 0) and settings.written == [('CARMODE', 1)]
     assert switch(car) == 'switch_on'
@@ -1703,7 +1794,7 @@ def test_smart_wifi_switches_and_saves_its_own_key(fw, st):
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'powermanager_page', 'scroll_view_powermanager')
     fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
     car_mode = g(fw, 'g_carmode')
-    standby, charge, smart, car, history = view.children
+    standby, charge, dac, smart, car, history = view.children
     click(ui, smart)
     assert switch(smart) == 'switch_on' and settings.written == [('SMARTWIFI', 1)] and st('smart_wifi').value == 1
     assert switch(charge) == switch(car) == 'switch_off' and g(fw, 'g_carmode') == car_mode  # the other rows as they were
@@ -1714,13 +1805,13 @@ def test_smart_wifi_switches_and_saves_its_own_key(fw, st):
 def test_classic_shows_a_switch_as_its_value(fw, st):
     ui, win, view, settings, build = settings_page(fw, CLASSIC, 'powermanager_page', 'scroll_view_powermanager', CHARGELIMIT=b'1')
     fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
-    standby, charge, smart, car, history = view.children
+    standby, charge, dac, smart, car, history = view.children
     assert value(ui, charge) == 'On' and value(ui, smart) == value(ui, car) == 'Off' and switch(charge) is None
     assert f'{O["CHARGE_STOP"]}%' in ui.text(label_of(charge))
     v = next(c for c in charge.walk() if c.name == '_setting_value')
     title, width = label_of(charge), charge.children[0].box[2]
-    # the value in the trailing column to the row's end, the title ending short of it
-    assert title.box[0] + title.box[2] < v.box[0] and width // 2 < v.box[0] and v.box[0] + v.box[2] >= width
+    # the value in the trailing column to the row's end, the title's box ending where it starts
+    assert title.box[0] + title.box[2] == v.box[0] and width // 2 < v.box[0] and v.box[0] + v.box[2] >= width
     assert ui.text(label_of(standby)).endswith('Off') and value(ui, standby) is None  # not a switch: its text whole
     click(ui, charge)
     assert value(ui, charge) == 'Off' and len([c for c in charge.walk() if c.name == '_setting_value']) == 1
@@ -1843,16 +1934,17 @@ def test_library_and_folders_is_stocks_page_again_with_the_library_rows(fw, st):
     opener = row(ui, view, 'Library & Folders')
     click(ui, opener)
     assert sub['name'] == b'playset/playset_page' and sub['title'] == ui.text(label_of(opener))  # titled as its row
-    ours = sub['rows'][:4]
-    skip, art = sub['rows'][4:]
+    ours = sub['rows'][:5]
+    skip, art = sub['rows'][5:]
     # stock's Folder skip, then Folder Album Cover (a row of stock's Volume and Album Display), last
     assert skip.name == 's12' and icon(art) == 'playset_foldercover' and ui.text(label_of(art)) == 'Folder Album Cover'
     assert C.string_at(fw.calls('widget_set_tr_text')[-1][1][1]) == b'playset_foldercover'  # stock's row, stock's translation
     was = g(fw, 'g_foldercover_flag')
     for r in ours + [art]:
         click(ui, r)
-    # the library's rows, by the setting each saves: Artists, Artist album order, Year order, Folder Root, Folder Album Cover
-    assert [key for key, _ in settings.written] == ['ARTISTTYPE', 'ARTISTAZ', 'YEAROLD', 'FOLDERROOT', 'FOLDERCOVER']
+    # the library's rows, by the setting each saves: Artists, Album View under it, Artist album order, Year order, Folder
+    # Root, Folder Album Cover
+    assert [key for key, _ in settings.written] == ['ARTISTTYPE', 'ALBUMTYPE', 'ARTISTAZ', 'YEAROLD', 'FOLDERROOT', 'FOLDERCOVER']
     assert g(fw, 'g_foldercover_flag') == (not was) and switch(art) == ('switch_off' if was else 'switch_on')
     again = ui.add('scroll_view', ui.window('playset_page'), (0, 26, 375, 294), 'scroll_view_playset')
     playset(fw, ui, again)
@@ -1869,6 +1961,45 @@ def test_artists_toggles_stocks_artist_type(fw):
     click(ui, artists)
     assert fw.var('fw_ctx_artist_type', C.c_int).value == 0 and ui.text(label_of(artists)) == 'Artists: Artist'
     assert settings.written == [('ARTISTTYPE', 0)]
+
+
+POD_ALBUM_GRID = 27  # navigation.h
+
+
+def album_view(fw, grid):
+    """Library & Folders' Album View row alone, stock's Albums mode at grid."""
+    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset')
+    mode = fw.var('fw_ctx_album_modetype', C.c_int)
+    mode.value = grid
+    fw.fn('pod_rows', None, C.c_void_p, C.c_char_p, C.c_int, C.c_int, C.c_void_p)(win.addr, b'scroll_view_playset', POD_ALBUM_GRID, 1, (C.c_char_p * 1)(b'x'))
+    return ui, view.children[0], settings, mode
+
+
+@pytest.mark.parametrize('grid', [0, 1])
+def test_album_view_reads_and_flips_stocks_albums_mode(fw, grid):
+    """Albums' list or grid is stock's album_modetype and PLAYSET ALBUMTYPE; its switch is on the toolbar the themes hide."""
+    ui, row_, settings, mode = album_view(fw, grid)
+    words = ['List', 'Grid']
+    assert ui.text(label_of(row_)) == f'Album View: {words[grid]}'
+    click(ui, row_)
+    assert mode.value == 1 - grid and ui.text(label_of(row_)) == f'Album View: {words[1 - grid]}'
+    assert settings.written == [('ALBUMTYPE', 1 - grid)] and not fw.calls('album_covermode')  # no Albums page open: none to rebuild
+
+
+@pytest.mark.parametrize('acts', [1, 0])
+def test_album_view_runs_stocks_switch_on_an_open_albums_page(fw, acts):
+    """Quick Settings opens the settings over Albums. Stock's own click then flips the mode, saves it and rebuilds that page's
+    table; where it does nothing (no switch in the toolbar: its batch-select state) the row still flips and saves."""
+    ui, row_, settings, mode = album_view(fw, 0)
+    albums = ui.window('album_page', top=False)
+
+    def switch(win, event, *_):
+        mode.value ^= acts
+        return 0
+    fw.mock('album_covermode', switch)
+    click(ui, row_)
+    assert [a[0] for _, a in fw.calls('album_covermode')] == [albums.addr] and mode.value == 1
+    assert ui.text(label_of(row_)) == 'Album View: Grid' and settings.written == ([] if acts else [('ALBUMTYPE', 1)])
 
 
 def pod_rows(fw, win, view_name, first, n):
@@ -1947,7 +2078,7 @@ def test_a_set_text_rows_title_and_value(fw, text, title, val):
     assert (ui.text(label), ui.text(v)) == (title, val)
     (lx, ly, lw, lh), (vx, vy, vw, vh), width = label.box, v.box, button.box[2]
     assert (lx, ly, lh) == (72, 0, 70) and (vy, vh) == (0, 70)  # the title where it was, both the row's height
-    assert lx + lw < vx and width // 2 < vx and vx + vw >= width  # the value trailing to the row's end, clear of the title
+    assert lx + lw == vx and width // 2 < vx and vx + vw >= width  # the value trailing to the row's end, the title's box up to it
     assert [c[1][:2] for c in fw.calls('hscroll_label_set_only_focus')] == [(v.addr, 1)]  # scrolls only focused
     assert [c[1][:2] for c in fw.calls('hscroll_label_set_ellipses')] == [(v.addr, 1)]
 
@@ -2731,6 +2862,17 @@ def test_a_dark_page_takes_the_bars_title_across_in_white_and_hides_the_clock(fw
     assert bar.timers == [C.cast(fw.lib.bar_repaint, C.c_void_p).value]
     C.CFUNCTYPE(C.c_int, C.c_void_p)(bar.timers[0])(None)  # the repaint, after this paint
     assert fw.calls('widget_invalidate_force')[-1][1][0] == bar.bar.addr and st('bar_timer', C.c_uint).value == 0
+
+
+def test_the_dark_bars_latin_title_drops_a_cjk_pages_bold_mark(fw, st):
+    bar = DarkBar(fw, st)
+    title = bar.w['label_title']
+    bar.ui.set_text(title, '专辑')
+    fw.fn('theme_font', C.c_int, C.c_void_p, C.c_int, C.c_int)(title.addr, 2, -2)  # ROLE_BAR, FONT_ROW: the CJK page's
+    assert title.props['_q2_bold_fallback'] == 1
+    bar.to('usbmode_page')
+    fw.fn('bar_title_sync', None, C.c_void_p)(bar.ui.top.addr)
+    assert bar.ui.text(title) == 'Q2 Pod' and title.props['_q2_bold_fallback'] == 0
 
 
 def test_the_dark_bars_marks_take_its_places_and_stay(fw, st):

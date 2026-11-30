@@ -16,7 +16,7 @@
 
 enum { ARTIST_ALBUMS = 1, RATED_ALBUMS, ALBUM_TRACKS, PLAYLISTS }; /* cf.scoped */
 /* after the albums: an artist's All albums (two or more), the rated albums' Sort; none after the
- * library's, whose Sort and Refresh are Display settings' Coverflow Sort and Refresh Coverflow
+ * library's, whose Sort and Refresh are Cover Flow settings' Sort and Refresh Cover Flow
  * (coverflow_sort_step, coverflow_refresh_art), nor after the playlists */
 #define CARDS                                                                                      \
     (cf.scoped == ARTIST_ALBUMS ? deque_size(cf.albums) > 1 : cf.scoped && cf.scoped != PLAYLISTS)
@@ -225,4 +225,8 @@ void ld_take(int s, int i, int a);
 void ld_quit(void);
 void coverflow_halves(void);
 
+/* Optional browsing position. */
+int coverflow_position_enabled(void);
+void coverflow_position_paint(void *w, void *canvas);
+void coverflow_position_reset(void);
 #endif
