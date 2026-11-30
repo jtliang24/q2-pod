@@ -4236,7 +4236,7 @@ static void box_filter(const unsigned char *data, unsigned stride, const unsigne
 /* The M1's Split (docs/m1plus-ipod-ui.md 4.5): the whole cover, still and sharp, at the panel's
  * centre over a backdrop of the same cover filling the panel, blurred and dimmed, which pans as the
  * Q2's cover does. home.tex holds the backdrop: the cover's fill zoomed DRIFT_ZOOM_PCT, box
- * filtered once to a texel each BACK_DIV px (tw x th), mixed BACK_DIM of 256 toward black (Light
+ * filtered once to a texel each BACK_DIV px (aw x ah), mixed BACK_DIM of 256 toward black (Light
  * Mode: toward its paper) and bordered as the Q2's; then the cover at its fit (fw x fh), a texel a
  * pixel. home_render magnifies the backdrop by its cubic B-spline, which is the blur, at no cost a
  * frame. 1 when it pans, -1 when nothing loads, 0 for a 16-bit decode or a cover whose zoomed fill
@@ -4252,33 +4252,33 @@ static int home_tex(const char *url) {
     int cw, ch, fw, fh;
     home_cover(w, h, &cw, &ch);
     home_fit(w, h, &fw, &fh);
-    int zw = cw * DRIFT_ZOOM_PCT / 100, zh = ch * DRIFT_ZOOM_PCT / 100, tw = zw / BACK_DIV,
-        th = zh / BACK_DIV;
+    int zw = cw * DRIFT_ZOOM_PCT / 100, zh = ch * DRIFT_ZOOM_PCT / 100, aw = zw / BACK_DIV,
+        ah = zh / BACK_DIV;
     const unsigned char *data = 0;
     if (!home.frame) home.frame = opaque_frame(HOME_PW, HOME_PH, 1);
     if (home.frame && format < 4 && w && h && w <= 8192 && h <= 8192 && zw <= DRIFT_TEXELS / zh) {
         free(home.tex);
-        home.tex = calloc((unsigned)(th + 3) * (unsigned)(tw + 3) + (unsigned)fw * (unsigned)fh, 4);
+        home.tex = calloc((unsigned)(ah + 3) * (unsigned)(aw + 3) + (unsigned)fw * (unsigned)fh, 4);
         data = home.tex ? bitmap_lock_buffer_for_read(bitmap) : 0;
     }
     if (data) {
         unsigned stride = bitmap_get_line_length(bitmap),
                  paper = ipod_light() ? scheme()->paper & 255 : 0,
                  dim = 0xff000000u | paper * 0x010101u;
-        int ts = tw + 3;                   /* the backdrop's row, its border included */
+        int ts = aw + 3;                   /* the backdrop's row, its border included */
         unsigned *tex = home.tex + ts + 1; /* texel 0, 0 */
-        box_filter(data, stride, at[format], w, h, tex, ts, tw, th, paper);
-        box_filter(data, stride, at[format], w, h, home.tex + (th + 3) * ts, fw, fw, fh, paper);
+        box_filter(data, stride, at[format], w, h, tex, ts, aw, ah, paper);
+        box_filter(data, stride, at[format], w, h, home.tex + (ah + 3) * ts, fw, fw, fh, paper);
         bitmap_unlock_buffer(bitmap);
-        for (int y = 0; y < th; ++y) {
+        for (int y = 0; y < ah; ++y) {
             unsigned *row = tex + y * ts;
-            for (int x = 0; x < tw; ++x) row[x] = lerp(row[x], dim, BACK_DIM);
-            row[-1] = row[0], row[tw] = row[tw + 1] = row[tw - 1];
+            for (int x = 0; x < aw; ++x) row[x] = lerp(row[x], dim, BACK_DIM);
+            row[-1] = row[0], row[aw] = row[aw + 1] = row[aw - 1];
         }
         memcpy(home.tex, home.tex + ts, (unsigned)ts * 4);
-        for (int y = th + 1; y < th + 3; ++y)
-            memcpy(home.tex + y * ts, home.tex + th * ts, (unsigned)ts * 4);
-        home.tw = tw, home.th = th, home.fw = fw, home.fh = fh, home.rx = zw - cw,
+        for (int y = ah + 1; y < ah + 3; ++y)
+            memcpy(home.tex + y * ts, home.tex + ah * ts, (unsigned)ts * 4);
+        home.tw = aw, home.th = ah, home.fw = fw, home.fh = fh, home.rx = zw - cw,
         home.ry = zh - ch;
         home.u0 = (cw - HOME_PW) / 2, home.v0 = (ch - HOME_PH) / 2, home.du = -1;
     }

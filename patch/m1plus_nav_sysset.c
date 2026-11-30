@@ -53,7 +53,7 @@ static void sysset_ipod_order(void *view, void *apps, void *boot) {
     if (n > sizeof rows / sizeof *rows) return;
     for (unsigned i = 0; i < n; ++i) {
         rows[i] = widget_get_child(view, i);
-        role[i] = sysset_role(rows[i], apps, boot);
+        role[i] = (unsigned char)sysset_role(rows[i], apps, boot); /* < SYSSET_ROLES */
     }
     unsigned at = 0;
     for (unsigned k = 0; k < SYSSET_ROLES; ++k)
