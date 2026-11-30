@@ -1,6 +1,7 @@
 /* q2boot: exits 0 while Play/Pause is held, else 1. S90play runs it at power-on to switch between
- * Q2 Pod and Rockbox (docs/boot.md#rockbox). The keys are "md-gpio-keys", Play/Pause KEY_DOWN (108).
- * No MIPS sysroot: glibc 2.28's declarations, with MIPS o32 ioctl numbers. */
+ * Q2 Pod and Rockbox (docs/boot.md#rockbox). The keys are "md-gpio-keys", Play/Pause KEY_DOWN
+ * (108). No MIPS sysroot: glibc 2.28's declarations, with MIPS o32 ioctl numbers. */
+#include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
 #define KEY_PLAY 108
 #if M1PLUS
 #define KEY_PLAYPAUSE 164 /* the M1 Plus's Play/Pause */
@@ -16,13 +17,14 @@ int main(void) {
         unsigned char name[32] = { 0 }, keys[32];
         path[sizeof path - 2] = i;
         int fd = open(path, 0), named = fd >= 0 && ioctl(fd, EVIOCGNAME32, name) >= 0 &&
-                                         !strcmp((char *)name, "md-gpio-keys");
+                                        !strcmp((char *)name, "md-gpio-keys");
 #if M1PLUS
         int held = named && ioctl(fd, EVIOCGKEY32, keys) >= 0 &&
                    ((keys[KEY_PLAY / 8] >> KEY_PLAY % 8 & 1) ||
                     (keys[KEY_PLAYPAUSE / 8] >> KEY_PLAYPAUSE % 8 & 1));
 #else
-        int held = named && ioctl(fd, EVIOCGKEY32, keys) >= 0 && keys[KEY_PLAY / 8] >> KEY_PLAY % 8 & 1;
+        int held =
+            named && ioctl(fd, EVIOCGKEY32, keys) >= 0 && keys[KEY_PLAY / 8] >> KEY_PLAY % 8 & 1;
 #endif
         if (named) return !held;
     }

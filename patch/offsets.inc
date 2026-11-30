@@ -1,6 +1,7 @@
 /* Stock V1.36 layout and ABI constants shared by patch/navigation.c and test/patch.py.
  * The test harness parses this file, so a field change cannot leave the mocks behind.
  * Fields marked "same slot" are class-specific views of one offset. */
+#include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
 #if M1PLUS /* the M1 Plus's V2.1 values: patch/m1plus_offsets.inc (docs/m1plus-roadmap.md U1b) */
 #include "m1plus_offsets.inc"
 #else
@@ -809,7 +810,7 @@ static inline int arc_out(int r, int y) {
 #define VIS_HOLD_MS 400
 #define VIS_GRAVITY 3.0f
 #define VIS_FLOOR_DB 60
-#define VIS_VU_REF_DB -14
-#define VIS_LED_DB -1
+#define VIS_VU_REF_DB (-14)
+#define VIS_LED_DB (-1)
 #include "m1plus_q2.inc" /* the names the M1 port adds to shared code, at the Q2's values */
 #endif

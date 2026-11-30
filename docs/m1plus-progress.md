@@ -5955,6 +5955,62 @@ Tests on a fresh `--dev` build (`work/sync/v088m-fix-try`, V089m, `update.bin` `
 (2291 scenarios) and `test/m1plus/build.py --build` pass; no `boot.py` walk opens the App Store. `test/q2compare.py`: the
 Q2's `update.tar` is byte-identical to 1.8.4's. To check on the device in the release pass.
 
+## 106. Merge step: sync to 1.8.5 (Nov 30)
+
+`sync/1.8.5` from `staging` at `7607d1e7` (§105's fixes merged in), one step: upstream 1.8.5 over 1.8.4. What it brings:
+- `dbd84beb` runs clang-format over every tracked C file. Upstream's `.git-blame-ignore-revs` names it (`5c190908`).
+- `tools/build.py` gains warning flags, `-Wundef` among them, and every payload unit and helper builds clean under them
+  (`5b52619e`).
+- `LANGUAGE_EN` (`1de83231`) patches `config_init`'s `atoi` to `li $v0, 2`: every unit boots in English, whatever an older
+  version saved.
+- A new `coverflow_land.c`: Classic's Cover Flow → Now Playing landing and its fixes.
+- The `home_step` dead store removed.
+
+**The merge** `0eadf43f` went in three stages around the clang-format commit (before the format, the format, after it), so
+the M1's `#if M1PLUS` seams survive the reformat. The seam count matched on both sides: 443 seams over 83 files.
+
+**Follow-ups** on `sync/1.8.5`:
+- `a4c23555`: the new warnings. `home_tex`'s locals `aw` and `ah`; a cast in `m1plus_nav_sysset.c`.
+- `b959effb`: `VIS_VU_REF_DB (-14)` and `VIS_LED_DB (-1)` in parentheses.
+- `7437e3a7`: `coverflow_land.c` in `compile_common`.
+- `75317352`: `LANGUAGE_EN` on the M1. `CALL_SITES` `0x50482c` on the Q2 and `0x4e6510` on V2.1, checked by disassembly as
+  `config_init`'s `atoi`.
+- `7aa5f62c`: the M1's `home_step` drops the dead store, as upstream's.
+- `c14fb2c5`: `patch.py`'s 1.8.5 cases merged into the M1's copy (`suitemerge.py` placed every hunk).
+- `5a7882ae`: the `LANGUAGE_EN` case at V2.1's twin.
+- `fb791e3a`: the `-Wundef` fix, below.
+- `9ac41483`: `ports.py` reads `M1PLUS` from `m1plus_model.h`.
+
+**The `-Wundef` fix.** The Q2 build defines no `M1PLUS` (only the M1's passes `-DM1PLUS=1`), and the `#define M1PLUS 0`
+fallback sat in `m1plus_q2.inc`, which `offsets.inc` reads at its end. By then `peq.h`, `offsets.inc`'s own top,
+`m1plus_peq.h`, `m1plus_peq_decls.h`, `boot.c` and `video.c` had tested it, so 1.8.5's `-Werror,-Wundef` failed the Q2
+build at q2compare. `-DM1PLUS=0` in `FLAGS` was rejected: `m1plus.py` appends `-DM1PLUS=1`, a redefinition. The new
+`patch/m1plus_model.h` holds the fallback; `peq.h`, `offsets.inc`, `boot.c` and `video.c` include it before their first
+test, and `m1plus_q2.inc`'s copy is gone. The follow-up's try build was M1-only and missed it: from now on a step's try
+build builds the Q2 too.
+
+**Checks.** `SUITES` is unchanged (1.8.5 adds no new q2compare suite). `.scratch` ends at `0xbf07ac`, 30,804 B under the
+M1 cap.
+
+**Gates:** all 25 pass on `--dev` V08Im (`work/sync/1.8.5/`, `update.bin` `a7b9a564…`). `natural` failed once on
+`big.flac`'s preload state (`0x3` for `0`): a flake, since the patched hciplayer is byte-identical to 1.8.4's (sha
+`bcc40e37…`) and `CASES=bad_next` passed 3 of 3; gates resumed `--from natural`. `ports` then failed on the `M1PLUS` pop
+(fixed in `9ac41483`, test-only) and resumed `--from ports`; all passed.
+
+**fndiff** against V088m (the last flashed build, `work/sync/1.8.4`): `work/sync/1.8.5-fndiff.txt`, 63 changed, 26 added,
+1 removed of 2038 payload functions. Most of the changes are clang-format's.
+
+**Gap.** `c14fb2c5`'s merge of `patch.py`'s cases made Classic's Modern-restart setup a gap (`patch_gaps.py`'s
+`f07af0d011`, the `display({ROUNDED:1}, sub=4, cls=RestartMachine, setup=classic_light)` case): under `classic_light` its
+nested run now fails on the instruction limit, where it ran out silently before. Classic is unported; not investigated.
+
+**Not ported** (six new rows in [m1plus-unported.md](m1plus-unported.md)): Classic's Cover Flow → Now Playing landing
+(`coverflow_land.c` compiles into the M1 build, but Classic isn't the M1's UI), Quick Settings closing during the Cover
+Flow flip, Classic's status bar on the USB screen, the USB screen without the clock, Classic's battery % centred, and
+Vortex's navy sky (Games are Q2 only).
+
+No device pass for this step: release A's single `--dev` device pass comes at A7.
+
 ## How to check a build now
 
 ```sh

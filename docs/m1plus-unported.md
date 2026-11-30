@@ -86,6 +86,12 @@ to its [progress](m1plus-progress.md) section.
 | Shortcut: None | 1.8.4 | `shortcut_target`, `shortcut_next`'s 12th slot (`5b5e98ab`) | NOT PORTED; the slot is in the M1's table but not its cycle |
 | Wheel Sensitivity down to 10% | 1.8.4 | `wheel_pct`, `WHEEL_PCT_MIN` (`2535f210`) | NOT PORTED; the Q2's wheel |
 | Centre's scrub takes the wheel on the lyrics page | 1.8.4 | `254d94f3` | NOT PORTED; the Q2's raw wheel, and the M1's knob is volume there |
+| Classic's Cover Flow → Now Playing landing | 1.8.5 | `coverflow_land.c` (`5733fa86`, `4ae24ac4`), `coverflow.land` | NOT PORTED; the file compiles into the M1 build, but Classic isn't the M1's UI |
+| Quick Settings closes on Return or Centre during the Cover Flow flip | 1.8.5 | `73907692` | NOT PORTED; part of the Cover Flow landing's flip, above |
+| Classic's status bar on the USB screen | 1.8.5 | `86df4701`, `6b92d665` | NOT PORTED; Classic is unported |
+| The USB screen without the clock, in any theme | 1.8.5 | `ed189751` | NOT PORTED; not yet looked at on V2.1's USB screen |
+| Classic's battery % centred on the icons' row | 1.8.5 | `2338a377` | NOT PORTED; Classic is unported |
+| Vortex's sky one flat navy, no gradient | 1.8.5 | `bfe41486`, `games.c` | NOT PORTED; Games are Q2 only on the M1 ([Games](#games)) |
 
 Ported in round 2 and passed on the device ([progress section 91](m1plus-progress.md#91-unported-round-2-nov-15)):
 the player's 1.6.5 to 1.6.7 fixes (stop, preload, seek, DSD/ISO probes, forced end, the DAC release wait), the MP3

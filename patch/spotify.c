@@ -14,8 +14,8 @@
 #include "stock.h"
 #endif
 
-/* s into out (size bytes) with %, tab, LF and CR as %25, %09, %0A and %0D (Q2SPOT/1, docs/librespot.md);
- * its length, or -1 when it doesn't fit. */
+/* s into out (size bytes) with %, tab, LF and CR as %25, %09, %0A and %0D (Q2SPOT/1,
+ * docs/librespot.md); its length, or -1 when it doesn't fit. */
 int spot_escape(const char *s, char *out, unsigned size) {
     unsigned k = 0;
     for (; *s; ++s) {
@@ -23,7 +23,8 @@ int spot_escape(const char *s, char *out, unsigned size) {
         int esc = c == '%' || c == '\t' || c == '\n' || c == '\r';
         if (k + (esc ? 3u : 1u) >= size) return -1;
         if (esc)
-            out[k++] = '%', out[k++] = "0123456789ABCDEF"[c >> 4], out[k++] = "0123456789ABCDEF"[c & 15];
+            out[k++] = '%', out[k++] = "0123456789ABCDEF"[c >> 4],
+            out[k++] = "0123456789ABCDEF"[c & 15];
         else
             out[k++] = (char)c;
     }
@@ -33,7 +34,9 @@ int spot_escape(const char *s, char *out, unsigned size) {
 }
 
 int hex(char c) {
-    return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1;
+    return c >= '0' && c <= '9'                 ? c - '0'
+           : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10
+                                                : -1;
 }
 
 /* A Q2SPOT/1 reply in buf (len bytes, a NUL after them) cut in place: f the header's 4 fields, then
@@ -51,10 +54,11 @@ int spot_reply(char *buf, unsigned len, char **f, int max) {
             if (got == width) return -1;
             f[k + got++] = s;
             for (; s < end && *s != '\t' && *s != '\n'; ++o) {
-                int v = *s != '%' ? (unsigned char)*s : s + 2 < end && hex(s[1]) >= 0 && hex(s[2]) >= 0
-                                                          ? hex(s[1]) << 4 | hex(s[2])
-                                                          : 0;
-                if (!v) return -1; /* a NUL would cut the field */
+                int v = *s != '%' ? (unsigned char)*s
+                        : s + 2 < end && hex(s[1]) >= 0 && hex(s[2]) >= 0
+                            ? hex(s[1]) << 4 | hex(s[2])
+                            : 0;
+                if (!v) return -1;      /* a NUL would cut the field */
                 s += *s == '%' ? 3 : 1; /* before o, which may be s, is written */
                 *o = (char)v;
             }
@@ -74,7 +78,7 @@ int spot_reply(char *buf, unsigned len, char **f, int max) {
 #else
 #define SPOT_BIN SPOT_DIR "/librespot"
 #define SPOT_RUN "/bin/sh " SPOT_DIR "/run" /* backgrounds itself, once per boot */
-#define SPOT_LOG SPOT_DIR "/spot.log" /* librespot's stderr, which run appends to */
+#define SPOT_LOG SPOT_DIR "/spot.log"       /* librespot's stderr, which run appends to */
 #define SPOT_T_LABEL "Spotify"
 #define SPOT_T_MISSING_NOTE "Spotify isn't on the card"
 #define SPOT_T_MISSING_SUB "See the Q2 Pod guide to add it"
@@ -98,6 +102,7 @@ int spot_reply(char *buf, unsigned len, char **f, int max) {
 #define SPOT_SINK "/tmp/q2sink.sock"       /* q2video -s, its sink off the DAC: video.c SINK_SOCK */
 #define SPOT_ART "/tmp/q2spot.jpg"         /* the cover at the page's size */
 #define SPOT_POLL_MS 500
+/* clang-format off */
 #define SPOT_YIELD_MS 1500 /* local music waits at most this long for librespot to let the DAC go  \
                             */
 #define SPOT_STEP_MS 5000  /* a scrub tick, as Now Playing's */
@@ -115,6 +120,7 @@ int spot_reply(char *buf, unsigned len, char **f, int max) {
 #define SPOT_SIGNOUT_MS 15000 /* librespot exits on signout; its launcher restarts it within this */
 #define SPOT_ALIVE_MS 10000   /* while it holds the timers, librespot's socket is checked this often */
 #define SPOT_REFUSED "error audio key" /* Spotify refused a track's key: librespot-org/librespot#1649 */
+/* clang-format on */
 
 /* librespot as last read; kept for the life of demo. */
 static struct {
@@ -123,11 +129,11 @@ static struct {
     unsigned long long at;
     char raw[1536]; /* the file as last read, behind a '\n' so every key follows one */
     char state[12], track[64], title[256], artist[256], album[256];
-    char out[24]; /* SPOT_OUT as last written */
-    int auth, loading, old; /* auth: 0 unknown, 1 authenticated, -1 pairing; loading: 1 waiting, 2 timeout,
-                             * 3 key refused */
+    char out[24];           /* SPOT_OUT as last written */
+    int auth, loading, old; /* auth: 0 unknown, 1 authenticated, -1 pairing; loading: 1 waiting, 2
+                             * timeout, 3 key refused */
     unsigned load_at;
-    long log_from; /* SPOT_LOG's bytes before this play's */
+    long log_from;             /* SPOT_LOG's bytes before this play's */
     char wanted[64], from[64]; /* the track asked for, and the one there when it was */
 } sp __attribute__((section(".scratch")));
 
@@ -135,14 +141,16 @@ static struct {
 static struct {
 #if M1PLUS
     void *play, *seek; /* the transport row's Play and the bar's touch (np_controls) */
-    np_view_t view; /* the page's labels, as np_write writes them */
-    int level; /* the browser's level np_browse opens */
+    np_view_t view;    /* the page's labels, as np_write writes them */
+    int level;         /* the browser's level np_browse opens */
 #endif
     void *page, *info, *msg, *art, *bar, *glyph, *title, *artist, *album, *elapsed, *remain, *note,
         *sub;
-    unsigned timer, leave, scrub_at, shown, playing, press, press_at, bar_drawn; /* bar_drawn: its state + 1 */
-    int scrub, scrub_ms, ipod;         /* ipod: Classic's layout (stream_ipod) */
-    char art_track[64], art_tried[64]; /* art_tried: the track whose cover failed, tried art_tries times */
+    unsigned timer, leave, scrub_at, shown, playing, press, press_at,
+        bar_drawn;             /* bar_drawn: its state + 1 */
+    int scrub, scrub_ms, ipod; /* ipod: Classic's layout (stream_ipod) */
+    char art_track[64],
+        art_tried[64]; /* art_tried: the track whose cover failed, tried art_tries times */
     int art_tries;
 } ui __attribute__((section(".scratch")));
 
@@ -205,7 +213,7 @@ static unsigned spot_position(void) {
  * (spot_output). */
 static void spot_take(void) {
     headset_manual();
-    radio_stop(); /* Internet Radio's q2video holds the PCM */
+    radio_stop();                               /* Internet Radio's q2video holds the PCM */
     if (mclGetPlayStatus() != 1) player_stop(); /* 1 stopped */
     dac_take();
 }
@@ -213,15 +221,17 @@ static void spot_take(void) {
 /* The output in use, which the card's aplay.sh reads each time librespot starts its sink: SPOT_OUT
  * holds output_device's device and volume for Bluetooth or a USB DAC (q2video -s plays there), and
  * is gone for the headphone DAC (aplay on plughw:0,0), except with Mono Audio on: q2video mixes it,
- * so the DAC is plughw:0,0 with an h volume (the DAC applies it). Written aside and renamed, when it
- * changes; a running q2video gets v and the volume, as radio's does. ponytail: a new device, or
+ * so the DAC is plughw:0,0 with an h volume (the DAC applies it). Written aside and renamed, when
+ * it changes; a running q2video gets v and the volume, as radio's does. ponytail: a new device, or
  * Mono Audio's switch on the DAC, waits for the sink's next start (pause and play), as Videos and
  * Internet Radio keep theirs till they end. */
 static void spot_output(void) {
     char vol[5], out[sizeof sp.out] = "", v[2] = { 'v', (char)headset_gain() };
     const char *dev = output_device(vol);
-    if (dev) tk_snprintf(out, sizeof out, "%s %s\n", dev, vol);
-    else if (mono_on() || swap_on()) tk_snprintf(out, sizeof out, "plughw:0,0 h%s\n", vol);
+    if (dev)
+        tk_snprintf(out, sizeof out, "%s %s\n", dev, vol);
+    else if (mono_on() || swap_on())
+        tk_snprintf(out, sizeof out, "plughw:0,0 h%s\n", vol);
     if (!strcmp(out, sp.out)) return;
     memcpy(sp.out, out, sizeof out);
     void *f = out[0] ? fopen(SPOT_OUT ".tmp", "w") : 0;
@@ -276,8 +286,8 @@ static void *browsing(void);
 static void spot_restarting(void);
 
 #if M1PLUS
-/* The page, to the scrub both Now Playing pages share (m1plus_np_view.c). The target's seek goes by the socket; the page's
- * tick reads the target through spot_src, so nothing here stops it. */
+/* The page, to the scrub both Now Playing pages share (m1plus_np_view.c). The target's seek goes by
+ * the socket; the page's tick reads the target through spot_src, so nothing here stops it. */
 static void spot_src(np_src_t *s);
 static void *spot_scrub_bar(void) { return ui.page ? ui.bar : 0; }
 static unsigned spot_track(void) { return fnv(FNV_SEED, (const unsigned char *)sp.track); }
@@ -290,11 +300,15 @@ static void spot_seek(unsigned ms) {
 }
 static void spot_keep(int on) {}
 static void spot_show(int unused) { spot_refresh(); }
-static const np_page_t spot_ops = { spot_src, spot_scrub_bar, spot_track, spot_second, spot_player,
-                                    spot_seek, spot_keep, spot_show, spot_show };
+static const np_page_t spot_ops = { spot_src,  spot_scrub_bar, spot_track, spot_second, spot_player,
+                                    spot_seek, spot_keep,      spot_show,  spot_show };
 static void spot_src(np_src_t *s) {
-    *s = (np_src_t){ .title = sp.title, .artist = sp.artist, .album = sp.album,
-                     .pos_ms = np_scrub_shown(&spot_ops, spot_position()), .dur_ms = sp.duration, .playing = sp.playing };
+    *s = (np_src_t){ .title = sp.title,
+                     .artist = sp.artist,
+                     .album = sp.album,
+                     .pos_ms = np_scrub_shown(&spot_ops, spot_position()),
+                     .dur_ms = sp.duration,
+                     .playing = sp.playing };
 }
 #define SCRUBBING() np_scrubbing(&spot_ops)
 #define scrub_commit np_scrub_end
@@ -316,7 +330,8 @@ static int spot_refused(void) {
     long end = f && !fseek(f, 0, 2) ? ftell(f) : 0, from = sp.log_from;
     if (end < from) from = 0; /* a new log */
     if (end - from > (long)sizeof buf - 1) from = end - (long)sizeof buf + 1;
-    unsigned n = f && end > from && !fseek(f, from, 0) ? fread(buf, 1, (unsigned)(end - from), f) : 0;
+    unsigned n =
+        f && end > from && !fseek(f, from, 0) ? fread(buf, 1, (unsigned)(end - from), f) : 0;
     if (f) fclose(f);
     buf[n] = 0;
     long keep = end - (long)sizeof SPOT_REFUSED + 2;
@@ -335,7 +350,8 @@ void spot_stop(void) {
 }
 
 #if M1PLUS
-/* 1 while the Soloify backend runs: its settings (Streaming's Configuration) apply when it starts. */
+/* 1 while the Soloify backend runs: its settings (Streaming's Configuration) apply when it starts.
+ */
 int spot_soloify_running(void) { return sp.launched && spot_be; }
 #endif
 
@@ -360,6 +376,7 @@ void spot_poll(void) {
     spot_output();
     char raw[sizeof sp.raw];
     if (spot_read(raw, sizeof raw)) {
+        /* NOLINTNEXTLINE(clang-analyzer-unix.cstring.UninitializedRead): read only to its NUL */
         memcpy(sp.raw, raw, sizeof raw);
         spot_parse();
         sp.dead = 0;
@@ -391,7 +408,8 @@ void spot_poll(void) {
     } else if (mclGetPlayStatus() == 2)
         sp.local = 1; /* local music plays: the keys are its again */
     sp.active = (playing || sp.paused) && !sp.local;
-#if M1PLUS /* the Now Playing page holds it as the browser does: stopped under it, it said the binary is missing */
+#if M1PLUS /* the Now Playing page holds it as the browser does: stopped under it, it said the     \
+              binary is missing */
     if (playing || downloading || ((browsing() || ui.page) && g_backlight_status))
 #else
     if (playing || downloading || (browsing() && g_backlight_status))
@@ -428,11 +446,14 @@ void spot_yield(void) {
 }
 
 #if M1PLUS
-/* A paused session's own page. sp.local stays set from local music until Soloify plays, so the session isn't active,
- * the page's buttons did nothing and the keys were local's, while the page showed it ready to play. On its page on top,
- * a press may claim it. The browser's keys are as they were. */
+/* A paused session's own page. sp.local stays set from local music until Soloify plays, so the
+ * session isn't active, the page's buttons did nothing and the keys were local's, while the page
+ * showed it ready to play. On its page on top, a press may claim it. The browser's keys are as they
+ * were. */
 static int spot_claim(void) {
-    if (sp.active || !sp.paused || !ui.page || window_manager_get_top_window(window_manager()) != ui.page) return 0;
+    if (sp.active || !sp.paused || !ui.page ||
+        window_manager_get_top_window(window_manager()) != ui.page)
+        return 0;
     sp.local = 0;
     sp.active = 1;
     return 1;
@@ -446,7 +467,8 @@ int spot_media(unsigned key) {
                     : key == KEY_FWD_BTN  ? "n"
                     : key == KEY_BACK_BTN ? "b"
                                           : 0;
-#if M1PLUS /* the glyph pressed is right: with local playing, the bar's icon and these keys pause it, as the bar shows; the next press claims */
+#if M1PLUS /* the glyph pressed is right: with local playing, the bar's icon and these keys pause  \
+              it, as the bar shows; the next press claims */
     if (c && mclGetPlayStatus() != 2) spot_claim();
 #endif
     if (!c || !sp.active) return 0;
@@ -465,12 +487,13 @@ static int spot_single(const void *info) {
     return 0;
 }
 
-/* ringnav(), the page on top, as Now Playing: a centre press waits DOUBLE_CLICK_MS (center_press); a second one
- * starts a scrub, else it turns the screen off. While scrubbing one press seeks it at once, the wheel moves
- * it SPOT_STEP_MS a tick, and SCRUB_MS without a tick seeks there (spot_poll). Otherwise the wheel
- * stays stock's volume. */
+/* ringnav(), the page on top, as Now Playing: a centre press waits DOUBLE_CLICK_MS (center_press);
+ * a second one starts a scrub, else it turns the screen off. While scrubbing one press seeks it at
+ * once, the wheel moves it SPOT_STEP_MS a tick, and SCRUB_MS without a tick seeks there
+ * (spot_poll). Otherwise the wheel stays stock's volume. */
 int spot_key(void *top, unsigned key) {
-    if (!ui.page || top != ui.page || sp.loading || sp.auth < 0 || !sp.track[0] || !sp.duration) return 0;
+    if (!ui.page || top != ui.page || sp.loading || sp.auth < 0 || !sp.track[0] || !sp.duration)
+        return 0;
     if (key == KEY_CENTER) {
         int press = center_press(&ui.press, &ui.press_at, spot_single, ui.scrub);
         if (press != 2) return press;
@@ -490,7 +513,9 @@ int spot_key(void *top, unsigned key) {
 
 #else
 const np_page_t *spot_np_page(void *top) {
-    return ui.page && top == ui.page && !sp.loading && sp.auth >= 0 && sp.track[0] && sp.duration ? &spot_ops : 0;
+    return ui.page && top == ui.page && !sp.loading && sp.auth >= 0 && sp.track[0] && sp.duration
+               ? &spot_ops
+               : 0;
 }
 /* vol_paint: the page's bar and elapsed time, the band's place, as Now Playing's. */
 int spot_band(void *win, void **bar, void **times) {
@@ -515,18 +540,28 @@ static void times(unsigned ms) {
 static void spot_refresh(void) {
     if (sp.loading == 1 && time_now_ms() - sp.load_at >= SPOT_WAIT_MS) sp.loading = 2;
     if (sp.loading == 2 && spot_started()) sp.loading = 0; /* a paused track writes no new state */
-    int track = sp.auth >= 0 && !sp.loading && sp.track[0] && strcmp(sp.state, "none"), installed = sp.launched;
-    view_show(ui.info, track); /* hidden is not insensitive: ui.msg, made last, would take the info view's taps */
+    int track = sp.auth >= 0 && !sp.loading && sp.track[0] && strcmp(sp.state, "none"),
+        installed = sp.launched;
+    view_show(
+        ui.info,
+        track); /* hidden is not insensitive: ui.msg, made last, would take the info view's taps */
     view_show(ui.msg, !track);
     if (!track) {
         const char *note = "Loading…", *sub = SPOT_T_WAIT_SUB;
-        if (!installed) note = SPOT_T_MISSING_NOTE, sub = SPOT_T_MISSING_SUB;
-        else if (sp.auth < 0) note = SPOT_T_PAIR_NOTE, sub = SPOT_T_PAIR_SUB;
-        else if (sp.loading == 3) note = "Spotify refused this account", sub = SPOT_REFUSED_SUB;
-        else if (sp.loading == 2) note = "Playback didn't start", sub = "Go back and try again";
-        else if (sp.loading) sub = "Starting playback";
-        else if (sp.old) note = SPOT_T_OLD_NOTE, sub = SPOT_T_OLD_SUB;
-        else if (sp.auth > 0) note = "Nothing playing", sub = SPOT_T_IDLE_SUB;
+        if (!installed)
+            note = SPOT_T_MISSING_NOTE, sub = SPOT_T_MISSING_SUB;
+        else if (sp.auth < 0)
+            note = SPOT_T_PAIR_NOTE, sub = SPOT_T_PAIR_SUB;
+        else if (sp.loading == 3)
+            note = "Spotify refused this account", sub = SPOT_REFUSED_SUB;
+        else if (sp.loading == 2)
+            note = "Playback didn't start", sub = "Go back and try again";
+        else if (sp.loading)
+            sub = "Starting playback";
+        else if (sp.old)
+            note = SPOT_T_OLD_NOTE, sub = SPOT_T_OLD_SUB;
+        else if (sp.auth > 0)
+            note = "Nothing playing", sub = SPOT_T_IDLE_SUB;
         widget_set_text_utf8(ui.note, note);
         widget_set_text_utf8(ui.sub, sub);
         return;
@@ -543,7 +578,8 @@ static void spot_refresh(void) {
         }
 #endif
     /* ponytail: the cover is sized on the UI thread, one decode a track; a worker if it stutters */
-    /* A cover that fails (written after its state line, or bad) is tried again on the next 3 ticks. */
+    /* A cover that fails (written after its state line, or bad) is tried again on the next 3 ticks.
+     */
     if (tk_strcmp(ui.art_tried, sp.track)) ui.art_tries = 0;
     if (sp.cover && tk_strcmp(ui.art_track, sp.track) && ui.art_tries < 4) {
         int px = I(ui.art, W_W); /* Classic's slanted art is wider */
@@ -574,7 +610,9 @@ static void spot_refresh(void) {
     /* only when the drawn width (spot_paint's) or the scrub's colour moves: this runs every tick */
 #if M1PLUS
     int scrub = SCRUBBING();
-    unsigned bar = (unsigned)np_bar_fill(src.pos_ms, sp.duration, scrub, SPOT_BAR_W, SPOT_BAR_H).x << 1 | (scrub != 0);
+    unsigned bar = (unsigned)np_bar_fill(src.pos_ms, sp.duration, scrub, SPOT_BAR_W, SPOT_BAR_H).x
+                       << 1 |
+                   (scrub != 0);
 #else
     /* Classic's fitted to the track (ipod_times), the others' SPOT_BAR_W */
     unsigned bw = (unsigned)I(ui.bar, W_W);
@@ -608,11 +646,13 @@ static void box(void *canvas, int x, int y, int w, int h, unsigned color, unsign
 /* ringnav_paint, every widget after stock painted it: the bar, as Now Playing's capsule (the
  * accent's light tone), and the play state in the top row. */
 void spot_paint(void *w, void *canvas) {
-    if (!ui.page || !w || !P(canvas, CANVAS_LCD) || (w != ui.bar && (M1PLUS || w != ui.glyph))) return;
+    if (!ui.page || !w || !P(canvas, CANVAS_LCD) || (w != ui.bar && (M1PLUS || w != ui.glyph)))
+        return;
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
 #if M1PLUS
     if (w == ui.bar) {
-        np_bar_t bar = np_bar_fill(np_scrub_shown(&spot_ops, spot_position()), sp.duration, SCRUBBING(), SPOT_BAR_W, SPOT_BAR_H);
+        np_bar_t bar = np_bar_fill(np_scrub_shown(&spot_ops, spot_position()), sp.duration,
+                                   SCRUBBING(), SPOT_BAR_W, SPOT_BAR_H);
         box(canvas, 0, bar.y, SPOT_BAR_W, bar.h, bar.track, bar.radius);
         if (bar.x) box(canvas, 0, bar.y, bar.x, bar.h, bar.fill, bar.radius);
     }
@@ -671,8 +711,7 @@ static int closed(void *ctx, void *event) {
     return 0;
 }
 
-void *label(void *parent, int x, int y, int w, int h, const char *style, int px,
-                   unsigned color) {
+void *label(void *parent, int x, int y, int w, int h, const char *style, int px, unsigned color) {
     void *l = text(parent, x, y, w, h);
     widget_use_style(l, style);
     widget_set_prop_int(l, "style:normal:font_size", px);
@@ -689,29 +728,35 @@ static int np_back(void *ctx, void *event) {
         rearm(&ui.leave, leave, 0);
     return 0;
 }
-/* The transport row's Previous, Play and Next, as the keys' commands (spot_media). They are the session's even with local
- * playing, which stops first: the next poll would otherwise hand the keys straight back to it (sp.local). */
+/* The transport row's Previous, Play and Next, as the keys' commands (spot_media). They are the
+ * session's even with local playing, which stops first: the next poll would otherwise hand the keys
+ * straight back to it (sp.local). */
 static int np_transport(void *ctx, void *event) {
     if (spot_claim()) spot_take();
     spot_media((unsigned)(long)ctx);
     return 0;
 }
-/* The bar's touch: a slider nothing draws (opacity 0), which grabs the drag itself, its value a thousandth of the track: a
- * drag previews as a scrub does, and its release seeks. */
+/* The bar's touch: a slider nothing draws (opacity 0), which grabs the drag itself, its value a
+ * thousandth of the track: a drag previews as a scrub does, and its release seeks. */
 #define SEEK_MAX 1000
 static int np_seek(void *ctx, void *event) {
     int at = widget_get_prop_int(ui.seek, "value", 0);
     if (!sp.duration) return 0;
-    np_scrub_drag(&spot_ops, (int)(((sp.duration >> 4) * (unsigned)at / SEEK_MAX) << 4) / 1000, ctx != 0); /* 32-bit to 19 h */
+    np_scrub_drag(&spot_ops, (int)(((sp.duration >> 4) * (unsigned)at / SEEK_MAX) << 4) / 1000,
+                  ctx != 0); /* 32-bit to 19 h */
     return 0;
 }
-/* A button on the page, in V2.1's style, its images (normal, pressed) when it draws them as its background. */
-static void *np_button(void *parent, int x, int y, int w, int h, const char *style, const char *image, const char *down) {
-    static const char *const shown[] = { "style:normal:bg_image", "style:over:bg_image", "style:disable:bg_image", "style:focused:bg_image" };
+/* A button on the page, in V2.1's style, its images (normal, pressed) when it draws them as its
+ * background. */
+static void *np_button(void *parent, int x, int y, int w, int h, const char *style,
+                       const char *image, const char *down) {
+    static const char *const shown[] = { "style:normal:bg_image", "style:over:bg_image",
+                                         "style:disable:bg_image", "style:focused:bg_image" };
     void *b = widget_factory_create_widget(widget_factory(), "button", parent, x, y, w, h);
     widget_use_style(b, style);
     widget_set_prop_str(b, "style:normal:bg_color", "#00000000");
-    for (unsigned i = 0; image && i < sizeof shown / sizeof *shown; ++i) widget_set_prop_str(b, shown[i], image);
+    for (unsigned i = 0; image && i < sizeof shown / sizeof *shown; ++i)
+        widget_set_prop_str(b, shown[i], image);
     if (image) widget_set_prop_str(b, "style:pressed:bg_image", down);
     return b;
 }
@@ -720,27 +765,34 @@ static int np_queue(void *ctx, void *event) {
     np_level((int)(long)ctx);
     return 0;
 }
-/* The back in the top row, the seek's touch, and V2.1's transport row at Now Playing's place (its x and widths): Previous,
- * Play and Next send the keys' commands, Queue and Mode open the browser's Queue and Playback Settings, Mode's icon static:
- * the page's state doesn't carry the mode. */
+/* The back in the top row, the seek's touch, and V2.1's transport row at Now Playing's place (its x
+ * and widths): Previous, Play and Next send the keys' commands, Queue and Mode open the browser's
+ * Queue and Playback Settings, Mode's icon static: the page's state doesn't carry the mode. */
 static void np_controls(void) {
     void *back = np_button(ui.page, 0, 0, NP_BACK_W, NP_TOP_H, STYLE_NAVBAR_RETURN, 0, 0);
     widget_on(back, EVT_CLICK, np_back, 0);
-    ui.seek = widget_factory_create_widget(widget_factory(), "slider", ui.info, NP_BAR_X, NP_BAR_CY - NP_BAR_TOUCH / 2, NP_BAR_W, NP_BAR_TOUCH);
+    ui.seek = widget_factory_create_widget(widget_factory(), "slider", ui.info, NP_BAR_X,
+                                           NP_BAR_CY - NP_BAR_TOUCH / 2, NP_BAR_W, NP_BAR_TOUCH);
     widget_set_prop_str(ui.seek, "slide_with_bar", "true");
     widget_set_prop_int(ui.seek, "max", SEEK_MAX);
     widget_set_opacity(ui.seek, 0);
     widget_on(ui.seek, EVT_VALUE_CHANGING, np_seek, (void *)0);
     widget_on(ui.seek, EVT_VALUE_CHANGED, np_seek, (void *)1);
-    void *row = widget_factory_create_widget(widget_factory(), "view", ui.info, 0, NP_BUTTONS_Y, UI_W, UI_H - STATUS_H - NP_BUTTONS_Y);
+    void *row = widget_factory_create_widget(widget_factory(), "view", ui.info, 0, NP_BUTTONS_Y,
+                                             UI_W, UI_H - STATUS_H - NP_BUTTONS_Y);
     int h = UI_H - STATUS_H - NP_BUTTONS_Y;
-    widget_on(np_button(row, 58, 0, 65, h, "img_btn_style", "prev", "prev_down"), EVT_CLICK, np_transport, (void *)(long)KEY_BACK_BTN);
+    widget_on(np_button(row, 58, 0, 65, h, "img_btn_style", "prev", "prev_down"), EVT_CLICK,
+              np_transport, (void *)(long)KEY_BACK_BTN);
     ui.play = np_button(row, 123, 0, 80, h, "btn_imgplay_style", 0, 0);
     widget_on(ui.play, EVT_CLICK, np_transport, (void *)(long)KEY_PLAY);
-    widget_on(np_button(row, 203, 0, 59, h, "img_btn_style", "next", "next_down"), EVT_CLICK, np_transport, (void *)(long)KEY_FWD_BTN);
-    /* its image directly: V2.1's btn_imgrandom_style is playing_page.bin's, no style a payload page has */
-    widget_on(np_button(row, 0, 0, 48, h, "img_btn_style", "p_random", "p_random"), EVT_CLICK, np_queue, (void *)1);
-    widget_on(np_button(row, 272, 0, 48, h, "img_btn_style", "p_playqueue", "p_playqueuedown"), EVT_CLICK, np_queue, (void *)0);
+    widget_on(np_button(row, 203, 0, 59, h, "img_btn_style", "next", "next_down"), EVT_CLICK,
+              np_transport, (void *)(long)KEY_FWD_BTN);
+    /* its image directly: V2.1's btn_imgrandom_style is playing_page.bin's, no style a payload page
+     * has */
+    widget_on(np_button(row, 0, 0, 48, h, "img_btn_style", "p_random", "p_random"), EVT_CLICK,
+              np_queue, (void *)1);
+    widget_on(np_button(row, 272, 0, 48, h, "img_btn_style", "p_playqueue", "p_playqueuedown"),
+              EVT_CLICK, np_queue, (void *)0);
 }
 #endif
 
@@ -759,14 +811,12 @@ static void spot_np(void) {
     ui.art = image_create(ui.info, SPOT_ART_X, SPOT_ART_Y, SPOT_ART_PX, SPOT_ART_PX);
     image_set_draw_type(ui.art, 4); /* as Coverflow's covers */
     image_base_set_image(ui.art, PLACEHOLDER);
-    ui.title =
-        label(ui.info, SPOT_TEXT_X, SPOT_TITLE_Y, SPOT_TEXT_W, 28, STYLE_SCRLABEL_WHITE20L, NP_TITLE_PX, 0xffffffffu);
-    ui.artist =
-        label(ui.info, SPOT_TEXT_X, SPOT_ARTIST_Y, SPOT_TEXT_W, 22, STYLE_SCRLABEL_WHITE20L, NP_META_PX,
-              0xff000000u | NP_ARTIST_RGB);
-    ui.album =
-        label(ui.info, SPOT_TEXT_X, SPOT_ALBUM_Y, SPOT_TEXT_W, 22, STYLE_SCRLABEL_WHITE20L, NP_META_PX,
-              0xff000000u | NP_ALBUM_RGB);
+    ui.title = label(ui.info, SPOT_TEXT_X, SPOT_TITLE_Y, SPOT_TEXT_W, 28, STYLE_SCRLABEL_WHITE20L,
+                     NP_TITLE_PX, 0xffffffffu);
+    ui.artist = label(ui.info, SPOT_TEXT_X, SPOT_ARTIST_Y, SPOT_TEXT_W, 22, STYLE_SCRLABEL_WHITE20L,
+                      NP_META_PX, 0xff000000u | NP_ARTIST_RGB);
+    ui.album = label(ui.info, SPOT_TEXT_X, SPOT_ALBUM_Y, SPOT_TEXT_W, 22, STYLE_SCRLABEL_WHITE20L,
+                     NP_META_PX, 0xff000000u | NP_ALBUM_RGB);
     void *fields[] = { ui.title, ui.artist, ui.album };
     for (unsigned i = 0; i < 3; ++i) {
         hscroll_label_set_only_focus(fields[i], 0);
@@ -776,20 +826,26 @@ static void spot_np(void) {
                                           SPOT_BAR_H);
     ui.elapsed =
         label(ui.info, SPOT_TIME_X, SPOT_TIMES_Y, 80, 16, STYLE_SCRLABEL_WHITE20L, 14, SPOT_GREY);
-    ui.remain = label(ui.info, UI_W - SPOT_TIME_X - 80, SPOT_TIMES_Y, 80, 16, STYLE_SCRLABEL_WHITE20R,
-                      14, SPOT_GREY);
+    ui.remain = label(ui.info, UI_W - SPOT_TIME_X - 80, SPOT_TIMES_Y, 80, 16,
+                      STYLE_SCRLABEL_WHITE20R, 14, SPOT_GREY);
     /* Classic: the local page's places, its title bar naming the page and showing the play state */
     void *rows[4] = { ui.title, ui.artist, ui.album, 0 };
     ui.ipod = stream_ipod(ui.art, rows, ui.elapsed, ui.remain, ui.bar, 0);
     if (ui.ipod) widget_set_visible(name, 0, 0), widget_set_visible(ui.glyph, 0, 0);
-    ui.note =
-        label(ui.msg, CF_EDGE, 100, UI_W - 2 * CF_EDGE, 30, STYLE_SCRLABEL_WHITE20C, 20, 0xffffffffu);
+    ui.note = label(ui.msg, CF_EDGE, 100, UI_W - 2 * CF_EDGE, 30, STYLE_SCRLABEL_WHITE20C, 20,
+                    0xffffffffu);
     ui.sub =
         label(ui.msg, CF_EDGE, 134, UI_W - 2 * CF_EDGE, 24, STYLE_SCRLABEL_WHITE20C, 16, SPOT_GREY);
 #if M1PLUS
     np_controls();
-    ui.view = (np_view_t){ .win = page, .title = ui.title, .artist = ui.artist, .album = ui.album, .elapsed = ui.elapsed,
-                           .remain = ui.remain, .play = ui.play, .bold = -1 };
+    ui.view = (np_view_t){ .win = page,
+                           .title = ui.title,
+                           .artist = ui.artist,
+                           .album = ui.album,
+                           .elapsed = ui.elapsed,
+                           .remain = ui.remain,
+                           .play = ui.play,
+                           .bold = -1 };
     np_view_theme(&ui.view);
 #endif
     ui.timer = timer_add(tick, 0, 250);
@@ -802,7 +858,19 @@ static void spot_np(void) {
 enum { L_BASE, L_LIST, L_CATS, L_CONFIRM, L_DOWNLOADS, L_JOB, L_STORAGE, L_SELECT, L_REMOVE };
 enum { S_LOAD, S_READY, S_ERROR, S_PAIR, S_OLD, S_WAIT }; /* S_WAIT: no socket yet, asked again */
 enum { A_FETCH, A_PLAY, A_ENQUEUE, A_SET, A_SIGNOUT, A_DOWNLOAD, A_CAPS, A_REMOVE, A_PREVIEW };
-enum { M_PLAYING, M_LIKED, M_PLAYLISTS, M_ALBUMS, M_ARTISTS, M_SEARCH, M_QUEUE, M_SETTINGS, M_ACCOUNT, M_DOWNLOADED, M_DOWNLOADS };
+enum {
+    M_PLAYING,
+    M_LIKED,
+    M_PLAYLISTS,
+    M_ALBUMS,
+    M_ARTISTS,
+    M_SEARCH,
+    M_QUEUE,
+    M_SETTINGS,
+    M_ACCOUNT,
+    M_DOWNLOADED,
+    M_DOWNLOADS
+};
 enum { G_ROW, G_SHOW, G_SEARCH };
 
 typedef struct {
@@ -810,7 +878,8 @@ typedef struct {
     unsigned id; /* the fetch whose reply this level takes */
     char *buf;   /* the reply; 0 before it came, or once evicted */
     char *f[4 + 6 * SPOT_ROWS];
-    char title[256], note[128], op[16], args[320], cursor[1100]; /* args, cursor: "\t" and escaped */
+    char title[256], note[128], op[16], args[320],
+        cursor[1100]; /* args, cursor: "\t" and escaped */
 } level_t;
 
 /* The request in flight, on its pthread: written from buf, the reply then read into it. */
@@ -826,7 +895,8 @@ enum { W_OK, W_NOSOCK, W_FAIL };
 /* The page, while open. act: what the request in flight is for (A_*). */
 static struct {
     void *page, *view, *edit;
-    unsigned timer, go, leave, poll_at, until; /* until: no socket before it is librespot starting */
+    unsigned timer, go, leave, poll_at,
+        until; /* until: no socket before it is librespot starting */
     int depth, act, next, arg, playing, rows[11], caps_checked, downloads, can_download;
     char selected[6500], remove_kind[16], remove_note[128];
     char term[64];
@@ -840,8 +910,11 @@ static void spot_restarting(void) { br.until = time_now_ms() + SPOT_SIGNOUT_MS; 
 static level_t *top(void) { return &br.lv[br.depth - 1]; }
 static const char *cell(const level_t *l, int i, int k) { return l->f[4 + 6 * i + k]; }
 static int has_track(void) { return sp.track[0] && strcmp(sp.state, "none"); }
-static const char *const MENU[] = { "Now Playing", "Liked Songs", "Playlists", "Albums", "Artists",
-                                    "Search", "Queue", "Playback Settings", "Account", "Downloaded Tracks", "Downloads" };
+static const char *const MENU[] = {
+    "Now Playing", "Liked Songs", "Playlists",         "Albums",  "Artists",
+    "Search",      "Queue",       "Playback Settings", "Account", "Downloaded Tracks",
+    "Downloads"
+};
 static const char *const CATS[] = { "Tracks", "Albums", "Artists", "Playlists" };
 
 /* "\t" and s escaped appended to out (size bytes); 0 when it doesn't fit. */
@@ -879,7 +952,8 @@ static void *worker(void *unused) {
     unsigned sent = 0;
     int fd = socket(1, 2, 0), k = 1; /* AF_UNIX, SOCK_STREAM (MIPS numbering) */
     wk.fail = W_NOSOCK;
-    if (fd >= 0 && fd < 1024 && !fcntl(fd, 4, 0x80) && !connect(fd, &to, sizeof to)) { /* F_SETFL, O_NONBLOCK (MIPS) */
+    if (fd >= 0 && fd < 1024 && !fcntl(fd, 4, 0x80) &&
+        !connect(fd, &to, sizeof to)) { /* F_SETFL, O_NONBLOCK (MIPS) */
         wk.fail = W_FAIL;
         while (!wk.cancel && now_ms() < end) {
             unsigned set[32] = { 0 }; /* fd_set */
@@ -917,7 +991,8 @@ static void request(const char *op, const char *tail, int act) {
     br.act = act;
     if (act == A_PLAY) {
         const char *uri = strrchr(tail, '\t');
-        tk_snprintf(sp.wanted, sizeof sp.wanted, "%s", uri && strstr(uri + 1, "spotify:track:") == uri + 1 ? uri + 15 : "");
+        tk_snprintf(sp.wanted, sizeof sp.wanted, "%s",
+                    uri && strstr(uri + 1, "spotify:track:") == uri + 1 ? uri + 15 : "");
         tk_snprintf(sp.from, sizeof sp.from, "%s", sp.track);
     }
     ++wk.id;
@@ -943,7 +1018,9 @@ static int clicked(void *ctx, void *event);
 
 /* A list's row after its items: More…, or Sign out. */
 #if M1PLUS
-static int more(const level_t *l) { return l->f[3][0] || (SPOT_DOWNLOADS && !strcmp(l->op, "account")); } /* Soloify has no sign-out */
+static int more(const level_t *l) {
+    return l->f[3][0] || (SPOT_DOWNLOADS && !strcmp(l->op, "account"));
+} /* Soloify has no sign-out */
 #else
 static int more(const level_t *l) { return l->f[3][0] || !strcmp(l->op, "account"); }
 #endif
@@ -988,10 +1065,15 @@ static void show(void) {
         br.playing = has_track();
         for (int r = M_PLAYING; r <= M_DOWNLOADS; ++r)
 #if M1PLUS
-            if ((SPOT_DOWNLOADS || (r != M_DOWNLOADED && r != M_DOWNLOADS)) && /* Soloify has no downloads */
-                (r != M_DOWNLOADED || !br.downloads) && ((r != M_PLAYING && r != M_QUEUE && r != M_SETTINGS) || br.playing)) br.rows[n++] = r;
+            if ((SPOT_DOWNLOADS ||
+                 (r != M_DOWNLOADED && r != M_DOWNLOADS)) && /* Soloify has no downloads */
+                (r != M_DOWNLOADED || !br.downloads) &&
+                ((r != M_PLAYING && r != M_QUEUE && r != M_SETTINGS) || br.playing))
+                br.rows[n++] = r;
 #else
-            if ((r != M_DOWNLOADED || !br.downloads) && ((r != M_PLAYING && r != M_QUEUE && r != M_SETTINGS) || br.playing)) br.rows[n++] = r;
+            if ((r != M_DOWNLOADED || !br.downloads) &&
+                ((r != M_PLAYING && r != M_QUEUE && r != M_SETTINGS) || br.playing))
+                br.rows[n++] = r;
 #endif
         br.view = page_list(br.page, br.page, 0, SPOT_T_LABEL, n, 48);
         for (int i = 0; i < n; ++i) /* Now Playing and Search open no list */
@@ -1003,7 +1085,8 @@ static void show(void) {
         br.view = page_list(br.page, br.page, 0, l->title, n = 4, 48);
         for (int i = 0; i < n; ++i) into(i, CATS[i], 0);
     } else if (l->kind == L_DOWNLOADS) {
-        br.view = page_list(br.page, br.page, 0, "Downloads", n = br.downloads ? 4 : 2 + br.can_download, 64);
+        br.view = page_list(br.page, br.page, 0, "Downloads",
+                            n = br.downloads ? 4 : 2 + br.can_download, 64);
         if (br.downloads) {
             into(0, "Downloaded Playlists", "");
             into(1, "Downloaded Tracks", "");
@@ -1011,7 +1094,8 @@ static void show(void) {
             into(3, "Storage Management", "");
         } else {
             into(0, "Downloaded Tracks", "");
-            if (br.can_download) row(1, "Download Status", "The latest download's progress"); /* older add-ons' */
+            if (br.can_download)
+                row(1, "Download Status", "The latest download's progress"); /* older add-ons' */
             row(n - 1, "Update Spotify on the card", "for saved playlists and download controls");
         }
     } else if (l->kind == L_STORAGE) {
@@ -1025,7 +1109,8 @@ static void show(void) {
         row(1, "Cancel", "");
         row(2, "Remove", "");
     } else if (l->kind == L_JOB) {
-        static const char *const actions[] = { "Pause", "Resume", "Cancel Download", "Retry Failed", "Update Download" };
+        static const char *const actions[] = { "Pause", "Resume", "Cancel Download", "Retry Failed",
+                                               "Update Download" };
         br.view = page_list(br.page, br.page, 0, l->title, n = 5, 48);
         for (int i = 0; i < n; ++i) row(i, actions[i], 0);
     } else if (l->kind == L_CONFIRM) {
@@ -1033,7 +1118,8 @@ static void show(void) {
         row(0, "Cancel", 0);
         row(1, "Sign Out", 0);
     } else {
-        int download = (br.can_download && !strcmp(l->op, "playlist")) || (br.downloads && !strcmp(l->op, "liked"));
+        int download = (br.can_download && !strcmp(l->op, "playlist")) ||
+                       (br.downloads && !strcmp(l->op, "liked"));
         int manage = br.downloads && !strcmp(l->op, "collection");
         if (!(n = l->n + more(l) + download + manage + (l->kind == L_SELECT))) {
             page_list(br.page, br.page, 0, "Nothing here", 0, 48);
@@ -1047,12 +1133,17 @@ static void show(void) {
             else if (strcmp(kind, "setting"))
                 (opens(kind) ? into : row)(i, v, cell(l, i, 3));
             else if (strcmp(cell(l, i, 1), "shuffle"))
-                row(i, "Repeat", !strcmp(v, "context") ? "All" : !strcmp(v, "track") ? "One" : "Off");
+                row(i, "Repeat",
+                    !strcmp(v, "context") ? "All"
+                    : !strcmp(v, "track") ? "One"
+                                          : "Off");
             else /* the switch, as Shanling's settings */
                 list_toggle(widget_get_child(row(i, "", ""), 0), "Shuffle", !strcmp(v, "on"));
         }
         if (more(l)) row(l->n, l->f[3][0] ? "More…" : "Sign Out", "");
-        if (download) row(n - 1, !strcmp(l->op, "liked") ? "Download Liked Songs" : "Download Playlist", "For offline listening");
+        if (download)
+            row(n - 1, !strcmp(l->op, "liked") ? "Download Liked Songs" : "Download Playlist",
+                "For offline listening");
         if (manage) into(n - 1, "Download Controls", "Update, retry, pause, resume or cancel");
         if (l->kind == L_SELECT) row(n - 1, "Remove Selected…", "Confirm the affected count");
     }
@@ -1073,8 +1164,10 @@ static void base(int state) {
     show();
 }
 
-/* A level over the top one, which keeps its selected row; the one SPOT_KEEP down lets its rows go. */
-static void push(int kind, const char *op, const char *args, const char *cursor, const char *title) {
+/* A level over the top one, which keeps its selected row; the one SPOT_KEEP down lets its rows go.
+ */
+static void push(int kind, const char *op, const char *args, const char *cursor,
+                 const char *title) {
     level_t *l;
     /* The arguments may point into the top level, including the slot reused at the depth limit. */
     level_t next = { 0 };
@@ -1090,7 +1183,8 @@ static void push(int kind, const char *op, const char *args, const char *cursor,
         for (int i = 1; i < SPOT_DEPTH - 1; ++i) br.lv[i] = br.lv[i + 1];
         --br.depth;
     }
-    if (br.depth >= SPOT_KEEP && ((l = &br.lv[br.depth - SPOT_KEEP])->kind == L_LIST || l->kind == L_SELECT) && l->buf) {
+    if (br.depth >= SPOT_KEEP &&
+        ((l = &br.lv[br.depth - SPOT_KEEP])->kind == L_LIST || l->kind == L_SELECT) && l->buf) {
         free(l->buf);
         l->buf = 0;
         l->n = 0;
@@ -1116,15 +1210,17 @@ static void got(void) {
     level_t *l = top();
     /* A shown level's refresh (Download Progress) is cut into head too, so a failed one leaves its
      * fields on the reply it shows. */
-    char id[12], *head[4 + 6 * SPOT_ROWS], **f = br.act || l->state == S_READY ? head : l->f, *reply = wk.buf; /* ours: a request below takes wk */
-    int act = br.act, n = wk.fail == W_OK ? spot_reply(reply, wk.n, f, act && act != A_CAPS ? 0 : SPOT_ROWS) : -1;
+    char id[12], *head[4 + 6 * SPOT_ROWS], **f = br.act || l->state == S_READY ? head : l->f,
+                                           *reply = wk.buf; /* ours: a request below takes wk */
+    int act = br.act,
+        n = wk.fail == W_OK ? spot_reply(reply, wk.n, f, act && act != A_CAPS ? 0 : SPOT_ROWS) : -1;
     wk.buf = 0;
     tk_snprintf(id, sizeof id, "%u", wk.id);
     if (n >= 0 && strcmp(f[0], id)) n = -1;
     const char *status = n < 0 ? "error" : f[1];
-    const char *msg = wk.fail == W_NOSOCK      ? SPOT_T_NO_SOCK
+    const char *msg = wk.fail == W_NOSOCK ? SPOT_T_NO_SOCK
                       : n >= 0 && f[2][0] ? f[2]
-                                               : SPOT_T_NO_ANSWER;
+                                          : SPOT_T_NO_ANSWER;
     int ok = !strcmp(status, "ok"), login = !strcmp(status, "login");
     if (login || (ok && act == A_SIGNOUT)) {
         sp.auth = -1;
@@ -1140,21 +1236,29 @@ static void got(void) {
         br.caps_checked = n >= 0 && strcmp(status, "offline") && strcmp(status, "throttled");
         if (!br.caps_checked) br.poll_at = time_now_ms() + SPOT_PAIR_MS;
         /* download alone: Download Playlist; every other one: the Downloads hub */
-        static const char *const ops[] = { "download", "collections", "collection", "playcollection", "downloadliked", "jobs", "job", "remove" };
+        static const char *const ops[] = { "download",      "collections",
+                                           "collection",    "playcollection",
+                                           "downloadliked", "jobs",
+                                           "job",           "remove" };
         unsigned caps = 0, hub = (1u << sizeof ops / sizeof *ops) - 2;
-        if (ok) for (int i = 0; i < n; ++i) for (unsigned j = 0; j < sizeof ops / sizeof *ops; ++j)
-            if (!strcmp(f[4 + 6 * i], "op") && !strcmp(f[5 + 6 * i], ops[j])) caps |= 1u << j;
+        if (ok)
+            for (int i = 0; i < n; ++i)
+                for (unsigned j = 0; j < sizeof ops / sizeof *ops; ++j)
+                    if (!strcmp(f[4 + 6 * i], "op") && !strcmp(f[5 + 6 * i], ops[j]))
+                        caps |= 1u << j;
         br.can_download = caps & 1;
         br.downloads = (caps & hub) == hub;
 #if M1PLUS
         if (!SPOT_DOWNLOADS) br.can_download = br.downloads = 0; /* its relay offers none */
 #endif
-        if (!br.edit) { /* the level shown again, a click on its old rows dropped, so rows and go() agree */
+        if (!br.edit) { /* the level shown again, a click on its old rows dropped, so rows and go()
+                           agree */
             stop_timer(&br.go);
             if (br.view) top()->sel = widget_get_prop_int(br.view, "_ringnav_index", 0);
             show();
         }
-    } else if (act) { /* never sent again: play, enqueue, shuffle, repeat and signout change things */
+    } else if (act) { /* never sent again: play, enqueue, shuffle, repeat and signout change things
+                       */
         if (ok && act == A_SIGNOUT) br.until = time_now_ms() + SPOT_SIGNOUT_MS;
         if (login || (ok && act == A_SIGNOUT))
             base(S_PAIR);
@@ -1166,8 +1270,7 @@ static void got(void) {
             sp.load_at = time_now_ms();
             sp.log_from = log_size();
             spot_np();
-        }
-        else if (ok && act == A_REMOVE) {
+        } else if (ok && act == A_REMOVE) {
             br.selected[0] = 0;
             while (br.depth > 1 && top()->kind != L_STORAGE) drop(&br.lv[--br.depth]);
             show();
@@ -1193,13 +1296,16 @@ static void got(void) {
         }
         l->state = S_READY;
         br.poll_at = time_now_ms() + 2000;
-        if (l->kind == L_BASE && !br.caps_checked) request("caps", "", A_CAPS);
-        else show();
+        if (l->kind == L_BASE && !br.caps_checked)
+            request("caps", "", A_CAPS);
+        else
+            show();
     } else if (l->state == S_READY) /* Download Progress's refresh: the list stays */
         br.poll_at = time_now_ms() + 2000;
     else {
         l->state = S_ERROR;
-        l->retry = n < 0 || !strcmp(status, "offline") || !strcmp(status, "throttled") || !strcmp(status, "error");
+        l->retry = n < 0 || !strcmp(status, "offline") || !strcmp(status, "throttled") ||
+                   !strcmp(status, "error");
         tk_snprintf(l->note, sizeof l->note, "%s", msg);
         show();
     }
@@ -1242,7 +1348,8 @@ static int search_left(void *ctx, void *event) {
 
 /* A row's choice, on a timer: a row's click may not rebuild the list it is in. */
 static int go(const void *unused) {
-    static const char *const ops[] = { 0, "liked", "playlists", "albums", "artists", 0, "queue", "settings", "account", "downloaded" };
+    static const char *const ops[] = { 0, "liked", "playlists", "albums",  "artists",
+                                       0, "queue", "settings",  "account", "downloaded" };
     static const char *const cats[] = { "tracks", "albums", "artists", "playlists" };
     level_t *l = top();
     int i = br.arg;
@@ -1266,7 +1373,8 @@ static int go(const void *unused) {
             push(L_LIST, ops[r], "", "", MENU[r]);
         else { /* peq_ui.c's T9 edit over the title, its keyboard open */
             l->sel = widget_get_prop_int(br.view, "_ringnav_index", 0);
-            widget_destroy_children(br.page), br.view = 0; /* the box alone: the keyboard leaves no room for the rows */
+            widget_destroy_children(br.page),
+                br.view = 0; /* the box alone: the keyboard leaves no room for the rows */
             br.edit = edit_create(br.page, "text", 2, 26);
 #if M1PLUS
             widget_set_prop_str(br.edit, "tips", SPOT_T_TIPS);
@@ -1284,35 +1392,58 @@ static int go(const void *unused) {
     } else if (l->kind == L_CATS) {
 #if M1PLUS
         /* L_CATS owns the accepted query in its title, through Back and continuation. */
-        if (put(a, sizeof a, cats[i]) && put(a, sizeof a, l->title)) push(L_LIST, "search", a, "", CATS[i]);
+        if (put(a, sizeof a, cats[i]) && put(a, sizeof a, l->title))
+            push(L_LIST, "search", a, "", CATS[i]);
 #else
-        if (put(a, sizeof a, cats[i]) && put(a, sizeof a, br.term)) push(L_LIST, "search", a, "", CATS[i]);
+        if (put(a, sizeof a, cats[i]) && put(a, sizeof a, br.term))
+            push(L_LIST, "search", a, "", CATS[i]);
 #endif
     } else if (l->kind == L_DOWNLOADS) {
         if (!br.downloads) {
-            if (!i) push(L_LIST, "downloaded", "", "", "Downloaded Tracks");
-            else if (i == 1 && br.can_download) request("downloadstatus", "", A_DOWNLOAD);
-        }
-        else if (i == 3) push(L_STORAGE, "", "", "", "Storage Management");
-        else push(L_LIST, i == 0 ? "collections" : i == 1 ? "downloaded" : "jobs", "", "", i == 0 ? "Downloaded Playlists" : i == 1 ? "Downloaded Tracks" : "Download Progress");
+            if (!i)
+                push(L_LIST, "downloaded", "", "", "Downloaded Tracks");
+            else if (i == 1 && br.can_download)
+                request("downloadstatus", "", A_DOWNLOAD);
+        } else if (i == 3)
+            push(L_STORAGE, "", "", "", "Storage Management");
+        else
+            push(L_LIST,
+                 i == 0   ? "collections"
+                 : i == 1 ? "downloaded"
+                          : "jobs",
+                 "", "",
+                 i == 0   ? "Downloaded Playlists"
+                 : i == 1 ? "Downloaded Tracks"
+                          : "Download Progress");
     } else if (l->kind == L_STORAGE) {
         br.selected[0] = 0;
-        tk_snprintf(br.remove_kind, sizeof br.remove_kind, "%s", i == 0 ? "collections" : i == 1 ? "tracks" : "all");
-        if (i == 2) remove_request(0);
-        else push(L_SELECT, i ? "downloaded" : "collections", "", "", i ? "Select Tracks" : "Select Playlists");
+        tk_snprintf(br.remove_kind, sizeof br.remove_kind, "%s",
+                    i == 0   ? "collections"
+                    : i == 1 ? "tracks"
+                             : "all");
+        if (i == 2)
+            remove_request(0);
+        else
+            push(L_SELECT, i ? "downloaded" : "collections", "", "",
+                 i ? "Select Tracks" : "Select Playlists");
     } else if (l->kind == L_REMOVE) {
-        if (i == 2) remove_request(1);
-        else if (i == 1) pop();
+        if (i == 2)
+            remove_request(1);
+        else if (i == 1)
+            pop();
     } else if (l->kind == L_JOB) {
         static const char *const actions[] = { "pause", "resume", "cancel", "retry", "update" };
         tk_snprintf(a, sizeof a, "%s", l->args);
         if (put(a, sizeof a, actions[i])) request("job", a, A_DOWNLOAD);
     } else if (l->kind == L_SELECT && i == l->n + more(l)) {
-        if (br.selected[0]) remove_request(0);
-        else toast("Select at least one item");
+        if (br.selected[0])
+            remove_request(0);
+        else
+            toast("Select at least one item");
     } else if (l->kind == L_SELECT && i < l->n) {
         l->sel = i;
-        if (csv_toggle(br.selected, sizeof br.selected, cell(l, i, 1)) < 0) toast("Selection full. Remove these first");
+        if (csv_toggle(br.selected, sizeof br.selected, cell(l, i, 1)) < 0)
+            toast("Selection full. Remove these first");
         show();
     } else if (!strcmp(l->op, "collection") && i == l->n + more(l)) {
         push(L_JOB, "", l->args, "", "Download Controls");
@@ -1332,26 +1463,36 @@ static int go(const void *unused) {
         else if (put(c, sizeof c, l->f[3]))
             push(l->kind, l->op, l->args, c, l->title);
     } else {
-        const char *kind = cell(l, i, 0), *uri = cell(l, i, 1), *v = cell(l, i, 2), *ctx = cell(l, i, 4);
-        int queue = !strcmp(l->op, "queue"), dl = !strcmp(l->op, "downloaded"), shuffle = !strcmp(uri, "shuffle");
-        if (opens(kind)) { /* a job its controls; an album, playlist, artist or collection its list */
+        const char *kind = cell(l, i, 0), *uri = cell(l, i, 1), *v = cell(l, i, 2),
+                   *ctx = cell(l, i, 4);
+        int queue = !strcmp(l->op, "queue"), dl = !strcmp(l->op, "downloaded"),
+            shuffle = !strcmp(uri, "shuffle");
+        if (opens(
+                kind)) { /* a job its controls; an album, playlist, artist or collection its list */
             int job = !strcmp(kind, "job");
-            if (put(a, sizeof a, uri)) push(job ? L_JOB : L_LIST, job ? "" : kind, a, "", job ? ctx : v);
+            if (put(a, sizeof a, uri))
+                push(job ? L_JOB : L_LIST, job ? "" : kind, a, "", job ? ctx : v);
         } else if (!strcmp(kind, "track") && !strcmp(l->op, "collection")) {
             if (put(a, sizeof a, ctx) && put(a, sizeof a, cell(l, i, 5))) {
                 request("playcollection", a, A_PLAY);
-                tk_snprintf(sp.wanted, sizeof sp.wanted, "%s", strstr(uri, "spotify:track:") == uri ? uri + 14 : "");
+                tk_snprintf(sp.wanted, sizeof sp.wanted, "%s",
+                            strstr(uri, "spotify:track:") == uri ? uri + 14 : "");
             }
         } else if (!strcmp(kind, "missing")) {
             toast(cell(l, i, 3));
-        } else if (!strcmp(kind, "track")) { /* in its context, or alone; a queue row by its place; a download has no context */
-            if (queue ? put(a, sizeof a, cell(l, i, 5)) && put(a, sizeof a, uri)
-                : ctx[0] ? put(a, sizeof a, ctx) && put(a, sizeof a, cell(l, i, 5)) && put(a, sizeof a, uri)
+        } else if (!strcmp(kind, "track")) { /* in its context, or alone; a queue row by its place;
+                                                a download has no context */
+            if (queue    ? put(a, sizeof a, cell(l, i, 5)) && put(a, sizeof a, uri)
+                : ctx[0] ? put(a, sizeof a, ctx) && put(a, sizeof a, cell(l, i, 5)) &&
+                               put(a, sizeof a, uri)
                          : put(a, sizeof a, uri))
-                request(dl ? "playdownload" : queue ? "skip" : "play", a, A_PLAY); /* Now Playing once it plays */
+                request(dl      ? "playdownload"
+                        : queue ? "skip"
+                                : "play",
+                        a, A_PLAY); /* Now Playing once it plays */
         } else if (!strcmp(kind, "setting"))
             request(shuffle ? "shuffle" : "repeat",
-                    shuffle              ? strcmp(v, "on") ? "\ton" : "\toff"
+                    shuffle                 ? strcmp(v, "on") ? "\ton" : "\toff"
                     : !strcmp(v, "off")     ? "\tcontext"
                     : !strcmp(v, "context") ? "\ttrack"
                                             : "\toff",
@@ -1370,11 +1511,12 @@ static int br_tick(const void *unused) {
         wk.running = wk.done = 0;
         got();
     } else if (!wk.running && (int)(time_now_ms() - br.poll_at) >= 0 &&
-               (l->state == S_WAIT || ((l->state == S_PAIR || l->state == S_OLD) && g_backlight_status &&
-                                       window_manager_get_top_window(window_manager()) == br.page)))
+               (l->state == S_WAIT ||
+                ((l->state == S_PAIR || l->state == S_OLD) && g_backlight_status &&
+                 window_manager_get_top_window(window_manager()) == br.page)))
         fetch(l);
-    else if (!wk.running && !br.go && !br.edit && br.depth == 1 && l->state == S_READY && !br.caps_checked &&
-             (int)(time_now_ms() - br.poll_at) >= 0 && g_backlight_status &&
+    else if (!wk.running && !br.go && !br.edit && br.depth == 1 && l->state == S_READY &&
+             !br.caps_checked && (int)(time_now_ms() - br.poll_at) >= 0 && g_backlight_status &&
              window_manager_get_top_window(window_manager()) == br.page)
         request("caps", "", A_CAPS);
     else if (!wk.running && !br.go && l->state == S_READY && !strcmp(l->op, "jobs") &&
@@ -1389,7 +1531,8 @@ static int br_tick(const void *unused) {
 
 static int br_leave(const void *unused) {
     br.leave = 0;
-    if (br.edit) /* the search box emptied, so no search; its blur shuts the keyboard, then the box */
+    if (br.edit) /* the search box emptied, so no search; its blur shuts the keyboard, then the box
+                  */
         widget_set_text_utf8(br.edit, ""), widget_set_focused(br.edit, 0);
     else if (br.depth > 1)
         pop();
@@ -1399,9 +1542,7 @@ static int br_leave(const void *unused) {
 }
 
 /* Return: the search box shut, else a level back, the base back to Streaming. */
-static int br_keyup(void *ctx, void *event) {
-    return return_key(event, &br.leave, br_leave);
-}
+static int br_keyup(void *ctx, void *event) { return return_key(event, &br.leave, br_leave); }
 
 static int br_closed(void *ctx, void *event) {
     fetch_cancel();
@@ -1429,7 +1570,8 @@ int spot_open(void *ctx, void *event) {
     if (!sp.launched && smart_hold(spot_open, ctx, 0)) return 0;
     spot_launch();
     if (br.page || !(br.lv = calloc(SPOT_DEPTH, sizeof *br.lv))) return 0;
-    if (!(br.page = page_open("spotbrowse_page", br_closed, br_keyup))) return free(br.lv), br.lv = 0, 0;
+    if (!(br.page = page_open("spotbrowse_page", br_closed, br_keyup)))
+        return free(br.lv), br.lv = 0, 0;
     br.depth = 1;
     br.until = sp.launch_at + SPOT_OLD_MS;
     tk_snprintf(br.lv[0].op, sizeof br.lv[0].op, "account");
@@ -1443,9 +1585,10 @@ static void np_push(int menu) {
     int r = menu ? M_SETTINGS : M_QUEUE;
     push(L_LIST, r == M_QUEUE ? "queue" : "settings", "", "", MENU[r]);
 }
-/* Hold Return opens the page with no browser under it (spot_now_playing). The page closes first, unanimated and unseen,
- * as m1plus_play_page closes the stale one, then the browser opens at the level: Back goes down its levels, then to
- * where the hold began. On a timer: the click that asked is still the page's. */
+/* Hold Return opens the page with no browser under it (spot_now_playing). The page closes first,
+ * unanimated and unseen, as m1plus_play_page closes the stale one, then the browser opens at the
+ * level: Back goes down its levels, then to where the hold began. On a timer: the click that asked
+ * is still the page's. */
 static int np_browse(const void *unused) {
     int menu = ui.level;
     ui.leave = 0;
@@ -1454,7 +1597,8 @@ static int np_browse(const void *unused) {
     if (br.page) np_push(menu);
     return 0;
 }
-/* The Now Playing page's Queue (0) and Mode (1): the browser's Queue and Playback Settings levels, the page gone. */
+/* The Now Playing page's Queue (0) and Mode (1): the browser's Queue and Playback Settings levels,
+ * the page gone. */
 static void np_level(int menu) {
     if (SCRUBBING()) scrub_commit();
     if (!br.page) {

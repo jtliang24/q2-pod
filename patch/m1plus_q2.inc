@@ -1,9 +1,6 @@
 /* The names the M1 Plus port adds to the shared C files, at the Q2's values: patch/offsets.inc
  * includes this after upstream's own names. Each is V1.36's, or an upstream literal the shared code
  * now names; patch/m1plus_offsets.inc gives V2.1's. */
-#ifndef M1PLUS
-#define M1PLUS 0
-#endif
 #define UI_W 375
 #define CHOICE_CHECK "select" /* a CHOICE picker's checked option's image */
 #define UI_H 320
