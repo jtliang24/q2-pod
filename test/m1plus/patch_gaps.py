@@ -19,6 +19,7 @@ GAPS = {
     '946c4361a6': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15099 for stored in (2,):
     '033a3e377d': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15136 for answer,light,want in ((0,0,[]),(10,0,[(1,THEME),(1,TIMETITLE),(1,LIGHT),(9,
     'ef62eb1d6c': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15154 for answer,want in ((0,[]),(10,[(0,ROWART)])):
+    'f07af0d011': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15207 m,view,_=display({ROUNDED:1},sub=4,cls=RestartMachine,setup=classic_light); classic_light_on(m); m.answer=10; m.prompts=[]
     'cf2e605daf': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15167 assert writes==[(2,THEME),(0,TIMETITLE),(4,ACCENT),(0,ROUNDED)],writes
     'a639dcc618': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15172 for i,key,label in ((3,SHOWQ2POD,Show Wordmark),(9,HOMELIB,Library on Home),(10,R
     'a361fff5ed': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:9296 for preset in range(4):
@@ -48,7 +49,7 @@ GAPS = {
     '908dbe3d56': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:12591 assert ps_bar(pshome,2)==(Q2 Pod,0,0,classic_light_play_l) and ps_bar(pshome
     '352bd534ab': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:12592 assert ps_bar(pssongs,2)==(Songs,1,classic_light_play_l,0) and ps_bar(pssong
     '274c24a2ea.2': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:12593 assert ps_bar(pshome,0)==(Q2 Pod,1,0,0); passed()
-    'f0827065aa': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:12183 assert bm.get(bw_['view_battery']+O['W_W'])==29 and bm.get(bw_['view_battery']+O
+    '3a83596a54': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:13970 assert bm.get(bw_['view_battery']+O['W_W'])==29 and bm.get(bw_['view_battery']+O
     'cd74de1736': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:9907 assert bm.get(bw_[img_bt]+O[W_Y])==1 and bm.get(bw_[img_wifi]+O[W_Y])&0x
     'c587d0e468': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:9908 assert bands[:LEVEL]==outline
     '5e224e0d47': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:12187 assert bands[LEVEL:]==[(BX,y+1+j,12,1,color_t(c)) for j,c in enumerate(ROWS)]+SH
