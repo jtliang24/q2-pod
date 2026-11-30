@@ -202,6 +202,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'LYRIC_SAVE': ((0x536488, 0x0320f809, 'ringnav_lyric_save'), (0x536484, 0x24c667f0, None)),
         # Tidal's playlist, album and favourite-tracks threads' done store: sb $3,0($2) -> nop.
         'TIDAL_PAGE_DONE': ((0x48c31c, 0xa0430000, 0), (0x48c4ac, 0xa0430000, 0), (0x4891d4, 0xa0430000, 0)),
+        # The stream-URL thread's beqz past mcl_tidalStartPlayer -> nop: tidal_start answers without a URL too (1.8.4).
+        'TIDAL_NO_URL': (0x487b20, 0x10400006, 0),
         # importPlayList's jalr toolsGetDirectoryM3u8, its lw $t9 pinned: a card app's own playlists only.
         'M3U_DIR_CALL': ((0x518768, 0x0320f809, 'addon_m3u_dir'), (0x518764, 0x8f99bb64, None)),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
@@ -424,6 +426,7 @@ CALL_SITE_PURPOSES = {
     'FOLDER_RM': "a folder's delete quotes its path",
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
+    'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal and HiFi Music logins goes back, not Home',
@@ -504,6 +507,8 @@ M1PLUS_PORTS = {
     'STREAM_POLL_CALLS': ('native', "V2.1 creates a Tidal URL worker per request (get_tidal_trackurl, 0x512ed0); "
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
     'TIDAL_PAGE_DONE': ('unported', 'Tidal lists past 50 (1.5.0): goes with the Tidal list threads'),
+    'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51c288); goes with Tidal "
+                     'Downloads (REC_TIDAL_ID)'),
     'timezone_row': ('unported', "the time zone rows' offsets in effect now (1.5.0): goes with select_timezone"),
     'folder_click': ('unported', "videos played from Folder view (1.5.0), where the Q2's Videos row now opens; "
                      "V2.1's folder row click is not yet found. The M1's Videos row keeps 1.4.5's list "
