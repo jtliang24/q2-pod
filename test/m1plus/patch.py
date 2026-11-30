@@ -212,6 +212,8 @@ def signed(x): return x if x<0x80000000 else x-0x100000000
 SCOPE_RULES='/mnt/data/q2-library-scope'  # library_scope.c's folder marker rules, written by a library update
 LIBRARY_SCOPE=re.search(r'#define LIBRARY_SCOPE_TOKEN "(.*)"',(ROOT/'patch/library_scope.h').read_text())[1]
 MUSIC_WHERE=re.search(r'#define MUSIC_WHERE "(.*)" LIBRARY_SCOPE_TOKEN',INC)[1]+LIBRARY_SCOPE  # the Library's music
+if is_m1plus:  # the M1's has no scope token (Directory markers are unported): m1plus_offsets.inc's
+    MUSIC_WHERE=re.search(r'#define MUSIC_WHERE "(.*)"$',(ROOT/'patch/m1plus_offsets.inc').read_text(),re.M)[1]
 
 # Q2_TRACE=FILE logs every draw and widget-property call, each hook's return and each passed case, by value.
 TRACE=open(os.environ['Q2_TRACE'],'w') if os.environ.get('Q2_TRACE') else None
@@ -11462,7 +11464,8 @@ else:
     # name, and each row's album for Rate Album. The staging deque is restored.
     class ArtistYears(ClassMachine):
         def hook(self,u,address,size,unused):
-            if address!=syms['toolsQueryDbTable'] or ' order by ' not in (sql:=self.text(u.reg_read(REGS[1]))):
+            # the ranking query, on toolsQueryDbTable or (1.8.6's of_names, over the artist's names) straight to stock's
+            if address not in (syms['toolsQueryDbTable'],self.dbquery) or ' order by ' not in (sql:=self.text(u.reg_read(REGS[1]))):
                 return super().hook(u,address,size,unused)
             self.sqls.append(sql)
             self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',e) for e in self.ranked]
