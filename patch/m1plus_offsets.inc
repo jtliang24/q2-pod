@@ -46,6 +46,7 @@
 #define W_EMITTER 0x5c
 #define W_CHILDREN_LAYOUT 0x64
 #define W_VT 0x70
+#define VT_ON_PAINT_SELF 0x5c /* widget_vtable_t's on_paint_self, as V2.1's widget_on_paint_self (0x66db78) calls it */
 /* children_layouter_t: V2.1's str_t params is 12 bytes (V1.32's 16), so its vtable is at 0xc
  * (children_layouter_default_create, 0x63af2c). The default layouter's rows and cols follow at 0x10
  * and 0x12, then its x, y and spacing bytes (its set_param, 0x63a0e4: x 0x14, y 0x15, s 0x16). */

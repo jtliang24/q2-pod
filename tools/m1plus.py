@@ -563,6 +563,13 @@ M1PLUS_PORTS = {
 #     (usr/share/web/cgi-bin), unported (docs/m1plus-unported.md);
 #   WHEELMODE (DEFAULT_CONFIG_OFF): V1.36's Wheel Function key; V2.1 has none;
 #   pane_icon: Classic's Streaming pane icons; Classic is unported.
+# 1.8.4's, each ruled out likewise:
+#   TIDAL_NO_URL and the TIDAL_ALL_RET checks: V1.36's stream-URL thread answers Download All without a URL; V2.1's
+#     URL thread is another (0x51c288) and Download All rides on Tidal Downloads, unported (TIDAL_ALL_RET M1_UNPORTED);
+#   CONTEXT_DATA's tidalsongid and tidalmutex: zero stubs on the M1 (V2.1 has tidalStreamingLevelNext); only
+#     tidal_poll reads them, which returns at once with no Download All run;
+#   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
+#     data's end (0xa10fc8) and the payload's segment is its last, so the room above stays the M1's own.
 PDR_M1PLUS = (0x5f388c, 0x65800)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -652,6 +659,9 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     'slide_menu_on_scroll_done': 0x6123f4,  # what slide_menu's scroll_to binds to its animator's end (0x612320)
     'folder_refresh': 0x5318ac,  # folder_page_init's (0x53354c): navbar and table from pdeq_showlist
     'album_row': 0x4e93c8,  # getAllAlbum's toolsQueryDbTable callback (0x4ea458): a record to tools_pdeq_directory
+    # select * rows' sqlite3_exec callback, a song record from each songtable row (library_lists.c songs_by_path): what
+    # sort_filename (0x4ea138) hands toolsQueryDbTableAndSort, as V1.36's sort_filename hands it 0x506428
+    'db_song_row_callback': 0x4e9058,
     'gif_image_create': 0x5fb69c,
     'mcl_shuffle_pick': 0x5d03b0,  # mclNextSong's and mclPrevSong's shuffle pick (SHUFFLE_CALL)
     # The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six
@@ -678,6 +688,11 @@ M1PLUS_UNRESOLVED = {
     'ab_x': "Classic A-B fitted bar; AB_X_CALLS is unported",
     'batch_get_selectitem': "Classic playlist selection marks; Classic is unported",
     'fwupdate_tf': 'Network Update (netupdate.c): stock\'s TF card update, systemset_fwupdate_page_init unported',
+    # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256); V2.1's
+    # AWTK has no tk_sha256_*
+    'tk_sha256_init': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
+    'tk_sha256_hash': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
+    'tk_sha256_done': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
     # Home's Library list in Split (coverflow.c home_library, 1.6.7): bound only where Home's asset has
     # list_view_homelib, a geometry set's home_lib, which only Classic's has (unported on M1)
     'on_home_music_onclick': "Classic's Home Library list (coverflow.c home_library): Classic is unported",
@@ -699,6 +714,11 @@ M1PLUS_SHIMS = {
     'check_forbid_play_no_headset': ('unported', "1.8.1: Headphones Required; V2.1 has no such setting, so nothing "
                                                  'is forbidden'),
     'sort_playlist_addtime': ('ported', "V2.1's getMusicByPlayList, whose one order is V1.36's Time added"),
+    # 1.8.4's V1.36 routines
+    'album_covermode': ('q2only', "1.8.4: Album View's grid (library_lists.c album_view_toggle); V2.1's album_page has "
+                                  'no grid or switch'),
+    'widget_vtable_on_paint_self': ('ported', "1.8.4: font_weight.c's bold fallback; its own C on V2.1's flat vtable "
+                                              "(W_VT, VT_ON_PAINT_SELF), as V2.1's widget_on_paint_self calls it"),
 }
 M1PLUS_FUNCTION_ALIASES = {
     'device_set_volume': 'set_devicevolume',

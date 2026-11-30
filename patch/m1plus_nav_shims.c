@@ -11,6 +11,16 @@ int buzzeer_switch(int on) { return 0; } /* Key Tone: V2.1 has no buzzer command
 int check_forbid_play_no_headset(int notify) { return 0; }
 /* A playlist's songs in V1.36's Time added order: V2.1's getMusicByPlayList has only that one (playlists.c ple_query) */
 int sort_playlist_addtime(int id) { return getMusicByPlayList(id); }
+/* Album View's grid switch (1.8.4, library_lists.c album_view_toggle): V2.1's album_page has no grid, so no click */
+int album_covermode(void *page, void *event) { return 0; }
+/* AWTK's widget_vtable_on_paint_self (1.8.4, font_weight.c), which V2.1's AWTK lacks: the widget's own painter alone, no
+ * paint event. V2.1's vtables are flat, so its widget_on_paint_self (0x66db78) calls this slot with no parent walk; it
+ * dispatches a paint event only where the slot is empty, which this leaves out (RET_NOT_IMPL, as V1.36's). */
+int widget_vtable_on_paint_self(void *w, void *canvas) {
+    const char *vt = w ? P(w, W_VT) : (const char *)0;
+    int (*paint)(void *, void *) = vt ? *(int (*const *)(void *, void *))(vt + VT_ON_PAINT_SELF) : 0;
+    return paint ? paint(w, canvas) : 3;
+}
 /* AWTK's tk_str_end_with, which V2.1's AWTK lacks */
 int tk_str_end_with(const char *str, const char *part) {
     unsigned n = 0, m = 0;
