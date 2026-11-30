@@ -5863,6 +5863,79 @@ Flow, the status bar). Also what follows upstream:
 - Cover Flow follows the queue to the next album (`coverflow_tail` is live);
 - Home's row order.
 
+## 104. Device pass: V088m, upstream 1.8.4 (Nov 30)
+
+`.plan/device-pass-1-8-4.md` on `V088m` (§103: `staging` `a7d970c3`, `update.bin` `bce79c5816b2…`, `demo` `73c9709a…`, About
+"1.8.4 dev 1"), flashed by the user over V07Ym. V07Ym's checklist plus the fndiff list, weighted to the state kept in
+`.scratch` (now from `0xbd0000`), plus §103's checks. Sections 0-9 over `q2remote`; section 10 is the user's. Notes, shots
+and logs: `work/sync/1.8.4-pass/`. 42 items run over `q2remote`: 40 passed, none failed, 2 left for the user (a sleep, and
+a non-Latin title, as the card has none); 2 findings, both upstream's behaviour.
+
+**Passed:**
+- **0, before:** `demo` is the build's; Screen Off already Off (the user's value 1 min); `config.ini`, `boot-target`,
+  `q2-state`, `memoryfile` and `ringnav-*` backed up (`before/`); `q2-crash.log` had nothing since the flash; `peek` agrees
+  with the build.
+- **1, Home and the bar:** **(e)** Home's order is V07Ym's in Split, Full and Carousel (Now Playing, Library, Coverflow,
+  Folder, Favorites, Streaming, Settings; `1.1-home-top.png`, `1.3-home-full.png`, `1.3-carousel-1..6.png`), so the Hide
+  Streaming / Hide Folder restack leaves it alone by default. Battery's four modes on Modern, no stale digits or second
+  battery (`1.5-battery-*.png`). Home's Cover Flow row opens Cover Flow by a tap and by the knob and Centre.
+- **2, (a) faux bold:** only Now Playing's title is doubled on Modern (A below). Minimal stays regular.
+- **3, settings and (c):** System Setting has no Language row (`3.2-system*.png`); the rows below the gap open their own
+  pages by a tap (About, Theme, Screen Rotation, App Store) and by the knob and Centre (Date and time, App Store), so no
+  row is shifted. Appearance has V07Ym's six rows, no Show Wordmark, Position Bar or Hide rows; Controls and Playback read
+  the config (Knob: Navigation, Knob Up: List Up, Crossfade, Resume Songs …). **(f)** About reads "1.8.4 dev 1"; no update
+  notice on Home or About.
+- **4, the Library:** the rows, Long Songs from the cache (4 songs, no measuring), Most Played, Playlists, Era (2000s,
+  2010s, 2020s; albums by year), Albums (List) and an album, the hold menu, a folder's song (3 of 16), Shuffle Albums
+  (Next stays in the album; the queue panel shows the whole library, as before).
+- **5, Now Playing and the queue:** Play, Next, Previous by the keys; Play Next lands next (13 of 490); the queue panel;
+  Play Mode's four values keep the queue; Crossfade on (5 s) starts the next track before the end, then off again; the knob
+  opens the volume bar and steps (36, 37, 36); ⋯ and the swipe pages.
+- **6, (d) Cover Flow follows the queue:** on the playing album, Next to a far album jumps there at once (`6.2-tail-*.png`),
+  to a near one glides (caught mid-glide, `6.4-tail-*-a.png`); a cover swiped away stays put on Next (`6.5-*.png`); re-entry
+  opens on the playing album. Taps, swipes, Centre, Back and the long press as §102. Track lists show no lengths: Scan Song
+  Durations is unported, so `duration_text` stays empty (closes §102's note).
+- **7, apps:** Internet Radio plays a favourite (AAC) and stops, the queue file untouched; Soloify opens its browser; the
+  Streaming page. **(b)** the App Store lists AirPlay (B below).
+- **8, `.scratch` state across a screen-off and a reboot:** a Centre double press turns the screen off while playing; on
+  waking, playback went on (02:22 → 03:07), and across a track change the lock screen and Now Playing show the next song
+  (14 of 490). Cover Flow left open with the screen off followed the queue to the next album (`8.3-unlocked-*.png`). A shell
+  reboot (Boot to: Q2 Pod for it, then back to Rockbox) kept a Shuffle Albums queue: the same song, 426 of 489, 00:52, paused;
+  `peek` `s.active` 1, `s.n` 489, `s.shuffle` 3 at `0xbe0974`, inside the new `.scratch`; `ringnav-subset` and `config.ini`
+  byte-identical; Next stays in the album. `q2-crash.log` has one new entry, the reboot itself.
+
+**(g) `demo`'s memory** (`/proc/<pid>/status`, kB):
+
+| When | VmRSS | VmHWM |
+|---|---|---|
+| Now Playing, after the section 8 reboot | 26,392 | 26,392 |
+| Cover Flow, 10 swipes | 27,540 | 27,636 |
+| Library: Artists, Albums, All Songs | 26,424–27,364 | 28,284 |
+| Before that reboot (~30 min: Cover Flow, radio, Soloify, shuffles) | 30,544–30,656 | 32,636 |
+
+§102's V07Ym: Cover Flow 27,200, the Library 26,248–27,164 with a peak of 28,452. Flat.
+
+**Findings** (`.plan/v088m-pass-findings.md`; no regressions):
+- **A (follows upstream, a look to judge):** faux bold shows on Now Playing's title only, on Modern dark and Light; legible
+  and clean at 4× (`2-bold-np-compare.png`, `2-bold-minimal-vs-light-np.png`). Every other compared label is V07Ym's
+  weight. A shot can catch a Now Playing line mid-repaint, the regular lines too, so that tear isn't the bold.
+- **B (follows upstream):** the App Store lists AirPlay at row 11, and RockWheel, neither of which the M1 runs; the device
+  listed AirPlay on V07Ym too. Soloify is still missing with the live list at `SH_MAX` (§102's A, closed), so the suite's
+  "Soloify at row 11" holds only for its fixed list.
+
+Notes, not findings: fast swipes moved two covers each; the battery stayed white with the cable in because it read Full
+(V2.1's `bar_power` icon, not `bar_charge`); Previous pressed twice within half a second stayed on the track once.
+
+**10, for the user:** a power-off and on (resume and settings); Bluetooth (a sink, LDAC HQ, Resume on Connect); the USB DAC
+and the jack; the bar's charging colour with the battery below full; Cover Flow and the knob by touch at full speed; the
+faux bold by eye; the volume dialog with the screen off; a sleep.
+
+**11, after:** Screen Off back to 1 min through System Setting → Display setting → Screen Off (`LIGHTTIME=3`), Boot to
+back to Rockbox, both through the UI. Crossfade, Play Mode, the volume, Home, Battery, Theme and Light Mode were changed for
+checks and put back through the UI; `config.ini` differs from `before/` only in `LIGHTTIME`. Playback is paused. The queue
+is now a Shuffle Albums queue, not the user's 489-song list (Play Next, a folder's song and Shuffle Albums replaced it); not
+restored. The device stays on V088m.
+
 ## How to check a build now
 
 ```sh
