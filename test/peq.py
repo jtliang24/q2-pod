@@ -2903,6 +2903,23 @@ def video_check(tmp):
     # The length from ffmpeg -i's report, for the position bar.
     assert lib.duration(b'Input #0, mov\n  Duration: 01:02:03.45, start: 0.0\n') == 3723
     assert lib.duration(b'  Duration: N/A, bitrate: N/A') == 0 and lib.duration(b'') == 0
+    # The picture's size from the same report's first video stream, and whether ten of its frames fit the memory free.
+    w, h = C.c_int(), C.c_int()
+    def size(report):
+        return (w.value, h.value) if lib.picture(report, C.byref(w), C.byref(h)) else None
+    assert size(b'  Duration: 00:01:00.00\n    Stream #0:0(und): Video: h264 (High) (avc1 / 0x31637661), '
+                b'yuv420p(tv, bt709), 1920x1080 [SAR 1:1 DAR 16:9], 30 fps\n') == (1920, 1080)
+    assert size(b'    Stream #0:0: Video: hevc (Main 10) (hvc1 / 0x31637668), '
+                b'yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 3840x2160, 45000 kb/s') == (3840, 2160)
+    assert size(b'    title : a film, 640x480\n    Stream #0:0: Audio: aac, 48000 Hz, stereo') is None
+    assert size(b'    Stream #0:0: Video: h264, none, 0x0\n    Stream #0:1: Video: mjpeg, yuvj420p, 500x500') is None
+    assert size(b'') is None
+    lib.too_large.argtypes = [C.c_int, C.c_int, C.c_uint]
+    assert [lib.too_large(*s, 40000) for s in ((640, 360), (1280, 720), (1920, 1080), (2560, 1440), (3840, 2160))] == \
+        [0, 0, 0, 1, 1]
+    assert lib.too_large(1920, 1080, 30375) == 0 and lib.too_large(1920, 1080, 30374) == 1
+    assert lib.too_large(3840, 2160, 0) == 0 and lib.too_large(0, 2160, 1) == 0 and lib.too_large(3840, -1, 1) == 0
+    assert lib.too_large(2**31 - 1, 2**31 - 1, 2**32 - 1) == 1  # no overflow on a size no picture has
     # A quit's place, kept for next time, but 0 within 30 s of either end; an unknown length keeps it.
     assert [lib.resume_at(p, 600) for p in (0, 29, 30, 300, 570, 571, 600)] == [0, 0, 30, 300, 570, 0, 0]
     assert lib.resume_at(5000, 0) == 5000
@@ -2991,7 +3008,7 @@ def video_check(tmp):
                  b'Foo - Bar a="b"', b'Foo - title="Song" song_spot="M"', b'Foo - subtitle="X" text2="Y"',
                  b'A - text="x', b'A - B text="x"', b' - text="x"', b'- text="x"', b'A  -  text="x"'):
         assert icy(same) == same, same
-    print('Videos: ffmpeg argv, frame pacing, Bluetooth volume, length, bar and back chevron passed; radio tags passed.')
+    print('Videos: ffmpeg argv, frame pacing, Bluetooth volume, length, picture size, bar and back chevron passed; radio tags passed.')
 
 
 def audio_writer_check(tmp):
@@ -3161,6 +3178,15 @@ static int card_path(const char *s) { return 1; }
 static long file_size(const char *p) { return -1; }
 static int quality = 27; static void *queue;
 #define tidalStreamingLevelNow (&quality)
+#define tidalStreamingLevelNext (&quality)
+/* Download All's (tidal_all, tidal_poll; test/fw/test_tidal.py runs them): what they reach, here only so tidal.c builds */
+static unsigned char g_backlight_status, tidal_id_mutex[24];
+static char tidal_song_id[0x400];
+#define tidalmutex tidal_id_mutex
+#define tidalsongid tidal_song_id
+static void toast(const char *text) {}
+static void reset_poweroptions_timer(int standby, int off, int screen) {}
+static void tidal_all_show(void) {}
 #define mcl_pdeqplaylist (&queue)
 static int play_pos;
 #define MCL_POS (&play_pos)
@@ -3172,6 +3198,8 @@ static _Atomic unsigned long long clk = 1000;
 static char last[64];
 static int mclGetPlayStatus(void) { return status; }
 static unsigned long long now_ms(void) { return clk; }
+static unsigned time_now_ms(void) { return (unsigned)clk; }
+static void sleep_ms(unsigned ms) { usleep(ms * 1000); }
 /* stTidalTracks as on MIPS: total, limit, offset and the deque at byte 12, here rows' address. */
 static unsigned char tracks[24], tidal_albuminfo_thread_run, tidal_collection_thread_run;
 static int rows, runs, fail_at, reopen_at;
@@ -3244,7 +3272,7 @@ static int unlinked(const char *p) { int r = unlink(p); ++ended; return r; }
 TIDAL_SOURCE
 static void wait_for(_Atomic int *v, int want) { for (int i = 0; i < 3000 && *v != want; i++) usleep(1000); assert(*v == want); }
 static int has(const char *id) { char p[300]; snprintf(p, sizeof p, TIDAL_DIR "/%s-27.flac", id); return !access(p, 0); }
-static void play(const char *id) { char u[64]; snprintf(u, sizeof u, "https://x/%s.flac", id); tidal_play(u, id); }
+static void play(const char *id) { char u[64]; snprintf(u, sizeof u, "https://x/%s.flac", id); tidal_play(u, id, 0); }
 static void finish(int n) { usleep(20000); gate = 0; wait_for(&ended, n); usleep(20000); }
 int main(void) {
     gate = 1; play("A"); wait_for(&performing, 1); /* stopped 2 s between tracks, then playing: kept */
@@ -3642,6 +3670,7 @@ static int __xstat(int v, const char *p, unsigned *s) {
     s[12]=1200u<<20; s[16]=1; return 0;
 }
 static int unlink(const char *p) { ++attempts; if (fail) return -1; --left; return 0; }
+static struct { void *all; unsigned since; unsigned char full; } td; /* no Download All here */
 static void trim(void) {''' + trim + r'''
 int main(void) {
     left=3; trim(); assert(left==1 && attempts==2);

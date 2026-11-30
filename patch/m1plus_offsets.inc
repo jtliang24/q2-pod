@@ -46,6 +46,7 @@
 #define W_EMITTER 0x5c
 #define W_CHILDREN_LAYOUT 0x64
 #define W_VT 0x70
+#define VT_ON_PAINT_SELF 0x5c /* widget_vtable_t's on_paint_self, as V2.1's widget_on_paint_self (0x66db78) calls it */
 /* children_layouter_t: V2.1's str_t params is 12 bytes (V1.32's 16), so its vtable is at 0xc
  * (children_layouter_default_create, 0x63af2c). The default layouter's rows and cols follow at 0x10
  * and 0x12, then its x, y and spacing bytes (its set_param, 0x63a0e4: x 0x14, y 0x15, s 0x16). */
@@ -657,6 +658,7 @@ static inline int arc_out(int r, int y) {
 #define EVT_ANIM_END 0x127
 #define slide_stride(w) I(w, W_H)
 #define SLIDE_EASING 8          /* stock scroll_to easing */
+#define CF_TAP_MS 320           /* Cover Flow's glide to a near album (coverflow_tail), upstream's */
 
 /* Play/Pause hold queue menu (docs/internals.md). AWTK input_device_status lives at
  * wm+0x98 (window_manager_get_input_device_status @0x66e734): 16 key records of 0x18 bytes from
@@ -713,6 +715,9 @@ static inline int arc_out(int r, int y) {
 #define PLAYMORE_COUNT 7
 #define PLAYMORE_SEARCH 3
 #define CLASS_ALBUMS 0xf003     /* all albums: rows open getMusicByAlbum (load_localclass_list 0xff10) */
+/* album_page's grid (V1.36's album_modetype 1): V2.1's album_page has no grid and no album_modetype, whose
+ * stand-in reads 0, so the grid's code (navigation.c's touch map) never runs; upstream's value, copied. */
+#define ALBUM_GRID 3
 #include "library_scope.h"
 #define MUSIC_WHERE "fileurl not like '/mnt/mmc/audiobooks/%' and fileurl not like '/mnt/mmc/podcasts/%' and fileurl not like '%.m4b'"
 /* Tags may store a full date (20220510 or 2022-05-10); compare the year before aggregating. */
@@ -774,6 +779,9 @@ static inline int arc_out(int r, int y) {
 #define MCL_FD 0xa0abec
 #define INITCONFIG_SPEED_RET 0x4d86c4
 #define INITCONFIG_MODE_RET 0x4d8738
+/* tidal_start's way back for a song Download All asked for (tidal_play returns 1): V2.1's URL thread is another
+ * (0x51c288), and tidal_start passes no song id (TIDAL_ID_REG), so tidal_play never returns 1 here. */
+#define TIDAL_ALL_RET M1_UNPORTED
 /* config_init applies the saved play mode itself at boot, before memory play reads the queue: its
  * mclSetPlayMode call (jalr 0x4e596c) returns here. V1.32's goes through ringnav_bootmode. */
 #define BOOT_MODE_RET 0x4e5974

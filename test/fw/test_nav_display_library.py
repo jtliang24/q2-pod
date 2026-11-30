@@ -332,8 +332,10 @@ STATE = {'THEME': 'theme', 'LIGHT': 'light', 'ACCENT': 'accent', 'ROUNDED': 'rou
 
 
 def appearance_titles(t):
-    """Appearance's rows under theme t: Theme, then t's options in its theme.xml's order."""
-    return ['Theme'] + [o['label'] if o['setting'] == 'SETTING_OWN' else PAYLOAD[o['setting']][0] for o in t['opts']]
+    """Appearance's rows under theme t: Theme, t's options in its theme.xml's order, then the Home switches every
+    theme has."""
+    return ['Theme'] + [o['label'] if o['setting'] == 'SETTING_OWN' else PAYLOAD[o['setting']][0] for o in t['opts']] + \
+        ['Hide Streaming', 'Hide Folder']
 
 
 def stored_key(t, o):
@@ -385,7 +387,8 @@ def test_appearance_lists_theme_then_minimals_options_in_its_order(fw):
     assert len(page.pages) == 2 and page.title() == 'Appearance'
     assert titles(page.view()) == appearance_titles(t)
     # no set_text: a row reads "Title: value", a switch its On or Off
-    switches = [PAYLOAD[o['setting']][0] for o in t['opts'] if o['setting'] in PAYLOAD and PAYLOAD[o['setting']][2]]
+    switches = [PAYLOAD[o['setting']][0] for o in t['opts'] if o['setting'] in PAYLOAD and PAYLOAD[o['setting']][2]] + \
+        ['Hide Streaming', 'Hide Folder']
     assert switches and [row[0] for row in rows(page.view()) if row[1] is not None] == switches
     read = readings(page.view())
     # the running theme's name, and Accent at Minimal's own default, under its own key
@@ -393,6 +396,7 @@ def test_appearance_lists_theme_then_minimals_options_in_its_order(fw):
     # nothing stored: the payload's own defaults (dark, Minimal round, Split, the clock in the title); no Rockbox: Favorites
     assert (read['Light Mode'], read['Rounded Corners'], read['Home'], read['Shortcut'], read['Time in Title']) == \
         ('Off', 'On' if t['name'] == 'Minimal' else 'Off', 'Split', 'Favorites', 'On')
+    assert (read['Show Wordmark'], read['Hide Streaming'], read['Hide Folder']) == ('On', 'Off', 'Off')
 
 
 def test_classic_appearance_rows_read_title_and_value_and_its_own_options(fw):
@@ -451,11 +455,17 @@ def test_classic_accent_takes_classic_blue_after_green_and_skips_ivory(fw):
 def test_shortcut_cycles_in_its_menu_order(fw):
     ui = Ui(fw)
     page = appearance(fw, ui, SHORTCUT=b'0')
-    seen = clicks_of(fw, ui, page, 'Shortcut', 10)
-    # Rockbox, Favorites, Shuffle, Rated Albums, Playlists, Artists, Albums, Games, Podcasts, Audiobooks, Rockbox
+    seen = clicks_of(fw, ui, page, 'Shortcut', 11)
+    # Rockbox, Favorites, Shuffle, Rated Albums, Playlists, Artists, Albums, Games, Podcasts, Audiobooks, None, Rockbox
     assert [v for v, _ in seen] == ['Favorites', 'Shuffle', 'Rated Albums', 'Playlists', 'Artists', 'Albums', 'Games',
-                                    'Podcasts', 'Audiobooks', 'Rockbox']
-    assert [w for _, w in seen] == [[('SHORTCUT', v)] for v in (3, 5, 4, 7, 1, 2, 6, 8, 9, 0)]
+                                    'Podcasts', 'Audiobooks', 'None', 'Rockbox']
+    assert [w for _, w in seen] == [[('SHORTCUT', v)] for v in (3, 5, 4, 7, 1, 2, 6, 8, 9, 11, 0)]
+
+
+def test_shortcut_none_reads_as_none_and_goes_on_to_rockbox(fw):
+    ui = Ui(fw)
+    page = appearance(fw, ui, SHORTCUT=b'11')
+    assert [(v, w) for v, w in clicks_of(fw, ui, page, 'Shortcut', 1)] == [('Rockbox', [('SHORTCUT', 0)])]
 
 
 def test_home_cycles_split_full_carousel(fw):
@@ -689,8 +699,8 @@ def test_cover_flow_page_holds_artist_view_playlists_sort_refresh_and_large_libr
     ui.click(button_of(page.view(), 'Cover Flow'))
     assert page.title() == 'Cover Flow'
     found = titles(page.view())
-    assert len(found) == 6 and found[:2] == ['Artist View', 'Playlist View'] and found[2].startswith('Cover Flow ')
-    assert found[3:] == ['Refresh Cover Flow', 'Fast Navigation', 'Scan Song Durations']
+    assert len(found) == 7 and found[:2] == ['Artist View', 'Playlist View'] and found[2] == 'Sort'
+    assert found[3:] == ['Refresh Cover Flow', 'Fast Navigation', 'Scan Song Durations', 'Position Bar']
 
 
 class Settings:
@@ -705,14 +715,14 @@ class Settings:
         fw.fn('ringnav_systemset', C.c_int, C.c_void_p, C.c_void_p)(self.win.addr, None)
 
 
-def test_system_settings_adds_its_rows_and_hides_four(fw):
+def test_system_settings_adds_its_rows_and_hides_five(fw):
     ui = Ui(fw)
     Config(fw)
     page = Settings(fw, ui)
     assert titles(page.view) == ['stock_1', 'stock_2', 'stock_3', 'Controls', 'stock_4', 'system_time', 'stock_0', 'App Store',
                                  'system_update', 'system_reset', 'stock_5', 'stock_6', 'stock_7', 'stock_8', 'system_about']
-    # stock's Wheel Function, In-Vehicle, General and System
-    assert [item.name for item in page.view.children if not item.visible] == ['stock_5', 'stock_6', 'stock_7', 'stock_8']
+    # stock's Language (English only for now), Wheel Function, In-Vehicle, General and System
+    assert [item.name for item in page.view.children if not item.visible] == ['stock_0', 'stock_5', 'stock_6', 'stock_7', 'stock_8']
     # the rows stock moved to its System page open stock's pages from here
     opened = []
     fw.mock('navigator_to', lambda name, *_: opened.append(C.string_at(name).decode()))
@@ -2069,12 +2079,14 @@ def test_hold_return_does_nothing_dark_or_while_windows_move(fw, st, stand_in):
     assert hold() == ['home_page', 'localmusic_page'] and hold.opened == []
 
 
-@pytest.mark.parametrize('ctx, page, start', [
-    ((0x51000, 3, 0xf001, 2), 1, None),  # car mode plays: stock's page
-    ((0x51000, 3, 0xf001, 0), 0, (0x51000, 3, 0xf001, 0)),  # otherwise the paused start, without the page
-    ((0x51000, 3, 0xff, 0), 0, None)])  # no class: nothing to resume
-def test_the_boot_resume_starts_paused_without_opening_now_playing(fw, ctx, page, start):
+@pytest.mark.parametrize('ctx, forbidden, page, start', [
+    ((0x51000, 3, 0xf001, 2), 0, 1, None),  # car mode plays: stock's page
+    ((0x51000, 3, 0xf001, 2), 1, 0, (0x51000, 3, 0xf001, 3)),  # Headphones Required refuses it: paused, as below
+    ((0x51000, 3, 0xf001, 3), 1, 0, (0x51000, 3, 0xf001, 3)),  # otherwise the paused start, without the page, unasked
+    ((0x51000, 3, 0xff, 3), 0, 0, None)])  # no class: nothing to resume
+def test_the_boot_resume_starts_paused_without_opening_now_playing(fw, ctx, forbidden, page, start):
     context = (C.c_int * 4)(*ctx)
+    fw.mock('check_forbid_play_no_headset', lambda *_: forbidden)
     fw.fn('ringnav_boot', None, C.c_char_p, C.c_void_p)(b'playing_page', context)
     assert len(fw.calls('navigator_to_with_context')) == page
     assert [a[:4] for _, a in fw.calls('player_start')] == ([start] if start else [])
@@ -2431,6 +2443,18 @@ class Library:
         """Stock's query name: rows into the staging deque, their count back."""
         self.fw.mock(name, lambda *_: self.staging().extend(rows) or len(rows))
 
+    def by_path(self, rows):
+        """songs_by_path's one query: the rows whose path its fileurl in (...) list names. Its SQL is kept in sent."""
+        self.sent = []
+
+        def query(db, sql, *_):
+            text = C.string_at(sql).decode('latin-1')
+            self.sent.append(text)
+            found = [r for r in rows if "'%s'" % field(r, 'path').decode('latin-1').replace("'", "''") in text]
+            self.staging().extend(found)
+            return len(found)
+        self.fw.mock('stock_dbquery_trampoline', query)
+
     def tasks(self, *names):
         """Cover tasks as albumcoverinfo_init leaves them: both art flags set, the name a heap copy at +4."""
         strdup = self.fw.fn('strdup', C.c_void_p, C.c_char_p)
@@ -2755,10 +2779,14 @@ def test_stored_lists_hide_discovery_and_take_the_librarys_titles(fw, records, c
     library = [records.song(title=b'Track 1', path=b'/mnt/mmc/Music/b.cue', cue=0),
                records.song(title=b'Track 2', path=b'/mnt/mmc/Music/b.cue', cue=60),
                records.song(title=b'Dee', path=b'/mnt/mmc/Music/d.flac')]
-    lib.query('getAllMusic', library)
+    lib.by_path(library)
     load = Localclass(fw, lib, played)
     assert load(cls) == 3 and load.shown() == [b'Kept', b'Track 2', b'Dee']
-    assert [a[0] for _, a in fw.calls('getAllMusic')] == [3]  # the library once, unsorted
+    # one query for the untitled rows' paths, never the whole library
+    assert not fw.calls('getAllMusic') and len(lib.sent) == 1
+    assert lib.sent[0].startswith('select * from songtable not indexed where fileurl in (')
+    assert [p in lib.sent[0] for p in ("'/mnt/mmc/Music/b.cue'", "'/mnt/mmc/Music/d.flac'", 'a.flac', 'c.flac')] == [
+        True, True, False, False]
 
 
 def test_a_cue_track_takes_its_own_title_where_its_siblings_slot_comes_first(fw, records):
@@ -2774,7 +2802,7 @@ def test_a_cue_track_takes_its_own_title_where_its_siblings_slot_comes_first(fw,
         if listen_key(second) & 3 == taken & 3 and listen_key(second) != taken:
             break
     assert listen_key(second) & 3 == taken & 3 and listen_key(second) != taken, 'no CUE start shares the first slot'
-    lib.query('getAllMusic', [first, second])
+    lib.by_path([first, second])
     load = Localclass(fw, lib, [records.song(path=path, cue=start.value)])
     assert load(0xf007) == 1 and load.shown() == [b'Track 2']
 
@@ -2785,7 +2813,7 @@ def test_a_stored_list_with_nothing_to_look_up_never_reads_the_library(fw, recor
     # every song titled, but for a folder row, or a song with no path to find it by
     other = records.song(name=b'b.flac', kind=4 if row == 'folder' else 8)
     load = Localclass(fw, lib, [records.song(title=b'A', path=b'/mnt/mmc/a.flac'), other])
-    assert load(0xf00a) == 2 and not fw.calls('getAllMusic')
+    assert load(0xf00a) == 2 and not fw.calls('getAllMusic') and not fw.calls('stock_dbquery_trampoline')
 
 
 def test_an_untagged_song_with_no_path_reads_its_name_as_stored(fw, records):

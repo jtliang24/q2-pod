@@ -23,6 +23,7 @@ extern int stock_home_trampoline(void *win, void *ctx), stock_scan_all_trampolin
     stock_album_cover_trampoline(const char *, const char *, int, int);
 
 enum { PREPARING, COVERS, TRACKS };
+#define TAIL_GLIDE 4 /* albums coverflow_tail glides to; farther, it moves at once */
 cf_page_t cf __attribute__((section(".scratch")));
 
 static int pick(void *ctx, void *event);
@@ -39,7 +40,7 @@ static int library_write(int (*stock)(void *, void *), void *a, void *b) {
 }
 /* Stock's songtable has only its primary key, so an album's songs (getMusicByAlbum's like, on the
  * UI thread at each album open), a file's row (deleteMusicFromMusicDb, the folder scan's check and
- * refresh) and Recently Added each read the whole table. Update Local Music drops the table, and
+ * refresh) and Recently Added each read the whole table. Update Library drops the table, and
  * its indexes with it, so a scan ends by adding them: on its own thread and stock's shared handle,
  * while the library still reads as scanning. A library no scan has run on since has none and reads
  * as before. A reader on another connection makes the create fail (after the 500 ms the shared
@@ -149,6 +150,69 @@ char *art_path(char *out, unsigned key, const char *suffix) {
 /* Asks the image cache for a cover only once its file exists: a load made before the worker wrote
  * it stays a failure, and the placeholder would stay until a reboot. url is "file://" + the path. */
 static int art_exists(const char *url) { return !access(url + 7, 0); }
+
+/* name's key when it is "<key>.jpg" as art_path spells it: a cover or a "no art" marker. */
+static int art_name(const char *name, unsigned *key) {
+    *key = 0;
+    for (int i = 0; i < 8; ++i) {
+        unsigned c = (unsigned char)name[i];
+        if (c >= '0' && c <= '9')
+            *key = *key << 4 | (c - '0');
+        else if (c >= 'a' && c <= 'f')
+            *key = *key << 4 | (c - 'a' + 10);
+        else
+            return 0;
+    }
+    return !strcmp(name + 8, ".jpg");
+}
+/* qsort's order of unsigned keys (library_lists.c's era keys too) */
+int key_cmp(const void *a, const void *b) {
+    unsigned x = *(const unsigned *)a, y = *(const unsigned *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* The keys of ART_DIR's covers and markers, sorted, *n of them; 0 when the folder can't be read or
+ * memory runs out. Read once an open rather than asked album by album: exFAT keeps no index, and
+ * with the dentry cache cold (after a reboot) a lookup scans the folder from where the last one
+ * ended, so in another order than the covers were built in (Random, a changed Sort) a lookup
+ * scanned about half of it, and one for an album not built yet all of it. ponytail: a readdir
+ * makes no dentries, so after a reboot a cover's first art_exists, as it comes on screen, still
+ * scans: one lookup a cover shown, not one an album at open. With Fast Navigation the half-copy
+ * walk (coverflow_halves) still looks up each album's .half, and the file of each marker and of
+ * each cover still waiting for a half, cold, once a boot. */
+static unsigned *art_keys(unsigned *n) {
+    unsigned size = 1024, key, *keys = 0;
+    void *d = opendir(ART_DIR);
+    *n = 0;
+    if (d) keys = calloc(size, sizeof *keys);
+    for (struct dirent *e; keys && (e = readdir(d));) {
+        if (!art_name(e->d_name, &key)) continue;
+        if (*n == size) {
+            unsigned *more = realloc(keys, 2 * size * sizeof *keys);
+            if (!more) {
+                free(keys);
+                keys = 0;
+                break;
+            }
+            keys = more, size *= 2;
+        }
+        keys[(*n)++] = key;
+    }
+    if (d) closedir(d);
+    if (keys) qsort(keys, *n, sizeof *keys, key_cmp);
+    return keys;
+}
+
+/* Whether key is in keys[0..n), sorted (library_lists.c's era keys too). */
+int has_key(const unsigned *keys, unsigned n, unsigned key) {
+    unsigned lo = 0, hi = n;
+    while (lo < hi) /* the first key not below this one */
+        if (keys[(lo + hi) / 2] < key)
+            lo = (lo + hi) / 2 + 1;
+        else
+            hi = (lo + hi) / 2;
+    return lo < n && keys[lo] == key;
+}
 
 /* path's size, -1 when it can't be opened */
 long file_size(const char *path) {
@@ -680,7 +744,7 @@ static void drop_unknown(void) {
     deque_destroy(songs);
 }
 
-/* Sort, Display settings' Coverflow Sort and the rated albums' card
+/* Sort, Cover Flow settings' Sort and the rated albums' card
  * (docs/internals.md#coverflow-sort): Album is the stock order;
  * Artist sorts by artist without a leading article, as every library list does (ringnav_sort_key),
  * then year, then album; Year in Playback settings' Year order (year_sql), undated last; Recently Added by the newest song's time_create; Most Played by the
@@ -1230,12 +1294,14 @@ static void *split(void *stock) {
     deque_destroy(stock);
     return out;
 }
-/* navigation.c's Albums list (load_localclass_list 0xf003), split in place as Coverflow's: its size. */
+/* navigation.c's Albums list (load_localclass_list 0xf003), split in place as Coverflow's: its size.
+ * The list empties once copied, not after the split: its rows, the copy's, the query's and the
+ * split's were four album lists held at once. Out of memory the copy comes back, unsplit. */
 int coverflow_split(void *list) {
     void *copy = _create_deque("stSongInfo"), *out;
     deque_init_copy(copy, list);
-    out = split(copy);
     deque_clear(list);
+    out = split(copy);
     deque_assign(list, out);
     deque_destroy(out);
     return (int)deque_size(list);
@@ -2529,6 +2595,7 @@ static int touched(void);
  * for every widget: over Coverflow's slide_menu it draws the frame, rendered again only when the
  * position or a texture has changed. */
 void coverflow_paint(void *w, void *canvas) {
+    coverflow_position_paint(w, canvas);
     int c, frac, n;
     if (fl.panel && w && flip_paint(w, canvas)) return;
     if (!w || w != cf.slide || !fx.frame || cf.screen != COVERS ||
@@ -2865,6 +2932,7 @@ static void covers(int dir) {
     }
     view_show(cf.body, 0);
     if (!cf.covers) {
+        coverflow_position_reset();
         void *f = widget_factory();
         int depth = fx_open();
         cf.covers = widget_factory_create_widget(f, "view", cf.page, 0, 0, UI_W, client_h());
@@ -2973,15 +3041,22 @@ static void load(void) {
     load_albums(t0);
     if (cf_traced) unlink(CF_TRACE);
 }
+void *queue_now(unsigned *pos, unsigned *n);
+/* The queue's song coverflow_tail last saw, and its album's index in albums, or -1. */
+static struct {
+    void *song;
+    int at;
+} tail __attribute__((section(".scratch")));
 static void load_albums(unsigned t0) {
     int on_sort = cf.on_sort; /* taken whatever this load shows */
     cf.on_sort = 0;
-    if (cf.resort && !cf.scoped) { /* Coverflow Sort changed: its order read again */
+    if (cf.resort && !cf.scoped) { /* Sort changed: its order read again */
         cf.resort = cf.sort_read = 0;
         if (cf.albums && cf.albums != cf.stock) deque_destroy(cf.albums);
         cf.albums = 0;
     }
     drop();
+    coverflow_position_reset();
     widget_destroy_children(cf.page);
     cf.covers = cf.slide = cf.name = cf.artist = 0; /* destroyed with the page's children */
     if (cf.scoped != PLAYLISTS) cf.album = 0;       /* the playlists' read again keep their place */
@@ -3024,7 +3099,7 @@ static void load_albums(unsigned t0) {
     if (n <= 0) {
         drop_albums(); /* only a real list is kept */
         cf.screen = COVERS; /* Return goes Home */
-        list("Update Local Music first", 0);
+        list("Update Library first", 0);
         return;
     }
     unsigned count = deque_size(cf.albums);
@@ -3032,18 +3107,32 @@ static void load_albums(unsigned t0) {
         covers(0); /* a text list needs no art; playlist_art.c builds a playlist's */
         return;
     }
-    char path[512];
     if (!cf.saved_album) BLOB_IO(LAST_ALBUM, cf.saved_album, 0); /* outlives a reboot */
+    /* The covers open on the queue's song's album, playing or not, when the list has it (#350),
+     * else on the album they last centred. ponytail: a song with no album tag (a folder play's
+     * records carry none) is never looked for, so those open on the last centre. */
+    unsigned at, queued;
+    void *now = P(mcl_pdeqplaylist, 0) && !on_sort && !cf.scoped ? queue_now(&at, &queued) : 0;
+    tail.song = now, tail.at = -1;
+    if (now && !(P(now, REC_ALBUM) && *(const char *)P(now, REC_ALBUM))) now = 0;
+    int playing = 0;
     art_strike(BUILDING);
+    mkdir(ART_DIR, 0755);
+    unsigned have, *keys = art_keys(&have); /* 0: nothing is built this open, the next retries */
+    cf_trace(t0, "keys=", have, 0);
     cf.jobs = calloc(count, sizeof(job_t));
     unsigned char *shared = folders_shared(cf.albums, count);
     for (unsigned i = 0; i < count; ++i) {
         if (i && !(i % 1000)) cf_trace(t0, "jobs ", i, count);
         void *r = deque_at(cf.albums, i);
         unsigned key = album_key(r);
-        if (key == cf.saved_album && !on_sort && !cf.scoped) cf.album = (int)i;
+        if (now && !album_cmp(r, now))
+            cf.album = (int)i, playing = 1, now = 0;
+        else if (key == cf.saved_album && !on_sort && !cf.scoped && !playing)
+            cf.album = (int)i;
         job_t *j = cf.jobs ? &cf.jobs[cf.total] : 0;
-        if (j && P(r, REC_PATH) && access(art_path(path, key, ""), 0) && (j->track = strdup(P(r, REC_PATH)))) {
+        if (j && keys && P(r, REC_PATH) && !has_key(keys, have, key) &&
+            (j->track = strdup(P(r, REC_PATH)))) {
             cf_cold(t0);
             j->key = key;
             j->shared = shared ? shared[i] : 1; /* no memory: no cover.jpg that may be another's */
@@ -3051,9 +3140,10 @@ static void load_albums(unsigned t0) {
         }
     }
     free(shared);
+    free(keys);
     cf_trace(t0, "done jobs=", cf.total, count);
+    if (playing) tail.at = cf.album;
     if (on_sort) cf.album = (int)count; /* the Sort card, pressed again and again */
-    mkdir(ART_DIR, 0755);
     cf.done = cf.cancel = 0;
     if (cf.total && card_space(ART_DIR) && !pthread_create(&cf.thread, 0, worker, 0)) {
         cf.running = 1;
@@ -3062,6 +3152,28 @@ static void load_albums(unsigned t0) {
         poll(0);
     } else
         to_covers(0);
+}
+
+/* Every UI pass: the queue's song moved to another album (Next, Previous, a track's end) while
+ * the covers rest on its last one, so the covers follow it, a few albums at a tap's glide, farther
+ * at once. Covers moved, held or showing another album are left alone, and so are the scoped
+ * lists, the panel and the tracks; a song with no album tag is never looked for, as at open. */
+void coverflow_tail(void) {
+    if (!covers_live() || cf.scoped || fl.panel || th.on || touched() || !cf.albums) return;
+    unsigned at, n;
+    void *now = P(mcl_pdeqplaylist, 0) ? queue_now(&at, &n) : 0;
+    if (now == tail.song) return;
+    int was = tail.at, c = I(cf.slide, SLIDE_INDEX);
+    tail.song = now, tail.at = -1;
+    if (!now || !P(now, REC_ALBUM) || !*(const char *)P(now, REC_ALBUM)) return;
+    for (unsigned i = 0, k = deque_size(cf.albums); i < k && tail.at < 0; ++i)
+        if (!album_cmp(deque_at(cf.albums, i), now)) tail.at = (int)i;
+    if (was < 0 || tail.at < 0 || tail.at == was || c != was || I(cf.slide, SLIDE_OFFSET) ||
+        P(cf.slide, SLIDE_ANIMATOR))
+        return;
+    int d = tail.at - c, near = ABS(d) <= TAIL_GLIDE;
+    carousel_glide(cf.slide, -d * stride_of(cf.slide), near ? CF_TAP_MS : 0, SLIDE_EASING);
+    if (!near) widget_invalidate_force(cf.slide, 0);
 }
 
 /* Album queues use stock's album class (0xff10), never folder class 1: Folder Skip only acts on
@@ -3164,6 +3276,7 @@ void panel_font(void *label, int px, int bold) { /* shared with navigation.c */
                              *const sizes[] = { "style:normal:font_size", "style:focused:font_size",
                                                 "style:disable:font_size" };
     const char *face = bold ? theme_face(widget_get_text(label), -1, &px) : (const char *)0;
+    font_weight_mark(label, bold && !face && caption_bold());
     for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
         widget_set_prop_str(label, names[i], face ? face : "default");
         widget_set_prop_int(label, sizes[i], px);
@@ -3177,6 +3290,23 @@ static void *panel_label(void *parent, int x, int y, int w, int h, const char *s
     widget_set_text_utf8(label, s);
     panel_font(label, px, bold);
     return label;
+}
+
+/* A row's title runs to its length's own text, not to the box reserved for the widest length: the
+ * length is cut to its measured width plus hscroll_label's two 2 px margins (it scrolls a text wider
+ * than its width less those), at the right margin, and the title ends PANEL_TIME_GAP before it. No
+ * canvas, or a text that doesn't measure or fit the reserve: the reserve stands. ponytail: measured
+ * once at the build, in the default face at 20 px, which is the label's. */
+#define PANEL_TIME_GAP 8
+static void panel_fit(void *title, void *time, unsigned n) {
+    void *canvas = widget_get_canvas(time);
+    if (!canvas) return;
+    canvas_set_font(canvas, (const char *)0, 20);
+    int w = (int)(canvas_measure_text(canvas, widget_get_text(time), n) + 0.5f);
+    if (w <= 0 || w + 4 > I(time, W_W)) return;
+    w += 4;
+    widget_move_resize(time, BACK_W - 12 - w, 0, w, I(time, W_H));
+    widget_resize(title, BACK_W - 12 - w - PANEL_TIME_GAP - 12, I(title, W_H));
 }
 
 /* The panel as it stands into fl.back, hidden after: painted by stock on an offline canvas of the
@@ -3277,13 +3407,14 @@ static int flip_open(void *r, int n) {
         char duration[24];
         duration_text(duration, sizeof duration, t);
         int time_w = strlen(duration) > 5 ? 88 : 66; /* h:mm:ss */
-        panel_label(item, 12, 0, *duration ? 260 - time_w : 270, pl ? 26 : row,
-                    track_name(name, sizeof name, t), 25, 1);
+        void *title = panel_label(item, 12, 0, *duration ? 260 - time_w : 270, pl ? 26 : row,
+                                  track_name(name, sizeof name, t), 25, 1);
         if (*duration) {
             void *label = panel_label(item, BACK_W - 12 - time_w, 0, time_w, pl ? 26 : row,
                                      duration, 20, 0);
             widget_set_prop_str(label, "style:normal:text_align_h", "right");
             widget_set_prop_int(label, "style:normal:text_color", (int)PANEL_MUTED);
+            panel_fit(title, label, (unsigned)strlen(duration));
         }
         if (pl) {
             const char *by = P(t, REC_ARTIST);
@@ -3381,7 +3512,7 @@ static int to_tracks(const void *unused) {
      * length's line under each title once any track has one, an unknown's left empty */
     int timed = 0;
     for (int i = 0; i < n && !timed; ++i)
-        timed = duration_seconds(deque_at(cf.tracks, (unsigned)i)) > 0;
+        timed = *duration_text(name, sizeof name, deque_at(cf.tracks, (unsigned)i));
     const char *title = P(r, cf.scoped == PLAYLISTS ? REC_TITLE : REC_ALBUM);
     void *view = timed ? page_list(cf.page, cf.body, &cf.title, title, n, 64) : list(title, n);
     /* the album over its tracks, all centred, but under a theme's own rows */
@@ -3454,7 +3585,7 @@ static int sort_saved(void) {
     return SORT_ALBUM;
 }
 
-/* Display settings' Coverflow Sort: its label ("Sort: Album"), and a press's next order, saved,
+/* Cover Flow settings' Sort: its label ("Sort: Album"), and a press's next order, saved,
  * which Coverflow takes at its next open (load). */
 const char *coverflow_sort_name(void) { return sort_names[sort_saved()]; }
 void coverflow_sort_step(void) {
@@ -3548,6 +3679,7 @@ static void playlist_ready(int cd_num) {
 
 static int closed(void *ctx, void *event) {
     if (ctx != cf.page) return 0; /* a page scoped_open closed already */
+    coverflow_position_reset();
     stop_timer(&cf.title_timer);
     stop_timer(&pl_again);
 #if !M1PLUS
@@ -3749,7 +3881,7 @@ int coverflow_playlists(void *lists) {
     return 1;
 }
 
-/* The playlists' covers closed, unanimated, for their hold's New Playlist and Edit Playlists…:
+/* The playlists' covers closed, unanimated, for their hold's New Playlist and Select Playlists…:
  * the Playlists page under them, or 0 when they aren't up. */
 void *coverflow_playlists_close(void) {
     void *under = cf.scoped == PLAYLISTS ? page_under() : 0;
@@ -3828,7 +3960,7 @@ static struct {
     int clipped;
 } home __attribute__((section(".scratch")));
 extern int ipod_home(void), ipod_home_rockbox(void), home_shortcut_open(void *, void *),
-    home_lib_on(void), row_preview_on(void), library_search(void);
+    home_lib_on(void), row_preview_on(void), show_q2pod(void), library_search(void);
 extern void library_rows(void *list), stream_rows(void *list);
 extern void home_pane_read(int *services, int *games, int *free_tenths);
 extern int library_count(const char *sql), msg_counting(void);
@@ -3976,6 +4108,13 @@ static void home_fit(unsigned w, unsigned h, int *fw, int *fh) {
     }
 }
 
+/* home_sharpen's kernel on one channel, the low byte of each texel given: inlined a channel, as a
+ * loop over the three would shift by a variable and branch for every one. */
+HOT unsigned sharpened(unsigned prev, unsigned c, unsigned next) {
+    int v = (6 * (int)(c & 255) - (int)(prev & 255) - (int)(next & 255) + 2) >> 2;
+    return (unsigned)(v < 0 ? 0 : v > 255 ? 255 : v);
+}
+
 /* [-1,6,-1]/4 along n opaque texels step apart, in place, rounded and clamped a channel; the ends
  * are their own neighbours. Bilinear kept a whole-pixel frame's texels and mixed a half-pixel
  * one's 50/50, so the pan's sharpness pulsed as its phase turned. home_render's cubic B-spline
@@ -3987,14 +4126,11 @@ static void home_fit(unsigned w, unsigned h, int *fw, int *fh) {
 void home_sharpen(unsigned *t, int n, int step) { /* test/coverflow.py */
     unsigned prev = t[0];
     for (int i = 0; i < n; ++i) {
-        unsigned c = t[i * step], next = i + 1 < n ? t[(i + 1) * step] : c, o = 0xff000000u;
-        for (int s = 0; s < 24; s += 8) {
-            int v = 6 * (int)(c >> s & 255) - (int)(prev >> s & 255) - (int)(next >> s & 255);
-            v = (v + 2) >> 2;
-            o |= (unsigned)(v < 0 ? 0 : v > 255 ? 255 : v) << s;
-        }
+        unsigned c = t[i * step], next = i + 1 < n ? t[(i + 1) * step] : c;
+        t[i * step] = 0xff000000u | sharpened(prev, c, next) |
+                      sharpened(prev >> 8, c >> 8, next >> 8) << 8 |
+                      sharpened(prev >> 16, c >> 16, next >> 16) << 16;
         prev = c;
-        t[i * step] = o;
     }
 }
 
@@ -4781,19 +4917,30 @@ static void home_show(void *w, int on) {
 /* Stored HOME=0/1/2 is Split/Full/Carousel in every theme: Split halves the screen, the art in the
  * right panel; Full hides the art and widens the list, its rows to the theme's home_full_row;
  * Carousel hides the art and shows stock's cards (tools/ipod.py ipod_home) in the
- * lists' place, and leaving it, the main list. Hidden Rockbox is restacked last because the native
- * layout includes hidden rows, and made insensitive, as hidden rows keep their taps. */
+ * lists' place, and leaving it, the main list. Rockbox without the card's, and Folder and
+ * Streaming hidden in Appearance, are restacked last, as the native layout includes hidden rows,
+ * and made insensitive, as hidden rows keep their taps. */
 void coverflow_home_layout(void) {
     int mode = ipod_home(), full = mode == 1, carousel = mode == 2;
     const theme_t *T = theme();
     /* The art goes back to the panel; Split's next paint resumes the pan. */
     stop_timer(&home.drift);
     if (!home.list) return;
+    /* Folder, Rockbox and Streaming in their places (HOME_ROWS), then the hidden ones last, as the
+     * native layout includes hidden rows; hidden, they take no taps (Rockbox would take
+     * Streaming's). ponytail: Carousel keeps Folder's and Streaming's cards, as it keeps the
+     * Shortcut's (below). */
+    static const char *const rows[] = { "btn_folder", "btn_rockbox", "btn_stream" };
+    int shown[] = { !ringnav_hide_folder(), ipod_home_rockbox(), !ringnav_hide_stream() };
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < 3; ++i) {
+            void *row = widget_lookup(home.list, rows[i], 1); /* not the carousel's cards */
+            if (!row || (pass && shown[i])) continue;
+            widget_restack(row, pass ? 6 : 3 + i);
+            home_show(row, shown[i]);
+        }
     void *rockbox = widget_lookup(home.win, "btn_rockbox", 1);
     if (rockbox) {
-        int shown = ipod_home_rockbox();
-        widget_restack(rockbox, shown ? 4 : 6); /* after Folder, else last */
-        home_show(rockbox, shown); /* hidden, it would still take Streaming's taps */
         widget_set_text_utf8(widget_lookup(home.win, "label_rockbox", 1), ipod_home_shortcut());
         /* ponytail: the Shortcut card stays when the row hides (Shortcut: Rockbox, no Rockbox on
          * the card; its tap says so), as the slide_menu lays out hidden cards too; removing it
@@ -5028,7 +5175,7 @@ void coverflow_home_top(void) {
 /* Classic's bar title on Home (navigation.c bar_title_sync). */
 const char *coverflow_home_title(void) {
     void *open = home_open();
-    return !open                 ? "Q2 Pod"
+    return !open                 ? show_q2pod() ? "Q2 Pod" : ""
            : open == home.lib    ? "Library"
            : open == home.stream ? "Streaming"
                                  : "Settings";

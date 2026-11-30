@@ -74,6 +74,11 @@ int ringnav_systemset(void *win, void *ctx) {
         boot = last_row(view);
     }
     sysset_ipod_order(view, apps, boot);
+    /* Language, as the Q2's (1.8.4): Q2 Pod's pages and labels are English only, so V2.1's other languages read
+     * half-blank; hidden until they are translated (docs/internals.md, English). */
+    for (unsigned i = 0, n = widget_count_children(view); i < n; ++i)
+        if (draws_image(widget_get_child(view, i), "system_language", 0))
+            widget_set_visible(widget_get_child(view, i), 0, 0);
     return result;
 }
 /* Named as m1plus_nav_library.c's tidal_downloads is: the Q2's System order. */

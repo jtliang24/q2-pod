@@ -44,8 +44,8 @@ enum {
     POD_HOLD_HOME,
     POD_STANDBY,
     POD_BT_LINK,
-    POD_CF_SORT,    /* Display's Coverflow Sort: coverflow.c's SORT_FILE, not config.ini */
-    POD_CF_REFRESH, /* and Refresh Coverflow, an action */
+    POD_CF_SORT,    /* Cover Flow's Sort: coverflow.c's SORT_FILE, not config.ini */
+    POD_CF_REFRESH, /* and Refresh Cover Flow, an action */
     POD_EQ_OUTPUT,  /* EQ per Output: the value and key; its row is Advanced EQ's (peq_ui.c) */
     POD_KEYTONE, /* Key Tone and In-Vehicle Mode: stock's bytes and SYSSET keys, as its rows did */
     POD_CARMODE,
@@ -56,6 +56,13 @@ enum {
     POD_BIG_LIB, /* Display's Fast Navigation: Cover Flow's letters (ringnav_big_library) */
     POD_PL_CF,   /* Display's Playlist View: List or Cover Flow, as Artist View */
     POD_SCAN_DURATIONS,
+    POD_CF_POSITION,
+    POD_HIDE_STREAM, /* Appearance's Hide Streaming / Hide Folder (coverflow_home_layout) */
+    POD_HIDE_FOLDER,
+    POD_REMIND_DAILY, /* System Update's Update Notifications (netupdate_poll); netupdate.c passes
+                         pod_rows 26 */
+    POD_ALBUM_GRID,   /* Library & Folders' Album View: stock's value and PLAYSET key
+                         (album_view_toggle) */
 #if M1PLUS
     POD_KNOB,     /* Display's Knob: 0 Volume (V2.1's own), 1 Navigation */
     POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
@@ -160,7 +167,8 @@ typedef struct {
     int pod_read, charge_limit, wake_double, wake_pass, wake_eat,
         wake_down, /* 1: the held Centre press passes; 2: it is dropped */
         charge_held, artist_cf, year_old, resume, lock_clock, artist_az, hold_home, standby_limit,
-        eq_output, smart_wifi, big_library, playlist_cf, scan_durations;
+        eq_output, smart_wifi, big_library, playlist_cf, scan_durations, cf_position, hide_stream,
+        hide_folder, remind_daily;
     void *pod_label[POD_COUNT];
 #if M1PLUS
     int knob_mode;    /* Display's Knob: 0 Volume (V2.1's own), 1 Navigation */
@@ -357,6 +365,7 @@ typedef struct {
 typedef struct {
     void *w, *at[MAX_ENTRIES];
     int id[MAX_ENTRIES], n, kind, rows, row, height, ctx;
+    int cols; /* a table row's entries: ALBUM_GRID in the album grid, else 1 */
     unsigned scope;
 } menu_t;
 
@@ -478,12 +487,22 @@ int pointer_down(void);
 unsigned qm_album_id(void *r);
 char *scrobble_tag(char *o, char *end, const char *s);
 
+/* font_weight.c: a marked label's foreground painted again 1 px right */
+void font_weight_paint(void *w, void *canvas);
+
+/* coverflow_position.c */
+int coverflow_position_enabled(void); /* navigation.c: persisted setting */
+void coverflow_position_reset(void);
+void coverflow_tail(void); /* coverflow.c: the covers follow the queue's album */
+
 /* np_bar.c */
 int np_beside(void);
 int remain_due(const void *info);
 int np_fit_due(const void *info);
 int np_sync(void *top);
 void bar_title(void *bar, void *top);
+int home_menu(void *top);               /* Home's page in front (navigation.c) */
+const char *coverflow_home_title(void); /* Home's title (coverflow.c) */
 void slider_fill(void *slider, unsigned color);
 void slider_knobless(void *slider);
 void np_theme(void);
@@ -570,15 +589,18 @@ void battery_paint(void *w, void *canvas);
 void power_poll(void);
 
 /* usb_charge.c: wrappers for charging, configuration loading and USB gadget dispatch. */
-int ringnav_usb_charge(int on);
+int ringnav_usb_charge(int on), usb_charge_held(void);
+void usb_charge_row(void *win, void *view); /* Power's USB DAC Charging */
 int ringnav_usb_config(void), ringnav_usb_detect(void), ringnav_usb_status(void);
 int stock_usb_config_trampoline(void), stock_usb_detect_trampoline(void);
 int stock_usb_status_trampoline(void);
 
 /* library_lists.c */
+void album_view_toggle(void);
 int era_menu(void *ctx, void *event);
 int era_sql(const char *sql, int (*row)(void *, int, char **, char **), void *ctx);
 int long_songs(void *ctx, void *event);
+void *songs_by_path(const char *const *paths, unsigned n);
 /* durations.c: UI-thread API (duration_seconds and duration_text in peq.h); the worker alone
  * probes files, the UI publishes after join. */
 int durations_start(void *songs), durations_busy(int *done, int *total);
@@ -588,6 +610,9 @@ int most_played(void *ctx, void *event);
 int shuffle_menu(void *ctx, void *event);
 int shuffle_play(void *all);
 int tidal_downloads(void *ctx, void *event);
+
+/* tags.c */
+int scan_quote(char *sql, unsigned cap, unsigned *n, const char *s);
 
 /* ratings.c */
 const char *hearts_text(char *s, int n);

@@ -202,6 +202,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'LYRIC_SAVE': ((0x536488, 0x0320f809, 'ringnav_lyric_save'), (0x536484, 0x24c667f0, None)),
         # Tidal's playlist, album and favourite-tracks threads' done store: sb $3,0($2) -> nop.
         'TIDAL_PAGE_DONE': ((0x48c31c, 0xa0430000, 0), (0x48c4ac, 0xa0430000, 0), (0x4891d4, 0xa0430000, 0)),
+        # The stream-URL thread's beqz past mcl_tidalStartPlayer -> nop: tidal_start answers without a URL too (1.8.4).
+        'TIDAL_NO_URL': (0x487b20, 0x10400006, 0),
         # importPlayList's jalr toolsGetDirectoryM3u8, its lw $t9 pinned: a card app's own playlists only.
         'M3U_DIR_CALL': ((0x518768, 0x0320f809, 'addon_m3u_dir'), (0x518764, 0x8f99bb64, None)),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
@@ -424,6 +426,7 @@ CALL_SITE_PURPOSES = {
     'FOLDER_RM': "a folder's delete quotes its path",
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
+    'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal and HiFi Music logins goes back, not Home',
@@ -504,6 +507,8 @@ M1PLUS_PORTS = {
     'STREAM_POLL_CALLS': ('native', "V2.1 creates a Tidal URL worker per request (get_tidal_trackurl, 0x512ed0); "
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
     'TIDAL_PAGE_DONE': ('unported', 'Tidal lists past 50 (1.5.0): goes with the Tidal list threads'),
+    'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51c288); goes with Tidal "
+                     'Downloads (REC_TIDAL_ID)'),
     'timezone_row': ('unported', "the time zone rows' offsets in effect now (1.5.0): goes with select_timezone"),
     'folder_click': ('unported', "videos played from Folder view (1.5.0), where the Q2's Videos row now opens; "
                      "V2.1's folder row click is not yet found. The M1's Videos row keeps 1.4.5's list "
@@ -563,6 +568,13 @@ M1PLUS_PORTS = {
 #     (usr/share/web/cgi-bin), unported (docs/m1plus-unported.md);
 #   WHEELMODE (DEFAULT_CONFIG_OFF): V1.36's Wheel Function key; V2.1 has none;
 #   pane_icon: Classic's Streaming pane icons; Classic is unported.
+# 1.8.4's, each ruled out likewise:
+#   TIDAL_NO_URL and the TIDAL_ALL_RET checks: V1.36's stream-URL thread answers Download All without a URL; V2.1's
+#     URL thread is another (0x51c288) and Download All rides on Tidal Downloads, unported (TIDAL_ALL_RET M1_UNPORTED);
+#   CONTEXT_DATA's tidalsongid and tidalmutex: zero stubs on the M1 (V2.1 has tidalStreamingLevelNext); only
+#     tidal_poll reads them, which returns at once with no Download All run;
+#   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
+#     data's end (0xa10fc8) and the payload's segment is its last, so the room above stays the M1's own.
 PDR_M1PLUS = (0x5f388c, 0x65800)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -652,6 +664,9 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     'slide_menu_on_scroll_done': 0x6123f4,  # what slide_menu's scroll_to binds to its animator's end (0x612320)
     'folder_refresh': 0x5318ac,  # folder_page_init's (0x53354c): navbar and table from pdeq_showlist
     'album_row': 0x4e93c8,  # getAllAlbum's toolsQueryDbTable callback (0x4ea458): a record to tools_pdeq_directory
+    # select * rows' sqlite3_exec callback, a song record from each songtable row (library_lists.c songs_by_path): what
+    # sort_filename (0x4ea138) hands toolsQueryDbTableAndSort, as V1.36's sort_filename hands it 0x506428
+    'db_song_row_callback': 0x4e9058,
     'gif_image_create': 0x5fb69c,
     'mcl_shuffle_pick': 0x5d03b0,  # mclNextSong's and mclPrevSong's shuffle pick (SHUFFLE_CALL)
     # The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six
@@ -678,6 +693,11 @@ M1PLUS_UNRESOLVED = {
     'ab_x': "Classic A-B fitted bar; AB_X_CALLS is unported",
     'batch_get_selectitem': "Classic playlist selection marks; Classic is unported",
     'fwupdate_tf': 'Network Update (netupdate.c): stock\'s TF card update, systemset_fwupdate_page_init unported',
+    # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256); V2.1's
+    # AWTK has no tk_sha256_*
+    'tk_sha256_init': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
+    'tk_sha256_hash': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
+    'tk_sha256_done': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
     # Home's Library list in Split (coverflow.c home_library, 1.6.7): bound only where Home's asset has
     # list_view_homelib, a geometry set's home_lib, which only Classic's has (unported on M1)
     'on_home_music_onclick': "Classic's Home Library list (coverflow.c home_library): Classic is unported",
@@ -699,6 +719,11 @@ M1PLUS_SHIMS = {
     'check_forbid_play_no_headset': ('unported', "1.8.1: Headphones Required; V2.1 has no such setting, so nothing "
                                                  'is forbidden'),
     'sort_playlist_addtime': ('ported', "V2.1's getMusicByPlayList, whose one order is V1.36's Time added"),
+    # 1.8.4's V1.36 routines
+    'album_covermode': ('q2only', "1.8.4: Album View's grid (library_lists.c album_view_toggle); V2.1's album_page has "
+                                  'no grid or switch'),
+    'widget_vtable_on_paint_self': ('ported', "1.8.4: font_weight.c's bold fallback; its own C on V2.1's flat vtable "
+                                              "(W_VT, VT_ON_PAINT_SELF), as V2.1's widget_on_paint_self calls it"),
 }
 M1PLUS_FUNCTION_ALIASES = {
     'device_set_volume': 'set_devicevolume',
@@ -1654,7 +1679,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     release = m1_release[0] if m1_release else VERSION
     header += [f'#define STOCK_VERSION "{stock_version}"', f'#define Q2POD_VERSION "{release}{f" dev {dev_count}" if dev else ""}"',
-               f'#define Q2POD_TAG "{"" if dev else release}"',  # netupdate.c (unported on M1): the release tag, none when --dev
+               # netupdate.c (unported on M1): none, so 1.8.4's notice on Home (netupdate_poll, from power_poll) checks
+               # nothing, as in a --dev build: it would point to Network update, which the M1's System Update lacks
+               '#define Q2POD_TAG ""',
                f'#define Q2POD_DEV {1 if dev else 0}',  # navigation.c stale_note (Q2 only: the M1's stale_heal logs nothing)
                '#define Q2POD_REPO "jtliang24/q2-pod"',  # netupdate.c (unported on M1): the repo of its releases
                f'#define Q2POD_UA "Q2Pod/{release} (https://github.com/jtliang24/q2-pod)"']  # onlinematch.c, as MusicBrainz asks

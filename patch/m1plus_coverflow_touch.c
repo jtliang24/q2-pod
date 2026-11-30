@@ -7,6 +7,11 @@
 /* A finger on the covers (the frame's still test, fx_render): the M1's swipe holds them from its press to its
  * release (m1plus_nav_slide.c slide_swipe), as the Q2's tc.down. */
 static int touched(void) { return slide_held(cf.slide); }
+/* The Q2's are in coverflow.c's touch block, which the M1 leaves out; 1.8.4's coverflow_tail and coverflow_position.c
+ * call them. A cover's step in SLIDE_OFFSET is slide_stride's, as carousel_glide's: V2.1's covers' slide_menu
+ * height, where the Q2's is its item's width and spacer. */
+int stride_of(void *s) { return slide_stride(s); }
+int covers_live(void) { return cf.slide && cf.screen == COVERS && !cf.timer; }
 
 static int covers_touched(void *ctx, void *e) {
     (void)ctx;

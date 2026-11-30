@@ -1073,7 +1073,7 @@ def classic(fw, ui, recs, st, stock_globals):
 def test_classic_playlists_rows_are_new_edit_then_the_playlists_with_their_counts(classic, ui):
     p = classic()
     assert p.ring(p.win) == 0x31
-    assert p.shown() == [('New Playlist…',), ('Edit Playlists…',), ('Gym', '12 Songs'), ('Road Trip', '1 Song'),
+    assert p.shown() == [('New Playlist…',), ('Select Playlists…',), ('Gym', '12 Songs'), ('Road Trip', '1 Song'),
                          ('Sleep', '0 Songs')]
     assert p.title() == 'Playlists' and not ui.lookup(p.win, '_pl_none', 0)
 
@@ -1140,7 +1140,7 @@ def test_a_covers_centre_opens_its_playlist_whatever_mode_a_picker_left(classic,
 def test_a_row_click_runs_stocks_handler_next_pass(classic, ui):
     p = classic()
     p.ring(p.win)
-    ui.click(p.action('Edit Playlists…'))
+    ui.click(p.action('Select Playlists…'))
     assert not ui.dispatched
     ui.due('pl_due')
     target, kind = ui.dispatched[0]
@@ -1150,7 +1150,7 @@ def test_a_row_click_runs_stocks_handler_next_pass(classic, ui):
 def test_the_last_row_clicked_in_a_pass_runs(classic, ui):
     p = classic()
     p.ring(p.win)
-    ui.click(p.action('Edit Playlists…'))
+    ui.click(p.action('Select Playlists…'))
     ui.click(p.action('New Playlist…'))
     ui.due()
     assert [ui.handlers(t, EVT_CLICK) for t, _ in ui.dispatched] == [[PL_STOCK[PL_NEW]]]
@@ -1166,12 +1166,12 @@ def test_a_row_run_after_the_page_went_does_nothing(classic, ui):
 
 
 def select_mode(p, ui, fw):
-    """Edit Playlists… as stock's handler takes it: g_navbar_status 1, the rows rebuilt with their marks."""
+    """Select Playlists… as stock's handler takes it: g_navbar_status 1, the rows rebuilt with their marks."""
     def edit(w, e, *_):
         fw.var('g_navbar_status', C.c_ubyte).value = 1
         p.ring(p.win)
     fw.mock('stock_dispatch_trampoline', edit)
-    ui.click(p.action('Edit Playlists…'))
+    ui.click(p.action('Select Playlists…'))
     ui.due('pl_due')
 
 
@@ -1181,7 +1181,7 @@ def test_edit_playlists_shows_select_modes_rows(classic, ui, fw):
     select_mode(p, ui, fw)
     assert p.shown() == [('Select All',), ('Gym', '12 Songs'), ('Road Trip', '1 Song'), ('Sleep', '0 Songs'),
                          ('Import Playlists',), ('Done',)]
-    assert p.title() == 'Edit Playlists' and ui.nodes[p.win].props['_pl_marks'] == 1
+    assert p.title() == 'Select Playlists' and ui.nodes[p.win].props['_pl_marks'] == 1
     assert ui.nodes[p.view].props['_ringnav_index'] == 1  # Select All's first playlist
 
 
@@ -1221,7 +1221,7 @@ def test_done_leaves_select_mode_for_the_list_on_edit(classic, ui, fw):
     select_mode(p, ui, fw)
     fw.var('g_navbar_status', C.c_ubyte).value = 0  # stock's Done
     p.ring(p.win)
-    assert p.shown()[:2] == [('New Playlist…',), ('Edit Playlists…',)] and ui.nodes[p.win].props['_pl_marks'] == 0
+    assert p.shown()[:2] == [('New Playlist…',), ('Select Playlists…',)] and ui.nodes[p.win].props['_pl_marks'] == 0
     assert p.title() == 'Playlists'
 
 
@@ -1320,7 +1320,7 @@ def test_the_lit_rows_tap_opens_even_on_the_dots(classic, ui, st):
 
 class Menu(C.Structure):
     _fields_ = [('w', C.c_void_p), ('at', C.c_void_p * 512), ('id', C.c_int * 512), *((k, C.c_int) for k in
-                'n kind rows row height ctx'.split()), ('scope', C.c_uint)]
+                'n kind rows row height ctx cols'.split()), ('scope', C.c_uint)]
 
 
 def menu(fw, rows):
@@ -2123,31 +2123,17 @@ def test_a_hold_in_quick_settings_switches_the_wheel(fw, ui, st):
     struct.pack_into('<i', event, EVENT_KEY, KEY_PLAY)
     assert keylong(None, event) == STOP and keylong(None, event) == STOP
     assert [(a[0], cstr(a[1]), cstr(a[2])) for _, a in fw.calls('write_int_config')] == [(1, 'Q2POD', 'QSVOLUME'), (0, 'Q2POD', 'QSVOLUME')]
-    assert not fw.calls('stock_keylong_trampoline') and not ui.toasts
+    assert not fw.calls('stock_keylong_trampoline')
 
 
-def test_a_hold_in_quick_settings_names_the_wheel_in_a_band_touches_pass_through(fw, ui):
-    win = ui.window('statusbar_dialog')
+def test_a_hold_in_quick_settings_names_the_wheel_in_a_toast(fw, ui):
+    ui.window('statusbar_dialog')
     keylong = fw.fn('ringnav_keylong', C.c_int, C.c_void_p, C.c_void_p)
     event = C.create_string_buffer(0x40)
     struct.pack_into('<i', event, EVENT_KEY, KEY_PLAY)
-    created, timers, destroyed = [], [], []
-    real = {'text': []}
-    fw.mock('label_create', lambda parent, x, y, w, h, *_: created.append((parent, C.c_int(y).value, C.c_int(h).value)) or 0x7000 + len(created))
-    fw.mock('widget_set_text_utf8', lambda w, s, *_: real['text'].append(cstr(s)))
-    fw.mock('widget_add_timer', lambda w, fn, ms, *_: timers.append((w, fn, C.c_int(ms).value)) or len(timers))
-    fw.mock('widget_lookup', lambda w, name, deep, *_: 0x7000 + len(created) if created and cstr(name) == 'ringnav_qs_hint' else 0)
-    fw.mock('widget_destroy', lambda w, *_: destroyed.append(w) or 0)
     keylong(None, event)
-    assert real['text'] == ['Wheel: Volume'] and created == [(win, 226, 28)] and not destroyed and not ui.toasts
     keylong(None, event)
-    assert real['text'][-1] == 'Wheel: Brightness' and destroyed == [0x7001] and [t[2] for t in timers] == [1500, 1500]
-    assert fw.calls('widget_set_sensitive')[-1][1][:2] == (0x7002, 0)
-    info = C.create_string_buffer(0x40)
-    struct.pack_into('<Q', info, TIMER_CTX, 0x7002)
-    hidden = []
-    fw.mock('widget_set_visible', lambda w, on, *_: hidden.append((w, C.c_int(on).value)) or 0)
-    assert C.cast(timers[-1][1], C.CFUNCTYPE(C.c_int, C.c_void_p))(C.addressof(info)) == 7 and hidden == [(0x7002, 0)]
+    assert ui.toasts == ['Wheel: Volume', 'Wheel: Brightness'] and not fw.calls('label_create')
 
 
 def test_quick_settings_wheel_starts_from_the_saved_choice(fw, ui):

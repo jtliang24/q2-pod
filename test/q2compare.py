@@ -42,6 +42,8 @@ SUITES = {
     'flac_output': lambda fs, builds, tmp: [fs/HCIPLAYER, '--work', tmp],
     'flac_sync': lambda fs, builds, tmp: ['--stock', fs/HCIPLAYER, '--out', tmp],
     'module_mips': None, 'module_regions': None,
+    'coverflow_position': 'host',  # 1.8.4: the Position Bar painter
+    'score': None,  # 1.8.4: the hill-climb's scoreboard; it measures, it checks no build
 }
 # A suite's own environment: flac_sync's MIPS compile takes $CC, which the devShell sets to gcc.
 ENVS = {'flac_sync': {'CC': 'clang'}}

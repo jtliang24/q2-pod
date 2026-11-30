@@ -5,6 +5,9 @@
 #define STOP 11
 #endif
 
+#define STR_(x) #x
+#define STR(x) STR_(x) /* a macro's value as a string literal */
+
 #ifdef PEQ_HOST
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE /* mmap64 */
@@ -350,12 +353,17 @@ int thread_lower(int idle); /* coverflow_loader.c: a worker's nice 19 and its I/
 /* coverflow.c: the o32 statx syscall, as demo imports none */
 int ringnav_statx(int dirfd, const char *path, int flags, unsigned mask, void *buf);
 void *coverflow_album_tracks(void *r);
+/* coverflow.c: qsort's order of unsigned keys; whether key is in keys[0..n), sorted so */
+int key_cmp(const void *a, const void *b);
+int has_key(const unsigned *keys, unsigned n, unsigned key);
 unsigned album_id(void *r), album_dir(const char *p, int disc);
 /* navigation.c: Cover Flow's glide and its letter */
 int carousel_glide(void *w, int goal, unsigned ms, int easing);
 void coverflow_letter(void *w, unsigned letter, unsigned now);
 void coverflow_letter_hold(void *w, unsigned letter);
 int ringnav_big_library(void); /* Display's Fast Navigation: letters, years and half copies */
+int ringnav_remind_daily(void); /* System Update's Update Notifications (netupdate_poll) */
+int ringnav_hide_stream(void), ringnav_hide_folder(void); /* Appearance's Hide ... on Home */
 /* A letter with this bit is the Year sort's year instead, in its low bits, 0 undated. */
 #define CF_YEAR 0x80000000u
 int blob_io(const char *path, const char *tmp, void *buf, unsigned size, int write);
@@ -370,6 +378,11 @@ int app_urls_at(void); /* tidal.c: the song playing's n in a now=1 URL queue pla
 int directory(void *path); /* playback.c: toolsLoadDirectory, for staged */
 #define TIDAL_DIR "/mnt/mmc/.tidal" /* tidal.c's cache, Tidal Downloads' list */
 void tidal_clear(void);
+/* Download All (tidal.c): Tidal Downloads' first row's caption, a press starting or ending it; its
+ * once-a-second step (ringnav_sleep); its end (Stop Streaming Services); the row written again
+ * (library_lists.c); every transfer ended for USB Storage (ringnav_usbmode) */
+void tidal_all(int press, char *out, unsigned size), tidal_poll(void), tidal_all_stop(void),
+    tidal_all_show(void), tidal_card_away(void);
 #define SPOT_DIR "/mnt/mmc/.spotify" /* librespot and its launcher, spotify.c's */
 #if M1PLUS
 #define SOLOIFY_DIR "/mnt/mmc/.soloify" /* the Soloify relay and its launcher, the second backend of spotify.c's page */
@@ -500,6 +513,8 @@ void dac_take(void);                          /* books.c */
  * font */
 int theme_font(void *w, int role, int was);
 #define FONT_ROW -2 /* was: cache the answer in w's own "_font" prop */
+/* font_weight.c: w keeps the theme's bold intent where its text fell back to stock's face */
+void font_weight_mark(void *w, int bold);
 void marq_restart(void *row); /* navigation.c: its title changed, its marquee re-armed */
 void list_stop_scroll(void *w); /* navigation.c: its scroll animation stopped */
 const char *theme_face(const unsigned *s, int n, int *px); /* *px, unless 0: the px to draw it at */
@@ -560,13 +575,14 @@ int need_link(int (*fn)(void *, void *), void *ctx); /* smart_hold, else "Connec
  * netupdate.c's and onlinematch.c's */
 int spot_running(void), scrobble_busy(void), tidal_busy(void), addon_running(void),
     netupdate_busy(void), album_lyrics_busy(void);
+void netupdate_poll(void); /* power_poll: a newer release told on Home (netupdate.c) */
 const char *coverflow_sort_name(void); /* coverflow.c */
 void coverflow_sort_step(void), coverflow_refresh_art(void);
 void coverflow_clean_end(void); /* coverflow.c: a clean end mid-build strikes no album */
 /* Playlists as Cover Flow: coverflow.c's covers of lists (p_deque_playlist), 0 when it has none,
  * its centred playlist (a cover's hold) and its close of the covers; playlists.c's open of playlist
  * cd_num from its row on the Playlists page win under them, its index in the live list, and New
- * Playlist (edit 0) or Edit Playlists… (1) on that page. */
+ * Playlist (edit 0) or Select Playlists… (1) on that page. */
 int coverflow_playlists(void *lists);
 int coverflow_playlist_queue(void); /* the queue a playlist's cover played, no load since */
 void *coverflow_playlist(void *page), *coverflow_playlists_close(void);
@@ -576,6 +592,7 @@ void playlists_edit(int edit);
 int rockbox_available(void);  /* theme_engine.c: a regular Rockbox binary on the card */
 int groovebox_available(void); /* theme_engine.c: the Groovebox card app's binary on the card */
 #define SHORTCUT_GROOVEBOX 10  /* IPOD SHORTCUT's Groovebox, after the ten stock-era values */
+#define SHORTCUT_NONE 11       /* IPOD SHORTCUT's None: Home has no Shortcut row */
 int page_keyup(void *ctx, void *event); /* navigation.c: Return leaves a payload page */
 int ringnav_localclass(int cls);        /* navigation.c: load_localclass_list's hook */
 int shelf_open(void *ctx, void *event); /* netupdate.c: System settings' Apps page */
