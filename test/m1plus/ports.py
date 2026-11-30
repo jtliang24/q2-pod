@@ -49,7 +49,7 @@ def report():
     # name with none is used only by Q2 code.
     inc = (ROOT/'patch/offsets.inc').read_text()
     q2 = defines(inc[inc.index('#else'):]) | defines((ROOT/'patch/m1plus_q2.inc').read_text())
-    q2.pop('M1PLUS')
+    q2.pop('M1PLUS', None)  # m1plus_model.h's fallback since 1.8.5's -Wundef, not m1plus_q2.inc's
     m1 = defines((ROOT/'patch/m1plus_offsets.inc').read_text())
     for name in q2:
         if name not in m1: rows.append(('name', name, 'q2only', 'used only by Q2 code'))
