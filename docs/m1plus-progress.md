@@ -5743,6 +5743,126 @@ or upstream (`tools/lastfm_key.py`), and with no `.scrobble.ini` there is no Upl
 
 **Decisions (Nov 24):** A waits for upstream's custom-app loading, which Soloify will likely move to once the port catches up; B follows upstream (neither page checks the link; the checklist was wrong); C and D are fine as they are. Nothing to fix from this pass. The device stays on V07Ym; V07Um is kept as `/mnt/mmc/.q2/update-V07Um.bin`.
 
+## 103. Merge step: sync to 1.8.4, .scratch to 0xbd0000 (Nov 30)
+
+`sync/1.8.4` from `staging` at `2dd9b5e1` (backup `refs/backup/pre-sync-1.8.4`), one step: 153 upstream commits over 1.8.1,
+3,088 surface lines (`drift.py`). Upstream's one structural change is `patch/link.ld`: `.scratch` moves from `0xbc0000`
+to `0xbd0000`. Features: Position Bar, Hide Streaming and Hide Folder on Home, Show Wordmark, Album View (List or Grid),
+Shortcut: None, USB DAC Charging, the update notice on Home with SHA-256 checks and resumable downloads, Tidal Download
+All, Wheel Sensitivity down to 10%, Centre's scrub on the lyrics page, Headphones Required's boot resume, and faux bold
+(`font_weight.c`).
+
+**`.scratch` and `link.ld`:** the M1 shares `patch/link.ld` and `build.py`'s `SCRATCH`, so its scratch moves with
+upstream's. Payload text and rodata `0xb5448` (1.8.1) → `0xb84d8` (754,904 B); the room below `SCRATCH` 768 KB → 832 KB
+(94.8 KB free; it would still have fit under `0xbc0000`, with 31.5 KB spare). `.scratch` is `0x20144` (131,396 B) →
+`0x2070c` (132,876 B), `__scratch_end` `0xbf070c`; the M1's own `M1PLUS_SCRATCH_MAX` cap, `0x28000`, ends at `0xbf8000`,
+so 30,964 B (30.2 KB) of headroom. V2.1's demo maps `0x400000`–`0x8f0990` and `0x901000`–`0xa10fc8`; the payload's LOAD
+at `0xb00000` is the highest segment and the heap follows it, so nothing in V2.1 lies in `0xa10fc8`–`0xbf8000`. No M1
+code hard-codes `0xbc0000`. The rule-out is noted in `tools/m1plus.py`.
+
+**Conflicts** (`e8b042a7`, 8 files), upstream's side with the M1 lines back as seams:
+- `README.md`: ours.
+- `navigation.h` and `navigation.c` (10 hunks): the five new Q2 Pod rows (Position Bar, Hide Streaming, Hide Folder,
+  Update Notifications, Album View) go before the M1's KNOB rows in the enum, `pod_values`, `pod_keys` and the names, so
+  `POD_REMIND_DAILY` stays 26 on both models; `pod_default` takes upstream's Update Notifications On; Display's Position
+  Bar row uses `VIEW_DISPLAY`. `battery_now`: the Q2 branch keeps upstream's call order (byte-identical output), the M1
+  branch keeps `ringnav_battery_level()` and `STATUS_LOWCHARGE`. The M1's `shortcut_next` gets a 12th slot for None, but
+  None is not in its cycle. `quick_wheel_toggle` takes upstream's `const char*` signature and keeps the M1's `return 0`
+  and `QUICK_NAME`. The keyboard's Centre line (`kb`) goes after the M1's Now Playing `#endif`.
+- `crossfade.c`: `WHEEL_PCT_MIN` plus the M1's `SW_ROW`.
+- `peq.h`: upstream's `STR()` beside the M1's `STOP`.
+- `tidal.c`: upstream's new `tidal_start` stub, with `TIDAL_ID_REG` in place of `$s2`.
+- `test/peq.py`: the M1's icy cases with both versions' print words.
+- `tools/build.py`: `VERSION` 1.8.4 beside `Q2_TAR_SHA`.
+
+`unifdef` of each merged `patch/*` file (comments stripped with `gcc -fpreprocessed`) matches 1.8.4's for every file but
+its seams.
+
+**Follow-ups:**
+- `0bc0635f`, `ec302457`: the build. `ALBUM_GRID` copied (3), as V2.1 has no album grid or `album_modetype`; `CF_TAP_MS`
+  320 copied (`coverflow_tail` uses it and the M1 runs it). `db_song_row_callback`'s V2.1 twin is `0x4e9058`: V2.1's
+  `sort_filename` passes it to `toolsQueryDbTableAndSort`, where V1.36's passes `0x506428`. V2.1's AWTK lacks
+  `widget_vtable_on_paint_self`: a shim in `m1plus_nav_shims.c` on the flat vtable (`W_VT`, the new `VT_ON_PAINT_SELF`
+  `0x5c`). `album_covermode` is a `q2only` no-op shim. `tk_sha256_*` is `M1PLUS_UNRESOLVED`, as only Network Update uses
+  it. `font_weight.c` and `coverflow_position.c` compile through the shared `NAVIGATION` list.
+- `aba1cdff`: Cover Flow's `stride_of` and `covers_live` are the M1's own, in `m1plus_coverflow_touch.c` (`slide_stride`,
+  the portrait strip); upstream's sit inside the Q2-only touch block.
+- `b953122e`: `TIDAL_ALL_RET` (`0x487b7c`, V1.36) is `M1_UNPORTED`: the M1's `tidal_start` passes no song id
+  (`TIDAL_ID_REG` `$zero`), `tidal_play` always returns 0, and the stub never jumps there. V2.1's URL thread is a different
+  one (`0x51c288`), and Download All needs Tidal Downloads, which is unported. `TIDAL_NO_URL` is mirrored in
+  `CALL_SITES['q2']` and marked unported in the port report; the `tidalsongid` and `tidalmutex` zero stubs are never read.
+- `386066b0`, `d46b0405`, `a1e4e852`: three `q2only` lines made on the M1: System Setting hides Language, as 1.8.4's
+  System page; Stop Streaming ends Download All (`tidal_all_stop`); the update notice stays off.
+- `52ee36d9`, `ba06c655`: the suites. The first gate run stopped at q2compare: "The base has suites q2compare.py does not
+  run: coverflow_position, score". `q2compare.py` runs `coverflow_position` now and skips `score`.
+
+**`q2only.py`** (21 lines). Done on the M1: the battery line, System Setting hides Language, `tidal_all_stop` in Stop
+Streaming. Ruled out: Classic's `value_row` (Classic is unported); `usb_charge_row` (the USB charging guard is unported);
+the Album View row (V2.1 has no grid); `shortcut_next`'s None (not ported); Display's Hide rows (the M1 has its own
+Display page); the "erase login and cache" wording (the M1 already says "Press again to erase"); the `offsets.inc` lines
+(Q2 values).
+
+**`offsets.inc`, `build.py` and `peq.py`:** `peq.py` is unchanged; every `offsets.inc` and `build.py` item was followed or
+ruled out. The new hex literals are all in comments except curl's `0x200002` and `0xf001` (the Tidal Downloads page,
+unported). No Q2 image names or screen sizes in the new shared code the M1 runs (302 only as an HTTP code). Of the
+functions the M1's files stand in for (`ringnav_localmusic`, `stream_page_init`, `list_row_core`, `page_row_detail`,
+`row_into`, `qm_goto`), only one comment changed.
+
+**Suites.** `playback`: no hand hunks; the callback address is V2.1's `0x4e9058` through a `SONG_ROWS` name. `patch`: 26
+hand hunks. `not_ported` guards for Headphones Required's boot-resume skip, the bold fallback under Classic, the Q2's Now
+Playing title through `np_sync`, and the Position Bar; the font-weight test uses the M1's theme ids; a shim mock acts once;
+the App Store expects upstream's AirPlay row before Soloify (Soloify moves to row 11); Display's label is "Sort: Album";
+the M1 guard for a settings-font check upstream deleted is gone. `patch_gaps`: 20 stale Classic keys re-keyed to 14
+statements.
+
+**Gates** (`gates.py` from `work/gatetree`, `--base 1.8.4`, out `work/sync/1.8.4-gates`): run 1 stopped at q2compare (above);
+run 2 passed all 25 (seconds): q2compare 535, build 44, audit 26, patch 290, boot 413, menu 400, media 553, np 426, solo
+911, bar 242, playback 68, m4b 0, id3 0, faults 4, seam 119, natural 223, wait 3, ao 161, resample 10, headset 2, ldac 0,
+bluealsa 0, ports 0, unit 20, fw 59. `--dev` **V088m** in `work/sync/1.8.4/` (`update.bin` `bce79c5816b2ca00afd73f249860c35f596ee2938a315c429dda4ab1da368813`).
+
+**The function diff** against `V07Ym` (`work/sync/1.8.4-fndiff.txt`, `fndiff.py work/sync/1.8.1` → `work/sync/1.8.4/`):
+299 changed, 52 added, 2 removed, of 2,013. By file (~ changed, + new, - gone):
+- `navigation.o`: ~178, +8 (`album_covermode`, `bar_charging`, `coverflow_position_enabled`, `ringnav_hide_folder`,
+  `ringnav_hide_stream`, `ringnav_remind_daily`, `untitled`, `widget_vtable_on_paint_self`); the largest count.
+- `theme_engine.o`: ~25, +2 (`shortcut_target`, `show_q2pod`). `classic_pages.o`: ~23 (Classic's pages, which the M1 doesn't
+  run).
+- `coverflow.c.o`: ~14, +5 (`coverflow_tail`, `covers_live`, `has_key`, `key_cmp`, `touched`): Cover Flow following the
+  queue to the next album. `coverflow_position.o`: +5 (the Position Bar's paint, reset and tick; the M1 has no row for it).
+- `library_lists.o`: ~12, +6 (`album_view_toggle`, `path_query`, `songs_by_path`, `td_all`, `td_all_text`, `tidal_all_show`),
+  -1 (`era_key_cmp`).
+- `usb_charge.o`: +10 (the USB charging guard, unported). `tidal.c.o`: ~4, +9 (`tidal_all`, `tidal_all_stop`, `all_drop`,
+  `all_end`, `run_song`, `tidal_card_away`, `tidal_poll`, ...). `netupdate.c.o`: ~6, +3 (`netupdate_poll`).
+- `np_bar.o`: ~7. `ratings.o` ~3, `playlists.o` ~6, `durations.o` ~3, `home.o` ~3, `books.c.o` ~2, `tags.o` ~2, `system.o` ~2,
+  `volume.o` ~2, `games.c.o`, `onlinematch.c.o` and `scrobble.c.o` ~1 each.
+- `playback.c.o`: ~3 (`ringnav_memory`, `wheel_pct`, `wheel_set_pct`), -1 (`library`). `radio.c.o`: ~1, +1 (`key_order`).
+  `font_weight.o`: +2 (`font_weight_mark`, `font_weight_paint`). `video.o`: +1 (`picture`).
+
+**New `NOT PORTED` rows** in [m1plus-unported.md](m1plus-unported.md): Position Bar (`coverflow_position.c`, `87d9a30a`,
+`9f4e7fd5`: no M1 Display row, and the Q2's geometry); Hide Streaming and Hide Folder on Home (`0bbf0535`, `840f1a15`: no
+M1 rows; the restack in `coverflow_home_layout` runs on the M1 and gives the same order by default); Show Wordmark
+(`SHOWQ2POD`, `0bbf0535`: Classic's bar only; it may appear in the M1's Appearance list, which builds its themes from
+upstream's XML); Album View: List or Grid (`05c33fd3`, `d930953e`, `q2only`: V2.1's `album_page` has no grid); Shortcut:
+None (`5b5e98ab`); Wheel Sensitivity down to 10% (`2535f210`, `q2only`: the Q2's wheel); Centre's scrub takes the wheel
+on the lyrics page (`254d94f3`, `q2only`: the Q2's raw wheel, and the M1's knob is volume there). Joined to existing rows:
+USB DAC Charging (`d3f35329`) to the USB charging guard; the update notice on Home (`3b02d942`), SHA-256 checks and
+resumable downloads (`32160de0`, `ef30467a`, `a8f70d9f`) to Network Update, where the M1 sets `Q2POD_TAG` "" (only
+`netupdate.c` reads it); Tidal Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`) to Tidal Downloads;
+Headphones Required's boot resume (`19d9a8ee`) to its row.
+
+**Decisions and checks for the user:** the `.scratch` move to `0xbd0000` (the M1's cap leaves 30.2 KB); the AirPlay app's
+row in the M1's App Store, and faux bold on Modern, both follow upstream (below). The footprint row is in
+[m1plus-sync.md](m1plus-sync.md#footprint): flat.
+
+**For the device pass** (`--dev` **V088m**, `work/sync/1.8.4/update.bin`, flashed over V07Ym): V07Ym's checklist (§102,
+`.plan/device-pass-1-8-1.md`) plus the fndiff list above, focused on state kept in `.scratch` (the queue, crossfade, Cover
+Flow, the status bar). Also what follows upstream:
+- faux bold on Modern: 1.8.4's `font_weight.c` runs on the M1, which has no `bold.ttf`, so a label Modern wants bold falls
+  back to stock's font painted twice 1 px apart, Latin included;
+- the AirPlay app is now in the M1's App Store (does it run on the M1? untested);
+- Language is hidden in System Setting (watch the boot walks' row taps);
+- Cover Flow follows the queue to the next album (`coverflow_tail` is live);
+- Home's row order.
+
 ## How to check a build now
 
 ```sh
