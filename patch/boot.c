@@ -1,6 +1,7 @@
 /* q2boot: exits 0 while Play/Pause is held, else 1. S90play runs it at power-on to switch between
  * Q2 Pod and Rockbox (docs/boot.md#rockbox). The keys are "md-gpio-keys", Play/Pause KEY_DOWN
  * (108). No MIPS sysroot: glibc 2.28's declarations, with MIPS o32 ioctl numbers. */
+#include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
 #define KEY_PLAY 108
 #if M1PLUS
 #define KEY_PLAYPAUSE 164 /* the M1 Plus's Play/Pause */

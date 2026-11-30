@@ -17,6 +17,7 @@
 #define W                                                                                          \
     320 /* /dev/fb0: 320 x 375, 32 bpp, red at bit 16, two pages (docs/internals.md#videos)        \
          */
+#include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
 #if M1PLUS
 #define H 480 /* M1 Plus: 320 x 480, the picture fitted upright, not turned */
 #else

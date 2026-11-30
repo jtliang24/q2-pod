@@ -1,6 +1,8 @@
 #ifndef Q2_PEQ_H
 #define Q2_PEQ_H
 
+#include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
+
 #ifndef STOP
 #define STOP 11
 #endif
