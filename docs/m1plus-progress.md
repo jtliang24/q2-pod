@@ -5936,6 +5936,25 @@ checks and put back through the UI; `config.ini` differs from `before/` only in 
 is now a Shuffle Albums queue, not the user's 489-song list (Play Next, a folder's song and Shuffle Albums replaced it); not
 restored. The device stays on V088m.
 
+## 105. V088m pass fixes (Nov 30)
+
+`.plan/v088m-pass-findings.md` on `fix/v088m-pass` from `d843f344` (§104). The user's hand checks on V088m (§104's
+section 10) all passed: a power-off and on, a sleep, Bluetooth with LDAC and Resume on Connect, the USB DAC, the headphone
+jack, the bar's charging colour and the volume dialog with the screen off.
+
+- **A, faux bold on Now Playing's title:** kept, by the user's decision. It is upstream 1.8.4's `font_weight.c`, and the M1
+  follows upstream; no change.
+- **B, the App Store's AirPlay and RockWheel** (`50a12a07`): hidden on the M1, as Rockbox is. `m1_hidden()`
+  (`patch/netupdate.c`, M1 only) names `rockbox`, `themes`, `airplay` and `rockwheel`; `sh_rows` shows no row for them and
+  the check fetches none of their releases. A hardware reason: AirPlay's sender was rejected on the M1 (PipeWire) and
+  RockWheel is the Q2's wheel app. Hiding frees no `SH_MAX` slot, so Soloify stays off the live list (§102's A, waiting for
+  upstream's 1.8.8 and 1.9.1). The suite's App Store rows drop AirPlay (Soloify at row 10 of its fixed list), the check no
+  longer asks for `q2-airplay`, and a new case lists RockWheel and AirPlay with no row.
+
+Tests on a fresh `--dev` build (`work/sync/v088m-fix-try`, V089m, `update.bin` `af0ed5984414…`): `test/m1plus/patch.py`
+(2291 scenarios) and `test/m1plus/build.py --build` pass; no `boot.py` walk opens the App Store. `test/q2compare.py`: the
+Q2's `update.tar` is byte-identical to 1.8.4's. To check on the device in the release pass.
+
 ## How to check a build now
 
 ```sh
