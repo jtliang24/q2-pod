@@ -10,8 +10,8 @@ from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
-                   STOCK_EQ, OBSOLETE, TAG_C, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
-                   run, segments, sha, source_sha256, symbols)
+                   STOCK_EQ, OBSOLETE, TAG_C, WEB, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
+                   patch_web, run, segments, sha, source_sha256, symbols)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
@@ -21,6 +21,14 @@ M1PLUS_GP = 0xa03ed0
 # The M1's edition letter in the tag where the Q2's is I (build.py TAG, V159I): V159M, and dev builds
 # end in m (V02Gm), so no M1 tag equals a Q2 one.
 M1_TAG = TAG[:-1] + 'M'
+
+def web_page(path, data):
+    """The Wi-Fi transfer page as the Q2's (build.py WEB), its title the M1's."""
+    data = patch_web(path, data)
+    if path == 'usr/share/web/index.html':
+        check(data.count(b'Shanling Q2') == 2, f'Unexpected {path}: the title')
+        data = data.replace(b'Shanling Q2', MODEL.encode())
+    return data
 
 def m1_dev_tag(number):
     return dev_tag(number)[:-1] + 'm'
@@ -604,8 +612,6 @@ M1PLUS_PORTS = {
 #     SCRATCH_MAX plus the M1's 32 KB);
 #   STOCK_PAGES: stock V1.36's coverflow, spectrum and vu pages, dropped from its image; V2.1 has none;
 #   S12usbcharge: the USB charging guard's boot script; the guard is unported (switch_charge_enable);
-#   q2cgi: the Wi-Fi transfer CGIs without shell commands built from a request; V2.1 ships the same five
-#     (usr/share/web/cgi-bin), unported (docs/m1plus-unported.md);
 #   WHEELMODE (DEFAULT_CONFIG_OFF): V1.36's Wheel Function key; V2.1 has none;
 #   pane_icon: Classic's Streaming pane icons; Classic is unported.
 # 1.8.4's, each ruled out likewise:
@@ -1965,13 +1971,23 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         removed.append(line.group().split()[:6])
         p = p[:line.start()]+p[line.end():]
     changed_assets = {}
-    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1')]
+    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'),
+                  *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:
         original = cat(path)
         data = fix(original)
         (out/name).write_bytes(data)
         p = swap_inode(p, path.encode(), out/name)
         changed_assets[path] = dict(original_sha256=sha(original), sha256=sha(data))
+    # Wi-Fi transfer file manager (docs/internals.md#wi-fi-transfer): V2.1 ships the Q2's five stock CGIs,
+    # which pass a request's path or filename to system() inside shell commands, so a name with $(...) runs
+    # as root. q2cgi replaces all five, as on the Q2: one script over every cgi-bin/*.cgi inode.
+    q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()
+    (out/'q2cgi').write_bytes(q2cgi)
+    for n in ('create', 'delete', 'list', 'download', 'upload'):
+        path = 'usr/share/web/cgi-bin/%s.cgi' % n
+        changed_assets[path] = dict(original_sha256=sha(cat(path)), sha256=sha(q2cgi))
+        p = swap_inode(p, path.encode(), out/'q2cgi')
     # The iPod UI's pages (docs/m1plus-ipod-ui.md Phase 3): only a page a rewrite changed is swapped in.
     for rel in m1plus_ipod.UI_ASSETS:
         path = 'release/assets/default/raw/ui/' + rel
