@@ -283,11 +283,12 @@ int ipod_light(void) {
 #endif
     return light_on(&themes[st.theme], v);
 }
-/* The Theme picker's rows, by stored THEME: Minimal, Modern, Classic. */
+/* The Theme picker's rows, by stored THEME: Minimal, Modern, Classic, Classic Modern. Status Bar's
+ * values are its first three. */
 #if M1PLUS
-const unsigned char theme_rows[] = { 0, 1 }; /* Minimal, Modern: Classic is unported */
+const unsigned char theme_rows[] = { 0, 1 }; /* Minimal, Modern: Classic and Classic Modern are unported */
 #else
-const unsigned char theme_rows[] = { 0, 2, 1 };
+const unsigned char theme_rows[] = { 0, 2, 1, 3 };
 #endif
 _Static_assert(sizeof theme_rows == THEME_N, "a row per theme");
 /* Status Bar's look: the theme whose fill, battery, play state and icon rows (bar.icons) the bar
