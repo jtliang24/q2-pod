@@ -1257,6 +1257,18 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # word (sw $v0, -0x5414($s4)) after it, as V1.32's does.
     assert got(0x5d0020) == stock_syms['accept@GLIBC_2.0'] and stock_syms['mclWaitAccept'] < 0x5d0030
     assert words(0x5d0038, 3) == (0x18400002, 0x8fbc0010, 0xae82abec)
+    # STOCK_DB_OPEN (1.8.1, for Playlist View): V2.1's shared database opener (0x5ddd50, a PIC entry its library
+    # routines bal) returns 1 for a handle already open (lw $v0, -0x538c($s0); beqz), else its jalr sqlite3_open opens
+    # the path in $a0 into that handle (addiu $a1, $s0, -0x538c in the slot), and a failure clears it (sw $zero).
+    assert pic_gp(stock, 0x5ddd50) == M1PLUS_GP and got(0x5ddd78) == stock_syms['sqlite3_open']
+    assert words(0x5ddd70, 3) == (0x8e02ac74, 0x10400006, 0x8f99f738) and words(0x5ddd90, 2) == (0x0320f809, 0x2605ac74)
+    assert words(0x5ddda4, 1) == (0xae00ac74,)
+    # TIMER_CTX: timer_add(on_timer, ctx, duration) hands both on to timer_manager_add, and timer_info_create(manager,
+    # on_timer, ctx, duration) keeps on_timer at 0x20 (timer_info_on_timer calls it from there) and ctx at 0x24
+    # (move $19, $a1; move $20, $a2; sw $19, 0x20($s0); sw $20, 0x24($s0)), which a cover hold's edit reads.
+    create = stock_syms['timer_info_create']
+    assert m1plus_inc('TIMER_CTX') == 0x24 and words(create + 0x30, 1) == (0x00a09825,) and words(create + 0x38, 1) == (0x00c0a025,)
+    assert words(create + 0x5c, 2) == (0xae130020, 0xae140024) and words(stock_syms['timer_info_on_timer'] + 0xc, 1) == (0x8c990020,)
     # online_lyricthd: the hooked search (kugou_obtainlyric), NetEase's com163_obtainlyric on a miss and
     # again after either; LYRIC_SOURCES branches a find to the thread's end (li $v1, 1), past both.
     assert bal(0x50a1b8, 'kugou_obtainlyric') and bal(0x50a1d0, 'com163_obtainlyric') and bal(0x50a1e4, 'com163_obtainlyric')

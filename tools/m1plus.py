@@ -405,6 +405,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # then jalr atoi, its result stored to language (0xa05ab8) in the next jalr's slot. V2.1's switch_language
         # takes en_US at 2, as V1.36's, and the M1 hides System Setting's Language row as the Q2 does (1.8.4).
         'LANGUAGE_EN': ((0x4e6510, 0x0320f809, 0x24020002),),
+        # 1.8.1's STOCK_DB_OPEN at V2.1's twin: stock's shared database connection, opened lazily by 0x5ddd50 (V1.32's
+        # shape: no auto_vacuum after it), its jalr sqlite3_open (lw $t9 = GOT[-0x8c8] at 0x5ddd78, the beqz's slot,
+        # pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out playlist
+        # art's reader (Playlist View, 1.8.0).
+        'STOCK_DB_OPEN': ((0x5ddd90, 0x0320f809, 'stock_db_open'), (0x5ddd78, 0x8f99f738, None)),
     },
 }
 CALL_SITE_PURPOSES = {
@@ -464,6 +469,7 @@ CALL_SITE_PURPOSES = {
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal and HiFi Music logins goes back, not Home',
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
+    'STOCK_DB_OPEN': "stock's database waits out a reader",
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -601,8 +607,6 @@ M1PLUS_PORTS = {
                                         "panel portrait); V2.1's panel and UI are both portrait, and its flush turns "
                                         '0 or 180 only (tk_set_lcd_orientation from main, awtk_configinit and the '
                                         'screen-rotate page), so ringnav_rotate would always fall through to stock'),
-    'STOCK_DB_OPEN': ('unported', "1.8.1: stock's database waits out playlist art's reader; playlist art (Playlist "
-                                  'View, Row Art) is unported'),
     'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
                            'volume_dialog_on_keyup, its knob is the volume'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),

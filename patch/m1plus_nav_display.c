@@ -4,10 +4,10 @@
 /* systemset_display_page_init: V2.1's four rows (Brightness, Screen Off, Lock screen, Atmosphere Lamp), then
  * Appearance, Coverflow and Controls (ipod-ui 4.3), each opening stock's page again (display_open) with its stock
  * rows dropped and its own instead, as the Q2's do. Appearance holds Theme, Light Mode, Accent, Home and Battery
- * (4.5), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist
- * Albums, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan Song Durations and Position Bar; Controls
- * Shortcut (4.5), Smart Awake, Hold Return and the volume knob's two rows. Upstream 1.6.4 moved Smart Awake to
- * Display and Controls to System, with Key Tone and Buttons lock: the M1 keeps its layout until it is ported
+ * (4.5), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist Albums,
+ * Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan Song Durations and Position Bar; Controls
+ * Shortcut (4.5), Smart Awake, Hold Return and the volume knob's two rows. Upstream 1.6.4 moved Smart Awake to Display
+ * and Controls to System, with Key Tone and Buttons lock: the M1 keeps its layout until it is ported
  * (docs/m1plus-unported.md). No Night Shift (m1plus_offsets.inc LCD_*), no Corners (the glass is square), no Centred
  * Now Playing row here, no Wheel QS or Wheel Sensitivity (no wheel).
  * ponytail: stock's page opened over itself; its own rows' state is never touched on a sub-page. */
@@ -58,6 +58,9 @@ int ringnav_display(void *win, void *ctx) {
     for (unsigned i = 0; i < sizeof st.setting_label / sizeof *st.setting_label; ++i) st.setting_label[i] = (void *)0;
     if (sub == DISPLAY_COVERFLOW) {
         pod_rows(win, VIEW_DISPLAY, POD_ARTIST_CF, 1, cf_icons);
+        /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers over V2.1's Playlists
+         * page (playlists.c ringnav_playlist), their art playlist_art.c's */
+        pod_rows(win, VIEW_DISPLAY, POD_PL_CF, 1, cf_icons);
         pod_rows(win, VIEW_DISPLAY, POD_CF_SORT, 2, cf_icons + 1);
         /* Fast Navigation (1.8.0): a switch; on, Year sorts go by years (lettered), the knob's fast steps a year at
          * a time as they go a letter at a time by album or artist (home_step's coverflow_jump) */

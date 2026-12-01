@@ -602,6 +602,9 @@ void qm_playlist_bind(void *w, int depth, int (*pick)(void *, void *)) {
  * click those hidden widgets, so its mode, marks, dialogs and reload stay its own. Stock's own
  * handlers, which the rows' dispatch looks up: */
 enum { PL_SELECT_ALL, PL_NEW, PL_EDIT, PL_IMPORT, PL_EXPORT, PL_DELETE, PL_DONE, PL_N };
+/* The page's rows' view. V2.1's (M1PLUS) holds list_items alone, each its own button: New
+ * Playlist first, then a playlist's named its index, which stock's pick (PLAYLIST_PICK) reads. */
+#define PL_VIEW (M1PLUS ? "playlist_scrollview" : "scroll_view")
 static const unsigned pl_stock[PL_N] = { 0x4b46a4, 0x4b45a4, 0x4b44d4, 0x4b5e18,
                                          0x4b5c70, 0x4b5b08, 0x4b45ec };
 /* on_common_keyup: the page's own static key-up until stock V1.34, which binds the shared one */
@@ -695,7 +698,10 @@ static void *pl_target(void *parent, unsigned fn) {
 }
 /* The hidden widget stock binds action's handler to: in its toolbar, or its tile row. */
 static void *pl_find(void *win, int action) {
-    void *view = widget_lookup(win, "scroll_view", 1);
+    void *view = widget_lookup(win, PL_VIEW, 1);
+    if (M1PLUS) /* V2.1's page has no toolbar: its first row is New Playlist, a cover hold's edit */
+        return action == PL_NEW && view && widget_count_children(view) ? widget_get_child(view, 0)
+                                                                       : (void *)0;
     return pl_target(widget_lookup(win, "view_navbar", 1), pl_stock[action])
                ?: pl_target(view && widget_count_children(view) ? widget_get_child(view, 0)
                                                                 : (void *)0,
@@ -954,13 +960,13 @@ static int pl_cf_open(const void *unused) {
  * last ones past) has no row, and the covers close for the page, which builds its rows again as
  * it comes to the front. */
 void playlist_open(void *win, int cd_num) {
-    void *view = widget_lookup(win, "scroll_view", 1);
+    void *view = widget_lookup(win, PL_VIEW, 1);
     int at = (int)playlist_index(cd_num);
     char click[0x30];
     I(PLAYLIST_ADD_MODE, 0) = widget_get_prop_int(win, PL_MODE, 0);
     for (unsigned i = 0, n = view ? widget_count_children(view) : 0; i < n; ++i) {
         void *item = widget_get_child(view, i);
-        void *button = widget_count_children(item) ? widget_get_child(item, 0) : 0;
+        void *button = M1PLUS ? item : widget_count_children(item) ? widget_get_child(item, 0) : 0;
         if (button && pl_at(button) == at) {
             stock_dispatch_trampoline(button, pointer_event_init(click, EVT_CLICK, button, 0, 0));
             return;

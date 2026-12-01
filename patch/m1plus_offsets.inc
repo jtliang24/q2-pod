@@ -1054,7 +1054,7 @@ extern unsigned char m1_return_latch;
 #define HSCROLL_SPEED M1_UNPORTED
 #define HSCROLL_TIMER M1_UNPORTED
 #define HSCROLL_PACE 0x3d4ccccd
-#define TIMER_CTX M1_UNPORTED
+#define TIMER_CTX 0x24 /* timer_info_t.ctx: V2.1's timer_info_create sets on_timer at 0x20, ctx at 0x24 */
 #define IMAGE_DRAW_FILL M1_UNPORTED
 #define BAR_MAX M1_UNPORTED
 #define EASE_FOLLOW 24 /* past AWTK's 24: coverflow.c's follow, never handed to easing_get */

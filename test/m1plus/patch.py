@@ -969,7 +969,7 @@ class Machine:
             self.now=due
             del self.timers[tid]
             info=self.alloc(0x58)
-            self.word(info+0x20,ctx); self.word(info+0x28,tid); self.word(info+0x40,period)  # timer_info_t's duration
+            self.word(info+O['TIMER_CTX'],ctx); self.word(info+0x28,tid); self.word(info+0x40,period)  # timer_info_t's duration
             ret=self.call(address=callback,args=(info,0,0,0),gap=0,clear=False)
             assert ret in (0,7,8) and (ret!=8 or period>0)  # RET_OK or RET_REMOVE ends it; RET_REPEAT re-arms
             if ret==8 and tid not in self.timers: self.timers[tid]=(due+period,callback,ctx,period)
@@ -4673,6 +4673,61 @@ if is_m1plus:
         if stale: m.word(O['MCL_POS'],2)
         assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
         assert m.added==([] if stale else ['B']); passed()
+    # Playlist View: Cover Flow (Display, PLAYLISTCF; the Q2's pl_cf cases below) on V2.1's page: its first rebuild
+    # veils it and asks for the songs' read once, and the next pass hands its playlists to Cover Flow
+    # (coverflow_playlists), the page shown under them for their Return; once per page. Off, a picker or no
+    # playlists: the list, shown.
+    class M1PlaylistCovers(M1PlaylistMachine):
+        HINT='htranslate(duration=200)'
+        def __init__(self,count=3,mode=0,on='1'):
+            super().__init__(count,mode)
+            self.handlers[syms['widget_set_prop_str']]='widget_set_prop_str'; self.config['PLAYLISTCF']=on
+            self.handed=[]; self.refreshes=self.stops=self.shut=0
+            for n in ('playlist_art_refresh','playlist_art_stop','coverflow_playlists','coverflow_playlists_close'):
+                self.handlers[payload_syms[n]]='pl:'+n
+            for i,r in enumerate(self.items(self.get(syms['p_deque_playlist']))): self.word(r+O['REC_DISC'],10+i)
+            self.nodes[self.top]['anim_hint']=self.HINT; self.byte(self.top+0x34,0xff)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('pl:'): return super().hook(u,address,size,unused)
+            if name=='pl:coverflow_playlists': self.handed.append(self.names(u.reg_read(REGS[0])))
+            elif name=='pl:playlist_art_refresh': self.refreshes+=1
+            elif name=='pl:playlist_art_stop': self.stops+=1
+            elif name=='pl:coverflow_playlists_close':  # the covers over the page close, the page on top again
+                self.shut+=1; page=0
+                if self.nodes[self.top]['name']=='coverflow_page': self.stack.pop(); self.top=page=self.stack[-1]
+                return self.returns(page)
+            self.returns(1 if name=='pl:coverflow_playlists' else 0)
+        def veiled(self): return self.u.mem_read(self.top+0x34,1)[0]==0 and self.nodes[self.top]['anim_hint']==''
+        def shown(self): return self.u.mem_read(self.top+0x34,1)[0]==0xff and self.nodes[self.top]['anim_hint']==self.HINT
+        def covered(self):  # the covers over the page; the page
+            page=self.top; self.top=self.node('window','coverflow_page'); self.stack.append(self.top)
+            return page
+    m=M1PlaylistCovers(); m.rebuild(); assert m.veiled() and not m.handed and m.refreshes==1
+    m.advance(0,clear=False); assert m.handed==[['List 0','List 1','List 2']] and m.shown()
+    m.rebuild(); m.advance(0,clear=False); assert len(m.handed)==1 and m.shown(); passed()  # back on the page: the list
+    for count,mode,on in ((3,0,'0'),(3,1,'1'),(3,2,'1'),(0,0,'1')):
+        m=M1PlaylistCovers(count,mode,on); m.rebuild(); m.advance(0,clear=False)
+        assert not m.handed and m.shown() and not m.refreshes,(count,mode,on); passed()
+    m=M1PlaylistCovers(); m.rebuild(); f,ctx=m.handler(m.top,O['EVT_DESTROY']); m.call(address=f,args=(ctx,0,0,0),gap=0,clear=False)
+    m.advance(0,clear=False); assert not m.handed and m.stops==1; passed()  # the page gone first: no covers, builds stopped
+    # Centre on a playlist's cover (coverflow.c to_tracks): a click on its row on the page under the covers, which V2.1's
+    # pick (PLAYLIST_PICK) reads by the row's name, its index in the live list, found by the playlist's cd_num: the list
+    # may have been read again, reordered, since the covers copied it. One past the rows closes the covers.
+    m=M1PlaylistCovers(on='0'); lists=m.items(m.get(syms['p_deque_playlist']))
+    m.word(syms['p_deque_playlist'],m.deque(lists[::-1])); rows=m.rebuild(); page=m.covered(); m.clicks=[]; m.word(O['PLAYLIST_ADD_MODE'],1)
+    m.call(address=payload_syms['playlist_open'],args=(page,10,0,0),gap=0,clear=False)  # List 0, now the third row
+    assert m.clicks==[rows[4]] and m.nodes[rows[4]]['name']=='2' and m.get(O['PLAYLIST_ADD_MODE'])==0 and not m.shut; passed()
+    made=m.song('Made'); m.word(made+O['REC_DISC'],13); m.word(syms['p_deque_playlist'],m.deque(lists[::-1]+[made]))
+    m.call(address=payload_syms['playlist_open'],args=(page,13,0,0),gap=0,clear=False)
+    assert m.clicks==[rows[4]] and m.shut==1; passed()
+    # A cover's hold's New Playlist (playlists_edit 0): the covers close and V2.1's own New Playlist row, the page's first,
+    # is clicked from the pass after; its stock handler asks for the name. With no covers up, nothing.
+    for covers in (True,False):
+        m=M1PlaylistCovers(on='0'); rows=m.rebuild()
+        if covers: m.covered()
+        m.clicks=[]; m.call(address=payload_syms['playlists_edit'],args=(0,0,0,0),gap=0,clear=False); m.advance(0,clear=False)
+        assert m.shut==1 and m.clicks==([rows[0]] if covers else []),(covers,m.clicks); passed()
     # A hold menu's Add to Playlist (V063m pass, finding C: it opened localmusic/playlist_page, which V2.1 doesn't
     # have, so nothing opened). V2.1's playlist_page init (0x53eb24) runs for real with the hold menu's context: it
     # keeps the class (0xa06f54) and add mode 1. Then its row click (PLAYLIST_PICK, 0x53d300), also V2.1's, adds the
@@ -11062,16 +11117,16 @@ m.close(); m.advance(0); assert not any(p[0]=='dialog/sortselect_dialog' for p i
 # under Classic, Select Playlists… last (a toolbar's page edits from its toolbar). The playlist is found in the live list by its cd_num, as New, Rename and Delete
 # read that list again under the covers after they copied it: More… opens the More page at its index there, and a
 # playlist gone from it holds nothing.
-if not is_m1plus:  # M1 Plus: Playlist View: Cover Flow is unported (docs/m1plus-unported.md), no Display row opens it
+if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… is the playlist's editor (m1_ple_open)
     PL_COVER_MENU=['Play Next','Add to Queue','Shuffle','More…','New Playlist','Select Playlists…']
     class PlaylistCoverMachine(CoverflowMachine):
         def __init__(self):
             super().__init__()
             self.handlers[syms['navigator_to_with_context']]='q:navigator_to_with_context'  # the More page's index
-            for n in ('playlist_art','playlist_art_refresh','playlist_art_stop','playlist_songs','playlists_edit'):
+            for n in ('playlist_art','playlist_art_refresh','playlist_art_stop','playlist_songs','playlists_edit','m1_ple_open'):
                 if n in payload_syms: self.handlers[payload_syms[n]]='pl:'+n
             self.handlers[syms['getAllPlayList']]='pl:getAllPlayList'  # stock's headers, as the page reads them
-            self.edits=[]; self.lists=[self.song(f'List {i}',4) for i in range(3)]; self.heads=self.lists
+            self.edits=[]; self.more=[]; self.lists=[self.song(f'List {i}',4) for i in range(3)]; self.heads=self.lists
             for i,r in enumerate(self.lists): self.word(r+O['REC_TITLE'],self.string(f'List {i}')); self.word(r+O['REC_DISC'],10+i)
             self.word(syms['p_deque_playlist'],self.deque(self.lists))
             self.under=self.node('window','playlist_page'); self.stack=[self.under]; self.top=self.under
@@ -11082,21 +11137,22 @@ if not is_m1plus:  # M1 Plus: Playlist View: Cover Flow is unported (docs/m1plus
             name=self.handlers.get(address,'')
             if not name.startswith('pl:'): return super().hook(u,address,size,unused)
             if name=='pl:playlists_edit': self.edits.append(u.reg_read(REGS[0]))
+            if name=='pl:m1_ple_open': self.more.append(u.reg_read(REGS[0]))
             if name=='pl:getAllPlayList':
                 self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',r) for r in self.heads]
                 return self.returns(len(self.heads))
             self.returns(0)
-    for theme in (None,'1','2'):
+    for theme in (None,MODERN) if is_m1plus else (None,'1','2'):
         if theme: CONFIG.update(THEME=theme)
         try: m=PlaylistCoverMachine()
         finally: CONFIG.pop('THEME',None)
-        if theme=='1': classic_light_boot(m)  # its set, as the first load picks it
+        if theme=='1' and not is_m1plus: classic_light_boot(m)  # its set, as the first load picks it
         m.word(m.slide+O['SLIDE_INDEX'],1); m.press(100); assert m.hold()==11 and m.release()==0
-        want=PL_COVER_MENU if theme=='1' else PL_COVER_MENU[:-1]
+        want=PL_COVER_MENU if theme=='1' and not is_m1plus else PL_COVER_MENU[:-1]
         assert m.labels()==want and m.nodes[m.title]['text']=='List 1',(theme,m.labels()); passed()
     m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))  # read again, reordered
     m.press(100); assert m.hold()==11 and m.nodes[m.title]['text']=='List 0'
-    m.pick(3); m.advance(0); assert m.opened[-1]==('localmusic/playlistsmore_page',2); passed()
+    m.pick(3); m.advance(0); assert m.more==[2] if is_m1plus else m.opened[-1]==('localmusic/playlistsmore_page',2); passed()
     for row in (0,1):  # its songs, by cd_num 10's query
         m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))
         assert m.run(row) is None and m.query[:2]==('getMusicByPlayList',10) and len(m.names())==5; passed()
@@ -11111,7 +11167,7 @@ if not is_m1plus:  # M1 Plus: Playlist View: Cover Flow is unported (docs/m1plus
         if w in m.stack: m.stack.remove(w); m.top=m.stack[-1]
         for t,f,ctx in list(m.nodes[w].get('handlers',())):
             if t==O['EVT_DESTROY']: m.call(address=f,args=(ctx,m.event,0,0),gap=0,clear=False)
-    for row,edit,theme in ((4,0,None),(5,1,'1')):
+    for row,edit,theme in ((4,0,None),)+(() if is_m1plus else ((5,1,'1'),)):
         if theme: CONFIG.update(THEME=theme)
         try: m=ClosingCoverMachine()
         finally: CONFIG.pop('THEME',None)
@@ -11142,7 +11198,8 @@ if not is_m1plus:  # M1 Plus: Playlist View: Cover Flow is unported (docs/m1plus
     new_one=m.song('Renamed',4); m.word(new_one+O['REC_TITLE'],m.string('Renamed')); m.word(new_one+O['REC_DISC'],11)
     m.heads=[m.lists[0],new_one,m.lists[2]]; pl_front(m); assert cover_cd(m)==11
     m.press(100); assert m.hold()==11 and m.release()==0 and m.nodes[m.title]['text']=='Renamed',m.nodes[m.title]['text']
-    m.pick(3); m.advance(0); assert m.opened[-1]==('localmusic/playlistsmore_page',1); passed()
+    m.pick(3); m.advance(0); assert m.more==[1] if is_m1plus else m.opened[-1]==('localmusic/playlistsmore_page',1); passed()
+if not is_m1plus:  # the M1's: M1PlaylistCovers, on V2.1's page
     # New Playlist and Select Playlists… (playlists.c playlists_edit): the covers close (coverflow_playlists_close) and New
     # runs as the page's own: Classic's row's target, Minimal's toolbar button, stock's dialog either way. Select Playlists…
     # (Classic's alone) is stock's select mode, Import in it. With no covers up, nothing.
@@ -11169,7 +11226,6 @@ if not is_m1plus:  # M1 Plus: Playlist View: Cover Flow is unported (docs/m1plus
     m=pl_edit(0,classic=False,theme='2'); assert m.shut==1 and m.top==m.page and m.dialogs==['dialog/addplaylist_dialog'] and m.navbar()==0 and m.bar()==m.before; passed()
     for edit in (0,1):
         m=pl_edit(edit,covers=False); assert m.shut==1 and m.top==m.page and not m.dialogs and m.navbar()==0; passed()
-else: not_ported('Playlist View: Cover Flow, its hold menu, New and Edit Playlists over the covers (1.8.0)')
 
 # Album favourites and ratings (ratings.c rate_*, coverflow.c album_id): a cover keeps 0-5 hearts of its own in
 # /mnt/data/ringnav-album-ratings by album_id, the low three bits its hearts, 5 its favourite and its songs My Fav's; songs'
@@ -22569,11 +22625,14 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
                for l in labels),[(m.nodes[l]['text'],m.nodes[l].get('hscroll_label_set_only_focus'),m.nodes[l].get('hscroll_label_set_xoffset')) for l in labels]
     passed()
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=2)
-    assert texts()==['Artist View: Cover Flow','Sort: Album','Refresh Cover Flow','Fast Navigation','Scan Song Durations','Position Bar']  # 1.6.7's names, 1.8.4's Sort, 1.8.0's and 1.8.1's switches, 1.8.4's bar
-    assert icons==['pset_covermode','pset_covermode','system_update','pset_covermode','pset_covermode','pset_covermode'] and m.nodes[m.settings_view]['children']==rows
-    assert switch_image(m,rows[3])=='switch_off'  # Fast Navigation: off unless the key is 1
-    assert switch_image(m,rows[4])=='switch_on'  # Scan Song Durations: SEED's on
-    assert switch_image(m,rows[5])=='switch_off'  # Position Bar: off until turned on
+    assert texts()==['Artist View: Cover Flow','Playlist View: List','Sort: Album','Refresh Cover Flow','Fast Navigation','Scan Song Durations','Position Bar']  # 1.6.7's names, 1.8.0's Playlist View, 1.8.4's Sort, 1.8.0's and 1.8.1's switches, 1.8.4's bar
+    assert icons==['pset_covermode','pset_covermode','pset_covermode','system_update','pset_covermode','pset_covermode','pset_covermode'] and m.nodes[m.settings_view]['children']==rows
+    assert switch_image(m,rows[4])=='switch_off'  # Fast Navigation: off unless the key is 1
+    assert switch_image(m,rows[5])=='switch_on'  # Scan Song Durations: SEED's on
+    assert switch_image(m,rows[6])=='switch_off'  # Position Bar: off until turned on
+    # Playlist View (Q2POD PLAYLISTCF), a value row as Artist View is: List, then Cover Flow, and back
+    assert click(1)==[(1,'Q2POD','PLAYLISTCF')] and texts()[1]=='Playlist View: Cover Flow'
+    assert click(1)==[(0,'Q2POD','PLAYLISTCF')] and texts()[1]=='Playlist View: List'
     # Shortcut (4.5), Hold Return (4.4: Previous's hold and the chevron's), then the knob's rows; Knob: Navigation is
     # the default (the iPod UI has no wheel)
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3)
@@ -22653,18 +22712,18 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
     for value,name in ((2,'List'),(0,'Grid'),(1,'Cover Flow')):
         assert click(0)==[(value,'Q2POD','ARTISTCF')] and texts()[0]=='Artist View: '+name,name
     m.mock('opendir@GLIBC_2.0'); m.calls=[]
-    assert click(2)==[] and texts()[2]=='Refresh Cover Flow' and did(m,'image_manager_unload_all')
+    assert click(3)==[] and texts()[3]=='Refresh Cover Flow' and did(m,'image_manager_unload_all')
     assert [m.text(c[1]) for c in m.calls if c[0]=='opendir@GLIBC_2.0']==['/mnt/mmc/.coverflow','/mnt/mmc/.sldp']
     assert m.toasts[-1][3]=='Cover Flow rebuilds artwork next time'
     # Fast Navigation (1.8.0): a switch saved as Q2POD BIGLIBRARY
-    assert click(3)==[(1,'Q2POD','BIGLIBRARY')] and switch_image(m,rows[3])=='switch_on'
-    assert click(3)==[(0,'Q2POD','BIGLIBRARY')] and switch_image(m,rows[3])=='switch_off'
+    assert click(4)==[(1,'Q2POD','BIGLIBRARY')] and switch_image(m,rows[4])=='switch_on'
+    assert click(4)==[(0,'Q2POD','BIGLIBRARY')] and switch_image(m,rows[4])=='switch_off'
     # Scan Song Durations (1.8.1): a switch saved as Q2POD SCANDURATIONS; turned off, a running pass is cancelled
-    assert click(4)==[(0,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[4])=='switch_off'
-    assert click(4)==[(1,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[4])=='switch_on'
+    assert click(5)==[(0,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[5])=='switch_off'
+    assert click(5)==[(1,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[5])=='switch_on'
     # Position Bar (1.8.4): a switch saved as Q2POD CFPOSITION
-    assert click(5)==[(1,'Q2POD','CFPOSITION')] and switch_image(m,rows[5])=='switch_on'
-    assert click(5)==[(0,'Q2POD','CFPOSITION')] and switch_image(m,rows[5])=='switch_off'; passed()
+    assert click(6)==[(1,'Q2POD','CFPOSITION')] and switch_image(m,rows[6])=='switch_on'
+    assert click(6)==[(0,'Q2POD','CFPOSITION')] and switch_image(m,rows[6])=='switch_off'; passed()
 if is_m1plus:
     # Item 78 A: V2.1's rows own their icon directly. A pick and a reopened page must have
     # exactly one filled mark, including the saved THEME=1 (Modern, not unported Classic).
