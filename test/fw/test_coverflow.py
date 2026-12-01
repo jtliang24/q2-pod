@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 import host
-from conftest import O, Deques, Externpic, Files, ask_cover, claim, high_halves, in_fork
+from conftest import O, Deques, Externpic, Files, ask_cover, claim, fnv1a, high_halves, in_fork
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CX, TOP, ART, ONE, MISS = 187, 13, 160, 65536, 99
@@ -88,7 +88,8 @@ def api(fw):
            'coverflow__grid_cover': (i, C.c_char_p, C.c_char_p, i, i, i), 'coverflow_album_cover': (i, C.c_char_p, C.c_char_p, i, i),
            'coverflow_grid_cover': (i, C.c_char_p, C.c_char_p, i, i), 'coverflow_folder_cover': (i, C.c_char_p, C.c_char_p, i, i),
            'coverflow_player_cover': (i, C.c_char_p, C.c_char_p, i, i), 'coverflow__marked_empty': (i, C.c_char_p),
-           'now_cover': (C.c_ubyte, ptr, ptr), 'hash_bytes': (u, u, ptr, u), 'fnv': (u, u, C.c_char_p)}
+           'now_cover': (C.c_ubyte, ptr, ptr), 'hash_bytes': (u, u, ptr, u), 'fnv': (u, u, C.c_char_p),
+           'album_ident': (u, C.c_char_p, C.c_char_p, C.c_char_p)}
     fw.fn('cf_restyle', None)()  # the theme's Cover Flow values, as the page's open copies them
     return SimpleNamespace(**{k.replace('coverflow__', ''): fw.fn(k, v[0], *v[1:]) for k, v in fns.items()})
 
@@ -106,6 +107,7 @@ def exact(ctype, n):
     return (ctype * n).from_address(libc.calloc(n, C.sizeof(ctype)))
 
 
+# Not in conftest: it needs this file's libc, whose malloc returns a whole pointer.
 class Exact:
     def __init__(self, data):
         self.p = libc.malloc(len(data) or 1)
@@ -1138,6 +1140,27 @@ def test_fnv_separates_its_fields(fw):
     g = api(fw)
     assert g.fnv(g.fnv(FNV, b'ab'), b'c') != g.fnv(g.fnv(FNV, b'a'), b'bc')
     assert g.fnv(FNV, None) == FNV * 16777619 % 2**32
+
+
+def test_fnv_is_fnv1a_and_its_separator_for_every_byte(fw):
+    g, rng = api(fw), random.Random(7)
+    for b in range(1, 256):
+        assert g.fnv(FNV, bytes([b])) == fnv1a(bytes([b])) * 16777619 % 2**32
+    for _ in range(500):
+        h, data = rng.getrandbits(32), bytes(rng.randrange(1, 256) for _ in range(rng.randrange(64)))
+        assert g.fnv(h, data) == fnv1a(data, h) * 16777619 % 2**32
+
+
+def test_album_ident_is_fnv1a_of_the_ascii_lowered_names_for_every_byte(fw):
+    # saved album ratings are keyed on it, so no byte, 0x80 to 0xff included, may hash differently
+    g, rng = api(fw), random.Random(8)
+    low = lambda s: bytes(b + 32 if 65 <= b <= 90 else b for b in s)
+    pairs = [(bytes([b]), bytes([256 - b])) for b in range(1, 256)]
+    name = lambda: bytes(rng.randrange(1, 256) for _ in range(rng.randrange(1, 32)))
+    pairs += [(name(), name()) for _ in range(300)]
+    for x, y in pairs:
+        h = fnv1a(low(y), fnv1a(low(x)) * 16777619 % 2**32) * 16777619 % 2**32
+        assert g.album_ident(x, y, b'/a/b.flac') == h | (h == 0), (x, y)
 
 
 def rows(*recs, order=None):
@@ -3269,12 +3292,6 @@ def test_no_service_row_or_name_draws_no_service(fw):
 
 
 # The pages' pieces, shared with photos.c, books.c and navigation.c
-
-@pytest.fixture(scope='module')
-def scratch(library):
-    """scratch_t's field offsets in this build: navigation.c's st."""
-    return host.offsets(library.parent/'navigation.o', 'scratch_t')
-
 
 def bar_title(fw, ui, scratch, width):
     """Classic's bar title, width px: a caption of n characters measures 10 n px."""

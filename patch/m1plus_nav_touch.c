@@ -34,7 +34,7 @@ static int lp_select(void *top) {
 static int lp_page(void *top) {
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
     int ctx = top ? context_id(name) : -1;
-    return ctx >= 0 && (contexts[ctx].kind >= CTX_FOLDER || page_tracks(top) || coverflow_album(top) ||
+    return ctx >= 0 && (contexts[ctx].kind >= CTX_FOLDER || m1_page_tracks(top) || coverflow_album(top) ||
                         !tk_strcmp(name, "radio_page") || !tk_strcmp(name, "spotbrowse_page"));
 }
 
@@ -90,7 +90,7 @@ static int touch_closes(void *e) {
     void *top = window_manager_get_top_window(window_manager()), *panel;
     int x = I(e, EVENT_X), y = I(e, EVENT_Y);
     if (st.qm_dialog && top == st.qm_dialog && outside_of(top, x, y)) {
-        qm_close();
+        m1_qm_close();
         return 1;
     }
     if (st.rate_on && top == st.rate_on && (panel = widget_lookup(top, "rate_panel", 0)) &&

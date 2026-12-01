@@ -1,4 +1,4 @@
-/* M1 Plus: a hold's row on an album's tracks. patch/navigation.c includes this in qm_hold, in place of
+/* M1 Plus: a hold's row on an album's tracks. patch/queue_menu.c includes this in qm_hold, in place of
  * the Q2's showlist check (docs/m1plus-roadmap.md U4). */
 #if M1PLUS
     /* V2.1's albuminfo_page heads its tracks with the album's cover and Play All, a tap target of its

@@ -3,9 +3,11 @@
 
 Stock code runs: the vendor's frame walker, FFmpeg's dictionary and ff_replaygain_export. Only libc,
 the stream's buffer refill and the fd are modelled. Usage: test/m1plus/id3.py BUILD_DIR"""
-import pathlib, struct, subprocess, sys
+import pathlib, struct, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
-from build import jal, machine, symbols, sha
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1]))  # test/: mips.py, after tools/ (test/build.py would hide build)
+from build import jal, symbols, sha
+from mips import machine, stubs
 from peq import ID3_CALLS, STOCK_ID3
 from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE
 from unicorn import UC_HOOK_CODE
@@ -20,11 +22,6 @@ id3_calls = profile['id3_calls'] if profile else ID3_CALLS
 stock_id3 = profile['stock_id3'] if profile else STOCK_ID3
 id3_gain = symbols(out/'peq.elf')['id3_gain']
 IMPORTS = 0x2800000  # each .got.plt slot gets IMPORTS + 4i, the way the loader binds it to libc
-slots = {}
-for line in subprocess.check_output(['readelf', '-rW', path], text=True).splitlines():
-    s = line.split()
-    if len(s) >= 5 and s[2] == 'R_MIPS_JUMP_SLOT': slots[int(s[0], 16)] = s[4].split('@')[0]
-plt = {IMPORTS + 4*i: name for i, name in enumerate(slots.values())}
 PENDING, UNKNOWN = 0xafc790 if is_m1plus else 0xafd790, -0x80000000  # M1 Plus: its player keeps V1.32's
 for site in id3_calls:
     assert struct.unpack_from('<I', raw, site-0x400000)[0] == jal(id3_gain), hex(site)
@@ -47,7 +44,7 @@ def run(data, entry):
     u = machine(raw, 0x2000000)
     u.mem_map(0x3000000, 0x100000)
     u.mem_map(IMPORTS, 0x1000)
-    for i, slot in enumerate(slots): u.mem_write(slot, struct.pack('<I', IMPORTS + 4*i))
+    plt = stubs(u, path, IMPORTS)
     u.mem_write(PENDING, struct.pack('<iIiI', UNKNOWN, 0, UNKNOWN, 0))
     heap = [0x3000000]
     fd = {'at': 1234}

@@ -9,7 +9,6 @@ import subprocess
 
 import pytest
 
-import host
 from conftest import FNV_PRIME, O, Deques, Files, Rows, claim, fnv1a, high_halves, in_fork, libc  # noqa: F401
 
 MAGIC = 0x5132524e
@@ -386,6 +385,19 @@ def test_groups_are_albums_named_alike_and_their_smallest_index(player):
         assert player.s.groups[i] == min(same)
 
 
+@pytest.mark.parametrize('repeat', [ONE_GROUP, REPEAT_GROUP])
+def test_a_track_shuffle_groups_nothing_unless_repeat_is_a_group_repeat(player, repeat):
+    """Under Shuffle Songs only a group repeat reads groups (the hold menu offers Next/Previous Album only under
+    shuffle >= 3), so rebuild leaves each entry its own and doesn't sort the queue into albums; choosing a group
+    repeat rebuilds, and the albums are there."""
+    player.load(player.albums(3, 2, 1))
+    assert player.set(0, 1) == 1 and player.set(1, REPEAT_ALL) == 1
+    assert [player.s.groups[i] for i in range(6)] == list(range(6))
+    assert player.set(1, repeat) == 1
+    for i in range(6):
+        assert player.s.groups[i] == min(j for j in range(6) if player.album(j) == player.album(i))
+
+
 def test_an_album_is_its_name_case_aside_and_its_folder(player):
     rows = [player.song(b'/m/z/1.flac', b'Same'), player.song(b'/m/z/2.flac', b'SAME'), player.song(b'/m/y/3.flac', b'Same')]
     player.load(rows)
@@ -488,11 +500,11 @@ def test_repeat_all_plays_whole_passes_for_ever(player, shuffle):
 def test_repeat_group_stays_in_the_album(player, shuffle):
     player.load(player.albums(3, 4, 2), 2)
     assert player.set(0, shuffle) == 1 and player.set(1, REPEAT_GROUP) == 1
-    group = player.s.groups[2]
-    size = sum(player.s.groups[i] == group for i in range(9))
+    album = player.album(2)
+    size = sum(player.album(i) == album for i in range(9))
     played = player.run(size * 3)
-    assert len(played) == size * 3 and all(player.s.groups[i] == group for i in played)
-    assert sorted(set(played)) == [i for i in range(9) if player.s.groups[i] == group]
+    assert len(played) == size * 3 and all(player.album(i) == album for i in played)
+    assert sorted(set(played)) == [i for i in range(9) if player.album(i) == album]
 
 
 def test_repeat_song_repeats_automatically_and_next_moves_on(player):
@@ -2706,12 +2718,6 @@ def test_a_snapshot_whose_last_entry_is_cut_short_is_refused(saved):
 
 
 # A press that would start a track holding its place over (navigation.c resume_held) only asks first.
-@pytest.fixture(scope='module')
-def scratch(library):
-    """navigation.c's scratch_t offsets as this build lays it out."""
-    return host.offsets(library.parent/'navigation.o', 'scratch_t')
-
-
 class Held:
     """A long track holding its place, sec into an hour, on a library queue of rows; the clock and the toasts."""
     def __init__(self, fw, mcl, scratch, rows=(), sec=600, total=3600):

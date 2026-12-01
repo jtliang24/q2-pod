@@ -8,7 +8,8 @@ from unicorn import Uc, UcError, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_MODE_LITTLE_EN
 from unicorn.unicorn_py3.unicorn import uclib, uccallback, uc_hook_h, HOOK_CODE_CFUNC  # 2.1.4's own: Machine.hooked registers a C hook
 from unicorn.mips_const import *
 sys.path[1:1] = [sys.path[0] + '/..']; sys.path.insert(0, sys.path[0] + '/../../tools')  # tools/ first
-from build import TAG, jal, j, segments, load_elf, symbols, BASE, SCRATCH, HOOKS, WM_PAINT_LEAF, FUNCTIONS, GLOBALS, CONTEXT_DATA, ROOT, source_sha256, sha, PRIVATE_FUNCTIONS, VERSION, dev_tag
+from mips import load_elf
+from build import TAG, jal, j, segments, symbols, BASE, SCRATCH, HOOKS, WM_PAINT_LEAF, FUNCTIONS, GLOBALS, CONTEXT_DATA, ROOT, source_sha256, sha, PRIVATE_FUNCTIONS, VERSION, dev_tag
 B=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else 'build')
 payload_syms=symbols(B/'patch.elf')
 manifest=json.loads((B/'manifest.json').read_text())
@@ -211,6 +212,8 @@ for a in ENTRIES: watch(a)
 def signed(x): return x if x<0x80000000 else x-0x100000000
 SCOPE_RULES='/mnt/data/q2-library-scope'  # library_scope.c's folder marker rules, written by a library update
 LIBRARY_SCOPE=re.search(r'#define LIBRARY_SCOPE_TOKEN "(.*)"',(ROOT/'patch/library_scope.h').read_text())[1]
+# peq.h's pod_rows rows, pod_value's argument, by name
+POD={n:i for i,n in enumerate(re.findall(r'^\s*(POD_\w+)',re.search(r'enum \{\s*(POD_CHARGE\b.*?)\}',re.sub(r'/\*.*?\*/','',(ROOT/'patch/peq.h').read_text(),flags=re.S),re.S)[1],re.M))}
 MUSIC_WHERE=re.search(r'#define MUSIC_WHERE "(.*)" LIBRARY_SCOPE_TOKEN',INC)[1]+LIBRARY_SCOPE  # the Library's music
 if is_m1plus:  # the M1's has no scope token (Directory markers are unported): m1plus_offsets.inc's
     MUSIC_WHERE=re.search(r'#define MUSIC_WHERE "(.*)"$',(ROOT/'patch/m1plus_offsets.inc').read_text(),re.M)[1]
@@ -341,7 +344,7 @@ class Machine:
                 if key in manifest.get('patch_symbols', {}):
                     self.handlers[int(manifest['patch_symbols'][key],16)]='stock_'+name
         self.mock('pthread_create@GLIBC_2.2','pthread_detach@GLIBC_2.0','pthread_self@GLIBC_2.0')  # pthread_self: playback_poll's UI thread
-        self.mock('reset_poweroptions_timer','screen_action','enable_fb','usleep@GLIBC_2.0','sprintf@GLIBC_2.0',
+        self.mock('reset_poweroptions_timer','screen_action','enable_fb','usleep@GLIBC_2.0','sprintf@GLIBC_2.0','snprintf@GLIBC_2.0',
                   'airplayGetFlag','playpause_quick_click','time@GLIBC_2.0','localtime@GLIBC_2.0','tzset@GLIBC_2.0',
                   'strlen@GLIBC_2.0','strncpy@GLIBC_2.0','strrchr@GLIBC_2.0','strcasecmp@GLIBC_2.0','strncasecmp@GLIBC_2.0','strncmp@GLIBC_2.0',
                   'strcasestr@GLIBC_2.2',
@@ -637,7 +640,7 @@ class Machine:
             if a and ret!=-1: self.word(a,ret)
         elif name in ('localtime@GLIBC_2.0','localtime_r'):  # struct tm: sec, min, hour, ...
             ret=0
-            if hasattr(self,'epoch'): # ResumeMachine's time(): navigation.c's clock_back of it
+            if hasattr(self,'epoch'): # ResumeMachine's time(): clock.c's clock_back of it
                 back=self.epoch
                 while back>0x7fffffff: back-=883612800
                 self.wall=(self.epoch,back)
@@ -10998,7 +11001,7 @@ m=CoverflowMachine(); m.open(); m.press(100)
 assert m.call(O['KEY_PLAY'],address=syms['on_wm_keylong_fun'],event_type=O['EVT_KEY_LONG'],gap=0)==11
 m.close(); m.advance(0); assert not any(p[0]=='dialog/sortselect_dialog' for p in m.opened); passed()
 
-# Hold Play/Pause on a playlist's cover (navigation.c qm_hold): the list's own menu (playlist_hold), New Playlist and,
+# Hold Play/Pause on a playlist's cover (queue_menu.c qm_hold): the list's own menu (playlist_hold), New Playlist and,
 # under Classic, Select Playlists… last (a toolbar's page edits from its toolbar). The playlist is found in the live list by its cd_num, as New, Rename and Delete
 # read that list again under the covers after they copied it: More… opens the More page at its index there, and a
 # playlist gone from it holds nothing.
@@ -11701,9 +11704,18 @@ f,ctx=row(0); m.call(address=f,args=(ctx,m.event,0,0),gap=0)
 assert m.plays[-1][2:]==(0,0xf001,2) and m.play_names==['a1','b1','b2']; passed()
 f,ctx=row(3); m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.page=m.top
 assert m.nodes[m.top]['name']=='coverflow_page' and m.texts()[:3]==['Beta','b1','b2']; passed()
-# Two valid paths collide under the old FNV32 membership check: only the dated song belongs.
+# Shuffle plays the decade's songs alone: the records stock's select * fill makes of its one query's rows (the fill
+# stands in here, each row's id naming its record), the library itself never loaded.
+class EraFill(EraMachine):
+    def __init__(self,songs):
+        super().__init__(songs); self.handlers[syms['db_song_row_callback']]='era:fill'
+    def hook(self,u,address,size,unused):
+        if self.handlers.get(address)!='era:fill': return super().hook(u,address,size,unused)
+        ident=int(self.text(self.get(u.reg_read(REGS[2]))))
+        self.deqs[self.get(syms['tools_pdeq_directory'])][1].append(self.copy('stSongInfo',self.found[ident-1]))
+        self.returns(0,clobber=True)
 paths=('/mnt/mmc/Music/z4dmr4cvs8lw.flac','/mnt/mmc/Music/mhf1gqxzbiuf.flac')
-m=EraMachine([('Old','Artist','Artist',paths[0],1990),('New','Artist','Artist',paths[1],2020)])
+m=EraFill([('Old','Artist','Artist',paths[0],1990),('New','Artist','Artist',paths[1],2020)])
 m.found=[m.song('old'),m.song('new')]
 for ident,(r,path) in enumerate(zip(m.found,paths),1):
     m.word(r+O['REC_ID'],ident); m.word(r+O['REC_PATH'],m.string(path))
@@ -12204,7 +12216,7 @@ void coverflow_render(unsigned *, int, int, const unsigned *const[7]);
 int ipod_light(void) { return %d; }
 int ipod_square_art(void) { return 0; }
 unsigned time_now_ms(void) { return 0; } /* the fold's clock: fold_at counts back from 0 */
-int ringnav_big_library(void) { return 0; } /* the MIPS machines' own: Fast Navigation off */
+int pod_value(int i) { return 0; } /* the MIPS machines' own: Fast Navigation off */
 void cf_thumb_lead(float), cf_thumb_lean(int), cf_thumb_fold(int, unsigned), cf_thumb_enter(int, float, float);
 void cf_thumb_speed(float, float), cf_thumb_held(float, float, float, float, int);
 float cf_thumb_hold(int, float, int);
@@ -20257,7 +20269,7 @@ if 'usbmode_page_init' in HOOKS:
     if 'addon_stop' in payload_syms:  # M1 Plus: no Stop Streaming Services (stream_config, U4)
         m.systems=[]; run(m,'addon_stop'); assert m.systems==['kill $(cat /tmp/q2-filebrowser) 2>/dev/null || rm -f /tmp/q2-filebrowser']; passed()
 
-    # Go to Album or Go to Artist on a song in a card app's folder (navigation.c qm_goto, addon.c
+    # Go to Album or Go to Artist on a song in a card app's folder (queue_menu.c qm_goto, addon.c
     # addon_goto): with goto=1 in its manifest, its page opens on the song's album or artist, op "goto"
     # (album or artist, then the song's path), titled by the song's tag; More… keeps both, Back leaves
     # the page. Its page open already (the song played from it) is closed first, its late destroy leaving
@@ -22355,6 +22367,9 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
     # the default (the iPod UI has no wheel)
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3)
     assert texts()==['Shortcut: Favorites','Smart Awake','Hold Return: Recent','Knob: Navigation','Knob Up: List Up']
+    # and pod_value's: a config with no KNOB key gives pod_default's 1, which 1.8.7's split must keep (peq.h's POD_KNOB)
+    assert m.call(address=payload_syms['pod_value'],args=(POD['POD_KNOB'],0,0,0),gap=0)==1
+    assert m.call(address=payload_syms['pod_value'],args=(POD['POD_KNOB_DIR'],0,0,0),gap=0)==0
     assert icons==['pset_covermode','sset_display','pset_jumpfolder','pset_jumpfolder','pset_jumpfolder']
     assert click(1)==[(1,'IPOD','KEEPLIT')]
     assert click(2)==[(1,'Q2POD','HOLDRETURN')] and texts()[2]=='Hold Return: Home'
@@ -23671,7 +23686,7 @@ if not is_m1plus:
     # The row, after Charge Limit: off by default and saved as SMARTWIFI. Turned off while Smart Wi-Fi has
     # the radio off, the user's Wi-Fi comes back, unsaved, and is left alone.
     m,rows,texts,icons,click=settings_page('power','scroll_view_powermanager',cls=SmartMachine,config={'SMARTWIFI':'0'})
-    assert texts()==['Standby Limit: Off','Charge Limit (80%)','USB DAC Charging','Smart Wi-Fi','system_carmode','Battery History','Boot to: Rockbox'] and icons[3]=='wifiset_wifi'
+    assert texts()==['Standby Limit: Off','Charge Limit (80%)','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History','Boot to: Rockbox'] and icons[3]=='wifiset_wifi'
     assert switch_image(m,rows[3])=='switch_off' and click(3)==[(1,'Q2POD','SMARTWIFI')] and switch_image(m,rows[3])=='switch_on'
     m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==0
     assert click(3)==[(0,'Q2POD','SMARTWIFI')] and switch_image(m,rows[3])=='switch_off'
@@ -25478,12 +25493,13 @@ if is_m1plus:
 class EqOutputMachine(BtLinkMachine):
     def __init__(self,links=(),way=0,headset=0,po=0,bal=0,on=1):
         super().__init__(links); self.way=way; self.on=on; self.keys=[]
-        self.handlers.update({syms['mclGetOutputWay']:'eo:way',payload_syms['ringnav_eq_output']:'eo:on',payload_syms['eq_output']:'eo:key'})
+        self.handlers.update({syms['mclGetOutputWay']:'eo:way',payload_syms['pod_value']:'eo:on',payload_syms['eq_output']:'eo:key'})
         self.byte(syms['g_headset_output'],headset); self.byte(syms['g_po_status'],po); self.byte(syms['g_bal_status'],bal)
     def hook(self,u,addr,size,_):
         name=self.handlers.get(addr,'')
         if not name.startswith('eo:'): return super().hook(u,addr,size,_)
         if name=='eo:key': self.keys.append(self.text(u.reg_read(REGS[0])))
+        if name=='eo:on': assert u.reg_read(REGS[0])==POD['POD_EQ_OUTPUT']
         self.returns({'eo:way':self.way,'eo:on':self.on}.get(name,0))
     def poll(self): self.call(address=payload_syms['headset_eq_poll'],args=(0,0,0,0),gap=1000); return self.keys
 for kw,want in ((dict(headset=0,po=1),['3.5mm']),(dict(headset=1,bal=1),['4.4mm']),(dict(headset=1,po=1,bal=1),['4.4mm']),
@@ -25502,10 +25518,10 @@ class EqRowMachine(QueueMachine):  # a payload call has no t9 for Machine's hand
         self.forgets+=1; self.returns(0)
 for config,on in (({},0),({'EQOUTPUT':'1'},1)):
     m=EqRowMachine(); m.config.update(config); m.handlers[payload_syms['eq_output_forget']]='eq_output_forget'
-    assert m.call(address=payload_syms['ringnav_eq_output'],args=(0,0,0,0),gap=0)==on,config
+    assert m.call(address=payload_syms['pod_value'],args=(POD['POD_EQ_OUTPUT'],0,0,0),gap=0)==on,config
     m.calls=[]; m.call(address=payload_syms['ringnav_eq_output_toggle'],args=(0,0,0,0),gap=0)
     assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(1-on,'Q2POD','EQOUTPUT')],config
-    assert m.forgets==on and m.call(address=payload_syms['ringnav_eq_output'],args=(0,0,0,0),gap=0)==1-on,config
+    assert m.forgets==on and m.call(address=payload_syms['pod_value'],args=(POD['POD_EQ_OUTPUT'],0,0,0),gap=0)==1-on,config
 passed()
 
 # Light Mode's inverse flip (games.c's card faces) follows the scheme's paper and ink, clamped as tools/theme.py's;

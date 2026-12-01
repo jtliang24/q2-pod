@@ -1,5 +1,5 @@
 /* M1 Plus: the hold menu's Go to Album and Go to Artist, and a Folder play's Now Playing, on V2.1's
- * pages. patch/navigation.c includes this before qm_goto (docs/m1plus-roadmap.md U4). */
+ * pages. patch/queue_menu.c includes this before qm_goto (docs/m1plus-roadmap.md U4). */
 #if M1PLUS
 /* V2.1 has no artistinfo_page, and its playerjumpinfo_page shows the playing song's album. An artist's
  * albums are album_page with V2.1's Artists row context, {CLASS_ARTISTS, record}: loadAlbumList takes

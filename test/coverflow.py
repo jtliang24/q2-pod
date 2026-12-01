@@ -330,8 +330,6 @@ int ipod_home(void) { return home_mode; }
 int home_lib_on(void) { return 1; }
 int row_preview_on(void) { return 1; }
 int show_q2pod(void) { return 1; }
-int ringnav_hide_folder(void) { return 0; }
-int ringnav_hide_stream(void) { return 0; }
 int library_search(void) { return 1; }
 void library_rows(void *list) {}
 void stream_rows(void *list) {}
@@ -341,7 +339,6 @@ int canvas_set_font(void *c, const char *f, unsigned px) { return 0; }
 float canvas_measure_text(void *c, const unsigned *s, unsigned n) { return 0; }
 const char *theme_face(const unsigned *s, int n, int *px) { return 0; }
 void font_weight_mark(void *w, int bold) {}
-int coverflow_position_enabled(void) { return 0; }
 void home_pane_read(int *services, int *games, int *free_tenths) { *services = 5; *games = 4; *free_tenths = 412; }
 extern volatile unsigned library_gen;
 static int count_calls, count_answer = 704;
@@ -745,13 +742,14 @@ static char rank_rows[16][0x60];
 static int rank_year[16]; /* the Year query's year column, each ranked row's (split_row's REC_YEAR) */
 /* navigation.c's Year order: newest first (0) or oldest. */
 static int year_old;
-int ringnav_year_old(void) { return year_old; }
 /* navigation.c's Fast Navigation: letters, years and half copies; main turns it on for their tests */
 static int big_library;
-int ringnav_big_library(void) { return big_library; }
 static int artist_view;
-int ringnav_artist_view(void) { return artist_view; }
-int ringnav_artist_az(void) { return 0; }
+/* navigation.c's settings: those above, the rest (Artist Album Order, Cover Flow's position, Hide ...
+   on Home) off */
+int pod_value(int i) {
+    return i == POD_YEAR_OLD ? year_old : i == POD_BIG_LIB ? big_library : i == POD_ARTIST_CF ? artist_view : 0;
+}
 /* Stock's row maker for a ranking query (split_row's first four columns): the album named by v[1]
    as a row of its own, added to the staged deque. */
 static int rank_n;
@@ -2250,8 +2248,9 @@ static void artist_only(void) {
     artist_view = 0;
 }
 
-/* The Unknown Album card shows only when its press would find a song: getAllAlbum appends it even
-   when every song carries an album tag. It stays last whatever the Sort. */
+/* The Unknown Album card shows only when Cover Flow's grouping finds an untagged music song:
+   getAllAlbum appends it even when every song carries an album tag, and the open runs no query of
+   its own for it. It stays last whatever the Sort. */
 static void unknown_card(void) {
     unknown_row = 1;
     rescan();
@@ -2262,7 +2261,7 @@ static void unknown_card(void) {
     rescan();
     open_page();
     widget *s = slide();
-    assert(s->nkids == albums + 1 && !strcmp(album_at(albums), "Unknown Album"));
+    assert(s->nkids == albums + 1 && unknown_queries == 0 && !strcmp(album_at(albums), "Unknown Album"));
     ranked[0] = "Unknown Album", ranked[1] = "None", ranked[2] = 0; /* Artist, then year */
     press_sort();
     assert(!strcmp(album_at(albums), "Unknown Album") && !strcmp(album_at(0), "None"));
@@ -8576,14 +8575,18 @@ def main():
     # The rankings (Sort, and an artist's albums) as SQLite runs them on stock's songtable: each
     # year order with ties by name and undated last (YEAR_SQL's own query since 1.8.0, the year a
     # column), the newest song first, and by name (SORT_SQL's two).
-    album_year = macro('ALBUM_YEAR')  # a tag's year, from a full date too (1.4.5)
+    def expand(name):  # macro() with the names inside it expanded: 1.8.7's ALBUM_YEAR is "max(" SONG_YEAR ")"
+        line = re.search(r'^#define ' + name + r' (.*)$', source, re.M)[1]
+        return ''.join(ast.literal_eval(t) if t[0] == '"' else expand(t)
+                       for t in re.findall(r'"(?:[^"\\]|\\.)*"|\b[A-Z][A-Z0-9_]*\b', line))
+    album_year = expand('ALBUM_YEAR')  # a tag's year, from a full date too (1.4.5)
     orders = [''.join(ast.literal_eval(t) for t in re.findall(r'"(?:[^"\\]|\\.)*"', o))
               for o in re.findall(r'SORT_SQL((?:\s*"(?:[^"\\]|\\.)*")+)', source)]
     assert sorted(orders) == ['album COLLATE NOCASE', 'max(time_create) desc'], orders
     assert re.search(r'#define YEAR_SQL\s*"select id,album,songer," ALBUM_TRACK ",albumsonger," ALBUM_YEAR '
                      r'" from songtable" ALBUM_GROUP\s*" order by " ALBUM_YEAR "=0," ALBUM_YEAR', source)
-    year_sql = ('select id,album,songer,' + macro('ALBUM_TRACK') + ',albumsonger,' + album_year + ' from songtable' +
-                macro('ALBUM_GROUP') + ' order by ' + album_year + '=0,' + album_year)
+    year_sql = ('select id,album,songer,' + expand('ALBUM_TRACK') + ',albumsonger,' + album_year + ' from songtable' +
+                expand('ALBUM_GROUP') + ' order by ' + album_year + '=0,' + album_year)
     with sqlite3.connect(':memory:') as db:
         db.execute('create table songtable(id INTEGER PRIMARY KEY AUTOINCREMENT,filename,fileurl,album,songer,style,'
                    'name,composer,albumsonger,year INTEGER,track,cd_num,time,time_end,time_create INTEGER,Initial,bitdepth,samprate)')

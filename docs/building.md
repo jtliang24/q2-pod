@@ -46,20 +46,9 @@ On Q2, rebuilt firmware uses `assets/boot-logo.jpg` (320x375) as the boot splash
 
 The build replaces the stock equalizer page with a 30-band PEQ editor (bands, shelves, preamp, on/off, presets, stock's built-in genre presets, `/EQ` import) and patch `hciplayer`'s equalizer filter with the matching DSP. Both also clear the 44.1 kHz AAC capability bit in `bluealsa` (see [internals.md](internals.md#bluetooth-aac)).
 
-### Stopped-audio notifier wait
-
-Off by default, `--dev --aic-idle-wait` (on by default from 1.5.0 to 1.6.1). The audited audio driver's stopped-state 10 ms polling is replaced by an
-event wait, woken by start/resume and teardown. Active PCM notification timing, period and
-buffer limits are unchanged. See
-[audio-notifier.md](audio-notifier.md) for the exact scope.
-
-```sh
-python3 tools/build.py 'Q2 Firmware V1.36.zip' --out /tmp/q2-notifier --dev --aic-idle-wait
-```
-
 ### FLAC fast paths
 
-On by default: `--flac-experiments sync,lpc,output` (all three). Pass a subset to build only some, or `--flac-experiments ""` for the stock decoder paths. Each is checked against the pinned V1.36 player.
+On by default: all three (sync, LPC and output, `tools/flac.py`). `--stock-flac` builds the stock decoder paths instead. Each is checked against the pinned V1.36 player.
 
 ### Versioning
 
@@ -72,14 +61,6 @@ About's **Version** row reads the same literal, so it shows the stock firmware's
 `--update-repo OWNER/NAME` points **Network update** at another GitHub repo's latest release, so a fork's test builds update from the fork's own releases. It defaults to `DiamondBond/q2-pod`, so a build without it is unchanged. The manifest records it as `update_repo`, and `tools/release.py` refuses a build that points anywhere else.
 
 Development builds also start `q2remote`, a key-gated root shell with screenshots and input over Wi-Fi, for developers and agents; see [remote.md](remote.md).
-
-Off by default, `--dev --rotator-lazy-clock`: the rotator clock is held only from its first conversion. See [clock gating](clock-gating.md) for the exact module guard and tests.
-
-Off by default, `--dev --pwm-idle-clock`: the paired PWM/MCU clock gating. It needs all three matching files and a reboot. See [PWM clock gating](pwm-clock-gating.md) for its ownership protocol and fallbacks.
-
-All three kernel-module experiments were on by default from 1.5.0 to 1.6.1 and went back to `--dev` in 1.6.2: no battery saving was measured for any of them, and none handles suspend/resume, which stock Standby does by default.
-
-`--dev --mcu-idle-sleep` is off in release builds. It adds an interruptible MCU sleep with an explicit wake handshake. See [MCU sleep](mcu-sleep.md).
 
 ## Tests
 
@@ -97,12 +78,8 @@ python3 test/build.py 'Q2 Firmware V1.36.zip'   # packaging checks (custom logo,
 python3 test/m1plus/build.py 'M1 Plus Firmware V2.1.zip'  # the same for M1 Plus (and its --ipod refusal)
 python3 test/m1plus/build.py --build /tmp/m1plus-build    # audit a build: hook jumps, demo and rootfs diffs, boot scripts
 python3 test/build.py --build BUILD         # a finished build's payloads and packaging
-python3 test/aic.py STOCKFS               # stopped audio notifier: actual MIPS hooks and modeled wait races
-python3 test/aic_build.py STOCKFS BUILD    # notifier development guard, ABI, default/experimental packaging
 python3 test/remote.py                     # q2remote protocol, auth, event and framebuffer checks
 bash test/wifi_transfer_cgi.sh             # Wi-Fi transfer's file manager (assets/web/q2cgi) under the host's busybox ash (the Q2's is 1.31.1): no ZIP or build; on a tmpfs at /mnt/mmc (one already there, or its own as root); --fat for a FAT32 image and its short-name cases (root). GitHub runs it on every pull request
-python3 test/rotator.py STOCK_MODULE        # actual MIPS rotator clock ownership and failure paths
-python3 test/rotator_build.py [BUILD...]    # dev-only guard (no build needed); given builds, packed/default module isolation
 python3 test/playback.py /tmp/q2-build     # grouped traversal, snapshots and the wheel's ticks (cc)
 python3 test/patch.py /tmp/q2-build        # the patched MIPS payload, wheel and UI scenarios (cc)
 python3 test/chapters.py                   # embedded chapter parsing, both MP4 formats and async extraction
@@ -126,11 +103,12 @@ python3 -m pytest test/unit                # tools/: no stock ZIP, no build, no 
 python3 -m pytest test/fw --basetemp ~/.cache/q2-pytest/fw  # the firmware's C on this machine: no stock ZIP, no build, no Q2 (see Firmware tests)
 ```
 
-- **MIPS suite:** `test/patch.py` executes the actual patched payload and the stock key and touch filters under Unicorn. UI services are mocked; the one other mocked boundary is the `system()` call that Key Tone uses to click the speaker. Case coverage lives in `test/patch.py`. Run the payload, headset worker, metadata dispatch and packaging checks for both Stock and iPod builds.
+- **MIPS suite:** `test/patch.py` executes the actual patched payload and the stock key and touch filters under Unicorn. UI services are mocked; the one other mocked boundary is the `system()` call that Key Tone uses to click the speaker. Case coverage lives in `test/patch.py`, the entry point, which runs its scenarios top to bottom. The emulator is `test/q2emu.py`: `Machine`, the mocks, and the machines, helpers and constants scenarios share, imported by name. A stretch of scenarios that reads no name an earlier one set, and sets none a later one reads, is a file in `test/scenarios/` named by area, imported at its place in `test/patch.py`, so the cases keep their order and numbers. One that shares a machine or a name with others stays in `test/patch.py`. Run the payload, headset worker, metadata dispatch and packaging checks for both Stock and iPod builds.
 - **M1 Plus:** run the M1's copies of the suites, in `test/m1plus/` (`build`, `patch`, `boot`, `playback`, `id3`, `m4b`, `headset_io`), and the shared `ldac` and `bluealsa`, on an M1 Plus build; `test/` holds upstream's, for the Q2. `test/m1plus/build.py --build` checks that V2.1's demo differs from stock only at the `M1PLUS_HOOKS` jumps, `window_manager_paint`, the version, clock literals, the zeroed `.pdr` and the appended payload. It also checks that the rootfs differs only in the files the build names, and it runs the dual boot and splash scenarios on the image's own `S90play` and `S11logo_display_shell`. The MIPS suites print two kinds of lines for what the port lacks. `KNOWN GAP: <name>` is a real check that fails today, shown with its failing assertion; it must go on failing, and a run fails once it passes, so the marker is removed with the fix. `NOT PORTED: <name>` is a check M1 Plus skips, because the feature isn't in the M1 Plus build (named with the missing hook or patch) or the test still needs V1.32 code (`test: ...`). `test/m1plus/patch.py` ends with a count of both.
 - **M1 Plus startup and touch:** `test/m1plus/boot.py` runs V2.1's whole demo, stock and patched, in a bwrap sandbox under qemu-mipsel (`qemu-user` and `bubblewrap` are in the devShell), with V2.1's own dbus-daemon, a preloaded shim for the framebuffer, the device's serial, the touchscreen (it stands in for tslib, replaying touches) and the buttons and knob (their devices are FIFOs the harness writes Linux key events to), and the first-boot language set. The patched demo must stay up as long as stock, draw the same Home below the status bar, and enter the payload through the hooks startup reaches (QEMU's execution log of the payload's range). Then both take the same touches and keys through Home, System Setting, About, Playback Setting and its EQ: each screen must match stock's, or differ where the payload changes it (About's CFW. Version row, the PEQ editor), the knob must turn the volume on both, and the editor's back button must close it and Previous (Knob: Volume) must not; Back from Advanced's Preamp screen must step back to Advanced, not close it; with Knob: Navigation, Previous must close System Setting and leave Home as it is; Home's last page must match stock's but for the Q2 Pod card, which opens its page (and Shuffle from it), closed by Previous and by the back button. `--home-menu` seeds V2.1's Home with six cards instead (`[MAIN] HOMEMENU`): Home must match stock's but for the page dots, and the Q2 Pod card, alone on the second page, must open its page. `--media` mounts a small card on a tmpfs: two 11-minute songs, a book and a photo, with V2.1's `songtable` listing the songs. On the Q2 Pod page, Long Songs must measure both songs at 660 s, a tap on the first book and the first photo must open the reader and the viewer, and Shuffle Songs must save Shuffle as the play mode. Otherwise the card is empty, and the DAC, GPIO and battery are not emulated. `--captures DIR` writes every screen.
-- **Where a machine's hook runs:** `Machine.hook` (the mocks, and what a test's subclass adds) is Python, so Unicorn does not call it at every instruction: a small C filter, compiled as the suite starts (`cc`), calls it at each symbol's address, at each address a mock is set at and anywhere in the mocks' own region (`0x1000000` up). A hook that tests any other address itself (a place inside a stock function) names it first with `watch(address)`, or is never called there. `test/playback.py` and `test/headset_io.py` run the same machine.
-- **Draw-call trace:** `Q2_TRACE=FILE python3 test/patch.py BUILD` also writes every draw and widget-property call, each hook's return and each passed case to FILE, by value: payload addresses appear as symbol names (or `P`), stack ones as `S`. Two builds that draw the same give byte-identical files, so `cmp` checks a refactor that should change nothing on screen.
+- **Where a machine's hook runs:** `Machine.hook` (the mocks, and what a test's subclass adds) is Python, so Unicorn does not call it at every instruction: a small C filter, compiled as the suite starts (`cc`), calls it at each symbol's address, at each address a mock is set at and anywhere in the mocks' own region (`0x1000000` up). A hook that tests any other address itself (a place inside a stock function) names it first with `watch(address)`, or is never called there. `test/playback.py` and `test/headset_io.py` import the same machine from `test/q2emu.py`.
+- **Draw-call trace:** `Q2_TRACE=FILE python3 test/patch.py BUILD` also writes every draw and widget-property call, each hook's return and each passed case to FILE, by value: payload addresses appear as symbol names (or `P`), stack ones as `S`. Two builds that draw the same give the same file but for the few values below, so it checks a refactor that should change nothing on screen.
+- **Proving a move between files:** `python3 test/tracecmp.py BASE.trace NEW.trace` compares two traces with the values that aren't address-free or build-free masked (a `_ringnav_box` key's string address, `t9_box`'s leftover `$v0`, a `--dev` build's tag and number), matches the cases by their `== N` lines and prints each line that differs under its case, then `identical, N cases` or the counts. `--split OLD=NEW`, repeatable, allows a `ret` line of the same length whose hook name or `$v0` is OLD in the base and NEW in the new trace, every other field equal: a destroy handler renamed by a move (`--split page_closed=qm_closed`) or a void function's leftover `$v0` naming another file's struct (`--split st=qm`). Allowed lines are still printed, and each pair used is counted. `python3 test/callcmp.py BASE_BUILD BUILD` lists each function whose count of calls to a payload function changed, as when a helper stops being inlined. Both exit 1 on a difference. `python3 test/budget.py BUILD CASE` runs `test/patch.py` up to the trace's `== CASE` line and prints each call of that case, by file and line, against its limit (`Machine.budget`) as `test/patch.py` counts it (from the last nested run's start, as Unicorn's count restarts there), then the largest call's instructions by function; on an instruction limit, CASE is one past the last `== N` the run wrote.
 - **Known gap:** the stock rounded vgcanvas branch can't run end to end under Unicorn 2.1.4. Stock is built `-mfp64`, and Unicorn's MIPS32 FPU only implements `FR=0`, so its 64-bit conversions trap. The test runs the branch up to that instruction and asserts the calls before it.
 - **Reproducibility:** two fresh builds must produce identical `update.tar` files. Packaging verifies MD5 entries, unchanged kernel and rootfs metadata, and a rootfs no larger than stock.
 - **Space:** the payload is built with `-Oz`, and demo's `.pdr` section (MIPS procedure descriptors, 423 KB past every LOAD segment, never read at run time) ships zeroed. mksquashfs packs file tails into fragments (`-tailends`), which saves about 26 KB. For rootfs headroom see [Boot](boot.md#making-a-logo-that-works).
@@ -164,7 +142,7 @@ Q2_FW_STRICT=1 python3 -m pytest test/fw    # fail a test that reaches a stub to
 
 ## Type check
 
-`.github/workflows/types.yml` runs [mypy](https://mypy-lang.org) over `tools/`, `test/unit` and `test/fw` on every pull request and push to `main`. Few functions carry annotations, so mypy checks the bodies of unannotated ones too (`check_untyped_defs` in `pyproject.toml`): a misspelt name, a wrong argument count, a `None` used as a value, bytes for a str.
+`.github/workflows/tests.yml` runs [mypy](https://mypy-lang.org) over `tools/`, `test/unit` and `test/fw` on every pull request and push to `main`. Few functions carry annotations, so mypy checks the bodies of unannotated ones too (`check_untyped_defs` in `pyproject.toml`): a misspelt name, a wrong argument count, a `None` used as a value, bytes for a str.
 
 ```sh
 pip install -r requirements.txt -r test/unit/requirements.txt mypy==2.4.1
@@ -178,7 +156,7 @@ mypy test/fw  # its own run: test/unit has a conftest module too
 
 ## clang-tidy
 
-`tools/tidy.sh` runs [clang-tidy](https://clang.llvm.org/extra/clang-tidy/) 23 with the root `.clang-tidy` over the C that `test/fw` builds (`NAVIGATION` and `UI_SOURCES`), with the Q2's flags, against the headers `test/fw/host.py` writes, so it needs no stock ZIP. `firmware.yml` and `tools/check.sh` run it; it fails on any hit. Name files to check only those.
+`tools/tidy.sh` runs [clang-tidy](https://clang.llvm.org/extra/clang-tidy/) 23 with the root `.clang-tidy` over the C that `test/fw` builds (`NAVIGATION` and `UI_SOURCES`), with the Q2's flags, against the headers `test/fw/host.py` writes, so it needs no stock ZIP. Then `clang -fsyntax-only` with the same flags and `-Werror` fails on any warning the firmware build would. `firmware.yml` and `tools/check.sh` run it; it fails on any hit. Name files to check only those.
 
 ```sh
 pip install clang-tidy==23.1.4  # or your distribution's clang-tidy 23
@@ -194,7 +172,7 @@ tools/tidy.sh patch/navigation.c
 `.github/workflows/tests.yml` runs `test/unit` on every pull request and push to `main`. `.github/workflows/mutation.yml` runs [mutmut](https://github.com/boxed/mutmut) on every function in `tools/`, and on Sundays `test/cmut` over the C ([below](#c)). mutmut breaks a copy of each function in one small way at a time and checks that `test/unit` notices. It uploads every surviving mutant and mutmut's log as `surviving-mutants`.
 
 - **Pull requests:** mutate only the functions they add or change since their base commit (`targets.py --since`), and report the score in the run's summary without failing. `targets.py` asks mutmut's own generator which functions have mutants, so a change to a decorated function (but for a lone `@staticmethod` or `@classmethod`) or to one with nothing to mutate, such as `return self.x`, mutates nothing.
-- **Nightly:** mutmut keeps a hash of each function with its results in `mutants/`, which the workflow caches, and reruns only the mutants of functions whose code changed. It finds each function's tests afresh, so a function added since Sunday gets its tests, and copies `patch/`, `assets/`, `docs/` and `test/` again. A function already marked as reached by no test keeps that until Sunday. A night with no change to `tools/` still makes every mutant and finds the tests, about three minutes on a desktop. A change to `test/unit`, `test/release.py`, the requirements, or a `.S`, `.c` or `.h` file in `tools/` starts the cache afresh: mutmut keeps its old copies of those, and tests read them. The job fails under 90%, a floor under a fresh run's score: it catches a collapse, not each survivor.
+- **Nightly:** mutmut keeps a hash of each function with its results in `mutants/`, which the workflow caches, and reruns only the mutants of functions whose code changed. It finds each function's tests afresh, so a function added since Sunday gets its tests, and copies `patch/`, `assets/`, `docs/` and `test/` again. A function already marked as reached by no test keeps that until Sunday. A night with no change to `tools/` still makes every mutant and finds the tests, about three minutes on a desktop. A change to `test/unit`, `test/release.py`, `test/mips.py`, the requirements, or a `.S` file in `tools/` starts the cache afresh: mutmut keeps its old copies of those, and tests read them. The job fails under 90%, a floor under a fresh run's score: it catches a collapse, not each survivor.
 - **Sundays, and by hand from the Actions tab:** everything from scratch, because a cached result can't see a change outside its own function, such as a module's constant or a function it calls. art.py's mutants are the slowest, because drawing the images is slow; everything else's are quick. GitHub's runners are slower than a desktop: one tested 16,519 of 20,043 mutants in 4 hours, before art.py drew faster, so the job allows 330 minutes. mutmut gives a mutant only the tests that called its function during its stats pass, so there each `test_art.py` test starts with art's caches cleared and draws what it reads: every art.py mutant runs every test that reads its images. A mutant's own run draws once a session: only the two tests that read the pane's icons draw those, the slow part, and the rest share one drawing. One of them checks the other tests' images are the shipped theme's. mutmut forks each mutant's run from a process that has already run the tests, so `conftest.py` clears every `functools` cache at the start of a session, or art's cached images would hide the mutants under them, and caps each process at 4 GB, as a mutant can loop for ever filling memory.
 
 ```sh
@@ -204,10 +182,10 @@ mutmut run $(python3 test/unit/targets.py --since main)     # or only what a bra
 python3 test/unit/report.py --survivors /tmp/survivors.txt  # score, table, each survivor's diff (--since as above)
 ```
 
-- **Needs no stock firmware:** the fixtures in `test/unit` are synthetic, and the stock ZIP is neither fetched nor kept. A function that pins a Shanling file's hash or links against one carries `# pragma: no mutate block` on its `def` line, so it has no mutants: `compile_payload`, `patch_asset`, `compile_common`, `patch_player`, the audio module's `validate_stock` and `patch_module`, the rotator's `patch_module`, and PWM's `link`, `patch_pwm`, `patch_mcu` and `patch_bundle`. They stay with the scripts above, which need a build. A new one gets the same pragma.
+- **Needs no stock firmware:** the fixtures in `test/unit` are synthetic, and the stock ZIP is neither fetched nor kept. A function that pins a Shanling file's hash or links against one carries `# pragma: no mutate block` on its `def` line, so it has no mutants: `compile_payload`, `patch_asset`, `compile_common` and `patch_player`. They stay with the scripts above, which need a build. A new one gets the same pragma.
 - **Keep tests behind the fence:** a mutant changes a command before it runs, and `q2remote`'s commands are shell scripts for a live Q2. `test/unit/conftest.py` refuses every process but the compilers, along with sockets and signals, and hides `Q2_HOST`. `test/remote.py` runs real commands through a real shell, so it stays out of `test/unit`.
 - **`build()`** carries `# pragma: no mutate block`. mutmut writes out a whole copy of a function per mutant, so its 440 lines alone made a 96 MB file that never finished generating. The pragma is on art.py's `wave()` too: only `WAVES` calls it, at import, before mutmut can switch a mutant on, so all 21 of its mutants survived.
-- **Survivors are not all gaps.** Most left are equivalent (`<I` as `<i` on a word under 2^31) or machine code in `patch_bluealsa`, which only `test/bluealsa.py` can judge against a build.
+- **Survivors are not all gaps.** Most left are equivalent (`<I` as `<i` on a word under 2^31).
 
 ### C
 

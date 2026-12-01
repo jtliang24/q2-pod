@@ -16,7 +16,7 @@ IGNORED = {'source_sha256', 'tools'}
 # How each of the base's test/*.py runs: on each Q2 build ('build' as --build), once, once with the
 # arguments a function gives from the stock rootfs (stock_fs), the builds and a scratch directory, or not
 # here. A suite the base adds fails the run until it is listed, so a sync can't skip it unseen.
-HCIPLAYER, MCU = 'usr/bin/hciplayer', 'usr/data/libmcu-bare.bin'
+HCIPLAYER = 'usr/bin/hciplayer'
 SUITES = {
     'build': 'each', 'patch': 'each', 'playback': 'each', 'id3': 'each', 'm4b': 'each',
     'headset_io': 'each', 'ldac': 'each', 'bluealsa': 'each',
@@ -29,21 +29,18 @@ SUITES = {
     'chapters': 'host',  # 1.3.8; --stock-root and --qemu add its bundled-FFmpeg checks
     'alsa': None,  # takes a qemu-mipsel binary as well as a build
     'ui_preview': None,  # draws review sheets of two builds; it checks nothing
-    # 1.5.0's power and FLAC suites, on the stock files they patch; module_* are the others' libraries
-    'aic': lambda fs, builds, tmp: [fs], 'aic_build': lambda fs, builds, tmp: [fs, *builds],
-    'pwm': lambda fs, builds, tmp: [fs], 'pwm_mcu': lambda fs, builds, tmp: [fs],
-    'pwm_build': lambda fs, builds, tmp: [fs, *builds], 'mcu_sleep_host': lambda fs, builds, tmp: [fs],
-    'mcu_park': lambda fs, builds, tmp: [fs/MCU], 'mcu_sleep': lambda fs, builds, tmp: [fs/MCU],
-    'rotator': lambda fs, builds, tmp: [fs/'module_driver/soc_rotator.ko'],
-    'rotator_build': lambda fs, builds, tmp: builds,
-    # flac_frame takes upstream's FLAC fixture corpus.
+    # 1.5.0's FLAC suites, on the stock player they patch (1.8.7 dropped its power-module suites, aic, pwm,
+    # mcu_* and rotator, with the experiments); flac_frame takes upstream's FLAC fixture corpus.
     'flac_build': lambda fs, builds, tmp: [fs/HCIPLAYER, '--out', tmp],
     'flac_frame': None, 'flac_lpc': lambda fs, builds, tmp: [fs/HCIPLAYER],
     'flac_output': lambda fs, builds, tmp: [fs/HCIPLAYER, '--work', tmp],
     'flac_sync': lambda fs, builds, tmp: ['--stock', fs/HCIPLAYER, '--out', tmp],
-    'module_mips': None, 'module_regions': None,
+    'module_regions': None,  # a relocation helper for the module emulators; nothing in 1.8.7 imports it
     'coverflow_position': 'host',  # 1.8.4: the Position Bar painter
     'score': None,  # 1.8.4: the hill-climb's scoreboard; it measures, it checks no build
+    # 1.8.7: test/patch.py's emulator core (q2emu) and the MIPS harness the player suites share (mips) are
+    # libraries; tracecmp, callcmp and budget compare two traces or builds, or measure a case: none checks a build
+    'q2emu': None, 'mips': None, 'tracecmp': None, 'callcmp': None, 'budget': None,
 }
 # A suite's own environment: flac_sync's MIPS compile takes $CC, which the devShell sets to gcc.
 ENVS = {'flac_sync': {'CC': 'clang'}}

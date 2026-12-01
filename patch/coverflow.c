@@ -125,7 +125,7 @@ unsigned hash_bytes(unsigned h, const unsigned char *s, unsigned n) {
 }
 
 unsigned fnv(unsigned h, const unsigned char *s) {
-    while (s && *s) h = hash_bytes(h, s++, 1);
+    for (; s && *s; ++s) h = (h ^ *s) * 16777619u; /* hash_bytes' step, with no call a byte */
     return h * 16777619u; /* a separator, so "ab"+"c" and "a"+"bc" differ */
 }
 
@@ -681,10 +681,16 @@ int staged_into(void *into, int (*query)(void *), void *arg) {
     return n;
 }
 
-/* Its rows (*count its result) in a deque of their own; shared with navigation.c's queue menu. */
+/* An empty song list: stock's stSongInfo deque, made and initialised. */
+void *song_list(void) {
+    void *d = _create_deque("stSongInfo");
+    deque_init(d);
+    return d;
+}
+
+/* Its rows (*count its result) in a deque of their own; shared with queue_menu.c. */
 void *staged(int (*query)(void *), void *arg, int *count) {
-    void *out = _create_deque("stSongInfo");
-    deque_init(out);
+    void *out = song_list();
     *count = staged_into(out, query, arg);
     return out;
 }
@@ -738,7 +744,7 @@ static unsigned fnv_lower(unsigned h, const char *s) {
     for (; s && *s; ++s) {
         unsigned char c = (unsigned char)*s;
         c += (unsigned char)((unsigned)(c - 'A') < 26u) * 32;
-        h = hash_bytes(h, &c, 1);
+        h = (h ^ c) * 16777619u; /* fnv's step */
     }
     return h * 16777619u;
 }
@@ -754,19 +760,6 @@ unsigned album_id(void *r) {
     unsigned unknown = fnv(FNV_SEED, (const unsigned char *)"?");
     if (I(r, REC_ID) == -1) return unknown | !unknown;
     return album_ident(P(r, REC_ALBUM), P(r, REC_ALBUM_ARTIST), P(r, REC_PATH));
-}
-
-/* getAllAlbum ends with an "Unknown Album" row (id -1) whenever any album exists, even when every
- * song has an album tag. It goes when the query its card opens, getMusicByAlbum(NULL), finds no
- * song, as navigation.c's ringnav_localclass drops it from the Albums list. */
-static void drop_unknown(void) {
-    unsigned n = deque_size(cf.stock);
-    void *last = n ? deque_at(cf.stock, n - 1) : 0;
-    if (!last || I(last, REC_ID) != -1) return;
-    int found;
-    void *songs = staged(albums, last, &found);
-    if (!deque_size(songs)) deque_pop_back(cf.stock);
-    deque_destroy(songs);
 }
 
 /* Sort, Cover Flow settings' Sort and the rated albums' card
@@ -792,7 +785,6 @@ static const unsigned char all_sorts[] = { SORT_ALBUM, SORT_ARTIST, SORT_YEAR,
     "case when ifnull(album,'')='' then 'Unknown Album' else album end,"                           \
     "songer," ALBUM_TRACK ",albumsonger from songtable where " MUSIC_WHERE ALBUM_GROUP
 #define SORT_SQL ALBUM_SQL " order by "
-extern int ringnav_year_old(void);
 /* ALBUM_SQL with each album's year after (split_row's REC_YEAR), by year, undated last. */
 #define YEAR_SQL                                                                                   \
     "select id,album,songer," ALBUM_TRACK ",albumsonger," ALBUM_YEAR " from songtable" ALBUM_GROUP \
@@ -800,8 +792,8 @@ extern int ringnav_year_old(void);
 /* Albums by year, Playback settings' Year order (navigation.c): newest or oldest first, undated
  * last. */
 static const char *year_sql(void) {
-    return ringnav_year_old() ? YEAR_SQL ",album COLLATE NOCASE"
-                              : YEAR_SQL " desc,album COLLATE NOCASE";
+    return pod_value(POD_YEAR_OLD) ? YEAR_SQL ",album COLLATE NOCASE"
+                                   : YEAR_SQL " desc,album COLLATE NOCASE";
 }
 static const char *const sort_names[] = {
     "Sort: Album",  "Sort: Artist", "Sort: Recently Added", "Sort: Most Played", "Sort: Random",
@@ -1159,7 +1151,7 @@ static unsigned group(int i) {
  * year, with Fast Navigation on. */
 int lettered(void *w) {
     return w && w == cf.slide && cf.screen == COVERS &&
-           (cf.sort <= SORT_ARTIST || (cf.sort == SORT_YEAR && ringnav_big_library())) &&
+           (cf.sort <= SORT_ARTIST || (cf.sort == SORT_YEAR && pod_value(POD_BIG_LIB))) &&
            !cf.scoped;
 }
 
@@ -1324,9 +1316,11 @@ static void *of_names(const char *sql, void *list, int *count) {
 }
 
 /* list's albums with music, in a new deque (list goes), using a music track for their art even when
- * tags are shared with an audiobook; with artist, of list's names alone (of_names), and its Unknown
- * row kept as given: artist_albums keeps it only for an untagged music song of the artist's. The
- * card's files stay untouched. Out of memory, audiobooks stay. */
+ * tags are shared with an audiobook. getAllAlbum's Unknown row (id -1), which stock appends
+ * whenever any album exists, stays only when the grouping has an untagged music song (a -1 row of
+ * its own, which album_rows leaves out of m); with artist, of list's names alone (of_names), and
+ * its Unknown row kept as given: artist_albums keeps it only for an untagged music song of the
+ * artist's. The card's files stay untouched. Out of memory, audiobooks and the Unknown row stay. */
 static void *music_albums(void *list, int artist) {
     int n;
     void *rows = artist ? of_names(MUSIC_ALBUM_SQL, list, &n) : 0, *out;
@@ -1334,8 +1328,7 @@ static void *music_albums(void *list, int artist) {
     unsigned m;
     row_t *v = album_rows(rows, &m, by_album, 0);
     if (!v) return deque_destroy(rows), list;
-    out = _create_deque("stSongInfo");
-    deque_init(out);
+    out = song_list();
     for (unsigned i = 0; i < deque_size(list); ++i) {
         void *r = deque_at(list, i);
         int k = I(r, REC_ID) == -1 ? -1 : album_in(v, m, r);
@@ -1362,8 +1355,7 @@ static void *split(void *stock, int artist) {
     unsigned m;
     row_t *v = album_rows(rows, &m, by_name, 1);
     if (!v) return deque_destroy(rows), stock;
-    out = _create_deque("stSongInfo");
-    deque_init(out);
+    out = song_list();
     for (unsigned i = 0; i < deque_size(stock); ++i) {
         void *r = deque_at(stock, i);
         unsigned from = deque_size(out), k;
@@ -1402,10 +1394,9 @@ int coverflow_split_artist(void *list) { return split_in_place(list, 1); }
 /* ponytail: keeps the list's (stock's) order, not the card's album_before order; sort here if
  * Next/Previous after a restart shows it. */
 int album_only(void *list, void *r, int at) {
-    void *out = _create_deque("stSongInfo");
+    void *out = song_list();
     const char *name = P(r, REC_ALBUM);
     int k = at, unknown = !name || !*name;
-    deque_init(out);
     for (unsigned i = 0; i < deque_size(list); ++i) {
         void *x = deque_at(list, i);
         const char *a = P(x, REC_ALBUM), *path = P(x, REC_PATH);
@@ -1450,7 +1441,7 @@ static void *sorted(void) {
     int artist = cf.sort == SORT_ARTIST, played = cf.sort == SORT_PLAYED;
     order_t *v = cf.sort == SORT_ALBUM ? 0 : calloc(n + 1, sizeof *v);
     if (!cf.scoped) /* the rated page's sort is its own */
-        cf.year_old = ringnav_year_old(), cf.artists = I(artist_type, 0);
+        cf.year_old = pod_value(POD_YEAR_OLD), cf.artists = I(artist_type, 0);
     unsigned *sum = v && played ? calloc(n + 1, sizeof *sum) : 0;
     char *keys = v && artist ? calloc(n + 1, ARTIST_KEY) : 0;
     int ranked = cf.sort != SORT_RATING && cf.sort != SORT_RANDOM; /* uses album_index */
@@ -1481,8 +1472,7 @@ static void *sorted(void) {
     else
         rank_by(v, cf.sort == SORT_ADDED ? SORT_SQL "max(time_create) desc" : year_sql());
     qsort(v, n, sizeof *v, artist ? by_artist : by_rank);
-    void *out = _create_deque("stSongInfo");
-    deque_init(out);
+    void *out = song_list();
     for (unsigned i = 0; i < n; ++i) _deque_push_back(out, v[i].r);
     if (!cf.scoped && cf.sort == SORT_YEAR) {
         free(years);
@@ -1493,7 +1483,6 @@ static void *sorted(void) {
     free(v), free(sum), free(keys), free(stock_rows), stock_rows = 0;
     return out;
 }
-extern int ringnav_artist_az(void);
 /* albums (split's rows) in place by year, as year_sql, or by name (Playback's Artist album order
  * A-Z), ranked over their names alone (of_names): the query's order, then the albums it missed,
  * then the Unknown album. navigation.c's artist pages. Out of memory they keep their order. */
@@ -1506,11 +1495,10 @@ void coverflow_by_year(void *albums) {
         free(taken);
         return;
     }
-    const char *sql = ringnav_artist_az() ? SORT_SQL "album COLLATE NOCASE" : year_sql();
+    const char *sql = pod_value(POD_ARTIST_AZ) ? SORT_SQL "album COLLATE NOCASE" : year_sql();
     void *rows = of_names(sql, albums, &found), *out;
     if (!rows) rows = staged(rank_query, (void *)sql, &found);
-    out = _create_deque("stSongInfo");
-    deque_init(out);
+    out = song_list();
     for (unsigned j = 0; j < deque_size(rows); ++j) {
         int i = album_in(v, m, deque_at(rows, j));
         if (i >= 0 && !taken[i]) taken[i] = 1, _deque_push_back(out, deque_at(albums, (unsigned)i));
@@ -1746,7 +1734,6 @@ int image_show(void *img, const char *url, unsigned *size) {
  * of the visual position is projected column by column into one frame bitmap, farthest first, with
  * its reflection, then the frame is drawn over the slide_menu, whose own children stay empty. All
  * integer: 16.16 turns and rotations, geometry in 1/16 px, row spans in 1/256 px. */
-#define CF_RING (2 * CF_REACH + 1)
 /* the active theme's Cover Flow values, copied at page open (cf_restyle) */
 cf_style_t cfs __attribute__((section(".scratch")));
 /* with them, cf_restyle's: a side cover's sine, and its near edge's screen x (1/16 px), at t = 1;
@@ -2357,7 +2344,7 @@ static void fx_window(int c, int n, const unsigned **ring) {
     int budget = !lean  ? th.on && th.jump ? FX_ENTER_MS : FX_BUDGET_MS
                  : late ? FX_SLACK_MS
                         : FX_LETTERS_MS;
-    int big = ringnav_big_library(), decodes = FX_DECODES;
+    int big = pod_value(POD_BIG_LIB), decodes = FX_DECODES;
     fx.todo = 0;
     if (half || fx.ld_on > 0) ld_ask(want, half ? k : 0);
     if (!half) fx_unletter(c);
@@ -3172,12 +3159,11 @@ static void load_albums(unsigned t0) {
             cf_trace(t0, "music_albums albums=", deque_size(cf.stock), 0);
         }
         cf.albums_gen = gen;
-        drop_unknown();
-        cf_trace(t0, "drop_unknown albums=", deque_size(cf.stock), 0);
         n = (int)deque_size(cf.stock);
     }
     if (cf.albums && !cf.scoped && (cf.sort == SORT_YEAR || cf.sort == SORT_ARTIST) &&
-        (cf.year_old != ringnav_year_old() || /* Year order changed, or Artists for its names */
+        (cf.year_old !=
+             pod_value(POD_YEAR_OLD) || /* Year order changed, or Artists for its names */
          (cf.sort == SORT_ARTIST && cf.artists != I(artist_type, 0)))) {
         if (cf.albums != cf.stock) deque_destroy(cf.albums);
         cf.albums = 0;
@@ -3338,8 +3324,7 @@ static void *in_order(void *tracks, void *album) {
         if (I(album, REC_ID) == -1 || !album_cmp(deque_at(tracks, i), album))
             v[n++] = deque_at(tracks, i);
     qsort(v, n, sizeof *v, album_before);
-    void *out = _create_deque("stSongInfo");
-    deque_init(out);
+    void *out = song_list();
     for (unsigned i = 0; i < n; ++i) _deque_push_back(out, v[i]);
     free(v);
     deque_destroy(tracks);
@@ -3643,8 +3628,7 @@ static int to_tracks(const void *unused) {
  * query per album; one artist query split back into albums if a large artist drags. */
 static int play_all(const void *unused) {
     cf.timer = 0;
-    void *all = _create_deque("stSongInfo");
-    deque_init(all);
+    void *all = song_list();
     for (unsigned i = 0; i < deque_size(cf.albums); ++i) {
         void *t = coverflow_album_tracks(deque_at(cf.albums, i));
         for (unsigned j = 0; j < deque_size(t); ++j) _deque_push_back(all, deque_at(t, j));
@@ -3871,13 +3855,12 @@ int coverflow_artist(void *albums) {
     cf.all_albums = cf.albums;
     cf.albums = albums;
     cf.scoped = ARTIST_ALBUMS;
-    extern int ringnav_artist_view(void);
-    cf.text_albums = ringnav_artist_view() == 2;
+    cf.text_albums = pod_value(POD_ARTIST_CF) == 2;
     load();
     return 1;
 }
 
-/* Go to Album from a Coverflow song (navigation.c's qm_goto) and Era's albums: r's tracks alone, no
+/* Go to Album from a Coverflow song (queue_menu.c's qm_goto) and Era's albums: r's tracks alone, no
  * covers under them, so Return closes the page; 0 when it has none. */
 int coverflow_goto_album(void *r) {
     void *t = coverflow_album_tracks(r), *one;
@@ -5081,7 +5064,7 @@ void coverflow_home_layout(void) {
      * Streaming's). ponytail: Carousel keeps Folder's and Streaming's cards, as it keeps the
      * Shortcut's (below). */
     static const char *const rows[] = { "btn_folder", "btn_rockbox", "btn_stream" };
-    int shown[] = { !ringnav_hide_folder(), ipod_home_rockbox(), !ringnav_hide_stream() };
+    int shown[] = { !pod_value(POD_HIDE_FOLDER), ipod_home_rockbox(), !pod_value(POD_HIDE_STREAM) };
     for (int pass = 0; pass < 2; ++pass)
         for (int i = 0; i < 3; ++i) {
             void *row = widget_lookup(home.list, rows[i], 1); /* not the carousel's cards */

@@ -6064,6 +6064,121 @@ Classic's volume % in Light Mode under Classic, and Tidal long names and Downloa
 **For A7's device pass:** Quick Settings' Playback hold (its `quick_long` window walk assumes V2.1's status bar and overlays
 aren't of type "window"), the art loading on Now Playing's opening, the artist page's album order, and Ogg radio titles.
 
+## 108. Merge step: sync to 1.8.7, navigation.c split (Nov 30)
+
+`sync/1.8.7` from `staging` at `9e67e296` (§107 landed), one step: upstream 1.8.7 over 1.8.6, 86 commits. Before the merge,
+the seams the split moves were listed in `.plan/sync-1-8-7-seams.md`: 101 `#if` M1PLUS lines in `navigation.c`, in 72
+places. What 1.8.7 brings:
+- Upstream splits `navigation.c` into `queue_menu.c`, `clock.c`, `quick_settings.c` and `np_lyrics.c`, with `navigation.h`
+  their header (`71be69f2`, `e752e8d6`, `db68567a`, `7bee64aa`), and moves the POD enum to `peq.h`.
+- Era Shuffle and its decade pages (`SONG_YEAR` in `offsets.inc`).
+- `test/patch.py` splits into `q2emu.py`, `test/scenarios/` and `patch.py`, with a new `test/mips.py` harness.
+- `q2remote.py` is rewritten on argparse.
+- `build.py`'s kernel-module experiments are dropped.
+- `m4b_cover` and `bt_drop` assemble from `.S`.
+- Ogg radio titles drop the packet scan (`tags_feed`).
+- USB DAC Charging is the default.
+- Streaming and Tidal fixes.
+
+**The merge** `7bfe1f52` had conflicts in twelve files. Upstream's side was taken, with the M1's lines put back as seams:
+- `README.md`: ours.
+- `docs/building.md`: upstream's, with the M1 Plus bullets kept.
+- `patch/lyrics.c`: a comment names `np_lyrics.c`.
+- `patch/system.c`: `state_poll` takes upstream's `snprintf` reading `ringnav_battery_level()`.
+- `patch/video.c`: drops the Ogg packet scan, keeps the M1's `icy_title`; `ffmpeg()` takes five arguments in both halves of
+  the seam.
+- `patch/spotify.c`: `SPOT_NOSOCK` and `spot_put` inside the M1's lines.
+- `tools/build.py`: keeps `Q2_TAR_SHA` and the m1plus hand-off in upstream's `build(..., stock_flac)` signature.
+- `tools/q2remote.py`: takes upstream's argparse rewrite, with the M1's `knob`, `peek`, M1 keys, tap hold and M1 swipe
+  rebuilt as subcommands.
+- `test/bt_resample.py` and `test/peq.py`: upstream's, plus the M1's `resampler()` refactor.
+- `patch/navigation.h`: `POD_KNOB` and `POD_KNOB_DIR` follow the POD enum to `peq.h` under `#if M1PLUS`, after
+  `POD_ALBUM_GRID`, so 1.8.7's new `_Static_assert(POD_REMIND_DAILY == 26)` holds.
+- `patch/navigation.c`: 10 hunks, all upstream's deletions of moved code, except that `np_more` keeps `VIEW_MORE`,
+  `np_art_click` stays, and the `m1plus_nav_goto.c` include moves to `queue_menu.c` with `qm_goto`.
+
+**The moved seams.** Git's merge doesn't carry seams into new files, so each was carried by hand, found by a diff3
+base-to-ours diff of each conflict hunk. A check that every M1-added line of 1.8.6 to `staging` still exists found none
+lost.
+- `queue_menu.c` takes all 15 `#if` seams of the queue menu (`qm_cover_again`, `qm_goto`, `qm_run` 3, `qm_open` 5,
+  `LP_TOUCH`, `qm_hold` 4) with their names and includes.
+- `quick_settings.c` takes the `quick` knob fields, `quick_cancel` and `quick_volume`.
+- `np_lyrics.c` takes `lyric_centre`, `np_full`'s restack and `np_lyric_touch`'s hold check (`np_tap_at` in upstream's `nl`
+  struct under `#if M1PLUS`).
+
+Counts of `#if`-type M1PLUS lines: `navigation.c` 101 to 81, `queue_menu.c` 15, `quick_settings.c` 3, `np_lyrics.c` 3,
+`clock.c` 0, `navigation.h` 9 to 7, `peq.h` 3 to 4; all upstream files 264 before and after. `unifdef -DM1PLUS=0` on all 42
+touched `patch/` files against 1.8.7 leaves the same residue as `staging` against 1.8.6, except `navigation.c` (245 to
+190, code moved out) and the new files (38, 13, 6), all seam equivalents.
+
+**Two traps from the list.**
+- `quick` is `static` in `quick_settings.c`, but the M1's knob press (`quick_knob_single`, `quick_knob_key`) in
+  `m1plus_nav_back.c` used its knob fields. They move to the new `m1plus_quick_knob.c`, which `quick_settings.c` includes
+  after `quick_cancel` (`4b1a962e`), and `quick` stays static.
+- The knob default: the list feared 1.8.7 removed `pod_default`. It is the M1's own function and the merge kept it.
+  `b0af1080` asserts a fresh config gives `pod_value(POD_KNOB)` 1 (Knob: Navigation) and `POD_KNOB_DIR` 0.
+
+**Follow-ups** on `sync/1.8.7`:
+- `da56a121`: Spotify's bar draws through `fill_box`, as 1.8.7's.
+- `c731edc0`: `SONG_YEAR` in `m1plus_offsets.inc`, with upstream's value; `ALBUM_YEAR` is `max(SONG_YEAR)`.
+- `3661eacd`: `np_lyrics.c`'s `scrub_end` is the M1's `np_scrub_end`; the `#define` moves to `m1plus_np_view.h`, so each file
+  of the split gets it.
+- `4b1a962e`: Quick Settings' knob press in `m1plus_quick_knob.c`, inside `quick_settings.c` (above).
+- `c3c7a6d4`: `queue_menu.c`'s `qm_close` and `page_tracks` are static, so `m1plus_queue_menu.c` gives `navigation.c`'s M1
+  files `m1_qm_close` and `m1_page_tracks`, as `m1_ple_open`. `lp_entry` stays in `navigation.c`, now non-static;
+  `LP_TOUCH` is in `m1plus_nav.h`.
+- `9cbd01b0`: `q2compare`'s `SUITES` at 1.8.7.
+- `2670454b`: 1.8.7's `patch.py` cases merged into the M1's copy. `suitemerge.py` ran to `07b9f128`, the commit before
+  upstream's `patch.py` split, since the M1's copy stays one file.
+- `7ef5e627`: the M1's suite copies take 1.8.7's `test/mips.py` harness.
+- `3672e7d8`: `q2remote`'s Q2 tap with a hold is a usage error, as 1.8.7's parser makes it.
+- `0f53829e`: `playback.py` imports `pathlib` again.
+- `b0af1080`: a fresh config gives `pod_value(POD_KNOB)` 1.
+- `960698fa`: `m4b.py` and `id3.py` find `test/mips.py` after `tools/`.
+- `59648629`: the rankings case expands `ALBUM_YEAR`'s `SONG_YEAR`.
+- `e80310ca`: a Q2 tap with a hold is argparse's usage error.
+
+**Checks.** No new `HOOKS`, `CALL_SITES`, `FUNCTIONS`, `CONTEXT_DATA` or site constants, so nothing to disassemble. One new
+`GLOBALS` name, `g_last_otgid`: V2.1 has no such symbol, so it is a zero stub. Its only reader is `usb_charge.c`, whose USB
+charging guard is unported. The four new files join `build.py`'s `NAVIGATION` list, which `tools/m1plus.py` imports, and
+each includes `navigation.h`, which brings `m1plus_model.h` for `-Wundef`.
+- `q2only.py 1.8.7 --base 1.8.6`: `SONG_YEAR` and `fill_box` followed; `spot_put` and the five-argument `ffmpeg()` were done
+  in the merge. `coverflow_thumb.c`'s `pod_value(POD_BIG_LIB)` (a Q2-only file), `scrub_end` going non-static (the M1 has
+  `np_scrub_end`) and the Q2 branches of moved code are ruled out. `qm_goto`, which an M1 file stands in for, changed one
+  shared line (`ringnav_artist_view()` to `pod_value(POD_ARTIST_CF)`) before the M1's `m1plus_goto`.
+- `SUITES`: `q2emu`, `mips`, `tracecmp`, `callcmp` and `budget` are added as non-suites. The dropped experiments' suites are
+  removed (`aic`, `aic_build`, `pwm`, `pwm_mcu`, `pwm_build`, `mcu_sleep_host`, `mcu_park`, `mcu_sleep`, `rotator`,
+  `rotator_build`, `module_mips`) with the `MCU` constant.
+- `.scratch` ends at `0xbf07d4`, 30,764 B under the cap.
+
+**Try builds of both models first:** Q2 V1870 and M1 V08Pm, both exit 0.
+
+**Gates:** all 25 pass on `--dev` V08Qm (`work/sync/1.8.7/`, `update.bin` `5a90d0c6…`). The first run failed at `q2compare`
+on two host suites, both the M1's own test additions:
+- `coverflow`'s rankings case built its SQL from `ALBUM_YEAR`'s literals only, and 1.8.7's `ALBUM_YEAR` is
+  `"max(" SONG_YEAR ")"`, so it ran `max()` (fixed `59648629`).
+- `remote`'s Q2 tap-with-hold case expected a `ValueError` where argparse now exits 2 (fixed `e80310ca`).
+
+Both fixes are test-only; the gates reran `--from q2compare` on the same build and all passed.
+
+**fndiff** against V088m (the build on the device): `work/sync/1.8.7-fndiff.txt`, 315 changed, 134 added, 93 removed of 2054
+payload functions (1.8.5's, 1.8.6's and 1.8.7's together; the split moves many).
+
+**Not ported:** no new rows. USB DAC Charging's default and `g_last_otgid` fall under the USB charging guard row, and the
+Wi-Fi transfer listing (`q2cgi`) under its existing row. Era Shuffle, Crossfade's ring, Add Songs, Shuffle Songs and the Ogg
+title change are shared code the M1 already runs.
+
+**For A7's device pass:**
+- Quick Settings' knob press in Knob: Navigation: a single press closes the pull-down, a double turns the screen off.
+- The hold menu: touch long-press, Previous or a tap outside closes it, playlist holds, the album page's head, Go to
+  Album and Artist, View Queue, and More... opening the playlist editor.
+- Now Playing lyrics: full screen on a tap, not a hold; centring; scrubbing from the lyrics.
+- Spotify's progress bar.
+- Era's decade pages and Shuffle.
+- Ogg radio titles, now the first song's title only.
+- `q2remote`'s M1 subcommands (`knob`, `peek`, `tap X Y MS`, `swipe`, M1 keys), which have no unit tests on the M1 and get
+  their first real use in that pass.
+
 ## How to check a build now
 
 ```sh
