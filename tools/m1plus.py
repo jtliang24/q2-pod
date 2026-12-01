@@ -606,6 +606,12 @@ M1PLUS_PORTS = {
 #     tidal_poll reads them, which returns at once with no Download All run;
 #   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
 #     data's end (0xa10fc8) and the payload's segment is its last, so the room above stays the M1's own.
+# 1.8.8's (PNG_GUARDS, BT_GRACE and toolsWriteConfig are ported; BOOT_HOOK's print-fatal-signals comes with BOOT_HOOK):
+#   font_letters and FACE_RANGES: Vietnamese's letters built into stock's font and kept in the bundled faces. The M1
+#     leaves V2.1's own default.ttf as it is (font_quotes isn't taken either), and V2.1's lacks those letters as
+#     V1.36's does, but font_letters' mark offsets are tuned on V1.36's font; the M1 has no bold face (BOLD_RANGES);
+#   default_config's final newline: V2.1's config.ini already ends with one;
+#   art.py's DARK_STATE (Classic's dark bar's play state, dropped): Classic is unported.
 PDR_M1PLUS = (0x5f388c, 0x65800)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -753,8 +759,9 @@ M1PLUS_SHIMS = {
     # 1.8.4's V1.36 routines
     'album_covermode': ('q2only', "1.8.4: Album View's grid (library_lists.c album_view_toggle); V2.1's album_page has "
                                   'no grid or switch'),
-    'widget_vtable_on_paint_self': ('ported', "1.8.4: font_weight.c's bold fallback; its own C on V2.1's flat vtable "
-                                              "(W_VT, VT_ON_PAINT_SELF), as V2.1's widget_on_paint_self calls it"),
+    'widget_vtable_on_paint_self': ('ported', "1.8.4: script.c's bold fallback (font_weight.c's until 1.8.8); its own C "
+                                              "on V2.1's flat vtable (W_VT, VT_ON_PAINT_SELF), as V2.1's "
+                                              'widget_on_paint_self calls it'),
 }
 M1PLUS_FUNCTION_ALIASES = {
     'device_set_volume': 'set_devicevolume',
