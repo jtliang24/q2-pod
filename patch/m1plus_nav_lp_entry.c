@@ -1,11 +1,12 @@
-/* M1 Plus: a touch long-press's row in the hold menu. patch/queue_menu.c includes this where it stood in navigation.c (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: a touch long-press's row in the hold menu. patch/navigation.c includes this before m1plus_nav_touch.c (docs/m1plus-roadmap.md U1c): it reads view_top and bounds,
+ * and queue_menu.c's qm_hold calls it (m1plus_nav.h). */
 #if M1PLUS
 /* A touch long-press's row: the entry under the pressed point, as an index into m. The point must
  * be on the list itself, since a recycled table keeps rows past its viewport. V2.1's
  * widget_to_local adds each widget's own scroll offset (get_offset), the list's too, so the
  * point is in the list's content; bounds() and m->height are on screen, so take the list's
  * offset off again, as bounds() does: a scroll view's (SCROLL_X, SCROLL_Y), a table's TABLE_TOP. */
-static int lp_entry(menu_t *m) {
+int lp_entry(menu_t *m) {
     int xy[2] = { st.lp_x, st.lp_y };
     widget_to_local(m->w, xy);
     xy[1] -= view_top(m);
@@ -17,5 +18,4 @@ static int lp_entry(menu_t *m) {
     }
     return -1;
 }
-#define LP_TOUCH st.lp_touch
 #endif

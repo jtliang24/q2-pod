@@ -112,6 +112,7 @@ static void qm_close(void) {
     st.qm_dialog = (void *)0;
     if (dialog) window_close(dialog);
 }
+#include "m1plus_queue_menu.c"
 
 /* Return and the title bar arrow dismiss without the stock sort-change flag. */
 static int qm_back(void *dialog, void *event) {
@@ -694,7 +695,6 @@ static int qm_list_hold(unsigned at, char *key, void *cover) {
     return 1;
 }
 
-#include "m1plus_nav_lp_entry.c"
 #if !M1PLUS
 #define LP_TOUCH 0
 #endif

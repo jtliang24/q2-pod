@@ -9262,6 +9262,7 @@ static int wake_gate(void *e) {
     return !st.wake_pass;
 }
 
+#include "m1plus_nav_lp_entry.c"
 #include "m1plus_nav_touch.c"
 
 /* A loose wheel, or a thumb on its rim between two buttons, can close Centre with an edge button

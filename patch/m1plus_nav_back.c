@@ -44,7 +44,7 @@ static int previous_back(const void *info) {
     (void)info;
     /* The hold menu has no back button: Previous closes it as OK does */
     if (st.qm_dialog && window_manager_get_top_window(window_manager()) == st.qm_dialog) {
-        qm_close();
+        m1_qm_close();
         return 0;
     }
     void *top = back_window(), *button = back_of(top, 0);
