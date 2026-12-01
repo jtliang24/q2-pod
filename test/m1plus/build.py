@@ -1271,6 +1271,15 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock[fileoff(stock, key):fileoff(stock, key) + 8] == b'GAPLESS\0' and words(0x4e5594, 1) == (0x26654264,)
     assert got(0x4e55bc) == stock_syms['atoi@GLIBC_2.0'] and got(0x4e55d4) == stock_syms['mclSetGaplessMode']
     assert words(0x4e55d8, 2) == (0x0320f809, 0x30440001)
+    # ABOUT_MAC_LABEL (1.8.9's about_mac): About's visit (0x4a12c0) gives the label strcmp names "scrlabel3" (the
+    # name's addiu in the jalr's slot) getFormatString's "about_wifimac" title, and wifi_mac after it; its row's click
+    # (m1plus_nav_about.c about_mac) is in the payload.
+    assert got(0x4a1550) == stock_syms['strcmp@GLIBC_2.0'] and got(0x4a156c) == stock_syms['getFormatString']
+    assert words(0x4a1548, 5) == (0x8f85a708, 0x02202025, 0x8f99f56c, 0x0320f809, 0x24a54a78)
+    assert words(0x4a1564, 1) == (0x8f84a708,) and words(0x4a157c, 1) == (0x24847760,) and got(0x4a1590) == stock_syms['wifi_mac']
+    assert stock[fileoff(stock, key - 0x74bc + 0x4a78):][:10] == b'scrlabel3\0'
+    assert stock[fileoff(stock, key - 0x74bc + 0x7760):][:14] == b'about_wifimac\0'
+    assert '#define ABOUT_MAC_LABEL "scrlabel3"' in (ROOT/'patch/m1plus_offsets.inc').read_text() and 'about_mac' in ps
     # TIMER_CTX: timer_add(on_timer, ctx, duration) hands both on to timer_manager_add, and timer_info_create(manager,
     # on_timer, ctx, duration) keeps on_timer at 0x20 (timer_info_on_timer calls it from there) and ctx at 0x24
     # (move $19, $a1; move $20, $a2; sw $19, 0x20($s0); sw $20, 0x24($s0)), which a cover hold's edit reads.

@@ -21285,6 +21285,15 @@ else:  # M1 Plus: V2.1's About rows are in its asset; its init's widget_foreach 
     assert tree(item)==tree(rows[1]) and m.nodes[item]['style']==NAMES['ROW_STYLE']  # stock's row and label alike
     assert m.nodes[label]['text']==f"CFW. Version:{manifest.get('release', VERSION)}{f" dev {manifest['dev_count']}" if manifest['dev'] else ''}"
     assert not m.nodes[item].get('handlers') and not m.nodes[item].get('name'); passed()
+    # Wi-Fi MAC (1.8.9's about_mac): a click on its row toasts the address whole, the label's text after the title's
+    # ':'; no address (V2.1's "%s:" with wifi_mac empty), no toast.
+    mac=named(m,page,NAMES['ABOUT_MAC_LABEL']); row=m.get(mac+O['W_PARENT'])
+    assert m.nodes[row]['type']=='list_item' and [t for t,f,ctx in m.nodes[row]['handlers']]==[O['EVT_CLICK']]
+    f,ctx=m.handler(row,O['EVT_CLICK']); assert ctx==mac
+    for text,toasts in (('about_wifimac:a0:b1:c2:d3:e4:f5',['a0:b1:c2:d3:e4:f5']),('about_wifimac:',[])):
+        m.toasts=[]; m.nodes[mac]['text']=text
+        assert m.call(address=f,args=(ctx,0,0,0),gap=0)==0 and [t[3] for t in m.toasts]==toasts
+    passed()
 
 if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches the Q2's release (roadmap U4)
     # Network Update (netupdate.c): System Update's second row, built by stock's own row builder

@@ -93,6 +93,7 @@
  * lists <page>_scrollview, and its 40 px settings icons pset_ and sset_. */
 #define VIEW_ABOUT "about_scrollview"
 #define ABOUT_FW_LABEL "scrlabel1"            /* About's FW. Version row */
+#define ABOUT_MAC_LABEL "scrlabel3"           /* About's Wi-Fi MAC row (test/m1plus/build.py) */
 #define ROW_STYLE "list_item_style"            /* V2.1's settings row (list_row_core) */
 #define ROW_LABEL_STYLE "srlabel_leftwhite21_style"
 #define ROW_CHEVRON "right_arrow"
