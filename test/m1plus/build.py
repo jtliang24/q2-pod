@@ -670,6 +670,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == q2cgi and old != q2cgi, path
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(q2cgi))
+    # The config a reset copies: Enlarged Album Art off, as the Q2's default_config makes it. V2.1's own already says 0,
+    # so it ships as stock's.
+    config = read('rootfs.squashfs', DEFAULT_CONFIG)
+    assert config == read('stock.squashfs', DEFAULT_CONFIG) and config.count(b'\nCOVERMODE=0\n') == 1
+    assert DEFAULT_CONFIG not in manifest['changed_assets']
     stock_syms = symbols(directory/'stock-demo')
     # Each V2.1 iPod page is the stock page the inventory hashed, decodes and re-encodes exactly, and its init
     # function is in V2.1's demo.

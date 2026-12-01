@@ -25683,7 +25683,6 @@ if is_m1plus:
 if is_m1plus:
     not_ported("Coverflow continuous flick/drag physics (existing M1 touch path retained, 1.5.7)")
     not_ported("Simple EQ Presets shortcut (two-button M1 layout retained, 1.5.7)")
-    not_ported("Enlarged art reset default (V2.1 config asset not changed, 1.5.6)")
 
 # EQ per Output (headset.c eq_output_key): what plays names the output; nothing is asked while the
 # setting is off, and with no output in use the EQ stays where it is.
