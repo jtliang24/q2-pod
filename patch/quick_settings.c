@@ -39,6 +39,7 @@ static int quick_cancel(void *ctx, void *event) {
 #endif
     return 0;
 }
+#include "m1plus_quick_knob.c"
 static int quick_long(const void *unused) {
     quick.timer = 0;
     void *win = quick.win, *icon = quick.icon;
