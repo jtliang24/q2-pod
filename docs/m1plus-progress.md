@@ -6011,6 +6011,59 @@ Vortex's navy sky (Games are Q2 only).
 
 No device pass for this step: release A's single `--dev` device pass comes at A7.
 
+## 107. Merge step: sync to 1.8.6 (Nov 30)
+
+`sync/1.8.6` from `staging` at `a6e3438e` (§106 landed), one step: upstream 1.8.6 over 1.8.5, 53 commits. What it brings,
+all shared code the M1 already runs, so it follows upstream with no port work:
+- Ogg station titles in the radio: `video.c`'s `tag_line` and `tags_feed`, with a third ffmpeg pipe.
+- Quick Settings' Playback hold replaces an EQ page that sits under Now Playing (`quick_long`, `peq_page_replace`).
+- Now Playing loads its song's art on opening (`np_art_load` in `ringnav_playing`; V2.1's type 4 stays a no-op).
+- Most Played and its Cover Flow sort read only counted songs.
+- The artist page groups only its own albums' names (`of_names` through `stock_dbquery_trampoline`, which the M1's
+  `artist_tab` runs).
+- Faster Ratings lists, Add Songs capped at 500, shuffle fixes (#400: Shuffle Albums and Folders don't group the library
+  twice), and a cheaper EQ in `peq.c`.
+
+**The merge** `d9a72d38` had conflicts in four files:
+- `patch/video.c`: upstream's Ogg tag reader goes after the M1's `#if M1PLUS || defined(PEQ_HOST)` `icy_title` block. In
+  `radio()`, upstream's `else if (tag_line(…)) ogg_title();` sits after the `#endif`. Both models' StreamTitle branches end
+  in an `if (… || meta(line, "icy-br", …)) radio_state(…)`, so it binds the same way on both and the M1 gets Ogg titles in
+  the merge itself. `main()`'s two video `ffmpeg()` calls take the new `-1, 0` arguments (pipe 5 unused) inside the M1's
+  `#if !M1PLUS`/`#else` seam.
+- `test/peq.py`: the M1's `icy_title` cases, then upstream's tag cases.
+- `test/fw/test_video.py`: the M1's two `@m1_only` icy cases, then upstream's Ogg, Opus and MP3 cases.
+- `tools/build.py`: `VERSION` 1.8.6 beside `Q2_TAR_SHA`.
+
+**Seams** are unchanged: 313 `M1PLUS` lines over 40 upstream files before and after. For each of the 13 merged `patch/*`
+files, `unifdef -DM1PLUS=0` against 1.8.6 leaves the same residue as `staging` against 1.8.5.
+
+**Follow-ups** on `sync/1.8.6`:
+- `0ec2285a`: 1.8.6's `patch.py` cases merged into the M1's copy. `suitemerge.py` placed all but two hunks, which were
+  merged by hand: `QueueMachine` mocks `strstr` as upstream's, and Now Playing's opening-art case runs at V2.1's cover
+  type 2.
+- `52b3f62e`: three M1 `patch.py` cases fixed. The M1's `MUSIC_WHERE` has no scope token (Directory markers are
+  unported), so the copy reads it from `m1plus_offsets.inc`. `ArtistYears` also catches the ranking query on
+  `stock_dbquery_trampoline`, where 1.8.6's `of_names` sends it.
+
+**Checks.** No new `CALL_SITES`, hooks, `FUNCTIONS` or `offsets.inc` names. One new `GLOBALS` name,
+`g_block_withoutphone_flag`: V2.1's demo has no such symbol, so it is a 1-byte zero stub. Its only reader is `airplay.c`'s
+`air_volume`, which saves and restores a zero. That is harmless: AirPlay is hidden on the M1 and Headphones Required is
+unported. `q2only.py 1.8.6 --base 1.8.5` lists only the video `ffmpeg()` call, done in the merge. `SUITES` is unchanged
+(no new test file). No new file tests `M1PLUS`. `.scratch` ends at `0xbf07bc`, 30,788 B under the cap.
+
+**Try builds of both models first** (§106's lesson): Q2 V1860 and M1 V08Jm, both exit 0. The Q2 build takes the V1.36 ZIP.
+
+**Gates:** all 25 pass on the first run on `--dev` V08Km (`work/sync/1.8.6/`, `update.bin` `8b960c8f…`).
+
+**fndiff** against V088m (the build on the device, `work/sync/1.8.4`): `work/sync/1.8.6-fndiff.txt`, 94 changed, 39 added,
+2 removed of 2050 payload functions (1.8.5's and 1.8.6's together).
+
+**Not ported:** no new rows. AirPlay with Headphones Required falls under the AirPlay and Headphones Required rows,
+Classic's volume % in Light Mode under Classic, and Tidal long names and Download Playing Songs under Tidal Downloads.
+
+**For A7's device pass:** Quick Settings' Playback hold (its `quick_long` window walk assumes V2.1's status bar and overlays
+aren't of type "window"), the art loading on Now Playing's opening, the artist page's album order, and Ogg radio titles.
+
 ## How to check a build now
 
 ```sh
