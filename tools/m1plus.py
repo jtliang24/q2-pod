@@ -569,8 +569,6 @@ M1PLUS_PORTS = {
                           'tidal_collection_thread_run, its done flag not yet found'),
     # 1.7.3
     'COVERINFO_CALL': ('unported', "1.7.3: a card app's cover by URL (addon.c art); the M1's ADDON_CAPS offers no art"),
-    'check_cardmount_status': ('unported', "1.7.3: no TF card toast after a Standby resume; V2.1's check_cardmount_status "
-                                           'not pinned'),
     'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
     'stream_row': ('unported', "1.7.3: Smart Wi-Fi's held Tidal row; Smart Wi-Fi is unported"),
     'netservice_row': ('unported', "1.7.3: Smart Wi-Fi's held Network service rows; Smart Wi-Fi is unported"),
@@ -905,6 +903,10 @@ M1PLUS_HOOKS = {
     # Standby Limit: into_standby's suspend to RAM (V1.32's device_standby's), V1.32's instruction for
     # instruction; the M1's rtc-ingenic has the same wakealarm
     'toolsIntoStandby': (0x5e5228, 'ringnav_standby', 'standby'),
+    # Standby's resume waits at most 30 x 50 ms for the card's mount (into_standby's toolsCheckMount loop, 0x4e790c), as
+    # the Q2's device_standby does: no removed and inserted toasts on the wake. V2.1's check_cardmount_status asks for
+    # the toast with a word set to 1 (CARD_TOAST), where V1.36's stores a byte.
+    'check_cardmount_status': (0x4ce3f0, 'ringnav_cardmount', 'cardmount'),
     # 1.8.8's settings writer (system.c ringnav_config_write): every save on a copy that replaces config.ini by rename.
     # V2.1's toolsWriteConfig and the toolsCopyFile it ends with are V1.36's instruction for instruction (only $gp's
     # base, strings' and GOT offsets differ): /tmp/tmp.cfg, then toolsCopyFile($s5, path) at 0x5e4684 and 0x5e4818.

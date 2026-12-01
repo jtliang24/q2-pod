@@ -1271,6 +1271,23 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock[fileoff(stock, key):fileoff(stock, key) + 8] == b'GAPLESS\0' and words(0x4e5594, 1) == (0x26654264,)
     assert got(0x4e55bc) == stock_syms['atoi@GLIBC_2.0'] and got(0x4e55d4) == stock_syms['mclSetGaplessMode']
     assert words(0x4e55d8, 2) == (0x0320f809, 0x30440001)
+    # CARD_TOAST (1.7.3's ringnav_cardmount): check_cardmount_status (hooked) asks for on_wm_timer_dialogresponse's TF
+    # card toast after devicemount_action with a word at GOT[-0x7d40] + 0x41a8 set to 1 (li $v1, 1; lw $v0; b; sw $v1,
+    # 0x41a8($v0)); on_wm_timer_dialogresponse toasts only for 1 (lw $s0; bne $s0, $v1) and clears it (sw $zero).
+    # into_standby waits at most 30 x 50 ms for the card's mount after the resume: $s2 = 31, decremented first, usleep
+    # (GOT[-0x85c]) and toolsCheckMount on "/mnt/mmc".
+    toast = got(0x4ce47c) + 0x41a8
+    assert toast == m1['CARD_TOAST'] and got(0x4cf41c) + 0x41a8 == toast
+    assert words(0x4ce46c, 7) == (0x04114941, 0xac45c928, 0x24030001, 0x8fbc0010, 0x8f8282c0, 0x1000fff2, 0xac4341a8)
+    assert words(0x4ce46c, 1)[0] == 0x04110000 | ((stock_syms['devicemount_action'] - 0x4ce46c - 4) >> 2) & 0xffff
+    assert words(0x4cf41c, 5) == (0x8f8282c0, 0x24030001, 0x8c5041a8, 0x16030031, 0x8f99b364)
+    assert words(0x4cf438, 1) == (0xac4041a8,) and stock_syms['on_wm_timer_dialogresponse'] < 0x4cf41c
+    assert words(0x4e790c, 10) == (0x0320f809, 0x3404c350, 0x8fbc0010, 0x8f99a8cc, 0x0320f809, 0x02602025, 0x1440ffb7,
+                                   0x8fbc0010, 0x2652ffff, 0x1640fff6)
+    assert got(0x4e7918) == stock_syms['toolsCheckMount'] and got(0x4e7934) == stock_syms['usleep@GLIBC_2.0']
+    assert words(0x4e7944, 1) == (0x2412001f,) and stock_syms['into_standby'] < 0x4e790c
+    mnt = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x58f8))[0] + 0x4bd0
+    assert stock[fileoff(stock, mnt):fileoff(stock, mnt) + 9] == b'/mnt/mmc\0' and words(0x4e794c, 1) == (0x26734bd0,)
     # ABOUT_MAC_LABEL (1.8.9's about_mac): About's visit (0x4a12c0) gives the label strcmp names "scrlabel3" (the
     # name's addiu in the jalr's slot) getFormatString's "about_wifimac" title, and wifi_mac after it; its row's click
     # (m1plus_nav_about.c about_mac) is in the payload.

@@ -23784,6 +23784,28 @@ if 'toolsIntoStandby' in HOOKS:
     for usb,play in ((1,3),(0,2)):  # a cable in, or playing: it stays on, and no later pass powers off
         m=StandbyMachine({'STANDBYLIMIT':'1'}); m.standby(); m.byte(syms['g_usbdet_value'],usb); m.word(PLAY_STATUS,play)
         assert not m.off() and not m.off(); passed()
+    # No TF card toasts after a Standby resume (1.7.3): check_cardmount_status, every UI pass, mounts or unmounts a
+    # card whose state changed and asks for its toast (CARD_TOAST); for CARD_QUIET_MS after a Standby the mount still
+    # happens and the request is dropped. Before any Standby, or once the window is over, a change toasts.
+    if is_m1plus:
+        class CardMachine(StandbyMachine):
+            def __init__(self):
+                super().__init__(key=600); self.card=1
+                for n in ('check_tfstatus','devicemount_action','get_tfcard_memory'): self.handlers[syms[n]]='c:'+n
+            def hook(self,u,address,size,unused):
+                name=self.handlers.get(address,'')
+                if name.startswith('c:'):
+                    self.events.append(name[2:]); self.returns(self.card if name=='c:check_tfstatus' else 0); return
+                return super().hook(u,address,size,unused)
+            def check(self,card):  # the card now in (1) or out (0): whether a toast is asked for, and the mount's calls
+                self.card,self.events=card,[]; self.word(O['CARD_TOAST'],0)
+                assert self.call(address=syms['check_cardmount_status'],args=(0,0,0,0),gap=0)==0
+                return self.get(O['CARD_TOAST']),[e for e in self.events if e=='devicemount_action']
+        m=CardMachine(); m.check(1)
+        assert m.check(0)==(1,['devicemount_action']) and m.check(0)==(0,[]); passed()  # no Standby yet: a real swap
+        m.standby(); m.now+=O['CARD_QUIET_MS']-1
+        assert m.check(1)==(0,['devicemount_action']); passed()  # mounted, no toast
+        m.now+=1; assert m.check(0)==(1,['devicemount_action']); passed()  # the window is over
     # Hardware watchdog and the state record (docs/internals.md#watchdog). The first pass opens
     # /dev/jz_watchdog and starts it at WDT_MS, every pass feeds it, Standby stops it around the suspend
     # and starts it again, and a clean end stops it and removes the record; nothing is fed or written

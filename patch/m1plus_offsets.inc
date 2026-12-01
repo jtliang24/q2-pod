@@ -498,9 +498,9 @@ static inline int arc_out(int r, int y) {
 #define STANDBY_LIMIT_1 1
 #define STANDBY_LIMIT_2 8
 #define STANDBY_LIMIT_3 24
-/* check_cardmount_status's TF card toast request (1.7.3, CARD_TOAST V1.32 0xa37c97): its hook is unported on the M1
- * (M1PLUS_PORTS), so ringnav_cardmount never runs */
-#define CARD_TOAST M1_UNPORTED_ADDR
+/* check_cardmount_status's request for on_wm_timer_dialogresponse's TF card toast (1.7.3, V1.32 0xa37c97): V2.1's is a
+ * word stock sets to 1 and tests for 1 (test/m1plus/build.py), so ringnav_cardmount's zero to its low byte drops it */
+#define CARD_TOAST 0xa041a8
 #define CARD_QUIET_MS 15000
 /* Smart Wi-Fi (1.7.3): unported, smart_wifi.c is not compiled (m1plus_smart_wifi.c in its place). Its tunables as
  * upstream's, and NET_TYPE (initNetworkModule's type, V1.32 0xa3bf04) unported. */
