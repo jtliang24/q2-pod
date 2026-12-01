@@ -207,7 +207,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # Tidal's playlist, album and favourite-tracks threads' done store: sb $3,0($2) -> nop.
         'TIDAL_PAGE_DONE': ((0x48c31c, 0xa0430000, 0), (0x48c4ac, 0xa0430000, 0), (0x4891d4, 0xa0430000, 0)),
         # The stream-URL thread's beqz past mcl_tidalStartPlayer -> nop: tidal_start answers without a URL too (1.8.4).
-        'TIDAL_NO_URL': (0x487b20, 0x10400006, 0),
+        'TIDAL_NO_URL': ((0x487b20, 0x10400006, 0),),
         # importPlayList's jalr toolsGetDirectoryM3u8, its lw $t9 pinned: a card app's own playlists only.
         'M3U_DIR_CALL': ((0x518768, 0x0320f809, 'addon_m3u_dir'), (0x518764, 0x8f99bb64, None)),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
