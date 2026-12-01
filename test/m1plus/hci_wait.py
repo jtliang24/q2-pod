@@ -18,7 +18,8 @@ to see stock fail)"""
 import collections, pathlib, shutil, struct, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
-from build import fileoff, jal, machine, read, sha, symbols, word
+from build import fileoff, jal, sha, symbols
+from mips import machine, read, word
 from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE as P
 from unicorn import UC_HOOK_CODE, UC_HOOK_INTR
 from unicorn.mips_const import *

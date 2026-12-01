@@ -475,8 +475,8 @@ def shared_checks(directory, manifest, stock, demo, read):
             assert struct.unpack_from('<I', new, fileoff(old, address))[0] == value
     # The Q2's FLAC fast paths (tools/flac.py, on by default) patch hciplayer's sync calls and LPC/output
     # pointers; unported on M1.
-    from flac import patch_words as flac_words
-    flac = () if m1plus else flac_words('sync,lpc,output', symbols(directory/'peq'/'peq.elf'))
+    from flac import EXPERIMENTS, patch_words as flac_words
+    flac = () if m1plus else flac_words(EXPERIMENTS, symbols(directory/'peq'/'peq.elf'))
     gates += [fileoff(old, a) for a, _, _ in flac]
     differ = [i for i in range(start, start+size) if old[i] != new[i]]
     assert set(differ) <= {*range(off, off+4), *(i for g in gates for i in range(g, g+4))} and not any(new[off:off+4])
@@ -1524,7 +1524,7 @@ def validate_assets(directory):
     from ipod import PLAYING_STOCK
     stock_page = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/' + PLAYING_STOCK))
     assert not any(CJK.search(n[2].get('text', '')) for n in walk(stock_page))
-    # its lyrics page follows the page's size, for full-screen lyrics (navigation.c np_full)
+    # its lyrics page follows the page's size, for full-screen lyrics (np_lyrics.c np_full)
     named = {n[2].get('name'): n[2] for n in walk(stock_page)}
     assert named['view_lrc']['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)'
     assert named['label_lyricmsg']['self_layout'] == 'default(x=0,y=73,w=100%,h=28)'
