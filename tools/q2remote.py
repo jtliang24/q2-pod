@@ -559,7 +559,6 @@ def input_action(kind, a):
     m1 = is_m1()
     if kind == "wheel" and m1: raise ValueError("the M1 Plus has a knob: use knob N")
     if kind == "knob" and not m1: raise ValueError("the Q2 has a wheel: use wheel N")
-    if kind == "tap" and not m1 and a.hold is not None: raise ValueError("the Q2's tap takes no hold: tap X Y")
     if kind == "key":
         keys = M1_KEYS if m1 else KEYS
         if a.name not in keys: raise ValueError(f"key must be one of {', '.join(keys)}")
@@ -982,6 +981,8 @@ def main(argv):
     cmd = a.cmd
     if cmd is None:
         ap.print_help(); return 0
+    if cmd == "tap" and a.hold is not None and not is_m1():
+        ap.error("the Q2's tap takes no hold: tap X Y")  # the M1 Plus's tap X Y MS holds MS
     if cmd == "sh":
         if a.timeout <= 0: raise ValueError("--timeout must be positive")
         if not a.command: raise ValueError("sh requires a non-empty command")
