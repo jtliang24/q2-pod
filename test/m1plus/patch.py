@@ -16296,6 +16296,19 @@ def m1_home_modes():
             assert shown('list_view_home')==((0,0) if mode==2 else (1,1)) and shown('list_view_homeset')==(0,0),mode
             assert m.nodes[w['btn_rockbox']]['visible'] and m.nodes[named(m,m.top,'label_rockbox')]['text']=='Favorites'
     passed()
+    # Appearance's Hide Streaming / Hide Folder (1.8.4, coverflow_home_layout): in each layout the hidden row goes last
+    # in the menu, hidden and taking no taps, the others in their places; Carousel keeps their cards, as upstream.
+    for mode in (0,1,2):
+        for folder,stream in ((0,0),(1,0),(0,1),(1,1)):
+            m,view,w=home(mode,0,HIDEFOLDER=str(folder),HIDESTREAM=str(stream))
+            hidden=[r for r,off in (('folder',folder),('stream',stream)) if off]
+            rows=m.nodes[view]['children']; names=[m.nodes[r]['name'][4:] for r in rows]
+            assert names==[r for r in HOME_ROWS if r not in hidden]+hidden,(mode,folder,stream,names)
+            for r in rows:
+                on=m.nodes[r]['name'][4:] not in hidden
+                assert (m.nodes[r]['visible'],m.nodes[r].get('sensitive',1))==(on,on),(mode,m.nodes[r]['name'])
+            assert all(named(m,w['slide_menu'],'btn_'+r) for r in ('folder','stream')),mode
+    passed()
     # Seven rows of HOME_ROW in Split's 250 px (Classic) under the art: the knob walks them (the list follows: the
     # QEMU walks scroll it, boot.py home_end), and Centre opens the chosen one.
     m,view,w=home(0,1); m.paint(view); assert m.selected(view)==0
@@ -22561,8 +22574,9 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
     passed()
     # Appearance: Home cycles Split, Full and Carousel, saved; Theme's preset is Split, saved only when it changes.
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
-    # then Hide Apps and Hide App Store (1.8.9: the Library's rows; no Games row on the M1)
-    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Battery','Centred Now Playing','Hide Apps','Hide App Store'] and texts()[0]=='Theme: Minimal'
+    # then Hide Streaming and Hide Folder (1.8.4: Home's rows), Hide Apps and Hide App Store (1.8.9: the Library's
+    # rows; no Games row on the M1)
+    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Battery','Centred Now Playing','Hide Streaming','Hide Folder','Hide Apps','Hide App Store'] and texts()[0]=='Theme: Minimal'
     assert icons[:6]==['sset_display']*3+['pset_covermode','sset_powermanager','pset_covermode'] and texts()[3]=='Home: Split'
     # Centred Now Playing (ipod-ui 4.6): a switch that only saves; the next Now Playing opens V2.1's own page.
     load=HOOKS['ui_loader_load_widget_with_parent'][0]; m.handlers[int(manifest['patch_symbols']['stock_ui_load_trampoline'],16)]='stock_ui_load'
@@ -22598,6 +22612,9 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
         assert click(2)==[(value,'IPOD','MINIMAL_ACCENT')] and texts()[2]=='Accent: '+name,name
     for value,name in ((1,'Percent'),(2,'Icon + Percent'),(3,'Percent Inside'),(0,'Icon')):
         assert click(4)==[(value,'IPOD','BATTERY')] and texts()[4]=='Battery: '+name,name
+    # Hide Streaming and Hide Folder: switches saved as Q2POD HIDESTREAM and HIDEFOLDER (Home: m1_home_modes)
+    for i,key in ((6,'HIDESTREAM'),(7,'HIDEFOLDER')):
+        for value in (1,0): assert click(i)==[(value,'Q2POD',key)],(key,value,texts()[i])
     passed()
     # Cover Flow's rows: Artist View cycles Cover Flow, List and Grid (Q2POD ARTISTCF); Refresh Cover Flow drops both
     # art caches' folders and the image cache, with a toast, and saves nothing.

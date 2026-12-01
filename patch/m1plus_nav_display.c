@@ -64,8 +64,11 @@ int ringnav_display(void *win, void *ctx) {
     const unsigned char *rows = sub == DISPLAY_APPEARANCE ? appearance : controls;
     for (unsigned k = 0, n = sub == DISPLAY_APPEARANCE ? sizeof appearance : sizeof controls; k < n; ++k)
         setting_row(view, rows[k]);
-    if (sub == DISPLAY_APPEARANCE) { /* the Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
-        static const char *const hide_icon[] = { ICON_DISPLAY };
+    if (sub == DISPLAY_APPEARANCE) {
+        /* Hide Streaming and Hide Folder, Home's rows (1.8.4: coverflow_home_layout restacks them), then the
+         * Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
+        static const char *const hide_icon[] = { ICON_DISPLAY, ICON_DISPLAY };
+        pod_rows(win, VIEW_DISPLAY, POD_HIDE_STREAM, 2, hide_icon);
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 1, hide_icon);
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_STORE, 1, hide_icon);
     }
