@@ -230,6 +230,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'MORE_ARTIST_CLOSE': ((0x5399d4, 0x2624ccf8, 0x26246994), (0x539a00, 0x2484ccdc, 0x24849d3c)),
         'NAV_SHOWN': ((0x504b5c, 0xa0620000, 0xa0600000),),
         'NP_CENTRE': ((0x53dbac, 0x1443000d, 0x1000000d),),
+        'SCAN_CENTRE': ((0x4a2acc, 0x14430009, 0x10000009),),  # 1.8.9
         'STOCK_DB_OPEN': ((0x5c8d64, 0x0320f809, 'stock_db_open'),),
         'VOL_DARK': ((0x4a36b4, 0x10400045, 0),),
         'WHEEL_MODE': ((0x504ba4, 0x0003100a, 0x24020001),),
@@ -584,6 +585,14 @@ M1PLUS_PORTS = {
     'MORE_ARTIST_CLOSE': ('q2only', "Now Playing More's Artist info pages; V2.1 has no artistinfo_page"),
     'NAV_SHOWN': ('q2only', "V1.36's Show Navigation Bar (SYSSET NAVHIDE); V2.1 has none"),
     'NP_CENTRE': ('q2only', "V1.36's Now Playing key-up takes Centre; V2.1's is V1.32's"),
+    # 1.8.9
+    'SCAN_CENTRE': ('q2only', "V1.34's Update Library key-up (updatemusic_dialog_on_keyup) stops the scan on Centre; "
+                              "V2.1's Update Local Music (dialog_scanmusic_dialog_init, 0x47bba8) binds no key-up and "
+                              'tests no key'),
+    'rotate_bgra8888_image': ('q2only', "the flush's word-a-pixel turn is the Q2's 270 alone (the UI landscape, the "
+                                        "panel portrait); V2.1's panel and UI are both portrait, and its flush turns "
+                                        '0 or 180 only (tk_set_lcd_orientation from main, awtk_configinit and the '
+                                        'screen-rotate page), so ringnav_rotate would always fall through to stock'),
     'STOCK_DB_OPEN': ('unported', "1.8.1: stock's database waits out playlist art's reader; playlist art (Playlist "
                                   'View, Row Art) is unported'),
     'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
