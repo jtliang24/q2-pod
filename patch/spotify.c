@@ -651,8 +651,8 @@ void spot_paint(void *w, void *canvas) {
     if (w == ui.bar) {
         np_bar_t bar = np_bar_fill(np_scrub_shown(&spot_ops, spot_position()), sp.duration,
                                    SCRUBBING(), SPOT_BAR_W, SPOT_BAR_H);
-        box(canvas, 0, bar.y, SPOT_BAR_W, bar.h, bar.track, bar.radius);
-        if (bar.x) box(canvas, 0, bar.y, bar.x, bar.h, bar.fill, bar.radius);
+        fill_box(canvas, &(rect_t){ 0, bar.y, SPOT_BAR_W, bar.h }, bar.track, bar.radius);
+        if (bar.x) fill_box(canvas, &(rect_t){ 0, bar.y, bar.x, bar.h }, bar.fill, bar.radius);
     }
 #else
     unsigned tone = rgba(accent_tone(2), 255);
