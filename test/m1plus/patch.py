@@ -16393,6 +16393,15 @@ def m1_home_modes():
                 assert (m.nodes[r]['visible'],m.nodes[r].get('sensitive',1))==(on,on),(mode,m.nodes[r]['name'])
             assert all(named(m,w['slide_menu'],'btn_'+r) for r in ('folder','stream')),mode
     passed()
+    # Shortcut: None (1.8.4): in each layout the Shortcut row goes last in the menu, hidden and taking no taps; Carousel
+    # keeps its card, named as the default (Favorites: no Rockbox on the M1), as upstream.
+    for mode in (0,1,2):
+        m,view,w=home(mode,0,SHORTCUT='11')
+        rows=m.nodes[view]['children']; names=[m.nodes[r]['name'][4:] for r in rows]
+        assert names==[r for r in HOME_ROWS if r!='rockbox']+['rockbox'],(mode,names)
+        assert (m.nodes[w['btn_rockbox']]['visible'],m.nodes[w['btn_rockbox']].get('sensitive',1))==(0,0),mode
+        assert m.nodes[named(m,w['slide_menu'],'label_rockbox')]['text']=='Favorites',mode
+    passed()
     # Seven rows of HOME_ROW in Split's 250 px (Classic) under the art: the knob walks them (the list follows: the
     # QEMU walks scroll it, boot.py home_end), and Centre opens the chosen one.
     m,view,w=home(0,1); m.paint(view); assert m.selected(view)==0
@@ -22652,14 +22661,16 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
     assert texts()[3:]==['Knob: Navigation','Knob Up: List Down']
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],{'KNOB':'0'},stock_rows=4,sub=3)
     assert texts()[3:]==['Knob: Volume','Knob Up: List Up']; passed()
-    # Shortcut: the M1's (no Rockbox: S90play would boot the Q2's; no Games, ipod-ui 4.8), with no key Favorites, then
-    # Shuffle, Rated Albums, Artists and Albums, back to Favorites. A stored Rockbox or Games is Favorites, kept as
-    # it is until the row is changed.
-    for stored in ({},{'SHORTCUT':'0'},{'SHORTCUT':'6'}):
+    # Shortcut: upstream's cycle less what the M1 can't run (no Rockbox: S90play would boot the Q2's; no Games,
+    # ipod-ui 4.8; no Groovebox), with no key Favorites, then Shuffle, Rated Albums, Playlists, Artists, Albums,
+    # Podcasts, Audiobooks and None (1.8.4), back to Favorites. A stored Rockbox, Games or Groovebox is Favorites, kept
+    # as it is until the row is changed.
+    for stored in ({},{'SHORTCUT':'0'},{'SHORTCUT':'6'},{'SHORTCUT':'10'}):
         CONFIG.clear(); CONFIG.update(stored)
         m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3); CONFIG.clear()
         assert texts()[0]=='Shortcut: Favorites' and not [c for c in m.calls if c[0]=='write_int_config'],stored
-        for value,name in ((5,'Shuffle'),(4,'Rated Albums'),(1,'Artists'),(2,'Albums'),(3,'Favorites'),(5,'Shuffle')):
+        for value,name in ((5,'Shuffle'),(4,'Rated Albums'),(7,'Playlists'),(1,'Artists'),(2,'Albums'),(8,'Podcasts'),
+                           (9,'Audiobooks'),(11,'None'),(3,'Favorites'),(5,'Shuffle')):
             assert click(0)==[(value,'IPOD','SHORTCUT')] and texts()[0]=='Shortcut: '+name,(stored,name)
     passed()
     # Appearance: Home cycles Split, Full and Carousel, saved; Theme's preset is Split, saved only when it changes.

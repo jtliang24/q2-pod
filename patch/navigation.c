@@ -6310,8 +6310,8 @@ static int setting_click(void *ctx, void *event) {
     const char *key = option_key(T, i);
     /* Rockbox, Favorites, Shuffle, Rated Albums, Playlists, Artists, Albums, Games, Podcasts,
      * Audiobooks, Groovebox (skipped unless the card has it; Rockbox is always offered), None */
-#if M1PLUS /* Favorites, Shuffle, Rated Albums, Artists, Albums: the rest aren't the M1's (shortcut()) */
-    static const int shortcut_next[] = { 3, 2, 3, 5, 1, 4, 3, 3, 3, 3, 3, 3 }; /* as 1.6.4: Rated Albums wraps to Artists */
+#if M1PLUS /* upstream's less Rockbox, Games and Groovebox (shortcut()): None wraps to Favorites */
+    static const int shortcut_next[] = { 3, 2, 8, 5, 7, 4, 8, 1, 9, SHORTCUT_NONE, SHORTCUT_NONE, 3 };
 #else
     static const int shortcut_next[] = {
         3, 2, 6, 5, 7, 4, 8, 1, 9, SHORTCUT_GROOVEBOX, SHORTCUT_NONE, 0

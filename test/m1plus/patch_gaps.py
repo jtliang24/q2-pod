@@ -205,15 +205,4 @@ GAPS = {
     '6c69217e89': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16179 set_value(m,SITES[0x535540],60); set_value(m,SITES[0x535678],6)
     '322031bced': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16179 set_value(m,SITES[0x535540],60); set_value(m,SITES[0x535678],6)
     '896843fb81': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16188 for lra,lalbum in ((0,32),(1,52)):
-    # 1.6.7's new Shortcuts: the M1's are Favorites, Shuffle, Rated Albums, Artists and Albums (shortcut())
-    'ddca64781d': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:10060 assert d.text(d.call(address=payload_syms[ipod_home_shortcut],args=(0,0,0,0),g
-    '700de58828': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:12517 assert [(d.text(c[1]),c[2]) for c in d.calls if c[0]==navigator_to_with_context
-    '4a2be76ac0': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:12156 assert m.text(m.call(address=payload_syms[ipod_home_shortcut],args=(0,0,0,0),g
-    'eb604de254': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:12157 m.calls=[]; assert m.call(address=payload_syms[home_shortcut_open],args=(0,m.e
-    'b36537fa89': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:12158 assert [m.text(c[1]) for c in m.calls if c[0]==navigator_to]==[folder_page]
-    '68add6ecdb': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:12160 assert m.text(syms[g_folder_path])==/mnt/mmc/Podcasts and m.u.mem_read(syms[
-    'c2403b1456': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:12162 assert m.text(m.call(address=payload_syms[ipod_home_shortcut],args=(0,0,0,0),g
-    'eb604de254.2': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:12163 m.calls=[]; assert m.call(address=payload_syms[home_shortcut_open],args=(0,m.e
-    'dd982fb5ef': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:12164 assert not [c for c in m.calls if c[0]==navigator_to] and m.toasts[-1][3]==No
-    '27d4e91422.3': 'Playlists, Podcasts and Audiobooks as Shortcuts (1.6.7; unported)',  # patch.py:15022 assert m.call(address=HOOKS['folder_page_init'][0],args=(win,0,0,0),gap=0)==0 [dependent]
 }

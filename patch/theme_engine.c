@@ -258,10 +258,10 @@ int np_layout(void) { return setting(SETTING_NPCENTRED) ? NP_CENTRED : theme()->
  * (shortcut_target). */
 int shortcut(void) {
     accent();
-#if M1PLUS /* Rockbox, Games, Playlists, Podcasts and Audiobooks aren't the M1's (ipod-ui 4.8; 1.6.7's three new
-            * shortcuts are unported): any of them stored, or no key, is Favorites, the stored value kept until
-            * the row is changed */
-    return st.shortcut >= 1 && st.shortcut <= 5 ? st.shortcut : 3;
+#if M1PLUS /* Rockbox, Games and Groovebox aren't the M1's (ipod-ui 4.8): any of them stored, or no key, is
+            * Favorites, the stored value kept until the row is changed */
+    int s = st.shortcut;
+    return s > 0 && s < SETTING_N_SHORTCUT && s != 6 && s != SHORTCUT_GROOVEBOX ? s : 3;
 #endif
     return st.shortcut < SETTING_N_SHORTCUT ? st.shortcut : rockbox_available() ? 0 : 3;
 }
@@ -270,6 +270,9 @@ int shortcut(void) {
  * cards too); a card left out would need re-adding with the setting. */
 static int shortcut_target(void) {
     int s = shortcut();
+#if M1PLUS /* no Rockbox (shortcut()): Favorites */
+    return s == SHORTCUT_NONE ? 3 : s;
+#endif
     return s == SHORTCUT_NONE ? (rockbox_available() ? 0 : 3) : s;
 }
 int ipod_home(void) {
