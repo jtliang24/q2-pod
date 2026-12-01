@@ -656,7 +656,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                       [r[2:] for r in confirm['prompt_rows']]):
         assert word_at(a) == int(w, 16), why
     raw_styles = 'release/assets/default/raw/styles/'
-    assert set(manifest['changed_assets']) == {TAG_C, *WEB, *CGIS} | {'release/assets/default/raw/ui/' + p for p in m1plus_ipod.REWRITES} | {
+    assert set(manifest['changed_assets']) == {TAG_C, FONT, *WEB, *CGIS} | {'release/assets/default/raw/ui/' + p for p in m1plus_ipod.REWRITES} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
     # Wi-Fi transfer: the Q2's page with the M1's title, and q2cgi over all five stock CGIs, which V2.1 ships as V1.36's.
@@ -670,6 +670,17 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == q2cgi and old != q2cgi, path
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(q2cgi))
+    # Vietnamese's letters: V2.1's default.ttf, which lacks them as V1.36's does, gains each as a composite of its own
+    # base letter and marks (font_letters); its quotes and hearts stay V2.1's (no font_quotes).
+    from build import font_letters, STOCK_LETTERS
+    from fontTools.ttLib import TTFont
+    old, new = read('stock.squashfs', FONT), read('rootfs.squashfs', FONT)
+    assert new == font_letters(old) and manifest['changed_assets'][FONT] == dict(original_sha256=sha(old), sha256=sha(new))
+    old_map, new_font = TTFont(io.BytesIO(old)).getBestCmap(), TTFont(io.BytesIO(new))
+    new_map = new_font.getBestCmap()
+    letters = [u for lo, hi in STOCK_LETTERS for u in range(lo, hi + 1)]
+    assert not any(u in old_map for u in letters) and all(new_font['glyf'][new_map[u]].isComposite() for u in letters)
+    assert set(range(0x1ea0, 0x1efa)) <= set(letters) and {u: new_map[u] for u in old_map} == old_map
     # The config a reset copies: Enlarged Album Art off, as the Q2's default_config makes it. V2.1's own already says 0,
     # so it ships as stock's.
     config = read('rootfs.squashfs', DEFAULT_CONFIG)
@@ -1403,7 +1414,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
     added |= {xx+f'home_card_{row}{s}.png' for row in m1ipod.HOME_ROWS for s in ('', '_down')}
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
-    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, *WEB, *CGIS} | {
+    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, FONT, *WEB, *CGIS} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]}
     logo = xx+'logo.jpg'

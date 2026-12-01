@@ -10,8 +10,8 @@ from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
-                   STOCK_EQ, OBSOLETE, TAG_C, WEB, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
-                   patch_web, run, segments, sha, source_sha256, symbols)
+                   STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
+                   font_letters, patch_web, run, segments, sha, source_sha256, symbols)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
@@ -622,9 +622,7 @@ M1PLUS_PORTS = {
 #   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
 #     data's end (0xa10fc8) and the payload's segment is its last, so the room above stays the M1's own.
 # 1.8.8's (PNG_GUARDS, BT_GRACE and toolsWriteConfig are ported; BOOT_HOOK's print-fatal-signals comes with BOOT_HOOK):
-#   font_letters and FACE_RANGES: Vietnamese's letters built into stock's font and kept in the bundled faces. The M1
-#     leaves V2.1's own default.ttf as it is (font_quotes isn't taken either), and V2.1's lacks those letters as
-#     V1.36's does, but font_letters' mark offsets are tuned on V1.36's font; the M1 has no bold face (BOLD_RANGES);
+#   FACE_RANGES: Vietnamese's letters kept in the bundled faces; the M1 has no bold face (BOLD_RANGES);
 #   default_config's final newline: V2.1's config.ini already ends with one;
 #   art.py's DARK_STATE (Classic's dark bar's play state, dropped): Classic is unported.
 # 1.8.9's (rotate_bgra8888_image and SCAN_CENTRE are q2only above; BOOT_HOOK's Bluetooth cleanup after Rockbox comes
@@ -1971,7 +1969,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         removed.append(line.group().split()[:6])
         p = p[:line.start()]+p[line.end():]
     changed_assets = {}
-    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'),
+    # V2.1's default.ttf gains Vietnamese's letters as the Q2's does (font_letters): its combining marks and the bases'
+    # boxes are V1.36's, give or take a unit, so the marks' offsets hold. Its quotes and hearts stay V2.1's.
+    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (FONT, font_letters, 'default.ttf'),
                   *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:
         original = cat(path)
