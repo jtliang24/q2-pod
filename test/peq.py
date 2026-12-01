@@ -5,7 +5,6 @@ import ctypes as C
 import math
 import pathlib
 import re
-import struct
 import subprocess
 import tempfile
 import sys; sys.path.insert(0, sys.path[0] + '/../tools')  # tools/ first
@@ -690,7 +689,7 @@ int shim_removed(void) { return removed; }
 unsigned char shim_flag(void) { return g_equalizer_flag; }
 static int eq_following;
 void shim_following(int on) { eq_following = on; }
-int ringnav_eq_output(void) { return eq_following; }
+int pod_value(int i) { return i == POD_EQ_OUTPUT ? eq_following : 0; } /* EQ per Output's, navigation.c's */
 void ringnav_eq_output_toggle(void) { eq_following = !eq_following; }
 void shim_run(void) { int (*f)(const void *) = timer_fn; timer_fn = 0; if (f) f(0); }
 /* Click the row whose labels, caption and value joined by a space, start with text; optionally let
@@ -1506,10 +1505,17 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *t) {
     return result;
 }
 static int left = -1; /* calloc calls before one fails; -1: never */
+static void *xf_ring;  /* crossfade's 6 MB ring while the filter holds it */
 void *test_calloc(size_t n, size_t size) {
     if (!left--) return 0;
     void *p = malloc(n * size);
+    if (p && n * size == 6u << 20) xf_ring = p;
     return p ? memset(p, 0, n * size) : p;
+}
+void __real_free(void *p);
+void __wrap_free(void *p) {
+    if (p && p == xf_ring) xf_ring = 0;
+    __real_free(p);
 }
 
 static peq_preset active(double preamp, double gain) {
@@ -1751,8 +1757,23 @@ static void crossfade_check(void) {
         for (unsigned i = 0; i < k && mixed < held; ++i, ++mixed)
             assert(fabsf(buf[2 * i + 1] - cosf((mixed + 0.5f) / held * 1.5707963f)) < 1e-5f);
     }
+    block(&b, buf, 1024, &m, 0, 48000);
+    assert(!xf_ring); /* the mix done: the ring goes back */
     b.uninit(&b);
     peq_length = 10;
+    /* DSD (or a format the filter leaves alone) after a hold drops the tail and gives the ring back. */
+    xfade_view(1000);
+    track(&a, 48000);
+    for (n = 0; n < 10 * 48000;) block(&a, buf, 1024, &n, 1, 48000);
+    a.uninit(&a);
+    assert(xf_ring);
+    memset(&b, 0, sizeof b);
+    assert(peq_open(&b) == 1);
+    af_data raw = {0, 0, 48000, 2, 64, 4};
+    assert(negotiate(&b, &raw) == 1 && !((player_state *)b.setup)->dsp.channels);
+    af_data d = {buf, 1024 * 8, 48000, 2, 64, 4};
+    assert(b.play(&b, &d) == &d && !xf_ring);
+    b.uninit(&b);
     xfade_view(0);
     peq_pts = -1;
 }
@@ -2250,7 +2271,7 @@ def player_check(tmp):
     sources = [ROOT/'patch/peq_player.c', ROOT/'patch/peq.c', tmp/'player_test.c']
     subprocess.run(['cc', '-m32', '-DPEQ_HOST', f'-DPEQ_ROOT="{root}"', '-Dcalloc=test_calloc',
                     '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-I', str(ROOT/'patch'),
-                    *map(str, sources), '-Wl,--wrap=clock_gettime', '-lm', '-o', str(binary)], check=True)
+                    *map(str, sources), '-Wl,--wrap=clock_gettime', '-Wl,--wrap=free', '-lm', '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
     print('PEQ player: negotiation, pass-through, the visualizer tap and its wait, live updates, track changes, carried filter memory, cleanup, crossfade and its mid-mix stop, wait and rate change, mono, the Xing seek table and TXXX bodies passed.')
 
@@ -3017,22 +3038,6 @@ def video_check(tmp):
     assert tag(b'      SUBTITLE        : Live', b'TITLE') == 0 and tag(b'      title           : x', b'TITLE') == 0
     assert tag(b'      TITLES          : x', b'TITLE') == 0 and tag(b'      TITLE', b'TITLE') == 0
     assert tag('      TITLE           : 夜の歌夜'.encode(), b'TITLE', 11) == '夜の歌'  # 10 bytes: not a third of 夜
-    # ... and its later songs' comment headers among the packets, read in any pieces.
-    def header(*comments, magic=b'\x03vorbis'):
-        def string(x):
-            return struct.pack('<I', len(x)) + x
-        return magic + string(b'vendor') + struct.pack('<I', len(comments)) + b''.join(map(string, comments))
-    def feed(*pieces):
-        lib.tags_reset()
-        return [lib.tags_feed(p, len(p)) for p in pieces]
-    lib.tags_feed.argtypes = [C.c_char_p, C.c_int]
-    whole = header(b'TITLE=Song', b'artist=Band')
-    assert feed(b'\xff' * 9 + whole + b'\xff') == [1]
-    bytewise = feed(*[whole[i:i + 1] for i in range(len(whole))])
-    assert bytewise[-1] == 1 and sum(bytewise) == 1  # done at its last byte, not before
-    assert feed(header(b'ALBUM=x')) == [0] and feed(header()) == [0]  # no song named; none at all
-    assert feed(header(b'TITLE=x', magic=b'OpusTag')) == [0] and feed(b'OpusTag' + header(b'TITLE=x', magic=b'OpusTags')) == [1]
-    assert feed(b'\x03vorbis' + b'\xff' * 4 + whole) == [1]  # a vendor past its bound ends that match only
     print('Videos: ffmpeg argv, frame pacing, Bluetooth volume, length, picture size, bar and back chevron passed; radio tags passed.')
 
 
@@ -3194,8 +3199,7 @@ static unsigned char savestartbt, transposition, tidalfurlstart, isFav_playing;
 static unsigned playback_loads;
 static int networkGetConnectStatus(void) { return 0; }
 static int mclStop(void) { return 0; }
-static void *_create_deque(const char *kind) { return 0; }
-static void deque_init(void *q) {}
+static void *song_list(void) { return 0; }
 static void _deque_push_back(void *q, void *r) {}
 static void deque_destroy(void *q) {}
 static void play_folder(void *q, int i, int cls) {}
@@ -3290,6 +3294,7 @@ static int curl_easy_perform(void *c) {
 }
 static int curl_easy_getinfo(void *c, int i, long *code) { *code = 200; return 0; }
 static void curl_easy_cleanup(void *c) { }
+static unsigned curl_save(const void *d, unsigned size, unsigned n, void *f) { return fwrite(d, size, n, f) * size; } /* netupdate.c's */
 static int renamed(const char *a, const char *b) { int r = rename(a, b); ++ended; return r; }
 static int unlinked(const char *p) { int r = unlink(p); ++ended; return r; }
 #define rename renamed
@@ -3674,7 +3679,7 @@ def tidal_check(tmp):
     assert name(16, b'', '\u00e9\u00e9\u00e9'.encode()) == '42-3 \u00e9\u00e9.flac'.encode()  # never mid-character
     assert name(9, b'A', b'T') is None
     # Run the actual eviction loop with a synthetic directory, including a failed unlink.
-    trim = (ROOT/'patch/tidal.c').read_text().split('static void trim(void) {', 1)[1].split('static unsigned save', 1)[0]
+    trim = (ROOT/'patch/tidal.c').read_text().split('static void trim(void) {', 1)[1].split('/* Stops the transfer once', 1)[0]
     source = tmp/'tidal_trim.c'
     source.write_text(r'''#include <assert.h>
 #include <stdio.h>

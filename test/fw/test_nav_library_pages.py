@@ -12,7 +12,7 @@ import struct
 import pytest
 
 import host
-from conftest import FNV_PRIME, O, Deques, Files, claim, favdir_card, fnv1a, high_halves, in_fork, libc, ui_name
+from conftest import FNV_PRIME, O, Deques, Files, favdir_card, fnv1a, high_halves, in_fork, libc, ui_name, stock_stub
 from conftest import Rows as HeldRows  # Rows here is Folder view's list
 from test_coverflow import SONGTABLE
 from test_navigation import Sa  # test_navigation.py keeps the mirror
@@ -261,31 +261,6 @@ class Config:
         self.values[C.string_at(key)] = C.string_at(value)
         self.written.append(C.string_at(value))
         return 0
-
-
-@pytest.fixture(scope='module')
-def scratch(library):
-    """scratch_t's field offsets as this build lays it out: its pointers move them."""
-    return host.offsets(library.parent/'navigation.o', 'scratch_t')
-
-
-@pytest.fixture
-def st(fw, scratch):
-    """navigation.c's state by field: st('rt_page', C.c_void_p).value."""
-    base = C.addressof(fw.var('st', C.c_char))
-    return lambda name, ctype=C.c_int: ctype.from_address(base + scratch[name])
-
-
-@pytest.fixture(scope='module')
-def lists_fields(library):
-    """library_lists.c's own state, ll: its field offsets as this build lays it out."""
-    return host.offsets(library.parent/'library_lists.o', 'll')
-
-
-@pytest.fixture
-def lists(fw, lists_fields):
-    base = C.addressof(fw.var('library_lists__ll', C.c_char))
-    return lambda name, ctype=C.c_int: ctype.from_address(base + lists_fields[name])
 
 
 # Song records. The Q2's hold 4-byte pointers 4 bytes apart (REC_NAME, REC_PATH, REC_TITLE, REC_ALBUM, REC_ARTIST),
@@ -1396,14 +1371,6 @@ def test_another_window_s_end_leaves_the_heart(fw, ui, song, mcl, st):
     assert st('rate_win', C.c_void_p).value == heart.win and ui.pending('rate_tick')
 
 
-def stock_stub(address, result, log):
-    """x86-64 at a fixed stock address: its first three arguments logged, result returned. Only ever in a fork."""
-    claim(address)
-    code = (b'\x48\xb8' + struct.pack('<Q', C.addressof(log)) + bytes.fromhex('488938 48897008 48895010') +
-            b'\xb8' + struct.pack('<I', result) + b'\xc3')
-    C.memmove(address, code, len(code))
-
-
 @in_fork
 def test_five_hearts_are_a_my_fav_through_the_heart_s_own_click(fw, ui, song, mcl):
     heart = Heart(fw, ui, song, mcl, kept=4)
@@ -1532,23 +1499,23 @@ def test_a_rating_that_cannot_be_written_says_so(fw, ui, song, mcl):
 QM_ALBUM, CLASS_ARTIST_ALBUMS = 2, O['CLASS_ARTIST_ALBUMS']
 
 
-def album_menu(fw, ui, song, st, album_id=0xa1b0):
+def album_menu(fw, ui, song, st, qm, album_id=0xa1b0):
     """The queue menu on row 1 of an artist's albums tab, that row's album_id album_id."""
     rows = [song(b'/m/x.flac', album=b'X'), song(b'/m/y.flac', album=b'Y')]
     fw.var('fw_ctx_p_deque_showlist', C.c_uint).value = ui.deques.new(rows)
     ids = (C.c_uint * 2)(0x77, album_id)
-    st('qm_kind').value, st('qm_cls', C.c_uint).value = QM_ALBUM, CLASS_ARTIST_ALBUMS
+    qm('qm_kind').value, qm('qm_cls', C.c_uint).value = QM_ALBUM, CLASS_ARTIST_ALBUMS
     st('qm_rows', C.c_uint).value, st('qm_idx', C.c_uint).value = 2, 1
-    st('qm_hash', C.c_uint).value = fw.fn('navigation__rec_hash', C.c_uint, C.c_void_p)(rows[1])
-    st('qm_browse', C.c_uint).value = fw.fn('navigation__browse_hash', C.c_uint)()
+    qm('qm_hash', C.c_uint).value = fw.fn('rec_hash', C.c_uint, C.c_void_p)(rows[1])
+    qm('qm_browse', C.c_uint).value = fw.fn('queue_menu__browse_hash', C.c_uint)()
     st('art_ids', C.c_void_p).value, st('art_n', C.c_uint).value = C.addressof(ids), 2
     win = ui.new('window_create', 0, 0, 0, 0, 0)
     return win, ids  # the caller holds ids while st.art_ids points into it
 
 
-def test_an_album_s_rating_is_kept_apart_from_its_songs(fw, ui, song, st):
+def test_an_album_s_rating_is_kept_apart_from_its_songs(fw, ui, song, st, qm):
     files = Files(fw)
-    win, ids = album_menu(fw, ui, song, st)
+    win, ids = album_menu(fw, ui, song, st, qm)
     show = fw.fn('rate_show', C.c_int, C.c_void_p, C.c_int, C.c_uint)
     assert show(win, 4, 0xa1b0) == 1 and show(win, 2, 0xa1b0) == 0  # one picker at a time
     key = fw.fn('rate_key', C.c_int, C.c_void_p, C.c_uint)
@@ -1559,18 +1526,18 @@ def test_an_album_s_rating_is_kept_apart_from_its_songs(fw, ui, song, st):
     assert ALBUM_RATINGS in files.files
 
 
-def test_an_album_no_longer_under_the_picker_is_not_rated(fw, ui, song, st):
+def test_an_album_no_longer_under_the_picker_is_not_rated(fw, ui, song, st, qm):
     files = Files(fw)
-    win, ids = album_menu(fw, ui, song, st)
+    win, ids = album_menu(fw, ui, song, st, qm)
     fw.fn('rate_show', C.c_int, C.c_void_p, C.c_int, C.c_uint)(win, 4, 0xa1b0)
     ui.new('window_create', 0, 0, 0, 0, 0)  # another page over it
     fw.fn('rate_key', C.c_int, C.c_void_p, C.c_uint)(win, KEY_CENTER)
     assert ui.toasts == ['Album changed'] and not files.files
 
 
-def test_an_album_whose_row_changed_is_not_rated(fw, ui, song, st):
+def test_an_album_whose_row_changed_is_not_rated(fw, ui, song, st, qm):
     files = Files(fw)
-    win, ids = album_menu(fw, ui, song, st, album_id=0xb2c0)  # the row now holds another album
+    win, ids = album_menu(fw, ui, song, st, qm, album_id=0xb2c0)  # the row now holds another album
     fw.fn('rate_show', C.c_int, C.c_void_p, C.c_int, C.c_uint)(win, 4, 0xa1b0)
     fw.fn('rate_key', C.c_int, C.c_void_p, C.c_uint)(win, KEY_CENTER)
     assert ui.toasts == ['Album changed'] and not files.files
@@ -1621,7 +1588,7 @@ class Book:
         fw.mock('mclGetPlayStatus', lambda *_: self.state)
 
     def open(self):
-        self.fw.fn('navigation__chapters_open', None, C.c_void_p)(self.track)
+        self.fw.fn('chapters_open', None, C.c_void_p)(self.track)
         return self.ui.top() if self.ui.windows else None
 
     def selected(self, page):
@@ -2575,6 +2542,43 @@ def test_a_decade_lists_its_albums_by_year(fw, ui):
     assert 'having release_year between 1990 and 1999' in db.asked[-1]
 
 
+def era_library():
+    """A real songtable: a name two artists share across decades, one album dated in two (also spelled in two cases), one
+    dated in the 1990s and 2000s in two cases (only a NOCASE filter keeps it out of the 1990s), a full date and an undated
+    album."""
+    lib = sqlite3.connect(':memory:')
+    lib.execute(SONGTABLE)
+    lib.executemany('insert into songtable(id, fileurl, album, songer, albumsonger, year, track, cd_num) values (?, ?, ?, ?, ?, ?, ?, ?)', [
+        (1, '/m/queen/1.flac', 'Hits', 'Queen', 'Queen', 1981, 1, 1), (2, '/m/abba/1.flac', 'HITS', 'ABBA', 'ABBA', 1992, 1, 1),
+        (3, '/m/mixed/1.flac', 'Mixed', 'Band', 'Band', 1989, 1, 1), (4, '/m/mixed/2.flac', 'Mixed', 'Band', 'Band', 1991, 2, 1),
+        (5, '/m/new/1.flac', 'New', 'Band', '', 20220510, 1, 1), (6, '/m/dated/1.flac', 'Dated', 'Band', '', 19950510, 1, 1),
+        (7, '/m/none/1.flac', 'Undated', 'Band', '', None, 1, 1), (8, '/m/old/1.flac', 'Old', 'Band', '', 1975, 1, 1),
+        (9, '/m/wall/1.flac', 'The Wall', 'Floyd', 'Floyd', 1989, 1, 1), (10, '/m/wall/2.flac', 'THE WALL', 'Floyd', 'Floyd', 1991, 2, 1),
+        (11, '/m/late/1.flac', 'Late', 'Band', 'Band', 1995, 1, 1), (12, '/m/late/2.flac', 'LATE', 'Band', 'Band', 2003, 2, 1)])
+    return lib
+
+
+def every_song(sent):
+    """The query with the decade's names filter taken out: it groups every song."""
+    return re.sub(r' and album collate nocase in \(select album from songtable where .*? between 1990 and 1999\)', '', sent)
+
+
+def test_a_decade_query_groups_only_the_names_dated_in_it(fw, ui):
+    """The decade's query groups the songs of the names with a song dated in it, and gives the rows that grouping every
+    song gives: a name two artists share across decades, one album dated in two (also spelled in two cases), a full date and an
+    undated album, with and without songtable_album."""
+    db, _ = era_decade(fw, ui)
+    sent = db.asked[-1]
+    every = every_song(sent)
+    assert every != sent
+    lib = era_library()
+    rows = lib.execute(sent).fetchall()
+    assert rows == lib.execute(every).fetchall()
+    assert [(album, year) for album, _, year, _ in rows] == [('Mixed', 1991), ('The Wall', 1991), ('HITS', 1992), ('Dated', 1995)]
+    lib.execute('create index songtable_album on songtable(album collate nocase)')  # as a library has after any scan
+    assert lib.execute(sent).fetchall() == rows
+
+
 def test_a_decade_s_albums_stop_at_its_count(fw, ui):
     EraDb(fw, decades=[(b'1990', b'1')], albums=ERA_ALBUMS)  # the albums query found more since
     call(fw, 'era_menu')
@@ -2610,17 +2614,19 @@ def test_a_failing_decade_query_says_era_unavailable(fw, ui):
 def test_a_failing_song_query_says_era_unavailable(fw, ui, row):
     db, page = era_decade(fw, ui)
     run = db.run
-    fw.mock('sqlite3_exec', lambda d, sql, *a: 1 if b'select distinct s.id' in C.string_at(sql) else run(d, sql, *a))
+    fw.mock('sqlite3_exec', lambda d, sql, *a: 1 if b'id in (select s.id' in C.string_at(sql) else run(d, sql, *a))
     fw.mock('getMusicByAlbum', lambda *_: -1)  # stock's count when its query fails (toolsQueryDbTable: no database, or sqlite3_exec fails)
     ui.click(page, row)
     assert ui.toasts == ['Era unavailable'] and not ui.played
 
 
-# Shuffle's key query worked but loading the library failed: still 'Era unavailable', not 'Storage unavailable'
-def test_shuffle_with_the_library_failing_says_era_unavailable(fw, ui, mcl):
-    fw.mock('getAllMusic', lambda *_: -1)
+# Shuffle's query gave a song and then failed: still 'Era unavailable', not that one song shuffled
+def test_shuffle_with_its_query_failing_after_a_row_says_era_unavailable(fw, ui, song, mcl):
+    Library(fw, ui, [song(b'/m/1.flac', id_=1)])
     db, page = era_decade(fw, ui)
-    db.albums = [(b'9',)]
+    run = db.run
+    fw.mock('sqlite3_exec', lambda d, sql, *a: run(d, sql, *a) or 1 if b'id in (select s.id' in C.string_at(sql) else run(d, sql, *a))
+    db.albums = [(b'1',)]
     ui.click(page, 1)
     assert ui.toasts == ['Era unavailable'] and not ui.played
 
@@ -2688,10 +2694,29 @@ def test_shuffle_plays_the_decade_s_songs_shuffled(fw, ui, song, mcl):
     library = Library(fw, ui, songs)
     fw.mock('fw_access', lambda *_: 0)
     db, page = era_decade(fw, ui)
-    db.albums = [(b'9',), (b'1',)]  # the decade's song ids
+    db.albums = [(b'2',), (b'3',)]  # the decade's rows, which stock's select * fill makes records of
     ui.click(page, 1)
     (queue, at, cls), = ui.played
-    assert queue == songs[1:] and cls == LIBRARY and library.asked == [3]
+    assert queue == songs[1:] and cls == LIBRARY and library.asked == []  # the library itself is never read
+
+
+def test_shuffle_s_query_groups_only_the_names_dated_in_the_decade(fw, ui):
+    """Shuffle's song query narrows its grouping as the decade's page does, finds the songs grouping every song finds,
+    and keeps to the Library's music, its scope token expanded, in both its grouping and its rows: an audiobook and an
+    .m4b of a decade's album stay out, and an audiobook dated later leaves its album in the decade."""
+    db, page = era_decade(fw, ui)
+    ui.click(page, 1)
+    sent = db.asked[-1]
+    every = every_song(sent)
+    assert every != sent and sent.startswith('select * from songtable where ') and '/*q2-library-scope*/' not in sent
+    lib = era_library()
+    lib.executemany('insert into songtable(id, fileurl, album, songer, albumsonger, year, track, cd_num) values (?, ?, ?, ?, ?, ?, ?, ?)', [
+        (13, '/mnt/mmc/audiobooks/wall/3.mp3', 'The Wall', 'Floyd', 'Floyd', 1991, 3, 1), (14, '/m/wall/4.m4b', 'the wall', 'Floyd', 'Floyd', 1990, 4, 1),
+        (15, '/m/x/1.flac', 'X', 'Y', 'Y', 1995, 1, 1), (16, '/mnt/mmc/audiobooks/x/2.mp3', 'X', 'Y', 'Y', 2005, 2, 1)])
+    ids = lambda sql: sorted(lib.execute(f'select id from ({sql})').fetchall())
+    assert ids(sent) == ids(every) == [(2,), (3,), (4,), (6,), (9,), (10,), (15,)]
+    lib.execute('create index songtable_album on songtable(album collate nocase)')
+    assert ids(sent) == [(2,), (3,), (4,), (6,), (9,), (10,), (15,)]
 
 
 def test_an_album_row_that_is_gone_says_so(fw, ui, song):
@@ -2878,7 +2903,7 @@ def book_place(fw, song, files, path=b'/mnt/mmc/Audiobooks/b.flac'):
     folder = song(b'/mnt/mmc/Audiobooks/x', kind=4)
     listing = deques.new([folder, tracks[0], other, tracks[1], tracks[2]])
     at, off = C.c_int(-1), C.c_int(-1)
-    place = fw.fn('navigation__book_place', C.c_void_p, C.c_void_p, C.c_void_p, C.POINTER(C.c_int), C.POINTER(C.c_int))
+    place = fw.fn('book_place', C.c_void_p, C.c_void_p, C.c_void_p, C.POINTER(C.c_int), C.POINTER(C.c_int))
     best = place(listing, tracks[1], C.byref(at), C.byref(off))
     return (field(best, 'title') if best else None), at.value, off.value
 
@@ -2933,17 +2958,17 @@ def test_shuffle_songs_starts_anywhere_but_the_song_holding_its_place(fw, ui, so
 QM_SONG_, QM_FOLDER_, QM_COVERALBUM_, QM_PLAYLIST_ = 1, 4, 6, 8
 
 
-def collect(fw, ui, st, kind, r, cls=0):
-    st('qm_kind').value, st('qm_cls', C.c_uint).value = kind, cls
+def collect(fw, ui, qm, kind, r, cls=0):
+    qm('qm_kind').value, qm('qm_cls', C.c_uint).value = kind, cls
     return [field(t, 'path') for t in ui.deques[fw.fn('qm_collect', C.c_long, C.c_void_p)(r)]]
 
 
-def test_a_song_row_s_tracks_are_the_song_but_a_video(fw, ui, song, st):
-    assert collect(fw, ui, st, QM_SONG_, song(b'/m/a.flac')) == [b'/m/a.flac']
-    assert collect(fw, ui, st, QM_SONG_, song(b'/m/clip.mp4')) == []
+def test_a_song_row_s_tracks_are_the_song_but_a_video(fw, ui, song, qm):
+    assert collect(fw, ui, qm, QM_SONG_, song(b'/m/a.flac')) == [b'/m/a.flac']
+    assert collect(fw, ui, qm, QM_SONG_, song(b'/m/clip.mp4')) == []
 
 
-def test_a_folder_row_s_tracks_take_in_its_subfolders(fw, ui, song, st):
+def test_a_folder_row_s_tracks_take_in_its_subfolders(fw, ui, song, qm):
     tree = {b'/mnt/mmc/Music/Album': [song(b'/mnt/mmc/Music/Album/1.flac'), song(name=b'CD2', kind=4),
                                      song(name=b'.hidden', kind=4), song(b'/mnt/mmc/Music/Album/v.mp4')],
             b'/mnt/mmc/Music/Album/CD2': [song(b'/mnt/mmc/Music/Album/CD2/2.flac')],
@@ -2951,11 +2976,11 @@ def test_a_folder_row_s_tracks_take_in_its_subfolders(fw, ui, song, st):
     fw.mock('toolsLoadDirectory', lambda path, *_: ui.deques[fw.var('fw_ctx_tools_pdeq_directory', C.c_uint).value]
             .extend(tree.get(C.string_at(path), [])) or 0)
     fw.var('fw_ctx_g_folder_path', C.c_char * 1024).value = b'/mnt/mmc/Music'
-    assert collect(fw, ui, st, QM_FOLDER_, song(name=b'Album', kind=4)) == [b'/mnt/mmc/Music/Album/1.flac',
+    assert collect(fw, ui, qm, QM_FOLDER_, song(name=b'Album', kind=4)) == [b'/mnt/mmc/Music/Album/1.flac',
                                                                               b'/mnt/mmc/Music/Album/CD2/2.flac']
 
 
-def test_a_playlist_row_s_tracks_leave_out_spoken_ones(fw, ui, song, st):
+def test_a_playlist_row_s_tracks_leave_out_spoken_ones(fw, ui, song, qm):
     rows = [song(b'/mnt/mmc/Music/a.flac'), song(b'/mnt/mmc/Podcasts/ep.mp3'), song(b'/mnt/mmc/Music/x', kind=4),
             song(b'/mnt/mmc/Music/b.flac')]
     asked = []
@@ -2963,38 +2988,38 @@ def test_a_playlist_row_s_tracks_leave_out_spoken_ones(fw, ui, song, st):
             .extend(rows) or 0)
     fw.mock('tk_str_start_with', lambda s, prefix, *_: C.string_at(s).startswith(C.string_at(prefix)))
     playlist = song(kind=4, disc=7)  # a playlist row: its cd_num
-    assert collect(fw, ui, st, QM_PLAYLIST_, playlist) == [b'/mnt/mmc/Music/a.flac', b'/mnt/mmc/Music/b.flac'] and asked == [7]
+    assert collect(fw, ui, qm, QM_PLAYLIST_, playlist) == [b'/mnt/mmc/Music/a.flac', b'/mnt/mmc/Music/b.flac'] and asked == [7]
 
 
-def album_songs(fw, ui, song, st):
+def album_songs(fw, ui, song, qm):
     """A row whose tracks are two songs in a card app's favdir (a playlist row's, the simplest to give): its files."""
     rows = [song(b'/mnt/mmc/Jellyfin/A/1.flac'), song(b'/mnt/mmc/Jellyfin/A/2.flac')]
     fw.mock('getMusicByPlayList', lambda n, *_: ui.deques[fw.var('fw_ctx_tools_pdeq_directory', C.c_uint).value]
             .extend(rows) or 0)
     files = Files(fw)
     favdir_card(fw, files.files)
-    st('qm_kind').value = QM_PLAYLIST_
+    qm('qm_kind').value = QM_PLAYLIST_
     return files
 
 
-def test_an_album_s_favourite_is_told_for_each_of_its_songs(fw, ui, song, st):
-    files = album_songs(fw, ui, song, st)
+def test_an_album_s_favourite_is_told_for_each_of_its_songs(fw, ui, song, qm):
+    files = album_songs(fw, ui, song, qm)
     fw.fn('rate_album_favs', None, C.c_void_p, C.c_int)(song(kind=4, disc=7), 1)
     assert files.files['/mnt/mmc/.jf/fav.log'] == b''.join(b'\npath\t1\t/mnt/mmc/Jellyfin/A/%d.flac\n' % i
                                                          for i in (1, 2))
 
 
-def test_an_album_s_unfavourite_is_told_only_for_songs_that_were_favourites(fw, ui, song, st):
+def test_an_album_s_unfavourite_is_told_only_for_songs_that_were_favourites(fw, ui, song, qm):
     """A song liked on the app's server and never hearted here isn't the Q2's to unlike."""
-    files = album_songs(fw, ui, song, st)
+    files = album_songs(fw, ui, song, qm)
     fw.mock('checkFavExist', lambda r, *_: field(r, 'path').endswith(b'/2.flac'))
     fw.fn('rate_album_favs', None, C.c_void_p, C.c_int)(song(kind=4, disc=7), 0)
     assert files.files['/mnt/mmc/.jf/fav.log'] == b'\npath\t0\t/mnt/mmc/Jellyfin/A/2.flac\n'
     assert len(fw.calls('deleteMusicFromFav')) == 2  # My Fav is cleared of both as before
 
 
-def test_an_album_s_favourite_stops_telling_at_the_first_refusal(fw, ui, song, st):
-    files = album_songs(fw, ui, song, st)
+def test_an_album_s_favourite_stops_telling_at_the_first_refusal(fw, ui, song, qm):
+    files = album_songs(fw, ui, song, qm)
     tried = []
     fw.mock('fw_fopen', lambda path, mode, *_: tried.append(C.string_at(path)) or 0 if C.string_at(path).endswith(b'fav.log')
             else files.fopen(path, mode))
@@ -3002,24 +3027,24 @@ def test_an_album_s_favourite_stops_telling_at_the_first_refusal(fw, ui, song, s
     assert tried == [b'/mnt/mmc/.jf/fav.log'] and ui.toasts == ['Favourite not sent to the app']
 
 
-def test_a_cover_s_tracks_are_its_album_in_order(fw, ui, song, st):
+def test_a_cover_s_tracks_are_its_album_in_order(fw, ui, song, qm):
     albums = Albums(fw, ui, song)
-    assert collect(fw, ui, st, QM_COVERALBUM_, albums.songs[b'Blue'][0]) == [b'/m/blue/1.flac', b'/m/blue/x.flac']
+    assert collect(fw, ui, qm, QM_COVERALBUM_, albums.songs[b'Blue'][0]) == [b'/m/blue/1.flac', b'/m/blue/x.flac']
 
 
 @pytest.mark.parametrize('mode, forced', [(2, 2), (0, 0)])
-def test_play_next_in_stock_shuffle_forces_the_track_next(fw, ui, song, st, mcl, mode, forced):
+def test_play_next_in_stock_shuffle_forces_the_track_next(fw, ui, song, st, qm, mcl, mode, forced):
     a, b, c = song(b'/m/a.flac'), song(b'/m/b.flac'), song(b'/m/c.flac')
     held = HeldRows(fw)  # the queue holds its own copies, as libcstl's: Play Next turns them into place by their bytes
     queue = held.rows([a, b])
     fw.var('fw_ctx_mcl_pdeqplaylist', C.c_uint).value = queue
     C.c_uint64.from_address(O['MCL_POOL']).value = held.new()
     mcl.type, mcl.pos, mcl.mode, mcl.lastpos = LIBRARY, 0, mode, -1
-    st('qm_kind').value = QM_SONG_
-    assert fw.fn('navigation__qm_apply', C.c_int, C.c_void_p, C.c_int)(held.new([c]), 1) == 1
+    qm('qm_kind').value = QM_SONG_
+    assert fw.fn('queue_menu__qm_apply', C.c_int, C.c_void_p, C.c_int)(held.new([c]), 1) == 1
     assert [field(r, 'path') for r in held[queue]] == [field(r, 'path') for r in (a, c, b)]
     assert st('qm_forced', C.c_uint).value == forced
-    assert st('qm_forced_hash', C.c_uint).value == fw.fn('navigation__rec_hash', C.c_uint, C.c_void_p)(c)
+    assert st('qm_forced_hash', C.c_uint).value == fw.fn('rec_hash', C.c_uint, C.c_void_p)(c)
 
 
 # Rated albums.
@@ -3059,7 +3084,7 @@ def test_a_card_app_s_album_songs_are_in_track_order(fw, ui, song):
 class Ple(C.Structure):
     _fields_ = [*((k, C.c_void_p) for k in 'page view songs picker edit match'.split()),
                 *((k, C.c_int) for k in 'dest mode selected pending nmatch'.split()),
-                ('key', C.c_uint), ('timer', C.c_uint), ('name', C.c_char * 128), ('query', C.c_char * 128)]
+                ('key', C.c_uint), ('timer', C.c_uint), ('gen', C.c_uint), ('name', C.c_char * 128), ('query', C.c_char * 128)]
 
 
 @pytest.mark.parametrize('query, titles', [(b'moon', [b'Blue Moon']), (b'ELVIS', [b'Blue Moon', b'02 Untitled']),

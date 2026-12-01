@@ -1,4 +1,4 @@
-/* M1 Plus: the hold menu's dialog, opened non-modal as on the Q2. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: the hold menu's dialog, opened non-modal as on the Q2. patch/queue_menu.c includes this where it stood in navigation.c (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 int stock_sortselect_trampoline(void *, void *);
 /* dialog_sortselect_dialog_init. V2.1's navigator runs a dialog modally (dialog_modal, its own

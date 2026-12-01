@@ -1,4 +1,4 @@
-/* M1 Plus: a touch long-press's row in the hold menu. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: a touch long-press's row in the hold menu. patch/queue_menu.c includes this where it stood in navigation.c (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* A touch long-press's row: the entry under the pressed point, as an index into m. The point must
  * be on the list itself, since a recycled table keeps rows past its viewport. V2.1's
