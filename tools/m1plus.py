@@ -1536,6 +1536,16 @@ def m1_themes():
     check([t['name'] for t in themes] == ['Minimal', 'Modern'], f'M1 themes: {[t["name"] for t in themes]}')
     for t in themes:
         t['cf.thumb'] = 0  # raw-wheel Cover Flow is unported on the M1 volume knob
+    # 1.8.9's flat look (patch/flat.c, np_marks.c): Modern's own pages, prompts, hold menu, volume panel and Home pane in
+    # flat painters. Laid out on the Q2's 375x320 screen and its statusbar_dialog, its flat_ images not in the M1's
+    # rootfs (the M1 takes no theme art): not ported in this step (docs/m1plus-unported.md), so the M1's Modern keeps
+    # 1.8.8's stock pages and Home placeholder. Classic Modern, the flat look over Classic, is on Classic's sets and is
+    # left out above with Classic.
+    for t in themes:
+        if t['name'] != 'Modern': continue
+        for path, key in theme.SCHEMA.items():
+            if path.startswith(('home.pane.', 'pages.', 'dialog.confirm.', 'volume.panel.')): t[key.field] = key.default
+        t.get('light', {}).pop('home_pane', None)
     return themes, theme
 
 
