@@ -1288,6 +1288,25 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4e7944, 1) == (0x2412001f,) and stock_syms['into_standby'] < 0x4e790c
     mnt = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x58f8))[0] + 0x4bd0
     assert stock[fileoff(stock, mnt):fileoff(stock, mnt) + 9] == b'/mnt/mmc\0' and words(0x4e794c, 1) == (0x26734bd0,)
+    # DIALOG_CLOSE (1.8.1's ringnav_dialog_close): dialog_modal (a PIC entry) ends with bal idle_add(close, dialog), the
+    # dialog in $a1 and the close (GOT[-0x2694] - 0x12fc) in the slot. idle_add hands its ctx to idle_info_create as $a2,
+    # which keeps it at 0x24 (IDLE_CTX; on_idle at 0x20), and idle_info_on_idle calls on_idle with the idle_info_t
+    # itself, from which the close reads its dialog (lw $a1, 0x24($a0)).
+    assert pic_gp(stock, stock_syms['dialog_modal']) == M1PLUS_GP
+    assert stock_syms['dialog_modal'] < 0x64f350 < stock_syms['dialog_quit']
+    assert words(0x64f340, 6) == (0x02202825, 0x8fbc0010, 0x8f84d96c, 0x8f99c1f0, 0x04111353, 0x2484ed04)
+    assert words(0x64f350, 1)[0] == 0x04110000 | ((stock_syms['idle_add'] - 0x64f350 - 4) >> 2) & 0xffff
+    close = got(0x64f348) - 0x12fc
+    assert close == 0x64ed04 and pic_gp(stock, close) == M1PLUS_GP and words(close + 12, 2) == (0x8c850024, 0x10a00004)
+    idle_add = stock_syms['idle_add']
+    assert got(idle_add + 0x10) == stock_syms['idle_manager'] and got(idle_add + 0x44) == stock_syms['idle_manager_add']
+    assert words(idle_add + 0x20, 2) == (0xafa50018, 0x0320f809)
+    assert words(idle_add + 0x2c, 4) == (0x02002825, 0x8fbc0010, 0x00402025, 0x8fa60018)
+    assert words(stock_syms['idle_info_create'] + 0x28, 3) == (0x00e09025, 0xafb30024, 0x00a09825)
+    assert words(stock_syms['idle_info_create'] + 0x38, 1) == (0x00c0a025,)
+    assert words(stock_syms['idle_info_create'] + 0x58, 2) == (0xac530020, 0xac540024) and m1['IDLE_CTX'] == 0x24
+    assert words(stock_syms['idle_info_on_idle'] + 0xc, 1) == (0x8c990020,)
+    assert words(stock_syms['idle_info_on_idle'] + 0x34, 1) == (0x0320f809,)
     # ABOUT_MAC_LABEL (1.8.9's about_mac): About's visit (0x4a12c0) gives the label strcmp names "scrlabel3" (the
     # name's addiu in the jalr's slot) getFormatString's "about_wifimac" title, and wifi_mac after it; its row's click
     # (m1plus_nav_about.c about_mac) is in the payload.

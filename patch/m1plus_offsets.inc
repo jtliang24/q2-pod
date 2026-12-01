@@ -1043,8 +1043,9 @@ extern unsigned char m1_return_latch;
 #define REC_YEAR REC_CUE_END /* a Year ranking row's year (coverflow.c), matched, never played */
 /* 1.8.1: Shut Down?'s touch held below stock's pull band (on_wm_tsmove_fun's): V2.1's band not pinned */
 #define QS_PULL_Y M1_UNPORTED
-/* 1.8.1: dialog_modal's queued close (system.c dialog_close): DIALOG_CLOSE is unported */
-#define IDLE_CTX M1_UNPORTED
+/* idle_info_t.ctx: dialog_modal's queued close (system.c dialog_close) reads its dialog there; V2.1's idle_info_create
+ * keeps on_idle at 0x20 and ctx at 0x24 (test/m1plus/build.py DIALOG_CLOSE) */
+#define IDLE_CTX 0x24
 #define STREAM_BG M1_UNPORTED
 #define GLIDE_MS 300 /* a remembered row's recall glide */
 #define HOME_SLIDE_MS 200 /* Cover Flow's and the carousel's wheel step */

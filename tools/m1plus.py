@@ -415,6 +415,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out playlist
         # art's reader (Playlist View, 1.8.0).
         'STOCK_DB_OPEN': ((0x5ddd90, 0x0320f809, 'stock_db_open'), (0x5ddd78, 0x8f99f738, None)),
+        # 1.8.1's DIALOG_CLOSE at V2.1's twin: dialog_modal (0x64f230) ends with bal idle_add(close, dialog), the close
+        # (0x64ed04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
+        # dialog still open. V2.1's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
+        'DIALOG_CLOSE': ((0x64f350, 0x04111353, 'ringnav_dialog_close'), (0x64f354, 0x2484ed04, None)),
     },
 }
 CALL_SITE_PURPOSES = {
@@ -476,6 +480,7 @@ CALL_SITE_PURPOSES = {
     'LOGIN_BACK': 'Back from the Tidal and HiFi Music logins goes back, not Home',
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
     'STOCK_DB_OPEN': "stock's database waits out a reader",
+    'DIALOG_CLOSE': "a modal dialog's close skips one already gone",
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -593,8 +598,6 @@ M1PLUS_PORTS = {
     'ALBUM_LABELS': ('q2only', "V1.36's Albums rows set their labels' focus through set_hscroll_label_attribute; "
                                'V2.1 has no such function'),
     'BT_INPUT': ('q2only', "V1.36's own AVRCP key thread; V2.1 has no btinput_thread_run"),
-    'DIALOG_CLOSE': ('unported', "1.8.1: a modal dialog's queued close skips one already freed; V2.1's dialog_modal "
-                                 'queues it the same way (bal idle_add, 0x64f350), IDLE_CTX not pinned'),
     'FOCUS_RESTORE': ('q2only', "V1.36's Menu Mode focus restore on a reloaded page; V2.1 has none"),
     'HOME_KEYUP': ('q2only', "V1.36's home_page_init binds a key-up of its own; V2.1's binds none"),
     'HSCROLL_GAP': ('q2only', "V1.36's set_hscroll_label_attribute loop gap; V2.1 has no such function"),
