@@ -22,7 +22,7 @@
 #define WHEEL_ROW "label_wheel"  /* and Controls' Wheel sensitivity row's */
 #define RS_ROW "label_resumemin" /* and Playback's Resume Songs row's */
 #define NS_ROW "label_night"     /* and Display's Night Shift row's */
-#define GAP_SW "img_gapless7"    /* stock's Gapless switch, in its row's button "7" */
+#define GAP_SW GAPLESS_SW        /* stock's Gapless switch, in its row's button "7" */
 #define RS_MIN 20
 #define RS_MAX 120
 #define RS_DEFAULT 30
@@ -242,7 +242,7 @@ static void gapless_on(void) {
     write_int_config(1, "PLAYSET", "GAPLESS");
     mclSetGaplessMode(1);
     void *sw = widget_lookup(window_manager(), GAP_SW, 1);
-    if (sw) image_base_set_image(sw, "switch_on");
+    if (sw) image_base_set_image(sw, ICON_SWITCH_ON);
 }
 /* Gapless's row, ahead of stock's click (AWTK runs the newest handler first): with Crossfade on,
  * a press leaves it on and says why. */

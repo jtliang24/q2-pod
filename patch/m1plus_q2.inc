@@ -146,6 +146,7 @@
 #define VIEW_BOOTVOL_VALUE "label_vol"
 #define ICON_SWITCH_ON "switch_on"
 #define ICON_SWITCH_OFF "switch_off"
+#define GAPLESS_SW "img_gapless7" /* Playback's Gapless switch (crossfade.c GAP_SW): row 7's */
 #define BT_PAIRLIST 0xa4c080 /* stock pdeq_btpairlist */
 #define BTLINKMAC 0xa4c0d8 /* readBtLinkMac's buffer: the saved device a link thread connects (headset.c) */
 #define BT_STATUS_CB 0x4fc180 /* openBluetooth's btctl_device_status_callback */

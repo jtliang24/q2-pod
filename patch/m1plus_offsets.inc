@@ -838,6 +838,9 @@ static inline int arc_out(int r, int y) {
 #define VIEW_BOOTVOL_VALUE "label_vol"
 #define ICON_SWITCH_ON "sset_on"
 #define ICON_SWITCH_OFF "sset_off"
+/* Playback's Gapless switch (crossfade.c GAP_SW): V2.1's list builder (0x4a0c50) names it img_gapless<i> by row, and
+ * its 16 rows (0x97c7d0) put Gapless, id 9, at 9; an image on the row's button, as the Q2's */
+#define GAPLESS_SW "img_gapless9"
 #define SCAN_THREAD 0xa03a44
 #define SCAN_DONE 0xa03a40
 #define BT_PAIRLIST 0xa041c0 /* stock pdeq_btpairlist (a symbol in V2.1) */
