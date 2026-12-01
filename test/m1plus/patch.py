@@ -22367,6 +22367,9 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
     # the default (the iPod UI has no wheel)
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3)
     assert texts()==['Shortcut: Favorites','Smart Awake','Hold Return: Recent','Knob: Navigation','Knob Up: List Up']
+    # and pod_value's: a config with no KNOB key gives pod_default's 1, which 1.8.7's split must keep (peq.h's POD_KNOB)
+    assert m.call(address=payload_syms['pod_value'],args=(POD['POD_KNOB'],0,0,0),gap=0)==1
+    assert m.call(address=payload_syms['pod_value'],args=(POD['POD_KNOB_DIR'],0,0,0),gap=0)==0
     assert icons==['pset_covermode','sset_display','pset_jumpfolder','pset_jumpfolder','pset_jumpfolder']
     assert click(1)==[(1,'IPOD','KEEPLIT')]
     assert click(2)==[(1,'Q2POD','HOLDRETURN')] and texts()[2]=='Hold Return: Home'
