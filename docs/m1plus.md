@@ -321,7 +321,7 @@ The payload is mapped through the player's final `PT_NULL` header, as the demo's
 | **`usr/bin/q2boot`** ([`patch/boot.c`](../patch/boot.c)) | The same `md-gpio-keys` device, with Play/Pause `164` (`KEY_PLAYPAUSE`) where the Q2 has `108`. |
 | **`usr/bin/q2video`** ([`patch/video.c`](../patch/video.c)) | `H` is 480, and ffmpeg scales and pads to `320 × 480` with no `transpose=clock`. The DAC ioctls are the Q2's: V2.1 has `/dev/shanling_dac` too. The position bar is the M1's (`m1plus_video_overlay.c`), and every frame shows a back chevron, since there is no Return key. |
 | **`usr/bin/q2remote`** ([`patch/remote.c`](../patch/remote.c), `--dev` only) | `shot` takes a 375- or 480-line framebuffer. |
-| **`/etc/init.d/S90play`, `S11logo_display_shell`, `watchdog`** | Upstream's edits: `BOOT_HOOK`, and `REMOTE_HOOK` with `--dev`, in `S90play`, and `LOGO_HOOK` in `S11logo_display_shell`, each checked to match V2.1's script exactly once; `WATCHDOG_SLEEP` in `watchdog`. |
+| **`/etc/init.d/S90play`, `S11logo_display_shell`, `watchdog`** | Upstream's edits: `BOOT_HOOK`, and `REMOTE_HOOK` and `LOG_HOOK` with `--dev`, in `S90play`, and `LOGO_HOOK` in `S11logo_display_shell`, each checked to match V2.1's script exactly once; `WATCHDOG_SLEEP` in `watchdog`. |
 
 ## 7. Status
 

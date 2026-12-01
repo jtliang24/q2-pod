@@ -9,7 +9,7 @@ import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
-                   REMOTE_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
+                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, patch_web, run, segments, sha, source_sha256, symbols)
 
@@ -627,7 +627,6 @@ M1PLUS_PORTS = {
 #   art.py's DARK_STATE (Classic's dark bar's play state, dropped): Classic is unported.
 # 1.8.9's (rotate_bgra8888_image and SCAN_CENTRE are q2only above; BOOT_HOOK's Bluetooth cleanup after Rockbox comes
 # with BOOT_HOOK):
-#   LOG_HOOK's 8 MB tmpfs for q2-demo.log: the M1 takes no LOG_HOOK (its --dev log is hciplayer's wrapper's);
 #   LABELS' Require Output (Beta): V2.1 has no Headphones Required row (check_forbid_play_no_headset);
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
@@ -1878,7 +1877,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     s90play = cat(S90PLAY)
     check(s90play.count(BOOT_HOOK[0]) == 1 and s90play.count(REMOTE_HOOK[0]) == 1, 'Unexpected S90play')
     s90play = s90play.replace(*BOOT_HOOK)
-    (out/'S90play').write_bytes(s90play.replace(*REMOTE_HOOK) if dev else s90play)
+    check(s90play.count(LOG_HOOK[0]) == 1, 'Unexpected demo loop')
+    (out/'S90play').write_bytes(s90play.replace(*REMOTE_HOOK).replace(*LOG_HOOK) if dev else s90play)
     s11logo = cat(S11LOGO)
     check(s11logo.count(LOGO_HOOK[0]) == 1, 'Unexpected S11logo_display_shell')
     (out/'S11logo').write_bytes(s11logo.replace(*LOGO_HOOK))

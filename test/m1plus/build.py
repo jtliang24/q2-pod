@@ -95,42 +95,46 @@ print('V2.1 iPod page inventory checks passed.')
 def boot_check(s90play=None):
     """S90play's dual boot under the host sh, with stand-in programs: build.py's BOOT_HOOK, or a
     built rootfs's whole S90play (its dbus start stubbed), run as init runs it."""
-    import os, subprocess, tempfile, pathlib
-    from build import BOOT_HOOK, ROCKBOX_FLAG, WIFI_OFF
+    import os, subprocess, tempfile, pathlib, shutil
+    from build import BOOT_HOOK, LOG_HOOK, ROCKBOX_FLAG, WIFI_OFF
     with tempfile.TemporaryDirectory(prefix='q2-boot-') as tmp:
         r = pathlib.Path(tmp)
-        script = (s90play or BOOT_HOOK[1]).decode().replace(' &\n', '\n')
-        if s90play:
-            stubs = ('/usr/bin/dbus-daemon --config-file=/etc/dbus-1/system.conf', '/usr/bin/q2remote')
-            assert script.count(stubs[0]) == 1, 'S90play: no dbus start'
-            for stub in stubs: script = script.replace(stub, ':')
-            script = script.replace('/bin/mkdir', 'mkdir').replace('/var/run/', f'{r}/var/run/')
-        for old in ('/mnt/', '/tmp/mmc_add', ROCKBOX_FLAG, '/usr/bin/q2boot', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
-                    '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
-            script = script.replace(old, f'{r}{old}')
-        script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
-        assert script.count('echo 1 > /proc/sys/kernel/print-fatal-signals\n') == 1  # the PC's is left alone
-        script = script.replace('/proc/sys/kernel/print-fatal-signals', f'{r}/fatal-signals')
-        # demo's stderr file, and its cap's minute: one pass here while {r}/minute exists
-        script = script.replace('/tmp/q2-demo.err', f'{r}/tmp/q2-demo.err')
-        # a --dev log's own tmpfs (build.py LOG_HOOK): capfs stands in for mount, failing unless {r}/capfs-ok exists
-        script = script.replace('/tmp/q2-log', f'{r}/tmp/q2-log').replace('mount -t tmpfs', 'capfs')
-        assert 'mount -t' not in script
-        assert script.count('while sleep 60; do') == 1
-        script = script.replace('while sleep 60; do', f'while [ -f {r}/minute ] && rm -f {r}/minute; do')
-        # This script runs under the PC's own sh: the real killall -9 and ifconfig would take down the PC's network,
-        # not a Q2's. So they never run here: a log line stands in, and the text must be gone before anything starts.
-        assert script.count(WIFI_OFF) == 2  # before Rockbox, and the hand-over's late pass
-        script = script.replace(WIFI_OFF, f'echo wifi >> {r}/order')
-        script = script.replace('killall -9 bluetoothd bluealsa rtk_hciattach', 'kill_bluetooth')
-        script = script.replace('/usr/bin/cmd_gpio set_func PD20 output0', 'reset_bluetooth')
-        assert script.count('/usr/bin/cmd_gpio set_func PE22 output0') == 1  # Rockbox starts with charging allowed (S12 inhibits it)
-        script = script.replace('/usr/bin/cmd_gpio', 'echo gpio >> ' + str(r) + '/order; : ')
-        assert 'usleep 300000' in script  # Home's hand-over pauses before Rockbox: logged, its place is the point
-        script = script.replace('usleep 300000', f'echo settle >> {r}/order')
-        assert 'usleep 2000000' in script and '\n            rockbox\n            kill $! 2>/dev/null\n' in script  # called off once Rockbox is gone
-        script = script.replace('usleep 2000000', f'echo late >> {r}/order')  # runs in line here: & is stripped above
-        for real in ('killall -9', 'ifconfig', 'wlan0', 'wpa_supplicant', 'udhcpc', 'wifi_connect'): assert real not in script, real
+        def host(hook):
+            script = hook.decode().replace(' &\n', '\n')
+            if s90play:
+                stubs = ('/usr/bin/dbus-daemon --config-file=/etc/dbus-1/system.conf', '/usr/bin/q2remote')
+                assert script.count(stubs[0]) == 1, 'S90play: no dbus start'
+                for stub in stubs: script = script.replace(stub, ':')
+                script = script.replace('/bin/mkdir', 'mkdir').replace('/var/run/', f'{r}/var/run/')
+            for old in ('/mnt/', '/tmp/mmc_add', ROCKBOX_FLAG, '/usr/bin/q2boot', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
+                        '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
+                script = script.replace(old, f'{r}{old}')
+            script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
+            assert script.count('echo 1 > /proc/sys/kernel/print-fatal-signals\n') == 1  # the PC's is left alone
+            script = script.replace('/proc/sys/kernel/print-fatal-signals', f'{r}/fatal-signals')
+            # demo's stderr file, and its cap's minute: one pass here while {r}/minute exists
+            script = script.replace('/tmp/q2-demo.err', f'{r}/tmp/q2-demo.err')
+            # a --dev log's own tmpfs (build.py LOG_HOOK): capfs stands in for mount, failing unless {r}/capfs-ok exists
+            script = script.replace('/tmp/q2-log', f'{r}/tmp/q2-log').replace('mount -t tmpfs', 'capfs')
+            assert 'mount -t' not in script
+            assert script.count('while sleep 60; do') == 1
+            script = script.replace('while sleep 60; do', f'while [ -f {r}/minute ] && rm -f {r}/minute; do')
+            # This script runs under the PC's own sh: the real killall -9 and ifconfig would take down the PC's network,
+            # not a Q2's. So they never run here: a log line stands in, and the text must be gone before anything starts.
+            assert script.count(WIFI_OFF) == 2  # before Rockbox, and the hand-over's late pass
+            script = script.replace(WIFI_OFF, f'echo wifi >> {r}/order')
+            script = script.replace('killall -9 bluetoothd bluealsa rtk_hciattach', 'kill_bluetooth')
+            script = script.replace('/usr/bin/cmd_gpio set_func PD20 output0', 'reset_bluetooth')
+            assert script.count('/usr/bin/cmd_gpio set_func PE22 output0') == 1  # Rockbox starts with charging allowed (S12 inhibits it)
+            script = script.replace('/usr/bin/cmd_gpio', 'echo gpio >> ' + str(r) + '/order; : ')
+            assert 'usleep 300000' in script  # Home's hand-over pauses before Rockbox: logged, its place is the point
+            script = script.replace('usleep 300000', f'echo settle >> {r}/order')
+            assert 'usleep 2000000' in script and '\n            rockbox\n            kill $! 2>/dev/null\n' in script  # called off once Rockbox is gone
+            script = script.replace('usleep 2000000', f'echo late >> {r}/order')  # runs in line here: & is stripped above
+            for real in ('killall -9', 'ifconfig', 'wlan0', 'wpa_supplicant', 'udhcpc', 'wifi_connect'): assert real not in script, real
+            return script
+        # a --dev build's whole S90play runs here with its demo loop as a release build's; its LOG_HOOK runs below
+        script = host((s90play or BOOT_HOOK[1]).replace(LOG_HOOK[1], LOG_HOOK[0]))
         for d in ('proc', 'mnt/data', 'mnt/mmc/.rockbox', 'tmp', 'usr/bin', 'release/bin', 'bin'): (r/d).mkdir(parents=True)
         def exe(path, body): (r/path).write_text('#!/bin/sh\n' + body + '\n'); (r/path).chmod(0o755)
         # Real host processes/GPIO must never be touched. A failed stand-in also checks that cleanup
@@ -317,6 +321,22 @@ def boot_check(s90play=None):
         crash.write_text('== demo exit 137\n'); state.write_text(line); boot(True, False, status=0)
         assert crash.read_text().startswith('== demo exit 137\n== last state\n') and line in crash.read_text() and not state.exists()
         for f in (crash, copy): f.unlink(missing_ok=True)
+        # a release build mounts nothing for its log; a --dev one links q2-demo.log into a tmpfs of its own (LOG_HOOK),
+        # and with the mount refused keeps /tmp's file as before. The crash log's tail reads it either way
+        assert 'q2-log' not in BOOT_HOOK[1].decode()
+        dev = s90play is None or LOG_HOOK[1] in s90play
+        assert dev or b'q2-log' not in s90play
+        if dev:
+            script, dlog, capped = host(s90play or BOOT_HOOK[1].replace(*LOG_HOOK)), r/'tmp/q2-demo.log', r/'tmp/q2-log/demo.log'
+            exe('bin/capfs', f'[ -f {r}/capfs-ok ]'); exe('release/bin/demo', 'echo "out 1"; ' + demo)
+            out, cp = logged(137, False)
+            assert not dlog.is_symlink() and dlog.read_text() == 'out 1\n' and out.endswith('== q2-demo.log\nout 1\n')
+            dlog.unlink(); shutil.rmtree(r/'tmp/q2-log'); (r/'capfs-ok').write_text('')
+            out, cp = logged(137, False)
+            assert dlog.is_symlink() and capped.read_text() == 'out 1\n' and out.endswith('== q2-demo.log\nout 1\n')
+            out, cp = logged(137, False)  # a second start's mkdir fails: the link stays, nothing else is made
+            assert dlog.is_symlink() and capped.read_text() == 'out 1\n' * 2
+            exe('release/bin/demo', demo); dlog.unlink(); shutil.rmtree(r/'tmp/q2-log'); (r/'capfs-ok').unlink(); crash.unlink(missing_ok=True)
     print(f'Dual boot ({"built S90play" if s90play else "BOOT_HOOK"}): Rockbox by default, one-session Q2 Pod, stale choice ignored, card fallback, Home Rockbox row and Wi-Fi off before Rockbox passed.')
 boot_check()
 
@@ -409,9 +429,7 @@ def shared_checks(directory, manifest, stock, demo, read):
         remote = read('rootfs.squashfs', REMOTE)
         assert sha(remote) == manifest['q2remote_sha256'] and remote[:4] == b'\x7fELF'
         assert remote[36:40] == helper[36:40]
-        expected_start = expected_start.replace(*REMOTE_HOOK)
-        if not m1plus:  # M1 Plus: demo's output isn't kept (LOG_HOOK, m1plus-unported.md)
-            expected_start = expected_start.replace(*LOG_HOOK)
+        expected_start = expected_start.replace(*REMOTE_HOOK).replace(*LOG_HOOK)
     else:
         assert 'q2remote_sha256' not in manifest
         assert not (directory/'q2remote').exists()
