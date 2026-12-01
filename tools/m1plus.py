@@ -629,8 +629,6 @@ M1PLUS_PORTS = {
 # with BOOT_HOOK):
 #   LOG_HOOK's 8 MB tmpfs for q2-demo.log: the M1 takes no LOG_HOOK (its --dev log is hciplayer's wrapper's);
 #   LABELS' Require Output (Beta): V2.1 has no Headphones Required row (check_forbid_play_no_headset);
-#   the local_apps and local_store icons: the M1's Library draws Apps in its stream_app and App Store in V2.1's own
-#     40 px system_update (m1plus_nav_library.c);
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
@@ -1940,6 +1938,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     icons['stream_airplay.png'] = ('airplay.png', cat(xx+'airplay.png'))
     # the card apps' rows on the Q2 Pod page (addon.c), at V2.1's 40 px as row_spotify
     icons['stream_app.png'] = ('tidal.png', sized_art((ROOT/'assets/icons/stream_app.png').read_bytes(), 40))
+    # the Library's Apps and App Store rows (m1plus_nav_library.c): the card app's disc at 40 px, V2.1's Update icon
+    icons['local_apps.png'] = ('system_language.png', icons['stream_app.png'][1])
+    icons['local_store.png'] = ('system_update.png', cat(xx+'system_update.png'))
     added = []
     ui = 'release/assets/default/raw/ui/'
     helper_items = {

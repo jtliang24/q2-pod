@@ -804,6 +804,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert all(struct.unpack_from('<I', stock, fileoff(stock, a))[0] == word for a, word in pins.items())
     for n in ('local_era', 'row_stream_config'):
         assert struct.unpack('>II', read('rootfs.squashfs', f'release/assets/default/raw/images/xx/{n}.png')[16:24]) == (40,40)
+    # the Library's Apps and App Store rows: the card app's disc at the rows' 40 px, V2.1's System Update icon
+    xx = 'release/assets/default/raw/images/xx/'
+    assert read('rootfs.squashfs', xx+'local_apps.png') == read('rootfs.squashfs', xx+'stream_app.png')
+    assert struct.unpack('>II', read('rootfs.squashfs', xx+'local_apps.png')[16:24]) == (40,40)
+    assert read('rootfs.squashfs', xx+'local_store.png') == read('stock.squashfs', xx+'system_update.png')
     # Every page m1plus_contexts.inc lets ringnav navigate is a window V2.1's assets name, as build.py
     # checks contexts.inc's against V1.32's.
     listing = subprocess.run(['unsquashfs', '-l', str(directory/'stock.squashfs')], capture_output=True, text=True).stdout
@@ -1409,6 +1414,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too
+    added |= {xx+'local_apps.png', xx+'local_store.png'}  # the Library's Apps and App Store rows
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its
     # arrows, and Split's placeholder.
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}

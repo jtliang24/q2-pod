@@ -96,16 +96,16 @@ int library_page_open(void *ctx, void *event) {
         if (media[k])
             library_row(view, icons[k], k + 1 == VIDEOS ? videos_click : media_click, (void *)(long)(k + 1), MEDIA[k], 1);
     /* after the card's other media, as upstream's Library has them (1.8.9, home.c ringnav_localmusic): Apps, the card
-     * apps whose q2app says row=library on a page of their own (addon.c addon_apps), in the shared icon, as the M1's
-     * Streaming rows have (a card app's own is unported); no Games (games.c is the Q2's); App Store, from System
-     * settings, in V2.1's Update icon, as it had there. Each unless Appearance hides it. */
+     * apps whose q2app says row=library on a page of their own (addon.c addon_apps), in local_apps (the card app's
+     * disc, at 40 px); no Games (games.c is the Q2's); App Store, from System settings, in local_store (V2.1's Update
+     * icon, as it had there). Each unless Appearance hides it. */
     if (apps) {
-        void *row = library_row(view, "stream_app", addon_apps, 0, "Apps", 1);
+        void *row = library_row(view, "local_apps", addon_apps, 0, "Apps", 1);
         widget_set_name(row, "library_apps");
         widget_set_visible(row, libs > 0, 0);
         widget_on(st.lib_page, EVT_WINDOW_FOREGROUND, addon_apps_sync, st.lib_page);
     }
-    if (store) library_row(view, "system_update", shelf_open, 0, "App Store", 1);
+    if (store) library_row(view, "local_store", shelf_open, 0, "App Store", 1);
     m1_native_row(view, "composer", "8", "Composers");
     if (scrobbles) library_row(view, "local_scrobble", upload_scrobbles, 0, "Upload Scrobbles", 0);
     /* Maintenance last, as upstream's Update Local Music: V2.1's CD ripper card (the USB host for the drive) first. */

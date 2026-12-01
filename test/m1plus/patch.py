@@ -15922,7 +15922,7 @@ def m1_entry_pages():
     apps,store=rows[labels.index('Apps')],rows[labels.index('App Store')]
     assert m.nodes[apps]['name']=='library_apps' and not m.nodes[apps].get('visible',1) and m.nodes[store].get('visible',1)
     assert [m.handler(r,O['EVT_CLICK'])[0] for r in (apps,store)]==[payload_syms['addon_apps'],payload_syms['shelf_open']]
-    assert [m.nodes[m.nodes[r]['children'][0]]['image'] for r in (apps,store)]==['stream_app','system_update']
+    assert [m.nodes[m.nodes[r]['children'][0]]['image'] for r in (apps,store)]==['local_apps','local_store']
     # V2.1's Home ids (get_homemenu_showinfo's table at 0x97c940), which its dispatcher indexes
     native={'Artists':'6','Albums':'5','All Songs':'3','Genres':'7','Playlists':'14',
             'Recently Added':'13','Recently Played':'12','Hi-Res':'9',
