@@ -838,6 +838,10 @@ M1PLUS_HOOKS = {
     # Standby Limit: into_standby's suspend to RAM (V1.32's device_standby's), V1.32's instruction for
     # instruction; the M1's rtc-ingenic has the same wakealarm
     'toolsIntoStandby': (0x5e5228, 'ringnav_standby', 'standby'),
+    # 1.8.8's settings writer (system.c ringnav_config_write): every save on a copy that replaces config.ini by rename.
+    # V2.1's toolsWriteConfig and the toolsCopyFile it ends with are V1.36's instruction for instruction (only $gp's
+    # base, strings' and GOT offsets differ): /tmp/tmp.cfg, then toolsCopyFile($s5, path) at 0x5e4684 and 0x5e4818.
+    'toolsWriteConfig': (0x5e43f8, 'ringnav_config_write', 'config_write'),
     # Add to Playlist and Add to My Fav (2.9): batch_add_file commits one song at a time on the UI thread, so it runs
     # under the watchdog's long count (m1plus_batch_add.c). The Q2 doesn't hook it (V1.32's 0x4f4be8).
     'batch_add_file': (0x4da7dc, 'ringnav_batch_add', 'batchadd'),
