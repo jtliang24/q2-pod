@@ -647,6 +647,10 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_btvolume': 'btsource_volume',
     'g_rotate_mode': 'rotate_mode',
     'g_time_zone': 'time_zone',
+    # A game's dim (addon.c, 1.8.9): the Brightness level, which V2.1 gives the panel as toolSetBackLight(lightness + 1)
+    # (screen_action, 0x4e71c0), as V1.36's config_lightness does g_lightness. V2.1's is a word, V1.36's a byte: 0-100
+    # either way, so the low byte the payload reads is the level.
+    'g_lightness': 'lightness',
     # Songs' sort (navigation.c songs_sorted, 1.6.3): V2.1's getAllMusic takes no argument and reads it itself
     'g_sort_flag': 'sort_flag',
 }
@@ -773,6 +777,10 @@ M1PLUS_FUNCTION_ALIASES = {
     'player_prev_music': 'prev_music',
     'player_next_music': 'next_music',
     'player_save_start': 'save_start_player',
+    # A game's audio (addon.c, 1.8.9): V2.1's save_stop_player (0x4e2304) is V1.36's player_save_stop, call for call
+    # (mclGetPlayStatus, then unless 1 mclGetPlayTime, mclSetSavePlayStatus, mclSetStartSeekTime, ..., mclStop), less
+    # V1.36's trailing 300 ms usleep
+    'player_save_stop': 'save_stop_player',
     'folder_reload_data': 'folder_reload',
     'player_playtime_and_length': 'get_playtimeandlength',
     'player_seek_time': 'seek_time',

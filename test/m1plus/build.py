@@ -1166,6 +1166,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x545e68, 3) == (0x80430000, 0x24020001, 0x14620067)
     assert bal(0x4dbf0c, 'clear_foldervariate') and stock_syms['folder_back'] < 0x4dbf0c
     assert bal(0x4e4a80, 'start_playqueue') and stock_syms['delete_playqueue_file'] < 0x4e4a80
+    # 1.8.9's player_save_stop (addon.c, a game's audio) is V2.1's save_stop_player: the same calls in the same order.
+    # g_lightness is V2.1's lightness, the level screen_action gives the panel plus one (lw; lw; lw $a0; addiu 1).
+    stop = stock_syms['save_stop_player']
+    assert [got(stop + o) for o in (0x10, 0x38, 0x54, 0x98)] == [stock_syms[n] for n in (
+        'mclGetPlayStatus', 'mclGetPlayTime', 'mclSetSavePlayStatus', 'mclStop')]
+    assert got(0x4e71c0) == stock_syms['toolSetBackLight'] and got(0x4e71c4) == stock_syms['lightness']
+    assert words(0x4e71c8, 3) == (0x8c440000, 0x0320f809, 0x24840001)
     # Library -> Songs (songs_load, 1.6.3): loadLocalClassList's default branch calls getAllMusic, then
     # musicNagvationTitle (music_nagvation_title) with 0xf001 (ori $a0); V2.1's getAllMusic reads sort_flag
     # (g_sort_flag) itself, so the payload's argument is ignored.
