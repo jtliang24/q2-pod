@@ -539,6 +539,12 @@ M1PLUS_PORTS = {
     # 1.7.6
     'specfolder_click': ('unported', "1.7.6: Scan Folders' tap ticks a folder with no folders inside; V2.1's "
                                      'specfolder page not pinned'),
+    # 1.8.8's 853726a6: Scan Folders keeps its ticks from folder to folder. V2.1 has specfolder_enter (0x4dc384) and
+    # specfolder_back (0x4dc6ec), but the ticks it keeps are specfolder_click's, which the M1 doesn't take.
+    'specfolder_enter': ('unported', "1.8.8: Scan Folders' ticks kept from folder to folder; goes with specfolder_click"),
+    'specfolder_back': ('unported', "1.8.8: Scan Folders' ticks kept from folder to folder; goes with specfolder_click"),
+    'on_cancelchoice_onclick': ('unported', "1.8.8: Scan Folders' Cancel drops the kept ticks; goes with specfolder_click"),
+    'specfolder_scan': ('unported', "1.8.8: Scan Folders' Scan button scans every kept tick; goes with specfolder_click"),
     'check_usb_status': ('unported', "1.7.6: USB Audio/DAC to a host that never reads the card; V2.1's "
                                      'check_usb_status not pinned'),
     'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
