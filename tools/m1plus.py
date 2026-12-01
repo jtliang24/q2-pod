@@ -405,6 +405,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # then jalr atoi, its result stored to language (0xa05ab8) in the next jalr's slot. V2.1's switch_language
         # takes en_US at 2, as V1.36's, and the M1 hides System Setting's Language row as the Q2 does (1.8.4).
         'LANGUAGE_EN': ((0x4e6510, 0x0320f809, 0x24020002),),
+        # 1.8.9's xfade_boot (crossfade.c), which the Q2 runs from ringnav_bootmode: V2.1's config_init reads [PLAYSET]
+        # GAPLESS (0x4e55a8: toolsReadConfig, its lw $t9 pinned, the key's addiu in the jalr's slot), then atoi and
+        # mclSetGaplessMode. The jalr becomes jal m1_gapless_read, which saves Gapless on for Crossfade saved on first,
+        # then reads it for stock.
+        'XFADE_BOOT_CALL': ((0x4e55ac, 0x8f99aa40, None), (0x4e55b0, 0x0320f809, 'm1_gapless_read')),
         # 1.8.1's STOCK_DB_OPEN at V2.1's twin: stock's shared database connection, opened lazily by 0x5ddd50 (V1.32's
         # shape: no auto_vacuum after it), its jalr sqlite3_open (lw $t9 = GOT[-0x8c8] at 0x5ddd78, the beqz's slot,
         # pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out playlist
@@ -414,6 +419,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
 }
 CALL_SITE_PURPOSES = {
     'LANGUAGE_EN': 'every unit boots in English',
+    'XFADE_BOOT_CALL': 'Crossfade saved on boots with Gapless on',
     'START_MUTE_CALL': 'natural start: no mute before the end',
     'START_SLEEP_CALL': 'natural start: no sleep before the end',
     'BOOT_MODE_CALL': 'config_init preserves the saved queue when applying the boot play mode',

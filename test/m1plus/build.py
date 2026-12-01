@@ -1263,6 +1263,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert pic_gp(stock, 0x5ddd50) == M1PLUS_GP and got(0x5ddd78) == stock_syms['sqlite3_open']
     assert words(0x5ddd70, 3) == (0x8e02ac74, 0x10400006, 0x8f99f738) and words(0x5ddd90, 2) == (0x0320f809, 0x2605ac74)
     assert words(0x5ddda4, 1) == (0xae00ac74,)
+    # XFADE_BOOT_CALL (1.8.9's xfade_boot): config_init's read of [PLAYSET] GAPLESS, its jalr toolsReadConfig with the
+    # key in the slot (a GOT page plus an addiu), then atoi and mclSetGaplessMode(value & 1) in the next jalr's slot.
+    assert stock_syms['config_init'] < 0x4e55ac and got(0x4e55ac) == stock_syms['toolsReadConfig']
+    assert words(0x4e55a8, 4) == (0x8f86a708, 0x8f99aa40, 0x0320f809, 0x24c674bc)
+    key = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x58f8))[0] + 0x74bc
+    assert stock[fileoff(stock, key):fileoff(stock, key) + 8] == b'GAPLESS\0' and words(0x4e5594, 1) == (0x26654264,)
+    assert got(0x4e55bc) == stock_syms['atoi@GLIBC_2.0'] and got(0x4e55d4) == stock_syms['mclSetGaplessMode']
+    assert words(0x4e55d8, 2) == (0x0320f809, 0x30440001)
     # TIMER_CTX: timer_add(on_timer, ctx, duration) hands both on to timer_manager_add, and timer_info_create(manager,
     # on_timer, ctx, duration) keeps on_timer at 0x20 (timer_info_on_timer calls it from there) and ctx at 0x24
     # (move $19, $a1; move $20, $a2; sw $19, 0x20($s0); sw $20, 0x24($s0)), which a cover hold's edit reads.

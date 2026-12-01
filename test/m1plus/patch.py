@@ -23093,6 +23093,31 @@ if is_m1plus:  # M1 Plus: 1.8.5's LANGUAGE_EN at V2.1's twin (tools/m1plus.py CA
             assert c.u.mem_read(syms['language'],1)[0]==(2 if patched else int(held.get('LANGUAGE','0'))),(held,patched)
             assert c.u.mem_read(syms['first_guideflag'],1)[0]==(not held) and c.config==before,(held,patched)
     passed()
+if is_m1plus:  # M1 Plus: 1.8.9's xfade_boot at V2.1's config_init (tools/m1plus.py CALL_SITES['m1plus'] XFADE_BOOT_CALL)
+    # Crossfade saved on boots with Gapless on: V2.1's config_init, from its GAPLESS read to its mclSetGaplessMode, sets
+    # Gapless 1 whatever was saved, missing included, and saves it; Crossfade off leaves stock's value, unwritten. $18
+    # and $19 hold the strings' base (GOT -0x58f8), $16 the buffer, $17 the default.
+    from m1plus import M1PLUS_GP
+    for held in ({'XFADE':'1','GAPLESS':'0'},{'XFADE':'1'},{'XFADE':'1','GAPLESS':'1'},{'XFADE':'0','GAPLESS':'0'},
+                 {'XFADE':'0','GAPLESS':'1'},{'GAPLESS':'0'}):
+        stock_value=int(held.get('GAPLESS','0'))
+        want=1 if held.get('XFADE')=='1' else stock_value
+        for patched in (True,False):
+            c=Machine(patched); c.mock('mclSetGaplessMode'); c.handlers.pop(syms['write_int_config'])  # stock's, to toolsWriteConfig
+            c.seed={k:v for k,v in c.seed.items() if k not in ('XFADE','GAPLESS')}
+            for k in ('XFADE','GAPLESS'): c.config.pop(k,None)
+            c.config.update(held); before=dict(c.config)
+            strings=c.get(M1PLUS_GP-0x58f8)
+            for r,v in ((UC_MIPS_REG_SP,0x7000f000),(UC_MIPS_REG_GP,M1PLUS_GP),(UC_MIPS_REG_S0,c.alloc(0x100)),(UC_MIPS_REG_S1,c.string('0')),
+                        (UC_MIPS_REG_S2,strings),(UC_MIPS_REG_S3,strings)):
+                c.u.reg_write(r,v)
+            c.word(0x7000f000+0x18,M1PLUS_GP); c.u.emu_start(0x4e5594,0x4e55e0,count=200000)
+            assert c.u.reg_read(UC_MIPS_REG_PC)==0x4e55e0
+            assert [r[:3] for r in c.config_reads][-1]==('/mnt/data/config.ini','PLAYSET','GAPLESS'),c.config_reads
+            assert [x[1] for x in c.calls if x[0]=='mclSetGaplessMode']==[want if patched else stock_value],(held,patched)
+            wrote=patched and held.get('XFADE')=='1' and held.get('GAPLESS')!='1'
+            assert c.config==(dict(before,GAPLESS='1') if wrote else before),(held,patched,c.config)
+    passed()
 cards=['/mnt/mmc/lockscreenimage/a.jpg','/mnt/mmc/lockscreenimage/b.png']
 m=lock_machine('q2pod:tide'); m.reset=True
 m.word(syms['p_deque_screensaverlist'],m.deque([m.string(n) for n in ['screensaver_default',*cards]],'char*'))

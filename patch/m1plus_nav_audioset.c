@@ -42,4 +42,10 @@ int ringnav_audioset(void *win, void *ctx) {
     audioset_rows(win);
     return result;
 }
+/* V2.1's config_init reads stock's Gapless (PLAYSET GAPLESS) through this (m1plus.py XFADE_BOOT_CALL), then sets
+ * it: Crossfade saved on saves Gapless on first (crossfade.c xfade_boot), as the Q2's ringnav_bootmode does. */
+int m1_gapless_read(const char *path, const char *section, const char *key, char *out, const char *def) {
+    xfade_boot();
+    return toolsReadConfig(path, section, key, out, def);
+}
 #endif
