@@ -130,6 +130,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # parse_albumcovertask_thd's jalr toolsGetAlbumCover calls: Ogg pictures through ffmpeg.
         'GRID_COVER': ((0x4f863c, 0x0320f809, 'coverflow_album_cover'), (0x4f9738, 0x0320f809, 'coverflow_folder_cover'),
                        (0x4f97f4, 0x0320f809, 'coverflow_grid_cover')),
+        # 1.8.8's PNG_GUARDS: each jalr png_init_io after a libpng _setjmp -> jal its guard (coverflow.c), in the
+        # embedded-PNG reader (0x5c91bc) and toolsGrayPngConvRgbPng's read and write (0x5cb7b4).
+        'PNG_GUARDS': ((0x5c92ec, 0x0320f809, 'png_read_guard'), (0x5cb8c4, 0x0320f809, 'png_gray_guard'),
+                       (0x5cbb74, 0x0320f809, 'png_rgb_guard')),
         # Now Playing's info page: its one fill (bal 0x53bc78) goes through ringnav_np_info, which tidies
         # the lines.
         'NP_INFO_CALL': ((0x53d308, 0x0411fa5b, 'ringnav_np_info'),),
@@ -357,6 +361,18 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # song by name first), then the track row's.
         'GRID_COVER': ((0x4dd6a8, 0x0320f809, 'coverflow_album_cover'), (0x4de8a4, 0x0320f809, 'coverflow_folder_cover'),
                        (0x4de960, 0x0320f809, 'coverflow_grid_cover')),
+        # 1.8.8's PNG_GUARDS at V2.1's twins: its embedded-PNG reader (0x5de1a8) and toolsGrayPngConvRgbPng (0x5e0734)
+        # are V1.36's instruction for instruction ($gp's base, strings' and GOT offsets aside), the stack frame too.
+        # Each jalr png_init_io becomes jal its guard, the lw $t9 _setjmp and lw $t9 png_init_io before it pinned; then
+        # pinned, as build.py checks them: each ending's first words (PNG_*_FAIL, patch/m1plus_offsets.inc), the gray
+        # read's sw of the height (0x54) and rows (0x4c) that png_gray_guard reads, and its fclose ending's lw $t9.
+        'PNG_GUARDS': ((0x5de2c0, 0x8f99f5d8, None), (0x5de2d4, 0x8f99f530, None), (0x5de2d8, 0x0320f809, 'png_read_guard'),
+                       (0x5e082c, 0x8f99f5d8, None), (0x5e0840, 0x8f99f530, None), (0x5e0844, 0x0320f809, 'png_gray_guard'),
+                       (0x5e0ad8, 0x8f99f5d8, None), (0x5e0af0, 0x8f99f530, None), (0x5e0af4, 0x0320f809, 'png_rgb_guard'),
+                       (0x5de3dc, 0xafa00028, None), (0x5de3e0, 0x8f99f780, None),
+                       (0x5e08ec, 0x8fbc0028, None), (0x5e08f0, 0x8f99f780, None),
+                       (0x5e0b80, 0x8fbc0028, None), (0x5e0b84, 0x8fa20054, None),
+                       (0x5e08bc, 0xafa20054, None), (0x5e098c, 0xafa2004c, None), (0x5e07b8, 0x8f99f704, None)),
         # parseplaycover_thd's toolsGetExternCover after a local track's embedded art failed (0x4df1e8),
         # under parse_cover_mutex: m1plus_player_cover drops it for ffmpeg (patch/m1plus_player_cover.c).
         'PLAYER_COVER': ((0x4df218, 0x8f99b880, None), (0x4df228, 0x0320f809, 'm1plus_player_cover')),
@@ -405,6 +421,7 @@ CALL_SITE_PURPOSES = {
     'LYRIC_FOLLOW': 'lyric rows whole at the top',
     'LYRIC_ROWS': 'lyrics keep their place on a refresh',
     'GRID_COVER': 'Ogg art in Albums and Folder view',
+    'PNG_GUARDS': 'Album art: a PNG libpng refuses ends its read',
     'NP_INFO_CALL': "Now Playing's info lines",
     'LDAC_HQ': 'LDAC HQ sends 990 kbps',
     'WHEEL_TS_READ': 'wheel ticks',

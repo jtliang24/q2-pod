@@ -74,7 +74,8 @@ def build_sites():
     text = (ROOT/'tools/build.py').read_text()
     consts = set(re.findall(r'^([A-Z][A-Z0-9_]+) = (?:\(|0x)', text, re.M))  # a tuple, or a bare address (1.6.7's SONG_UNKNOWN_CALL)
     used = set(re.findall(r'patch_word\(patched, \*?([A-Z][A-Z0-9_]+)\b', text))
-    used |= set(re.findall(r'^\s+for [\w, ]+ in ([A-Z][A-Z0-9_]+):\n(?:\s+check\(.*\n.*\n)?\s+patch_word\(', text, re.M))
+    # the check before the patch_word may run over several lines (1.8.8's PNG_GUARDS: three)
+    used |= set(re.findall(r'^\s+for [\w, ]+ in ([A-Z][A-Z0-9_]+):\n(?:\s+check\(.*\n(?:.*\n){0,3}?)?\s+patch_word\(', text, re.M))
     return sorted(used & consts)
 
 
