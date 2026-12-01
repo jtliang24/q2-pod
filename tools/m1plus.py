@@ -9,7 +9,7 @@ import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
-                   REMOTE_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
+                   REMOTE_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    run, segments, sha, source_sha256, symbols)
 
@@ -1785,6 +1785,10 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     bluealsa2 = cat(BLUEALSA2)
     check(bluealsa2.count(BT_KEEPALIVE[0]) == 1, 'Unexpected bluealsa2')
     (out/'bluealsa2').write_bytes(bluealsa2.replace(*BT_KEEPALIVE))
+    # A connection the other side opens gets its stream in 1 s, not 30 (1.8.8): V2.1's bluetoothd is V1.36's binary
+    bluetoothd = cat(BLUETOOTHD)
+    check(bluetoothd.count(BT_GRACE[0]) == 1, 'Unexpected bluetoothd')
+    (out/'bluetoothd').write_bytes(bluetoothd.replace(*BT_GRACE))
     (out/'watchdog').write_bytes(cat(WATCHDOG).replace(*WATCHDOG_SLEEP))
     for name, address, old, new in call_site_words(True, ps):
         patch_word(patched, address, old, new, CALL_SITE_PURPOSES[name])
@@ -1844,7 +1848,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     logo_target = out/'logo.jpg'
     logo_target.write_bytes(logo_data)
     for path, src in ((b'release/bin/demo', out/'demo'), (b'usr/bin/hciplayer', out/'peq/hciplayer'),
-                      (BLUEALSA.encode(), out/'bluealsa'), (BLUEALSA2.encode(), out/'bluealsa2'),
+                      (BLUEALSA.encode(), out/'bluealsa'), (BLUEALSA2.encode(), out/'bluealsa2'), (BLUETOOTHD.encode(), out/'bluetoothd'),
                       (WATCHDOG.encode(), out/'watchdog'), (S90PLAY.encode(), out/'S90play'), (S11LOGO.encode(), out/'S11logo'),
                       (b'release/assets/default/raw/images/xx/logo.jpg', logo_target)):
         p = swap_inode(p, path, src)
