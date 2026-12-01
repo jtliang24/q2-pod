@@ -10,7 +10,7 @@
 
 #define STRIP_H 44 /* Classic's strip, its bar holding the title */
 /* The state's room at a row's end: the row's labels end 8 px before it. */
-#define STATE_X (375 - 16 - 84)
+#define STATE_X (UI_W - 16 - 84)
 #define SEG_X 14 /* the switch's box, SEG_H high, centred in the strip */
 #define SEG_H 30
 #define RIM 0x717171 /* Classic's rims: #8E8E8E on its paper, Light Mode's flip */
@@ -42,7 +42,8 @@ static int tab_go(const void *unused) {
 static int tab_touch(void *ctx, void *event) {
     int xy[2] = { I(event, EVENT_X), I(event, EVENT_Y) };
     widget_to_local(ctx, xy);
-    tab_want = xy[0] >= (theme()->painter[PAINT_SELECTION] == SEL_CARD ? GAMES_X - 20 : 188);
+    tab_want =
+        xy[0] >= (theme()->painter[PAINT_SELECTION] == SEL_CARD ? GAMES_X - 20 : UI_W / 2 + 1);
     rearm(&tab_timer, tab_go, 0);
     return 0;
 }
@@ -60,10 +61,10 @@ void *store_tabs(void *page, void *view) {
         void *list = P(view, W_PARENT);
         int y = I(list, W_Y) + h, room = widget_get_prop_int(page, "h", client_h()) - y,
             rows = I(list, W_H) < room ? I(list, W_H) : room;
-        widget_move_resize(list, 0, y, 375, rows);
-        widget_move_resize(view, 0, 0, 375, rows);
+        widget_move_resize(list, 0, y, UI_W, rows);
+        widget_move_resize(view, 0, 0, UI_W, rows);
     }
-    void *strip = widget_factory_create_widget(widget_factory(), "view", page, 0, 0, 375, h);
+    void *strip = widget_factory_create_widget(widget_factory(), "view", page, 0, 0, UI_W, h);
     widget_set_prop_int(strip, "_tab", 0);
     widget_on(strip, EVT_POINTER_DOWN, tab_touch, strip);
     return strip;
@@ -86,7 +87,7 @@ void store_state(void *item, int state) {
     const theme_t *T = theme(); /* page_row_detail's boxes for a row with a detail */
     int x = T->page_x, w = STATE_X - 8 - x;
     widget_move_resize(widget_get_child(item, 0), x, T->page_cap_y, w, T->page_cap_h);
-    widget_move_resize(widget_get_child(item, 1), x, T->page_det_y, state < 0 ? 375 - 16 - x : w,
+    widget_move_resize(widget_get_child(item, 1), x, T->page_det_y, state < 0 ? UI_W - 16 - x : w,
                        T->page_det_h);
     widget_set_prop_int(item, "_state", state);
     widget_invalidate_force(item, 0);
@@ -125,7 +126,7 @@ static void paint_strip(void *w, void *canvas) {
         n[2] = { widget_get_prop_int(w, "_b0", 0), widget_get_prop_int(w, "_b1", 0) };
     static const char *const names[2] = { "Apps", "Games" };
     canvas_set_fill_color(canvas, rgba(0, 255)); /* the paper */
-    canvas_fill_rect(canvas, 0, 0, 375, h);
+    canvas_fill_rect(canvas, 0, 0, UI_W, h);
     if (T->painter[PAINT_SELECTION] == SEL_CARD) { /* Minimal: the names, the open one dotted */
         int x = 36;
         for (int i = 0; i < 2; ++i) {
@@ -139,21 +140,21 @@ static void paint_strip(void *w, void *canvas) {
         if (n[0] + n[1]) {
             char s[24];
             snprintf(s, sizeof s, "%d update%s", n[0] + n[1], n[0] + n[1] == 1 ? "" : "s");
-            text_at(canvas, s, 375 - 20, 0, h, 12, rgba(SUDO_MUTED, 255), RIGHT);
+            text_at(canvas, s, UI_W - 20, 0, h, 12, rgba(SUDO_MUTED, 255), RIGHT);
         }
         return;
     }
     /* Classic and Modern: the switch, Classic's rim grey under a hairline, Modern's the accent */
     int classic = T->painter[PAINT_SELECTION] == SEL_STOPS, y = (h - SEG_H) / 2,
-        half = (375 - 2 * SEG_X) / 2;
+        half = (UI_W - 2 * SEG_X) / 2;
     unsigned accent = accent_tone(0);
-    rect_t box = { SEG_X, y, 375 - 2 * SEG_X, SEG_H },
+    rect_t box = { SEG_X, y, UI_W - 2 * SEG_X, SEG_H },
            in = { SEG_X + 1, y + 1, box.w - 2, SEG_H - 2 },
            open = { tab ? SEG_X + half : SEG_X + 1, y + 1, half - 1 + tab * (box.w - 2 * half),
                     SEG_H - 2 };
     if (classic) {
         canvas_set_fill_color(canvas, rgba(0x2f2f2f, 255));
-        canvas_fill_rect(canvas, 0, h - 1, 375, 1);
+        canvas_fill_rect(canvas, 0, h - 1, UI_W, 1);
     }
     ui_ink_raw(!classic);
     fill_box(canvas, &box, rgba(classic ? RIM : accent, 255), 7);
@@ -185,7 +186,7 @@ static void paint_row(void *w, void *canvas, int state) {
         lit = st.sel_w == P(w, W_PARENT) && st.sel_row == I(w, W_Y) / h, raw = 0;
     unsigned ink = lit ? lit_ink(&raw) : state != 1 ? SUDO_MUTED : card ? 0xffffff : accent_tone(0);
     if (raw) ui_ink_raw(1);
-    text_at(canvas, words[state], card ? 375 - 16 : 375 - 20, 0, h, face_px(12), rgba(ink, 255),
+    text_at(canvas, words[state], card ? UI_W - 16 : UI_W - 20, 0, h, face_px(12), rgba(ink, 255),
             RIGHT);
     if (raw) ui_ink_raw(0);
 }
@@ -194,7 +195,7 @@ static void paint_row(void *w, void *canvas, int state) {
 void store_paint(void *w, void *canvas) {
     if (!on_page || !P(canvas, CANVAS_LCD)) return;
     int h = I(w, W_H);
-    if (h != strip_h() && h != page_h(64)) return; /* no prop lookups for other widgets */
+    if (h != strip_h() && h != page_row_height(64)) return; /* no prop lookups for other widgets */
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
     int state = widget_get_prop_int(w, "_state", -1);
     if (state >= 0)
