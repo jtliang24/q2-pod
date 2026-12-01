@@ -783,6 +783,11 @@ static inline int arc_out(int r, int y) {
 /* tidal_start's way back for a song Download All asked for (tidal_play returns 1): V2.1's URL thread is another
  * (0x51c288), and tidal_start passes no song id (TIDAL_ID_REG), so tidal_play never returns 1 here. */
 #define TIDAL_ALL_RET M1_UNPORTED
+/* Where coverflow.c's PNG guards send a libpng error (1.8.8), at V2.1's twins: its embedded-PNG reader (0x5de1a8)
+ * and toolsGrayPngConvRgbPng (0x5e0734) are V1.36's instruction for instruction, each ending at the same offset. */
+#define PNG_READ_FAIL 0x5de3dc /* the embedded-PNG reader, out of memory: the read structs destroyed, the file closed, no picture */
+#define PNG_GRAY_FAIL 0x5e08ec /* toolsGrayPngConvRgbPng, a cover that isn't gray: lw $gp, the read structs destroyed, the file closed, -1 */
+#define PNG_RGB_FAIL 0x5e0b80  /* and its last steps after writing one: lw $gp, the rows freed from $s0 on, the write structs destroyed, the file closed */
 /* config_init applies the saved play mode itself at boot, before memory play reads the queue: its
  * mclSetPlayMode call (jalr 0x4e596c) returns here. V1.32's goes through ringnav_bootmode. */
 #define BOOT_MODE_RET 0x4e5974

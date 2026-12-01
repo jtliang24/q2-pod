@@ -7,9 +7,9 @@ build.py keeps upstream's Q2 code; its build() hands an M1 Plus input to build()
 found in V2.1's own code."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
-from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
+from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
-                   REMOTE_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
+                   REMOTE_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    run, segments, sha, source_sha256, symbols)
 
@@ -130,6 +130,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # parse_albumcovertask_thd's jalr toolsGetAlbumCover calls: Ogg pictures through ffmpeg.
         'GRID_COVER': ((0x4f863c, 0x0320f809, 'coverflow_album_cover'), (0x4f9738, 0x0320f809, 'coverflow_folder_cover'),
                        (0x4f97f4, 0x0320f809, 'coverflow_grid_cover')),
+        # 1.8.8's PNG_GUARDS: each jalr png_init_io after a libpng _setjmp -> jal its guard (coverflow.c), in the
+        # embedded-PNG reader (0x5c91bc) and toolsGrayPngConvRgbPng's read and write (0x5cb7b4).
+        'PNG_GUARDS': ((0x5c92ec, 0x0320f809, 'png_read_guard'), (0x5cb8c4, 0x0320f809, 'png_gray_guard'),
+                       (0x5cbb74, 0x0320f809, 'png_rgb_guard')),
         # Now Playing's info page: its one fill (bal 0x53bc78) goes through ringnav_np_info, which tidies
         # the lines.
         'NP_INFO_CALL': ((0x53d308, 0x0411fa5b, 'ringnav_np_info'),),
@@ -203,7 +207,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # Tidal's playlist, album and favourite-tracks threads' done store: sb $3,0($2) -> nop.
         'TIDAL_PAGE_DONE': ((0x48c31c, 0xa0430000, 0), (0x48c4ac, 0xa0430000, 0), (0x4891d4, 0xa0430000, 0)),
         # The stream-URL thread's beqz past mcl_tidalStartPlayer -> nop: tidal_start answers without a URL too (1.8.4).
-        'TIDAL_NO_URL': (0x487b20, 0x10400006, 0),
+        'TIDAL_NO_URL': ((0x487b20, 0x10400006, 0),),
         # importPlayList's jalr toolsGetDirectoryM3u8, its lw $t9 pinned: a card app's own playlists only.
         'M3U_DIR_CALL': ((0x518768, 0x0320f809, 'addon_m3u_dir'), (0x518764, 0x8f99bb64, None)),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
@@ -357,6 +361,18 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # song by name first), then the track row's.
         'GRID_COVER': ((0x4dd6a8, 0x0320f809, 'coverflow_album_cover'), (0x4de8a4, 0x0320f809, 'coverflow_folder_cover'),
                        (0x4de960, 0x0320f809, 'coverflow_grid_cover')),
+        # 1.8.8's PNG_GUARDS at V2.1's twins: its embedded-PNG reader (0x5de1a8) and toolsGrayPngConvRgbPng (0x5e0734)
+        # are V1.36's instruction for instruction ($gp's base, strings' and GOT offsets aside), the stack frame too.
+        # Each jalr png_init_io becomes jal its guard, the lw $t9 _setjmp and lw $t9 png_init_io before it pinned; then
+        # pinned, as build.py checks them: each ending's first words (PNG_*_FAIL, patch/m1plus_offsets.inc), the gray
+        # read's sw of the height (0x54) and rows (0x4c) that png_gray_guard reads, and its fclose ending's lw $t9.
+        'PNG_GUARDS': ((0x5de2c0, 0x8f99f5d8, None), (0x5de2d4, 0x8f99f530, None), (0x5de2d8, 0x0320f809, 'png_read_guard'),
+                       (0x5e082c, 0x8f99f5d8, None), (0x5e0840, 0x8f99f530, None), (0x5e0844, 0x0320f809, 'png_gray_guard'),
+                       (0x5e0ad8, 0x8f99f5d8, None), (0x5e0af0, 0x8f99f530, None), (0x5e0af4, 0x0320f809, 'png_rgb_guard'),
+                       (0x5de3dc, 0xafa00028, None), (0x5de3e0, 0x8f99f780, None),
+                       (0x5e08ec, 0x8fbc0028, None), (0x5e08f0, 0x8f99f780, None),
+                       (0x5e0b80, 0x8fbc0028, None), (0x5e0b84, 0x8fa20054, None),
+                       (0x5e08bc, 0xafa20054, None), (0x5e098c, 0xafa2004c, None), (0x5e07b8, 0x8f99f704, None)),
         # parseplaycover_thd's toolsGetExternCover after a local track's embedded art failed (0x4df1e8),
         # under parse_cover_mutex: m1plus_player_cover drops it for ffmpeg (patch/m1plus_player_cover.c).
         'PLAYER_COVER': ((0x4df218, 0x8f99b880, None), (0x4df228, 0x0320f809, 'm1plus_player_cover')),
@@ -405,6 +421,7 @@ CALL_SITE_PURPOSES = {
     'LYRIC_FOLLOW': 'lyric rows whole at the top',
     'LYRIC_ROWS': 'lyrics keep their place on a refresh',
     'GRID_COVER': 'Ogg art in Albums and Folder view',
+    'PNG_GUARDS': 'Album art: a PNG libpng refuses ends its read',
     'NP_INFO_CALL': "Now Playing's info lines",
     'LDAC_HQ': 'LDAC HQ sends 990 kbps',
     'WHEEL_TS_READ': 'wheel ticks',
@@ -539,6 +556,12 @@ M1PLUS_PORTS = {
     # 1.7.6
     'specfolder_click': ('unported', "1.7.6: Scan Folders' tap ticks a folder with no folders inside; V2.1's "
                                      'specfolder page not pinned'),
+    # 1.8.8's 853726a6: Scan Folders keeps its ticks from folder to folder. V2.1 has specfolder_enter (0x4dc384) and
+    # specfolder_back (0x4dc6ec), but the ticks it keeps are specfolder_click's, which the M1 doesn't take.
+    'specfolder_enter': ('unported', "1.8.8: Scan Folders' ticks kept from folder to folder; goes with specfolder_click"),
+    'specfolder_back': ('unported', "1.8.8: Scan Folders' ticks kept from folder to folder; goes with specfolder_click"),
+    'on_cancelchoice_onclick': ('unported', "1.8.8: Scan Folders' Cancel drops the kept ticks; goes with specfolder_click"),
+    'specfolder_scan': ('unported', "1.8.8: Scan Folders' Scan button scans every kept tick; goes with specfolder_click"),
     'check_usb_status': ('unported', "1.7.6: USB Audio/DAC to a host that never reads the card; V2.1's "
                                      'check_usb_status not pinned'),
     'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
@@ -568,7 +591,8 @@ M1PLUS_PORTS = {
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
-#   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, its own M1PLUS_SCRATCH_MAX);
+#   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
+#     SCRATCH_MAX plus the M1's 32 KB);
 #   STOCK_PAGES: stock V1.36's coverflow, spectrum and vu pages, dropped from its image; V2.1 has none;
 #   S12usbcharge: the USB charging guard's boot script; the guard is unported (switch_charge_enable);
 #   q2cgi: the Wi-Fi transfer CGIs without shell commands built from a request; V2.1 ships the same five
@@ -582,6 +606,12 @@ M1PLUS_PORTS = {
 #     tidal_poll reads them, which returns at once with no Download All run;
 #   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
 #     data's end (0xa10fc8) and the payload's segment is its last, so the room above stays the M1's own.
+# 1.8.8's (PNG_GUARDS, BT_GRACE and toolsWriteConfig are ported; BOOT_HOOK's print-fatal-signals comes with BOOT_HOOK):
+#   font_letters and FACE_RANGES: Vietnamese's letters built into stock's font and kept in the bundled faces. The M1
+#     leaves V2.1's own default.ttf as it is (font_quotes isn't taken either), and V2.1's lacks those letters as
+#     V1.36's does, but font_letters' mark offsets are tuned on V1.36's font; the M1 has no bold face (BOLD_RANGES);
+#   default_config's final newline: V2.1's config.ini already ends with one;
+#   art.py's DARK_STATE (Classic's dark bar's play state, dropped): Classic is unported.
 PDR_M1PLUS = (0x5f388c, 0x65800)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -729,8 +759,9 @@ M1PLUS_SHIMS = {
     # 1.8.4's V1.36 routines
     'album_covermode': ('q2only', "1.8.4: Album View's grid (library_lists.c album_view_toggle); V2.1's album_page has "
                                   'no grid or switch'),
-    'widget_vtable_on_paint_self': ('ported', "1.8.4: font_weight.c's bold fallback; its own C on V2.1's flat vtable "
-                                              "(W_VT, VT_ON_PAINT_SELF), as V2.1's widget_on_paint_self calls it"),
+    'widget_vtable_on_paint_self': ('ported', "1.8.4: script.c's bold fallback (font_weight.c's until 1.8.8); its own C "
+                                              "on V2.1's flat vtable (W_VT, VT_ON_PAINT_SELF), as V2.1's "
+                                              'widget_on_paint_self calls it'),
 }
 M1PLUS_FUNCTION_ALIASES = {
     'device_set_volume': 'set_devicevolume',
@@ -837,6 +868,10 @@ M1PLUS_HOOKS = {
     # Standby Limit: into_standby's suspend to RAM (V1.32's device_standby's), V1.32's instruction for
     # instruction; the M1's rtc-ingenic has the same wakealarm
     'toolsIntoStandby': (0x5e5228, 'ringnav_standby', 'standby'),
+    # 1.8.8's settings writer (system.c ringnav_config_write): every save on a copy that replaces config.ini by rename.
+    # V2.1's toolsWriteConfig and the toolsCopyFile it ends with are V1.36's instruction for instruction (only $gp's
+    # base, strings' and GOT offsets differ): /tmp/tmp.cfg, then toolsCopyFile($s5, path) at 0x5e4684 and 0x5e4818.
+    'toolsWriteConfig': (0x5e43f8, 'ringnav_config_write', 'config_write'),
     # Add to Playlist and Add to My Fav (2.9): batch_add_file commits one song at a time on the UI thread, so it runs
     # under the watchdog's long count (m1plus_batch_add.c). The Q2 doesn't hook it (V1.32's 0x4f4be8).
     'batch_add_file': (0x4da7dc, 'ringnav_batch_add', 'batchadd'),
@@ -1284,7 +1319,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'm1plus_library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'books.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'radio.c', 'tidal.c', 'netupdate.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'm1plus_library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'books.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -1318,7 +1353,9 @@ def player_coverage(where, payload, link):
     check(False, f'The M1 player payload reads V1.32 addresses PLAYER_PROFILE does not set: {", ".join(culprits)}')
 
 
-M1PLUS_SCRATCH_MAX = 0x28000  # the demo payload's scratch state, past SCRATCH (build())
+# The demo payload's scratch state, past SCRATCH (build()): upstream's SCRATCH_MAX, plus 32 KB for the M1's own pages'
+# state (Now Playing, Home, the visualizer), so the M1's cap moves with upstream's (1.8.8's 128 to 192 KB).
+M1PLUS_SCRATCH_MAX = SCRATCH_MAX + 0x8000
 # The player payload's base: V2.1's hciplayer's last LOAD ends at 0xe03b38. peq.py's is V1.36's (0xe20000, since 1.8.1).
 PLAYER_BASE = 0xe10000
 
@@ -1706,8 +1743,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     # which put 1.3.8's on the heap's first page on M1. 1.3.9's link.ld takes .bss into .scratch, so the
     # two now agree; the ELF's end stays the bound if a section lands past it again.
     payload_end = max(v + m for _, (t, _, v, _, _, m, _, _) in segments((out/'patch.elf').read_bytes()) if t == 1)
-    # The M1's cap is its own: its scratch is upstream's plus the M1's pages' (Now Playing, Home, the visualizer), and
-    # 1.8.1's Cover Flow letters and loader put a --dev build 324 bytes past build.py's 128 KB. V2.1's demo maps nothing
+    # The M1's cap is upstream's plus its own: its scratch is upstream's plus the M1's pages' (Now Playing, Home, the
+    # visualizer), so M1PLUS_SCRATCH_MAX is SCRATCH_MAX and 32 KB more (1.8.1's Cover Flow letters and loader had put a
+    # --dev build 324 bytes past 1.8.1's 128 KB; 1.8.8's 64 card-app slots, upstream's 192 KB). V2.1's demo maps nothing
     # above its data's end (0xa10fc8), and the heap starts past the payload's segment (docs/m1plus-roadmap.md, the 1.3.8
     # step), so the bound is headroom, not a neighbour.
     check(ps['__scratch_end'] <= payload_end <= SCRATCH + M1PLUS_SCRATCH_MAX, f'Scratch state exceeds its {M1PLUS_SCRATCH_MAX >> 10} KB')
@@ -1754,6 +1792,10 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     bluealsa2 = cat(BLUEALSA2)
     check(bluealsa2.count(BT_KEEPALIVE[0]) == 1, 'Unexpected bluealsa2')
     (out/'bluealsa2').write_bytes(bluealsa2.replace(*BT_KEEPALIVE))
+    # A connection the other side opens gets its stream in 1 s, not 30 (1.8.8): V2.1's bluetoothd is V1.36's binary
+    bluetoothd = cat(BLUETOOTHD)
+    check(bluetoothd.count(BT_GRACE[0]) == 1, 'Unexpected bluetoothd')
+    (out/'bluetoothd').write_bytes(bluetoothd.replace(*BT_GRACE))
     (out/'watchdog').write_bytes(cat(WATCHDOG).replace(*WATCHDOG_SLEEP))
     for name, address, old, new in call_site_words(True, ps):
         patch_word(patched, address, old, new, CALL_SITE_PURPOSES[name])
@@ -1813,7 +1855,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     logo_target = out/'logo.jpg'
     logo_target.write_bytes(logo_data)
     for path, src in ((b'release/bin/demo', out/'demo'), (b'usr/bin/hciplayer', out/'peq/hciplayer'),
-                      (BLUEALSA.encode(), out/'bluealsa'), (BLUEALSA2.encode(), out/'bluealsa2'),
+                      (BLUEALSA.encode(), out/'bluealsa'), (BLUEALSA2.encode(), out/'bluealsa2'), (BLUETOOTHD.encode(), out/'bluetoothd'),
                       (WATCHDOG.encode(), out/'watchdog'), (S90PLAY.encode(), out/'S90play'), (S11LOGO.encode(), out/'S11logo'),
                       (b'release/assets/default/raw/images/xx/logo.jpg', logo_target)):
         p = swap_inode(p, path, src)

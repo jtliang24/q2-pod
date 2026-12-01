@@ -6179,6 +6179,115 @@ title change are shared code the M1 already runs.
 - `q2remote`'s M1 subcommands (`knob`, `peek`, `tap X Y MS`, `swipe`, M1 keys), which have no unit tests on the M1 and get
   their first real use in that pass.
 
+## 109. Merge step: sync to 1.8.8, 64 card apps (Dec 1)
+
+`sync/1.8.8` from `staging` at `768f1463` (§108 landed), one step: upstream 1.8.8 over 1.8.7, 74 commits. What 1.8.8 brings:
+- A card holds 64 apps and games, not 8 (`5c44a4d1`), and `build.py`'s scratch check goes from 128 KB to `SCRATCH_MAX`, 192 KB.
+- A card app's row in the Library, Games or Streaming, as its q2app says (`deaac0ad`).
+- The App Store page in its own `app_store.c`, with Apps and Games tabs.
+- A safer settings writer (`19738a90`): a save writes a copy beside `config.ini` and renames it over the file.
+- PNG guards against libpng retrying a bad PNG forever.
+- A `bluetoothd` patch (`BT_GRACE`).
+- Scan Folders keeps its ticks (`853726a6`).
+- Vietnamese letters.
+- Classic's real status bar (`3af916f2`), with `bar_dark_sync` dropped.
+- A new `script.c`.
+
+**The merge** `704bacef` had conflicts in six files:
+- `README.md`: ours.
+- `docs/internals.md`: upstream's App Store paragraph (32 apps, the `[Games]` section), with the M1's Soloify paragraph kept above it.
+- `patch/navigation.c`: in `bar_sync` upstream drops `bar_dark_sync`; the M1's `#if M1PLUS` `chevron_sync` stays around upstream's line.
+- `patch/netupdate.c`: upstream now has `SH_MAX 32` and the `+8` in `check()`, so the M1's seams for both go. `m1_hidden` (§105)
+  moves into `sh_shown`, which upstream's `sh_rows` and the tab and toast counts all read.
+- `test/fw/test_netupdate.py`: upstream's `SH_MAX = 32`.
+- `tools/build.py`: `VERSION` 1.8.8 beside `Q2_TAR_SHA`.
+
+**Seams.** `#if`-type M1PLUS lines in upstream's files: 264 to 263 (the `SH_MAX` seam gone). `unifdef -DM1PLUS=0` on all 19 touched
+`patch/` files against 1.8.8 leaves the same residue as `staging` against 1.8.7, except `netupdate.c` (18 to 13: the `SH_MAX` and
+`check()` seams gone, `m1_hidden` in `sh_shown`), and `np_bar.c` (12 to 8) and `peq.h` (23 to 25), which are comment shifts after
+`#endif` only. `script.c` and `app_store.c` have none. Multi-line comments on `#if` lines had to be stripped first, or unifdef
+stops part way.
+
+**`.scratch`.** The M1's old cap, `M1PLUS_SCRATCH_MAX = 0x28000` (160 KB, to `0xbf8000`), would have been left with 1,516 B under
+1.8.8's table. `0de9867d` ties the M1's cap to upstream's: `SCRATCH_MAX + 0x8000` = `0x38000` (224 KB, to `0xc08000`), 32 KB for
+the M1's own pages. `__scratch_end` is `0xbf7a14`, 67,052 B under; upstream's own Q2 end is `0xbf57f4` (153,588 B used). The payload
+segment is still demo's last LOAD and V2.1 maps nothing above `0xa10fc8`, so the heap-after-segment reasoning of the 1.3.8 step
+holds.
+
+**Follow-ups** on `sync/1.8.8`:
+- `33426d6d`: `app_store.c` compiles into the M1 payload, after `netupdate.c` in `compile_common`'s source list.
+- `0de9867d`: the M1's scratch cap follows upstream's `SCRATCH_MAX` (above).
+- `65ade5a0`: the `toolsWriteConfig` hook at `0x5e43f8` (`ringnav_config_write`). V2.1's `toolsWriteConfig` and `toolsCopyFile`
+  (`0x5e4044`) are V1.36's instruction for instruction once `$gp`, string and GOT offsets are set aside; both addresses are
+  confirmed by V2.1's dynamic symbols.
+- `96a624f0`: Scan Folders' four new hooks are unported rows in `M1PLUS_PORTS`, with `specfolder_click`.
+- `6b083679`: the PNG guards. V2.1's embedded-PNG reader at `0x5de1a8` and `toolsGrayPngConvRgbPng` at `0x5e0734` match V1.36's 156
+  and 302 instructions. The three `jalr png_init_io` at `0x5de2d8`, `0x5e0844` and `0x5e0af4` become jumps to the guards, with new
+  offsets `PNG_READ_FAIL 0x5de3dc`, `PNG_GRAY_FAIL 0x5e08ec` and `PNG_RGB_FAIL 0x5e0b80`. Before this the M1 built the guards with
+  `li $t9, 0`, and `ports.py` had silently classed the names q2only because its site scan missed multi-line checks, so its regex
+  is widened.
+- `554dd1b2`: V2.1's `bluetoothd` is byte-identical to V1.36's (sha256 `6e6d45d6…`), so the M1 build takes the same `BT_GRACE` patch.
+- `dce9c950`: 1.8.8's `build.py` cases through `suitemerge`, with one hand hunk (the `bluetoothd` check in `shared_checks`).
+- `d8718ce9`: `app_store.c`'s Q2 sizes become the M1's width (`UI_W`, `UI_W / 2 + 1`, `page_row_height(64)`).
+- `7c191ba6`: a card app's Library row on the M1's Library page (below).
+- `ed5d8d6d`: `m1plus.py`'s list of `build()` steps the M1 doesn't take gains `font_letters` and `FACE_RANGES`, `default_config`'s final
+  newline (V2.1's `config.ini` already ends with one) and `art.py`'s `DARK_STATE` (Classic only).
+- `9bdec489`: 1.8.8's `patch.py` cases merged into the M1's copy (below).
+- `01e18e6f`: `CALL_SITES['q2']`'s `TIDAL_NO_URL`, unwrapped since 1.8.4, is a tuple.
+
+**Checks.**
+- New functions `get_specfoldersize` and `clear_specfoldervariate` exist under those names in V2.1. New global
+  `g_allselect_flag`: no V2.1 symbol, so a zero stub; only `scan_folders.c` writes it, and those hooks are unported.
+- `SUITES` is unchanged: 1.8.8's new tests are `fw/test_config_write.py` and `fw/test_scan_folders.py`, both in the fw gate.
+- `q2only.py 1.8.8 --base 1.8.7` lists only the four `PNG_*` offsets, done.
+- Of the functions an M1 file stands in for, `qm_goto`, `list_row_core`, `row_into` and `stream_page_init` are untouched;
+  `page_row_detail` is used by `app_store.c`; `ringnav_localmusic` gains the card's Library rows (below).
+- The Q2's `update.tar` stays byte-identical (`84baea27…` before and after).
+
+**`patch.py` cases.** The M1's copy stays one file. 1.8.8 changes three of upstream's split files (`test/q2emu.py`,
+`test/scenarios/settings_playback.py`, `test/patch.py`); each one's 1.8.7-to-1.8.8 diff went through `suitemerge.merge` against the
+single copy in turn. Seven hunks were merged by hand:
+- the `q2emu` import gains `SCRATCH_MAX`;
+- Classic's dark-bar cases become upstream's `bar_setup` real-bar cases behind the copy's Classic guard, and the dark-bar Light
+  Mode case is dropped as upstream's;
+- the App Store's "Checked just now".
+
+The M1's App Store cases follow the tabs: Soloify on Apps, the six games on Games. `build.py`'s cases went through `suitemerge`
+with one hand hunk (the `bluetoothd` check in `shared_checks`).
+
+**Card-app rows on the M1.**
+- Streaming follows by itself (`addon_name` lists only Streaming-row apps).
+- `row=library` apps get a row on the M1's Library page after the card's media rows, with the shared `stream_app` icon
+  (`m1plus_nav_library.c`, `7c191ba6`).
+- `row=games` apps go to Games, which stays Q2-only on the M1, so the App Store's Games tab lists games that install but can't be
+  opened, as Buddy already did.
+
+**Not ported** (rows in `m1plus-unported.md`): Scan Folders' kept ticks, and Vietnamese letters. Recorded in `m1plus.py`'s list of
+`build()` steps the M1 doesn't take: also `default_config`'s final newline and `art.py`'s `DARK_STATE`. Under existing rows:
+`c4e8eb3d`'s cover-file lock in `ringnav_album_cover` (the `toolsGetAlbumCover` hook is unported), and Classic's real bar (Classic).
+
+**Try builds of both models first:** Q2 V1880 and M1 V08Wm, both exit 0.
+
+**Gates:** all 25 pass on the first run on `--dev` V08Xm (`work/sync/1.8.8/`, `update.bin` `92175b60…`).
+
+**fndiff** against V088m (the build on the device): `work/sync/1.8.8-fndiff.txt`, 425 changed, 171 added, 106 removed of 2078
+payload functions (1.8.5's through 1.8.8's together).
+
+**Open:**
+- `test/m1plus/build.py --build <a Q2 build>` stops at `ARTIST_ALBUMS: 0x4b12bc not patched`, a V1.32 address left from the V1.36
+  rebase. No gate runs that path; the Q2 is checked by upstream's own suite.
+- `test_netupdate.py`'s `@m1_only("netupdate.c's SH_MAX 32")` guard is stale now upstream's is 32 too; harmless.
+- The `print-fatal-signals` boot line comes with `BOOT_HOOK`. Whether the M1 kernel has `/proc/sys/kernel/print-fatal-signals` is
+  unchecked; if not, the echo only fails.
+
+**For A7's device pass:**
+- Settings save and survive with the `toolsWriteConfig` hook (no `config.ini.new` left behind).
+- PNG covers, a damaged PNG cover among them.
+- A car or sink that opens the Bluetooth connection gets its stream in about 1 s.
+- The App Store at 320 px: the Apps and Games tabs and badges, and the state words at row ends.
+- A `row=library` card app on the Library page.
+- The crash log tail after a fatal signal.
+
 ## How to check a build now
 
 ```sh

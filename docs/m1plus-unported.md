@@ -66,7 +66,7 @@ to its [progress](m1plus-progress.md) section.
 | No TF card toasts after a Standby resume | 1.7.3 | `check_cardmount_status` | NOT PORTED; V2.1's `check_cardmount_status` not pinned |
 | Card apps' sort icon beside the search icon | 1.7.6 | `addon.c`'s cap `sort`, `take_sort`, `find_icon` (`s_img_order_navbar`) | NOT PORTED; it follows a taken search, which the M1 never takes, and the M1's `ADDON_CAPS` offers no `sort` |
 | Display → Status Bar: the bar's look picked on its own | 1.7.4 | `OWN_STATUSBAR`, `bar_theme`, Display's `status_row` | NOT PORTED; the M1's Display page keeps its rows, so the bar follows the theme |
-| Scan Folders: a tap on a folder with no folders inside ticks it | 1.7.4 | `scan_folders.c`, `specfolder_click` | NOT PORTED; V2.1's Scan Folders page not pinned |
+| Scan Folders: a tap on a folder with no folders inside ticks it, and the ticks stay from folder to folder | 1.7.4, 1.8.8 | `scan_folders.c`, `specfolder_click`; 1.8.8's `specfolder_enter`, `specfolder_back`, `on_cancelchoice_onclick`, `specfolder_scan` (`853726a6`) | NOT PORTED; V2.1's Scan Folders page not pinned |
 | USB Audio/DAC to a host that never reads the card | 1.7.5 | `usb_dac.c`, `check_usb_status` | NOT PORTED; V2.1's `check_usb_status` not pinned |
 | Headphones Required | 1.8.0, 1.8.4 | stock V1.36's setting: `check_forbid_play_no_headset` in `headset.c`, `upnext.c`; 1.8.4's boot resume skip (`19d9a8ee`) | NOT PORTED; V2.1 has no such setting, and the M1's stand-in (`m1plus_nav_shims.c`) never forbids |
 | Playlist Sort (Time added, or by name) | 1.8.0 | stock V1.36's `sort_playlist_addtime`, `g_playlistsort_flag` | NOT PORTED; V2.1 has one order, Time added: `sort_playlist_addtime` stands in as its `getMusicByPlayList` |
@@ -92,6 +92,7 @@ to its [progress](m1plus-progress.md) section.
 | The USB screen without the clock, in any theme | 1.8.5 | `ed189751` | NOT PORTED; not yet looked at on V2.1's USB screen |
 | Classic's battery % centred on the icons' row | 1.8.5 | `2338a377` | NOT PORTED; Classic is unported |
 | Vortex's sky one flat navy, no gradient | 1.8.5 | `bfe41486`, `games.c` | NOT PORTED; Games are Q2 only on the M1 ([Games](#games)) |
+| Vietnamese letters in the font | 1.8.8 | `font_letters`, `FACE_RANGES` (`77e8b660`) | NOT PORTED; V2.1's own font is kept and lacks them, as V1.36's did; the mark offsets are tuned on V1.36's font, and the M1 has no bold face |
 
 Ported in round 2 and passed on the device ([progress section 91](m1plus-progress.md#91-unported-round-2-nov-15)):
 the player's 1.6.5 to 1.6.7 fixes (stop, preload, seek, DSD/ISO probes, forced end, the DAC release wait), the MP3
