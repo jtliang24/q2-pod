@@ -10901,6 +10901,13 @@ m.open(); assert not m.queried() and len(m.nodes[m.slide]['children'])==3; m.clo
 for writer in WRITERS:
     m.rescan(writer); m.calls=[]; m.open(); assert m.queried()==1; m.close()
     m.calls=[]; m.open(); assert not m.queried(); m.close(); passed()
+# Scan Song Durations (1.8.1): Update Local Music's end (scanAllMusicFile's hook, V2.1's too) marks durations.c's
+# pass due (ds.due, which the UI's durations_poll takes) with the switch on, not with it off.
+for on in (1,0):
+    m=CoverflowMachine(); m.config['SCANDURATIONS']=str(on)
+    m.call(address=payload_syms['pod_settings'],args=(0,0,0,0),gap=0); m.rescan()
+    assert m.get(payload_syms['ds']+60)==on,on  # due: after 3 pointers, 7 unsigned, thread, running..exited
+passed()
 # Update Library while the dialog's count reads songtable on its own connection: stock's
 # scanAllMusicFile and toolsInitDatabase run on a real SQLite file. The scan's thread waits for the
 # count, so the drop commits and the scan runs. Back ends the wait and the scan: no drop is tried.
@@ -22541,8 +22548,9 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
                for l in labels),[(m.nodes[l]['text'],m.nodes[l].get('hscroll_label_set_only_focus'),m.nodes[l].get('hscroll_label_set_xoffset')) for l in labels]
     passed()
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=2)
-    assert texts()==['Artist View: Cover Flow','Sort: Album','Refresh Cover Flow']  # 1.6.7's names, 1.8.4's Sort
-    assert icons==['pset_covermode','pset_covermode','system_update'] and m.nodes[m.settings_view]['children']==rows
+    assert texts()==['Artist View: Cover Flow','Sort: Album','Refresh Cover Flow','Scan Song Durations']  # 1.6.7's names, 1.8.4's Sort, 1.8.1's switch
+    assert icons==['pset_covermode','pset_covermode','system_update','pset_covermode'] and m.nodes[m.settings_view]['children']==rows
+    assert switch_image(m,rows[3])=='switch_on'  # Scan Song Durations: SEED's on
     # Shortcut (4.5), Hold Return (4.4: Previous's hold and the chevron's), then the knob's rows; Knob: Navigation is
     # the default (the iPod UI has no wheel)
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3)
@@ -22624,7 +22632,10 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
     m.mock('opendir@GLIBC_2.0'); m.calls=[]
     assert click(2)==[] and texts()[2]=='Refresh Cover Flow' and did(m,'image_manager_unload_all')
     assert [m.text(c[1]) for c in m.calls if c[0]=='opendir@GLIBC_2.0']==['/mnt/mmc/.coverflow','/mnt/mmc/.sldp']
-    assert m.toasts[-1][3]=='Cover Flow rebuilds artwork next time'; passed()
+    assert m.toasts[-1][3]=='Cover Flow rebuilds artwork next time'
+    # Scan Song Durations (1.8.1): a switch saved as Q2POD SCANDURATIONS; turned off, a running pass is cancelled
+    assert click(3)==[(0,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[3])=='switch_off'
+    assert click(3)==[(1,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[3])=='switch_on'; passed()
 if is_m1plus:
     # Item 78 A: V2.1's rows own their icon directly. A pick and a reopened page must have
     # exactly one filled mark, including the saved THEME=1 (Modern, not unported Classic).
