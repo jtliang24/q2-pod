@@ -11,6 +11,7 @@ static void audioset_rows(void *win) {
     pod_rows(win, VIEW_PLAYSET, POD_ARTIST_AZ, 1, icons);
     void *view = win ? widget_lookup(win, VIEW_PLAYSET, 1) : (void *)0;
     if (view) xfade_row(list_row_into(view, ICON_GAPLESS, xfade_open, (void *)0)); /* crossfade.c */
+    if (view) xfade_gapless_row(view); /* crossfade.c: Gapless stays on while Crossfade is (1.8.9) */
     if (view) {
         char name[256];
         root_read(name);

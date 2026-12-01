@@ -230,6 +230,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'MORE_ARTIST_CLOSE': ((0x5399d4, 0x2624ccf8, 0x26246994), (0x539a00, 0x2484ccdc, 0x24849d3c)),
         'NAV_SHOWN': ((0x504b5c, 0xa0620000, 0xa0600000),),
         'NP_CENTRE': ((0x53dbac, 0x1443000d, 0x1000000d),),
+        'SCAN_CENTRE': ((0x4a2acc, 0x14430009, 0x10000009),),  # 1.8.9
         'STOCK_DB_OPEN': ((0x5c8d64, 0x0320f809, 'stock_db_open'),),
         'VOL_DARK': ((0x4a36b4, 0x10400045, 0),),
         'WHEEL_MODE': ((0x504ba4, 0x0003100a, 0x24020001),),
@@ -584,6 +585,14 @@ M1PLUS_PORTS = {
     'MORE_ARTIST_CLOSE': ('q2only', "Now Playing More's Artist info pages; V2.1 has no artistinfo_page"),
     'NAV_SHOWN': ('q2only', "V1.36's Show Navigation Bar (SYSSET NAVHIDE); V2.1 has none"),
     'NP_CENTRE': ('q2only', "V1.36's Now Playing key-up takes Centre; V2.1's is V1.32's"),
+    # 1.8.9
+    'SCAN_CENTRE': ('q2only', "V1.34's Update Library key-up (updatemusic_dialog_on_keyup) stops the scan on Centre; "
+                              "V2.1's Update Local Music (dialog_scanmusic_dialog_init, 0x47bba8) binds no key-up and "
+                              'tests no key'),
+    'rotate_bgra8888_image': ('q2only', "the flush's word-a-pixel turn is the Q2's 270 alone (the UI landscape, the "
+                                        "panel portrait); V2.1's panel and UI are both portrait, and its flush turns "
+                                        '0 or 180 only (tk_set_lcd_orientation from main, awtk_configinit and the '
+                                        'screen-rotate page), so ringnav_rotate would always fall through to stock'),
     'STOCK_DB_OPEN': ('unported', "1.8.1: stock's database waits out playlist art's reader; playlist art (Playlist "
                                   'View, Row Art) is unported'),
     'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
@@ -612,6 +621,15 @@ M1PLUS_PORTS = {
 #     V1.36's does, but font_letters' mark offsets are tuned on V1.36's font; the M1 has no bold face (BOLD_RANGES);
 #   default_config's final newline: V2.1's config.ini already ends with one;
 #   art.py's DARK_STATE (Classic's dark bar's play state, dropped): Classic is unported.
+# 1.8.9's (rotate_bgra8888_image and SCAN_CENTRE are q2only above; BOOT_HOOK's Bluetooth cleanup after Rockbox comes
+# with BOOT_HOOK):
+#   LOG_HOOK's 8 MB tmpfs for q2-demo.log: the M1 takes no LOG_HOOK (its --dev log is hciplayer's wrapper's);
+#   LABELS' Require Output (Beta): V2.1 has no Headphones Required row (check_forbid_play_no_headset);
+#   the local_apps and local_store icons: the M1's Library draws Apps in its stream_app and App Store in V2.1's own
+#     40 px system_update (m1plus_nav_library.c);
+#   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
+#     the flat look is held back from its Modern (m1_themes);
+#   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
 PDR_M1PLUS = (0x5f388c, 0x65800)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -647,6 +665,10 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_btvolume': 'btsource_volume',
     'g_rotate_mode': 'rotate_mode',
     'g_time_zone': 'time_zone',
+    # A game's dim (addon.c, 1.8.9): the Brightness level, which V2.1 gives the panel as toolSetBackLight(lightness + 1)
+    # (screen_action, 0x4e71c0), as V1.36's config_lightness does g_lightness. V2.1's is a word, V1.36's a byte: 0-100
+    # either way, so the low byte the payload reads is the level.
+    'g_lightness': 'lightness',
     # Songs' sort (navigation.c songs_sorted, 1.6.3): V2.1's getAllMusic takes no argument and reads it itself
     'g_sort_flag': 'sort_flag',
 }
@@ -773,6 +795,10 @@ M1PLUS_FUNCTION_ALIASES = {
     'player_prev_music': 'prev_music',
     'player_next_music': 'next_music',
     'player_save_start': 'save_start_player',
+    # A game's audio (addon.c, 1.8.9): V2.1's save_stop_player (0x4e2304) is V1.36's player_save_stop, call for call
+    # (mclGetPlayStatus, then unless 1 mclGetPlayTime, mclSetSavePlayStatus, mclSetStartSeekTime, ..., mclStop), less
+    # V1.36's trailing 300 ms usleep
+    'player_save_stop': 'save_stop_player',
     'folder_reload_data': 'folder_reload',
     'player_playtime_and_length': 'get_playtimeandlength',
     'player_seek_time': 'seek_time',
@@ -1519,6 +1545,16 @@ def m1_themes():
     check([t['name'] for t in themes] == ['Minimal', 'Modern'], f'M1 themes: {[t["name"] for t in themes]}')
     for t in themes:
         t['cf.thumb'] = 0  # raw-wheel Cover Flow is unported on the M1 volume knob
+    # 1.8.9's flat look (patch/flat.c, np_marks.c): Modern's own pages, prompts, hold menu, volume panel and Home pane in
+    # flat painters. Laid out on the Q2's 375x320 screen and its statusbar_dialog, its flat_ images not in the M1's
+    # rootfs (the M1 takes no theme art): not ported in this step (docs/m1plus-unported.md), so the M1's Modern keeps
+    # 1.8.8's stock pages and Home placeholder. Classic Modern, the flat look over Classic, is on Classic's sets and is
+    # left out above with Classic.
+    for t in themes:
+        if t['name'] != 'Modern': continue
+        for path, key in theme.SCHEMA.items():
+            if path.startswith(('home.pane.', 'pages.', 'dialog.confirm.', 'volume.panel.')): t[key.field] = key.default
+        t.get('light', {}).pop('home_pane', None)
     return themes, theme
 
 

@@ -505,6 +505,7 @@ static inline int arc_out(int r, int y) {
  * upstream's, and NET_TYPE (initNetworkModule's type, V1.32 0xa3bf04) unported. */
 #define SMART_POLL_MS 1000
 #define SMART_IDLE_MS 300000
+#define SMART_RELEASE_MS 30000
 #define SMART_CONNECT_MS 15000
 #define NET_TYPE M1_UNPORTED_ADDR
 /* The Wi-Fi signal (ringnav_wifi_signal) is read from the driver again at most every
@@ -522,11 +523,12 @@ static inline int arc_out(int r, int y) {
 #define RESUME_SAVE_S 60
 #define RESUME_START_S 5
 /* Play counts (docs/internals.md#play-counts): a track over LISTEN_MIN_S counts once half of it,
- * or LISTEN_MAX_S, has been heard; PLAYS_SLOTS counts are kept, the lowest replaced when full, and
- * Most Played lists the top PLAYS_TOP. */
+ * or LISTEN_MAX_S, has been heard; PLAYS_SLOTS counts are kept, the lowest replaced when full but
+ * never one of the PLAYS_FRESH counted last, and Most Played lists the top PLAYS_TOP. */
 #define LISTEN_MIN_S 30
 #define LISTEN_MAX_S 240
 #define PLAYS_SLOTS 512
+#define PLAYS_FRESH 128
 #define PLAYS_TOP 100
 /* Ratings (docs/internals.md#ratings): RATE_SLOTS songs keep 1-4 hearts (5 is My Fav); holding
  * Now Playing's heart RATE_HOLD_MS opens the picker. */
@@ -836,6 +838,9 @@ static inline int arc_out(int r, int y) {
 #define VIEW_BOOTVOL_VALUE "label_vol"
 #define ICON_SWITCH_ON "sset_on"
 #define ICON_SWITCH_OFF "sset_off"
+/* Playback's Gapless switch (crossfade.c GAP_SW): V2.1's list builder (0x4a0c50) names it img_gapless<i> by row, and
+ * its 16 rows (0x97c7d0) put Gapless, id 9, at 9; an image on the row's button, as the Q2's */
+#define GAPLESS_SW "img_gapless9"
 #define SCAN_THREAD 0xa03a44
 #define SCAN_DONE 0xa03a40
 #define BT_PAIRLIST 0xa041c0 /* stock pdeq_btpairlist (a symbol in V2.1) */
