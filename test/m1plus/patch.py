@@ -11820,6 +11820,25 @@ assert [v for k,v in m.files.items() if k.endswith('ringnav-coversort')]==[struc
 m.open(); m.slide=m.find('slide_menu'); m.word(m.slide+O['SLIDE_INDEX'],0); m.press(101); assert m.hold()==11
 assert m.nodes[m.title]['text']=='Album 2'; m.release(); m.pick(1); m.advance(0)
 assert m.query[:2]==('getMusicByAlbum','Album 2'); passed()
+# Fast Navigation (1.8.0, BIGLIBRARY) on, Sort: Year goes by years as Album and Artist go by letters: a fast step
+# (coverflow_jump) lands on the next year's first album, or back on this year's, the year shown as CF_YEAR (1<<31) | year.
+# Off, the years are no letters: one album a step.
+class YearMachine(AlbumRateMachine):
+    """The Year ranking query (YEAR_SQL, coverflow.c rank_by) answered with the albums in list order, each its REC_YEAR."""
+    def hook(self,u,address,size,unused):
+        if self.handlers.get(address,'')=='c:toolsQueryDbTable' and ' order by max(' in self.text(u.reg_read(REGS[1])):
+            self.calls.append(('toolsQueryDbTable',*[u.reg_read(r) for r in REGS[:3]]))
+            self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',e) for e in self.albums]
+            return self.returns(len(self.albums),clobber=True)
+        return super().hook(u,address,size,unused)
+for big in ('1','0'):
+    m=YearMachine(files={'/mnt/data/ringnav-coversort':struct.pack('<i',6)})  # SORT_YEAR
+    m.config['BIGLIBRARY']=big
+    for r,year in zip(m.albums,(1994,1994,2001)): m.word(r+O['REC_CUE_END'],year)  # REC_YEAR
+    m.open(); m.slide=m.find('slide_menu'); letter=m.alloc(4)
+    def jump(at,direction): return m.call(address=payload_syms['coverflow_jump'],args=(m.slide,at,direction,letter),gap=0),m.get(letter)
+    got=[jump(0,1),jump(2,-1)]
+    assert got==([(2,1<<31|2001),(2,1<<31|1994)] if big=='1' else [(1,0),(1,0)]),(big,got); passed()
 
 # Coverflow's own song deque feeds the shared queue menu, independently of stock browsing state.
 for action,want in ((0,['A','T2','B','C']),(1,['A','B','C','T2'])):
@@ -22550,10 +22569,11 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
                for l in labels),[(m.nodes[l]['text'],m.nodes[l].get('hscroll_label_set_only_focus'),m.nodes[l].get('hscroll_label_set_xoffset')) for l in labels]
     passed()
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=2)
-    assert texts()==['Artist View: Cover Flow','Sort: Album','Refresh Cover Flow','Scan Song Durations','Position Bar']  # 1.6.7's names, 1.8.4's Sort, 1.8.1's switch, 1.8.4's bar
-    assert icons==['pset_covermode','pset_covermode','system_update','pset_covermode','pset_covermode'] and m.nodes[m.settings_view]['children']==rows
-    assert switch_image(m,rows[3])=='switch_on'  # Scan Song Durations: SEED's on
-    assert switch_image(m,rows[4])=='switch_off'  # Position Bar: off until turned on
+    assert texts()==['Artist View: Cover Flow','Sort: Album','Refresh Cover Flow','Fast Navigation','Scan Song Durations','Position Bar']  # 1.6.7's names, 1.8.4's Sort, 1.8.0's and 1.8.1's switches, 1.8.4's bar
+    assert icons==['pset_covermode','pset_covermode','system_update','pset_covermode','pset_covermode','pset_covermode'] and m.nodes[m.settings_view]['children']==rows
+    assert switch_image(m,rows[3])=='switch_off'  # Fast Navigation: off unless the key is 1
+    assert switch_image(m,rows[4])=='switch_on'  # Scan Song Durations: SEED's on
+    assert switch_image(m,rows[5])=='switch_off'  # Position Bar: off until turned on
     # Shortcut (4.5), Hold Return (4.4: Previous's hold and the chevron's), then the knob's rows; Knob: Navigation is
     # the default (the iPod UI has no wheel)
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3)
@@ -22636,12 +22656,15 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
     assert click(2)==[] and texts()[2]=='Refresh Cover Flow' and did(m,'image_manager_unload_all')
     assert [m.text(c[1]) for c in m.calls if c[0]=='opendir@GLIBC_2.0']==['/mnt/mmc/.coverflow','/mnt/mmc/.sldp']
     assert m.toasts[-1][3]=='Cover Flow rebuilds artwork next time'
+    # Fast Navigation (1.8.0): a switch saved as Q2POD BIGLIBRARY
+    assert click(3)==[(1,'Q2POD','BIGLIBRARY')] and switch_image(m,rows[3])=='switch_on'
+    assert click(3)==[(0,'Q2POD','BIGLIBRARY')] and switch_image(m,rows[3])=='switch_off'
     # Scan Song Durations (1.8.1): a switch saved as Q2POD SCANDURATIONS; turned off, a running pass is cancelled
-    assert click(3)==[(0,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[3])=='switch_off'
-    assert click(3)==[(1,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[3])=='switch_on'
+    assert click(4)==[(0,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[4])=='switch_off'
+    assert click(4)==[(1,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[4])=='switch_on'
     # Position Bar (1.8.4): a switch saved as Q2POD CFPOSITION
-    assert click(4)==[(1,'Q2POD','CFPOSITION')] and switch_image(m,rows[4])=='switch_on'
-    assert click(4)==[(0,'Q2POD','CFPOSITION')] and switch_image(m,rows[4])=='switch_off'; passed()
+    assert click(5)==[(1,'Q2POD','CFPOSITION')] and switch_image(m,rows[5])=='switch_on'
+    assert click(5)==[(0,'Q2POD','CFPOSITION')] and switch_image(m,rows[5])=='switch_off'; passed()
 if is_m1plus:
     # Item 78 A: V2.1's rows own their icon directly. A pick and a reopened page must have
     # exactly one filled mark, including the saved THEME=1 (Modern, not unported Classic).
