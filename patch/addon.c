@@ -96,7 +96,8 @@
 #if M1PLUS
 /* no library: its update is unported (addon_poll); no game: Library has no Games row on M1
  * (games.c); 1.7.3's audio, sections, art, window and urls and 1.7.6's sort are unported
- * (docs/m1plus-unported.md) */
+ * (docs/m1plus-unported.md); 1.8.9's fieldtext goes with field, wake with urls, audio2 and dim
+ * with games */
 #define ADDON_CAPS "playlist progress pages goto sleep"
 #else
 #define ADDON_CAPS                                                                                 \
