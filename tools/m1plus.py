@@ -621,6 +621,15 @@ M1PLUS_PORTS = {
 #     V1.36's does, but font_letters' mark offsets are tuned on V1.36's font; the M1 has no bold face (BOLD_RANGES);
 #   default_config's final newline: V2.1's config.ini already ends with one;
 #   art.py's DARK_STATE (Classic's dark bar's play state, dropped): Classic is unported.
+# 1.8.9's (rotate_bgra8888_image and SCAN_CENTRE are q2only above; BOOT_HOOK's Bluetooth cleanup after Rockbox comes
+# with BOOT_HOOK):
+#   LOG_HOOK's 8 MB tmpfs for q2-demo.log: the M1 takes no LOG_HOOK (its --dev log is hciplayer's wrapper's);
+#   LABELS' Require Output (Beta): V2.1 has no Headphones Required row (check_forbid_play_no_headset);
+#   the local_apps and local_store icons: the M1's Library draws Apps in its stream_app and App Store in V2.1's own
+#     40 px system_update (m1plus_nav_library.c);
+#   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
+#     the flat look is held back from its Modern (m1_themes);
+#   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
 PDR_M1PLUS = (0x5f388c, 0x65800)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
