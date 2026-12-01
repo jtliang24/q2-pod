@@ -6288,6 +6288,121 @@ payload functions (1.8.5's through 1.8.8's together).
 - A `row=library` card app on the Library page.
 - The crash log tail after a fatal signal.
 
+## 110. Merge step: sync to 1.8.9, Library apps and Classic Modern (Dec 1)
+
+`sync/1.8.9` from `staging` at `5fa8224a` (§109 landed), one step: upstream 1.8.9 over 1.8.8, 207 commits. What 1.8.9 brings:
+- A Library regrouped: card apps whose q2app says `row=library` sit on an Apps page behind one Apps row, and the App Store moves
+  there from System settings (`home.c`, `addon.c`). Appearance gets Hide Apps, Hide Games and Hide App Store.
+- Modern's flat look (`flat.c`, `np_marks.c`): its pages, prompts, hold menu, volume panel and a flat Home pane. Classic Modern is
+  the same look over Classic's sets.
+- Crossfade turns stock's Gapless on and keeps its row on (`crossfade.c`).
+- New store apps: Jellyfin, Utilities and Weather, with Pocket Boy and ClassiCube under Games. The check asks one redirect.
+- A card app's new `ADDON_CAPS` words (`fieldtext`, `wake`, `audio2`, `dim`) and a game's sound and dim.
+- Automatic scrobble uploads wake the radio through `smart_wifi_auto` and let it go (`smart_wifi_release`).
+- `rotate_bgra8888_image` (a flush turned for the Q2's 270), `SCAN_CENTRE`, `LOG_HOOK`'s tmpfs, `BOOT_HOOK`'s Bluetooth cleanup.
+
+**The merge** `2e2c0d45` had conflicts in 15 files:
+- `README.md`: ours.
+- `patch/addon.c`: upstream's `ADDON_CAPS` words under the M1's `#else`.
+- `patch/app_store.c` and `patch/navigation.c` (`paint_caps`): upstream's code, `UI_W` for 375.
+- `patch/coverflow.c`: Home's Library list's Apps row inside the existing `#if !M1PLUS` (`home.lib` is the Q2's).
+- `patch/home.c`: upstream's `library_apps_show`, then `m1plus_nav_library.c`'s include.
+- `patch/navigation.c` and `patch/peq.h`: the Hide Apps, Hide Games and Hide App Store rows, with the M1's knob rows after them.
+- `patch/navigation.c`: `own_pages()` with `QUICK_NAME`; `about_mac` inside the existing `#if !M1PLUS`.
+- `patch/netupdate.c`: upstream's check loop with the M1's `m1_hidden` skip; `custom_sources` then `soloify_listed`.
+- `patch/np_bar.c`: `np_marks_page` on the Q2 side of `np_theme`.
+- `patch/queue_menu.c`: `SORTSELECT_ROW`, upstream's comment.
+- `patch/quick_settings.c`: upstream's swipe test with `QUICK_NAME`.
+- `patch/theme_engine.c`: `theme_rows` is `{ 0, 2, 1, 3 }` on the Q2 and `{ 0, 1 }` on the M1.
+- `patch/volume.c`: upstream's Quick Settings card after the M1's `#endif`.
+- `test/fw/test_netupdate.py`: both sides' cases.
+- `tools/build.py`: `VERSION` 1.8.9 beside `Q2_TAR_SHA`.
+
+**Seams.** The `#if`-type M1PLUS lines in upstream's files stay at 263.
+
+**Follow-ups** on `sync/1.8.9`:
+- `0bdc268d`: `addon.c`'s game audio and dim call `player_save_stop` and read `g_lightness`. V2.1's `save_stop_player` (`0x4e2304`)
+  makes V1.36's calls in the same order, less its trailing `usleep`; V2.1's lightness is the level `screen_action` gives the panel as
+  `toolSetBackLight(lightness + 1)`, a word where V1.36's is a byte. Both pinned in `test/m1plus/build.py`.
+- `bbf8cce9`: `rotate_bgra8888_image` and `SCAN_CENTRE` ruled out as q2only. V2.1's UI and panel are both portrait and the LCD
+  orientation is 0 or 180 only, so the flush hook would always fall through to stock; V2.1's Update Local Music dialog binds no
+  key-up, so there is no Centre to hold back. `CALL_SITES['q2']` gains the site.
+- `890afaad`: `SMART_RELEASE_MS` and `PLAYS_FRESH` in `m1plus_offsets.inc`.
+- `5cac78b4`: `smart_wifi_auto` and `smart_wifi_release` stand-ins in `m1plus_smart_wifi.c`, answering as `smart_wifi.c` does with its row
+  off: no radio woken, none to release.
+- `c9079a32`: the flat look is held back from the M1's Modern. It is laid out on the Q2's 375x320 screen and its `statusbar_dialog`,
+  and its `flat_` images aren't in the M1's rootfs, so `m1_themes` resets Modern's `home.pane`, `pages`, `dialog.confirm` and
+  `volume.panel` keys: the M1's theme table is 1.8.8's again. Classic Modern is left out with Classic by `m1_themes`' `SET0` filter.
+- `15fe0150`: Crossfade keeps Gapless on, on the M1's Playback page. `GAPLESS_SW` and `ICON_SWITCH_ON` name the switch and its image per
+  model. V2.1's Playback list builder (`0x4a0c50`) names the switch `img_gapless<i>` by row; Gapless (id 9) is its row 9 of 16
+  (`0x97c7d0`), and it shows the switch on as `sset_on`. `m1plus_nav_audioset.c` binds the row as `ringnav_audioset` does, again after
+  each of V2.1's rebuilds. `xfade_boot` stays Q2 only (below).
+- `31134a54`: the Library's Apps and App Store rows, as 1.8.9's. `m1plus_nav_library.c` shows one Apps row in the shared `stream_app`
+  icon in place of 1.8.8's row per app, synced as the Q2's is (`addon_apps_sync`), then App Store in V2.1's 40 px Update icon, each
+  unless Appearance hides it. No Games row: `games.c` is the Q2's. System settings (`m1plus_nav_sysset.c`) loses its App Store row.
+- `e7abd67d`: Appearance's Hide Apps and Hide App Store (`m1plus_nav_display.c`), which the Library page reads. Hide Games has no row to
+  hide on the M1. The decision: keep this and the Library rows, and follow upstream's regrouping.
+- `fb57fb75`: `fieldtext`, `wake`, `audio2` and `dim` each go with a word the M1's `ADDON_CAPS` doesn't offer, so it stays as it was.
+- `8b28c5e5`: `m1plus.py`'s list of `build()` steps the M1 doesn't take gains `LOG_HOOK`'s tmpfs, the Require Output label, the
+  `local_apps` and `local_store` icons, the shared-art check and the `flat_` images, and Classic Modern's theme. `BOOT_HOOK`'s Bluetooth
+  cleanup after Rockbox comes with `BOOT_HOOK`, which the M1 takes whole.
+- `5cd269e4`: 1.8.9's `build.py` cases through `suitemerge`: `BOOT_HOOK`'s Bluetooth reset and cleared readiness files. Two hand hunks
+  are left out: they test `LOG_HOOK`'s tmpfs.
+- `efb43108`: 1.8.9's `patch.py` cases merged into the M1's copy (below).
+
+**`patch.py` cases.** The M1's copy stays one file. 1.8.9 changes `test/q2emu.py`, `test/patch.py` and six of upstream's scenario
+files, and adds three (`flat_pages`, `classic_modern`, `rotate`); each changed file's 1.8.8-to-1.8.9 diff went through `suitemerge.merge`
+against the one copy in turn. Hand hunks:
+- `q2emu`'s flush accessors stay stock's, an image's that names none reads NULL, and a playing length can be set.
+- Modern's confirm is the flat look's on the Q2; on the M1 it keeps 1.8.8's frame, with a `not_ported` line. The three new scenario
+  files are the Q2's alone, with `not_ported` lines for the flat look, Classic Modern and the flush's turn.
+- The Library's rows follow the regrouping (Apps, Games, App Store), with the M1's Library page its Apps and App Store rows and
+  Appearance's two Hide rows; System settings loses App Store on both.
+- Crossfade turns Gapless on, on the Q2's page and the M1's.
+- The App Store's live list gains Jellyfin, Utilities, Weather, Pocket Boy and ClassiCube, and a check asks github.com's
+  `releases/latest` redirect, headers only. The M1's recorder takes each transfer's URL at `curl_easy_perform`, so `fetch_on` sets it
+  again on `tls_easy`'s handle. Soloify's row index is now computed: the eleventh.
+- `patch_gaps.GAPS`: ten Classic checks rekeyed for their changed text (a fourth theme row, `THEME=4` past the themes, the Library's
+  20 rows), and the Modern-from-Classic pick now fails at its `theme_pick`, not at its setup.
+- `f07af0d011` is swapped for three Modern-from-Classic `theme_pick(2)` checks.
+
+**Checks.**
+- `test/m1plus/patch.py`: 2,298 scenarios, 133 not ported, 208 expected failures, all in the 2 existing gaps. `build.py`, the audit
+  and `ports.py` pass.
+- `q2only.py` lines ruled out: `about_mac` (the M1 uses V2.1's own About page) and `airplay_more` (the M1 has no AirPlay row in Now
+  Playing's ⋯ menu). `rotate_bgra8888_image`, `SCAN_CENTRE` and `airplay_more` are q2only but not features.
+- `.scratch` ends at `0xbf7aa0`: 66,912 B under `0xc08000`.
+- The Q2's `update.tar` is identical to upstream 1.8.9's (`92ed37f9…`). `host-coverflow`, `host-peq` and `host-remote` pass.
+
+**Not ported** (rows in `m1plus-unported.md`): Modern's flat look; the Classic Modern theme; Hide Games and the Games row; the card-app
+words `fieldtext`, `wake`, `audio2` and `dim`; `xfade_boot` (Crossfade turning Gapless on at boot; it still happens on the next Crossfade
+change); `LOG_HOOK`'s 8 MB tmpfs; the Require Output (Beta) label; the `local_apps` and `local_store` icons; `about_mac`.
+
+**Try builds of both models first:** Q2 V098i (update `532325cb…`) and M1 V099m (update `ffdf4414…`).
+
+**Gates:** all 25 pass (q2compare build audit patch boot menu media np solo bar playback m4b id3 faults seam natural wait ao resample
+headset ldac bluealsa ports unit fw) on `--dev` V09Am (`work/sync/1.8.9/`, `update.bin` `ac0d63e1…`; logs in
+`work/sync/1.8.9-gates/`).
+
+**fndiff** against V088m (the build on the device): `work/sync/1.8.9-fndiff.txt`, 468 changed, 223 added, 109 removed of 2127
+payload functions (1.8.5's through 1.8.9's together).
+
+**For A7's device pass:**
+- The Library's Apps row hidden and shown with `row=library` apps, including after an install and a remove.
+- The App Store row on Library, and gone from System settings.
+- Hide Apps and Hide App Store.
+- Crossfade turns Gapless on, and Gapless stays on.
+- New store apps (Jellyfin, Utilities, Weather; Pocket Boy and ClassiCube under Games), and the check over one connection.
+- Soloify install and remove (`listed()` may refuse the install; that was so before).
+- A card's `.q2/custom-sources.list` adds its apps.
+- Centre during Update Local Music.
+- Modern unchanged from 1.8.8.
+- Books saves the page about 2 s after a turn.
+- `PLAYS_FRESH`.
+
+**Next:** land on `staging`, then A7: a port round over the NOT PORTED rows, one `--dev` device pass against V088m, and release
+1.8.9-m1.1 with the user's go-ahead.
+
 ## How to check a build now
 
 ```sh

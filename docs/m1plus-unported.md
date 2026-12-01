@@ -93,6 +93,15 @@ to its [progress](m1plus-progress.md) section.
 | Classic's battery % centred on the icons' row | 1.8.5 | `2338a377` | NOT PORTED; Classic is unported |
 | Vortex's sky one flat navy, no gradient | 1.8.5 | `bfe41486`, `games.c` | NOT PORTED; Games are Q2 only on the M1 ([Games](#games)) |
 | Vietnamese letters in the font | 1.8.8 | `font_letters`, `FACE_RANGES` (`77e8b660`) | NOT PORTED; V2.1's own font is kept and lacks them, as V1.36's did; the mark offsets are tuned on V1.36's font, and the M1 has no bold face |
+| Modern's flat look: pages, prompts, hold menu, volume panel, the flat Home pane and `np_marks` | 1.8.9 | `flat.c`, `np_marks.c`, `flat_` images, Modern's theme.xml keys `home.pane`, `pages`, `dialog.confirm`, `volume.panel` | NOT PORTED; the painters are laid out for the Q2's 375x320 screen and its `statusbar_dialog`, and the `flat_` images aren't in the M1's rootfs, so `m1_themes` resets those keys and the M1's Modern draws as in 1.8.8 (`c9079a32`) |
+| The Classic Modern theme (the flat look over Classic) | 1.8.9 | `assets/themes/classic-modern` | NOT PORTED; Classic is unported, and `m1_themes`' `SET0` filter already leaves it out with Classic |
+| Hide Games, and the Library's Games row | 1.8.9 | `HIDEGAMES`, `games.c`'s Library row | NOT PORTED; Games are Q2 only on the M1 ([Games](#games)), so there is no row to hide |
+| Card-app words `fieldtext`, `wake`, `audio2` and `dim` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | NOT PORTED; each goes with a word the M1's `ADDON_CAPS` doesn't offer (`field`, `urls`, a game's `audio`), so the list stays as it was |
+| Crossfade turning Gapless on at boot | 1.8.9 | `xfade_boot` (`crossfade.c`) | NOT PORTED; the M1 makes no call from V2.1's `config_init` (`BOOT_MODE_CALL` is native), so an older config with Crossfade on and Gapless off gets Gapless at Crossfade's next change |
+| `LOG_HOOK`'s 8 MB tmpfs for `q2-demo.log` | 1.8.9 | `LOG_HOOK` | NOT PORTED; the M1 takes no `LOG_HOOK`: its `--dev` log is the `hciplayer` wrapper's |
+| The Require Output (Beta) label | 1.8.9 | `LABELS`' Require Output (Beta) | NOT PORTED; V2.1 has no Headphones Required row (`check_forbid_play_no_headset`), see Headphones Required above |
+| The Library's `local_apps` and `local_store` icons | 1.8.9 | `art.py`'s two icons | NOT PORTED; the M1's Library draws Apps in its `stream_app` and App Store in V2.1's own 40 px `system_update` (`m1plus_nav_library.c`) |
+| A tap on the Wi-Fi MAC on About | 1.8.9 | `about_mac` | NOT PORTED; Q2 only: the M1 uses V2.1's own About page |
 
 Ported in round 2 and passed on the device ([progress section 91](m1plus-progress.md#91-unported-round-2-nov-15)):
 the player's 1.6.5 to 1.6.7 fixes (stop, preload, seek, DSD/ISO probes, forced end, the DAC release wait), the MP3
