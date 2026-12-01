@@ -2,7 +2,7 @@
 """Exercise the installed TagLib's native MP4 dispatch, without decoding audio or flashing."""
 import json, pathlib, struct, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))  # test/: mips.py
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1]))  # test/: mips.py, after tools/ (test/build.py would hide build)
 from build import fileoff, segments, TAG_C, patch_m4b_cover
 from mips import machine, read
 from unicorn import UC_HOOK_CODE

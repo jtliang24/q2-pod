@@ -5,7 +5,7 @@ Stock code runs: the vendor's frame walker, FFmpeg's dictionary and ff_replaygai
 the stream's buffer refill and the fd are modelled. Usage: test/m1plus/id3.py BUILD_DIR"""
 import pathlib, struct, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))  # test/: mips.py
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1]))  # test/: mips.py, after tools/ (test/build.py would hide build)
 from build import jal, symbols, sha
 from mips import machine, stubs
 from peq import ID3_CALLS, STOCK_ID3
