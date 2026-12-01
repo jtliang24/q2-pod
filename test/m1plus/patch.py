@@ -7739,7 +7739,7 @@ for title in ('小城故事','もののけ姫','日本語 English','한국어','
 
 # Position bar against each real built-in theme's shelf geometry and each light/dark scheme.
 def position_checks():
-    for theme_id in ('0','1','2'):
+    for theme_id in (('0',MODERN) if is_m1plus else ('0','1','2')):  # the M1's Minimal and Modern
         for light in ('0','1'):
             def position_setup(machine): machine.config.update(THEME=theme_id,LIGHT=light,CFPOSITION='1')
             SETUP[:]=[position_setup]
@@ -7757,15 +7757,17 @@ def position_checks():
                 track,*thumb=m.bands
                 labels=[w for w in m.nodes[covers]['children'] if m.nodes[w]['type']=='hscroll_label']
                 bottom=max(m.get(w+O['W_Y'])+m.get(w+O['W_H']) for w in labels)
-                assert track[:4]==(107,(bottom+m.get(covers+O['W_H']))//2-1,160,2),(theme_id,track,bottom)
+                # ART_SIZE (160) wide, centred under the covers: the Q2's 375 px screen, the M1's 320 px portrait one
+                left=(m.get(covers+O['W_W'])-160)//2
+                assert track[:4]==(left,(bottom+m.get(covers+O['W_H']))//2-1,160,2),(theme_id,track,bottom)
+                assert bottom<track[1] and track[1]+track[3]<=m.get(covers+O['W_H'])
                 xs.append(min(b[0] for b in thumb))
                 assert len(thumb)==4 and [b[2:4] for b in thumb]==[(7,1),(9,1),(9,1),(7,1)]
                 assert 2*track[1]+track[3] == thumb[0][1]+thumb[-1][1]+1
             assert xs[1]>xs[0]>xs[2],(theme_id,light,xs)
             passed()
 
-if is_m1plus: not_ported("Cover Flow's Position Bar (1.8.4 coverflow_position.c): the Q2's shelf under its captions; the M1 has no row for it")
-else: position_checks()
+position_checks()
 
 
 def finger(m,view,points,ms=400,kinds=None):
@@ -22548,9 +22550,10 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
                for l in labels),[(m.nodes[l]['text'],m.nodes[l].get('hscroll_label_set_only_focus'),m.nodes[l].get('hscroll_label_set_xoffset')) for l in labels]
     passed()
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=2)
-    assert texts()==['Artist View: Cover Flow','Sort: Album','Refresh Cover Flow','Scan Song Durations']  # 1.6.7's names, 1.8.4's Sort, 1.8.1's switch
-    assert icons==['pset_covermode','pset_covermode','system_update','pset_covermode'] and m.nodes[m.settings_view]['children']==rows
+    assert texts()==['Artist View: Cover Flow','Sort: Album','Refresh Cover Flow','Scan Song Durations','Position Bar']  # 1.6.7's names, 1.8.4's Sort, 1.8.1's switch, 1.8.4's bar
+    assert icons==['pset_covermode','pset_covermode','system_update','pset_covermode','pset_covermode'] and m.nodes[m.settings_view]['children']==rows
     assert switch_image(m,rows[3])=='switch_on'  # Scan Song Durations: SEED's on
+    assert switch_image(m,rows[4])=='switch_off'  # Position Bar: off until turned on
     # Shortcut (4.5), Hold Return (4.4: Previous's hold and the chevron's), then the knob's rows; Knob: Navigation is
     # the default (the iPod UI has no wheel)
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3)
@@ -22635,7 +22638,10 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow an
     assert m.toasts[-1][3]=='Cover Flow rebuilds artwork next time'
     # Scan Song Durations (1.8.1): a switch saved as Q2POD SCANDURATIONS; turned off, a running pass is cancelled
     assert click(3)==[(0,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[3])=='switch_off'
-    assert click(3)==[(1,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[3])=='switch_on'; passed()
+    assert click(3)==[(1,'Q2POD','SCANDURATIONS')] and switch_image(m,rows[3])=='switch_on'
+    # Position Bar (1.8.4): a switch saved as Q2POD CFPOSITION
+    assert click(4)==[(1,'Q2POD','CFPOSITION')] and switch_image(m,rows[4])=='switch_on'
+    assert click(4)==[(0,'Q2POD','CFPOSITION')] and switch_image(m,rows[4])=='switch_off'; passed()
 if is_m1plus:
     # Item 78 A: V2.1's rows own their icon directly. A pick and a reopened page must have
     # exactly one filled mark, including the saved THEME=1 (Modern, not unported Classic).

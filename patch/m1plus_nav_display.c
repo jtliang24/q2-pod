@@ -5,11 +5,11 @@
  * Appearance, Coverflow and Controls (ipod-ui 4.3), each opening stock's page again (display_open) with its stock
  * rows dropped and its own instead, as the Q2's do. Appearance holds Theme, Light Mode, Accent, Home and Battery
  * (4.5), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist
- * Albums, Coverflow Sort, Refresh Coverflow and Scan Song Durations; Controls Shortcut (4.5), Smart Awake, Hold
- * Return and the volume knob's two rows. Upstream 1.6.4 moved Smart Awake to Display and Controls to System, with
- * Key Tone and Buttons lock: the M1 keeps its layout until it is ported (docs/m1plus-unported.md). No Night Shift
- * (m1plus_offsets.inc LCD_*), no Corners (the glass is square), no Centred Now Playing row here, no Wheel QS or
- * Wheel Sensitivity (no wheel).
+ * Albums, Coverflow Sort, Refresh Coverflow, Scan Song Durations and Position Bar; Controls Shortcut (4.5), Smart
+ * Awake, Hold Return and the volume knob's two rows. Upstream 1.6.4 moved Smart Awake to Display and Controls to
+ * System, with Key Tone and Buttons lock: the M1 keeps its layout until it is ported (docs/m1plus-unported.md). No
+ * Night Shift (m1plus_offsets.inc LCD_*), no Corners (the glass is square), no Centred Now Playing row here, no Wheel
+ * QS or Wheel Sensitivity (no wheel).
  * ponytail: stock's page opened over itself; its own rows' state is never touched on a sub-page. */
 int ringnav_display(void *win, void *ctx) {
     static const char *const titles[] = { 0, "Appearance", "Cover Flow", "Controls", "Theme" },
@@ -61,6 +61,8 @@ int ringnav_display(void *win, void *ctx) {
         pod_rows(win, VIEW_DISPLAY, POD_CF_SORT, 2, cf_icons + 1);
         /* Scan Song Durations (1.8.1): a switch; on, coverflow_scan_all's end has durations.c measure the library */
         pod_rows(win, VIEW_DISPLAY, POD_SCAN_DURATIONS, 1, cf_icons);
+        /* Position Bar (1.8.4): a switch; on, coverflow_position.c's strip under the captions shows while browsing */
+        pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons);
         return result;
     }
     const unsigned char *rows = sub == DISPLAY_APPEARANCE ? appearance : controls;
