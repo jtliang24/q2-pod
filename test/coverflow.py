@@ -8575,14 +8575,18 @@ def main():
     # The rankings (Sort, and an artist's albums) as SQLite runs them on stock's songtable: each
     # year order with ties by name and undated last (YEAR_SQL's own query since 1.8.0, the year a
     # column), the newest song first, and by name (SORT_SQL's two).
-    album_year = macro('ALBUM_YEAR')  # a tag's year, from a full date too (1.4.5)
+    def expand(name):  # macro() with the names inside it expanded: 1.8.7's ALBUM_YEAR is "max(" SONG_YEAR ")"
+        line = re.search(r'^#define ' + name + r' (.*)$', source, re.M)[1]
+        return ''.join(ast.literal_eval(t) if t[0] == '"' else expand(t)
+                       for t in re.findall(r'"(?:[^"\\]|\\.)*"|\b[A-Z][A-Z0-9_]*\b', line))
+    album_year = expand('ALBUM_YEAR')  # a tag's year, from a full date too (1.4.5)
     orders = [''.join(ast.literal_eval(t) for t in re.findall(r'"(?:[^"\\]|\\.)*"', o))
               for o in re.findall(r'SORT_SQL((?:\s*"(?:[^"\\]|\\.)*")+)', source)]
     assert sorted(orders) == ['album COLLATE NOCASE', 'max(time_create) desc'], orders
     assert re.search(r'#define YEAR_SQL\s*"select id,album,songer," ALBUM_TRACK ",albumsonger," ALBUM_YEAR '
                      r'" from songtable" ALBUM_GROUP\s*" order by " ALBUM_YEAR "=0," ALBUM_YEAR', source)
-    year_sql = ('select id,album,songer,' + macro('ALBUM_TRACK') + ',albumsonger,' + album_year + ' from songtable' +
-                macro('ALBUM_GROUP') + ' order by ' + album_year + '=0,' + album_year)
+    year_sql = ('select id,album,songer,' + expand('ALBUM_TRACK') + ',albumsonger,' + album_year + ' from songtable' +
+                expand('ALBUM_GROUP') + ' order by ' + album_year + '=0,' + album_year)
     with sqlite3.connect(':memory:') as db:
         db.execute('create table songtable(id INTEGER PRIMARY KEY AUTOINCREMENT,filename,fileurl,album,songer,style,'
                    'name,composer,albumsonger,year INTEGER,track,cd_num,time,time_end,time_create INTEGER,Initial,bitdepth,samprate)')
