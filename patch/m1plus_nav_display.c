@@ -64,6 +64,11 @@ int ringnav_display(void *win, void *ctx) {
     const unsigned char *rows = sub == DISPLAY_APPEARANCE ? appearance : controls;
     for (unsigned k = 0, n = sub == DISPLAY_APPEARANCE ? sizeof appearance : sizeof controls; k < n; ++k)
         setting_row(view, rows[k]);
+    if (sub == DISPLAY_APPEARANCE) { /* the Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
+        static const char *const hide_icon[] = { ICON_DISPLAY };
+        pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 1, hide_icon);
+        pod_rows(win, VIEW_DISPLAY, POD_HIDE_STORE, 1, hide_icon);
+    }
     if (sub != DISPLAY_CONTROLS) return result;
     /* Hold Return (Previous's hold and the chevron's, ipod-ui 4.4), then the volume knob's role (read by
      * knob_nav_active) and Navigation's direction */
