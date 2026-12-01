@@ -47,6 +47,8 @@ np_view_t np_view_local(void); /* the local page's widgets (m1plus_np_view.c) */
 void np_scrub_start(const np_page_t *p);
 void np_scrub_drag(const np_page_t *p, int sec, int done);
 void np_scrub_end(void);
+/* the Q2's scrub_end, for navigation.c and the files 1.8.7 split from it (np_lyrics.c lyric_hold) */
+#define scrub_end np_scrub_end
 void np_scrub_gone(const np_page_t *p);
 int np_scrubbing(const np_page_t *p);
 unsigned np_scrub_shown(const np_page_t *p, unsigned ms);

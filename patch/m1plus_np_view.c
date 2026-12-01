@@ -191,7 +191,6 @@ void np_scrub_end(void) {
     st.scrub_page = (void *)0;
     p->hold(0);
 }
-#define scrub_end np_scrub_end
 
 static int scrub_expire(const void *info) {
     st.scrub_timer = 0;
