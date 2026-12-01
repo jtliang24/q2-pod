@@ -1391,6 +1391,13 @@ font=lambda want: t.nodes[label].get('style:normal:font_name')==(None if is_m1pl
 t,label,show,page=title_machine(TIMETITLE='0',THEME=MODERN); assert show(page('Albums'))=='Albums' and font('bold')
 assert show(page(None))=='6:14 PM' and font('default'); passed()
 t,label,show,page=title_machine(); assert show(page('Albums'))=='6:14 PM'; passed()  # the clock unless chosen
+# USB mode's page (V2.1's usbmode_page) shows no clock, with Time in Title on or off, in Minimal and Modern; a pop-up over it
+# keeps that, and the next page has the clock back.
+for utt in ('1','0'):
+    for uth in ('0',MODERN):
+        t,label,show,page=title_machine(TIMETITLE=utt,THEME=uth); usb=t.node('window','usbmode_page'); t.word(usb+O['W_PARENT'],t.wm)
+        assert show(usb)=='' and show(t.node('dialog','confirminfo_dialog'))=='' and show(page(None))=='6:14 PM',(utt,uth)
+passed()
 for h,mi,want in ((0,0,'12:00 AM'),(0,5,'12:05 AM'),(9,7,'9:07 AM'),(11,59,'11:59 AM'),(12,0,'12:00 PM'),
                   (12,59,'12:59 PM'),(13,0,'1:00 PM'),(23,59,'11:59 PM')):
     s.clock=(h,mi); minute(); assert clock()==want,(h,mi,clock())
@@ -15153,6 +15160,12 @@ def hshow(win):
     return hm.nodes[htt].get('text',''),hm.nodes[hcl].get('text')
 assert hshow(hm.node('window','bare_page'))==('','6:14') and hshow(hm.node('window','home_page'))==('','')
 assert hshow(hm.node('dialog','confirminfo_dialog'))==('','') and hshow(hm.node('window','bare_page'))==('','6:14'); passed()
+# USB mode's page under Classic: no clock beside its empty title, with Time in Title on or off, nor under a pop-up over it.
+for utt in ('1','0'):
+    ttm,ttc,show=tt_bar(utt)
+    assert show(ttm.node('window','usbmode_page'))==('','') and show(ttm.node('dialog','confirminfo_dialog'))==('','')
+    assert show(ttm.node('window','bare_page'))==('','6:14'),utt
+passed()
 # Off, the title takes the clock's room up to EQ's box (view_right's x plus its own, 222), and its own width back on a page
 # with no title; on, it keeps its own.
 for wtt,wwide in (('0',222-54),('1',98)):
