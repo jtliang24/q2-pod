@@ -230,7 +230,8 @@ release, or at once after a structural step.
 ## Now Playing's Q2-only code
 
 Since progress 72 the M1's Now Playing is `patch/m1plus_np_view.c`. Upstream's edits to these merge cleanly and **don't reach the M1**:
-- in `navigation.c`: `np_sync`, the `glyph` and album branch of `np_theme`, `scrub_start`, `scrub_end`, `settle_poll` and `np_key`;
+- in `np_bar.c`: `np_sync` and the `glyph` and album branch of `np_theme`;
+- in `navigation.c`: `scrub_start`, `scrub_end`, `settle_poll` and `np_key`;
 - in `spotify.c`: `scrub_commit`, the `#if !M1PLUS` key and scrub functions, and `spot_refresh`'s label loop.
 
 One M1 seam binds into the page: `ringnav_playing`'s `#if M1PLUS` block binds `np_bar_touch` on `slider_play` (value-changing
@@ -290,3 +291,4 @@ stay flat or fall.
 | Merge step: sync to 1.8.4, `.scratch` to `0xbd0000` (Nov 30) | 1.8.4 (`69b92d6`) | +5,040/−1,768 over 60 files: flat (1.8.1's was +5,041/−1,768 over 60); the new seams are the five Q2 Pod rows' places in the enums and tables, `battery_now`'s M1 branch, `tidal_start`'s `TIDAL_ID_REG` and the M1's `SW_ROW` in `crossfade.c`; `patch/link.ld` and `build.py`'s `SCRATCH` are upstream's `0xbd0000` |
 | Merge step: sync to 1.8.5, upstream's clang-format (Nov 30) | 1.8.5 (`ed18975`) | +5,170/−1,779 over 60 files: +130/−11 on 1.8.4's +5,040/−1,768, no new seam in upstream's files. clang-format wraps the M1's existing seams onto more lines (`spotify.c` +48, `coverflow.c` +34, `peq_player.c` +9/−3, `peq_ui.c` +7); `netupdate.c`'s `m1_hidden` (§105) is +8; and `peq.h`, `offsets.inc`, `boot.c` and `video.c` each include `m1plus_model.h` |
 | Merge step: sync to 1.8.6 (Nov 30) | 1.8.6 (`839f6f8`) | +5,171/−1,779 over 60 files: flat (1.8.5's was +5,170/−1,779 over 60); the one new line is a blank line in `test/fw/test_video.py`, after the M1's two `@m1_only` icy cases |
+| Merge step: sync to 1.8.7, navigation.c split (Nov 30) | 1.8.7 (`35da769`) | +5,181/−1,777 over 63 files (1.8.6's +5,171/−1,779 over 60): the three new files are upstream's `queue_menu.c`, `quick_settings.c` and `np_lyrics.c`, which now hold the seams that moved with their functions; the M1 seam count in upstream's files is unchanged at 264 |
