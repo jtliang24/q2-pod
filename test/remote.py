@@ -229,8 +229,11 @@ try:
         except ValueError as e: assert why in str(e), e
         else: raise AssertionError(argv)
     q._M1 = False
-    try: q.main(["tap", "1", "2", "3"])
-    except ValueError as e: assert str(e) == "invalid arguments for tap"
+    import contextlib, io  # since 1.8.7's argparse, a usage error exits 2 and says why on stderr
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err): q.main(["tap", "1", "2", "3"])
+    except SystemExit as e: assert e.code == 2 and "the Q2's tap takes no hold" in err.getvalue(), (e.code, err.getvalue())
     else: raise AssertionError("a Q2 tap took a hold")
 finally:
     q.shell, q._M1 = real_shell, None
