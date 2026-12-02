@@ -9597,7 +9597,7 @@ static int field_key(void *top, unsigned key) {
     /* a pending Centre would step (or press OK) again. ponytail: it's dropped, not run, so under
      * Classic it can be the switched-off Sleep Timer's flip */
     stop_timer(&st.edit_press);
-    field_set(top, clamp_step(field_at(top), n - (time_form(top) || set_time_page(top)),
+    field_set(top, clamp_step(field_at(top), n - (set_time_page(top) ? 1 : time_form(top)),
                               key == KEY_FWD_BTN ? 1 : -1));
     return 1;
 }
@@ -9615,7 +9615,7 @@ static int edit_single(const void *info) {
         switch_click(0, 0);
     else if (!n) {
         if (slider_page(top)) navigator_back();
-    } else if (f < n - (time_form(top) || set_time_page(top)))
+    } else if (f < n - (set_time_page(top) ? 1 : time_form(top)))
         field_set(top, f + 1);
     else {
         void *ok = field_widget(top, n);
