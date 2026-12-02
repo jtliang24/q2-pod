@@ -22284,6 +22284,26 @@ if not is_m1plus:
         info=l.call(address=payload_syms['ringnav_hold_info'],args=(l.wm,key),gap=0)
         assert struct.unpack('<2i',l.u.mem_read(info,8))==(key,700)
     passed()
+else:
+    # M1 Plus (HOLD_KEYS at V2.1's input_device_status): the key-long timer's test of a press, run from its time load to
+    # the bnez that skips it, sends Play/Pause's long press, and Previous's where it is Back, after 700 ms, every other
+    # key's after stock's 1000, Previous's on Now Playing too, and Power's once a second, across the clock's low word.
+    h=Machine(); h.config['KNOB']='1'; press=h.alloc(24); stack=h.alloc(0x100)
+    h.u.hook_add(UC_HOOK_CODE,lambda u,*_: u.emu_stop(),begin=0x6a4a30,end=0x6a4a30)  # the loop's next press: skipped
+    def fires(key,held,at=0xffffff00):
+        now=at+held; h.word(press,key); h.word(press+8,at&0xffffffff); h.word(press+12,at>>32)
+        for r,v in ((UC_MIPS_REG_S4,press),(UC_MIPS_REG_S2,now&0xffffffff),(UC_MIPS_REG_V1,now>>32),(UC_MIPS_REG_SP,stack+0x80)):
+            h.u.reg_write(r,v)
+        h.u.emu_start(0x6a494c,0x6a4970,count=500000); pc=h.u.reg_read(UC_MIPS_REG_PC)
+        assert pc in (0x6a4970,0x6a4a30),hex(pc)
+        return pc==0x6a4970
+    back=h.node('button',style='navbar_btnreturn_style')
+    sysset=h.node('window','sysset_page',[h.node('view','navigationbar_view',[back]),h.node()])
+    for top,key,ms in ((sysset,O['KEY_PLAY'],700),(sysset,O['KEY_BACK_BTN'],700),(sysset,O['KEY_CENTER'],1000),
+                       (sysset,O['KEY_FWD_BTN'],1000),(h.node('window','playing_page'),O['KEY_BACK_BTN'],1000)):
+        h.top=top; assert (fires(key,ms-1),fires(key,ms))==(False,True),(h.nodes[top]['name'],key,ms)
+    assert [fires(O['KEY_POWER'],ms) for ms in (999,1000,1050,1999,2000,3020,3050,3999)]==[0,1,0,0,1,1,0,0]
+    assert fires(O['KEY_POWER'],1000,at=0x1000) and not fires(O['KEY_POWER'],1040,at=0x1000); passed()
 m,rows,texts,*_=settings_page('power',NAMES['VIEW_POWER'],{'CHARGELIMIT':'1','LOWPOWER':'1','WAKEDOUBLE':'1'})
 assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+([] if is_m1plus else ['Wake: Double Press','Volume Guard'])+['Standby Limit: Off']; passed()
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15)

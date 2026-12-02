@@ -1368,6 +1368,26 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [stock[fileoff(stock, page + o):].split(b'\0')[0] for o in (0x7c8c, 0x7c9c, 0x7cac, 0x7cbc, 0x7ccc)] == \
         [b'tselector_hour', b'tselector_min', b'tselector_month', b'tselector_day', b'tselector_year']
     assert got(0x4a58c8) == stock_syms['set_systime'] and got(0x4a58d8) == stock_syms['navigator_back']
+    # HOLD_KEYS (1.4.5's, at V2.1's input_device_status): a key-down with no key-long timer (lw 0x14($s0); bnez) adds
+    # one, timer_add(0x6a48a0, ids, 1000) with the li in the jalr's slot, and keeps its id at 0x14. The timer (a PIC
+    # entry, ids its ctx at 0x24) takes time_now_ms ($s2 low, high word at 0x40($sp)), then for each of the 16
+    # 24-byte presses from ids + 0x18 (key at +0, fired at +4, time at +8, aborted at +0x10): Power (0xd2) on
+    # every look, any other key unfired, not aborted, held 1000 ms (subu, sltu, bne, sltiu; bnez skips) sends its
+    # long press (0x110, key in $a3) and marks it fired. Any key held keeps the timer (8, RET_REPEAT), none removes it.
+    assert stock_syms['input_device_status_on_input_event'] == 0x6a4b0c and pic_gp(stock, 0x6a46b8) == M1PLUS_GP
+    assert words(0x6a4770, 9) == (0x8e020014, 0x14400007, 0x240603e8, 0x8f84e2d0, 0x8f99c1f8, 0x02002825, 0x0320f809,
+                                  0x248448a0, 0xae020014)
+    assert got(0x6a4780) == stock_syms['timer_add'] and got(0x6a477c) + 0x48a0 == 0x6a48a0
+    assert pic_gp(stock, 0x6a48a0) == M1PLUS_GP and got(0x6a48b0) == stock_syms['time_now_ms']
+    assert words(0x6a48e8, 2) == (0x0320f809, 0x8c900024) and words(0x6a48f4, 2) == (0x00409025, 0x26110018)
+    assert words(0x6a4904, 1) == (0xafa30040,) and words(0x6a4908, 1) == (0x26170198,)
+    assert words(0x6a491c, 20) == (0x8e820000, 0x240400d2, 0x10440006, 0, 0x10400040, 0, 0x8e820004, 0x1440003d, 0,
+                                   0x92820010, 0x1440003a, 0x8fa30040, 0x8e820008, 0x8e84000c, 0x02421023, 0x00642023,
+                                   0x0242282b, 0x14850003, 0x2c4203e8, 0x14400031)
+    assert words(0x6a497c, 1) == (0x24050110,) and words(0x6a498c, 1) == (0x8e870000,) and m1['EVT_KEY_LONG'] == 0x110
+    assert words(0x6a4a24, 5) == (0x24020001, 0x8fbc0010, 0xae820004, 0x26940018, 0x1697ffb9)
+    assert words(0x6a4a4c, 4) == (0x24020007, 0x10000002, 0xae000014, 0x24020008)
+    assert m1['KEY_POWER'] == 0xd2 and 'ringnav_hold_wait' in ps
     # TIMER_CTX: timer_add(on_timer, ctx, duration) hands both on to timer_manager_add, and timer_info_create(manager,
     # on_timer, ctx, duration) keeps on_timer at 0x20 (timer_info_on_timer calls it from there) and ctx at 0x24
     # (move $19, $a1; move $20, $a2; sw $19, 0x20($s0); sw $20, 0x24($s0)), which a cover hold's edit reads.

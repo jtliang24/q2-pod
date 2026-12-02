@@ -419,6 +419,18 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # (0x64ed04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
         # dialog still open. V2.1's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
         'DIALOG_CLOSE': ((0x64f350, 0x04111353, 'ringnav_dialog_close'), (0x64f354, 0x2484ed04, None)),
+        # 1.4.5's HOLD_KEYS at V2.1's twin: input_device_status has one key-long timer for all held keys (0x6a48a0),
+        # added on a key-down with 1000 ms (li $a2 in timer_add's slot, 0x6a4778) and kept while one is held; it
+        # fires a press's long press once it is held 1000 ms (sltiu 0x3e8, 0x6a4964). The timer looks every 50 ms,
+        # and the press's time test (lw its time; subu, sltu, bne, sltiu) becomes jal ringnav_hold_wait(press, now's
+        # low and high words: $s2, $v1), whose answer the bnez that skips the press reads (m1plus_nav_back.c).
+        'HOLD_KEYS': ((0x6a4778, 0x240603e8, 0x24060032),   # li $a2, 1000 -> li $a2, 50
+                      (0x6a494c, 0x8e820008, 0x02802025),   # lw $v0, 8($s4) -> move $a0, $s4
+                      (0x6a4950, 0x8e84000c, 0x02402825),   # lw $a0, 0xc($s4) -> move $a1, $s2
+                      (0x6a4954, 0x02421023, 'ringnav_hold_wait'),
+                      (0x6a4958, 0x00642023, 0x00603025),   # subu $a0, $v1, $a0 -> move $a2, $v1, the jal's slot
+                      (0x6a495c, 0x0242282b, 0x10000002),   # sltu -> b 0x6a4968, the bnez
+                      (0x6a4960, 0x14850003, 0)),           # bne -> nop, the b's slot
     },
 }
 CALL_SITE_PURPOSES = {
@@ -551,8 +563,6 @@ M1PLUS_PORTS = {
     'MAINSCHEDULING_CALL': ('native', "demo's paced player scheduling (1.5.5), left V2.1's by decision (Nov 14): V2.1 inlines "
                             "player_mainscheduling in on_wm_idle_status, its round trip mclAutoChange's call at 0x4ce834; "
                             "the player's command-driven waits are ported (PLAYER_PROFILE's pause_wait, cmd_done, idle_wait)"),
-    'HOLD_KEYS': ('unported', "Play/Pause's hold at 700 ms (1.4.5); V2.1's input_device_status is unnamed, and the "
-                  'M1 opens the hold menu with a touch long-press too'),
     'STREAM_POLL_CALLS': ('native', "V2.1 creates a Tidal URL worker per request (get_tidal_trackurl, 0x512ed0); "
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
     'TIDAL_PAGE_DONE': ('unported', 'Tidal lists past 50 (1.5.0): goes with the Tidal list threads'),
