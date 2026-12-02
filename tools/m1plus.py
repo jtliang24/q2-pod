@@ -597,8 +597,8 @@ M1PLUS_PORTS = {
     'on_cancelchoice_onclick': ('q2only', "1.8.8: Scan Folders' Cancel; V2.1's page has none (its navbar holds Return, "
                                           'Now Playing and Select All): the kept ticks go when the page is left'),
     # 1.7.6
-    'check_usb_status': ('unported', "1.7.6: USB Audio/DAC to a host that never reads the card; V2.1's "
-                                     'check_usb_status not pinned'),
+    'check_usb_status': ('unported', "1.8.0: USB charging guard (usb_charge.c's ringnav_usb_status, which replaced "
+                                     "1.7.5's usb_dac.c); the guard is unported"),
     'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
     # 1.8.1: the USB charging guard drives the Q2's charge enable, GPIO PE22 (usb_charge.c)
     'switch_charge_enable': ('unported', "1.8.1: USB charging guard; the M1's charge enable GPIO and V2.1's "

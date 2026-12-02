@@ -503,7 +503,7 @@ static inline int arc_out(int r, int y) {
 #define CHARGE_RESUME 75
 #define CHARGE_POLL_MS 5000
 /* Standby limit (docs/internals.md#standby-limit): its three choices after Off, in hours of one
- * Standby, after which the Q2 powers off. On M1 the row is off: toolsIntoStandby isn't hooked. */
+ * Standby, after which the Q2 powers off. The M1 hooks V2.1's toolsIntoStandby (0x5e5228) the same way. */
 #define STANDBY_LIMIT_1 1
 #define STANDBY_LIMIT_2 8
 #define STANDBY_LIMIT_3 24
