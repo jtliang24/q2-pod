@@ -58,8 +58,13 @@ int streaming_open(void *ctx, void *event) {
     m1_svc_row(library_row(view, "row_spotify", spot_open, 0, "Spotify", 1), 0, hide); /* stream_*'s at 40 px (tools/m1plus.py) */
     if (soloify) /* the second backend of the Spotify page, its icon Spotify's for now */
         m1_svc_row(library_row(view, "row_spotify", spot_open, (void *)1, "Soloify", 1), 1, hide);
-    for (int k = 0; k < apps; ++k) /* the card apps on the card (addon.c), as Streaming lists them */
-        m1_svc_row(library_row(view, "stream_app", addon_open, (void *)(long)k, addon_name(k), 1), k + 1 + soloify, hide);
+    for (int k = 0; k < apps; ++k) { /* the card apps on the card (addon.c), as Streaming lists them */
+        /* each with its own icon (addon_icon): its 40 px icon-40.png 1:1, else its icon.png scaled down to the
+         * row's 40 px, else stream_app */
+        void *row = library_row(view, addon_icon(k), addon_open, (void *)(long)k, addon_name(k), 1);
+        image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
+        m1_svc_row(row, k + 1 + soloify, hide);
+    }
     m1_svc_row(library_row(view, "row_radio", radio_open, 0, "Internet Radio", 1), st.svc_n + 1, hide);
     m1_svc_row(library_row(view, "stream_airplay", airplay_open, 0, "AirPlay", 1), st.svc_n + 2, hide);
     library_row(view, "row_stream_config", stream_config, 0, "Configuration", 1);

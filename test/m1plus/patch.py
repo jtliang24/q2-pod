@@ -19730,10 +19730,9 @@ if 'usbmode_page_init' in HOOKS:
     else: assert list(rows)==['Spotify','Deezer','File Browser','Soulseek','Tidal Downloads','Internet Radio','AirPlay','Configuration'],list(rows)
     icons={'Deezer':'file:///mnt/mmc/.deezer/icon-40.png',
            'Soulseek':'file:///mnt/mmc/.soulseek/icon.png','File Browser':'stream_app'}
-    if is_m1plus:  # the Q2 Pod page keeps V2.1's 40 px stream_app: a card app's own icon (1.5.0, #88) is unported
-        not_ported("A card app's own Streaming icon on the Q2 Pod page (1.5.0, #88)"); icons={t:'stream_app' for t in icons}
     for t,want in icons.items():
         icon=m.nodes[rows[t]]['children'][0]; assert m.nodes[icon]['image']==want and not m.nodes[rows[t]].get('name'),(t,m.nodes[icon]['image'])
+        if is_m1plus: assert m.nodes[icon].get('draw_type')==O['IMAGE_DRAW_SCALE_DOWN'],t  # the 52 px one fits the row's 40 px box
     passed()
     # Capabilities (addon.c addon_scan, docs/internals.md): every Streaming scan writes /tmp/q2-addon.caps, the
     # card-app features this firmware has as words on one line, a set; a stale file is written over. M1 Plus: no
