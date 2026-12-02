@@ -419,6 +419,16 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # (0x64ed04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
         # dialog still open. V2.1's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
         'DIALOG_CLOSE': ((0x64f350, 0x04111353, 'ringnav_dialog_close'), (0x64f354, 0x2484ed04, None)),
+        # 1.2.9's extra time zones (build.py patch_timezones) at V2.1's twins. Time zone's page builder (0x4a2424) makes
+        # Automatic and the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29; the click
+        # (0x4a25b8) takes a row name below 30 as zone name - 2; config_init keeps a saved zone below 27, else 22. Each
+        # count takes all of TIMEZONES. The layout reads its label from its stack's copy of the 27-entry table
+        # (0x97c810): its jalr strcpy(buf, table[i - 2]), lw $t9 pinned, becomes jal m1_timezone_label(buf, i - 2).
+        'TIMEZONES': ((0x4a246c, 0x2402001d, 0x24020000 | (len(TIMEZONES) + 2)),  # li $v0, 29
+                      (0x4a2604, 0x2c43001e, 0x2c430000 | (len(TIMEZONES) + 3)),  # sltiu $v1, $v0, 30
+                      (0x4e65dc, 0x2c43001b, 0x2c430000 | len(TIMEZONES)),        # sltiu $v1, $v0, 27
+                      (0x4a2244, 0x8f99f324, None), (0x4a2248, 0x0320f809, 'm1_timezone_label'),
+                      (0x4a224c, 0x8c450080, 0x02802825)),                        # lw $a1, 0x80($v0) -> move $a1, $s4
         # 1.4.5's HOLD_KEYS at V2.1's twin: input_device_status has one key-long timer for all held keys (0x6a48a0),
         # added on a key-down with 1000 ms (li $a2 in timer_add's slot, 0x6a4778) and kept while one is held; it
         # fires a press's long press once it is held 1000 ms (sltiu 0x3e8, 0x6a4964). The timer looks every 50 ms,
@@ -493,6 +503,7 @@ CALL_SITE_PURPOSES = {
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
     'STOCK_DB_OPEN': "stock's database waits out a reader",
     'DIALOG_CLOSE': "a modal dialog's close skips one already gone",
+    'TIMEZONES': 'the extra time zones',
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -530,9 +541,6 @@ M1PLUS_PORTS = {
     'quick_lock': ('native', "V2.1's Buttons lock (roadmap 4)"),
     'read_artistype_value': ('native', "V2.1's Artists page has its own Artist/Album Artist switch (roadmap 4)"),
     'saver_cover': ('native', "V2.1's image_base_set_image always invalidates (progress 29)"),
-    'select_timezone': ('unported', "the extra time zones (1.2.9); V2.1's select_timezone is 0x4d6b2c, but its 27 "
-                        'labels are a pointer table (0x97c810) its row layout (0x4a21c8) copies to the stack, and '
-                        "its counts are at 0x4a246c, 0x4a2604, 0x4e65dc and 0x4d6b68 (roadmap U4)"),
     'toolsQueryContentDbTable': ('unported', "an artist's albums tab's album-artist rewrite (1.2.9); V2.1 has no "
                                  'toolsQueryContentDbTable'),
     'write_int_config': ('native', "Bluetooth's own saved level (1.3.8); V2.1 keeps it apart, [PLAYSET] BTVOLUME, "
@@ -568,7 +576,6 @@ M1PLUS_PORTS = {
     'TIDAL_PAGE_DONE': ('unported', 'Tidal lists past 50 (1.5.0): goes with the Tidal list threads'),
     'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51c288); goes with Tidal "
                      'Downloads (REC_TIDAL_ID)'),
-    'timezone_row': ('unported', "the time zone rows' offsets in effect now (1.5.0): goes with select_timezone"),
     'folder_click': ('unported', "videos played from Folder view (1.5.0), where the Q2's Videos row now opens; "
                      "V2.1's folder row click is not yet found. The M1's Videos row keeps 1.4.5's list "
                      '(m1plus_books_video.c videos_open)'),
@@ -978,6 +985,10 @@ M1PLUS_HOOKS = {
     # every ticked playlist in one transaction (m1plus_nav_playlist_delete.inc), where stock's batch_delete_file
     # (0x4e1408) deletes each header and its entries apart and says success whatever happened.
     'playlist_delete_click': (0x53dbcc, 'ringnav_playlist_delete', None),
+    # The extra time zones (1.2.9, 1.5.0; CALL_SITES TIMEZONES): every saved index's TZ, and Time zone's rows, each
+    # the offset in effect now, west to east. V2.1's timezone_listitem_layout is only the zone rows' (i from TZ_ROW).
+    'select_timezone': (0x4d6b2c, 'ringnav_timezone', 'timezone'),
+    'timezone_listitem_layout': (0x4a21c8, 'ringnav_timezone_row', 'timezone_row'),
 }
 
 def m1plus_symbols(syms, symbol_table):
@@ -1767,11 +1778,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     # Classic's bold font (4.1) comes with the iPod assets: no range, so bold_label never picks it
     header.append('#define BOLD_RANGES {0, 0}')
     header.append('#define CLASSIC_LIGHT_RANGES {0, 0}')  # Classic's face (1.6.7): Classic is unported
-    # navigation.c's ringnav_timezone and ringnav_timezone_row name them; their hooks, select_timezone and
-    # timezone_row, are unported (M1PLUS_PORTS)
+    # clock.c's ringnav_timezone and ringnav_timezone_row name them, m1_timezone_label the labels (CALL_SITES TIMEZONES)
     header.append('#define TIMEZONE_NAMES {' + ','.join(json.dumps(zone) for _, zone in TIMEZONES) + '}')
     header.append('#define TIMEZONE_ORDER {' + ','.join(map(str, TIMEZONE_ORDER)) + '}')
     header.append('#define TIMEZONE_CITIES {' + ','.join(json.dumps(label.split(' ', 1)[1]) for label, _ in TIMEZONES) + '}')
+    header.append('#define TIMEZONE_LABELS {' + ','.join(json.dumps(label) for label, _ in TIMEZONES) + '}')
     syms, stubs = m1plus_symbols(syms, symbol_table)
     stubbed = dict(stubs)
     for name in [*CONTEXT_DATA, *M1PLUS_CONTEXT_DATA]:

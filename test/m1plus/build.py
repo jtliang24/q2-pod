@@ -1100,6 +1100,23 @@ def m1plus_checks(directory, manifest, stock, demo, read):
              0x4a2310: li(5, 282), 0x4a2308: li(6, 17), 0x4a2304: li(7, 26),  # time zone's tick
              0x4a7fa0: li(5, 282), 0x4a7f98: li(6, 17), 0x4a7f94: li(7, 26)}  # language's tick
     assert all(words(a, 1) == (w,) for a, w in shape.items()), [hex(a) for a, w in shape.items() if words(a, 1) != (w,)]
+    # The extra time zones (CALL_SITES TIMEZONES). select_timezone and timezone_listitem_layout are hooked (M1PLUS_HOOKS);
+    # time_zone has four readers, all in the file: the layout's tick, the click, select_timezone and config_init.
+    assert {i for i in range(0, len(stock) - 3, 4) if struct.unpack_from('<I', stock, i)[0] & 0xffe0ffff == 0x8f80aeac} == {
+        fileoff(stock, a) for a in (0x4a2374, 0x4a2698, 0x4d6b60, 0x4e65e4)} and got(0x4a2374) == stock_syms['time_zone']
+    # The layout copies the 27 labels at 0x97c810 (NULL-ended) to its stack (memcpy of 108 bytes) and reads entry
+    # i - 2 ($s4) for row i, which is named i and ticked for zone i - 2: the page builder's rows 0 and 1 are Automatic
+    # and the caption (TZ_ROW), and it bals the layout from row 2 (0x4a25a8). The click names zone name - 2.
+    table = got(0x4a2210) + struct.unpack_from('<h', stock, fileoff(stock, 0x4a2218))[0]
+    assert table == 0x97c810 and words(table, 28)[27] == 0 and 0 not in words(table, 27)
+    assert stock[fileoff(stock, words(table, 1)[0]):].startswith(b'timezone_gmt-12\0')
+    assert words(0x4a21dc, 1) == (0x2406006c,) and words(0x4a220c, 1) == (0x2674fffe,) and words(0x4a2240, 1) == (0x02221021,)
+    assert words(0x4a2374, 3) == (0x8f82aeac, 0x8c420000, 0x16820026)  # the tick: time_zone == i - 2
+    assert words(0x4a2344, 1) == (0x02803825,) and words(0x4a23b4, 1) == (0x02603825,)  # image_choice{i - 2}, name i
+    assert words(0x4a25a8, 2) == (branch(0x04110000, 0x4a25a8, 0x4a21c8), 0x00408025) and words(0x4a2598, 1) == (0x02402825,)
+    assert words(0x4a2510, 2) == (0x24020001, 0x1642001a) and m1plus_inc('TZ_ROW') == 2
+    assert words(0x4a269c, 1) == (0x2450fffe,) and words(0x4e65d4, 1) == (0x24040016,)  # zone = name - 2; default 22
+    assert words(0x4e65ec, 1) == (branch(0x04110000, 0x4e65ec, M1PLUS_HOOKS['select_timezone'][0]),)
     # Its row icons (settings_icons): every 40 px pset_, sset_, system_ and playset_ image, hashed; already SET_ICON
     # square RGBA, so the build ships them as they are, and the image hook leaves their category colours alone.
     import fnmatch

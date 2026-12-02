@@ -3,6 +3,7 @@
  * now names; patch/m1plus_offsets.inc gives V2.1's. */
 #define UI_W 375
 #define CHOICE_CHECK "select" /* a CHOICE picker's checked option's image */
+#define TZ_ROW 1 /* Time zone's first zone row (timezone_row's i): row 0 is Automatic */
 #define UI_H 320
 #define BOTTOM 290
 #define STATUS_H 30 /* the status bar: BOTTOM is UI_H - STATUS_H */

@@ -59,18 +59,19 @@ static void zone_caption(void *item) {
         theme_font(cap, ROLE_INFO, FONT_ROW);
     }
 }
-/* Row i > 0 shows zone rows[i - 1] as "GMT-4 New York", the offset it has now, so a zone on
- * daylight saving reads as its clocks do; stock names, ticks and clicks by the index it is given.
- * Focus-only, a label too long for the row keeps its ellipsis instead of scrolling once as the
+/* Row i from TZ_ROW shows zone rows[i - TZ_ROW] as "GMT-4 New York", the offset it has now, so a
+ * zone on daylight saving reads as its clocks do; stock names, ticks and clicks by the index it is
+ * given. Focus-only, a label too long for the row keeps its ellipsis instead of scrolling once as the
  * page opens. */
 void ringnav_timezone_row(void *item, int i) {
     static const char *const cities[] = TIMEZONE_CITIES;
     static unsigned char rows[TZ_COUNT];
-    if (i == 1) tz_now(rows); /* stock builds rows 0, 1, 2, ... */
-    int zone = i > 0 && i <= (int)TZ_COUNT ? rows[i - 1] : -1;
-    stock_timezone_row_trampoline(item, zone < 0 ? i : zone + 1);
-    if (i == 1) zone_caption(item);
-    void *row = widget_get_child(item, widget_count_children(item) - 1); /* stock's button */
+    if (i == TZ_ROW) tz_now(rows); /* stock builds rows 0, 1, 2, ... */
+    int zone = i >= TZ_ROW && i < TZ_ROW + (int)TZ_COUNT ? rows[i - TZ_ROW] : -1;
+    stock_timezone_row_trampoline(item, zone < 0 ? i : zone + TZ_ROW);
+    if (i == TZ_ROW) zone_caption(item);
+    /* stock's button; V2.1's row holds its label and tick itself */
+    void *row = M1PLUS ? item : widget_get_child(item, widget_count_children(item) - 1);
     for (unsigned c = 0; row && c < widget_count_children(row); ++c) {
         void *label = widget_get_child(row, c);
         if (tk_strcmp(widget_get_type(label), "hscroll_label")) continue;

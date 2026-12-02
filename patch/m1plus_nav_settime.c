@@ -1,6 +1,17 @@
-/* M1 Plus: Knob: Navigation on Set Time Manually. patch/navigation.c includes this before its
- * setting editors. */
+/* M1 Plus: Knob: Navigation on Set Time Manually, and Time zone's row labels. patch/navigation.c
+ * includes this before its setting editors. */
 #if M1PLUS
+/* Zone zone's label ("GMT-12 Baker Island") into timezone_listitem_layout's 128-byte buf, for its
+ * strcpy from stock's 27-entry table (m1plus.py CALL_SITES TIMEZONES), as build.py's
+ * patch_timezones relabels the Q2's; ringnav_timezone_row then shows the offset in effect now. */
+char *m1_timezone_label(char *buf, int zone) {
+    static const char *const labels[] = TIMEZONE_LABELS;
+    const char *s = zone >= 0 && zone < (int)(sizeof labels / sizeof *labels) ? labels[zone] : "";
+    unsigned n = 0;
+    for (; s[n] && n < 127; ++n) buf[n] = s[n];
+    buf[n] = 0;
+    return buf;
+}
 /* V2.1's Set Time Manually, datetime_page, is V1.32's manualtime_page in another form: a slide of
  * the time (tselector_hour, tselector_min), then one of the date (year, month, day), and no OK.
  * Either slide's Return (btn_timereturn, btn_datereturn: 0x4a576c) reads all five, sets the clock

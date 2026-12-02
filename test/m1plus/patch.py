@@ -68,6 +68,7 @@ if is_m1plus:
     HOOKS['saverscreen_page_init'] = M1PLUS_HOOKS['screensaver_page_init']
     HOOKS['mclSetBtVol'] = M1PLUS_HOOKS['mclSetVol']  # V2.1's DAC and Bluetooth setter in one
     HOOKS['dialog_statusbar_dialog_init'] = M1PLUS_HOOKS['dialog_dropdown_dialog_init']  # Quick Settings (QUICK_NAME)
+    HOOKS['timezone_row'] = M1PLUS_HOOKS['timezone_listitem_layout']  # Time zone's zone rows only (TZ_ROW)
     # Every hook a test enters is one V2.1 really jumps from (the renames above are the same entries).
     assert set(HOOKS.values()) <= set(M1PLUS_HOOKS.values())
     WM_PAINT_LEAF = WM_PAINT_LEAF_M1PLUS
@@ -18241,15 +18242,16 @@ if 'select_timezone' in HOOKS:
     def zone_label(i):
         m=abs(zone_now[i]); return f"GMT{'-' if zone_now[i]<0 else '+'}{m//60}{f':{m%60:02d}' if m%60 else ''} {TIMEZONES[i][0].split(' ',1)[1]}"
     saved=zone_rows[5]; zones.byte(syms['g_time_zone'],saved)
-    for row in range(1,len(TIMEZONES)+1):
+    TZ=O['TZ_ROW']  # the first zone row: the Q2's builder's row 1, V2.1's zone-row layout's 2 (after the caption)
+    for row in range(TZ,TZ+len(TIMEZONES)):
         item=zones.node('list_item'); zones.calls=[]; zones.call(address=HOOKS['timezone_row'][0],args=(item,row,0,0),gap=0)
-        if row==1:
+        if row==TZ:
             assert len([c for c in zones.calls if c[0]=='tzset@GLIBC_2.0'])==len(TIMEZONES)+1
             assert [zones.text(c[1]) for c in zones.calls if c[0]=='toolsSetTimeZone']==[z for _,z in TIMEZONES]+[TIMEZONES[saved][1]]
-        index=zone_rows[row-1]; button,=zones.nodes[item]['children']; label,image=zones.nodes[button]['children']
-        assert zones.nodes[button]['name']==str(index+1)  # the click handler's atoi, less one, is the saved index
+        index=zone_rows[row-TZ]; button,=[item] if is_m1plus else zones.nodes[item]['children']; label,image=zones.nodes[button]['children']
+        assert zones.nodes[button]['name']==str(index+TZ)  # the click handler's atoi, less TZ, is the saved index
         assert zones.nodes[label]['text']==zone_label(index) and zones.nodes[label]['hscroll_label_set_only_focus']==1
-        assert zones.nodes[image]['name']==f'image_choice{index}' and zones.nodes[image]['image']==('select' if index==saved else 'unselect')
+        assert zones.nodes[image]['name']==f'image_choice{index}' and zones.nodes[image]['image']==(('selected' if is_m1plus else 'select') if index==saved else 'unselect')
     zone_labels=[zone_label(i) for i in zone_rows]
     assert zone_labels.index('GMT-4 New York')<zone_labels.index("GMT-3:30 St. John's")<zone_labels.index('GMT-3 Halifax')<zone_labels.index('GMT-3 Buenos Aires')
     assert 'GMT-5 Chicago' not in zone_labels and 'GMT-6 Chicago' in zone_labels
@@ -18261,9 +18263,10 @@ if 'select_timezone' in HOOKS:
         cap=z.node('hscroll_label','',text='Time Zone Selection') if text else z.node('button','0'); first=z.node('list_item'); capitem=z.node('list_item','',[cap]); item=z.node('list_item')
         sv=z.node('scroll_view','scroll_view',[first,capitem,item]); parents(z,sv); place(z,cap,0,20,375,20)
         z.call(address=HOOKS['timezone_row'][0],args=(item,1,0,0),gap=0); return z,cap
-    z,zc=zone_caption(1); assert wbox(z,zc)==(0,0,375,32) and z.nodes[zc]['style:normal:font_name']=='classic-light' and z.nodes[zc]['style:normal:font_size']==17
-    z,zc=zone_caption(1,0); assert wbox(z,zc)==(0,20,375,20)
-    z,zc=zone_caption(0); assert wbox(z,zc)==(0,20,375,20); passed()
+    if not is_m1plus:  # Classic is unported on M1 Plus, and V2.1's caption is its own row
+        z,zc=zone_caption(1); assert wbox(z,zc)==(0,0,375,32) and z.nodes[zc]['style:normal:font_name']=='classic-light' and z.nodes[zc]['style:normal:font_size']==17
+        z,zc=zone_caption(1,0); assert wbox(z,zc)==(0,20,375,20)
+        z,zc=zone_caption(0); assert wbox(z,zc)==(0,20,375,20); passed()
     def stream_rows(m):
         """Streaming's page over stock's one Tidal row: the hook's rows' buttons by their labels, in order."""
         tidal=m.node('list_item','',[m.node('image',image='list_tidal')])
@@ -18273,8 +18276,6 @@ if 'select_timezone' in HOOKS:
         for r in m.nodes[view]['children'][1:]:
             b=m.nodes[r]['children'][0]; rows[m.nodes[m.nodes[b]['children'][1]]['text']]=b
         return rows
-else:
-    not_ported('The extra time zones (select_timezone not hooked on M1 Plus)')
 def streaming(m):
     """Streaming's rows, label to tap target: stock Streaming's one Tidal row, then the hook's
     Spotify, Internet Radio and AirPlay rows. V2.1 has no Streaming page (its Tidal is a Home card):
