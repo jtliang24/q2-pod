@@ -1117,6 +1117,39 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4a2510, 2) == (0x24020001, 0x1642001a) and m1plus_inc('TZ_ROW') == 2
     assert words(0x4a269c, 1) == (0x2450fffe,) and words(0x4e65d4, 1) == (0x24040016,)  # zone = name - 2; default 22
     assert words(0x4e65ec, 1) == (branch(0x04110000, 0x4e65ec, M1PLUS_HOOKS['select_timezone'][0]),)
+    # Scan Folders (scan_folders.c; M1PLUS_HOOKS). The row click (0x4ac3c8) takes the event's target's table_row_of, its
+    # ROW_INDEX below get_specfoldersize, and ticks it (set_selectindex) when the event's x is left of TICK_COLUMN, else
+    # opens it (specfolder_enter); its tick and its enter read all_selectflag into set_allchoice_btn once they return.
+    assert M1PLUS_PRIVATE_FUNCTIONS['specfolder_click'] == M1PLUS_HOOKS['specfolder_click'][0] == 0x4ac3c8
+    assert pic_gp(stock, 0x4ac3c8) == M1PLUS_GP and got(0x4ac3d8) == stock_syms['table_row_of']
+    assert words(0x4ac404, 1) == (0x8ca40010,) and words(0x4ac428, 1) == (0x8e130078,) and m1plus_inc('ROW_INDEX') == 0x78
+    assert got(0x4ac45c) == stock_syms['get_specfoldersize'] and m1plus_inc('EVENT_X') == 0x18
+    assert words(0x4ac474, 2) == (0x8e820018, 0x28420000 | m1plus_inc('TICK_COLUMN')) and m1plus_inc('TICK_COLUMN') == 91
+    assert m1plus_inc('EVENT_TARGET') == 0x10
+    assert got(0x4ac484) == stock_syms['set_selectindex'] and got(0x4ac4bc) == stock_syms['get_indexrecord']
+    assert got(0x4ac558) == stock_syms['specfolder_enter'] == M1PLUS_HOOKS['specfolder_enter'][0]
+    for at in (0x4ac5dc, 0x4ac32c):  # after the enter, and after Return's specfolder_back
+        assert got(at) == stock_syms['all_selectflag'] and got(at + 4) == stock_syms['set_allchoice_btn']
+        assert words(at + 12, 1) == (0x8c450000,)
+    assert got(0x4ac2e0) == stock_syms['specfolder_back'] == M1PLUS_HOOKS['specfolder_back'][0]
+    # The page's init lists the card with specfolder_enter(-1); the enter and the back start the batch record again
+    # (select_recordinit) and return 1.
+    assert got(0x4ace40) == stock_syms['specfolder_enter'] and words(0x4ace48, 1) == (0x2404ffff,)
+    for call in (0x4dc550, 0x4dc7f0):
+        assert words(call, 1) == (branch(0x04110000, call, stock_syms['select_recordinit']),)
+        assert words(call + 12, 1) == (0x24020001,)
+    # Scan (on_startscan_onclick): "Folder not specified" while select_recordempty, else stop_player, a char* deque of
+    # every ticked row's get_specfolderurl, navigator_back, then dialog/SCAN_DIALOG with {deque, 0, 1, 0}, deque_destroy
+    # and clear_specfoldervariate: ringnav_specfolder_scan's order, over every kept tick.
+    assert M1PLUS_HOOKS['on_startscan_onclick'][0] == stock_syms['on_startscan_onclick'] == 0x4ac9f8
+    assert got(0x4aca08) == stock_syms['select_recordempty'] and got(0x4acaa8) == stock_syms['stop_player']
+    assert got(0x4acac0) == stock_syms['_create_deque'] and got(0x4acb5c) == stock_syms['get_indexrecord']
+    assert got(0x4acb94) == stock_syms['get_specfolderurl'] and got(0x4acafc) == stock_syms['navigator_back']
+    assert words(0x4acb08, 1) == (0x24020001,) and words(0x4acb14, 4) == (0xafb00420, 0xafa00424, 0xafa20428, 0xafa0042c)
+    dialog = got(0x4acb24) + struct.unpack_from('<h', stock, fileoff(stock, 0x4acb30))[0]
+    assert stock[fileoff(stock, dialog):].startswith(b'dialog/scanmusic_dialog\0') and got(0x4acb28) == stock_syms['navigator_to_with_context']
+    assert got(0x4acb38) == stock_syms['deque_destroy'] and got(0x4acb48) == stock_syms['clear_specfoldervariate']
+    assert 'on_cancelchoice_onclick' not in stock_syms  # V2.1's page has no Cancel (M1PLUS_PORTS)
     # Its row icons (settings_icons): every 40 px pset_, sset_, system_ and playset_ image, hashed; already SET_ICON
     # square RGBA, so the build ships them as they are, and the image hook leaves their category colours alone.
     import fnmatch

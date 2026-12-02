@@ -591,15 +591,10 @@ M1PLUS_PORTS = {
     'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
     'stream_row': ('unported', "1.7.3: Smart Wi-Fi's held Tidal row; Smart Wi-Fi is unported"),
     'netservice_row': ('unported', "1.7.3: Smart Wi-Fi's held Network service rows; Smart Wi-Fi is unported"),
+    # 1.8.8's 853726a6: Scan Folders' Cancel drops every kept tick (scan_folders.c ringnav_cancelchoice)
+    'on_cancelchoice_onclick': ('q2only', "1.8.8: Scan Folders' Cancel; V2.1's page has none (its navbar holds Return, "
+                                          'Now Playing and Select All): the kept ticks go when the page is left'),
     # 1.7.6
-    'specfolder_click': ('unported', "1.7.6: Scan Folders' tap ticks a folder with no folders inside; V2.1's "
-                                     'specfolder page not pinned'),
-    # 1.8.8's 853726a6: Scan Folders keeps its ticks from folder to folder. V2.1 has specfolder_enter (0x4dc384) and
-    # specfolder_back (0x4dc6ec), but the ticks it keeps are specfolder_click's, which the M1 doesn't take.
-    'specfolder_enter': ('unported', "1.8.8: Scan Folders' ticks kept from folder to folder; goes with specfolder_click"),
-    'specfolder_back': ('unported', "1.8.8: Scan Folders' ticks kept from folder to folder; goes with specfolder_click"),
-    'on_cancelchoice_onclick': ('unported', "1.8.8: Scan Folders' Cancel drops the kept ticks; goes with specfolder_click"),
-    'specfolder_scan': ('unported', "1.8.8: Scan Folders' Scan button scans every kept tick; goes with specfolder_click"),
     'check_usb_status': ('unported', "1.7.6: USB Audio/DAC to a host that never reads the card; V2.1's "
                                      'check_usb_status not pinned'),
     'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
@@ -697,6 +692,10 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_lightness': 'lightness',
     # Songs' sort (navigation.c songs_sorted, 1.6.3): V2.1's getAllMusic takes no argument and reads it itself
     'g_sort_flag': 'sort_flag',
+    # A multi-select page's select-all picture (scan_folders.c): set_selectindex's "every row is ticked"
+    # (on_allchoice_onclick toggles it, set_allchoice_btn draws it). V2.1's is a word of 0 or 1, the payload's write its
+    # low byte.
+    'g_allselect_flag': 'all_selectflag',
 }
 # V2.1 globals V1.32 lacks, read as GLOBALS are. Bluetooth keeps its own level, [PLAYSET] BTVOLUME:
 # the volume dialog (on_volume_tsup_fun), status bar and set_devicevolume use it while headset_output
@@ -769,6 +768,9 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     # playlist_page's rows (playlist_page_init's, its to-foreground's and New Playlist's bal): V1.32's 0x4b2dac but for
     # its argument, any of the page's widgets (New Playlist passes its row), whose window it takes (widget_get_window)
     'playlist_rebuild': 0x53e74c,
+    # Scan Folders' row click: the table's on_create_row (0x4ac378) binds it to a row's click (widget_child_on, 0x10c),
+    # the window its ctx. Left of TICK_COLUMN it ticks the row (set_selectindex), past it opens it (specfolder_enter)
+    'specfolder_click': 0x4ac3c8,
 }
 # V1.32 routines V2.1 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -776,7 +778,6 @@ M1PLUS_PRIVATE_FUNCTIONS = {
 M1PLUS_UNRESOLVED = {
     'on_home_stream_onclick': "Classic Home Streaming pane; Classic is unported",
     'ab_x': "Classic A-B fitted bar; AB_X_CALLS is unported",
-    'batch_get_selectitem': "Classic playlist selection marks; Classic is unported",
     'fwupdate_tf': 'Network Update (netupdate.c): stock\'s TF card update, systemset_fwupdate_page_init unported',
     # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256); V2.1's
     # AWTK has no tk_sha256_*
@@ -842,6 +843,7 @@ M1PLUS_FUNCTION_ALIASES = {
     # The batch record (pvec_selectrecord): n rows unselected, then one row's selection toggled
     'batch_init_selectrecord': 'select_recordinit',
     'batch_set_selectitem': 'set_selectindex',
+    'batch_get_selectitem': 'get_indexrecord',  # a row's tick: its record word, 0 past the end
     # delete_playqueue_file calls it where V1.32's calls player_start_queue (0x4e4a80): the queue row's play
     'player_start_queue': 'start_playqueue',
     # folder_back calls it where V1.32's calls folder_reset_variable (0x4dbf0c): a fresh Folder visit.
@@ -989,6 +991,14 @@ M1PLUS_HOOKS = {
     # the offset in effect now, west to east. V2.1's timezone_listitem_layout is only the zone rows' (i from TZ_ROW).
     'select_timezone': (0x4d6b2c, 'ringnav_timezone', 'timezone'),
     'timezone_listitem_layout': (0x4a21c8, 'ringnav_timezone_row', 'timezone_row'),
+    # Scan Folders (1.7.6, 1.8.8; scan_folders.c): a tap on a folder with no folders inside ticks it, and the ticks last
+    # from folder to folder until a scan. V2.1's page is V1.36's: specfolder_enter and specfolder_back start the batch
+    # record again (select_recordinit), its Scan button (on_startscan_onclick) scans the listed folder's ticks, and
+    # set_allchoice_btn reads all_selectflag (g_allselect_flag) once the enter or back returns.
+    'specfolder_click': (0x4ac3c8, 'ringnav_specfolder_click', 'specfolder_click'),
+    'specfolder_enter': (0x4dc384, 'ringnav_specfolder_enter', 'specfolder_enter'),
+    'specfolder_back': (0x4dc6ec, 'ringnav_specfolder_back', 'specfolder_back'),
+    'on_startscan_onclick': (0x4ac9f8, 'ringnav_specfolder_scan', 'specfolder_scan'),
 }
 
 def m1plus_symbols(syms, symbol_table):

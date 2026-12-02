@@ -150,6 +150,9 @@
 /* Time zone's first zone row: V2.1's page builder (0x4a2424) makes Automatic, then the caption, then
  * timezone_listitem_layout(item, i) for zone i - 2 */
 #define TZ_ROW 2
+/* Scan Folders' row click (0x4ac3c8): a tap left of x 91 ticks its row, past it opens the folder (slti 0x5b,
+ * 0x4ac478) */
+#define TICK_COLUMN 91
 /* V2.1's AWTK numbers its events differently from V1.32's from focus on: one lower to the key
  * events (one entry fewer before them), two higher from the window events. Each is V2.1's value in
  * the same stock function that uses V1.32's: widget_on_keydown (0x670908: 0x10f, 0x111, long
@@ -744,7 +747,8 @@ static inline int arc_out(int r, int y) {
 /* The hold menu's Go to (m1plus_nav_goto.c): albuminfo_page is the album's, and an artist's albums are
  * album_page with classinfo CLASS_ARTIST_ALBUMS, the Albums list's own page too */
 #define GOTO_ALBUM_PAGE "albuminfo_page"
-#define SCAN_DIALOG "scanmusic_dialog" /* dialog_scanmusic_dialog_init's: V2.1's Update Local Music */
+/* dialog_scanmusic_dialog_init's: V2.1's Update Local Music, and Scan Folders' scan (on_startscan_onclick) */
+#define SCAN_DIALOG "scanmusic_dialog"
 #define GOTO_ARTIST_SHOWN (I(g_local_classinfo_save, 0) == CLASS_ARTIST_ALBUMS)
 /* playlist_page_init's context >> 16 (0x53eb9c): Add to Playlist's mode, 0 when browsing; its row
  * click adds in a mode > 0 (0x53d470), as V1.32's 0xa27894 */

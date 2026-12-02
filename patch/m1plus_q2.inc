@@ -4,6 +4,7 @@
 #define UI_W 375
 #define CHOICE_CHECK "select" /* a CHOICE picker's checked option's image */
 #define TZ_ROW 1 /* Time zone's first zone row (timezone_row's i): row 0 is Automatic */
+#define TICK_COLUMN 81 /* Scan Folders' row click's slti: a tap left of it ticks, past it opens */
 #define UI_H 320
 #define BOTTOM 290
 #define STATUS_H 30 /* the status bar: BOTTOM is UI_H - STATUS_H */
@@ -155,7 +156,8 @@
 #define LYRIC_ROW_BUILDER 0x53b67c /* Now Playing's lyric rows, from the page's refresh (LYRIC_ROWS) */
 /* The hold menu's Go to: Album's page (hidden while one is open) and whether Go to Artist's is open */
 #define GOTO_ALBUM_PAGE "playerjumpinfo_page"
-#define SCAN_DIALOG "updatemusic_dialog" /* Update Local Music's dialog (durations.c) */
+/* Update Local Music's dialog (durations.c), and Scan Folders' scan's (scan_folders.c) */
+#define SCAN_DIALOG "updatemusic_dialog"
 #define GOTO_ARTIST_SHOWN navigator_window_is_exist("artistinfo_page")
 #define PLE_TICK_X 340 /* the playlist editor's tick on an Add Songs row (ple_tick), PLE_ROW_H tall */
 #define PLE_ROW_H 48

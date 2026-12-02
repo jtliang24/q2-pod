@@ -69,6 +69,7 @@ if is_m1plus:
     HOOKS['mclSetBtVol'] = M1PLUS_HOOKS['mclSetVol']  # V2.1's DAC and Bluetooth setter in one
     HOOKS['dialog_statusbar_dialog_init'] = M1PLUS_HOOKS['dialog_dropdown_dialog_init']  # Quick Settings (QUICK_NAME)
     HOOKS['timezone_row'] = M1PLUS_HOOKS['timezone_listitem_layout']  # Time zone's zone rows only (TZ_ROW)
+    HOOKS['specfolder_scan'] = M1PLUS_HOOKS['on_startscan_onclick']  # Scan Folders' Scan button
     # Every hook a test enters is one V2.1 really jumps from (the renames above are the same entries).
     assert set(HOOKS.values()) <= set(M1PLUS_HOOKS.values())
     WM_PAINT_LEAF = WM_PAINT_LEAF_M1PLUS
@@ -6054,9 +6055,11 @@ if 'specfolder_click' in HOOKS:
             self.order=[]; self.scans=[]; assert self.call(address=HOOKS['specfolder_scan'][0],args=(0x77,0,0,0),gap=0)==0
             if self.order==['stock_scan']: return 'stock'
             assert self.order==['player_stop','navigator_back','navigator_to_with_context','deque_destroy','clear_specfoldervariate'] and not self.deqs, self.order
-            (page,kind,folders,rest),=self.scans; assert (page,kind,rest)==('dialog/updatemusic_dialog','char*',[0,1,0]); return folders
+            (page,kind,folders,rest),=self.scans; assert (page,kind,rest)==(SCAN_DIALOG,'char*',[0,1,0]); return folders
         def all(self): return self.get(syms['g_allselect_flag'])&0xff
-    for index,x,want,listed in ((0,200,200,['/m/0']),(1,200,0,['/m/1']),(2,81,0,['/m/2']),(1,80,80,[])):
+    SCAN_DIALOG='dialog/scanmusic_dialog' if is_m1plus else 'dialog/updatemusic_dialog'  # V2.1's Scan opens its scan dialog
+    TICK=O['TICK_COLUMN']  # stock's slti: V1.36's 81, V2.1's 91
+    for index,x,want,listed in ((0,200,200,['/m/0']),(1,200,0,['/m/1']),(2,TICK,0,['/m/2']),(1,TICK-1,TICK-1,[])):
         m=SpecFolderMachine(); assert m.tap(index,x)==(listed,(0x77,want)),(index,x,m.listed,m.seen)
     m=SpecFolderMachine(); assert m.tap(1,200,on_row=False)==([],(0x77,200)); passed()
     # ... and its ticks last from folder to folder. Stock's are the listed folder's alone, cleared by every folder opened and
@@ -6071,15 +6074,20 @@ if 'specfolder_click' in HOOKS:
     # A tick taken off again leaves; the listed folder's ticks count without leaving it; a refused folder keeps them.
     m=SpecFolderMachine(); m.enter(); m.enter(0); m.tick(0); m.tick(1); m.back(); m.enter(0); m.tick(0); assert m.enter(0)==-1 and m.ticks==[0,1]
     m.back(); m.tick(1); assert m.scan()==['/mnt/mmc/A/2','/mnt/mmc/B']
-    # Cancel unticks every folder, the ones not listed too; Return from the card's list, which leaves the page, forgets them.
-    m=SpecFolderMachine(); m.enter(); m.enter(0); m.tick(0); m.back(); m.tick(1); m.cancel(); assert m.ticks==[0,0] and m.order==['stock_cancel']
-    assert m.enter(0)==1 and m.ticks==[0,0] and m.scan()=='stock'
+    # Cancel unticks every folder, the ones not listed too (V2.1's page has none); Return from the card's list, which
+    # leaves the page, forgets them.
+    if 'on_cancelchoice_onclick' in HOOKS:
+        m=SpecFolderMachine(); m.enter(); m.enter(0); m.tick(0); m.back(); m.tick(1); m.cancel(); assert m.ticks==[0,0] and m.order==['stock_cancel']
+        assert m.enter(0)==1 and m.ticks==[0,0] and m.scan()=='stock'
     m=SpecFolderMachine(); m.enter(); m.enter(0); m.tick(0); m.back(); assert m.back()==0 and m.enter()==1 and m.enter(0)==1 and m.ticks==[0,0]
     # Seventeen ticks outgrow the list's first block of sixteen and all reach the scan.
     m=SpecFolderMachine(); m.TREE={'/mnt/mmc':tuple(f'/mnt/mmc/{i}' for i in range(17))}; m.enter(); m.ticks=[1]*17
-    assert m.scan()==sorted(m.TREE['/mnt/mmc']) and len(m.resized)==1; passed()
-else:
-    not_ported("1.7.6 Scan Folders' tap ticks a folder with no folders inside (specfolder_click)")
+    assert m.scan()==sorted(m.TREE['/mnt/mmc']) and len(m.resized)==1
+    # Forty ticked, some taken off, then all again: the list outgrows its blocks and every tick still reaches the scan.
+    names=[f'/mnt/mmc/{i}' for i in range(40)]; m=SpecFolderMachine(); m.TREE={'/mnt/mmc':tuple(names),names[0]:(names[0]+'/in',)}
+    m.enter(); m.ticks[1:]=[1]*39; m.enter(0); m.back(); assert m.ticks==[0]+[1]*39
+    m.ticks[5:30]=[0]*25; m.enter(0); m.back(); assert m.ticks==[0]+[1]*4+[0]*25+[1]*10
+    m.ticks=[1]*40; assert m.scan()==sorted(names); passed()
 if 'SCAN_LIMIT' in SITES:
     # Update Local Music: the stock scanner, nested folders and all, checks ringnav_scan_room (65,000
     # songs; stock 20,000) before each entry. Only the folder listing, paths and database insert are mocked.
