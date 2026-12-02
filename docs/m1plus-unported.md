@@ -21,72 +21,50 @@ to its [progress](m1plus-progress.md) section.
 
 | Feature | Since | Q2 Pod's pieces | Status |
 |---|---|---|---|
-| [The extra time zones](#the-extra-time-zones) | 1.2.9 | `select_timezone`; `timezone_row`, `TIMEZONES` (1.5.0) | Ported; device check pending (§111) |
 | [Network Update](#network-update) | 1.3.8 | `systemset_fwupdate_page_init`, `netupdate.c`, `fwupdate_tf`; 1.8.4: the update notice on Home (`3b02d942`), SHA-256 checks (`tk_sha256_*`, `M1PLUS_UNRESOLVED`) and resumable downloads (`32160de0`, `ef30467a`, `a8f70d9f`) | Planned; the M1 sets `Q2POD_TAG` "" (only `netupdate.c` reads it), so the notice stays off |
 | [Battery: Tidal's stream thread parked](#battery-fixes) | 1.4.5 | `STREAM_POLL_CALLS` and `get_tidal_trackurl` (1.5.0; 1.4.5's `STREAM_POLLS`) | Native; live validation pending |
 | [FLAC fast paths](#flac-fast-paths) | 1.5.0 | `tools/flac.py`, `patch/flac_*.c` (`tools/peq.py`, `--flac-experiments`) | Planned (measure V2.1's decoder first); the large-items round |
 | [Videos in Folder view](#videos-in-folder-view) | 1.5.0 | `folder_click`, `books_video`, `LOAD_DIRECTORY_RET` (1.5.5) | Planned; release B: 1.9.0 makes Videos an App Store app and deletes `books.c`, and release B takes the M1's Videos row out with it |
 | [A reboot keeping the place](#a-reboot-keeping-the-place) | 1.5.0 | `device_reboot`, `dialog_checkfw_dialog_init` (V2.1's `dialog_cardupdate_dialog_init`) | Ported; device check pending (progress 90) |
-| [SyncLink's keys past the Buttons lock](#synclinks-keys) | 1.5.0 | `main_loop_post_key_event` | Ported; device check pending (§111) |
 | [A card app's own Streaming icon](#a-card-apps-own-icon) | 1.5.0 | `addon_icon` (#88) | Ported; device check pending (§111) |
-| [Play/Pause's hold at 700 ms](#playpauses-hold) | 1.4.5 | `HOLD_KEYS` (replaces `PLAY_HOLD` in 1.5.5) | Ported; device check pending (§111) |
 | [Coverflow flick gestures](#coverflow-flick-gestures) | 1.5.7 | `touch`, `carousel_glide`, `CF_DRAG_*` and `CF_*` gesture tunables | Planned; the large-items round (the user's choice, Dec 1: port it; Nov 14's was unplanned until feedback asks) |
 | [Directory markers](#directory-markers) | 1.5.8 | `library_scope.c`, `MUSIC_WHERE`, `music_records`, Era SQL | Ported; device check pending (§111) |
 | [Automatic scrobble uploads](#automatic-scrobble-uploads) | 1.5.8 | `scrobble_auto`, `[SCROBBLE] AUTO` | Planned |
-| [Simple EQ's Presets shortcut](#simple-eqs-presets-shortcut) | 1.5.7 | `E3_PRESETS`, three-button Simple EQ layout | Ported; device check pending (§111) |
-| [Enlarged art's reset default](#enlarged-arts-reset-default) | 1.5.6 | `DEFAULT_CONFIG`, `COVERMODE` (`tools/build.py`) | Native; device check pending (§111): V2.1's own reset `config.ini` already says `COVERMODE=0` |
 | [Stock's Chinese UI text in English](#stocks-chinese-ui-text) | 1.4.5 | `english_ui`, the `system_prove` label (`tools/build.py`) | Planned; the large-items round: V2.1 has about 65 untranslated texts, with T9 keys and labels of its own, more than the scan the plan allowed |
-| [q2remote's demo log](#q2remotes-demo-log) | 1.4.5 | `LOG_HOOK` (`tools/build.py`) | Ported; device check pending (§111) |
 | [An artist's albums tab's album-artist rewrite](#an-artists-albums-tab) | 1.2.9 | `toolsQueryContentDbTable` | Native; device check pending (§111): V2.1's `getAlbumByAlbumArtist` queries through `toolsQueryDbTable`, which `ringnav_library_query` already rewrites |
-| [Folder's roots without OTG](#folders-roots-without-otg) | 1.2.2 | `folder_load_top` | Ported; device check pending (§111) |
-| [The Wi-Fi transfer page](#the-wi-fi-transfer-page) | 1.3.0, 1.8.1 | `WEB`; `assets/web/q2cgi` over the five stock CGIs (1.8.1) | Ported; device check pending (§111) |
 | [The rip-complete toast in Light Mode](#the-rip-complete-toast) | the M1's own | `dialog/rippercompleted_dialog.bin` (`tools/m1plus_ipod.py` `REWRITES`) | Ported; device check pending (§111) |
-| [Knob: Navigation on Set Time Manually](#set-time-manually) | the M1's own | an `m1plus_contexts.inc` row | Ported; device check pending (§111) |
 | [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487b7c`, `TIDAL_NO_URL`) | Planned; Download All needs Downloads. The M1's `tidal_start` passes no song id and `tidal_play` returns 0, so the stub never jumps to `TIDAL_ALL_RET`; V2.1's URL thread (`0x51c288`) is another one. Stop Streaming's `tidal_all_stop` runs |
 | [Tidal's lists past 50](#tidal) | 1.5.0 | `tidalPlaylistDetailThd`, `tidalAlbumDetailThd`, `tidalColTracksThd`, `TIDAL_PAGE_DONE` | Ported; device check pending (§111); no Tidal account, so unchecked |
 | [Knob: Navigation on the Tidal and HiFi store pages](#tidal) | the M1's own | `m1plus_contexts.inc` rows | Ported; device check pending (§111); no Tidal account, so unchecked |
 | [Card apps' library update](#card-apps-library-update) | 1.5.9 | `addon_library.c` (`library_poll`), the caps' `library` | Planned (`M3U_DIR_CALL` ported, progress 90) |
-| [Night Shift](#night-shift) | 1.6.0 | `nightshift.c`, `night_row`, `LCD_*` (`offsets.inc`) | Ported; device check pending (§111) |
 | [The settings restack](#the-settings-restack) | 1.6.4 | `library_open`, `playset_sub`, `library_order`, `keylock_open`, `boot_row` on Power, `POD_KEYTONE`, `POD_CARMODE` (`navigation.c`) | Planned; the large-items round, following upstream's pages by role (the user, Dec 1) |
 | [Classic](#classic) | 1.6.5, 1.6.7 | `assets/themes/classic-light`, its geometry sets and `theme_boot`'s `boot_sites`, `home_pane_read`, `home_library` (`HOMELIB`, `ROWPREVIEW`, `ROWART`), `CLASSIC_LIGHT_RANGES`, `SONG_UNKNOWN_CALL`, `tools/art.py` | Planned |
-| [Playlists, Podcasts and Audiobooks as Shortcuts](#playlists-podcasts-and-audiobooks-as-shortcuts) | 1.6.5, 1.6.7 | `ipod_home_shortcut`'s values 7 to 9, `home_shortcut_open` | Ported; device check pending (§111) |
-| Global scrolling-label delay, pace and end holds | 1.6.8–1.7.0 | `hscroll_label_start`, `HSCROLL_LULL`, `HSCROLL_ONCE`; V2.1's label has no delay field of its own, so the M1's `ringnav_hscroll_start` holds on the label's timer slot | Ported; device check pending (§111) |
 | Oversized Ogg embedded artwork | 1.6.8–1.7.0 | `toolsGetAlbumCover` (`ringnav_album_cover`); `xiph.c` builds, V2.1 hook not pinned | NOT PORTED |
 | Classic Search, sleep timer and date/time forms | 1.6.8–1.7.0 | `dialog_search_dialog_init`, `systemset_sleepshutdown_page_init`, `systemset_manualtime_page_init` | NOT PORTED; Classic remains unavailable |
 | Classic's painters for Quick Settings, the dialogs, Playlists and the lock screen | 1.6.8–1.7.0 | Classic painters; `AB_X_CALLS`, `TABLE_LOAD_CALL`, `batch_get_selectitem`, `ab_x`, `PLAYLIST_KEYUP_ADDR` (`pl_dress`) | NOT PORTED; Classic remains unavailable (Phase 4.7 ported the Modern ones) |
 | Classic Home Streaming pane | 1.6.8–1.7.0 | `home_streaming`, `stream_rows`, `on_home_stream_onclick`, `STREAM_BG` | NOT PORTED; M1 Streaming keeps its existing page |
-| Configurable slide motion (a theme's step and fast-step ms and easing, ms 0 an immediate move) | 1.6.8–1.7.0 | the theme's motion rows (`THEME_MOTION_OFF`, `MOTION_WIDGET`) on V2.1's `slide_menu`; the follow easing is the Q2's Cover Flow touch code and falls back to stock's easing | Ported; device check pending (§111) |
-| USB Storage eject: OK to Disconnect | 1.6.8–1.7.0 | `usb_poll` (`navigation.c`), `USB_LUN`: V2.1's gadget script builds V1.36's `storage_demo`, the card as `mass_storage.msg`'s `lun.0` | Ported; device check pending (§111) |
 | Smart Wi-Fi: the radio off when nothing uses it, held presses that need the link | 1.7.2 | `smart_wifi.c`, `POD_SMART_WIFI`, `systemset_wifi_page_init`, `stream_row`, `netservice_row`, `playermore_online` | NOT PORTED; `m1plus_smart_wifi.c` stands in (the radio as the user left it, `need_link` toasts without Wi-Fi) |
 | Card games that own the sound (`audio=1`) and Groovebox as a Shortcut | 1.7.2 | `addon_game_open`'s sound, `SHORTCUT_GROOVEBOX`, `groovebox_available` | NOT PORTED; the M1's `ADDON_CAPS` offers no `audio` (the App Store still lists Groovebox, as it lists Buddy) |
 | Card apps' sections, covers beside rows, page windows and URL queues | 1.7.3 | `addon.c`'s caps `sections`, `art`, `window`, `urls`, `audio`; `COVERINFO_CALL` | NOT PORTED; release B, with 1.9.0's and 1.9.1's `addon.c` rework; the M1's `ADDON_CAPS` stays `playlist progress pages goto sleep` |
 | Card apps' search icon in the title bar | 1.7.3 | `take_find`, `find_icon` (`s_img_search`) | NOT PORTED; release B, with the caps it follows; V2.1's theme has no `s_img_search`, so the search row stays a row |
-| No TF card toasts after a Standby resume | 1.7.3 | `check_cardmount_status` | Ported; device check pending (§111) |
 | Card apps' sort icon beside the search icon | 1.7.6 | `addon.c`'s cap `sort`, `take_sort`, `find_icon` (`s_img_order_navbar`) | NOT PORTED; release B: it follows a taken search, which the M1 never takes, and the M1's `ADDON_CAPS` offers no `sort` |
 | Display → Status Bar: the bar's look picked on its own | 1.7.4 | `OWN_STATUSBAR`, `bar_theme`, Display's `status_row` | NOT PORTED; the M1's Display page keeps its rows, so the bar follows the theme |
-| Scan Folders: a tap on a folder with no folders inside ticks it, and the ticks stay from folder to folder | 1.7.4, 1.8.8 | `scan_folders.c`, `specfolder_click`; 1.8.8's `specfolder_enter`, `specfolder_back`, `on_cancelchoice_onclick`, `specfolder_scan` (`853726a6`) | Ported; device check pending (§111) |
 | Headphones Required | 1.8.0, 1.8.4 | stock V1.36's setting: `check_forbid_play_no_headset` in `headset.c`, `upnext.c`; 1.8.4's boot resume skip (`19d9a8ee`) | NOT PORTED, and stays so: V2.1 has no such setting, and the M1's stand-in (`m1plus_nav_shims.c`) never forbids; 1.8.4's boot resume skip joins it |
 | Playlist Sort (Time added, or by name) | 1.8.0 | stock V1.36's `sort_playlist_addtime`, `g_playlistsort_flag` | NOT PORTED, and stays so: V2.1 has one order, Time added, and no such setting: `sort_playlist_addtime` stands in as its `getMusicByPlayList` |
-| Battery History | 1.8.0 | `battery.c` (`battery_page`, laid out at `UI_W`), Power's row (`ringnav_power`) | Ported; device check pending (§111) |
+| Battery History | 1.8.0 | `battery.c` (`battery_page`, laid out at `UI_W`), Power's row (`ringnav_power`) | Ported; the page passed on the device (§112), the hour unplugged by the user. It is hard to find: the M1 has no Power page, so the row is the last of Idle's second page, below the visible area until the list scrolls. The settings restack gives it its own place |
 | The USB charging guard (DAC charging before insertion) | 1.8.0, 1.8.4 | `usb_charge.c`, the hooks `switch_charge_enable`, `config_init`, `usb_detect`, `S12usbcharge`; USB DAC Charging (`d3f35329`), `usb_charge_row` | Planned; the large-items round, probing V2.1's charge enable first (hardware, so unported for good if the M1's charger has no switch the payload can reach). `check_usb_status` is the guard's hook now (1.7.5's `usb_dac.c` is gone); the M1's charge enable GPIO and V2.1's usbmode page are not pinned |
 | Playlist View: Cover Flow, and each playlist's art | 1.8.0 | `playlist_art.c`, `POD_PL_CF`, `STOCK_DB_OPEN` (stock's database waits out its reader) | Ported; device check pending (§111) |
-| Fast Navigation: Cover Flow's letters, years and half copies | 1.8.0 | `coverflow_letters.c`, `coverflow_loader.c`, `POD_BIG_LIB` (`ringnav_big_library`) | Ported in part; device check pending (§111): the row and the Year sort's jumps on the knob's fast steps. The thumb's letter entry, hold, fold and half copies stay unported: the M1 has no raw wheel |
+| Fast Navigation: Cover Flow's letters, years and half copies | 1.8.0 | `coverflow_letters.c`, `coverflow_loader.c`, `POD_BIG_LIB` (`ringnav_big_library`) | Ported in part, and passed on the device (§112): the row and the Year sort's jumps on the knob's fast steps. The thumb's letter entry, hold, fold and half copies stay unported: the M1 has no raw wheel |
 | Scan Song Durations: lengths for every song after an update | 1.8.1 | `durations.c`'s background pass, `POD_SCAN_DURATIONS` | Ported; device check pending (§111) |
 | AirPlay on Now Playing's ⋯ page | 1.8.1 | `airplay.c`, `airplay_more` (`onlinematch.c`) | NOT PORTED; V2.1 has its own AirPlay, which the M1's Streaming page opens. The App Store hides `q2-airplay` (rejected on the M1: PipeWire) and `q2-rockwheel` (the Q2's wheel app), as it hides Rockbox (`m1_hidden`, `netupdate.c`) |
 | Card apps' field rows, ⋯ page, hearts and now playing | 1.8.0 | `addon.c`'s caps `field`, `more`, `fav`, `now` | NOT PORTED; release B, with the caps; the M1's `ADDON_CAPS` stays `playlist progress pages goto sleep` |
-| A modal dialog's late close skips one already freed | 1.8.0 | `DIALOG_CLOSE`, `ringnav_dialog_close` (`system.c`), `IDLE_CTX` | Ported; device check pending (§111) |
-| Shut Down? kept below Quick Settings' pull-down | 1.8.0 | `QS_PULL_Y` (`ringnav_input`) | Ported; device check pending (§111) |
-| Position Bar (Cover Flow's position strip) | 1.8.4 | `coverflow_position.c`, `87d9a30a`, `9f4e7fd5`, Display's row (`VIEW_DISPLAY`) | Ported; device check pending (§111) |
-| Hide Streaming and Hide Folder on Home | 1.8.4 | `ringnav_hide_stream`, `ringnav_hide_folder` (`0bbf0535`, `840f1a15`) | Ported; device check pending (§111); Carousel keeps the cards, as upstream |
 | Show Wordmark (SHOWQ2POD) | 1.8.4 | `show_q2pod` (`0bbf0535`) | NOT PORTED; Classic's bar only, under the Classic row. It may show in the M1's Appearance list, which builds its themes from upstream's XML |
 | Album View: List or Grid | 1.8.4 | `album_view_toggle`, `album_covermode` (`05c33fd3`, `d930953e`); `ALBUM_GRID` | NOT PORTED, and stays so: it toggles stock V1.36's `album_modetype` grid; V2.1's `album_page` has no grid, so `album_covermode` is a Q2-only no-op shim |
-| Shortcut: None | 1.8.4 | `shortcut_target`, `shortcut_next`'s 12th slot (`5b5e98ab`) | Ported; device check pending (§111) |
 | Wheel Sensitivity down to 10% | 1.8.4 | `wheel_pct`, `WHEEL_PCT_MIN` (`2535f210`) | NOT PORTED, and stays so: it scales the Q2's capacitive wheel, and the M1 has a detent knob |
 | Centre's scrub takes the wheel on the lyrics page | 1.8.4 | `254d94f3` | NOT PORTED, and stays so: the shared code is in the M1 build (`np_lyrics.c`) but hands wheel ticks to a Centre scrub; the M1 has no wheel, scrubs by touch (`np_scrub_end`) and its knob is volume on Now Playing |
 | Classic's Cover Flow → Now Playing landing | 1.8.5 | `coverflow_land.c` (`5733fa86`, `4ae24ac4`), `coverflow.land` | NOT PORTED; the file compiles into the M1 build, but Classic isn't the M1's UI |
 | Quick Settings closes on Return or Centre during the Cover Flow flip | 1.8.5 | `73907692` | NOT PORTED; part of the Cover Flow landing's flip, above |
 | Classic's status bar on the USB screen | 1.8.5 | `86df4701`, `6b92d665` | NOT PORTED; Classic is unported |
-| The USB screen without the clock, in any theme | 1.8.5 | `ed189751` | Ported; device check pending (§111); the shared `bar_title` already blanks it on V2.1's `usbmode_page`, so only the test is new |
 | Classic's battery % centred on the icons' row | 1.8.5 | `2338a377` | NOT PORTED; Classic is unported |
 | Vortex's sky one flat navy, no gradient | 1.8.5 | `bfe41486`, `games.c` | NOT PORTED, and stays so: Games are Q2 only on the M1 ([Games](#games)); release B's 1.9.7 Arcade reworks the row |
 | Vietnamese letters in the font | 1.8.8 | `font_letters`, `FACE_RANGES` (`77e8b660`) | Ported; device check pending (§111); V2.1's `default.ttf` takes `font_letters` as is, and `FACE_RANGES` bundles nothing (the M1 has no bold face) |
@@ -94,11 +72,15 @@ to its [progress](m1plus-progress.md) section.
 | The Classic Modern theme (the flat look over Classic) | 1.8.9 | `assets/themes/classic-modern` | NOT PORTED; Classic is unported, and `m1_themes`' `SET0` filter already leaves it out with Classic |
 | Hide Games, and the Library's Games row | 1.8.9 | `HIDEGAMES`, `games.c`'s Library row | NOT PORTED, and stays so: Games are Q2 only on the M1 ([Games](#games)), so there is no row to hide; release B's Arcade reworks it |
 | Card-app words `fieldtext`, `wake`, `audio2` and `dim` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | NOT PORTED; release B, with the caps: each goes with a word the M1's `ADDON_CAPS` doesn't offer (`field`, `urls`, a game's `audio`) |
-| Crossfade turning Gapless on at boot | 1.8.9 | `xfade_boot` (`crossfade.c`) | Ported; device check pending (§111) |
-| `LOG_HOOK`'s 8 MB tmpfs for `q2-demo.log` | 1.8.9 | `LOG_HOOK` | Ported; device check pending (§111) |
 | The Require Output (Beta) label | 1.8.9 | `LABELS`' Require Output (Beta) | NOT PORTED, and stays so: V2.1 has no Headphones Required row (`check_forbid_play_no_headset`), so there is nothing to relabel |
-| The Library's `local_apps` and `local_store` icons | 1.8.9 | `art.py`'s two icons | Ported; device check pending (§111) |
-| A tap on the Wi-Fi MAC on About | 1.8.9 | `about_mac` | Ported; device check pending (§111) |
+
+Ported in the 1.8.9 round and passed on the device ([progress section 112](m1plus-progress.md#112-device-pass-v09dm-and-its-fixes-dec-2)):
+the extra time zones, SyncLink's keys past the Buttons lock, Play/Pause's hold at 700 ms, Simple EQ's Presets button, Enlarged
+art's reset default, `LOG_HOOK`'s 8 MB tmpfs, Folder's roots without OTG, the Wi-Fi transfer page, Set Time Manually with the knob,
+Night Shift, the Shortcut cycle and None, the scrolling labels' holds, the themes' slide motion, USB Storage's eject, the TF card
+toast after Standby, Scan Folders' ticks, a modal dialog's late close, Shut Down? below Quick Settings, Position Bar, Hide
+Streaming and Hide Folder, the USB screen without the clock, Crossfade turning Gapless on at boot, the Library's two icons and
+About's Wi-Fi MAC tap.
 
 Ported in round 2 and passed on the device ([progress section 91](m1plus-progress.md#91-unported-round-2-nov-15)):
 the player's 1.6.5 to 1.6.7 fixes (stop, preload, seek, DSD/ISO probes, forced end, the DAC release wait), the MP3
@@ -389,8 +371,8 @@ listing the whole folder under the watchdog's long count; `library_poll` and the
 which warms the frame's dirty rect in `lcd_mem` (`LCD_OFFLINE_FB`, `LCD_DIRTY`, `LCD_LINE_LENGTH`; `offsets.inc`). V2.1's `lcd_t`
 and `lcd_mem_t` are V1.32's, and its 320x480 panel is portrait where the Q2's buffer is 375 x 320, so the M1's rows are 4 x
 320 bytes. `night_paint` runs on the M1, the setting is read at boot in V2.1's `config_init` (`m1_gapless_read`), and Display's
-row sits on the main page after V2.1's four rows, before Appearance, with Brightness's icon. The tint is unconfirmed on a
-device.
+row sits on the main page after V2.1's four rows, before Appearance, with Brightness's icon. The tint passed on the
+device (§112).
 
 ### Enlarged art's reset default
 

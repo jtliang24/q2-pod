@@ -6629,6 +6629,68 @@ The round's:
 **Next:** merge into `staging` (`git merge --no-ff ports/1.8.9`), then A7.2's pass, then release 1.8.9-m1.1 with the user's go-ahead.
 `gates.py --from` and `--only` and the release refuse V09Dm against the edited tree, so a build for the release is made again.
 
+## 112. Device pass: V09Dm and its fixes (Dec 2)
+
+`.plan/device-pass-1-8-9.md` on `V09Dm` (§111: a `--dev` build of `7451a9f4`, `update.bin` `c6fa16f7…`, `source_sha256` `181df760…`,
+About "1.8.9 dev 2"), flashed by the user over V088m: §110's carried checks, then §111's list, with Screen Off set to Off for the
+pass. Sections 0-11 over `q2remote`, section 12 the user's. Notes, shots and logs: `work/ports/1.8.9-pass/` (`notes.md`);
+findings: `.plan/v09dm-pass-findings.md`. 38 items run over `q2remote`: 37 passed, 1 finding (A), 3 left unchecked (Tidal's U4, U23
+and U24: no signed-in account); the rest is the user's.
+
+**The user's checks** (§111's hands and hardware list: Bluetooth, the Power hold and Shut Down?, a prompt left up at screen-off, the
+Standby toast, SyncLink under the Buttons lock, USB Storage, Folder's roots with a USB drive, Battery History after an hour, Night
+Shift by eye, the knob's glides, Simple EQ's R, a power cycle) all passed but three: B, C and D below. C was found once the user
+looked for it (Idle's second page); D was retested, and works on Linux and Windows.
+
+**Findings** (no regressions among the passes; fixes on `fix/1.8.9-pass` from `dc150644`):
+- **A, Centre during Update Local Music turns the screen off (closed: upstream's behaviour).** One Centre press while "Updating"
+  ran turned the screen off (`g_backlight_status` 0); the scan went on and finished, and a wake came up on the lock screen
+  (`1-update-centre.png`). Upstream 1.8.9's `6311b8a8` (#455) does that on purpose: Centre turns the screen off during Update Library,
+  and Return or Cancel stops the scan; `SCAN_CENTRE` is what makes the Q2's dialog test never match. V2.1's dialog binds no key-up, so
+  the press falls to V2.1's own knob press, the same result. No change. **The right expectation for §110's and §111's checklist line
+  "Centre during Update Local Music"** (they stay as written): the screen goes off, the scan finishes, and Return stops it.
+- **B, About: the knob reached only the last rows (fixed, `92b2fcd0`).** The user's find; the `q2remote` pass had tapped and Centred
+  the Wi-Fi MAC row only. Cause: item 15 (`45a5b95b`, the MAC tap) bound a click on that one `list_item`, and ringnav's knob walks a
+  page's clickable rows, so V2.1's About, whose rows had no clicks, went from scrolling to one target. `ringnav_about`
+  (`m1plus_nav_about.c`) now binds a click that does nothing on each other row, CFW. Version's too; the highlight walks all eight rows
+  down and back up. `test/m1plus/patch.py` walks V2.1's About from its asset. The Q2's `update_sha256` stays `92ed37f9…`.
+- **C, Battery History is hard to find (deferred, U26).** The user looked in Idle. On the M1 it is the last row of Idle's second page
+  (swipe left), below the visible area until the list scrolls (`9-battery-row-knob.png`), as the M1 has no Power page. It goes to the
+  large-items round with the settings restack, which gives it its own place; `m1plus-unported.md`'s row says so.
+- **D, USB Storage showed no "OK to Disconnect" (closed).** The user retested: it works on Linux and Windows, and keeps testing it.
+  The host and eject of the first try weren't recorded.
+
+**Notes, not findings:**
+- The App Store's fetched list (upstream's `sources.list` today) has no Pocket Boy, and Groovebox is under Apps: §110's "Pocket Boy
+  under Games" no longer applies. Apps has 20 rows, Games 8; no Rockbox, RockWheel or AirPlay row. Soloify isn't in the fetched list.
+- Streaming under Minimal greys only the card apps' icons; V2.1's own rows (Tidal, HiFi Music, Soloify, Internet Radio,
+  Configuration) stay coloured.
+- Folder Root's cycle offers "System Volume Information" as a root.
+- Switching Theme Minimal to Modern turned Light Mode On (Modern's preset, §99 K), put back through its row.
+- One 600 ms Previous press on Library did nothing, then eight more at 300 to 680 ms went back, and 820 ms went to Now Playing; not
+  reproduced. Cover Flow and marquee shots mid-repaint show stacked covers and sheared glyphs: `shot` reading the framebuffer, as §104.
+
+**Not checked on the device:** Tidal's U4, U23 and U24 (no account); Vietnamese tags (R14), `database.ignore` (U12), Playlist View's
+art (U35), a card app with a 52 px `icon.png` only or none (U10), a CD rip (U21) and music with no album artist (f1, U17), the card
+having none; the Scan Song Durations fill after an Update with new music (U38; Long Songs shows lengths); Books, and a card's
+`.q2/custom-sources.list`. Those rows keep "device check pending" in `m1plus-unported.md`.
+
+**V09Em** (`fix/1.8.9-pass`, "1.8.9 dev 3", `work/fix/1.8.9-pass`, `update.bin` `19e767ba…`) was flashed by the user, and About's knob
+walk confirmed.
+
+**Unported doc.** The pass's confirmed rows left `m1plus-unported.md`, as its header says (a row is removed once its port has passed
+on the device), and a paragraph names them with a pointer here. Battery History stays as a row with its place noted, and Fast
+Navigation's row now says what passed.
+
+**State after.** Screen Off is back to 1 min (`LIGHTTIME=3`) and Boot to stays Q2 Pod at the user's wish (`boot-target` `q2pod`).
+Rating, Sort, Fast Navigation, Position Bar, the Hide rows, Shortcut, Automatic Time Set, the time zone (New York), Crossfade,
+Light Mode, Night Shift (Off) and Scan Song Durations (Off) were each put back through the UI. `config.ini` differs from the
+pre-pass one in `LIGHTTIME` and nine keys at their defaults (`NIGHTSHIFT`, `NIGHTK`, `HIDESTREAM`, `HIDEFOLDER`, `HIDEAPPS`,
+`HIDESTORE`, `CFPOSITION`, `BIGLIBRARY`, `SCANDURATIONS`) that 1.8.9's rows wrote when touched. Ratings, cover sort, books and the EQ
+files are identical. `q2-crash.log` has one new entry, the shell reboot.
+
+**Next:** merge `fix/1.8.9-pass` into `staging`, then release 1.8.9-m1.1 with the user's go-ahead.
+
 ## How to check a build now
 
 ```sh
