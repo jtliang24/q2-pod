@@ -53,6 +53,7 @@
 #define STYLE_SCRLABEL_WHITE20L "s_scrlabel_white20l"
 #define STYLE_SCRLABEL_WHITE20R "s_scrlabel_white20r"
 #define STYLE_SCRLABEL_WHITE24L "s_scrlabel_white24l"
+#define STYLE_SCRLABEL_WHITE24C "s_scrlabel_white24c" /* USB Storage's OK to Disconnect (usb_poll) */
 #define EVT_WINDOW_FOREGROUND 0x12b
 #define SPOT_TITLE_Y (SPOT_ART_Y + 41)
 #define SPOT_ARTIST_Y (SPOT_ART_Y + 75)

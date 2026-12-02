@@ -132,6 +132,9 @@
 #define STYLE_SCRLABEL_WHITE20L "srlabel_leftwhite20_style"
 #define STYLE_SCRLABEL_WHITE20R "srlabel_item_right_gray16_styl"
 #define STYLE_SCRLABEL_WHITE24L "srlabel_leftwhite22_style"
+/* USB Storage's OK to Disconnect (usb_poll) stands in for V2.1's scrlabel_info, inline white 22 px centred: V2.1's
+ * theme has no such named style, and its white centred scroll label is 20 px */
+#define STYLE_SCRLABEL_WHITE24C "srlabel_msgwhite_style"
 /* V2.1's title-bar back button (btn_return in its pages' navigationbar_view). The payload's pages no longer copy it: the
  * status bar's chevron closes them (4.2). */
 #define STYLE_NAVBAR_RETURN "navbar_btnreturn_style"

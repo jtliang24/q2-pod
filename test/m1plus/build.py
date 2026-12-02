@@ -1302,6 +1302,20 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # usbmode_page_init branches to DAC handling on usb_mode == 1 (lb; li 1; bne).
     assert got(0x545e64) == stock_syms['usb_mode'] == 0xa05aa8
     assert words(0x545e68, 3) == (0x80430000, 0x24020001, 0x14620067)
+    # USB Storage's eject (navigation.c's usb_poll on usbmode_page): V2.1's storage_config.sh, which demo starts with the
+    # card's path, builds the gadget storage_demo with that path as mass_storage.msg's lun.0 file, as V1.36's does, and
+    # demo writes that LUN's nofua itself, so the payload polls V1.36's USB_LUN. Its OK to Disconnect covers V2.1's
+    # scrlabel_info in a style V2.1's theme has (STYLE_SCRLABEL_WHITE24C), not V1.36's s_scrlabel_white24c.
+    usb_lun = re.search(r'^#define USB_LUN "([^"]+)"', (ROOT/'patch/navigation.c').read_text(), re.M)[1]
+    gadget = read('stock.squashfs', 'usr/bin/storage_config.sh').decode()
+    assert usb_lun == '/sys/kernel/config/usb_gadget/storage_demo/functions/mass_storage.msg/lun.0/file'
+    assert 'mkdir /sys/kernel/config/usb_gadget/storage_demo\n' in gadget and '\t\tadd_img lun.$num $path\n' in gadget
+    assert '\t\techo $mount_path > functions/mass_storage.msg/$dev_name/file\n' in gadget and 'num=0\n' in gadget
+    assert b'storage_config.sh start %s\0' in demo and usb_lun[:-len('file')].encode() + b'nofua\0' in demo
+    usb_page = {n[2].get('name') for n in walk(decode(read('stock.squashfs', 'release/assets/default/raw/ui/usbmode_page.bin')))}
+    assert {'usbmode_page', 'scrlabel_info'} <= usb_page
+    assert '\n#define STYLE_SCRLABEL_WHITE24C "srlabel_msgwhite_style"\n' in (ROOT/'patch/m1plus_offsets.inc').read_text()
+    assert usb_lun.encode() + b'\0' in payload and b'srlabel_msgwhite_style\0' in payload and b's_scrlabel_white24c' not in payload
     assert bal(0x4dbf0c, 'clear_foldervariate') and stock_syms['folder_back'] < 0x4dbf0c
     assert bal(0x4e4a80, 'start_playqueue') and stock_syms['delete_playqueue_file'] < 0x4e4a80
     # 1.8.9's player_save_stop (addon.c, a game's audio) is V2.1's save_stop_player: the same calls in the same order.

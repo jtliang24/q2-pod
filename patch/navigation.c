@@ -5209,7 +5209,7 @@ static int usb_poll(const void *info) {
         widget_set_text_utf8(widget_lookup(win, "msg_line", 1), "");
     } else if ((c = widget_lookup(win, "scrlabel_info", 1))) {
         void *ok = hscroll_label_create(P(c, W_PARENT), I(c, W_X), I(c, W_Y), I(c, W_W), I(c, W_H));
-        widget_use_style(ok, "s_scrlabel_white24c");
+        widget_use_style(ok, STYLE_SCRLABEL_WHITE24C);
         widget_set_text_utf8(ok, "OK to Disconnect");
         widget_set_visible(c, 0, 0);
     }

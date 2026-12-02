@@ -9530,7 +9530,7 @@ class MsgMachine(LoadPlain):
     def __init__(self):
         super().__init__(); self.mock('sqlite3_open','sqlite3_close','strstr@GLIBC_2.0'); self.sqls=[]; self.threads=[]; self.thread_fails=self.busy=self.thread_first=False
         for n,h in (('sqlite3_exec','msg:exec'),('strdup@GLIBC_2.0','msg:strdup'),('pthread_create@GLIBC_2.2','msg:thread')): self.handlers[syms[n]]=h
-        self.word(0xa3a270,0x1000010); self.handlers[0x1000010]='msg:free'  # free's GOT slot
+        self.word(FREE_GOT,0x1000010); self.handlers[0x1000010]='msg:free'  # free's GOT slot
     def hook(self,u,address,size,unused):
         h=self.handlers.get(address)
         if h=='msg:strdup': self.returns(self.string(self.text(u.reg_read(REGS[0])))); return
@@ -11340,8 +11340,7 @@ class UsbMachine(FileMocks,MsgMachine):
         name=self.handlers.get(address,'')
         if not name.startswith('u:'): return super().hook(u,address,size,unused)
         name=name[2:].split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]; self.calls.append((name,a,b,c)); self.returns(self.file_op(u,name,a,b,c,d),clobber=True)
-if is_m1plus: not_ported('1.7.0 USB Storage eject (OK to Disconnect)')
-for theme_ in ('102' if not is_m1plus else ''):  # the M1's V2.1 gadget's LUN file is unverified
+for theme_ in ('102' if not is_m1plus else '02'):  # V2.1's storage_config.sh builds the same gadget; Classic is unported
     m,win,_,_,info,*_=usb_page(0,theme_=theme_,machine=UsbMachine)
     said=lambda: {n.get('text') for n in m.nodes.values() if isinstance(n,dict) and n.get('visible',1)} & {'Connected','OK to Disconnect'}
     for data in (None,b'',b'/dev/mmcblk0p1\n'):
@@ -11350,7 +11349,9 @@ for theme_ in ('102' if not is_m1plus else ''):  # the M1's V2.1 gadget's LUN fi
     m.files.pop(USB_LUN); m.advance(500); assert 'OK to Disconnect' not in said() and m.timers,theme_  # torn down after a path: no eject
     m.files[USB_LUN]=b''; m.advance(500); assert 'OK to Disconnect' in said() and not m.timers and [c[1] for c in m.calls if c[0]=='widget_invalidate_force']==[win],theme_
     if theme_=='1': assert said()=={'OK to Disconnect'} and m.nodes[named(m,win,'msg_line')]['text']==''
-    else: assert m.nodes[info]['visible']==0
+    else:
+        ok=next(i for i,n in m.nodes.items() if isinstance(n,dict) and n.get('text')=='OK to Disconnect')
+        assert m.nodes[info]['visible']==0 and m.nodes[ok]['style']==('srlabel_msgwhite_style' if is_m1plus else 's_scrlabel_white24c')
     m,*_=usb_page(1,theme_=theme_,machine=UsbMachine); assert not m.timers
 passed()
 class AlbumRateMachine(FileMocks,CoverflowMachine):
