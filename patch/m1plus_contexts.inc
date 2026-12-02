@@ -16,7 +16,7 @@
 { "system_page", CTX_FIXED, 0 },
 /* V2.1's own lists outside System Setting: View Queue's dialog, the Home editor, Recent and
  * Frequent's guide page, search and online search, and CD Ripper's two pages (roadmap U4, from the
- * polish pass). The Tidal and HiFi store pages wait for an account to check them on. */
+ * polish pass). */
 { "playmore_dialog", CTX_DYNAMIC, 0 },
 { "homemenu_dialog", CTX_DYNAMIC, 0 },
 { "guide_page", CTX_DYNAMIC, 0 },
@@ -26,3 +26,39 @@
 { "searchcdripper_page", CTX_DYNAMIC, 0 },
 /* Now Playing's queue (its queue button's playqueue_dialog), found on dev 8: the knob turned the volume there. */
 { "playqueue_dialog", CTX_DYNAMIC, 0 },
+/* V2.1's own Tidal and HiFi store pages, as contexts.inc's V1.32 Tidal ones: the pages with a list,
+ * and the dialogs whose buttons or rows are the list (Add to Collection or Playlist, Tidal's sort,
+ * the store's Collect and Download). The login and logout pages have no list, so the knob keeps
+ * the volume there, as on Tidal's login page. */
+{ "tidal_main", CTX_DYNAMIC, 0 },
+{ "tidal_my_collection", CTX_DYNAMIC, 0 },
+{ "tidalcollection_class", CTX_DYNAMIC, 0 },
+{ "tidal_top", CTX_DYNAMIC, 0 },
+{ "tital_new", CTX_DYNAMIC, 0 },
+{ "tidal_genres_page", CTX_DYNAMIC, 0 },
+{ "tidal_playlists_page", CTX_DYNAMIC, 0 },
+{ "tidal_artists_album", CTX_DYNAMIC, 0 },
+{ "tidal_biography_page", CTX_DYNAMIC, 0 },
+{ "tidal_description_page", CTX_DYNAMIC, 0 },
+{ "tidal_more", CTX_DYNAMIC, 0 },
+{ "tidal_playingmore_dialog", CTX_DYNAMIC, 0 },
+{ "tidal_search_page", CTX_DYNAMIC, 0 },
+{ "tidal_search_result", CTX_DYNAMIC, 0 },
+{ "tida_search_all", CTX_DYNAMIC, 0 },
+{ "tidal_add_dialog", CTX_DYNAMIC, BUTTONS },
+{ "tidal_add_albums", CTX_DYNAMIC, BUTTONS },
+{ "sortmode_dialog", CTX_DYNAMIC, BUTTONS }, /* Tidal's sort */
+{ "hifimusic_page", CTX_DYNAMIC, 0 },
+{ "my_collect_page", CTX_DYNAMIC, 0 },
+{ "download_management_page", CTX_DYNAMIC, 0 },
+{ "bought_Album_page", CTX_DYNAMIC, 0 },
+{ "recommend_album_page", CTX_DYNAMIC, 0 },
+{ "artist_menus_page", CTX_DYNAMIC, 0 },
+{ "more_menus_page", CTX_DYNAMIC, 0 },
+{ "introduction_page", CTX_DYNAMIC, 0 },
+{ "member_page", CTX_DYNAMIC, 0 },
+{ "vippackage_page", CTX_DYNAMIC, 0 },
+{ "addpackage_page", CTX_DYNAMIC, 0 },
+{ "serach_page", CTX_DYNAMIC, 0 },
+{ "search_result_page", CTX_DYNAMIC, 0 },
+{ "add_collect_dialong", CTX_DYNAMIC, BUTTONS },

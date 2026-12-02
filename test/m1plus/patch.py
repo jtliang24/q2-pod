@@ -2423,6 +2423,31 @@ for name in ('search_dialog','tidal_search_dialog'):
     assert m.selected(w)==2
     assert m.confirm()==11 and m.dispatched()[0][1]==es[2]
     passed()
+# M1 Plus: V2.1's own Tidal and HiFi store pages (m1plus_contexts.inc) navigate their list and Centre opens the
+# row; their dialogs of two buttons or rows (Add to …, Tidal's sort, the store's Collect) take the wheel on those.
+if is_m1plus:
+    for name in ('tidal_main','tidal_my_collection','tidalcollection_class','tidal_top','tital_new',
+                 'tidal_genres_page','tidal_playlists_page','tidal_artists_album','tidal_biography_page',
+                 'tidal_description_page','tidal_more','tidal_playingmore_dialog','tidal_search_page',
+                 'tidal_search_result','tida_search_all','hifimusic_page','my_collect_page',
+                 'download_management_page','bought_Album_page','recommend_album_page','artist_menus_page',
+                 'more_menus_page','introduction_page','member_page','vippackage_page','addpackage_page',
+                 'serach_page','search_result_page'):
+        m=Machine(); w,es=m.page_list(8,name=name); m.paint(w)
+        for _ in range(2): assert m.call()==11,name
+        assert m.selected(w)==2 and m.confirm()==11 and m.dispatched()[0][1]==es[2],name
+        passed()
+    for name in ('tidal_add_dialog','tidal_add_albums','sortmode_dialog','add_collect_dialong'):
+        m=Machine(); d=m.node('dialog',name); m.word(d+O['W_PARENT'],m.wm)
+        m.word(d+O['W_W'],320); m.word(d+O['W_H'],192); m.clip=(0,0,320,192); m.top=d
+        rows=[m.entry(d,64*i) for i in range(2)]; m.nodes[d]['children']=rows
+        for r in rows: m.word(r+O['W_W'],320)
+        m.paint(d); assert m.selected(d)==0 and m.call()==11 and m.selected(d)==1,name
+        assert m.confirm()==11 and m.clicks==[rows[1]],name; passed()
+    # Their login and logout pages have no list: the knob keeps the volume.
+    for name in ('tidal_userlongin','tidal_userlogout','userlogin_page','userlogout_page'):
+        m=Machine(); m.top=m.node('window',name,[m.node('button')])
+        assert m.call()==0 and not m.moved(),name; passed()
 # The search input dialogs have no navigable pane: they stay off the allowlist so the wheel
 # keeps changing volume instead of being consumed by a window that cannot scroll.
 for name in ('searchbox_dialog','tidal_searchbox_dialog'):
