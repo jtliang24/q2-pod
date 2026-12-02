@@ -746,6 +746,15 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [(n[2]['name'], n[2]['text'], n[1]) for n in cf[3]] == [
         ('btn_cancel', 'Cancel', [0, top, m1plus_ipod.M1['UI_W'], row]), ('btn_enter', 'OK', [0, top + row, m1plus_ipod.M1['UI_W'], row])]
     assert not any(k.endswith(('bg_image', 'round_radius')) for k in cf[2])
+    # The toast and the rip-complete prompt as built: each box black with V2.1's #666666 edge in styles, no art (the
+    # style hook flips styles in Light Mode, not images), its size and place stock's; the prompt's OK button stock's.
+    for page, name in ((m1plus_ipod.MSGINFO, 'msginfo_dialog'), (m1plus_ipod.RIPPED, 'rippercompleted_dialog')):
+        box = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/' + page))
+        art = decode(read('stock.squashfs', 'release/assets/default/raw/ui/' + page))
+        assert box[1] == art[1] == [0, 0, 260, 180] and box[2]['name'] == name and box[3] == art[3], page
+        assert not any(k.endswith('bg_image') for k in box[2]) and any(k.endswith('bg_image') for k in art[2]), page
+        assert all([box[2][f'style:{s}:{k}'] for k in ('bg_color', 'border_color', 'border', 'border_width')] ==
+                   ['#000000', '#666666', 'all', '1'] for s in ('normal', 'disable', 'focused')), page
     # ipod-ui 4.1, the styles: V2.1's default.bin is the file the audit hashed, each edit's old value is in exactly its
     # audited number of states, and the build's file differs from it in those states and nowhere else. Each edited style
     # is one a V2.1 page or its code names (a style nothing uses would edit nothing that paints).
