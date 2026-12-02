@@ -995,17 +995,18 @@ extern unsigned char m1_return_latch;
 /* Tidal's saved login, a string in theTidal (0xa44 bytes) that tidal_tidal_main_init (0x4b9e44) tests before it builds
  * its page under its login page (m1_tidal_login, CALL_SITES TIDAL_LOGIN). */
 #define TIDAL_SAVED_LOGIN 0x929
-/* Night Shift (1.6.3) is unported: night_paint returns at once on M1, and Display has no row for it. V2.1's
- * lcd_mem layout is not yet checked against V1.32's. */
-#define LCD_END_FRAME M1_UNPORTED
-#define LCD_W M1_UNPORTED
-#define LCD_H M1_UNPORTED
-#define LCD_DRAW_MODE M1_UNPORTED
-#define LCD_DRAW_NORMAL M1_UNPORTED
-#define LCD_DIRTY M1_UNPORTED
-#define LCD_OFFLINE_FB M1_UNPORTED
-#define LCD_LINE_LENGTH M1_UNPORTED
-#define LCD_FORMAT M1_UNPORTED
+/* Night Shift (nightshift.c): the screen's lcd_mem, BGRA8888, laid out as V1.32's (V2.1's lcd_mem create @0x699290
+ * and lcd_begin_frame @0x657b28 store the same fields at the same offsets; test/m1plus/build.py). demo's tk_init is
+ * 320 x 480, the panel's own portrait, so the buffer is 320 x 480 (LCD_LINE_LENGTH = 4 x LCD_W). */
+#define LCD_END_FRAME 0x7c   /* lcd_end_frame @0x6581d8 calls it */
+#define LCD_W 0xb0
+#define LCD_H 0xb4
+#define LCD_DRAW_MODE 0xcc   /* lcd_begin_frame @0x657b28 */
+#define LCD_DRAW_NORMAL 0    /* 1 a window animation's */
+#define LCD_DIRTY 0xf8       /* the frame's rect, x y w h; lcd_begin_frame sets it */
+#define LCD_OFFLINE_FB 0x110 /* the buffer drawn into */
+#define LCD_LINE_LENGTH 0x124
+#define LCD_FORMAT 0x128
 /* AWTK's BITMAP_FMT_BGRA8888, V2.1's too (bitmap_t's format above): Cover Flow's frames since 1.8.1 (opaque_frame),
  * filled BGRA (bgra) for the Q2's screen, so the M1's must say so or they draw with no format */
 #define LCD_BGRA8888 3

@@ -22716,16 +22716,16 @@ if not is_m1plus:  # Q2 only: the touch wheel's
     # Wheel QS is gone: a saved Q2POD WHEELQS=1 is a key nobody reads, no row and nothing written.
     m,rows,texts,icons,click=settings_page('display','scroll_view_display',{'WHEELQS':'1'},stock_rows=3,sub=3)
     assert 'Wheel QS' not in texts() and texts()[:2]==['Wheel Sensitivity: 50%','Hold Return: Recent'] and click(1)==[(1,'Q2POD','HOLDRETURN')]; passed()
-else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Appearance, Coverflow and Controls, with V2.1's icons and chevron,
+else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Night Shift (1.6.0), Appearance, Coverflow and Controls, with V2.1's icons and chevron,
     # each opening the page again (display_sub) with V2.1's rows dropped. Coverflow: Artist Albums, Coverflow Sort and
     # Refresh Coverflow (1.4.5); Controls: Shortcut (4.5), Smart Awake, then the knob and its direction; Appearance:
     # Theme, Light Mode, Accent, Home (4.5) and Battery, Theme's preset leaving the square corners alone. Not there:
     # Corners (the glass is square), Wheel QS and Wheel Sensitivity (no wheel), Click With Headphones (no buzzer) and
     # Centred Now Playing (4.6).
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4)
-    assert texts()==['Appearance','Cover Flow','Controls'] and icons==['sset_display','pset_covermode','pset_jumpfolder']
+    assert texts()==['Night Shift: Off','Appearance','Cover Flow','Controls'] and icons==['sset_display','sset_display','pset_covermode','pset_jumpfolder']
     assert all(m.nodes[m.nodes[r]['children'][-1]].get('image')=='right_arrow' for r in rows)
-    assert click(1)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
+    assert click(2)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     # V2.1's four rows (display_listitem_layout: a label at 12,20 and the arrow, no icon) get V2.1's own icons at 12,10
     # and their label at 60, as list_row_core lays a row out, so the layout maps them as the payload's: the icon at
     # SET_ICON_X, the text after it. The label rests on its start (only_focus, at offset 0): stock's own pass parked
@@ -22960,118 +22960,7 @@ if not is_m1plus:
     m.nodes[m.slider]['value']=0; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[] and m.nodes[m.vol]['text']=='Off'
     assert press(m.dec)==X(0,2)  # a drag whose release sent nothing: the next step saves it, unchanged or not
     passed()
-    # Night Shift (nightshift.c): the main Display page's last row, after Appearance,
-    # Coverflow and Controls; Q2POD NIGHTSHIFT and NIGHTK, 3400K unless a hundred in 2000-5000.
-    for config,text in (({},'Off'),({'NIGHTSHIFT':'1'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'2700'},'2700K'),({'NIGHTSHIFT':'1','NIGHTK':'5000'},'5000K'),
-                        ({'NIGHTSHIFT':'1','NIGHTK':'2750'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'6500'},'3400K'),({'NIGHTK':'2000'},'Off')):
-        m,rows,texts,icons,click=settings_page('display','scroll_view_display',config,stock_rows=3)
-        label=m.nodes[m.nodes[rows[1]]['children'][0]]['children'][1]
-        assert texts()[1]=='Night Shift: '+text and icons[1]=='display_backlight' and m.nodes[label]['name']=='label_night',config
-        assert m.nodes[named(m,m.top,'scroll_view_display')]['children'][3]==rows[1],config  # after Smart Awake
-    passed()
-    # Its row opens the same page with its switch, Off. The switch turns it on and off and saves it; the
-    # wheel, +/- and the slider step 100K, warmer to the right, a move turning it on; each change repaints
-    # the whole screen at once, a drag's every step too, but a drag saves once, at its release.
-    m,rows,texts,icons,click=settings_page('display','scroll_view_display',stock_rows=3)
-    m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
-    assert click(1)==[] and m.nodes[m.top]['name']=='bootvol_page' and m.nodes[m.title]['text']=='Night Shift'
-    assert m.nodes[m.switch]['visible']!=0 and m.nodes[m.vol]['text']=='Off'
-    N,K=('Q2POD','NIGHTSHIFT'),('Q2POD','NIGHTK')
-    def repaints(): return [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
-    assert press(m.switch)==[(1,*N)] and repaints() and m.nodes[m.vol]['text']=='3400K' and texts()[1]=='Night Shift: 3400K'
-    assert m.nodes[m.switch]['image']=='switch_on'
-    assert turn()==[(3300,*K)] and repaints() and m.nodes[m.vol]['text']=='3300K'
-    assert turn(O['KEY_PREV'])==[(3400,*K)] and press(m.add)==[(3300,*K)] and press(m.dec)==[(3400,*K)]
-    m.nodes[m.slider]['value']=30; assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(2000,*K)] and turn()==[] and press(m.add)==[]
-    m.nodes[m.slider]['value']=10; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[] and repaints() and texts()[1]=='Night Shift: 4000K'
-    m.nodes[m.slider]['value']=0; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[] and repaints() and texts()[1]=='Night Shift: 5000K'
-    assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(5000,*K)] and turn(O['KEY_PREV'])==[]  # the release saves, once
-    # The switch cycles Off, On and Auto; a move in Auto keeps Auto.
-    assert texts()[1]=='Night Shift: 5000K' and press(m.switch)==[(2,*N)] and repaints() and m.nodes[m.vol]['text']=='Auto'
-    assert texts()[1]=='Night Shift: Auto' and m.nodes[m.switch]['image']=='switch_on'
-    assert turn()==[(4900,*K)] and texts()[1]=='Night Shift: Auto' and turn(O['KEY_PREV'])==[(5000,*K)]
-    assert press(m.switch)==[(0,*N)] and repaints() and m.nodes[m.vol]['text']=='Off'
-    assert texts()[1]=='Night Shift: Off' and m.nodes[m.switch]['image']=='switch_off'
-    assert turn(O['KEY_PREV'])==[(1,*N)] and texts()[1]=='Night Shift: 5000K'  # at an end too
-    assert press(m.switch)==[(2,*N)] and press(m.switch)==[(0,*N)]
-    assert turn()==[(1,*N),(4900,*K)] and texts()[1]=='Night Shift: 4900K'; passed()  # a move turns it on
-    # The tint (nightshift.c night_end, stock lcd_end_frame calling it): on, as boot read it, the first
-    # normal frame's paint gives the screen's lcd night_end, reading no setting. Each frame warms the
-    # pixels drawn in its rect (alpha not 0xf7): red kept, green and blue scaled, alpha 0xf7; one
-    # already warmed, and any outside the rect, stay. Rows not w pixels long, a layout stock's lcd never
-    # has, are left as drawn. Off gives stock's end_frame back.
-    def tint_machine(config,w=8,h=4,row=None,mode=0,fmt=3,clock=None):  # clock: the mock's at boot
-        m=QueueMachine(); m.config.update(config); m.handlers[payload_syms['peq_boot']]='stock_peq_boot'
-        if clock: m.clock=clock
-        m.call(address=payload_syms['ringnav_bootmode'],args=(3,0,0,0),gap=0)  # config_init's: boot reads the setting
-        fb=m.alloc(4*w*h+64); end=syms['widget_invalidate_force']  # stock's end_frame, as a recorded call
-        for off,v in ((0xb0,w),(0xb4,h),(0x124,4*(row or w)),(0x128,fmt),(0xcc,mode),(0x110,fb),(0x7c,end),
-                      (0xf8,2),(0xfc,1),(0x100,3),(0x104,2)):
-            m.word(m.lcd+off,v)
-        for i in range(w*h): m.word(fb+4*i,0xff000000|i*0x070503)
-        m.word(fb+4*(1*w+3),0xf7123456)  # in the rect, warmed already
-        return m,fb,end
-    def tint_frame(m):
-        m.calls=[]; m.call(address=syms['lcd_end_frame'],args=(m.lcd,0,0,0),gap=0)
-        return [c[1] for c in m.calls if c[0]=='widget_invalidate_force']  # stock's end_frame ran, with the lcd
-    def warmed(c,k=3400):
-        i=(k-2000)//100; g,b=[137,142,146,151,155,159,163,167,170,174,177,180,184,187,190,193,195,198,201,203,206,208,211,213,215,218,220,222,224,226,228][i],[14,27,39,50,61,70,79,87,95,103,110,117,123,129,135,141,146,151,157,161,166,171,175,179,183,187,191,195,199,202,206][i]
-        return 0xf7000000|c&0xff0000|((c>>8&255)*g+127)//255<<8|((c&255)*b+127)//255
-    def pixels(m,fb,n): return [m.get(fb+4*i) for i in range(n)]
-    m,fb,end=tint_machine({'NIGHTSHIFT':'1'}); before=pixels(m,fb,32)
-    assert ('Q2POD','NIGHTSHIFT') in [r[1:3] for r in m.config_reads]; reads=len(m.config_reads)
-    m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
-    assert m.get(m.lcd+0x7c)==payload_syms['night_end'] and len(m.config_reads)==reads and tint_frame(m)==[m.lcd]
-    inside={y*8+x for y in (1,2) for x in (2,3,4)}-{1*8+3}
-    assert pixels(m,fb,32)==[warmed(c) if i in inside else c for i,c in enumerate(before)]
-    once=pixels(m,fb,32); assert tint_frame(m)==[m.lcd] and pixels(m,fb,32)==once  # nothing warmed twice
-    m.word(fb+4*(2*8+2),0xff808080); assert tint_frame(m)==[m.lcd] and m.get(fb+4*(2*8+2))==warmed(0xff808080); passed()  # drawn again
-    # Stock's own image pixel (0x6c8520 from an RGBA image, 0x6c5140 a BGRA one: dst, src, alpha, premultiplied) drawn
-    # over a warmed row, a source pixel of each alpha: every one stock touches comes out warmed, once. It copies a
-    # source above 0xf8 alpha and all, so the mark is below that: at 0xfe the icons' rims (alpha 0xfe) stayed bright.
-    for pixel in (0x6c8520,0x6c5140):
-        m,fb,end=tint_machine({'NIGHTSHIFT':'1'},w=256,h=1)
-        for off,v in ((0xf8,0),(0xfc,0),(0x100,256),(0x104,1)): m.word(m.lcd+off,v)
-        m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0); tint_frame(m); under=pixels(m,fb,256)
-        src=m.alloc(4)
-        for a in range(256): m.word(src,a<<24|0x30a0ff); m.call(address=pixel,args=(fb+4*a,src,0xff,0),gap=0)
-        drawn=pixels(m,fb,256); assert drawn[0]==under[0] and all(d!=u for d,u in zip(drawn[1:],under[1:]))
-        tint_frame(m); assert pixels(m,fb,256)==drawn[:1]+[warmed(c) for c in drawn[1:]],pixel
-        once=pixels(m,fb,256); tint_frame(m); assert pixels(m,fb,256)==once
-    passed()
-    m.calls=[]; m.call(address=payload_syms['night_set'],args=(0,3400,0,0),gap=0)
-    assert m.get(m.lcd+0x7c)==end and [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
-    m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
-    assert m.get(m.lcd+0x7c)==end; passed()  # off: the next paint leaves it
-    for row in (4,9):  # rows of h (rotated), padded rows
-        m,fb,end=tint_machine({'NIGHTSHIFT':'1'},row=row); before=pixels(m,fb,32)
-        m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
-        assert tint_frame(m)==[m.lcd] and pixels(m,fb,32)==before,row
-    passed()
-    for config,kw in (({},{}),({'NIGHTSHIFT':'1'},{'mode':4}),({'NIGHTSHIFT':'1'},{'fmt':5})):  # off; an offline canvas; not BGRA
-        m,fb,end=tint_machine(config,**kw); m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
-        assert m.get(m.lcd+0x7c)==end,(config,kw)
-    passed()
-    # Auto (NIGHTSHIFT 2) warms the screen in Light Mode's dark hours, 19:00 to 7:00. Booted by day (the mock's
-    # clock is 18:14) a paint leaves the lcd alone; the crossing (clock_show's night_clock) repaints the screen and
-    # the next paint takes it, warmed as On's; the same hour again changes nothing, and day gives stock's
-    # end_frame back. Booted in the dark hours it starts warm; off while the clock can't be read.
-    m,fb,end=tint_machine({'NIGHTSHIFT':'2'}); before=pixels(m,fb,32)
-    m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0); assert m.get(m.lcd+0x7c)==end
-    m.calls=[]; m.call(address=payload_syms['night_clock'],args=(1,0,0,0),gap=0)
-    assert [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
-    m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
-    assert m.get(m.lcd+0x7c)==payload_syms['night_end'] and tint_frame(m)==[m.lcd]
-    assert pixels(m,fb,32)==[warmed(c) if i in inside else c for i,c in enumerate(before)]
-    m.calls=[]; m.call(address=payload_syms['night_clock'],args=(1,0,0,0),gap=0)
-    assert m.get(m.lcd+0x7c)==payload_syms['night_end'] and not m.calls
-    m.call(address=payload_syms['night_clock'],args=(0,0,0,0),gap=0); assert m.get(m.lcd+0x7c)==end; passed()
-    for clock,hooked in (((22,0),True),((6,59),True),((7,0),False),('localtime',False)):
-        m,fb,end=tint_machine({'NIGHTSHIFT':'2'},clock=clock); m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
-        assert (m.get(m.lcd+0x7c)==payload_syms['night_end'])==hooked,clock
-    passed()
 else:  # M1 Plus: Wheel Sensitivity is Q2 only; Crossfade's row opens the same page, as V2.1 has it
-    not_ported('Night Shift (1.6.3): its lcd end_frame hook needs V2.1\'s lcd_mem layout (m1plus_offsets.inc LCD_*)')
     # Crossfade's row opens V2.1's Boot volume page re-dressed (crossfade.c): V2.1's own init binds
     # it, crossfade.c takes off exactly those handlers, and the title, the switch row, the slider
     # (Off, then 1-XF_MAX s) and +/- become Crossfade's, live and saved. Back stays stock's.
@@ -23133,6 +23022,156 @@ else:  # M1 Plus: Wheel Sensitivity is Q2 only; Crossfade's row opens the same p
     assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(65,*R)]
     m.nodes[m.slider]['value']=300; assert press(m.slider,CHANGING)==[] and press(m.add)==[(120,*R)]
     m.nodes[m.slider]['value']=15; assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(0,*R)] and texts()[5]=='Resume Songs: Off'; passed()
+# Night Shift (nightshift.c), on both models.
+if not is_m1plus:
+    # Night Shift (nightshift.c): the main Display page's last row, after Appearance,
+    # Coverflow and Controls; Q2POD NIGHTSHIFT and NIGHTK, 3400K unless a hundred in 2000-5000.
+    for config,text in (({},'Off'),({'NIGHTSHIFT':'1'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'2700'},'2700K'),({'NIGHTSHIFT':'1','NIGHTK':'5000'},'5000K'),
+                        ({'NIGHTSHIFT':'1','NIGHTK':'2750'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'6500'},'3400K'),({'NIGHTK':'2000'},'Off')):
+        m,rows,texts,icons,click=settings_page('display','scroll_view_display',config,stock_rows=3)
+        label=m.nodes[m.nodes[rows[1]]['children'][0]]['children'][1]
+        assert texts()[1]=='Night Shift: '+text and icons[1]=='display_backlight' and m.nodes[label]['name']=='label_night',config
+        assert m.nodes[named(m,m.top,'scroll_view_display')]['children'][3]==rows[1],config  # after Smart Awake
+    passed()
+    # Its row opens the same page with its switch, Off. The switch turns it on and off and saves it; the
+    # wheel, +/- and the slider step 100K, warmer to the right, a move turning it on; each change repaints
+    # the whole screen at once, a drag's every step too, but a drag saves once, at its release.
+    m,rows,texts,icons,click=settings_page('display','scroll_view_display',stock_rows=3)
+    m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
+    assert click(1)==[] and m.nodes[m.top]['name']=='bootvol_page' and m.nodes[m.title]['text']=='Night Shift'
+    assert m.nodes[m.switch]['visible']!=0 and m.nodes[m.vol]['text']=='Off'
+    N,K=('Q2POD','NIGHTSHIFT'),('Q2POD','NIGHTK')
+    def repaints(): return [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
+    assert press(m.switch)==[(1,*N)] and repaints() and m.nodes[m.vol]['text']=='3400K' and texts()[1]=='Night Shift: 3400K'
+    assert m.nodes[m.switch]['image']=='switch_on'
+    assert turn()==[(3300,*K)] and repaints() and m.nodes[m.vol]['text']=='3300K'
+    assert turn(O['KEY_PREV'])==[(3400,*K)] and press(m.add)==[(3300,*K)] and press(m.dec)==[(3400,*K)]
+    m.nodes[m.slider]['value']=30; assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(2000,*K)] and turn()==[] and press(m.add)==[]
+    m.nodes[m.slider]['value']=10; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[] and repaints() and texts()[1]=='Night Shift: 4000K'
+    m.nodes[m.slider]['value']=0; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[] and repaints() and texts()[1]=='Night Shift: 5000K'
+    assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(5000,*K)] and turn(O['KEY_PREV'])==[]  # the release saves, once
+    # The switch cycles Off, On and Auto; a move in Auto keeps Auto.
+    assert texts()[1]=='Night Shift: 5000K' and press(m.switch)==[(2,*N)] and repaints() and m.nodes[m.vol]['text']=='Auto'
+    assert texts()[1]=='Night Shift: Auto' and m.nodes[m.switch]['image']=='switch_on'
+    assert turn()==[(4900,*K)] and texts()[1]=='Night Shift: Auto' and turn(O['KEY_PREV'])==[(5000,*K)]
+    assert press(m.switch)==[(0,*N)] and repaints() and m.nodes[m.vol]['text']=='Off'
+    assert texts()[1]=='Night Shift: Off' and m.nodes[m.switch]['image']=='switch_off'
+    assert turn(O['KEY_PREV'])==[(1,*N)] and texts()[1]=='Night Shift: 5000K'  # at an end too
+    assert press(m.switch)==[(2,*N)] and press(m.switch)==[(0,*N)]
+    assert turn()==[(1,*N),(4900,*K)] and texts()[1]=='Night Shift: 4900K'; passed()  # a move turns it on
+else:
+    # M1 Plus: the main Display page's row after V2.1's four, before Appearance, with Brightness's icon (V2.1's
+    # sset_display); the same values as the Q2's.
+    for config,text in (({},'Off'),({'NIGHTSHIFT':'1'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'2700'},'2700K'),({'NIGHTSHIFT':'1','NIGHTK':'5000'},'5000K'),({'NIGHTSHIFT':'2'},'Auto'),
+                        ({'NIGHTSHIFT':'1','NIGHTK':'2750'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'6500'},'3400K'),({'NIGHTK':'2000'},'Off')):
+        m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4)
+        assert texts()==['Night Shift: '+text,'Appearance','Cover Flow','Controls'] and icons[0]=='sset_display',config
+        assert m.nodes[named(m,m.top,NAMES['VIEW_DISPLAY'])]['children'].index(rows[0])==4 and named(m,rows[0],'label_night'),config
+    passed()
+    # Its row opens V2.1's Boot volume page re-dressed, as Crossfade's: titled Night Shift, the switch row named so and
+    # cycling Off, On and Auto, saved; +/- and the slider step 100K, warmer to the right, a move turning it on; each
+    # change repaints the whole screen at once, a drag's every step too, but a drag saves once, at its release.
+    m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4)
+    m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
+    page=m.prepare_bootvol(); CLICK,CHANGING=O['EVT_CLICK'],O['EVT_VALUE_CHANGING']
+    assert click(0)==[] and m.top==page and m.nodes[m.title]['text']=='Night Shift' and m.nodes[m.switch_label]['text']=='Night Shift'
+    assert m.nodes[m.switch]['visible']!=0 and m.nodes[m.vol]['text']=='Off' and m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
+    assert (m.nodes[m.slider]['min'],m.nodes[m.slider]['max'],m.nodes[m.slider]['step'])==(0,30,1)
+    def press(x,kind=CLICK):
+        m.calls=[]; f,ctx=m.handler(x,kind); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+        return [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
+    N,K=('Q2POD','NIGHTSHIFT'),('Q2POD','NIGHTK')
+    def repaints(): return [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
+    assert press(m.switch)==[(1,*N)] and repaints() and m.nodes[m.vol]['text']=='3400K' and texts()[0]=='Night Shift: 3400K'
+    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and m.nodes[m.slider]['value']==16
+    assert press(m.add)==[(3300,*K)] and repaints() and m.nodes[m.vol]['text']=='3300K' and press(m.dec)==[(3400,*K)]
+    m.nodes[m.slider]['value']=30; assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(2000,*K)] and press(m.add)==[]
+    m.nodes[m.slider]['value']=10; assert press(m.slider,CHANGING)==[] and repaints() and texts()[0]=='Night Shift: 4000K'
+    m.nodes[m.slider]['value']=0; assert press(m.slider,CHANGING)==[] and repaints() and texts()[0]=='Night Shift: 5000K'
+    assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(5000,*K)] and press(m.dec)==[]  # the release saves, once
+    assert press(m.switch)==[(2,*N)] and repaints() and m.nodes[m.vol]['text']=='Auto' and texts()[0]=='Night Shift: Auto'
+    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and press(m.add)==[(4900,*K)] and texts()[0]=='Night Shift: Auto'
+    assert press(m.switch)==[(0,*N)] and repaints() and m.nodes[m.vol]['text']=='Off' and texts()[0]=='Night Shift: Off'
+    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
+    assert press(m.add)==[(1,*N),(4800,*K)] and texts()[0]=='Night Shift: 4800K'; passed()  # a move turns it on
+# The tint (nightshift.c night_end, stock lcd_end_frame calling it): on, as boot read it, the first
+# normal frame's paint gives the screen's lcd night_end, reading no setting. Each frame warms the
+# pixels drawn in its rect (alpha not 0xf7): red kept, green and blue scaled, alpha 0xf7; one
+# already warmed, and any outside the rect, stay. Rows not w pixels long, a layout stock's lcd never
+# has, are left as drawn. Off gives stock's end_frame back.
+def tint_machine(config,w=8,h=4,row=None,mode=0,fmt=3,clock=None):  # clock: the mock's at boot
+    m=QueueMachine(); m.config.update(config); m.handlers[payload_syms['peq_boot']]='stock_peq_boot'
+    if clock: m.clock=clock
+    if is_m1plus:  # V2.1's config_init's Gapless read (m1_gapless_read): boot reads the setting
+        m.call(address=payload_syms['m1_gapless_read'],args=(m.string('/mnt/data/config.ini'),m.string('PLAYSET'),m.string('GAPLESS'),m.alloc(256)),stack=(m.string('0'),),gap=0)
+    else: m.call(address=payload_syms['ringnav_bootmode'],args=(3,0,0,0),gap=0)  # config_init's: boot reads the setting
+    fb=m.alloc(4*w*h+64); end=syms['widget_invalidate_force']  # stock's end_frame, as a recorded call
+    for off,v in ((0xb0,w),(0xb4,h),(0x124,4*(row or w)),(0x128,fmt),(0xcc,mode),(0x110,fb),(0x7c,end),
+                  (0xf8,2),(0xfc,1),(0x100,3),(0x104,2)):
+        m.word(m.lcd+off,v)
+    for i in range(w*h): m.word(fb+4*i,0xff000000|i*0x070503)
+    m.word(fb+4*(1*w+3),0xf7123456)  # in the rect, warmed already
+    return m,fb,end
+def tint_frame(m):
+    m.calls=[]; m.call(address=syms['lcd_end_frame'],args=(m.lcd,0,0,0),gap=0)
+    return [c[1] for c in m.calls if c[0]=='widget_invalidate_force']  # stock's end_frame ran, with the lcd
+def warmed(c,k=3400):
+    i=(k-2000)//100; g,b=[137,142,146,151,155,159,163,167,170,174,177,180,184,187,190,193,195,198,201,203,206,208,211,213,215,218,220,222,224,226,228][i],[14,27,39,50,61,70,79,87,95,103,110,117,123,129,135,141,146,151,157,161,166,171,175,179,183,187,191,195,199,202,206][i]
+    return 0xf7000000|c&0xff0000|((c>>8&255)*g+127)//255<<8|((c&255)*b+127)//255
+def pixels(m,fb,n): return [m.get(fb+4*i) for i in range(n)]
+m,fb,end=tint_machine({'NIGHTSHIFT':'1'}); before=pixels(m,fb,32)
+assert ('Q2POD','NIGHTSHIFT') in [r[1:3] for r in m.config_reads]; reads=len(m.config_reads)
+m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
+assert m.get(m.lcd+0x7c)==payload_syms['night_end'] and len(m.config_reads)==reads and tint_frame(m)==[m.lcd]
+inside={y*8+x for y in (1,2) for x in (2,3,4)}-{1*8+3}
+assert pixels(m,fb,32)==[warmed(c) if i in inside else c for i,c in enumerate(before)]
+once=pixels(m,fb,32); assert tint_frame(m)==[m.lcd] and pixels(m,fb,32)==once  # nothing warmed twice
+m.word(fb+4*(2*8+2),0xff808080); assert tint_frame(m)==[m.lcd] and m.get(fb+4*(2*8+2))==warmed(0xff808080); passed()  # drawn again
+# Stock's own image pixel (0x6c8520 from an RGBA image, 0x6c5140 a BGRA one: dst, src, alpha, premultiplied; V2.1's
+# 0x6b8d50 and 0x6b5970) drawn over a warmed row, a source pixel of each alpha: every one stock touches comes out
+# warmed, once. It copies a source above 0xf8 alpha and all, so the mark is below that: at 0xfe the icons' rims
+# (alpha 0xfe) stayed bright.
+for pixel in ((0x6b8d50,0x6b5970) if is_m1plus else (0x6c8520,0x6c5140)):
+    m,fb,end=tint_machine({'NIGHTSHIFT':'1'},w=256,h=1)
+    for off,v in ((0xf8,0),(0xfc,0),(0x100,256),(0x104,1)): m.word(m.lcd+off,v)
+    m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0); tint_frame(m); under=pixels(m,fb,256)
+    src=m.alloc(4)
+    for a in range(256): m.word(src,a<<24|0x30a0ff); m.call(address=pixel,args=(fb+4*a,src,0xff,0),gap=0)
+    drawn=pixels(m,fb,256); assert drawn[0]==under[0] and all(d!=u for d,u in zip(drawn[1:],under[1:]))
+    tint_frame(m); assert pixels(m,fb,256)==drawn[:1]+[warmed(c) for c in drawn[1:]],pixel
+    once=pixels(m,fb,256); tint_frame(m); assert pixels(m,fb,256)==once
+passed()
+m.calls=[]; m.call(address=payload_syms['night_set'],args=(0,3400,0,0),gap=0)
+assert m.get(m.lcd+0x7c)==end and [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
+m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
+assert m.get(m.lcd+0x7c)==end; passed()  # off: the next paint leaves it
+for row in (4,9):  # rows of h (rotated), padded rows
+    m,fb,end=tint_machine({'NIGHTSHIFT':'1'},row=row); before=pixels(m,fb,32)
+    m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
+    assert tint_frame(m)==[m.lcd] and pixels(m,fb,32)==before,row
+passed()
+for config,kw in (({},{}),({'NIGHTSHIFT':'1'},{'mode':4}),({'NIGHTSHIFT':'1'},{'fmt':5})):  # off; an offline canvas; not BGRA
+    m,fb,end=tint_machine(config,**kw); m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
+    assert m.get(m.lcd+0x7c)==end,(config,kw)
+passed()
+# Auto (NIGHTSHIFT 2) warms the screen in Light Mode's dark hours, 19:00 to 7:00. Booted by day (the mock's
+# clock is 18:14) a paint leaves the lcd alone; the crossing (clock_show's night_clock) repaints the screen and
+# the next paint takes it, warmed as On's; the same hour again changes nothing, and day gives stock's
+# end_frame back. Booted in the dark hours it starts warm; off while the clock can't be read.
+m,fb,end=tint_machine({'NIGHTSHIFT':'2'}); before=pixels(m,fb,32)
+m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0); assert m.get(m.lcd+0x7c)==end
+m.calls=[]; m.call(address=payload_syms['night_clock'],args=(1,0,0,0),gap=0)
+assert [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
+m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
+assert m.get(m.lcd+0x7c)==payload_syms['night_end'] and tint_frame(m)==[m.lcd]
+assert pixels(m,fb,32)==[warmed(c) if i in inside else c for i,c in enumerate(before)]
+m.calls=[]; m.call(address=payload_syms['night_clock'],args=(1,0,0,0),gap=0)
+assert m.get(m.lcd+0x7c)==payload_syms['night_end'] and not m.calls
+m.call(address=payload_syms['night_clock'],args=(0,0,0,0),gap=0); assert m.get(m.lcd+0x7c)==end; passed()
+for clock,hooked in (((22,0),True),((6,59),True),((7,0),False),('localtime',False)):
+    m,fb,end=tint_machine({'NIGHTSHIFT':'2'},clock=clock); m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
+    assert (m.get(m.lcd+0x7c)==payload_syms['night_end'])==hooked,clock
+passed()
 # Bluetooth's list (btmenu_rows, rebuilt on every search) gains Resume on connect and Control Device Volume
 # with Bluetooth on, right after its fourth row, Bluetooth Headset Volume Control, as stock's rows: no icon,
 # 78 high (V2.1's 64, its label at 12 as V2.1's rows place it). Both off unless Q2POD RESUME / BTVOLLINK is 1

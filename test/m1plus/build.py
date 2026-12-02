@@ -1316,6 +1316,27 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert {'usbmode_page', 'scrlabel_info'} <= usb_page
     assert '\n#define STYLE_SCRLABEL_WHITE24C "srlabel_msgwhite_style"\n' in (ROOT/'patch/m1plus_offsets.inc').read_text()
     assert usb_lun.encode() + b'\0' in payload and b'srlabel_msgwhite_style\0' in payload and b's_scrlabel_white24c' not in payload
+    # Night Shift (nightshift.c; m1plus_offsets.inc LCD_*): V2.1's lcd_t and lcd_mem_t are V1.32's. lcd_end_frame calls the
+    # lcd's end_frame at 0x7c; lcd_begin_frame reads w and h at 0xb0 and 0xb4, stores the draw mode at 0xcc and the dirty
+    # rect at 0xf8; lcd_mem's create (0x699290, lcd_mem_bgra8888_init's) stores w, h, line_length (0x124, w x 4) and
+    # end_frame, and the format BGRA8888 at 0x128; its offline fb setter stores the buffer at 0x110. demo's main calls
+    # tk_init at 320 x 480 with no arguments (S90play gives none), so the screen's buffer is portrait.
+    def lcd(name, *offsets): return all(m1plus_inc(n) == o for n, o in zip(name.split(), offsets))
+    assert stock_syms['lcd_end_frame'] == 0x6581d8 and words(0x658200, 4) == (0x8c99007c, 0x1320000b, 0x00808825, 0x0320f809)
+    assert lcd('LCD_END_FRAME LCD_W LCD_H LCD_DRAW_MODE LCD_DIRTY', 0x7c, 0xb0, 0xb4, 0xcc, 0xf8)
+    assert stock_syms['lcd_begin_frame'] == 0x657b28 and words(0x657b6c, 8) == (
+        0x8c9200b0, 0x8c9300b4, 0x14a00010, 0xac8600cc, 0xac8000f8, 0xac8000fc, 0xac920100, 0xac930104)
+    assert stock_syms['lcd_mem_bgra8888_init'] == 0x69a86c and words(0x69a878, 3)[1:] == (0x27399290, 0x10000000 | (0x699290 - 0x69a884) >> 2 & 0xffff)
+    assert words(0x699368, 1) == (0x7234a002,) and words(0x699378, 1) == (0xae1100b0,) and words(0x699380, 1) == (0xae1200b4,)
+    assert words(0x69939c, 1) == (0xae140124,) and words(0x69942c, 1) == (0xae02007c,) and words(0x6994a0, 2) == (0x24020003, 0xae020128)
+    assert words(0x69927c, 1) == (0xac850110,) and lcd('LCD_OFFLINE_FB LCD_LINE_LENGTH LCD_FORMAT LCD_BGRA8888', 0x110, 0x124, 0x128, 3)
+    assert words(0x4704a4, 3) == (0x24100140, 0x1000ff8f, 0x240501e0) and got(0x4702f8) == stock_syms['tk_init']
+    assert b'    /release/bin/demo &\n' in read('stock.squashfs', S90PLAY)
+    # NS_DONE (0xf7): V2.1's fill (fill_bgra8888_rect), image pixels (RGBA 0x6b8d50, BGRA 0x6b5970) and glyph pixel (0x69963c)
+    # copy a source's alpha only above 0xf8 and blend an opaque pixel (>= 0xf5) to 0xff, as V1.32's.
+    assert stock_syms['fill_bgra8888_rect'] == 0x6cfc84 and words(0x6cfca4, 1) == (0x2e0200f9,)
+    for pixel in (0x6b8d50, 0x6b5970): assert words(pixel + 0x1c, 1) == (0x2c4300f9,), hex(pixel)
+    assert words(0x69964c, 1) == (0x2c6400f5,)
     assert bal(0x4dbf0c, 'clear_foldervariate') and stock_syms['folder_back'] < 0x4dbf0c
     assert bal(0x4e4a80, 'start_playqueue') and stock_syms['delete_playqueue_file'] < 0x4e4a80
     # 1.8.9's player_save_stop (addon.c, a game's audio) is V2.1's save_stop_player: the same calls in the same order.

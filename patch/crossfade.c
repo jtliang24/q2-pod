@@ -306,7 +306,7 @@ static void refresh(int save) {
                     : night_on()    ? "%dK"
                                     : "Off",
                     night_kelvin());
-        image_base_set_image(xf.sw, night_on() ? "switch_on" : "switch_off");
+        image_base_set_image(xf.sw, night_on() ? ICON_SWITCH_ON : ICON_SWITCH_OFF);
     } else {
         tk_snprintf(t, sizeof t, xf.on ? "%d s" : "Off", xf.seconds);
         image_base_set_image(xf.sw, xf.on ? ICON_SWITCH_ON : ICON_SWITCH_OFF);
@@ -442,7 +442,7 @@ int xfade_open(void *ctx, void *event) {
                                 : wheel     ? "Wheel Sensitivity"
                                             : "Crossfade");
 #if M1PLUS
-    widget_set_text_utf8(name, "Crossfade");
+    widget_set_text_utf8(name, mode == 3 ? "Night Shift" : "Crossfade"); /* the switch row's */
 #endif
     /* Stock shows and enables it only while Boot volume's switch is on: disabled, touch misses the
      * slider and +/- (#140). */

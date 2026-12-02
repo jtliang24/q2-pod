@@ -18,7 +18,8 @@
  * of 0xf5-0xf8 in the shipped art and no payload colour has it. A shadow of the frame would close
  * it, at 480 KB and a compare a pixel. Off puts stock's end_frame back, so nothing runs per frame;
  * the lcd is found again on the next paint after On. The setting is read at boot (playback.c
- * ringnav_bootmode), so a paint reads none. */
+ * ringnav_bootmode; the M1 Plus's config_init, m1plus_nav_audioset.c m1_gapless_read), so a paint
+ * reads none. */
 #include "offsets.inc"
 #include "peq.h"
 #include "stock.h"
@@ -68,7 +69,8 @@ int night_kelvin(void) {
 }
 
 /* The frame's new pixels warmed: its rect, the buffer's rows the canvas's width (stock's 375 x 320
- * lcd_mem, which the flush thread turns onto /dev/fb0); another layout is left as drawn. */
+ * lcd_mem, which the flush thread turns onto /dev/fb0; the M1 Plus's 320 x 480); another layout is
+ * left as drawn. */
 static void warm(void *lcd) {
     unsigned *fb = P(lcd, LCD_OFFLINE_FB), w = I(lcd, LCD_W), h = I(lcd, LCD_H);
     if (!fb || (unsigned)I(lcd, LCD_LINE_LENGTH) != 4 * w) return;
@@ -102,7 +104,7 @@ static int night_end(void *lcd) {
 /* ringnav_paint, each widget: once on, the screen's lcd takes night_end; a normal frame's canvas
  * is the screen's, an offline one draws into a bitmap. Off (or not yet read), a flag test. */
 void night_paint(void *canvas) {
-    if (M1PLUS || ns.lcd || !lit()) return; /* M1 Plus: unported (m1plus_offsets.inc LCD_*) */
+    if (ns.lcd || !lit()) return;
     void *lcd = canvas ? P(canvas, CANVAS_LCD) : 0;
     if (!lcd || I(lcd, LCD_DRAW_MODE) != LCD_DRAW_NORMAL || I(lcd, LCD_FORMAT) != LCD_BGRA8888 ||
         !P(lcd, LCD_END_FRAME))
