@@ -693,16 +693,23 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert new == q2cgi and old != q2cgi, path
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(q2cgi))
     # Vietnamese's letters: V2.1's default.ttf, which lacks them as V1.36's does, gains each as a composite of its own
-    # base letter and marks (font_letters); its quotes and hearts stay V2.1's (no font_quotes).
-    from build import font_letters, STOCK_LETTERS
+    # base letter and marks (font_letters); curly quotes draw the straight glyphs and ♡ takes ♥'s box and advance
+    # (font_quotes), as on the Q2.
+    from build import font_letters, font_quotes, QUOTES, STOCK_LETTERS
     from fontTools.ttLib import TTFont
     old, new = read('stock.squashfs', FONT), read('rootfs.squashfs', FONT)
-    assert new == font_letters(old) and manifest['changed_assets'][FONT] == dict(original_sha256=sha(old), sha256=sha(new))
-    old_map, new_font = TTFont(io.BytesIO(old)).getBestCmap(), TTFont(io.BytesIO(new))
-    new_map = new_font.getBestCmap()
+    assert new == font_letters(font_quotes(old)) and manifest['changed_assets'][FONT] == dict(original_sha256=sha(old), sha256=sha(new))
+    old_font, new_font = TTFont(io.BytesIO(old)), TTFont(io.BytesIO(new))
+    old_map, new_map = old_font.getBestCmap(), new_font.getBestCmap()
     letters = [u for lo, hi in STOCK_LETTERS for u in range(lo, hi + 1)]
     assert not any(u in old_map for u in letters) and all(new_font['glyf'][new_map[u]].isComposite() for u in letters)
-    assert set(range(0x1ea0, 0x1efa)) <= set(letters) and {u: new_map[u] for u in old_map} == old_map
+    assert set(range(0x1ea0, 0x1efa)) <= set(letters)
+    assert {u: new_map[u] for u in old_map} == {**old_map, **{c: old_map[q] for c, q in QUOTES.items()}}
+    full, empty = (new_map[c] for c in (0x2665, 0x2661))
+    g = new_font['glyf']
+    assert new_font['hmtx'][empty] == new_font['hmtx'][full] == (old_font['hmtx'][full][0] + 32, g[full].xMin)
+    assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
+    assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
     # The config a reset copies: Enlarged Album Art off, as the Q2's default_config makes it. V2.1's own already says 0,
     # so it ships as stock's.
     config = read('rootfs.squashfs', DEFAULT_CONFIG)
