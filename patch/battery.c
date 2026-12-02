@@ -166,9 +166,9 @@ static void bh_fill(void) {
     int rh = page_h(48), head = 2 * rh, y = I(list, W_Y),
         room = widget_get_prop_int(bh.page, "h", client_h()) - y - head,
         h = I(list, W_H) < room ? I(list, W_H) : room;
-    widget_move_resize(list, 0, y + head, 375, h);
-    widget_resize(view, 375, h);
-    bh.graph = widget_factory_create_widget(widget_factory(), "view", bh.page, 0, y, 375, head);
+    widget_move_resize(list, 0, y + head, UI_W, h);
+    widget_resize(view, UI_W, h);
+    bh.graph = widget_factory_create_widget(widget_factory(), "view", bh.page, 0, y, UI_W, head);
     page_row_detail(view, 0, "Export Log", 0, bh_export);
     for (unsigned i = 0; i < n; ++i) {
         char day[16], s[64];
@@ -211,7 +211,7 @@ void battery_paint(void *w, void *canvas) {
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR),
              tone = accent_tone(TONE_LIGHT);
     long long wall = wall_time();
-    int x0 = page_x() + 40, plot = 375 - page_x() - 8 - x0, top = 10, h = I(w, W_H) - 20;
+    int x0 = page_x() + 40, plot = UI_W - page_x() - 8 - x0, top = 10, h = I(w, W_H) - 20;
     for (int k = 0; k < 3; ++k) {
         int y = top + k * h / 2;
         canvas_set_fill_color(canvas, rgba(k == 2 ? 0x4a4a4a : 0x262626, 255));

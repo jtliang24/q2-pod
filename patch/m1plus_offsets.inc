@@ -93,6 +93,7 @@
  * lists <page>_scrollview, and its 40 px settings icons pset_ and sset_. */
 #define VIEW_ABOUT "about_scrollview"
 #define ABOUT_FW_LABEL "scrlabel1"            /* About's FW. Version row */
+#define ABOUT_MAC_LABEL "scrlabel3"           /* About's Wi-Fi MAC row (test/m1plus/build.py) */
 #define ROW_STYLE "list_item_style"            /* V2.1's settings row (list_row_core) */
 #define ROW_LABEL_STYLE "srlabel_leftwhite21_style"
 #define ROW_CHEVRON "right_arrow"
@@ -131,6 +132,9 @@
 #define STYLE_SCRLABEL_WHITE20L "srlabel_leftwhite20_style"
 #define STYLE_SCRLABEL_WHITE20R "srlabel_item_right_gray16_styl"
 #define STYLE_SCRLABEL_WHITE24L "srlabel_leftwhite22_style"
+/* USB Storage's OK to Disconnect (usb_poll) stands in for V2.1's scrlabel_info, inline white 22 px centred: V2.1's
+ * theme has no such named style, and its white centred scroll label is 20 px */
+#define STYLE_SCRLABEL_WHITE24C "srlabel_msgwhite_style"
 /* V2.1's title-bar back button (btn_return in its pages' navigationbar_view). The payload's pages no longer copy it: the
  * status bar's chevron closes them (4.2). */
 #define STYLE_NAVBAR_RETURN "navbar_btnreturn_style"
@@ -146,6 +150,12 @@
 /* A CHOICE picker's checked option: V2.1 has no "select" image; its pickers set "selected", and
  * "unselect" otherwise, as V1.32 (timezone_listitem_layout, 0x4a2388 and 0x4a2420) */
 #define CHOICE_CHECK "selected"
+/* Time zone's first zone row: V2.1's page builder (0x4a2424) makes Automatic, then the caption, then
+ * timezone_listitem_layout(item, i) for zone i - 2 */
+#define TZ_ROW 2
+/* Scan Folders' row click (0x4ac3c8): a tap left of x 91 ticks its row, past it opens the folder (slti 0x5b,
+ * 0x4ac478) */
+#define TICK_COLUMN 91
 /* V2.1's AWTK numbers its events differently from V1.32's from focus on: one lower to the key
  * events (one entry fewer before them), two higher from the window events. Each is V2.1's value in
  * the same stock function that uses V1.32's: widget_on_keydown (0x670908: 0x10f, 0x111, long
@@ -493,13 +503,13 @@ static inline int arc_out(int r, int y) {
 #define CHARGE_RESUME 75
 #define CHARGE_POLL_MS 5000
 /* Standby limit (docs/internals.md#standby-limit): its three choices after Off, in hours of one
- * Standby, after which the Q2 powers off. On M1 the row is off: toolsIntoStandby isn't hooked. */
+ * Standby, after which the Q2 powers off. The M1 hooks V2.1's toolsIntoStandby (0x5e5228) the same way. */
 #define STANDBY_LIMIT_1 1
 #define STANDBY_LIMIT_2 8
 #define STANDBY_LIMIT_3 24
-/* check_cardmount_status's TF card toast request (1.7.3, CARD_TOAST V1.32 0xa37c97): its hook is unported on the M1
- * (M1PLUS_PORTS), so ringnav_cardmount never runs */
-#define CARD_TOAST M1_UNPORTED_ADDR
+/* check_cardmount_status's request for on_wm_timer_dialogresponse's TF card toast (1.7.3, V1.32 0xa37c97): V2.1's is a
+ * word stock sets to 1 and tests for 1 (test/m1plus/build.py), so ringnav_cardmount's zero to its low byte drops it */
+#define CARD_TOAST 0xa041a8
 #define CARD_QUIET_MS 15000
 /* Smart Wi-Fi (1.7.3): unported, smart_wifi.c is not compiled (m1plus_smart_wifi.c in its place). Its tunables as
  * upstream's, and NET_TYPE (initNetworkModule's type, V1.32 0xa3bf04) unported. */
@@ -720,8 +730,9 @@ static inline int arc_out(int r, int y) {
 /* album_page's grid (V1.36's album_modetype 1): V2.1's album_page has no grid and no album_modetype, whose
  * stand-in reads 0, so the grid's code (navigation.c's touch map) never runs; upstream's value, copied. */
 #define ALBUM_GRID 3
+/* Marked folders stay indexed for playlists; the wrappers expand this before grouping. */
 #include "library_scope.h"
-#define MUSIC_WHERE "fileurl not like '/mnt/mmc/audiobooks/%' and fileurl not like '/mnt/mmc/podcasts/%' and fileurl not like '%.m4b'"
+#define MUSIC_WHERE "fileurl not like '/mnt/mmc/audiobooks/%' and fileurl not like '/mnt/mmc/podcasts/%' and fileurl not like '%.m4b' and " LIBRARY_SCOPE_TOKEN
 /* Tags may store a full date (20220510 or 2022-05-10); compare the year before aggregating. */
 #define SONG_YEAR "case when cast(year as text) glob '[1-9][0-9][0-9][0-9]*' then cast(substr(year,1,4) as integer) else 0 end"
 #define ALBUM_YEAR "max(" SONG_YEAR ")"
@@ -740,7 +751,8 @@ static inline int arc_out(int r, int y) {
 /* The hold menu's Go to (m1plus_nav_goto.c): albuminfo_page is the album's, and an artist's albums are
  * album_page with classinfo CLASS_ARTIST_ALBUMS, the Albums list's own page too */
 #define GOTO_ALBUM_PAGE "albuminfo_page"
-#define SCAN_DIALOG "scanmusic_dialog" /* dialog_scanmusic_dialog_init's: V2.1's Update Local Music */
+/* dialog_scanmusic_dialog_init's: V2.1's Update Local Music, and Scan Folders' scan (on_startscan_onclick) */
+#define SCAN_DIALOG "scanmusic_dialog"
 #define GOTO_ARTIST_SHOWN (I(g_local_classinfo_save, 0) == CLASS_ARTIST_ALBUMS)
 /* playlist_page_init's context >> 16 (0x53eb9c): Add to Playlist's mode, 0 when browsing; its row
  * click adds in a mode > 0 (0x53d470), as V1.32's 0xa27894 */
@@ -919,7 +931,7 @@ static inline int arc_out(int r, int y) {
  * it reads gets a value that can't fault; the Phase 4 item that ports the feature replaces it. */
 /* Timing is behaviour, not device: Q2's values. */
 #define MARQUEE_HOLD_MS 1500
-#define MARQUEE_PASSES 3 /* the selected row's title: navigation.c marq_poll (1.6.7) */
+#define MARQUEE_PASSES 3 /* the selected row's title: navigation.c marq_moved */
 #define HSCROLL_ONLY_FOCUS 0x78 /* hscroll_label_t, a char: V2.1's hscroll_label_set_only_focus (0x60929c) */
 #define HSCROLL_TEXT_W 0x90 /* its measured text width: V2.1's get_range (0x6093cc) reads it at 0x609454; V1.32's 0x94 */
 #define WHEEL_FRESH_MS 1000 /* tick_gate's: the touch wheel's, which runs on the Q2 only */
@@ -983,17 +995,18 @@ extern unsigned char m1_return_latch;
 /* Tidal's saved login, a string in theTidal (0xa44 bytes) that tidal_tidal_main_init (0x4b9e44) tests before it builds
  * its page under its login page (m1_tidal_login, CALL_SITES TIDAL_LOGIN). */
 #define TIDAL_SAVED_LOGIN 0x929
-/* Night Shift (1.6.3) is unported: night_paint returns at once on M1, and Display has no row for it. V2.1's
- * lcd_mem layout is not yet checked against V1.32's. */
-#define LCD_END_FRAME M1_UNPORTED
-#define LCD_W M1_UNPORTED
-#define LCD_H M1_UNPORTED
-#define LCD_DRAW_MODE M1_UNPORTED
-#define LCD_DRAW_NORMAL M1_UNPORTED
-#define LCD_DIRTY M1_UNPORTED
-#define LCD_OFFLINE_FB M1_UNPORTED
-#define LCD_LINE_LENGTH M1_UNPORTED
-#define LCD_FORMAT M1_UNPORTED
+/* Night Shift (nightshift.c): the screen's lcd_mem, BGRA8888, laid out as V1.32's (V2.1's lcd_mem create @0x699290
+ * and lcd_begin_frame @0x657b28 store the same fields at the same offsets; test/m1plus/build.py). demo's tk_init is
+ * 320 x 480, the panel's own portrait, so the buffer is 320 x 480 (LCD_LINE_LENGTH = 4 x LCD_W). */
+#define LCD_END_FRAME 0x7c   /* lcd_end_frame @0x6581d8 calls it */
+#define LCD_W 0xb0
+#define LCD_H 0xb4
+#define LCD_DRAW_MODE 0xcc   /* lcd_begin_frame @0x657b28 */
+#define LCD_DRAW_NORMAL 0    /* 1 a window animation's */
+#define LCD_DIRTY 0xf8       /* the frame's rect, x y w h; lcd_begin_frame sets it */
+#define LCD_OFFLINE_FB 0x110 /* the buffer drawn into */
+#define LCD_LINE_LENGTH 0x124
+#define LCD_FORMAT 0x128
 /* AWTK's BITMAP_FMT_BGRA8888, V2.1's too (bitmap_t's format above): Cover Flow's frames since 1.8.1 (opaque_frame),
  * filled BGRA (bgra) for the Q2's screen, so the M1's must say so or they draw with no format */
 #define LCD_BGRA8888 3
@@ -1040,21 +1053,25 @@ extern unsigned char m1_return_latch;
 #define QS_HOLD_MS 1000
 #define VOL_PCT_PX 20 /* Classic's volume percentage: Classic is unported */
 #define REC_YEAR REC_CUE_END /* a Year ranking row's year (coverflow.c), matched, never played */
-/* 1.8.1: Shut Down?'s touch held below stock's pull band (on_wm_tsmove_fun's): V2.1's band not pinned */
-#define QS_PULL_Y M1_UNPORTED
-/* 1.8.1: dialog_modal's queued close (system.c dialog_close): DIALOG_CLOSE is unported */
-#define IDLE_CTX M1_UNPORTED
+/* 1.8.1: Shut Down?'s touch held below stock's pull band: V2.1's on_wm_tsmove_fun opens the pull-down for a touch
+ * that began above y 81 (pressdown_y, 0x4cd830; test/m1plus/build.py), QUICK_EDGE_PX's slti */
+#define QS_PULL_Y 81
+/* idle_info_t.ctx: dialog_modal's queued close (system.c dialog_close) reads its dialog there; V2.1's idle_info_create
+ * keeps on_idle at 0x20 and ctx at 0x24 (test/m1plus/build.py DIALOG_CLOSE) */
+#define IDLE_CTX 0x24
 #define STREAM_BG M1_UNPORTED
 #define GLIDE_MS 300 /* a remembered row's recall glide */
 #define HOME_SLIDE_MS 200 /* Cover Flow's and the carousel's wheel step */
 #define HOME_FAST_SLIDE_MS 120 /* ... and within HOME_FAST_WINDOW_MS of the last */
-#define HSCROLL_LOOP M1_UNPORTED
-#define HSCROLL_YOYO M1_UNPORTED
+/* V2.1's hscroll_label_t (its setters and timer, 0x609250 to 0x609a28; test/m1plus/build.py): V1.32's layout, with no
+ * delay of its own (m1plus_nav_marquee.inc holds the start) and the speed, offset and timer 4, 4 and 12 bytes lower */
+#define HSCROLL_LOOP 0x7a  /* a char: a pass ends on its lull and starts again (0x609954) */
+#define HSCROLL_YOYO 0x7b  /* a char: it scrolls back instead of snapping (0x609978) */
 #define HSCROLL_DELAY M1_UNPORTED
-#define HSCROLL_SPEED M1_UNPORTED
-#define HSCROLL_TIMER M1_UNPORTED
+#define HSCROLL_SPEED 0x88 /* a float, px per ms; 0 runs a pass in its duration (hscroll_label_set_speed) */
+#define HSCROLL_TIMER 0x98 /* its running timer's id; 0 stopped (hscroll_label_start) */
 #define HSCROLL_PACE 0x3d4ccccd
-#define TIMER_CTX M1_UNPORTED
+#define TIMER_CTX 0x24 /* timer_info_t.ctx: V2.1's timer_info_create sets on_timer at 0x20, ctx at 0x24 */
 #define IMAGE_DRAW_FILL M1_UNPORTED
 #define BAR_MAX M1_UNPORTED
 #define EASE_FOLLOW 24 /* past AWTK's 24: coverflow.c's follow, never handed to easing_get */

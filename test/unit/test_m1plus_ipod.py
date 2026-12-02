@@ -1,4 +1,6 @@
 """tools/m1plus_ipod.py's page rewrites on small synthetic V2.1 trees built to the shape each one checks for."""
+import copy
+
 import pytest
 
 from tools import m1plus_ipod
@@ -80,6 +82,43 @@ def test_msginfo_dialog_wants_stock(change):
     change(root)
     with pytest.raises(ValueError, match='^Unexpected toast dialog$'):
         m1plus_ipod.msginfo_dialog(root)
+
+
+def ripped():
+    """V2.1's rippercompleted_dialog.bin: the toast's clear 260x180 dialog over confirminfo_bg, an OK button along its
+    foot."""
+    button = ['button', [0, 128, 100, 52], {'name': 'btn_enter', 'tr_text': 'msg_yes', 'style:normal:bg_color': '#000000',
+                                            'style:normal:border_color': '#666666'}, []]
+    return ['dialog', [0, 0, 260, 180], {'highlight': 'default(alpha=100)', 'name': 'rippercompleted_dialog',
+                                         'self_layout': 'default(x=c,y=m,w=260,h=180)',
+                                         **{f'style:{s}:{k}': '#00000000' for s in STATES for k in ('bg_color', 'border_color')},
+                                         'style:normal:bg_image': 'confirminfo_bg', 'style:normal:round_radius': '12'}, [button]]
+
+
+def test_rippercompleted_dialog():
+    """The rip-complete box in styles, as the toast's, so Light Mode flips it with its text; the OK button as stock's."""
+    root = ripped()
+    button = copy.deepcopy(root[3])
+    m1plus_ipod.rippercompleted_dialog(root)
+    assert root[1] == [0, 0, 260, 180] and root[3] == button
+    assert (root[2]['name'], root[2]['highlight'], root[2]['self_layout']) == (
+        'rippercompleted_dialog', 'default(alpha=100)', 'default(x=c,y=m,w=260,h=180)')
+    assert not any(k.endswith('bg_image') for k in root[2])
+    for s in STATES:
+        assert [root[2][f'style:{s}:{k}'] for k in ('bg_color', 'border_color', 'border', 'border_width', 'round_radius')] == [
+            '#000000', '#666666', 'all', '1', '12']
+    assert m1plus_ipod.REWRITES[m1plus_ipod.RIPPED] is m1plus_ipod.rippercompleted_dialog
+
+
+@pytest.mark.parametrize('change', [lambda r: r[2].update(name='x'), lambda r: r[1].__setitem__(3, 181),
+                                    lambda r: r[3].clear(), lambda r: r[3][0][1].__setitem__(1, 120),
+                                    lambda r: r[2].update({'style:normal:bg_image': 'msginfo_bg'})])
+def test_rippercompleted_dialog_wants_stock(change):
+    """Another tree, a moved button or the toast's art isn't V2.1's rip-complete prompt."""
+    root = ripped()
+    change(root)
+    with pytest.raises(ValueError, match='^Unexpected rip-complete dialog$'):
+        m1plus_ipod.rippercompleted_dialog(root)
 
 
 def test_clear_icon_is_audited(monkeypatch):
@@ -504,9 +543,10 @@ def test_library_page_wants_stock(change, message):
 
 
 def test_every_rewrite_is_tested():
-    """Each REWRITES entry's function has a synthetic tree here: the eight pages, the settings pages and the library."""
+    """Each REWRITES entry's function has a synthetic tree here: the nine pages, the settings pages and the library."""
     tested = {m1plus_ipod.status_bar, m1plus_ipod.home_page, m1plus_ipod.playing_page, m1plus_ipod.bigcover_page,
-              m1plus_ipod.volume_dialog, m1plus_ipod.quick_settings, m1plus_ipod.confirm_dialog, m1plus_ipod.msginfo_dialog}
+              m1plus_ipod.volume_dialog, m1plus_ipod.quick_settings, m1plus_ipod.confirm_dialog, m1plus_ipod.msginfo_dialog,
+              m1plus_ipod.rippercompleted_dialog}
     pages = set(m1plus_ipod.REWRITES)
     factories = pages - {p for p, f in m1plus_ipod.REWRITES.items() if f in tested}
     assert factories == {p for p in m1plus_ipod.AUDIT['navbar_only'] if p not in m1plus_ipod.SETTINGS_TOOLBAR_SWITCHES} | set(

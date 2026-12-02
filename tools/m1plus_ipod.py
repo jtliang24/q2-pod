@@ -665,6 +665,27 @@ def msginfo_dialog(root):
                         f'style:{state}:border': 'all', f'style:{state}:border_width': '1'})
 
 
+# V2.1's rip-complete prompt (after a CD rip): the toast's 260x180 box over confirminfo_bg, the same black box, with a
+# full-width OK button (btn_enter, black with a #666666 edge) along its foot. The style hook flips the labels its init
+# adds, and the button's styles, but not the art, as the toast's before its rewrite; drawn in styles in the same way.
+RIPPED = 'dialog/rippercompleted_dialog.bin'
+RIPPED_STOCK = {'name': 'rippercompleted_dialog', 'highlight': 'default(alpha=100)', 'self_layout': 'default(x=c,y=m,w=260,h=180)',
+                **{f'style:{s}:{k}': '#00000000' for s in TEXT_STATES for k in ('bg_color', 'border_color')},
+                'style:normal:bg_image': 'confirminfo_bg', 'style:normal:round_radius': '12'}
+
+
+def rippercompleted_dialog(root):
+    """V2.1's rip-complete box in styles, as msginfo_dialog's; its OK button, size, place and highlight kept."""
+    check(root[0] == 'dialog' and root[1] == [0, 0, 260, 180] and root[2] == RIPPED_STOCK and
+          [(n[0], n[1], n[2].get('name')) for n in root[3]] == [('button', [0, 128, 100, 52], 'btn_enter')],
+          'Unexpected rip-complete dialog')
+    del root[2]['style:normal:bg_image']
+    for state in TEXT_STATES:
+        root[2].update({f'style:{state}:bg_color': '#000000', f'style:{state}:border_color': CONFIRM_EDGE,
+                        f'style:{state}:border': 'all', f'style:{state}:border_width': '1',
+                        f'style:{state}:round_radius': '12'})
+
+
 # V2.1's unticked ring (unselect: check_button_style's, Delete Song?'s check, and the M1's choice rows and Theme picker) is a
 # white ring over a 50% black disc; the Q2's is the ring alone. Light Mode's image flip (navigation.c ringnav_image_add)
 # takes an image mostly dark as a plate and leaves it, so the ring went white on the paper and the disc showed as a grey
@@ -690,7 +711,8 @@ def quiet_icon(name, data):
 
 # V2.1 page path -> function(root) that edits the decoded page in place. A Phase 4 item adds its pages here.
 REWRITES = {STATUS_BAR: status_bar, HOME_PAGE: home_page, PLAYING_PAGE: playing_page, BIGCOVER: bigcover_page, VOLUME: volume_dialog,
-            QUICK: quick_settings, CONFIRM: confirm_dialog, MSGINFO: msginfo_dialog} | {
+            QUICK: quick_settings, CONFIRM: confirm_dialog, MSGINFO: msginfo_dialog,
+            RIPPED: rippercompleted_dialog} | {
     p: settings_page(p) for p in (*AUDIT['navbar_only'], *M1_SETTINGS) if p not in SETTINGS_TOOLBAR_SWITCHES} | {
     p: library_page(p) for p in LIBRARY_PAGES}
 

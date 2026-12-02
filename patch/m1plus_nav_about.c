@@ -10,10 +10,22 @@ static void about_row(void *label, const char *key, const char *value) {
     tk_snprintf(text, sizeof text, "%s:%s", title, value);
     widget_set_text_utf8(label, text);
 }
+/* Wi-Fi MAC: its 17 characters run close to the row's end, so a tap or Centre on its row toasts the
+ * value whole, the label's text after the title's ':', as the Q2's about_mac does. */
+static int about_mac(void *label, void *event) {
+    char text[0x200];
+    const char *mac = text;
+    widget_get_text_utf8(label, text, sizeof text);
+    while (*mac && *mac != ':') ++mac;
+    if (*mac && mac[1]) toast(mac + 1);
+    return 0;
+}
 int ringnav_about(void *win, void *ctx) {
     int result = stock_about_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_ABOUT, 1) : (void *)0;
     void *fw = win ? widget_lookup(win, ABOUT_FW_LABEL, 1) : (void *)0;
+    void *mac = win ? widget_lookup(win, ABOUT_MAC_LABEL, 1) : (void *)0;
+    if (mac && P(mac, W_PARENT)) widget_on(P(mac, W_PARENT), EVT_CLICK, about_mac, mac);
     if (view && fw) {
         about_row(fw, "about_version", STOCK_VERSION);
         void *item = list_item_create(view, 0, 0, 0, 0);

@@ -292,6 +292,10 @@
       "sha256": "d7d2b3ae29e32d62e16fcc232e482e33876cf8affe4db97b0526fc2e81fa9e26",
       "why": "V2.1's toast (no V1.32 page maps to it): its msginfo_bg art drawn in styles, so Light Mode flips the box with its text (Phase 4.7 fixes, F)"
     },
+    "dialog/rippercompleted_dialog.bin": {
+      "sha256": "4c78c724e3ec8a331342091a1e21fd5f897118f6900c08e772af6a1a12199815",
+      "why": "V2.1's rip-complete prompt (no V1.32 page maps to it): its confirminfo_bg art drawn in styles, as the toast's, so Light Mode flips the box with its text"
+    },
     "systemset/screenrotate_page.bin": {
       "sha256": "90e171d8789911ec6540cd96dfcf541295b3f6619e3f780941197695ac74a68e",
       "why": "V2.1's Screen Rotation picker (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"

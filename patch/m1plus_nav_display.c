@@ -4,12 +4,13 @@
 /* systemset_display_page_init: V2.1's four rows (Brightness, Screen Off, Lock screen, Atmosphere Lamp), then
  * Appearance, Coverflow and Controls (ipod-ui 4.3), each opening stock's page again (display_open) with its stock
  * rows dropped and its own instead, as the Q2's do. Appearance holds Theme, Light Mode, Accent, Home and Battery
- * (4.5), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist
- * Albums, Coverflow Sort and Refresh Coverflow; Controls Shortcut (4.5), Smart Awake, Hold Return and the volume
- * knob's two rows. Upstream 1.6.4 moved Smart Awake to Display and Controls to System, with
- * Key Tone and Buttons lock: the M1 keeps its layout until it is ported (docs/m1plus-unported.md). No Night Shift
- * (m1plus_offsets.inc LCD_*), no Corners (the glass is square), no Centred Now Playing row here, no Wheel QS or
- * Wheel Sensitivity (no wheel).
+ * (4.5), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist Albums,
+ * Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan Song Durations and Position Bar; Controls
+ * Shortcut (4.5), Smart Awake, Hold Return and the volume knob's two rows. Upstream 1.6.4 moved Smart Awake to Display
+ * and Controls to System, with Key Tone and Buttons lock: the M1 keeps its layout until it is ported
+ * (docs/m1plus-unported.md). Night Shift (1.6.0) sits on the main page before Appearance, as the Q2's, with
+ * Brightness's icon. No Corners (the glass is square), no Centred Now Playing row here, no Wheel QS or Wheel
+ * Sensitivity (no wheel).
  * ponytail: stock's page opened over itself; its own rows' state is never touched on a sub-page. */
 int ringnav_display(void *win, void *ctx) {
     static const char *const titles[] = { 0, "Appearance", "Cover Flow", "Controls", "Theme" },
@@ -25,7 +26,7 @@ int ringnav_display(void *win, void *ctx) {
         /* V2.1's four rows (display_listitem_layout: a label at 12,20 and the arrow, no icon) get one at 12,10 and
          * their label at 60, as list_row_core lays a row out, before ipod_list_layout maps them. The label rests on
          * its start (only_focus: stock's own pass parked "Atmosphere Lamp Settings" on its end); the selected row's
-         * marquee (marq_poll) scrolls it. */
+         * marquee (marq_moved) scrolls it. */
         static const char *const stock_icons[] = DISPLAY_STOCK_ICONS;
         _Static_assert(sizeof stock_icons / sizeof *stock_icons == 4, "Display's four V2.1 rows");
         for (unsigned i = 0; i < 4 && i < widget_count_children(view); ++i) {
@@ -36,6 +37,7 @@ int ringnav_display(void *win, void *ctx) {
             hscroll_label_set_only_focus(label, 1);
             hscroll_label_set_xoffset(label, 0);
         }
+        night_row(list_row_into(view, ICON_DISPLAY, xfade_open, (void *)3)); /* crossfade.c's page, Night Shift's */
         for (int i = DISPLAY_APPEARANCE; i <= DISPLAY_CONTROLS; ++i)
             widget_set_text_utf8(list_row_into(view, sub_icons[i], display_open, (void *)(long)i), titles[i]);
         return result;
@@ -58,14 +60,27 @@ int ringnav_display(void *win, void *ctx) {
     for (unsigned i = 0; i < sizeof st.setting_label / sizeof *st.setting_label; ++i) st.setting_label[i] = (void *)0;
     if (sub == DISPLAY_COVERFLOW) {
         pod_rows(win, VIEW_DISPLAY, POD_ARTIST_CF, 1, cf_icons);
+        /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers over V2.1's Playlists
+         * page (playlists.c ringnav_playlist), their art playlist_art.c's */
+        pod_rows(win, VIEW_DISPLAY, POD_PL_CF, 1, cf_icons);
         pod_rows(win, VIEW_DISPLAY, POD_CF_SORT, 2, cf_icons + 1);
+        /* Fast Navigation (1.8.0): a switch; on, Year sorts go by years (lettered), the knob's fast steps a year at
+         * a time as they go a letter at a time by album or artist (home_step's coverflow_jump) */
+        pod_rows(win, VIEW_DISPLAY, POD_BIG_LIB, 1, cf_icons);
+        /* Scan Song Durations (1.8.1): a switch; on, coverflow_scan_all's end has durations.c measure the library */
+        pod_rows(win, VIEW_DISPLAY, POD_SCAN_DURATIONS, 1, cf_icons);
+        /* Position Bar (1.8.4): a switch; on, coverflow_position.c's strip under the captions shows while browsing */
+        pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons);
         return result;
     }
     const unsigned char *rows = sub == DISPLAY_APPEARANCE ? appearance : controls;
     for (unsigned k = 0, n = sub == DISPLAY_APPEARANCE ? sizeof appearance : sizeof controls; k < n; ++k)
         setting_row(view, rows[k]);
-    if (sub == DISPLAY_APPEARANCE) { /* the Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
-        static const char *const hide_icon[] = { ICON_DISPLAY };
+    if (sub == DISPLAY_APPEARANCE) {
+        /* Hide Streaming and Hide Folder, Home's rows (1.8.4: coverflow_home_layout restacks them), then the
+         * Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
+        static const char *const hide_icon[] = { ICON_DISPLAY, ICON_DISPLAY };
+        pod_rows(win, VIEW_DISPLAY, POD_HIDE_STREAM, 2, hide_icon);
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 1, hide_icon);
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_STORE, 1, hide_icon);
     }

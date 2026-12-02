@@ -417,8 +417,8 @@ WATCHDOG_SLEEP = (b'\tsleep 2\n', b'\tsleep 10\n')
 # The config a reset copies to /mnt/data: Enlarged Album Art (10 s wait) and Standby start off. So does stock's Wheel Function: Q2 Pod runs stock in Volume Mode whatever the key holds (WHEEL_MODE), and a Q2 reset here and returned to stock gets Menu Mode, the default stock's changelog names and a missing key gives (the shipped file says 1).
 DEFAULT_CONFIG = 'release/assets/default/raw/config.ini'
 DEFAULT_CONFIG_OFF = (b'COVERMODE', b'STANDBYMODE', b'WHEELMODE')
-def default_config(config):
-    for key in DEFAULT_CONFIG_OFF:
+def default_config(config, keys=DEFAULT_CONFIG_OFF):
+    for key in keys:
         check(config.count(b'\n%s=1\n' % key) == 1, 'Unexpected default config.ini')
         config = config.replace(b'\n%s=1\n' % key, b'\n%s=0\n' % key)
     # Stock's ends without a newline, so the first section a save added came out as NAVHIDE=0[Q2POD], which no read

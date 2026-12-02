@@ -95,42 +95,46 @@ print('V2.1 iPod page inventory checks passed.')
 def boot_check(s90play=None):
     """S90play's dual boot under the host sh, with stand-in programs: build.py's BOOT_HOOK, or a
     built rootfs's whole S90play (its dbus start stubbed), run as init runs it."""
-    import os, subprocess, tempfile, pathlib
-    from build import BOOT_HOOK, ROCKBOX_FLAG, WIFI_OFF
+    import os, subprocess, tempfile, pathlib, shutil
+    from build import BOOT_HOOK, LOG_HOOK, ROCKBOX_FLAG, WIFI_OFF
     with tempfile.TemporaryDirectory(prefix='q2-boot-') as tmp:
         r = pathlib.Path(tmp)
-        script = (s90play or BOOT_HOOK[1]).decode().replace(' &\n', '\n')
-        if s90play:
-            stubs = ('/usr/bin/dbus-daemon --config-file=/etc/dbus-1/system.conf', '/usr/bin/q2remote')
-            assert script.count(stubs[0]) == 1, 'S90play: no dbus start'
-            for stub in stubs: script = script.replace(stub, ':')
-            script = script.replace('/bin/mkdir', 'mkdir').replace('/var/run/', f'{r}/var/run/')
-        for old in ('/mnt/', '/tmp/mmc_add', ROCKBOX_FLAG, '/usr/bin/q2boot', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
-                    '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
-            script = script.replace(old, f'{r}{old}')
-        script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
-        assert script.count('echo 1 > /proc/sys/kernel/print-fatal-signals\n') == 1  # the PC's is left alone
-        script = script.replace('/proc/sys/kernel/print-fatal-signals', f'{r}/fatal-signals')
-        # demo's stderr file, and its cap's minute: one pass here while {r}/minute exists
-        script = script.replace('/tmp/q2-demo.err', f'{r}/tmp/q2-demo.err')
-        # a --dev log's own tmpfs (build.py LOG_HOOK): capfs stands in for mount, failing unless {r}/capfs-ok exists
-        script = script.replace('/tmp/q2-log', f'{r}/tmp/q2-log').replace('mount -t tmpfs', 'capfs')
-        assert 'mount -t' not in script
-        assert script.count('while sleep 60; do') == 1
-        script = script.replace('while sleep 60; do', f'while [ -f {r}/minute ] && rm -f {r}/minute; do')
-        # This script runs under the PC's own sh: the real killall -9 and ifconfig would take down the PC's network,
-        # not a Q2's. So they never run here: a log line stands in, and the text must be gone before anything starts.
-        assert script.count(WIFI_OFF) == 2  # before Rockbox, and the hand-over's late pass
-        script = script.replace(WIFI_OFF, f'echo wifi >> {r}/order')
-        script = script.replace('killall -9 bluetoothd bluealsa rtk_hciattach', 'kill_bluetooth')
-        script = script.replace('/usr/bin/cmd_gpio set_func PD20 output0', 'reset_bluetooth')
-        assert script.count('/usr/bin/cmd_gpio set_func PE22 output0') == 1  # Rockbox starts with charging allowed (S12 inhibits it)
-        script = script.replace('/usr/bin/cmd_gpio', 'echo gpio >> ' + str(r) + '/order; : ')
-        assert 'usleep 300000' in script  # Home's hand-over pauses before Rockbox: logged, its place is the point
-        script = script.replace('usleep 300000', f'echo settle >> {r}/order')
-        assert 'usleep 2000000' in script and '\n            rockbox\n            kill $! 2>/dev/null\n' in script  # called off once Rockbox is gone
-        script = script.replace('usleep 2000000', f'echo late >> {r}/order')  # runs in line here: & is stripped above
-        for real in ('killall -9', 'ifconfig', 'wlan0', 'wpa_supplicant', 'udhcpc', 'wifi_connect'): assert real not in script, real
+        def host(hook):
+            script = hook.decode().replace(' &\n', '\n')
+            if s90play:
+                stubs = ('/usr/bin/dbus-daemon --config-file=/etc/dbus-1/system.conf', '/usr/bin/q2remote')
+                assert script.count(stubs[0]) == 1, 'S90play: no dbus start'
+                for stub in stubs: script = script.replace(stub, ':')
+                script = script.replace('/bin/mkdir', 'mkdir').replace('/var/run/', f'{r}/var/run/')
+            for old in ('/mnt/', '/tmp/mmc_add', ROCKBOX_FLAG, '/usr/bin/q2boot', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
+                        '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
+                script = script.replace(old, f'{r}{old}')
+            script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
+            assert script.count('echo 1 > /proc/sys/kernel/print-fatal-signals\n') == 1  # the PC's is left alone
+            script = script.replace('/proc/sys/kernel/print-fatal-signals', f'{r}/fatal-signals')
+            # demo's stderr file, and its cap's minute: one pass here while {r}/minute exists
+            script = script.replace('/tmp/q2-demo.err', f'{r}/tmp/q2-demo.err')
+            # a --dev log's own tmpfs (build.py LOG_HOOK): capfs stands in for mount, failing unless {r}/capfs-ok exists
+            script = script.replace('/tmp/q2-log', f'{r}/tmp/q2-log').replace('mount -t tmpfs', 'capfs')
+            assert 'mount -t' not in script
+            assert script.count('while sleep 60; do') == 1
+            script = script.replace('while sleep 60; do', f'while [ -f {r}/minute ] && rm -f {r}/minute; do')
+            # This script runs under the PC's own sh: the real killall -9 and ifconfig would take down the PC's network,
+            # not a Q2's. So they never run here: a log line stands in, and the text must be gone before anything starts.
+            assert script.count(WIFI_OFF) == 2  # before Rockbox, and the hand-over's late pass
+            script = script.replace(WIFI_OFF, f'echo wifi >> {r}/order')
+            script = script.replace('killall -9 bluetoothd bluealsa rtk_hciattach', 'kill_bluetooth')
+            script = script.replace('/usr/bin/cmd_gpio set_func PD20 output0', 'reset_bluetooth')
+            assert script.count('/usr/bin/cmd_gpio set_func PE22 output0') == 1  # Rockbox starts with charging allowed (S12 inhibits it)
+            script = script.replace('/usr/bin/cmd_gpio', 'echo gpio >> ' + str(r) + '/order; : ')
+            assert 'usleep 300000' in script  # Home's hand-over pauses before Rockbox: logged, its place is the point
+            script = script.replace('usleep 300000', f'echo settle >> {r}/order')
+            assert 'usleep 2000000' in script and '\n            rockbox\n            kill $! 2>/dev/null\n' in script  # called off once Rockbox is gone
+            script = script.replace('usleep 2000000', f'echo late >> {r}/order')  # runs in line here: & is stripped above
+            for real in ('killall -9', 'ifconfig', 'wlan0', 'wpa_supplicant', 'udhcpc', 'wifi_connect'): assert real not in script, real
+            return script
+        # a --dev build's whole S90play runs here with its demo loop as a release build's; its LOG_HOOK runs below
+        script = host((s90play or BOOT_HOOK[1]).replace(LOG_HOOK[1], LOG_HOOK[0]))
         for d in ('proc', 'mnt/data', 'mnt/mmc/.rockbox', 'tmp', 'usr/bin', 'release/bin', 'bin'): (r/d).mkdir(parents=True)
         def exe(path, body): (r/path).write_text('#!/bin/sh\n' + body + '\n'); (r/path).chmod(0o755)
         # Real host processes/GPIO must never be touched. A failed stand-in also checks that cleanup
@@ -317,6 +321,22 @@ def boot_check(s90play=None):
         crash.write_text('== demo exit 137\n'); state.write_text(line); boot(True, False, status=0)
         assert crash.read_text().startswith('== demo exit 137\n== last state\n') and line in crash.read_text() and not state.exists()
         for f in (crash, copy): f.unlink(missing_ok=True)
+        # a release build mounts nothing for its log; a --dev one links q2-demo.log into a tmpfs of its own (LOG_HOOK),
+        # and with the mount refused keeps /tmp's file as before. The crash log's tail reads it either way
+        assert 'q2-log' not in BOOT_HOOK[1].decode()
+        dev = s90play is None or LOG_HOOK[1] in s90play
+        assert dev or b'q2-log' not in s90play
+        if dev:
+            script, dlog, capped = host(s90play or BOOT_HOOK[1].replace(*LOG_HOOK)), r/'tmp/q2-demo.log', r/'tmp/q2-log/demo.log'
+            exe('bin/capfs', f'[ -f {r}/capfs-ok ]'); exe('release/bin/demo', 'echo "out 1"; ' + demo)
+            out, cp = logged(137, False)
+            assert not dlog.is_symlink() and dlog.read_text() == 'out 1\n' and out.endswith('== q2-demo.log\nout 1\n')
+            dlog.unlink(); shutil.rmtree(r/'tmp/q2-log'); (r/'capfs-ok').write_text('')
+            out, cp = logged(137, False)
+            assert dlog.is_symlink() and capped.read_text() == 'out 1\n' and out.endswith('== q2-demo.log\nout 1\n')
+            out, cp = logged(137, False)  # a second start's mkdir fails: the link stays, nothing else is made
+            assert dlog.is_symlink() and capped.read_text() == 'out 1\n' * 2
+            exe('release/bin/demo', demo); dlog.unlink(); shutil.rmtree(r/'tmp/q2-log'); (r/'capfs-ok').unlink(); crash.unlink(missing_ok=True)
     print(f'Dual boot ({"built S90play" if s90play else "BOOT_HOOK"}): Rockbox by default, one-session Q2 Pod, stale choice ignored, card fallback, Home Rockbox row and Wi-Fi off before Rockbox passed.')
 boot_check()
 
@@ -409,9 +429,7 @@ def shared_checks(directory, manifest, stock, demo, read):
         remote = read('rootfs.squashfs', REMOTE)
         assert sha(remote) == manifest['q2remote_sha256'] and remote[:4] == b'\x7fELF'
         assert remote[36:40] == helper[36:40]
-        expected_start = expected_start.replace(*REMOTE_HOOK)
-        if not m1plus:  # M1 Plus: demo's output isn't kept (LOG_HOOK, m1plus-unported.md)
-            expected_start = expected_start.replace(*LOG_HOOK)
+        expected_start = expected_start.replace(*REMOTE_HOOK).replace(*LOG_HOOK)
     else:
         assert 'q2remote_sha256' not in manifest
         assert not (directory/'q2remote').exists()
@@ -560,7 +578,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from build import (sha, run, fileoff, segments, symbols, BASE, RTC_WRITE, WIFI_LPS, LOCK_CLOCK_12H, TAG_C, ICONS, STOCK_EQ,
                        OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, RTC_READ_M1PLUS,
-                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc)
+                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page)
+    CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # One Now Playing for the local page and Spotify's (m1plus_np_view.c): navigation.c takes the file under M1PLUS where the Q2 has its
     # np_sync, and the file guards itself, so the Q2 never compiles it. Both pages' painters and the one scrub are in the payload, and the
@@ -650,14 +669,53 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # Inside System or Playback settings V2.1 disables that switch and binds it no click: dimmed by design.
     assert [got(quick['into'][i][0]) for i in (0, 2, 4)] == [demo_syms[n] for n in
                                                              ('syssetinto_flag', 'playsetinto_flag', 'widget_set_enable')]
+    # Shut Down? below Quick Settings (1.8.0): the edge's slti tests the touch's start (pressdown_y, loaded at 0x4cd828),
+    # and ringnav_input moves a touch on a prompt down to QS_PULL_Y, that edge.
+    assert got('0x4cd828') == demo_syms['pressdown_y'] and word_at('0x4cd82c') == 0x8c440000  # lw a0,0(v0)
+    assert m1plus_ipod.M1['QS_PULL_Y'] == m1plus_ipod.M1['QUICK_EDGE_PX']
     for a, w, why in (quick['edge'] + quick['states'] + quick['events'] + quick['into'] + playlist['calls'] + playlist['events'] +
                       playlist['add_rows'] + [playlist['add_mode']] + [r[:2] + [r[4]] for r in confirm['prompt_rows']] +
                       [r[2:] for r in confirm['prompt_rows']]):
         assert word_at(a) == int(w, 16), why
     raw_styles = 'release/assets/default/raw/styles/'
-    assert set(manifest['changed_assets']) == {TAG_C} | {'release/assets/default/raw/ui/' + p for p in m1plus_ipod.REWRITES} | {
+    assert set(manifest['changed_assets']) == {TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS} | {'release/assets/default/raw/ui/' + p for p in m1plus_ipod.REWRITES} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
+    # Wi-Fi transfer: the Q2's page with the M1's title, and q2cgi over all five stock CGIs, which V2.1 ships as V1.36's.
+    for path in WEB:
+        old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
+        assert new == web_page(path, old) and b'Shanling Q2' not in new
+        assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(new))
+    assert read('rootfs.squashfs', 'usr/share/web/index.html').count(b'<title>Shanling M1 Plus</title>') == 1
+    q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()
+    for path in CGIS:
+        old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
+        assert new == q2cgi and old != q2cgi, path
+        assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(q2cgi))
+    # Vietnamese's letters: V2.1's default.ttf, which lacks them as V1.36's does, gains each as a composite of its own
+    # base letter and marks (font_letters); curly quotes draw the straight glyphs and ♡ takes ♥'s box and advance
+    # (font_quotes), as on the Q2.
+    from build import font_letters, font_quotes, QUOTES, STOCK_LETTERS
+    from fontTools.ttLib import TTFont
+    old, new = read('stock.squashfs', FONT), read('rootfs.squashfs', FONT)
+    assert new == font_letters(font_quotes(old)) and manifest['changed_assets'][FONT] == dict(original_sha256=sha(old), sha256=sha(new))
+    old_font, new_font = TTFont(io.BytesIO(old)), TTFont(io.BytesIO(new))
+    old_map, new_map = old_font.getBestCmap(), new_font.getBestCmap()
+    letters = [u for lo, hi in STOCK_LETTERS for u in range(lo, hi + 1)]
+    assert not any(u in old_map for u in letters) and all(new_font['glyf'][new_map[u]].isComposite() for u in letters)
+    assert set(range(0x1ea0, 0x1efa)) <= set(letters)
+    assert {u: new_map[u] for u in old_map} == {**old_map, **{c: old_map[q] for c, q in QUOTES.items()}}
+    full, empty = (new_map[c] for c in (0x2665, 0x2661))
+    g = new_font['glyf']
+    assert new_font['hmtx'][empty] == new_font['hmtx'][full] == (old_font['hmtx'][full][0] + 32, g[full].xMin)
+    assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
+    assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
+    # The config a reset copies: Enlarged Album Art and Standby off, as the Q2's default_config makes it. V2.1's own
+    # already says COVERMODE=0, so only STANDBYMODE changes; V2.1 has no WHEELMODE.
+    config, stock_config = read('rootfs.squashfs', DEFAULT_CONFIG), read('stock.squashfs', DEFAULT_CONFIG)
+    assert stock_config.count(b'\nSTANDBYMODE=1\n') == 1 and b'WHEELMODE' not in stock_config and stock_config.endswith(b'\n')
+    assert config == stock_config.replace(b'\nSTANDBYMODE=1\n', b'\nSTANDBYMODE=0\n') and config.count(b'\nCOVERMODE=0\n') == 1
+    assert manifest['changed_assets'][DEFAULT_CONFIG] == dict(original_sha256=sha(stock_config), sha256=sha(config))
     stock_syms = symbols(directory/'stock-demo')
     # Each V2.1 iPod page is the stock page the inventory hashed, decodes and re-encodes exactly, and its init
     # function is in V2.1's demo.
@@ -696,6 +754,15 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [(n[2]['name'], n[2]['text'], n[1]) for n in cf[3]] == [
         ('btn_cancel', 'Cancel', [0, top, m1plus_ipod.M1['UI_W'], row]), ('btn_enter', 'OK', [0, top + row, m1plus_ipod.M1['UI_W'], row])]
     assert not any(k.endswith(('bg_image', 'round_radius')) for k in cf[2])
+    # The toast and the rip-complete prompt as built: each box black with V2.1's #666666 edge in styles, no art (the
+    # style hook flips styles in Light Mode, not images), its size and place stock's; the prompt's OK button stock's.
+    for page, name in ((m1plus_ipod.MSGINFO, 'msginfo_dialog'), (m1plus_ipod.RIPPED, 'rippercompleted_dialog')):
+        box = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/' + page))
+        art = decode(read('stock.squashfs', 'release/assets/default/raw/ui/' + page))
+        assert box[1] == art[1] == [0, 0, 260, 180] and box[2]['name'] == name and box[3] == art[3], page
+        assert not any(k.endswith('bg_image') for k in box[2]) and any(k.endswith('bg_image') for k in art[2]), page
+        assert all([box[2][f'style:{s}:{k}'] for k in ('bg_color', 'border_color', 'border', 'border_width')] ==
+                   ['#000000', '#666666', 'all', '1'] for s in ('normal', 'disable', 'focused')), page
     # ipod-ui 4.1, the styles: V2.1's default.bin is the file the audit hashed, each edit's old value is in exactly its
     # audited number of states, and the build's file differs from it in those states and nowhere else. Each edited style
     # is one a V2.1 page or its code names (a style nothing uses would edit nothing that paints).
@@ -776,6 +843,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert all(struct.unpack_from('<I', stock, fileoff(stock, a))[0] == word for a, word in pins.items())
     for n in ('local_era', 'row_stream_config'):
         assert struct.unpack('>II', read('rootfs.squashfs', f'release/assets/default/raw/images/xx/{n}.png')[16:24]) == (40,40)
+    # the Library's Apps and App Store rows: the card app's disc at the rows' 40 px, V2.1's System Update icon
+    xx = 'release/assets/default/raw/images/xx/'
+    assert read('rootfs.squashfs', xx+'local_apps.png') == read('rootfs.squashfs', xx+'stream_app.png')
+    assert struct.unpack('>II', read('rootfs.squashfs', xx+'local_apps.png')[16:24]) == (40,40)
+    assert read('rootfs.squashfs', xx+'local_store.png') == read('stock.squashfs', xx+'system_update.png')
     # Every page m1plus_contexts.inc lets ringnav navigate is a window V2.1's assets name, as build.py
     # checks contexts.inc's against V1.32's.
     listing = subprocess.run(['unsquashfs', '-l', str(directory/'stock.squashfs')], capture_output=True, text=True).stdout
@@ -1036,6 +1108,56 @@ def m1plus_checks(directory, manifest, stock, demo, read):
              0x4a2310: li(5, 282), 0x4a2308: li(6, 17), 0x4a2304: li(7, 26),  # time zone's tick
              0x4a7fa0: li(5, 282), 0x4a7f98: li(6, 17), 0x4a7f94: li(7, 26)}  # language's tick
     assert all(words(a, 1) == (w,) for a, w in shape.items()), [hex(a) for a, w in shape.items() if words(a, 1) != (w,)]
+    # The extra time zones (CALL_SITES TIMEZONES). select_timezone and timezone_listitem_layout are hooked (M1PLUS_HOOKS);
+    # time_zone has four readers, all in the file: the layout's tick, the click, select_timezone and config_init.
+    assert {i for i in range(0, len(stock) - 3, 4) if struct.unpack_from('<I', stock, i)[0] & 0xffe0ffff == 0x8f80aeac} == {
+        fileoff(stock, a) for a in (0x4a2374, 0x4a2698, 0x4d6b60, 0x4e65e4)} and got(0x4a2374) == stock_syms['time_zone']
+    # The layout copies the 27 labels at 0x97c810 (NULL-ended) to its stack (memcpy of 108 bytes) and reads entry
+    # i - 2 ($s4) for row i, which is named i and ticked for zone i - 2: the page builder's rows 0 and 1 are Automatic
+    # and the caption (TZ_ROW), and it bals the layout from row 2 (0x4a25a8). The click names zone name - 2.
+    table = got(0x4a2210) + struct.unpack_from('<h', stock, fileoff(stock, 0x4a2218))[0]
+    assert table == 0x97c810 and words(table, 28)[27] == 0 and 0 not in words(table, 27)
+    assert stock[fileoff(stock, words(table, 1)[0]):].startswith(b'timezone_gmt-12\0')
+    assert words(0x4a21dc, 1) == (0x2406006c,) and words(0x4a220c, 1) == (0x2674fffe,) and words(0x4a2240, 1) == (0x02221021,)
+    assert words(0x4a2374, 3) == (0x8f82aeac, 0x8c420000, 0x16820026)  # the tick: time_zone == i - 2
+    assert words(0x4a2344, 1) == (0x02803825,) and words(0x4a23b4, 1) == (0x02603825,)  # image_choice{i - 2}, name i
+    assert words(0x4a25a8, 2) == (branch(0x04110000, 0x4a25a8, 0x4a21c8), 0x00408025) and words(0x4a2598, 1) == (0x02402825,)
+    assert words(0x4a2510, 2) == (0x24020001, 0x1642001a) and m1plus_inc('TZ_ROW') == 2
+    assert words(0x4a269c, 1) == (0x2450fffe,) and words(0x4e65d4, 1) == (0x24040016,)  # zone = name - 2; default 22
+    assert words(0x4e65ec, 1) == (branch(0x04110000, 0x4e65ec, M1PLUS_HOOKS['select_timezone'][0]),)
+    # Scan Folders (scan_folders.c; M1PLUS_HOOKS). The row click (0x4ac3c8) takes the event's target's table_row_of, its
+    # ROW_INDEX below get_specfoldersize, and ticks it (set_selectindex) when the event's x is left of TICK_COLUMN, else
+    # opens it (specfolder_enter); its tick and its enter read all_selectflag into set_allchoice_btn once they return.
+    assert M1PLUS_PRIVATE_FUNCTIONS['specfolder_click'] == M1PLUS_HOOKS['specfolder_click'][0] == 0x4ac3c8
+    assert pic_gp(stock, 0x4ac3c8) == M1PLUS_GP and got(0x4ac3d8) == stock_syms['table_row_of']
+    assert words(0x4ac404, 1) == (0x8ca40010,) and words(0x4ac428, 1) == (0x8e130078,) and m1plus_inc('ROW_INDEX') == 0x78
+    assert got(0x4ac45c) == stock_syms['get_specfoldersize'] and m1plus_inc('EVENT_X') == 0x18
+    assert words(0x4ac474, 2) == (0x8e820018, 0x28420000 | m1plus_inc('TICK_COLUMN')) and m1plus_inc('TICK_COLUMN') == 91
+    assert m1plus_inc('EVENT_TARGET') == 0x10
+    assert got(0x4ac484) == stock_syms['set_selectindex'] and got(0x4ac4bc) == stock_syms['get_indexrecord']
+    assert got(0x4ac558) == stock_syms['specfolder_enter'] == M1PLUS_HOOKS['specfolder_enter'][0]
+    for at in (0x4ac5dc, 0x4ac32c):  # after the enter, and after Return's specfolder_back
+        assert got(at) == stock_syms['all_selectflag'] and got(at + 4) == stock_syms['set_allchoice_btn']
+        assert words(at + 12, 1) == (0x8c450000,)
+    assert got(0x4ac2e0) == stock_syms['specfolder_back'] == M1PLUS_HOOKS['specfolder_back'][0]
+    # The page's init lists the card with specfolder_enter(-1); the enter and the back start the batch record again
+    # (select_recordinit) and return 1.
+    assert got(0x4ace40) == stock_syms['specfolder_enter'] and words(0x4ace48, 1) == (0x2404ffff,)
+    for call in (0x4dc550, 0x4dc7f0):
+        assert words(call, 1) == (branch(0x04110000, call, stock_syms['select_recordinit']),)
+        assert words(call + 12, 1) == (0x24020001,)
+    # Scan (on_startscan_onclick): "Folder not specified" while select_recordempty, else stop_player, a char* deque of
+    # every ticked row's get_specfolderurl, navigator_back, then dialog/SCAN_DIALOG with {deque, 0, 1, 0}, deque_destroy
+    # and clear_specfoldervariate: ringnav_specfolder_scan's order, over every kept tick.
+    assert M1PLUS_HOOKS['on_startscan_onclick'][0] == stock_syms['on_startscan_onclick'] == 0x4ac9f8
+    assert got(0x4aca08) == stock_syms['select_recordempty'] and got(0x4acaa8) == stock_syms['stop_player']
+    assert got(0x4acac0) == stock_syms['_create_deque'] and got(0x4acb5c) == stock_syms['get_indexrecord']
+    assert got(0x4acb94) == stock_syms['get_specfolderurl'] and got(0x4acafc) == stock_syms['navigator_back']
+    assert words(0x4acb08, 1) == (0x24020001,) and words(0x4acb14, 4) == (0xafb00420, 0xafa00424, 0xafa20428, 0xafa0042c)
+    dialog = got(0x4acb24) + struct.unpack_from('<h', stock, fileoff(stock, 0x4acb30))[0]
+    assert stock[fileoff(stock, dialog):].startswith(b'dialog/scanmusic_dialog\0') and got(0x4acb28) == stock_syms['navigator_to_with_context']
+    assert got(0x4acb38) == stock_syms['deque_destroy'] and got(0x4acb48) == stock_syms['clear_specfoldervariate']
+    assert 'on_cancelchoice_onclick' not in stock_syms  # V2.1's page has no Cancel (M1PLUS_PORTS)
     # Its row icons (settings_icons): every 40 px pset_, sset_, system_ and playset_ image, hashed; already SET_ICON
     # square RGBA, so the build ships them as they are, and the image hook leaves their category colours alone.
     import fnmatch
@@ -1188,6 +1310,41 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # usbmode_page_init branches to DAC handling on usb_mode == 1 (lb; li 1; bne).
     assert got(0x545e64) == stock_syms['usb_mode'] == 0xa05aa8
     assert words(0x545e68, 3) == (0x80430000, 0x24020001, 0x14620067)
+    # USB Storage's eject (navigation.c's usb_poll on usbmode_page): V2.1's storage_config.sh, which demo starts with the
+    # card's path, builds the gadget storage_demo with that path as mass_storage.msg's lun.0 file, as V1.36's does, and
+    # demo writes that LUN's nofua itself, so the payload polls V1.36's USB_LUN. Its OK to Disconnect covers V2.1's
+    # scrlabel_info in a style V2.1's theme has (STYLE_SCRLABEL_WHITE24C), not V1.36's s_scrlabel_white24c.
+    usb_lun = re.search(r'^#define USB_LUN "([^"]+)"', (ROOT/'patch/navigation.c').read_text(), re.M)[1]
+    gadget = read('stock.squashfs', 'usr/bin/storage_config.sh').decode()
+    assert usb_lun == '/sys/kernel/config/usb_gadget/storage_demo/functions/mass_storage.msg/lun.0/file'
+    assert 'mkdir /sys/kernel/config/usb_gadget/storage_demo\n' in gadget and '\t\tadd_img lun.$num $path\n' in gadget
+    assert '\t\techo $mount_path > functions/mass_storage.msg/$dev_name/file\n' in gadget and 'num=0\n' in gadget
+    assert b'storage_config.sh start %s\0' in demo and usb_lun[:-len('file')].encode() + b'nofua\0' in demo
+    usb_page = {n[2].get('name') for n in walk(decode(read('stock.squashfs', 'release/assets/default/raw/ui/usbmode_page.bin')))}
+    assert {'usbmode_page', 'scrlabel_info'} <= usb_page
+    assert '\n#define STYLE_SCRLABEL_WHITE24C "srlabel_msgwhite_style"\n' in (ROOT/'patch/m1plus_offsets.inc').read_text()
+    assert usb_lun.encode() + b'\0' in payload and b'srlabel_msgwhite_style\0' in payload and b's_scrlabel_white24c' not in payload
+    # Night Shift (nightshift.c; m1plus_offsets.inc LCD_*): V2.1's lcd_t and lcd_mem_t are V1.32's. lcd_end_frame calls the
+    # lcd's end_frame at 0x7c; lcd_begin_frame reads w and h at 0xb0 and 0xb4, stores the draw mode at 0xcc and the dirty
+    # rect at 0xf8; lcd_mem's create (0x699290, lcd_mem_bgra8888_init's) stores w, h, line_length (0x124, w x 4) and
+    # end_frame, and the format BGRA8888 at 0x128; its offline fb setter stores the buffer at 0x110. demo's main calls
+    # tk_init at 320 x 480 with no arguments (S90play gives none), so the screen's buffer is portrait.
+    def lcd(name, *offsets): return all(m1plus_inc(n) == o for n, o in zip(name.split(), offsets))
+    assert stock_syms['lcd_end_frame'] == 0x6581d8 and words(0x658200, 4) == (0x8c99007c, 0x1320000b, 0x00808825, 0x0320f809)
+    assert lcd('LCD_END_FRAME LCD_W LCD_H LCD_DRAW_MODE LCD_DIRTY', 0x7c, 0xb0, 0xb4, 0xcc, 0xf8)
+    assert stock_syms['lcd_begin_frame'] == 0x657b28 and words(0x657b6c, 8) == (
+        0x8c9200b0, 0x8c9300b4, 0x14a00010, 0xac8600cc, 0xac8000f8, 0xac8000fc, 0xac920100, 0xac930104)
+    assert stock_syms['lcd_mem_bgra8888_init'] == 0x69a86c and words(0x69a878, 3)[1:] == (0x27399290, 0x10000000 | (0x699290 - 0x69a884) >> 2 & 0xffff)
+    assert words(0x699368, 1) == (0x7234a002,) and words(0x699378, 1) == (0xae1100b0,) and words(0x699380, 1) == (0xae1200b4,)
+    assert words(0x69939c, 1) == (0xae140124,) and words(0x69942c, 1) == (0xae02007c,) and words(0x6994a0, 2) == (0x24020003, 0xae020128)
+    assert words(0x69927c, 1) == (0xac850110,) and lcd('LCD_OFFLINE_FB LCD_LINE_LENGTH LCD_FORMAT LCD_BGRA8888', 0x110, 0x124, 0x128, 3)
+    assert words(0x4704a4, 3) == (0x24100140, 0x1000ff8f, 0x240501e0) and got(0x4702f8) == stock_syms['tk_init']
+    assert b'    /release/bin/demo &\n' in read('stock.squashfs', S90PLAY)
+    # NS_DONE (0xf7): V2.1's fill (fill_bgra8888_rect), image pixels (RGBA 0x6b8d50, BGRA 0x6b5970) and glyph pixel (0x69963c)
+    # copy a source's alpha only above 0xf8 and blend an opaque pixel (>= 0xf5) to 0xff, as V1.32's.
+    assert stock_syms['fill_bgra8888_rect'] == 0x6cfc84 and words(0x6cfca4, 1) == (0x2e0200f9,)
+    for pixel in (0x6b8d50, 0x6b5970): assert words(pixel + 0x1c, 1) == (0x2c4300f9,), hex(pixel)
+    assert words(0x69964c, 1) == (0x2c6400f5,)
     assert bal(0x4dbf0c, 'clear_foldervariate') and stock_syms['folder_back'] < 0x4dbf0c
     assert bal(0x4e4a80, 'start_playqueue') and stock_syms['delete_playqueue_file'] < 0x4e4a80
     # 1.8.9's player_save_stop (addon.c, a game's audio) is V2.1's save_stop_player: the same calls in the same order.
@@ -1202,10 +1359,207 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # (g_sort_flag) itself, so the payload's argument is ignored.
     assert bal(0x4ee5c0, 'getAllMusic') and bal(0x4ee5d4, 'musicNagvationTitle') and words(0x4ee5c8, 1) == (0x3404f001,)
     assert stock_syms['loadLocalClassList'] < 0x4ee5c0 and got(0x4ea374) == stock_syms['sort_flag']
+    # An artist's albums tab (1.2.9's toolsQueryContentDbTable rewrite): V2.1's getAlbumByAlbumArtist runs its query
+    # through toolsQueryDbTable's jalr at 0x4eb1ac, so ringnav_library_query rewrites it.
+    assert stock_syms['getAlbumByAlbumArtist'] < 0x4eb1ac and got(0x4eb19c) == stock_syms['toolsQueryDbTable']
+    assert words(0x4eb1ac, 1) == (0x0320f809,) and words(0x4eb350, 1) == (0x02801025,)  # patch.py's epilogue: move $v0, $s4
     # MQA_ACCEPT (1.6.3): mclWaitAccept's jalr is accept's, and a positive descriptor goes to MCL_FD's
     # word (sw $v0, -0x5414($s4)) after it, as V1.32's does.
     assert got(0x5d0020) == stock_syms['accept@GLIBC_2.0'] and stock_syms['mclWaitAccept'] < 0x5d0030
     assert words(0x5d0038, 3) == (0x18400002, 0x8fbc0010, 0xae82abec)
+    # STOCK_DB_OPEN (1.8.1, for Playlist View): V2.1's shared database opener (0x5ddd50, a PIC entry its library
+    # routines bal) returns 1 for a handle already open (lw $v0, -0x538c($s0); beqz), else its jalr sqlite3_open opens
+    # the path in $a0 into that handle (addiu $a1, $s0, -0x538c in the slot), and a failure clears it (sw $zero).
+    assert pic_gp(stock, 0x5ddd50) == M1PLUS_GP and got(0x5ddd78) == stock_syms['sqlite3_open']
+    assert words(0x5ddd70, 3) == (0x8e02ac74, 0x10400006, 0x8f99f738) and words(0x5ddd90, 2) == (0x0320f809, 0x2605ac74)
+    assert words(0x5ddda4, 1) == (0xae00ac74,)
+    # XFADE_BOOT_CALL (1.8.9's xfade_boot): config_init's read of [PLAYSET] GAPLESS, its jalr toolsReadConfig with the
+    # key in the slot (a GOT page plus an addiu), then atoi and mclSetGaplessMode(value & 1) in the next jalr's slot.
+    assert stock_syms['config_init'] < 0x4e55ac and got(0x4e55ac) == stock_syms['toolsReadConfig']
+    assert words(0x4e55a8, 4) == (0x8f86a708, 0x8f99aa40, 0x0320f809, 0x24c674bc)
+    key = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x58f8))[0] + 0x74bc
+    assert stock[fileoff(stock, key):fileoff(stock, key) + 8] == b'GAPLESS\0' and words(0x4e5594, 1) == (0x26654264,)
+    assert got(0x4e55bc) == stock_syms['atoi@GLIBC_2.0'] and got(0x4e55d4) == stock_syms['mclSetGaplessMode']
+    assert words(0x4e55d8, 2) == (0x0320f809, 0x30440001)
+    # CARD_TOAST (1.7.3's ringnav_cardmount): check_cardmount_status (hooked) asks for on_wm_timer_dialogresponse's TF
+    # card toast after devicemount_action with a word at GOT[-0x7d40] + 0x41a8 set to 1 (li $v1, 1; lw $v0; b; sw $v1,
+    # 0x41a8($v0)); on_wm_timer_dialogresponse toasts only for 1 (lw $s0; bne $s0, $v1) and clears it (sw $zero).
+    # into_standby waits at most 30 x 50 ms for the card's mount after the resume: $s2 = 31, decremented first, usleep
+    # (GOT[-0x85c]) and toolsCheckMount on "/mnt/mmc".
+    toast = got(0x4ce47c) + 0x41a8
+    assert toast == m1['CARD_TOAST'] and got(0x4cf41c) + 0x41a8 == toast
+    assert words(0x4ce46c, 7) == (0x04114941, 0xac45c928, 0x24030001, 0x8fbc0010, 0x8f8282c0, 0x1000fff2, 0xac4341a8)
+    assert words(0x4ce46c, 1)[0] == 0x04110000 | ((stock_syms['devicemount_action'] - 0x4ce46c - 4) >> 2) & 0xffff
+    assert words(0x4cf41c, 5) == (0x8f8282c0, 0x24030001, 0x8c5041a8, 0x16030031, 0x8f99b364)
+    assert words(0x4cf438, 1) == (0xac4041a8,) and stock_syms['on_wm_timer_dialogresponse'] < 0x4cf41c
+    assert words(0x4e790c, 10) == (0x0320f809, 0x3404c350, 0x8fbc0010, 0x8f99a8cc, 0x0320f809, 0x02602025, 0x1440ffb7,
+                                   0x8fbc0010, 0x2652ffff, 0x1640fff6)
+    assert got(0x4e7918) == stock_syms['toolsCheckMount'] and got(0x4e7934) == stock_syms['usleep@GLIBC_2.0']
+    assert words(0x4e7944, 1) == (0x2412001f,) and stock_syms['into_standby'] < 0x4e790c
+    # SyncLink's keys (1.5.0's ringnav_post_key, hooked): on_wm_idle_status posts SyncLink's 0x65 (Play/Pause), 0x66 and
+    # 0x67 (by rotate_mode, 0x4cece8: 215 or 214) as a press (li $a1, 1) and a release of main_loop() through
+    # main_loop_post_key_event (GOT[-0x4be0]), each key its li $a2.
+    assert words(0x4cec70, 3) == (0x24030065, 0x1443001a, 0x24030066) and stock_syms['on_wm_idle_status'] < 0x4cec70
+    for site, posted in ((0x4cec7c, 'KEY_PLAY'), (0x4cecf8, 'KEY_FWD_BTN'), (0x4ced60, 'KEY_BACK_BTN')):
+        assert words(site, 7) == (0x8f99b41c, 0x0320f809, 0, 0x24060000 | m1[posted], 0x8fbc0010, 0x24050001, 0x8f99b420)
+        assert got(site) == stock_syms['main_loop'] and got(site + 24) == stock_syms['main_loop_post_key_event']
+    # The posted event (addiu $s3, $sp, 0x48) is stamped with time_now_ms at EVENT_TIME (sw $v0, 0x50($sp)).
+    assert words(0x693dec, 1) == (0x27b30048,) and words(0x693e28, 1) == (0xafa20050,) and m1['EVENT_TIME'] == 8
+    assert got(0x693e14) == stock_syms['time_now_ms']
+    # on_wm_keyup_fun's lock, for 213 and alike for 214 and 215 (0x4cdb2c, 0x4cdb8c): dark (backlight_status 0), locked
+    # (keylock_flag) and a mode other than 1 (keylock_mode) end the key unplayed (0x4cdbe8); ringnav_input clears
+    # keylock_flag around a posted key's dispatch.
+    assert words(0x4cda44, 10) == (0x8f83ab50, 0x90630000, 0x14600009, 0x8f83a94c, 0x90630000, 0x10600007, 0x8f99b34c,
+                                   0x8f83ab54, 0x8c640000, 0x24030001)
+    assert (got(0x4cda44), got(0x4cda50), got(0x4cda60)) == (stock_syms['backlight_status'], stock_syms['keylock_flag'],
+                                                             stock_syms['keylock_mode'])
+    assert words(0x4cda6c, 1) == (0x1483005e,) and words(0x4cdb2c, 1) == words(0x4cdb8c, 1) == (0x8f83ab50,)
+    mnt = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x58f8))[0] + 0x4bd0
+    assert stock[fileoff(stock, mnt):fileoff(stock, mnt) + 9] == b'/mnt/mmc\0' and words(0x4e794c, 1) == (0x26734bd0,)
+    # DIALOG_CLOSE (1.8.1's ringnav_dialog_close): dialog_modal (a PIC entry) ends with bal idle_add(close, dialog), the
+    # dialog in $a1 and the close (GOT[-0x2694] - 0x12fc) in the slot. idle_add hands its ctx to idle_info_create as $a2,
+    # which keeps it at 0x24 (IDLE_CTX; on_idle at 0x20), and idle_info_on_idle calls on_idle with the idle_info_t
+    # itself, from which the close reads its dialog (lw $a1, 0x24($a0)).
+    assert pic_gp(stock, stock_syms['dialog_modal']) == M1PLUS_GP
+    assert stock_syms['dialog_modal'] < 0x64f350 < stock_syms['dialog_quit']
+    assert words(0x64f340, 6) == (0x02202825, 0x8fbc0010, 0x8f84d96c, 0x8f99c1f0, 0x04111353, 0x2484ed04)
+    assert words(0x64f350, 1)[0] == 0x04110000 | ((stock_syms['idle_add'] - 0x64f350 - 4) >> 2) & 0xffff
+    close = got(0x64f348) - 0x12fc
+    assert close == 0x64ed04 and pic_gp(stock, close) == M1PLUS_GP and words(close + 12, 2) == (0x8c850024, 0x10a00004)
+    idle_add = stock_syms['idle_add']
+    assert got(idle_add + 0x10) == stock_syms['idle_manager'] and got(idle_add + 0x44) == stock_syms['idle_manager_add']
+    assert words(idle_add + 0x20, 2) == (0xafa50018, 0x0320f809)
+    assert words(idle_add + 0x2c, 4) == (0x02002825, 0x8fbc0010, 0x00402025, 0x8fa60018)
+    assert words(stock_syms['idle_info_create'] + 0x28, 3) == (0x00e09025, 0xafb30024, 0x00a09825)
+    assert words(stock_syms['idle_info_create'] + 0x38, 1) == (0x00c0a025,)
+    assert words(stock_syms['idle_info_create'] + 0x58, 2) == (0xac530020, 0xac540024) and m1['IDLE_CTX'] == 0x24
+    assert words(stock_syms['idle_info_on_idle'] + 0xc, 1) == (0x8c990020,)
+    assert words(stock_syms['idle_info_on_idle'] + 0x34, 1) == (0x0320f809,)
+    # 1.7.0's scrolling labels' holds (m1plus_nav_marquee.inc ringnav_hscroll_start, HSCROLL_LULL, HSCROLL_ONCE): V2.1's
+    # hscroll_label is V1.32's, with no delay. Its setters store loop (0x7a), yoyo (0x7b), speed (a float, 0x88) and the
+    # offset (0x8c). hscroll_label_start (hooked) does nothing while its timer (0x98) runs, else zeroes the elapsed time
+    # (0x9c) and keeps widget_add_timer(w, on_timer 0x609850, 16)'s id there; stop zeroes the offset and removes that
+    # timer (timer_remove, the slot cleared). The tick adds the timer_info_t's duration (0x40) to the elapsed time; at a
+    # pass's end it reads loop and the lull (0x80) and, looping (its bnez, HSCROLL_ONCE) with a lull, removes its timer
+    # and adds the lull's, widget_add_timer(w, 0x609778, lull) (HSCROLL_LULL), whose callback takes the label from
+    # TIMER_CTX (0x24), clears the slot and restarts the label through hscroll_label_start, focus permitting.
+    hs = stock_syms['hscroll_label_start']
+    assert hs == M1PLUS_HOOKS['hscroll_label_start'][0] == 0x609648 and pic_gp(stock, hs) == M1PLUS_GP
+    assert words(stock_syms['hscroll_label_set_loop'] + 0x38, 1) == (0xa070007a,)
+    assert words(stock_syms['hscroll_label_set_yoyo'] + 0x38, 1) == (0xa070007b,)
+    assert words(stock_syms['hscroll_label_set_speed'] + 0x48, 1) == (0xe4740088,)
+    assert words(stock_syms['hscroll_label_set_xoffset'] + 0x40, 1) == (0xac51008c,)
+    assert words(hs + 0x3c, 2) == (0x8c510098, 0x16200010) and words(hs + 0x58, 1) == (0xac40009c,)
+    assert words(hs + 0x50, 1) == (0x8f99a848,) and got(hs + 0x50) == stock_syms['widget_add_timer']
+    assert words(hs + 0x48, 1) == (0x8f85d09c,) and got(hs + 0x48) - 0x67b0 == 0x609850
+    assert words(hs + 0x4c, 1) == (0x24060010,) and words(hs + 0x5c, 3) == (0x0320f809, 0x24a59850, 0xae020098)
+    stop = stock_syms['hscroll_label_stop']
+    assert words(stop + 0x38, 1) == (0xac40008c,) and words(0x6094a8, 2) == (0x8f99c0b8, 0x0320f809)
+    assert got(0x6094a8) == stock_syms['timer_remove'] and words(0x6094b8, 1) == (0xae000098,)
+    assert words(0x6098a4, 2) == (0x8e02009c, 0x8e430040)
+    assert words(0x609954, 4) == (0x9202007a, 0x8e120080, 0x14400025, 0xae00009c) and words(0x6099f4, 1) == (0x1a40ffe0,)
+    assert got(0x609a14) - 0x6888 == 0x609778 and words(0x609a20, 1) == (0x24a59778,)
+    assert got(0x609a18) == stock_syms['widget_add_timer'] and words(0x609a18, 2) == (0x8f99a848, 0x0320f809)
+    assert words(0x609794, 1) == (0x8c840024,) and m1plus_inc('TIMER_CTX') == 0x24 and words(0x6097c0, 1) == (0xac600098,)
+    assert words(0x6097bc, 1)[0] == branch(0x04110000, 0x6097bc, 0x6096d4) and words(0x609734, 1)[0] == branch(0x04110000, 0x609734, hs)
+    assert 'ringnav_hscroll_start' in ps and 'ringnav_hscroll_lull' in ps
+    # 1.7.0's slide motion (m1plus_nav_home_step.inc home_step): a carousel's knob step takes the theme's step or
+    # Cover Flow step row, fast within HOME_FAST_WINDOW_MS. V2.1's slide_menu_scroll_to (0x612278) creates its animator
+    # as widget_animator_scroll_create(w, 200, 0, 8) and keeps it at SLIDE_ANIMATOR (0xb8): the M1's themes' rows give
+    # that step, 120 ms fast, so a theme that states none moves as stock's does.
+    st_ = 0x612278  # unnamed in V2.1's symbols: its gp prologue
+    assert words(st_, 2) == (0x3c1c003f, 0x279c1c58) and got(st_ + 0x54) == stock_syms['widget_animator_scroll_create']
+    assert words(st_ + 0x58, 3) == (0x24070008, 0x00003025, 0x240500c8) and words(st_ + 0x7c, 1) == (0xae0400b8,)
+    assert (m1plus_inc('HOME_SLIDE_MS'), m1plus_inc('HOME_FAST_SLIDE_MS'), m1plus_inc('SLIDE_EASING')) == (200, 120, 8)
+    assert m1plus_inc('SLIDE_ANIMATOR') == 0xb8
+    from theme import builtins as theme_builtins
+    for t in theme_builtins():
+        if t['name'].startswith('Classic'): continue  # Classic isn't the M1's (its Cover Flow step is the Q2's follow)
+        assert [t[f'motion.{k}.{a}'] for k in ('step', 'step_fast', 'coverflow_step', 'coverflow_step_fast')
+                for a in ('ms', 'easing')] == [200, 8, 120, 8] * 2, t['name']
+    # 1.5.0's Tidal lists past 50 (tidal.c tidal_pages): the playlist, album and favourite-tracks threads (hooked) each
+    # fetch one page at stTidalTracks' limit (+4) and offset (+8), the favourites' offset their argument, to
+    # "/tmp/tidal_%u" by pthread_self; the parser pushes each row on the deque at +12 (parseTidalColTracksJson is a
+    # branch to the playlist's). The playlist and album pages set tidaldetail_thread_run to 1, start the thread and
+    # parse once it is 2 (0x4bf26c), the threads' done store (TIDAL_PAGE_DONE, nopped). My Collection keeps its
+    # favourites thread's id (0xa0418c) and parses once pthread_kill(id, 0) says ESRCH (0x4c9774): the thread has no
+    # done store, so the hook's last page is the thread's end.
+    flag = stock_syms['tidaldetail_thread_run']
+    for thread, store, page, slot in ((0x516b9c, 0x516d40, 0x4bde18, 0x4bde24), (0x5178cc, 0x517a3c, 0x4be1dc, 0x4be1e8)):
+        assert words(store - 12, 4) == (0x24030002, 0x8fbc0020, 0x8f82b220, 0xa0430000) and got(store - 4) == flag
+        assert demo[fileoff(stock, store):fileoff(stock, store) + 4] == bytes(4)
+        assert words(page - 0x20, 1) == (0x8f82b220,) and words(page - 0x14, 1) == (0x24110001,) and words(page, 1) == (0xa0510000,) and got(page - 0x20) == flag
+        assert got(slot) == thread and pic_gp(stock, thread) == M1PLUS_GP
+    for at, n in ((0x516c90, 0x516ca8), (0x51798c, 0x5179a4)):
+        assert got(at) == stock_syms['stTidalTracks'] and words(at + 12, 1) == (0x8c430004,) and words(n, 1) == (0x8c420008,)
+    for at in (0x516cd4, 0x5179d0, 0x51b3c8):
+        assert got(at) == stock_syms['pthread_self@GLIBC_2.0']
+    assert words(0x4bf268, 3) == (0x8f96b220, 0x82c20000, 0x1443005c) and got(0x4bf268) == flag and words(0x4bf244, 1) == (0x24030002,)
+    favs = stock_syms['tidalColTracksThd']
+    assert favs == 0x51b2d4 and not [w for w in words(favs, 0x170 // 4) if w >> 26 in (0x28, 0x29, 0x2b) and w >> 21 & 31 != 29]  # stack stores only
+    assert got(0x4c821c) == favs and words(0x4c8224, 1) == (0x8c470008,) and got(0x4c8218) == stock_syms['stTidalTracks']
+    assert got(0x4c81ac) == stock_syms['pthread_create@GLIBC_2.2'] and words(0x4c81e0, 1) == (0xac43418c,) and got(0x4c81dc) == 0xa00000
+    assert words(0x4c9768, 1) == (0x8e44418c,) and got(0x4c9774) == stock_syms['pthread_kill@GLIBC_2.0']
+    assert words(0x4c9780, 2) == (0x24030003, 0x14430031) and words(0x4c90ec, 1) == (0x8c46418c,)
+    assert words(0x51bf80, 1)[0] == branch(0x10000000, 0x51bf80, stock_syms['parseTidalPlaylistDetailJson'])
+    assert got(0x51bf54) == stock_syms['_deque_push_back'] and words(0x51bf5c, 1) == (0x8c44000c,)
+    assert {'ringnav_tidal_playlist', 'ringnav_tidal_album', 'ringnav_tidal_favs'} <= set(ps)
+    # ABOUT_MAC_LABEL (1.8.9's about_mac): About's visit (0x4a12c0) gives the label strcmp names "scrlabel3" (the
+    # name's addiu in the jalr's slot) getFormatString's "about_wifimac" title, and wifi_mac after it; its row's click
+    # (m1plus_nav_about.c about_mac) is in the payload.
+    assert got(0x4a1550) == stock_syms['strcmp@GLIBC_2.0'] and got(0x4a156c) == stock_syms['getFormatString']
+    assert words(0x4a1548, 5) == (0x8f85a708, 0x02202025, 0x8f99f56c, 0x0320f809, 0x24a54a78)
+    assert words(0x4a1564, 1) == (0x8f84a708,) and words(0x4a157c, 1) == (0x24847760,) and got(0x4a1590) == stock_syms['wifi_mac']
+    assert stock[fileoff(stock, key - 0x74bc + 0x4a78):][:10] == b'scrlabel3\0'
+    assert stock[fileoff(stock, key - 0x74bc + 0x7760):][:14] == b'about_wifimac\0'
+    assert '#define ABOUT_MAC_LABEL "scrlabel3"' in (ROOT/'patch/m1plus_offsets.inc').read_text() and 'about_mac' in ps
+    # Folder's roots (m1plus_nav_folder.c ringnav_folder_top): load_rootfolder fills pdeq_showlist (lw $s2) with three
+    # rows (li 3; bne $s1 at its loop's end), the second (li 1; bne $s1) named "OTG" with /mnt/usb, both addiu off the
+    # GOT page at -0x7fe0(gp) ($s6's, and $a1's for the path).
+    root = stock_syms['load_rootfolder']
+    assert root == 0x4db51c and got(root + 0x3c) == stock_syms['pdeq_showlist'] and words(root + 0x3c, 1) == (0x8f92ac08,)
+    assert words(root + 0x180, 2) == (0x24020003, 0x1622ffb6) and words(root + 0x1b4, 2) == (0x24020001, 0x16220024)
+    assert words(root + 0x1d8, 1) == (0x26c5ad4c,) and words(root + 0x248, 1) == (0x24a5ad50,) and words(root + 0x48, 1) == (0x8f968020,)
+    page = got(root + 0x48)
+    assert stock[fileoff(stock, page - 0x52b4):][:4] == b'OTG\0' and stock[fileoff(stock, page - 0x52b0):][:9] == b'/mnt/usb\0'
+    assert 'ringnav_folder_top' in ps
+    # Set Time Manually (m1plus_nav_settime.c): systemset_datetime_page_init's visitor (0x4a52e0) puts 0x4a576c on
+    # btn_timereturn's and btn_datereturn's click (EVT_CLICK, 0x10c), and that reads the five selectors, sets the
+    # clock (set_systime) and goes back: so Centre on the day presses Return to save.
+    assert stock_syms['systemset_datetime_page_init'] == 0x4a58fc and words(0x4a58fc + 0x28, 1) == (0x24a552e0,)
+    page = got(0x4a5328)
+    assert got(0x4a5344) == page and words(0x4a5338, 1) == (0x24a57bfc,) and words(0x4a5354, 1) == (0x24a57c0c,)
+    assert stock[fileoff(stock, page + 0x7bfc):][:15] == b'btn_timereturn\0' and stock[fileoff(stock, page + 0x7c0c):][:15] == b'btn_datereturn\0'
+    assert words(0x4a536c, 2) == (0x24c6576c, 0x2405010c) and got(0x4a5374) == stock_syms['widget_on']
+    assert [stock[fileoff(stock, page + o):].split(b'\0')[0] for o in (0x7c8c, 0x7c9c, 0x7cac, 0x7cbc, 0x7ccc)] == \
+        [b'tselector_hour', b'tselector_min', b'tselector_month', b'tselector_day', b'tselector_year']
+    assert got(0x4a58c8) == stock_syms['set_systime'] and got(0x4a58d8) == stock_syms['navigator_back']
+    # HOLD_KEYS (1.4.5's, at V2.1's input_device_status): a key-down with no key-long timer (lw 0x14($s0); bnez) adds
+    # one, timer_add(0x6a48a0, ids, 1000) with the li in the jalr's slot, and keeps its id at 0x14. The timer (a PIC
+    # entry, ids its ctx at 0x24) takes time_now_ms ($s2 low, high word at 0x40($sp)), then for each of the 16
+    # 24-byte presses from ids + 0x18 (key at +0, fired at +4, time at +8, aborted at +0x10): Power (0xd2) on
+    # every look, any other key unfired, not aborted, held 1000 ms (subu, sltu, bne, sltiu; bnez skips) sends its
+    # long press (0x110, key in $a3) and marks it fired. Any key held keeps the timer (8, RET_REPEAT), none removes it.
+    assert stock_syms['input_device_status_on_input_event'] == 0x6a4b0c and pic_gp(stock, 0x6a46b8) == M1PLUS_GP
+    assert words(0x6a4770, 9) == (0x8e020014, 0x14400007, 0x240603e8, 0x8f84e2d0, 0x8f99c1f8, 0x02002825, 0x0320f809,
+                                  0x248448a0, 0xae020014)
+    assert got(0x6a4780) == stock_syms['timer_add'] and got(0x6a477c) + 0x48a0 == 0x6a48a0
+    assert pic_gp(stock, 0x6a48a0) == M1PLUS_GP and got(0x6a48b0) == stock_syms['time_now_ms']
+    assert words(0x6a48e8, 2) == (0x0320f809, 0x8c900024) and words(0x6a48f4, 2) == (0x00409025, 0x26110018)
+    assert words(0x6a4904, 1) == (0xafa30040,) and words(0x6a4908, 1) == (0x26170198,)
+    assert words(0x6a491c, 20) == (0x8e820000, 0x240400d2, 0x10440006, 0, 0x10400040, 0, 0x8e820004, 0x1440003d, 0,
+                                   0x92820010, 0x1440003a, 0x8fa30040, 0x8e820008, 0x8e84000c, 0x02421023, 0x00642023,
+                                   0x0242282b, 0x14850003, 0x2c4203e8, 0x14400031)
+    assert words(0x6a497c, 1) == (0x24050110,) and words(0x6a498c, 1) == (0x8e870000,) and m1['EVT_KEY_LONG'] == 0x110
+    assert words(0x6a4a24, 5) == (0x24020001, 0x8fbc0010, 0xae820004, 0x26940018, 0x1697ffb9)
+    assert words(0x6a4a4c, 4) == (0x24020007, 0x10000002, 0xae000014, 0x24020008)
+    assert m1['KEY_POWER'] == 0xd2 and 'ringnav_hold_wait' in ps
+    # TIMER_CTX: timer_add(on_timer, ctx, duration) hands both on to timer_manager_add, and timer_info_create(manager,
+    # on_timer, ctx, duration) keeps on_timer at 0x20 (timer_info_on_timer calls it from there) and ctx at 0x24
+    # (move $19, $a1; move $20, $a2; sw $19, 0x20($s0); sw $20, 0x24($s0)), which a cover hold's edit reads.
+    create = stock_syms['timer_info_create']
+    assert m1plus_inc('TIMER_CTX') == 0x24 and words(create + 0x30, 1) == (0x00a09825,) and words(create + 0x38, 1) == (0x00c0a025,)
+    assert words(create + 0x5c, 2) == (0xae130020, 0xae140024) and words(stock_syms['timer_info_on_timer'] + 0xc, 1) == (0x8c990020,)
     # online_lyricthd: the hooked search (kugou_obtainlyric), NetEase's com163_obtainlyric on a miss and
     # again after either; LYRIC_SOURCES branches a find to the thread's end (li $v1, 1), past both.
     assert bal(0x50a1b8, 'kugou_obtainlyric') and bal(0x50a1d0, 'com163_obtainlyric') and bal(0x50a1e4, 'com163_obtainlyric')
@@ -1381,12 +1735,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too
+    added |= {xx+'local_apps.png', xx+'local_store.png'}  # the Library's Apps and App Store rows
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its
     # arrows, and Split's placeholder.
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
     added |= {xx+f'home_card_{row}{s}.png' for row in m1ipod.HOME_ROWS for s in ('', '_down')}
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
-    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C} | {
+    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]}
     logo = xx+'logo.jpg'
@@ -1483,7 +1838,7 @@ def validate_assets(directory):
     patched_ui = set(UI_ASSETS)
     assert set(changed) == {ui+p for p in patched_ui | chinese} | {
         'release/assets/default/raw/styles/'+p for p in AUDIT['styles']} | {
-        xx+n for n in SETTINGS_ICONS | QUIET_ICONS | STATUS_ICONS | ART_PLACEHOLDERS} | {'release/assets/default/raw/strings/en_US.bin', FONT, TAG_C} | {
+        xx+n for n in SETTINGS_ICONS | QUIET_ICONS | STATUS_ICONS | ART_PLACEHOLDERS} | {'release/assets/default/raw/strings/en_US.bin', FONT, TAG_C, *WEB} | {
         'usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')} | {
         xx+n for n in STOCK_NAMED_ICONS}
     master = (ROOT/'assets/icons/default_album_home.png').read_bytes()
@@ -1509,6 +1864,10 @@ def validate_assets(directory):
         assert read('rootfs.squashfs', xx+name) == (ROOT/'assets/icons'/name).read_bytes(), name
     for name in STOCK_NAMED_ICONS:  # stock V1.36's Album Wall card icons have Cover Flow's names: ours take their place
         assert name in ICONS and changed[xx+name] == dict(original_sha256=sha(read('stock.squashfs', xx+name)), sha256=sha((ROOT/'assets/icons'/name).read_bytes()))
+    for path in WEB:  # Wi-Fi transfer's page: English, folder uploads
+        old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
+        assert new == patch_web(path, old)
+        assert changed[path] == dict(original_sha256=sha(old), sha256=sha(new))
     q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()  # the safe file-manager CGI replaces all five stock CGIs
     for n in ('create', 'delete', 'list', 'download', 'upload'):
         path = 'usr/share/web/cgi-bin/%s.cgi' % n

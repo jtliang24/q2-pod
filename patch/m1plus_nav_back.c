@@ -201,19 +201,39 @@ static int knob_back_active(void) {
            (back_of(top, 0) && tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") &&
             tk_strcmp(widget_get_prop_str(top, "name", ""), "spotify_page"));
 }
-/* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.1's key-long for it (AWTK's,
- * after 1000 ms: HOLD_KEYS is Q2 only), opens Now Playing, as Return's hold does on the Q2 (or goes Home, with Hold
+/* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.1's key-long for it (after
+ * KEY_HOLD_MS: ringnav_hold_wait), opens Now Playing, as Return's hold does on the Q2 (or goes Home, with Hold
  * Return: Home). Home keeps Previous a track key but on its Settings list, and Now Playing V2.1's own hold. The latch spends its release
  * (m1plus_nav_knob.inc), which would go back. */
-static int hold_previous(unsigned key) {
+static int previous_returns(unsigned key) {
     void *top = window_manager_get_top_window(window_manager());
-    if (key != (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN) || !top || !knob_back_active() ||
-        (home_menu(top) && !coverflow_home_sets(top)) ||
-        !tk_strcmp(widget_get_prop_str(top, "name", ""), "playing_page"))
-        return 0;
+    return key == (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN) && top && knob_back_active() &&
+           !(home_menu(top) && !coverflow_home_sets(top)) &&
+           tk_strcmp(widget_get_prop_str(top, "name", ""), "playing_page");
+}
+static int hold_previous(unsigned key) {
+    if (!previous_returns(key)) return 0;
     compact_now_playing();
     m1_return_latch = 1;
     return 1;
+}
+/* Hold time (HOLD_KEYS in tools/m1plus.py): V2.1's input_device_status has one timer for all held keys, which
+ * looks every 1000 ms and fires a key's long press once it is held 1000 ms, Power's at every look. The timer
+ * now looks every 50 ms, and this replaces its test of the press (+0 key, +8 time): Play/Pause and Previous
+ * where it is Return (previous_returns) fire after KEY_HOLD_MS, as on the Q2, every other key after 1000 ms,
+ * and Power once a second as before. Nonzero: not yet. */
+int ringnav_hold_wait(const unsigned *press, unsigned now_lo, unsigned now_hi) {
+    static unsigned power_due, power_at;
+    unsigned long long held = ((unsigned long long)now_hi << 32 | now_lo) -
+                              ((unsigned long long)press[3] << 32 | press[2]);
+    unsigned ms = held >> 32 ? ~0u : (unsigned)held, key = press[0];
+    if (key == KEY_POWER) {
+        if (press[2] != power_at) power_at = press[2], power_due = 1000;
+        if (ms < power_due) return 1;
+        power_due = ms / 1000 * 1000 + 1000;
+        return 0;
+    }
+    return ms < (key == KEY_PLAY || previous_returns(key) ? KEY_HOLD_MS : 1000);
 }
 #endif
 #include "m1plus_nav_np.c"

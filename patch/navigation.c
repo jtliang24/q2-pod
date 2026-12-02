@@ -2060,7 +2060,6 @@ static void *row_scroller(void *w, int depth) {
     return (void *)0;
 }
 #include "m1plus_nav_marquee.inc"
-#if !M1PLUS
 /* The marquee's row while it is the selected one on a usable screen; else 0. */
 static void *marq_row(void) {
     void *w = usable() ? surface((void *)0, (void *)0) : (void *)0;
@@ -2071,13 +2070,11 @@ static void *marq_row(void) {
                     : (void *)0;
     return row == st.marq_row ? row : (void *)0;
 }
-#endif
 /* The row's title was rewritten in place (addon.c relabel): if it is the marquee's, the next paint
  * re-arms it for the new text's width. */
 void marq_restart(void *row) {
     if (row == st.marq_row) st.marq_row = (void *)0;
 }
-#if !M1PLUS
 static int marq_moved(const void *info) {
     (void)info;
     st.marq_timer = 0;
@@ -2092,7 +2089,7 @@ static int marq_moved(const void *info) {
     /* stock's two margins (2 px each by default, 0x5fb23c) count towards its ellipsis */
     int over = label ? I(label, HSCROLL_TEXT_W) + 4 - I(label, W_W) : 0;
     if (over <= 0 || !B(label, HSCROLL_ONLY_FOCUS)) return 0; /* until it moves */
-    if (!M1PLUS) B(label, HSCROLL_LOOP) = 1;
+    B(label, HSCROLL_LOOP) = 1;
     st.marq_label = label;
     widget_on(label, EVT_DESTROY, marq_gone, (void *)0);
     hscroll_label_set_only_focus(label, 0);
@@ -2100,6 +2097,7 @@ static int marq_moved(const void *info) {
     return 0;
 }
 
+#if !M1PLUS
 /* Every hscroll_label's holds and pace. Stock's start (hscroll_label_start, which its focus, its
  * paint on a new text, its lull and the payload all call) waits the label's delay, 0 unless set,
  * before the first step, and a looping label ends a pass on its lull (2000 or 3000 ms) with its end
@@ -2121,6 +2119,7 @@ void ringnav_album_label(void *label) {
     set_hscroll_label_attribute(label);
     hscroll_label_set_only_parent_focus(label, 1);
 }
+#endif
 /* The end-of-pass widget_add_timer comes here (HSCROLL_LULL in tools/build.py): the lull holds the
  * end MARQUEE_HOLD_MS, then puts the start back before stock's callback restarts the label, so its
  * delay holds there. A looping yoyo label scrolls back from its end, which that delay holds: its
@@ -2133,6 +2132,7 @@ static int hscroll_lull_end(const void *info) {
     void *w = P(info, TIMER_CTX);
     if (!B(w, HSCROLL_LOOP)) {
         I(w, HSCROLL_TIMER) = 0;
+        if (M1PLUS) hscroll_label_set_xoffset(w, 0); /* V2.1's stop doesn't repaint */
         hscroll_label_stop(w);
         return 7; /* RET_REMOVE */
     }
@@ -2150,8 +2150,6 @@ unsigned ringnav_hscroll_lull(void *w, int (*lulled)(const void *), unsigned ms)
     return widget_add_timer(w, hscroll_lull_end,
                             B(w, HSCROLL_YOYO) && B(w, HSCROLL_LOOP) ? 0 : MARQUEE_HOLD_MS);
 }
-
-#endif
 
 /***************************************************************************************************
  * Classic's dialogs and toast
@@ -3521,6 +3519,9 @@ int ringnav_powermanager(void *win, void *ctx) {
      * touch wheel's), and In-Vehicle Mode and Boot to stay on System (m1plus_nav_sysset.c). */
     pod_rows(win, VIEW_POWER, POD_CHARGE, 1, icons); /* Low Power left in 1.6.7 */
     pod_rows(win, VIEW_POWER, POD_STANDBY, 1, icons + 1);
+    void *view = win ? widget_lookup(win, VIEW_POWER, 1) : (void *)0;
+    if (view) /* battery.c's page, last as on the Q2's page; no icon, as V2.1's rows */
+        widget_set_text_utf8(list_row_into(view, 0, battery_history, 0), "Battery History");
 #else
     pod_rows(win, "scroll_view_powermanager", POD_STANDBY, 1,
              icons + 1); /* beside stock's Standby */
@@ -5209,7 +5210,7 @@ static int usb_poll(const void *info) {
         widget_set_text_utf8(widget_lookup(win, "msg_line", 1), "");
     } else if ((c = widget_lookup(win, "scrlabel_info", 1))) {
         void *ok = hscroll_label_create(P(c, W_PARENT), I(c, W_X), I(c, W_Y), I(c, W_W), I(c, W_H));
-        widget_use_style(ok, "s_scrlabel_white24c");
+        widget_use_style(ok, STYLE_SCRLABEL_WHITE24C);
         widget_set_text_utf8(ok, "OK to Disconnect");
         widget_set_visible(c, 0, 0);
     }
@@ -6310,8 +6311,8 @@ static int setting_click(void *ctx, void *event) {
     const char *key = option_key(T, i);
     /* Rockbox, Favorites, Shuffle, Rated Albums, Playlists, Artists, Albums, Games, Podcasts,
      * Audiobooks, Groovebox (skipped unless the card has it; Rockbox is always offered), None */
-#if M1PLUS /* Favorites, Shuffle, Rated Albums, Artists, Albums: the rest aren't the M1's (shortcut()) */
-    static const int shortcut_next[] = { 3, 2, 3, 5, 1, 4, 3, 3, 3, 3, 3, 3 }; /* as 1.6.4: Rated Albums wraps to Artists */
+#if M1PLUS /* upstream's less Rockbox, Games and Groovebox (shortcut()): None wraps to Favorites */
+    static const int shortcut_next[] = { 3, 2, 8, 5, 7, 4, 8, 1, 9, SHORTCUT_NONE, SHORTCUT_NONE, 3 };
 #else
     static const int shortcut_next[] = {
         3, 2, 6, 5, 7, 4, 8, 1, 9, SHORTCUT_GROOVEBOX, SHORTCUT_NONE, 0
@@ -8402,6 +8403,8 @@ int ringnav_folder(void *win, void *ctx) {
     return result;
 }
 
+#include "m1plus_nav_folder.c"
+#if !M1PLUS
 /* folder_load_top: stock lists SD and OTG whatever is plugged in, and OTG alone opens a full
  * page saying there is none; without a drive (g_otg_status) the card is the only root. */
 void ringnav_folder_top(void) {
@@ -8409,6 +8412,7 @@ void ringnav_folder_top(void) {
     void *roots = P(p_deque_showlist, 0);
     if (!g_otg_status && deque_size(roots) == 2) deque_pop_back(roots);
 }
+#endif
 
 /* A folder level's list, stock's table on the open page, pushes in as a page_list level does. */
 static void folder_push(int dir) {
@@ -9538,6 +9542,7 @@ int ringnav_keydown(void *ctx, void *event) {
  * Setting editors
  **************************************************************************************************/
 
+#include "m1plus_nav_settime.c"
 /* Stock's setting editors, which have no list. Brightness, maximum and startup volume and balance
  * step with the wheel through their own +/- (limits and saving stay stock's), and Centre goes back.
  * Quick Settings' brightness slider has no +/-: its value is set, firing stock's change callback.
@@ -9554,12 +9559,13 @@ int fields(void *top) {
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
     return !tk_strcmp(name, "manualtime_page")      ? 5 + (time_form(top) && !g_time24h_flag)
            : !tk_strcmp(name, "sleepshutdown_page") ? 2
-                                                    : 0;
+                                                    : 5 * set_time_page(top);
 }
 
 void *field_widget(void *top, int f) {
     static const char *const names[] = { "tselector_year", "tselector_month", "tselector_day",
                                          "tselector_hour", "tselector_min",   "btn_enter" };
+    if (set_time_page(top)) return set_time_widget(top, f);
     int n = fields(top);
     if (n == 6 && f == 5) return (void *)0; /* AM/PM */
     /* NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): f is 0..n (field_at, time_rows) */
@@ -9570,6 +9576,8 @@ void *field_widget(void *top, int f) {
 static int field_at(void *top) {
     int n = fields(top), f = clamp_step(widget_get_prop_int(top, "_edit_field", 0), n, 0);
     void *slide = n >= 5 && f < n ? widget_lookup(top, "slide_view", 1) : (void *)0;
+    if (slide && set_time_page(top))
+        return set_time_field_on(f, widget_get_prop_int(slide, "value", 0) == 1);
     return slide ? field_on_page(f, widget_get_prop_int(slide, "value", 0) == 1) : f;
 }
 
@@ -9577,7 +9585,7 @@ void field_set(void *top, int f) {
     prop(top, "_edit_field", f);
     int n = fields(top);
     void *slide = n >= 5 && f < n ? widget_lookup(top, "slide_view", 1) : (void *)0;
-    if (slide) widget_set_prop_int(slide, "value", f >= 3);
+    if (slide) widget_set_prop_int(slide, "value", f >= (set_time_page(top) ? SET_TIME_DATE : 3));
     widget_invalidate_force(top, (void *)0);
 }
 
@@ -9589,7 +9597,8 @@ static int field_key(void *top, unsigned key) {
     /* a pending Centre would step (or press OK) again. ponytail: it's dropped, not run, so under
      * Classic it can be the switched-off Sleep Timer's flip */
     stop_timer(&st.edit_press);
-    field_set(top, clamp_step(field_at(top), n - time_form(top), key == KEY_FWD_BTN ? 1 : -1));
+    field_set(top, clamp_step(field_at(top), n - (set_time_page(top) ? 1 : time_form(top)),
+                              key == KEY_FWD_BTN ? 1 : -1));
     return 1;
 }
 
@@ -9606,7 +9615,7 @@ static int edit_single(const void *info) {
         switch_click(0, 0);
     else if (!n) {
         if (slider_page(top)) navigator_back();
-    } else if (f < n - time_form(top))
+    } else if (f < n - (set_time_page(top) ? 1 : time_form(top)))
         field_set(top, f + 1);
     else {
         void *ok = field_widget(top, n);

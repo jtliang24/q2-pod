@@ -7,8 +7,6 @@ extern int stock_specfolder_back_trampoline(int *);
 extern int stock_specfolder_scan_trampoline(void *, void *);
 extern int stock_cancelchoice_trampoline(void *, void *);
 
-#define TICK_COLUMN 81 /* the row click's slti: a tap left of it ticks, past it opens */
-
 /* The list shows folders only, so specfolder_enter refuses a folder with none inside and stock
  * says "Folder not found". An album's folder is what's picked here: that tap goes to the column.
  * ponytail: a folder that does open is listed twice on the tap, here and by specfolder_enter. */
@@ -117,7 +115,7 @@ int ringnav_specfolder_scan(void *ctx, void *event) {
     for (unsigned i = 0; i < picks.n; i++) _deque_push_back(list, picks.url[i]);
     navigator_back();
     int scan[4] = { (int)list, 0, 1, 0 }; /* the folders, and 1: a folder scan */
-    navigator_to_with_context("dialog/updatemusic_dialog", scan);
+    navigator_to_with_context("dialog/" SCAN_DIALOG, scan);
     deque_destroy(list);
     clear_specfoldervariate();
     picks_clear();

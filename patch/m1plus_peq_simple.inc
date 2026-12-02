@@ -1,8 +1,4 @@
-/* M1 Plus keeps its two-button Simple EQ layout and wheel order.
- * The new Presets shortcut (1.5.8) is deferred; presets remain in Advanced. */
-enum { E3_TABS, E3_SWITCH, E3_LOW, E3_HIGH = 4, E3_RESET, E3_PRESETS };
-#define E3_LAST E3_RESET
-#define E3_BUTTON_COUNT 2
-#define E3_BUTTON_FOCUS(i) ((i) ? E3_RESET : E3_SWITCH)
-#define E3_BUTTON_NAME(i) ((i) ? "Reset" : names[0])
-static const short e3_button[2][2] = { { 12, E3_BUTTON }, { E3_RIGHT, E3_BUTTON } };
+/* M1 Plus's three buttons on its 320 px: Enabled widest, for "Enabled: Off" (111 px at 20 px in
+ * V2.1's font), Presets narrower, and the small R box; 12 px in from each side, 9 px apart, as the
+ * Q2's. */
+static const short e3_button[3][2] = { { 12, 130 }, { 151, 96 }, { 256, 52 } };

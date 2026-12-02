@@ -9,9 +9,9 @@ import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
-                   REMOTE_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
-                   STOCK_EQ, OBSOLETE, TAG_C, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
-                   run, segments, sha, source_sha256, symbols)
+                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
+                   STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
+                   font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
@@ -21,6 +21,14 @@ M1PLUS_GP = 0xa03ed0
 # The M1's edition letter in the tag where the Q2's is I (build.py TAG, V159I): V159M, and dev builds
 # end in m (V02Gm), so no M1 tag equals a Q2 one.
 M1_TAG = TAG[:-1] + 'M'
+
+def web_page(path, data):
+    """The Wi-Fi transfer page as the Q2's (build.py WEB), its title the M1's."""
+    data = patch_web(path, data)
+    if path == 'usr/share/web/index.html':
+        check(data.count(b'Shanling Q2') == 2, f'Unexpected {path}: the title')
+        data = data.replace(b'Shanling Q2', MODEL.encode())
+    return data
 
 def m1_dev_tag(number):
     return dev_tag(number)[:-1] + 'm'
@@ -382,6 +390,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # the page when it stays unbuilt under the login (no saved login), as HiFi Music's page replaces itself
         # with its login (0x487eec). Back from the login then unwinds to the page that opened Tidal.
         'TIDAL_LOGIN': ((0x4b9e94, 0x8f99a704, None), (0x4b9e98, 0x04115fb9, 'm1_tidal_login')),
+        # Tidal's playlist and album threads' done store, tidaldetail_thread_run = 2 (sb $3,0($2) -> nop): their hooks
+        # (tidal.c tidal_pages) run them once per page and set the flag after the last. V2.1's favourite-tracks thread
+        # (0x51b2d4) has no done store: My Collection's poll (0x4c973c) parses once the thread has ended.
+        'TIDAL_PAGE_DONE': ((0x516d40, 0xa0430000, 0), (0x517a3c, 0xa0430000, 0)),
         # The Tidal and HiFi Music login pages' back buttons (0x4c703c, 0x49aa54; HiFi's dialog_quit first, which
         # returns at once on a window) call navigator_back_to_home: they call navigator_back (GOT -0x5528)
         # instead. Tidal's is a bal with its $t9, HiFi's a jalr; login success and logout keep their Home.
@@ -397,10 +409,52 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # then jalr atoi, its result stored to language (0xa05ab8) in the next jalr's slot. V2.1's switch_language
         # takes en_US at 2, as V1.36's, and the M1 hides System Setting's Language row as the Q2 does (1.8.4).
         'LANGUAGE_EN': ((0x4e6510, 0x0320f809, 0x24020002),),
+        # 1.8.9's xfade_boot (crossfade.c), which the Q2 runs from ringnav_bootmode: V2.1's config_init reads [PLAYSET]
+        # GAPLESS (0x4e55a8: toolsReadConfig, its lw $t9 pinned, the key's addiu in the jalr's slot), then atoi and
+        # mclSetGaplessMode. The jalr becomes jal m1_gapless_read, which saves Gapless on for Crossfade saved on first,
+        # then reads it for stock.
+        'XFADE_BOOT_CALL': ((0x4e55ac, 0x8f99aa40, None), (0x4e55b0, 0x0320f809, 'm1_gapless_read')),
+        # 1.8.1's STOCK_DB_OPEN at V2.1's twin: stock's shared database connection, opened lazily by 0x5ddd50 (V1.32's
+        # shape: no auto_vacuum after it), its jalr sqlite3_open (lw $t9 = GOT[-0x8c8] at 0x5ddd78, the beqz's slot,
+        # pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out playlist
+        # art's reader (Playlist View, 1.8.0).
+        'STOCK_DB_OPEN': ((0x5ddd90, 0x0320f809, 'stock_db_open'), (0x5ddd78, 0x8f99f738, None)),
+        # 1.8.1's DIALOG_CLOSE at V2.1's twin: dialog_modal (0x64f230) ends with bal idle_add(close, dialog), the close
+        # (0x64ed04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
+        # dialog still open. V2.1's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
+        'DIALOG_CLOSE': ((0x64f350, 0x04111353, 'ringnav_dialog_close'), (0x64f354, 0x2484ed04, None)),
+        # 1.7.0's HSCROLL_LULL and HSCROLL_ONCE at V2.1's twins (test/m1plus/build.py): hscroll_label's timer (0x609850),
+        # at a looping label's end of pass, adds its lull (lw $t9 widget_add_timer pinned) with that jalr, which becomes
+        # jal ringnav_hscroll_lull; its bnez on loop (lbu 0x7a) becomes b, so a label that doesn't loop holds its end too.
+        'HSCROLL_LULL': ((0x609a18, 0x8f99a848, None), (0x609a1c, 0x0320f809, 'ringnav_hscroll_lull')),
+        'HSCROLL_ONCE': ((0x60995c, 0x14400025, 0x10000025),),
+        # 1.2.9's extra time zones (build.py patch_timezones) at V2.1's twins. Time zone's page builder (0x4a2424) makes
+        # Automatic and the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29; the click
+        # (0x4a25b8) takes a row name below 30 as zone name - 2; config_init keeps a saved zone below 27, else 22. Each
+        # count takes all of TIMEZONES. The layout reads its label from its stack's copy of the 27-entry table
+        # (0x97c810): its jalr strcpy(buf, table[i - 2]), lw $t9 pinned, becomes jal m1_timezone_label(buf, i - 2).
+        'TIMEZONES': ((0x4a246c, 0x2402001d, 0x24020000 | (len(TIMEZONES) + 2)),  # li $v0, 29
+                      (0x4a2604, 0x2c43001e, 0x2c430000 | (len(TIMEZONES) + 3)),  # sltiu $v1, $v0, 30
+                      (0x4e65dc, 0x2c43001b, 0x2c430000 | len(TIMEZONES)),        # sltiu $v1, $v0, 27
+                      (0x4a2244, 0x8f99f324, None), (0x4a2248, 0x0320f809, 'm1_timezone_label'),
+                      (0x4a224c, 0x8c450080, 0x02802825)),                        # lw $a1, 0x80($v0) -> move $a1, $s4
+        # 1.4.5's HOLD_KEYS at V2.1's twin: input_device_status has one key-long timer for all held keys (0x6a48a0),
+        # added on a key-down with 1000 ms (li $a2 in timer_add's slot, 0x6a4778) and kept while one is held; it
+        # fires a press's long press once it is held 1000 ms (sltiu 0x3e8, 0x6a4964). The timer looks every 50 ms,
+        # and the press's time test (lw its time; subu, sltu, bne, sltiu) becomes jal ringnav_hold_wait(press, now's
+        # low and high words: $s2, $v1), whose answer the bnez that skips the press reads (m1plus_nav_back.c).
+        'HOLD_KEYS': ((0x6a4778, 0x240603e8, 0x24060032),   # li $a2, 1000 -> li $a2, 50
+                      (0x6a494c, 0x8e820008, 0x02802025),   # lw $v0, 8($s4) -> move $a0, $s4
+                      (0x6a4950, 0x8e84000c, 0x02402825),   # lw $a0, 0xc($s4) -> move $a1, $s2
+                      (0x6a4954, 0x02421023, 'ringnav_hold_wait'),
+                      (0x6a4958, 0x00642023, 0x00603025),   # subu $a0, $v1, $a0 -> move $a2, $v1, the jal's slot
+                      (0x6a495c, 0x0242282b, 0x10000002),   # sltu -> b 0x6a4968, the bnez
+                      (0x6a4960, 0x14850003, 0)),           # bne -> nop, the b's slot
     },
 }
 CALL_SITE_PURPOSES = {
     'LANGUAGE_EN': 'every unit boots in English',
+    'XFADE_BOOT_CALL': 'Crossfade saved on boots with Gapless on',
     'START_MUTE_CALL': 'natural start: no mute before the end',
     'START_SLEEP_CALL': 'natural start: no sleep before the end',
     'BOOT_MODE_CALL': 'config_init preserves the saved queue when applying the boot play mode',
@@ -456,6 +510,11 @@ CALL_SITE_PURPOSES = {
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal and HiFi Music logins goes back, not Home',
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
+    'STOCK_DB_OPEN': "stock's database waits out a reader",
+    'DIALOG_CLOSE': "a modal dialog's close skips one already gone",
+    'HSCROLL_LULL': 'a scrolling label holds at its start',
+    'HSCROLL_ONCE': 'a single pass holds its end',
+    'TIMEZONES': 'the extra time zones',
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -474,10 +533,7 @@ M1PLUS_PORTS = {
     'dialog_search_dialog_init': ('unported', '1.7.0: Classic Search; Classic is unported'),
     'systemset_sleepshutdown_page_init': ('unported', '1.7.0: Classic sleep timer; Classic is unported'),
     'systemset_manualtime_page_init': ('unported', '1.7.0: Classic date and time; Classic is unported'),
-    'hscroll_label_start': ('unported', '1.7.0: global scrolling delay and lull; V2.1 uses a different timer implementation'),
     'AB_X_CALLS': ('unported', '1.7.0: Classic A-B fitted bar; Classic is unported'),
-    'HSCROLL_LULL': ('unported', '1.7.0: global scrolling delay and lull; V2.1 timer not pinned'),
-    'HSCROLL_ONCE': ('unported', '1.7.0: single pass scrolling hold; V2.1 timer not pinned'),
     'TABLE_LOAD_CALL': ('unported', '1.7.0: Classic pooled-row faces; Classic is unported'),
 
     # Hooks
@@ -493,12 +549,9 @@ M1PLUS_PORTS = {
     'quick_lock': ('native', "V2.1's Buttons lock (roadmap 4)"),
     'read_artistype_value': ('native', "V2.1's Artists page has its own Artist/Album Artist switch (roadmap 4)"),
     'saver_cover': ('native', "V2.1's image_base_set_image always invalidates (progress 29)"),
-    'folder_load_top': ('unported', "Folder's roots list OTG without a drive; V2.1's folder roots aren't checked yet"),
-    'select_timezone': ('unported', "the extra time zones (1.2.9); V2.1's select_timezone is 0x4d6b2c, but its 27 "
-                        'labels are a pointer table (0x97c810) its row layout (0x4a21c8) copies to the stack, and '
-                        "its counts are at 0x4a246c, 0x4a2604, 0x4e65dc and 0x4d6b68 (roadmap U4)"),
-    'toolsQueryContentDbTable': ('unported', "an artist's albums tab's album-artist rewrite (1.2.9); V2.1 has no "
-                                 'toolsQueryContentDbTable'),
+    'toolsQueryContentDbTable': ('native', "an artist's albums tab's album-artist rewrite (1.2.9); V2.1's "
+                                 'getAlbumByAlbumArtist queries through toolsQueryDbTable (0x4eb1ac), which '
+                                 'ringnav_library_query rewrites'),
     'write_int_config': ('native', "Bluetooth's own saved level (1.3.8); V2.1 keeps it apart, [PLAYSET] BTVOLUME, "
                          '(m1plus_nav_btvol.c)'),
     'mclSetOutputWay': ('native', "each output's own level on a switch (1.3.8); V2.1's set_devicevolume takes "
@@ -527,44 +580,25 @@ M1PLUS_PORTS = {
     'MAINSCHEDULING_CALL': ('native', "demo's paced player scheduling (1.5.5), left V2.1's by decision (Nov 14): V2.1 inlines "
                             "player_mainscheduling in on_wm_idle_status, its round trip mclAutoChange's call at 0x4ce834; "
                             "the player's command-driven waits are ported (PLAYER_PROFILE's pause_wait, cmd_done, idle_wait)"),
-    'HOLD_KEYS': ('unported', "Play/Pause's hold at 700 ms (1.4.5); V2.1's input_device_status is unnamed, and the "
-                  'M1 opens the hold menu with a touch long-press too'),
     'STREAM_POLL_CALLS': ('native', "V2.1 creates a Tidal URL worker per request (get_tidal_trackurl, 0x512ed0); "
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
-    'TIDAL_PAGE_DONE': ('unported', 'Tidal lists past 50 (1.5.0): goes with the Tidal list threads'),
     'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51c288); goes with Tidal "
                      'Downloads (REC_TIDAL_ID)'),
-    'timezone_row': ('unported', "the time zone rows' offsets in effect now (1.5.0): goes with select_timezone"),
     'folder_click': ('unported', "videos played from Folder view (1.5.0), where the Q2's Videos row now opens; "
                      "V2.1's folder row click is not yet found. The M1's Videos row keeps 1.4.5's list "
                      '(m1plus_books_video.c videos_open)'),
-    'main_loop_post_key_event': ('unported', "SyncLink's keys past the Buttons lock (1.5.0); V2.1's is 0x693d9c, "
-                                 'and its Buttons lock is its own (keylock_rows native): not yet checked'),
     'get_tidal_trackurl': ('native', "V2.1 launches an on-demand URL worker instead of waking a polling worker"),
-    'tidalPlaylistDetailThd': ('unported', "Tidal playlists past 50 (1.5.0); V2.1's is 0x516b9c, but V2.1 has no "
-                               'tidal_albuminfo_thread_run, its done flag not yet found'),
-    'tidalAlbumDetailThd': ('unported', "Tidal albums past 50 (1.5.0); V2.1's is 0x5178cc, its done flag not yet "
-                            'found'),
-    'tidalColTracksThd': ('unported', "Tidal favourite tracks past 50 (1.5.0); V2.1's is 0x51b2d4, but V2.1 has no "
-                          'tidal_collection_thread_run, its done flag not yet found'),
     # 1.7.3
     'COVERINFO_CALL': ('unported', "1.7.3: a card app's cover by URL (addon.c art); the M1's ADDON_CAPS offers no art"),
-    'check_cardmount_status': ('unported', "1.7.3: no TF card toast after a Standby resume; V2.1's check_cardmount_status "
-                                           'not pinned'),
     'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
     'stream_row': ('unported', "1.7.3: Smart Wi-Fi's held Tidal row; Smart Wi-Fi is unported"),
     'netservice_row': ('unported', "1.7.3: Smart Wi-Fi's held Network service rows; Smart Wi-Fi is unported"),
+    # 1.8.8's 853726a6: Scan Folders' Cancel drops every kept tick (scan_folders.c ringnav_cancelchoice)
+    'on_cancelchoice_onclick': ('q2only', "1.8.8: Scan Folders' Cancel; V2.1's page has none (its navbar holds Return, "
+                                          'Now Playing and Select All): the kept ticks go when the page is left'),
     # 1.7.6
-    'specfolder_click': ('unported', "1.7.6: Scan Folders' tap ticks a folder with no folders inside; V2.1's "
-                                     'specfolder page not pinned'),
-    # 1.8.8's 853726a6: Scan Folders keeps its ticks from folder to folder. V2.1 has specfolder_enter (0x4dc384) and
-    # specfolder_back (0x4dc6ec), but the ticks it keeps are specfolder_click's, which the M1 doesn't take.
-    'specfolder_enter': ('unported', "1.8.8: Scan Folders' ticks kept from folder to folder; goes with specfolder_click"),
-    'specfolder_back': ('unported', "1.8.8: Scan Folders' ticks kept from folder to folder; goes with specfolder_click"),
-    'on_cancelchoice_onclick': ('unported', "1.8.8: Scan Folders' Cancel drops the kept ticks; goes with specfolder_click"),
-    'specfolder_scan': ('unported', "1.8.8: Scan Folders' Scan button scans every kept tick; goes with specfolder_click"),
-    'check_usb_status': ('unported', "1.7.6: USB Audio/DAC to a host that never reads the card; V2.1's "
-                                     'check_usb_status not pinned'),
+    'check_usb_status': ('unported', "1.8.0: USB charging guard (usb_charge.c's ringnav_usb_status, which replaced "
+                                     "1.7.5's usb_dac.c); the guard is unported"),
     'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
     # 1.8.1: the USB charging guard drives the Q2's charge enable, GPIO PE22 (usb_charge.c)
     'switch_charge_enable': ('unported', "1.8.1: USB charging guard; the M1's charge enable GPIO and V2.1's "
@@ -575,8 +609,6 @@ M1PLUS_PORTS = {
     'ALBUM_LABELS': ('q2only', "V1.36's Albums rows set their labels' focus through set_hscroll_label_attribute; "
                                'V2.1 has no such function'),
     'BT_INPUT': ('q2only', "V1.36's own AVRCP key thread; V2.1 has no btinput_thread_run"),
-    'DIALOG_CLOSE': ('unported', "1.8.1: a modal dialog's queued close skips one already freed; V2.1's dialog_modal "
-                                 'queues it the same way (bal idle_add, 0x64f350), IDLE_CTX not pinned'),
     'FOCUS_RESTORE': ('q2only', "V1.36's Menu Mode focus restore on a reloaded page; V2.1 has none"),
     'HOME_KEYUP': ('q2only', "V1.36's home_page_init binds a key-up of its own; V2.1's binds none"),
     'HSCROLL_GAP': ('q2only', "V1.36's set_hscroll_label_attribute loop gap; V2.1 has no such function"),
@@ -593,8 +625,6 @@ M1PLUS_PORTS = {
                                         "panel portrait); V2.1's panel and UI are both portrait, and its flush turns "
                                         '0 or 180 only (tk_set_lcd_orientation from main, awtk_configinit and the '
                                         'screen-rotate page), so ringnav_rotate would always fall through to stock'),
-    'STOCK_DB_OPEN': ('unported', "1.8.1: stock's database waits out playlist art's reader; playlist art (Playlist "
-                                  'View, Row Art) is unported'),
     'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
                            'volume_dialog_on_keyup, its knob is the volume'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
@@ -604,8 +634,6 @@ M1PLUS_PORTS = {
 #     SCRATCH_MAX plus the M1's 32 KB);
 #   STOCK_PAGES: stock V1.36's coverflow, spectrum and vu pages, dropped from its image; V2.1 has none;
 #   S12usbcharge: the USB charging guard's boot script; the guard is unported (switch_charge_enable);
-#   q2cgi: the Wi-Fi transfer CGIs without shell commands built from a request; V2.1 ships the same five
-#     (usr/share/web/cgi-bin), unported (docs/m1plus-unported.md);
 #   WHEELMODE (DEFAULT_CONFIG_OFF): V1.36's Wheel Function key; V2.1 has none;
 #   pane_icon: Classic's Streaming pane icons; Classic is unported.
 # 1.8.4's, each ruled out likewise:
@@ -616,20 +644,19 @@ M1PLUS_PORTS = {
 #   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
 #     data's end (0xa10fc8) and the payload's segment is its last, so the room above stays the M1's own.
 # 1.8.8's (PNG_GUARDS, BT_GRACE and toolsWriteConfig are ported; BOOT_HOOK's print-fatal-signals comes with BOOT_HOOK):
-#   font_letters and FACE_RANGES: Vietnamese's letters built into stock's font and kept in the bundled faces. The M1
-#     leaves V2.1's own default.ttf as it is (font_quotes isn't taken either), and V2.1's lacks those letters as
-#     V1.36's does, but font_letters' mark offsets are tuned on V1.36's font; the M1 has no bold face (BOLD_RANGES);
+#   FACE_RANGES: Vietnamese's letters kept in the bundled faces; the M1 has no bold face (BOLD_RANGES);
 #   default_config's final newline: V2.1's config.ini already ends with one;
 #   art.py's DARK_STATE (Classic's dark bar's play state, dropped): Classic is unported.
 # 1.8.9's (rotate_bgra8888_image and SCAN_CENTRE are q2only above; BOOT_HOOK's Bluetooth cleanup after Rockbox comes
 # with BOOT_HOOK):
-#   LOG_HOOK's 8 MB tmpfs for q2-demo.log: the M1 takes no LOG_HOOK (its --dev log is hciplayer's wrapper's);
 #   LABELS' Require Output (Beta): V2.1 has no Headphones Required row (check_forbid_play_no_headset);
-#   the local_apps and local_store icons: the M1's Library draws Apps in its stream_app and App Store in V2.1's own
-#     40 px system_update (m1plus_nav_library.c);
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
+# The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.1's config_init reads
+# STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.1's says COVERMODE=0 already, and
+# WHEELMODE is ruled out above.
+M1PLUS_CONFIG_OFF = (b'STANDBYMODE',)
 PDR_M1PLUS = (0x5f388c, 0x65800)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -671,6 +698,13 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_lightness': 'lightness',
     # Songs' sort (navigation.c songs_sorted, 1.6.3): V2.1's getAllMusic takes no argument and reads it itself
     'g_sort_flag': 'sort_flag',
+    # Tidal's playlist and album pages wait for 2 in it (tidal.c ringnav_tidal_playlist, ringnav_tidal_album). V2.1 has
+    # no tidal_collection_thread_run: its My Collection waits for the thread's end, so the payload's flag is a stub.
+    'tidal_albuminfo_thread_run': 'tidaldetail_thread_run',
+    # A multi-select page's select-all picture (scan_folders.c): set_selectindex's "every row is ticked"
+    # (on_allchoice_onclick toggles it, set_allchoice_btn draws it). V2.1's is a word of 0 or 1, the payload's write its
+    # low byte.
+    'g_allselect_flag': 'all_selectflag',
 }
 # V2.1 globals V1.32 lacks, read as GLOBALS are. Bluetooth keeps its own level, [PLAYSET] BTVOLUME:
 # the volume dialog (on_volume_tsup_fun), status bar and set_devicevolume use it while headset_output
@@ -743,6 +777,9 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     # playlist_page's rows (playlist_page_init's, its to-foreground's and New Playlist's bal): V1.32's 0x4b2dac but for
     # its argument, any of the page's widgets (New Playlist passes its row), whose window it takes (widget_get_window)
     'playlist_rebuild': 0x53e74c,
+    # Scan Folders' row click: the table's on_create_row (0x4ac378) binds it to a row's click (widget_child_on, 0x10c),
+    # the window its ctx. Left of TICK_COLUMN it ticks the row (set_selectindex), past it opens it (specfolder_enter)
+    'specfolder_click': 0x4ac3c8,
 }
 # V1.32 routines V2.1 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -750,7 +787,6 @@ M1PLUS_PRIVATE_FUNCTIONS = {
 M1PLUS_UNRESOLVED = {
     'on_home_stream_onclick': "Classic Home Streaming pane; Classic is unported",
     'ab_x': "Classic A-B fitted bar; AB_X_CALLS is unported",
-    'batch_get_selectitem': "Classic playlist selection marks; Classic is unported",
     'fwupdate_tf': 'Network Update (netupdate.c): stock\'s TF card update, systemset_fwupdate_page_init unported',
     # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256); V2.1's
     # AWTK has no tk_sha256_*
@@ -816,6 +852,7 @@ M1PLUS_FUNCTION_ALIASES = {
     # The batch record (pvec_selectrecord): n rows unselected, then one row's selection toggled
     'batch_init_selectrecord': 'select_recordinit',
     'batch_set_selectitem': 'set_selectindex',
+    'batch_get_selectitem': 'get_indexrecord',  # a row's tick: its record word, 0 past the end
     # delete_playqueue_file calls it where V1.32's calls player_start_queue (0x4e4a80): the queue row's play
     'player_start_queue': 'start_playqueue',
     # folder_back calls it where V1.32's calls folder_reset_variable (0x4dbf0c): a fresh Folder visit.
@@ -852,7 +889,13 @@ M1PLUS_HOOKS = {
     'systemset_about_page_init': (0x4a170c, 'ringnav_about', 'about'),
     'folder_page_init': (0x53349c, 'ringnav_folder', 'folder'),
     'folder_back': (0x4dbecc, 'ringnav_folder_back', 'folder_back'),
+    # Folder's roots (V1.36's folder_load_top): OTG only with a drive plugged in (g_otg_status)
+    'load_rootfolder': (0x4db51c, 'ringnav_folder_top', 'folder_top'),
     'window_manager_dispatch_input_event': (0x677b74, 'ringnav_input', 'input'),
+    # SyncLink's (Eddict Player's) play/pause, previous and next pass the Buttons lock (#113): on_wm_idle_status posts
+    # them as 213, 214 and 215, a press and a release (0x4cec70), and on_wm_keyup_fun drops them dark, locked, in a mode
+    # other than 1 (0x4cda44), as it does the buttons
+    'main_loop_post_key_event': (0x693d9c, 'ringnav_post_key', 'post_key'),
     'systemset_sysset_page_init': (0x4ada78, 'ringnav_systemset', 'systemset'),
     'systemset_display_page_init': (0x4a5eb8, 'ringnav_display', 'display'),
     'get_screensaver_image': (0x4d7524, 'lockscreen_images', 'saverlist'),
@@ -894,6 +937,10 @@ M1PLUS_HOOKS = {
     # Standby Limit: into_standby's suspend to RAM (V1.32's device_standby's), V1.32's instruction for
     # instruction; the M1's rtc-ingenic has the same wakealarm
     'toolsIntoStandby': (0x5e5228, 'ringnav_standby', 'standby'),
+    # Standby's resume waits at most 30 x 50 ms for the card's mount (into_standby's toolsCheckMount loop, 0x4e790c), as
+    # the Q2's device_standby does: no removed and inserted toasts on the wake. V2.1's check_cardmount_status asks for
+    # the toast with a word set to 1 (CARD_TOAST), where V1.36's stores a byte.
+    'check_cardmount_status': (0x4ce3f0, 'ringnav_cardmount', 'cardmount'),
     # 1.8.8's settings writer (system.c ringnav_config_write): every save on a copy that replaces config.ini by rename.
     # V2.1's toolsWriteConfig and the toolsCopyFile it ends with are V1.36's instruction for instruction (only $gp's
     # base, strings' and GOT offsets differ): /tmp/tmp.cfg, then toolsCopyFile($s5, path) at 0x5e4684 and 0x5e4818.
@@ -911,6 +958,10 @@ M1PLUS_HOOKS = {
     'playset_playset_page_init': (0x4a0c88, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d5300, 'ringnav_start_player', 'start_player'),
     'mcl_tidalStartPlayer': (0x5d5184, 'tidal_start', 'tidal'),
+    # Tidal's playlist, album and favourite-tracks threads: every page, not stock's first 50 (tidal.c tidal_pages)
+    'tidalPlaylistDetailThd': (0x516b9c, 'ringnav_tidal_playlist', 'tidalplaylist'),
+    'tidalAlbumDetailThd': (0x5178cc, 'ringnav_tidal_album', 'tidalalbum'),
+    'tidalColTracksThd': (0x51b2d4, 'ringnav_tidal_favs', 'tidalfavs'),
     'playing_page_init': (0x53d1e4, 'ringnav_playing', 'playing'),
     'bigcover_page_init': (0x529a24, 'ringnav_bigcover', 'bigcover'),
     'on_wm_keyup_fun': (0x4cd9ac, 'ringnav', 'keyup'),
@@ -949,6 +1000,20 @@ M1PLUS_HOOKS = {
     # every ticked playlist in one transaction (m1plus_nav_playlist_delete.inc), where stock's batch_delete_file
     # (0x4e1408) deletes each header and its entries apart and says success whatever happened.
     'playlist_delete_click': (0x53dbcc, 'ringnav_playlist_delete', None),
+    # The extra time zones (1.2.9, 1.5.0; CALL_SITES TIMEZONES): every saved index's TZ, and Time zone's rows, each
+    # the offset in effect now, west to east. V2.1's timezone_listitem_layout is only the zone rows' (i from TZ_ROW).
+    'select_timezone': (0x4d6b2c, 'ringnav_timezone', 'timezone'),
+    'timezone_listitem_layout': (0x4a21c8, 'ringnav_timezone_row', 'timezone_row'),
+    # Scan Folders (1.7.6, 1.8.8; scan_folders.c): a tap on a folder with no folders inside ticks it, and the ticks last
+    # from folder to folder until a scan. V2.1's page is V1.36's: specfolder_enter and specfolder_back start the batch
+    # record again (select_recordinit), its Scan button (on_startscan_onclick) scans the listed folder's ticks, and
+    # set_allchoice_btn reads all_selectflag (g_allselect_flag) once the enter or back returns.
+    'specfolder_click': (0x4ac3c8, 'ringnav_specfolder_click', 'specfolder_click'),
+    'specfolder_enter': (0x4dc384, 'ringnav_specfolder_enter', 'specfolder_enter'),
+    'specfolder_back': (0x4dc6ec, 'ringnav_specfolder_back', 'specfolder_back'),
+    'on_startscan_onclick': (0x4ac9f8, 'ringnav_specfolder_scan', 'specfolder_scan'),
+    # Every scrolling label's start (1.7.0): its hold and pace (m1plus_nav_marquee.inc ringnav_hscroll_start)
+    'hscroll_label_start': (0x609648, 'ringnav_hscroll_start', 'hscroll_start'),
 }
 
 def m1plus_symbols(syms, symbol_table):
@@ -1345,7 +1410,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'm1plus_library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'books.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'books.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -1738,11 +1803,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     # Classic's bold font (4.1) comes with the iPod assets: no range, so bold_label never picks it
     header.append('#define BOLD_RANGES {0, 0}')
     header.append('#define CLASSIC_LIGHT_RANGES {0, 0}')  # Classic's face (1.6.7): Classic is unported
-    # navigation.c's ringnav_timezone and ringnav_timezone_row name them; their hooks, select_timezone and
-    # timezone_row, are unported (M1PLUS_PORTS)
+    # clock.c's ringnav_timezone and ringnav_timezone_row name them, m1_timezone_label the labels (CALL_SITES TIMEZONES)
     header.append('#define TIMEZONE_NAMES {' + ','.join(json.dumps(zone) for _, zone in TIMEZONES) + '}')
     header.append('#define TIMEZONE_ORDER {' + ','.join(map(str, TIMEZONE_ORDER)) + '}')
     header.append('#define TIMEZONE_CITIES {' + ','.join(json.dumps(label.split(' ', 1)[1]) for label, _ in TIMEZONES) + '}')
+    header.append('#define TIMEZONE_LABELS {' + ','.join(json.dumps(label) for label, _ in TIMEZONES) + '}')
     syms, stubs = m1plus_symbols(syms, symbol_table)
     stubbed = dict(stubs)
     for name in [*CONTEXT_DATA, *M1PLUS_CONTEXT_DATA]:
@@ -1876,7 +1941,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     s90play = cat(S90PLAY)
     check(s90play.count(BOOT_HOOK[0]) == 1 and s90play.count(REMOTE_HOOK[0]) == 1, 'Unexpected S90play')
     s90play = s90play.replace(*BOOT_HOOK)
-    (out/'S90play').write_bytes(s90play.replace(*REMOTE_HOOK) if dev else s90play)
+    check(s90play.count(LOG_HOOK[0]) == 1, 'Unexpected demo loop')
+    (out/'S90play').write_bytes(s90play.replace(*REMOTE_HOOK).replace(*LOG_HOOK) if dev else s90play)
     s11logo = cat(S11LOGO)
     check(s11logo.count(LOGO_HOOK[0]) == 1, 'Unexpected S11logo_display_shell')
     (out/'S11logo').write_bytes(s11logo.replace(*LOGO_HOOK))
@@ -1936,6 +2002,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     icons['stream_airplay.png'] = ('airplay.png', cat(xx+'airplay.png'))
     # the card apps' rows on the Q2 Pod page (addon.c), at V2.1's 40 px as row_spotify
     icons['stream_app.png'] = ('tidal.png', sized_art((ROOT/'assets/icons/stream_app.png').read_bytes(), 40))
+    # the Library's Apps and App Store rows (m1plus_nav_library.c): the card app's disc at 40 px, V2.1's Update icon
+    icons['local_apps.png'] = ('system_language.png', icons['stream_app.png'][1])
+    icons['local_store.png'] = ('system_update.png', cat(xx+'system_update.png'))
     added = []
     ui = 'release/assets/default/raw/ui/'
     helper_items = {
@@ -1965,13 +2034,27 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         removed.append(line.group().split()[:6])
         p = p[:line.start()]+p[line.end():]
     changed_assets = {}
-    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1')]
+    # V2.1's default.ttf gains Vietnamese's letters as the Q2's does (font_letters): its combining marks and the bases'
+    # boxes are V1.36's, give or take a unit, so the marks' offsets hold. Its curly quotes and hearts are V1.36's too,
+    # so font_quotes maps the quotes to the straight glyphs and fits ♡ to ♥, as on the Q2.
+    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
+                  (DEFAULT_CONFIG, lambda d: default_config(d, M1PLUS_CONFIG_OFF), 'config.ini'),
+                  *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:
         original = cat(path)
         data = fix(original)
         (out/name).write_bytes(data)
         p = swap_inode(p, path.encode(), out/name)
         changed_assets[path] = dict(original_sha256=sha(original), sha256=sha(data))
+    # Wi-Fi transfer file manager (docs/internals.md#wi-fi-transfer): V2.1 ships the Q2's five stock CGIs,
+    # which pass a request's path or filename to system() inside shell commands, so a name with $(...) runs
+    # as root. q2cgi replaces all five, as on the Q2: one script over every cgi-bin/*.cgi inode.
+    q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()
+    (out/'q2cgi').write_bytes(q2cgi)
+    for n in ('create', 'delete', 'list', 'download', 'upload'):
+        path = 'usr/share/web/cgi-bin/%s.cgi' % n
+        changed_assets[path] = dict(original_sha256=sha(cat(path)), sha256=sha(q2cgi))
+        p = swap_inode(p, path.encode(), out/'q2cgi')
     # The iPod UI's pages (docs/m1plus-ipod-ui.md Phase 3): only a page a rewrite changed is swapped in.
     for rel in m1plus_ipod.UI_ASSETS:
         path = 'release/assets/default/raw/ui/' + rel
