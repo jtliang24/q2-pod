@@ -419,6 +419,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # (0x64ed04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
         # dialog still open. V2.1's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
         'DIALOG_CLOSE': ((0x64f350, 0x04111353, 'ringnav_dialog_close'), (0x64f354, 0x2484ed04, None)),
+        # 1.7.0's HSCROLL_LULL and HSCROLL_ONCE at V2.1's twins (test/m1plus/build.py): hscroll_label's timer (0x609850),
+        # at a looping label's end of pass, adds its lull (lw $t9 widget_add_timer pinned) with that jalr, which becomes
+        # jal ringnav_hscroll_lull; its bnez on loop (lbu 0x7a) becomes b, so a label that doesn't loop holds its end too.
+        'HSCROLL_LULL': ((0x609a18, 0x8f99a848, None), (0x609a1c, 0x0320f809, 'ringnav_hscroll_lull')),
+        'HSCROLL_ONCE': ((0x60995c, 0x14400025, 0x10000025),),
         # 1.2.9's extra time zones (build.py patch_timezones) at V2.1's twins. Time zone's page builder (0x4a2424) makes
         # Automatic and the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29; the click
         # (0x4a25b8) takes a row name below 30 as zone name - 2; config_init keeps a saved zone below 27, else 22. Each
@@ -503,6 +508,8 @@ CALL_SITE_PURPOSES = {
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
     'STOCK_DB_OPEN': "stock's database waits out a reader",
     'DIALOG_CLOSE': "a modal dialog's close skips one already gone",
+    'HSCROLL_LULL': 'a scrolling label holds at its start',
+    'HSCROLL_ONCE': 'a single pass holds its end',
     'TIMEZONES': 'the extra time zones',
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
@@ -522,10 +529,7 @@ M1PLUS_PORTS = {
     'dialog_search_dialog_init': ('unported', '1.7.0: Classic Search; Classic is unported'),
     'systemset_sleepshutdown_page_init': ('unported', '1.7.0: Classic sleep timer; Classic is unported'),
     'systemset_manualtime_page_init': ('unported', '1.7.0: Classic date and time; Classic is unported'),
-    'hscroll_label_start': ('unported', '1.7.0: global scrolling delay and lull; V2.1 uses a different timer implementation'),
     'AB_X_CALLS': ('unported', '1.7.0: Classic A-B fitted bar; Classic is unported'),
-    'HSCROLL_LULL': ('unported', '1.7.0: global scrolling delay and lull; V2.1 timer not pinned'),
-    'HSCROLL_ONCE': ('unported', '1.7.0: single pass scrolling hold; V2.1 timer not pinned'),
     'TABLE_LOAD_CALL': ('unported', '1.7.0: Classic pooled-row faces; Classic is unported'),
 
     # Hooks
@@ -999,6 +1003,8 @@ M1PLUS_HOOKS = {
     'specfolder_enter': (0x4dc384, 'ringnav_specfolder_enter', 'specfolder_enter'),
     'specfolder_back': (0x4dc6ec, 'ringnav_specfolder_back', 'specfolder_back'),
     'on_startscan_onclick': (0x4ac9f8, 'ringnav_specfolder_scan', 'specfolder_scan'),
+    # Every scrolling label's start (1.7.0): its hold and pace (m1plus_nav_marquee.inc ringnav_hscroll_start)
+    'hscroll_label_start': (0x609648, 'ringnav_hscroll_start', 'hscroll_start'),
 }
 
 def m1plus_symbols(syms, symbol_table):

@@ -2330,7 +2330,7 @@ for occupancy in (1,64):
     m=Machine(); w,es=m.page_list(20,height=192,extent=960,name='folder_page')
     for i in range(occupancy):
         m.folder(f'/sd/{i:02}',w); m.call()
-    m.paint(w)  # the first paint of a selection arms its marquee (marq_poll)
+    m.paint(w)  # the first paint of a selection arms its marquee (marq_moved)
     instructions=[0]
     def count_payload(*args): instructions[0]+=1
     hook=m.u.hook_add(UC_HOOK_CODE,count_payload,begin=BASE,end=SCRATCH-1)
@@ -7461,33 +7461,35 @@ for n,gap in ((40,141),(16,100)):
     m,w,rs,es=letter_machine(False,n)
     for _ in range(6): m.call(gap=gap)
     m.paint(w,gap=0); assert not m.letters and not m.timers; passed()
-if is_m1plus: not_ported("Stock's own hscroll tick at V1.32's 0x5e8914 (test: V1.32 code; the M1 has no hscroll_label_start hook)")
-else:
-    # Stock's own scroll tick (0x5fb744), executed from the image, not mocked: it stops an unfocused
-    # only_focus label at once and steps any other, which is why marq_moved clears only_focus.
-    for only_focus,want,stepped in ((1,7,False),(0,None,True)):
-        m=Machine(); t=m.node('hscroll_label'); m.byte(t+O['HSCROLL_ONLY_FOCUS'],only_focus)
-        m.handlers[0x5fad3c]='hscroll_label_cast'; m.handlers[0x5fb330]='hscroll_label_step'
-        info=m.alloc(0x58); m.word(info+0x20,t)
-        ret=m.call(address=0x5fb744,args=(info,0,0,0),gap=0); names=[c[0] for c in m.calls]
-        assert ('hscroll_label_step' in names)==stepped and ('hscroll_label_stop' in names)==(not stepped) and want in (None,ret),(names,ret); passed()
+# Stock's own scroll tick (V1.36's 0x5fb744, V2.1's 0x609850), executed from the image, not mocked: it stops an unfocused
+# only_focus label at once and steps any other, which is why marq_moved clears only_focus.
+HSCROLL_TICK=0x609850 if is_m1plus else 0x5fb744
+for only_focus,want,stepped in ((1,7,False),(0,None,True)):
+    m=Machine(); t=m.node('hscroll_label'); m.byte(t+O['HSCROLL_ONLY_FOCUS'],only_focus)
+    m.handlers[syms['hscroll_label_cast']]='hscroll_label_cast'; m.handlers[syms['hscroll_label_step']]='hscroll_label_step'
+    info=m.alloc(0x58); m.word(info+O['TIMER_CTX'],t)
+    ret=m.call(address=HSCROLL_TICK,args=(info,0,0,0),gap=0); names=[c[0] for c in m.calls]
+    assert ('hscroll_label_step' in names)==stepped and ('hscroll_label_stop' in names)==(not stepped) and want in (None,ret),(names,ret); passed()
 # Every scrolling label's holds and pace (ringnav_hscroll_start, ringnav_hscroll_lull) through stock's
-# own hscroll_label code, run from the image: start, its delay, tick (0x5fb744), step, lull and stop.
+# own hscroll_label code, run from the image: start, its delay (V2.1's: the hook's own timer), tick, step, lull and stop.
 # A label shows its offset while it runs; stopped, stock paints its start with the ellipsis ('rest').
 if 'hscroll_label_start' in HOOKS:
     def hscroll_machine():
         m=Machine(); m.widget_timers=True
         for name in ('hscroll_label_start','hscroll_label_stop','hscroll_label_set_xoffset'): m.handlers.pop(syms[name])
         m.mock('widget_invalidate'); return m
+    XOFF=0x8c if is_m1plus else 0x90  # the label's offset (hscroll_label_set_xoffset)
     def hscroll_label(m,text_w=300,w=200,speed=0.1,delay=0,lull=2000,loop=1,yoyo=0,only_focus=0):
-        """Stock's defaults (0x5fb968) after set_hscroll_label_attribute (speed 0.1, lull 2000); range text_w+4-w."""
+        """Stock's defaults (0x5fb968) after set_hscroll_label_attribute (speed 0.1, lull 2000); range text_w+4-w.
+        V2.1's label has no delay and no loop_interval_distance (its 0x9c is the elapsed time)."""
         t=m.node('hscroll_label'); m.u.mem_write(t+0x78,bytes(0x38)); m.word(t+O['W_W'],w); m.word(t+O['HSCROLL_TEXT_W'],text_w)
-        m.word(t+0x9c,0xffffffff); m.word(t+0x84,5000); m.word(t+0x80,lull); m.word(t+O['HSCROLL_DELAY'],delay)
+        m.word(t+0x84,5000); m.word(t+0x80,lull)
+        if not is_m1plus: m.word(t+0x9c,0xffffffff); m.word(t+O['HSCROLL_DELAY'],delay)
         m.byte(t+O['HSCROLL_LOOP'],loop); m.byte(t+O['HSCROLL_YOYO'],yoyo); m.byte(t+O['HSCROLL_ONLY_FOCUS'],only_focus)
         m.u.mem_write(t+O['HSCROLL_SPEED'],struct.pack('<f',speed)); return t
     def shown(m,t,over=104):
         if not m.get(t+O['HSCROLL_TIMER']): return 'rest'
-        x=m.get(t+0x90); return 'start' if x==0 else 'end' if x==over else 'moving'
+        x=m.get(t+XOFF); return 'start' if x==0 else 'end' if x==over else 'moving'
     def timeline(m,t,ms):
         """What t shows each ms for ms, as [state, ms] runs."""
         runs=[]
@@ -7510,7 +7512,7 @@ if 'hscroll_label_start' in HOOKS:
         m=hscroll_machine(); t=hscroll_label(m,**kw)
         m.call(address=syms['hscroll_label_start'],args=(t,),gap=0); runs=timeline(m,t,2*(hold+scroll+hold)+100)
         pass_ok(runs); pass_ok(runs[3:]); assert runs[6][0]=='start'
-        assert m.get(t+O['HSCROLL_DELAY'])==hold and m.get(t+O['HSCROLL_SPEED'])==O['HSCROLL_PACE']; seen.append(runs)
+        assert (is_m1plus or m.get(t+O['HSCROLL_DELAY'])==hold) and m.get(t+O['HSCROLL_SPEED'])==O['HSCROLL_PACE']; seen.append(runs)
     assert seen[0]==seen[1]==seen[2]; passed()
     # A slower label keeps its pace.
     m=hscroll_machine(); t=hscroll_label(m,speed=0.02); m.call(address=syms['hscroll_label_start'],args=(t,),gap=0)
@@ -7521,16 +7523,17 @@ if 'hscroll_label_start' in HOOKS:
     assert runs[3][0]=='moving' and runs[4][0]=='start' and hold<=runs[4][1]<hold+60,runs; passed()  # its last tick lands on 0
     # An unfocused only_focus label stops on its first tick, as stock's, and rests on its start.
     m=hscroll_machine(); t=hscroll_label(m,only_focus=1); m.call(address=syms['hscroll_label_start'],args=(t,),gap=0)
-    assert timeline(m,t,hold+100)==[['start',hold+15],['rest',85]] and not m.timers and m.get(t+0x90)==0; passed()
+    assert timeline(m,t,hold+100)==[['start',hold+15],['rest',85]] and not m.timers and m.get(t+XOFF)==0; passed()
     # A label that doesn't loop (HSCROLL_ONCE) scrolls once, holds its end, and rests on its start; a yoyo one
     # too, where stock parked it on its end; a running one isn't restarted.
-    from build import HSCROLL_ONCE
-    assert struct.unpack_from('<I',demo,fileoff(demo,HSCROLL_ONCE[0]))[0]==HSCROLL_ONCE[2]
+    site_patched('HSCROLL_ONCE')
     for yoyo in (0,1):
         m=hscroll_machine(); t=hscroll_label(m,loop=0,yoyo=yoyo); m.call(address=syms['hscroll_label_start'],args=(t,),gap=0)
         m.advance(100); m.call(address=syms['hscroll_label_start'],args=(t,),gap=0)
         runs=timeline(m,t,hold+scroll+hold+100); runs[0][1]+=100; pass_ok(runs)
-        assert runs[3:]==[['rest',200]] and not m.timers and m.get(t+0x90)==0,runs; passed()
+        assert runs[3:]==[['rest',200]] and not m.timers and m.get(t+XOFF)==0,runs; passed()
+# V1.36's label attributes, Albums' labels and focus restore: Q2-only sites (HSCROLL_GAP, ALBUM_LABELS, FOCUS_RESTORE).
+if 'hscroll_label_start' in HOOKS and not is_m1plus:
     # Stock's label attributes (set_hscroll_label_attribute, run from the image): its speed, lull and ellipsis. Since V1.36 it
     # also gives the label a loop_interval_distance of its width, with which a pass has no end to hold: HSCROLL_GAP drops that
     # call, stock makes it. In Menu Mode alone it sets only_parent_focus, and WHEEL_MODE keeps stock out of Menu Mode.
@@ -7571,6 +7574,7 @@ if 'hscroll_label_start' in HOOKS:
         assert falls(m,FOCUS_RESTORE[1][0],(0x4b5954,0x4b5ad0))==((0x4b5954,-1) if patched else (0x4b5ad0,7)),patched
         assert falls(m,FOCUS_RESTORE[0][0],(0x4a8eec,0x4a8f18))[0]==(0x4a8f18 if patched else 0x4a8eec),patched
     passed()
+if 'hscroll_label_start' in HOOKS:
     # The selected row's long title scrolls as soon as the selection settles, MARQUEE_PASSES of those
     # passes, then rests on its start; it stops as the selection moves or the screen darkens; a title
     # that fits or stock scrolls by itself is left alone; in a table's pool, a new row in the same
@@ -7588,7 +7592,7 @@ if 'hscroll_label_start' in HOOKS:
     runs=timeline(m,labels[sel],O['MARQUEE_PASSES']*(hold+scroll+hold)+100)
     for k in range(O['MARQUEE_PASSES']): pass_ok(runs[3*k:])
     assert runs[3*O['MARQUEE_PASSES']:]==[['rest',runs[-1][1]]] and focus_only(m,labels[sel])==1 and not m.timers
-    assert running(m,labels)==[] and all(m.get(t+0x90)==0 for t in labels)
+    assert running(m,labels)==[] and all(m.get(t+XOFF)==0 for t in labels)
     m.paint(w,gap=0); m.advance(1); assert not m.timers; passed()  # passes spent: nothing until the selection moves
     m,w,labels=marquee_list(); m.advance(hold+100); on=running(m,labels); assert on==[labels[m.selected(w)]] and shown(m,on[0])=='moving'
     m.call(); m.paint(w,gap=0); m.advance(1); assert focus_only(m,on[0])==1 and shown(m,on[0])=='rest'
@@ -7603,40 +7607,6 @@ if 'hscroll_label_start' in HOOKS:
     m.call(); m.paint(w,gap=0); m.advance(hold+100); on=running(m,labels.values()); assert len(on)==1 and shown(m,on[0])=='moving'
     first=m.selected(w); m.call(); m.bind(rs,48); m.paint(w,gap=0); assert m.selected(w)==first+1  # the pool moved with it: the same widget
     m.advance(1); assert running(m,labels.values())==on and shown(m,on[0])=='start'; passed()  # stopped, then started on its new row
-else:
-    not_ported('1.7.0 global scrolling-label holds and pace')
-    def marquee_list(over=True,only_focus=1):
-        m=Machine(); m.marquee=True; w,es=m.page_list(4,height=192,extent=192,name='folder_page')
-        labels=[]
-        for e in es:
-            t=m.node('hscroll_label'); m.nodes[e]['children']=[t]; m.word(t+O['W_PARENT'],e); m.word(t+O['W_W'],200)
-            m.word(t+O['HSCROLL_TEXT_W'],300 if over else 150); m.byte(t+O['HSCROLL_ONLY_FOCUS'],only_focus); labels.append(t)
-        m.call(); m.paint(w,gap=0)
-        return m,w,labels
-    hold=O['MARQUEE_HOLD_MS']
-    m,w,labels=marquee_list(); sel=m.selected(w); assert sel>=0
-    m.advance(hold-1); assert not any(m.nodes[t].get('scrolling') for t in labels)
-    m.advance(2); on=[t for t in labels if m.nodes[t].get('scrolling')]; assert on==[labels[sel]]
-    pass_ms=104*50//2; assert m.nodes[on[0]]['loop']==0 and m.nodes[on[0]]['duration']==pass_ms; passed()
-    for _ in range(O['MARQUEE_PASSES']-1):
-        m.advance(pass_ms+hold); assert not m.nodes[on[0]]['scrolling'] and m.u.mem_read(on[0]+O['HSCROLL_ONLY_FOCUS'],1)[0]==1
-        m.advance(hold); assert m.nodes[on[0]]['scrolling']
-    m.advance(pass_ms+hold); assert not m.nodes[on[0]]['scrolling'] and not m.timers
-    m.paint(w,gap=0); assert not m.timers; passed()  # passes spent: nothing until the selection moves
-    m,w,labels=marquee_list(); m.advance(hold+1); on=[t for t in labels if m.nodes[t].get('scrolling')]
-    m.call(); m.paint(w,gap=0); m.advance(1); assert not any(m.nodes[t].get('scrolling') for t in labels) and m.u.mem_read(on[0]+O['HSCROLL_ONLY_FOCUS'],1)[0]==1
-    m.advance(hold); assert [t for t in labels if m.nodes[t].get('scrolling')]==[labels[m.selected(w)]]; passed()
-    m.byte(syms['g_backlight_status'],0); m.advance(pass_ms+hold); assert not any(m.nodes[t].get('scrolling') for t in labels) and not m.timers
-    m.byte(syms['g_backlight_status'],1); m.paint(w,gap=0); m.advance(hold+1); assert any(m.nodes[t].get('scrolling') for t in labels); passed()
-    for kw in (dict(over=False),dict(only_focus=0)):
-        m,w,labels=marquee_list(**kw); m.advance(hold+1); assert not any(m.nodes[t].get('scrolling') for t in labels) and not m.timers; passed()
-    m=Machine(); m.marquee=True; w,rs,es=m.table_page(rebind=False); labels={}
-    for e in es:
-        t=m.node('hscroll_label'); m.nodes[e]['children']=[t]; m.word(t+O['W_PARENT'],e); m.word(t+O['W_W'],200)
-        m.word(t+O['HSCROLL_TEXT_W'],300); m.byte(t+O['HSCROLL_ONLY_FOCUS'],1); labels[e]=t
-    m.call(); m.paint(w,gap=0); m.advance(hold+1); on=[t for t in labels.values() if m.nodes[t].get('scrolling')]; assert len(on)==1
-    first=m.selected(w); m.call(); m.bind(rs,48); m.paint(w,gap=0); assert m.selected(w)==first+1  # the pool moved with it: the same widget
-    m.advance(1); assert not m.nodes[on[0]]['scrolling']; m.advance(hold); assert m.nodes[on[0]]['scrolling']; passed()
 
 # Touch drops the spin, and with it the letter.
 m,w,rs,es=letter_machine(False)
@@ -10808,12 +10778,8 @@ if 'LYRIC_FOLLOW' in SITES:
     m.word(lrc+O['VIEW_CONTENT_H'],100); m.call(address=payload_syms['ringnav_lyric_follow'],args=(lrc,0,0,10),gap=0)
     assert m.get(lrc+O['VIEW_CONTENT_H'])==100 and m.get(lrc+O['SCROLL_Y'])==0; passed()
 
-    if not is_m1plus:
-
-        # A looping label's lull (HSCROLL_LULL) comes to the payload; its holds are tested with the marquee's.
-        from build import HSCROLL_LULL
-        assert struct.unpack_from('<I',demo,fileoff(demo,HSCROLL_LULL[0]))[0]==jal(payload_syms['ringnav_hscroll_lull']); passed()
-    else: not_ported('1.7.0 global scrolling holds (HSCROLL_LULL)')
+    # A looping label's lull (HSCROLL_LULL) comes to the payload; its holds are tested with the marquee's.
+    site_patched('HSCROLL_LULL'); passed()
 
 else: not_ported("The lyrics' top row whole (LYRIC_FOLLOW not patched in V2.1)")
 # A refresh's lyric rebuild (LYRIC_ROWS), which stock ends at offset 0, keeps the view where it was.

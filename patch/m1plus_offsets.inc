@@ -931,7 +931,7 @@ static inline int arc_out(int r, int y) {
  * it reads gets a value that can't fault; the Phase 4 item that ports the feature replaces it. */
 /* Timing is behaviour, not device: Q2's values. */
 #define MARQUEE_HOLD_MS 1500
-#define MARQUEE_PASSES 3 /* the selected row's title: navigation.c marq_poll (1.6.7) */
+#define MARQUEE_PASSES 3 /* the selected row's title: navigation.c marq_moved */
 #define HSCROLL_ONLY_FOCUS 0x78 /* hscroll_label_t, a char: V2.1's hscroll_label_set_only_focus (0x60929c) */
 #define HSCROLL_TEXT_W 0x90 /* its measured text width: V2.1's get_range (0x6093cc) reads it at 0x609454; V1.32's 0x94 */
 #define WHEEL_FRESH_MS 1000 /* tick_gate's: the touch wheel's, which runs on the Q2 only */
@@ -1063,11 +1063,13 @@ extern unsigned char m1_return_latch;
 #define GLIDE_MS 300 /* a remembered row's recall glide */
 #define HOME_SLIDE_MS 200 /* Cover Flow's and the carousel's wheel step */
 #define HOME_FAST_SLIDE_MS 120 /* ... and within HOME_FAST_WINDOW_MS of the last */
-#define HSCROLL_LOOP M1_UNPORTED
-#define HSCROLL_YOYO M1_UNPORTED
+/* V2.1's hscroll_label_t (its setters and timer, 0x609250 to 0x609a28; test/m1plus/build.py): V1.32's layout, with no
+ * delay of its own (m1plus_nav_marquee.inc holds the start) and the speed, offset and timer 4, 4 and 12 bytes lower */
+#define HSCROLL_LOOP 0x7a  /* a char: a pass ends on its lull and starts again (0x609954) */
+#define HSCROLL_YOYO 0x7b  /* a char: it scrolls back instead of snapping (0x609978) */
 #define HSCROLL_DELAY M1_UNPORTED
-#define HSCROLL_SPEED M1_UNPORTED
-#define HSCROLL_TIMER M1_UNPORTED
+#define HSCROLL_SPEED 0x88 /* a float, px per ms; 0 runs a pass in its duration (hscroll_label_set_speed) */
+#define HSCROLL_TIMER 0x98 /* its running timer's id; 0 stopped (hscroll_label_start) */
 #define HSCROLL_PACE 0x3d4ccccd
 #define TIMER_CTX 0x24 /* timer_info_t.ctx: V2.1's timer_info_create sets on_timer at 0x20, ctx at 0x24 */
 #define IMAGE_DRAW_FILL M1_UNPORTED

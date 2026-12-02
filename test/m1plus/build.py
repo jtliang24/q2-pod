@@ -1423,6 +1423,34 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(stock_syms['idle_info_create'] + 0x58, 2) == (0xac530020, 0xac540024) and m1['IDLE_CTX'] == 0x24
     assert words(stock_syms['idle_info_on_idle'] + 0xc, 1) == (0x8c990020,)
     assert words(stock_syms['idle_info_on_idle'] + 0x34, 1) == (0x0320f809,)
+    # 1.7.0's scrolling labels' holds (m1plus_nav_marquee.inc ringnav_hscroll_start, HSCROLL_LULL, HSCROLL_ONCE): V2.1's
+    # hscroll_label is V1.32's, with no delay. Its setters store loop (0x7a), yoyo (0x7b), speed (a float, 0x88) and the
+    # offset (0x8c). hscroll_label_start (hooked) does nothing while its timer (0x98) runs, else zeroes the elapsed time
+    # (0x9c) and keeps widget_add_timer(w, on_timer 0x609850, 16)'s id there; stop zeroes the offset and removes that
+    # timer (timer_remove, the slot cleared). The tick adds the timer_info_t's duration (0x40) to the elapsed time; at a
+    # pass's end it reads loop and the lull (0x80) and, looping (its bnez, HSCROLL_ONCE) with a lull, removes its timer
+    # and adds the lull's, widget_add_timer(w, 0x609778, lull) (HSCROLL_LULL), whose callback takes the label from
+    # TIMER_CTX (0x24), clears the slot and restarts the label through hscroll_label_start, focus permitting.
+    hs = stock_syms['hscroll_label_start']
+    assert hs == M1PLUS_HOOKS['hscroll_label_start'][0] == 0x609648 and pic_gp(stock, hs) == M1PLUS_GP
+    assert words(stock_syms['hscroll_label_set_loop'] + 0x38, 1) == (0xa070007a,)
+    assert words(stock_syms['hscroll_label_set_yoyo'] + 0x38, 1) == (0xa070007b,)
+    assert words(stock_syms['hscroll_label_set_speed'] + 0x48, 1) == (0xe4740088,)
+    assert words(stock_syms['hscroll_label_set_xoffset'] + 0x40, 1) == (0xac51008c,)
+    assert words(hs + 0x3c, 2) == (0x8c510098, 0x16200010) and words(hs + 0x58, 1) == (0xac40009c,)
+    assert words(hs + 0x50, 1) == (0x8f99a848,) and got(hs + 0x50) == stock_syms['widget_add_timer']
+    assert words(hs + 0x48, 1) == (0x8f85d09c,) and got(hs + 0x48) - 0x67b0 == 0x609850
+    assert words(hs + 0x4c, 1) == (0x24060010,) and words(hs + 0x5c, 3) == (0x0320f809, 0x24a59850, 0xae020098)
+    stop = stock_syms['hscroll_label_stop']
+    assert words(stop + 0x38, 1) == (0xac40008c,) and words(0x6094a8, 2) == (0x8f99c0b8, 0x0320f809)
+    assert got(0x6094a8) == stock_syms['timer_remove'] and words(0x6094b8, 1) == (0xae000098,)
+    assert words(0x6098a4, 2) == (0x8e02009c, 0x8e430040)
+    assert words(0x609954, 4) == (0x9202007a, 0x8e120080, 0x14400025, 0xae00009c) and words(0x6099f4, 1) == (0x1a40ffe0,)
+    assert got(0x609a14) - 0x6888 == 0x609778 and words(0x609a20, 1) == (0x24a59778,)
+    assert got(0x609a18) == stock_syms['widget_add_timer'] and words(0x609a18, 2) == (0x8f99a848, 0x0320f809)
+    assert words(0x609794, 1) == (0x8c840024,) and m1plus_inc('TIMER_CTX') == 0x24 and words(0x6097c0, 1) == (0xac600098,)
+    assert words(0x6097bc, 1)[0] == branch(0x04110000, 0x6097bc, 0x6096d4) and words(0x609734, 1)[0] == branch(0x04110000, 0x609734, hs)
+    assert 'ringnav_hscroll_start' in ps and 'ringnav_hscroll_lull' in ps
     # ABOUT_MAC_LABEL (1.8.9's about_mac): About's visit (0x4a12c0) gives the label strcmp names "scrlabel3" (the
     # name's addiu in the jalr's slot) getFormatString's "about_wifimac" title, and wifi_mac after it; its row's click
     # (m1plus_nav_about.c about_mac) is in the payload.

@@ -26,7 +26,7 @@ int ringnav_display(void *win, void *ctx) {
         /* V2.1's four rows (display_listitem_layout: a label at 12,20 and the arrow, no icon) get one at 12,10 and
          * their label at 60, as list_row_core lays a row out, before ipod_list_layout maps them. The label rests on
          * its start (only_focus: stock's own pass parked "Atmosphere Lamp Settings" on its end); the selected row's
-         * marquee (marq_poll) scrolls it. */
+         * marquee (marq_moved) scrolls it. */
         static const char *const stock_icons[] = DISPLAY_STOCK_ICONS;
         _Static_assert(sizeof stock_icons / sizeof *stock_icons == 4, "Display's four V2.1 rows");
         for (unsigned i = 0; i < 4 && i < widget_count_children(view); ++i) {

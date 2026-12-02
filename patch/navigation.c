@@ -2060,7 +2060,6 @@ static void *row_scroller(void *w, int depth) {
     return (void *)0;
 }
 #include "m1plus_nav_marquee.inc"
-#if !M1PLUS
 /* The marquee's row while it is the selected one on a usable screen; else 0. */
 static void *marq_row(void) {
     void *w = usable() ? surface((void *)0, (void *)0) : (void *)0;
@@ -2071,13 +2070,11 @@ static void *marq_row(void) {
                     : (void *)0;
     return row == st.marq_row ? row : (void *)0;
 }
-#endif
 /* The row's title was rewritten in place (addon.c relabel): if it is the marquee's, the next paint
  * re-arms it for the new text's width. */
 void marq_restart(void *row) {
     if (row == st.marq_row) st.marq_row = (void *)0;
 }
-#if !M1PLUS
 static int marq_moved(const void *info) {
     (void)info;
     st.marq_timer = 0;
@@ -2092,7 +2089,7 @@ static int marq_moved(const void *info) {
     /* stock's two margins (2 px each by default, 0x5fb23c) count towards its ellipsis */
     int over = label ? I(label, HSCROLL_TEXT_W) + 4 - I(label, W_W) : 0;
     if (over <= 0 || !B(label, HSCROLL_ONLY_FOCUS)) return 0; /* until it moves */
-    if (!M1PLUS) B(label, HSCROLL_LOOP) = 1;
+    B(label, HSCROLL_LOOP) = 1;
     st.marq_label = label;
     widget_on(label, EVT_DESTROY, marq_gone, (void *)0);
     hscroll_label_set_only_focus(label, 0);
@@ -2100,6 +2097,7 @@ static int marq_moved(const void *info) {
     return 0;
 }
 
+#if !M1PLUS
 /* Every hscroll_label's holds and pace. Stock's start (hscroll_label_start, which its focus, its
  * paint on a new text, its lull and the payload all call) waits the label's delay, 0 unless set,
  * before the first step, and a looping label ends a pass on its lull (2000 or 3000 ms) with its end
@@ -2121,6 +2119,7 @@ void ringnav_album_label(void *label) {
     set_hscroll_label_attribute(label);
     hscroll_label_set_only_parent_focus(label, 1);
 }
+#endif
 /* The end-of-pass widget_add_timer comes here (HSCROLL_LULL in tools/build.py): the lull holds the
  * end MARQUEE_HOLD_MS, then puts the start back before stock's callback restarts the label, so its
  * delay holds there. A looping yoyo label scrolls back from its end, which that delay holds: its
@@ -2133,6 +2132,7 @@ static int hscroll_lull_end(const void *info) {
     void *w = P(info, TIMER_CTX);
     if (!B(w, HSCROLL_LOOP)) {
         I(w, HSCROLL_TIMER) = 0;
+        if (M1PLUS) hscroll_label_set_xoffset(w, 0); /* V2.1's stop doesn't repaint */
         hscroll_label_stop(w);
         return 7; /* RET_REMOVE */
     }
@@ -2150,8 +2150,6 @@ unsigned ringnav_hscroll_lull(void *w, int (*lulled)(const void *), unsigned ms)
     return widget_add_timer(w, hscroll_lull_end,
                             B(w, HSCROLL_YOYO) && B(w, HSCROLL_LOOP) ? 0 : MARQUEE_HOLD_MS);
 }
-
-#endif
 
 /***************************************************************************************************
  * Classic's dialogs and toast
