@@ -669,6 +669,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # Inside System or Playback settings V2.1 disables that switch and binds it no click: dimmed by design.
     assert [got(quick['into'][i][0]) for i in (0, 2, 4)] == [demo_syms[n] for n in
                                                              ('syssetinto_flag', 'playsetinto_flag', 'widget_set_enable')]
+    # Shut Down? below Quick Settings (1.8.0): the edge's slti tests the touch's start (pressdown_y, loaded at 0x4cd828),
+    # and ringnav_input moves a touch on a prompt down to QS_PULL_Y, that edge.
+    assert got('0x4cd828') == demo_syms['pressdown_y'] and word_at('0x4cd82c') == 0x8c440000  # lw a0,0(v0)
+    assert m1plus_ipod.M1['QS_PULL_Y'] == m1plus_ipod.M1['QUICK_EDGE_PX']
     for a, w, why in (quick['edge'] + quick['states'] + quick['events'] + quick['into'] + playlist['calls'] + playlist['events'] +
                       playlist['add_rows'] + [playlist['add_mode']] + [r[:2] + [r[4]] for r in confirm['prompt_rows']] +
                       [r[2:] for r in confirm['prompt_rows']]):

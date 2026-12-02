@@ -1629,6 +1629,16 @@ assert m.call()==11 and m.selected(w)==3; m.paint(w); assert m.drawn()
 wm_event(O['EVT_POINTER_FIRST']); m.pressed=1; m.now+=O['STALE_TOUCH_MS']-1; wm_event(O['EVT_POINTER_FIRST']+2); m.now+=1; assert not heal()  # a move
 wm_event(O['EVT_KEY_DOWN']); m.now+=O['STALE_TOUCH_MS']; assert len(heal())==2  # a key is no finger
 m.pressed=0; passed()
+# A touch that lands with a prompt in front starts below Quick Settings' pull-down band (QS_PULL_Y, stock's
+# on_wm_tsmove_fun edge), so Shut Down? never has Quick Settings pulled over it (#303). Another window's touch, and
+# one already below the band, keep the start stock recorded.
+for front,y,want in (('confirminfo_dialog',40,O['QS_PULL_Y']),('confirminfo_dialog',200,200),('home_page',40,40)):
+    m=Machine(); m.top=m.node('dialog' if front=='confirminfo_dialog' else 'window',front); m.word(m.top+O['W_PARENT'],m.wm)
+    m.handlers[payload_syms['stock_input_trampoline']]='stock_input'
+    m.word(syms['g_pressdown_y'],y); m.word(m.event+O['EVENT_Y'],y)
+    m.call(180,address=HOOKS['window_manager_dispatch_input_event'][0],args=(m.wm,m.event,0,0),event_type=O['EVT_POINTER_FIRST'],gap=0)
+    assert any(c[0]=='stock_input' for c in m.calls) and m.get(syms['g_pressdown_y'])==want,(front,y,m.get(syms['g_pressdown_y']))
+assert 40<O['QS_PULL_Y']<200; passed()
 # With three rows in view the difference shows: the middle one wins, not the top edge.
 m=Machine(); w,es=m.page_list(8,height=192,extent=1000)
 m.paint(w); m.touch(); m.word(w+O['SCROLL_Y'],200); m.word(w+O['VIEW_ANIMATOR'],0x1234)

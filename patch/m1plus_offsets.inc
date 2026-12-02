@@ -1041,8 +1041,9 @@ extern unsigned char m1_return_latch;
 #define QS_HOLD_MS 1000
 #define VOL_PCT_PX 20 /* Classic's volume percentage: Classic is unported */
 #define REC_YEAR REC_CUE_END /* a Year ranking row's year (coverflow.c), matched, never played */
-/* 1.8.1: Shut Down?'s touch held below stock's pull band (on_wm_tsmove_fun's): V2.1's band not pinned */
-#define QS_PULL_Y M1_UNPORTED
+/* 1.8.1: Shut Down?'s touch held below stock's pull band: V2.1's on_wm_tsmove_fun opens the pull-down for a touch
+ * that began above y 81 (pressdown_y, 0x4cd830; test/m1plus/build.py), QUICK_EDGE_PX's slti */
+#define QS_PULL_Y 81
 /* idle_info_t.ctx: dialog_modal's queued close (system.c dialog_close) reads its dialog there; V2.1's idle_info_create
  * keeps on_idle at 0x20 and ctx at 0x24 (test/m1plus/build.py DIALOG_CLOSE) */
 #define IDLE_CTX 0x24

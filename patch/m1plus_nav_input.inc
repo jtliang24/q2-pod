@@ -21,6 +21,13 @@
             st.touch_y = I(e, EVENT_Y);
         }
         int result = stock_input_trampoline(wm, e);
+        /* no Quick Settings over a prompt (#303): as navigation.c's ringnav_input does past here */
+        if (type == EVT_POINTER_FIRST) {
+            void *front = window_manager_get_top_window(wm);
+            if (front && !tk_strcmp(widget_get_prop_str(front, "name", ""), "confirminfo_dialog") &&
+                I(g_pressdown_y, 0) < QS_PULL_Y)
+                I(g_pressdown_y, 0) = QS_PULL_Y;
+        }
         bar_key_target(e);
         if (e && I(e, EVENT_TYPE) == EVT_POINTER_UP) st.lp_swallow = 0; /* its click is past */
         return result;
