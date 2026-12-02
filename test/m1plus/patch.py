@@ -25973,7 +25973,32 @@ if is_m1plus:
 
 if is_m1plus:
     not_ported("Coverflow continuous flick/drag physics (existing M1 touch path retained, 1.5.7)")
-    not_ported("Simple EQ Presets shortcut (two-button M1 layout retained, 1.5.7)")
+
+# Simple EQ (peq_ui.c): three buttons under the tabs, Enabled, Presets and the small R box, 12 px in from each side
+# and 9 apart (the M1's on its 320 px, m1plus_peq_simple.inc); the wheel goes tabs, Enabled, Presets, R, then the
+# three sliders, and a tap on Presets opens Advanced's Stock presets, to come back to Simple.
+peq_local={}
+for line in run('readelf','-Ws',str(B/'patch.elf')).splitlines()[3:]:
+    w=line.split()
+    if len(w)>=8 and w[3]=='FILE': in_peq=w[7]=='peq_ui.c'
+    elif len(w)>=8 and in_peq: peq_local[w[7]]=int(w[1],16)
+ui_at,e3_at,table=peq_local['ui'],peq_local['e3'],peq_local['e3_button']
+buttons=[struct.unpack('<2h',bytes(Machine().u.mem_read(table+4*i,4))) for i in range(3)]
+UI_W=320 if is_m1plus else 375
+assert buttons==([(12,130),(151,96),(256,52)] if is_m1plus else [(12,140),(161,140),(310,53)]),buttons
+assert buttons[0][0]==12 and sum(buttons[2])==UI_W-12 and all(sum(buttons[i])+9==buttons[i+1][0] for i in range(2))
+E3_TABS,E3_SWITCH,E3_PRESETS,E3_RESET,E3_LOW=range(5); SIMPLE,ADVANCED=0,1
+m=Machine(); m.top=m.node('window','eq_page',[]); m.word(ui_at,m.top); m.word(e3_at,m.top)  # ui.page, e3.view: on Simple
+seen=[]
+for key in [O['KEY_NEXT']]*7+[O['KEY_PREV']]*7:
+    assert m.call(key,address=payload_syms['eq_key'],args=(m.top,key,0,0),gap=0)==1; seen.append(m.get(e3_at+16))
+assert seen==[1,2,3,4,5,6,6,5,4,3,2,1,0,0],seen
+m.word(e3_at+16,E3_SWITCH)
+x=(buttons[1][0]+sum(buttons[1]))//2
+m.word(m.event+O['EVENT_X'],x); m.word(m.event+O['EVENT_Y'],70)
+assert m.call(address=peq_local['e3_touch'],args=(0,m.event,0,0),event_type=O['EVT_POINTER_DOWN'],gap=0)==0
+assert m.get(e3_at+16)==E3_PRESETS and m.get(ui_at+76)==ADVANCED and m.get(ui_at+84)==1  # ui.tab, ui.from_simple
+passed()
 
 # EQ per Output (headset.c eq_output_key): what plays names the output; nothing is asked while the
 # setting is off, and with no output in use the EQ stays where it is.
