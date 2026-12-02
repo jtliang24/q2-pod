@@ -549,8 +549,9 @@ M1PLUS_PORTS = {
     'quick_lock': ('native', "V2.1's Buttons lock (roadmap 4)"),
     'read_artistype_value': ('native', "V2.1's Artists page has its own Artist/Album Artist switch (roadmap 4)"),
     'saver_cover': ('native', "V2.1's image_base_set_image always invalidates (progress 29)"),
-    'toolsQueryContentDbTable': ('unported', "an artist's albums tab's album-artist rewrite (1.2.9); V2.1 has no "
-                                 'toolsQueryContentDbTable'),
+    'toolsQueryContentDbTable': ('native', "an artist's albums tab's album-artist rewrite (1.2.9); V2.1's "
+                                 'getAlbumByAlbumArtist queries through toolsQueryDbTable (0x4eb1ac), which '
+                                 'ringnav_library_query rewrites'),
     'write_int_config': ('native', "Bluetooth's own saved level (1.3.8); V2.1 keeps it apart, [PLAYSET] BTVOLUME, "
                          '(m1plus_nav_btvol.c)'),
     'mclSetOutputWay': ('native', "each output's own level on a switch (1.3.8); V2.1's set_devicevolume takes "

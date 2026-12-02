@@ -1351,6 +1351,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # (g_sort_flag) itself, so the payload's argument is ignored.
     assert bal(0x4ee5c0, 'getAllMusic') and bal(0x4ee5d4, 'musicNagvationTitle') and words(0x4ee5c8, 1) == (0x3404f001,)
     assert stock_syms['loadLocalClassList'] < 0x4ee5c0 and got(0x4ea374) == stock_syms['sort_flag']
+    # An artist's albums tab (1.2.9's toolsQueryContentDbTable rewrite): V2.1's getAlbumByAlbumArtist runs its query
+    # through toolsQueryDbTable's jalr at 0x4eb1ac, so ringnav_library_query rewrites it.
+    assert stock_syms['getAlbumByAlbumArtist'] < 0x4eb1ac and got(0x4eb19c) == stock_syms['toolsQueryDbTable']
+    assert words(0x4eb1ac, 1) == (0x0320f809,) and words(0x4eb350, 1) == (0x02801025,)  # patch.py's epilogue: move $v0, $s4
     # MQA_ACCEPT (1.6.3): mclWaitAccept's jalr is accept's, and a positive descriptor goes to MCL_FD's
     # word (sw $v0, -0x5414($s4)) after it, as V1.32's does.
     assert got(0x5d0020) == stock_syms['accept@GLIBC_2.0'] and stock_syms['mclWaitAccept'] < 0x5d0030

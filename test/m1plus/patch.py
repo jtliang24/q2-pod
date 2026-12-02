@@ -6601,7 +6601,13 @@ class LibraryQueryMachine(Machine):
             (6,'','','','/mnt/mmc/Audiobooks/untagged.mp3'),
         ])
     tramps={int(manifest['patch_symbols'][f'stock_{x}_trampoline'],16):x for x in ('dbquery','content_query','sorted_query')}
+    # M1 Plus: getAlbumByAlbumArtist's return from its query (0x4eb1b4, past the jalr at 0x4eb1ac) goes to its epilogue,
+    # which returns $s4 (0x4eb350): stock's row handling after it isn't emulated
+    ALBUMS_RESUME,ALBUMS_EPILOGUE=0x4eb1b4,0x4eb350
+    if is_m1plus: watch(ALBUMS_RESUME)
     def hook(self,u,address,size,unused):
+        if is_m1plus and address==self.ALBUMS_RESUME:
+            u.reg_write(UC_MIPS_REG_S4,u.reg_read(UC_MIPS_REG_V0)); u.reg_write(UC_MIPS_REG_PC,self.ALBUMS_EPILOGUE); return
         if address in (syms['strcpy@GLIBC_2.0'],syms['sprintf@GLIBC_2.0']):  # getAlbumByAlbumArtist's SQL: %s only
             a,b,*v=[u.reg_read(r) for r in REGS]; v=iter(v)
             u.mem_write(a,re.sub('%s',lambda _:self.text(next(v)),self.text(b)).encode()+b'\0')
@@ -6715,8 +6721,11 @@ if 'toolsQueryContentDbTable' in HOOKS:
         try: lm.call(address=syms['getAlbumByAlbumArtist'],args=(lm.string(artist),),gap=0)
         except QueryDone: pass
         assert lm.content[1:]==(artist,1) and AA in lm.sql and {r[0] for r in lm.results}==want,(artist,lm.sql,lm.results)
-else:
-    not_ported("An artist's albums tab's album-artist rewrite (V2.1 has no toolsQueryContentDbTable)")
+else:  # M1 Plus: V2.1's getAlbumByAlbumArtist runs its query through toolsQueryDbTable (0x4eb1ac), with getAllAlbum's row callback
+    for scoped,artist,want in ((0,'The Cure',{7,8}),(0,'',{6}),(1,'The Cure',{7,8}),(1,'',set())):
+        lm.word(payload_syms['library_music'],scoped); lm.sql=None
+        assert lm.call(address=syms['getAlbumByAlbumArtist'],args=(lm.string(artist),),gap=0)==len(want)
+        assert lm.route=='dbquery' and lm.args==(syms['album_row'],1) and AA in lm.sql and {r[0] for r in lm.results}==want,(artist,lm.sql,lm.results)
 lm.word(payload_syms['library_music'],1); lm.sql=None
 assert lm.call(address=HOOKS['toolsQueryDbTable'][0],args=(lm.string('/mnt/data/database.db'),lm.string('select * from songtable'+' '*2048),123,1),gap=0)==-1
 assert lm.sql is None
