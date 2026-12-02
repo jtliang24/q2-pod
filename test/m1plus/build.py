@@ -1290,6 +1290,24 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                                    0x8fbc0010, 0x2652ffff, 0x1640fff6)
     assert got(0x4e7918) == stock_syms['toolsCheckMount'] and got(0x4e7934) == stock_syms['usleep@GLIBC_2.0']
     assert words(0x4e7944, 1) == (0x2412001f,) and stock_syms['into_standby'] < 0x4e790c
+    # SyncLink's keys (1.5.0's ringnav_post_key, hooked): on_wm_idle_status posts SyncLink's 0x65 (Play/Pause), 0x66 and
+    # 0x67 (by rotate_mode, 0x4cece8: 215 or 214) as a press (li $a1, 1) and a release of main_loop() through
+    # main_loop_post_key_event (GOT[-0x4be0]), each key its li $a2.
+    assert words(0x4cec70, 3) == (0x24030065, 0x1443001a, 0x24030066) and stock_syms['on_wm_idle_status'] < 0x4cec70
+    for site, posted in ((0x4cec7c, 'KEY_PLAY'), (0x4cecf8, 'KEY_FWD_BTN'), (0x4ced60, 'KEY_BACK_BTN')):
+        assert words(site, 7) == (0x8f99b41c, 0x0320f809, 0, 0x24060000 | m1[posted], 0x8fbc0010, 0x24050001, 0x8f99b420)
+        assert got(site) == stock_syms['main_loop'] and got(site + 24) == stock_syms['main_loop_post_key_event']
+    # The posted event (addiu $s3, $sp, 0x48) is stamped with time_now_ms at EVENT_TIME (sw $v0, 0x50($sp)).
+    assert words(0x693dec, 1) == (0x27b30048,) and words(0x693e28, 1) == (0xafa20050,) and m1['EVENT_TIME'] == 8
+    assert got(0x693e14) == stock_syms['time_now_ms']
+    # on_wm_keyup_fun's lock, for 213 and alike for 214 and 215 (0x4cdb2c, 0x4cdb8c): dark (backlight_status 0), locked
+    # (keylock_flag) and a mode other than 1 (keylock_mode) end the key unplayed (0x4cdbe8); ringnav_input clears
+    # keylock_flag around a posted key's dispatch.
+    assert words(0x4cda44, 10) == (0x8f83ab50, 0x90630000, 0x14600009, 0x8f83a94c, 0x90630000, 0x10600007, 0x8f99b34c,
+                                   0x8f83ab54, 0x8c640000, 0x24030001)
+    assert (got(0x4cda44), got(0x4cda50), got(0x4cda60)) == (stock_syms['backlight_status'], stock_syms['keylock_flag'],
+                                                             stock_syms['keylock_mode'])
+    assert words(0x4cda6c, 1) == (0x1483005e,) and words(0x4cdb2c, 1) == words(0x4cdb8c, 1) == (0x8f83ab50,)
     mnt = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x58f8))[0] + 0x4bd0
     assert stock[fileoff(stock, mnt):fileoff(stock, mnt) + 9] == b'/mnt/mmc\0' and words(0x4e794c, 1) == (0x26734bd0,)
     # DIALOG_CLOSE (1.8.1's ringnav_dialog_close): dialog_modal (a PIC entry) ends with bal idle_add(close, dialog), the

@@ -563,8 +563,6 @@ M1PLUS_PORTS = {
     'folder_click': ('unported', "videos played from Folder view (1.5.0), where the Q2's Videos row now opens; "
                      "V2.1's folder row click is not yet found. The M1's Videos row keeps 1.4.5's list "
                      '(m1plus_books_video.c videos_open)'),
-    'main_loop_post_key_event': ('unported', "SyncLink's keys past the Buttons lock (1.5.0); V2.1's is 0x693d9c, "
-                                 'and its Buttons lock is its own (keylock_rows native): not yet checked'),
     'get_tidal_trackurl': ('native', "V2.1 launches an on-demand URL worker instead of waking a polling worker"),
     'tidalPlaylistDetailThd': ('unported', "Tidal playlists past 50 (1.5.0); V2.1's is 0x516b9c, but V2.1 has no "
                                'tidal_albuminfo_thread_run, its done flag not yet found'),
@@ -865,6 +863,10 @@ M1PLUS_HOOKS = {
     'folder_page_init': (0x53349c, 'ringnav_folder', 'folder'),
     'folder_back': (0x4dbecc, 'ringnav_folder_back', 'folder_back'),
     'window_manager_dispatch_input_event': (0x677b74, 'ringnav_input', 'input'),
+    # SyncLink's (Eddict Player's) play/pause, previous and next pass the Buttons lock (#113): on_wm_idle_status posts
+    # them as 213, 214 and 215, a press and a release (0x4cec70), and on_wm_keyup_fun drops them dark, locked, in a mode
+    # other than 1 (0x4cda44), as it does the buttons
+    'main_loop_post_key_event': (0x693d9c, 'ringnav_post_key', 'post_key'),
     'systemset_sysset_page_init': (0x4ada78, 'ringnav_systemset', 'systemset'),
     'systemset_display_page_init': (0x4a5eb8, 'ringnav_display', 'display'),
     'get_screensaver_image': (0x4d7524, 'lockscreen_images', 'saverlist'),

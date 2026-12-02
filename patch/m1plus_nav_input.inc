@@ -20,7 +20,13 @@
             st.touch_x = I(e, EVENT_X);
             st.touch_y = I(e, EVENT_Y);
         }
+        /* Buttons lock is the buttons': SyncLink's keys, which on_wm_idle_status posts, pass the lock test of
+         * on_wm_keyup_fun (0x4cda44) and ringnav's (#113), as navigation.c's ringnav_input does past here */
+        int remote = (type == EVT_KEY_DOWN || type == EVT_KEY_UP) && remote_key(e);
+        unsigned char lock = g_keylock_flag;
+        if (remote) g_keylock_flag = 0;
         int result = stock_input_trampoline(wm, e);
+        if (remote) g_keylock_flag = lock;
         /* no Quick Settings over a prompt (#303): as navigation.c's ringnav_input does past here */
         if (type == EVT_POINTER_FIRST) {
             void *front = window_manager_get_top_window(wm);
