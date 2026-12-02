@@ -1338,6 +1338,16 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock[fileoff(stock, key - 0x74bc + 0x4a78):][:10] == b'scrlabel3\0'
     assert stock[fileoff(stock, key - 0x74bc + 0x7760):][:14] == b'about_wifimac\0'
     assert '#define ABOUT_MAC_LABEL "scrlabel3"' in (ROOT/'patch/m1plus_offsets.inc').read_text() and 'about_mac' in ps
+    # Folder's roots (m1plus_nav_folder.c ringnav_folder_top): load_rootfolder fills pdeq_showlist (lw $s2) with three
+    # rows (li 3; bne $s1 at its loop's end), the second (li 1; bne $s1) named "OTG" with /mnt/usb, both addiu off the
+    # GOT page at -0x7fe0(gp) ($s6's, and $a1's for the path).
+    root = stock_syms['load_rootfolder']
+    assert root == 0x4db51c and got(root + 0x3c) == stock_syms['pdeq_showlist'] and words(root + 0x3c, 1) == (0x8f92ac08,)
+    assert words(root + 0x180, 2) == (0x24020003, 0x1622ffb6) and words(root + 0x1b4, 2) == (0x24020001, 0x16220024)
+    assert words(root + 0x1d8, 1) == (0x26c5ad4c,) and words(root + 0x248, 1) == (0x24a5ad50,) and words(root + 0x48, 1) == (0x8f968020,)
+    page = got(root + 0x48)
+    assert stock[fileoff(stock, page - 0x52b4):][:4] == b'OTG\0' and stock[fileoff(stock, page - 0x52b0):][:9] == b'/mnt/usb\0'
+    assert 'ringnav_folder_top' in ps
     # TIMER_CTX: timer_add(on_timer, ctx, duration) hands both on to timer_manager_add, and timer_info_create(manager,
     # on_timer, ctx, duration) keeps on_timer at 0x20 (timer_info_on_timer calls it from there) and ctx at 0x24
     # (move $19, $a1; move $20, $a2; sw $19, 0x20($s0); sw $20, 0x24($s0)), which a cover hold's edit reads.

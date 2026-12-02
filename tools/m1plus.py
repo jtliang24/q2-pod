@@ -518,7 +518,6 @@ M1PLUS_PORTS = {
     'quick_lock': ('native', "V2.1's Buttons lock (roadmap 4)"),
     'read_artistype_value': ('native', "V2.1's Artists page has its own Artist/Album Artist switch (roadmap 4)"),
     'saver_cover': ('native', "V2.1's image_base_set_image always invalidates (progress 29)"),
-    'folder_load_top': ('unported', "Folder's roots list OTG without a drive; V2.1's folder roots aren't checked yet"),
     'select_timezone': ('unported', "the extra time zones (1.2.9); V2.1's select_timezone is 0x4d6b2c, but its 27 "
                         'labels are a pointer table (0x97c810) its row layout (0x4a21c8) copies to the stack, and '
                         "its counts are at 0x4a246c, 0x4a2604, 0x4e65dc and 0x4d6b68 (roadmap U4)"),
@@ -862,6 +861,8 @@ M1PLUS_HOOKS = {
     'systemset_about_page_init': (0x4a170c, 'ringnav_about', 'about'),
     'folder_page_init': (0x53349c, 'ringnav_folder', 'folder'),
     'folder_back': (0x4dbecc, 'ringnav_folder_back', 'folder_back'),
+    # Folder's roots (V1.36's folder_load_top): OTG only with a drive plugged in (g_otg_status)
+    'load_rootfolder': (0x4db51c, 'ringnav_folder_top', 'folder_top'),
     'window_manager_dispatch_input_event': (0x677b74, 'ringnav_input', 'input'),
     # SyncLink's (Eddict Player's) play/pause, previous and next pass the Buttons lock (#113): on_wm_idle_status posts
     # them as 213, 214 and 215, a press and a release (0x4cec70), and on_wm_keyup_fun drops them dark, locked, in a mode

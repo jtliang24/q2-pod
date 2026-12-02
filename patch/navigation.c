@@ -8402,6 +8402,8 @@ int ringnav_folder(void *win, void *ctx) {
     return result;
 }
 
+#include "m1plus_nav_folder.c"
+#if !M1PLUS
 /* folder_load_top: stock lists SD and OTG whatever is plugged in, and OTG alone opens a full
  * page saying there is none; without a drive (g_otg_status) the card is the only root. */
 void ringnav_folder_top(void) {
@@ -8409,6 +8411,7 @@ void ringnav_folder_top(void) {
     void *roots = P(p_deque_showlist, 0);
     if (!g_otg_status && deque_size(roots) == 2) deque_pop_back(roots);
 }
+#endif
 
 /* A folder level's list, stock's table on the open page, pushes in as a page_list level does. */
 static void folder_push(int dir) {

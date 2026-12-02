@@ -17256,6 +17256,23 @@ assert m.text(m.call(address=payload_syms['ipod_home_shortcut'],args=(0,0,0,0),g
 m.calls=[]; assert m.call(address=payload_syms['home_shortcut_open'],args=(0,m.event,0,0),gap=0)==0
 assert not [c for c in m.calls if c[0]=='navigator_to'] and m.toasts[-1][3]=='No Audiobooks folder on the card'; passed()
 
+# Folder's roots (1.2.2): V2.1's load_rootfolder, run here through the hook, lists SD, OTG and CD Library
+# whatever is plugged in; without a drive (g_otg_status) OTG goes and CD Library follows SD.
+if is_m1plus:  # the Q2's is test/fw's test_the_storage_list_drops_otg_without_a_drive
+    class RootsMachine(QueueMachine):
+        def __init__(self,otg):
+            super().__init__(rows=0); self.byte(syms['g_otg_status'],otg); self.mock('strcpy@GLIBC_2.0','toolsFreeStSongInfo')
+            self.word(MALLOC_GOT,0x1000014); self.handlers[0x1000014]='c:malloc'  # lazy-bound, as SongCoversMachine's
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address,'')!='c:malloc': return super().hook(u,address,size,unused)
+            self.returns(self.alloc(u.reg_read(REGS[0])),clobber=True)
+        def roots(self):
+            assert self.call(address=HOOKS['load_rootfolder'][0],args=(0,0,0,0),gap=0) is not None
+            return [(self.text(self.get(e+O['REC_NAME'])),self.text(self.get(e+O['REC_PATH']))) for e in self.items(self.get(syms['p_deque_showlist']))]
+    for otg in (0,1):
+        assert RootsMachine(otg).roots()==[('SD','/mnt/mmc')]+[('OTG','/mnt/usb')]*otg+[('CD Library','/mnt/mmc/Ripper')]
+    passed()
+
 # Folder visits bypass the storage selector only when OTG was absent and the card present on entry
 # (stock's check_tfstatus: /tmp/mmc_add).
 for otg,card in ((0,1),(1,1),(0,0)):
