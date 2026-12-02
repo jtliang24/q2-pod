@@ -21331,7 +21331,7 @@ else:  # M1 Plus: V2.1's About rows are in its asset; its init's widget_foreach 
     item=kids[2]; label,=m.nodes[item]['children']
     assert tree(item)==tree(rows[1]) and m.nodes[item]['style']==NAMES['ROW_STYLE']  # stock's row and label alike
     assert m.nodes[label]['text']==f"CFW. Version:{manifest.get('release', VERSION)}{f" dev {manifest['dev_count']}" if manifest['dev'] else ''}"
-    assert not m.nodes[item].get('handlers') and not m.nodes[item].get('name'); passed()
+    assert not m.nodes[item].get('name'); passed()
     # Wi-Fi MAC (1.8.9's about_mac): a click on its row toasts the address whole, the label's text after the title's
     # ':'; no address (V2.1's "%s:" with wifi_mac empty), no toast.
     mac=named(m,page,NAMES['ABOUT_MAC_LABEL']); row=m.get(mac+O['W_PARENT'])
@@ -21341,6 +21341,15 @@ else:  # M1 Plus: V2.1's About rows are in its asset; its init's widget_foreach 
         m.toasts=[]; m.nodes[mac]['text']=text
         assert m.call(address=f,args=(ctx,0,0,0),gap=0)==0 and [t[3] for t in m.toasts]==toasts
     passed()
+    # Every row clicks, the others doing nothing, so the knob's highlight (ringnav's clickable rows) walks
+    # them all in order, down and back up, as on the Q2: with Wi-Fi MAC's alone it stayed there.
+    for r in kids:
+        assert [t for t,f,ctx in m.nodes[r]['handlers']]==[O['EVT_CLICK']]
+        if r!=row: f,ctx=m.handler(r,O['EVT_CLICK']); m.toasts=[]; assert m.call(address=f,args=(ctx,0,0,0),gap=0)==0 and not m.toasts
+    for i,r in enumerate(kids): m.word(r+O['W_Y'],64*i); m.word(r+O['W_W'],310); m.word(r+O['W_H'],64)  # the view's children layout
+    walk=[]
+    for key in [O['KEY_NEXT']]*len(kids)+[O['KEY_PREV']]*len(kids): m.call(key,gap=1000); walk.append(m.selected(view))
+    assert walk==[*range(1,len(kids)),len(kids)-1,*range(len(kids)-2,-1,-1),0],walk; passed()  # from the top row, to each end
 
 if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches the Q2's release (roadmap U4)
     # Network Update (netupdate.c): System Update's second row, built by stock's own row builder

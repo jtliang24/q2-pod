@@ -20,6 +20,10 @@ static int about_mac(void *label, void *event) {
     if (*mac && mac[1]) toast(mac + 1);
     return 0;
 }
+/* The rows but Wi-Fi MAC's: a click that does nothing, so every row is one of ringnav's targets
+ * (its clickable rows) and the knob's highlight walks them all in order, as on the Q2, whose stock
+ * rows all click. */
+static int about_none(void *row, void *event) { return 0; }
 int ringnav_about(void *win, void *ctx) {
     int result = stock_about_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_ABOUT, 1) : (void *)0;
@@ -36,6 +40,10 @@ int ringnav_about(void *win, void *ctx) {
         tk_snprintf(cfw, sizeof cfw, "CFW. Version:%s", Q2POD_VERSION);
         widget_set_text_utf8(label, cfw);
         widget_restack(item, 2);
+    }
+    for (unsigned i = 0, n = view ? widget_count_children(view) : 0; i < n; ++i) {
+        void *row = widget_get_child(view, i);
+        if (row && (!mac || row != P(mac, W_PARENT))) widget_on(row, EVT_CLICK, about_none, row);
     }
     return result;
 }
