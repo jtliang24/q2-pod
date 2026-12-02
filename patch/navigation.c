@@ -9541,6 +9541,7 @@ int ringnav_keydown(void *ctx, void *event) {
  * Setting editors
  **************************************************************************************************/
 
+#include "m1plus_nav_settime.c"
 /* Stock's setting editors, which have no list. Brightness, maximum and startup volume and balance
  * step with the wheel through their own +/- (limits and saving stay stock's), and Centre goes back.
  * Quick Settings' brightness slider has no +/-: its value is set, firing stock's change callback.
@@ -9557,12 +9558,13 @@ int fields(void *top) {
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
     return !tk_strcmp(name, "manualtime_page")      ? 5 + (time_form(top) && !g_time24h_flag)
            : !tk_strcmp(name, "sleepshutdown_page") ? 2
-                                                    : 0;
+                                                    : 5 * set_time_page(top);
 }
 
 void *field_widget(void *top, int f) {
     static const char *const names[] = { "tselector_year", "tselector_month", "tselector_day",
                                          "tselector_hour", "tselector_min",   "btn_enter" };
+    if (set_time_page(top)) return set_time_widget(top, f);
     int n = fields(top);
     if (n == 6 && f == 5) return (void *)0; /* AM/PM */
     /* NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): f is 0..n (field_at, time_rows) */
@@ -9573,6 +9575,8 @@ void *field_widget(void *top, int f) {
 static int field_at(void *top) {
     int n = fields(top), f = clamp_step(widget_get_prop_int(top, "_edit_field", 0), n, 0);
     void *slide = n >= 5 && f < n ? widget_lookup(top, "slide_view", 1) : (void *)0;
+    if (slide && set_time_page(top))
+        return set_time_field_on(f, widget_get_prop_int(slide, "value", 0) == 1);
     return slide ? field_on_page(f, widget_get_prop_int(slide, "value", 0) == 1) : f;
 }
 
@@ -9580,7 +9584,7 @@ void field_set(void *top, int f) {
     prop(top, "_edit_field", f);
     int n = fields(top);
     void *slide = n >= 5 && f < n ? widget_lookup(top, "slide_view", 1) : (void *)0;
-    if (slide) widget_set_prop_int(slide, "value", f >= 3);
+    if (slide) widget_set_prop_int(slide, "value", f >= (set_time_page(top) ? SET_TIME_DATE : 3));
     widget_invalidate_force(top, (void *)0);
 }
 
@@ -9592,7 +9596,8 @@ static int field_key(void *top, unsigned key) {
     /* a pending Centre would step (or press OK) again. ponytail: it's dropped, not run, so under
      * Classic it can be the switched-off Sleep Timer's flip */
     stop_timer(&st.edit_press);
-    field_set(top, clamp_step(field_at(top), n - time_form(top), key == KEY_FWD_BTN ? 1 : -1));
+    field_set(top, clamp_step(field_at(top), n - (time_form(top) || set_time_page(top)),
+                              key == KEY_FWD_BTN ? 1 : -1));
     return 1;
 }
 
@@ -9609,7 +9614,7 @@ static int edit_single(const void *info) {
         switch_click(0, 0);
     else if (!n) {
         if (slider_page(top)) navigator_back();
-    } else if (f < n - time_form(top))
+    } else if (f < n - (time_form(top) || set_time_page(top)))
         field_set(top, f + 1);
     else {
         void *ok = field_widget(top, n);

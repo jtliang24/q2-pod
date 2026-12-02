@@ -2738,6 +2738,34 @@ assert m.call()==11 and m.get(sels[0]+O['SELECTOR_INDEX'])==6
 assert m.call(O['KEY_FWD_BTN'])==11 and m.nodes[m.top]['_edit_field']==1 and m.call(O['KEY_BACK_BTN'])==11
 assert m.confirm()==11 and m.confirm()==11 and m.confirm()==11 and m.clicks==[ok]
 assert 'navigator_back' not in [c[0] for c in m.calls]; passed()  # the sleep timer's OK stays stock's
+if is_m1plus:
+    # Set Time Manually, V2.1's datetime_page (m1plus_nav_settime.c): the time's slide, then the date's, and no OK;
+    # either slide's Return sets the clock and goes back. In Knob: Navigation the knob turns the outlined field and
+    # Centre moves on in the page's order, onto the date's slide after the minute, and on the day presses Return.
+    # A swipe to the other slide moves the field onto it. In Knob: Volume the page is V2.1's.
+    def set_time(knob='1'):
+        m=Machine(); m.config['KNOB']=knob
+        names=['tselector_hour','tselector_min','tselector_year','tselector_month','tselector_day']
+        sels=[m.node('text_selector',n,options=12) for n in names]
+        for w in sels: m.word(w+O['SELECTOR_INDEX'],5); m.word(w+O['W_W'],80); m.word(w+O['W_H'],170)
+        back=m.node('button','btn_timereturn',style='navbar_btnreturn_style')
+        slide=m.node('slide_view','slide_view',[m.node('view','navigationbar_view',[back]),*sels],value=0)
+        m.top=m.node('window','datetime_page',[slide]); return m,sels,back,slide
+    m,sels,back,slide=set_time()
+    assert m.call()==11 and m.get(sels[0]+O['SELECTOR_INDEX'])==6 and m.get(sels[2]+O['SELECTOR_INDEX'])==5
+    m.paint(sels[0]); assert [r['rect'] for r in m.rounded][:1]==[(0,0,80,170)]
+    m.rounded=[]; m.paint(sels[2]); assert not m.rounded and not m.strokes
+    assert m.confirm()==11 and m.nodes[m.top]['_edit_field']==1 and m.nodes[slide]['value']==0
+    assert m.confirm()==11 and m.nodes[m.top]['_edit_field']==2 and m.nodes[slide]['value']==1
+    assert m.call(O['KEY_PREV'])==11 and m.get(sels[2]+O['SELECTOR_INDEX'])==4
+    for f in (3,4): assert m.confirm()==11 and m.nodes[m.top]['_edit_field']==f
+    assert not m.clicks and m.confirm()==11 and m.clicks==[back]; passed()
+    m,sels,back,slide=set_time(); m.nodes[slide]['value']=1
+    assert m.call()==11 and m.get(sels[2]+O['SELECTOR_INDEX'])==6 and m.get(sels[0]+O['SELECTOR_INDEX'])==5
+    m.nodes[slide]['value']=0; assert m.call()==11 and m.get(sels[0]+O['SELECTOR_INDEX'])==6; passed()
+    m,sels,back,slide=set_time(knob='0'); m.call(O['KEY_VOLUMEDOWN']); m.confirm()
+    assert all(m.get(w+O['SELECTOR_INDEX'])==5 for w in sels) and '_edit_field' not in m.nodes[m.top] and not m.clicks
+    m.paint(sels[0]); assert not m.rounded and not m.strokes; passed()
 
 # A picker opens on its checked option, not the row last chosen there. M1 Plus: V2.1 checks it with
 # "selected" (CHOICE_CHECK), the others "unselect", as Automatic Time Set's zones on dev 6.

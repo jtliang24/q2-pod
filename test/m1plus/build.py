@@ -1348,6 +1348,17 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     page = got(root + 0x48)
     assert stock[fileoff(stock, page - 0x52b4):][:4] == b'OTG\0' and stock[fileoff(stock, page - 0x52b0):][:9] == b'/mnt/usb\0'
     assert 'ringnav_folder_top' in ps
+    # Set Time Manually (m1plus_nav_settime.c): systemset_datetime_page_init's visitor (0x4a52e0) puts 0x4a576c on
+    # btn_timereturn's and btn_datereturn's click (EVT_CLICK, 0x10c), and that reads the five selectors, sets the
+    # clock (set_systime) and goes back: so Centre on the day presses Return to save.
+    assert stock_syms['systemset_datetime_page_init'] == 0x4a58fc and words(0x4a58fc + 0x28, 1) == (0x24a552e0,)
+    page = got(0x4a5328)
+    assert got(0x4a5344) == page and words(0x4a5338, 1) == (0x24a57bfc,) and words(0x4a5354, 1) == (0x24a57c0c,)
+    assert stock[fileoff(stock, page + 0x7bfc):][:15] == b'btn_timereturn\0' and stock[fileoff(stock, page + 0x7c0c):][:15] == b'btn_datereturn\0'
+    assert words(0x4a536c, 2) == (0x24c6576c, 0x2405010c) and got(0x4a5374) == stock_syms['widget_on']
+    assert [stock[fileoff(stock, page + o):].split(b'\0')[0] for o in (0x7c8c, 0x7c9c, 0x7cac, 0x7cbc, 0x7ccc)] == \
+        [b'tselector_hour', b'tselector_min', b'tselector_month', b'tselector_day', b'tselector_year']
+    assert got(0x4a58c8) == stock_syms['set_systime'] and got(0x4a58d8) == stock_syms['navigator_back']
     # TIMER_CTX: timer_add(on_timer, ctx, duration) hands both on to timer_manager_add, and timer_info_create(manager,
     # on_timer, ctx, duration) keeps on_timer at 0x20 (timer_info_on_timer calls it from there) and ctx at 0x24
     # (move $19, $a1; move $20, $a2; sw $19, 0x20($s0); sw $20, 0x24($s0)), which a cover hold's edit reads.
