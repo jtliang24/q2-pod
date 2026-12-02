@@ -6691,6 +6691,30 @@ files are identical. `q2-crash.log` has one new entry, the shell reboot.
 
 **Next:** merge `fix/1.8.9-pass` into `staging`, then release 1.8.9-m1.1 with the user's go-ahead.
 
+## 113. 1.8.9-m1.1 (Dec 2)
+
+The user (Dec 2): release what `staging` carries, upstream 1.8.9 (§101–§110), the 1.8.9 port round (§111) and the
+V09Dm pass and its fix (§112). `fix/1.8.9-pass` fast-forwarded into `staging` (139e81cf), which the user pushed.
+- 09658a95 wrote the changelog entry: the upstream changes since 1.7.6 that run on the M1 Plus, this round's ports, two
+  known issues (no Soloify row in the App Store's list; the Games tab lists games the M1 Plus can't open) and a "Not on
+  the M1 Plus yet" bullet pointing at the port report.
+
+**Package** (`tools/release_m1.py package`, from `work/gatetree` at 09658a95, `work/release/1.8.9-m1.1`): `V1891`,
+built twice with byte-identical `update.bin` (`c1a8b560…`) and ZIP (`a9afed37…`); the release gates and
+`test/release_m1.py` pass. The source differs from §112's `V09Em` (92b2fcd0) only in docs.
+
+**Flashed:** the release `update.bin` was copied to the card over q2remote (hash checked) and the user flashed it from
+V09Em and checked it by hand. Before that, at the user's request, the card's old test leftovers went: 30 old
+`.q2/update-*.bin`, the earlier passes' backups and saved configs, and the Soloify step backups. `.q2` keeps `apps`,
+`sources.list`, `update-V088m.bin` (a `--dev` build to flash for q2remote again), V09Dm's saved config and boot target and
+`config-pre-V1891.ini`.
+
+**Released:** the user pushed `staging` (09658a95), the draft verified (the asset downloaded back and compared), and the
+user published it on Dec 2 (23:49Z). The tag `1.8.9-m1.1` is 09658a95, and `main` moved from cc3dbe3e (1.7.6-m1.1) to
+09658a95. The M1 stays on V1891, a release build without q2remote: the next device pass flashes a `--dev` build by hand.
+Next: the large-items round (batch 5: the USB charging guard, the settings restack with Battery History's place, the
+FLAC measurement; Cover Flow's flick; English for V2.1's Chinese UI), then release B to 1.9.7 (`.plan/sync-1-9-7.md`).
+
 ## How to check a build now
 
 ```sh
