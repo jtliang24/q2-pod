@@ -730,8 +730,9 @@ static inline int arc_out(int r, int y) {
 /* album_page's grid (V1.36's album_modetype 1): V2.1's album_page has no grid and no album_modetype, whose
  * stand-in reads 0, so the grid's code (navigation.c's touch map) never runs; upstream's value, copied. */
 #define ALBUM_GRID 3
+/* Marked folders stay indexed for playlists; the wrappers expand this before grouping. */
 #include "library_scope.h"
-#define MUSIC_WHERE "fileurl not like '/mnt/mmc/audiobooks/%' and fileurl not like '/mnt/mmc/podcasts/%' and fileurl not like '%.m4b'"
+#define MUSIC_WHERE "fileurl not like '/mnt/mmc/audiobooks/%' and fileurl not like '/mnt/mmc/podcasts/%' and fileurl not like '%.m4b' and " LIBRARY_SCOPE_TOKEN
 /* Tags may store a full date (20220510 or 2022-05-10); compare the year before aggregating. */
 #define SONG_YEAR "case when cast(year as text) glob '[1-9][0-9][0-9][0-9]*' then cast(substr(year,1,4) as integer) else 0 end"
 #define ALBUM_YEAR "max(" SONG_YEAR ")"

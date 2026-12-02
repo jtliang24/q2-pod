@@ -217,8 +217,6 @@ LIBRARY_SCOPE=re.search(r'#define LIBRARY_SCOPE_TOKEN "(.*)"',(ROOT/'patch/libra
 # peq.h's pod_rows rows, pod_value's argument, by name
 POD={n:i for i,n in enumerate(re.findall(r'^\s*(POD_\w+)',re.search(r'enum \{\s*(POD_CHARGE\b.*?)\}',re.sub(r'/\*.*?\*/','',(ROOT/'patch/peq.h').read_text(),flags=re.S),re.S)[1],re.M))}
 MUSIC_WHERE=re.search(r'#define MUSIC_WHERE "(.*)" LIBRARY_SCOPE_TOKEN',INC)[1]+LIBRARY_SCOPE  # the Library's music
-if is_m1plus:  # the M1's has no scope token (Directory markers are unported): m1plus_offsets.inc's
-    MUSIC_WHERE=re.search(r'#define MUSIC_WHERE "(.*)"$',(ROOT/'patch/m1plus_offsets.inc').read_text(),re.M)[1]
 
 # Q2_TRACE=FILE logs every draw and widget-property call, each hook's return and each passed case, by value.
 TRACE=open(os.environ['Q2_TRACE'],'w') if os.environ.get('Q2_TRACE') else None
@@ -6525,29 +6523,26 @@ for cls in (0xf00a,0xff20):
         want=[f'Row {i}' for i,path in enumerate(selected) if cls==0xf00a or path in paths[1:2]+paths[4:]]
         assert m.names(m.get(syms['p_deque_showlist']))==want and n==len(want)
         assert [bytes(m.u.mem_read(r,0x60)) for r in m.items(stored)]==before
-if not is_m1plus:
-    # Discovery stays playable in explicit playlists but is hidden from stored library views.
-    discovery_paths=['/mnt/mmc/Discovery/weekly/song.flac', '/mnt/mmc/dIsCoVeRy/track.flac',
-                     '/mnt/mmc/Discovery Extra/song.flac', '/mnt/mmc/Music/Discovery/song.flac',
-                     '/mnt/mmc/Discovery.flac', '/mnt/mmc/Music/keeper.flac']
-    for cls in (0xf00a,0xf008,0xf007,0xff20):
-        for selected in (discovery_paths,discovery_paths[:2]):
-            m=ClassMachine(rows=len(selected))
-            m.scope_tree={'/mnt/mmc':[('Discovery',4)],'/mnt/mmc/Discovery':[]}
-            m.scope_markers={'/mnt/mmc/Discovery/database.ignore'}; m.scope_scan()
-            for i,path in enumerate(selected):
-                m.word(m.row(i)+O['REC_PATH'],m.string(path))
-                m.word(m.row(i)+O['REC_TITLE'],m.string('Tagged'))
-            stored=m.deque(m.items(m.get(syms['p_deque_showlist'])))
-            before=[bytes(m.u.mem_read(r,0x60)) for r in m.items(stored)]
-            n=m.call(address=HOOKS['load_localclass_list'][0],args=(cls,0,0,0),gap=0)
-            want=[f'Row {i}' for i in range(len(selected)) if cls==0xff20 or i>=2]
-            assert n==len(want) and m.names(m.get(syms['p_deque_showlist']))==want
-            assert [bytes(m.u.mem_read(r,0x60)) for r in m.items(stored)]==before
-            assert m.get(payload_syms['library_music'])==0
-    passed()
-else:
-    not_ported('Directory markers in stored library lists (1.5.8)')
+# Discovery stays playable in explicit playlists but is hidden from stored library views.
+discovery_paths=['/mnt/mmc/Discovery/weekly/song.flac', '/mnt/mmc/dIsCoVeRy/track.flac',
+                 '/mnt/mmc/Discovery Extra/song.flac', '/mnt/mmc/Music/Discovery/song.flac',
+                 '/mnt/mmc/Discovery.flac', '/mnt/mmc/Music/keeper.flac']
+for cls in (0xf00a,0xf008,0xf007,0xff20):
+    for selected in (discovery_paths,discovery_paths[:2]):
+        m=ClassMachine(rows=len(selected))
+        m.scope_tree={'/mnt/mmc':[('Discovery',4)],'/mnt/mmc/Discovery':[]}
+        m.scope_markers={'/mnt/mmc/Discovery/database.ignore'}; m.scope_scan()
+        for i,path in enumerate(selected):
+            m.word(m.row(i)+O['REC_PATH'],m.string(path))
+            m.word(m.row(i)+O['REC_TITLE'],m.string('Tagged'))
+        stored=m.deque(m.items(m.get(syms['p_deque_showlist'])))
+        before=[bytes(m.u.mem_read(r,0x60)) for r in m.items(stored)]
+        n=m.call(address=HOOKS['load_localclass_list'][0],args=(cls,0,0,0),gap=0)
+        want=[f'Row {i}' for i in range(len(selected)) if cls==0xff20 or i>=2]
+        assert n==len(want) and m.names(m.get(syms['p_deque_showlist']))==want
+        assert [bytes(m.u.mem_read(r,0x60)) for r in m.items(stored)]==before
+        assert m.get(payload_syms['library_music'])==0
+passed()
 # A playlist container remains even when its name/path looks like spoken audio.
 m=ClassMachine(rows=1); m.word(m.row(0)+O['REC_TYPE'],4)
 m.word(m.row(0)+O['REC_PATH'],m.string(paths[0]))
@@ -6727,76 +6722,70 @@ else:
 lm.word(payload_syms['library_music'],1); lm.sql=None
 assert lm.call(address=HOOKS['toolsQueryDbTable'][0],args=(lm.string('/mnt/data/database.db'),lm.string('select * from songtable'+' '*2048),123,1),gap=0)==-1
 assert lm.sql is None
-if not is_m1plus:
-    # Discovery is filtered before grouping, even when its tags collide with a main-library album.
-    # The unscoped path retains every row for explicit folder/playlist use; moving a keeper back
-    # into Music makes it visible on the next query, without deleting or retagging a database row.
-    lm.scope_tree={'/mnt/mmc':[('Discovery',4)],'/mnt/mmc/Discovery':[]}
-    lm.scope_markers={'/mnt/mmc/Discovery/database.ignore'}
-    lm.scope_scan()
-    lm.db.execute('delete from songtable')
-    for i,path in enumerate(discovery_paths):
-        lm.db.execute('insert into songtable(id,album,songer,albumsonger,fileurl) values(?,?,?,?,?)',
-                      (i,'Shared' if i in (0,5) else f'Album {i}','Artist','Artist',path))
-    queries=['select id,fileurl from songtable order by id',
-             'select id,album,fileurl from songtable group by album COLLATE NOCASE',
-             "select id,fileurl from songtable where songer='Artist' order by id"]
-    for scoped in (1,0,1):
-        lm.word(payload_syms['library_music'],scoped)
-        for query in queries:
-            lm.call(address=HOOKS['toolsQueryDbTable'][0],args=(lm.string('/mnt/data/database.db'),lm.string(query),123,1),gap=0)
-            ids={r[0] for r in lm.results}
-            assert ids==({2,3,4,5} if scoped else {0,1,2,3,4} if 'group by' in query else set(range(6))),lm.results
-    lm.db.execute("update songtable set fileurl='/mnt/mmc/Music/new-keeper.flac' where id=1")
-    lm.call(address=HOOKS['toolsQueryDbTable'][0],args=(lm.string('/mnt/data/database.db'),lm.string(queries[0]),123,1),gap=0)
-    assert {r[0] for r in lm.results}=={1,2,3,4,5}
-    assert lm.db.execute('select count(*) from songtable').fetchone()[0]==6
-    lm.db.close(); passed()
-else:
-    not_ported('Directory markers in SQL browsing (1.5.8)')
-if not is_m1plus:
-    # The compiled marker walker and SQL wrapper share nearest-marker rules; filenames are literal
-    # prefixes (quotes, SQL wildcard characters and UTF-8), and scoped Coverflow SQL expands even
-    # outside a normal-library call. A library update refreshes both SQL and stored-list snapshots.
-    qm=LibraryQueryMachine()
-    qm.db.execute('delete from songtable')
-    marker_paths=['Music/a.flac','Singles/a.flac','Singles/Keep/a.flac','Singles Extra/a.flac',
-                  'Needledrop/a.flac',"Odd ' %_/a.flac",'日本語/a.flac','Discovery/a.flac']
-    qm.db.executemany('insert into songtable(id,album,songer,albumsonger,fileurl) values(?,?,?,?,?)',
-        [(i,'Shared' if i in (0,1) else str(i),'Artist','Artist','/mnt/mmc/'+p) for i,p in enumerate(marker_paths)])
-    qm.scope_tree={'/mnt/mmc':[('Singles',4),('Needledrop',4),("Odd ' %_",4),('日本語',4)],
-        '/mnt/mmc/Singles':[('Keep',4)],'/mnt/mmc/Singles/Keep':[],
-        '/mnt/mmc/Needledrop':[],"/mnt/mmc/Odd ' %_":[],'/mnt/mmc/日本語':[]}
-    qm.scope_markers={p+'/database.ignore' for p in ('/mnt/mmc/Singles','/mnt/mmc/Needledrop',"/mnt/mmc/Odd ' %_",'/mnt/mmc/日本語')}
-    qm.scope_markers.add('/mnt/mmc/Singles/Keep/database.unignore'); qm.scope_scan()
-    assert sorted(qm.scope_files[SCOPE_RULES].decode().splitlines())==["0/mnt/mmc/Needledrop","0/mnt/mmc/Odd ' %_",
-        '0/mnt/mmc/Singles','0/mnt/mmc/日本語','1/mnt/mmc/Singles/Keep'] and SCOPE_RULES+'.tmp' not in qm.scope_files
-    def marker_query(sql,scoped=1):
-        qm.word(payload_syms['library_music'],scoped)
-        qm.call(address=HOOKS['toolsQueryDbTable'][0],args=(qm.string('/mnt/data/database.db'),qm.string(sql),123,1),gap=0)
-        return {r[0] for r in qm.results}
-    assert marker_query('select id,fileurl from songtable order by id')=={0,2,3,7}
-    assert marker_query('select id,fileurl from songtable order by id',0)==set(range(8))
-    assert marker_query('select id,fileurl from songtable where /*q2-library-scope*/1 order by id',0)=={0,2,3,7}
-    assert marker_query('select id,album from songtable group by album')=={0,2,3,7}
-    qm.scope_markers.remove('/mnt/mmc/Singles/database.ignore')
-    assert marker_query('select id,fileurl from songtable')=={0,2,3,7}
-    qm.scope_scan()
-    assert marker_query('select id,fileurl from songtable')=={0,1,2,3,7}
-    assert qm.db.execute('select count(*) from songtable').fetchone()[0]==8
-    qm.db.close(); passed()
-    for cls in (0xf00a,0xf008,0xf007,0xff20):
-        q=ClassMachine(rows=3)
-        q.scope_tree={'/mnt/mmc':[('Singles',4)],'/mnt/mmc/Singles':[('Keep',4)],'/mnt/mmc/Singles/Keep':[]}
-        q.scope_markers={'/mnt/mmc/Singles/database.ignore','/mnt/mmc/Singles/Keep/database.unignore'}; q.scope_scan()
-        for i,path in enumerate(('Singles/a.flac','Singles/Keep/a.flac','Music/a.flac')):
-            q.word(q.row(i)+O['REC_PATH'],q.string('/mnt/mmc/'+path))
-            q.word(q.row(i)+O['REC_TITLE'],q.string('Tagged'))
-        q.call(address=HOOKS['load_localclass_list'][0],args=(cls,0,0,0),gap=0)
-        assert q.names(q.get(syms['p_deque_showlist']))==(['Row 0','Row 1','Row 2'] if cls==0xff20 else ['Row 1','Row 2'])
-        passed()
-else:
-    not_ported("Directory marker walker and SQL expansion (1.5.8)")
+# Discovery is filtered before grouping, even when its tags collide with a main-library album.
+# The unscoped path retains every row for explicit folder/playlist use; moving a keeper back
+# into Music makes it visible on the next query, without deleting or retagging a database row.
+lm.scope_tree={'/mnt/mmc':[('Discovery',4)],'/mnt/mmc/Discovery':[]}
+lm.scope_markers={'/mnt/mmc/Discovery/database.ignore'}
+lm.scope_scan()
+lm.db.execute('delete from songtable')
+for i,path in enumerate(discovery_paths):
+    lm.db.execute('insert into songtable(id,album,songer,albumsonger,fileurl) values(?,?,?,?,?)',
+                  (i,'Shared' if i in (0,5) else f'Album {i}','Artist','Artist',path))
+queries=['select id,fileurl from songtable order by id',
+         'select id,album,fileurl from songtable group by album COLLATE NOCASE',
+         "select id,fileurl from songtable where songer='Artist' order by id"]
+for scoped in (1,0,1):
+    lm.word(payload_syms['library_music'],scoped)
+    for query in queries:
+        lm.call(address=HOOKS['toolsQueryDbTable'][0],args=(lm.string('/mnt/data/database.db'),lm.string(query),123,1),gap=0)
+        ids={r[0] for r in lm.results}
+        assert ids==({2,3,4,5} if scoped else {0,1,2,3,4} if 'group by' in query else set(range(6))),lm.results
+lm.db.execute("update songtable set fileurl='/mnt/mmc/Music/new-keeper.flac' where id=1")
+lm.call(address=HOOKS['toolsQueryDbTable'][0],args=(lm.string('/mnt/data/database.db'),lm.string(queries[0]),123,1),gap=0)
+assert {r[0] for r in lm.results}=={1,2,3,4,5}
+assert lm.db.execute('select count(*) from songtable').fetchone()[0]==6
+lm.db.close(); passed()
+# The compiled marker walker and SQL wrapper share nearest-marker rules; filenames are literal
+# prefixes (quotes, SQL wildcard characters and UTF-8), and scoped Coverflow SQL expands even
+# outside a normal-library call. A library update refreshes both SQL and stored-list snapshots.
+qm=LibraryQueryMachine()
+qm.db.execute('delete from songtable')
+marker_paths=['Music/a.flac','Singles/a.flac','Singles/Keep/a.flac','Singles Extra/a.flac',
+              'Needledrop/a.flac',"Odd ' %_/a.flac",'日本語/a.flac','Discovery/a.flac']
+qm.db.executemany('insert into songtable(id,album,songer,albumsonger,fileurl) values(?,?,?,?,?)',
+    [(i,'Shared' if i in (0,1) else str(i),'Artist','Artist','/mnt/mmc/'+p) for i,p in enumerate(marker_paths)])
+qm.scope_tree={'/mnt/mmc':[('Singles',4),('Needledrop',4),("Odd ' %_",4),('日本語',4)],
+    '/mnt/mmc/Singles':[('Keep',4)],'/mnt/mmc/Singles/Keep':[],
+    '/mnt/mmc/Needledrop':[],"/mnt/mmc/Odd ' %_":[],'/mnt/mmc/日本語':[]}
+qm.scope_markers={p+'/database.ignore' for p in ('/mnt/mmc/Singles','/mnt/mmc/Needledrop',"/mnt/mmc/Odd ' %_",'/mnt/mmc/日本語')}
+qm.scope_markers.add('/mnt/mmc/Singles/Keep/database.unignore'); qm.scope_scan()
+assert sorted(qm.scope_files[SCOPE_RULES].decode().splitlines())==["0/mnt/mmc/Needledrop","0/mnt/mmc/Odd ' %_",
+    '0/mnt/mmc/Singles','0/mnt/mmc/日本語','1/mnt/mmc/Singles/Keep'] and SCOPE_RULES+'.tmp' not in qm.scope_files
+def marker_query(sql,scoped=1):
+    qm.word(payload_syms['library_music'],scoped)
+    qm.call(address=HOOKS['toolsQueryDbTable'][0],args=(qm.string('/mnt/data/database.db'),qm.string(sql),123,1),gap=0)
+    return {r[0] for r in qm.results}
+assert marker_query('select id,fileurl from songtable order by id')=={0,2,3,7}
+assert marker_query('select id,fileurl from songtable order by id',0)==set(range(8))
+assert marker_query('select id,fileurl from songtable where /*q2-library-scope*/1 order by id',0)=={0,2,3,7}
+assert marker_query('select id,album from songtable group by album')=={0,2,3,7}
+qm.scope_markers.remove('/mnt/mmc/Singles/database.ignore')
+assert marker_query('select id,fileurl from songtable')=={0,2,3,7}
+qm.scope_scan()
+assert marker_query('select id,fileurl from songtable')=={0,1,2,3,7}
+assert qm.db.execute('select count(*) from songtable').fetchone()[0]==8
+qm.db.close(); passed()
+for cls in (0xf00a,0xf008,0xf007,0xff20):
+    q=ClassMachine(rows=3)
+    q.scope_tree={'/mnt/mmc':[('Singles',4)],'/mnt/mmc/Singles':[('Keep',4)],'/mnt/mmc/Singles/Keep':[]}
+    q.scope_markers={'/mnt/mmc/Singles/database.ignore','/mnt/mmc/Singles/Keep/database.unignore'}; q.scope_scan()
+    for i,path in enumerate(('Singles/a.flac','Singles/Keep/a.flac','Music/a.flac')):
+        q.word(q.row(i)+O['REC_PATH'],q.string('/mnt/mmc/'+path))
+        q.word(q.row(i)+O['REC_TITLE'],q.string('Tagged'))
+    q.call(address=HOOKS['load_localclass_list'][0],args=(cls,0,0,0),gap=0)
+    assert q.names(q.get(syms['p_deque_showlist']))==(['Row 0','Row 1','Row 2'] if cls==0xff20 else ['Row 1','Row 2'])
+    passed()
 if 'ALBUM_ART' in SITES:  # with COVER_DONE, COVER_PAUSE and ARTIST_COVER_ROW, and the artist page's covers
     # Their stock art cache names (/mnt/mmc/.sldp/<md5>0.jpg): a shared name adds the album artist,
     # a name alone stays; the album page's big cover follows its row's cover task name.
@@ -7775,8 +7764,7 @@ class CoverflowMachine(QueueMachine):
         assert self.call(address=HOOKS[writer][0],args=(1,2,0,0),gap=0)==0
         assert [c[:3] for c in self.calls if c[0].startswith('stock_')]==[(WRITERS[writer],1,2)]
         walked=[c for c in self.calls if c[0].startswith('fopen') and self.text(c[1])==SCOPE_RULES+'.tmp']
-        # M1 Plus: no folder markers, so no walk (m1plus_library_scope.c)
-        assert bool(walked)==(writer!='deleteMusicFromMusicDb' and not is_m1plus)
+        assert bool(walked)==(writer!='deleteMusicFromMusicDb')
         body=[c[0] for c in self.calls].index(WRITERS[writer])
         indexed=[self.text(c[1]) for c in self.calls if c[0]=='toolsUpdateDbTable']
         assert indexed==[self.text(c[1]) for c in self.calls[body:] if c[0]=='toolsUpdateDbTable']
@@ -11748,21 +11736,18 @@ into=lambda: [m.nodes[m.nodes[r]['children'][-1]].get('image')==('right_arrow' i
 assert into()==[True]*3  # a decade opens its albums
 assert m.decade(1)==['90s','Play All','2 albums','Shuffle','Every song, shuffled','Alpha','A1 \u2022 1990','Beta','Beta Band \u2022 1999']
 assert m.nodes[m.top]['name']=='era_albums_page' and into()==[False,False,True,True]; passed()  # an album opens Coverflow
-if not is_m1plus:
-    # Era's direct SQLite queries respect markers before counting/grouping and nested exceptions.
-    for restore in (False,True):
-        m=EraMachine(SONGS+[('Hidden','Artist','Artist','/mnt/mmc/Hidden/a.flac',1970),
-                            ('Restored','Artist','Artist','/mnt/mmc/Hidden/Keep/a.flac',1985)])
-        m.scope_tree={'/mnt/mmc':[('Hidden',4)],'/mnt/mmc/Hidden':[('Keep',4)],'/mnt/mmc/Hidden/Keep':[]}
-        m.scope_markers={'/mnt/mmc/Hidden/database.ignore'}
-        if restore: m.scope_markers.add('/mnt/mmc/Hidden/Keep/database.unignore')
-        m.scope_scan()
-        assert m.open_era()==['Era','80s','2 albums' if restore else '1 album','90s','2 albums','2000s','1 album']
-        shown=m.decade(0)
-        assert ('Restored' in shown)==restore and 'Hidden' not in shown
-        passed()
-else:
-    not_ported('Directory markers in Era (1.5.8)')
+# Era's direct SQLite queries respect markers before counting/grouping and nested exceptions.
+for restore in (False,True):
+    m=EraMachine(SONGS+[('Hidden','Artist','Artist','/mnt/mmc/Hidden/a.flac',1970),
+                        ('Restored','Artist','Artist','/mnt/mmc/Hidden/Keep/a.flac',1985)])
+    m.scope_tree={'/mnt/mmc':[('Hidden',4)],'/mnt/mmc/Hidden':[('Keep',4)],'/mnt/mmc/Hidden/Keep':[]}
+    m.scope_markers={'/mnt/mmc/Hidden/database.ignore'}
+    if restore: m.scope_markers.add('/mnt/mmc/Hidden/Keep/database.unignore')
+    m.scope_scan()
+    assert m.open_era()==['Era','80s','2 albums' if restore else '1 album','90s','2 albums','2000s','1 album']
+    shown=m.decade(0)
+    assert ('Restored' in shown)==restore and 'Hidden' not in shown
+    passed()
 # The full library is counted past stock's old 20,000-song limit, with a bounded SQLite cache.
 m=EraMachine((f'Large {i//10}','Artist','Artist',f'/mnt/mmc/music/large/{i}.flac',2020) for i in range(65000))
 assert m.open_era()==['Era','2020s','6500 albums']
