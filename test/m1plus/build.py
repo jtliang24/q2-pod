@@ -678,7 +678,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                       [r[2:] for r in confirm['prompt_rows']]):
         assert word_at(a) == int(w, 16), why
     raw_styles = 'release/assets/default/raw/styles/'
-    assert set(manifest['changed_assets']) == {TAG_C, FONT, *WEB, *CGIS} | {'release/assets/default/raw/ui/' + p for p in m1plus_ipod.REWRITES} | {
+    assert set(manifest['changed_assets']) == {TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS} | {'release/assets/default/raw/ui/' + p for p in m1plus_ipod.REWRITES} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
     # Wi-Fi transfer: the Q2's page with the M1's title, and q2cgi over all five stock CGIs, which V2.1 ships as V1.36's.
@@ -710,11 +710,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert new_font['hmtx'][empty] == new_font['hmtx'][full] == (old_font['hmtx'][full][0] + 32, g[full].xMin)
     assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
     assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
-    # The config a reset copies: Enlarged Album Art off, as the Q2's default_config makes it. V2.1's own already says 0,
-    # so it ships as stock's.
-    config = read('rootfs.squashfs', DEFAULT_CONFIG)
-    assert config == read('stock.squashfs', DEFAULT_CONFIG) and config.count(b'\nCOVERMODE=0\n') == 1
-    assert DEFAULT_CONFIG not in manifest['changed_assets']
+    # The config a reset copies: Enlarged Album Art and Standby off, as the Q2's default_config makes it. V2.1's own
+    # already says COVERMODE=0, so only STANDBYMODE changes; V2.1 has no WHEELMODE.
+    config, stock_config = read('rootfs.squashfs', DEFAULT_CONFIG), read('stock.squashfs', DEFAULT_CONFIG)
+    assert stock_config.count(b'\nSTANDBYMODE=1\n') == 1 and b'WHEELMODE' not in stock_config and stock_config.endswith(b'\n')
+    assert config == stock_config.replace(b'\nSTANDBYMODE=1\n', b'\nSTANDBYMODE=0\n') and config.count(b'\nCOVERMODE=0\n') == 1
+    assert manifest['changed_assets'][DEFAULT_CONFIG] == dict(original_sha256=sha(stock_config), sha256=sha(config))
     stock_syms = symbols(directory/'stock-demo')
     # Each V2.1 iPod page is the stock page the inventory hashed, decodes and re-encodes exactly, and its init
     # function is in V2.1's demo.
@@ -1740,7 +1741,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
     added |= {xx+f'home_card_{row}{s}.png' for row in m1ipod.HOME_ROWS for s in ('', '_down')}
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
-    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, FONT, *WEB, *CGIS} | {
+    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]}
     logo = xx+'logo.jpg'
