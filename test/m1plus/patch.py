@@ -22006,18 +22006,31 @@ def switch_image(m,row):
 # M1 Plus: V2.1's icon-less standby rows, no Wake row (V2.1 has its own; the knob's press is not Centre),
 # and no Volume Guard (the touch wheel's): Standby Limit follows Charge Limit (1.6.7 removed Low Power).
 WAKE_ROW=[] if is_m1plus else ['Wake: Single Press','Volume Guard']
+# M1 Plus: Battery History (battery.c's page) after them, as on the Q2's page, iconless as V2.1's rows.
+BH_ROW=['Battery History'] if is_m1plus else []
 assert all(switch_image(m,rows[i])=='switch_off' for i in ((0,) if is_m1plus else (0,2)))
-assert len(rows)==2+len(WAKE_ROW) and all(m.nodes[r]['style']==('list_item_style' if is_m1plus else S('s_listitem_black')) for r in rows)
-assert icons==([None,None] if is_m1plus else ['usb_chargeswitch','system_keylock','system_keylock','system_powermanager'])
-assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']
+assert len(rows)==2+len(WAKE_ROW)+len(BH_ROW) and all(m.nodes[r]['style']==('list_item_style' if is_m1plus else S('s_listitem_black')) for r in rows)
+assert icons==([None,None,None] if is_m1plus else ['usb_chargeswitch','system_keylock','system_keylock','system_powermanager'])
+assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']+BH_ROW
 assert click(0)==[(1,'Q2POD','CHARGELIMIT')] and texts()[0]==f"Charge Limit ({O['CHARGE_STOP']}%)"
-assert click(0)==[(0,'Q2POD','CHARGELIMIT')] and texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']; passed()
+assert click(0)==[(0,'Q2POD','CHARGELIMIT')] and texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']+BH_ROW; passed()
 # Standby limit (its alarm with the power poll's tests): each click steps to the next limit, then Off.
 limits=[f"Standby Limit: {O[f'STANDBY_LIMIT_{i}']} h" for i in (1,2,3)]
-standby_row=len(rows)-1
+standby_row=texts().index('Standby Limit: Off')
 for v,want in ((1,limits[0]),(2,limits[1]),(3,limits[2]),(0,'Standby Limit: Off')):
     assert click(standby_row)==[(v,'Q2POD','STANDBYLIMIT')] and texts()[standby_row]==want
 passed()
+if is_m1plus:
+    # Battery History's row opens battery.c's page, its graph and list the M1's width (UI_W, not the Q2's 375):
+    # a record of two rows (90% then 80% an hour on), read already, so nothing comes from the flash.
+    m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=CoverflowMachine)
+    BH=payload_syms['bh']
+    for off,v in ((0,0x31484251),(4,2),(8,0),(12,90),(16,3600),(20,80),(8+8*100,1)): m.word(BH+off,v)
+    assert click(texts().index('Battery History'))==[] and m.nodes[m.top]['name']=='battery_page'
+    m.page=m.top; graph=m.get(BH+8+8*100+16); lv=m.find('list_view')
+    assert graph and m.nodes[graph]['type']=='view' and m.get(graph+O['W_W'])==O['UI_W']==320
+    assert m.get(lv+O['W_W'])==O['UI_W'] and m.get(lv+O['W_Y'])==m.get(graph+O['W_Y'])+m.get(graph+O['W_H'])
+    assert [t for t in m.texts() if t and '%' in t]==['90% | +0:00','80% | +1:00']; passed()
 # Wake (docs/internals.md#wake): screen off, a lone centre press and its release never reach the UI;
 # a second press within WAKE_MS passes, press and release. Other keys, the screen on, or the
 # setting off pass untouched, except one more centre press within WAKE_MS of the waking one (#45).
@@ -22300,7 +22313,7 @@ else:
     assert [fires(O['KEY_POWER'],ms) for ms in (999,1000,1050,1999,2000,3020,3050,3999)]==[0,1,0,0,1,1,0,0]
     assert fires(O['KEY_POWER'],1000,at=0x1000) and not fires(O['KEY_POWER'],1040,at=0x1000); passed()
 m,rows,texts,*_=settings_page('power',NAMES['VIEW_POWER'],{'CHARGELIMIT':'1','LOWPOWER':'1','WAKEDOUBLE':'1'})
-assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+([] if is_m1plus else ['Wake: Double Press','Volume Guard'])+['Standby Limit: Off']; passed()
+assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+([] if is_m1plus else ['Wake: Double Press','Volume Guard'])+['Standby Limit: Off']+BH_ROW; passed()
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15)
 assert len(rows)==9 and icons==[NAMES[k] for k in ('ICON_COVERMODE','ICON_FOLDERJUMP','ICON_COVERMODE','ICON_GAPLESS','ICON_FOLDERJUMP','ICON_MEMPLAY','ICON_BALANCE','ICON_BALANCE','ICON_DSDOUTPUT')]
 assert texts()==['Year Order: Newest First','Artists: Artist','Artist Album Order: Year','Crossfade: Off','Folder Root: Card','Resume Songs: 30 min','Mono Audio','Swap L/R','MQA']

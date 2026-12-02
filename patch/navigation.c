@@ -3521,6 +3521,9 @@ int ringnav_powermanager(void *win, void *ctx) {
      * touch wheel's), and In-Vehicle Mode and Boot to stay on System (m1plus_nav_sysset.c). */
     pod_rows(win, VIEW_POWER, POD_CHARGE, 1, icons); /* Low Power left in 1.6.7 */
     pod_rows(win, VIEW_POWER, POD_STANDBY, 1, icons + 1);
+    void *view = win ? widget_lookup(win, VIEW_POWER, 1) : (void *)0;
+    if (view) /* battery.c's page, last as on the Q2's page; no icon, as V2.1's rows */
+        widget_set_text_utf8(list_row_into(view, 0, battery_history, 0), "Battery History");
 #else
     pod_rows(win, "scroll_view_powermanager", POD_STANDBY, 1,
              icons + 1); /* beside stock's Standby */
