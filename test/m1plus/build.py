@@ -1465,6 +1465,33 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         if t['name'].startswith('Classic'): continue  # Classic isn't the M1's (its Cover Flow step is the Q2's follow)
         assert [t[f'motion.{k}.{a}'] for k in ('step', 'step_fast', 'coverflow_step', 'coverflow_step_fast')
                 for a in ('ms', 'easing')] == [200, 8, 120, 8] * 2, t['name']
+    # 1.5.0's Tidal lists past 50 (tidal.c tidal_pages): the playlist, album and favourite-tracks threads (hooked) each
+    # fetch one page at stTidalTracks' limit (+4) and offset (+8), the favourites' offset their argument, to
+    # "/tmp/tidal_%u" by pthread_self; the parser pushes each row on the deque at +12 (parseTidalColTracksJson is a
+    # branch to the playlist's). The playlist and album pages set tidaldetail_thread_run to 1, start the thread and
+    # parse once it is 2 (0x4bf26c), the threads' done store (TIDAL_PAGE_DONE, nopped). My Collection keeps its
+    # favourites thread's id (0xa0418c) and parses once pthread_kill(id, 0) says ESRCH (0x4c9774): the thread has no
+    # done store, so the hook's last page is the thread's end.
+    flag = stock_syms['tidaldetail_thread_run']
+    for thread, store, page, slot in ((0x516b9c, 0x516d40, 0x4bde18, 0x4bde24), (0x5178cc, 0x517a3c, 0x4be1dc, 0x4be1e8)):
+        assert words(store - 12, 4) == (0x24030002, 0x8fbc0020, 0x8f82b220, 0xa0430000) and got(store - 4) == flag
+        assert demo[fileoff(stock, store):fileoff(stock, store) + 4] == bytes(4)
+        assert words(page - 0x20, 1) == (0x8f82b220,) and words(page - 0x14, 1) == (0x24110001,) and words(page, 1) == (0xa0510000,) and got(page - 0x20) == flag
+        assert got(slot) == thread and pic_gp(stock, thread) == M1PLUS_GP
+    for at, n in ((0x516c90, 0x516ca8), (0x51798c, 0x5179a4)):
+        assert got(at) == stock_syms['stTidalTracks'] and words(at + 12, 1) == (0x8c430004,) and words(n, 1) == (0x8c420008,)
+    for at in (0x516cd4, 0x5179d0, 0x51b3c8):
+        assert got(at) == stock_syms['pthread_self@GLIBC_2.0']
+    assert words(0x4bf268, 3) == (0x8f96b220, 0x82c20000, 0x1443005c) and got(0x4bf268) == flag and words(0x4bf244, 1) == (0x24030002,)
+    favs = stock_syms['tidalColTracksThd']
+    assert favs == 0x51b2d4 and not [w for w in words(favs, 0x170 // 4) if w >> 26 in (0x28, 0x29, 0x2b) and w >> 21 & 31 != 29]  # stack stores only
+    assert got(0x4c821c) == favs and words(0x4c8224, 1) == (0x8c470008,) and got(0x4c8218) == stock_syms['stTidalTracks']
+    assert got(0x4c81ac) == stock_syms['pthread_create@GLIBC_2.2'] and words(0x4c81e0, 1) == (0xac43418c,) and got(0x4c81dc) == 0xa00000
+    assert words(0x4c9768, 1) == (0x8e44418c,) and got(0x4c9774) == stock_syms['pthread_kill@GLIBC_2.0']
+    assert words(0x4c9780, 2) == (0x24030003, 0x14430031) and words(0x4c90ec, 1) == (0x8c46418c,)
+    assert words(0x51bf80, 1)[0] == branch(0x10000000, 0x51bf80, stock_syms['parseTidalPlaylistDetailJson'])
+    assert got(0x51bf54) == stock_syms['_deque_push_back'] and words(0x51bf5c, 1) == (0x8c44000c,)
+    assert {'ringnav_tidal_playlist', 'ringnav_tidal_album', 'ringnav_tidal_favs'} <= set(ps)
     # ABOUT_MAC_LABEL (1.8.9's about_mac): About's visit (0x4a12c0) gives the label strcmp names "scrlabel3" (the
     # name's addiu in the jalr's slot) getFormatString's "about_wifimac" title, and wifi_mac after it; its row's click
     # (m1plus_nav_about.c about_mac) is in the payload.

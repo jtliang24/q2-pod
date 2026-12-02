@@ -390,6 +390,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # the page when it stays unbuilt under the login (no saved login), as HiFi Music's page replaces itself
         # with its login (0x487eec). Back from the login then unwinds to the page that opened Tidal.
         'TIDAL_LOGIN': ((0x4b9e94, 0x8f99a704, None), (0x4b9e98, 0x04115fb9, 'm1_tidal_login')),
+        # Tidal's playlist and album threads' done store, tidaldetail_thread_run = 2 (sb $3,0($2) -> nop): their hooks
+        # (tidal.c tidal_pages) run them once per page and set the flag after the last. V2.1's favourite-tracks thread
+        # (0x51b2d4) has no done store: My Collection's poll (0x4c973c) parses once the thread has ended.
+        'TIDAL_PAGE_DONE': ((0x516d40, 0xa0430000, 0), (0x517a3c, 0xa0430000, 0)),
         # The Tidal and HiFi Music login pages' back buttons (0x4c703c, 0x49aa54; HiFi's dialog_quit first, which
         # returns at once on a window) call navigator_back_to_home: they call navigator_back (GOT -0x5528)
         # instead. Tidal's is a bal with its $t9, HiFi's a jalr; login success and logout keep their Home.
@@ -577,19 +581,12 @@ M1PLUS_PORTS = {
                             "the player's command-driven waits are ported (PLAYER_PROFILE's pause_wait, cmd_done, idle_wait)"),
     'STREAM_POLL_CALLS': ('native', "V2.1 creates a Tidal URL worker per request (get_tidal_trackurl, 0x512ed0); "
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
-    'TIDAL_PAGE_DONE': ('unported', 'Tidal lists past 50 (1.5.0): goes with the Tidal list threads'),
     'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51c288); goes with Tidal "
                      'Downloads (REC_TIDAL_ID)'),
     'folder_click': ('unported', "videos played from Folder view (1.5.0), where the Q2's Videos row now opens; "
                      "V2.1's folder row click is not yet found. The M1's Videos row keeps 1.4.5's list "
                      '(m1plus_books_video.c videos_open)'),
     'get_tidal_trackurl': ('native', "V2.1 launches an on-demand URL worker instead of waking a polling worker"),
-    'tidalPlaylistDetailThd': ('unported', "Tidal playlists past 50 (1.5.0); V2.1's is 0x516b9c, but V2.1 has no "
-                               'tidal_albuminfo_thread_run, its done flag not yet found'),
-    'tidalAlbumDetailThd': ('unported', "Tidal albums past 50 (1.5.0); V2.1's is 0x5178cc, its done flag not yet "
-                            'found'),
-    'tidalColTracksThd': ('unported', "Tidal favourite tracks past 50 (1.5.0); V2.1's is 0x51b2d4, but V2.1 has no "
-                          'tidal_collection_thread_run, its done flag not yet found'),
     # 1.7.3
     'COVERINFO_CALL': ('unported', "1.7.3: a card app's cover by URL (addon.c art); the M1's ADDON_CAPS offers no art"),
     'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
@@ -696,6 +693,9 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_lightness': 'lightness',
     # Songs' sort (navigation.c songs_sorted, 1.6.3): V2.1's getAllMusic takes no argument and reads it itself
     'g_sort_flag': 'sort_flag',
+    # Tidal's playlist and album pages wait for 2 in it (tidal.c ringnav_tidal_playlist, ringnav_tidal_album). V2.1 has
+    # no tidal_collection_thread_run: its My Collection waits for the thread's end, so the payload's flag is a stub.
+    'tidal_albuminfo_thread_run': 'tidaldetail_thread_run',
     # A multi-select page's select-all picture (scan_folders.c): set_selectindex's "every row is ticked"
     # (on_allchoice_onclick toggles it, set_allchoice_btn draws it). V2.1's is a word of 0 or 1, the payload's write its
     # low byte.
@@ -953,6 +953,10 @@ M1PLUS_HOOKS = {
     'playset_playset_page_init': (0x4a0c88, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d5300, 'ringnav_start_player', 'start_player'),
     'mcl_tidalStartPlayer': (0x5d5184, 'tidal_start', 'tidal'),
+    # Tidal's playlist, album and favourite-tracks threads: every page, not stock's first 50 (tidal.c tidal_pages)
+    'tidalPlaylistDetailThd': (0x516b9c, 'ringnav_tidal_playlist', 'tidalplaylist'),
+    'tidalAlbumDetailThd': (0x5178cc, 'ringnav_tidal_album', 'tidalalbum'),
+    'tidalColTracksThd': (0x51b2d4, 'ringnav_tidal_favs', 'tidalfavs'),
     'playing_page_init': (0x53d1e4, 'ringnav_playing', 'playing'),
     'bigcover_page_init': (0x529a24, 'ringnav_bigcover', 'bigcover'),
     'on_wm_keyup_fun': (0x4cd9ac, 'ringnav', 'keyup'),
