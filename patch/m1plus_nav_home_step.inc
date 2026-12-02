@@ -2,8 +2,16 @@
 #if M1PLUS
 int carousel_glide(void *w, int goal, unsigned ms, int easing) {
     void *a = P(w, SLIDE_ANIMATOR);
+    /* coverflow.c's follow is the Q2's Cover Flow touch, not built here: Classic's, the one theme
+     * that asks for it, isn't the M1's */
+    if (easing == EASE_FOLLOW) easing = SLIDE_EASING;
+    if (a && !ms) { /* ms 0 is the immediate move, also over a glide still running */
+        widget_animator_pause(a);
+        widget_animator_destroy(a);
+        a = (void *)0;
+    }
     if (!a) {
-        a = widget_animator_scroll_create(w, ms, 0, easing);
+        a = ms ? widget_animator_scroll_create(w, ms, 0, easing) : (void *)0;
         if (a && !widget_animator_on(a, EVT_ANIM_END, home_done, w)) {
             widget_animator_destroy(a);
             a = (void *)0;
@@ -63,7 +71,9 @@ static void home_step(void *w, int dir, unsigned now, int jump) {
         rearm(&st.cf_letter_timer, cf_letter_expire, LETTER_MS);
     else
         stop_timer(&st.cf_letter_timer);
-    if (!carousel_glide(w, goal, fast ? HOME_FAST_SLIDE_MS : HOME_SLIDE_MS, SLIDE_EASING)) {
+    const motion_t *glide =
+        &theme()->motion[(coverflow_slide(w) ? MOTION_COVERFLOW_STEP : MOTION_STEP) + fast];
+    if (!carousel_glide(w, goal, glide->ms, glide->easing)) {
         st.home_surface = (void *)0;
         return;
     }

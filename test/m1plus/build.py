@@ -1451,6 +1451,20 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x609794, 1) == (0x8c840024,) and m1plus_inc('TIMER_CTX') == 0x24 and words(0x6097c0, 1) == (0xac600098,)
     assert words(0x6097bc, 1)[0] == branch(0x04110000, 0x6097bc, 0x6096d4) and words(0x609734, 1)[0] == branch(0x04110000, 0x609734, hs)
     assert 'ringnav_hscroll_start' in ps and 'ringnav_hscroll_lull' in ps
+    # 1.7.0's slide motion (m1plus_nav_home_step.inc home_step): a carousel's knob step takes the theme's step or
+    # Cover Flow step row, fast within HOME_FAST_WINDOW_MS. V2.1's slide_menu_scroll_to (0x612278) creates its animator
+    # as widget_animator_scroll_create(w, 200, 0, 8) and keeps it at SLIDE_ANIMATOR (0xb8): the M1's themes' rows give
+    # that step, 120 ms fast, so a theme that states none moves as stock's does.
+    st_ = 0x612278  # unnamed in V2.1's symbols: its gp prologue
+    assert words(st_, 2) == (0x3c1c003f, 0x279c1c58) and got(st_ + 0x54) == stock_syms['widget_animator_scroll_create']
+    assert words(st_ + 0x58, 3) == (0x24070008, 0x00003025, 0x240500c8) and words(st_ + 0x7c, 1) == (0xae0400b8,)
+    assert (m1plus_inc('HOME_SLIDE_MS'), m1plus_inc('HOME_FAST_SLIDE_MS'), m1plus_inc('SLIDE_EASING')) == (200, 120, 8)
+    assert m1plus_inc('SLIDE_ANIMATOR') == 0xb8
+    from theme import builtins as theme_builtins
+    for t in theme_builtins():
+        if t['name'].startswith('Classic'): continue  # Classic isn't the M1's (its Cover Flow step is the Q2's follow)
+        assert [t[f'motion.{k}.{a}'] for k in ('step', 'step_fast', 'coverflow_step', 'coverflow_step_fast')
+                for a in ('ms', 'easing')] == [200, 8, 120, 8] * 2, t['name']
     # ABOUT_MAC_LABEL (1.8.9's about_mac): About's visit (0x4a12c0) gives the label strcmp names "scrlabel3" (the
     # name's addiu in the jalr's slot) getFormatString's "about_wifimac" title, and wifi_mac after it; its row's click
     # (m1plus_nav_about.c about_mac) is in the payload.

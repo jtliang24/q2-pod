@@ -3040,16 +3040,14 @@ def step_ticks(m,w,*ticks):
 if not is_m1plus:  # Classic is unported
     m=classic_light_new(Machine); w=m.page('home_page','slide_menu'); step_ticks(m,w,(0,200,8),(50,120,8))
     m=classic_light_new(Machine); w=m.page('photos_page','slide_menu'); step_ticks(m,w,(0,200,8),(50,120,8))
-if is_m1plus: not_ported('1.7.0 configurable slide motion')
-if not is_m1plus:
-    m=Machine(); w=m.page('home_page','slide_menu'); set_motion(m,'step',250,2); set_motion(m,'step_fast',170,4)
-    step_ticks(m,w,(0,250,2),(50,170,4)); passed()
-    # A step's ms of 0 is an immediate move: no animator, a running one gone, the index there at once.
-    m=Machine(); w=m.page('home_page','slide_menu'); set_motion(m,'step',0,0); m.calls=[]
-    assert m.call(gap=500)==11 and not m.slides and m.get(w+O['SLIDE_ANIMATOR'])==0 and m.get(w+O['SLIDE_INDEX'])==1 and m.get(w+O['SLIDE_OFFSET'])==0
-    assert 'widget_animator_scroll_create' not in [c[0] for c in m.calls]
-    set_motion(m,'step',250,8); assert m.call(gap=500)==11 and slide(m,w)[3]==250
-    set_motion(m,'step_fast',0,0); assert m.call(gap=50)==11 and m.get(w+O['SLIDE_ANIMATOR'])==0 and m.get(w+O['SLIDE_OFFSET'])==0; passed()
+m=Machine(); w=m.page('home_page','slide_menu'); set_motion(m,'step',250,2); set_motion(m,'step_fast',170,4)
+step_ticks(m,w,(0,250,2),(50,170,4)); passed()
+# A step's ms of 0 is an immediate move: no animator, a running one gone, the index there at once.
+m=Machine(); w=m.page('home_page','slide_menu'); set_motion(m,'step',0,0); m.calls=[]
+assert m.call(gap=500)==11 and not m.slides and m.get(w+O['SLIDE_ANIMATOR'])==0 and m.get(w+O['SLIDE_INDEX'])==1 and m.get(w+O['SLIDE_OFFSET'])==0
+assert 'widget_animator_scroll_create' not in [c[0] for c in m.calls]
+set_motion(m,'step',250,8); assert m.call(gap=500)==11 and slide(m,w)[3]==250
+set_motion(m,'step_fast',0,0); assert m.call(gap=50)==11 and m.get(w+O['SLIDE_ANIMATOR'])==0 and m.get(w+O['SLIDE_OFFSET'])==0; passed()
 # Reversal at either speed starts at the live position and actually travels backward,
 # even when multiple intended destinations have accumulated.
 for fast in (False,True):
