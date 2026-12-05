@@ -382,11 +382,12 @@ MENU_WALK = [('menu_library', home_row(LIBRARY), 4, 'same'),
              ('menu_settings', home_row(SETTINGS), 4, 'same'),
              ('menu_settings_back', CHEVRON, 4, 'same')]
 
-# --media: a card with two 11-minute songs, a book and two photos, and V2.1's songtable listing the
+# --media: a card with two 11-minute songs, a Books folder and two photos, and V2.1's songtable listing the
 # songs as its scan writes them (time and time_end 0: not CUE tracks). The card is on a tmpfs: on
 # ext4, a 32-bit guest's readdir under qemu-user fails on 64-bit directory offsets (EOVERFLOW), so
 # the payload would find it empty. The walk, patched only: Long Songs measures and lists both songs;
-# a tap opens the book and the photo (a hidden reader or viewer must not take it); a swipe moves to
+# the Books folder adds no Library row (1.9.0: Books is a card app); a tap opens the photo (a hidden
+# viewer must not take it); a swipe moves to
 # the next photo and back; Spotify and Internet Radio open from their rows; Coverflow's covers (each song an album
 # of its own: since 1.4.5 the ring is the albums alone) turn by swipe and open by a tap on the centre cover;
 # Shuffle Songs saves stock's Shuffle play mode.
@@ -402,7 +403,7 @@ def media_card(card):
     frames, size, head = LONG_S * rate // 1152, 144 * 128000 // rate, bytes((0xff, 0xfb, 0x90, 0x64))
     xing = head + bytes(32) + b'Xing' + struct.pack('>III', 3, frames, frames * size)
     (card/'Music/long.mp3').write_bytes(xing + bytes(size - len(xing)) + (head + bytes(size - 4)) * 50)
-    (card/'Books').mkdir()
+    (card/'Books').mkdir()  # a folder like any other since 1.9.0: no Library row
     (card/'Books/Alpha.txt').write_text('A short book.\n' * 200)
     (card/'Photos').mkdir()
     from ipod import imagemagick
@@ -426,11 +427,11 @@ def media_db(path):
 
 # The Library page's rows (patch/m1plus_nav_library.c), 64 px under the 48 px title, upstream's order with V2.1's
 # categories: Shuffle, Artists, Albums, All Songs, Genres, Era, Playlists, Ratings, Recently Added, Recently Played,
-# Most Played, Hi-Res, Long Songs (no Frequent since 1.7.3), then the card's Photos and Books, Composers, CD Ripper
-# and Update Local Music: 18 rows, six showing. A slow drag held before its release scrolls by its length (no fling),
+# Most Played, Hi-Res, Long Songs (no Frequent since 1.7.3), then the card's Photos (its Books folder no row since
+# 1.9.0), Composers, CD Ripper and Update Local Music: 17 rows, six showing. A slow drag held before its release scrolls by its length (no fling),
 # from y 420 (a touch lower is V2.1's swipe up to Home): two of DRAG_PX bring Most Played to the top. Tap row centres:
 # a settling scroll must not pick the row above.
-LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 18, STATUS_H + 48, H - STATUS_H - 48, 320
+LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 17, STATUS_H + 48, H - STATUS_H - 48, 320
 def drag(x, y0, y1, steps=20):
     return [line for i in range(steps + 1) for line in (f'{x} {y0 + (y1 - y0) * i // steps} 200', 'wait 24')] + ['wait 600', f'{x} {y1} 0']
 def page_row(i, scroll=0): return tap(160, LIB_LIST_Y + 64 * i - scroll + 32)
@@ -494,10 +495,6 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('photo_swipes', swipe(240, 250, 60, 250) + ['wait 1500'] + swipe(60, 250, 240, 250), 4, ('as', 'photo')),
               ('photo_back', CHEVRON, 4, ('not', 'photo')),
               ('photos_back', CHEVRON, 4, ('as', 'lib_mid')),
-              ('books', page_row(14, MID), 4, ('not', 'lib_mid')),
-              ('book', tap(160, 110), 5, ('not', 'books')),          # the first book's row
-              ('book_back', CHEVRON, 4, ('not', 'book')),
-              ('books_back', CHEVRON, 4, ('as', 'lib_mid')),
               ('lib_closed', CHEVRON, 4, ('not', 'lib_mid', 'home')),  # Home, its Library row chosen
               # Home's Folder row: V2.1's Folder view, closed by Previous.
               ('folder', home_row(FOLDER, True), 5, ('not', 'lib_closed')),
@@ -528,13 +525,13 @@ MEDIA_WALK = LIBRARY_WALK + [
               # A fling from the art (which takes no touch) released over the Settings row clicks nothing: V2.1's
               # image kept its press after its click, and on V04Fm the release opened Settings again (home_click).
               ('art_fling', swipe(160, 100, 160, home_y(SETTINGS, True, HOME_END)), 4, ('as', 'settings_back')),
-              # Opened again, the Library glides back to its last row (Books', 15). The knob (Knob: Navigation) walks it
-              # nine rows up to Playlists (Home id 14: V2.1's playlist_page), which Previous closes, then six more to
+              # Opened again, the Library glides back to its last row (Photos', 14). The knob (Knob: Navigation) walks it
+              # eight rows up to Playlists (Home id 14: V2.1's playlist_page), which Previous closes, then six more to
               # Shuffle at its top; the press opens Shuffle, its first row chosen (the tap that opened it before chose
               # none), and that row shuffles the songs.
               ('home_top', swipe(160, 260, 160, 450), 4, ('not', 'settings_back')),
               ('lib_again', home_row(LIBRARY, True), 4, ('not', 'home_top', 'lib')),
-              ('playlists', [KNOB_UP] * 9 + [PRESS], 5, ('not', 'lib_again')),
+              ('playlists', [KNOB_UP] * 8 + [PRESS], 5, ('not', 'lib_again')),
               ('playlists_back', [PREVIOUS], 4, ('not', 'playlists')),
               ('lib_top', [KNOB_UP] * 6, 4, ('not', 'playlists_back')),
               ('shuffle_again', [PRESS], 4, ('not', 'lib_top')),
@@ -976,7 +973,7 @@ if __name__ == '__main__':
     ap.add_argument('--home-menu', action='store_true',
                     help=f'V2.1 Home cards saved ({HOME_MENU}): the iPod Home and its pages as without them')
     ap.add_argument('--media', action='store_true',
-                    help='Home in Split, a card with long songs, a book and two photos: the Library, Long Songs, Books, Photos, '
+                    help='Home in Split, a card with long songs, a Books folder and two photos: the Library, Long Songs, Photos, '
                          'Folder, Coverflow and Streaming by touch, Shuffle Songs')
     ap.add_argument('--now-playing', action='store_true', help='Now Playing and Centred in both themes: their layout, the volume band, the big cover')
     ap.add_argument('--soloify', action='store_true', help="Spotify's page on a fake Soloify in both themes: its layout, its touch, the scrub, the band, Hold Return")
@@ -1133,7 +1130,6 @@ if __name__ == '__main__':
             # TagLib rounds the MP3's frames down a second
             assert len(secs) == len(MEDIA_SONGS) and all(LONG_S - 1 <= x <= LONG_S for x in secs), (
                 f'long_songs: lengths cached as {secs}, not {LONG_S} s each')
-            assert hits['to_reader'], 'book: the tap on the book\'s row never opened the reader'
             assert hits['to_viewer'], 'photo: the tap on the tile never opened the viewer'
             assert hits['swiped'] and hits['moved'], 'photo_swipes: the swipes never moved the viewer to another photo'
             assert hits['covers_touched'], 'cover_next: no touch reached the covers'  # the M1's handler (1.8.1's touched() is the frame's still test)
