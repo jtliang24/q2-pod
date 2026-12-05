@@ -34,7 +34,7 @@ void mqa_row(void *label) {
     mqa.label = label;
     mqa_text();
 }
-int mqa_click(void *ctx, void *event) {
+int mqa_click(void *ctx, event_t *event) {
     mqa.on = !mqa_on();
     write_int_config(mqa.on, "Q2POD", "MQA");
     mqa_sync(*(volatile int *)MCL_FD);

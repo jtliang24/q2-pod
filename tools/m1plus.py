@@ -36,28 +36,28 @@ def m1_dev_tag(number):
 INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.1/update.bin', M1PLUS_BIN_SHA), M1PLUS_BIN_SHA: (None, M1PLUS_BIN_SHA)}
 # Stock routines only the M1 Plus payload calls, beside build.py's FUNCTIONS (compile_common merges them).
 M1PLUS_FUNCTIONS = {
- 'm1_home_click': ('int', 'void *, void *'),
+ 'm1_home_click': ('int', 'void *, event_t *'),
  'toolsThumbSpecCover': ('int', 'const char *, const char *, int, int'),
- 'set_hscroll_label_attribute': ('void', 'void *'),
- 'label_set_line_wrap': ('int', 'void *, int'),
+ 'set_hscroll_label_attribute': ('void', 'widget_t *'),
+ 'label_set_line_wrap': ('int', 'widget_t *, int'),
  # Home's art (ipod-ui 4.5): image_manager_unload_bitmap_by_name (patch/m1plus_nav_shims.c) is V2.1's lookup by name, which
  # copies the cached bitmap_t, then its unload of that bitmap's entries
- 'image_manager_lookup': ('int', 'void *, const char *, void *'),
- 'image_manager_unload_bitmap': ('int', 'void *, void *'),
+ 'image_manager_lookup': ('int', 'image_manager_t *, const char *, void *'),
+ 'image_manager_unload_bitmap': ('int', 'image_manager_t *, void *'),
  # its four corner radii, the width and the edges (0xffff all), as V1.32's wrapper (0x63d034) passes them
- 'canvas_stroke_rounded_rect_ex': ('int', 'void *, const void *, const void *, const void *, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned'),
+ 'canvas_stroke_rounded_rect_ex': ('int', 'canvas_t *, const void *, const void *, const void *, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned'),
  # the library scan's count at the M1's 65,000-song limit (m1plus_scan_room.c; upstream dropped its own at 1.8.1)
  'toolsGetMusicNum': ('int', 'void'),
- 'widget_add_child': ('int', 'void *, void *'),
- 'widget_remove_child': ('int', 'void *, void *'),  # out of its parent, not destroyed
- 'widget_get_window': ('void *', 'void *'),
+ 'widget_add_child': ('int', 'widget_t *, widget_t *'),
+ 'widget_remove_child': ('int', 'widget_t *, widget_t *'),  # out of its parent, not destroyed
+ 'widget_get_window': ('widget_t *', 'widget_t *'),
  # V2.1's Lock screen page: its pick of picture index (lockscreen.c lockscreen_page)
- 'saver_pick': ('int', 'void *, int'),
+ 'saver_pick': ('int', 'widget_t *, int'),
  # V2.1's Play mode page's other two calls (0x49fc88): the M1 Plus's config_playmode (patch/peq.h)
  'notifyPlayMode': ('int', 'void'),
  'dmrSendPlayMode': ('int', 'int'),
- 'volume_refresh': ('void', 'void *'),  # the volume dialog shows the output's level
- 'text_edit_set_select': ('int', 'void *, unsigned, unsigned'),  # the M1 Plus's edit_set_select (patch/m1plus_peq.h)
+ 'volume_refresh': ('void', 'widget_t *'),  # the volume dialog shows the output's level
+ 'text_edit_set_select': ('int', 'widget_t *, unsigned, unsigned'),  # the M1 Plus's edit_set_select (patch/m1plus_peq.h)
  'navigator_replace': ('int', 'const char *'),  # Tidal's login in its main page's place (m1_tidal_login)
  # Delete Playlist's ticked rows (m1plus_nav_playlist_delete.inc): pvec_selectrecord, a libcstl vector of int
  # (1 ticked), as V2.1's own select_recordempty (1 when none is) and batch_delete_file walk it

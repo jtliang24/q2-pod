@@ -11,7 +11,7 @@
  * songs on the device), so both are put back as the page closes, as qm_restore puts classinfo back. */
 static unsigned goto_class __attribute__((section(".scratch")));
 static void *goto_list __attribute__((section(".scratch")));
-static int goto_restore(void *page, void *event) {
+static int goto_restore(void *page, event_t *event) {
     void *list = P(p_deque_showlist, 0);
     I(g_class_type, 0) = (int)goto_class;
     if (goto_list && list) {

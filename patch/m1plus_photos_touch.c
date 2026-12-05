@@ -2,7 +2,7 @@
 #if M1PLUS
 /* The viewer's touch (navigation.c slide_swipe): a swipe moves a photo per screen width, as the
  * paint draws them, and a tap shows or hides the caption. The back button's press is its own. */
-static int swiped(void *ctx, void *e) {
+static int swiped(void *ctx, event_t *e) {
     (void)ctx;
     if (ph.screen != VIEWER || !ph.slide) return 0;
     int xy[2] = { I(e, EVENT_X), I(e, EVENT_Y) };

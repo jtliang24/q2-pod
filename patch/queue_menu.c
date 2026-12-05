@@ -224,7 +224,7 @@ static int qm_restore(void *page, event_t *event) {
  * over reloads as it comes back (0x5266d4): its head is laid out again with the placeholder art, and its
  * cover timer (0x5261d8) sets the album's only when the cover thread raises ALBUM_COVER_DONE, long done.
  * Raised once more, the timer's next tick sets it again (0x525b00), from the same task and file. */
-static int qm_cover_again(void *page, void *event) {
+static int qm_cover_again(void *page, event_t *event) {
     (void)page, (void)event;
     *(volatile unsigned char *)ALBUM_COVER_DONE = 1;
     return 7; /* RET_REMOVE: once */

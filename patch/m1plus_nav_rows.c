@@ -26,7 +26,7 @@ static void settings_row_border(void *row) {
  * high, the list's item height), a 40 px icon at 12,10, a 21 px srlabel_leftwhite21_style label at
  * 60,20 (no icon: at 12), and, opening a page, right_arrow at 295. The click is the row's. Returns
  * the label. */
-void *list_row_core(void *view, const char *icon, int (*click)(void *, void *), void *ctx,
+widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, event_t *), void *ctx,
                            int w, int into) {
     (void)w;
     void *item = list_item_create(view, 0, 0, 0, 0);
@@ -48,7 +48,7 @@ void *list_row_core(void *view, const char *icon, int (*click)(void *, void *), 
  * at x 251, centred in the row), the label narrowed clear of it and left at its height. A
  * list_row_core row is 0x0 until its list lays it out at the list's 64 px; a page_list row has its
  * own height. */
-void list_toggle(void *label, const char *title, int on) {
+void list_toggle(widget_t *label, const char *title, int on) {
     if (!label) return; /* a theme option whose row this page doesn't show (m1plus_nav_display.c) */
     void *item = P(label, W_PARENT);
     void *image = widget_lookup(item, "_setting_switch", 0);

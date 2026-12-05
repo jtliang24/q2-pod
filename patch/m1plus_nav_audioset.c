@@ -4,7 +4,7 @@
  * library_open, not ported: docs/m1plus-unported.md); reorder takes the Q2's row ids, so V2.1's list keeps its
  * order. */
 void mqa_row(void *label);                /* m1plus_mqa.c: upstream dropped MQA at 1.8.1 */
-int mqa_click(void *ctx, void *event);
+int mqa_click(void *ctx, event_t *event);
 static void audioset_rows(void *win) {
     static const char *const icons[] = { ICON_COVERMODE, ICON_FOLDERJUMP };
     pod_rows(win, VIEW_PLAYSET, POD_YEAR_OLD, 2, icons);
@@ -31,7 +31,7 @@ static const void *const m1_unported_library_order __attribute__((unused)) = lib
  * (0x4a0c50), which destroys every row first. This adds ours again after it. AWTK runs a widget's
  * handlers newest first (emitter_on_with_tag puts each at the head, 0x6f4668), so it is bound
  * before stock's init binds its own. */
-static int audioset_again(void *win, void *event) {
+static int audioset_again(void *win, event_t *event) {
     (void)event;
     audioset_rows(win);
     return 0;

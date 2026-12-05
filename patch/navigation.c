@@ -4227,7 +4227,7 @@ static void paint_battery(widget_t *w, canvas_t *canvas) {
  * window has no "88%" label, only its icon (screens_battery, _charge or _lowbattery) with the level bar inside, both
  * set again as the level changes. The icon hides; the bar, its fill clear and as wide as the status bar's Percent,
  * ends where the icon did and carries the percentage as Percent paints it, green while charging, red when low. */
-static int lock_level_gone(void *ctx, void *event) {
+static int lock_level_gone(void *ctx, event_t *event) {
     (void)ctx;
     (void)event;
     st.lock_icon = st.lock_level = (void *)0;
@@ -4265,7 +4265,7 @@ static int lock_images(const void *info) {
     }
     return 0; /* one shot */
 }
-static int lock_gone(void *ctx, void *event) {
+static int lock_gone(void *ctx, event_t *event) {
     (void)event;
     if (st.lock_win == ctx) {
         st.lock_win = (void *)0;
@@ -4663,7 +4663,7 @@ int stream_ipod(widget_t *art, widget_t *const text[4], widget_t *elapsed, widge
 #if M1PLUS
 /* A tap on the art opens the big cover, as the Q2's stock tap does: V2.1 opens it only from Enlarged Art's countdown,
  * and binds its art no click. */
-static int np_art_click(void *ctx, void *event) {
+static int np_art_click(void *ctx, event_t *event) {
     (void)ctx, (void)event;
     *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
     navigator_to("bigcover_page");

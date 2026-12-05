@@ -722,7 +722,7 @@ widget_t *label(widget_t *parent, int x, int y, int w, int h, const char *style,
 
 #if M1PLUS
 /* The page's own back (ipod-ui 4.6): a Return's, a scrub seeking first. */
-static int np_back(void *ctx, void *event) {
+static int np_back(void *ctx, event_t *event) {
     if (SCRUBBING())
         scrub_commit();
     else
@@ -732,7 +732,7 @@ static int np_back(void *ctx, void *event) {
 /* The transport row's Previous, Play and Next, as the keys' commands (spot_media). They are the
  * session's even with local playing, which stops first: the next poll would otherwise hand the keys
  * straight back to it (sp.local). */
-static int np_transport(void *ctx, void *event) {
+static int np_transport(void *ctx, event_t *event) {
     if (spot_claim()) spot_take();
     spot_media((unsigned)(long)ctx);
     return 0;
@@ -740,7 +740,7 @@ static int np_transport(void *ctx, void *event) {
 /* The bar's touch: a slider nothing draws (opacity 0), which grabs the drag itself, its value a
  * thousandth of the track: a drag previews as a scrub does, and its release seeks. */
 #define SEEK_MAX 1000
-static int np_seek(void *ctx, void *event) {
+static int np_seek(void *ctx, event_t *event) {
     int at = widget_get_prop_int(ui.seek, "value", 0);
     if (!sp.duration) return 0;
     np_scrub_drag(&spot_ops, (int)(((sp.duration >> 4) * (unsigned)at / SEEK_MAX) << 4) / 1000,
@@ -762,7 +762,7 @@ static void *np_button(void *parent, int x, int y, int w, int h, const char *sty
     return b;
 }
 static void np_level(int menu); /* the browser's */
-static int np_queue(void *ctx, void *event) {
+static int np_queue(void *ctx, event_t *event) {
     np_level((int)(long)ctx);
     return 0;
 }

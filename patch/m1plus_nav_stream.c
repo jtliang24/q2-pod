@@ -134,7 +134,7 @@ static int svc_toggle(int i) {
  * Services ends librespot and its restart loop, a radio station, the card apps (addon.c) and a
  * stock stream (Tidal's) queue, so the keys and the output are local music's again; local music
  * already stopped is left as it is. */
-static int sc_click(void *ctx, void *event) {
+static int sc_click(void *ctx, event_t *event) {
     int i = (int)(long)ctx, x = svc_soloify ? 2 : 0; /* x: Soloify's two rows after Erase */
     st.sc_armed = i == 2 && !st.sc_armed && !shelf_erase(0); /* erasing: says to wait */
     if (i == 2 && !st.sc_armed) shelf_erase(1);
@@ -163,7 +163,7 @@ static int sc_click(void *ctx, void *event) {
     return 0;
 }
 
-int stream_config(void *ctx, void *event) {
+int stream_config(void *ctx, event_t *event) {
     if (st.sc_page || !(st.sc_page = page_open("streamconf_page", page_closed, page_keyup)))
         return 0;
     int n = 3 + st.svc_n, x = svc_soloify ? 2 : 0;

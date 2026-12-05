@@ -6,7 +6,7 @@
  * its own write with its result ignored, and always says msg_delplaylistsuccess. Here every ticked playlist goes
  * in one BEGIN IMMEDIATE transaction, each header checked by changes(), and success is said only after the commit;
  * a failure rolls back, keeps every playlist and says so. Stock's empty-selection message and confirm stay. */
-int ringnav_playlist_delete(void *ctx, void *event) {
+int ringnav_playlist_delete(void *ctx, event_t *event) {
     void *list = P(p_deque_playlist, 0), *chosen = P(p_vector_select_record, 0), *db = 0;
     struct {
         int kind, ms;

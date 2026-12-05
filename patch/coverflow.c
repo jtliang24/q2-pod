@@ -5333,23 +5333,23 @@ int coverflow_home_back(widget_t *top) {
 int coverflow_home_sets(void *top) {
     return home.sets && top == home.win && widget_get_visible(home.sets);
 }
-extern int library_page_open(void *, void *), streaming_open(void *, void *),
+extern int library_page_open(void *, event_t *), streaming_open(void *, event_t *),
     compact_now_playing(void);
 extern void slide_step(void *s, int k, int bounded);
 /* Home's destinations V2.1 has no binding for (its init binds no row: the payload binds each,
  * coverflow_home): Now Playing as V2.1's playing strip opened it (on_backtoplayer_onclick's
  * context), and the pages its Home cards open (the card click, 0x533b80: Folder, Playback and
  * System settings). */
-static int home_playing(void *ctx, void *event) {
+static int home_playing(void *ctx, event_t *event) {
     compact_now_playing();
     return 0;
 }
-static int home_page(void *ctx, void *event) {
+static int home_page(void *ctx, event_t *event) {
     navigator_to((const char *)ctx);
     return 0;
 }
 /* The carousel's arrows: a card back or on (ctx), as a tap on a side cover. */
-static int home_arrow(void *ctx, void *event) {
+static int home_arrow(void *ctx, event_t *event) {
     if (home.carousel[0]) slide_step(home.carousel[0], ctx ? 1 : -1, 0);
     return 0;
 }
@@ -5360,7 +5360,7 @@ static const char *const home_names[] = { "img_playing", "img_localmusic", "img_
  * destination and its context. */
 enum { HOME_PLAYSET = 7, HOME_SYSSET, HOME_LEFT, HOME_RIGHT, HOME_CLICKS };
 static const struct {
-    int (*click)(void *, void *);
+    int (*click)(void *, event_t *);
     const void *ctx;
 } home_clicks[HOME_CLICKS] = { { home_playing, 0 },
                                { library_page_open, 0 },
@@ -5378,7 +5378,7 @@ extern int stock_dispatch_trampoline(void *target, void *event);
  * it only on an abort (0x6545d8), not on the release that clicks: a later release over the image,
  * from a touch pressed where nothing grabs it (a fling from the art), clicked it again. A Home
  * click ends its image's press with that abort, then goes on. */
-static int home_click(void *ctx, void *event) {
+static int home_click(void *ctx, event_t *event) {
     void *image = event ? P(event, EVENT_TARGET) : (void *)0;
     char abort[0x30];
     if (image)

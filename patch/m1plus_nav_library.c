@@ -1,9 +1,9 @@
 /* M1 Plus: the Library and Streaming entry pages, Home's Library and Streaming rows. patch/home.c includes this beside
  * Home's Library and Streaming (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-static int airplay_open(void *ctx, void *event);
+static int airplay_open(void *ctx, event_t *event);
 /* The close of the pages below (page_open): navigation.c's page_closed is its own file's. */
-static int m1_home_closed(void *ctx, void *event) {
+static int m1_home_closed(void *ctx, event_t *event) {
     if (ctx == st.lib_page) st.lib_page = 0;
     if (ctx == st.stream_page) st.stream_page = 0;
     return 0;
@@ -13,7 +13,7 @@ static int m1_home_closed(void *ctx, void *event) {
  * maintenance, and Streaming, V2.1's native services with the payload's. */
 extern void videos_open(const char *root); /* m1plus_books_video.c */
 /* The Videos row lists the videos, as on 1.4.5 (videos_open); the Q2's opens Folder view. */
-static int videos_click(void *ctx, void *event) {
+static int videos_click(void *ctx, event_t *event) {
     char root[sizeof st.media_root];
     if (media_find(VIDEOS, root)) videos_open(root);
     return 0;
@@ -43,7 +43,7 @@ int m1_tidal_login(const char *name) {
     return theTidal[TIDAL_SAVED_LOGIN] ? navigator_to(name) : navigator_replace(name);
 }
 
-int streaming_open(void *ctx, void *event) {
+int streaming_open(void *ctx, event_t *event) {
     if (st.stream_page || !(st.stream_page = page_open("streaming_page", m1_home_closed, page_keyup))) return 0;
     int apps = addon_scan(), soloify = soloify_installed();
     st.svc_n = apps + soloify;
@@ -71,7 +71,7 @@ int streaming_open(void *ctx, void *event) {
     return 0;
 }
 
-int library_page_open(void *ctx, void *event) {
+int library_page_open(void *ctx, event_t *event) {
     (void)ctx;
     (void)event;
     if (st.lib_page || !(st.lib_page = page_open("library_page", m1_home_closed, page_keyup))) return 0;

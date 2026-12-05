@@ -53,7 +53,7 @@ static int lp_fire(const void *unused) {
     st.lp_swallow = 1;
     unsigned abort_event[12];
     pointer_event_init(abort_event, EVT_POINTER_ABORT, top, st.lp_x, st.lp_y);
-    widget_dispatch_event_to_target_recursive(top, abort_event);
+    widget_dispatch_event_to_target_recursive(top, (event_t *)abort_event);
     return 0; /* RET_REMOVE */
 }
 

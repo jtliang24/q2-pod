@@ -1,7 +1,7 @@
 /* M1 Plus: the Lock screen page's picture grid in V2.1's page. patch/lockscreen.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* A picture past V2.1's six (ctx its index): V2.1's own pick, as its first six's clicks run it. */
-static int saver_more(void *ctx, void *event) {
+static int saver_more(void *ctx, event_t *event) {
     void *img = event ? P(event, EVENT_TARGET) : (void *)0;
     if (img) saver_pick(widget_get_window(img), (int)(long)ctx);
     return 0;

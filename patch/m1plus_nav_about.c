@@ -12,7 +12,7 @@ static void about_row(void *label, const char *key, const char *value) {
 }
 /* Wi-Fi MAC: its 17 characters run close to the row's end, so a tap or Centre on its row toasts the
  * value whole, the label's text after the title's ':', as the Q2's about_mac does. */
-static int about_mac(void *label, void *event) {
+static int about_mac(void *label, event_t *event) {
     char text[0x200];
     const char *mac = text;
     widget_get_text_utf8(label, text, sizeof text);
@@ -23,7 +23,7 @@ static int about_mac(void *label, void *event) {
 /* The rows but Wi-Fi MAC's: a click that does nothing, so every row is one of ringnav's targets
  * (its clickable rows) and the knob's highlight walks them all in order, as on the Q2, whose stock
  * rows all click. */
-static int about_none(void *row, void *event) { return 0; }
+static int about_none(void *row, event_t *event) { return 0; }
 int ringnav_about(void *win, void *ctx) {
     int result = stock_about_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_ABOUT, 1) : (void *)0;
