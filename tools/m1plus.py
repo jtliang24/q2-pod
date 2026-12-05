@@ -628,6 +628,10 @@ M1PLUS_PORTS = {
     'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
                            'volume_dialog_on_keyup, its knob is the volume'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
+    # 1.9.0
+    'systemset_netservice_page_init': ('unported', "1.9.0's 0d7f06c8: card apps whose q2app says row=network (a VPN) "
+                                                   "after stock's rows in System settings, Network (netservice.c); "
+                                                   'a new feature, not ported in a merge step'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
