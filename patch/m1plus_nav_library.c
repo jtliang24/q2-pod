@@ -60,8 +60,8 @@ int streaming_open(void *ctx, event_t *event) {
         m1_svc_row(library_row(view, "row_spotify", spot_open, (void *)1, "Soloify", 1), 1, hide);
     for (int k = 0; k < apps; ++k) { /* the card apps on the card (addon.c), as Streaming lists them */
         /* each with its own icon (addon_icon): its 40 px icon-40.png 1:1, else its icon.png scaled down to the
-         * row's 40 px, else stream_app */
-        void *row = library_row(view, addon_icon(k), addon_open, (void *)(long)k, addon_name(k), 1);
+         * row's 40 px, else stream_app; the row holds its app's slot (addon_slot), as home.c ringnav_stream's */
+        void *row = library_row(view, addon_icon(k), addon_open, (void *)(long)addon_slot(k), addon_name(k), 1);
         image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
         m1_svc_row(row, k + 1 + soloify, hide);
     }
