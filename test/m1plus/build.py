@@ -1730,7 +1730,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # rootfs: the same files as V2.1 but for the ones build.py replaces, adds and removes.
     xx = 'release/assets/default/raw/images/xx/'
     added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks', 'photos',
-                                                                    'books', 'videos', 'longsongs', 'era')} | {
+                                                                    'longsongs', 'era')} | {
              xx+f'stream_{n}.png' for n in ('spotify', 'radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT} | ({REMOTE} if manifest['dev'] else set())
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px

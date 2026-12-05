@@ -584,9 +584,8 @@ M1PLUS_PORTS = {
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
     'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51c288); goes with Tidal "
                      'Downloads (REC_TIDAL_ID)'),
-    'folder_click': ('unported', "videos played from Folder view (1.5.0), where the Q2's Videos row now opens; "
-                     "V2.1's folder row click is not yet found. The M1's Videos row keeps 1.4.5's list "
-                     '(m1plus_books_video.c videos_open)'),
+    'folder_click': ('unported', "Folder view's row click, a folder entered pushing its list in (1.9.0 dropped its "
+                     "videos); V2.1's folder row click is not yet found"),
     'get_tidal_trackurl': ('native', "V2.1 launches an on-demand URL worker instead of waking a polling worker"),
     # 1.7.3
     'COVERINFO_CALL': ('unported', "1.7.3: a card app's cover by URL (addon.c art); the M1's ADDON_CAPS offers no art"),
@@ -1971,10 +1970,10 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     xx = 'release/assets/default/raw/images/xx/'
     mapping = dict(
         shuffle='pset_playmode.png', scrobble='drop_wifi.png', podcasts='dlna.png',
-        audiobooks='playset_foldercover.png', photos='pset_covermode.png', books='system_language.png',
-        videos='sset_display.png', longsongs='system_time.png', era='genre.png')
+        audiobooks='playset_foldercover.png', photos='pset_covermode.png',
+        longsongs='system_time.png', era='genre.png')
     icons = {n: ('system_language.png', (ROOT/'assets/icons'/n).read_bytes()) for n in ICONS}
-    drawn = ('podcasts', 'audiobooks', 'books', 'videos')
+    drawn = ('podcasts', 'audiobooks')
     icons.update({f'local_{n}.png': (like, (ROOT/'assets/icons'/f'local_{n}.png').read_bytes() if n in drawn
                                      else cat(xx+like)) for n, like in mapping.items()})
     for n in ('spotify', 'radio'):  # Streaming's Spotify and Internet Radio rows

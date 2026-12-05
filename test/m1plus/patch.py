@@ -16045,7 +16045,7 @@ def m1_entry_pages():
     def library(**config):
         m=ShuffleMachine(); m.top=m.node('window','home_page'); m.stack=[m.top]; m.config.update(config)
         return m
-    m=library(); m.card=[('Podcasts',4),('Photos',4),('Videos',4)]
+    m=library(); m.card=[('Podcasts',4),('Photos',4),('Videos',4)]  # Videos is no media row (1.9.0)
     assert m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)==0; page=m.top
     assert m.nodes[page]['name']=='library_page' and m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==page
     m.page=page; view=m.find('scroll_view'); rows=m.nodes[view]['children']
@@ -16054,7 +16054,7 @@ def m1_entry_pages():
     labels=[m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]
     base=['Shuffle','Artists','Albums','All Songs','Genres','Era','Playlists','Ratings',
           'Recently Added','Recently Played','Most Played','Hi-Res','Long Songs']  # no Frequent: Most Played is its list (1.7.3)
-    assert labels==base+['Podcasts','Photos','Videos','Apps','App Store','Composers','CD Ripper','Update Local Music'],labels
+    assert labels==base+['Podcasts','Photos','Apps','App Store','Composers','CD Ripper','Update Local Music'],labels
     # 1.8.9's regrouping: Apps (its page, addon_apps), hidden with no card app for it, and App Store, from System settings
     apps,store=rows[labels.index('Apps')],rows[labels.index('App Store')]
     assert m.nodes[apps]['name']=='library_apps' and not m.nodes[apps].get('visible',1) and m.nodes[store].get('visible',1)
@@ -16081,10 +16081,10 @@ def m1_entry_pages():
         assert m.handler(r,O['EVT_CLICK'])==(syms['m1_home_click'],r) and m.nodes[r]['name']==i
     assert [m.text(m.get(0x97c940+4*i)) for i in (1,0)]==['tidal','hifimusic']
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==stream
-    m=library(TOKEN='tok'); m.card=[('Audiobooks',4),('Books',4)]
+    m=library(TOKEN='tok'); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     m.page=m.top; rows=m.nodes[m.find('scroll_view')]['children']
-    assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]==base+['Audiobooks','Books','Apps','App Store','Composers','Upload Scrobbles','CD Ripper','Update Local Music']; passed()
+    assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]==base+['Audiobooks','Apps','App Store','Composers','Upload Scrobbles','CD Ripper','Update Local Music']; passed()
     m=library(HIDEAPPS='1',HIDESTORE='1')  # Appearance's Hide Apps and Hide App Store
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     m.page=m.top; rows=m.nodes[m.find('scroll_view')]['children']

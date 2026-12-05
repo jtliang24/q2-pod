@@ -134,7 +134,7 @@ static int bar_play_key(const void *unused) {
 }
 static int bar_play_hit(int x, int y) {
     void *wm = window_manager(), *top = window_manager_get_top_window(wm);
-    if (y >= STATUS_H || !st.bar_state || !widget_get_visible(st.bar_state) || !usable() || !top || video_on() ||
+    if (y >= STATUS_H || !st.bar_state || !widget_get_visible(st.bar_state) || !usable() || !top ||
         window_manager_is_animating(wm) || tk_strcmp(widget_get_type(top), "window") ||
         widget_get_prop_bool(top, "fullscreen", 0))
         return 0;

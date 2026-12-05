@@ -2,7 +2,6 @@
  * navigation.h includes this after its headers; the V2.1 stand-ins and the M1's globals are m1plus_nav_shims.c's. */
 #if M1PLUS
 extern int coverflow_centre(int x, int y); /* coverflow.c */
-extern void video_touch(void *e);          /* books.c */
 extern int coverflow_home_sets(void *top); /* coverflow.c: Home shows its Settings list */
 /* Upstream 1.5.5's scheduling wrapper has no V2.1 call site yet (MAINSCHEDULING_CALL).
  * It remains inert until that port; V2.1 still runs its native scheduler. */

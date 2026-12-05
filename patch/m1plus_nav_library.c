@@ -11,13 +11,6 @@ static int m1_home_closed(void *ctx, event_t *event) {
 /* V2.1 has neither page: its Home grid held the library's categories and its services as cards. The iPod Home
  * (docs/m1plus-ipod-ui.md 4.5) opens the Library, upstream's rows in its order with V2.1's own categories and
  * maintenance, and Streaming, V2.1's native services with the payload's. */
-extern void videos_open(const char *root); /* m1plus_books_video.c */
-/* The Videos row lists the videos, as on 1.4.5 (videos_open); the Q2's opens Folder view. */
-static int videos_click(void *ctx, event_t *event) {
-    char root[sizeof st.media_root];
-    if (media_find(VIDEOS, root)) videos_open(root);
-    return 0;
-}
 /* Tag a service row so Configuration updates the page beneath it immediately. */
 static void m1_svc_row(void *row, int i, char *hide) {
     prop(row, SVC_PROP, i + 1);
@@ -75,13 +68,12 @@ int library_page_open(void *ctx, event_t *event) {
     (void)ctx;
     (void)event;
     if (st.lib_page || !(st.lib_page = page_open("library_page", m1_home_closed, page_keyup))) return 0;
-    static const char *const icons[] = { "local_podcasts", "local_audiobooks", "local_photos",
-                                         "local_books", "local_videos" };
+    static const char *const icons[] = { "local_podcasts", "local_audiobooks", "local_photos" };
     char path[sizeof st.media_root];
     /* Apps shows while it lists an app (addon_apps_sync, as the page comes back on top or an App Store job ends) */
-    int media[VIDEOS], scrobbles = scrobble_ready(), apps = !pod_value(POD_HIDE_APPS), store = !pod_value(POD_HIDE_STORE),
+    int media[PHOTOS], scrobbles = scrobble_ready(), apps = !pod_value(POD_HIDE_APPS), store = !pod_value(POD_HIDE_STORE),
         libs = apps ? addon_libs() : 0, n = 16 + scrobbles + (libs > 0) + store;
-    for (int k = 0; k < VIDEOS; k++) n += media[k] = media_find(k + 1, path);
+    for (int k = 0; k < PHOTOS; k++) n += media[k] = media_find(k + 1, path);
     void *view = page_list(st.lib_page, st.lib_page, 0, "Library", n, LIB_PITCH);
     library_row(view, "local_shuffle", shuffle_menu, 0, "Shuffle", 1);
     m1_native_row(view, "songer", "6", "Artists");
@@ -97,9 +89,8 @@ int library_page_open(void *ctx, event_t *event) {
     /* no Frequent (V2.1's "many", 11): Most Played is its list, from every listen (upstream 1.7.3, home.c) */
     m1_native_row(view, "hr", "9", "Hi-Res");
     library_row(view, "local_longsongs", long_songs, 0, "Long Songs", 1);
-    for (int k = 0; k < VIDEOS; k++)
-        if (media[k])
-            library_row(view, icons[k], k + 1 == VIDEOS ? videos_click : media_click, (void *)(long)(k + 1), MEDIA[k], 1);
+    for (int k = 0; k < PHOTOS; k++)
+        if (media[k]) library_row(view, icons[k], media_click, (void *)(long)(k + 1), MEDIA[k], 1);
     /* after the card's other media, as upstream's Library has them (1.8.9, home.c ringnav_localmusic): Apps, the card
      * apps whose q2app says row=library on a page of their own (addon.c addon_apps), in local_apps (the card app's
      * disc, at 40 px); no Games (games.c is the Q2's); App Store, from System settings, in local_store (V2.1's Update
