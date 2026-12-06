@@ -774,6 +774,7 @@ static inline int arc_out(int r, int y) {
 #define TOO_LONG_PLAY "Too long to play on the M1 Plus: split it into parts"
 #define TOO_LONG_CHAPTERS "Too long to read chapters on the M1 Plus"
 #define FORCE_REFRESH 0xa05a63 /* force_refreshflag: the stock queue row click sets it after start_playqueue (0x47a0f4) */
+#define SCREENSAVER_REFRESH 0xa05a60 /* screensaver_refresh: the lock window's timer redraws its track on it; next_quick_click sets it with FORCE_REFRESH */
 /* The albums row the album page opened: its init's context >> 16, which it keeps */
 #define ALBUMINFO_ROW 0xa06680  /* albuminfo_page_init (0x526828) */
 /* albumcover_finishflag: the cover thread raises it as a task ends (set_albumcover_flag); the album page's cover

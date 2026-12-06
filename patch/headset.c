@@ -115,6 +115,12 @@ static int focus(void) {
                                                                                    : 0;
 }
 int media_focused(void) { return focus() != 0; }
+/* After a local skip: Now Playing and the lock window show the new track, as after the skip keys
+ * (FORCE_REFRESH: 0 on the Q2) */
+static void skip_shown(void) {
+    if (FORCE_REFRESH) *(volatile unsigned char *)FORCE_REFRESH = 1;
+    if (SCREENSAVER_REFRESH) *(volatile unsigned char *)SCREENSAVER_REFRESH = 1;
+}
 void media_key(unsigned key) {
     headset_manual();
     if (addon_game_audio()) { /* a card game with the sound: stock's player must not retake it;
@@ -133,9 +139,9 @@ void media_key(unsigned key) {
     else if (check_forbid_play_no_headset(0)) /* Require Output: as stock's skip keys */
         ;
     else if (key == KEY_FWD_BTN)
-        player_next_music();
+        player_next_music(), skip_shown();
     else if (key == KEY_BACK_BTN)
-        player_prev_music();
+        player_prev_music(), skip_shown();
 }
 
 /* The worker has a key or a new ear report for headset_poll: the UI loop's idle ends now

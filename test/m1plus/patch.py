@@ -24855,6 +24855,15 @@ for owner,page,want in ((2,'spotbrowse_page',[(2,O['KEY_PLAY'])]),(1,'spotify_pa
                         (3,'radionp_page',[(3,O['KEY_PLAY'])]),(2,'tidal_downloads',[(1,'pause')]),(2,'home_page',[(2,O['KEY_PLAY'])])):
     m=HeadsetMachine(owner); m.top=m.node('window',page,[])
     m.fn('media_key',O['KEY_PLAY']); assert m.actions==want,(page,m.actions); passed()
+# A headset's skip redraws Now Playing and the lock window as the device's own keys do: V2.1's next_quick_click and
+# prev_quick_click (0x4ccf00, 0x4cccb0) set force_refreshflag, which Now Playing's timer reads and clears, and
+# screensaver_refresh, the lock window's timer's, after the change; media_key's local Next and Previous set both too.
+if is_m1plus:
+    for key,does in (('KEY_FWD_BTN','local_next'),('KEY_BACK_BTN','local_prev')):
+        m=HeadsetMachine(); m.top=m.node('window','playing_page',[])
+        for g in ('force_refreshflag','screensaver_refresh'): m.byte(syms[g],0)
+        m.fn('media_key',O[key]); assert m.actions==[(1,does)],(key,m.actions)
+        assert [m.u.mem_read(syms[g],1) for g in ('force_refreshflag','screensaver_refresh')]==[b'\1',b'\1'],key; passed()
 # Require Output (docs/internals.md): stock V1.36's switch lets nothing start with no output connected, and Q2 Pod's
 # own starts ask stock's check_forbid_play_no_headset, as stock's do. Everywhere else this suite and test/fw answer for
 # that function; from here to Resume on connect stock's own code answers. First the gate alone, on both builds: it
