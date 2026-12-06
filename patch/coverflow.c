@@ -2823,9 +2823,9 @@ void coverflow_paint(widget_t *w, canvas_t *canvas) {
  * a side cover to the centre or opens the centre one. A touch while the covers move stops them.
  * The press is the covers' view's; the moves and the release are the page's, so a release off the
  * covers still ends the touch, and one never seen ends at the next key (coverflow_lost_touch). */
-#if !M1PLUS
 #define CF_SAMPLES 8
 
+#if !M1PLUS
 /* EASE_FOLLOW (docs/internals.md#coverflow-step): a step follows its goal, critically damped, so a
  * tick moves the goal and never the speed. Over s time constants from the live offset, d px short
  * of the goal with speed v, what is left is (d + (d - v tau) s) e^-s, and the animator's share is
@@ -2866,6 +2866,7 @@ int coverflow_follow_aim(int d, int tau, int elapsed) {
     ff.d = d, ff.tau = tau, ff.a = a, ff.span = s;
     return (int)(s * (float)tau);
 }
+#endif
 static struct {
     int down, drag, caught, x, y, from, n; /* from: the offset at the press, or the drag's start */
     int sx[CF_SAMPLES];
@@ -2876,7 +2877,10 @@ static struct {
  * position bar's scrub */
 static int touched(void) { return tc.down || coverflow_position_held(); }
 
+#if !M1PLUS
 int stride_of(widget_t *s) { return slide_menu_item_width(s) + I(s, SLIDE_SPACER); }
+#endif
+#include "m1plus_coverflow_touch.c"
 static int round_stride(int off, int stride) {
     return floor_div(2 * off + stride, 2 * stride) * stride;
 }
@@ -2994,7 +2998,11 @@ static int touch(void *ctx, event_t *event) {
         lift(1, 0); /* a release the input queue dropped */
         coverflow_position_lift();
         if (!covers_live() || th.on) return 0;        /* the thumb's covers settle first */
+#if M1PLUS
+        if (back_corner(x, y)) return 0;
+#else
         if (coverflow_position_press(x, y)) return 0; /* the position bar's scrub */
+#endif
         widget_animator_t *a = P(cf.slide, SLIDE_ANIMATOR);
         if (a) widget_animator_pause(a); /* caught where it is */
         tc = (typeof(tc)){ .down = 1,
@@ -3004,7 +3012,9 @@ static int touch(void *ctx, event_t *event) {
                            .from = bound(I(cf.slide, SLIDE_OFFSET), stride_of(cf.slide), -1) };
         return 0;
     }
+#if !M1PLUS /* the M1's position bar takes no touch */
     if (coverflow_position_touch(type, x, y)) return 0;
+#endif
     if (!tc.down) return 0;
     if (type == EVT_POINTER_UP_BEFORE || type == EVT_POINTER_ABORT) {
         lift(type == EVT_POINTER_ABORT, stamp(event));
@@ -3033,10 +3043,6 @@ void coverflow_lost_touch(void) {
     lift(1, 0);
     coverflow_position_lift();
 }
-#else
-/* M1 keeps its existing slide_swipe handler until the new touch physics are ported. */
-void coverflow_lost_touch(void) {}
-#endif
 
 static void cover(widget_t *img, unsigned i, int near) {
     char url[600] = "file://";
@@ -3094,8 +3100,6 @@ static int changed(void *ctx, event_t *event) {
     return 0;
 }
 
-#include "m1plus_coverflow_touch.c"
-
 /* The centre cover the frame last drew, named outside the paint. */
 static int retitle(const void *unused) {
     cf.title_timer = 0;
@@ -3147,21 +3151,11 @@ static void covers(int dir) {
                             !caption_bold() ? (int)CF_GREY
                             : ipod_light()  ? (int)0xffffffffu /* the ink, as the album's */
                                             : (int)CF_GREY_BOLD);
-#if M1PLUS
-        static const unsigned touch[] = { EVT_INPUT_POINTER_DOWN, EVT_INPUT_POINTER_MOVE,
-                                          EVT_POINTER_UP, EVT_POINTER_ABORT };
-        for (unsigned i = 0; i < sizeof touch / sizeof *touch; ++i)
-            widget_on(cf.covers, touch[i], covers_touched, 0);
-#endif
         slide_menu_set_value(cf.slide, cf.album);
         widget_on(cf.slide, EVT_VALUE_CHANGED, changed, 0);
-#if !M1PLUS
         tc.down = th.on = 0; /* a touch or thumb on the covers these replace */
-#endif
         changed(0, 0);
-#if !M1PLUS
         widget_on(cf.covers, EVT_POINTER_DOWN, touch, 0); /* the rest: open_page */
-#endif
     }
     widget_set_visible(cf.covers, 1, 0);
     widget_set_sensitive(cf.covers, 1);
@@ -3979,10 +3973,8 @@ static int closed(void *ctx, event_t *event) {
     coverflow_position_reset();
     stop_timer(&cf.title_timer);
     stop_timer(&pl_again);
-#if !M1PLUS
     tc.down = 0;
     th.on = 0; /* the poll kept the album named (the page may be part-destroyed here) */
-#endif
     coverflow_letter(0, 0, 0); /* a held letter has no lift left to end it, and its surface goes */
     if (cf.saved_album) BLOB_IO(LAST_ALBUM, cf.saved_album, 1);
     flip_free();
@@ -4006,12 +3998,10 @@ static int closed(void *ctx, event_t *event) {
 static widget_t *open_page(void) {
     cf_restyle();
     widget_t *page = page_open("coverflow_page", closed, keyup);
-#if !M1PLUS
     static const unsigned short kinds[] = { EVT_POINTER_MOVE_BEFORE, EVT_POINTER_UP_BEFORE,
                                             EVT_POINTER_ABORT };
     for (unsigned k = 0; page && k < sizeof kinds / sizeof *kinds; ++k)
         widget_on(page, kinds[k], touch, 0);
-#endif
     return page;
 }
 

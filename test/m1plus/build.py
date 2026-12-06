@@ -1551,6 +1551,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # The posted event (addiu $s3, $sp, 0x48) is stamped with time_now_ms at EVENT_TIME (sw $v0, 0x50($sp)).
     assert words(0x693dec, 1) == (0x27b30048,) and words(0x693e28, 1) == (0xafa20050,) and m1['EVENT_TIME'] == 8
     assert got(0x693e14) == stock_syms['time_now_ms']
+    # Cover Flow's touch glides (coverflow.c release) ease cubic out: easing_get indexes its 24 callbacks (sltiu 0x18)
+    # from GOT[-0x3f4c] + 0x4f2c, and EASE_CUBIC_OUT's is 1 + (k - 1)^3 (sub.s, mul.s, then madd.s with 1).
+    assert stock_syms['easing_get'] == 0x6f4108 and words(0x6f4114, 1) == (0x2c820018,)
+    assert words(0x6f4120, 2) == (0x8f82c0b4, 0x24424f2c)
+    cubic = struct.unpack_from('<I', stock, fileoff(stock, got(0x6f4120) + 0x4f2c + 4 * m1plus_inc('EASE_CUBIC_OUT')))[0]
+    assert cubic == 0x6f37c4 and words(cubic + 0x14, 4) == (0x46006301, 0x460c6042, 0x03e00008, 0x4c0c0820)
     # on_wm_keyup_fun's lock, for 213 and alike for 214 and 215 (0x4cdb2c, 0x4cdb8c): dark (backlight_status 0), locked
     # (keylock_flag) and a mode other than 1 (keylock_mode) end the key unplayed (0x4cdbe8); ringnav_input clears
     # keylock_flag around a posted key's dispatch.
@@ -1753,8 +1759,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     def cstr(at): return stock[fileoff(stock, at):stock.index(b'\0', fileoff(stock, at))]
     assert got(0x531e7c) == stock_syms['navigator_to_with_context'] and got(0x531e48) == stock_syms['loadSongList']
     assert words(0x531e88, 1) == (0x24845b14,) and cstr(slot(-0x58f8) + 0x5b14) == b'playing_page'  # $a0 from -0x58f8's page
-    # Coverflow's covers and the photo viewer take the touch on their own view (navigation.c
-    # slide_swipe): V2.1's slide_menu steps by its height, not an item and a spacer. Its scroll-done
+    # Coverflow's covers (coverflow.c touch) and the photo viewer (navigation.c slide_swipe) take the
+    # touch on their own view: V2.1's slide_menu steps by its height, not an item and a spacer. Its scroll-done
     # (0x6123f4, through 0x612360) commits round(xoffset @0x88 / h @0xc); its own drag stores
     # xdown (@0x84) on the press and sets xoffset to x - xdown, the finger's px one for one, once it
     # has moved 10 px.

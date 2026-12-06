@@ -1,4 +1,4 @@
-/* M1 Plus: a finger on a carousel (Coverflow's covers, the photo viewer). patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: a finger on a carousel (the photo viewer). patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 #define FLICK_MS 300 /* a drag released this soon after the press moves at least one item */
 
@@ -41,22 +41,21 @@ static void slide_settle(void *s, int live, int goal) {
     widget_animator_start(a);
 }
 
-/* k items on from the one at rest, as a tap on a side cover: Coverflow's touch. */
+/* k items on from the one at rest. */
 void slide_step(void *s, int k, int bounded) {
     int stride = slide_stride(s), n = (int)widget_count_children(s);
     if (stride <= 0 || !n || P(s, SLIDE_ANIMATOR)) return;
     slide_settle(s, 0, slide_snap(-k * stride, stride, I(s, SLIDE_INDEX), n, bounded));
 }
 
-/* A finger on a carousel the payload paints over an insensitive slide_menu: Coverflow's covers
- * and the photo viewer, whose view passes its pointer events here. V2.1's slide_menu steps by its
- * own height (260 and 450 px), wider than an item as painted, so its own drag would lag the finger
+/* A finger on a carousel the payload paints over an insensitive slide_menu: the photo viewer,
+ * whose view passes its pointer events here. V2.1's slide_menu steps by its
+ * own height (450 px), wider than an item as painted, so its own drag would lag the finger
  * and a swipe would have to cross more than the screen. Here the finger moves the offset a stride
  * per px, an item as painted; the release settles on the nearest item, or the next for a flick. A
  * press on a moving carousel catches it, and px 0 on the press is one the carousel doesn't take
  * (the back button's). Returns 1 on the release of a tap, a press that neither moved nor caught
  * anything. */
-int slide_held(void *s) { return s && st.sw_slide == s; }
 int slide_swipe(void *s, void *e, int px, int bounded) {
     unsigned type = (unsigned)I(e, EVENT_TYPE), now = time_now_ms();
     int x = I(e, EVENT_X), stride = slide_stride(s), n = (int)widget_count_children(s);

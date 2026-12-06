@@ -675,6 +675,17 @@ static inline int arc_out(int r, int y) {
 #define EVT_ANIM_END 0x127
 #define slide_stride(w) I(w, W_H)
 #define SLIDE_EASING 8          /* stock scroll_to easing */
+/* V2.1's easing_get (0x6f4108) indexes its 24 callbacks: the sixth (0x6f37c4) is 1 + (k - 1)^3. */
+#define EASE_CUBIC_OUT 5 /* AWTK easing_type_t: starts at 3x the mean speed, then decelerates */
+/* Touch on the covers (coverflow.c touch), upstream's but CF_DRAG_PX */
+#define CF_DRAG_PX 100     /* finger travel per album: CF_STRIDE, the shelf's step between covers */
+#define CF_SLOP 8          /* px a touch moves before it is a drag, not a tap */
+#define CF_PROJECT_MS 400  /* a flick's reach: the finger's speed carried on for this long */
+#define CF_FLICK 250       /* px/s: a release this fast moves on at least to the next cover */
+#define CF_STILL_MS 60     /* a finger resting this long before it lifts throws nothing */
+#define CF_VMAX 6000       /* px/s, the fastest flick counted: 24 albums' glide */
+#define CF_GLIDE_MAX 1400  /* ms, the longest glide */
+#define CF_SETTLE_MS 280   /* a release with no flick settles on the nearest cover */
 #define CF_TAP_MS 320           /* Cover Flow's glide to a near album (coverflow_tail), upstream's */
 
 /* Play/Pause hold queue menu (docs/internals.md). AWTK input_device_status lives at

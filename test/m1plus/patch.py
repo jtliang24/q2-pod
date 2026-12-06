@@ -7897,8 +7897,8 @@ if not is_m1plus:
 
     scrub_checks()
 else:
-    not_ported("1.9.0 Cover Flow's position bar scrub (51276be2, 5c476fb6): the Q2's touch (coverflow.c touch); the M1 keeps its "
-               'slide_swipe, which never reaches coverflow_position_press')
+    not_ported("1.9.0 Cover Flow's position bar scrub (51276be2, 5c476fb6): the M1's coverflow.c touch leaves out "
+               'coverflow_position_press and coverflow_position_touch')
 
 
 def finger(m,view,points,ms=400,kinds=None):
@@ -7909,6 +7909,23 @@ def finger(m,view,points,ms=400,kinds=None):
         if i: m.now+=ms//(len(points)-1)
         m.word(ev,k); m.word(ev+O['EVENT_X'],x); m.word(ev+O['EVENT_Y'],y)
         f,ctx=m.handler(view,k); assert m.call(address=f,args=(ctx,ev,0,0),gap=0,clear=False)==0
+
+def cf_touch(m,steps):
+    """Cover Flow's touch as V2.1 dispatches it (coverflow.c touch): the press to the covers' view, before its children,
+    the moves, release and abort to the page. steps: (kind, x, y, ms after the last), each event stamped with its time."""
+    view=m.get(m.slide+O['W_PARENT']); ev=m.alloc(0x40)
+    for kind,x,y,dt in steps:
+        m.now+=dt
+        for off,v in ((0,O[kind]),(O['EVENT_X'],x),(O['EVENT_Y'],y),(O['EVENT_TIME'],m.now)): m.word(ev+off,v)
+        f,ctx=m.handler(view if kind=='EVT_POINTER_DOWN' else m.page,O[kind])
+        assert m.call(address=f,args=(ctx,ev,0,0),gap=0,clear=False)==0
+def cf_drag(x0,xs,y=100,ms=10,up=2):
+    """A press at x0, moves to each of xs ms apart, the release up ms after the last (None: no release)."""
+    return ([('EVT_POINTER_DOWN',x0,y,0)]+[('EVT_POINTER_MOVE_BEFORE',x,y,ms) for x in xs]+
+            ([('EVT_POINTER_UP_BEFORE',xs[-1],y,up)] if up is not None else []))
+def glide(m):
+    """The covers' one glide: its ms, from and to."""
+    (start,ms,w,origin,goal),=m.slides.values(); return ms,origin,goal
 
 if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no playlistsmore_page; the hold menu's More… opens the editor
     # Local playlist editor: real MIPS UI/control code and real SQLite transactions at its ABI boundary.
@@ -11573,14 +11590,20 @@ for i in (1,2): m.call(O['KEY_NEXT'],gap=500); m.advance(300); assert index()==i
 m.call(O['KEY_NEXT'],gap=500); assert slide(m,w)[1:3]==(-kick,0)
 m.advance(300); assert index()==2 and not m.slides and m.get(w+O['SLIDE_OFFSET'])==0; passed()
 if is_m1plus:
-    # By touch too: a drag past either end gives at most the knob's bounce and springs back.
-    view=m.get(w+O['W_PARENT']); step=m.get(w+O['W_H'])
-    for i,x1,kick in ((0,300,step//5),(2,20,-step//5)):  # the first album dragged right, the last card (All albums) left
-        m.word(w+O['SLIDE_INDEX'],i)
-        finger(m,view,[(160,100),(x1,100)],kinds=[0xff,0x101]); assert signed(m.get(w+O['SLIDE_OFFSET']))==kick
-        finger(m,view,[(x1,100),(x1,100)],kinds=[0x101,0x103]); m.advance(300)
-        assert index()==i and m.get(w+O['SLIDE_OFFSET'])==0
-    passed()
+    # By touch too (coverflow.c bound): a drag past either end gives as iOS's rubber band, a stride's 160 px past
+    # 37 = 160 * 11 * 64 / (160 * 11 + 20 * 64), and springs back; a touch catching the band drags on from where it
+    # shows; a flick past the last card (All albums) stops there.
+    off=lambda: signed(m.get(w+O['SLIDE_OFFSET'])); D=O['CF_DRAG_PX']; m.slide_easing=O['EASE_CUBIC_OUT']
+    for i,sign in ((0,1),(2,-1)):  # the first album dragged right, the last card left
+        m.word(w+O['SLIDE_INDEX'],i); x=160+sign*10
+        cf_touch(m,cf_drag(160,[x,x+sign*D],up=None)); assert off()==sign*37
+        cf_touch(m,[('EVT_POINTER_UP_BEFORE',x+sign*D,100,O['CF_STILL_MS']+1)]); assert glide(m)==(O['CF_SETTLE_MS'],sign*37,0)
+        m.advance(O['CF_SETTLE_MS']//2); shown=off(); assert 0<sign*shown<37
+        cf_touch(m,cf_drag(160,[x],up=None)); assert abs(off()-shown)<=1  # caught on the band: no jump
+        cf_touch(m,[('EVT_POINTER_UP_BEFORE',x,100,O['CF_STILL_MS']+1)]); m.advance(O['CF_SETTLE_MS'])
+        assert index()==i and off()==0 and not m.slides
+    m.word(w+O['SLIDE_INDEX'],0); cf_touch(m,cf_drag(310,[300,220,140,60])); assert glide(m)==(O['CF_SETTLE_MS'],-342,-320)
+    m.advance(O['CF_SETTLE_MS']); assert index()==2 and off()==0; passed()
 # The covers' Return closes the unseen artist page under them first, so the Artists list is next.
 artist=m.stack[0]; m.stack.insert(0,m.node('window','localclass_page')); m.nodes[m.wm]={'children':m.stack}; m.mock('navigator_back','window_manager_close_window_force')
 f,ctx=m.handler(m.page,O['EVT_KEY_UP'])
@@ -13257,52 +13280,72 @@ if not is_m1plus:
 else: not_ported('1.7.0 Classic Cover Flow flip and wheel thumb')
 
 if is_m1plus:
-    # M1 Plus: the covers' view takes the touch (coverflow.c touched, navigation.c slide_swipe), the
-    # slide_menu none. A finger moves the covers a cover per CF_STRIDE px, as the frame draws them,
-    # though V2.1's slide_menu steps by its height; the release settles through the knob's animator.
-    CF_X,STEP=O['CF_STRIDE'],O['CF_VIEW_H']
+    # M1 Plus: the covers' touch is coverflow.c's (touch), the slide_menu takes none. The press is the
+    # covers' view's (before its children), the moves, release and abort the page's. A drag follows the
+    # finger CF_DRAG_PX an album, though V2.1's slide_menu steps by its height; the release glides on at
+    # the finger's speed (velocity, from the events' own times) to the cover that speed reaches.
+    STEP,D=O['CF_VIEW_H'],O['CF_DRAG_PX']
+    cf_off=lambda m: signed(m.get(m.slide+O['SLIDE_OFFSET']))
     m=DepthMachine(); page=m.open(); s=m.slide; view=m.get(s+O['W_PARENT'])
-    assert m.nodes[s].get('sensitive')==0 and all(m.handler(view,k) for k in (0xff,0x101,0x103,0x107))
-    # A slow drag left of one cover's width: the offset follows the finger a whole step, mid-way half
-    # of one; the release settles there and commits the next album.
-    finger(m,view,[(200,100),(200-CF_X//2,100)],kinds=[0xff,0x101]); assert signed(m.get(s+O['SLIDE_OFFSET']))==-STEP//2
+    assert m.nodes[s].get('sensitive')==0 and m.handler(view,O['EVT_POINTER_DOWN'])
+    assert all(m.handler(page,O[k]) for k in ('EVT_POINTER_MOVE_BEFORE','EVT_POINTER_UP_BEFORE','EVT_POINTER_ABORT'))
+    # A slow drag left: nothing under CF_SLOP, then from there half an album's travel is half a step.
+    cf_touch(m,cf_drag(250,[250-O['CF_SLOP']+1],up=None)); assert cf_off(m)==0
+    cf_touch(m,cf_drag(250,[240,240-D//2],up=None)[1:]); assert cf_off(m)==-STEP//2
     paint(m); assert len(m.draws)==1  # the frame half a turn on, from the live offset
-    finger(m,view,[(200-CF_X//2,100),(200-CF_X,100),(200-CF_X,100)],kinds=[0x101,0x101,0x103])
-    assert signed(m.get(s+O['SLIDE_OFFSET']))==-STEP and len(m.slides)==1
-    m.advance(200); assert m.get(s+O['SLIDE_INDEX'])==1 and m.get(s+O['SLIDE_OFFSET'])==0 and not m.slides; passed()
-    # Under half a cover, slowly: back where it was. 2.4 covers right: two albums back.
-    finger(m,view,[(100,100),(100+CF_X*2//5,100),(100+CF_X*2//5,100)]); m.advance(200)
-    assert m.get(s+O['SLIDE_INDEX'])==1 and m.get(s+O['SLIDE_OFFSET'])==0
-    finger(m,view,[(40,100),(40+CF_X*12//5,100),(40+CF_X*12//5,100)]); m.advance(200)
-    assert m.get(s+O['SLIDE_INDEX'])==2; passed()  # round the ring: 1 - 2 of 3 (three albums; Sort and Refresh are Display's since 1.4.5)
-    # A flick (20 px in 100 ms) turns one cover; a 7 px tremor turns none, and is a tap.
-    finger(m,view,[(150,100),(130,100),(130,100)],ms=100); m.advance(200); assert m.get(s+O['SLIDE_INDEX'])==0
-    m.word(s+O['SLIDE_INDEX'],1); m.query=None
-    finger(m,view,[(O['CF_CX'],100),(O['CF_CX']+7,100),(O['CF_CX']+7,100)],ms=100); m.advance(0)
+    # Resting CF_STILL_MS before the lift throws nothing: it settles on the nearest album, CF_SETTLE_MS, cubic out.
+    m.slide_easing=O['EASE_CUBIC_OUT']
+    cf_touch(m,[('EVT_POINTER_MOVE_BEFORE',240-D*3//5,100,10),('EVT_POINTER_UP_BEFORE',240-D*3//5,100,O['CF_STILL_MS']+1)])
+    assert glide(m)==(O['CF_SETTLE_MS'],-STEP*3//5,-STEP)
+    m.advance(O['CF_SETTLE_MS']); assert m.get(s+O['SLIDE_INDEX'])==1 and cf_off(m)==0 and not m.slides; passed()
+    # A flick of 310 px/s over 46 px: 0.4 s at its speed reaches past the next album, two on; three times the travel
+    # over the speed is past CF_GLIDE_MAX. One of 300 px/s over 18 px: the next album, in 823 ms.
+    cf_touch(m,[('EVT_POINTER_DOWN',200,100,0),('EVT_POINTER_MOVE_BEFORE',190,100,10),('EVT_POINTER_MOVE_BEFORE',175,100,50),
+                ('EVT_POINTER_MOVE_BEFORE',160,100,50),('EVT_POINTER_MOVE_BEFORE',144,100,50),('EVT_POINTER_UP_BEFORE',144,100,2)])
+    assert glide(m)==(O['CF_GLIDE_MAX'],-119,-2*STEP); m.advance(O['CF_GLIDE_MAX']); assert m.get(s+O['SLIDE_INDEX'])==0
+    cf_touch(m,cf_drag(200,[190,184,178,172],ms=20)); assert glide(m)==(823,-46,-STEP)
+    m.advance(823); assert m.get(s+O['SLIDE_INDEX'])==1; passed()
+    # A fast one counts CF_VMAX at most (8000 px/s here): 26 albums on, round the ring of three.
+    cf_touch(m,cf_drag(310,[300,220,140,60])); assert glide(m)==(1180,-624,-26*STEP)
+    m.advance(1180); assert m.get(s+O['SLIDE_INDEX'])==(1+26)%3 and cf_off(m)==0; passed()
+    # A press on gliding covers catches them where they are; its lift settles them and opens nothing.
+    m.query=None; cf_touch(m,cf_drag(150,[150+O['CF_SLOP'],150+O['CF_SLOP']+40])); m.advance(100); moving=cf_off(m)
+    assert m.slides and moving!=0
+    cf_touch(m,[('EVT_POINTER_DOWN',O['CF_CX'],100,0)]); assert not m.slides and cf_off(m)==moving
+    cf_touch(m,[('EVT_POINTER_UP_BEFORE',O['CF_CX'],100,5)]); ms,origin,goal=glide(m)
+    assert ms==O['CF_SETTLE_MS'] and origin==moving and goal%STEP==0
+    m.advance(ms); assert cf_off(m)==0 and m.query is None; passed()
+    # A tap on the cover drawn under it (coverflow_hit, the frame's own geometry): a side cover comes to the centre
+    # (CF_TAP_MS, as the wheel's ease). On the M1's 320 px the first cover shows from 80 px out, the second from about 133.
+    m.slide_easing=O['SLIDE_EASING']; index=m.get(s+O['SLIDE_INDEX'])
+    hit=lambda dx: signed(m.call(address=payload_syms['coverflow_hit'],args=(0,O['CF_CX']+dx,100,0),gap=0))
+    assert [hit(dx) for dx in (-144,-128,-88,-72,0,72,88,128,144)]==[-2,-1,-1,0,0,0,1,1,2] and hit(-CF_SIDE2)==-1
+    cf_touch(m,cf_drag(O['CF_CX']+CF_SIDE1,[O['CF_CX']+CF_SIDE1+3])); assert glide(m)==(O['CF_TAP_MS'],0,-STEP)
+    m.advance(O['CF_TAP_MS']); assert m.get(s+O['SLIDE_INDEX'])==(index+1)%3 and m.query is None
+    cf_touch(m,cf_drag(O['CF_CX']-144,[O['CF_CX']-144])); assert glide(m)==(O['CF_TAP_MS'],0,2*STEP)
+    m.advance(O['CF_TAP_MS']); assert m.get(s+O['SLIDE_INDEX'])==(index+3-1)%3 and m.query is None; passed()
+    # The back button's press, a tap under the frame, a mostly vertical move (stock's, as the Quick Settings pull)
+    # and an aborted press (the long press's, lp_fire) do nothing; nor does a drag from the back button.
+    for steps in (cf_drag(10,[10],y=10),cf_drag(O['CF_CX'],[O['CF_CX']],y=O['CF_VIEW_H']+20),cf_drag(10,[10+2*D],y=10),
+                  [('EVT_POINTER_DOWN',O['CF_CX'],100,0),('EVT_POINTER_MOVE_BEFORE',O['CF_CX']+2,130,10),
+                   ('EVT_POINTER_MOVE_BEFORE',O['CF_CX']+60,130,10),('EVT_POINTER_UP_BEFORE',O['CF_CX']+60,130,2)],
+                  [('EVT_POINTER_DOWN',O['CF_CX'],100,0),('EVT_POINTER_ABORT',O['CF_CX'],100,10),('EVT_POINTER_UP_BEFORE',O['CF_CX'],100,10)]):
+        index=m.get(s+O['SLIDE_INDEX']); cf_touch(m,steps); m.advance(400)
+        assert m.get(s+O['SLIDE_INDEX'])==index and cf_off(m)==0 and m.query is None and not m.slides,steps
+    # A release never seen ends at the next key (ringnav's coverflow_lost_touch): a drag settles, a still touch opens nothing.
+    m.slide_easing=O['EASE_CUBIC_OUT']; index=m.get(s+O['SLIDE_INDEX'])
+    cf_touch(m,cf_drag(250,[240,240-D*3//5],up=None)); assert cf_off(m)==-STEP*3//5
+    m.call(address=payload_syms['coverflow_lost_touch'],args=(0,0,0,0),gap=0); assert glide(m)==(O['CF_SETTLE_MS'],-STEP*3//5,-STEP)
+    m.advance(O['CF_SETTLE_MS']); assert m.get(s+O['SLIDE_INDEX'])==(index+1)%3
+    cf_touch(m,cf_drag(O['CF_CX'],[O['CF_CX']],up=None)); m.call(address=payload_syms['coverflow_lost_touch'],args=(0,0,0,0),gap=0)
+    cf_touch(m,[('EVT_POINTER_UP_BEFORE',O['CF_CX'],100,5)]); m.advance(400); assert m.query is None and not m.slides; passed()
+    # Centre's tap opens its album's tracks. The tracks take the touch: the covers' view, hidden over them, is insensitive
+    # (AWTK's hit test skips insensitive views, not hidden ones), and back on the covers it takes it again.
+    m.word(s+O['SLIDE_INDEX'],1); cf_touch(m,cf_drag(O['CF_CX'],[O['CF_CX']+O['CF_SLOP']-1])); m.advance(0)
     assert m.query[:2]==('getMusicByAlbum','Album 1') and not m.slides
-    # The tracks take the touch: the covers' view, hidden over them, is insensitive (AWTK's hit test
-    # skips insensitive views, not hidden ones), and back on the covers it takes it again.
     body=next(c for c in m.nodes[page]['children'] if c!=view)
     assert m.nodes[view].get('sensitive')==0 and m.nodes[body].get('sensitive')==1 and m.nodes[body]['visible']
     m.key(); assert m.nodes[view].get('sensitive')==1 and m.nodes[body].get('sensitive')==0; passed()
-    # A tap on a side cover brings it to the centre: the first right, the second left.
-    m=DepthMachine(); m.open(); s=m.slide; view=m.get(s+O['W_PARENT']); m.query=None
-    finger(m,view,[(O['CF_CX']+CF_SIDE1,100),(O['CF_CX']+CF_SIDE1,100)]); m.advance(200)
-    assert m.get(s+O['SLIDE_INDEX'])==1 and m.query is None
-    finger(m,view,[(O['CF_CX']-CF_SIDE2,100)]*2); m.advance(200)
-    assert m.get(s+O['SLIDE_INDEX'])==2 and m.query is None; passed()  # 1 - 2 of 3
-    # A press on moving covers catches them: let go, they finish the step, and nothing opens.
-    finger(m,view,[(O['CF_CX']+CF_SIDE1,100)]*2); m.advance(50); moving=signed(m.get(s+O['SLIDE_OFFSET']))
-    assert -STEP<moving<0
-    finger(m,view,[(O['CF_CX'],100)]*2); assert signed(m.get(s+O['SLIDE_OFFSET']))==moving and len(m.slides)==1
-    m.advance(200); assert m.get(s+O['SLIDE_INDEX'])==0 and m.query is None; passed()
-    # The back button's press, a tap under the frame and an aborted press do nothing; a drag from
-    # the back button doesn't turn the covers.
-    for points,kinds in (([(10,10),(10,10)],None),([(O['CF_CX'],O['CF_VIEW_H']+20)]*2,None),
-                         ([(10,10),(10+2*CF_X,10),(10+2*CF_X,10)],None),([(O['CF_CX'],100)]*2,[0xff,0x107])):
-        finger(m,view,points,kinds=kinds); m.advance(200)
-        assert m.get(s+O['SLIDE_INDEX'])==0 and m.get(s+O['SLIDE_OFFSET'])==0 and m.query is None and not m.timers
-    passed()
 print(f'Coverflow depth on MIPS: {rest_cost} instructions for the first paint (decoding the covers in reach, then the frame), {turn_cost} for a frame a quarter turn on (payload only; stock drawing mocked)')
 
 # Home's Split pan (DRIFT_*): the cover is box filtered once to its fit zoomed DRIFT_ZOOM_PCT, sharpened
@@ -26073,9 +26116,6 @@ assert m.get(buf+8)==7 and m.get(buf+4)==30; passed()
 
 if is_m1plus:
     not_ported("Command-driven player waits (1.5.5): demo's half only, left V2.1's by decision; the player's run in test/m1plus/hci_wait.py")
-
-if is_m1plus:
-    not_ported("Coverflow continuous flick/drag physics (existing M1 touch path retained, 1.5.7)")
 
 # Simple EQ (peq_ui.c): three buttons under the tabs, Enabled, Presets and the small R box, 12 px in from each side
 # and 9 apart (the M1's on its 320 px, m1plus_peq_simple.inc); the wheel goes tabs, Enabled, Presets, R, then the

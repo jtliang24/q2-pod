@@ -509,8 +509,9 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('folder', home_row(FOLDER, True), 5, ('not', 'lib_closed')),
               ('folder_back', [PREVIOUS], 4, ('not', 'folder', 'lib_closed')),
               ('coverflow', home_row(COVERFLOW, True), 10, ('not', 'folder_back')),
-              ('cover_next', swipe(220, 150, 120, 150), 4, ('not', 'coverflow')),  # one cover: the second album
-              ('cover_prev', swipe(120, 150, 220, 150), 4, ('as', 'coverflow')),
+              # held still before the lift (CF_STILL_MS), so no flick: one cover, the second album, and back
+              ('cover_next', swipe(220, 150, 120, 150)[:-1] + ['wait 100', '120 150 0'], 4, ('not', 'coverflow')),
+              ('cover_prev', swipe(120, 150, 220, 150)[:-1] + ['wait 100', '220 150 0'], 4, ('as', 'coverflow')),
               ('cover_open', tap(160, 120), 5, ('not', 'coverflow')),               # the centre cover's tracks
               ('cover_back', CHEVRON, 4, ('as', 'coverflow')),
               ('coverflow_back', CHEVRON, 4, ('not', 'coverflow', 'folder_back')),
@@ -1144,7 +1145,7 @@ if __name__ == '__main__':
                 f'long_songs: lengths cached as {secs}, not {LONG_S} s each')
             assert hits['to_viewer'], 'photo: the tap on the tile never opened the viewer'
             assert hits['swiped'] and hits['moved'], 'photo_swipes: the swipes never moved the viewer to another photo'
-            assert hits['covers_touched'], 'cover_next: no touch reached the covers'  # the M1's handler (1.8.1's touched() is the frame's still test)
+            assert hits['touch'], 'cover_next: no touch reached the covers'  # coverflow.c's handler (touched() is the frame's still test)
             assert hits['to_tracks'], 'cover_open: the tap on the centre cover never opened its tracks'
             assert hits['era_menu'] and hits['era_open_decade'] and hits['stream_config']
             assert hits['spot_np'] and hits['radio_open'], 'spotify, radio: the rows never opened their pages'
