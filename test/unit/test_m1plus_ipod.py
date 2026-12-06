@@ -30,7 +30,8 @@ def test_confirm_dialog():
     assert not any(k.endswith(('round_radius', 'bg_image')) for k in root[2])
     for i, (n, name, text) in enumerate(zip(root[3], ('btn_cancel', 'btn_enter'), ('Cancel', 'OK'))):
         assert n[0] == 'button' and n[1] == [0, top + 48 * i, w, 48]
-        assert (n[2]['name'], n[2]['text'], n[2]['focusable']) == (name, text, 'false') and 'tr_text' not in n[2]
+        # tr_text: the English, which a language pack translates (1.9.1); V2.1's table, lacking it, shows it as is
+        assert (n[2]['name'], n[2]['text'], n[2]['tr_text'], n[2]['focusable']) == (name, text, text, 'false')
 
 
 @pytest.mark.parametrize('change', [lambda r: r[2].update(name='x'), lambda r: r[1].__setitem__(3, 181),

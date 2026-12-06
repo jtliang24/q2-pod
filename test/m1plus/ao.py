@@ -18,9 +18,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
 from build import sha
 from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE as P
 import hci_ao as h
+import hci_emu  # 1.9.1: Emu(auth_off=True) hooks hci_emu.AUTH, not the runner's
 
 # V2.1's twins of hci_ao.py's V1.32 addresses
-h.AUTH = 0x43050c                       # the licence check, as player_faults.py's
+hci_emu.AUTH = 0x43050c                 # the licence check, as player_faults.py's
 h.WAY, h.NEXT_FLAG = P['output_way'], P['next_flag']
 h.STOCK_UNINIT = P['stock_ao_uninit']
 h.HOLD_AFTER = P['exit_hold'][0] + 8    # past exit_hold's jal and its delay slot, as V1.32's 0x4226dc

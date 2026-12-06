@@ -42,7 +42,7 @@ static void un_fill(int sel) {
     unsigned *idx = un.idx, n = un.n = playback_upcoming(idx, UP_NEXT_ROWS);
     un.hash = q ? queue_hash(q) : 0;
     widget_t *view = un.view =
-        page_list_or(un.page, un.page, "View Queue", "Nothing to play next", n, 64);
+        page_list_or(un.page, un.page, tr("View Queue"), tr("Nothing to play next"), n, 64);
     char name[512];
     for (unsigned i = 0; i < n; i++) { /* the title over the artist, if tagged */
         void *t = deque_at(q, idx[i]);
@@ -56,8 +56,8 @@ static int un_closed(void *ctx, event_t *event) {
     un.page = 0;
     return 0;
 }
-void up_next(int (*keyup)(void *, event_t *)) {
-    if (un.page || !(un.page = page_open("upnext_page", un_closed, keyup))) return;
+void up_next(void) {
+    if (un.page || !(un.page = page_open("upnext_page", un_closed, page_keyup))) return;
     un_fill(-1);
 }
 /* A Play/Pause hold on a row (un_hold, deferred out of its dispatch): the row's track plays next
@@ -72,7 +72,7 @@ static int un_move(const void *unused) {
     while (i < n && up[i] != at) ++i;
     int stale = queue_hash(q) != un.hash || i == n || (i && playback_move(at) < 0);
     un_fill(0);
-    if (stale) toast("Queue changed");
+    if (stale) toast(tr("Queue changed"));
     return 0;
 }
 int un_hold(widget_t *top) {

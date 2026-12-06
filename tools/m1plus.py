@@ -11,7 +11,9 @@ from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BA
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
-                   font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config)
+                   font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
+                   APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD,
+                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
@@ -244,6 +246,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'WHEEL_MODE': ((0x504ba4, 0x0003100a, 0x24020001),),
         # 1.8.5: config_init's jalr atoi of SYSSET LANGUAGE becomes li $v0, 2 (en_US), whatever an older version saved.
         'LANGUAGE_EN': ((0x50482c, 0x0320f809, 0x24020002),),
+        # 1.9.1: checkBluetoothStatus' two bal getBtService -> jal headset_bt_service (Receive Audio), and device_standby's
+        # jalr system("umount /mnt/mmc") -> jal ringnav_standby_umount, the command still in $a0 from the delay slot.
+        'BT_SERVICE': ((0x4fd764, 0x0411f6a0, 'headset_bt_service'), (0x4fd9fc, 0x0411f5fa, 'headset_bt_service')),
+        'STANDBY_UMOUNT': ((0x502438, 0x0320f809, 'ringnav_standby_umount'),),
     },
     # V2.1's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.1's copy.
     'm1plus': {
@@ -349,6 +355,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'BT_STATUS': ((0x4d2cec, 0x8f99f888, None), (0x4d2cf0, 0x0320f809, 'headset_status_register'),
                       (0x4d2cf4, 0x24844738, None)),
         'BT_AUTOLINK': ((0x4d44e4, 0x0411fd04, 'headset_bt_autolink'),),
+        # 1.9.1's STANDBY_UMOUNT: into_standby (V2.1's device_standby) runs system("umount /mnt/mmc") at its jalr, the
+        # command loaded in the delay slot (0x4e7770), before toolsIntoStandby's suspend: jal ringnav_standby_umount.
+        'STANDBY_UMOUNT': ((0x4e776c, 0x0320f809, 'ringnav_standby_umount'),),
         # Now Playing's timer: scroll_view_scroll_to(scroll_lrc, 0, y, 10), its lyric follow, as V1.32's.
         'LYRIC_FOLLOW': ((0x53ad54, 0x8f99acfc, None), (0x53ad64, 0x0320f809, 'ringnav_lyric_follow')),
         # show_player_face's bal to the lyric row builder (LYRIC_ROW_BUILDER, $t9 set before it), after
@@ -515,6 +524,8 @@ CALL_SITE_PURPOSES = {
     'HSCROLL_LULL': 'a scrolling label holds at its start',
     'HSCROLL_ONCE': 'a single pass holds its end',
     'TIMEZONES': 'the extra time zones',
+    'BT_SERVICE': 'Bluetooth: Receive Audio off sends',
+    'STANDBY_UMOUNT': "Standby's unmount waits for the card",
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -631,6 +642,15 @@ M1PLUS_PORTS = {
     'systemset_netservice_page_init': ('unported', "1.9.0's 0d7f06c8: card apps whose q2app says row=network (a VPN) "
                                                    "after stock's rows in System settings, Network (netservice.c); "
                                                    'a new feature, not ported in a merge step'),
+    # 1.9.1
+    'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every stock "
+                                   'text; V2.1 has locale_info_tr (0x658db4), not pinned; a new feature, not ported in a '
+                                   'merge step'),
+    'systemset_language_page_init': ('unported', "1.9.1's Languages: the Language page's rows of the card's packs; "
+                                                 "V2.1's page is its own (0x4a80b0), and the M1's System Setting hides "
+                                                 'Language (1.8.4)'),
+    'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): checkBluetoothStatus' getBtService sites at V2.1's "
+                               "0x4d5a10 not pinned; the Bluetooth page's row is hidden on the M1"),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
@@ -656,6 +676,29 @@ M1PLUS_PORTS = {
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
+# 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; STANDBY_UMOUNT and card apps
+# without root, CARD_MOUNT_M1PLUS below, are ported; the A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
+# Receive Audio row BTRECEIVE stays unset, so bluealsa starts as the Q2's with Receive Audio on):
+#   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000;
+#   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.1's font_get_glyph (0x6508b0) is the
+#     same leaf, left unhooked with Languages;
+#   STOCK_BY_ADDRESS and the stock_call_ stubs (99d35f4f, cf1e0a9c): the M1's stock calls stay direct casts
+#     (compile_common), with about 158 KB of room under SCRATCH;
+#   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
+#     demo's alone (PDR_M1PLUS); its rootfs has 1.4 MB over ROOTFS_FREE_MIN;
+#   the build summary's room line: m1plus.build prints none.
+# Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.1 mounts the card as V1.32 does. Its mdev
+# script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
+# the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
+# Q2's lines, so build.py's hooks and q2mount go in unchanged. usbmode_exit (0x54575c) sprintfs the same
+# "ntfs-3g %s /mnt/mmc" for system() through its one addiu, and its plain "mount %s /mnt/mmc" (0x74aa28) only when that
+# fails. The line's tail "mnt/mmc" (0x7523bc) is also the folder the System Update thread (0x471070) hands
+# update_firmware (its addiu at 0x47109c), so CARD_MOUNT_LINE keeps it there, as on the Q2.
+CARD_MOUNT_M1PLUS = (0x7523b0, (0x5458c8, 0x24a523b0))  # addiu $a1, $a1, 0x23b0
+# M1 only: V2.1's Format (format_sdcard, 0x4d88c0; V1.32 has none) mounts the new volume with that plain mount line, which
+# would leave a formatted card root's and every app root until the next mount. Its addiu at 0x4d8a4c takes q2mount's line
+# instead (q2mount reads only $1), so it mounts for APP_UID too, with stock's plain mount as q2mount's last try.
+FORMAT_MOUNT_M1PLUS = (0x4d8a4c, 0x24a5aa28, 0x24a523b0)  # addiu $a1, $a1, -0x55d8 -> 0x23b0
 # The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.1's config_init reads
 # STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.1's says COVERMODE=0 already, and
 # WHEELMODE is ruled out above.
@@ -1413,7 +1456,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -1448,7 +1491,8 @@ def player_coverage(where, payload, link):
 
 
 # The demo payload's scratch state, past SCRATCH (build()): upstream's SCRATCH_MAX, plus 32 KB for the M1's own pages'
-# state (Now Playing, Home, the visualizer), so the M1's cap moves with upstream's (1.8.8's 128 to 192 KB).
+# state (Now Playing, Home, the visualizer), so the M1's cap moves with upstream's (1.8.8's 128 to 192 KB, 1.9.1's to
+# 256 KB: 288 KB from 0xbf0000, to 0xc38000).
 M1PLUS_SCRATCH_MAX = SCRATCH_MAX + 0x8000
 # The player payload's base: V2.1's hciplayer's last LOAD ends at 0xe03b38. peq.py's is V1.36's (0xe20000, since 1.8.1).
 PLAYER_BASE = 0xe10000
@@ -1690,7 +1734,7 @@ def compile_payload(out):
     # every call site's payload routine: a jal from stock code is no reference the linker sees
     undefined += [f'--undefined={new}' for words in CALL_SITES['m1plus'].values() for _, _, new in words if isinstance(new, str)]
     # and each pinned site's, which nothing reaches until its word is switched on: test/m1plus/playback.py runs it in V2.1's code
-    run('ld.lld','-m','elf32ltsmip','--gc-sections','-T',ROOT/'patch/link.ld','-e','ringnav',
+    run('ld.lld','-m','elf32ltsmip','--gc-sections','-O2','--icf=safe','-T',ROOT/'patch/link.ld','-e','ringnav',
         *undefined, *nav,out/'trampoline.o',*extra,'-o',out/'patch.elf')
     run('llvm-objcopy','-O','binary',out/'patch.elf',out/'patch.bin')
     return symbols(out/'patch.elf')
@@ -1824,6 +1868,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     names = ''.join(n.removesuffix('.png') + '\\0' for n in m1plus_ipod.AUDIT['settings_icons'])
     header.append(f'#define SETTINGS_ICON_NAMES "{names}"')
     header.append(f'#define ROCKBOX_FLAG "{ROCKBOX_FLAG}"')  # Home's Rockbox row, for S90play
+    header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount (CARD_MOUNT_M1PLUS)
+    # script.c's fallback ranges: ringnav_font_glyph is unhooked on the M1 (Languages, FONT_GLYPH_LEAF unported)
+    header.append(GLYPH_FALLBACK_MACRO)
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     release = m1_release[0] if m1_release else VERSION
     header += [f'#define STOCK_VERSION "{stock_version}"', f'#define Q2POD_VERSION "{release}{f" dev {dev_count}" if dev else ""}"',
@@ -1903,6 +1950,13 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     (out/'watchdog').write_bytes(cat(WATCHDOG).replace(*WATCHDOG_SLEEP))
     for name, address, old, new in call_site_words(True, ps):
         patch_word(patched, address, old, new, CALL_SITE_PURPOSES[name])
+    fmt, (ref, addiu) = CARD_MOUNT_M1PLUS
+    check(struct.unpack_from('<I', patched, fileoff(patched, ref))[0] == addiu, "Unexpected USB storage's card mount")
+    at = fileoff(patched, fmt)
+    check(patched[at:at+20] == CARD_MOUNT_LINE[0], "Unexpected USB storage's card mount line")
+    patched[at:at+20] = CARD_MOUNT_LINE[1]  # the card mounted for card apps (q2mount)
+    check(patched[at+12:at+20] == b'mnt/mmc\0', "the System Update's folder (0x7523bc) overwritten")
+    patch_word(patched, *FORMAT_MOUNT_M1PLUS, "Format mounts the new volume for card apps")
     # The iPod UI's private entries and the event ids its code reads (m1plus_ipod.json), as V2.1 has them.
     for name, original in m1plus_ipod.AUDIT['private_prologues'].items():
         check(M1PLUS_PRIVATE_FUNCTIONS[name] == syms[name] and
@@ -1949,6 +2003,10 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     s11logo = cat(S11LOGO)
     check(s11logo.count(LOGO_HOOK[0]) == 1, 'Unexpected S11logo_display_shell')
     (out/'S11logo').write_bytes(s11logo.replace(*LOGO_HOOK))
+    for path, hook in ((SD_MOUNT, SD_MOUNT_HOOK), (WIFI_CONNECT, WPA_HOOK), (PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):
+        script = cat(path)
+        check(script.count(hook[0]) == 1, f'Unexpected {path}')
+        (out/path.rsplit('/', 1)[-1]).write_bytes(script.replace(*hook))
     # assets/boot-logo.jpg is 320x375: an M1 Plus build without --logo keeps V2.1's own splash.
     logo_source = 'stock' if logo == ROOT/'assets/boot-logo.jpg' else 'custom'
     if logo_source == 'stock':
@@ -1962,6 +2020,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     for path, src in ((b'release/bin/demo', out/'demo'), (b'usr/bin/hciplayer', out/'peq/hciplayer'),
                       (BLUEALSA.encode(), out/'bluealsa'), (BLUEALSA2.encode(), out/'bluealsa2'), (BLUETOOTHD.encode(), out/'bluetoothd'),
                       (WATCHDOG.encode(), out/'watchdog'), (S90PLAY.encode(), out/'S90play'), (S11LOGO.encode(), out/'S11logo'),
+                      (SD_MOUNT.encode(), out/'add_removesd.sh'), (WIFI_CONNECT.encode(), out/'wifi_connect.sh'),
+                      (PASSWD.encode(), out/'passwd'), (GROUP.encode(), out/'group'),
                       (b'release/assets/default/raw/images/xx/logo.jpg', logo_target)):
         p = swap_inode(p, path, src)
     # New inodes, each with its stock image's metadata, as build.py adds them: the Coverflow icons, the Library's
@@ -2014,6 +2074,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         ui+m1plus_ipod.PLAYING_STOCK: (ui+m1plus_ipod.PLAYING_PAGE, m1plus_ipod.playing_stock(cat(ui+m1plus_ipod.PLAYING_PAGE))),  # Centred Now Playing (ipod-ui 4.6)
         HELPER: (HELPER_LIKE, compile_helper(out, cat, 'video', 'q2video', HELPER_LIBS)),
         SCROBBLE_CA: ('etc/hosts', (ROOT/'assets/scrobble-ca.pem').read_bytes()),
+        Q2MOUNT: ('etc/init.d/S20urandom', Q2MOUNT_SH),  # an executable script's, as build.py's
         BOOT: (HELPER_LIKE, compile_helper(out, cat, 'boot', 'q2boot', HELPER_LIBS[:1])),
         **({REMOTE: (HELPER_LIKE, compile_helper(out, cat, 'remote', 'q2remote', HELPER_LIBS[:1]))} if dev else {})
     }

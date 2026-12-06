@@ -322,6 +322,7 @@ The payload is mapped through the player's final `PT_NULL` header, as the demo's
 | **`usr/bin/q2video`** ([`patch/video.c`](../patch/video.c)) | `H` is 480, and ffmpeg scales and pads to `320 × 480` with no `transpose=clock`. The DAC ioctls are the Q2's: V2.1 has `/dev/shanling_dac` too. The position bar is the M1's (`m1plus_video_overlay.c`), and every frame shows a back chevron, since there is no Return key. |
 | **`usr/bin/q2remote`** ([`patch/remote.c`](../patch/remote.c), `--dev` only) | `shot` takes a 375- or 480-line framebuffer. |
 | **`/etc/init.d/S90play`, `S11logo_display_shell`, `watchdog`** | Upstream's edits: `BOOT_HOOK`, and `REMOTE_HOOK` and `LOG_HOOK` with `--dev`, in `S90play`, and `LOGO_HOOK` in `S11logo_display_shell`, each checked to match V2.1's script exactly once; `WATCHDOG_SLEEP` in `watchdog`. |
+| **`usr/bin/q2mount`, `etc/mdev/add_removesd.sh`, `usr/bin/wifi_connect.sh`, `etc/passwd`, `etc/group`** | Card apps without root: V2.1's files hold the Q2's lines, so upstream's `Q2MOUNT_SH`, `SD_MOUNT_HOOK`, `WPA_HOOK`, `PASSWD_HOOK` and `GROUP_HOOK` apply unchanged. In demo, `usbmode_exit`'s `"ntfs-3g %s /mnt/mmc"` (`0x7523b0`, its `addiu` at `0x5458c8`) becomes upstream's `CARD_MOUNT_LINE`, its tail still the System Update's folder, and V2.1's Format (`format_sdcard`, which the Q2 lacks) mounts the new volume through that line too (`FORMAT_MOUNT_M1PLUS`, `0x4d8a4c`): `CARD_MOUNT_M1PLUS` in `tools/m1plus.py`. |
 
 ## 7. Status
 
@@ -332,6 +333,8 @@ The port runs Q2 Pod at `UPSTREAM_BASE` on the M1 Plus: the M1 gates and their c
 Where upstream's code in `patch/*.c` behaves differently on V2.1, the note lives here, not in upstream's
 comments, so a sync never conflicts on a comment (roadmap U1c). By file and function:
 
+- `app_user.c`, `app_user`: `/mnt/data/login.conf`, V2.1's HiFi Music login, is set to 600 with the Q2's secrets
+  (V2.1 has no Baidu login, so `baidu_token.conf` is never there).
 - `coverflow.c`, `build_art`: V2.1 has the one cover lock. Its player cover thread (`parseplaycover_thd`)
   holds `parse_cover_mutex` too (`test/m1plus/build.py`).
 - `coverflow.c`, `changed`: on M1 Plus the view under the carousel takes the touch (`touched`).

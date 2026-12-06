@@ -183,6 +183,7 @@
 #define CANVAS_LCD 0x30
 #define CANVAS_ALIGN_V 0x28
 #define CANVAS_ALIGN_H 0x2c
+#define FONT_GET_GLYPH 0x24 /* font_t's get_glyph: V2.1's font_get_glyph @0x6508b0 is V1.36's leaf, word for word */
 #define LCD_FILL_COLOR 0xbc
 #define LCD_STROKE_COLOR 0xc0
 #define LCD_TEXT_COLOR 0xb8     /* lcd_set_text_color @0x6474c4 */
@@ -484,6 +485,8 @@ static inline int arc_out(int r, int y) {
  * s after playback stops; g_dacoff_time -1): the turn idles DARK_IDLE_SLEEP_MS, about 4 turns a
  * second, so a Q2 left dark without Standby stops waking the CPU for nothing. The first key waits
  * at most that; Wake's second press is timed at the screen-off pace. */
+/* 1.9.1's is 1000, its loop_wait ended at once by a key (ringnav_queue_event's loop_wake); the M1 takes no
+ * QUEUE_LEAF, so a key waits its idle out: 250 kept. */
 #define DARK_IDLE_SLEEP_MS 250
 /* Stock's player status sync and cover pollers sleep at least this long a turn while ringnav_sleep finds
  * the player dark and quiet (ringnav_dark_usleep; tools/m1plus.py DARK_POLLS). */
