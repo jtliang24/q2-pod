@@ -18745,8 +18745,10 @@ if 'LYRIC_SAVE' in SITES:
     # line's 20 bytes, its tail still the TF card update's folder (0x7870f4), and stock's plain mount after it for when
     # q2mount fails.
     if is_m1plus:  # V2.1's usbmode_exit: its plain mount elsewhere (0x74aa28), its tail System Update's folder
-        from m1plus import CARD_MOUNT_M1PLUS
+        from m1plus import CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS
         (CARD_MOUNT_FMT, CARD_MOUNT_REF), CARD_MOUNT_TAIL, CARD_MOUNT_PLAIN = CARD_MOUNT_M1PLUS, 0x7523bc, 0x74aa28
+        # V2.1's Format (format_sdcard) mounts the new volume through q2mount's line too
+        assert m.get(FORMAT_MOUNT_M1PLUS[0])==FORMAT_MOUNT_M1PLUS[2]
     else:
         from build import CARD_MOUNT_FMT, CARD_MOUNT_REF
         CARD_MOUNT_TAIL, CARD_MOUNT_PLAIN = 0x7870f4, CARD_MOUNT_FMT+20

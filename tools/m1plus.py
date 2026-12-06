@@ -695,6 +695,10 @@ M1PLUS_PORTS = {
 # fails. The line's tail "mnt/mmc" (0x7523bc) is also the folder the System Update thread (0x471070) hands
 # update_firmware (its addiu at 0x47109c), so CARD_MOUNT_LINE keeps it there, as on the Q2.
 CARD_MOUNT_M1PLUS = (0x7523b0, (0x5458c8, 0x24a523b0))  # addiu $a1, $a1, 0x23b0
+# M1 only: V2.1's Format (format_sdcard, 0x4d88c0; V1.32 has none) mounts the new volume with that plain mount line, which
+# would leave a formatted card root's and every app root until the next mount. Its addiu at 0x4d8a4c takes q2mount's line
+# instead (q2mount reads only $1), so it mounts for APP_UID too, with stock's plain mount as q2mount's last try.
+FORMAT_MOUNT_M1PLUS = (0x4d8a4c, 0x24a5aa28, 0x24a523b0)  # addiu $a1, $a1, -0x55d8 -> 0x23b0
 # The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.1's config_init reads
 # STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.1's says COVERMODE=0 already, and
 # WHEELMODE is ruled out above.
@@ -1952,6 +1956,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     check(patched[at:at+20] == CARD_MOUNT_LINE[0], "Unexpected USB storage's card mount line")
     patched[at:at+20] = CARD_MOUNT_LINE[1]  # the card mounted for card apps (q2mount)
     check(patched[at+12:at+20] == b'mnt/mmc\0', "the System Update's folder (0x7523bc) overwritten")
+    patch_word(patched, *FORMAT_MOUNT_M1PLUS, "Format mounts the new volume for card apps")
     # The iPod UI's private entries and the event ids its code reads (m1plus_ipod.json), as V2.1 has them.
     for name, original in m1plus_ipod.AUDIT['private_prologues'].items():
         check(M1PLUS_PRIVATE_FUNCTIONS[name] == syms[name] and

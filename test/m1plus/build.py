@@ -595,7 +595,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, RTC_READ_M1PLUS,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page,
-                        CARD_MOUNT_M1PLUS)
+                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # One Now Playing for the local page and Spotify's (m1plus_np_view.c): navigation.c takes the file under M1PLUS where the Q2 has its
@@ -1716,10 +1716,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         at = stock.index(old)
         assert stock.count(old) == 1 and len(new) == len(old) and demo[at:at+len(old)] == new, old
         allowed.update(range(at, at+len(old)))
-    # Card apps without root: usbmode_exit's line in place (shared_checks has its bytes), read through its one addiu
+    # Card apps without root: usbmode_exit's line in place (shared_checks has its bytes), read through its one addiu,
+    # and Format's addiu pointed at it
     fmt, (ref, addiu) = CARD_MOUNT_M1PLUS
     assert words(ref, 1) == (addiu,) and struct.unpack_from('<I', demo, fileoff(stock, ref))[0] == addiu
     allowed.update(range(fileoff(stock, fmt), fileoff(stock, fmt) + 20))
+    site, before, after = FORMAT_MOUNT_M1PLUS
+    assert words(site, 1) == (before,) and struct.unpack_from('<I', demo, fileoff(stock, site))[0] == after
+    allowed.update(range(fileoff(stock, site), fileoff(stock, site) + 4))
     off, size = PDR_M1PLUS  # .pdr, past every LOAD segment, ships zeroed
     assert demo[off:off+size] == bytes(size) and any(stock[off:off+size])
     assert all(p[1]+p[4] <= off for _, p in segments(stock) if p[0] == 1)
