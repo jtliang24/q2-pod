@@ -18190,6 +18190,10 @@ m.state('playing',position=10000); names=m.poll()
 take=[(c[0],*c[1:3]) for c in m.calls if c[0] in ('player_stop','config_outputchannel','mclSetPcmMode','mclSetMute','device_set_volume','mclSetDacPwr')]
 assert [t[0] for t in take]==['player_stop','config_outputchannel','mclSetPcmMode','mclSetMute','device_set_volume']
 assert take[1][1:]==(1,2) and take[3][1]==0 and take[4][1:]==(37,1)
+# M1 Plus: V2.1's set_outputchannel's third argument, 0 as its start_player passes, powers the DAC on
+# in full (mclSetDacPwr(1), the FPGA loaded; test/m1plus/build.py); a DAC off since boot otherwise never
+# clocks the PCM, and Soloify's first start after a boot stayed silent (V0A3m), as a video did (dev 17).
+if is_m1plus: assert [c[3] for c in m.calls if c[0]=='config_outputchannel']==[0]
 assert ('reset_poweroptions_timer',1,1,0) in [c[:4] for c in m.calls] and m.get(syms['g_dacoff_time'])==0
 m.play=1; m.word(syms['g_dacoff_time'],3); names=m.poll()
 assert 'config_outputchannel' not in names and 'reset_poweroptions_timer' in names and m.get(syms['g_dacoff_time'])==0
