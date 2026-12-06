@@ -22649,8 +22649,8 @@ if not is_m1plus:  # Q2 only: the touch wheel's
     # Wheel QS is gone: a saved Q2POD WHEELQS=1 is a key nobody reads, no row and nothing written.
     m,rows,texts,icons,click=settings_page('display','scroll_view_display',{'WHEELQS':'1'},stock_rows=3,sub=3)
     assert 'Wheel QS' not in texts() and texts()[:2]==['Wheel Sensitivity: 50%','Hold Return: Recent'] and click(1)==[(1,'Q2POD','HOLDRETURN')]; passed()
-else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Smart Awake and Night Shift (upstream 1.6.4's), then Appearance and
-    # Coverflow, with V2.1's icons and chevron, each opening the page again (display_sub) with V2.1's rows dropped.
+else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.1's Brightness and Screen Off, Smart Awake and Night Shift
+    # (upstream 1.6.4's), V2.1's Lock screen and Atmosphere Lamp, then Appearance and Coverflow, with V2.1's icons and chevron, each opening the page again (display_sub) with V2.1's rows dropped.
     # Coverflow: Artist Albums, Coverflow Sort and Refresh Coverflow (1.4.5); Controls (System's row, upstream 1.6.4):
     # the knob and its direction, Hold Return, Buttons Lock and Double Tap to Turn On; Appearance: Theme, Light Mode,
     # Accent, Home, Shortcut (4.5) and Battery, Theme's preset leaving the square corners alone. Not there: Corners (the
@@ -22658,7 +22658,8 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Smart Awake and Night Sh
     # Playing (4.6).
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4)
     assert texts()==['Smart Awake','Night Shift: Off','Appearance','Cover Flow'] and icons==['sset_display','sset_display','sset_display','pset_covermode']
-    assert m.nodes[m.settings_view]['children'][4:]==rows  # after V2.1's four
+    stock=[c for c in m.nodes[m.settings_view]['children'] if c not in rows]
+    assert m.nodes[m.settings_view]['children']==stock[:2]+rows[:2]+stock[2:]+rows[2:] and len(stock)==4
     assert switch_image(m,rows[0])=='switch_off' and all(m.nodes[m.nodes[r]['children'][-1]].get('image')=='right_arrow' for r in rows[1:])
     assert click(3)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     # Smart Awake (IPOD KEEPLIT), a switch that only saves; its label outlives a sub-page's opening over Display
@@ -23020,13 +23021,13 @@ if not is_m1plus:
     assert press(m.switch)==[(2,*N)] and press(m.switch)==[(0,*N)]
     assert turn()==[(1,*N),(4900,*K)] and texts()[1]=='Night Shift: 4900K'; passed()  # a move turns it on
 else:
-    # M1 Plus: the main Display page's row after V2.1's four and Smart Awake, before Appearance, with Brightness's icon
+    # M1 Plus: the main Display page's row after Smart Awake, before V2.1's Lock screen, with Brightness's icon
     # (V2.1's sset_display); the same values as the Q2's.
     for config,text in (({},'Off'),({'NIGHTSHIFT':'1'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'2700'},'2700K'),({'NIGHTSHIFT':'1','NIGHTK':'5000'},'5000K'),({'NIGHTSHIFT':'2'},'Auto'),
                         ({'NIGHTSHIFT':'1','NIGHTK':'2750'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'6500'},'3400K'),({'NIGHTK':'2000'},'Off')):
         m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4)
         assert texts()==['Smart Awake','Night Shift: '+text,'Appearance','Cover Flow'] and icons[1]=='sset_display',config
-        assert m.nodes[named(m,m.top,NAMES['VIEW_DISPLAY'])]['children'].index(rows[1])==5 and named(m,rows[1],'label_night'),config
+        assert m.nodes[named(m,m.top,NAMES['VIEW_DISPLAY'])]['children'].index(rows[1])==3 and named(m,rows[1],'label_night'),config
     passed()
     # Its row opens V2.1's Boot volume page re-dressed, as Crossfade's: titled Night Shift, the switch row named so and
     # cycling Off, On and Auto, saved; +/- and the slider step 100K, warmer to the right, a move turning it on; each

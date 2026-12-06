@@ -17,8 +17,8 @@ static int double_tap_click(void *label, event_t *event) {
     double_tap_text(label);
     return 0;
 }
-/* systemset_display_page_init: V2.1's four rows (Brightness, Screen Off, Lock screen, Atmosphere Lamp), then Smart
- * Awake and Night Shift (1.6.0, with Brightness's icon), as upstream 1.6.4's, then Appearance and Coverflow (ipod-ui
+/* systemset_display_page_init: V2.1's four rows (Brightness, Screen Off, Lock screen, Atmosphere Lamp), Smart Awake
+ * and Night Shift (1.6.0, with Brightness's icon) after Screen Off, as upstream 1.6.4's, then Appearance and Coverflow (ipod-ui
  * 4.3), each opening stock's page again (display_open) with its stock rows dropped and its own instead, as the Q2's do.
  * Appearance holds Theme, Light Mode, Accent, Home, Shortcut (4.5, after Home as in the themes' options) and Battery
  * (4.5), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist Albums,
@@ -57,6 +57,12 @@ int ringnav_display(void *win, void *ctx) {
         night_row(list_row_into(view, ICON_DISPLAY, xfade_open, (void *)3)); /* crossfade.c's page, Night Shift's */
         for (int i = DISPLAY_APPEARANCE; i <= DISPLAY_COVERFLOW; ++i)
             widget_set_text_utf8(list_row_into(view, sub_icons[i], display_open, (void *)(long)i), titles[i]);
+        /* Upstream's main_order: Smart Awake and Night Shift after Brightness and Screen Off, before Lock screen
+         * (V2.1's Atmosphere Lamp after it) */
+        if (widget_count_children(view) == 8) {
+            widget_restack(widget_get_child(view, 4), 2);
+            widget_restack(widget_get_child(view, 5), 3);
+        }
         return result;
     }
     widget_destroy_children(view);

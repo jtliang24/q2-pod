@@ -323,14 +323,15 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # the payload's scroll view; scrolled to its end, Time show, Clock and About. Switched
         # off again, then the chevron returns to Display: on V2.1's pages it clicks their own back
         # button (previous_back), which knob_home and display_back tap.
-        ('lockscreen', set_row(2), 4, ('not', 'display')),  # it keeps its title bar, which holds its switch
+        ('lockscreen', set_row(4), 4, ('not', 'display')),  # it keeps its title bar, which holds its switch
         ('lockscreen_on', tap(221, 53), 4, ('not', 'lockscreen')),
         ('lockscreen_end', DOWN_LIST, 4, ('not', 'lockscreen_on')),
         ('lockscreen_off', tap(221, 53), 4, ('as', 'lockscreen')),
         ('lockscreen_back', CHEVRON, 4, ('as', 'display')),
-        # Display's end: V2.1's rows, Smart Awake and Night Shift, then Appearance and Coverflow (ipod-ui 4.3), the last
-        # row. Controls is System's row after Display (upstream 1.6.4): the knob's two rows, Hold Return, Buttons Lock and
-        # Double Tap to Turn On; Knob becomes Navigation once tapped.
+        # Display's end: Brightness, Screen Off, Smart Awake, Night Shift, Lock screen (row 4), Atmosphere Lamp (upstream's
+        # main_order), then Appearance and Coverflow (ipod-ui 4.3), the last row. Controls is System's row after Display
+        # (upstream 1.6.4): the knob's two rows, Hold Return, Buttons Lock and Double Tap to Turn On; Knob becomes
+        # Navigation once tapped.
         ('display_end', DOWN_LIST + ['wait 800'], 4, ('not', 'lockscreen_back')),
         ('display_back', CHEVRON_EDGE, 4, ('as', 'knob_sysset')),
         ('controls', set_row(3), 4, ('not', 'display_back')),
