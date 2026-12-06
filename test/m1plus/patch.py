@@ -23881,6 +23881,31 @@ for pct,charging,want in ((79,2,[]),(80,2,[0]),(79,0,[]),(78,2,[0]),(76,0,[]),(7
 level(m,90); assert m.pass_(O['CHARGE_POLL_MS']-1)[0]==[] and m.pass_(1)[0]==[0]; passed()  # polled, not every pass
 m.open_pages=['usbmode_page']; m.byte(syms['g_usbdac_chargeflag'],0); level(m,70); assert m.pass_()[0]==[0]; passed()
 m=PowerMachine(); level(m,95,2); assert m.pass_()[0]==[]; passed()  # the limit off: stock charges
+if is_m1plus:
+    # The charge switch (usb_charge.c ringnav_charge_switch; V2.1's toolsSetChargeSwitch hooked, test/m1plus/build.py): the
+    # AXP2101's battery/charger written "1\n" or "0\n" with open and write, no shell, for V2.1's own callers and Charge
+    # Limit's alike, each applied as asked; a hold reads as not charging (usb_charge_held, the bar's charge icon).
+    CHARGER='/sys/class/power_supply/battery/charger'
+    class ChargerMachine(PowerMachine):
+        def __init__(self,config={}):
+            super().__init__(config); self.handlers.pop(syms['switch_charge_enable'],None); self.charger=[]; self.fail=False
+            for n in ('write@GLIBC_2.0','system@GLIBC_2.0'): self.handlers[syms[n]]='p:'+n
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,''); a,b,c=(u.reg_read(r) for r in REGS[:3])
+            if name=='p:open@GLIBC_2.0' and self.text(a)==CHARGER:
+                self.calls.append(('open',a,b,0)); self.returns(0xffffffff if self.fail else 0x5c); return
+            if name=='p:write@GLIBC_2.0' and a==0x5c: self.charger.append(bytes(u.mem_read(b,c))); self.returns(c); return
+            return super().hook(u,address,size,unused)
+        def switch(self,on): return signed(self.call(address=syms['switch_charge_enable'],args=(on,0,0,0),gap=0))
+        def held(self): return self.call(address=payload_syms['usb_charge_held'],args=(0,0,0,0),gap=0)
+    def shell(m): return 'system' in [c[0] for c in m.calls]
+    m=ChargerMachine()  # each call clears m.calls: what it ran is read before the next
+    assert m.switch(0)==0 and [c[2] for c in m.calls if c[0]=='open']==[0x80001] and not shell(m)  # O_WRONLY | O_CLOEXEC
+    assert m.charger==[b'0\n'] and m.held()==1
+    assert m.switch(1)==0 and m.charger==[b'0\n',b'1\n'] and m.held()==0
+    m.fail=True; assert m.switch(0)==-1 and m.charger==[b'0\n',b'1\n'] and m.held()==1; passed()  # no file: -1, the ask kept
+    m=ChargerMachine({'CHARGELIMIT':'1'}); level(m,80,2); m.pass_(); assert m.charger==[b'0\n'] and not shell(m) and m.held()==1
+    level(m,75,0); m.pass_(); assert m.charger==[b'0\n',b'1\n'] and not shell(m) and m.held()==0; passed()
 # The screen-off pass idles SCREEN_OFF_SLEEP_MS, and a screen-on pass with no input or animation for
 # IDLE_MS idles IDLE_SLEEP_MS. No file is touched.
 inp_hook=HOOKS['window_manager_dispatch_input_event'][0]

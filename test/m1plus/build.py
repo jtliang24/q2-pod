@@ -1541,6 +1541,35 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                                    0x8fbc0010, 0x2652ffff, 0x1640fff6)
     assert got(0x4e7918) == stock_syms['toolsCheckMount'] and got(0x4e7934) == stock_syms['usleep@GLIBC_2.0']
     assert words(0x4e7944, 1) == (0x2412001f,) and stock_syms['into_standby'] < 0x4e790c
+    # The charge switch (usb_charge.c ringnav_charge_switch, hooked): V2.1's toolsSetChargeSwitch(on) is memset(buf, 0,
+    # 128), sprintf(buf, "echo %d > <CHARGER_SYSFS>", on), system(buf), and nothing else. Its four callers, each a GOT call
+    # (GOT[-0x56d0]): usbmode_page_init (1) and dialog_dialog_bt_test_init and allmusic_page_init (0), each after testing
+    # usbdac_chargeflag (GOT[-0x56d8]) for 1, and the usbmode_exit wrapper (1). config_init reads that flag as PLAYSET
+    # DAC_CHARGE (toolsReadConfig, default "0"; atoi; anything but 0 or 1 is 0).
+    charger = re.search(r'^#define CHARGER_SYSFS "([^"]+)"', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M)[1]
+    dac_key = re.findall(r'^#define DAC_CHARGE_(SECTION|KEY) "([^"]+)"', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M)
+    switch = stock_syms['toolsSetChargeSwitch']
+    assert switch == M1PLUS_HOOKS['toolsSetChargeSwitch'][0] == 0x5ec2c8
+    assert words(switch + 0xc, 26) == (0x27bdff58, 0x8f99f524, 0x24060080, 0xafb000a0, 0x00002825, 0x00808025, 0xafbf00a4,
+                                       0xafbc0010, 0x0320f809, 0x27a40018, 0x02003025, 0x8fbc0010, 0x00402025, 0xafa20098,
+                                       0x8f858020, 0x8f99f5e8, 0x0320f809, 0x24a57868, 0x8fbc0010, 0x8f99f2c8, 0x0320f809,
+                                       0x8fa40098, 0x8fb000a0, 0x8fbf00a4, 0x03e00008, 0x27bd00a8), 'toolsSetChargeSwitch: not the audited body'
+    assert got(switch + 0x10) == stock_syms['memset@GLIBC_2.0'] and got(switch + 0x48) == stock_syms['sprintf@GLIBC_2.0']
+    assert got(switch + 0x58) == stock_syms['system@GLIBC_2.0']
+    assert compared(switch + 0x44, switch + 0x50)[1] == b'echo %d > ' + charger.encode()
+    for site, arg in ((0x545f20, 0x24040001), (0x473994, 0x00002025), (0x528cd4, 0x00002025), (0x545984, 0x24040001)):
+        assert got(site) == switch and words(site + 4, 2)[0 if arg == 0x00002025 else 1] == arg, hex(site)
+    for site in (0x545f10, 0x473988, 0x528cc8):
+        assert got(site) == stock_syms['usbdac_chargeflag'], hex(site)
+    assert stock_syms['usbmode_page_init'] < 0x545f20 and stock_syms['dialog_dialog_bt_test_init'] < 0x473994
+    assert stock_syms['allmusic_page_init'] < 0x528cd4 and stock_syms['usbmode_exit'] < 0x545984
+    assert words(0x545f14, 3) == (0x8c430000, 0x24020001, 0x14620036) and words(0x545974, 4)[1:] == (0x0411ff78, 0, 0x8fbc0010)
+    config = stock_syms['config_init']
+    assert config < 0x4e5230 and got(0x4e5230) == stock_syms['toolsReadConfig'] and got(0x4e5250) == stock_syms['atoi@GLIBC_2.0']
+    assert [n for n, _ in dac_key] == ['SECTION', 'KEY'] and compared(0x4e5224, 0x4e5234)[1].decode() == dac_key[0][1]
+    assert compared(0x4e5228, 0x4e523c)[1].decode() == dac_key[1][1] and compared(0x4e5220, 0x4e522c)[1] == b'0'
+    assert words(0x4e5264, 2) == (0x2c430002, 0x0003100a) and got(0x4e5274) == stock_syms['usbdac_chargeflag']
+    assert words(0x4e5280, 1) == (0xac620000,)  # sw v0, 0(v1)
     # SyncLink's keys (1.5.0's ringnav_post_key, hooked): on_wm_idle_status posts SyncLink's 0x65 (Play/Pause), 0x66 and
     # 0x67 (by rotate_mode, 0x4cece8: 215 or 214) as a press (li $a1, 1) and a release of main_loop() through
     # main_loop_post_key_event (GOT[-0x4be0]), each key its li $a2.

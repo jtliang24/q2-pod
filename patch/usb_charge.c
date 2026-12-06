@@ -11,6 +11,42 @@ static struct {
     widget_t *row; /* Power's USB DAC Charging label, while that page is built */
 } usb_charge __attribute__((section(".scratch")));
 
+#if M1PLUS
+/* The M1 Plus's charge switch is the AXP2101 driver's battery/charger attribute (CHARGER_SYSFS): 1
+ * charges, 0 sets the charge current to 0. V2.1's toolsSetChargeSwitch writes it through
+ * system("echo %d > ..."); this writes it, no shell. charge_off reads it back: 1 held off, 0
+ * charging, -1 unreadable. */
+static int charge_set(int on) {
+    int fd = open(CHARGER_SYSFS, 0x80001); /* O_WRONLY | O_CLOEXEC, MIPS */
+    int n = fd < 0 ? -1 : write(fd, on ? "1\n" : "0\n", 2);
+    if (fd >= 0) close(fd);
+    return n == 2 ? 0 : -1;
+}
+static int charge_off(void) {
+    char c = 0;
+    int fd = open(CHARGER_SYSFS, 0x80000); /* O_RDONLY | O_CLOEXEC, MIPS */
+    int n = fd < 0 ? 0 : read(fd, &c, 1);
+    if (fd >= 0) close(fd);
+    return n == 1 && (c == '0' || c == '1') ? c == '0' : -1;
+}
+
+/* V2.1's own callers of its switch (USB mode's page and exit, the music page, the Bluetooth test)
+ * and Charge Limit's, through charge_set: what each asks is applied as asked, which
+ * usb_charge_held reports. */
+int ringnav_charge_switch(int on) {
+    pthread_mutex_lock(usb_charge.mutex);
+    int result = charge_set(on == 1);
+    usb_charge.applied = on == 1;
+    usb_charge.have_applied = 1;
+    pthread_mutex_unlock(usb_charge.mutex);
+    return result;
+}
+#else
+/* The Q2's charge enable is GPIO PE22, active low. */
+#define charge_set(on) toolsGpioSetValue("PE22", !(on))
+#define charge_off() toolsGpioGetValue("PE22")
+#endif
+
 /* Off allows what stock asks: usbmode_page_init asks for g_usbdac_chargeflag once a host links,
  * usbmode_exit for charging again, so a wall adapter charges and a host doesn't. Never, and the
  * settings not read yet, hold it off under Audio and DAC from the cable's first moment, USB
@@ -22,8 +58,8 @@ static int charge_apply(int force) {
                    (usb_charge.cable == 1 && g_usbmode == 0));
     int enable = allowed && (!usb_charge.have_request || usb_charge.requested);
     if (force || !usb_charge.have_applied || usb_charge.applied != enable ||
-        toolsGpioGetValue("PE22") != !enable) {
-        int result = toolsGpioSetValue("PE22", !enable);
+        charge_off() != !enable) {
+        int result = charge_set(enable);
         usb_charge.applied = enable;
         usb_charge.have_applied = 1;
         return result;
@@ -50,7 +86,7 @@ static void dac_default(void) {
     usb_charge.never = config_value("Q2POD", "DACCHARGENEVER", 2, 0);
     if (config_value("Q2POD", "DACCHARGEOWN", 3, 0) == 2) return;
     g_usbdac_chargeflag = 0;
-    write_int_config(0, "PLAYSET", "USBDAC_CHARGE");
+    write_int_config(0, DAC_CHARGE_SECTION, DAC_CHARGE_KEY);
     write_int_config(2, "Q2POD", "DACCHARGEOWN");
 }
 
@@ -116,7 +152,7 @@ static int dac_click(void *ctx, event_t *event) {
     int mode = (dac_mode() + 1) % 3;
     g_usbdac_chargeflag = mode == 1;
     usb_charge.never = mode == 2;
-    write_int_config(g_usbdac_chargeflag, "PLAYSET", "USBDAC_CHARGE");
+    write_int_config(g_usbdac_chargeflag, DAC_CHARGE_SECTION, DAC_CHARGE_KEY);
     write_int_config(usb_charge.never, "Q2POD", "DACCHARGENEVER");
     ringnav_usb_charge(!st.charge_held && usb_charge_wanted());
     dac_text();

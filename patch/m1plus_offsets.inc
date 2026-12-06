@@ -507,6 +507,12 @@ static inline int arc_out(int r, int y) {
 #define CHARGE_STOP 80
 #define CHARGE_RESUME 75
 #define CHARGE_POLL_MS 5000
+/* The charge switch (usb_charge.c charge_set): the AXP2101 driver's attribute, 1 charging, 0 the
+ * charge current 0, which V2.1's toolsSetChargeSwitch (0x5ec2c8) echoes to. V2.1 keeps the USB DAC
+ * charging choice as PLAYSET DAC_CHARGE (the DAC screen's switch, usbdac_chargeflag). */
+#define CHARGER_SYSFS "/sys/class/power_supply/battery/charger"
+#define DAC_CHARGE_SECTION "PLAYSET"
+#define DAC_CHARGE_KEY "DAC_CHARGE"
 /* Standby limit (docs/internals.md#standby-limit): its three choices after Off, in hours of one
  * Standby, after which the Q2 powers off. The M1 hooks V2.1's toolsIntoStandby (0x5e5228) the same way. */
 #define STANDBY_LIMIT_1 1

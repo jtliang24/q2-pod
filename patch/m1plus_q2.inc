@@ -30,6 +30,8 @@
 #define VIEW_BLUETOOTH "scroll_view_bluetooth"
 #define BT_ROW_H 78
 #define ICON_CHARGE "usb_chargeswitch"
+#define DAC_CHARGE_SECTION "PLAYSET" /* stock's USB DAC charging choice (usb_charge.c) */
+#define DAC_CHARGE_KEY "USBDAC_CHARGE"
 #define ICON_POWER "system_powermanager"
 #define BOOT_ICON ICON_POWER /* Boot to's row (navigation.c boot_row) */
 #define STR_CARMODE "system_carmode" /* In-Vehicle Mode's label, stock's string */

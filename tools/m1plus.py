@@ -619,8 +619,8 @@ M1PLUS_PORTS = {
                                      "1.7.5's usb_dac.c); the guard is unported"),
     'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
     # 1.8.1: the USB charging guard drives the Q2's charge enable, GPIO PE22 (usb_charge.c)
-    'switch_charge_enable': ('unported', "1.8.1: USB charging guard; the M1's charge enable GPIO and V2.1's "
-                                         'usbmode page not pinned'),
+    'switch_charge_enable': ('unported', "1.8.1: USB charging guard; V2.1's switch (toolsSetChargeSwitch) is hooked "
+                                         'to the plain sysfs write (ringnav_charge_switch), not yet the guard'),
     'config_init': ('unported', '1.8.1: USB charging guard (the charge choice applied at boot); the guard is unported'),
     'usb_detect': ('unported', "1.8.1: USB charging guard (a cable's insertion); the guard is unported"),
     # 1.8.1's V1.36 sites. Most hold V1.36's own behaviour back to V1.34's: V2.1 behaves as V1.32 there.
@@ -995,6 +995,10 @@ M1PLUS_HOOKS = {
     # Standby Limit: into_standby's suspend to RAM (V1.32's device_standby's), V1.32's instruction for
     # instruction; the M1's rtc-ingenic has the same wakealarm
     'toolsIntoStandby': (0x5e5228, 'ringnav_standby', 'standby'),
+    # The charge switch: V2.1's toolsSetChargeSwitch (V1.36's switch_charge_enable) echoes 1 or 0 to the AXP2101's
+    # battery/charger through system(); usb_charge.c's ringnav_charge_switch writes the file, for its callers (usbmode_page_init,
+    # the usbmode_exit wrapper, allmusic_page_init, dialog_dialog_bt_test_init) and Charge Limit's
+    'toolsSetChargeSwitch': (0x5ec2c8, 'ringnav_charge_switch', None),
     # Standby's resume waits at most 30 x 50 ms for the card's mount (into_standby's toolsCheckMount loop, 0x4e790c), as
     # the Q2's device_standby does: no removed and inserted toasts on the wake. V2.1's check_cardmount_status asks for
     # the toast with a word set to 1 (CARD_TOAST), where V1.36's stores a byte.
