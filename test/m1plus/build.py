@@ -61,7 +61,7 @@ assert m1ipod.CORNER_R == m1['GLASS_R'] == 0 and m1ipod.HOME_LIST_W == 320
 assert {k for k in m1ipod.O if m1ipod.O[k] != ipod.O.get(k)} == {'UI_W', 'UI_H', 'GLASS_R', 'BATT_ROOM', 'SET_ROW', 'SET_ROWS',
                                                                 'SET_STOCK_ROW', 'LIB_PITCH', 'LIB_BODY', 'LIB_ART', 'HOME_ROW',
                                                                 'HOME_DOT_X', 'HOME_LABEL_END', 'CONFIRM_TOP'} == set(m1plus_ipod.PROFILE) - {'STATUS_H', 'SET_TOP'}
-assert (m1ipod.HOME_ROW, m1ipod.HOME_TEXT_X, ipod.HOME_ROW, ipod.HOME_TEXT_X) == (64, 26, 39, 39)  # the Q2's unchanged
+assert (m1ipod.SET0.home_row, m1ipod.HOME_TEXT_X, ipod.SET0.home_row, ipod.HOME_TEXT_X) == (64, 26, 39, 39)  # the Q2's unchanged
 # 4.4: LIB_ROWS complete library rows from the top of the screen under the bar, on a body inside each row, the art inside
 # the body; ipod.py's names take the M1's (the Q2's stay 72, 68 and 52).
 assert (m1ipod.PITCH, m1ipod.BODY, m1ipod.ART, m1ipod.ART_INSET) == (m1['LIB_PITCH'], m1['LIB_BODY'], m1['LIB_ART'], m1['LIB_ART_INSET']) == (64, 60, 40, 10)
@@ -413,7 +413,9 @@ def shared_checks(directory, manifest, stock, demo, read):
     # The lock window's 12-hour clock reads hour:minutes (H:mm), in stock HH:TT's slot after its 24-hour hh:mm.
     assert demo.index(LOCK_CLOCK_12H[1]) == stock.index(LOCK_CLOCK_12H[0]) and LOCK_CLOCK_12H[0] not in demo
     tag_old, tag_new = read('stock.squashfs', TAG_C), read('rootfs.squashfs', TAG_C)
-    assert tag_new == patch_m4b_cover(tag_old)
+    from build import zero_pdr  # the Q2 ships stock's executables' .pdr zeroed (1.9.1); the M1 only demo's
+    bare = (lambda b, name: b) if m1plus else zero_pdr
+    assert tag_new == bare(patch_m4b_cover(tag_old), TAG_C)
     assert manifest['changed_assets'][TAG_C] == dict(original_sha256=sha(tag_old), sha256=sha(tag_new))
     tag_segment = segments(tag_new)[-1][1]
     assert tag_segment[0] == 1 and tag_segment[2] == 0x30000 and tag_segment[4:7] == (48, 48, 5)
@@ -438,19 +440,31 @@ def shared_checks(directory, manifest, stock, demo, read):
         assert absent.returncode != 0, 'release rootfs contains q2remote'
     assert read('rootfs.squashfs', S90PLAY) == expected_start
     assert read('rootfs.squashfs', S11LOGO) == read('stock.squashfs', S11LOGO).replace(*LOGO_HOOK)  # the card's logo, if saved
-    assert read('rootfs.squashfs', BLUEALSA2) == read('stock.squashfs', BLUEALSA2).replace(*BT_KEEPALIVE)  # keep-alive 5 s
+    if not m1plus:  # card apps without root (build.py APP_UID): unported on the M1, whose card isn't mounted for them
+        # q2mount, executable, from the mdev script and USB storage's end, and wpa_supplicant's saves 600
+        from build import SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD, PASSWD_HOOK, GROUP, GROUP_HOOK, Q2MOUNT, Q2MOUNT_SH, CARD_MOUNT_FMT, CARD_MOUNT_LINE
+        assert read('rootfs.squashfs', SD_MOUNT) == read('stock.squashfs', SD_MOUNT).replace(*SD_MOUNT_HOOK)
+        assert read('rootfs.squashfs', WIFI_CONNECT) == read('stock.squashfs', WIFI_CONNECT).replace(*WPA_HOOK)
+        for path, hook in ((PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):  # APP_UID in audio for bluealsa's dbus policy
+            assert read('rootfs.squashfs', path) == read('stock.squashfs', path).replace(*hook)
+        assert read('rootfs.squashfs', Q2MOUNT) == Q2MOUNT_SH
+        mode = next(l for l in run('unsquashfs', '-lls', directory/'rootfs.squashfs', Q2MOUNT).splitlines() if l.endswith('/'+Q2MOUNT)).split()[0]
+        assert mode.startswith('-rwx') and mode[9] == 'x', mode
+        assert demo[fileoff(demo, CARD_MOUNT_FMT):][:20] == CARD_MOUNT_LINE[1]
+    assert read('rootfs.squashfs', BLUEALSA2) == read('stock.squashfs', BLUEALSA2).replace(*BT_KEEPALIVE)  # keep-alive 5 s, Receive Audio
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
-    assert read('rootfs.squashfs', BLUETOOTHD) == daemon.replace(*BT_GRACE) != daemon
-    # bluealsa: AAC capability, DROP jumps, silence sites and one appended LOAD payload.
-    from build import BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, patch_bluealsa, segments
+    assert read('rootfs.squashfs', BLUETOOTHD) == bare(daemon.replace(*BT_GRACE), BLUETOOTHD) != bare(daemon, BLUETOOTHD)
+    # bluealsa: AAC capability, the A2DP Sink default, DROP jumps, silence sites and one appended LOAD payload.
+    from build import BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa, segments
     old, new = read('stock.squashfs', BLUEALSA), read('rootfs.squashfs', BLUEALSA)
     header = segments(old)[-1][0]
     allowed = {AAC_44K1, *range(header, header+32)}
-    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), *((a, 4) for a, *_ in BT_SILENCE_SITES)):
+    for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), *((a, 4) for a, *_ in BT_SILENCE_SITES)):
         off = fileoff(old, address)
         allowed.update(range(off, off+size))
-    assert {i for i in range(len(old)) if old[i] != new[i]} <= allowed
-    assert new == patch_bluealsa(old)
+    plain = bare(old, BLUEALSA)
+    assert {i for i in range(len(old)) if plain[i] != new[i]} <= allowed
+    assert new == bare(patch_bluealsa(old), BLUEALSA)
     assert segments(new)[-1][1][2] == BT_DROP_PAYLOAD
     assert new[AAC_44K1] == 0 and manifest['bluealsa_sha256'] == sha(new)
     from bluealsa import check as check_bluetooth_drop
@@ -522,8 +536,8 @@ def shared_checks(directory, manifest, stock, demo, read):
             assert struct.unpack_from('<I', new, fileoff(old, address))[0] == value
     # The Q2's FLAC fast paths (tools/flac.py, on by default) patch hciplayer's sync calls and LPC/output
     # pointers; unported on M1.
-    from flac import EXPERIMENTS, patch_words as flac_words
-    flac = () if m1plus else flac_words(EXPERIMENTS, symbols(directory/'peq'/'peq.elf'))
+    from flac import patch_words as flac_words
+    flac = () if m1plus else flac_words(True, symbols(directory/'peq'/'peq.elf'))
     gates += [fileoff(old, a) for a, _, _ in flac]
     differ = [i for i in range(start, start+size) if old[i] != new[i]]
     assert set(differ) <= {*range(off, off+4), *(i for g in gates for i in range(g, g+4))} and not any(new[off:off+4])
@@ -704,10 +718,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     letters = [u for lo, hi in STOCK_LETTERS for u in range(lo, hi + 1)]
     assert not any(u in old_map for u in letters) and all(new_font['glyf'][new_map[u]].isComposite() for u in letters)
     assert set(range(0x1ea0, 0x1efa)) <= set(letters)
-    assert {u: new_map[u] for u in old_map} == {**old_map, **{c: old_map[q] for c, q in QUOTES.items()}}
+    # post 3.0 (1.9.1's e6195be8): no glyph names, so glyphs compare by id; stock's mapped glyphs keep theirs
+    old_id, new_id = old_font.getGlyphID, new_font.getGlyphID
+    assert new_font['post'].formatType == 3
+    assert {u: new_id(new_map[u]) for u in old_map} == {**{u: old_id(n) for u, n in old_map.items()},
+                                                         **{c: old_id(old_map[q]) for c, q in QUOTES.items()}}
     full, empty = (new_map[c] for c in (0x2665, 0x2661))
     g = new_font['glyf']
-    assert new_font['hmtx'][empty] == new_font['hmtx'][full] == (old_font['hmtx'][full][0] + 32, g[full].xMin)
+    assert new_font['hmtx'][empty] == new_font['hmtx'][full] == (old_font['hmtx'][old_map[0x2665]][0] + 32, g[full].xMin)
     assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
     assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
     # The config a reset copies: Enlarged Album Art and Standby off, as the Q2's default_config makes it. V2.1's own
@@ -1787,11 +1805,47 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert b'md-gpio-keys\0' in stock_file('module_driver/keyboard_gpio_add.ko')
         assert b'sh keyboard_gpio_add.sh' in stock_file('module_driver/driver_default_init_script.sh')
 
+def mount_check():
+    """q2mount (build.py Q2MOUNT_SH) and the mdev script's line before stock's under the host sh, ntfs-3g and mount
+    stand-ins on PATH: the card for APP_UID, else as stock mounts it, and a failure that leaves stock's lines to run."""
+    import os, subprocess, tempfile, pathlib
+    from build import Q2MOUNT_SH, SD_MOUNT_HOOK, APP_UID
+    with tempfile.TemporaryDirectory(prefix='q2-mount-') as tmp:
+        tmp = pathlib.Path(tmp)
+        (tmp/'bin').mkdir()
+        log = tmp/'log'
+        for name, takes in (('ntfs-3g', '$NTFS'), ('mount', '$FAT')):  # the card's kind; OPT=0: the driver refuses -o
+            (tmp/'bin'/name).write_text(f'#!/bin/sh\necho "{name} $*" >> {log}\n[ "$1" = -o ] && [ "$OPT" = 0 ] && exit 1\n[ "{takes}" = 1 ]\n')
+            (tmp/'bin'/name).chmod(0o755)
+        (tmp/'q2mount').write_bytes(Q2MOUNT_SH)
+        (tmp/'q2mount').chmod(0o755)
+        def mounted(script, **card):
+            log.write_text('')
+            env = {**os.environ, 'PATH': f'{tmp}/bin:{os.environ["PATH"]}', 'NTFS': '0', 'FAT': '0', 'OPT': '1', **card}
+            status = subprocess.run(['sh', '-c', script], env=env).returncode
+            return status, log.read_text().splitlines()
+        o, dev = f'-o uid={APP_UID},gid={APP_UID}', '/dev/mmcblk0p1'
+        q2mount = f'{tmp}/q2mount {dev}'
+        assert mounted(q2mount, NTFS='1') == (0, [f'ntfs-3g {o} {dev} /mnt/mmc'])
+        assert mounted(q2mount, NTFS='1', OPT='0') == (0, [f'ntfs-3g {o} {dev} /mnt/mmc', f'ntfs-3g {dev} /mnt/mmc'])
+        assert mounted(q2mount, FAT='1') == (0, [f'ntfs-3g {o} {dev} /mnt/mmc', f'ntfs-3g {dev} /mnt/mmc', f'mount {o} {dev} /mnt/mmc'])
+        assert mounted(q2mount, FAT='1', OPT='0')[1][-2:] == [f'mount {o} {dev} /mnt/mmc', f'mount {dev} /mnt/mmc']
+        status, tried = mounted(q2mount)  # nothing mounts: nonzero, so stock's own lines run after it
+        assert status and len(tried) == 4
+        # The mdev script's add: q2mount, then stock's ntfs-3g and mount only if it failed, its $? the ntfs-3g's
+        stock = '\tntfs-3g /dev/$MDEV /mnt/mmc\n\tif [ $? -ne 0 ];then\n\t\tmount /dev/$MDEV /mnt/mmc\n\tfi\n'
+        hooked = 'MDEV=mmcblk0p1\n' + stock.replace(*(h.decode() for h in SD_MOUNT_HOOK)).replace('/usr/bin/q2mount', f'{tmp}/q2mount')
+        assert mounted(hooked, FAT='1')[1] == mounted(q2mount, FAT='1')[1]  # q2mount mounted it: stock's lines don't run
+        (tmp/'q2mount').write_text('#!/bin/sh\nexit 1\n')  # one that can't mount: stock's lines, as before
+        assert mounted(hooked, FAT='1')[1] == [f'ntfs-3g {dev} /mnt/mmc', f'mount {dev} /mnt/mmc']
+    print('Card mount: for the card apps\' uid, else as stock mounts it, and stock\'s own lines after a failed q2mount, passed.')
+mount_check()
+
 def validate_assets(directory):
     import functools, json, re, struct, subprocess
     from build import sha, run, fileoff, symbols, BLUEALSA, AAC_44K1, GRADIENT_LEAF, WM_PAINT_LEAF, QUEUE_LEAF, HELPER, HELPER_LIKE, BOOT, BOOT_HOOK, REMOTE, REMOTE_HOOK, LOG_HOOK, WHEEL_LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, LOGO_LIGHT, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, RTC_WRITE, WIFI_LPS, HOOKS, LOCK_CLOCK_12H, WATCHDOG, WATCHDOG_SLEEP, DROP_CACHES, STREAM_POLL_CALLS, DARK_POLLS, WHEEL_TS_READ, PDR
     from ipod import (ART_PLACEHOLDERS, sized_art, AUDIT, TOOLBAR_SWITCHES, BOTTOM, CONFIRM, VOLUME, BIGCOVER, BC_ART, BC_TITLE_PAD, QUICK_SETTINGS, QS_TOP, QS_LABEL_GAP, QS_LABEL_H,
-                      QS_LABEL_W, QS_ROW_GAP, QS_PITCH, QS_BAR, QS_TOUCH, QS_EDGE, QS_SUN, HOME_LABEL_END, HOME_LIST_W, HOME_TEXT_X, HOME_TOP, PITCH, ARTIST_PAGE, HOME_OURS, HOME_PAGE, HOME_ROW, HOME_ROWS, NAVBAR_ONLY, PLAYING_PAGE, SET_ROW, SET_ROWS, SET_TOP, UI_ASSETS,
+                      QS_LABEL_W, QS_ROW_GAP, QS_PITCH, QS_BAR, QS_TOUCH, QS_EDGE, QS_SUN, HOME_LABEL_END, HOME_LIST_W, HOME_TEXT_X, HOME_TOP, PITCH, ARTIST_PAGE, HOME_OURS, HOME_PAGE, HOME_ROWS, NAVBAR_ONLY, PLAYING_PAGE, SET_ROW, SET_ROWS, SET_TOP, UI_ASSETS,
                       NP_BAR, NP_TOUCH, NP_MARGIN, NP_POS_X, NP_TOP, STATUS_BAR, STATUS_HIDDEN, STATUS_LEFT, STATUS_MARGIN, STATUS_RIGHT, CLOCK_MIN, CLOCK_TEXT, corner_inset, corner_x,
                       STATUS_ICONS, status_icon, QUIET_ICONS, quiet_icon, SET_ICON, SET_STOCK_ICON, SETTINGS_ICONS, SETTINGS_SLIDERS, decode, slider_plain, imagemagick, inc, png_header, settings_icon, walk,
                       patch_asset, patch_code, patch_style, style_props, SLIDE, SET0, status_metrics, CLASSIC_LIGHT_FONT_SRC, NP_IPOD_TIME_WS)
@@ -1828,6 +1882,14 @@ def validate_assets(directory):
     changed = manifest['changed_assets']
     xx = 'release/assets/default/raw/images/xx/'
     STOCK_NAMED_ICONS = ('menu_coverflow.png', 'menu_coverflowdown.png')
+    # Stock's other executables and libraries ship their .pdr zeroed too (build.py zero_pdr), each otherwise stock's;
+    # hciplayer's, patched, too.
+    from build import zero_pdr
+    for rel in ('usr/sbin/wpa_supplicant', 'release/bin/libawtk.so', 'usr/lib/libavcodec.so.58.54.100'):
+        old = read('stock.squashfs', rel)
+        assert read('rootfs.squashfs', rel) == zero_pdr(old, rel) != old, rel
+    player = read('rootfs.squashfs', 'usr/bin/hciplayer')
+    assert zero_pdr(player, 'hciplayer') == player
     # Every stock UI asset with Chinese text is given in English (english_ui), the edited ones after their edit.
     from build import CJK, english_ui
     ui = 'release/assets/default/raw/ui/'
@@ -1928,14 +1990,14 @@ def validate_assets(directory):
     assert named['label_lyricmsg']['self_layout'] == 'default(x=0,y=73,w=100%,h=28)'
     # Curly quotes draw the straight glyphs, ♡ takes ♥'s box and advance, and the letters stock lacks are
     # added (font_letters); other tables keep their stock bytes (head: its checksum), but for the added
-    # glyphs' counts in hhea and maxp and their names in post.
+    # glyphs' counts in hhea and maxp, and post, which keeps no names.
     from build import QUOTES, STOCK_LETTERS
     from fontTools.ttLib import TTFont
     old, new = (TTFont(io.BytesIO(read(i, FONT))) for i in ('stock.squashfs', 'rootfs.squashfs'))
-    assert all(new.getBestCmap()[c] == old.getBestCmap()[q] for c, q in QUOTES.items())
+    assert all(new.getGlyphID(new.getBestCmap()[c]) == old.getGlyphID(old.getBestCmap()[q]) for c, q in QUOTES.items())
     full, empty = (new.getBestCmap()[c] for c in (0x2665, 0x2661))
     g = new['glyf']
-    assert new['hmtx'][empty] == new['hmtx'][full] == (old['hmtx'][full][0] + 32, g[full].xMin)
+    assert new['hmtx'][empty] == new['hmtx'][full] == (old['hmtx'][old.getBestCmap()[0x2665]][0] + 32, g[full].xMin)
     assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
     assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
     letters = [u for lo, hi in STOCK_LETTERS for u in range(lo, hi + 1) if u not in old.getBestCmap()]
@@ -1945,7 +2007,10 @@ def validate_assets(directory):
     assert all(new.reader[t] == old.reader[t] for t in old.reader.keys() if t not in ('cmap', 'head', 'glyf', 'loca', 'hmtx', 'hhea', 'maxp', 'post'))
     for t, grown in (('hhea', {'numberOfHMetrics'}), ('maxp', {'numGlyphs', 'maxComponentDepth', 'maxComponentElements', 'maxCompositeContours', 'maxCompositePoints'})):
         assert {k: v for k, v in vars(new[t]).items() if k not in grown} == {k: v for k, v in vars(old[t]).items() if k not in grown}
-    assert new.getGlyphOrder()[:len(old.getGlyphOrder())] == old.getGlyphOrder()  # post: names added, none changed
+    # post 3.0: no glyph names, which stb_truetype never reads; stock's mapped glyphs keep their ids, the added ones follow
+    assert new['post'].formatType == 3 and all(new.getGlyphID(new.getBestCmap()[u]) == old.getGlyphID(name)
+                                               for u, name in old.getBestCmap().items() if u not in QUOTES)
+    assert all(new.getGlyphID(new.getBestCmap()[u]) >= old['maxp'].numGlyphs for u in letters)
     # Include every excluded UI screen and saved-preference defaults in byte parity checks.
     paths = [l.removeprefix('squashfs-root/') for l in run('unsquashfs', '-l', directory/'stock.squashfs').splitlines()
              if ('/raw/ui/' in l or '/raw/styles/' in l) and l.endswith('.bin') or l.endswith('/config.ini')]
@@ -2151,7 +2216,7 @@ def validate_assets(directory):
             # The Settings list: stock's Playback and System setting rows (stock binds them; their
             # labels are literal), hidden in the list's place until Home's Settings row slides it in.
             assert sl == 'list_view' and sp['name'] == 'list_view_homeset' and sp['visible'] == 'false'
-            assert sg == [0, HOME_TOP, HOME_LIST_W, 2*HOME_ROW] and [r[2]['name'] for r in ss[3]] == ['btn_playset', 'btn_sysset']
+            assert sg == [0, HOME_TOP, HOME_LIST_W, 2*SET0.home_row] and [r[2]['name'] for r in ss[3]] == ['btn_playset', 'btn_sysset']
             assert [r[3][1][2]['name'] for r in ss[3]] == ['img_playset', 'img_sysset'] and [r[3][0][2]['text'] for r in ss[3]] == ['Playback', 'System']
             # The art fills the right panel below the status bar; the payload fits and crops it.
             assert art[0] == 'image' and art[1] == [0, 0, 375, BOTTOM] and art[2]['draw_type'] == 'fill' and HOME_LIST_W == 375
@@ -2165,7 +2230,7 @@ def validate_assets(directory):
                 assert label[1][0] + label[1][2] == image[1][2] - HOME_LABEL_END and label[1][2] >= 100
                 assert label[2]['only_focus'] == 'true' and label[2]['ellipses'] == 'true'
             assert [r[3][0][2].get('text') for r in sv[3]] == [None, 'Library', 'Cover Flow', None, 'Rockbox', None, 'Settings']
-            assert lg == [0, HOME_TOP, HOME_LIST_W, 7*HOME_ROW] and HOME_TOP + 7*HOME_ROW <= BOTTOM - HOME_TOP
+            assert lg == [0, HOME_TOP, HOME_LIST_W, 7*SET0.home_row] and HOME_TOP + 7*SET0.home_row <= BOTTOM - HOME_TOP
             # Home: Carousel's: stock's carousel and arrows after the lists, hidden and taking no taps
             # until chosen (coverflow_home_layout); its cards stock's in their places, Library's label
             # literal, Coverflow's after it and the Shortcut's after Folder on their own images.
@@ -2183,13 +2248,13 @@ def validate_assets(directory):
             dot = inc('HOME_DOT_X'), inc('HOME_DOT')
             assert HOME_TEXT_X == sum(dot) + inc('HOME_DOT_GAP')
             # The dot and the labels clear the bottom row's corner.
-            assert dot[0] >= corner_x(SET0.bar + HOME_TOP + 6*HOME_ROW + (HOME_ROW - dot[1])//2, dot[1])
-            assert HOME_TEXT_X >= corner_x(SET0.bar + HOME_TOP + 6*HOME_ROW + 9, 20)
+            assert dot[0] >= corner_x(SET0.bar + HOME_TOP + 6*SET0.home_row + (SET0.home_row - dot[1])//2, dot[1])
+            assert HOME_TEXT_X >= corner_x(SET0.bar + HOME_TOP + 6*SET0.home_row + 9, 20)
             # Split (coverflow_home_layout) gives the menu half the screen, the art the rest;
             # Split's glyph ends 13px before the art, as in the Home concept.
             assert inc('HOME_SPLIT_W') == 375 // 2
             assert inc('CHEVRON_W') - 30 - inc('HOME_CHEVRON_SHIFT') == 13
-            assert inc('HOME_MODERN_TEXT_X') >= corner_x(SET0.bar + HOME_TOP + 6*HOME_ROW + 9, 20)
+            assert inc('HOME_MODERN_TEXT_X') >= corner_x(SET0.bar + HOME_TOP + 6*SET0.home_row + 9, 20)
             # Modern's labels stop short of Split's glyph (x 20 to 30 of list_into) and Full's.
             for row, shift in ((inc('HOME_SPLIT_W'), inc('HOME_CHEVRON_SHIFT')), (inc('HOME_MODERN_ROW'), inc('HOME_FULL_CHEVRON_SHIFT'))):
                 assert row - inc('HOME_MODERN_LABEL_END') + 5 <= row - inc('CHEVRON_W') + shift + 20
