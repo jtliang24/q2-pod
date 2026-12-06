@@ -245,6 +245,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'WHEEL_MODE': ((0x504ba4, 0x0003100a, 0x24020001),),
         # 1.8.5: config_init's jalr atoi of SYSSET LANGUAGE becomes li $v0, 2 (en_US), whatever an older version saved.
         'LANGUAGE_EN': ((0x50482c, 0x0320f809, 0x24020002),),
+        # 1.9.1: checkBluetoothStatus' two bal getBtService -> jal headset_bt_service (Receive Audio), and device_standby's
+        # jalr system("umount /mnt/mmc") -> jal ringnav_standby_umount, the command still in $a0 from the delay slot.
+        'BT_SERVICE': ((0x4fd764, 0x0411f6a0, 'headset_bt_service'), (0x4fd9fc, 0x0411f5fa, 'headset_bt_service')),
+        'STANDBY_UMOUNT': ((0x502438, 0x0320f809, 'ringnav_standby_umount'),),
     },
     # V2.1's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.1's copy.
     'm1plus': {
@@ -519,6 +523,8 @@ CALL_SITE_PURPOSES = {
     'HSCROLL_LULL': 'a scrolling label holds at its start',
     'HSCROLL_ONCE': 'a single pass holds its end',
     'TIMEZONES': 'the extra time zones',
+    'BT_SERVICE': 'Bluetooth: Receive Audio off sends',
+    'STANDBY_UMOUNT': "Standby's unmount waits for the card",
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -635,6 +641,15 @@ M1PLUS_PORTS = {
     'systemset_netservice_page_init': ('unported', "1.9.0's 0d7f06c8: card apps whose q2app says row=network (a VPN) "
                                                    "after stock's rows in System settings, Network (netservice.c); "
                                                    'a new feature, not ported in a merge step'),
+    # 1.9.1
+    'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every stock "
+                                   'text; V2.1 has locale_info_tr (0x658db4), not pinned; a new feature, not ported in a '
+                                   'merge step'),
+    'systemset_language_page_init': ('unported', "1.9.1's Languages: the Language page's rows of the card's packs; "
+                                                 "V2.1's page is its own (0x4a80b0), and the M1's System Setting hides "
+                                                 'Language (1.8.4)'),
+    'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): checkBluetoothStatus' getBtService sites at V2.1's "
+                               "0x4d5a10 not pinned; the Bluetooth page's row is hidden on the M1"),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:

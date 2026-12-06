@@ -3579,12 +3579,14 @@ int ringnav_btrows(widget_t *win, void *ctx) {
 #endif
     pod_rows(win, VIEW_BLUETOOTH, POD_RESUME, 1, icons);
     pod_rows(win, VIEW_BLUETOOTH, POD_BT_LINK, 1, icons);
-    pod_rows(win, VIEW_BLUETOOTH, POD_BT_RECEIVE, 1, icons);
+    /* M1 Plus: no Receive Audio, whose BT_SERVICE sites are unported (V2.1's getBtService) */
+    if (!M1PLUS) pod_rows(win, VIEW_BLUETOOTH, POD_BT_RECEIVE, 1, icons);
+    const unsigned ours = M1PLUS ? 2 : 3;
     widget_t *view = win ? widget_lookup(win, VIEW_BLUETOOTH, 1) : (void *)0;
     unsigned n = view ? widget_count_children(view) : 0;
-    if (n < 3) return result;
-    for (unsigned k = 0; k < 3; ++k) {
-        widget_t *row = widget_get_child(view, n - 3 + k);
+    if (n < ours) return result;
+    for (unsigned k = 0; k < ours; ++k) {
+        widget_t *row = widget_get_child(view, n - ours + k);
         widget_resize(row, I(row, W_W), BT_ROW_H);
         widget_restack(row, 4 + k);
     }
