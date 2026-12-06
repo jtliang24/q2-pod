@@ -440,17 +440,18 @@ def shared_checks(directory, manifest, stock, demo, read):
         assert absent.returncode != 0, 'release rootfs contains q2remote'
     assert read('rootfs.squashfs', S90PLAY) == expected_start
     assert read('rootfs.squashfs', S11LOGO) == read('stock.squashfs', S11LOGO).replace(*LOGO_HOOK)  # the card's logo, if saved
-    if not m1plus:  # card apps without root (build.py APP_UID): unported on the M1, whose card isn't mounted for them
-        # q2mount, executable, from the mdev script and USB storage's end, and wpa_supplicant's saves 600
-        from build import SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD, PASSWD_HOOK, GROUP, GROUP_HOOK, Q2MOUNT, Q2MOUNT_SH, CARD_MOUNT_FMT, CARD_MOUNT_LINE
-        assert read('rootfs.squashfs', SD_MOUNT) == read('stock.squashfs', SD_MOUNT).replace(*SD_MOUNT_HOOK)
-        assert read('rootfs.squashfs', WIFI_CONNECT) == read('stock.squashfs', WIFI_CONNECT).replace(*WPA_HOOK)
-        for path, hook in ((PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):  # APP_UID in audio for bluealsa's dbus policy
-            assert read('rootfs.squashfs', path) == read('stock.squashfs', path).replace(*hook)
-        assert read('rootfs.squashfs', Q2MOUNT) == Q2MOUNT_SH
-        mode = next(l for l in run('unsquashfs', '-lls', directory/'rootfs.squashfs', Q2MOUNT).splitlines() if l.endswith('/'+Q2MOUNT)).split()[0]
-        assert mode.startswith('-rwx') and mode[9] == 'x', mode
-        assert demo[fileoff(demo, CARD_MOUNT_FMT):][:20] == CARD_MOUNT_LINE[1]
+    # Card apps without root (build.py APP_UID): q2mount, executable, from the mdev script and USB storage's end, and
+    # wpa_supplicant's saves 600; the M1's usbmode_exit line is V2.1's (m1plus.py CARD_MOUNT_M1PLUS)
+    from build import SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD, PASSWD_HOOK, GROUP, GROUP_HOOK, Q2MOUNT, Q2MOUNT_SH, CARD_MOUNT_FMT, CARD_MOUNT_LINE
+    if m1plus: CARD_MOUNT_FMT = m1.CARD_MOUNT_M1PLUS[0]
+    assert read('rootfs.squashfs', SD_MOUNT) == read('stock.squashfs', SD_MOUNT).replace(*SD_MOUNT_HOOK)
+    assert read('rootfs.squashfs', WIFI_CONNECT) == read('stock.squashfs', WIFI_CONNECT).replace(*WPA_HOOK)
+    for path, hook in ((PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):  # APP_UID in audio for bluealsa's dbus policy
+        assert read('rootfs.squashfs', path) == read('stock.squashfs', path).replace(*hook)
+    assert read('rootfs.squashfs', Q2MOUNT) == Q2MOUNT_SH
+    mode = next(l for l in run('unsquashfs', '-lls', directory/'rootfs.squashfs', Q2MOUNT).splitlines() if l.endswith('/'+Q2MOUNT)).split()[0]
+    assert mode.startswith('-rwx') and mode[9] == 'x', mode
+    assert demo[fileoff(demo, CARD_MOUNT_FMT):][:20] == CARD_MOUNT_LINE[1]
     assert read('rootfs.squashfs', BLUEALSA2) == read('stock.squashfs', BLUEALSA2).replace(*BT_KEEPALIVE)  # keep-alive 5 s, Receive Audio
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
     assert read('rootfs.squashfs', BLUETOOTHD) == bare(daemon.replace(*BT_GRACE), BLUETOOTHD) != bare(daemon, BLUETOOTHD)
@@ -590,9 +591,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     what the boot hook relies on."""
     import filecmp, os, pathlib, re, struct, subprocess, tarfile, tempfile
     from build import (sha, run, fileoff, segments, symbols, BASE, RTC_WRITE, WIFI_LPS, LOCK_CLOCK_12H, TAG_C, ICONS, STOCK_EQ,
-                       OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO)
+                       OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
+                       Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, RTC_READ_M1PLUS,
-                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page)
+                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page,
+                        CARD_MOUNT_M1PLUS)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # One Now Playing for the local page and Spotify's (m1plus_np_view.c): navigation.c takes the file under M1PLUS where the Q2 has its
@@ -1713,6 +1716,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         at = stock.index(old)
         assert stock.count(old) == 1 and len(new) == len(old) and demo[at:at+len(old)] == new, old
         allowed.update(range(at, at+len(old)))
+    # Card apps without root: usbmode_exit's line in place (shared_checks has its bytes), read through its one addiu
+    fmt, (ref, addiu) = CARD_MOUNT_M1PLUS
+    assert words(ref, 1) == (addiu,) and struct.unpack_from('<I', demo, fileoff(stock, ref))[0] == addiu
+    allowed.update(range(fileoff(stock, fmt), fileoff(stock, fmt) + 20))
     off, size = PDR_M1PLUS  # .pdr, past every LOAD segment, ships zeroed
     assert demo[off:off+size] == bytes(size) and any(stock[off:off+size])
     assert all(p[1]+p[4] <= off for _, p in segments(stock) if p[0] == 1)
@@ -1749,7 +1756,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     xx = 'release/assets/default/raw/images/xx/'
     added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks', 'photos',
                                                                     'longsongs', 'era')} | {
-             xx+f'stream_{n}.png' for n in ('spotify', 'radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT} | ({REMOTE} if manifest['dev'] else set())
+             xx+f'stream_{n}.png' for n in ('spotify', 'radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT} | ({REMOTE} if manifest['dev'] else set())
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too
@@ -1759,7 +1766,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
     added |= {xx+f'home_card_{row}{s}.png' for row in m1ipod.HOME_ROWS for s in ('', '_down')}
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
-    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS} | {
+    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
+                SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]}
     logo = xx+'logo.jpg'
@@ -1800,6 +1808,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         # q2boot's Play/Pause (KEY_PLAYPAUSE) is on the "md-gpio-keys" device.
         stock_file = lambda rel: pathlib.Path(old[rel]).read_bytes()
         assert re.search(rb'^\s*touch +/tmp/mmc_add$', stock_file('etc/mdev/add_removesd.sh'), re.M)
+        # mount_check's stock lines, which SD_MOUNT_HOOK goes before, are V2.1's
+        assert b'\tntfs-3g /dev/$MDEV /mnt/mmc\n\tif [ $? -ne 0 ];then\n\t\tmount /dev/$MDEV /mnt/mmc\n\tfi\n' in stock_file(SD_MOUNT)
         assert re.search(rb'mmcblk\[0-9\]p\[0-9\] .* /etc/mdev/add_removesd\.sh', stock_file('etc/mdev.conf'))
         assert re.search(rb'^echo gpio="\w+" key_code=164 tag="KEY_PLAYPAUSE"', stock_file('module_driver/keyboard_gpio_add.sh'), re.M)
         assert b'md-gpio-keys\0' in stock_file('module_driver/keyboard_gpio_add.ko')

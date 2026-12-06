@@ -12,7 +12,8 @@ from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BA
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
-                   APP_UID, GLYPH_FALLBACK_MACRO)
+                   APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD,
+                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
@@ -675,8 +676,8 @@ M1PLUS_PORTS = {
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
-# 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; STANDBY_UMOUNT is ported; the
-# A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
+# 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; STANDBY_UMOUNT and card apps
+# without root, CARD_MOUNT_M1PLUS below, are ported; the A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
 # Receive Audio row BTRECEIVE stays unset, so bluealsa starts as the Q2's with Receive Audio on):
 #   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000;
 #   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.1's font_get_glyph (0x6508b0) is the
@@ -685,10 +686,15 @@ M1PLUS_PORTS = {
 #     (compile_common), with about 158 KB of room under SCRATCH;
 #   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
 #     demo's alone (PDR_M1PLUS); its rootfs has 1.4 MB over ROOTFS_FREE_MIN;
-#   APP_UID's rootfs files (q2mount, the mdev script, wifi_connect.sh's umask, passwd and group) and CARD_MOUNT_LINE in
-#     usbmode_exit (a53d8769, 5579051d): card apps without root; V2.1's mdev script and usbmode_exit line are not
-#     pinned, and on a card not mounted for APP_UID app_card() is 0, so apps run as root, as before;
 #   the build summary's room line: m1plus.build prints none.
+# Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.1 mounts the card as V1.32 does. Its mdev
+# script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
+# the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
+# Q2's lines, so build.py's hooks and q2mount go in unchanged. usbmode_exit (0x54575c) sprintfs the same
+# "ntfs-3g %s /mnt/mmc" for system() through its one addiu, and its plain "mount %s /mnt/mmc" (0x74aa28) only when that
+# fails. The line's tail "mnt/mmc" (0x7523bc) is also the folder the System Update thread (0x471070) hands
+# update_firmware (its addiu at 0x47109c), so CARD_MOUNT_LINE keeps it there, as on the Q2.
+CARD_MOUNT_M1PLUS = (0x7523b0, (0x5458c8, 0x24a523b0))  # addiu $a1, $a1, 0x23b0
 # The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.1's config_init reads
 # STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.1's says COVERMODE=0 already, and
 # WHEELMODE is ruled out above.
@@ -1858,8 +1864,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     names = ''.join(n.removesuffix('.png') + '\\0' for n in m1plus_ipod.AUDIT['settings_icons'])
     header.append(f'#define SETTINGS_ICON_NAMES "{names}"')
     header.append(f'#define ROCKBOX_FLAG "{ROCKBOX_FLAG}"')  # Home's Rockbox row, for S90play
-    # app_user.c's uid: the M1's card isn't mounted for it (q2mount is unported), so app_card() is 0 and apps run as root
-    header.append(f'#define APP_UID {APP_UID}')
+    header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount (CARD_MOUNT_M1PLUS)
     # script.c's fallback ranges: ringnav_font_glyph is unhooked on the M1 (Languages, FONT_GLYPH_LEAF unported)
     header.append(GLYPH_FALLBACK_MACRO)
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
@@ -1941,6 +1946,12 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     (out/'watchdog').write_bytes(cat(WATCHDOG).replace(*WATCHDOG_SLEEP))
     for name, address, old, new in call_site_words(True, ps):
         patch_word(patched, address, old, new, CALL_SITE_PURPOSES[name])
+    fmt, (ref, addiu) = CARD_MOUNT_M1PLUS
+    check(struct.unpack_from('<I', patched, fileoff(patched, ref))[0] == addiu, "Unexpected USB storage's card mount")
+    at = fileoff(patched, fmt)
+    check(patched[at:at+20] == CARD_MOUNT_LINE[0], "Unexpected USB storage's card mount line")
+    patched[at:at+20] = CARD_MOUNT_LINE[1]  # the card mounted for card apps (q2mount)
+    check(patched[at+12:at+20] == b'mnt/mmc\0', "the System Update's folder (0x7523bc) overwritten")
     # The iPod UI's private entries and the event ids its code reads (m1plus_ipod.json), as V2.1 has them.
     for name, original in m1plus_ipod.AUDIT['private_prologues'].items():
         check(M1PLUS_PRIVATE_FUNCTIONS[name] == syms[name] and
@@ -1987,6 +1998,10 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     s11logo = cat(S11LOGO)
     check(s11logo.count(LOGO_HOOK[0]) == 1, 'Unexpected S11logo_display_shell')
     (out/'S11logo').write_bytes(s11logo.replace(*LOGO_HOOK))
+    for path, hook in ((SD_MOUNT, SD_MOUNT_HOOK), (WIFI_CONNECT, WPA_HOOK), (PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):
+        script = cat(path)
+        check(script.count(hook[0]) == 1, f'Unexpected {path}')
+        (out/path.rsplit('/', 1)[-1]).write_bytes(script.replace(*hook))
     # assets/boot-logo.jpg is 320x375: an M1 Plus build without --logo keeps V2.1's own splash.
     logo_source = 'stock' if logo == ROOT/'assets/boot-logo.jpg' else 'custom'
     if logo_source == 'stock':
@@ -2000,6 +2015,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     for path, src in ((b'release/bin/demo', out/'demo'), (b'usr/bin/hciplayer', out/'peq/hciplayer'),
                       (BLUEALSA.encode(), out/'bluealsa'), (BLUEALSA2.encode(), out/'bluealsa2'), (BLUETOOTHD.encode(), out/'bluetoothd'),
                       (WATCHDOG.encode(), out/'watchdog'), (S90PLAY.encode(), out/'S90play'), (S11LOGO.encode(), out/'S11logo'),
+                      (SD_MOUNT.encode(), out/'add_removesd.sh'), (WIFI_CONNECT.encode(), out/'wifi_connect.sh'),
+                      (PASSWD.encode(), out/'passwd'), (GROUP.encode(), out/'group'),
                       (b'release/assets/default/raw/images/xx/logo.jpg', logo_target)):
         p = swap_inode(p, path, src)
     # New inodes, each with its stock image's metadata, as build.py adds them: the Coverflow icons, the Library's
@@ -2052,6 +2069,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         ui+m1plus_ipod.PLAYING_STOCK: (ui+m1plus_ipod.PLAYING_PAGE, m1plus_ipod.playing_stock(cat(ui+m1plus_ipod.PLAYING_PAGE))),  # Centred Now Playing (ipod-ui 4.6)
         HELPER: (HELPER_LIKE, compile_helper(out, cat, 'video', 'q2video', HELPER_LIBS)),
         SCROBBLE_CA: ('etc/hosts', (ROOT/'assets/scrobble-ca.pem').read_bytes()),
+        Q2MOUNT: ('etc/init.d/S20urandom', Q2MOUNT_SH),  # an executable script's, as build.py's
         BOOT: (HELPER_LIKE, compile_helper(out, cat, 'boot', 'q2boot', HELPER_LIBS[:1])),
         **({REMOTE: (HELPER_LIKE, compile_helper(out, cat, 'remote', 'q2remote', HELPER_LIBS[:1]))} if dev else {})
     }

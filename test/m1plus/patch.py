@@ -18744,11 +18744,14 @@ if 'LYRIC_SAVE' in SITES:
     # USB storage's end mounts the card as the mdev script does (build.py CARD_MOUNT_FMT): q2mount's line in stock's ntfs-3g
     # line's 20 bytes, its tail still the TF card update's folder (0x7870f4), and stock's plain mount after it for when
     # q2mount fails.
-    if is_m1plus: not_ported("1.9.1 USB storage's end mounts the card for card apps (q2mount: V2.1's usbmode_exit line not pinned)")
+    if is_m1plus:  # V2.1's usbmode_exit: its plain mount elsewhere (0x74aa28), its tail System Update's folder
+        from m1plus import CARD_MOUNT_M1PLUS
+        (CARD_MOUNT_FMT, CARD_MOUNT_REF), CARD_MOUNT_TAIL, CARD_MOUNT_PLAIN = CARD_MOUNT_M1PLUS, 0x7523bc, 0x74aa28
     else:
         from build import CARD_MOUNT_FMT, CARD_MOUNT_REF
-        assert m.text(CARD_MOUNT_FMT)=='q2mount %s /mnt/mmc' and m.text(0x7870f4)=='mnt/mmc' and m.text(CARD_MOUNT_FMT+20)=='mount %s /mnt/mmc'
-        assert m.get(CARD_MOUNT_REF[0])==CARD_MOUNT_REF[1]; passed()
+        CARD_MOUNT_TAIL, CARD_MOUNT_PLAIN = 0x7870f4, CARD_MOUNT_FMT+20
+    assert m.text(CARD_MOUNT_FMT)=='q2mount %s /mnt/mmc' and m.text(CARD_MOUNT_TAIL)=='mnt/mmc' and m.text(CARD_MOUNT_PLAIN)=='mount %s /mnt/mmc'
+    assert m.get(CARD_MOUNT_REF[0])==CARD_MOUNT_REF[1]; passed()
     # Now Playing's cover thread showing that pick (ringnav_cover_copy, at COVER_PICK_CALL): stock's snprintf of
     # cp -f "/mnt/mmc/.downpic/<file name>.jpg" '/tmp/externpic.jpg' for system() becomes the copy, through .part.
     from build import COVER_PICK_CALL
