@@ -350,6 +350,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'BT_STATUS': ((0x4d2cec, 0x8f99f888, None), (0x4d2cf0, 0x0320f809, 'headset_status_register'),
                       (0x4d2cf4, 0x24844738, None)),
         'BT_AUTOLINK': ((0x4d44e4, 0x0411fd04, 'headset_bt_autolink'),),
+        # 1.9.1's STANDBY_UMOUNT: into_standby (V2.1's device_standby) runs system("umount /mnt/mmc") at its jalr, the
+        # command loaded in the delay slot (0x4e7770), before toolsIntoStandby's suspend: jal ringnav_standby_umount.
+        'STANDBY_UMOUNT': ((0x4e776c, 0x0320f809, 'ringnav_standby_umount'),),
         # Now Playing's timer: scroll_view_scroll_to(scroll_lrc, 0, y, 10), its lyric follow, as V1.32's.
         'LYRIC_FOLLOW': ((0x53ad54, 0x8f99acfc, None), (0x53ad64, 0x0320f809, 'ringnav_lyric_follow')),
         # show_player_face's bal to the lyric row builder (LYRIC_ROW_BUILDER, $t9 set before it), after
