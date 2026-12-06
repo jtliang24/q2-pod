@@ -211,6 +211,7 @@ static void centre(widget_t *w, widget_t *art, int dx, int dy) {
  * The art's glyph (its tap) and spinner follow it: centred on it again, the spinner a child of the
  * window, and the glyph hidden with it. */
 void card_rules_apply(widget_t *win, int page) {
+    if (M1PLUS) return; /* unported: card_widgets.inc's names and boxes are the Q2's pages' */
     if (!win || !(st.card_rules >> page & 1) || (page == CARD_PLAYING && np_layout() != NP_IPOD))
         return;
     for (unsigned i = 0; i < ROWS; ++i) {
