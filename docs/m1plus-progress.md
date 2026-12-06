@@ -6986,6 +6986,131 @@ Top Rated (shuffled), paused, and Soloify is paused on Motivation.
 
 **Next:** the findings go to `/plan`, then the large-items round.
 
+## 117. The V0A0m pass fixes: V0A3m and V0A4m (Dec 6)
+
+`fix/v0a0m-pass` from `staging` (`c63cae53`, §116): the fixes to §116's three findings (`.plan/v0a0m-pass-fixes.md`), the V0A3m
+device check of the first two and the investigation of the third (`.plan/v0a3m-pass-findings.md`), the two fixes that check led to
+(`.plan/v0a3m-pass-fixes.md`), and the V0A4m check of those (`.plan/v0a4m-check.md`). Eight commits, `237cdfa6` to `96b47be1`. Each fix
+went in with its test and its docs as separate commits.
+
+**The fixes.**
+- **C, the headset's keys acted twice (`237cdfa6`, docs `a3e28448`).** V2.1 starts the same AVRCP key thread as the Q2's V1.36
+  (`bt_thread_run`, `0x63858c`, on `/dev/input/event4`; V1.36's is `btinput_thread_run`), which posts each headset press as a toggle
+  beside `headset.c`'s worker. `tools/m1plus.py` had `BT_INPUT` as `q2only` ("V2.1 has no btinput_thread_run"), which was wrong. It went
+  unnoticed while the worker acted 100-250 ms after stock's toggle and set to a state that agreed; upstream `7ac48f80` (the worker wakes
+  the UI loop at once) puts the worker first, so stock's toggle undid it: Pause did nothing, Play played a moment and stopped, and demo's
+  `===pause===` and `===play===` came in pairs. `BT_INPUT` moves to V2.1's call sites (`jr $ra; move $v0,$zero`, as `DROP_CACHES`).
+  `main_loop_init` stores the NULL and `main_loop`'s teardown (`0x637178`) tests it before destroying the thread, as a failed open's. The
+  patch suite's `BT_INPUT` scenario runs on both models, and the QEMU boot harness checks that stock opens `event4` at startup and the
+  build does not. `docs/internals.md`'s Stock options held names V2.1's address beside V1.36's.
+- **B, the knob's press on Crossfade and Night Shift (`37885557`, docs `ec9f737e`).** The page `patch/crossfade.c` re-dresses is stock's
+  Boot volume page, which ringnav doesn't navigate, so in Knob: Navigation the knob keeps the volume there and its press reached V2.1
+  as the power key: a single press turned the screen off, and a double press's second woke it again (§116's B; `xfade_key`'s Centre never
+  saw it). `xfade_knob_key` takes the press as the page's Centre, as Quick Settings' `quick_knob_key` does: a single press turns the
+  switch (after `DOUBLE_CLICK_MS`), and a double press stays V2.1's power key, the screen off, which now stays off. Knob: Volume, the
+  boot guard and Resume Songs' page (no switch) keep V2.1's key. The call sits beside `quick_knob_key` in `m1plus_nav_knob.inc`. The
+  M1 suite (`test/m1plus/patch.py`) has a new check for it.
+- **A, Soloify's first start after boot (`e675b9d9`, docs `2c01d701`).** See the cause below. `dac_take` in `patch/radio.c` passes 0 again
+  as the third argument of V2.1's `set_outputchannel` under `#if M1PLUS`, as `a03b158f` had it; the Q2's call is unchanged. The M1 suite
+  checks the 0 again, now on Spotify's start (the video case it sat in went with 1.9.0's video player), and it fails on the build before.
+  `docs/m1plus.md`'s `dac_take` entry says it.
+- **D, the headset's Next and Previous left Now Playing on the old song (`cbd76026`, docs `96b47be1`).** Found by the user at the V0A3m
+  check (below). V2.1's Now Playing shows a new track only once `force_refreshflag` (`0xa05a63`) is set, and its lock window only once
+  `screensaver_refresh` (`0xa05a60`) is; the skip keys' `next_quick_click` (`0x4ccf00`) and `prev_quick_click` (`0x4cccb0`) set both
+  after the change. `media_key` calls `player_next_music` and `player_prev_music` directly, and since C's fix V2.1's own thread no longer
+  posts the headset's keys through the skip keys' path, so nothing set them. `media_key`'s local Next and Previous now set both after the
+  change (`skip_shown`, through `FORCE_REFRESH` and the new `SCREENSAVER_REFRESH`, as `ringnav_start_queue` does), both 0 on the Q2. The M1
+  suite checks both flags after a headset Next and Previous on Now Playing, and fails on the build before.
+
+**V0A3m: the check of C and B, and A's investigation.** Build `V0A3m` (`work/fix/v0a0m-pass`, head `ec9f737e`, `update.bin` sha256
+`12a33d69…`, payload `9180c1ad…`; peek accepts the payload hash), flashed by the user. Logs and shots in `work/fix/v0a3m-pass/`; every
+reboot was a shell `reboot` over `q2remote`, none a power-off.
+- **C, headset (item 1):** by hand (the user), Play/Pause works as expected and Next and Previous skip once. Over `q2remote` the headset
+  was no longer connected (Wi-Fi on, so Bluetooth off), so the fd check couldn't be made with it present; demo's fds are `event1`,
+  `event2` and `event3` only, and its startup log (`demo-boot1.log`) opens only those three. That boot's dmesg had `Lenovo Legion Tab
+  (AVRCP)` as input4 and `FIIO EH11 (AVRCP)` as input5. The demo log shows single `pause` or `play` per press; two `pause` and `play`
+  pairs sit before a `next` load, which reads as the skip's own sequence. **FF/RW closed:** the user's headphones have no Fast Forward or
+  Rewind buttons, so there is nothing to confirm and the fix stands.
+- **B, Crossfade and Night Shift (item 2):** pass. The user: the knob's presses work as expected. Over `q2remote`, a double Centre with
+  a 45 ms gap on the Night Shift page: `g_backlight_status` 0 after 3.5 s, one `h320qn01_power_off` (861.98 s) and no `power_on`, the
+  switch still On after waking. On the Crossfade page: 0 after 3.5 s, one `power_off` (922.18 s), still Off after waking. A single Centre
+  wasn't tried over `q2remote` (it would change the user's setting); the user's check covers it.
+- **A, Soloify's first start (item 3):** failed in every variant, and the cause is in the firmware. As uid 1000, 3 of 3 failed (u1-u3):
+  `aplay` RUNNING, `hw_ptr` stuck at 16 for 40 s, `write error: Input/output error` about 21 s after each open, the relay's restarts the
+  same. As root, 3 of 3 failed (r1-r3): no `.soloify/q2app` exists to copy (Soloify's `run` deletes it on the M1, and `spotify.c` reads
+  none), so each boot bind-mounted a test `aplay.sh` that pipes into a FIFO played by a root `aplay` with the same line; `aplay` Uid 0,
+  same `hw_ptr` 16, same I/O error, same dmesg. A first try at running the whole relay as root from the shell was void and discarded.
+  After local music on the same boot (L) it failed too: V2.1 powered the DAC off 30 s after the pause (`on[0]` at 96.7 s), before
+  Soloify's Play at 159.9 s. Every failing start lacked `on[1]`, the FPGA load, `on[2]`, `dac_set_filter` and `dac_set_gain`; the pause
+  and play that recovered u1 (184-185 s) had them all.
+  **Cause:** `dac_take` called V2.1's `set_outputchannel` with V1.32's two arguments, so `$a2` was whatever the register held; on the
+  output path V2.1 calls `mclSetDacPwr(a2 ? 100 : 1)` (`0x4d6fd4`), and only 1 powers the DAC on in full. The payload's disassembly
+  (`dac_take` at `0xb9c34c` in `work/fix/v0a0m-pass/patch.elf`) sets `$a0` and `$a1` only. A start worked only when `$a2` happened to be
+  0 (the pause and play) or the DAC was still on (within 30 s of local music). This is the dev 17 freeze's fix lost: `a03b158f` (Oct 21)
+  had `#if M1PLUS` pass `(g_headset_output, 2, 0)` in `books.c`'s `dac_take`; upstream `535b6d10` (books out of the firmware, 1.9.0)
+  moved `dac_take` to `radio.c` without the M1 branch, and the 1.9.0 sync (`6e498b97`) took it, which is why A first showed on V0A0m.
+  Internet Radio, video and an `audio=1` game from an idle DAC go through the same `dac_take`. The suite lost its check in the suite
+  merge `78c08c08`. Nothing in Soloify's repo and no `q2app` key or caps word is needed.
+- **D, the headset's Next and Previous leave Now Playing on the old song** (the user, by hand; found here). Leaving Now Playing and
+  coming back shows the right one. Not reproducible over `q2remote` (no Bluetooth while Wi-Fi is on): the device's own Next on Now
+  Playing refreshes at once (Burning Heart 6 of 24 to Wild Child 7 of 24, `s27` to `s28`). The cause is from the code, not a run: the
+  one above, same kind as 1.5.8's F2 (View Queue tap, fixed by `FORCE_REFRESH` in `playback.c:968`). It is new since item 1 removed
+  V2.1's own thread, which had posted the headset's keys through `next_quick_click` (inferred from the code, not run).
+- **Settings touched and restored:** Screen Off 1min, Off, 1min (`LIGHTTIME=3`). `config.ini` against `config-pre-V0A3m.ini` differs in
+  `VOLUME` 21 to 20, `BTVOLUME` 44 to 38, `PLAYMODE` 2 to 0, `BTLINKMAC` (the FIIO EH11's) and `NIGHTSHIFT` 0 to 2 (Auto). All were so
+  when the pass began; the user's own (the `PLAYMODE` 2 to 0 too), not reverted. `.soloify/aplay.sh` is unchanged (md5 `99fd85f4…`, the
+  bind mount went with the reboot) and `.soloify/q2app` was never created. The probe scripts and their logs came off the card (copies
+  in `work/fix/v0a3m-pass/card-*.log`). The local queue ended on Blue Skies 5 of 24, paused, and Soloify paused on Just a Little Walk on
+  the Moon. The Night Shift switch and Crossfade were untouched; the boot target `q2pod` is kept.
+
+**Not fixed.** USB storage's end remounts the card with `fmask=0022,dmask=0022` (the umask of demo's `system()`) where boot and a
+reinsert use 0000. `Q2MOUNT_SH` is upstream's, shared with the Q2, so a change is an upstream one; it is harmless for card apps (uid 1000
+owns everything), and §116 keeps the note. The `/tmp/q2-umount.log` named in §115 doesn't exist: Standby's log is
+`/mnt/data/q2-card-busy`, written only when the umount fails.
+
+**V0A4m: the check of A and D.** Build `V0A4m` (`work/fix/v0a3m-fixes`, head `96b47be1`, About "dev 4", `update.bin` sha256
+`18405d1e…`; peek accepts the payload hash). Gates: all pass at `96b47be1` (`work/fix/v0a3m-fixes-gates.log`, from `work/gatetree` with
+`--base 1.9.1`, 25 steps). `fndiff` against V0A3m (`work/fix/v0a3m-fixes-fndiff.txt`): 3 of 2202 functions changed, `dac_take` (A),
+`media_key` (D; static `skip_shown` inlined) and `ringnav_about` (the version string only). The Q2's `update.tar` is byte-identical.
+Staged over `q2remote` with the hash checked, config backed up as `/mnt/mmc/.q2/config-pre-V0A4m.ini` (md5 `d4caf2f8…`), and flashed by
+the user. Logs and shots in `work/fix/v0a4m-check/`.
+- **A, Soloify's first start: pass, 5 of 5 over `q2remote` (shell `reboot`) plus the user's power-off.** `aplay` ran as uid 1000 each
+  time, with no `aplay` I/O error, no spot.log "output lost" and no `es9069q … -5` at a start.
+  - u1 (Liked Songs, Motivation): `hw_ptr` 16 to 2,141,720 over about 52 s; `on[1]` 96.06 s, `on[2]` 97.08, filter and gain 97.18,
+    `es9069q_startup` 97.96.
+  - u2 and u3 (Now Playing's Play): 16 to 1,845,432 over 46 s and 16 to 1,907,320 over 46 s, each with `on[1]`, the FPGA, `on[2]`, filter
+    and gain.
+  - L (the V0A3m failing case): local Something Tragic played 71 to 82.6 s and paused, V2.1 powered the DAC off (`on[0]` at 112.6 s),
+    Soloify's Play at 161 s: 201,856 to 1,833,048, with the full power-up from `on[1]` at 162.85 s.
+  - Radio (fresh reboot, Internet Radio, Favourites, 102.7 KIIS FM, `q2video -r plughw:0,0` as root): 16 to 1,997,072 at 48 kHz, with
+    `on[1]` 90.28 s, `on[2]` 91.30, filter and gain 91.41. Stopped with Play.
+  - Power-off (the user, by hand): Soloify played and "seems correct"; dmesg `on[1]` 22.57 s, FPGA and `on[2]` 23.56, filter and gain
+    23.67, `es9069q_startup` 24.49.
+- **D, the headset's Next and Previous: pass** (the user, by hand, FIIO EH11). Next and Previous show the new track on Now Playing, and
+  Play/Pause acts once per press.
+
+**Notes, not findings:**
+- **A race at a start.** On u2, u3 and L, `aplay` opened the PCM (`es9069q_startup`, `hw_params`) 0.5 to 0.9 s after `on[1]`, before the
+  FPGA load finished; each time five `fpga_sound_i2c_write 0x0e/0x06/0x00/0x0f/0x05 err -5!` (i2c1 NOACK) came, then `fpga=ret[1]` and
+  `on[2]`. Playback was unaffected and the user heard nothing wrong. It is a race between V2.1's DAC power-up and an app opening the PCM at
+  once; u1, the radio and the power-off start had the startup after `on[2]`.
+- **Boot-time `es9069q … -5` lines** (the probe at about 3.1 s, hciplayer's first open at about 6 s) appear in every boot, V0A3m's too:
+  boot noise. On the power-off boot, a pause and replay within 30 s (the DAC still on, no new power-up) logged `es9069q … -5` at 38.8,
+  41.8 and 53.9 s; the user heard it play correctly.
+
+**Settings touched and restored (V0A4m):** Screen Off 1min, Off, 1min (`LIGHTTIME=3`), through the UI. `config.ini` against
+`config-pre-V0A4m.ini` differs only in `BTVOLUME` 38 to 57, already so before the check (the user's headset use); left. The probe scripts
+and mark files (`/mnt/mmc/.q2/v0a4m-*`) came off the card; Soloify's own spot.log and aplay.log are kept. The player is paused on local
+Something Tragic (9 of 24 at 0:17), Soloify on Motivation. Boot target `q2pod` kept.
+
+**Process note: the sync recipe has no step for a moved function's M1 branch.** `a03b158f`'s fix sat in an `#if M1PLUS` branch of
+`books.c`'s `dac_take`, and upstream's 1.9.0 moved the function to `radio.c`, out of that file. The upstream-sync recipe has no step that
+catches an `#if M1PLUS` branch in a file upstream deletes when it moves the function elsewhere, so the 1.9.0 sync took upstream's
+`radio.c` and the M1's argument was gone. The skill itself was not changed.
+
+**Next:** land `fix/v0a0m-pass` on `staging` (pushing is the user's call), then the large-items round (the settings restack, Cover Flow's
+flick, the USB charging guard, the FLAC measurement) and 1.9.2 onward.
+
 ## How to check a build now
 
 ```sh
