@@ -6898,6 +6898,94 @@ functions. The new objects are `app_user` (5), `card_rules` (10), `card_theme` (
 
 **Next:** land on `staging`; then the user's flash and device pass; then the large-items round.
 
+## 116. Device pass: V0A0m (1.9.0 + 1.9.1) (Dec 6)
+
+§115's "For the device pass" list and §114's 1.9.0 items on `V0A0m` (§115: `work/sync/1.9.1`, About "1.9.1 dev 2",
+`update.bin` sha256 `f9f32950…`), flashed by the user. The system update's peek accepts the payload hash. Over `q2remote`, with the
+user's hands for the card, USB storage, standby and Bluetooth. Shots are in `work/sync/1.9.1-pass/`; findings in
+`.plan/v0a0m-pass-findings.md`. Three findings (A, B, C).
+
+**A. Card apps without root.**
+- **Pass:** `/mnt/mmc` mounts uid=1000,gid=1000 after boot, and after the five reboots of the pass (`ls -lnd` 1000 1000). A card out
+  and in (user): uid=1000,gid=1000, and the app writes the card; dmesg's exFAT probe errors on `mmcblk4` are the whole-disk probe,
+  as at every boot. USB storage plugged, ejected and unplugged (user): uid=1000,gid=1000, and the app writes (see the masks below).
+  Standby and resume (user, Auto-standby On, 5 min idle): `PM: suspend entry (deep)` and `suspend exit`, the card came back as a
+  removal and an insert, uid=1000,gid=1000 with boot's masks, the app writes, and there is no `/mnt/data/q2-card-busy` (it is
+  written only when the umount fails; there is no `/tmp/q2-umount.log`, so §115's name for it was wrong) and no "not properly
+  unmounted". Soloify's `run` and `q2-soloify` have Uid/Gid 1000 and Groups 28 29, play through `aplay` (the user heard it) and
+  write spot.log on the card; File Browser and the store's installs also run and write as uid 1000. After an app start `/dev/fb0` is
+  root:video 660, `/dev/shanling_dac` and `/dev/snd/*` root:audio 660; `wpa_supplicant.conf`, `tidal.conf` (644 before the start,
+  600 after) and `q2remote.key` are 600, and there is no `login.conf` on this device. Soloify plays; Bluetooth through bluealsa
+  works both ways (user; bluealsa runs as root). q2remote's shell is `uid=0(root)`, and System Update's TF card update finds
+  `update.bin` ("Confirm Update?"); Cancel.
+- **Not reached:** a Wi-Fi save staying 600 (it would re-save the user's network).
+- **Dropped:** the `audio=1` game check: games are not ported to the M1 (the user, Dec 6).
+- **Left to the user:** the Format check, outside this record.
+
+**B. Structural 1.9.1.**
+- **Pass:** the queue, Crossfade Off, Cover Flow (opens on the playing album) and the status bar (play/pause icon, battery, charging
+  bolt) are kept across reboots; Home, the Library lists, Now Playing, the settings pages, the App Store and a Cover Flow smoke.
+  Double Centre keeps the screen off on the main menu list, the EQ and Now Playing. Crossfade is Off and Night Shift is Off. A test
+  `/Q2Pod/theme.txt` (accent `#c04a8a`, bg `#1e1226`, battery inside, `home_page hide btn_playing`, `text btn_folder Albums`,
+  `playing_page hide img_cover`) under Modern was copied at the first boot and applied at the second: pink accent, aubergine pages,
+  battery inside, the Now Playing row hidden, Folder renamed Albums; Now Playing kept its cover and the lock screen was V2.1's own.
+  With the file removed and two reboots, all was back. V2.1's confirm dialog reads Cancel / OK. The App Store's rows are present,
+  with Soloify last (row 24 of the live list). With Scan Song Durations on, Cover Flow's track rows read "Lorien Testard · 02:50"
+  in Modern and Minimal; with it off they stay one line, as upstream `dfae3795`.
+- **Fail:** double Centre on the Crossfade and Night Shift pages (finding B).
+- **Fail:** the headphones' play/pause while the M1 sends (finding C). Sending to the headphones and receiving from a phone work (user).
+- **Not reached:** a card app's leftover `.play` not replayed after a restart (it needs a card app's leftover `.play`); it is left to
+  the gates.
+
+**C. 1.9.0.**
+- **Pass:** Subsonic installed gives its Streaming row, and removed it is gone, the other rows unchanged. Pulsar and Contour are
+  among the visualizer's styles (a tap cycles them), put back to the user's radial style. Play/Pause held on Library, Ratings, Top
+  Rated plays it shuffled (upstream does it on Ratings rows only; Albums' hold is its menu). Library has no Books or Videos rows,
+  with `Books` and `Videos` folders on the card. The kept `.scratch` state also counts here (B above).
+- **Listed, not installed:** the store's Books, Videos and Groovebox rows.
+- **Not reached:** File Browser's QR page has a PIN (shown with its caption), but no app with a sign-in approved elsewhere was at hand.
+- **Not tried:** Wi-Fi transfer accepting the new video types.
+
+**Findings:**
+- **A, Soloify's first start after boot gives no sound.** After boot (local music paused, hciplayer holding the PCM), Soloify, Liked
+  Songs, a song: the clock ran, `aplay` (uid 1000) owned the PCM in RUNNING with `hw_ptr` stuck at 16, then `aplay: pcm_write:2051:
+  write error: Input/output error` and spot.log `output lost: hardware gone`. Pause and play again: it played (the user heard it). The
+  next track played, and a fresh start after local music (hciplayer) played too. dmesg: the failed start had
+  `es9069q_startup`, `hw_params` and `mute[OFF]` without the `headphonetype on[2]`, `dac_set_filter`, `dac_set_gain` sequence the
+  working starts had, and the next open logged `es9069q ... ASoC: error ... -5` (I2C). No permission errors are in any log, so the
+  pass doesn't show whether root would have done the same. To decide: reproduce on a fresh boot as uid 1000 and with the app as
+  root (q2app `root=1`, or V09Em), then fix in the app or the firmware. Shots `s11`, `s13`, `s14`.
+- **B, double Centre on the Crossfade and Night Shift slider pages doesn't keep the screen off.** The panel powers off and on
+  again about 0.2 s later to V2.1's lock screen (dmesg `h320qn01_power_off`, then `_power_on`): 2 of 2 on Crossfade, 1 of 1 on Night
+  Shift, with a 45 ms host-sent gap. The same press stays off on the main menu list, the EQ and Now Playing. It looks like the
+  slider page takes the first press as V2.1's power key and the second wakes it. Shots `s41`, `s43`.
+- **C, the headphones' play/pause (AVRCP) misbehaves while the M1 sends.** A regression: it worked on 1.8.9-m1.1 (the user).
+  Sending local music to Bluetooth headphones, the headphones' pause while playing seems to do nothing, and their play while
+  paused plays a split second and stops. The M1's own Play/Pause works, and everything else Bluetooth does works (send, and receive
+  from a phone through `bluealsa -p a2dp-sink` and `bluealsa-aplay`, all root). demo's log shows `===pause===` and `===play===` in
+  pairs (copy `/mnt/mmc/.q2/bt-pass.demo.log`), which reads as each button press being taken twice, a toggle undoing itself. Logger
+  output is `/mnt/mmc/.q2/bt-pass.log`. To find: where 1.9.0 or 1.9.1 changed the AVRCP key path (Play/Pause's hold at 700 ms and
+  its ringnav chain, the 1.9.0 shuffle hold, or `-O2 --icf=safe`).
+
+**Notes, not findings:**
+- The App Store's Apps tab has Plex, EQ Studio, Mixtape and Tailscale, plus Books, Videos and Groovebox (listed only). Soloify is
+  the last Apps row (24th), after upstream's live list. Games has Six Track and Q2 Hero but no PICO-8: the list the device fetched
+  today (`/mnt/mmc/.q2/sources.list`, 45 lines) has no PICO-8 line, so the store follows upstream's current list.
+- An installed Subsonic's row sits after Podcasts and before Internet Radio, and goes on its removal. The store's "Spotify
+  INSTALLED" row has no Streaming row of its own: Soloify's row stands for it on the M1.
+- **USB storage's masks.** After USB storage's end the card mounts with `fmask=0022,dmask=0022` (folders 755), where boot's and the
+  reinsert's mount has `fmask=0000,dmask=0000,allow_utime=0022` (777). exFAT takes the caller's umask: mdev runs with 0, and
+  `usbmode_exit`'s `system()` from demo with 022. It is harmless for card apps (uid 1000 owns everything) and for root; only another
+  uid loses write. A note for the fix plan (`q2mount` could pass `umask=0` or match boot), not a blocker.
+
+**Settings touched and restored:** Screen Off 1min, set to Off for the pass and back to 1min; the boot target `q2pod` kept. Year Order
+was flipped by a mis-tap and put back to Newest First. Theme Modern, Minimal, Modern again (the Modern preset turned Light Mode On;
+set back to Off; Accent Cobalt unchanged). Scan Song Durations Off, On, Off. The card's theme file was added and removed. Subsonic was
+installed and removed. Auto-standby Off, On (the user), Off; Standby Limit Off, 24 h (the user), Off. The local queue is now Ratings,
+Top Rated (shuffled), paused, and Soloify is paused on Motivation.
+
+**Next:** the findings go to `/plan`, then the large-items round.
+
 ## How to check a build now
 
 ```sh
