@@ -183,6 +183,7 @@
 #define CANVAS_LCD 0x30
 #define CANVAS_ALIGN_V 0x28
 #define CANVAS_ALIGN_H 0x2c
+#define FONT_GET_GLYPH 0x24 /* font_t's get_glyph: V2.1's font_get_glyph @0x6508b0 is V1.36's leaf, word for word */
 #define LCD_FILL_COLOR 0xbc
 #define LCD_STROKE_COLOR 0xc0
 #define LCD_TEXT_COLOR 0xb8     /* lcd_set_text_color @0x6474c4 */
