@@ -288,8 +288,9 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('settings_again', CHEVRON + ['wait 2500'] + CHEVRON, 5, ('not', 'settings', 'about')),
         ('playset', home_row(PLAYBACK), 4, ('not', 'settings_again')),
         # The knob turns the volume (Knob: Volume): the iPod bar draws no figure (V2.1's img_volume and label_volume
-        # stay transparent), the chevron and the play state as they were.
-        ('knob', [KNOB_UP, KNOB_UP], 3, ('still', 'playset', (0, 0, 60, 30))),
+        # stay transparent), the chevron and the play state as they were. The wait outlasts V2.1's volume dialog,
+        # which closes 3 s after the last turn: a 3 s settle caught it still open under a loaded host.
+        ('knob', [KNOB_UP, KNOB_UP], 8, ('still', 'playset', (0, 0, 60, 30))),
         ('eq', set_row(2), 5, ('not', 'playset')),  # the PEQ editor in stock's EQ page
         ('eq_closed', CHEVRON, 4, ('as', 'playset')),  # the PEQ's back: the chevron; stock's EQ page has its own button
         ('eq_again', set_row(2), 5, ('as', 'eq')),
