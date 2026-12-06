@@ -365,3 +365,9 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
   end, steps back as Return does, created after the page's other widgets so it takes the taps there.
 - `photos.c`, `moved`: V2.1's `slide_menu` has no spacer and steps by its height, so on M1 Plus the viewer
   takes the touch (`swiped`) and the paint spaces the photos a screen apart.
+- `radio.c`, `dac_take`: V2.1's `set_outputchannel` takes a third argument, which V1.32's lacks. On the output
+  path it calls `mclSetDacPwr(a2 ? 100 : 1)` (`0x4d6fd4`), and only 1 powers the DAC on in full, its FPGA
+  loaded; `start_player` passes 0 (`test/m1plus/build.py` pins both). So on M1 Plus `dac_take` passes 0, for
+  radio, Spotify's sink and a card game with the sound alike: without it a DAC off since boot or idle never
+  clocks the PCM (progress section 23; lost in the 1.9.0 sync, when upstream moved `dac_take` from `books.c`,
+  and restored after the V0A3m pass). The M1 suite checks the 0 on Spotify's start.
