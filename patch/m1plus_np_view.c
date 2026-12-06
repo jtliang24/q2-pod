@@ -275,12 +275,10 @@ void np_scrub_gone(const np_page_t *p) {
     np_cancel();
 }
 
-/* A single centre press, DOUBLE_CLICK_MS on, never while scrubbing: it replays the release to stock
- * on_wm_keyup_fun, which turns the screen off (it reads only the event's key). */
+/* A single centre press, DOUBLE_CLICK_MS on, never while scrubbing: the screen off (screen_off). */
 static int np_single(const void *info) {
-    static const unsigned release[EVENT_KEY / 4 + 1] = { [EVENT_KEY / 4] = WM_KEY_SLEEP };
     st.np_press = 0;
-    if (g_backlight_status) on_wm_keyup_fun((void *)0, (void *)release);
+    screen_off();
     return 0;
 }
 

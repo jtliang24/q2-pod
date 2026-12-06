@@ -273,6 +273,7 @@ static void wl_note_tick(unsigned now, unsigned before) {
  * second ends it. Here, at the press, so a stalled UI doesn't move it. ponytail: a real turn with
  * two rim presses within WHEEL_ARM_MS in one touch stops until its lift; nothing else ever limits a
  * turn. */
+#endif
 /* The UI loop's idle (navigation.c ringnav_sleep) ends at an input. loop_woken is a futex word:
  * ringnav_queue_event sets it and wakes the UI thread once a key (a wheel tick is two) or, with the
  * screen on, a touch is in the queue, so the pass that follows dispatches it. Whatever else a
@@ -310,6 +311,7 @@ void loop_wait(unsigned ms) {
     loop_woken = 0;
 }
 
+#if !M1PLUS /* the M1 takes no QUEUE_LEAF: only headset.c's worker ends its idle (loop_wake) */
 int ringnav_queue_event(void *loop, const unsigned *r) {
     int (*post)(void *, const void *) =
         loop ? *(int (**)(void *, const void *))((char *)loop + LOOP_POST) : 0;

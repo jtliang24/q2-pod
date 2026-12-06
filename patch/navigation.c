@@ -4468,6 +4468,7 @@ static void np_cancel(void) {
     stop_timer(&st.settle_timer);
     if (st.np_win) playing_timer_start(st.np_win);
 }
+#endif
 
 /***************************************************************************************************
  * Now Playing: keys, page and art
@@ -4480,6 +4481,7 @@ void screen_off(void) {
     if (g_backlight_status) on_wm_keyup_fun((void *)0, (void *)release);
 }
 
+#if !M1PLUS /* m1plus_np_view.c */
 /* A single centre press, DOUBLE_CLICK_MS on, never while scrubbing (with Single Press Scrub, a
  * double press). */
 static int np_single(const void *info) {
