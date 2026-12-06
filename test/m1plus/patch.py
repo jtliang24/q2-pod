@@ -22072,13 +22072,6 @@ if not is_m1plus:
     assert held_key(True)==[down,down,[],0,[],[],0] and held_key(False)==[down,down,down,1250,down,up,0]
     for patched in (True,False): assert held_key(patched,changed=False)==[down,down,down,0,[],up,0],patched
     passed()
-    # A headset's keys are read once (build.py BT_INPUT): stock V1.36's own reader of BlueZ's AVRCP device, which would post
-    # each press as a button beside headset.c's worker, opens nothing and starts no thread; stock's does both.
-    for patched in (True,False):
-        b=Machine(patched); b.mock('tk_thread_create','tk_thread_start','tk_strdup','close@GLIBC_2.0'); b.mock('tk_calloc','tk_free',prefix='alloc:')
-        started=b.call(address=syms['btinput_thread_run'],args=(b.string('/dev/input/event4'),0x1234,0,0),gap=0)
-        assert [c[0] for c in b.calls if c[0] in ('open@GLIBC_2.0','tk_thread_create')]==([] if patched else ['open@GLIBC_2.0','tk_thread_create']) and (not started or not patched)
-    passed()
     # What stock's own key-up handlers do with a key ringnav lets through, on the pages and dialogs Q2 Pod keeps: stop it,
     # or pass it on to on_wm_keyup_fun (stock's volume, screen off and track keys), and the stock function that acts on it.
     # V1.34 changed two things here, in functions that hold no patch site: the toast and the confirm stop the wheel and
@@ -22126,6 +22119,15 @@ if not is_m1plus:
         # updatemusic_dialog, the library scan's: Return and the wheel end there; stock's Centre too, which SCAN_CENTRE sends on
         assert keyups(True,0x4a2a94)=={prev:stop,nxt:stop,ret:stop} and keyups(False,0x4a2a94)=={**wheel,ret:stop}
     stock_keyups(); passed()
+# A headset's keys are read once (BT_INPUT): stock's own reader of BlueZ's AVRCP device (V1.36's btinput_thread_run,
+# V2.1's bt_thread_run, which main_loop_init starts on /dev/input/event4), which would post each press as a button
+# beside headset.c's worker, opens nothing and starts no thread; stock's does both.
+site_patched('BT_INPUT')
+for patched in (True,False):
+    b=Machine(patched); b.mock('tk_thread_create','tk_thread_start','tk_strdup','close@GLIBC_2.0'); b.mock('tk_calloc','tk_free',prefix='alloc:')
+    started=b.call(address=syms['bt_thread_run' if is_m1plus else 'btinput_thread_run'],args=(b.string('/dev/input/event4'),0x1234,0,0),gap=0)
+    assert [c[0] for c in b.calls if c[0] in ('open@GLIBC_2.0','tk_thread_create')]==([] if patched else ['open@GLIBC_2.0','tk_thread_create']) and (not started or not patched)
+passed()
 # SyncLink (#113): Eddict Player's keys, which stock posts with main_loop_post_key_event, reach
 # stock's lock filters dark with the Buttons lock off; the same keys from the buttons stay locked.
 post=HOOKS['main_loop_post_key_event'][0]

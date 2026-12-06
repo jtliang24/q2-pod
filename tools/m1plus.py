@@ -297,6 +297,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # V2.1's check_cpumem is the complete detached memory thread: open drop_caches,
         # write "3" every five one-second sleeps, forever; no other work. Return NULL at entry.
         'DROP_CACHES': ((0x50b810, 0x3c1c0050, 0x03e00008), (0x50b814, 0x279c86c0, 0x00001025)),
+        # V2.1's bt_thread_run is V1.36's btinput_thread_run: main_loop_init starts it on /dev/input/event4, BlueZ's
+        # AVRCP device, which headset.c's worker reads too, so each press would act twice. It returns NULL at entry,
+        # which main_loop_init stores and main_loop's teardown (0x637178) tests, as a failed open's.
+        'BT_INPUT': ((0x63858c, 0x3c1c003d, 0x03e00008), (0x638590, 0x279cb944, 0x00001025)),
         # mclSyncPlayerStatus's outer 200 ms wait, and both cover workers' idle waits.
         # Its inner 10 ms playback/seek settling wait stays native.
         'DARK_POLLS': ((0x5d1814, 0x0320f809, 'ringnav_dark_usleep'),
@@ -474,6 +478,7 @@ CALL_SITE_PURPOSES = {
     'BT_CONNECT_START': 'Bluetooth: Resume on connect',
     'SCAN_LIMIT': 'scan up to 65,000 songs',
     'DROP_CACHES': 'keep the page cache',
+    'BT_INPUT': "a headset's keys are read once",
     'PLAYER_COVER': 'Now Playing art through ffmpeg',
     'BT_INIT': 'Bluetooth callbacks before control thread',
     'BT_PARAMS': 'Bluetooth state initialized before control thread',
@@ -618,7 +623,6 @@ M1PLUS_PORTS = {
     # 1.8.1's V1.36 sites. Most hold V1.36's own behaviour back to V1.34's: V2.1 behaves as V1.32 there.
     'ALBUM_LABELS': ('q2only', "V1.36's Albums rows set their labels' focus through set_hscroll_label_attribute; "
                                'V2.1 has no such function'),
-    'BT_INPUT': ('q2only', "V1.36's own AVRCP key thread; V2.1 has no btinput_thread_run"),
     'FOCUS_RESTORE': ('q2only', "V1.36's Menu Mode focus restore on a reloaded page; V2.1 has none"),
     'HOME_KEYUP': ('q2only', "V1.36's home_page_init binds a key-up of its own; V2.1's binds none"),
     'HSCROLL_GAP': ('q2only', "V1.36's set_hscroll_label_attribute loop gap; V2.1 has no such function"),

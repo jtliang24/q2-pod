@@ -39,7 +39,7 @@ SHIM = r'''
  * Error" and an early return) is written at SN_ADDR: demo is not PIE. Everything else passes. */
 #define RTLD_NEXT ((void *)-1l)
 void *dlsym(void *, const char *);
-int strcmp(const char *, const char *), ftruncate(int, long);
+int strcmp(const char *, const char *), ftruncate(int, long), close(int);
 void *memset(void *, int, unsigned);
 static int fb = -1;
 static int (*real_open)(const char *, int, int);
@@ -66,6 +66,12 @@ int open(const char *path, int flags, int mode) {
         return fb;
     }
     if (key_file(path)) return real_open(key_file(path), 2 /* O_RDWR: a FIFO's open never waits */, 0);
+    /* Stock's AVRCP reader (bt_thread_run) opens BlueZ's device read-only, blocking; headset.c's scan opens
+     * it non-blocking. The sandbox has none: /out/event4 says stock's tried. */
+    if (path && !strcmp(path, "/dev/input/event4") && !(flags & 0x80 /* MIPS O_NONBLOCK */)) {
+        int f = real_open("/out/event4", 0x102, 0644);
+        if (f >= 0) close(f);
+    }
     return real_open(path, flags, mode);
 }
 int open64(const char *path, int flags, int mode) { return open(path, flags, mode); }
@@ -1034,6 +1040,9 @@ if __name__ == '__main__':
             assert (tmp/name/'exit').exists() is False and b'uncaught target signal' not in err, (
                 f'{name} demo ended early: {err[-600:].decode("latin-1")}')
         for name in runs: alive(name)
+        # BT_INPUT: stock starts its AVRCP reader on /dev/input/event4 at startup; the patched demo never does
+        if not args.home_menu:
+            assert [(tmp/n/'event4').exists() for n in ('stock', 'patched')] == [True, False], 'BT_INPUT: event4 opens'
         stock, patched = screen(tmp/'stock'), screen(tmp/'patched')
         if args.captures:
             args.captures.mkdir(parents=True, exist_ok=True)
