@@ -22964,6 +22964,30 @@ else:
     assert press(m.switch)==[(0,*N)] and repaints() and m.nodes[m.vol]['text']=='Off' and texts()[0]=='Night Shift: Off'
     assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
     assert press(m.add)==[(1,*N),(4800,*K)] and texts()[0]=='Night Shift: 4800K'; passed()  # a move turns it on
+    # The knob's press on Crossfade's and Night Shift's page in Knob: Navigation. The page isn't one ringnav
+    # navigates, so the knob keeps the volume and its press reached V2.1 as the power key: a double press turned
+    # the screen off and its second press woke it. The press is the page's Centre (xfade_knob_key): a single
+    # press turns the switch DOUBLE_CLICK_MS on; a double press stays V2.1's power key, the screen off, which
+    # stays off with the switch unturned. Knob: Volume and a press the boot guard holds keep V2.1's key at once.
+    def xf_knob(night,config={},setup=lambda m:None):
+        if night: m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4)
+        else: m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15)
+        m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
+        page=m.prepare_bootvol(); assert click(0 if night else 3)==[] and m.top==page
+        assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
+        setup(m); m.screens=[]; return m
+    def xf_lit(m): return m.u.mem_read(syms['g_backlight_status'],1)[0]
+    def xf_on(m): return m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON']
+    for night in (0,1):
+        m=xf_knob(night); assert m.call(O['KEY_POWER'])==11 and not m.screens
+        m.advance(DC-1,clear=False); assert not xf_on(m)
+        m.advance(1,clear=False); assert xf_on(m) and not m.screens and xf_lit(m) and not m.timers,night; passed()
+        m=xf_knob(night); assert m.call(O['KEY_POWER'])==11 and not m.screens and xf_lit(m)
+        assert m.call(O['KEY_POWER'],gap=100,clear=False)==0 and m.screens==[0] and not xf_lit(m)
+        m.advance(3000,clear=False); assert m.screens==[0] and not xf_lit(m) and not xf_on(m) and not m.timers,night; passed()
+        for kw,screens in ((dict(config={'KNOB':'0'}),[0]),(dict(setup=lambda m:m.byte(O['BOOT_KEY_GUARD'],1)),[])):  # V2.1 drops the guarded release
+            m=xf_knob(night,**kw); assert m.call(O['KEY_POWER'])==0 and m.screens==screens and not m.timers,(night,kw)
+            m.advance(DC,clear=False); assert not xf_on(m),(night,kw); passed()
 # The tint (nightshift.c night_end, stock lcd_end_frame calling it): on, as boot read it, the first
 # normal frame's paint gives the screen's lcd night_end, reading no setting. Each frame warms the
 # pixels drawn in its rect (alpha not 0xf7): red kept, green and blue scaled, alpha 0xf7; one
