@@ -343,6 +343,12 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
   page, since V2.1's Home is a grid of cards and the Q2 Pod card follows them.
 - `crossfade.c`, `xfade_open`: V2.1's Boot volume page has its switch on a settings row
   (`VIEW_BOOTVOL_SWITCH`), which becomes Crossfade's, and its title bar's Back button stays stock's.
+- `headset.c`, `media_key`: V2.1's Now Playing shows a new track only when `force_refreshflag` (`0xa05a63`)
+  is set, and its lock window only when `screensaver_refresh` (`0xa05a60`) is; its skip keys
+  (`next_quick_click` `0x4ccf00`, `prev_quick_click` `0x4cccb0`) set both after the change. A headset's local
+  Next and Previous call `player_next_music` and `player_prev_music` directly, so `skip_shown` sets them
+  after (`FORCE_REFRESH`, `SCREENSAVER_REFRESH`, both 0 on the Q2), as `ringnav_start_queue` sets
+  `FORCE_REFRESH` after a View Queue start.
 - `lockscreen.c`, `big_clock`: the Large clock's top line is at `LOCK_CLOCK_Y`; at its right end the M1
   Plus shows V2.1's battery icon with its level bar, where the Q2 shows the percent.
 - `navigation.c`, `ringnav_art_header`: V2.1's album page big cover snprintf is at `0x525b84`.
