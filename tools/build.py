@@ -1208,10 +1208,11 @@ CLASSIC_LIGHT_NOTICE = ("Modified version of TeX Gyre Heros Bold 2.004: cut to p
 def classic_light_font():
     return subset_font(ROOT/'assets/fonts/texgyreheros-bold.otf', 'Q2 Pod Classic Light', 'CLASSIC_LIGHT_RANGES', CLASSIC_LIGHT_NOTICE)
 
-def relabel(data):
+def relabel(data, labels=LABELS):
     """A strings/*.bin value replaced: after a u16 0 and a u16 pair count, a u32 offset to each key and
-    value, in file order; the offsets past each change move with it."""
-    for key, old, new in LABELS:
+    value, in file order; the offsets past each change move with it. labels is the (key, old, new) table
+    (the M1 Plus passes its own, tools/m1plus.py)."""
+    for key, old, new in labels:
         at = data.find(b'\0' + key + b'\0' + old + b'\0')
         check(at > 0 and data.count(b'\0' + key + b'\0') == 1, f'Unexpected {key.decode()} label')
         at += len(key) + 2

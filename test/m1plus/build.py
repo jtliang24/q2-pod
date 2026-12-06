@@ -739,7 +739,23 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert chinese - changed_ui == {'search_page.bin'}  # its Chinese is the edit's tips, which stock sets (search_tips1)
     keylock = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/keylock_page.bin')))}
     assert [keylock[f'scrlabel{i}']['text'] for i in (1, 2, 3)] == ['Lock Volume Only', 'Lock Buttons Only', 'Lock Volume & Buttons']
-    assert set(manifest['changed_assets']) == {TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS} | {
+    # Stock's English labels (relabel over M1_LABELS): Idle reads Power, sset_prove Certification, no Chinese
+    # left but the language names; the table reads back through langpack with only those values changed.
+    from build import relabel
+    from m1plus import M1_LABELS
+    from langpack import read_table
+    strings = 'release/assets/default/raw/strings/en_US.bin'
+    old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 27
+    assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
+    before, after = read_table(old), read_table(new)
+    assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404
+    renamed = {k.decode(): (o.decode(), n.decode()) for k, o, n in M1_LABELS}
+    assert {k: (o, n) for (k, o), (_, n) in zip(before, after) if o != n} == renamed
+    table = dict(after)
+    assert table['sset_powermanager'] == 'Power' and table['sset_prove'] == 'Certification' and table['hifimusic'] == 'HiFi Music'
+    assert {k for k, v in after if CJK.search(v)} == {'lan_japanese', 'lan_simplified', 'lan_traditional'}
+    assert set(manifest['changed_assets']) == {TAG_C, FONT, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
         raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui}} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
@@ -1819,7 +1835,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                 SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]} | {
-        raw_ui + p for p in changed_ui}  # the pages english_ui gives in English
+        raw_ui + p for p in changed_ui} | {'release/assets/default/raw/strings/en_US.bin'}  # english_ui's pages, relabel's labels
     logo = xx+'logo.jpg'
     with tempfile.TemporaryDirectory(prefix='m1-rootfs-') as tmp:
         trees = {}

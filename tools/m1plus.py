@@ -13,7 +13,8 @@ from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BA
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD,
-                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN, KEYS, english_ui)
+                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN, KEYS, english_ui,
+                   LABELS, relabel)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
@@ -1816,6 +1817,23 @@ M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'}
                  'kb_ascii_t9.bin': {'《》': '«»'}}
 M1_KEYS = {**KEYS, 'kb_default_t9.bin': {**KEYS['kb_default_t9.bin'], '，': ',', 'opt:。？！': 'opt:.?!'},
            'kb_ascii_t9.bin': KEYS['kb_default_t9.bin']}
+# V2.1's strings/en_US.bin relabelled as the Q2's is (build.py relabel): upstream's LABELS rows whose key and old value
+# V2.1 shares, then V2.1's own keys: Idle is Power (as the Q2's system_powermanager), the System row sset_prove
+# (Chinese in stock's English) Certification, and V2.1's other Chinese values and full-width commas in English. The
+# language names (lan_*) stay in their own scripts.
+M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
+    'msg_playlistfull', 'powerm_deep_off', 'replaygain_track', 'system_time', 'netservice_wifitrans', 'system_keylock',
+    'system_reset', 'reset_initset', 'reset_factory', 'screenlock_timeshow', 'screenlock_about', 'screenlock_info1',
+    'screenlock_info3', 'about_sn', 'about_version', 'msg_poweroff', 'genre', 'player_era', 'batch_addplaylist',
+    'msg_importplaylist', 'scan_startscan'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
+    ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
+    ('screenlock_info2', '2.Supports PNG and JPG，resolution exactly 320 x 480，under 1MB;',
+     '2. PNG or JPG, exactly 320 x 480 pixels, under 1 MB each.'),
+    ('wifits_info2', 'Make sure the player is connected to the same Wi-Fi network as your other device.Please stay on '
+     'opened page until file transfer is finished，otherwise file transfer might be interrupted.',
+     'Make sure the player is connected to the same Wi-Fi network as your other device.Please stay on '
+     'opened page until file transfer is finished, otherwise file transfer might be interrupted.'),
+    ('hifimusic', 'HiFi云曲库', 'HiFi Music'), ('home_sony', '索尼精选', 'Sony Select')))
 
 def takes(path):
     """Whether path is an audited M1 Plus input (build.py's build() hands it here). Anything else, a
@@ -2174,6 +2192,13 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         target = out/'ui'/rel; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
         p = swap_inode(p, path.encode(), target)
         changed_assets[path] = dict(original_sha256=sha(original), sha256=sha(data))
+    # ... and stock's English labels (M1_LABELS).
+    path = 'release/assets/default/raw/strings/en_US.bin'
+    original = cat(path)
+    data = relabel(original, M1_LABELS)
+    (out/'en_US.bin').write_bytes(data)
+    p = swap_inode(p, path.encode(), out/'en_US.bin')
+    changed_assets[path] = dict(original_sha256=sha(original), sha256=sha(data))
     # ... and its styles (4.1): the rows the selection bar shows through, and the press greys.
     for rel in m1plus_ipod.AUDIT['styles']:
         path = 'release/assets/default/raw/styles/' + rel
