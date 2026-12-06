@@ -3464,7 +3464,7 @@ static void pod_text(int i) {
         widget_set_text_utf8(st.pod_label[i], text);
     /* Stock's rows, so stock's translations */
     if (i == POD_KEYTONE) widget_set_tr_text(st.pod_label[i], "system_keytone");
-    if (i == POD_CARMODE) widget_set_tr_text(st.pod_label[i], "system_carmode");
+    if (i == POD_CARMODE) widget_set_tr_text(st.pod_label[i], STR_CARMODE);
     if (i == POD_COVERMODE) widget_set_tr_text(st.pod_label[i], "playset_covermode");
     if (i == POD_FOLDERCOVER) widget_set_tr_text(st.pod_label[i], "playset_foldercover");
 }
@@ -3535,23 +3535,12 @@ void pod_rows(widget_t *win, const char *view_name, int first, int n, const char
 /* systemset_powermanager_page_init and playset_playset_page_init: stock builds its rows, then
  * these follow in the same widgets and styles (list_row), with the value in the label. */
 static void boot_row(widget_t *view);
+#include "m1plus_nav_power.c"
+#if !M1PLUS /* the M1's is m1plus_nav_power.c's */
 int ringnav_powermanager(widget_t *win, void *ctx) {
-#if M1PLUS /* V2.1's standby rows have no icons */
-    static const char *const icons[] = { 0, 0, 0 };
-#else
     static const char *const icons[] = { "usb_chargeswitch", "system_powermanager",
                                          "system_carmode", "wifiset_wifi" };
-#endif
     int result = stock_power_trampoline(win, ctx);
-#if M1PLUS
-    /* No Wake row: V2.1 has its own (Double wake), and the knob's press is not Centre. No Volume Guard (the
-     * touch wheel's), and In-Vehicle Mode and Boot to stay on System (m1plus_nav_sysset.c). */
-    pod_rows(win, VIEW_POWER, POD_CHARGE, 1, icons); /* Low Power left in 1.6.7 */
-    pod_rows(win, VIEW_POWER, POD_STANDBY, 1, icons + 1);
-    void *view = win ? widget_lookup(win, VIEW_POWER, 1) : (void *)0;
-    if (view) /* battery.c's page, last as on the Q2's page; no icon, as V2.1's rows */
-        widget_set_text_utf8(list_row_into(view, 0, battery_history, 0), "Battery History");
-#else
     pod_rows(win, "scroll_view_powermanager", POD_STANDBY, 1,
              icons + 1); /* beside stock's Standby */
     pod_rows(win, "scroll_view_powermanager", POD_CHARGE, 1, icons);
@@ -3563,9 +3552,9 @@ int ringnav_powermanager(widget_t *win, void *ctx) {
         widget_set_text_utf8(list_row_into(view, "system_powermanager", battery_history, 0),
                              tr("Battery History"));
     boot_row(view);
-#endif
     return result;
 }
+#endif
 /* The Bluetooth page's list (stock's local builder, btmenu_rows), rebuilt whole on every search and
  * link change: its rows, five with Bluetooth on (one, the switch, off), then the device lists.
  * With Bluetooth on, Resume on connect, Control Device Volume and Receive Audio follow the fourth,
@@ -6812,7 +6801,7 @@ static void boot_row(widget_t *view) {
         boot_rockbox = !q2pod || ferror(f);
         fclose(f);
     }
-    widget_t *label = list_row(view, ICON_POWER, 0, 0);
+    widget_t *label = list_row(view, BOOT_ICON, 0, 0);
     widget_t *button = P(label, W_PARENT);
     widget_on(button, EVT_CLICK, boot_click, label);
     boot_text(label);

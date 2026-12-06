@@ -31,6 +31,8 @@
 #define BT_ROW_H 78
 #define ICON_CHARGE "usb_chargeswitch"
 #define ICON_POWER "system_powermanager"
+#define BOOT_ICON ICON_POWER /* Boot to's row (navigation.c boot_row) */
+#define STR_CARMODE "system_carmode" /* In-Vehicle Mode's label, stock's string */
 #define ICON_KEYLOCK "system_keylock"
 #define ICON_DISPLAY "system_display"
 #define ICON_COVERMODE "playset_covermode"

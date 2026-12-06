@@ -746,7 +746,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 32
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 33
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404
@@ -754,6 +754,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert {k: (o, n) for (k, o), (_, n) in zip(before, after) if o != n} == renamed
     table = dict(after)
     assert table['sset_powermanager'] == 'Power' and table['sset_prove'] == 'Certification' and table['hifimusic'] == 'HiFi Music'
+    assert table['sset_carmode'] == 'In-Vehicle Mode'  # Power's row (m1plus_nav_power.c), in upstream's words
     # Playback's labels in upstream's words: its title, Default Volume, Enlarged Album Art, Digital Filters, Memory Playback
     assert [table[k] for k in ('playset', 'pset_bootvol', 'pset_covermode', 'pset_filter', 'pset_memplay')] == [
         'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
@@ -1310,6 +1311,16 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     sysset_c = (ROOT/'patch/m1plus_nav_sysset.c').read_text()
     roles = re.findall(r'"(\w+)"', sysset_c[sysset_c.index('sysset_roles[]'):sysset_c.index('#define SYSSET_ROLES')])
     assert set(roles) == set(tables[0] + tables[1]) - {'sset_prove'} and len(roles) == 16, roles
+    # Power (m1plus_nav_power.c, U26b): In-Vehicle Mode is pod_click's POD_CARMODE over V2.1's own row's state. That row's
+    # case in the click (syssetMenu id 6, sset_carmode: the jump table at 0x748ae0) flips car_mode, saves it as SYSSET
+    # CARMODE and zeroes carmode_startflag, as pod_click does g_carmode and g_carmode_state (tools/m1plus.py aliases).
+    from m1plus import M1PLUS_GLOBAL_ALIASES
+    assert M1PLUS_GLOBAL_ALIASES['g_carmode'] == 'car_mode' and M1PLUS_GLOBAL_ALIASES['g_carmode_state'] == 'carmode_startflag'
+    assert words(0x4ad808, 2) == (0x8f828020, 0x24428ae0) and (words(0x748ae0 + 6 * 4, 1)[0] + M1PLUS_GP) & 0xffffffff == 0x4ad84c
+    assert got(0x4ad84c) == stock_syms['car_mode'] and words(0x4ad860, 1) == (0x92440000,) and words(0x4ad870, 2)[0] == 0x38840001
+    assert words(0x4ad878, 1) == (0xa2440000,) and got(0x4ad85c) == stock_syms['write_int_config']  # lbu a0; xori; sb a0
+    assert cstr(got(0x4ad858) + 0x4540) == 'SYSSET' and cstr(got(0x4ad854) - 0x7680) == 'CARMODE'
+    assert got(0x4ad8f4) == stock_syms['carmode_startflag'] and words(0x4ad8f8, 1) == (0xac400000,)  # sw zero, 0(v0)
     # Playback and its Library & Folders (m1plus_nav_audioset.c, U26a). V2.1's list builder (0x4a0578) makes a row per
     # playsetMenu entry (ids 0-10 and 12-16), names it by its index ("%d" of its count) and draws
     # get_playsetset_showinfo's icon for its id; the rows' click (0x49ffe8, bound at 0x4a087c) reads the name back with

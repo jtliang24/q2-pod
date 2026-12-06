@@ -736,6 +736,9 @@ M1PLUS_GLOBAL_ALIASES = {
     'bt__recv_pageflag': 'btrecv_pageflag',
     'g_maxvolume': 'max_volume',
     'g_carmode': 'car_mode',
+    # In-Vehicle Mode's row (pod_click) zeroes it as V2.1's System row does (on_syssetback_onclick, 0x4ad8f8): a word of
+    # 0-2 that the window manager's handlers read, so the payload's byte write of 0 clears it.
+    'g_carmode_state': 'carmode_startflag',
     # Matched by their users in both firmwares (config_init's first-boot guide; folder_enter and
     # folder_back clear the navbar state).
     'g_guideflag': 'first_guideflag',
@@ -1827,6 +1830,7 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     'screenlock_info3', 'about_sn', 'about_version', 'msg_poweroff', 'genre', 'player_era', 'batch_addplaylist',
     'msg_importplaylist', 'scan_startscan'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
+    ('sset_carmode', 'In-Vehicle mode', 'In-Vehicle Mode'),  # Power's row (LABELS' system_carmode)
     # Playback's title and rows in upstream's words (LABELS' playset_ rows and small_playset)
     ('playset', 'Playback Setting', 'Playback'), ('pset_bootvol', 'Default Vol', 'Default Volume'),
     ('pset_covermode', 'Enlarged album art(10s wait)', 'Enlarged Album Art'),

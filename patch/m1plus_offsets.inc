@@ -105,6 +105,8 @@
 #define BT_ROW_H 64 /* its rows' height (the list builder's list_item_create) */
 #define ICON_CHARGE "usb_chargeswitch"
 #define ICON_POWER "sset_powermanager"
+#define BOOT_ICON 0 /* Boot to on Power has no icon, as V2.1's standby rows (m1plus_nav_power.c) */
+#define STR_CARMODE "sset_carmode" /* In-Vehicle Mode's label: V2.1's System row's string */
 #define ICON_KEYLOCK "sset_keylock"
 #define ICON_DISPLAY "sset_display"
 /* Display's four V2.1 rows (systemset_display_page_init builds them with no icon), in its order: Brightness, Screen

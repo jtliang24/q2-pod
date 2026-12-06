@@ -21882,17 +21882,38 @@ def switch_image(m,row):
     assert len(images)==1
     image=m.nodes[images[0]]['image']
     return {NAMES['ICON_SWITCH_ON']:'switch_on',NAMES['ICON_SWITCH_OFF']:'switch_off'}.get(image,image)
-# M1 Plus: V2.1's icon-less standby rows, no Wake row (V2.1 has its own; the knob's press is not Centre),
-# and no Volume Guard (the touch wheel's): Standby Limit follows Charge Limit (1.6.7 removed Low Power).
-WAKE_ROW=[] if is_m1plus else ['Wake: Single Press','Volume Guard']
-# M1 Plus: Battery History (battery.c's page) after them, as on the Q2's page, iconless as V2.1's rows.
-BH_ROW=['Battery History'] if is_m1plus else []
-assert all(switch_image(m,rows[i])=='switch_off' for i in ((0,) if is_m1plus else (0,2)))
-assert len(rows)==2+len(WAKE_ROW)+len(BH_ROW) and all(m.nodes[r]['style']==('list_item_style' if is_m1plus else S('s_listitem_black')) for r in rows)
-assert icons==([None,None,None] if is_m1plus else ['usb_chargeswitch','system_keylock','system_keylock','system_powermanager'])
-assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']+BH_ROW
-assert click(0)==[(1,'Q2POD','CHARGELIMIT')] and texts()[0]==f"Charge Limit ({O['CHARGE_STOP']}%)"
-assert click(0)==[(0,'Q2POD','CHARGELIMIT')] and texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']+BH_ROW; passed()
+if is_m1plus:
+    # M1 Plus, Power (m1plus_nav_power.c): upstream's rows first on V2.1's standby list (Idle's second page, its row
+    # Power), in upstream's order and iconless as V2.1's rows: Standby Limit, Charge Limit, In-Vehicle Mode (V2.1's own
+    # string), Battery History (battery.c's page, in the list's five rows) and Boot to (Rockbox on the card); V2.1's
+    # rows after. No Wake row (V2.1 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
+    POWER=['Standby Limit: Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'sset_carmode','Battery History','Boot to: Rockbox']
+    assert texts()==POWER and icons==[None]*5 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
+    assert m.nodes[m.settings_view]['children']==rows+m.entries and texts().index('Battery History')<5
+    assert [switch_image(m,rows[i]) for i in (1,2)]==['switch_off']*2
+    assert click(1)==[(1,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[1])=='switch_on'
+    assert click(1)==[(0,'Q2POD','CHARGELIMIT')] and texts()==POWER; passed()
+    # In-Vehicle Mode: as V2.1's System row (on_syssetback_onclick's case 6, 0x4ad84c; test/m1plus/build.py), the switch
+    # flips car_mode, saves SYSSET CARMODE and zeroes carmode_startflag, the window manager's car-mode state.
+    assert syms['g_carmode']==syms['car_mode'] and syms['g_carmode_state']==syms['carmode_startflag']
+    def carmode(): return m.u.mem_read(syms['car_mode'],1)[0],m.get(syms['carmode_startflag'])
+    m.word(syms['carmode_startflag'],2)
+    assert click(2)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[2])=='switch_on'
+    m.word(syms['carmode_startflag'],1)
+    assert click(2)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[2])=='switch_off'
+    assert texts()==POWER; passed()
+    class CarMachine(QueueMachine):  # V2.1's config_init read CARMODE=1
+        def __init__(self): super().__init__(); self.byte(syms['car_mode'],1)
+    m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=CarMachine)
+    assert texts()==POWER and switch_image(m,rows[2])=='switch_on'; passed()
+else:
+    WAKE_ROW=['Wake: Single Press','Volume Guard']
+    assert all(switch_image(m,rows[i])=='switch_off' for i in (0,2))
+    assert len(rows)==2+len(WAKE_ROW) and all(m.nodes[r]['style']==S('s_listitem_black') for r in rows)
+    assert icons==['usb_chargeswitch','system_keylock','system_keylock','system_powermanager']
+    assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']
+    assert click(0)==[(1,'Q2POD','CHARGELIMIT')] and texts()[0]==f"Charge Limit ({O['CHARGE_STOP']}%)"
+    assert click(0)==[(0,'Q2POD','CHARGELIMIT')] and texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']; passed()
 # Standby limit (its alarm with the power poll's tests): each click steps to the next limit, then Off.
 limits=[f"Standby Limit: {O[f'STANDBY_LIMIT_{i}']} h" for i in (1,2,3)]
 standby_row=texts().index('Standby Limit: Off')
@@ -22194,7 +22215,7 @@ else:
     assert [fires(O['KEY_POWER'],ms) for ms in (999,1000,1050,1999,2000,3020,3050,3999)]==[0,1,0,0,1,1,0,0]
     assert fires(O['KEY_POWER'],1000,at=0x1000) and not fires(O['KEY_POWER'],1040,at=0x1000); passed()
 m,rows,texts,*_=settings_page('power',NAMES['VIEW_POWER'],{'CHARGELIMIT':'1','LOWPOWER':'1','WAKEDOUBLE':'1'})
-assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+([] if is_m1plus else ['Wake: Double Press','Volume Guard'])+['Standby Limit: Off']+BH_ROW; passed()
+assert texts()==(POWER if is_m1plus else [f"Charge Limit ({O['CHARGE_STOP']}%)",'Wake: Double Press','Volume Guard','Standby Limit: Off']); passed()
 # Playback (upstream 1.6.4): V2.1's rows less Folder Album Cover and Folder skip, then ours, Library & Folders last,
 # which opens stock's page again (library_open) as Library & Folders.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15)
@@ -24528,55 +24549,76 @@ class BootMachine(ResumeMachine):
             if self.failure==fail and (fail!='fopen' or self.text(u.reg_read(UC_MIPS_REG_A1))=='wb'):
                 self.returns(0 if fail in ('fopen','fwrite') else 0xffffffff); return
         return super().hook(u,address,size,unused)
-def boot_row(value=None,mode=0o100755):
-    path='/mnt/data/boot-target'
-    m=BootMachine({} if value is None else {path:value}); m.rockbox_mode=mode; m.restack=True
-    m.handlers[syms['memcmp@GLIBC_2.0']]='boot_memcmp'
+def sysset_page(m):
+    """System settings as stock's builder leaves them, then the payload's hook: (m, its rows as built, the list's children)."""
     m.handlers[int(manifest['patch_symbols']['stock_systemset_trampoline'],16)]='stock_systemset'
-    m.mock('ferror@GLIBC_2.0','fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','navigator_to_with_context')
     # M1 Plus: V2.1's rows, each drawing its get_systemset_showinfo icon, in syssetMenu's order (test/m1plus/build.py
     # pins the table), with sset_prove (Chinese only) as a row the iPod's roles don't name.
-    V21=('system_language','sset_wifiset','sset_netservice','sset_display','sset_powermanager','system_time','sset_carmode',
-         'sset_tswake','sset_keylock','system_scrotate','sset_theme','system_update','system_formatcard','system_reset','sset_about','sset_prove')
-    entries=[m.entry(0) for _ in range(len(V21) if is_m1plus else 12)]
+    entries=[m.entry(0) for _ in range(len(SYSSET_V21) if is_m1plus else 12)]
     if not is_m1plus: m.nodes[entries[7]]['name']='7'  # Key Tone, by its table id
     if is_m1plus:
-        for e,name in zip(entries,V21):
+        for e,name in zip(entries,SYSSET_V21):
             icon=m.node('image'); m.nodes[icon]['image']=name; m.nodes[e]['children'].append(icon)
     view=m.node('scroll_view',NAMES['VIEW_SYSSET'],entries.copy())
     m.top=m.node('window','sysset_page',[m.node('list_view','list_view_sysset',[view])])
     assert m.call(address=HOOKS['systemset_sysset_page_init'][0],args=(m.top,5,0,0),gap=0)==0
     assert m.calls[0][:3]==('stock_systemset',m.top,5)
-    kids=m.nodes[view]['children']
-    if not is_m1plus:  # Click With Headphones under Key Tone, hidden while Key Tone is off
-        hp=m.nodes[kids[6]]['children'][0]; icon,label=m.nodes[hp]['children'][:2]
-        assert m.nodes[icon]['image']=='system_keytone' and m.nodes[label]['text']=='Click With Headphones' and m.nodes[kids[6]]['visible']==0
-    else: not_ported('Click With Headphones in System settings (1.6.3; Q2 only: the M1 has no buzzer)')
-    if is_m1plus:  # the iPod's order by role (m1plus_nav_sysset.c), Boot to after In-Vehicle, the unnamed row after Theme;
-        # App Store is the Library's since 1.8.9 (m1plus_nav_library.c)
-        order=['sset_wifiset','sset_netservice','sset_display','sset_powermanager','sset_keylock','system_time','system_language',
-               'sset_carmode','boot','sset_tswake','system_scrotate','sset_theme','sset_prove','system_update','system_reset',
-               'system_formatcard','sset_about']
-        if mode!=0o100755: order.remove('boot')
-        at={n:i for i,n in enumerate(order)}
-        assert [V21[entries.index(k)] if k in entries else None for k in kids]==[None if n=='boot' else n for n in order]
-    else:
-        # sysset_order is V1.32's row ids.
-        order=[1,2,3,4,8,7,5,0,6,9,10,11]  # 1.5.0: About last, below Reset Settings
-        # Apps (System Update's icon, netupdate.c's page) before Update.
-        apps=row_button(m,kids[10])
-        icon,label=m.nodes[apps]['children'][:2]
-        assert m.nodes[icon]['image']=='system_update' and m.nodes[label]['text']=='App Store' and m.handler(apps,O['EVT_CLICK'])[0]==payload_syms['shelf_open']
+    return entries,m.nodes[view]['children']
+SYSSET_V21=('system_language','sset_wifiset','sset_netservice','sset_display','sset_powermanager','system_time','sset_carmode',
+            'sset_tswake','sset_keylock','system_scrotate','sset_theme','system_update','system_formatcard','system_reset','sset_about',
+            'sset_prove')
+def boot_row(value=None,mode=0o100755):
+    path='/mnt/data/boot-target'
+    m=BootMachine({} if value is None else {path:value}); m.rockbox_mode=mode; m.restack=True
+    m.handlers[syms['memcmp@GLIBC_2.0']]='boot_memcmp'
+    m.mock('ferror@GLIBC_2.0','fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','navigator_to_with_context')
+    if is_m1plus:  # Power's last row of upstream's (m1plus_nav_power.c), before V2.1's two
+        m.handlers[int(manifest['patch_symbols']['stock_power_trampoline'],16)]='stock_power'
+        entries=[m.entry(0) for _ in range(2)]
+        view=m.node('scroll_view',NAMES['VIEW_POWER'],entries.copy())
+        for e in entries: m.word(e+O['W_PARENT'],view)
+        lv=m.node('list_view','standby_listview',[view]); m.top=m.node('window','powermanager_page',[lv])
+        m.word(view+O['W_PARENT'],lv); m.word(lv+O['W_PARENT'],m.top)
+        assert m.call(address=HOOKS['systemset_powermanager_page_init'][0],args=(m.top,5,0,0),gap=0)==0
+        kids=m.nodes[view]['children']
+        if mode!=0o100755:  # no Boot to
+            assert len(kids)==6 and kids[4:]==entries
+            return m,None,None
+        assert len(kids)==7 and kids[5:]==entries
+        label=next(c for c in m.nodes[kids[4]]['children'] if m.nodes[c]['type']=='hscroll_label')
+        return m,kids[4],label
+    entries,kids=sysset_page(m)
+    # Click With Headphones under Key Tone, hidden while Key Tone is off
+    hp=m.nodes[kids[6]]['children'][0]; icon,label=m.nodes[hp]['children'][:2]
+    assert m.nodes[icon]['image']=='system_keytone' and m.nodes[label]['text']=='Click With Headphones' and m.nodes[kids[6]]['visible']==0
+    # sysset_order is V1.32's row ids.
+    order=[1,2,3,4,8,7,5,0,6,9,10,11]  # 1.5.0: About last, below Reset Settings
+    # Apps (System Update's icon, netupdate.c's page) before Update.
+    apps=row_button(m,kids[10])
+    icon,label=m.nodes[apps]['children'][:2]
+    assert m.nodes[icon]['image']=='system_update' and m.nodes[label]['text']=='App Store' and m.handler(apps,O['EVT_CLICK'])[0]==payload_syms['shelf_open']
     if mode!=0o100755:  # no Boot to
-        if not is_m1plus: assert kids[:6]+kids[7:10]+kids[11:]==[entries[i] for i in order]
+        assert kids[:6]+kids[7:10]+kids[11:]==[entries[i] for i in order]
         return m,None,None
-    if is_m1plus: at=at['boot']
-    else:
-        at=10  # Click With Headphones, then Boot to's row, then Apps
-        assert len(kids)==15 and kids[:6]+kids[7:at]+kids[at+2:]==[entries[i] for i in order]
+    at=10  # Click With Headphones, then Boot to's row, then Apps
+    assert len(kids)==15 and kids[:6]+kids[7:at]+kids[at+2:]==[entries[i] for i in order]
     button=row_button(m,kids[at])
     label=m.nodes[button]['children'][1]
     return m,button,label
+if is_m1plus:
+    not_ported('Click With Headphones in System settings (1.6.3; Q2 only: the M1 has no buzzer)')
+    # System in the iPod's order by role (m1plus_nav_sysset.c), the unnamed row after Theme, Rockbox on the card or not:
+    # Boot to and In-Vehicle Mode are Power's (upstream 1.6.4), V2.1's In-Vehicle row hidden, as Language is. App Store
+    # is the Library's since 1.8.9 (m1plus_nav_library.c).
+    order=['sset_wifiset','sset_netservice','sset_display','sset_powermanager','sset_keylock','system_time','system_language',
+           'sset_carmode','sset_tswake','system_scrotate','sset_theme','sset_prove','system_update','system_reset',
+           'system_formatcard','sset_about']
+    for mode in (0o100755,0):
+        m=BootMachine(); m.rockbox_mode=mode; m.restack=True
+        entries,kids=sysset_page(m)
+        assert [SYSSET_V21[entries.index(k)] for k in kids]==order
+        assert [SYSSET_V21[entries.index(k)] for k in kids if m.nodes[k].get('visible',1)==0]==['system_language','sset_carmode']
+        passed()
 def toggle_boot(m,button):
     f,ctx=m.handler(button,O['EVT_CLICK']); m.calls=[]
     assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
