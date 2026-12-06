@@ -19,6 +19,7 @@ GAPS = {
     '946c4361a6': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15099 for stored in (2,):
     '033a3e377d': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15136 for answer,light,want in ((0,0,[]),(10,0,[(1,THEME),(1,TIMETITLE),(1,LIGHT),(9,
     'ef62eb1d6c': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15154 for answer,want in ((0,[]),(10,[(0,ROWART)])):
+    'f07af0d011': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15448 m,view,_=display({ROUNDED:1},sub=4,cls=RestartMachine,setup=classic_light); classic_light_on(m) [1.9.1: past its instruction limit]
     '183101a79b': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15288 assert m.call(address=payload_syms[theme_pick],args=(2,0,0,0),gap=0)==0 and m.prompts
     '707b0cc6a9': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15291 assert [c[0] for c in m.calls if c[0]==stock_reboot]==[stock_reboot] [fixture extension]
     'b1c3af4879': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15292 t=m.call(address=payload_syms[theme],args=(0,0,0,0),gap=0)&0xffffffff [fixture extension]
