@@ -12,8 +12,9 @@ seam step puts nixpkgs' there."""
 import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import player_seam as s
+import hci_emu  # 1.9.1: Emu(auth_off=True) hooks hci_emu.AUTH, not the runner's
 
-s.AUTH = 0x43050c  # the licence check, as player_faults.py's (V1.32's 0x43084c)
+hci_emu.AUTH = 0x43050c  # the licence check, as player_faults.py's (V1.32's 0x43084c)
 stock_bluetooth = s.bluetooth
 
 

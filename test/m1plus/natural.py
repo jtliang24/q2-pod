@@ -17,10 +17,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
 from build import sha
 from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE as P
 import hci_natural as n
+import hci_emu  # 1.9.1: Emu(auth_off=True) hooks hci_emu.AUTH, not the runner's
 
 # V2.1's twins of hci_natural.py's V1.32 addresses: the profile's where it has them; the rest found as the first checks
 # found the sites (work/unported/r2/2.1a), a 49-word window matched at the same delta as the code around them
-n.AUTH = 0x43050c                         # the licence check, as player_faults.py's
+hci_emu.AUTH = 0x43050c                   # the licence check, as player_faults.py's
 n.STOP, n.NEXT, n.LENGTH = P['stop_flag'], P['preload_state'], P['length_addr']
 n.COLD_PATH, n.FREE_PRELOAD = P['cold_clear'][0], P['preload_free']
 n.LAVF_CHECK, n.LAVF_PREFERRED = 0x4ae124, 0x4aeafc  # V1.32's less 0x540
