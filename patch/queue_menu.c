@@ -132,13 +132,12 @@ static int qm_query(void *r) {
                                      : class_query(qm.qm_cls, r);
 }
 
-static int dir_query(void *path) { return toolsLoadDirectory((const char *)path); }
 /* A folder's songs and, in stock's listing order, its subfolders' (dot folders such as .tidal
  * left out), so a folder of albums queues them all.
  * ponytail: one toolsLoadDirectory per folder on the UI thread; a big tree takes a while. */
 static void folder_tracks(const char *path, void *add, int depth) {
     int n;
-    void *rows = staged(dir_query, (void *)path, &n);
+    void *rows = staged(directory, (void *)path, &n);
     for (unsigned i = 0; i < deque_size(rows); ++i) {
         void *t = deque_at(rows, i);
         const char *name = P(t, REC_NAME);
@@ -175,10 +174,11 @@ static void qm_tracks(void *r, void *add) {
 }
 
 /* The row's tracks: the song itself, or what stock would play for the row; an Albums row's own
- * album alone (getMusicByAlbum finds every album of the name), in album order, as Coverflow's. */
+ * album alone (getMusicByAlbum finds every album of the name), in album order, as Coverflow's; a
+ * cover's as its tracks list them (Hide Duplicate Songs). */
 void *qm_collect(void *r) {
-    if (qm.qm_kind == QM_COVERALBUM || (qm.qm_kind == QM_ALBUM && qm.qm_cls == CLASS_ALBUMS))
-        return coverflow_album_tracks(r);
+    if (qm.qm_kind == QM_COVERALBUM) return coverflow_cover_tracks(r);
+    if (qm.qm_kind == QM_ALBUM && qm.qm_cls == CLASS_ALBUMS) return coverflow_album_tracks(r);
     void *add = song_list();
     if (qm.qm_kind == QM_SONG || qm.qm_kind == QM_COVERFLOW || qm.qm_kind == QM_PLAYING)
         _deque_push_back(add, r);
@@ -294,7 +294,7 @@ static int qm_run(const void *unused) {
     int a = qm.qm_action, cls = qm.qm_kind == QM_COVERFLOW ? 0xf001 : (int)qm.qm_cls;
     unsigned aid = r ? qm_album_id(r) : 0; /* an album's own Favourites and Rate */
     if (r && a >= 100) {
-        if (!playback_set(qm.qm_choice - 1, a - 100)) toast("Queue unchanged");
+        if (!playback_set(qm.qm_choice - 1, a - 100)) toast(tr("Queue unchanged"));
         qm.qm_choice = 0;
     } else if (r && a == QA_CHAPTERS) {
         chapters_open(r);
@@ -308,7 +308,7 @@ static int qm_run(const void *unused) {
             if (queue && at < deque_size(queue) &&
                 rec_hash(deque_at(queue, at)) == st.qm_forced_hash)
                 playback_move(at);
-            up_next(page_keyup);
+            up_next();
         } else {
 #if M1PLUS /* no playerqueue_page: V2.1's queue, as Now Playing's More opens it (0x53b14c), which first resets
             * Enlarged Art's countdown so the big cover doesn't open over it */
@@ -332,7 +332,7 @@ static int qm_run(const void *unused) {
         if (more && !addon_more())
             stock_dispatch_trampoline(more, pointer_event_init(click, EVT_CLICK, more, 0, 0));
     } else if (r && (a == QA_NEXT_GROUP || a == QA_PREV_GROUP)) {
-        if (!playback_group_skip(a == QA_NEXT_GROUP)) toast("No other group");
+        if (!playback_group_skip(a == QA_NEXT_GROUP)) toast(tr("No other group"));
     } else if (aid && a == QA_RATE) {
         rate_show(window_manager_get_top_window(window_manager()), rate_kept(1, aid), aid);
     } else if (aid && (a == QA_FAV || a == QA_UNFAV)) {
@@ -386,20 +386,20 @@ static int qm_run(const void *unused) {
             play_folder(songs, at, 0xf001);
             deque_destroy(songs);
         } else
-            toast("Queue unchanged");
+            toast(tr("Queue unchanged"));
     } else if (r && a == QA_FOLDER) {
         st.go_layer = song_folder(r, st.go_folder);
         if (st.go_layer)
             navigator_to("folder_page"); /* its init, ringnav_folder, opens there */
         else
-            toast("Folder not found");
+            toast(tr("Folder not found"));
         st.go_layer = 0; /* never left for a later Folder visit */
     } else if (r && a >= QA_ALBUM)
         qm_goto(r, a == QA_ALBUM);
     else {
         void *add = r ? qm_collect(r) : (void *)0;
         if (!add || !(a == QA_SHUFFLE ? shuffle_play(add) : qm_apply(add, a == QA_NEXT)))
-            toast("Queue unchanged");
+            toast(tr("Queue unchanged"));
         if (add) deque_destroy(add);
     }
     return 0;
@@ -428,8 +428,6 @@ static int qm_pick(void *action, event_t *event) {
  * rows, and as many as keep its ring above QM_FOOT. No dim; hold_paint draws the panel or card. */
 #define QM_HEAD 44
 #define QM_ROWS 6
-/* the lowest row the card's ring may take: the glass hides 38 px of it, the ring is at 39 */
-#define QM_FOOT 308
 static int own_hold(void) { return classic_dialogs() || flat_dialogs(); }
 static void hold_open(widget_t *dialog, int n) {
     widget_t *nav = widget_lookup(dialog, "view_navbar", 1),
@@ -513,15 +511,18 @@ static int qm_open(const void *unused) {
     if (qm.qm_choice) {
         /* stock's play modes, its category named as Group by sets it (album or folder) */
         static const char *const shuffle[2][5] = {
-            { "Off", "All Songs", "Songs in Album", "Albums", "Albums and Songs" },
-            { "Off", "All Songs", "Songs in Folder", "Folders", "Folders and Songs" }
+            { N_("Off"), N_("All Songs"), N_("Songs in Album"), N_("Albums"),
+              N_("Albums and Songs") },
+            { N_("Off"), N_("All Songs"), N_("Songs in Folder"), N_("Folders"),
+              N_("Folders and Songs") }
         };
-        static const char *const repeat[2][6] = { { "Play One Song", "Play One Album", "Play All",
-                                                    "Repeat Song", "Repeat Album", "Repeat All" },
-                                                  { "Play One Song", "Play One Folder", "Play All",
-                                                    "Repeat Song", "Repeat Folder",
-                                                    "Repeat All" } };
-        static const char *const groups[] = { "Album", "Folder" };
+        static const char *const repeat[2][6] = {
+            { N_("Play One Song"), N_("Play One Album"), N_("Play All"), N_("Repeat Song"),
+              N_("Repeat Album"), N_("Repeat All") },
+            { N_("Play One Song"), N_("Play One Folder"), N_("Play All"), N_("Repeat Song"),
+              N_("Repeat Folder"), N_("Repeat All") }
+        };
+        static const char *const groups[] = { N_("Album"), N_("Folder") };
         int kind = qm.qm_choice - 1,
             count = kind == 0   ? 5
                     : kind == 1 ? 6
@@ -530,7 +531,7 @@ static int qm_open(const void *unused) {
         const char *const *names = kind == 0   ? shuffle[folder]
                                    : kind == 1 ? repeat[folder]
                                                : groups;
-        qm_title(dialog, kind == 0 ? "Shuffle" : kind == 1 ? "Repeat" : "Group by");
+        qm_title(dialog, kind == 0 ? tr("Shuffle") : kind == 1 ? tr("Repeat") : tr("Group by"));
         widget_destroy_children(view);
         int painted = own_hold(), row = painted ? theme()->page_row : QM_ROW,
             w = painted ? BACK_W : 375;
@@ -548,7 +549,7 @@ static int qm_open(const void *unused) {
             widget_t *label = hscroll_label_create(item, 30, 0, 310, row);
             widget_use_style(label, "s_scrlabel_white24l");
 #endif
-            widget_set_text_utf8(label, names[i]);
+            widget_set_text_utf8(label, tr(names[i]));
             if (painted) hold_label(item, label);
             if (i == playback_option(kind))
 #if M1PLUS
@@ -630,28 +631,28 @@ static int qm_open(const void *unused) {
         acts[n++] = QA_NEW_PLAYLIST;
         if (!geom_val(V_TOOLBAR)) acts[n++] = QA_EDIT_PLAYLISTS;
     }
-    static const char *const rows[] = { "Play Next",
-                                        "Add to Queue",
-                                        "Shuffle",
-                                        "Add to Favourites",
-                                        "Remove from Favourites",
-                                        "Add to Playlist",
-                                        "Go to Album",
-                                        "Go to Artist",
-                                        "Shuffle",
-                                        "Repeat",
-                                        "Group by",
-                                        "Next Album",
-                                        "Previous Album",
-                                        "Rate",
-                                        "Resume",
-                                        "View Queue",
-                                        "Go to Folder",
-                                        "Chapters",
-                                        "More…",
-                                        "New Playlist",
-                                        "Select Playlists…" };
-    char rated[32];
+    static const char *const rows[] = { N_("Play Next"),
+                                        N_("Add to Queue"),
+                                        N_("Shuffle"),
+                                        N_("Add to Favourites"),
+                                        N_("Remove from Favourites"),
+                                        N_("Add to Playlist"),
+                                        N_("Go to Album"),
+                                        N_("Go to Artist"),
+                                        N_("Shuffle"),
+                                        N_("Repeat"),
+                                        N_("Group by"),
+                                        N_("Next Album"),
+                                        N_("Previous Album"),
+                                        N_("Rate"),
+                                        N_("Resume"),
+                                        N_("View Queue"),
+                                        N_("Go to Folder"),
+                                        N_("Chapters"),
+                                        N_("More…"),
+                                        N_("New Playlist"),
+                                        N_("Select Playlists…") };
+    char rated[128];
     /* stock sortselect row styles */
     int painted = own_hold(), pitch = painted ? theme()->page_row : QM_ROW;
     for (int i = 0; i < n; ++i) {
@@ -668,17 +669,17 @@ static int qm_open(const void *unused) {
 #endif
         if (acts[i] == QA_RATE) {
             int h = aid ? album_hearts : checkFavExist(r) ? 5 : rate_kept(0, listen_key(r));
-            const char *row = aid ? "Rate Album" : "Rate";
+            const char *row = aid ? tr("Rate Album") : tr("Rate");
             char hs[16];
             tk_snprintf(rated, sizeof rated, h ? "%s  %s" : "%s", row, hearts_text(hs, h));
         }
-        widget_set_text_utf8(label,
-                             acts[i] == QA_RATE ? rated
-                             : acts[i] == QA_GROUP
-                                 ? (playback_option(2) ? "Group by: Folder" : "Group by: Album")
-                             : acts[i] == QA_NEXT_GROUP && playback_option(2) ? "Next Folder"
-                             : acts[i] == QA_PREV_GROUP && playback_option(2) ? "Previous Folder"
-                                                                              : rows[acts[i] - 1]);
+        widget_set_text_utf8(
+            label, acts[i] == QA_RATE ? rated
+                   : acts[i] == QA_GROUP
+                       ? (playback_option(2) ? tr("Group by: Folder") : tr("Group by: Album"))
+                   : acts[i] == QA_NEXT_GROUP && playback_option(2) ? tr("Next Folder")
+                   : acts[i] == QA_PREV_GROUP && playback_option(2) ? tr("Previous Folder")
+                                                                    : tr(rows[acts[i] - 1]));
         if (painted) hold_label(item, label);
         widget_on(item, EVT_CLICK, qm_pick, (void *)(long)acts[i]);
     }

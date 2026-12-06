@@ -86,21 +86,21 @@ int spot_reply(char *buf, unsigned len, char **f, int max) {
 #define SPOT_RUN "/bin/sh " SPOT_DIR "/run" /* backgrounds itself, once per boot */
 #define SPOT_LOG SPOT_DIR "/spot.log"       /* librespot's stderr, which run appends to */
 #define SPOT_T_LABEL "Spotify"
-#define SPOT_T_MISSING_NOTE "Spotify isn't on the card"
-#define SPOT_T_MISSING_SUB "See the Q2 Pod guide to add it"
-#define SPOT_T_PAIR_NOTE "Open Spotify on your phone"
-#define SPOT_T_PAIR_SUB "and choose Q2"
-#define SPOT_T_PAIR_ROW "Open Spotify on your phone and choose Q2"
-#define SPOT_T_PAIR_ROW_SUB "Both on the same Wi-Fi"
-#define SPOT_T_OLD_NOTE "Update Spotify on the card"
-#define SPOT_T_OLD_SUB "See the Q2 Pod guide"
-#define SPOT_T_OLD_ROW_SUB "to browse on the Q2"
-#define SPOT_T_WAIT_SUB "Waiting for Spotify"
-#define SPOT_T_IDLE_SUB "Choose music in Spotify"
-#define SPOT_T_SIGNOUT "Sign Out of Spotify?"
-#define SPOT_T_TIPS "Search Spotify"
-#define SPOT_T_NO_SOCK "Spotify isn't running"
-#define SPOT_T_NO_ANSWER "Spotify didn't answer"
+#define SPOT_T_MISSING_NOTE N_("Spotify isn't on the card")
+#define SPOT_T_MISSING_SUB N_("See the Q2 Pod guide to add it")
+#define SPOT_T_PAIR_NOTE N_("Open Spotify on your phone")
+#define SPOT_T_PAIR_SUB N_("and choose Q2")
+#define SPOT_T_PAIR_ROW N_("Open Spotify on your phone and choose Q2")
+#define SPOT_T_PAIR_ROW_SUB N_("Both on the same Wi-Fi")
+#define SPOT_T_OLD_NOTE N_("Update Spotify on the card")
+#define SPOT_T_OLD_SUB N_("See the Q2 Pod guide")
+#define SPOT_T_OLD_ROW_SUB N_("to browse on the Q2")
+#define SPOT_T_WAIT_SUB N_("Waiting for Spotify")
+#define SPOT_T_IDLE_SUB N_("Choose music in Spotify")
+#define SPOT_T_SIGNOUT N_("Sign Out of Spotify?")
+#define SPOT_T_TIPS N_("Search Spotify")
+#define SPOT_T_NO_SOCK N_("Spotify isn't running")
+#define SPOT_T_NO_ANSWER N_("Spotify didn't answer")
 #endif
 #define SPOT_STATE "/tmp/q2-librespot.state" /* the fork's --status-file */
 #define SPOT_COVER SPOT_STATE ".jpg"
@@ -236,7 +236,7 @@ static void spot_output(void) {
     const char *dev = output_device(vol);
     if (dev)
         tk_snprintf(out, sizeof out, "%s %s\n", dev, vol);
-    else if (mono_on() || swap_on())
+    else if (opt_on(0) || opt_on(1))
         tk_snprintf(out, sizeof out, "plughw:0,0 h%s\n", vol);
     if (!strcmp(out, sp.out)) return;
     memcpy(sp.out, out, sizeof out);
@@ -274,7 +274,7 @@ static void spot_launch(void) {
     if (sp.launched || access(SPOT_BIN, 0)) return;
     sp.launched = 1;
     sp.idle_at = sp.launch_at = time_now_ms();
-    system(SPOT_RUN);
+    app_system(SPOT_RUN); /* as card apps run: APP_UID */
 }
 
 #if !M1PLUS
@@ -319,14 +319,6 @@ static void spot_src(np_src_t *s) {
 #define SCRUBBING() np_scrubbing(&spot_ops)
 #define scrub_commit np_scrub_end
 #endif
-
-/* SPOT_LOG's length, 0 without one. */
-static long log_size(void) {
-    void *f = fopen(SPOT_LOG, "rb");
-    long n = f && !fseek(f, 0, 2) ? ftell(f) : 0;
-    if (f) fclose(f);
-    return n;
-}
 
 /* While a play loads: 1 once librespot has logged SPOT_REFUSED since sp.log_from, which moves on
  * (less a match's length, for a line cut between two reads). Only the last 4 KB new are read. */
@@ -487,9 +479,8 @@ int spot_media(unsigned key) {
 /* A single centre press, DOUBLE_CLICK_MS on, never while scrubbing: it replays the release to stock
  * on_wm_keyup_fun, which turns the screen off, as Now Playing's np_single. */
 static int spot_single(const void *info) {
-    static const unsigned release[EVENT_KEY / 4 + 1] = { [EVENT_KEY / 4] = WM_KEY_SLEEP };
     ui.press = 0;
-    if (g_backlight_status) on_wm_keyup_fun((void *)0, (void *)release);
+    screen_off();
     return 0;
 }
 
@@ -553,21 +544,21 @@ static void spot_refresh(void) {
         track); /* hidden is not insensitive: ui.msg, made last, would take the info view's taps */
     view_show(ui.msg, !track);
     if (!track) {
-        const char *note = "Loading…", *sub = SPOT_T_WAIT_SUB;
+        const char *note = tr("Loading…"), *sub = tr(SPOT_T_WAIT_SUB);
         if (!installed)
-            note = SPOT_T_MISSING_NOTE, sub = SPOT_T_MISSING_SUB;
+            note = tr(SPOT_T_MISSING_NOTE), sub = tr(SPOT_T_MISSING_SUB);
         else if (sp.auth < 0)
-            note = SPOT_T_PAIR_NOTE, sub = SPOT_T_PAIR_SUB;
+            note = tr(SPOT_T_PAIR_NOTE), sub = tr(SPOT_T_PAIR_SUB);
         else if (sp.loading == 3)
-            note = "Spotify refused this account", sub = SPOT_REFUSED_SUB;
+            note = tr("Spotify refused this account"), sub = tr(SPOT_REFUSED_SUB);
         else if (sp.loading == 2)
-            note = "Playback didn't start", sub = "Go back and try again";
+            note = tr("Playback didn't start"), sub = tr("Go back and try again");
         else if (sp.loading)
-            sub = "Starting playback";
+            sub = tr("Starting playback");
         else if (sp.old)
-            note = SPOT_T_OLD_NOTE, sub = SPOT_T_OLD_SUB;
+            note = tr(SPOT_T_OLD_NOTE), sub = tr(SPOT_T_OLD_SUB);
         else if (sp.auth > 0)
-            note = "Nothing playing", sub = SPOT_T_IDLE_SUB;
+            note = tr("Nothing playing"), sub = tr(SPOT_T_IDLE_SUB);
         widget_set_text_utf8(ui.note, note);
         widget_set_text_utf8(ui.sub, sub);
         return;
@@ -911,12 +902,13 @@ static void spot_restarting(void) { br.until = time_now_ms() + SPOT_SIGNOUT_MS; 
 static level_t *top(void) { return &br.lv[br.depth - 1]; }
 static const char *cell(const level_t *l, int i, int k) { return l->f[4 + 6 * i + k]; }
 static int has_track(void) { return sp.track[0] && strcmp(sp.state, "none"); }
-static const char *const MENU[] = {
-    "Now Playing", "Liked Songs", "Playlists",         "Albums",  "Artists",
-    "Search",      "Queue",       "Playback Settings", "Account", "Downloaded Tracks",
-    "Downloads"
-};
-static const char *const CATS[] = { "Tracks", "Albums", "Artists", "Playlists" };
+static const char *const MENU[] = { N_("Now Playing"), N_("Liked Songs"),
+                                    N_("Playlists"),   N_("Albums"),
+                                    N_("Artists"),     N_("Search"),
+                                    N_("Queue"),       N_("Playback Settings"),
+                                    N_("Account"),     N_("Downloaded Tracks"),
+                                    N_("Downloads") };
+static const char *const CATS[] = { N_("Tracks"), N_("Albums"), N_("Artists"), N_("Playlists") };
 
 static void request(const char *op, const char *tail, int act);
 
@@ -1052,19 +1044,19 @@ static void show(void) {
     if (l->state == S_LOAD && !((wk.running || wk.done) && br.act == A_FETCH && wk.id == l->id))
         fetch(l);
     if (l->state == S_LOAD || l->state == S_WAIT) {
-        page_list(br.page, br.page, 0, "Loading…", 0, 48);
+        page_list(br.page, br.page, 0, tr("Loading…"), 0, 48);
         return;
     }
     if (l->state == S_ERROR) {
         br.view = page_list(br.page, br.page, 0, l->note, n = l->retry, 48);
-        if (n) row(0, "Retry", 0);
+        if (n) row(0, tr("Retry"), 0);
     } else if (l->state == S_PAIR) {
         br.view = page_list(br.page, br.page, 0, SPOT_T_LABEL, n = 1, 64);
-        row(0, SPOT_T_PAIR_ROW, SPOT_T_PAIR_ROW_SUB);
+        row(0, tr(SPOT_T_PAIR_ROW), tr(SPOT_T_PAIR_ROW_SUB));
     } else if (l->state == S_OLD) {
         br.view = page_list(br.page, br.page, 0, SPOT_T_LABEL, n = 2, 64);
-        row(0, "Now Playing", "");
-        row(1, SPOT_T_OLD_NOTE, SPOT_T_OLD_ROW_SUB);
+        row(0, tr("Now Playing"), "");
+        row(1, tr(SPOT_T_OLD_NOTE), tr(SPOT_T_OLD_ROW_SUB));
     } else if (l->kind == L_BASE) {
         br.playing = has_track();
         for (int r = M_PLAYING; r <= M_DOWNLOADS; ++r)
@@ -1082,74 +1074,79 @@ static void show(void) {
         br.view = page_list(br.page, br.page, 0, SPOT_T_LABEL, n, 48);
         for (int i = 0; i < n; ++i) /* Now Playing and Search open no list */
             if (br.rows[i] == M_PLAYING || br.rows[i] == M_SEARCH)
-                row(i, MENU[br.rows[i]], 0);
+                row(i, tr(MENU[br.rows[i]]), 0);
             else
-                into(i, MENU[br.rows[i]], 0);
+                into(i, tr(MENU[br.rows[i]]), 0);
     } else if (l->kind == L_CATS) {
         br.view = page_list(br.page, br.page, 0, l->title, n = 4, 48);
-        for (int i = 0; i < n; ++i) into(i, CATS[i], 0);
+        for (int i = 0; i < n; ++i) into(i, tr(CATS[i]), 0);
     } else if (l->kind == L_DOWNLOADS) {
-        br.view = page_list(br.page, br.page, 0, "Downloads",
+        br.view = page_list(br.page, br.page, 0, tr("Downloads"),
                             n = br.downloads ? 4 : 2 + br.can_download, 64);
         if (br.downloads) {
-            into(0, "Downloaded Playlists", "");
-            into(1, "Downloaded Tracks", "");
-            into(2, "Download Progress", "");
-            into(3, "Storage Management", "");
+            into(0, tr("Downloaded Playlists"), "");
+            into(1, tr("Downloaded Tracks"), "");
+            into(2, tr("Download Progress"), "");
+            into(3, tr("Storage Management"), "");
         } else {
-            into(0, "Downloaded Tracks", "");
-            if (br.can_download)
-                row(1, "Download Status", "The latest download's progress"); /* older add-ons' */
-            row(n - 1, "Update Spotify on the card", "for saved playlists and download controls");
+            into(0, tr("Downloaded Tracks"), "");
+            if (br.can_download) /* older add-ons' */
+                row(1, tr("Download Status"), tr("The latest download's progress"));
+            row(n - 1, tr("Update Spotify on the card"),
+                tr("for saved playlists and download controls"));
         }
     } else if (l->kind == L_STORAGE) {
-        br.view = page_list(br.page, br.page, 0, "Storage Management", n = 3, 64);
-        into(0, "Remove Playlists…", "");
-        into(1, "Remove Tracks…", "");
-        row(2, "Clear All Downloads…", "Keeps login and settings");
+        br.view = page_list(br.page, br.page, 0, tr("Storage Management"), n = 3, 64);
+        into(0, tr("Remove Playlists…"), "");
+        into(1, tr("Remove Tracks…"), "");
+        row(2, tr("Clear All Downloads…"), tr("Keeps login and settings"));
     } else if (l->kind == L_REMOVE) {
-        br.view = page_list(br.page, br.page, 0, "Remove Downloads?", n = 3, 64);
-        row(0, br.remove_note, "Track removal can make playlists incomplete");
-        row(1, "Cancel", "");
-        row(2, "Remove", "");
+        br.view = page_list(br.page, br.page, 0, tr("Remove Downloads?"), n = 3, 64);
+        row(0, br.remove_note, tr("Track removal can make playlists incomplete"));
+        row(1, tr("Cancel"), "");
+        row(2, tr("Remove"), "");
     } else if (l->kind == L_JOB) {
-        static const char *const actions[] = { "Pause", "Resume", "Cancel Download", "Retry Failed",
-                                               "Update Download" };
+        static const char *const actions[] = { N_("Pause"), N_("Resume"), N_("Cancel Download"),
+                                               N_("Retry Failed"), N_("Update Download") };
         br.view = page_list(br.page, br.page, 0, l->title, n = 5, 48);
-        for (int i = 0; i < n; ++i) row(i, actions[i], 0);
+        for (int i = 0; i < n; ++i) row(i, tr(actions[i]), 0);
     } else if (l->kind == L_CONFIRM) {
-        br.view = page_list(br.page, br.page, 0, SPOT_T_SIGNOUT, n = 2, 48);
-        row(0, "Cancel", 0);
-        row(1, "Sign Out", 0);
+        br.view = page_list(br.page, br.page, 0, tr(SPOT_T_SIGNOUT), n = 2, 48);
+        row(0, tr("Cancel"), 0);
+        row(1, tr("Sign Out"), 0);
     } else {
         int download = (br.can_download && !strcmp(l->op, "playlist")) ||
                        (br.downloads && !strcmp(l->op, "liked"));
         int manage = br.downloads && !strcmp(l->op, "collection");
         if (!(n = l->n + more(l) + download + manage + (l->kind == L_SELECT))) {
-            page_list(br.page, br.page, 0, "Nothing here", 0, 48);
+            page_list(br.page, br.page, 0, tr("Nothing here"), 0, 48);
             return;
         }
         br.view = page_list(br.page, br.page, 0, l->title, n, 64);
         for (int i = 0; i < l->n; ++i) {
             const char *v = cell(l, i, 2), *kind = cell(l, i, 0);
             if (l->kind == L_SELECT)
-                row(i, v, csv_find(br.selected, cell(l, i, 1)) ? "Selected" : "Press to select");
+                row(i, v,
+                    csv_find(br.selected, cell(l, i, 1)) ? tr("Selected") : tr("Press to select"));
             else if (strcmp(kind, "setting"))
                 (opens(kind) ? into : row)(i, v, cell(l, i, 3));
             else if (strcmp(cell(l, i, 1), "shuffle"))
-                row(i, "Repeat",
-                    !strcmp(v, "context") ? "All"
-                    : !strcmp(v, "track") ? "One"
-                                          : "Off");
+                row(i, tr("Repeat"),
+                    !strcmp(v, "context") ? tr("All")
+                    : !strcmp(v, "track") ? tr("One")
+                                          : tr("Off"));
             else /* the switch, as Shanling's settings */
-                list_toggle(widget_get_child(row(i, "", ""), 0), "Shuffle", !strcmp(v, "on"));
+                list_toggle(widget_get_child(row(i, "", ""), 0), tr("Shuffle"), !strcmp(v, "on"));
         }
-        if (more(l)) row(l->n, l->f[3][0] ? "More…" : "Sign Out", "");
+        if (more(l)) row(l->n, l->f[3][0] ? tr("More…") : tr("Sign Out"), "");
         if (download)
-            row(n - 1, !strcmp(l->op, "liked") ? "Download Liked Songs" : "Download Playlist",
-                "For offline listening");
-        if (manage) into(n - 1, "Download Controls", "Update, retry, pause, resume or cancel");
-        if (l->kind == L_SELECT) row(n - 1, "Remove Selected…", "Confirm the affected count");
+            row(n - 1,
+                !strcmp(l->op, "liked") ? tr("Download Liked Songs") : tr("Download Playlist"),
+                tr("For offline listening"));
+        if (manage)
+            into(n - 1, tr("Download Controls"), tr("Update, retry, pause, resume or cancel"));
+        if (l->kind == L_SELECT)
+            row(n - 1, tr("Remove Selected…"), tr("Confirm the affected count"));
     }
     if (n) ringnav_select(br.view, l->sel < n ? l->sel : n - 1, n);
 }
@@ -1223,9 +1220,9 @@ static void got(void) {
     tk_snprintf(id, sizeof id, "%u", wk.id);
     if (n >= 0 && strcmp(f[0], id)) n = -1;
     const char *status = n < 0 ? "error" : f[1];
-    const char *msg = wk.fail == SPOT_NOSOCK ? SPOT_T_NO_SOCK
+    const char *msg = wk.fail == SPOT_NOSOCK ? tr(SPOT_T_NO_SOCK)
                       : n >= 0 && f[2][0]    ? f[2]
-                                             : SPOT_T_NO_ANSWER;
+                                             : tr(SPOT_T_NO_ANSWER);
     int ok = !strcmp(status, "ok"), login = !strcmp(status, "login");
     if (login || (ok && act == A_SIGNOUT)) {
         sp.auth = -1;
@@ -1273,7 +1270,8 @@ static void got(void) {
             sp.loading = 1; /* not a timed-out play's 2, which spot_started takes as any track */
             sp.loading = !spot_started();
             sp.load_at = time_now_ms();
-            sp.log_from = log_size();
+            sp.log_from = file_size(SPOT_LOG);
+            if (sp.log_from < 0) sp.log_from = 0;
             spot_np();
         } else if (ok && act == A_REMOVE) {
             br.selected[0] = 0;
@@ -1373,21 +1371,21 @@ static int go(const void *unused) {
         if (r == M_PLAYING)
             spot_np();
         else if (r == M_DOWNLOADS)
-            push(L_DOWNLOADS, "", "", "", "Downloads");
+            push(L_DOWNLOADS, "", "", "", tr("Downloads"));
         else if (r != M_SEARCH)
-            push(L_LIST, ops[r], "", "", MENU[r]);
+            push(L_LIST, ops[r], "", "", tr(MENU[r]));
         else { /* peq_ui.c's T9 edit over the title, its keyboard open */
             l->sel = widget_get_prop_int(br.view, "_ringnav_index", 0);
             widget_destroy_children(br.page),
                 br.view = 0; /* the box alone: the keyboard leaves no room for the rows */
             br.edit = edit_create(br.page, "text", 2, 26);
 #if M1PLUS
-            widget_set_prop_str(br.edit, "tips", SPOT_T_TIPS);
+            widget_set_prop_str(br.edit, "tips", tr(SPOT_T_TIPS));
             widget_on(br.edit, EVT_VALUE_CHANGED, searched, br.edit);
             widget_on(br.edit, EVT_IM_ACTION, searched, br.edit);
             widget_on(br.edit, EVT_BLUR, search_left, br.edit);
 #else
-            t9_box(br.page, br.edit, "Search Spotify");
+            t9_box(br.page, br.edit, tr(SPOT_T_TIPS));
             widget_on(br.edit, EVT_VALUE_CHANGED, searched, 0);
             widget_on(br.edit, EVT_IM_ACTION, searched, 0);
             widget_on(br.edit, EVT_BLUR, search_left, 0);
@@ -1401,25 +1399,25 @@ static int go(const void *unused) {
             push(L_LIST, "search", a, "", CATS[i]);
 #else
         if (spot_put(a, sizeof a, cats[i]) && spot_put(a, sizeof a, br.term))
-            push(L_LIST, "search", a, "", CATS[i]);
+            push(L_LIST, "search", a, "", tr(CATS[i]));
 #endif
     } else if (l->kind == L_DOWNLOADS) {
         if (!br.downloads) {
             if (!i)
-                push(L_LIST, "downloaded", "", "", "Downloaded Tracks");
+                push(L_LIST, "downloaded", "", "", tr("Downloaded Tracks"));
             else if (i == 1 && br.can_download)
                 request("downloadstatus", "", A_DOWNLOAD);
         } else if (i == 3)
-            push(L_STORAGE, "", "", "", "Storage Management");
+            push(L_STORAGE, "", "", "", tr("Storage Management"));
         else
             push(L_LIST,
                  i == 0   ? "collections"
                  : i == 1 ? "downloaded"
                           : "jobs",
                  "", "",
-                 i == 0   ? "Downloaded Playlists"
-                 : i == 1 ? "Downloaded Tracks"
-                          : "Download Progress");
+                 i == 0   ? tr("Downloaded Playlists")
+                 : i == 1 ? tr("Downloaded Tracks")
+                          : tr("Download Progress"));
     } else if (l->kind == L_STORAGE) {
         br.selected[0] = 0;
         tk_snprintf(br.remove_kind, sizeof br.remove_kind, "%s",
@@ -1430,7 +1428,7 @@ static int go(const void *unused) {
             remove_request(0);
         else
             push(L_SELECT, i ? "downloaded" : "collections", "", "",
-                 i ? "Select Tracks" : "Select Playlists");
+                 i ? tr("Select Tracks") : tr("Select Playlists"));
     } else if (l->kind == L_REMOVE) {
         if (i == 2)
             remove_request(1);
@@ -1444,14 +1442,14 @@ static int go(const void *unused) {
         if (br.selected[0])
             remove_request(0);
         else
-            toast("Select at least one item");
+            toast(tr("Select at least one item"));
     } else if (l->kind == L_SELECT && i < l->n) {
         l->sel = i;
         if (csv_toggle(br.selected, sizeof br.selected, cell(l, i, 1)) < 0)
-            toast("Selection full. Remove these first");
+            toast(tr("Selection full. Remove these first"));
         show();
     } else if (!strcmp(l->op, "collection") && i == l->n + more(l)) {
-        push(L_JOB, "", l->args, "", "Download Controls");
+        push(L_JOB, "", l->args, "", tr("Download Controls"));
     } else if (!strcmp(l->op, "liked") && br.downloads && i == l->n + more(l)) {
         request("downloadliked", "", A_DOWNLOAD);
     } else if (l->kind == L_CONFIRM) {
