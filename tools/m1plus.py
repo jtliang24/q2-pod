@@ -1827,6 +1827,10 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     'screenlock_info3', 'about_sn', 'about_version', 'msg_poweroff', 'genre', 'player_era', 'batch_addplaylist',
     'msg_importplaylist', 'scan_startscan'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
+    # Playback's title and rows in upstream's words (LABELS' playset_ rows and small_playset)
+    ('playset', 'Playback Setting', 'Playback'), ('pset_bootvol', 'Default Vol', 'Default Volume'),
+    ('pset_covermode', 'Enlarged album art(10s wait)', 'Enlarged Album Art'),
+    ('pset_filter', 'Digital filters', 'Digital Filters'), ('pset_memplay', 'Memory playback', 'Memory Playback'),
     ('screenlock_info2', '2.Supports PNG and JPG，resolution exactly 320 x 480，under 1MB;',
      '2. PNG or JPG, exactly 320 x 480 pixels, under 1 MB each.'),
     ('wifits_info2', 'Make sure the player is connected to the same Wi-Fi network as your other device.Please stay on '

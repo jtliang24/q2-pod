@@ -1,5 +1,13 @@
 /* M1 Plus: V2.1's settings rows for the payload's list_row. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
+/* Whether w, or a widget under it, draws the image named image (a V2.1 row's icon). */
+static int draws_image(void *w, const char *image, int depth) {
+    const char *name = w ? widget_get_prop_str(w, "image", (void *)0) : 0;
+    if (name && !tk_strcmp(name, image)) return 1;
+    for (unsigned i = 0, n = depth < 4 && w ? widget_count_children(w) : 0; i < n; ++i)
+        if (draws_image(widget_get_child(w, i), image, depth + 1)) return 1;
+    return 0;
+}
 /* V2.1's row owns its icon directly; the Q2's button is not another level here. */
 static void theme_mark(void *row, int selected) {
     for (unsigned i = 0; row && i < widget_count_children(row); ++i) {

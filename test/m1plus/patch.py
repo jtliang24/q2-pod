@@ -21837,18 +21837,28 @@ if True:  # M1 Plus: V2.1's pull-down, dropdown_dialog (QUICK_NAME, ipod-ui 4.7)
 # Settings rows (docs/internals.md#charge-limit, #album-artists): Power management gains
 # Charge limit, Audio settings gains Artists, after the stock rows in the same widgets
 # and styles; Centre or tap toggles and saves each. Artists is stock's own PLAYSET ARTISTTYPE.
+# M1 Plus: V2.1's Playback rows' icons (get_playsetset_showinfo, by playsetMenu's ids; test/m1plus/build.py pins both),
+# the last two Library & Folders' (Folder Album Cover, Folder skip).
+PSET_ICONS=('pset_gain','pset_filter','pset_eq','pset_playmode','pset_maxvol','pset_bootvol','pset_dsdoutput','pset_usbaudiovol',
+            'pset_memplay','pset_gapless','pset_replaygain','pset_digital','pset_balance','pset_covermode','playset_foldercover','pset_jumpfolder')
 def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=False,cls=QueueMachine,sub=0,mock=()):
     m=cls(); m.config.update(config); m.restack=True; m.mock(*mock)
     if hook=='display' and sub: m.word(payload_syms['display_sub'],sub)  # 3: Display's Controls page (Q2 only)
+    if hook=='audioset' and sub: m.word(payload_syms['playset_sub'],1)  # Library & Folders, as library_open opens it
     if boot:
         m.handlers[payload_syms['peq_boot']]='stock_peq_boot'  # FP64 storage checked by test/peq.py
         m.call(address=payload_syms['ringnav_bootmode'],args=(3,0,0,0),gap=0)  # config_init's play mode
     if hook=='btrows': m.byte(syms['g_bluetoothflag'],bt)
     m.handlers[int(manifest['patch_symbols'][f'stock_{hook}_trampoline'],16)]='stock_'+hook
+    if is_m1plus and hook=='audioset': stock_rows=len(PSET_ICONS)  # V2.1's 16 rows, as its builder draws them
     entries=[m.entry(0) for _ in range(stock_rows)]
+    if is_m1plus and hook=='audioset':
+        for e,name in zip(entries,PSET_ICONS):
+            icon=m.node('image'); m.nodes[icon]['image']=name; m.nodes[e]['children'].append(icon)
     view=m.node('scroll_view',view_name,list(entries))
     for e in m.nodes[view]['children']: m.word(e+O['W_PARENT'],view)
     lv=m.node('list_view','list_view',[view]); m.top=m.node('window','page',[lv])
+    if is_m1plus and hook=='audioset': m.nodes[m.top]['children'].insert(0,m.node('label','label_title'))  # its title bar's
     m.word(view+O['W_PARENT'],lv); m.word(lv+O['W_PARENT'],m.top)
     target={'power':'systemset_powermanager_page_init','audioset':'playset_playset_page_init','btrows':'btmenu_rows','display':'systemset_display_page_init'}[hook]
     arg=entries[0] if via_row else m.top  # V2.1's Bluetooth builder is also called with a row
@@ -22185,9 +22195,23 @@ else:
     assert fires(O['KEY_POWER'],1000,at=0x1000) and not fires(O['KEY_POWER'],1040,at=0x1000); passed()
 m,rows,texts,*_=settings_page('power',NAMES['VIEW_POWER'],{'CHARGELIMIT':'1','LOWPOWER':'1','WAKEDOUBLE':'1'})
 assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+([] if is_m1plus else ['Wake: Double Press','Volume Guard'])+['Standby Limit: Off']+BH_ROW; passed()
+# Playback (upstream 1.6.4): V2.1's rows less Folder Album Cover and Folder skip, then ours, Library & Folders last,
+# which opens stock's page again (library_open) as Library & Folders.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15)
-assert len(rows)==9 and icons==[NAMES[k] for k in ('ICON_COVERMODE','ICON_FOLDERJUMP','ICON_COVERMODE','ICON_GAPLESS','ICON_FOLDERJUMP','ICON_MEMPLAY','ICON_BALANCE','ICON_BALANCE','ICON_DSDOUTPUT')]
-assert texts()==['Year Order: Newest First','Artists: Artist','Artist Album Order: Year','Crossfade: Off','Folder Root: Card','Resume Songs: 30 min','Mono Audio','Swap L/R','MQA']
+assert len(rows)==6 and icons==[NAMES[k] for k in ('ICON_GAPLESS','ICON_MEMPLAY','ICON_BALANCE','ICON_BALANCE','ICON_DSDOUTPUT','ICON_FOLDERJUMP')]
+assert texts()==['Crossfade: Off','Resume Songs: 30 min','Mono Audio','Swap L/R','MQA','Library & Folders']
+if is_m1plus:
+    kids=m.nodes[m.settings_view]['children']
+    assert kids==m.entries[:14]+rows and m.nodes[m.nodes[row_button(m,rows[5])]['children'][-1]]['image']=='right_arrow'
+    assert click(5)==[] and m.opened[-1]==('playset/playset_page',None) and m.get(payload_syms['playset_sub'])==0
+    # Library & Folders: V2.1's Folder skip and Folder Album Cover kept (its click goes by the row's name), the rest
+    # dropped; Year Order, Artists, Artist Album Order and Folder Root added, then in upstream's library_order.
+    m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,sub=1)
+    assert texts()==['Year Order: Newest First','Artists: Artist','Artist Album Order: Year','Folder Root: Card']
+    assert icons==[NAMES[k] for k in ('ICON_COVERMODE','ICON_FOLDERJUMP','ICON_COVERMODE','ICON_FOLDERJUMP')]
+    assert m.nodes[m.settings_view]['children']==[rows[1],rows[2],rows[0],rows[3],m.entries[15],m.entries[14]]
+    assert m.nodes[named(m,m.top,'label_title')]['text']=='Library & Folders'
+    passed()
 assert click(2)==[(1,'Q2POD','ARTISTAZ')] and texts()[2]=='Artist Album Order: A–Z'
 assert click(2)==[(0,'Q2POD','ARTISTAZ')] and texts()[2]=='Artist Album Order: Year'
 assert click(0)==[(1,'Q2POD','YEAROLD')] and texts()[0]=='Year Order: Oldest First'
@@ -22448,7 +22472,7 @@ else:
 # Boot reads it too (ringnav_bootmode), so Audio settings shows it before any Library page has opened.
 if 'BOOT_MODE_CALL' in SITES:
     for config,text in (({},'Artists: Album Artist'),({'ARTISTTYPE':'0'},'Artists: Artist')):
-        shown=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15,boot=True)[2]
+        shown=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15,boot=True,sub=1)[2]
         assert shown()[1]==text,config
     passed()
 else:
@@ -22465,8 +22489,8 @@ class MonoMachine(QueueMachine):
         self.calls.append((name,)); self.returns(self.flag if name=='mono:mmap' else 3 if name=='mono:open' else 4 if name=='mono:write' else 0)
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,cls=MonoMachine)
 assert not [c for c in m.calls if c[0]=='mono:open']
-assert click(6)==[(1,'Q2POD','MONO')] and texts()[6]=='Mono Audio' and m.get(m.flag)==1
-assert click(6)==[(0,'Q2POD','MONO')] and texts()[6]=='Mono Audio' and m.get(m.flag)==0 and switch_image(m,rows[6])=='switch_off'
+assert click(2)==[(1,'Q2POD','MONO')] and texts()[2]=='Mono Audio' and m.get(m.flag)==1
+assert click(2)==[(0,'Q2POD','MONO')] and texts()[2]=='Mono Audio' and m.get(m.flag)==0 and switch_image(m,rows[2])=='switch_off'
 assert [c[0] for c in m.calls if c[0]=='mono:open']==[]; passed()  # mapped once
 # A failed map must never publish an inode that consumers could retain forever.
 class FailedMapMachine(MonoMachine):
@@ -22475,7 +22499,7 @@ class FailedMapMachine(MonoMachine):
             self.calls.append(('mono:mmap',)); self.returns(0xffffffff); return
         return super().hook(u,address,size,unused)
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,cls=FailedMapMachine)
-assert click(6)==[(1,'Q2POD','MONO')]
+assert click(2)==[(1,'Q2POD','MONO')]
 assert 'mono:mmap' in [c[0] for c in m.calls] and 'mono:rename' not in [c[0] for c in m.calls]
 passed()
 # Mono Audio with the EQ off and the player stopped (mono_sync): the filter is not attached until something
@@ -22485,7 +22509,7 @@ class MonoStoppedMachine(MonoMachine):
         super().__init__(); self.word(syms['g_equalizer_flag'],0); self.handlers.pop(syms['mclGetPlayStatus'],None)
         self.word(PLAY_STATUS,1); self.handlers[payload_syms['peq_attach']]='mono:peq_attach'
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,cls=MonoStoppedMachine)
-assert click(6)==[(1,'Q2POD','MONO')] and not [c for c in m.calls if c[0]=='mono:peq_attach']
+assert click(2)==[(1,'Q2POD','MONO')] and not [c for c in m.calls if c[0]=='mono:peq_attach']
 m.word(PLAY_STATUS,2)
 m.call(address=payload_syms['mono_sync'],args=(0,0,0,0),gap=0)
 assert [c[0] for c in m.calls].count('mono:peq_attach')==1
@@ -22495,51 +22519,51 @@ assert 'mono:peq_attach' not in [c[0] for c in m.calls]; passed()
 # Playback Setting restacks by use (navigation.c playset_order): stock's rows by id, then ours.
 def stacked(m,view_name): return [(m.entries+rows).index(c) for c in m.nodes[named(m,m.top,view_name)]['children'] if c in m.entries+rows]
 # (V1.32's row ids: M1 Plus keeps V2.1's order, ours after.)
-assert stacked(m,NAMES['VIEW_PLAYSET'])==(list(range(24)) if is_m1plus else [3,2,9,18,10,8,20,0,4,5,11,21,22,16,17,15,19,14,13,12,1,6,23,7]); passed()
+assert stacked(m,NAMES['VIEW_PLAYSET'])==(list(range(14))+list(range(16,22)) if is_m1plus else [3,2,9,18,10,8,20,0,4,5,11,21,22,16,17,15,19,14,13,12,1,6,23,7]); passed()
 assert all(r in m.entries+rows for r in m.nodes[m.settings_view]['children'])  # no headings
-for i in (3,5):  # Crossfade and Resume Songs open their pages
+for i in (0,1):  # Crossfade and Resume Songs open their pages
     assert m.nodes[m.nodes[row_button(m,rows[i])]['children'][-1]]['image']==('right_arrow' if is_m1plus else 'list_into')
 passed()
 # Swap L/R uses its own persistent flag, immediately below Mono Audio.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,cls=MonoMachine)
-assert texts()[7]=='Swap L/R'
-assert click(7)==[(1,'Q2POD','SWAPLR')] and texts()[7]=='Swap L/R' and m.get(m.flag)==1
-assert click(7)==[(0,'Q2POD','SWAPLR')] and texts()[7]=='Swap L/R' and m.get(m.flag)==0
+assert texts()[3]=='Swap L/R'
+assert click(3)==[(1,'Q2POD','SWAPLR')] and texts()[3]=='Swap L/R' and m.get(m.flag)==1
+assert click(3)==[(0,'Q2POD','SWAPLR')] and texts()[3]=='Swap L/R' and m.get(m.flag)==0
 m,rows,texts,*_=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'SWAPLR':'1'},stock_rows=15)
-assert texts()[7]=='Swap L/R'; passed()
+assert texts()[3]=='Swap L/R'; passed()
 # MQA (crossfade.c mqa_click): off by default, saved as Q2POD MQA, and sent to a connected hciplayer
 # at once: 2 skips its start-of-track probe, 0 is its default. No player socket, nothing sent.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15)
-assert texts()[8]=='MQA' and icons[8]==NAMES['ICON_DSDOUTPUT']
+assert texts()[4]=='MQA' and icons[4]==NAMES['ICON_DSDOUTPUT']
 m.word(O['MCL_FD'],9)
-assert click(8)==[(1,'Q2POD','MQA')] and texts()[8]=='MQA' and m.sent[-1]==(9,b'{mcl-mqadecodemode\\0}',21,0)
-assert click(8)==[(0,'Q2POD','MQA')] and texts()[8]=='MQA' and m.sent[-1]==(9,b'{mcl-mqadecodemode\\2}',21,0)
+assert click(4)==[(1,'Q2POD','MQA')] and texts()[4]=='MQA' and m.sent[-1]==(9,b'{mcl-mqadecodemode\\0}',21,0)
+assert click(4)==[(0,'Q2POD','MQA')] and texts()[4]=='MQA' and m.sent[-1]==(9,b'{mcl-mqadecodemode\\2}',21,0)
 m.word(O['MCL_FD'],-1); sent=len(m.sent)
-assert click(8)==[(1,'Q2POD','MQA')] and len(m.sent)==sent
+assert click(4)==[(1,'Q2POD','MQA')] and len(m.sent)==sent
 m,rows,texts,*_=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'MQA':'1'},stock_rows=15)
-assert texts()[8]=='MQA'; passed()
+assert texts()[4]=='MQA'; passed()
 # Folder Root (#49): the row cycles the card's top-level folders, case aside, then the card, saving Q2POD
 # FOLDERROOT each time. Not offered: files, dot-folders, names with an edge space or over 200 bytes (a
 # config.ini line can't keep them). A saved folder gone moves on to the next name after it.
 card=[('Zeta',4),('.Trash',4),('Música ñ',4),('alpha',4),('notes.txt',8),(' Edge',4),('B'*200,4),('C'*201,4),('Unknown',0)]
-m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'FOLDERROOT':'Deleted'},stock_rows=15,cls=lambda:RootMachine(card=card))
-assert texts()[4]=='Folder Root: Deleted'
+m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'FOLDERROOT':'Deleted'},stock_rows=15,cls=lambda:RootMachine(card=card),sub=1)
+assert texts()[3]=='Folder Root: Deleted'
 saved=[]
 for _ in range(6):
-    assert click(4)==[] and [(m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='toolsWriteConfig']==[('Q2POD','FOLDERROOT')]
-    saved.append((m.config['FOLDERROOT'],texts()[4]))
+    assert click(3)==[] and [(m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='toolsWriteConfig']==[('Q2POD','FOLDERROOT')]
+    saved.append((m.config['FOLDERROOT'],texts()[3]))
 assert [v for v,_ in saved]==['Música ñ','Unknown','Zeta','','alpha','B'*200]
 assert [t for _,t in saved]==['Folder Root: '+(v or 'Card') for v,_ in saved]; passed()
 # Crossfade (crossfade.c): the row shows the saved length while on; an unreadable one is the default.
 for config,text in (({'XFADE':'1','XFADESEC':'7'},'Crossfade: 7 s'),({'XFADE':'1','XFADESEC':'15'},'Crossfade: 15 s'),({'XFADE':'1','XFADESEC':'16'},'Crossfade: 5 s'),({'XFADESEC':'7'},'Crossfade: Off')):
     m,rows,texts,*_=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15)
-    assert texts()[3]==text and m.nodes[m.nodes[row_button(m,rows[3])]['children'][1]].get('name')=='label_xfade'
+    assert texts()[0]==text and m.nodes[m.nodes[row_button(m,rows[0])]['children'][1]].get('name')=='label_xfade'
 passed()
 # Resume Songs (crossfade.c resume_min): the row shows Q2POD RESUMEMIN, 30 min unless 0 or a five in 20-120.
 for config,text in (({},'30 min'),({'RESUMEMIN':'0'},'Off'),({'RESUMEMIN':'120'},'120 min'),({'RESUMEMIN':'125'},'30 min'),
                     ({'RESUMEMIN':'22'},'30 min'),({'RESUMEMIN':'15'},'30 min'),({'RESUMEMIN':'x'},'30 min')):
     m,rows,texts,*_=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15)
-    assert texts()[5]=='Resume Songs: '+text and m.nodes[m.nodes[row_button(m,rows[5])]['children'][1]].get('name')=='label_resumemin',config
+    assert texts()[1]=='Resume Songs: '+text and m.nodes[m.nodes[row_button(m,rows[1])]['children'][1]].get('name')=='label_resumemin',config
 passed()
 # M1 Plus: V2.1 rebuilds the Playback list whole, stock's rows only, whenever the page comes back
 # to the front (from EQ, Default Vol or Crossfade's page): its init binds EVT_WINDOW_FOREGROUND to a
@@ -22560,11 +22584,25 @@ if is_m1plus:
     order=[c[0] for c in m.init_calls if c[0]=='stock_audioset' or (c[0]=='widget_on' and c[2]==O['EVT_WINDOW_FOREGROUND'])]
     assert order==['widget_on','stock_audioset']
     f,ctx=m.handler(m.top,O['EVT_WINDOW_FOREGROUND']); assert ctx==m.top
-    m.nodes[view]['children']=[m.entry(view) for _ in range(15)]  # stock's rebuild
-    assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
-    again=m.nodes[view]['children'][15:]
+    def rebuild():  # stock's: its 16 rows, each with its icon
+        m.nodes[view]['children']=[m.entry(view) for _ in PSET_ICONS]
+        for e,name in zip(m.nodes[view]['children'],PSET_ICONS):
+            icon=m.node('image'); m.nodes[icon]['image']=name; m.nodes[e]['children'].append(icon)
+        return list(m.nodes[view]['children'])
+    stock=rebuild(); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+    assert m.nodes[view]['children'][:14]==stock[:14]
+    again=m.nodes[view]['children'][14:]
     label=lambda r: next(c for c in m.nodes[row_button(m,r)]['children'] if m.nodes[c]['type']=='hscroll_label')  # before a switch
-    assert len(again)==9 and [m.nodes[label(r)]['text'] for r in again]==before; passed()  # 1.4.2's MQA the ninth
+    assert len(again)==6 and [m.nodes[label(r)]['text'] for r in again]==before  # 1.4.2's MQA the fifth, Library & Folders last
+    # Library & Folders comes back as itself: its foreground handler's ctx is the window with its low bit set.
+    m,rows,texts,*_=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'FOLDERROOT':'Zeta'},stock_rows=15,sub=1)
+    before=texts(); view=named(m,m.top,NAMES['VIEW_PLAYSET'])
+    f,ctx=m.handler(m.top,O['EVT_WINDOW_FOREGROUND']); assert ctx==m.top|1
+    m.word(payload_syms['playset_sub'],0)  # library_open's open is over
+    stock=rebuild(); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+    again=m.nodes[view]['children']
+    assert len(again)==6 and again[4:]==[stock[15],stock[14]] and [m.nodes[label(r)]['text'] for r in again[:4]]==[before[i] for i in (1,2,0,3)]
+    assert before[3]=='Folder Root: Zeta'; passed()
 # Wheel sensitivity (playback.c wheel_pct, test/m1plus/playback.py's travel): Display → Controls' last row in both
 # builds, Q2POD WHEELSENSITIVITY as 1.0.6 saved it, 50% unless a canonical ten in 50-200.
 if not is_m1plus:  # Q2 only: the touch wheel's
@@ -22847,7 +22885,7 @@ else:  # M1 Plus: Wheel Sensitivity is Q2 only; Crossfade's row opens the same p
          'vol_slider':[(CHANGING,O['BOOTVOL_CHANGING'])],'btn_return':[(CLICK,syms['on_back_onclick'])]}
     assert {n:bound(w(n)) for n in V21}==V21  # offsets.inc's are V2.1's
     assert (m.nodes[w('bootvol_view')]['visible'],m.nodes[w('bootvol_view')]['enable'])==(0,0)
-    assert click(3)==[] and m.top==page and m.nodes[m.title]['text']=='Crossfade' and m.nodes[m.switch_label]['text']=='Crossfade'
+    assert click(0)==[] and m.top==page and m.nodes[m.title]['text']=='Crossfade' and m.nodes[m.switch_label]['text']=='Crossfade'
     stock_handlers={f for _,f in sum(V21.values(),[])}-{syms['on_back_onclick']}
     def every(x): return [x]+[d for c in m.nodes[x]['children'] for d in every(c)]
     assert not [x for x in every(page) for t,f,ctx in m.nodes[x].get('handlers',[]) if f in stock_handlers]
@@ -22864,19 +22902,19 @@ else:  # M1 Plus: Wheel Sensitivity is Q2 only; Crossfade's row opens the same p
     m.byte(O['MCL_GAPLESS'],0)
     assert press(m.switch)==X(1,7)+[(1,'PLAYSET','GAPLESS')] and m.nodes[m.vol]['text']=='7 s' and m.nodes[m.slider]['value']==7
     assert [c[1] for c in m.calls if c[0]=='mclSetGaplessMode']==[1]; m.byte(O['MCL_GAPLESS'],1)
-    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and texts()[3]=='Crossfade: 7 s'
-    assert press(m.add)==X(1,8) and press(m.dec)==X(1,7) and texts()[3]=='Crossfade: 7 s'
+    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and texts()[0]=='Crossfade: 7 s'
+    assert press(m.add)==X(1,8) and press(m.dec)==X(1,7) and texts()[0]=='Crossfade: 7 s'
     m.nodes[m.slider]['value']=3; assert press(m.slider,CHANGING)==[] and m.nodes[m.vol]['text']=='3 s'
     assert press(m.slider,O['EVT_VALUE_CHANGED'])==X(1,3)
     m.nodes[m.slider]['value']=0; assert press(m.slider,CHANGING)==[] and m.nodes[m.vol]['text']=='Off'
-    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF'] and texts()[3]=='Crossfade: Off'
+    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF'] and texts()[0]=='Crossfade: Off'
     assert press(m.add)==X(1,1) and press(m.dec)==X(0,1) and press(m.dec)==[]  # Off is the bottom
     m.nodes[m.slider]['value']=20; assert press(m.slider,O['EVT_VALUE_CHANGED'])==X(1,15) and press(m.add)==[]
-    assert m.nodes[m.vol]['text']=='15 s' and texts()[3]=='Crossfade: 15 s'
+    assert m.nodes[m.vol]['text']=='15 s' and texts()[0]=='Crossfade: 15 s'
     # Closed (stock's Back destroys it), the row opens it afresh, at the saved length.
     f,ctx=m.handler(page,O['EVT_DESTROY']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
     m.stack.remove(page); m.top=audio; page=m.prepare_bootvol()
-    assert click(3)==[] and m.top==page and m.nodes[m.vol]['text']=='15 s' and m.nodes[m.slider]['value']==15; passed()
+    assert click(0)==[] and m.top==page and m.nodes[m.vol]['text']=='15 s' and m.nodes[m.slider]['value']==15; passed()
     # A V2.1 page closed mid-drag saves once; the drag updates the page without config writes.
     m.nodes[m.slider]['value']=9; assert press(m.slider,CHANGING)==[] and m.nodes[m.vol]['text']=='9 s'
     assert press(page,O['EVT_DESTROY'])==X(1,9); passed()
@@ -22885,17 +22923,17 @@ else:  # M1 Plus: Wheel Sensitivity is Q2 only; Crossfade's row opens the same p
     m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15)
     audio=m.top; m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
     page=m.prepare_bootvol()
-    assert click(5)==[] and m.top==page and m.nodes[m.title]['text']=='Resume Songs'
+    assert click(1)==[] and m.top==page and m.nodes[m.title]['text']=='Resume Songs'
     assert m.nodes[m.switch]['visible']==0 and m.nodes[m.vol]['text']=='30 min'
     R='Q2POD','RESUMEMIN'
-    assert press(m.add)==[(35,*R)] and m.nodes[m.vol]['text']=='35 min' and texts()[5]=='Resume Songs: 35 min'
+    assert press(m.add)==[(35,*R)] and m.nodes[m.vol]['text']=='35 min' and texts()[1]=='Resume Songs: 35 min'
     assert press(m.dec)==[(30,*R)] and press(m.dec)==[(25,*R)] and press(m.dec)==[(20,*R)]
-    assert press(m.dec)==[(0,*R)] and m.nodes[m.vol]['text']=='Off' and texts()[5]=='Resume Songs: Off'
+    assert press(m.dec)==[(0,*R)] and m.nodes[m.vol]['text']=='Off' and texts()[1]=='Resume Songs: Off'
     assert press(m.dec)==[] and press(m.add)==[(20,*R)]  # Off is the bottom; up from it is 20
     m.nodes[m.slider]['value']=63; assert press(m.slider,CHANGING)==[] and m.nodes[m.vol]['text']=='65 min'
     assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(65,*R)]
     m.nodes[m.slider]['value']=300; assert press(m.slider,CHANGING)==[] and press(m.add)==[(120,*R)]
-    m.nodes[m.slider]['value']=15; assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(0,*R)] and texts()[5]=='Resume Songs: Off'; passed()
+    m.nodes[m.slider]['value']=15; assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(0,*R)] and texts()[1]=='Resume Songs: Off'; passed()
 # Night Shift (nightshift.c), on both models.
 if not is_m1plus:
     # Night Shift (nightshift.c): the main Display page's last row, after Appearance,
@@ -22977,7 +23015,7 @@ else:
         if night: m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4)
         else: m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15)
         m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
-        page=m.prepare_bootvol(); assert click(0 if night else 3)==[] and m.top==page
+        page=m.prepare_bootvol(); assert click(0)==[] and m.top==page
         assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
         setup(m); m.screens=[]; return m
     def xf_lit(m): return m.u.mem_read(syms['g_backlight_status'],1)[0]

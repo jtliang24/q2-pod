@@ -1,14 +1,6 @@
 /* M1 Plus: System Setting in the iPod's order. patch/navigation.c includes this before ringnav_systemset
  * (docs/m1plus-ipod-ui.md item 3). */
 #if M1PLUS
-/* Whether w, or a widget under it, draws the image named image (a V2.1 row's icon). */
-static int draws_image(void *w, const char *image, int depth) {
-    const char *name = w ? widget_get_prop_str(w, "image", (void *)0) : 0;
-    if (name && !tk_strcmp(name, image)) return 1;
-    for (unsigned i = 0, n = depth < 4 && w ? widget_count_children(w) : 0; i < n; ++i)
-        if (draws_image(widget_get_child(w, i), image, depth + 1)) return 1;
-    return 0;
-}
 /* view's last row: the one list_row or list_row_into has just added. */
 static void *last_row(void *view) {
     unsigned n = view ? widget_count_children(view) : 0;

@@ -746,7 +746,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 27
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 32
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404
@@ -754,6 +754,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert {k: (o, n) for (k, o), (_, n) in zip(before, after) if o != n} == renamed
     table = dict(after)
     assert table['sset_powermanager'] == 'Power' and table['sset_prove'] == 'Certification' and table['hifimusic'] == 'HiFi Music'
+    # Playback's labels in upstream's words: its title, Default Volume, Enlarged Album Art, Digital Filters, Memory Playback
+    assert [table[k] for k in ('playset', 'pset_bootvol', 'pset_covermode', 'pset_filter', 'pset_memplay')] == [
+        'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
     assert {k for k, v in after if CJK.search(v)} == {'lan_japanese', 'lan_simplified', 'lan_traditional'}
     assert set(manifest['changed_assets']) == {TAG_C, FONT, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
         raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui}} | {
@@ -1307,6 +1310,25 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     sysset_c = (ROOT/'patch/m1plus_nav_sysset.c').read_text()
     roles = re.findall(r'"(\w+)"', sysset_c[sysset_c.index('sysset_roles[]'):sysset_c.index('#define SYSSET_ROLES')])
     assert set(roles) == set(tables[0] + tables[1]) - {'sset_prove'} and len(roles) == 16, roles
+    # Playback and its Library & Folders (m1plus_nav_audioset.c, U26a). V2.1's list builder (0x4a0578) makes a row per
+    # playsetMenu entry (ids 0-10 and 12-16), names it by its index ("%d" of its count) and draws
+    # get_playsetset_showinfo's icon for its id; the rows' click (0x49ffe8, bound at 0x4a087c) reads the name back with
+    # atoi and indexes playsetMenu, so the rows the payload keeps keep their clicks. Folder Album Cover (15) and Folder
+    # skip (16) are found by their icons, the last two rows (test/m1plus/patch.py PSET_ICONS).
+    assert words(stock_syms['playsetMenu'], 16) == (*range(11), *range(12, 17))
+    pshow = stock_syms['get_playsetset_showinfo']
+    assert pshow == 0x4da26c and words(pshow + 0x4c, 1)[0] & 0xffff == 0x10000 - 0x35c0 and got(pshow + 0x44) - 0x35c0 == 0x97ca40
+    pset = [cstr(p) for p in words(0x97ca40, 17)]
+    assert [pset[i] for i in words(stock_syms['playsetMenu'], 16)] == [
+        'pset_gain', 'pset_filter', 'pset_eq', 'pset_playmode', 'pset_maxvol', 'pset_bootvol', 'pset_dsdoutput', 'pset_usbaudiovol',
+        'pset_memplay', 'pset_gapless', 'pset_replaygain', 'pset_digital', 'pset_balance', 'pset_covermode', 'playset_foldercover',
+        'pset_jumpfolder']
+    assert cstr(got(0x4a0830) - 0x1610) == '%d' and words(0x4a0824, 1) == (0x02203825,)  # sprintf(name, "%d", count): move a3, s1
+    assert got(0x4a087c) - 0x18 == 0x49ffe8 and words(0x4a0888, 1)[0] & 0xffff == 0x10000 - 0x18 and words(0x4a086c, 1) == (0x2405010c,)
+    assert got(0x49fff8) == got(0x4ad7c0) and words(0x4a0018, 1) == (0x8c840010,) and got(0x4a0028) == stock_syms['playsetMenu']  # atoi(name)
+    m1_audioset = (ROOT/'patch/m1plus_nav_audioset.c').read_text()
+    assert '#define ICON_FOLDERCOVER "playset_foldercover"' in m1_audioset
+    assert '#define ICON_FOLDERJUMP "pset_jumpfolder"' in (ROOT/'patch/m1plus_offsets.inc').read_text()
     # ipod-ui 4.4, the Library. V2.1's library rows: each builder's own constructor makes a row 60 high (Folders' 64), and
     # All Songs' and the class lists' an inner button 56 high (Folders' 60) that holds the row's children. Each row's
     # children are laid out by its own default(r=1,c=0,...) layouter (one row, every child its height), set by a jalr

@@ -307,10 +307,10 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('preamp_back', CHEVRON, 4, ('not', 'preamp', 'playset')),
         ('advanced_back', CHEVRON, 4, ('as', 'playset')),
         ('playset_end', (DOWN_LIST + ['wait 800']) * 3 + DOWN_LIST, 4, ('not', 'playset')),
-        ('crossfade', set_row(0), 4, ('not', 'playset_end')),  # the first row at the end, MQA the last
+        ('crossfade', set_row(0), 4, ('not', 'playset_end')),  # the first row at the end, Library & Folders the last
         ('crossfade_slid', tap(230, 197), 4, ('not', 'crossfade')),  # its slider, up the hidden title bar's 50 px
         # Back: the list as before (the rows V2.1 rebuilds, then ours again), Crossfade's row now 11 s. Resume Songs'
-        # label (row 2) is wider than its row and scrolls, so the rows compared are the last three.
+        # label (row 1) is wider than its row and scrolls, so the rows compared are the last three.
         ('crossfade_back', CHEVRON, 4, ('as', 'playset_end', (set_band(3)[0], 480), set_band(0))),
         # Back at its top before leaving, so Playback Setting's reopening (which glides to its remembered row) starts there.
         ('playset_top', (UP_LIST + ['wait 800']) * 4, 4, ('not', 'crossfade_back')),
