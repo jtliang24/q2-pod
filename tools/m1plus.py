@@ -13,7 +13,7 @@ from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BA
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD,
-                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN, english_ui)
+                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN, KEYS, english_ui)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
@@ -1784,7 +1784,8 @@ def patch_m4b_cover(raw):
 
 # V2.1's UI pages in English as the Q2's are (build.py english_ui, with tr_text so a language pack reaches them): the
 # texts build.py's tables lack, each in V2.1's own en_US.bin words for the row where it has them (upstream's LABELS
-# rename where the key is the Q2's too), else plain English. The T9 keyboards keep theirs (T9_PAGES).
+# rename where the key is the Q2's too), else plain English. V2.1's two T9 keyboards take the Q2's renames (M1_KEYS): 中
+# is the case toggle, so the pinyin page is never reached, 英 reads abc, and the full-width punctuation keys type ASCII.
 M1_ENGLISH = {
     **ENGLISH, '这是我的歌曲': 'Title', '添加到播放列表': 'Add to Playlist', '添加到我的最爱': 'Add To Favorites',
     '自动关机': 'Shutdown', '下一曲键退出': 'Press Next to exit', 'USB DAC供电开关': 'USB DAC Charging',
@@ -1810,8 +1811,11 @@ M1_ENGLISH = {
     '请确定此设备与浏览器处于同一WiFi下，请保持在当前页面，关闭页面将中断传输':
         'Make sure the player is on the same Wi-Fi network as your browser. Stay on this page: leaving it stops the transfer.',
     'USB已连接': 'USB Connected'}
-M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'}}  # Screen Off: never (powerm_lighton)
-T9_PAGES = ('kb_default_t9.bin', 'kb_ascii_t9.bin')
+M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'},  # Screen Off: never (powerm_lighton)
+                 'kb_default_t9.bin': {**ENGLISH_IN['kb_default_t9.bin'], '英': 'abc', '，': ',', '。？！': '.?!'},
+                 'kb_ascii_t9.bin': {'《》': '«»'}}
+M1_KEYS = {**KEYS, 'kb_default_t9.bin': {**KEYS['kb_default_t9.bin'], '，': ',', 'opt:。？！': 'opt:.?!'},
+           'kb_ascii_t9.bin': KEYS['kb_default_t9.bin']}
 
 def takes(path):
     """Whether path is an audited M1 Plus input (build.py's build() hands it here). Anything else, a
@@ -2156,7 +2160,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         p = swap_inode(p, path.encode(), out/'q2cgi')
     # The iPod UI's pages (docs/m1plus-ipod-ui.md Phase 3), then every page with Chinese text given in English
     # (english_ui, after the rewrite, which takes stock's bytes): only a page an edit changed is swapped in.
-    chinese = {rel for rel in re.findall(r'/raw/ui/(.+\.bin)$', run('unsquashfs', '-l', sq), re.M) if rel not in T9_PAGES and
+    chinese = {rel for rel in re.findall(r'/raw/ui/(.+\.bin)$', run('unsquashfs', '-l', sq), re.M) if
                CJK.search(cat('release/assets/default/raw/ui/' + rel).decode('utf-8', 'replace'))}
     check(chinese, 'No Chinese UI text found')
     for rel in sorted(set(m1plus_ipod.UI_ASSETS) | chinese):
@@ -2164,7 +2168,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         original = cat(path)
         data = m1plus_ipod.patch_asset(rel, original) if rel in m1plus_ipod.UI_ASSETS else original
         if rel in chinese:
-            data = english_ui(rel, data, M1_ENGLISH, M1_ENGLISH_IN)
+            data = english_ui(rel, data, M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS)
         if data == original:
             continue
         target = out/'ui'/rel; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)

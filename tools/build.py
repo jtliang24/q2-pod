@@ -974,20 +974,22 @@ ENGLISH = {
 ENGLISH_IN = {'testmode/test_key.bin': {'中': 'Centre'}, 'kb_default_t9.bin': {'中': 'abc', '《》': '«»'},
               'dialog/search_dialog.bin': {'专辑': 'Albums', '风格': 'Genres'},
               'systemset/screensaver_about.bin': {}}
+KEYS = {'kb_default_t9.bin': {'opt:《》': 'opt:«»'}}  # a T9 keyboard's keys renamed with their text
 
-def english_ui(rel, data, english=ENGLISH, english_in=ENGLISH_IN):
+def english_ui(rel, data, english=ENGLISH, english_in=ENGLISH_IN, keys=KEYS):
     """rel's widgets' Chinese text in English, and the T9 keyboard's Chinese page out of reach. english and
-    english_in are the shared and per-asset tables (the M1 Plus passes its own, tools/m1plus.py)."""
+    english_in are the shared and per-asset tables, keys the keyboards' key names (the M1 Plus passes its own,
+    tools/m1plus.py)."""
     from ipod import decode, encode, walk
     root = decode(data)
     check(encode(root) == data, f'{rel}: UI round trip differs')
     upper = {id(n) for page in walk(root) if page[2].get('name') == 'upper' for n in walk(page)}
     for n in walk(root):
         props = n[2]
-        if rel == 'kb_default_t9.bin' and props.get('name') == 'page:chinese':  # EN: the case toggle
+        if rel in keys and props.get('name') == 'page:chinese':  # EN: the case toggle
             props['name'], props['text'] = ('page:lower', 'abc') if id(n) in upper else ('page:upper', 'ABC')
-        if rel == 'kb_default_t9.bin' and props.get('name') == 'opt:《》':
-            props['name'] = 'opt:«»'
+        if rel in keys and props.get('name') in keys[rel]:
+            props['name'] = keys[rel][props['name']]
         text = props.get('text', '')
         if not CJK.search(text):
             continue
@@ -995,7 +997,7 @@ def english_ui(rel, data, english=ENGLISH, english_in=ENGLISH_IN):
             props['text'] = text.replace('，', ', ')
         else:
             props['text'] = english_in.get(rel, {}).get(text) or english[text]
-            if rel != 'kb_default_t9.bin':  # a language pack's line for it (language.c); the keyboard's keys stay
+            if rel not in keys:  # a language pack's line for it (language.c); the keyboard's keys stay
                 props['tr_text'] = props['text']
     check(not any(CJK.search(n[2].get('text', '')) for n in walk(root)), f'Chinese left in {rel}')
     return encode(root)

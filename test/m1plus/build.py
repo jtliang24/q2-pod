@@ -695,33 +695,46 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                       [r[2:] for r in confirm['prompt_rows']]):
         assert word_at(a) == int(w, 16), why
     raw_styles = 'release/assets/default/raw/styles/'
-    # V2.1's pages in English (english_ui over M1_ENGLISH): every text of every shipped page but the T9 keyboards' has
-    # no Chinese left; a page with Chinese is its rewrite (or stock's) given in English, each English text with tr_text
-    # so a language pack reaches it: 34 pages change, among them ones only V2.1 has.
+    # V2.1's pages in English (english_ui over M1_ENGLISH): every text and key name of every shipped page has no Chinese
+    # left; a page with Chinese is its rewrite (or stock's) given in English, each English text with tr_text so a
+    # language pack reaches it, but the T9 keyboards' keys (M1_KEYS): 36 pages change, among them ones only V2.1 has.
     from build import CJK, english_ui
-    from m1plus import M1_ENGLISH, M1_ENGLISH_IN, T9_PAGES
+    from m1plus import M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS
     from ipod import decode, walk
     raw_ui = 'release/assets/default/raw/ui/'
     pages = re.findall(r'/raw/ui/(.+\.bin)$', run('unsquashfs', '-l', directory/'stock.squashfs'), re.M)  # added pages are checked below
     chinese = set()
     for page in pages:
         old, new = read('stock.squashfs', raw_ui + page), read('rootfs.squashfs', raw_ui + page)
-        old_texts = [n[2].get('text', '') for n in walk(decode(old))]
-        if page in T9_PAGES:
-            assert new == old and any(CJK.search(t) for t in old_texts), page
-            continue
         texts = [n[2] for n in walk(decode(new))]
-        assert not any(CJK.search(t.get('text', '')) for t in texts), page
+        assert not any(CJK.search(t.get('text', '') + t.get('name', '')) for t in texts), page
         if not CJK.search(old.decode('utf-8', 'replace')):
             continue
         chinese.add(page)
         edited = m1plus_ipod.patch_asset(page, old) if page in m1plus_ipod.UI_ASSETS else old
-        assert new == english_ui(page, edited, M1_ENGLISH, M1_ENGLISH_IN), page
-        assert all(t.get('tr_text') == t['text'] for e, t in zip(walk(decode(edited)), texts) if CJK.search(e[2].get('text', ''))), page
+        assert new == english_ui(page, edited, M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS), page
+        assert all((t.get('tr_text') == t['text']) != (page in M1_KEYS)
+                   for e, t in zip(walk(decode(edited)), texts) if CJK.search(e[2].get('text', ''))), page
         if new != old:
             assert manifest['changed_assets'][raw_ui + page] == dict(original_sha256=sha(old), sha256=sha(new)), page
-    assert len(chinese) == 35 and {'usbmode_page.bin', 'dialog/dialog_daccharge.bin', 'dialog/preequalizer_dialog.bin',
-                                   'systemset/keylock_page.bin', 'search_page.bin'} <= chinese
+    assert len(chinese) == 37 and {'usbmode_page.bin', 'dialog/dialog_daccharge.bin', 'dialog/preequalizer_dialog.bin',
+                                   'systemset/keylock_page.bin', 'search_page.bin', *M1_KEYS} <= chinese
+    # The T9 keyboards' keys as 1.9.1 renames the Q2's: 中 is the case toggle (ABC on lower case and V2.1's number and
+    # symbol pages, abc on the capitals), so no key leads to the pinyin page; 英 reads abc; 《》, ， and 。？！ type ASCII.
+    def keys(page, name):
+        return [(view, n[2].get('name'), n[2].get('text')) for view in walk(decode(read(name, raw_ui + page)))
+                if view[0] == 'view' for n in view[3]]
+    for page in M1_KEYS:
+        old, new = keys(page, 'stock.squashfs'), keys(page, 'rootfs.squashfs')
+        assert len(old) == len(new) and not any(name == 'page:chinese' for _, name, _ in new), page
+        assert [(o[0][2]['name'], o[1:], n[1:]) for o, n in zip(old, new) if o[1:] != n[1:]] == {
+            'kb_default_t9.bin': [
+                ('number', ('page:lower', '英'), ('page:lower', 'abc')), ('number', ('page:chinese', '中'), ('page:upper', 'ABC')),
+                ('symbols', ('opt:《》', '《》'), ('opt:«»', '«»')), ('symbols', ('page:lower', '英'), ('page:lower', 'abc')),
+                ('symbols', ('page:chinese', '中'), ('page:upper', 'ABC')), ('lower', ('page:chinese', '中'), ('page:upper', 'ABC')),
+                ('upper', ('page:chinese', '中'), ('page:lower', 'abc')), ('chinese', ('，', '，'), (',', ',')),
+                ('chinese', ('opt:。？！', '。？！'), ('opt:.?!', '.?!'))],
+            'kb_ascii_t9.bin': [('symbols', ('opt:《》', '《》'), ('opt:«»', '«»'))]}[page], page
     changed_ui = {p for p in chinese if read('stock.squashfs', raw_ui + p) != read('rootfs.squashfs', raw_ui + p)}
     assert chinese - changed_ui == {'search_page.bin'}  # its Chinese is the edit's tips, which stock sets (search_tips1)
     keylock = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/keylock_page.bin')))}
