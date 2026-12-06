@@ -1835,6 +1835,11 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     'msg_importplaylist', 'scan_startscan'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
     ('sset_carmode', 'In-Vehicle mode', 'In-Vehicle Mode'),  # Power's row (LABELS' system_carmode)
+    # System's title and rows in upstream's words (LABELS' small_sysset, system_wifiset, system_netservice,
+    # system_display and display_screenlock)
+    ('sysset', 'System Setting', 'System'), ('sset_wifiset', 'Wireless Setting', 'Wireless'),
+    ('sset_netservice', 'Network Service', 'Network'), ('sset_display', 'Display setting', 'Display'),
+    ('sset_screenlock', 'Lock screen', 'Lock Screen'),
     # Playback's title and rows in upstream's words (LABELS' playset_ rows and small_playset)
     ('playset', 'Playback Setting', 'Playback'), ('pset_bootvol', 'Default Vol', 'Default Volume'),
     ('pset_covermode', 'Enlarged album art(10s wait)', 'Enlarged Album Art'),

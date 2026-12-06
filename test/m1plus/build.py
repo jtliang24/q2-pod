@@ -746,7 +746,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 33
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 38
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404
@@ -755,6 +755,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     table = dict(after)
     assert table['sset_powermanager'] == 'Power' and table['sset_prove'] == 'Certification' and table['hifimusic'] == 'HiFi Music'
     assert table['sset_carmode'] == 'In-Vehicle Mode'  # Power's row (m1plus_nav_power.c), in upstream's words
+    # System's title and rows in upstream's words: System, Wireless, Network, Display, Lock Screen
+    assert [table[k] for k in ('sysset', 'sset_wifiset', 'sset_netservice', 'sset_display', 'sset_screenlock')] == [
+        'System', 'Wireless', 'Network', 'Display', 'Lock Screen']
     # Playback's labels in upstream's words: its title, Default Volume, Enlarged Album Art, Digital Filters, Memory Playback
     assert [table[k] for k in ('playset', 'pset_bootvol', 'pset_covermode', 'pset_filter', 'pset_memplay')] == [
         'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
@@ -1309,8 +1312,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert click == 0x4ad7b0 and words(0x4adde8, 1)[0] & 0xffff == 0x10000 - 0x2850 and got(0x4adddc) == 0x4b0000
     assert got(0x4ad7c0) == 0x7435b0 and words(0x4ad7e0, 1) == (0x8c840010,) and got(0x4ad7f0) == stock_syms['syssetMenu']  # atoi(name)
     sysset_c = (ROOT/'patch/m1plus_nav_sysset.c').read_text()
-    roles = re.findall(r'"(\w+)"', sysset_c[sysset_c.index('sysset_roles[]'):sysset_c.index('#define SYSSET_ROLES')])
+    # Restacked by upstream's sysset_order (m1plus_nav_sysset.c): each id's V2.1 row, then V2.1's extras by the id
+    # they follow; every V2.1 row but sset_prove has a role, once.
+    roles = re.findall(r'"(\w+)"', sysset_c[sysset_c.index('sysset_ids[]'):sysset_c.index('#define SYSSET_EXTRAS')])
     assert set(roles) == set(tables[0] + tables[1]) - {'sset_prove'} and len(roles) == 16, roles
+    assert 'unported_sysset_order' not in sysset_c and 'sysset_order[k]' in sysset_c
     # Power (m1plus_nav_power.c, U26b): In-Vehicle Mode is pod_click's POD_CARMODE over V2.1's own row's state. That row's
     # case in the click (syssetMenu id 6, sset_carmode: the jump table at 0x748ae0) flips car_mode, saves it as SYSSET
     # CARMODE and zeroes carmode_startflag, as pod_click does g_carmode and g_carmode_state (tools/m1plus.py aliases).

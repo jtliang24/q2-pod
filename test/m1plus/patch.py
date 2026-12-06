@@ -24636,14 +24636,16 @@ def boot_row(value=None,mode=0o100755):
     return m,button,label
 if is_m1plus:
     not_ported('Click With Headphones in System settings (1.6.3; Q2 only: the M1 has no buzzer)')
-    # System in the iPod's order by role (m1plus_nav_sysset.c), the unnamed row after Theme, Rockbox on the card or not:
+    # System in upstream's sysset_order by role (m1plus_nav_sysset.c): V2.1's Screen Rotation and Theme after Language,
+    # Format card after Reset, the hidden rows with upstream's hidden ones and the unnamed row before About, Rockbox on
+    # the card or not:
     # Boot to and In-Vehicle Mode are Power's (upstream 1.6.4), V2.1's In-Vehicle row hidden, as Language is. App Store
     # is the Library's since 1.8.9 (m1plus_nav_library.c).
     # Controls (upstream 1.6.4) is the payload's row after Display, opening Display's Controls page (display_open,
     # DISPLAY_CONTROLS), where Buttons Lock and Double Tap to Turn On are: V2.1's rows for them hidden, either GPIO's.
-    order=['sset_wifiset','sset_netservice','sset_display','Controls','sset_powermanager','sset_keylock','system_time',
-           'system_language','sset_carmode','sset_tswake','system_scrotate','sset_theme','sset_prove','system_update',
-           'system_reset','system_formatcard','sset_about']
+    order=['sset_wifiset','sset_netservice','sset_display','Controls','sset_powermanager','system_time','system_language',
+           'system_scrotate','sset_theme','system_update','system_reset','system_formatcard','sset_carmode','sset_keylock',
+           'sset_tswake','sset_prove','sset_about']
     for mode,tap in ((0o100755,'sset_tswake'),(0,'sset_tswake'),(0o100755,'sset_doublewake')):
         m=BootMachine(); m.rockbox_mode=mode; m.restack=True
         v21=tuple(tap if n=='sset_tswake' else n for n in SYSSET_V21)
@@ -24652,7 +24654,7 @@ if is_m1plus:
             return v21[entries.index(k)] if k in entries else \
                 next(m.nodes[c]['text'] for c in m.nodes[k]['children'] if m.nodes[c]['type']=='hscroll_label')
         assert [role(k) for k in kids]==[tap if n=='sset_tswake' else n for n in order]
-        assert [role(k) for k in kids if m.nodes[k].get('visible',1)==0]==['sset_keylock','system_language','sset_carmode',tap]
+        assert [role(k) for k in kids if m.nodes[k].get('visible',1)==0]==['system_language','sset_carmode','sset_keylock',tap]
         controls=kids[3]; images=[m.nodes[c].get('image') for c in m.nodes[controls]['children'] if m.nodes[c]['type']=='image']
         assert images==['pset_jumpfolder','right_arrow'] and m.handler(controls,O['EVT_CLICK'])==(payload_syms['display_open'],3)
         passed()

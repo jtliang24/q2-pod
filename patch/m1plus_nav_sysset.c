@@ -1,24 +1,46 @@
 /* M1 Plus: System Setting in the iPod's order. patch/navigation.c includes this before ringnav_systemset
  * (docs/m1plus-ipod-ui.md item 3). */
 #if M1PLUS
-/* The rows by role, as the Q2's sysset_order has them, then V2.1's extras, then maintenance, About last (the
- * user's order, Nov 6). V2.1's builder (systemset_sysset_page_init) makes a row per syssetMenu entry, its icon
- * get_systemset_showinfo's (two tables, which differ only in Double Tap's icon, by a GPIO), and its click reads
- * the row's name, which is its menu index, so restacking keeps each click. App Store moved to the Library (1.8.9). */
+/* The rows by role in upstream's sysset_order: each id's V2.1 row (0 for a row V2.1 lacks), then V2.1's extras by the
+ * id they follow: Screen Rotation and Theme after Language (Display's group, the user's answer, Dec 6), Format card after
+ * Reset, and the rows other pages have (hidden below) with upstream's hidden ones; a row no role names before About.
+ * V2.1's builder (systemset_sysset_page_init) makes a row per syssetMenu entry, its icon get_systemset_showinfo's (two
+ * tables, which differ only in Double Tap's icon, by a GPIO), and its click reads the row's name, which is its menu
+ * index, so restacking keeps each click. App Store moved to the Library (1.8.9). */
 #define SYSSET_OTHER ((const char *)3) /* a row matching no role (a later firmware's, or sset_prove) */
-static const char *const sysset_roles[] = {
-    "sset_wifiset",    "sset_netservice", "sset_display",      ICON_FOLDERJUMP /* Controls */,
-    "sset_powermanager" /* Power */,      "sset_keylock" /* Buttons lock, hidden */, "system_time", "system_language",
-    "sset_carmode" /* In-Vehicle, hidden */,
-    "sset_doublewake", "sset_tswake" /* Double Tap to Turn On, hidden */, "system_scrotate", "sset_theme",
-    SYSSET_OTHER,      "system_update",   "system_reset",      "system_formatcard",
-    "sset_about",
+static const char *const sysset_ids[] = {
+    "system_language" /* 0 Language, hidden */, "sset_wifiset" /* 1 Wireless */, "sset_netservice" /* 2 Network */,
+    "sset_display" /* 3 Display */,             "sset_powermanager" /* 4 Power */, 0 /* 5 Wheel Function */,
+    "sset_carmode" /* 6 In-Vehicle, Power's: hidden */, 0 /* 7 General */, 0 /* 8 System */,
+    ICON_FOLDERJUMP /* 9 Controls */,           "system_time" /* 10 Date & Time */, "system_update" /* 11 Update */,
+    "system_reset" /* 12 Reset */,              "sset_about" /* 13 About */,
 };
-#define SYSSET_ROLES (sizeof sysset_roles / sizeof *sysset_roles)
-static unsigned sysset_role(void *row) {
+_Static_assert(sizeof sysset_ids / sizeof *sysset_ids == sizeof sysset_order, "a role per sysset_order id");
+static const struct {
+    unsigned char after;
+    const char *role;
+} sysset_extras[] = {
+    { 0, "system_scrotate" }, { 0, "sset_theme" }, { 12, "system_formatcard" },
+    { 8, "sset_keylock" /* Buttons lock, Controls': hidden */ },
+    { 8, "sset_doublewake" }, { 8, "sset_tswake" } /* Double Tap to Turn On, Controls': hidden */, { 8, SYSSET_OTHER },
+};
+#define SYSSET_EXTRAS (sizeof sysset_extras / sizeof *sysset_extras)
+#define SYSSET_ROLES (sizeof sysset_ids / sizeof *sysset_ids + SYSSET_EXTRAS)
+/* The roles in order: sysset_order's ids, each followed by its extras. */
+static unsigned sysset_roles(const char **roles) {
+    unsigned n = 0;
+    for (unsigned k = 0; k < sizeof sysset_order; ++k) {
+        unsigned id = sysset_order[k];
+        if (sysset_ids[id]) roles[n++] = sysset_ids[id];
+        for (unsigned e = 0; e < SYSSET_EXTRAS; ++e)
+            if (sysset_extras[e].after == id) roles[n++] = sysset_extras[e].role;
+    }
+    return n;
+}
+static unsigned sysset_role(void *row, const char *const *roles, unsigned n) {
     unsigned other = 0;
-    for (unsigned k = 0; k < SYSSET_ROLES; ++k) {
-        const char *role = sysset_roles[k];
+    for (unsigned k = 0; k < n; ++k) {
+        const char *role = roles[k];
         if (role == SYSSET_OTHER) other = k;
         else if (draws_image(row, role, 0)) return k;
     }
@@ -28,14 +50,15 @@ static unsigned sysset_role(void *row) {
 static void sysset_ipod_order(void *view) {
     void *rows[32];
     unsigned char role[32];
-    unsigned n = view ? widget_count_children(view) : 0;
+    const char *roles[SYSSET_ROLES];
+    unsigned n = view ? widget_count_children(view) : 0, roles_n = sysset_roles(roles);
     if (n > sizeof rows / sizeof *rows) return;
     for (unsigned i = 0; i < n; ++i) {
         rows[i] = widget_get_child(view, i);
-        role[i] = (unsigned char)sysset_role(rows[i]); /* < SYSSET_ROLES */
+        role[i] = (unsigned char)sysset_role(rows[i], roles, roles_n); /* < roles_n */
     }
     unsigned at = 0;
-    for (unsigned k = 0; k < SYSSET_ROLES; ++k)
+    for (unsigned k = 0; k < roles_n; ++k)
         for (unsigned i = 0; i < n; ++i)
             if (role[i] == k) widget_restack(rows[i], at++);
 }
@@ -58,6 +81,4 @@ int ringnav_systemset(void *win, void *ctx) {
             if (draws_image(widget_get_child(view, i), hidden[k], 0)) widget_set_visible(widget_get_child(view, i), 0, 0);
     return result;
 }
-/* Named as m1plus_nav_library.c's tidal_downloads is: the Q2's System order. */
-static const void *const m1_unported_sysset_order __attribute__((unused)) = sysset_order;
 #endif
