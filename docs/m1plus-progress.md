@@ -6784,6 +6784,120 @@ additions.
 
 **Next:** land on `staging`, then step 1.9.1 (structural: `link.ld`, so a flash).
 
+## 115. Merge step: sync to 1.9.1, structural (Dec 5-6)
+
+`sync/1.9.1` from `staging` at `6e498b97` (§114 landed; backup `refs/backup/pre-sync-1.9.1`): upstream 1.9.1 over 1.9.0, the
+second step of release B's sync to 1.9.7. It is structural: the `.scratch` section grows and the payload links with
+`-O2 --icf=safe`, so it takes a flash.
+
+**The merge** `d43b339c` (`Merge tag '1.9.1'`) had 69 conflict hunks in 25 files, mostly upstream's `tr()` landing on lines
+where the M1 names a view, a style, a size or a model text. Every resolution is in the merge message. Notes:
+- Upstream's new `screen_off()` uses `WM_KEY_SLEEP`: `KEY_CENTER` on the Q2, `KEY_POWER` on the M1.
+- `ringnav`'s double Centre keeps the M1's `stock_keyup_trampoline`.
+- The four new Q2 Pod rows go before the M1's two Knob rows, so the shared indices agree.
+- The Q2's `SPOT_T_*` texts are marked `N_()`, so `langpack.py` still lists them.
+
+**Commits** on `sync/1.9.1`:
+- `ccae0caa`: the M1 build gains `app_user.c`, `APP_UID`, `GLYPH_FALLBACK_RANGES` and `FONT_GET_GLYPH` (`0x24`; V2.1's
+  `font_get_glyph` at `0x6508b0` is V1.36's).
+- `5b6e7d56`: `screen_off`, `loop_wait` and `loop_wake` link on the M1; two `#if !M1PLUS` seams hid functions they call.
+- `b052a416`: two new V1.36 addresses no longer run on the M1: `np_update_poll` called `0x53cf08` from `ringnav_wm_paint`, and
+  `side_seek` wrote `0xa4e880`. The build linked, but would have crashed on the device.
+- `d030d37c`: `STANDBY_UMOUNT` is ported to V2.1's `into_standby` `jalr` at `0x4e776c`.
+- `bcd736d7`: the port report takes 1.9.1's hooks and sites (the Q2 mirrors for `BT_SERVICE` and `STANDBY_UMOUNT`, and the
+  NOT PORTED rows below); the M1 hides the Receive Audio row.
+- `89057ed2`: a card theme's widget rules leave the M1's Now Playing and lock screen alone.
+- `db1a46ea`: the M1's `ADDON_CAPS` offers `playkept`, so the shared `.play` scan does what it promises.
+- `13ee7953`: the M1 links with `-O2 --icf=safe` as upstream does: payload `patch_bytes` 827,208 → 821,320.
+- `313b3b67`: the `build.py` suite is merged; fonts compare by glyph id; `SET0.home_row` replaces the dropped `HOME_ROW`.
+- `2b338ed8`: comments in `tools/m1plus.py` and `m1plus_offsets.inc` say which of 1.9.1's build steps the M1 takes or rules out.
+- `55f0fdfa`: `patch.py`, `q2emu` and the scenario cases are merged; one new Classic gap entry.
+- `c488201d`: `ao`, `natural` and `seam` set `hci_emu.AUTH`, as upstream moved where the licence-check address is read.
+- `9c117cb7`: the confirm rows' `tr_text` follows upstream's.
+
+**Card apps without root**, ported at the user's request (Dec 6) after the merge first left it NOT PORTED (upstream `a53d8769`,
+`5579051d`):
+- `560fed3d`: all the C was already shared and compiled on the M1 (`app_user.c`, the drop, the secrets, `/dev/fb0`,
+  `/dev/shanling_dac`, `/dev/snd`), but `app_card()` was 0 because the card wasn't mounted for uid 1000. Upstream's rootfs
+  hooks apply unchanged: V2.1's mdev script and `mdev.conf` are line for line the Q2's; `wifi_connect.sh`, `passwd` and
+  `group` (video 28, audio 29). `q2mount` is added with `S20urandom`'s metadata. `CARD_MOUNT_LINE` is written into V2.1's
+  `usbmode_exit` (`0x54575c`): `ntfs-3g %s /mnt/mmc` is at `0x7523b0`, with one reference at `0x5458c8` (word `0x24a523b0`);
+  its tail `mnt/mmc` at `0x7523bc` is also the System Update thread's (`0x471070`) folder, which is kept and checked.
+  Standby: V2.1's `into_standby` (`0x4e7508`) unmounts (`0x4e776c`) and suspends, and the card returns as a removal and an
+  insert, so the mdev script mounts it. `test/m1plus/build.py` runs the shared rootfs checks on the M1 too and asserts V2.1's
+  mdev lines are the ones `mount_check` tests. `patch.py`'s NOT PORTED line became a check (NOT PORTED 117 → 116).
+- `ef1434b1` (M1 only): V2.1's Format (`format_sdcard` `0x4d88c0`; V1.32 has none) unmounts, runs `mkfs.exfat`, then mounts
+  with the plain line. Its `addiu` at `0x4d8a4c` (`0x24a5aa28`) now points at `q2mount`'s line (`0x24a523b0`),
+  `FORMAT_MOUNT_M1PLUS`. `q2mount` reads only `$1`, and its last try is stock's plain mount.
+- `d1049831`: an `#if M1PLUS` seam in `app_user.c` sets V2.1's HiFi Music login `/mnt/data/login.conf`
+  (`readLoginInfoFromFile` `0x4f78a0`) to 600. V2.1 has no `baidu_token.conf`.
+- `da73d1b2`: docs in `docs/m1plus.md` §6 and §8.
+- q2remote is unchanged and stays root: `S90play` starts it (stock plus `BOOT_HOOK`, `REMOTE_HOOK`, `LOG_HOOK`), not
+  `app_system`, in `/bin/sh` with no drop. It reads its 600 key as root, and its card check reads `/proc/mounts`.
+- Known: after a HiFi Music or Tidal login while an app runs, `login.conf` and `tidal.conf` stay 644 until the next app start,
+  as upstream notes for its secrets. Whether mdev makes `/dev/fb0` and `/dev/shanling_dac` root:root 660 only the device shows.
+
+**Checks.**
+- `q2only.py`: 81 lines. Followed: `screen_off`, `playkept`, the logo's `N_()` and `FONT_GET_GLYPH`. Ruled out the rest as
+  `tr()` only (Languages), Classic, the flat look and `QUEUE_LEAF`.
+- Hex literals: `0x53cf08` and `0xa4e880` are now guarded; flac's `DISPATCH` and `MCU_WRITE` are code the M1 doesn't take.
+- Q2 sizes appear only in Classic, the games and `card_widgets`. The stand-ins are `tr()` only.
+- `unifdef` of the Q2 side: staging's seams plus the new constant-folded `if (M1PLUS)` seams.
+- `SUITES` is unchanged: 1.9.1 adds none, and deletes the `flac_*` lab suites and `module_regions`.
+- `SH_MAX` is 48 in `patch/netupdate.c`: shared, no override.
+- `2eb4894b` and `e6195be8`: the font change reaches the M1 through the shared `font_letters`; the `.pdr` change doesn't.
+- `ports.py`: 866 hooks, call sites and names, all classified.
+- `.scratch` is `0xbf0000`–`0xc1f694`: 194,196 B of state (176,912 B at 1.9.0), 100,716 B under `0xc38000` (`SCRATCH_MAX` + 32 KB;
+  52,464 B at 1.9.0). The payload has 161,720 B of room under `SCRATCH`.
+- Try builds in `work/sync/1.9.1-try`: Q2 V09Wi (`payload_room` 172,584, `state_room` 74,860); M1 V09Xm, then V09Zm with the
+  root drop (`m1-noroot`). The Q2's `update.tar` is byte-identical to 1.9.1's (`q2compare`). `fw` `test_addon` and
+  `test_spotify`: 1019 passed.
+
+**Not ported** (rows in `m1plus-unported.md`): Languages (`locale_info_tr`, `systemset_language_page_init`, `FONT_GLYPH_LEAF`;
+`47ccae00`, `8ef06ea8`, `e0a1cd78`); Bluetooth's Receive Audio row (`c37ef8a9`, `BT_SERVICE`); held Next and Previous seek with
+the screen off (`6f440c5a`, `side_seek`); Now Playing's forced update on a title change (`65a74b38`, `0382e009`); a card theme's
+widget rules on Now Playing and the lock screen (`e89cec82`; accent, page colour, battery style and Home rows still apply);
+Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork (`eaac85b0`, `fbebee75`); a key ending the dark idle
+(`e39f9287`, `DARK_IDLE_SLEEP_MS` 1000; the M1 has no `QUEUE_LEAF` and keeps 250 ms); and, build only, the stock-call stubs
+(`99d35f4f`, `cf1e0a9c`) and zeroing `.pdr` in stock's other binaries (`2eb4894b`; the M1 zeroes the demo's alone and has 1.4 MB
+of rootfs above the floor).
+
+**Known gap** (a note, not a NOT PORTED feature): `langpack.py`'s template can't list three texts, `QR_NO_WIFI`, `TOO_LONG_PLAY`
+and `TOO_LONG_CHAPTERS`. They are now `tr(MACRO)`, with the M1 seam's model texts defined in `patch/m1plus_q2.inc` and
+`m1plus_offsets.inc`, which it doesn't scan. Builds are unaffected.
+
+**Gates:** all pass in one run (q2compare build audit patch boot menu media np solo bar playback m4b id3 faults seam natural
+wait ao resample headset ldac bluealsa ports unit fw) on the build `work/sync/1.9.1` (`--dev` **V0A0m**) at `da73d1b2`. Log:
+`work/sync/1.9.1-gates.log`.
+
+**fndiff** against V09Em (`work/fix/1.8.9-pass`): `work/sync/1.9.1-fndiff.txt`, 564 changed, 116 added, 75 removed of 2,201
+functions. The new objects are `app_user` (5), `card_rules` (10), `card_theme` (11), `language` (20) and `coverflow`'s additions;
+`books.c` is gone (54).
+
+**For the device pass** (the user's: flash V0A0m, a structural step):
+- `.scratch` state kept (the queue, crossfade, Cover Flow, the status bar), and the whole payload after `-O2 --icf=safe`.
+- Standby's card unmount waits (no dirty card, `/tmp/q2-umount.log`).
+- The bluealsa2 launcher passes `-p a2dp-sink`: send to headphones, and receive from a phone.
+- Double Centre screen-off on lists, the EQ, the Crossfade and Night Shift page, and Now Playing.
+- Crossfade and Night Shift values Off and Auto.
+- A card's `/Q2Pod/theme.txt` under Modern: accent, page colour, battery style and Home rows.
+- A card app's leftover `.play` is not replayed after a demo restart (`playkept`).
+- The confirm dialog's Cancel and OK text.
+- The App Store's new rows (Plex, EQ Studio, Mixtape, Tailscale, Six Track, Q2 Hero, PICO-8), and Soloify at row 18.
+- Minimal and Modern album track rows (artist · length).
+- Card apps without root:
+  - `/proc/mounts` shows uid=1000 for `/mnt/mmc` after boot, a card insert, Standby's resume, USB storage's end and a Format
+    (the riskiest: uid=1000,gid=1000 on a fresh exFAT on V2.1's kernel).
+  - Apps run as uid 1000 and write the card.
+  - Soloify plays through `/dev/snd` and the audio group (else its q2app needs `root=1`); Spotify; an `audio=1` game on the
+    jack; Bluetooth through bluealsa.
+  - `/dev/fb0` is root:video 660; `/dev/shanling_dac` and `/dev/snd/*` are root:audio 660.
+  - `wpa_supplicant.conf`, `tidal.conf`, `login.conf` and `q2remote.key` are 600, and Wi-Fi saves are 600.
+  - The q2remote shell works, and System Update from the card works.
+- §114's 1.9.0 items, untested yet.
+
+**Next:** land on `staging`; then the user's flash and device pass; then the large-items round.
+
 ## How to check a build now
 
 ```sh
