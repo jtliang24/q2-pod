@@ -3000,9 +3000,8 @@ static int touch(void *ctx, event_t *event) {
         if (!covers_live() || th.on) return 0;        /* the thumb's covers settle first */
 #if M1PLUS
         if (back_corner(x, y)) return 0;
-#else
-        if (coverflow_position_press(x, y)) return 0; /* the position bar's scrub */
 #endif
+        if (coverflow_position_press(x, y)) return 0; /* the position bar's scrub */
         widget_animator_t *a = P(cf.slide, SLIDE_ANIMATOR);
         if (a) widget_animator_pause(a); /* caught where it is */
         tc = (typeof(tc)){ .down = 1,
@@ -3012,9 +3011,7 @@ static int touch(void *ctx, event_t *event) {
                            .from = bound(I(cf.slide, SLIDE_OFFSET), stride_of(cf.slide), -1) };
         return 0;
     }
-#if !M1PLUS /* the M1's position bar takes no touch */
     if (coverflow_position_touch(type, x, y)) return 0;
-#endif
     if (!tc.down) return 0;
     if (type == EVT_POINTER_UP_BEFORE || type == EVT_POINTER_ABORT) {
         lift(type == EVT_POINTER_ABORT, stamp(event));
