@@ -485,6 +485,8 @@ static inline int arc_out(int r, int y) {
  * s after playback stops; g_dacoff_time -1): the turn idles DARK_IDLE_SLEEP_MS, about 4 turns a
  * second, so a Q2 left dark without Standby stops waking the CPU for nothing. The first key waits
  * at most that; Wake's second press is timed at the screen-off pace. */
+/* 1.9.1's is 1000, its loop_wait ended at once by a key (ringnav_queue_event's loop_wake); the M1 takes no
+ * QUEUE_LEAF, so a key waits its idle out: 250 kept. */
 #define DARK_IDLE_SLEEP_MS 250
 /* Stock's player status sync and cover pollers sleep at least this long a turn while ringnav_sleep finds
  * the player dark and quiet (ringnav_dark_usleep; tools/m1plus.py DARK_POLLS). */

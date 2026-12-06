@@ -675,6 +675,20 @@ M1PLUS_PORTS = {
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
+# 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; STANDBY_UMOUNT is ported; the
+# A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
+# Receive Audio row BTRECEIVE stays unset, so bluealsa starts as the Q2's with Receive Audio on):
+#   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000;
+#   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.1's font_get_glyph (0x6508b0) is the
+#     same leaf, left unhooked with Languages;
+#   STOCK_BY_ADDRESS and the stock_call_ stubs (99d35f4f, cf1e0a9c): the M1's stock calls stay direct casts
+#     (compile_common), with about 158 KB of room under SCRATCH;
+#   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
+#     demo's alone (PDR_M1PLUS); its rootfs has 1.4 MB over ROOTFS_FREE_MIN;
+#   APP_UID's rootfs files (q2mount, the mdev script, wifi_connect.sh's umask, passwd and group) and CARD_MOUNT_LINE in
+#     usbmode_exit (a53d8769, 5579051d): card apps without root; V2.1's mdev script and usbmode_exit line are not
+#     pinned, and on a card not mounted for APP_UID app_card() is 0, so apps run as root, as before;
+#   the build summary's room line: m1plus.build prints none.
 # The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.1's config_init reads
 # STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.1's says COVERMODE=0 already, and
 # WHEELMODE is ruled out above.
@@ -1467,7 +1481,8 @@ def player_coverage(where, payload, link):
 
 
 # The demo payload's scratch state, past SCRATCH (build()): upstream's SCRATCH_MAX, plus 32 KB for the M1's own pages'
-# state (Now Playing, Home, the visualizer), so the M1's cap moves with upstream's (1.8.8's 128 to 192 KB).
+# state (Now Playing, Home, the visualizer), so the M1's cap moves with upstream's (1.8.8's 128 to 192 KB, 1.9.1's to
+# 256 KB: 288 KB from 0xbf0000, to 0xc38000).
 M1PLUS_SCRATCH_MAX = SCRATCH_MAX + 0x8000
 # The player payload's base: V2.1's hciplayer's last LOAD ends at 0xe03b38. peq.py's is V1.36's (0xe20000, since 1.8.1).
 PLAYER_BASE = 0xe10000
