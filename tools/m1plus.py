@@ -62,6 +62,8 @@ M1PLUS_FUNCTIONS = {
  'volume_refresh': ('void', 'widget_t *'),  # the volume dialog shows the output's level
  'text_edit_set_select': ('int', 'widget_t *, unsigned, unsigned'),  # the M1 Plus's edit_set_select (patch/m1plus_peq.h)
  'navigator_replace': ('int', 'const char *'),  # Tidal's login in its main page's place (m1_tidal_login)
+ # a System row's icon and label name by its syssetMenu id, -1 past the menu (Controls' Double Tap to Turn On)
+ 'get_systemset_showinfo': ('int', 'int, char *'),
  # Delete Playlist's ticked rows (m1plus_nav_playlist_delete.inc): pvec_selectrecord, a libcstl vector of int
  # (1 ticked), as V2.1's own select_recordempty (1 when none is) and batch_delete_file walk it
  'select_recordempty': ('int', 'void'),
@@ -739,6 +741,8 @@ M1PLUS_GLOBAL_ALIASES = {
     # In-Vehicle Mode's row (pod_click) zeroes it as V2.1's System row does (on_syssetback_onclick, 0x4ad8f8): a word of
     # 0-2 that the window manager's handlers read, so the payload's byte write of 0 clears it.
     'g_carmode_state': 'carmode_startflag',
+    # Controls' Double Tap to Turn On (m1plus_nav_display.c), as V2.1's System row flips it (0x4ad930)
+    'g_doublewake_flag': 'doublewake_flag',
     # Matched by their users in both firmwares (config_init's first-boot guide; folder_enter and
     # folder_back clear the navbar state).
     'g_guideflag': 'first_guideflag',
@@ -763,8 +767,8 @@ M1PLUS_GLOBAL_ALIASES = {
 # V2.1 globals V1.32 lacks, read as GLOBALS are. Bluetooth keeps its own level, [PLAYSET] BTVOLUME:
 # the volume dialog (on_volume_tsup_fun), status bar and set_devicevolume use it while headset_output
 # is 2, and `volume` stays the jacks'. on_wm_keyup_fun swaps Previous and Next, and the volume keys,
-# while rotate_mode is 1 (the rotated screen, 0x4cd9f8).
-M1PLUS_GLOBALS = ['g_btvolume', 'g_rotate_mode']
+# while rotate_mode is 1 (the rotated screen, 0x4cd9f8). doublewake_flag is Double Tap to Turn On's (SYSSET DOUBLEWAKE).
+M1PLUS_GLOBALS = ['g_btvolume', 'g_rotate_mode', 'g_doublewake_flag']
 # V2.1 data V1.32 lacks, read as CONTEXT_DATA is (sizes checked). The grid's cards (pdeq_choicemenu) left with the iPod
 # Home (ipod-ui 4.5); Tidal's session holds the saved login m1_tidal_login reads (TIDAL_SAVED_LOGIN).
 M1PLUS_CONTEXT_DATA = {'theTidal': 2628}

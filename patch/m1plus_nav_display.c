@@ -1,24 +1,40 @@
 /* M1 Plus: Display settings and its sub-pages. patch/navigation.c includes this before the Q2's ringnav_display
  * (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* systemset_display_page_init: V2.1's four rows (Brightness, Screen Off, Lock screen, Atmosphere Lamp), then
- * Appearance, Coverflow and Controls (ipod-ui 4.3), each opening stock's page again (display_open) with its stock
- * rows dropped and its own instead, as the Q2's do. Appearance holds Theme, Light Mode, Accent, Home and Battery
+/* Double Tap to Turn On, the Controls row in the Wake row's place: V2.1's System row for it (syssetMenu 7) flips
+ * doublewake_flag and saves it as SYSSET DOUBLEWAKE (on_syssetback_onclick, 0x4ad930), as this does, and into_standby
+ * hands it to the panel (config_doublewake_switch). Its label is that row's, the name get_systemset_showinfo gives by a
+ * GPIO: Double Tap to Turn Screen On, or Tap the Screen to Activate Screen. */
+#define SYSSET_DOUBLE_TAP 7
+static void double_tap_text(widget_t *label) {
+    char name[64];
+    list_toggle(label, "", g_doublewake_flag != 0);
+    if (get_systemset_showinfo(SYSSET_DOUBLE_TAP, name) >= 0) widget_set_tr_text(label, name);
+}
+static int double_tap_click(void *label, event_t *event) {
+    g_doublewake_flag = !g_doublewake_flag;
+    write_int_config(g_doublewake_flag, "SYSSET", "DOUBLEWAKE");
+    double_tap_text(label);
+    return 0;
+}
+/* systemset_display_page_init: V2.1's four rows (Brightness, Screen Off, Lock screen, Atmosphere Lamp), then Smart
+ * Awake and Night Shift (1.6.0, with Brightness's icon), as upstream 1.6.4's, then Appearance and Coverflow (ipod-ui
+ * 4.3), each opening stock's page again (display_open) with its stock rows dropped and its own instead, as the Q2's do.
+ * Appearance holds Theme, Light Mode, Accent, Home, Shortcut (4.5, after Home as in the themes' options) and Battery
  * (4.5), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist Albums,
- * Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan Song Durations and Position Bar; Controls
- * Shortcut (4.5), Smart Awake, Hold Return and the volume knob's two rows. Upstream 1.6.4 moved Smart Awake to Display
- * and Controls to System, with Key Tone and Buttons lock: the M1 keeps its layout until it is ported
- * (docs/m1plus-unported.md). Night Shift (1.6.0) sits on the main page before Appearance, as the Q2's, with
- * Brightness's icon. No Corners (the glass is square), no Centred Now Playing row here, no Wheel QS or Wheel
- * Sensitivity (no wheel).
+ * Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan Song Durations and Position Bar. Controls is
+ * System's row (m1plus_nav_sysset.c), as upstream 1.6.4's, on the same page: the volume knob's two rows in the wheel's
+ * place, Hold Return, Buttons Lock (V2.1's keylock_page) and Double Tap to Turn On in Wake's place. No Corners (the
+ * glass is square), no Centred Now Playing row here, no Wheel QS or Wheel Sensitivity (no wheel), no Single Press
+ * Scrub (Centre's wheel scrub), no Key Tone or Click With Headphones (no buzzer), no Volume Guard (the touch wheel's).
  * ponytail: stock's page opened over itself; its own rows' state is never touched on a sub-page. */
 int ringnav_display(void *win, void *ctx) {
     static const char *const titles[] = { 0, "Appearance", "Cover Flow", "Controls", "Theme" },
-                             *const sub_icons[] = { 0, ICON_DISPLAY, ICON_COVERMODE, ICON_FOLDERJUMP };
+                             *const sub_icons[] = { 0, ICON_DISPLAY, ICON_COVERMODE };
     static const char *const cf_icons[] = { ICON_COVERMODE, ICON_COVERMODE, "system_update" };
     static const char *const hold_icon[] = { ICON_FOLDERJUMP }, *const knob_icons[] = { ICON_FOLDERJUMP, ICON_FOLDERJUMP };
     /* Click With Headphones (9): Key Tone, no buzzer */
-    static const unsigned char appearance[] = { 3, 6, 0, 1, 2, 8 }, controls[] = { 4, 7 };
+    static const unsigned char appearance[] = { 3, 6, 0, 1, 4, 2, 8 };
     int sub = display_sub, result = stock_display_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_DISPLAY, 1) : (void *)0;
     if (!view) return result;
@@ -37,8 +53,9 @@ int ringnav_display(void *win, void *ctx) {
             hscroll_label_set_only_focus(label, 1);
             hscroll_label_set_xoffset(label, 0);
         }
+        setting_row(view, 7); /* Smart Awake */
         night_row(list_row_into(view, ICON_DISPLAY, xfade_open, (void *)3)); /* crossfade.c's page, Night Shift's */
-        for (int i = DISPLAY_APPEARANCE; i <= DISPLAY_CONTROLS; ++i)
+        for (int i = DISPLAY_APPEARANCE; i <= DISPLAY_COVERFLOW; ++i)
             widget_set_text_utf8(list_row_into(view, sub_icons[i], display_open, (void *)(long)i), titles[i]);
         return result;
     }
@@ -54,10 +71,11 @@ int ringnav_display(void *win, void *ctx) {
         theme_view = view;
         return result;
     }
-    /* Only this page's rows keep a label (the Theme page keeps Appearance's, open under it): a theme pick
-     * (theme_select) relabels the theme's options, which the M1 spreads over Appearance and Controls, and a closed
-     * page's label is a freed widget */
-    for (unsigned i = 0; i < sizeof st.setting_label / sizeof *st.setting_label; ++i) st.setting_label[i] = (void *)0;
+    /* Only this page's rows keep a label (the Theme page keeps Appearance's, open under it), and Smart Awake's on
+     * Display's own page: a theme pick (theme_select) relabels the theme's options, and a closed page's label is a
+     * freed widget */
+    for (unsigned i = 0; i < sizeof st.setting_label / sizeof *st.setting_label; ++i)
+        if (i != 7) st.setting_label[i] = (void *)0;
     if (sub == DISPLAY_COVERFLOW) {
         pod_rows(win, VIEW_DISPLAY, POD_ARTIST_CF, 1, cf_icons);
         /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers over V2.1's Playlists
@@ -73,22 +91,25 @@ int ringnav_display(void *win, void *ctx) {
         pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons);
         return result;
     }
-    const unsigned char *rows = sub == DISPLAY_APPEARANCE ? appearance : controls;
-    for (unsigned k = 0, n = sub == DISPLAY_APPEARANCE ? sizeof appearance : sizeof controls; k < n; ++k)
-        setting_row(view, rows[k]);
     if (sub == DISPLAY_APPEARANCE) {
+        for (unsigned k = 0; k < sizeof appearance; ++k) setting_row(view, appearance[k]);
         /* Hide Streaming and Hide Folder, Home's rows (1.8.4: coverflow_home_layout restacks them), then the
          * Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
         static const char *const hide_icon[] = { ICON_DISPLAY, ICON_DISPLAY };
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_STREAM, 2, hide_icon);
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 1, hide_icon);
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_STORE, 1, hide_icon);
+        return result;
     }
-    if (sub != DISPLAY_CONTROLS) return result;
-    /* Hold Return (Previous's hold and the chevron's, ipod-ui 4.4), then the volume knob's role (read by
-     * knob_nav_active) and Navigation's direction */
-    pod_rows(win, VIEW_DISPLAY, POD_HOLD_HOME, 1, hold_icon);
+    /* Controls: the volume knob's role (read by knob_nav_active) and Navigation's direction, Hold Return (Previous's
+     * hold and the chevron's, ipod-ui 4.4), Buttons Lock, then Double Tap to Turn On */
     pod_rows(win, VIEW_DISPLAY, POD_KNOB, 2, knob_icons);
+    pod_rows(win, VIEW_DISPLAY, POD_HOLD_HOME, 1, hold_icon);
+    widget_set_tr_text(list_row_into(view, ICON_KEYLOCK, keylock_open, 0), "system_keylock");
+    char icon[64]; /* its System row's icon, as its label */
+    widget_t *tap = list_row(view, get_systemset_showinfo(SYSSET_DOUBLE_TAP, icon) >= 0 ? icon : ICON_KEYLOCK, 0, 0);
+    widget_on(P(tap, W_PARENT), EVT_CLICK, double_tap_click, tap);
+    double_tap_text(tap);
     return result;
 }
 #endif

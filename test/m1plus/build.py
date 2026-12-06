@@ -1321,6 +1321,30 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4ad878, 1) == (0xa2440000,) and got(0x4ad85c) == stock_syms['write_int_config']  # lbu a0; xori; sb a0
     assert cstr(got(0x4ad858) + 0x4540) == 'SYSSET' and cstr(got(0x4ad854) - 0x7680) == 'CARMODE'
     assert got(0x4ad8f4) == stock_syms['carmode_startflag'] and words(0x4ad8f8, 1) == (0xac400000,)  # sw zero, 0(v0)
+    # Controls (m1plus_nav_display.c, U26c): Buttons Lock opens what V2.1's row does (id 8: navigator_to through the
+    # shared call at 0x4ad82c), and Double Tap to Turn On is a payload switch over V2.1's own row's state. That row's case
+    # (id 7, get_systemset_showinfo's sset_tswake or sset_doublewake) flips doublewake_flag and saves it as SYSSET
+    # DOUBLEWAKE, then only draws its switch and returns; into_standby hands the flag to the panel
+    # (config_doublewake_switch). The builder draws the row's icon and label from the name get_systemset_showinfo copies
+    # (move a1, s1 into each), which the payload's row takes for both.
+    from m1plus import M1PLUS_FUNCTIONS
+    display_c = (ROOT/'patch/m1plus_nav_display.c').read_text()
+    assert re.search(r'#define SYSSET_DOUBLE_TAP (\d+)', display_c).group(1) == '7' and tables[0][7] == 'sset_tswake'
+    assert M1PLUS_GLOBAL_ALIASES['g_doublewake_flag'] == 'doublewake_flag' and 'get_systemset_showinfo' in M1PLUS_FUNCTIONS
+    platform = (directory/'peq_platform.h').read_text()  # the payload's names for them, as built
+    assert f"#define g_doublewake_flag (*(volatile unsigned char *)0x{stock_syms['doublewake_flag']:x}u)" in platform
+    assert f"#define get_systemset_showinfo ((int (*)(int, char *))0x{stock_syms['get_systemset_showinfo']:x}u)" in platform
+    assert (words(0x748ae0 + 8 * 4, 1)[0] + M1PLUS_GP) & 0xffffffff == 0x4ad9e8 and words(0x4ad9ec, 1) == (0x1000ff8f,)
+    assert cstr(got(0x4ad9e8) - 0x762c) == 'systemset/keylock_page' and got(0x4ad82c) == stock_syms['navigator_to']
+    assert (words(0x748ae0 + 7 * 4, 1)[0] + M1PLUS_GP) & 0xffffffff == 0x4ad930 and got(0x4ad930) == stock_syms['doublewake_flag']
+    assert words(0x4ad944, 1) == (0x92440000,) and words(0x4ad954, 1)[0] == 0x38840001 and words(0x4ad95c, 1) == (0xa2440000,)
+    assert got(0x4ad940) == stock_syms['write_int_config'] and cstr(got(0x4ad93c) + 0x4540) == 'SYSSET'
+    assert cstr(got(0x4ad938) - 0x764c) == 'DOUBLEWAKE' and words(0x4ad9d4, 1) == (0x1000ffca,)  # b to the return
+    assert got(0x4d68ec) == stock_syms['doublewake_flag'] and got(0x4e76d8) == stock_syms['config_doublewake_switch']
+    assert words(showinfo + 0x14, 1) == (0x2c820010,)  # sltiu v0, a0, 16: -1 past the menu
+    assert got(0x4adbac) == showinfo and got(0x4adbe4) == stock_syms['image_base_set_image']
+    assert got(0x4adc34) == stock_syms['widget_set_tr_text']
+    assert words(0x4adba4, 1) == words(0x4adbdc, 1) == words(0x4adc28, 1) == (0x02202825,)  # move a1, s1
     # Playback and its Library & Folders (m1plus_nav_audioset.c, U26a). V2.1's list builder (0x4a0578) makes a row per
     # playsetMenu entry (ids 0-10 and 12-16), names it by its index ("%d" of its count) and draws
     # get_playsetset_showinfo's icon for its id; the rows' click (0x49ffe8, bound at 0x4a087c) reads the name back with

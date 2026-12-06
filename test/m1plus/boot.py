@@ -314,7 +314,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('crossfade_back', CHEVRON, 4, ('as', 'playset_end', (set_band(3)[0], 480), set_band(0))),
         # Back at its top before leaving, so Playback Setting's reopening (which glides to its remembered row) starts there.
         ('playset_top', (UP_LIST + ['wait 800']) * 4, 4, ('not', 'crossfade_back')),
-        # Display's Knob: Navigation. The knob's turns then move System Setting's selection
+        # Controls' Knob: Navigation. The knob's turns then move System Setting's selection
         # (its outline drawn), and the volume, in the status bar, stays as it was.
         ('knob_home', CHEVRON, 5, ('as', 'settings')),  # Playback Setting closes to Home's Settings list
         ('knob_sysset', home_row(SYSTEM) + ['wait 2000'] + (UP_LIST + ['wait 800']) * 2, 4, ('as', 'sysset')),
@@ -328,13 +328,14 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('lockscreen_end', DOWN_LIST, 4, ('not', 'lockscreen_on')),
         ('lockscreen_off', tap(221, 53), 4, ('as', 'lockscreen')),
         ('lockscreen_back', CHEVRON, 4, ('as', 'display')),
-        # Display's end: V2.1's rows, then Appearance, Coverflow and Controls (ipod-ui 4.3), the last row. Controls
-        # holds Shortcut (4.5), Smart Awake, Hold Return, then the knob's two rows; Knob becomes Navigation once tapped.
+        # Display's end: V2.1's rows, Smart Awake and Night Shift, then Appearance and Coverflow (ipod-ui 4.3), the last
+        # row. Controls is System's row after Display (upstream 1.6.4): the knob's two rows, Hold Return, Buttons Lock and
+        # Double Tap to Turn On; Knob becomes Navigation once tapped.
         ('display_end', DOWN_LIST + ['wait 800'], 4, ('not', 'lockscreen_back')),
-        ('controls', set_row(5), 4, ('not', 'display_end')),
-        ('knob_row', set_row(3), 3, ('as', 'controls', (30, set_band(3)[0]), set_band(3))),
-        ('controls_back', CHEVRON, 4, ('as', 'display_end')),
         ('display_back', CHEVRON_EDGE, 4, ('as', 'knob_sysset')),
+        ('controls', set_row(3), 4, ('not', 'display_back')),
+        ('knob_row', set_row(0), 3, ('as', 'controls', (set_band(1)[0], 480), set_band(0))),
+        ('controls_back', CHEVRON, 4, ('as', 'knob_sysset')),
         ('knob_nav', [KNOB_UP, KNOB_UP], 3, ('kept', 'display_back', (0, 0, 60, 30))),
         # With Knob: Navigation, Previous is Back: System Setting closes to Home's Settings list, Previous closes that
         # (ipod-ui 4.5) to the main list, the chevron gone, and there it stays Previous track (nothing plays).
@@ -372,7 +373,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('carousel_system', home_row(SYSTEM), 4, ('not', 'carousel_settings')),
         ('carousel_display', set_row(2), 4, ('not', 'carousel_system')),
         ('carousel_display_end', DOWN_LIST + ['wait 800'], 4, ('not', 'carousel_display')),
-        ('appearance', set_row(3), 4, ('not', 'carousel_display_end')),
+        ('appearance', set_row(4), 4, ('not', 'carousel_display_end')),
         ('home_carousel', set_row(3), 4, ('not', 'appearance')),  # Home: Full, then Carousel
         ('carousel_display_back', CHEVRON, 4, ('not', 'home_carousel')),
         ('carousel_system_back', CHEVRON, 4, ('as', 'carousel_system')),

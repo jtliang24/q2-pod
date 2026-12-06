@@ -246,15 +246,16 @@ def settings(s, out):
     themes = {s.args.theme: THEMES[s.args.theme]} if s.args.theme is not None else THEMES
     steps = [('system', boot.home_row(boot.SETTINGS) + ['wait 1500'] + boot.home_row(boot.SYSTEM)),
              ('system_knob', [boot.KNOB_DOWN]),  # the selection bar, its row's arrow
-             ('display', boot.set_row(2)), ('display_end', boot.DOWN_LIST + ['wait 800']), ('controls', boot.set_row(5)),
-             ('system_end', boot.CHEVRON + ['wait 2000'] + boot.CHEVRON + ['wait 2000'] + (boot.DOWN_LIST + ['wait 800']) * 2),
+             ('display', boot.set_row(2)), ('display_end', boot.DOWN_LIST + ['wait 800']),
+             ('controls', boot.CHEVRON + ['wait 2000'] + boot.set_row(3)),  # System's row after Display
+             ('system_end', boot.CHEVRON + ['wait 2000'] + (boot.DOWN_LIST + ['wait 800']) * 2),
              ('rotation', boot.set_row(0)), ('rotation_knob', [boot.KNOB_DOWN]),  # the picker's frame
              ('theme', boot.CHEVRON + ['wait 2000'] + boot.set_row(1)), ('theme_knob', [boot.KNOB_DOWN]),
              ('configuration', boot.CHEVRON + ['wait 2000'] + boot.CHEVRON + ['wait 2000'] + boot.CHEVRON + ['wait 2000'] +
               boot.home_row(boot.STREAMING) + ['wait 2000'] + boot.page_row(5)),
              ('erase_armed', boot.page_row(2)),  # one tap arms the confirm; only a second erases
              ('coverflow', boot.CHEVRON + ['wait 2000'] + boot.CHEVRON + ['wait 2000'] + boot.home_row(boot.COVERFLOW))]
-    wait = {'system': 6, 'system_end': 9, 'theme': 6, 'configuration': 12, 'coverflow': 12}
+    wait = {'system': 6, 'controls': 6, 'system_end': 7, 'theme': 6, 'configuration': 12, 'coverflow': 12}
     for t, theme in themes.items():
         for light in (0, 1):
             name = f'{theme}-{"light" if light else "dark"}'

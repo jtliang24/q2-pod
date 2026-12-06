@@ -386,6 +386,7 @@ class Machine:
                                    ('memset@GLIBC_2.0', 'memset')):
             if glibc_sym in syms: self.handlers[syms[glibc_sym]] = handler
         self.mock('canvas_set_global_alpha')
+        if is_m1plus: self.mock('get_systemset_showinfo')
         self.mock('sqrtf@GLIBC_2.0','sinf@GLIBC_2.0','cosf@GLIBC_2.0','acosf@GLIBC_2.0',prefix='float:')
         self.mock(*VG_MOCKS,prefix='vg:')
         self.handlers[payload_syms['peq_lib_localtime_r']]='localtime_r'
@@ -563,6 +564,8 @@ class Machine:
             self.word(b,x); self.word(b+4,y); ret=0
         elif name in ('widget_set_text_utf8','widget_set_tr_text'): n['text']=self.text(b); ret=0  # no language has our keys
         elif name=='image_base_set_image': n['image']=self.text(b); ret=0
+        elif name=='get_systemset_showinfo':  # M1 Plus: Double Tap's System row (7), its name by the GPIO's table
+            assert a==7; self.u.mem_write(b,getattr(self,'double_tap','sset_doublewake').encode()+b'\0'); ret=0
         elif name=='widget_use_style':
             n['style']=self.text(b); ret=0
             # the payload's own calls (stock code builds some names at run time, which the mocks don't)
@@ -22646,16 +22649,25 @@ if not is_m1plus:  # Q2 only: the touch wheel's
     # Wheel QS is gone: a saved Q2POD WHEELQS=1 is a key nobody reads, no row and nothing written.
     m,rows,texts,icons,click=settings_page('display','scroll_view_display',{'WHEELQS':'1'},stock_rows=3,sub=3)
     assert 'Wheel QS' not in texts() and texts()[:2]==['Wheel Sensitivity: 50%','Hold Return: Recent'] and click(1)==[(1,'Q2POD','HOLDRETURN')]; passed()
-else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Night Shift (1.6.0), Appearance, Coverflow and Controls, with V2.1's icons and chevron,
-    # each opening the page again (display_sub) with V2.1's rows dropped. Coverflow: Artist Albums, Coverflow Sort and
-    # Refresh Coverflow (1.4.5); Controls: Shortcut (4.5), Smart Awake, then the knob and its direction; Appearance:
-    # Theme, Light Mode, Accent, Home (4.5) and Battery, Theme's preset leaving the square corners alone. Not there:
-    # Corners (the glass is square), Wheel QS and Wheel Sensitivity (no wheel), Click With Headphones (no buzzer) and
-    # Centred Now Playing (4.6).
+else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Smart Awake and Night Shift (upstream 1.6.4's), then Appearance and
+    # Coverflow, with V2.1's icons and chevron, each opening the page again (display_sub) with V2.1's rows dropped.
+    # Coverflow: Artist Albums, Coverflow Sort and Refresh Coverflow (1.4.5); Controls (System's row, upstream 1.6.4):
+    # the knob and its direction, Hold Return, Buttons Lock and Double Tap to Turn On; Appearance: Theme, Light Mode,
+    # Accent, Home, Shortcut (4.5) and Battery, Theme's preset leaving the square corners alone. Not there: Corners (the
+    # glass is square), Wheel QS and Wheel Sensitivity (no wheel), Click With Headphones (no buzzer) and Centred Now
+    # Playing (4.6).
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4)
-    assert texts()==['Night Shift: Off','Appearance','Cover Flow','Controls'] and icons==['sset_display','sset_display','pset_covermode','pset_jumpfolder']
-    assert all(m.nodes[m.nodes[r]['children'][-1]].get('image')=='right_arrow' for r in rows)
-    assert click(2)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
+    assert texts()==['Smart Awake','Night Shift: Off','Appearance','Cover Flow'] and icons==['sset_display','sset_display','sset_display','pset_covermode']
+    assert m.nodes[m.settings_view]['children'][4:]==rows  # after V2.1's four
+    assert switch_image(m,rows[0])=='switch_off' and all(m.nodes[m.nodes[r]['children'][-1]].get('image')=='right_arrow' for r in rows[1:])
+    assert click(3)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
+    # Smart Awake (IPOD KEEPLIT), a switch that only saves; its label outlives a sub-page's opening over Display
+    assert click(0)==[(1,'IPOD','KEEPLIT')] and switch_image(m,rows[0])=='switch_on'
+    v2=m.node('scroll_view',NAMES['VIEW_DISPLAY'],[]); lv2=m.node('list_view','list_view',[v2]); w2=m.node('window','page',[lv2])
+    m.word(v2+O['W_PARENT'],lv2); m.word(lv2+O['W_PARENT'],w2); m.word(payload_syms['display_sub'],1)  # Appearance over it
+    assert m.call(address=HOOKS['systemset_display_page_init'][0],args=(w2,0,0,0),gap=0)==0 and m.nodes[v2]['children']
+    m.word(payload_syms['display_sub'],0)
+    assert click(0)==[(0,'IPOD','KEEPLIT')] and switch_image(m,rows[0])=='switch_off'
     # V2.1's four rows (display_listitem_layout: a label at 12,20 and the arrow, no icon) get V2.1's own icons at 12,10
     # and their label at 60, as list_row_core lays a row out, so the layout maps them as the payload's: the icon at
     # SET_ICON_X, the text after it. The label rests on its start (only_focus, at offset 0): stock's own pass parked
@@ -22689,7 +22701,7 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Night Shift (1.6.0), App
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1,
                                            mock=('hscroll_label_set_only_focus','hscroll_label_set_xoffset'))
     labels=[next(c for c in m.nodes[row_button(m,r)]['children'] if m.nodes[c]['type']=='hscroll_label') for r in rows]
-    assert texts()[5].startswith('Centred Now Playing') and switch_image(m,rows[5]) in ('switch_on','switch_off')
+    assert texts()[6].startswith('Centred Now Playing') and switch_image(m,rows[6]) in ('switch_on','switch_off')
     assert all(m.nodes[l].get('hscroll_label_set_only_focus')==1 and m.nodes[l].get('hscroll_label_set_xoffset')==0
                for l in labels),[(m.nodes[l]['text'],m.nodes[l].get('hscroll_label_set_only_focus'),m.nodes[l].get('hscroll_label_set_xoffset')) for l in labels]
     passed()
@@ -22702,51 +22714,66 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Night Shift (1.6.0), App
     # Playlist View (Q2POD PLAYLISTCF), a value row as Artist View is: List, then Cover Flow, and back
     assert click(1)==[(1,'Q2POD','PLAYLISTCF')] and texts()[1]=='Playlist View: Cover Flow'
     assert click(1)==[(0,'Q2POD','PLAYLISTCF')] and texts()[1]=='Playlist View: List'
-    # Shortcut (4.5), Hold Return (4.4: Previous's hold and the chevron's), then the knob's rows; Knob: Navigation is
-    # the default (the iPod UI has no wheel)
+    # Controls: the knob's rows in the wheel's place, Hold Return (4.4: Previous's hold and the chevron's), Buttons Lock
+    # (V2.1's keylock_page) and Double Tap to Turn On in Wake's place; Knob: Navigation is the default (the iPod UI has no
+    # wheel)
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3)
-    assert texts()==['Shortcut: Favorites','Smart Awake','Hold Return: Recent','Knob: Navigation','Knob Up: List Up']
+    assert texts()==['Knob: Navigation','Knob Up: List Up','Hold Return: Recent','system_keylock','sset_doublewake']
     # and pod_value's: a config with no KNOB key gives pod_default's 1, which 1.8.7's split must keep (peq.h's POD_KNOB)
     assert m.call(address=payload_syms['pod_value'],args=(POD['POD_KNOB'],0,0,0),gap=0)==1
     assert m.call(address=payload_syms['pod_value'],args=(POD['POD_KNOB_DIR'],0,0,0),gap=0)==0
-    assert icons==['pset_covermode','sset_display','pset_jumpfolder','pset_jumpfolder','pset_jumpfolder']
-    assert click(1)==[(1,'IPOD','KEEPLIT')]
+    assert icons==['pset_jumpfolder','pset_jumpfolder','pset_jumpfolder','sset_keylock','sset_doublewake']
+    assert m.nodes[m.nodes[rows[3]]['children'][-1]].get('image')=='right_arrow'
     assert click(2)==[(1,'Q2POD','HOLDRETURN')] and texts()[2]=='Hold Return: Home'
     assert click(2)==[(0,'Q2POD','HOLDRETURN')] and texts()[2]=='Hold Return: Recent'
-    assert click(3)==[(0,'Q2POD','KNOB')] and texts()[3]=='Knob: Volume'
-    assert click(3)==[(1,'Q2POD','KNOB')] and texts()[3]=='Knob: Navigation'
-    assert click(4)==[(1,'Q2POD','KNOBDIR')] and texts()[4]=='Knob Up: List Down'
-    assert click(4)==[(0,'Q2POD','KNOBDIR')] and texts()[4]=='Knob Up: List Up'
+    assert click(0)==[(0,'Q2POD','KNOB')] and texts()[0]=='Knob: Volume'
+    assert click(0)==[(1,'Q2POD','KNOB')] and texts()[0]=='Knob: Navigation'
+    assert click(1)==[(1,'Q2POD','KNOBDIR')] and texts()[1]=='Knob Up: List Down'
+    assert click(1)==[(0,'Q2POD','KNOBDIR')] and texts()[1]=='Knob Up: List Up'
+    assert click(3)==[] and m.opened[-1]==('systemset/keylock_page',None)
+    # Double Tap to Turn On: as V2.1's System row (on_syssetback_onclick's case 7, 0x4ad930; test/m1plus/build.py), the
+    # switch flips doublewake_flag and saves SYSSET DOUBLEWAKE; into_standby applies it. Its label and icon are the
+    # row's, by the GPIO's table (get_systemset_showinfo).
+    assert syms['g_doublewake_flag']==syms['doublewake_flag'] and switch_image(m,rows[4])=='switch_off'
+    def doublewake(): return m.u.mem_read(syms['doublewake_flag'],1)[0]
+    assert click(4)==[(1,'SYSSET','DOUBLEWAKE')] and doublewake()==1 and switch_image(m,rows[4])=='switch_on'
+    assert click(4)==[(0,'SYSSET','DOUBLEWAKE')] and doublewake()==0 and switch_image(m,rows[4])=='switch_off'
+    assert texts()[4]=='sset_doublewake'
+    class TapMachine(QueueMachine):  # V2.1's config_init read DOUBLEWAKE=1; the other GPIO's table
+        def __init__(self): super().__init__(); self.byte(syms['doublewake_flag'],1); self.double_tap='sset_tswake'
+    m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3,cls=TapMachine)
+    assert texts()[4]=='sset_tswake' and icons[4]=='sset_tswake' and switch_image(m,rows[4])=='switch_on'
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],{'KNOB':'1','KNOBDIR':'1'},stock_rows=4,sub=3)
-    assert texts()[3:]==['Knob: Navigation','Knob Up: List Down']
+    assert texts()[:2]==['Knob: Navigation','Knob Up: List Down']
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],{'KNOB':'0'},stock_rows=4,sub=3)
-    assert texts()[3:]==['Knob: Volume','Knob Up: List Up']; passed()
+    assert texts()[:2]==['Knob: Volume','Knob Up: List Up']; passed()
     # Shortcut: upstream's cycle less what the M1 can't run (no Rockbox: S90play would boot the Q2's; no Games,
     # ipod-ui 4.8; no Groovebox), with no key Favorites, then Shuffle, Rated Albums, Playlists, Artists, Albums,
     # Podcasts, Audiobooks and None (1.8.4), back to Favorites. A stored Rockbox, Games or Groovebox is Favorites, kept
     # as it is until the row is changed.
     for stored in ({},{'SHORTCUT':'0'},{'SHORTCUT':'6'},{'SHORTCUT':'10'}):
         CONFIG.clear(); CONFIG.update(stored)
-        m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=3); CONFIG.clear()
-        assert texts()[0]=='Shortcut: Favorites' and not [c for c in m.calls if c[0]=='write_int_config'],stored
+        m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1); CONFIG.clear()
+        assert texts()[4]=='Shortcut: Favorites' and not [c for c in m.calls if c[0]=='write_int_config'],stored
         for value,name in ((5,'Shuffle'),(4,'Rated Albums'),(7,'Playlists'),(1,'Artists'),(2,'Albums'),(8,'Podcasts'),
                            (9,'Audiobooks'),(11,'None'),(3,'Favorites'),(5,'Shuffle')):
-            assert click(0)==[(value,'IPOD','SHORTCUT')] and texts()[0]=='Shortcut: '+name,(stored,name)
+            assert click(4)==[(value,'IPOD','SHORTCUT')] and texts()[4]=='Shortcut: '+name,(stored,name)
     passed()
     # Appearance: Home cycles Split, Full and Carousel, saved; Theme's preset is Split, saved only when it changes.
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
     # then Hide Streaming and Hide Folder (1.8.4: Home's rows), Hide Apps and Hide App Store (1.8.9: the Library's
     # rows; no Games row on the M1)
-    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Battery','Centred Now Playing','Hide Streaming','Hide Folder','Hide Apps','Hide App Store'] and texts()[0]=='Theme: Minimal'
-    assert icons[:6]==['sset_display']*3+['pset_covermode','sset_powermanager','pset_covermode'] and texts()[3]=='Home: Split'
+    # Shortcut after Home, as the themes' options have it (upstream 1.6.4 left Controls for Appearance)
+    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Shortcut','Battery','Centred Now Playing','Hide Streaming','Hide Folder','Hide Apps','Hide App Store'] and texts()[0]=='Theme: Minimal'
+    assert icons[:7]==['sset_display']*3+['pset_covermode','pset_covermode','sset_powermanager','pset_covermode'] and texts()[3]=='Home: Split'
     # Centred Now Playing (ipod-ui 4.6): a switch that only saves; the next Now Playing opens V2.1's own page.
     load=HOOKS['ui_loader_load_widget_with_parent'][0]; m.handlers[int(manifest['patch_symbols']['stock_ui_load_trampoline'],16)]='stock_ui_load'
     def loaded(name):
         m.calls=[]; m.call(address=load,args=(m.string(name),0,0,0),gap=0)
         return [m.text(c[1]) for c in m.calls if c[0]=='stock_ui_load']
     assert loaded('playing_page')==['playing_page']
-    assert click(5)==[(1,'IPOD','NPCENTRED')] and loaded('playing_page')==['playing_page_stock'] and loaded('home_page')==['home_page']
-    assert click(5)==[(0,'IPOD','NPCENTRED')] and loaded('playing_page')==['playing_page']
+    assert click(6)==[(1,'IPOD','NPCENTRED')] and loaded('playing_page')==['playing_page_stock'] and loaded('home_page')==['home_page']
+    assert click(6)==[(0,'IPOD','NPCENTRED')] and loaded('playing_page')==['playing_page']
     for value,name in ((1,'Full'),(2,'Carousel'),(0,'Split')):
         assert click(3)==[(value,'IPOD','HOME')] and texts()[3]=='Home: '+name
     m.nodes[m.wm]={'type':'window_manager','children':[m.top]}  # Theme lays every settings list out again
@@ -22765,16 +22792,16 @@ else:  # M1 Plus (ipod-ui 4.3): after V2.1's four rows, Night Shift (1.6.0), App
     # images redraw); Accent steps through Minimal's accents; Battery through its four modes. Each saves its key.
     CONFIG.clear()
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
-    assert texts()[1:3]==['Light Mode: Off','Accent: Ivory'] and texts()[4]=='Battery: Icon'
+    assert texts()[1:3]==['Light Mode: Off','Accent: Ivory'] and texts()[5]=='Battery: Icon'
     for value,name in ((1,'On'),(2,'Auto'),(0,'Off')):
         m.calls=[]; assert click(1)==[(value,'IPOD','LIGHT')] and texts()[1]=='Light Mode: '+name and did(m,'image_manager_unload_all'),name
     for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),
                        (7,'Ivory'),(0,'Graphite')):
         assert click(2)==[(value,'IPOD','MINIMAL_ACCENT')] and texts()[2]=='Accent: '+name,name
     for value,name in ((1,'Percent'),(2,'Icon + Percent'),(3,'Percent Inside'),(0,'Icon')):
-        assert click(4)==[(value,'IPOD','BATTERY')] and texts()[4]=='Battery: '+name,name
+        assert click(5)==[(value,'IPOD','BATTERY')] and texts()[5]=='Battery: '+name,name
     # Hide Streaming and Hide Folder: switches saved as Q2POD HIDESTREAM and HIDEFOLDER (Home: m1_home_modes)
-    for i,key in ((6,'HIDESTREAM'),(7,'HIDEFOLDER')):
+    for i,key in ((7,'HIDESTREAM'),(8,'HIDEFOLDER')):
         for value in (1,0): assert click(i)==[(value,'Q2POD',key)],(key,value,texts()[i])
     passed()
     # Cover Flow's rows: Artist View cycles Cover Flow, List and Grid (Q2POD ARTISTCF); Refresh Cover Flow drops both
@@ -22993,13 +23020,13 @@ if not is_m1plus:
     assert press(m.switch)==[(2,*N)] and press(m.switch)==[(0,*N)]
     assert turn()==[(1,*N),(4900,*K)] and texts()[1]=='Night Shift: 4900K'; passed()  # a move turns it on
 else:
-    # M1 Plus: the main Display page's row after V2.1's four, before Appearance, with Brightness's icon (V2.1's
-    # sset_display); the same values as the Q2's.
+    # M1 Plus: the main Display page's row after V2.1's four and Smart Awake, before Appearance, with Brightness's icon
+    # (V2.1's sset_display); the same values as the Q2's.
     for config,text in (({},'Off'),({'NIGHTSHIFT':'1'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'2700'},'2700K'),({'NIGHTSHIFT':'1','NIGHTK':'5000'},'5000K'),({'NIGHTSHIFT':'2'},'Auto'),
                         ({'NIGHTSHIFT':'1','NIGHTK':'2750'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'6500'},'3400K'),({'NIGHTK':'2000'},'Off')):
         m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4)
-        assert texts()==['Night Shift: '+text,'Appearance','Cover Flow','Controls'] and icons[0]=='sset_display',config
-        assert m.nodes[named(m,m.top,NAMES['VIEW_DISPLAY'])]['children'].index(rows[0])==4 and named(m,rows[0],'label_night'),config
+        assert texts()==['Smart Awake','Night Shift: '+text,'Appearance','Cover Flow'] and icons[1]=='sset_display',config
+        assert m.nodes[named(m,m.top,NAMES['VIEW_DISPLAY'])]['children'].index(rows[1])==5 and named(m,rows[1],'label_night'),config
     passed()
     # Its row opens V2.1's Boot volume page re-dressed, as Crossfade's: titled Night Shift, the switch row named so and
     # cycling Off, On and Auto, saved; +/- and the slider step 100K, warmer to the right, a move turning it on; each
@@ -23007,7 +23034,7 @@ else:
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4)
     m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
     page=m.prepare_bootvol(); CLICK,CHANGING=O['EVT_CLICK'],O['EVT_VALUE_CHANGING']
-    assert click(0)==[] and m.top==page and m.nodes[m.title]['text']=='Night Shift' and m.nodes[m.switch_label]['text']=='Night Shift'
+    assert click(1)==[] and m.top==page and m.nodes[m.title]['text']=='Night Shift' and m.nodes[m.switch_label]['text']=='Night Shift'
     assert m.nodes[m.switch]['visible']!=0 and m.nodes[m.vol]['text']=='Off' and m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
     assert (m.nodes[m.slider]['min'],m.nodes[m.slider]['max'],m.nodes[m.slider]['step'])==(0,30,1)
     def press(x,kind=CLICK):
@@ -23015,18 +23042,18 @@ else:
         return [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
     N,K=('Q2POD','NIGHTSHIFT'),('Q2POD','NIGHTK')
     def repaints(): return [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
-    assert press(m.switch)==[(1,*N)] and repaints() and m.nodes[m.vol]['text']=='3400K' and texts()[0]=='Night Shift: 3400K'
+    assert press(m.switch)==[(1,*N)] and repaints() and m.nodes[m.vol]['text']=='3400K' and texts()[1]=='Night Shift: 3400K'
     assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and m.nodes[m.slider]['value']==16
     assert press(m.add)==[(3300,*K)] and repaints() and m.nodes[m.vol]['text']=='3300K' and press(m.dec)==[(3400,*K)]
     m.nodes[m.slider]['value']=30; assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(2000,*K)] and press(m.add)==[]
-    m.nodes[m.slider]['value']=10; assert press(m.slider,CHANGING)==[] and repaints() and texts()[0]=='Night Shift: 4000K'
-    m.nodes[m.slider]['value']=0; assert press(m.slider,CHANGING)==[] and repaints() and texts()[0]=='Night Shift: 5000K'
+    m.nodes[m.slider]['value']=10; assert press(m.slider,CHANGING)==[] and repaints() and texts()[1]=='Night Shift: 4000K'
+    m.nodes[m.slider]['value']=0; assert press(m.slider,CHANGING)==[] and repaints() and texts()[1]=='Night Shift: 5000K'
     assert press(m.slider,O['EVT_VALUE_CHANGED'])==[(5000,*K)] and press(m.dec)==[]  # the release saves, once
-    assert press(m.switch)==[(2,*N)] and repaints() and m.nodes[m.vol]['text']=='Auto' and texts()[0]=='Night Shift: Auto'
-    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and press(m.add)==[(4900,*K)] and texts()[0]=='Night Shift: Auto'
-    assert press(m.switch)==[(0,*N)] and repaints() and m.nodes[m.vol]['text']=='Off' and texts()[0]=='Night Shift: Off'
+    assert press(m.switch)==[(2,*N)] and repaints() and m.nodes[m.vol]['text']=='Auto' and texts()[1]=='Night Shift: Auto'
+    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and press(m.add)==[(4900,*K)] and texts()[1]=='Night Shift: Auto'
+    assert press(m.switch)==[(0,*N)] and repaints() and m.nodes[m.vol]['text']=='Off' and texts()[1]=='Night Shift: Off'
     assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
-    assert press(m.add)==[(1,*N),(4800,*K)] and texts()[0]=='Night Shift: 4800K'; passed()  # a move turns it on
+    assert press(m.add)==[(1,*N),(4800,*K)] and texts()[1]=='Night Shift: 4800K'; passed()  # a move turns it on
     # The knob's press on Crossfade's and Night Shift's page in Knob: Navigation. The page isn't one ringnav
     # navigates, so the knob keeps the volume and its press reached V2.1 as the power key: a double press turned
     # the screen off and its second press woke it. The press is the page's Centre (xfade_knob_key): a single
@@ -23036,7 +23063,7 @@ else:
         if night: m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4)
         else: m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15)
         m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
-        page=m.prepare_bootvol(); assert click(0)==[] and m.top==page
+        page=m.prepare_bootvol(); assert click(1 if night else 0)==[] and m.top==page  # Night Shift after Smart Awake
         assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
         setup(m); m.screens=[]; return m
     def xf_lit(m): return m.u.mem_read(syms['g_backlight_status'],1)[0]
@@ -24549,15 +24576,17 @@ class BootMachine(ResumeMachine):
             if self.failure==fail and (fail!='fopen' or self.text(u.reg_read(UC_MIPS_REG_A1))=='wb'):
                 self.returns(0 if fail in ('fopen','fwrite') else 0xffffffff); return
         return super().hook(u,address,size,unused)
-def sysset_page(m):
-    """System settings as stock's builder leaves them, then the payload's hook: (m, its rows as built, the list's children)."""
+def sysset_page(m,v21=None):
+    """System settings as stock's builder leaves them, then the payload's hook: (m, its rows as built, the list's children).
+    v21: V2.1's rows' icons (SYSSET_V21, or the other GPIO's Double Tap)."""
+    v21=v21 or SYSSET_V21
     m.handlers[int(manifest['patch_symbols']['stock_systemset_trampoline'],16)]='stock_systemset'
     # M1 Plus: V2.1's rows, each drawing its get_systemset_showinfo icon, in syssetMenu's order (test/m1plus/build.py
     # pins the table), with sset_prove (Chinese only) as a row the iPod's roles don't name.
-    entries=[m.entry(0) for _ in range(len(SYSSET_V21) if is_m1plus else 12)]
+    entries=[m.entry(0) for _ in range(len(v21) if is_m1plus else 12)]
     if not is_m1plus: m.nodes[entries[7]]['name']='7'  # Key Tone, by its table id
     if is_m1plus:
-        for e,name in zip(entries,SYSSET_V21):
+        for e,name in zip(entries,v21):
             icon=m.node('image'); m.nodes[icon]['image']=name; m.nodes[e]['children'].append(icon)
     view=m.node('scroll_view',NAMES['VIEW_SYSSET'],entries.copy())
     m.top=m.node('window','sysset_page',[m.node('list_view','list_view_sysset',[view])])
@@ -24610,14 +24639,22 @@ if is_m1plus:
     # System in the iPod's order by role (m1plus_nav_sysset.c), the unnamed row after Theme, Rockbox on the card or not:
     # Boot to and In-Vehicle Mode are Power's (upstream 1.6.4), V2.1's In-Vehicle row hidden, as Language is. App Store
     # is the Library's since 1.8.9 (m1plus_nav_library.c).
-    order=['sset_wifiset','sset_netservice','sset_display','sset_powermanager','sset_keylock','system_time','system_language',
-           'sset_carmode','sset_tswake','system_scrotate','sset_theme','sset_prove','system_update','system_reset',
-           'system_formatcard','sset_about']
-    for mode in (0o100755,0):
+    # Controls (upstream 1.6.4) is the payload's row after Display, opening Display's Controls page (display_open,
+    # DISPLAY_CONTROLS), where Buttons Lock and Double Tap to Turn On are: V2.1's rows for them hidden, either GPIO's.
+    order=['sset_wifiset','sset_netservice','sset_display','Controls','sset_powermanager','sset_keylock','system_time',
+           'system_language','sset_carmode','sset_tswake','system_scrotate','sset_theme','sset_prove','system_update',
+           'system_reset','system_formatcard','sset_about']
+    for mode,tap in ((0o100755,'sset_tswake'),(0,'sset_tswake'),(0o100755,'sset_doublewake')):
         m=BootMachine(); m.rockbox_mode=mode; m.restack=True
-        entries,kids=sysset_page(m)
-        assert [SYSSET_V21[entries.index(k)] for k in kids]==order
-        assert [SYSSET_V21[entries.index(k)] for k in kids if m.nodes[k].get('visible',1)==0]==['system_language','sset_carmode']
+        v21=tuple(tap if n=='sset_tswake' else n for n in SYSSET_V21)
+        entries,kids=sysset_page(m,v21)
+        def role(k):
+            return v21[entries.index(k)] if k in entries else \
+                next(m.nodes[c]['text'] for c in m.nodes[k]['children'] if m.nodes[c]['type']=='hscroll_label')
+        assert [role(k) for k in kids]==[tap if n=='sset_tswake' else n for n in order]
+        assert [role(k) for k in kids if m.nodes[k].get('visible',1)==0]==['sset_keylock','system_language','sset_carmode',tap]
+        controls=kids[3]; images=[m.nodes[c].get('image') for c in m.nodes[controls]['children'] if m.nodes[c]['type']=='image']
+        assert images==['pset_jumpfolder','right_arrow'] and m.handler(controls,O['EVT_CLICK'])==(payload_syms['display_open'],3)
         passed()
 def toggle_boot(m,button):
     f,ctx=m.handler(button,O['EVT_CLICK']); m.calls=[]
