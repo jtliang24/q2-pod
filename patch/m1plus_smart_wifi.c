@@ -12,9 +12,9 @@ int smart_wifi_wait(void) { return 0; }
 /* 1.8.9's automatic upload's wake and release (scrobble_ui.c): no radio woken, none to release */
 int smart_wifi_auto(void) { return 0; }
 void smart_wifi_release(void) {}
-int smart_hold(int (*fn)(void *, void *), void *ctx, const char *page) { return 0; }
+int smart_hold(int (*fn)(void *, event_t *), void *ctx, const char *page) { return 0; }
 /* smart_wifi.c's with no hold: fn goes on with the link up, else "Connect to Wi-Fi first" */
-int need_link(int (*fn)(void *, void *), void *ctx) {
+int need_link(int (*fn)(void *, event_t *), void *ctx) {
     if (get_wifisignal() > 0) return 1;
     toast("Connect to Wi-Fi first");
     return 0;

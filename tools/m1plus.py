@@ -10,7 +10,7 @@ from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
-                   STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
+                   STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config)
 
 MODEL = 'Shanling M1 Plus'
@@ -36,28 +36,28 @@ def m1_dev_tag(number):
 INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.1/update.bin', M1PLUS_BIN_SHA), M1PLUS_BIN_SHA: (None, M1PLUS_BIN_SHA)}
 # Stock routines only the M1 Plus payload calls, beside build.py's FUNCTIONS (compile_common merges them).
 M1PLUS_FUNCTIONS = {
- 'm1_home_click': ('int', 'void *, void *'),
+ 'm1_home_click': ('int', 'void *, event_t *'),
  'toolsThumbSpecCover': ('int', 'const char *, const char *, int, int'),
- 'set_hscroll_label_attribute': ('void', 'void *'),
- 'label_set_line_wrap': ('int', 'void *, int'),
+ 'set_hscroll_label_attribute': ('void', 'widget_t *'),
+ 'label_set_line_wrap': ('int', 'widget_t *, int'),
  # Home's art (ipod-ui 4.5): image_manager_unload_bitmap_by_name (patch/m1plus_nav_shims.c) is V2.1's lookup by name, which
  # copies the cached bitmap_t, then its unload of that bitmap's entries
- 'image_manager_lookup': ('int', 'void *, const char *, void *'),
- 'image_manager_unload_bitmap': ('int', 'void *, void *'),
+ 'image_manager_lookup': ('int', 'image_manager_t *, const char *, void *'),
+ 'image_manager_unload_bitmap': ('int', 'image_manager_t *, void *'),
  # its four corner radii, the width and the edges (0xffff all), as V1.32's wrapper (0x63d034) passes them
- 'canvas_stroke_rounded_rect_ex': ('int', 'void *, const void *, const void *, const void *, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned'),
+ 'canvas_stroke_rounded_rect_ex': ('int', 'canvas_t *, const void *, const void *, const void *, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned'),
  # the library scan's count at the M1's 65,000-song limit (m1plus_scan_room.c; upstream dropped its own at 1.8.1)
  'toolsGetMusicNum': ('int', 'void'),
- 'widget_add_child': ('int', 'void *, void *'),
- 'widget_remove_child': ('int', 'void *, void *'),  # out of its parent, not destroyed
- 'widget_get_window': ('void *', 'void *'),
+ 'widget_add_child': ('int', 'widget_t *, widget_t *'),
+ 'widget_remove_child': ('int', 'widget_t *, widget_t *'),  # out of its parent, not destroyed
+ 'widget_get_window': ('widget_t *', 'widget_t *'),
  # V2.1's Lock screen page: its pick of picture index (lockscreen.c lockscreen_page)
- 'saver_pick': ('int', 'void *, int'),
+ 'saver_pick': ('int', 'widget_t *, int'),
  # V2.1's Play mode page's other two calls (0x49fc88): the M1 Plus's config_playmode (patch/peq.h)
  'notifyPlayMode': ('int', 'void'),
  'dmrSendPlayMode': ('int', 'int'),
- 'volume_refresh': ('void', 'void *'),  # the volume dialog shows the output's level
- 'text_edit_set_select': ('int', 'void *, unsigned, unsigned'),  # the M1 Plus's edit_set_select (patch/m1plus_peq.h)
+ 'volume_refresh': ('void', 'widget_t *'),  # the volume dialog shows the output's level
+ 'text_edit_set_select': ('int', 'widget_t *, unsigned, unsigned'),  # the M1 Plus's edit_set_select (patch/m1plus_peq.h)
  'navigator_replace': ('int', 'const char *'),  # Tidal's login in its main page's place (m1_tidal_login)
  # Delete Playlist's ticked rows (m1plus_nav_playlist_delete.inc): pvec_selectrecord, a libcstl vector of int
  # (1 ticked), as V2.1's own select_recordempty (1 when none is) and batch_delete_file walk it
@@ -584,9 +584,8 @@ M1PLUS_PORTS = {
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
     'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51c288); goes with Tidal "
                      'Downloads (REC_TIDAL_ID)'),
-    'folder_click': ('unported', "videos played from Folder view (1.5.0), where the Q2's Videos row now opens; "
-                     "V2.1's folder row click is not yet found. The M1's Videos row keeps 1.4.5's list "
-                     '(m1plus_books_video.c videos_open)'),
+    'folder_click': ('unported', "Folder view's row click, a folder entered pushing its list in (1.9.0 dropped its "
+                     "videos); V2.1's folder row click is not yet found"),
     'get_tidal_trackurl': ('native', "V2.1 launches an on-demand URL worker instead of waking a polling worker"),
     # 1.7.3
     'COVERINFO_CALL': ('unported', "1.7.3: a card app's cover by URL (addon.c art); the M1's ADDON_CAPS offers no art"),
@@ -628,6 +627,10 @@ M1PLUS_PORTS = {
     'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
                            'volume_dialog_on_keyup, its knob is the volume'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
+    # 1.9.0
+    'systemset_netservice_page_init': ('unported', "1.9.0's 0d7f06c8: card apps whose q2app says row=network (a VPN) "
+                                                   "after stock's rows in System settings, Network (netservice.c); "
+                                                   'a new feature, not ported in a merge step'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
@@ -1410,7 +1413,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'books.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -1967,10 +1970,10 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     xx = 'release/assets/default/raw/images/xx/'
     mapping = dict(
         shuffle='pset_playmode.png', scrobble='drop_wifi.png', podcasts='dlna.png',
-        audiobooks='playset_foldercover.png', photos='pset_covermode.png', books='system_language.png',
-        videos='sset_display.png', longsongs='system_time.png', era='genre.png')
+        audiobooks='playset_foldercover.png', photos='pset_covermode.png',
+        longsongs='system_time.png', era='genre.png')
     icons = {n: ('system_language.png', (ROOT/'assets/icons'/n).read_bytes()) for n in ICONS}
-    drawn = ('podcasts', 'audiobooks', 'books', 'videos')
+    drawn = ('podcasts', 'audiobooks')
     icons.update({f'local_{n}.png': (like, (ROOT/'assets/icons'/f'local_{n}.png').read_bytes() if n in drawn
                                      else cat(xx+like)) for n, like in mapping.items()})
     for n in ('spotify', 'radio'):  # Streaming's Spotify and Internet Radio rows
@@ -2111,8 +2114,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     check(inodes(newsq) == sorted([i for i in inodes(sq) if i not in removed]+added),
           'Repacked rootfs metadata differs from stock')
     blobs['recovery-update/rootfs.squashfs'] = newsq.read_bytes()
-    # Stock image proves this size fits; do not enlarge beyond its padded size.
-    check(len(blobs['recovery-update/rootfs.squashfs']) <= sq.stat().st_size, 'Repacked rootfs exceeds stock size')
+    # Stock image proves this size fits; do not enlarge beyond its padded size, and keep upstream's floor
+    # (ROOTFS_FREE_MIN) free under it, as build.py does.
+    check_rootfs_size(len(blobs['recovery-update/rootfs.squashfs']), sq.stat().st_size)
     blobs['firmware_v20.info'] = (f'{model}\n{version}\n'+''.join(
         hashlib.md5(blobs[n]).hexdigest()+'  '+n+'\n' for n in [
             'recovery-update/xImage','recovery-update/rootfs.squashfs'])).encode()

@@ -94,7 +94,7 @@ static int np_repaint(const void *info) {
     return 0; /* RET_REMOVE */
 }
 
-int np_sync(void *top) { /* navigation.h's; 0: the M1 writes its times itself (no remain_due) */
+int np_sync(widget_t *top) { /* navigation.h's; 0: the M1 writes its times itself (no remain_due) */
     if (!top || top != st.np_win) return 0;
     np_view_t v = np_view_local();
     np_src_t s = np_src_local();
@@ -235,7 +235,7 @@ void np_scrub_drag(const np_page_t *p, int sec, int done) {
  * to 0. A touch is decided at its first value-changing, st.np_drag: paused, it is the scrub's, as Spotify's bar is, and its
  * release seeks once and waits for Play (np_scrub_end); stopping value-changing is enough, V2.1's mode stays 0 and its
  * value-changed does nothing. Playing, it stays V2.1's. A value-changed with no touch behind it (a value set) is V2.1's. */
-static int np_bar_touch(void *ctx, void *event) {
+static int np_bar_touch(void *ctx, event_t *event) {
     static unsigned char busy; /* the preview sets the slider's value, which may send value-changed */
     int sec = widget_get_prop_int(st.np_slider, "value", 0);
     (void)event;

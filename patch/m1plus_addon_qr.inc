@@ -10,7 +10,8 @@
                          "Scan with your phone's camera");
     widget_set_text_utf8(qr_label(qp.col, 0, 36, 140, 18, STYLE_SCRLABEL_WHITE20L, 14, SPOT_GREY), "or open");
     qp.addr = qr_label(qp.col, 0, 54, UI_W - 32, 22, STYLE_SCRLABEL_WHITE20L, 16, 0xffffffffu);
-    widget_set_text_utf8(qr_label(qp.col, 0, 88, 140, 18, STYLE_SCRLABEL_WHITE20L, 14, SPOT_GREY), "PIN");
+    qp.pinl = qr_label(qp.col, 0, 88, 140, 18, STYLE_SCRLABEL_WHITE20L, 14, SPOT_GREY); /* hidden with no PIN, as the Q2's (9117c8dd) */
+    widget_set_text_utf8(qp.pinl, "PIN");
     qp.pin = qr_label(qp.col, 0, 106, 140, 28, STYLE_SCRLABEL_WHITE20L, 24, 0xffffffffu);
     qp.note = qr_label(qp.col, 0, 146, UI_W - 32, 20, STYLE_SCRLABEL_WHITE20L, 14, SPOT_GREY);
     qp.msg = widget_factory_create_widget(f, "view", page, 0, M1_BACK_W, UI_W, h - M1_BACK_W);

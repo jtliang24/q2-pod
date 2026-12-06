@@ -417,7 +417,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert manifest['changed_assets'][TAG_C] == dict(original_sha256=sha(tag_old), sha256=sha(tag_new))
     tag_segment = segments(tag_new)[-1][1]
     assert tag_segment[0] == 1 and tag_segment[2] == 0x30000 and tag_segment[4:7] == (48, 48, 5)
-    # Videos' player: an ELF with the stock binaries' ABI flags (nan2008, o32, mips32r2).
+    # q2video: an ELF with the stock binaries' ABI flags (nan2008, o32, mips32r2).
     helper = read('rootfs.squashfs', HELPER)
     assert sha(helper) == manifest['q2video_sha256'] and helper[:4] == b'\x7fELF'
     assert helper[36:40] == read('stock.squashfs', HELPER_LIKE)[36:40]
@@ -1616,7 +1616,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x6123a0, 4) == (0x8c620088, 0x44820000, 0x8e02000c, 0x44820800)
     assert words(0x6125c8, 1) == (0xae020084,) and words(0x612970, 1) == (0x2842000a,)
     assert words(0x6128f0, 3) == (0x8e030084, 0x8e220018, 0x00431023) and words(0x612914, 1) == (0xae020088,)
-    # The payload readies the headphone DAC (books.c dac_take) through set_outputchannel, whose third
+    # The payload readies the headphone DAC (radio.c dac_take) through set_outputchannel, whose third
     # argument V1.32's lacks: on the output path it calls mclSetDacPwr(a2 ? 100 : 1) (0x4d6fd4), and
     # only 1 powers the DAC on in full, its FPGA loaded (0x4d1a 1, toolsDownFpgafirmware, 0x4d1a 2).
     # start_player passes 0 (0x4e4688).
@@ -1730,7 +1730,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # rootfs: the same files as V2.1 but for the ones build.py replaces, adds and removes.
     xx = 'release/assets/default/raw/images/xx/'
     added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks', 'photos',
-                                                                    'books', 'videos', 'longsongs', 'era')} | {
+                                                                    'longsongs', 'era')} | {
              xx+f'stream_{n}.png' for n in ('spotify', 'radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT} | ({REMOTE} if manifest['dev'] else set())
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
@@ -1821,7 +1821,7 @@ def validate_assets(directory):
         want = struct.pack('<III', 0x8f99a914, 0x0320f809, 0x8fa40000 | slot)
         assert demo[off:off+12] == want
     # Every hook and leaf jumps to its payload function (build.py pins the leaves' words): the
-    # leaves are window_manager_paint (Videos), style_get_gradient and main_loop_queue_event.
+    # leaves are window_manager_paint (card games), style_get_gradient and main_loop_queue_event.
     for address, name in [*(h[:2] for h in HOOKS.values()), WM_PAINT_LEAF[1:3], GRADIENT_LEAF[1:3], QUEUE_LEAF[1:3]]:
         off = fileoff(stock, address)
         assert demo[off:off+8] == j(symbols(directory/'patch.elf')[name]).to_bytes(4, 'little') + bytes(4)

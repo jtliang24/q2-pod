@@ -11,8 +11,7 @@
     if (touch_closes(e) || chevron_input(e)) return 0;
     bar_play_input(e);
     lp_input(e);
-    if (e && video_on()) video_touch(e);
-    if (!video_on()) {
+    {
         /* a finger the window manager gets (stale_heal), noted as navigation.c's ringnav_input does past here */
         if (type >= EVT_POINTER_FIRST && type <= EVT_POINTER_ABORT) {
             st.touch_at = st.last_input;

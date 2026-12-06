@@ -342,13 +342,12 @@ const char *ipod_home_shortcut(void) {
     _Static_assert(SHORTCUT_NONE + 1 == SETTING_N_SHORTCUT, "None is the last");
     return names[shortcut_target()];
 }
-/* Podcasts, Audiobooks and Videos (docs/internals.md#podcasts-and-audiobooks): the card's top-level
- * folders of these names, case aside, browsed in folder_page from there; Photos opens photos.c,
- * Books books.c. */
-const char *const MEDIA[] = { "Podcasts", "Audiobooks", "Photos", "Books", "Videos" };
-extern int rockbox_open(void *, void *);
-int rated_albums(void *, void *);
-int home_shortcut_open(void *ctx, void *event) {
+/* Podcasts and Audiobooks (docs/internals.md#podcasts-and-audiobooks): the card's top-level
+ * folders of these names, case aside, browsed in folder_page from there; Photos opens photos.c. */
+const char *const MEDIA[] = { "Podcasts", "Audiobooks", "Photos" };
+extern int rockbox_open(void *, event_t *);
+int rated_albums(void *, event_t *);
+int home_shortcut_open(void *ctx, event_t *event) {
     int s = shortcut_target();
     if (!s) return rockbox_open(ctx, event);
     if (s == SHORTCUT_GROOVEBOX) {            /* the card game by id, as its Games row starts it */

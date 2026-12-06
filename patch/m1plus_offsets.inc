@@ -897,7 +897,6 @@ static inline int arc_out(int r, int y) {
 #define PEQ_PLOT_BOTTOM 98
 
 #define VIS_H (NP_DOTS_Y - NP_SLIDE_Y) /* the visualizer's page: the slide's height */
-#define BOOK_ROWS 16
 #define PH_GREY 0xff333333 /* color_t #333333 */
 #define PHOTOS_MAX 500 /* ponytail: ringnav navigates at most MAX_ENTRIES (512) rows; page beyond */
 /* iPod visualizer (patch/visualizer.c, docs/ipod.md#visualizer), Now Playing's fourth page. The
@@ -922,9 +921,6 @@ static inline int arc_out(int r, int y) {
 
 /* The CUE parser's in-place charset converter, native to this firmware. */
 #define CUE_CONVERT_ADDR 0x5e39b0
-
-/* Folder videos stay off until folder_click is ported; no V2.1 return address matches zero. */
-#define LOAD_DIRECTORY_RET M1_UNPORTED
 
 /* iPod UI (docs/m1plus-ipod-ui.md, Phase 1): the shared C is the iPod path alone, so the iPod code inside
  * routines the M1 already hooks (ringnav, ringnav_playing, the paint hooks, lyric_poll) is live. A name

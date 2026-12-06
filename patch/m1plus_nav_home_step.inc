@@ -1,6 +1,6 @@
 /* M1 Plus: the validated knob step, until the Q2 wheel follower is ported. */
 #if M1PLUS
-int carousel_glide(void *w, int goal, unsigned ms, int easing) {
+int carousel_glide(widget_t *w, int goal, unsigned ms, int easing) {
     void *a = P(w, SLIDE_ANIMATOR);
     /* coverflow.c's follow is the Q2's Cover Flow touch, not built here: Classic's, the one theme
      * that asks for it, isn't the M1's */

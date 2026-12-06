@@ -1,7 +1,7 @@
 /* Spotify (docs/internals.md#spotify): librespot, built from the q2-librespot fork, runs from the
  * card's SPOT_DIR as a Spotify Connect receiver beside the stock player. It writes its state, the
  * track and position to SPOT_STATE (and the cover to SPOT_COVER), takes commands on SPOT_SOCK and
- * answers the browser on SPOT_BROWSE; this file is the other end. Like Videos' q2video, while it
+ * answers the browser on SPOT_BROWSE; this file is the other end. Like Internet Radio, while it
  * plays it holds the standby timers and the DAC, which it sets up as stock's AirPlay receiver does,
  * and it hands the DAC over with local music both ways. Streaming's Spotify row opens the browser,
  * whose Now Playing is the page for it. */
@@ -150,8 +150,8 @@ static struct {
     np_view_t view;    /* the page's labels, as np_write writes them */
     int level;         /* the browser's level np_browse opens */
 #endif
-    void *page, *info, *msg, *art, *bar, *glyph, *title, *artist, *album, *elapsed, *remain, *note,
-        *sub;
+    widget_t *page, *info, *msg, *art, *bar, *glyph, *title, *artist, *album, *elapsed, *remain,
+        *note, *sub;
     unsigned timer, leave, scrub_at, shown, playing, press, press_at,
         bar_drawn;             /* bar_drawn: its state + 1 */
     int scrub, scrub_ms, ipod; /* ipod: Classic's layout (stream_ipod) */
@@ -215,7 +215,7 @@ static unsigned spot_position(void) {
 
 /* librespot starts playing: what stock's AirPlay page (airplay_page_init, on_airplayset_onclick)
  * does for its receiver. Local music stops (hciplayer holds the PCM even paused), then dac_take
- * (books.c). Bluetooth and USB outputs are left alone: librespot's sink plays on them itself
+ * (radio.c). Bluetooth and USB outputs are left alone: librespot's sink plays on them itself
  * (spot_output). */
 static void spot_take(void) {
     headset_manual();
@@ -229,8 +229,8 @@ static void spot_take(void) {
  * is gone for the headphone DAC (aplay on plughw:0,0), except with Mono Audio on: q2video mixes it,
  * so the DAC is plughw:0,0 with an h volume (the DAC applies it). Written aside and renamed, when
  * it changes; a running q2video gets v and the volume, as radio's does. ponytail: a new device, or
- * Mono Audio's switch on the DAC, waits for the sink's next start (pause and play), as Videos and
- * Internet Radio keep theirs till they end. */
+ * Mono Audio's switch on the DAC, waits for the sink's next start (pause and play), as Internet
+ * Radio keeps its own till it ends. */
 static void spot_output(void) {
     char vol[5], out[sizeof sp.out] = "", v[2] = { 'v', (char)headset_gain() };
     const char *dev = output_device(vol);
@@ -288,7 +288,7 @@ static void scrub_commit(void) {
 #endif
 
 static void spot_refresh(void);
-static void *browsing(void);
+static widget_t *browsing(void);
 static void spot_restarting(void);
 
 #if M1PLUS
@@ -497,7 +497,7 @@ static int spot_single(const void *info) {
  * a second one starts a scrub, else it turns the screen off. While scrubbing one press seeks it at
  * once, the wheel moves it SPOT_STEP_MS a tick, and SCRUB_MS without a tick seeks there
  * (spot_poll). Otherwise the wheel stays stock's volume. */
-int spot_key(void *top, unsigned key) {
+int spot_key(widget_t *top, unsigned key) {
     if (!ui.page || top != ui.page || sp.loading || sp.auth < 0 || !sp.track[0] || !sp.duration)
         return 0;
     if (key == KEY_CENTER) {
@@ -573,7 +573,7 @@ static void spot_refresh(void) {
         return;
     }
 #if !M1PLUS /* np_write, below */
-    void *fields[] = { ui.title, ui.artist, ui.album };
+    widget_t *fields[] = { ui.title, ui.artist, ui.album };
     const char *values[] = { sp.title, sp.artist, sp.album };
     for (unsigned i = 0; i < 3; ++i)
         if (text_differs(fields[i], values[i])) {
@@ -643,7 +643,7 @@ static int tick(const void *unused) {
 
 /* ringnav_paint, every widget after stock painted it: the bar, as Now Playing's capsule (the
  * accent's light tone), and the play state in the top row. */
-void spot_paint(void *w, void *canvas) {
+void spot_paint(widget_t *w, canvas_t *canvas) {
     if (!ui.page || !w || !P(canvas, CANVAS_LCD) || (w != ui.bar && (M1PLUS || w != ui.glyph)))
         return;
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
@@ -688,7 +688,7 @@ static int leave(const void *unused) {
 }
 
 /* Return: a scrub seeks first, as on Now Playing; then back to the browser. */
-static int keyup(void *ctx, void *event) {
+static int keyup(void *ctx, event_t *event) {
     if (I(event, EVENT_KEY) != KEY_RETURN) return 0;
     if (SCRUBBING())
         scrub_commit();
@@ -697,7 +697,7 @@ static int keyup(void *ctx, void *event) {
     return 11; /* RET_STOP */
 }
 
-static int closed(void *ctx, void *event) {
+static int closed(void *ctx, event_t *event) {
     stop_timer(&ui.timer);
     stop_timer(&ui.leave);
     stop_timer(&ui.press);
@@ -711,8 +711,9 @@ static int closed(void *ctx, void *event) {
     return 0;
 }
 
-void *label(void *parent, int x, int y, int w, int h, const char *style, int px, unsigned color) {
-    void *l = text(parent, x, y, w, h);
+widget_t *label(widget_t *parent, int x, int y, int w, int h, const char *style, int px,
+                unsigned color) {
+    widget_t *l = text(parent, x, y, w, h);
     widget_use_style(l, style);
     widget_set_prop_int(l, "style:normal:font_size", px);
     widget_set_prop_int(l, "style:normal:text_color", (int)color);
@@ -721,7 +722,7 @@ void *label(void *parent, int x, int y, int w, int h, const char *style, int px,
 
 #if M1PLUS
 /* The page's own back (ipod-ui 4.6): a Return's, a scrub seeking first. */
-static int np_back(void *ctx, void *event) {
+static int np_back(void *ctx, event_t *event) {
     if (SCRUBBING())
         scrub_commit();
     else
@@ -731,7 +732,7 @@ static int np_back(void *ctx, void *event) {
 /* The transport row's Previous, Play and Next, as the keys' commands (spot_media). They are the
  * session's even with local playing, which stops first: the next poll would otherwise hand the keys
  * straight back to it (sp.local). */
-static int np_transport(void *ctx, void *event) {
+static int np_transport(void *ctx, event_t *event) {
     if (spot_claim()) spot_take();
     spot_media((unsigned)(long)ctx);
     return 0;
@@ -739,7 +740,7 @@ static int np_transport(void *ctx, void *event) {
 /* The bar's touch: a slider nothing draws (opacity 0), which grabs the drag itself, its value a
  * thousandth of the track: a drag previews as a scrub does, and its release seeks. */
 #define SEEK_MAX 1000
-static int np_seek(void *ctx, void *event) {
+static int np_seek(void *ctx, event_t *event) {
     int at = widget_get_prop_int(ui.seek, "value", 0);
     if (!sp.duration) return 0;
     np_scrub_drag(&spot_ops, (int)(((sp.duration >> 4) * (unsigned)at / SEEK_MAX) << 4) / 1000,
@@ -761,7 +762,7 @@ static void *np_button(void *parent, int x, int y, int w, int h, const char *sty
     return b;
 }
 static void np_level(int menu); /* the browser's */
-static int np_queue(void *ctx, void *event) {
+static int np_queue(void *ctx, event_t *event) {
     np_level((int)(long)ctx);
     return 0;
 }
@@ -799,11 +800,12 @@ static void np_controls(void) {
 /* The Now Playing page: the browser's row, a track it started, or without librespot on the card. */
 static void spot_np(void) {
     if (ui.page || !(ui.page = page_open("spotify_page", closed, keyup))) return;
-    void *f = widget_factory(), *page = ui.page;
+    widget_factory_t *f = widget_factory();
+    widget_t *page = ui.page;
     int h = widget_get_prop_int(page, "h", client_h());
     ui.info = widget_factory_create_widget(f, "view", page, 0, 0, UI_W, h);
     ui.msg = widget_factory_create_widget(f, "view", page, 0, 0, UI_W, h);
-    void *name = label(ui.info, SPOT_TAG_X, 12, 200, 16, STYLE_SCRLABEL_WHITE20L, 16, SPOT_GREY);
+    widget_t *name = label(ui.info, SPOT_TAG_X, 12, 200, 16, STYLE_SCRLABEL_WHITE20L, 16, SPOT_GREY);
     widget_set_text_utf8(name, SPOT_T_LABEL);
 #if !M1PLUS /* the M1 transport row shows it */
     ui.glyph = widget_factory_create_widget(f, "view", ui.info, 337, 13, 14, 14); /* NP's top row */
@@ -817,7 +819,7 @@ static void spot_np(void) {
                       NP_META_PX, 0xff000000u | NP_ARTIST_RGB);
     ui.album = label(ui.info, SPOT_TEXT_X, SPOT_ALBUM_Y, SPOT_TEXT_W, 22, STYLE_SCRLABEL_WHITE20L,
                      NP_META_PX, 0xff000000u | NP_ALBUM_RGB);
-    void *fields[] = { ui.title, ui.artist, ui.album };
+    widget_t *fields[] = { ui.title, ui.artist, ui.album };
     for (unsigned i = 0; i < 3; ++i) {
         hscroll_label_set_only_focus(fields[i], 0);
         hscroll_label_set_ellipses(fields[i], 0);
@@ -829,7 +831,7 @@ static void spot_np(void) {
     ui.remain = label(ui.info, UI_W - SPOT_TIME_X - 80, SPOT_TIMES_Y, 80, 16,
                       STYLE_SCRLABEL_WHITE20R, 14, SPOT_GREY);
     /* Classic: the local page's places, its title bar naming the page and showing the play state */
-    void *rows[4] = { ui.title, ui.artist, ui.album, 0 };
+    widget_t *rows[4] = { ui.title, ui.artist, ui.album, 0 };
     ui.ipod = stream_ipod(ui.art, rows, ui.elapsed, ui.remain, ui.bar, 0);
     if (ui.ipod) widget_set_visible(name, 0, 0), widget_set_visible(ui.glyph, 0, 0);
     ui.note = label(ui.msg, CF_EDGE, 100, UI_W - 2 * CF_EDGE, 30, STYLE_SCRLABEL_WHITE20C, 20,
@@ -893,7 +895,7 @@ static struct {
 
 /* The page, while open. act: what the request in flight is for (A_*). */
 static struct {
-    void *page, *view, *edit;
+    widget_t *page, *view, *edit;
     unsigned timer, go, leave, poll_at,
         until; /* until: no socket before it is librespot starting */
     int depth, act, next, arg, playing, rows[11], caps_checked, downloads, can_download;
@@ -902,7 +904,7 @@ static struct {
     level_t *lv; /* SPOT_DEPTH of them, calloc'd */
 } br __attribute__((section(".scratch")));
 
-static void *browsing(void) { return br.page; }
+static widget_t *browsing(void) { return br.page; }
 /* librespot killed: no socket for a while is it starting again, as after a sign-out. */
 static void spot_restarting(void) { br.until = time_now_ms() + SPOT_SIGNOUT_MS; }
 
@@ -1016,7 +1018,7 @@ static void fetch(level_t *l) {
     request(l->op, tail, A_FETCH);
 }
 
-static int clicked(void *ctx, void *event);
+static int clicked(void *ctx, event_t *event);
 
 /* A list's row after its items: More…, or Sign out. */
 #if M1PLUS
@@ -1027,7 +1029,7 @@ static int more(const level_t *l) {
 static int more(const level_t *l) { return l->f[3][0] || !strcmp(l->op, "account"); }
 #endif
 
-static void *row(int i, const char *caption, const char *detail) {
+static widget_t *row(int i, const char *caption, const char *detail) {
     return page_row_detail(br.view, i, caption, detail, clicked);
 }
 
@@ -1038,7 +1040,7 @@ static int opens(const char *kind) {
 }
 
 /* A row that opens a list, with its chevron. */
-static void *into(int i, const char *caption, const char *detail) {
+static widget_t *into(int i, const char *caption, const char *detail) {
     return page_row_detail_into(br.view, i, caption, detail, clicked);
 }
 
@@ -1322,14 +1324,14 @@ static void later(int next, int arg) {
     if (br.page) rearm(&br.go, go, 0); /* not once closed: the box's blur can come after */
 }
 
-static int clicked(void *ctx, void *event) {
+static int clicked(void *ctx, event_t *event) {
     later(G_ROW, (int)(long)ctx);
     return 0;
 }
 
 /* The search box's OK, or its keyboard closed with text: its categories, Return going back to the
  * menu. An empty OK closes the keyboard with no other event, so it is taken here too. */
-static int searched(void *ctx, void *event) {
+static int searched(void *ctx, event_t *event) {
 #if M1PLUS
     /* show() invalidates the editor before destruction, which can emit these events again.
      * An accepted OK also owns its pending timer across the keyboard's close callbacks. */
@@ -1341,7 +1343,7 @@ static int searched(void *ctx, void *event) {
 }
 
 /* The box left without a search: the menu as it was. */
-static int search_left(void *ctx, void *event) {
+static int search_left(void *ctx, event_t *event) {
 #if M1PLUS
     if (!br.edit || ctx != br.edit) return 0;
 #endif
@@ -1545,9 +1547,9 @@ static int br_leave(const void *unused) {
 }
 
 /* Return: the search box shut, else a level back, the base back to Streaming. */
-static int br_keyup(void *ctx, void *event) { return return_key(event, &br.leave, br_leave); }
+static int br_keyup(void *ctx, event_t *event) { return return_key(event, &br.leave, br_leave); }
 
-static int br_closed(void *ctx, void *event) {
+static int br_closed(void *ctx, event_t *event) {
     fetch_cancel();
     stop_timer(&br.timer);
     stop_timer(&br.go);
@@ -1562,7 +1564,7 @@ static int br_closed(void *ctx, void *event) {
  * browser; without librespot on the card, Now Playing says so. While Smart Wi-Fi brings the radio
  * back, librespot starts once the link is up (smart_hold), as it never retries a Connect login or
  * mDNS that failed at its start. */
-int spot_open(void *ctx, void *event) {
+int spot_open(void *ctx, event_t *event) {
 #if M1PLUS
     /* Streaming's Spotify row passes 0, its Soloify row 1; one backend runs at a time, so the other
      * is stopped first (spot_launch would otherwise find sp.launched and start nothing). */
@@ -1618,7 +1620,7 @@ void spot_now_playing(void) { spot_np(); }
 
 /* ringnav_keylong: Play/Pause held on a track row adds it to Spotify's queue, on a playlist row
  * downloads it, the reply toasted; 1 when it was one. */
-int spot_hold(void *w) {
+int spot_hold(widget_t *w) {
     level_t *l = br.page && w == br.page ? top() : 0;
     int i = l && l->kind == L_LIST && l->state == S_READY && br.view
                 ? widget_get_prop_int(br.view, "_ringnav_index", -1)
@@ -1639,7 +1641,7 @@ int spot_hold(void *w) {
 int spot_running(void) { return sp.launched; }
 
 /* iPod's Now Playing corners (navigation.c paint_cover) round the art too. */
-void *spot_art(void) { return ui.art; }
+widget_t *spot_art(void) { return ui.art; }
 #if M1PLUS
 void *spot_album(void) { return ui.album; }
 void spot_theme(void) {

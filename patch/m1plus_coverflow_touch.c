@@ -10,10 +10,10 @@ static int touched(void) { return slide_held(cf.slide); }
 /* The Q2's are in coverflow.c's touch block, which the M1 leaves out; 1.8.4's coverflow_tail and coverflow_position.c
  * call them. A cover's step in SLIDE_OFFSET is slide_stride's, as carousel_glide's: V2.1's covers' slide_menu
  * height, where the Q2's is its item's width and spacer. */
-int stride_of(void *s) { return slide_stride(s); }
+int stride_of(widget_t *s) { return slide_stride(s); }
 int covers_live(void) { return cf.slide && cf.screen == COVERS && !cf.timer; }
 
-static int covers_touched(void *ctx, void *e) {
+static int covers_touched(void *ctx, event_t *e) {
     (void)ctx;
     if (cf.screen != COVERS || !cf.slide || cf.timer) return 0;
     int xy[2] = { I(e, EVENT_X), I(e, EVENT_Y) }, depth = fx.frame != 0;
