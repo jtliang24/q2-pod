@@ -6715,6 +6715,75 @@ user published it on Dec 2 (23:49Z). The tag `1.8.9-m1.1` is 09658a95, and `main
 Next: the large-items round (batch 5: the USB charging guard, the settings restack with Battery History's place, the
 FLAC measurement; Cover Flow's flick; English for V2.1's Chinese UI), then release B to 1.9.7 (`.plan/sync-1-9-7.md`).
 
+## 114. Merge step: sync to 1.9.0 (Dec 5)
+
+`sync/1.9.0` from `staging` at `f231e4e7` (§113; backup `refs/backup/pre-sync-1.9.0`), the first step of release B's sync to
+1.9.7: upstream 1.9.0 over 1.8.9. Its changes that reach the M1's code:
+- Stock's objects are typed (`da6a22c6`, `4c1e3406`, `d96d68d8`): most of the merge is retyping.
+- Books and Videos leave the firmware for card apps (`535b6d10`, `db445835`): `books.c` and the video player are deleted.
+- `systemset_netservice_page_init` is hooked (`0d7f06c8`, `netservice.c`): a card app whose q2app says `row=network` gets a row
+  in Network.
+- New `ADDON_CAPS` words: `gameview` (`2778f906`), `eq` (`2580f3e0`), `screen` (`9bcadeee`), `volume` (`215dc9cb`), `wifi`
+  (`466dc2fe`), `network` (`0d7f06c8`), `bar` (`eeec3236`) and `switch` (`9117c8dd`), with `addon_eq.c`, `addon_wifi.c` and
+  `addon_bar.c`.
+- An app's slot is taken when it opens (`addon_open`).
+- The Coverflow position scrub (`51276be2`, `5c476fb6`), the visualizer's Pulsar and Contour, and Play/Pause held on a list row
+  playing shuffled (`1bc33a30`).
+
+**The merge** `e29f4b38` (`Merge tag '1.9.0'`) had 32 conflicted files and 150 hunks, mostly upstream typing stock's objects. Every
+resolution is in the merge message.
+
+**Commits** on `sync/1.9.0`:
+- `cbb9ef57`: the M1's handlers and stand-ins take 1.9.0's stock types.
+- `f4beecf9`: the payload sources follow 1.9.0's: `books.c` out; `addon_eq.c`, `addon_wifi.c`, `netservice.c` and `addon_bar.c` in.
+- `aef72c36`: the M1's rootfs keeps upstream's 512 KiB free-space floor (`ROOTFS_FREE_MIN`).
+- `4d34d5fd`: the `systemset_netservice_page_init` hook is NOT PORTED (`row=network`, `0d7f06c8`); the M1's trampoline is its stub.
+- `f751500b`: the M1's Streaming rows hold their app's slot, as 1.9.0's `addon_open` takes one.
+- `18517cec`: the M1's QR page hides its PIN caption when there is no PIN.
+- `ce4f3e15`: the M1's `ADDON_CAPS` offers none of 1.9.0's words (an app asks for a word before it uses its feature).
+- `2be2326f`, `78c08c08`, `0087c408`: the suites merged: `build.py`, `patch.py` and the App Store's list (Soloify is now row 14).
+- `38529771`: the Library drops Books and Videos, following upstream as release B had planned. `m1plus_books_video.c`,
+  `m1plus_video_overlay.c` and `m1plus_video_sound.inc` are deleted.
+- `a5bec8cd`: `LOAD_DIRECTORY_RET` and `BOOK_ROWS`, left unused, go.
+- `b47fbd8a`: `boot.py`'s `--media` walk opens no Books (`LIB_ROWS` 18 to 17, `KNOB_UP` x9 to x8).
+- `8727f233`: `boot.py`'s knob step waits 8 s, not 3. V2.1's volume dialog closes 3 s after the last turn, and the first gates run
+  caught its band still over Playback settings under load; the same build passed unchanged when `boot.py` ran alone.
+
+**Checks.**
+- `q2only.py`: 112 lines, mostly retyping. Followed: the addon slot and the QR PIN caption. Ruled out: the `ADDON_CAPS` words and
+  the Coverflow scrub.
+- `offsets.inc` is unchanged, there are no new hex literals, and no Q2 images or sizes the M1 runs.
+- Stand-ins: `ringnav_stream` is followed; `ringnav_localmusic` was Books and Videos, which are gone.
+- `unifdef` of the Q2 side is clean.
+- `SUITES` is unchanged: 1.9.0's new suites are under `test/fw/`.
+- `.scratch` ends at `0xbfb310`: 52,464 B under `0xc08000` (66,912 B at 1.8.9).
+
+**Not ported** (rows in `m1plus-unported.md`): the Network card-app rows (`systemset_netservice_page_init`); the card-app words
+`gameview`, `eq`, `screen`, `volume`, `wifi`, `network`, `bar` and `switch`; the Coverflow position scrub; the Books and Videos card
+apps, left for release B's card-app ports. The Videos in Folder view row is closed: the M1's Library has no Videos row any more.
+
+**Gates:** all 19 pass (q2compare build audit patch boot menu media np solo bar playback m4b id3 faults seam natural wait ao
+resample headset ldac bluealsa ports unit fw) on the build `work/sync/1.9.0`. In the first run q2compare, build, audit and patch
+passed and boot failed on the flake above; after `8727f233`, boot through fw passed with `--from boot`. Logs:
+`work/sync/1.9.0-gates.log` and `work/sync/1.9.0-gates2.log`.
+
+**fndiff** against V09Em (`work/fix/1.8.9-pass`; the device runs the release V1891, the same source but for docs):
+`work/sync/1.9.0-fndiff.txt`, 316 changed, 36 added, 63 removed of 2,133 payload functions. The removals are mostly `books.c`
+(54); the new ones are `addon_bar`, `addon_eq`, `addon_wifi`, the addon slot and bar icon functions and `coverflow_position`'s
+additions.
+
+**For the device pass** (the user's, later):
+- The Streaming rows after an App Store install and a remove.
+- The QR page's PIN caption.
+- The status bar with the battery and the play state.
+- The visualizer's Pulsar and Contour.
+- Play/Pause held on a list row plays shuffled (`1bc33a30`).
+- The App Store's Apps tab now lists Books, Videos and Groovebox (untested on the M1).
+- The Wi-Fi transfer takes the new video types.
+- The Library without Books or Videos, and a card's Books folder adds no row.
+
+**Next:** land on `staging`, then step 1.9.1 (structural: `link.ld`, so a flash).
+
 ## How to check a build now
 
 ```sh

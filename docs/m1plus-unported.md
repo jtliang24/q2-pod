@@ -24,7 +24,7 @@ to its [progress](m1plus-progress.md) section.
 | [Network Update](#network-update) | 1.3.8 | `systemset_fwupdate_page_init`, `netupdate.c`, `fwupdate_tf`; 1.8.4: the update notice on Home (`3b02d942`), SHA-256 checks (`tk_sha256_*`, `M1PLUS_UNRESOLVED`) and resumable downloads (`32160de0`, `ef30467a`, `a8f70d9f`) | Planned; the M1 sets `Q2POD_TAG` "" (only `netupdate.c` reads it), so the notice stays off |
 | [Battery: Tidal's stream thread parked](#battery-fixes) | 1.4.5 | `STREAM_POLL_CALLS` and `get_tidal_trackurl` (1.5.0; 1.4.5's `STREAM_POLLS`) | Native; live validation pending |
 | [FLAC fast paths](#flac-fast-paths) | 1.5.0 | `tools/flac.py`, `patch/flac_*.c` (`tools/peq.py`, `--flac-experiments`) | Planned (measure V2.1's decoder first); the large-items round |
-| [Videos in Folder view](#videos-in-folder-view) | 1.5.0 | `folder_click`, `books_video`, `LOAD_DIRECTORY_RET` (1.5.5) | Planned; release B: 1.9.0 makes Videos an App Store app and deletes `books.c`, and release B takes the M1's Videos row out with it |
+| [Videos in Folder view](#videos-in-folder-view) | 1.5.0 | `folder_click`, `books_video`, `LOAD_DIRECTORY_RET` (1.5.5) | Closed (§114): 1.9.0 deletes `books.c` and the video player, and the M1's Library no longer has a Videos row (`38529771`); `LOAD_DIRECTORY_RET` went with it (`a5bec8cd`) |
 | [A reboot keeping the place](#a-reboot-keeping-the-place) | 1.5.0 | `device_reboot`, `dialog_checkfw_dialog_init` (V2.1's `dialog_cardupdate_dialog_init`) | Ported; device check pending (progress 90) |
 | [A card app's own Streaming icon](#a-card-apps-own-icon) | 1.5.0 | `addon_icon` (#88) | Ported; device check pending (§111) |
 | [Coverflow flick gestures](#coverflow-flick-gestures) | 1.5.7 | `touch`, `carousel_glide`, `CF_DRAG_*` and `CF_*` gesture tunables | Planned; the large-items round (the user's choice, Dec 1: port it; Nov 14's was unplanned until feedback asks) |
@@ -73,6 +73,10 @@ to its [progress](m1plus-progress.md) section.
 | Hide Games, and the Library's Games row | 1.8.9 | `HIDEGAMES`, `games.c`'s Library row | NOT PORTED, and stays so: Games are Q2 only on the M1 ([Games](#games)), so there is no row to hide; release B's Arcade reworks it |
 | Card-app words `fieldtext`, `wake`, `audio2` and `dim` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | NOT PORTED; release B, with the caps: each goes with a word the M1's `ADDON_CAPS` doesn't offer (`field`, `urls`, a game's `audio`) |
 | The Require Output (Beta) label | 1.8.9 | `LABELS`' Require Output (Beta) | NOT PORTED, and stays so: V2.1 has no Headphones Required row (`check_forbid_play_no_headset`), so there is nothing to relabel |
+| `systemset_netservice_page_init`'s hook, the network card-app rows | 1.9.0 | `systemset_netservice_page_init` (`0d7f06c8`), `row=network` | NOT PORTED; a card app whose q2app says `row=network` (a VPN's) gets a row after stock's in System settings, Network on the Q2; the M1's trampoline is its unported stub (`4d34d5fd`) |
+| Card-app words `gameview`, `eq`, `screen`, `volume`, `wifi`, `network`, `bar` and `switch` | 1.9.0 | `addon.c`'s `ADDON_CAPS`: `gameview` (`2778f906`), `eq` (`2580f3e0`), `screen` (`9bcadeee`), `volume` (`215dc9cb`), `wifi` (`466dc2fe`), `network` (`0d7f06c8`), `bar` (`eeec3236`), `switch` (`9117c8dd`); `addon_eq.c`, `addon_wifi.c`, `addon_bar.c` | NOT PORTED; release B, with the caps: the M1's `ADDON_CAPS` offers none of 1.9.0's words (`ce4f3e15`) |
+| Coverflow position scrub | 1.9.0 | `coverflow_position` (`51276be2`, `5c476fb6`) | NOT PORTED; ruled out as Q2 only in the merge step: `coverflow_lost_touch`'s `coverflow_position_lift` sits in the `#if !M1PLUS` (see [Coverflow flick gestures](#coverflow-flick-gestures)) |
+| Books and Videos card apps | 1.9.0 | App Store rows `535b6d10`, `db445835` (the firmware's `books.c` and video player are deleted) | NOT PORTED; release B's card-app ports. The App Store's Apps tab lists them, untested on the M1; the M1's Library has no Books or Videos row (`38529771`) |
 
 Ported in the 1.8.9 round and passed on the device ([progress section 112](m1plus-progress.md#112-device-pass-v09dm-and-its-fixes-dec-2)):
 the extra time zones, SyncLink's keys past the Buttons lock, Play/Pause's hold at 700 ms, Simple EQ's Presets button, Enlarged
@@ -218,11 +222,10 @@ decoder on the device, and port only if the gain is like the Q2's (the user's ch
 ### Videos in Folder view
 
 1.5.0's Library Videos row opens Folder view, where `folder_click` (V1.32's `0x521bc4`) plays a video
-row in q2video. The M1's Videos row keeps 1.4.5's list (`videos_open`). V2.1's folder row click, bound in
-`folder_page_init`'s refresh (`0x5318ac`), is to be found, and whether V2.1's Folder lists video files.
-1.5.5's new Folder video listing stays disabled through `LOAD_DIRECTORY_RET = M1_UNPORTED`
-until that click handler is ported; shared queue filtering still excludes video records. Release B takes it up:
-1.9.0 makes Videos an App Store app and deletes `books.c`, and the M1's Videos row goes with it.
+row in q2video. 1.9.0 deletes `books.c` and the video player (`535b6d10`, `db445835`): Books and Videos are card apps now,
+and q2video plays only Internet Radio and Spotify's sink. The M1's Library follows (`38529771`): no Books row, no Videos row and
+its 1.4.5 list (`videos_open`), and no `LOAD_DIRECTORY_RET`, `video_touch` or video overlay and sound. A card's Books and Videos
+folders add no row. The two card apps are NOT PORTED (the table above); release B's card-app ports take them up.
 
 ### A reboot keeping the place
 
