@@ -4661,6 +4661,7 @@ static unsigned np_shown(void) {
     return np_track() ^ hash_bytes(hash_bytes(FNV_SEED, g_song_name, 512), g_song_artist, 256);
 }
 static void np_update_poll(void) {
+    if (M1PLUS) return; /* V2.1's update isn't pinned; the M1's page is m1plus_np_view.c */
     if (!st.np_win || !g_backlight_status || st.scrub || st.settle_timer ||
         window_manager_get_top_window(window_manager()) != st.np_win)
         return;

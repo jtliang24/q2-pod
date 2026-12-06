@@ -19,6 +19,7 @@ static struct {
  * release (Standby mid-hold) leaves it armed: that key's next press seeks to the old target, once.
  */
 int side_seek(unsigned key, int phase) {
+    if (M1PLUS) return 0; /* unported: V2.1's NP_KEY_LONG isn't pinned */
     if (key != KEY_BACK_BTN && key != KEY_FWD_BTN) return 0;
     if (phase == 3 && !ss.key && !g_backlight_status && mclGetPlayStatus() == 2 &&
         media_owner() == 1 && !media_focused() && !addon_game_audio() &&
