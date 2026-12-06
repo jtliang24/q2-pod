@@ -695,7 +695,39 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                       [r[2:] for r in confirm['prompt_rows']]):
         assert word_at(a) == int(w, 16), why
     raw_styles = 'release/assets/default/raw/styles/'
-    assert set(manifest['changed_assets']) == {TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS} | {'release/assets/default/raw/ui/' + p for p in m1plus_ipod.REWRITES} | {
+    # V2.1's pages in English (english_ui over M1_ENGLISH): every text of every shipped page but the T9 keyboards' has
+    # no Chinese left; a page with Chinese is its rewrite (or stock's) given in English, each English text with tr_text
+    # so a language pack reaches it: 34 pages change, among them ones only V2.1 has.
+    from build import CJK, english_ui
+    from m1plus import M1_ENGLISH, M1_ENGLISH_IN, T9_PAGES
+    from ipod import decode, walk
+    raw_ui = 'release/assets/default/raw/ui/'
+    pages = re.findall(r'/raw/ui/(.+\.bin)$', run('unsquashfs', '-l', directory/'stock.squashfs'), re.M)  # added pages are checked below
+    chinese = set()
+    for page in pages:
+        old, new = read('stock.squashfs', raw_ui + page), read('rootfs.squashfs', raw_ui + page)
+        old_texts = [n[2].get('text', '') for n in walk(decode(old))]
+        if page in T9_PAGES:
+            assert new == old and any(CJK.search(t) for t in old_texts), page
+            continue
+        texts = [n[2] for n in walk(decode(new))]
+        assert not any(CJK.search(t.get('text', '')) for t in texts), page
+        if not CJK.search(old.decode('utf-8', 'replace')):
+            continue
+        chinese.add(page)
+        edited = m1plus_ipod.patch_asset(page, old) if page in m1plus_ipod.UI_ASSETS else old
+        assert new == english_ui(page, edited, M1_ENGLISH, M1_ENGLISH_IN), page
+        assert all(t.get('tr_text') == t['text'] for e, t in zip(walk(decode(edited)), texts) if CJK.search(e[2].get('text', ''))), page
+        if new != old:
+            assert manifest['changed_assets'][raw_ui + page] == dict(original_sha256=sha(old), sha256=sha(new)), page
+    assert len(chinese) == 35 and {'usbmode_page.bin', 'dialog/dialog_daccharge.bin', 'dialog/preequalizer_dialog.bin',
+                                   'systemset/keylock_page.bin', 'search_page.bin'} <= chinese
+    changed_ui = {p for p in chinese if read('stock.squashfs', raw_ui + p) != read('rootfs.squashfs', raw_ui + p)}
+    assert chinese - changed_ui == {'search_page.bin'}  # its Chinese is the edit's tips, which stock sets (search_tips1)
+    keylock = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/keylock_page.bin')))}
+    assert [keylock[f'scrlabel{i}']['text'] for i in (1, 2, 3)] == ['Lock Volume Only', 'Lock Buttons Only', 'Lock Volume & Buttons']
+    assert set(manifest['changed_assets']) == {TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS} | {
+        raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui}} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
     # Wi-Fi transfer: the Q2's page with the M1's title, and q2cgi over all five stock CGIs, which V2.1 ships as V1.36's.
@@ -1773,7 +1805,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
                 SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
-                                                                      *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]}
+                                                                      *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]} | {
+        raw_ui + p for p in changed_ui}  # the pages english_ui gives in English
     logo = xx+'logo.jpg'
     with tempfile.TemporaryDirectory(prefix='m1-rootfs-') as tmp:
         trees = {}

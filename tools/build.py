@@ -975,8 +975,9 @@ ENGLISH_IN = {'testmode/test_key.bin': {'中': 'Centre'}, 'kb_default_t9.bin': {
               'dialog/search_dialog.bin': {'专辑': 'Albums', '风格': 'Genres'},
               'systemset/screensaver_about.bin': {}}
 
-def english_ui(rel, data):
-    """rel's widgets' Chinese text in English, and the T9 keyboard's Chinese page out of reach."""
+def english_ui(rel, data, english=ENGLISH, english_in=ENGLISH_IN):
+    """rel's widgets' Chinese text in English, and the T9 keyboard's Chinese page out of reach. english and
+    english_in are the shared and per-asset tables (the M1 Plus passes its own, tools/m1plus.py)."""
     from ipod import decode, encode, walk
     root = decode(data)
     check(encode(root) == data, f'{rel}: UI round trip differs')
@@ -993,7 +994,7 @@ def english_ui(rel, data):
         if rel == 'systemset/screensaver_about.bin':  # Polish, with a full-width comma
             props['text'] = text.replace('，', ', ')
         else:
-            props['text'] = ENGLISH_IN.get(rel, {}).get(text) or ENGLISH[text]
+            props['text'] = english_in.get(rel, {}).get(text) or english[text]
             if rel != 'kb_default_t9.bin':  # a language pack's line for it (language.c); the keyboard's keys stay
                 props['tr_text'] = props['text']
     check(not any(CJK.search(n[2].get('text', '')) for n in walk(root)), f'Chinese left in {rel}')

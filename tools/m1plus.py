@@ -13,7 +13,7 @@ from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BA
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD,
-                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE)
+                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN, english_ui)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
@@ -1782,6 +1782,37 @@ def patch_m4b_cover(raw):
     return bytes(image)
 
 
+# V2.1's UI pages in English as the Q2's are (build.py english_ui, with tr_text so a language pack reaches them): the
+# texts build.py's tables lack, each in V2.1's own en_US.bin words for the row where it has them (upstream's LABELS
+# rename where the key is the Q2's too), else plain English. The T9 keyboards keep theirs (T9_PAGES).
+M1_ENGLISH = {
+    **ENGLISH, '这是我的歌曲': 'Title', '添加到播放列表': 'Add to Playlist', '添加到我的最爱': 'Add To Favorites',
+    '自动关机': 'Shutdown', '下一曲键退出': 'Press Next to exit', 'USB DAC供电开关': 'USB DAC Charging',
+    '选择项': 'Options', '自定义1': 'Custom1', '自定义2': 'Custom2', '流行': 'Pop', '摇滚': 'Rock', '舞曲': 'Dance',
+    '蓝调': 'Blues', '金属': 'Metal', '人声': 'Vocal', '古典': 'Classical', '爵士': 'Jazz',
+    '扫码下载APP': 'Scan to get the app',
+    '*HIFI云曲库用户注册、激活曲库功能需在Eddict Player APP进行，请扫码下载。':
+        '*Sign up for HiFi Music and activate it in the Eddict Player app: scan to download it.',
+    '按字母排序': 'Alphabetical', '下载': 'Download', '已完成': 'Completed', '推荐': 'For You', '分类': 'Genres',
+    '艺术家': 'Artist', '电台': 'Radio', '我的': 'Mine', '音乐': 'Music', '会员套餐购买': 'Buy a Membership',
+    '请扫描二维码完成支付': 'Scan the QR code to pay', '微信支付': 'WeChat Pay',
+    '请勿重复扫码，支付成功后将自动跳转，请稍后...': 'Scan once: the page moves on when paid. Please wait...',
+    '用户名': 'User Name', '昵称': 'Nickname', '注销': 'Sign Out', '封面': 'Cover', '歌词': 'Lyrics',
+    '记忆音量': 'Vol. Memory', '关闭': 'Off', '曲目': 'Track', '顺序播放': 'List Play', '单曲循环': 'Repeat Track',
+    '随机播放': 'Shuffle', '循环播放': 'Repeat All', '音轨': 'Song', '仅锁定音量': 'Lock Volume Only',
+    '仅锁定按键': 'Lock Buttons Only', '锁定音量与按键': 'Lock Volume & Buttons',
+    '仅在熄屏状态下生效': 'Only effective when the screen is off', 'WiFi传歌': 'Wi-Fi File Transfer',
+    '深度待机': 'Auto-standby', '省电关机': 'Auto-shutdown',
+    '无播放或操作时,一分钟后进入深度待机，随时开启,无需关机':
+        'After a minute with no playback or input, it goes into standby: it wakes at once, no power-off needed.',
+    '开始扫描': 'Scan', '自动更新曲库': 'Automatic Update', '指定文件夹更新': 'Scan specified folders',
+    '请在浏览器中输入以下网址:': 'Enter the following URL into your internet browser:',
+    '请确定此设备与浏览器处于同一WiFi下，请保持在当前页面，关闭页面将中断传输':
+        'Make sure the player is on the same Wi-Fi network as your browser. Stay on this page: leaving it stops the transfer.',
+    'USB已连接': 'USB Connected'}
+M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'}}  # Screen Off: never (powerm_lighton)
+T9_PAGES = ('kb_default_t9.bin', 'kb_ascii_t9.bin')
+
 def takes(path):
     """Whether path is an audited M1 Plus input (build.py's build() hands it here). Anything else, a
     missing file too, goes on to build.py's own checks, as upstream's tests expect."""
@@ -2123,11 +2154,17 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         path = 'usr/share/web/cgi-bin/%s.cgi' % n
         changed_assets[path] = dict(original_sha256=sha(cat(path)), sha256=sha(q2cgi))
         p = swap_inode(p, path.encode(), out/'q2cgi')
-    # The iPod UI's pages (docs/m1plus-ipod-ui.md Phase 3): only a page a rewrite changed is swapped in.
-    for rel in m1plus_ipod.UI_ASSETS:
+    # The iPod UI's pages (docs/m1plus-ipod-ui.md Phase 3), then every page with Chinese text given in English
+    # (english_ui, after the rewrite, which takes stock's bytes): only a page an edit changed is swapped in.
+    chinese = {rel for rel in re.findall(r'/raw/ui/(.+\.bin)$', run('unsquashfs', '-l', sq), re.M) if rel not in T9_PAGES and
+               CJK.search(cat('release/assets/default/raw/ui/' + rel).decode('utf-8', 'replace'))}
+    check(chinese, 'No Chinese UI text found')
+    for rel in sorted(set(m1plus_ipod.UI_ASSETS) | chinese):
         path = 'release/assets/default/raw/ui/' + rel
         original = cat(path)
-        data = m1plus_ipod.patch_asset(rel, original)
+        data = m1plus_ipod.patch_asset(rel, original) if rel in m1plus_ipod.UI_ASSETS else original
+        if rel in chinese:
+            data = english_ui(rel, data, M1_ENGLISH, M1_ENGLISH_IN)
         if data == original:
             continue
         target = out/'ui'/rel; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
