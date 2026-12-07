@@ -18,6 +18,8 @@ static void audioset_rows(void *win, int sub) {
     if (!view) return;
     for (int i = (int)widget_count_children(view); i-- > 0;)
         if (library_row(widget_get_child(view, (unsigned)i)) != sub) widget_destroy(widget_get_child(view, (unsigned)i));
+    /* V2.1's switch rows' labels clear of their switch, as ours (Folder Album Cover's ran under it) */
+    for (unsigned i = 0, n = widget_count_children(view); i < n; ++i) stock_toggle_label(widget_get_child(view, i));
     if (sub) {
         /* By upstream's ids (library_order): 0 Folder skip, 1-4 ours as built, 5 Folder Album Cover, 6 Album View
          * (not on the M1: docs/m1plus-unported.md) */

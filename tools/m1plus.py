@@ -1848,6 +1848,9 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     'msg_importplaylist', 'scan_startscan'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
     ('sset_carmode', 'In-Vehicle mode', 'In-Vehicle Mode'),  # Power's row (LABELS' system_carmode)
+    # Controls' Double Tap row (m1plus_nav_display.c), either GPIO's name, short enough to read whole before its switch
+    ('sset_doublewake', 'Double Tap to Turn Screen On', 'Double Tap Wake'),
+    ('sset_tswake', 'Tap the Screen to Activate Screen', 'Tap to Wake'),
     # System's title and rows in upstream's words (LABELS' small_sysset, system_wifiset, system_netservice,
     # system_display and display_screenlock)
     ('sysset', 'System Setting', 'System'), ('sset_wifiset', 'Wireless Setting', 'Wireless'),

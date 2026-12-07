@@ -21906,6 +21906,12 @@ def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=
     if is_m1plus and hook=='audioset':
         for e,name in zip(entries,PSET_ICONS):
             icon=m.node('image'); m.nodes[icon]['image']=name; m.nodes[e]['children'].append(icon)
+        # Folder Album Cover's and Folder skip's label and switch as V2.1's builder lays them (test/m1plus/build.py):
+        # the label at 60,20, 220 and 190 wide, the switch 57x28 at 251,16
+        for e,w in zip(entries[14:],(220,190)):
+            for kind,geo in (('hscroll_label',(60,20,w,21)),('image',(251,16,57,28))):
+                c=m.node(kind); m.nodes[e]['children'].append(c); m.word(c+O['W_PARENT'],e)
+                for k,v in zip(('W_X','W_Y','W_W','W_H'),geo): m.word(c+O[k],v)
     view=m.node('scroll_view',view_name,list(entries))
     for e in m.nodes[view]['children']: m.word(e+O['W_PARENT'],view)
     lv=m.node('list_view','list_view',[view]); m.top=m.node('window','page',[lv])
@@ -22284,6 +22290,12 @@ if is_m1plus:
     assert icons==[NAMES[k] for k in ('ICON_COVERMODE','ICON_FOLDERJUMP','ICON_COVERMODE','ICON_FOLDERJUMP')]
     assert m.nodes[m.settings_view]['children']==[rows[1],rows[2],rows[0],rows[3],m.entries[15],m.entries[14]]
     assert m.nodes[named(m,m.top,'label_title')]['text']=='Library & Folders'
+    # V2.1's switch rows' labels end 8 px before their switch, as list_toggle's, resting on their start (only_focus):
+    # Folder Album Cover's ran under its switch
+    for e in m.entries[14:]:
+        label=next(c for c in m.nodes[e]['children'] if m.nodes[c]['type']=='hscroll_label')
+        assert (signed(m.get(label+O['W_X'])),signed(m.get(label+O['W_W'])))==(60,251-8-60)
+        assert m.nodes[label].get('hscroll_label_set_only_focus')==1
     passed()
 assert click(2)==[(1,'Q2POD','ARTISTAZ')] and texts()[2]=='Artist Album Order: A–Z'
 assert click(2)==[(0,'Q2POD','ARTISTAZ')] and texts()[2]=='Artist Album Order: Year'

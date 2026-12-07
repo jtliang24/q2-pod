@@ -69,4 +69,19 @@ void list_toggle(widget_t *label, const char *title, int on) {
     widget_set_text_utf8(label, title);
     image_base_set_image(image, on ? ICON_SWITCH_ON : ICON_SWITCH_OFF);
 }
+
+/* A V2.1 switch row (playset's builder, 0x4a0578: a 57 px switch at x 251, its label at x 60 190 wide, Folder Album
+ * Cover's 220, under the switch) with its label narrowed clear of the switch as list_toggle's, resting on its start
+ * (only_focus, at offset 0) until its row is selected and the marquee scrolls it. Other rows are left as they are. */
+static void stock_toggle_label(void *row) {
+    void *label = row_scroller(row, 0);
+    for (unsigned i = 0, n = label ? widget_count_children(row) : 0; i < n; ++i) {
+        void *c = widget_get_child(row, i);
+        if (I(c, W_W) != 57 || I(c, W_X) < SET_RIGHT_SIDE || tk_strcmp(widget_get_type(c), "image")) continue;
+        widget_resize(label, I(c, W_X) - 8 - I(label, W_X), I(label, W_H));
+        hscroll_label_set_only_focus(label, 1);
+        hscroll_label_set_xoffset(label, 0);
+        return;
+    }
+}
 #endif

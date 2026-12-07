@@ -757,7 +757,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 38
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 40
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404
@@ -766,6 +766,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     table = dict(after)
     assert table['sset_powermanager'] == 'Power' and table['sset_prove'] == 'Certification' and table['hifimusic'] == 'HiFi Music'
     assert table['sset_carmode'] == 'In-Vehicle Mode'  # Power's row (m1plus_nav_power.c), in upstream's words
+    # Controls' Double Tap row (m1plus_nav_display.c), either GPIO's, whole before its switch
+    assert (table['sset_doublewake'], table['sset_tswake']) == ('Double Tap Wake', 'Tap to Wake')
     # System's title and rows in upstream's words: System, Wireless, Network, Display, Lock Screen
     assert [table[k] for k in ('sysset', 'sset_wifiset', 'sset_netservice', 'sset_display', 'sset_screenlock')] == [
         'System', 'Wireless', 'Network', 'Display', 'Lock Screen']
@@ -1380,6 +1382,15 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x49fff8) == got(0x4ad7c0) and words(0x4a0018, 1) == (0x8c840010,) and got(0x4a0028) == stock_syms['playsetMenu']  # atoi(name)
     m1_audioset = (ROOT/'patch/m1plus_nav_audioset.c').read_text()
     assert '#define ICON_FOLDERCOVER "playset_foldercover"' in m1_audioset
+    # Each row's label is hscroll_label_create(row, 60, 20, w, 21), w 190 for the ids in the mask 0x15a01 (0, 9, 11, 12,
+    # 14 and 16) and 220 for the rest; ids 0, 9, 11, 12, 14, 15 and 16 get a 57x28 switch at 251,16, so Folder Album
+    # Cover's (15) label runs under its switch. m1plus_nav_rows.c stock_toggle_label narrows a switch row's label.
+    assert got(0x4a06c8) == stock_syms['hscroll_label_create'] and words(0x4a06a4, 1) == (0x3c030001,)
+    assert words(0x4a06ac, 2) == (0x240200dc, 0x24635a01) and words(0x4a06b8, 1) == (0x24060014,)
+    assert words(0x4a06c4, 1) == (0x240400be,) and words(0x4a06d4, 1) == (0x2405003c,) and words(0x4a06e0, 1) == (0x24040015,)
+    assert words(0x4a0b14, 1) == (0x2403000f,) and words(0x4a0b98, 3) == (0x14430021, 0x2402003c, 0x2402001c)
+    assert words(0x4a0ba4, 2) == (0x24070039, 0x24060010) and words(0x4a0bb0, 1) == (0x240500fb,)
+    assert 'stock_toggle_label(widget_get_child(view, i))' in m1_audioset
     assert '#define ICON_FOLDERJUMP "pset_jumpfolder"' in (ROOT/'patch/m1plus_offsets.inc').read_text()
     # ipod-ui 4.4, the Library. V2.1's library rows: each builder's own constructor makes a row 60 high (Folders' 64), and
     # All Songs' and the class lists' an inner button 56 high (Folders' 60) that holds the row's children. Each row's
