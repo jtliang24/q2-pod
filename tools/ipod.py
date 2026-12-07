@@ -1308,7 +1308,8 @@ def settings_page(path, root, nav, stock_rows=(SET_STOCK_ROW,), bottom=None, g=S
     stock's widget and callback lookups still find it. The settings list holds g.set_rows complete g.set_row rows
     from g.set_top (ipod_list_layout lays the rows out); panels and notes move up the toolbar's height, keeping their
     size, and text ends clear of a top corner. stock_rows are the list's audited default_item_heights. bottom: root's
-    height when the list must stop above BOTTOM (an M1 slide), holding as many complete rows as fit."""
+    height when the list must stop above BOTTOM (an M1 slide): the list reaches it, as a list_end list reaches BOTTOM,
+    so a drag anywhere above the slide's foot scrolls the rows."""
     geo = with_geometry(g)
     nav[2]['visible'] = 'false'
     nav[2]['enable'] = 'false'
@@ -1321,8 +1322,8 @@ def settings_page(path, root, nav, stock_rows=(SET_STOCK_ROW,), bottom=None, g=S
             check(box[1] == bar and props.get('default_item_height') in map(str, stock_rows) and
                   'item_height' not in props, f'{path}: unexpected settings list')
             props['default_item_height'] = str(g.set_row)
-            rows = g.set_rows if bottom is None else min(g.set_rows, (bottom - g.set_top) // g.set_row)
-            box[1], box[3] = g.set_top, geo.BOTTOM - g.set_top if g.list_end else rows * g.set_row
+            end = geo.BOTTOM if bottom is None else bottom
+            box[1], box[3] = g.set_top, end - g.set_top if g.list_end or bottom is not None else g.set_rows * g.set_row
         else:
             check(box[1] >= bar, f'{path}: unexpected content under the toolbar')
             box[1] -= bar

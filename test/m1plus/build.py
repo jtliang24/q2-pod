@@ -1273,7 +1273,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert sha(read('stock.squashfs', path)) == digest and png_header(read('stock.squashfs', path)) == (40, 40, 8, 6), icon
     # The settings pages as built: each navigationbar_view hidden and disabled, its return button still enabled (back_of
     # and previous_back click it); each list SET_TOP from the bar, its rows SET_ROW, as many complete ones as fit (the
-    # Power page's standby slide stops at 434, over its slide indicator). The Lock Screen page keeps its toolbar.
+    # Power page's standby list reaches its slide's foot, 434, over its slide indicator, so a drag there scrolls it).
+    # The Lock Screen page keeps its toolbar.
     m1 = m1plus_ipod.M1
     assert set(m1plus_ipod.M1_SETTINGS) <= set(M1_AUDIT['m1_only'])
     for page in (*M1_AUDIT['navbar_only'], *m1plus_ipod.M1_SETTINGS):
@@ -1287,8 +1288,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         backs = [b for n in navs for b in n[3] if b[2].get('style') == 'navbar_btnreturn_style']
         assert len(backs) == len(navs) and all(b[2].get('enable') == 'true' for b in backs), page
         for n in lists:
-            rows = 5 if n[2]['name'] == 'standby_listview' else m1['SET_ROWS']
-            assert n[1][1] == m1['SET_TOP'] and n[1][3] == rows * m1['SET_ROW'] and n[2]['default_item_height'] == str(m1['SET_ROW']), page
+            h = 434 - m1['SET_TOP'] if n[2]['name'] == 'standby_listview' else m1['SET_ROWS'] * m1['SET_ROW']
+            assert n[1][1] == m1['SET_TOP'] and n[1][3] == h and n[2]['default_item_height'] == str(m1['SET_ROW']), page
             assert [c[1][3] for c in n[3]] == [n[1][3]] * 2, page  # its scroll view and bar, as tall
     assert sum(1 for p in M1_AUDIT['navbar_only'] if p in m1plus_ipod.REWRITES) == 32 and all(p in m1plus_ipod.REWRITES for p in m1plus_ipod.M1_SETTINGS)
     # 4.4: the library pages as built: the title bar hidden and disabled (Playlists keeps its own, as the Q2's does), the
