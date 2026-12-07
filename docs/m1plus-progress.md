@@ -7255,7 +7255,42 @@ U41 ran before U36 because it is independent and the probes waited for the user,
 - **Risks:** the AXP keeps register 0x62 while off, so a power-off with the switch at 0 (Never, Off with a host, a Charge Limit hold) may stop
   powered-off charging until the next boot; the fix would be writing 1 at power-off, outside this round. Time S12's boot hold with a cable in.
 
-**Next:** the device pass, then a merge to `staging` (pushing is the user's call).
+**Next:** the device pass (§119), then a merge to `staging` (pushing is the user's call).
+
+## 119. Device pass: V0A5m (the large-items round) (Dec 7)
+
+§118's device-pass list on `V0A5m` (`work/ports/large`, About "1.9.1 dev 5", `update.bin` sha256 `2adff18a…`), flashed by the
+user. Over `q2remote` with Screen Off at Off, then by the user's hands for cables, Rockbox, power-off and feel. Shots are in
+`work/ports/large-pass/`; findings in `.plan/v0a5m-pass-findings.md`. Five findings (A-E); none in charging.
+
+**U36, charging.**
+- **Pass:** the one-time default On (`DACCHARGEOWN=2`, `DAC_CHARGE=1`, `battery/charger` 1 after the flash). The row cycles On, Never,
+  Off, On, writing `battery/charger` at once: 0 under Never with a cable in, 1 under Off with no host and under On. Charge Limit on
+  writes 0 and AXP register 0x62 reads 0x00; off writes 1 and 0x62 reads 0x10. After a reboot with a cable in, S12's hold was over
+  when q2remote first answered (16 s uptime). By hand (user): a USB Audio host with Off, On and Never, USB Storage under Never,
+  a USB device in OTG, Rockbox, and charging while powered off after a power-off with the switch at 0.
+- **Not reached:** V2.1's DAC dialog's switch turned off while Power is open.
+
+**U26, the restack.**
+- **Pass:** System (Wireless, Network, Display, Controls, Power, Date & Time, Screen Rotation, Theme, System Update, Reset Settings,
+  Formatting Card, About), Display (Smart Awake on its main page, Appearance and Cover Flow last), Controls (Knob, Knob Up, Hold
+  Return, Buttons Lock, Double Tap: toggles `DOUBLEWAKE`, and wakes the dark screen by hand), Power's standby page (Standby Limit,
+  Charge Limit, USB DAC Charging, In-Vehicle Mode, Battery History in view; V09Dm finding C closed), Boot to by the knob, Library &
+  Folders after EQ's return (Folder Skip toggles `JUMPFOLDER`). In-Vehicle and Boot to Rockbox by hand.
+- **Fail:** Double Tap's label is V2.1's "Tap the Screen to", cut by its switch, as is "Folder Album Cover" (finding A). Power's
+  standby page doesn't scroll by touch; the knob reaches its end (finding B).
+
+**U16, English.**
+- **Pass:** Play Mode, the EQ presets, Buttons Lock, the Streaming list, the search keyboard (ABC and abc, «», a typed `,`, no
+  pinyin page). Certification is listed only with language 3, so it isn't shown in English.
+- **Fail:** Wi-Fi File Transfer's line and title are clipped (finding C). The HiFi Music sign-in page is mostly Chinese (finding D).
+
+**U41, Cover Flow.**
+- **Pass:** a slow drag moves one cover, faster flicks glide several and many; a side tap, the centre tap, the long-press menu, the
+  knob during a glide and a catch. The rubber band, the scrub (Minimal, Modern) and the feel by hand.
+- **Fail:** the long-press menu's OK also opens the album's track list (finding E).
+
+Settings restored: Screen Off 1 min, Double Tap Off (Standby Limit 8 h is the user's own change).
 
 ## How to check a build now
 
