@@ -7226,7 +7226,7 @@ U41 ran before U36 because it is independent and the probes waited for the user,
 - **Q2 unchanged:** the Q2's `update_sha256` is `c8b1e0bdd668a8a70f8f16c38399af36b91e3ce613faaeb0be75b33b4343c53d` through every item.
 - **Dev build:** `V0A5m`, `work/ports/large`, `update_sha256` `34cd66b777c6af655f16b313050d44cf3c8ab07e4e981fdc89216374ad2e03d8`.
   `fndiff` against V0A4m (`work/ports/large-fndiff.txt`): 25 changed, 9 added, 2 removed of 2209 functions.
-- **Gates:** pending.
+- **Gates:** all passed on V0A5m (`work/ports/large`, from `7c1982e5`). The first run (`work/ports/large-gates.out`) failed at boot: `home_carousel` tapped Appearance's row 3, now Shortcut, since Home is row 2 after the restack; the test fix `fcea1991` and a rerun `--from boot` (`work/ports/large-gates2.out`) passed the rest. q2compare: the Q2 `update.tar` is byte-identical to 1.9.1's build.
 - **Port report:** `test/m1plus/ports.py` is clean (exit 0): 872 names classified, 13 hooks, 5 sites, 8 functions and 31 names unported.
 
 **Device pass: pending.** Screen Off to Off first through the UI (restore after); the user flashes the dev build.
@@ -7255,7 +7255,7 @@ U41 ran before U36 because it is independent and the probes waited for the user,
 - **Risks:** the AXP keeps register 0x62 while off, so a power-off with the switch at 0 (Never, Off with a host, a Charge Limit hold) may stop
   powered-off charging until the next boot; the fix would be writing 1 at power-off, outside this round. Time S12's boot hold with a cable in.
 
-**Next:** the gates, the device pass, then a merge to `staging` (pushing is the user's call).
+**Next:** the device pass, then a merge to `staging` (pushing is the user's call).
 
 ## How to check a build now
 
