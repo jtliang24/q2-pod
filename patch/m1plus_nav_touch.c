@@ -54,6 +54,9 @@ static int lp_fire(const void *unused) {
     unsigned abort_event[12];
     pointer_event_init(abort_event, EVT_POINTER_ABORT, top, st.lp_x, st.lp_y);
     widget_dispatch_event_to_target_recursive(top, (event_t *)abort_event);
+    /* The abort goes down top's target chain, not to top's own handlers: Coverflow's touch, which
+     * takes its release on the page, ends here, so no later release opens the album as a tap. */
+    coverflow_lost_touch();
     return 0; /* RET_REMOVE */
 }
 

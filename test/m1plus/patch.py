@@ -11180,6 +11180,17 @@ if is_m1plus:
     assert touch_hold(m,O['CF_CX']+CF_SIDE1,y) is None and m.top==m.page
     m.word(m.slide+O['SLIDE_OFFSET'],-30); assert touch_hold(m,O['CF_CX'],y) is None; m.word(m.slide+O['SLIDE_OFFSET'],0)
     assert touch_hold(m,O['CF_CX'],y)==m.page and m.nodes[m.title]['text']=='Album 2' and m.labels()==[*COVER_ALBUM,'Go to Artist']; passed()
+    # The hold ends the covers' touch (lp_fire): its abort goes down the page's target chain, not to the page's own
+    # handler, so a release the page sees after it (the hold's, the menu's OK, a row's) opens no album. A tap still does.
+    for act in ('release','ok','row'):
+        m=CoverflowMachine(); m.open(); m.word(m.slide+O['SLIDE_INDEX'],2); y=m.get(m.slide+O['W_Y'])+80
+        cf_touch(m,[('EVT_POINTER_DOWN',O['CF_CX'],y,0)]); assert touch_hold(m,O['CF_CX'],y)==m.page
+        if act=='ok': m.call(address=payload_syms['m1_qm_close'],args=(0,0,0,0),gap=0)
+        if act=='row': m.pick(0); m.advance(0)
+        m.query=None; cf_touch(m,[('EVT_POINTER_UP_BEFORE',O['CF_CX'],y,10)]); m.advance(100); assert m.query is None,act; passed()
+    m=CoverflowMachine(); m.open(); m.word(m.slide+O['SLIDE_INDEX'],2); y=m.get(m.slide+O['W_Y'])+80
+    m.advance(O['LONG_PRESS_MS']); m.query=None  # the covers live, as at the hold
+    cf_touch(m,[('EVT_POINTER_DOWN',O['CF_CX'],y,0),('EVT_POINTER_UP_BEFORE',O['CF_CX'],y,10)]); m.advance(100); assert m.query is not None; passed()
 for kwargs in ({'albums':0},{'cached':False}):
     m=CoverflowMachine(**kwargs); m.open(); m.press(100); assert m.hold()==0; passed()
 for invalidate in ('selection','closed','tracks'):
