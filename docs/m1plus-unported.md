@@ -23,21 +23,21 @@ to its [progress](m1plus-progress.md) section.
 |---|---|---|---|
 | [Network Update](#network-update) | 1.3.8 | `systemset_fwupdate_page_init`, `netupdate.c`, `fwupdate_tf`; 1.8.4: the update notice on Home (`3b02d942`), SHA-256 checks (`tk_sha256_*`, `M1PLUS_UNRESOLVED`) and resumable downloads (`32160de0`, `ef30467a`, `a8f70d9f`) | Planned; the M1 sets `Q2POD_TAG` "" (only `netupdate.c` reads it), so the notice stays off |
 | [Battery: Tidal's stream thread parked](#battery-fixes) | 1.4.5 | `STREAM_POLL_CALLS` and `get_tidal_trackurl` (1.5.0; 1.4.5's `STREAM_POLLS`) | Native; live validation pending |
-| [FLAC fast paths](#flac-fast-paths) | 1.5.0 | `tools/flac.py`, `patch/flac_*.c` (`tools/peq.py`, `--flac-experiments`) | Planned (measure V2.1's decoder first); the large-items round |
+| [FLAC fast paths](#flac-fast-paths) | 1.5.0 | `tools/flac.py`, `patch/flac_*.c` (`tools/peq.py`, `--flac-experiments`) | Closed (§118): the user's decision (Dec 6), skipped entirely, with no measurement |
 | [Videos in Folder view](#videos-in-folder-view) | 1.5.0 | `folder_click`, `books_video`, `LOAD_DIRECTORY_RET` (1.5.5) | Closed (§114): 1.9.0 deletes `books.c` and the video player, and the M1's Library no longer has a Videos row (`38529771`); `LOAD_DIRECTORY_RET` went with it (`a5bec8cd`) |
 | [A reboot keeping the place](#a-reboot-keeping-the-place) | 1.5.0 | `device_reboot`, `dialog_checkfw_dialog_init` (V2.1's `dialog_cardupdate_dialog_init`) | Ported; device check pending (progress 90) |
 | [A card app's own Streaming icon](#a-card-apps-own-icon) | 1.5.0 | `addon_icon` (#88) | Ported; device check pending (§111) |
-| [Coverflow flick gestures](#coverflow-flick-gestures) | 1.5.7 | `touch`, `carousel_glide`, `CF_DRAG_*` and `CF_*` gesture tunables | Planned; the large-items round (the user's choice, Dec 1: port it; Nov 14's was unplanned until feedback asks) |
+| [Coverflow flick gestures](#coverflow-flick-gestures) | 1.5.7 | `touch`, `carousel_glide`, `CF_DRAG_*` and `CF_*` gesture tunables | Ported; device check pending (§118) |
 | [Directory markers](#directory-markers) | 1.5.8 | `library_scope.c`, `MUSIC_WHERE`, `music_records`, Era SQL | Ported; device check pending (§111) |
 | [Automatic scrobble uploads](#automatic-scrobble-uploads) | 1.5.8 | `scrobble_auto`, `[SCROBBLE] AUTO` | Planned |
-| [Stock's Chinese UI text in English](#stocks-chinese-ui-text) | 1.4.5 | `english_ui`, the `system_prove` label (`tools/build.py`) | Planned; the large-items round: V2.1 has about 65 untranslated texts, with T9 keys and labels of its own, more than the scan the plan allowed |
+| [Stock's Chinese UI text in English](#stocks-chinese-ui-text) | 1.4.5 | `english_ui`, the `system_prove` label (`tools/build.py`) | Ported; device check pending (§118): 34 pages, the two T9 keyboards and V2.1's labels (Power, Certification) |
 | [An artist's albums tab's album-artist rewrite](#an-artists-albums-tab) | 1.2.9 | `toolsQueryContentDbTable` | Native; device check pending (§111): V2.1's `getAlbumByAlbumArtist` queries through `toolsQueryDbTable`, which `ringnav_library_query` already rewrites |
 | [The rip-complete toast in Light Mode](#the-rip-complete-toast) | the M1's own | `dialog/rippercompleted_dialog.bin` (`tools/m1plus_ipod.py` `REWRITES`) | Ported; device check pending (§111) |
 | [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487b7c`, `TIDAL_NO_URL`) | Planned; Download All needs Downloads. The M1's `tidal_start` passes no song id and `tidal_play` returns 0, so the stub never jumps to `TIDAL_ALL_RET`; V2.1's URL thread (`0x51c288`) is another one. Stop Streaming's `tidal_all_stop` runs |
 | [Tidal's lists past 50](#tidal) | 1.5.0 | `tidalPlaylistDetailThd`, `tidalAlbumDetailThd`, `tidalColTracksThd`, `TIDAL_PAGE_DONE` | Ported; device check pending (§111); no Tidal account, so unchecked |
 | [Knob: Navigation on the Tidal and HiFi store pages](#tidal) | the M1's own | `m1plus_contexts.inc` rows | Ported; device check pending (§111); no Tidal account, so unchecked |
 | [Card apps' library update](#card-apps-library-update) | 1.5.9 | `addon_library.c` (`library_poll`), the caps' `library` | Planned (`M3U_DIR_CALL` ported, progress 90) |
-| [The settings restack](#the-settings-restack) | 1.6.4 | `library_open`, `playset_sub`, `library_order`, `keylock_open`, `boot_row` on Power, `POD_KEYTONE`, `POD_CARMODE` (`navigation.c`) | Planned; the large-items round, following upstream's pages by role (the user, Dec 1) |
+| [The settings restack](#the-settings-restack) | 1.6.4 | `library_open`, `playset_sub`, `library_order`, `keylock_open`, `boot_row` on Power, `POD_KEYTONE`, `POD_CARMODE` (`navigation.c`) | Ported; device check pending (§118), following upstream's pages by role (the user, Dec 1) |
 | [Classic](#classic) | 1.6.5, 1.6.7 | `assets/themes/classic-light`, its geometry sets and `theme_boot`'s `boot_sites`, `home_pane_read`, `home_library` (`HOMELIB`, `ROWPREVIEW`, `ROWART`), `CLASSIC_LIGHT_RANGES`, `SONG_UNKNOWN_CALL`, `tools/art.py` | Planned |
 | Oversized Ogg embedded artwork | 1.6.8–1.7.0 | `toolsGetAlbumCover` (`ringnav_album_cover`); `xiph.c` builds, V2.1 hook not pinned | NOT PORTED |
 | Classic Search, sleep timer and date/time forms | 1.6.8–1.7.0 | `dialog_search_dialog_init`, `systemset_sleepshutdown_page_init`, `systemset_manualtime_page_init` | NOT PORTED; Classic remains unavailable |
@@ -51,8 +51,8 @@ to its [progress](m1plus-progress.md) section.
 | Display → Status Bar: the bar's look picked on its own | 1.7.4 | `OWN_STATUSBAR`, `bar_theme`, Display's `status_row` | NOT PORTED; the M1's Display page keeps its rows, so the bar follows the theme |
 | Headphones Required | 1.8.0, 1.8.4 | stock V1.36's setting: `check_forbid_play_no_headset` in `headset.c`, `upnext.c`; 1.8.4's boot resume skip (`19d9a8ee`) | NOT PORTED, and stays so: V2.1 has no such setting, and the M1's stand-in (`m1plus_nav_shims.c`) never forbids; 1.8.4's boot resume skip joins it |
 | Playlist Sort (Time added, or by name) | 1.8.0 | stock V1.36's `sort_playlist_addtime`, `g_playlistsort_flag` | NOT PORTED, and stays so: V2.1 has one order, Time added, and no such setting: `sort_playlist_addtime` stands in as its `getMusicByPlayList` |
-| Battery History | 1.8.0 | `battery.c` (`battery_page`, laid out at `UI_W`), Power's row (`ringnav_power`) | Ported; the page passed on the device (§112), the hour unplugged by the user. It is hard to find: the M1 has no Power page, so the row is the last of Idle's second page, below the visible area until the list scrolls. The settings restack gives it its own place |
-| The USB charging guard (DAC charging before insertion) | 1.8.0, 1.8.4 | `usb_charge.c`, the hooks `switch_charge_enable`, `config_init`, `usb_detect`, `S12usbcharge`; USB DAC Charging (`d3f35329`), `usb_charge_row` | Planned; the large-items round, probing V2.1's charge enable first (hardware, so unported for good if the M1's charger has no switch the payload can reach). `check_usb_status` is the guard's hook now (1.7.5's `usb_dac.c` is gone); the M1's charge enable GPIO and V2.1's usbmode page are not pinned |
+| Battery History | 1.8.0 | `battery.c` (`battery_page`, laid out at `UI_W`), Power's row (`ringnav_power`) | Ported; the page passed on the device (§112), the hour unplugged by the user. Its place on Power (the fifth of five visible rows, Idle's page renamed) is ported; device check pending (§118) |
+| The USB charging guard (DAC charging before insertion) | 1.8.0, 1.8.4 | `usb_charge.c`, the hooks `switch_charge_enable`, `config_init`, `usb_detect`, `S12usbcharge`; USB DAC Charging (`d3f35329`), `usb_charge_row` | Ported; device check pending (§118): the hooks `toolsSetChargeSwitch` (V1.36's `switch_charge_enable`), `config_init`, `usb_detect` and `check_usb_status`, `S12usbcharge` (inline in `tools/m1plus.py`), and USB DAC Charging's row on Power (`usb_charge_row`), default On once on the M1 (the user, Dec 6) |
 | Playlist View: Cover Flow, and each playlist's art | 1.8.0 | `playlist_art.c`, `POD_PL_CF`, `STOCK_DB_OPEN` (stock's database waits out its reader) | Ported; device check pending (§111) |
 | Fast Navigation: Cover Flow's letters, years and half copies | 1.8.0 | `coverflow_letters.c`, `coverflow_loader.c`, `POD_BIG_LIB` (`ringnav_big_library`) | Ported in part, and passed on the device (§112): the row and the Year sort's jumps on the knob's fast steps. The thumb's letter entry, hold, fold and half copies stay unported: the M1 has no raw wheel |
 | Scan Song Durations: lengths for every song after an update | 1.8.1 | `durations.c`'s background pass, `POD_SCAN_DURATIONS` | Ported; device check pending (§111) |
@@ -75,7 +75,7 @@ to its [progress](m1plus-progress.md) section.
 | The Require Output (Beta) label | 1.8.9 | `LABELS`' Require Output (Beta) | NOT PORTED, and stays so: V2.1 has no Headphones Required row (`check_forbid_play_no_headset`), so there is nothing to relabel |
 | `systemset_netservice_page_init`'s hook, the network card-app rows | 1.9.0 | `systemset_netservice_page_init` (`0d7f06c8`), `row=network` | NOT PORTED; a card app whose q2app says `row=network` (a VPN's) gets a row after stock's in System settings, Network on the Q2; the M1's trampoline is its unported stub (`4d34d5fd`) |
 | Card-app words `gameview`, `eq`, `screen`, `volume`, `wifi`, `network`, `bar` and `switch` | 1.9.0 | `addon.c`'s `ADDON_CAPS`: `gameview` (`2778f906`), `eq` (`2580f3e0`), `screen` (`9bcadeee`), `volume` (`215dc9cb`), `wifi` (`466dc2fe`), `network` (`0d7f06c8`), `bar` (`eeec3236`), `switch` (`9117c8dd`); `addon_eq.c`, `addon_wifi.c`, `addon_bar.c` | NOT PORTED; release B, with the caps: the M1's `ADDON_CAPS` offers none of 1.9.0's words (`ce4f3e15`) |
-| Coverflow position scrub | 1.9.0 | `coverflow_position` (`51276be2`, `5c476fb6`) | NOT PORTED; ruled out as Q2 only in the merge step: `coverflow_lost_touch`'s `coverflow_position_lift` sits in the `#if !M1PLUS` (see [Coverflow flick gestures](#coverflow-flick-gestures)) |
+| Coverflow position scrub | 1.9.0 | `coverflow_position` (`51276be2`, `5c476fb6`) | Ported; device check pending (§118), with the flick gestures: the covers' touch asks `coverflow_position_press` and the page's moves go to `coverflow_position_touch` |
 | Books and Videos card apps | 1.9.0 | App Store rows `535b6d10`, `db445835` (the firmware's `books.c` and video player are deleted) | NOT PORTED; release B's card-app ports. The App Store's Apps tab lists them, untested on the M1; the M1's Library has no Books or Videos row (`38529771`) |
 | Languages: a language pack and the Language row | 1.9.1 | `locale_info_tr`, `systemset_language_page_init`, `FONT_GLYPH_LEAF`, `language.c` (`47ccae00`, `8ef06ea8`, `e0a1cd78`) | NOT PORTED; V2.1 has the routines (`locale_info_tr` `0x658db4`, `systemset_language_page_init` `0x4a80b0`), not pinned; the M1's System Setting hides Language since 1.8.4 |
 | Bluetooth's Receive Audio row | 1.9.1 | `BT_SERVICE` (`c37ef8a9`) | NOT PORTED; V2.1's `checkBluetoothStatus` (`0x4d5a10`) isn't pinned, so the Bluetooth page hides the row on the M1 and lays out its two rows as before. The shared bluealsa patch and launcher still apply: they start bluealsa as the Q2 does with Receive Audio on, and the launcher passes `-p a2dp-sink` |
@@ -225,7 +225,9 @@ row's click.
 1.5.0 patches the Q2's `hciplayer` FLAC decoder (frame sync, LPC and output, on by default) through
 `tools/flac.py`. V2.1's `hciplayer` is another build: `PLAYER_PROFILE` takes none of its words, and its
 decoder's routines are to be found by the same callers. The port starts with a measurement: profile V2.1's
-decoder on the device, and port only if the gain is like the Q2's (the user's choice, Nov 14).
+decoder on the device, and port only if the gain is like the Q2's (the user's choice, Nov 14). The user closed it in the
+large-items round (Dec 6, [progress 118](m1plus-progress.md#118-the-large-items-round-u16-u26-u36-u41-dec-6)): skipped
+entirely, with no measurement.
 
 ### Videos in Folder view
 
@@ -272,8 +274,10 @@ hold menu also opens with a touch long-press, unchanged.
 
 1.4.5's `english_ui` gives every Chinese text in stock's UI assets in English, and relabels About's
 `system_prove`. The M1's pipeline takes neither: V2.1's assets are to be checked for Chinese text
-first. The large-items round takes it up: V2.1 has about 65 untranslated texts, with T9 keys and labels of its own, more
-than the one scan the plan allowed.
+first. The large-items round ported it (progress 118): V2.1 had about 65 untranslated texts, with T9 keys and labels of its own.
+34 pages go through `english_ui`, the two T9 keyboards take 1.9.1's key renames, and `relabel` runs over V2.1's `en_US.bin`
+(Power, Certification). 1.9.2's `language_keyboard` looks up the page "panel", which V2.1 names `kb_t9cn`: an M1 lookup is
+needed at the sync that reaches it.
 
 ### q2remote's demo log
 
@@ -341,13 +345,12 @@ Steps 1 and 2 can be done from the code. The device check needs a signed-in Tida
 
 ### Coverflow flick gestures
 
-M1 retains `m1plus_coverflow_touch.c` and the existing native `slide_swipe` path. Upstream's new
-continuous drag, velocity, rubber band and catch-a-glide handler are Q2-only until adapted to V2.1's
-portrait touch events and vertical `slide_menu` layout. Shared caption updates and the insensitive
-hidden-covers fix are inherited. The shared wheel animator uses V2.1's easing callback field at
-`0x44`, pinned in the build audit; this alone does not enable the new touch handler. It was unplanned until
-feedback says the M1's flick feels worse than the Q2's (the user's choice, Nov 14); the user's Dec 1 answer is to port it,
-in the large-items round.
+The large-items round ported it (progress 118): the M1 takes upstream's continuous drag, velocity, rubber band and
+catch-a-glide handler for the covers (`CF_DRAG_PX` 100, the M1's `CF_STRIDE`), and 1.9.0's position bar scrub; the photo viewer
+keeps `slide_swipe`. The shared wheel animator uses V2.1's easing callback field at `0x44`, pinned in the build audit, and
+`EASE_CUBIC_OUT` is pinned against `easing_get`. Tunables other than `CF_DRAG_PX` are upstream's until the device says
+otherwise. It was unplanned until feedback said the M1's flick felt worse than the Q2's (the user's choice, Nov 14); the user's
+Dec 1 answer was to port it.
 
 ### Directory markers
 
@@ -399,8 +402,9 @@ In-Vehicle Mode (`POD_CARMODE`) and Boot to (`boot_row`) move to Power, and Smar
 Stock's System rows stay, hidden. The M1 keeps its pages as they were: `m1plus_nav_display.c`,
 `m1plus_nav_sysset.c` (the iPod's order by role) and `m1plus_nav_audioset.c` (V2.1 rebuilds Playback on each
 return to the front). V2.1's System rows differ (Double Tap, the rotation, Format card), its Power page has
-no icons, and `reorder`'s row ids are V1.32's. The large-items round ports it, following upstream's pages by role (the user,
-Dec 1), as `sysset_ipod_order` does. Phase 4.7's Quick Settings, which it waited for, landed (progress 82).
+no icons, and `reorder`'s row ids are V1.32's. The large-items round ported it (progress 118), following upstream's pages by
+role (the user, Dec 1), as `sysset_ipod_order` does: Power (V2.1's Idle page, renamed) holds Standby Limit, Charge Limit,
+USB DAC Charging, In-Vehicle Mode, Battery History and Boot to, in view. Phase 4.7's Quick Settings, which it waited for, landed (progress 82).
 
 ### Classic
 

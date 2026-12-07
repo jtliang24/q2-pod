@@ -7111,6 +7111,152 @@ catches an `#if M1PLUS` branch in a file upstream deletes when it moves the func
 **Next:** land `fix/v0a0m-pass` on `staging` (pushing is the user's call), then the large-items round (the settings restack, Cover Flow's
 flick, the USB charging guard, the FLAC measurement) and 1.9.2 onward.
 
+## 118. The large-items round: U16, U26, U36, U41 (Dec 6)
+
+`ports/large` from `staging` (`64df557c`, §117; backup `refs/backup/pre-ports-large`): the plan's four items (`.plan/large-items.md`),
+thirteen commits, `7c6b0f5a` to `7c1982e5`. Upstream is still 1.9.1 (`UPSTREAM_BASE`), and each item follows that tree. U7, the FLAC
+measurement, has no commit: **CLOSED by the user's decision** (Dec 6), skipped entirely, with no measurement in the device pass. Nothing
+is pushed; the branch is not merged to `staging`.
+
+| Plan item | Commit | What it does |
+|---|---|---|
+| 1. U16a, page texts | `7c6b0f5a` | 34 V2.1 UI pages go through `english_ui` (`english=`, `english_in=` tables), each new text with `tr_text`; 59 texts `M1_ENGLISH` adds |
+| 2. U16b, T9 keys | `6596dc4a` | the two T9 keyboards take 1.9.1's renames through `english_ui`'s `keys=` table (`M1_KEYS`): no key leads to the pinyin page |
+| 3. U16c, labels | `8d075ef9` | `relabel(data, labels=)` over V2.1's `strings/en_US.bin` (`M1_LABELS`): Idle reads Power, `sset_prove` reads Certification |
+| 4. U26a, Library & Folders | `354e5d06` | Playback follows upstream's `ringnav_audioset`; a Library & Folders row opens stock's page again with V2.1's two library rows; `draws_image` moves to `m1plus_nav_rows.c` |
+| 5. U26b, Power | `b30bcd52` | a Power page by role, the builder in the new `m1plus_nav_power.c` (`navigation.c` shrinks by 11 lines); Battery History in view |
+| 6. U26c, Controls | `2d469081` | System's Controls row opens Display's Controls page; Smart Awake on Display's main page |
+| 7. U26d, System order | `6ea3a381` | `m1plus_nav_sysset.c` walks upstream's `sysset_order` |
+| 7+. Display order (extra) | `5a9c386f` | Display's main page follows upstream's `main_order` |
+| 8. U36 probes | none | P1 to P5 over `q2remote` on V0A4m (below); decision PORT |
+| 12. U41a, flick | `941ff2df` | the M1 takes `coverflow.c`'s touch block for the covers: drag, flick, rubber band, catch, taps |
+| 13. U41b, scrub | `49b8aa56` | `coverflow_position_press` and `coverflow_position_touch` on the M1: 1.9.0's position bar scrub |
+| 9. U36b, charge switch | `1bb277f9` | V2.1's `toolsSetChargeSwitch` hooked to a sysfs write; the model seam `charge_set` and `charge_off` |
+| 10. U36c, guard | `fcae81cd` | `usb_charge.c`'s guard drives the M1's switch; four hooks; S12 and Rockbox's hand-back |
+| 11. U36d, row | `7c1982e5` | USB DAC Charging on Power |
+
+U41 ran before U36 because it is independent and the probes waited for the user, so the commit order is 1 to 7, 7+, 12, 13, 9, 10, 11.
+
+**U16, English for V2.1's Chinese UI text (1.4.5).**
+- **Page texts (1):** every V2.1 UI page with Chinese text but the T9 keyboards goes through `english_ui` after its iPod rewrite, 34 pages.
+  `M1_ENGLISH` adds the 59 texts `build.py`'s tables lack (and Screen Off's `常亮` per page), in V2.1's own `en_US.bin` words for the row
+  (upstream's `LABELS` rename where the key is the Q2's too), else plain English. `english_ui` takes the tables as arguments and defaults to
+  `build.py`'s, so the Q2 build is unchanged.
+- **T9 keys (2):** 中 (`page:chinese`) is the case toggle, ABC on lower case and on the number and symbol pages, abc on the capitals;
+  英 reads abc; 《》 types «» on both keyboards; the pinyin page's ， and 。？！ keys type `,` and `.?!`. `english_ui` takes the key
+  renames as a table (`KEYS`, the Q2's as before), the M1 passes `M1_KEYS`. 1.9.2's `language_keyboard` looks up the page named
+  "panel"; V2.1's is `kb_t9cn`, so an M1 lookup is needed at the sync that reaches it. V2.1's own `t9_layout` waits for the release with
+  upstream's (post-1.9.9). The user's check of upstream's language-pack work (Dec 6): 1.9.2 to 1.9.9 leave `english_ui` and `LABELS`
+  unchanged, so U16 is not replaced by a later sync.
+- **Labels (3):** `relabel` takes the table as an argument (default `LABELS`). `M1_LABELS` holds the 21 upstream rows whose key and old
+  value V2.1 shares, then V2.1's own keys: `sset_powermanager` Idle reads Power (the Q2's `system_powermanager` rename), `sset_prove`
+  reads Certification (a System row, as it sits before About), `hifimusic` and `home_sony` read HiFi Music and Sony Select, and
+  `screenlock_info2` and `wifits_info2` lose their full-width commas. Only the language names keep their own scripts.
+  Items 4, 6, 7 and 7+ add the labels of their pages in upstream's words.
+
+**U26, the settings restack (1.6.4), by role, in upstream's pages (the user, Dec 1 and Dec 6).**
+- **Library & Folders (4):** V2.1's rebuild on each return to the front means the foreground handler's ctx carries the page kind (the
+  window, low bit set on Library & Folders), not `playset_sub`. V2.1's own Folder Album Cover row stands in for the Q2's `POD_FOLDERCOVER`;
+  V2.1's row click reads the row's name, its `playsetMenu` index, so the rows kept keep their clicks.
+- **Power (5):** V2.1's Idle page, whose System row reads Power. Rows in the order Standby Limit, Charge Limit, USB DAC Charging (item 11),
+  In-Vehicle Mode, Battery History, and Boot to (with Rockbox on the card) as the sixth, below the five visible rows; then V2.1's Auto-standby,
+  Auto-shutdown, minutes and note. The rows are iconless as V2.1's. In-Vehicle Mode is `pod_click`'s `POD_CARMODE` over V2.1's `car_mode`,
+  labelled with `sset_carmode` (`STR_CARMODE`); `g_carmode_state` now aliases `carmode_startflag`, which V2.1's own row zeroes as the
+  Q2's does, so this fixes V09Dm's finding C (Battery History below the visible area). System loses Boot to and hides V2.1's In-Vehicle row.
+  The suite's NOT PORTED count falls from 116 to 95 at this item and to 93 with item 13.
+- **Controls (6):** System gets a Controls row after Display that opens Display's Controls page (`display_open`, `DISPLAY_CONTROLS`): the
+  knob's two rows first, in upstream's wheel slot, then Hold Return, Buttons Lock (V2.1's `keylock_page`, labelled with `system_keylock`) and
+  Double Tap to Turn On in Wake's place. Double Tap is a payload switch over `doublewake_flag` that saves SYSSET DOUBLEWAKE as V2.1's System row does
+  (`on_syssetback_onclick`'s case 7); `into_standby` applies it; its icon and label are the row's, which `get_systemset_showinfo` names by
+  the GPIO. V2.1's Buttons lock and Double Tap rows on System are hidden. Smart Awake goes to Display's main page before Night Shift, and
+  Shortcut to Appearance after Home.
+- **System order (7):** `m1plus_nav_sysset.c` walks `sysset_order`, each id's V2.1 row by its icon, then V2.1's extras by the id they follow:
+  Screen Rotation and Theme after Language, Format card after Reset, a row no role names (`sset_prove`) just before About. English's visible
+  order: Wireless, Network, Display, Controls, Power, Date & Time, Screen Rotation, Theme, Update, Reset, Format card, About. `M1_LABELS`
+  stands at 38 rows after this item.
+- **Display order (7+):** Display's main page follows `main_order`: Brightness, Screen Off, Smart Awake, Night Shift, Lock screen, then V2.1's
+  Atmosphere Lamp, Appearance and Cover Flow. `boot.py`'s `lockscreen` step taps row 4, where Lock screen now is.
+- **Test taps:** `boot.py` and `sheets.py` reach Controls from System (item 6), tap Lock screen at row 4 (item 7+), and rest 100 ms between
+  Cover Flow's drag steps (item 12).
+
+**U41, Cover Flow's flick and scrub (1.5.7, 1.9.0).**
+- **Flick (12):** the M1 takes `coverflow.c`'s touch block for the covers in place of `slide_swipe` (the photo viewer keeps it): the press on
+  the covers' view, moves, release and abort on the page; a drag at `CF_DRAG_PX` an album (100 on the M1, the `CF_STRIDE`; the Q2's is 90);
+  the release gliding on at the finger's speed (event stamps, a 100 ms window, `CF_VMAX`, `CF_GLIDE_MAX`); iOS's rubber band past an artist's ends and
+  its inverse on a catch; taps by `coverflow_hit` on the frame; a vertical move left to stock; `coverflow_lost_touch` at a key. `stride_of` stays
+  the M1's (`slide_menu`'s height), and the back button's corner is excluded from the press. `EASE_CUBIC_OUT` (5) is pinned against V2.1's
+  `easing_get` table. The other tunables are upstream's until the device says otherwise.
+- **Scrub (13):** the covers' touch asks `coverflow_position_press` after the back button's corner, and the page's moves and release go to
+  `coverflow_position_touch`, as on the Q2. The bar's footer, under the last caption, is far from the back button's corner and from
+  Quick Settings' pull. The suite's "over the captions" press sits at the last caption's foot (the M1's portrait footer is taller than 40 px).
+  The unported doc's row 78 (Coverflow position scrub) is no longer NOT PORTED.
+
+**U36, the USB charging guard (1.8.0, 1.8.4).**
+- **Probes (Dec 6, V0A4m, `q2remote`, with the user's OK for P5).** The PMIC is an **AXP2101**
+  (`/sys/devices/platform/i2c@0/i2c-6/6-0034/axp2101-power-supply.0`) with supplies `ac`, `battery` and `usb`. `battery/charger` is
+  read-write and reads `1` for charge; `0` sets AXP register **0x62** (charge current) **0x10 to 0x00** (and 0xa1 0x58 to 0) within 6 s, `1` restores
+  0x62 = 0x10; register 0x18's charge enable bit does not change. Registers read through `/sys/class/axp/axp_reg`. The battery was at
+  100% (Full), so `status` could not show the stop and the register did. A host linked as a USB Audio source: ac=1, usb=1,
+  `status` Charging (config.ini `DAC_CHARGE=1`), `USBMODE=1`, and `/sys/class/udc/13500000.otg/state` = `configured`: that is the host signal. The AXP
+  can't tell a wall charger from a host (ac=1, usb=1 on both). No cable: ac and usb 0, Discharging, register 0 = 0x18. Persistence of
+  0x62 across power-off was not tested. Decision: PORT.
+- **Charge switch (9):** V2.1's `toolsSetChargeSwitch` (`0x5ec2c8`) echoes 1 or 0 to the attribute through `system()`; it is hooked and
+  writes the file with `open` and `write`, for V2.1's four callers and Charge Limit's alike, and records the state so `usb_charge_held`
+  reads a hold as not charging. `usb_charge.c` gains `charge_set` and `charge_off`: GPIO PE22 on the Q2 (unchanged code), the attribute on the M1. The
+  DAC charging key is `DAC_CHARGE_SECTION`/`DAC_CHARGE_KEY` (PLAYSET USBDAC_CHARGE on the Q2, PLAYSET DAC_CHARGE on the M1). The build
+  test pins the switch's body and format string, its four callers and arguments, `usbdac_chargeflag` and `config_init`'s `DAC_CHARGE` read.
+- **Guard (10):** the hook target becomes `ringnav_usb_charge` (item 9's `ringnav_charge_switch` goes), and `config_init` (`0x4e5030`),
+  `usb_detect` (`0x4d6f30`, PD17) and `check_usb_status` (`0x4ce1e8`) are hooked to `ringnav_usb_config`, `ringnav_usb_detect` and
+  `ringnav_usb_status`. Charging is held while `config_init` reads `DAC_CHARGE`, and nothing charges while `check_otg_status` powers a
+  USB device: its last ID reading of PD18, `OTG_LAST_ID` (`0x97c920`), is 0 then, the M1's twin of `g_last_otgid`. Each `usb_detect` and
+  `check_usb_status` poll reads the sysfs attribute back. The host signal is `/sys/class/udc/13500000.otg/state` = `configured`.
+  `S12usbcharge` is inline in `tools/m1plus.py`: it writes 0 to the charger before demo starts. The M1's `S90play` writes 1 to the
+  charger for Rockbox, where the Q2 drives PE22 (on the M1, PE22 is the OTG pin). `M1PLUS_PORTS` drops four rows (`check_usb_status`,
+  `switch_charge_enable`, `config_init`, `usb_detect`) and the S12 line of its ruled-out comments.
+  - **Finding at this item.** Item 9 had read stock V2.1 as never writing the switch to 0. In fact `usbmode_page_init` calls
+    `toolsSetChargeSwitch(usbdac_chargeflag == 1)` (`0x545ff8` is the switch(0) call), so a factory M1 with its shipped `DAC_CHARGE=0` stops
+    charging from a DAC host, like V1.36; the probed device had `DAC_CHARGE=1`. The user, told this, kept USB DAC
+    Charging default On on the M1: `dac_default` turns it On once (`DAC_CHARGE_DEFAULT` 1 in `m1plus_offsets.inc`, where the Q2's is 0;
+    the once-mark is Q2POD `DACCHARGEOWN` 2 in `usb_charge.c`), then it is the user's choice, and a reset runs it again.
+- **Row (11):** `usb_charge_row` after Charge Limit: Off, On and Never, saved as PLAYSET `DAC_CHARGE` (V2.1's DAC dialog's key) and Q2POD
+  `DACCHARGENEVER`. A click drives the switch through the guard at once; Charge Limit's hold still wins. The row has no icon (`ICON_CHARGE` 0 on
+  the M1; shared `usb_charge.c` uses the macro, and the Q2's output is unchanged). Battery History stays the fifth row, Boot to the sixth.
+
+**Builds and the Q2.**
+- **Q2 unchanged:** the Q2's `update_sha256` is `c8b1e0bdd668a8a70f8f16c38399af36b91e3ce613faaeb0be75b33b4343c53d` through every item.
+- **Dev build:** `V0A5m`, `work/ports/large`, `update_sha256` `34cd66b777c6af655f16b313050d44cf3c8ab07e4e981fdc89216374ad2e03d8`.
+  `fndiff` against V0A4m (`work/ports/large-fndiff.txt`): 25 changed, 9 added, 2 removed of 2209 functions.
+- **Gates:** pending.
+- **Port report:** `test/m1plus/ports.py` is clean (exit 0): 872 names classified, 13 hooks, 5 sites, 8 functions and 31 names unported.
+
+**Device pass: pending.** Screen Off to Off first through the UI (restore after); the user flashes the dev build.
+- **U16:** Playback's Play Mode, the EQ presets dialog, the Buttons Lock page, the Power page, the USB screen ("USB Connected"), the Wi-Fi
+  transfer page, the DAC charge dialog, the HiFi store pages (tabs, purchase and sign-in), "Options", the Search keyboard (T9: abc/ABC toggle,
+  no pinyin, `,` and `.?!` and `«»` type as ASCII), About's Certification; no Chinese anywhere in English.
+- **U26:** System's order by tap and by knob; Controls (Hold Return, the knob rows, Buttons Lock opens, Double Tap toggles and works dark);
+  Display's main page has Smart Awake and its order; Playback's Library & Folders (rows, Folder Root, Folder skip) after returning from EQ or Default
+  Volume (V2.1's rebuild); Power shows Battery History without scrolling (V09Dm C), In-Vehicle toggles and resumes in a car-mode cable test if
+  possible, Boot to with Rockbox on the card; Boot to is reachable by scrolling.
+- **U41:** a slow drag follows; flicks of growing speed glide one, several and many covers; the rubber band at an artist's ends; catch a glide;
+  tap a side cover and the centre; long-press on the centre's menu; the knob during a glide; the position bar's scrub; its feel against V0A4m
+  (the user).
+- **U36, charging:**
+  - a wall charger charges;
+  - a DAC host with Off stops charging after the link, and with On charges;
+  - Never holds from plug-in;
+  - USB Storage charges under Never;
+  - a USB device in OTG blocks charging, and charging returns after its removal;
+  - Rockbox charges;
+  - the row shows On after the one-time default;
+  - cycling the row changes `battery/charger` at once;
+  - V2.1's DAC dialog's switch turned off while Power is open shows Off when Power returns;
+  - Charge Limit's hold sets `battery/charger` to 0 and AXP register 0x62 to 0x00;
+  - boot time to the first charge with a cable in (S12's hold).
+- **Risks:** the AXP keeps register 0x62 while off, so a power-off with the switch at 0 (Never, Off with a host, a Charge Limit hold) may stop
+  powered-off charging until the next boot; the fix would be writing 1 at power-off, outside this round. Time S12's boot hold with a cable in.
+
+**Next:** the gates, the device pass, then a merge to `staging` (pushing is the user's call).
+
 ## How to check a build now
 
 ```sh
