@@ -7325,7 +7325,7 @@ Findings A-E of §119 (`.plan/v0a5m-pass-findings.md`), one commit each on `fix/
 Dev build: `work/ports/large2` = `V0A7m` (About "1.9.1 dev 7"), `update.bin` sha256 `c288cd68…`. fndiff against V0A5m
 (`work/ports/large2-fndiff.txt`): 3 changed (`audioset_rows`, `lp_fire`, `ringnav_about`), 0 added, 0 removed of 2209 functions.
 
-Gates: pending.
+Gates: all passed on `V0A7m` (`work/ports/large2`) from 886994a8, run from `work/gatetree` (`work/ports/large2-gates.out`).
 
 Device pass: pending. Checks: Controls' row reads "Double Tap Wake" or "Tap to Wake" whole, Folder Album Cover whole when selected;
 a drag from low on Power's standby page scrolls to Boot to, Auto-standby and Auto-shutdown, and the 6th row looks right above the
