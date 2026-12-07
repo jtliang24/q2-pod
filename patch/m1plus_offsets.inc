@@ -875,6 +875,9 @@ static inline int arc_out(int r, int y) {
 #define VIEW_BOOTVOL_DEC "btn_dec"
 #define VIEW_BOOTVOL_ADD "btn_add"
 #define VIEW_BOOTVOL_VALUE "label_vol"
+/* The T9 keyboard's pages (language.c language_keyboard, 1.9.2): V2.1's kb_default_t9 names them kb_t9cn, with the
+ * Q2's number, symbols, lower, upper and chinese views and upper's page:lower key. */
+#define VIEW_KB_PAGES "kb_t9cn"
 #define ICON_SWITCH_ON "sset_on"
 #define ICON_SWITCH_OFF "sset_off"
 /* Playback's Gapless switch (crossfade.c GAP_SW): V2.1's list builder (0x4a0c50) names it img_gapless<i> by row, and

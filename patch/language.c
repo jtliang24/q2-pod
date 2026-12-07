@@ -206,7 +206,7 @@ void language_keyboard(widget_t *kb) {
         !tk_strcmp(widget_get_prop_str(window_of(box), "name", ""), "editwifi_dialog"))
         return;
     if (!lg.loaded) lang_load();
-    widget_t *panel = lg.zh ? widget_lookup(kb, "panel", 1) : 0,
+    widget_t *panel = lg.zh ? widget_lookup(kb, VIEW_KB_PAGES, 1) : 0,
              *upper = panel ? widget_lookup(kb, "upper", 1) : 0,
              *key = upper ? widget_lookup(upper, "page:lower", 1) : 0; /* case key: shift's after */
     if (!key) return;
