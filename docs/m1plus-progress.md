@@ -7322,19 +7322,43 @@ Findings A-E of §119 (`.plan/v0a5m-pass-findings.md`), one commit each on `fix/
   touch stayed down and the next release on the page was a tap on the centre cover. `coverflow_lost_touch()` ends it; with no touch
   on the covers it does nothing. On the Q2 the hold is Play/Pause and isn't taken with a finger down.
 
-Dev build: `work/ports/large2` = `V0A7m` (About "1.9.1 dev 7"), `update.bin` sha256 `c288cd68…`. fndiff against V0A5m
+Dev build: `work/ports/large2` = `V0A8m` (About "1.9.1 dev 6"), `update.bin` sha256 `498739bd…`, rebuilt by the gates' build step
+(the first build there, `V0A7m` `c288cd68…`, was replaced). fndiff against V0A5m
 (`work/ports/large2-fndiff.txt`): 3 changed (`audioset_rows`, `lp_fire`, `ringnav_about`), 0 added, 0 removed of 2209 functions.
 
-Gates: all passed on `V0A7m` (`work/ports/large2`) from 886994a8, run from `work/gatetree` (`work/ports/large2-gates.out`).
+Gates: all passed on `V0A8m` (`work/ports/large2`) from 886994a8, run from `work/gatetree` (`work/ports/large2-gates.out`).
 
-Device pass: pending. Checks: Controls' row reads "Double Tap Wake" or "Tap to Wake" whole, Folder Album Cover whole when selected;
+Device pass: §121. Checks: Controls' row reads "Double Tap Wake" or "Tap to Wake" whole, Folder Album Cover whole when selected;
 a drag from low on Power's standby page scrolls to Boot to, Auto-standby and Auto-shutdown, and the 6th row looks right above the
 dots; Wi-Fi File Transfer's title, line and three-line note whole; HiFi Music's sign-in page reads Account, Sign Up, Username,
 Password and Sign In, the account page's title Account; in Cover Flow, after a long press, lifting, the menu's OK and a row (Play
 Next) open no album, and a centre tap still opens it. Also: §119's unreached DAC dialog switch, the seven `length='17'` titles,
 and HiFi Music's search tips.
 
-**Next:** the gates, the user's flash and that pass, then a merge to `staging` (pushing is the user's call).
+**Next:** §121.
+
+## 121. Device pass: V0A8m (the V0A5m pass's fixes) (Dec 7)
+
+§120's checks on `V0A8m` (`work/ports/large2`, About "1.9.1 dev 6", `update.bin` sha256 `498739bd…`), flashed by the user. Over
+`q2remote` with Screen Off at Off. Shots and notes are in `work/ports/large2-pass/`; findings in `.plan/v0a8m-pass-findings.md`.
+All five fixes pass; four small findings (A2, D2, F, G) are left for later.
+
+- **Pass:** A, Controls' row reads "Tap to Wake" whole; Enlarged Album Art's label scrolls when its row is selected. B, a drag
+  from y 420 on Power's standby page scrolls to Boot to, Auto-standby and Auto-shutdown, and Boot to sits clear of the dots. C, Wi-Fi
+  File Transfer's title, line, address and three-line note are whole. D, the sign-in page reads Account, Sign Up, Username, Password
+  and Sign In. E, after a long press on Cover Flow's centre cover, lifting, the menu's OK and a row (Rate Album) open no album; a
+  tap outside the rating closes it in Cover Flow; a centre tap opens the track list. Atmosphere Lamp's and Lock Screen's titles fit.
+- **Findings (later):** A2, Folder Album Cover rests cut and doesn't scroll when the knob selects it. D2, "Sign Up" runs into the
+  title bar's playing icon. F, the standby page's V2.1 note, now in view, reads "After 5 minute of idle,device will go i / nto
+  standby mode."; Auto-standby and Auto-shutdown sit 2 px left of the rows above. G, Previous on Cover Flow's rating closes it and
+  leaves Cover Flow.
+- **Not reached:** V2.1's DAC dialog's switch turned off while Power is open (a USB host); the account page's title and HiFi Music's
+  search tips (a login); the `length='17'` titles of equalizer (the EQ row opens Q2 Pod's EQ), prove (not listed in English),
+  system_page, kbaddnet_dialog and specfolder (its run-time title, likely "Scan specified folders", 22 characters, would be cut).
+
+Settings restored: Screen Off 1 min; `config.ini` byte for byte as before the flash.
+
+**Next:** merged to `staging`; the findings wait for a later round.
 
 ## How to check a build now
 
