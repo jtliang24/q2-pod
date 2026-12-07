@@ -256,6 +256,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # jalr system("umount /mnt/mmc") -> jal ringnav_standby_umount, the command still in $a0 from the delay slot.
         'BT_SERVICE': ((0x4fd764, 0x0411f6a0, 'headset_bt_service'), (0x4fd9fc, 0x0411f5fa, 'headset_bt_service')),
         'STANDBY_UMOUNT': ((0x502438, 0x0320f809, 'ringnav_standby_umount'),),
+        # 1.9.2: Now Playing's 250 ms timer (0x53d810): its bal to the page update (0x53cf08) -> jal ringnav_np_tick.
+        'NP_TICK': ((0x53d840, 0x0411fdb1, 'ringnav_np_tick'),),
     },
     # V2.1's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.1's copy.
     'm1plus': {
@@ -537,6 +539,7 @@ CALL_SITE_PURPOSES = {
     'TIMEZONES': 'the extra time zones',
     'BT_SERVICE': 'Bluetooth: Receive Audio off sends',
     'STANDBY_UMOUNT': "Standby's unmount waits for the card",
+    'NP_TICK': "Now Playing's update rests while dark",
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -654,6 +657,13 @@ M1PLUS_PORTS = {
                                                  'Language (1.8.4)'),
     'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): checkBluetoothStatus' getBtService sites at V2.1's "
                                "0x4d5a10 not pinned; the Bluetooth page's row is hidden on the M1"),
+    # 1.9.2
+    'NP_TICK': ('unported', "1.9.2's 0cf5606d: Now Playing's update skipped while the screen is off. V2.1's twin is its "
+                            "500 ms player timer (0x53cf48, player_timer_start's), whose bal show_player_face (0x53bab4) "
+                            "at 0x53cffc passes no force; which of V2.1's flags (autochange_refresh, "
+                            "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
+                            "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
+                            'a new feature, not ported in a merge step'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
