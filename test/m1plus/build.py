@@ -766,7 +766,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 41
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 43
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404

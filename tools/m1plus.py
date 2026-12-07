@@ -699,6 +699,13 @@ M1PLUS_PORTS = {
 #   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
 #     demo's alone (PDR_M1PLUS); its rootfs has 1.4 MB over ROOTFS_FREE_MIN;
 #   the build summary's room line: m1plus.build prints none.
+# 1.9.2's (NP_TICK is unported above; LABELS' msg_lowarn and msg_actionnotsupport are in M1_LABELS, V2.1's en_US.bin
+# holding both with the Q2's old text):
+#   LABELS' msg_noheadset and msg_no_storage: V2.1's en_US.bin has neither key;
+#   GLOBALS g_sleepflag and CONTEXT_DATA g_sleep_time (sleep_row.c): zero stubs, as Power's Sleep Timer row is unported
+#     (ringnav_powermanager is m1plus_nav_power.c's); V2.1's are sleepflag (1 B) and sleep_time (4 B);
+#   GLOBALS g_autochange_flag, g_forcerefresh_flag and g_playcover_finishflag: zero stubs, read only by
+#     ringnav_np_tick (NP_TICK).
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.1 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
 # the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
@@ -1882,7 +1889,7 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     'msg_playlistfull', 'powerm_deep_off', 'replaygain_track', 'system_time', 'netservice_wifitrans', 'system_keylock',
     'system_reset', 'reset_initset', 'reset_factory', 'screenlock_timeshow', 'screenlock_about', 'screenlock_info1',
     'screenlock_info3', 'about_sn', 'about_version', 'msg_poweroff', 'genre', 'player_era', 'batch_addplaylist',
-    'msg_importplaylist', 'scan_startscan'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
+    'msg_importplaylist', 'scan_startscan', 'msg_lowarn', 'msg_actionnotsupport'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
     ('sset_carmode', 'In-Vehicle mode', 'In-Vehicle Mode'),  # Power's row (LABELS' system_carmode)
     # Controls' Double Tap row (m1plus_nav_display.c), either GPIO's name, short enough to read whole before its switch
