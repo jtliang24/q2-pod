@@ -710,7 +710,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # left; a page with Chinese is its rewrite (or stock's) given in English, each English text with tr_text so a
     # language pack reaches it, but the T9 keyboards' keys (M1_KEYS): 36 pages change, among them ones only V2.1 has.
     from build import CJK, english_ui
-    from m1plus import M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS
+    from m1plus import M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS, M1_PAGES
     from ipod import decode, walk
     raw_ui = 'release/assets/default/raw/ui/'
     pages = re.findall(r'/raw/ui/(.+\.bin)$', run('unsquashfs', '-l', directory/'stock.squashfs'), re.M)  # added pages are checked below
@@ -722,7 +722,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         if not CJK.search(old.decode('utf-8', 'replace')):
             continue
         chinese.add(page)
-        edited = m1plus_ipod.patch_asset(page, old) if page in m1plus_ipod.UI_ASSETS else old
+        edited = (m1plus_ipod.patch_asset(page, old) if page in m1plus_ipod.UI_ASSETS else
+                  M1_PAGES[page](old) if page in M1_PAGES else old)
         assert new == english_ui(page, edited, M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS), page
         assert all((t.get('tr_text') == t['text']) != (page in M1_KEYS)
                    for e, t in zip(walk(decode(edited)), texts) if CJK.search(e[2].get('text', ''))), page
@@ -750,6 +751,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert chinese - changed_ui == {'search_page.bin'}  # its Chinese is the edit's tips, which stock sets (search_tips1)
     keylock = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/keylock_page.bin')))}
     assert [keylock[f'scrlabel{i}']['text'] for i in (1, 2, 3)] == ['Lock Volume Only', 'Lock Buttons Only', 'Lock Volume & Buttons']
+    # Wi-Fi File Transfer's title is whole (no 17-character length) and its instruction scrolls as the Q2's does
+    assert set(M1_PAGES) <= chinese
+    wifits = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/wifitransport_page.bin')))
+              if 'name' in n[2]}
+    assert 'length' not in wifits['label_title'] and wifits['scrlabel_info1']['loop'] == 'true'
     # Stock's English labels (relabel over M1_LABELS): Idle reads Power, sset_prove Certification, no Chinese
     # left but the language names; the table reads back through langpack with only those values changed.
     from build import relabel
@@ -757,7 +763,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 40
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 41
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404
@@ -766,6 +772,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     table = dict(after)
     assert table['sset_powermanager'] == 'Power' and table['sset_prove'] == 'Certification' and table['hifimusic'] == 'HiFi Music'
     assert table['sset_carmode'] == 'In-Vehicle Mode'  # Power's row (m1plus_nav_power.c), in upstream's words
+    # Wi-Fi File Transfer's run-time lines: upstream's instruction, a three-line note
+    assert (table['wifits_info1'], table['wifits_info2']) == (
+        'Open this address in a browser:', 'Use the same Wi-Fi as your browser. Stay on this page: leaving it stops the transfer.')
     # Controls' Double Tap row (m1plus_nav_display.c), either GPIO's, whole before its switch
     assert (table['sset_doublewake'], table['sset_tswake']) == ('Double Tap Wake', 'Tap to Wake')
     # System's title and rows in upstream's words: System, Wireless, Network, Display, Lock Screen

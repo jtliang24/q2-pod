@@ -1828,13 +1828,25 @@ M1_ENGLISH = {
     '无播放或操作时,一分钟后进入深度待机，随时开启,无需关机':
         'After a minute with no playback or input, it goes into standby: it wakes at once, no power-off needed.',
     '开始扫描': 'Scan', '自动更新曲库': 'Automatic Update', '指定文件夹更新': 'Scan specified folders',
-    '请在浏览器中输入以下网址:': 'Enter the following URL into your internet browser:',
+    '请在浏览器中输入以下网址:': 'Open this address in a browser:',
     '请确定此设备与浏览器处于同一WiFi下，请保持在当前页面，关闭页面将中断传输':
-        'Make sure the player is on the same Wi-Fi network as your browser. Stay on this page: leaving it stops the transfer.',
+        'Use the same Wi-Fi as your browser. Stay on this page: leaving it stops the transfer.',
     'USB已连接': 'USB Connected'}
 M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'},  # Screen Off: never (powerm_lighton)
                  'kb_default_t9.bin': {**ENGLISH_IN['kb_default_t9.bin'], '英': 'abc', '，': ',', '。？！': '.?!'},
                  'kb_ascii_t9.bin': {'《》': '«»'}}
+# V2.1's Wi-Fi File Transfer page: its title label shows the whole title (V2.1's length cuts it at 17 characters),
+# and its instruction scrolls when a language's line is wider than the screen, as the Q2's (wifits_info1) does.
+def wifitransport_page(data):
+    from ipod import decode, encode, walk
+    root = decode(data)
+    named = {n[2].get('name'): n[2] for n in walk(root)}
+    check(encode(root) == data and named['label_title'].get('length') == '17' and
+          named['scrlabel_info1'].get('loop') is None, 'Unexpected wifitransport_page')
+    del named['label_title']['length']
+    named['scrlabel_info1'].update(lull='1000', loop='true', ellipses='true')
+    return encode(root)
+M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page}  # V2.1 page -> its edit, before english_ui
 M1_KEYS = {**KEYS, 'kb_default_t9.bin': {**KEYS['kb_default_t9.bin'], '，': ',', 'opt:。？！': 'opt:.?!'},
            'kb_ascii_t9.bin': KEYS['kb_default_t9.bin']}
 # V2.1's strings/en_US.bin relabelled as the Q2's is (build.py relabel): upstream's LABELS rows whose key and old value
@@ -1862,10 +1874,12 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     ('pset_filter', 'Digital filters', 'Digital Filters'), ('pset_memplay', 'Memory playback', 'Memory Playback'),
     ('screenlock_info2', '2.Supports PNG and JPG，resolution exactly 320 x 480，under 1MB;',
      '2. PNG or JPG, exactly 320 x 480 pixels, under 1 MB each.'),
+    # Wi-Fi File Transfer's lines, which V2.1 sets at run time: upstream's instruction (build.py ENGLISH), and a note
+    # three lines long, as its label holds (wifitransport_page)
+    ('wifits_info1', 'Enter the following URL into your internet browser:', 'Open this address in a browser:'),
     ('wifits_info2', 'Make sure the player is connected to the same Wi-Fi network as your other device.Please stay on '
      'opened page until file transfer is finished，otherwise file transfer might be interrupted.',
-     'Make sure the player is connected to the same Wi-Fi network as your other device.Please stay on '
-     'opened page until file transfer is finished, otherwise file transfer might be interrupted.'),
+     'Use the same Wi-Fi as your browser. Stay on this page: leaving it stops the transfer.'),
     ('hifimusic', 'HiFi云曲库', 'HiFi Music'), ('home_sony', '索尼精选', 'Sony Select')))
 
 def takes(path):
@@ -2217,10 +2231,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     chinese = {rel for rel in re.findall(r'/raw/ui/(.+\.bin)$', run('unsquashfs', '-l', sq), re.M) if
                CJK.search(cat('release/assets/default/raw/ui/' + rel).decode('utf-8', 'replace'))}
     check(chinese, 'No Chinese UI text found')
-    for rel in sorted(set(m1plus_ipod.UI_ASSETS) | chinese):
+    for rel in sorted(set(m1plus_ipod.UI_ASSETS) | chinese | set(M1_PAGES)):
         path = 'release/assets/default/raw/ui/' + rel
         original = cat(path)
-        data = m1plus_ipod.patch_asset(rel, original) if rel in m1plus_ipod.UI_ASSETS else original
+        data = (m1plus_ipod.patch_asset(rel, original) if rel in m1plus_ipod.UI_ASSETS else
+                M1_PAGES[rel](original) if rel in M1_PAGES else original)
         if rel in chinese:
             data = english_ui(rel, data, M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS)
         if data == original:
