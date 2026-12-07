@@ -21935,13 +21935,14 @@ def switch_image(m,row):
     return {NAMES['ICON_SWITCH_ON']:'switch_on',NAMES['ICON_SWITCH_OFF']:'switch_off'}.get(image,image)
 if is_m1plus:
     # M1 Plus, Power (m1plus_nav_power.c): upstream's rows first on V2.1's standby list (Idle's second page, its row
-    # Power), in upstream's order and iconless as V2.1's rows: Standby Limit, Charge Limit, In-Vehicle Mode (V2.1's own
+    # Power), in upstream's order and iconless as V2.1's rows: Standby Limit, Charge Limit, USB DAC Charging
+    # (usb_charge.c's; its cases with the guard's), In-Vehicle Mode (V2.1's own
     # string), Battery History (battery.c's page, in the list's five rows) and Boot to (Rockbox on the card); V2.1's
     # rows after. No Wake row (V2.1 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
-    POWER=['Standby Limit: Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'sset_carmode','Battery History','Boot to: Rockbox']
-    assert texts()==POWER and icons==[None]*5 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
+    POWER=['Standby Limit: Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'USB DAC Charging: Off','sset_carmode','Battery History','Boot to: Rockbox']
+    assert texts()==POWER and icons==[None]*6 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
     assert m.nodes[m.settings_view]['children']==rows+m.entries and texts().index('Battery History')<5
-    assert [switch_image(m,rows[i]) for i in (1,2)]==['switch_off']*2
+    assert [switch_image(m,rows[i]) for i in (1,3)]==['switch_off']*2
     assert click(1)==[(1,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[1])=='switch_on'
     assert click(1)==[(0,'Q2POD','CHARGELIMIT')] and texts()==POWER; passed()
     # In-Vehicle Mode: as V2.1's System row (on_syssetback_onclick's case 6, 0x4ad84c; test/m1plus/build.py), the switch
@@ -21949,14 +21950,14 @@ if is_m1plus:
     assert syms['g_carmode']==syms['car_mode'] and syms['g_carmode_state']==syms['carmode_startflag']
     def carmode(): return m.u.mem_read(syms['car_mode'],1)[0],m.get(syms['carmode_startflag'])
     m.word(syms['carmode_startflag'],2)
-    assert click(2)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[2])=='switch_on'
+    assert click(3)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[3])=='switch_on'
     m.word(syms['carmode_startflag'],1)
-    assert click(2)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[2])=='switch_off'
+    assert click(3)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[3])=='switch_off'
     assert texts()==POWER; passed()
     class CarMachine(QueueMachine):  # V2.1's config_init read CARMODE=1
         def __init__(self): super().__init__(); self.byte(syms['car_mode'],1)
     m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=CarMachine)
-    assert texts()==POWER and switch_image(m,rows[2])=='switch_on'; passed()
+    assert texts()==POWER and switch_image(m,rows[3])=='switch_on'; passed()
 else:
     WAKE_ROW=['Wake: Single Press','Volume Guard']
     assert all(switch_image(m,rows[i])=='switch_off' for i in (0,2))
@@ -23977,6 +23978,33 @@ if is_m1plus:
     level(m,80,2); m.pass_(); assert m.charger[-1]==b'0\n' and not shell(m) and m.held()==1
     level(m,75,0); m.pass_(); assert m.charger[-1]==b'1\n' and not shell(m) and m.held()==0
     m.fail=True; assert m.charge_switch(0)==-1 and m.charger[-1]==b'1\n' and m.held()==1; passed()  # no file: -1, the ask kept
+    # Power's USB DAC Charging (usb_charge.c's row, upstream's): Off, On, Never in turn, saved as PLAYSET DAC_CHARGE (V2.1's
+    # DAC dialog's switch, "USB DAC Charging" too) and Q2POD DACCHARGENEVER, the charger written at the click, not a poll later
+    def dac_power(**kw):
+        def make(): q=GuardMachine(**kw); q.usb_config(); return q
+        q,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=make)
+        assert texts()[2].startswith('USB DAC Charging: ') and icons[2] is None; q.saved=[]
+        return q,lambda:texts()[2],lambda:click(2)
+    q,text,click=dac_power(cable=1,never=0)  # Audio and DAC, a wall charger: no host, no DAC screen
+    assert text()=='USB DAC Charging: Off' and q.sysfs==b'1'
+    click(); assert text()=='USB DAC Charging: On' and q.get(syms['g_usbdac_chargeflag'])&255==1 and q.sysfs==b'1'
+    assert q.saved==[('PLAYSET','DAC_CHARGE',1),('Q2POD','DACCHARGENEVER',0)]
+    click(); assert text()=='USB DAC Charging: Never' and q.get(syms['g_usbdac_chargeflag'])&255==0 and q.sysfs==b'0'
+    assert q.saved[2:]==[('PLAYSET','DAC_CHARGE',0),('Q2POD','DACCHARGENEVER',1)] and not shell(q)
+    click(); assert text()=='USB DAC Charging: Off' and q.saved[4:]==[('PLAYSET','DAC_CHARGE',0),('Q2POD','DACCHARGENEVER',0)]
+    assert q.sysfs==b'1'; passed()
+    # a host linked (V2.1's usbmode_page open): Off stops charging as the DAC dialog's switch does, On charges again
+    q,text,click=dac_power(pref=1,cable=1,never=0); q.open_pages={'usbmode_page'}; assert text()=='USB DAC Charging: On' and q.sysfs==b'1'
+    click(); click(); assert text()=='USB DAC Charging: Off' and q.sysfs==b'0'
+    click(); assert text()=='USB DAC Charging: On' and q.sysfs==b'1'; passed()
+    # Never leaves USB Storage charging; Charge Limit's hold wins over On
+    q,text,click=dac_power(cable=1,mode=0); assert text()=='USB DAC Charging: Never' and q.sysfs==b'1'; passed()
+    q,text,click=dac_power(cable=1,never=0,config={'CHARGELIMIT':'1'}); level(q,80,2); q.pass_(); assert q.sysfs==b'0'
+    click(); assert text()=='USB DAC Charging: On' and q.sysfs==b'0'; passed()
+    # the DAC dialog's switch over this page shows in the row when Power is back in front
+    q,text,click=dac_power(pref=1,cable=1,never=0); q.dac_flag(0)
+    f,ctx=q.handler(q.top,O['EVT_WINDOW_FOREGROUND']); q.call(address=f,args=(ctx,q.event,0,0),gap=0)
+    assert text()=='USB DAC Charging: Off'; passed()
 # The screen-off pass idles SCREEN_OFF_SLEEP_MS, and a screen-on pass with no input or animation for
 # IDLE_MS idles IDLE_SLEEP_MS. No file is touched.
 inp_hook=HOOKS['window_manager_dispatch_input_event'][0]
@@ -24756,11 +24784,11 @@ def boot_row(value=None,mode=0o100755):
         assert m.call(address=HOOKS['systemset_powermanager_page_init'][0],args=(m.top,5,0,0),gap=0)==0
         kids=m.nodes[view]['children']
         if mode!=0o100755:  # no Boot to
-            assert len(kids)==6 and kids[4:]==entries
+            assert len(kids)==7 and kids[5:]==entries
             return m,None,None
-        assert len(kids)==7 and kids[5:]==entries
-        label=next(c for c in m.nodes[kids[4]]['children'] if m.nodes[c]['type']=='hscroll_label')
-        return m,kids[4],label
+        assert len(kids)==8 and kids[6:]==entries
+        label=next(c for c in m.nodes[kids[5]]['children'] if m.nodes[c]['type']=='hscroll_label')
+        return m,kids[5],label
     entries,kids=sysset_page(m)
     # Click With Headphones under Key Tone, hidden while Key Tone is off
     hp=m.nodes[kids[6]]['children'][0]; icon,label=m.nodes[hp]['children'][:2]

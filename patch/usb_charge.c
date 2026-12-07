@@ -158,7 +158,7 @@ static int dac_shown(void *ctx, event_t *event) {
 }
 void usb_charge_row(widget_t *win, widget_t *view) {
     if (!view) return;
-    usb_charge.row = list_row(view, "usb_chargeswitch", dac_click, 0);
+    usb_charge.row = list_row(view, ICON_CHARGE, dac_click, 0);
     dac_text();
     widget_on(win, EVT_WINDOW_FOREGROUND, dac_shown, 0);
 }
