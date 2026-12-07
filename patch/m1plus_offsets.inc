@@ -513,6 +513,10 @@ static inline int arc_out(int r, int y) {
 #define CHARGER_SYSFS "/sys/class/power_supply/battery/charger"
 #define DAC_CHARGE_SECTION "PLAYSET"
 #define DAC_CHARGE_KEY "DAC_CHARGE"
+#define DAC_CHARGE_DEFAULT 1 /* turned On once (usb_charge.c dac_default) */
+/* check_otg_status's last reading of the ID pin PD18 (a word in V2.1's .data, 1 at boot): 0 while
+ * the M1 powers a USB device, which the USB charging guard reads as the Q2's g_last_otgid. */
+#define OTG_LAST_ID 0x97c920
 /* Standby limit (docs/internals.md#standby-limit): its three choices after Off, in hours of one
  * Standby, after which the Q2 powers off. The M1 hooks V2.1's toolsIntoStandby (0x5e5228) the same way. */
 #define STANDBY_LIMIT_1 1

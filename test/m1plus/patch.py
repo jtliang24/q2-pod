@@ -23882,30 +23882,101 @@ level(m,90); assert m.pass_(O['CHARGE_POLL_MS']-1)[0]==[] and m.pass_(1)[0]==[0]
 m.open_pages=['usbmode_page']; m.byte(syms['g_usbdac_chargeflag'],0); level(m,70); assert m.pass_()[0]==[0]; passed()
 m=PowerMachine(); level(m,95,2); assert m.pass_()[0]==[]; passed()  # the limit off: stock charges
 if is_m1plus:
-    # The charge switch (usb_charge.c ringnav_charge_switch; V2.1's toolsSetChargeSwitch hooked, test/m1plus/build.py): the
-    # AXP2101's battery/charger written "1\n" or "0\n" with open and write, no shell, for V2.1's own callers and Charge
-    # Limit's alike, each applied as asked; a hold reads as not charging (usb_charge_held, the bar's charge icon).
+    # The USB charging guard (usb_charge.c; V2.1's toolsSetChargeSwitch, config_init, usb_detect and check_usb_status hooked,
+    # test/m1plus/build.py): test/fw/test_usb_charge.py's cases on the M1's switch, the AXP2101's battery/charger, written
+    # "1\n" or "0\n" with open and write, no shell, and read back (sysfs: b'1' charging, b'0' held); OTG_LAST_ID 0 while the
+    # M1 powers a USB device. pref: the DAC_CHARGE stock reads; own: Q2POD DACCHARGEOWN (None: missing); never: DACCHARGENEVER.
     CHARGER='/sys/class/power_supply/battery/charger'
-    class ChargerMachine(PowerMachine):
-        def __init__(self,config={}):
-            super().__init__(config); self.handlers.pop(syms['switch_charge_enable'],None); self.charger=[]; self.fail=False
-            for n in ('write@GLIBC_2.0','system@GLIBC_2.0'): self.handlers[syms[n]]='p:'+n
+    class GuardMachine(PowerMachine):
+        def __init__(self,pref=0,mode=1,cable=0,own=2,never=1,config={}):
+            super().__init__({'DACCHARGENEVER':str(never),**({} if own is None else {'DACCHARGEOWN':str(own)}),**config})
+            self.handlers.pop(syms['switch_charge_enable'],None)
+            for n in ('write@GLIBC_2.0','read@GLIBC_2.0','system@GLIBC_2.0'): self.handlers[syms[n]]='p:'+n
+            for n in ('usb_config','usb_detect','usb_status'): self.handlers[payload_syms[f'stock_{n}_trampoline']]='stock_'+n
+            self.handlers[syms['write_int_config']]='guard:write_int_config'
+            self.pref,self.usbmode,self.cable=pref,mode,cable; self.sysfs=b'1'; self.charger=[]; self.saved=[]; self.fail=False
+            self.at_config=self.at_dispatch=None
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,''); a,b,c=(u.reg_read(r) for r in REGS[:3])
             if name=='p:open@GLIBC_2.0' and self.text(a)==CHARGER:
                 self.calls.append(('open',a,b,0)); self.returns(0xffffffff if self.fail else 0x5c); return
-            if name=='p:write@GLIBC_2.0' and a==0x5c: self.charger.append(bytes(u.mem_read(b,c))); self.returns(c); return
+            if name=='p:write@GLIBC_2.0' and a==0x5c:
+                data=bytes(u.mem_read(b,c)); self.charger.append(data); self.sysfs=data[:1]; self.returns(c); return
+            if name=='p:read@GLIBC_2.0' and a==0x5c: u.mem_write(b,self.sysfs[:1]); self.returns(1); return
+            if name=='stock_usb_config':  # stock's config_init: the saved choice and USB mode read
+                self.at_config=self.sysfs; self.byte(syms['g_usbdac_chargeflag'],self.pref); self.byte(syms['g_usbmode'],self.usbmode)
+                self.returns(77); return
+            if name=='stock_usb_detect': self.returns(self.cable); return
+            if name=='stock_usb_status': self.at_dispatch=self.sysfs; self.returns(55); return
+            if name=='guard:write_int_config':
+                self.saved.append((self.text(b),self.text(c),signed(a))); self.config[self.text(c)]=str(signed(a)); self.returns(0); return
             return super().hook(u,address,size,unused)
-        def switch(self,on): return signed(self.call(address=syms['switch_charge_enable'],args=(on,0,0,0),gap=0))
+        def charge_switch(self,on): return signed(self.call(address=syms['switch_charge_enable'],args=(on,0,0,0),gap=0))
+        def usb_config(self): return self.call(address=HOOKS['config_init'][0],args=(0,0,0,0),gap=0)
+        def usb_detect(self): return self.call(address=HOOKS['usb_detect'][0],args=(0,0,0,0),gap=0)
+        def usb_status(self): return self.call(address=HOOKS['check_usb_status'][0],args=(0,0,0,0),gap=0)
+        def dac_flag(self,v): self.byte(syms['g_usbdac_chargeflag'],v)
         def held(self): return self.call(address=payload_syms['usb_charge_held'],args=(0,0,0,0),gap=0)
     def shell(m): return 'system' in [c[0] for c in m.calls]
-    m=ChargerMachine()  # each call clears m.calls: what it ran is read before the next
-    assert m.switch(0)==0 and [c[2] for c in m.calls if c[0]=='open']==[0x80001] and not shell(m)  # O_WRONLY | O_CLOEXEC
-    assert m.charger==[b'0\n'] and m.held()==1
-    assert m.switch(1)==0 and m.charger==[b'0\n',b'1\n'] and m.held()==0
-    m.fail=True; assert m.switch(0)==-1 and m.charger==[b'0\n',b'1\n'] and m.held()==1; passed()  # no file: -1, the ask kept
-    m=ChargerMachine({'CHARGELIMIT':'1'}); level(m,80,2); m.pass_(); assert m.charger==[b'0\n'] and not shell(m) and m.held()==1
-    level(m,75,0); m.pass_(); assert m.charger==[b'0\n',b'1\n'] and not shell(m) and m.held()==0; passed()
+    LAST_ID=O['OTG_LAST_ID']
+    # off held before the settings are read, and through failed links and reconnects (Never)
+    q=GuardMachine(); assert q.get(LAST_ID)==1  # V2.1's .data: no USB device
+    q.charge_switch(1); assert q.charger==[b'0\n'] and [c[2] for c in q.calls if c[0]=='open']==[0x80001] and not shell(q)  # O_WRONLY | O_CLOEXEC
+    assert q.usb_config()==77
+    for cable in (1,1,0,1,0): q.cable=cable; assert q.usb_detect()==cable; q.usb_status(); q.charge_switch(1)
+    assert set(q.charger)=={b'0\n'}; passed()
+    # a switch left charging (Rockbox's hand-back) is held while stock reads the settings, not only after
+    q=GuardMachine(); q.usb_config(); assert q.at_config==b'0' and q.sysfs==b'0'; passed()
+    # a saved On charges only once the settings are read
+    q=GuardMachine(pref=1,cable=1); q.usb_config(); assert q.charger[0]==b'0\n' and q.at_config==b'0' and q.sysfs==b'1'; passed()
+    # On and Off take effect on the guarded write
+    q=GuardMachine(cable=1); q.usb_config(); q.dac_flag(1); q.charge_switch(1); assert q.sysfs==b'1'
+    q.dac_flag(0); q.charge_switch(0); assert q.sysfs==b'0'; q.charge_switch(1); assert q.sysfs==b'0'; passed()
+    # USB Storage charges under Never, and is held again before the DAC gadget's dispatch
+    q=GuardMachine(mode=0); q.usb_config(); assert q.sysfs==b'0'
+    q.cable=1; q.usb_detect(); assert q.sysfs==b'1'
+    q.byte(syms['g_usbmode'],1); assert q.usb_status()==55 and q.at_dispatch==b'0'
+    q.byte(syms['g_usbmode'],0); q.usb_status(); assert q.at_dispatch==b'1'
+    q.cable=0; q.usb_detect(); assert q.sysfs==b'0'; passed()
+    # Charge Limit's hold is not undone by a cable or USB mode's poll
+    q=GuardMachine(pref=1); q.usb_config(); q.charge_switch(0)
+    for cable in (1,0,1): q.cable=cable; q.usb_detect(); q.usb_status(); assert q.sysfs==b'0'
+    q.charge_switch(1); assert q.sysfs==b'1'; passed()
+    # a switch found otherwise is written again at once
+    q=GuardMachine(); q.usb_config(); q.usb_detect(); assert [c[2] for c in q.calls if c[0]=='open']==[0x80000]  # read back, O_RDONLY | O_CLOEXEC
+    q.sysfs=b'1'; before=len(q.charger); q.usb_detect(); assert q.sysfs==b'0' and len(q.charger)==before+1; passed()
+    q=GuardMachine(); q.usb_config(); q.sysfs=b'x'; before=len(q.charger); q.usb_detect(); assert q.sysfs==b'0' and len(q.charger)==before+1; passed()  # unreadable
+    # unknown settings or cable state grant no charging
+    for pref,mode,cable in ((2,1,1),(255,1,1),(0,2,1),(0,255,1),(0,0,-1)):
+        q=GuardMachine(pref=pref,mode=mode,cable=cable); q.usb_config(); q.charge_switch(1); q.usb_status()
+        assert q.charger and set(q.charger)=={b'0\n'},(pref,mode,cable); passed()
+    # a choice not made since this build starts On once (DAC_CHARGE_DEFAULT; the Q2's Off), then is the user's
+    for pref,own in ((0,None),(1,None),(1,1),(0,1)):  # V2.1's config.ini (DAC_CHARGE=0), no key, an older mark
+        q=GuardMachine(pref=pref,cable=1,own=own,never=0); q.usb_config()
+        assert q.at_config==b'0' and q.get(syms['g_usbdac_chargeflag'])&255==1 and q.sysfs==b'1'
+        assert q.saved==[('PLAYSET','DAC_CHARGE',1),('Q2POD','DACCHARGEOWN',2)],q.saved
+        q.pref=0; q.usb_config()  # then turned Off, and a restart: kept, and a charger still charges until a host links
+        assert q.get(syms['g_usbdac_chargeflag'])&255==0 and len(q.saved)==2 and q.sysfs==b'1'; passed()
+    # a saved Never stays and holds charging before the settings and a cable's insertion
+    q=GuardMachine(); q.usb_config(); assert q.at_config==b'0' and q.sysfs==b'0' and q.saved==[]
+    q.cable=1; q.usb_detect(); q.usb_status(); assert q.at_dispatch==b'0' and q.sysfs==b'0'; passed()
+    # Off charges from a charger, stops once a host links (usbmode_page_init's switch(0)) and charges after it leaves
+    q=GuardMachine(cable=1,never=0); q.usb_config(); q.dac_flag(0); q.usb_detect(); q.usb_status(); assert q.sysfs==b'1'
+    q.charge_switch(0)
+    for _ in range(3): q.usb_detect(); q.usb_status(); assert q.sysfs==b'0'
+    q.charge_switch(1); assert q.sysfs==b'1'; passed()  # usbmode_exit's
+    # nothing charges while the M1 powers a USB device (check_otg_status's OTG_LAST_ID 0)
+    for pref,never,mode in ((1,0,1),(0,0,1),(0,0,0),(0,1,0)):
+        q=GuardMachine(pref=pref,never=never,mode=mode,cable=1); q.usb_config(); q.dac_flag(pref); q.usb_detect(); assert q.sysfs==b'1'
+        q.word(LAST_ID,0); before=len(q.charger)
+        for _ in range(3): q.usb_detect(); q.usb_status(); q.charge_switch(1); assert q.sysfs==b'0'  # its own 5 V reads as a cable; Charge Limit's hand-back
+        assert set(q.charger[before:])=={b'0\n'}
+        q.word(LAST_ID,1); q.usb_status(); assert q.sysfs==b'1'; passed()
+    # Charge Limit through the guard, no shell; a hold reads as not charging (usb_charge_held, the bar's charge icon)
+    m=GuardMachine(pref=1,config={'CHARGELIMIT':'1'}); m.usb_config(); assert m.held()==0
+    level(m,80,2); m.pass_(); assert m.charger[-1]==b'0\n' and not shell(m) and m.held()==1
+    level(m,75,0); m.pass_(); assert m.charger[-1]==b'1\n' and not shell(m) and m.held()==0
+    m.fail=True; assert m.charge_switch(0)==-1 and m.charger[-1]==b'1\n' and m.held()==1; passed()  # no file: -1, the ask kept
 # The screen-off pass idles SCREEN_OFF_SLEEP_MS, and a screen-on pass with no input or animation for
 # IDLE_MS idles IDLE_SLEEP_MS. No file is touched.
 inp_hook=HOOKS['window_manager_dispatch_input_event'][0]

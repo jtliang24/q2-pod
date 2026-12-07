@@ -125,7 +125,11 @@ def boot_check(s90play=None):
             script = script.replace(WIFI_OFF, f'echo wifi >> {r}/order')
             script = script.replace('killall -9 bluetoothd bluealsa rtk_hciattach', 'kill_bluetooth')
             script = script.replace('/usr/bin/cmd_gpio set_func PD20 output0', 'reset_bluetooth')
-            assert script.count('/usr/bin/cmd_gpio set_func PE22 output0') == 1  # Rockbox starts with charging allowed (S12 inhibits it)
+            # Rockbox starts with charging allowed (S12 inhibits it): the Q2's PE22, the M1's charger attribute (m1plus.py)
+            from m1plus import ROCKBOX_CHARGE_M1PLUS
+            charge = (ROCKBOX_CHARGE_M1PLUS[1] if s90play else ROCKBOX_CHARGE_M1PLUS[0]).decode()
+            assert script.count(charge) == 1 and script.count('PE22') == (0 if s90play else 1)
+            script = script.replace(charge, f'echo gpio >> {r}/order')
             script = script.replace('/usr/bin/cmd_gpio', 'echo gpio >> ' + str(r) + '/order; : ')
             assert 'usleep 300000' in script  # Home's hand-over pauses before Rockbox: logged, its place is the point
             script = script.replace('usleep 300000', f'echo settle >> {r}/order')
@@ -427,6 +431,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     boot = read('rootfs.squashfs', BOOT)
     assert sha(boot) == manifest['q2boot_sha256'] and boot[:4] == b'\x7fELF' and boot[36:40] == helper[36:40]
     expected_start = read('stock.squashfs', S90PLAY).replace(*BOOT_HOOK)
+    if m1plus: expected_start = expected_start.replace(*m1.ROCKBOX_CHARGE_M1PLUS)  # the charger attribute for Rockbox
     if manifest['dev']:
         remote = read('rootfs.squashfs', REMOTE)
         assert sha(remote) == manifest['q2remote_sha256'] and remote[:4] == b'\x7fELF'
@@ -449,6 +454,12 @@ def shared_checks(directory, manifest, stock, demo, read):
     for path, hook in ((PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):  # APP_UID in audio for bluealsa's dbus policy
         assert read('rootfs.squashfs', path) == read('stock.squashfs', path).replace(*hook)
     assert read('rootfs.squashfs', Q2MOUNT) == Q2MOUNT_SH
+    if m1plus:  # the USB charging guard's boot script (m1plus.py S12USBCHARGE_M1PLUS), executable, after S11module_driver_default
+        assert read('rootfs.squashfs', m1.S12USBCHARGE) == m1.S12USBCHARGE_M1PLUS
+        assert b'start) echo 0 > /sys/class/power_supply/battery/charger ;;' in m1.S12USBCHARGE_M1PLUS
+        mode = next(l for l in run('unsquashfs', '-lls', directory/'rootfs.squashfs', m1.S12USBCHARGE).splitlines()
+                    if l.endswith('/'+m1.S12USBCHARGE)).split()[0]
+        assert mode == '-rwxr-xr-x', mode
     mode = next(l for l in run('unsquashfs', '-lls', directory/'rootfs.squashfs', Q2MOUNT).splitlines() if l.endswith('/'+Q2MOUNT)).split()[0]
     assert mode.startswith('-rwx') and mode[9] == 'x', mode
     assert demo[fileoff(demo, CARD_MOUNT_FMT):][:20] == CARD_MOUNT_LINE[1]
@@ -595,7 +606,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, RTC_READ_M1PLUS,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page,
-                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS)
+                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # One Now Playing for the local page and Spotify's (m1plus_np_view.c): navigation.c takes the file under M1PLUS where the Q2 has its
@@ -1541,10 +1552,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                                    0x8fbc0010, 0x2652ffff, 0x1640fff6)
     assert got(0x4e7918) == stock_syms['toolsCheckMount'] and got(0x4e7934) == stock_syms['usleep@GLIBC_2.0']
     assert words(0x4e7944, 1) == (0x2412001f,) and stock_syms['into_standby'] < 0x4e790c
-    # The charge switch (usb_charge.c ringnav_charge_switch, hooked): V2.1's toolsSetChargeSwitch(on) is memset(buf, 0,
+    # The charge switch (usb_charge.c ringnav_usb_charge, hooked): V2.1's toolsSetChargeSwitch(on) is memset(buf, 0,
     # 128), sprintf(buf, "echo %d > <CHARGER_SYSFS>", on), system(buf), and nothing else. Its four callers, each a GOT call
-    # (GOT[-0x56d0]): usbmode_page_init (1) and dialog_dialog_bt_test_init and allmusic_page_init (0), each after testing
-    # usbdac_chargeflag (GOT[-0x56d8]) for 1, and the usbmode_exit wrapper (1). config_init reads that flag as PLAYSET
+    # (GOT[-0x56d0]): usbmode_page_init (1, else 0 at 0x545ff8) and dialog_dialog_bt_test_init and allmusic_page_init (0),
+    # each after testing usbdac_chargeflag (GOT[-0x56d8]) for 1, and the usbmode_exit wrapper (1). config_init reads that flag as PLAYSET
     # DAC_CHARGE (toolsReadConfig, default "0"; atoi; anything but 0 or 1 is 0).
     charger = re.search(r'^#define CHARGER_SYSFS "([^"]+)"', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M)[1]
     dac_key = re.findall(r'^#define DAC_CHARGE_(SECTION|KEY) "([^"]+)"', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M)
@@ -1564,12 +1575,30 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock_syms['usbmode_page_init'] < 0x545f20 and stock_syms['dialog_dialog_bt_test_init'] < 0x473994
     assert stock_syms['allmusic_page_init'] < 0x528cd4 and stock_syms['usbmode_exit'] < 0x545984
     assert words(0x545f14, 3) == (0x8c430000, 0x24020001, 0x14620036) and words(0x545974, 4)[1:] == (0x0411ff78, 0, 0x8fbc0010)
+    assert words(0x545ff8, 2) == (0x0320f809, 0x00002025)  # the bne's target: jalr $t9 (the switch, loaded in its delay slot), a0 0
     config = stock_syms['config_init']
     assert config < 0x4e5230 and got(0x4e5230) == stock_syms['toolsReadConfig'] and got(0x4e5250) == stock_syms['atoi@GLIBC_2.0']
     assert [n for n, _ in dac_key] == ['SECTION', 'KEY'] and compared(0x4e5224, 0x4e5234)[1].decode() == dac_key[0][1]
     assert compared(0x4e5228, 0x4e523c)[1].decode() == dac_key[1][1] and compared(0x4e5220, 0x4e522c)[1] == b'0'
     assert words(0x4e5264, 2) == (0x2c430002, 0x0003100a) and got(0x4e5274) == stock_syms['usbdac_chargeflag']
     assert words(0x4e5280, 1) == (0xac620000,)  # sw v0, 0(v1)
+    # The USB charging guard (usb_charge.c), hooked at config_init, usb_detect and check_usb_status as on the Q2 (PIC entries,
+    # checked with every hook). usb_detect is !toolsGpioGetValue("PD17"), the cable. check_otg_status reads the ID pin PD18
+    # and, when it changed from the .data word OTG_LAST_ID (GOT[-0x5778] 0x980000, -0x36e0; 1 at boot), switches PE22 and
+    # stores the reading there: 0 while it powers a USB device.
+    for name, trampoline in (('config_init', 'usb_config'), ('usb_detect', 'usb_detect'), ('check_usb_status', 'usb_status')):
+        assert M1PLUS_HOOKS[name][::2] == (stock_syms[name], trampoline), name
+    detect = stock_syms['usb_detect']
+    assert words(detect + 0xc, 11) == (0x27bdffe0, 0x8f848020, 0x8f99b368, 0xafbf001c, 0xafbc0010, 0x0320f809, 0x2484a8ec,
+                                       0x8fbf001c, 0x2c420001, 0x03e00008, 0x27bd0020), 'usb_detect: not the audited body'
+    assert got(detect + 0x14) == stock_syms['toolsGpioGetValue'] and compared(detect + 0x10, detect + 0x24)[1] == b'PD17'
+    otg, last_id = stock_syms['check_otg_status'], defines('m1plus_offsets.inc')['OTG_LAST_ID']
+    assert otg == 0x4cdf4c and last_id == 0x97c920 and words(last_id, 1) == (1,)
+    assert words(otg + 0x30, 19) == (0x8f848020, 0x8f99b368, 0x0320f809, 0x24849b00, 0x8fbc0010, 0x00408025, 0x8f82a888,
+                                     0x8c43c920, 0x1203000a, 0x00408825, 0x8f848020, 0x24050001, 0x12000002, 0x8f99a91c,
+                                     0x00002825, 0x0320f809, 0x24849b08, 0x8fbc0010, 0xae30c920), 'check_otg_status: not the audited body'
+    assert got(otg + 0x34) == stock_syms['toolsGpioGetValue'] and compared(otg + 0x30, otg + 0x3c)[1] == b'PD18'
+    assert got(otg + 0x48) == 0x980000 and got(otg + 0x64) == stock_syms['toolsGpioSetValue'] and compared(otg + 0x58, otg + 0x70)[1] == b'PE22'
     # SyncLink's keys (1.5.0's ringnav_post_key, hooked): on_wm_idle_status posts SyncLink's 0x65 (Play/Pause), 0x66 and
     # 0x67 (by rotate_mode, 0x4cece8: 215 or 214) as a press (li $a1, 1) and a release of main_loop() through
     # main_loop_post_key_event (GOT[-0x4be0]), each key its li $a2.
@@ -1919,7 +1948,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     xx = 'release/assets/default/raw/images/xx/'
     added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks', 'photos',
                                                                     'longsongs', 'era')} | {
-             xx+f'stream_{n}.png' for n in ('spotify', 'radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT} | ({REMOTE} if manifest['dev'] else set())
+             xx+f'stream_{n}.png' for n in ('spotify', 'radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT, S12USBCHARGE} | ({REMOTE} if manifest['dev'] else set())
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too

@@ -30,21 +30,14 @@ static int charge_off(void) {
     return n == 1 && (c == '0' || c == '1') ? c == '0' : -1;
 }
 
-/* V2.1's own callers of its switch (USB mode's page and exit, the music page, the Bluetooth test)
- * and Charge Limit's, through charge_set: what each asks is applied as asked, which
- * usb_charge_held reports. */
-int ringnav_charge_switch(int on) {
-    pthread_mutex_lock(usb_charge.mutex);
-    int result = charge_set(on == 1);
-    usb_charge.applied = on == 1;
-    usb_charge.have_applied = 1;
-    pthread_mutex_unlock(usb_charge.mutex);
-    return result;
-}
+/* While the M1 Plus powers a USB device: V2.1's check_otg_status keeps the ID pin PD18's last
+ * reading at OTG_LAST_ID, 0 then (the Q2's g_last_otgid is 1). */
+#define otg_powered() (*(volatile int *)OTG_LAST_ID == 0)
 #else
 /* The Q2's charge enable is GPIO PE22, active low. */
 #define charge_set(on) toolsGpioSetValue("PE22", !(on))
 #define charge_off() toolsGpioGetValue("PE22")
+#define otg_powered() g_last_otgid
 #endif
 
 /* Off allows what stock asks: usbmode_page_init asks for g_usbdac_chargeflag once a host links,
@@ -53,7 +46,7 @@ int ringnav_charge_switch(int on) {
  * Storage aside. None charges while check_otg_status powers a USB device (g_last_otgid: it set
  * PE22 off and its 5 V out on), which the charger would take back as a cable. */
 static int charge_apply(int force) {
-    int allowed = usb_charge.ready && !g_last_otgid &&
+    int allowed = usb_charge.ready && !otg_powered() &&
                   (g_usbdac_chargeflag == 1 || !usb_charge.never ||
                    (usb_charge.cable == 1 && g_usbmode == 0));
     int enable = allowed && (!usb_charge.have_request || usb_charge.requested);
@@ -81,12 +74,13 @@ int ringnav_usb_charge(int on) {
  * copies in at first boot or a reset says 0, Off. 1.8.2 to 1.8.6 turned every Q2 On once and
  * marked it Q2POD DACCHARGEOWN 1; mark 2 turns it Off once again, then the key is the user's.
  * ponytail: an On chosen since 1.8.2 is turned Off once, as nothing tells it from the one 1.8.2
- * set; the changelog says so. */
+ * set; the changelog says so. The M1 Plus's is PLAYSET DAC_CHARGE (V2.1's default "0", its
+ * config.ini 0), turned On once (DAC_CHARGE_DEFAULT): its users' choice. */
 static void dac_default(void) {
     usb_charge.never = config_value("Q2POD", "DACCHARGENEVER", 2, 0);
     if (config_value("Q2POD", "DACCHARGEOWN", 3, 0) == 2) return;
-    g_usbdac_chargeflag = 0;
-    write_int_config(0, DAC_CHARGE_SECTION, DAC_CHARGE_KEY);
+    g_usbdac_chargeflag = DAC_CHARGE_DEFAULT;
+    write_int_config(DAC_CHARGE_DEFAULT, DAC_CHARGE_SECTION, DAC_CHARGE_KEY);
     write_int_config(2, "Q2POD", "DACCHARGEOWN");
 }
 

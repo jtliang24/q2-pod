@@ -615,14 +615,7 @@ M1PLUS_PORTS = {
     'on_cancelchoice_onclick': ('q2only', "1.8.8: Scan Folders' Cancel; V2.1's page has none (its navbar holds Return, "
                                           'Now Playing and Select All): the kept ticks go when the page is left'),
     # 1.7.6
-    'check_usb_status': ('unported', "1.8.0: USB charging guard (usb_charge.c's ringnav_usb_status, which replaced "
-                                     "1.7.5's usb_dac.c); the guard is unported"),
     'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
-    # 1.8.1: the USB charging guard drives the Q2's charge enable, GPIO PE22 (usb_charge.c)
-    'switch_charge_enable': ('unported', "1.8.1: USB charging guard; V2.1's switch (toolsSetChargeSwitch) is hooked "
-                                         'to the plain sysfs write (ringnav_charge_switch), not yet the guard'),
-    'config_init': ('unported', '1.8.1: USB charging guard (the charge choice applied at boot); the guard is unported'),
-    'usb_detect': ('unported', "1.8.1: USB charging guard (a cable's insertion); the guard is unported"),
     # 1.8.1's V1.36 sites. Most hold V1.36's own behaviour back to V1.34's: V2.1 behaves as V1.32 there.
     'ALBUM_LABELS': ('q2only', "V1.36's Albums rows set their labels' focus through set_hscroll_label_attribute; "
                                'V2.1 has no such function'),
@@ -663,7 +656,6 @@ M1PLUS_PORTS = {
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
 #     SCRATCH_MAX plus the M1's 32 KB);
 #   STOCK_PAGES: stock V1.36's coverflow, spectrum and vu pages, dropped from its image; V2.1 has none;
-#   S12usbcharge: the USB charging guard's boot script; the guard is unported (switch_charge_enable);
 #   WHEELMODE (DEFAULT_CONFIG_OFF): V1.36's Wheel Function key; V2.1 has none;
 #   pane_icon: Classic's Streaming pane icons; Classic is unported.
 # 1.8.4's, each ruled out likewise:
@@ -706,6 +698,18 @@ CARD_MOUNT_M1PLUS = (0x7523b0, (0x5458c8, 0x24a523b0))  # addiu $a1, $a1, 0x23b0
 # would leave a formatted card root's and every app root until the next mount. Its addiu at 0x4d8a4c takes q2mount's line
 # instead (q2mount reads only $1), so it mounts for APP_UID too, with stock's plain mount as q2mount's last try.
 FORMAT_MOUNT_M1PLUS = (0x4d8a4c, 0x24a5aa28, 0x24a523b0)  # addiu $a1, $a1, -0x55d8 -> 0x23b0
+# The USB charging guard's boot script and Rockbox's hand-back (build.py's S12usbcharge and BOOT_HOOK's PE22 line): the
+# M1's charge switch is the AXP2101's attribute (m1plus_offsets.inc CHARGER_SYSFS), a built-in driver's, so S12 holds
+# charging off before demo reads its DAC charging choice, and Rockbox, which never writes it, starts with charging on.
+CHARGER_SYSFS_M1PLUS = re.search(r'^#define CHARGER_SYSFS "([^"]+)"', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M)[1]
+S12USBCHARGE = 'etc/init.d/S12usbcharge'
+S12USBCHARGE_M1PLUS = f'''#!/bin/sh
+# S12: the charger's driver is in, but the player has not read its saved DAC charging choice.
+case "$1" in
+    start) echo 0 > {CHARGER_SYSFS_M1PLUS} ;;
+esac
+'''.encode()
+ROCKBOX_CHARGE_M1PLUS = (b'/usr/bin/cmd_gpio set_func PE22 output0', f'echo 1 > {CHARGER_SYSFS_M1PLUS}'.encode())
 # The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.1's config_init reads
 # STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.1's says COVERMODE=0 already, and
 # WHEELMODE is ruled out above.
@@ -995,10 +999,15 @@ M1PLUS_HOOKS = {
     # Standby Limit: into_standby's suspend to RAM (V1.32's device_standby's), V1.32's instruction for
     # instruction; the M1's rtc-ingenic has the same wakealarm
     'toolsIntoStandby': (0x5e5228, 'ringnav_standby', 'standby'),
-    # The charge switch: V2.1's toolsSetChargeSwitch (V1.36's switch_charge_enable) echoes 1 or 0 to the AXP2101's
-    # battery/charger through system(); usb_charge.c's ringnav_charge_switch writes the file, for its callers (usbmode_page_init,
-    # the usbmode_exit wrapper, allmusic_page_init, dialog_dialog_bt_test_init) and Charge Limit's
-    'toolsSetChargeSwitch': (0x5ec2c8, 'ringnav_charge_switch', None),
+    # The USB charging guard (usb_charge.c): V2.1's toolsSetChargeSwitch (V1.36's switch_charge_enable) echoes 1 or 0 to the
+    # AXP2101's battery/charger through system(); ringnav_usb_charge writes the file as the guard allows, for its callers
+    # (usbmode_page_init's usbdac_chargeflag once a host links, the usbmode_exit wrapper's 1, allmusic_page_init's and
+    # dialog_dialog_bt_test_init's 0) and Charge Limit's. config_init reads DAC_CHARGE with charging held; usb_detect is
+    # PD17, a cable; check_usb_status, USB mode's poll.
+    'toolsSetChargeSwitch': (0x5ec2c8, 'ringnav_usb_charge', None),
+    'config_init': (0x4e5030, 'ringnav_usb_config', 'usb_config'),
+    'usb_detect': (0x4d6f30, 'ringnav_usb_detect', 'usb_detect'),
+    'check_usb_status': (0x4ce1e8, 'ringnav_usb_status', 'usb_status'),
     # Standby's resume waits at most 30 x 50 ms for the card's mount (into_standby's toolsCheckMount loop, 0x4e790c), as
     # the Q2's device_standby does: no removed and inserted toasts on the wake. V2.1's check_cardmount_status asks for
     # the toast with a word set to 1 (CARD_TOAST), where V1.36's stores a byte.
@@ -2076,6 +2085,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     s90play = cat(S90PLAY)
     check(s90play.count(BOOT_HOOK[0]) == 1 and s90play.count(REMOTE_HOOK[0]) == 1, 'Unexpected S90play')
     s90play = s90play.replace(*BOOT_HOOK)
+    check(s90play.count(ROCKBOX_CHARGE_M1PLUS[0]) == 1, 'Unexpected Rockbox charge line')
+    s90play = s90play.replace(*ROCKBOX_CHARGE_M1PLUS)
     check(s90play.count(LOG_HOOK[0]) == 1, 'Unexpected demo loop')
     (out/'S90play').write_bytes(s90play.replace(*REMOTE_HOOK).replace(*LOG_HOOK) if dev else s90play)
     s11logo = cat(S11LOGO)
@@ -2153,6 +2164,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         HELPER: (HELPER_LIKE, compile_helper(out, cat, 'video', 'q2video', HELPER_LIBS)),
         SCROBBLE_CA: ('etc/hosts', (ROOT/'assets/scrobble-ca.pem').read_bytes()),
         Q2MOUNT: ('etc/init.d/S20urandom', Q2MOUNT_SH),  # an executable script's, as build.py's
+        S12USBCHARGE: ('etc/init.d/S20urandom', S12USBCHARGE_M1PLUS),
         BOOT: (HELPER_LIKE, compile_helper(out, cat, 'boot', 'q2boot', HELPER_LIBS[:1])),
         **({REMOTE: (HELPER_LIKE, compile_helper(out, cat, 'remote', 'q2remote', HELPER_LIBS[:1]))} if dev else {})
     }
