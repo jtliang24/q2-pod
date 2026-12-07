@@ -375,7 +375,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('carousel_display', set_row(2), 4, ('not', 'carousel_system')),
         ('carousel_display_end', DOWN_LIST + ['wait 800'], 4, ('not', 'carousel_display')),
         ('appearance', set_row(4), 4, ('not', 'carousel_display_end')),
-        ('home_carousel', set_row(3), 4, ('not', 'appearance')),  # Home: Full, then Carousel
+        ('home_carousel', set_row(2), 4, ('not', 'appearance')),  # Home: Full, then Carousel
         ('carousel_display_back', CHEVRON, 4, ('not', 'home_carousel')),
         ('carousel_system_back', CHEVRON, 4, ('as', 'carousel_system')),
         ('carousel', CHEVRON, 5, ('not', 'home_knob_back', 'carousel_settings')),
