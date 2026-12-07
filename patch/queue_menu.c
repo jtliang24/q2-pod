@@ -316,7 +316,7 @@ static int qm_blinked(const void *unused) {
 }
 static int qm_lit(const void *unused) {
     qm.qm_blink = timer_add(qm_blinked, (void *)0, QM_BLINK_MS / 2);
-    widget_t *view = st.qm_dialog ? widget_lookup(st.qm_dialog, "scroll_view", 1) : (void *)0;
+    widget_t *view = st.qm_dialog ? widget_lookup(st.qm_dialog, SORTSELECT_VIEW, 1) : (void *)0;
     if (view) ringnav_light(view, qm.qm_row);
     if (st.qm_dialog) widget_invalidate_force(st.qm_dialog, (void *)0);
     return 0; /* RET_REMOVE */
@@ -443,7 +443,7 @@ static int qm_run(const void *unused) {
         if (done && (a == QA_NEXT || a == QA_ADD) &&
             (qm.qm_blink = timer_add(qm_lit, (void *)0, QM_BLINK_MS / 2))) {
             /* Centre's row, or a tap's */
-            widget_t *view = widget_lookup(st.qm_dialog, "scroll_view", 1);
+            widget_t *view = widget_lookup(st.qm_dialog, SORTSELECT_VIEW, 1);
             qm.qm_row = view ? widget_get_prop_int(view, SEL, -1) : -1;
             qm.qm_touch = st.touch_mode;
             st.touch_mode = 1; /* dark */
