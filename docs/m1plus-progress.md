@@ -7292,6 +7292,50 @@ user. Over `q2remote` with Screen Off at Off, then by the user's hands for cable
 
 Settings restored: Screen Off 1 min, Double Tap Off (Standby Limit 8 h is the user's own change).
 
+## 120. The V0A5m pass's fixes (Dec 7)
+
+Findings A-E of §119 (`.plan/v0a5m-pass-findings.md`), one commit each on `fix/v0a5m-pass` from 45ac0c9f; plan in
+`.plan/v0a5m-pass-fixes.md`. The Q2's `update_sha256` stays `c8b1e0bd…` through every fix.
+
+| Finding | Commit | What it does |
+|---|---|---|
+| A switch labels | 787a9cb4 | M1_LABELS names V2.1's two Double Tap rows "Double Tap Wake" and "Tap to Wake" (either GPIO's); `stock_toggle_label` (m1plus_nav_rows.c) ends V2.1's switch rows' labels 8 px before the switch, as `list_toggle` does, resting on their start (only_focus) |
+| B Power's touch scroll | 96f90b88 | the standby slide's list reaches the slide's foot (434) instead of five whole rows (`ipod.settings_page`'s `bottom`, M1 only) |
+| C Wi-Fi File Transfer | a0ed408b | `wifits_info1` reads upstream's "Open this address in a browser:", `wifits_info2` a shorter note (M1_LABELS, M1_ENGLISH); the page's title loses its `length='17'` and the line scrolls (M1_PAGES) |
+| D HiFi sign-in | a0b1a941 | `HIFI_ACCOUNT` swaps V2.1's code literals 用户登录 and 注册 for "Account" and "Sign Up" in place; the page's `tips` read Username and Password with `tr_tips` |
+| E Cover Flow's menu | 886994a8 | `lp_fire` calls upstream's `coverflow_lost_touch()` after its abort |
+
+- **A.** The Double Tap row was 149 px beside its switch. "Double Tap to Turn On" (about 185 px) doesn't fit, so the row reads
+  "Double Tap Wake" (about 144 px). V2.1's playset builder (0x4a0578) lays its switch rows' labels 190 wide at x 60, and Folder Album
+  Cover's (id 15) 220, under its 57 px switch at x 251. Folder Album Cover (about 161 px) now rests cut before its switch and reads
+  whole when its row is selected and the marquee scrolls it.
+- **B.** Touch was never blocked. The list stopped at screen y 398, and the pass's drags started at y 420, on the bare slide below
+  it. The 6th row (Boot to) now shows all but 6 px above the dots.
+- **C.** V2.1 sets the page's line and note at run time from en_US.bin (`wifits_info1`, `wifits_info2`), not from the page's text,
+  so item 1's M1_ENGLISH entries never reached the screen; the title was cut at 17 characters. Seven other V2.1 pages keep a
+  `length='17'` title: kbaddnet_dialog, equalizer, atmosphereled, prove, screensaver, specfolder and system_page.
+- **D.** `dialog_userlogin_page_init` (0x49b334) and `dialog_userlogout_page_init` (0x49b7f0) set the title and the button with
+  `widget_set_text_utf8` from rodata (0x746e84, 0x746e8c), so no language key reaches them; the account page's title reads Account
+  too. `hifi/serach_page.bin` and `hifi/search_result_page.bin` carry a Chinese `tips` (搜索音乐、专辑、艺术家) left as it is.
+- **E.** `lp_fire`'s EVT_POINTER_ABORT goes through `widget_dispatch_event_to_target_recursive` (0x66e08c), which reaches only the
+  window's grab and target chain, not the page's own handler, where Cover Flow's touch (item 12) takes its release and abort. So the
+  touch stayed down and the next release on the page was a tap on the centre cover. `coverflow_lost_touch()` ends it; with no touch
+  on the covers it does nothing. On the Q2 the hold is Play/Pause and isn't taken with a finger down.
+
+Dev build: `work/ports/large2` = `V0A7m` (About "1.9.1 dev 7"), `update.bin` sha256 `c288cd68…`. fndiff against V0A5m
+(`work/ports/large2-fndiff.txt`): 3 changed (`audioset_rows`, `lp_fire`, `ringnav_about`), 0 added, 0 removed of 2209 functions.
+
+Gates: pending.
+
+Device pass: pending. Checks: Controls' row reads "Double Tap Wake" or "Tap to Wake" whole, Folder Album Cover whole when selected;
+a drag from low on Power's standby page scrolls to Boot to, Auto-standby and Auto-shutdown, and the 6th row looks right above the
+dots; Wi-Fi File Transfer's title, line and three-line note whole; HiFi Music's sign-in page reads Account, Sign Up, Username,
+Password and Sign In, the account page's title Account; in Cover Flow, after a long press, lifting, the menu's OK and a row (Play
+Next) open no album, and a centre tap still opens it. Also: §119's unreached DAC dialog switch, the seven `length='17'` titles,
+and HiFi Music's search tips.
+
+**Next:** the gates, the user's flash and that pass, then a merge to `staging` (pushing is the user's call).
+
 ## How to check a build now
 
 ```sh
