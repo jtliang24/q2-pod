@@ -1042,6 +1042,12 @@ extern unsigned char m1_return_latch;
 #define STALL_POLL_MS 5000
 #define STALL_MS 20000
 #define STALL_AGAIN_MS 45000
+/* ffmpeg's time (1.9.2; offsets.inc, docs/internals.md#coverflow), upstream's tunables: the M1 runs the same shared
+ * ffmpeg callers (covers, the boot logo, Photos, Spotify's art). */
+#define FF_WAIT_MS 10000
+#define FF_GRACE_MS 1000
+#define PH_FF_WAIT_MS 20000
+#define UI_FF_WAIT_MS 3000
 
 #define W_ASTYLE M1_UNPORTED
 #define ALIGN_H_LEFT 2 /* stock's align_h_t, in a style's text_align_h */

@@ -6,8 +6,10 @@
  * with it dropped, as grid_cover's ffmpeg does: the paths are the thread's own. */
 int m1plus_player_cover(const char *track, const char *dst, int w, int h) {
     if (toolsGetExternCover(track, dst, w, h) == 1) return 1;
+    unsigned left = FF_WAIT_MS; /* every ffmpeg in all, as coverflow_player_cover's */
     pthread_mutex_unlock((void *)parse_cover_mutex);
-    int ok = beside_art(track, dst, w, h, 0, ff_thumb) || (!marked_empty(track) && ff_thumb(track, dst, w, h));
+    int ok = beside_art(track, dst, w, h, 0, &left, ff_thumb) ||
+             (!marked_empty(track) && ff_thumb(track, dst, w, h, &left));
     pthread_mutex_lock((void *)parse_cover_mutex);
     return ok;
 }
