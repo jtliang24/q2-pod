@@ -606,7 +606,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, RTC_READ_M1PLUS,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page,
-                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE)
+                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # One Now Playing for the local page and Spotify's (m1plus_np_view.c): navigation.c takes the file under M1PLUS where the Q2 has its
@@ -756,6 +756,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     wifits = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/wifitransport_page.bin')))
               if 'name' in n[2]}
     assert 'length' not in wifits['label_title'] and wifits['scrlabel_info1']['loop'] == 'true'
+    # HiFi Music's sign-in fields' tips in English, a language pack's through tr_tips
+    login = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'hifi/userlogin_page.bin'))) if 'name' in n[2]}
+    assert [(login[n]['tips'], login[n]['tr_tips']) for n in ('ssid_edit', 'password_edit')] == [('Username',) * 2, ('Password',) * 2]
     # Stock's English labels (relabel over M1_LABELS): Idle reads Power, sset_prove Certification, no Chinese
     # left but the language names; the table reads back through langpack with only those values changed.
     from build import relabel
@@ -1921,7 +1924,15 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert not setters & {got(a) for a in range(sortselect, sortselect + 720, 4) if words(a, 1)[0] >> 16 == 0x8f99}
     asset = read('rootfs.squashfs', 'release/assets/default/raw/ui/dialog/sortselect_dialog.bin')
     assert b'to_modal' not in asset and b'default(x=c,y=m,w=260,h=360)' in asset
-    for old, new in (RTC_WRITE, RTC_READ_M1PLUS, LOCK_CLOCK_12H, WIFI_LPS):  # same-length literals in place
+    # HiFi Music's sign-in page sets its Register button (0x746e84) and, with its account page, its title (0x746e8c)
+    # from these literals, each read through one addiu off the GOT's 0x740000 page and passed to widget_set_text_utf8
+    signup = 0x400000 + stock.index(HIFI_ACCOUNT[0]) + len(b'navbar_signin_style\0')
+    assert fileoff(stock, signup) == signup - 0x400000
+    assert stock_syms['dialog_userlogin_page_init'] == 0x49b334 and stock_syms['dialog_userlogout_page_init'] == 0x49b7f0
+    for addiu, literal in ((0x49b3e4, signup), (0x49b4b4, signup + 8), (0x49b988, signup + 8)):
+        assert words(addiu, 1) == (0x24a50000 | literal & 0xffff,) and words(addiu - 12, 1) == (0x8f85a708,)
+        assert got(addiu - 12) == literal & ~0xffff and got(addiu - 8) == stock_syms['widget_set_text_utf8']
+    for old, new in (RTC_WRITE, RTC_READ_M1PLUS, LOCK_CLOCK_12H, WIFI_LPS, HIFI_ACCOUNT):  # same-length literals in place
         at = stock.index(old)
         assert stock.count(old) == 1 and len(new) == len(old) and demo[at:at+len(old)] == new, old
         allowed.update(range(at, at+len(old)))

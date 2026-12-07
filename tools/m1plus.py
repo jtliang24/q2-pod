@@ -79,6 +79,9 @@ BLUEALSA_SHA = '0a4ffb7cc8207a46a3568440c5f31022b7125befd164e2f1af52537340a9892a
 # V2.1 also reads the RTC back each time demo starts (platform_init's toolsGetRtcTime), local time
 # too: it reads UTC as well, or every start would shift the clock by the zone's offset.
 RTC_READ_M1PLUS = (b'hwclock -s\0\0', b'hwclock -su\0')
+# HiFi Music's sign-in and account pages' title and Register button, which V2.1 sets from literals in its code
+# (widget_set_text_utf8 in dialog_userlogin_page_init and dialog_userlogout_page_init): Account and Sign Up, in place.
+HIFI_ACCOUNT = (b'navbar_signin_style\0' + '注册\0\0用户登录\0'.encode(), b'navbar_signin_style\0Sign Up\0Account\0\0\0\0\0\0')
 # Call-site patches: stock calls and words the payload replaces, per model, each found in that model's
 # own demo (docs/m1plus-roadmap.md section 4). Each entry is (address, original word, replacement): a str
 # replacement is a jal to that payload symbol, None pins the word unchanged. A model without an entry
@@ -1846,7 +1849,19 @@ def wifitransport_page(data):
     del named['label_title']['length']
     named['scrlabel_info1'].update(lull='1000', loop='true', ellipses='true')
     return encode(root)
-M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page}  # V2.1 page -> its edit, before english_ui
+# V2.1's HiFi Music sign-in page: its fields' tips in English, each with tr_tips so a language pack reaches it.
+def userlogin_page(data):
+    from ipod import decode, encode, walk
+    root = decode(data)
+    named = {n[2].get('name'): n[2] for n in walk(root)}
+    tips = {'ssid_edit': ('请输入账号', 'Username'), 'password_edit': ('请输入密码', 'Password')}
+    check(encode(root) == data and all(named[n].get('tips') == old and 'tr_tips' not in named[n]
+                                       for n, (old, _) in tips.items()), 'Unexpected userlogin_page')
+    for n, (_, new) in tips.items():
+        named[n].update(tips=new, tr_tips=new)
+    return encode(root)
+M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.1 page -> its edit, before english_ui
+            'hifi/userlogin_page.bin': userlogin_page}
 M1_KEYS = {**KEYS, 'kb_default_t9.bin': {**KEYS['kb_default_t9.bin'], '，': ',', 'opt:。？！': 'opt:.?!'},
            'kb_ascii_t9.bin': KEYS['kb_default_t9.bin']}
 # V2.1's strings/en_US.bin relabelled as the Q2's is (build.py relabel): upstream's LABELS rows whose key and old value
@@ -2079,6 +2094,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):
         patched = patched.replace(*rtc)
     check(patched.count(LOCK_CLOCK_12H[0]) == 1, 'Unexpected lock clock formats')
     patched = patched.replace(*LOCK_CLOCK_12H)
+    check(patched.count(HIFI_ACCOUNT[0]) == 1, "Unexpected HiFi Music sign-in titles")
+    patched = patched.replace(*HIFI_ACCOUNT)
     check(re.search(r'\.pdr +PROGBITS +0+ +0*%x +0*%x ' % (pdr_off, pdr_size), run('readelf', '-SW', demo)) and
           all(p[1]+p[4] <= pdr_off for _,p in segments(patched) if p[0] == 1), '.pdr: not the audited section')
     patched[pdr_off:pdr_off+pdr_size] = bytes(pdr_size)
