@@ -7519,17 +7519,17 @@ int compact_now_playing(void) {
                 if (classic) coverflow_home_top();
                 navigator_back_to_home();
             }
+#if M1PLUS /* Spotify's and the radio's own pages: their sessions, whether or not a song is loaded */
+        } else if (media_owner() == 2 || media_owner() == 3) {
+            st.np_origin = top;
+            if (media_owner() == 2)
+                spot_now_playing();
+            else
+                radio_now_playing();
+#endif
         } else if (queue_loaded()) { /* nothing loaded: no Now Playing to look at */
             static const int context[4] = { 0, 0, 0xff, 2 };
             st.np_origin = top;
-#if M1PLUS
-            int owner = media_owner();
-            if (owner == 2)
-                spot_now_playing();
-            else if (owner == 3)
-                radio_now_playing();
-            else
-#endif
             navigator_switch_to_with_context("playing_page", context, 0);
         }
     }
