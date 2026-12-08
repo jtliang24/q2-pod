@@ -6,6 +6,11 @@
 #include "navigation.h"
 
 #define PICK_SLOT 16
+#if M1PLUS /* M1 Plus: no Games (the M1's Library has none, games.c), so no Games row and no card games */
+#define PICK_KINDS 1
+#else
+#define PICK_KINDS 2
+#endif
 void coverflow_home_layout(void); /* coverflow.c */
 
 static int shortcut_pick(void *ctx, event_t *event) {
@@ -27,11 +32,15 @@ static void pick_row(widget_t *view, int on, const char *name, int ctx) {
 void shortcut_rows(widget_t *view) {
     /* Favourites, Shuffle, Rated Albums, Playlists, Artists, Albums, Games, Podcasts, Audiobooks,
      * None */
+#if M1PLUS
+    static const unsigned char fixed[] = { 3, 5, 4, 7, 1, 2, 8, 9, SHORTCUT_NONE };
+#else
     static const unsigned char fixed[] = { 3, 5, 4, 7, 1, 2, 6, 8, 9, SHORTCUT_NONE };
+#endif
     int s = shortcut(), slots[APPS_MAX];
     for (unsigned k = 0; k < sizeof fixed; ++k)
         pick_row(view, s == fixed[k], tr(shortcut_names[fixed[k]]), fixed[k]);
-    for (int game = 0; game < 2; ++game)
+    for (int game = 0; game < PICK_KINDS; ++game)
         for (int k = 0, n = addon_sorted(game, slots); k < n; ++k) {
             const char *id = addon_slot_id(slots[k]);
             pick_row(view, s == SHORTCUT_APP && !strcmp(id, shortcut_app()), addon_name_of(id),

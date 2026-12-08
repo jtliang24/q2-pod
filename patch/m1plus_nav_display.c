@@ -29,7 +29,7 @@ static int double_tap_click(void *label, event_t *event) {
  * Scrub (Centre's wheel scrub), no Key Tone or Click With Headphones (no buzzer), no Volume Guard (the touch wheel's).
  * ponytail: stock's page opened over itself; its own rows' state is never touched on a sub-page. */
 int ringnav_display(void *win, void *ctx) {
-    static const char *const titles[] = { 0, "Appearance", "Cover Flow", "Controls", "Theme" },
+    static const char *const titles[] = { 0, "Appearance", "Cover Flow", "Controls", "Theme", "Hide", "Shortcut" },
                              *const sub_icons[] = { 0, ICON_DISPLAY, ICON_COVERMODE };
     static const char *const cf_icons[] = { ICON_COVERMODE, ICON_COVERMODE, "system_update" };
     static const char *const hold_icon[] = { ICON_FOLDERJUMP }, *const knob_icons[] = { ICON_FOLDERJUMP, ICON_FOLDERJUMP };
@@ -77,6 +77,11 @@ int ringnav_display(void *win, void *ctx) {
         theme_view = view;
         return result;
     }
+    if (sub == DISPLAY_SHORTCUT) { /* shortcut_pick.c's rows (1.9.4), opened on the chosen one, as the Q2's */
+        shortcut_rows(view);
+        theme_view = view;
+        return result;
+    }
     /* Only this page's rows keep a label (the Theme page keeps Appearance's, open under it), and Smart Awake's on
      * Display's own page: a theme pick (theme_select) relabels the theme's options, and a closed page's label is a
      * freed widget */
@@ -97,8 +102,12 @@ int ringnav_display(void *win, void *ctx) {
         pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons);
         return result;
     }
-    if (sub == DISPLAY_APPEARANCE) {
+    if (sub == DISPLAY_APPEARANCE) { /* then Hide last, its own page (1.9.4), as the Q2's */
         for (unsigned k = 0; k < sizeof appearance; ++k) setting_row(view, appearance[k]);
+        widget_set_text_utf8(list_row_into(view, ICON_DISPLAY, display_open, (void *)DISPLAY_HIDE), "Hide");
+        return result;
+    }
+    if (sub == DISPLAY_HIDE) {
         /* Hide Streaming and Hide Folder, Home's rows (1.8.4: coverflow_home_layout restacks them), then the
          * Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
         static const char *const hide_icon[] = { ICON_DISPLAY, ICON_DISPLAY };
