@@ -8,7 +8,7 @@ found in V2.1's own code."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
-                   HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
+                   HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
@@ -258,6 +258,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'STANDBY_UMOUNT': ((0x502438, 0x0320f809, 'ringnav_standby_umount'),),
         # 1.9.2: Now Playing's 250 ms timer (0x53d810): its bal to the page update (0x53cf08) -> jal ringnav_np_tick.
         'NP_TICK': ((0x53d840, 0x0411fdb1, 'ringnav_np_tick'),),
+        # 1.9.4: screen_action(0)'s bal disable_fb -> jal lockscreen_dark (black under the next lock screen).
+        'LOCK_DARK_CALL': ((0x501ff0, 0x0411f0c2, 'lockscreen_dark'),),
     },
     # V2.1's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.1's copy.
     'm1plus': {
@@ -449,6 +451,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # jal ringnav_hscroll_lull; its bnez on loop (lbu 0x7a) becomes b, so a label that doesn't loop holds its end too.
         'HSCROLL_LULL': ((0x609a18, 0x8f99a848, None), (0x609a1c, 0x0320f809, 'ringnav_hscroll_lull')),
         'HSCROLL_ONCE': ((0x60995c, 0x14400025, 0x10000025),),
+        # 1.9.4's LOCK_DARK_CALL at V2.1's twin: screen_action (0x4e71a4) with 0 ends in bal disable_fb (0x4e7088), as
+        # V1.36's (0x501ff0); it becomes jal lockscreen_dark, which clears the framebuffer first while the lock screen
+        # is on (screensaver_mode) and no lock window is up (lockscreen_pageflag).
+        'LOCK_DARK_CALL': ((0x4e720c, 0x0411ff9e, 'lockscreen_dark'),),
         # 1.2.9's extra time zones (build.py patch_timezones) at V2.1's twins. Time zone's page builder (0x4a2424) makes
         # Automatic and the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29; the click
         # (0x4a25b8) takes a row name below 30 as zone name - 2; config_init keeps a saved zone below 27, else 22. Each
@@ -540,6 +546,7 @@ CALL_SITE_PURPOSES = {
     'BT_SERVICE': 'Bluetooth: Receive Audio off sends',
     'STANDBY_UMOUNT': "Standby's unmount waits for the card",
     'NP_TICK': "Now Playing's update rests while dark",
+    'LOCK_DARK_CALL': 'black under the next lock screen',
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -664,6 +671,11 @@ M1PLUS_PORTS = {
                             "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
+    # 1.9.4
+    'standby_row': ('unported', "1.9.4's 1f95d191 and b6cd3aa5 (f018d29d): turning Auto-standby or Auto-shutdown on "
+                                "asks first (system.c ringnav_standby_row). V2.1's switches are on its Power page's "
+                                "standby_scrollview (m1plus_nav_power.c), whose row click isn't pinned; its flags are "
+                                'standbyflag and savepowermode; a new feature, not ported in a merge step'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
@@ -706,6 +718,12 @@ M1PLUS_PORTS = {
 #     (ringnav_powermanager is m1plus_nav_power.c's); V2.1's are sleepflag (1 B) and sleep_time (4 B);
 #   GLOBALS g_autochange_flag, g_forcerefresh_flag and g_playcover_finishflag: zero stubs, read only by
 #     ringnav_np_tick (NP_TICK).
+# 1.9.4's (LOCK_DARK_CALL is ported and standby_row unported above; BOOT_HOOK's takeover hand-over, TAKEOVER_FLAG for
+# ROCKBOX_FLAG, comes with BOOT_HOOK; saver_unlock is in M1PLUS_PRIVATE_FUNCTIONS):
+#   WHEEL_LOG_HOOK's new anchor: --dev's wheel log is the touch wheel's; the M1 takes no WHEEL_LOG_HOOK;
+#   GLOBALS g_standbyflag and g_savepower_mode: zero stubs, read only by ringnav_standby_row (standby_row);
+#   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
+#     m1plus_offsets.inc too.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.1 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
 # the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
@@ -741,6 +759,9 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_playspeed_mode': 'playspeed_mode',
     'g_backlight_status': 'backlight_status',
     'g_lockscreen_pageflag': 'lockscreen_pageflag',
+    # The Lock screen's switch (lockscreen.c lockscreen_dark, 1.9.4): a byte, as V1.36's; config_init sets it, the Lock
+    # screen page (0x4ab2a8) flips it, and on_wm_keyup_fun's wake (0x4cdca0) and into_standby read it
+    'g_screensaver_mode': 'screensaver_mode',
     'g_keylock_flag': 'keylock_flag',
     'g_keylock_mode': 'keylock_mode',
     'g_bluetoothflag': 'bluetoothflag',
@@ -862,6 +883,10 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     # Scan Folders' row click: the table's on_create_row (0x4ac378) binds it to a row's click (widget_child_on, 0x10c),
     # the window its ctx. Left of TICK_COLUMN it ticks the row (set_selectindex), past it opens it (specfolder_enter)
     'specfolder_click': 0x4ac3c8,
+    # The lock window's slide (event 0x2004), as V1.36's saver_unlock (0x53ec68): screensaver_page_init's visit
+    # (0x53f1bc) binds it with the window (0x53f3a8); it ends the window's timer_id timer, then closes the window
+    # (0x53f4f8). lock_glance.c's unlock calls it (1.9.4).
+    'saver_unlock': 0x53f434,
 }
 # V1.32 routines V2.1 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -1501,7 +1526,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -2003,7 +2028,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     # (m1plus_ipod.json's settings_icons, ipod-ui 4.3), which its settings rows and the payload's draw.
     names = ''.join(n.removesuffix('.png') + '\\0' for n in m1plus_ipod.AUDIT['settings_icons'])
     header.append(f'#define SETTINGS_ICON_NAMES "{names}"')
-    header.append(f'#define ROCKBOX_FLAG "{ROCKBOX_FLAG}"')  # Home's Rockbox row, for S90play
+    header.append(f'#define TAKEOVER_FLAG "{TAKEOVER_FLAG}"')  # a takeover app's id, for S90play
     header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount (CARD_MOUNT_M1PLUS)
     # script.c's fallback ranges: ringnav_font_glyph is unhooked on the M1 (Languages, FONT_GLYPH_LEAF unported)
     header.append(GLYPH_FALLBACK_MACRO)

@@ -123,13 +123,9 @@ class Counted(hci_emu.Emu):
     def __init__(self, *a, **k):
         self.blocks = []
         super().__init__(*a, **k)
-    def block_current(self, wake_at, ret, why, retry=False, resume=None):
+    def block_current(self, wake_at, ret, why, retry=False):  # a futex wait's too, since upstream 1.9.4's hci_emu
         self.blocks.append((self.clock, self.cur.tid, why))
-        return super().block_current(wake_at, ret, why, retry, resume)
-    def sys_futex(self, addr, op, val, timeout):
-        r = super().sys_futex(addr, op, val, timeout)
-        if r is None and op & 0x7f in (0, 9): self.blocks.append((self.clock, self.cur.tid, 'futex'))
-        return r
+        return super().block_current(wake_at, ret, why, retry)
 
 
 def watch(p, address, main=True):

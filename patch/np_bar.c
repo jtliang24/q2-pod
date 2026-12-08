@@ -41,7 +41,6 @@ int ipod_times(widget_t *elapsed, widget_t *remain, widget_t *bar, int sec) {
  * lost with the frame's dirty rects (#116). Minimal's and Modern's sit in the rect the slider's and
  * the elapsed time's repaint takes each second; only times beside the bar (np_beside) need it. */
 int remain_due(const void *info) {
-    (void)info;
     st.np_remain_timer = 0;
     if (st.np_remain) widget_invalidate_force(st.np_remain, (void *)0);
     return 0;
@@ -59,7 +58,6 @@ int np_beside(void) {
 /* Classic's times and bar fitted to the playing track's length (the slider's max), off the paint
  * whose np_sync found them stale. */
 int np_fit_due(const void *info) {
-    (void)info;
     st.np_fit_timer = 0;
     if (np_beside())
         ipod_times(st.np_elapsed, st.np_remain, st.np_slider,
@@ -190,7 +188,7 @@ void bar_title(widget_t *bar, widget_t *top) {
         if (!st.bar_titled) return;
         st.bar_titled = 0;
         st.clock_key = 0; /* clock_show writes it again */
-        if (bar_bold) label_font(label, 0);
+        if (bar_bold) face_states(label, "default", 0);
         font_weight_mark(label, 0); /* a CJK title's mark, under bar_bold 0 too */
         bar_bold = 0;
         rearm(&st.clock_timer, clock_due, 0);
