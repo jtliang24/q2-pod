@@ -258,6 +258,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'STANDBY_UMOUNT': ((0x502438, 0x0320f809, 'ringnav_standby_umount'),),
         # 1.9.2: Now Playing's 250 ms timer (0x53d810): its bal to the page update (0x53cf08) -> jal ringnav_np_tick.
         'NP_TICK': ((0x53d840, 0x0411fdb1, 'ringnav_np_tick'),),
+        # 1.9.4: screen_action(0)'s bal disable_fb -> jal lockscreen_dark (black under the next lock screen).
+        'LOCK_DARK_CALL': ((0x501ff0, 0x0411f0c2, 'lockscreen_dark'),),
     },
     # V2.1's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.1's copy.
     'm1plus': {
@@ -449,6 +451,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # jal ringnav_hscroll_lull; its bnez on loop (lbu 0x7a) becomes b, so a label that doesn't loop holds its end too.
         'HSCROLL_LULL': ((0x609a18, 0x8f99a848, None), (0x609a1c, 0x0320f809, 'ringnav_hscroll_lull')),
         'HSCROLL_ONCE': ((0x60995c, 0x14400025, 0x10000025),),
+        # 1.9.4's LOCK_DARK_CALL at V2.1's twin: screen_action (0x4e71a4) with 0 ends in bal disable_fb (0x4e7088), as
+        # V1.36's (0x501ff0); it becomes jal lockscreen_dark, which clears the framebuffer first while the lock screen
+        # is on (screensaver_mode) and no lock window is up (lockscreen_pageflag).
+        'LOCK_DARK_CALL': ((0x4e720c, 0x0411ff9e, 'lockscreen_dark'),),
         # 1.2.9's extra time zones (build.py patch_timezones) at V2.1's twins. Time zone's page builder (0x4a2424) makes
         # Automatic and the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29; the click
         # (0x4a25b8) takes a row name below 30 as zone name - 2; config_init keeps a saved zone below 27, else 22. Each
@@ -540,6 +546,7 @@ CALL_SITE_PURPOSES = {
     'BT_SERVICE': 'Bluetooth: Receive Audio off sends',
     'STANDBY_UMOUNT': "Standby's unmount waits for the card",
     'NP_TICK': "Now Playing's update rests while dark",
+    'LOCK_DARK_CALL': 'black under the next lock screen',
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
 def call_site_words(m1plus, ps):
@@ -664,6 +671,11 @@ M1PLUS_PORTS = {
                             "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
+    # 1.9.4
+    'standby_row': ('unported', "1.9.4's 1f95d191 and b6cd3aa5 (f018d29d): turning Auto-standby or Auto-shutdown on "
+                                "asks first (system.c ringnav_standby_row). V2.1's switches are on its Power page's "
+                                "standby_scrollview (m1plus_nav_power.c), whose row click isn't pinned; its flags are "
+                                'standbyflag and savepowermode; a new feature, not ported in a merge step'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
@@ -741,6 +753,9 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_playspeed_mode': 'playspeed_mode',
     'g_backlight_status': 'backlight_status',
     'g_lockscreen_pageflag': 'lockscreen_pageflag',
+    # The Lock screen's switch (lockscreen.c lockscreen_dark, 1.9.4): a byte, as V1.36's; config_init sets it, the Lock
+    # screen page (0x4ab2a8) flips it, and on_wm_keyup_fun's wake (0x4cdca0) and into_standby read it
+    'g_screensaver_mode': 'screensaver_mode',
     'g_keylock_flag': 'keylock_flag',
     'g_keylock_mode': 'keylock_mode',
     'g_bluetoothflag': 'bluetoothflag',
@@ -862,6 +877,10 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     # Scan Folders' row click: the table's on_create_row (0x4ac378) binds it to a row's click (widget_child_on, 0x10c),
     # the window its ctx. Left of TICK_COLUMN it ticks the row (set_selectindex), past it opens it (specfolder_enter)
     'specfolder_click': 0x4ac3c8,
+    # The lock window's slide (event 0x2004), as V1.36's saver_unlock (0x53ec68): screensaver_page_init's visit
+    # (0x53f1bc) binds it with the window (0x53f3a8); it ends the window's timer_id timer, then closes the window
+    # (0x53f4f8). lock_glance.c's unlock calls it (1.9.4).
+    'saver_unlock': 0x53f434,
 }
 # V1.32 routines V2.1 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -877,10 +896,6 @@ M1PLUS_UNRESOLVED = {
     'tk_sha256_done': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
     # Home's Library list in Split (coverflow.c home_library, 1.6.7): bound only where Home's asset has
     # list_view_homelib, a geometry set's home_lib, which only Classic's has (unported on M1)
-    # The lock window's slide (event 0x2004), as V1.36's saver_unlock (0x53ec68): screensaver_page_init's visit
-    # (0x53f1bc) binds it with the window (0x53f3a8); it ends the window's timer_id timer, then closes the window
-    # (0x53f4f8). lock_glance.c's unlock calls it (1.9.4).
-    'saver_unlock': 0x53f434,
     'on_home_music_onclick': "Classic's Home Library list (coverflow.c home_library): Classic is unported",
 }
 # V1.32 routines V2.1 has no twin of that navigation.c names, which is one section (the tests call its unhooked
