@@ -7457,6 +7457,110 @@ Added: `language_keyboard` (`language.o`), `spot_kill` and `pid_of`, `confirm_ov
 
 **Next:** land on `staging`; then the user's flash and device pass.
 
+## 123. Merge step: sync to 1.9.4 (Dec 7)
+
+`sync/1.9.4` from `staging` at `137ba36e` (§122 landed; backup `refs/backup/pre-sync-1.9.4`): upstream 1.9.4 over 1.9.2, 207 commits,
+drift surface 2,404 (`drift.py --fetch`, Dec 7), the fourth step of release B's sync. It is over the step limit; 1.9.4 is the
+nearest settled tag. The later steps are 1.9.6 (127 commits, 2,622 lines), 1.9.7 (177, 1,702), 1.9.8 (87, 651) and 1.9.9 (188,
+11,232); 2.0.0 was tagged Dec 7 and isn't settled, so the endpoint stays 1.9.9. It is not structural: `patch/link.ld` is unchanged
+from 1.9.2 to 1.9.4, so the step needs no flash of its own.
+
+**The merge** `800378e5` (`Merge tag '1.9.4'`) had 30 conflict hunks in 16 files; the rest merged by themselves. Every resolution is
+in the merge message:
+
+| File | Resolution |
+|---|---|
+| `README.md` | ours |
+| `tools/build.py` | `VERSION` 1.9.4 beside `Q2_TAR_SHA` |
+| `patch/addon.c` | upstream's caps line (`c29add70`: `playing`; `94f3691f`: `takeover`) in the Q2's `#else`; the M1's `ADDON_CAPS` as it was |
+| `patch/app_store.c` | upstream's `tab_touch` (the second name's place, `second_x`) with `UI_W / 2 + 1` for the Q2's 188, as the M1 had |
+| `patch/home.c` | upstream drops `airplay_open` for `to_page`; the M1's `#if !M1PLUS` around the Streaming page stays |
+| `patch/peq.h` | upstream's `POD_SAMPLERATE` and five `POD_LOCK*` rows, then the M1's `POD_KNOB` and `POD_KNOB_DIR` under `#if M1PLUS`, last |
+| `patch/navigation.c` | `reveal` takes upstream's `scroll_end(m, sel_height(m))` (`4296ece4`, `max_top` inlined) after the M1's Home whole-row block; `pod_settings` takes upstream's `pods[]` table with the M1's Knob and Knob Direction rows at its end and the knob's Navigation default as an `#if M1PLUS` term; `pod_text`'s names take upstream's six rows, then the M1's two; `setting_click` takes upstream's (`shortcut_next` gone, `94f3691f`: the Shortcut's own picker in `shortcut_pick.c`) |
+| `patch/playlists.c` | upstream's `pl_add_songs` (`c8d85118`: Add to Playlist takes an album) under `PLAYLIST_PICK_ADDR` for its `0x4b4840` |
+| `patch/queue_menu.c` | `qm_hold`'s two holds take upstream's `hold_taken`; a touch hold (`LP_TOUCH`) passes it no key and zeroes the latch, as the M1's `st.qm_press` did |
+| `patch/ratings.c` | upstream's heart fill (`ea2f9e2b`..`d3de5826`: `rate_fill_sync`, `image_create`, `click_bound`) with `FAV_CLICK_ADDR`, `VIEW_FAV`, the M1's `STYLE_FAV` / `ICON_FAV` test of a full heart, and the M1's `#endif` around the V2.1 click before `rate_fill_sync` |
+| `patch/theme_engine.c` | `shortcut()` and `shortcut_target()` take upstream's (`94f3691f`: no Rockbox default, `SHORTCUT_APP`), with an `#if M1PLUS` that reads a stored Games (6) as Favourites, as the M1 did; Rockbox and Groovebox are card apps now |
+| `patch/video.c` | the M1's `icy_title` block (`#if M1PLUS \|\| PEQ_HOST`) kept, then upstream's `tag_text(out, n)` |
+| `test/fw/test_netupdate.py` | upstream's `Config` and `card_fread` imports beside `m1_only` |
+| `test/fw/test_peq_page.py` | upstream's `i32` import beside `m1_only` |
+| `test/peq.py` | upstream's card folders less `groovebox` (`shortcut_pick`), the M1's soloify line kept |
+| `test/remote.py` | upstream's (`dc82feae`: the protocol encoders are tested in `test/unit/test_q2remote.py`); the M1's encoder, device, framebuffer and peek checks follow in a `test/unit` file of their own |
+
+`unifdef -DM1PLUS=0` of each `patch/*` file the merge touched, against 1.9.4's, leaves the same seam lines as sync's base against
+1.9.2's, with `app_store.c`'s `tab_touch`, `queue_menu.c`'s two `hold_taken` and the `pods[]` seam lines in their new forms.
+
+**Commits** on `sync/1.9.4`:
+- `5b9b83f8`: the build compiles and links. Upstream inlined or removed `spot_take` (the M1 keeps its own copy in `spotify.c`);
+  `keylock_open` and `airplay_open` are `to_page`; `bar_charging` is `battery_now`'s inline test; `artist_keys_free` is inlined in
+  the M1's albums load; `confirm_over` takes the prompt text, and the M1's playlist delete follows. `tools/m1plus.py` takes
+  `TAKEOVER_FLAG`, `addon_playing.c` and `lock_glance.c`; `saver_unlock` is V2.1's `0x53f434`, the lock window's `0x2004` slide
+  handler (V1.36's is `0x53ec68`).
+- `e7f52087`: the port report. `LOCK_DARK_CALL` (`90c8e103`) is followed at V2.1's `0x4e720c`, `screen_action`'s `bal disable_fb`,
+  and `g_screensaver_mode` is aliased to V2.1's `screensaver_mode`; `standby_row` stays unported.
+- `7a8bda8c`: `offsets.inc` and `build()`. `CLOCK_EDGE` is removed from `patch/m1plus_offsets.inc` as upstream removed it; the only
+  new hex that matters is `pl_add_songs`' `0xf001` and `0xf00b`, the same class ids on V2.1.
+- `124ea817`: `q2only.py` lists 39 lines, followed: the caps word `playing`; the M1's Display Shortcut row opens `shortcut_pick.c`'s
+  picker (no Games row, since there are no card games on the M1); Appearance's rows hide on a Hide page; the `titles` array gains
+  Hide and Shortcut (else the picker read `titles[6]` past the end); AirPlay and the key lock go through `to_page`; the battery's
+  charging test. Ruled out: Show Sample Rate (a new feature), `playback.c`'s `wheel_raw` (the touch wheel) and upstream's
+  delete-prompt text (the M1 keeps V2.1's `msg_delplaylist`).
+- `d0fad573`: Q2 images and sizes in the new shared C. The ratings heart's fill uses `ICON_FAV`, V2.1's `p_fav` is 22x20 and the
+  heart rows are 0-19 (else a rated song showed nothing on the M1, and upstream removed the number badge); `lock_glance`'s style is
+  `STYLE_LABEL_WHITE20C`. Ruled out: At a Glance's 375x320, games, and Cover Flow's fly-back (`back_arm` only under Classic's panel,
+  which the M1 lacks). The stand-in functions `list_row_core`, `page_row_detail`, `row_into`, `qm_goto`, `ringnav_localmusic` and
+  `library_open` needed no change; `ringnav_display` followed.
+- `3c971779`: the Lock screen page names `POD_LOCKCLOCK`.
+- `34b84ed0`: the four NOT PORTED rows below and the Shortcut picker's note.
+- `42916f7a`: the M1's q2remote checks move to `test/unit/test_m1plus_q2remote.py` (`test/remote.py` took upstream's).
+- `6ec05545`: the suites are merged. `test/m1plus/patch.py` takes 18 hand hunks, plus `q2emu.py` and two scenario files;
+  `build.py` 4; `playback.py`'s `fnv1a`; `hci_wait.py` follows `hci_emu`'s `block_current`; `patch_gaps.py` rekeys 10 Classic
+  entries and drops 3 (they pass now).
+- `e974f036`: the first gates run failed at `q2compare` (the iPod build suite, `b'24x21+2+3'`): `test/build.py` reads the first
+  `FAV_HEART_TOP` / `FAV_HEART_ROWS` define in `ratings.c`, and the M1's came first. The Q2's now lead under `#if !M1PLUS`.
+
+**Checks.**
+- `q2only.py`: 39 lines, followed or ruled out as `124ea817` lists.
+- `.scratch` is `0xbf0000`-`0xc1fdfc`: 196,092 B of state (194,404 B at 1.9.2), 98,820 B under `0xc38000` (`SCRATCH_MAX` + 32 KB;
+  100,508 B at 1.9.2). The payload is 858,680 B (835,448 B at 1.9.2), with about 124,360 B of room under `SCRATCH` (147,592 B).
+- `patch.py`: 2,441 scenarios, 95 not ported (93 at 1.9.2) and 194 Classic gaps (197).
+
+**Not ported** (rows in `m1plus-unported.md`): At a Glance, with Return Unlocks and Wheel Unlocks (`9a8a95d2`, `cf905161`,
+`03c8828c`), which stays so by the user's choice; and, to be ported in release B's port round (the user, Dec 7), Show Sample Rate
+(`e1c48efd`, `799dc4b9`), Auto-standby and Auto-shutdown asking first (`1f95d191`, `b6cd3aa5`, `f018d29d`), and takeover card apps
+(`94f3691f`, Rockbox).
+
+**Decisions** (the user, Dec 7): `LOCK_DARK_CALL` is kept; a card app may be Home's Shortcut, checked on the device pass; release
+B's port round takes Show Sample Rate, Auto-standby and Auto-shutdown asking, and the takeover apps.
+
+**Gates:** all pass in one run (q2compare build audit patch boot menu media np solo bar playback m4b id3 faults seam natural wait ao
+resample headset ldac bluealsa ports unit fw) on the build `work/sync/1.9.4` (`--dev` **V0AQm**) at `e974f036`, run from
+`work/gatetree`; `q2compare` took 613 s. The first run failed at `q2compare` (`e974f036`'s fix). The try builds were the Q2's
+V1940 and the M1's V0APm.
+
+**fndiff** against V0AGm (`work/sync/1.9.2`, the 1.9.2 gated build; the device still runs V0A8m): `work/sync/1.9.4-fndiff.txt`, 391
+changed, 72 added, 18 removed of 2,293 functions. Most of the change is `navigation.o` (153 changed), `addon.c.o` (44), `classic_pages.o`
+(24), `theme_engine.o` (22), `coverflow.c.o` (21), `queue_menu.o` (13), `np_lyrics.o` (11) and `playlists.o` (10). Added files:
+`lock_glance.c`, `samplerate.c`, `lockscreen.c`, `coverflow_land.c`, `addon_playing.c`, `shortcut_pick.c`, and `library_lists.o`'s
+Era functions; `navigation.o` gains `to_page`, `hold_taken`, `np_art_key`, `ringnav_hand_over`, `ringnav_keep_row` and
+`face_states`, and `ratings.o` the heart's `rate_fill_sync` and `rate_fill_paint`. Removed: the `addon_game_open` and `game_kill`
+pair, Vortex's launch, `airplay_open`, `keylock_open`, `max_top`, `artist_keys_free`, `rockbox_open`, `spot_take`, `rate_badge` and
+`groovebox_available`.
+
+**For the device pass** (the user's; V0AQm over V0A8m, no structural change):
+- A rated song's heart fills from the bottom.
+- The Shortcut row opens a picker with no Games but the card's apps, and a card app can be Home's Shortcut.
+- Appearance ends in a Hide row, whose page holds the four hides.
+- A cover's or album's hold menu Add to Playlist adds that album.
+- Waking with the lock screen shows black before the lock window.
+- Era has Decades and Years tabs.
+- `/tmp/q2-playing` names the local song for card apps.
+- Power's Boot to defaults to Q2 Pod.
+- The App Store lists the new games and repos.
+- Spotify's transport still stops local music first.
+
+**Next:** land on `staging`; the next step is 1.9.6.
+
 ## How to check a build now
 
 ```sh
