@@ -34,8 +34,13 @@ static struct {
 /* The heart's rows in its image, which the fill's fifths cut: play_fav's 28 px (rows 3-23, its
  * foot clear, NP_ICON_PAD; test/build.py measures it) and the flat look's 32 px (tools/art.py
  * np_heart). */
+#if M1PLUS /* V2.1's full heart, p_fav (ICON_FAV): 22x20, the heart its rows 0-19 */
+#define FAV_HEART_TOP 0
+#define FAV_HEART_ROWS 20
+#else
 #define FAV_HEART_TOP 3
 #define FAV_HEART_ROWS 21
+#endif
 #define FLAT_HEART_TOP 6
 #define FLAT_HEART_ROWS 21
 
@@ -179,7 +184,7 @@ static void rate_fill_sync(void) {
 void rate_fill_paint(widget_t *w, canvas_t *canvas) {
     int n = ra.rate_shown - 1;
     if (!w || w != ra.rate_fill || n < 1 || !P(canvas, CANVAS_LCD)) return;
-    const char *image = "play_fav";
+    const char *image = ICON_FAV;
     char name[40];
     int top = FAV_HEART_TOP, rows = FAV_HEART_ROWS;
     if (flat_pages()) {

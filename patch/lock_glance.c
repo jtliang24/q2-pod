@@ -124,7 +124,7 @@ static void put(widget_t *w, int x, int y, int ww, int h, int px, int role, cons
     face(w);
 }
 static widget_t *new_label(widget_t *parent) {
-    return label(parent, 0, 0, 10, 10, "s_label_white20c", 20, 0xffffffffu);
+    return label(parent, 0, 0, 10, 10, STYLE_LABEL_WHITE20C, 20, 0xffffffffu);
 }
 /* A box filled in a final 0xAARRGGBB (the paint runs with ui_ink_raw on, glance_paint). */
 static void box(canvas_t *canvas, int x, int y, int w, int h, unsigned color, unsigned radius) {
