@@ -766,7 +766,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 41
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 43
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404
@@ -2132,6 +2132,9 @@ def validate_assets(directory):
                if l.startswith('squashfs-root/'+ui) and l.endswith('.bin') and l.removeprefix('squashfs-root/') not in STOCK_EQ + STOCK_PAGES}
     chinese = {rel for rel in chinese if CJK.search(read('stock.squashfs', ui+rel).decode('utf-8', 'replace'))}
     assert chinese and {'testmode/test_key.bin', 'kb_default_t9.bin', 'dialog/search_dialog.bin'} <= chinese
+    # language.c renames the capitals' first page:lower, which must be the case key abc (the unlabelled shift key after it)
+    upper = next(n for n in walk(decode(read('rootfs.squashfs', ui+'kb_default_t9.bin'))) if n[2].get('name') == 'upper')
+    assert next(n for n in walk(upper) if n[2].get('name') == 'page:lower')[2].get('text') == 'abc'
     patched_ui = set(UI_ASSETS)
     assert set(changed) == {ui+p for p in patched_ui | chinese} | {
         'release/assets/default/raw/styles/'+p for p in AUDIT['styles']} | {

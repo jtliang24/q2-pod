@@ -282,17 +282,20 @@ PLAY_KEY = 'keys 164'  # KEY_PLAYPAUSE
 HOME_ROW, HOME_ART_H = M1['HOME_ROW'], M1['HOME_ART_H']
 NOW, LIBRARY, COVERFLOW, FOLDER, SHORTCUT, STREAMING, SETTINGS = range(7)
 PLAYBACK, SYSTEM = range(2)
-def home_y(i, split=False, scroll=0): return STATUS_H + (HOME_ART_H if split else 0) + HOME_ROW * i - scroll + HOME_ROW // 2
-def home_row(i, split=False, scroll=0): return tap(160, home_y(i, split, scroll))
+# Now Playing's row shows only while a song is loaded (1.9.2 queue_loaded): with none, the rows under it move up one.
+# Home's Settings list (PLAYBACK, SYSTEM) has no such row: loaded=True places its rows as they are.
+def home_y(i, split=False, scroll=0, loaded=False):
+    return STATUS_H + (HOME_ART_H if split else 0) + HOME_ROW * (i if loaded or i == NOW else i - 1) - scroll + HOME_ROW // 2
+def home_row(i, split=False, scroll=0, loaded=False): return tap(160, home_y(i, split, scroll, loaded))
 WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback and System rows, the chevron shown
-        ('sysset', home_row(SYSTEM), 4, ('not', 'settings')),  # the iPod settings rows
+        ('sysset', home_row(SYSTEM, loaded=True), 4, ('not', 'settings')),  # the iPod settings rows
         # System Setting in the iPod order (m1plus_nav_sysset.c): its end is System Update, Reset, Formatting Card and
         # About, the last row.
         ('sysset_end', DOWN_LIST + ['wait 800'] + DOWN_LIST, 4, ('not', 'sysset')),
         ('about', set_row(5), 4, ('not', 'sysset_end')),
         # Back twice, Home's Settings list again, System (tapped) chosen.
         ('settings_again', CHEVRON + ['wait 2500'] + CHEVRON, 5, ('not', 'settings', 'about')),
-        ('playset', home_row(PLAYBACK), 4, ('not', 'settings_again')),
+        ('playset', home_row(PLAYBACK, loaded=True), 4, ('not', 'settings_again')),
         # The knob turns the volume (Knob: Volume): the iPod bar draws no figure (V2.1's img_volume and label_volume
         # stay transparent), the chevron and the play state as they were. The wait outlasts V2.1's volume dialog,
         # which closes 3 s after the last turn: a 3 s settle caught it still open under a loaded host.
@@ -317,7 +320,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # Controls' Knob: Navigation. The knob's turns then move System Setting's selection
         # (its outline drawn), and the volume, in the status bar, stays as it was.
         ('knob_home', CHEVRON, 5, ('as', 'settings')),  # Playback Setting closes to Home's Settings list
-        ('knob_sysset', home_row(SYSTEM) + ['wait 2000'] + (UP_LIST + ['wait 800']) * 2, 4, ('as', 'sysset')),
+        ('knob_sysset', home_row(SYSTEM, loaded=True) + ['wait 2000'] + (UP_LIST + ['wait 800']) * 2, 4, ('as', 'sysset')),
         ('display', set_row(2), 4, ('not', 'knob_sysset')),  # Wireless, Network Service, then Display
         # Lock screen: switched on, V2.1's grid shows its pictures, the built-ins drawn, in
         # the payload's scroll view; scrolled to its end, Time show, Clock and About. Switched
@@ -346,7 +349,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # V2.1's slider pages keep the knob's volume (no context) but Previous goes back there too: Max
         # Volume and Default Vol (bootvol_page, Crossfade's page too). On V039m it stayed a media key there.
         # Playback Setting reopens where its list was left (playset_top): at its start, Max Volume the fifth row.
-        ('slider_playset', home_row(SETTINGS) + ['wait 1500'] + home_row(PLAYBACK) + ['wait 2000'],
+        ('slider_playset', home_row(SETTINGS) + ['wait 1500'] + home_row(PLAYBACK, loaded=True) + ['wait 2000'],
          4, ('not', 'previous_home')),
         ('maxvol', set_row(4), 4, ('not', 'slider_playset')),
         ('maxvol_previous', [PREVIOUS], 4, ('as', 'slider_playset')),
@@ -371,11 +374,11 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # The Carousel Home (ipod-ui 4.5): Appearance's Home row, Full then Carousel; out through Display and System,
         # whose back lands on the Carousel. A swipe pages it (Library), the knob's press opens the card, Previous closes that.
         ('carousel_settings', home_row(SETTINGS), 4, ('not', 'quick_closed')),
-        ('carousel_system', home_row(SYSTEM), 4, ('not', 'carousel_settings')),
+        ('carousel_system', home_row(SYSTEM, loaded=True), 4, ('not', 'carousel_settings')),
         ('carousel_display', set_row(2), 4, ('not', 'carousel_system')),
         ('carousel_display_end', DOWN_LIST + ['wait 800'], 4, ('not', 'carousel_display')),
         ('appearance', set_row(4), 4, ('not', 'carousel_display_end')),
-        ('home_carousel', set_row(2), 4, ('not', 'appearance')),  # Home: Full, then Carousel
+        ('home_carousel', set_row(3), 4, ('not', 'appearance')),  # Home: Full, then Carousel (Appearance opens at its top: 1.9.2)
         ('carousel_display_back', CHEVRON, 4, ('not', 'home_carousel')),
         ('carousel_system_back', CHEVRON, 4, ('as', 'carousel_system')),
         ('carousel', CHEVRON, 5, ('not', 'home_knob_back', 'carousel_settings')),
@@ -451,7 +454,8 @@ MID = 2 * DRAG_PX
 # the chevron held (LONG_PRESS_MS); Now Playing's own back button goes back to the list. Home's list shows four rows under the
 # art: a fling to its end (HOME_END px on) brings Streaming and Settings up.
 LIB_PITCH = M1['LIB_PITCH']
-HOME_END = 7 * HOME_ROW - (H - STATUS_H - HOME_ART_H)
+HOME_END = 6 * HOME_ROW - (H - STATUS_H - HOME_ART_H)  # six rows: no Now Playing until a song is loaded
+HOME_END_LOADED = HOME_END + HOME_ROW
 def lib_row(i): return tap(160, STATUS_H + LIB_PITCH * i + LIB_PITCH // 2)
 CHEVRON_HOLD = [f'{BAR_BACK_W // 2} {STATUS_H // 2} 200', f'wait {M1["LONG_PRESS_MS"] + 400}', f'{BAR_BACK_W // 2} {STATUS_H // 2} 0']
 LIBRARY_WALK = [('lib', home_row(LIBRARY, True), 5, ('not', 'home')),
@@ -461,10 +465,9 @@ LIBRARY_WALK = [('lib', home_row(LIBRARY, True), 5, ('not', 'home')),
                 ('lib_artists_back', CHEVRON, 4, ('as', 'lib')),
                 ('lib_albums', page_row(2), 5, ('not', 'lib')),
                 ('lib_album', lib_row(0), 5, ('not', 'lib_albums')),  # the first album's tracks
-                ('lib_hold', [f'hold {PREVIOUS} 1400'], 5, ('not', 'lib_album')),
-                ('lib_hold_back', NP_BACK, 5, ('as', 'lib_album')),
-                ('lib_chevron_hold', CHEVRON_HOLD, 5, ('not', 'lib_album')),
-                ('lib_chevron_back', NP_BACK, 5, ('as', 'lib_album')),
+                # With nothing loaded (1.9.2 ringnav_playing), the holds open no Now Playing to look at.
+                ('lib_hold', [f'hold {PREVIOUS} 1400'], 5, ('as', 'lib_album')),
+                ('lib_chevron_hold', CHEVRON_HOLD, 5, ('as', 'lib_album')),
                 ('lib_album_back', [PREVIOUS], 4, ('as', 'lib_albums')),
                 ('lib_albums_back', CHEVRON, 4, ('as', 'lib'))]
 LOGIN_BACK = tap(50, STATUS_H + 25)  # V2.1's login pages' back button, its title bar's first 80 px, clear of the edge
@@ -504,7 +507,7 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('photo_swipes', swipe(240, 250, 60, 250) + ['wait 1500'] + swipe(60, 250, 240, 250), 4, ('as', 'photo')),
               ('photo_back', CHEVRON, 4, ('not', 'photo')),
               ('photos_back', CHEVRON, 4, ('as', 'lib_mid')),
-              ('lib_closed', CHEVRON, 4, ('not', 'lib_mid', 'home')),  # Home, its Library row chosen
+              ('lib_closed', CHEVRON, 4, ('as', 'home')),  # Home, its Library row chosen: its first, with no song loaded
               # Home's Folder row: V2.1's Folder view, closed by Previous.
               ('folder', home_row(FOLDER, True), 5, ('not', 'lib_closed')),
               ('folder_back', [PREVIOUS], 4, ('not', 'folder', 'lib_closed')),
@@ -535,13 +538,13 @@ MEDIA_WALK = LIBRARY_WALK + [
               # A fling from the art (which takes no touch) released over the Settings row clicks nothing: V2.1's
               # image kept its press after its click, and on V04Fm the release opened Settings again (home_click).
               ('art_fling', swipe(160, 100, 160, home_y(SETTINGS, True, HOME_END)), 4, ('as', 'settings_back')),
-              # Opened again, the Library glides back to its last row (Photos', 14). The knob (Knob: Navigation) walks it
-              # eight rows up to Playlists (Home id 14: V2.1's playlist_page), which Previous closes, then six more to
-              # Shuffle at its top; the press opens Shuffle, its first row chosen (the tap that opened it before chose
-              # none), and that row shuffles the songs.
+              # Opened again, the Library starts at its top, as every fixed menu opened forward (1.9.2). The knob (Knob:
+              # Navigation) walks it six rows down to Playlists (Home id 14: V2.1's playlist_page), which Previous closes,
+              # then six back up to Shuffle at its top; the press opens Shuffle, its first row chosen (the tap that opened
+              # it before chose none), and that row shuffles the songs.
               ('home_top', swipe(160, 260, 160, 450), 4, ('not', 'settings_back')),
-              ('lib_again', home_row(LIBRARY, True), 4, ('not', 'home_top', 'lib')),
-              ('playlists', [KNOB_UP] * 8 + [PRESS], 5, ('not', 'lib_again')),
+              ('lib_again', home_row(LIBRARY, True), 4, ('as', 'lib')),
+              ('playlists', [KNOB_DOWN] * 6 + [PRESS], 5, ('not', 'lib_again')),
               ('playlists_back', [PREVIOUS], 4, ('not', 'playlists')),
               ('lib_top', [KNOB_UP] * 6, 4, ('not', 'playlists_back')),
               ('shuffle_again', [PRESS], 4, ('not', 'lib_top')),
@@ -869,13 +872,15 @@ def soloify_paused(build, captures=None):
             step(lines, 4)  # past a poll: if local still played, the session would be inactive again
             got = fake.sent()
             assert got == want, f'{what} sent {got}, not {want}'
+        loaded = []  # a local song loaded by an earlier to_page: Home shows Now Playing's row from then on
         def to_page():
             """Local music playing, then the session's page; the session paused and not active."""
             step(swipe(160, 260, 160, 450))  # Home's list to its top
-            for lines in NP_OPEN: step(lines, 6)
+            for lines in [home_row(LIBRARY, True, loaded=bool(loaded))] + NP_OPEN[1:]: step(lines, 6)
+            loaded.append(1)
             for lines in (NP_BACK, CHEVRON, CHEVRON, CHEVRON): step(lines)
             step(DOWN_LIST)
-            step(home_row(STREAMING, True, HOME_END))
+            step(home_row(STREAMING, True, HOME_END_LOADED, loaded=True))
             step(page_row(SOLO_ROW), 6)
             glyph('the browser with local playing', 2)
         def open_page():
@@ -970,7 +975,7 @@ def bar_keys(build):
         page('Internet Radio by Previous', page_row(3), 5, [(70, 8)], ([PREVIOUS],))
         step(CHEVRON)
         step(home_row(SETTINGS, True, HOME_END))
-        page('System Setting', home_row(SYSTEM, True), 4, [(70, 8)])
+        page('System Setting', home_row(SYSTEM, True, loaded=True), 4, [(70, 8)])
         p.kill()
     print('M1 Plus status bar under qemu: Back and Previous still go back after a tap in the bar on Coverflow, Internet Radio and a V2.1 page, each with its control, passed.')
 
@@ -1061,13 +1066,13 @@ if __name__ == '__main__':
         def differing(a, b, y0=30, y1=H, edits=False):
             return [i // 4 for i in range(y0 * W * 4, y1 * W * 4, 4) if a[i:i+4] != b[i:i+4]
                     and not (edits and edit(a[i:i+3], b[i:i+3]))]
-        # The iPod Home, Classic (ACCENT 1): Now Playing chosen, the accent's bar behind its label, the next row black;
+        # The iPod Home, Classic (ACCENT 1): its first row chosen (Library: no song loaded, so no Now Playing row), the accent's bar behind its label, the next row black;
         # in Split the art's panel above them (the placeholder, no track playing), in Full the rows from the top.
         def px(shot, x, y): return shot[(y * W + x) * 4:(y * W + x) * 4 + 3]
         split = args.media
         bar_rgb = ACCENT_TOPS[1].to_bytes(3, 'big')[::-1]  # BGRA's first three
-        assert px(patched, 200, home_y(NOW, split)) == bar_rgb, f'Home: no accent bar on Now Playing ({px(patched, 200, home_y(NOW, split)).hex()})'
-        assert px(patched, 200, home_y(LIBRARY, split)) == b'\0\0\0', 'Home: the second row is not black'
+        assert px(patched, 200, home_y(NOW, split)) == bar_rgb, f'Home: no accent bar on the first row ({px(patched, 200, home_y(NOW, split)).hex()})'
+        assert px(patched, 200, home_y(COVERFLOW, split)) == b'\0\0\0', 'Home: the second row is not black'
         if split: assert px(patched, 160, STATUS_H + HOME_ART_H // 2) != b'\0\0\0', 'Home: no art panel in Split'
         if args.home_menu:  # the saved cards change nothing
             differ = differing(stock, patched)

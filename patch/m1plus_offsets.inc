@@ -875,6 +875,9 @@ static inline int arc_out(int r, int y) {
 #define VIEW_BOOTVOL_DEC "btn_dec"
 #define VIEW_BOOTVOL_ADD "btn_add"
 #define VIEW_BOOTVOL_VALUE "label_vol"
+/* The T9 keyboard's pages (language.c language_keyboard, 1.9.2): V2.1's kb_default_t9 names them kb_t9cn, with the
+ * Q2's number, symbols, lower, upper and chinese views and upper's page:lower key. */
+#define VIEW_KB_PAGES "kb_t9cn"
 #define ICON_SWITCH_ON "sset_on"
 #define ICON_SWITCH_OFF "sset_off"
 /* Playback's Gapless switch (crossfade.c GAP_SW): V2.1's list builder (0x4a0c50) names it img_gapless<i> by row, and
@@ -1042,6 +1045,12 @@ extern unsigned char m1_return_latch;
 #define STALL_POLL_MS 5000
 #define STALL_MS 20000
 #define STALL_AGAIN_MS 45000
+/* ffmpeg's time (1.9.2; offsets.inc, docs/internals.md#coverflow), upstream's tunables: the M1 runs the same shared
+ * ffmpeg callers (covers, the boot logo, Photos, Spotify's art). */
+#define FF_WAIT_MS 10000
+#define FF_GRACE_MS 1000
+#define PH_FF_WAIT_MS 20000
+#define UI_FF_WAIT_MS 3000
 
 #define W_ASTYLE M1_UNPORTED
 #define ALIGN_H_LEFT 2 /* stock's align_h_t, in a style's text_align_h */

@@ -152,6 +152,7 @@
 #define VIEW_BOOTVOL_DEC "img_dec"
 #define VIEW_BOOTVOL_ADD "img_add"
 #define VIEW_BOOTVOL_VALUE "label_vol"
+#define VIEW_KB_PAGES "panel" /* the T9 keyboard's pages (language.c language_keyboard) */
 #define ICON_SWITCH_ON "switch_on"
 #define ICON_SWITCH_OFF "switch_off"
 #define GAPLESS_SW "img_gapless7" /* Playback's Gapless switch (crossfade.c GAP_SW): row 7's */
