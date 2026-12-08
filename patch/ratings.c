@@ -34,12 +34,12 @@ static struct {
 /* The heart's rows in its image, which the fill's fifths cut: play_fav's 28 px (rows 3-23, its
  * foot clear, NP_ICON_PAD; test/build.py measures it) and the flat look's 32 px (tools/art.py
  * np_heart). */
-#if M1PLUS /* V2.1's full heart, p_fav (ICON_FAV): 22x20, the heart its rows 0-19 */
-#define FAV_HEART_TOP 0
-#define FAV_HEART_ROWS 20
-#else
+#if !M1PLUS
 #define FAV_HEART_TOP 3
 #define FAV_HEART_ROWS 21
+#else /* V2.1's full heart, p_fav (ICON_FAV): 22x20, the heart its rows 0-19 */
+#define FAV_HEART_TOP 0
+#define FAV_HEART_ROWS 20
 #endif
 #define FLAT_HEART_TOP 6
 #define FLAT_HEART_ROWS 21
