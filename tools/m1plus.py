@@ -8,7 +8,7 @@ found in V2.1's own code."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
-                   HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, ROCKBOX_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
+                   HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
@@ -877,6 +877,10 @@ M1PLUS_UNRESOLVED = {
     'tk_sha256_done': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
     # Home's Library list in Split (coverflow.c home_library, 1.6.7): bound only where Home's asset has
     # list_view_homelib, a geometry set's home_lib, which only Classic's has (unported on M1)
+    # The lock window's slide (event 0x2004), as V1.36's saver_unlock (0x53ec68): screensaver_page_init's visit
+    # (0x53f1bc) binds it with the window (0x53f3a8); it ends the window's timer_id timer, then closes the window
+    # (0x53f4f8). lock_glance.c's unlock calls it (1.9.4).
+    'saver_unlock': 0x53f434,
     'on_home_music_onclick': "Classic's Home Library list (coverflow.c home_library): Classic is unported",
 }
 # V1.32 routines V2.1 has no twin of that navigation.c names, which is one section (the tests call its unhooked
@@ -1501,7 +1505,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -2003,7 +2007,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     # (m1plus_ipod.json's settings_icons, ipod-ui 4.3), which its settings rows and the payload's draw.
     names = ''.join(n.removesuffix('.png') + '\\0' for n in m1plus_ipod.AUDIT['settings_icons'])
     header.append(f'#define SETTINGS_ICON_NAMES "{names}"')
-    header.append(f'#define ROCKBOX_FLAG "{ROCKBOX_FLAG}"')  # Home's Rockbox row, for S90play
+    header.append(f'#define TAKEOVER_FLAG "{TAKEOVER_FLAG}"')  # a takeover app's id, for S90play
     header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount (CARD_MOUNT_M1PLUS)
     # script.c's fallback ranges: ringnav_font_glyph is unhooked on the M1 (Languages, FONT_GLYPH_LEAF unported)
     header.append(GLYPH_FALLBACK_MACRO)

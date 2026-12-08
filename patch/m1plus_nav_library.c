@@ -1,7 +1,6 @@
 /* M1 Plus: the Library and Streaming entry pages, Home's Library and Streaming rows. patch/home.c includes this beside
  * Home's Library and Streaming (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-static int airplay_open(void *ctx, event_t *event);
 /* The close of the pages below (page_open): navigation.c's page_closed is its own file's. */
 static int m1_home_closed(void *ctx, event_t *event) {
     if (ctx == st.lib_page) st.lib_page = 0;
@@ -59,7 +58,7 @@ int streaming_open(void *ctx, event_t *event) {
         m1_svc_row(row, k + 1 + soloify, hide);
     }
     m1_svc_row(library_row(view, "row_radio", radio_open, 0, "Internet Radio", 1), st.svc_n + 1, hide);
-    m1_svc_row(library_row(view, "stream_airplay", airplay_open, 0, "AirPlay", 1), st.svc_n + 2, hide);
+    m1_svc_row(library_row(view, "stream_airplay", to_page, (void *)"systemset/netservice_page", "AirPlay", 1), st.svc_n + 2, hide);
     library_row(view, "row_stream_config", stream_config, 0, "Configuration", 1);
     return 0;
 }

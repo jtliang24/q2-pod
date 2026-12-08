@@ -111,7 +111,7 @@ int ringnav_display(void *win, void *ctx) {
      * hold and the chevron's, ipod-ui 4.4), Buttons Lock, then Double Tap to Turn On */
     pod_rows(win, VIEW_DISPLAY, POD_KNOB, 2, knob_icons);
     pod_rows(win, VIEW_DISPLAY, POD_HOLD_HOME, 1, hold_icon);
-    widget_set_tr_text(list_row_into(view, ICON_KEYLOCK, keylock_open, 0), "system_keylock");
+    widget_set_tr_text(list_row_into(view, ICON_KEYLOCK, to_page, (void *)"systemset/keylock_page"), "system_keylock");
     char icon[64]; /* its System row's icon, as its label */
     widget_t *tap = list_row(view, get_systemset_showinfo(SYSSET_DOUBLE_TAP, icon) >= 0 ? icon : ICON_KEYLOCK, 0, 0);
     widget_on(P(tap, W_PARENT), EVT_CLICK, double_tap_click, tap);

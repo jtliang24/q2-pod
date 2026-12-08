@@ -743,6 +743,14 @@ static int np_back(void *ctx, event_t *event) {
         rearm(&ui.leave, leave, 0);
     return 0;
 }
+/* What spot_poll does as librespot starts playing (1.9.4's eceed0f6 inlined it there): local music
+ * and the radio stop, then dac_take. */
+static void spot_take(void) {
+    headset_manual();
+    radio_stop();
+    if (mclGetPlayStatus() != 1) player_stop(); /* 1 stopped */
+    dac_take();
+}
 /* The transport row's Previous, Play and Next, as the keys' commands (spot_media). They are the
  * session's even with local playing, which stops first: the next poll would otherwise hand the keys
  * straight back to it (sp.local). */

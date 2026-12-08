@@ -3978,7 +3978,9 @@ void bar_place(widget_t *w, int y, int h) {
 static unsigned battery_now(int classic_light) {
     const char *icon = widget_get_prop_str(st.bar_icon, "image", "");
 #if M1PLUS /* V2.1's bar has a progress bar, not a "88%" label: the level it shows is the kernel's, as power_capacity follows the charging animation */
-    int level = ringnav_battery_level(), charging = bar_charging();
+    const char *bicon = st.bar_icon ? widget_get_prop_str(st.bar_icon, "image", "") : "";
+    int level = ringnav_battery_level(),
+        charging = bicon && !tk_strcmp(bicon, "bar_charge") && !usb_charge_held();
 #else
     const unsigned *t = widget_get_text(st.bar_pct);
     /* Charging, as the bar says it: stock's icon is bar_charge whenever a cable is in, the charge
@@ -8105,7 +8107,12 @@ int ringnav_localclass(int cls) {
             * artistinfo_page), not in load_localartist_list; the library's Albums on the same page
             * take no artist's keys */
     if (cls == CLASS_ARTIST_ALBUMS) artist_tab(1, n);
-    if (cls == CLASS_ALBUMS) artist_keys_free();
+    if (cls == CLASS_ALBUMS) { /* artist_list's free of the keys (1.9.4 inlined artist_keys_free) */
+        for (unsigned i = 0; i < st.art_n; ++i) free(st.art_keys[i]);
+        free(st.art_keys);
+        free(st.art_ids);
+        st.art_keys = 0, st.art_ids = 0, st.art_n = 0;
+    }
 #endif
     if (n > 0 && (cls == 0xf00a || cls == 0xf008 || cls == 0xf007)) /* My Fav, Frequent, Recent */
         fav_titles(list, n);
