@@ -7360,6 +7360,103 @@ Settings restored: Screen Off 1 min; `config.ini` byte for byte as before the fl
 
 **Next:** merged to `staging`; the findings wait for a later round.
 
+## 122. Merge step: sync to 1.9.2 (Dec 7)
+
+`sync/1.9.2` from `staging` at `2f9a19fc` (§121 landed; backup `refs/backup/pre-sync-1.9.2`): upstream 1.9.2 over 1.9.1, 68
+commits, drift surface 1,921, the third step of release B's sync to 1.9.7. It is not structural: `patch/link.ld` is unchanged, so
+the step needs no flash of its own.
+
+**The merge** `90a62942` (`Merge tag '1.9.2'`) had 9 conflict hunks in 8 files; the rest merged by themselves. Every resolution is
+in the merge message:
+
+| File | Resolution |
+|---|---|
+| `README.md` | ours |
+| `tools/build.py` | `VERSION` 1.9.2 beside `Q2_TAR_SHA`; `english_ui` keeps the M1's `english`, `english_in` and `keys` arguments under upstream's new docstring (`327ed1b4`, the T9 EN key a case key) |
+| `patch/crossfade.c` | upstream's `page_values(xf.was)` (`68ff9ca7`: a slider page saves once, as it closes), then the switch's row hidden through `SW_ROW`, as the M1 had |
+| `patch/netupdate.c` | upstream's `spot_kill("", "")` (`7d1a50e4`) under the M1's `IS_SPOT(i)` |
+| `patch/peq.h` | upstream's `SPOT_KILL_REST` (`7d1a50e4`: the pid read in C, `spot_kill`) in the M1's `#if M1PLUS` / `#else`; the M1's `killall` still names `q2-soloify` |
+| `patch/peq_ui.c` | upstream's `NAME` row (`481abc44`: a preset file's long name scrolls) with `UI_W`, `STYLE_SCRLABEL_WHITE20L` and `STYLE_LABEL_WHITE20L` |
+| `patch/navigation.c` | the USB page's poll takes upstream's `usb_cover` (`19d69d08`: Minimal's USB Storage says to eject first); the cover's style is `STYLE_SCRLABEL_WHITE24C`, the M1's name for the style the poll's label used |
+| `test/fw/test_nav_playing.py` | upstream's `Files` import beside `m1_only` |
+
+`unifdef -DM1PLUS=0` of each `patch/*` file the merge touched, against 1.9.2's, leaves the same seam lines as sync's base against
+1.9.1's, with the `peq_ui.c` `NAME` row's two (`UI_W`, `STYLE_SCRLABEL_WHITE20L`) added.
+
+**Commits** on `sync/1.9.2`:
+- `4d526fc0`: 1.9.2's ffmpeg watchdog (`22bb40b7`) adds `FF_WAIT_MS`, `FF_GRACE_MS`, `PH_FF_WAIT_MS` and `UI_FF_WAIT_MS` to
+  `offsets.inc`; `m1plus_offsets.inc` copies them. `m1plus_player_cover`, the M1's stand-in for `coverflow_player_cover`, gives
+  `beside_art` and `ff_thumb` the same `FF_WAIT_MS` budget. `confirm_over` takes whether its prompt is the tray (`6d213db6`): the
+  M1's playlist delete passes 1.
+- `5a66e9a3`: the port report's `CALL_SITES['q2']` takes 1.9.2's `NP_TICK` site (`0x53d840`); V2.1's twin is the player timer at
+  `0x53cf48`. `ringnav_np_tick` stays unreached on the M1.
+- `1b216d55`: `q2only.py 1.9.2 --base 1.9.1` lists 45 lines; two are followed: the card logo's flash copy goes only when the card's
+  file is ENOENT on a mounted card (`3fb405fd`), and `id3_gain` reads a TXXX frame's text only after `id3_txxx` wrote it
+  (`2e730eb9`). The other 43 are ruled out.
+- `68a22b6b`: 1.9.2 (`69597214`) makes every audited list carry over at its ends but those marked `MORE`, and `RING` is gone. V2.1's
+  Tidal and HiFi Music lists of results, collections and albums, and its online search, are `MORE`, as upstream's Tidal and Baidu
+  lists: which of them fetch at the end isn't pinned, and stopping is what they did. The M1's other pages carry over.
+- `4f5968e3`: `language_keyboard` (`327ed1b4`) looks up the T9 keyboard's pages by the Q2's name `panel`; V2.1's is `kb_t9cn`.
+  `VIEW_KB_PAGES` is each model's value.
+- `22a4a430`: the hold menu's Play Next and Add to Queue blink (`8266d049`) finds its list through `SORTSELECT_VIEW`
+  (`scrollview_sortselect` on V2.1; the Q2's value is unchanged), so the M1 lights the chosen row.
+- `a0329648`: 1.9.2's `LABELS` give four stock prompts their space (`a091062c`); V2.1's `en_US.bin` has `msg_lowarn` and
+  `msg_actionnotsupport`, so `M1_LABELS` takes both (41 rows to 43), and has neither `msg_noheadset` nor `msg_no_storage`. The
+  Sleep Timer's `g_sleepflag` and `g_sleep_time`, and `NP_TICK`'s three flags, stay zero stubs.
+- `166f6c9a`: the five NOT PORTED rows below.
+- `6d79d596`: the suite is merged (`build.py`'s T9 case key, `playback.py`'s snapshot wait, `patch.py`, `q2emu.py` and eight scenario
+  files). Hand hunks: `blink_out` and `columns` move to module level; `CoverflowMachine.open` picks Cover Flow's row by its image; the
+  Rockbox row's shell takes `spot_kill`'s form with the M1's `KILLALL`; the Shortcut reads Favourites (`8228c45a`); `settings_page`
+  has `config.ini`, so the M1's Crossfade, Resume Songs and Night Shift cases save once, at the close (`68ff9ca7`); the App Store
+  lists Languages (`6213c071`) before Soloify, now row 19, and checks `q2-langs`' release; Simple EQ's `ui.from_simple` is at +88
+  after 1.9.2's `ui.channel`; the Q2 Display page's Hi-Res rows and `flat_pages`' Delete verb have no M1 counterpart, and five
+  Classic gap entries are rekeyed to their 1.9.2 text. `patch.py` on V0ADm: 2441 scenarios pass, 93 not ported, 197 Classic gaps.
+- `be587773`: 1.9.2's Return hold opens Now Playing only with a song loaded (`d87396b0`, `queue_loaded`). The merge had put the M1's
+  `media_owner` dispatch, which opens Spotify's and Internet Radio's own pages, under that test, so with a paused Spotify session
+  and no local song the hold opened nothing. The dispatch is its own `#if M1PLUS` branch before it.
+- `49171648`: `boot.py` follows 1.9.2's Home (`d87396b0`): no Now Playing row until a song is loaded, so the rows under it move up
+  one (`home_y` takes `loaded=`); `HOME_END` counts six rows, `HOME_END_LOADED` seven; the Library and Appearance open at their tops,
+  as every fixed menu does; the Soloify paused walk loads a song in its first `to_page` and finds Streaming on the loaded Home.
+
+**Try runs.** The solo gate first failed ("the browser with local playing: the bar shows play, not pause"): `boot.py`'s Soloify
+paused walk tapped Home's rows as 1.9.1 laid them out. The test was followed (`49171648`), not the firmware.
+
+**Checks.**
+- `q2only.py`: 45 lines; two followed (`3fb405fd`, `2e730eb9`), 43 ruled out.
+- `.scratch` is `0xbf0000`–`0xc1f764`: 194,404 B of state (194,196 B at 1.9.1), 100,508 B under `0xc38000` (`SCRATCH_MAX` + 32 KB;
+  100,716 B at 1.9.1). The payload (`patch_bytes` 835,448; 821,320 at 1.9.1) has 147,592 B of room under `SCRATCH` (161,720 B).
+
+**Not ported** (rows in `m1plus-unported.md`): Now Playing's update resting while the screen is off (`0cf5606d`, `NP_TICK`); Power's
+Sleep Timer row showing the time left (`3b0512b4`, `sleep_row.c`); Hide Hi-Res (`97d72c37`); a confirm's second button naming what
+it does (`6d213db6`, `confirm_verb`); a volume change saved once it settles (`c3e00665`, `volume_save_flush`).
+
+**Gates:** all pass in one run (q2compare build audit patch boot menu media np solo bar playback m4b id3 faults seam natural wait ao
+resample headset ldac bluealsa ports unit fw) on the build `work/sync/1.9.2` (`--dev` **V0AGm**) at `49171648`, run from
+`work/gatetree`. Logs and times: `work/sync/1.9.2-gates/` (`summary.txt`).
+
+**fndiff** against V0A8m (`work/ports/large2`): `work/sync/1.9.2-fndiff.txt`, 413 changed, 33 added, 3 removed of 2,239 functions.
+Added: `language_keyboard` (`language.o`), `spot_kill` and `pid_of`, `confirm_over`, `volume_save_flush`, `ringnav_np_tick`,
+`usb_cover`, the queue menu's blink (`qm_*`, 6), `page_values` and `xfade_save` in `crossfade.c`, and `coverflow.c`'s `ff_reap`,
+`queue_loaded` and `thumb_within`. Removed: `set_value` (`crossfade.c`), `library_apps_show` (`home.o`) and `rate_io` (`ratings.o`).
+
+**For the device pass** (the user's: V0AGm, no structural change):
+- Home shows no Now Playing row until a song is loaded, and the rows move; the Library and Appearance (fixed menus) open at their tops.
+- The Return hold with nothing loaded opens nothing; with a paused Spotify or Soloify session, or the radio, it opens that page.
+- Lists carry over at their ends, except V2.1's Tidal and HiFi Music online lists and search.
+- The T9 keyboard's case key.
+- The hold menu's Play Next and Add to Queue blink lights the chosen row.
+- Slider pages (Crossfade, Resume Songs, Night Shift) save once, on close.
+- A PEQ preset's long name scrolls.
+- Minimal's USB Storage page says to eject first.
+- Soloify and Spotify stop (`spot_kill`) from the App Store and the net update.
+- The card's logo is copied to flash only when the card's file is missing.
+- ReplayGain reads TXXX frames.
+- Cover Flow and the player cover's thumbnails stay under the ffmpeg budget (no hang on a bad file).
+- The `msg_lowarn` and `msg_actionnotsupport` prompts' text fits.
+- The App Store lists Languages before Soloify.
+
+**Next:** land on `staging`; then the user's flash and device pass.
+
 ## How to check a build now
 
 ```sh
