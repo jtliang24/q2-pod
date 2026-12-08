@@ -157,14 +157,6 @@ void library_rows(widget_t *list) {
     widget_off_by_ctx(list, list);
 }
 
-/* Streaming's AirPlay row (M1 Plus: the Q2 Pod page's): stock's own receiver (Shairport 1.1.1,
- * AirPlay 1), whose switch is on System settings' Network service page; that page, one press away.
- * V2.1 keeps the switch there too (netservice_airplay). */
-static int airplay_open(void *ctx, event_t *event) {
-    navigator_to("systemset/netservice_page");
-    return 0;
-}
-
 #if !M1PLUS /* V2.1 has no Streaming page: the rows are on the Q2 Pod page (library_open) */
 /* Whether w, or a widget in it, shows the image name. */
 static int shows_image(widget_t *w, const char *name) {
@@ -231,7 +223,11 @@ int ringnav_stream(widget_t *win, void *ctx) {
                 hide);
         svc_row(library_row(view, "stream_radio", radio_open, 0, tr("Internet Radio"), 1), i++,
                 hide);
-        svc_row(library_row(view, "stream_airplay", airplay_open, 0, "AirPlay", 1), i, hide);
+        /* Streaming's AirPlay row: stock's own receiver (Shairport 1.1.1, AirPlay 1), whose switch
+         * is on System settings' Network service page; that page, one press from Streaming. */
+        svc_row(library_row(view, "stream_airplay", to_page, (void *)"systemset/netservice_page",
+                            "AirPlay", 1),
+                i, hide);
         library_row(view, "stream_config", stream_config, 0, tr("Configuration"), 1);
     }
     return result;
