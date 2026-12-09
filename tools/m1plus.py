@@ -227,6 +227,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # importPlayList's jalr toolsGetDirectoryM3u8, its lw $t9 pinned: a card app's own playlists only.
         'M3U_DIR_CALL': ((0x518768, 0x0320f809, 'addon_m3u_dir'), (0x518764, 0x8f99bb64, None)),
         'JAPANESE_ORDER': ((0x5cb494, 0xa044011d, 0xa040011d),),
+        'PLAYLIST_ADD_THREAD': ((0x4b4b60, 0x0320f809, 'ringnav_playlist_add'),),
+        'ALBUM_ROW_BOUND': ((0x4a56a8, 0x0050102b, 0x0202102b), (0x4a56ac, 0x10400009, 0x14400009)),
         'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for a in (0x5dae90, 0x5db0c8, 0x5db494)),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
         # reader's genre copy (ringnav_genre_copy, 1.6.7). build() patches each by its constant.
@@ -563,6 +565,8 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
+    'PLAYLIST_ADD_THREAD': ('native', "V2.1's playlist picker calls batch_add_file synchronously at 0x53d4d4"),
+    'ALBUM_ROW_BOUND': ('native', "V2.1's Albums builder checks i < size at 0x5245c4 before creating a row"),
     'library_name_cmp_pinyin': ('unported', "1.9.6: V2.1's pinyin comparator remains stock"),
     'library_name_cmp': ('unported', "1.9.6: V2.1's name comparator remains stock"),
     'JAPANESE_ORDER': ('unported', "1.9.6: V2.1's Japanese ordering flag and writer not pinned"),
@@ -922,7 +926,7 @@ M1PLUS_NAV_STANDINS = {
     'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
 }
 # No V2.1 hooks or live callers for these new Q2 features yet.
-M1PLUS_UNPORTED_SOURCES = {'btmeta.c', 'lastfm_link.c', 'name_sort.c', 'record_sort.c', 'window_split.c'}
+M1PLUS_UNPORTED_SOURCES = {'btmeta.c', 'lastfm_link.c', 'name_sort.c', 'record_sort.c', 'samplerate.c', 'window_split.c'}
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),
     'tk_str_end_with': ('ported', "its own C: V2.1's AWTK lacks it"),

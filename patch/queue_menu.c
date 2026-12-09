@@ -13,7 +13,9 @@
 static struct {
     unsigned qm_timer, qm_cls, qm_hash, qm_browse, qm_blink;
     int qm_kind, qm_action, qm_choice, qm_row, qm_touch;
+#if !M1PLUS
     int qm_search;     /* the row is a Search result's: its list is p_deque_searchshowlist */
+#endif
     widget_t *qm_page; /* the page the menu is over: compared, never followed */
     char qm_name[96];
     void *qm_queue;
@@ -21,6 +23,12 @@ static struct {
     unsigned char qm_classinfo[912];
     void *qm_songs; /* an album's songs for Add to Playlist's picker, taken as it opens */
 } qm __attribute__((section(".scratch")));
+
+#if M1PLUS
+#define QM_SEARCH 0
+#else
+#define QM_SEARCH qm.qm_search
+#endif
 
 /* Play/Pause hold queue menu (docs/internals.md). Stock long press fires once per press, so a hold
  * on a local song, album, artist/composer/genre, folder or playlist row opens the stock sortselect
@@ -86,7 +94,7 @@ static widget_t *qm_under(void) {
  * add reads them (0x4ff918), any other row's 0xf001. 0 for a song's own row, in a list or
  * playing, whose add stays stock's; but a Search song's is its own: stock's reads the showlist. */
 int qm_own_songs(void) {
-    return (qm.qm_kind == QM_SONG && !qm.qm_search) || qm.qm_kind == QM_PLAYING ? 0
+    return (qm.qm_kind == QM_SONG && !QM_SEARCH) || qm.qm_kind == QM_PLAYING ? 0
            : qm.qm_kind == QM_FOLDER                                            ? 1
                                                                                 : 0xf001;
 }
@@ -102,7 +110,9 @@ void qm_songs_free(void) {
 static void *qm_list(void) {
     if (qm.qm_kind == QM_PLAYING) return P(mcl_pdeqplaylist, 0);
     if (qm.qm_kind == QM_PLAYLIST) return P(p_deque_playlist, 0);
+#if !M1PLUS
     if (qm.qm_search) return P(p_deque_searchshowlist, 0);
+#endif
     return qm.qm_kind == QM_COVERFLOW ? page_tracks(qm_under()) : P(p_deque_showlist, 0);
 }
 
@@ -135,7 +145,7 @@ unsigned qm_album_id(void *r) {
     /* not a Search album's: stock's row groups the name with no album artist (no albumsonger), so
      * its album_id is not the one Albums and Coverflow rate a tagged album by */
     if (qm.qm_kind == QM_COVERALBUM ||
-        (qm.qm_kind == QM_ALBUM && qm.qm_cls == CLASS_ALBUMS && !qm.qm_search))
+        (qm.qm_kind == QM_ALBUM && qm.qm_cls == CLASS_ALBUMS && !QM_SEARCH))
         return album_id(r);
     return qm.qm_kind == QM_ALBUM && qm.qm_cls == CLASS_ARTIST_ALBUMS && st.art_ids &&
                    st.art_n == st.qm_rows && st.qm_idx < st.art_n
@@ -479,7 +489,7 @@ static int qm_run(const void *unused) {
             LOCAL_UI "playlist_page",
             (void *)(long)((qm.qm_kind == QM_PLAYING ? 0x20000 : 0x10000) | cls));
         widget_t *top = window_manager_get_top_window(window_manager());
-        if ((qm.qm_kind != QM_SONG || qm.qm_search) &&
+        if ((qm.qm_kind != QM_SONG || QM_SEARCH) &&
             !tk_strcmp(widget_get_prop_str(top, "name", ""), "playlist_page")) {
             st.qm_playlist = top;
             qm_playlist_bind(top, 0, qm_playlist_pick);
@@ -852,7 +862,9 @@ int qm_hold(void) {
         (!playing && !allowed_top(top)) || window_manager_is_animating(wm) ||
         (!LP_TOUCH && pointer_down()) || airplayGetFlag() == 2 || g_navbar_status)
         return 0;
+#if !M1PLUS
     qm.qm_search = 0; /* here: an open menu or its picker still reads its row's list */
+#endif
     if (playing) {
         unsigned at, n, type = (unsigned)MCL(MCL_TYPE);
         void *r = queue_now(&at, &n), *q = P(mcl_pdeqplaylist, 0);

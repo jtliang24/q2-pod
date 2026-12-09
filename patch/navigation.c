@@ -118,7 +118,7 @@ static int library_query(int content, const char *db, const char *sql, void *row
         /* an artist's songs read for Cover Flow: its guests' term after stock's where, their rows
          * through coverflow.c's maker (coverflow_artist_songs); another thread's query, stock's */
         const char *guests =
-            !bare && cf_guests_where && pthread_self() == cf_guests_thread ? cf_guests_where : "";
+            !M1PLUS && !bare && cf_guests_where && pthread_self() == cf_guests_thread ? cf_guests_where : "";
         int n = bare ? tk_snprintf(filtered, sizeof filtered, "%s collate nocase and (%s)%s", sql,
                                    MUSIC_WHERE, limit)
                      : tk_snprintf(filtered, sizeof filtered,
@@ -3356,10 +3356,12 @@ static const struct {
              { &lock_rows[2], "LOCKSLIDER" },
              { &lock_rows[3], "LOCKRETURN" },
              { &lock_rows[4], "LOCKWHEEL" },
-             { &sr_setting, "SAMPLERATE" },
 #if M1PLUS
+             { 0, 0 }, /* Show Sample Rate awaits its V2.1 bar port. */
              { &st.knob_mode, "KNOB" },
              { &st.knob_reverse, "KNOBDIR" },
+#else
+             { &sr_setting, "SAMPLERATE" },
 #endif
 };
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
@@ -3538,7 +3540,7 @@ static int pod_click(void *ctx, event_t *event) {
         if (i == POD_SCAN_DURATIONS && !*value) durations_cancel();
         if (i == POD_CF_POSITION) coverflow_position_reset();
         if (i == POD_HIDE_STREAM || i == POD_HIDE_FOLDER) coverflow_home_layout();
-        if (i == POD_SAMPLERATE && bar_rate_stale()) bar_repaint(0); /* the tick's read, now */
+        if (!M1PLUS && i == POD_SAMPLERATE && bar_rate_stale()) bar_repaint(0); /* the tick's read, now */
         /* Layout: the Lock Screen page's rows again (Clock is Default's); the next lock window
          * takes it */
         if (i == POD_LOCKLAYOUT) lockscreen_layout_turned(window_of(st.pod_label[i]));
@@ -4079,7 +4081,7 @@ static void bar_sync(widget_t *bar) {
     int app_shown = app && reach[mode] + app <= BATT_ROOM;
     bar_addon_sync(app_shown);
     /* Show Sample Rate's room ends where the group's ink starts */
-    bar_rate_room(reach[mode] + (app_shown ? app : 0));
+    if (!M1PLUS) bar_rate_room(reach[mode] + (app_shown ? app : 0));
     widget_set_visible(st.bar_icon, 0, 0);
     widget_set_visible(st.bar_pct, 0, 0);
     widget_set_visible(st.bar_slot, 1, 0);
@@ -4124,7 +4126,7 @@ int ringnav_showface(widget_t *bar) {
         }
     }
     /* Show Sample Rate's one read, so a new rate shows now, not at the clock's next minute */
-    if (g_backlight_status && bar_rate_stale()) widget_invalidate_force(bar, (void *)0);
+    if (!M1PLUS && g_backlight_status && bar_rate_stale()) widget_invalidate_force(bar, (void *)0);
     return result;
 }
 
@@ -5860,7 +5862,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         bar_sync(bar);
         bar_title_sync(top);
         bar_title(bar, top);
-        if (w == bar && P(canvas, CANVAS_LCD)) bar_rate_paint(bar, canvas);
+        if (!M1PLUS && w == bar && P(canvas, CANVAS_LCD)) bar_rate_paint(bar, canvas);
         if (st.action_view) action_row(st.action_view);
 #if M1PLUS
         np_sync(top); /* the M1 owns its Now Playing repaint and times */
@@ -7752,7 +7754,10 @@ static const char *split_key(char *buf, void *list, unsigned i) {
 }
 #if M1PLUS
 #include "m1plus_nav_page_key.c"
+#define ALBUM_COVER_KEY page_key
 #else
+#define ALBUM_COVER_KEY split_key
+#endif
 /* Whether the cover list already holds list's tasks as rename_covers would name them: a task a
  * row, its name the row's key, else its album. A ready flag says its name's cache file is made,
  * and a key is one album's (art_key), so such a list's flags hold for list. */
@@ -7779,11 +7784,10 @@ static int covers_hold(void *list, const char *(*key)(char *, void *, unsigned))
  * placeholder until another page's list replaces the cover tasks; a stat per row would see it. */
 static unsigned covers_gen __attribute__((section(".scratch")));
 int ringnav_albumcovers(void *list) {
-    if (covers_gen == library_gen && covers_hold(list, split_key)) return 0;
+    if (covers_gen == library_gen && covers_hold(list, ALBUM_COVER_KEY)) return 0;
     covers_gen = library_gen;
-    return rename_covers(list, split_key);
+    return rename_covers(list, ALBUM_COVER_KEY);
 }
-#endif
 
 /* A job can finish after navigation rebuilt the list: its row number now belongs to another
  * album. Compare the key copied by the worker before setting either cover-ready flag. */
@@ -7958,7 +7962,7 @@ static int artist_list(int tab) {
     void *guests = 0;
     /* The artist's albums by year (Playback settings' Year order) or A-Z, the grid's rows in
      * theirs. */
-    void *mine = artist_albums(all, hand && st.artist_cf == 1 ? &guests : 0);
+    void *mine = artist_albums(all, !M1PLUS && hand && st.artist_cf == 1 ? &guests : 0);
     coverflow_by_year(mine);
     artist_order(list, mine);
     for (unsigned i = 0; i < st.art_n && i < deque_size(list); ++i) {

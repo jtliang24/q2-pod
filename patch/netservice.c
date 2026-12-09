@@ -10,7 +10,7 @@ int ringnav_netservice(void *win, void *ctx) {
     int result = stock_netservice_trampoline(win, ctx), linkable = 0;
     void *view = win ? widget_lookup(win, "scroll_view_netservice", 1) : (void *)0;
     if (view) scrobble_ready(&linkable);
-    if (linkable)
+    if (!M1PLUS && linkable)
         widget_set_text_utf8(list_row_core(view, "local_scrobble", lastfm_link, 0, 220, 1),
                              tr("Link Last.fm"));
     for (int k = 0, n = view ? addon_network() : 0; k < n; ++k)

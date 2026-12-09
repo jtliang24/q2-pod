@@ -6,7 +6,7 @@
 #include "navigation.h"
 
 #define PICK_SLOT 16
-#if M1PLUS /* M1 Plus: no Games (the M1's Library has none, games.c), so no Games row and no card games */
+#if M1PLUS /* Card games and their input await an M1 Plus port. */
 #define PICK_KINDS 1
 #else
 #define PICK_KINDS 2
