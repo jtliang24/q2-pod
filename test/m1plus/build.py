@@ -92,6 +92,13 @@ for p, r in M1_AUDIT['pages'].items():
     assert r['v21'] or re.search(r'Phase 4\.\d ', r['why']), f'{p}: a null row names its Phase 4 item'
 print('V2.1 iPod page inventory checks passed.')
 
+def m1_boot_without_publisher(script):
+    """The M1's boot script uses V2.1's Bluetooth metadata in place of q2mpris."""
+    mpris_lines = (b'            /usr/bin/q2mpris ', b'        mkdir -m 700 -p /tmp/q2-bt ',
+                   b'            rm -f /tmp/q2-bt/nowplaying', b'            kill $! 2>/dev/null; wait $! 2>/dev/null')
+    return b''.join(line for line in script.splitlines(keepends=True) if not line.startswith(mpris_lines))
+
+
 def boot_check(s90play=None):
     """S90play's dual boot under the host sh, with stand-in programs: build.py's BOOT_HOOK, or a
     built rootfs's whole S90play (its dbus start stubbed), run as init runs it."""
@@ -106,7 +113,7 @@ def boot_check(s90play=None):
                 assert script.count(stubs[0]) == 1, 'S90play: no dbus start'
                 for stub in stubs: script = script.replace(stub, ':')
                 script = script.replace('/bin/mkdir', 'mkdir').replace('/var/run/', f'{r}/var/run/')
-            for old in ('/mnt/', '/tmp/mmc_add', TAKEOVER_FLAG, '/usr/bin/q2boot', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
+            for old in ('/mnt/', '/tmp/mmc_add', TAKEOVER_FLAG, '/usr/bin/q2boot', '/usr/bin/q2mpris', '/tmp/q2-bt', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
                         '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
                 script = script.replace(old, f'{r}{old}')
             script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
@@ -138,7 +145,8 @@ def boot_check(s90play=None):
             for real in ('killall -9', 'ifconfig', 'wlan0', 'wpa_supplicant', 'udhcpc', 'wifi_connect'): assert real not in script, real
             return script
         # a --dev build's whole S90play runs here with its demo loop as a release build's; its LOG_HOOK runs below
-        script = host((s90play or BOOT_HOOK[1]).replace(LOG_HOOK[1], LOG_HOOK[0]))
+        release_log, dev_log = map(m1_boot_without_publisher, LOG_HOOK) if s90play else LOG_HOOK
+        script = host((s90play or BOOT_HOOK[1]).replace(dev_log, release_log))
         for d in ('proc', 'mnt/data', 'mnt/mmc/.rockbox', 'tmp', 'usr/bin', 'release/bin', 'bin'): (r/d).mkdir(parents=True)
         def exe(path, body): (r/path).write_text('#!/bin/sh\n' + body + '\n'); (r/path).chmod(0o755)
         # Real host processes/GPIO must never be touched. A failed stand-in also checks that cleanup
@@ -159,29 +167,30 @@ def boot_check(s90play=None):
                 f'[ "$n" -gt 0 ] && echo $((n - 1)) > {shortcuts} && cat {takeover} > {flag}; '
                 f's=$(head -n1 {r}/code); [ $(wc -l < {r}/code) -gt 1 ] && sed -i 1d {r}/code; exit $s')  # one status per run, the last repeats
         exe('release/bin/demo', demo)
-        # Rockbox's binary, which power-on runs, and its card app's launcher, which a takeover runs
-        rb, launcher, target = r/'mnt/mmc/.rockbox/rockbox', r/'mnt/mmc/.rockbox/q2-rockbox', r/'mnt/data/boot-target'
+        mpris, record = r/'mpris', r/'tmp/q2-bt/nowplaying'  # q2mpris beside each demo (build.py MPRIS)
+        exe('usr/bin/q2mpris', f'echo mpris >> {mpris}; echo old > {record}')
+        # Rockbox's card app: its launcher, which power-on's Boot to and a takeover run, and its q2app
+        launcher, manifest, target = r/'mnt/mmc/.rockbox/q2-rockbox', r/'mnt/mmc/.rockbox/q2app', r/'mnt/data/boot-target'
         def boot(held, card, code=81, shortcut=0, status=137):
             shortcuts.write_text(f'{shortcut}\n')
             (r/'code').write_text(''.join(f'{c}\n' for c in (status if isinstance(status, (list, tuple)) else [status])))
             exe('usr/bin/q2boot', 'exit ' + ('0' if held else '1'))
-            for f in (rb, launcher):
-                if card: exe(f, f'pwd >> {r}/ran; echo rockbox >> {r}/order; exit {code}')
-                else: f.unlink(missing_ok=True)
+            if card: exe(launcher, f'pwd >> {r}/ran; echo rockbox >> {r}/order; exit {code}'); manifest.write_text('name=Rockbox\ntakeover=1\n')
+            else: launcher.unlink(missing_ok=True); manifest.unlink(missing_ok=True)
             (r/'ran').write_text(''); (r/'order').write_text('')
             for marker in ready: marker.write_text('left by the preceding Bluetooth helpers\n')
             subprocess.run(['sh', '-c', script, 'S90play', 'start'], check=True, env=dict(os.environ, PATH=f'{r}/bin:' + os.environ['PATH']))
             assert config.read_bytes() == saved_config
             ran = (r/'ran').read_text().split()
-            assert all(not marker.exists() if str(rb.parent) in ran else marker.exists() for marker in ready)
+            assert all(not marker.exists() if any(p.startswith(f'{r}/mnt/mmc/.') for p in ran) else marker.exists() for marker in ready)
             return ran, target.exists() and target.read_text().strip()
         (r/'proc/mounts').write_text('')
-        rockbox = [str(rb.parent), 'demo']
+        rockbox = [str(launcher.parent), 'demo']
         assert boot(False, True, 1) == (['demo'], False)        # Rockbox on the card, no Boot to: Q2 Pod
         target.write_text('rockbox')
         assert boot(False, False) == (['demo'], 'rockbox')      # Boot to: Rockbox, none on the card: Q2 Pod
         assert boot(False, True, 1) == (rockbox, 'rockbox')     # Boot to: Rockbox; a crash starts Q2 Pod
-        assert (r/'mnt/mmc/.rockbox/rockbox.log').read_text() == 'exit 1\n'
+        assert (r/'mnt/mmc/.rockbox/q2-rockbox.log').read_text() == 'exit 1\n'  # as a takeover's
         assert boot(False, True) == (rockbox, 'rockbox')        # Boot stock OS (0x51): Q2 Pod starts, nothing saved
         assert boot(True, True, 1) == (['demo'], 'rockbox')     # Play/Pause held: Q2 Pod, this session
         assert boot(False, True, 1) == (rockbox, 'rockbox')     # the next power-on is Rockbox again
@@ -193,11 +202,29 @@ def boot_check(s90play=None):
             assert boot(True, True) == (['demo'], value.strip())
             assert boot(False, False) == (['demo'], value.strip())
             assert boot(True, True, 81, 1) == (['demo', *rockbox], value.strip())
+        # Boot to's app is any takeover app's id, its q2app's takeover=1 as addon.c's number() reads it
+        beat = r/'mnt/mmc/.beat'
+        beat.mkdir(); exe('mnt/mmc/.beat/q2-beat', f'pwd >> {r}/ran; exit 0')
+        target.write_text('beat\n')
+        for q2app, runs in (('name=Beat\ntakeover=1\n', True), ('takeover=01', True), ('name=Beat\r\ntakeover=1\r\n', True), ('takeover=1x\n', True),
+                            (None, False), ('takeover=0\n', False), ('takeover=10\n', False), ('takeover= 1\n', False), ('notakeover=1\n', False), ('name=takeover=1\n', False)):
+            if q2app is None: (beat/'q2app').unlink(missing_ok=True)
+            else: (beat/'q2app').write_text(q2app)
+            assert boot(False, False) == ([str(beat), 'demo'] if runs else ['demo'], 'beat'), q2app
+        assert (beat/'q2-beat.log').read_text() == 'exit 0\n'
+        for bad in ('x/../beat', 'Beat', 'a b', '.beat', 'beat;x'):  # an id valid_id would refuse runs nothing
+            target.write_text(bad); assert boot(False, False) == (['demo'], bad.strip())
+        shutil.rmtree(beat)
         target.unlink()
         # a takeover app's row: the app, then Q2 Pod again, as often as it is taken; the flag is gone after
         assert boot(True, True, 81, 1) == (['demo', *rockbox], False)
         assert (r/'mnt/mmc/.rockbox/q2-rockbox.log').read_text() == 'exit 81\n'  # the launcher's log, beside it
+        mpris.write_text('')
         assert boot(False, True, 81, 2) == (['demo', *rockbox * 2], False) and not pathlib.Path(flag).exists()
+        if s90play:
+            assert not mpris.read_text() and not record.exists()  # V2.1 uses its own Bluetooth metadata
+        else:
+            assert mpris.read_text().split() == ['mpris'] * 3 and not record.exists()  # one a demo run, its record gone after
         assert boot(True, False, 81, 1) == (['demo', 'demo'], False)  # not on the card: Q2 Pod again
         for bad in ('', 'x/../rockbox', 'Rockbox', 'a b'):  # an id valid_id would refuse runs nothing: Q2 Pod again
             takeover.write_text(bad)
@@ -222,7 +249,7 @@ def boot_check(s90play=None):
             target.write_text('rockbox')  # power-on's Rockbox, or a takeover's
             assert order(held, True, 137, shortcut_count) == (['demo', *handover, *session] if held else session)
             assert all(not marker.exists() for marker in ready)
-            assert (r/f'mnt/mmc/.rockbox/{"q2-rockbox" if held else "rockbox"}.log').read_text() == 'exit 137\n'
+            assert (r/'mnt/mmc/.rockbox/q2-rockbox.log').read_text() == 'exit 137\n'
         target.unlink()
         (r/'bt-fail').unlink()
         # an abnormal end of demo leaves its status on /mnt/data, which the next boot copies to a mounted card;
@@ -340,7 +367,7 @@ def boot_check(s90play=None):
         # a release build mounts nothing for its log; a --dev one links q2-demo.log into a tmpfs of its own (LOG_HOOK),
         # and with the mount refused keeps /tmp's file as before. The crash log's tail reads it either way
         assert 'q2-log' not in BOOT_HOOK[1].decode()
-        dev = s90play is None or LOG_HOOK[1] in s90play
+        dev = s90play is None or dev_log in s90play
         assert dev or b'q2-log' not in s90play
         if dev:
             script, dlog, capped = host(s90play or BOOT_HOOK[1].replace(*LOG_HOOK)), r/'tmp/q2-demo.log', r/'tmp/q2-log/demo.log'
@@ -353,7 +380,7 @@ def boot_check(s90play=None):
             out, cp = logged(137, False)  # a second start's mkdir fails: the link stays, nothing else is made
             assert dlog.is_symlink() and capped.read_text() == 'out 1\n' * 2
             exe('release/bin/demo', demo); dlog.unlink(); shutil.rmtree(r/'tmp/q2-log'); (r/'capfs-ok').unlink(); crash.unlink(missing_ok=True)
-    print(f'Dual boot ({"built S90play" if s90play else "BOOT_HOOK"}): Q2 Pod unless Boot to says Rockbox, one-session Q2 Pod, card fallback, takeover apps by id and Wi-Fi off before an app passed.')
+    print(f'Dual boot ({"built S90play" if s90play else "BOOT_HOOK"}): Q2 Pod unless Boot to names a takeover app, one-session Q2 Pod, card fallback, takeover apps by id and Wi-Fi off before an app passed.')
 boot_check()
 
 def logo_check(s11logo=None):
@@ -455,6 +482,13 @@ def shared_checks(directory, manifest, stock, demo, read):
         absent = subprocess.run(['unsquashfs', '-cat', str(directory/'rootfs.squashfs'), REMOTE],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         assert absent.returncode != 0, 'release rootfs contains q2remote'
+    if m1plus:
+        expected_start = m1_boot_without_publisher(expected_start)
+        assert 'q2mpris_sha256' not in manifest
+    else:
+        from build import MPRIS
+        publisher = read('rootfs.squashfs', MPRIS)
+        assert sha(publisher) == manifest['q2mpris_sha256'] and publisher[:4] == b'\x7fELF'
     assert read('rootfs.squashfs', S90PLAY) == expected_start
     assert read('rootfs.squashfs', S11LOGO) == read('stock.squashfs', S11LOGO).replace(*LOGO_HOOK)  # the card's logo, if saved
     # Card apps without root (build.py APP_UID): q2mount, executable, from the mdev script and USB storage's end, and

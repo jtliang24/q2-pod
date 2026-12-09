@@ -70,7 +70,7 @@ int library_page_open(void *ctx, event_t *event) {
     static const char *const icons[] = { "local_podcasts", "local_audiobooks", "local_photos" };
     char path[sizeof st.media_root];
     /* Apps shows while it lists an app (addon_apps_sync, as the page comes back on top or an App Store job ends) */
-    int media[PHOTOS], scrobbles = scrobble_ready(), apps = !pod_value(POD_HIDE_APPS), store = !pod_value(POD_HIDE_STORE),
+    int media[PHOTOS], scrobbles = scrobble_ready(0), apps = !pod_value(POD_HIDE_APPS), store = !pod_value(POD_HIDE_STORE),
         libs = apps ? addon_libs() : 0, n = 16 + scrobbles + (libs > 0) + store;
     for (int k = 0; k < PHOTOS; k++) n += media[k] = media_find(k + 1, path);
     void *view = page_list(st.lib_page, st.lib_page, 0, "Library", n, LIB_PITCH);

@@ -226,6 +226,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'TIDAL_NO_URL': ((0x487b20, 0x10400006, 0),),
         # importPlayList's jalr toolsGetDirectoryM3u8, its lw $t9 pinned: a card app's own playlists only.
         'M3U_DIR_CALL': ((0x518768, 0x0320f809, 'addon_m3u_dir'), (0x518764, 0x8f99bb64, None)),
+        'JAPANESE_ORDER': ((0x5cb494, 0xa044011d, 0xa040011d),),
+        'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for a in (0x5dae90, 0x5db0c8, 0x5db494)),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
         # reader's genre copy (ringnav_genre_copy, 1.6.7). build() patches each by its constant.
         'START_MUTE_CALL': ((0x5bf8c4, 0x0411fefa, 'start_mute'),),
@@ -561,6 +563,13 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
+    'library_name_cmp_pinyin': ('unported', "1.9.6: V2.1's pinyin comparator remains stock"),
+    'library_name_cmp': ('unported', "1.9.6: V2.1's name comparator remains stock"),
+    'JAPANESE_ORDER': ('unported', "1.9.6: V2.1's Japanese ordering flag and writer not pinned"),
+    'RECORD_SORTS': ('unported', "1.9.6: V2.1's sort call sites and deque record layout not pinned"),
+    'search_load_results': ('unported', "1.9.6: Search's kept results; V2.1 search paths not pinned"),
+    'search_dialog_on_foreground': ('unported', "1.9.6: Search's kept results; V2.1 search paths not pinned"),
+    'search_run_query': ('unported', "1.9.6: Search's kept results; V2.1 search paths not pinned"),
     'toolsGetAlbumCover': ('unported', '1.7.0: oversized Ogg embedded artwork; V2.1 cover hook not pinned'),
     'dialog_search_dialog_init': ('unported', '1.7.0: Classic Search; Classic is unported'),
     'systemset_sleepshutdown_page_init': ('unported', '1.7.0: Classic sleep timer; Classic is unported'),
@@ -912,6 +921,8 @@ M1PLUS_UNRESOLVED = {
 M1PLUS_NAV_STANDINS = {
     'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
 }
+# No V2.1 hooks or live callers for these new Q2 features yet.
+M1PLUS_UNPORTED_SOURCES = {'btmeta.c', 'lastfm_link.c', 'name_sort.c', 'record_sort.c', 'window_split.c'}
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),
     'tk_str_end_with': ('ported', "its own C: V2.1's AWTK lacks it"),
@@ -1441,7 +1452,8 @@ def m1plus_libc(libc):
     """peq.py's LIBC with M1PLUS_LIBC after deque_pop_back: the import stubs' order is the payload's layout."""
     out = {}
     for name, value in libc.items():
-        out[name] = value
+        if name not in M1PLUS_LIBC:
+            out[name] = value
         if name == 'deque_pop_back': out.update(M1PLUS_LIBC)
     return out
 
@@ -1526,7 +1538,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -1727,6 +1739,8 @@ def m1_themes():
     check([t['name'] for t in themes] == ['Minimal', 'Modern'], f'M1 themes: {[t["name"] for t in themes]}')
     for t in themes:
         t['cf.thumb'] = 0  # raw-wheel Cover Flow is unported on the M1 volume knob
+        if theme.ANIMS[t['motion.coverflow.anim']] == 'split':
+            t['motion.coverflow.ms'] = 0  # window_split.c's animator is unported
     # 1.8.9's flat look (patch/flat.c, np_marks.c): Modern's own pages, prompts, hold menu, volume panel and Home pane in
     # flat painters. Laid out on the Q2's 375x320 screen and its statusbar_dialog, its flat_ images not in the M1's
     # rootfs (the M1 takes no theme art): not ported in this step (docs/m1plus-unported.md), so the M1's Modern keeps
@@ -1768,7 +1782,7 @@ def compile_payload(out):
     # -Wno-unused-function: the Q2 pages M1 replaces (ringnav_display) are out, and their iPod helpers (setting_click) with no caller
     flags = [*FLAGS, '-DM1PLUS=1', '-Wno-unused-function']
     # navigation.c and the files 1.7.3 split from it; Smart Wi-Fi is unported, its stand-ins in smart_wifi.c's place
-    sources = [M1PLUS_NAV_STANDINS.get(name, name) for name in NAVIGATION]
+    sources = [M1PLUS_NAV_STANDINS.get(name, name) for name in NAVIGATION if name not in M1PLUS_UNPORTED_SOURCES]
     nav = [out/f'{name[:-2]}.o' for name in sources]
     for name, o in zip(sources, nav):
         run('clang',*flags,'-I',out,'-c',ROOT/'patch'/name,'-o',o)
@@ -2164,7 +2178,12 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     check(s90play.count(ROCKBOX_CHARGE_M1PLUS[0]) == 1, 'Unexpected Rockbox charge line')
     s90play = s90play.replace(*ROCKBOX_CHARGE_M1PLUS)
     check(s90play.count(LOG_HOOK[0]) == 1, 'Unexpected demo loop')
-    (out/'S90play').write_bytes(s90play.replace(*REMOTE_HOOK).replace(*LOG_HOOK) if dev else s90play)
+    if dev:
+        s90play = s90play.replace(*REMOTE_HOOK).replace(*LOG_HOOK)
+    # V2.1 keeps its own Bluetooth metadata. The Q2 helper and its lifecycle are absent.
+    s90play = re.sub(rb'^ +(?:/usr/bin/q2mpris .*|mkdir -m 700 -p /tmp/q2-bt .*|rm -f /tmp/q2-bt/nowplaying|'
+                     rb'kill \$! 2>/dev/null; wait \$! 2>/dev/null)\n', b'', s90play, flags=re.M)
+    (out/'S90play').write_bytes(s90play)
     s11logo = cat(S11LOGO)
     check(s11logo.count(LOGO_HOOK[0]) == 1, 'Unexpected S11logo_display_shell')
     (out/'S11logo').write_bytes(s11logo.replace(*LOGO_HOOK))
