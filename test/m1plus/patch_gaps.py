@@ -7,11 +7,9 @@ writes every failing check, to rekey the list."""
 GAPS = {
     # Classic (1.6.7): its own geometry set boots V1.32 immediates (theme_boot), and its bar, rows, fonts, pane and
     # Library on Home with it; the M1 builds Minimal and Modern only (tools/m1plus.py m1_themes)
-    '34ca81f8cc': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:13292 assert m.config_reads==[(/mnt/data/config.ini,IPOD,key,0) for key in (ACCENT,HOME
+    '03e855dc42': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:13839 assert m.config_reads==[('/mnt/data/config.ini','IPOD',key,'0') for key in ('ACCENT','HOME','BATTERY','THEME')]+[('
     '1dd4f6adfb': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14870 for light in (1,0):
     '033a3e377d': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15136 for answer,light,want in ((0,0,[]),(10,0,[(1,THEME),(1,TIMETITLE),(1,LIGHT),(9,
-    'f07af0d011': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15448 m,view,_=display({ROUNDED:1},sub=4,cls=RestartMachine,setup=classic_light); classic_light_on(m) [1.9.1: past its instruction limit]
-    'cf2e605daf': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15167 assert writes==[(2,THEME),(0,TIMETITLE),(4,ACCENT),(0,ROUNDED)],writes
     'a361fff5ed': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:9296 for preset in range(4):
     '162a1d4cea': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:9363 assert gradient({CLASSIC_LIGHT_ACCENT:1,THEME:1},[red,grey])[1]==[red,gr
     'ddf72f93ef': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:9432 for config,name,fmt in (({CLASSIC_LIGHT_ACCENT:1,THEME:1},switch_on,3)
@@ -113,7 +111,6 @@ GAPS = {
     'b5632ce2c1': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:10768 writes=pick_theme(2); assert [(w[0],m.text(w[2])) for w in writes][:1]==[(2,THE
     '63c27df216': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15254 assert [m.nodes[m.nodes[m.nodes[r][children][0]][children][0]][image] for r in m.nod
     'a990dd0434': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:10791 assert m.prompts==[Restart to apply?] and not [c for c in m.calls if c[0]==wr
-    'd70a21d01d': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:10808 assert m.text(m.get(t))==Classic
     'bcf5bd4d2d': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:10819 for art,want in ((0,1),(1,0)):
     '1ca0b126aa': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:10822 k=Machine(); assert [k.call(address=payload_syms[theme_restart],args=(t,0,0,0)
     '857a54b6a5': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:10852 fk,fb,ft=font_row(classic_light,Title)
@@ -192,13 +189,13 @@ GAPS = {
     '322031bced': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16179 set_value(m,SITES[0x535540],60); set_value(m,SITES[0x535678],6)
     '896843fb81': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16188 for lra,lalbum in ((0,32),(1,52)):
     'ae712f03ad': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:13602 for config,preset in (({},0),({**C,K:1},1),({**C,K:2},2),({**C,K:3,HOME:1},3),({
-    '71aa3aa7b4': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14470 assert [title_value(r) for r in dm.nodes[dv][children]]==[(Theme,Classic),(Status B
-    '8fa7c4f183': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15456 assert [row_text(r) for r in m.nodes[view][children]]==[Theme: Classic,Status Bar: Th
-    '306ca1a8ec': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15476 m,view,rows=display({},setup=classic_light); art=m.nodes[view][children][12]
-    '8fa7c4f183.2': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15477 assert [row_text(r) for r in m.nodes[view][children]]==[Theme: Classic,Status Bar: Th
+    'f6e969e43a': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14627 assert [title_value(r) for r in dm.nodes[dv]['children']]==[('Theme','Classic'),('Status Bar','Theme'),('Time in Ti
+    '421ec5abaa': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15613 assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Classic','Status Bar: Theme','Time in Title: On',
+    '87dde8cd19': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15633 art=m.nodes[view]['children'][11]
+    '421ec5abaa.2': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15634 assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Classic','Status Bar: Theme','Time in Title: On',
     '08a53a1cd5': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15478 assert m.config_reads[14:20]==[(/mnt/data/config.ini,IPOD,k,v) for k,v in ((STATUSBAR
-    '661b801100': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15487 m,view,_=display({},setup=classic_light); row=m.nodes[view][children][9]; f,ctx=m.handle
-    '9a9b9a5e9c': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15493 for stored in (2,):
-    '74c6cf30be': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15548 for answer,want in ((0,[]),(10,[(0,ROWART)])):
-    '7d7fadc43a': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15566 for i,key,label in ((3,SHOWQ2POD,Show Wordmark),(10,HOMELIB,Library on Home),(11,
+    '5745d469e3': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15644 row=m.nodes[view]['children'][8]
+    '946c4361a6': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15650 for stored in ('2',):
+    'ef62eb1d6c': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15705 for answer,want in ((0,[]),(10,[(0,'ROWART')])):
+    'a639dcc618': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:15725 for i,key,label in ((3,'SHOWQ2POD','Show Wordmark'),(9,'HOMELIB','Library on Home'),(10,'ROWPREVIEW','Row Preview')
 }

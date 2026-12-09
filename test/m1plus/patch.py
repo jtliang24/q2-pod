@@ -342,6 +342,7 @@ class Machine:
                      'widget_animator_scroll_set_params','slide_menu_set_value','toolsTimeItoa','on_wm_keyup_fun','table_client_get_virtual_h',
                      'mclGetPlayType','networkGetConnectStatus','wifi_switch',  # Smart Wi-Fi's: stock's, as before it named them
                      'bitmap_get_physical_line_length','bitmap_get_physical_height',  # the flush's: stock's, as before it named them
+                     'get_albumcover_listsize','local_songercover_task','local_albumsmallcover_task',  # the cover queue tests run stock
                      'tk_sha256_init','tk_sha256_hash','tk_sha256_done'):  # Network Update's read-back: stock's own SHA-256
             if name in syms: self.handlers.pop(syms[name],None)
         self.mock('widget_is_instance_of','widget_animator_scroll_create','widget_animator_on',
@@ -5550,6 +5551,7 @@ def menu(m,setup=None):
     if setup: setup(m)
     m.press(5); assert m.hold()==11; t=m.nodes[m.title]['text']; got=m.labels(); m.release(); return t,got
 GROUP=['Play Next','Add to Queue','Shuffle','Add to Playlist']
+ARTIST_GROUP=[*GROUP[:3],'Add to Favourites','Rate Artist',GROUP[3]]
 for kw,setup,want in (({},None,('Row 0',SONG_MENU)),
         ({},lambda m:m.favs.add('Row 0'),('Row 0',[*SONG_MENU[:2],'Remove from Favourites',*SONG_MENU[3:]])),
         ({},lambda m:m.open_pages.update({'artistinfo_page','playerjumpinfo_page'}) if not is_m1plus else
@@ -5561,7 +5563,7 @@ for kw,setup,want in (({},None,('Row 0',SONG_MENU)),
         # An artist's tabs set classinfo +0, not g_class_type: Albums first, then Songs after an album.
         ({'cls':0xff07,'page':'artistinfo_page'},lambda m:m.word(syms['g_local_classinfo_save'],0xff01),('Album',GROUP)),
         ({'cls':0xff01,'page':'artistinfo_page'},lambda m:(m.word(syms['g_local_classinfo_save'],0xff07),m.open_pages.add('artistinfo_page')),('Row 0',SONG_MENU[:6 if is_m1plus else 5])),
-        ({'cls':0xf004,'page':'localclass_page'},None,('Artist',[*GROUP[:3],'Add to Favourites','Rate Artist',GROUP[3]])),
+        ({'cls':0xf004,'page':'localclass_page'},None,('Artist',ARTIST_GROUP)),
         ({'cls':0xf006,'page':'localclass_page'},lambda m:m.word(m.row(0)+0x1c,m.string('Pop')),('Pop',GROUP)),
         ({'page':'folder_page','cls':1},lambda m:m.word(m.row(0)+O['REC_TYPE'],4),('Row 0',GROUP))):
     assert menu(QueueMachine(**kw),setup)==want, (kw,want); passed()
@@ -5599,7 +5601,7 @@ if is_m1plus:
     for kw,setup,y,want in (({},None,60,('Row 1',SONG_MENU)),
             ({'cls':0xf003,'page':'album_page'},None,10,('Album',[*GROUP[:3],'Add to Favourites','Rate Album',GROUP[3],'Go to Artist'])),
             ({'cls':0xff01,'page':'album_page'},None,60,('Album',GROUP)),
-            ({'cls':0xf004,'page':'localclass_page'},None,60,('Artist',GROUP)),
+            ({'cls':0xf004,'page':'localclass_page'},None,60,('Artist',ARTIST_GROUP)),
             ({'page':'folder_page','cls':1},lambda m:m.word(m.row(1)+O['REC_TYPE'],4),60,('Row 1',GROUP))):
         m=QueueMachine(**kw)
         if setup: setup(m)
@@ -15709,14 +15711,16 @@ for answer,want in ((0,[]),(10,[(0,'ROWART')])):
     assert [c[0] for c in m.calls if c[0]=='stock_reboot']==['stock_reboot'][:answer==10]
 # Modern restarts from Classic too: OK saves THEME and Modern's presets where they differ (Cobalt, Square over a stored
 # Rounded, which Classic doesn't offer, Time in Title Off; Light Mode is On already), and Classic runs until the restart.
-m,view,_=display({'ROUNDED':'1'},sub=4,cls=RestartMachine,setup=classic_light); classic_light_on(m); m.answer=10; m.prompts=[]
-m.handlers[payload_syms['stock_reboot_trampoline']]='stock_reboot'; m.calls=[]
-assert m.call(address=payload_syms['theme_pick'],args=(2,0,0,0),gap=0)==0 and m.prompts==['Restart to apply?']
-writes=[(c[1],m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
-assert writes==[(2,'THEME'),(0,'TIMETITLE'),(4,'ACCENT'),(0,'ROUNDED')],writes
-assert [c[0] for c in m.calls if c[0]=='stock_reboot']==['stock_reboot']
-t=m.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0)&0xffffffff
-assert m.text(m.get(t))=='Classic'
+if is_m1plus: not_ported("A restart from Classic to Modern (Classic's geometry sets are unported)")
+else:
+    m,view,_=display({'ROUNDED':'1'},sub=4,cls=RestartMachine,setup=classic_light); classic_light_on(m); m.answer=10; m.prompts=[]
+    m.handlers[payload_syms['stock_reboot_trampoline']]='stock_reboot'; m.calls=[]
+    assert m.call(address=payload_syms['theme_pick'],args=(2,0,0,0),gap=0)==0 and m.prompts==['Restart to apply?']
+    writes=[(c[1],m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
+    assert writes==[(2,'THEME'),(0,'TIMETITLE'),(4,'ACCENT'),(0,'ROUNDED')],writes
+    assert [c[0] for c in m.calls if c[0]=='stock_reboot']==['stock_reboot']
+    t=m.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0)&0xffffffff
+    assert m.text(m.get(t))=='Classic'
 # Show Wordmark, Library on Home and Row Preview are plain choices (no set): on the booted set a click saves Off at once and asks nothing.
 for i,key,label in ((3,'SHOWQ2POD','Show Wordmark'),(9,'HOMELIB','Library on Home'),(10,'ROWPREVIEW','Row Preview')):
     m,view,_=display({},cls=RestartMachine,setup=classic_light); classic_light_on(m); m.prompts=[]
@@ -23114,13 +23118,13 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.1's Brightness and 
         assert texts()[4]=='Shortcut: Favourites' and not [c for c in m.calls if c[0]=='write_int_config'],stored
     assert click(4)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     m.mock('navigator_back')
-    for value,name in ((5,'Shuffle'),(4,'Rated Albums'),(7,'Playlists'),(1,'Artists'),(2,'Albums'),(8,'Podcasts'),
+    for value,name in ((5,'Shuffle'),(4,'Rated Albums'),(12,'Rated Artists'),(7,'Playlists'),(1,'Artists'),(2,'Albums'),(8,'Podcasts'),
                        (9,'Audiobooks'),(11,'None'),(3,'Favourites')):
         m.calls=[]; m.call(address=payload_syms['shortcut_pick'],args=(value,m.event,0,0),gap=0)
         assert [(w[1],m.text(w[3])) for w in m.calls if w[0]=='write_int_config']==[(value,'SHORTCUT')] and did(m,'navigator_back')
         assert texts()[4]=='Shortcut: '+name,name
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=6)
-    assert texts()==['Favourites','Shuffle','Rated Albums','Playlists','Artists','Albums','Podcasts','Audiobooks','None'],texts()
+    assert texts()==['Favourites','Shuffle','Rated Albums','Rated Artists','Playlists','Artists','Albums','Podcasts','Audiobooks','None'],texts()
     passed()
     # Appearance: Home cycles Split, Full and Carousel, saved; Theme's preset is Split, saved only when it changes.
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
