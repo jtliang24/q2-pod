@@ -309,7 +309,8 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('preamp', tap(160, 414), 4, ('not', 'advanced')),      # the fifth row, after 1.3.8's Reset to defaults
         ('preamp_back', CHEVRON, 4, ('not', 'preamp', 'playset')),
         ('advanced_back', CHEVRON, 4, ('as', 'playset')),
-        ('playset_end', (DOWN_LIST + ['wait 800']) * 3 + DOWN_LIST, 4, ('not', 'playset')),
+        # Let the scrolled list's transient scrollbar fade before the comparison after Crossfade.
+        ('playset_end', (DOWN_LIST + ['wait 800']) * 3 + DOWN_LIST, 6, ('not', 'playset')),
         ('crossfade', set_row(0), 4, ('not', 'playset_end')),  # the first row at the end, Library & Folders the last
         ('crossfade_slid', tap(230, 197), 4, ('not', 'crossfade')),  # its slider, up the hidden title bar's 50 px
         # Back: the list as before (the rows V2.1 rebuilds, then ours again), Crossfade's row now 11 s. Resume Songs'
