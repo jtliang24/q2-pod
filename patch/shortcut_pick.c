@@ -11,7 +11,6 @@
 #else
 #define PICK_KINDS 2
 #endif
-void coverflow_home_layout(void); /* coverflow.c */
 
 static int shortcut_pick(void *ctx, event_t *event) {
     int c = (int)(long)ctx;
