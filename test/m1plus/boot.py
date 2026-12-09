@@ -1152,7 +1152,7 @@ if __name__ == '__main__':
             assert hits['swiped'] and hits['moved'], 'photo_swipes: the swipes never moved the viewer to another photo'
             assert hits['touch'], 'cover_next: no touch reached the covers'  # coverflow.c's handler (touched() is the frame's still test)
             assert hits['to_tracks'], 'cover_open: the tap on the centre cover never opened its tracks'
-            assert hits['era_menu'] and hits['era_open_decade'] and hits['stream_config']
+            assert hits['era_menu'] and hits['era_open_row'] and hits['stream_config']
             assert hits['spot_np'] and hits['radio_open'], 'spotify, radio: the rows never opened their pages'
             assert hits['coverflow_open'] and hits['home_page'], "coverflow, folder: Home's rows never opened them"
             config = (data/'config.ini').read_text(errors='replace')
