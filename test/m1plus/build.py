@@ -92,6 +92,13 @@ for p, r in M1_AUDIT['pages'].items():
     assert r['v21'] or re.search(r'Phase 4\.\d ', r['why']), f'{p}: a null row names its Phase 4 item'
 print('V2.1 iPod page inventory checks passed.')
 
+def m1_boot_without_publisher(script):
+    """The M1's boot script uses V2.1's Bluetooth metadata in place of q2mpris."""
+    mpris_lines = (b'            /usr/bin/q2mpris ', b'        mkdir -m 700 -p /tmp/q2-bt ',
+                   b'            rm -f /tmp/q2-bt/nowplaying', b'            kill $! 2>/dev/null; wait $! 2>/dev/null')
+    return b''.join(line for line in script.splitlines(keepends=True) if not line.startswith(mpris_lines))
+
+
 def boot_check(s90play=None):
     """S90play's dual boot under the host sh, with stand-in programs: build.py's BOOT_HOOK, or a
     built rootfs's whole S90play (its dbus start stubbed), run as init runs it."""
@@ -138,7 +145,8 @@ def boot_check(s90play=None):
             for real in ('killall -9', 'ifconfig', 'wlan0', 'wpa_supplicant', 'udhcpc', 'wifi_connect'): assert real not in script, real
             return script
         # a --dev build's whole S90play runs here with its demo loop as a release build's; its LOG_HOOK runs below
-        script = host((s90play or BOOT_HOOK[1]).replace(LOG_HOOK[1], LOG_HOOK[0]))
+        release_log, dev_log = map(m1_boot_without_publisher, LOG_HOOK) if s90play else LOG_HOOK
+        script = host((s90play or BOOT_HOOK[1]).replace(dev_log, release_log))
         for d in ('proc', 'mnt/data', 'mnt/mmc/.rockbox', 'tmp', 'usr/bin', 'release/bin', 'bin'): (r/d).mkdir(parents=True)
         def exe(path, body): (r/path).write_text('#!/bin/sh\n' + body + '\n'); (r/path).chmod(0o755)
         # Real host processes/GPIO must never be touched. A failed stand-in also checks that cleanup
@@ -359,7 +367,7 @@ def boot_check(s90play=None):
         # a release build mounts nothing for its log; a --dev one links q2-demo.log into a tmpfs of its own (LOG_HOOK),
         # and with the mount refused keeps /tmp's file as before. The crash log's tail reads it either way
         assert 'q2-log' not in BOOT_HOOK[1].decode()
-        dev = s90play is None or LOG_HOOK[1] in s90play
+        dev = s90play is None or dev_log in s90play
         assert dev or b'q2-log' not in s90play
         if dev:
             script, dlog, capped = host(s90play or BOOT_HOOK[1].replace(*LOG_HOOK)), r/'tmp/q2-demo.log', r/'tmp/q2-log/demo.log'
@@ -475,11 +483,7 @@ def shared_checks(directory, manifest, stock, demo, read):
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         assert absent.returncode != 0, 'release rootfs contains q2remote'
     if m1plus:
-        # V2.1 keeps Bluetooth metadata in stock. Its S90play starts demo alone.
-        mpris_lines = (b'            /usr/bin/q2mpris ', b'        mkdir -m 700 -p /tmp/q2-bt ',
-                       b'            rm -f /tmp/q2-bt/nowplaying', b'            kill $! 2>/dev/null; wait $! 2>/dev/null')
-        expected_start = b''.join(line for line in expected_start.splitlines(keepends=True)
-                                  if not line.startswith(mpris_lines))
+        expected_start = m1_boot_without_publisher(expected_start)
         assert 'q2mpris_sha256' not in manifest
     else:
         from build import MPRIS
