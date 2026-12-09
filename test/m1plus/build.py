@@ -592,9 +592,9 @@ def shared_checks(directory, manifest, stock, demo, read):
                                (MP3_ALLOC, jal(ps['mp3_private_alloc'])),
                                (MP3_FILTER, jal(ps['mp3_filter_entry'])), (MP3_CLOSE, ps['mp3_close'])):
             assert struct.unpack_from('<I', new, fileoff(old, address))[0] == value
-    # The Q2's FLAC fast paths (tools/flac.py, on by default) patch hciplayer's sync calls and LPC/output
+    # The Q2's FLAC fast paths (tools/peq.py flac_words, on by default) patch hciplayer's sync calls and LPC/output
     # pointers; unported on M1.
-    from flac import patch_words as flac_words
+    from peq import flac_words
     flac = () if m1plus else flac_words(True, symbols(directory/'peq'/'peq.elf'))
     gates += [fileoff(old, a) for a, _, _ in flac]
     differ = [i for i in range(start, start+size) if old[i] != new[i]]
