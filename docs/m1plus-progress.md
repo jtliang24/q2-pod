@@ -7561,6 +7561,80 @@ pair, Vortex's launch, `airplay_open`, `keylock_open`, `max_top`, `artist_keys_f
 
 **Next:** land on `staging`; the next step is 1.9.6.
 
+## 124. Merge step to upstream 1.9.6 (Dec 9)
+
+The fifth step of release B brings 127 upstream commits and 2,655 conflict-surface lines into
+`sync/1.9.6` from `staging` at `91f5353b`. Its backup is `refs/backup/pre-sync-1.9.6`. The
+upstream tag points to `539184f2b8d948a360e2569c465f2d7ab2fde4c3`. The link script and the Nix
+toolchain are unchanged across the step. Release B continues through 1.9.7, 1.9.8 and 1.9.9.
+
+The merge `a1f8c77e` resolved conflicts in nine files.
+
+| File | Resolution |
+|---|---|
+| `README.md` | Kept the fork's README. |
+| `patch/addon.c` | Added upstream's `player input needs bt seen secrets` words to the Q2's `ADDON_CAPS` branch. The M1 retains its existing list. |
+| `patch/netupdate.c` | Kept upstream's reset of the dependency-install queue when `sh_start` starts a separate job and the M1's `IS_SPOT` seam for stopping Spotify or Soloify. |
+| `patch/playlists.c` | Took the timer-sliced playlist add (up to 500 songs) and kept `PLAYLIST_PICK_ADDR` per model. |
+| `patch/queue_menu.c` | Took upstream's `artist_page`, `qm_restore_on` and capped Add to Playlist path. Album and artist navigation use `m1plus_goto` on V2.1, with class state restored on close and the album cover reloaded when it comes back. |
+| `patch/ratings.c` | Took upstream's heart-fill changes with `FAV_CLICK_ADDR` and each model's image dimensions, Q2 definitions first. |
+| `patch/shortcut_pick.c` | Took the Rated Artists entry and kept the M1 card-game filter. The merge also brought in the fixed Games entry. `43e83f9d` guards that entry so the M1 picker again shows Rated Artists and installed card apps without a fixed Games row. |
+| `tools/build.py` | Kept the audited stock `Q2_TAR_SHA` and advanced `VERSION` to 1.9.6. |
+| `tools/ipod.py` | Sized both transformed `table_view` and `list_view` song lists using the model's `UI_H`. |
+
+- `7d5e6ee3` classified the optional `test/mpris.py` in `q2compare.py`. Its separate private D-Bus run passed metadata, UTF-8 rejection, status and seek, owner changes and shutdown.
+- `ba58ffc4` classified the name comparators, Japanese ordering, record sorts and Search hooks, and recorded the new Q2 call-site words. V2.1's `EVT_WINDOW_OPEN` is `0x12b` from `window_base_on_event` at `0x676c24`. Albums keep their results across the V2.1 foreground and showlist path, including the `0xff10` songs class.
+- The same change uses `UI_W` for card app cover rows, V2.1's `album_page` in Rated Artists, and the new `scrobble_ready` signature without enabling Last.fm QR linking. V2.1 keeps stock Bluetooth metadata and the `BTVOLUME` setting. M1's `S90play` takes generic takeover Boot to and omits the Q2 metadata publisher's lifecycle. The split animator and card player and input paths await V2.1 ports. `m1plus_libc` retains the model's imports when upstream adds an overlapping name.
+- `d4b8726c` brought 1.9.6's scenarios into the M1 build and patch suites, including generic Boot to and the M1 rootfs checks for the metadata publisher. `64873ff1` matched the built M1 boot log fragments after filtering the publisher lines from both the development and release forms.
+- `dbdfbac4` updated the M1 picker and artist touch assertions, kept the album-cover leaf routines live in the emulator, rekeyed nine Classic gaps and grouped three stale restart gaps into one named unported scenario. `3a4e6312` follows `era_open_row` in the QEMU media walk, the shared handler for Decades and Years.
+- `q2only.py` found 47 added lines. The layout and navigation seams follow V2.1. Raw wheel and synthesized input, Q2 Search classes and the split animator's `WA_*` structure stay on the Q2. The 1.9.6 source review covers the Q2 preprocessor seams and changed literals in `work/sync/1.9.6-try/`.
+
+The unported additions are name, Japanese and record ordering, kept Search results, the split animator,
+Bluetooth MPRIS metadata and per-device volume, Last.fm QR, card Player and Input, Bluetooth followers,
+game activity stamps and secrets providers. See [the feature status table](m1plus-unported.md) for the
+stock behavior and the release B card-app work. Generic Boot to and dependency handling share upstream's
+code. The M1 capability announcement still awaits the card-app port round. Upstream drops Show Sample
+Rate in 1.9.6 (`7229eacc`).
+
+**Checks and gates.** The Q2 comparison at `43e83f9d` passed in 745 s with a byte-identical
+`update.tar` (`5d9b06b9e5df`), all 24 suite runs and 3,274 MIPS scenarios. The post-build changes
+are confined to M1 test fixtures. The M1 `--dev` build **V0AYm** is in `work/sync/1.9.6/`.
+The M1 patch suite passed 2,444 MIPS scenarios, with 101 named unported cases and 191 expected
+Classic failures in one gap. All M1 gates passed, and the port report classified 897 hooks, sites and names. The
+firmware host gate passed on the same build after an overlay supplied the installed `setsid` at
+`/usr/bin/setsid` for the upstream Bluetooth hand-over tests. The gate logs are in
+`work/sync/1.9.6-gates/`.
+
+The payload is 874,520 B with 108,520 B under `SCRATCH` (124,360 B at 1.9.4). Its `.scratch` spans
+`0xbf0000`–`0xc21f7c`, uses 204,668 B and has 90,244 B under `0xc38000` (98,820 B at 1.9.4).
+
+**Function diff.** Against the device build V0A8m, `work/sync/1.9.6-fndiff.txt` lists 571 changed,
+157 added and 27 removed of 2,339 functions. From the 1.9.4 gated build V0AQm, the step adds 64,
+changes 391 and removes 18 (`work/sync/1.9.6-fndiff-from-1.9.4.txt`). The largest device deltas are
+in `navigation.o` (178 changed), `coverflow.c.o` (53), `addon.c.o` (47), `peq_ui.c.o` (26),
+`ratings.o` and `classic_pages.o` (25 each). The step adds dependency and takeover lookup, the sliced
+playlist add, kept Albums, Rated Artists, and Bluetooth hand-over. `samplerate.o` accounts for nine
+of the functions removed since V0AQm.
+
+**Device pass checklist** (against V0A8m, during release B).
+
+- Browse Albums, open its songs and back out. Also return from Now Playing or a toast to the same
+  Albums list. Check Recently Added and Era's Decades and Years tabs.
+- Open Rated Artists from the Library and the Home Shortcut, rate an artist, and open its albums.
+  Check the track heart's fill and the Shortcut picker with a card app installed. The picker should
+  offer the app and omit the fixed Games entry.
+- Add a held song or album to a playlist. Check Working…, successful write, return to the album
+  with art restored, and a playlist with missing files. Check queue navigation and Cover Flow
+  duplicate hiding.
+- Install, open and remove a card app in the App Store and check its dependency and shortcut paths.
+  Check local track reporting in `/tmp/q2-playing`. Exercise Boot to and the return from takeover
+  with an app built for the M1 Plus during the card-app port round. Check no-card and Play/Pause
+  fallback.
+- Check headset/jack switching and Bluetooth's saved level, track metadata and reconnect after the
+  hand-over. Verify Wi-Fi options and the existing linked scrobble upload path after returning.
+- Follow the lock-wake, Appearance, Now Playing, Cover Flow and menu checks carried by §122 and
+  §123 for the cumulative diff.
+
 ## How to check a build now
 
 ```sh
