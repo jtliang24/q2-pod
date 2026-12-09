@@ -466,8 +466,8 @@ static int slides(widget_t *win) {
  * kind reaches a dialog: a clear one's snapshot would show black under its animation. */
 static void motion_hint(widget_t *win, int kind) {
     const char *hint = theme()->motion[kind].hint;
-    if (!hint) return;
-    window_split_register(); /* the payload's own animation, which a hint may name */
+    if (!hint || (M1PLUS && tk_str_start_with(hint, "split("))) return;
+    if (!M1PLUS) window_split_register(); /* V2.1's split animator remains unported */
     const char *prop = kind == MOTION_PLAYING ? "close_anim_hint" : "anim_hint";
     if (tk_strcmp(widget_get_prop_str(win, prop, ""), hint)) widget_set_prop_str(win, prop, hint);
 }
@@ -3833,11 +3833,11 @@ int seek_position(int to) {
         int sec = -1, total;
         player_playtime_and_length(&sec, &total);
         mclSetSeek(to + I(r, REC_CUE_START));
-        btmeta_seek(to);
+        if (!M1PLUS) btmeta_seek(to);
         return sec + 1;
     }
     player_seek_time(to);
-    btmeta_seek(to);
+    if (!M1PLUS) btmeta_seek(to);
     return 0;
 }
 
@@ -9409,7 +9409,7 @@ int ringnav_sleep(void *loop) {
     quick_poll();
     headset_poll();
     headset_eq_poll();
-    bt_device_poll();
+    if (!M1PLUS) bt_device_poll(); /* V2.1 keeps its own Bluetooth level */
     bt_volume_poll();
     volume_save_poll();
     spot_poll();

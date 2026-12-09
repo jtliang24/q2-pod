@@ -663,7 +663,8 @@ static int ar_open(void *ctx, event_t *event) {
     unsigned i = (unsigned)(long)ctx;
     int r[REC_CUE_END / 4 + 1] = { 0 };
     /* one artist page at a time: a second's close frees the first's record (MORE_ARTIST_CLOSE) */
-    if (i >= ra.ar_n || navigator_window_is_exist("artistinfo_page")) return 0;
+    if (i >= ra.ar_n || navigator_window_is_exist(M1PLUS ? "album_page" : "artistinfo_page"))
+        return 0;
     P(r, REC_ARTIST) = P(r, REC_ALBUM_ARTIST) = ra.ar_names[i] + 1;
     artist_page(0xf004, r); /* as the Artists list's row */
     return 0;

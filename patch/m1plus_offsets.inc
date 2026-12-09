@@ -167,6 +167,7 @@
 #define EVT_KEY_DOWN_BEFORE 0x111
 #define EVT_KEY_UP 0x113
 #define EVT_KEY_UP_BEFORE 0x114
+#define EVT_WINDOW_OPEN 0x12b /* window_base_on_event @0x676c24 sets the opened stage */
 #define EVT_WINDOW_BACKGROUND 0x12c
 #define EVT_WINDOW_FOREGROUND 0x12d /* playset_playset_page_init binds its list's rebuild to it */
 #define EVT_WINDOW_CLOSE 0x12e

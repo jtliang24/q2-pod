@@ -578,7 +578,7 @@ int scrobble_start(void) {
     if (up.running) return 0;
     int marks, on = read_config(up.cfg, &marks);
     /* A configured API pair awaiting approval keeps the backlog for both services. */
-    if (!(on & 2) && up.cfg[FM_KEY][0] && up.cfg[FM_SECRET][0]) return -2;
+    if (!M1PLUS && !(on & 2) && up.cfg[FM_KEY][0] && up.cfg[FM_SECRET][0]) return -2;
     if (!on) return -1;
     if (!(on & 2)) up.cfg[FM_KEY][0] = 0; /* an incomplete Last.fm is off */
     up.done = 0;

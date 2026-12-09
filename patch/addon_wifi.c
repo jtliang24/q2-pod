@@ -74,5 +74,5 @@ void addon_wifi_poll(void) {
     /* the network monitor's connect status: non-zero while Wi-Fi has an address, 0 after
      * networkStop or networkDisconnect */
     follow(0, networkGetConnectStatus() > 0, ADDON_WIFI_DOWN_MS);
-    follow(1, g_bluetoothflag, 0);
+    if (!M1PLUS) follow(1, g_bluetoothflag, 0);
 }

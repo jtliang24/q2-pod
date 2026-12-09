@@ -1930,7 +1930,7 @@ static int playback_next(void) {
     return (mode == 0 || mode == 3) && at + 1 < n ? (int)at + 1 : -1;
 }
 void playback_poll(void) {
-    btmeta_poll();
+    if (!M1PLUS) btmeta_poll(); /* V2.1 keeps stock Bluetooth metadata */
     ui_thread = pthread_self();
     wheel_pct(); /* the saved sensitivity from the first UI pass */
     if (too_long) {

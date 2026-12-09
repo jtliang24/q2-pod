@@ -262,8 +262,8 @@ static void slots_read(void) {
         a->player = number(raw, "player") == 1;
         a->lang = number(raw, "lang") == 1;
         needs_read(a, raw);
-        a->bt = number(raw, "bt") == 1;
-        a->secrets = number(raw, "secrets") == 1;
+        a->bt = !M1PLUS && number(raw, "bt") == 1;
+        a->secrets = !M1PLUS && number(raw, "secrets") == 1;
         /* its row where row says, else as firmware without the key lists it: Games for a game,
          * Streaming for any other */
         static const char *const rows[] = { "streaming", "games", "library", "network" };
@@ -1585,6 +1585,7 @@ void addon_poll(void) {
     if (!M1PLUS) library_poll(); /* M1 Plus: the card apps' library update is unported (1.5.9) */
     addon_wifi_poll();
     addon_playing_poll();
+#if !M1PLUS /* the player and input requests await an M1 port */
     int player = 0; /* an app with player=1 launched or restarting: the state is kept */
     for (int i = 0; i < ap.n; ++i)
         if (ap.a[i].player && (ap.a[i].launched || ap.a[i].restart)) {
@@ -1592,6 +1593,7 @@ void addon_poll(void) {
             if (ap.a[i].launched) addon_player_ask(i, ap.a[i].id);
         }
     addon_player_poll(player);
+#endif
     /* the status bar picks its icon as it paints (bar_sync): an app starting, stopping or changing
      * its bar= repaints nothing else, so the bar is repainted when the icon changes */
     static char bar_was[sizeof ap.a[0].baricon] __attribute__((section(".scratch")));
@@ -2074,11 +2076,11 @@ static void rows_fit(int n) {
  * last child (navigation.c into_mark), and is sized after it. */
 static widget_t *art_row(int index, const char *caption, const char *detail, const char *url,
                          int into) {
-    int x = page_x(), tx = x + ART_PX + 12, w = 375 - x - tx;
+    int x = page_x(), tx = x + ART_PX + 12, w = UI_W - x - tx;
     int h = is_tall(index) ? ART_ROW_H : page_h(64), dy = (h - page_h(64)) / 2, y = row_top(index);
     widget_t *item = page_row_detail(pg.view, index, caption, detail, clicked), *img = 0;
     widget_t *t = widget_get_child(item, 0), *s = widget_get_child(item, 1);
-    widget_move_resize(item, 0, y, 375, h);
+    widget_move_resize(item, 0, y, UI_W, h);
     widget_move_resize(t, tx, *detail ? I(t, W_Y) + dy : 0, w, *detail ? I(t, W_H) : h);
     widget_move_resize(s, tx, I(s, W_Y) + dy, w, I(s, W_H));
     if (url) {
