@@ -18213,6 +18213,11 @@ class CardMachine(DepthMachine):
 
 CHAR_PITCH=9
 
+def card_app(m,app,manifest):
+    """App `app` on the card: its folder in the card's listing, its manifest and its binary."""
+    m.tree.setdefault('/mnt/mmc',[]).append(('.'+app,4))
+    m.files[f'/mnt/mmc/.{app}/q2app']=bytearray(manifest.encode()); m.files[f'/mnt/mmc/.{app}/q2-{app}']=bytearray()
+
 # Games (patch/games.c, iPod): the Library's Games row shows while the card has a card game, and opens the chooser of
 # those games by name; Home's Shortcut at Games opens the same chooser. Return in the chooser goes back to the Library.
 CONFIG['SHORTCUT']='6'; m=CardMachine({},{}); del CONFIG['SHORTCUT']
@@ -19806,10 +19811,6 @@ if 'usbmode_page_init' in HOOKS:
     # manifest q2app, its launcher run and its binary q2-<id>; Streaming lists them after Spotify, by name,
     # and a row's page is the app's list over Q2SPOT/1 on its own socket, each row's kind saying what a
     # press does.
-    def card_app(m,app,manifest):
-        """App `app` on the card: its folder in the card's listing, its manifest and its binary."""
-        m.tree.setdefault('/mnt/mmc',[]).append(('.'+app,4))
-        m.files[f'/mnt/mmc/.{app}/q2app']=bytearray(manifest.encode()); m.files[f'/mnt/mmc/.{app}/q2-{app}']=bytearray()
     class AppMachine(BrowseMachine):
         """BrowseMachine with a card app in Spotify's place: on the card, its socket, its row, its page."""
         app,manifest,page_name='soulseek','name=Soulseek\nsearch=Search Soulseek\nqr=0\n','addon_page'
