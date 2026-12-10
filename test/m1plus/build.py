@@ -2,7 +2,7 @@
 """JPEG and boot script checks; --build BUILD audits a build (Q2 or M1 Plus), and a stock firmware ZIP
 also tests packaging with a custom logo and quoted paths."""
 import io, math, re, sys; sys.path[1:1] = [sys.path[0] + '/..']; sys.path.insert(0, sys.path[0] + '/../../tools')  # tools/ first: test/m1plus/build.py must import tools/build.py
-from build import TAG, jal, j, ICONS, LABELS, relabel, ROOT, STOCK_EQ, STOCK_PAGES, dev_tag, jpeg_size, FONT, TAG_C, patch_m4b_cover, WEB, patch_web, DEFAULT_CONFIG
+from build import TAG, jal, j, ICONS, LABELS, relabel, ROOT, STOCK_EQ, STOCK_PAGES, dev_tag, jpeg_size, FONT, TAG_C, patch_m4b_cover, TAGLIB, patch_id3_frames, WEB, patch_web, DEFAULT_CONFIG
 
 logo = (ROOT/'assets/boot-logo.jpg').read_bytes()
 assert jpeg_size(logo) == (320, 375)
@@ -496,7 +496,8 @@ def shared_checks(directory, manifest, stock, demo, read):
     from build import SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD, PASSWD_HOOK, GROUP, GROUP_HOOK, Q2MOUNT, Q2MOUNT_SH, CARD_MOUNT_FMT, CARD_MOUNT_LINE
     if m1plus: CARD_MOUNT_FMT = m1.CARD_MOUNT_M1PLUS[0]
     assert read('rootfs.squashfs', SD_MOUNT) == read('stock.squashfs', SD_MOUNT).replace(*SD_MOUNT_HOOK)
-    assert read('rootfs.squashfs', WIFI_CONNECT) == read('stock.squashfs', WIFI_CONNECT).replace(*WPA_HOOK)
+    wifi_hook = m1.M1PLUS_WPA_HOOK if m1plus else WPA_HOOK
+    assert read('rootfs.squashfs', WIFI_CONNECT) == read('stock.squashfs', WIFI_CONNECT).replace(*wifi_hook)
     for path, hook in ((PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):  # APP_UID in audio for bluealsa's dbus policy
         assert read('rootfs.squashfs', path) == read('stock.squashfs', path).replace(*hook)
     assert read('rootfs.squashfs', Q2MOUNT) == Q2MOUNT_SH
@@ -655,10 +656,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
-    # One Now Playing for the local page and Spotify's (m1plus_np_view.c): navigation.c takes the file under M1PLUS where the Q2 has its
+    # One Now Playing for the local page and Spotify's (m1plus_np_view.c): now_playing.c takes the file under M1PLUS where the Q2 has its
     # np_sync, and the file guards itself, so the Q2 never compiles it. Both pages' painters and the one scrub are in the payload, and the
     # Q2's scrub isn't.
-    assert '#if M1PLUS\n#include "m1plus_np_view.c"\n#else\n' in (ROOT/'patch/navigation.c').read_text()
+    assert '#if M1PLUS\n#include "m1plus_np_view.c"\n#else\n' in (ROOT/'patch/now_playing.c').read_text()
     view_c = (ROOT/'patch/m1plus_np_view.c').read_text()
     assert re.fullmatch(r'/\*.*?\*/\n#if M1PLUS\n.*\n#endif\n', view_c, re.S) and view_c.count('#endif') == view_c.count('#if ')
     assert {'np_write', 'np_view_theme', 'np_bar_fill', 'np_scrub_start', 'np_scrub_drag', 'np_scrub_end', 'np_scrub_gone', 'np_scrubbing',
@@ -2184,7 +2185,7 @@ def validate_assets(directory):
     patched_ui = set(UI_ASSETS)
     assert set(changed) == {ui+p for p in patched_ui | set(STOCK_ROWS) | chinese} | {
         'release/assets/default/raw/styles/'+p for p in AUDIT['styles']} | {
-        xx+n for n in SETTINGS_ICONS | QUIET_ICONS | STATUS_ICONS | ART_PLACEHOLDERS} | {'release/assets/default/raw/strings/en_US.bin', FONT, TAG_C, *WEB} | {
+        xx+n for n in SETTINGS_ICONS | QUIET_ICONS | STATUS_ICONS | ART_PLACEHOLDERS} | {'release/assets/default/raw/strings/en_US.bin', FONT, TAG_C, TAGLIB, *WEB} | {
         'usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')} | {
         xx+n for n in STOCK_NAMED_ICONS}
     master = (ROOT/'assets/icons/default_album_home.png').read_bytes()
@@ -2214,6 +2215,9 @@ def validate_assets(directory):
         assert read('rootfs.squashfs', xx+name) == (ROOT/'assets/icons'/name).read_bytes(), name
     for name in STOCK_NAMED_ICONS:  # stock V1.36's Album Wall card icons have Cover Flow's names: ours take their place
         assert name in ICONS and changed[xx+name] == dict(original_sha256=sha(read('stock.squashfs', xx+name)), sha256=sha((ROOT/'assets/icons'/name).read_bytes()))
+    taglib_old, taglib_new = read('stock.squashfs', TAGLIB), read('rootfs.squashfs', TAGLIB)
+    assert taglib_new == patch_id3_frames(taglib_old)
+    assert changed[TAGLIB] == dict(original_sha256=sha(taglib_old), sha256=sha(taglib_new))
     for path in WEB:  # Wi-Fi transfer's page: English, folder uploads
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == patch_web(path, old)
@@ -2563,7 +2567,7 @@ def validate_assets(directory):
             assert idle[2]['style:normal:font_size'] == '18' and STATUS_MARGIN >= corner_x(6, 18)
             assert STATUS_MARGIN + 28 < x
             assert [n[2]['name'] for n in rest] == STATUS_HIDDEN and all(n[1][0] + n[1][2] < 0 for n in rest)
-            # The Battery setting's percentage and payload battery start hidden (navigation.c bar_sync).
+            # The Battery setting's percentage and payload battery start hidden (status_bar.c bar_sync).
             pct, slot = right[3][2:4]
             assert pct[1][2] == inc('BATT_PCT_W') and pct[2]['visible'] == 'false' and pct[2]['style:normal:text_align_h'] == 'right' and pct[2]['style:normal:font_size'] == str(inc('BATT_PCT_PX'))
             assert slot == ['view', [0, 0, inc('BATT_BODY_W') + inc('BATT_NUB_W') + inc('BATT_GAP') + inc('BATT_PCT_W'), 0], {'name': 'view_battery', 'visible': 'false'}, []]
@@ -2781,7 +2785,7 @@ def validate_assets(directory):
                 top = sy + (sh - inc('NP_BAR_IPOD')) // 2
                 assert bx - inc('NP_IPOD_TIME_GAP') - tw == ex and bx >= corner_x(g.bar + top, inc('NP_BAR_IPOD') + inc('SCRUB_REFLECT_ROWS')), (g.name, tw)
                 assert 375 - 2 * bx < page['slider_play'][1][2] or tw == NP_IPOD_TIME_WS[0], (g.name, tw)
-            # the info page's rows (navigation.c ringnav_np_info): each holds the info role's size, its name fits, the rows end above
+            # the info page's rows (now_playing.c ringnav_np_info): each holds the info role's size, its name fits, the rows end above
             # the dots and both columns clear the glass
             px = {t['font_px[ROLE_INFO]'] for t in builtins() if g in geometry_sets([t])}
             assert len(px) == 1, g.name

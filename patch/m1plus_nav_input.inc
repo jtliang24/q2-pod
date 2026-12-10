@@ -1,4 +1,4 @@
-/* M1 Plus: ringnav_input's touches: the long-press, and q2video's back chevron. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: ringnav_input's touches: the long-press, and q2video's back chevron. patch/input_gates.c includes the touch branch (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
     /* A window switch can filter the held Previous's release before on_wm_keyup_fun (ringnav). Keep the
      * latch armed through stock dispatch so ringnav can spend it, then clear it even if stock filtered it. */
@@ -15,7 +15,7 @@
     bar_play_input(e);
     lp_input(e);
     {
-        /* a finger the window manager gets (stale_heal), noted as navigation.c's ringnav_input does past here */
+        /* a finger the window manager gets (stale_heal), noted as the Q2 branch of ringnav_input does */
         if (type >= EVT_POINTER_FIRST && type <= EVT_POINTER_ABORT) {
             st.touch_at = st.last_input;
             st.touch_type = (int)type;
@@ -34,13 +34,13 @@
             }
         }
         /* Buttons lock is the buttons': SyncLink's keys, which on_wm_idle_status posts, pass the lock test of
-         * on_wm_keyup_fun (0x4cda44) and ringnav's (#113), as navigation.c's ringnav_input does past here */
+         * on_wm_keyup_fun (0x4cda44) and ringnav's (#113), as the Q2 branch of ringnav_input does */
         int remote = (type == EVT_KEY_DOWN || type == EVT_KEY_UP) && remote_key(e);
         unsigned char lock = g_keylock_flag;
         if (remote) g_keylock_flag = 0;
         int result = stock_input_trampoline(wm, e);
         if (remote) g_keylock_flag = lock;
-        /* no Quick Settings over a prompt (#303): as navigation.c's ringnav_input does past here */
+        /* no Quick Settings over a prompt (#303): as the Q2 branch of ringnav_input does */
         if (type == EVT_POINTER_FIRST) {
             void *front = window_manager_get_top_window(wm);
             if (front && !tk_strcmp(widget_get_prop_str(front, "name", ""), "confirminfo_dialog") &&

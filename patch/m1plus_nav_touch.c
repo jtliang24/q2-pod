@@ -1,8 +1,11 @@
-/* M1 Plus: Return synthesis, and the touch long-press that opens a row's hold menu. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: Return synthesis, and the touch long-press that opens a row's hold menu. patch/input_gates.c includes this beside ringnav_input (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
+extern const char *radio_hold(widget_t *top);
+extern void coverflow_lost_touch(void);
+
 /* A key's press and release, as the input thread queues a key's (the window manager drops a
  * release whose press it never saw: input_device_status). */
-static void dispatch_key(unsigned key) {
+void dispatch_key(unsigned key) {
     unsigned ev[12] = { 0 };
     ev[1] = sizeof ev; /* event_t's size */
     ev[EVENT_KEY / 4] = key;

@@ -1,9 +1,6 @@
 /* M1 Plus: navigation.c's V2.1 stand-ins for V1.32 routines and the M1's own globals, once in the payload (navigation.c
  * includes this after its headers; m1plus_nav.h declares what the other files call). */
 #if M1PLUS
-static int chevron_input(void *e); /* m1plus_nav_back.c, included after its callers */
-static void bar_play_input(void *e); /* m1plus_nav_back.c, likewise */
-static void bar_key_target(void *e); /* m1plus_nav_back.c, likewise */
 /* V1.32 routines V2.1 has no twin of that the iPod code the M1 now compiles reaches (M1PLUS_SHIMS in
  * tools/m1plus.py, listed by test/m1plus/ports.py); the Phase 4 item that ports each retires its stand-in. */
 int buzzeer_switch(int on) { return 0; } /* Key Tone: V2.1 has no buzzer command (progress 15) */

@@ -1,4 +1,4 @@
-/* M1 Plus: Knob: Navigation on Set Time Manually, and Time zone's row labels. patch/navigation.c
+/* M1 Plus: Knob: Navigation on Set Time Manually, and Time zone's row labels. patch/setting_edit.c
  * includes this before its setting editors. */
 #if M1PLUS
 /* Zone zone's label ("GMT-12 Baker Island") into timezone_listitem_layout's 128-byte buf, for its
@@ -22,13 +22,13 @@ char *m1_timezone_label(char *buf, int zone) {
 #define SET_TIME_DATE 2 /* the first field on the date's slide */
 static int set_time_page(void *top) {
     return top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "datetime_page") &&
-           knob_nav_active();
+           ringnav_knob_nav();
 }
 /* Field f's selector, or the page's Return past the last (back_of: the first, the time slide's). */
 static void *set_time_widget(void *top, int f) {
     static const char *const names[] = { "tselector_hour", "tselector_min", "tselector_year",
                                          "tselector_month", "tselector_day" };
-    return f >= 0 && f < 5 ? widget_lookup(top, names[f], 1) : back_of(top, 0);
+    return f >= 0 && f < 5 ? widget_lookup(top, names[f], 1) : m1_back_of(top, 0);
 }
 /* f, or the first field of the slide showing (date: the slide view's value 1) when f is on the
  * other. */

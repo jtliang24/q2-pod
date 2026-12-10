@@ -38,11 +38,11 @@ int carousel_glide(widget_t *w, int goal, unsigned ms, int easing) {
     return 1;
 }
 
-static void home_step(void *w, int dir, unsigned now, int jump) {
+void home_step(widget_t *w, int dir, unsigned now, int jump) {
     int n = (int)widget_count_children(w);
     int stride = slide_stride(w);
     int fast =
-        st.home_surface == w && st.home_dir == dir && now - st.last_home <= HOME_FAST_WINDOW_MS;
+        st.home_surface == w && ca.home_dir == dir && now - ca.last_home <= HOME_FAST_WINDOW_MS;
     void *a = P(w, SLIDE_ANIMATOR);
     int live = I(w, SLIDE_OFFSET);
     int goal = a ? I(a, ANIM_X_TO) : 0;
@@ -64,13 +64,7 @@ static void home_step(void *w, int dir, unsigned now, int jump) {
         if (a && (goal - live) * dir < 0) return; /* still arriving at the end */
         I(w, SLIDE_OFFSET) = goal - dir * stride / CF_BOUNCE;
     }
-    st.cf_letter = letter;
-    st.cf_letter_at = now;
-    st.cf_letter_surface = w;
-    if (letter)
-        rearm(&st.cf_letter_timer, cf_letter_expire, LETTER_MS);
-    else
-        stop_timer(&st.cf_letter_timer);
+    coverflow_letter(w, letter, now);
     const motion_t *glide =
         &theme()->motion[(coverflow_slide(w) ? MOTION_COVERFLOW_STEP : MOTION_STEP) + fast];
     if (!carousel_glide(w, goal, glide->ms, glide->easing)) {
@@ -78,7 +72,7 @@ static void home_step(void *w, int dir, unsigned now, int jump) {
         return;
     }
     st.home_surface = w;
-    st.last_home = now;
-    st.home_dir = dir;
+    ca.last_home = now;
+    ca.home_dir = dir;
 }
 #endif

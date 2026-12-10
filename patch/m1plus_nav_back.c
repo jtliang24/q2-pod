@@ -6,7 +6,7 @@
  * pages have none: the status bar's chevron (previous_back) closes them with a Return. A settings page's
  * navigationbar_view (each slide's, numbered, on a slide page) is hidden and disabled by the iPod rewrite
  * (ipod-ui 4.3, ipod.settings_page), its button still enabled: it is searched, as the page's one back. */
-static void *back_of(void *w, int depth) {
+void *m1_back_of(void *w, int depth) {
     if (!w || depth > 8 ||
         (!widget_get_visible(w) &&
          !tk_str_start_with(widget_get_prop_str(w, "name", ""), "navigationbar_view")))
@@ -15,7 +15,7 @@ static void *back_of(void *w, int depth) {
         !tk_strcmp(widget_get_type(w), "button") ? widget_get_prop_str(w, "style", "") : 0;
     if (style && !tk_strcmp(style, STYLE_NAVBAR_RETURN)) return w;
     for (unsigned i = 0, n = widget_count_children(w); i < n; i++) {
-        void *found = back_of(widget_get_child(w, i), depth + 1);
+        void *found = m1_back_of(widget_get_child(w, i), depth + 1);
         if (found) return found;
     }
     return (void *)0;
@@ -47,7 +47,7 @@ static int previous_back(const void *info) {
         m1_qm_close();
         return 0;
     }
-    void *top = back_window(), *button = back_of(top, 0);
+    void *top = back_window(), *button = m1_back_of(top, 0);
     if (coverflow_home_back(top)) return 0;
     char click[0x30];
     if (button && widget_get_prop_bool(button, "enable", 1))
@@ -84,7 +84,7 @@ static int chevron_np_corner(void) {
     void *top = window_manager_get_top_window(window_manager());
     return usable() && top && (top == st.np_win || spot_page(top));
 }
-static int chevron_input(void *e) {
+int chevron_input(void *e) {
     if (!e || !st.bar_back) return 0;
     unsigned type = (unsigned)I(e, EVENT_TYPE);
     if (type == EVT_POINTER_ABORT) {
@@ -141,7 +141,7 @@ static int bar_play_hit(int x, int y) {
     int left = I(P(st.bar_state, W_PARENT), W_X) + I(st.bar_state, W_X) + I(st.bar_state, W_W) / 2 - BAR_PLAY_HIT_W / 2;
     return x >= left && x < left + BAR_PLAY_HIT_W;
 }
-static void bar_play_input(void *e) {
+void bar_play_input(void *e) {
     unsigned type = e ? (unsigned)I(e, EVENT_TYPE) : 0;
     if (type == EVT_INPUT_POINTER_DOWN) {
         st.bar_play_x = I(e, EVENT_X);
@@ -166,7 +166,7 @@ static void bar_play_input(void *e) {
  * the bar: a payload page's Return (previous_back) and its other keys never reached its key-up handler, and Back and
  * Previous did nothing until the page was tapped. The press ends here, so the page has its keys back. VOLUME's dialog
  * takes the target itself and returns it on closing; this leaves it to do so. */
-static void bar_key_target(void *e) {
+void bar_key_target(void *e) {
     unsigned type = e ? (unsigned)I(e, EVENT_TYPE) : 0;
     if (type != EVT_POINTER_UP && type != EVT_POINTER_ABORT) return;
     void *bar = *(void *const *)system_bar;
@@ -198,7 +198,7 @@ static int knob_back_active(void) {
     if (!knob_gate()) return 0;
     void *top = back_window(); /* a page under the keyboard too */
     return allowed_top(top) ||
-           (back_of(top, 0) && tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") &&
+           (m1_back_of(top, 0) && tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") &&
             tk_strcmp(widget_get_prop_str(top, "name", ""), "spotify_page"));
 }
 /* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.1's key-long for it (after
@@ -236,4 +236,3 @@ int ringnav_hold_wait(const unsigned *press, unsigned now_lo, unsigned now_hi) {
     return ms < (key == KEY_PLAY || previous_returns(key) ? KEY_HOLD_MS : 1000);
 }
 #endif
-#include "m1plus_nav_np.c"

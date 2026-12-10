@@ -1,4 +1,4 @@
-/* M1 Plus: Knob: Navigation's press and turns on Now Playing. patch/m1plus_nav_back.c includes this (docs/m1plus-ipod-ui.md 4.6). */
+/* M1 Plus: Knob: Navigation's press and turns on Now Playing. patch/m1plus_np_view.c includes this (docs/m1plus-ipod-ui.md 4.6). */
 #if M1PLUS
 /* Now Playing keeps the knob's volume (knob_nav_active), so its press stays V2.1's power key, which
  * turns the screen off. Here a single press starts the scrub instead and a double press turns the
@@ -20,7 +20,7 @@ static int np_knob_single(const void *info) {
 }
 
 /* Returns whether it took the key, on either page (np_page_on). */
-static int np_knob_key(void *top, unsigned key, int boot_guard) {
+int np_knob_key(void *top, unsigned key, int boot_guard) {
     pod_settings();
     if (!st.knob_mode || !np_page_on(top) || !g_backlight_status || !usable() || bt__recv_pageflag ||
         window_manager_is_animating(window_manager()) ||

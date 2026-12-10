@@ -1,5 +1,5 @@
-/* M1 Plus: Now Playing's one set of painters, for the local page and Spotify's (m1plus_np_view.h). patch/navigation.c
- * includes this where the Q2 has its np_sync and np_theme. */
+/* M1 Plus: Now Playing's one set of painters, for the local page and Spotify's (m1plus_np_view.h).
+ * now_playing.c includes this beside the Q2 scrub. */
 #if M1PLUS
 /* "-" first when negative is 1, as clock_text, written only when it changed. */
 static void np_clock(void *label, int negative, unsigned t) {
@@ -120,7 +120,7 @@ static int np_local_second(void) {
     return sec;
 }
 static int np_local_status(void) { return mclGetPlayStatus(); }
-static void np_local_seek(unsigned ms) { st.held_sec = seek_position((int)(ms / 1000)); }
+static void np_local_seek(unsigned ms) { ng.held_sec = seek_position((int)(ms / 1000)); }
 static void np_local_hold(int on) {
     if (on)
         playing_timer_clear(st.np_win);
@@ -256,7 +256,7 @@ static int np_bar_touch(void *ctx, event_t *event) {
 }
 
 /* Every touch on the local bar, before the slider sees it (ringnav_touch): it is decided afresh (np_bar_touch). */
-static void np_cancel(void) {
+void np_cancel(void) {
     unsigned settle = st.settle_timer; /* an earlier scrub's wait; the one scrub_end arms stays */
     const np_page_t *p = SCRUB_PAGE;
     stop_timer(&st.np_press);
@@ -287,7 +287,7 @@ static int np_single(const void *info) {
  * scrubbing one press ends it at once (center_press). The wheel moves the target SCRUB_STEP
  * seconds times the WHEEL_RAMP_MS ramp, within the track, and only previews it: the seek waits
  * for the scrub to end. Neither the volume nor its dialog sees the wheel. */
-static int np_key(void *top, unsigned key) {
+int np_key(widget_t *top, unsigned key) {
     unsigned now = (unsigned)time_now_ms();
     const np_page_t *p = np_page_on(top);
     if (key == KEY_CENTER) {
@@ -315,4 +315,22 @@ static int np_key(void *top, unsigned key) {
     rearm(&st.scrub_timer, scrub_expire, SCRUB_MS);
     return STOP;
 }
+
+int m1_np_dispatch(void *top, void *wm, unsigned key, int *result) {
+    const np_page_t *np = np_page_on(top);
+    if (!np || (st.scrub && np != SCRUB_PAGE) || window_manager_is_animating(wm) ||
+        window_manager_get_pointer_pressed(wm)) {
+        np_cancel();
+        return 0;
+    }
+    if (key != KEY_CENTER && np_lyrics(key))
+        *result = STOP;
+    else if (key == KEY_CENTER || (st.scrub && (np == &np_local || key == KEY_NEXT || key == KEY_PREV)))
+        *result = np_key(top, key);
+    else
+        return 0;
+    return 1;
+}
+
+#include "m1plus_nav_np.c"
 #endif

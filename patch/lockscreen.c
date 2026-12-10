@@ -161,6 +161,7 @@ static struct {
      * (the page shows), Black and Large's clock; its timer and the state it last painted. */
     widget_t *date, *card, *title, *artist, *hint;
     int built_in, info, page, black, large; /* built_in: img is a built-in's, either theme */
+    int clock;                              /* Show Time on: the clock's tray and face paint */
     unsigned timer, shown;
     unsigned full_key; /* full's id, width and height, kept between windows */
     widget_t *thumb[WALLS];
@@ -429,6 +430,7 @@ static void info_screen(widget_t *win, widget_t *img, int id) {
     lk.date = date, lk.card = card, lk.title = title, lk.artist = artist;
     lk.hint = hint;
     lk.large = large;
+    lk.clock = !info || widget_get_visible(info); /* Show Time: stock hid view_timeinfo for off */
     lk.black = id == WALLS - 1;
     lk.page = id < 0 && (!*PICTURE || !tk_strcmp(PICTURE, "screensaver_default"));
     if (lk.page) image_base_set_image(img, ""); /* the page paints here */
@@ -453,11 +455,11 @@ static void info_paint(widget_t *w, canvas_t *canvas) {
     }
     paint_bar(w, canvas); /* a full-screen window has none: the real one, under the date */
     stock_canvas_set_fill_color(canvas, fill);
-    paint_tray(canvas, 16, 44, 343, lk.large ? 128 : 116);
+    if (lk.clock) paint_tray(canvas, 16, 44, 343, lk.large ? 128 : 116);
     if (lk.card && widget_get_visible(lk.card)) paint_tray(canvas, 16, 186, 343, 84);
     if (lk.hint && widget_get_visible(lk.hint)) /* its box's 177, 288 less the image's pad */
         paint_art(w, canvas, "classic_light_hint_shadow", 173, 284);
-    if (!lk.large) {
+    if (!lk.large && lk.clock) {
         int minutes = clock_minutes();
         paint_clock(w, canvas, 29, 54, 96, "classic_light_clock_dark", minutes / 60, minutes % 60,
                     info_hands, minutes < 0 ? 0 : (int)(sizeof info_hands / sizeof *info_hands));
@@ -527,7 +529,7 @@ static widget_t *layout_row __attribute__((section(".scratch")));
 static widget_t *rows_win __attribute__((section(".scratch")));
 
 /* The Lock screen page's list (stock 0x4cff00), rebuilt whole when its switch turns: Time show and
- * About, then the picture grid with the switch on. Layout (navigation.c's POD_LOCKLAYOUT) follows
+ * About, then the picture grid with the switch on. Layout (settings.c's POD_LOCKLAYOUT) follows
  * Time show, then Clock under Default, or Background and Slider under At a Glance, then
  * Return Unlocks, and Wheel Unlocks under At a Glance, 78 high as stock's rows, and the built-ins'
  * thumbnails are found for lockscreen_paint.

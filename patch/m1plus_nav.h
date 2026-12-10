@@ -13,7 +13,7 @@ int m1_ple_open(void *ctx, event_t *event); /* playlists.c ple_open: qm_run's pl
 void m1_rate_close(int save);            /* ratings.c rate_close: a tap outside the picker (m1plus_nav_touch.c) */
 extern int spot_band(void *win, void **bar, void **times); /* spotify.c */
 static inline int spot_page(void *w) { return w && !tk_strcmp(widget_get_prop_str(w, "name", ""), "spotify_page"); }
-/* m1plus_nav_stream.c (navigation.c), for Streaming's page (m1plus_nav_library.c, home.c): Soloify's row */
+/* m1plus_nav_stream.c (settings.c), for Streaming's page (m1plus_nav_library.c, home.c): Soloify's row */
 extern int svc_soloify;
 int soloify_installed(void);
 /* 1.8.7's split: Quick Settings' knob press (m1plus_quick_knob.c, in quick_settings.c, where `quick` is static) */
@@ -22,5 +22,15 @@ int quick_knob_key(unsigned key, int boot_guard); /* m1plus_nav_knob.inc's call 
 int xfade_knob_key(unsigned key, int boot_guard); /* crossfade.c: Crossfade's and Night Shift's page, the same */
 void m1_qm_close(void);                           /* queue_menu.c qm_close: Previous and a tap outside close the menu */
 void *m1_page_tracks(void *page);                 /* queue_menu.c page_tracks: the pages a touch hold acts on */
+/* M1 Back and the input and editing units' calls into it. */
+int chevron_input(void *e);
+void bar_play_input(void *e), bar_key_target(void *e);
+void *m1_back_of(void *w, int depth);
+void dispatch_key(unsigned key);
+void settings_row_border(void *row);
+int now_playing(void);
+widget_t *row_scroller(widget_t *w, int depth);
+int np_knob_key(void *top, unsigned key, int boot_guard);
+int m1_np_dispatch(void *top, void *wm, unsigned key, int *result);
 #define LP_TOUCH st.lp_touch                      /* qm_hold runs for a touch hold (lp_fire) */
 #endif

@@ -108,6 +108,16 @@ to its [progress](m1plus-progress.md) section.
 | Card-app resume places and page-open timestamps | 1.9.8 | `places` capability, `places_read`, `page_opened` (`bbac7fe0`) | NOT PORTED. Both the `.places` request and the `.open` timestamp await the V2.1 card-app path. |
 | Automatic Uploads in Network | 1.9.8 | `ringnav_netservice`, `[SCROBBLE] AUTO` (`316dea23`) | NOT PORTED. The switch awaits the V2.1 Network page hook. Uploads from an existing configuration continue to use the shared scrobble path. |
 | File name for an untitled track in View Queue | 1.9.8 | `stock_row_title_calls` (`8746f769`) | NOT PORTED. The Q2 builder patches the stock queue title call at `0x53af70`. The V2.1 stock renderer needs its own call site. |
+| Incremental Update Library | 1.9.9 | `updatemusic_page_init`, `library_scan.c`, `SCAN_REFRESH` (`4e56cabc`) | NOT PORTED. The V2.1 whole-card scan is stock. Its existing folder refresh continues to update known tags in place. |
+| Single listing per subfolder | 1.9.9 | `SCAN_SUBFOLDER`, `SCAN_RELIST`, `scan_subfolder.c` (`0f49a992`) | NOT PORTED. V2.1's nested scanner keeps its own deque and call frames. |
+| Library Albums sorting | 1.9.9 | `album_sort.c`, `album_order`, `REC_TWIN` (`800ed5e0`) | NOT PORTED. V2.1 keeps its stock Library Albums order. Cover Flow has a Sort row backed by its existing ordering. |
+| Album Skip and Split Artists | 1.9.9 | `albumskip.c`, `tag_split.c` (`e9e2cd40`, `7b15636c`) | NOT PORTED. V2.1 retains its previous playback and artist list paths. |
+| Disc Headings | 1.9.9 | `discs.c`, `DISC_ROWS` (`cc499418`) | NOT PORTED. V2.1 retains its stock row geometry. |
+| Playlist Repair | 1.9.9 | `playlist_repair.c`, `QA_REPAIR_PLAYLIST` (`e9e2cd40`, `7b15636c`) | NOT PORTED. The repair action is absent from the V2.1 hold menu. |
+| Crossfeed | 1.9.9 | `crossfeed.c`, `POD_CROSSFEED` (`e9e2cd40`) | NOT PORTED. The V2.1 demo and player retain their existing EQ and output path. |
+| Wi-Fi names with escapes and post-disconnect rescan | 1.9.9 | `WIFI_NAME_CALLS`, `WIFI_RESCAN` (`e9e2cd40`) | NOT PORTED. V2.1 retains its native decoder and the existing supplicant permissions hook. |
+| TagLib ID3v2 frame parsing | 1.9.9 | `patch_id3_frames` (`2b3769c5`) | NOT PORTED. The Q2 word patch pins a different library image. |
+| Blank cover suppression after a local skip | 1.9.9 | `np_update_poll`, `NP_TICK` (`55058f95`) | NOT PORTED. The new hold is armed in the Q2 stock update wrapper. V2.1 follows its native refresh. |
 
 Ported in the 1.8.9 round and passed on the device ([progress section 112](m1plus-progress.md#112-device-pass-v09dm-and-its-fixes-dec-2)):
 the extra time zones, SyncLink's keys past the Buttons lock, Play/Pause's hold at 700 ms, Simple EQ's Presets button, Enlarged

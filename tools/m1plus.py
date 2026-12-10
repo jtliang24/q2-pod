@@ -12,7 +12,7 @@ from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BA
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
-                   APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD,
+                   APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN, KEYS, english_ui,
                    LABELS, relabel)
 
@@ -21,6 +21,8 @@ M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f9
 M1PLUS_ZIP_SHA = 'db7bdbc42ffe6d5c1e3fdca9363edb78a01898b9a725c34793394cf6abfa33c0'
 M1PLUS_DEMO_SHA = '29e23119bc2a0f153f3ea0ba942a39754d1aab0879c1040fae2269df8bd9b3f1'
 M1PLUS_GP = 0xa03ed0
+# V2.1 keeps the supplicant's credential permissions without Q2's rescan watcher.
+M1PLUS_WPA_HOOK = (b'\twpa_supplicant -Dnl80211', b'\tumask 077\n\tchmod 600 $WPA_CONF\n\twpa_supplicant -Dnl80211')
 # The M1's edition letter in the tag where the Q2's is I (build.py TAG, V159I): V159M, and dev builds
 # end in m (V02Gm), so no M1 tag equals a Q2 one.
 M1_TAG = TAG[:-1] + 'M'
@@ -131,6 +133,15 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'BT_AUTOLINK': ((0x4fbf2c, 0x0411fd04, 'headset_bt_autolink'),),
         # toolsLoadAllFile's existing-song check, folder scans only.
         'SCAN_REFRESH': ((0x5dc4d8, 0x0411fd8d, 'ringnav_scan_refresh'),),
+        'SCAN_SUBFOLDER': ((0x5dc5d0, 0x0320f809, 'ringnav_scan_subfolder'),),
+        'SCAN_RELIST': ((0x5dc5fc, 0x0411e7c8, 0),),
+        'WIFI_NAME_CALLS': ((0x5c376c, 0x0320f809, 'wifi_name_scan'),
+                            (0x5c2bac, 0x0411fac3, 'wifi_name_scan'),
+                            (0x5c4f20, 0x0320f809, 'wifi_name_close'),
+                            (0x5c5094, 0x0320f809, 'wifi_name_close')),
+        'KEY_EMITTED': ((0x6b3ac8, 0x24020001, 0x8ea20000),),
+        'DISC_ROWS': ((0x4a8d6c, 0x0411fc75, 'ringnav_album_row'),
+                      (0x538ca4, 0x0411fdb0, 'ringnav_songlist_row')),
         # Folder row names are text, not printf formats ("99% Invisible" crashes stock's formatter):
         # tk_snprintf becomes tk_strncpy of record->name, 511 bytes and the terminator.
         'FOLDER_NAME': ((0x532cb0, 0x24050200, 0x240601ff), (0x532cbc, 0x8f99a7c4, 0x8f99b200),
@@ -483,6 +494,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
                       (0x6a4958, 0x00642023, 0x00603025),   # subu $a0, $v1, $a0 -> move $a2, $v1, the jal's slot
                       (0x6a495c, 0x0242282b, 0x10000002),   # sltu -> b 0x6a4968, the bnez
                       (0x6a4960, 0x14850003, 0)),           # bne -> nop, the b's slot
+        # Like V1.36's KEY_EMITTED, V2.1's timer marks the record after dispatch. A modal
+        # release can have cleared it and a fresh key-down does not clear the emitted word.
+        # Store the record's key as its mark: 0 leaves an empty record ready for reuse.
+        'KEY_EMITTED': ((0x6a4a24, 0x24020001, 0x8e820000),),  # li v0,1 -> lw v0,0(s4)
     },
 }
 CALL_SITE_PURPOSES = {
@@ -526,6 +541,7 @@ CALL_SITE_PURPOSES = {
     'LYRIC_SOURCES': "a found lyric isn't overwritten by NetEase's",
     'FOLDER_PLAY': 'a Folder play replaces the open Now Playing',
     'HOLD_KEYS': 'Play/Pause and Return hold time',
+    'KEY_EMITTED': 'A hold released inside its own dispatch leaves no mark',
     'MAINSCHEDULING_CALL': 'pace player scheduling',
     'TAG_TEXT': 'tag text GBK only when it reads as GBK',
     'GENRE_COPY': 'long genre tags stay inside the style field',
@@ -567,6 +583,11 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
+    'updatemusic_page_init': ('unported', "1.9.9: V2.1 keeps stock Library Update"),
+    'SCAN_SUBFOLDER': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
+    'SCAN_RELIST': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
+    'WIFI_NAME_CALLS': ('unported', "1.9.9: the V2.1 supplicant name decoder calls are not mapped"),
+    'DISC_ROWS': ('unported', "1.9.9: V2.1 keeps its stock album and song rows"),
     'TAG_YEAR': ('unported', "1.9.8: V2.1's TagLib call at 0x5ecbe0 still stores only the year"),
     'ARTIST_ALBUM_MATCH': ('native', "V2.1's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
     'PLAYLIST_ADD_THREAD': ('native', "V2.1's playlist picker calls batch_add_file synchronously at 0x53d4d4"),
@@ -930,7 +951,11 @@ M1PLUS_NAV_STANDINS = {
     'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
 }
 # No V2.1 hooks or live callers for these new Q2 features yet.
-M1PLUS_UNPORTED_SOURCES = {'btmeta.c', 'lastfm_link.c', 'name_sort.c', 'record_sort.c', 'samplerate.c', 'window_split.c'}
+M1PLUS_UNPORTED_SOURCES = {
+    'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
+    'name_sort.c', 'playlist_repair.c', 'record_sort.c', 'samplerate.c', 'scan_subfolder.c',
+    'tag_split.c', 'wifi_name.c', 'window_split.c',
+}
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),
     'tk_str_end_with': ('ported', "its own C: V2.1's AWTK lacks it"),
@@ -1546,7 +1571,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -2195,7 +2220,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     s11logo = cat(S11LOGO)
     check(s11logo.count(LOGO_HOOK[0]) == 1, 'Unexpected S11logo_display_shell')
     (out/'S11logo').write_bytes(s11logo.replace(*LOGO_HOOK))
-    for path, hook in ((SD_MOUNT, SD_MOUNT_HOOK), (WIFI_CONNECT, WPA_HOOK), (PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):
+    for path, hook in ((SD_MOUNT, SD_MOUNT_HOOK), (WIFI_CONNECT, M1PLUS_WPA_HOOK), (PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):
         script = cat(path)
         check(script.count(hook[0]) == 1, f'Unexpected {path}')
         (out/path.rsplit('/', 1)[-1]).write_bytes(script.replace(*hook))

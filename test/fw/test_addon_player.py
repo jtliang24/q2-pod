@@ -5,8 +5,9 @@ import ctypes as C
 
 import pytest
 
+import faults
 import host
-from conftest import O, Files, Game, Rows, st  # noqa: F401  st: navigation.c's state by field
+from conftest import O, Files, Game, Rows, favdir_card, fnv1a, st  # noqa: F401  st: navigation.c's state by field
 from test_addon import ap, card, scan
 from test_crossfade import PRESS, Shared, clock  # the press file hciplayer maps
 from test_radio import Sp
@@ -233,6 +234,9 @@ def test_the_heart_is_asked_once_a_track(fw, player):
     player.now['sec'] = 13
     player.poll()
     assert len(fw.calls('checkFavExist')) == 1
+    player.deques.push(player.queue, player.songs[D])  # the queue growing under the same song is no new track
+    s = player.state()
+    assert (s['count'], s['heart']) == ('4', '1') and len(fw.calls('checkFavExist')) == 1
     player.mcl.pos = 1
     assert player.state()['heart'] == '1' and len(fw.calls('checkFavExist')) == 2
 
@@ -243,6 +247,15 @@ def test_the_queue_file_holds_each_record_s_own_text(player):
                                        b'/mnt/mmc/A/01 One.flac\tTitle 0\tArtist\tAlbum\tAA\t1\t0\t0\n'
                                        b'/mnt/mmc/A/02 Two.flac\tTitle 1\tArtist\tAlbum\tAA\t2\t0\t0\n'
                                        b'/mnt/mmc/B/03 Three.flac\tTitle 2\tArtist\tAlbum\tAA\t3\t0\t0\n')
+
+
+def test_a_record_off_the_card_keeps_its_empty_path_field(fw, mcl, records):
+    """A path is the card's alone, empty for a stream's record: its line still starts with the tab that ends it."""
+    p = Player(fw, mcl, records)
+    p.deques[p.queue][0] = records.song(b'http://127.0.0.1:8096/s?token=t', album=b'Album', title=b'Stream', artist=b'Band',
+                                        album_artist=b'AA', track=1, genre=b'')
+    p.poll()
+    assert p.tmp.files[QUEUE].split(b'\n')[1] == b'\tStream\tBand\tAlbum\tAA\t1\t0\t0'
 
 
 def test_the_queue_file_gives_a_cue_track_s_range_in_ms(fw, mcl, records):
@@ -271,13 +284,18 @@ def test_a_queue_file_that_can_t_be_put_in_place_leaves_no_tmp_and_is_written_at
     assert player.tmp.files[QUEUE].count(b'\n') == 4
 
 
-def test_a_queue_file_whose_write_fails_is_not_put_in_place_and_is_written_at_the_next_look(fw, player):
+@pytest.mark.parametrize('rows, lines, fails', [(3, 1 + 3, 2), (5003, 1 + 5000 + 1, 5002)],
+                         ids=['3 rows: the first record', '5003 rows: the "more" line'])
+def test_a_queue_file_whose_write_fails_is_not_put_in_place_and_is_written_at_the_next_look(fw, player, rows, lines, fails):
+    """A failed write, a record's or the long queue's "more" line, puts no file in place, and the next look writes it."""
+    if rows > 3:
+        player.deques[player.queue][:] = [player.deques[player.queue][0]] * rows
     fwrite, writes = player.tmp.fwrite, []
 
     def failing_once(data, size, count, f, *_):
         if player.tmp.open[f][0] == QUEUE + '.tmp':
             writes.append(f)
-            if len(writes) == 2:  # the first record's line
+            if len(writes) == fails:  # the write after the hash line is the first record's
                 return 0
         return fwrite(data, size, count, f)
     fw.mock('fw_fwrite', failing_once)
@@ -285,7 +303,7 @@ def test_a_queue_file_whose_write_fails_is_not_put_in_place_and_is_written_at_th
     assert QUEUE not in player.tmp.files and QUEUE + '.tmp' not in player.tmp.files
     fw.mock('fw_fwrite', fwrite)
     player.poll(ms=200)
-    assert player.tmp.files[QUEUE].count(b'\n') == 4
+    assert player.tmp.files[QUEUE].count(b'\n') == lines
 
 
 def test_a_queue_file_that_can_t_be_opened_is_written_at_the_next_look(fw, player):
@@ -337,6 +355,48 @@ def test_upnext_is_empty_in_the_queue_s_own_order_and_lists_any_other(fw, mcl, r
     assert player.state()['upnext'] == ''  # advanced play still, and the queue's own order again: 1, 2, 3
     assert player.ask(b'a3\nplaynext 3\nplaynext 1\n') == b'a3 ok\n'
     assert player.state()['upnext'] == '1,3,2'  # its first in its own place, the rest not
+
+
+def test_play_next_under_stock_shuffle_turns_advanced_play_on_as_view_queue_does(fw, player):
+    """playnext turns advanced play on first if it isn't, as View Queue's (playback_listable) does: under stock
+    Shuffle, advanced Shuffle Songs (shuffle 1, repeat 5), the row first in Up Next."""
+    player.mcl.mode = 2  # stock Shuffle
+    assert player.ask(b'x\nplaynext 2\n') == b'x ok\n'
+    s = player.state()
+    assert (s['shuffle'], s['repeat']) == ('1', '5') and s['upnext'].split(',')[0] == '2'  # after it, the shuffle's draw
+
+
+def test_play_next_with_advanced_play_off_keeps_its_group_by_as_next_group_does(fw, player):
+    """Advanced play off with its Group by kept (a stock mode choice keeps it): playnext turns it on as Next Group's
+    playback_set(2, playback_option(2)) does, so Group by stays and no shuffle comes with it."""
+    assert fw.fn('playback_set', C.c_int, C.c_int, C.c_int)(2, 1) == 1
+    fw.fn('playback_clear', None)()  # a stock mode choice: advanced play off, Group by kept
+    assert player.state()['group'] == '1'
+    assert player.ask(b'x\nplaynext 2\n') == b'x ok\n'
+    s = player.state()
+    assert (s['group'], s['shuffle'], s['upnext']) == ('1', '0', '2,1')
+
+
+def test_play_next_of_the_first_row_from_the_queue_s_last_song(fw, mcl, records):
+    """playback_move answers the row it moved, 0 for the first, once advanced play is on: a move, not a failure. From
+    the last song that row is next, which Up Next lists, the queue's own order having ended."""
+    p = Player(fw, mcl, records, pos=2)
+    assert p.ask(b'x\nplaynext 0\n') == b'x ok\n' and p.state()['upnext'] == '0'
+
+
+def test_play_next_with_the_position_past_the_queue_s_end_is_refused(fw, player):
+    """A position past the queue's end: the move can't be made even with advanced play turned on, so the reply is the
+    catch-all."""
+    player.mcl.pos = 9
+    assert player.ask(b'x\nplaynext 1\n') == b'x error 1: Not a local queue\n' and player.state()['upnext'] == ''
+
+
+def test_up_next_shows_the_first_50(fw, player):
+    """upnext is playback_upcoming's first UPNEXT (50)."""
+    rows = player.deques[player.queue]
+    rows[:] = [rows[0]] * 52
+    assert player.ask(b'x\nplaynext 51\n') == b'x ok\n'
+    assert player.state()['upnext'] == ','.join(map(str, [51, *range(1, 50)]))
 
 
 def test_a_request_is_answered_and_the_state_follows_at_once(fw, player):
@@ -406,6 +466,17 @@ def test_require_output_holds_back_only_the_q2_s_own_player(fw, player, cmd):
     fw.var('spotify__sp', Sp).playing = 0  # paused, so play reaches the Require Output gate
     assert player.ask(b'x\n' + cmd + b'\n') == b'x ok\n'
     assert not fw.calls('player_play_pause') and not fw.calls('player_next_music')
+
+
+@pytest.mark.parametrize('cmd, stock', [(b'play', 'player_play_pause'), (b'next', 'player_next_music')])
+def test_require_output_is_not_asked_while_a_card_game_has_the_sound(fw, player, cmd, stock):
+    """Only a start of the Q2's own player with no game holding the sound asks check_forbid_play_no_headset: with a
+    card game's sound the press is the game's, with no prompt over it."""
+    player.now['status'], player.now['forbid'] = PAUSED, 1
+    gm = fw.var('addon__gm', Game)
+    gm.pid, gm.audio = 4321, 1
+    assert player.ask(b'x\n' + cmd + b'\n') == b'x ok\n'
+    assert not fw.calls(stock) and not fw.calls('check_forbid_play_no_headset')
 
 
 @pytest.mark.parametrize('cmd, pressed, other', [(b'next', 'player_next_music', 'player_prev_music'),
@@ -508,13 +579,23 @@ def test_a_folder_s_queue_is_a_local_one(fw, mcl, records):
 
 def test_heart_in_and_out_of_my_favourites(fw, player):
     assert player.state()['heart'] == '0'
+    fw.var('fw_ctx_p_vector_select_record', C.c_uint).value = 0x12345678
     assert player.ask(b'x\nheart 1\n') == b'x ok\n'
-    (cls, into, songs, *_), = [a for _, a in fw.calls('batch_add_file')]
+    (cls, into, songs, select, last), = [a[:5] for _, a in fw.calls('batch_add_file')]
     assert (cls, into) == (0xf001, 0xf00a) and not fw.calls('deleteMusicFromFav')
+    assert select & 0xffffffff == 0x12345678 and last == 0  # stock's own selection, and the fifth argument 0
     player.now['fav'] = 1
     assert player.state()['heart'] == '1'  # asked again after the command
     assert player.ask(b'y\nheart 1\nheart 0\n') == b'y ok\n'
     assert len(fw.calls('batch_add_file')) == 1 and len(fw.calls('deleteMusicFromFav')) == 1
+
+
+def test_a_heart_given_or_taken_marks_the_ratings_copy_due(fw, player):
+    """As the queue menu's Favourites rows do: the card's copy of the ratings follows My Favourites."""
+    due = fw.var('ratings__rc_due', C.c_int)
+    assert due.value == 0 and player.ask(b'x\nheart 1\n') == b'x ok\n' and due.value == 1
+    player.now['fav'], due.value = 1, 0
+    assert player.ask(b'y\nheart 0\n') == b'y ok\n' and len(fw.calls('deleteMusicFromFav')) == 1 and due.value == 1
 
 
 def test_a_heart_on_a_queue_that_isn_t_local_is_refused(fw, player):
@@ -538,6 +619,29 @@ def test_a_heart_given_leaves_no_list_behind(player):
     """heart_set's one-row list for batch-select's Add is destroyed: no row copy stays held."""
     live = player.deques.live()
     assert player.ask(b'x\nheart 1\n') == b'x ok\n' and player.deques.live() == live
+
+
+@pytest.mark.parametrize('on', [1, 0])
+def test_a_heart_given_or_taken_is_told_to_the_song_s_card_app(fw, mcl, records, on):
+    """fav_told, as the hold menu's Favourites rows: a song in a card app's favdir is told to that app's fav.log."""
+    p = Player(fw, mcl, records)
+    path = b'/mnt/mmc/Jellyfin/1.flac'
+    p.deques[p.queue][0] = records.song(path, title=b'One', genre=b'')
+    favdir_card(fw, p.tmp.files)
+    p.now['fav'] = 1 - on
+    assert p.ask(b'x\nheart %d\n' % on) == b'x ok\n'
+    assert p.tmp.files.get('/mnt/mmc/.jf/fav.log') == b'\npath\t%d\t%s\n' % (on, path)
+
+
+def test_a_cue_track_s_heart_is_its_own(fw, mcl, records):
+    """Two tracks of one CUE file share its path: the heart is asked again when only the position moves (the fake
+    answers per track)."""
+    p = Player(fw, mcl, records)
+    p.deques[p.queue][:2] = [records.song(b'/mnt/mmc/A/x.flac', title=b'T', cue=c, genre=b'') for c in ((0, 95), (95, 200))]
+    fw.mock('checkFavExist', lambda r, *_: int(C.c_int.from_address(r + O['REC_CUE_START']).value == 95))
+    assert p.state()['heart'] == '0'
+    p.mcl.pos = 1
+    assert p.state()['heart'] == '1'
 
 
 def test_jump_plays_a_queue_row(fw, player):
@@ -628,6 +732,22 @@ def test_load_plays_the_list_from_its_index(fw, player):
     assert player.ask(b'y\nload 4\n') == b'y error 1: No such song in the queue\n'
 
 
+def test_the_longest_path_the_queue_file_tells_loads_back(fw, player):
+    """What /tmp/q2-player.queue names, an app can list back: the longest path it tells whole, FIELD_MAX's 1,023
+    bytes, is a list line load takes."""
+    folder = b'/mnt/mmc/Music/' + 'あ'.encode() * 111 + b'/' + 'い'.encode() * 111
+    long = folder + b'/01' + 'う'.encode() * 111 + b'.flac'
+    player.songs[long] = player.records.song(long, title=b'Long', genre=b'')
+    player.deques.free(player.queue)
+    player.deques.push(player.queue, player.songs[long])
+    player.poll()
+    told = player.tmp.files[QUEUE].split(b'\n')[1].split(b'\t')[0]
+    assert told == long  # whole
+    player.tmp.files[LIST] = told + b'\n'
+    assert player.ask(b'x\nload 0\n') == b'x ok\n'
+    assert player.started == [([long], 0, 0xf001, 2)]
+
+
 def test_a_list_line_with_no_song_from_it_on_is_no_song(fw, player):
     player.tmp.files[LIST] = A + b'\n/mnt/mmc/missing.flac\n'
     assert player.ask(b'x\nload 1\n') == b'x error 1: No such song in the queue\n' and not player.started
@@ -679,6 +799,31 @@ def test_every_list_made_for_a_request_is_destroyed(fw, player, cmd, songs):
     lists = len(player.deques.lists)
     player.ask(b'x\n' + cmd + b'\n')
     assert len(player.deques.lists) == lists
+
+
+class TestNoRoom:
+    """A list with no room for its text, and what a list's read leaves held: the firmware's calloc, realloc, strdup and
+    free through faults.py's shim, failing the call the firmware makes today. list_songs reads the list into a buffer
+    it frees; without one it has no lines."""
+    @pytest.fixture(scope='class')
+    @classmethod
+    def library(cls, library, tmp_path_factory):
+        return faults.wrapped(library, tmp_path_factory.mktemp('faults'))
+
+    def test_a_list_with_no_room_for_its_text_is_answered_as_an_empty_one(self, fw, player):
+        player.tmp.files[LIST] = b''
+        empty = player.ask(b'w\nload 0\n')  # what a list with nothing in it answers
+        player.tmp.files[LIST] = A + b'\n'
+        failed = faults.failed(fw)
+        faults.arm(fw, calloc_from=1 << 19)  # the list's own buffer (LIST_MAX, 1 MiB) and no other a request asks for
+        assert player.ask(b'x\nload 0\n') == b'x' + empty[1:] and not player.started and faults.failed(fw) == failed + 1
+        faults.arm(fw)
+        assert player.ask(b'y\nload 0\n') == b'y ok\n' and player.started
+
+    def test_a_list_s_read_leaves_nothing_held(self, fw, player):
+        player.tmp.files[LIST] = A + b'\n' + B + b'\n'
+        held = faults.held(fw)
+        assert player.ask(b'x\nload 0\n') == b'x ok\n' and faults.held(fw) == held
 
 
 def test_load_asks_for_an_output_first_and_starts_nothing(fw, player):
@@ -769,6 +914,15 @@ def test_a_seq_takes_the_first_and_last_of_the_digits_and_of_both_cases(fw, play
     assert player.ask(b'09AZaz\nplay\n') == b'09AZaz ok\n' and len(fw.calls('player_play_pause')) == 1
 
 
+def test_a_request_whose_bytes_hash_to_0_is_new_all_the_same(fw, player):
+    """A slot that has read nothing holds 0 and a request read is hashed odd (pr.seen), so one whose bytes hash to 0
+    (FNV-1a) is read and answered as any other."""
+    player.now['status'] = PAUSED
+    raw = b'2bl3sw\nplay\n'
+    assert fnv1a(raw) == 0
+    assert player.ask(raw) == b'2bl3sw ok\n' and len(fw.calls('player_play_pause')) == 1
+
+
 def test_a_command_s_line_may_end_as_windows_ends_it_and_the_last_needs_no_end(fw, player):
     player.now['status'] = PAUSED
     assert player.ask(b'abcd\nplay\r\nnext\r\nprev') == b'abcd ok\n'
@@ -788,8 +942,45 @@ def test_seqs_of_23_bytes_that_differ_in_the_last_are_two_requests(player):
     assert player.ask(b + b'\nplay\n') == b + b' ok\n'
 
 
+def test_a_change_past_a_request_s_first_24_bytes_is_not_a_new_request(fw, player):
+    """The first SEQ (24) bytes alone are hashed: written again under the same 23-byte seq with another command straight
+    after it, a request is not read, though its answer has gone."""
+    player.now['status'] = PAUSED
+    seq = b'a' * 23
+    assert player.ask(seq + b'\nplay\n') == seq + b' ok\n'
+    del player.tmp.files[DONE]
+    assert player.ask(seq + b'\nnext\n') is None and not fw.calls('player_next_music')
+
+
+def test_a_23_byte_seq_answered_is_not_run_again_after_another_request(fw, player):
+    """A request is new by its first SEQ (24) bytes, hashed per slot: one that is no seq moves the slot on (read, never
+    answered), and the 23-byte seq .done answers is done when it comes back."""
+    player.now['status'] = PAUSED
+    seq = b'a' * 23
+    assert player.ask(seq + b'\nplay\n') == seq + b' ok\n'
+    assert player.ask(b'-\nplay\n') == seq + b' ok\n'
+    assert player.ask(seq + b'\nplay\n') == seq + b' ok\n' and len(fw.calls('player_play_pause')) == 1
+
+
+def test_a_first_line_of_24_bytes_is_no_seq_and_the_23_byte_seq_after_it_is_new(fw, player):
+    player.now['status'] = PAUSED
+    seq = b'a' * 23
+    assert player.ask(seq + b'b\nplay\n') is None
+    assert player.ask(seq + b'\nplay\n') == seq + b' ok\n' and len(fw.calls('player_play_pause')) == 1
+
+
+def test_a_request_whose_file_went_is_not_new_when_written_back(fw, player):
+    """A look that finds no request file leaves the slot as it was: the same request written back is not run again."""
+    player.now['status'] = PAUSED
+    assert player.ask(b'a1\nplay\n') == b'a1 ok\n'
+    del player.tmp.files[REQ], player.tmp.files[DONE]
+    player.now['ms'] += 30
+    fw.fn('addon_player_ask', None, C.c_int, C.c_char_p)(0, b'foo')  # a look with no file
+    assert player.ask(b'a1\nplay\n') is None and len(fw.calls('player_play_pause')) == 1
+
+
 @pytest.mark.parametrize('raw', [b'\nplay\n', b'a b\nplay\n', b'a-1\nplay\n', b'a' * 24 + b'\nplay\n', b'play',
-                                 *(b'a' + beside + b'\nplay\n' for beside in (b'/', b':', b'@', b'[', b'`', b'{'))])
+                                 *(lead + beside + b'\nplay\n' for lead in (b'', b'a') for beside in (b'/', b':', b'@', b'[', b'`', b'{'))])
 def test_a_first_line_that_isn_t_a_seq_is_never_answered(fw, player, raw):
     player.now['status'] = PAUSED
     assert player.ask(raw) is None and not fw.calls('player_play_pause')
@@ -899,7 +1090,7 @@ def test_the_wheel_ticks_as_the_ring_does_and_leaves_the_queue_room(fw, player):
 def test_the_wheel_passes_buttons_lock_while_dark(fw, player):
     loop = Loop(fw)
     assert player.ask(b'x\nwheel 50\n') == b'x ok\n' and len(loop.keys) == 100
-    remote = fw.fn('navigation__remote_key', C.c_int, C.c_void_p)
+    remote = fw.fn('input_gates__remote_key', C.c_int, C.c_void_p)
     event = (C.c_uint * 16)()
     event[O['EVENT_KEY'] // 4], event[O['EVENT_TIME'] // 4] = O['KEY_NEXT'], player.now['ms']
     assert sum(remote(event) for _ in range(101)) == 100  # each post's stamp kept, spent once
@@ -911,6 +1102,13 @@ def test_a_touch_is_queued_as_the_panel_s_finger(fw, player):
     first, move, lift = O['EVT_POINTER_DOWN'] - 1, O['EVT_POINTER_MOVE_BEFORE'] - 1, O['EVT_POINTER_UP_BEFORE'] - 1
     assert loop.touches() == [(first, 299, 10, 1), (move, 319, 374, 1), (lift, 0, 0, 0)]  # x 319 less the view's y
     assert {C.c_uint.from_buffer_copy(r, O['EVENT_TIME']).value for r in loop.queued} == {player.now['ms']}  # stamped now
+
+
+def test_a_touch_s_coordinates_may_be_padded_with_zeros(fw, player):
+    """A zero-padded x (the copy takes 7 characters) and y are the touch at 10, 20."""
+    loop = Loop(fw)
+    assert player.ask(b'x\ntouch d 0000010 0000020\n') == b'x ok\n'
+    assert loop.touches() == [(O['EVT_POINTER_DOWN'] - 1, 299, 10, 1)]
 
 
 @pytest.mark.parametrize('lit', [0, 1])

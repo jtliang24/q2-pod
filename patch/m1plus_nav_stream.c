@@ -119,7 +119,7 @@ static int svc_toggle(int i) {
         return 0;
     }
     toolsWriteConfig("/mnt/data/config.ini", "Q2POD", "STREAMHIDE", hide);
-    list_toggle(st.sc_check[i], svc(i, 1), !hidden);
+    list_toggle(sg.sc_check[i], svc(i, 1), !hidden);
     void *view = st.stream_page ? widget_lookup(st.stream_page, "scroll_view", 1) : 0;
     for (unsigned c = 0, rows = view ? widget_count_children(view) : 0; c < rows; ++c)
         if (widget_get_prop_int(widget_get_child(view, c), SVC_PROP, 0) == i + 1)
@@ -179,8 +179,8 @@ int stream_config(void *ctx, event_t *event) {
     char hide[SVC_HIDE];
     svc_hidden(hide);
     for (int i = 0; i < n; ++i) {
-        st.sc_check[i] = widget_get_child(page_row_detail(view, 5 + x + i, "", 0, sc_click), 0);
-        list_toggle(st.sc_check[i], svc(i, 1), !svc_find(hide, i));
+        sg.sc_check[i] = widget_get_child(page_row_detail(view, 5 + x + i, "", 0, sc_click), 0);
+        list_toggle(sg.sc_check[i], svc(i, 1), !svc_find(hide, i));
     }
     return 0;
 }
