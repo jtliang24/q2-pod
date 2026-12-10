@@ -761,6 +761,7 @@ def test_install_refuses_a_non_tar(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('wait', [True, False])
 def test_flash(runner, monkeypatch, wait):
+    monkeypatch.setattr(q, 'devices', lambda: [{'name': 'hyn_sliderbar'}])
     steps: list[tuple[str, object]] = []
     monkeypatch.setattr(q, 'install', lambda tar: steps.append(('install', tar)))
     monkeypatch.setattr(q, 'reboot', lambda w: steps.append(('reboot', w)))
@@ -770,11 +771,23 @@ def test_flash(runner, monkeypatch, wait):
 
 
 def test_flash_refused_does_not_reboot(runner, monkeypatch):
+    monkeypatch.setattr(q, 'devices', lambda: [{'name': 'hyn_sliderbar'}])
     monkeypatch.setattr(q, 'install', lambda tar: None)
     monkeypatch.setattr(q, 'reboot', lambda w: pytest.fail('rebooted'))
     runner((b'charge the battery first\n', 1))
     with pytest.raises(ValueError, match=r'^not flashed: charge the battery first$'):
         q.flash('u.tar', True)
+
+
+@pytest.mark.parametrize('names', [(), ('other',), (q.M1_KNOB,), ('hyn_sliderbar', q.M1_KNOB)])
+def test_flash_requires_q2(runner, monkeypatch, names):
+    monkeypatch.setattr(q, 'devices', lambda: [{'name': name} for name in names])
+    monkeypatch.setattr(q, 'install', lambda tar: pytest.fail('uploaded the update'))
+    monkeypatch.setattr(q, 'reboot', lambda wait: pytest.fail('rebooted'))
+    calls = runner()
+    with pytest.raises(ValueError, match=r'^flash requires a Shanling Q2$'):
+        q.flash('u.tar', True)
+    assert calls == []
 
 
 @pytest.fixture

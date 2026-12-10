@@ -442,6 +442,9 @@ rm firmware_v20.info && sync && flash_erase /dev/mtd6 0 1 &&
 
 
 def flash(tar, wait):
+    names = {device["name"] for device in devices()}
+    if "hyn_sliderbar" not in names or M1_KNOB in names:
+        raise ValueError("flash requires a Shanling Q2")
     install(tar)
     out, rc = run(FLASH_SCRIPT, 180)
     if rc:
