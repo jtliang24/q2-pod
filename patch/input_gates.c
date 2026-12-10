@@ -39,7 +39,7 @@ void stale_heal(void) {
     widget_t *wm = window_manager(), *top = window_manager_get_top_window(wm);
     unsigned now = (unsigned)time_now_ms(), age = now - st.touch_at, abort_event[12], up[12];
     if (age < STALE_TOUCH_MS || !window_manager_get_pointer_pressed(wm)) return;
-    if (Q2POD_DEV) stale_note(age);
+    if (Q2POD_DEV && !M1PLUS) stale_note(age); /* the log is the Q2's wheel log */
     st.touch_at = now;
     if (top)
         widget_dispatch_event_to_target_recursive(
@@ -52,7 +52,6 @@ void stale_heal(void) {
  * their long press after KEY_HOLD_MS, every other key stock's 1000 ms (500 for key 232, unused on
  * the Q2). ringnav_hold_timer replaces the key-down's timer_add, ringnav_hold_info the timer's
  * threshold lookup. */
-#define KEY_HOLD_MS 700
 static const int hold_info[][2] = { { KEY_PLAY, KEY_HOLD_MS }, { KEY_RETURN, KEY_HOLD_MS } };
 const int *ringnav_hold_info(void *ids, int key) {
     for (unsigned i = 0; i < sizeof hold_info / sizeof *hold_info; i++)
@@ -280,12 +279,17 @@ void vol_step(unsigned key) {
     device_set_volume(value, 1);
     write_int_config(value, "PLAYSET", "VOLUME");
 }
+#include "m1plus_nav_touch.c"
+
 int ringnav_input(widget_t *wm, event_t *e) {
-    if (e && tick_gate(e)) return 0;
-    if (e && (chord_gate(e) || wake_gate(e))) return 0;
+    if (!M1PLUS && e && tick_gate(e)) return 0; /* the touch wheel's: the M1's knob ticks have no ring frame */
+    /* the rim's chords are the touch wheel's: the M1's knob press and its side keys are apart, and it has no Return
+     * (ipod-ui 4.8) */
+    if (e && ((!M1PLUS && chord_gate(e)) || wake_gate(e))) return 0;
     st.last_input = time_now_ms();
     unsigned type = e ? (unsigned)I(e, EVENT_TYPE) : 0;
     unsigned key = e ? (unsigned)I(e, EVENT_KEY) : 0;
+#include "m1plus_nav_input.inc"
     if (addon_game_input(e)) return 0;
     if (type >= EVT_POINTER_FIRST && type <= EVT_POINTER_ABORT) { /* a finger (stale_heal) */
         st.touch_at = st.last_input;

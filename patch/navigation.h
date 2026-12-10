@@ -297,6 +297,9 @@ typedef struct {
     int cols; /* a table row's entries: ALBUM_GRID in the album grid, else 1 */
     unsigned scope;
 } menu_t;
+#if M1PLUS
+int lp_entry(menu_t *m);
+#endif
 
 extern scratch_t st;
 extern menu_t g_menu; /* the one row list load() fills */
@@ -508,6 +511,7 @@ extern int tone_dark;
 /* input_gates.c */
 void stale_heal(void);
 int rim_centre(unsigned key);
+#define KEY_HOLD_MS 700
 void vol_step(unsigned key);
 
 /* np_lyrics.c */

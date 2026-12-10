@@ -21,7 +21,7 @@ static void theme_mark(void *row, int selected) {
 
 /* list_item_style paints an opaque four-pixel bottom border after the selection. Mapped iPod
  * rows keep the full pitch, and their pill must stay visible through its last scanline. */
-static void settings_row_border(void *row) {
+void settings_row_border(void *row) {
     static const char *const widths[] = {
         "style:normal:border_width", "style:disable:border_width", "style:focused:border_width",
         "style:over:border_width", "style:pressed:border_width"

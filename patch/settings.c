@@ -18,11 +18,13 @@ static struct {
  **************************************************************************************************/
 
 /* A s_listitem_black list_item in view with a 335x70 s_btn_listitem button; returns the button. */
+#include "m1plus_nav_rows.c"
+#if !M1PLUS
 static widget_t *list_button(widget_t *view) {
     widget_t *item = list_item_create(view, 0, 0, 0, 0);
-    widget_use_style(item, "s_listitem_black");
+    widget_use_style(item, STYLE_LISTITEM_BLACK);
     widget_t *button = button_create(item, 20, 0, 335, 70);
-    widget_use_style(button, "s_btn_listitem");
+    widget_use_style(button, STYLE_BTN_LISTITEM);
     return button;
 }
 
@@ -46,11 +48,12 @@ widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, e
         image_set_draw_type(image, IMAGE_DRAW_CENTER);
     }
     widget_t *label = hscroll_label_create(button, icon ? 72 : 10, 0, w, h);
-    widget_use_style(label, "s_scrlabel_white24l");
+    widget_use_style(label, STYLE_SCRLABEL_WHITE24L);
     set_hscroll_label_attribute(label);
     if (into) image_base_set_image(image_create(button, 282, 0, 50, h), "list_into");
     return label;
 }
+#endif
 
 widget_t *list_row(widget_t *view, const char *icon, int (*click)(void *, event_t *), void *ctx) {
     return list_row_core(view, icon, click, ctx, 260, 0);
@@ -65,6 +68,7 @@ static widget_t *list_row_into(widget_t *view, const char *icon, int (*click)(vo
 static void value_row(widget_t *label, const char *title, const char *value, int w);
 /* Classic's On or Off at 27 px, laid out 42 wide: a switch's title takes the rest */
 #define TOGGLE_VALUE_W 48
+#if !M1PLUS /* M1 Plus: V2.1's switch (m1plus_nav_rows.c) */
 /* Use the same trailing switch images and hit target as Shanling's settings rows: at screen x 302
  * whether the label sits in a settings button (x 20) or a full-width page row (page_row_detail,
  * peq_ui.c's). */
@@ -85,6 +89,7 @@ void list_toggle(widget_t *label, const char *title, int on) {
     widget_set_text_utf8(label, title);
     image_base_set_image(image, on ? "switch_on" : "switch_off");
 }
+#endif
 
 /* Classic's settings rows (set_text): the title left and the value right-aligned in the
  * trailing column, w wide to screen x 356, the title's box ending where it starts. set_row moves
@@ -281,10 +286,12 @@ static int cf_art_log __attribute__((section(".scratch")));
 /* Display's Hide Duplicate Albums and Hide Duplicate Songs (CFDUPALBUMS, CFDUPSONGS):
  * coverflow_albums.c music_albums and coverflow_cover_tracks. */
 static int cf_dups[2] __attribute__((section(".scratch")));
+#if !M1PLUS
 /* Library & Folders' Split Artists and Split Genres (SPLITARTISTS, SPLITGENRES): tag_split.c. */
 static int split_on[2] __attribute__((section(".scratch")));
 /* Library & Folders' Disc Headings (DISCHEADINGS), on unless the key is 0: discs.c disc_head. */
 static int disc_heads __attribute__((section(".scratch")));
+#endif
 /* The Lock Screen's Layout, Background, Slider, Return Unlocks and Wheel Unlocks
  * (LOCKLAYOUT, LOCKGROUND, LOCKSLIDER, LOCKRETURN, LOCKWHEEL): lockscreen.c and lock_glance.c read
  * them as each lock window opens, Return Unlocks at each Return and Wheel Unlocks at each tick. */
@@ -333,12 +340,24 @@ static const struct {
              { &lock_rows[2], "LOCKSLIDER" },
              { &lock_rows[3], "LOCKRETURN" },
              { &lock_rows[4], "LOCKWHEEL" },
+#if M1PLUS
+             { 0, 0 }, /* Show Sample Rate awaits its V2.1 bar port. */
+             { 0, 0 }, /* Crossfeed */
+             { 0, 0 }, /* Split Artists */
+             { 0, 0 }, /* Split Genres */
+             { 0, 0 }, /* Album Skip */
+             { 0, 0 }, /* Disc Headings */
+             { &st.knob_mode, "KNOB" },
+             { &st.knob_reverse, "KNOBDIR" },
+#else
              { &sr_setting, "SAMPLERATE" },
              { &st.crossfeed, "CROSSFEED" },
              { &split_on[0], "SPLITARTISTS" },
              { &split_on[1], "SPLITGENRES" },
              { &st.album_skip, "ALBUMSKIP" },
-             { &disc_heads, "DISCHEADINGS" } };
+             { &disc_heads, "DISCHEADINGS" },
+#endif
+};
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
 /* a row's choices: Artist albums and the lock screen's Background and Slider three, Standby limit
  * and Crossfeed four, every other row two */
@@ -354,7 +373,11 @@ void pod_settings(void) {
             *pods[i].value =
                 config_value("Q2POD", pods[i].key, pod_choices(i),
                              i == POD_ARTIST_CF || i == POD_REMIND_DAILY || i == POD_BT_RECEIVE ||
-                                 i == POD_LOCKRETURN || i == POD_DISC_HEADS);
+                                 i == POD_LOCKRETURN || i == POD_DISC_HEADS
+#if M1PLUS /* with no wheel, the knob defaults to Navigation */
+                                 || i == POD_KNOB
+#endif
+                );
     st.pod_read = 1;
 }
 /* A pod_rows row's value (POD_*, one with a pods entry), read once from config.ini. */
@@ -441,6 +464,10 @@ static void pod_text(int i) {
         { N_("Split Genres") },
         { N_("Album Skip") },
         { N_("Disc Headings") },
+#if M1PLUS
+        { N_("Knob: Volume"), N_("Knob: Navigation") },
+        { N_("Knob Up: List Up"), N_("Knob Up: List Down") },
+#endif
     };
     _Static_assert(sizeof names / sizeof *names == POD_COUNT, "a names entry per row");
     if (i == POD_CF_SORT) { /* the Sort card's words, as Cover Flow's page holds the row */
@@ -467,7 +494,7 @@ static void pod_text(int i) {
         widget_set_text_utf8(sg.pod_label[i], text);
     /* Stock's rows, so stock's translations */
     if (i == POD_KEYTONE) widget_set_tr_text(sg.pod_label[i], "system_keytone");
-    if (i == POD_CARMODE) widget_set_tr_text(sg.pod_label[i], "system_carmode");
+    if (i == POD_CARMODE) widget_set_tr_text(sg.pod_label[i], STR_CARMODE);
     if (i == POD_COVERMODE) widget_set_tr_text(sg.pod_label[i], "playset_covermode");
     if (i == POD_FOLDERCOVER) widget_set_tr_text(sg.pod_label[i], "playset_foldercover");
 }
@@ -515,7 +542,7 @@ static int pod_click(void *ctx, event_t *event) {
         if (i == POD_SCAN_DURATIONS && !*value) durations_cancel();
         if (i == POD_CF_POSITION) coverflow_position_reset();
         if (i == POD_HIDE_STREAM || i == POD_HIDE_FOLDER) coverflow_home_layout();
-        if (i == POD_SAMPLERATE && bar_rate_stale()) bar_repaint(0); /* the tick's read, now */
+        if (!M1PLUS && i == POD_SAMPLERATE && bar_rate_stale()) bar_repaint(0); /* the tick's read, now */
         /* Layout: the Lock Screen page's rows again (Clock is Default's); the next lock window
          * takes it */
         if (i == POD_LOCKLAYOUT) lockscreen_layout_turned(window_of(sg.pod_label[i]));
@@ -542,6 +569,8 @@ void pod_rows(widget_t *win, const char *view_name, int first, int n, const char
 /* systemset_powermanager_page_init and playset_playset_page_init: stock builds its rows, then
  * these follow in the same widgets and styles (list_row), with the value in the label. */
 static void boot_row(widget_t *view);
+#include "m1plus_nav_power.c"
+#if !M1PLUS /* the M1's is m1plus_nav_power.c's */
 int ringnav_powermanager(widget_t *win, void *ctx) {
     static const char *const icons[] = { "usb_chargeswitch", "system_powermanager",
                                          "system_carmode", "wifiset_wifi" };
@@ -560,6 +589,7 @@ int ringnav_powermanager(widget_t *win, void *ctx) {
     boot_row(view);
     return result;
 }
+#endif
 /* The Bluetooth page's list (stock's local builder, btmenu_rows), rebuilt whole on every search and
  * link change: its rows, five with Bluetooth on (one, the switch, off), then the device lists.
  * With Bluetooth on, Resume on connect, Control Device Volume and Receive Audio follow the fourth,
@@ -568,15 +598,20 @@ int ringnav_btrows(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_btrows_trampoline(win, ctx);
     if (!g_bluetoothflag) return result;
-    pod_rows(win, "scroll_view_bluetooth", POD_RESUME, 1, icons);
-    pod_rows(win, "scroll_view_bluetooth", POD_BT_LINK, 1, icons);
-    pod_rows(win, "scroll_view_bluetooth", POD_BT_RECEIVE, 1, icons);
-    widget_t *view = win ? widget_lookup(win, "scroll_view_bluetooth", 1) : (void *)0;
+#if M1PLUS /* V2.1's (0x4a3734) takes any widget of the page, as its clicks pass their rows */
+    win = win ? widget_get_window(win) : (void *)0;
+#endif
+    pod_rows(win, VIEW_BLUETOOTH, POD_RESUME, 1, icons);
+    pod_rows(win, VIEW_BLUETOOTH, POD_BT_LINK, 1, icons);
+    /* M1 Plus: no Receive Audio, whose BT_SERVICE sites are unported (V2.1's getBtService) */
+    if (!M1PLUS) pod_rows(win, VIEW_BLUETOOTH, POD_BT_RECEIVE, 1, icons);
+    const unsigned ours = M1PLUS ? 2 : 3;
+    widget_t *view = win ? widget_lookup(win, VIEW_BLUETOOTH, 1) : (void *)0;
     unsigned n = view ? widget_count_children(view) : 0;
-    if (n < 3) return result;
-    for (unsigned k = 0; k < 3; ++k) {
-        widget_t *row = widget_get_child(view, n - 3 + k);
-        widget_resize(row, I(row, W_W), 78);
+    if (n < ours) return result;
+    for (unsigned k = 0; k < ours; ++k) {
+        widget_t *row = widget_get_child(view, n - ours + k);
+        widget_resize(row, I(row, W_W), BT_ROW_H);
         widget_restack(row, 4 + k);
     }
     return result;
@@ -586,7 +621,8 @@ int ringnav_btrows(widget_t *win, void *ctx) {
  * is left as built. */
 static void reorder(widget_t *view, const unsigned char *order, unsigned n) {
     widget_t *rows[32];
-    if (!view || n > sizeof rows / sizeof *rows || widget_count_children(view) != n) return;
+    /* The orders are V1.32's row ids: V2.1's lists keep their own order. */
+    if (M1PLUS || !view || n > sizeof rows / sizeof *rows || widget_count_children(view) != n) return;
     for (unsigned i = 0; i < n; i++) rows[i] = widget_get_child(view, i);
     for (unsigned i = 0; i < n; i++) widget_restack(rows[order[i]], i);
 }
@@ -608,10 +644,15 @@ static const unsigned char playset_order[] = {
 };
 /* Library & Folders: stock's Folder skip (0), then ours as built. */
 static const unsigned char library_order[] = {
+#if M1PLUS
+    2 /* Artists */,     6 /* Album View */,  3 /* Artist album order */, 1 /* Year order */,
+    4 /* Folder Root */, 0 /* Folder skip */, 5 /* Folder art */,
+#else
     2 /* Artists */,        3 /* Split Artists */,      4 /* Split Genres */,
     8 /* Album View */,     5 /* Artist album order */, 1 /* Year order */,
     10 /* Disc Headings */, 6 /* Folder Root */,        0 /* Folder skip */,
     9 /* Album Skip */,     7 /* Folder art */,
+#endif
 };
 /* Connections, personalisation and daily controls, then device maintenance; About stays last.
  * Stock's Wheel Function, In-Vehicle, General and System stay hidden, its page left whole: the
@@ -705,6 +746,7 @@ static int library_open(void *ctx, event_t *event) {
     playset_sub = 0;
     return 0;
 }
+#if !M1PLUS /* the M1's is m1plus_nav_audioset.c's */
 int ringnav_audioset(widget_t *win, void *ctx) {
     static const char *const icons[] = { "playset_covermode", "playset_folderjump" },
                              *const cover_icons[] = { "playset_covermode", "playset_foldercover" },
@@ -752,6 +794,9 @@ int ringnav_audioset(widget_t *win, void *ctx) {
     reorder(view, playset_order, sizeof playset_order);
     return result;
 }
+
+#endif
+#include "m1plus_nav_audioset.c"
 
 void setting_text(int i) {
     static const char *const home[] = { N_("Home: Split"), N_("Home: Full"), N_("Home: Carousel") },
@@ -954,19 +999,22 @@ static int theme_pick(void *ctx, event_t *event) {
     }
     theme_select(t);
     widget_t *win = window_manager_get_top_window(window_manager());
-    widget_t *view = win ? widget_lookup(win, "scroll_view_display", 1) : (void *)0;
+    widget_t *view = win ? widget_lookup(win, VIEW_DISPLAY, 1) : (void *)0;
     for (unsigned i = 0;
          view && view == theme_view && i < THEME_N && i < widget_count_children(view); ++i)
+#if M1PLUS
+        theme_mark(widget_get_child(view, i), theme_rows[i] == t);
+#else
         image_base_set_image(widget_get_child(widget_get_child(widget_get_child(view, i), 0), 0),
                              theme_rows[i] == t ? "select" : "unselect");
+#endif
     return 0;
 }
 
 static void setting_row(widget_t *view, int i) {
     static const char *const icons[] = {
-        "system_display",    "playset_covermode", "system_powermanager", "system_display",
-        "playset_covermode", "system_display",    "system_display",      "system_display",
-        "playset_covermode", "system_keytone",    "playset_covermode",   "system_display"
+        ICON_DISPLAY,   ICON_COVERMODE, ICON_POWER,   ICON_DISPLAY, ICON_COVERMODE, ICON_DISPLAY,
+        ICON_DISPLAY,   ICON_DISPLAY,   ICON_COVERMODE, ICON_KEYTONE, ICON_COVERMODE, ICON_DISPLAY
     };
     const char *icon = i < SETTING_OWN ? icons[i] : "system_display";
     st.setting_label[i] = list_row(view, icon, i == SETTING_THEME ? display_open : setting_click,
@@ -974,6 +1022,8 @@ static void setting_row(widget_t *view, int i) {
     setting_text(i);
 }
 
+#include "m1plus_nav_display.c"
+#if !M1PLUS /* the M1's is m1plus_nav_display.c's */
 /* systemset_display_page_init: stock builds its four rows (0x4c6b94: a s_listitem_black list_item
  * holding a 335x70 s_btn_listitem button with a 52px icon, a 24px label at x 72 and list_into).
  * Its fourth, Show Navigation Bar, goes: the themes own the bar and each list's box, so stock's
@@ -998,7 +1048,7 @@ int ringnav_display(widget_t *win, void *ctx) {
                              *const home_icons[] = { "system_display", "system_display" };
     static const unsigned char main_order[] = { 0, 1, 3, 4, 2, 5, 6 };
     int sub = display_sub, result = stock_display_trampoline(win, ctx);
-    widget_t *view = win ? widget_lookup(win, "scroll_view_display", 1) : (void *)0;
+    widget_t *view = win ? widget_lookup(win, VIEW_DISPLAY, 1) : (void *)0;
     if (!view) return result;
     if (!sub) {
         widget_destroy(widget_get_child(view, 3)); /* Show Navigation Bar */
@@ -1031,15 +1081,15 @@ int ringnav_display(widget_t *win, void *ctx) {
         return result;
     }
     if (sub == DISPLAY_COVERFLOW) {
-        pod_rows(win, "scroll_view_display", POD_ARTIST_CF, 1, cf_icons);
-        pod_rows(win, "scroll_view_display", POD_PL_CF, 1, cf_icons);
-        pod_rows(win, "scroll_view_display", POD_CF_SORT, 2, cf_icons + 1);
-        pod_rows(win, "scroll_view_display", POD_BIG_LIB, 1, cf_icons + 3);
-        pod_rows(win, "scroll_view_display", POD_SCAN_DURATIONS, 1, cf_icons + 3);
-        pod_rows(win, "scroll_view_display", POD_CF_POSITION, 1, cf_icons + 3);
-        pod_rows(win, "scroll_view_display", POD_CF_DUP_ALBUMS, 1, cf_icons + 3);
-        pod_rows(win, "scroll_view_display", POD_CF_DUP_SONGS, 1, cf_icons + 3);
-        pod_rows(win, "scroll_view_display", POD_CF_ART_LOG, 1, cf_icons + 3);
+        pod_rows(win, VIEW_DISPLAY, POD_ARTIST_CF, 1, cf_icons);
+        pod_rows(win, VIEW_DISPLAY, POD_PL_CF, 1, cf_icons);
+        pod_rows(win, VIEW_DISPLAY, POD_CF_SORT, 2, cf_icons + 1);
+        pod_rows(win, VIEW_DISPLAY, POD_BIG_LIB, 1, cf_icons + 3);
+        pod_rows(win, VIEW_DISPLAY, POD_SCAN_DURATIONS, 1, cf_icons + 3);
+        pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons + 3);
+        pod_rows(win, VIEW_DISPLAY, POD_CF_DUP_ALBUMS, 1, cf_icons + 3);
+        pod_rows(win, VIEW_DISPLAY, POD_CF_DUP_SONGS, 1, cf_icons + 3);
+        pod_rows(win, VIEW_DISPLAY, POD_CF_ART_LOG, 1, cf_icons + 3);
         return result;
     }
     if (sub == DISPLAY_APPEARANCE) {
@@ -1077,6 +1127,7 @@ int ringnav_display(widget_t *win, void *ctx) {
     pod_rows(win, "scroll_view_display", POD_VOL_GUARD, 1, lock_icon);
     return result;
 }
+#endif
 
 /* Power's Boot to: Q2 Pod or a takeover card app (addon_takeovers), saved as the app's id or q2pod,
  * which S90play reads at power-on (build.py BOOT_HOOK). Its code is here with the row's. */
@@ -1126,14 +1177,16 @@ static void boot_row(widget_t *view) {
         }
         fclose(f);
     }
-    widget_t *label = list_row(view, "system_powermanager", 0, 0);
+    widget_t *label = list_row(view, BOOT_ICON, 0, 0);
     widget_t *button = P(label, W_PARENT);
     widget_on(button, EVT_CLICK, boot_click, label);
     boot_text(label);
 }
+#include "m1plus_nav_sysset.c"
+#if !M1PLUS /* the M1's is m1plus_nav_sysset.c's */
 int ringnav_systemset(widget_t *win, void *ctx) {
     int result = stock_systemset_trampoline(win, ctx);
-    widget_t *view = win ? widget_lookup(win, "scroll_view_sysset", 1) : (void *)0;
+    widget_t *view = win ? widget_lookup(win, VIEW_SYSSET, 1) : (void *)0;
     if (view) {
         /* Stock's System page's rows and Date & Time, which V1.34 took off this list */
         static const char *const moved[][2] = { { "system_time", "systemset/datetime_page" },
@@ -1154,12 +1207,16 @@ int ringnav_systemset(widget_t *win, void *ctx) {
     reorder(view, sysset_order, sizeof sysset_order);
     return result;
 }
+#endif
 
 /* Streaming's Configuration (docs/internals.md#streaming-configuration): Tidal's and Spotify's
  * cache caps, 512 MB to 8 GB, each kept in its folder's .cache-size as "<MB>M", librespot's
  * --cache-size-limit form, which the card's Spotify launcher reads when it starts librespot. Files,
  * not config.ini: tidal.c's trim reads Tidal's on its download thread, and blob_io renames it into
  * place, so a half-written one is never read. And a row that stops every stream and add-on. */
+#if M1PLUS
+#include "m1plus_nav_stream.c"
+#else
 static const char *const sc_dirs[] = { TIDAL_DIR, SPOT_DIR };
 
 /* The choice i, the cap being 512 << i MB: 2 (2 GB) when the file is missing or holds another. */
@@ -1301,6 +1358,8 @@ int stream_config(void *ctx, event_t *event) {
     return 0;
 }
 
+#endif
+
 /* systemset_about_page_init: stock's seven rows (0x4c0de4) and its thanks (about_more, a 100 px
  * list_item of wrapped text, the eighth child, dropped here: stock builds it and never reads it
  * again), each row a s_listitem_black list_item holding a 335x70 s_btn_listitem button, a 166px
@@ -1309,6 +1368,7 @@ int stream_config(void *ctx, event_t *event) {
  * updater tag (tools/build.py TAG), so it shows the stock firmware's again; a CFW. Version row in
  * the same widgets follows it. Its button has no name, so stock's row click (atoi of the name,
  * 0x4c12f8) ignores it. */
+#if !M1PLUS
 static void about_label(widget_t *button, int x, int w, const char *style, const char *text) {
     widget_t *label = hscroll_label_create(button, x, 0, w, 70);
     widget_use_style(label, style);
@@ -1317,7 +1377,10 @@ static void about_label(widget_t *button, int x, int w, const char *style, const
     widget_set_text_utf8(label, text);
     theme_font(label, x < 100 ? ROLE_TITLE : ROLE_META, FONT_ROW);
 }
+#endif
 
+#include "m1plus_nav_about.c"
+#if !M1PLUS
 /* Wi-Fi MAC (row 4): its 17 characters overrun the value label, which scrolls only with AWTK's
  * focus, never the list's selection, so a tap or Centre toasts it whole, as Serial (row 6) opens
  * its own dialog (#459). */
@@ -1330,7 +1393,7 @@ static int about_mac(void *label, event_t *event) {
 
 int ringnav_about(widget_t *win, void *ctx) {
     int result = stock_about_trampoline(win, ctx);
-    widget_t *view = win ? widget_lookup(win, "scroll_view_about", 1) : (void *)0;
+    widget_t *view = win ? widget_lookup(win, VIEW_ABOUT, 1) : (void *)0;
     if (view && widget_count_children(view) == 8) {
         widget_t *mac = widget_get_child(widget_get_child(view, 4), 0);
         if (mac) widget_on(mac, EVT_CLICK, about_mac, widget_get_child(mac, 1));
@@ -1338,9 +1401,10 @@ int ringnav_about(widget_t *win, void *ctx) {
         widget_set_text_utf8(widget_get_child(widget_get_child(widget_get_child(view, 1), 0), 1),
                              STOCK_VERSION);
         widget_t *button = list_button(view);
-        about_label(button, 10, 166, "s_scrlabel_white24l", tr("CFW. Version"));
-        about_label(button, 176, 149, "s_scrlabel_white20r", Q2POD_VERSION);
+        about_label(button, 10, 166, STYLE_SCRLABEL_WHITE24L, tr("CFW. Version"));
+        about_label(button, 176, 149, STYLE_SCRLABEL_WHITE20R, Q2POD_VERSION);
         widget_restack(P(button, W_PARENT), 2);
     }
     return result;
 }
+#endif

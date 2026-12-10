@@ -143,7 +143,7 @@ static int library_query(int content, const char *db, const char *sql, void *row
     const char *query = expanded ? expanded : sql;
     /* Split Artists and Genres: tag_split.c. Widened, the row callback's own test of the tag
      * (strcmp with the page's name at 0x507138, which its arg is) is left out, as with no arg. */
-    char *split = query ? tag_split_sql(query) : 0;
+    char *split = !M1PLUS && query ? tag_split_sql(query) : 0;
     if (split) query = split;
     int result = content == 2 ? stock_sorted_query_trampoline(db, query, row, (int)arg)
                  : content ? stock_content_query_trampoline(db, query, row, split ? 0 : arg, sort)
@@ -504,8 +504,6 @@ void coverflow_letter_hold(widget_t *w, unsigned letter) {
     coverflow_letter(w, 0, 0);
     st.cf_letter = letter, st.cf_letter_held = 1;
 }
-
-#include "m1plus_nav_slide.c"
 
 /***************************************************************************************************
  * Surfaces, row identity and load
@@ -2011,7 +2009,10 @@ static void marq_stop(void) {
     hscroll_label_stop(label);
     hscroll_label_set_only_focus(label, 1);
 }
-static widget_t *row_scroller(widget_t *w, int depth) {
+#if !M1PLUS
+static
+#endif
+widget_t *row_scroller(widget_t *w, int depth) {
     unsigned n = widget_count_children(w);
     for (unsigned i = 0; i < n; ++i) {
         widget_t *c = widget_get_child(w, i);
@@ -5043,14 +5044,8 @@ int ringnav(void *ctx, event_t *event) {
     }
 
 #if M1PLUS
-    const np_page_t *np = np_page_on(top);
-    if (!np || (st.scrub && np != SCRUB_PAGE) || window_manager_is_animating(wm) ||
-        window_manager_get_pointer_pressed(wm))
-        np_cancel();
-    else if (key != KEY_CENTER && np_lyrics(key))
-        return STOP;
-    else if (key == KEY_CENTER || (st.scrub && (np == &np_local || key == KEY_NEXT || key == KEY_PREV)))
-        return np_key(top, key);
+    int handled;
+    if (m1_np_dispatch(top, wm, key, &handled)) return handled;
 #else
     /* Outside a scrub the volume's band over Now Playing leaves the keys the page's: Centre's
      * presses as on it, the wheel the volume's, and a pending press survives the ticks */

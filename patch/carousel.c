@@ -22,6 +22,7 @@ static int home_done(void *w, event_t *event) {
 /* w's one animator, the wheel's and Coverflow's touch's, from the live offset to goal in ms with
  * easing (AWTK's easing_type_t), made on first use; 0 if it cannot be, the move committed at once.
  */
+#if !M1PLUS /* Q2-only wheel and Classic helpers */
 int carousel_glide(widget_t *w, int goal, unsigned ms, int easing) {
     widget_animator_t *a = P(w, SLIDE_ANIMATOR);
     if (a && !ms) { /* ms 0 is the immediate move, also over a glide still running */
@@ -39,7 +40,7 @@ int carousel_glide(widget_t *w, int goal, unsigned ms, int easing) {
         P(w, SLIDE_ANIMATOR) = a;
         if (!a) {
             int n = (int)widget_count_children(w),
-                stride = slide_menu_item_width(w) + I(w, SLIDE_SPACER);
+                stride = slide_stride(w);
             int id = n && stride > 0 ? (I(w, SLIDE_INDEX) - goal / stride) % n : 0;
             I(w, SLIDE_OFFSET) = 0;
             slide_menu_set_value(w, id < 0 ? id + n : id);
@@ -99,3 +100,7 @@ void home_step(widget_t *w, int dir, unsigned now, int jump) {
     ca.last_home = now;
     ca.home_dir = dir;
 }
+#endif
+
+#include "m1plus_nav_home_step.inc"
+#include "m1plus_nav_slide.c"

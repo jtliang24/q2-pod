@@ -98,10 +98,18 @@ static int bt_sync_volume(int left, int right) {
     return 1;
 }
 
+#include "m1plus_nav_btvol.c"
+#if !M1PLUS
+#define BT_VOLUME g_volume
+#define BT_VOLUME_KEY "VOLUME"
 int headset_gain(void) { return bt_audio_ready() && btvol.ready && g_volume ? 100 : g_volume; }
+#endif
 
 /* Absolute zero still needs software mute. Unsupported/failed writes retain stock gain. */
 int ringnav_btvol(int left, int right) {
+#if M1PLUS
+    if (left > 100 || right > 100) return stock_btvol_trampoline(left, right);
+#endif
     if (bt_audio_ready()) {
         btvol.ready = bt_sync_volume(left, right);
         if (btvol.ready && (left > 0 || right > 0)) {
@@ -131,13 +139,13 @@ void bt_volume_poll(void) {
         return;
     }
     if (!btvol.ready) {
-        device_set_volume(g_volume, 0); /* Reuse stock's Balance calculation on reconnect. */
+        device_set_volume(BT_VOLUME, 0); /* Reuse stock's Balance calculation on reconnect. */
         return;                         /* Initial connection preserves Q2 volume. */
     }
     int cur = btctl_transport_get_volume();
     if (cur < 0 || cur > 127) {
         btvol.ready = 0;
-        device_set_volume(g_volume, 0);
+        device_set_volume(BT_VOLUME, 0);
         return;
     }
     if (cur == btvol.last) return;
@@ -145,13 +153,19 @@ void bt_volume_poll(void) {
     int limit = g_maxvolume < 100 ? g_maxvolume : 100;
     if (v > limit) v = limit;
     btvol.last = cur;
-    g_volume = (unsigned char)v;
+    BT_VOLUME = (unsigned char)v;
+#if !M1PLUS /* V2.1's responseSetVolume (0x50eecc) keeps only volume, g_volume */
     *(volatile signed char *)0xa4cbb5u = (signed char)v; /* stock responseSetVolume's level */
+#endif
     device_set_volume(v, 1);
-    write_int_config(v, "PLAYSET", "VOLUME");
+    write_int_config(v, "PLAYSET", BT_VOLUME_KEY);
     widget_t *top = vol_top();
     if (top) {
+#if M1PLUS
+        volume_refresh(top);
+#else
         widget_t *slider = widget_lookup(top, "slider_vol", 1);
         if (slider) widget_set_prop_int(slider, "value", v);
+#endif
     }
 }

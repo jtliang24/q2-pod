@@ -89,7 +89,7 @@ static int chapter_poll(const void *unused) {
 void chapters_open(void *r) {
     if (st.ch || !chapter_file(r)) return;
     if (!mp4_fits(P(r, REC_PATH))) {
-        toast(tr("Too long to read chapters on the Q2"));
+        toast(tr(TOO_LONG_CHAPTERS));
         return;
     }
     st.ch_track = np_track();

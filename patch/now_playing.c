@@ -22,6 +22,9 @@ static struct {
  * Now Playing: scrub and Smart Awake
  **************************************************************************************************/
 
+#if M1PLUS
+#include "m1plus_np_view.c"
+#else
 /* Paused, the seek waits for Play (scrub_end) and the player's second stands still until then,
  * and the page's timer would put the bar back on it. The bar keeps the
  * target until the player reports it, the track changes or stops, or SETTLE_PLAY_MS of playing
@@ -65,6 +68,7 @@ static int scrub_expire(const void *info) {
     scrub_end();
     return 0;
 }
+#endif
 
 /* Smart Awake (#57): Now Playing lit in front, a song playing, on its lyrics, info or
  * visualizer page, or its full-screen art in front, holds the screen on as the lyrics wheel does;
@@ -88,6 +92,7 @@ int ringnav_smart_awake(void) {
     return st.keep_lit;
 }
 
+#if !M1PLUS /* m1plus_np_view.c */
 void np_cancel(void) {
     unsigned settle = st.settle_timer; /* an earlier scrub's wait; the one scrub_end arms stays */
     stop_timer(&st.np_press);
@@ -96,6 +101,7 @@ void np_cancel(void) {
     stop_timer(&st.settle_timer);
     if (st.np_win) playing_timer_start(st.np_win);
 }
+#endif
 
 /***************************************************************************************************
  * Now Playing: keys, page and art
@@ -104,10 +110,11 @@ void np_cancel(void) {
 /* A centre release replayed to stock on_wm_keyup_fun, which turns the screen off (it reads only the
  * event's key). */
 void screen_off(void) {
-    static const unsigned release[EVENT_KEY / 4 + 1] = { [EVENT_KEY / 4] = KEY_CENTER };
+    static const unsigned release[EVENT_KEY / 4 + 1] = { [EVENT_KEY / 4] = WM_KEY_SLEEP };
     if (g_backlight_status) on_wm_keyup_fun((void *)0, (void *)release);
 }
 
+#if !M1PLUS /* m1plus_np_view.c */
 /* A single centre press, DOUBLE_CLICK_MS on, never while scrubbing (with Single Press Scrub, a
  * double press). */
 static int np_single(const void *info) {
@@ -115,6 +122,7 @@ static int np_single(const void *info) {
     screen_off();
     return 0;
 }
+#endif
 
 /* The top window if it is stock's volume dialog (vol_paint), else 0. */
 widget_t *vol_top(void) {
@@ -131,6 +139,7 @@ widget_t *vol_band(widget_t *wm) {
     return n > 1 && widget_get_child(wm, n - 2) == st.np_win ? vol : (void *)0;
 }
 
+#if !M1PLUS /* m1plus_np_view.c */
 /* Scrub starts from the bar's second; the wheel moves the target until scrub_end. A volume
  * band over the page closes first, as a tap beside its bar does, so the wheel reaches the scrub
  * and the bar shows. The close runs the page's foreground handler, which sets the bar to the
@@ -196,6 +205,7 @@ int np_key(widget_t *top, unsigned key) {
     rearm(&st.scrub_timer, scrub_expire, SCRUB_MS);
     return STOP;
 }
+#endif
 
 static int np_gone(void *win, event_t *event) {
     if (win == st.np_win) {
@@ -206,6 +216,9 @@ static int np_gone(void *win, event_t *event) {
         st.scrub_moved = 0; /* the page is going: no seek */
         st.np_off = st.np_full = st.lyric_held = st.np_stale = 0;
         stop_timer(&st.np_marquee);
+#if M1PLUS
+        stop_timer(&st.np_repaint);
+#endif
         stop_timer(&st.np_remain_timer);
         stop_timer(&st.np_fit_timer);
         stop_timer(&ng.genre_timer);
@@ -234,10 +247,15 @@ static unsigned np_art(const char **file) {
     void *r = queue_now(&at, &n);
     unsigned char type = now_cover(r, file);
     unsigned written = now_cover_written(*file);
+#if M1PLUS /* none is type 4, V2.1's own random_cover%d, which stays: a key for the change, nothing to load */
+    int none = type == 4;
+#else
+    int none = 0;
     if (type == 3) *file = "play_defaultcover"; /* none: stock's placeholder */
-    return *file ? fnv(hash_bytes(FNV_SEED, &type, 1), (const unsigned char *)P(r, REC_PATH)) ^
-                       written
-                 : 0;
+#endif
+    return *file || none ? fnv(hash_bytes(FNV_SEED, &type, 1), (const unsigned char *)P(r, REC_PATH)) ^
+                               written
+                         : 0;
 }
 /* np_art's key alone: the playing track and its cover file, 0 while the player has none. At a
  * Glance's ground is sampled again when it moves (lock_glance.c). */
@@ -313,6 +331,7 @@ static unsigned np_shown(void) {
     return np_track() ^ hash_bytes(hash_bytes(FNV_SEED, g_song_name, 512), g_song_artist, 256);
 }
 void np_update_poll(void) {
+    if (M1PLUS) return; /* V2.1's update isn't pinned; the M1's page is m1plus_np_view.c */
     if (!st.np_win || !g_backlight_status || st.scrub || st.settle_timer ||
         window_manager_get_top_window(window_manager()) != st.np_win)
         return;
@@ -396,6 +415,17 @@ int stream_ipod(widget_t *art, widget_t *const text[4], widget_t *elapsed, widge
     return 1;
 }
 
+#if M1PLUS
+/* A tap on the art opens the big cover, as the Q2's stock tap does: V2.1 opens it only from Enlarged Art's countdown,
+ * and binds its art no click. */
+static int np_art_click(void *ctx, event_t *event) {
+    (void)ctx, (void)event;
+    *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
+    navigator_to("bigcover_page");
+    return 0;
+}
+#endif
+
 /* playing_page_init: stock builds the page and starts its 250 ms timer, then the iPod labels bind.
  * Require Output with none to play to: stock toasts, closes the window it was given and
  * returns STOP before it builds anything (0x53e4b4), so nothing binds. With no song loaded
@@ -426,14 +456,23 @@ int ringnav_playing(widget_t *win, void *ctx) {
     st.np_slider = widget_lookup(win, "slider_play", 1);
     st.np_remain = widget_lookup(win, "label_ipod_remain", 1);
     st.np_elapsed = widget_lookup(win, "label_playtime", 1);
-    st.np_cover = widget_lookup(win, "img_cover", 1);
+    st.np_cover = widget_lookup(win, VIEW_COVER, 1);
+#if M1PLUS
+    if (st.np_cover) widget_on(st.np_cover, EVT_CLICK, np_art_click, (void *)0);
+    /* after stock's init bound V2.1's pair, so these run first: a paused touch scrubs (np_bar_touch) */
+    if (st.np_slider) {
+        widget_on(st.np_slider, EVT_VALUE_CHANGING, np_bar_touch, (void *)0);
+        widget_on(st.np_slider, EVT_VALUE_CHANGED, np_bar_touch, (void *)1);
+    }
+    st.np_drag = 0;
+#endif
     st.np_title = widget_lookup(win, "scrlabel_title", 1);
     st.np_bold = -1;
     st.np_slide = widget_lookup(win, "slide_view", 1);
     st.np_lrc = widget_lookup(win, "scroll_lrc", 1);
     st.lyric_song = st.lyric_rows_song = np_track(); /* no song change at the start */
     lyric_init();                                    /* the rows stock's init built */
-    widget_t *lyric = widget_lookup(win, "view_lyric", 1);
+    widget_t *lyric = widget_lookup(win, VIEW_LYRIC, 1);
     static const unsigned touch[] = { EVT_POINTER_DOWN, EVT_POINTER_UP_BEFORE, EVT_POINTER_ABORT };
     for (unsigned i = 0; lyric && i < sizeof touch / sizeof *touch; ++i)
         widget_on(lyric, touch[i], np_lyric_touch, (void *)0);
@@ -521,7 +560,7 @@ static int bc_repaint(const void *info) {
  * be the last track's; the file's size and time count too (np_art). Stock's
  * default_bigcover placeholder is the square. */
 void bc_fit(widget_t *win) {
-    widget_t *img = widget_lookup(win, "img_bigcover", 1), *shade = st.bc[1], *title = st.bc[0];
+    widget_t *img = widget_lookup(win, VIEW_BIGCOVER, 1), *shade = st.bc[1], *title = st.bc[0];
     const char *name = img ? widget_get_prop_str(img, "image", "") : "";
     unsigned at, n;
     const char *cover;
@@ -531,17 +570,26 @@ void bc_fit(widget_t *win) {
     if (!img || !shade || !title || (key == ng.bc_key && box == ng.bc_box)) return;
     int player = tk_str_end_with(name, "/tmp/coverpic.jpg") ||
                  tk_str_end_with(name, "/tmp/externpic.jpg") ||
+#if M1PLUS
+                 tk_str_end_with(name, "/tmp/hifi_album.jpg") ||
+#endif
                  tk_str_end_with(name, "/tmp/album_tidal.jpg");
+#if M1PLUS /* V2.1's types (coverflow_art.c player_covers) */
+    const char *own = type == 2                ? "/tmp/coverpic.jpg"
+                      : type == 3 || type == 5 ? "/tmp/externpic.jpg"
+                                               : "";
+#else
     const char *own = type == 1                ? "/tmp/coverpic.jpg"
                       : type == 2 || type == 4 ? "/tmp/externpic.jpg"
                                                : "";
+#endif
     unsigned bitmap[64], url = fnv(0, (const unsigned char *)g_lastcover_url);
     if (key != ng.bc_key && player && !(*own && tk_str_end_with(name, own))) {
         if (url != ng.bc_url) ng.bc_shape = 1 << 16 | 1;
     } else if (key != ng.bc_key) {
         ng.bc_shape = 1 << 16 | 1,
         ng.bc_url = url; /* the square when it won't load or is past 4:1 */
-        if (tk_strcmp(name, "default_bigcover")) {
+        if (tk_strcmp(name, ICON_BIGCOVER)) {
             image_manager_unload_bitmap_by_name(image_manager(), name);
             if (!widget_load_image(img, name, bitmap)) {
                 if (bitmap[0] && bitmap[1] && bitmap[0] < 1 << 16 && bitmap[1] < 1 << 16 &&
@@ -553,11 +601,12 @@ void bc_fit(widget_t *win) {
     }
     ng.bc_key = key, ng.bc_box = box;
     unsigned w = ng.bc_shape >> 16, h = ng.bc_shape & 0xffff;
-    for (int s = 374; s > 2; s -= 2) {
+    /* M1 Plus: the square glass and portrait screen: the box only has to fit (tools/m1plus_ipod.py BC_ART) */
+    for (int s = M1PLUS ? UI_H : UI_W - 1; s > 2; s -= 2) {
         int bw = w >= h ? s : (int)(s * w / h), bh = w >= h ? (int)(s * h / w) : s;
-        int x = (375 - bw) / 2, y = (320 - bh) / 2, dx = GLASS_R + GLASS_SLACK - x,
+        int x = (UI_W - bw) / 2, y = (UI_H - bh) / 2, dx = GLASS_R + GLASS_SLACK - x,
             dy = GLASS_R - y;
-        if (bh > 320 || (dx > 0 && dy > 0 && dx * dx + dy * dy > GLASS_R * GLASS_R)) continue;
+        if (bh > UI_H || (M1PLUS && bw > UI_W) || (dx > 0 && dy > 0 && dx * dx + dy * dy > GLASS_R * GLASS_R)) continue;
         if (I(img, W_X) == x && I(img, W_Y) == y && I(img, W_W) == bw && I(img, W_H) == bh) return;
         int sh = I(shade, W_H), foot = y + bh - sh;
         widget_move_resize(title, x + BC_TITLE_PAD, foot + I(title, W_Y) - I(shade, W_Y),
@@ -622,7 +671,7 @@ static void genre_fill(widget_t *win, widget_t *label, const char *text) {
                                  I(label, W_H));
         if (!s) return;
         widget_set_name(s, GENRE_SCROLL);
-        widget_use_style(s, "s_scrlabel_white16c");
+        widget_use_style(s, STYLE_SCRLABEL_WHITE16C);
         hscroll_label_set_only_focus(s, 1); /* no stock timer: genre_step moves it */
         widget_set_visible(label, 0, 0);
     }

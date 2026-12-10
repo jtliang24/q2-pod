@@ -43,15 +43,18 @@ int bar_status(void) {
 static int bar_state_sync(widget_t *bar) {
     int changed = 0;
     if (!st.bar_bt && bar) {
-        st.bar_bt = widget_lookup(bar, "img_bt", 1);
-        st.bar_wifi = widget_lookup(bar, "img_wifi", 1);
-        st.bar_pct = widget_lookup(bar, "label_battery", 1);
-        st.bar_slot = widget_lookup(bar, "view_battery", 1);
-        st.bar_icon = widget_lookup(bar, "img_battery", 1);
-        st.bar_idle = widget_lookup(bar, "label_idle", 1);
-        st.bar_state = widget_lookup(bar, "img_state", 1);
-        st.bar_eq = widget_lookup(bar, "label_eq", 1);
+        st.bar_bt = widget_lookup(bar, STATUSW_BT, 1);
+        st.bar_wifi = widget_lookup(bar, STATUSW_WIFI, 1);
+        st.bar_pct = widget_lookup(bar, STATUSW_PCT, 1);
+        st.bar_slot = widget_lookup(bar, STATUSW_SLOT, 1);
+        st.bar_icon = widget_lookup(bar, STATUSW_ICON, 1);
+        st.bar_idle = widget_lookup(bar, STATUSW_IDLE, 1);
+        st.bar_state = widget_lookup(bar, STATUSW_STATE, 1);
+        st.bar_eq = widget_lookup(bar, STATUSW_EQ, 1);
         st.bar_title = widget_lookup(bar, "label_title", 1);
+#if M1PLUS
+        st.bar_back = widget_lookup(bar, "img_back", 1);
+#endif
     }
     int on = 0;
     if (st.bar_state) {
@@ -117,6 +120,11 @@ void bar_place(widget_t *w, int y, int h) {
  * picks the icon. Reads stock's widgets, no I/O. */
 static unsigned battery_now(int classic_light) {
     const char *icon = widget_get_prop_str(st.bar_icon, "image", "");
+#if M1PLUS /* V2.1's bar has a progress bar, not a "88%" label: the level it shows is the kernel's, as power_capacity follows the charging animation */
+    const char *bicon = st.bar_icon ? widget_get_prop_str(st.bar_icon, "image", "") : "";
+    int level = ringnav_battery_level(),
+        charging = bicon && !tk_strcmp(bicon, "bar_charge") && !usb_charge_held();
+#else
     const unsigned *t = widget_get_text(st.bar_pct);
     /* Charging, as the bar says it: stock's icon is bar_charge whenever a cable is in, the charge
      * enable held off or not (usb_charge.c's guard, Charge Limit), so a held one is not charging.
@@ -124,11 +132,12 @@ static unsigned battery_now(int classic_light) {
     const char *bicon = st.bar_icon ? widget_get_prop_str(st.bar_icon, "image", "") : "";
     int level = 0, charging = bicon && !tk_strcmp(bicon, "bar_charge") && !usb_charge_held();
     while (t && *t >= '0' && *t <= '9') level = level * 10 + (int)(*t++ - '0');
+#endif
     int held = !charging && icon && !tk_strcmp(icon, "bar_charge");
     return (unsigned)(level > 100 ? 100 : level) << 3 |
            (unsigned)(classic_light && I(g_power_chargestate, 0) == 2 && g_usbdet_value) << 2 |
            (unsigned)charging << 1 |
-           (unsigned)((icon && !tk_strcmp(icon, "bar_lowcharge")) || (held && level < 15));
+           (unsigned)((icon && !tk_strcmp(icon, STATUS_LOWCHARGE)) || (held && level < 15));
 }
 /* That key now, for a screen that repaints itself when it changes (the lock screen's tick). */
 unsigned bar_battery_key(void) {
@@ -136,8 +145,30 @@ unsigned bar_battery_key(void) {
                ? battery_now(bar_theme()->painter[PAINT_BATTERY] == BATT_CLASSIC_LIGHT)
                : 0;
 }
+#if M1PLUS
+/* The back chevron shows whenever the top window is not Home (ipod-ui 4.2), or Home shows its Settings list (4.5),
+ * which it closes, and not on Now Playing, whose top row has its large back (4.6). The volume, drawn by a transparent
+ * dialog over the page, leaves the page's bar as it was. Only a paint changes it: the top window's
+ * (or the bar's) background reaches bar_sync, which then repaints the bar after the frame; the 1 s tick leaves it, as
+ * nothing paints after a change made there. Returns whether it changed. */
+static int chevron_sync(void) {
+    if (!st.bar_back) return 0;
+    void *wm = window_manager(), *top = window_manager_get_top_window(wm);
+    if (top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "volume_dialog") && widget_count_children(wm) > 1)
+        top = widget_get_child(wm, widget_count_children(wm) - 2);
+    int show = top != st.np_win && !spot_page(top) && (!home_menu(top) || coverflow_home_sets(top)),
+        changed = show != !!widget_get_visible(st.bar_back);
+    widget_set_visible(st.bar_back, show, 0);
+    return changed;
+}
+#endif
+
 void bar_sync(widget_t *bar) {
-    if (bar_state_sync(bar) && !st.bar_timer) st.bar_timer = timer_add(bar_repaint, (void *)0, 0);
+    int changed = bar_state_sync(bar);
+#if M1PLUS
+    changed |= chevron_sync();
+#endif
+    if (changed && !st.bar_timer) st.bar_timer = timer_add(bar_repaint, (void *)0, 0);
     if (!st.bar_bt || !st.bar_wifi || !st.bar_pct || !st.bar_slot || !st.bar_icon) return;
     int shown = widget_get_visible(st.bar_bt);
     const char *image = shown ? widget_get_prop_str(st.bar_bt, "image", "") : "";
@@ -177,8 +208,8 @@ void bar_sync(widget_t *bar) {
     if (shown)
         others += STATUS_GAP +
                   (st.codec && st.codec_step < CODEC_STEPS ? codec_reach[st.codec - 1] : BT_REACH);
-    /* Classic: the play state shares the group */
-    if (classic_row && st.bar_state && widget_get_visible(st.bar_state))
+    /* Classic and V2.1: the play state shares the group. */
+    if ((M1PLUS || classic_row) && st.bar_state && widget_get_visible(st.bar_state))
         others += I(st.bar_state, W_W) + STATUS_GAP;
     /* the group's reach in each mode (Icon, Percent, Icon + Percent, Percent Inside), and what a
      * card app's icon adds (addon_bar.c) */
@@ -197,7 +228,7 @@ void bar_sync(widget_t *bar) {
     int app_shown = app && reach[mode] + app <= BATT_ROOM;
     bar_addon_sync(app_shown);
     /* Show Sample Rate's room ends where the group's ink starts */
-    bar_rate_room(reach[mode] + (app_shown ? app : 0));
+    if (!M1PLUS) bar_rate_room(reach[mode] + (app_shown ? app : 0));
     widget_set_visible(st.bar_icon, 0, 0);
     widget_set_visible(st.bar_pct, 0, 0);
     widget_set_visible(st.bar_slot, 1, 0);
@@ -232,6 +263,7 @@ void bar_sync(widget_t *bar) {
  * repaints the bar here, outside a paint, while lit (a wake paints it all). */
 int ringnav_showface(widget_t *bar) {
     int result = stock_showface_trampoline(bar);
+    if (M1PLUS) bar = *(void *const *)system_bar; /* M1 Plus: V2.1's tick passes 0 and reads the system_bar global itself */
     bar_state_sync(bar); /* no I/O, and a relayout waits for a paint */
     if (st.bar_pct && st.bar_icon && g_backlight_status) {
         unsigned key = battery_now(bar_theme()->painter[PAINT_BATTERY] == BATT_CLASSIC_LIGHT);
@@ -241,7 +273,7 @@ int ringnav_showface(widget_t *bar) {
         }
     }
     /* Show Sample Rate's one read, so a new rate shows now, not at the clock's next minute */
-    if (g_backlight_status && bar_rate_stale()) widget_invalidate_force(bar, (void *)0);
+    if (!M1PLUS && g_backlight_status && bar_rate_stale()) widget_invalidate_force(bar, (void *)0);
     return result;
 }
 

@@ -6,7 +6,10 @@ extern void radio_poll(void);
 extern int visualizer_live(void);
 
 /* Now Playing on top. */
-static int now_playing(void) {
+#if !M1PLUS
+static
+#endif
+int now_playing(void) {
     widget_t *top = window_manager_get_top_window(window_manager());
     return top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "playing_page");
 }
@@ -91,6 +94,7 @@ int ringnav_mainscheduling(void) {
  * No key event comes, so a turn times the loop's idle and the screen's timeout itself. The rating
  * picker over the covers (the hold menu's Rate Album) takes the wheel back as ticks (rate_key). */
 static void thumb_poll(void) {
+#if !M1PLUS
     if (!coverflow_wheel_live()) return;
     unsigned now = (unsigned)time_now_ms();
     int gated = *(volatile signed char *)KEY_LOCKOUT > 8 - LOCKOUT_KEEP || wheel_mute ||
@@ -99,14 +103,15 @@ static void thumb_poll(void) {
     if (r) st.last_input = now;
     if (r & THUMB_TURNED) reset_poweroptions_timer(1, 1, 1);
     if (r & THUMB_CLICK) buzzeer_switch(1);
+#endif
 }
 
 int ringnav_sleep(void *loop) {
-    stale_heal();
+    stale_heal(); /* the M1 notes its fingers in m1plus_nav_input.inc */
     quick_poll();
     headset_poll();
     headset_eq_poll();
-    bt_device_poll();
+    if (!M1PLUS) bt_device_poll(); /* V2.1 keeps its own Bluetooth level */
     bt_volume_poll();
     volume_save_poll();
     spot_poll();
@@ -116,7 +121,7 @@ int ringnav_sleep(void *loop) {
     airplay_poll();
     playback_poll();
     resume_poll();
-    scrobble_auto();
+    if (!M1PLUS) scrobble_auto(); /* new automatic uploads await an M1 port */
     power_poll();
     thumb_poll();
     lyric_poll();
@@ -125,7 +130,7 @@ int ringnav_sleep(void *loop) {
     np_art_poll();
     if ((st.np_slide && widget_get_prop_int(st.np_slide, "value", 0)) || /* off the art page */
         (st.rate_on && classic_pages()))                                 /* over the picker */
-        *(volatile signed char *)BC_IDLE = BC_IDLE_FULL;
+        *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
     if (st.bc[0] && np_track() != st.bc_track) bc_show();
     if (!g_backlight_status) {
         st.dark |= 1;

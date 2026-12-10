@@ -23,7 +23,7 @@ void album_open(void *r) {
 }
 int ringnav_album_detail(int cls, void *r) {
     album_open(cls == CLASS_ALBUMS ? r : 0);
-    albumskip_browsed(cls, P(p_deque_showlist, 0), r);
+    if (!M1PLUS) albumskip_browsed(cls, P(p_deque_showlist, 0), r);
     return stock_detail_trampoline(cls, r);
 }
 /* The opened album, when the classinfo 0xff10 loads is still its name and artist. */
@@ -49,7 +49,11 @@ static int twin(void *o, void *r) {
 static const char *art_key(char *buf, void *list, unsigned i) {
     void *r = deque_at(list, i);
     const char *name = P(r, REC_ALBUM), *aa = P(r, REC_ALBUM_ARTIST), *path = P(r, REC_PATH);
-    if (!name || !(I(r, REC_TWIN) == -1 || (i && twin(deque_at(list, i - 1), r)) ||
+    if (!name || !(
+#if !M1PLUS
+                   I(r, REC_TWIN) == -1 ||
+#endif
+                   (i && twin(deque_at(list, i - 1), r)) ||
                    (i + 1 < deque_size(list) && twin(deque_at(list, i + 1), r))))
         return name;
     if (aa && *aa)
@@ -59,6 +63,7 @@ static const char *art_key(char *buf, void *list, unsigned i) {
                  path ? path : "");
     return buf;
 }
+#if !M1PLUS
 /* An Albums list's rows of a name with more than one album marked, for album_sort.c: art_key finds
  * them next to each other in stock's order alone. */
 void art_twins(void *list) {
@@ -66,10 +71,19 @@ void art_twins(void *list) {
     for (unsigned i = 0; i < deque_size(list); ++i)
         if (art_key(buf, list, i) == buf) I(deque_at(list, i), REC_TWIN) = -1;
 }
+#endif
+#if M1PLUS
+static const char *artist_key(char *buf, void *list, unsigned i);
+#endif
+
 /* The Albums row renderer's snprintf(buf, 0x100, "%s", album) (0x4a52bc), a2 the row. */
 int ringnav_art_name(char *buf, unsigned size, unsigned row, const char *album) {
     char key[256];
     void *list = P(p_deque_showlist, 0);
+#if M1PLUS /* V2.1's album_page also lists an artist's albums. */
+    const char *artist = artist_key(key, list, row);
+    if (artist) return snprintf(buf, size, "%s", artist);
+#endif
     return snprintf(buf, size, "%s", row < deque_size(list) ? art_key(key, list, row) : album);
 }
 /* albumcoverinfo_init's and foldercoverinfo_init's _deque_push_back of each row's cover task
@@ -101,6 +115,12 @@ static int rename_covers(void *list, const char *(*key)(char *, void *, unsigned
 static const char *split_key(char *buf, void *list, unsigned i) {
     return art_key(buf, list, i) == buf ? buf : 0;
 }
+#if M1PLUS
+#include "m1plus_nav_page_key.c"
+#define ALBUM_COVER_KEY page_key
+#else
+#define ALBUM_COVER_KEY split_key
+#endif
 /* Whether the cover list already holds list's tasks as rename_covers would name them: a task a
  * row, its name the row's key, else its album. A ready flag says its name's cache file is made,
  * and a key is one album's (art_key), so such a list's flags hold for list. */
@@ -127,9 +147,9 @@ static int covers_hold(void *list, const char *(*key)(char *, void *, unsigned))
  * placeholder until another page's list replaces the cover tasks; a stat per row would see it. */
 static unsigned covers_gen __attribute__((section(".scratch")));
 int ringnav_albumcovers(void *list) {
-    if (covers_gen == library_gen && covers_hold(list, split_key)) return 0;
+    if (covers_gen == library_gen && covers_hold(list, ALBUM_COVER_KEY)) return 0;
     covers_gen = library_gen;
-    return rename_covers(list, split_key);
+    return rename_covers(list, ALBUM_COVER_KEY);
 }
 
 /* A job can finish after navigation rebuilt the list: its row number now belongs to another
@@ -271,12 +291,18 @@ static void artist_bar(void) {
         widget_move_resize(album, I(album, W_X), I(album, W_Y), I(album, W_W), inner);
     widget_layout(tab);
 }
+#if M1PLUS
+/* An artist's albums, the n rows stock just put in p_deque_showlist (none for another tab): by
+ * year or A-Z, with each row's art key and album_id. V2.1 loads them in ringnav_localclass too. */
+static int artist_tab(int tab, int n) {
+#else
 static int artist_list(int tab) {
     int n = stock_artist_trampoline(tab);
+#endif
     void *list = P(p_deque_showlist, 0), *all;
     /* An artist with no name: its title (the navbar's, the bar's) is the language's "Unknown
      * Artist", as Songs' rows say, not glibc's "(null)" */
-    if (!strcmp((const char *)ARTIST_TITLE, "(null)"))
+    if (!M1PLUS && !strcmp((const char *)ARTIST_TITLE, "(null)"))
         getFormatString("player_unknown", (char *)ARTIST_TITLE, 0x200);
     artist_bar();
     for (unsigned i = 0; i < st.art_n; ++i) free(st.art_keys[i]);
@@ -299,7 +325,7 @@ static int artist_list(int tab) {
     void *guests = 0;
     /* The artist's albums by year (Playback settings' Year order) or A-Z, the grid's rows in
      * theirs. */
-    void *mine = artist_albums(all, hand && st.artist_cf == 1 ? &guests : 0);
+    void *mine = artist_albums(all, !M1PLUS && hand && st.artist_cf == 1 ? &guests : 0);
     coverflow_by_year(mine);
     artist_order(list, mine);
     for (unsigned i = 0; i < st.art_n && i < deque_size(list); ++i) {
@@ -319,9 +345,12 @@ static int artist_list(int tab) {
     }
     if (mine) deque_destroy(mine);
     deque_destroy(all);
-    tag_split_rows(list, REC_ARTIST, artist_name(), 1); /* last: the covers match the tags */
+    if (!M1PLUS) tag_split_rows(list, REC_ARTIST, artist_name(), 1); /* last: the covers match the tags */
     return n;
 }
+#if M1PLUS
+int ringnav_artist_list(int tab) { return artist_tab(tab, stock_artist_trampoline(tab)); }
+#else
 int ringnav_artist_list(int tab) {
     int saved = library_music;
     library_music = 1;
@@ -329,6 +358,7 @@ int ringnav_artist_list(int tab) {
     library_music = saved;
     return n;
 }
+#endif
 static const char *artist_key(char *buf, void *list, unsigned i) {
     return st.art_keys && list == P(p_deque_showlist, 0) && st.art_n == deque_size(list) &&
                    i < st.art_n
@@ -389,6 +419,7 @@ static int empty_toast(const void *unused) {
     return 0;
 }
 
+#if !M1PLUS /* entered only from V1.32's CLASS_ICON */
 /* Library Artists rows have no head picture, so the name gets its width (compact_row_layout skips
  * hidden siblings). Composers and Genres share the rows, which are rebound, so they show theirs
  * again, and Classic's one-line rows show none. */
@@ -398,6 +429,7 @@ int ringnav_class_icon(widget_t *row, int i) {
     widget_set_visible(widget_lookup(row, "img_icon", 1), shown, 0);
     return shown ? class_icon(row, i) : 0;
 }
+#endif
 
 /* load_localclass_list: stock fills p_deque_showlist and returns its size (Playlists and Baidu:
  * their own deque's). getAllAlbum,
@@ -512,10 +544,20 @@ int ringnav_localclass(int cls) {
     if (n > 0 && (cls == 0xf00a || cls == 0xf008 || cls == 0xf007)) n = music_records(list, 1);
     if (n > 0 && cls == 0xff10 && a) album_only(list, a, 0), n = (int)deque_size(list);
     if (n > 0 && cls == CLASS_ALBUMS) n = coverflow_split(list);
+#if M1PLUS /* V2.1 loads an artist's albums here. The same page shows the library's Albums. */
+    if (cls == CLASS_ARTIST_ALBUMS) artist_tab(1, n);
+    if (cls == CLASS_ALBUMS) {
+        for (unsigned i = 0; i < st.art_n; ++i) free(st.art_keys[i]);
+        free(st.art_keys);
+        free(st.art_ids);
+        st.art_keys = 0, st.art_ids = 0, st.art_n = 0;
+    }
+#else
     if (n > 0 && (cls == 0xf004 || cls == 0xf006)) n = tag_split_list(cls, list); /* tag_split.c */
     if (n > 0 && cls == 0xff01) tag_split_rows(list, REC_ARTIST, artist_name(), 1); /* albums */
     if (n > 0 && cls == 0xff03 && !g_local_classinfo_save[0xc])
         tag_split_rows(list, REC_GENRE, (const char *)g_local_classinfo_save + 0x30d, 0);
+#endif
     if (n > 0 && (cls == 0xf00a || cls == 0xf008 || cls == 0xf007)) /* My Fav, Frequent, Recent */
         fav_titles(list, n);
     /* an untagged song's row reads its file name without the extension (track_name). Bounded by
@@ -542,7 +584,7 @@ int ringnav_localclass(int cls) {
         if (empty) deque_pop_back(list), n--;
     }
     library_music = saved;
-    if (cls == CLASS_ALBUMS) album_sort(list, n);
+    if (!M1PLUS && cls == CLASS_ALBUMS) album_sort(list, n);
     if (cls == CLASS_ALBUMS) albums_made(n > 0 && failed == library_failed, gen);
     if (n <= 0) { /* say so, not a black page; once the page that loads it is up */
         lp.empty_kind = cls - CLASS_ALBUMS;
@@ -676,6 +718,8 @@ int ringnav_folder(widget_t *win, void *ctx) {
     return result;
 }
 
+#include "m1plus_nav_folder.c"
+#if !M1PLUS
 /* folder_load_top: stock lists SD and OTG whatever is plugged in, and OTG alone opens a full
  * page saying there is none; without a drive (g_otg_status) the card is the only root. */
 void ringnav_folder_top(void) {
@@ -683,6 +727,7 @@ void ringnav_folder_top(void) {
     void *roots = P(p_deque_showlist, 0);
     if (!g_otg_status && deque_size(roots) == 2) deque_pop_back(roots);
 }
+#endif
 
 /* A folder level's list, stock's table on the open page, pushes in as a page_list level does. */
 static void folder_push(int dir) {
