@@ -33,7 +33,7 @@ int ringnav_netservice(void *win, void *ctx) {
     if (!M1PLUS && linkable)
         widget_set_text_utf8(list_row_core(view, "local_scrobble", lastfm_link, 0, 220, 1),
                              tr("Link Last.fm"));
-    if (linkable || ready) {
+    if (!M1PLUS && (linkable || ready)) {
         widget_t *label = list_row(view, "local_scrobble", 0, 0);
         widget_on(P(label, W_PARENT), EVT_CLICK, auto_click, label);
         widget_on(win, EVT_WINDOW_FOREGROUND, auto_shown, label);

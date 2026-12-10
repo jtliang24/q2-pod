@@ -1101,7 +1101,7 @@ static void poll_one(app_t *a) {
     if (a->hold) reset_poweroptions_timer(1, 1, 0); /* standby, auto power-off; not the screen's */
     stream_poll(a);
     sleep_read(a);
-    places_read(a);
+    if (!M1PLUS) places_read(a);
     addon_eq_poll((int)(a - ap.a), a->id);
     if (access(a->pid, 0) && now - a->launch_at > ADDON_START_MS) {
         if (a->launched) a->wifi_off = a->wifi | a->bt; /* ended by itself: held off (wifi_off) */
@@ -2950,7 +2950,7 @@ static int page_at(int k, const char *op, const char *args, const char *title, i
         return free(pg.lv), free(pg.f), pg.lv = 0, pg.f = 0, 0;
     pg.a = k;
     app_t *a = app();
-    page_opened(a);
+    if (!M1PLUS) page_opened(a);
     int missing = access(a->bin, 0);
     if (startable(a)) launch(a), pg.code = qr && a->qr;
     pg.depth = 1;

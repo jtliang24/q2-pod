@@ -8,7 +8,10 @@
         m1_return_latch = 0;
         return result;
     }
-    if (touch_closes(e) || chevron_input(e)) return 0;
+    if (touch_closes(e) || chevron_input(e)) {
+        st.relight = 0;
+        return 0;
+    }
     bar_play_input(e);
     lp_input(e);
     {
@@ -18,6 +21,17 @@
             st.touch_type = (int)type;
             st.touch_x = I(e, EVENT_X);
             st.touch_y = I(e, EVENT_Y);
+            /* Restore the selection after a swipe. Arm before V2.1 dispatches the lift so a tap's
+             * synchronous click can still hide the outline and stop the timer. */
+            if (type == EVT_INPUT_POINTER_DOWN) st.relight = !st.touch_mode || st.untouch_timer;
+            else if (type == EVT_POINTER_ABORT) st.relight = 0;
+            else if (type == EVT_POINTER_UP && st.relight) {
+                st.relight = 0;
+                if (!st.lp_swallow) {
+                    rearm(&st.untouch_timer, untouch, 0);
+                    if (!st.untouch_timer) st.touch_mode = 0;
+                }
+            }
         }
         /* Buttons lock is the buttons': SyncLink's keys, which on_wm_idle_status posts, pass the lock test of
          * on_wm_keyup_fun (0x4cda44) and ringnav's (#113), as navigation.c's ringnav_input does past here */
