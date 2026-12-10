@@ -1749,9 +1749,11 @@ static int own_order(const char *page) {
         return (cls >= 0xf007 && cls <= 0xf009) || (cls == 0xff13 && (M1PLUS || I(g_playlistsort_flag, 0))) ||
                (cls == 0xf001 && (sort == 3 || sort == 4));
     }
+#if !M1PLUS
     /* Albums in any order but Album */
     if (!tk_strcmp(page, "album_page"))
         return I(g_class_type, 0) == CLASS_ALBUMS && album_order() != SORT_ALBUM;
+#endif
     return !tk_strcmp(page, "albuminfo_page") || !tk_strcmp(page, "playerjumpinfo_page") ||
            !tk_strcmp(page, "upnext_page") || !tk_strcmp(page, "chapters_page") ||
            (!tk_strcmp(page, "playlistedit_page") && ple_listing());
