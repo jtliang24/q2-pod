@@ -27,8 +27,10 @@
 #define RS_MAX 120
 #define RS_DEFAULT 30
 
+#if !M1PLUS
 static int feed_level;          /* Crossfeed: the level demo last wrote to CROSSFEED_FILE */
 static volatile int *feed_flag; /* its shared int, made on the first change */
+#endif
 static struct {
     int read, on, seconds, done, key[8], stops, counted;
     int ctx; /* the page's: 0 Crossfade, 1 Wheel sensitivity, 2 Resume Songs, 3 Night Shift */
@@ -206,6 +208,7 @@ void mono_sync(void) {
     if (opt_on(0)) peq_chain();
 }
 
+#if !M1PLUS
 /* Crossfeed (crossfeed.c): the level for the output playing, which hciplayer's filter mixes:
  * Playback's setting (POD_CROSSFEED) on a headphone output, 0 on Line Out, USB and with nothing
  * plugged in. Called from the 500 ms output poll (headset_eq_poll), so a change is within a second;
@@ -219,6 +222,7 @@ void crossfeed_sync(void) {
         return; /* nothing made yet: tried again at the next poll */
     *feed_flag = feed_level = level;
 }
+#endif
 
 static void opt_text(int k) {
     list_toggle(xf.opt_label[k], k ? tr("Swap L/R") : tr("Mono Audio"), opt_on(k));

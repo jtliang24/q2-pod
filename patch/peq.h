@@ -319,6 +319,7 @@ typedef struct af_instance {
     struct af_instance *next, *prev;
     double delay, mul;
 } af_instance;
+#if !M1PLUS
 /* Crossfeed's filter (crossfeed.c): bs2b's two one-poles a channel, the coefficients sliding to the
  * level asked. */
 typedef struct {
@@ -330,12 +331,15 @@ typedef struct {
 } xfeed_dsp;
 void xfeed_reset(xfeed_dsp *d, int rate);
 void xfeed_run(xfeed_dsp *d, float *audio, unsigned frames, int want);
+#endif
 /* id: one per filter instance, for crossfade and the carried filter memory; fresh: negotiated, not
  * yet played; ending: its last block was filtered near the track's end */
 typedef struct {
     peq_dsp dsp;
     peq_preset preset;
+#if !M1PLUS
     xfeed_dsp feed; /* Crossfeed */
+#endif
     int id, fresh, ending;
 } player_state;
 

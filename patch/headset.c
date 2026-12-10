@@ -411,6 +411,7 @@ static const char *eq_output_key(char *mac) {
            : g_headset_output == 0 && g_po_status ? "3.5mm"
                                                   : 0;
 }
+#if !M1PLUS
 /* Crossfeed's output (docs/internals.md#crossfeed): Bluetooth, or a jack that is not Line Out, the
  * jack last plugged in (as eq_output_key names it) with it plugged in. */
 int headset_headphones(void) {
@@ -419,11 +420,14 @@ int headset_headphones(void) {
     if (way != 0 || g_output_way == 1) return 0;
     return g_headset_output == 1 ? g_bal_status != 0 : g_headset_output == 0 && g_po_status != 0;
 }
+#endif
 void headset_eq_poll(void) {
     unsigned now = time_now_ms();
     if (now - hs.eq_checked < 500) return;
     hs.eq_checked = now;
+#if !M1PLUS
     crossfeed_sync(); /* the output it follows, at this poll too */
+#endif
     if (!pod_value(POD_EQ_OUTPUT)) return;
     char mac[32] = { 0 };
     const char *key = eq_output_key(mac);

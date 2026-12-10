@@ -95,13 +95,17 @@ static int ogg_music_info(int a, char *info, const char *path) {
 int ringnav_music_info(int a, char *info, const char *path) {
     if (path) crash_note(path, "/tmp/q2-scan-file", "/tmp/q2-scan.log", 500, scan_counts);
     if (path && ogg_music_info(a, info, path)) {
+#if !M1PLUS
         if (a && !TAGGED(info)) scan_untagged();
+#endif
         return 1;
     }
     int r = stock_music_info_trampoline(a, info, path);
     if (path && !info[MUSIC_INFO_ALBUM_ARTIST])
         flac_album_artist(path, info + MUSIC_INFO_ALBUM_ARTIST);
+#if !M1PLUS
     if (a && (r != 1 || !TAGGED(info))) scan_untagged();
+#endif
     return r;
 }
 /* toolsGetMusicInfo's taglib_tag_year(tag) (TAG_YEAR in tools/build.py), file its TagLib file:
@@ -259,8 +263,11 @@ int scan_quote(char *sql, unsigned cap, unsigned *n, const char *s) {
  * to answer. For a folder scan, keep the row's ID, CUE bounds, creation time and library count, so
  * saved queues/favourites still refer to the same song. */
 int ringnav_scan_refresh(void *row, const char *table, int type) {
-    int songs = table && !strcmp(table, "songtable"), known = songs ? scan_known(row) : -1;
+    int songs = table && !strcmp(table, "songtable");
+#if !M1PLUS
+    int known = songs ? scan_known(row) : -1;
     if (known >= 0) return known;
+#endif
     int exists = toolsCheckItemExist(row, table, type);
 #if M1PLUS /* V2.1 keeps the song limit: a new row at capacity is skipped (m1plus_scan_room.c) */
     if (!exists && songs) return m1_scan_full();
@@ -282,6 +289,9 @@ static int tags_valid(const char *path) {
  * finds it. Update Library's names the row, whose creation time, depth and rate follow too, as a
  * full scan's would. */
 int tags_refresh(void *row, unsigned id) {
+#if M1PLUS
+    (void)id; /* no full-library scanner */
+#endif
     const char *path = P(row, REC_PATH), *name = P(row, REC_NAME);
     if (!path || !name) return 0;
     char info[0x698] = { 0 }, sql[8192];
@@ -290,9 +300,13 @@ int tags_refresh(void *row, unsigned id) {
         /* A folder scan's row reads tags without the audio-properties probe; an Update Library's
          * row takes its depth and rate, as its insert does. A read that gives no tags is checked
          * once more by TagLib: a card pulled since the first look keeps the row as it is. */
+#if M1PLUS /* keep folder scans on the V2.1 tag path, without an audio-properties probe */
+        if (!tags_valid(path) || toolsGetMusicInfo(0, info, path) != 1) return 0;
+#else
         if (!tags_valid(path) || toolsGetMusicInfo(id != 0, info, path) != 1 ||
             (!TAGGED(info) && !tags_valid(path)))
             return 0;
+#endif
     }
     static const char *const fields[] = { "album", "songer",   "style",
                                           "name",  "composer", "albumsonger" };
@@ -323,6 +337,7 @@ int tags_refresh(void *row, unsigned id) {
                      cue ? I(row, 0x30) : I(info, 0x680), cue ? I(row, REC_TRACK) : I(info, 0x688),
                      cue ? I(row, REC_DISC) : I(info, 0x684));
     if (n >= sizeof sql) return 0;
+#if !M1PLUS
     if (id) {
         n += tk_snprintf(sql + n, sizeof sql - n, ",time_create=%d", I(row, REC_CREATED));
         if (n < sizeof sql)
@@ -334,6 +349,7 @@ int tags_refresh(void *row, unsigned id) {
         if (n < sizeof sql) n += tk_snprintf(sql + n, sizeof sql - n, " where id=%u", id);
         return n < sizeof sql && scan_write(sql);
     }
+#endif
     n += tk_snprintf(sql + n, sizeof sql - n, " where filename=");
     if (n >= sizeof sql || !scan_quote(sql, sizeof sql, &n, name)) return 0;
     n += tk_snprintf(sql + n, sizeof sql - n, " and fileurl=");
