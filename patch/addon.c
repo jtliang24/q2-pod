@@ -120,7 +120,7 @@
  * are unported. Network is netservice.c's row. 1.9.1's playkept is the shared .play scan's
  * (stream_poll); 1.9.4's playing is addon_playing.c's, and takeover uses the shared hand-over
  * to S90play. */
-#define ADDON_CAPS "playlist progress pages goto sleep playkept playing network takeover"
+#define ADDON_CAPS "playlist progress pages goto sleep playkept playing network takeover player"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \
@@ -1621,7 +1621,6 @@ void addon_poll(void) {
     if (!M1PLUS) library_poll(); /* M1 Plus: the card apps' library update is unported (1.5.9) */
     addon_wifi_poll();
     addon_playing_poll();
-#if !M1PLUS /* the player and input requests await an M1 port */
     int player = 0; /* an app with player=1 launched or restarting: the state is kept */
     for (int i = 0; i < ap.n; ++i)
         if (ap.a[i].player && (ap.a[i].launched || ap.a[i].restart)) {
@@ -1629,7 +1628,6 @@ void addon_poll(void) {
             if (ap.a[i].launched) addon_player_ask(i, ap.a[i].id);
         }
     addon_player_poll(player);
-#endif
     /* the status bar picks its icon as it paints (bar_sync): an app starting, stopping or changing
      * its bar= repaints nothing else, so the bar is repainted when the icon changes */
     static char bar_was[sizeof ap.a[0].baricon] __attribute__((section(".scratch")));

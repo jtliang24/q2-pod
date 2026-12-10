@@ -82,6 +82,11 @@ static void *local_queue(void) {
     return q && airplayGetFlag() != 2 && LOCAL(type) ? q : (void *)0;
 }
 
+#if M1PLUS
+/* V2.1's jack and Bluetooth volumes are separate, including in set_devicevolume. */
+static int player_bluetooth_volume(void) { return g_headset_output == 2; }
+#endif
+
 static unsigned state_text(char *out, unsigned size) {
     text_t t = { out, 0, size };
     unsigned pos, n, up[UPNEXT], type = (unsigned)MCL(MCL_TYPE);
@@ -118,7 +123,11 @@ static unsigned state_text(char *out, unsigned size) {
     num(&t, "cueend", "%d", r ? I(r, REC_CUE_END) * 1000 : 0);
     num(&t, "sec", "%d", sec);
     num(&t, "len", "%d", len);
+#if M1PLUS
+    num(&t, "volume", "%d", player_bluetooth_volume() ? g_btvolume : g_volume);
+#else
     num(&t, "volume", "%d", g_volume);
+#endif
     num(&t, "maxvolume", "%d", g_maxvolume);
     way = mclGetOutputWay();
     key(&t, "output",
@@ -276,6 +285,7 @@ static int refused(void) {
     return media_owner() == 1 && !addon_game_audio() && check_forbid_play_no_headset(0);
 }
 
+#if !M1PLUS /* input requests still need V2.1 key and touch mappings */
 /* The screen's and keys' commands (the caps word "input"), as the hardware's: a key's press, or
  * its half, posted as SyncLink's keys are (ringnav_post_key, which Buttons Lock passes), by the
  * codes demo dispatches; the wheel's ticks (wheel_remote); a finger queued as the touch thread
@@ -321,6 +331,7 @@ static const char *input(const char *l, const char *arg) {
         return (const char *)-1;
     return 0;
 }
+#endif
 
 /* One command line: 0 done, else why not. */
 static const char *run(char *l, const char *id) {
@@ -353,9 +364,19 @@ static const char *run(char *l, const char *id) {
     } else if (!strcmp(l, "volume")) {
         if (v < 0 || v > 100) return BAD;
         if (v > g_maxvolume) v = g_maxvolume;
+#if M1PLUS
+        int bluetooth = player_bluetooth_volume();
+        if (bluetooth)
+            g_btvolume = (unsigned char)v;
+        else
+            g_volume = (unsigned char)v;
+        device_set_volume(v, 1);
+        write_int_config(v, "PLAYSET", bluetooth ? "BTVOLUME" : "VOLUME");
+#else
         g_volume = (unsigned char)v; /* as a game's volume (addon.c game_volume) */
         device_set_volume(v, 1);
         write_int_config(v, "PLAYSET", "VOLUME");
+#endif
     } else if (!strcmp(l, "shuffle") || !strcmp(l, "repeat")) {
         int kind = l[0] == 'r';
         if (v < 0 || v > (kind ? 5 : 4)) return BAD;
@@ -413,8 +434,12 @@ static const char *run(char *l, const char *id) {
             qm_insert(q, songs, next);
         deque_destroy(songs);
     } else {
+#if M1PLUS
+        return "Unknown command";
+#else
         const char *why = input(l, arg);
         return why == (const char *)-1 ? "Unknown command" : why;
+#endif
     }
     return 0;
 }
