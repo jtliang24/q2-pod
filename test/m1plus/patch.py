@@ -6311,6 +6311,7 @@ if is_m1plus and 'SCAN_LIMIT' in SITES:
         def __init__(self,tree,songs,patched=True,stop_at=None):
             super().__init__(patched); self.tree=tree; self.added=[]; self.stop_at=stop_at
             for n in ('toolsSetScanFolderPath','toolsCheckItemExist','deque_size','deque_at','sprintf@GLIBC_2.0'): self.handlers[syms[n]]='scan:'+n
+            self.handlers.pop(syms['toolsLoadAllFile'],None)  # execute V2.1's recursive scanner
             self.handlers[LIST]='scan:list'; self.handlers[INSERT]='scan:insert'
             self.word(SONGS,songs); self.word(LISTING,self.alloc(0x20))
         def hook(self,u,address,size,unused):
