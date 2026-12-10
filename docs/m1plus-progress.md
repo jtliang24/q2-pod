@@ -7800,6 +7800,72 @@ V0A8m (`work/sync/1.9.8-fndiff.txt`). Against V0B0m, it has 332 changed, 7 added
 - Follow the album art, Playlist, playback, Shortcut, and themed page checks carried by
   §123–125 for the cumulative diff.
 
+## 127. Merge step to upstream 1.9.9 (Dec 10)
+
+The last upstream sync in release B brings 188 commits and 11,303 conflict-surface lines
+into `sync/1.9.9` from `staging` at `9500d581`. The backup is `refs/backup/pre-sync-1.9.9`.
+The upstream tag points to `c851e2bd7ea5345ee827ab25c60b415a33cdeca8`. The linker script
+and Nix inputs are unchanged.
+
+The merge `6f66fc4e` resolved 39 hunks across 13 files.
+
+| Files | Resolution |
+|---|---|
+| README and Remote docs | Kept the fork's README and M1 documentation, and added the Q2 flash command. |
+| Cover Flow, Home and Lock Screen | Kept the V2.1 portrait art, stock whole-card scanner, lock trampoline and model-specific rows. Carried the Cover Flow seams into the split sources. |
+| Navigation and header | Moved the V2.1 includes and shared declarations with their owners. Preserved V2.1 input, settings, Now Playing, status bar, row geometry and portrait Home. |
+| PEQ, Playback and Queue Menu | Kept the M1 Knob indices and V2.1 player path. The new Cover Flow Sort menu uses the existing M1 cover ordering. Library Albums keeps V2.1's order. |
+| Tags | Kept V2.1's 65,000-song limit and folder tag refresh. Folder scans retain saved tags if the card disappears as the tags are read. |
+| Remote suite and build | Kept both model expectations, the pinned Q2 stock hash and the 1.9.9 version. |
+
+The port follows V2.1's Power hold timer. At `0x6a4a24`, the emitted mark is the record's key
+after dispatch. When a release inside the shutdown prompt clears that record, its next use
+can dispatch a hold. The M1 patch fixture exercises both stock and patched behavior.
+The Q2 flash command requires a fresh Q2 input-device listing before it transfers the update.
+The model checks and flash script were exercised with mocks.
+
+**Deferred features.** V2.1 keeps its existing Library Update for whole-card scans and its
+native Wi-Fi connection behavior. Incremental scanning and single listing per folder, Library
+Album Sort, Album Skip, Disc Headings, Split Artists, Playlist Repair and Crossfeed remain on
+Q2. The Q2 Wi-Fi name decoder and rescan watcher, TagLib ID3v2 word patch, and blank-cover
+suppression after a local skip also require separate V2.1 work. The V2.1 Now Playing stock
+refresh hook for the latter remains unmapped. Show Sample Rate, power confirmations and
+generic card-app takeover remain in the release B port round.
+
+**Checks and gates.** The Q2 comparison passed in 841 s. Its `update.tar` matched upstream
+1.9.9 byte for byte (`f2d01d5deddf`), the patch suite ran 3,326 MIPS scenarios and all 17
+TagLib ID3 cases passed. The remote fixture passed separately with the shell utilities its
+fixed search path requires on NixOS. The port report classifies 915 hooks, call sites and
+names. The M1 **V0B6m** build is in `work/sync/1.9.9/`. It passed the build audit and
+2,455 MIPS scenarios, with 108 named unported checks and 191 expected failures in the Classic
+gap. Boot, Home Menu, Media, Now Playing, Soloify and status-bar keys passed under QEMU.
+All playback and host gates passed. The unit suite passed 1,586 tests and the firmware host
+suite passed 12,861 tests, with 11 skipped and 2 expected failures.
+Verification logs are in `work/sync/1.9.9-gates-final/` and `work/sync/1.9.9-try/`.
+
+V0B6m's payload is 867,816 B with 115,224 B under `SCRATCH`. Its `.scratch` spans
+`0xbf0000`–`0xc22168`, using 205,160 B with 89,752 B available under `0xc38000`.
+
+**Function diff.** The object-based comparison records 310 changed, 482 added and 411 removed
+of 2,378 functions against V0B2m (`work/sync/1.9.9-fndiff-from-1.9.8.txt`). After the split,
+410 removal and addition pairs share a symbol name. Against the last flashed V0A8m it records
+527 changed, 642 added and 473 removed (`work/sync/1.9.9-fndiff-from-v0a8m.txt`).
+
+**Device pass checklist** (cumulative against V0A8m, after the release B port round).
+
+- Open the shutdown prompt with Power, release Power while it is open, dismiss the prompt and
+  hold Play/Pause. Check that the hold works the first time.
+- In Cover Flow, hold a centered cover, open Sort, and choose a different order. Check that
+  the held album stays centered. Check the portrait Home views, an artist's albums, playlists
+  and cover art from local, streaming and card sources.
+- Verify saved accents remain stable on restart and check Pink in Appearance. Check local
+  and streaming Now Playing, scrub, big art, status-bar battery and controls, and Knob direction.
+- Refresh existing tags in a folder and check that the scan preserves saved tags if the card
+  is removed during a read. Check the App Store's Apps and Games listings, including Ambient,
+  Wallpapers and Soloify.
+- Follow the cumulative Library, playback, scrobble, Shortcut, themed page and touch checks
+  in §123–126 and the new items from the release B port round.
+
 ## How to check a build now
 
 ```sh
