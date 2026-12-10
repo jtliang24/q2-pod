@@ -541,6 +541,7 @@ CALL_SITE_PURPOSES = {
     'LYRIC_SOURCES': "a found lyric isn't overwritten by NetEase's",
     'FOLDER_PLAY': 'a Folder play replaces the open Now Playing',
     'HOLD_KEYS': 'Play/Pause and Return hold time',
+    'KEY_EMITTED': 'A hold released inside its own dispatch leaves no mark',
     'MAINSCHEDULING_CALL': 'pace player scheduling',
     'TAG_TEXT': 'tag text GBK only when it reads as GBK',
     'GENRE_COPY': 'long genre tags stay inside the style field',
