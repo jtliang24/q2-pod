@@ -7690,6 +7690,45 @@ if is_m1plus:
     assert m.call(address=HOOKS['systembar_showface'][0],args=(bar,0,0,0),gap=0)==0
     assert ('stock_showface',bar) in [c[:2] for c in m.calls] and m.nodes[state]['visible']==1 and m.nodes[state]['image']=='bar_play'
     passed()
+
+    # Show Sample Rate finds room between V2.1's back chevron and its centered digit clock.
+    class M1RateMachine(Machine):
+        opened=0
+        way=0
+        def hook(self,u,address,size,unused):
+            a,b,c=(u.reg_read(r) for r in REGS[:3])
+            if address==syms['mclGetOutputWay']: return self.returns(self.way)
+            if address==syms['open@GLIBC_2.0'] and self.text(a).startswith('/proc/asound/'):
+                self.opened+=1
+                return self.returns({'hw_params':51,'status':52}.get(self.text(a).rsplit('/',1)[-1],-1))
+            if address==syms['read@GLIBC_2.0'] and a in (51,52):
+                data={51:b'format: S16_LE\nrate: 96000\n',52:b'state: RUNNING\n'}[a][:c]
+                u.mem_write(b,data)
+                return self.returns(len(data))
+            if address==syms['close@GLIBC_2.0'] and a in (51,52): return self.returns(0)
+            return super().hook(u,address,size,unused)
+
+    rate=M1RateMachine(); rate.config.update(SAMPLERATE='1')
+    rate.mock('strstr@GLIBC_2.0')
+    rate.handlers[payload_syms['stock_showface_trampoline']]='stock_showface'
+    rate_bar=asset_tree(rate,home_ipod.STATUS_BAR)
+    rate.word(rate_bar+O['W_PARENT'],rate.wm); rate.word(syms['system_bar'],rate_bar)
+    rate.word(rate_bar+O['W_W'],O['UI_W'])
+    rate.top=rate.node('window','sysset_page')
+    rate_back=named(rate,rate_bar,'img_back')
+    rate_clock=named(rate,rate_bar,'bar_dclock')
+    def rate_tick():
+        return rate.call(address=HOOKS['systembar_showface'][0],args=(0,0,0,0),gap=0)
+    def painted_rate():
+        rate.call(address=HOOKS['widget_on_paint_background'][0],args=(rate_bar,rate.canvas,0,0),gap=0)
+        return [t for t in rate.letters if t['text']=='96k']
+    assert not painted_rate() and not rate.opened
+    assert rate_tick()==0 and rate.opened==2 and ('widget_invalidate_force',rate_bar) in [c[:2] for c in rate.calls]
+    (sample,)=painted_rate()
+    assert sample['rect'][0]==rate.get(rate_back+O['W_W'])+O['STATUS_GAP']
+    assert sum(sample['rect'][::2])+O['STATUS_GAP']<=rate.get(rate_clock+O['W_X']) and rate.opened==2
+    rate.way=1
+    assert rate_tick()==0 and not painted_rate() and rate.opened==2; passed()
 else:
     # The status bar as built (ui/system_bar.bin), laid out by the stock row layouter
     # (children_layouter_default, 0x63bda8) with every icon shown: the icons, 16px high and drawn
@@ -23454,8 +23493,8 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.1's Brightness and 
     # then Hide (1.9.4: its own page of Hide Streaming and Hide Folder, 1.8.4's Home rows, and Hide Apps and Hide App
     # Store, 1.8.9's Library rows; no Games row on the M1). Shortcut after Home, as the themes' options have it (upstream
     # 1.6.4 left Controls for Appearance)
-    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Shortcut','Battery','Centred Now Playing','Hide'] and texts()[0]=='Theme: Minimal'
-    assert click(7)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
+    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Shortcut','Battery','Centred Now Playing','Show Sample Rate','Hide'] and texts()[0]=='Theme: Minimal'
+    assert click(8)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     assert icons[:7]==['sset_display']*3+['pset_covermode','pset_covermode','sset_powermanager','pset_covermode'] and texts()[3]=='Home: Split'
     # Centred Now Playing (ipod-ui 4.6): a switch that only saves; the next Now Playing opens V2.1's own page.
     load=HOOKS['ui_loader_load_widget_with_parent'][0]; m.handlers[int(manifest['patch_symbols']['stock_ui_load_trampoline'],16)]='stock_ui_load'
@@ -23491,13 +23530,15 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.1's Brightness and 
         assert click(2)==[(value,'IPOD','MINIMAL_ACCENT')] and texts()[2]=='Accent: '+name,name
     for value,name in ((1,'Percent'),(2,'Icon + Percent'),(3,'Percent Inside'),(0,'Icon')):
         assert click(5)==[(value,'IPOD','BATTERY')] and texts()[5]=='Battery: '+name,name
+    assert switch_image(m,rows[7])=='switch_off'
+    assert click(7)==[(1,'Q2POD','SAMPLERATE')] and switch_image(m,rows[7])=='switch_on'
+    assert click(7)==[(0,'Q2POD','SAMPLERATE')] and switch_image(m,rows[7])=='switch_off'
     # Hide's page: Hide Streaming and Hide Folder, switches saved as Q2POD HIDESTREAM and HIDEFOLDER (Home: m1_home_modes),
     # then Hide Apps and Hide App Store
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=5)
     assert texts()==['Hide Streaming','Hide Folder','Hide Apps','Hide App Store'],texts()
     for i,key in ((0,'HIDESTREAM'),(1,'HIDEFOLDER'),(2,'HIDEAPPS'),(3,'HIDESTORE')):
         for value in (1,0): assert click(i)==[(value,'Q2POD',key)],(key,value,texts()[i])
-    not_ported("1.9.7 Show Sample Rate (samplerate.c, scenarios/sample_rate.py): V2.1 needs its status-bar painter")
     passed()
     # Cover Flow's rows: Artist View cycles Cover Flow, List and Grid (Q2POD ARTISTCF); Refresh Cover Flow drops both
     # art caches' folders and the image cache, with a toast, and saves nothing.

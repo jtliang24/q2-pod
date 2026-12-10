@@ -1,4 +1,4 @@
-/* Show Sample Rate (docs/internals.md#sample-rate-in-the-status-bar): the rate the Q2 sends to its
+/* Show Sample Rate (docs/internals.md#sample-rate-in-the-status-bar): the rate the player sends to its
  * jacks or a USB DAC, read from the open playback PCM, as the status bar's small text: "44.1k",
  * "192k", "DSD64". The parsing and the text are plain C, which test/unit/test_samplerate.py
  * builds on the host (-DPEQ_HOST). */
@@ -149,7 +149,7 @@ int sr_setting
 #ifndef PEQ_HOST
 /* The text the tick read and how far bar_sync's right-hand group reaches; the widths drawn by,
  * measured again only when key (the text, Classic's title, their faces, the clock's form) changes:
- * the text's, the widest clock's and the title's; at, the x + 1 the last paint drew it at, 0 none.
+ * the text's, the widest clock's (on Q2) and the title's; at, the x + 1 the last paint drew it at, 0 none.
  */
 static struct {
     char text[16];
@@ -177,7 +177,8 @@ static int measure(canvas_t *canvas, const unsigned *s, unsigned n, int px) {
 /* The bar's background paint: the text at the battery number's size and ink, in the room nothing
  * else takes, never over the widest clock or a title in its place. Minimal and Modern try after
  * the play state and EQ (or the Q2 mark) first, Classic left of its icons, then after its title's
- * ink. A new place repaints the bar after this frame, which may still show the old one.
+ * ink. M1 Plus fits the rate around the back chevron and the centered stock clock. A new place
+ * repaints the bar after this frame, which may still show the old one.
  * ponytail: the clock's room is its widest text in English's 12-hour form: a language whose PM
  * or AM is wider may reach the text. */
 void bar_rate_paint(widget_t *bar, canvas_t *canvas) {
@@ -186,6 +187,20 @@ void bar_rate_paint(widget_t *bar, canvas_t *canvas) {
     widget_t *row = st.bar_slot ? P(st.bar_slot, W_PARENT) : (void *)0, *t = st.bar_title;
     int at = 0;
     if (n && row && rb.used) {
+#if M1PLUS
+        widget_t *clock = widget_lookup(bar, "bar_dclock", 1);
+        int px = BATT_PX;
+        unsigned key = hash_bytes(fnv(FNV_SEED, (const unsigned char *)rb.text),
+                                  (const unsigned char *)&px, sizeof px);
+        if (key != rb.key) {
+            rb.key = key;
+            rb.w = measure(canvas, label, n, px);
+        }
+        widget_t *back = st.bar_back;
+        /* The left group starts at x=0, and its only visible child is the chevron. */
+        int left = back && widget_get_visible(back) ? I(back, W_X) + I(back, W_W) : 0;
+        int c0 = clock ? I(clock, W_X) : 0, c1 = clock ? c0 + I(clock, W_W) : I(bar, W_W);
+#else
         static const unsigned none = 0;
         const unsigned *title = t && widget_get_visible(t) ? widget_get_text(t) : (void *)0;
         if (!title) title = &none;
@@ -226,6 +241,7 @@ void bar_rate_paint(widget_t *bar, canvas_t *canvas) {
             widget_t *clock = st.bar_titled ? widget_lookup(bar, "label_clock", 1) : (void *)0;
             if (clock) c0 = I(clock, W_X), c1 = c0 + I(clock, W_W);
         }
+#endif
         int lx = left + STATUS_GAP,
             rx = I(row, W_X) + I(st.bar_slot, W_X) + I(st.bar_slot, W_W) - rb.used - STATUS_GAP -
                  rb.w,

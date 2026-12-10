@@ -340,8 +340,8 @@ static const struct {
              { &lock_rows[2], "LOCKSLIDER" },
              { &lock_rows[3], "LOCKRETURN" },
              { &lock_rows[4], "LOCKWHEEL" },
+             { &sr_setting, "SAMPLERATE" },
 #if M1PLUS
-             { 0, 0 }, /* Show Sample Rate awaits its V2.1 bar port. */
              { 0, 0 }, /* Crossfeed */
              { 0, 0 }, /* Split Artists */
              { 0, 0 }, /* Split Genres */
@@ -350,7 +350,6 @@ static const struct {
              { &st.knob_mode, "KNOB" },
              { &st.knob_reverse, "KNOBDIR" },
 #else
-             { &sr_setting, "SAMPLERATE" },
              { &st.crossfeed, "CROSSFEED" },
              { &split_on[0], "SPLITARTISTS" },
              { &split_on[1], "SPLITGENRES" },
@@ -542,7 +541,7 @@ static int pod_click(void *ctx, event_t *event) {
         if (i == POD_SCAN_DURATIONS && !*value) durations_cancel();
         if (i == POD_CF_POSITION) coverflow_position_reset();
         if (i == POD_HIDE_STREAM || i == POD_HIDE_FOLDER) coverflow_home_layout();
-        if (!M1PLUS && i == POD_SAMPLERATE && bar_rate_stale()) bar_repaint(0); /* the tick's read, now */
+        if (i == POD_SAMPLERATE && bar_rate_stale()) bar_repaint(0); /* the tick's read, now */
         /* Layout: the Lock Screen page's rows again (Clock is Default's); the next lock window
          * takes it */
         if (i == POD_LOCKLAYOUT) lockscreen_layout_turned(window_of(sg.pod_label[i]));

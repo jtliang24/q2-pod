@@ -949,7 +949,7 @@ M1PLUS_NAV_STANDINS = {
 # No V2.1 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
     'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
-    'name_sort.c', 'playlist_repair.c', 'record_sort.c', 'samplerate.c', 'scan_subfolder.c',
+    'name_sort.c', 'playlist_repair.c', 'record_sort.c', 'scan_subfolder.c',
     'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {

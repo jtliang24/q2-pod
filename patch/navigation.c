@@ -3718,7 +3718,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         bar_sync(bar);
         bar_title_sync(top);
         bar_title(bar, top);
-        if (!M1PLUS && w == bar && P(canvas, CANVAS_LCD)) bar_rate_paint(bar, canvas);
+        if (w == bar && P(canvas, CANVAS_LCD)) bar_rate_paint(bar, canvas);
         if (st.action_view) action_row(st.action_view);
 #if M1PLUS
         np_sync(top); /* the M1 owns its Now Playing repaint and times */
