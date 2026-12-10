@@ -494,6 +494,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
                       (0x6a4958, 0x00642023, 0x00603025),   # subu $a0, $v1, $a0 -> move $a2, $v1, the jal's slot
                       (0x6a495c, 0x0242282b, 0x10000002),   # sltu -> b 0x6a4968, the bnez
                       (0x6a4960, 0x14850003, 0)),           # bne -> nop, the b's slot
+        # Like V1.36's KEY_EMITTED, V2.1's timer marks the record after dispatch. A modal
+        # release can have cleared it and a fresh key-down does not clear the emitted word.
+        # Store the record's key as its mark: 0 leaves an empty record ready for reuse.
+        'KEY_EMITTED': ((0x6a4a24, 0x24020001, 0x8e820000),),  # li v0,1 -> lw v0,0(s4)
     },
 }
 CALL_SITE_PURPOSES = {
@@ -582,7 +586,6 @@ M1PLUS_PORTS = {
     'SCAN_SUBFOLDER': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
     'SCAN_RELIST': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
     'WIFI_NAME_CALLS': ('unported', "1.9.9: the V2.1 supplicant name decoder calls are not mapped"),
-    'KEY_EMITTED': ('unported', "1.9.9: V2.1 uses its own hold and release path"),
     'DISC_ROWS': ('unported', "1.9.9: V2.1 keeps its stock album and song rows"),
     'TAG_YEAR': ('unported', "1.9.8: V2.1's TagLib call at 0x5ecbe0 still stores only the year"),
     'ARTIST_ALBUM_MATCH': ('native', "V2.1's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
