@@ -401,6 +401,8 @@ int album_cmp(void *a, void *b);
 int spoken(const char *path);         /* navigation.c: under Podcasts or Audiobooks, or an M4B */
 void peq_attach(void);                /* peq_ui.c */
 void peq_page_replace(widget_t *old); /* peq_ui.c: the open EQ page closed for a new one */
+/* navigation.c: an app's place in a song on the card, for addon.c */
+void ringnav_place(const char *path, int sec);
 /* navigation.c: the settings rows pod_rows builds (pods and its Q2POD keys); pod_value(i) is
  * one's value (only rows with a pods entry), read once from config.ini. */
 enum {
@@ -449,8 +451,8 @@ enum {
     POD_CF_DUP_SONGS,
     POD_LOCKLAYOUT, /* the Lock Screen's Layout: 1 At a Glance (lock_glance.c), else Default */
     POD_LOCKGROUND, /* At a Glance's Background: 0 Cover Colour, 1 Plain, 2 Blurred Cover */
-    POD_LOCKSLIDER, /* At a Glance's Classic Slider: 1 the grey slider and its shine, 0 (default)
-                       flat */
+    POD_LOCKSLIDER, /* At a Glance's Slider: 0 (default) Flat, 1 Classic, the grey slider and its
+                       shine, 2 Off, none while Return or the wheel unlocks */
     POD_LOCKRETURN, /* the Lock Screen's Return Unlocks: 1 (default) Return unlocks, 0 nothing */
     POD_LOCKWHEEL, /* At a Glance's Wheel Unlocks: 1 the wheel moves the knob, 0 (default) volume */
     POD_SAMPLERATE, /* Appearance: show the audio output rate when it fits */

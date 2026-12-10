@@ -860,7 +860,7 @@ def test_link_last_fm_follows_stocks_network_rows_while_the_api_pair_is_there(fw
     ui = Ui(fw)
     Config(fw, API_KEY='key', API_SECRET='secret')  # .scrobble.ini's [LASTFM]
     page = Network(fw, ui)
-    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Link Last.fm']
+    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Link Last.fm', 'Automatic Uploads']
     link = C.cast(fw.lib.lastfm_link, C.c_void_p).value
     assert [fn for w, evt, fn, ctx in ui.handlers if w == button_of(page.view, 'Link Last.fm').addr] == [link]
 
@@ -870,7 +870,50 @@ def test_link_last_fm_shows_with_only_q2_pods_own_api_pair(fw):
     ui = Ui(fw)
     Config(fw)
     app_pair(fw)
-    assert titles(Network(fw, ui).view) == ['stock_0', 'stock_1', 'stock_2', 'Link Last.fm']
+    assert titles(Network(fw, ui).view) == ['stock_0', 'stock_1', 'stock_2', 'Link Last.fm', 'Automatic Uploads']
+
+
+def test_automatic_uploads_shows_once_linked_and_its_switch_is_what_the_card_saved(fw):
+    """Automatic Uploads ([SCROBBLE] AUTO) under Link Last.fm: hidden until the card can upload, shown as Link
+    Last.fm comes back to Network linked; Centre writes AUTO, and the switch reads it back, a refused write too."""
+    from test_scrobble import app_pair
+    ui = Ui(fw)
+    config = Config(fw)
+    app_pair(fw)
+    stored = [0]
+    fw.mock('toolsWriteConfig', lambda path, section, key, value, *_:
+            -1 if not stored[0] else config.values.__setitem__(C.string_at(key), C.string_at(value)) or 0)
+    page = Network(fw, ui)
+    button = button_of(page.view, 'Automatic Uploads')
+    label = button.labels()[0]
+
+    def front():  # Network on top again
+        for w, evt, fn, ctx in ui.handlers:
+            if w == page.win.addr and evt == O['EVT_WINDOW_FOREGROUND']:
+                C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(fn)(ctx, None)
+    assert not button.parent.visible and row_of(label) == ('Automatic Uploads', 'Off')  # Q2 Pod's pair, no key
+    front()
+    assert not button.parent.visible
+    config.values[b'SESSION_KEY'] = b'sk'  # linked
+    front()
+    assert button.parent.visible
+    ui.click(button)
+    assert row_of(label) == ('Automatic Uploads', 'Off')  # the write refused: as the card has it
+    stored[0] = 1
+    ui.click(button)
+    assert row_of(label) == ('Automatic Uploads', 'On') and config.values[b'AUTO'] == b'1'
+    config.values[b'AUTO'] = b'0'  # three failed uploads turned it off
+    front()
+    assert row_of(label) == ('Automatic Uploads', 'Off')
+
+
+def test_automatic_uploads_shows_with_listenbrainz_alone(fw):
+    ui = Ui(fw)
+    Config(fw, TOKEN='tok', AUTO=1)  # .scrobble.ini's [LISTENBRAINZ], no Last.fm pair in this build
+    page = Network(fw, ui)
+    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Automatic Uploads']
+    button = button_of(page.view, 'Automatic Uploads')
+    assert button.parent.visible and row_of(button.labels()[0]) == ('Automatic Uploads', 'On')
 
 
 def test_network_without_card_apps_is_stocks(fw):
@@ -1057,6 +1100,15 @@ def test_a_second_fill_rewrites_nothing(fw):
 def test_info_units_only_after_a_number(fw, stock, shown):
     ui = Ui(fw)
     assert Info(fw, ui, {'label_kbps': stock})()['label_kbps'] == shown
+
+
+@pytest.mark.parametrize('stock, shown', [
+    ('Year:20220510', 'Year: 2022-05-10'),  # a full date (tags.c ringnav_tag_year)
+    ('Year:2022', 'Year: 2022'), ('Year:99999999', 'Year: 9999-99-99'), ('Year:100000000', 'Year: 100000000'),
+])
+def test_info_year_shows_a_full_date_with_dashes(fw, stock, shown):
+    ui = Ui(fw)
+    assert Info(fw, ui, {'label_year': stock})()['label_year'] == shown
 
 
 @pytest.mark.parametrize('stock, location, shown', [
@@ -2702,7 +2754,8 @@ def test_albums_cover_tasks_take_the_split_keys_and_find_their_art_again(fw, rec
 def test_albums_back_on_its_own_cover_tasks_keeps_the_covers_made(fw, records):
     """Albums back on top (ringnav_albumcovers) over the cover tasks its list made, library_gen as it was: they stay, ready
     flags and all, so the covers made show at once. A step of library_gen (a scan, Refresh Cover Flow, which empties
-    .sldp) or another list's tasks build them again (stock's albumcoverinfo_init, its flags clear)."""
+    .sldp) or another list's tasks, differing in any one row, build them again (stock's albumcoverinfo_init, its flags
+    clear)."""
     lib = Library(fw)
     lib.d[lib.show][:] = albums(records)
     built = []
@@ -2715,8 +2768,12 @@ def test_albums_back_on_its_own_cover_tasks_keeps_the_covers_made(fw, records):
     assert [lib.task(i) for i in range(4)] == [(k, (b'\1', b'\1')) for k in SPLIT_KEYS]
     gen.value += 2
     assert covers(lib.show) == 9 and len(built) == 2
-    lib.tasks(b'Blue', b'Court and Spark', *SPLIT_KEYS[2:])
-    assert covers(lib.show) == 9 and len(built) == 3
+    for row in range(4):
+        names = list(SPLIT_KEYS)
+        names[row] = b'Court and Spark'
+        lib.tasks(*names)
+        assert covers(lib.show) == 9
+    assert len(built) == 6
 
 
 @pytest.mark.parametrize('row, big, key, marked', [(2, 0, b'Greatest Hits\x1fQueen', (1, 0)), (2, 1, b'Greatest Hits\x1fQueen', (0, 1)),
@@ -3343,7 +3400,7 @@ def test_an_artists_page_groups_only_its_tabs_names(fw, st, stand_in, records):
     # their queries: the tab's names alone (none of the twenty)
     assert {n.lower() for n in db.named} == TAB_NAMES
     split, year, cover_flow, again = db.sent
-    assert cover_flow == again and 'else 0 end) desc,album' in year
+    assert cover_flow == again and '*10000 end) desc,album' in year
     hidden = "case when substr(fileurl,1,16)='/mnt/mmc/Hidden/' collate nocase then 0 else 1 end"
     for sql in (split, year, cover_flow):
         assert " and (album collate nocase in (" in sql and "'Rock ''n'' Roll'" in sql and 'Album 00' not in sql, sql

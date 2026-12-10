@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = '4e298cab6c12d86cfc55565645f7e3ae11d3fb44677a93ca13991e7184ecec4e'
 DEMO_SHA = 'e65d638d6e70332b4c3193af8ac2044941ec0157d20e41e40233aac5b0c2c59f'
 Q2_TAR_SHA = '7f57884420e324ac3263571d96a35f04bbef79f35dac34162655c5822bdaa684'  # the update.tar in the ZIP, alone
-VERSION = '1.9.7'  # major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '1.9.8'  # major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'DiamondBond/q2-pod'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -494,8 +494,8 @@ DEFAULT_CONFIG = 'release/assets/default/raw/config.ini'
 DEFAULT_CONFIG_OFF = (b'COVERMODE', b'STANDBYMODE', b'WHEELMODE')
 def default_config(config, keys=DEFAULT_CONFIG_OFF):
     for key in keys:
-        check(config.count(b'\n%s=1\n' % key) == 1, 'Unexpected default config.ini')
-        config = config.replace(b'\n%s=1\n' % key, b'\n%s=0\n' % key)
+        config, n = re.subn(rb'(?m)^%s=1$' % key, b'%s=0' % key, config)
+        check(n == 1, 'Unexpected default config.ini')
     # Stock's ends without a newline, so the first section a save added came out as NAVHIDE=0[Q2POD], which no read
     # finds: the first Q2 Pod setting saved after a reset was lost once.
     return config if config.endswith(b'\n') else config + b'\n'
@@ -713,6 +713,9 @@ TAG_TEXT = (0x5d8ad4, 0x0320f809)
 # title at +0x280) becomes jal ringnav_genre_copy. Its delay slot still loads the joined genre into
 # a1; bounding this one copy covers both the library scan and the player's tag reads.
 GENRE_COPY = (0x5d8f34, 0x0320f809)
+# toolsGetMusicInfo's taglib_tag_year(tag) (lw t9 of its GOT slot, jalr, the tag into a0 in the delay slot)
+# becomes jal ringnav_tag_year(tag, file): the lw becomes move a1,s3, the TagLib file since taglib_file_new.
+TAG_YEAR = (0x5d9070, 0x8f99f610)
 # The CUE sheet parser (the unnamed function after toolsFreeStSongInfo) ran each field through the same
 # toolsIconvConvert(field, "utf-8", "gbk"); its seven bal become jal ringnav_cue_text.
 CUE_TEXT = (0x5d3328, 0x5d33ec, 0x5d34a4, 0x5d3560, 0x5d3820, 0x5d3bdc, 0x5d3f64)
@@ -725,6 +728,13 @@ DIALOG_CLOSE = 0x652874
 # slot) becomes jal ringnav_scan_dir, which skips every hidden folder, as Folder view's list does: a card
 # app's own (q2-deezer's stream cache) never joins the Library.
 SCAN_DIRS = (0x5d6864, 0x0320f809)
+# An artist's albums tab (getAlbumByAlbumArtist, Album Artist mode) finds its albums by albumsonger like the name,
+# case aside, as Artists groups the names (COLLATE NOCASE). Its row callback (0x5070c0) then kept a row only if
+# strcmp(name, the row's albumsonger) was 0, so an album artist spelled "Florence + the Machine" on some albums and
+# "Florence + The Machine" on others showed one spelling's albums. The callback's lw $25 of strcmp's GOT slot
+# becomes a load of strcasecmp's slot, STRCASECMP_GOT from GP, which demo already imports, so the match is case aside.
+ARTIST_ALBUM_MATCH = (0x507134, 0x8f99f8dc)  # lw $25, -0x724($gp)
+STRCASECMP_GOT = -0x8d4
 # Library Albums' cover cache names (navigation.c art_key): the row renderer's snprintf of the name,
 # with a2 the row (addiu a2,"%s" becomes move a2,s3), the Albums page's albumcoverinfo_init calls
 # and the album page's big cover snprintf become jal to the payload; so do an artist page's albums
@@ -1634,6 +1644,7 @@ FUNCTIONS = {
  # Long Songs (library_lists.c): a file's length, probed once, as stock's scanner reads tags
  'taglib_file_new': ('void *', 'const char *, int'),
  'taglib_file_tag': ('void *', 'void *'),
+ 'taglib_tag_year': ('unsigned', 'void *'),  # tags.c ringnav_tag_year
  'toolsCheckItemExist': ('int', 'void *, const char *, int'),
  'toolsGetMusicInfo': ('int', 'int, char *, const char *'),
  'toolsFixId3ErrorCode': ('void', 'int, const char *, char *, char *, int'),  # tags.c ogg_music_info
@@ -2168,7 +2179,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     from ipod import (AUDIT, ARTIST_ALBUMS, SETTINGS_ICONS, inc, UI_ASSETS, patch_asset,
                       QUIET_ICONS, quiet_icon, imagemagick, patch_code, CLOSE_LOAD, DUMMY_LOAD, patch_style, patch_word, branch, settings_icon,
                       STATUS_ICONS, status_icon, row_icon, pane_icon, ART_PLACEHOLDERS, sized_art, PLAYING_STOCK, PLAYING_PAGE, playing_stock,
-                      set_assets)
+                      set_assets, STOCK_ROWS)
     contexts = re.findall(r'"([^"]+)"', (ROOT/'patch/contexts.inc').read_text())
     check(contexts, 'No navigation contexts audited')
     windows, chinese = set(), set()  # chinese: the UI assets english_ui rewrites
@@ -2350,6 +2361,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
           'genre copy: expected strcpy import')
     patch_word(patched, *GENRE_COPY, jal(ps['ringnav_genre_copy']),
                'long genre tags stay inside the style field')
+    patch_word(patched, *TAG_YEAR, 0x02602825, 'year tag: TagLib file to a1')  # or a1,s3,zero
+    patch_word(patched, TAG_YEAR[0] + 4, 0x0320f809, jal(ps['ringnav_tag_year']), 'year tag keeps a full date')
     for address in CUE_TEXT:
         patch_word(patched, address, branch(0x04110000, address, syms['toolsIconvConvert']),
                    jal(ps['ringnav_cue_text']), 'CUE text read as UTF-8, GBK or Windows-1252')
@@ -2358,6 +2371,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     check(word(raw_demo, SCAN_DIRS[0] + 4) == 0x24a59870,
           'library scan: expected the "." exclusion')
     patch_word(patched, *SCAN_DIRS, jal(ps['ringnav_scan_dir']), 'the library scan skips hidden folders')
+    check(word(raw_demo, GP + STRCASECMP_GOT) == syms['strcasecmp@GLIBC_2.0'], "artist albums: expected strcasecmp's GOT slot")
+    patch_word(patched, *ARTIST_ALBUM_MATCH, 0x8f990000 | (STRCASECMP_GOT & 0xffff), "an artist's albums match its name case aside")
     for address, old, new in DROP_CACHES:
         patch_word(patched, address, old, new, 'keep the page cache')
     for address, old, new in BT_INPUT:
@@ -2627,7 +2642,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
         path = 'usr/share/web/cgi-bin/%s.cgi' % n
         changed_assets[path] = dict(original_sha256=sha(cat(path)), sha256=sha(q2cgi))
         p = swap_inode(p, path.encode(), out/'q2cgi')
-    patched_ui = list(UI_ASSETS)
+    patched_ui = list(UI_ASSETS) + list(STOCK_ROWS)  # stock's pages too: a list reaching the screen's foot
     check(chinese, 'No Chinese UI text found')
     assets = ['ui/'+rel for rel in patched_ui + sorted(chinese - set(patched_ui))] + ['strings/en_US.bin']
     assets += ['styles/'+rel for rel in AUDIT['styles']]

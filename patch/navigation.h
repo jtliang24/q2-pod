@@ -56,6 +56,7 @@ typedef struct {
     int wheel_ctx;
     /* iPod: a Return by button ends touch mode once stock has handled it */
     unsigned untouch_timer;
+    int relight; /* this touch landed with the selection shown: its lift shows it again */
     /* iPod: the row pressed_pill last drew grey, and the repaint once it is released */
     widget_t *press_row;
     unsigned press_timer;
@@ -360,7 +361,7 @@ extern int stock_keyup_trampoline(void *, event_t *), stock_touch_trampoline(voi
 extern int scrobble_ready(int *linkable), scrobble_start(void), scrobble_poll(int *sent),
     scrobble_flag(const char *key), scrobble_value(const char *key);
 extern int scrobble_ask(const char **name), scrobble_strip(void), scrobble_missing(void),
-    scrobble_auto_off(void);
+    scrobble_auto_set(int on);
 int scrobble_auth(const char *key, const char *secret, const char *token, char *json, unsigned cap);
 void scrobble_pair(char *key, char *secret);
 int lastfm_link(void *ctx, event_t *event);

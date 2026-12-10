@@ -1,5 +1,16 @@
 # Changelog
 
+- **1.9.8**:
+  - Scrobbling: **System settings → Network** has an **Automatic Uploads** switch once Last.fm or ListenBrainz is set up, under **Link Last.fm**. It turns automatic uploads on and off, so you no longer add `AUTO=1` to `.scrobble.ini` by hand.
+  - Scrobbling: when the screen goes off on **Link Last.fm**, Centre wakes it again. It stayed dark, with only the click, until a reset.
+  - Card apps: a sleep timer whose line ends in CRLF, as Windows writes it, is taken. It was dropped.
+  - View Queue: songs added from **Folders** with **Play Next** or **Add to Queue** show their file names. They said **(null)**.
+  - Lock Screen: under **At a Glance**, the **Classic Slider** switch is now a **Slider** row: **Flat**, **Classic** or **Off** (#594). **Off** removes slide to unlock, and the album art grows into its space. Unlock with Return or, with **Wheel Unlocks** on, three clicks of the wheel. If **Return Unlocks** and **Wheel Unlocks** are both off, the slider stays. Thanks to Lapis for the idea.
+  - Library: albums from the same year are listed in the order of their full release dates, then by name, when the tags have a full date such as `2022-05-10`. This applies to an artist's albums, Cover Flow's **Year** and **Artist** sorts, and the **Years** tab. **Now Playing → Info** shows the full date. Run **Update Library** once to read the dates. Thanks to vzwicky for the request.
+  - Card apps: an app can tell the Q2 where a podcast or book continues, such as the place you got to on your phone. The episode then starts there. An app also knows each time you open its page, so a podcast app can sync then.
+  - Minimal and Modern: Now Playing's **More** page, **View Queue**, **Go to Album** and **Update Library** reach the bottom of the screen. In 1.9.7 an empty band was still under them (#607).
+  - Now Playing: on the **More** page, the wheel scrolls to the end of the **Multiple Speed** row, so the note under its buttons shows. It stopped part of the way down the row (#607).
+  - Lists: when you lift your finger after a swipe, the highlight comes back: on the row you chose with the wheel, or, if the swipe moved that row off the screen, on the row in the middle of the screen. It stayed hidden until you turned the wheel. After a tap, the highlight still stays hidden until you turn the wheel.
 - **1.9.7**:
   - Cover Flow: an artist who sings on albums that are not their own, such as a soundtrack, a compilation or a song tagged "A feat. B", gets an **Also Appears On…** card after their covers, before **All albums** (#559). It shows those albums; Return goes back to the artist's covers, on the card. An artist with no such album gets no card.
   - Lyrics: Tamil and Hindi lyrics show in Now Playing with their letters joined, in any language, with Languages 1.2.0 or later installed. Their letters were blank.
