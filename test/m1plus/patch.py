@@ -22458,6 +22458,54 @@ def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=
     m.entries=entries
     m.settings_view=view
     return m,rows,lambda:[m.nodes[l]['text'] for l in labels],icons,click
+if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
+    # V2.1's Network page keeps its three stock entries and adds the card rows below them.
+    class NetworkMachine(QueueMachine):
+        def __init__(self,count):
+            super().__init__()
+            self.service_count=count
+            for name in ('addon_network','addon_network_name','addon_network_icon','addon_network_open',
+                         'stock_netservice_trampoline'):
+                self.handlers[payload_syms[name]]='network:'+name
+
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('network:'):
+                return super().hook(u,address,size,unused)
+            index=u.reg_read(UC_MIPS_REG_A0)
+            if name=='network:stock_netservice_trampoline':
+                self.calls.append((name,index,u.reg_read(UC_MIPS_REG_A1)))
+                self.returns(0)
+            elif name=='network:addon_network':
+                self.returns(self.service_count)
+            elif name=='network:addon_network_name':
+                self.returns(self.string(('First service','Second service')[index]))
+            elif name=='network:addon_network_icon':
+                self.returns(self.string('stream_app'))
+            else:
+                self.calls.append((name,index))
+                self.returns(0)
+
+    for count in (0,2):
+        m=NetworkMachine(count)
+        stock=[m.entry(0) for _ in range(3)]
+        view=m.node('scroll_view','netservice_scrollview',list(stock))
+        win=m.node('window','netservice_page',[view])
+        assert m.call(address=HOOKS['systemset_netservice_page_init'][0],args=(win,5,0,0),gap=0)==0
+        stock_calls=[c for c in m.calls if c[0]=='network:stock_netservice_trampoline']
+        assert stock_calls==[('network:stock_netservice_trampoline',win,5)],stock_calls
+        entries=m.nodes[view]['children']
+        assert entries[:3]==stock and len(entries)==3+count
+        for index,row in enumerate(entries[3:]):
+            assert m.nodes[row]['style']=='list_item_style'
+            icon,label,chevron=m.nodes[row]['children']
+            assert m.nodes[icon]['image']=='stream_app' and m.nodes[chevron]['image']=='right_arrow'
+            assert m.nodes[label]['text']==('First service','Second service')[index]
+            click,ctx=m.handler(row,O['EVT_CLICK'])
+            assert m.call(address=click,args=(ctx,m.event,0,0),gap=0)==0
+            assert m.calls[-1]==('network:addon_network_open',index)
+        passed()
+
 m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'])
 def switch_image(m,row):
     """The row's list_toggle switch, by upstream's names (M1 Plus: V2.1's sset_on and sset_off)."""

@@ -28,8 +28,9 @@ static int auto_shown(void *label, event_t *event) {
  * page as is. Hooked on stock's systemset_netservice_page_init (tools/build.py). */
 int ringnav_netservice(void *win, void *ctx) {
     int result = stock_netservice_trampoline(win, ctx), linkable = 0, ready = 0;
-    void *view = win ? widget_lookup(win, "scroll_view_netservice", 1) : (void *)0;
-    if (view) ready = scrobble_ready(&linkable);
+    const char *list = M1PLUS ? "netservice_scrollview" : "scroll_view_netservice";
+    void *view = win ? widget_lookup(win, list, 1) : (void *)0;
+    if (!M1PLUS && view) ready = scrobble_ready(&linkable);
     if (!M1PLUS && linkable)
         widget_set_text_utf8(list_row_core(view, "local_scrobble", lastfm_link, 0, 220, 1),
                              tr("Link Last.fm"));

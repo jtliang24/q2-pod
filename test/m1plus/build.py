@@ -1367,6 +1367,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert all(n[1][2] == m1ipod.UI_W for n in walk(built) if n[0] == 'table_client'), page
         assert all(n[1][3] == m1ipod.PITCH and n[2].get('self_layout') == f'default(w=100%,h={m1ipod.PITCH})'
                    for n in walk(built) if n[0] == 'table_row'), page
+    network = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/systemset/netservice_page.bin'))
+    services, = [n for n in walk(network) if n[0] == 'scroll_view' and n[2].get('name') == 'netservice_scrollview']
+    assert [n[2]['name'] for n in services[3] if n[0] == 'list_item'] == ['listitem0', 'listitem1', 'listitem2']
     # System Setting in the iPod order (m1plus_nav_sysset.c sysset_ipod_order). V2.1's builder makes a row per
     # syssetMenu entry (0..14, or 15 with sset_prove), names it by its index and draws get_systemset_showinfo's icon:
     # one of two tables, memcpy'd by a GPIO, which differ only in Double Tap's. The rows' click

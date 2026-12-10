@@ -116,10 +116,11 @@
 /* no library: its update is unported (addon_poll); no game: Library has no Games row on M1
  * (games.c); 1.7.3's audio, sections, art, window and urls and 1.7.6's sort are unported
  * (docs/m1plus-unported.md); 1.8.9's fieldtext goes with field, wake with urls, audio2 and dim
- * with games; 1.9.0's gameview and volume go with games, and eq, screen, wifi, network, bar and
- * switch are unported; 1.9.1's playkept is the shared .play scan's (stream_poll); 1.9.4's playing is
- * addon_playing.c's, and takeover is unported (no takeover app is listed: netupdate.c m1_hidden) */
-#define ADDON_CAPS "playlist progress pages goto sleep playkept playing"
+ * with games; 1.9.0's gameview and volume go with games, and eq, screen, wifi, bar and switch
+ * are unported. Network is netservice.c's row. 1.9.1's playkept is the shared .play scan's
+ * (stream_poll); 1.9.4's playing is addon_playing.c's, and takeover is unported (no takeover app
+ * is listed: netupdate.c m1_hidden). */
+#define ADDON_CAPS "playlist progress pages goto sleep playkept playing network"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \
@@ -291,8 +292,8 @@ static void slots_read(void) {
         unsigned k = strlen(a->more);
         if (k && a->more[k - 1] == '\r') a->more[k - 1] = 0; /* a Windows editor's line end */
         a->present = !access(a->bin, 0);
-        /* the row's size first (40 px, a Network row's 52), the other scaled to fit on Streaming
-         * (row_layout.c set_child; a Network row draws it 1:1, so one over 52 px shows its middle),
+        /* the row's size first (40 px, a Q2 Network row's 52), the other scaled to fit on Streaming
+         * (row_layout.c set_child; a Q2 Network row draws it 1:1, so one over 52 px shows its middle),
          * else stream_app (one over ART_MAX px either way, or whose size can't be read, counts as
          * none: demo decodes it whole) */
         /* An icon-<theme>.png or icon-40-<theme>.png (theme()->name in lower case, a space a dash:
@@ -310,7 +311,8 @@ static void slots_read(void) {
             for (int i = 1; i >= 0; --i) {
                 int w = 0, h = 0;
                 tk_snprintf(path, sizeof path, CARD "/%s/%s%s%s.png", e->d_name,
-                            icons[a->row == ROW_NETWORK ? 1 - i : i], t ? "-" : "", t ? look : "");
+                            icons[!M1PLUS && a->row == ROW_NETWORK ? 1 - i : i], t ? "-" : "",
+                            t ? look : "");
                 if ((!t || n) && picture_size(path, &w, &h) && w && h && w <= ART_MAX &&
                     h <= ART_MAX)
                     tk_snprintf(a->icon, sizeof a->icon, "file://%s", path);

@@ -689,10 +689,6 @@ M1PLUS_PORTS = {
     'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
                            'volume_dialog_on_keyup, its knob is the volume'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
-    # 1.9.0
-    'systemset_netservice_page_init': ('unported', "1.9.0's 0d7f06c8: card apps whose q2app says row=network (a VPN) "
-                                                   "after stock's rows in System settings, Network (netservice.c); "
-                                                   'a new feature, not ported in a merge step'),
     # 1.9.1
     'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every stock "
                                    'text; V2.1 has locale_info_tr (0x658db4), not pinned; a new feature, not ported in a '
@@ -1114,6 +1110,7 @@ M1PLUS_HOOKS = {
     # The Bluetooth page's list builder, rebuilt whole on every search and switch: Resume on Connect
     'btmenu_rows': (0x4a3734, 'ringnav_btrows', 'btrows'),
     'memeory_startplayer': (0x4e34dc, 'ringnav_memory', 'memory'),
+    'systemset_netservice_page_init': (0x4a8c90, 'ringnav_netservice', 'netservice'),
     'systemset_powermanager_page_init': (0x4a9d18, 'ringnav_powermanager', 'power'),
     'playset_playset_page_init': (0x4a0c88, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d5300, 'ringnav_start_player', 'start_player'),
