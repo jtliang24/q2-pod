@@ -59,7 +59,15 @@ static int library_scan(int (*stock)(void *, void *), void *a, void *b, int drop
     if (!toolsGetUserStop()) durations_scanned();
     return result;
 }
+#if M1PLUS
+/* V2.1 still uses its stock whole-card scanner. */
+extern int stock_scan_all_trampoline(void *, void *);
+int coverflow_scan_all(void *a, void *b) {
+    return library_scan(stock_scan_all_trampoline, a, b, 1);
+}
+#else
 int coverflow_scan_all(void *a, void *b) { return library_scan(library_update, a, b, 1); }
+#endif
 /* toolsGetFileCreateTime (0x5d0954) dates a song (time_create, Recently Added's order) by stat's
  * st_ctime, on FAT32 the directory entry's creation time, but by st_atime on exFAT cards, where
  * stat has no creation time; every read moves that, so a full update dated the whole library to
@@ -1036,7 +1044,9 @@ static unsigned cover_load __attribute__((section(".scratch"))); /* playback_loa
  * playlist set (docs/internals.md, Cover Flow scope), its load marked for Now Playing's More
  * (coverflow_playlist_queue). A playlist's gone rows stay out of it, the row itself aside (its file
  * was there at the press); play_folder's copy is made before the filtered deque goes. */
+#if !M1PLUS
 extern void albumskip_browsed(int, void *, void *); /* albumskip.c */
+#endif
 void coverflow_play(int row) {
     int cls = cf.scoped == PLAYLISTS ? 0xf001 : 0xff10, at = row;
     void *q = gone ? song_list() : cf.tracks;
@@ -1045,10 +1055,12 @@ void coverflow_play(int row) {
             at -= i < row;
         else
             _deque_push_back(q, deque_at(cf.tracks, (unsigned)i));
+#if !M1PLUS
     /* Album Skip's order: the covers' */
     if (cf.scoped != PLAYLISTS && cf.scoped != ALBUM_TRACKS && cf.albums &&
         (unsigned)cf.album < deque_size(cf.albums))
         albumskip_browsed(0xff10, cf.albums, deque_at(cf.albums, (unsigned)cf.album));
+#endif
     play_folder(q, at, cls);
     if (q != cf.tracks) deque_destroy(q);
     if (cls == 0xf001) cover_load = playback_loads; /* its load, play_folder's */
@@ -1261,7 +1273,9 @@ static int flip_open(void *r, int n) {
             *duration ? duration_seconds(t) : 0; /* empty: switch off, unmeasured or unreadable */
         timed &= sec > 0, total += sec;
         int time_w = strlen(duration) > 5 ? 88 : 66; /* h:mm:ss */
+#if !M1PLUS
         int end = BACK_W - 12;                       /* a disc caption's (discs.c) */
+#endif
         widget_t *title = panel_label(item, 12, 0, *duration ? 260 - time_w : 270, pl ? 26 : row,
                                       track_name(name, sizeof name, t), 25, 1);
         if (gone && gone[i])
@@ -1272,9 +1286,13 @@ static int flip_open(void *r, int n) {
             widget_set_prop_str(label, "style:normal:text_align_h", "right");
             widget_set_prop_int(label, "style:normal:text_color", (int)PANEL_MUTED);
             panel_fit(title, label, (unsigned)strlen(duration));
+#if !M1PLUS
             end = I(label, W_X) - PANEL_TIME_GAP;
+#endif
         }
+#if !M1PLUS
         if (!pl && disc_head(cf.tracks, (unsigned)i)) disc_caption(item, t, end, 0);
+#endif
         if (pl) {
             const char *by = P(t, REC_ARTIST);
             widget_t *artist = panel_label(item, 12, 25, 270, 20, by ? by : "", 18, 0);
@@ -1413,8 +1431,10 @@ static int to_tracks(const void *unused) {
         if (M1PLUS || centred) widget_use_style(widget_get_child(row, 0), STYLE_SCRLABEL_WHITE20C);
         if (centred && tall)
             widget_set_prop_str(widget_get_child(row, 1), "style:normal:text_align_h", "center");
+#if !M1PLUS
         if (cf.scoped != PLAYLISTS && disc_head(cf.tracks, (unsigned)i))
             disc_caption(row, song, 355, centred);
+#endif
     }
     page_push(view, cf.text_albums && cf.scoped == ARTIST_ALBUMS); /* from a list, not the covers */
     return 0;

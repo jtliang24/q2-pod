@@ -845,6 +845,7 @@ void *sorted(void) {
         years_of = out;
     return out;
 }
+#if !M1PLUS
 /* Library -> Albums' list in place, as the covers' (album_sort.c); 0, as it was, out of memory. */
 int coverflow_sort(void *list, int sort) {
     void *out = ordered(list, sort, 0);
@@ -854,6 +855,7 @@ int coverflow_sort(void *list, int sort) {
     deque_destroy(out);
     return 1;
 }
+#endif
 /* albums (split's rows) in place by year, as year_sql, or by name (Playback's Artist album order
  * A-Z), ranked over their names alone (of_names): the query's order, then the albums it missed,
  * then the Unknown album. library_pages.c's artist pages. Out of memory they keep their order. */
@@ -1008,8 +1010,12 @@ unsigned long cf_guests_thread;
 int coverflow_guest_row(void *ctx, int n, char **v, char **c) {
     if (n < 9) return db_song_row_callback(ctx, n, v, c);
     const char *own = guest.album_artist && v[8] && *v[8] ? v[8] : v[4];
+#if M1PLUS
+    if (own && !strcasecmp(own, guest.name))
+#else
     if (own && (!strcasecmp(own, guest.name) ||
                 (tag_split_artists() && tag_split_has(own, guest.name, 1))))
+#endif
         return db_song_row_callback(ctx, n, v, c);
     if (!credits(v[4], guest.name)) return 0;
     void *dir = P(tools_pdeq_directory, 0);

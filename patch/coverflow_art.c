@@ -314,6 +314,7 @@ int coverflow_player_cover(const char *track, const char *dst, int w, int h) {
            beside_art(track, dst, w, h, 0, &left, ff_thumb) ||
            (!marked_empty(track) && ff_thumb(track, dst, w, h, &left));
 }
+#include "m1plus_player_cover.c"
 
 /* parse_albumcovertask_thd's embedded-art calls (Albums grids; Folder view's folder and track
  * rows), made on stock's one cover thread under parse_cover_mutex: stock reads no Ogg picture, so
@@ -455,9 +456,13 @@ int album_art(const char *track, const char *dst, int shared, unsigned *left) {
      * ringnav_album_cover had its own for the file. Stock never nests them, so this order
      * cannot deadlock. */
     pthread_mutex_lock((void *)parse_cover_mutex);
+#if !M1PLUS
     pthread_mutex_lock((void *)g_playcover_mutex);
+#endif
     int ok = toolsGetAlbumCover(track, dst, ART_SIZE, ART_SIZE) == 1;
+#if !M1PLUS
     pthread_mutex_unlock((void *)g_playcover_mutex);
+#endif
     pthread_mutex_unlock((void *)parse_cover_mutex);
     return ok || beside_art(track, dst, ART_SIZE, ART_SIZE, shared, left, thumb_within) ||
            ff_thumb(track, dst, ART_SIZE, ART_SIZE, left);
