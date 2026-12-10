@@ -6353,9 +6353,10 @@ if 'SCAN_REFRESH' in SITES:
     site_patched('SCAN_REFRESH')
     import sqlite3
     class FolderTagsMachine(ScanMachine):
-        def __init__(self,patched=True,cue=False,valid=True,songs=1,title="New artist's tags"):
+        def __init__(self,patched=True,cue=False,valid=True,songs=1,title="New artist's tags",card_removed=False):
             super().__init__({'/m':["it's.flac"]},songs,patched=patched)
             self.valid=valid; self.cue=cue; self.title=title; self.reads=0; self.updates=[]
+            self.card_removed=card_removed
             self.db=sqlite3.connect(':memory:')
             self.db.execute('create table songtable(id primary key,filename,fileurl,album,songer,style,name,composer,albumsonger,year,track,cd_num,time,time_end,time_create,Initial)')
             self.old=(7,"it's.flac","/m/it's.flac",'Old album','Old artist','Old genre','Old title','Old composer','Old album artist',1990,1,1,10 if cue else 0,20 if cue else 0,123,ord('O'))
@@ -6378,12 +6379,15 @@ if 'SCAN_REFRESH' in SITES:
                 name=name[8:]; ret=0
                 if name=='taglib_file_new':
                     assert b==0  # TagLib's vendor ABI: tags only, no audio-properties scan.
-                    ret=123 if self.valid else 0
+                    ret=123 if self.valid and not (self.card_removed and self.reads) else 0
                 elif name=='taglib_file_tag': assert a==123; ret=456
                 elif name in ('toolsTrimLeft','toolsTrimRight'): u.mem_write(a,self.text(a).strip().encode()+b'\0')
                 elif name=='toolsHanziToPinyin': u.mem_write(b,self.text(a).encode()+b'\0')
                 elif name=='toolsGetMusicInfo':
                     self.reads+=1; assert (a,self.text(c))==(0,"/m/it's.flac"); ret=1
+                    if self.card_removed:
+                        self.returns(ret)
+                        return
                     for off in (0,0x100,0x200,0x280,0x480,0x580): u.mem_write(b+off,(self.title if off==0x280 else "New artist's tags").encode()+b'\0')
                     for off,v in ((0x680,2026),(0x684,2),(0x688,3)): self.word(b+off,v)  # year, disc, track
                 elif name=='toolsUpdateDbTable':
@@ -6401,6 +6405,10 @@ if 'SCAN_REFRESH' in SITES:
                 assert row==((7,*m.old[1:3],*(["CUE's tags" if cue else "New artist's tags"]*6),2026,3,2,*m.old[12:15],ord('C' if cue else 'N')) if changed else m.old),(patched,cue,valid,row)
                 assert m.db.execute('select * from songtable where id=8').fetchone()==(8,*m.old[1:12],30,40,456,ord('O'))
                 passed()
+    m=FolderTagsMachine(card_removed=True)
+    assert m.rescan()==1 and m.reads==1 and not m.updates
+    assert m.db.execute('select * from songtable where id=7').fetchone()==m.old
+    passed()
     # A song's date (toolsGetFileCreateTime) is the card's creation stamp from statx, which reads never
     # move (#170, #188); stock's own date stands in without one: a failed call, no btime or a zero stamp.
     for btime,mask,error,expect in ((1700000000,0x800,0,1700000000),(1700000000,0x7ff,0,0),(0,0x800,0,0),(1700000000,0x800,2,0)):

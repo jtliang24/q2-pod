@@ -289,9 +289,6 @@ static int tags_valid(const char *path) {
  * finds it. Update Library's names the row, whose creation time, depth and rate follow too, as a
  * full scan's would. */
 int tags_refresh(void *row, unsigned id) {
-#if M1PLUS
-    (void)id; /* no full-library scanner */
-#endif
     const char *path = P(row, REC_PATH), *name = P(row, REC_NAME);
     if (!path || !name) return 0;
     char info[0x698] = { 0 }, sql[8192];
@@ -300,13 +297,9 @@ int tags_refresh(void *row, unsigned id) {
         /* A folder scan's row reads tags without the audio-properties probe; an Update Library's
          * row takes its depth and rate, as its insert does. A read that gives no tags is checked
          * once more by TagLib: a card pulled since the first look keeps the row as it is. */
-#if M1PLUS /* keep folder scans on the V2.1 tag path, without an audio-properties probe */
-        if (!tags_valid(path) || toolsGetMusicInfo(0, info, path) != 1) return 0;
-#else
-        if (!tags_valid(path) || toolsGetMusicInfo(id != 0, info, path) != 1 ||
+        if (!tags_valid(path) || toolsGetMusicInfo(!M1PLUS && id != 0, info, path) != 1 ||
             (!TAGGED(info) && !tags_valid(path)))
             return 0;
-#endif
     }
     static const char *const fields[] = { "album", "songer",   "style",
                                           "name",  "composer", "albumsonger" };
