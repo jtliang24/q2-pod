@@ -15,21 +15,20 @@ andsuor/q2-subsonic Subsonic
 A4Link/q2-jellyfin Jellyfin
 lampsonlnguyen/q2-plex Plex
 m-d-e-v/q2-podcasts Podcasts
-group-a-study/q2-pocket Pocket
 harpmudd/q2-lma Live Music Archive
-group-a-study/q2-bandcamp Bandcamp
 DiamondBond/q2-airplay AirPlay
 lampsonlnguyen/q2-utilities-app Utilities
-lampsonlnguyen/q2-weather Weather
 lampsonlnguyen/q2-books Books
 DiamondBond/q2-eq-studio EQ Studio
 DiamondBond/q2-deck Deck
 DiamondBond/q2-mixtape Mixtape
 DiamondBond/q2-groovebox Groovebox
+lampsonlnguyen/q2-ambient Ambient
 DiamondBond/q2-videos Videos
 js-surya/q2-tailscale Tailscale
 js-surya/q2-vault Vault
 DiamondBond/q2-devices Devices
+lampsonlnguyen/q2-wallpapers Wallpapers
 [Games]
 DiamondBond/q2-fidget Buddy
 lampsonlnguyen/q2-arcade Arcade Games

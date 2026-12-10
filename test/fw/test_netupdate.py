@@ -3613,6 +3613,21 @@ def test_a_tabs_badge_counts_its_own_updates(fw):
     assert (s.props[(88, '_b0')], s.props[(88, '_b1')]) == (1, 1)  # the count is the rows'
 
 
+@pytest.mark.parametrize('theme', (b'0', b'1', b'2'))  # Minimal, Classic, Modern
+def test_the_tabs_strip_is_a_view_across_the_page_s_top(fw, theme):
+    """store_tabs makes the strip a view on the page at its top left, as wide as the screen, as its paper is painted
+    (375 px); its height is not asserted."""
+    Config(fw, THEME=theme)
+    made = []
+    fw.mock('widget_factory_create_widget', lambda f, kind, parent, x, y, w, *_: made.append(
+        (C.string_at(kind), parent, C.c_int(x).value, C.c_int(y).value, C.c_int(w).value)) or 88)
+    view, list_ = block(fw, size=0x200), block(fw, size=0x200)
+    C.c_void_p.from_address(view + O['W_PARENT']).value = list_  # Classic moves the list down under it
+    names = (C.c_char_p * 2)(b'Apps', b'Games')
+    assert fw.fn('store_tabs', C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p)(77, view, names, None) == 88
+    assert made == [(b'view', 77, 0, 0, 375)]
+
+
 def test_update_all_counts_both_tabs_and_waits_each_update_its_turn(fw):
     card = Disk(fw, {SOURCES: b'me/q2-foo Foo\nme/q2-qux Qux\n[Games]\nyou/q2-bar Bar\n',
                      b'/mnt/mmc/.q2/apps/foo.tag': b'1.0', b'/mnt/mmc/.q2/apps/bar.tag': b'1.0'})
@@ -3715,9 +3730,15 @@ def test_app_store_paints_a_rows_state_as_a_word(fw, theme):
     # Classic's face draws smaller at a px than stock's: its sizes take its rows' step, 27 to 20
     assert {o.px for o in ops} == {16 if theme == b'1' else 12}
     assert words(ops)[0][1] == (0xffffffff if theme == b'0' else tone(fw, 0))  # in the accent, Minimal's in white
+    y, h = words(ops)[0][2][1::2]
+    assert 2 * y + h == C.c_int.from_address(row + O['W_H']).value  # centred on the row's middle
     fw.fn('store_state', None, C.c_void_p, C.c_int)(row, ST_INSTALL)
     ops, texts = painted(row)
     assert texts == ['INSTALL'] and grey(words(ops)[0][1])  # the others muted
+    muted = words(ops)[0][1]
+    fw.fn('store_state', None, C.c_void_p, C.c_int)(row, ST_INSTALLED)
+    ops, texts = painted(row)
+    assert texts == ['INSTALLED'] and words(ops)[0][1] == muted  # INSTALL's muted ink: not Update's white or accent
     fw.fn('store_state', None, C.c_void_p, C.c_int)(row, -1)
     assert painted(row)[0] == []  # busy: the second line says it
     fw.var('app_store__tabs_page', C.c_void_p).value = 0
@@ -3774,7 +3795,7 @@ def discs(s, counts):
     return [(right - (22 if n > 9 else 16), y + 7, 22 if n > 9 else 16, 16) if n else None for n, right in zip(counts, (177, 350))]
 
 
-@pytest.mark.parametrize('counts', [(12, 1), (0, 0)])
+@pytest.mark.parametrize('counts', [(12, 1), (9, 10), (0, 0)])  # 9 and 10: a badge widens at the first two-digit count
 @pytest.mark.parametrize('tab', (0, 1))
 @pytest.mark.parametrize('theme', (b'1', b'2'))  # Classic, Modern
 def test_the_strip_s_switch_is_drawn_whole(fw, theme, tab, counts):
@@ -3833,7 +3854,75 @@ def test_minimal_s_strip_is_its_names_the_open_one_dotted_and_the_updates_counte
     texts, grey = [(t.upper(), c, r) for t, c, r in words(ops)], rgba(0x5c5c5c)
     assert [(t, c, r[0]) for t, c, r in texts[:2]] == [('APPS', grey if tab else WHITE, 36 - 1), ('GAMES', WHITE if tab else grey, 120 - 1)]
     assert [(t, c, r[0] + r[2]) for t, c, r in texts[2:]] == ([(said, rgba(0x8c8c8c), 375 - 20 + 1)] if said else [])
+    assert {2 * r[1] + r[3] for _, _, r in texts} == {s.h}  # each centred on the strip's middle
     assert {o.px for o in ops if o.kind == 'text'} == ({17, 12} if said else {17}) and s.fill == LCD_FILL
+
+
+@pytest.mark.parametrize('theme, settings', [(b'1', {'CLASSIC_LIGHT_ACCENT': b'0'}), (b'2', {'ACCENT': b'0'})],
+                         ids=['classic graphite', 'modern graphite'])
+def test_light_mode_with_a_neutral_accent_flips_the_strip_where_the_selected_row_flips(fw, theme, settings):
+    """Graphite's grey is neutral, so Light Mode's flip shows (it keeps a colour as it is). Classic's band is final in
+    both halves, as its selected row's (theme.py: a flipped grey band would turn upside down); Modern's grey bar and
+    the names on it are the dark half's, flipped with the paper."""
+    from test_games import ink, rgba, words
+    s = Strip(fw, theme, LIGHT=b'1', **settings)
+    g, paper = rgba(0x424242), ink(fw, BLACK)
+    ops = s.paint(1, (3, 2))
+    drawn = [(o.kind, o.rect, o.color) for o in ops if o.kind != 'text']
+    if theme == b'1':
+        boxes = switch(s, 1, g, ink(fw, rgba(0x717171)), paper, ink(fw, rgba(0x2f2f2f)))
+        disc, texts = [rgba(0xe0261b), WHITE], {'Apps': ink(fw, WHITE), 'Games': WHITE, '3': WHITE, '2': g}
+    else:
+        boxes = switch(s, 1, ink(fw, g), ink(fw, g), paper)
+        disc, texts = [rgba(0xe0261b), ink(fw, WHITE)], {'Apps': ink(fw, g), 'Games': ink(fw, WHITE), '3': WHITE, '2': ink(fw, g)}
+    assert ink(fw, g) != g and drawn[:len(boxes)] == boxes
+    assert [c for _, _, c in drawn[len(boxes):]] == disc
+    assert {t: c for t, c, _ in words(ops)} == texts
+
+
+def test_light_mode_s_flip_is_given_back_after_the_strip_and_after_each_row(fw, st):
+    """What the strip or a row draws in its final colours is drawn raw (ui_ink_raw) and the flip is given back after it:
+    every later colour on the screen goes through Light Mode again. The selected row's word is final (Classic's ink),
+    another row's muted word flipped."""
+    from test_games import ink, rgba, words
+    s = Strip(fw, b'1', LIGHT=b'1')  # Classic Blue
+    flipped = ink(fw, WHITE)
+    assert flipped != WHITE
+    s.paint(1, (3, 2))
+    assert ink(fw, WHITE) == flipped
+    h = fw.fn('page_h', C.c_int, C.c_int)(64)
+    view, row = block(fw, size=0x200), s.widget(h)
+    C.c_void_p.from_address(row + O['W_PARENT']).value = view
+    C.c_int.from_address(row + O['W_Y']).value = 2 * h
+    st('sel_w', C.c_void_p).value, st('sel_row').value = view, 2
+    fw.fn('store_state', None, C.c_void_p, C.c_int)(row, ST_INSTALL)
+    assert [c for _, c, _ in words(s.paint(1, (0, 0), row))] == [WHITE]
+    assert ink(fw, WHITE) == flipped
+    st('sel_row').value = 1
+    assert [c for _, c, _ in words(s.paint(1, (0, 0), row))] == [ink(fw, rgba(0x8c8c8c))]  # SUDO_MUTED, through the flip
+    assert ink(fw, WHITE) == flipped
+
+
+@pytest.mark.parametrize('theme', (b'0', b'1', b'2'))  # Minimal, Classic, Modern
+def test_a_row_s_state_word_is_drawn_on_the_screen(fw, theme):
+    """The word ends 16 px (Minimal's card) or 20 px before the screen's right edge, whatever the row's state; its
+    letters' boxes reach a pixel past where it ends, as the strip's count's do."""
+    from test_games import Canvas, words
+    Config(fw, THEME=theme)
+    props = {}
+    fw.mock('widget_set_prop_int', lambda w, k, v, *_: props.__setitem__((w, C.string_at(k)), C.c_int(v).value) or 0)
+    fw.mock('widget_get_prop_int', lambda w, k, d, *_: props.get((w, C.string_at(k)), d))
+    fw.var('app_store__tabs_page', C.c_void_p).value = 1
+    fw.var('app_store__tab_names', C.c_void_p).value = C.addressof(fw.var('netupdate__sh_tabs', C.c_void_p * 2))
+    row = block(fw, size=0x200)
+    C.c_int.from_address(row + O['W_H']).value = fw.fn('page_h', C.c_int, C.c_int)(64)
+    C.c_void_p.from_address(row + O['W_PARENT']).value = 0x1234  # not the selected list
+    for state in (ST_INSTALL, ST_UPDATE, ST_INSTALLED):
+        fw.fn('store_state', None, C.c_void_p, C.c_int)(row, state)
+        canvas = Canvas(fw)
+        fw.fn('store_paint', None, C.c_void_p, C.c_void_p)(row, canvas.p)
+        (_, _, (x, _, w, _)), = words(canvas.ops)
+        assert x + w == (375 - 16 if theme == b'0' else 375 - 20) + 1
 
 
 def test_a_long_first_name_moves_minimal_s_second_name_and_its_taps_with_it(fw):
@@ -3854,6 +3943,19 @@ def test_a_long_first_name_moves_minimal_s_second_name_and_its_taps_with_it(fw):
         assert want.value == tab
 
 
+def test_minimal_s_second_name_starts_34_px_past_a_first_name_that_crowds_it(fw):
+    """A first name of 7 letters ends before the second's place (120) by less than the 34 px gap: the second starts 34 px
+    after it ends, not at the first's end."""
+    from test_games import words
+    s = Strip(fw, b'0')
+    names = [C.create_string_buffer(n) for n in (b'Library', b'Games')]
+    table = (C.c_void_p * 2)(*map(C.addressof, names))
+    s.names.value = C.addressof(table)
+    one, two = [r for _, _, r in words(s.paint(1, (0, 0)))]
+    at = fw.var('app_store__second_x', C.c_int).value
+    assert at == one[0] + one[2] - 1 + 34 > 120 and two[0] == at - 1
+
+
 @pytest.mark.parametrize('theme', (b'0', b'1', b'2'))
 def test_only_the_open_app_store_s_strip_and_rows_are_looked_at(fw, theme):
     """store_paint runs after every widget's paint: a widget of neither the strip's height nor a row's costs no prop
@@ -3870,6 +3972,7 @@ def test_only_the_open_app_store_s_strip_and_rows_are_looked_at(fw, theme):
 def test_a_selected_rows_state_takes_the_rows_ink_as_stocks_labels_do(fw, st):
     """Minimal's Ivory selects on a light card: the row's labels turn near-black (ringnav_style_color), the state too."""
     from test_games import Canvas, dark, light
+    from test_nav_painters import style_ink
     Config(fw, THEME=b'0', MINIMAL_ACCENT=b'7')
     props = {}
     fw.mock('widget_set_prop_int', lambda w, k, v, *_: props.__setitem__((w, C.string_at(k)), C.c_int(v).value) or 0)
@@ -3889,6 +3992,10 @@ def test_a_selected_rows_state_takes_the_rows_ink_as_stocks_labels_do(fw, st):
     assert state() and all(light(c) for c in state())  # not selected: Update in white
     st('sel_w', C.c_void_p).value, st('sel_row').value = view, 2
     assert state() and all(dark(c) for c in state())  # its row selected, on the light card
+    st('sel_widget', C.c_void_p).value, st('paint_w', C.c_void_p).value = row, row
+    labels = style_ink(fw)  # what stock's white label takes on that row
+    st('sel_widget', C.c_void_p).value, st('paint_w', C.c_void_p).value = 0, 0
+    assert set(state()) == {labels}  # the state in the labels' own near-black
     st('sel_row').value = 1
     assert all(light(c) for c in state())  # another row
 

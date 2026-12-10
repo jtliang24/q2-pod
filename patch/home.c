@@ -33,7 +33,7 @@ enum {
 
 /* 1 when the Library leads with Search, in a set without Library icons (Classic): the pull-down's
  * own stock search (0x5350d4, which ignores its arguments) shown, as Home's Split list hides the
- * pull. Home's pane counts Shuffle's row from it (coverflow.c coverflow_home_row). */
+ * pull. Home's pane counts Shuffle's row from it (coverflow_home.c coverflow_home_row). */
 int library_search(void) { return !geom_val(V_LIB_ART); }
 
 /* Every Library row, stock's and the added ones: its label takes the list titles' role. In a set
@@ -154,11 +154,11 @@ void list_row_show(widget_t *row, int on) {
 
 #include "m1plus_nav_library.c"
 
-/* Home's Library list (coverflow.c home_library), filled each time it opens, as the page is: the
- * same rows in the same order, whatever card, user or app adds. Stock's constructor takes a window
- * and finds the rows' view by name, so list, which holds one of that name, stands in. What else it
- * sets on the window goes again, list being none: the play gif's timer and its handlers, Apps'
- * among them. */
+/* Home's Library list (coverflow_home.c home_library), filled each time it opens, as the page is:
+ * the same rows in the same order, whatever card, user or app adds. Stock's constructor takes a
+ * window and finds the rows' view by name, so list, which holds one of that name, stands in. What
+ * else it sets on the window goes again, list being none: the play gif's timer and its handlers,
+ * Apps' among them. */
 void library_rows(widget_t *list) {
     ringnav_localmusic(list, (void *)0);
     ((int (*)(void *, event_t *))LOCALMUSIC_BG)(list, (void *)0);
@@ -242,10 +242,10 @@ int ringnav_stream(widget_t *win, void *ctx) {
 }
 #endif
 
-/* Home's Streaming list (coverflow.c home_streaming), filled each time it opens, as the page is. As
- * library_rows: stock's constructor takes a window and finds the rows' view by name, so list, which
- * holds one of that name, stands in; it finds no view_navbar there. What it sets on a window goes
- * again: its play gif's timer and its handlers. */
+/* Home's Streaming list (coverflow_home.c home_streaming), filled each time it opens, as the page
+ * is. As library_rows: stock's constructor takes a window and finds the rows' view by name, so
+ * list, which holds one of that name, stands in; it finds no view_navbar there. What it sets on a
+ * window goes again: its play gif's timer and its handlers. */
 #if !M1PLUS /* Classic Home Streaming is unported */
 void stream_rows(widget_t *list) {
     ringnav_stream(list, (void *)0);

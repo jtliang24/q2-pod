@@ -1,5 +1,28 @@
 # Changelog
 
+- **1.9.9**:
+  - Display: a new accent, **Pink**, in every theme. It comes after Green in the **Accent** row, under **Display → Appearance**.
+  - Cover Flow: hold Play/Pause on a cover to change the order. **Sort**, the last row, lists Album, Artist, Year, Recently Added, Most Played and Random, and the cover stays in the middle (#513). The rated albums' covers have it too.
+  - Albums: hold Play/Pause on an album to change the order of the list. **Sort**, the last row, lists Album, Artist, Year, Recently Added and Most Played, and the album you held stays selected.
+  - Podcasts: while a file in the card's `Podcasts` folder plays, Next skips 30 seconds ahead and Previous 15 seconds back, as in a podcast app. They changed episode or started it again. Pick another episode from its list. Audiobooks and music are as before.
+  - Update Library: **Scan music now** reads only the songs that are new or changed since the last scan, so a second update takes much less time. The first one after this update reads every song. **Full scan**, a new row on the **Update Library** page, does that at any time.
+  - Library: **Update Library** reads each folder once. It read a folder again after every folder inside it, so a card with many folders took longer than it needed.
+  - Lists: the Q2 usually looks up a list's rows once each time it draws the list. It looked them up two to four times in most lists.
+  - Home: a language picked in the first-start guide no longer turns the Shortcut row's name into **Rockbox**.
+  - Minimal and Modern: on **Lock Screen**, **More** and **Update Library**, a touched row no longer shows square corners behind its rounded highlight, and the wheel's highlight fills the row again (#655). It began in 1.9.7.
+  - Lock Screen: with **Show Time** off, Classic and Classic Modern lose the box and analog clock where the time was, and At a Glance's band over a picture keeps only the battery percent's line or goes (#655).
+  - Controls: after **Shut Down?** is cancelled, the next hold of another button works. It did nothing, once.
+  - Now Playing: when you skip to a song whose cover takes a moment to read, the last cover stays up for up to a second instead of the blank one. This is for songs on the card, not DLNA, Tidal or Baidu. Classic is as before.
+  - Library: an MP3 whose ID3v2 tag has an empty frame, or an old ID3v2.2 cover picture, shows its artist, album and title. Any tag after that frame or picture was dropped, so the song showed under **Unknown Artist** (#685). Run **Update Library** once. Thanks to brian-sumpter for the report.
+  - Playback: **Crossfeed**, under **Mono Audio**, lets each ear hear a little of the other channel, as speakers do: **Off**, **Low**, **Medium** or **High**. It works on the headphone jacks and Bluetooth, not on Line Out, USB, DSD, Internet Radio or Spotify. Off by default. Its design is Boris Mikhaylov's bs2b.
+  - Playback: **Album Skip**, in **Library & Folders**, plays the next album when one ends. Shuffle, repeat or a changed queue stop this. Off by default.
+  - Library: **Split Artists** and **Split Genres**, in **Library & Folders**, list a song tagged "A; B" or "A / B" under each name, and **Split Artists** one tagged "A feat. B". **AC/DC** and **Simon & Garfunkel** stay whole. Off by default.
+  - Albums: an album of more than one disc shows **Disc 1**, **Disc 2** and so on at each disc's first song, on its page, in **Go to Album** and in Cover Flow. To hide them, turn off **Disc Headings**, in **Library & Folders**.
+  - Playlists: **Repair Playlist**, in a playlist's hold menu, finds songs you moved or renamed on the card, in their same places in the playlist. Run **Update Library** first. It removes nothing.
+  - Lyrics: a `.lrc` with no times shows its lines, as plain lyrics in a tag do. **Download Album Lyrics** takes a song's plain lyrics when there are no synced ones.
+  - Wi-Fi: a network with a double quote or a backslash in its name can be joined, and a saved password with a double quote in it is kept whole.
+  - Wi-Fi: when turning it on joins nothing, the Q2 looks for your saved networks again after 15, 30 and 60 seconds.
+  - Crossfeed and the lines after it come from M1+ Music, by imfing, for the Shanling M1 Plus.
 - **1.9.8**:
   - Scrobbling: **System settings → Network** has an **Automatic Uploads** switch once Last.fm or ListenBrainz is set up, under **Link Last.fm**. It turns automatic uploads on and off, so you no longer add `AUTO=1` to `.scrobble.ini` by hand.
   - Scrobbling: when the screen goes off on **Link Last.fm**, Centre wakes it again. It stayed dark, with only the click, until a reset.
