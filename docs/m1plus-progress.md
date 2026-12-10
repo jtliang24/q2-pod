@@ -7635,6 +7635,91 @@ of the functions removed since V0AQm.
 - Follow the lock-wake, Appearance, Now Playing, Cover Flow and menu checks carried by §122 and
   §123 for the cumulative diff.
 
+## 125. Merge step to upstream 1.9.7 (Dec 9)
+
+The sixth step of release B brings 177 upstream commits and 1,800 conflict-surface lines into
+`sync/1.9.7` from `staging` at `78b1672e`. The backup is `refs/backup/pre-sync-1.9.7`, and the
+tag points to `c85ae4c0f62eff942bc376958f78d884143f5645`. The link script and Nix toolchain are
+unchanged. Release B continues through 1.9.8 and 1.9.9.
+
+The merge `42f3f3c3` resolved 23 conflict hunks in 14 files.
+
+| File | Resolution |
+|---|---|
+| `README.md` | Kept the fork's README. |
+| `patch/addon.c` | Took the inline call to `needs_ids` and kept the M1 guards on Bluetooth followers and secrets providers. |
+| `patch/coverflow.c` | Took the updated documentation anchor and kept `UI_W` for the cover caption. |
+| `patch/home.c` | Took upstream's Library upload predicate after Link Last.fm moved to Network. The M1 uses its V2.1 Library page. |
+| `patch/navigation.c` | Placed Show Sample Rate before the M1 Knob rows in the settings table and labels. Kept the Bluetooth metadata guard in the simplified seek path. Kept each model's album-cover key during the merge. |
+| `patch/netupdate.c` | Reset the waiting update queue after a catalogue refresh and kept the `IS_SPOT` seam for Spotify and Soloify. |
+| `patch/peq.h` | Placed `POD_SAMPLERATE` before the two conditional M1 Knob slots. |
+| `patch/peq_player.c` | Took upstream's named PCM and DAC calls with the existing model-specific addresses, including the status-to-available call and the V2.1 Next and Stop flags. |
+| `patch/queue_menu.c` | Kept the new Search result hold on the Q2 path. Preserved V2.1's touch hold, showlist and album-header accounting. |
+| `patch/scrobble.c` | Took the updated configuration reader and preserved the M1 upload path for existing credentials. |
+| `patch/shortcut_pick.c` | Kept the M1 card-game filter and dropped the declaration now in `navigation.h`. |
+| `patch/usb_charge.c` | Took the Q2 migration comment and retained the V2.1 `DAC_CHARGE` key and one-time On default. |
+| `tools/build.py` | Kept the stock Q2 tar hash and advanced `VERSION` to 1.9.7. |
+| `tools/q2remote.py` | Took the BGRA channel swap with Q2 rotation and the M1's upright PNG dimensions. |
+
+- `3a9ec201` shares the retained album-cover task check with V2.1's `page_key`, including the
+  artist-album keys. It keeps guest albums, Search result holds, Link Last.fm setup and the Show
+  Sample Rate row and painter on their Q2 paths. The M1 keeps the existing scrobble backlog and
+  retry handling. The port report classifies `PLAYLIST_ADD_THREAD` as native because V2.1's picker
+  calls `batch_add_file` synchronously at `0x53d4d4`. `ALBUM_ROW_BOUND` is native because V2.1's
+  builder checks `i < size` at `0x5245c4` before creating a row.
+- `5896d63e` follows the FLAC helper into `tools/peq.py` for the Q2 build check. The MIPS suite
+  takes Tamil and Devanagari lyric fixtures, guards the Q2 Albums callback and Sample Rate cases,
+  follows the card-only Games chooser and rekeys eight changed Classic assertions. The App Store
+  fixtures cover Deck, Vault and Devices, the available-update row and Soloify at index 23. The
+  playback copy drops the upstream wheel-log fixtures and keeps the wheel input gate checks.
+- `39b921ef` moved the existing card-app fixture helper before the Games case, its first use.
+  `b742cb07` gives V2.1’s playback scrollbar more time to fade before the QEMU comparison after
+  returning from Crossfade.
+- `q2only.py` found 74 added lines. The Q2 thumb timing and raw wheel stay model-specific, as do the
+  Q2 Search classes and Appearance rows. `patch/offsets.inc` changes comments only. The Q2 seam,
+  image, dimension and literal reviews are in `work/sync/1.9.7-try/`.
+
+**Deferred features.** The restored Show Sample Rate display and the card-only Games chooser
+remain in release B's port round. V2.1 keeps its current Search lifecycle and hold rules, Library
+and Shortcut rows, and configured scrobble uploads. The Q2's Also Appears On… card needs a V2.1
+artist-page path. Link Last.fm in Network and automatic linking with the embedded pair remain
+deferred.
+
+**Checks and gates.** The Q2 comparison at `5896d63e` finished in 728 s. The `update.tar` matched
+upstream 1.9.7 byte for byte (`b1e45bb6fdb8`), all 24 suite runs passed, and the patch suite ran
+3,277 MIPS scenarios. The later changes affect only M1 test fixtures. The M1 `--dev` build
+**V0B0m** is in `work/sync/1.9.7/`. It passed the audit and 2,446 MIPS scenarios, with 101 named
+unported cases and 191 expected Classic failures in one gap. Boot passed after the scrollbar
+settle adjustment, followed by the Home-menu, media, Now Playing, Soloify and status-bar walks.
+All M1 gates passed. The port report classified all 899 hooks, call sites and names. The unit suite
+passed 1,552 tests, and the firmware host suite passed 11,580 tests with 11 skipped and 2 expected
+failures. The logs are in `work/sync/1.9.7-gates/`.
+
+The official V0B0m payload is 856,664 B with 126,376 B under `SCRATCH`. Its `.scratch` spans
+`0xbf0000`–`0xc22118`, uses 205,080 B and has 89,832 B under `0xc38000`.
+
+**Function diff.** The official build has 602 changed, 170 added and 78 removed of 2,301 functions
+against V0A8m (`work/sync/1.9.7-fndiff.txt`). Against V0AYm, it has 323 changed, 16 added and 54
+removed (`work/sync/1.9.7-fndiff-from-1.9.6.txt`). The incremental removals
+come from `games.c.o` as the built-in games leave. The step chiefly changes navigation, Cover Flow,
+the queue menu, the theme engine, App Store updates and lyrics.
+
+**Device pass checklist** (cumulative against V0A8m, during release B).
+
+- Open Albums and an artist's albums, let their covers load, open tracks and back out. Return
+  through Now Playing and check that the list and cover art still belong to the right album.
+  Add a held song and a held album to a playlist and check the resulting order.
+- Open Shortcut with a compatible card app installed. Check Rated Artists and the app. Check the
+  card-only Games path and Show Sample Rate after their release B ports land.
+- Use two compatible card apps with updates available. Open the App Store, check that Update All
+  appears, and confirm each job's status advances in order and clears on a catalogue refresh.
+  Switch Apps and Games tabs and verify the Soloify row remains reachable.
+- Seek in a regular track and a CUE track while paused. Resume and change tracks on the jack and
+  over Bluetooth. Verify the V2.1 volume levels and USB DAC Charging setting carried by §123–124.
+- With the appropriate language-pack font available, play a timed Tamil or Hindi lyric and check
+  syllable shaping and highlight alignment after a resize. Capture a q2remote screenshot and
+  check that the M1 image is upright. Verify uploads with an existing scrobbler configuration.
+
 ## How to check a build now
 
 ```sh
