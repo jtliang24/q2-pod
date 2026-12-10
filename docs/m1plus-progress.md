@@ -7720,6 +7720,86 @@ the queue menu, the theme engine, App Store updates and lyrics.
   syllable shaping and highlight alignment after a resize. Capture a q2remote screenshot and
   check that the M1 image is upright. Verify uploads with an existing scrobbler configuration.
 
+## 126. Merge step to upstream 1.9.8 (Dec 9)
+
+The seventh step of release B brings 87 upstream commits and 727 conflict-surface lines into
+`sync/1.9.8` from `staging` at `a7579edb`. The backup is `refs/backup/pre-sync-1.9.8`, and the
+tag points to `3737c637d9a09efd715a8cee27614c1808c1f80d`. The linker script and Nix toolchain
+are unchanged. Release B continues through 1.9.9.
+
+The merge `db2e1d3f` resolved eight conflict hunks across five files.
+
+| File | Resolution |
+|---|---|
+| `README.md` | Kept the fork's README across three conflicts. |
+| `patch/addon.c` | Took the new `places` capability for Q2 and kept V2.1's capability list. |
+| `patch/netservice.c` | Took the ready state returned by `scrobble_ready(&linkable)` and kept the model guard on Link Last.fm. |
+| `test/fw/test_netupdate.py` | Kept the existing twenty-app case and upstream's case for reopening the App Store while a job runs. |
+| `tools/build.py` | Kept the stock Q2 tar hash, advanced to 1.9.8 and took anchored config replacement with the existing per-model `keys` argument. V2.1 resets only `STANDBYMODE`. |
+
+- `85fa0577` mirrors `ALBUM_DATE` and its `ALBUM_YEAR` alias into the V2.1 offsets. Cover
+  Flow and Era use the full date where available and rank year-only entries at the start of
+  their year. The shared Now Playing info row formats an eight-digit date and the oversized
+  Ogg path can supply one. V2.1's ordinary TagLib path still stores the year.
+- The same change mirrors the Q2 `TAG_YEAR` and `ARTIST_ALBUM_MATCH` words in the report.
+  V2.1's `taglib_tag_year` call at `0x5ecbe0` stays stock. The report classifies the ASCII
+  case match as native because `getAlbumByAlbumArtist` at `0x4eb0e4` uses SQLite `LIKE`.
+  The V2.1 query keeps its stock wildcard behavior.
+- V2.1 follows the selection relight change using raw down `0xff` and up `0x103`. It arms
+  the shared timer before stock dispatch so a tap's nested click can cancel it. Abort and
+  intercepted gestures clear relight intent, and a consumed long press leaves the timer
+  unarmed. The V2.1 guards keep the new `.places` request, `.open` timestamp, and Automatic
+  Uploads row on their Q2 paths. CRLF sleep requests and the App Store toast fixes use shared
+  code.
+- `643dc1de` carries the Q2 stock asset validation and the guarded Q2 `places`,
+  At a Glance slider and direct artist callback cases. The M1 fixtures cover full-date
+  Cover Flow and Artist Years SQL, the updated App Store catalogue and Soloify at index 24.
+  The swipe fixture exercises a lit swipe, a hidden swipe and a lit tap using nested stock
+  dispatch in its input mock.
+- `346f4cd5` updates the Cover Flow host fixture to check full-date ordering, name ties and
+  undated albums after the Q2 gate found its old year-only assertion.
+- `q2only.py` found six added lines. The `places` capability stays on Q2 and both album-date
+  definitions have V2.1 equivalents. The Q2 queue-title stock patch and Minimal and Modern
+  stock-row assets stay with the Q2 builder. The seam, literal and image reviews are in
+  `work/sync/1.9.8-try/`.
+
+**Deferred features.** V2.1 still needs routing for ordinary TagLib release dates, card-app resume
+requests and page-open timestamps, the Network Automatic Uploads row, and the queue-title fallback
+in its stock renderer. The At a Glance slider choices follow the existing unported lock-screen
+layout. The M1 keeps its existing scrobble upload path for configured credentials.
+
+**Checks and gates.** The Q2 comparison at `346f4cd5` passed in 672 s. Its `update.tar` matched
+upstream 1.9.8 byte for byte (`3b531929fac3`), all 24 suite runs passed, and the patch suite ran
+3,278 MIPS scenarios. The M1 `--dev` build **V0B2m** is in `work/sync/1.9.8/`.
+It passed the audit and 2,449 MIPS scenarios, with 101 named unported checks and 191 expected
+Classic failures in one gap. Boot, Home Menu, Media, Now Playing, Soloify and status-bar
+walks passed under QEMU. All M1 gates passed. The port report classified all 902 hooks, call sites
+and names. The unit suite passed 1,566 tests, and the firmware host suite passed 12,070 tests
+with 11 skipped and 2 expected failures.
+Verification logs are in `work/sync/1.9.8-gates/` and `work/sync/1.9.8-try/`.
+
+The V0B2m payload is 859,208 B with 123,832 B under `SCRATCH`. Its `.scratch` spans
+`0xbf0000`–`0xc22118`, uses 205,080 B and has 89,832 B under `0xc38000`.
+
+**Function diff.** V0B2m has 613 changed, 176 added and 78 removed of 2,307 functions against
+V0A8m (`work/sync/1.9.8-fndiff.txt`). Against V0B0m, it has 332 changed, 7 added and 1 removed
+(`work/sync/1.9.8-fndiff-from-1.9.7.txt`).
+
+**Device pass checklist** (cumulative against V0A8m, during release B).
+
+- With an outline showing on a long list, swipe far enough to scroll the selection out of
+  view. Check that the resting outline marks a visible row. Repeat with a hidden outline
+  and check that it stays hidden. Tap a row and check that the next knob move brings the
+  outline back. Check a held row before testing another swipe.
+- In Cover Flow and Era, browse release-year albums with known dates and year-only tags.
+  Check ordering within a year, the Artist Years path, case variants of an artist's name
+  and Year formatting in Now Playing info where a full date is present.
+- Reopen the App Store with an active job and check that the row follows its progress.
+  Check the updated Apps and Games listings, install toasts for hidden apps, and the
+  Soloify row. Check that scrobble uploads work with an existing configuration.
+- Follow the album art, Playlist, playback, Shortcut, and themed page checks carried by
+  §123–125 for the cumulative diff.
+
 ## How to check a build now
 
 ```sh

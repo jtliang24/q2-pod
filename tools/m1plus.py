@@ -227,6 +227,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # importPlayList's jalr toolsGetDirectoryM3u8, its lw $t9 pinned: a card app's own playlists only.
         'M3U_DIR_CALL': ((0x518768, 0x0320f809, 'addon_m3u_dir'), (0x518764, 0x8f99bb64, None)),
         'JAPANESE_ORDER': ((0x5cb494, 0xa044011d, 0xa040011d),),
+        'TAG_YEAR': ((0x5d9070, 0x8f99f610, 0x02602825), (0x5d9074, 0x0320f809, 'ringnav_tag_year')),
+        'ARTIST_ALBUM_MATCH': ((0x507134, 0x8f99f8dc, 0x8f99f72c),),
         'PLAYLIST_ADD_THREAD': ((0x4b4b60, 0x0320f809, 'ringnav_playlist_add'),),
         'ALBUM_ROW_BOUND': ((0x4a56a8, 0x0050102b, 0x0202102b), (0x4a56ac, 0x10400009, 0x14400009)),
         'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for a in (0x5dae90, 0x5db0c8, 0x5db494)),
@@ -565,6 +567,8 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
+    'TAG_YEAR': ('unported', "1.9.8: V2.1's TagLib call at 0x5ecbe0 still stores only the year"),
+    'ARTIST_ALBUM_MATCH': ('native', "V2.1's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
     'PLAYLIST_ADD_THREAD': ('native', "V2.1's playlist picker calls batch_add_file synchronously at 0x53d4d4"),
     'ALBUM_ROW_BOUND': ('native', "V2.1's Albums builder checks i < size at 0x5245c4 before creating a row"),
     'library_name_cmp_pinyin': ('unported', "1.9.6: V2.1's pinyin comparator remains stock"),

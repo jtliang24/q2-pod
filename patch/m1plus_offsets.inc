@@ -761,7 +761,8 @@ static inline int arc_out(int r, int y) {
 #define MUSIC_WHERE "fileurl not like '/mnt/mmc/audiobooks/%' and fileurl not like '/mnt/mmc/podcasts/%' and fileurl not like '%.m4b' and " LIBRARY_SCOPE_TOKEN
 /* Tags may store a full date (20220510 or 2022-05-10); compare the year before aggregating. */
 #define SONG_YEAR "case when cast(year as text) glob '[1-9][0-9][0-9][0-9]*' then cast(substr(year,1,4) as integer) else 0 end"
-#define ALBUM_YEAR "max(" SONG_YEAR ")"
+#define ALBUM_DATE "max(case when year between 10000000 and 99999999 then year else (" SONG_YEAR ")*10000 end)"
+#define ALBUM_YEAR "(" ALBUM_DATE "/10000)"
 /* One row per album, as album_cmp tells them apart (coverflow.c; navigation.c's Era). */
 #define ALBUM_GROUP " group by album COLLATE NOCASE," \
     "ifnull(albumsonger,'') COLLATE NOCASE,case ifnull(albumsonger,'') when '' then rtrim(fileurl,replace(fileurl,'/','')) end"

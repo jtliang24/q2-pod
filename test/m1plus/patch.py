@@ -1625,6 +1625,54 @@ m.touch(); m.word(w+O['SCROLL_Y'],110); m.word(w+O['VIEW_ANIMATOR'],0x1234)
 m.paint(w); assert m.selected(w)==1
 m.word(w+O['VIEW_ANIMATOR'],0); m.paint(w); assert m.selected(w)==3
 assert m.confirm()==11 and m.dispatched()[0][1]==entries[3]; passed()
+if is_m1plus:
+    # The M1's stock dispatcher delivers before-down and a tap's click inside the raw events.
+    class SwipeMachine(Machine):
+        click_row = 0
+
+        def hook(self,u,address,size,unused):
+            if address==payload_syms['stock_input_trampoline']:
+                wm,event=[u.reg_read(r) for r in REGS[:2]]
+                kind=self.get(event+O['EVENT_TYPE'])
+                if kind==O['EVT_INPUT_POINTER_DOWN'] or (kind==O['EVT_POINTER_UP'] and self.click_row):
+                    ev=self.alloc(0x30)
+                    self.u.mem_write(ev,bytes(self.u.mem_read(event,0x30)))
+                    if kind==O['EVT_INPUT_POINTER_DOWN']:
+                        self.word(ev+O['EVENT_TYPE'],O['EVT_POINTER_DOWN'])
+                        self.nested(HOOKS['on_wm_tsdown_before_fun'][0],wm,ev,0,0)
+                    else:
+                        self.word(ev+O['EVENT_TYPE'],O['EVT_CLICK'])
+                        self.nested(HOOKS['widget_dispatch'][0],self.click_row,ev,0,0)
+            return super().hook(u,address,size,unused)
+
+    def swipe_or_tap(lit,tap):
+        s=SwipeMachine(); view,rows=s.page_list(8,height=192,extent=1000)
+        s.handlers[payload_syms['stock_input_trampoline']]='stock_input'
+        s.paint(view,gap=0)
+        assert s.selected(view)==0 and s.drawn()
+        if not lit:
+            s.touch(); s.paint(view,gap=0)
+            assert not s.drawn()
+        s.click_row=rows[1] if tap else 0
+
+        def pointer(kind):
+            s.word(s.event+O['EVENT_Y'],120)
+            assert s.call(100,address=HOOKS['window_manager_dispatch_input_event'][0],
+                          event_type=O[kind],gap=0)==0
+
+        pointer('EVT_INPUT_POINTER_DOWN')
+        s.paint(view,gap=0); assert not s.drawn() and s.selected(view)==0
+        if not tap:
+            s.word(view+O['SCROLL_Y'],200); s.word(view+O['VIEW_ANIMATOR'],0x1234)
+        pointer('EVT_POINTER_UP')
+        s.paint(view,gap=0); assert not s.drawn() and s.selected(view)==(1 if tap else 0)
+        s.advance(0)
+        s.word(view+O['VIEW_ANIMATOR'],0); s.paint(view,gap=0)
+        assert bool(s.drawn())==(lit and not tap) and s.selected(view)==(1 if tap else 6)
+        passed()
+
+    for lit,tap in ((True,False),(False,False),(True,True)):
+        swipe_or_tap(lit,tap)
 # Wheel interrupts touch momentum, and centre while a finger is down is consumed without a click.
 m.touch(); m.word(w+O['VIEW_ANIMATOR'],0x1234)
 assert m.call(O['KEY_PREV'])==11 and m.get(w+O['VIEW_ANIMATOR'])==0 and m.selected(w)==2
@@ -6938,6 +6986,29 @@ lm.call(address=HOOKS['toolsQueryDbTable'][0],args=(lm.string('/mnt/data/databas
 assert {r[0] for r in lm.results}=={1,2,3,4,5}
 assert lm.db.execute('select count(*) from songtable').fetchone()[0]==6
 lm.db.close(); passed()
+if not is_m1plus and 'ARTIST_ALBUM_MATCH' in SITES:
+    # The tab's stock row callback (0x5070c0) keeps a row only if its albumsonger (v[4]) is the name. The SQL found it
+    # case aside, so the check is case aside too (ARTIST_ALBUM_MATCH, build.py): one Artists row (COLLATE NOCASE) shows
+    # every spelling's albums. Stock dropped the other spelling's; another name is still dropped.
+    def artist_album_kept(m,artist,albumsonger):
+        seen=[]
+        def stop(u,addr,size,_):
+            if addr in (0x507148,0x5072d4): seen.append(addr); u.emu_stop()  # past the check: kept, or dropped
+        hook=m.u.hook_add(UC_HOOK_CODE,stop)
+        values=m.alloc(20)
+        for i,v in enumerate(('7','Unreleased','Florence Welch','/mnt/mmc/Apple Music/F/1.m4a',albumsonger)):
+            m.word(values+4*i,m.string(v))
+        for reg,v in ((UC_MIPS_REG_A0,m.string(artist)),(UC_MIPS_REG_A1,5),(UC_MIPS_REG_A2,values),(UC_MIPS_REG_A3,0),
+                      (UC_MIPS_REG_T9,0x5070c0),(UC_MIPS_REG_SP,0x7000f000),(UC_MIPS_REG_RA,0x70000000)):
+            m.u.reg_write(reg,v)
+        m.u.emu_start(0x5070c0,0x70000000,count=200); m.u.hook_del(hook)
+        return seen==[0x507148] if seen in ([0x507148],[0x5072d4]) else None
+    for patched in (1,0):
+        am=Machine(patched=bool(patched))  # m stays the Albums test's, which the art keys use next
+        for albumsonger,kept in (('Florence + The Machine',1),('Florence + the Machine',patched),('FLORENCE + THE MACHINE',patched),
+                                 ('Florence + The Machine Live',0),('Florence',0)):
+            assert artist_album_kept(am,'Florence + The Machine',albumsonger)==bool(kept),(patched,albumsonger)
+    passed()
 # The compiled marker walker and SQL wrapper share nearest-marker rules; filenames are literal
 # prefixes (quotes, SQL wildcard characters and UTF-8), and scoped Coverflow SQL expands even
 # outside a normal-library call. A library update refreshes both SQL and stored-list snapshots.
@@ -11904,6 +11975,9 @@ assert m.run(3) is None and m.kept()==[(a0&~7)|5]; passed()
 # A browse change under the picker saves nothing.
 assert m.run(4) is None; m.u.mem_write(syms['g_folder_path'],b'/elsewhere\0')
 assert m.call(O['KEY_CENTER'])==11 and m.toasts[-1][3]=='Album changed' and m.kept()==[(a0&~7)|5]; passed()
+SONG_YEAR_SQL="case when cast(year as text) glob '[1-9][0-9][0-9][0-9]*' then cast(substr(year,1,4) as integer) else 0 end"
+ALBUM_DATE_SQL=f"max(case when year between 10000000 and 99999999 then year else ({SONG_YEAR_SQL})*10000 end)"
+ALBUM_YEAR_SQL=f"({ALBUM_DATE_SQL}/10000)"
 if not is_m1plus:
     # An artist's albums tab (Grid): each row's album found among the split albums when the tab loads.
     m=ArtistMachine(page='artistinfo_page',cls=0xff01,rows=2); m.word(syms['g_local_classinfo_save'],0xff01)
@@ -11935,15 +12009,14 @@ else:
         assert m.call(address=HOOKS['load_localclass_list'][0],args=(0xff01,0,0,0),gap=0)==3
         assert m.names(m.get(syms['tools_pdeq_directory']))==['staged']
         return m,m.names(m.get(syms['p_deque_showlist']))
-    YEAR="max(case when cast(year as text) glob '[1-9][0-9][0-9][0-9]*' then cast(substr(year,1,4) as integer) else 0 end)"  # ALBUM_YEAR (1.4.5)
     m,shown=artist_years()
     assert shown==['Row 1','Row 2','Row 0'] and m.query[:2]==('getMusicBySonger','Artist'), (shown,m.query)
-    assert len(m.sqls)==1 and m.sqls[0].endswith(f'order by {YEAR}=0,{YEAR} desc,album COLLATE NOCASE'), m.sqls
+    assert len(m.sqls)==1 and m.sqls[0].endswith(f'order by {ALBUM_YEAR_SQL}=0,{ALBUM_DATE_SQL} desc,album COLLATE NOCASE'), m.sqls
     # The harness highlights the first row, as Knob Navigation Mode does on the device
     assert menu(m)==('New',[*COVER_ALBUM,'Add to Playlist']); passed()  # the first row, rated as its album
     m,shown=artist_years(artist_type=1,YEAROLD='1')  # Album Artist browsing; Year Order: Oldest First
     assert shown==['Row 1','Row 2','Row 0'] and m.query[:4]==(*BY_ALBUM_ARTIST('Artist'),1), (shown,m.query)
-    assert m.sqls[0].endswith(f'order by {YEAR}=0,{YEAR},album COLLATE NOCASE'), m.sqls; passed()
+    assert m.sqls[0].endswith(f'order by {ALBUM_YEAR_SQL}=0,{ALBUM_DATE_SQL},album COLLATE NOCASE'), m.sqls; passed()
     m,shown=artist_years(ARTISTAZ='1')
     assert shown==['Row 1','Row 2','Row 0'] and m.sqls[0].endswith(' order by album COLLATE NOCASE'), m.sqls; passed()
     # Their art (ALBUM_ART): album_page lists them, so its row renderer (0x523a1c, the row in s2) and
@@ -12218,7 +12291,7 @@ assert m.query[:2]==('getMusicByAlbum','Album 2'); passed()
 class YearMachine(AlbumRateMachine):
     """The Year ranking query (YEAR_SQL, coverflow.c rank_by) answered with the albums in list order, each its REC_YEAR."""
     def hook(self,u,address,size,unused):
-        if self.handlers.get(address,'')=='c:toolsQueryDbTable' and ' order by max(' in self.text(u.reg_read(REGS[1])):
+        if self.handlers.get(address,'')=='c:toolsQueryDbTable' and f' order by {ALBUM_YEAR_SQL}=0,' in self.text(u.reg_read(REGS[1])):
             self.calls.append(('toolsQueryDbTable',*[u.reg_read(r) for r in REGS[:3]]))
             self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',e) for e in self.albums]
             return self.returns(len(self.albums),clobber=True)
@@ -19847,7 +19920,7 @@ if 'usbmode_page_init' in HOOKS:
     scan=streaming if is_m1plus else stream_rows
     m=AppMachine(); scan(m); caps=bytes(m.files[CAPS])
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
-    assert set(caps.split())=={b'playlist',b'progress',b'pages',b'goto',b'sleep',b'playkept',b'playing'}|(set() if is_m1plus else {b'library',b'game',b'audio',b'sections',b'art',b'window',b'urls',b'sort',b'field',b'more',b'fav',b'now',b'fieldtext',b'wake',b'audio2',b'dim',b'gameview',b'eq',b'screen',b'volume',b'wifi',b'network',b'bar',b'switch',b'takeover',b'player',b'input',b'needs',b'bt',b'seen',b'secrets'}),caps
+    assert set(caps.split())=={b'playlist',b'progress',b'pages',b'goto',b'sleep',b'playkept',b'playing'}|(set() if is_m1plus else {b'library',b'game',b'audio',b'sections',b'art',b'window',b'urls',b'sort',b'field',b'more',b'fav',b'now',b'fieldtext',b'wake',b'audio2',b'dim',b'gameview',b'eq',b'screen',b'volume',b'wifi',b'network',b'bar',b'switch',b'takeover',b'player',b'input',b'needs',b'bt',b'seen',b'secrets',b'places'}),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if not is_m1plus:  # Streaming's page: V2.1 has none (the Q2 Pod page lists its rows), and no Configuration
         # Classic, Home's Split: the Streaming row slides Streaming's rows in, as the Library's: the page's own constructor fills the
@@ -21658,16 +21731,16 @@ if 'usbmode_page_init' in HOOKS:
                           '/mnt/mmc/.spotify/run':bytearray(b'sh'),'/mnt/mmc/.spotify/librespot':bytearray(b'ELF')})
         m.urls=[]; m.rockbox_mode=0o100755; m.wifi=-1; apps_open(m)
         BLANK=m.labels()[2]; assert BLANK in ('',' ')  # Check for Updates' blank detail: ' ' under a theme's separators
-        assert m.labels()==['App Store','Check for Updates',BLANK,'Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Live Music Archive','Install','PISS','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install','Soloify','Install'] and not m.threads,m.labels(); passed()  # the Apps tab; Soloify: M1 Plus's own, after the list's
+        assert m.labels()==['App Store','Check for Updates',BLANK,'Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Pocket','Install','Live Music Archive','Install','Bandcamp','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install','Soloify','Install'] and not m.threads,m.labels(); passed()  # the Apps tab; Soloify: M1 Plus's own, after the list's
         tab=lambda key: m.call(address=payload_syms['store_tabs_key'],args=(m.page,O[key],0,0),gap=0,count=5_000_000)
-        assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK,'Buddy','Install','Arcade Games','Install','2048','Install','Dino Runner','Install','Flappy Bird','Install','Pocket Boy','Install','ClassiCube','Install','Doom','Install','Wings','Install','Q2A Miami','Install','Six Track','Install','Challenger Deep','Install','Q2 Hero','Install','PICO-8','Install','Vortex','Install','Wordle','Install','Connect Four','Install','Tic-Tac-Toe','Install','Chess & Checkers','Install']
+        assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK,'Buddy','Install','Arcade Games','Install','2048','Install','Dino Runner','Install','Flappy Bird','Install','ClassiCube','Install','Doom','Install','Wings','Install','Q2A Miami','Install','Six Track','Install','Q2 Hero','Install','Wordle','Install','Connect Four','Install','Tic-Tac-Toe','Install','Chess & Checkers','Install','iPod Classic: Collection','Install','Emu Hub','Install']
         assert tab('KEY_BACK_BTN')==1 and m.labels()[3:5]==['Spotify','Installed']; passed()  # 1.8.8's Games tab, as the Q2's
         m.close(); m.wifi=3; m.dirs['/mnt/mmc/.spotify']=[]; apps_open(m)
-        assert m.labels()==['App Store','Check for Updates','Checking…','Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Live Music Archive','Install','PISS','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install','Soloify','Install']  # Erase is Configuration's (1.5.9)
+        assert m.labels()==['App Store','Check for Updates','Checking…','Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Pocket','Install','Live Music Archive','Install','Bandcamp','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install','Soloify','Install']  # Erase is Configuration's (1.5.9)
         m.reply=(ROOT/'test/shelf/q2-librespot.json').read_bytes(); shelf_job(m)
         # each listed app's releases/latest redirect, headers only, no API request (1.8.9); none of the M1's hidden apps'
         assert m.urls==['https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list']+[f'https://github.com/{r}/releases/latest' for r in
-                        ('DiamondBond/q2-librespot','group-a-study/q2-deezer','group-a-study/q2-soulseek','DiamondBond/q2-filebrowser','andsuor/q2-subsonic','A4Link/q2-jellyfin','lampsonlnguyen/q2-plex','m-d-e-v/q2-podcasts','harpmudd/q2-lma','DiamondBond/q2-piss','lampsonlnguyen/q2-utilities-app','lampsonlnguyen/q2-weather','lampsonlnguyen/q2-books','DiamondBond/q2-eq-studio','DiamondBond/q2-deck','DiamondBond/q2-mixtape','DiamondBond/q2-groovebox','DiamondBond/q2-videos','js-surya/q2-tailscale','js-surya/q2-vault','DiamondBond/q2-devices','DiamondBond/q2-fidget','lampsonlnguyen/q2-arcade','lampsonlnguyen/q2-2048','lampsonlnguyen/q2-dino-runner','lampsonlnguyen/q2-flappybird','SlayTheEarth/q2-boy','Carbon-66/q2-classicube','Carbon-66/q2-doom','Carbon-66/q2-wings','Carbon-66/q2-miami','js-surya/q2-sixtrack','Carbon-66/q2-challengerdeep','Carbon-66/q2-hero','lampsonlnguyen/q2-pico8','Carbon-66/q2-vortex','Carbon-66/q2-wordle','Carbon-66/q2-connectfour','Carbon-66/q2-tictactoe','Carbon-66/q2-chesscheckers','DiamondBond/q2-langs','jtliang24/q2-soloify')],m.urls
+                        ('DiamondBond/q2-librespot','group-a-study/q2-deezer','group-a-study/q2-soulseek','DiamondBond/q2-filebrowser','andsuor/q2-subsonic','A4Link/q2-jellyfin','lampsonlnguyen/q2-plex','m-d-e-v/q2-podcasts','group-a-study/q2-pocket','harpmudd/q2-lma','group-a-study/q2-bandcamp','lampsonlnguyen/q2-utilities-app','lampsonlnguyen/q2-weather','lampsonlnguyen/q2-books','DiamondBond/q2-eq-studio','DiamondBond/q2-deck','DiamondBond/q2-mixtape','DiamondBond/q2-groovebox','DiamondBond/q2-videos','js-surya/q2-tailscale','js-surya/q2-vault','DiamondBond/q2-devices','DiamondBond/q2-fidget','lampsonlnguyen/q2-arcade','lampsonlnguyen/q2-2048','lampsonlnguyen/q2-dino-runner','lampsonlnguyen/q2-flappybird','Carbon-66/q2-classicube','Carbon-66/q2-doom','Carbon-66/q2-wings','Carbon-66/q2-miami','js-surya/q2-sixtrack','Carbon-66/q2-hero','Carbon-66/q2-wordle','Carbon-66/q2-connectfour','Carbon-66/q2-tictactoe','Carbon-66/q2-chesscheckers','Carbon-66/q2-ipodgames','lampsonlnguyen/q2-emuhub','DiamondBond/q2-langs','jtliang24/q2-soloify')],m.urls
         assert m.opts[44]==1  # NOBODY
         assert m.opts[10065]=='/etc/scrobble-ca.pem' and m.labels()[2:7]==['Checked just now','Update All','1 update','Spotify','Update']  # q2-v1.8 against the latest q2-v1.9
         assert m.toasts[-1][3]=='1 app can be updated'; passed()  # the opening check's end, the page on top
@@ -21684,7 +21757,7 @@ if 'usbmode_page_init' in HOOKS:
                           '/mnt/mmc/.soloify/.delay':bytearray(b'4000'),'/mnt/mmc/.soloify/.quality':bytearray(b'96')})
         m.urls=[]; m.rockbox_mode=0o100755; m.wifi=-1; apps_open(m)
         assert m.labels()[-2:]==['Soloify','Installed'],m.labels()
-        solo=(len(m.labels())-3)//2; assert solo==23  # 1.9.7 adds Deck, Vault and Devices above Soloify
+        solo=(len(m.labels())-3)//2; assert solo==24  # 1.9.8 adds Pocket above Soloify
         m.row(solo); m.row(solo); assert m.labels()[-1]=='Removing…'; shelf_job(m)  # Soloify: the Apps tab's last (1.8.8's games are on Games; AirPlay the M1 hides)
         assert m.toasts[-1][3]=='Soloify removed' and KILL in m.systems[-3] and KILL in m.systems[-1],m.systems
         assert not {SOLO_TAG,SOLO_FILES,'/mnt/mmc/.soloify/run','/mnt/mmc/.soloify/q2-soloify'}&set(m.files) and m.labels()[-1]=='Install'
@@ -21710,14 +21783,14 @@ if 'usbmode_page_init' in HOOKS:
                         '/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')})  # the card, for card_mounted before a remove
         m.rockbox_mode=0; m.wifi=-1; apps_open(m)
         BLANK=m.labels()[2]; assert BLANK in ('',' ')  # Check for Updates' blank detail: ' ' under a theme's separators
-        assert m.labels()==['App Store','Check for Updates',BLANK,'Rockbox','Install','RockWheel','Install','Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Live Music Archive','Install','PISS','Install','AirPlay','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install'] and not m.threads; passed()  # the Apps tab: no themes without Rockbox
+        assert m.labels()==['App Store','Check for Updates',BLANK,'Rockbox','Install','RockWheel','Install','Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Pocket','Install','Live Music Archive','Install','Bandcamp','Install','AirPlay','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install'] and not m.threads; passed()  # the Apps tab: no themes without Rockbox
         tab=lambda key: m.call(address=payload_syms['store_tabs_key'],args=(m.page,O[key],0,0),gap=0,count=5_000_000)
-        assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK,'Buddy','Install','Arcade Games','Install','2048','Install','Dino Runner','Install','Flappy Bird','Install','Pocket Boy','Install','ClassiCube','Install','Doom','Install','Wings','Install','Q2A Miami','Install','Six Track','Install','Challenger Deep','Install','Q2 Hero','Install','PICO-8','Install','Vortex','Install','Wordle','Install','Connect Four','Install','Tic-Tac-Toe','Install','Chess & Checkers','Install']
+        assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK,'Buddy','Install','Arcade Games','Install','2048','Install','Dino Runner','Install','Flappy Bird','Install','ClassiCube','Install','Doom','Install','Wings','Install','Q2A Miami','Install','Six Track','Install','Q2 Hero','Install','Wordle','Install','Connect Four','Install','Tic-Tac-Toe','Install','Chess & Checkers','Install','iPod Classic: Collection','Install','Emu Hub','Install']
         assert tab('KEY_BACK_BTN')==1 and m.labels()[3:5]==['Rockbox','Install'] and tab('KEY_CENTER')==0; passed()  # Next opens Games, Previous Apps
         m.close(); m.wifi=3; m.rockbox_mode=0o100755; m.dirs['/mnt/mmc/.spotify']=[]; apps_open(m)
-        assert m.labels()==['App Store','Check for Updates','Checking…','Update All','1 update','Rockbox','Update','Rockbox Themes','Install','RockWheel','Install','Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Live Music Archive','Install','PISS','Install','AirPlay','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install']
+        assert m.labels()==['App Store','Check for Updates','Checking…','Update All','1 update','Rockbox','Update','Rockbox Themes','Install','RockWheel','Install','Spotify','Installed','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Pocket','Install','Live Music Archive','Install','Bandcamp','Install','AirPlay','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install']
         m.reply=(ROOT/'test/shelf/q2-librespot.json').read_bytes(); shelf_job(m)
-        assert m.opts[10002]=='https://github.com/DiamondBond/q2-langs/releases/latest' and m.opts[10018]=='Q2Pod' and m.opts[44]==1  # the last of forty-five, an app's after the games: its redirect, headers only, no API request
+        assert m.opts[10002]=='https://github.com/DiamondBond/q2-langs/releases/latest' and m.opts[10018]=='Q2Pod' and m.opts[44]==1  # the last of forty-four, an app's after the games: its redirect, headers only, no API request
         assert m.opts[10065]=='/etc/scrobble-ca.pem' and m.opts[64]==1 and m.opts[81]==2 and m.opts[20108]
         assert m.labels()[12]=='Update' and m.labels()[2]=='Checked just now' and '/tmp/q2-shelf.json' not in m.files  # q2-v1.8 against the latest q2-v1.9
         assert m.toasts[-1][3]=='2 apps can be updated'; passed()  # the opening check's end, the page on top: Rockbox, there by hand, and Spotify
@@ -21739,7 +21812,7 @@ if 'usbmode_page_init' in HOOKS:
         m.row(3); assert m.toasts[-1][3]=='Stopped checking for updates'; shelf_job(m); assert len(m.threads)==5 and m.toasts[-1][3]=='Stopped checking for updates'; passed()
         m.close(); m.rockbox_mode=0; m.dirs.pop('/mnt/mmc/.spotify'); m.reply=(ROOT/'test/shelf/q2-rockbox.json').read_bytes()
         toasts=len(m.toasts); apps_open(m); shelf_job(m); assert len(m.toasts)==toasts  # the opening check: nothing to update, nothing said
-        assert m.labels()==['App Store','Check for Updates','Checked just now','Rockbox','Install','RockWheel','Install','Spotify','Install','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Live Music Archive','Install','PISS','Install','AirPlay','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install']  # not stopped: checked again
+        assert m.labels()==['App Store','Check for Updates','Checked just now','Rockbox','Install','RockWheel','Install','Spotify','Install','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Pocket','Install','Live Music Archive','Install','Bandcamp','Install','AirPlay','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install']  # not stopped: checked again
         assert len(m.threads)==6
         m.row(1); assert len(m.threads)==7 and m.labels()[4]=='Checking…'; m.row(1); shelf_job(m); assert m.toasts[-1][3]=='Download cancelled'
         m.free=10<<20; m.row(1); shelf_job(m)  # the zip (13018581 bytes) and 64 MB left over
@@ -21753,7 +21826,7 @@ if 'usbmode_page_init' in HOOKS:
         assert m.files['/mnt/mmc/.rockbox/rockbox']==b'ELF3.2' and m.files['/mnt/mmc/.rockbox/fonts/a b.fnt']==b'f'
         assert m.files['/mnt/mmc/.q2/apps/rockbox.files']==b'.rockbox/rockbox\n.rockbox/codecs/flac.codec\n.rockbox/fonts/a b.fnt\n'
         assert not [f for f in m.files if '.q2/staging' in f] and 'sync' in m.systems; passed()
-        assert m.labels()==['App Store','Check for Updates','Checked just now','Rockbox','Installed','Rockbox Themes','Install','RockWheel','Install','Spotify','Install','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Live Music Archive','Install','PISS','Install','AirPlay','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install']; passed()  # the rows built again
+        assert m.labels()==['App Store','Check for Updates','Checked just now','Rockbox','Installed','Rockbox Themes','Install','RockWheel','Install','Spotify','Install','Deezer','Install','Soulseek','Install','File Browser','Install','Subsonic','Install','Jellyfin','Install','Plex','Install','Podcasts','Install','Pocket','Install','Live Music Archive','Install','Bandcamp','Install','AirPlay','Install','Utilities','Install','Weather','Install','Books','Install','EQ Studio','Install','Deck','Install','Mixtape','Install','Groovebox','Install','Videos','Install','Tailscale','Install','Vault','Install','Devices','Install','Languages','Install']; passed()  # the rows built again
         m.listing='        1  10-06-2026 13:18   .rockbox/../../x\n'; m.files.pop('/mnt/mmc/.q2/apps/rockbox.tag'); m.row(1); shelf_job(m)
         assert m.toasts[-1][3]=='The download is not a usable app' and m.files['/mnt/mmc/.rockbox/rockbox']==b'ELF3.2'; passed()
         m.close(); passed()
@@ -23612,6 +23685,31 @@ if not is_m1plus:
     assert clock_click()==[(1,'Q2POD','LOCKCLOCK')] and m.nodes[label]['text']=='Clock: Large'
     assert clock_click()==[(0,'Q2POD','LOCKCLOCK')] and m.nodes[label]['text']=='Clock: Standard'; passed()
     m,_,_,label,_=lock_page({'LOCKCLOCK':'1'}); assert m.nodes[label]['text']=='Clock: Large'; passed()
+    # Layout (Q2POD LOCKLAYOUT, Default unless 1) follows Time show, 78 high; a click saves the other and has the rows built again a
+    # loop pass later: Clock under Default, Background and Slider under At a Glance, then Return Unlocks (Q2POD LOCKRETURN, On
+    # unless 0), and under At a Glance Wheel Unlocks (Q2POD LOCKWHEEL, Off unless 1).
+    def layout_row(m,at):
+        row=m.nodes[named(m,m.top,'scroll_view')]['children'][at]; button=m.nodes[row]['children'][0]
+        return row,button,next(c for c in m.nodes[button]['children'] if 'text' in m.nodes[c])  # a switch's image follows its label
+    m,_,_,_,_=lock_page(); row,button,label=layout_row(m,1)
+    assert m.nodes[layout_row(m,3)[2]]['text']=='Return Unlocks' and m.get(layout_row(m,3)[0]+O['W_H'])==78
+    assert m.get(row+O['W_H'])==78 and m.nodes[label]['text']=='Layout: Default'
+    m.calls=[]; f,ctx=m.handler(button,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+    assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(1,'Q2POD','LOCKLAYOUT')] and m.nodes[label]['text']=='Layout: At a Glance'
+    assert not [c for c in m.calls if c[0]=='stock_saverrows']; passed()  # not inside the row's own click
+    m,_,_,_,_=lock_page({'LOCKLAYOUT':'1'}); row,button,label=layout_row(m,1)
+    assert len(m.nodes[named(m,m.top,'scroll_view')]['children'])==10 and m.nodes[label]['text']=='Layout: At a Glance'  # no Clock
+    assert [m.nodes[layout_row(m,i)[2]]['text'] for i in (2,3,4)]==['Background: Cover Colour','Slider: Flat','Return Unlocks']
+    assert m.nodes[layout_row(m,5)[2]]['text']=='Wheel Unlocks'; passed()  # off until set: the wheel stays the volume
+    # Background steps its three values, Slider its three (Q2POD LOCKSLIDER: Flat, Classic, Off)
+    m,_,_,_,_=lock_page({'LOCKLAYOUT':'1'}); row,button,label=layout_row(m,2)
+    for want in ('Background: Plain','Background: Blurred Cover','Background: Cover Colour'):
+        m.calls=[]; f,ctx=m.handler(button,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.nodes[label]['text']==want
+    row,button,label=layout_row(m,3)
+    for value,want in ((1,'Slider: Classic'),(2,'Slider: Off'),(0,'Slider: Flat')):
+        m.calls=[]; f,ctx=m.handler(button,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.nodes[label]['text']==want
+        assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(value,'Q2POD','LOCKSLIDER')]
+    passed()
 
     if not is_m1plus:
         # Classic hides this page's toolbar: its switch is the list's first row, reading what stock's hidden img_switch shows; the row's click is
@@ -23651,7 +23749,7 @@ if not is_m1plus:
     else: not_ported('1.7.0 Classic sleep timer')
 
 else:
-    not_ported("1.9.4 the Lock Screen's Layout (At a Glance, lock_glance.c), Background, Classic Slider, Return Unlocks and "
+    not_ported("1.9.4 the Lock Screen's Layout (At a Glance, lock_glance.c), Background, Slider (Flat, Classic, Off), Return Unlocks and "
                "Wheel Unlocks rows (lockscreen_rows; the M1's page is m1plus_lockscreen_page.c's)")
     # V2.1's page from its asset, built by V2.1's own init and visit (its grid: each picture's image
     # and check, the first six's clicks), which the hook follows: a scroll view over view_covers

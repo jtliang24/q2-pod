@@ -833,7 +833,7 @@ int toolsQueryDbTable(const char *db, const char *sql, void *row, int sort) {
     rank_sql = sql;
     /* each row's columns as text, as SQLite hands them: id, album, songer, the art track,
        albumsonger, and YEAR_SQL's year */
-    int cols = strstr(sql, "else 0 end) from") ? 6 : 5;
+    int cols = strstr(sql, ALBUM_YEAR " from") ? 6 : 5;
     rank_n = 0;
     for (int i = 0; ranked[i]; ++i) {
         char id[12], year[12];
@@ -2325,12 +2325,12 @@ static void sorting(void) {
     assert(coverflow_jump(slide(), 2, -1, &letter) == 1 && letter == (CF_YEAR | 1994));
     assert(coverflow_jump(slide(), 2, 1, &letter) == albums - 2 && !letter);
     rank_year[0] = rank_year[1] = rank_year[2] = 0;
-    assert(strstr(rank_sql, "else 0 end) desc"));
+    assert(strstr(rank_sql, ALBUM_DATE " desc"));
     /* Year order: Oldest first: the next open ranks again, ascending (the query's order still). */
     close_page();
     year_old = 1, q = queries;
     open_page();
-    assert(queries == q + 1 && strstr(rank_sql, "else 0 end),album") && !strstr(rank_sql, "desc"));
+    assert(queries == q + 1 && strstr(rank_sql, ALBUM_DATE ",album") && !strstr(rank_sql, "desc"));
     order_is((const char *const[]){ "New", "A", "Cover", 0 });
     q = queries;
     close_page();
@@ -8864,34 +8864,35 @@ def main():
         assert art() == album + 'd2t1.flac'
 
     # The rankings (Sort, and an artist's albums) as SQLite runs them on stock's songtable: each
-    # year order with ties by name and undated last (YEAR_SQL's own query since 1.8.0, the year a
+    # date order with ties by name and undated last (YEAR_SQL's own query since 1.8.0, the year a
     # column), the newest song first, and by name (SORT_SQL's two).
-    def expand(name):  # macro() with the names inside it expanded: 1.8.7's ALBUM_YEAR is "max(" SONG_YEAR ")"
+    def expand(name):  # macro() with the names inside it expanded, including ALBUM_DATE within ALBUM_YEAR
         line = re.search(r'^#define ' + name + r' (.*)$', source, re.M)[1]
         return ''.join(ast.literal_eval(t) if t[0] == '"' else expand(t)
                        for t in re.findall(r'"(?:[^"\\]|\\.)*"|\b[A-Z][A-Z0-9_]*\b', line))
     album_year = expand('ALBUM_YEAR')  # a tag's year, from a full date too (1.4.5)
+    album_date = expand('ALBUM_DATE')
     orders = [''.join(ast.literal_eval(t) for t in re.findall(r'"(?:[^"\\]|\\.)*"', o))
               for o in re.findall(r'SORT_SQL((?:\s*"(?:[^"\\]|\\.)*")+)', source)]
     assert sorted(orders) == ['album COLLATE NOCASE', 'max(time_create) desc'], orders
     assert re.search(r'#define YEAR_SQL\s*"select id,album,songer," ALBUM_TRACK ",albumsonger," ALBUM_YEAR '
-                     r'" from songtable" ALBUM_GROUP\s*" order by " ALBUM_YEAR "=0," ALBUM_YEAR', source)
+                     r'" from songtable" ALBUM_GROUP\s*" order by " ALBUM_YEAR "=0," ALBUM_DATE', source)
     year_sql = ('select id,album,songer,' + expand('ALBUM_TRACK') + ',albumsonger,' + album_year + ' from songtable' +
-                expand('ALBUM_GROUP') + ' order by ' + album_year + '=0,' + album_year)
+                expand('ALBUM_GROUP') + ' order by ' + album_year + '=0,' + album_date)
     with sqlite3.connect(':memory:') as db:
         db.execute('create table songtable(id INTEGER PRIMARY KEY AUTOINCREMENT,filename,fileurl,album,songer,style,'
                    'name,composer,albumsonger,year INTEGER,track,cd_num,time,time_end,time_create INTEGER,Initial,bitdepth,samprate)')
         for album, year, added in (('old', 1970, 5), ('old', 0, 1), ('New', 2020, 2), ('Mid', 1995, 3),
-                                   ('Undated', 0, 4), ('Also 2020', 2020, 0)):
+                                   ('Undated', 0, 4), ('Also 2020', 2020, 0), ('Full Date', 20200915, 6)):
             db.execute('insert into songtable(fileurl,album,albumsonger,year,time_create) values (?,?,"A",?,?)',
                        (f'/mnt/mmc/{album}/{added}.flac', album, year, added))
-        for suffix, want in ((' desc,album COLLATE NOCASE', ['Also 2020', 'New', 'Mid', 'old', 'Undated']),  # Newest First
-                             (',album COLLATE NOCASE', ['old', 'Mid', 'Also 2020', 'New', 'Undated'])):  # Oldest First
+        for suffix, want in ((' desc,album COLLATE NOCASE', ['Full Date', 'Also 2020', 'New', 'Mid', 'old', 'Undated']),  # Newest First
+                             (',album COLLATE NOCASE', ['old', 'Mid', 'Also 2020', 'New', 'Full Date', 'Undated'])):  # Oldest First
             assert suffix in source, suffix
             got = [r[1] for r in db.execute(year_sql + suffix)]
             assert got == want, (suffix, got)
-        want = {'max(time_create) desc': ['old', 'Undated', 'Mid', 'New', 'Also 2020'],  # Recently Added
-                'album COLLATE NOCASE': ['Also 2020', 'Mid', 'New', 'old', 'Undated']}  # Artist Album Order: A-Z
+        want = {'max(time_create) desc': ['Full Date', 'old', 'Undated', 'Mid', 'New', 'Also 2020'],  # Recently Added
+                'album COLLATE NOCASE': ['Also 2020', 'Full Date', 'Mid', 'New', 'old', 'Undated']}  # Artist Album Order: A-Z
         for o in orders:
             got = [r[1] for r in db.execute(macro('ALBUM_SQL').replace(',,', ',' + macro('ALBUM_TRACK') + ',') + macro('ALBUM_GROUP') + ' order by ' + o)]
             assert got == want.pop(o), (o, got)

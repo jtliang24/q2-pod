@@ -1116,6 +1116,12 @@ void reveal(menu_t *m, int id, int immediate) {
         rect_t r = bounds(m, i);
         y = r.y + top;
         h = r.h;
+        /* A speed button in its row brings the whole row, the note under the buttons too (#607). */
+        widget_t *button = speed_stop(m->at[i]) ? P(m->at[i], W_PARENT) : (void *)0;
+        if (button && P(button, W_PARENT) != m->w) {
+            y -= I(m->at[i], W_Y) + I(button, W_Y);
+            h = I(P(button, W_PARENT), W_H);
+        }
     }
     /* A tall row cannot fit: show its title consistently instead of alternating edges. */
     int height = sel_height(m), margin = clamp_step((height - h) / 2, SCROLL_MARGIN, 0);
@@ -3308,7 +3314,7 @@ static int cf_art_log __attribute__((section(".scratch")));
 /* Display's Hide Duplicate Albums and Hide Duplicate Songs (CFDUPALBUMS, CFDUPSONGS): coverflow.c
  * music_albums and coverflow_cover_tracks. */
 static int cf_dups[2] __attribute__((section(".scratch")));
-/* The Lock Screen's Layout, Background, Classic Slider, Return Unlocks and Wheel Unlocks
+/* The Lock Screen's Layout, Background, Slider, Return Unlocks and Wheel Unlocks
  * (LOCKLAYOUT, LOCKGROUND, LOCKSLIDER, LOCKRETURN, LOCKWHEEL): lockscreen.c and lock_glance.c read
  * them as each lock window opens, Return Unlocks at each Return and Wheel Unlocks at each tick. */
 static int lock_rows[5] __attribute__((section(".scratch")));
@@ -3365,10 +3371,11 @@ static const struct {
 #endif
 };
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
-/* a row's choices: Artist albums and the lock screen's Background three, Standby limit four,
- * every other row two */
+/* a row's choices: Artist albums and the lock screen's Background and Slider three, Standby limit
+ * four, every other row two */
 static int pod_choices(unsigned i) {
-    return i == POD_ARTIST_CF || i == POD_LOCKGROUND ? 3 : i == POD_STANDBY ? 4 : 2;
+    if (i == POD_STANDBY) return 4;
+    return i == POD_ARTIST_CF || i == POD_LOCKGROUND || i == POD_LOCKSLIDER ? 3 : 2;
 }
 void pod_settings(void) {
     if (st.pod_read) return;
@@ -3458,7 +3465,7 @@ static void pod_text(int i) {
         { N_("Layout: Default"), N_("Layout: At a Glance") },
         { N_("Background: Cover Colour"), N_("Background: Plain"),
           N_("Background: Blurred Cover") },
-        { N_("Classic Slider") },
+        { N_("Slider: Flat"), N_("Slider: Classic"), N_("Slider: Off") },
         { N_("Return Unlocks") },
         { N_("Wheel Unlocks") },
         { N_("Show Sample Rate") },
@@ -6713,6 +6720,11 @@ int ringnav_np_info(widget_t *win) {
             continue;
         while (*v == ' ') ++v;
         if (!strcmp(v, "Unknown Artist")) v = tr("Unknown");
+        char date[16];
+        unsigned ymd = i == 3 ? (unsigned)atoi(v) : 0; /* stock's %d: a full date (tags.c) */
+        if (ymd - 10000000 < 90000000)
+            tk_snprintf(date, sizeof date, "%u-%02u-%02u", ymd / 10000, ymd / 100 % 100, ymd % 100),
+                v = date;
         const char *unit = *units[i] ? units[i] + 1 : units[i];
         int len = (int)strlen(v), u = (int)strlen(unit);
         int split = u && len > u && !strcmp(v + len - u, unit) && v[len - u - 1] >= '0' &&
@@ -7251,6 +7263,14 @@ int stock_row_text(widget_t *label, const char *text) {
         }
     }
     return ret;
+}
+
+/* Queue's title, which stock prints with "%s" (stock_row_title_calls) outside a folder play: a
+ * song queued from Folders into another queue (folder_tracks) has a record with none, and glibc
+ * prints a NULL as "(null)". Empty, it takes stock's own way for an untagged file, the row named
+ * by its file name. */
+int stock_row_title(char *buf, unsigned size, const char *fmt, const char *title) {
+    return tk_snprintf(buf, size, "%s", title ? title : "");
 }
 
 /* ... whose style stock then picks, after the title on each bind: the playing row's red, which the
@@ -8983,6 +9003,13 @@ static void spot_keep(unsigned key, int sec, int total) {
     BLOB_IO(RESUME_FILE, st.spots, 1);
 }
 
+/* A card app's place in a song on the card (addon.c places_read), kept as if it had played there:
+ * the song starts there, as from its own place. Under RESUME_EDGE_S, 0 among them, it forgets the
+ * song's place. A song playing keeps its own: its next save puts it back. */
+void ringnav_place(const char *path, int sec) {
+    spot_keep(fnv(FNV_SEED, (const unsigned char *)path), sec, 0x7fffffff);
+}
+
 /* Counts key's play and moves it first, so among equal counts the least recently played is the
  * one replaced when no slot is free; never one of the PLAYS_FRESH counted last, so a song played
  * once keeps its count until a second play can come. */
@@ -9767,6 +9794,15 @@ int ringnav_input(widget_t *wm, event_t *e) {
         st.touch_type = (int)type;
         st.touch_x = I(e, EVENT_X);
         st.touch_y = I(e, EVENT_Y);
+        /* A touch that found the selection shown shows it again as it lifts, as Return by button
+         * does. Armed before stock takes the lift: a tap's click (hide_outline) stops the timer,
+         * so a tap still hides it until the wheel. */
+        if (type == EVT_POINTER_FIRST) st.relight = !st.touch_mode || st.untouch_timer;
+        if (type == EVT_POINTER_UP_BEFORE - 1 && st.relight) {
+            st.relight = 0;
+            rearm(&st.untouch_timer, untouch, 0);
+            if (!st.untouch_timer) st.touch_mode = 0;
+        }
     }
     /* the lock screen's touches and Return (lockscreen.c): here, as the other input gates are */
     if (lockscreen_input(wm, e)) return 0;
