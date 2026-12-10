@@ -2147,7 +2147,12 @@ static void confirm_verb(widget_t *w) {
                        : widget_lookup(w, "msg_delcheckbutton", 0) ? tr("Delete")
                                                                    : (const char *)0;
     if (!verb) return;
+#if M1PLUS
+    const char *button = w == st.confirm_win && st.confirm_split ? "btn_enter" : "img_enter";
+    widget_t *ok = widget_lookup(w, button, 0);
+#else
     widget_t *ok = widget_lookup(w, "img_enter", 0);
+#endif
     char now[64] = "";
     if (!ok) return;
     widget_get_text_utf8(ok, now, sizeof now);

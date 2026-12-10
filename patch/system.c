@@ -68,6 +68,7 @@ static void charge_poll(void) {
     battery_tick(level, g_usbdet_value != 0); /* Battery History's rows (battery.c) */
 }
 
+#if !M1PLUS
 /* A row's switch off, as stock's handler reads it: Auto-standby's byte at 0, Auto-shutdown's mode
  * (a signed byte, 1 to 4 its times) at 0 or less */
 static int switch_off(int row) { return row ? (signed char)g_savepower_mode <= 0 : !g_standbyflag; }
@@ -105,6 +106,7 @@ int ringnav_standby_row(widget_t *button, event_t *event) {
     }
     return stock_standby_row_trampoline(button, event);
 }
+#endif
 
 /* The Wi-Fi signal (docs/internals.md#battery), for networkGetWifiSignal's two pollers: the status
  * bar's bars (get_wifisignal) and the network monitor thread's connect status, each about once a

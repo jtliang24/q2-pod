@@ -178,6 +178,9 @@ typedef struct {
     const char *confirm_verb;
     int confirm_tray;
     widget_t *confirm_win;
+#if M1PLUS
+    int confirm_split; /* the V2.1 two-line prompt owns btn_enter */
+#endif
     int codec, codec_step, batt_mode;
     unsigned codec_timer, batt_key, bar_timer;
     int pct_digit, pct_sign; /* BATT_PX advances of '0' and '%', measured on the first paint */

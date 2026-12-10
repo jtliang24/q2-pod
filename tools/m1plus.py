@@ -705,11 +705,6 @@ M1PLUS_PORTS = {
                             "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
-    # 1.9.4
-    'standby_row': ('unported', "1.9.4's 1f95d191 and b6cd3aa5 (f018d29d): turning Auto-standby or Auto-shutdown on "
-                                "asks first (system.c ringnav_standby_row). V2.1's switches are on its Power page's "
-                                "standby_scrollview (m1plus_nav_power.c), whose row click isn't pinned; its flags are "
-                                'standbyflag and savepowermode; a new feature, not ported in a merge step'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
@@ -752,10 +747,10 @@ M1PLUS_PORTS = {
 #     (ringnav_powermanager is m1plus_nav_power.c's); V2.1's are sleepflag (1 B) and sleep_time (4 B);
 #   GLOBALS g_autochange_flag, g_forcerefresh_flag and g_playcover_finishflag: zero stubs, read only by
 #     ringnav_np_tick (NP_TICK).
-# 1.9.4's (LOCK_DARK_CALL is ported and standby_row unported above; BOOT_HOOK's takeover hand-over, TAKEOVER_FLAG for
+# 1.9.4's (LOCK_DARK_CALL and the Power switch callbacks are ported; BOOT_HOOK's takeover hand-over, TAKEOVER_FLAG for
 # ROCKBOX_FLAG, comes with BOOT_HOOK; saver_unlock is in M1PLUS_PRIVATE_FUNCTIONS):
 #   WHEEL_LOG_HOOK's new anchor: --dev's wheel log is the touch wheel's; the M1 takes no WHEEL_LOG_HOOK;
-#   GLOBALS g_standbyflag and g_savepower_mode: zero stubs, read only by ringnav_standby_row (standby_row);
+#   GLOBALS g_standbyflag and g_savepower_mode: V2.1's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.1 mounts the card as V1.32 does. Its mdev
@@ -817,6 +812,8 @@ M1PLUS_GLOBAL_ALIASES = {
     'bt__recv_pageflag': 'btrecv_pageflag',
     'g_maxvolume': 'max_volume',
     'g_carmode': 'car_mode',
+    'g_standbyflag': 'standbyflag',
+    'g_savepower_mode': 'savepowermode',
     # In-Vehicle Mode's row (pod_click) zeroes it as V2.1's System row does (on_syssetback_onclick, 0x4ad8f8): a word of
     # 0-2 that the window manager's handlers read, so the payload's byte write of 0 clears it.
     'g_carmode_state': 'carmode_startflag',
@@ -886,6 +883,8 @@ M1PLUS_RAW_GLOBALS = {'g_power_longkey': 0xa041b8}
 M1PLUS_PRIVATE_FUNCTIONS = {
     'm1_home_click': 0x533b80,  # V2.1 Home destination dispatcher; widget name is the native menu id
     'playlist_delete_click': 0x53dbcc,  # playlist_page's Delete button click (widget_on at 0x53d78c), hooked
+    'standby_row': 0x4a97c4,  # Power's standby_listitem0 with the window as ctx
+    'shutdown_row': 0x4a966c,  # Power's standby_listitem1, Auto-shutdown
 
     # The status bar's 1 s tick (docs/m1plus-ipod-ui.md 4.2): systembar_timer_start (0x5453c8) arms a 1000 ms timer on
     # 0x545394, which calls this with 0. It finds the bar's widgets by name from the system_bar global, as the Q2's
@@ -1112,6 +1111,8 @@ M1PLUS_HOOKS = {
     'memeory_startplayer': (0x4e34dc, 'ringnav_memory', 'memory'),
     'systemset_netservice_page_init': (0x4a8c90, 'ringnav_netservice', 'netservice'),
     'systemset_powermanager_page_init': (0x4a9d18, 'ringnav_powermanager', 'power'),
+    'standby_row': (0x4a97c4, 'ringnav_m1_standby_row', 'standby_row'),
+    'shutdown_row': (0x4a966c, 'ringnav_m1_shutdown_row', 'shutdown_row'),
     'playset_playset_page_init': (0x4a0c88, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d5300, 'ringnav_start_player', 'start_player'),
     'mcl_tidalStartPlayer': (0x5d5184, 'tidal_start', 'tidal'),

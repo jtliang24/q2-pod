@@ -22585,6 +22585,68 @@ else:
     assert texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']
     assert click(0)==[(1,'Q2POD','CHARGELIMIT')] and texts()[0]==f"Charge Limit ({O['CHARGE_STOP']}%)"
     assert click(0)==[(0,'Q2POD','CHARGELIMIT')] and texts()==[f"Charge Limit ({O['CHARGE_STOP']}%)"]+WAKE_ROW+['Standby Limit: Off']; passed()
+if is_m1plus:
+    # Enter the two V2.1 stock Power callbacks via their patched addresses. Their native
+    # handler is the only thing that can apply the switch change after a modal answer.
+    class PowerConfirmMachine(Machine):
+        def __init__(self, standby=0, shutdown=0, limit=True, answer=10, during=None):
+            super().__init__()
+            self.config['CHARGELIMIT']='1' if limit else '0'
+            self.call(address=payload_syms['pod_value'],args=(0,0,0,0),gap=0)  # POD_CHARGE
+            self.page=self.top=self.node('window','powermanager_page')
+            self.nodes[self.wm]={'type':'window_manager','children':[self.page]}
+            self.byte(syms['g_standbyflag'],standby)
+            self.word(syms['g_savepower_mode'],shutdown)
+            self.answer,self.during=answer,during
+            self.prompts=[]; self.stock=[]
+            self.mock('navigator_to_with_context',prefix='power:')
+            for name in ('stock_standby_row_trampoline','stock_shutdown_row_trampoline'):
+                self.handlers[int(manifest['patch_symbols'][name],16)]=name
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='power:navigator_to_with_context':
+                path,ctx=[u.reg_read(r) for r in REGS[:2]]
+                self.prompts.append((self.text(path),self.get(ctx),self.get(ctx+4),self.text(ctx+8),self.text(ctx+0x208)))
+                assert not self.stock
+                ok=self.node('button','btn_enter',text='OK')
+                dialog=self.node('dialog','confirminfo_dialog',[ok])
+                self.word(dialog+O['W_PARENT'],self.wm)
+                self.word(ok+O['W_PARENT'],dialog)
+                self.nodes[self.wm]['children'].append(dialog)
+                self.top=dialog
+                self.nested(HOOKS['widget_on_paint_background'][0],dialog,self.canvas,0,0)
+                assert self.nodes[ok]['text']=='Accept'
+                self.nodes[self.wm]['children'].remove(dialog)
+                self.top=self.page
+                if self.during=='close':
+                    self.nodes[self.wm]['children'].remove(self.page)
+                    self.top=0
+                elif self.during=='enable':
+                    self.byte(syms['g_standbyflag'],1)
+                    self.word(syms['g_savepower_mode'],1)
+                self.returns(self.answer,clobber=True)
+            elif name in ('stock_standby_row_trampoline','stock_shutdown_row_trampoline'):
+                self.stock.append((name,*[u.reg_read(r) for r in REGS[:2]]))
+                self.returns(9,clobber=True)
+            else:
+                super().hook(u,address,size,unused)
+        def switch(self,row):
+            return self.call(address=HOOKS[row+'_row'][0],args=(self.page,self.event,0,0),gap=0)
+    for power_row,lines in (('standby',('Standby may leave the M1 Plus unresponsive.',
+                                        'Use Auto-shutdown instead. Enable Standby?')),
+                            ('shutdown',('Charge Limit is not enforced while the M1 Plus is off.',
+                                         'Enable Auto-shutdown?'))):
+        for answer,during,takes in ((10,None,True),(4,None,False),(10,'close',False),(10,'enable',False)):
+            p=PowerConfirmMachine(shutdown=-255 if power_row=='shutdown' else 0,answer=answer,during=during)
+            assert p.switch(power_row)==(9 if takes else 0)
+            assert p.prompts==[('dialog/confirminfo_dialog',7,0,*lines)]
+            assert p.stock==([(f'stock_{power_row}_row_trampoline',p.page,p.event)] if takes else []),(power_row,answer,during,p.stock)
+            passed()
+    for power_row,p in (('standby',PowerConfirmMachine(standby=1)),
+                        ('shutdown',PowerConfirmMachine(shutdown=256)),
+                        ('shutdown',PowerConfirmMachine(limit=False))):
+        assert p.switch(power_row)==9 and not p.prompts
+        assert p.stock==[(f'stock_{power_row}_row_trampoline',p.page,p.event)]; passed()
 # Standby limit (its alarm with the power poll's tests): each click steps to the next limit, then Off.
 limits=[f"Standby Limit: {O[f'STANDBY_LIMIT_{i}']} h" for i in (1,2,3)]
 standby_row=texts().index('Standby Limit: Off')
