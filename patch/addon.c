@@ -118,9 +118,9 @@
  * (docs/m1plus-unported.md); 1.8.9's fieldtext goes with field, wake with urls, audio2 and dim
  * with games; 1.9.0's gameview and volume go with games, and eq, screen, wifi, bar and switch
  * are unported. Network is netservice.c's row. 1.9.1's playkept is the shared .play scan's
- * (stream_poll); 1.9.4's playing is addon_playing.c's, and takeover is unported (no takeover app
- * is listed: netupdate.c m1_hidden). */
-#define ADDON_CAPS "playlist progress pages goto sleep playkept playing network"
+ * (stream_poll); 1.9.4's playing is addon_playing.c's, and takeover uses the shared hand-over
+ * to S90play. */
+#define ADDON_CAPS "playlist progress pages goto sleep playkept playing network takeover"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \

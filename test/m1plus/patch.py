@@ -20202,8 +20202,26 @@ if 'usbmode_page_init' in HOOKS:
     scan=streaming if is_m1plus else stream_rows
     m=AppMachine(); scan(m); caps=bytes(m.files[CAPS])
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
-    assert set(caps.split())=={b'playlist',b'progress',b'pages',b'goto',b'sleep',b'playkept',b'playing'}|(set() if is_m1plus else {b'library',b'game',b'audio',b'sections',b'art',b'window',b'urls',b'sort',b'field',b'more',b'fav',b'now',b'fieldtext',b'wake',b'audio2',b'dim',b'gameview',b'eq',b'screen',b'volume',b'wifi',b'network',b'bar',b'switch',b'takeover',b'player',b'input',b'needs',b'bt',b'seen',b'secrets',b'places'}),caps
+    assert set(caps.split())=={b'playlist',b'progress',b'pages',b'goto',b'sleep',b'playkept',b'playing',b'takeover'}|(set() if is_m1plus else {b'library',b'game',b'audio',b'sections',b'art',b'window',b'urls',b'sort',b'field',b'more',b'fav',b'now',b'fieldtext',b'wake',b'audio2',b'dim',b'gameview',b'eq',b'screen',b'volume',b'wifi',b'network',b'bar',b'switch',b'player',b'input',b'needs',b'bt',b'seen',b'secrets',b'places'}),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
+    if is_m1plus:
+        from build import TAKEOVER_FLAG
+        # A native card app's Library row leaves its id for S90play before handing demo over.
+        for removed in (False,True):
+            m=AppMachine()
+            card_app(m,'beat','name=Beat\nrow=library\ntakeover=1\n')
+            seen=[]
+            hand_over=payload_syms['ringnav_hand_over']
+            def check_handover(u,address,size,unused):
+                seen.append(bytes(m.files[TAKEOVER_FLAG]))
+                m.returns(0)
+            m.u.hook_add(UC_HOOK_CODE,check_handover,begin=hand_over,end=hand_over)
+            assert run(m,'addon_libs')==1
+            if removed: del m.files['/mnt/mmc/.beat/q2-beat']
+            assert run(m,'addon_lib_open',0,0)==0
+            assert seen==([] if removed else [b'beat'])
+            assert (TAKEOVER_FLAG in m.files)==(not removed) and TAKEOVER_FLAG+'.tmp' not in m.files
+            passed()
     if not is_m1plus:  # Streaming's page: V2.1 has none (the Q2 Pod page lists its rows), and no Configuration
         # Classic, Home's Split: the Streaming row slides Streaming's rows in, as the Library's: the page's own constructor fills the
         # list, what it sets on a window goes again, every row (stock's 70 px Tidal row and the added ones) takes Home's width and height,
