@@ -5610,15 +5610,15 @@ def menu(m,setup=None):
     m.press(5); assert m.hold()==11; t=m.nodes[m.title]['text']; got=m.labels(); m.release(); return t,got
 GROUP=['Play Next','Add to Queue','Shuffle','Add to Playlist']
 ARTIST_GROUP=[*GROUP[:3],'Add to Favourites','Rate Artist',GROUP[3]]
-ALBUM_SORT=[] if is_m1plus else ['Sort: Album']
-if is_m1plus: not_ported('Album Sort in the album hold menu (Q2 only)')
+LIBRARY_ALBUM_SORT=[] if is_m1plus else ['Sort: Album']
+if is_m1plus: not_ported('Album Sort in the Library Albums hold menu (Q2 only)')
 for kw,setup,want in (({},None,('Row 0',SONG_MENU)),
         ({},lambda m:m.favs.add('Row 0'),('Row 0',[*SONG_MENU[:2],'Remove from Favourites',*SONG_MENU[3:]])),
         ({},lambda m:m.open_pages.update({'artistinfo_page','playerjumpinfo_page'}) if not is_m1plus else
             (m.open_pages.add('albuminfo_page'),m.word(syms['g_local_classinfo_save'],O['CLASS_ARTIST_ALBUMS'])),('Row 0',SONG_MENU[:4])),
         ({'cls':0xff10,'page':'album_page'},None,('Row 0',[*SONG_MENU[:4],'Go to Artist'])),
         ({},lambda m:m.word(m.row(0)+O['REC_ALBUM'],0),('Row 0',[*SONG_MENU[:4],'Go to Artist'])),
-        ({'cls':0xf003,'page':'album_page'},None,('Album',[*GROUP[:3],'Add to Favourites','Rate Album',GROUP[3],'Go to Artist',*ALBUM_SORT])),
+        ({'cls':0xf003,'page':'album_page'},None,('Album',[*GROUP[:3],'Add to Favourites','Rate Album',GROUP[3],'Go to Artist',*LIBRARY_ALBUM_SORT])),
         ({'cls':0xff01,'page':'album_page'},None,('Album',GROUP)),
         # An artist's tabs set classinfo +0, not g_class_type: Albums first, then Songs after an album.
         ({'cls':0xff07,'page':'artistinfo_page'},lambda m:m.word(syms['g_local_classinfo_save'],0xff01),('Album',GROUP)),
@@ -11581,7 +11581,7 @@ for action,want in ((0,['A','early','late','B','C']),(1,['A','B','C','early','la
     m=CoverflowMachine(); m.found=[track(m,'late','/p/z',2,1),track(m,'early','/p/a',1,2)]
     m.open(); m.word(m.slide+O['SLIDE_INDEX'],2)
     m.press(100); assert m.hold()==11 and m.release()==0
-    assert m.nodes[m.title]['text']=='Album 2' and m.labels()==[*COVER_ALBUM,'Add to Playlist','Go to Artist',*ALBUM_SORT]
+    assert m.nodes[m.title]['text']=='Album 2' and m.labels()==[*COVER_ALBUM,'Add to Playlist','Go to Artist','Sort: Album']
     assert m.hold()==0
     m.pick(action); m.pick(action); m.advance(0); blink_out(m)
     assert m.names()==want and not m.playback() and not m.plays and m.top==m.page
@@ -11599,7 +11599,10 @@ if is_m1plus:
     m=CoverflowMachine(); m.open(); m.word(m.slide+O['SLIDE_INDEX'],2); y=m.get(m.slide+O['W_Y'])+80
     assert touch_hold(m,O['CF_CX']+CF_SIDE1,y) is None and m.top==m.page
     m.word(m.slide+O['SLIDE_OFFSET'],-30); assert touch_hold(m,O['CF_CX'],y) is None; m.word(m.slide+O['SLIDE_OFFSET'],0)
-    assert touch_hold(m,O['CF_CX'],y)==m.page and m.nodes[m.title]['text']=='Album 2' and m.labels()==[*COVER_ALBUM,'Add to Playlist','Go to Artist']; passed()
+    assert touch_hold(m,O['CF_CX'],y)==m.page and m.nodes[m.title]['text']=='Album 2'
+    assert m.labels()==[*COVER_ALBUM,'Add to Playlist','Go to Artist','Sort: Album']
+    m.pick(7); m.advance(0)
+    assert m.nodes[m.title]['text']=='Sort' and m.labels()==['Album','Artist','Year','Recently Added','Most Played','Random']; passed()
     # The hold ends the covers' touch (lp_fire): its abort goes down the page's target chain, not to the page's own
     # handler, so a release the page sees after it (the hold's, the menu's OK, a row's) opens no album. A tap still does.
     for act in ('release','ok','row'):
@@ -11632,7 +11635,7 @@ assert m.names(m.get(syms['tools_pdeq_directory']))==['staged'] and m.pool()==[0
 m=CoverflowMachine(); m.open(); m.run(6)
 assert m.opened[-1][:2]==(('album_page',O['CLASS_ARTISTS']) if is_m1plus else ('localmusic/artistinfo_page',O['CLASS_ALBUMS'])); passed()
 m=CoverflowMachine(); m.word(m.albums[0]+O['REC_ARTIST'],0); m.open(); m.press(100); assert m.hold()==11
-assert m.labels()==[*COVER_ALBUM,'Add to Playlist',*ALBUM_SORT]; passed()
+assert m.labels()==[*COVER_ALBUM,'Add to Playlist','Sort: Album']; passed()
 # Closing the source before the deferred open never creates a dialog.
 m=CoverflowMachine(); m.open(); m.press(100)
 assert m.call(O['KEY_PLAY'],address=syms['on_wm_keylong_fun'],event_type=O['EVT_KEY_LONG'],gap=0)==11
@@ -11926,7 +11929,7 @@ class AlbumRateMachine(FileMocks,CoverflowMachine):
 def song_side_effects(m):
     return '/mnt/data/ringnav-ratings' in m.files or any(c[0] in ('batch_add_file','deleteMusicFromFav') for c in m.calls)
 m=AlbumRateMachine(); m.open(); m.word(m.slide+O['SLIDE_INDEX'],1); a1=m.aid(m.albums[1])
-assert m.menu()==[*COVER_ALBUM,'Add to Playlist','Go to Artist',*ALBUM_SORT] and m.top==m.page; passed()
+assert m.menu()==[*COVER_ALBUM,'Add to Playlist','Go to Artist','Sort: Album'] and m.top==m.page; passed()
 
 if not is_m1plus:
     # The rating panel under Classic: no opaque fill of its own; the gloss, one fill per row of its 110; "3 Hearts".
@@ -12196,7 +12199,7 @@ for albums,want in (([1,0],['c','d','a','b']),([0],None)):
     passed()
 # Library Albums rows rate as covers do, their album split as Coverflow's.
 m=AlbumRateMachine(page='album_page',cls=O['CLASS_ALBUMS']); m.page=m.top; a0=m.aid(m.row(0))
-assert m.menu()==[*COVER_ALBUM,'Add to Playlist','Go to Artist',*ALBUM_SORT]
+assert m.menu()==[*COVER_ALBUM,'Add to Playlist','Go to Artist',*LIBRARY_ALBUM_SORT]
 assert m.rate(4) is None and m.kept()==[(a0&~7)|4] and not song_side_effects(m)
 assert m.run(3) is None and m.kept()==[(a0&~7)|5]; passed()
 # A browse change under the picker saves nothing.
@@ -23436,7 +23439,7 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.1's Brightness and 
     for value,name in ((1,'On'),(2,'Auto'),(0,'Off')):
         m.calls=[]; assert click(1)==[(value,'IPOD','LIGHT')] and texts()[1]=='Light Mode: '+name and did(m,'image_manager_unload_all'),name
     for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),
-                       (7,'Ivory'),(0,'Graphite')):
+                       (10,'Pink'),(7,'Ivory'),(0,'Graphite')):
         assert click(2)==[(value,'IPOD','MINIMAL_ACCENT')] and texts()[2]=='Accent: '+name,name
     for value,name in ((1,'Percent'),(2,'Icon + Percent'),(3,'Percent Inside'),(0,'Icon')):
         assert click(5)==[(value,'IPOD','BATTERY')] and texts()[5]=='Battery: '+name,name
