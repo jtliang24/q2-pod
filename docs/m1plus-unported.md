@@ -70,7 +70,7 @@ to its [progress](m1plus-progress.md) section.
 | Vietnamese letters in the font | 1.8.8 | `font_letters`, `FACE_RANGES` (`77e8b660`) | Ported; device check pending (§111); V2.1's `default.ttf` takes `font_letters` as is, and `FACE_RANGES` bundles nothing (the M1 has no bold face) |
 | Modern's flat look: pages, prompts, hold menu, volume panel, the flat Home pane and `np_marks` | 1.8.9 | `flat.c`, `np_marks.c`, `flat_` images, Modern's theme.xml keys `home.pane`, `pages`, `dialog.confirm`, `volume.panel` | Planned, after release B (the user, Dec 1: aesthetics last; upstream changes `flat.c` and `np_marks.c` again in 1.9.x). The painters are laid out for the Q2's 375x320 screen and its `statusbar_dialog`, and the `flat_` images aren't in the M1's rootfs, so `m1_themes` resets those keys and the M1's Modern draws as in 1.8.8 (`c9079a32`) |
 | The Classic Modern theme (the flat look over Classic) | 1.8.9 | `assets/themes/classic-modern` | NOT PORTED; Classic is unported, and `m1_themes`' `SET0` filter already leaves it out with Classic |
-| Hide Games, and the Library's Games row | 1.8.9 | `HIDEGAMES`, `games.c`'s Library row | NOT PORTED, and stays so: Games are Q2 only on the M1 ([Games](#games)), so there is no row to hide; release B's Arcade reworks it |
+| Hide Games and the Library's Games row | 1.8.9, 1.9.7 | `HIDEGAMES`, `games_open`, `addon_games_last` (`b21be27f`) | NOT PORTED. Upstream removes the four built-in games and shows the chooser when a card game is available. The M1's Library and Shortcut picker still omit the chooser ([Games](#games)). Release B's Arcade work covers V2.1 touch and key handling. |
 | Card-app words `fieldtext`, `wake`, `audio2` and `dim` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | NOT PORTED; release B, with the caps: each goes with a word the M1's `ADDON_CAPS` doesn't offer (`field`, `urls`, a game's `audio`) |
 | The Require Output (Beta) label | 1.8.9 | `LABELS`' Require Output (Beta) | NOT PORTED, and stays so: V2.1 has no Headphones Required row (`check_forbid_play_no_headset`), so there is nothing to relabel |
 | `systemset_netservice_page_init`'s hook, the network card-app rows | 1.9.0 | `systemset_netservice_page_init` (`0d7f06c8`), `row=network` | NOT PORTED; a card app whose q2app says `row=network` (a VPN's) gets a row after stock's in System settings, Network on the Q2; the M1's trampoline is its unported stub (`4d34d5fd`) |
@@ -91,18 +91,19 @@ to its [progress](m1plus-progress.md) section.
 | A confirm's second button naming what it does | 1.9.2 | `confirm_verb`, `confirm_over`'s verb (`6d213db6`) | NOT PORTED; `confirm_verb` looks for the Q2's `img_enter`, and V2.1's confirm keeps `btn_enter` (`tools/m1plus_ipod.py` `confirm_dialog`), whose row still reads OK |
 | A volume change saved once it settles | 1.9.2 | `volume_save_flush`, `ringnav_write_config` (`c3e00665`) | NOT PORTED; `write_int_config` is native on the M1 (V2.1 keeps Bluetooth's own BTVOLUME), so its hook doesn't run and V2.1 saves each step as before |
 | At a Glance, the Lock Screen's other layout, and its Return Unlocks and Wheel Unlocks | 1.9.4 | `lock_glance.c` (`9a8a95d2`), `POD_LOCKLAYOUT` to `POD_LOCKWHEEL` (`cf905161`, `03c8828c`) | NOT PORTED, and stays so (the user, Dec 7); the rows are `lockscreen_rows`', and the M1's Lock screen page is `m1plus_lockscreen_page.c`'s, which doesn't list them, so the M1 keeps stock's lock window and Return. `lock_glance.c` links on the M1 (its unlock is V2.1's `0x53f434`) |
-| Show Sample Rate in the status bar | 1.9.4 | `samplerate.c` (`e1c48efd`, `799dc4b9`), `POD_SAMPLERATE` | NOT PORTED. Upstream removes the 1.9.4 implementation in 1.9.6 (`7229eacc`). Release B's port round still includes Show Sample Rate (the user, Dec 7). |
+| Show Sample Rate in the status bar | 1.9.4, restored in 1.9.7 | `samplerate.c`, `POD_SAMPLERATE` (`27070350`, `350d101c`, `4d7c98aa`) | NOT PORTED. The restored Q2 display reads on the bar tick and uses the space the bar leaves. Release B's port round includes the V2.1 Appearance row and status-bar painter (the user, Dec 7). |
 | Turning Auto-standby or Auto-shutdown on asks first | 1.9.4 | `standby_row` (V1.36 `0x4d1e48`), `ringnav_standby_row` (`1f95d191`, `b6cd3aa5`, `f018d29d`) | NOT PORTED; to be ported in release B's port round (the user, Dec 7); V2.1's switches are on its Power page's `standby_scrollview` (`m1plus_nav_power.c`), whose row click isn't pinned. V2.1's flags are `standbyflag` and `savepowermode`; the M1 reads zero stubs |
 | Card apps that take over the device | 1.9.4 | `takeover=1`, `TAKEOVER_FLAG`, caps word `takeover` (`94f3691f`) | NOT PORTED. 1.9.6 shares the generic Boot to picker and `S90play` hand-over. Release B's port round covers an M1-native app and capability validation (the user, Dec 7). The M1 catalogue filters Rockbox and the M1 capabilities omit `takeover`. |
 | Library name, Japanese and record ordering | 1.9.6 | `library_name_cmp_pinyin`, `library_name_cmp`, `JAPANESE_ORDER`, `RECORD_SORTS` (`c409ec44`, `d920dba6`, `920bfbfe`, `3fca6466`) | NOT PORTED. V2.1 keeps its comparators and sort paths. Its Japanese config writer, equivalent sort call sites and record layout still need mapping. |
-| Kept Search results | 1.9.6 | `search_load_results`, `search_dialog_on_foreground`, `search_run_query` (`e314c22f`) | NOT PORTED. V2.1's Search keeps its stock lifecycle. The Albums list uses the shared kept-results path. |
+| Kept Search results and hold menu | 1.9.6, 1.9.7 | `search_load_results`, `search_dialog_on_foreground`, `search_run_query` (`e314c22f`), `search_rows`, `qm_search` (`4e52d218`, `2478792e`) | NOT PORTED. V2.1 keeps its stock Search lifecycle and hold rules. The shared kept Albums path has its V2.1 cover-task keys. |
 | Split window animator | 1.9.6 | `window_split.c`, `WA_*` (`b8e8fad0`, `fb23157c`) | NOT PORTED. V2.1's animator structure and layout are unresolved. Its theme skips the split hint and runs its existing transitions. |
 | Bluetooth track metadata publisher | 1.9.6 | `btmeta.c`, `q2mpris` (`77ba9506`, `3525adc0`) | NOT PORTED. V2.1 keeps its stock Bluetooth metadata and its boot script starts demo without the Q2 publisher. |
 | Per-device Bluetooth volume | 1.9.6 | `bt_volume.c`, `bt_device_poll` (`37f06394`) | NOT PORTED. V2.1 uses its shared Bluetooth level in `[PLAYSET] BTVOLUME`. |
-| Link Last.fm by QR | 1.9.6 | `lastfm_link.c` (`37393cff`) | NOT PORTED. The M1's Library retains uploading from an existing scrobbler configuration. |
+| Link Last.fm by QR | 1.9.6, 1.9.7 | `lastfm_link.c` (`37393cff`), Network's Link Last.fm (`050d94cf`), rejected-login recovery (`d9c28603`) and the embedded pair (`8a25b38e`) | NOT PORTED. The M1 retains scrobble uploads using an existing configuration and preserves the backlog after a failed upload. The Network setup row and embedded pair remain on Q2. |
 | Card player control and input | 1.9.6 | `addon_player.c`, `player=1` and caps `player input` (`f6c3dc64`, `28f163ab`) | NOT PORTED. Release B's card-app round covers playback state and actions, and the V2.1 button, knob and touch mappings. The existing `playing` capability remains available. |
 | Bluetooth-following card apps and game activity stamps | 1.9.6 | `bt=1`, `addon_wifi_poll`, `/tmp/q2-addon.seen` (`53c5c239`, `abafff53`, `611276ce`) | NOT PORTED. The M1 disables the Bluetooth follower and leaves `bt seen` out of its capabilities. Activity stamps follow the full-screen game path in release B. |
 | Scrobble credentials from a card provider | 1.9.6 | `secrets=1`, `secrets.c` (`8666ba62`, `c3e279b3`) | NOT PORTED. The provider is disabled on M1 and scrobbling reads its existing configuration. |
+| Cover Flow's Also Appears On… | 1.9.7 | `coverflow_artist`, `coverflow_guest_row`, the artist-filtered query (`522e2753`, `5d7fe50c`, `0a92b64b`) | NOT PORTED. The Q2 card is tied to `artistinfo_page`. V2.1 uses `album_page` and its own artist-album flow, which keeps the existing album list. |
 
 Ported in the 1.8.9 round and passed on the device ([progress section 112](m1plus-progress.md#112-device-pass-v09dm-and-its-fixes-dec-2)):
 the extra time zones, SyncLink's keys past the Buttons lock, Play/Pause's hold at 700 ms, Simple EQ's Presets button, Enlarged
@@ -196,14 +197,13 @@ These features run on the M1, but a few of their suite cases can't run there:
 
 ### Games
 
-Q2 only since Phase 4.8 of the iPod UI port ([m1plus-ipod-ui.md](m1plus-ipod-ui.md), progress 85), so the
-row moved to the roadmap's [Q2-only list](m1plus-roadmap.md#already-q2-only-by-design). `games.c` has compiled
-on the M1 since the iPod path did, but its Library row is `ringnav_localmusic`'s, which the M1 doesn't hook:
-its Library rows are the Q2 Pod page's (`m1plus_nav_library.c`), which has no Games row, and its Shortcut has
-no Games either, so they can't be opened. They use the Return key, which the M1 lacks, so they would need a
-touch design first. Card-app games (`addon_game_*`, 1.6.x) have no row either, and the M1's addon caps leave
-out `game`; the App Store still lists 1.6.3's Buddy (`q2-fidget`), which installs but can't be opened.
-`patch.py` prints the Games scenario as `NOT PORTED` on the M1.
+The built-in games were Q2 only from Phase 4.8 of the iPod UI port
+([m1plus-ipod-ui.md](m1plus-ipod-ui.md), progress 85 and the roadmap's
+[Q2-only list](m1plus-roadmap.md#already-q2-only-by-design)). Upstream 1.9.7 removes them
+(`b21be27f`). The Library and Home Shortcut can open the card-only Games chooser on Q2.
+The M1's Library has no Games row and its Shortcut picker still filters card games. Its App Store
+lists Arcade Games in the Games tab. Release B follows the card app's chooser, touch and key path
+before advertising game support. The MIPS suite names the card Games scenario as `NOT PORTED`.
 
 ### The extra time zones
 
