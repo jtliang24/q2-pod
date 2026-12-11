@@ -20292,7 +20292,10 @@ if 'usbmode_page_init' in HOOKS:
     scan=streaming if is_m1plus else stream_rows
     m=AppMachine(); scan(m); caps=bytes(m.files[CAPS])
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
-    assert set(caps.split())=={b'playlist',b'progress',b'pages',b'goto',b'sleep',b'playkept',b'playing',b'network',b'takeover',b'player',b'input'}|(set() if is_m1plus else {b'library',b'game',b'audio',b'sections',b'art',b'window',b'urls',b'sort',b'field',b'more',b'fav',b'now',b'fieldtext',b'wake',b'audio2',b'dim',b'gameview',b'eq',b'screen',b'volume',b'wifi',b'bar',b'switch',b'needs',b'bt',b'seen',b'secrets',b'places'}),caps
+    expected=b'playlist progress pages goto sleep playkept playing network takeover player input eq wifi bar switch'
+    if not is_m1plus:
+        expected+=b' library game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview screen volume needs bt seen secrets places'
+    assert set(caps.split())==set(expected.split()),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if is_m1plus:
         from build import TAKEOVER_FLAG
@@ -20361,6 +20364,118 @@ if 'usbmode_page_init' in HOOKS:
             run(player,'addon_player_poll',0)
             assert not {player.state,player.state+'.queue'} & player.files.keys()
             passed()
+    if is_m1plus:
+        class ControlMachine(AppMachine):
+            app,manifest='controls','name=Card Controls\nwifi=1\nroot=1\n'
+
+            def hook(self,u,address,size,unused):
+                a,b,c,d=[u.reg_read(r) for r in REGS]
+                if address==syms['widget_index_of']:
+                    return self.returns(self.nodes[self.get(a+O['W_PARENT'])]['children'].index(a))
+                if address==syms['__isoc99_sscanf@GLIBC_2.7'] and self.text(b)=='%lf%n':
+                    number=self.text(a)
+                    u.mem_write(c,struct.pack('<d',float(number)))
+                    self.word(d,len(number))
+                    return self.returns(1,clobber=True)
+                if address==syms['snprintf@GLIBC_2.0'] and self.text(c)=='%.*g':
+                    # printf's double is aligned on the o32 caller's stack after the precision.
+                    value=struct.unpack('<d',u.mem_read(u.reg_read(UC_MIPS_REG_SP)+16,8))[0]
+                    result=format(value,f'.{d}g').encode()
+                    u.mem_write(a,result[:b-1]+b'\0')
+                    return self.returns(len(result),clobber=True)
+                return super().hook(u,address,size,unused)
+
+            def link(self,up):
+                from m1plus import M1PLUS_GP
+                # V2.1's networkGetConnectStatus (0x5d7cb8) reads this monitor word.
+                self.word(self.get(M1PLUS_GP-0x7f4c)-0x53c8,up)
+
+            def poll_controls(self,ms=500):
+                self.now+=ms
+                run(self,'addon_poll')
+
+            def file(self,path,data):
+                self.files[path]=bytearray(data)
+
+        def wifi_card_controls():
+            m=ControlMachine(); launch='/bin/sh /mnt/mmc/.controls/run'; pid='/tmp/q2-controls'
+            m.link(0); m.poll_controls(); assert not m.systems
+            m.link(3); m.poll_controls(); assert not m.systems  # link up before the card mounts
+            m.file('/proc/mounts',b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')
+            m.poll_controls(1000); assert m.systems==[launch]
+            m.file(pid,b'321\n')
+            m.link(0); m.poll_controls(); m.poll_controls(9000)
+            m.link(3); m.poll_controls(); assert m.systems==[launch]
+            m.link(0); m.poll_controls(); m.poll_controls(10000)
+            assert len(m.systems)==2 and pid in m.systems[-1]
+            del m.files[pid]
+            m.link(3); m.poll_controls(); assert m.systems[-1]==launch
+            run(m,'addon_stop'); stopped=len(m.systems)
+            m.poll_controls(); assert len(m.systems)==stopped
+            passed()
+
+        def eq_card_controls():
+            m=ControlMachine(); m.open()
+            m.file('/tmp/q2-controls',b'321\n')
+            m.mock('stock_eq_trampoline')
+            request='/tmp/q2-controls.eq'
+            preset='Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1'
+            for seq,body,mode in (('a','get','off'),('b',preset,'peq'),('c','off','off'),('d','on','peq')):
+                m.file(request,f'{seq}\n{body}\n'.encode()); m.poll_controls()
+                answer=m.files[request+'.done']
+                assert answer.startswith(f'{seq} ok\nmode {mode}\n'.encode()),answer
+                if seq!='a': assert (preset+'\n').encode() in answer,answer
+            assert m.u.mem_read(syms['g_equalizer_flag'],1)==bytes([1])
+            assert '/tmp/q2-eq.tmp' not in m.files
+            passed()
+
+        def bar_card_controls():
+            m=ControlMachine(); m.open()
+            m.file('/tmp/q2-controls',b'321\n')
+            m.file('/tmp/q2-controls.state',b'bar=1\n')
+            m.file('/mnt/mmc/.controls/bar.png',png_head(40,20))
+            m.restack=True
+            bar=asset_tree(m,home_ipod.STATUS_BAR)
+            m.word(bar+O['W_PARENT'],m.wm); m.word(syms['system_bar'],bar)
+            right=named(m,bar,'view_bar_right')
+            bt,wifi=(named(m,bar,n) for n in ('img_btclass','img_wifi'))
+            m.nodes[bt].update(visible=0,image='bar_sbc')
+            m.nodes[wifi]['visible']=1
+            m.play=2
+            m.poll_controls()
+            assert ('widget_invalidate_force',bar) in [c[:2] for c in m.calls]
+            def paint_bar():
+                m.call(address=HOOKS['widget_on_paint_background'][0],args=(bar,m.canvas,0,0),gap=0)
+            paint_bar()
+            img=named(m,bar,'img_addon')
+            children=m.nodes[right]['children']
+            assert children.index(wifi)==children.index(img)+1 and m.nodes[img]['image']=='file:///mnt/mmc/.controls/bar.png'
+            assert m.get(img+O['W_W'])==40 and m.nodes[img]['visible']
+            m.nodes[bt]['visible']=1
+            paint_bar(); assert not m.nodes[img]['visible']  # the codec badge fills the remaining room
+            m.nodes[bt]['visible']=0
+            paint_bar(); assert m.nodes[img]['visible']
+            m.file('/tmp/q2-controls.state',b'bar=0\n'); m.poll_controls(); paint_bar()
+            assert not m.nodes[img]['visible']
+            passed()
+
+        def switch_card_controls():
+            m=ControlMachine(); m.open()
+            def row(state):
+                return [('switch','auto','Start with Wi-Fi',state,'of-the-card','')]
+            m.answer('ok','refresh','',row('off'))
+            (first,)=m.rows()
+            assert switch(m,0)=='switch_off' and m.labels()==['Card Controls','Start with Wi-Fi',''],m.labels()
+            m.pick(0); m.answer('ok','Enabled','',[])
+            assert m.requests[-1]==('auto','of-the-card')
+            m.answer('ok','refresh','',row('on'))
+            assert m.rows()==[first] and switch(m,0)=='switch_on' and m.labels()==['Card Controls','Start with Wi-Fi','']
+            passed()
+
+        wifi_card_controls()
+        eq_card_controls()
+        bar_card_controls()
+        switch_card_controls()
     if not is_m1plus:  # Streaming's page: V2.1 has none (the Q2 Pod page lists its rows), and no Configuration
         # Classic, Home's Split: the Streaming row slides Streaming's rows in, as the Library's: the page's own constructor fills the
         # list, what it sets on a window goes again, every row (stock's 70 px Tidal row and the added ones) takes Home's width and height,
