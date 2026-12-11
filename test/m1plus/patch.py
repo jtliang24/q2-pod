@@ -20292,9 +20292,11 @@ if 'usbmode_page_init' in HOOKS:
     scan=streaming if is_m1plus else stream_rows
     m=AppMachine(); scan(m); caps=bytes(m.files[CAPS])
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
-    expected=b'playlist progress pages goto sleep playkept playing network takeover player input eq wifi bar switch'
+    expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
+              b'eq wifi bar switch needs')
     if not is_m1plus:
-        expected+=b' library game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview screen volume needs bt seen secrets places'
+        expected+=(b' library game audio sections art window urls sort field more fav now fieldtext '
+                   b'wake audio2 dim gameview screen volume bt seen secrets places')
     assert set(caps.split())==set(expected.split()),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if is_m1plus:
@@ -20476,6 +20478,17 @@ if 'usbmode_page_init' in HOOKS:
         eq_card_controls()
         bar_card_controls()
         switch_card_controls()
+    if is_m1plus:
+        # A card app starts its installed dependency before its own launcher.
+        class DependentMachine(AppMachine):
+            app,manifest='panel','name=Panel\nroot=1\nneeds=helper\n'
+        for started in (False,True):
+            m=DependentMachine(); card_app(m,'helper','name=Helper\nroot=1\n')
+            if started: m.files['/tmp/q2-helper']=bytearray(b'321\n')
+            m.open()
+            launch=[f'/bin/sh /mnt/mmc/.{name}/run' for name in (('panel',) if started else ('helper','panel'))]
+            assert m.systems==launch,m.systems
+            passed()
     if not is_m1plus:  # Streaming's page: V2.1 has none (the Q2 Pod page lists its rows), and no Configuration
         # Classic, Home's Split: the Streaming row slides Streaming's rows in, as the Library's: the page's own constructor fills the
         # list, what it sets on a window goes again, every row (stock's 70 px Tidal row and the added ones) takes Home's width and height,
@@ -22331,6 +22344,35 @@ if 'usbmode_page_init' in HOOKS:
         m=M1ShelfMachine({LIST:bytearray(b'DiamondBond/q2-rockwheel RockWheel\nme/q2-foo Foo\ngroup-a-study/q2-airplay AirPlay\n')})
         m.urls=[]; m.rockbox_mode=0o100755; m.wifi=-1; apps_open(m)
         assert m.labels()==['App Store','Check for Updates',BLANK,'Foo','Install','Soloify','Install'],m.labels(); m.close(); passed()
+    if is_m1plus:
+        # Installing Panel queues its missing Helper automatically on the V2.1 shelf.
+        class NeedsShelfMachine(ShelfMachine):
+            def hook(self,u,address,size,unused):
+                if address==syms['memmove@GLIBC_2.0']:
+                    dest,src,count=[u.reg_read(r) for r in REGS[:3]]
+                    if count: u.mem_write(dest,bytes(u.mem_read(src,count)))
+                    return self.returns(dest,clobber=True)
+                return super().hook(u,address,size,unused)
+        def shelf_needs():
+            sources=b'me/q2-panel Panel\nme/q2-helper Helper\n'
+            m=NeedsShelfMachine({LIST:bytearray(sources),'/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')})
+            m.wifi=-1; apps_open(m); m.wifi=3; m.listed=sources
+            def staged(app,manifest):
+                m.reply=(b'{"tag_name":"v1","assets":[{"name":"app.zip","size":100,'
+                         b'"browser_download_url":"https://example.test/app.zip"}]}')
+                m.staged=[(f'.{app}/q2app',manifest),(f'.{app}/q2-{app}',b'ELF')]
+                m.listing=''.join(f'{len(data):9}  10-06-2026 13:18   {path}\n' for path,data in m.staged)
+            staged('panel',b'name=Panel\nneeds=helper\n')
+            m.row(1); shelf_job(m)
+            assert m.toasts[-2][3]=='Panel is ready in Streaming',m.toasts
+            assert m.toasts[-1][3]=='Also installing Helper, which Panel needs' and len(m.threads)==2
+            staged('helper',b'name=Helper\n')
+            shelf_job(m)
+            assert m.toasts[-1][3]=='Helper is ready in Streaming' and len(m.threads)==2
+            assert all(m.files[f'/mnt/mmc/.q2/apps/{app}.tag']==b'v1' for app in ('panel','helper'))
+            assert all(m.files[f'/mnt/mmc/.{app}/q2-{app}']==b'ELF' for app in ('panel','helper'))
+            passed()
+        shelf_needs()
     if not is_m1plus:  # Rockbox's rows: Q2 only
         m=ShelfMachine({LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.spotify/run\n.spotify/librespot\n'),
                         '/mnt/mmc/.spotify/run':bytearray(b'sh'),'/mnt/mmc/.spotify/librespot':bytearray(b'ELF'),
