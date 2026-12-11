@@ -11822,6 +11822,96 @@ class FileMocks:
         elif name=='rename': self.files[self.text(b)]=self.files.pop(self.text(a))
         return 0
 
+if is_m1plus:
+    # Card-player input enters the native post-key and queue leaves and writes V2.1's own queue.
+    class CardInputMachine(FileMocks,Machine):
+        request='/tmp/q2-panel.player'
+        def __init__(self):
+            super().__init__()
+            self.file_mocks('input-file:')
+            for name in ('main_loop','main_loop_queue_event','pointer_event_init','event_init','awake_screen'):
+                self.handlers.pop(syms[name],None)
+            self.handlers[syms['strchr@GLIBC_2.0']]='input-strchr'
+            self.mock('strstr@GLIBC_2.0','tk_mutex_lock','tk_mutex_unlock')
+            self.loop=self.alloc(0x70)
+            self.input_queue=self.alloc(8+20*0x30)
+            self.word(self.loop+O['LOOP_QUEUE'],self.input_queue)
+            self.word(self.loop+O['LOOP_POST'],0x6937a8)  # main_loop_simple_init's default queue_event
+            self.word(self.loop+0x54,1)
+            assert self.call(address=syms['main_loop_set'],args=(self.loop,0,0,0),gap=0)==0
+            self.counters(0,0)
+
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            a,b,c,d=[u.reg_read(r) for r in REGS]
+            if name.startswith('input-file:'):
+                op=name.removeprefix('input-file:').split('@')[0]
+                self.returns(self.file_op(u,op,a,b,c,d))
+            elif name=='input-strchr':
+                index=self.raw(a).find(bytes([b&255]))
+                self.returns(a+index if index>=0 else 0)
+            else:
+                return super().hook(u,address,size,unused)
+
+        def counters(self,read,write,full=0):
+            self.u.mem_write(self.input_queue,struct.pack('<4H',read,write,full,20))
+
+        def queued(self):
+            read,write,full,cap=struct.unpack('<4H',self.u.mem_read(self.input_queue,8))
+            count=cap if full else (write-read)%cap
+            return [self.input_queue+8+((read+i)%cap)*0x30 for i in range(count)]
+
+        def ask(self,command,seq='Test'):
+            self.files[self.request]=(seq+'\n'+command+'\n').encode()
+            self.call(address=payload_syms['addon_player_ask'],args=(0,self.string('panel'),0,0),gap=31)
+            return self.files[self.request+'.done']
+
+        def keys(self):
+            return [(self.get(e+O['EVENT_TYPE']),self.get(e+O['EVENT_KEY'])) for e in self.queued()]
+
+    m=CardInputMachine()
+    assert m.ask('key centre\nkey return down\nkey return up\nkey play\nkey next\nkey prev')==b'Test ok\n'
+    assert m.keys()==[(kind,O[name]) for name in ('KEY_CENTER','KEY_RETURN','KEY_PLAY','KEY_FWD_BTN','KEY_BACK_BTN')
+                      for kind in (O['EVT_KEY_DOWN'],O['EVT_KEY_UP'])]
+    passed()
+    m=CardInputMachine(); m.counters(17,17)
+    assert m.ask('wheel 50')==b'Test ok\n'
+    assert m.keys()==[(kind,O['KEY_NEXT']) for _ in range(6) for kind in (O['EVT_KEY_DOWN'],O['EVT_KEY_UP'])]
+    assert m.ask('key next','Busy')==b'Busy error 1: Input queue busy\n' and len(m.queued())==12
+    assert m.ask('touch d 0 0','TouchBusy')==b'TouchBusy error 1: Input queue busy\n' and len(m.queued())==12
+    assert m.ask('touch u 0 0','Lift')==b'Lift ok\n' and len(m.queued())==13
+    m.counters(17,17,1)
+    assert m.ask('wheel -50','Full')==b'Full ok\n' and len(m.queued())==20
+    passed()
+    for rotate,key in ((0,'KEY_VOLUMEDOWN'),(1,'KEY_VOLUMEUP')):
+        m=CardInputMachine(); m.byte(syms['g_backlight_status'],0); m.byte(syms['g_rotate_mode'],rotate)
+        assert m.ask('wheel -1')==b'Test ok\n'
+        assert m.keys()==[(kind,O[key]) for kind in (O['EVT_KEY_DOWN'],O['EVT_KEY_UP'])]
+        passed()
+    for rotate,points in ((0,((0,0),(10,400),(319,479))),(1,((319,479),(309,79),(0,0)))):
+        m=CardInputMachine(); m.byte(syms['g_rotate_mode'],rotate)
+        assert m.ask('touch d 0 0\ntouch m 10 400\ntouch u 319 479')==b'Test ok\n'
+        assert [(m.get(e),m.get(e+O['EVENT_X']),m.get(e+O['EVENT_Y']),m.u.mem_read(e+0x24,1)[0])
+                for e in m.queued()]==[(kind,x,y,pressed) for kind,(x,y),pressed in
+                                      zip((0xff,0x101,0x103),points,(1,1,0))]
+        assert all(m.get(e+O['EVENT_TIME'])==m.now for e in m.queued())
+        m.word(m.lcd+0x20,320); m.word(m.lcd+0x24,480); m.word(m.lcd+0x38,180 if rotate else 0)
+        for e,(x,y) in zip(m.queued(),((0,0),(10,400),(319,479))):
+            m.call(address=syms['pointer_event_rotate'],args=(e,m.lcd,0,0),gap=0)
+            assert (m.get(e+O['EVENT_X']),m.get(e+O['EVENT_Y']))==(x,y)
+        for i,command in enumerate(('touch d 320 0','touch m 0 480','touch u -1 0','key other','wheel 51','wake extra')):
+            seq=f'Bad{i}'
+            assert m.ask(command,seq)==f'{seq} error 1: Bad value\n'.encode()
+        assert len(m.queued())==3
+        passed()
+    m=CardInputMachine(); m.byte(syms['g_backlight_status'],0)
+    assert m.ask('wake')==b'Test ok\n' and m.u.mem_read(syms['g_backlight_status'],1)[0]==1
+    assert did(m,'enable_fb') and did(m,'screen_action')==[1]
+    assert [c[:4] for c in m.calls if c[0]=='reset_poweroptions_timer']==[('reset_poweroptions_timer',1,1,1)]
+    assert m.ask('wake','Lit')==b'Lit ok\n'
+    assert not any(c[0] in ('enable_fb','screen_action','reset_poweroptions_timer') for c in m.calls)
+    assert not m.queued(); passed()
+
 if not is_m1plus and 'SCAN_REFRESH' in SITES:
     # Update Library's quick scan (library_scan.c) through stock's own toolsLoadAllFile and insert (0x5da07c): only the
     # folder listing, the tag read and SQLite's C API are ours, the last over a real database. The first scan is full; the
@@ -20202,7 +20292,7 @@ if 'usbmode_page_init' in HOOKS:
     scan=streaming if is_m1plus else stream_rows
     m=AppMachine(); scan(m); caps=bytes(m.files[CAPS])
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
-    assert set(caps.split())=={b'playlist',b'progress',b'pages',b'goto',b'sleep',b'playkept',b'playing',b'network',b'takeover',b'player'}|(set() if is_m1plus else {b'library',b'game',b'audio',b'sections',b'art',b'window',b'urls',b'sort',b'field',b'more',b'fav',b'now',b'fieldtext',b'wake',b'audio2',b'dim',b'gameview',b'eq',b'screen',b'volume',b'wifi',b'bar',b'switch',b'input',b'needs',b'bt',b'seen',b'secrets',b'places'}),caps
+    assert set(caps.split())=={b'playlist',b'progress',b'pages',b'goto',b'sleep',b'playkept',b'playing',b'network',b'takeover',b'player',b'input'}|(set() if is_m1plus else {b'library',b'game',b'audio',b'sections',b'art',b'window',b'urls',b'sort',b'field',b'more',b'fav',b'now',b'fieldtext',b'wake',b'audio2',b'dim',b'gameview',b'eq',b'screen',b'volume',b'wifi',b'bar',b'switch',b'needs',b'bt',b'seen',b'secrets',b'places'}),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if is_m1plus:
         from build import TAKEOVER_FLAG

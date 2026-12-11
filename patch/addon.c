@@ -120,7 +120,7 @@
  * are unported. Network is netservice.c's row. 1.9.1's playkept is the shared .play scan's
  * (stream_poll); 1.9.4's playing is addon_playing.c's, and takeover uses the shared hand-over
  * to S90play. */
-#define ADDON_CAPS "playlist progress pages goto sleep playkept playing network takeover player"
+#define ADDON_CAPS "playlist progress pages goto sleep playkept playing network takeover player input"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \

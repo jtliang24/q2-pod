@@ -652,8 +652,12 @@ static inline int arc_out(int r, int y) {
 #define WHEEL_INFO_EVENT 0x20 /* event type: 0x110 key down, 0x114 key up */
 #define WHEEL_INFO_KEY 0x38   /* the event's key (EVENT_KEY) */
 /* main_loop_queue_event (0x658f18) is V2.1's leaf too, its queue_event slot at +0x18; the M1 doesn't take
- * upstream's QUEUE_LEAF (1.6.4: Wheel QS's lift flooded the queue with the touch thread's empty events). */
+ * upstream's QUEUE_LEAF (1.6.4: Wheel QS's lift flooded the queue with the touch thread's empty events).
+ * main_loop_simple_init (0x693f58) stores its 20-entry queue at +0x38; event_queue_send (0x6a3e70)
+ * uses the same four halfword counters as V1.36. The loop's poster drops the oldest on a full queue. */
 #define LOOP_POST 0x18
+#define LOOP_QUEUE 0x38
+#define WHEEL_QUEUE_FREE 8
 /* The stale press backstop (navigation.c stale_heal, 1.6.4) runs on the M1 too: m1plus_nav_input.inc notes
  * each finger that reaches the window manager. Its --dev note (stale_note, q2-wheel.log) is the Q2's alone,
  * so main_loop_simple's pressed byte is unread here. V2.1's is 0x44 as V1.32's: input_dispatch_to_main_loop

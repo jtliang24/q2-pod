@@ -2204,6 +2204,16 @@ A launched app's `/tmp/q2-<id>.player` is read by `addon_player_ask`, from the s
 
 With the caps word `input` the same request drives the Q2 as its own hands would, for an app that mirrors the screen (it reads `/dev/fb0` itself: root:video 660, set by `app_user` before every non-root start, whose groups hold video). `key <name>` is a press and a release, `key <name> down` and `key <name> up` its halves, so a hold spans requests (the long press is stock's own, timed from the down), of `centre`, `return`, `play`, `next` and `prev` by the codes demo dispatches (`KEY_CENTER` 218, `KEY_RETURN` 170, `KEY_PLAY` 171, `KEY_FWD_BTN` 223, `KEY_BACK_BTN` 222), each posted with `ringnav_post_key`, SyncLink's poster, so `ringnav_input` passes it through Buttons Lock as SyncLink's keys; `posted` keeps `POSTED` (128) stamps for it, a request's 50 wheel ticks and its keys, where it kept 4. `wheel <n>` is n ticks (1 to 50, negative anticlockwise), `wheel_remote` (playback.c): each a press and a release of `KEY_NEXT` (clockwise, down a list) or `KEY_PREV`, posted the same way, as many as leave `WHEEL_QUEUE_FREE` slots in the loop's queue (`wheel_post`'s guard; the rest dropped, the answer `ok`), each stamping `wheel_frame_at`, so `tick_gate` takes it as a finger's; dark, a tick steps the volume as the ring's does (the dark Volume guard is the ring's travel and doesn't apply). `touch d|m|u <x> <y>` (x 0 to 374, y 0 to 319, the upright view) is queued as the touch thread queues a sample (`tslib_run`: the type `0xff`, `0x101` or `0x103`, x and y, and the pressed byte at `+0x24`), through `ringnav_queue_event`, in the panel's portrait coordinates: its x is 319 less the view's y, its y the view's x, as `addon_game_input` turns them back. `wake` lights a dark screen as a USB cable does (`awake_screen`: `g_backlight_status`, `enable_fb`, `screen_action(1)`; no lock window, no key), then starts the power timers again (`reset_poweroptions_timer(1, 1, 1)`); lit, it does nothing. Any other text after a word is `Bad value`. ponytail: a key, a tick or a touch is queued, not dispatched, so the answer comes before the UI has acted, and `screen` follows on a later look. Checks in `test/fw/test_addon_player.py`: each key and its halves, the wheel's keys, its queue guard, its stamps past Buttons Lock, a touch's coordinates and types, `wake` dark and lit, `screen`, and bad lines.
 
+On M1 Plus, the same commands use V2.1's post-key and touch queue. Touch uses the
+320 × 480 view, with x from 0 to 319 and y from 0 to 479. At 180°, the request
+maps both axes back to the panel before V2.1 turns them for the view.
+`return` posts the same synthetic key that the back chevron sends to a payload
+page. On a lit screen `wheel` posts navigation steps. With the screen off it
+posts the volume knob's steps. The paired steps stop while eight slots remain
+in V2.1's 20-entry queue. A key or touch command short of space returns
+`Input queue busy`. An explicit release can use the reserve while leaving a
+slot for hardware input.
+
 ## 2038
 
 The rootfs is glibc 2.28 on 32-bit MIPS, so stock's `time_t` is 32 bits, and the root certificates in `assets/scrobble-ca.pem` expire between 2035 and 2046.

@@ -42,6 +42,7 @@ INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.1/update.bin', M1PLUS_BIN_SHA), 
 # Stock routines only the M1 Plus payload calls, beside build.py's FUNCTIONS (compile_common merges them).
 M1PLUS_FUNCTIONS = {
  'm1_home_click': ('int', 'void *, event_t *'),
+ 'main_loop_queue_event': ('int', 'void *, const void *'),  # card-player touch requests
  'toolsThumbSpecCover': ('int', 'const char *, const char *, int, int'),
  'set_hscroll_label_attribute': ('void', 'widget_t *'),
  'label_set_line_wrap': ('int', 'widget_t *, int'),
