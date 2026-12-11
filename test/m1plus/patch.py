@@ -20222,6 +20222,55 @@ if 'usbmode_page_init' in HOOKS:
             assert seen==([] if removed else [b'beat'])
             assert (TAKEOVER_FLAG in m.files)==(not removed) and TAKEOVER_FLAG+'.tmp' not in m.files
             passed()
+    if is_m1plus:
+        # The card player reports and changes the active V2.1 output's independent level.
+        class CardPlayerMachine(FileMocks,QueueMachine):
+            request='/tmp/q2-panel.player'
+            state='/tmp/q2-player'
+            def __init__(self,route):
+                super().__init__(queue=0)
+                self.file_mocks('player-file:')
+                self.handlers[syms['unlink@GLIBC_2.0']]='player-file:unlink'
+                self.mock('device_set_volume','write_int_config')
+                self.byte(syms['g_headset_output'],route)
+                self.byte(syms['g_volume'],33)
+                self.byte(syms['g_btvolume'],25)
+                self.byte(syms['g_maxvolume'],60)
+
+            def hook(self,u,address,size,unused):
+                name=self.handlers.get(address,'')
+                if not name.startswith('player-file:'):
+                    return super().hook(u,address,size,unused)
+                a,b,c,d=[u.reg_read(r) for r in REGS]
+                op=name.removeprefix('player-file:').split('@')[0]
+                if op=='unlink':
+                    self.files.pop(self.text(a),None)
+                    self.returns(0)
+                else:
+                    self.returns(self.file_op(u,op,a,b,c,d))
+
+            def player_status(self):
+                run(self,'addon_player_poll',1)
+                return dict(line.split('=',1) for line in self.files[self.state].decode().splitlines())
+
+            def send_request(self,contents):
+                self.files[self.request]=contents
+                self.advance(31)
+                run(self,'addon_player_ask',0,self.string('panel'))
+                return self.files[self.request+'.done']
+
+        for route,initial,levels,key in ((1,'33',(60,25),'VOLUME'),(2,'25',(33,60),'BTVOLUME')):
+            player=CardPlayerMachine(route)
+            assert player.player_status()['volume']==initial
+            assert player.send_request(b'SetLevel\nvolume 85\n')==b'SetLevel ok\n'
+            assert player.player_status()['volume']=='60'  # republished without waiting for the next state tick
+            assert tuple(player.u.mem_read(syms[n],1)[0] for n in ('g_volume','g_btvolume'))==levels
+            assert [c[1:3] for c in player.calls if c[0]=='device_set_volume']==[(60,1)]
+            assert [(c[1],player.text(c[2]),player.text(c[3])) for c in player.calls
+                    if c[0]=='write_int_config']==[(60,'PLAYSET',key)]
+            run(player,'addon_player_poll',0)
+            assert not {player.state,player.state+'.queue'} & player.files.keys()
+            passed()
     if not is_m1plus:  # Streaming's page: V2.1 has none (the Q2 Pod page lists its rows), and no Configuration
         # Classic, Home's Split: the Streaming row slides Streaming's rows in, as the Library's: the page's own constructor fills the
         # list, what it sets on a window goes again, every row (stock's 70 px Tidal row and the added ones) takes Home's width and height,
