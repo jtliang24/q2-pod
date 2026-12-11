@@ -267,7 +267,7 @@ entirely, with no measurement.
 row in q2video. 1.9.0 deletes `books.c` and the video player (`535b6d10`, `db445835`): Books and Videos are card apps now,
 and q2video plays only Internet Radio and Spotify's sink. The M1's Library follows (`38529771`): no Books row, no Videos row and
 its 1.4.5 list (`videos_open`), and no `LOAD_DIRECTORY_RET`, `video_touch` or video overlay and sound. A card's Books and Videos
-folders add no row. Library → Apps opens the shared card-app list. The published Books and Videos binaries load their dependencies from the V2.1 userland, but their full-screen code requires a 320×375 framebuffer. V2.1 uses 320×480. The display and controls belong in the [Books](https://github.com/lampsonlnguyen/q2-books/releases/tag/v2.1.6) and [Videos](https://github.com/DiamondBond/q2-videos/releases/tag/v1.0.4) apps.
+folders add no row. Library → Apps opens the shared card-app list. The published Books and Videos binaries load their dependencies from the V2.1 userland. Their full-screen code requires a 320×375 framebuffer. V2.1 uses 320×480. The display and controls belong in the [Books](https://github.com/lampsonlnguyen/q2-books/releases/tag/v2.1.6) and [Videos](https://github.com/DiamondBond/q2-videos/releases/tag/v1.0.4) apps.
 
 ### A reboot keeping the place
 
