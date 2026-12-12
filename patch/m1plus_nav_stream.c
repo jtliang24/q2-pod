@@ -89,10 +89,10 @@ static void sc_soloify_click(int i) {
     }
 }
 
-/* M1's Q2 Pod services: Spotify, Soloify if installed, installed card apps, AirPlay. Native Tidal stays on Home and has no switch; Tidal Downloads is unavailable. Keys and
- * cache files remain upstream's, so a card and its settings survive model changes. */
-static const char *const svc_fixed[][2] = { { "SPOTIFY", "Spotify" },
-                                            { "AIRPLAY", "AirPlay" } };
+/* M1's Q2 Pod services: Spotify, Soloify if installed, installed card apps, AirPlay. Native Tidal
+ * stays on Home and has no switch; Tidal Downloads is unavailable. Keys and cache files remain
+ * upstream's, so a card and its settings survive model changes. */
+static const char *const svc_fixed[][2] = { { "SPOTIFY", "Spotify" }, { "AIRPLAY", "AirPlay" } };
 /* Service i's key (label 0) or row label (1), as Streaming last listed them. */
 static const char *svc(int i, int label) {
     if (i == 1 && svc_soloify) return label ? "Soloify" : "SOLOIFY";

@@ -354,12 +354,12 @@ static const struct {
     { &lock_rows[4], "LOCKWHEEL" },
     { &sr_setting, "SAMPLERATE" },
 #if M1PLUS
-    { 0, 0 }, /* Crossfeed */
-    { 0, 0 }, /* Split Artists */
-    { 0, 0 }, /* Split Genres */
-    { 0, 0 }, /* Album Skip */
-    { 0, 0 }, /* Disc Headings */
-    { 0, 0 }, /* 24-Hour */
+    { 0, 0 },               /* Crossfeed */
+    { 0, 0 },               /* Split Artists */
+    { 0, 0 },               /* Split Genres */
+    { 0, 0 },               /* Album Skip */
+    { 0, 0 },               /* Disc Headings */
+    { 0, 0 },               /* 24-Hour */
     { &bt_auto, "BTAUTO" }, /* Auto Reconnect: no row, but headset_bt_autolink reads it */
     { &st.knob_mode, "KNOB" },
     { &st.knob_reverse, "KNOBDIR" },

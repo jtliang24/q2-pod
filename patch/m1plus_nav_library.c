@@ -83,7 +83,7 @@ int library_page_open(void *ctx, event_t *event) {
     /* Apps shows while it lists an app (addon_apps_sync, as the page comes back on top or an App
      * Store job ends) */
     int media[AUDIOBOOKS], scrobbles = scrobble_ready(0), apps = !pod_value(POD_HIDE_APPS),
-                       store = !pod_value(POD_HIDE_STORE), games = !pod_value(POD_HIDE_GAMES);
+                           store = !pod_value(POD_HIDE_STORE), games = !pod_value(POD_HIDE_GAMES);
     int libs = apps || games ? addon_libs() : 0,
         n = 16 + scrobbles + (apps && libs > 0) + (games && addon_games_last() > 0) + store;
     for (int k = 0; k < AUDIOBOOKS; k++) n += media[k] = media_find(k + 1, path);

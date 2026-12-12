@@ -531,7 +531,8 @@ int spot_key(widget_t *top, unsigned key) {
 
 #else
 const np_page_t *spot_np_page(void *top) {
-    return ui.n.page && top == ui.n.page && !sp.loading && sp.auth >= 0 && sp.track[0] && sp.duration
+    return ui.n.page && top == ui.n.page && !sp.loading && sp.auth >= 0 && sp.track[0] &&
+                   sp.duration
                ? &spot_ops
                : 0;
 }
@@ -560,9 +561,8 @@ static void spot_refresh(void) {
     if (sp.loading == 2 && spot_started()) sp.loading = 0; /* a paused track writes no new state */
     int track = sp.auth >= 0 && !sp.loading && sp.track[0] && strcmp(sp.state, "none"),
         installed = sp.launched;
-    view_show(
-        ui.n.info,
-        track); /* hidden is not insensitive: ui.n.msg, made last, would take the info view's taps */
+    view_show(ui.n.info, track); /* hidden is not insensitive: ui.n.msg, made last, would take the
+                                    info view's taps */
     view_show(ui.n.msg, !track);
     if (!track) {
         const char *note = tr("Loading…"), *sub = tr(SPOT_T_WAIT_SUB);
@@ -655,8 +655,8 @@ void spot_paint(widget_t *w, canvas_t *canvas) {
 #if M1PLUS
     if (!ui.n.page || !w || !P(canvas, CANVAS_LCD) || w != ui.n.bar) return;
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
-    np_bar_t bar = np_bar_fill(np_scrub_shown(&spot_ops, spot_position()), sp.duration,
-                               SCRUBBING(), SPOT_BAR_W, SPOT_BAR_H);
+    np_bar_t bar = np_bar_fill(np_scrub_shown(&spot_ops, spot_position()), sp.duration, SCRUBBING(),
+                               SPOT_BAR_W, SPOT_BAR_H);
     fill_box(canvas, &(rect_t){ 0, bar.y, SPOT_BAR_W, bar.h }, bar.track, bar.radius);
     if (bar.x) fill_box(canvas, &(rect_t){ 0, bar.y, bar.x, bar.h }, bar.fill, bar.radius);
     stock_canvas_set_fill_color(canvas, fill);
