@@ -5,6 +5,14 @@ carries and an M1 revision, `<version>-m1.<n>`. `tools/release_m1.py` takes the 
 turns its text into the release notes, as `tools/release.py` does with [changelog.md](changelog.md).
 Upstream's changes are in that file.
 
+- **1.9.9-m1.1**:
+  - Q2 Pod 1.9.9 for the Shanling M1 Plus, based on stock firmware V2.1.
+  - Home Shortcut has a picker with library destinations and compatible card apps. Cover Flow's optional Position Bar now supports touch scrubbing.
+  - Appearance adds **Show Sample Rate** for wired playback. Power asks for confirmation when enabling Auto-standby or enabling Auto-shutdown with Charge Limit on.
+  - Compatible M1 Plus card apps can add rows to Network, use shared player controls and EQ, and open full-screen from Library or Home Shortcut.
+  - **App compatibility:** Custom apps written for the Q2 may not work on the M1 Plus. Apps that use the Q2's screen, controls, or other hardware may need an M1 Plus build.
+  - The Auto-standby and Auto-shutdown warning text can be clipped on the M1 Plus screen. Both buttons remain visible.
+
 - **1.8.9-m1.1**:
   - Q2 Pod 1.8.9 on the M1 Plus's stock firmware V2.1. Upstream's changes since 1.7.6 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
   - Library: **Apps** and **App Store** are on the Library page, each with its own icon. **App Store** moved here from System settings. **Apps** lists the card apps that have a Library row, such as Utilities and Weather, and shows once one is installed. **Hide Apps** and **Hide App Store** in Display → Appearance take each row away.
