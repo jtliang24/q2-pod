@@ -630,7 +630,7 @@ M1PLUS_PORTS = {
                               'hooked as ringnav_localclass (progress 12)'),
     'screensaver_rows': ('ported', "V2.1 has no rows hook: the Lock screen page's rows are lockscreen_page's (progress 28)"),
     'stream_page_init': ('ported', 'V2.1 has no native Streaming page: streaming_open provides native Tidal, Spotify, '
-                         'optional backends and apps, Internet Radio, AirPlay and Configuration'),
+                         'optional backends and apps, AirPlay and Configuration'),
     'keylock_rows': ('native', "V2.1's Buttons lock has a switch and Volume, Keys and All modes (roadmap 4)"),
     'quick_lock': ('native', "V2.1's Buttons lock (roadmap 4)"),
     'read_artistype_value': ('native', "V2.1's Artists page has its own Artist/Album Artist switch (roadmap 4)"),
@@ -1620,7 +1620,7 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -2328,16 +2328,16 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     xx = 'release/assets/default/raw/images/xx/'
     mapping = dict(
         shuffle='pset_playmode.png', scrobble='drop_wifi.png', podcasts='dlna.png',
-        audiobooks='playset_foldercover.png', photos='pset_covermode.png',
+        audiobooks='playset_foldercover.png',
         longsongs='system_time.png', era='genre.png')
     icons = {n: ('system_language.png', (ROOT/'assets/icons'/n).read_bytes()) for n in ICONS}
     drawn = ('podcasts', 'audiobooks')
     icons.update({f'local_{n}.png': (like, (ROOT/'assets/icons'/f'local_{n}.png').read_bytes() if n in drawn
                                      else cat(xx+like)) for n, like in mapping.items()})
-    for n in ('spotify', 'radio'):  # Streaming's Spotify and Internet Radio rows
+    for n in ('spotify', 'radio'):  # Streaming's Spotify row, and a station's Now Playing art (station.c station_art)
         icons[f'stream_{n}.png'] = ('tidal.png', (ROOT/'assets/icons'/f'stream_{n}.png').read_bytes())
-        # the Q2 Pod page's rows at V2.1's 40 px (list_row_core); the radio's Now Playing art keeps stream_radio's 52
-        icons[f'row_{n}.png'] = ('tidal.png', sized_art((ROOT/'assets/icons'/f'stream_{n}.png').read_bytes(), 40))
+    # the Q2 Pod page's Spotify row at V2.1's 40 px (list_row_core)
+    icons['row_spotify.png'] = ('tidal.png', sized_art((ROOT/'assets/icons/stream_spotify.png').read_bytes(), 40))
     # V2.1's rows draw a 40 px icon (list_row_core) where V1.32's drew 52: the drawn ones at its size.
     for n in drawn:
         like, data = icons[f'local_{n}.png']

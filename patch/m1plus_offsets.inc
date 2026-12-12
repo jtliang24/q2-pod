@@ -399,20 +399,6 @@ static inline int arc_out(int r, int y) {
 #define NP_AB_Y 364 /* getx_by_playtime's row for the A-B dots (0x53b9c4) */
 #define NP_TIMES_Y 368
 #define NP_BUTTONS_Y 384
-/* Internet Radio's Now Playing keeps its stack (ipod-ui 4.6). */
-#define RADIO_ART_X 50
-#define RADIO_ART_Y 50
-#define RADIO_ART_PX 220
-#define RADIO_TEXT_X 16
-#define RADIO_TEXT_W 288
-#define RADIO_TITLE_Y 280
-#define RADIO_ARTIST_Y 312
-#define RADIO_ALBUM_Y 338
-#define RADIO_TIMES_Y 392
-#define RADIO_TIME_X 12
-#define RADIO_TAG_X M1_BACK_W
-#define RADIO_HEART_X (UI_W - 54)
-#define RADIO_HEART_Y 0
 /* Spotify's Now Playing (spotify.c spot_np, for both backends): Now Playing's layout (ipod-ui 4.6). The bar's view holds the
  * Theme's line in its middle, on NP_BAR_CY (np_bar_fill); the seek's slider takes the touch around it. */
 #define SPOT_ART_X NP_ART_X

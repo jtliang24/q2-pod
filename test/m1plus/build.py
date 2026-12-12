@@ -532,15 +532,11 @@ def shared_checks(directory, manifest, stock, demo, read):
     from build import SCROBBLE_CA
     assert read('rootfs.squashfs', SCROBBLE_CA) == (ROOT/'assets/scrobble-ca.pem').read_bytes()
     if m1plus:
-        # The Q2 Pod page's Photos row: V2.1's 40 px cover-mode badge, as the Q2 uses V1.32's. It was
-        # a frame of the 54 px loading spinner (scover_wait0) through dev 11.
+        # The Q2 Pod page's Streaming row for Spotify at V2.1's 40 px; the 52 px originals stay for Now
+        # Playing's art (a station's, station.c station_art).
         xx = 'release/assets/default/raw/images/xx/'
-        photos = read('rootfs.squashfs', xx+'local_photos.png')
-        assert photos == read('stock.squashfs', xx+'pset_covermode.png') and struct.unpack('>II', photos[16:24]) == (40, 40)
-        # Its Streaming rows' Spotify and Internet Radio icons at that size too; the 52 px originals stay
-        # for the radio's Now Playing art.
+        assert struct.unpack('>II', read('rootfs.squashfs', xx+'row_spotify.png')[16:24]) == (40, 40)
         for n in ('spotify', 'radio'):
-            assert struct.unpack('>II', read('rootfs.squashfs', xx+f'row_{n}.png')[16:24]) == (40, 40)
             assert struct.unpack('>II', read('rootfs.squashfs', xx+f'stream_{n}.png')[16:24]) == (52, 52)
     # The crash watchdog only sleeps longer.
     old, new = read('stock.squashfs', WATCHDOG), read('rootfs.squashfs', WATCHDOG)
@@ -664,7 +660,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     view_c = (ROOT/'patch/m1plus_np_view.c').read_text()
     assert re.fullmatch(r'/\*.*?\*/\n#if M1PLUS\n.*\n#endif\n', view_c, re.S) and view_c.count('#endif') == view_c.count('#if ')
     assert {'np_write', 'np_view_theme', 'np_bar_fill', 'np_scrub_start', 'np_scrub_drag', 'np_scrub_end', 'np_scrub_gone', 'np_scrubbing',
-            'np_scrub_shown', 'np_repaint', 'settle_poll', 'spot_np_page', 'spot_now_playing', 'radio_now_playing'} <= set(ps)
+            'np_scrub_shown', 'np_repaint', 'settle_poll', 'spot_np_page', 'spot_now_playing'} <= set(ps)
     assert not {'scrub_start', 'scrub_end', 'scrub_commit'} & set(ps)
     # A shim is a stand-in some payload source calls (a row nothing uses is dropped), and the stand-in is defined once.
     nav = (ROOT/'patch/m1plus_nav_shims.c').read_text()
@@ -1226,12 +1222,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert centred['slider_play'][1] == np_old['slider_play'][1] and centred['slider_play'][2]['style'] == 's_ipod_progress'
     assert centred['view_lrc'][2]['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)' and centred['label_lyricmsg'][2]['self_layout'] == 'default(x=0,y=100,w=100%,h=28)'
     assert m1plus_ipod.playing_stock(read('stock.squashfs', 'release/assets/default/raw/ui/playing_page.bin')) == read('rootfs.squashfs', 'release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)
-    # Spotify's page shares Now Playing's layout, and Radio keeps its stack.
+    # Spotify's page shares Now Playing's layout.
     S = defines('m1plus_offsets.inc')
     assert [S[f'SPOT_{n}'] for n in 'ART_X ART_Y ART_PX TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y TIME_X TAG_X'.split()] == [
         L[f'NP_{n}'] for n in 'ART_X ART_Y ART TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y BAR_X'.split()] + [L['NP_BACK_W'] + 8]
     assert S['SPOT_BAR_Y'] == L['NP_BAR_CY'] - S['SPOT_BAR_H'] // 2 and S['SPOT_BAR_H'] == L['NP_BAR_CLASSIC']
-    assert [L[f'RADIO_{n}'] for n in 'ART_X ART_Y ART_PX TITLE_Y TIMES_Y'.split()] == [50, 50, 220, 280, 392]
     # ipod-ui 4.6, the big cover: V2.1's page, full screen, the art a centred square with the shade and title on its foot; the
     # artist transparent, as its refresh (0x52958c) shows it. V2.1 opens it only from Enlarged Art's countdown, whose word and reset
     # are BC_IDLE and BC_IDLE_FULL, and its image names are the ones the payload reads.
@@ -2038,11 +2033,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stray(damaged), 'The demo audit accepted an unaudited change'
     # rootfs: the same files as V2.1 but for the ones build.py replaces, adds and removes.
     xx = 'release/assets/default/raw/images/xx/'
-    added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks', 'photos',
+    added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks',
                                                                     'longsongs', 'era')} | {
              xx+f'stream_{n}.png' for n in ('spotify', 'radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT, S12USBCHARGE} | ({REMOTE} if manifest['dev'] else set())
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
-    added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
+    added |= {xx+f'row_{n}.png' for n in ('spotify', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too
     added |= {xx+f'local_{n}.png' for n in ('apps', 'games', 'store')}  # the Library's Apps, Games and App Store rows
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its

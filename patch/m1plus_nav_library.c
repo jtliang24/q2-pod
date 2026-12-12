@@ -66,11 +66,9 @@ int streaming_open(void *ctx, event_t *event) {
         image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
         m1_svc_row(row, k + 1 + soloify, hide);
     }
-    m1_svc_row(library_row(view, "row_radio", radio_open, 0, "Internet Radio", 1), st.svc_n + 1,
-               hide);
     m1_svc_row(library_row(view, "stream_airplay", to_page, (void *)"systemset/netservice_page",
                            "AirPlay", 1),
-               st.svc_n + 2, hide);
+               st.svc_n + 1, hide);
     library_row(view, "row_stream_config", stream_config, 0, "Configuration", 1);
     return 0;
 }
@@ -80,15 +78,15 @@ int library_page_open(void *ctx, event_t *event) {
     (void)event;
     if (st.lib_page || !(st.lib_page = page_open("library_page", m1_home_closed, page_keyup)))
         return 0;
-    static const char *const icons[] = { "local_podcasts", "local_audiobooks", "local_photos" };
+    static const char *const icons[] = { "local_podcasts", "local_audiobooks" };
     char path[sizeof st.media_root];
     /* Apps shows while it lists an app (addon_apps_sync, as the page comes back on top or an App
      * Store job ends) */
-    int media[PHOTOS], scrobbles = scrobble_ready(0), apps = !pod_value(POD_HIDE_APPS),
+    int media[AUDIOBOOKS], scrobbles = scrobble_ready(0), apps = !pod_value(POD_HIDE_APPS),
                        store = !pod_value(POD_HIDE_STORE), games = !pod_value(POD_HIDE_GAMES);
     int libs = apps || games ? addon_libs() : 0,
         n = 16 + scrobbles + (apps && libs > 0) + (games && addon_games_last() > 0) + store;
-    for (int k = 0; k < PHOTOS; k++) n += media[k] = media_find(k + 1, path);
+    for (int k = 0; k < AUDIOBOOKS; k++) n += media[k] = media_find(k + 1, path);
     void *view = page_list(st.lib_page, st.lib_page, 0, "Library", n, LIB_PITCH);
     library_row(view, "local_shuffle", shuffle_menu, 0, "Shuffle", 1);
     m1_native_row(view, "songer", "6", "Artists");
@@ -105,7 +103,7 @@ int library_page_open(void *ctx, event_t *event) {
      * home.c) */
     m1_native_row(view, "hr", "9", "Hi-Res");
     library_row(view, "local_longsongs", long_songs, 0, "Long Songs", 1);
-    for (int k = 0; k < PHOTOS; k++)
+    for (int k = 0; k < AUDIOBOOKS; k++)
         if (media[k]) library_row(view, icons[k], media_click, (void *)(long)(k + 1), MEDIA[k], 1);
     /* after the card's other media, as upstream's Library has them (1.8.9, home.c
      * ringnav_localmusic): Apps, the card apps whose q2app says row=library on a page of their own
