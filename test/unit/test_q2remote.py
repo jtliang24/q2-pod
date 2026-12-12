@@ -1167,6 +1167,11 @@ def test_input_wheel_zero_is_nothing(inputs):
     assert not inputs.scripts and not inputs.kinds
 
 
+def test_input_unknown_kind_is_nothing(inputs):
+    assert q.input_action('pinch', None) is None
+    assert not inputs.scripts and not inputs.kinds
+
+
 @pytest.mark.parametrize('argv', [
     ['key', 'volume'], ['key', 'play', 'x'], ['tap', 'x', '2'], ['swipe', 'a', '2', '3', '4'], ['wheel', 'x'],
     ['wheel', '1', '--step-ms', 'x'], ['wheel', '1', '--fast', '2'], ['pinch', '1', '2'],

@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 import zlib
 
+import pytest
+
 import q2remote as q
 
 
@@ -221,3 +223,142 @@ int main_use(void) { return st.flag + fx + g_flag + g_stub; }
         refuses(["st"], "set Q2_BUILD", build=None)
         if saved_build is not None: os.environ["Q2_BUILD"] = saved_build
         q.ROOT, q.PEEK_SOURCE = pathlib.Path(__file__).resolve().parents[2], "navigation.c"
+
+
+@pytest.fixture
+def m1(monkeypatch):
+    """An M1 Plus: is_m1 answers yes, and every script handed to `sh` is recorded."""
+    sent = []
+    monkeypatch.setattr(q, '_M1', True)
+    monkeypatch.setattr(q, 'input_path', lambda kind: '/dev/in')
+    monkeypatch.setattr(q, 'shell', lambda cmd, data=b'', *a, **k: sent.append((cmd, data)))
+    return sent
+
+
+@pytest.mark.parametrize('argv,message', [
+    (['tap', '320', '0'], r'^coordinates must be x=0..319, y=0..479$'),
+    (['tap', '0', '480'], r'^coordinates must be x=0..319, y=0..479$'),
+    (['tap', '1', '2', '0'], r'^tap hold must be 1..10000 ms$'),
+    (['tap', '1', '2', '10001'], r'^tap hold must be 1..10000 ms$'),
+    (['swipe', '0', '0', '320', '0'], r'^coordinates must be x=0..319, y=0..479$'),
+    (['swipe', '0', '480', '0', '0'], r'^coordinates must be x=0..319, y=0..479$'),
+    (['swipe', '0', '0', '1', '1', '49'], r'^swipe duration must be 50..5000 ms$'),
+    (['swipe', '0', '0', '1', '1', '5001'], r'^swipe duration must be 50..5000 ms$'),
+    (['knob', '1', '--step-ms', '1001'], r'^--step-ms must be 0..1000$'),
+    (['knob', '0'], r'^knob turn must be -100..100 detents, not 0$'),
+    (['knob', '101'], r'^knob turn must be -100..100 detents, not 0$'),
+])
+def test_m1_input_errors(m1, argv, message):
+    with pytest.raises(ValueError, match=message):
+        q.main(argv)
+    assert not m1
+
+
+def test_m1_input_bounds(m1):
+    for argv in (['tap', '319', '479', '1'], ['tap', '0', '0', '10000'], ['swipe', '0', '0', '319', '479', '50'],
+                 ['swipe', '0', '0', '1', '1', '5000'], ['knob', '100', '--step-ms', '1000'], ['knob', '-100', '--step-ms', '0']):
+        assert q.main(argv) == 0, argv
+    assert len(m1) == 6 and all(cmd == 'sh' for cmd, _ in m1)
+
+
+def test_q2_has_no_knob(monkeypatch):
+    monkeypatch.setattr(q, 'shell', lambda *a, **k: pytest.fail('a Q2 knob reached the device'))
+    with pytest.raises(ValueError, match=r'^the Q2 has a wheel: use wheel N$'):
+        q.main(['knob', '1'])
+
+
+def test_m1_swipe_sends_only_the_frames_that_move():
+    # A 2-pixel drag over ten frames moves twice; the frames between repeat the point and are dropped.
+    moves = [q.decode_events(b) for b in q.m1_swipe(5, 5, 5, 7, 120)[2:-1]]
+    assert [[e[2:] for e in b] for b in moves] == [[(q.EV_ABS, q.ABS_Y, 6), (q.EV_SYN, 0, 0)], [(q.EV_ABS, q.ABS_Y, 7), (q.EV_SYN, 0, 0)]]
+    assert q.m1_swipe(5, 5, 5, 5) == q.m1_tap(5, 5)  # no move at all: a tap
+
+
+def test_main_peek(monkeypatch, capsys):
+    asked = []
+    replies = [(['st.a = 1', 'st.b = 2'], 0), (['st.a = 1', 'st.c: NULL pointer at 0x00b00010'], 1)]
+    monkeypatch.setattr(q, 'peek', lambda names: asked.append(names) or replies.pop(0))
+    assert q.main(['peek', 'st.a', 'st.b']) == 0 and capsys.readouterr().out == 'st.a = 1\nst.b = 2\n'
+    assert q.main(['peek', 'st.a', 'st.c']) == 1 and capsys.readouterr().out.endswith('NULL pointer at 0x00b00010\n')
+    assert asked == [['st.a', 'st.b'], ['st.a', 'st.c']]
+
+
+def test_elf_sections_wants_a_32_bit_little_endian_elf():
+    for data in (b'', b'\x7fELF\x02\x01' + bytes(64), b'\x7fELF\x01\x02' + bytes(64)):
+        with pytest.raises(ValueError, match=r'^not a 32-bit little-endian ELF$'):
+            q.elf_sections(data)
+
+
+def test_peek_layouts_ending_on_a_field():
+    # clang's dump cut off after the value's last field, with no [sizeof=…] line to end it
+    dump = "*** Dumping AST Record Layout\n         0 | struct peek_v3\n         0 |   int v"
+    assert q.peek_layouts(dump) == {3: {"type": "int", "name": "v", "offset": 0, "bits": None, "children": []}}
+
+
+def test_peek_value_short_array_and_record():
+    assert q.peek_value("int[2]", struct.pack("<ii", 1, -2)) == "[1, -2]"  # PEEK_SHOWN or fewer: no "… more"
+    assert q.peek_value("struct pos", b"\x01\x02") == "01 02"  # a record is a hex dump
+
+
+@pytest.mark.parametrize('macros', [{"g": "h", "h": "g"}, {"g": "(g_base + 4)"}])
+def test_peek_address_unresolved(macros):
+    # a #define that renames in a circle, or to an expression that is no address
+    with pytest.raises(ValueError, match=r'^g is neither a payload symbol in out/patch.elf nor a demo global$'):
+        q.peek_address("g", "main.c", {}, macros, 4, "out")
+
+
+def test_peek_compile_needs_clang(monkeypatch):
+    def missing(*a, **k):
+        raise FileNotFoundError("clang")
+    monkeypatch.setattr(subprocess, 'run', missing)
+    with pytest.raises(ValueError, match=r'^peek needs clang: run it inside nix develop$'):
+        q.peek_compile("navigation.c", [(0, "st", "", [])], [])
+
+
+def test_peek_device(monkeypatch):
+    sent, reply = [], [b'']
+    monkeypatch.setattr(q, 'shell', lambda cmd, data=b'': sent.append((cmd, data)) or reply[0])
+    # the payload's 8 KB from 16 bytes into its page take three pages; its digest, then a line per read
+    reply[0] = b'c0ffee  -\n0102\n\n'
+    assert q.peek_device([(0x10, 2), (0x20, 1)], (0x1010, 0x2000)) == ('c0ffee', [b'\x01\x02', b''])
+    (cmd, script), = sent
+    assert cmd == 'sh' and script.decode().splitlines() == [
+        'p=$(pidof demo)', '[ -n "$p" ] || { echo none; exit; }', 'm=/proc/$p/mem',
+        'dd if=$m bs=4096 skip=1 count=3 2>/dev/null | tail -c +17 | head -c 8192 | sha256sum',
+        "dd if=$m bs=1 skip=16 count=2 2>/dev/null | xxd -p | tr -d '\\n'; echo",
+        "dd if=$m bs=1 skip=32 count=1 2>/dev/null | xxd -p | tr -d '\\n'; echo"]
+    reply[0] = b'ff\n'
+    assert q.peek_device([(4, 1)]) == (None, [b'\xff']) and b'sha256sum' not in sent[-1][1]
+    reply[0] = b'none\n'
+    with pytest.raises(ValueError, match=r"^demo isn't running$"):
+        q.peek_device([(4, 1)])
+    reply[0] = b'01\n'
+    with pytest.raises(ValueError, match=r"^unexpected reply reading demo's memory$"):
+        q.peek_device([(4, 1), (8, 1)])
+
+
+def test_peek_wants_a_build_directory(tmp_path):
+    with pytest.raises(ValueError, match=r"isn't a build directory: "):
+        q.peek(["st"], tmp_path)
+    (tmp_path / "manifest.json").write_text("{")
+    (tmp_path / "patch.elf").write_bytes(b"")
+    with pytest.raises(ValueError, match=r"isn't a build directory: "):
+        q.peek(["st"], tmp_path)
+
+
+@pytest.mark.parametrize('manifest,ipod,m1', [({"variant": "ipod"}, 1, False), ({"variant": "stock"}, 0, False),
+                                              ({"variant": "stock", "model": "Shanling M1 Plus"}, 0, True)])
+def test_peek_compiles_as_the_build_did(tmp_path, monkeypatch, manifest, ipod, m1):
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "patch.elf").write_bytes(b"")
+    monkeypatch.setattr(q, 'elf_symbols', lambda elf: {})
+    with pytest.raises(ValueError, match=r'^no patch/nofile\.c$'):
+        q.peek(["nofile.c:x"], tmp_path)
+    flags = []
+    def compile(source, entries, f, defines=False):
+        flags.extend(f); raise ValueError("compiled")
+    monkeypatch.setattr(q, 'peek_compile', compile)
+    with pytest.raises(ValueError, match=r'^compiled$'):
+        q.peek(["navigation.c:x"], tmp_path)
+    assert f"-DIPOD={ipod}" in flags and flags[len(flags) - 2 - m1:] == ["-I", str(tmp_path)] + ["-DM1PLUS=1"] * m1
+    assert "-O0" in flags and not {"-Oz", "-Wall", "-Wextra", "-Werror"} & set(flags)
