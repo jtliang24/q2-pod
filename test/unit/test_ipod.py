@@ -1038,7 +1038,7 @@ def profile(request):
     taking it check what holds for any screen; the Q2's synthetic trees above stay the Q2's."""
     if request.param == 'q2':
         return ipod
-    from tools import m1plus_ipod
+    import m1plus_ipod
     return m1plus_ipod.load()
 
 

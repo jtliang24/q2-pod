@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from tools import m1plus_ipod
+import m1plus_ipod
 
 STATES = ('normal', 'disable', 'focused')
 

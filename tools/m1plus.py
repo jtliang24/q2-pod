@@ -769,7 +769,8 @@ FORMAT_MOUNT_M1PLUS = (0x4d8a4c, 0x24a5aa28, 0x24a523b0)  # addiu $a1, $a1, -0x5
 # The USB charging guard's boot script and Rockbox's hand-back (build.py's S12usbcharge and BOOT_HOOK's PE22 line): the
 # M1's charge switch is the AXP2101's attribute (m1plus_offsets.inc CHARGER_SYSFS), a built-in driver's, so S12 holds
 # charging off before demo reads its DAC charging choice, and Rockbox, which never writes it, starts with charging on.
-CHARGER_SYSFS_M1PLUS = re.search(r'^#define CHARGER_SYSFS "([^"]+)"', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M)[1]
+CHARGER_SYSFS_M1PLUS = need(re.search(r'^#define CHARGER_SYSFS "([^"]+)"',
+                                     (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M), 'Missing M1 CHARGER_SYSFS')[1]
 S12USBCHARGE = 'etc/init.d/S12usbcharge'
 S12USBCHARGE_M1PLUS = f'''#!/bin/sh
 # S12: the charger's driver is in, but the player has not read its saved DAC charging choice.
@@ -1695,51 +1696,57 @@ def patch_player(raw, out):
     data = bytearray(raw)
     off = fileoff(raw, prof['open_slot'])
     data[off:off+4] = struct.pack('<I', ps['peq_open'])
+
+    def patch_site(name, replacement, label):
+        address, stock = prof[name][:2]
+        patch_word(data, address, stock, replacement, label)
+
     patch_word(data, prof['vbr_scan'], 0x144008a8, 0, 'VBR scan')  # bnez $v0, ... -> nop
     for address, stock, patched in prof['eq_rate_gates']:
         patch_word(data, address, stock, patched, 'Equalizer rate gate')
-    patch_word(data, *prof['pause_wait'][:2], jal(ps['hci_pause_wait']), 'pause loop waits for a command')
-    patch_word(data, *prof['cmd_done'][:2], jal(ps['hci_command']), 'a command wakes the idle and pause loops')
-    patch_word(data, *prof['idle_wait'][:2], jal(ps['hci_idle_wait']), 'idle loop waits on the play flag')
+    patch_site('pause_wait', jal(ps['hci_pause_wait']), 'pause loop waits for a command')
+    patch_site('cmd_done', jal(ps['hci_command']), 'a command wakes the idle and pause loops')
+    patch_site('idle_wait', jal(ps['hci_idle_wait']), 'idle loop waits on the play flag')
     for address, stock, patched in prof['usb_buffer']:
         patch_word(data, address, stock, patched, 'USB DAC buffer')
     for address, stock, name in prof['dac_release']:
         patch_word(data, address, stock, jal(ps[name]), 'DAC release wait')
-    patch_word(data, *prof['ao_init_slot'][:2], ps['ao_init'], 'Output init slot')
-    patch_word(data, *prof['ao_uninit_slot'][:2], ps['ao_uninit'], 'Output uninit slot')
-    patch_word(data, *prof['rs_open_slot'][:2], ps['rs_open'], 'Resampler open slot')
+    patch_site('ao_init_slot', ps['ao_init'], 'Output init slot')
+    patch_site('ao_uninit_slot', ps['ao_uninit'], 'Output uninit slot')
+    patch_site('rs_open_slot', ps['rs_open'], 'Resampler open slot')
     for address, stock, patched in prof['media_info_null']:
         patch_word(data, address, stock, patched, 'Music info with no stream')
     for address, stock, patched in prof['flac_meta_eof']:
         patch_word(data, address, stock, patched, 'FLAC metadata at EOF')
     for address, stock, name in prof['probe_stop']:
         patch_word(data, address, stock, j(ps[name]), 'Probe stop')
-    patch_word(data, *prof['preload_publish'][:2], j(ps['preload_publish']), 'Preload publish')
-    patch_word(data, *prof['preload_failed'][:2], jal(ps['preload_failed']), 'Preload failed')
+    patch_site('preload_publish', j(ps['preload_publish']), 'Preload publish')
+    patch_site('preload_failed', jal(ps['preload_failed']), 'Preload failed')
     for address, stock, patched in prof['preload_fail_stores']:
         patch_word(data, address, stock, patched, 'Preload failed')
-    patch_word(data, *prof['forced_eof'][:2], jal(ps['forced_eof']), 'Forced EOF')
-    patch_word(data, *prof['exit_hold'][:2], jal(ps['exit_hold']), 'Exit hold')
+    patch_site('forced_eof', jal(ps['forced_eof']), 'Forced EOF')
+    patch_site('exit_hold', jal(ps['exit_hold']), 'Exit hold')
     for address, stock, name in prof['stop_sites']:
         patch_word(data, address, stock, jal(ps[name]), 'Stop base')
     for address, stock, patched in prof['stop_nops']:
         patch_word(data, address, stock, patched, 'Stop base')
-    patch_word(data, *prof['stop_fill'][:2], j(ps['stop_fill']), 'Stop in a fill')
+    patch_site('stop_fill', j(ps['stop_fill']), 'Stop in a fill')
     for address, stock, name in prof['preload_close']:
         patch_word(data, address, stock, j(ps[name]), 'Preload close')
-    patch_word(data, *prof['cold_clear'][:2], jal(ps['cold_clear']), 'Cold clear')
-    patch_word(data, *prof['flac_gate'][:2], j(ps['flac_gate']), 'FLAC gate')
-    patch_word(data, *prof['seek_nosync'][:2], j(ps['seek_nosync']), 'Seek no sync')
+    patch_site('cold_clear', jal(ps['cold_clear']), 'Cold clear')
+    patch_site('flac_gate', j(ps['flac_gate']), 'FLAC gate')
+    patch_site('seek_nosync', j(ps['seek_nosync']), 'Seek no sync')
     for address, stock, patched in prof['seek_words']:
         patch_word(data, address, stock, patched, 'Seek no sync')
     patch_word(data, prof['seek_slot'], prof['stock_seek'], ps['mp3_seek'], 'Audio demuxer seek slot')
-    patch_word(data, *prof['mp3_alloc'][:2], jal(ps['mp3_private_alloc']), 'MP3 gapless private state')
-    patch_word(data, *prof['mp3_filter'][:2], jal(ps['mp3_filter_entry']), 'MP3 gapless PCM')
-    patch_word(data, *prof['mp3_close'][:2], ps['mp3_close'], 'MP3 gapless cleanup')
-    patch_word(data, *prof['mp3_read'][:2], jal(ps['mp3_read']), 'MP3 last frame')
-    patch_word(data, *prof['mp3_fill'][:2], ps['mp3_fill'], 'MP3 tail tags')
-    patch_word(data, *prof['lavf_priv'], 'lavf gapless window')
-    patch_word(data, *prof['mov_edits'], 'M4A edit list kept')
+    patch_site('mp3_alloc', jal(ps['mp3_private_alloc']), 'MP3 gapless private state')
+    patch_site('mp3_filter', jal(ps['mp3_filter_entry']), 'MP3 gapless PCM')
+    patch_site('mp3_close', ps['mp3_close'], 'MP3 gapless cleanup')
+    patch_site('mp3_read', jal(ps['mp3_read']), 'MP3 last frame')
+    patch_site('mp3_fill', ps['mp3_fill'], 'MP3 tail tags')
+    for name, label in (('lavf_priv', 'lavf gapless window'), ('mov_edits', 'M4A edit list kept')):
+        address, stock, replacement = prof[name]
+        patch_word(data, address, stock, replacement, label)
     for address in prof['id3_calls']:
         patch_word(data, address, jal(prof['stock_id3']), jal(ps['id3_gain']), 'MP3 ReplayGain')
     append_payload(data, payload, PLAYER_BASE, max(len(payload), ps['__end']-PLAYER_BASE), 'player')
