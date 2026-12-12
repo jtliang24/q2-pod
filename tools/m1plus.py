@@ -281,6 +281,18 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'NP_TICK': ((0x53d840, 0x0411fdb1, 'ringnav_np_tick'),),
         # 1.9.4: screen_action(0)'s bal disable_fb -> jal lockscreen_dark (black under the next lock screen).
         'LOCK_DARK_CALL': ((0x501ff0, 0x0411f0c2, 'lockscreen_dark'),),
+        # 2.0.0, at V1.39's addresses (tools/build.py's): stock's cp commands -> jal ringnav_cover_copy
+        'COPY_CALLS': ((0x5bfda4, 0x24c6fb5c, 'ringnav_cover_copy'), (0x5cdc24, 0x24c606ac, 'ringnav_cover_copy'),
+                       (0x5cf378, 0x24c606ac, 'ringnav_cover_copy')),
+        'HOST_UART': ((0x5389c0, 0x0320f809, 0),),  # home_page_init's timer_add of the AT command poll goes
+        'LOCK_CLOCK_FORMAT': ((0x542ba4, 0x0320f809, 'lock_clock_format'),),
+        'MORE_ARTIST_ROW': ((0x53d550, 0x0320f809, 'ringnav_more_artist'),),
+        # Auto-shutdown's times past stock's four
+        'SHUTDOWN_KEEP': ((0x5088d4, 0x2c430005, None),),
+        'SHUTDOWN_ROWS': ((0x4d2420, 0x24020006, None),),
+        'SHUTDOWN_LABEL': ((0x4d1f80, 0x00122980, 0x02402821), (0x4d1f94, 0x02852821, 0x02803021)),
+        'SHUTDOWN_LABEL_CALL': ((0x4d1f90, 0x0320f809, 'ringnav_standby_label'),),
+        'TIDAL_URL_COPY': ((0x487c48, 0x0320f809, 'ringnav_tidal_url'),),
     },
     # V2.1's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.1's copy.
     'm1plus': {
@@ -709,6 +721,39 @@ M1PLUS_PORTS = {
                             "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
+    # 2.0.0
+    'toolsParseM3u8Format': ('unported', "2.0.0's ae7c1e2a: stock's converted and copied files take any name; V2.1's "
+                                         "M3U8 parser's system() calls are not pinned"),
+    'toolsLoadDirectory': ('unported', "2.0.0's ae7c1e2a: stock's converted and copied files take any name; V2.1's "
+                                       "directory loader's calls are not pinned"),
+    'COPY_CALLS': ('unported', "2.0.0's ae7c1e2a: the .lrc and thumbnail cp commands; V2.1's are not pinned"),
+    'png_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.1 has no "
+                              'png_thumb symbol and its thumbnailers are not pinned'),
+    'jpeg_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.1 has no "
+                               'jpeg_thumb symbol and its thumbnailers are not pinned'),
+    'toolsGetTidalPictureInfo': ('unported', "2.0.0's e3205bf6: a folder image or online cover too big for stock's "
+                                             'decoders goes to ffmpeg; V2.1 is not pinned'),
+    'toolsGetPictureInfo': ('unported', "2.0.0's fa398930: the thumbnailer's probe keeps big pictures from stock; "
+                                        'V2.1 is not pinned'),
+    'airplaySetArtcoverInfo': ('unported', "2.0.0's fb70d09e: an AirPlay cover's name passed on only as the receiver "
+                                           'writes it; V2.1 has no airplaySetArtcoverInfo symbol'),
+    'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.1's page keeps its own "
+                                               '(datetime_24h, TIME24H)'),
+    'LOCK_CLOCK_FORMAT': ('native', "2.0.0's 295a38e1: V2.1's lock clock keeps its 12-hour pair (m1plus.py "
+                                    'LOCK_CLOCK_12H) and follows its own 24-hour row'),
+    'setsavepower_time': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's power settings are "
+                                      'not pinned'),
+    'SHUTDOWN_KEEP': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's config_init is not pinned"),
+    'SHUTDOWN_ROWS': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's Standby rows are not pinned"),
+    'SHUTDOWN_LABEL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's Standby rows are not "
+                                   'pinned'),
+    'SHUTDOWN_LABEL_CALL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's Standby rows are not "
+                                        'pinned'),
+    'MORE_ARTIST_ROW': ('unported', "2.0.0's 9b71dbfc: Now Playing's Artist info by album artist; V2.1's playermore "
+                                    'row is not pinned'),
+    'HOST_UART': ('native', "2.0.0's 384c0650: V2.1 has no AT command poll on a USB serial adapter (no ttyUSB0)"),
+    'TIDAL_URL_COPY': ('unported', "2.0.0's aa1875a9: a Tidal stream address too long for the player; V2.1's URL "
+                                   'worker (get_tidal_trackurl) is another and not pinned'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
