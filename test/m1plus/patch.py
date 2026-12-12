@@ -16839,12 +16839,15 @@ def m1_entry_pages():
     labels=[m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]
     base=['Shuffle','Artists','Albums','All Songs','Genres','Era','Playlists','Ratings',
           'Recently Added','Recently Played','Most Played','Hi-Res','Long Songs']  # no Frequent: Most Played is its list (1.7.3)
-    assert labels==base+['Podcasts','Photos','Apps','App Store','Composers','CD Ripper','Update Local Music'],labels
+    assert labels==base+['Podcasts','Photos','Apps','Games','App Store','Composers','CD Ripper','Update Local Music'],labels
     # 1.8.9's regrouping: Apps (its page, addon_apps), hidden with no card app for it, and App Store, from System settings
-    apps,store=rows[labels.index('Apps')],rows[labels.index('App Store')]
+    apps,games,store=[rows[labels.index(label)] for label in ('Apps','Games','App Store')]
     assert m.nodes[apps]['name']=='library_apps' and not m.nodes[apps].get('visible',1) and m.nodes[store].get('visible',1)
-    assert [m.handler(r,O['EVT_CLICK'])[0] for r in (apps,store)]==[payload_syms['addon_apps'],payload_syms['shelf_open']]
-    assert [m.nodes[m.nodes[r]['children'][0]]['image'] for r in (apps,store)]==['local_apps','local_store']
+    assert m.nodes[games]['name']=='library_games' and not m.nodes[games].get('visible',1)
+    assert [m.handler(r,O['EVT_CLICK'])[0] for r in (apps,games,store)]==[
+        payload_syms['addon_apps'],payload_syms['games_open'],payload_syms['shelf_open']]
+    assert [m.nodes[m.nodes[r]['children'][0]]['image'] for r in (apps,games,store)]==[
+        'local_apps','local_games','local_store']
     # V2.1's Home ids (get_homemenu_showinfo's table at 0x97c940), which its dispatcher indexes
     native={'Artists':'6','Albums':'5','All Songs':'3','Genres':'7','Playlists':'14',
             'Recently Added':'13','Recently Played':'12','Hi-Res':'9',
@@ -16869,8 +16872,8 @@ def m1_entry_pages():
     m=library(TOKEN='tok'); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     m.page=m.top; rows=m.nodes[m.find('scroll_view')]['children']
-    assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]==base+['Audiobooks','Apps','App Store','Composers','Upload Scrobbles','CD Ripper','Update Local Music']; passed()
-    m=library(HIDEAPPS='1',HIDESTORE='1')  # Appearance's Hide Apps and Hide App Store
+    assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]==base+['Audiobooks','Apps','Games','App Store','Composers','Upload Scrobbles','CD Ripper','Update Local Music']; passed()
+    m=library(HIDEAPPS='1',HIDEGAMES='1',HIDESTORE='1')  # Appearance's Library switches
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     m.page=m.top; rows=m.nodes[m.find('scroll_view')]['children']
     assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]==base+['Composers','CD Ripper','Update Local Music']; passed()
@@ -18676,19 +18679,163 @@ def games_open():
     f,ctx=m.handler(button,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0
     m.page=m.top; assert m.nodes[m.page]['name']=='games_page' and m.nodes[m.page]['style:normal:bg_color']==-0x1000000
     return m.nodes[m.page]['children']
-if not is_m1plus:  # the M1's Shortcut has no Games (ipod-ui 4.8): a stored Games is Favourites (m1_home_modes)
+if not is_m1plus:  # on the M1 new shortcuts name an app; a legacy stored Games reads as Favourites
     assert m.text(m.call(address=payload_syms['ipod_home_shortcut'],args=(0,0,0,0),gap=0))=='Games'
     assert m.call(address=payload_syms['home_shortcut_open'],args=(0,m.event,0,0),gap=0,count=5_000_000)==0
     m.page=m.top; assert m.nodes[m.page]['name']=='games_page'
     m.close()
 else: assert m.text(m.call(address=payload_syms['ipod_home_shortcut'],args=(0,0,0,0),gap=0))=='Favourites'
-if is_m1plus: not_ported('1.9.7 card Games chooser and input (ipod-ui 4.8): V2.1 needs its touch and key path')
-else:
+if not is_m1plus:
     chooser,=games_open()
     assert labels(chooser)==['Games','Blocks']
     def paint(): m.call(address=HOOKS['widget_on_paint_border'][0],args=(chooser,m.canvas,0,0),gap=0,clear=False,count=50_000_000)
     paint(); assert m.key()==11; passed()  # Return in the chooser goes back to the Library
     m.close(); assert m.get(payload_syms['g'])==0; passed()
+
+def m1_card_games():
+    # Library's native Games row opens the shared chooser. Its card-only game owns paint and
+    # input, and an orientation-aware hold always leaves the game without a press under it.
+    for rotated,back,next_key in ((0,'KEY_BACK_BTN','KEY_FWD_BTN'),(1,'KEY_FWD_BTN','KEY_BACK_BTN')):
+        game=CardMachine({},{}); card_app(game,'blocks','name=Blocks\ngame=1\n')
+        home=game.node('window','home_page')
+        game.top=home; game.stack=[home]
+        game.byte(syms['g_rotate_mode'],rotated)
+        def enter(name,*args):
+            return game.call(address=payload_syms[name],args=(*args,0,0,0,0)[:4],gap=0,count=5_000_000)
+        assert enter('library_page_open',0,game.event)==0
+        row=named(game,game.top,'library_games')
+        assert game.nodes[row]['visible'] and game.nodes[game.nodes[row]['children'][0]]['image']=='local_games'
+        f,ctx=game.handler(row,O['EVT_CLICK'])
+        assert game.call(address=f,args=(ctx,game.event,0,0),gap=0)==0
+        chooser=game.top
+        assert game.nodes[chooser]['name']=='games_page'
+        view=game.find('scroll_view',chooser)
+        choice,=game.nodes[view]['children']
+        assert game.nodes[game.nodes[choice]['children'][0]]['text']=='Blocks'
+        assert game.get(view+O['W_W'])<=O['UI_W']
+        f,ctx=game.handler(choice,O['EVT_CLICK'])
+        assert game.call(address=f,args=(ctx,game.event,0,0),gap=0,count=5_000_000)==0
+        assert enter('addon_game_front')==1
+        # The native window manager paint hook yields the framebuffer to the app.
+        assert game.call(address=WM_PAINT_LEAF[1],args=(game.wm,0,0,0),gap=0)==0
+        assert not any(c[0]=='stock_wm_paint' for c in game.calls)
+        game.mock('stock_input_trampoline')
+        inp=HOOKS['window_manager_dispatch_input_event'][0]
+        def dispatch(kind,key_or_x,y=0,stock=False):
+            game.sent=[]
+            game.word(game.event+O['EVENT_Y'],y)
+            game.call(key_or_x,address=inp,args=(game.wm,game.event,0,0),event_type=O[kind],gap=0)
+            assert any(c[0]=='stock_input_trampoline' for c in game.calls)==stock,(kind,key_or_x,game.calls)
+            assert all(p[5]=='/tmp/q2-blocks.input.sock' for p in game.sent)
+            return [p[1] for p in game.sent]
+        x,y=(199,391) if rotated else (120,88)
+        for event,letter in (('EVT_INPUT_POINTER_DOWN','d'),('EVT_INPUT_POINTER_MOVE','m'),
+                             ('EVT_POINTER_UP','u'),('EVT_POINTER_ABORT','u')):
+            assert dispatch(event,120,88)==[f't {letter} {x} {y}']
+        assert not dispatch('EVT_KEY_DOWN',O['KEY_VOLUMEUP'])
+        assert dispatch('EVT_KEY_UP',O['KEY_VOLUMEUP'])==['w -28']
+        assert dispatch('EVT_KEY_UP',O['KEY_VOLUMEDOWN'])==['w 28']
+        for key in ('KEY_POWER','KEY_PLAY',next_key):
+            assert not dispatch('EVT_KEY_UP',O[key],stock=True)
+        assert enter('ringnav_knob_nav')==0  # Power goes to stock without a Centre remap
+        assert dispatch('EVT_KEY_DOWN',O[back])==[f'k d {O[back]}']
+        game.record_syscalls()
+        game.now+=699; enter('addon_poll'); assert not game.syscalls
+        game.now+=3; enter('addon_poll')
+        assert game.syscalls[-1][:3]==(4037,game.forked,15)
+        game.waited=game.forked; enter('addon_poll')
+        assert enter('addon_game_front')==0
+        assert not dispatch('EVT_KEY_UP',O[back])  # the release is eaten once
+        assert not dispatch('EVT_KEY_UP',O[back],stock=True)
+        if not rotated:
+            picker=game.node('scroll_view')
+            enter('shortcut_rows',picker)
+            game_choice=game.nodes[picker]['children'][-1]
+            assert game.nodes[game.nodes[game_choice]['children'][1]]['text']=='Blocks'
+            f,ctx=game.handler(game_choice,O['EVT_CLICK'])
+            game.mock('write_int_config','toolsWriteConfig')
+            game.call(address=f,args=(ctx,game.event,0,0),gap=0,count=5_000_000)
+            assert game.text(enter('ipod_home_shortcut'))=='Blocks'
+            game.waited=0
+            assert enter('home_shortcut_open',0,game.event)==0 and enter('addon_game_front')==1
+        passed()
+
+if is_m1plus: m1_card_games()
+
+def m1_game_lifecycle():
+    class LifecycleMachine(CardMachine):
+        def __init__(self):
+            super().__init__({}, {})
+            self.handlers.pop(syms['mclGetPlayStatus'],None)
+            self.handlers[syms['mclGetPlayTime']]='game:time'
+            self.handlers[syms['__xstat@GLIBC_2.0']]='game:stat'
+            self.mock('player_save_stop','player_save_start','mclSetSavePlayStatus','mclSetStartSeekTime',
+                      'toolSetBackLight','navigator_switch_to_with_context','player_stop')
+            self.activity_stamp=None
+
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address)
+            a,b,c=(u.reg_read(r) for r in REGS[:3])
+            if name=='game:time':
+                self.word(a,27); self.word(b,75); self.returns(0)
+            elif name=='game:stat' and self.text(b)=='/tmp/q2-addon.seen':
+                assert a==3
+                if self.activity_stamp is not None:
+                    self.word(c+64,self.activity_stamp)
+                self.returns(0 if self.activity_stamp is not None else -1)
+            elif name=='game:stat':
+                self.returns(-1)
+            else:
+                return super().hook(u,address,size,unused)
+
+        def invoke(self,name,*args):
+            return self.call(address=payload_syms[name],args=(*args,0,0,0,0)[:4],gap=0,count=5_000_000)
+
+        def poll_after(self,ms):
+            self.now+=ms
+            self.invoke('addon_poll')
+
+    game=LifecycleMachine()
+    card_app(game,'blocks','name=Blocks\ngame=1\naudio=2\ngameview=1\n')
+    game.way=1; game.word(PLAY_STATUS,2)
+    game.record_syscalls()
+    game.byte(syms['g_lightness'],43)
+    assert game.invoke('addon_games')==1 and game.invoke('addon_game_start',0)==1
+    prefix='/tmp/q2-blocks.'
+    game.files[prefix+'dim']=bytearray()
+    game.files[prefix+'audio']=bytearray(b'game\n')
+    game.poll_after(500)
+    assert ('toolSetBackLight',1) in [c[:2] for c in game.calls]
+    assert any(c[0]=='player_save_stop' for c in game.calls)
+    assert game.invoke('addon_game_audio')==1
+    assert game.files[prefix+'audio'].startswith(b'plug:bluealsa ')
+    assert game.files[prefix+'audio'].endswith(b'\n')
+    game.files[prefix+'audio']=bytearray(b'music\n')
+    game.files.pop(prefix+'dim')
+    game.poll_after(500)
+    assert [c[:2] for c in game.calls if c[0] in ('toolSetBackLight','mclSetSavePlayStatus',
+                                                   'mclSetStartSeekTime','player_save_start')]==[
+        ('toolSetBackLight',44),('mclSetSavePlayStatus',2),('mclSetStartSeekTime',27),('player_save_start',0)]
+    assert prefix+'audio' not in game.files and game.invoke('addon_game_audio')==0
+    game.open_pages.add('playing_page')
+    game.files[prefix+'view']=bytearray(b'now\n')
+    game.poll_after(500)
+    (nav,)= [c for c in game.calls if c[0]=='navigator_switch_to_with_context']
+    assert game.text(nav[1])=='playing_page' and [game.get(nav[2]+4*i) for i in range(4)]==[0,0,255,2]
+    assert game.files[prefix+'view']==b'open' and game.invoke('addon_game_front')==0
+    game.open_pages.clear()
+    game.poll_after(500)
+    assert prefix+'view' not in game.files and game.invoke('addon_game_front')==1
+    game.syscalls.clear()
+    game.activity_stamp=game.wall[0]
+    game.poll_after(120_001)
+    assert not game.syscalls
+    game.activity_stamp=None
+    game.poll_after(120_001)
+    assert game.syscalls[-1][:3]==(4037,game.forked,15)
+    passed()
+
+if is_m1plus: m1_game_lifecycle()
 
 # Spotify (patch/spotify.c, docs/internals.md#spotify): librespot from the card's .spotify folder, its
 # state from the q2-librespot fork's --status-file, its commands to --control-socket.
@@ -20287,16 +20434,15 @@ if 'usbmode_page_init' in HOOKS:
     passed()
     # Capabilities (addon.c addon_scan, docs/internals.md): every Streaming scan writes /tmp/q2-addon.caps, the
     # card-app features this firmware has as words on one line, a set; a stale file is written over. M1 Plus: no
-    # library, as its update is unported (addon_poll), and no game, as Library has no Games row.
+    # library, as its update is unported (addon_poll).
     CAPS='/tmp/q2-addon.caps'
     scan=streaming if is_m1plus else stream_rows
     m=AppMachine(); scan(m); caps=bytes(m.files[CAPS])
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
-              b'eq wifi bar switch needs')
+              b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen')
     if not is_m1plus:
-        expected+=(b' library game audio sections art window urls sort field more fav now fieldtext '
-                   b'wake audio2 dim gameview screen volume bt seen secrets places')
+        expected+=b' library sections art window urls sort field more fav now fieldtext wake bt secrets places'
     assert set(caps.split())==set(expected.split()),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if is_m1plus:
@@ -20488,6 +20634,52 @@ if 'usbmode_page_init' in HOOKS:
             m.open()
             launch=[f'/bin/sh /mnt/mmc/.{name}/run' for name in (('panel',) if started else ('helper','panel'))]
             assert m.systems==launch,m.systems
+    if is_m1plus:
+        # A full-screen row on an Apps page passes its URI and context to the binary, takes
+        # the current output while playing and refreshes the card app's page on exit.
+        class ScreenMachine(AppMachine):
+            app,manifest='viewer','name=Viewer\nrow=library\naudio=1\n'
+            def __init__(self):
+                super().__init__()
+                self.environment={}
+            def hook(self,u,address,size,unused):
+                if self.handlers.get(address)=='b:setenv@GLIBC_2.0':
+                    self.environment[self.text(u.reg_read(REGS[0]))]=self.text(u.reg_read(REGS[1]))
+                return super().hook(u,address,size,unused)
+
+        for way,route,want,config in ((0,1,(60,25),'VOLUME'),(1,2,(33,60),'BTVOLUME')):
+            m=ScreenMachine(); m.page=m.top=m.node('window','home_page')
+            assert run(m,'addon_libs')==1 and run(m,'addon_lib_open',0,0)==0
+            m.page=m.top
+            row=('screen','file42','Display','','resume42','')
+            m.answer(*OK,[row])
+            assert 'Display' in m.labels()
+            m.way=way
+            m.byte(syms['g_headset_output'],route)
+            m.byte(syms['g_maxvolume'],60)
+            m.byte(syms['g_volume'],33)
+            m.byte(syms['g_btvolume'],25)
+            m.mock('player_stop','config_outputchannel','mclSetPcmMode','mclSetMute',
+                   'device_set_volume','write_int_config','mclSetDacPwr')
+            m.forked=0
+            m.pick(0)
+            assert m.execs[-1][:2]==(m.bin,m.bin)
+            assert m.environment['Q2_URI']=='file42' and m.environment['Q2_CONTEXT']=='resume42'
+            m.forked=4242
+            m.pick(0)
+            assert run(m,'addon_game_front')==1 and run(m,'addon_game_audio')==1
+            m.sent=[]; m.calls=[]
+            volume='/tmp/q2-viewer.volume'
+            m.files[volume]=bytearray(b'85\n')
+            run(m,'addon_poll')
+            assert tuple(m.u.mem_read(syms[n],1)[0] for n in ('g_volume','g_btvolume'))==want
+            assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls
+                    if c[0]=='write_int_config']==[(60,'PLAYSET',config)]
+            assert [(sent[1].split()[:2],sent[5]) for sent in m.sent]==[(['v','60'],'/tmp/q2-viewer.input.sock')]
+            m.waited=m.forked; run(m,'addon_poll')
+            assert run(m,'addon_game_front')==0 and run(m,'addon_game_audio')==0 and volume not in m.files
+            m.answer(*OK,[('info','','Back from Display','','','')])
+            assert 'Back from Display' in m.labels()
             passed()
     if not is_m1plus:  # Streaming's page: V2.1 has none (the Q2 Pod page lists its rows), and no Configuration
         # Classic, Home's Split: the Streaming row slides Streaming's rows in, as the Library's: the page's own constructor fills the
@@ -23847,9 +24039,8 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.1's Brightness and 
     assert texts()[:2]==['Knob: Navigation','Knob Up: List Down']
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],{'KNOB':'0'},stock_rows=4,sub=3)
     assert texts()[:2]==['Knob: Volume','Knob Up: List Up']; passed()
-    # Shortcut (1.9.4, shortcut_pick.c): no key, or a stored Games (ipod-ui 4.8: the M1 has none), is Favourites, kept
-    # as it is until a pick. The row opens its picker, a Display sub-page: upstream's fixed targets less Games, then the
-    # card's apps (none here) and no card games. A pick saves it and the row names it.
+    # Shortcut (1.9.4, shortcut_pick.c): no key, or a legacy stored Games, is Favourites until a pick.
+    # Its Display sub-page has the fixed targets, then the card's apps and games (none here).
     for stored in ({},{'SHORTCUT':'6'}):
         CONFIG.clear(); CONFIG.update(stored)
         m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1); CONFIG.clear()
@@ -23867,7 +24058,7 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.1's Brightness and 
     # Appearance: Home cycles Split, Full and Carousel, saved; Theme's preset is Split, saved only when it changes.
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
     # then Hide (1.9.4: its own page of Hide Streaming and Hide Folder, 1.8.4's Home rows, and Hide Apps and Hide App
-    # Store, 1.8.9's Library rows; no Games row on the M1). Shortcut after Home, as the themes' options have it (upstream
+    # Store, 1.8.9's Library rows, with Games between Apps and App Store). Shortcut after Home, as the themes' options have it (upstream
     # 1.6.4 left Controls for Appearance)
     assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Shortcut','Battery','Centred Now Playing','Show Sample Rate','Hide'] and texts()[0]=='Theme: Minimal'
     assert click(8)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
@@ -23910,10 +24101,10 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.1's Brightness and 
     assert click(7)==[(1,'Q2POD','SAMPLERATE')] and switch_image(m,rows[7])=='switch_on'
     assert click(7)==[(0,'Q2POD','SAMPLERATE')] and switch_image(m,rows[7])=='switch_off'
     # Hide's page: Hide Streaming and Hide Folder, switches saved as Q2POD HIDESTREAM and HIDEFOLDER (Home: m1_home_modes),
-    # then Hide Apps and Hide App Store
+    # then Hide Apps, Hide Games and Hide App Store
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=5)
-    assert texts()==['Hide Streaming','Hide Folder','Hide Apps','Hide App Store'],texts()
-    for i,key in ((0,'HIDESTREAM'),(1,'HIDEFOLDER'),(2,'HIDEAPPS'),(3,'HIDESTORE')):
+    assert texts()==['Hide Streaming','Hide Folder','Hide Apps','Hide Games','Hide App Store'],texts()
+    for i,key in ((0,'HIDESTREAM'),(1,'HIDEFOLDER'),(2,'HIDEAPPS'),(3,'HIDEGAMES'),(4,'HIDESTORE')):
         for value in (1,0): assert click(i)==[(value,'Q2POD',key)],(key,value,texts()[i])
     passed()
     # Cover Flow's rows: Artist View cycles Cover Flow, List and Grid (Q2POD ARTISTCF); Refresh Cover Flow drops both

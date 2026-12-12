@@ -2283,6 +2283,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     icons['stream_app.png'] = ('tidal.png', sized_art((ROOT/'assets/icons/stream_app.png').read_bytes(), 40))
     # the Library's Apps and App Store rows (m1plus_nav_library.c): the card app's disc at 40 px, V2.1's Update icon
     icons['local_apps.png'] = ('system_language.png', icons['stream_app.png'][1])
+    icons['local_games.png'] = ('system_language.png', sized_art((ROOT/'assets/icons/local_games.png').read_bytes(), 40))
     icons['local_store.png'] = ('system_update.png', cat(xx+'system_update.png'))
     added = []
     ui = 'release/assets/default/raw/ui/'

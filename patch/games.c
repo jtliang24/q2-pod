@@ -119,7 +119,7 @@ int games_open(void *ctx, event_t *event) {
     if (!page) return 0;
     g.open = 1;
     int h = widget_get_prop_int(page, "h", client_h());
-    widget_t *list = widget_factory_create_widget(widget_factory(), "view", page, 0, 0, 375, h);
+    widget_t *list = widget_factory_create_widget(widget_factory(), "view", page, 0, 0, UI_W, h);
     int cards = addon_games();
     widget_t *view = page_list_or(page, list, tr("Games"), tr("No games"), cards, 48);
     for (int k = 0; k < cards; ++k) page_row_into(view, k, addon_game_name(k), pick_card_game);

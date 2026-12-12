@@ -111,10 +111,10 @@ int ringnav_display(void *win, void *ctx) {
     }
     if (sub == DISPLAY_HIDE) {
         /* Hide Streaming and Hide Folder, Home's rows (1.8.4: coverflow_home_layout restacks them), then the
-         * Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
+         * Library's Apps, Games and App Store rows (1.8.9). */
         static const char *const hide_icon[] = { ICON_DISPLAY, ICON_DISPLAY };
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_STREAM, 2, hide_icon);
-        pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 1, hide_icon);
+        pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 2, hide_icon);
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_STORE, 1, hide_icon);
         return result;
     }

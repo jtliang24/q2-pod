@@ -2042,7 +2042,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too
-    added |= {xx+'local_apps.png', xx+'local_store.png'}  # the Library's Apps and App Store rows
+    added |= {xx+f'local_{n}.png' for n in ('apps', 'games', 'store')}  # the Library's Apps, Games and App Store rows
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its
     # arrows, and Split's placeholder.
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}

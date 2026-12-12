@@ -113,16 +113,12 @@
 #define SEEN_FILE "/tmp/q2-addon.seen" /* any app's: the user is using it (game_poll) */
 /* This firmware's card-app features, space-separated; a feature adds its word. */
 #if M1PLUS
-/* no library: its update is unported (addon_poll); no game: Library has no Games row on M1
- * (games.c); 1.7.3's audio, sections, art, window and urls and 1.7.6's sort are unported
- * (docs/m1plus-unported.md); 1.8.9's fieldtext goes with field, wake with urls, audio2 and dim
- * with games; 1.9.0's gameview, screen and volume go with games. Network is netservice.c's row.
- * 1.9.1's playkept is the shared .play scan's
- * (stream_poll); 1.9.4's playing is addon_playing.c's, and takeover uses the shared hand-over
- * to S90play. */
+/* The full-screen runner serves game and screen rows. Network is netservice.c's row.
+ * 1.9.1's playkept is the shared .play scan's (stream_poll); 1.9.4's playing is
+ * addon_playing.c's, and takeover uses the shared hand-over to S90play. */
 #define ADDON_CAPS                                                                                \
     "playlist progress pages goto sleep playkept playing network takeover player input "            \
-    "eq wifi bar switch needs"
+    "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \
@@ -1135,6 +1131,8 @@ static void poll_one(app_t *a) {
  * (any app's SEEN_FILE touched counts as input, caps word seen);
  * one still there GAME_KILL_MS after a TERM is KILLed. demo repaints when it has gone. Stock makes
  * a held key's long press after this hook, so the hold is timed here, from the game's key-down.
+ * On V2.1, hold Previous (the other side button when rotated) to end any full-screen app;
+ * Power is stock's. Short knob turns are the game's wheel datagrams.
  * ponytail: the screen stays on while it is in front, and the idle quit is what
  * lets it sleep without Smart Awake; a game that wants to sleep on screen needs the wake path to
  * reach stock under it.
@@ -1411,7 +1409,15 @@ int addon_game_input(event_t *e) {
     if (!e) return addon_game_front();
     unsigned type = (unsigned)I(e, EVENT_TYPE), key = (unsigned)I(e, EVENT_KEY);
     int keyish = type == EVT_KEY_DOWN || type == EVT_KEY_UP || type == EVT_KEY_LONG;
+#if M1PLUS
+    /* Previous is the side button stock takes as Back for the current orientation. Power always
+     * goes to stock, including the wake and shutdown holds. */
+    if (keyish && key == KEY_POWER) return 0;
+    unsigned back = g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN;
+    int button = key == back ? GAME_RETURN : key == KEY_CENTER ? GAME_CENTER : 0;
+#else
     int button = key == KEY_RETURN ? GAME_RETURN : key == KEY_CENTER ? GAME_CENTER : 0;
+#endif
     if (keyish && (gm.eat & button)) { /* an eaten key's repeats and release */
         if (type == EVT_KEY_UP) gm.eat &= ~button, gm.down &= ~button;
         return 1;
@@ -1423,7 +1429,11 @@ int addon_game_input(event_t *e) {
         if (type == EVT_KEY_UP) gm.stock &= ~button;
         return 0;
     }
-    if (!gm.view && !gm.audio && keyish &&
+    if (
+#if M1PLUS
+        key != back &&
+#endif
+        !gm.view && !gm.audio && keyish &&
         (key == KEY_PLAY || key == KEY_BACK_BTN || key == KEY_FWD_BTN))
         return 0;
     if (keyish && button) { /* every run's: one still down at its end is eaten (game_poll) */
@@ -1433,20 +1443,41 @@ int addon_game_input(event_t *e) {
         if (type == EVT_KEY_DOWN) gm.down |= button;
         if (type == EVT_KEY_UP) gm.down &= ~button;
     }
+#if !M1PLUS
     if (gm.view && keyish && button) {
         if (gm.down != GAME_CHORD)
             gm.held = 0;
         else if (!gm.held && type == EVT_KEY_DOWN)
             gm.held = (unsigned)time_now_ms() | 1;
     } else if (keyish && key == KEY_RETURN)
+#else
+    if (keyish && key == back)
+#endif
         gm.held = type == EVT_KEY_UP ? 0
                   : type == EVT_KEY_DOWN && !gm.held
                       ? (unsigned)time_now_ms() | 1 /* not a repeat's */
                       : gm.held;
     char m[32];
     m[0] = 0;
+#if M1PLUS
+    if (keyish && (key == KEY_VOLUMEUP || key == KEY_VOLUMEDOWN)) {
+        /* V2.1 acts on a knob release, one detent at a time. In the game protocol,
+         * positive travel is anticlockwise, the turn that lowers the stock volume. */
+        if (type == EVT_KEY_UP)
+            tk_snprintf(m, sizeof m, "w %d", key == KEY_VOLUMEUP ? -WHEEL_TICK_UNITS : WHEEL_TICK_UNITS);
+    } else
+#endif
     if (type == EVT_KEY_DOWN || type == EVT_KEY_UP)
         tk_snprintf(m, sizeof m, "k %s %u", type == EVT_KEY_UP ? "u" : "d", key);
+#if M1PLUS
+    else if (type == EVT_INPUT_POINTER_DOWN || type == EVT_INPUT_POINTER_MOVE ||
+             type == EVT_POINTER_UP || type == EVT_POINTER_ABORT) {
+        const char *what = type == EVT_INPUT_POINTER_DOWN ? "d" : type == EVT_INPUT_POINTER_MOVE ? "m" : "u";
+        int x = I(e, EVENT_X), y = I(e, EVENT_Y);
+        if (g_rotate_mode == 1) x = UI_W - 1 - x, y = UI_H - 1 - y;
+        tk_snprintf(m, sizeof m, "t %s %d %d", what, x, y);
+    }
+#else
     else if ((type >= EVT_POINTER_DOWN - 1 && type <= EVT_POINTER_UP_BEFORE) ||
              type == EVT_POINTER_ABORT) {
         const char *what = type == EVT_POINTER_ABORT || type >= EVT_POINTER_UP_BEFORE - 1 ? "u"
@@ -1456,6 +1487,7 @@ int addon_game_input(event_t *e) {
          * (375 x 320) is the panel turned anticlockwise, so its x is the panel's y */
         tk_snprintf(m, sizeof m, "t %s %d %d", what, I(e, EVENT_Y), 319 - I(e, EVENT_X));
     }
+#endif
     gm.seen = time_now_ms();
     if (m[0]) dgram_send(&gm.sock, gm.path, m, strlen(m));
     return 1;
@@ -1485,14 +1517,22 @@ static void game_volume(int due) {
     if (asked && c > raw + 1 && !*c) {
         if (v > 100) v = 100;
         if (v > g_maxvolume) v = g_maxvolume;
+#if M1PLUS
+        card_set_output_volume(v);
+#else
         g_volume = (unsigned char)v;
         device_set_volume(v, 1);
         write_int_config(v, "PLAYSET", "VOLUME");
+#endif
     } else if (strcmp(raw + 1, "?"))
         asked = 0; /* nothing new, or nothing it could mean */
     if (!asked && !due && gm.vsent[0]) return;
     const char *dev = output_device(arg);
+#if M1PLUS
+    tk_snprintf(m, sizeof m, "v %u%s%s", (unsigned)card_output_volume(), dev ? " " : "", dev ? arg : "");
+#else
     tk_snprintf(m, sizeof m, "v %u%s%s", (unsigned)g_volume, dev ? " " : "", dev ? arg : "");
+#endif
     int moved = gm.vsent[0] && strcmp(m, gm.vsent); /* gm.vsent empty: the level it started at */
     if (!asked && moved) game_unlink("volume"), gm.vreq[0] = 0;
     if (asked || moved) dgram_send(&gm.sock, gm.path, m, strlen(m));
@@ -1538,12 +1578,20 @@ static void game_poll(void) {
     if (gm.native && g_backlight_status && !navigator_window_is_exist("playing_page"))
         game_view_back();
     /* signed: a stamp can be just after now (| 1 rounds up, game_end reads the clock again) */
+#if M1PLUS
+    if (gm.held && (int)(now - gm.held) >= GAME_HOLD_MS) {
+        gm.held = 0;
+        gm.eat = GAME_RETURN;
+        game_end();
+    }
+#else
     if (gm.held && (int)(now - gm.held) >= (gm.view ? GAME_CHORD_MS : GAME_HOLD_MS)) {
         char quit[32];
         game_file(quit, "quit");
         gm.held = 0;
         if (!gm.view || access(quit, 0)) gm.eat = gm.view ? GAME_CHORD : GAME_RETURN, game_end();
     }
+#endif
     if (gm.term && (int)(now - gm.term) >= GAME_KILL_MS) gm.term = now | 1, chapter_kill(gm.pid, 9);
     /* decided afresh each pass: lyric_poll may have handed it back */
     if (!gm.native) wheel_raw = 1;

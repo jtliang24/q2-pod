@@ -276,8 +276,7 @@ int np_layout(void) { return setting(SETTING_NPCENTRED) ? NP_CENTRED : theme()->
  * (shortcut_target). SHORTCUT_APP is the card app shortcut_app names. */
 int shortcut(void) {
     accent();
-#if M1PLUS /* Games isn't the M1's (ipod-ui 4.8): stored, it is Favourites, kept until the row is
-            * changed */
+#if M1PLUS /* A legacy stored Games value still opens Favourites. New game shortcuts name the app. */
     if (st.shortcut == 6) return 3;
 #endif
     return st.shortcut < SETTING_N_SHORTCUT && st.shortcut != 10 ? st.shortcut : 3;

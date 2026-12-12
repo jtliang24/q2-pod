@@ -71,7 +71,9 @@ int library_page_open(void *ctx, event_t *event) {
     char path[sizeof st.media_root];
     /* Apps shows while it lists an app (addon_apps_sync, as the page comes back on top or an App Store job ends) */
     int media[PHOTOS], scrobbles = scrobble_ready(0), apps = !pod_value(POD_HIDE_APPS), store = !pod_value(POD_HIDE_STORE),
-        libs = apps ? addon_libs() : 0, n = 16 + scrobbles + (libs > 0) + store;
+        games = !pod_value(POD_HIDE_GAMES);
+    int libs = apps || games ? addon_libs() : 0, n = 16 + scrobbles + (apps && libs > 0) +
+                                                  (games && addon_games_last() > 0) + store;
     for (int k = 0; k < PHOTOS; k++) n += media[k] = media_find(k + 1, path);
     void *view = page_list(st.lib_page, st.lib_page, 0, "Library", n, LIB_PITCH);
     library_row(view, "local_shuffle", shuffle_menu, 0, "Shuffle", 1);
@@ -92,14 +94,19 @@ int library_page_open(void *ctx, event_t *event) {
         if (media[k]) library_row(view, icons[k], media_click, (void *)(long)(k + 1), MEDIA[k], 1);
     /* after the card's other media, as upstream's Library has them (1.8.9, home.c ringnav_localmusic): Apps, the card
      * apps whose q2app says row=library on a page of their own (addon.c addon_apps), in local_apps (the card app's
-     * disc, at 40 px); no Games (games.c is the Q2's); App Store, from System settings, in local_store (V2.1's Update
-     * icon, as it had there). Each unless Appearance hides it. */
+     * disc, at 40 px); Games opens the card-game chooser. App Store, from System settings, uses local_store
+     * (V2.1's Update icon, as it had there). Each unless Appearance hides it. */
     if (apps) {
         void *row = library_row(view, "local_apps", addon_apps, 0, "Apps", 1);
         widget_set_name(row, "library_apps");
         widget_set_visible(row, libs > 0, 0);
-        widget_on(st.lib_page, EVT_WINDOW_FOREGROUND, addon_apps_sync, st.lib_page);
     }
+    if (games) {
+        void *row = library_row(view, "local_games", games_open, 0, "Games", 1);
+        widget_set_name(row, "library_games");
+        widget_set_visible(row, addon_games_last() > 0, 0);
+    }
+    if (apps || games) widget_on(st.lib_page, EVT_WINDOW_FOREGROUND, addon_apps_sync, st.lib_page);
     if (store) library_row(view, "local_store", shelf_open, 0, "App Store", 1);
     m1_native_row(view, "composer", "8", "Composers");
     if (scrobbles) library_row(view, "local_scrobble", upload_scrobbles, 0, "Upload Scrobbles", 0);

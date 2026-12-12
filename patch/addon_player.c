@@ -84,7 +84,16 @@ static void *local_queue(void) {
 
 #if M1PLUS
 /* V2.1's jack and Bluetooth volumes are separate, including in set_devicevolume. */
-static int player_bluetooth_volume(void) { return g_headset_output == 2; }
+int card_output_volume(void) { return g_headset_output == 2 ? g_btvolume : g_volume; }
+void card_set_output_volume(int v) {
+    int bluetooth = g_headset_output == 2;
+    if (bluetooth)
+        g_btvolume = (unsigned char)v;
+    else
+        g_volume = (unsigned char)v;
+    device_set_volume(v, 1);
+    write_int_config(v, "PLAYSET", bluetooth ? "BTVOLUME" : "VOLUME");
+}
 #endif
 
 static unsigned state_text(char *out, unsigned size) {
@@ -124,7 +133,7 @@ static unsigned state_text(char *out, unsigned size) {
     num(&t, "sec", "%d", sec);
     num(&t, "len", "%d", len);
 #if M1PLUS
-    num(&t, "volume", "%d", player_bluetooth_volume() ? g_btvolume : g_volume);
+    num(&t, "volume", "%d", card_output_volume());
 #else
     num(&t, "volume", "%d", g_volume);
 #endif
@@ -404,13 +413,7 @@ static const char *run(char *l, const char *id) {
         if (v < 0 || v > 100) return BAD;
         if (v > g_maxvolume) v = g_maxvolume;
 #if M1PLUS
-        int bluetooth = player_bluetooth_volume();
-        if (bluetooth)
-            g_btvolume = (unsigned char)v;
-        else
-            g_volume = (unsigned char)v;
-        device_set_volume(v, 1);
-        write_int_config(v, "PLAYSET", bluetooth ? "BTVOLUME" : "VOLUME");
+        card_set_output_volume(v);
 #else
         g_volume = (unsigned char)v; /* as a game's volume (addon.c game_volume) */
         device_set_volume(v, 1);

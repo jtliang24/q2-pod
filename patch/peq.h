@@ -672,6 +672,11 @@ void addon_eq_poll(int slot, const char *id); /* addon_eq.c: app id's EQ request
  * 30 ms an app), then the state files, kept while such an app runs (on) and removed otherwise */
 void addon_player_ask(int slot, const char *id);
 void addon_player_poll(int on);
+#if M1PLUS
+/* The active V2.1 output's level, shared by the player and full-screen card app protocols. */
+int card_output_volume(void);
+void card_set_output_volume(int v);
+#endif
 /* spotify.c's Q2SPOT/1 framing (docs/librespot.md), which the card apps speak too */
 int spot_escape(const char *s, char *out, unsigned size);
 int spot_put(char *out, unsigned size, const char *s); /* "\t" and s escaped appended */
