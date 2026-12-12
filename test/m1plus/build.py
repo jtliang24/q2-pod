@@ -1452,7 +1452,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x4a087c) - 0x18 == 0x49ffe8 and words(0x4a0888, 1)[0] & 0xffff == 0x10000 - 0x18 and words(0x4a086c, 1) == (0x2405010c,)
     assert got(0x49fff8) == got(0x4ad7c0) and words(0x4a0018, 1) == (0x8c840010,) and got(0x4a0028) == stock_syms['playsetMenu']  # atoi(name)
     m1_audioset = (ROOT/'patch/m1plus_nav_audioset.c').read_text()
-    assert '#define ICON_FOLDERCOVER "playset_foldercover"' in m1_audioset
+    assert re.search(r'^#define[ \t]+ICON_FOLDERCOVER[ \t]+"playset_foldercover"',
+                     m1_audioset.replace('\\\n', ''), re.M)
     # Each row's label is hscroll_label_create(row, 60, 20, w, 21), w 190 for the ids in the mask 0x15a01 (0, 9, 11, 12,
     # 14 and 16) and 220 for the rest; ids 0, 9, 11, 12, 14, 15 and 16 get a 57x28 switch at 251,16, so Folder Album
     # Cover's (15) label runs under its switch. m1plus_nav_rows.c stock_toggle_label narrows a switch row's label.
