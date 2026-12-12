@@ -9,7 +9,7 @@ from build import ROOT, ZIP_SHA, sha
 # 1.5.9 deleted Legacy (4fee7d5): the iPod build is the Q2's only one, with no flag.
 VARIANTS = {'ipod': []}
 # Every upstream tree's tools/build.py takes only the audited ZIP, so both sides build from it.
-ZIPS = [ROOT/'stock/Q2 Firmware V1.36.zip']
+ZIPS = [ROOT/'stock/Q2 Firmware V1.39.zip']
 CACHE = ROOT/'work/q2compare'  # the base's builds, by commit: a base never changes
 # source_sha256 hashes tools/*.py and patch/*, which the M1 files are in; tools is the toolchain's versions.
 IGNORED = {'source_sha256', 'tools'}
@@ -43,6 +43,9 @@ SUITES = {
     # 1.8.7: test/patch.py's emulator core (q2emu) and the MIPS harness the player suites share (mips) are
     # libraries; tracecmp, callcmp and budget compare two traces or builds, or measure a case: none checks a build
     'q2emu': None, 'mips': None, 'tracecmp': None, 'callcmp': None, 'budget': None,
+    # 2.0.0: the rebuilt third-party components under qemu-mipsel; both builds take them from the same
+    # tools/thirdparty.py cache, which the update.tar comparison covers, and its TLS checks need the network
+    'thirdparty': None,
 }
 # A suite's own environment: flac_sync's MIPS compile takes $CC, which the devShell sets to gcc.
 ENVS = {'flac_sync': {'CC': 'clang'}}
