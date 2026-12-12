@@ -1,6 +1,6 @@
 #include "peq.h"
 
-/* V1.32's hciplayer addresses, each a name under #ifndef: an M1 Plus build's peq_platform.h
+/* V1.39's hciplayer addresses, each a name under #ifndef: an M1 Plus build's peq_platform.h
  * (tools/m1plus.py compile_common, from PLAYER_PROFILE) gives a name V2.1's value when its feature
  * is ported. Unsuffixed, as some reach asm text through ASM_STR. */
 #define ASM_STR_(x) #x
@@ -1640,7 +1640,7 @@ char *stop_base(unsigned ra, void **saved18) {
     "addiu $a1, $sp, " #s2 " + 24\njal stop_base\nnop\nlw $ra, 20($sp)\naddiu $sp, $sp, 24\njr $ra\nli $v1, 2\n"
 #define STOP_STORE(name, ra, s2) \
     ".globl " name "\n" name ":\naddiu $sp, $sp, -24\nsw $ra, 20($sp)\nsw $a2, 16($sp)\nlw $a0, " #ra " + 24($sp)\n" \
-    "addiu $a1, $sp, " #s2 " + 24\njal stop_base\nnop\nli $v1, 2\nsw $v1, %lo(0xb122b4)($v0)\nlw $a2, 16($sp)\n" \
+    "addiu $a1, $sp, " #s2 " + 24\njal stop_base\nnop\nli $v1, 2\nsw $v1, %lo(" ASM_STR(STOP_CODE_ADDR) ")($v0)\nlw $a2, 16($sp)\n" \
     "lw $ra, 20($sp)\njr $ra\naddiu $sp, $sp, 24\n"
 __asm__(".set push\n.set noreorder\n"
         STOP_SITE("stop_iso", 0x5c, 0x40)
