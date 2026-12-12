@@ -3595,7 +3595,9 @@ int main(void) {
     import re
     # The download worker on a real pthread, curl scripted: perform runs the progress callback while
     # gate is open, then hands over a body (unless cancelled) and the worker renames or unlinks.
-    body = re.sub(r'^(#include|#ifndef PEQ_HOST|#endif|__asm__).*$', '', (ROOT/'patch/tidal.c').read_text(), flags=re.M)
+    body = re.sub(r'^(#include|#ifndef PEQ_HOST|#endif).*$', '', (ROOT/'patch/tidal.c').read_text(), flags=re.M)
+    # A target assembly statement can continue across multiple lines.
+    body = re.sub(r'^__asm__\(.*?\);[ \t]*$', '', body, flags=re.M | re.S)
     (tmp/'tidal_dl.c').write_text(TIDAL_DL.replace('TIDAL_SOURCE', body))
     binary = tmp/'tidal_dl'
     subprocess.run(['cc', '-pthread', '-D_GNU_SOURCE', f'-DTIDAL_DIR="{tmp}/tidal"', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
