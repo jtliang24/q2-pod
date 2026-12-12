@@ -392,7 +392,8 @@ static void rate_close(int save) {
 #if M1PLUS /* V2.1's click takes the heart from the event */
     void *click[8] = { (void *)EVT_CLICK };
     click[EVENT_TARGET / 4] = ra.rate_fav;
-    if ((n == 5) != fav) FAV_CLICK(ra.rate_ctx, (event_t *)click), ratings_copy_due(), fav_told(r, n == 5);
+    if ((n == 5) != fav)
+        FAV_CLICK(ra.rate_ctx, (event_t *)click), ratings_copy_due(), fav_told(r, n == 5);
 #else
     if ((n == 5) != fav) FAV_CLICK(ra.rate_ctx, (void *)0), ratings_copy_due(), fav_told(r, n == 5);
 #endif

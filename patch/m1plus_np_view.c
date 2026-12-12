@@ -14,12 +14,13 @@ static void np_text(void *label, const char *s) {
     widget_set_prop_int(label, "xoffset", 0);
 }
 
-/* The page from its player. Labels are written only when their source changes; a new text or position restarts Minimal's
- * album marquee from its start (paint_caps). */
+/* The page from its player. Labels are written only when their source changes; a new text or
+ * position restarts Minimal's album marquee from its start (paint_caps). */
 void np_write(np_view_t *v, const np_src_t *s) {
     const char *album = s->album ? s->album : "";
     unsigned pos[2] = { s->index, s->count };
-    unsigned h = hash_bytes(fnv(FNV_SEED, (const unsigned char *)album), (const unsigned char *)pos, sizeof pos);
+    unsigned h = hash_bytes(fnv(FNV_SEED, (const unsigned char *)album), (const unsigned char *)pos,
+                            sizeof pos);
     if (s->title) h = fnv(h, (const unsigned char *)s->title);
     if (s->artist) h = fnv(h, (const unsigned char *)s->artist);
     if (h != v->hash) {
@@ -43,8 +44,8 @@ void np_write(np_view_t *v, const np_src_t *s) {
     }
 }
 
-/* The Theme, on a page's labels: stock's play-state glyph where it has one, which Minimal hides, and the album, which in
- * Minimal is paint_caps' capitals over its transparent label. */
+/* The Theme, on a page's labels: stock's play-state glyph where it has one, which Minimal hides,
+ * and the album, which in Minimal is paint_caps' capitals over its transparent label. */
 void np_view_theme(const np_view_t *v) {
     void *glyph = v->win ? widget_lookup(v->win, "img_playstate", 1) : (void *)0;
     const theme_t *T = theme();
@@ -52,11 +53,13 @@ void np_view_theme(const np_view_t *v) {
     if (v->album) widget_set_opacity(v->album, T->np_album_op);
 }
 
-/* The accent's light tone (Minimal's own accent: MINIMAL_FILL) fills the progress bar; a white fill (Minimal: a thicker line,
- * its fill near white already) marks the scrub. The line stays centred in its widget. 32-bit to 57 h. */
+/* The accent's light tone (Minimal's own accent: MINIMAL_FILL) fills the progress bar; a white fill
+ * (Minimal: a thicker line, its fill near white already) marks the scrub. The line stays centred in
+ * its widget. 32-bit to 57 h. */
 np_bar_t np_bar_fill(unsigned pos_ms, unsigned dur_ms, int scrubbing, int w, int h) {
     const theme_t *T = theme();
-    int line = scrubbing ? T->np_scrub : T->np_bar, x = (int)((pos_ms >> 4) * (unsigned)w / ((dur_ms >> 4) | 1));
+    int line = scrubbing ? T->np_scrub : T->np_bar,
+        x = (int)((pos_ms >> 4) * (unsigned)w / ((dur_ms >> 4) | 1));
     return (np_bar_t){ .x = x && x < line ? line : x,
                        .y = (h - line) / 2,
                        .h = line,
@@ -67,12 +70,17 @@ np_bar_t np_bar_fill(unsigned pos_ms, unsigned dur_ms, int scrubbing, int w, int
 
 /* The local page, by the names ringnav_playing looked up. */
 np_view_t np_view_local(void) { /* np_bar.c np_theme too */
-    return (np_view_t){ .win = st.np_win, .title = st.np_title, .album = st.np_album, .remain = st.np_remain,
-                        .counter = st.np_pos, .hash = st.np_hash, .bold = st.np_bold };
+    return (np_view_t){ .win = st.np_win,
+                        .title = st.np_title,
+                        .album = st.np_album,
+                        .remain = st.np_remain,
+                        .counter = st.np_pos,
+                        .hash = st.np_hash,
+                        .bold = st.np_bold };
 }
 
-/* Local music: the queue's album and position, and the bar's second and length (stock's seconds, slider max less value, so
- * a drag or scrub previews the remaining time). */
+/* Local music: the queue's album and position, and the bar's second and length (stock's seconds,
+ * slider max less value, so a drag or scrub previews the remaining time). */
 static np_src_t np_src_local(void) {
     unsigned at, n;
     void *r = queue_now(&at, &n);
@@ -84,9 +92,10 @@ static np_src_t np_src_local(void) {
                        .playing = mclGetPlayStatus() == 2 };
 }
 
-/* np_sync writes in a paint, and AWTK drops what a paint invalidates. V2.1's own writes leave the top row out of the frame
- * when the cover stays, so a Next within an album kept the old count on screen until something repainted the row. Once,
- * after the frame. Spotify's page writes from its timer, which needs none of this. */
+/* np_sync writes in a paint, and AWTK drops what a paint invalidates. V2.1's own writes leave the
+ * top row out of the frame when the cover stays, so a Next within an album kept the old count on
+ * screen until something repainted the row. Once, after the frame. Spotify's page writes from its
+ * timer, which needs none of this. */
 static int np_repaint(const void *info) {
     st.np_repaint = 0;
     if (st.np_pos) widget_invalidate_force(st.np_pos, (void *)0);
@@ -105,13 +114,15 @@ int np_sync(widget_t *top) { /* navigation.h's; 0: the M1 writes its times itsel
     return 0;
 }
 
-/* The scrub, one for both pages: its state is st's, in the page's seconds, and st.scrub_page is whose it is while it runs and
- * settles. Elsewhere it is the local page's, which chapter_pick and ringnav_playing's held seek start directly.
+/* The scrub, one for both pages: its state is st's, in the page's seconds, and st.scrub_page is
+ * whose it is while it runs and settles. Elsewhere it is the local page's, which chapter_pick and
+ * ringnav_playing's held seek start directly.
  *
- * The local page follows stock's own key seek (0x52c754; docs/internals.md#scrub-ipod): its 250 ms timer stops, the slider and
- * label_playtime preview the target, player_seek_time commits it once on exit in track seconds (it adds a CUE track's start),
- * and the timer restarts. A paused touch on its bar scrubs too (np_bar_touch); a playing one is V2.1's. Spotify's page reads
- * the target through np_scrub_shown, and seeks by its socket. */
+ * The local page follows stock's own key seek (0x52c754; docs/internals.md#scrub-ipod): its 250 ms
+ * timer stops, the slider and label_playtime preview the target, player_seek_time commits it once
+ * on exit in track seconds (it adds a CUE track's start), and the timer restarts. A paused touch on
+ * its bar scrubs too (np_bar_touch); a playing one is V2.1's. Spotify's page reads the target
+ * through np_scrub_shown, and seeks by its socket. */
 static void np_local_read(np_src_t *s) { *s = np_src_local(); }
 static void *np_local_bar(void) { return st.np_slider; }
 static int np_local_second(void) {
@@ -132,8 +143,9 @@ static void np_local_preview(int sec) {
     clock_text(st.np_elapsed, 0, sec);
     np_sync(st.np_win);
 }
-static const np_page_t np_local = { np_local_read, np_local_bar, np_track, np_local_second, np_local_status,
-                                    np_local_seek, np_local_hold, np_fill, np_local_preview };
+static const np_page_t np_local = { np_local_read,   np_local_bar,    np_track,
+                                    np_local_second, np_local_status, np_local_seek,
+                                    np_local_hold,   np_fill,         np_local_preview };
 
 #define SCRUB_PAGE (st.scrub_page ? (const np_page_t *)st.scrub_page : &np_local)
 
@@ -185,7 +197,9 @@ void np_scrub_end(void) {
         return;
     }
     st.settle_played = 0;
-    if (seek) rearm(&st.settle_timer, settle_poll, SETTLE_MS); /* before the fill, which a page may read through it */
+    if (seek)
+        rearm(&st.settle_timer, settle_poll,
+              SETTLE_MS); /* before the fill, which a page may read through it */
     p->fill(0);
     if (seek) return;
     st.scrub_page = (void *)0;
@@ -215,8 +229,9 @@ void np_scrub_start(const np_page_t *p) {
     rearm(&st.scrub_timer, scrub_expire, SCRUB_MS);
 }
 
-/* A finger on the page's bar: the target it holds, previewed as a scrub is, and seeking on its release. Spotify's page sends
- * its bar's every touch here; the local page only a paused one (np_bar_touch). */
+/* A finger on the page's bar: the target it holds, previewed as a scrub is, and seeking on its
+ * release. Spotify's page sends its bar's every touch here; the local page only a paused one
+ * (np_bar_touch). */
 void np_scrub_drag(const np_page_t *p, int sec, int done) {
     if (!np_scrubbing(p)) np_scrub_start(p);
     st.scrub_to = sec;
@@ -229,14 +244,17 @@ void np_scrub_drag(const np_page_t *p, int sec, int done) {
     rearm(&st.scrub_timer, scrub_expire, SCRUB_MS);
 }
 
-/* The local bar's value-changing (ctx 0) and value-changed (ctx 1), bound after V2.1's, so they run first. V2.1's own pair
- * seeks through player_seek_time, which resumes a paused track: value-changing (0x53c834) resets BC_IDLE, stops the page's
- * timer and sets the page's mode word to 2, and value-changed (0x53c5d0) seeks only in that mode (0x53c2d8) and sets it back
- * to 0. A touch is decided at its first value-changing, st.np_drag: paused, it is the scrub's, as Spotify's bar is, and its
- * release seeks once and waits for Play (np_scrub_end); stopping value-changing is enough, V2.1's mode stays 0 and its
- * value-changed does nothing. Playing, it stays V2.1's. A value-changed with no touch behind it (a value set) is V2.1's. */
+/* The local bar's value-changing (ctx 0) and value-changed (ctx 1), bound after V2.1's, so they run
+ * first. V2.1's own pair seeks through player_seek_time, which resumes a paused track:
+ * value-changing (0x53c834) resets BC_IDLE, stops the page's timer and sets the page's mode word to
+ * 2, and value-changed (0x53c5d0) seeks only in that mode (0x53c2d8) and sets it back to 0. A touch
+ * is decided at its first value-changing, st.np_drag: paused, it is the scrub's, as Spotify's bar
+ * is, and its release seeks once and waits for Play (np_scrub_end); stopping value-changing is
+ * enough, V2.1's mode stays 0 and its value-changed does nothing. Playing, it stays V2.1's. A
+ * value-changed with no touch behind it (a value set) is V2.1's. */
 static int np_bar_touch(void *ctx, event_t *event) {
-    static unsigned char busy; /* the preview sets the slider's value, which may send value-changed */
+    static unsigned char
+        busy; /* the preview sets the slider's value, which may send value-changed */
     int sec = widget_get_prop_int(st.np_slider, "value", 0);
     (void)event;
     if (busy) return 0;
@@ -255,7 +273,8 @@ static int np_bar_touch(void *ctx, event_t *event) {
     return STOP;
 }
 
-/* Every touch on the local bar, before the slider sees it (ringnav_touch): it is decided afresh (np_bar_touch). */
+/* Every touch on the local bar, before the slider sees it (ringnav_touch): it is decided afresh
+ * (np_bar_touch). */
 void np_cancel(void) {
     unsigned settle = st.settle_timer; /* an earlier scrub's wait; the one scrub_end arms stays */
     const np_page_t *p = SCRUB_PAGE;
@@ -325,7 +344,8 @@ int m1_np_dispatch(void *top, void *wm, unsigned key, int *result) {
     }
     if (key != KEY_CENTER && np_lyrics(key))
         *result = STOP;
-    else if (key == KEY_CENTER || (st.scrub && (np == &np_local || key == KEY_NEXT || key == KEY_PREV)))
+    else if (key == KEY_CENTER ||
+             (st.scrub && (np == &np_local || key == KEY_NEXT || key == KEY_PREV)))
         *result = np_key(top, key);
     else
         return 0;

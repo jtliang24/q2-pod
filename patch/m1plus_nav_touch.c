@@ -1,4 +1,5 @@
-/* M1 Plus: Return synthesis, and the touch long-press that opens a row's hold menu. patch/input_gates.c includes this beside ringnav_input (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: Return synthesis, and the touch long-press that opens a row's hold menu.
+ * patch/input_gates.c includes this beside ringnav_input (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 extern const char *radio_hold(widget_t *top);
 extern void coverflow_lost_touch(void);
@@ -33,12 +34,14 @@ static int lp_select(void *top) {
 }
 
 /* The pages a hold can act on: V2.1's library pages, the payload's track lists (Most Played,
- * Ratings' and Long Songs', Coverflow's tracks), Coverflow's covers, the stations and the tracks. */
+ * Ratings' and Long Songs', Coverflow's tracks), Coverflow's covers, the stations and the tracks.
+ */
 static int lp_page(void *top) {
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
     int ctx = top ? context_id(name) : -1;
-    return ctx >= 0 && (contexts[ctx].kind >= CTX_FOLDER || m1_page_tracks(top) || coverflow_album(top) ||
-                        !tk_strcmp(name, "radio_page") || !tk_strcmp(name, "spotbrowse_page"));
+    return ctx >= 0 &&
+           (contexts[ctx].kind >= CTX_FOLDER || m1_page_tracks(top) || coverflow_album(top) ||
+            !tk_strcmp(name, "radio_page") || !tk_strcmp(name, "spotbrowse_page"));
 }
 
 static int lp_fire(const void *unused) {
@@ -76,7 +79,8 @@ static void lp_input(void *e) {
         rearm(&st.lp_timer, lp_fire, LONG_PRESS_MS);
     } else if (st.lp_timer && type == EVT_INPUT_POINTER_MOVE) {
         int dx = I(e, EVENT_X) - st.lp_x, dy = I(e, EVENT_Y) - st.lp_y;
-        if (dx >= PULL_CLAIM_PX || -dx >= PULL_CLAIM_PX || dy >= PULL_CLAIM_PX || -dy >= PULL_CLAIM_PX)
+        if (dx >= PULL_CLAIM_PX || -dx >= PULL_CLAIM_PX || dy >= PULL_CLAIM_PX ||
+            -dy >= PULL_CLAIM_PX)
             stop_timer(&st.lp_timer);
     } else if (type == EVT_POINTER_UP)
         stop_timer(&st.lp_timer);

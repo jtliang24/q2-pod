@@ -51,10 +51,10 @@ static const char *art_key(char *buf, void *list, unsigned i) {
     const char *name = P(r, REC_ALBUM), *aa = P(r, REC_ALBUM_ARTIST), *path = P(r, REC_PATH);
     if (!name || !(
 #if !M1PLUS
-                   I(r, REC_TWIN) == -1 ||
+                     I(r, REC_TWIN) == -1 ||
 #endif
-                   (i && twin(deque_at(list, i - 1), r)) ||
-                   (i + 1 < deque_size(list) && twin(deque_at(list, i + 1), r))))
+                     (i && twin(deque_at(list, i - 1), r)) ||
+                     (i + 1 < deque_size(list) && twin(deque_at(list, i + 1), r))))
         return name;
     if (aa && *aa)
         snprintf(buf, 256, "%s\x1f%s", name, aa);
@@ -345,7 +345,8 @@ static int artist_list(int tab) {
     }
     if (mine) deque_destroy(mine);
     deque_destroy(all);
-    if (!M1PLUS) tag_split_rows(list, REC_ARTIST, artist_name(), 1); /* last: the covers match the tags */
+    if (!M1PLUS)
+        tag_split_rows(list, REC_ARTIST, artist_name(), 1); /* last: the covers match the tags */
     return n;
 }
 #if M1PLUS
@@ -718,6 +719,7 @@ int ringnav_folder(widget_t *win, void *ctx) {
     return result;
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_folder.c"
 #if !M1PLUS
 /* folder_load_top: stock lists SD and OTG whatever is plugged in, and OTG alone opens a full

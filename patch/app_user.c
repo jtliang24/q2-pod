@@ -51,8 +51,8 @@ void app_user(void) {
     static const unsigned groups[] = { GID_VIDEO, GID_AUDIO };
     for (unsigned i = 0; i < sizeof secrets / sizeof *secrets; ++i)
         cf_syscall(SYS_CHMOD, (long)secrets[i], 0600, 0); /* one not there yet is left */
-#if M1PLUS /* V2.1's HiFi Music login (readLoginInfoFromFile, 0x4f78a0: its account and session), where the Q2 has
-            * Baidu's; V2.1 has no baidu_token.conf */
+#if M1PLUS /* V2.1's HiFi Music login (readLoginInfoFromFile, 0x4f78a0: its account and session),  \
+            * where the Q2 has Baidu's; V2.1 has no baidu_token.conf */
     cf_syscall(SYS_CHMOD, (long)"/mnt/data/login.conf", 0600, 0);
 #endif
     dev_group("/dev/fb0", GID_VIDEO);

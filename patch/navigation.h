@@ -19,7 +19,8 @@
 #define MAX_ENTRIES 512
 #define POS_MEM 64
 #define B(p, o) (*(unsigned char *)((char *)(p) + (o)))
-#if M1PLUS /* V2.1's library pages are at ui/'s top, as its Home card click (0x533b80) opens them */
+#if M1PLUS /* V2.1's library pages are at ui/'s top, as its Home card click (0x533b80) opens them  \
+            */
 #define LOCAL_UI ""
 #else
 #define LOCAL_UI "localmusic/"
@@ -127,13 +128,15 @@ typedef struct {
         charge_held, artist_cf, year_old, resume, lock_clock, artist_az, hold_home, standby_limit,
         eq_output, smart_wifi, big_library, playlist_cf, scan_durations, cf_position, hide_stream,
         hide_folder, remind_daily, album_skip,
-        crossfeed;    /* crossfeed: Playback's level, 0 Off .. 3 High */
+        crossfeed; /* crossfeed: Playback's level, 0 Off .. 3 High */
 #if M1PLUS
     int knob_mode;    /* Display's Knob: 0 Volume (V2.1's own), 1 Navigation */
     int knob_reverse; /* Display's Knob Up: 0 List Up (Previous), 1 List Down (Next) */
-    void *bar_back;   /* the status bar's back chevron (img_back), whose tap is previous_back (ipod-ui 4.2) */
+    void *bar_back;   /* the status bar's back chevron (img_back), whose tap is previous_back
+                         (ipod-ui 4.2) */
     int chev_down;    /* its press is held by the chevron until its release */
-    void *lock_icon, *lock_level; /* the Large lock clock's battery icon and level bar, when it shows a percentage */
+    void *lock_icon, *lock_level; /* the Large lock clock's battery icon and level bar, when it
+                                     shows a percentage */
 #endif
     unsigned wake_at; /* Wake: Double press, the screen-off centre press a second one must follow */
     unsigned woke_at; /* the centre press that woke the screen, then its first lit loop pass */
@@ -232,9 +235,11 @@ typedef struct {
     unsigned np_press, np_press_at, scrub_timer, scrub_track, settle_timer;
     int scrub, scrub_to, scrub_moved, settle_played;
 #if M1PLUS
-    const void *scrub_page; /* the np_page_t the scrub runs or settles on, 0 for the local page (m1plus_np_view.c) */
+    const void *scrub_page; /* the np_page_t the scrub runs or settles on, 0 for the local page
+                               (m1plus_np_view.c) */
     unsigned np_repaint;    /* np_sync's repaint, after the frame that wrote the labels */
-    unsigned char np_drag;  /* whose the local bar's touch is: 0 not decided yet, 1 the scrub's, 2 V2.1's (np_bar_touch) */
+    unsigned char np_drag;  /* whose the local bar's touch is: 0 not decided yet, 1 the scrub's, 2
+                               V2.1's (np_bar_touch) */
 #endif
     /* The lyrics (np_lyrics.c keeps the rest), of the song lyric_song, their rows built for
      * lyric_rows_song: lyric_held once the wheel or a drag moved them; lyric_glide while the glide
@@ -285,12 +290,14 @@ typedef struct {
     unsigned *art_ids;    /* and its rows' album_id, 0 for an album not found */
     unsigned art_n;
 #if M1PLUS
-    void *lock_win; /* the lock window while it is open: Light Mode leaves it dark (ipod_lock_dark) */
+    void *
+        lock_win; /* the lock window while it is open: Light Mode leaves it dark (ipod_lock_dark) */
 #endif
 #if M1PLUS
     unsigned chev_timer; /* its long-press, Hold Return's (chevron_hold), armed at the press */
     int chev_x, chev_y, chev_held; /* the press's point; the hold fired, so the release is spent */
-    int bar_play_down, bar_play_x, bar_play_y; /* a press on the bar's play state: 1 still, 2 dragged; its point */
+    int bar_play_down, bar_play_x,
+        bar_play_y; /* a press on the bar's play state: 1 still, 2 dragged; its point */
 #endif
 } scratch_t;
 

@@ -178,6 +178,7 @@ void slider_switch(widget_t *w, canvas_t *canvas, widget_t *sw) {
  * Set date and time and the sleep timer edit one text_selector field at a time, outlined by
  * edit_paint: the wheel turns it, Centre moves to the next field and, after the last, to OK, which
  * Centre presses; a turn on OK goes back to the fields. A double Centre turns the screen off. */
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_settime.c"
 
 int slider_page(widget_t *top) {

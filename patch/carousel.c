@@ -39,8 +39,7 @@ int carousel_glide(widget_t *w, int goal, unsigned ms, int easing) {
         }
         P(w, SLIDE_ANIMATOR) = a;
         if (!a) {
-            int n = (int)widget_count_children(w),
-                stride = slide_stride(w);
+            int n = (int)widget_count_children(w), stride = slide_stride(w);
             int id = n && stride > 0 ? (I(w, SLIDE_INDEX) - goal / stride) % n : 0;
             I(w, SLIDE_OFFSET) = 0;
             slide_menu_set_value(w, id < 0 ? id + n : id);
@@ -103,4 +102,5 @@ void home_step(widget_t *w, int dir, unsigned now, int jump) {
 #endif
 
 #include "m1plus_nav_home_step.inc"
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_slide.c"

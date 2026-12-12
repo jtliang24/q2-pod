@@ -1672,8 +1672,8 @@ void exit_hold_c(void) {
     }
     last = now;
 }
-/* From 0x422734, in the main loop's exit send: every register as it was, $a0 stock's lui. V1.32's: V2.1's site
- * differs (lui $a1, $a0 kept), so the M1 gets its own variant. */
+/* From 0x422734, in the main loop's exit send: every register as it was, $a0 stock's lui. V1.32's:
+ * V2.1's site differs (lui $a1, $a0 kept), so the M1 gets its own variant. */
 #if !M1PLUS
 /* clang-format off */
 __asm__(".set push\n.set noreorder\n.set noat\n.globl exit_hold\nexit_hold:\naddiu $sp, $sp, -80\n"
@@ -1709,14 +1709,17 @@ __asm__(".set push\n.set noreorder\n.set noat\n.globl exit_hold\nexit_hold:\nadd
 #define PRELOAD_PUBLISH_RET 0x42bb7c /* the thread's next instruction after its store */
 #endif
 #ifndef PRELOAD_CLOSE_RET
-#define PRELOAD_CLOSE_RET 0x42c2cc /* mcl-closegapless's, and the direct stop's, test of the word  \
-                                    */
+#define PRELOAD_CLOSE_RET                                                                          \
+    0x42c2cc /* mcl-closegapless's, and the direct stop's, test of the word                        \
+              */
 #endif
 #ifndef PRELOAD_STOP_RET
 #define PRELOAD_STOP_RET 0x42c9fc
 #endif
-#define PRELOAD_LO ASM_STR(PRELOAD_STATE_ADDR) " - " ASM_STR(PLAYER_GLOBALS) /* off $v0, 0xb10000  \
-                                                                              */
+#define PRELOAD_LO                                                                                 \
+    ASM_STR(PRELOAD_STATE_ADDR)                                                                    \
+    " - " ASM_STR(PLAYER_GLOBALS) /* off $v0, 0xb10000                                             \
+                                   */
 void preload_stale(void) {
     int three = 3;
     ((void (*)(void))PRELOAD_FREE_ADDR)();

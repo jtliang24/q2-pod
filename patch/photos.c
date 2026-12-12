@@ -269,8 +269,10 @@ static int to_grid(const void *unused) {
     int rows = (n + PH_COLS - 1) / PH_COLS;
     /* With the title in the bar, down to the page's foot: part of a fourth row. */
     int top = I(title, W_H);
-    ph.view =
-        scroll_view_create(ph.grid, 0, top, UI_W, M1PLUS ? PH_GRID_H : theme()->page_title_h ? 240 : client_h() - top);
+    ph.view = scroll_view_create(ph.grid, 0, top, UI_W,
+                                 M1PLUS                  ? PH_GRID_H
+                                 : theme()->page_title_h ? 240
+                                                         : client_h() - top);
     widget_set_prop_int(ph.view, "yslidable", 1);
     widget_set_prop_int(ph.view, "xslidable", 0);
     widget_set_prop_int(ph.view, "virtual_h", rows * PH_TILE_H);
@@ -314,6 +316,7 @@ static void info(void) {
     widget_set_visible(ph.info, ph.info_on || !s || s == PH_BAD, 0);
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_photos_touch.c"
 
 static int moved(void *ctx, event_t *event) {

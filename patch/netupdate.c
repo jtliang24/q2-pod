@@ -53,8 +53,10 @@ static const struct {
     { "q2-rockbox-themes", "themes", ".rockbox", ".rockbox/config.cfg", "" },
     { "q2-librespot", "spotify", ".spotify", "'.spotify/cache/*' .spotify/.cache-size",
       ".spotify/librespot" },
-#if M1PLUS /* Soloify keeps its relay's remote file and its settings (m1plus_nav_stream.c), as Spotify its cache */
-    { "q2-soloify", "soloify", ".soloify", ".soloify/remote .soloify/.delay .soloify/.quality", ".soloify/q2-soloify" },
+#if M1PLUS /* Soloify keeps its relay's remote file and its settings (m1plus_nav_stream.c), as     \
+              Spotify its cache */
+    { "q2-soloify", "soloify", ".soloify", ".soloify/remote .soloify/.delay .soloify/.quality",
+      ".soloify/q2-soloify" },
 #endif
 };
 /* The firmware's own card folders, never a card app's: a remove deletes .<id> whole. */
@@ -814,9 +816,10 @@ static struct {
 static int is(int i, const char *id) { return i >= 0 && i < shelf_n && !strcmp(apps[i].id, id); }
 
 #if M1PLUS
-/* The upstream list (SH_LIST_URL) doesn't carry Soloify, an M1 Plus app: it is added here, as a list
- * line "jtliang24/q2-soloify Soloify" would make it (dir .soloify, binary .soloify/q2-soloify). It
- * stops, as Spotify does, before a job touches its files. n entries of out, then the count. */
+/* The upstream list (SH_LIST_URL) doesn't carry Soloify, an M1 Plus app: it is added here, as a
+ * list line "jtliang24/q2-soloify Soloify" would make it (dir .soloify, binary
+ * .soloify/q2-soloify). It stops, as Spotify does, before a job touches its files. n entries of
+ * out, then the count. */
 static int soloify_listed(shelf_app *out, int n, int max) {
     for (int k = 0; k < n; ++k)
         if (!strcmp(out[k].id, "soloify")) return n;
@@ -945,7 +948,9 @@ static int check(void) {
                               sh.next[k].repo, sh.next[k].name);
     if (fresh) mkdir(SH_DIR, 0755), blob_io(SH_LIST, SH_LIST ".tmp", text, m, 1);
 #if M1PLUS
-    if (fresh) n = soloify_listed(sh.next, n, SH_MAX); /* after the kept list: upstream's own stays as fetched */
+    if (fresh)
+        n = soloify_listed(sh.next, n,
+                           SH_MAX); /* after the kept list: upstream's own stays as fetched */
 #endif
     sh.n = n;
     if (!n) sh.result = SH_NET, ok = 0; /* no list at all: said, and the next press fetches it */
@@ -1012,9 +1017,8 @@ static int install(int i) {
     if (!r && sh.cancel) r = SH_CANCELLED;
     if (!r) {
         sh.stage = 3;
-        if (IS_SPOT(i))
-            spot_kill("", "");   /* librespot runs from .spotify, if started since */
-        addon_quit(apps[i].dir); /* a card app, the same: its files closed first */
+        if (IS_SPOT(i)) spot_kill("", ""); /* librespot runs from .spotify, if started since */
+        addon_quit(apps[i].dir);           /* a card app, the same: its files closed first */
         app_file(path, sizeof path, i, ".tag");
         r = shelf_place(i);
         char tmp[100];

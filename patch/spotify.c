@@ -827,7 +827,8 @@ static void spot_np(void) {
     int h = widget_get_prop_int(page, "h", client_h());
     ui.info = widget_factory_create_widget(f, "view", page, 0, 0, UI_W, h);
     ui.msg = widget_factory_create_widget(f, "view", page, 0, 0, UI_W, h);
-    widget_t *name = label(ui.info, SPOT_TAG_X, 12, 200, 16, STYLE_SCRLABEL_WHITE20L, 16, SPOT_GREY);
+    widget_t *name =
+        label(ui.info, SPOT_TAG_X, 12, 200, 16, STYLE_SCRLABEL_WHITE20L, 16, SPOT_GREY);
     widget_set_text_utf8(name, SPOT_T_LABEL);
 #if !M1PLUS /* the M1 transport row shows it */
     ui.glyph = widget_factory_create_widget(f, "view", ui.info, 337, 13, 14, 14); /* NP's top row */

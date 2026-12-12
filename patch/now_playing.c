@@ -247,15 +247,17 @@ static unsigned np_art(const char **file) {
     void *r = queue_now(&at, &n);
     unsigned char type = now_cover(r, file);
     unsigned written = now_cover_written(*file);
-#if M1PLUS /* none is type 4, V2.1's own random_cover%d, which stays: a key for the change, nothing to load */
+#if M1PLUS /* none is type 4, V2.1's own random_cover%d, which stays: a key for the change,        \
+              nothing to load */
     int none = type == 4;
 #else
     int none = 0;
     if (type == 3) *file = "play_defaultcover"; /* none: stock's placeholder */
 #endif
-    return *file || none ? fnv(hash_bytes(FNV_SEED, &type, 1), (const unsigned char *)P(r, REC_PATH)) ^
-                               written
-                         : 0;
+    return *file || none
+               ? fnv(hash_bytes(FNV_SEED, &type, 1), (const unsigned char *)P(r, REC_PATH)) ^
+                     written
+               : 0;
 }
 /* np_art's key alone: the playing track and its cover file, 0 while the player has none. At a
  * Glance's ground is sampled again when it moves (lock_glance.c). */
@@ -416,8 +418,8 @@ int stream_ipod(widget_t *art, widget_t *const text[4], widget_t *elapsed, widge
 }
 
 #if M1PLUS
-/* A tap on the art opens the big cover, as the Q2's stock tap does: V2.1 opens it only from Enlarged Art's countdown,
- * and binds its art no click. */
+/* A tap on the art opens the big cover, as the Q2's stock tap does: V2.1 opens it only from
+ * Enlarged Art's countdown, and binds its art no click. */
 static int np_art_click(void *ctx, event_t *event) {
     (void)ctx, (void)event;
     *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
@@ -459,7 +461,8 @@ int ringnav_playing(widget_t *win, void *ctx) {
     st.np_cover = widget_lookup(win, VIEW_COVER, 1);
 #if M1PLUS
     if (st.np_cover) widget_on(st.np_cover, EVT_CLICK, np_art_click, (void *)0);
-    /* after stock's init bound V2.1's pair, so these run first: a paused touch scrubs (np_bar_touch) */
+    /* after stock's init bound V2.1's pair, so these run first: a paused touch scrubs
+     * (np_bar_touch) */
     if (st.np_slider) {
         widget_on(st.np_slider, EVT_VALUE_CHANGING, np_bar_touch, (void *)0);
         widget_on(st.np_slider, EVT_VALUE_CHANGED, np_bar_touch, (void *)1);
@@ -601,12 +604,15 @@ void bc_fit(widget_t *win) {
     }
     ng.bc_key = key, ng.bc_box = box;
     unsigned w = ng.bc_shape >> 16, h = ng.bc_shape & 0xffff;
-    /* M1 Plus: the square glass and portrait screen: the box only has to fit (tools/m1plus_ipod.py BC_ART) */
+    /* M1 Plus: the square glass and portrait screen: the box only has to fit (tools/m1plus_ipod.py
+     * BC_ART) */
     for (int s = M1PLUS ? UI_H : UI_W - 1; s > 2; s -= 2) {
         int bw = w >= h ? s : (int)(s * w / h), bh = w >= h ? (int)(s * h / w) : s;
         int x = (UI_W - bw) / 2, y = (UI_H - bh) / 2, dx = GLASS_R + GLASS_SLACK - x,
             dy = GLASS_R - y;
-        if (bh > UI_H || (M1PLUS && bw > UI_W) || (dx > 0 && dy > 0 && dx * dx + dy * dy > GLASS_R * GLASS_R)) continue;
+        if (bh > UI_H || (M1PLUS && bw > UI_W) ||
+            (dx > 0 && dy > 0 && dx * dx + dy * dy > GLASS_R * GLASS_R))
+            continue;
         if (I(img, W_X) == x && I(img, W_Y) == y && I(img, W_W) == bw && I(img, W_H) == bh) return;
         int sh = I(shade, W_H), foot = y + bh - sh;
         widget_move_resize(title, x + BC_TITLE_PAD, foot + I(title, W_Y) - I(shade, W_Y),

@@ -5,7 +5,8 @@ extern int spot_soloify_running(void); /* spotify.c */
  * Auto) and .quality (kbit/s, none for the bridge's 160). */
 #define SOLOIFY_DELAY SOLOIFY_DIR "/.delay"
 #define SOLOIFY_QUALITY SOLOIFY_DIR "/.quality"
-int svc_soloify __attribute__((section(".scratch"))); /* its row is on Streaming, so on Configuration */
+int svc_soloify
+    __attribute__((section(".scratch"))); /* its row is on Streaming, so on Configuration */
 static void *sc_soloify[2] __attribute__((section(".scratch"))); /* its Delay and Quality rows */
 int soloify_installed(void) { return !access(SOLOIFY_DIR "/q2-soloify", 0); }
 
@@ -26,11 +27,10 @@ static void sc_text(int i) {
     char s[40];
     if (i < 2)
         tk_snprintf(s, sizeof s, "%s Cache: %s", i ? "Spotify" : "Tidal", sizes[stream_cache(i)]);
-    widget_set_text_utf8(widget_get_child(st.sc_row[i], 0),
-                         i < 2            ? s
-                         : shelf_erase(0) ? "Erasing…"
-                         : st.sc_armed    ? "Press again to erase"
-                                          : "Erase Spotify Data");
+    widget_set_text_utf8(widget_get_child(st.sc_row[i], 0), i < 2            ? s
+                                                            : shelf_erase(0) ? "Erasing…"
+                                                            : st.sc_armed ? "Press again to erase"
+                                                                          : "Erase Spotify Data");
 }
 
 /* netupdate.c's erase ended: .cache-size went with it, so Spotify's row reads 2 GB again. */
@@ -38,7 +38,8 @@ void stream_erased(void) {
     if (st.sc_page) sc_text(1), sc_text(2);
 }
 
-static const unsigned sc_delays[] = { 0, 1000, 2000, 4000, 8000 }; /* ms; 0 is Auto: 1 s on the LAN, 4 s beyond */
+static const unsigned sc_delays[] = { 0, 1000, 2000, 4000,
+                                      8000 }; /* ms; 0 is Auto: 1 s on the LAN, 4 s beyond */
 static const unsigned sc_rates[] = { 96, 128, 160 };
 
 /* The choice in a Soloify setting's file: its index in values, the file missing or holding another
@@ -56,10 +57,13 @@ static void sc_soloify_text(int i) {
     char s[40];
     if (i == 0) {
         int d = sc_soloify_choice(SOLOIFY_DELAY, sc_delays, 5, 0);
-        if (d) tk_snprintf(s, sizeof s, "Soloify Delay: %u s", sc_delays[d] / 1000);
-        else tk_snprintf(s, sizeof s, "Soloify Delay: Auto");
+        if (d)
+            tk_snprintf(s, sizeof s, "Soloify Delay: %u s", sc_delays[d] / 1000);
+        else
+            tk_snprintf(s, sizeof s, "Soloify Delay: Auto");
     } else
-        tk_snprintf(s, sizeof s, "Soloify Quality: %u kbit/s", sc_rates[sc_soloify_choice(SOLOIFY_QUALITY, sc_rates, 3, 2)]);
+        tk_snprintf(s, sizeof s, "Soloify Quality: %u kbit/s",
+                    sc_rates[sc_soloify_choice(SOLOIFY_QUALITY, sc_rates, 3, 2)]);
     widget_set_text_utf8(widget_get_child(sc_soloify[i], 0), s);
 }
 
@@ -68,7 +72,8 @@ static void sc_soloify_text(int i) {
 static void sc_soloify_click(int i) {
     char s[12], tmp[40];
     const char *path = i ? SOLOIFY_QUALITY : SOLOIFY_DELAY;
-    int n, next = i ? (sc_soloify_choice(path, sc_rates, 3, 2) + 1) % 3 : (sc_soloify_choice(path, sc_delays, 5, 0) + 1) % 5;
+    int n, next = i ? (sc_soloify_choice(path, sc_rates, 3, 2) + 1) % 3
+                    : (sc_soloify_choice(path, sc_delays, 5, 0) + 1) % 5;
     unsigned v = i ? sc_rates[next] : sc_delays[next];
     if (!v) { /* Auto: no file */
         unlink(path);
@@ -84,15 +89,17 @@ static void sc_soloify_click(int i) {
     }
 }
 
-/* M1's Q2 Pod services: Spotify, Soloify if installed, installed card apps, Internet Radio, AirPlay. Native
- * Tidal stays on Home and has no switch; Tidal Downloads is unavailable. Keys and cache files
- * remain upstream's, so a card and its settings survive model changes. */
+/* M1's Q2 Pod services: Spotify, Soloify if installed, installed card apps, Internet Radio,
+ * AirPlay. Native Tidal stays on Home and has no switch; Tidal Downloads is unavailable. Keys and
+ * cache files remain upstream's, so a card and its settings survive model changes. */
 static const char *const svc_fixed[][2] = { { "SPOTIFY", "Spotify" },
-    { "RADIO", "Internet Radio" }, { "AIRPLAY", "AirPlay" } };
+                                            { "RADIO", "Internet Radio" },
+                                            { "AIRPLAY", "AirPlay" } };
 /* Service i's key (label 0) or row label (1), as Streaming last listed them. */
 static const char *svc(int i, int label) {
     if (i == 1 && svc_soloify) return label ? "Soloify" : "SOLOIFY";
-    if (i >= 1 && i < 1 + st.svc_n) return label ? addon_name(i - 1 - svc_soloify) : addon_id(i - 1 - svc_soloify);
+    if (i >= 1 && i < 1 + st.svc_n)
+        return label ? addon_name(i - 1 - svc_soloify) : addon_id(i - 1 - svc_soloify);
     return svc_fixed[i < 1 ? i : i - st.svc_n][label];
 }
 void svc_hidden(char *s) {
@@ -135,7 +142,7 @@ static int svc_toggle(int i) {
  * stock stream (Tidal's) queue, so the keys and the output are local music's again; local music
  * already stopped is left as it is. */
 static int sc_click(void *ctx, event_t *event) {
-    int i = (int)(long)ctx, x = svc_soloify ? 2 : 0; /* x: Soloify's two rows after Erase */
+    int i = (int)(long)ctx, x = svc_soloify ? 2 : 0;         /* x: Soloify's two rows after Erase */
     st.sc_armed = i == 2 && !st.sc_armed && !shelf_erase(0); /* erasing: says to wait */
     if (i == 2 && !st.sc_armed) shelf_erase(1);
     sc_text(2);
@@ -147,7 +154,8 @@ static int sc_click(void *ctx, event_t *event) {
         spot_stop();
         radio_stop();
         addon_stop();
-        tidal_all_stop(); /* as the Q2's (1.8.4): Download All, which nothing starts on the M1 yet */
+        tidal_all_stop(); /* as the Q2's (1.8.4): Download All, which nothing starts on the M1 yet
+                           */
         if (type != 1 && (type & 0xf000) != 0xf000 && mclGetPlayStatus() != 1) player_stop();
         toast("Streaming stopped");
         return 0;
@@ -173,7 +181,8 @@ int stream_config(void *ctx, event_t *event) {
     for (int i = 0; i < x; ++i) /* Soloify's Delay and Quality, while it is on the card */
         sc_soloify[i] = page_row_detail(view, 3 + i, "", 0, sc_click), sc_soloify_text(i);
     page_row_detail(view, 3 + x, "Stop Streaming Services", 0, sc_click);
-    void *gap = list_item_create(view, 0, (4 + x) * LIB_PITCH, UI_W, LIB_PITCH); /* a gap before the toggles */
+    void *gap = list_item_create(view, 0, (4 + x) * LIB_PITCH, UI_W,
+                                 LIB_PITCH); /* a gap before the toggles */
     widget_use_style(gap, ROW_STYLE);
     widget_set_prop_int(gap, "style:normal:bg_color", (int)0xff000000u);
     char hide[SVC_HIDE];
@@ -184,4 +193,3 @@ int stream_config(void *ctx, event_t *event) {
     }
     return 0;
 }
-

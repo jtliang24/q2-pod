@@ -116,8 +116,9 @@ static const struct {
 #endif
 #define TAB_W ((UI_W - TAB_LEFT - 15) / 2)
 #if M1PLUS
-#define BAR_EDGE 8 /* the bar's margin at each side, so a message never touches the screen's edge  \
-                    */
+#define BAR_EDGE                                                                                   \
+    8 /* the bar's margin at each side, so a message never touches the screen's edge               \
+       */
 #else
 #define BAR_EDGE 0 /* the Q2's bar spans the screen, as upstream's */
 #endif
@@ -279,7 +280,8 @@ static widget_t *long_value(widget_t *item, const char *value, int rh) {
 static widget_t *row_dim(widget_t *view, int index, const char *text, const char *value, int id,
                          int flags) {
     int rh = page_h(48);
-    widget_t *item = list_item_create(view, 0, (ui.graph ? graph_head() : 0) + index * rh, UI_W, rh),
+    widget_t *item =
+                 list_item_create(view, 0, (ui.graph ? graph_head() : 0) + index * rh, UI_W, rh),
              *label = 0;
     widget_use_style(item, STYLE_LISTITEM_BLACK);
     for (int i = 0; i < 1 + (value && !(flags & LONG)); ++i) {
@@ -587,7 +589,8 @@ static void load_draft(peq_preset *p, const char *name, int length) {
 
 /* Search fits above T9's screen y=60 (page y=30), so opening the keyboard won't shift the page. */
 widget_t *edit_create(widget_t *item, const char *input_type, int y, int h) {
-    widget_t *edit = widget_factory_create_widget(widget_factory(), "edit", item, 12, y, UI_W - 24, h);
+    widget_t *edit =
+        widget_factory_create_widget(widget_factory(), "edit", item, 12, y, UI_W - 24, h);
     static const char *const props[][2] = { { "keyboard", "kb_default_t9" },
                                             { "input_type", 0 },
                                             { "action_text", "done" },

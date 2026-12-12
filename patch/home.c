@@ -2,7 +2,9 @@
 #include "navigation.h"
 
 /* A list_row label's list_item: its parent on V2.1, its button's on V1.32. */
-static void *row_of(void *label) { return M1PLUS ? P(label, W_PARENT) : P(P(label, W_PARENT), W_PARENT); }
+static void *row_of(void *label) {
+    return M1PLUS ? P(label, W_PARENT) : P(P(label, W_PARENT), W_PARENT);
+}
 
 /* A Library row titled text; into: one that opens another list, with stock's own list_into
  * trailing image as the stock Local Music categories place it. Returns the row's list_item. */
@@ -152,6 +154,7 @@ void list_row_show(widget_t *row, int on) {
     if (sel >= 0 && (on ? at <= sel : at < sel)) prop(view, SEL, sel + (on ? 1 : -1));
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_library.c"
 
 /* Home's Library list (coverflow_home.c home_library), filled each time it opens, as the page is:

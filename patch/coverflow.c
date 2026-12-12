@@ -533,6 +533,7 @@ int touched(void) { return tc.down || coverflow_position_held(); }
 #if !M1PLUS
 int stride_of(widget_t *s) { return slide_menu_item_width(s) + I(s, SLIDE_SPACER); }
 #endif
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_coverflow_touch.c"
 static int round_stride(int off, int stride) {
     return floor_div(2 * off + stride, 2 * stride) * stride;
@@ -650,7 +651,7 @@ static int touch(void *ctx, event_t *event) {
     if (type == EVT_POINTER_DOWN) {
         lift(1, 0); /* a release the input queue dropped */
         coverflow_position_lift();
-        if (!covers_live() || th.on) return 0;        /* the thumb's covers settle first */
+        if (!covers_live() || th.on) return 0; /* the thumb's covers settle first */
 #if M1PLUS
         if (back_corner(x, y)) return 0;
 #endif
@@ -1274,7 +1275,7 @@ static int flip_open(void *r, int n) {
         timed &= sec > 0, total += sec;
         int time_w = strlen(duration) > 5 ? 88 : 66; /* h:mm:ss */
 #if !M1PLUS
-        int end = BACK_W - 12;                       /* a disc caption's (discs.c) */
+        int end = BACK_W - 12; /* a disc caption's (discs.c) */
 #endif
         widget_t *title = panel_label(item, 12, 0, *duration ? 260 - time_w : 270, pl ? 26 : row,
                                       track_name(name, sizeof name, t), 25, 1);

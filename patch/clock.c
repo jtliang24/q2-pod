@@ -60,8 +60,8 @@ static void zone_caption(widget_t *item) {
 }
 /* Row i from TZ_ROW shows zone rows[i - TZ_ROW] as "GMT-4 New York", the offset it has now, so a
  * zone on daylight saving reads as its clocks do; stock names, ticks and clicks by the index it is
- * given. Focus-only, a label too long for the row keeps its ellipsis instead of scrolling once as the
- * page opens. */
+ * given. Focus-only, a label too long for the row keeps its ellipsis instead of scrolling once as
+ * the page opens. */
 void ringnav_timezone_row(widget_t *item, int i) {
     static const char *const cities[] = TIMEZONE_CITIES;
     static unsigned char rows[TZ_COUNT];

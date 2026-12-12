@@ -5,7 +5,8 @@
 extern int stock_quicksettings_trampoline(widget_t *, void *);
 
 static void quick_lock_text(widget_t *win) {
-    if (M1PLUS) return; /* V2.1's pull-down keeps its own lock switch and label (quick_lock is native) */
+    if (M1PLUS)
+        return; /* V2.1's pull-down keeps its own lock switch and label (quick_lock is native) */
     widget_set_text_utf8(widget_lookup(win, "label_lock", 1), tr(lock_names[lock_choice()]));
     image_base_set_image(widget_lookup(win, "img_lock", 1),
                          g_keylock_flag ? "drop_keylockopen" : "drop_keylock");
@@ -39,6 +40,7 @@ static int quick_cancel(void *ctx, event_t *event) {
 #endif
     return 0;
 }
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_quick_knob.c"
 static int quick_long(const void *unused) {
     quick.timer = 0;
@@ -483,7 +485,8 @@ int quick_dispatch(widget_t *target, event_t *event) {
  * ponytail: the toast is modal, so it takes the wheel and Centre for its 2 s; a floating band kept
  * them live (until 1.8.2) but had no theme's look. */
 int quick_volume(void) {
-#if M1PLUS /* the knob stays volume in Quick Settings (the user's choice, 2026-11-11): brightness is touch-only */
+#if M1PLUS /* the knob stays volume in Quick Settings (the user's choice, 2026-11-11): brightness  \
+              is touch-only */
     return 1;
 #endif
     if (!quick.wheel) quick.wheel = 1 + config_value("Q2POD", "QSVOLUME", 2, 0);
@@ -492,8 +495,7 @@ int quick_volume(void) {
 /* The words for ringnav_keylong's toast; 0 when the hold is not Quick Settings'. */
 const char *quick_wheel_toggle(widget_t *top) {
     if (M1PLUS) return 0; /* no wheel to switch (quick_volume): the hold is stock's */
-    if (!usable() || !top || tk_strcmp(widget_get_prop_str(top, "name", ""), QUICK_NAME))
-        return 0;
+    if (!usable() || !top || tk_strcmp(widget_get_prop_str(top, "name", ""), QUICK_NAME)) return 0;
     int volume = !quick_volume();
     quick.wheel = 1 + volume;
     write_int_config(volume, "Q2POD", "QSVOLUME");
@@ -512,8 +514,7 @@ const char *quick_wheel_toggle(widget_t *top) {
  * 1 and 2 with timer_idex -1 always adds its slide timer (0x4a1f4c), which always ends, so one pass
  * does it. */
 static int quick_stuck(widget_t *top) {
-    return usable() && top &&
-           !tk_strcmp(widget_get_prop_str(top, "name", ""), QUICK_NAME) &&
+    return usable() && top && !tk_strcmp(widget_get_prop_str(top, "name", ""), QUICK_NAME) &&
            (unsigned)(I(g_dropdown_menu_state, 0) - 1) < 2 && !pointer_down() &&
            widget_get_prop_int(top, "timer_idex", -1) == -1;
 }

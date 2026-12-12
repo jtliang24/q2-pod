@@ -1,4 +1,5 @@
-/* M1 Plus: a finger on a carousel (the photo viewer). patch/carousel.c includes this beside home_done (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: a finger on a carousel (the photo viewer). patch/carousel.c includes this beside
+ * home_done (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 #define FLICK_MS 300 /* a drag released this soon after the press moves at least one item */
 

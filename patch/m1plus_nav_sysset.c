@@ -1,28 +1,45 @@
-/* M1 Plus: System Setting in the iPod's order. patch/navigation.c includes this before ringnav_systemset
- * (docs/m1plus-ipod-ui.md item 3). */
+/* M1 Plus: System Setting in the iPod's order. patch/navigation.c includes this before
+ * ringnav_systemset (docs/m1plus-ipod-ui.md item 3). */
 #if M1PLUS
-/* The rows by role in upstream's sysset_order: each id's V2.1 row (0 for a row V2.1 lacks), then V2.1's extras by the
- * id they follow: Screen Rotation and Theme after Language (Display's group, the user's answer, Dec 6), Format card after
- * Reset, and the rows other pages have (hidden below) with upstream's hidden ones; a row no role names before About.
- * V2.1's builder (systemset_sysset_page_init) makes a row per syssetMenu entry, its icon get_systemset_showinfo's (two
- * tables, which differ only in Double Tap's icon, by a GPIO), and its click reads the row's name, which is its menu
- * index, so restacking keeps each click. App Store moved to the Library (1.8.9). */
-#define SYSSET_OTHER ((const char *)3) /* a row matching no role (a later firmware's, or sset_prove) */
+/* The rows by role in upstream's sysset_order: each id's V2.1 row (0 for a row V2.1 lacks), then
+ * V2.1's extras by the id they follow: Screen Rotation and Theme after Language (Display's group,
+ * the user's answer, Dec 6), Format card after Reset, and the rows other pages have (hidden below)
+ * with upstream's hidden ones; a row no role names before About. V2.1's builder
+ * (systemset_sysset_page_init) makes a row per syssetMenu entry, its icon get_systemset_showinfo's
+ * (two tables, which differ only in Double Tap's icon, by a GPIO), and its click reads the row's
+ * name, which is its menu index, so restacking keeps each click. App Store moved to the Library
+ * (1.8.9). */
+#define SYSSET_OTHER                                                                               \
+    ((const char *)3) /* a row matching no role (a later firmware's, or sset_prove) */
 static const char *const sysset_ids[] = {
-    "system_language" /* 0 Language, hidden */, "sset_wifiset" /* 1 Wireless */, "sset_netservice" /* 2 Network */,
-    "sset_display" /* 3 Display */,             "sset_powermanager" /* 4 Power */, 0 /* 5 Wheel Function */,
-    "sset_carmode" /* 6 In-Vehicle, Power's: hidden */, 0 /* 7 General */, 0 /* 8 System */,
-    ICON_FOLDERJUMP /* 9 Controls */,           "system_time" /* 10 Date & Time */, "system_update" /* 11 Update */,
-    "system_reset" /* 12 Reset */,              "sset_about" /* 13 About */,
+    "system_language" /* 0 Language, hidden */,
+    "sset_wifiset" /* 1 Wireless */,
+    "sset_netservice" /* 2 Network */,
+    "sset_display" /* 3 Display */,
+    "sset_powermanager" /* 4 Power */,
+    0 /* 5 Wheel Function */,
+    "sset_carmode" /* 6 In-Vehicle, Power's: hidden */,
+    0 /* 7 General */,
+    0 /* 8 System */,
+    ICON_FOLDERJUMP /* 9 Controls */,
+    "system_time" /* 10 Date & Time */,
+    "system_update" /* 11 Update */,
+    "system_reset" /* 12 Reset */,
+    "sset_about" /* 13 About */,
 };
-_Static_assert(sizeof sysset_ids / sizeof *sysset_ids == sizeof sysset_order, "a role per sysset_order id");
+_Static_assert(sizeof sysset_ids / sizeof *sysset_ids == sizeof sysset_order,
+               "a role per sysset_order id");
 static const struct {
     unsigned char after;
     const char *role;
 } sysset_extras[] = {
-    { 0, "system_scrotate" }, { 0, "sset_theme" }, { 12, "system_formatcard" },
+    { 0, "system_scrotate" },
+    { 0, "sset_theme" },
+    { 12, "system_formatcard" },
     { 8, "sset_keylock" /* Buttons lock, Controls': hidden */ },
-    { 8, "sset_doublewake" }, { 8, "sset_tswake" } /* Double Tap to Turn On, Controls': hidden */, { 8, SYSSET_OTHER },
+    { 8, "sset_doublewake" },
+    { 8, "sset_tswake" } /* Double Tap to Turn On, Controls': hidden */,
+    { 8, SYSSET_OTHER },
 };
 #define SYSSET_EXTRAS (sizeof sysset_extras / sizeof *sysset_extras)
 #define SYSSET_ROLES (sizeof sysset_ids / sizeof *sysset_ids + SYSSET_EXTRAS)
@@ -41,8 +58,10 @@ static unsigned sysset_role(void *row, const char *const *roles, unsigned n) {
     unsigned other = 0;
     for (unsigned k = 0; k < n; ++k) {
         const char *role = roles[k];
-        if (role == SYSSET_OTHER) other = k;
-        else if (draws_image(row, role, 0)) return k;
+        if (role == SYSSET_OTHER)
+            other = k;
+        else if (draws_image(row, role, 0))
+            return k;
     }
     return other;
 }
@@ -62,23 +81,26 @@ static void sysset_ipod_order(void *view) {
         for (unsigned i = 0; i < n; ++i)
             if (role[i] == k) widget_restack(rows[i], at++);
 }
-/* System settings in the iPod's order. Upstream 1.6.4 moved In-Vehicle Mode and Boot to onto Power (m1plus_nav_power.c),
- * and Buttons lock onto Controls, a row here opening Display's Controls page (m1plus_nav_display.c), where Double Tap to
- * Turn On is too. */
+/* System settings in the iPod's order. Upstream 1.6.4 moved In-Vehicle Mode and Boot to onto Power
+ * (m1plus_nav_power.c), and Buttons lock onto Controls, a row here opening Display's Controls page
+ * (m1plus_nav_display.c), where Double Tap to Turn On is too. */
 int ringnav_systemset(void *win, void *ctx) {
-    /* V2.1's rows whose roles are other pages' rows now, and Language, as the Q2's (1.8.4): Q2 Pod's pages and labels
-     * are English only, so V2.1's other languages read half-blank; hidden until they are translated (docs/internals.md,
-     * English). */
-    static const char *const hidden[] = { "system_language", "sset_carmode", "sset_keylock", "sset_doublewake",
-                                          "sset_tswake" };
+    /* V2.1's rows whose roles are other pages' rows now, and Language, as the Q2's (1.8.4): Q2
+     * Pod's pages and labels are English only, so V2.1's other languages read half-blank; hidden
+     * until they are translated (docs/internals.md, English). */
+    static const char *const hidden[] = { "system_language", "sset_carmode", "sset_keylock",
+                                          "sset_doublewake", "sset_tswake" };
     int result = stock_systemset_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_SYSSET, 1) : (void *)0;
     if (!view) return result;
-    widget_set_text_utf8(list_row_into(view, ICON_FOLDERJUMP, display_open, (void *)DISPLAY_CONTROLS), tr("Controls"));
+    widget_set_text_utf8(
+        list_row_into(view, ICON_FOLDERJUMP, display_open, (void *)DISPLAY_CONTROLS),
+        tr("Controls"));
     sysset_ipod_order(view);
     for (unsigned i = 0, n = widget_count_children(view); i < n; ++i)
         for (unsigned k = 0; k < sizeof hidden / sizeof *hidden; ++k)
-            if (draws_image(widget_get_child(view, i), hidden[k], 0)) widget_set_visible(widget_get_child(view, i), 0, 0);
+            if (draws_image(widget_get_child(view, i), hidden[k], 0))
+                widget_set_visible(widget_get_child(view, i), 0, 0);
     return result;
 }
 #endif

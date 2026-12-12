@@ -466,6 +466,13 @@ int coverflow_wheel_poll(int usable, int gated) {
 /* M1 Plus has a volume knob; the raw-wheel thumb is unported. */
 void coverflow_wheel_land(void) {}
 int coverflow_wheel_live(void) { return 0; }
-int coverflow_wheel_on(void *w) { (void)w; return 0; }
-int coverflow_wheel_poll(int usable, int gated) { (void)usable; (void)gated; return 0; }
+int coverflow_wheel_on(void *w) {
+    (void)w;
+    return 0;
+}
+int coverflow_wheel_poll(int usable, int gated) {
+    (void)usable;
+    (void)gated;
+    return 0;
+}
 #endif

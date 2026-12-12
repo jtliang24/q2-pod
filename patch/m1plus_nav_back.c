@@ -1,11 +1,13 @@
-/* M1 Plus: a page's title-bar back button, pressed by Previous in Knob: Navigation. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: a page's title-bar back button, pressed by Previous in Knob: Navigation.
+ * patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* A page's title-bar back button: V2.1's, which each page's init makes in navbar_btnreturn_style
  * with on_back_onclick as its click (its pages take no Return). The first one showing, depth first.
- * A widget with no style reads NULL, not the default (value_str of a NULL string). The payload's own
- * pages have none: the status bar's chevron (previous_back) closes them with a Return. A settings page's
- * navigationbar_view (each slide's, numbered, on a slide page) is hidden and disabled by the iPod rewrite
- * (ipod-ui 4.3, ipod.settings_page), its button still enabled: it is searched, as the page's one back. */
+ * A widget with no style reads NULL, not the default (value_str of a NULL string). The payload's
+ * own pages have none: the status bar's chevron (previous_back) closes them with a Return. A
+ * settings page's navigationbar_view (each slide's, numbered, on a slide page) is hidden and
+ * disabled by the iPod rewrite (ipod-ui 4.3, ipod.settings_page), its button still enabled: it is
+ * searched, as the page's one back. */
 void *m1_back_of(void *w, int depth) {
     if (!w || depth > 8 ||
         (!widget_get_visible(w) &&
@@ -21,9 +23,9 @@ void *m1_back_of(void *w, int depth) {
     return (void *)0;
 }
 static int keyboard(void *w) { return w && !tk_strcmp(widget_get_type(w), "keyboard"); }
-/* The top window, or under AWTK's input-method keyboard (a kb_* window over the page whose edit has the focus, as on
- * HiFi Music's login) the window it types into: Back is that page's, not a Return in the keyboard, which only moves the
- * focus to the next edit. */
+/* The top window, or under AWTK's input-method keyboard (a kb_* window over the page whose edit has
+ * the focus, as on HiFi Music's login) the window it types into: Back is that page's, not a Return
+ * in the keyboard, which only moves the focus to the next edit. */
 static void *back_window(void) {
     void *wm = window_manager(), *top = window_manager_get_top_window(wm);
     if (!keyboard(top)) return top;
@@ -35,11 +37,12 @@ static void *back_window(void) {
     }
     return top;
 }
-/* Back, from Previous in Knob: Navigation (after its key's dispatch: the click closes the page) and from the
- * status bar's chevron: the top page's back button, clicked; else a dialog closes, as its tap outside does; else a
- * payload page (Coverflow, Photos, Books, Radio, Spotify, the PEQ, the QR page) takes a Return, which its key-up
- * handler turns into a close or a step back a screen. Home's back is its Settings list's, to the menu it opened from
- * (coverflow_home_back); Home itself has none. */
+/* Back, from Previous in Knob: Navigation (after its key's dispatch: the click closes the page) and
+ * from the status bar's chevron: the top page's back button, clicked; else a dialog closes, as its
+ * tap outside does; else a payload page (Coverflow, Photos, Books, Radio, Spotify, the PEQ, the QR
+ * page) takes a Return, which its key-up handler turns into a close or a step back a screen. Home's
+ * back is its Settings list's, to the menu it opened from (coverflow_home_back); Home itself has
+ * none. */
 static int previous_back(const void *info) {
     (void)info;
     /* The hold menu has no back button: Previous closes it as OK does */
@@ -52,8 +55,8 @@ static int previous_back(const void *info) {
     char click[0x30];
     if (button && widget_get_prop_bool(button, "enable", 1))
         stock_dispatch_trampoline(button, pointer_event_init(click, EVT_CLICK, button, 0, 0));
-    /* A V2.1 dialog without one (Now Playing's ⋯ menu and its queue) closes, as its tap outside does:
-     * the queue's own close is navigator_back (dialog_playqueue_dialog_init). */
+    /* A V2.1 dialog without one (Now Playing's ⋯ menu and its queue) closes, as its tap outside
+     * does: the queue's own close is navigator_back (dialog_playqueue_dialog_init). */
     else if (!button && top && !tk_strcmp(widget_get_type(top), "dialog"))
         navigator_back();
     else if (!button && top && !peq_back(top) && !home_menu(top))
@@ -61,20 +64,23 @@ static int previous_back(const void *info) {
     return 0; /* not RET_REPEAT: one shot */
 }
 
-/* The status bar's back chevron (img_back, the left BAR_BACK_W of the bar): shown while the top window is not Home
- * (chevron_sync). Its tap area is BAR_BACK_HIT_W wide, the bar's height, and in Minimal SET_TOP into the page, the gap
- * above a settings list's first row (Classic's lists sit flush under the bar). A press there belongs to it, release
- * included: the window manager gives no other window the pointer, and the tap, made when the finger lifts inside that
- * area, is previous_back. Nothing else sees either event.
- * Now Playing's pages hide it for their own back, under the bar (NP_TOP_H tall): there the same area runs from the
- * screen's top to that row's foot, a press in it goes Back through the page's button (previous_back), and its hold is
- * the chevron's. Only those pages reach so low: Folder's first row starts inside it. */
-/* Hold Return by touch (ipod-ui 4.4): the chevron held LONG_PRESS_MS, as a row's hold (lp_input), opens Now Playing
- * as Previous's hold does (hold_previous), in either Knob mode; its release is then spent. */
+/* The status bar's back chevron (img_back, the left BAR_BACK_W of the bar): shown while the top
+ * window is not Home (chevron_sync). Its tap area is BAR_BACK_HIT_W wide, the bar's height, and in
+ * Minimal SET_TOP into the page, the gap above a settings list's first row (Classic's lists sit
+ * flush under the bar). A press there belongs to it, release included: the window manager gives no
+ * other window the pointer, and the tap, made when the finger lifts inside that area, is
+ * previous_back. Nothing else sees either event. Now Playing's pages hide it for their own back,
+ * under the bar (NP_TOP_H tall): there the same area runs from the screen's top to that row's foot,
+ * a press in it goes Back through the page's button (previous_back), and its hold is the chevron's.
+ * Only those pages reach so low: Folder's first row starts inside it. */
+/* Hold Return by touch (ipod-ui 4.4): the chevron held LONG_PRESS_MS, as a row's hold (lp_input),
+ * opens Now Playing as Previous's hold does (hold_previous), in either Knob mode; its release is
+ * then spent. */
 static int chevron_hold(const void *unused) {
     (void)unused;
     st.chev_timer = 0;
-    /* The chevron owns the press before stock dispatch, so AWTK never sets its pointer-pressed flag. */
+    /* The chevron owns the press before stock dispatch, so AWTK never sets its pointer-pressed
+     * flag. */
     if (!st.chev_down) return 0;
     st.chev_held = 1;
     compact_now_playing();
@@ -93,7 +99,8 @@ int chevron_input(void *e) {
         st.chev_down = st.chev_held = 0;
         return owned;
     }
-    if (type != EVT_INPUT_POINTER_DOWN && type != EVT_INPUT_POINTER_MOVE && type != EVT_POINTER_UP) return 0;
+    if (type != EVT_INPUT_POINTER_DOWN && type != EVT_INPUT_POINTER_MOVE && type != EVT_POINTER_UP)
+        return 0;
     int x = I(e, EVENT_X), y = I(e, EVENT_Y);
     int corner = chevron_np_corner();
     int in = x < BAR_BACK_HIT_W && y < STATUS_H + (corner ? NP_TOP_H : theme()->set_top);
@@ -107,26 +114,30 @@ int chevron_input(void *e) {
     }
     if (!st.chev_down) return 0;
     int dx = x - st.chev_x, dy = y - st.chev_y; /* a drag is no hold, as a row's (lp_input) */
-    if (type == EVT_INPUT_POINTER_MOVE &&
-        (dx >= PULL_CLAIM_PX || -dx >= PULL_CLAIM_PX || dy >= PULL_CLAIM_PX || -dy >= PULL_CLAIM_PX))
+    if (type == EVT_INPUT_POINTER_MOVE && (dx >= PULL_CLAIM_PX || -dx >= PULL_CLAIM_PX ||
+                                           dy >= PULL_CLAIM_PX || -dy >= PULL_CLAIM_PX))
         stop_timer(&st.chev_timer);
     if (type == EVT_POINTER_UP) {
         stop_timer(&st.chev_timer);
         st.chev_down = 0;
-        if (in && !st.chev_held) timer_add(previous_back, (void *)0, 0); /* not inside the dispatch that closes the page */
+        if (in && !st.chev_held)
+            timer_add(previous_back, (void *)0,
+                      0); /* not inside the dispatch that closes the page */
         st.chev_held = 0;
     }
     return 1;
 }
 
-/* The status bar's play state is a Play/Pause button (ipod-ui 4.2), over BAR_PLAY_HIT_W round the icon wherever the right
- * group has put it, the bar's height, only while the bar shows it and takes the touch: no dark or locked screen, dialog
- * or full-screen page, which all have that press for themselves. V2.1 keeps the press and its moves, so a pull down from
- * here still opens its dropdown (on_wm_tsmove_fun); only the lift's x changes, out of the x 80 to 270 where on_wm_tsup_fun
- * opens the VOLUME page, which still resets the power timers. A still tap is the Play key itself, so it follows whichever
- * player the key does; a drag is nothing. The rest of the bar keeps VOLUME, but not on the lock screen, which V2.1's
- * handler doesn't check: there a lift from a press in the bar changes as the icon's does. A press from lower down is the
- * lock screen's own gesture, its lift left alone. */
+/* The status bar's play state is a Play/Pause button (ipod-ui 4.2), over BAR_PLAY_HIT_W round the
+ * icon wherever the right group has put it, the bar's height, only while the bar shows it and takes
+ * the touch: no dark or locked screen, dialog or full-screen page, which all have that press for
+ * themselves. V2.1 keeps the press and its moves, so a pull down from here still opens its dropdown
+ * (on_wm_tsmove_fun); only the lift's x changes, out of the x 80 to 270 where on_wm_tsup_fun opens
+ * the VOLUME page, which still resets the power timers. A still tap is the Play key itself, so it
+ * follows whichever player the key does; a drag is nothing. The rest of the bar keeps VOLUME, but
+ * not on the lock screen, which V2.1's handler doesn't check: there a lift from a press in the bar
+ * changes as the icon's does. A press from lower down is the lock screen's own gesture, its lift
+ * left alone. */
 static int bar_play_key(const void *unused) {
     (void)unused;
     dispatch_key(KEY_PLAY);
@@ -138,7 +149,8 @@ static int bar_play_hit(int x, int y) {
         window_manager_is_animating(wm) || tk_strcmp(widget_get_type(top), "window") ||
         widget_get_prop_bool(top, "fullscreen", 0))
         return 0;
-    int left = I(P(st.bar_state, W_PARENT), W_X) + I(st.bar_state, W_X) + I(st.bar_state, W_W) / 2 - BAR_PLAY_HIT_W / 2;
+    int left = I(P(st.bar_state, W_PARENT), W_X) + I(st.bar_state, W_X) + I(st.bar_state, W_W) / 2 -
+               BAR_PLAY_HIT_W / 2;
     return x >= left && x < left + BAR_PLAY_HIT_W;
 }
 void bar_play_input(void *e) {
@@ -149,23 +161,26 @@ void bar_play_input(void *e) {
         st.bar_play_down = bar_play_hit(st.bar_play_x, st.bar_play_y);
     } else if (type == EVT_POINTER_ABORT)
         st.bar_play_down = 0;
-    if (type == EVT_POINTER_UP && g_lockscreen_pageflag && st.bar_play_y < STATUS_H && I(e, EVENT_Y) < STATUS_H)
+    if (type == EVT_POINTER_UP && g_lockscreen_pageflag && st.bar_play_y < STATUS_H &&
+        I(e, EVENT_Y) < STATUS_H)
         I(e, EVENT_X) = 0;
     if (!st.bar_play_down || (type != EVT_INPUT_POINTER_MOVE && type != EVT_POINTER_UP)) return;
     int dx = I(e, EVENT_X) - st.bar_play_x, dy = I(e, EVENT_Y) - st.bar_play_y;
     if (dx >= PULL_CLAIM_PX || -dx >= PULL_CLAIM_PX || dy >= PULL_CLAIM_PX || -dy >= PULL_CLAIM_PX)
         st.bar_play_down = 2;
     if (type != EVT_POINTER_UP) return;
-    if (st.bar_play_down == 1) timer_add(bar_play_key, (void *)0, 0); /* not inside this pointer's dispatch */
+    if (st.bar_play_down == 1)
+        timer_add(bar_play_key, (void *)0, 0); /* not inside this pointer's dispatch */
     st.bar_play_down = 0;
     I(e, EVENT_X) = 0;
 }
 
-/* A press takes AWTK's key target for the window under it (widget_on_pointer_down_children: at the window manager, any
- * window), the bar's as much as a page's, and only another press moves it. So after a tap in the bar every key went to
- * the bar: a payload page's Return (previous_back) and its other keys never reached its key-up handler, and Back and
- * Previous did nothing until the page was tapped. The press ends here, so the page has its keys back. VOLUME's dialog
- * takes the target itself and returns it on closing; this leaves it to do so. */
+/* A press takes AWTK's key target for the window under it (widget_on_pointer_down_children: at the
+ * window manager, any window), the bar's as much as a page's, and only another press moves it. So
+ * after a tap in the bar every key went to the bar: a payload page's Return (previous_back) and its
+ * other keys never reached its key-up handler, and Back and Previous did nothing until the page was
+ * tapped. The press ends here, so the page has its keys back. VOLUME's dialog takes the target
+ * itself and returns it on closing; this leaves it to do so. */
 void bar_key_target(void *e) {
     unsigned type = e ? (unsigned)I(e, EVENT_TYPE) : 0;
     if (type != EVT_POINTER_UP && type != EVT_POINTER_ABORT) return;
@@ -188,24 +203,27 @@ int knob_gate(void) { /* m1plus_quick_knob.c too */
 }
 static int knob_nav_active(void) {
     /* A full-screen app gets knob turns directly; its Power must not click a row under it. */
-    return !addon_game_front() && knob_gate() && allowed_top(window_manager_get_top_window(window_manager()));
+    return !addon_game_front() && knob_gate() &&
+           allowed_top(window_manager_get_top_window(window_manager()));
 }
 int ringnav_knob_nav(void) { return knob_nav_active(); }
-/* Previous is Back wherever ringnav navigates, and on V2.1's pages that keep the knob's volume but have a back
- * button: its sliders (Channel Balance, Startup and Max Volume, Brightness, Bluetooth volume, and the payload's
- * Crossfade, on Startup Volume's page) and the lock screen's About. On V039m Previous stayed a media key there.
- * Now Playing's enlarged art and Spotify's page, with its own back, keep it a media key, as Now Playing does. */
+/* Previous is Back wherever ringnav navigates, and on V2.1's pages that keep the knob's volume but
+ * have a back button: its sliders (Channel Balance, Startup and Max Volume, Brightness, Bluetooth
+ * volume, and the payload's Crossfade, on Startup Volume's page) and the lock screen's About. On
+ * V039m Previous stayed a media key there. Now Playing's enlarged art and Spotify's page, with its
+ * own back, keep it a media key, as Now Playing does. */
 static int knob_back_active(void) {
     if (!knob_gate()) return 0;
     void *top = back_window(); /* a page under the keyboard too */
-    return allowed_top(top) ||
-           (m1_back_of(top, 0) && tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") &&
-            tk_strcmp(widget_get_prop_str(top, "name", ""), "spotify_page"));
+    return allowed_top(top) || (m1_back_of(top, 0) &&
+                                tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") &&
+                                tk_strcmp(widget_get_prop_str(top, "name", ""), "spotify_page"));
 }
-/* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.1's key-long for it (after
- * KEY_HOLD_MS: ringnav_hold_wait), opens Now Playing, as Return's hold does on the Q2 (or goes Home, with Hold
- * Return: Home). Home keeps Previous a track key but on its Settings list, and Now Playing V2.1's own hold. The latch spends its release
- * (m1plus_nav_knob.inc), which would go back. */
+/* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.1's key-long
+ * for it (after KEY_HOLD_MS: ringnav_hold_wait), opens Now Playing, as Return's hold does on the Q2
+ * (or goes Home, with Hold Return: Home). Home keeps Previous a track key but on its Settings list,
+ * and Now Playing V2.1's own hold. The latch spends its release (m1plus_nav_knob.inc), which would
+ * go back. */
 static int previous_returns(unsigned key) {
     void *top = window_manager_get_top_window(window_manager());
     return key == (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN) && top && knob_back_active() &&
@@ -218,11 +236,11 @@ static int hold_previous(unsigned key) {
     m1_return_latch = 1;
     return 1;
 }
-/* Hold time (HOLD_KEYS in tools/m1plus.py): V2.1's input_device_status has one timer for all held keys, which
- * looks every 1000 ms and fires a key's long press once it is held 1000 ms, Power's at every look. The timer
- * now looks every 50 ms, and this replaces its test of the press (+0 key, +8 time): Play/Pause and Previous
- * where it is Return (previous_returns) fire after KEY_HOLD_MS, as on the Q2, every other key after 1000 ms,
- * and Power once a second as before. Nonzero: not yet. */
+/* Hold time (HOLD_KEYS in tools/m1plus.py): V2.1's input_device_status has one timer for all held
+ * keys, which looks every 1000 ms and fires a key's long press once it is held 1000 ms, Power's at
+ * every look. The timer now looks every 50 ms, and this replaces its test of the press (+0 key, +8
+ * time): Play/Pause and Previous where it is Return (previous_returns) fire after KEY_HOLD_MS, as
+ * on the Q2, every other key after 1000 ms, and Power once a second as before. Nonzero: not yet. */
 int ringnav_hold_wait(const unsigned *press, unsigned now_lo, unsigned now_hi) {
     static unsigned power_due, power_at;
     unsigned long long held = ((unsigned long long)now_hi << 32 | now_lo) -

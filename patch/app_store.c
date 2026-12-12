@@ -209,8 +209,8 @@ static void paint_row(widget_t *w, canvas_t *canvas, int state) {
     unsigned ink = state != 1 ? SUDO_MUTED : card ? 0xffffff : accent_tone(0);
     if (lit) row_look(&ink, &raw);
     if (raw) ui_ink_raw(1);
-    text_at(canvas, tr(words[state]), card ? UI_W - 16 : UI_W - 20, 0, h, face_px(12), rgba(ink, 255),
-            RIGHT);
+    text_at(canvas, tr(words[state]), card ? UI_W - 16 : UI_W - 20, 0, h, face_px(12),
+            rgba(ink, 255), RIGHT);
     if (raw) ui_ink_raw(0);
 }
 

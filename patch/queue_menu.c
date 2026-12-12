@@ -14,7 +14,7 @@ static struct {
     unsigned qm_timer, qm_cls, qm_hash, qm_browse, qm_blink;
     int qm_kind, qm_action, qm_choice, qm_row, qm_touch;
 #if !M1PLUS
-    int qm_search;     /* the row is a Search result's: its list is p_deque_searchshowlist */
+    int qm_search; /* the row is a Search result's: its list is p_deque_searchshowlist */
 #endif
     widget_t *qm_page; /* the page the menu is over: compared, never followed */
     char qm_name[96];
@@ -98,8 +98,8 @@ static widget_t *qm_under(void) {
  * playing, whose add stays stock's; but a Search song's is its own: stock's reads the showlist. */
 int qm_own_songs(void) {
     return (qm.qm_kind == QM_SONG && !QM_SEARCH) || qm.qm_kind == QM_PLAYING ? 0
-           : qm.qm_kind == QM_FOLDER                                            ? 1
-                                                                                : 0xf001;
+           : qm.qm_kind == QM_FOLDER                                         ? 1
+                                                                             : 0xf001;
 }
 
 /* Add to Playlist's songs for such a row (qm_own_songs), kept from the menu until they are added
@@ -191,6 +191,7 @@ static void qm_close(void) {
     qm_unblink(); /* Return mid-blink: the menu goes now */
     if (dialog) window_close(dialog);
 }
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_queue_menu.c"
 
 /* Return and the title bar arrow dismiss without the stock sort-change flag. */
@@ -301,16 +302,18 @@ static int qm_restore(void *page, event_t *event) {
     return 0;
 }
 #if M1PLUS
-/* V2.1's playlist page (its init, 0x53eb24) sets cur_classtype to its own, so the album page it opened
- * over reloads as it comes back (0x5266d4): its head is laid out again with the placeholder art, and its
- * cover timer (0x5261d8) sets the album's only when the cover thread raises ALBUM_COVER_DONE, long done.
- * Raised once more, the timer's next tick sets it again (0x525b00), from the same task and file. */
+/* V2.1's playlist page (its init, 0x53eb24) sets cur_classtype to its own, so the album page it
+ * opened over reloads as it comes back (0x5266d4): its head is laid out again with the placeholder
+ * art, and its cover timer (0x5261d8) sets the album's only when the cover thread raises
+ * ALBUM_COVER_DONE, long done. Raised once more, the timer's next tick sets it again (0x525b00),
+ * from the same task and file. */
 static int qm_cover_again(void *page, event_t *event) {
     (void)page, (void)event;
     *(volatile unsigned char *)ALBUM_COVER_DONE = 1;
     return 7; /* RET_REMOVE: once */
 }
 #endif
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_goto.c"
 
 static void qm_restore_on(widget_t *page) {
@@ -449,8 +452,8 @@ static int qm_run(const void *unused) {
                 playback_move(at);
             up_next();
         } else {
-#if M1PLUS /* no playerqueue_page: V2.1's queue, as Now Playing's More opens it (0x53b14c), which first resets
-            * Enlarged Art's countdown so the big cover doesn't open over it */
+#if M1PLUS /* no playerqueue_page: V2.1's queue, as Now Playing's More opens it (0x53b14c), which  \
+            * first resets Enlarged Art's countdown so the big cover doesn't open over it */
             *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
             navigator_to(STOCK_QUEUE_DIALOG);
 #else
@@ -585,6 +588,7 @@ static int qm_pick(void *action, event_t *event) {
     return 0;
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_sortselect.c"
 
 /* Deferred out of the long-press dispatch. The sortselect init is synchronous and non-modal

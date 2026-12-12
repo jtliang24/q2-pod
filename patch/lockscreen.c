@@ -586,6 +586,7 @@ void lockscreen_layout_turned(widget_t *win) {
     timer_add(rows_again, (void *)0, 0);
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_lockscreen_page.c"
 
 /* ringnav_paint (the border hook, after stock painted the widget) calls this for every widget:

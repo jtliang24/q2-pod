@@ -1,5 +1,6 @@
-/* M1 Plus: decoded(), LENGTH and the skip and stop flags at V2.1's hciplayer addresses (tools/m1plus.py PLAYER_PROFILE passes them).
- * patch/peq_player.c includes this where upstream's stand (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: decoded(), LENGTH and the skip and stop flags at V2.1's hciplayer addresses
+ * (tools/m1plus.py PLAYER_PROFILE passes them). patch/peq_player.c includes this where upstream's
+ * stand (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* written_audio_pts: seconds decoded so far, NOPTS (-2^63) without a stream;
  * the length is {media-info}'s whole seconds (demo's mclGetPlayTime). */

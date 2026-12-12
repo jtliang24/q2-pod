@@ -1,4 +1,5 @@
-/* M1 Plus: Coverflow's covers by touch. patch/coverflow.c includes this in its touch block (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: Coverflow's covers by touch. patch/coverflow.c includes this in its touch block
+ * (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* The covers' touch is coverflow.c's (touch): a drag follows the finger CF_DRAG_PX an album, the
  * release glides on at its speed, a tap brings a side cover to the centre or opens the centre one.
@@ -16,7 +17,8 @@ static int back_corner(int x, int y) {
 /* A touch long-press's point (screen pixels) on the centre cover, whose album menu it opens
  * (navigation.c qm_hold), at rest. */
 int coverflow_centre(int x, int y) {
-    if (!cf.slide || cf.screen != COVERS || P(cf.slide, SLIDE_ANIMATOR) || I(cf.slide, SLIDE_OFFSET))
+    if (!cf.slide || cf.screen != COVERS || P(cf.slide, SLIDE_ANIMATOR) ||
+        I(cf.slide, SLIDE_OFFSET))
         return 0;
     int xy[2] = { x, y }, top = fx.frame ? CF_TOP : I(cf.slide, W_Y);
     widget_to_local(cf.covers, xy);

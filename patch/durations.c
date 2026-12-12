@@ -309,8 +309,7 @@ void durations_poll(void) {
     if (ds.total) {
         /* AWTK's nested loops quit newest first: a toast under the closing dialog would take its
          * quit. USB mode's exit asks for the scan before its page goes. */
-        if (navigator_window_is_exist(SCAN_DIALOG) ||
-            navigator_window_is_exist("usbmode_page"))
+        if (navigator_window_is_exist(SCAN_DIALOG) || navigator_window_is_exist("usbmode_page"))
             return;
         int fresh = duration_unknown();
         /* ponytail: once, as the dialog goes, or never: no late pop-up. A song whose file went

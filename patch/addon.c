@@ -116,8 +116,8 @@
 /* The full-screen runner serves game and screen rows. Network is netservice.c's row.
  * 1.9.1's playkept is the shared .play scan's (stream_poll); 1.9.4's playing is
  * addon_playing.c's, and takeover uses the shared hand-over to S90play. */
-#define ADDON_CAPS                                                                                \
-    "playlist progress pages goto sleep playkept playing network takeover player input "            \
+#define ADDON_CAPS                                                                                 \
+    "playlist progress pages goto sleep playkept playing network takeover player input "           \
     "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen"
 #else
 #define ADDON_CAPS                                                                                 \
@@ -291,9 +291,9 @@ static void slots_read(void) {
         if (k && a->more[k - 1] == '\r') a->more[k - 1] = 0; /* a Windows editor's line end */
         a->present = !access(a->bin, 0);
         /* the row's size first (40 px, a Q2 Network row's 52), the other scaled to fit on Streaming
-         * (row_layout.c set_child; a Q2 Network row draws it 1:1, so one over 52 px shows its middle),
-         * else stream_app (one over ART_MAX px either way, or whose size can't be read, counts as
-         * none: demo decodes it whole) */
+         * (row_layout.c set_child; a Q2 Network row draws it 1:1, so one over 52 px shows its
+         * middle), else stream_app (one over ART_MAX px either way, or whose size can't be read,
+         * counts as none: demo decodes it whole) */
         /* An icon-<theme>.png or icon-40-<theme>.png (theme()->name in lower case, a space a dash:
          * minimal, modern, classic, classic-modern) comes before the plain ones under that theme,
          * for an app drawn to match it; read at each scan, so a theme change shows at the next. The
@@ -1459,20 +1459,26 @@ int addon_game_input(event_t *e) {
                       : gm.held;
     char m[32];
     m[0] = 0;
+    if (type == EVT_KEY_DOWN || type == EVT_KEY_UP) {
 #if M1PLUS
-    if (keyish && (key == KEY_VOLUMEUP || key == KEY_VOLUMEDOWN)) {
-        /* V2.1 acts on a knob release, one detent at a time. In the game protocol,
-         * positive travel is anticlockwise, the turn that lowers the stock volume. */
-        if (type == EVT_KEY_UP)
-            tk_snprintf(m, sizeof m, "w %d", key == KEY_VOLUMEUP ? -WHEEL_TICK_UNITS : WHEEL_TICK_UNITS);
-    } else
+        if (key == KEY_VOLUMEUP || key == KEY_VOLUMEDOWN) {
+            /* V2.1 acts on a knob release, one detent at a time. In the game protocol,
+             * positive travel is anticlockwise, the turn that lowers the stock volume. */
+            if (type == EVT_KEY_UP)
+                tk_snprintf(m, sizeof m, "w %d",
+                            key == KEY_VOLUMEUP ? -WHEEL_TICK_UNITS : WHEEL_TICK_UNITS);
+        } else
 #endif
-    if (type == EVT_KEY_DOWN || type == EVT_KEY_UP)
-        tk_snprintf(m, sizeof m, "k %s %u", type == EVT_KEY_UP ? "u" : "d", key);
+        {
+            tk_snprintf(m, sizeof m, "k %s %u", type == EVT_KEY_UP ? "u" : "d", key);
+        }
+    }
 #if M1PLUS
     else if (type == EVT_INPUT_POINTER_DOWN || type == EVT_INPUT_POINTER_MOVE ||
              type == EVT_POINTER_UP || type == EVT_POINTER_ABORT) {
-        const char *what = type == EVT_INPUT_POINTER_DOWN ? "d" : type == EVT_INPUT_POINTER_MOVE ? "m" : "u";
+        const char *what = type == EVT_INPUT_POINTER_DOWN   ? "d"
+                           : type == EVT_INPUT_POINTER_MOVE ? "m"
+                                                            : "u";
         int x = I(e, EVENT_X), y = I(e, EVENT_Y);
         if (g_rotate_mode == 1) x = UI_W - 1 - x, y = UI_H - 1 - y;
         tk_snprintf(m, sizeof m, "t %s %d %d", what, x, y);
@@ -1529,7 +1535,8 @@ static void game_volume(int due) {
     if (!asked && !due && gm.vsent[0]) return;
     const char *dev = output_device(arg);
 #if M1PLUS
-    tk_snprintf(m, sizeof m, "v %u%s%s", (unsigned)card_output_volume(), dev ? " " : "", dev ? arg : "");
+    tk_snprintf(m, sizeof m, "v %u%s%s", (unsigned)card_output_volume(), dev ? " " : "",
+                dev ? arg : "");
 #else
     tk_snprintf(m, sizeof m, "v %u%s%s", (unsigned)g_volume, dev ? " " : "", dev ? arg : "");
 #endif
@@ -3342,9 +3349,7 @@ static void qr_refresh(void) {
     widget_set_visible(qp.col, code, 0);
     widget_set_visible(qp.msg, !code, 0);
     if (!code) {
-        set(qp.say, !n        ? tr("Not running")
-                    : addr[0] ? tr("No code yet")
-                              : tr(QR_NO_WIFI));
+        set(qp.say, !n ? tr("Not running") : addr[0] ? tr("No code yet") : tr(QR_NO_WIFI));
         set(qp.sub, !n        ? tr("Open it again")
                     : addr[0] ? tr("Wait a moment")
                               : tr("Then come back here"));

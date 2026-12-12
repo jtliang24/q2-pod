@@ -85,7 +85,8 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     widget_t *wm = window_manager();
     void *lcd = P(canvas, CANVAS_LCD);
     if (!lcd || tk_strcmp(widget_get_prop_str(top, "name", ""), "volume_dialog")) return;
-#if M1PLUS /* V2.1's full VOLUME page (view_page2, tools/m1plus_ipod.py volume_dialog) draws itself */
+#if M1PLUS /* V2.1's full VOLUME page (view_page2, tools/m1plus_ipod.py volume_dialog) draws       \
+              itself */
     void *strip = widget_lookup(top, "view_page1", 1);
     if (strip && !widget_get_visible(strip)) return;
 #endif
@@ -93,7 +94,8 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     widget_t *vol = widget_lookup(top, VIEW_VOL, 1), *label = widget_lookup(top, "label_vol", 1);
     if (n < 2 || !vol) return;
     int np = widget_get_child(wm, n - 2) == st.np_win && st.np_slider && st.np_elapsed;
-#if M1PLUS /* the band over Spotify's page too, which paints its bar (spot_paint): the Theme's line */
+#if M1PLUS /* the band over Spotify's page too, which paints its bar (spot_paint): the Theme's     \
+              line */
     void *under = widget_get_child(wm, n - 2), *spot_bar = (void *)0, *spot_times = (void *)0;
     int spot = spot_band(under, &spot_bar, &spot_times);
     np = np || spot;
@@ -108,13 +110,16 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     rect_t area, bar, text, lo, hi;
     int beside = 0;
     if (np) {
-#if M1PLUS /* Centred's V2.1 page: the times are above the bar, in the column under the gesture view */
-        void *win = spot ? under : st.np_win, *slider = spot ? spot_bar : st.np_slider, *times = spot ? spot_times : st.np_elapsed;
+#if M1PLUS /* Centred's V2.1 page: the times are above the bar, in the column under the gesture    \
+              view */
+        void *win = spot ? under : st.np_win, *slider = spot ? spot_bar : st.np_slider,
+             *times = spot ? spot_times : st.np_elapsed;
         int dy = I(win, W_Y) - I(top, W_Y), y = dy, ty = dy,
             bh = spot ? theme()->np_bar : widget_get_prop_int(slider, "bar_size", 8);
         for (void *p = slider; p && p != win; p = P(p, W_PARENT)) y += I(p, W_Y);
         for (void *p = times; p && p != win; p = P(p, W_PARENT)) ty += I(p, W_Y);
-        int from = y < ty ? y : ty, to = y + I(slider, W_H) > ty + I(times, W_H) ? y + I(slider, W_H) : ty + I(times, W_H);
+        int from = y < ty ? y : ty,
+            to = y + I(slider, W_H) > ty + I(times, W_H) ? y + I(slider, W_H) : ty + I(times, W_H);
         area = (rect_t){ 0, from, I(win, W_W), to - from };
         bar = (rect_t){ I(slider, W_X), y + (I(slider, W_H) - bh) / 2, I(slider, W_W), bh };
         text = (rect_t){ 0, ty, area.w, I(times, W_H) };

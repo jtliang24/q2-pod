@@ -1,6 +1,6 @@
-/* M1 Plus: stand-ins for stock routines V2.1 lacks, each used only where peq_platform.h defines no such
- * routine (on the Q2 it defines them all but tk_strcmp). patch/peq.h includes this in its target branch
- * (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: stand-ins for stock routines V2.1 lacks, each used only where peq_platform.h defines no
+ * such routine (on the Q2 it defines them all but tk_strcmp). patch/peq.h includes this in its
+ * target branch (docs/m1plus-roadmap.md U1c). */
 #ifndef tk_strcmp
 #include "m1plus_peq_strcmp.h"
 #if !M1PLUS
@@ -8,8 +8,9 @@
 #endif
 #endif
 #if M1PLUS && !defined canvas_stroke_rounded_rect
-/* V2.1 has only the per-corner form (V1.32's wrapper calls it so); peq.h's Light Mode ink wraps this */
-#define canvas_stroke_rounded_rect(c, rect, s, color, radius, width)                              \
+/* V2.1 has only the per-corner form (V1.32's wrapper calls it so); peq.h's Light Mode ink wraps
+ * this */
+#define canvas_stroke_rounded_rect(c, rect, s, color, radius, width)                               \
     canvas_stroke_rounded_rect_ex(c, rect, s, color, radius, radius, radius, radius, width, 0xffff)
 #endif
 #ifndef set_hscroll_label_attribute
@@ -29,13 +30,22 @@ static inline void set_hscroll_label_attribute(void *w) { (void)w; }
 static inline int folder_reinit_navbarname(void) { return 0; }
 #endif
 #ifndef batch_init_selectrecord
-static inline int batch_init_selectrecord(int n) { (void)n; return 0; }
+static inline int batch_init_selectrecord(int n) {
+    (void)n;
+    return 0;
+}
 #endif
 #ifndef batch_set_selectitem
-static inline int batch_set_selectitem(int n) { (void)n; return 0; }
+static inline int batch_set_selectitem(int n) {
+    (void)n;
+    return 0;
+}
 #endif
 #ifndef switch_charge_enable
-static inline int switch_charge_enable(int n) { (void)n; return 0; }
+static inline int switch_charge_enable(int n) {
+    (void)n;
+    return 0;
+}
 #endif
 #if !defined(getMusicByAlbumArtist) && defined(getMusicByAlbumAndAlbumSonger)
 /* V2.1 has none: its album query's All songs flag drops the album (where albumsonger like the
@@ -57,13 +67,20 @@ static inline int config_playmode(int mode, int notify) {
     return result;
 }
 #elif !defined(config_playmode)
-static inline int config_playmode(int mode, int notify) { (void)mode; (void)notify; return 0; }
+static inline int config_playmode(int mode, int notify) {
+    (void)mode;
+    (void)notify;
+    return 0;
+}
 #endif
 #ifndef window_manager_dispatch_input_event
 extern int window_manager_dispatch_input_event(void *, void *);
 #endif
 #ifndef slide_menu_scroll_to_next
-static inline int slide_menu_scroll_to_next(void *w) { (void)w; return 0; }
+static inline int slide_menu_scroll_to_next(void *w) {
+    (void)w;
+    return 0;
+}
 #endif
 #if !defined(edit_set_select) && defined(text_edit_set_select)
 /* V2.1 has none: V1.32's, on the edit's text model, which V2.1's edit_set_cursor reads at +0xbc
@@ -74,5 +91,8 @@ static inline int edit_set_select(void *edit, unsigned start, unsigned end) {
 }
 #endif
 #ifndef slide_menu_scroll_to_prev
-static inline int slide_menu_scroll_to_prev(void *w) { (void)w; return 0; }
+static inline int slide_menu_scroll_to_prev(void *w) {
+    (void)w;
+    return 0;
+}
 #endif

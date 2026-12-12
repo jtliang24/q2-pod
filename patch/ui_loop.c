@@ -9,7 +9,7 @@ extern int visualizer_live(void);
 #if !M1PLUS
 static
 #endif
-int now_playing(void) {
+    int now_playing(void) {
     widget_t *top = window_manager_get_top_window(window_manager());
     return top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "playing_page");
 }

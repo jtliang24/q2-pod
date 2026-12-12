@@ -140,10 +140,10 @@ int ringnav_wifi_signal(void) {
 
 #if M1PLUS
 /* The battery level, for the M1 Plus: V2.1's get_battery_capacity never reads the fuel gauge, and
- * power_capacity is a guess. On the cable it counts up 10 at a time and wraps past 100 (the charging
- * animation), off it a bucket of voltage_now (0, 20 ... 100). The kernel's own capacity is the level
- * the status bar, the lock screen, the charge limit and the state record want, read at most every
- * BATTERY_LEVEL_MS. Unreadable, or not a number, it is power_capacity as before. */
+ * power_capacity is a guess. On the cable it counts up 10 at a time and wraps past 100 (the
+ * charging animation), off it a bucket of voltage_now (0, 20 ... 100). The kernel's own capacity is
+ * the level the status bar, the lock screen, the charge limit and the state record want, read at
+ * most every BATTERY_LEVEL_MS. Unreadable, or not a number, it is power_capacity as before. */
 #define BATTERY_CAPACITY "/sys/class/power_supply/battery/capacity"
 static struct {
     unsigned at;

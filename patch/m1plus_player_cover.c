@@ -1,5 +1,5 @@
-/* M1 Plus: Now Playing's folder-image call (PLAYER_COVER). patch/coverflow_art.c includes this after
- * coverflow_player_cover, whose fallbacks these are. */
+/* M1 Plus: Now Playing's folder-image call (PLAYER_COVER). patch/coverflow_art.c includes this
+ * after coverflow_player_cover, whose fallbacks these are. */
 #if M1PLUS
 /* V2.1's parseplaycover_thd makes the call under parse_cover_mutex, which the album grids' worker
  * and Coverflow's hold too (V2.1 has no player cover lock), so the folder images and ffmpeg run

@@ -1,4 +1,5 @@
-/* M1 Plus: V2.1's settings rows for the payload's list_row. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: V2.1's settings rows for the payload's list_row. patch/navigation.c includes this where
+ * it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* Whether w, or a widget under it, draws the image named image (a V2.1 row's icon). */
 static int draws_image(void *w, const char *image, int depth) {
@@ -22,10 +23,9 @@ static void theme_mark(void *row, int selected) {
 /* list_item_style paints an opaque four-pixel bottom border after the selection. Mapped iPod
  * rows keep the full pitch, and their pill must stay visible through its last scanline. */
 void settings_row_border(void *row) {
-    static const char *const widths[] = {
-        "style:normal:border_width", "style:disable:border_width", "style:focused:border_width",
-        "style:over:border_width", "style:pressed:border_width"
-    };
+    static const char *const widths[] = { "style:normal:border_width", "style:disable:border_width",
+                                          "style:focused:border_width", "style:over:border_width",
+                                          "style:pressed:border_width" };
     for (unsigned i = 0; i < sizeof widths / sizeof *widths; ++i)
         widget_set_prop_int(row, widths[i], 0);
 }
@@ -34,8 +34,8 @@ void settings_row_border(void *row) {
  * high, the list's item height), a 40 px icon at 12,10, a 21 px srlabel_leftwhite21_style label at
  * 60,20 (no icon: at 12), and, opening a page, right_arrow at 295. The click is the row's. Returns
  * the label. */
-widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, event_t *), void *ctx,
-                           int w, int into) {
+widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, event_t *),
+                        void *ctx, int w, int into) {
     (void)w;
     void *item = list_item_create(view, 0, 0, 0, 0);
     widget_use_style(item, ROW_STYLE);
@@ -43,9 +43,9 @@ widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, e
     if (icon) image_base_set_image(image_create(item, 12, 10, 40, 40), icon);
     void *label = hscroll_label_create(item, icon ? 60 : 12, 20, into ? 220 : 240, 21);
     widget_use_style(label, ROW_LABEL_STYLE);
-    /* The label rests on its start (only_focus, at offset 0), as Display's V2.1 rows (m1plus_nav_display.c): a
-     * toggle's narrowed label or any long one stays put until its row is selected, and the selected row's marquee
-     * (marq_moved) scrolls it. */
+    /* The label rests on its start (only_focus, at offset 0), as Display's V2.1 rows
+     * (m1plus_nav_display.c): a toggle's narrowed label or any long one stays put until its row is
+     * selected, and the selected row's marquee (marq_moved) scrolls it. */
     hscroll_label_set_only_focus(label, 1);
     hscroll_label_set_xoffset(label, 0);
     if (into) image_base_set_image(image_create(item, 295, 21, 13, 22), ROW_CHEVRON);
@@ -64,20 +64,23 @@ void list_toggle(widget_t *label, const char *title, int on) {
         int h = I(item, W_H) ? I(item, W_H) : LIB_PITCH;
         image = image_create(item, 251, (h - 28) / 2, 57, 28);
         widget_set_name(image, "_setting_switch");
-        widget_move_resize(label, I(label, W_X), I(label, W_Y), 251 - 8 - I(label, W_X), I(label, W_H));
+        widget_move_resize(label, I(label, W_X), I(label, W_Y), 251 - 8 - I(label, W_X),
+                           I(label, W_H));
     }
     widget_set_text_utf8(label, title);
     image_base_set_image(image, on ? ICON_SWITCH_ON : ICON_SWITCH_OFF);
 }
 
-/* A V2.1 switch row (playset's builder, 0x4a0578: a 57 px switch at x 251, its label at x 60 190 wide, Folder Album
- * Cover's 220, under the switch) with its label narrowed clear of the switch as list_toggle's, resting on its start
- * (only_focus, at offset 0) until its row is selected and the marquee scrolls it. Other rows are left as they are. */
+/* A V2.1 switch row (playset's builder, 0x4a0578: a 57 px switch at x 251, its label at x 60 190
+ * wide, Folder Album Cover's 220, under the switch) with its label narrowed clear of the switch as
+ * list_toggle's, resting on its start (only_focus, at offset 0) until its row is selected and the
+ * marquee scrolls it. Other rows are left as they are. */
 static void stock_toggle_label(void *row) {
     void *label = row_scroller(row, 0);
     for (unsigned i = 0, n = label ? widget_count_children(row) : 0; i < n; ++i) {
         void *c = widget_get_child(row, i);
-        if (I(c, W_W) != 57 || I(c, W_X) < SET_RIGHT_SIDE || tk_strcmp(widget_get_type(c), "image")) continue;
+        if (I(c, W_W) != 57 || I(c, W_X) < SET_RIGHT_SIDE || tk_strcmp(widget_get_type(c), "image"))
+            continue;
         widget_resize(label, I(c, W_X) - 8 - I(label, W_X), I(label, W_H));
         hscroll_label_set_only_focus(label, 1);
         hscroll_label_set_xoffset(label, 0);

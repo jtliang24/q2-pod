@@ -314,6 +314,7 @@ int coverflow_player_cover(const char *track, const char *dst, int w, int h) {
            beside_art(track, dst, w, h, 0, &left, ff_thumb) ||
            (!marked_empty(track) && ff_thumb(track, dst, w, h, &left));
 }
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_player_cover.c"
 
 /* parse_albumcovertask_thd's embedded-art calls (Albums grids; Folder view's folder and track

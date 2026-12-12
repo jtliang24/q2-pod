@@ -1,14 +1,18 @@
-/* M1 Plus: Playback settings' rows again after V2.1's rebuild. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: Playback settings' rows again after V2.1's rebuild. patch/navigation.c includes this
+ * where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* Playback settings as upstream 1.6.4's (navigation.c ringnav_audioset): V2.1's rows less Folder skip and Folder Album
- * Cover, then Crossfade, Resume Songs, Mono Audio, Swap L/R, MQA and Library & Folders. That row opens stock's page
- * again (library_open) with only those two of V2.1's rows, after Artists, Artist Album Order, Year Order and Folder
- * Root: upstream's library_order less Album View. V2.1's rows go by their icons (pset_jumpfolder, playset_foldercover);
- * its click reads a row's name, its index in playsetMenu, so the rows left keep theirs. reorder takes the Q2's row
+/* Playback settings as upstream 1.6.4's (navigation.c ringnav_audioset): V2.1's rows less Folder
+ * skip and Folder Album Cover, then Crossfade, Resume Songs, Mono Audio, Swap L/R, MQA and Library
+ * & Folders. That row opens stock's page again (library_open) with only those two of V2.1's rows,
+ * after Artists, Artist Album Order, Year Order and Folder Root: upstream's library_order less
+ * Album View. V2.1's rows go by their icons (pset_jumpfolder, playset_foldercover); its click reads
+ * a row's name, its index in playsetMenu, so the rows left keep theirs. reorder takes the Q2's row
  * ids, so V2.1's list keeps its order. */
-void mqa_row(void *label);                /* m1plus_mqa.c: upstream dropped MQA at 1.8.1 */
+void mqa_row(void *label); /* m1plus_mqa.c: upstream dropped MQA at 1.8.1 */
 int mqa_click(void *ctx, event_t *event);
-#define ICON_FOLDERCOVER "playset_foldercover" /* V2.1's Folder Album Cover row (foldercover_flag, PLAYSET FOLDERCOVER) */
+#define ICON_FOLDERCOVER                                                                           \
+    "playset_foldercover" /* V2.1's Folder Album Cover row (foldercover_flag, PLAYSET FOLDERCOVER) \
+                           */
 static int library_row(void *row) {
     return draws_image(row, ICON_FOLDERJUMP, 0) || draws_image(row, ICON_FOLDERCOVER, 0);
 }
@@ -17,14 +21,18 @@ static void audioset_rows(void *win, int sub) {
     void *view = win ? widget_lookup(win, VIEW_PLAYSET, 1) : (void *)0;
     if (!view) return;
     for (int i = (int)widget_count_children(view); i-- > 0;)
-        if (library_row(widget_get_child(view, (unsigned)i)) != sub) widget_destroy(widget_get_child(view, (unsigned)i));
-    /* V2.1's switch rows' labels clear of their switch, as ours (Folder Album Cover's ran under it) */
-    for (unsigned i = 0, n = widget_count_children(view); i < n; ++i) stock_toggle_label(widget_get_child(view, i));
+        if (library_row(widget_get_child(view, (unsigned)i)) != sub)
+            widget_destroy(widget_get_child(view, (unsigned)i));
+    /* V2.1's switch rows' labels clear of their switch, as ours (Folder Album Cover's ran under it)
+     */
+    for (unsigned i = 0, n = widget_count_children(view); i < n; ++i)
+        stock_toggle_label(widget_get_child(view, i));
     if (sub) {
-        /* By upstream's ids (library_order): 0 Folder skip, 1-4 ours as built, 5 Folder Album Cover, 6 Album View
-         * (not on the M1: docs/m1plus-unported.md) */
+        /* By upstream's ids (library_order): 0 Folder skip, 1-4 ours as built, 5 Folder Album
+         * Cover, 6 Album View (not on the M1: docs/m1plus-unported.md) */
         void *rows[7] = { 0 };
-        _Static_assert(sizeof library_order == sizeof rows / sizeof *rows, "a row per library_order id");
+        _Static_assert(sizeof library_order == sizeof rows / sizeof *rows,
+                       "a row per library_order id");
         unsigned stock = widget_count_children(view), at = 0;
         void *label = widget_lookup(win, "label_title", 1);
         if (label) widget_set_text_utf8(label, tr("Library & Folders"));
@@ -36,8 +44,10 @@ static void audioset_rows(void *win, int sub) {
         root_text(name);
         for (unsigned i = 0, n = widget_count_children(view); i < n; ++i) {
             void *row = widget_get_child(view, i);
-            if (i >= stock && i - stock < 4) rows[1 + i - stock] = row;
-            else if (i < stock) rows[draws_image(row, ICON_FOLDERJUMP, 0) ? 0 : 5] = row;
+            if (i >= stock && i - stock < 4)
+                rows[1 + i - stock] = row;
+            else if (i < stock)
+                rows[draws_image(row, ICON_FOLDERJUMP, 0) ? 0 : 5] = row;
         }
         for (unsigned k = 0; k < sizeof library_order; ++k)
             if (rows[library_order[k]]) widget_restack(rows[library_order[k]], at++);
@@ -49,15 +59,16 @@ static void audioset_rows(void *win, int sub) {
     mono_row(list_row(view, ICON_BALANCE, mono_click, 0));
     swap_row(list_row(view, ICON_BALANCE, swap_click, 0));
     mqa_row(list_row(view, ICON_DSDOUTPUT, mqa_click, 0)); /* m1plus_mqa.c */
-    widget_set_text_utf8(list_row_into(view, ICON_FOLDERJUMP, library_open, 0), tr("Library & Folders"));
+    widget_set_text_utf8(list_row_into(view, ICON_FOLDERJUMP, library_open, 0),
+                         tr("Library & Folders"));
     reorder(view, playset_order, sizeof playset_order);
 }
 /* V2.1 rebuilds the list whole, stock's rows only, each time the page comes back to the front (from
  * EQ, Default Vol or Crossfade's page): its init binds EVT_WINDOW_FOREGROUND to the list's builder
  * (0x4a0c50), which destroys every row first. This adds ours again after it. AWTK runs a widget's
  * handlers newest first (emitter_on_with_tag puts each at the head, 0x6f4668), so it is bound
- * before stock's init binds its own. Its ctx is the window, its low bit set on Library & Folders: playset_sub
- * holds only while library_open opens the page. */
+ * before stock's init binds its own. Its ctx is the window, its low bit set on Library & Folders:
+ * playset_sub holds only while library_open opens the page. */
 static int audioset_again(void *ctx, event_t *event) {
     (void)event;
     audioset_rows((void *)((unsigned long)ctx & ~1ul), (int)((unsigned long)ctx & 1));
@@ -65,15 +76,19 @@ static int audioset_again(void *ctx, event_t *event) {
 }
 int ringnav_audioset(void *win, void *ctx) {
     int sub = playset_sub != 0;
-    if (win) widget_on(win, EVT_WINDOW_FOREGROUND, audioset_again, (void *)((unsigned long)win | (unsigned long)sub));
+    if (win)
+        widget_on(win, EVT_WINDOW_FOREGROUND, audioset_again,
+                  (void *)((unsigned long)win | (unsigned long)sub));
     int result = stock_audioset_trampoline(win, ctx);
     audioset_rows(win, sub);
     return result;
 }
-/* V2.1's config_init reads stock's Gapless (PLAYSET GAPLESS) through this (m1plus.py XFADE_BOOT_CALL), then sets
- * it: Crossfade saved on saves Gapless on first (crossfade.c xfade_boot), as the Q2's ringnav_bootmode does. Night
- * Shift's setting is read here too, as the Q2's ringnav_bootmode reads it, so no paint reads one (nightshift.c). */
-int m1_gapless_read(const char *path, const char *section, const char *key, char *out, const char *def) {
+/* V2.1's config_init reads stock's Gapless (PLAYSET GAPLESS) through this (m1plus.py
+ * XFADE_BOOT_CALL), then sets it: Crossfade saved on saves Gapless on first (crossfade.c
+ * xfade_boot), as the Q2's ringnav_bootmode does. Night Shift's setting is read here too, as the
+ * Q2's ringnav_bootmode reads it, so no paint reads one (nightshift.c). */
+int m1_gapless_read(const char *path, const char *section, const char *key, char *out,
+                    const char *def) {
     night_on();
     xfade_boot();
     return toolsReadConfig(path, section, key, out, def);

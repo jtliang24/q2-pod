@@ -18,6 +18,7 @@ static struct {
  **************************************************************************************************/
 
 /* A s_listitem_black list_item in view with a 335x70 s_btn_listitem button; returns the button. */
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_rows.c"
 #if !M1PLUS
 static widget_t *list_button(widget_t *view) {
@@ -299,62 +300,63 @@ static int lock_rows[5] __attribute__((section(".scratch")));
 static const struct {
     int *value;
     const char *key;
-} pods[] = { { &st.charge_limit, "CHARGELIMIT" },
-             { &st.wake_double, "WAKEDOUBLE" },
-             { &st.artist_cf, "ARTISTCF" },
-             { &st.year_old, "YEAROLD" },
-             { 0, 0 },
-             { &st.resume, "RESUME" },
-             { &st.lock_clock, "LOCKCLOCK" },
-             { &st.artist_az, "ARTISTAZ" },
-             { &wheel_guard, "VOLGUARD" },
-             { &st.hold_home, "HOLDRETURN" },
-             { &st.standby_limit, "STANDBYLIMIT" },
-             { &bt_vol_link, "BTVOLLINK" },
-             { 0, 0 },
-             { 0, 0 },
-             { &st.eq_output, "EQOUTPUT" },
-             { 0, 0 },
-             { 0, 0 },
-             { &st.smart_wifi, "SMARTWIFI" },
-             { 0, 0 },
-             { 0, 0 },
-             { &st.big_library, "BIGLIBRARY" },
-             { &st.playlist_cf, "PLAYLISTCF" },
-             { &st.scan_durations, "SCANDURATIONS" },
-             { &st.cf_position, "CFPOSITION" },
-             { &st.hide_stream, "HIDESTREAM" },
-             { &st.hide_folder, "HIDEFOLDER" },
-             { &st.remind_daily, "REMINDDAILY" },
-             { 0, 0 },
-             { &hide_lib[0], "HIDEAPPS" },
-             { &hide_lib[1], "HIDEGAMES" },
-             { &hide_lib[2], "HIDESTORE" },
-             { &hide_lib[3], "HIDEHIRES" },
-             { &bt_receive, "BTRECEIVE" },
-             { &cf_art_log, "CFARTLOG" },
-             { &cf_dups[0], "CFDUPALBUMS" },
-             { &cf_dups[1], "CFDUPSONGS" },
-             { &lock_rows[0], "LOCKLAYOUT" },
-             { &lock_rows[1], "LOCKGROUND" },
-             { &lock_rows[2], "LOCKSLIDER" },
-             { &lock_rows[3], "LOCKRETURN" },
-             { &lock_rows[4], "LOCKWHEEL" },
-             { &sr_setting, "SAMPLERATE" },
+} pods[] = {
+    { &st.charge_limit, "CHARGELIMIT" },
+    { &st.wake_double, "WAKEDOUBLE" },
+    { &st.artist_cf, "ARTISTCF" },
+    { &st.year_old, "YEAROLD" },
+    { 0, 0 },
+    { &st.resume, "RESUME" },
+    { &st.lock_clock, "LOCKCLOCK" },
+    { &st.artist_az, "ARTISTAZ" },
+    { &wheel_guard, "VOLGUARD" },
+    { &st.hold_home, "HOLDRETURN" },
+    { &st.standby_limit, "STANDBYLIMIT" },
+    { &bt_vol_link, "BTVOLLINK" },
+    { 0, 0 },
+    { 0, 0 },
+    { &st.eq_output, "EQOUTPUT" },
+    { 0, 0 },
+    { 0, 0 },
+    { &st.smart_wifi, "SMARTWIFI" },
+    { 0, 0 },
+    { 0, 0 },
+    { &st.big_library, "BIGLIBRARY" },
+    { &st.playlist_cf, "PLAYLISTCF" },
+    { &st.scan_durations, "SCANDURATIONS" },
+    { &st.cf_position, "CFPOSITION" },
+    { &st.hide_stream, "HIDESTREAM" },
+    { &st.hide_folder, "HIDEFOLDER" },
+    { &st.remind_daily, "REMINDDAILY" },
+    { 0, 0 },
+    { &hide_lib[0], "HIDEAPPS" },
+    { &hide_lib[1], "HIDEGAMES" },
+    { &hide_lib[2], "HIDESTORE" },
+    { &hide_lib[3], "HIDEHIRES" },
+    { &bt_receive, "BTRECEIVE" },
+    { &cf_art_log, "CFARTLOG" },
+    { &cf_dups[0], "CFDUPALBUMS" },
+    { &cf_dups[1], "CFDUPSONGS" },
+    { &lock_rows[0], "LOCKLAYOUT" },
+    { &lock_rows[1], "LOCKGROUND" },
+    { &lock_rows[2], "LOCKSLIDER" },
+    { &lock_rows[3], "LOCKRETURN" },
+    { &lock_rows[4], "LOCKWHEEL" },
+    { &sr_setting, "SAMPLERATE" },
 #if M1PLUS
-             { 0, 0 }, /* Crossfeed */
-             { 0, 0 }, /* Split Artists */
-             { 0, 0 }, /* Split Genres */
-             { 0, 0 }, /* Album Skip */
-             { 0, 0 }, /* Disc Headings */
-             { &st.knob_mode, "KNOB" },
-             { &st.knob_reverse, "KNOBDIR" },
+    { 0, 0 }, /* Crossfeed */
+    { 0, 0 }, /* Split Artists */
+    { 0, 0 }, /* Split Genres */
+    { 0, 0 }, /* Album Skip */
+    { 0, 0 }, /* Disc Headings */
+    { &st.knob_mode, "KNOB" },
+    { &st.knob_reverse, "KNOBDIR" },
 #else
-             { &st.crossfeed, "CROSSFEED" },
-             { &split_on[0], "SPLITARTISTS" },
-             { &split_on[1], "SPLITGENRES" },
-             { &st.album_skip, "ALBUMSKIP" },
-             { &disc_heads, "DISCHEADINGS" },
+    { &st.crossfeed, "CROSSFEED" },
+    { &split_on[0], "SPLITARTISTS" },
+    { &split_on[1], "SPLITGENRES" },
+    { &st.album_skip, "ALBUMSKIP" },
+    { &disc_heads, "DISCHEADINGS" },
 #endif
 };
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
@@ -568,6 +570,7 @@ void pod_rows(widget_t *win, const char *view_name, int first, int n, const char
 /* systemset_powermanager_page_init and playset_playset_page_init: stock builds its rows, then
  * these follow in the same widgets and styles (list_row), with the value in the label. */
 static void boot_row(widget_t *view);
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_power.c"
 #if !M1PLUS /* the M1's is m1plus_nav_power.c's */
 int ringnav_powermanager(widget_t *win, void *ctx) {
@@ -621,7 +624,8 @@ int ringnav_btrows(widget_t *win, void *ctx) {
 static void reorder(widget_t *view, const unsigned char *order, unsigned n) {
     widget_t *rows[32];
     /* The orders are V1.32's row ids: V2.1's lists keep their own order. */
-    if (M1PLUS || !view || n > sizeof rows / sizeof *rows || widget_count_children(view) != n) return;
+    if (M1PLUS || !view || n > sizeof rows / sizeof *rows || widget_count_children(view) != n)
+        return;
     for (unsigned i = 0; i < n; i++) rows[i] = widget_get_child(view, i);
     for (unsigned i = 0; i < n; i++) widget_restack(rows[order[i]], i);
 }
@@ -795,6 +799,7 @@ int ringnav_audioset(widget_t *win, void *ctx) {
 }
 
 #endif
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_audioset.c"
 
 void setting_text(int i) {
@@ -1011,16 +1016,17 @@ static int theme_pick(void *ctx, event_t *event) {
 }
 
 static void setting_row(widget_t *view, int i) {
-    static const char *const icons[] = {
-        ICON_DISPLAY,   ICON_COVERMODE, ICON_POWER,   ICON_DISPLAY, ICON_COVERMODE, ICON_DISPLAY,
-        ICON_DISPLAY,   ICON_DISPLAY,   ICON_COVERMODE, ICON_KEYTONE, ICON_COVERMODE, ICON_DISPLAY
-    };
+    static const char *const icons[] = { ICON_DISPLAY, ICON_COVERMODE, ICON_POWER,
+                                         ICON_DISPLAY, ICON_COVERMODE, ICON_DISPLAY,
+                                         ICON_DISPLAY, ICON_DISPLAY,   ICON_COVERMODE,
+                                         ICON_KEYTONE, ICON_COVERMODE, ICON_DISPLAY };
     const char *icon = i < SETTING_OWN ? icons[i] : "system_display";
     st.setting_label[i] = list_row(view, icon, i == SETTING_THEME ? display_open : setting_click,
                                    (void *)(long)(i == SETTING_THEME ? DISPLAY_THEMES : i));
     setting_text(i);
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_display.c"
 #if !M1PLUS /* the M1's is m1plus_nav_display.c's */
 /* systemset_display_page_init: stock builds its four rows (0x4c6b94: a s_listitem_black list_item
@@ -1181,6 +1187,7 @@ static void boot_row(widget_t *view) {
     widget_on(button, EVT_CLICK, boot_click, label);
     boot_text(label);
 }
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_sysset.c"
 #if !M1PLUS /* the M1's is m1plus_nav_sysset.c's */
 int ringnav_systemset(widget_t *win, void *ctx) {
@@ -1378,6 +1385,7 @@ static void about_label(widget_t *button, int x, int w, const char *style, const
 }
 #endif
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_about.c"
 #if !M1PLUS
 /* Wi-Fi MAC (row 4): its 17 characters overrun the value label, which scrolls only with AWTK's

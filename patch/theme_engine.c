@@ -276,7 +276,8 @@ int np_layout(void) { return setting(SETTING_NPCENTRED) ? NP_CENTRED : theme()->
  * (shortcut_target). SHORTCUT_APP is the card app shortcut_app names. */
 int shortcut(void) {
     accent();
-#if M1PLUS /* A legacy stored Games value still opens Favourites. New game shortcuts name the app. */
+#if M1PLUS /* A legacy stored Games value still opens Favourites. New game shortcuts name the app. \
+            */
     if (st.shortcut == 6) return 3;
 #endif
     return st.shortcut < SETTING_N_SHORTCUT && st.shortcut != 10 ? st.shortcut : 3;
@@ -321,7 +322,9 @@ int ipod_light(void) {
 /* The Theme picker's rows, by stored THEME: Minimal, Modern, Classic, Classic Modern. Status Bar's
  * values are its first three. */
 #if M1PLUS
-const unsigned char theme_rows[] = { 0, 1 }; /* Minimal, Modern: Classic and Classic Modern are unported */
+const unsigned char theme_rows[] = {
+    0, 1
+}; /* Minimal, Modern: Classic and Classic Modern are unported */
 #else
 const unsigned char theme_rows[] = { 0, 2, 1, 3 };
 #endif
@@ -389,8 +392,7 @@ int home_shortcut_open(void *ctx, event_t *event) {
     if (s == 6) return games_open(ctx, event);
     if (s == 8 || s == 9) return media_click((void *)(long)(s == 8 ? PODCASTS : AUDIOBOOKS), event);
     if (s == 7)
-        return navigator_to_with_context(LOCAL_UI "playlist_page",
-                                         (void *)0); /* as stock's Home */
+        return navigator_to_with_context(LOCAL_UI "playlist_page", (void *)0); /* as stock's Home */
     if (s == 2) {
         struct {
             int cls;
@@ -398,8 +400,7 @@ int home_shortcut_open(void *ctx, event_t *event) {
         } album = { 0xf003, 0 };
         return navigator_to_with_context(LOCAL_UI "album_page", &album);
     }
-    return navigator_to_with_context(s == 1 ? LOCAL_UI "localclass_page"
-                                            : LOCAL_UI "allmusic_page",
+    return navigator_to_with_context(s == 1 ? LOCAL_UI "localclass_page" : LOCAL_UI "allmusic_page",
                                      (void *)(long)(s == 1 ? 0xf004 : 0xf00a));
 }
 /* Light Mode keeps a coloured accent's tones; a neutral one (Graphite, Ivory) takes its silver red

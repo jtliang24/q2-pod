@@ -1,7 +1,7 @@
-/* M1 Plus: smart_wifi.c's stand-in, compiled in its place (tools/m1plus.py compile_payload). Smart Wi-Fi (1.7.3) is
- * unported (docs/m1plus-unported.md): Power has no Smart Wi-Fi row on the M1, so the radio stays as the user left it,
- * which is what smart_wifi.c does with the row off. Its hooks (systemset_wifi_page_init, stream_row, netservice_row,
- * playermore_online) aren't taken. */
+/* M1 Plus: smart_wifi.c's stand-in, compiled in its place (tools/m1plus.py compile_payload). Smart
+ * Wi-Fi (1.7.3) is unported (docs/m1plus-unported.md): Power has no Smart Wi-Fi row on the M1, so
+ * the radio stays as the user left it, which is what smart_wifi.c does with the row off. Its hooks
+ * (systemset_wifi_page_init, stream_row, netservice_row, playermore_online) aren't taken. */
 #include "navigation.h"
 
 void smart_wake(void) {}

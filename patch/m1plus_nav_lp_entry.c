@@ -1,5 +1,6 @@
-/* M1 Plus: a touch long-press's row in the hold menu. patch/navigation.c includes this before m1plus_nav_touch.c (docs/m1plus-roadmap.md U1c): it reads view_top and bounds,
- * and queue_menu.c's qm_hold calls it (m1plus_nav.h). */
+/* M1 Plus: a touch long-press's row in the hold menu. patch/navigation.c includes this before
+ * m1plus_nav_touch.c (docs/m1plus-roadmap.md U1c): it reads view_top and bounds, and queue_menu.c's
+ * qm_hold calls it (m1plus_nav.h). */
 #if M1PLUS
 /* A touch long-press's row: the entry under the pressed point, as an index into m. The point must
  * be on the list itself, since a recycled table keeps rows past its viewport. V2.1's

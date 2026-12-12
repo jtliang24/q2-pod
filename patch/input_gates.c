@@ -279,12 +279,14 @@ void vol_step(unsigned key) {
     device_set_volume(value, 1);
     write_int_config(value, "PLAYSET", "VOLUME");
 }
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_touch.c"
 
 int ringnav_input(widget_t *wm, event_t *e) {
-    if (!M1PLUS && e && tick_gate(e)) return 0; /* the touch wheel's: the M1's knob ticks have no ring frame */
-    /* the rim's chords are the touch wheel's: the M1's knob press and its side keys are apart, and it has no Return
-     * (ipod-ui 4.8) */
+    if (!M1PLUS && e && tick_gate(e))
+        return 0; /* the touch wheel's: the M1's knob ticks have no ring frame */
+    /* the rim's chords are the touch wheel's: the M1's knob press and its side keys are apart, and
+     * it has no Return (ipod-ui 4.8) */
     if (e && ((!M1PLUS && chord_gate(e)) || wake_gate(e))) return 0;
     st.last_input = time_now_ms();
     unsigned type = e ? (unsigned)I(e, EVENT_TYPE) : 0;

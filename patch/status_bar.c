@@ -120,7 +120,8 @@ void bar_place(widget_t *w, int y, int h) {
  * picks the icon. Reads stock's widgets, no I/O. */
 static unsigned battery_now(int classic_light) {
     const char *icon = widget_get_prop_str(st.bar_icon, "image", "");
-#if M1PLUS /* V2.1's bar has a progress bar, not a "88%" label: the level it shows is the kernel's, as power_capacity follows the charging animation */
+#if M1PLUS /* V2.1's bar has a progress bar, not a "88%" label: the level it shows is the          \
+              kernel's, as power_capacity follows the charging animation */
     const char *bicon = st.bar_icon ? widget_get_prop_str(st.bar_icon, "image", "") : "";
     int level = ringnav_battery_level(),
         charging = bicon && !tk_strcmp(bicon, "bar_charge") && !usb_charge_held();
@@ -146,15 +147,17 @@ unsigned bar_battery_key(void) {
                : 0;
 }
 #if M1PLUS
-/* The back chevron shows whenever the top window is not Home (ipod-ui 4.2), or Home shows its Settings list (4.5),
- * which it closes, and not on Now Playing, whose top row has its large back (4.6). The volume, drawn by a transparent
- * dialog over the page, leaves the page's bar as it was. Only a paint changes it: the top window's
- * (or the bar's) background reaches bar_sync, which then repaints the bar after the frame; the 1 s tick leaves it, as
- * nothing paints after a change made there. Returns whether it changed. */
+/* The back chevron shows whenever the top window is not Home (ipod-ui 4.2), or Home shows its
+ * Settings list (4.5), which it closes, and not on Now Playing, whose top row has its large back
+ * (4.6). The volume, drawn by a transparent dialog over the page, leaves the page's bar as it was.
+ * Only a paint changes it: the top window's (or the bar's) background reaches bar_sync, which then
+ * repaints the bar after the frame; the 1 s tick leaves it, as nothing paints after a change made
+ * there. Returns whether it changed. */
 static int chevron_sync(void) {
     if (!st.bar_back) return 0;
     void *wm = window_manager(), *top = window_manager_get_top_window(wm);
-    if (top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "volume_dialog") && widget_count_children(wm) > 1)
+    if (top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "volume_dialog") &&
+        widget_count_children(wm) > 1)
         top = widget_get_child(wm, widget_count_children(wm) - 2);
     int show = top != st.np_win && !spot_page(top) && (!home_menu(top) || coverflow_home_sets(top)),
         changed = show != !!widget_get_visible(st.bar_back);
@@ -263,8 +266,10 @@ void bar_sync(widget_t *bar) {
  * repaints the bar here, outside a paint, while lit (a wake paints it all). */
 int ringnav_showface(widget_t *bar) {
     int result = stock_showface_trampoline(bar);
-    if (M1PLUS) bar = *(void *const *)system_bar; /* M1 Plus: V2.1's tick passes 0 and reads the system_bar global itself */
-    bar_state_sync(bar); /* no I/O, and a relayout waits for a paint */
+    if (M1PLUS)
+        bar = *(void *const *)system_bar; /* M1 Plus: V2.1's tick passes 0 and reads the system_bar
+                                             global itself */
+    bar_state_sync(bar);                  /* no I/O, and a relayout waits for a paint */
     if (st.bar_pct && st.bar_icon && g_backlight_status) {
         unsigned key = battery_now(bar_theme()->painter[PAINT_BATTERY] == BATT_CLASSIC_LIGHT);
         if (key != st.batt_key) {

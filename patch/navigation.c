@@ -30,6 +30,7 @@
  */
 #include "navigation.h"
 #include "playlist_art.h"
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_shims.c" /* the M1 Plus's V2.1 stand-ins and globals, once (m1plus_nav.h) */
 extern int stock_sorted_query_trampoline(const char *, const char *, void *, int);
 extern int stock_dbquery_trampoline(const char *, const char *, void *, int),
@@ -106,7 +107,9 @@ static int library_query(int content, const char *db, const char *sql, void *row
          * through coverflow_albums.c's maker (coverflow_artist_songs); another thread's query,
          * stock's */
         const char *guests =
-            !M1PLUS && !bare && cf_guests_where && pthread_self() == cf_guests_thread ? cf_guests_where : "";
+            !M1PLUS && !bare && cf_guests_where && pthread_self() == cf_guests_thread
+                ? cf_guests_where
+                : "";
         int n = bare ? tk_snprintf(filtered, sizeof filtered, "%s collate nocase and (%s)%s", sql,
                                    MUSIC_WHERE, limit)
                      : tk_snprintf(filtered, sizeof filtered,
@@ -1296,13 +1299,15 @@ static int pull_event(void *page, event_t *event) {
 }
 
 #if M1PLUS
-/* The pages pull to search opens V2.1's search on: its library lists (the title bar's Search button, which the iPod
- * rewrite hides, opens it there: stock_search) and the Q2 Pod page. Not the Add to Playlist picker, which shares
- * playlist_page's name: its add mode tells them apart (m1plus_nav_playlist_hold.inc). */
+/* The pages pull to search opens V2.1's search on: its library lists (the title bar's Search
+ * button, which the iPod rewrite hides, opens it there: stock_search) and the Q2 Pod page. Not the
+ * Add to Playlist picker, which shares playlist_page's name: its add mode tells them apart
+ * (m1plus_nav_playlist_hold.inc). */
 static int m1_search_page(const char *name) {
     if (!tk_strcmp(name, "playlist_page") && I(PLAYLIST_ADD_MODE, 0)) return 0;
-    static const char *const pages[] = { "allmusic_page", "album_page",  "albuminfo_page", "localclass_page",
-                                         "playlist_page", "folder_page", "library_page" };
+    static const char *const pages[] = { "allmusic_page",   "album_page",    "albuminfo_page",
+                                         "localclass_page", "playlist_page", "folder_page",
+                                         "library_page" };
     for (unsigned i = 0; i < sizeof pages / sizeof *pages; ++i)
         if (!tk_strcmp(name, pages[i])) return 1;
     return 0;
@@ -1317,7 +1322,8 @@ static void pull_begin(event_t *event) {
      * Library on Home's window, in Split, whose own lists take no pull. */
     const char *name = widget_get_prop_str(page, "name", "");
     int home = !tk_strcmp(name, "home_page");
-#if M1PLUS /* V2.1's library lists and the Q2 Pod page, whose search is V2.1's search_page (ipod-ui 4.4) */
+#if M1PLUS /* V2.1's library lists and the Q2 Pod page, whose search is V2.1's search_page         \
+              (ipod-ui 4.4) */
     if (!home && tk_strcmp(name, "radio_page") && !m1_search_page(name)) return;
 #else
     if (!home && tk_strcmp(name, "radio_page") && tk_strcmp(name, "localmusic_page")) return;
@@ -1695,14 +1701,13 @@ static void paint_chevrons(widget_t *w, canvas_t *canvas) {
             (!sel_only || (lit && i == st.sel_row)) &&
             (drill(g_menu.at[i]) ||
              (T->chevron_sel && (page_into(g_menu.at[i]) || folder_into(&g_menu, i)))))
-            canvas_draw_icon(
-                canvas, lit && i == st.sel_row ? white : bitmap,
-                box ? r.x + box + (int)(lit && i == st.sel_row ? white : bitmap)[0] / 2
-                    : r.x + r.w - CHEVRON_W + (int)bitmap[0] / 2 +
-                          (home ? (M1PLUS || ipod_home() == 1 ? HOME_FULL_CHEVRON_SHIFT
-                                                              : HOME_CHEVRON_SHIFT)
-                                : 0),
-                home ? st.sel_y : r.y + r.h / 2); /* bitmap_t width @0 */
+            canvas_draw_icon(canvas, lit && i == st.sel_row ? white : bitmap,
+                             box ? r.x + box + (int)(lit && i == st.sel_row ? white : bitmap)[0] / 2
+                                 : r.x + r.w - CHEVRON_W + (int)bitmap[0] / 2 +
+                                       (home ? (M1PLUS || ipod_home() == 1 ? HOME_FULL_CHEVRON_SHIFT
+                                                                           : HOME_CHEVRON_SHIFT)
+                                             : 0),
+                             home ? st.sel_y : r.y + r.h / 2); /* bitmap_t width @0 */
     }
     canvas_set_clip_rect(canvas, &old);
 }
@@ -1745,8 +1750,10 @@ static void draw_letter(canvas_t *canvas, const unsigned *c, unsigned n, rect_t 
 static int own_order(const char *page) {
     if (!tk_strcmp(page, "allmusic_page")) {
         int cls = I(g_class_type, 0), sort = I(g_sort_flag, 0);
-        /* M1 Plus: V2.1 has no playlist Sort (g_playlistsort_flag a zero stub): its one order is Time added */
-        return (cls >= 0xf007 && cls <= 0xf009) || (cls == 0xff13 && (M1PLUS || I(g_playlistsort_flag, 0))) ||
+        /* M1 Plus: V2.1 has no playlist Sort (g_playlistsort_flag a zero stub): its one order is
+         * Time added */
+        return (cls >= 0xf007 && cls <= 0xf009) ||
+               (cls == 0xff13 && (M1PLUS || I(g_playlistsort_flag, 0))) ||
                (cls == 0xf001 && (sort == 3 || sort == 4));
     }
 #if !M1PLUS
@@ -1952,9 +1959,9 @@ static void paint_caps(widget_t *w, canvas_t *canvas) {
         return;
     }
 #if M1PLUS /* Spotify's page paints its album as this page does */
-    void *a = st.np_album && w == P(st.np_album, W_PARENT) ? st.np_album
+    void *a = st.np_album && w == P(st.np_album, W_PARENT)     ? st.np_album
               : spot_album() && w == P(spot_album(), W_PARENT) ? spot_album()
-                                                                : (void *)0;
+                                                               : (void *)0;
     if (a) {
         if (!T->caps_np) return; /* Modern's album keeps its label */
 #else
@@ -2014,7 +2021,7 @@ static void marq_stop(void) {
 #if !M1PLUS
 static
 #endif
-widget_t *row_scroller(widget_t *w, int depth) {
+    widget_t *row_scroller(widget_t *w, int depth) {
     unsigned n = widget_count_children(w);
     for (unsigned i = 0; i < n; ++i) {
         widget_t *c = widget_get_child(w, i);
@@ -3029,10 +3036,11 @@ void bar_rect(canvas_t *canvas, unsigned color, int x, int y, int w, int h) {
 }
 
 #if M1PLUS
-/* The Large lock clock's percentage (lockscreen.c, ipod-ui 4.2), for a Battery setting that shows one: V2.1's lock
- * window has no "88%" label, only its icon (screens_battery, _charge or _lowbattery) with the level bar inside, both
- * set again as the level changes. The icon hides; the bar, its fill clear and as wide as the status bar's Percent,
- * ends where the icon did and carries the percentage as Percent paints it, green while charging, red when low. */
+/* The Large lock clock's percentage (lockscreen.c, ipod-ui 4.2), for a Battery setting that shows
+ * one: V2.1's lock window has no "88%" label, only its icon (screens_battery, _charge or
+ * _lowbattery) with the level bar inside, both set again as the level changes. The icon hides; the
+ * bar, its fill clear and as wide as the status bar's Percent, ends where the icon did and carries
+ * the percentage as Percent paints it, green while charging, red when low. */
 static int lock_level_gone(void *ctx, event_t *event) {
     (void)ctx;
     (void)event;
@@ -3045,23 +3053,26 @@ void ipod_lock_level(void *icon, void *level) {
     widget_on(level, EVT_DESTROY, lock_level_gone, (void *)0);
     widget_set_visible(icon, 0, 0);
     widget_set_prop_int(level, "style:normal:fg_color", 0);
-    widget_move_resize(level, I(icon, W_X) + I(icon, W_W) - BATT_PCT_W, I(icon, W_Y), BATT_PCT_W, I(icon, W_H));
+    widget_move_resize(level, I(icon, W_X) + I(icon, W_W) - BATT_PCT_W, I(icon, W_Y), BATT_PCT_W,
+                       I(icon, W_H));
 }
 static void paint_lock_level(void *w, void *canvas) {
     const char *icon = widget_get_prop_str(st.lock_icon, "image", "");
     int level = ringnav_battery_level(), mode = st.batt_mode;
     unsigned key = st.batt_key;
     st.batt_mode = 1; /* paint_battery reads the bar's; the lock's for this paint */
-    st.batt_key = (unsigned)(level > 100 ? 100 : level) << 3 | /* paint_battery's key: bit 2, Classic's full, is 0 */
+    st.batt_key = (unsigned)(level > 100 ? 100 : level)
+                      << 3 | /* paint_battery's key: bit 2, Classic's full, is 0 */
                   (unsigned)(icon && !tk_strcmp(icon, "screens_charge")) << 1 |
                   (unsigned)(icon && !tk_strcmp(icon, "screens_lowbattery"));
     paint_battery(w, canvas);
     st.batt_mode = mode;
     st.batt_key = key;
 }
-/* Light Mode leaves the lock window dark: its clock, date, percentage, >>> and mini player are white over a
- * wallpaper (on V039m Light turned them to ink on Graphite). ipod_light() reads 0 while it is open. The images cached
- * in the other mode go as it opens and, after its destroy, as it closes, as at Light Mode's Auto switch (light_apply). */
+/* Light Mode leaves the lock window dark: its clock, date, percentage, >>> and mini player are
+ * white over a wallpaper (on V039m Light turned them to ink on Graphite). ipod_light() reads 0
+ * while it is open. The images cached in the other mode go as it opens and, after its destroy, as
+ * it closes, as at Light Mode's Auto switch (light_apply). */
 static int lock_images(const void *info) {
     (void)info;
     accent();
@@ -3781,12 +3792,13 @@ unsigned *ringnav_style_color(unsigned *color, void *style, const char *name, un
         return color;
     }
 #if M1PLUS
-    /* V2.1's pickers (Theme, Screen Rotation, USB, Update Local Music) fit their list, so a knob step
-     * shows V2.1's mobile bar as a full-length thumb beside the selection: a list that doesn't
+    /* V2.1's pickers (Theme, Screen Rotation, USB, Update Local Music) fit their list, so a knob
+     * step shows V2.1's mobile bar as a full-length thumb beside the selection: a list that doesn't
      * scroll draws no bar. */
     void *bar_list = st.paint_w ? P(st.paint_w, W_PARENT) : (void *)0;
     int no_table;
-    if (bar_list && name && (tk_str_end_with(name, "fg_color") || tk_str_end_with(name, "bg_color")) &&
+    if (bar_list && name &&
+        (tk_str_end_with(name, "fg_color") || tk_str_end_with(name, "bg_color")) &&
         !tk_strcmp(widget_get_type(st.paint_w), "scroll_bar_m") &&
         !tk_strcmp(widget_get_type(bar_list), "list_view") && !list_bar(bar_list, &no_table)) {
         *color &= 0xffffff;
@@ -4384,8 +4396,8 @@ void ringnav_boot(const char *page, const int *ctx) {
 /* Called by stock long Return and short Return on Home, after their gates.
  * Elsewhere it opens Now Playing over the page, remembered as np_origin; on Now Playing it goes
  * back to that page while it lies right under it, else Home. With Hold Return: Home it goes Home
- * from any page but Home itself, where it still opens Now Playing. On the M1, Now Playing is the page
- * of whatever owns playback (media_owner): Spotify's or Soloify's, the radio's, else V2.1's.
+ * from any page but Home itself, where it still opens Now Playing. On the M1, Now Playing is the
+ * page of whatever owns playback (media_owner): Spotify's or Soloify's, the radio's, else V2.1's.
  * Over Quick Settings the hold closes it, as Return does (ringnav), and acts on the page under it
  * once it has gone (quick_poll): Now Playing opened over the dialog left it open underneath, and
  * stock's pull-down starts none while one is (g_dropdown_menu_state), so Now Playing had no Quick
@@ -4397,7 +4409,7 @@ void ringnav_boot(const char *page, const int *ctx) {
  * A release that never arrives leaves it for chord_gate's next press to clear. */
 #if M1PLUS
 extern void spot_now_playing(void), radio_now_playing(void);
-#define on_now_playing(top, name) \
+#define on_now_playing(top, name)                                                                  \
     (!tk_strcmp(name, "playing_page") || spot_page(top) || !tk_strcmp(name, "radionp_page"))
 #else
 #define on_now_playing(top, name) (!tk_strcmp(name, "playing_page"))
@@ -4443,7 +4455,8 @@ int compact_now_playing(void) {
                 if (classic) coverflow_home_top();
                 navigator_back_to_home();
             }
-#if M1PLUS /* Spotify's and the radio's own pages: their sessions, whether or not a song is loaded */
+#if M1PLUS /* Spotify's and the radio's own pages: their sessions, whether or not a song is loaded \
+            */
         } else if (media_owner() == 2 || media_owner() == 3) {
             st.np_origin = top;
             if (media_owner() == 2)
@@ -4701,6 +4714,7 @@ void ringnav_sort_key(char *s) {
  * Window paint and key press
  **************************************************************************************************/
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_lp_entry.c"
 
 /* window_manager_paint, a leaf (tools/build.py WM_PAINT_LEAF): the window manager's own paint
@@ -4717,6 +4731,7 @@ int ringnav_wm_paint(widget_t *wm) {
     return paint ? paint(wm) : away ? 0 : 0x10; /* RET_BAD_PARAMS, as stock */
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_back.c"
 
 /* on_wm_keydown_before_fun. Stock clicks (buzzeer_switch, which reads g_keytone_flag) on the press,
@@ -4843,6 +4858,7 @@ int search_key(unsigned key) {
     return 1;
 }
 
+/* NOLINTNEXTLINE(readability-function-size): shared key dispatch includes the V2.1 input paths. */
 int ringnav(void *ctx, event_t *event) {
     pull_cancel();
     /* The stock filter dereferences the event before returning. */
@@ -4947,7 +4963,8 @@ int ringnav(void *ctx, event_t *event) {
      * it; a dark pass takes several ticks, so a dark turn left a stack, each dialog closing 3 s
      * after the last and showing the volume it opened at (#303). The tick steps the volume here,
      * and the dialog's slider with it. */
-#if !M1PLUS /* the M1's knob is V2.1's own volume keys, which its dialog takes (M1PLUS_PORTS VOL_DARK) */
+#if !M1PLUS /* the M1's knob is V2.1's own volume keys, which its dialog takes (M1PLUS_PORTS       \
+               VOL_DARK) */
     widget_t *vol = key == KEY_PREV || key == KEY_NEXT ? vol_top() : (void *)0;
     if (vol && P(window_manager(), W_KEY_TARGET) != vol) {
         vol_step(key);
@@ -4957,7 +4974,8 @@ int ringnav(void *ctx, event_t *event) {
     }
 #endif
 #if M1PLUS /* Spotify's page ends its own, by its keyup */
-    if (key == KEY_RETURN && st.scrub && !spot_page(window_manager_get_top_window(window_manager()))) {
+    if (key == KEY_RETURN && st.scrub &&
+        !spot_page(window_manager_get_top_window(window_manager()))) {
 #else
     if (key == KEY_RETURN && st.scrub) { /* ends the scrub without leaving the page */
 #endif
@@ -5022,7 +5040,8 @@ int ringnav(void *ctx, event_t *event) {
     /* Match the stock power-key release exclusions, including release after long press. */
     if (key == KEY_CENTER &&
 #if M1PLUS /* also the guard as it was on entry, before the knob's Power became this Centre */
-        (boot_guard || g_power_longkey || g_ingore_bootkey_flag || *(volatile unsigned char *)BOOT_KEY_GUARD)) {
+        (boot_guard || g_power_longkey || g_ingore_bootkey_flag ||
+         *(volatile unsigned char *)BOOT_KEY_GUARD)) {
 #else
         (g_power_longkey || g_ingore_bootkey_flag || *(volatile unsigned char *)BOOT_KEY_GUARD)) {
 #endif
@@ -5038,7 +5057,7 @@ int ringnav(void *ctx, event_t *event) {
         return result;
     }
     widget_t *wm = window_manager(), *top = window_manager_get_top_window(wm);
-#if !M1PLUS /* the M1's below */
+#if !M1PLUS                              /* the M1's below */
     if (spot_key(top, key)) return STOP; /* Spotify's page: Centre scrubs */
 #endif
     if (xfade_key(top, key))
@@ -5220,4 +5239,5 @@ int ringnav(void *ctx, event_t *event) {
     return STOP;
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_deque.c"

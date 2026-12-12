@@ -168,8 +168,7 @@ void dac_take(void) {
     if (g_headset_output < 2)
         ((int (*)(int, int, int))(void *)config_outputchannel)(g_headset_output, 2, 0);
 #else
-    if (g_headset_output < 2)
-        config_outputchannel(g_headset_output, 2);
+    if (g_headset_output < 2) config_outputchannel(g_headset_output, 2);
 #endif
     else if (I(g_dacoff_time, 0) < 0)
         mclSetDacPwr(1);

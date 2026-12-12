@@ -1,15 +1,18 @@
-/* M1 Plus: MP3 ReplayGain through V2.1's ID3v2 walker, whose arguments are swapped. patch/peq_player.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: MP3 ReplayGain through V2.1's ID3v2 walker, whose arguments are swapped.
+ * patch/peq_player.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 #undef STOCK_ID3
 #undef AV_DICT_SET
 #undef AV_DICT_FREE
 #undef RG_EXPORT
-#define STOCK_ID3 ((int (*)(int, void *))STOCK_ID3_ADDR) /* V2.1's walker takes (version, stream) */
+/* V2.1's walker takes (version, stream). */
+#define STOCK_ID3 ((int (*)(int, void *))STOCK_ID3_ADDR)
 #define AV_DICT_SET ((int (*)(void **, const char *, const char *, int))AV_DICT_SET_ADDR)
 #define AV_DICT_FREE ((void (*)(void **))AV_DICT_FREE_ADDR)
 #define RG_EXPORT ((int (*)(void *, void *))RG_EXPORT_ADDR)
 int id3_gain(int version, void *s) {
-    long long at = AT(s, 0x30, long long) + AT(s, 0x28, int) - AT(s, 0x2c, int) - 10; /* stream_tell */
+    long long at =
+        AT(s, 0x30, long long) + AT(s, 0x28, int) - AT(s, 0x2c, int) - 10; /* stream_tell */
     int ret = STOCK_ID3(version, s);
     int fd = AT(s, 0x14, int);
     long long back = lseek64(fd, 0, 1);
@@ -21,7 +24,8 @@ int id3_gain(int version, void *s) {
         int v4 = h[3] == 4;
         long long end = at + 10 + id3_int(h + 6, 1);
         at += 10;
-        if (h[5] & 0x40 && read(fd, h, 4) == 4) at += v4 ? id3_int(h, 1) : 4 + id3_int(h, 0); /* extended header */
+        if (h[5] & 0x40 && read(fd, h, 4) == 4)
+            at += v4 ? id3_int(h, 1) : 4 + id3_int(h, 0); /* extended header */
         while (at + 10 <= end && lseek64(fd, at, 0) == at && read(fd, h, 10) == 10 && h[0]) {
             unsigned n = id3_int(h + 4, v4), k, key;
             if (!memcmp(h, "TXXX", 4) && n <= sizeof f && read(fd, f, n) == (int)n &&

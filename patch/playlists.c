@@ -162,7 +162,8 @@ static void ple_filter(void) {
 static widget_t *ple_tick(widget_t *item) {
     widget_t *label = item ? widget_get_child(item, 0) : 0;
     if (!label) return 0;
-    widget_move_resize(label, I(label, W_X), I(label, W_Y), PLE_TICK_X - 10 - I(label, W_X), I(label, W_H));
+    widget_move_resize(label, I(label, W_X), I(label, W_Y), PLE_TICK_X - 10 - I(label, W_X),
+                       I(label, W_H));
     widget_t *tick = image_create(item, PLE_TICK_X, 0, 24, I(item, W_H));
     image_base_set_image(tick, CHOICE_CHECK);
     return tick;
@@ -1136,7 +1137,9 @@ void playlist_open(widget_t *win, int cd_num) {
     I(PLAYLIST_ADD_MODE, 0) = widget_get_prop_int(win, PL_MODE, 0);
     for (unsigned i = 0, n = view ? widget_count_children(view) : 0; i < n; ++i) {
         widget_t *item = widget_get_child(view, i);
-        widget_t *button = M1PLUS ? item : widget_count_children(item) ? widget_get_child(item, 0) : 0;
+        widget_t *button = M1PLUS                        ? item
+                           : widget_count_children(item) ? widget_get_child(item, 0)
+                                                         : 0;
         if (button && pl_at(button) == at) {
             stock_dispatch_trampoline(button, pointer_event_init(click, EVT_CLICK, button, 0, 0));
             return;
@@ -1205,7 +1208,8 @@ static void pl_dress(widget_t *win, int first) {
  * Row Art (Classic's alone) the rows' art, not the Add to Playlist picker's, a list as it was, and
  * Playlist View's covers. Stock's add mode is one global, left by any picker that closes, which it
  * reads as this page comes back: each page keeps the one it opened with. */
-#if M1PLUS /* V2.1's rebuild takes any of the page's widgets: New Playlist's click passes its row */
+#if M1PLUS /* V2.1's rebuild takes any of the page's widgets: New Playlist's click passes its row  \
+            */
 int ringnav_playlist(void *w) {
     void *win = window_of(w);
 #else

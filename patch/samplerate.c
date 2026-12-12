@@ -1,5 +1,5 @@
-/* Show Sample Rate (docs/internals.md#sample-rate-in-the-status-bar): the rate the player sends to its
- * jacks or a USB DAC, read from the open playback PCM, as the status bar's small text: "44.1k",
+/* Show Sample Rate (docs/internals.md#sample-rate-in-the-status-bar): the rate the player sends to
+ * its jacks or a USB DAC, read from the open playback PCM, as the status bar's small text: "44.1k",
  * "192k", "DSD64". The parsing and the text are plain C, which test/unit/test_samplerate.py
  * builds on the host (-DPEQ_HOST). */
 #ifdef PEQ_HOST
@@ -149,7 +149,8 @@ int sr_setting
 #ifndef PEQ_HOST
 /* The text the tick read and how far bar_sync's right-hand group reaches; the widths drawn by,
  * measured again only when key (the text, Classic's title, their faces, the clock's form) changes:
- * the text's, the widest clock's (on Q2) and the title's; at, the x + 1 the last paint drew it at, 0 none.
+ * the text's, the widest clock's (on Q2) and the title's; at, the x + 1 the last paint drew it at,
+ * 0 none.
  */
 static struct {
     char text[16];

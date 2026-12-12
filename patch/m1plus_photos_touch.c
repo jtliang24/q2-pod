@@ -1,4 +1,5 @@
-/* M1 Plus: the photo viewer by touch. patch/photos.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: the photo viewer by touch. patch/photos.c includes this where it stood
+ * (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* The viewer's touch (navigation.c slide_swipe): a swipe moves a photo per screen width, as the
  * paint draws them, and a tap shows or hides the caption. The back button's press is its own. */

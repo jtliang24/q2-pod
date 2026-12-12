@@ -76,7 +76,7 @@ extern const char *ipod_home_shortcut(void), *shortcut_app(void);
  * Playing reads it: 1 embedded, 2 folder image, 4 downloaded; 0 while parsing or stopped, 3 none.
  * Tidal's (5) is keyed by its online URL, never a queue path, so Home leaves it out. */
 #if M1PLUS /* V2.1's (its Home's cover refresh, 0x5343e8): 2 embedded, 3 and 5 the folder's or     \
-            * downloaded, 4 a built-in random cover, 6 HiFi Music's and 7 Tidal's (keyed by their                                        \
+            * downloaded, 4 a built-in random cover, 6 HiFi Music's and 7 Tidal's (keyed by their  \
             * online sources) */
 static const char *const player_covers[] = { 0,
                                              0,
@@ -1045,7 +1045,7 @@ void coverflow_home_art(widget_t *top) {
             if (!shown && !image_show(home.art, HOME_PLACEHOLDER, size))
                 image_base_set_image(home.art, HOME_PLACEHOLDER);
 #if M1PLUS /* V2.1 draws a fill image its own size (the 320 px placeholder overflowed a 200 px     \
-            * box), so the art keeps the panel, which also paints the art under any repaint of it,                                     \
+            * box), so the art keeps the panel, which also paints the art under any repaint of it, \
             * and scale_auto shows the image whole */
             image_set_draw_type(home.art, 4);
 #else
@@ -1470,6 +1470,7 @@ int coverflow_home(widget_t *win, void *ctx) {
     return result;
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_coverflow_unported.c"
 /* A song count reads songtable on its own connection: Home's count_worker or the scan dialog's
  * msg_count (classic_pages.c). Each flag is set on the UI thread before its thread starts:

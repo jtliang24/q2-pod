@@ -1,4 +1,5 @@
-/* M1 Plus: the Lock screen page's picture grid in V2.1's page. patch/lockscreen.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: the Lock screen page's picture grid in V2.1's page. patch/lockscreen.c includes this
+ * where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* A picture past V2.1's six (ctx its index): V2.1's own pick, as its first six's clicks run it. */
 static int saver_more(void *ctx, event_t *event) {
@@ -35,7 +36,8 @@ int lockscreen_page(void *win, void *ctx) {
         tk_snprintf(name, sizeof name, "imgcover%u", i);
         void *img = widget_lookup(view, name, 0);
         if (!img) continue;
-        widget_move_resize(img, SAVER_X + i % 3 * SAVER_COL, i / 3 * SAVER_ROW, I(img, W_W), I(img, W_H));
+        widget_move_resize(img, SAVER_X + i % 3 * SAVER_COL, i / 3 * SAVER_ROW, I(img, W_W),
+                           I(img, W_H));
         if (i >= SAVER_PICTURES) widget_on(img, EVT_CLICK, saver_more, (void *)(long)i);
         int id = wall_id(deque_at(list, i));
         if (id < 0) continue;

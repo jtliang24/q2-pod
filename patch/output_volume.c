@@ -98,6 +98,7 @@ static int bt_sync_volume(int left, int right) {
     return 1;
 }
 
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_btvol.c"
 #if !M1PLUS
 #define BT_VOLUME g_volume
@@ -140,7 +141,7 @@ void bt_volume_poll(void) {
     }
     if (!btvol.ready) {
         device_set_volume(BT_VOLUME, 0); /* Reuse stock's Balance calculation on reconnect. */
-        return;                         /* Initial connection preserves Q2 volume. */
+        return;                          /* Initial connection preserves Q2 volume. */
     }
     int cur = btctl_transport_get_volume();
     if (cur < 0 || cur > 127) {

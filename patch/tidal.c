@@ -84,7 +84,8 @@ static struct {
  * transposition, which arms Now Playing's tick, and its flag's clear. One stub, a statement a line:
  * test/peq.py's host build leaves out the lines that start so. */
 __asm__(".globl tidal_start\n.set push\n.set noreorder\ntidal_start:\n");
-__asm__("addiu $sp, $sp, -24\nsw $ra, 20($sp)\nmove $a1, " TIDAL_ID_REG "\njal tidal_play\nmove $a2, $s4\n");
+__asm__("addiu $sp, $sp, -24\nsw $ra, 20($sp)\nmove $a1, " TIDAL_ID_REG
+        "\njal tidal_play\nmove $a2, $s4\n");
 __asm__("lw $ra, 20($sp)\nbeqz $v0, 1f\naddiu $sp, $sp, 24\n");
 __asm__("lw $gp, 0x20($sp)\nli $ra, " STR(TIDAL_ALL_RET) "\n");
 __asm__("1: jr $ra\nnop\n.set pop\n");
