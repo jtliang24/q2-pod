@@ -66,15 +66,15 @@ to its [progress](m1plus-progress.md) section.
 | Quick Settings closes on Return or Centre during the Cover Flow flip | 1.8.5 | `73907692` | NOT PORTED; part of the Cover Flow landing's flip, above |
 | Classic's status bar on the USB screen | 1.8.5 | `86df4701`, `6b92d665` | NOT PORTED; Classic is unported |
 | Classic's battery % centred on the icons' row | 1.8.5 | `2338a377` | NOT PORTED; Classic is unported |
-| Vortex's sky one flat navy, no gradient | 1.8.5 | `bfe41486`, `games.c` | NOT PORTED, and stays so: Games are Q2 only on the M1 ([Games](#games)); release B's 1.9.7 Arcade reworks the row |
+| Vortex's sky one flat navy, no gradient | 1.8.5 | `bfe41486`, `games.c` | Upstream removed the built-in games in 1.9.7. The M1 has the shared card-only [Games](#games) chooser. |
 | Vietnamese letters in the font | 1.8.8 | `font_letters`, `FACE_RANGES` (`77e8b660`) | Ported; device check pending (§111); V2.1's `default.ttf` takes `font_letters` as is, and `FACE_RANGES` bundles nothing (the M1 has no bold face) |
 | Modern's flat look: pages, prompts, hold menu, volume panel, the flat Home pane and `np_marks` | 1.8.9 | `flat.c`, `np_marks.c`, `flat_` images, Modern's theme.xml keys `home.pane`, `pages`, `dialog.confirm`, `volume.panel` | Planned, after release B (the user, Dec 1: aesthetics last; upstream changes `flat.c` and `np_marks.c` again in 1.9.x). The painters are laid out for the Q2's 375x320 screen and its `statusbar_dialog`, and the `flat_` images aren't in the M1's rootfs, so `m1_themes` resets those keys and the M1's Modern draws as in 1.8.8 (`c9079a32`) |
 | The Classic Modern theme (the flat look over Classic) | 1.8.9 | `assets/themes/classic-modern` | NOT PORTED; Classic is unported, and `m1_themes`' `SET0` filter already leaves it out with Classic |
-| Hide Games and the Library's Games row | 1.8.9, 1.9.7 | `HIDEGAMES`, `games_open`, `addon_games_last` (`b21be27f`) | NOT PORTED. Upstream removes the four built-in games and shows the chooser when a card game is available. The M1's Library and Shortcut picker still omit the chooser ([Games](#games)). Release B's Arcade work covers V2.1 touch and key handling. |
-| Card-app words `fieldtext`, `wake`, `audio2` and `dim` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | NOT PORTED; release B, with the caps: each goes with a word the M1's `ADDON_CAPS` doesn't offer (`field`, `urls`, a game's `audio`) |
+| Hide Games and the Library's Games row | 1.8.9, 1.9.7 | `HIDEGAMES`, `games_open`, `addon_games_last` (`b21be27f`) | Ported. Library shows the card-only chooser when a game is available. Appearance → Hide has Hide Games, and Home Shortcut can pick a card game by name. |
+| Card-app words `fieldtext`, `wake`, `audio2` and `dim` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | `audio2` and `dim` use the full-screen runner. `fieldtext` and `wake` await `field` and `urls`. |
 | The Require Output (Beta) label | 1.8.9 | `LABELS`' Require Output (Beta) | NOT PORTED, and stays so: V2.1 has no Headphones Required row (`check_forbid_play_no_headset`), so there is nothing to relabel |
 | `systemset_netservice_page_init`'s hook, the network card-app rows | 1.9.0 | `systemset_netservice_page_init` (`0d7f06c8`), `row=network` | Ported. A card app whose q2app says `row=network` gets a row after V2.1's stock entries on its Network page. |
-| Card-app words `gameview`, `eq`, `screen`, `volume`, `wifi`, `network`, `bar` and `switch` | 1.9.0 | `addon.c`'s `ADDON_CAPS`: `gameview` (`2778f906`), `eq` (`2580f3e0`), `screen` (`9bcadeee`), `volume` (`215dc9cb`), `wifi` (`466dc2fe`), `network` (`0d7f06c8`), `bar` (`eeec3236`), `switch` (`9117c8dd`); `addon_eq.c`, `addon_wifi.c`, `addon_bar.c` | The M1 advertises `eq`, `wifi`, `network`, `bar` and `switch`. The other words here use the full-screen runner. |
+| Card-app words `gameview`, `eq`, `screen`, `volume`, `wifi`, `network`, `bar` and `switch` | 1.9.0 | `addon.c`'s `ADDON_CAPS`: `gameview` (`2778f906`), `eq` (`2580f3e0`), `screen` (`9bcadeee`), `volume` (`215dc9cb`), `wifi` (`466dc2fe`), `network` (`0d7f06c8`), `bar` (`eeec3236`), `switch` (`9117c8dd`); `addon_eq.c`, `addon_wifi.c`, `addon_bar.c` | Ported. EQ, Wi-Fi, network rows, status icons and switches use the common card-app path. `gameview`, `screen` and `volume` use the full-screen runner. |
 | Coverflow position scrub | 1.9.0 | `coverflow_position` (`51276be2`, `5c476fb6`) | Ported; device check pending (§118), with the flick gestures: the covers' touch asks `coverflow_position_press` and the page's moves go to `coverflow_position_touch` |
 | Books and Videos card apps | 1.9.0 | App Store rows `535b6d10`, `db445835` (the firmware's `books.c` and video player are deleted) | The App Store's Apps tab lists them. The released apps require the Q2's 320×375 framebuffer, so Books v2.1.6 and full-screen playback in Videos v1.0.4 require app-side changes for V2.1's 320×480 display. See [Videos in Folder view](#videos-in-folder-view). |
 | Languages: a language pack and the Language row | 1.9.1 | `locale_info_tr`, `systemset_language_page_init`, `FONT_GLYPH_LEAF`, `language.c` (`47ccae00`, `8ef06ea8`, `e0a1cd78`) | NOT PORTED; V2.1 has the routines (`locale_info_tr` `0x658db4`, `systemset_language_page_init` `0x4a80b0`), not pinned; the M1's System Setting hides Language since 1.8.4 |
@@ -101,7 +101,7 @@ to its [progress](m1plus-progress.md) section.
 | Per-device Bluetooth volume | 1.9.6 | `bt_volume.c`, `bt_device_poll` (`37f06394`) | NOT PORTED. V2.1 uses its shared Bluetooth level in `[PLAYSET] BTVOLUME`. |
 | Link Last.fm by QR | 1.9.6, 1.9.7 | `lastfm_link.c` (`37393cff`), Network's Link Last.fm (`050d94cf`), rejected-login recovery (`d9c28603`) and the embedded pair (`8a25b38e`) | NOT PORTED. The M1 retains scrobble uploads using an existing configuration and preserves the backlog after a failed upload. The Network setup row and embedded pair remain on Q2. |
 | Card player control and input | 1.9.6 | `addon_player.c`, `player=1` and caps `player input` (`f6c3dc64`, `28f163ab`) | Ported. `player` shares playback state and commands with independent jack and Bluetooth levels. `input` uses V2.1's key and touch queue, with coordinates in its 320×480 view. |
-| Bluetooth-following card apps and game activity stamps | 1.9.6 | `bt=1`, `addon_wifi_poll`, `/tmp/q2-addon.seen` (`53c5c239`, `abafff53`, `611276ce`) | NOT PORTED. The M1 disables the Bluetooth follower and leaves `bt seen` out of its capabilities. Activity stamps follow the full-screen game path in release B. |
+| Bluetooth-following card apps and game activity stamps | 1.9.6 | `bt=1`, `addon_wifi_poll`, `/tmp/q2-addon.seen` (`53c5c239`, `abafff53`, `611276ce`) | `seen` extends a full-screen app's idle timer. The Bluetooth follower and the `bt` word remain unported. |
 | Scrobble credentials from a card provider | 1.9.6 | `secrets=1`, `secrets.c` (`8666ba62`, `c3e279b3`) | NOT PORTED. The provider is disabled on M1 and scrobbling reads its existing configuration. |
 | Cover Flow's Also Appears On… | 1.9.7 | `coverflow_artist`, `coverflow_guest_row`, the artist-filtered query (`522e2753`, `5d7fe50c`, `0a92b64b`) | NOT PORTED. The Q2 card is tied to `artistinfo_page`. V2.1 uses `album_page` and its own artist-album flow, which keeps the existing album list. |
 | Full release dates through TagLib | 1.9.8 | `TAG_YEAR`, `ringnav_tag_year` (`1c543010`) | NOT PORTED. V2.1's ordinary TagLib call at `0x5ecbe0` stores a year. Its oversized Ogg reader can supply a full date, and Cover Flow and Era use it where present. |
@@ -215,9 +215,10 @@ The built-in games were Q2 only from Phase 4.8 of the iPod UI port
 ([m1plus-ipod-ui.md](m1plus-ipod-ui.md), progress 85 and the roadmap's
 [Q2-only list](m1plus-roadmap.md#already-q2-only-by-design)). Upstream 1.9.7 removes them
 (`b21be27f`). The Library and Home Shortcut can open the card-only Games chooser on Q2.
-The M1's Library has no Games row and its Shortcut picker still filters card games. Its App Store
-lists Arcade Games in the Games tab. Release B follows the card app's chooser, touch and key path
-before advertising game support. The MIPS suite names the card Games scenario as `NOT PORTED`.
+The M1 shows Games in Library when the card has a game and lists games by name in the Shortcut picker.
+Full-screen apps use the V2.1 touch and key protocol documented in [Card apps](internals.md#card-apps).
+The published [Arcade](https://github.com/lampsonlnguyen/q2-arcade) app requires the Q2's framebuffer
+and key mapping. Its M1 compatibility needs changes in the app.
 
 ### The extra time zones
 
@@ -453,8 +454,8 @@ row immediates for each set, its pages' copies at the M1's sizes, and the pane a
 
 1.6.5 and 1.6.7 add three Shortcuts (stored values 7 to 9): Playlists opens the Library's list, Podcasts and Audiobooks the
 card's folders. Since 1.9.4 the Shortcut row opens a picker (`shortcut_pick.c`): on the M1 it lists Favourites, Shuffle, Rated
-Albums, Playlists, Artists, Albums, Podcasts, Audiobooks and None, then the card's apps, but not Games or the card's games (the
-M1's Library has no Games). A stored Games, or no key, reads as Favourites; Rockbox and Groovebox are card apps (`SHORTCUT_APP`),
+Albums, Playlists, Artists, Albums, Podcasts, Audiobooks and None, then the card's apps and games.
+A stored Games, or no key, reads as Favourites. Card apps and games are chosen by id (`SHORTCUT_APP`),
 shown while the card has them. Playlists opens V2.1's `playlist_page`, and Podcasts and Audiobooks open the folder view's entry, as the Library's
 rows do. None hides Home's Shortcut row, and Carousel keeps its card.
 
