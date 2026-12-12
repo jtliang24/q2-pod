@@ -995,6 +995,8 @@ M1PLUS_UNRESOLVED = {
 # NAVIGATION files the M1 compiles an M1 file of stand-ins for: the feature is unported (M1PLUS_PORTS' rows of its hooks)
 M1PLUS_NAV_STANDINS = {
     'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
+    'setup.c': 'm1plus_setup.c',  # first-run Setup (2.0.0): it never opens
+    'startup_pick.c': 'm1plus_startup_pick.c',  # Startup Screen (2.0.0): no row, no GIF at boot
 }
 # No V2.1 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
@@ -1017,6 +1019,9 @@ M1PLUS_SHIMS = {
     'widget_vtable_on_paint_self': ('ported', "1.8.4: script.c's bold fallback (font_weight.c's until 1.8.8); its own C "
                                               "on V2.1's flat vtable (W_VT, VT_ON_PAINT_SELF), as V2.1's "
                                               'widget_on_paint_self calls it'),
+    # 2.0.0's
+    'stbtt_FindGlyphIndex': ('unported', "2.0.0's store theme fonts (theme_fonts.c picked_face): no glyph of a face's "
+                                         'own, as the Theme Store is unported; V2.1\'s stb_truetype is static'),
 }
 M1PLUS_FUNCTION_ALIASES = {
     'device_set_volume': 'set_devicevolume',
@@ -2160,6 +2165,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount (CARD_MOUNT_M1PLUS)
     # script.c's fallback ranges: ringnav_font_glyph is unhooked on the M1 (Languages, FONT_GLYPH_LEAF unported)
     header.append(GLYPH_FALLBACK_MACRO)
+    # script.c's CJK cut (2.0.0's build.py cjk_fonts): the M1 keeps V2.1's whole default.ttf, so no character is dropped
+    header += ['#define CJK_DROPPED {{0}}', '#define CJK_PAGES {0}']
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     release = m1_release[0] if m1_release else VERSION
     header += [f'#define STOCK_VERSION "{stock_version}"', f'#define Q2POD_VERSION "{release}{f" dev {dev_count}" if dev else ""}"',

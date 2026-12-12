@@ -4480,9 +4480,8 @@ void ringnav_boot(const char *page, const int *ctx) {
  * release act on Home, and since V1.34 go straight back from the Now Playing it had opened (#303).
  * A release that never arrives leaves it for chord_gate's next press to clear. */
 #if M1PLUS
-extern void spot_now_playing(void), radio_now_playing(void);
-#define on_now_playing(top, name)                                                                  \
-    (!tk_strcmp(name, "playing_page") || spot_page(top) || !tk_strcmp(name, "radionp_page"))
+extern void spot_now_playing(void);
+#define on_now_playing(top, name) (!tk_strcmp(name, "playing_page") || spot_page(top))
 #else
 #define on_now_playing(top, name) (!tk_strcmp(name, "playing_page"))
 #endif
@@ -4527,14 +4526,10 @@ int compact_now_playing(void) {
                 if (classic) coverflow_home_top();
                 navigator_back_to_home();
             }
-#if M1PLUS /* Spotify's and the radio's own pages: their sessions, whether or not a song is loaded \
-            */
-        } else if (media_owner() == 2 || media_owner() == 3) {
+#if M1PLUS /* Spotify's own page: its session, whether or not a song is loaded */
+        } else if (media_owner() == 2) {
             st.np_origin = top;
-            if (media_owner() == 2)
-                spot_now_playing();
-            else
-                radio_now_playing();
+            spot_now_playing();
 #endif
         } else if (queue_loaded()) { /* nothing loaded: no Now Playing to look at */
             static const int context[4] = { 0, 0, 0xff, 2 };

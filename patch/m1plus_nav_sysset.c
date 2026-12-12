@@ -21,11 +21,13 @@ static const char *const sysset_ids[] = {
     "sset_carmode" /* 6 In-Vehicle, Power's: hidden */,
     0 /* 7 General */,
     0 /* 8 System */,
-    ICON_FOLDERJUMP /* 9 Controls */,
-    "system_time" /* 10 Date & Time */,
-    "system_update" /* 11 Update */,
-    "system_reset" /* 12 Reset */,
-    "sset_about" /* 13 About */,
+    0 /* 9 Certification, V1.39's: V2.1's sset_prove stays SYSSET_OTHER's */,
+    ICON_FOLDERJUMP /* 10 Controls */,
+    "system_time" /* 11 Date & Time */,
+    "system_update" /* 12 Update */,
+    "system_reset" /* 13 Reset */,
+    "sset_about" /* 14 About */,
+    0 /* 15 Tips, the Q2's (setup.c) */,
 };
 _Static_assert(sizeof sysset_ids / sizeof *sysset_ids == sizeof sysset_order,
                "a role per sysset_order id");
@@ -35,7 +37,7 @@ static const struct {
 } sysset_extras[] = {
     { 0, "system_scrotate" },
     { 0, "sset_theme" },
-    { 12, "system_formatcard" },
+    { 13, "system_formatcard" },
     { 8, "sset_keylock" /* Buttons lock, Controls': hidden */ },
     { 8, "sset_doublewake" },
     { 8, "sset_tswake" } /* Double Tap to Turn On, Controls': hidden */,

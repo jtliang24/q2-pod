@@ -904,15 +904,6 @@ static inline int arc_out(int r, int y) {
 #define CF_STRIDE 100
 #define CF_TEXT_Y 268
 
-#define PH_COLS 3
-#define PH_GRID_X 4
-#define PH_TILE_W 104
-#define PH_TILE_H 96
-#define PH_THUMB_W 96
-#define PH_THUMB_H 88
-#define PH_SHOT_W 320
-#define PH_SHOT_H 450
-#define PH_GRID_H 402
 
 #define PEQ_GRAPH_H 120
 #define PEQ_GRAPH_X 12
@@ -921,8 +912,7 @@ static inline int arc_out(int r, int y) {
 #define PEQ_PLOT_BOTTOM 98
 
 #define VIS_H (NP_DOTS_Y - NP_SLIDE_Y) /* the visualizer's page: the slide's height */
-#define PH_GREY 0xff333333 /* color_t #333333 */
-#define PHOTOS_MAX 500 /* ponytail: ringnav navigates at most MAX_ENTRIES (512) rows; page beyond */
+#define PRESS_GREY 0xff333333 /* color_t #333333: a pressed row's pill (navigation.c pressed_pill) */
 /* iPod visualizer (patch/visualizer.c, docs/ipod.md#visualizer), Now Playing's fourth page. The
  * page shows the audio VIS_LATENCY_MS behind what hciplayer last handed the filter: its ao_alsa asks
  * for a 500 ms buffer in 16 periods (0x438a2c: buffer_time 500000 us) and refills it a period at a
@@ -1040,10 +1030,9 @@ extern unsigned char m1_return_latch;
 #define STALL_MS 20000
 #define STALL_AGAIN_MS 45000
 /* ffmpeg's time (1.9.2; offsets.inc, docs/internals.md#coverflow), upstream's tunables: the M1 runs the same shared
- * ffmpeg callers (covers, the boot logo, Photos, Spotify's art). */
+ * ffmpeg callers (covers, the boot logo, Spotify's art). */
 #define FF_WAIT_MS 10000
 #define FF_GRACE_MS 1000
-#define PH_FF_WAIT_MS 20000
 #define UI_FF_WAIT_MS 3000
 
 #define W_ASTYLE M1_UNPORTED
@@ -1114,3 +1103,18 @@ extern unsigned char m1_return_latch;
 #define CF_HORIZON 50 /* % down the cover its centre sits on the shared horizon */
 #define CF_THIRD 1    /* 1: the third out stays, gone half a step past it */
 
+/* 2.0.0's names the shared code the M1 builds uses */
+#define SHUTDOWN_TIMES 10 /* system.c's tables' size: Auto-shutdown's added times are unported (setsavepower_time), and V2.1's Standby page keeps its own four */
+#define PLAYMORE_CLICK M1_UNPORTED_ADDR /* upnext.c up_next_more: the ⋯ page's Queue row, from onlinematch.c's Q2-only branch */
+#define PLAYMORE_QUEUE M1_UNPORTED
+/* Centred Now Playing (np_centred.c) is unported: np_bar.c's tables name its boxes */
+#define NP_CENT_TIME_W1 M1_UNPORTED
+#define NP_CENT_TIME_W2 M1_UNPORTED
+#define NP_CENT_TIME_W M1_UNPORTED
+#define NP_CENT_BAR_X M1_UNPORTED
+#define NP_CENT_TRACK M1_UNPORTED
+#define NP_CENT_PCT_PX M1_UNPORTED
+#define NP_CENT_ART M1_UNPORTED
+#define NP_CENT_ART_Y M1_UNPORTED
+#define STB_INFO M1_UNPORTED /* theme_fonts.c picked_face: a store theme's fonts, never loaded on the M1 */
+#define NP_ICON_PAD M1_UNPORTED /* source.c source_open's heart: a card app source's Now Playing, unported (no source caps word) */

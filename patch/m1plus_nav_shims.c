@@ -53,4 +53,10 @@ volatile int wheel_held __attribute__((section(".scratch")));
 /* RETURN_RELEASE_LATCH (m1plus_offsets.inc): armed by Previous's hold (hold_previous), spent by its
  * release */
 unsigned char m1_return_latch;
+/* stb_truetype's (2.0.0, theme_fonts.c picked_face), static in V2.1's AWTK: a store theme's fonts are
+ * never loaded on the M1 (the Theme Store is unported), so no face has a glyph of its own */
+int stbtt_FindGlyphIndex(const void *info, int chr) { return 0; }
+/* 2.0.0's Favourites repair after an update (playlist_repair.c, unported on the M1: M1PLUS_UNPORTED_SOURCES) */
+void favourites_scanned(void) {}
+void favourites_poll(void) {}
 #endif

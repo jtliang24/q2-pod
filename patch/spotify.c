@@ -744,11 +744,12 @@ static int np_back(void *ctx, event_t *event) {
         rearm(&ui.leave, leave, 0);
     return 0;
 }
-/* What spot_poll does as librespot starts playing (1.9.4's eceed0f6 inlined it there): local music
- * and the radio stop, then dac_take. */
+/* What spot_poll does as librespot starts playing (1.9.4's eceed0f6 inlined it there): a source
+ * app yields, local music and a station stop, then dac_take. */
 static void spot_take(void) {
     headset_manual();
-    radio_stop();
+    source_yield();
+    station_stop();
     if (mclGetPlayStatus() != 1) player_stop(); /* 1 stopped */
     dac_take();
 }

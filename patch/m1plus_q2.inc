@@ -165,7 +165,6 @@
 #define SCREENSAVER_REFRESH 0 /* and the lock window's, which a skip sets with it */
 #define TOO_LONG_PLAY "Too long to play on the Q2: split it into parts" /* an MP4 over the player's limit (playback.c) */
 #define TOO_LONG_CHAPTERS "Too long to read chapters on the Q2" /* a book's chapter list (navigation.c) */
-#define PH_GRID_H 240
 #define VIS_H 186
 /* tidal_start: the register mcl_tidalStartPlayer's caller keeps its song id in (patch/tidal.c) */
 #define TIDAL_ID_REG "$s2"
