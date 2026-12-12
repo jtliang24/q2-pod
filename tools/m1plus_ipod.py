@@ -585,7 +585,7 @@ def quick_settings(root):
     dim[1] = [edge, (touch - QS_SUN) // 2, QS_SUN, QS_SUN]
     bright[1] = [ipod.UI_W - edge - QS_SUN, (touch - QS_SUN) // 2, QS_SUN, QS_SUN]
     track = [edge + QS_SUN + 12, 0, ipod.UI_W - 2 * (edge + QS_SUN + 12), touch]
-    props = ipod.plain_slider(slider[2], ipod.NP_TRACK, ipod.NP_FILL, ipod.QS_BAR)  # the accent at runtime (quick_fill)
+    props = ipod.plain_slider(slider[2], ipod.QS_BAR)  # the accent at runtime (quick_fill)
     props.update(self_layout='default(x={},y=0,w={},h={})'.format(*track[::2], touch), dragger_size=str(touch))
     props.pop('dragger_adapt_to_icon', None)
     slider[1], slider[2] = track, props
