@@ -105,7 +105,7 @@ def run(data, entry):
             return v & 0xffffffff
         raise AssertionError('unmodelled import ' + name)
     def hook(u, addr, size, _):
-        if addr in (0x4ccbd4, 0x4cc134): r = fill()        # stream_fill_buffer (Q2: 0x4ccbd4, M1 Plus: 0x4cc134)
+        if addr in (0x4cda04, 0x4cc134): r = fill()        # stream_fill_buffer (Q2: 0x4cda04, M1 Plus: 0x4cc134)
         elif addr in (0x445e7c, 0x4460fc): r = 0  # mp_msg (Q2: 0x445e7c, M1 Plus: V1.32's 0x4460fc)
         elif addr in plt: r = libc(plt[addr])
         else: return

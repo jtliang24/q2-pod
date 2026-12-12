@@ -113,10 +113,15 @@ def boot_check(s90play=None):
                 assert script.count(stubs[0]) == 1, 'S90play: no dbus start'
                 for stub in stubs: script = script.replace(stub, ':')
                 script = script.replace('/bin/mkdir', 'mkdir').replace('/var/run/', f'{r}/var/run/')
-            for old in ('/mnt/', '/tmp/mmc_add', TAKEOVER_FLAG, '/usr/bin/q2boot', '/usr/bin/q2mpris', '/tmp/q2-bt', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
+            for old in ('/mnt/', '/tmp/mmc_add', TAKEOVER_FLAG, '/usr/bin/q2boot', '/usr/bin/display_logo', '/usr/bin/q2mpris', '/tmp/q2-bt', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
                         '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
                 script = script.replace(old, f'{r}{old}')
             script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
+            # Startup Screen's animation (BOOT_GIF): a frame's pace is nothing here and the whole run's bound 0.1 s a frame plus
+            # 0.5 s. Its kill is the Q2's own, by parent pid: it reaches only the loop's children, so it runs here as it is.
+            bound = f'usleep $((($#*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})*1000));'
+            assert script.count(f'usleep {1000000 // BOOT_GIF_FPS} &') == script.count(bound) == 1
+            script = script.replace(f'usleep {1000000 // BOOT_GIF_FPS} &', ': &').replace(bound, bound.replace(f'*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})', '*100+500)'))
             assert script.count('echo 1 > /proc/sys/kernel/print-fatal-signals\n') == 1  # the PC's is left alone
             script = script.replace('/proc/sys/kernel/print-fatal-signals', f'{r}/fatal-signals')
             # demo's stderr file, and its cap's minute: one pass here while {r}/minute exists
@@ -149,6 +154,7 @@ def boot_check(s90play=None):
         script = host((s90play or BOOT_HOOK[1]).replace(dev_log, release_log))
         for d in ('proc', 'mnt/data', 'mnt/mmc/.rockbox', 'tmp', 'usr/bin', 'release/bin', 'bin'): (r/d).mkdir(parents=True)
         def exe(path, body): (r/path).write_text('#!/bin/sh\n' + body + '\n'); (r/path).chmod(0o755)
+        exe('bin/usleep', 'sleep $(printf %d.%06d $(($1/1000000)) $(($1%1000000)))')  # the bound's only one left: microseconds as seconds
         # Real host processes/GPIO must never be touched. A failed stand-in also checks that cleanup
         # cannot prevent demo from starting; reset observes whether both stale readiness files are gone.
         ready = (r/'tmp/rtk_init_success', r/'tmp/bt_startup')
@@ -171,10 +177,10 @@ def boot_check(s90play=None):
         exe('usr/bin/q2mpris', f'echo mpris >> {mpris}; echo old > {record}')
         # Rockbox's card app: its launcher, which power-on's Boot to and a takeover run, and its q2app
         launcher, manifest, target = r/'mnt/mmc/.rockbox/q2-rockbox', r/'mnt/mmc/.rockbox/q2app', r/'mnt/data/boot-target'
-        def boot(held, card, code=81, shortcut=0, status=137):
+        def boot(held, card, code=81, shortcut=0, status=137, q2boot=None):
             shortcuts.write_text(f'{shortcut}\n')
             (r/'code').write_text(''.join(f'{c}\n' for c in (status if isinstance(status, (list, tuple)) else [status])))
-            exe('usr/bin/q2boot', 'exit ' + ('0' if held else '1'))
+            exe('usr/bin/q2boot', q2boot or 'exit ' + ('0' if held else '1'))
             if card: exe(launcher, f'pwd >> {r}/ran; echo rockbox >> {r}/order; exit {code}'); manifest.write_text('name=Rockbox\ntakeover=1\n')
             else: launcher.unlink(missing_ok=True); manifest.unlink(missing_ok=True)
             (r/'ran').write_text(''); (r/'order').write_text('')
@@ -231,7 +237,7 @@ def boot_check(s90play=None):
             assert boot(True, True, 81, 1) == (['demo', 'demo'], False) and not pathlib.Path(flag).exists()
         takeover.write_text('rockbox')
         # Wi-Fi goes off before every start of Rockbox and at no other time; demo follows Rockbox whatever its status
-        def order(*args): boot(*args); return (r/'order').read_text().split()
+        def order(*args, **kw): boot(*args, **kw); return (r/'order').read_text().split()
         session = ['gpio', 'wifi', 'rockbox', 'bt-stop', 'bt-reset', 'demo']  # Bluetooth goes off only after Rockbox
         target.write_text('rockbox')
         for code in (0, 1, 81, 137, 255): assert order(False, True, code) == session
@@ -244,6 +250,47 @@ def boot_check(s90play=None):
         assert order(True, True) == ['demo']                    # Play/Pause held
         target.write_text('q2pod'); assert order(False, True) == ['demo']; target.unlink()
         assert all(marker.exists() for marker in ready)  # no actual Rockbox execution: leave Bluetooth alone
+        # Startup Screen's animation (startup_pick.c): BOOT_GIF names a slot whose frames display_logo shows in order before
+        # Q2 Pod or Boot to's app. display_logo's stand-in logs each frame; on a frame that reads hang it hangs as sleep,
+        # a name that isn't display_logo, as the loop's fork has before its exec. With no BOOT_GIF nothing of it runs.
+        mark, logo_pid = pathlib.Path(f'{r}{BOOT_GIF}'), r/'logo.pid'
+        exe('usr/bin/display_logo', f'echo logo:${{1##*/}} >> {r}/order; grep -q hang $1 && echo $$ > {logo_pid} && exec sleep 30; :')
+        def frames(slot, *names):
+            for d in ('a', 'b'): shutil.rmtree(f'{r}{BOOT_GIF}-{d}', ignore_errors=True)
+            pathlib.Path(f'{r}{BOOT_GIF}-{slot}').mkdir()
+            for n in names: pathlib.Path(f'{r}{BOOT_GIF}-{slot}/{n}').write_bytes(b'\xff\xd8')
+        frames('b', '001.jpg', '002.jpg', '003.jpg')
+        shown = ['logo:001.jpg', 'logo:002.jpg', 'logo:003.jpg']
+        assert order(False, True) == ['demo'] and not mark.exists()  # frames but no BOOT_GIF: nothing shown
+        mark.write_text('b\nwave.gif')
+        assert order(False, False) == [*shown, 'demo']           # its frames in order, then Q2 Pod
+        target.write_text('rockbox')
+        assert order(False, True, 1) == [*shown, *session]        # then Boot to's app
+        # Play/Pause held at power-on and let go while the animation plays: read before it, Q2 Pod this session
+        assert order(False, True, 1, q2boot=f'[ -e {r}/released ] && exit 1; touch {r}/released; exit 0') == [*shown, 'demo']
+        (r/'released').unlink()
+        assert order(True, True) == [*shown, 'demo']
+        for bad in ('c\nwave.gif', '../x\n', ''):                 # a slot BOOT_GIF can't name: nothing shown
+            mark.write_text(bad); assert order(False, True, 1) == session
+        # a frame that hangs: the whole run is killed at its bound (0.1 s a frame in the slot plus 0.5 s here) and the boot
+        # goes on, the frames after it unshown. Its process goes whatever its name, and a display_logo that isn't the loop's
+        # (S11's splash) stays. The bound grows with the frames: 3 of them are killed after 0.8 s, 12 after 1.7 s.
+        mark.write_text('a\nwave.gif'); frames('a', '001.jpg', '002.jpg', '003.jpg')
+        pathlib.Path(f'{r}{BOOT_GIF}-a/002.jpg').write_text('hang')
+        (r/'splash').mkdir(); exe('splash/display_logo', 'sleep 30')
+        splash = subprocess.Popen([r/'splash/display_logo'])
+        started = time.monotonic()
+        assert order(False, True, 1) == ['logo:001.jpg', 'logo:002.jpg', *session]
+        short = time.monotonic() - started
+        assert 0.75 <= short < 1.6
+        frames('a', *[f'{n:03d}.jpg' for n in range(1, 13)]); pathlib.Path(f'{r}{BOOT_GIF}-a/002.jpg').write_text('hang')
+        started = time.monotonic()
+        assert order(False, True, 1) == ['logo:001.jpg', 'logo:002.jpg', *session]
+        took = time.monotonic() - started
+        assert 1.65 <= took < 5 and took - short > 0.6
+        assert subprocess.run(['kill', '-0', logo_pid.read_text().strip()], capture_output=True).returncode  # it's gone
+        assert splash.poll() is None; splash.kill(); splash.wait()  # S11's stays
+        mark.unlink(); target.unlink(); frames('a')
         (r/'bt-fail').touch()
         for held, shortcut_count in ((False, 0), (True, 1)):
             target.write_text('rockbox')  # power-on's Rockbox, or a takeover's
@@ -2133,7 +2180,7 @@ mount_check()
 
 def validate_assets(directory):
     import functools, json, re, struct, subprocess
-    from build import sha, run, fileoff, symbols, BLUEALSA, AAC_44K1, GRADIENT_LEAF, WM_PAINT_LEAF, QUEUE_LEAF, HELPER, HELPER_LIKE, BOOT, BOOT_HOOK, REMOTE, REMOTE_HOOK, LOG_HOOK, WHEEL_LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, LOGO_LIGHT, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, RTC_WRITE, WIFI_LPS, HOOKS, LOCK_CLOCK_12H, WATCHDOG, WATCHDOG_SLEEP, DROP_CACHES, STREAM_POLL_CALLS, DARK_POLLS, WHEEL_TS_READ, PDR
+    from build import sha, run, fileoff, symbols, BLUEALSA, GRADIENT_LEAF, WM_PAINT_LEAF, QUEUE_LEAF, HELPER, HELPER_LIKE, BOOT, BOOT_HOOK, REMOTE, REMOTE_HOOK, LOG_HOOK, WHEEL_LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, LOGO_LIGHT, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, RTC_WRITE, RTC_READ, WIFI_LPS, HOOKS, WATCHDOG, WATCHDOG_SLEEP, DROP_CACHES, STREAM_POLL_CALLS, TIDAL_URL_COPY, DARK_POLLS, WHEEL_TS_READ, PDR
     from ipod import (ART_PLACEHOLDERS, sized_art, AUDIT, TOOLBAR_SWITCHES, BOTTOM, CONFIRM, VOLUME, BIGCOVER, BC_ART, BC_TITLE_PAD, QUICK_SETTINGS, QS_TOP, QS_LABEL_GAP, QS_LABEL_H,
                       QS_LABEL_W, QS_ROW_GAP, QS_PITCH, QS_BAR, QS_TOUCH, QS_EDGE, QS_SUN, HOME_LABEL_END, HOME_LIST_W, HOME_TEXT_X, HOME_TOP, PITCH, ARTIST_PAGE, HOME_OURS, HOME_PAGE, HOME_ROWS, NAVBAR_ONLY, PLAYING_PAGE, SET_ROW, SET_ROWS, SET_TOP, UI_ASSETS,
                       NP_BAR, NP_TOUCH, NP_MARGIN, NP_POS_X, NP_TOP, STATUS_BAR, STATUS_HIDDEN, STATUS_LEFT, STATUS_MARGIN, STATUS_RIGHT, CLOCK_MIN, CLOCK_TEXT, corner_inset, corner_x,
@@ -2152,17 +2199,17 @@ def validate_assets(directory):
         print(f'M1 Plus: hook jumps, demo diff, rootfs file parity and boot scripts passed.')
         return
     # A widget's style, as stock's widget_update_style passes it to the style's notify: lw $4, W_ASTYLE($16).
-    astyle = int(re.search(r'#define W_ASTYLE (0x[0-9a-f]+)', (ROOT/'patch/offsets.inc').read_text())[1], 16)
-    off = fileoff(stock, 0x6717d8)
+    astyle = inc('W_ASTYLE')
+    off = fileoff(stock, 0x675788)
     assert int.from_bytes(stock[off:off+4], 'little') == 0x8e040000 | astyle
     # .pdr (build.py PDR), past every LOAD segment, ships zeroed.
     assert demo[PDR[0]:PDR[0]+PDR[1]] == bytes(PDR[1]) and any(stock[PDR[0]:PDR[0]+PDR[1]])
     # The slide hint names a stock animator and gives it a duration (a missing one means stock's 500 ms).
     assert re.fullmatch(r'htranslate\(duration=\d+\)', SLIDE) and b'\0htranslate\0' in stock
     # The animated lookup pages need synchronous unwind.
-    for address, slot in ((0x4a7ed4, 0x468), (0x4af83c, 0x468), (0x537fbc, 0x420)):
+    for address, slot in ((0x4a8044, 0x468), (0x4af9ac, 0x468), (0x53badc, 0x420)):
         off = fileoff(stock, address)
-        want = struct.pack('<III', 0x8f99a914, 0x0320f809, 0x8fa40000 | slot)
+        want = struct.pack('<III', 0x8f99a91c, 0x0320f809, 0x8fa40000 | slot)
         assert demo[off:off+12] == want
     # Every hook and leaf jumps to its payload function (build.py pins the leaves' words): the
     # leaves are window_manager_paint (card games), style_get_gradient and main_loop_queue_event.
@@ -2175,9 +2222,17 @@ def validate_assets(directory):
     # Stock's other executables and libraries ship their .pdr zeroed too (build.py zero_pdr), each otherwise stock's;
     # hciplayer's, patched, too.
     from build import zero_pdr
-    for rel in ('usr/sbin/wpa_supplicant', 'release/bin/libawtk.so', 'usr/lib/libavcodec.so.58.54.100'):
+    for rel in ('usr/bin/shairport', 'release/bin/libawtk.so', 'usr/lib/libasound.so.2.0.0'):
         old = read('stock.squashfs', rel)
         assert read('rootfs.squashfs', rel) == zero_pdr(old, rel) != old, rel
+    # The rebuilt third-party components (tools/thirdparty.py, docs/third-party.md): every file it installs is the
+    # one the manifest records, in place of stock's.
+    import hashlib, thirdparty
+    rebuilt = manifest['thirdparty']['files']
+    assert set(rebuilt) == {path for entries in thirdparty.INSTALL.values() for path in entries}
+    for rel, record in rebuilt.items():
+        assert hashlib.sha256(read('rootfs.squashfs', rel)).hexdigest() == record['sha256'] != record['original_sha256'], rel
+        assert hashlib.sha256(read('stock.squashfs', rel)).hexdigest() == record['original_sha256'], rel
     player = read('rootfs.squashfs', 'usr/bin/hciplayer')
     assert zero_pdr(player, 'hciplayer') == player
     # Every stock UI asset with Chinese text is given in English (english_ui), the edited ones after their edit.
@@ -2187,9 +2242,17 @@ def validate_assets(directory):
                if l.startswith('squashfs-root/'+ui) and l.endswith('.bin') and l.removeprefix('squashfs-root/') not in STOCK_EQ + STOCK_PAGES}
     chinese = {rel for rel in chinese if CJK.search(read('stock.squashfs', ui+rel).decode('utf-8', 'replace'))}
     assert chinese and {'testmode/test_key.bin', 'kb_default_t9.bin', 'dialog/search_dialog.bin'} <= chinese
-    # language.c renames the capitals' first page:lower, which must be the case key abc (the unlabelled shift key after it)
-    upper = next(n for n in walk(decode(read('rootfs.squashfs', ui+'kb_default_t9.bin'))) if n[2].get('name') == 'upper')
-    assert next(n for n in walk(upper) if n[2].get('name') == 'page:lower')[2].get('text') == 'abc'
+    # language.c renames the capitals' first page:lower, which must be their one case key, the arrow (t9_layout), in
+    # both keyboards: kb_default_t9.bin has T9_PAGES' pages alone, kb_kana.bin (a Japanese pack's) is its tree and
+    # root name with the kana pages after them
+    from build import KANA_UI, T9_KANA, T9_PAGES
+    t9, kana = (decode(read('rootfs.squashfs', ui+rel)) for rel in ('kb_default_t9.bin', KANA_UI))
+    assert [page[2]['name'] for page in t9[3][1][3]] == list(T9_PAGES)
+    assert [page[2]['name'] for page in kana[3][1][3][len(T9_PAGES):]] == list(T9_KANA)
+    kana[3][1][3][len(T9_PAGES):] = []
+    assert kana == t9
+    upper = next(n for n in walk(t9) if n[2].get('name') == 'upper')
+    assert [n[2].get('style:normal:bg_image') for n in walk(upper) if n[2].get('name') == 'page:lower'] == ['keyboard_upper']
     patched_ui = set(UI_ASSETS)
     assert set(changed) == {ui+p for p in patched_ui | set(STOCK_ROWS) | chinese} | {
         'release/assets/default/raw/styles/'+p for p in AUDIT['styles']} | {
@@ -2199,11 +2262,11 @@ def validate_assets(directory):
     master = (ROOT/'assets/icons/default_album_home.png').read_bytes()
     for name, size in ART_PLACEHOLDERS.items():
         old, new = read('stock.squashfs', xx+name), read('rootfs.squashfs', xx+name)
-        assert png_header(new)[:2] == (size if isinstance(size, tuple) else (size, size)), name
+        assert png_header(new)[:2] == (size, size), name
         assert new == sized_art(master, size), name
         assert changed[xx+name] == dict(original_sha256=sha(old), sha256=sha(new))
-        if not isinstance(size, tuple):  # transparent corners, not black, over a selected row
-            assert imagemagick('png:-', '-format', '%[fx:p{0,0}.a]', 'info:', data=new) == b'0', name
+        # transparent corners, not black, over a selected row
+        assert imagemagick('png:-', '-format', '%[fx:p{0,0}.a]', 'info:', data=new) == b'0', name
     games = read('rootfs.squashfs', xx+'local_games.png')
     assert games == (ROOT/'assets/icons/local_games.png').read_bytes()
     assert png_header(games) == (52, 52, 8, 6)
@@ -2221,7 +2284,7 @@ def validate_assets(directory):
     # Home: Carousel's cards in their own colours, stock's untouched, Coverflow's and the Shortcut's added.
     for name in ICONS:
         assert read('rootfs.squashfs', xx+name) == (ROOT/'assets/icons'/name).read_bytes(), name
-    for name in STOCK_NAMED_ICONS:  # stock V1.36's Album Wall card icons have Cover Flow's names: ours take their place
+    for name in STOCK_NAMED_ICONS:  # stock V1.39's Album Wall card icons have Cover Flow's names: ours take their place
         assert name in ICONS and changed[xx+name] == dict(original_sha256=sha(read('stock.squashfs', xx+name)), sha256=sha((ROOT/'assets/icons'/name).read_bytes()))
     taglib_old, taglib_new = read('stock.squashfs', TAGLIB), read('rootfs.squashfs', TAGLIB)
     assert taglib_new == patch_id3_frames(taglib_old)
@@ -2286,14 +2349,19 @@ def validate_assets(directory):
     assert not any(CJK.search(n[2].get('text', '')) for n in walk(stock_page))
     # its lyrics page follows the page's size, for full-screen lyrics (np_lyrics.c np_full)
     named = {n[2].get('name'): n[2] for n in walk(stock_page)}
-    assert named['view_lrc']['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)'
-    assert named['label_lyricmsg']['self_layout'] == 'default(x=0,y=73,w=100%,h=28)'
+    from ipod import NP_CENT_ART_Y, NP_CENT_SLIDE_H
+    assert named['view_lrc']['self_layout'] == f'default(x=0,y={NP_CENT_ART_Y},w=100%,h=-20)'
+    assert named['label_lyricmsg']['self_layout'] == f'default(x=0,y={(NP_CENT_SLIDE_H - 28) // 2},w=100%,h=28)'
+    assert named['playing_page']['fullscreen'] == 'true'  # no status bar over it
     # Curly quotes draw the straight glyphs, ♡ takes ♥'s box and advance, and the letters stock lacks are
     # added (font_letters); other tables keep their stock bytes (head: its checksum), but for the added
     # glyphs' counts in hhea and maxp, and post, which keeps no names.
-    from build import QUOTES, STOCK_LETTERS
+    from build import QUOTES, STOCK_LETTERS, font_quotes, font_letters, cut_font, cjk_keep, in_cjk, string_chars
     from fontTools.ttLib import TTFont
-    old, new = (TTFont(io.BytesIO(read(i, FONT))) for i in ('stock.squashfs', 'rootfs.squashfs'))
+    # new is the font before the CJK cut (the glyph ids are stock's, plus the added ones); the cut is checked below
+    stock_font = read('stock.squashfs', FONT)
+    post = font_letters(font_quotes(stock_font))
+    old, new = TTFont(io.BytesIO(stock_font)), TTFont(io.BytesIO(post))
     assert all(new.getGlyphID(new.getBestCmap()[c]) == old.getGlyphID(old.getBestCmap()[q]) for c, q in QUOTES.items())
     full, empty = (new.getBestCmap()[c] for c in (0x2665, 0x2661))
     g = new['glyf']
@@ -2311,6 +2379,14 @@ def validate_assets(directory):
     assert new['post'].formatType == 3 and all(new.getGlyphID(new.getBestCmap()[u]) == old.getGlyphID(name)
                                                for u, name in old.getBestCmap().items() if u not in QUOTES)
     assert all(new.getGlyphID(new.getBestCmap()[u]) >= old['maxp'].numGlyphs for u in letters)
+    # default.ttf is that font cut to the CJK characters cjk_keep keeps, and cjk.ttf the blocks' characters in full, both
+    # with the name table whole; the build's CJK_DROPPED bitmap is checked where build.py makes it
+    strings = set()
+    for line in run('unsquashfs', '-l', directory/'stock.squashfs').splitlines():
+        found = re.search(r'/raw/strings/(.+\.bin)$', line)
+        if found: strings |= string_chars(read('stock.squashfs', 'release/assets/default/raw/strings/' + found.group(1)))
+    assert read('rootfs.squashfs', FONT) == cut_font(post, cjk_keep(strings))
+    assert (directory/'cjk.ttf').read_bytes() == cut_font(post, in_cjk)
     # Include every excluded UI screen and saved-preference defaults in byte parity checks.
     paths = [l.removeprefix('squashfs-root/') for l in run('unsquashfs', '-l', directory/'stock.squashfs').splitlines()
              if ('/raw/ui/' in l or '/raw/styles/' in l) and l.endswith('.bin') or l.endswith('/config.ini')]
@@ -2403,7 +2479,7 @@ def validate_assets(directory):
             assert not bad, (rel, bad)
         if rel not in changed:
             assert new == original, rel
-            assert rel != DEFAULT_CONFIG or new.endswith(b'NAVHIDE=0\n') and not original.endswith(b'\n'), rel  # a save's new section starts its own line
+            assert rel != DEFAULT_CONFIG or new.endswith(b'NAVHIDE=0\n'), rel  # a save's new section starts its own line
             continue
         assert changed[rel] == dict(original_sha256=sha(original), sha256=sha(new))
         if '/raw/styles/' in rel:
@@ -2523,7 +2599,7 @@ def validate_assets(directory):
             assert all(v == '#00000000' for k,v in root[3][1][2].items() if k.startswith('style:'))
             assert [r[2]['name'] for r in sv[3]] == ['btn_'+n for n in HOME_ROWS] and HOME_ROWS[2] == 'coverflow'
             for name, (_, _, _, (label, image)) in zip(HOME_ROWS, sv[3]):
-                ours = HOME_OURS.get(name, name)  # stock V1.36 binds img_coverflow and translates label_coverflow: ours are named apart
+                ours = HOME_OURS.get(name, name)  # stock V1.39 binds img_coverflow and translates label_coverflow: ours are named apart
                 assert label[2]['name'] == ('label_library' if name == 'localmusic' else 'label_'+ours)
                 assert image[2] == {'name': 'img_'+ours, 'clickable': 'true'}
                 # Labels end before the chevron's glyph; longer ones scroll (only_focus) or end in an ellipsis.
@@ -2592,12 +2668,13 @@ def validate_assets(directory):
             assert named['img_more'][1][1:] == [0, 50, 40]
             album = named['view_album'][3]
             assert [n[2]['name'] for n in album] == ['img_cover', 'img_playstate', 'scrlabel_title', 'scrlabel_artist', 'label_ipod_album',
-                                                     'img_playmode', 'img_fav']
+                                                     'label_ipod_quality', 'img_playmode', 'img_fav']
             # 16px outer margins, 12px from the art to the text, the text column 165px wide; the title larger.
             # Order and favourite glyphs level with the art's foot (frames NP_ICON_PAD lower); favourite centred below More. The art's gap to
             # the dots below (y 182) matches its gap to "3 of 12"'s text above.
             assert [n[1] for n in album] == [[16, 2, 166, 166], [39, 25, 120, 120], [194, 18, 165, 28], [194, 52, 165, 22], [194, 80, 165, 22],
-                                             [247, 133, 50, 50], [303, 133, 50, 50]]
+                                             [194, 108, 165, 22], [247, 133, 50, 50], [303, 133, 50, 50]]
+            assert album[5][2]['visible'] == 'false'  # a card theme's quality line, until a rule places it
             assert album[-1][1][0] == named['img_more'][1][0] and album[-1][1][2] == named['img_more'][1][2] == 50
             assert album[-1][1][0] - (album[-2][1][0] + album[-2][1][2]) == 6 and 80 + 22 < 118 + 13
             assert album[1][2]['opacity'] == '0'  # playback gestures retain their original target
@@ -2634,7 +2711,7 @@ def validate_assets(directory):
             assert named['label_playlen'][2]['visible'] == 'false'
             assert {v for n in ('label_playtime', 'label_ipod_remain') for k, v in named[n][2].items() if k.endswith(':text_color')} == {'#AAAAAA'}
             # Stock places the A-B markers at y 250 and x = 50 + t * 290 / length; iPod's follow its bar.
-            assert [int.from_bytes(demo[fileoff(demo, a):fileoff(demo, a)+4], 'little') for a in (0x53ba88, 0x53baa0)] == [
+            assert [int.from_bytes(demo[fileoff(demo, a):fileoff(demo, a)+4], 'little') for a in (0x53f5a8, 0x53f5c0)] == [
                 0x24020000 | NP_BAR[2], 0x24420000 | NP_BAR[0]]
             continue
         if short == ARTIST_PAGE:
@@ -2806,7 +2883,7 @@ def validate_assets(directory):
                 assert min(n[1][0], 375 - value[1][0] - value[1][2]) >= corner_x(dy + n[1][1], n[1][3]), (g.name, table[key])
             assert len(info) == 18 and info[8][1][1] + info[8][1][3] <= page['slide_indicator1'][1][1], g.name
     payload_symbols = symbols(directory/'patch.elf')
-    for address in [AUDIT['immediates'][0]['sites'][0][0], '0x532d3c', '0x534cf8', '0x4b5874', AUDIT['row_layout_calls']['sites'][0][0],
+    for address in [AUDIT['immediates'][0]['sites'][0][0], '0x53683c', '0x5387f8', '0x4b59e4', AUDIT['row_layout_calls']['sites'][0][0],
                     hex(inc('LIST_VIEW_LAYOUT_SLOT'))]:
         damaged = bytearray(stock)
         damaged[fileoff(stock, int(address, 16))] ^= 1

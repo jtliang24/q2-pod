@@ -13,7 +13,7 @@ ps = payload_syms
 PLAY_STATUS = 0xa0abe4 if is_m1plus else 0xa50084
 FOLDER_CALLBACK = O['MCL_POOL'] - 8
 # db_song_row_callback, songs_by_path's select * rows: V2.1's 0x4e9058 (tools/m1plus.py), V1.36's 0x506428
-SONG_ROWS = 0x4e9058 if is_m1plus else 0x506428
+SONG_ROWS = 0x4e9058 if is_m1plus else 0x509ed8
 
 class PlaybackMachine(QueueMachine):
     def __init__(self, files=None, **kw):
@@ -215,6 +215,13 @@ for mode_now,listed in ((2,1),(0,0),(3,0)):
 m=PlaybackMachine(); m.word(O['MCL_MODE'],2); assert m.fn('playback_listable')==1
 assert m.fn('playback_set',0,0)==1 and m.fn('playback_set',1,2)==1
 assert m.fn('playback_listable')==0 and [m.fn('playback_option',k) for k in range(2)]==[0,2]; checks+=1
+# Now Playing's "X of N" in a shuffle (playback_place): the playing track's place in the order, one more at each
+# change, in every shuffle; outside one, its queue index.
+for shuffle in (1,2,3,4):
+    m=PlaybackMachine(); m.options(shuffle,5,0); place=m.fn('playback_place',m.current())
+    for _ in range(4): assert m.advance_song(1)>=0 and m.fn('playback_place',m.current())==place+1,shuffle; place+=1
+    checks+=1
+m=PlaybackMachine(); m.options(0,5,0); assert m.fn('playback_place',m.current())==m.current(); checks+=1
 
 # Over SAVE_LIMIT (999) tracks nothing is saved, and an older snapshot goes.
 for n,kept in ((999,True),(1000,False)):
@@ -756,19 +763,19 @@ else:
             m.advance_song(); m.fn('ringnav_savequeue'); want=m.sequence()
             r=PlaybackMachine(m.files); r.byte(syms['g_memory_play'],2); out=r.deque([])
             r.handlers.pop(syms['config_playmode'],None)
-            r.u.reg_write(UC_MIPS_REG_GP,0xa3aae0)
+            r.u.reg_write(UC_MIPS_REG_GP,0xa40120)
             r.u.reg_write(UC_MIPS_REG_SP,0x7000f000)
             r.u.reg_write(UC_MIPS_REG_V0,mode)
             r.u.reg_write(UC_MIPS_REG_A1,0)
-            r.u.emu_start(0x504184,0x504190,count=r.budget)
-            assert r.u.reg_read(UC_MIPS_REG_PC)==0x504190 and r.eq_boots==1
+            r.u.emu_start(0x507c28,0x507c34,count=r.budget)
+            assert r.u.reg_read(UC_MIPS_REG_PC)==0x507c34 and r.eq_boots==1
             assert r.mcl('MCL_MODE')==mode
             assert r.files['/mnt/data/ringnav-queue']==m.files['/mnt/data/ringnav-queue']
             at=r.fn('ringnav_memory',out); assert at==want[0] and r.seek==37
             r.fn('ringnav_load',out,at,0xf001)
             r.word(O['MCL_FD'],9); r.sent=[]
             r.word(ps['peq_chained'],1) # the filter was attached under the last hciplayer
-            r.call(address=0x51e024,args=(0,0,0,0),gap=0) # player_initconfig
+            r.call(address=0x521ae4,args=(0,0,0,0),gap=0) # player_initconfig
             assert '/mnt/data/ringnav-queue' in r.files and r.sequence()==want
             assert r.get(ps['peq_chained'])==0 # a new hciplayer has no filter: peq_chain attaches again
             # A real mode choice still clears the snapshot after startup.
@@ -869,9 +876,9 @@ if not is_m1plus:
             held=[]; h=lambda m: held.append(m.get(ps['wheel_held']))
             wheel([raw(on),(10,0),h,(10,1),h,(10+U,1),h,(10+U,0),h],m); assert held==[0,1,1,0],(on,held)
         checks+=1
-    # Wheel sensitivity (Q2POD WHEELSENSITIVITY, 10-200% in tens, 1.0.6's key and scale): the travel
-    # per tick is 50/pct of U, in sixteenths of a unit, so 50% is exactly U (28), the wheel before the
-    # setting, and every step differs. A fresh card, a sample before the first read and any value that
+    # Wheel sensitivity (Q2POD WHEELSENSITIVITY, 10-200% in tens): the travel
+    # per tick is 50/pct of U, in sixteenths of a unit, so 50% is exactly U (28), the default, and
+    # every step differs. A fresh card, a sample before the first read and any value that
     # is not a canonical ten in range all get 50%.
     SIXTEENTHS={pct:(U*16*50+pct//2)//pct for pct in range(10,201,10)}
     assert U==28 and SIXTEENTHS[50]==16*U and SIXTEENTHS[100]==8*U and SIXTEENTHS[200]==4*U
@@ -911,18 +918,18 @@ if not is_m1plus:
         assert wheel([(10,1),(23,1),slow,(23+more,1)],sensitivity('100')[0])[0]==want,more
     checks+=1
     import random,zlib
-    # The encoder thread whole, with no finger assumed: stock's own loop (0x6388c8, get_direction's tail,
+    # The encoder thread whole, with no finger assumed: stock's own loop (0x63c878, get_direction's tail,
     # with ringnav_ts_read in it) reads a mock ts_read and posts to a 20-event queue that drops its oldest,
     # as main_loop_simple_queue_event does. A UI that drains after each read is one keeping up.
     INPUT=HOOKS['window_manager_dispatch_input_event'][0]
     class EncoderMachine(PlaybackMachine):
-        GP=0xa3aae0
+        GP=0xa40120
         def __init__(self,pct=50):
             super().__init__(); self.q=[]; self.sample=None; self.keys=[]
             self.sp=self.alloc(0x4000)+0x3000; self.info=self.sp+0x20
             loop,self.qw=self.alloc(0x60),self.alloc(8)
             self.word(self.info+O['WHEEL_INFO_LOOP'],loop); self.word(loop+O['LOOP_QUEUE'],self.qw); self.word(self.sp+0x2c,1); self.word(self.sp+0x18,self.GP)
-            self.handlers[O['WHEEL_POST']]='enc:post'; self.handlers[self.get(0xa3a120)]='enc:read'  # ts_read's GOT slot
+            self.handlers[O['WHEEL_POST']]='enc:post'; self.handlers[self.get(0xa3f784)]='enc:read'  # ts_read's GOT slot
             # the path a button takes, ringnav_queue_event, posting through the loop's own poster
             self.loop=self.alloc(0x60); self.word(self.loop+O['LOOP_POST'],0x1000020); self.handlers[0x1000020]='enc:loop'; self.loop_posts=[]
             self.handlers[ps['stock_input_trampoline']]='stock_input'
@@ -950,8 +957,8 @@ if not is_m1plus:
             self.now+=gap; self.sample=(x,p,ret); self.keys=[]
             for r,v in ((UC_MIPS_REG_SP,self.sp),(UC_MIPS_REG_GP,self.GP),(UC_MIPS_REG_S0,O['WHEEL_POST']),(UC_MIPS_REG_S1,self.info),
                         (UC_MIPS_REG_S4,self.get(self.GP-0x7f44)),(UC_MIPS_REG_RA,0x1000000),(REGS[0],1)): self.u.reg_write(r,v)
-            self.u.emu_start(0x6388cc,0x6388c8,count=500000)
-            assert self.u.reg_read(UC_MIPS_REG_PC)==0x6388c8 and self.u.reg_read(UC_MIPS_REG_SP)==self.sp
+            self.u.emu_start(0x63c87c,0x63c878,count=500000)
+            assert self.u.reg_read(UC_MIPS_REG_PC)==0x63c878 and self.u.reg_read(UC_MIPS_REG_SP)==self.sp
             keys=self.keys; return keys
         def turn(self,n,step,gap,x=100):  # a finger going round: the ticks, stamped
             ticks=[]
@@ -1117,7 +1124,7 @@ if not is_m1plus:
         assert ghost(m,50,step,ui=True),name; m.deliver()
         if name=='now playing': dlg=m.node('dialog','volume_dialog'); page=m.top; m.top=dlg  # the tick opened it
         m.press(); m.press(kind=UP_); m.call(R,gap=0); assert not m.mute(),name
-        if name=='now playing': m.top=page  # Return closes it (0x4a3790)
+        if name=='now playing': m.top=page  # Return closes it (0x4a3904)
         assert ghost(m,60,step),name; m.drain()
         ghost(m,12,step); assert m.q,name; m.press(); assert m.loop_posts[-1]==(DOWN_,R) and m.mute(),name
         assert not m.deliver(),name   # the ticks queued ahead of it
@@ -1422,7 +1429,7 @@ for cls in (2,3,0xf1,0xf2):
 # so a second press under it would never reach on_wm_keyup_fun.
 m=keyed(); m.u.reg_write(UC_MIPS_REG_GP,DEMO_GP)
 for key,stop in ((O['KEY_BACK_BTN'],1),(O['KEY_FWD_BTN'],1),(O['KEY_PLAY'] if is_m1plus else 0xab,1),(0x40,0)):
-    assert m.call(key,address=0x4783b0 if is_m1plus else 0x49b7c8,args=(0,m.event,0,0),gap=0)==(11 if stop else 0),key
+    assert m.call(key,address=0x4783b0 if is_m1plus else 0x49b948,args=(0,m.event,0,0),gap=0)==(11 if stop else 0),key
 # On the Q2 the before-hook sends the same key on. Another key stays stopped, and armed.
 if not is_m1plus:
     def under_toast(m,key,gap=600):
@@ -1456,7 +1463,7 @@ class PickMachine(ChangeMachine):
         PAGE=(0x53d27c,0x53d2a0); ALBUM=(0x525e44,0x525e5c); INFO=None; SYNC=(0x510628,0x510640); SYNC2=(0x5107f8,0x510810); ROW=(0x47a0c4,0x47a0d0)
         PAGE_SKIP=0x53d2a4
     else:
-        PAGE=(0x53e4f4,0x53e514); ALBUM=(0x4a97a8,0x4a97c0); INFO=(0x4abff0,0x4ac008); SYNC=(0x5264ac,0x5264c4); SYNC2=(0x52669c,0x5266b4); ROW=(0x53acec,0x53acf8)
+        PAGE=(0x542014,0x542034); ALBUM=(0x4a9918,0x4a9930); INFO=(0x4ac160,0x4ac178); SYNC=(0x529f6c,0x529f84); SYNC2=(0x52a15c,0x52a174); ROW=(0x53e80c,0x53e818)
         PAGE_SKIP=0x53e51c
     ALBUMS=tuple(site for site in (ALBUM,INFO) if site)
     def __init__(self,status=2,cls=1):
@@ -1543,7 +1550,7 @@ class BodyMachine(PickMachine):
         super().__init__(); self.handlers.pop(ps['stock_player_start_trampoline'])
         # V2.1's: airplay_stop, set_outputchannel, mclSetPlayM3uFlag, mclSetPause, get_id3info, notifyPlayStatus,
         # dmrNotifyPlayStatus, notifyPlayInfo, notifyRefreshLyric, notifyRefleshList, dlnaRenderSaveUrlMetadata, reset_repeatinfo
-        for a in (0x507908,0x4d6f68,0x5d4308,0x5d2604,0x4dfd58,0x50e4e4,0x4f11c0,0x50e8dc,0x5116b4,0x50ff6c,0x5081c8,0x4e3ccc) if is_m1plus else (0x519e54,0x50134c,0x51f3a4,0x5242f8,0x50f94c,0x5246f0,0x5275b4,0x525dc0,0x510e98,0x51d3b0,0x50ec24,0x777f10): self.handlers[a]='x:body'
+        for a in (0x507908,0x4d6f68,0x5d4308,0x5d2604,0x4dfd58,0x50e4e4,0x4f11c0,0x50e8dc,0x5116b4,0x50ff6c,0x5081c8,0x4e3ccc) if is_m1plus else (0x51d904,0x504d4c,0x522e64,0x527db8,0x5133fc,0x5281b0,0x52b074,0x529880,0x514948,0x520e70,0x5126d4,0x77bee0): self.handlers[a]='x:body'
         for name in ('mclSetPlayMode','sendBtHeadsetPlayStatus','sendBtHeadsetPlayInfo','dmrRenderQplayQueueSize'):
             if name in syms: self.handlers[syms[name]]='x:body'
         self.handlers[ps['stock_load_trampoline']]='x:loaded'; self.handlers[syms['mclStartPlayer']]='x:started'
@@ -1686,7 +1693,7 @@ if not is_m1plus:
     m=PlaybackMachine(); m.options(0,5,0)
     m.handlers[ps['mp4_fits']]=m.handlers[ps['mp4_start_fits']]='p:mp4_fits'; m.fits=0; m.mp4_checks=[]
     m.handlers.pop(syms['mcl_open_preload'])
-    m.byte(O['MCL_GAPLESS'],1); m.byte(0xa5002d,1); m.elapsed=296  # stock CUE end-time path
+    m.byte(O['MCL_GAPLESS'],1); m.byte(0xa55c6d,1); m.elapsed=296  # stock CUE end-time path
     rows=m.items(m.get(syms['mcl_pdeqplaylist']))
     m.word(rows[m.current()]+O['REC_CUE_END'],300)
     m.word(rows[m.fn('playback_successor',1)]+O['REC_PATH'],m.string('/A/book.m4b'))
@@ -1887,7 +1894,7 @@ print('Crossfade: the next change\'s fade, album and Gapless gates, the shared f
 # 0x4cfd3c and comes back at UNPLAYABLE_NEXT_RET; the start routine's idle branch runs from its jack test to its send, with
 # $fp on V2.1's page of the running byte.
 CHANGE_MUSIC='change_music' if is_m1plus else 'player_change_music'
-UNPLAYABLE_ENTRY,UNPLAYABLE_RET=(0x4cfd3c,0x4cf8bc) if is_m1plus else (0x4f5020,0x4f4ddc)
+UNPLAYABLE_ENTRY,UNPLAYABLE_RET=(0x4cfd3c,0x4cf8bc) if is_m1plus else (0x4f5020,0x4f5564)
 # The running byte's page is in $fp on V2.1, as on V1.32; V1.36's routine keeps it in $s7.
 if is_m1plus: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5d50e8,0x5d5124),UC_MIPS_REG_FP,0xa10000,0xa0abe8,0x5d50fc,0x5d5114
 else: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5bf8b0,0x5bf8ec),UC_MIPS_REG_S7,0xa50000,0xa50088,0x5bf8c4,0x5bf8dc
