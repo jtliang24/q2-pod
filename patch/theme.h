@@ -250,7 +250,11 @@ extern unsigned flat_quiet[2]; /* flat.c: a quiet line, final, [0] dark, [1] lig
 static inline int own_pages(void) { return theme()->painter[PAINT_PAGES] != PAGES_STOCK; }
 /* the Theme picker's rows (theme_rows): the themes it offers; one not among them, a base for card
  * themes, is never offered */
+#if M1PLUS
+enum { THEME_ROWS = 2 }; /* Minimal and Modern: Classic and Classic Modern are unported */
+#else
 enum { THEME_ROWS = 4 };
+#endif
 int theme_geom(const theme_t *T); /* navigation.c: the set T boots with its stored values */
 const scheme_t *scheme(void);     /* theme()'s scheme accent(), in the half Light Mode picks */
 extern const unsigned char theme_rows[THEME_ROWS]; /* the Theme picker's order, by stored THEME */
