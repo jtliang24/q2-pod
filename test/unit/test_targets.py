@@ -100,12 +100,14 @@ def test_targets_are_all_of_tools_but_the_skipped(tmp_path, monkeypatch):
 def test_targets_skip_the_stock_bound_and_import_only_functions():
     """A few seconds, most of them on build.py and ipod.py. Without build()'s pragma, mutmut writes a
     96 MB file that never finishes. Only the skipped are named, so a rename elsewhere doesn't fail here."""
-    art, build, ipod, peq = (targets.functions((targets.ROOT/f'tools/{m}.py').read_text())
-                             for m in ('art', 'build', 'ipod', 'peq'))
-    assert all((art, build, ipod, peq))  # each still has functions to mutate
+    art, build, ipod, peq, m1plus = (targets.functions((targets.ROOT/f'tools/{m}.py').read_text())
+                                     for m in ('art', 'build', 'ipod', 'peq', 'm1plus'))
+    assert all((art, build, ipod, peq, m1plus))  # each still has functions to mutate
     assert not {'build', 'compile_payload'} & set(build)
     assert 'patch_asset' not in ipod and 'patch_code' in ipod  # patch_code pins no stock hash: test_patch_code
     assert not {'compile_common', 'patch_player'} & set(peq)
+    assert not {'build', 'compile_payload', 'compile_common', 'patch_player'} & set(m1plus)
+    assert 'm1plus_names' in m1plus  # it reads V2.1's names, pinning no hash: test_m1plus_names
     assert 'wave' not in art
 
 

@@ -1490,7 +1490,7 @@ def m1plus_libc(libc):
         if name == 'deque_pop_back': out.update(M1PLUS_LIBC)
     return out
 
-def compile_common(out, binary, player=False, defines=()):
+def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate block
     """peq.compile_common for V2.1: its imports, V2.1's symbols, and the player's addresses. defines: more -D flags."""
     from peq import LIBC
     got = {}
@@ -1612,7 +1612,7 @@ M1PLUS_SCRATCH_MAX = SCRATCH_MAX + 0x8000
 # The player payload's base: V2.1's hciplayer's last LOAD ends at 0xe03b38. peq.py's is V1.36's (0xe20000, since 1.8.1).
 PLAYER_BASE = 0xe10000
 
-def patch_player(raw, out):
+def patch_player(raw, out):  # pragma: no mutate block
     """peq.patch_player for V2.1's hciplayer, at PLAYER_PROFILE's addresses."""
     from ipod import jal, patch_word
     from build import j
@@ -1815,7 +1815,7 @@ def m1_emit_themes(themes, theme, out):
     (out/'themes.inc').write_text(inc)
 
 
-def compile_payload(out):
+def compile_payload(out):  # pragma: no mutate block
     """Compile and link the payload."""
     extra = compile_common(out, out/'stock-demo')  # also writes the libc/libcstl imports navigation.c uses
     # -Wno-unused-function: the Q2 pages M1 replaces (ringnav_display) are out, and their iPod helpers (setting_click) with no caller
@@ -1997,7 +1997,7 @@ def takes(path):
     missing file too, goes on to build.py's own checks, as upstream's tests expect."""
     return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() in INPUTS
 
-def build(target_path, out, logo, dev=False, m1_release=None):
+def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mutate block
     """m1_release: an M1 Plus release's (name, tag), from tools/release_m1.py: the tag instead of
     the build's own, and the name in About and the manifest."""
     version = M1_TAG
