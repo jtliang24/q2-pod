@@ -1076,6 +1076,130 @@ def test_profile_battery_room(profile):
     assert profile.BATT_ROOM == room and profile.BT_REACH + 2 * profile.inc('STATUS_GAP') + 14 + widest <= room
 
 
+def toolbar_page(profile, *children):
+    """A NAVBAR_ONLY page: its 50 px toolbar, then what sits under it."""
+    return w('page', w('navbar', w('btn_return', at=[0, 0, 50, 50]), at=[0, 0, profile.UI_W, 50]), *children, kind='window')
+
+
+def test_settings_page(profile):
+    """The toolbar hidden and disabled, the list g.set_rows rows of g.set_row from g.set_top, a panel up the toolbar's
+    height at its own size."""
+    g = profile.SET0
+    root = toolbar_page(profile, w('list_view', kind='list_view', at=[0, 50, profile.UI_W, 240], default_item_height=str(profile.SET_STOCK_ROW)),
+                        w('panel', at=[10, 120, 200, 60]))
+    nav, lst, panel = profile.settings_page('page.bin', root, root[3][0])[3]
+    assert nav[2]['visible'] == nav[2]['enable'] == 'false' and nav[1] == [0, 0, profile.UI_W, 50]
+    assert lst[1] == [0, g.set_top, profile.UI_W, g.set_rows * g.set_row] and lst[2]['default_item_height'] == str(g.set_row)
+    assert panel[1] == [10, 70, 200, 60]
+
+
+def test_settings_page_text_clears_the_top_corner():
+    """A label that moves up into the glass's top corner ends clear of it; one lower down, and an image, keep their width."""
+    root = toolbar_page(ipod, w('note', kind='label', at=[8, 52, 375, 20]), w('scroller', kind='hscroll_label', at=[8, 190, 375, 20]),
+                        w('icon', kind='image', at=[8, 52, 375, 20]))
+    n = named(ipod.settings_page('page.bin', root, root[3][0]))
+    assert ipod.corner_inset(ipod.SET0.bar + 2) == 16
+    assert n['note'][1] == [8, 2, 375 - 8 - 16 - ipod.CORNER_SLACK, 20]
+    assert n['scroller'][1] == [8, 140, 375, 20] and n['icon'][1] == [8, 2, 375, 20]
+
+
+def test_settings_page_wants_nothing_under_the_toolbar(profile):
+    root = toolbar_page(profile, w('panel', at=[0, 40, 100, 20]))
+    with pytest.raises(ValueError, match='^page.bin: unexpected content under the toolbar$'):
+        profile.settings_page('page.bin', root, root[3][0])
+
+
+def song_row():
+    """A stock 78 px row in the 365 px table_client: its title, metadata, art and 70 px body."""
+    return w('row', w('title', kind='label', at=[60, 11, 200, 20]), w('meta', kind='label', at=[60, 40, 200, 16]),
+             w('art', kind='image', at=[8, 9, 52, 52]), w('art_label', kind='label', at=[8, 9, 52, 52]),
+             w('body', at=[0, 0, 365, 70]), kind='table_row', at=[0, 0, 365, 78], row_height='78')
+
+
+def songs(profile):
+    """Stock Songs: the toolbar, the action bar under it, a table of stock rows, the empty-state panel and a list of
+    settings-high rows."""
+    table = w('table', w('client', song_row(), kind='table_client', at=[0, 0, 365, 190],
+                         self_layout='default(x=0,y=0,w=365,h=190)'), kind='table_view', at=[0, 100, profile.UI_W, 190])
+    return toolbar_page(profile, w('view_navbar_allplay', at=[0, 50, 375, 50]), table, w('view', at=[0, 100, 375, 190]),
+                        w('rows', kind='list_view', at=[0, 50, profile.UI_W, 240], default_item_height=str(profile.SET0.set_row)))
+
+
+def test_library_page(profile):
+    """The toolbar hidden, the action bar at the top, the table from under it to BOTTOM, its client the screen's width,
+    its rows at the Songs pitch and body with their text and art re-centred; a list of settings-high rows keeps them."""
+    g = profile.SET0
+    pitch, body, inset = profile.page_rows(g, 'song')
+    root = songs(profile)
+    n = named(profile.library_page('localmusic/allmusic_page.bin', root, root[3][0]))
+    assert n['navbar'][2]['visible'] == n['navbar'][2]['enable'] == 'false'
+    assert n['view_navbar_allplay'][1] == [0, 0, 375, 50] and n['view'][1] == [0, 50, 375, 190]
+    assert n['table'][1] == [0, 50, profile.UI_W, profile.BOTTOM - 50]
+    assert n['client'][1][2] == profile.UI_W and n['client'][2]['self_layout'] == f'default(x=0,y=0,w={profile.UI_W},h=190)'
+    assert n['row'][1][3] == pitch and n['row'][2]['row_height'] == str(pitch) and n['body'][1][3] == body
+    assert n['title'][1][1] == profile.text_y(g, 11) and n['meta'][1][1] == profile.text_y(g, 40)
+    assert n['art'][1][1] == inset and n['art_label'][1][1] == 9  # art, not a label at its y
+    assert n['rows'][1] == [0, 0, profile.UI_W, profile.BOTTOM] and n['rows'][2]['item_height'] == str(g.set_row)
+
+
+def test_library_page_songs_action_row(profile):
+    """A set's plain action row: the row its height, the table under it to the bar."""
+    g = dataclasses.replace(profile.SET0, action_row=40)
+    root = songs(profile)
+    n = named(profile.library_page('localmusic/allmusic_page.bin', root, root[3][0], g=g))
+    assert n['view_navbar_allplay'][1] == [0, 0, 375, 40]
+    assert n['table'][1] == [0, 40, profile.UI_W, profile.UI_H - g.bar - 40]
+
+
+def test_library_page_playlists(profile):
+    """Playlists keep their toolbar, its right button clear of the corner, the list where it is; the editing actions
+    take the playlist pitch."""
+    g = profile.SET0
+    pitch = profile.page_rows(g, 'playlist')[0]
+    root = toolbar_page(profile, w('list', kind='list_view', at=[0, 100, profile.UI_W, 190]),
+                        w('action', kind='list_item', at=[0, 60 + 78, profile.UI_W, 78]))
+    root[3][0][3].append(w('gif_returnplay', at=[300, 10, 40, 30]))
+    n = named(profile.library_page(profile.LIBRARY_STOCK['playlist'], root, root[3][0]))
+    assert 'visible' not in n['navbar'][2] and n['btn_return'][1] == [0, 0, 50, 50]
+    assert n['gif_returnplay'][1] == [profile.UI_W - profile.corner_x(g.bar, 30) - 40, 10, 40, 30]
+    assert n['list'][1] == [0, 100, profile.UI_W, profile.BOTTOM - 100]
+    assert n['action'][1] == [0, 10 + pitch, profile.UI_W, pitch]
+
+
+def test_library_page_album_grid_buttons():
+    """Albums' grid buttons lose their black backgrounds; another colour, and another page's buttons, stay."""
+    def page():
+        button = w('button1', **{'style:normal:bg_color': '#000000', 'style:pressed:bg_color': '#202020', 'text_color': '#000000'})
+        return toolbar_page(ipod, button)
+    root = page()
+    button = named(ipod.library_page('localmusic/album_page.bin', root, root[3][0]))['button1'][2]
+    assert button == {'name': 'button1', 'style:normal:bg_color': '#00000000', 'style:pressed:bg_color': '#202020', 'text_color': '#000000'}
+    root = page()
+    assert named(ipod.library_page('folder_page.bin', root, root[3][0]))['button1'][2]['style:normal:bg_color'] == '#000000'
+
+
+def artist(layout='default(x=0,y=40,w=100%,h=170)'):
+    return toolbar_page(ipod, w('tabs', w('list_view_album', at=[0, 0, 375, 170]), w('other', at=[0, 0, 375, 170]),
+                                kind='pages', at=[0, 40, 375, 170], self_layout=layout))
+
+
+def test_library_page_artist_tabs():
+    """An artist's tabs, and its albums' list, reach BOTTOM."""
+    root = artist()
+    n = named(ipod.library_page(ipod.ARTIST_PAGE, root, root[3][0]))
+    assert n['tabs'][1] == [0, 40, 375, ipod.BOTTOM - 40] and n['tabs'][2]['self_layout'] == f'default(x=0,y=40,w=100%,h={ipod.BOTTOM - 40})'
+    assert n['list_view_album'][1][3] == ipod.BOTTOM - 40 and n['other'][1][3] == 170
+
+
+@pytest.mark.parametrize('root,message', [
+    (artist('default(x=0,y=40,w=100%,h=160)'), 'Unexpected tabs layout'),
+    (toolbar_page(ipod, w('list', kind='tab_control', at=[0, 70, 375, 220])), 'localmusic/artistinfo_page.bin: unexpected list position'),
+    (toolbar_page(ipod, w('view_navbar_allplay', at=[0, 50, 375, 40])), 'localmusic/artistinfo_page.bin: unexpected action bar')])
+def test_library_page_wants_stock(root, message):
+    with pytest.raises(ValueError, match=f'^{message}$'):
+        ipod.library_page(ipod.ARTIST_PAGE, root, root[3][0])
+
+
 TEXT_SITES = {'0x4b3a80': 'pitch', '0x4b2a48': 'pitch', '0x4b3ab8': 'body', '0x4b3b64': 'text_art',
               '0x4ac6fc': 'text_art', '0x4afca4': 'text_art', '0x4ac774': 'text_art_inset', '0x4afd14': 'text_art_inset'}
 
