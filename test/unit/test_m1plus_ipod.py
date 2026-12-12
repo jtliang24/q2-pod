@@ -1,9 +1,13 @@
 """tools/m1plus_ipod.py's page rewrites on small synthetic V2.1 trees built to the shape each one checks for."""
 import copy
+import re
+import struct
 
 import pytest
 
 import m1plus_ipod
+from test_build import image
+from test_ipod import CLEAR, CLEAR_ROWS, list_styles, style_audit
 
 STATES = ('normal', 'disable', 'focused')
 
@@ -139,6 +143,28 @@ def test_clear_icon(monkeypatch):
     assert data == b'ring' and args[-1] == 'png:-' and ('-alpha', 'shape') in zip(args, args[1:])
 
 
+def test_quiet_icon(monkeypatch):
+    """Trimmed, shrunk to 24 px and coloured as the quiet glyphs, centred in 28 px: greyer when pressed."""
+    calls = []
+    for name in ('p_fav.png', 'p_favdown.png'):
+        monkeypatch.setitem(m1plus_ipod.AUDIT['quiet_icons'], name, m1plus_ipod.sha(name.encode()))
+    monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: calls.append((a, data)) or b'png')
+    assert m1plus_ipod.quiet_icon('p_fav.png', b'p_fav.png') == m1plus_ipod.quiet_icon('p_favdown.png', b'p_favdown.png') == b'png'
+    (plain, data), (down, _) = calls
+    assert data == b'p_fav.png' and plain[:3] == ('png:-', '-trim', '+repage') and plain[-len(m1plus_ipod.ipod.PNG_OUT):] == tuple(m1plus_ipod.ipod.PNG_OUT)
+    assert ('-resize', '24x24') in zip(plain, plain[1:]) and ('-extent', '28x28') in zip(plain, plain[1:])
+    assert plain[plain.index('-fill') + 1] == '#eeeeee' and down[down.index('-fill') + 1] == '#aaaaaa'
+    assert [a for a in plain if a not in ('#eeeeee',)] == [a for a in down if a not in ('#aaaaaa',)]
+
+
+@pytest.mark.parametrize('name,data', [('p_fav.png', b'not V2.1'), ('p_other.png', b'p_fav.png')])
+def test_quiet_icon_is_audited(monkeypatch, name, data):
+    monkeypatch.setitem(m1plus_ipod.AUDIT['quiet_icons'], 'p_fav.png', m1plus_ipod.sha(b'p_fav.png'))
+    monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: pytest.fail('ran ImageMagick'))
+    with pytest.raises(ValueError, match=f'^{name}: unaudited control icon$'):
+        m1plus_ipod.quiet_icon(name, data)
+
+
 def w(name, *children, kind='view', at=None, **props):
     return [kind, list(at or [0, 0, 10, 10]), {'name': name, **props}, list(children)]
 
@@ -200,6 +226,50 @@ def test_status_bar_battery_room(monkeypatch):
     monkeypatch.setattr(m1plus_ipod.ipod, 'CLOCK_GAP', m1plus_ipod.ipod.CLOCK_GAP + 1)
     with pytest.raises(ValueError, match='^Status bar battery needs'):
         m1plus_ipod.status_bar(status_bar())
+
+
+def test_back_chevron(monkeypatch):
+    """A slim `<` drawn on a clear canvas four times BACK_W x STATUS_H, then shrunk to it: nothing of V2.1's kept."""
+    calls = []
+    monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: calls.append((a, data)) or b'png')
+    assert m1plus_ipod.back_chevron() == b'png'
+    (args, data), = calls
+    back_w, height = m1plus_ipod.BACK_W, m1plus_ipod.ipod.STATUS_H
+    assert data == b'' and args[:3] == ('-size', f'{back_w * 4}x{height * 4}', 'xc:none')
+    draw = args[args.index('-draw') + 1]
+    assert draw.startswith('scale 4,4 ') and 'stroke white' in draw and draw.endswith("path 'M17,7 L9,15 L17,23'")
+    assert args[args.index('-resize') + 1] == f'{back_w}x{height}!' and args[-len(m1plus_ipod.ipod.PNG_OUT):] == tuple(m1plus_ipod.ipod.PNG_OUT)
+
+
+def test_status_icon_ships_the_tap_glyph(monkeypatch):
+    """bar_play.png, checked against V2.1's hash, is drawn as the copy's pause glyph and bar_pause.png as its play; any
+    other is its own."""
+    calls = []
+    monkeypatch.setattr(m1plus_ipod.ipod, 'STATUS_ICONS', {})  # status_icon replaces it; restored after
+    monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: calls.append((a, data)) or b'png')
+    names = ('bar_play.png', 'bar_pause.png', 'bar_bt.png')
+    for name in names:
+        monkeypatch.setitem(m1plus_ipod.AUDIT['status_icons'], name, m1plus_ipod.sha(name.encode()))
+        assert m1plus_ipod.status_icon(name, name.encode()) == b'png'
+    shipped = dict(zip(names, calls))
+    calls.clear()
+    m1plus_ipod.ipod.STATUS_ICONS = {name: m1plus_ipod.sha(b'drawn') for name in names}
+    for name in names:
+        m1plus_ipod.ipod.status_icon(name, b'drawn')
+    drawn = dict(zip(names, calls))
+    assert shipped['bar_play.png'] == drawn['bar_pause.png'] and shipped['bar_pause.png'] == drawn['bar_play.png']
+    assert shipped['bar_bt.png'] == drawn['bar_bt.png'] and drawn['bar_play.png'] != drawn['bar_pause.png']
+
+
+def test_status_icon_is_audited(monkeypatch):
+    """The drawn glyph is made only from V2.1's audited bytes of the shipped name; a name V2.1's audit lacks is refused."""
+    monkeypatch.setattr(m1plus_ipod.ipod, 'STATUS_ICONS', {})
+    monkeypatch.setitem(m1plus_ipod.AUDIT['status_icons'], 'bar_play.png', m1plus_ipod.sha(b'bar_play.png'))
+    monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: pytest.fail('ran ImageMagick'))
+    with pytest.raises(ValueError, match='^bar_pause.png: unaudited status icon$'):
+        m1plus_ipod.status_icon('bar_play.png', b'not V2.1')
+    with pytest.raises(KeyError):
+        m1plus_ipod.status_icon('bar_other.png', b'bar_play.png')
 
 
 def volume():
@@ -369,6 +439,36 @@ def test_home_card():
     assert art[1][0] * 2 + art[1][2] == m1plus_ipod.CARD and label[2]['text'] == 'Folder'
 
 
+def test_home_arrow(monkeypatch):
+    """The carousel's arrows: slim white chevrons pointing out, drawn at four times ARROW_W, then shrunk to it."""
+    calls = []
+    monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: calls.append((a, data)) or b'png')
+    assert m1plus_ipod.home_arrow('home_left') == m1plus_ipod.home_arrow('home_right') == b'png'
+    (left, data), (right, _) = calls
+    side = m1plus_ipod.ARROW_W
+    for args in (left, right):
+        assert args[:3] == ('-size', f'{side * 4}x{side * 4}', 'xc:none') and args[args.index('-resize') + 1] == f'{side}x{side}!'
+        assert args[args.index('-draw') + 1].startswith('scale 4,4 ') and args[-len(m1plus_ipod.ipod.PNG_OUT):] == tuple(m1plus_ipod.ipod.PNG_OUT)
+    xs = [[int(x) for x in re.findall(r'[ML](\d+),', args[args.index('-draw') + 1])] for args in (left, right)]
+    assert data == b'' and xs[0][1] < xs[0][0] == xs[0][2] and xs[1][1] > xs[1][0] == xs[1][2]  # < then >
+
+
+def test_home_card_shortcut(monkeypatch):
+    """The Shortcut card: an accent disc filling CARD_ART with the white glyph, drawn at 4x; pressed, the same at half
+    brightness."""
+    calls = []
+    monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: calls.append((a, data)) or b'png')
+    assert m1plus_ipod.home_card_shortcut() == m1plus_ipod.home_card_shortcut(down=True) == b'png'
+    (up, data), (down, _) = calls
+    side, half = m1plus_ipod.CARD_ART, m1plus_ipod.CARD_ART / 2
+    assert data == b'' and up[:3] == ('-size', f'{side * 4}x{side * 4}', 'xc:none') and up[up.index('-resize') + 1] == f'{side}x{side}!'
+    assert up[up.index('-fill') + 1] == '#5B7CF9' and up[up.index('-draw') + 1] == f'scale 4,4 circle {half},{half} {half},0.5'
+    assert up[up.index('-stroke') + 1] == 'white' and up[-len(m1plus_ipod.ipod.PNG_OUT):] == tuple(m1plus_ipod.ipod.PNG_OUT)
+    shade = ('-channel', 'RGB', '-evaluate', 'multiply', '0.5', '+channel')
+    at = down.index('-channel')
+    assert '-evaluate' not in up and down[at:at + len(shade)] == shade and down[:at] + down[at + len(shade):] == up
+
+
 def playing():
     """V2.1's playing_page.bin: app_gesture > view_local (its widgets as NP_LOCAL) and view_dlna, 438 high."""
     M1 = m1plus_ipod.M1
@@ -456,6 +556,46 @@ def test_playing_page_lyrics_fit(monkeypatch):
         m1plus_ipod.playing_page(playing())
 
 
+def test_playing_stock(monkeypatch):
+    """Centred Now Playing: V2.1's audited page, its black under the art, the cover clickable on the centre line, the
+    marquee holds, the iPod's bar on V2.1's row and the lyrics across their column."""
+    M1, ipod = m1plus_ipod.M1, m1plus_ipod.ipod
+    root = playing()
+    _child(root, 'app_gesture', 'view_local', 'slide_view_view', 'slide_view', 'view', m1plus_ipod.M1_VIEW_COVER)[1] = [36, 0, 254, 254]
+    data = ipod.encode(root)
+    monkeypatch.setitem(m1plus_ipod.UI_ASSETS, m1plus_ipod.PLAYING_PAGE, m1plus_ipod.sha(data))
+    out = ipod.decode(m1plus_ipod.playing_stock(data))
+    named = {n[2].get('name'): n for n in ipod.walk(out)}
+    assert out[2]['style:normal:bg_color'] == '#000000' and out[1] == root[1]
+    cover = named[m1plus_ipod.M1_VIEW_COVER]
+    assert cover[2]['clickable'] == 'true' and cover[1] == [(ipod.UI_W - 254) // 2, 0, 254, 254]
+    hold = str(ipod.inc('MARQUEE_HOLD_MS'))
+    assert all(named[n][2]['delay'] == named[n][2]['lull'] == hold for n in ('scrlabel_title', 'scrlabel_artist'))
+    slider = named['slider_play']
+    assert slider[1] == [M1['NP_BAR_X'], m1plus_ipod.NP_STOCK_BAR_CY - 15, M1['NP_BAR_W'], 30] and slider[2]['style:normal:icon'] == ''
+    assert named['view_lrc'][2]['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)'
+    assert named['label_lyricmsg'][2]['self_layout'] == 'default(x=0,y=100,w=100%,h=28)'
+    assert named['view_buttons'][1] == [0, 372, 320, 66] and named['app_gesture'][1] == [0, 0, 320, 438]  # V2.1's layout
+
+
+@pytest.mark.parametrize('change,message', [
+    (lambda r: r[2].update(extra='1'), 'playing_page.bin: unaudited UI asset'),
+    (lambda r: _child(r, 'app_gesture', 'view_local', 'slide_view_view', 'slide_view', 'view', 'img_playcover')[1].__setitem__(0, 33),
+     'Unexpected Centred cover'),
+    (lambda r: _child(r, 'app_gesture', 'view_local', 'slider_play')[1].__setitem__(1, 340), 'Unexpected progress bar'),
+    (lambda r: _child(r, 'app_gesture', 'view_local', 'slide_view_view', 'slide_view', 'view_lyrics', 'label_lyricmsg')[2].update(
+        self_layout='default(x=0,y=0,w=100%,h=28)'), 'Unexpected lyrics page')])
+def test_playing_stock_wants_stock(monkeypatch, change, message):
+    root = playing()
+    _child(root, 'app_gesture', 'view_local', 'slide_view_view', 'slide_view', 'view', m1plus_ipod.M1_VIEW_COVER)[1] = [36, 0, 254, 254]
+    audited = m1plus_ipod.sha(m1plus_ipod.ipod.encode(root))
+    change(root)
+    data = m1plus_ipod.ipod.encode(root)
+    monkeypatch.setitem(m1plus_ipod.UI_ASSETS, m1plus_ipod.PLAYING_PAGE, audited if 'unaudited' in message else m1plus_ipod.sha(data))
+    with pytest.raises(ValueError, match=f'^{message}$'):
+        m1plus_ipod.playing_stock(data)
+
+
 def settings(rows=64):
     """A V2.1 settings page: the 50 px toolbar, then its list of rows a scroll view and V2.1's scroll bar, each 400 high."""
     lst = w('list_view', w('scroll_view', kind='scroll_view', at=[0, 0, 320, 400]), w('scroll_bar', kind='scroll_bar_m', at=[314, 0, 6, 400]),
@@ -499,6 +639,46 @@ def test_settings_page_wants_stock(change, message):
         m1plus_ipod.REWRITES['audiosetting_page.bin'](root)
 
 
+def slides():
+    """A V2.1 Date & Time page: a slide view of two slides, each its own numbered 50 px toolbar over a list of 64 px
+    rows to the slide's foot, the indicator under the slides."""
+    def slide(i, height):
+        lst = w('list_view', w('scroll_view', kind='scroll_view', at=[0, 0, 320, height - 50]),
+                w('scroll_bar', kind='scroll_bar_m', at=[314, 0, 6, height - 50]), kind='list_view', at=[0, 50, 320, height - 50],
+                default_item_height='64')
+        return w(f'view_slide{i}', w(f'{m1plus_ipod.NAVBAR}{i}', at=[0, 0, 320, 50]), lst, at=[0, 0, 320, height])
+    holder = w('slide_view_view', w('slide_view', slide(1, 400), slide(2, 380), kind='slide_view'), w('slide_indicator', kind='slide_indicator'))
+    return ['window', [0, 0, 320, 480], {'name': 'datetime_page'}, [holder]]
+
+
+@pytest.mark.parametrize('page', m1plus_ipod.SETTINGS_SLIDES)
+def test_settings_page_slides(page):
+    """Each slide loses its own toolbar, and its list runs from SET_TOP to the slide's foot, its scroll view and bar as
+    tall."""
+    g = m1plus_ipod.ipod.SET0
+    root = m1plus_ipod.REWRITES[page](slides())
+    holder, = root[3]
+    for slide, height in zip(holder[3][0][3], (400, 380)):
+        nav, lst = slide[3]
+        assert nav[2]['visible'] == nav[2]['enable'] == 'false' and slide[1][3] == height
+        assert lst[1] == [0, g.set_top, 320, height - g.set_top] and lst[2]['default_item_height'] == str(g.set_row)
+        assert [c[1][3] for c in lst[3]] == [height - g.set_top] * 2
+    assert holder[3][1] == slides()[3][0][3][1]
+
+
+@pytest.mark.parametrize('change,message', [
+    (lambda r: r[3][0][3][0][3][1][3][0][1].__setitem__(3, 40), 'unexpected toolbar'),
+    (lambda r: r[3][0][3][0][3][0][3].append(w(m1plus_ipod.NAVBAR + '9', at=[0, 0, 320, 50])), 'unexpected toolbar'),
+    (lambda r: r[3][0][3][0][3][1][3][1][2].update(default_item_height='78'), 'unexpected settings list')])
+def test_settings_page_slides_want_stock(change, message):
+    """A slide whose toolbar isn't one 320x50 navigationbar_view, or whose list isn't V2.1's, is refused."""
+    path = m1plus_ipod.SETTINGS_SLIDES[0]
+    root = slides()
+    change(root)
+    with pytest.raises(ValueError, match=f'^{path}: {message}$'):
+        m1plus_ipod.REWRITES[path](root)
+
+
 def library():
     """A V2.1 library page: an empty toolbar V2.1 fills at run time, then a table of 60 px rows from y 50 to BOTTOM, its
     310 px client and its scroll bar."""
@@ -530,6 +710,15 @@ def test_library_page_folders_layout():
     assert table[2]['self_layout'] == f'default(x=0,y=0,w=100%,h={m1plus_ipod.ipod.BOTTOM})'
 
 
+def test_library_page_keeps_a_childs_own_height():
+    """Only a child as tall as V2.1's list takes the new list's height; one of its own height keeps it."""
+    root = library()
+    root[3][1][3][1][1][3] = 200
+    table = m1plus_ipod.REWRITES['allmusic_page.bin'](root)[3][1]
+    client, bar = table[3]
+    assert client[1][3] == m1plus_ipod.ipod.BOTTOM and bar[1][3] == 200
+
+
 @pytest.mark.parametrize('change,message', [
     (lambda r: r[3][0][3].append(w('btn')), 'allmusic_page.bin: unexpected toolbar'),
     (lambda r: r[3][1][1].__setitem__(3, 300), 'allmusic_page.bin: unexpected list'),
@@ -541,6 +730,119 @@ def test_library_page_wants_stock(change, message):
     change(root)
     with pytest.raises(ValueError, match=f'^{message}$'):
         m1plus_ipod.REWRITES['allmusic_page.bin'](root)
+
+
+@pytest.mark.parametrize('path', ['dialog/kbaddplaylist_dialog.bin', 'playset/equalizer_page.bin'])
+def test_patch_asset_leaves_a_page_without_a_rewrite(monkeypatch, path):
+    """An audited page that REWRITES doesn't name ships as it is, once it round-trips as its kind."""
+    root = w(path, kind='dialog' if path.startswith('dialog/') else 'window')
+    data = m1plus_ipod.ipod.encode(root)
+    monkeypatch.setitem(m1plus_ipod.UI_ASSETS, path, m1plus_ipod.sha(data))
+    assert path not in m1plus_ipod.REWRITES and m1plus_ipod.patch_asset(path, data) == data
+
+
+def test_patch_asset_applies_the_rewrite(monkeypatch):
+    """A REWRITES page is decoded, rewritten and encoded: the bytes of its rewritten tree."""
+    data = m1plus_ipod.ipod.encode(settings())
+    monkeypatch.setitem(m1plus_ipod.UI_ASSETS, 'audiosetting_page.bin', m1plus_ipod.sha(data))
+    out = m1plus_ipod.patch_asset('audiosetting_page.bin', data)
+    assert out != data and out == m1plus_ipod.ipod.encode(m1plus_ipod.REWRITES['audiosetting_page.bin'](settings()))
+
+
+@pytest.mark.parametrize('path,root,message', [
+    ('audiosetting_page.bin', settings(), 'audiosetting_page.bin: unaudited UI asset'),
+    ('dialog/kbaddplaylist_dialog.bin', w('x', kind='window'), 'dialog/kbaddplaylist_dialog.bin: expected a dialog page'),
+    ('system_bar.bin', w('system_bar'), 'system_bar.bin: expected a system_bar page'),
+    ('playset/equalizer_page.bin', w('x', kind='dialog'), 'playset/equalizer_page.bin: expected a window page')])
+def test_patch_asset_wants_stock(monkeypatch, path, root, message):
+    """The bytes must be the audited ones, and the page the kind its path says."""
+    data = m1plus_ipod.ipod.encode(root)
+    monkeypatch.setitem(m1plus_ipod.UI_ASSETS, path, m1plus_ipod.sha(b'' if 'unaudited' in message else data))
+    with pytest.raises(ValueError, match=f'^{message}$'):
+        m1plus_ipod.patch_asset(path, data)
+
+
+def test_patch_asset_wants_a_round_trip(monkeypatch):
+    """A page whose bytes don't come back from its decoded tree (here, bytes after a type's NUL) is refused."""
+    data = bytearray(m1plus_ipod.ipod.encode(w('x', kind='window')))
+    data[4 + len('window') + 1] = ord('!')
+    monkeypatch.setitem(m1plus_ipod.UI_ASSETS, 'home_page.bin', m1plus_ipod.sha(bytes(data)))
+    with pytest.raises(ValueError, match='^home_page.bin: UI round trip differs$'):
+        m1plus_ipod.patch_asset('home_page.bin', bytes(data))
+
+
+def test_patch_style(monkeypatch):
+    """A style file takes its audited edits through the copy's patch_style."""
+    monkeypatch.setitem(m1plus_ipod.AUDIT['styles'], 'other.bin', style_audit(CLEAR_ROWS))
+    assert m1plus_ipod.patch_style('other.bin', list_styles()) == list_styles(normal=CLEAR, focused=CLEAR)
+    with pytest.raises(KeyError):
+        m1plus_ipod.patch_style('unaudited.bin', list_styles())
+
+
+SYMBOLS = {'compact_set_row_layout': 0x40a000, 'ipod_list_layout': 0x40b000, 'ringnav_boot': 0x40c000}
+
+
+def code_patches():
+    """(address, V2.1 word, patched word, purpose) for each word patch_code changes, in its order."""
+    audit, M1 = m1plus_ipod.AUDIT, m1plus_ipod.M1
+    values = {'pitch': M1['LIB_PITCH'], 'body': M1['LIB_BODY']}
+    immediates = [(int(at, 16), int(old, 16), int(old, 16) & 0xffff0000 | values.get(group['value'], group['value']), group['purpose'])
+                  for group in audit['immediates'] for at, old in group['sites']]
+    rows = audit['row_layout_calls']
+    playing, home = audit['playing'], audit['home']
+    return [*immediates, *[(int(at, 16), int(old, 16), 0x0c102800, rows['purpose']) for at, old in rows['sites']],
+            *[(at, 0x0320f809, 0, 'library rebind retains the width owned by its row layouter') for at in (0x532f6c, 0x527918)],
+            (M1['LIST_VIEW_LAYOUT_SLOT'], M1['LIST_VIEW_LAYOUT'], 0x40b000, 'settings lists stack SET_ROW rows and map their children'),
+            *[(int(at, 16), int(old, 16), int(new, 16), why) for at, old, new, why in playing['status_tap']],
+            *[(int(at, 16), int(old, 16), 0, why) for _, _, at, old, why in home['unbound']],
+            (int(home['boot_resume'][0], 16), int(home['boot_resume'][1], 16), 0x0c103000, home['boot_resume'][2])]
+
+
+def code_pins():
+    """(address, V2.1 word, purpose) for each word patch_code needs as it is."""
+    playing, home = m1plus_ipod.AUDIT['playing'], m1plus_ipod.AUDIT['home']
+    return [*[(int(at, 16), int(old, 16), why) for group in ('recursive_lookups', 'ab_dots', 'volume_init') for at, old, why in playing[group]],
+            *[(int(at, 16), int(old, 16), why) for at, old, why in home['safe_returns']],
+            *[(int(at, 16), int(event, 16), 'the pointer-up event id') for at, event, *_ in home['unbound']]]
+
+
+def demo():
+    """A synthetic demo holding V2.1's word at every patched and pinned site."""
+    data = image(0x510000)
+    for at, old, *_ in [*code_patches(), *code_pins()]:
+        struct.pack_into('<I', data, at - 0x3ff000, old)
+    return data
+
+
+def test_patch_code():
+    """Every audited word patched in order, each in the manifest; every pinned word left as it is."""
+    patches, pins = code_patches(), code_pins()
+    assert len({at for at, *_ in patches + pins}) == len(patches) + len(pins)
+    data = demo()
+    assert m1plus_ipod.patch_code(data, dict(SYMBOLS)) == [{'address': hex(at), 'original': hex(old), 'patched': hex(new), 'purpose': why}
+                                                           for at, old, new, why in patches]
+    assert [struct.unpack_from('<I', data, at - 0x3ff000)[0] for at, *_ in patches] == [new for _, _, new, _ in patches]
+    assert [struct.unpack_from('<I', data, at - 0x3ff000)[0] for at, *_ in pins] == [old for _, old, _ in pins]
+
+
+@pytest.mark.parametrize('pinned', [0, -1])
+def test_patch_code_wants_the_pinned_words(pinned):
+    """A pinned word that isn't V2.1's stops the patch, naming its address and why it's pinned."""
+    at, old, why = code_pins()[pinned]
+    data = demo()
+    struct.pack_into('<I', data, at - 0x3ff000, old ^ 1)
+    with pytest.raises(ValueError, match='^' + re.escape(f'{at:#x}: unexpected instruction ({why})') + '$'):
+        m1plus_ipod.patch_code(data, dict(SYMBOLS))
+
+
+def test_pin():
+    data = image(0x1000)
+    struct.pack_into('<I', data, 0x1010, 0x24060001)
+    assert m1plus_ipod.pin(data, 0x400010, 0x24060001, 'kept') is None
+    with pytest.raises(ValueError, match=r'^0x400010: unexpected instruction \(kept\)$'):
+        m1plus_ipod.pin(data, 0x400010, 0x24060000, 'kept')
+    with pytest.raises(ValueError, match='^Unmapped address 402000$'):
+        m1plus_ipod.pin(data, 0x402000, 0, 'kept')
 
 
 def test_every_rewrite_is_tested():
