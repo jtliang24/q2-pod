@@ -18,6 +18,45 @@ from test_build import image, taglib, dispatch
 from test_ipod import style_file, w
 
 
+def m1_t9():
+    label = test_build.label
+    return test_build.ui(['view', [0, 0, 1, 1], {'name': 'upper'}, [label('中', name='page:chinese')]],
+                         ['view', [0, 0, 1, 1], {'name': 'lower'}, [label('中', name='page:chinese'),
+                                                                    label('《》', name='opt:《》'), label('，', name='，')]])
+
+
+def test_m1_english_ui_t9_key_toggles_case():
+    root = ipod.decode(m1plus.m1_english_ui('kb_default_t9.bin', ipod.encode(m1_t9())))
+    upper, lower = root[3]
+    assert upper[3][0][2] == {'text': 'abc', 'name': 'page:lower'}
+    assert lower[3][0][2] == {'text': 'ABC', 'name': 'page:upper'}
+    assert lower[3][1][2] == {'text': '«»', 'name': 'opt:«»'}
+    assert lower[3][2][2] == {'text': ',', 'name': ','}  # the keys keep no language pack line
+
+
+def test_m1_english_ui_other_pages_keep_their_names_and_take_a_pack_line():
+    label = test_build.label
+    data = ipod.encode(test_build.ui(label('取消', name='page:chinese'), label('取消', name='opt:《》'), label('plain')))
+    root = ipod.decode(m1plus.m1_english_ui('other.bin', data))
+    assert [n[2] for n in root[3]] == [{'text': 'Cancel', 'name': 'page:chinese', 'tr_text': 'Cancel'},
+                                       {'text': 'Cancel', 'name': 'opt:《》', 'tr_text': 'Cancel'}, {'text': 'plain'}]
+
+
+def test_m1_english_ui_about_page_keeps_polish():
+    label = test_build.label
+    data = ipod.encode(test_build.ui(label('a，b')))
+    assert test_build.texts(m1plus.m1_english_ui('systemset/screensaver_about.bin', data)) == ['a, b']
+    with pytest.raises(ValueError, match=r'^Chinese left in systemset/screensaver_about.bin$'):
+        m1plus.m1_english_ui('systemset/screensaver_about.bin', ipod.encode(test_build.ui(label('文件夹'))))
+
+
+def test_m1_english_ui_refuses_a_file_it_cannot_rewrite():
+    data = bytearray(ipod.encode(test_build.ui()))
+    data[4 + 31] = 1  # stray byte in the widget type's padding
+    with pytest.raises(ValueError, match=r'^x: UI round trip differs$'):
+        m1plus.m1_english_ui('x', bytes(data))
+
+
 def test_web_page_titles_the_transfer_page_for_the_m1():
     path = 'usr/share/web/index.html'
     text = '<title>Shanling Q2</title>\n' + '\n'.join(old for old, _ in build.WEB[path])  # the patch adds the other

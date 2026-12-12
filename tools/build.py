@@ -1167,7 +1167,6 @@ ENGLISH = {
 ENGLISH_IN = {'testmode/test_key.bin': {'中': 'Centre'},
               'dialog/search_dialog.bin': {'专辑': 'Albums', '风格': 'Genres'},
               'systemset/screensaver_about.bin': {}}
-KEYS = {'kb_default_t9.bin': {'opt:《》': 'opt:«»'}}  # a T9 keyboard's keys renamed with their text
 
 # The T9 keyboard (stock's kb_default_t9, every text box's), rebuilt page by page: three rows of four keys
 # (five on the symbols page) over the inset bottom row, which clears the screen's rounded corners as stock's

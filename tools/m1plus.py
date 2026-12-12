@@ -9,11 +9,11 @@ import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
-                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, LOCK_CLOCK_12H, WIFI_LPS, ICONS,
+                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
-                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN, KEYS, english_ui,
+                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN,
                    LABELS, relabel)
 
 MODEL = 'Shanling M1 Plus'
@@ -82,6 +82,9 @@ BLUEALSA_SHA = '0a4ffb7cc8207a46a3568440c5f31022b7125befd164e2f1af52537340a9892a
 # V2.1 also reads the RTC back each time demo starts (platform_init's toolsGetRtcTime), local time
 # too: it reads UTC as well, or every start would shift the clock by the zone's offset.
 RTC_READ_M1PLUS = (b'hwclock -s\0\0', b'hwclock -su\0')
+# V2.1's lock clock formats: its 12-hour clock_time pair written as the 24-hour one (build.py's until 2.0.0, whose
+# V1.39 lock clock is 24-hour only).
+LOCK_CLOCK_12H = (b'hh:mm\0\0\0HH:TT\0', b'hh:mm\0\0\0H:mm\0\0')
 # HiFi Music's sign-in and account pages' title and Register button, which V2.1 sets from literals in its code
 # (widget_set_text_utf8 in dialog_userlogin_page_init and dialog_userlogout_page_init): Account and Sign Up, in place.
 HIFI_ACCOUNT = (b'navbar_signin_style\0' + '注册\0\0用户登录\0'.encode(), b'navbar_signin_style\0Sign Up\0Account\0\0\0\0\0\0')
@@ -1932,7 +1935,7 @@ M1_ENGLISH = {
         'Use the same Wi-Fi as your browser. Stay on this page: leaving it stops the transfer.',
     'USB已连接': 'USB Connected'}
 M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'},  # Screen Off: never (powerm_lighton)
-                 'kb_default_t9.bin': {**ENGLISH_IN['kb_default_t9.bin'], '英': 'abc', '，': ',', '。？！': '.?!'},
+                 'kb_default_t9.bin': {'中': 'abc', '《》': '«»', '英': 'abc', '，': ',', '。？！': '.?!'},
                  'kb_ascii_t9.bin': {'《》': '«»'}}
 # V2.1's Wi-Fi File Transfer page: its title label shows the whole title (V2.1's length cuts it at 17 characters),
 # and its instruction scrolls when a language's line is wider than the screen, as the Q2's (wifits_info1) does.
@@ -1958,8 +1961,34 @@ def userlogin_page(data):
     return encode(root)
 M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.1 page -> its edit, before english_ui
             'hifi/userlogin_page.bin': userlogin_page}
-M1_KEYS = {**KEYS, 'kb_default_t9.bin': {**KEYS['kb_default_t9.bin'], '，': ',', 'opt:。？！': 'opt:.?!'},
-           'kb_ascii_t9.bin': KEYS['kb_default_t9.bin']}
+M1_KEYS = {'kb_default_t9.bin': {'opt:《》': 'opt:«»', '，': ',', 'opt:。？！': 'opt:.?!'},
+           'kb_ascii_t9.bin': {'opt:《》': 'opt:«»'}}
+
+
+def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN, keys=M1_KEYS):
+    """build.py english_ui as it was before 2.0.0's keyboard (unported on the M1): rel's widgets' Chinese text in
+    English, and on a keyboard of keys its EN key a case key and its keys renamed with their text."""
+    from ipod import decode, encode, walk
+    root = decode(data)
+    check(encode(root) == data, f'{rel}: UI round trip differs')
+    upper = {id(n) for page in walk(root) if page[2].get('name') == 'upper' for n in walk(page)}
+    for n in walk(root):
+        props = n[2]
+        if rel in keys and props.get('name') == 'page:chinese':  # EN: the case toggle
+            props['name'], props['text'] = ('page:lower', 'abc') if id(n) in upper else ('page:upper', 'ABC')
+        if rel in keys and props.get('name') in keys[rel]:
+            props['name'] = keys[rel][props['name']]
+        text = props.get('text', '')
+        if not CJK.search(text):
+            continue
+        if rel == 'systemset/screensaver_about.bin':  # Polish, with a full-width comma
+            props['text'] = text.replace('，', ', ')
+        else:
+            props['text'] = english_in.get(rel, {}).get(text) or english[text]
+            if rel not in keys:  # a language pack's line for it (language.c); the keyboard's keys stay
+                props['tr_text'] = props['text']
+    check(not any(CJK.search(n[2].get('text', '')) for n in walk(root)), f'Chinese left in {rel}')
+    return encode(root)
 # V2.1's strings/en_US.bin relabelled as the Q2's is (build.py relabel): upstream's LABELS rows whose key and old value
 # V2.1 shares, then V2.1's own keys: Idle is Power (as the Q2's system_powermanager), the System row sset_prove
 # (Chinese in stock's English) Certification, and V2.1's other Chinese values and full-width commas in English. The
@@ -2356,7 +2385,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         data = (m1plus_ipod.patch_asset(rel, original) if rel in m1plus_ipod.UI_ASSETS else
                 M1_PAGES[rel](original) if rel in M1_PAGES else original)
         if rel in chinese:
-            data = english_ui(rel, data, M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS)
+            data = m1_english_ui(rel, data)
         if data == original:
             continue
         target = out/'ui'/rel; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
