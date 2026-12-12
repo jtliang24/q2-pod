@@ -6,11 +6,6 @@
 #include "navigation.h"
 
 #define PICK_SLOT 16
-#if M1PLUS /* Card games and their input await an M1 Plus port. */
-#define PICK_KINDS 1
-#else
-#define PICK_KINDS 2
-#endif
 
 static int shortcut_pick(void *ctx, event_t *event) {
     int c = (int)(long)ctx;
@@ -41,7 +36,7 @@ void shortcut_rows(widget_t *view) {
     int s = shortcut(), slots[APPS_MAX];
     for (unsigned k = 0; k < sizeof fixed; ++k)
         pick_row(view, s == fixed[k], tr(shortcut_names[fixed[k]]), fixed[k]);
-    for (int game = 0; game < PICK_KINDS; ++game)
+    for (int game = 0; game < 2; ++game)
         for (int k = 0, n = addon_sorted(game, slots); k < n; ++k) {
             const char *id = addon_slot_id(slots[k]);
             pick_row(view, s == SHORTCUT_APP && !strcmp(id, shortcut_app()), addon_name_of(id),

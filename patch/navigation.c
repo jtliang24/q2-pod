@@ -2147,7 +2147,12 @@ static void confirm_verb(widget_t *w) {
                        : widget_lookup(w, "msg_delcheckbutton", 0) ? tr("Delete")
                                                                    : (const char *)0;
     if (!verb) return;
+#if M1PLUS
+    const char *button = w == st.confirm_win && st.confirm_split ? "btn_enter" : "img_enter";
+    widget_t *ok = widget_lookup(w, button, 0);
+#else
     widget_t *ok = widget_lookup(w, "img_enter", 0);
+#endif
     char now[64] = "";
     if (!ok) return;
     widget_get_text_utf8(ok, now, sizeof now);
@@ -3718,7 +3723,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         bar_sync(bar);
         bar_title_sync(top);
         bar_title(bar, top);
-        if (!M1PLUS && w == bar && P(canvas, CANVAS_LCD)) bar_rate_paint(bar, canvas);
+        if (w == bar && P(canvas, CANVAS_LCD)) bar_rate_paint(bar, canvas);
         if (st.action_view) action_row(st.action_view);
 #if M1PLUS
         np_sync(top); /* the M1 owns its Now Playing repaint and times */

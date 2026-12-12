@@ -187,7 +187,8 @@ int knob_gate(void) { /* m1plus_quick_knob.c too */
     return st.knob_mode && usable() && !now_playing() && !bt__recv_pageflag;
 }
 static int knob_nav_active(void) {
-    return knob_gate() && allowed_top(window_manager_get_top_window(window_manager()));
+    /* A full-screen app gets knob turns directly; its Power must not click a row under it. */
+    return !addon_game_front() && knob_gate() && allowed_top(window_manager_get_top_window(window_manager()));
 }
 int ringnav_knob_nav(void) { return knob_nav_active(); }
 /* Previous is Back wherever ringnav navigates, and on V2.1's pages that keep the knob's volume but have a back

@@ -1,6 +1,41 @@
 /* M1 Plus: Power, V2.1's Idle page by role (upstream 1.6.4's ringnav_powermanager). patch/navigation.c includes this
  * where the Q2's stands. */
 #if M1PLUS
+extern int stock_shutdown_row_trampoline(widget_t *, event_t *);
+
+static int power_switch_off(int shutdown) {
+    /* V2.1's Auto-shutdown uses a signed word, its Auto-standby a byte. */
+    return shutdown ? *(volatile int *)&g_savepower_mode <= 0 : !g_standbyflag;
+}
+
+/* Stock's row callbacks receive the Power window as context. Ask before invoking
+ * either callback, so its switch, settings and idle timers still change together. */
+static int power_switch_allowed(widget_t *win, int shutdown) {
+    if ((shutdown && !st.charge_limit) || !power_switch_off(shutdown)) return 1;
+    widget_t *wm = window_manager();
+    char ask[0x200];
+    if (shutdown)
+        tk_snprintf(ask, sizeof ask, "%s\n%s",
+                    tr("Charge Limit is not enforced while the M1 Plus is off."),
+                    tr("Enable Auto-shutdown?"));
+    else
+        tk_snprintf(ask, sizeof ask, "%s\n%s", tr("Standby may leave the M1 Plus unresponsive."),
+                    tr("Use Auto-shutdown instead. Enable Standby?"));
+    if (confirm_over(ask, tr("Accept"), 0) != 10) return 0;
+    /* During the modal loop another input could have closed Power or enabled the switch. */
+    for (unsigned i = widget_count_children(wm); i--;)
+        if (widget_get_child(wm, i) == win) return power_switch_off(shutdown);
+    return 0;
+}
+
+int ringnav_m1_standby_row(widget_t *win, event_t *event) {
+    return power_switch_allowed(win, 0) ? stock_standby_row_trampoline(win, event) : 0;
+}
+
+int ringnav_m1_shutdown_row(widget_t *win, event_t *event) {
+    return power_switch_allowed(win, 1) ? stock_shutdown_row_trampoline(win, event) : 0;
+}
+
 /* V2.1's Idle page (powermanager_page), which System's row names Power (tools/m1plus.py M1_LABELS), is two swipe
  * pages: the sleep timer, then standby_scrollview's Auto-standby, Auto-shutdown, their minutes and a note. Upstream's
  * Power rows go first on that list, in its order: Standby Limit, Charge Limit, USB DAC Charging (usb_charge.c's, the

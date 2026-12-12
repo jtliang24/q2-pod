@@ -1,4 +1,4 @@
-/* M1 Plus: Display settings and its sub-pages. patch/navigation.c includes this before the Q2's ringnav_display
+/* M1 Plus: Display settings and its sub-pages. patch/settings.c includes this before the Q2's ringnav_display
  * (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* Double Tap to Turn On, the Controls row in the Wake row's place: V2.1's System row for it (syssetMenu 7) flips
@@ -103,16 +103,18 @@ int ringnav_display(void *win, void *ctx) {
         return result;
     }
     if (sub == DISPLAY_APPEARANCE) { /* then Hide last, its own page (1.9.4), as the Q2's */
+        static const char *const rate_icon[] = { ICON_DISPLAY };
         for (unsigned k = 0; k < sizeof appearance; ++k) setting_row(view, appearance[k]);
+        pod_rows(win, VIEW_DISPLAY, POD_SAMPLERATE, 1, rate_icon);
         widget_set_text_utf8(list_row_into(view, ICON_DISPLAY, display_open, (void *)DISPLAY_HIDE), "Hide");
         return result;
     }
     if (sub == DISPLAY_HIDE) {
         /* Hide Streaming and Hide Folder, Home's rows (1.8.4: coverflow_home_layout restacks them), then the
-         * Library's Apps and App Store rows (1.8.9); the M1's Library has no Games */
+         * Library's Apps, Games and App Store rows (1.8.9). */
         static const char *const hide_icon[] = { ICON_DISPLAY, ICON_DISPLAY };
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_STREAM, 2, hide_icon);
-        pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 1, hide_icon);
+        pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 2, hide_icon);
         pod_rows(win, VIEW_DISPLAY, POD_HIDE_STORE, 1, hide_icon);
         return result;
     }

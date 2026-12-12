@@ -228,7 +228,7 @@ void bar_sync(widget_t *bar) {
     int app_shown = app && reach[mode] + app <= BATT_ROOM;
     bar_addon_sync(app_shown);
     /* Show Sample Rate's room ends where the group's ink starts */
-    if (!M1PLUS) bar_rate_room(reach[mode] + (app_shown ? app : 0));
+    bar_rate_room(reach[mode] + (app_shown ? app : 0));
     widget_set_visible(st.bar_icon, 0, 0);
     widget_set_visible(st.bar_pct, 0, 0);
     widget_set_visible(st.bar_slot, 1, 0);
@@ -273,7 +273,7 @@ int ringnav_showface(widget_t *bar) {
         }
     }
     /* Show Sample Rate's one read, so a new rate shows now, not at the clock's next minute */
-    if (!M1PLUS && g_backlight_status && bar_rate_stale()) widget_invalidate_force(bar, (void *)0);
+    if (g_backlight_status && bar_rate_stale()) widget_invalidate_force(bar, (void *)0);
     return result;
 }
 

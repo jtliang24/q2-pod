@@ -82,6 +82,20 @@ static void *local_queue(void) {
     return q && airplayGetFlag() != 2 && LOCAL(type) ? q : (void *)0;
 }
 
+#if M1PLUS
+/* V2.1's jack and Bluetooth volumes are separate, including in set_devicevolume. */
+int card_output_volume(void) { return g_headset_output == 2 ? g_btvolume : g_volume; }
+void card_set_output_volume(int v) {
+    int bluetooth = g_headset_output == 2;
+    if (bluetooth)
+        g_btvolume = (unsigned char)v;
+    else
+        g_volume = (unsigned char)v;
+    device_set_volume(v, 1);
+    write_int_config(v, "PLAYSET", bluetooth ? "BTVOLUME" : "VOLUME");
+}
+#endif
+
 static unsigned state_text(char *out, unsigned size) {
     text_t t = { out, 0, size };
     unsigned pos, n, up[UPNEXT], type = (unsigned)MCL(MCL_TYPE);
@@ -118,7 +132,11 @@ static unsigned state_text(char *out, unsigned size) {
     num(&t, "cueend", "%d", r ? I(r, REC_CUE_END) * 1000 : 0);
     num(&t, "sec", "%d", sec);
     num(&t, "len", "%d", len);
+#if M1PLUS
+    num(&t, "volume", "%d", card_output_volume());
+#else
     num(&t, "volume", "%d", g_volume);
+#endif
     num(&t, "maxvolume", "%d", g_maxvolume);
     way = mclGetOutputWay();
     key(&t, "output",
@@ -276,6 +294,17 @@ static int refused(void) {
     return media_owner() == 1 && !addon_game_audio() && check_forbid_play_no_headset(0);
 }
 
+#if M1PLUS
+#define INPUT_BUSY "Input queue busy"
+/* Read unlocked, as wheel_post does. Allow an explicit lift to use some of the space kept for
+ * hardware input, but leave headroom for hardware events that can race this check. */
+static int input_room(void *loop, unsigned needed) {
+    const volatile unsigned short *q = loop ? P(loop, LOOP_QUEUE) : 0;
+    if (!q || q[2]) return 0;
+    unsigned r = q[0], w = q[1], cap = q[3];
+    return cap && cap - (w + cap - r) % cap >= needed;
+}
+#endif
 /* The screen's and keys' commands (the caps word "input"), as the hardware's: a key's press, or
  * its half, posted as SyncLink's keys are (ringnav_post_key, which Buttons Lock passes), by the
  * codes demo dispatches; the wheel's ticks (wheel_remote); a finger queued as the touch thread
@@ -292,12 +321,30 @@ static const char *input(const char *l, const char *arg) {
         while (i < 5 && (strncmp(arg, names[i], k) || names[i][k])) ++i;
         int down = !half || !strcmp(half, " down"), up = !half || !strcmp(half, " up");
         if (i == 5 || (!down && !up)) return BAD;
+#if M1PLUS
+        void *loop = main_loop();
+        if (!input_room(loop, down ? WHEEL_QUEUE_FREE + 1 + up : 2)) return INPUT_BUSY;
+        if (down && ringnav_post_key(loop, 1, codes[i])) return INPUT_BUSY;
+        if (up && ringnav_post_key(loop, 0, codes[i])) return INPUT_BUSY;
+#else
         if (down) ringnav_post_key(main_loop(), 1, codes[i]);
         if (up) ringnav_post_key(main_loop(), 0, codes[i]);
+#endif
     } else if (!strcmp(l, "wheel")) {
         int n = arg_number(arg + (arg[0] == '-'));
         if (n < 1 || n > 50) return BAD;
+#if M1PLUS
+        void *loop = main_loop();
+        int key = arg[0] == '-' ? KEY_PREV : KEY_NEXT;
+        /* On a dark screen, the native knob changes volume. Stock reverses its keys at 180°. */
+        if (!g_backlight_status)
+            key = ((key == KEY_NEXT) != (g_rotate_mode == 1)) ? KEY_VOLUMEUP : KEY_VOLUMEDOWN;
+        while (n-- && input_room(loop, WHEEL_QUEUE_FREE + 2)) {
+            if (ringnav_post_key(loop, 1, key) || ringnav_post_key(loop, 0, key)) break;
+        }
+#else
         wheel_remote(arg[0] == '-' ? -n : n);
+#endif
     } else if (!strcmp(l, "touch")) {
         static const int types[] = { EVT_POINTER_DOWN - 1, EVT_POINTER_MOVE_BEFORE - 1,
                                      EVT_POINTER_UP_BEFORE - 1 }; /* as the touch thread's */
@@ -308,12 +355,24 @@ static const char *input(const char *l, const char *arg) {
             snprintf(x, sizeof x, "%.*s", (int)(sp - arg - 2), arg + 2);
             vx = arg_number(x), vy = arg_number(sp + 1);
         }
-        if (t < 0 || vx < 0 || vx > 374 || vy < 0 || vy > 319) return BAD;
+        if (t < 0 || vx < 0 || vx >= UI_W || vy < 0 || vy >= UI_H) return BAD;
         unsigned r[32] = { 0 }; /* an event_queue_req_t, whole */
+#if M1PLUS
+        void *loop = main_loop();
+        if (!input_room(loop, t < 2 ? WHEEL_QUEUE_FREE + 1 : 2)) return INPUT_BUSY;
+        /* V2.1 queues portrait panel coordinates and device status rotates them to the view. */
+        if (g_rotate_mode == 1) vx = UI_W - 1 - vx, vy = UI_H - 1 - vy;
+        pointer_event_init(r, types[t], 0, vx, vy);
+#else
         pointer_event_init(r, types[t], 0, 319 - vy, vx);
+#endif
         r[EVENT_TIME / 4] = (unsigned)time_now_ms();
         ((unsigned char *)r)[0x24] = t < 2; /* pressed */
+#if M1PLUS
+        if (main_loop_queue_event(loop, r)) return INPUT_BUSY;
+#else
         ringnav_queue_event(main_loop(), r);
+#endif
     } else if (!strcmp(l, "wake")) {
         if (arg[0]) return BAD;
         if (!g_backlight_status) awake_screen(), reset_poweroptions_timer(1, 1, 1);
@@ -353,9 +412,13 @@ static const char *run(char *l, const char *id) {
     } else if (!strcmp(l, "volume")) {
         if (v < 0 || v > 100) return BAD;
         if (v > g_maxvolume) v = g_maxvolume;
+#if M1PLUS
+        card_set_output_volume(v);
+#else
         g_volume = (unsigned char)v; /* as a game's volume (addon.c game_volume) */
         device_set_volume(v, 1);
         write_int_config(v, "PLAYSET", "VOLUME");
+#endif
     } else if (!strcmp(l, "shuffle") || !strcmp(l, "repeat")) {
         int kind = l[0] == 'r';
         if (v < 0 || v > (kind ? 5 : 4)) return BAD;

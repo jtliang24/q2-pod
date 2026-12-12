@@ -7866,6 +7866,43 @@ of 2,378 functions against V0B2m (`work/sync/1.9.9-fndiff-from-1.9.8.txt`). Afte
 - Follow the cumulative Library, playback, scrobble, Shortcut, themed page and touch checks
   in §123–126 and the new items from the release B port round.
 
+## 128. Release B port round on 1.9.9 (Dec 11)
+
+The V2.1 Network page now adds generic card-app rows after its stock services. Appearance
+has Show Sample Rate, and the Power page asks before enabling Auto-standby or Auto-shutdown.
+Native card apps can use the takeover launcher, shared EQ and Wi-Fi controls, status icons,
+switch rows and dependencies. The card-player protocol reports and changes the active
+wired or Bluetooth volume and posts input through V2.1's native queue.
+
+Library and Home Shortcut open compatible full-screen card apps. The runner delivers V2.1
+portrait touch and native keys, keeps stock Power and ends a run when Previous is held.
+Its audio hand-back, dimming, Now Playing and activity paths share the existing app protocol.
+The published Books, Videos and Arcade builds need app-side changes for V2.1's framebuffer.
+Cover Flow position scrub was already ported in §118 and passed its focused replay on the
+integrated build. At a Glance, Return Unlocks and Wheel Unlocks remain deferred.
+
+The Q2 updater matched upstream 1.9.9 byte for byte (`f2d01d5deddf`). All 25 Q2 suite
+runs passed, including 3,326 MIPS scenarios and all 17 patched TagLib ID3 cases. M1 dev build
+**V0B8m** passed the build audit and 2,490 MIPS execution scenarios, with 106 named unported
+checks and 191 pinned Classic failures. Boot, Home Menu, Media, Now Playing, Soloify and
+status-bar keys passed under QEMU. Playback, track transitions, audio-output changes and
+resampling passed. The port inventory classified 915 Q2 hooks, call sites and names. The
+host unit suite passed 1,586 tests. The host firmware suite passed 12,861 tests, with
+11 skipped and two expected failures. The build and logs are in
+`work/sync/release-b-ports/final/`.
+
+The payload uses 883,768 B with 99,272 B before `SCRATCH`. The `.scratch` section spans
+`0xbf0000`–`0xc223a8`, using 205,736 B with 89,176 B free. The function diff records
+225 changed, 30 added and one removed from V0B6m. The cumulative diff from the last
+device build V0A8m records 528 changed, 671 added and 473 removed. Both logs are
+in the same final directory.
+
+The device pass follows the cumulative checks in §127. Exercise Sample Rate on wired and
+Bluetooth playback, cancel and enable each automatic Power switch, and open a card row
+in Network. Test the card player's volume and input in both rotations. With compatible
+card apps, check Home Shortcut, the full-screen exit and a one-time takeover. Record and
+restore Screen Off around the pass.
+
 ## How to check a build now
 
 ```sh

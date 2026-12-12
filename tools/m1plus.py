@@ -42,6 +42,7 @@ INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.1/update.bin', M1PLUS_BIN_SHA), 
 # Stock routines only the M1 Plus payload calls, beside build.py's FUNCTIONS (compile_common merges them).
 M1PLUS_FUNCTIONS = {
  'm1_home_click': ('int', 'void *, event_t *'),
+ 'main_loop_queue_event': ('int', 'void *, const void *'),  # card-player touch requests
  'toolsThumbSpecCover': ('int', 'const char *, const char *, int, int'),
  'set_hscroll_label_attribute': ('void', 'widget_t *'),
  'label_set_line_wrap': ('int', 'widget_t *, int'),
@@ -689,10 +690,6 @@ M1PLUS_PORTS = {
     'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
                            'volume_dialog_on_keyup, its knob is the volume'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
-    # 1.9.0
-    'systemset_netservice_page_init': ('unported', "1.9.0's 0d7f06c8: card apps whose q2app says row=network (a VPN) "
-                                                   "after stock's rows in System settings, Network (netservice.c); "
-                                                   'a new feature, not ported in a merge step'),
     # 1.9.1
     'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every stock "
                                    'text; V2.1 has locale_info_tr (0x658db4), not pinned; a new feature, not ported in a '
@@ -709,11 +706,6 @@ M1PLUS_PORTS = {
                             "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
-    # 1.9.4
-    'standby_row': ('unported', "1.9.4's 1f95d191 and b6cd3aa5 (f018d29d): turning Auto-standby or Auto-shutdown on "
-                                "asks first (system.c ringnav_standby_row). V2.1's switches are on its Power page's "
-                                "standby_scrollview (m1plus_nav_power.c), whose row click isn't pinned; its flags are "
-                                'standbyflag and savepowermode; a new feature, not ported in a merge step'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
@@ -756,10 +748,10 @@ M1PLUS_PORTS = {
 #     (ringnav_powermanager is m1plus_nav_power.c's); V2.1's are sleepflag (1 B) and sleep_time (4 B);
 #   GLOBALS g_autochange_flag, g_forcerefresh_flag and g_playcover_finishflag: zero stubs, read only by
 #     ringnav_np_tick (NP_TICK).
-# 1.9.4's (LOCK_DARK_CALL is ported and standby_row unported above; BOOT_HOOK's takeover hand-over, TAKEOVER_FLAG for
+# 1.9.4's (LOCK_DARK_CALL and the Power switch callbacks are ported; BOOT_HOOK's takeover hand-over, TAKEOVER_FLAG for
 # ROCKBOX_FLAG, comes with BOOT_HOOK; saver_unlock is in M1PLUS_PRIVATE_FUNCTIONS):
 #   WHEEL_LOG_HOOK's new anchor: --dev's wheel log is the touch wheel's; the M1 takes no WHEEL_LOG_HOOK;
-#   GLOBALS g_standbyflag and g_savepower_mode: zero stubs, read only by ringnav_standby_row (standby_row);
+#   GLOBALS g_standbyflag and g_savepower_mode: V2.1's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.1 mounts the card as V1.32 does. Its mdev
@@ -821,6 +813,8 @@ M1PLUS_GLOBAL_ALIASES = {
     'bt__recv_pageflag': 'btrecv_pageflag',
     'g_maxvolume': 'max_volume',
     'g_carmode': 'car_mode',
+    'g_standbyflag': 'standbyflag',
+    'g_savepower_mode': 'savepowermode',
     # In-Vehicle Mode's row (pod_click) zeroes it as V2.1's System row does (on_syssetback_onclick, 0x4ad8f8): a word of
     # 0-2 that the window manager's handlers read, so the payload's byte write of 0 clears it.
     'g_carmode_state': 'carmode_startflag',
@@ -890,6 +884,8 @@ M1PLUS_RAW_GLOBALS = {'g_power_longkey': 0xa041b8}
 M1PLUS_PRIVATE_FUNCTIONS = {
     'm1_home_click': 0x533b80,  # V2.1 Home destination dispatcher; widget name is the native menu id
     'playlist_delete_click': 0x53dbcc,  # playlist_page's Delete button click (widget_on at 0x53d78c), hooked
+    'standby_row': 0x4a97c4,  # Power's standby_listitem0 with the window as ctx
+    'shutdown_row': 0x4a966c,  # Power's standby_listitem1, Auto-shutdown
 
     # The status bar's 1 s tick (docs/m1plus-ipod-ui.md 4.2): systembar_timer_start (0x5453c8) arms a 1000 ms timer on
     # 0x545394, which calls this with 0. It finds the bar's widgets by name from the system_bar global, as the Q2's
@@ -953,7 +949,7 @@ M1PLUS_NAV_STANDINS = {
 # No V2.1 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
     'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
-    'name_sort.c', 'playlist_repair.c', 'record_sort.c', 'samplerate.c', 'scan_subfolder.c',
+    'name_sort.c', 'playlist_repair.c', 'record_sort.c', 'scan_subfolder.c',
     'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
@@ -1114,7 +1110,10 @@ M1PLUS_HOOKS = {
     # The Bluetooth page's list builder, rebuilt whole on every search and switch: Resume on Connect
     'btmenu_rows': (0x4a3734, 'ringnav_btrows', 'btrows'),
     'memeory_startplayer': (0x4e34dc, 'ringnav_memory', 'memory'),
+    'systemset_netservice_page_init': (0x4a8c90, 'ringnav_netservice', 'netservice'),
     'systemset_powermanager_page_init': (0x4a9d18, 'ringnav_powermanager', 'power'),
+    'standby_row': (0x4a97c4, 'ringnav_m1_standby_row', 'standby_row'),
+    'shutdown_row': (0x4a966c, 'ringnav_m1_shutdown_row', 'shutdown_row'),
     'playset_playset_page_init': (0x4a0c88, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d5300, 'ringnav_start_player', 'start_player'),
     'mcl_tidalStartPlayer': (0x5d5184, 'tidal_start', 'tidal'),
@@ -1571,7 +1570,7 @@ def compile_common(out, binary, player=False, defines=()):
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'photos.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'radio.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_scan_room.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -2284,6 +2283,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):
     icons['stream_app.png'] = ('tidal.png', sized_art((ROOT/'assets/icons/stream_app.png').read_bytes(), 40))
     # the Library's Apps and App Store rows (m1plus_nav_library.c): the card app's disc at 40 px, V2.1's Update icon
     icons['local_apps.png'] = ('system_language.png', icons['stream_app.png'][1])
+    icons['local_games.png'] = ('system_language.png', sized_art((ROOT/'assets/icons/local_games.png').read_bytes(), 40))
     icons['local_store.png'] = ('system_update.png', cat(xx+'system_update.png'))
     added = []
     ui = 'release/assets/default/raw/ui/'

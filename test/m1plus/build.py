@@ -690,17 +690,25 @@ def m1plus_checks(directory, manifest, stock, demo, read):
               for a, _ in M1_AUDIT['row_layout_calls']['sites']]
     edits += [dict(address=hex(a), original='0x320f809', patched='0x0', purpose='library rebind retains the width owned by its row layouter')
               for a in (0x532f6c, 0x527918)]
-    # The private entries the payload calls (M1PLUS_PRIVATE_FUNCTIONS) and the event ids V2.1's code loads where the
-    # payload relies on them (li a1,<event>), pinned as audited: V2.1's own bytes, which the build leaves as they are.
-    assert M1_AUDIT['private_prologues'] == {'stock_search': '4e001c3ccc0b9c2721e09903', 'm1_home_click': '4d001c3c50039c2721e09903'}
+    # The private entries the payload calls and V2.1's event ids, pinned against stock.
+    # Hooked entries keep the third word after the patch replaces the first two.
+    assert M1_AUDIT['private_prologues'] == {
+        'stock_search': '4e001c3ccc0b9c2721e09903',
+        'm1_home_click': '4d001c3c50039c2721e09903',
+        'standby_row': '56001c3c0ca79c2721e09903',
+        'shutdown_row': '56001c3c64a89c2721e09903',
+    }
     events = {'0x534f70': 'EVT_INPUT_POINTER_DOWN', '0x534fbc': 'EVT_KEY_UP', '0x534ff4': 'EVT_POINTER_MOVE_BEFORE', '0x535010': 'EVT_POINTER_DOWN'}
     assert M1_AUDIT['event_abi_words'] == {a: struct.pack('<I', 0x24050000 | m1plus_inc(e)).hex() for a, e in events.items()}
     assert [m1plus_inc(e) for e in events.values()] == [0xff, 0x113, 0x102, 0x100]
-    pinned = [(M1PLUS_PRIVATE_FUNCTIONS[n], h) for n, h in M1_AUDIT['private_prologues'].items()]
-    pinned += [(int(a, 16), h) for a, h in M1_AUDIT['event_abi_words'].items()]
-    for address, original in pinned:
-        for image in (stock, demo):
-            assert image[fileoff(stock, address):][:len(original) // 2].hex() == original, hex(address)
+    pinned = [(M1PLUS_PRIVATE_FUNCTIONS[n], h, 8 if n in M1PLUS_HOOKS else 0)
+              for n, h in M1_AUDIT['private_prologues'].items()]
+    pinned += [(int(a, 16), h, 0) for a, h in M1_AUDIT['event_abi_words'].items()]
+    for address, original, patched_prefix in pinned:
+        offset = fileoff(stock, address)
+        end = offset + len(original) // 2
+        assert stock[offset:end].hex() == original, hex(address)
+        assert demo[offset + patched_prefix:end].hex() == original[2 * patched_prefix:], hex(address)
     # 4.5's: Home's playing strip's tap is not bound, and its boot resume is ringnav_boot's; the init and refresh's
     # returns with the grid's widgets gone are pinned as they are (m1plus_ipod.json home).
     home = M1_AUDIT['home']
@@ -1367,6 +1375,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert all(n[1][2] == m1ipod.UI_W for n in walk(built) if n[0] == 'table_client'), page
         assert all(n[1][3] == m1ipod.PITCH and n[2].get('self_layout') == f'default(w=100%,h={m1ipod.PITCH})'
                    for n in walk(built) if n[0] == 'table_row'), page
+    network = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/systemset/netservice_page.bin'))
+    services, = [n for n in walk(network) if n[0] == 'scroll_view' and n[2].get('name') == 'netservice_scrollview']
+    assert [n[2]['name'] for n in services[3] if n[0] == 'list_item'] == ['listitem0', 'listitem1', 'listitem2']
     # System Setting in the iPod order (m1plus_nav_sysset.c sysset_ipod_order). V2.1's builder makes a row per
     # syssetMenu entry (0..14, or 15 with sset_prove), names it by its index and draws get_systemset_showinfo's icon:
     # one of two tables, memcpy'd by a GPIO, which differ only in Double Tap's. The rows' click
@@ -2031,7 +2042,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
     added |= {xx+f'row_{n}.png' for n in ('spotify', 'radio', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too
-    added |= {xx+'local_apps.png', xx+'local_store.png'}  # the Library's Apps and App Store rows
+    added |= {xx+f'local_{n}.png' for n in ('apps', 'games', 'store')}  # the Library's Apps, Games and App Store rows
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its
     # arrows, and Split's placeholder.
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
