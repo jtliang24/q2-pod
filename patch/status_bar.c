@@ -35,10 +35,9 @@ static int pct_width(unsigned level) {
 
 /* What the playing source reports: 2 playing, 3 paused. */
 int bar_status(void) {
-    if (media_owner() == 1) return mclGetPlayStatus();
-    return radio_status() ?: spot_status();
+    return station_status() ?: spot_status() ?: source_status() ?: mclGetPlayStatus();
 }
-/* img_state follows whichever player plays, stock's, Spotify's or radio's, and
+/* img_state follows whichever player plays, stock's, Spotify's, a station's or a source's, and
  * label_idle shows when neither it nor label_eq does. Returns whether a state image changed. */
 static int bar_state_sync(widget_t *bar) {
     int changed = 0;
@@ -199,7 +198,7 @@ void bar_sync(widget_t *bar) {
     if (I(st.bar_wifi, W_Y) != B->bar_wifi_dy)
         widget_move_resize(st.bar_wifi, I(st.bar_wifi, W_X), B->bar_wifi_dy, I(st.bar_wifi, W_W),
                            I(st.bar_wifi, W_H));
-    int classic_row = T->painter[PAINT_BATTERY] == BATT_CLASSIC_LIGHT, /* the row's layout */
+    int classic_row = T->font_px[ROLE_BAR] != 0, /* the set's bar holds the title: its layout */
         classic_light = B->painter[PAINT_BATTERY] == BATT_CLASSIC_LIGHT,
         body =
             classic_light ? bar_geom_val(V_BATT_W) + 1 : BATT_BODY_W, /* its soft edge's column */
@@ -211,7 +210,7 @@ void bar_sync(widget_t *bar) {
     if (shown)
         others += STATUS_GAP +
                   (st.codec && st.codec_step < CODEC_STEPS ? codec_reach[st.codec - 1] : BT_REACH);
-    /* Classic and V2.1: the play state shares the group. */
+    /* the bar with the title (Classic's sets, and V2.1's): the play state shares the group */
     if ((M1PLUS || classic_row) && st.bar_state && widget_get_visible(st.bar_state))
         others += I(st.bar_state, W_W) + STATUS_GAP;
     /* the group's reach in each mode (Icon, Percent, Icon + Percent, Percent Inside), and what a
@@ -258,7 +257,7 @@ void bar_sync(widget_t *bar) {
 }
 
 /* systembar_showface, each second: stock hides img_state whenever its own player is stopped, so
- * with Spotify or radio playing it went off here and back on at the next paint, two
+ * with Spotify or a station playing it went off here and back on at the next paint, two
  * relayouts a second and a frame with EQ drawn in the play icon's place. Correct it before paint,
  * dark or not, so a wake never shows stock's hidden icon; the badge waits for paint. Stock writes
  * the battery into label_battery and img_battery, which bar_sync hides, so their writes repaint
@@ -315,11 +314,11 @@ static int classic_light_battery(widget_t *w, canvas_t *canvas, int x, int y, un
     canvas_fill_rect(canvas, x, y + bh - 1, 1, 1);
     canvas_fill_rect(canvas, r, y + bh - 1, 1, 1);
     bar_rect(canvas, RGBA(T->batt_edge), x + 1, y + bh - 1, iw, 1);
-    paint_stops(canvas, x + 1, y + 1, iw, ih, &T->batt_empty);
+    paint_stops(canvas, x + 1, y + 1, iw, ih, T->batt_empty);
     if (key & 1) /* low */
         bar_rect(canvas, RGBA(T->batt_low), x + 1, y + 1, f, ih);
     else
-        paint_stops(canvas, x + 1, y + 1, f, ih, &T->batt);
+        paint_stops(canvas, x + 1, y + 1, f, ih, T->batt);
     bar_rect(canvas, (unsigned)T->batt_shade_a << 24, r - 1, y + 1, 1, ih);
     if (L) {
         bar_rect(canvas, 0xffffffu | (unsigned)T->batt_emboss_a << 24, x, y + bh + 1, bw - 1, 1);
@@ -456,7 +455,7 @@ const char *bar_title_of(widget_t *win, widget_t **label) {
     if (!tk_strcmp(name, "equalizer_page"))
         return tr("EQ"); /* its 48 px row is the tabs' own label */
     if (!tk_strcmp(name, "spotify_page")) return "Spotify"; /* they hide their own name's label */
-    if (!tk_strcmp(name, "radionp_page")) return tr("Internet Radio");
+    if (!tk_strcmp(name, "sourcenp_page")) return source_name();
     /* no wordmark (bar_title: no clock); the lock screen's date has the bar */
     if (!tk_strcmp(name, "usbmode_page") || !tk_strcmp(name, "saverscreen_page")) return "";
     if (!tk_strcmp(name, "search_dialog")) return tr("Search"); /* stock's toolbar has no label */
@@ -489,17 +488,25 @@ static int title_due(const void *info) {
     return 0;
 }
 
-/* The bar's title written as t, when it changes, in the face that has its characters. */
+/* The bar's title written as t, when it changes, in the face that has its characters; in a card
+ * theme's capitals (caps bar), compared as they show. */
 static void bar_title_write(const char *t) {
     char now[256]; /* stock writes nothing unless all of it fits */
-    if (widget_get_text_utf8(st.bar_title, now, sizeof now) || tk_strcmp(now, t)) {
+    unsigned up[256];
+    if (card_theme_caps(up, 0, 0, CAPS_BAR)) {
+        wide_text(up, 256, t), card_theme_caps(up, 256, up, CAPS_BAR);
+        const unsigned *a = widget_get_text(st.bar_title), *b = up;
+        while (a && *a && *a == *b) ++a, ++b;
+        if (a && *a == *b) return;
+        widget_set_text(st.bar_title, up);
+    } else if (!widget_get_text_utf8(st.bar_title, now, sizeof now) && !tk_strcmp(now, t))
+        return;
+    else
         widget_set_text_utf8(st.bar_title, t);
-        theme_font(st.bar_title, ROLE_BAR, FONT_ROW);
-        /* this runs mid-paint, where an invalidate is lost and the bar then redraws only the
-         * clock's rect: a page's new caption under the same window would wait for a window's change
-         */
-        timer_add(title_due, (void *)0, 0);
-    }
+    theme_font(st.bar_title, ROLE_BAR, FONT_ROW);
+    /* this runs mid-paint, where an invalidate is lost and the bar then redraws only the clock's
+     * rect: a page's new caption under the same window would wait for a window's change */
+    timer_add(title_due, (void *)0, 0);
 }
 
 /* Classic's bar title (label_title, only its set's bar has one) names the top window win,

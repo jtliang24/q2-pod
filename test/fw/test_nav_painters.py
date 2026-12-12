@@ -16,13 +16,12 @@ import typing
 import pytest
 
 import host
-from conftest import O, POD, c_enum, pod_value, Deques, Files, claim, high_halves, libc, rgba, ui_name, opus
-from test_nav_loop import key_event
+from conftest import O, POD, c_enum, pod_value, Deques, Files, claim, high_halves, in_fork, key_event, libc, rgba, ui_name, opus
 
 STRINGS = dict(re.findall(r'^#define (\w+) "([^"]*)"', (host.ROOT/'patch/offsets.inc').read_text(), re.M))
 LIST_INTO_WHITE, BT_GLYPH = STRINGS['LIST_INTO_WHITE'], STRINGS['BT_GLYPH']
 
-W_X, W_Y, W_W, W_H, W_PARENT, W_EMITTER = O['W_X'], O['W_Y'], O['W_W'], O['W_H'], O['W_PARENT'], O['W_EMITTER']
+W_X, W_PARENT, W_EMITTER = O['W_X'], O['W_PARENT'], O['W_EMITTER']
 EVT_CLICK, EVT_DESTROY = O['EVT_CLICK'], O['EVT_DESTROY']
 CANVAS_X, CANVAS_Y, CANVAS_LCD = O['CANVAS_X'], O['CANVAS_Y'], O['CANVAS_LCD']
 LCD_FILL, LCD_STROKE = O['LCD_FILL_COLOR'], O['LCD_STROKE_COLOR']
@@ -80,7 +79,7 @@ class Node:
         return C.c_ubyte.from_address(self.addr + offset)
 
     def clickable(self, ctx=0):
-        """An EVT_CLICK on its emitter (V1.36: emitter @0x60, its first item, type @8, next @0x20)."""
+        """An EVT_CLICK on its emitter (V1.39: emitter @0x60, its first item, type @8, next @0x20)."""
         item = C.create_string_buffer(0x28)
         struct.pack_into('<Q', item, 0, ctx)
         struct.pack_into('<i', item, O['EMIT_TYPE'], EVT_CLICK)
@@ -185,18 +184,17 @@ class Ui:
         return value if isinstance(value, int) else i32(default)
 
     def lookup_by_type(self, w, kind, recursive, *_):
-        node, key = self.nodes.get(w), C.string_at(kind).decode()
-        if node is None:
-            return 0
-        found = node.walk() if i32(recursive) else iter(node.children)
-        return next((c.addr for c in found if c.kind == key), 0)
+        return self.find(w, kind, recursive, 'kind')
 
     def lookup(self, w, name, recursive, *_):
-        node, key = self.nodes.get(w), C.string_at(name).decode()
+        return self.find(w, name, recursive, 'name')
+
+    def find(self, w, arg, recursive, field):
+        node, key = self.nodes.get(w), C.string_at(arg).decode()
         if node is None:
             return 0
         found = node.walk() if i32(recursive) else iter(node.children)
-        return next((c.addr for c in found if c.name == key), 0)
+        return next((c.addr for c in found if getattr(c, field) == key), 0)
 
     def set_text(self, node, s):
         node.text = wide(s)
@@ -725,7 +723,7 @@ class Scheme:
         self.fill, self.muted, self.sel_text, self.ink = get('fill'), get('muted'), get('sel_text'), get('ink')
         self.sel_top, self.sel_edge, self.sel_tall_edge, self.sel_tall_line = (get('sel_top'), get('sel_edge'),
                                                                                get('sel_tall_edge'), get('sel_tall_line'))
-        sel = base + at['sel']
+        sel = C.c_void_p.from_address(base + at['sel']).value or 0  # a pointer to its stops
         n = C.c_ubyte.from_address(sel + stops['n']).value
         self.sel = [C.c_uint.from_address(sel + stops['rgb'] + 4 * i).value for i in range(n)]
         self.sel_pos = [C.c_ubyte.from_address(sel + stops['pos'] + i).value for i in range(n)]
@@ -815,10 +813,10 @@ def style_ink(fw, color=0xffffffff):
     return c.value
 
 
-def text_ink(fw, st, w, color=0xffffffff):
+def text_ink(fw, st, w):
     """style_ink while w paints (stock's paint of w under way, as ringnav_paint_bg marks it)."""
     st('paint_w', C.c_void_p).value = w.addr
-    return style_ink(fw, color)
+    return style_ink(fw, 0xffffffff)
 
 
 def test_modern_bars_the_selected_row_full_width(fw, st, layout):
@@ -1348,7 +1346,7 @@ def test_a_line_too_long_scrolls_in_its_label_never_a_wider_box(fw, st):
 
 
 def test_v134s_wrapping_label_gets_the_box_its_wrapped_lines_need(fw, st):
-    """V1.36's plain toast is one word-wrapping label: AWTK sizes it, the box follows its height."""
+    """V1.39's plain toast is one word-wrapping label: AWTK sizes it, the box follows its height."""
     ui = classic(fw, st)
     win = ui.window('msginfo_dialog', kind='dialog')
     label = ui.add('label', win, (10, 100, 355, 120))
@@ -1636,6 +1634,15 @@ def test_light_modes_chevron_on_a_coloured_bar_is_white(fw, st, layout, light):
 def test_light_modes_chevron_on_pink_is_stocks(fw, st):
     canvas = Mark(fw, st, MODERN, 'list_into', LIGHT=b'1', ACCENT=b'10').paint()
     assert not canvas.icons and not canvas.boxes
+
+
+def test_compacts_white_chevron_goes_over_stocks_own_where_it_is(fw, st):
+    """Compact's chevron_x is where its rows put stock's image, which stays: the white one goes over it, as Modern's,
+    wherever the row has it (a settings page's 1 px left), not at the column in Classic's own image."""
+    mark = Mark(fw, st, next(i for i, t in enumerate(THEMES) if t['name'] == 'Compact'), 'list_into', LIGHT=b'1',
+                ACCENT=b'1')
+    mark.canvas.art[LIST_INTO_WHITE] = art = (50, 50)
+    assert mark.paint().icons == [(art, MIDDLE[0] // 2, MIDDLE[1] // 2)]
 
 
 @pytest.mark.parametrize('marked', [1, 0])
@@ -2010,7 +2017,7 @@ def test_classic_shows_a_switch_as_its_value(fw, st):
 
 
 @pytest.mark.parametrize('bt', [1, 0])
-def test_bluetooth_adds_resume_device_volume_and_receive_after_its_fourth_row(fw, bt):
+def test_bluetooth_adds_resume_device_volume_receive_and_reconnect_after_its_fourth_row(fw, bt):
     """Iconless and as high as stock's rows (78 px on this page), each saving its own key."""
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'bluetooth_page', 'scroll_view_bluetooth', 7, row_h=78)
     fw.mock('stock_btrows_trampoline', build)
@@ -2020,17 +2027,17 @@ def test_bluetooth_adds_resume_device_volume_and_receive_after_its_fourth_row(fw
     if not bt:
         assert [r.name for r in rows] == [f's{i}' for i in range(7)]
         return
-    ours = rows[4:7]
-    assert [r.name for r in rows[:4] + rows[7:]] == [f's{i}' for i in range(7)]
+    ours = rows[4:8]
+    assert [r.name for r in rows[:4] + rows[8:]] == [f's{i}' for i in range(7)]
     for r in ours:
         click(ui, r)
-    # Resume on Connect, Control Device Volume, Receive Audio
-    assert settings.written == [('RESUME', 1), ('BTVOLLINK', 1), ('BTRECEIVE', 0)]
-    assert [r.box[3] for r in ours] == [rows[0].box[3]] * 3
+    # Resume on Connect, Control Device Volume, Receive Audio, Auto Reconnect
+    assert settings.written == [('RESUME', 1), ('BTVOLLINK', 1), ('BTRECEIVE', 0), ('BTAUTO', 0)]
+    assert [r.box[3] for r in ours] == [rows[0].box[3]] * 4
     beside = ui.add('scroll_view', win, (0, 0, 375, 100), 'beside')  # a settings row with an icon
     with_icon = ui.nodes[fw.fn('list_row', C.c_void_p, C.c_void_p, C.c_char_p, C.c_void_p, C.c_void_p)(beside.addr, b'icon', None, None)]
-    assert [c.name for r in ours for c in r.walk() if c.kind == 'image'] == ['_setting_switch'] * 3  # no icon
-    assert [label_of(r).box[0] for r in ours] == [with_icon.parent.children[0].box[0]] * 3  # in the icon's place
+    assert [c.name for r in ours for c in r.walk() if c.kind == 'image'] == ['_setting_switch'] * 4  # no icon
+    assert [label_of(r).box[0] for r in ours] == [with_icon.parent.children[0].box[0]] * 4  # in the icon's place
 
 
 @pytest.mark.parametrize('way, sent', [(1, 1), (0, 0)])
@@ -2048,10 +2055,10 @@ def test_device_volume_off_gives_stock_its_gain_back_at_once(fw, way, sent):
     assert [c[1][:2] for c in fw.calls('device_set_volume')] == [(37, 0)] * sent
 
 
-def playset(fw, ui, view, stock_rows=13):
+def playset(fw, ui, view):
     """Stock's Playback rows, s0-s12: s8 Require Output, s11 Volume and Album Display, s12 Folder skip."""
     def build(*_):
-        for i in range(stock_rows):
+        for i in range(13):
             item = ui.add('list_item', view, (0, 0, 375, 70), f's{i}')
             ui.add('button', item, (20, 0, 335, 70)).clickable()
         return 0
@@ -2194,6 +2201,39 @@ def test_crossfeed_shows_its_level_and_steps_through_off_low_medium_and_high(fw)
     assert settings.written == [('CROSSFEED', 3), ('CROSSFEED', 0), ('CROSSFEED', 1), ('CROSSFEED', 2)]
 
 
+
+def free(ui, node):
+    """node destroyed as AWTK does it: its EVT_DESTROY handlers, its children's, then its block zeroed."""
+    ui.fire(node, EVT_DESTROY)
+    for c in node.children:
+        free(ui, c)
+    C.memset(node.addr, 0, 0x200)
+
+
+@pytest.mark.parametrize('sub, title, key', [(1, 'Folder Root: Card', 'FOLDERROOT'), (0, 'Mono Audio', 'MONO')])
+@in_fork  # a freed label's parent is 0
+def test_a_row_under_a_closed_second_playback_page_writes_no_freed_label(fw, sub, title, key):
+    """Folder Root (Library & Folders) and Mono Audio (Playback) on a page a second copy replaced, that copy since
+    closed: the click saves, and writes none of the second's labels."""
+    ui, win, _, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset')
+    fw.var('settings__playset_sub', C.c_int).value = sub
+    pages = []
+    for _ in range(2):
+        page = ui.window('playset_page')
+        nav = ui.add('view', page, (0, 0, 375, 26), 'view_navbar')
+        ui.add('label', nav, (0, 0, 375, 26), 'title')
+        view = ui.add('scroll_view', page, (0, 26, 375, 294), 'scroll_view_playset')
+        playset(fw, ui, view)
+        fw.fn('ringnav_audioset', C.c_int, C.c_void_p, C.c_void_p)(page.addr, None)
+        pages.append(view)
+    first, second = pages
+    gone = {n.addr for n in second.walk()}
+    free(ui, second.parent)
+    calls = len(fw.calls())
+    click(ui, row(ui, first, title))
+    assert [k for k, _ in settings.written] == [key]
+    assert not [c for c in fw.calls()[calls:] if gone & set(c[1])]
+
 def test_split_artists_split_genres_and_album_skip_rows_read_their_names(fw):
     ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset')
     pod_rows(fw, win, 'scroll_view_playset', POD['POD_SPLIT_ARTISTS'], 2)
@@ -2288,6 +2328,30 @@ def test_key_tone_shows_click_with_headphones_while_on(fw, st, scratch, was):
     assert g(fw, 'g_keytone_flag') == (not was) and item.visible == (not was)
     assert settings.written == [('KEYTONE', int(not was))] and [c[1][0] for c in fw.calls('widget_layout')] == [view.addr]
 
+
+
+@pytest.mark.parametrize('was', [0, 1])
+def test_date_and_time_adds_24_hour_after_stocks_rows_on_stocks_setting(fw, was):
+    """Stock's Date & Time builds Automatic Time Set and Set Time Manually; 24-Hour follows."""
+    ui, win, view, settings, build = settings_page(fw, MINIMAL, 'datetime_page', 'scroll_view', 2)
+    fw.mock('stock_datetime_trampoline', build)
+    g(fw, 'g_time24h_flag', was)
+    assert fw.fn('ringnav_datetime', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None) == 3
+    stock, ours = view.children[:2], view.children[2:]
+    assert [s.name for s in stock] == ['s0', 's1'] and len(ours) == 1
+    hour = ours[0]
+    assert switch(hour) == ('switch_on' if was else 'switch_off') and tr_texts(fw, label_of(hour)) == [b'timedate_24h']
+    click(ui, hour)
+    assert g(fw, 'g_time24h_flag') == (not was) and settings.written == [('TIME24H', int(not was))]
+    assert switch(hour) == ('switch_off' if was else 'switch_on')
+
+
+@pytest.mark.parametrize('h24, shown', [(1, b'hh:mm'), (0, b'H:mm')])
+def test_lock_clock_is_12_hour_while_24_hour_is_off(fw, h24, shown):
+    """saverscreen_battery_timer's digit_clock_set_format(clock_time, "hh:mm") goes through lock_clock_format."""
+    g(fw, 'g_time24h_flag', h24)
+    fw.fn('lock_clock_format', C.c_int, C.c_void_p, C.c_char_p)(None, b'hh:mm')
+    assert [C.string_at(c[1][1]) for c in fw.calls('digit_clock_set_format')] == [shown]
 
 @pytest.mark.parametrize('on', [1, 0])
 def test_eq_per_output_turned_off_forgets_the_outputs_eq(fw, on):
@@ -2542,13 +2606,13 @@ def test_closing_quick_settings_forgets_the_press(fw, st):
 
 
 # A page's switch as a row, under a set without stock's toolbars.
-def sleep_page(fw, st, image='switch_off', geom=CLASSIC_SET, which=CLASSIC):
-    theme(fw, which)
+def sleep_page(fw, st, geom=CLASSIC_SET):
+    theme(fw, CLASSIC)
     st('geom').value = geom
     ui = Ui(fw)
     win = ui.window('sleeptimer_page')
     toolbar = ui.add('view', win, (0, 270, 375, 50), 'view_toolbar')
-    sw = ui.add('image', toolbar, (300, 0, 50, 50), 'img_switch', image=image)
+    sw = ui.add('image', toolbar, (300, 0, 50, 50), 'img_switch', image='switch_off')
     ui.add('view', win, (0, 60, 375, 200), 'view_sleep')
     timers = []
     fw.mock('timer_add', lambda fn, ctx, ms, *_: timers.append(fn) or 1)
@@ -2916,13 +2980,13 @@ def test_a_headset_resumes_only_what_was_going(fw, resume, saved, start):
 
 
 # The lyrics' follow (LYRIC_FOLLOW) and the page's rebuild of its rows (LYRIC_ROWS).
-def lyrics(fw, st, ui, rows=20, row_h=20, h=178, np=False, page=1):
+def lyrics(fw, st, ui, np=False, page=1):
     g(fw, 'g_backlight_status', 1)
     win = ui.window('playing_page')
-    lrc = ui.add('scroll_view', win, (0, 60, 375, h), 'scroll_lrc')
-    for i in range(rows):
-        ui.add('label', lrc, (0, i * row_h, 375, row_h))
-    lrc.int_at(O['VIEW_CONTENT_H']).value = rows * row_h
+    lrc = ui.add('scroll_view', win, (0, 60, 375, 178), 'scroll_lrc')
+    for i in range(20):
+        ui.add('label', lrc, (0, i * 20, 375, 20))
+    lrc.int_at(O['VIEW_CONTENT_H']).value = 20 * 20
     if np:
         slide = ui.add('slide_view', win, (0, 0, 375, 320), 'slide', value=page)
         st('np_lrc', C.c_void_p).value, st('np_slide', C.c_void_p).value, st('np_win', C.c_void_p).value = lrc.addr, slide.addr, win.addr
@@ -2966,14 +3030,14 @@ def clock(fw, start=1000):
     return now
 
 
-def glided(fw, lrc, now, passes=60, ms=16):
+def glided(fw, lrc, now):
     """The offsets the glide's steps (lyric_step, each UI pass, ms apart on the clock now) move the
     lyrics through, the view taking each one as stock's setter does."""
     fw.mock('scroll_view_set_offset', lambda w, x, y, *_: struct.pack_into('<i', lrc.block, O['SCROLL_Y'], i32(y)))
     step = fw.fn('np_lyrics__lyric_step', None, C.c_void_p)
     seen = []
-    for _ in range(passes):
-        now[0] += ms
+    for _ in range(60):
+        now[0] += 16
         step(lrc.addr)
         seen.append(lrc.int_at(O['SCROLL_Y']).value)
     return seen
@@ -3017,7 +3081,7 @@ def test_the_follow_owed_from_the_dark_scrolls_at_once(fw, st):
     assert fw.calls('scroll_view_scroll_to') and st('lyric_glide').value == 0
 
 
-NP_UPDATE = 0x53cf08  # Now Playing's update, whose lyric follow is ringnav_lyric_follow (LYRIC_FOLLOW)
+NP_UPDATE = 0x540a28  # Now Playing's update, whose lyric follow is ringnav_lyric_follow (LYRIC_FOLLOW)
 
 
 @pytest.mark.parametrize('wake', ['tick', 'frame'])
@@ -3047,7 +3111,7 @@ def test_the_update_owed_from_the_dark_follows_at_once_whichever_runs_it_first(f
         assert not libc.mprotect(NP_UPDATE & ~0xfff, 0x2000, 3)
 
 
-LYRIC_ROWS = 0x53b67c  # stock's rebuild of scroll_lrc's rows, which ringnav_lyric_rows calls
+LYRIC_ROWS = 0x53f19c  # stock's rebuild of scroll_lrc's rows, which ringnav_lyric_rows calls
 
 
 def rows_rebuilt(fw, win, result=0):

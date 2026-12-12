@@ -6,18 +6,34 @@
  * pictures in Split. */
 #include "navigation.h"
 
-enum { CR_HIDE = 1, CR_MOVE = 2, CR_SIZE = 4, CR_FONT = 8, CR_SQUARE = 16, CR_TEXT = 32 };
-#define CARD_WIDGET(page, name, acts, font, x0, y0, x1, y1)                                        \
-    { name, page, acts, font, { x0, y0, x1, y1 } },
+enum {
+    CR_HIDE = 1,
+    CR_MOVE = 2,
+    CR_SIZE = 4,
+    CR_FONT = 8,
+    CR_SQUARE = 16,
+    CR_TEXT = 32,
+    CR_SHOW = 64
+};
+#define CARD_WIDGET(page, name, acts, font, w, h) { name, page, acts, font, { w, h } },
 static const struct {
     const char *name;
     unsigned char page, acts, font;
-    short box[4];
+    short box[2]; /* from 0, 0 */
 } rows[] = {
 #include "card_widgets.inc"
 };
 #define ROWS (sizeof rows / sizeof *rows)
 #define ART 0 /* rows[ART], the art: its glyph and spinner follow it */
+#define POS 6 /* rows[POS], label_ipod_pos, which ends at More's x */
+/* rows[i]'s box on the set the theme boots: label_ipod_pos's 3 px narrower off the ipod set, on the
+ * one other set a theme with card colours runs on (tools/theme.py: Compact's, its bar 4 px shorter,
+ * More 3 px left). The theme's, not st.geom: the parse runs in settings_read, before theme_boot
+ * writes it. */
+static const short *box_of(unsigned i) {
+    static const short pos[2] = { 300, 40 };
+    return i == POS && theme_geom(&themes[st.theme]) ? pos : rows[i].box;
+}
 static const char *const pages[] = { "playing_page", "saverscreen_page", "home_page" }; /* CARD_* */
 /* rows[HOME] on: Home's main list, in HOME_ROWS' order */
 #define HOME (ROWS - 7)
@@ -44,7 +60,7 @@ static int fit(int v, int lo, int hi) {
 }
 static int is(const char *w, unsigned n, const char *s) { return !strncmp(w, s, n) && !s[n]; }
 /* w's n bytes as -?[0-9]+, saturated at 30000 either way, into *v: 0 when they aren't one */
-static int whole(const char *w, unsigned n, int *v) {
+int card_whole(const char *w, unsigned n, int *v) {
     unsigned i = *w == '-', a = 0;
     if (i == n) return 0;
     for (; i < n; ++i) {
@@ -60,7 +76,7 @@ static int whole(const char *w, unsigned n, int *v) {
  * leaves words, which is how it writes them: valid UTF-8, none of the controls it drops (C0, DEL,
  * C1, U+2028 and U+2029) or the other spaces it makes one ' ' (JS's \s), no space at either end or
  * beside another, at most 24 characters and 40 bytes. Else 0: Q2 Pod doesn't clean them. */
-static int clean(char *to, const char *s, unsigned n) {
+int card_words(char *to, const char *s, unsigned n) {
     /* what cleanText drops or makes a space, but the space */
     static const unsigned short out[][2] = { { 0, 0x1f },        { 0x7f, 0xa0 },
                                              { 0x1680, 0x1680 }, { 0x2000, 0x200a },
@@ -92,7 +108,8 @@ static int clean(char *to, const char *s, unsigned n) {
  * it; a move is kept as written, held to the box as it applies; WORDS, the rest of the line, are
  * the row's when clean, else it has none. And homeart SECONDS KINDS, on any page: SECONDS a whole
  * number held to 3..600, KINDS 1 to 24 of j (a JPEG) and g (a GIF, never read), the turns going
- * over the j letters, each keeping its number among them all. */
+ * over the j letters, each keeping its number among them all. Fade, blink and motion lines go to
+ * theme_motion_words first. */
 void card_rule_line(const char *q) {
     static const struct {
         char verb[5];
@@ -102,15 +119,16 @@ void card_rule_line(const char *q) {
                   { "size", 4, CR_SIZE },
                   { "font", 3, CR_FONT },
                   { "text", 3, CR_TEXT } };
-    const char *w[4] = { 0 };
-    unsigned n[4] = { 0 }, k = 0;
+    const char *w[8] = { 0 };
+    unsigned n[8] = { 0 }, k = 0;
     for (const char *p = q;; ++p) {
         int end = !*p || *p == '\n' || (*p == '\r' && p[1] == '\n');
         if (*p != ' ' && !end) continue;
-        if (k < 4) w[k] = q, n[k] = (unsigned)(p - q);
+        if (k < 8) w[k] = q, n[k] = (unsigned)(p - q);
         ++k, q = p + 1;
         if (end) break;
     }
+    if (theme_motion_words(w, n, k)) return; /* theme_motion.c: fade, blink and motion */
     if (is(w[0], n[0], "page")) {
         cr.page = 0;
         for (unsigned p = 0; k == 2 && p < sizeof pages / sizeof *pages; ++p)
@@ -121,7 +139,7 @@ void card_rule_line(const char *q) {
     if (k == 3 && is(w[0], n[0], "homeart")) {
         unsigned i = 0;
         while (i < n[2] && (w[2][i] == 'j' || w[2][i] == 'g')) ++i;
-        if (!i || i < n[2] || i > 24 || !whole(w[1], n[1], v)) return;
+        if (!i || i < n[2] || i > 24 || !card_whole(w[1], n[1], v)) return;
         cr.secs = (short)fit(v[0], 3, 600), cr.arts = 0;
         for (unsigned j = 0; j < i; ++j)
             if (w[2][j] == 'j') cr.art[cr.arts++] = (unsigned char)(j + 1);
@@ -138,18 +156,20 @@ void card_rule_line(const char *q) {
         if (i == ROWS) return;
         if (act == CR_TEXT) { /* WORDS: from w[2] to the line's end, q - 1 */
             cr.flags[i] &= (unsigned char)~CR_TEXT;
-            if (clean(cr.words[i - HOME], w[2], (unsigned)(q - 1 - w[2]))) cr.flags[i] |= CR_TEXT;
+            if (card_words(cr.words[i - HOME], w[2], (unsigned)(q - 1 - w[2])))
+                cr.flags[i] |= CR_TEXT;
             return;
         }
-        if ((k > 2 && !whole(w[2], n[2], v)) || (k > 3 && !whole(w[3], n[3], v + 1))) return;
+        if ((k > 2 && !card_whole(w[2], n[2], v)) || (k > 3 && !card_whole(w[3], n[3], v + 1)))
+            return;
         if (act == CR_FONT) {
             int px = v[0] ? fit(v[0], 8, 120) : 0;
             cr.font[i] = (unsigned char)(px == rows[i].font ? 0 : px);
             return;
         }
         if (act == CR_SIZE && rows[i].acts & CR_SIZE) {
-            const short *b = rows[i].box;
-            int bw = b[2] - b[0], bh = b[3] - b[1], least = rows[i].acts & CR_FONT ? 12 : 40;
+            const short *b = box_of(i);
+            int bw = b[0], bh = b[1], least = rows[i].acts & CR_FONT ? 12 : 40;
             if (rows[i].acts & CR_SQUARE)
                 v[0] = v[1] = v[0] < v[1] ? v[0] : v[1], bw = bh = bw < bh ? bw : bh;
             v[0] = fit(v[0], least, bw), v[1] = fit(v[1], least, bh);
@@ -206,8 +226,8 @@ static void centre(widget_t *w, widget_t *art, int dx, int dy) {
  * keeps its own, the box the Studio drew it in (its move fits that size), the widget centred in
  * it; a move, or the place a size alone leaves, is held to the row's box, its parent's laid-out
  * size (the art's parent is still 100x100 here, before the first layout); a font is held to the
- * label's height, on every state (the labels are disabled) and in _card_px for paint_caps; a hide
- * is unseen and untouchable.
+ * label's height, on every state (the labels are disabled) and in _card_px for paint_caps; a move
+ * or size shows a row the asset hides (CR_SHOW); a hide is unseen and untouchable.
  * The art's glyph (its tap) and spinner follow it: centred on it again, the spinner a child of the
  * window, and the glyph hidden with it. */
 void card_rules_apply(widget_t *win, int page) {
@@ -220,7 +240,7 @@ void card_rules_apply(widget_t *win, int page) {
         widget_t *w =
             (f || px) && rows[i].page == page ? widget_lookup(win, rows[i].name, 1) : (void *)0;
         if (!w) continue;
-        const short *b = rows[i].box, *r = cr.box[i];
+        const short *b = box_of(i), *r = cr.box[i];
         int ww = I(w, W_W), h = I(w, W_H), x = f & CR_MOVE ? r[0] : I(w, W_X),
             y = f & CR_MOVE ? r[1] : I(w, W_Y);
         if (f & CR_SIZE && rows[i].acts & CR_SIZE)
@@ -228,8 +248,9 @@ void card_rules_apply(widget_t *win, int page) {
         else if (f & CR_SIZE) /* a size it can't take: centred in the Studio's box */
             x += (r[2] - ww) / 2, y += (r[3] - h) / 2;
         if (f & (CR_MOVE | CR_SIZE))
-            widget_move_resize(w, fit(x, b[0], b[2] - ww), fit(y, b[1], b[3] - h), ww, h);
+            widget_move_resize(w, fit(x, 0, b[0] - ww), fit(y, 0, b[1] - h), ww, h);
         font(w, px);
+        if (f & (CR_MOVE | CR_SIZE) && rows[i].acts & CR_SHOW) widget_set_visible(w, 1, 0);
         if (f & CR_HIDE) hide(w);
         if (i != ART) continue;
         widget_t *glyph = widget_lookup(win, "img_playstate", 1);
@@ -246,8 +267,15 @@ void card_rules_apply(widget_t *win, int page) {
  * Shortcut row's label and before home_width lays the labels out for their words: list's rows in
  * HOME_ROWS' order, then each hidden one last (Folder, the Shortcut and Streaming hidden there, or
  * by a rule), so the order holds across layouts; a rule's words and font on a row's label (its
- * first child), and its hide on the row. */
+ * first child), and its hide on the row. Settings' font (rows[ROWS - 1]) also sizes the list
+ * Settings opens, Playback and System, by their labels' names (the Carousel's cards share their
+ * rows'), in Home's window, list's parent. */
 void card_rules_home(widget_t *list) {
+    static const char *const sets[] = { "label_playback", "label_system" };
+    for (unsigned i = 0; cr.font[ROWS - 1] && i < 2; ++i) {
+        widget_t *label = widget_lookup(P(list, W_PARENT), sets[i], 1);
+        if (label) font(label, cr.font[ROWS - 1]);
+    }
     widget_t *row[ROWS - HOME];
     for (unsigned i = 0; i < ROWS - HOME; ++i) {
         unsigned f = cr.flags[HOME + i];
@@ -256,6 +284,8 @@ void card_rules_home(widget_t *list) {
         if (!label) continue;
         widget_restack(row[i], i);
         if (f & CR_TEXT) widget_set_text_utf8(label, cr.words[i]);
+        unsigned up[64]; /* a card theme's capitals (caps home) */
+        if (card_theme_caps(up, 64, widget_get_text(label), CAPS_HOME)) widget_set_text(label, up);
         font(label, cr.font[HOME + i]);
         if (f & CR_HIDE) hide(row[i]);
     }

@@ -4,13 +4,12 @@
  * the chooser (addon_game_start). The chooser's state is in the scratch. */
 #include "navigation.h" /* the theme, its scheme and the final-colour rows */
 
-/* s (UTF-8, its first 40 characters) in the theme's face at px, h rows from y: from x, centred on
+/* s (UTF-8, its first 40 characters) in the theme's face at px, h rows from 0: from x, centred on
  * it or ending at it. A theme with capitals on Home (Minimal) takes them here too, SUDO_TRACK
  * apart. Returns its width. Shared with app_store.c.
  * ponytail: capitals of a to z alone; a translation's other letters stay as written.
  */
-int text_at(canvas_t *canvas, const char *s, int x, int y, int h, unsigned px, unsigned color,
-            int align) {
+int text_at(canvas_t *canvas, const char *s, int x, int h, unsigned px, unsigned color, int align) {
     unsigned wide[41], n = wide_text(wide, 41, s);
     int cw[40], w = 0, caps = theme()->caps_home, fpx = (int)px;
     for (unsigned k = 0; caps && k < n; ++k)
@@ -24,7 +23,7 @@ int text_at(canvas_t *canvas, const char *s, int x, int y, int h, unsigned px, u
     w -= track;
     x -= w * align / 2;
     for (unsigned k = 0; k < n; x += cw[k], k += step) {
-        int r[4] = { x - 1, y, cw[k] - track + 2, h };
+        int r[4] = { x - 1, 0, cw[k] - track + 2, h };
         draw_centred(canvas, &wide[k], step, r, px, color);
     }
     return w;
@@ -32,15 +31,11 @@ int text_at(canvas_t *canvas, const char *s, int x, int y, int h, unsigned px, u
 
 #define POP_ROW 32 /* the title's rows, and a choice's */
 
-/* The pop-up's own panel needs the scheme's gloss and band: fewer than two stops are none. */
-static int pop_own(const theme_t *T, const scheme_t *S) {
-    return T->painter[PAINT_CONFIRM] & CONFIRM_CLASSIC_LIGHT && S->bar.n > 1 && S->sel.n > 1;
-}
 /* the panel's chosen row, its row i of POP_ROW */
 static unsigned pop_band(const scheme_t *S, int i) {
     return i == 0 && S->sel_top              ? S->sel_top
            : i == POP_ROW - 1 && S->sel_edge ? S->sel_edge
-                                             : stops_row(&S->sel, i, POP_ROW);
+                                             : stops_row(S->sel, i, POP_ROW);
 }
 
 /* RRGGBB as the screen shows rgb through ui_ink, in either half */
@@ -58,7 +53,9 @@ static unsigned drawn(unsigned rgb) {
 void popup_env(char *out, unsigned size) {
     const theme_t *T = theme();
     const scheme_t *S = scheme();
-    int own = pop_own(T, S), band = T->painter[PAINT_SELECTION] != SEL_CARD;
+    /* The pop-up's own panel needs the scheme's gloss and band: fewer than two stops are none. */
+    int own = T->painter[PAINT_CONFIRM] & CONFIRM_CLASSIC_LIGHT && S->bar->n > 1 && S->sel->n > 1,
+        band = T->painter[PAINT_SELECTION] != SEL_CARD;
     unsigned paper = ipod_light() ? S->paper : 0, ink = ipod_light() ? S->ink : 0xffffff;
     /* the band's stops are read only under own: a scheme without them divides by zero */
     const unsigned *c =
@@ -83,7 +80,7 @@ void popup_env(char *out, unsigned size) {
                         c[0], c[1], c[2], c[3], c[4], c[5]);
     for (int i = 0; own && i < 2 * POP_ROW && n > 0 && (unsigned)n + 8 <= size; ++i)
         n += tk_snprintf(out + n, size - n, " %06x",
-                         i < POP_ROW ? stops_row(&S->bar, i, POP_ROW) : pop_band(S, i - POP_ROW));
+                         i < POP_ROW ? stops_row(S->bar, i, POP_ROW) : pop_band(S, i - POP_ROW));
 }
 
 /* The chooser's state: its timer for Return's leave, and whether its page is open. */

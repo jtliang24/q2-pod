@@ -2,7 +2,7 @@
 
 Q2 Pod patches Shanling's `demo`, `hciplayer` and `bluealsa` at fixed addresses, each with the stock word it expects. A new stock release moves nearly all of them. `tools/rebase.py` carries what it can prove; this is the routine for the rest.
 
-The stock ZIPs are untrusted input and Shanling's copyright. Run everything that reads them with `python3 -I`, extract outside the repo, and commit nothing of theirs but addresses, instruction words and hashes. Decompiler output stays outside the repo too. `apply` writes a ZIP's version and `update.tar` folder name into our files as they are, so `rebase.py` refuses a ZIP whose version is not `V` and dotted numbers (as `V1.36` is) or whose folder is not plainly named.
+The stock ZIPs are untrusted input and Shanling's copyright. Run everything that reads them with `python3 -I`, extract outside the repo, and commit nothing of theirs but addresses, instruction words and hashes. Decompiler output stays outside the repo too. `apply` writes a ZIP's version and `update.tar` folder name into our files as they are, so `rebase.py` refuses a ZIP whose version is not `V` and dotted numbers (as `V1.39` is) or whose folder is not plainly named.
 
 ## The tool
 
@@ -38,7 +38,7 @@ Two tracked tables go with it, both carried by `apply`:
 Start from the site's row in `tools/stock_sites.tsv`, which names the function and what the site is in it. `refs` then finds that in the new build:
 
 - **From a string to the function that uses it:** `refs NEW.zip demo scroll_view_playset` lists each load of a string holding the text, with the function it is in. Widget and page names, config keys and log lines all work.
-- **From a callee to its call sites:** `refs NEW.zip demo 0x4f2cac` lists every call of the function at that address, direct or through its GOT slot, and every place its address is formed (a handler being bound). A row that says "the 2nd of 3 calls to" a function is the second of these inside its own function.
+- **From a callee to its call sites:** `refs NEW.zip demo 0x4f333c` lists every call of the function at that address, direct or through its GOT slot, and every place its address is formed (a handler being bound). A row that says "the 2nd of 3 calls to" a function is the second of these inside its own function.
 - **From a page's init to its row and click handlers:** the init is the function that loads the page's widget names. The handlers are the addresses it passes to `widget_on` and `widget_foreach`, which the decompiler's export lists in the function's header; `refs` on a handler's address leads back to the init that binds it.
 
 A function that kept its name in the stock map is found by the name: `report` and `refs` print it, and `apply` moves its row.
@@ -51,8 +51,8 @@ Each of these left a wrong value in place on the V1.34 or the V1.36 rebase, and 
 - **A low half inside a replacement word.** A word we write that loads through a stock data address (`lw $2, 0x1e68($2)`) carries that address's low half, which moves. `docs/rebasing/sweep.py mem` lists such words; derive them from the stock word at build time where possible.
 - **Position-dependent words we write**: branches, `bal`, `j` and `addiu` off a non-stack base. `docs/rebasing/sweep.py word`.
 - **GOT loads left as they were** whose slot now names something else. `docs/rebasing/sweep.py gp`. The three loads Q2 Pod writes (of `tk_strncpy`, `navigator_close` and `dummy_destroy`) are checked by the build since V1.36, where two of them had come to name other functions' slots.
-- **A string's low half inside a replacement word** (`addiu $a0, $s1, 0x6404`): every string moved in V1.36, and `sweep.py word` passes over an `addiu` on one register. Make such a word from the string's address (`0x26240000 | 0x786994 & 0xffff`), which `apply` carries as data the code names.
-- **A return address or a site with nothing beside it** (`#define VIEW_QUEUE_RET 0x53acf8`) is a bare literal, listed by `report` and never rewritten. Name its function in the line's comment and it is carried.
+- **A string's low half inside a replacement word** (`addiu $a0, $s1, 0x6404`): every string moved in V1.36, and `sweep.py word` passes over an `addiu` on one register. Make such a word from the string's address (`0x26240000 | 0x78b6b4 & 0xffff`), which `apply` carries as data the code names.
+- **A return address or a site with nothing beside it** (`#define VIEW_QUEUE_RET 0x53e818`) is a bare literal, listed by `report` and never rewritten. Name its function in the line's comment and it is carried.
 - **A file offset** (`0x3852bd`, a byte of `demo` the build patches by position) is no address. `test/build.py` finds it.
 - **Arithmetic in tests**: a GOT page plus a low half, an import's GOT offset, the register a value sits in at a hook, a page literal held in a frame. The suites find these; nothing else does.
 - **A literal the tool judged no address** stays as on `main`. `docs/rebasing/sweep.py same` lists them for a read.
@@ -100,6 +100,15 @@ analyzeHeadless PROJ demo -process demo -noanalysis -scriptPath docs/rebasing -p
 - Stock can drop what a patch stood on. V1.36 has no 20,000-song limit to raise, so the patch that raised it went, and Q2 Pod's own limit with it; and it took the navigation bar's resize off one page, so that entry left `navbar_resize_calls`.
 - Stock can rework a subsystem Q2 Pod reshapes. V1.36 gave most rows' labels AWTK's seamless loop through one helper; one dropped call there keeps every label's pass as Q2 Pod's hooks expect it. Decide such a change as a new stock option is decided: taken, or held at what behaved as before.
 - An arithmetic in a test (a GOT page less a low half, `GP` less an import's offset) is not carried. Write the address whole and `apply` carries it.
+
+## What V1.36 to V1.39 taught
+
+- `hciplayer` changed for the first time since V1.34, its `.bss` by `0x440`. `apply` carries whole addresses, not a low half written by hand in a hook's asm (`0x1de8($v0)` for the preload state, `0x1e70` for the stop flag), and `sweep.py mem` reads instruction words, not asm text. Write `%lo(ADDR)` in asm and `ADDR & 0xffff` in C, so the next `apply` carries them. `test/hci_natural.py` found the preload's: every gapless change opened the next file again.
+- Where two binaries' ranges overlap (`hciplayer`'s `.text` covers all of `demo`'s), `apply` judges a bare literal by its line and file, and a test or doc line about one binary can get another's map: `bluealsa`'s `-0x20` on `hciplayer` lines, `hciplayer`'s `+0xe30` on `demo` lines. `weaksweep.py` finds some; reading each moved literal of a file against its own binary finds the rest. Colours in that range move too (`0x5c5c5c`, `0x8cc4f8`). On V1.39 the App Store's grey and two of Green's accent stops (`patch/offsets.inc`) sit on code, so `stock_sites.tsv` lists them as sites; the next `apply` must leave them.
+- A check can move where it stores. V1.39's DSF and DFF checks store the stop at two places each, mid-function and only past the file's magic, so a bad file that V1.36 stopped there now goes on to lavf. One hook shape that returns the store's base for stock's next store (`STOP_STORE`) took all four. What a test expects of stock (where a bad file stops) moves with stock.
+- Stock can bring back what it dropped: V1.39's player probes every FLAC and PCM stream for MQA again, as V1.32's did, with the mode that turns it off never sent. Read a rewritten function for what it calls, not only for the sites in it.
+- Stock can take over a patch's job (the dark volume dialog, `bluealsa`'s AAC 44.1 kHz bit) or undo one without touching its site (a new `hwclock -s` at boot against `RTC_WRITE`'s UTC clock). New strings and new calls in `platform_init` and `config_init` are where to look.
+- `libtag.so` is outside `rebase.py`: `patch_id3_frames`' file offsets and `test/m4b.py`'s addresses were found by hand, against the function each names.
 
 ## Writing hooks that survive
 

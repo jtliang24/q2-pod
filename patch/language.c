@@ -16,6 +16,13 @@
 #define LANG_BYTES (1u << 20)              /* a table's most */
 #define LANG_FONT LANG_DATA "/q2-font.ttf" /* script.c's GLYPH_FONT, a pack's lang/font.ttf */
 #define LANG_FONT_BYTES (4u << 20)
+#define LANG_CJK LANG_DATA "/q2-cjk.ttf" /* script.c's CJK_FONT, a pack's lang/cjk.ttf */
+#define CJK_BUF (64u << 10)              /* the copy's piece: the file is never whole in RAM */
+#define CJK_HEAD                                                                                   \
+    (12 + 16 * 64) /* the sfnt header and up to 64 table records, the identity check's */
+#define CJK_ROOM_MB                                                                                \
+    16 /* free on /mnt/data after the copy: database.db and config.ini grow there (MIN_FREE_MB's   \
+          for the card's cache) */
 #define LANG_PICKS 48 /* the page's tables */
 
 extern const char *stock_locale_tr_trampoline(void *, const char *);
@@ -33,7 +40,9 @@ static struct {
     int picks;
     /* the page's tables: code, own name, the card file */
     char code[LANG_PICKS][12], name[LANG_PICKS][48], file[LANG_PICKS][96];
-    int zh; /* the language in use is Chinese: its code starts "zh" */
+    int zh, ja; /* the language in use is Chinese: its code starts "zh"; ja: Japanese, "ja" */
+    /* stock's locale, as locale_info_tr was last given one (tr_key) */
+    void *locale;
 } lg;
 
 /* s's \n, \t and \\ undone in place; any other backslash stays. */
@@ -47,11 +56,8 @@ static void unescape(char *s) {
     *o = 0;
 }
 
-static int in(const char *set, char c) {
-    for (; *set; ++set)
-        if (*set == c) return 1;
-    return 0;
-}
+/* NUL is in no set: strrchr would find the terminator */
+static int in(const char *set, char c) { return c && strrchr(set, c) != 0; }
 static const char *num(const char *e) {
     while (*e >= '0' && *e <= '9') ++e;
     return e;
@@ -167,11 +173,20 @@ static void lang_load(void) {
     qsort(line, m, sizeof *line, by_key_sort);
     lg.raw = raw, lg.line = line, lg.n = m;
     lg.zh = code[0] == 'z' && code[1] == 'h';
+    lg.ja = code[0] == 'j' && code[1] == 'a';
 }
 
 /* Whether the language in use is Chinese, as lang_load last read it: a flag alone, safe off the UI
  * thread, 0 before the first text is asked for. */
 int language_zh(void) { return lg.zh; }
+
+/* Whether the language in use is Japanese, the table read first if nothing has asked yet (0 with
+ * no pack): the load hook (ringnav_ui_load) opens build.py's kb_kana, kb_default_t9 with the kana
+ * pages, in kb_default_t9's place for it. */
+int language_ja(void) {
+    if (!lg.loaded) lang_load();
+    return lg.ja;
+}
 
 /* Q2 Pod's own English, translated: the same pointer when the language has no line for it. */
 const char *tr(const char *en) {
@@ -183,41 +198,76 @@ const char *tr(const char *en) {
 /* locale_info_tr: stock's text for key (its en_US table's, or key itself when the table has
  * none, as an asset's English tr_text), then the copy's line for that key and that English. */
 const char *ringnav_locale_tr(void *info, const char *key) {
+    if (info) lg.locale = info;
     const char *en = stock_locale_tr_trampoline(info, key);
     if (!lg.loaded) lang_load();
     const char *t = key && en && lg.n ? find(key, en) : 0;
     return t ? t : en;
 }
 
+/* T9's candidate strip, which build.py's t9_layout hides and lays the rows over, back for
+ * pinyin's candidates: stock's panel under it (y 40, 221 high) and every page's rows back at
+ * stock's y 4, 58, 112 and 166, 50 px high, each keeping its x and width. */
+static void t9_strip(widget_t *kb, widget_t *panel) {
+    widget_t *strip = widget_lookup(kb, "candidates", 1);
+    if (strip) widget_set_visible(strip, 1, 0);
+    widget_set_self_layout_params(panel, "0", "40", "100%", "221");
+    widget_move_resize(panel, I(panel, W_X), 40, I(panel, W_W), 221);
+    for (unsigned p = 0, pages = widget_count_children(panel); p < pages; ++p) {
+        widget_t *page = widget_get_child(panel, p);
+        for (unsigned r = 0, rows = widget_count_children(page); r < rows; ++r) {
+            widget_t *row = widget_get_child(page, r);
+            widget_move_resize(row, I(row, W_X), 4 + 54 * (int)r, I(row, W_W), 50);
+        }
+    }
+}
+
+/* A tr_text key's text, as a label with that tr_text shows it: stock's key (Settings' words, which
+ * tr() does not know) or Q2 Pod's English, translated. Stock's locale is the one its pages' tr_text
+ * last used; before any, stock answers the key itself. */
+const char *tr_key(const char *key) { return ringnav_locale_tr(lg.locale, key); }
+
 /* Stock's T9 keyboard as it loads (ringnav_ui_load), built afresh at each open. With a Chinese
- * pack it starts on stock's pinyin page, by the two calls stock's own key to it makes (0x5f0a38,
- * 0x5f0ac8: the page, then its lang), and the capitals' case key leads there, so one key takes
- * lower, upper and pinyin in turn; the pinyin page's own key goes back to lower. A search or
- * free text starts there: a text box (input_type 0, as stock reads it at 0x69f77c). A sign-in
+ * pack it starts on stock's pinyin page, by the two calls stock's own key to it makes (0x5f49e8,
+ * 0x5f4a78: the page, then its lang), and the capitals' case key leads there, so one key takes
+ * lower, upper and pinyin in turn; the pinyin page's own key goes back to lower. The key is the
+ * capitals' arrow (build.py's t9_layout leaves no other case key), so its picture goes and 中 is
+ * drawn as a label, and pinyin's candidate strip comes back (t9_strip). With a Japanese pack
+ * (its code starts "ja") the keyboard is kb_kana (language_ja), and the arrow reads かな and
+ * leads to its kana pages, which the keyboard starts on at 'kana', the あ row: no strip and no
+ * engine language, as each kana key types its own kana. A search or
+ * free text starts there: a text box (input_type 0, as stock reads it at 0x6a372c). A sign-in
  * keeps the letters: a password box (kbwifipass_dialog and searchbox_dialog name kb_default_t9
  * for theirs), Wi-Fi's editwifi_dialog, whose one text box takes a network's name or its
  * password, and a card app's field (addon.c marks it _ringnav_letters).
- * ponytail: stock's engine has Simplified pinyin alone (0x6b1060: zh_cn or en_us), so a
- * Traditional pack gets Simplified candidates and Japanese or Korean have no method; another
- * needs an engine of its own. A box is a sign-in only by those marks: q2app has no password
- * field, so a card app's field rows all keep the letters, a Chinese user name too. */
+ * ponytail: stock's engine has Simplified pinyin alone (0x6b5010: zh_cn or en_us), so a
+ * Traditional pack gets Simplified candidates, Japanese has kana and no kanji, and Korean has no
+ * method; another needs an engine of its own. A box is a sign-in only by those marks: q2app has
+ * no password field, so a card app's field rows all keep the letters, a Chinese user name too. */
 void language_keyboard(widget_t *kb) {
     if (tk_strcmp(widget_get_prop_str(kb, "name", ""), "kb_default_t9")) return;
     input_method_t *im = input_method();
-    widget_t *box = im ? P(im, IM_WIDGET) : (void *)0; /* set before it loads (0x69f734) */
+    widget_t *box = im ? P(im, IM_WIDGET) : (void *)0; /* set before it loads (0x6a36e4) */
     if (!box || widget_get_prop_int(box, "input_type", -1) ||
         widget_get_prop_int(box, "_ringnav_letters", 0) ||
         !tk_strcmp(widget_get_prop_str(window_of(box), "name", ""), "editwifi_dialog"))
         return;
     if (!lg.loaded) lang_load();
-    widget_t *panel = lg.zh ? widget_lookup(kb, VIEW_KB_PAGES, 1) : 0,
+    widget_t *panel = lg.zh || lg.ja ? widget_lookup(kb, VIEW_KB_PAGES, 1) : 0,
              *upper = panel ? widget_lookup(kb, "upper", 1) : 0,
-             *key = upper ? widget_lookup(upper, "page:lower", 1) : 0; /* case key: shift's after */
+             *key = upper ? widget_lookup(upper, "page:lower", 1) : 0; /* the arrow */
     if (!key) return;
-    widget_set_name(key, "page:chinese");
-    widget_set_text_utf8(key, "中");
-    pages_set_active_by_name(panel, "chinese");
-    input_method_set_lang(im, "zh_cn");
+    static const char *const image[] = { "normal", "pressed", "over", "disable", "focused" };
+    char style[STYLE_KEY];
+    for (unsigned i = 0; i < sizeof image / sizeof *image; ++i)
+        widget_set_prop_str(key, style_key(style, image[i], "bg_image"), "");
+    int zh = lg.zh;
+    const char *page = zh ? "page:chinese" : "page:kana";
+    widget_set_name(key, page);
+    widget_set_text_utf8(key, zh ? "中" : "かな");
+    if (zh) t9_strip(kb, panel);
+    pages_set_active_by_name(panel, page + 5);
+    if (zh) input_method_set_lang(im, "zh_cn");
 }
 
 /* How many of s's first characters make a code: letters and '_', 2 to 11 of them; 0 for fewer
@@ -289,11 +339,11 @@ static int picks_add(const char *dir, void *unused) {
 }
 
 /* System settings' Language row (settings.c ringnav_systemset): shown while the card has a
- * table to pick. */
+ * table to pick. How many. */
 int language_offered(void) {
     lg.picks = 0;
     lang_apps(picks_add, 0);
-    return lg.picks > 0;
+    return lg.picks;
 }
 
 /* b (n bytes) into dst whole, through a .new and a rename, so a cut leaves the old copy or none; an
@@ -306,14 +356,15 @@ static int copy_buf(const char *dst, void *b, unsigned n) {
     return 0;
 }
 
-/* A pick: the new table's copy, then LANG, then the old copy gone, so a cut keeps the old
- * language, or English. */
-static int lang_pick(void *ctx, event_t *event) {
-    int i = (int)(long)ctx; /* -1 English */
+/* Pick i (-1 English): the new table's copy, then LANG, then the old copy gone, so a cut keeps the
+ * old language, or English. 1 once LANG names it (a restart applies it); 0 for the language in use;
+ * -1 when the restart is held for an App Store job (shelf_hold_restart), ask's Restart to apply? is
+ * refused or the copy fails. Setup's pick asks nothing (setup.c). */
+int language_pick(int i, int ask) {
     char was[256], old[96], copy[96];
     int had = active(was, old, sizeof old);
     if (i >= lg.picks || !strcmp(was, i < 0 ? "" : lg.code[i])) return 0;
-    if (!restart_asked()) return 0;
+    if (shelf_hold_restart() || (ask && !restart_asked())) return -1;
     if (i >= 0) {
         tk_snprintf(copy, sizeof copy, LANG_DATA "/q2-lang-%s.tsv", lg.code[i]);
         unsigned n = 0; /* lg.file[i] (LANG_BYTES at most) whole into copy, as copy_buf */
@@ -322,13 +373,37 @@ static int lang_pick(void *ctx, event_t *event) {
         free(b);
         if (!ok) {
             toast(tr("Couldn't copy the language"));
-            return 0;
+            return -1;
         }
     }
     toolsWriteConfig("/mnt/data/config.ini", "Q2POD", "LANG", i < 0 ? "" : lg.code[i]);
     if (had) unlink(old);
-    ringnav_reboot();
+    return 1;
+}
+
+/* The Language page's pick: Restart to apply?, then the restart. */
+static int lang_pick(void *ctx, event_t *event) {
+    if (language_pick((int)(long)ctx, 1) > 0) ringnav_reboot();
     return 0;
+}
+
+/* English, then each table language_offered found: row(view, i, its name, whether it is in use),
+ * i -1 English. The Language page's rows and Setup's (setup.c); the one in use's i + 1, 0 when none
+ * is. */
+int language_rows(widget_t *view, void (*row)(widget_t *, int, const char *, int)) {
+    char was[256], copy[96];
+    int at = 0;
+    active(was, copy, sizeof copy);
+    for (int i = -1; i < lg.picks; ++i) {
+        int on = !strcmp(was, i < 0 ? "" : lg.code[i]);
+        if (on) at = i + 1;
+        row(view, i, i < 0 ? "English" : lg.name[i], on);
+    }
+    return at;
+}
+
+static void page_row(widget_t *view, int i, const char *name, int on) {
+    pick_row(view, on, name, lang_pick, i);
 }
 
 /* systemset_language_page_init: stock's list of its own tables gives way to English and the
@@ -337,15 +412,9 @@ int ringnav_language(widget_t *win, void *ctx) {
     int result = stock_language_trampoline(win, ctx);
     widget_t *view = win ? widget_lookup(win, "scroll_view_language", 1) : (void *)0;
     if (!view) return result;
-    char was[256], copy[96];
-    active(was, copy, sizeof copy);
     language_offered();
     widget_destroy_children(view);
-    for (int i = -1; i < lg.picks; ++i)
-        widget_set_text_utf8(list_row(view,
-                                      !strcmp(was, i < 0 ? "" : lg.code[i]) ? "select" : "unselect",
-                                      lang_pick, (void *)(long)i),
-                             i < 0 ? "English" : lg.name[i]);
+    language_rows(view, page_row);
     return result;
 }
 
@@ -372,6 +441,67 @@ static void refresh(lang_find_t *f, const char *dst, unsigned max) {
     free(card);
 }
 
+/* path's size, or -1 when it can't be read, and its sfnt header and table directory (12 bytes, then
+ * 16 a table) into head, *n its length; a directory past 64 tables reads as -1. */
+static long cjk_head(const char *path, unsigned char *head, unsigned *n) {
+    long size = file_size(path);
+    void *f = size >= 12 ? fopen(path, "rb") : 0;
+    *n = 0;
+    if (f && fread(head, 1, 12, f) == 12) {
+        *n = 12 + 16 * (head[4] << 8 | head[5]);
+        if (*n > CJK_HEAD || fread(head + 12, 1, *n - 12, f) != *n - 12) *n = 0;
+    }
+    if (f) fclose(f);
+    return *n ? size : -1;
+}
+
+/* The first lang folder's lang/cjk.ttf (script.c's CJK_FONT, for the characters the default face
+ * lacks), copied to LANG_CJK. Nothing is written when the card has none (the copy is the Q2's), its
+ * file is past CJK_FONT_BYTES or its header is no TrueType font's with every table inside the file
+ * (sfnt_head), when the copy has the card's size and sfnt header and table directory (a directory
+ * holds each table's checksum), or when the copy would leave less than CJK_ROOM_MB free on
+ * /mnt/data. Otherwise the card's file is streamed in CJK_BUF pieces to a .tmp, synced, checked
+ * with sfnt_file, and renamed over the copy (cjk_gen one up): never in place, as a mapped copy
+ * keeps its old pages. The card's file is read, never mapped, as a card can unmount under a map.
+ * ponytail: a directory past 64 tables is not copied. */
+static void cjk_sync(void) {
+    lang_find_t f = { "cjk.ttf", "" };
+    unsigned char card[CJK_HEAD], copy[CJK_HEAD];
+    unsigned na = 0, nb = 0;
+    char tmp[sizeof LANG_CJK + 4];
+    tk_snprintf(tmp, sizeof tmp, "%s.tmp", LANG_CJK);
+    unlink(tmp); /* one a power loss left: before the room check, and with no card file too */
+    lang_apps(file_in, &f);
+    long size = *f.file ? cjk_head(f.file, card, &na) : -1;
+    if (size < 0 || size > CJK_FONT_BYTES || !sfnt_head(card, na, (unsigned)size)) return;
+    if (cjk_head(LANG_CJK, copy, &nb) == size && na == nb && !memcmp(card, copy, na)) return;
+    if (!card_room(LANG_DATA, (unsigned)((size + (1 << 20) - 1) >> 20) + CJK_ROOM_MB, 0)) return;
+    void *in = fopen(f.file, "rb"), *out = in ? fopen(tmp, "wb") : 0;
+    char *buf = out ? calloc(1, CJK_BUF) : 0;
+    int ok = buf != 0;
+    for (unsigned long left = size; ok && left > 0;) {
+        unsigned k = left < CJK_BUF ? (unsigned)left : CJK_BUF;
+        ok = fread(buf, 1, k, in) == k && fwrite(buf, 1, k, out) == k;
+        left -= k;
+    }
+    if (out) {
+        if (fflush(out) || fsync(fileno(out))) ok = 0;
+        if (fclose(out)) ok = 0;
+    }
+    if (in) fclose(in);
+    free(buf);
+    if (ok && sfnt_file(tmp) && !rename(tmp, LANG_CJK)) {
+        cjk_gen++; /* script.c's cjk_font reads it, when it has none */
+        return;
+    }
+    unlink(tmp);
+}
+
+/* language_sync's and language_removing's: the logo thread's sync and the App Store worker's can
+ * run at once, and they write and delete the same copies and .tmp. Never the UI thread's: a sync
+ * holds it through a CJK copy. */
+static unsigned sync_lock[16]; /* a zeroed pthread mutex, 24 bytes on MIPS glibc */
+
 /* The card mounted (system.c's logo thread) or an app installed (netupdate.c's worker): the table
  * in use and a pack's font, for right-to-left titles in any language (script.c), copied again when
  * the card's differ, so a pack's update shows from the next start. Its own scan: lg's picks are
@@ -379,10 +509,15 @@ static void refresh(lang_find_t *f, const char *dst, unsigned max) {
 void language_sync(void) {
     char code[256], copy[96];
     lang_find_t f = { "font.ttf", "" };
+    pthread_mutex_lock(sync_lock);
+    unlink(LANG_FONT ".new"); /* copy_buf's, left by a power loss: gone with no card font too */
     refresh(&f, LANG_FONT, LANG_FONT_BYTES);
-    if (!active(code, copy, sizeof copy)) return;
-    tk_snprintf(f.name, sizeof f.name, "%s.tsv", code);
-    refresh(&f, copy, LANG_BYTES);
+    cjk_sync();
+    if (active(code, copy, sizeof copy)) {
+        tk_snprintf(f.name, sizeof f.name, "%s.tsv", code);
+        refresh(&f, copy, LANG_BYTES);
+    }
+    pthread_mutex_unlock(sync_lock);
 }
 
 /* The App Store's Remove of the app in the card folder dir (netupdate.c's worker, before its
@@ -393,7 +528,9 @@ void language_removing(const char *dir) {
     char raw[512], path[128];
     tk_snprintf(path, sizeof path, LANG_CARD "/%s/q2app", dir);
     if (!state_read(path, raw, sizeof raw) || number(raw, "lang") != 1) return;
+    pthread_mutex_lock(sync_lock); /* a sync running finishes first, so it can't publish after */
     unlink(LANG_FONT);
+    unlink(LANG_CJK), unlink(LANG_CJK ".tmp");
     void *d = opendir(LANG_DATA);
     for (struct dirent *e; d && (e = readdir(d));) {
         unsigned k = strlen(e->d_name);
@@ -403,4 +540,5 @@ void language_removing(const char *dir) {
         unlink(path);
     }
     if (d) closedir(d);
+    pthread_mutex_unlock(sync_lock);
 }

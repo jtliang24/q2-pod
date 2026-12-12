@@ -145,7 +145,7 @@ static int library_query(int content, const char *db, const char *sql, void *row
     char *expanded = sql && strstr(sql, LIBRARY_SCOPE_TOKEN) ? library_scope_query(sql) : 0;
     const char *query = expanded ? expanded : sql;
     /* Split Artists and Genres: tag_split.c. Widened, the row callback's own test of the tag
-     * (strcmp with the page's name at 0x507138, which its arg is) is left out, as with no arg. */
+     * (strcmp with the page's name at 0x50abe8, which its arg is) is left out, as with no arg. */
     char *split = !M1PLUS && query ? tag_split_sql(query) : 0;
     if (split) query = split;
     int result = content == 2 ? stock_sorted_query_trampoline(db, query, row, (int)arg)
@@ -178,7 +178,6 @@ extern void spot_paint(widget_t *w, canvas_t *canvas);
 extern widget_t *spot_art(void);
 extern int un_hold(widget_t *top);
 extern int eq_key(widget_t *top, unsigned key); /* peq_ui.c */
-extern const char *radio_hold(widget_t *top);
 /* Scope music detail loads too: spoken tracks can share all their tags with music. */
 void *staged_music(int (*query)(void *), void *arg, int *count) {
     int saved = library_music;
@@ -343,7 +342,7 @@ void rearm(unsigned *timer, int (*fn)(const void *), unsigned ms) {
     *timer = timer_add(fn, (void *)0, ms);
 }
 
-/* A page's keyup (Photos, Radio): Return runs its leave from the next loop pass. */
+/* A page's keyup: Return runs its leave from the next loop pass. */
 int return_key(event_t *event, unsigned *timer, int (*leave)(const void *)) {
     if (I(event, EVENT_KEY) != KEY_RETURN) return 0;
     rearm(timer, leave, 0);
@@ -398,12 +397,11 @@ void drop_input(void) {
  **************************************************************************************************/
 
 /* Home and Coverflow step their slide_menu with one retargeted animator (home_step): stock
- * scroll_to (0x606290) starts a new animator per call and orphans the running one, so fast
+ * scroll_to (0x60a240) starts a new animator per call and orphans the running one, so fast
  * ticks leave several fighting over the offset and committing the index twice. */
 static int carousel_page(widget_t *top) {
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
-    return !tk_strcmp(name, "home_page") || !tk_strcmp(name, "coverflow_page") ||
-           !tk_strcmp(name, "photos_page"); /* its viewer */
+    return !tk_strcmp(name, "home_page") || !tk_strcmp(name, "coverflow_page");
 }
 
 static int is_home(widget_t *top, widget_t *w) { return w && kind(w) == 3 && carousel_page(top); }
@@ -745,7 +743,7 @@ static void select(menu_t *m, int id) {
 }
 
 /* The list whose rows g_menu holds for the rest of its own paint, else 0: set by its painters
- * alone, between its background hook and its border hook, one widget_paint (0x6727fc) with nothing
+ * alone, between its background hook and its border hook, one widget_paint (0x6767ac) with nothing
  * but paint code in between. Any other load, the list's next background, its border's end and the
  * next frame clear it; compared, never dereferenced. Input, taps and timers use load_rows. */
 static widget_t *painted_rows __attribute__((section(".scratch")));
@@ -1235,22 +1233,6 @@ static int pull_live(void) {
     return scope == st.pull_scope;
 }
 
-/* A white-on-black line across page, floating, that touches and keys pass through; 0 if it can't be
- * made. */
-static widget_t *band_create(widget_t *page, const char *name, int y, int h) {
-    widget_t *band = label_create(page, 0, y, I(page, W_W), h);
-    if (band) {
-        widget_set_name(band, name);
-        widget_use_style(band, STYLE_LABEL_WHITE18C);
-        widget_set_enable(band, 0);
-        widget_set_sensitive(band, 0);
-        prop(band, "floating", 1);
-        prop(band, "style:disable:bg_color", (int)0xff000000u);
-        prop(band, "style:disable:text_color", (int)0xffffffffu);
-    }
-    return band;
-}
-
 static int pull_event(void *page, event_t *event) {
     if (page != st.pull_page) return 0;
     unsigned type = I(event, EVENT_TYPE);
@@ -1281,16 +1263,21 @@ static int pull_event(void *page, event_t *event) {
     int ready = dy >= PULL_SEARCH_PX && dy > dx;
     if (release) {
         pull_cancel(); /* clear before stock search can navigate or destroy anything */
-        if (ready) {
-            if (!tk_strcmp(widget_get_prop_str(page, "name", ""), "radio_page"))
-                radio_search();
-            else
-                stock_search(page, event);
-        }
+        if (ready) stock_search(page, event);
         return STOP;
     }
     widget_t *prompt = widget_lookup(page, PULL_PROMPT, 1);
-    if (!prompt) prompt = band_create(page, PULL_PROMPT, 0, 44);
+    /* A white-on-black line across page, floating, that touches and keys pass through; NULL if it
+     * can't be made. */
+    if (!prompt && (prompt = label_create(page, 0, 0, I(page, W_W), 44))) {
+        widget_set_name(prompt, PULL_PROMPT);
+        widget_use_style(prompt, "s_label_white18c");
+        widget_set_enable(prompt, 0);
+        widget_set_sensitive(prompt, 0);
+        prop(prompt, "floating", 1);
+        prop(prompt, "style:disable:bg_color", (int)0xff000000u);
+        prop(prompt, "style:disable:text_color", (int)0xffffffffu);
+    }
     if (prompt) {
         widget_set_text_utf8(prompt, ready ? tr("Release to search") : tr("Pull to search"));
         widget_set_visible(prompt, dy > 0, 0);
@@ -1318,15 +1305,15 @@ static void pull_begin(event_t *event) {
     if (!event || I(event, EVENT_Y) < QUICK_EDGE_PX) return;
     widget_t *page = window_manager_get_top_window(window_manager());
     if (!page) return;
-    /* Local Songs' is stock's search; Internet Radio's is its own. A set with home_lib shows the
-     * Library on Home's window, in Split, whose own lists take no pull. */
+    /* Local Songs' is stock's search. A set with home_lib shows the Library on Home's window, in
+     * Split, whose own lists take no pull. */
     const char *name = widget_get_prop_str(page, "name", "");
     int home = !tk_strcmp(name, "home_page");
 #if M1PLUS /* V2.1's library lists and the Q2 Pod page, whose search is V2.1's search_page         \
               (ipod-ui 4.4) */
-    if (!home && tk_strcmp(name, "radio_page") && !m1_search_page(name)) return;
+    if (!home && !m1_search_page(name)) return;
 #else
-    if (!home && tk_strcmp(name, "radio_page") && tk_strcmp(name, "localmusic_page")) return;
+    if (!home && tk_strcmp(name, "localmusic_page")) return;
 #endif
     widget_t *w = surface((void *)0, (void *)0);
     if (!w) return;
@@ -1530,8 +1517,8 @@ void paint_panel(widget_t *w, canvas_t *canvas, const rect_t *r, const char *sha
     paint_art(w, canvas, shadow, r->x - PANEL_PAD, r->y - PANEL_PAD + PANEL_DROP);
     rect_t out = { r->x - 1, r->y - 1, r->w + 2, r->h + 2 };
     round_fill(canvas, &out, S->bar_line, LETTER_RADIUS + 1);
-    stops_t even = { 2, { 0, 100 }, { S->bar.rgb[0], S->bar.rgb[0] } };
-    paint_round_rows(canvas, r, flat ? &even : &S->bar, LETTER_RADIUS);
+    stops_t even = { 2, { 0, 100 }, { S->bar->rgb[0], S->bar->rgb[0] } };
+    paint_round_rows(canvas, r, flat ? &even : S->bar, LETTER_RADIUS);
     stock_canvas_set_fill_color(canvas, fill);
 }
 /* A theme image at x, y at its size. */
@@ -1670,8 +1657,9 @@ static int folder_into(const menu_t *m, int i) {
 /* The iPod `>` of each drill row, where stock rows place img_into, as stock hides its own
  * list_into: not in multi-select, and not on grid tiles. Home has none but a chevron_home theme's:
  * Modern's rides its selection bar alone, nudge included, Classic's sits at home_chevron_x. A
- * chevron_sel theme (Classic) draws only the selected row's, white. The image manager caches the
- * bitmap. */
+ * theme's chevron_x is the image's box on screen (Compact's: stock's, as Local Music's). A
+ * chevron_sel theme (Classic) draws only the selected row's, white, its own image. The image
+ * manager caches the bitmap. */
 static void paint_chevrons(widget_t *w, canvas_t *canvas) {
     unsigned bitmap[64], white[64]; /* bitmap_t */
     rect_t old;
@@ -1690,10 +1678,12 @@ static void paint_chevrons(widget_t *w, canvas_t *canvas) {
         widget_load_image(w, "list_into", bitmap) || !clip_surface(canvas, &g_menu, &old))
         return;
     /* Light Mode: the row on a coloured bar or card keeps stock's white `>`, as an iPod's blue bar
-     * does; by path, the image hook leaves it unflipped. */
-    int lit = (sel_only || (ipod_light() && st.sel_accent && !bright_tone(tones()[0]))) &&
+     * does; by path, the image hook leaves it unflipped. A card theme's selection's, in either
+     * half, is in its text (pale_chevron). */
+    int lit = (sel_only || (st.sel_accent && (scheme()->flags & SCHEME_SEL ||
+                                              (ipod_light() && !bright_tone(tones()[0]))))) &&
               st.sel_w == w &&
-              !widget_load_image(w, box ? "classic_light_chevron" : LIST_INTO_WHITE, white);
+              !widget_load_image(w, sel_only ? "classic_light_chevron" : LIST_INTO_WHITE, white);
     for (int i = 0; i < g_menu.n; ++i) {
         rect_t r = bounds(&g_menu, i);
         /* the row's own tests last: an unmarked row under a selected-only chevron pays nothing */
@@ -1741,12 +1731,12 @@ static void draw_letter(canvas_t *canvas, const unsigned *c, unsigned n, rect_t 
 }
 
 /* A page whose list is in an order of its own, where a row's first letter says nothing of how far
- * a spin has got: an album's songs (disc and track, comparator 0x5063f0), Up Next (play order),
+ * a spin has got: an album's songs (disc and track, comparator 0x509ea0), Up Next (play order),
  * Chapters (the file's), Edit Playlist's songs as added (ple_listing; its Add Songs picker is A to
  * Z). In Library's song list the class decides (internals.md, fast-scroll letter): Recent, Frequent
  * and Recently Added (0xf007-0xf009), Songs under Time added (getAllMusic 3 and 4) and a playlist's
  * songs (0xff13) under its Sort's Time added (g_playlistsort_flag not 0, getMusicByPlayList
- * 0x50b6c8) are in their own order. */
+ * 0x50f178) are in their own order. */
 static int own_order(const char *page) {
     if (!tk_strcmp(page, "allmusic_page")) {
         int cls = I(g_class_type, 0), sort = I(g_sort_flag, 0);
@@ -1829,8 +1819,8 @@ int ipod_square_art(void) { return theme()->art_square && !setting(SETTING_ROUND
 
 /* Playing art is rounded after scaling, so opposite corners share the same pixel grid.
  * NP_ART_RADIUS at 166px, painted over it in the page's
- * black: each corner row outside the arc, then its edge pixel at the alpha of its uncovered part
- * (1/16 px). */
+ * black (Centred's ground, np_ground): each corner row outside the arc, then its edge pixel at the
+ * alpha of its uncovered part (1/16 px). */
 static void paint_cover(widget_t *w, canvas_t *canvas) {
     if (!w || !P(canvas, CANVAS_LCD)) return;
     if ((w == st.np_cover || w == st.stream_art) &&
@@ -1844,18 +1834,19 @@ static void paint_cover(widget_t *w, canvas_t *canvas) {
         w = widget_lookup(w, VIEW_BIGCOVER, 1);
         if (!w) return;
         x = I(w, W_X), y0 = I(w, W_Y); /* after the title's shade, in the page's canvas */
-    } else if (w != st.np_cover && w != spot_art())
+    } else if (w != st.np_cover && w != spot_art() && w != source_art())
         return;
-    unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
+    unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR),
+             g = w == st.np_cover ? np_ground() : 0;
     int ww = I(w, W_W), h = I(w, W_H);
     int r = (ww < h ? ww : h) * NP_ART_RADIUS / 166;
     for (int i = 0; i < r; ++i) {
         int out = arc_out(r, i), n = out >> 4;
         for (int c = 0; c < 4; ++c) {
             int y = c & 1 ? h - 1 - i : i, left = !(c & 2);
-            canvas_set_fill_color(canvas, RGBA(0));
+            ground_fill(canvas, g, 255);
             canvas_fill_rect(canvas, x + (left ? 0 : ww - n), y0 + y, n, 1);
-            canvas_set_fill_color(canvas, (unsigned)(out & 15) * 17 << 24);
+            ground_fill(canvas, g, (unsigned)(out & 15) * 17);
             canvas_fill_rect(canvas, x + (left ? n : ww - n - 1), y0 + y, 1, 1);
         }
     }
@@ -1927,7 +1918,8 @@ static int np_marquee(const void *info) {
 }
 
 /* Minimal's Home labels are HOME_CAPS_PX small capitals over their transparent stock ink
- * (ringnav_style_color), white on the selected row, else SUDO_MUTED; the status bar's idle "Q2" is
+ * (ringnav_style_color), white on the selected row, else SUDO_MUTED, or a card theme's stated
+ * muted (card_theme_quiet, final); the status bar's idle "Q2" is
  * the 1.0.1 wordmark's MARK_PX grey capitals (any other theme's: its label's text, below); Now
  * Playing's album (docs/ipod.md#now-playing) is NP_CAPS_PX, painted on its page (view_album) over
  * its transparent label, scrolled by np_marquee when wider than it. ponytail: other long labels are
@@ -1988,19 +1980,21 @@ static void paint_caps(widget_t *w, canvas_t *canvas) {
     }
     if (!T->caps_home || tk_strcmp(widget_get_type(w), "hscroll_label") || !coverflow_home_owns(w))
         return;
-    unsigned color = RGBA(SUDO_MUTED);
+    unsigned quiet = card_theme_quiet(), color = quiet ? RGBA(quiet & 0xffffff) : RGBA(SUDO_MUTED);
     for (widget_t *p = w; p; p = P(p, W_PARENT))
-        if (p == st.sel_widget) color = 0xffffffff;
+        if (p == st.sel_widget) color = 0xffffffff, quiet = 0;
     /* a card theme's rule: its size */
     int px = st.card_rules >> CARD_HOME & 1 ? card_rule_px(w, HOME_CAPS_PX) : HOME_CAPS_PX;
+    unsigned raw = ui_ink_raw(st.raw_ink | !!quiet);
     draw_spaced(canvas, widget_get_text(w), 0, (I(w, W_H) - px) / 2, px, color, I(w, W_W));
+    ui_ink_raw(raw);
 }
 
 /* The selected row's long title scrolls, as an iPod's does, MARQUEE_PASSES times as soon as the
  * selection settles, through stock's scroller with every label's holds and pace
  * (ringnav_hscroll_start); every other row keeps its ellipsis. Only a title stock would scroll on
  * focus alone (only_focus; no row is focused): stock's timer stops such a label on its first tick
- * unless it is focused (0x5fb7ac), so only_focus is off while this one runs. It loops, so each pass
+ * unless it is focused (0x5ff75c), so only_focus is off while this one runs. It loops, so each pass
  * ends on its lull (ringnav_hscroll_lull), which counts it and stops it after the last, or once the
  * row isn't the selected one on a lit, usable screen: a dark screen or a covered page costs at most
  * the rest of one pass. A row is its widget and its id, as a table's pool can hold the selection in
@@ -2058,7 +2052,7 @@ static int marq_moved(const void *info) {
         return 0;
     }
     widget_t *label = row_scroller(row, 2);
-    /* stock's two margins (2 px each by default, 0x5fb23c) count towards its ellipsis */
+    /* stock's two margins (2 px each by default, 0x5ff1ec) count towards its ellipsis */
     int over = label ? I(label, HSCROLL_TEXT_W) + 4 - I(label, W_W) : 0;
     if (over <= 0 || !B(label, HSCROLL_ONLY_FOCUS)) return 0; /* until it moves */
     B(label, HSCROLL_LOOP) = 1;
@@ -2342,7 +2336,7 @@ static void confirm_track(widget_t *w, canvas_t *canvas, int form) {
  * ends named (round_row_ends). */
 void lit_rows(canvas_t *canvas, const rect_t *c, int ends) {
     for (int i = 0; i < c->h; ++i)
-        round_row_ends(canvas, c, 6, i, 0xff000000u | stops_row(&scheme()->sel, i, c->h), ends);
+        round_row_ends(canvas, c, 6, i, 0xff000000u | stops_row(scheme()->sel, i, c->h), ends);
     round_row_ends(canvas, c, 6, 0, 0x73ffffffu, ends);
     round_row_ends(canvas, c, 6, c->h - 1, 0x59000000u, ends);
 }
@@ -2573,18 +2567,21 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     st.sel_widget = band ? (void *)0 : home ? P(g_menu.at[i], W_PARENT) : g_menu.at[i];
     st.sel_home = home && !band;
     /* Light Mode: ink on a coloured bar or card stays white (ringnav_style_color); so does the
-     * stops band's, or its sel_text. */
-    st.sel_accent =
-        (painter == SEL_STOPS || (!neutral(S->tones[0]) && !(S->flags & SCHEME_CARD))) &&
-                !st.sel_home
-            ? (home ? P(g_menu.at[i], W_PARENT) : g_menu.at[i])
-            : (void *)0;
-    if (band && (!tile || g_menu.kind == 4)) {
+     * stops band's, or its sel_text, and a card theme's own selection's. */
+    st.sel_accent = (painter == SEL_STOPS || (!neutral(S->tones[0]) && !(S->flags & SCHEME_CARD)) ||
+                     S->flags & SCHEME_SEL) &&
+                            !st.sel_home
+                        ? (home ? P(g_menu.at[i], W_PARENT) : g_menu.at[i])
+                        : (void *)0;
+    unsigned raw = ui_ink_raw(st.raw_ink | !!(S->flags & SCHEME_SEL)); /* a card theme's: final */
+    if (!tile && !st.sel_home && theme_pictures_select(w, canvas, &r))
+        ; /* a picked theme's select.png (theme_pictures.c) */
+    else if (band && (!tile || g_menu.kind == 4)) {
         if (speed) st.sel_accent = speed;
         if (painter == SEL_STOPS) { /* Classic's band: square and full width, the glass clips it */
             int lid = !!S->sel_top, tall = S->sel_tall_edge && r.h > geom(G_PITCH),
                 edge = tall ? 2 : !!S->sel_edge;
-            if (tall) paint_stops(canvas, r.x, r.y, r.w, r.h, &S->sel); /* its lines go over them */
+            if (tall) paint_stops(canvas, r.x, r.y, r.w, r.h, S->sel); /* its lines go over them */
             if (lid) {
                 stock_canvas_set_fill_color(canvas, RGBA(S->sel_top));
                 canvas_fill_rect(canvas, r.x, r.y, r.w, 1);
@@ -2593,7 +2590,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
                 stock_canvas_set_fill_color(canvas, RGBA(S->sel_tall_top));
                 canvas_fill_rect(canvas, r.x, r.y + lid, r.w, 1);
             }
-            if (!tall) paint_stops(canvas, r.x, r.y + lid, r.w, r.h - lid - edge, &S->sel);
+            if (!tall) paint_stops(canvas, r.x, r.y + lid, r.w, r.h - lid - edge, S->sel);
             if (tall) {
                 stock_canvas_set_fill_color(canvas, RGBA(S->sel_tall_edge));
                 canvas_fill_rect(canvas, r.x, r.y + r.h - 2, r.w, 1);
@@ -2612,7 +2609,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
         }
     } else if (home) {
         rect_t dot = { HOME_DOT_X, r.y + (r.h - HOME_DOT) / 2, HOME_DOT, HOME_DOT };
-        fill_box(canvas, &dot, 0xffffffff, HOME_DOT / 2);
+        fill_box(canvas, &dot, S->flags & SCHEME_SEL ? RGBA(S->ink) : 0xffffffff, HOME_DOT / 2);
     } else { /* Sudo's card: inset from the glass's edges, its corners rounded */
         int grid = tile && g_menu.kind != 4; /* pop-up buttons keep their row inset */
         int square = !tile && !corners;      /* Corners: Square, full width */
@@ -2621,6 +2618,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
         int radius = !corners ? 0 : tile ? SEL_RADIUS : pill_radius(g_menu.at[i], card.h, in);
         fill_box(canvas, &card, RGBA(S->flags & SCHEME_CARD ? S->fill : S->tones[0]), radius);
     }
+    ui_ink_raw(raw);
     if (speed) {
         widget_t *button = P(speed_cell, W_PARENT);
         for (unsigned c = 0, n = widget_count_children(button); c < n; ++c) {
@@ -2634,6 +2632,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     st.sel_w = w;
     st.sel_row = i;
     st.sel_y = r.y + r.h / 2;
+    theme_motion_row(w, canvas, &r); /* theme_motion.c: the fade's and the blink's row */
     if (g_menu.at[i] != st.marq_row || g_menu.id[i] != st.marq_id) {
         st.marq_row = g_menu.at[i];
         st.marq_id = g_menu.id[i];
@@ -2659,14 +2658,15 @@ static void paint_separators(widget_t *w, canvas_t *canvas) {
     rect_t old;
     int clip[4];
     const theme_t *T = theme();
-    int k = w && T->sep[0].n ? kind(w) : 0;
+    const stops_t *seps = card_theme_sep(T->sep); /* a card theme's line, else the theme's */
+    int k = w && seps[0].n ? kind(w) : 0;
     if (!(k == 1 || (k == 2 && I(w, ROW_HEIGHT) > geom(G_PITCH))) || !P(canvas, CANVAS_LCD) ||
         (k == 2 && !paint_rows(w)) ||
         !clip_within(canvas, &old.x, clip, I(canvas, CANVAS_X), I(canvas, CANVAS_Y), I(w, W_W),
                      I(w, W_H)))
         return;
     canvas_set_clip_rect(canvas, clip);
-    const stops_t *lines = &T->sep[ipod_light()];
+    const stops_t *lines = &seps[ipod_light()];
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
     /* st.sel_row counts load_rows' clickable entries, which a view's children needn't all be */
     int sel = st.sel_w == w ? st.sel_row : -1;
@@ -2732,26 +2732,37 @@ static void paint_radio(widget_t *w, canvas_t *canvas) {
         return;
     }
     const scheme_t *S = scheme();
-    /* a pale accent's row (Pink) too, in the dark half: Light Mode's own marks are dark */
-    int pale = !ipod_light() && bright_tone(S->tones[0]);
-    widget_t *lit = pale ? st.sel_accent : st.sel_widget;
+    /* a pale accent's row (Pink) too, in the dark half: Light Mode's own marks are dark; and a
+     * card theme's selection (sel), over which stock's own image goes again by path, in the row's
+     * text (pale_chevron), a switch's too, and nothing is cleared: its select.png shows */
+    int sel = S->flags & SCHEME_SEL, pale = !sel && !ipod_light() && bright_tone(S->tones[0]);
+    widget_t *lit = pale || sel ? st.sel_accent : st.sel_widget;
     unsigned card = pale ? S->tones[0] : S->fill;
-    if (!lit || st.sel_home || !(pale || S->flags & SCHEME_CARD) || !P(canvas, CANVAS_LCD)) return;
+    if (!lit || st.sel_home || !(pale || sel || S->flags & SCHEME_CARD) || !P(canvas, CANVAS_LCD))
+        return;
     const char *image = widget_get_prop_str(w, "image", "");
     int more = tk_str_start_with(widget_get_prop_str(w, "name", ""), "img_more");
     int dot = !tk_strcmp(image, CHOICE_CHECK), del = !tk_strcmp(image, "navbar_delete");
-    if (!more && !dot && !del && tk_strcmp(image, "unselect")) return;
+    if (!more && !dot && !del && tk_strcmp(image, "unselect") &&
+        !(sel && tk_str_start_with(image, "switch_")))
+        return;
     void *row = P(w, W_PARENT);
     for (int depth = 0; row && row != lit && depth < 8; ++depth) row = P(row, W_PARENT);
     if (row != lit) return;
     int x = I(w, W_W) / 2, y = I(w, W_H) / 2;
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
-    if (del) {
+    if (del || sel) {
         unsigned bitmap[64]; /* bitmap_t: width @0, height @4 */
-        if (widget_load_image(w, "list_delete", bitmap)) return;
+        char path[96];
+        const char *name = "list_delete";
+        if (sel) {
+            tk_snprintf(path, sizeof path, "%.*s%s.png", (int)STOCK_XX, LIST_INTO_WHITE, image);
+            name = path;
+        }
+        if (widget_load_image(w, name, bitmap)) return;
         rect_t clear = { x - (int)bitmap[0] / 2, y - (int)bitmap[1] / 2, (int)bitmap[0],
                          (int)bitmap[1] };
-        fill_box(canvas, &clear, RGBA(card), 0);
+        if (!sel) fill_box(canvas, &clear, RGBA(card), 0);
         canvas_draw_icon(canvas, bitmap, x, y);
         stock_canvas_set_fill_color(canvas, fill);
         return;
@@ -2776,15 +2787,18 @@ static void paint_radio(widget_t *w, canvas_t *canvas) {
 }
 
 /* Light Mode: stock's own `>` (a list_into image) on the coloured bar or card's row, drawn again
- * white over the selection's colour, as paint_chevrons draws the payload's. A chevron_sel theme's
- * stock image is empty (ringnav_image_add), so this is its only one, in either half, over nothing
- * cleared: the band shows. */
+ * white over the selection's colour, as paint_chevrons draws the payload's; a card theme's
+ * selection's, in either half, in its text (pale_chevron). A chevron_sel theme's stock image is
+ * empty (ringnav_image_add), so this is its only one, in either half, over nothing cleared: the
+ * band shows. */
 static void paint_into(widget_t *w, canvas_t *canvas) {
     unsigned bitmap[64];                         /* bitmap_t: width @0, height @4 */
     int sel_only = w ? theme()->chevron_sel : 0; /* in either half: stock's own is empty */
-    int box = w ? theme()->chevron_x : 0;
-    if (!w || !(sel_only || (ipod_light() && !bright_tone(tones()[0]))) || !st.sel_accent ||
-        !P(canvas, CANVAS_LCD) || tk_strcmp(widget_get_prop_str(w, "image", ""), "list_into") ||
+    int box = sel_only ? theme()->chevron_x : 0; /* else over stock's own, where it is */
+    if (!w ||
+        !(sel_only || scheme()->flags & SCHEME_SEL || (ipod_light() && !bright_tone(tones()[0]))) ||
+        !st.sel_accent || !P(canvas, CANVAS_LCD) ||
+        tk_strcmp(widget_get_prop_str(w, "image", ""), "list_into") ||
         !painting_in(st.sel_accent) ||
         (sel_only && !tk_strcmp(widget_get_prop_str(window_of(w), "name", ""), "folder_page")) ||
         widget_load_image(w, box ? "classic_light_chevron" : LIST_INTO_WHITE, bitmap))
@@ -2797,7 +2811,8 @@ static void paint_into(widget_t *w, canvas_t *canvas) {
     rect_t clear = { x - (int)bitmap[0] / 4, y - (int)bitmap[1] / 4, (int)bitmap[0] / 2,
                      (int)bitmap[1] / 2 };
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
-    if (!sel_only) fill_box(canvas, &clear, RGBA(tones()[0]), 0);
+    /* none on a card theme's selection: the flip would turn its tone, and it covers select.png */
+    if (!sel_only && !(scheme()->flags & SCHEME_SEL)) fill_box(canvas, &clear, RGBA(tones()[0]), 0);
     canvas_draw_icon(canvas, bitmap, x, y);
     stock_canvas_set_fill_color(canvas, fill);
 }
@@ -2931,9 +2946,9 @@ int ringnav_paint(widget_t *w, canvas_t *canvas) {
         stock_canvas_set_fill_color(canvas, fill);
     }
     edit_paint(w, canvas);
-    photos_paint(w, canvas);
     rate_fill_paint(w, canvas);
     spot_paint(w, canvas);
+    source_paint(w, canvas);
     if (theme()->sb_w) {
         int table = 0;
         widget_t *bar = w ? list_bar(w, &table) : (void *)0;
@@ -3130,7 +3145,11 @@ void face_states(widget_t *w, const char *face, int px) {
 const char *const font_faces[] = { "default", "bold", "classic-light" }; /* [FONT_*] */
 int theme_font(widget_t *w, int role, int was) {
     const theme_t *T = theme();
-    int face = w ? T->font[role] : FONT_DEFAULT, px = T->font_px[role], row = was == FONT_ROW;
+    return font_as(w, w ? T->font[role] : FONT_DEFAULT, T->font_px[role], role, was);
+}
+/* theme_font's answer for a face and px the caller picks (Centred Now Playing's bold title) */
+int font_as(widget_t *w, int face, int px, int role, int was) {
+    int row = was == FONT_ROW;
     int wanted_bold = face != FONT_DEFAULT;
     if (row) {
         if (!face && !px) {
@@ -3249,7 +3268,7 @@ static const char *ui_redirect(const char *name, char *buf) {
 /* The value of group (G_PITCH, G_BODY, ...) in the set theme_boot wrote (st.geom). */
 int geom(int group) { return boot_values[st.geom][group]; }
 
-/* An A-B marker's x for point t (stock 0x53b9d8, from its three calls in the markers' placement:
+/* An A-B marker's x for point t (stock 0x53f4f8, from its three calls in the markers' placement:
  * AB_X_CALLS in tools/build.py), on the boot set's bar (the np_bar_x and np_bar_w immediates):
  * Classic's bar fitted to the track (ipod_times) takes it along, at the same share of it. 0, no
  * point to mark, stays. */
@@ -3277,7 +3296,9 @@ const char *style_key(char *key, const char *state, const char *name) {
  **************************************************************************************************/
 
 /* A label's final ink, 0xAARRGGBB in its first n states, stored as what Light Mode's style hook
- * turns into it, so stored for this half. text_inks writes it again when the half changes. */
+ * turns into it, so stored for this half: on a card page, whose flip is no inverse of itself, as
+ * it is, which the style hook passes by (_final_n). text_inks writes it again when the half
+ * changes. */
 const char *const ink_state[] = { "normal",
                                   "pressed",
                                   "over",
@@ -3295,8 +3316,8 @@ const char *const ink_state[] = { "normal",
                                   "changed" };
 void text_ink(widget_t *w, unsigned color, int n) {
     char key[STYLE_KEY];
-    unsigned ink = RGBA(flip_if(ipod_light(), color & 0xffffffu)) & 0xffffffu;
-    ink |= color & 0xff000000u;
+    unsigned c = color & 0xffffffu, ink = st.card_page ? c : flip_if(ipod_light(), c);
+    ink = (RGBA(ink) & 0xffffffu) | (color & 0xff000000u);
     widget_set_prop_int(w, "_final", (int)color);
     widget_set_prop_int(w, "_final_n", n);
     for (int i = 0; i < n; ++i)
@@ -3335,7 +3356,7 @@ void dark_bar_rows(canvas_t *canvas, int y, int h) {
         bar_rect(canvas, RGBA(BAR_COLOR), 0, y, 375, h);
         return;
     }
-    paint_stops(canvas, 0, y, 375, h - 1, &S->bar);
+    paint_stops(canvas, 0, y, 375, h - 1, S->bar);
     bar_rect(canvas, RGBA(S->bar_line), 0, y + h - 1, 375, 1);
 }
 /* The info screen's dark tray: its rows, top light, ring and the light row under the ring. */
@@ -3407,6 +3428,8 @@ widget_t *ringnav_ui_load(const char *name, widget_t *parent) {
     }
     int np = name && !tk_strcmp(name, "playing_page");
     if (np) name = np_pages[np_layout()];
+    /* a Japanese pack's keyboard: build.py's kb_kana, kb_default_t9 with the kana pages */
+    if (name && !tk_strcmp(name, "kb_default_t9") && language_ja()) name = "kb_kana";
     widget_t *root = stock_ui_load_trampoline(ui_redirect(name, path), parent);
     if (shutdown_opening && name && !tk_strcmp(name, "dialog/confirminfo_dialog")) {
         shutdown_opening = 0;
@@ -3491,7 +3514,9 @@ int bright_tone(unsigned tone) {
 }
 /* The selected row's text: near-black on a pale accent (Pink), else the scheme's, 0 the row's own.
  */
-unsigned sel_text(const scheme_t *S) { return bright_tone(S->tones[0]) ? 0x171717 : S->sel_text; }
+unsigned sel_text(const scheme_t *S) {
+    return bright_tone(S->tones[0]) && !(S->flags & SCHEME_SEL) ? 0x171717 : S->sel_text;
+}
 /* A line of the confirm's prompt: not a button or the delete check, and above the rows. */
 static int confirm_line(widget_t *c, widget_t *check) {
     return c != check && tk_strcmp(widget_get_type(c), "button") &&
@@ -3569,7 +3594,7 @@ static int pressed_pill(widget_t *w, canvas_t *canvas) {
             return touch_target(row) == w && I(row, W_W) > 2 * SEL_INSET + I(row, W_H);
         rect_t card = { TILE_INSET, TILE_INSET, I(w, W_W) - 2 * TILE_INSET,
                         I(w, W_H) - 2 * TILE_INSET };
-        fill_box(canvas, &card, PH_GREY, setting(SETTING_ROUNDED) ? SEL_RADIUS : 0);
+        fill_box(canvas, &card, PRESS_GREY, setting(SETTING_ROUNDED) ? SEL_RADIUS : 0);
         return 1;
     }
     widget_t *b = touch_target(w);
@@ -3585,13 +3610,13 @@ static int pressed_pill(widget_t *w, canvas_t *canvas) {
     st.press_row = w;
     int in = setting(SETTING_ROUNDED) ? SEL_INSET : 0;
     rect_t pill = { in, 0, I(w, W_W) - 2 * in, I(w, W_H) };
-    fill_box(canvas, &pill, PH_GREY, in ? pill_radius(b, pill.h, SEL_INSET) : 0);
+    fill_box(canvas, &pill, PRESS_GREY, in ? pill_radius(b, pill.h, SEL_INSET) : 0);
     return b == w; /* a page row's own (clear) background */
 }
 
 /* Songs' action bar, and an album page's, as a plain row (a set's action_row, its view
- * tools/ipod.py sizes). Stock rebuilds its children on each refresh (0x4a9e78, an album page's
- * 0x4a8494): the label first, then Play All's image and maybe Sort's, each bound as it is made.
+ * tools/ipod.py sizes). Stock rebuilds its children on each refresh (0x4a9fe8, an album page's
+ * 0x4a8604): the label first, then Play All's image and maybe Sort's, each bound as it is made.
  * They stay as hit areas: the label at the list's text x in the row's face and size, Play All's
  * image over the row's left without its icon, Sort's three bars (tools/art.py) over the right.
  * Their first child's height says they are done. */
@@ -3654,6 +3679,8 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         confirm_track(w, canvas, form);
         confirm_check(w, canvas);
     }
+    theme_pictures_paint(w, canvas);
+    np_centred_paint(w, canvas);
     np_marks(w, canvas);
     hold_paint(w, canvas, 0);
     if (w && w == st.search_tabs) search_tabs_paint(w, canvas);
@@ -3705,7 +3732,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         const scheme_t *S = bar_scheme();
         if (T->painter[PAINT_BAR] == BAR_GLOSS) { /* Classic: the gloss rows over the line, final */
             int h = I(w, W_H) - 1;
-            paint_stops(canvas, 0, 0, I(w, W_W), h, &S->bar);
+            paint_stops(canvas, 0, 0, I(w, W_W), h, S->bar);
             if (S->bar_line2 && ipod_light()) {
                 stock_canvas_set_fill_color(canvas, RGBA(S->bar_line2));
                 canvas_fill_rect(canvas, 0, h - 1, I(w, W_W), 1);
@@ -3719,6 +3746,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
             stock_canvas_set_fill_color(canvas,
                                         grey ? RGBA(S->bar_light) : ui_ink(RGBA(BAR_COLOR)));
             canvas_fill_rect(canvas, 0, 0, I(w, W_W), I(w, W_H));
+            theme_pictures_bar(w, canvas);
         }
         stock_canvas_set_fill_color(canvas, fill);
     }
@@ -3806,6 +3834,8 @@ unsigned *ringnav_style_color(unsigned *color, void *style, const char *name, un
     }
 #endif
     if (st.paint_w && name && tk_str_end_with(name, "text_color")) {
+        if (st.card_page && widget_get_prop_int(st.paint_w, "_final_n", 0))
+            return color;         /* text_ink's final: a card page's flip is no inverse of itself */
         if (kb_key(st.paint_w)) { /* kb_paint_key draws it */
             *color &= 0xffffff;
             return color;
@@ -3822,8 +3852,18 @@ unsigned *ringnav_style_color(unsigned *color, void *style, const char *name, un
             *color = (*color & 0xff000000u) | (enabled ? 0xffffff : 0xaaaaaa);
         }
         unsigned ink = sel_text(S);
-        if ((ipod_light() || ink) && painting_in(st.sel_accent)) {
+        /* Modern's coloured bar: stock's grey second line is a soft white, 3/16 of the way from
+         * white to the bar (Cobalt's #D7E3F7), a step under the row's white, in both halves; a card
+         * theme's stated muted stays its own */
+        int soft = !ink && (*color & 0xffffff) == 0xaaaaaa &&
+                   T->painter[PAINT_SELECTION] == SEL_BAR && !card_theme_quiet();
+        if (ink && theme_fade_at && theme_motion_ink(color, ink)) /* theme_motion.c: a fade */
+            return color;
+        if ((ipod_light() || ink || soft) && painting_in(st.sel_accent)) {
             if (ink) *color = (*color & 0xff000000u) | (RGBA(ink) & 0xffffff);
+            if (soft)
+                *color =
+                    (*color & 0xff000000u) | (RGBA(mix(0xffffff, S->tones[0], 3, 16)) & 0xffffff);
             return color;
         }
         int selected = selected_ink();
@@ -3842,6 +3882,7 @@ unsigned *ringnav_style_color(unsigned *color, void *style, const char *name, un
                     return color;
                 }
         }
+        if (!selected && card_theme_muted(color)) return color; /* card_theme.c: final */
         /* Minimal's secondary text is Sudo's quieter grey, but stock's on an accent's card. */
         if (S->muted && !selected && (*color & 0xffffff) == 0xaaaaaa)
             *color = (*color & 0xff000000u) | S->muted;
@@ -3866,7 +3907,8 @@ void *ringnav_style_gradient(void *style, const char *name, void *out) {
     ++st.style_depth;
     void *g = get ? get(style, name, out) : (void *)0;
     int own = --st.style_depth || __builtin_return_address(0) == (void *)STYLE_COLOR_GRADIENT_RET;
-    int selected_bg = name && !tk_strcmp(name, "bg_color") && selected_ink();
+    int selected_bg =
+        name && !tk_strcmp(name, "bg_color") && (selected_ink() || theme_pictures_ground());
     for (int i = 0; !own && g && g == out && i < I(g, 8) && i < 8; ++i)
         I(g, 0xc + 8 * i) =
             selected_bg ? 0 : (int)accent_map((unsigned)I(g, 0xc + 8 * i), accent(), TONE_LIGHT);
@@ -3987,13 +4029,52 @@ static int final_art(const theme_t *t, const char *name) {
            ((p & PAGES_CLASSIC_LIGHT && tk_str_start_with(name, "classic_light_")) ||
             (p & PAGES_FLAT && tk_str_start_with(name, FLAT_ART)));
 }
-/* The colour Classic's chevron takes on a pale accent's band, dark as its text; -1: its own white.
- */
+/* The colour a selected row's own glyph takes, its text's: Classic's chevron on a pale accent's
+ * band, dark as its text, and on a card theme's selection (SCHEME_SEL) a stock image by path, in
+ * LIST_INTO_WHITE's folder (paint_chevrons', paint_into's and paint_radio's, drawn on that row
+ * alone); -1: its own. */
 static int pale_chevron(const scheme_t *S, const char *name, unsigned format) {
-    return format < 4 && name && bright_tone(S->tones[0]) &&
-                   !tk_strcmp(name, "classic_light_chevron")
+    return format < 4 && name &&
+                   ((S->flags & SCHEME_SEL && !strncmp(name, LIST_INTO_WHITE, STOCK_XX)) ||
+                    (bright_tone(S->tones[0]) && !tk_strcmp(name, "classic_light_chevron")))
                ? (int)sel_text(S)
                : -1;
+}
+/* ringnav_image_add's colouring of an image in mark (pale_chevron's, or a codec badge's ink): one
+ * its locked pixels, o their channels' offsets. A switch's (card_theme_knob) white pixels take
+ * tint[1], the select's, the rest tint[0], and each pixel mixes the two by its whiteness, from its
+ * track's (lo: the least channel of its darkest opaque pixel, a first pass) to white, so the knob's
+ * edge stays soft; its soft rim goes opaque over the row's colour (the select), so stock's plain
+ * image under it doesn't show. ponytail: a select.png that isn't the select's colour behind the
+ * switch gets that rim in the select's; read the row's pixels if a theme needs it. Its own
+ * function, as ringnav_image_add is at tidy's complexity cap; noinline: 52 bytes smaller. */
+__attribute__((noinline)) static void mark_image(const scheme_t *sc, const char *name,
+                                                 unsigned mark, void *bitmap, unsigned char *one,
+                                                 const unsigned char *o) {
+    int premul = *(unsigned short *)((char *)bitmap + 0xc) & BITMAP_PREMULTI;
+    unsigned tint[2] = { mark, mark }, lo = 255;
+    int knob = card_theme_knob(sc, name, tint);
+    for (int pass = !knob; pass < 2; ++pass)
+        for (int y = 0; y < I(bitmap, 4); ++y)
+            for (unsigned char *p = one + y * bitmap_get_line_length(bitmap),
+                               *end = p + 4 * I(bitmap, 0);
+                 p < end; p += 4) {
+                unsigned a = p[o[3]], c = tint[0], m = p[o[0]] < p[o[1]] ? p[o[0]] : p[o[1]];
+                if (p[o[2]] < m) m = p[o[2]]; /* the least channel */
+                if (!pass) {
+                    if (a == 255 && m < lo) lo = m;
+                    continue;
+                }
+                if (knob) {
+                    if (premul && a) m = m * 255 / a; /* straight: m is at most a */
+                    c = mix(c, tint[1], m > lo ? (int)((m - lo) * 255 / (255 - lo)) : 0, 255);
+                    if (a) c = mix(tint[1], c, (int)a, 255), p[o[3]] = 255, a = 255;
+                }
+                for (int k = 0; k < 3; ++k) {
+                    unsigned v = c >> (16 - 8 * k) & 255;
+                    p[o[k]] = (unsigned char)(premul ? v * a / 255 : v);
+                }
+            }
 }
 int ringnav_image_add(void *manager, const char *name, void *bitmap) {
     static const unsigned char at[4][4] = BITMAP_RGBA_AT;
@@ -4184,16 +4265,7 @@ int ringnav_image_add(void *manager, const char *name, void *bitmap) {
         if (codec_badge(name)) mark = (int)sc->ink;
     unsigned char *one = mark >= 0 ? bitmap_lock_buffer_for_write(bitmap) : (void *)0;
     if (one) {
-        const unsigned char *o = at[format];
-        int premul = *(unsigned short *)((char *)bitmap + 0xc) & BITMAP_PREMULTI;
-        for (int y = 0; y < I(bitmap, 4); ++y)
-            for (unsigned char *p = one + y * bitmap_get_line_length(bitmap),
-                               *end = p + 4 * I(bitmap, 0);
-                 p < end; p += 4)
-                for (int c = 0; c < 3; ++c) {
-                    unsigned v = (unsigned)mark >> (16 - 8 * c) & 255;
-                    p[o[c]] = (unsigned char)(premul ? v * p[o[3]] / 255 : v);
-                }
+        mark_image(sc, name, (unsigned)mark, bitmap, one, at[format]);
         bitmap_unlock_buffer(bitmap);
         mapped = 1;
     }
@@ -4230,7 +4302,7 @@ int ringnav_image_add(void *manager, const char *name, void *bitmap) {
                              : (void *)0;
     if (ink) {
         const unsigned char *o = at[format];
-        unsigned fp = sc->paper, fi = sc->ink & 255; /* o[c]: r, g, b, so fp's bytes high first */
+        unsigned fp = sc->paper, fi = sc->ink; /* o[c]: r, g, b, so their bytes high first */
         int w = I(bitmap, 0), h = I(bitmap, 4), stride = bitmap_get_line_length(bitmap);
         int premul = *(unsigned short *)((char *)bitmap + 0xc) & BITMAP_PREMULTI, solid = 0,
             hue = 0;
@@ -4250,9 +4322,9 @@ int ringnav_image_add(void *manager, const char *name, void *bitmap) {
              !hue && (control || st.card_page == 1 || solid * LIGHT_SURFACE < w * h) && y < h; ++y)
             for (unsigned char *p = ink + y * stride, *end = p + 4 * w; p < end; p += 4)
                 for (int c = 0, a = p[o[3]]; c < 3 && a; ++c) {
-                    unsigned pc = fp >> (16 - 8 * c) & 255;
-                    p[o[c]] = (unsigned char)(premul ? flip_v(p[o[c]] * 255u / a, pc, fi) * a / 255
-                                                     : flip_v(p[o[c]], pc, fi));
+                    unsigned pc = fp >> (16 - 8 * c) & 255, ic = fi >> (16 - 8 * c) & 255;
+                    p[o[c]] = (unsigned char)(premul ? flip_v(p[o[c]] * 255u / a, pc, ic) * a / 255
+                                                     : flip_v(p[o[c]], pc, ic));
                 }
         bitmap_unlock_buffer(bitmap);
     }
@@ -4428,7 +4500,7 @@ int compact_now_playing(void) {
         }
         /* A prompt (Shut Down? and ours) is usable, but Now Playing opened under its modal loop
          * and the prompt came back over it: a second Shut Down? (#303). The hold cancels it, as
-         * the prompt's own Return does (dialog_quit 4, 0x499bdc). */
+         * the prompt's own Return does (dialog_quit 4, 0x499d5c). */
         if (!tk_strcmp(name, "confirminfo_dialog")) {
             dialog_quit(top, 4);
             return 0;
@@ -4529,7 +4601,7 @@ widget_t *np_more(void) {
 }
 
 /* An album, artist/composer/genre or folder row: the query stock would run for it, as
- * batch_add_file (0x4ff344) expands each class. Artist 0xf004/0xff01 rows name the artist at +0x18,
+ * batch_add_file (0x502d44) expands each class. Artist 0xf004/0xff01 rows name the artist at +0x18,
  * composer 0xf005/0xff02 at +0x20, genre 0xf006/0xff03 at +0x1c; classinfo +0xa.. flags Unknown. */
 const unsigned char qm_by[] = { REC_ARTIST, 0x20, 0x1c };
 int class_query(unsigned cls, void *r) {
@@ -4594,26 +4666,30 @@ int page_keyup(void *ctx, event_t *event) {
 /* usbmode_page_init, as a cable to a computer opens USB mode, before stock unmounts the card for
  * USB storage: the card apps, which write to it (downloads, uploads), end first, so nothing of
  * theirs keeps it busy (they run from /tmp: addon.c), as do Tidal's downloads (tidal.c), Download
- * Album Lyrics' job, playlist art's worker and the song durations' (durations.c). */
+ * Album Lyrics' job, playlist art's worker, the song durations' (durations.c) and the Startup
+ * Screen's ffmpeg (startup_pick.c). */
 int ringnav_usbmode(void *a, void *b, void *c, void *d) {
     tidal_card_away();
     addon_card_away();
     album_lyrics_stop();
     playlist_art_stop();
     durations_shutdown(0);
+    startup_card_away();
+    shelf_settle(); /* the App Store's job, never cut placing: stock takes the card next */
     return stock_usbmode_trampoline(a, b, c, d);
 }
 
-/* mclStartPlayer, every local track's start: a playing librespot or radio station lets the DAC's
- * PCM go first. A track too long for RAM fails as stock's own checks do, with -1; so, silently,
- * does any start while a card game has the sound (addon.c): a jack or USB DAC change and a
- * Bluetooth drop come here through player_save_start, and the game keeps its PCM. */
+/* mclStartPlayer, every local track's start: a playing librespot, station or source app lets the
+ * DAC's PCM go first. A
+ * track too long for RAM fails as stock's own checks do, with -1; so, silently, does any start
+ * while a card game has the sound (addon.c): a jack or USB DAC change and a Bluetooth drop come
+ * here through player_save_start, and the game keeps its PCM. */
 int ringnav_start_player(void) {
     if (addon_game_audio()) return -1;
     if (!playback_start_fits()) return -1;
     headset_manual();
-    spot_yield();
-    radio_stop();
+    media_yield();
+    station_stop();
     playback_track_speed();
     return stock_start_player_trampoline();
 }
@@ -4638,8 +4714,7 @@ static int home_cf_hold(widget_t *top) {
     return 1;
 }
 /* Stock long-key callback: everything except a taken Play/Pause hold runs the stock body. On
- * Home's Cover Flow row it opens Cover Flow's settings, on an
- * Internet Radio station it is the favourite toggle, on a Spotify track Add to Queue (its reply
+ * Home's Cover Flow row it opens Cover Flow's settings, on a Spotify track Add to Queue (its reply
  * toasts), on a card app's row its hold op (addon_hold: a Deezer list downloaded whole), in Quick
  * Settings the wheel's brightness/volume switch, on View Queue's shuffle list
  * Play Next (un_hold), on a Ratings list's row Shuffle (rated_hold), the release latched as the
@@ -4664,15 +4739,14 @@ int ringnav_keylong(void *ctx, event_t *event) {
     }
     if (!event || I(event, EVENT_KEY) != KEY_PLAY) return stock_keylong_trampoline(ctx, event);
     widget_t *top = window_manager_get_top_window(window_manager());
-    const char *fav = radio_hold(top);
-    if (!fav) fav = quick_wheel_toggle(top);
-    int taken = fav || spot_hold(top) || addon_hold(top) || un_hold(top) || home_cf_hold(top) ||
+    const char *said = quick_wheel_toggle(top);
+    int taken = said || spot_hold(top) || addon_hold(top) || un_hold(top) || home_cf_hold(top) ||
                 rated_hold(top);
     if (!taken && qm_hold()) return STOP;
     /* Stock has no Play/Pause hold, so its release would play or pause: Classic's does nothing. */
     if (taken || (usable() && classic_pages())) {
         hold_taken(play_key());
-        if (fav) toast(fav);
+        if (said) toast(said);
         return STOP;
     }
     return stock_keylong_trampoline(ctx, event);
@@ -4896,7 +4970,7 @@ int ringnav(void *ctx, event_t *event) {
     widget_t *front = window_manager_get_top_window(window_manager());
     if (usable() && field_key(front, key)) return STOP;      /* before stock's track skip */
     if (usable() && store_tabs_key(front, key)) return STOP; /* the App Store's and Era's tabs */
-    /* The restart toast's msginfo_dialog stops Previous and Next itself (0x49b7c8), for its 2 s of
+    /* The restart toast's msginfo_dialog stops Previous and Next itself (0x49b948), for its 2 s of
      * the 3 s: the same key goes on. ponytail: the toast stays up its time; another key is still
      * stopped. */
     if ((key == KEY_BACK_BTN || key == KEY_FWD_BTN) && restart_armed(key == KEY_FWD_BTN) && front &&
@@ -4921,9 +4995,9 @@ int ringnav(void *ctx, event_t *event) {
             return STOP;
         }
         /* The library scan's dialog, once its scan has ended: stock's Return and Cancel only stop
-         * a scan (0x4a2574) and do nothing until its timer (0x4a2bac) has counted SCAN_DONE to 3
+         * a scan (0x4a26f4) and do nothing until its timer (0x4a2d2c) has counted SCAN_DONE to 3
          * and slept 2 s (1 s until V1.34), ~2.4 s, then close it itself; so a press there seemed
-         * lost. The dialog's init clears SCAN_DONE (0x4a2de4). dialog_quit is safe twice, so the
+         * lost. The dialog's init clears SCAN_DONE (0x4a2f64). dialog_quit is safe twice, so the
          * timer's own close after ours does nothing. */
         if (top && *(volatile int *)SCAN_DONE &&
             !tk_strcmp(widget_get_prop_str(top, "name", ""), "updatemusic_dialog")) {
@@ -4943,8 +5017,9 @@ int ringnav(void *ctx, event_t *event) {
     if (search_key(key)) return STOP;
     int result = usb_prompt() ? 0 : stock_keyup_trampoline(ctx, event);
     if (key == KEY_PLAY && hold_released()) return STOP;
-    /* Media controls follow the active source, including when local Now Playing is visible. */
-    if (!result && (media_focused() || media_owner() != 1) &&
+    /* Media controls follow the active source, including when local Now Playing is visible; while
+     * the Bluetooth receive page is open they are the phone's, so they go on to stock. */
+    if (!result && !media_receiving() && (media_focused() || media_owner() != 1) &&
         (key == KEY_PLAY || key == KEY_FWD_BTN || key == KEY_BACK_BTN)) {
         media_key(key);
         return STOP;
@@ -5045,7 +5120,7 @@ int ringnav(void *ctx, event_t *event) {
 #else
         (g_power_longkey || g_ingore_bootkey_flag || *(volatile unsigned char *)BOOT_KEY_GUARD)) {
 #endif
-        /* V1.36's confirm takes every Centre release itself (0x499b9c), so the one that ends the
+        /* V1.39's confirm takes every Centre release itself (0x499d1c), so the one that ends the
          * hold that opened Shut Down? never reaches on_wm_keyup_fun, which cleared these: cleared
          * here, or each later Centre in the prompt is dropped as that release (#303). */
         widget_t *held = window_manager_get_top_window(window_manager());

@@ -148,7 +148,7 @@ def parser_check(lib, tmp):
     q.automatic = 0  # older files lack it; parse sets 2
     v1.write_bytes(b'Q2PEQ01\0' + bytes(q)[:16 + 10*32])
     assert lib.peq_load(bytes(v1), C.byref(p)) and bytes(p) == bytes(q)  # q's bands 11-30 are the defaults
-    v1.write_bytes(b'Q2PEQ02\0' + bytes(q)[:V2])  # 1.3.5's, before automatic: unknown (0)
+    v1.write_bytes(b'Q2PEQ02\0' + bytes(q)[:V2])  # no automatic field: unknown (0)
     assert lib.peq_load(bytes(v1), C.byref(p)) and bytes(p) == bytes(q) and p.automatic == 0
     v1.write_bytes(b'Q2PEQ02\0' + bytes(q)[:V2 - 8])
     assert not lib.peq_load(bytes(v1), C.byref(p))
@@ -363,7 +363,7 @@ def headroom_check(lib, ui):
     ui.check_headroom.argtypes = [C.POINTER(Preset)]
     ui.check_headroom.restype = C.c_double
     auto = ui.check_headroom(C.byref(p))  # 3EQ's: the loudest standard rate's
-    assert -12.37 < auto < -12.34, auto  # strongest response is at 32 kHz, not the old 48 kHz estimate
+    assert -12.37 < auto < -12.34, auto  # strongest response is at 32 kHz
     assert bytes(p) == before and ui.check_headroom(C.byref(p)) == auto
     p.preamp = auto
     for rate in (8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100,
@@ -372,7 +372,7 @@ def headroom_check(lib, ui):
         peak = max(response(e, rate, f, ch)
                    for f in [0] + [(rate/2)**(i/4095) for i in range(4096)] for ch in range(2))
         assert peak <= 1.00001, (rate, peak, auto)
-    # Flat/cut-only Auto stays +0; shelves include DC and Nyquist outside the old 20..20k grid.
+    # Flat/cut-only Auto stays +0; shelves include DC and Nyquist, outside 20 Hz..20 kHz.
     for source, want in (('', 0), ('Filter: ON PK Fc 1000 Hz Gain -12 dB Q 1', 0),
                          ('Filter: ON LSC Fc 20 Hz Gain 6 dB Q 0.707', -6),
                          ('Filter: ON HSC Fc 20000 Hz Gain 6 dB Q 0.707', -6),
@@ -449,7 +449,7 @@ void *widget_factory_create_widget(void *f, const char *type, void *p, int x, in
     if (!strcmp(type, "edit")) { edit_name[0] = 0; edit_widget = (int)(long)e; edit_parent = (int)(long)p; edit_bottom = y + h; keyboard[0] = 0; focused = 0; select_none = selected[0] = selected[1] = 0; }
     return e;
 }
-/* The curve's vgcanvas drawing (peq_paint) is checked on the device; here it only has to link. Filled
+/* The curve's vgcanvas drawing (peq_paint) only has to link here. Filled
    rectangles land in screen and captions in texts, for 3EQ's captures. */
 static unsigned fill_color, screen[290 * 375];
 static struct { int r[4]; unsigned px, color; char s[32]; } texts[64];
@@ -505,7 +505,7 @@ int widget_set_focused(void *x, int v) {
     if ((long)x == edit_widget && focused != v) {
         focused = v;
         input_method_request(input_method(), v ? x : 0);
-        if (v && !select_none) selected[0] = 0, selected[1] = strlen(w[edit_widget].text); /* stock's idle, 0x6223f0 */
+        if (v && !select_none) selected[0] = 0, selected[1] = strlen(w[edit_widget].text); /* stock's idle, 0x6263a0 */
         if (v) snprintf(at_focus, sizeof at_focus, "%s", w[edit_widget].text);
         if (v && w[edit_widget].focus) w[edit_widget].focus(0, 0);
     }
@@ -579,6 +579,8 @@ void shim_theme_rows(int h) { shim_page_row = h; }
 int page_h(int h) { return h == 48 ? shim_page_row : h; }
 int page_x(void) { return shim_page_row == 48 ? 36 : 20; }
 int card_room(const char *dir, unsigned mb, unsigned pct) { return 1; }
+int card_mounted(void) { return 0; }
+int blob_io(const char *path, const char *tmp, void *buf, unsigned size, int write) { return 0; }
 void ringnav_wdt_long(void) {}
 int theme_font(void *x, int role, int was) { if (shim_page_row != 48) w[(long)x].px = 27; return 0; }
 /* The label starting with text on a row, or index i of the row reading it: x, px (0: the style's), height. */
@@ -758,7 +760,6 @@ const char *shim_text(int i, int *r, unsigned *px, unsigned *color) {
     memcpy(r, texts[i].r, sizeof texts[i].r); *px = texts[i].px; *color = texts[i].color; return texts[i].s;
 }
 int shim_backs(void) { return backs; }
-int shim_screen_off(void) { return offs; }
 unsigned shim_list_bg(void) { return (unsigned)w[2].bg; }
 """
 
@@ -1005,7 +1006,7 @@ def editor_check(lib, tmp):
     shown = lambda a: ui.shim_click(f'Preamp {auto(p) if a else f"{want:.1f} dB"}'.encode(), 2)
     def reopen(preamp, automatic, v2=False):
         p.preamp, p.automatic, s.peq, s.mode = preamp, automatic, p, EQ_PEQ; assert lib.eq_save(C.byref(s))
-        if v2: active.write_bytes(b'Q2PEQ03\0' + bytes(s)[:8] + bytes(s.peq)[:V2] + bytes(s.eq3)[:V2])  # 1.3.5's
+        if v2: active.write_bytes(b'Q2PEQ03\0' + bytes(s)[:8] + bytes(s.peq)[:V2] + bytes(s.eq3)[:V2])  # V2-sized presets, no automatic field
         ui.shim_close(); advanced()
     reopen(-1, 1)  # Auto saved with another number: Auto, plays as Auto, and opening writes nothing
     before = active.read_bytes()
@@ -1019,7 +1020,7 @@ def editor_check(lib, tmp):
     assert shown(False) and not shown(True)
     click('1  '); click('Gain +6.0 dB'); click('+7.0 dB'); ui.shim_return(); click('Apply changes')
     assert read().preamp == want and read().automatic == 2 and lib.eq_load(C.byref(t)) and t.peq.automatic == 2
-    reopen(-1, 0, v2=True)  # 1.3.5's state loads; never picked, so Auto, in the editor and playing
+    reopen(-1, 0, v2=True)  # a state with V2-sized presets loads; never picked, so Auto, in the editor and playing
     assert lib.eq_load(C.byref(t)) and t.peq.automatic == 0 and bytes(t.eq3) == bytes(s.eq3) and shown(True)
     assert ui.shim_click(b'Nothing to apply', 2) and read().automatic == 1
     # An import is on Auto, its file's Preamp: line unused; a pick sticks to the saved preset, not the card's file.
@@ -1130,7 +1131,6 @@ def output_check(tmp):
     ui.eq_load_from.argtypes = [C.c_char_p, C.POINTER(State)]
     ui.eq3_bands.argtypes = [C.POINTER(Preset), C.POINTER(C.c_double * 3)]
     data = tmp/'root/mnt/data'; data.mkdir(parents=True); slots = data/'peq-outputs'
-    A, B = b'AA:AA:AA:AA:AA:AA', b'BB:BB:BB:BB:BB:BB'
     def state(gain, mode=EQ_3):
         s = State(); ui.eq_load(C.byref(s))
         ui.eq3_bands(C.byref(s.eq3), C.byref((C.c_double * 3)(gain, 0, 0))); s.mode, s.hold = mode, 0
@@ -2600,7 +2600,7 @@ int toolsReadConfig(const char *path, const char *section, const char *key, char
 /* libcurl: every request is dumped as url, headers, verify, body; replies are scripted. */
 typedef unsigned (*writer)(const char *, unsigned, unsigned, void *);
 typedef struct node { const char *s; struct node *next; } node;
-static struct { const char *url, *body; node *h; writer w; void *ctx; long verify, code; int untimed; } easy;
+static struct { const char *url, *body; node *h; writer w; void *ctx; long verify, code; } easy;
 static int requests, fail_at = -1, no_key, append_at = -1;
 static FILE *dump;
 void *curl_easy_init(void) { memset(&easy, 0, sizeof easy); return &easy; }
@@ -2625,18 +2625,11 @@ int curl_easy_setopt(void *c, int opt, ...) {
     else if (opt == 64) { easy.verify = va_arg(a, long); assert(easy.verify == 1); }
     else if (opt == 81) assert(va_arg(a, long) == 2);
     else if (opt == 10065) assert(strstr(va_arg(a, const char *), "/etc/scrobble-ca.pem"));
-    else if (opt == 20108) { /* SSL_CTX_FUNCTION: X509_V_FLAG_NO_CHECK_TIME into SSL_CTX->param->flags */
-        unsigned flags[4] = {0, 0, 0, 1};
-        void *ctx[0x100 / sizeof(void *) + 1];
-        ctx[0x100 / sizeof(void *)] = flags;
-        assert(!va_arg(a, int (*)(void *, void *, void *))(c, ctx, 0) && flags[3] == 0x200001);
-        easy.untimed = 1;
-    } else assert(opt == 99 || opt == 13 || opt == 78 || opt == 81);
+    else assert(opt == 99 || opt == 13 || opt == 78 || opt == 81); /* no SSL_CTX_FUNCTION: libcurl checks no dates */
     va_end(a);
     return 0;
 }
 int curl_easy_perform(void *c) {
-    assert(easy.untimed);
     int i = requests++;
     if (i == append_at) scrobble_append("New\tB\tListen\t\t100\tL\t1700009999\t\n", 33); /* a listen meanwhile */
     fprintf(dump, "%s\t", easy.url);
@@ -2818,7 +2811,7 @@ def scrobble_check(tmp):
     print('Scrobble upload: config, batching, JSON and form escaping, Last.fm signatures, log rewrite and failures passed.')
 
 def video_check(tmp):
-    """q2video (video.c): the Bluetooth volume, Mono Audio and the swap on its samples, and radio's tags."""
+    """q2video (video.c): the Bluetooth volume, Mono Audio and the swap on its samples, and a station's tags."""
     lib = compile_host(tmp, 'q2video.so', ROOT/'patch/video.c')
     # Bluetooth: hciplayer's soft volume curve in 1/65536, clamped to 0-100, and the samples scaled by it.
     assert [lib.bt_gain(v) for v in (-5, 0, 1, 25, 49, 50, 75, 99, 100, 120)] == \
@@ -2833,7 +2826,7 @@ def video_check(tmp):
     pcm = (C.c_short * 4)(32767, -32768, 1000, -3000)
     lib.swap(pcm, 2); assert list(pcm) == [-32768, 32767, -3000, 1000]
     lib.mono(pcm, 2); lib.swap(pcm, 2); assert list(pcm) == [-1, -1, -1000, -1000]
-    # Internet Radio (-r): the ICY tags in stock ffmpeg 4.2's report, in its input dump or as updates.
+    # The station player (-r): the ICY tags in stock ffmpeg 4.2's report, in its input dump or as updates.
     out = C.create_string_buffer(16)
     def meta(line, key, n=16):
         return lib.meta(line, key, out, n) and out.value.decode()
@@ -2897,7 +2890,7 @@ def video_check(tmp):
     assert tag(b'      SUBTITLE        : Live', b'TITLE') == 0 and tag(b'      title           : x', b'TITLE') == 0
     assert tag(b'      TITLES          : x', b'TITLE') == 0 and tag(b'      TITLE', b'TITLE') == 0
     assert tag('      TITLE           : 夜の歌夜'.encode(), b'TITLE', 11) == '夜の歌'  # 10 bytes: not a third of 夜
-    print('q2video: Bluetooth volume, Mono Audio and swap passed; radio tags passed.')
+    print('q2video: Bluetooth volume, Mono Audio and swap passed; station tags passed.')
 
 
 def audio_writer_check(tmp):
@@ -2965,36 +2958,6 @@ int main(void) {
                     '-I',str(ROOT/'patch'),str(source),'-Wl,--gc-sections','-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
     print('Audio writer: partial frames retained, underrun retry, zero progress, output failures and end delay passed.')
-
-def radio_check(tmp):
-    """Internet Radio (radio.c): .m3u and .pls favourites, radio-browser's m3u and CSV, URL escaping."""
-    lib = compile_host(tmp, 'radio.so', ROOT/'patch/radio.c')
-    def parse(fn, text, *extra):
-        buf, a, b = C.create_string_buffer(text), (C.c_uint * 8)(), (C.c_uint * 8)()
-        n = fn(buf, a, b, *extra)
-        return [(C.string_at(C.addressof(buf) + a[i]).decode(), C.string_at(C.addressof(buf) + b[i]).decode()) for i in range(n)]
-    playlist = lambda text, max=8: parse(lib.playlist, text, max)
-    # #EXTINF names the next URL (CRLF, a BOM, radio-browser's extra tags); a bare URL names itself.
-    assert playlist(b'\xef\xbb\xbf#EXTM3U\r\n#RADIOBROWSERUUID:1\r\n#EXTINF:-1,A, B\r\nhttp://a/1?x=1\r\n\r\n'
-                    b'  https://b/2\n#EXTINF:1,\nhttp://c/3\n/local/file.mp3\n') == \
-        [('A, B', 'http://a/1?x=1'), ('https://b/2', 'https://b/2'), ('http://c/3', 'http://c/3')]
-    # .pls: FileN is a URL, TitleN names it; other keys are skipped. At most max.
-    assert playlist(b'[playlist]\nFile1=http://p/1\nTitle1=One\nLength1=-1\nfile2=http://p/2\nNumberOfEntries=2\n') == \
-        [('One', 'http://p/1'), ('http://p/2', 'http://p/2')]
-    assert playlist(b'http://a\nhttp://b\nhttp://c\n', 2) == [('http://a',) * 2, ('http://b',) * 2] and playlist(b'') == []
-    assert playlist(b'[playlist]\nTitle2=Two\nFile1=http://p/1\nFile2=http://p/2\nTitle1=One\n', 2) == \
-        [('One', 'http://p/1'), ('Two', 'http://p/2')]
-    assert playlist(b'File1=http://p/1\nTitle1=One\nFile2=http://p/2\nTitle2=Two\n', 1) == \
-        [('One', 'http://p/1')]
-    # The CSV after its header: a country's code, or the tag itself; a quoted name keeps its commas.
-    countries = b'name,iso_3166_1,stationcount\n"Taiwan, Republic Of China",TW,214\r\nGermany,DE,6496\n,XX,1\nbad\n'
-    assert parse(lib.choices, countries, 8, 1) == [('Taiwan, Republic Of China', 'TW'), ('Germany', 'DE')]
-    assert parse(lib.choices, b'name,stationcount\npop,6387\nclassic rock,3312\n', 8, 0) == \
-        [('pop', 'pop'), ('classic rock', 'classic rock')]
-    out = C.create_string_buffer(64)
-    lib.url_escape('drum & bass/é~'.encode(), out, 64); assert out.value == b'drum%20%26%20bass%2F%C3%A9~'
-    lib.url_escape(b'abc def', out, 6); assert out.value == b'abc'  # never a cut escape
-    print('Internet Radio: m3u and pls favourites, the directory\'s m3u and CSV, URL escaping passed.')
 
 def spotify_check(tmp):
     """Spotify's browser (spotify.c): Q2SPOT/1 replies cut in place and fields escaped."""
@@ -3559,6 +3522,7 @@ def tidal_check(tmp):
     assert name(9, b'A', b'T') is None
     # Run the actual eviction loop with a synthetic directory, including a failed unlink.
     trim = (ROOT/'patch/tidal.c').read_text().split('static void trim(void) {', 1)[1].split('/* Stops the transfer once', 1)[0]
+    unfinished = (ROOT/'patch/tidal.c').read_text().split('static int unfinished(', 1)[1].split('\n}\n', 1)[0]  # trim's test of a name
     source = tmp/'tidal_trim.c'
     source.write_text(r'''#include <assert.h>
 #include <stdio.h>
@@ -3580,6 +3544,8 @@ static int __xstat(int v, const char *p, unsigned *s) {
 }
 static int unlink(const char *p) { ++attempts; if (fail) return -1; --left; return 0; }
 static struct { void *all; unsigned since; unsigned char full; } td; /* no Download All here */
+static int unfinished(''' + unfinished + r'''
+}
 static void trim(void) {''' + trim + r'''
 int main(void) {
     left=3; trim(); assert(left==1 && attempts==2);
@@ -3593,6 +3559,12 @@ int main(void) {
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', str(source), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=5)
     import re
+    # tag()'s flac test: the end of the copy's name, not a title that holds ".flac.tmp".
+    flac = re.search(r'int flac = (.*?);', (ROOT/'patch/tidal.c').read_text()).group(1)
+    (tmp/'tidal_flac.c').write_text('#include <assert.h>\n#include <string.h>\nstatic int f(const char *tmp) { unsigned n = strlen(tmp); return ' + flac + '; }\n'
+        'int main(void) { assert(f("a.flac.tmp") && !f("a.flac.tmp.m4a.tmp") && !f(".tmp") && !f("") && !f("1-0 x.flac.tmp.tag.tmp")); return 0; }\n')
+    subprocess.run(['cc', '-Wall', '-Werror', str(tmp/'tidal_flac.c'), '-o', str(tmp/'tidal_flac')], check=True)
+    subprocess.run([str(tmp/'tidal_flac')], check=True, timeout=5)
     # The download worker on a real pthread, curl scripted: perform runs the progress callback while
     # gate is open, then hands over a body (unless cancelled) and the worker renames or unlinks.
     body = re.sub(r'^(#include|#ifndef PEQ_HOST|#endif).*$', '', (ROOT/'patch/tidal.c').read_text(), flags=re.M)
@@ -3624,7 +3596,6 @@ if __name__ == '__main__':
         scrobble_check(tmp)
         video_check(tmp)
         audio_writer_check(tmp)
-        radio_check(tmp)
         spotify_check(tmp)
         tidal_check(tmp)
         shelf_check(tmp, netupdate_check(tmp))

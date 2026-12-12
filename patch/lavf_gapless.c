@@ -14,25 +14,25 @@
  * Matroska and WebM's Vorbis and Opus aren't read. ADTS .aac has no numbers to read and native
  * ASF's WMA none. */
 #define AT(p, o, type) (*(type *)((char *)(p) + (o)))
-/* V1.36's hciplayer addresses, each overridable: an M1 Plus build's peq_platform.h
+/* V1.39's hciplayer addresses, each overridable: an M1 Plus build's peq_platform.h
  * (tools/m1plus.py) gives V2.1's. */
 #ifndef LAVF_PREF_DESC
-#define LAVF_PREF_DESC 0x8a508cu /* demuxer_desc_lavf_preferred */
+#define LAVF_PREF_DESC 0x8a5f5cu /* demuxer_desc_lavf_preferred */
 #endif
 #ifndef LAVF_DESC
-#define LAVF_DESC 0x8a50c0u /* demuxer_desc_lavf: same functions */
+#define LAVF_DESC 0x8a5f90u /* demuxer_desc_lavf: same functions */
 #endif
 #ifndef MOV_FORMAT_ADDR
-#define MOV_FORMAT_ADDR 0xafd030u /* ff_mov_demuxer */
+#define MOV_FORMAT_ADDR 0xafd470u /* ff_mov_demuxer */
 #endif
 #ifndef OGG_FORMAT_ADDR
-#define OGG_FORMAT_ADDR 0xafd250u /* ff_ogg_demuxer */
+#define OGG_FORMAT_ADDR 0xafd690u /* ff_ogg_demuxer */
 #endif
 #ifndef AV_DICT_GET_ADDR
-#define AV_DICT_GET_ADDR 0x6eab28u
+#define AV_DICT_GET_ADDR 0x6eb958u
 #endif
 #ifndef DS_GET_NEXT_PTS_ADDR
-#define DS_GET_NEXT_PTS_ADDR 0x485c28u
+#define DS_GET_NEXT_PTS_ADDR 0x486a58u
 #endif
 /* clang-format off */
 #define LAVF_PRIV_SIZE 0xc38      /* lavf_priv_t; tools/peq.py's LAVF_PRIV makes room for a window after it */

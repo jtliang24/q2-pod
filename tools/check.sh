@@ -1,8 +1,9 @@
 #!/bin/sh
 # Before a push: what CI runs that needs no stock ZIP (tests.yml with its mypy and format check,
 # firmware.yml's test/fw and tidy).
-# --full adds a --dev build and every suite that reads one (tools/release.py suites), the host suites
-# and test/fw under ASan. PY names a Python with test/unit's requirements and mypy (docs/building.md#type-check).
+# --full adds a --dev build and every suite that reads one (tools/release.py suites; test/thirdparty.py
+# among them needs bwrap, qemu-mipsel and the network), the host suites and test/fw under ASan. PY names a
+# Python with test/unit's requirements and mypy (docs/building.md#type-check).
 # Usage: tools/check.sh [--full [stock.zip]]
 set -eu
 cd "$(dirname "$0")/.."
@@ -17,7 +18,7 @@ PY="$PY" tools/tidy.sh
 tools/format.sh --check
 
 [ "${1:-}" = --full ] || exit 0
-zip=${2:-Q2 Firmware V1.36.zip}
+zip=${2:-Q2 Firmware V1.39.zip}
 out=dist/dev-$("$PY" -c 'import sys; sys.path.insert(0, "tools"); import build; print(build.source_sha256()[:12])')
 # The build of these sources (build.source_sha256, the hash test/patch.py checks the build against), whatever
 # the commit, if one is there already: an edit not yet committed builds anew, and a commit, rebase or amend

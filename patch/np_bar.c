@@ -4,26 +4,31 @@
 
 static int bar_bold __attribute__((section(".scratch"))); /* the bar's title set bold (bar_title) */
 
-/* Classic's bar's left end for a track sec long: the times' boxes hold "-9:59" under 10:00,
- * "-59:59" under an hour, else "-9:59:59" (NP_IPOD_TIME_W*, tools/ipod.py measures them), their
- * outer edges and the gap kept; the bar takes the rest, mirrored. */
+/* The times' boxes beside the bar, Classic's [0] and Centred's [1] (NP_IPOD_TIME_W*,
+ * NP_CENT_TIME_W*, tools/ipod.py and tools/build.py measure them), and the bar's left end with the
+ * build's */
+static const int time_w[2][3] = { { NP_IPOD_TIME_W1, NP_IPOD_TIME_W2, NP_IPOD_TIME_W },
+                                  { NP_CENT_TIME_W1, NP_CENT_TIME_W2, NP_CENT_TIME_W } },
+                 bar_x0[2] = { NP_IPOD_BAR_X, NP_CENT_BAR_X };
+
+/* Classic's or Centred's bar's left end for a track sec long: the times' boxes hold "-9:59" under
+ * 10:00, "-59:59" under an hour, else "-9:59:59", their outer edges and the gap kept; the bar
+ * takes the rest, mirrored. */
 static int ipod_bar_x(int sec) {
-    return NP_IPOD_BAR_X - NP_IPOD_TIME_W1 +
-           (sec < 600    ? NP_IPOD_TIME_W1
-            : sec < 3600 ? NP_IPOD_TIME_W2
-                         : NP_IPOD_TIME_W);
+    const int c = np_centred(), *w = time_w[c];
+    return bar_x0[c] - w[0] + w[sec < 600 ? 0 : sec < 3600 ? 1 : 2];
 }
 
-/* Classic's elapsed and remaining times and bar (with none, the radio's own) fitted to a track sec
- * long (ipod_bar_x); unknown (0 or less) leaves them, so the page keeps the build's "-9:59" boxes
- * and widest bar, or the last track's, whose times hold the 0:00 an unknown length shows. Each
- * keeps its y and height and repaints where it was and where it goes, so the caller is outside a
- * paint, which loses its invalidates (#116). 1 when any moved. */
+/* Classic's elapsed and remaining times and bar fitted to a track sec long (ipod_bar_x); unknown
+ * (0 or less) leaves them, so the page keeps the build's "-9:59" boxes and widest bar, or the last
+ * track's, whose times hold the 0:00 an unknown length shows. Each keeps its y and height and
+ * repaints where it was and where it goes, so the caller is outside a paint, which loses its
+ * invalidates (#116). 1 when any moved. */
 int ipod_times(widget_t *elapsed, widget_t *remain, widget_t *bar, int sec) {
     if (sec <= 0) return 0;
-    int x = ipod_bar_x(sec), tw = x - (NP_IPOD_BAR_X - NP_IPOD_TIME_W1), bw = 375 - 2 * x,
-        moved = 0;
-    widget_t *w[] = { elapsed, remain, bar ? bar : st.stream_bar };
+    const int c = np_centred();
+    int x = ipod_bar_x(sec), tw = x - (bar_x0[c] - time_w[c][0]), bw = 375 - 2 * x, moved = 0;
+    widget_t *w[] = { elapsed, remain, bar };
     const int to[3][2] = { { x - NP_IPOD_TIME_GAP - tw, tw },
                            { x + bw + NP_IPOD_TIME_GAP, tw },
                            { x, bw } };
@@ -46,8 +51,9 @@ int remain_due(const void *info) {
     return 0;
 }
 
-/* 1 when Now Playing's times sit on its bar's rows, beside it (Classic's iPod page; its Centred
- * page and the other themes' put them under the bar): outside the slider's repaint. */
+/* 1 when Now Playing's times sit on its bar's rows, beside it (Classic's iPod page and every
+ * theme's Centred page; the other themes' iPod page puts them under the bar): outside the slider's
+ * repaint. */
 int np_beside(void) {
     if (M1PLUS) return 0; /* no Classic iPod page; its NP_IPOD_* geometry is the Q2's */
     if (!st.np_remain || !st.np_slider || !st.np_elapsed) return 0;
@@ -55,8 +61,8 @@ int np_beside(void) {
     return I(st.np_elapsed, W_Y) < I(st.np_slider, W_Y) + (I(st.np_slider, W_H) + bh) / 2;
 }
 
-/* Classic's times and bar fitted to the playing track's length (the slider's max), off the paint
- * whose np_sync found them stale. */
+/* Classic's and Centred's times and bar fitted to the playing track's length (the slider's max),
+ * off the paint whose np_sync found them stale. */
 int np_fit_due(const void *info) {
     st.np_fit_timer = 0;
     if (np_beside())
@@ -72,17 +78,19 @@ int np_fit_due(const void *info) {
  * seek, a pause or a rate change keeps it. */
 int np_sync(widget_t *top) {
     if (!top || top != st.np_win) return 0;
-    st.np_bold = theme_font(st.np_title, ROLE_NP, st.np_bold); /* the title, as it changes */
+    /* the title, as it changes: Centred's bold */
+    st.np_bold = np_centred() ? font_as(st.np_title, FONT_BOLD, 0, ROLE_NP, st.np_bold)
+                              : theme_font(st.np_title, ROLE_NP, st.np_bold);
     unsigned at, n;
     void *r = queue_now(&at, &n);
     const char *album = now_tag(r, REC_ALBUM);
     char s[48] = "";
-    unsigned pos[2] = { at, n };
+    unsigned pos[2] = { playback_place(at), n }; /* a shuffle's own count */
     unsigned h = hash_bytes(fnv(FNV_SEED, (const unsigned char *)album), (const unsigned char *)pos,
                             sizeof pos);
     if (h != st.np_hash) {
         st.np_hash = h;
-        if (r) tk_snprintf(s, sizeof s, tr("%d of %d"), at + 1, n);
+        if (r) tk_snprintf(s, sizeof s, tr("%d of %d"), pos[0] + 1, n);
         widget_set_text_utf8(st.np_pos, s);
         widget_set_text_utf8(st.np_album, album ? album : "");
         st.np_off = 0;
@@ -111,6 +119,28 @@ static widget_t *page_of(widget_t *top) {
     return top;
 }
 
+/* Classic's bar with the clock beside its title: the title's box w, cut to end STATUS_GAP (4 px,
+ * the bar's space between its items) short of the widest clock, four of its face's widest digit and
+ * a colon (clock_show's two forms beside a title), centred in label_clock as stock centres it, so a
+ * name cut to fit has its ellipsis clear of the clock. Only a pick's face (theme_fonts.c) drawing
+ * the digits draws them wider than Classic's face, whose widest clock starts 4.75 px past the
+ * title's text as built (tools/ipod.py status_metrics): w without one. */
+static int clock_room(widget_t *clock, int w) {
+    canvas_t *canvas = widget_get_canvas(clock);
+    if (!canvas || !picked_face((const font_t *)"classic-light", '0')) return w;
+    canvas_set_font(canvas, "classic-light", theme()->font_px[ROLE_BAR]); /* the clock's (asset) */
+    unsigned c = ':';
+    float digit = 0, colon = canvas_measure_text(canvas, &c, 1);
+    for (c = '0'; c <= '9'; ++c) {
+        float d = canvas_measure_text(canvas, &c, 1);
+        if (d > digit) digit = d;
+    }
+    /* the title's text ends 2 px inside its box (hscroll_label's margin) */
+    int text = (int)(4 * digit + colon + 0.5f),
+        room = I(clock, W_X) + (I(clock, W_W) - text) / 2 - STATUS_GAP - I(st.bar_title, W_X) + 2;
+    return room < 0 ? 0 : room < w ? room : w;
+}
+
 /* Time in Title off: the bar's centre names the page in front, as an iPod's, in Modern's bold:
  * Now Playing or Cover Flow, Home by coverflow_home_title (Q2 Pod; nothing with Show Wordmark off,
  * and no clock either way), else stock's title in the page's hidden navbar (scrlabel_title, or a
@@ -119,8 +149,10 @@ static widget_t *page_of(widget_t *top) {
  * clock, with Time in Title on or off, in every theme and Status Bar look; nor has Classic's lock
  * screen, whose date and clock are its own. The own pages' Set Time and Update Library (Classic's,
  * Modern's) have no clock either, so their titles take its room as a title does with Time in Title
- * off. This runs in a paint, which drops the label's invalidate, so
- * bar_repaint follows; the clock waits for its timer. */
+ * off; under an installed theme with it on, Update Library's keeps its box beside the clock and
+ * the clock shows, as the theme's bar.png may draw a box there that would be left empty. This runs
+ * in a paint,
+ * which drops the label's invalidate, so bar_repaint follows; the clock waits for its timer. */
 void bar_title(widget_t *bar, widget_t *top) {
     static const unsigned none = 0;
     unsigned named[48]; /* Now Playing's, Cover Flow's or Home's title, read below its block */
@@ -128,7 +160,10 @@ void bar_title(widget_t *bar, widget_t *top) {
     static int bare; /* a page with no clock in front (above); the last one's with none found */
     if (page) {
         const char *name = widget_get_prop_str(page, "name", "");
-        bare = !tk_strcmp(name, "usbmode_page") || time_form(page) || page == st.msg_win ||
+        /* the scan's dialog under an installed theme with Time in Title: its clock, title beside */
+        int held = page == st.msg_win && st.time_title && card_theme_on() > 1;
+        bare = !tk_strcmp(name, "usbmode_page") || time_form(page) ||
+               (page == st.msg_win && !held) ||
                (classic_pages() && !tk_strcmp(name, "saverscreen_page"));
     }
     if (st.bar_title) { /* this bar names the page in its own label: off, the clock makes way */
@@ -136,22 +171,30 @@ void bar_title(widget_t *bar, widget_t *top) {
         static int home; /* Home in front: no clock under its title though it is empty */
         if (page) home = home_menu(page);
         int titled = bare || (!st.time_title && (home || (own && *own)));
+        static int title_w, beside; /* the title's box as built, and beside the clock */
         widget_t *clock =
-            titled != st.bar_titled ? widget_lookup(bar, "label_clock", 1) : (void *)0;
+            titled != st.bar_titled || !title_w ? widget_lookup(bar, "label_clock", 1) : (void *)0;
         if (!clock) return;
-        st.bar_titled = titled;
-        st.clock_key = 0;
-        if (titled)
-            widget_set_text(clock, &none);
-        else
-            rearm(&st.clock_timer, clock_due, 0); /* clock_show writes it again */
+        if (!title_w) { /* the first pass */
+            beside = clock_room(clock, title_w = I(st.bar_title, W_W));
+            if (titled == st.bar_titled && beside == title_w) return;
+        }
+        if (titled != st.bar_titled) {
+            st.bar_titled = titled;
+            st.clock_key = 0;
+            if (titled)
+                widget_set_text(clock, &none);
+            else
+                rearm(&st.clock_timer, clock_due, 0); /* clock_show writes it again */
+        }
         /* the title takes the clock's room while it makes way, up to EQ's box, parked where the
          * right group's room starts (tools/ipod.py) */
-        static int title_w;
-        if (!title_w) title_w = I(st.bar_title, W_W);
         void *eq = st.bar_eq ? P(st.bar_eq, W_PARENT) : (void *)0;
         int wide = eq ? I(eq, W_X) + I(st.bar_eq, W_X) - I(st.bar_title, W_X) : title_w;
-        widget_resize(st.bar_title, titled && wide > title_w ? wide : title_w,
+        widget_resize(st.bar_title,
+                      !titled          ? beside
+                      : wide > title_w ? wide
+                                       : title_w,
                       I(st.bar_title, W_H));
         if (!st.bar_timer) st.bar_timer = timer_add(bar_repaint, (void *)0, 0);
         return;
@@ -194,6 +237,8 @@ void bar_title(widget_t *bar, widget_t *top) {
         rearm(&st.clock_timer, clock_due, 0);
         return;
     }
+    unsigned up[256]; /* a card theme's capitals (caps bar), compared as they show */
+    if (card_theme_caps(up, 256, title, CAPS_BAR)) title = up;
     const unsigned *had = widget_get_text(label), *want = title;
     while (had && *had && *had == *want) ++had, ++want;
     int changed = !st.bar_titled || (had ? *had : 0u) != *want; /* Home's may be empty */
@@ -208,7 +253,7 @@ void bar_title(widget_t *bar, widget_t *top) {
 
 /* No knob in any state on a plain slider (tools/ipod.py plain_slider): Now Playing's, Quick
  * Settings' brightness and the settings slider pages'. The asset's style name has no theme entry,
- * and stock then reads what the inline style leaves out from its default slider style (0x6b48cc),
+ * and stock then reads what the inline style leaves out from its default slider style (0x6b887c),
  * whose icon is the knob: rounded_n, rounded_o focused or over, rounded_p pressed. With one, stock
  * draws it, sizes the dragger to it and fills and seeks short of the ends by half of it. An icon
  * that's no string reads as none (value_str). An empty one in the asset would too, as on stock's
@@ -221,7 +266,7 @@ void slider_knobless(widget_t *slider) {
         widget_set_prop_int(slider, knob[i], 0);
 }
 
-/* Scrub (docs/internals.md#scrub-ipod) follows stock's own key seek (0x53e000): the page's 250 ms
+/* Scrub (docs/internals.md#scrub-ipod) follows stock's own key seek (0x541b20): the page's 250 ms
  * timer stops, the slider and label_playtime preview the target, player_seek_time commits it once
  * on exit in track seconds (it adds a CUE track's start), and the timer restarts. */
 /* The accent's light tone (Minimal's own accent: MINIMAL_FILL) fills the progress bar in every
@@ -246,9 +291,12 @@ void np_fill(int scrub) {
 void np_fill(int scrub) {
     if (!st.np_slider) return;
     slider_fill(st.np_slider, scrub ? 0xffffffff : RGBA(accent_tone(TONE_LIGHT)));
-    /* Minimal's fill is near white already: its scrub thickens the line to Classic's. */
+    /* Minimal's fill is near white already: its scrub thickens the line to Classic's, as
+     * Centred's does. */
     const theme_t *T = theme();
-    if (T->np_scrub != T->np_bar)
+    if (np_centred())
+        widget_set_prop_int(st.np_slider, "bar_size", scrub ? NP_BAR_CLASSIC : NP_BAR_MINIMAL);
+    else if (T->np_scrub != T->np_bar)
         widget_set_prop_int(st.np_slider, "bar_size", scrub ? T->np_scrub : T->np_bar);
     widget_invalidate_force(st.np_slider, (void *)0);
 }
@@ -279,8 +327,8 @@ int ipod_bar(canvas_t *canvas, int x, int y, int bw, int on, int mark) {
     unsigned saved = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR), paper = scheme()->paper,
              line = track->rgb[track->n - 1];
     const stops_t side = { 2, { 0, 100 }, { line, line } };
-    bar_part(canvas, T->np_fill.n && T->schemes[accent()].label ? &T->np_fill : &scheme()->sel, x,
-             y, on, T->np_bar, paper);
+    bar_part(canvas, T->np_fill->n && T->schemes[accent()].label ? T->np_fill : scheme()->sel, x, y,
+             on, T->np_bar, paper);
     bar_part(canvas, track, x + on, y, bw - on, T->np_bar, paper);
     bar_part(canvas, &side, x, y, 1, T->np_bar, paper);
     bar_part(canvas, &side, x + bw - 1, y, 1, T->np_bar, paper);
@@ -299,8 +347,6 @@ int ipod_bar(canvas_t *canvas, int x, int y, int bw, int on, int mark) {
 /* Classic's progress bar over stock's plain one, centred in the slider as stock's, the scrub's cue
  * on it while a scrub runs; the times sit beside it (tools/ipod.py np_ipod). */
 void paint_scrubber(widget_t *w, canvas_t *canvas) {
-    if (w && w == st.stream_bar && P(canvas, CANVAS_LCD))
-        ipod_bar(canvas, 0, 0, I(w, W_W), I(w, W_W), 0);
     if (!w || w != st.np_slider || !P(canvas, CANVAS_LCD)) return;
     int bw = I(w, W_W), lo = widget_get_prop_int(w, "min", 0),
         n = widget_get_prop_int(w, "max", 100) - lo,
@@ -314,7 +360,7 @@ void paint_scrubber(widget_t *w, canvas_t *canvas) {
 void paint_rows_bar(canvas_t *canvas, int x, int y, int w, int h, int fill_w) {
     const theme_t *T = theme();
     const unsigned (*rows)[NP_ROWS] = T->np_rows + 2 * ipod_light();
-    const stops_t *band = T->schemes[accent()].label ? (const stops_t *)0 : &scheme()->sel;
+    const stops_t *band = T->schemes[accent()].label ? (const stops_t *)0 : scheme()->sel;
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
     for (int j = 0; j < h && j < NP_ROWS; ++j) {
         scrub_row(canvas, rows[0][j], x, y + j, w);
@@ -325,7 +371,8 @@ void paint_rows_bar(canvas_t *canvas, int x, int y, int w, int h, int fill_w) {
     stock_canvas_set_fill_color(canvas, fill);
 }
 /* The Theme's progress bar over the asset's (Minimal's square 4px line): its np_bar, Modern's
- * NP_BAR_CLASSIC capsule or Classic's NP_BAR_IPOD (paint_scrubber draws it), and stock's play-state
+ * NP_BAR_CLASSIC capsule or Classic's NP_BAR_IPOD (paint_scrubber draws it), Centred's
+ * NP_BAR_MINIMAL line in every theme, and stock's play-state
  * glyph, which Minimal and Classic hide (playing.state.opacity), as does a card theme's rule hiding
  * the art. */
 void np_theme(void) {
@@ -336,7 +383,7 @@ void np_theme(void) {
     widget_t *glyph = st.np_win ? widget_lookup(st.np_win, "img_playstate", 1) : (void *)0;
 #endif
     const theme_t *T = theme();
-    int h = T->np_bar;
+    int h = np_centred() ? NP_BAR_MINIMAL : T->np_bar;
     for (unsigned i = 0; st.np_slider && i < sizeof radius / sizeof *radius; ++i)
         widget_set_prop_int(st.np_slider, radius[i], h / 2);
     if (st.np_slider) widget_set_prop_int(st.np_slider, "bar_size", h);

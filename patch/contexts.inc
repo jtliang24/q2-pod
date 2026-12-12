@@ -4,8 +4,8 @@
  * dialog or page with no list: its own buttons are the rows. CHOICE marks a picker, which opens on
  * its checked option. MORE marks a list that loads more at its end, which stops there, where every
  * other list carries over (ring_list): stock's Tidal pages whose scroll-end handler fetches the
- * next page (View All 0x4ef274, an album's tracks 0x4e17f4, an artist's albums 0x4e324c, Add to
- * Playlist 0x4df568, search 0x478adc), and three whose requests page by offset though no fetch at
+ * next page (View All 0x4ef904, an album's tracks 0x4e1e84, an artist's albums 0x4e38dc, Add to
+ * Playlist 0x4dfbf8, search 0x478c5c), and three whose requests page by offset though no fetch at
  * the end was found (a music class, My Collection, Baidu folders): stopping is what they did, and
  * carrying over where stock pages some other way would hide their later rows.
  * The builder rejects any name that is not a window name in the stock rootfs. CTX_DYNAMIC pages
@@ -18,7 +18,6 @@
 { "folder_page", CTX_FOLDER, 0 },
 { "home_page", CTX_DYNAMIC, DRILL },
 { "coverflow_page", CTX_DYNAMIC, 0 }, /* runtime window (patch/coverflow.c) */
-{ "photos_page", CTX_DYNAMIC, 0 },    /* runtime window (patch/photos.c) */
 { "games_page", CTX_DYNAMIC, 0 }, /* runtime window (patch/games.c) */
 { "cardapps_page", CTX_DYNAMIC, 0 }, /* runtime window (patch/addon.c): Library's Apps */
 { "mostplayed_page", CTX_FIXED, 0 }, /* runtime window (patch/library_lists.c); fixed: the hold menu */
@@ -31,7 +30,6 @@
 { "era_albums_page", CTX_DYNAMIC, 0 }, /* runtime window (patch/library_lists.c) */
 { "rated_page", CTX_FIXED, 0 },      /* runtime window (patch/ratings.c); fixed: the hold menu */
 { "longsongs_page", CTX_FIXED, 0 },  /* runtime window (patch/library_lists.c); fixed: the hold menu */
-{ "radio_page", CTX_DYNAMIC, 0 },     /* runtime window (patch/radio.c) */
 { "spotbrowse_page", CTX_DYNAMIC, 0 }, /* runtime window (patch/spotify.c) */
 { "streamconf_page", CTX_DYNAMIC, 0 }, /* runtime window (patch/settings.c) */
 { "apps_page", CTX_DYNAMIC, 0 },       /* runtime window (patch/netupdate.c) */
@@ -39,6 +37,7 @@
 { "app_songs", CTX_DYNAMIC, 0 },       /* runtime window (patch/library_lists.c) */
 { "addon_page", CTX_DYNAMIC, 0 },      /* runtime window (patch/addon.c) */
 { "battery_page", CTX_DYNAMIC, 0 },    /* runtime window (patch/battery.c) */
+{ "setup_page", CTX_FIXED, 0 },        /* runtime window (patch/setup.c) */
 { "album_page", CTX_LOCAL, 0 },
 { "albuminfo_page", CTX_LOCAL, 0 },
 { "allmusic_page", CTX_LOCAL, 0 },

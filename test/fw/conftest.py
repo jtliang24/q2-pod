@@ -10,6 +10,7 @@ import ctypes as C
 import fcntl
 import functools
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -166,6 +167,47 @@ def block(fw, data=b'', size=None):
     p = fw.fn('calloc', C.c_void_p, C.c_size_t, C.c_size_t)(1, len(data) + 1 if size is None else size or 1)
     C.memmove(p, data, len(data))
     return p
+
+def key_event(key, kind=0, at=0):
+    """A key event as the firmware reads it: its type, key and the low word of its time stamp; the rest zero."""
+    event = C.create_string_buffer(0x40)
+    struct.pack_into('<i', event, O['EVENT_TYPE'], kind)
+    struct.pack_into('<i', event, O['EVENT_KEY'], key)
+    struct.pack_into('<I', event, O['EVENT_TIME'], at & 0xffffffff)
+    return event
+
+def box(kind, payload=b''):
+    """An MP4 box: its size, its kind's four letters, its payload."""
+    return struct.pack('>I', 8 + len(payload)) + kind + payload
+
+class CJson:
+    """demo's cJSON over json.loads: items laid out as the Q2's (valuestring at +16)."""
+    def __init__(self, w):
+        self.nodes, self.keep = {}, []
+        w.mock('cJSON_Parse', self.parse)
+        w.mock('cJSON_GetArraySize', lambda n, *_: len(self.nodes[n]))
+        w.mock('cJSON_GetArrayItem', lambda n, i, *_: self.node(self.nodes[n][i]))
+        w.mock('cJSON_GetObjectItem', self.member)
+
+    def node(self, value):
+        raw = C.create_string_buffer(32)
+        if isinstance(value, str):
+            text = C.create_string_buffer(value.encode())
+            self.keep.append(text)
+            C.c_void_p.from_buffer(raw, 16).value = C.addressof(text)
+        self.keep.append(raw)
+        self.nodes[C.addressof(raw)] = value
+        return C.addressof(raw)
+
+    def parse(self, text, *_):
+        try:
+            return self.node(json.loads(C.string_at(text)))
+        except ValueError:
+            return 0
+
+    def member(self, n, key, *_):
+        value, name = self.nodes.get(n), C.string_at(key).decode('utf-8', 'surrogateescape')
+        return self.node(value[name]) if isinstance(value, dict) and name in value else 0
 
 def fake_lists(ui, fw):
     """A list page's widgets on ui (test_streaming's Browser, test_addon's Page): ui.page and ui.view as every
@@ -335,7 +377,7 @@ class Deques:
 
 class Rows(Deques):
     """Deques whose stSongInfo rows are held as libcstl holds them: a push or an assign copies the row
-    into the deque (stock's copy, 0x5c65ac; here its strings are shared), deque_at points at that copy,
+    into the deque (stock's copy, 0x5ca0ec; here its strings are shared), deque_at points at that copy,
     and a clear or a destroy frees it. live() counts the rows held, peak the most at once. A deque from
     new() holds values, as in Deques: the shuffle pool's, or rows the test owns."""
     def __init__(self, fw):
@@ -436,7 +478,7 @@ class Files:
         return 0
 
     def rename(self, old, new, *_):
-        if self.fail_rename:
+        if self.fail_rename or C.string_at(old).decode() not in self.files:  # glibc: ENOENT
             return -1
         self.files[C.string_at(new).decode()] = self.files.pop(C.string_at(old).decode())
         return 0
@@ -444,12 +486,12 @@ class Files:
 
 class Card:
     """A card's files as a dict, written through: fopen creates the entry, fwrite appends to it, fclose is a flag.
-    fail_write, fail_rename, fail_sync, fail_close and fail_ferror make those calls fail; unlinked lists the paths removed.
+    fail_rename, fail_sync, fail_close and fail_ferror make those calls fail; unlinked lists the paths removed.
     A read open of a missing file fails with ENOENT; fail_open, an errno, fails every read open with it.
     access=False leaves fw_access to the test (games' listing asks the real one)."""
     def __init__(self, fw, files=None, access=True):
         self.files, self.open, self.unlinked = dict(files or {}), {}, []
-        self.fail_write = self.fail_rename = self.fail_sync = self.fail_close = self.fail_ferror = False
+        self.fail_rename = self.fail_sync = self.fail_close = self.fail_ferror = False
         self.fail_open, self.errno = 0, fw.fn('fw___errno_location', C.POINTER(C.c_int))
         for name in 'fopen fread fwrite fseek ftell rename unlink'.split():
             fw.mock('fw_' + name, getattr(self, name))
@@ -482,8 +524,6 @@ class Card:
         return len(data) // size
 
     def fwrite(self, buf, size, n, f, *_):
-        if self.fail_write:
-            return 0
         self.files[self.open[f][0]] += C.string_at(buf, size * n)
         return n if size else 0  # glibc: no item of size 0 is written
 
@@ -522,11 +562,7 @@ def favdir_card(fw, files, app='jf', folder='Jellyfin'):
     def readdir(d, *_):
         if not names:
             return 0
-        name = names.pop(0)
-        ent = C.create_string_buffer(268)
-        C.memmove(C.addressof(ent) + 11, name, len(name))
-        keep.append(ent)
-        return C.addressof(ent)
+        return dirent_at(names.pop(0), keep)
     fw.mock('fw_opendir', opendir)
     fw.mock('fw_readdir', readdir)
     fw.mock('tk_str_start_with', lambda s, p, *_: C.string_at(s).startswith(C.string_at(p)))
@@ -648,15 +684,19 @@ class Dirent(C.Structure):  # host.py's struct dirent
     _fields_ = [('ino', C.c_uint), ('off', C.c_uint), ('reclen', C.c_ushort), ('d_type', C.c_ubyte), ('d_name', C.c_char * 256)]
 
 
+def dirent_at(name, keep):
+    """A struct dirent named name (host.py's struct dirent: d_name at 11), kept alive in keep; its address."""
+    ent = C.create_string_buffer(268)
+    C.memmove(C.addressof(ent) + 11, name, len(name))
+    keep.append(ent)
+    return C.addressof(ent)
+
+
 def dir_readdir(self, d, *_):
     """A test card's readdir: the next name of self.dirs[d] as a dirent, 0 once it is spent."""
     if not self.dirs[d]:
         return 0
-    ent = C.create_string_buffer(268)  # host.py's struct dirent: d_name at 11
-    name = self.dirs[d].pop(0).encode()
-    C.memmove(C.addressof(ent) + 11, name, len(name))
-    self.ents.append(ent)
-    return C.addressof(ent)
+    return dirent_at(self.dirs[d].pop(0).encode(), self.ents)
 
 
 def card_fread(owner, buf, size, n, f, *_):
@@ -665,3 +705,26 @@ def card_fread(owner, buf, size, n, f, *_):
     C.memmove(buf, piece, len(piece))
     owner.at[f] += len(piece)
     return len(piece) // size
+
+
+class Mallinfo2(C.Structure):
+    _fields_ = [(n, C.c_size_t) for n in 'arena ordblks smblks hblks hblkhd usmblks fsmblks uordblks fordblks keepcost'.split()]
+
+
+def heap():
+    """The bytes malloc has handed out and not had back (glibc's mallinfo2: its arena's and its mmapped blocks'). Under
+    ASan, whose allocator glibc doesn't see, it stays put."""
+    mallinfo2 = C.CDLL(None).mallinfo2
+    mallinfo2.restype = Mallinfo2
+    m = mallinfo2()
+    return m.uordblks + m.hblkhd
+
+
+@pytest.fixture
+def mixer():
+    """USB_MIXER at stock's address, put back after: conftest's map outlives a load."""
+    claim(O['USB_MIXER'])
+    cell = C.c_int.from_address(O['USB_MIXER'])
+    saved = cell.value
+    yield cell
+    cell.value = saved

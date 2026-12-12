@@ -68,7 +68,7 @@ extern int ipod_home(void), ipod_home_shown(void), shortcut_is_app(void),
 extern void library_rows(widget_t *list), stream_rows(widget_t *list);
 extern void home_pane_read(int *services, int *games, int *free_tenths);
 extern int msg_counting(void);
-extern const unsigned flat_ink[2]; /* flat.c */
+extern unsigned flat_ink[2]; /* flat.c */
 extern const char *ipod_home_shortcut(void), *shortcut_app(void);
 /* Split's menu width; the art fills the rest. */
 
@@ -152,7 +152,8 @@ enum {
     PANE_ROCKBOX,
     PANE_STREAM,
     PANE_SETTINGS,
-    PANE_SERVICE /* Streaming's list: home.row's icon and name */
+    PANE_SERVICE, /* Streaming's list: home.row's icon and name */
+    PANE_SLEEP    /* the Shortcut's Sleep Timer: Settings' icon, no caption */
 };
 static const char *const pane_icons[] = { "classic_light_note",        "classic_light_note",
                                           "classic_light_icon_note",   "classic_light_icon_stack",
@@ -163,6 +164,7 @@ static int pane_covers(void) { return home.kind <= PANE_LIBRARY && !home.pane; }
 /* A row's image: the theme's, or in the flat look the flat family's (tools/art.py flat_pane_*), the
  * ink's (_l) on the light half's pane; a flat pane that doesn't follow the rows shows the note. */
 static const char *pane_art(unsigned kind, char *to, unsigned size) {
+    if (kind == PANE_SLEEP) kind = PANE_SETTINGS;
     if (!flat_pages()) return pane_icons[kind];
     const char *name = pane_icons[kind] + sizeof "classic_light_" - 1;
     if (!theme()->pane_icon_x || !tk_strcmp(name, "icon_note"))
@@ -537,7 +539,7 @@ void slant_render(unsigned *d, int pitch, int side, int rows, const unsigned *te
 /* Classic's art over stock's flat cover, on the page's grey paper (a byte): slant.frame, rendered
  * again only when the cover (its url, size and 8 x 8 of its pixels: the player writes every track's
  * cover to the same file, so its name tells none apart) or the paper changes. The one frame serves
- * local Now Playing and Classic's Spotify and Internet Radio pages (now_playing.c stream_ipod): the
+ * local Now Playing and Classic's Spotify page (now_playing.c stream_ipod): the
  * key says whose cover it holds, so a page coming back redraws its own. Its layout (fixed
  * while the page is open) makes the art's widget taller
  * than wide (tools/ipod.py np_ipod), room for the reflection under it, so a repaint of the bar
@@ -917,6 +919,7 @@ void coverflow_home_row(widget_t *surface, widget_t *row, int id, int painting) 
                    : !tk_strcmp(s, "Games")                                   ? PANE_GAMES
                    : !tk_strcmp(s, "Shuffle")                                 ? PANE_SHUFFLE
                    : !tk_strcmp(s, "Podcasts") || !tk_strcmp(s, "Audiobooks") ? PANE_FOLDER
+                   : !tk_strcmp(s, "Sleep Timer")                             ? PANE_SLEEP
                                                                               : PANE_LIBRARY;
         }
     }
@@ -1410,6 +1413,7 @@ const char *coverflow_home_title(void) {
 /* home_page_init: stock binds the name-matched img_* cards, then the Coverflow card binds here,
  * on its image as stock does, whatever stock returned. */
 int coverflow_home(widget_t *win, void *ctx) {
+    g_guideflag = 0; /* stock's first-boot guide stays off: Setup replaces it (setup.c) */
     int result = stock_home_trampoline(win, ctx);
 #if M1PLUS /* every row and card, the lists' and the carousel's: V2.1 binds none */
     static const char *const sets[] = { "img_playset", "img_sysset" };

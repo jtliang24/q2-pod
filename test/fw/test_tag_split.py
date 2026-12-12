@@ -9,14 +9,10 @@ import ctypes as C
 import sqlite3
 
 import faults
+from faults import library  # noqa: F401 (a fixture, by name)
 import pytest
 
 from conftest import O, Config, Rows
-
-
-@pytest.fixture(scope='module')
-def library(library, tmp_path_factory):
-    return faults.wrapped(library, tmp_path_factory.mktemp('faults'))
 
 
 @pytest.mark.parametrize('tag, name, artists, want', [
@@ -256,17 +252,21 @@ def test_tags_past_the_limit_are_matched_by_the_name_within_them(fw, songs):
         assert len(titles(songs, sql)) == 1201 and len(sql) < 400
 
 
-def test_out_of_memory_for_the_tags_matches_the_name_within_them(fw, songs):
-    Config(fw, SPLITARTISTS=1)
-    orchestra(songs, 90, more=OTHER)
-    sql, answer = "select * from songtable where songer like 'London Symphony Orchestra'", songs_run(songs)
-
-    def short(*args):  # the memory is short only while the tags are read
+def short_for(fw, answer):
+    """answer, the memory short only while the tags are read."""
+    def short(*args):
         faults.arm(fw, realloc=2)
         got = answer(*args)
         faults.arm(fw)
         return got
-    fw.mock('sqlite3_exec', short)
+    return short
+
+
+def test_out_of_memory_for_the_tags_matches_the_name_within_them(fw, songs):
+    Config(fw, SPLITARTISTS=1)
+    orchestra(songs, 90, more=OTHER)
+    sql, answer = "select * from songtable where songer like 'London Symphony Orchestra'", songs_run(songs)
+    fw.mock('sqlite3_exec', short_for(fw, answer))
     assert len(titles(songs, widen(fw, sql))) == 91 and faults.failed(fw)
     fw.mock('sqlite3_exec', answer)
     assert len(titles(songs, widen(fw, sql))) == 90  # nothing was kept
@@ -277,13 +277,7 @@ def test_out_of_memory_for_the_tags_matches_the_name_anywhere_in_the_tags(fw, so
     Config(fw, SPLITARTISTS=1)
     songs.executemany('insert into songtable (title, songer) values (?,?)', [('ten', 'Ava; Bo'), ('eleven', 'Nirvana'), ('twelve', 'Avalanches')])
     answer = songs_run(songs)
-
-    def short(*args):  # the memory is short only while the tags are read
-        faults.arm(fw, realloc=2)
-        got = answer(*args)
-        faults.arm(fw)
-        return got
-    fw.mock('sqlite3_exec', short)
+    fw.mock('sqlite3_exec', short_for(fw, answer))
     sql = widen(fw, "select * from songtable where songer like 'Ava'")
     assert faults.failed(fw) and sql and titles(songs, sql) == ['ten', 'twelve']
 
@@ -678,7 +672,7 @@ def test_a_names_query_reaches_stock_widened(fw, songs):
 def test_out_of_memory_for_a_name_leaves_the_list_as_stock_has_it(fw, deques):
     Config(fw, SPLITARTISTS=1)
     spec = [('L' * 700, 1), ('Beta; Gamma', 2)]
-    faults.arm(fw, calloc_from=600)  # the long name's own copy, in the names already listed
+    faults.arm(fw, strdup_of=b'L' * 700)  # the long name's own copy, in the names already listed
     got = run(fw, deques, 0xf004, spec)
     faults.arm(fw)
     assert faults.failed(fw) and got == (2, spec)

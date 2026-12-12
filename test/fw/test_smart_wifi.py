@@ -12,8 +12,8 @@ from test_nav_painters import Ui, strings  # noqa: F401  the window stack
 from test_navigation import Sa
 from test_netupdate import JOB_INSTALL, NU_RUNNING, Nu, Sh
 from test_onlinematch import Al
-from test_radio import Rd, Sp
-from test_streaming import Td
+from test_station import Stn
+from test_streaming import Sp, Td
 
 IDLE, POLL, CONNECT = O['SMART_IDLE_MS'], O['SMART_POLL_MS'], O['SMART_CONNECT_MS']
 TICK, RET_REPEAT = 500, 8  # the held press's timer; one that answers RET_REPEAT runs again, any other is removed
@@ -168,6 +168,28 @@ def link_app(q, page=False):
         q.fw.var('addon__pg', Pg).page = q.ui.window('addon_page').addr
 
 
+def hold_app(q, wifi_hold=1, up=True):
+    """A running wifi=1 app asking via .state (wifi_hold=1, caps word wifihold) to hold Smart Wi-Fi, the link up
+    or not."""
+    link_app(q)
+    q.fw.var('addon__ap', Ap).a[0].wifi_hold = wifi_hold
+    if up:
+        q.up()
+
+
+def play_app(status, **fields):
+    """Music playing (2) or paused (3), and on the card an app whose q2app says wifi=1 and wifiplay=1, not started:
+    Smart Wi-Fi's radio off stopped it."""
+    def use(q):
+        ap = q.fw.var('addon__ap', Ap)
+        ap.n = 1
+        ap.a[0].wifi = ap.a[0].wifiplay = ap.a[0].present = 1
+        for field, value in fields.items():
+            setattr(ap.a[0], field, value)
+        q.fw.mock('mclGetPlayStatus', lambda *_: status)
+    return use
+
+
 # What needs the network, and what is like it but doesn't.
 NEEDS = [('a USB cable in', flag('g_usbdet_value', 1), True),
          ('AirPlay on', flag('g_airplayflag', 1), True),
@@ -180,14 +202,24 @@ NEEDS = [('a USB cable in', flag('g_usbdet_value', 1), True),
          *((f'a stream queue of type {t:#x}', has(queue=t), True) for t in (2, 3, 0xf1, 0xf2)),
          *((f'a local queue of type {t:#x}', has(queue=t), False) for t in (1, 0xf001)),  # a folder's, the library's
          ('Spotify running', state('spotify__sp', Sp, launched=1), True),
-         ('a station playing', state('radio__rd', Rd, active=1, pid=77), True),
-         ('a station stopped', state('radio__rd', Rd, active=1), False),
+         ('a station playing', state('station__stn', Stn, active=1, pid=77), True),
+         ('a station stopped', state('station__stn', Stn, active=1), False),
          ('a card app running', card_app, True),
          ('a card app that says wifi=0 running', offline_app, False),
          ('its page open', lambda q: offline_app(q, page=True), False),
          ('its page open over Streaming', lambda q: (q.ui.window('stream_page'), offline_app(q, page=True)), True),
          ('a card app that says wifi=1 running', link_app, False),  # it follows the link; it doesn't hold it
+         ('a wifi=1 app holding Wi-Fi via .state', lambda q: hold_app(q, wifi_hold=1), True),
+         ('one asking with no link', lambda q: hold_app(q, up=False), False),  # its ask keeps a link, no more
+         ('a wifi=1 app whose .state drops wifi_hold', lambda q: hold_app(q, wifi_hold=0), False),
+         ('a wifi=0 app whose .state has wifi_hold=1', lambda q: (offline_app(q), setattr(q.fw.var('addon__ap', Ap).a[0], 'wifi_hold', 1), q.up()), False),
          ("a wifi=1 app's page open", lambda q: link_app(q, page=True), True),  # its page uses the network
+         ('music playing with a wifiplay=1 app on the card', play_app(2), True),  # there whenever the Q2 is in use
+         ('music paused with one', play_app(3), False),
+         ('music stopped with one', play_app(1), False),
+         ('music playing with one the user stopped', play_app(2, wifi_off=1), False),
+         ('music playing with one taken off the card', play_app(2, present=0), False),
+         ('music playing with a wifi=1 app that did not ask', play_app(2, wifiplay=0), False),
          ('a scrobble upload', state('scrobble__up', Up, running=1), True),
          ('Network Update downloading', state('netupdate__nu', Nu, state=NU_RUNNING), True),
          ('an Apps job', state('netupdate__sh', Sh, job=JOB_INSTALL), True),
@@ -197,9 +229,9 @@ NEEDS = [('a USB cable in', flag('g_usbdet_value', 1), True),
          ('a time sync pending with no link', flag('g_syncnettime_flag', 1), False),
          ('a link with nothing to do', Q2.up, False),
          *((f'{name} open', pages(name), True) for name in (
-             'stream_page', 'spotify_page', 'spotbrowse_page', 'radio_page', 'radionp_page', 'addon_page', 'qrcode_page',
-             'apps_page', 'airplay_page', 'netservice_page', 'synclink_page', 'wifi_page', 'wifitransport_page',
-             'editwifi_dialog', 'kbwifiadd_dialog', 'kbwifipass_dialog', 'onlinematching_page', 'tidal_main_page')),
+             'stream_page', 'spotify_page', 'spotbrowse_page', 'sourcenp_page', 'addon_page', 'qrcode_page', 'apps_page',
+             'airplay_page', 'netservice_page', 'synclink_page', 'wifi_page', 'wifitransport_page', 'editwifi_dialog',
+             'kbwifiadd_dialog', 'kbwifipass_dialog', 'onlinematching_page', 'tidal_main_page')),
          ('Streaming under Now Playing', pages('stream_page', 'playing_page'), True),
          *((f'{name} open', pages(name), False) for name in ('tidal_downloads', 'streamconf_page', 'playermore_page', 'sysset_page'))]
 
@@ -244,8 +276,12 @@ def test_what_needs_the_network_keeps_the_radio_on_and_nothing_else_does(q2, use
 
 
 @pytest.mark.parametrize('use,wakes', [(pages('addon_page'), True), (flag('g_usbdet_value', 1), True),
-                                       (pages('tidal_downloads'), False), (lambda q: offline_app(q, page=True), False)],
-                         ids=['a card app\'s page', 'a cable', 'Tidal Downloads', 'a wifi=0 app\'s page'])
+                                       (pages('tidal_downloads'), False), (lambda q: offline_app(q, page=True), False),
+                                       (play_app(2), True), (play_app(3), False),
+                                       (lambda q: hold_app(q, up=False), False)],
+                         ids=['a card app\'s page', 'a cable', 'Tidal Downloads', 'a wifi=0 app\'s page',
+                              'music starting with a wifiplay=1 app on the card', 'music paused with one',
+                              'an app asking to hold Wi-Fi'])
 def test_a_use_brings_the_radio_back_at_the_next_poll_unsaved(q2, use, wakes):
     q2.idle()
     use(q2)
@@ -367,7 +403,7 @@ def test_a_page_opened_after_the_release_gets_its_five_minutes(q2):
     auto.wake()
     auto.upload()
     q2.pass_(RELEASE - 2 * POLL)
-    left('radio_page')(q2)  # its last poll, a second short of the release's 30 s
+    left('spotbrowse_page')(q2)  # its last poll, a second short of the release's 30 s
     q2.pass_(IDLE - POLL)
     assert q2.switched == ['off', 'on']
     q2.pass_(POLL)
@@ -679,7 +715,7 @@ def test_another_page_where_the_closed_one_was_does_not_get_its_press(q2):
     apps = q2.ui.window('apps_page')
     press = Press(q2)
     press.click(5, 0x77)
-    apps.name = 'radio_page'  # closed, and the next window opened at its address
+    apps.name = 'spotbrowse_page'  # closed, and the next window opened at its address
     q2.up()
     q2.tick()
     assert len(press.runs) == 1 and q2.timers == []

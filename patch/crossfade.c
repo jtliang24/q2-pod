@@ -152,7 +152,7 @@ static int press_word(void) {
 void press_stamp(void) {
     if (!press_natural && press_word()) *xf.press_file = (int)now_ms() | 1; /* odd: never 0 */
 }
-/* mclStartPlayer's wired mute and sleep on a start from the idle player (0x5bf8c4, 0x5bf8dc). A
+/* mclStartPlayer's wired mute and sleep on a start from the idle player (0x5c33f8, 0x5c3410). A
  * natural start skips both, so the old track is heard to its end, and leaves an even mark for
  * ao_init, whose reopen mutes after the drain, or which keeps the PCM open. Only ringnav_next(1)
  * sets press_natural to 2: anything else, or no word to leave the mark in, keeps stock's. */
@@ -225,11 +225,19 @@ void crossfeed_sync(void) {
 #endif
 
 static void opt_text(int k) {
-    list_toggle(xf.opt_label[k], k ? tr("Swap L/R") : tr("Mono Audio"), opt_on(k));
+    if (xf.opt_label[k])
+        list_toggle(xf.opt_label[k], k ? tr("Swap L/R") : tr("Mono Audio"), opt_on(k));
 }
 
-/* Playback's rows (settings.c ringnav_audioset makes them): the label, kept for opt_click. */
+/* Playback's rows (settings.c ringnav_audioset makes them): the label, kept for opt_click and let
+ * go as it is destroyed, as settings.c's setting_gone does. */
+static int opt_gone(void *label, event_t *event) {
+    for (int k = 0; k < 2; ++k)
+        if (xf.opt_label[k] == label) xf.opt_label[k] = (void *)0;
+    return 0;
+}
 static void opt_row(widget_t *label, int k) {
+    widget_on(label, EVT_DESTROY, opt_gone, label);
     xf.opt_label[k] = label;
     opt_text(k);
 }
@@ -245,7 +253,7 @@ void swap_row(widget_t *label) { opt_row(label, 1); }
 int mono_click(void *ctx, event_t *event) { return opt_click(0); }
 int swap_click(void *ctx, event_t *event) { return opt_click(1); }
 
-/* Crossfade on: stock's Gapless on, as its row's click turns it on (0x4bd158): saved, set, and its
+/* Crossfade on: stock's Gapless on, as its row's click turns it on (0x4bd2c8): saved, set, and its
  * switch on the Playback page below shown on. */
 static void gapless_on(void) {
     if (!xf.on || *(volatile unsigned char *)MCL_GAPLESS) return;
@@ -521,7 +529,7 @@ int xfade_knob_key(unsigned key, int boot_guard) {
  * (XF_COLD_NS). Each stop moves the count beside the fade, so no tail outlives a stop: status 1 and
  * no file error. An error's status is no stop: stock's dialog timer takes the file away and shows
  * its modal toast, passes running under it, before it plays the next (on_wm_timer_dialog,
- * 0x4f4d18). A stop during a toast isn't counted. */
+ * 0x4f54a0). A stop during a toast isn't counted. */
 static int fades_into(void *r) {
     const char *p = P(r, REC_PATH), *e = p ? strrchr(p, '.') : 0;
     unsigned st[36];

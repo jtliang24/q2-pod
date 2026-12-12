@@ -38,7 +38,7 @@ GATE = 0.005
 FLAKY = {'T1.branch_missed': 1}  # one branch of playlist_art.c is taken on some runs and not on others
 HOST_SUITES = 'library_scope mp3 peq coverflow coverflow_position chapters mp3_gapless remote build'.split()  # firmware.yml's
 PARSERS = ('id3', 'mp4_chapters', 'lrc', 'cue', 'm3u', 'flac_frame', 'mp3_gapless', 'ogg_tags', 'config_ini', 'ratings_tsv',
-    'durations_cache', 'lyrics_response', 'scrobble_response', 'radio_response', 'release_list')
+    'durations_cache', 'lyrics_response', 'scrobble_response', 'release_list')
 FUZZ_SECONDS = 10
 SINKS = r'\b(?:system|popen|execl|execlp|execle|execv|execvp|execve|posix_spawn|posix_spawnp)\s*\('
 # patch/'s shell-outs by function, each read once (S1). These, and this many in each, take no outside value, so no
@@ -47,9 +47,10 @@ SINKS = r'\b(?:system|popen|execl|execlp|execle|execv|execvp|execve|posix_spawn|
 # a function here, or one in a function this table doesn't name, counts as fed, so a new one can't arrive unread.
 CONST = {'netupdate.c:install': 2, 'netupdate.c:sh_worker': 2, 'spotify.c:spot_poll': 1,
     'system.c:reboot_record': 1, 'system.c:logo_sync': 1, 'remote.c:serve': 1}
-# Stock's own system() calls whose command a hook here builds: no sink in the source to find.
+# Stock's own system() calls whose command, or a name in it, a hook here builds or checks: no sink in the source to find.
 HOOKS = ('folder_delete.c:ringnav_folder_rm', 'onlinematch.c:ringnav_lyric_save', 'onlinematch.c:ringnav_lyric_drop',
-    'onlinematch.c:ringnav_cover_copy')
+    'onlinematch.c:ringnav_cover_copy', 'playlists.c:ringnav_iconv_cmd_0x400', 'playlists.c:ringnav_iconv_cmd_0x600',
+    'playlists.c:ringnav_iconv_cmd_0x200', 'coverflow_art.c:ringnav_airplay_art')
 # Each install path's refusals (S2): Network Update, and the Apps list's install (both netupdate.c). update:traversal
 # is left out: update.tar goes to one fixed path and only stock's updater unpacks it.
 REFUSALS = ('update:hash', 'update:truncated', 'update:oversize', 'update:changed',
@@ -278,7 +279,7 @@ def check(rows, base, skipped):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--only', help='one metric: T1, T2, R1, R2, P1, P2, P3, S1 or S2 (S1 and S2 run together); T2:NAME for one file')
-    parser.add_argument('--t2', default='', help="wired files to mutate, as lockscreen,photos, or all; a full run leaves T2's scores out without it")
+    parser.add_argument('--t2', default='', help="wired files to mutate, as lockscreen,headset, or all; a full run leaves T2's scores out without it")
     parser.add_argument('--build', type=Path, help='a build of this tree (tools/build.py --out), for P1 and P3')
     parser.add_argument('--check', type=Path, help='a saved run: exit 1 if anything is worse than it')
     args = parser.parse_args()

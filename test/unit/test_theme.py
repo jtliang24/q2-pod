@@ -13,6 +13,7 @@ from ipod import Geometry, O, SET0
 from theme import ThemeError
 
 CLASSIC_LIGHT, CLASSIC_LIGHT_TEXT = (theme.sets(theme.builtins()[1])[s] for s in ('classic-light', 'classic-light-text'))  # Classic's sets: its theme.xml
+COMPACT = theme.sets(theme.builtins()[4])['compact']
 
 
 def error(f, *args):
@@ -153,11 +154,11 @@ MINIMAL = {
     'icons_mono': 1, 'icons_badge_muted': 1, 'icons_addon_mono': 1, 'icons_badge_ink': 0, 'art_final': 0, 'page_fill': 0, 'qs_ground': 0, 'date_gap': 0, 'font[ROLE_NP]': 0, 'font[ROLE_INFO]': 0, 'font_px[ROLE_INFO]': 0, 'np_info_value': 0, 'np_album_op': 0, 'np_state_op': 0,
     'home_top': 8, 'home_full_row': 375, 'home_text_x': 39, 'home_label_end[0]': 8, 'home_label_end[1]': 33,
     'home_pane': (), 'pane_shadow': 0, 'pane_shadow_w': 0, 'pane_shadow_a': (), 'pane_light_a': 0, 'pane_icon_x': 0, 'pane_icon_y': 0, 'pane_note_x': 0, 'pane_note_y': 0, 'pane_count_y': 0, 'pane_count_w': 0, 'pane_count_px': 0, 'pane_svc_x': 0, 'pane_svc_y': 0, 'pane_svc_px': 0,
-    'set_top': 8, 'set_text': 0, 'painter[PAINT_SCRUB]': 0, 'painter[PAINT_VOLUME]': 0, 'painter[PAINT_CONFIRM]': 0, 'painter[PAINT_PAGES]': 0, 'np_rows[0]': (), 'np_rows[1]': (), 'np_rows[2]': (), 'np_rows[3]': (), 'np_bar': 4, 'np_scrub': 8, 'np_track': (), 'np_fill': (), 'font[ROLE_TITLE]': 0, 'font[ROLE_META]': 0, 'font_px[ROLE_TITLE]': 0, 'font_px[ROLE_META]': 0, 'font_px[ROLE_NP]': 0, 'font[ROLE_HOME]': 0, 'font_px[ROLE_HOME]': 0, 'font[ROLE_BAR]': 0, 'font_px[ROLE_BAR]': 0, 'art_square': 0, 'card_colors': 1, 'art_x': 0, 'art_text_x': 0, 'art_text_end': 0, 'art_placeholder': 0, 'row_text_end': 0, 'sep': (), 'font[ROLE_TALL]': 0, 'font_px[ROLE_TALL]': 0, 'chevron_x': 0, 'home_chevron_x': 0, 'letter_raw': 0, 'letter_px': 0, 'batt': (), 'batt_empty': (), 'batt_low': 0, 'batt_low_w': 0, 'batt_line': 0, 'batt_edge': 0, 'batt_corner_a': 0, 'batt_foot_a': 0, 'batt_shade_a': 0, 'batt_soft_a': 0, 'batt_soft_top_a': 0, 'batt_emboss_a': 0, 'batt_emboss_nub_a': 0, 'bar_bt_dy': 0, 'bar_wifi_dy': 0, 'sb_w': 0, 'sb_right': 0, 'sb_top': 0, 'sb_bottom': 0, 'sb_min': 0, 'sb_thumb': 0, 'bolt': 0, 'bolt_halo_a': 0, 'state_stops': (), 'state_edge': (), 'state_halo_light': 0, 'state_halo_dark': 0, 'station_stops': (), 'station_mast': (), 'station_band_a': 0, 'station_shadow_a': 0, 'light': {}, 'np_layout': 0, 'geom_set': 'ipod', 'geoms': {},
+    'set_top': 8, 'set_text': 0, 'painter[PAINT_SCRUB]': 0, 'painter[PAINT_VOLUME]': 0, 'painter[PAINT_CONFIRM]': 0, 'painter[PAINT_PAGES]': 0, 'np_rows[0]': (), 'np_rows[1]': (), 'np_rows[2]': (), 'np_rows[3]': (), 'np_bar': 4, 'np_scrub': 8, 'np_track': (), 'np_fill': (), 'font[ROLE_TITLE]': 0, 'font[ROLE_META]': 0, 'font_px[ROLE_TITLE]': 0, 'font_px[ROLE_META]': 0, 'font_px[ROLE_NP]': 0, 'font[ROLE_HOME]': 0, 'font_px[ROLE_HOME]': 0, 'font[ROLE_BAR]': 0, 'font_px[ROLE_BAR]': 0, 'art_square': 0, 'card_colors': 1, 'art_x': 0, 'art_text_x': 0, 'art_text_end': 0, 'art_placeholder': 0, 'row_text_end': 0, 'sep': (), 'font[ROLE_TALL]': 0, 'font_px[ROLE_TALL]': 0, 'chevron_x': 0, 'home_chevron_x': 0, 'letter_raw': 0, 'letter_px': 0, 'batt': (), 'batt_empty': (), 'batt_low': 0, 'batt_low_w': 0, 'batt_line': 0, 'batt_edge': 0, 'batt_corner_a': 0, 'batt_foot_a': 0, 'batt_shade_a': 0, 'batt_soft_a': 0, 'batt_soft_top_a': 0, 'batt_emboss_a': 0, 'batt_emboss_nub_a': 0, 'bar_bt_dy': 0, 'bar_wifi_dy': 0, 'sb_w': 0, 'sb_right': 0, 'sb_top': 0, 'sb_bottom': 0, 'sb_min': 0, 'sb_thumb': 0, 'bolt': 0, 'bolt_halo_a': 0, 'state_stops': (), 'state_edge': (), 'state_halo_light': 0, 'state_halo_dark': 0, 'light': {}, 'np_layout': 0, 'geom_set': 'ipod', 'geoms': {},
     'schemes': [ZERO if v == 9 else {**MINIMAL_ROLES, 'raw_red': int(v == 1), 'card': int(v == 7)} for v in range(11)],
     'opts': [STATUSBAR, opt('SETTING_TIMETITLE', preset=1), SHOWQ2POD, opt('SETTING_LIGHT', preset=0, keep=2),
              opt('SETTING_ACCENT', default=0, preset=0, values=0x5ff), opt('SETTING_ROUNDED', preset=1), opt('SETTING_HOME', preset=0),
-             opt('SETTING_SHORTCUT'), opt('SETTING_BATTERY'), opt('SETTING_NPCENTRED')], 'undeclared': [], **CF_TODAY}
+             opt('SETTING_SHORTCUT'), opt('SETTING_BATTERY'), opt('SETTING_NPCENTRED', preset=0)], 'undeclared': [], **CF_TODAY}
 # Modern: the hand-written table's Classic, before Classic took Classic Light's look.
 MODERN = {
     **MINIMAL, 'id': 'modern', 'index': 2, 'name': 'Modern', 'accents': 0x57f, 'accent_key': 'ACCENT',
@@ -170,7 +171,7 @@ MODERN = {
     'schemes': [ZERO if v in (7, 9) else {**MODERN_ROLES, 'raw_red': int(v == 1)} for v in range(11)],
     'opts': [STATUSBAR, opt('SETTING_TIMETITLE', preset=0), SHOWQ2POD, opt('SETTING_LIGHT', preset=1, keep=2),
              opt('SETTING_ACCENT', default=0, preset=4, values=0x57f), opt('SETTING_ROUNDED', preset=0), opt('SETTING_HOME', preset=0),
-             opt('SETTING_SHORTCUT'), opt('SETTING_BATTERY'), opt('SETTING_NPCENTRED')], 'undeclared': []}
+             opt('SETTING_SHORTCUT'), opt('SETTING_BATTERY'), opt('SETTING_NPCENTRED', preset=1)], 'undeclared': []}
 
 
 def bare(t):
@@ -191,7 +192,7 @@ def set0_builtins():
 
 def set0_themes(tmp_path):
     """Minimal and Modern in tmp_path, Modern at index 1 (no Classic between them)."""
-    shutil.copytree(THEMES, tmp_path, dirs_exist_ok=True, ignore=shutil.ignore_patterns('classic-*'))
+    shutil.copytree(THEMES, tmp_path, dirs_exist_ok=True, ignore=shutil.ignore_patterns('classic-*', 'compact'))
     p = tmp_path/'modern'/'theme.xml'
     p.write_text(p.read_text().replace('index="2"', 'index="1"'))
 
@@ -288,6 +289,7 @@ A = '<option setting="accent" key="ACCENT"/>'
 V = '<value label="Off" set="ipod"/><value label="On" set="ipod"/>'
 P = '<geometry name="pico" bar="26"/>'
 C = '<colorSchemes accents="cobalt"/><option setting="accent" key="ACCENT" default="cobalt" preset="cobalt"/>'
+ROWS_NEEDED = 'playing.scrubber: painter rows and volume.panel classic-light need its rows'  # paint_rows_bar's
 @pytest.mark.parametrize('body, attrs, message', [
     ('<option setting="light"/>', None, 'no accent option'),
     ('<option setting="accent"/>', N, 'accent: no key'),
@@ -313,6 +315,8 @@ C = '<colorSchemes accents="cobalt"/><option setting="accent" key="ACCENT" defau
     (C.replace('"cobalt"/>', '"cobalt green"/>', 1) + '<colorScheme name="cobalt" sel.stops="#08a6e7 0, #0065d6 100"/>'
      '<view name="list"><element name="selection" painter="stops"/></view>', None, "selection: painter stops needs every offered scheme's sel.stops"),
     ('<view name="bar"><element name="battery" painter="classic-light"/></view>', None, 'battery: this painter needs stops'),
+    ('<view name="playing"><element name="scrubber" painter="rows"/></view>', None, ROWS_NEEDED),
+    ('<view name="volume"><element name="panel" painter="classic-light"/></view>', None, ROWS_NEEDED),
     (C + '<view name="pages"><element name="own" art_final="1"/></view>', None, "pages.own: art_final is for classic-light's own images and the flat look's only"),
     (C + '<view name="pages"><element name="quick" light_ground="#f2f2f7"/></view>', None, "pages.quick.light_ground and pages.date.gap are the flat look's"),
     (C + '<view name="pages"><element name="own" painter="classic-light"/><element name="date" gap="6"/></view>', None,
@@ -335,6 +339,7 @@ def test_validate_accepts():
     '<colorScheme name="cobalt" light.sel.stops="#08a6e7 0, #0065d6 100"/><view name="list"><element name="selection" painter="stops"/></view>'
     '<view name="card"><element name="theme" colors="0"/></view>',
     '<view name="bar"><element name="battery" painter="classic-light" stops="#90b27d 0, #539933 100"/></view>',
+    '<view name="playing"><element name="scrubber" painter="rows" dark_track="#4e4d4e"/></view>',
 ])
 def test_validate_accepts_a_painter_with_its_stops(body):
     assert theme.validate(resolved(C + body), 't.xml') is None
@@ -452,8 +457,9 @@ def test_a_shadow_past_its_alphas_is_an_error():
     theme.validate({**t, 'pane_shadow_a': (9, 8, 7)}, 't.xml')
 
 
-def test_minimal_and_modern_take_a_card_themes_colours_and_the_classics_dont():
-    assert {t['id']: t['card_colors'] for t in theme.builtins()} == {'minimal': 1, 'classic-light': 0, 'modern': 1, 'classic-modern': 0}
+def test_minimal_modern_and_compact_take_a_card_themes_colours_and_the_classics_dont():
+    assert {t['id']: t['card_colors'] for t in theme.builtins()} == {'minimal': 1, 'classic-light': 0, 'modern': 1, 'classic-modern': 0,
+                                                                     'compact': 1}
 
 
 def test_card_colors_needs_one_scheme_array_for_both_halves():
@@ -462,18 +468,37 @@ def test_card_colors_needs_one_scheme_array_for_both_halves():
         theme.validate({**classic, 'card_colors': 1}, 't.xml')
 
 
-@pytest.mark.parametrize('geom, offered', [('ipod', None), ('wide', None), ('ipod', ['ipod', 'wide'])])
-def test_card_colors_needs_the_ipod_set_alone(monkeypatch, geom, offered):
-    """A card theme's rules hold card_widgets.inc's boxes, the ipod set's: a theme that can boot another set can't
-    take them."""
-    monkeypatch.setitem(theme.GEOMETRIES, 'wide', Geometry(name='wide'))
-    minimal = theme.builtins()[0]
-    t = {**minimal, 'geom_set': geom, 'opts': [*minimal['opts'], {'key': 'X', 'sets': offered, 'def': 0, 'names': ['Off', 'On']}]}
-    if (geom, offered) == ('ipod', None):
-        theme.validate(t, 't.xml')
-    else:
-        with pytest.raises(theme.ThemeError, match='card.theme.colors needs geometry set ipod alone$'):
-            theme.validate(t, 't.xml')
+def test_card_colors_take_the_ipod_set_and_one_other(tmp_path):
+    """A card theme's rules hold card_widgets.inc's boxes, the ipod set's and one other's (card_rules.c box_of): the
+    themes that take them boot those two sets at most."""
+    set0_themes(tmp_path)
+    def put(folder, index, geom):
+        (tmp_path/folder).mkdir()
+        (tmp_path/folder/'theme.xml').write_text(f'<theme format="1" id="{folder}" name="{folder}" index="{index}" extends="modern">'
+                                                 f'<geometry name="{geom}"/><geometry set="{geom}"/></theme>')
+    put('t', 2, 'wide')
+    assert [t['geom_set'] for t in theme.builtins(tmp_path)] == ['ipod', 'ipod', 'wide']
+    put('u', 3, 'tall')
+    assert error(theme.builtins, tmp_path) == \
+        'u/theme.xml:1: card.theme.colors: patch/card_widgets.inc has boxes for set ipod and one other, not tall and wide'
+
+
+def test_card_colors_count_the_set_a_theme_s_option_offers(tmp_path):
+    """Minimal and Modern boot ipod, and wide when their Art option says On: the card boxes hold wide, so a card theme
+    on tall is one set too many."""
+    set0_themes(tmp_path)
+    art = '<option key="ART" label="Art" default="Off"><value label="Off" set="ipod"/><value label="On" set="wide"/></option>'
+    for f in ('minimal', 'modern'):
+        p = tmp_path/f/'theme.xml'
+        p.write_text(re.sub(r'<option setting="np_layout"[^>]*/>', lambda m: m.group(0) + art, p.read_text()))
+    p = tmp_path/'minimal'/'theme.xml'
+    p.write_text(p.read_text().replace('<option key="STATUSBAR"', '<geometry name="wide"/><option key="STATUSBAR"', 1))
+    assert [t['geom_set'] for t in theme.builtins(tmp_path)] == ['ipod', 'ipod']
+    (tmp_path/'u').mkdir()
+    (tmp_path/'u'/'theme.xml').write_text('<theme format="1" id="u" name="u" index="2" extends="modern"><geometry name="tall"/><geometry set="tall"/>'
+                                          '<option setting="accent" key="ACCENT" default="graphite"/></theme>')
+    assert error(theme.builtins, tmp_path) == \
+        'u/theme.xml:1: card.theme.colors: patch/card_widgets.inc has boxes for set ipod and one other, not tall and wide'
 
 
 def test_classic_light_battery_offers_icon_percent_and_inside():
@@ -499,14 +524,14 @@ def test_resolve_takes_a_long_name():
     assert resolved('', f'id="t" name="{"é" * 24}" index="2" extends="minimal"')['name'] == 'é' * 24
 
 
-MINIMAL_FIELDS = [('name', '"Minimal"'), ('painter[PAINT_SELECTION]', 'SEL_CARD'), ('painter[PAINT_BAR]', 'BAR_FLAT'), ('painter[PAINT_BATTERY]', 'BATT_STOCK'), ('chevron_home', 0), ('chevron_sel', 0), ('art_x', 0), ('art_text_x', 0), ('art_text_end', 0), ('art_placeholder', 0), ('row_text_end', 0), ('sep', '{{0}, {0}}'), ('font[ROLE_TALL]', 'FONT_DEFAULT'), ('font_px[ROLE_TALL]', 0), ('chevron_x', 0), ('home_chevron_x', 0), ('letter_raw', 0), ('letter_px', 0), ('caps_mark', 1),
+MINIMAL_FIELDS = [('name', '"Minimal"'), ('painter[PAINT_SELECTION]', 'SEL_CARD'), ('painter[PAINT_BAR]', 'BAR_FLAT'), ('painter[PAINT_BATTERY]', 'BATT_STOCK'), ('chevron_home', 0), ('chevron_sel', 0), ('art_x', 0), ('art_text_x', 0), ('art_text_end', 0), ('art_placeholder', 0), ('row_text_end', 0), ('sep', 'theme_array1'), ('font[ROLE_TALL]', 'FONT_DEFAULT'), ('font_px[ROLE_TALL]', 0), ('chevron_x', 0), ('home_chevron_x', 0), ('letter_raw', 0), ('letter_px', 0), ('caps_mark', 1),
                   ('caps_home', 1), ('caps_np', 1), ('icons_mono', 1), ('icons_badge_muted', 1), ('icons_addon_mono', 1), ('icons_badge_ink', 0),
                   ('font[ROLE_NP]', 'FONT_DEFAULT'), ('font_px[ROLE_NP]', 0), ('font[ROLE_INFO]', 'FONT_DEFAULT'), ('font_px[ROLE_INFO]', 0), ('np_info_value', '{0, 0}'), ('np_album_op', 0), ('np_state_op', 0), ('home_top', 8), ('home_full_row', 375),
-                  ('home_text_x', 39), ('home_label_end[0]', 8), ('home_label_end[1]', 33), ('font[ROLE_HOME]', 'FONT_DEFAULT'), ('font_px[ROLE_HOME]', 0), ('home_pane', '{{0}, {0}}'), ('pane_shadow', 0), ('pane_shadow_w', 0), ('pane_shadow_a', '{0}'), ('pane_light_a', 0), ('pane_icon_x', 0), ('pane_icon_y', 0), ('pane_note_x', 0), ('pane_note_y', 0), ('pane_count_y', 0), ('pane_count_w', 0), ('pane_count_px', 0), ('pane_svc_x', 0), ('pane_svc_y', 0), ('pane_svc_px', 0), ('set_top', 8), ('set_text', 0), ('painter[PAINT_SCRUB]', 'SCRUB_STOCK'), ('painter[PAINT_VOLUME]', 'VOL_STOCK'), ('painter[PAINT_CONFIRM]', 'CONFIRM_STOCK'), ('painter[PAINT_PAGES]', 'PAGES_STOCK'), ('art_final', 0), ('page_fill', '{0, 0}'), ('qs_ground', 0), ('date_gap', 0), ('np_rows[0]', '{0}'), ('np_rows[1]', '{0}'), ('np_rows[2]', '{0}'), ('np_rows[3]', '{0}'), ('np_bar', 4),
-                  ('np_scrub', 8), ('np_track', '{{0}, {0}}'), ('np_fill', '{0}'), ('art_square', 0), ('card_colors', 1), ('font[ROLE_TITLE]', 'FONT_DEFAULT'), ('font[ROLE_META]', 'FONT_DEFAULT'),
+                  ('home_text_x', 39), ('home_label_end[0]', 8), ('home_label_end[1]', 33), ('font[ROLE_HOME]', 'FONT_DEFAULT'), ('font_px[ROLE_HOME]', 0), ('home_pane', 'theme_array1'), ('pane_shadow', 0), ('pane_shadow_w', 0), ('pane_shadow_a', '{0}'), ('pane_light_a', 0), ('pane_icon_x', 0), ('pane_icon_y', 0), ('pane_note_x', 0), ('pane_note_y', 0), ('pane_count_y', 0), ('pane_count_w', 0), ('pane_count_px', 0), ('pane_svc_x', 0), ('pane_svc_y', 0), ('pane_svc_px', 0), ('set_top', 8), ('set_text', 0), ('painter[PAINT_SCRUB]', 'SCRUB_STOCK'), ('painter[PAINT_VOLUME]', 'VOL_STOCK'), ('painter[PAINT_CONFIRM]', 'CONFIRM_STOCK'), ('painter[PAINT_PAGES]', 'PAGES_STOCK'), ('art_final', 0), ('page_fill', '{0, 0}'), ('qs_ground', 0), ('date_gap', 0), ('np_bar', 4),
+                  ('np_scrub', 8), ('np_track', 'theme_array1'), ('np_fill', 'theme_array0'), ('art_square', 0), ('card_colors', 1), ('font[ROLE_TITLE]', 'FONT_DEFAULT'), ('font[ROLE_META]', 'FONT_DEFAULT'),
                   ('font_px[ROLE_TITLE]', 0), ('font_px[ROLE_META]', 0), ('font[ROLE_BAR]', 'FONT_DEFAULT'), ('font_px[ROLE_BAR]', 0),
-                  ('batt', '{0}'), ('batt_line', '{0, 0}'), ('batt_empty', '{0}'), ('batt_low', 0), ('batt_low_w', 0), ('batt_edge', 0), ('batt_corner_a', 0), ('batt_foot_a', 0), ('batt_shade_a', 0), ('batt_soft_a', 0), ('batt_soft_top_a', 0), ('batt_emboss_a', 0), ('batt_emboss_nub_a', 0), ('bar_bt_dy', 0), ('bar_wifi_dy', 0), ('sb_w', 0), ('sb_right', 0), ('sb_top', 0), ('sb_bottom', 0), ('sb_min', 0), ('sb_thumb', '{0, 0}'),
-                  ('accent_slot', '&st.minimal_accent'), ('accent_key', '"MINIMAL_ACCENT"'),
+                  ('batt', 'theme_array0'), ('batt_line', '{0, 0}'), ('batt_empty', 'theme_array0'), ('batt_low', 0), ('batt_low_w', 0), ('batt_edge', 0), ('batt_corner_a', 0), ('batt_foot_a', 0), ('batt_shade_a', 0), ('batt_soft_a', 0), ('batt_soft_top_a', 0), ('batt_emboss_a', 0), ('batt_emboss_nub_a', 0), ('bar_bt_dy', 0), ('bar_wifi_dy', 0), ('sb_w', 0), ('sb_right', 0), ('sb_top', 0), ('sb_bottom', 0), ('sb_min', 0), ('sb_thumb', '{0, 0}'),
+                  ('np_rows', 0), ('accent_slot', '&st.minimal_accent'), ('accent_key', '"MINIMAL_ACCENT"'),
                   ('schemes', 'minimal_schemes'), ('light', 'minimal_schemes'), ('n_schemes', 11), ('opts', 'minimal_opts'), ('n_opts', 10),
                   ('undeclared', 0), ('np_layout', 'NP_IPOD'),
                   *CF_TODAY.items(), ('page_row', 48), ('page_detail', 64), ('page_title_h', 48), ('page_x', 36), ('page_cap_y', 4), ('page_cap_h', 32), ('page_det_y', 36), ('page_det_h', 24), ('geom', 0),
@@ -522,10 +547,11 @@ def test_emit(tmp_path):
     flags = {1: 2, 7: 1}
     assert (tmp_path/'themes.inc').read_text().startswith('\n'.join([
         '/* tools/theme.py wrote this from assets/themes/<id>/theme.xml; edit those. */',
+        'static const stops_t theme_array0[] = {{0}};',  # each stops and rows array once, all pointing at it
         'static const scheme_t minimal_schemes[] = {',
         *(f'    {{ .tones = accents[{v}], .flags = {flags.get(v, 0)}, .fill = 0x{"000000" if v == 9 else "eeeeec"}, .chevron = 0x{"000000" if v == 9 else "777777"}, '
-          f'.muted = 0x{"000000" if v == 9 else "8c8c8c"}, .bar_light = 0x000000, .sel = {{0}}, .sel_top = 0x000000, .sel_edge = 0x000000, .sel_tall_edge = 0x000000, .sel_tall_line = 0x000000, .sel_tall_top = 0x000000, '
-          f'.sel_text = 0x000000, .mode = SCHEME_DERIVE, .paper = 0xf4f4f4, .ink = 0x161616, .bar = {{0}}, .bar_line = 0x000000, .bar_line2 = 0x000000 }},' for v in range(11)),
+          f'.muted = 0x{"000000" if v == 9 else "8c8c8c"}, .bar_light = 0x000000, .sel = theme_array0, .sel_top = 0x000000, .sel_edge = 0x000000, .sel_tall_edge = 0x000000, .sel_tall_line = 0x000000, .sel_tall_top = 0x000000, '
+          f'.sel_text = 0x000000, .mode = SCHEME_DERIVE, .paper = 0xf4f4f4, .ink = 0x161616, .bar = theme_array0, .bar_line = 0x000000, .bar_line2 = 0x000000 }},' for v in range(11)),
         '};',
         '_Static_assert(sizeof minimal_schemes / sizeof *minimal_schemes >= ACCENT_N, "one scheme per ACCENTS row, then the theme\'s own");',
         'static const option_t minimal_opts[] = {',
@@ -538,8 +564,9 @@ def test_emit(tmp_path):
         '    { .setting = SETTING_HOME, .def = -1, .preset = 0, .keep = -1, .values = 0x0 },',
         '    { .setting = SETTING_SHORTCUT, .def = -1, .preset = -1, .keep = -1, .values = 0x0 },',
         '    { .setting = SETTING_BATTERY, .def = -1, .preset = -1, .keep = -1, .values = 0x0 },',
-        '    { .setting = SETTING_NPCENTRED, .def = -1, .preset = -1, .keep = -1, .values = 0x0 },',
+        '    { .setting = SETTING_NPCENTRED, .def = -1, .preset = 0, .keep = -1, .values = 0x0 },',
         '};',
+        'static const stops_t theme_array1[] = {{0}, {0}};',
         'const theme_t themes[THEME_N] = {',
         '    {', *(f'        .{k} = {v},' for k, v in MINIMAL_FIELDS), '    },',
         '};', '']))
@@ -549,13 +576,14 @@ def test_emit_both(tmp_path):
     theme.emit(set0_builtins(), tmp_path)
     text = (tmp_path/'themes.inc').read_text()
     assert [l.split(' = ')[0] for l in text.splitlines() if l.startswith('static const')] == [
-        'static const scheme_t minimal_schemes[]', 'static const option_t minimal_opts[]',
+        'static const stops_t theme_array0[]', 'static const scheme_t minimal_schemes[]', 'static const option_t minimal_opts[]',
         'static const scheme_t modern_schemes[]', 'static const option_t modern_opts[]',
+        'static const stops_t theme_array1[]', 'static const stops_t theme_array2[]',  # Modern's pane
         'static const volatile short geom_vals[GEOM_N][V_N]']
     assert 'extern const theme_t themes[THEME_N];' in (tmp_path/'themes.h').read_text()  # navigation.c's picker
     assert ('    { .tones = accents[7], .flags = 0, .fill = 0x000000, .chevron = 0x000000, .muted = 0x000000, .bar_light = 0x000000, '
-            '.sel = {0}, .sel_top = 0x000000, .sel_edge = 0x000000, .sel_tall_edge = 0x000000, .sel_tall_line = 0x000000, .sel_tall_top = 0x000000, .sel_text = 0x000000, .mode = SCHEME_DERIVE, .paper = 0xf4f4f4, '
-            '.ink = 0x161616, .bar = {0}, .bar_line = 0x000000, .bar_line2 = 0x000000 },\n    { .tones = accents[8]') in text
+            '.sel = theme_array0, .sel_top = 0x000000, .sel_edge = 0x000000, .sel_tall_edge = 0x000000, .sel_tall_line = 0x000000, .sel_tall_top = 0x000000, .sel_text = 0x000000, .mode = SCHEME_DERIVE, .paper = 0xf4f4f4, '
+            '.ink = 0x161616, .bar = theme_array0, .bar_line = 0x000000, .bar_line2 = 0x000000 },\n    { .tones = accents[8]') in text
     assert '    { .setting = SETTING_ACCENT, .def = 0, .preset = 4, .keep = -1, .values = 0x57f },' in text
     assert '        .accent_slot = &st.accent,\n        .accent_key = "ACCENT",\n        .schemes = modern_schemes,' in text
     assert '    },\n};\nconst volatile unsigned short boot_values' in text
@@ -563,7 +591,7 @@ def test_emit_both(tmp_path):
 
 
 def test_playing_layout_builtins_ipod():
-    assert [t['np_layout'] for t in theme.builtins()] == [0, 0, 0, 0]
+    assert [t['np_layout'] for t in theme.builtins()] == [0, 0, 0, 0, 0]
 
 
 def test_playing_layout_resolves_centred():
@@ -577,7 +605,7 @@ def test_playing_layout_rejects_unknown():
 
 def test_emit_np_layout(tmp_path):
     theme.emit(theme.builtins(), tmp_path)
-    assert (tmp_path/'themes.inc').read_text().count('.np_layout = NP_IPOD,') == 4
+    assert (tmp_path/'themes.inc').read_text().count('.np_layout = NP_IPOD,') == 5
 
 
 def test_view_attr():
@@ -589,8 +617,8 @@ def test_view_attr():
 # Enum fields and value counts come out as C names, so a reordered or added value is a compile error.
 def test_emit_names_enums_and_counts(tmp_path):
     inc = boot_inc(tmp_path, theme.builtins())
-    assert [inc.count(f'.painter[PAINT_SELECTION] = {p},') for p in ('SEL_CARD', 'SEL_STOPS', 'SEL_BAR')] == [1, 2, 1]
-    assert inc.count('.np_layout = NP_IPOD,') == 4 and '.np_layout = 0,' not in inc
+    assert [inc.count(f'.painter[PAINT_SELECTION] = {p},') for p in ('SEL_CARD', 'SEL_STOPS', 'SEL_BAR')] == [1, 2, 2]
+    assert inc.count('.np_layout = NP_IPOD,') == 5 and '.np_layout = 0,' not in inc
     for name, (_, values) in theme.SETTINGS.items():
         assert f'#define SETTING_N_{name.upper()} {len(values)}\n' in inc
 
@@ -634,7 +662,7 @@ def test_coverflow_eye_turn_stays_in_range():
 def test_coverflow_thumb_is_every_themes():  # the page's numbers, all retunable: Classic's, in all three
     assert set(CLASSIC_THUMB) == set(theme.CF_THUMB)
     ts = theme.builtins()
-    assert sorted(t['id'] for t in ts) == ['classic-light', 'classic-modern', 'minimal', 'modern']
+    assert sorted(t['id'] for t in ts) == ['classic-light', 'classic-modern', 'compact', 'minimal', 'modern']
     for t in ts:
         assert {a: t[f'cf.{a}'] for a in CLASSIC_THUMB} == CLASSIC_THUMB, t['id']
 
@@ -741,10 +769,10 @@ def test_emit_cf(tmp_path):
 
 # page_list's rows, detail rows and in-page title: 48/64/48 unless a theme sets them (open class).
 def test_page_rows_defaults_and_classic_light():
-    assert [(t['page_row'], t['page_detail'], t['page_title_h']) for t in theme.builtins()] == [(48, 64, 48), (32, 52, 0), (48, 64, 48), (32, 52, 0)]
-    assert [t['page_x'] for t in theme.builtins()] == [O['CF_EDGE'], 20, O['CF_EDGE'], 20]
+    assert [(t['page_row'], t['page_detail'], t['page_title_h']) for t in theme.builtins()] == [(48, 64, 48), (32, 52, 0), (48, 64, 48), (32, 52, 0), (32, 52, 0)]
+    assert [t['page_x'] for t in theme.builtins()] == [O['CF_EDGE'], 20, O['CF_EDGE'], 20, 20]
     # a detail row's boxes; a box holds its font at Classic's sizes (a label draws nothing in a shorter one)
-    assert [(t['page_cap_y'], t['page_cap_h'], t['page_det_y'], t['page_det_h']) for t in theme.builtins()] == [(4, 32, 36, 24), (-1, 28, 28, 18), (4, 32, 36, 24), (-1, 28, 28, 18)]
+    assert [(t['page_cap_y'], t['page_cap_h'], t['page_det_y'], t['page_det_h']) for t in theme.builtins()] == [(4, 32, 36, 24), (-1, 28, 28, 18), (4, 32, 36, 24), (-1, 28, 28, 18), (-1, 28, 28, 18)]
     cl = theme.builtins()[1]
     assert cl['page_cap_h'] >= cl['font_px[ROLE_TALL]'] and cl['page_det_h'] >= cl['font_px[ROLE_META]'] and cl['page_row'] >= cl['font_px[ROLE_TITLE]']
     t = resolved('<view name="page"><element name="rows" height="30" detail_height="56" detail_y="30" detail_h="24"/><element name="title" height="0"/></view>')
@@ -770,7 +798,7 @@ def test_page_rows_reject(body, message):
 def test_emit_page_rows(tmp_path):
     theme.emit(theme.builtins(), tmp_path)
     text = (tmp_path/'themes.inc').read_text()
-    assert text.count('.page_row = 48,') == 2 and text.count('.page_detail = 52,') == 2 and text.count('.page_title_h = 0,') == 2 and text.count('.page_cap_y = -1,') == 2
+    assert text.count('.page_row = 48,') == 2 and text.count('.page_detail = 52,') == 3 and text.count('.page_title_h = 0,') == 3 and text.count('.page_cap_y = -1,') == 3
 
 
 TEST = Geometry(name='test', pitch=28)
@@ -846,9 +874,10 @@ def test_stops_reject(stops, message):
 
 def test_emit_stops(tmp_path):
     inc = boot_inc(tmp_path, theme.builtins())
-    # no closing ' }': later roles (the mode, the label) follow sel_text on the line
-    assert ('.sel = {6, {0, 17, 38, 58, 79, 100}, {0x08a6e7, 0x009ade, 0x008ade, 0x007dde, 0x006dd6, '
-            '0x0065d6}}, .sel_top = 0x94c7de, .sel_edge = 0x004184, .sel_tall_edge = 0x004aa3, .sel_tall_line = 0x688db3, .sel_tall_top = 0x27ade5, .sel_text = 0xffffff') in inc
+    # no closing ' }': later roles (the mode, the label) follow sel_text on the line; the band its own array
+    band = re.search(r'static const stops_t (\w+)\[\] = \{\{6, \{0, 17, 38, 58, 79, 100\}, \{0x08a6e7, 0x009ade, 0x008ade, 0x007dde, 0x006dd6, '
+                     r'0x0065d6\}\}\};', inc)
+    assert band and (f'.sel = {band[1]}, .sel_top = 0x94c7de, .sel_edge = 0x004184, .sel_tall_edge = 0x004aa3, .sel_tall_line = 0x688db3, .sel_tall_top = 0x27ade5, .sel_text = 0xffffff') in inc
     assert inc.count('.painter[PAINT_SELECTION] = SEL_STOPS,') == 2  # Classic's and Classic Modern's
 
 
@@ -880,7 +909,7 @@ def test_theme_level_halves():
 def test_scheme_mode_paper_ink():
     t = resolved('<colorScheme mode="light" light.paper="#ffffff" light.ink="#000000"/>')
     assert {(s['mode'], s['paper'], s['ink']) for s in t['schemes'] if s['fill']} == {(1, 0xffffff, 0)}
-    minimal, classic, modern, _ = theme.builtins()
+    minimal, classic, modern, *_ = theme.builtins()
     assert {(s['mode'], s['paper'], s['ink']) for s in minimal['schemes']} == {(0, 0xf4f4f4, 0x161616)}
     assert {(s['mode'], s['paper'], s['ink']) for s in classic['schemes'] if s['sel']} == {(0, 0xffffff, 0)}
     assert (minimal['undeclared'], set0_builtins()[1]['undeclared']) == ([], [])
@@ -946,7 +975,7 @@ def test_emit_mode_and_undeclared(tmp_path):
     assert '.paper = 0x000000, .ink = 0xffffff' in dark and '.paper = 0xffffff, .ink = 0x000000' in light
     assert '.light = classic_light_light,' in inc and '_Static_assert(sizeof classic_light_light == sizeof classic_light_schemes' in inc
     assert '.undeclared = (1 << SETTING_ROUNDED) | (1 << SETTING_NPCENTRED),' in inc
-    assert inc.count('.undeclared = 0,') == 2
+    assert inc.count('.undeclared = 0,') == 3
 
 
 def test_derive_gloss():
@@ -1041,12 +1070,12 @@ def test_own_scheme_restated_is_its_row():
 def test_emit_own_scheme(tmp_path):
     inc = boot_inc(tmp_path, theme.builtins())
     assert '    { .tones = accents[9], ' in inc.split('static const scheme_t classic_light_schemes[] = {')[1].split('\n')[10]
-    assert '.label = "Classic Blue" }' in inc and inc.count('.n_schemes = 11,') == 4
+    assert '.label = "Classic Blue" }' in inc and inc.count('.n_schemes = 11,') == 5
     assert inc.count('/ sizeof *minimal_schemes >= ACCENT_N') == 1
 
 
 def test_own_option():
-    m, n, c, _ = theme.builtins()
+    m, n, c, *_ = theme.builtins()
     row_art = own('ROWART', 'Row Art', ('Off', 'On'), ('classic-light-text', 'classic-light'), default=1, preset=1)
     assert n['opts'][-1] == row_art and [o['key'] for o in m['opts'] + c['opts'] if o.get('key')] == ['STATUSBAR', 'SHOWQ2POD', 'STATUSBAR', 'SHOWQ2POD']
     assert theme.geometry(n) == CLASSIC_LIGHT and theme.geometry(n, {'ROWART': 'Off'}) == CLASSIC_LIGHT_TEXT
@@ -1134,14 +1163,14 @@ def test_emit_own_options(tmp_path):
             '    { .key = "ROWPREVIEW", .label = "Row Preview", .names = (const char *const[]){"Off", "On"}, .sets = 0, .n = 2, .def = 1 },\n'
             '    { .key = "ROWART", .label = "Row Art", .names = (const char *const[]){"Off", "On"}, '
             '.sets = (const unsigned char[]){GEOM_CLASSIC_LIGHT_TEXT, GEOM_CLASSIC_LIGHT}, .n = 2, .def = 1 },\n};') in inc
-    assert inc.index('const theme_key_t theme_keys') > inc.index('enum { GEOM_IPOD, GEOM_CLASSIC_LIGHT, GEOM_CLASSIC_LIGHT_TEXT, GEOM_N };')
+    assert inc.index('const theme_key_t theme_keys') > inc.index('enum { GEOM_IPOD, GEOM_CLASSIC_LIGHT, GEOM_COMPACT, GEOM_CLASSIC_LIGHT_TEXT, GEOM_N };')
     assert '#define OWN_STATUSBAR 0\n#define OWN_SHOWQ2POD 1\n#define OWN_CLASSIC_LIGHT_ACCENT 2\n#define OWN_HOMELIB 3\n#define OWN_ROWPREVIEW 4\n#define OWN_ROWART 5\n' in inc
 
 
 def test_classic_light_sets_from_its_theme_file():
     """Classic's sets are its theme.xml's: classic_light states every Geometry field (SET0's defaults never reach it),
     classic-light-text extends it. No tool names them."""
-    m, n, c, _ = theme.builtins()
+    m, n, c, *_ = theme.builtins()
     assert theme.sets(n) == {'ipod': SET0, 'classic-light': CLASSIC_LIGHT, 'classic-light-text': CLASSIC_LIGHT_TEXT} and theme.geometry(n) == CLASSIC_LIGHT
     assert theme.sets(m) == theme.sets(c) == {'ipod': SET0} and (m['geoms'], c['geoms']) == ({}, {})
     decl = {e.attrs['name']: e.attrs for e in theme.load(THEMES/'classic-light'/'theme.xml').children
@@ -1236,7 +1265,7 @@ def geom_vals_text(sets):
 
 def test_emit_geom_vals(tmp_path):
     inc = boot_inc(tmp_path, theme.builtins())
-    assert all(s in inc for s in geom_vals_text([SET0, CLASSIC_LIGHT, CLASSIC_LIGHT_TEXT]))
+    assert all(s in inc for s in geom_vals_text([SET0, CLASSIC_LIGHT, COMPACT, CLASSIC_LIGHT_TEXT]))
     assert ipod.GEOM_VALS[:3] == ('bar', 'set_row', 'set_icon')
     assert [[getattr(g, n) for n in ipod.GEOM_VALS[:3]] for g in (SET0, CLASSIC_LIGHT)] == [[30, 68, 40], [26, 32, 0]]
 
@@ -1264,7 +1293,7 @@ def test_emit_refuses_a_set0_redirect(tmp_path):
 
 
 def test_classic_light_builtin():
-    m, n, c, _ = theme.builtins()
+    m, n, c, *_ = theme.builtins()
     assert (n['id'], n['name'], n['index'], n['geom_set'], n['accent_key'], n['accents']) == ('classic-light', 'Classic', 1, 'classic-light', 'CLASSIC_LIGHT_ACCENT', 0x77f)
     assert n['opts'] == [STATUSBAR, opt('SETTING_TIMETITLE', preset=1), SHOWQ2POD, opt('SETTING_LIGHT', preset=1, keep=2),
                          opt('SETTING_ACCENT', default=9, preset=9, values=0x77f), opt('SETTING_HOME', preset=0), opt('SETTING_SHORTCUT'),
@@ -1277,14 +1306,29 @@ def test_emit_shares_a_theme_s_rows_with_the_one_it_repeats(tmp_path):
     theme.emit(theme.builtins(), tmp_path)
     inc = (tmp_path/'themes.inc').read_text()
     assert re.findall(r'static const scheme_t (\w+)\[\]', inc) == ['minimal_schemes', 'classic_light_schemes', 'classic_light_light', 'modern_schemes']
-    assert re.findall(r'\.(schemes|light) = (\w+),', inc)[-2:] == [('schemes', 'classic_light_schemes'), ('light', 'classic_light_light')]
+    assert re.findall(r'\.(schemes|light) = (\w+),', inc)[-4:] == [('schemes', 'classic_light_schemes'), ('light', 'classic_light_light'),
+                                                               ('schemes', 'modern_schemes'), ('light', 'modern_schemes')]  # Compact's: Modern's
+
+
+def test_emit_writes_each_stops_and_rows_array_once(tmp_path):
+    """A scheme's and a theme's stops and a theme's rows point at arrays: one per distinct value, Classic Modern at
+    Classic's, no stops at zero stops and no rows at 0."""
+    theme.emit(theme.builtins(), tmp_path)
+    inc = (tmp_path/'themes.inc').read_text()
+    arrays = dict(re.findall(r'static const (?:stops_t|unsigned) (theme_array\d+)\S* = (.*);', inc))
+    assert len(set(arrays.values())) == len(arrays)
+    sel = re.findall(r'\.sel = (\w+),', inc)
+    assert len(sel) == 44 and len(set(sel)) == 11 and arrays[sel[0]] == '{{0}}'  # none, and Classic's 10 bands, both halves
+    rows, track = (re.findall(rf'\.{f} = (\w+),', inc) for f in ('np_rows', 'np_track'))
+    assert rows[0] == rows[2] == rows[4] == '0' and rows[1] == rows[3] in arrays  # rows only where painted
+    assert track[1] == track[3] != track[0] and arrays[track[0]] == '{{0}, {0}}' and arrays[track[1]].startswith('{{13, ')
 
 
 def test_classic_modern_builtin():
     """Classic Modern is Classic but for its own pages' and prompts' painters, both looks', the flat volume panel, the
     flat look's Quick Settings ground and Set Date gap, and Home's pane: its pale grey and 17 px caption, with the lock
     screen's page keeping Classic's pane colours. Classic's sets, options and accent key, so a switch is live."""
-    _, n, _, cm = theme.builtins()
+    _, n, _, cm, _ = theme.builtins()
     assert (cm['id'], cm['name'], cm['index']) == ('classic-modern', 'Classic Modern', 3)
     both = list(theme.CHOICES['pages.own.painter']).index('classic-light+flat')
     assert both == list(theme.CHOICES['dialog.confirm.painter']).index('classic-light+flat') == 3  # theme.h: each look a bit
@@ -1294,17 +1338,50 @@ def test_classic_modern_builtin():
     slate, dark = n['light']['home_pane'][0][1], n['home_pane'][0][1]
     assert (cm['light']['page_fill'], cm['page_fill'], cm['home_pane']) == (slate, dark, n['home_pane'])  # the lock screen's page: Classic's
     mine = ('id', 'name', 'index', 'line', 'painter[PAINT_PAGES]', 'painter[PAINT_CONFIRM]', 'painter[PAINT_VOLUME]', 'qs_ground', 'date_gap',
-            'pane_count_px', 'page_fill', 'light')
+            'pane_count_px', 'page_fill', 'light', 'opts')
     assert {k: v for k, v in cm.items() if k not in mine} == {k: v for k, v in n.items() if k not in mine}
+    bar = lambda t: next(o for o in t['opts'] if o.get('key') == 'STATUSBAR')
+    assert (bar(n)['preset'], bar(cm)['preset']) == (0, 1)  # Classic Modern's Status Bar: Minimal; the rest of the list is Classic's
+    assert [dict(o, preset=0) if o is bar(cm) else o for o in cm['opts']] == [dict(o, preset=0) if o is bar(n) else o for o in n['opts']]
     assert {k: v for k, v in cm['light'].items() if k not in mine + ('home_pane',)} == {k: v for k, v in n['light'].items() if k != 'home_pane'}
-    assert theme.geometry(cm) == theme.geometry(n) and theme.theme_keys([cm]) == theme.theme_keys([n])
+    assert theme.geometry(cm) == theme.geometry(n) and theme.theme_keys([cm]).keys() == theme.theme_keys([n]).keys()
+
+
+def test_compact_builtin():
+    """Compact is Modern on Classic's 32 px rows: its own set, classic-light's numbers but Now Playing's and Home's
+    (Modern's), the bar's title, art rows and page rows Classic's; Modern's painters, schemes and keys, and Modern's
+    options but Now Playing's iPod layout, the one a card theme's playing_page rules are for."""
+    _, n, modern, _, c = theme.builtins()
+    assert (c['id'], c['name'], c['index'], c['geom_set'], c['card_colors']) == ('compact', 'Compact', 4, 'compact', 1)
+    own = theme.sets(c)['compact']
+    assert (own.batt_w, own.batt_h) == (SET0.batt_w, SET0.batt_h)  # the body of the battery it draws, the stock one
+    assert dataclasses.replace(own, name='classic-light', np_ipod=1, home_lib=1, batt_w=26, batt_h=13) == CLASSIC_LIGHT
+    classic = ('font[ROLE_BAR]', 'font_px[ROLE_BAR]', 'row_text_end', 'art_x', 'art_text_x', 'art_text_end', 'art_placeholder',
+               'page_row', 'page_detail', 'page_title_h', 'page_x', 'page_cap_y', 'page_cap_h', 'page_det_y', 'page_det_h')
+    assert {k: c[k] for k in classic} == {k: n[k] for k in classic}
+    # its `>` where stock's Local Music has it (lists and Full's Home), Full's labels ending 5 px before it
+    assert (c['chevron_x'], c['home_label_end[1]'], c['home_chevron_x']) == (302, 52, 0)
+    mine = ('id', 'name', 'index', 'line', 'geom_set', 'geoms', 'opts', 'chevron_x', 'home_label_end[1]', *classic)
+    assert {k: v for k, v in c.items() if k not in mine} == {k: v for k, v in modern.items() if k not in mine}
+    assert c['opts'] == [dict(o, preset=0) if o['setting'] == 'SETTING_NPCENTRED' else o for o in modern['opts']]
+    assert theme.theme_keys([c]) == theme.theme_keys([modern])
+
+
+def test_bar_font_size_without_bar_px(tmp_path):
+    """A bar title's font_size is the payload's sign the set's bar holds the title (status_bar.c bar_sync): a set with
+    no bar_px takes none."""
+    set0_themes(tmp_path)
+    p = tmp_path/'modern'/'theme.xml'
+    p.write_text(p.read_text().replace('</theme>', '<view name="bar"><element name="title" font_size="21"/></view></theme>'))
+    with pytest.raises(theme.ThemeError, match=r"bar.title.font_size 21 is not set ipod's bar_px 0$"):
+        theme.builtins(tmp_path)
 
 
 def test_emit_classic_light_sets(tmp_path):
     inc = boot_inc(tmp_path, theme.builtins())
-    assert 'enum { GEOM_IPOD, GEOM_CLASSIC_LIGHT, GEOM_CLASSIC_LIGHT_TEXT, GEOM_N };' in inc and '#define CLIENT_H_MAX 294' in inc
-    assert 'const char *const geom_names[GEOM_N] = {"ipod", "classic-light", "classic-light-text"};' in inc
-    assert re.findall(r'\.geom = (\d+)', inc) == ['0', '1', '0', '1'] and '.accent_slot = &st.own[2],' in inc
+    assert 'enum { GEOM_IPOD, GEOM_CLASSIC_LIGHT, GEOM_COMPACT, GEOM_CLASSIC_LIGHT_TEXT, GEOM_N };' in inc and '#define CLIENT_H_MAX 294' in inc
+    assert 'const char *const geom_names[GEOM_N] = {"ipod", "classic-light", "compact", "classic-light-text"};' in inc
+    assert re.findall(r'\.geom = (\d+)', inc) == ['0', '1', '0', '1', '2'] and '.accent_slot = &st.own[2],' in inc
 
 
 def test_rows_key():
@@ -1357,9 +1434,9 @@ def test_motion_classic_light(tmp_path):
     light = theme.builtins()[1]
     assert {k.field: light[k.field] for k in theme.SCHEMA.values() if k.cls == 'motion'} == MOTION_CLASSIC_LIGHT
     inc = boot_inc(tmp_path, theme.builtins())
-    assert inc.count('.motion[MOTION_PAGE].hint = 0,') == 4  # every theme's pages: the asset's own
+    assert inc.count('.motion[MOTION_PAGE].hint = 0,') == 5  # every theme's pages: the asset's own
     # Cover Flow's split, every theme's; no other window animates beyond stock's own slide: no push, no dialog fade
-    assert inc.count(SPLIT_HINT) == 4 and inc.count('.hint = "') == 4
+    assert inc.count(SPLIT_HINT) == 5 and inc.count('.hint = "') == 5
 
 
 def test_motion_composes_hints(tmp_path):

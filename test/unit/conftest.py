@@ -31,8 +31,8 @@ if 'MUTANT_UNDER_TEST' in os.environ:
     threading.stack_size(1 << 20)
 sys.path.insert(0, str(ROOT))
 # build first: the others import it, or each other in this order, while they load.
-for name in ('build', 'ipod', 'm1plus_ipod', 'theme', 'art', 'peq', 'm1plus', 'q2remote', 'release', 'release_m1', 'rebase', 'lastfm_key',
-             'langpack', 'wsl_relay'):
+for name in ('build', 'ipod', 'm1plus_ipod', 'theme', 'art', 'peq', 'm1plus', 'q2remote', 'release', 'release_m1', 'rebase', 'langpack',
+             'thirdparty', 'wsl_relay'):
     sys.modules[name] = importlib.import_module('tools.' + name)
 
 # The compilers a test may run. A mutant changes these tools' commands before they run, and
@@ -58,8 +58,8 @@ def refuse(what):
 @pytest.fixture(autouse=True, scope='session')
 def uncached():
     """mutmut runs each mutant's tests in a fork of a process that has run them all, so a cached function's
-    answers from the unmutated code would hide every mutant under it (art's qs_mark, shadow, station,
-    test_art's classic). Once a session: within it the cache is the mutant's own, and art's tests stay fast."""
+    answers from the unmutated code would hide every mutant under it (art's qs_mark, shadow, test_art's
+    classic). Once a session: within it the cache is the mutant's own, and art's tests stay fast."""
     for m in [m for name, m in sys.modules.items() if name.startswith(('tools.', 'test_'))]:
         for f in list(vars(m).values()):
             if hasattr(f, 'cache_clear'):

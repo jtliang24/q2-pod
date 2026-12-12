@@ -4,7 +4,7 @@ To prepare a release, bump `VERSION` in `tools/build.py` (and set `BETA` there t
 installed for these commands:
 
 ```sh
-python3 tools/release.py package 'Q2 Firmware V1.36.zip' --out /tmp/q2-release
+python3 tools/release.py package 'Q2 Firmware V1.39.zip' --out /tmp/q2-release
 python3 test/release.py
 # Create or update the release with both validated update tars and verify remote bytes.
 python3 tools/release.py upload /tmp/q2-release
@@ -12,11 +12,11 @@ python3 tools/release.py upload /tmp/q2-release
 python3 tools/release.py upload /tmp/q2-release --publish
 ```
 
-Packaging also rebuilds the user guide from `docs/manual/guide.html` as PDF, EPUB and Markdown (needs Chromium, `pdftotext` and `pandoc`). `upload --publish` puts them in the guide's own release, tagged `guide`, made once as a pre-release so it is never Latest, since the README links `releases/tag/guide` and `releases/download/guide/Q2-Pod-User-Guide.pdf`. A version's release carries update.tar alone.
+Packaging builds the third-party components on a machine that has not built them (the network, and about a quarter of an hour: [third-party.md](third-party.md#the-build-step)), and its suites include `test/thirdparty.py`, which needs bwrap, qemu-mipsel and the network. Packaging also rebuilds the user guide from `docs/manual/guide.html` as PDF, EPUB and Markdown (needs Chromium, `pdftotext` and `pandoc`). `upload --publish` puts them in the guide's own release, tagged `guide`, made once as a pre-release so it is never Latest, since the README links `releases/tag/guide` and `releases/download/guide/Q2-Pod-User-Guide.pdf`. A version's release carries update.tar alone.
 
 Packaging requires a fresh output directory, builds the update twice, runs the shared MIPS
 suite and asset checks on the first build, and compares the two builds' update.tar bytes. The checks
-are twenty suites, each a process of its own, all started at once: they take as long as the longest,
+are twenty-one suites, each a process of its own, all started at once: they take as long as the longest,
 the MIPS suite (about 3.5 minutes), and about 3.4 GB of memory between them. It writes
 update.tar, the manifest, release notes and source revision/hash. A single direct build is never a release input. Upload sends the release notes as packaged (to fix them afterwards, use `gh release edit --notes-file`), re-checks them, the packaged bytes and the source hash
 and refuses stale, missing or changed artifacts and published releases. An upload/download

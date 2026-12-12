@@ -20,10 +20,10 @@ static struct {
 #endif
 } nl __attribute__((section(".scratch")));
 
-/* scroll_lrc's rows are 20 px, or 25 a line when wrapped (0x53b838), and its 178 px are no whole
+/* scroll_lrc's rows are 20 px, or 25 a line when wrapped (0x53f358), and its 178 px are no whole
  * number of them, so the view's end (content height - view height), where stock's follow and the
  * wheel stop, cut the top row. The content grows to the first row top at or past that end plus the
- * view: under a row of blank space below the last. A relayout (scroll_view's, 0x604638) puts the
+ * view: under a row of blank space below the last. A relayout (scroll_view's, 0x6085e8) puts the
  * height back and clamps the offset; the next follow, tick or glide step pads it again. ponytail:
  * the wheel and a drag stop anywhere, so a row can be cut at the top until the page follows. iPod's
  * lyrics page (lyrics.c) ends with its last line in the middle: on M1 Plus its last row holds the
@@ -96,7 +96,7 @@ int ringnav_lyric_follow(widget_t *lrc, int x, int y, int ms) {
     return scroll_view_scroll_to(lrc, x, y, ms);
 }
 
-/* The page's refresh rebuilds scroll_lrc's rows (0x53b67c, LYRIC_ROWS in tools/build.py) whenever
+/* The page's refresh rebuilds scroll_lrc's rows (0x53f19c, LYRIC_ROWS in tools/build.py) whenever
  * g_forcerefresh_flag is set, as Play/Pause (playpause_quick_click) and the page's return to the
  * front do, and the rebuild ends at offset 0: the lyrics flicked to the top until the next follow.
  * The offset stays; the follow moves it if the line did. iPod: rows for another song than the last

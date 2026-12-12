@@ -17,25 +17,26 @@ const char *netupdate_tag(const char *location) {
 /* Info-ZIP's takes the same options; quiet, as it warns of -x patterns nothing matched. */
 #define UNZIP "unzip 2>/dev/null"
 #else
-#define UNZIP "busybox unzip" /* stock busybox 1.31.1 */
+#define UNZIP "busybox unzip" /* lists as stock's 1.31.1 did (docs/third-party.md#busybox) */
 #endif
 #define CARD PEQ_ROOT "/mnt/mmc"
 #define SH_DIR CARD "/.q2"
 #define STAGING SH_DIR "/staging"
 #define SH_CAP (1u << 30) /* the most an install may unpack */
 /* The App Store's apps, the list's and then the card's own (custom_sources). ponytail: a fixed
- * table, 224 bytes an app in shelf_apps and again in sh.next; past 48 the card's lines go first,
+ * table, 224 bytes an app in shelf_apps and again in sh.next; past 64 the card's lines go first,
  * then the list's last, with nothing said. Raise it as the list nears it. */
-#define SH_MAX 48
+#define SH_MAX 64
 
 enum { SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY };
 /* repo: its GitHub owner/name; id: the repo's name less "q2-", for the card folder .<id>, the tag
  * and file list; keep: unzip -x patterns an update never writes (the user's); bin: the app's
  * binary, present without a tag file meaning a manual install, and moved after every other file:
  * a card app is there once its binary is. dropped: gone from the list but installed, so it can only
- * be removed. game: listed under [Games], so on the App Store's Games tab. */
+ * be removed. game: listed under [Games], so on the App Store's Games tab. lang: listed under
+ * [Languages], the language pack Setup's More Languages… installs. */
 typedef struct {
-    char name[32], id[16], repo[80], dir[17], bin[40], latest[32], dropped, game;
+    char name[32], id[16], repo[80], dir[17], bin[40], latest[32], dropped, game, lang;
     const char *keep;
 } shelf_app;
 extern shelf_app shelf_apps[SH_MAX]; /* global: test/fw reads both by name */
@@ -43,6 +44,23 @@ extern int shelf_n;
 shelf_app shelf_apps[SH_MAX];
 int shelf_n;
 #define apps shelf_apps
+/* The App Store's Themes tab: themes.list's themes (shelf_themes_read), theme t's row TH_ROW + t,
+ * past the apps' and the page's own two (ROW_CHECK, ROW_ALL). */
+#define TH_MAX 32 /* themes.list's most (its FORMAT.md) */
+#define TH_ROW (SH_MAX + 2)
+_Static_assert(TH_MAX <= SH_MAX, "sh.map and sh.row hold a tab of themes");
+#define TH_UNPACK_MAX (1u << 20) /* TH_FILES of FORMAT.md's files come to 868,352 bytes at most */
+#define TH_FILES 8 /* FORMAT.md's most files; its tools/pack.py writes no folder entry */
+typedef struct {
+    char id[16], version[8], name[28];
+} shelf_theme;
+extern shelf_theme shelf_themes[TH_MAX]; /* global, as shelf_apps */
+extern int shelf_tn;
+shelf_theme shelf_themes[TH_MAX];
+int shelf_tn;
+
+/* Row i's id: app i's, or theme row i's. */
+static const char *sh_id(int i) { return i >= TH_ROW ? shelf_themes[i - TH_ROW].id : apps[i].id; }
 
 /* Q2 Pod's own, whose folders, binaries and kept files differ from a card app's (addon.c: .<id>,
  * .<id>/q2-<id>, nothing kept); matched by the repo's name, so a fork is the same app. */
@@ -59,8 +77,7 @@ static const struct {
       ".soloify/q2-soloify" },
 #endif
 };
-/* The firmware's own card folders, never a card app's: a remove deletes .<id> whole. */
-static const char *const reserved[] = { "coverflow", "downpic", "photos", "q2", "sldp", "tidal" };
+static const char *const reserved[] = { CARD_RESERVED };
 
 /* Whether id is a special[] app's, which a remove never deletes whole. */
 static int special_id(const char *id) {
@@ -83,16 +100,16 @@ static int only(const char *s, unsigned n, int kind) {
 /* sources.list's lines, "owner/repo [Name]" ("#" a comment, "-" before it a dropped app), into
  * out: at most max, each owner, repo and id checked (they go into URLs and shell commands; the id
  * as addon.c's, 1 to 15 of a-z0-9-), a bad or repeated id's line skipped. A line "[Games]" makes
- * the apps after it games, any other "[...]" line apps again; firmware before the tabs skips both,
- * as a bad owner. The count. */
+ * the apps after it games, "[Languages]" marks them lang, any other "[...]" line apps again;
+ * firmware before the tabs skips both, as a bad owner. The count. */
 int shelf_sources(const char *text, shelf_app *out, int max) {
-    int n = 0, game = 0;
+    int n = 0, game = 0, lang = 0;
     for (const char *p = text, *e; p && *p && n < max; p = *e ? e + 1 : e) {
-        e = strstr(p, "\n");
-        e = e ? e : p + strlen(p);
+        e = strstr(p, "\n") ?: p + strlen(p);
         while (p < e && (*p == ' ' || *p == '\t')) ++p;
         if (p < e && *p == '[') {
             game = e - p >= 7 && !memcmp(p, "[Games]", 7);
+            lang = e - p >= 11 && !memcmp(p, "[Languages]", 11);
             continue;
         }
         int dropped = p < e && *p == '-';
@@ -110,7 +127,7 @@ int shelf_sources(const char *text, shelf_app *out, int max) {
             continue;
         int bad = 0;
         for (const char *c = name; c < end; ++c) bad |= (unsigned char)*c < ' ' || *c == 127;
-        shelf_app a = { .dropped = (char)dropped, .game = (char)game };
+        shelf_app a = { .dropped = (char)dropped, .game = (char)game, .lang = (char)lang };
         memcpy(a.repo, p, owner + 1 + rn);
         snprintf(a.name, sizeof a.name, "%.*s", (int)(nn ? nn : rn), nn ? name : repo);
         const char *id = rn > 3 && !memcmp(repo, "q2-", 3) ? repo + 3 : repo;
@@ -216,8 +233,7 @@ int shelf_unpacked(const char *listing, unsigned cap, unsigned *total) {
     int n = 0;
     for (const char *p = listing, *e; p && *p; p = *e ? e + 1 : e) {
         const char *s = p, *d;
-        e = strstr(p, "\n");
-        e = e ? e : p + strlen(p);
+        e = strstr(p, "\n") ?: p + strlen(p);
         while (*s == ' ') ++s;
         for (d = s; *d >= '0' && *d <= '9'; ++d) {}
         if (d == s || d[0] != ' ' || d[1] != ' ' || d[2] < '0' || d[2] > '9' || e - d <= 21)
@@ -250,30 +266,34 @@ static char *lines(const char *path, unsigned *n) {
     return p;
 }
 
-/* unzip with opts (and the shell's redirect, after) on app i's download: only its folder, never
- * macOS's ._ files or the kept paths. */
+/* unzip with opts (and the shell's redirect, after) on row i's download: only its folder (an app's,
+ * or a theme's Q2Pod/themes/<id>), never macOS's ._ files or the kept paths. */
 static int unzip(int i, const char *opts, const char *after) {
-    char cmd[400];
+    char cmd[400], dir[32];
+    int th = i >= TH_ROW;
+    snprintf(dir, sizeof dir, "Q2Pod/themes/%s", sh_id(i));
     snprintf(cmd, sizeof cmd, UNZIP " %s " STAGING "/%s.part '%s/*' -x '*/._*' %s%s", opts,
-             apps[i].id, apps[i].dir, apps[i].keep, after);
+             sh_id(i), th ? dir : apps[i].dir, th ? "" : apps[i].keep, after);
     return system(cmd);
 }
 
 static void staged(char *out, unsigned n, int i, const char *ext) {
-    snprintf(out, n, STAGING "/%s%s", apps[i].id, ext);
+    snprintf(out, n, STAGING "/%s%s", sh_id(i), ext);
 }
 
-/* The download's listing checked: SH_OK and the bytes it unpacks to in *total, or SH_BAD. */
+/* The download's listing checked: SH_OK and the bytes it unpacks to in *total (SH_CAP at most, a
+ * theme's TH_UNPACK_MAX in TH_FILES entries at most), or SH_BAD. */
 int shelf_list(int i, unsigned *total) {
     char path[96], after[100];
     unsigned n = 0;
     staged(path, sizeof path, i, ".list");
     snprintf(after, sizeof after, " > %s", path);
     char *listing = unzip(i, "-l -qq", after) ? 0 : read_all(path, 1u << 20, &n);
-    int entries = listing ? shelf_unpacked(listing, SH_CAP, total) : -1;
+    int entries =
+        listing ? shelf_unpacked(listing, i >= TH_ROW ? TH_UNPACK_MAX : SH_CAP, total) : -1;
     free(listing);
     unlink(path);
-    return entries > 0 ? SH_OK : SH_BAD;
+    return entries > 0 && (i < TH_ROW || entries <= TH_FILES) ? SH_OK : SH_BAD;
 }
 
 /* Unpacked into staging/<id>/. ponytail: the card is FAT32 or exFAT, neither holding symlinks or
@@ -310,6 +330,7 @@ int shelf_place(int i) {
     char cmd[256], list[96], files[96];
     unsigned n = 0;
     int err = 0;
+    if ((unsigned)i >= SH_MAX) return SH_BAD; /* an app's row only: install's */
     staged(list, sizeof list, i, ".files");
     app_file(files, sizeof files, i, ".files");
     snprintf(cmd, sizeof cmd, "cd " STAGING "/%s && find %s -type f > %s", apps[i].id, apps[i].dir,
@@ -709,8 +730,8 @@ static int label_gone(void *ctx, event_t *event) {
     return 0;
 }
 
-/* systemset_fwupdate_page_init: stock's two rows (0x4c8660), each button named by its index, which
- * stock's click (0x4c84cc) reads with atoi: 0 TF card update, 1 Shanling's server. Renamed "2", the
+/* systemset_fwupdate_page_init: stock's two rows (0x4c8760), each button named by its index, which
+ * stock's click (0x4c85cc) reads with atoi: 0 TF card update, 1 Shanling's server. Renamed "2", the
  * second does nothing in stock's click and ours runs. */
 int ringnav_fwupdate(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
@@ -783,22 +804,28 @@ void netupdate_poll(void) {
         pthread_detach(tid);
 }
 
-/* The App Store (Library's row): its Apps and Games tabs (app_store.c draws them), then Check for
- * Updates, Update All while an app offers Update, and a row per app of the open tab, in
- * sources.list's order: its name over its GitHub owner, or what is happening to it, and its state
- * at the row's end. One job at a time on one thread: a check (the list, then the latest tags) on
- * opening or from Check for Updates, an install, a remove or Spotify's erase (Streaming →
- * Configuration's, shelf_erase). An install or update pressed while a job runs, and Update All's,
- * wait their turn (sh.wait). Leaving the page leaves them running; their progress shows when the
- * page opens again. */
+/* The App Store (Library's row): its Apps, Games and Themes tabs (app_store.c draws them), then
+ * Check for Updates, Update All while an app offers Update, and a row per app or theme of the open
+ * tab, in its list's order: its name over its GitHub owner (a theme's, nothing), or what is
+ * happening to it, and its state at the row's end. One job at a time on one thread: a check (the
+ * list, then the latest tags) on opening or from Check for Updates, an install, a remove, Spotify's
+ * erase (Streaming → Configuration's, shelf_erase) or Setup's language pack (shelf_languages). An
+ * install or update pressed while a job runs, and Update All's, wait their turn (sh.wait). Leaving
+ * the page leaves them running; their progress shows when the page opens again. */
 #define SH_JSON "/tmp/q2-shelf.json"
 #define SH_LIST SH_DIR "/sources.list" /* the last list fetched, for the page offline */
 #define SH_LIST_URL "https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list"
 #define SH_CUSTOM SH_DIR "/custom-sources.list" /* the user's own, never fetched or copied */
+#define TH_REPO "DiamondBond/q2-pod-themes"     /* the themes' list and their releases */
+#define TH_URL "https://raw.githubusercontent.com/" TH_REPO "/main/themes.list"
+#define TH_GET "https://github.com/" TH_REPO "/releases/download/"
+#define TH_LIST SH_DIR "/themes.list" /* the last list fetched with a theme in it */
+#define TH_CAP (1u << 16)             /* the most of it kept or read */
+#define TH_DIR CARD "/Q2Pod/themes"
 #define SH_STALE_MS (10 * 60 * 1000ull)
 #define SH_RECHECK_MS (60 * 1000ull) /* Check for Updates' least gap: a request per app */
 #define SH_LOST 2 /* apps in a row with no answer from GitHub: a check ends there */
-enum { JOB_CHECK = 1, JOB_INSTALL, JOB_REMOVE, JOB_ERASE };
+enum { JOB_CHECK = 1, JOB_INSTALL, JOB_REMOVE, JOB_ERASE, JOB_LANG };
 enum { ST_INSTALL, ST_UPDATE, ST_INSTALLED };
 /* map's rows that are no app: Check for Updates, the first, and Update All under it */
 enum { ROW_CHECK = SH_MAX, ROW_ALL };
@@ -806,13 +833,13 @@ enum { ROW_CHECK = SH_MAX, ROW_ALL };
 static struct {
     unsigned long thread;
     volatile int running, cancel, percent, stage, result; /* cancel, percent: progress()'s pair */
-    int job, app, armed, rows, n, map[SH_MAX + 2];        /* map: a row's app or ROW_CHECK/ALL */
+    int job, app, armed, rows, n, map[SH_MAX + 2];        /* map: app, theme or ROW_CHECK/ALL */
     int manual;                                           /* the check is Check for Updates' */
     unsigned need;                                        /* SH_SPACE's MB */
     unsigned long long checked;                           /* boot_ms of the last whole check */
     shelf_app next[SH_MAX]; /* the check's list (n apps), the page's once the check ends */
     widget_t *page, *row[SH_MAX + 2];
-    int tab;                      /* the open tab: 0 Apps, 1 Games; kept while the Q2 is on */
+    int tab;                      /* open: 0 Apps, 1 Games, 2 Themes; kept while the Q2 is on */
     widget_t *strip;              /* the tabs (app_store.c store_tabs) */
     int clicks;                   /* sh_click's running, which a job's end waits for (sh_wait) */
     int queue[NEEDS_MAX], queued; /* the apps a finished install needs, not yet installed */
@@ -820,9 +847,13 @@ static struct {
     char needer[32];              /* the app that needs them */
     int wait[SH_MAX], waiting;    /* installs pressed while a job ran, and Update All's, in turn */
     int updates;                  /* the apps whose rows offer Update, both tabs' (sh_rows) */
+    const char *note; /* the theme job's toast for the pick (theme_sync, theme_removing), else 0 */
 } sh __attribute__((section(".scratch")));
 
-static int is(int i, const char *id) { return i >= 0 && i < shelf_n && !strcmp(apps[i].id, id); }
+/* Whether row i is app id's: a theme's row (sh.app, TH_ROW on) is none. */
+static int is(int i, const char *id) {
+    return (unsigned)i < TH_ROW && i < shelf_n && !strcmp(apps[i].id, id);
+}
 
 #if M1PLUS
 /* The upstream list (SH_LIST_URL) doesn't carry Soloify, an M1 Plus app: it is added here, as a
@@ -854,9 +885,17 @@ static int sh_find(const char *id) {
     return -1;
 }
 
-/* The folder (".<id>") an install or remove is replacing, else 0: addon.c starts no app there. */
+/* The folder (".<id>") an install or remove is replacing, else 0: addon.c starts no app there. The
+ * language pack's job has no app (-1) until its list is in (languages); a theme's has none. */
 const char *shelf_busy(void) {
-    return sh.running && sh.job != JOB_CHECK && sh.job != JOB_ERASE ? apps[sh.app].dir : 0;
+    return sh.running && sh.job != JOB_CHECK && sh.job != JOB_ERASE && (unsigned)sh.app < SH_MAX
+               ? apps[sh.app].dir
+               : 0;
+}
+
+/* Row i's name: app i's, or theme row i's. */
+static const char *sh_name(int i) {
+    return i >= TH_ROW ? shelf_themes[i - TH_ROW].name : apps[i].name;
 }
 
 /* The folder a remove is deleting or an install moving into place (stage 3 on), else 0: addon.c
@@ -920,6 +959,83 @@ static int custom_sources(const char *list, shelf_app *out, int *own) {
     return n;
 }
 
+/* themes.list's lines (its FORMAT.md), "id  version  level  Name", the fields two or more spaces
+ * apart, into out: at most max, a line any field fails skipped whole ("#" starts a comment); the
+ * count. The id is valid_id's (it names a card folder and goes into a URL and unzip's command), the
+ * version 1 to 7 of a-z, A-Z, 0-9 and ._- (in the release's tag), the level a digit from 1 to
+ * THEME_LEVEL (so no row is a theme this firmware would draw in part), the name 1 to 27 bytes with
+ * no control byte. ponytail: an id listed twice is two rows of one folder; the themes' checker
+ * refuses such a list. */
+int shelf_themes_read(const char *text, shelf_theme *out, int max) {
+    int n = 0;
+    for (const char *p = text, *e; p && *p && n < max; p = *e ? e + 1 : e) {
+        e = strstr(p, "\n") ?: p + strlen(p);
+        const char *end = e, *q = p, *w[3];
+        unsigned len[3], bad = 0;
+        while (end > p && (unsigned char)end[-1] <= ' ') --end; /* "\r" too */
+        for (int k = 0; k < 3; ++k) {
+            const char *gap;
+            for (w[k] = q; q < end && *q != ' '; ++q) {}
+            len[k] = q - w[k];
+            for (gap = q; q < end && *q == ' '; ++q) {}
+            bad |= q - gap < 2;
+        }
+        shelf_theme t = { 0 };
+        unsigned nn = end - q;
+        bad |= len[0] >= sizeof t.id || len[1] >= sizeof t.version || !only(w[1], len[1], 2) ||
+               len[2] != 1 || *w[2] < '1' || *w[2] > '0' + THEME_LEVEL || nn >= sizeof t.name;
+        for (const char *c = q; c < end; ++c) bad |= (unsigned char)*c < ' ' || *c == 127;
+        if (bad) continue;
+        memcpy(t.id, w[0], len[0]), memcpy(t.version, w[1], len[1]), memcpy(t.name, q, nn);
+        if (valid_id(t.id)) out[n++] = t;
+    }
+    return n;
+}
+
+/* The card's copy of themes.list into the Themes tab's rows, on the UI thread with no theme's job
+ * running (the page opened with none, a check's end). */
+static void th_load(void) {
+    unsigned n = 0;
+    char *text = read_all(TH_LIST, TH_CAP, &n);
+    shelf_tn = shelf_themes_read(text, shelf_themes, TH_MAX);
+    free(text);
+}
+
+/* Theme row i's state in dir (the card's TH_DIR, or a staged one): INSTALL without <id>/theme.txt
+ * there, else INSTALLED when its version line (in the file's first 510 bytes, as FORMAT.md keeps
+ * it) is the list's and UPDATE when it isn't or has none. */
+static int th_state_in(const char *dir, int i) {
+    char path[96], text[512], version[8];
+    snprintf(path, sizeof path, "%s/%s/theme.txt", dir, sh_id(i));
+    if (!state_read(path, text, sizeof text)) return ST_INSTALL;
+    card_theme_words(text, "version ", version, sizeof version);
+    return strcmp(version, shelf_themes[i - TH_ROW].version) ? ST_UPDATE : ST_INSTALLED;
+}
+
+/* Theme row i's folder off the card (from 0); or, given from (the staged themes folder, holding
+ * <id>), the card's moved aside into staging (install's end deletes it), from's renamed into its
+ * place, the old one moved back if that fails, and the pick's copies taken again (theme_sync: none
+ * from a folder that isn't there; its toast in sh.note). SH_OK; SH_BAD, the card's folder
+ * untouched, when from's would not read INSTALLED (no theme.txt, or not the list's version);
+ * SH_CARD when the rename fails. */
+static int th_move(int i, const char *from) {
+    char cmd[64], old[64], staged_dir[96];
+    if (!from) {
+        snprintf(cmd, sizeof cmd, "rm -rf '" TH_DIR "/%s'", sh_id(i));
+        return system(cmd), SH_OK;
+    }
+    if (th_state_in(from, i) != ST_INSTALLED) return SH_BAD;
+    mkdir(CARD "/Q2Pod", 0755), mkdir(TH_DIR, 0755);
+    snprintf(staged_dir, sizeof staged_dir, "%s/%s", from, sh_id(i));
+    snprintf(old, sizeof old, STAGING "/%s.old", sh_id(i));
+    snprintf(cmd, sizeof cmd, TH_DIR "/%s", sh_id(i));
+    rename(cmd, old); /* none on a first install */
+    int r = rename(staged_dir, cmd) ? (rename(old, cmd), SH_CARD) : SH_OK;
+    system("sync");
+    sh.note = theme_sync(sh_id(i));
+    return r;
+}
+
 /* A check: the list fetched into sh.next with SH_CUSTOM's (custom_sources), kept as SH_LIST without
  * SH_CUSTOM's and with any app it dropped that is still installed (so it can be removed), else the
  * page's own; then each listed one's latest release. A dropped app's is never asked, nor
@@ -962,6 +1078,14 @@ static int check(void) {
         n = soloify_listed(sh.next, n,
                            SH_MAX); /* after the kept list: upstream's own stays as fetched */
 #endif
+    /* then the themes' list, kept as fetched when a line of it is a theme's (a bad list never
+     * replaces one), for the UI thread to read at the check's end (th_load) */
+    char *themes = fresh ? get(TH_URL, &code) : 0;
+    shelf_theme one;
+    m = themes ? strlen(themes) : 0;
+    if (m < TH_CAP && shelf_themes_read(themes, &one, 1))
+        blob_io(TH_LIST, TH_LIST ".tmp", themes, m, 1);
+    free(themes);
     sh.n = n;
     if (!n) sh.result = SH_NET, ok = 0; /* no list at all: said, and the next press fetches it */
     /* one handle for the apps' requests, all to github.com */
@@ -1010,7 +1134,12 @@ static int install(int i) {
     char tag[32], url[256], part[96], path[96], want[65] = "", got[65];
     unsigned size = 0, total = 0, n = 0;
     long code = 0;
-    int r = apps[i].dropped ? SH_MISSING : release(&apps[i], tag, url, &size, want);
+    int th = i >= TH_ROW, r = SH_OK;
+    if (th) /* the zip its list line names (FORMAT.md): no API request, so no size or digest */
+        snprintf(url, sizeof url, TH_GET "%s-%s/%s.zip", sh_id(i), shelf_themes[i - TH_ROW].version,
+                 sh_id(i));
+    else
+        r = apps[i].dropped ? SH_MISSING : release(&apps[i], tag, url, &size, want);
     if (sh.cancel) return SH_CANCELLED;
     if (r) return r;
     system("rm -rf " STAGING); /* an interrupted install's, too */
@@ -1032,7 +1161,11 @@ static int install(int i) {
     if (!r) r = room(total, &sh.need);
     if (!r) r = shelf_unpack(i);
     if (!r && sh.cancel) r = SH_CANCELLED;
-    if (!r) {
+    if (!r && th) { /* its folder whole, as unzip staged it */
+        sh.stage = 3;
+        snprintf(path, sizeof path, STAGING "/%s/Q2Pod/themes", sh_id(i));
+        r = th_move(i, path);
+    } else if (!r) {
         sh.stage = 3;
         if (IS_SPOT(i)) spot_kill("", ""); /* librespot runs from .spotify, if started since */
         addon_quit(apps[i].dir);           /* a card app, the same: its files closed first */
@@ -1045,6 +1178,20 @@ static int install(int i) {
     }
     system("rm -rf " STAGING);
     return r;
+}
+
+/* Setup's language pack (JOB_LANG): the list fetched and loaded into apps[], where install reads
+ * its app, and the list's own entry under [Languages] installed. A user's own lines, past own
+ * (custom_sources), never count. */
+static int languages(void) {
+    long code = 0;
+    char *list = get(SH_LIST_URL, &code);
+    int own, n = custom_sources(list, sh.next, &own), k = 0;
+    free(list);
+    while (k < own && !sh.next[k].lang) ++k;
+    if (k == own) return n ? SH_MISSING : SH_NET;
+    memcpy(apps, sh.next, sizeof apps), shelf_n = n, sh.app = k;
+    return install(k);
 }
 
 /* now_ms on the boot clock, which counts Standby: a check's age is real time. */
@@ -1061,8 +1208,10 @@ static void *sh_worker(void *unused) {
     if (sh.job == JOB_CHECK) {
         if (check() && !sh.cancel) sh.checked = boot_ms();
     } else if (sh.job == JOB_INSTALL) {
-        int r = listed(i);
+        int r = i < TH_ROW ? listed(i) : SH_OK; /* a theme's zip is its line's (install) */
         sh.result = r ? r : install(i);
+    } else if (sh.job == JOB_LANG) {
+        sh.result = languages();
     } else {
         /* Erase Spotify Data: the add-on's logs go too, as spot.log names the account and each
          * track played */
@@ -1071,13 +1220,19 @@ static void *sh_worker(void *unused) {
                    "/spot.log " SPOT_DIR "/aplay.log " SPOT_DIR "/load.log"),
                 rmdir(SPOT_DIR);
         else {
-            addon_quit(apps[i].dir); /* USB storage may take the card meanwhile */
+            if (i < TH_ROW) addon_quit(apps[i].dir); /* USB storage may take the card meanwhile */
             /* ponytail: read once; USB storage taking the card during the unlinks still says
              * removed */
             if (card_mounted()) {
-                if (is(i, "rockbox") && t >= 0) shelf_remove(t); /* no themes without Rockbox */
-                language_removing(apps[i].dir); /* a language pack: English from the next start */
-                shelf_remove(i);
+                if (i >= TH_ROW) { /* the pick's copies first, if it is the pick */
+                    sh.note = theme_removing(sh_id(i));
+                    th_move(i, 0);
+                } else {
+                    if (is(i, "rockbox") && t >= 0) shelf_remove(t); /* no themes without Rockbox */
+                    /* a language pack: English from the next start */
+                    language_removing(apps[i].dir);
+                    shelf_remove(i);
+                }
             } else
                 sh.result = SH_CARD; /* the bare mount point: nothing removed */
         }
@@ -1096,9 +1251,10 @@ static int sh_tagged(int i) {
     return *apps[i].latest && strcmp(tag + 1, apps[i].latest) ? ST_UPDATE : ST_INSTALLED;
 }
 
-/* sh_tagged's state, else ST_UPDATE for a manual install. */
+/* sh_tagged's state, else ST_UPDATE for a manual install; a theme's, th_state_in's on TH_DIR. */
 static int sh_state(int i) {
     char path[96];
+    if (i >= TH_ROW) return th_state_in(TH_DIR, i);
     int s = sh_tagged(i);
     if (s >= 0) return s;
     if (*apps[i].bin) {
@@ -1108,29 +1264,37 @@ static int sh_state(int i) {
     return ST_INSTALL;
 }
 
-/* Whether app i has a row: Rockbox Themes only with Rockbox on the card, a dropped app only while
- * installed. */
+/* Whether row i has a row: a theme always, Rockbox Themes only with Rockbox on the card, a dropped
+ * app only while installed. */
 static int sh_shown(int i) {
-    if (M1PLUS && m1_hidden(apps[i].id))
+    if (M1PLUS && i < TH_ROW && m1_hidden(apps[i].id))
         return 0; /* M1 Plus: no Rockbox for it, and S90play would boot the Q2's; m1_hidden */
-    return (!is(i, "themes") || rockbox_available()) && (!apps[i].dropped || sh_tagged(i) >= 0);
+    return i >= TH_ROW ||
+           ((!is(i, "themes") || rockbox_available()) && (!apps[i].dropped || sh_tagged(i) >= 0));
 }
 
-/* Whether app i's row offers Update. The tabs' counts and a check's toast count these, a manual
+/* Whether row i offers Update. The tabs' counts and a check's toast count these, a manual
  * install's too (no tag, so its version is unknown), so the numbers are the rows'. */
 static int sh_updatable(int i) { return sh_shown(i) && sh_state(i) == ST_UPDATE; }
 
-/* App i's place in sh.wait, else -1. */
+/* Row i's place in sh.wait, else -1. */
 static int sh_waits(int i) {
     for (int k = 0; k < sh.waiting; ++k)
         if (sh.wait[k] == i) return k;
     return -1;
 }
 
-static void sh_text(int r) {
+/* The running job's stage, a download's percent into s (96 bytes). */
+static const char *sh_stage(char *s) {
     static const char *const stages[] = { N_("Checking…"), N_("Downloading"), N_("Unpacking…"),
                                           N_("Installing…"), N_("Removing…") };
-    int i = sh.map[r], armed = sh.armed == r + 1, app = i < ROW_CHECK,
+    if (sh.cancel) return tr("Cancelling…");
+    if (sh.stage == 1 && sh.percent) return snprintf(s, 96, tr("Downloading %d%%"), sh.percent), s;
+    return tr(stages[sh.stage]);
+}
+
+static void sh_text(int r) {
+    int i = sh.map[r], armed = sh.armed == r + 1, app = i != ROW_CHECK && i != ROW_ALL,
         busy = (sh.job == JOB_INSTALL || sh.job == JOB_REMOVE) && sh.app == i,
         waits = app && sh_waits(i) >= 0;
     char s[96];
@@ -1141,7 +1305,8 @@ static void sh_text(int r) {
         t = tr("Checking…");
     else if (i == ROW_CHECK && !shelf_n) /* with no list yet, the press loads it */
         t = tr("Connect to Wi-Fi to load the list");
-    else if (i == ROW_CHECK && !sh.checked)
+    else if ((i == ROW_CHECK && !sh.checked) ||
+             (i >= TH_ROW && !busy && !waits && !armed)) /* themes.list names no author */
         t = theme()->sep[0].n ? " " : "";
     else if (i == ROW_CHECK && !min) /* ponytail: said as the page is drawn, not each minute */
         t = tr("Checked just now");
@@ -1150,12 +1315,8 @@ static void sh_text(int r) {
                  min < 60 ? min : min / 60);
     else if (!app) /* Update All */
         snprintf(s, sizeof s, sh.updates == 1 ? tr("%d update") : tr("%d updates"), sh.updates);
-    else if (busy && sh.cancel)
-        t = tr("Cancelling…");
-    else if (busy && sh.stage == 1 && sh.percent)
-        snprintf(s, sizeof s, tr("Downloading %d%%"), sh.percent);
     else if (busy)
-        t = tr(stages[sh.stage]);
+        t = sh_stage(s);
     else if (waits)
         t = tr("Waiting…");
     else if (armed)
@@ -1222,7 +1383,7 @@ static void sh_next(void) {
 /* Update All: every app on either tab whose row offers Update, after those already waiting and
  * not the one installing, then the first of them unless a job runs. */
 static void sh_all(void) {
-    for (int i = 0; i < shelf_n; ++i)
+    for (int i = 0; i < shelf_n && sh.waiting < SH_MAX; ++i)
         if (sh_updatable(i) && sh_waits(i) < 0 && !(sh.job == JOB_INSTALL && sh.app == i))
             sh.wait[sh.waiting++] = i;
     sh_next();
@@ -1250,9 +1411,12 @@ static int sh_wait(const void *unused) {
     pthread_join(sh.thread, 0);
     int job = sh.job, r = sh.result, i = sh.app, manual = sh.manual;
     sh.job = 0;
+    /* the language pack's: an install's end, apps[] the list's since (languages), so the rows and
+     * the waiting indexes are made again; Setup builds its Language screen again */
+    if (job == JOB_LANG) job = JOB_INSTALL, sh.rows = -1, sh.waiting = 0, setup_languages();
     /* a user's install that ended well queues the apps it needs, before the toasts below that a
      * press can run inside and clear it */
-    if (job == JOB_INSTALL && r == SH_OK && !sh.chained) {
+    if (job == JOB_INSTALL && r == SH_OK && !sh.chained && i < TH_ROW) {
         sh.queued = needs_missing(i, sh.queue);
         snprintf(sh.needer, sizeof sh.needer, "%s", apps[i].name);
     }
@@ -1265,10 +1429,11 @@ static int sh_wait(const void *unused) {
     /* its files replaced or gone: an update that failed or was cancelled before it stopped its app
      * leaves it running, still tracked, and a remove cut off by USB storage leaves it marked to
      * start again with the card */
-    if (r == SH_OK && (job == JOB_REMOVE || job == JOB_INSTALL)) addon_forget(apps[i].dir);
-    if (job == JOB_CHECK) /* the rows built again: the list may have changed, and with it what
+    if (r == SH_OK && (job == JOB_REMOVE || job == JOB_INSTALL) && i < TH_ROW)
+        addon_forget(apps[i].dir);
+    if (job == JOB_CHECK) /* the rows built again: the lists may have changed, and with them what
                            * sh.wait's indexes name (a check started during a toast between) */
-        memcpy(apps, sh.next, sizeof apps), shelf_n = sh.n, sh.rows = -1, sh.waiting = 0;
+        memcpy(apps, sh.next, sizeof apps), shelf_n = sh.n, sh.rows = -1, sh.waiting = 0, th_load();
     if (job == JOB_ERASE || (job != JOB_CHECK && IS_SPOT(i)))
         spot_stop(); /* spotify.c forgets the old one */
     sh_rows();
@@ -1279,7 +1444,7 @@ static int sh_wait(const void *unused) {
      * slot, then it starts. ponytail: an app started less than ADDON_START_MS ago has no pid file
      * yet (addon_needed), so what it needs waits for its next start; the scan can shift the rows
      * of an open Network or Streaming page. */
-    if (job == JOB_INSTALL && r == SH_OK && addon_needed(apps[i].id))
+    if (job == JOB_INSTALL && r == SH_OK && i < TH_ROW && addon_needed(apps[i].id))
         addon_scan(), addon_wake(apps[i].id);
     if (job == JOB_CHECK && !sh.cancel && sh.page &&
         window_manager_get_top_window(window_manager()) == sh.page) /* not left or covered */
@@ -1288,17 +1453,19 @@ static int sh_wait(const void *unused) {
         snprintf(s, sizeof s, tr("Needs %u MB more space"), sh.need), toast(s);
     else if ((job == JOB_INSTALL || job == JOB_REMOVE) && r)
         toast(tr(said[r]));
+    else if (sh.note) /* the running theme's update or remove: applied by a restart */
+        toast(tr(sh.note));
     else if (job == JOB_INSTALL && is(i, "themes"))
         toast(tr("Rockbox Themes are ready in Rockbox's Theme Settings"));
     else if (job == JOB_INSTALL) { /* addon_where's place, translated there; none: no row */
-        const char *where = addon_where(apps[i].id);
+        const char *where = i >= TH_ROW ? tr("Appearance") : addon_where(apps[i].id);
         if (where)
-            snprintf(s, sizeof s, tr("%s is ready in %s"), apps[i].name, where);
+            snprintf(s, sizeof s, tr("%s is ready in %s"), sh_name(i), where);
         else
-            snprintf(s, sizeof s, tr("%s is ready"), apps[i].name);
+            snprintf(s, sizeof s, tr("%s is ready"), sh_name(i));
         toast(s);
     } else if (job == JOB_REMOVE)
-        snprintf(s, sizeof s, tr("%s removed"), apps[i].name), toast(s);
+        snprintf(s, sizeof s, tr("%s removed"), sh_name(i)), toast(s);
     else if (job == JOB_ERASE) /* rows first: toast blocks */
         stream_erased(), toast(tr("Spotify's login and cache erased"));
     /* the next needed app, one at a time and whatever the last one's result (but SH_NET,
@@ -1308,7 +1475,7 @@ static int sh_wait(const void *unused) {
         int j = sh.queue[0];
         memmove(sh.queue, sh.queue + 1, --sh.queued * sizeof *sh.queue);
         if (sh_state(j) != ST_INSTALL) continue; /* installed by now */
-        snprintf(s, sizeof s, tr("Also installing %s, which %s needs"), apps[j].name, sh.needer);
+        snprintf(s, sizeof s, tr("Also installing %s, which %s needs"), sh_name(j), sh.needer);
         toast(s);
         if (sh.job) break;
         sh.chained = 1;
@@ -1324,7 +1491,7 @@ static void sh_start(int job, int i) {
     if (job == JOB_ERASE || (IS_SPOT(i) && job != JOB_CHECK))
         spot_stop(); /* on this thread: spotify.c's state too */
     sh.job = job, sh.app = i, sh.cancel = sh.percent = sh.result = sh.manual = 0, sh.running = 1;
-    sh.stage = job == JOB_REMOVE ? 4 : 0;
+    sh.stage = job == JOB_REMOVE ? 4 : 0, sh.note = 0;
     if (pthread_create(&sh.thread, 0, sh_worker, 0)) {
         sh.job = sh.running = 0;
         toast(tr("Can't start the download"));
@@ -1348,8 +1515,8 @@ static int sh_held(void *ctx, event_t *unused) {
 }
 
 static int sh_click(void *ctx, event_t *event) {
-    int r = (int)(long)ctx, i = sh.map[r], armed = sh.armed == r + 1, app = i < ROW_CHECK,
-        k = app ? sh_waits(i) : -1;
+    int r = (int)(long)ctx, i = sh.map[r], armed = sh.armed == r + 1,
+        app = i != ROW_CHECK && i != ROW_ALL, k = app ? sh_waits(i) : -1;
     ++sh.clicks; /* a count: a held press (sh_held) can run inside another's toast */
     sh.armed = 0;
     if (!sh.job) sh.queued = 0; /* a press of its own: the apps still to install are not wanted */
@@ -1365,7 +1532,7 @@ static int sh_click(void *ctx, event_t *event) {
     } else if (!app && i != ROW_CHECK) {
         /* Update All: after the job running, else once Wi-Fi's link is up */
         if (sh.job || need_link(sh_held, (void *)(long)i)) sh_all();
-    } else if (sh.job && app && sh.app != i && sh_state(i) != ST_INSTALLED) {
+    } else if (sh.job && app && sh.app != i && sh_state(i) != ST_INSTALLED && sh.waiting < SH_MAX) {
         sh.wait[sh.waiting++] = i; /* its turn when the jobs before it end */
     } else if (sh.job) {
         toast(tr("Wait for the one in progress"));
@@ -1390,33 +1557,36 @@ static int sh_click(void *ctx, event_t *event) {
 }
 
 static int sh_closed(void *ctx, event_t *event) {
-    sh.page = sh.strip = store_tabs(0, 0, 0, 0), sh.rows = sh.armed = 0;
+    sh.page = sh.strip = store_tabs(0, 0, 0, 0, 0), sh.rows = sh.armed = 0;
     return 0;
 }
 
-static const char *const sh_tabs[2] = { N_("Apps"), N_("Games") };
+static const char *const sh_tabs[3] = { N_("Apps"), N_("Games"), N_("Themes") };
 
-/* The rows: Check for Updates, Update All while an app on either tab offers Update, then the open
- * tab's apps (sh_shown) in the list's order; built again when a job's end or the tab changes which.
- * The tabs' badges and Update All's count are counted here too: only a job's end changes them. */
+/* The rows: Check for Updates, Update All on Apps and Games while an app on either offers Update,
+ * then the open tab's apps (sh_shown) or themes in their list's order; built again when a job's end
+ * or the tab changes which. The tabs' badges and Update All's count are counted here too: only a
+ * job's end changes them. */
 static void sh_rows(void) {
-    int map[SH_MAX + 2] = { ROW_CHECK }, n = 1, updates[2] = { 0, 0 };
+    int map[SH_MAX + 2] = { ROW_CHECK }, n = 1, updates[3] = { 0, 0, 0 };
     for (int i = 0; i < shelf_n; ++i) updates[(int)apps[i].game] += sh_updatable(i);
-    if ((sh.updates = updates[0] + updates[1])) map[n++] = ROW_ALL;
+    for (int i = TH_ROW; i < TH_ROW + shelf_tn; ++i) updates[2] += sh_updatable(i);
+    if ((sh.updates = updates[0] + updates[1]) && sh.tab != 2) map[n++] = ROW_ALL; /* not themes' */
     for (int i = 0; i < shelf_n; ++i)
         if (sh_shown(i) && apps[i].game == sh.tab) map[n++] = i;
+    for (int i = TH_ROW; sh.tab == 2 && i < TH_ROW + shelf_tn; ++i) map[n++] = i;
     if (sh.page && (n != sh.rows || memcmp(map, sh.map, sizeof map))) {
         memcpy(sh.map, map, sizeof map);
         sh.rows = 0;
         widget_t *view = page_list(sh.page, sh.page, 0, tr("App Store"), n, 64);
-        sh.strip = store_tabs(sh.page, view, sh_tabs, shelf_tab);
+        sh.strip = store_tabs(sh.page, view, sh_tabs, 3, shelf_tab);
         for (int r = 0; r < n; ++r) {
             int i = map[r];
             /* sh_text writes the detail: a blank one, or a theme would centre the name over it */
             sh.row[r] = page_row_detail(view, r,
                                         i == ROW_CHECK ? tr("Check for Updates")
                                         : i == ROW_ALL ? tr("Update All")
-                                                       : apps[i].name,
+                                                       : sh_name(i),
                                         theme()->sep[0].n ? " " : "", sh_click);
         }
         sh.rows = n;
@@ -1425,8 +1595,8 @@ static void sh_rows(void) {
     sh_refresh();
 }
 
-/* The open tab, 0 Apps or 1 Games: the strip's tap, or Previous and Next (store_tabs_key in
- * app_store.c). */
+/* The open tab, 0 Apps, 1 Games or 2 Themes: the strip's tap, or Previous and Next (store_tabs_key
+ * in app_store.c). */
 void shelf_tab(int tab) {
     if (!sh.page || tab == sh.tab) return;
     sh.tab = tab, sh.armed = 0;
@@ -1446,6 +1616,37 @@ int shelf_erase(int start) {
     return sh.job == JOB_ERASE;
 }
 
+/* Setup's More Languages… (setup.c): with start, the language pack installed (languages) unless a
+ * job is running; the job's stage while it runs (into s, 96 bytes), else 0. */
+const char *shelf_languages(int start, char *s) {
+    if (start && sh.job)
+        toast(tr("Wait for the one in progress"));
+    else if (start)
+        sh_start(JOB_LANG, -1);
+    return sh.job == JOB_LANG ? sh_stage(s) : 0;
+}
+
+/* A restart the user asks for (settings.c restart_confirm, language.c language_pick): 1, the user
+ * told to wait, while a job other than a check runs, as the restart would cancel it (shelf_settle);
+ * Setup's language pack too, before its list names its app. A check is only stopped. */
+int shelf_hold_restart(void) {
+    if (sh.job && sh.job != JOB_CHECK) return toast(tr("Wait until the App Store finishes")), 1;
+    return 0;
+}
+
+#define SH_SETTLE_MS 30000 /* shelf_settle's wait at most, under the watchdog's WDT_MS */
+
+/* A clean end (system.c ringnav_clean_end: power-off, any restart, a firmware update, a takeover):
+ * the job cancelled and its worker waited for, so the end never lands while an install moves files
+ * into place or writes its list and tag, or a remove deletes. Cancel ends a download at once, else
+ * the step it is in, and never lands once moving starts: the job stops before placing or finishes.
+ * Polled, not joined: the join is the UI thread's (sh_wait), which this may be. ponytail:
+ * SH_SETTLE_MS a call, so a stalled job doesn't hold the end; one still placing then is cut. */
+void shelf_settle(void) {
+    sh.cancel = 1;
+    for (int k = 0; sh.running && k < SH_SETTLE_MS / 100; ++k) usleep(100000);
+}
+
 /* The opening check, held for Smart Wi-Fi's link (smart_hold). */
 static int sh_check(void *ctx, event_t *event) {
     if (!sh.job && get_wifisignal() > 0) sh_start(JOB_CHECK, 0), sh_refresh();
@@ -1457,7 +1658,9 @@ static int sh_check(void *ctx, event_t *event) {
  * brings the radio back, once its link is up. */
 int shelf_open(void *ctx, event_t *event) {
     if (sh.page || !(sh.page = page_open("apps_page", sh_closed, page_keyup))) return 0;
-    if (sh.job != JOB_CHECK && !shelf_n) { /* an erase can run from Configuration before it opens */
+    /* an erase can run from Configuration before it opens; a check and the language pack's job
+     * load the list themselves */
+    if (sh.job != JOB_CHECK && sh.job != JOB_LANG && !shelf_n) {
         unsigned n = 0;
         int own;
         char *list = read_all(SH_LIST, 1u << 16, &n);
@@ -1467,6 +1670,7 @@ int shelf_open(void *ctx, event_t *event) {
 #endif
         free(list);
     }
+    if (!shelf_tn) th_load(); /* so no theme's job runs */
     sh_rows();
     if (!sh.job && (!sh.checked || boot_ms() - sh.checked > SH_STALE_MS)) {
         if (get_wifisignal() > 0)

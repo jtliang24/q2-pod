@@ -16,8 +16,8 @@ from hci_emu import Emu, PCM, scratch
 build = pathlib.Path(sys.argv[1]).resolve()
 player = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else build/'peq'/'hciplayer'
 work, root, aud = build/'hci_ao', build/'hci_ao'/'root', build/'hci_ao'/'aud'
-WAY = 0xb11e54
-NEXT_FLAG, STOCK_UNINIT = 0xb11e6c, 0x437f4c  # set-nexturl's skip flag; ao_alsa's uninit, which ao_uninit calls
+WAY = 0xb12294
+NEXT_FLAG, STOCK_UNINIT = 0xb122ac, 0x4386bc  # set-nexturl's skip flag; ao_alsa's uninit, which ao_uninit calls
 ps = symbols(build/'peq'/'peq.elf')
 TONE, SECONDS = 660, 1.5
 FILES = {'a44.flac': (44100, 2, 's16', 'flac'), 'b44.flac': (44100, 2, 's16', 'flac'), 'b48.flac': (48000, 2, 's16', 'flac'),

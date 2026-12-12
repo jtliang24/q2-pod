@@ -1,4 +1,4 @@
-"""patch/video.c, q2video (docs/internals.md#q2video): Internet Radio's sound (-r) and Spotify's sink (-s), run
+"""patch/video.c, q2video (docs/internals.md#q2video): a station's sound (-r, station.c) and Spotify's sink (-s), run
 whole as the program it is (video_host.py) on a Q2 made of its stubs (Q2 below).
 
 Each ffmpeg it starts runs video.c's own child's half up to its exec (video_host.py), so the command line and
@@ -20,8 +20,8 @@ import video_host
 from conftest import m1_only
 
 URL = 'http://radio.example/stream'
-JACK, BT, USB = 'plughw:0,0', 'plug:bluealsa', 'usb'  # the outputs demo names (radio.c output_device)
-RADIO_STATE, RADIO_SOCK, SINK_SOCK = '/tmp/q2radio.state', '/tmp/q2radio.sock', '/tmp/q2sink.sock'
+JACK, BT, USB = 'plughw:0,0', 'plug:bluealsa', 'usb'  # the outputs demo names (output_volume.c output_device)
+STATION_STATE, STATION_SOCK, SINK_SOCK = '/tmp/q2station.state', '/tmp/q2station.sock', '/tmp/q2sink.sock'
 MONO, SWAP = '/tmp/q2mono', '/tmp/q2swap'
 DEMO_FDS = (3, 5, 9)  # descriptors q2video inherits from demo, the first one past stdio's among them
 # MIPS o32's numbers, as video.c declares them
@@ -335,9 +335,9 @@ class Q2:
 
     # What the test reads
     def radio_states(self):
-        """Each RADIO_STATE demo could read, as key=value lines."""
+        """Each STATION_STATE demo could read, as key=value lines."""
         return [{k: v for k, _, v in (line.partition('=') for line in data.decode().splitlines())}
-                for _, path, data in self.renamed if path == RADIO_STATE]
+                for _, path, data in self.renamed if path == STATION_STATE]
 
     def events(self, *what):
         return [e[0] for e in self.pcm_log if e[0] in what]
@@ -724,7 +724,7 @@ class Q2:
 
 @pytest.fixture(scope='session')
 def q2video(tmp_path_factory):
-    return video_host.build(tmp_path_factory.mktemp('q2video'), video_host.flags())
+    return video_host.build(tmp_path_factory.mktemp('q2video'), host.flags())
 
 
 @pytest.fixture
@@ -740,7 +740,7 @@ def q2(q2video, tmp_path):
 
 
 def radio(q2, device=JACK, *volume):
-    """q2video -r DEVICE URL [VOLUME], as radio.c starts it."""
+    """q2video -r DEVICE URL [VOLUME], as station.c starts it."""
     return q2.run('-r', device, URL, *volume)
 
 
@@ -755,7 +755,7 @@ def test_everything_q2video_reaches_outside_itself_is_a_stub(q2video):
     effects = {'fork', 'execv', 'kill', 'unlink', 'rename', 'open', 'write', 'ioctl', 'mmap', 'socket', 'bind',
                'setenv', '_exit', 'snd_pcm_open', 'snd_pcm_writei', 'pthread_create'}
     assert {f'fw_{name}' for name in effects} <= set(types)
-    assert not {name[3:] for name in types} & video_host.PURE
+    assert not {name[3:] for name in types} & host.PURE
     assert None not in types.values()  # each declared in video.c, so strict mode knows what it returns
 
 
@@ -815,10 +815,10 @@ def test_a_child_whose_ffmpeg_won_t_start_exits_127(q2):
 
 
 def test_a_stale_socket_left_by_an_earlier_run_still_takes_keys(q2):
-    q2.files[RADIO_SOCK] = b''
+    q2.files[STATION_SOCK] = b''
     tune(q2)
     assert radio(q2) == 0
-    assert RADIO_SOCK in [path for _, path in q2.unlinked] and RADIO_STATE not in q2.files  # the quit came
+    assert STATION_SOCK in [path for _, path in q2.unlinked] and STATION_STATE not in q2.files  # the quit came
 
 
 def test_bluetooth_leaves_the_dac_alone(q2):
@@ -881,7 +881,7 @@ def test_the_pcm_is_s16_interleaved_stereo_at_the_sound_s_rate(q2, mode):
     assert q2.au.buffer == 9600  # the ring the writer floors its delay at
 
 
-# Internet Radio
+# The station player (-r)
 def test_a_station_connects_plays_and_follows_its_titles(q2):
     q2.stations[URL] = [Station(icy() + [update(5000, 'Next - Song')], sound=800)]
     q2.press(b'q', 7000)
@@ -896,7 +896,7 @@ def test_a_station_connects_plays_and_follows_its_titles(q2):
     assert sound <= int(playing[0]['at']) < sound + 500  # the sound's start, within one poll
     assert (playing[0]['codec'], playing[0]['bitrate'], playing[0]['title']) == ('MP3', '128', 'Artist - Song')
     assert playing[-1]['title'] == 'Next - Song' and playing[-1]['at'] == playing[0]['at']
-    assert RADIO_STATE not in q2.files and RADIO_SOCK not in q2.files  # a quit: demo sees it gone
+    assert STATION_STATE not in q2.files and STATION_SOCK not in q2.files  # a quit: demo sees it gone
     assert all(r.killed is not None and r.reaped is not None for r in q2.runs)
     assert [(r, v) for _, r, v in q2.dac] == [(DAC_PCM, 0), (DAC_MUTE, 0), (DAC_MUTE, 1)]
 
@@ -952,7 +952,7 @@ def test_a_dropped_stream_starts_again_at_once_then_a_second_later_each_silent_s
     starts = [r.start - q2.t0 for r in q2.runs]
     assert starts[:2] == [0, 3000]
     assert [b - a for a, b in zip(starts[1:], starts[2:])] == [1000, 2000, 3000, 4000]  # five in a row, no sound
-    assert q2.radio_states()[-1]['state'] == 'error' and RADIO_STATE in q2.files
+    assert q2.radio_states()[-1]['state'] == 'error' and STATION_STATE in q2.files
 
 
 def test_a_station_that_never_sounds_gives_up_after_20_s(q2):
@@ -962,7 +962,7 @@ def test_a_station_that_never_sounds_gives_up_after_20_s(q2):
     assert (last['state'], last['error']) == ('error', 'no sound from the output')
     assert 20000 < q2.renamed[-1][0] - q2.t0 <= 20500
     (run,) = q2.runs
-    assert run.killed is not None and RADIO_SOCK not in q2.files
+    assert run.killed is not None and STATION_SOCK not in q2.files
 
 
 def test_a_quit_while_waiting_to_start_again_stops_at_once(q2):
@@ -970,7 +970,7 @@ def test_a_quit_while_waiting_to_start_again_stops_at_once(q2):
     q2.press(b'q', 1500)
     assert radio(q2) == 0
     assert [r.start - q2.t0 for r in q2.runs] == [0, 1000]
-    assert [t - q2.t0 for t, path in q2.unlinked if path == RADIO_STATE][-1] <= 1600
+    assert [t - q2.t0 for t, path in q2.unlinked if path == STATION_STATE][-1] <= 1600
 
 
 @pytest.mark.parametrize('device, volume, gain', [

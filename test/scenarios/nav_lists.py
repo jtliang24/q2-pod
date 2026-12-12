@@ -8,7 +8,7 @@ for populated in (False,True):
     parent=m.node('list_view',children=[w,bar])
     m.word(parent+0x84,w); m.word(parent+0x88,bar)
     m.word(w+O['W_PARENT'],parent); m.nodes[m.top]['children']=[parent]
-    m.word(w+O['VIEW_ON_SCROLL'],0x5fef00)  # installed by stock list_view
+    m.word(w+O['VIEW_ON_SCROLL'],0x602eb0)  # installed by stock list_view
     m.word(w+0x74,syms['g_scroll_view_vtable'])
     m.handlers.pop(syms['scroll_view_set_offset'])
     m.mock('scroll_bar_cast','scroll_bar_is_mobile','widget_set_opacity','widget_set_visible_only',
@@ -118,7 +118,7 @@ for existing in (False,True):
             assert m.u.mem_read(O['RETURN_RELEASE_LATCH'],1)==b'\1'
             assert m.call(170,gap=0)==11 and m.nodes[m.top]['name']=='playing_page'
             assert m.u.mem_read(O['RETURN_RELEASE_LATCH'],1)==b'\0'
-            m.call(170,address=0x53da5c,args=(m.top,m.event,0,0),gap=0)
+            m.call(170,address=0x54157c,args=(m.top,m.event,0,0),gap=0)
             assert m.top==browse, (existing,visit,[m.nodes[p]['name'] for p in m.order])
             m.paint(w,gap=0); assert (m.selected(w),m.get(w+O['SCROLL_Y']))==(selected,offset)
         passed()
@@ -139,36 +139,35 @@ assert m.get(p+4)==48;passed()
 # move-before thunk forwards 0x102; 0xff belongs to the separate stock on_wm_tsdown_fun.
 def wm_event_type(address):
     return struct.unpack('<I',m.u.mem_read(address,4))[0]&0xffff
-assert wm_event_type(0x534e08)==O['EVT_POINTER_DOWN']==0x100
-assert wm_event_type(0x534dec)==O['EVT_POINTER_MOVE_BEFORE']==0x102
-assert wm_event_type(0x534e40)==0xff
-assert wm_event_type(0x534d84)==O['EVT_KEY_DOWN_BEFORE']==0x112
-assert wm_event_type(0x534dd0)==O['EVT_KEY_UP']==0x114
-assert wm_event_type(0x534d98)==O['EVT_KEY_UP_BEFORE']==0x115
+assert wm_event_type(0x538908)==O['EVT_POINTER_DOWN']==0x100
+assert wm_event_type(0x5388ec)==O['EVT_POINTER_MOVE_BEFORE']==0x102
+assert wm_event_type(0x538940)==0xff
+assert wm_event_type(0x538884)==O['EVT_KEY_DOWN_BEFORE']==0x112
+assert wm_event_type(0x5388d0)==O['EVT_KEY_UP']==0x114
+assert wm_event_type(0x538898)==O['EVT_KEY_UP_BEFORE']==0x115
 passed()
 
-for page_name in ('folder_page','localmusic_page','allmusic_page','radio_page'):
+for page_name in ('folder_page','localmusic_page','allmusic_page'):
     for empty in (False,True):
         for distance in (0,7,8,47,48,49):
-            m=PullMachine(); m.handlers[payload_syms['radio_search']]='stock_radio_search'  # a payload call: no t9
+            m=PullMachine()
             if page_name=='folder_page':
                 w,rows,es=m.table_page(name=page_name)
                 if empty:m.word(w+O['TABLE_ROWS'],0);m.nodes[w]['children']=[]
             else:w,es=m.page_list(0 if empty else 5,name=page_name)
             page=m.top;m.start_pull(page,w)
             m.emit(page,O['EVT_POINTER_MOVE_BEFORE'],y=60+distance)
-            # Local Songs' stock search is iPod's; Internet Radio's own search is in both.
-            enabled=page_name in ('radio_page','localmusic_page')
+            # Local Songs' stock search is iPod's.
+            enabled=page_name=='localmusic_page'
             assert bool(m.prompt(page)['visible'])==(enabled and distance>=8)
             if enabled and distance>=8:
                 assert m.prompt(page)['text']==('Release to search' if distance>=48 else 'Pull to search')
                 assert m.click(es[0])==11 if es else True
             # click() normally uses a one-second gap; gesture state still belongs to the page.
             m.emit(page,O['EVT_POINTER_UP_BEFORE'],y=60+distance)
-            radio=lambda: [c for c in m.calls if c[0]=='stock_radio_search']
-            assert len(m.searches()+radio())==(1 if enabled and distance>=48 else 0) and not (radio() and page_name!='radio_page')
+            assert len(m.searches())==(1 if enabled and distance>=48 else 0)
             m.emit(page,O['EVT_POINTER_UP_BEFORE'],y=120)
-            assert len(m.searches()+radio())==(1 if enabled and distance>=48 else 0)
+            assert len(m.searches())==(1 if enabled and distance>=48 else 0)
             assert not m.prompt(page)['visible']
             passed()
 
@@ -183,15 +182,15 @@ for boot,view,want in ((classic_light_boot,'scroll_view_localmusic',1),(classic_
 passed()
 # A failed registration leaves no partial page callbacks; retry binds each event once.
 for fail in ('EVT_WINDOW_BACKGROUND','EVT_POINTER_UP_BEFORE'):
-    m=PullMachine();m.handlers[payload_syms['radio_search']]='stock_radio_search'
-    w,es=m.page_list(5,name='radio_page');page=m.top
+    m=PullMachine()
+    w,es=m.page_list(5,name='localmusic_page');page=m.top
     before=list(m.nodes[page].get('handlers',[]));m.pull_bind_fail=O[fail]
     m.start_pull(page,w)
     assert m.nodes[page].get('handlers',[])==before and not m.nodes[page].get('_pull_bound',0)
     m.pull_bind_fail=None;m.start_pull(page,w)
     handlers=m.nodes[page]['handlers'];assert len(handlers)==len(before)+6 and len(handlers)==len(set(handlers))
     m.emit(page,O['EVT_POINTER_MOVE_BEFORE'],y=120);m.emit(page,O['EVT_POINTER_UP_BEFORE'],y=120)
-    assert len([c for c in m.calls if c[0]=='stock_radio_search'])==1
+    assert len(m.searches())==1
     passed()
 
 # Local Songs' virtual table keeps its rows and top offset across a search.
@@ -272,13 +271,13 @@ passed()
 # selects tab 1 and queries albums before building; stock builds Songs instead.
 for patched in (True, False):
     m=Machine(patched)
-    for address,name in ((0x4af8ac,'songs_view'),(0x4ae3cc,'albums_view'),(0x4b0374,'timer_idex'),(0x4f77e4,'query_run')):
+    for address,name in ((0x4afa1c,'songs_view'),(0x4ae53c,'albums_view'),(0x4b04e4,'timer_idex'),(0x4f8084,'query_run')):
         m.handlers[address]=name
     m.mock('load_artistinfo_list','load_localartist_list','widget_get_window','widget_foreach','strcpy@GLIBC_2.0')
     arg=m.alloc(8); m.word(arg+4,m.alloc(0x40))
     assert m.call(address=syms['localmusic_artistinfo_page_init'],args=(m.node('window','artistinfo_page'),arg,0,0))==0
     names=[c[0] for c in m.calls if c[0] in ('songs_view','albums_view','load_localartist_list','query_run')]
-    tab=m.get(0xa3b5ac)  # the artist page's tab, which the Albums tab's handler sets (0x4aeb60)
+    tab=m.get(0xa40c1c)  # the artist page's tab, which the Albums tab's handler sets (0x4aecd0)
     if patched:
         assert names==['query_run','load_localartist_list','query_run','albums_view'] and tab==1, names
         assert [c[1] for c in m.calls if c[0]=='load_localartist_list']==[1]

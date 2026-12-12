@@ -16,7 +16,7 @@ BusyBox `init` runs `/etc/init.d/rcS`, which starts the `S??*` scripts in order:
 2. `S11logo_display_shell`: in the background, polls every 20 ms for `/dev/fb0`, then runs `display_logo` on `/mnt/data/boot-logo.jpg` if it exists, else on the built-in splash ([Light Mode](#light-mode)).
 3. `S11module_driver_default`: `/module_driver/driver_default_init_script.sh` loads the drivers, among them `soc_fb.sh` (the framebuffer, so `/dev/fb0` appears and the splash is drawn) and the LCD panel.
 4. `S20urandom`, `S40network`.
-5. `S90play`: starts `dbus-daemon`, then the player: `/release/bin/demo`, or Boot to's app first when the card has it ([Rockbox](#rockbox)).
+5. `S90play`: starts `dbus-daemon`, then the player: `/release/bin/demo`, or Boot to's app first when the card has it ([Rockbox](#rockbox)). A startup animation, when one is set, plays first ([Startup animation](#startup-animation)).
 
 demo's `platform_init` starts `checkappprocess.sh &`, the watchdog: it checks with `pgrep` that `/release/bin/demo` runs and reboots if not. Stock checks every 2 s; Q2 Pod every 10 s ([internals.md](internals.md#battery)).
 
@@ -39,9 +39,9 @@ Q2 Pod can share the device with [Rockbox](https://github.com/DiamondBond/q2-roc
 
 When the saved choice is an app and Play/Pause is not held, `S90play` waits up to 3 s for the card (`/tmp/mmc_add`); the card's driver polls for it, so it can't tell an empty slot from a card still being read. If the card has the app and its `q2app` says `takeover=1`, it runs the app as a takeover does and appends `exit N` to `q2-<id>.log`; any exit, including 0x51 (81) from Rockbox's **Boot stock OS**, falls through to demo, which starts with its usual name so the watchdog finds it. Install Rockbox from the App Store or by unzipping its `rockbox.zip` to the card's root. An app that hangs keeps Q2 Pod away: hold Play/Pause at the next power-on, or remove its `/.<id>/q2-<id>` with a card reader.
 
-Wi-Fi is off while Rockbox runs: Rockbox can't use it, and the radio costs battery. An app only starts through `app()` in the hook (power-on runs `app <id> q2-<id>`, as a takeover does), so at power-on and at a takeover alike it first runs `WIFI_OFF`, `killall -9 wifi_connect.sh udhcpc wpa_supplicant; ifconfig wlan0 down`, which ends where stock's Wi-Fi off does (`networkStop`, `0x5c2058`). `wifi_connect.sh` is there because demo may have just started it. At a takeover, `S90play` first waits 300 ms: demo is gone, so nothing new can start, and a shell it forked just before dying has time to become a process `WIFI_OFF` kills. A second pass 2 s later catches a slower one, called off if the app has already left, since demo is then starting Wi-Fi again. At a power-on nothing waits, as Wi-Fi has not started and wlan0 is down, so it changes nothing. Stock's `ifconfig wlan0 0.0.0.0` is left out, as BusyBox brings a down interface up to set an address; demo clears the address when it starts.
+Wi-Fi is off while Rockbox runs: Rockbox can't use it, and the radio costs battery. An app only starts through `app()` in the hook (power-on runs `app <id> q2-<id>`, as a takeover does), so at power-on and at a takeover alike it first runs `WIFI_OFF`, `killall -9 wifi_connect.sh udhcpc wpa_supplicant; ifconfig wlan0 down`, which ends where stock's Wi-Fi off does (`networkStop`, `0x5c5b98`). `wifi_connect.sh` is there because demo may have just started it. At a takeover, `S90play` first waits 300 ms: demo is gone, so nothing new can start, and a shell it forked just before dying has time to become a process `WIFI_OFF` kills. A second pass 2 s later catches a slower one, called off if the app has already left, since demo is then starting Wi-Fi again. At a power-on nothing waits, as Wi-Fi has not started and wlan0 is down, so it changes nothing. Stock's `ifconfig wlan0 0.0.0.0` is left out, as BusyBox brings a down interface up to set an address; demo clears the address when it starts.
 
-Nothing is saved for the way back. `wifi_switch` writes `WIFI` to `/mnt/data/config.ini` on every toggle, and demo, which follows every exit of Rockbox, runs `wifi_connect.sh` at every start whatever `WIFI` says (`initNetworkModule`, `0x5c19e0`). With `WIFI=0`, `network_checkstatus` stops it again from Home's next timer (`networkStop`, `0x519030`), as at any power-on. So Wi-Fi comes back if it was on and stays off if it wasn't, and a forced restart during Rockbox can't lose the choice.
+Nothing is saved for the way back. `wifi_switch` writes `WIFI` to `/mnt/data/config.ini` on every toggle, and demo, which follows every exit of Rockbox, runs `wifi_connect.sh` at every start whatever `WIFI` says (`initNetworkModule`, `0x5c5520`). With `WIFI=0`, `network_checkstatus` stops it again from Home's next timer (`networkStop`, `0x51cae0`), as at any power-on. So Wi-Fi comes back if it was on and stays off if it wasn't, and a forced restart during Rockbox can't lose the choice.
 
 ### Apps that take over the device
 
@@ -82,7 +82,7 @@ Put your logo on the microSD card as `/Q2Pod/boot/boot-logo.jpg`. While Q2 Pod i
 Every build replaces the built-in splash with `assets/boot-logo.jpg`. Pass another 320x375 JPEG with `--logo` to use your own:
 
 ```sh
-python3 tools/build.py 'Q2 Firmware V1.36.zip' --out /tmp/q2-logo --logo my-logo.jpg
+python3 tools/build.py 'Q2 Firmware V1.39.zip' --out /tmp/q2-logo --logo my-logo.jpg
 ```
 
 Flash `/tmp/q2-logo/update.tar` the normal way: copy it to the root of the microSD card, then **System settings → System Update → TF card update**. The update keeps the scroll-wheel patch, and **About** still shows the build on its **CFW. Version** row (`VERSION` in `tools/build.py`).
@@ -95,6 +95,15 @@ The default logo also ships `assets/boot-logo-light.jpg`, the same logo inverted
 magick assets/boot-logo.jpg -negate -colorspace sRGB -type TrueColor -strip -interlace none \
   -sampling-factor 4:4:4 -quality 92 assets/boot-logo-light.jpg
 ```
+
+## Startup animation
+
+**System settings → Display → Appearance → Startup Screen**, the row before **Hide**, plays a short GIF at every start, after the splash and before Q2 Pod or Boot to's app: at power-on, and every time the Q2 starts again by itself, after **Restart to apply?** (a **Theme** or **Row Art** change, a language pick) and after a firmware update. The page lists **Default**, then each `.gif` in the card's `bootanimations` folder by file name, up to 32, with the one in use ticked. A GIF whose name is 96 bytes or longer is not listed. The page ticks no row when the GIF in use is no longer in the card's folder: the animation is kept on the Q2, and **Default** still removes it. **Default** removes `/mnt/data/boot-gif` first and the frames only after; if that file can't be removed, it shows "Could not save startup animation" and changes nothing.
+
+- **The GIF: 375x320, upright, at most 512 KB, 3 s in all, each frame shown 1/15 s or longer.** `startup_fits` reads the file as it is picked (`patch/startup_pick.c`); one past a limit shows "Startup GIF must be 375x320, up to 512 KB, 3 s and 15 fps" and nothing changes. A frame's delay under 2 hundredths reads as 10, and a frame with none keeps the last one, as ffmpeg reads them.
+- **The frames.** The Q2's own `ffmpeg` turns the GIF into JPEGs at 15 a second, turned 90° clockwise as the splash is stored, in `/mnt/data/boot-gif-a` or `-b`: the slot not in use, so the animation in use stays until the new one is whole. `ffmpeg` is killed after 30 s. Then busybox `sync` puts the frames on flash, `/mnt/data/boot-gif` names the slot and the GIF (through a synced temporary file and rename), and the other slot's frames go. "Startup animation saved" says it worked; "Could not save startup animation" that it didn't, the old animation kept. The frames take at most 3 MB (a GIF whose frames pass it shows "Startup animation is too large"), and a pick needs 5 MB free on `/mnt/data` ("Not enough room for the startup animation"). A pick while one is being made shows "Preparing startup animation".
+- **At power-on.** With no `/mnt/data/boot-gif`, `S90play` runs one shell test and nothing else. With one, it reads Play/Pause first while Boot to names an app ([Rockbox](#rockbox)), so holding it at power-on still starts Q2 Pod. Play/Pause pressed while the animation plays starts Q2 Pod too. It then runs `display_logo` on each frame in order, at most one every 1/15 s. The whole run is bounded at 250 ms for each frame in the slot plus 1 s (12.5 s for 46 frames), so a GIF plays to its end: past that, the loop is stopped and its own children are killed by parent PID, so a frame's `display_logo` goes even before it has started under that name and `S11`'s never does. Then the boot goes on. A `boot-gif` that names no slot plays nothing.
+- The card's GIF is read only when picked: changing or removing it later doesn't change the animation. Pick it again, or pick **Default**.
 
 ## Making a logo that works
 

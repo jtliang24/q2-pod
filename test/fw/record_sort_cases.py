@@ -8,6 +8,14 @@ key: the first row is before the second when its key is smaller. skip: the same,
 word alone when the two serials agree in their last two bits, so stock's word, cleared once at each routine's entry,
 answers. killer: keys an adversary (McIlroy's) chose against stock's sort, which reach its depth limit."""
 
+
+def fnv(words):
+    h = 2166136261
+    for w in words:
+        for b in (w & 0xffffffff).to_bytes(4, 'little'): h = ((h ^ b) * 16777619) & 0xffffffff
+    return h
+
+
 CASES = [
     dict(cmp='key', n=2, count=1, trace=0x8539d5d5, depth_limit=0, order=0x3e801244,
          keys=[1, 0]),
@@ -45,7 +53,7 @@ CASES = [
          keys=[1, *range(2, 201), 0]),
 ]
 
-# stock's album order, 0x5063f0: disc, then track (test/patch.py runs it)
+# stock's album order, 0x509ea0: disc, then track (test/patch.py runs it)
 ALBUM_ORDER = [
     dict(cmp='5063f0', n=17, count=100, trace=0xeb0cf672, depth_limit=0, order=0x8090a765,
          keys=[3, 1, 8, 5, 12, 11, 2, 7, 14, 16, 0, 6, 9, 10, 13, 15, 4],

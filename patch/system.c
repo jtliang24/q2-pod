@@ -33,7 +33,7 @@ int ringnav_cardmount(void) {
     return result;
 }
 
-/* Stock's dialog_modal queues its dialog's close (0x6521dc) on an idle holding the bare pointer
+/* Stock's dialog_modal queues its dialog's close (0x65618c) on an idle holding the bare pointer
  * (build.py DIALOG_CLOSE), and a dialog freed before that idle ran was read from freed memory
  * (docs/internals.md#modal-dialog-close). The close goes ahead only while the dialog is still one
  * of the window manager's windows: widget_destroy takes a window out of there before freeing it.
@@ -70,13 +70,21 @@ static void charge_poll(void) {
 
 #if !M1PLUS
 /* A row's switch off, as stock's handler reads it: Auto-standby's byte at 0, Auto-shutdown's mode
- * (a signed byte, 1 to 4 its times) at 0 or less */
+ * (a signed byte, 1 to SHUTDOWN_TIMES its times) at 0 or less */
 static int switch_off(int row) { return row ? (signed char)g_savepower_mode <= 0 : !g_standbyflag; }
 
+/* The question Auto-shutdown asks before it turns on while Charge Limit is on, shared by the
+ * Standby page's row (ringnav_standby_row) and Setup's (setup.c): 1 when accepted. */
+int shutdown_asked(void) {
+    char ask[0x200];
+    tk_snprintf(ask, sizeof ask, "%s\n%s", tr("Charge Limit is not enforced while the Q2 is off."),
+                tr("Enable Auto-shutdown?"));
+    return confirm_over(ask, tr("Accept"), 0) == 10;
+}
 /* The Standby page's two questions (docs/internals.md#standby-limit, #charge-limit). Waking from
  * Standby can leave a Q2 frozen, and the watchdog is stopped across the suspend. Charge Limit runs
  * only while demo does, so a Q2 that Auto-shutdown powered off charges to full on a charger. The
- * page's row click is stock's (0x4d1e48, by the button's name: row 0 Auto-standby, row 1
+ * page's row click is stock's (0x4d24e8, by the button's name: row 0 Auto-standby, row 1
  * Auto-shutdown, then its times). The click that would turn Auto-standby on asks first, and so
  * does the one that would turn Auto-shutdown on while Charge Limit is on, before that handler has
  * changed anything. Accept runs the handler, once: the switch, the other one's turning off, the
@@ -91,15 +99,14 @@ int ringnav_standby_row(widget_t *button, event_t *event) {
     int row = (name[0] == '0' || name[0] == '1') && !name[1] ? name[0] - '0' : -1;
     if (row >= 0 && (!row || st.charge_limit) && switch_off(row)) {
         widget_t *wm = window_manager(), *page = window_of(button);
-        char ask[0x200];
-        if (row)
-            tk_snprintf(ask, sizeof ask, "%s\n%s",
-                        tr("Charge Limit is not enforced while the Q2 is off."),
-                        tr("Enable Auto-shutdown?"));
-        else
+        if (row) {
+            if (!shutdown_asked()) return 0;
+        } else {
+            char ask[0x200];
             tk_snprintf(ask, sizeof ask, "%s\n%s", tr("Standby may leave the Q2 unresponsive."),
                         tr("Use Auto-shutdown instead. Enable Standby?"));
-        if (confirm_over(ask, tr("Accept"), 0) != 10) return 0;
+            if (confirm_over(ask, tr("Accept"), 0) != 10) return 0;
+        }
         unsigned held = widget_count_children(wm);
         while (held && widget_get_child(wm, held - 1) != page) --held;
         if (!held || !switch_off(row)) return 0;
@@ -107,6 +114,29 @@ int ringnav_standby_row(widget_t *button, event_t *event) {
     return stock_standby_row_trampoline(button, event);
 }
 #endif
+
+/* Auto-shutdown's times (docs/internals.md#auto-shutdown-times) in seconds, by its mode: stock's
+ * four (setsavepower_time's table), then six more. The Standby page's row k picks mode k - 1. */
+static const unsigned short shutdown_secs[SHUTDOWN_TIMES] = { 60,   180,  300,  600,  900,
+                                                              1200, 1500, 1800, 2700, 3600 };
+int ringnav_shutdown_time(int mode) {
+    return (unsigned)mode - 1 < SHUTDOWN_TIMES ? shutdown_secs[mode - 1] : 0;
+}
+
+/* Auto-shutdown's times' keys in mode order, mode k at index k - 1. The first four are the keys
+ * of stock's Standby rows 2 to 5 (standbyoff_1min to standbyoff_10min), so every pack translates
+ * them the way the Standby page does: they are not marked for the language packs
+ * (tools/langpack.py). The Standby page's time rows past 5 (ringnav_standby_label) and Setup's row
+ * (setup.c, through tr_key) read these, as a label's tr_text does: tr() knows no stock key. */
+const char *const shutdown_names[SHUTDOWN_TIMES] = {
+    "standbyoff_1min", "standbyoff_3min", "standbyoff_5min", "standbyoff_10min", N_("15min"),
+    N_("20min"),       N_("25min"),       N_("30min"),       N_("45min"),        N_("1h")
+};
+/* A Standby row's label (a tr key) for the row builder's strcpy: rows 0 to 5 are stock's own six
+ * keys; a later row r is mode r - 1, shutdown_names[r - 2]. */
+void ringnav_standby_label(char *dst, int row, const char (*stock)[64]) {
+    tk_snprintf(dst, 64, "%s", row < 6 ? stock[row] : shutdown_names[row - 2]);
+}
 
 /* The Wi-Fi signal (docs/internals.md#battery), for networkGetWifiSignal's two pollers: the status
  * bar's bars (get_wifisignal) and the network monitor thread's connect status, each about once a
@@ -339,6 +369,7 @@ void ringnav_clean_end(void) {
     volume_save_flush();
     playback_flush(); /* a skip's place still held: a stopped Restart saves no queue of its own */
     xfade_save();     /* the slider page's, open as Power is held */
+    shelf_settle();   /* the App Store's job, never cut placing: at the update's reboot too */
     if (pw.ended) return;
     pw.ended = 1;
     wdt_set(0);
@@ -351,7 +382,7 @@ void ringnav_clean_end(void) {
 /* Reboot record (docs/internals.md#bluetooth-boot-reconnect): when its Bluetooth controller never
  * answers rtk_hciattach, stock's openBluetooth sets bt_rtk_error, checkBluetoothStatus makes that
  * bt_initstatus BT_ABNORMAL, and on_wm_idle_status, on its next pass, shows "Bluetooth abnormal"
- * and calls device_reboot (0x4f4288 and 0x4f449c, its only direct callers). A Q2 whose radio
+ * and calls device_reboot (0x4f4aa8 and 0x4f4cbc, its only direct callers). A Q2 whose radio
  * module is dead reboots at every boot, and each was a clean end: nothing on the card said why.
  * So ringnav_reboot has this leave S90play's q2-crash.log first, as a crash would, whole then
  * renamed: the date, the reason with the status, the uptime and the caller, dmesg's tail and, when
@@ -413,7 +444,7 @@ static int kept_lines(const char *path, int sync) {
                     held = -1;
                 else if (!held && (unsigned char)buf[i] > ' ')
                     held = 1;
-        count += held > 0; /* stock's default config.ini ends without a newline */
+        count += held > 0; /* a last line without its newline */
     }
     fclose(f);
     return count;
@@ -661,6 +692,7 @@ static void logo_poll(void) {
 void power_poll(void) {
     pod_settings();
     durations_poll();
+    favourites_poll();
     coverflow_tail();
     charge_poll();
     standby_poll();
@@ -671,4 +703,5 @@ void power_poll(void) {
     state_poll();
     smart_poll();
     netupdate_poll();
+    setup_poll(); /* Setup, the first start of Q2 Pod 2.0 (setup.c) */
 }

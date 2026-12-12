@@ -22,8 +22,8 @@ extern int stock_dbquery_trampoline(const char *, const char *, void *, int);
  * without memory for the SQL. One IN list: one table scan (`not indexed`: songtable_time_create's
  * order would cost a row seek per song) for any n. A snapshot's 999 paths make at most about 2 MB
  * of SQL, which stock's SQLite 3.19.3 runs. Straight to stock's query, as library_query's rewrites
- * fit 2 KB. */
-static int path_query(void *sql) {
+ * fit 2 KB. Shared with ratings.c's My Fav pages (rc_unfav). */
+int path_query(void *sql) {
     return stock_dbquery_trampoline("/mnt/data/database.db", sql, (void *)db_song_row_callback, 0);
 }
 void *songs_by_path(const char *const *paths, unsigned n) {
@@ -566,7 +566,7 @@ static void era_free(void) {
     era.v = 0, era.m = era.cap = 0;
 }
 static int era_closed(void *ctx, event_t *event) {
-    if (ctx == era.page) era.page = store_tabs(0, 0, 0, 0);
+    if (ctx == era.page) era.page = store_tabs(0, 0, 0, 0, 0);
     if (ctx == era.albums) era.albums = 0, era_free();
     return 0;
 }
@@ -595,8 +595,7 @@ static void *era_record(unsigned i, void **songs, int *n) {
  * ponytail: two queries an album, as Coverflow's All albums; one decade query split back into
  * albums if a large decade drags. */
 static void *era_songs(void) {
-    void *all = _create_deque("stSongInfo");
-    deque_init(all);
+    void *all = song_list();
     unsigned failed = 0;
     for (unsigned i = 0; i < era.m; ++i) {
         int n;
@@ -708,7 +707,7 @@ static void era_rows(void) {
     const era_rows_t *r = &era.rows[era.tab];
     widget_t *view = page_list(era.page, era.page, 0, tr("Era"), r->n, 64);
     static const int no_badges[2];
-    store_tabs_set(store_tabs(era.page, view, era_tabs, era_tab), era.tab, no_badges);
+    store_tabs_set(store_tabs(era.page, view, era_tabs, 2, era_tab), era.tab, no_badges);
     char name[48], detail[64];
     for (int i = 0; i < r->n; ++i) {
         unsigned count = (unsigned)r->count[i];
@@ -858,7 +857,7 @@ void album_view_toggle(void) {
 
 /* Library -> Albums as its last whole load made it (library_pages.c ringnav_localclass), with the
  * library_gen that load read. Stock's album page loads its list again each time it comes back on
- * top (0x4a5b88): after an album's songs, and after Now Playing, the hold menu or a toast closes
+ * top (0x4a5cf8): after an album's songs, and after Now Playing, the hold menu or a toast closes
  * over it, grouping the whole library twice and sorting it each time. With songtable unchanged and
  * no scan running, that load would make the same list, so the rows still on show serve again: a row
  * owns its strings, and nothing writes them after the load. Their size, and at an Albums load an
@@ -1011,7 +1010,7 @@ static int search_kept(widget_t *win) {
      * show: stock's builder sets it up for the search list (albumcoverinfo_init) and asks for the
      * first rows' covers, and a page opened over Search has since set it up for its own rows. As
      * the builder, for the rows on show: 78 px a row, stock's own division at its scroll end
-     * (search_scroll_on_scroll_end, 0x49e4ac). */
+     * (search_scroll_on_scroll_end, 0x49e62c). */
     if (sr.n && sr.type <= 0xff16) {
         int y = widget_get_prop_int(view, "yoffset", 0), first = y > 0 ? y / 78 : 0;
         albumcoverinfo_init(list);
@@ -1025,12 +1024,12 @@ static int search_kept(widget_t *win) {
     return sr.type == 0xff15 ? 1 : 2;
 }
 
-/* Search's hooks. A tab's query (stock's search_load_results, 0x49c924) is noted with what it was
- * asked and left. The dialog's foreground handler (search_dialog_on_foreground, 0x49f924) builds
+/* Search's hooks. A tab's query (stock's search_load_results, 0x49caa4) is noted with what it was
+ * asked and left. The dialog's foreground handler (search_dialog_on_foreground, 0x49faa4) builds
  * the tab on show again each time the dialog comes back on top; while that would list the same
  * records the rows stay (search_kept), and stock's two steps after a build run as they do: the
  * playing song's row marked, on the Songs tab alone as in stock, and the dialog's refresh timer,
- * which its background handler stops, started again. Stock's confirm (search_run_query, 0x49fc68,
+ * which its background handler stops, started again. Stock's confirm (search_run_query, 0x49fde8,
  * the keyboard's OK) closes the keyboard and then builds the tab and marks the playing row; the
  * close brings the dialog to the foreground first, so that handler built the same tab a moment
  * earlier. While the confirm runs the build and the mark are left to it; the timer is started

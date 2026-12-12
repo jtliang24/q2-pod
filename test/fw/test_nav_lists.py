@@ -17,6 +17,7 @@ from test_coverflow import COVERS, TRACKS, Home, Rec, cf, deque_of  # coverflow_
 from test_nav_display_library import Ple  # playlists.c's editor state
 from test_navigation import Config
 from test_nav_playing import wide
+from test_headset import players, sent  # Spotify's fake, and what it is sent
 from conftest import Config as AllKeysConfig  # reads every key, an empty default too
 
 W_PARENT, W_EMITTER = O['W_PARENT'], O['W_EMITTER']
@@ -412,7 +413,7 @@ def test_turning_back_from_the_end_makes_the_next_end_bump_again(fw, ui):
 # One rule: every list carries over, but a confirm's buttons and a list that loads more at its end.
 @pytest.mark.parametrize('name, wraps', [
     ('about_page', True), ('display_page', True), ('playerqueue_page', True), ('equalizer_page', True),
-    ('mostplayed_page', True), ('radio_page', True), ('spotbrowse_page', True), ('search_dialog', True),
+    ('mostplayed_page', True), ('streamconf_page', True), ('spotbrowse_page', True), ('search_dialog', True),
     ('tidal_mycollection_page', False), ('tidal_music_class_page', False), ('netdiskfolder_page', False),
     ('tidal_albuminfo_page', False), ('tidal_viewall_page', False), ('tidal_search_dialog', False),
 ])
@@ -808,7 +809,7 @@ def test_a_held_power_key_leaves_only_its_shutdown_prompt_the_wheel(fw, ui):
 
 @pytest.mark.parametrize('flag', ['g_power_longkey', 'g_ingore_bootkey_flag', 'guard'])
 def test_the_release_that_ends_the_hold_leaves_the_shutdown_prompt_its_centre(fw, ui, flag):
-    """V1.36's confirm keeps every Centre release from on_wm_keyup_fun, which cleared the hold's flags."""
+    """V1.39's confirm keeps every Centre release from on_wm_keyup_fun, which cleared the hold's flags."""
     def flags():
         return (fw.var('g_power_longkey', C.c_ubyte).value, fw.var('g_ingore_bootkey_flag', C.c_ubyte).value,
                 C.string_at(O['BOOT_KEY_GUARD'], 1)[0])
@@ -935,9 +936,9 @@ ANIM_X_TO, ANIM_DURATION, SLIDE_OFFSET, SLIDE_INDEX = O['ANIM_X_TO'], O['ANIM_DU
 class Carousel:
     """Home's slide_menu of n cards on home_page, a card's width plus the spacer apart; its animator
     a block whose goal (ANIM_X_TO) and run (ANIM_DURATION) the C sets. The live offset is the test's."""
-    def __init__(self, fw, ui, n=5, index=2, width=90, spacer=10, animates=True, binds=True, name='home_page'):
+    def __init__(self, fw, ui, n=5, index=2, width=90, spacer=10, animates=True, binds=True):
         self.fw, self.ui, self.stride = fw, ui, width + spacer
-        self.win = ui.widget('window', ui.wm, (0, 30, 375, 290), name=name)
+        self.win = ui.widget('window', ui.wm, (0, 30, 375, 290), name='home_page')
         self.menu = ui.widget('slide_menu', self.win, (0, 0, 375, 200))
         self.cards = [ui.widget('button', self.menu, (0, 0, width, 150), click=True, text=f'Card {i}') for i in range(n)]
         self.menu.int(SLIDE_INDEX, index)
@@ -1203,10 +1204,10 @@ def test_a_touch_at_the_top_edge_below_the_list_or_on_a_scrolled_list_starts_no_
 
 
 @pytest.mark.parametrize('name, view, pulls', [
-    ('allmusic_page', None, False), ('radio_page', None, True),
+    ('allmusic_page', None, False), ('localmusic_page', None, True),
     ('home_page', 'scroll_view_localmusic', True), ('home_page', 'scroll_view_home', False),
 ])
-def test_only_local_songs_internet_radio_and_homes_library_pull(fw, ui, name, view, pulls):
+def test_only_local_songs_and_homes_library_pull(fw, ui, name, view, pulls):
     page = Page(ui, titles(20), name=name)
     if view:
         page.view.props[b'name'] = view.encode()
@@ -1214,7 +1215,7 @@ def test_only_local_songs_internet_radio_and_homes_library_pull(fw, ui, name, vi
     pull.down()
     pull.move(0, PULL_SEARCH)
     assert (pull.up(0, PULL_SEARCH) == STOP) == pulls
-    assert len(fw.calls('stock_search')) == (pulls and name != 'radio_page')  # the radio's search is its own
+    assert len(fw.calls('stock_search')) == pulls
 
 
 ENDS = {'background': ('EVT_WINDOW_BACKGROUND', 'win'), 'closed': ('EVT_WINDOW_CLOSE', 'win'),
@@ -1339,8 +1340,10 @@ def test_a_row_past_the_zones_is_stocks(fw, ui):
 
 
 @pytest.mark.parametrize('index, moved', [(1, True), (0, False)])
-def test_classic_lays_the_zone_caption_over_its_row(fw, ui, index, moved):
+def test_classic_lays_the_zone_caption_over_its_row(fw, ui, st, index, moved):
+    themes = host.tools_theme.builtins()
     theme(fw, index)
+    st('geom').value = host.tools_theme.geometry_sets(themes).index(host.tools_theme.geometry(themes[index]))  # theme_boot's
     zones = Zones(fw, ui)
     zones.build(0)
     zones.build(1)
@@ -1348,6 +1351,21 @@ def test_classic_lays_the_zone_caption_over_its_row(fw, ui, index, moved):
     assert bool(resized) == moved
     if moved:
         assert resized[0][1:4] == (0, 0, 375)  # the screen's width, from the left
+
+
+@pytest.mark.parametrize('booted', [True, False])
+def test_compacts_set_lays_the_zone_caption_over_its_row(fw, ui, st, booted):
+    """Compact (THEME 4): on its own 32 px set the caption takes its item, as Classic's does; on stock's rows (the set
+    not written) it stays stock's."""
+    themes = host.tools_theme.builtins()
+    theme(fw, 4)
+    if booted:
+        st('geom').value = host.tools_theme.geometry_sets(themes).index(host.tools_theme.geometry(themes[4]))  # theme_boot's
+    zones = Zones(fw, ui)
+    zones.build(0)
+    zones.build(1)
+    resized = [a[:5] for _, a in fw.calls('widget_move_resize') if a[0] == zones.caption_label.at]
+    assert [r[1:5] for r in resized[:1]] == ([(0, 0, 375, 32)] if booted else [])
 
 
 # Music loads leave out spoken tracks.
@@ -1573,7 +1591,7 @@ def letter(fw, page, canvas):
     ('beatles', 'allmusic_page', 'B'), ('The Beatles', 'allmusic_page', 'B'), ('An Elephant', 'allmusic_page', 'E'),
     ('A Tribe', 'allmusic_page', 'T'), ('A', 'allmusic_page', 'A'), ('The ', 'allmusic_page', 'T'),  # no name after it
     ('Theory', 'allmusic_page', 'T'), ('  zed', 'allmusic_page', 'Z'),
-    ('The Beatles', 'radio_page', 'T'),  # only the Library sorts past "The"
+    ('The Beatles', 'spotbrowse_page', 'T'),  # only the Library sorts past "The"
     ('Éclair', 'allmusic_page', 'É'),
     ('', 'allmusic_page', None), ('   ', 'allmusic_page', None),
 ])
@@ -1764,6 +1782,41 @@ def test_homes_chevron_rides_its_selection_where_the_theme_has_one(fw, ui, st, i
     assert [y for _, _, y in drawn] == ([77] if shown else [])
 
 
+@pytest.mark.parametrize('index, home, box', [(4, '1', 302), (4, '0', None), (2, '1', None), (2, '0', None)])
+def test_compacts_full_home_chevron_sits_where_local_musics_does(fw, ui, st, index, home, box):
+    """Compact (the card themes' base) puts Full's `>`, and its Settings list's, where stock's Local Music has its
+    image: the box at 302, the glyph at 322. Split's keeps Modern's place beside its half-screen rows, as Modern does
+    in both."""
+    theme(fw, index, HOME=home)
+    page, canvas = Page(ui, titles(6), name='home_page'), Canvas(fw)  # rows 375 wide, at x 0
+    st('sel_w', C.c_void_p).value = page.view.at
+    st('sel_row').value, st('sel_y').value = 2, 77
+    (name, x, _), = chevrons(fw, page, canvas)
+    shift = O['HOME_FULL_CHEVRON_SHIFT'] if home == '1' else O['HOME_CHEVRON_SHIFT']
+    assert name == b'list_into' and x - 12 // 2 == (box or 375 - O['CHEVRON_W'] + shift)  # the image's left edge
+
+
+@pytest.mark.parametrize('index, box', [(4, 302), (2, 375 - O['CHEVRON_W'])])
+def test_compacts_playlist_chevrons_sit_where_local_musics_do(fw, ui, index, box):
+    """Playlists, the other drill list, whose rows span the screen under Compact's set: each row's `>` in the same
+    column; Modern's CHEVRON_W from the row's edge."""
+    theme(fw, index)
+    page, canvas = Page(ui, titles(3), name='playlist_page'), Canvas(fw)  # rows 375 wide, at x 0
+    assert [x - 12 // 2 for _, x, _ in chevrons(fw, page, canvas)] == [box] * 3
+
+
+@pytest.mark.parametrize('home, box', [('1', 317), ('0', 168)])
+def test_classics_home_chevron_keeps_its_own_image_and_columns(fw, ui, st, home, box):
+    """Classic's own white image, its box at list.chevron.x in Full and home.chevron.x in Split: a chevron_sel theme's,
+    which Compact's list.chevron.x leaves as it was."""
+    theme(fw, 1, HOME=home)
+    page, canvas = Page(ui, titles(6), name='home_page'), Canvas(fw)
+    st('sel_w', C.c_void_p).value = page.view.at
+    st('sel_row').value, st('sel_y').value = 2, 77
+    (name, x, _), = chevrons(fw, page, canvas)
+    assert name == b'classic_light_chevron' and x - 12 // 2 == box
+
+
 # Minimal's small capitals.
 TRACK = O['SUDO_TRACK']
 
@@ -1835,7 +1888,7 @@ def test_capitals_cover_vietnamese_cyrillic_and_central_european(fw, ui, st, tex
 
 
 def test_capitals_are_unicodes_where_they_change_a_letter(fw):
-    upper = fw.fn('navigation__script_upper', C.c_uint, C.c_uint)
+    upper = fw.fn('script_upper', C.c_uint, C.c_uint)
     changed = {c: upper(c) for c in [*range(0x20, 0x530), *range(0x1e00, 0x1f00)] if upper(c) != c}
     assert all(chr(c).upper() == chr(u) for c, u in changed.items())
     assert len(changed) == 314 and not any(0x370 <= c < 0x400 for c in changed)
@@ -1967,10 +2020,11 @@ def test_home_shows_its_shortcut_row_unless_it_is_none_or_a_missing_app(fw, shor
 
 @pytest.mark.parametrize('shortcut, page, context', [
     (1, b'localmusic/localclass_page', 0xf004), (3, b'localmusic/allmusic_page', 0xf00a),
-    (7, b'localmusic/playlist_page', 0), (11, b'localmusic/allmusic_page', 0xf00a),  # None: the carousel's card opens Favorites
+    (7, b'localmusic/playlist_page', 0), (13, b'systemset/sleepshutdown_page', 0), (11, b'localmusic/playlist_page', 0),  # None: the carousel's card opens Playlists
+    (None, b'localmusic/playlist_page', 0),  # no key: Playlists
 ])
 def test_the_home_shortcut_opens_its_list(fw, shortcut, page, context):
-    theme(fw, 0, SHORTCUT=shortcut)
+    theme(fw, 0, **({} if shortcut is None else {'SHORTCUT': shortcut}))
     fw.fn('home_shortcut_open', C.c_int, C.c_void_p, C.c_void_p)(None, None)
     (name, ctx), = [a[:2] for _, a in fw.calls('navigator_to_with_context')]
     assert C.string_at(name) == page and ctx == context
@@ -2538,15 +2592,20 @@ def test_a_scrubs_presses_are_doubles_and_the_next_waits_for_nothing(fw, ui):
     assert press(5000 + 2 * DOUBLE) == 1 and press.timer.value  # later: a first press again
 
 
-# Photos' viewer steps like Home's carousel.
-def test_photos_viewer_glides_a_photo_a_tick(fw, ui):
-    viewer = Carousel(fw, ui, name='photos_page')
-    key(fw, ui, KEY_NEXT)
-    assert viewer.started == [(-viewer.stride, viewer.duration)]
-
-
 def test_a_glide_that_cannot_hear_its_end_lands_at_once(fw, ui):
     home = Carousel(fw, ui, binds=False)
     key(fw, ui, KEY_NEXT)
     assert len(home.destroyed) == 1 and not home.started and home.menu.ptr(O['SLIDE_ANIMATOR']) == 0
     assert fw.calls('slide_menu_set_value')[-1][1][:2] == (home.menu.at, 3)
+
+
+# ringnav's media keys: Spotify takes Play on every page, but not while the Bluetooth receive page is open
+# (bt__recv_pageflag 2): the key goes on to stock, whose page sends it to the phone, or to a dialog over the page.
+@pytest.mark.parametrize('flag, kind, page', [(2, 'window', 'bluetoothrecv_page'), (2, 'dialog', 'volume_dialog'),
+                                              (0, 'window', 'playing_page')])
+def test_spotify_takes_play_on_every_page_but_while_a_phone_plays_to_the_q2(fw, ui, flag, kind, page):
+    players(fw, spotify=1)
+    fw.var('bt__recv_pageflag', C.c_ubyte).value = flag
+    ui.top = ui.widget(kind, ui.wm, (0, 30, 375, 290), name=page)
+    assert (key(fw, ui, O['KEY_PLAY']) == STOP) == (not flag)
+    assert sent(fw) == ([] if flag else [b'p'])  # Spotify's Play/Pause, as test_headset.py sends it

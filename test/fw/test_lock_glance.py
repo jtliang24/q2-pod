@@ -6,7 +6,7 @@ import ctypes as C
 import pytest
 
 from conftest import O, Config, Deques, block, rgba
-from test_lockscreen import WALLS, AURORA, Bitmaps, Window, draws, handlers
+from test_lockscreen import WALLS, AURORA, Bitmaps, Window, draws, handlers, readable
 from test_upnext import Low
 from test_language import COPY, lang, lines  # noqa: F401  (lang: the fixture)
 from test_nav_loop import Clock
@@ -207,6 +207,27 @@ def test_the_album_is_written_again_only_when_it_changes(fw, mcl, now):
     assert len(writes()) == 2 and g.text('album') == 'Giant Steps'
 
 
+def test_a_new_song_s_title_and_artist_reach_the_lock_window(fw, mcl, now):
+    """Stock writes them only as the window opens: a skip under it kept the last song's (lockscreen.c lock_titles)."""
+    g = Glance(fw, mcl, queue=2)
+    fw.var('g_lockscreen_pageflag', C.c_ubyte).value = 1
+    fw.mock('window_manager_get_top_window', lambda *_: 0x7700)
+    name, artist = fw.var('fw_ctx_g_song_name', C.c_char * 512), fw.var('fw_ctx_g_song_artist', C.c_char * 256)
+    writes = lambda: [args for _, args in fw.calls('widget_set_text_utf8') if args[0] in (g['scrlabel_title'], g['scrlabel_artist'])]
+    name.value, artist.value = b'So What', b'Miles Davis'
+    poll(fw)
+    assert (g.text('scrlabel_title'), g.text('scrlabel_artist')) == ('So What', 'Miles Davis')
+    poll(fw)
+    assert len(writes()) == 2  # once a song
+    name.value = b'Freddie Freeloader'
+    poll(fw)
+    assert g.text('scrlabel_title') == 'Freddie Freeloader' and len(writes()) == 3
+    fw.var('g_backlight_status', C.c_ubyte).value = 0
+    name.value = b'Blue in Green'
+    poll(fw)
+    assert g.text('scrlabel_title') == 'Freddie Freeloader'  # dark: at the next lit pass
+
+
 def test_time_show_off_leaves_the_clock_out(fw, mcl, now):
     """Stock's init hid view_timeinfo for Time show off: no time, AM, weekday or date."""
     g = Glance(fw, mcl, queue=1, info=0)
@@ -233,6 +254,44 @@ def test_the_battery_percent_follows_the_battery_setting(fw, mcl, now, battery, 
     tick(fw)
     assert g.text('battery') == '85%'
     assert [a[0] for n, a in g.win.calls('widget_set_visible') if n == 'battery'][-1] == shown
+
+
+@pytest.mark.parametrize('theme', THEMES)
+@pytest.mark.parametrize('queue, alpha', [(1, 209), (0, 220)])  # beside the small clock, under the large one
+@pytest.mark.parametrize('light', ['0', '1'])
+def test_the_battery_percent_is_the_bar_s_charging_colour_while_the_bar_shows_charging(fw, mcl, now, st, theme, queue,
+                                                                                       alpha, light):
+    """As stock's style lookup answers it while the label paints, at its own alpha in either half: the bar's charging
+    colour while the bar shows charging, kept past the next minute's layout, and the labels' ink after. A second
+    with nothing new writes nothing."""
+    g = Glance(fw, mcl, theme=theme, queue=queue, BATTERY='1', LIGHT=light)
+    readable(fw, g.win)
+    icon, bar_icon, bar_pct = C.create_string_buffer(b'bar_battery', 16), g.win.add('bar_icon'), g.win.add('bar_pct')
+    st('bar_icon', C.c_void_p).value, st('bar_pct', C.c_void_p).value = bar_icon, bar_pct
+    g.texts[bar_pct] = '88%'
+    fw.mock('widget_get_prop_str', lambda w, key, default, *_:
+            C.addressof(icon) if w == bar_icon and C.string_at(key) == b'image' else default)
+
+    def inks():
+        """The percent's colours written in one second, and as the last reaches the screen."""
+        mark = len(g.win.set)
+        tick(fw)
+        written = [v & 0xffffffff for kind, at, k, v in g.win.set[mark:]
+                   if at == g['battery'] and k == 'style:normal:text_color']
+        st('paint_w', C.c_void_p).value = g['battery']
+        last = g.win.props('widget_set_prop_int', 'battery')['style:normal:text_color'] & 0xffffffff
+        return written, style_ink(fw, last)
+    white = rgba(fw.fn('flip_if', C.c_uint, C.c_int, C.c_uint)(int(light), 0xffffff), alpha)
+    green = rgba(O['BATT_CHARGE_RGB'], alpha)
+    assert inks()[1] == white
+    icon.value = b'bar_charge'
+    assert inks() == ([green], green)
+    assert inks() == ([], green)
+    now['tm'] = (6, 7, 1, 0, 4)  # 7:06: the clock laid out again, the percent written white first
+    written, shown = inks()
+    assert len(written) > 1 and written[-1] == green and shown == green
+    icon.value = b'bar_battery'
+    assert inks() == ([alpha << 24 | 0xffffff], white)
 
 
 def test_a_paint_of_another_widget_is_not_its(fw, mcl, now):

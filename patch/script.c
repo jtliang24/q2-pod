@@ -51,11 +51,11 @@ static int face_has(int face, const unsigned *c, int n) {
     return 1;
 }
 
-/* A language pack's font, for the characters GLYPH_FALLBACK_RANGES lists: right-to-left scripts and
- * their joining and direction controls, which no face here has (build.py checks stock's maps none),
- * and the shaped Tamil syllables; and for the shaped Devanagari ones. language.c copies it to the
- * Q2; it is read at the first such character drawn or measured, the UI thread's. Without it they
- * stay as before: stock's blank .notdef. */
+/* A language pack's font draws the right-to-left scripts, which no face here has (build.py checks
+ * stock's maps none), and the shaped Tamil and Devanagari syllables. ringnav_font_glyph answers the
+ * zero-width controls itself. language.c copies it to the Q2; it is read at the first such
+ * character drawn or measured, the UI thread's. Without it they stay as before: stock's
+ * blank .notdef. */
 #define GLYPH_FONT PEQ_ROOT "/mnt/data/q2-font.ttf"
 #define GLYPH_FONT_BYTES (4u << 20)
 /* The shaped Devanagari syllables' codes (devanagari_cluster), past GLYPH_FALLBACK's 16 bits */
@@ -67,34 +67,45 @@ static struct {
     void *bytes; /* stb reads them as long as the font lives: for good */
 } gf;
 
+#define BE16(p) ((unsigned)(p)[0] << 8 | (p)[1])
+#define BE32(p) ((unsigned)(p)[0] << 24 | (p)[1] << 16 | (p)[2] << 8 | (p)[3])
+/* 1 iff the h bytes at b are an sfnt header of version 0x10000 or true and its whole directory,
+ * every table inside a file of n bytes: sfnt_whole's first checks, which language.c makes on a card
+ * file's header before it copies the file. */
+int sfnt_head(const unsigned char *b, unsigned h, unsigned n) {
+    unsigned v, t, i;
+    if (h < 12) return 0;
+    v = BE32(b);
+    if (v != 0x10000 && v != 0x74727565) return 0;
+    t = BE16(b + 4);
+    if (12 + 16 * t > h) return 0;
+    for (i = 0; i < t; ++i) {
+        const unsigned char *r = b + 12 + 16 * i;
+        unsigned off = BE32(r + 8), len = BE32(r + 12);
+        if (len > n || off > n - len) return 0;
+    }
+    return 1;
+}
+
 /* 1 iff the n bytes are a font stb can open without reading outside them: sfnt version 0x10000 or
  * true, a directory that fits, every table inside the file, and what stb's init reads there: cmap,
  * head, hhea, hmtx, loca and glyf present (the first record of a tag counts; offset 0 is "none" to
- * stb), head 54 bytes, hhea 36, maxp 6 when present, cmap room for its record count. A font with no
+ * stb), head 54 bytes, hhea 36 and its line 256 units or more, maxp 6 when present, cmap room for
+ * its record count. A font with no
  * glyf takes stb's CFF path, which is bound by 512 MB, not the table: so OTTO and CFF fonts are
  * refused outright, as is 'ttcf' (its first font's directory is not at 0, and is not walked here).
  * ponytail: stops a cut or short file and everything init reads; a file made to deceive can still
  * fault at draw time, where stb follows offsets and counts inside the cmap subtables, hmtx, kern,
  * GPOS, loca and glyf. A walk of each table stb reads would lift it. */
-#define BE16(p) ((unsigned)(p)[0] << 8 | (p)[1])
-#define BE32(p) ((unsigned)(p)[0] << 24 | (p)[1] << 16 | (p)[2] << 8 | (p)[3])
 int sfnt_whole(const unsigned char *b, unsigned n) {
     static const struct {
         char tag[5];
         unsigned min;
     } need[] = { { "cmap", 4 }, { "head", 54 }, { "hhea", 36 }, { "hmtx", 0 },
                  { "loca", 0 }, { "glyf", 0 },  { "maxp", 6 } };
-    unsigned v, t, i, k;
-    if (n < 12) return 0;
-    v = BE32(b);
-    if (v != 0x10000 && v != 0x74727565) return 0;
+    unsigned t, i, k;
+    if (!sfnt_head(b, n, n)) return 0;
     t = BE16(b + 4);
-    if (12 + 16 * t > n) return 0;
-    for (i = 0; i < t; ++i) {
-        const unsigned char *r = b + 12 + 16 * i;
-        unsigned off = BE32(r + 8), len = BE32(r + 12);
-        if (len > n || off > n - len) return 0;
-    }
     for (k = 0; k < sizeof need / sizeof *need; ++k) {
         const unsigned char *r = b + 12;
         for (i = 0; i < t && memcmp(r, need[k].tag, 4); ++i) r += 16;
@@ -104,6 +115,10 @@ int sfnt_whole(const unsigned char *b, unsigned n) {
         }
         if (BE32(r + 12) < need[k].min) return 0;
         if (k == 0 && BE32(r + 12) < 4 + 8u * BE16(b + BE32(r + 8) + 2)) return 0;
+        /* stb sizes a glyph's bitmap by px over the line, hhea's ascent less descent: 256 units
+         * or more keep each side inside 16 bits at every size the Q2 asks */
+        if (k == 2 && (short)BE16(b + BE32(r + 8) + 4) - (short)BE16(b + BE32(r + 8) + 6) < 256)
+            return 0;
     }
     return 1;
 }
@@ -169,6 +184,77 @@ static font_t *pack_font(void) {
         gf.font = gf.bytes ? font_stb_create("q2-font", gf.bytes) : (font_t *)0;
     }
     return gf.font;
+}
+
+/* The CJK characters default.ttf doesn't keep (build.py CJK_KEEP), as a bitmap: bit c - 0x1100 for
+ * U+1100-U+FAFF, LSB first, 1 where the cut lacks the character, in pages of 256 characters, each
+ * distinct page once in CJK_DROPPED and CJK_PAGES naming each page's. Nothing at U+10000 and up is
+ * kept, so the blocks there are one range. Constant time: every glyph drawn or measured asks. */
+static const unsigned char cjk_dropped_bits[][32] = CJK_DROPPED, cjk_pages[] = CJK_PAGES;
+static int cjk_dropped(unsigned c) {
+    if (c >= 0x10000) return c >= 0x20000 && c <= 0x3ffff;
+    unsigned d = c - 0x1100; /* below U+1100 it wraps past the bitmap */
+    return d < sizeof cjk_pages * 256 &&
+           ((cjk_dropped_bits[cjk_pages[d >> 8]][d >> 3 & 31] >> (d & 7)) & 1);
+}
+
+/* A language pack's cjk.ttf, copied to /mnt/data/q2-cjk.ttf by language.c, for those characters. It
+ * is mapped read-only, so its pages are file-backed and cost no heap, and read at the first such
+ * character the default face lacks, then, while there is none, at the first after each copy
+ * language.c puts in place (cjk_gen). Mapped, it stays mapped for the run, as stb keeps the bytes
+ * it reads. */
+#define CJK_FONT PEQ_ROOT "/mnt/data/q2-cjk.ttf"
+/* path mapped read-only (MAP_PRIVATE), its size in *n; 0 when it can't be opened or mapped, or is
+ * empty or past max bytes. The size is the open file's, so a copy renamed over path meanwhile
+ * can't leave a map longer than its file. The mapping outlives the descriptor, closed here. */
+static void *map_font(const char *path, unsigned max, unsigned *n) {
+    void *f = fopen(path, "rb"); /* demo has no lseek: the stream's size is the open file's too */
+    long size = f && !fseek(f, 0, 2) ? ftell(f) : -1;
+    void *p = 0;
+    if (size > 0 && size <= (long)max &&
+        (p = mmap(0, (unsigned)size, 1, 2, fileno(f), 0)) != (void *)-1)
+        *n = (unsigned)size;
+    else
+        p = 0;
+    if (f) fclose(f);
+    return p;
+}
+
+/* 1 iff path maps and is a font sfnt_whole takes: language.c checks the copy before it takes the
+ * name. */
+int sfnt_file(const char *path) {
+    unsigned n = 0;
+    void *p = map_font(path, CJK_FONT_BYTES, &n);
+    int ok = p && sfnt_whole(p, n);
+    if (p) munmap(p, n);
+    return ok;
+}
+
+/* The face stb makes, named name, of path mapped (map_font, max bytes at most) when sfnt_whole
+ * takes it; else 0, unmapped (sfnt_whole's refusal, or no memory for stb's face). Mapped, it stays
+ * mapped for the run: stb keeps the bytes. */
+font_t *face_file(const char *path, const char *name, unsigned max) {
+    unsigned n = 0;
+    void *p = map_font(path, max, &n);
+    font_t *f = p && sfnt_whole(p, n) ? font_stb_create(name, p) : 0;
+    if (p && !f) munmap(p, n); /* refused by sfnt_whole, or no memory for stb's face */
+    return f;
+}
+
+volatile unsigned cjk_gen;
+/* ponytail: not synchronised, as pack_font isn't: a second thread drawing text can at worst map
+ * the file twice or draw one glyph blank. */
+static font_t *cjk_font(void) {
+    static struct {
+        unsigned tried; /* cjk_gen + 1 at the last read */
+        font_t *font;
+    } cjk;
+    unsigned gen = cjk_gen + 1; /* before the map: a copy put in place meanwhile is read again */
+    if (!cjk.font && cjk.tried != gen) {
+        cjk.tried = gen;
+        cjk.font = face_file(CJK_FONT, "q2-cjk", CJK_FONT_BYTES);
+    }
+    return cjk.font;
 }
 
 /* Tamil and Devanagari lyrics (lyrics.c ly_shape): stb_truetype draws a code point a glyph and
@@ -339,19 +425,42 @@ unsigned devanagari_cluster(const unsigned *text, unsigned n, unsigned *used) {
     return text[0];
 }
 
+/* 1 for the zero-width controls GLYPH_FALLBACK lists: the Arabic letter mark, ZWSP to RLM, the
+ * isolates and U+FEFF, FriBidi's lam-alef filler. stb's get_glyph answers RET_NOT_FOUND for a glyph
+ * with no ink but a space's, so the pack's empty glyph for one counted as missing and moved the pen
+ * on: a gap in every لا. */
+static int zero_width(unsigned c) {
+    return c == 0x61c || (c >= 0x200b && c <= 0x200f) || (c >= 0x2066 && c <= 0x2069) ||
+           c == 0xfeff;
+}
+
 /* font_get_glyph, which the build jumps here from (a leaf: FONT_GLYPH_LEAF), the whole of it: the
- * font's get_glyph, the pack's font's for a character it is for, stock's default.ttf's for one a
- * subset face lacks, a combining mark placed over its letter (mark_place). Bad params (0x10) as
- * stock's for no font, no get_glyph or no glyph. */
+ * font's get_glyph, the pack's font's for a character it is for, a picked theme's face's for one
+ * it has (picked_face), stock's default.ttf's for one a subset face lacks, the pack's cjk.ttf for a
+ * CJK character default.ttf lacks (cjk_dropped), a combining mark placed over its letter
+ * (mark_place). A zero-width control is found, with no ink, as stb answers a space, but with no
+ * advance, whatever the font (zero_width). Bad params (0x10) as stock's for no font, no get_glyph
+ * or no glyph. */
 int ringnav_font_glyph(font_t *font, unsigned chr, unsigned size, void *glyph) {
     const font_t *asked = font;
+    font_t *own;
+    if (font && glyph && zero_width(chr)) {
+        *(glyph_t *)glyph = (glyph_t){ 0 };
+        return 0;
+    }
     if (chr - DEVA_GLYPH < DEVA_GLYPH_COUNT ||
         in_ranges(chr, glyph_ranges, sizeof glyph_ranges / sizeof *glyph_ranges)) {
         font_t *pack = pack_font();
         if (pack) font = pack;
+    } else if ((own = picked_face(font, chr))) {
+        font = own;
     } else if (font && subset_lacks(font, chr)) {
         font_t *stock = font_manager_get_font(font_manager(), "default", size);
         if (stock) font = stock;
+    }
+    if (font && !strcmp((const char *)font, "default") && cjk_dropped(chr)) {
+        font_t *cjk = cjk_font(); /* no pack, no file: stock's blank, as before */
+        if (cjk) font = cjk;
     }
     int (*get)(font_t *, unsigned, unsigned, void *) = font ? P(font, FONT_GET_GLYPH) : (void *)0;
     int r = get && glyph ? get(font, chr, size, glyph) : 0x10;
@@ -387,4 +496,22 @@ const char *theme_face(const unsigned *s, int n, int *px) {
     return face == FONT_CLASSIC_LIGHT ? "classic-light"
            : face == FONT_BOLD        ? "bold"
                                       : (const char *)0;
+}
+
+/* peq.h: c's capital, for Minimal's small capitals and a card theme's caps lines */
+unsigned script_upper(unsigned c) {
+    if ((c >= 'a' && c <= 'z') || (c >= 0xe0 && c <= 0xfe && c != 0xf7) ||
+        (c >= 0x430 && c <= 0x44f))
+        return c - 32;
+    if (c >= 0x450 && c <= 0x45f) return c - 80; /* ѐ to џ */
+    if (c == 0xff) return 0x178;                 /* ÿ */
+    if (c == 0x131) return 'I';                  /* dotless ı */
+    if ((c >= 0x100 && c <= 0x137) || (c >= 0x14a && c <= 0x177) || c == 0x1a1 ||
+        (c >= 0x460 && c <= 0x481) || (c >= 0x48a && c <= 0x4bf) || (c >= 0x4d0 && c <= 0x52f) ||
+        (c >= 0x1ea0 && c <= 0x1ef9))
+        return c & ~1u; /* pairs, the capital even */
+    if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17e) || c == 0x1b0 ||
+        (c >= 0x4c1 && c <= 0x4ce))
+        return (c - 1) | 1; /* pairs, the capital odd */
+    return c == 0x4cf ? 0x4c0 : c;
 }

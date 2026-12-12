@@ -33,7 +33,8 @@ class Cf(C.Structure):
                 ('jobs', C.c_void_p), ('thread', C.c_ulong), ('timer', C.c_uint), ('title_timer', C.c_uint), ('titled', C.c_int),
                 ('saved_album', C.c_uint), ('albums_gen', C.c_uint),
                 *((k, C.c_int) for k in 'screen album running text_albums done total cancel scoped all_sort'.split()),
-                *((k, C.c_void_p) for k in 'all_albums all_stock also'.split()), ('appearing', C.c_int)]
+                *((k, C.c_void_p) for k in 'all_albums all_stock also'.split()), ('appearing', C.c_int),
+                ('favs', C.c_void_p), ('faving', C.c_int)]
 
 
 class Touch(C.Structure):
@@ -1298,9 +1299,10 @@ def test_initial_any_bytes_stay_in_bounds(fw):
 
 def test_the_misc_table_is_sorted_and_is_numbers_punctuation_and_separators():
     source = (ROOT/'patch/coverflow_albums.c').read_text()
-    body = source[source.index('initial_misc[][2] = {'):source.index('/* Initial of the active')]
-    table = [(int(a, 16), int(b, 16)) for a, b in re.findall(r'\{ (0x[0-9a-f]+), (0x[0-9a-f]+) \}', body)]
-    assert all(a <= b for a, b in table) and all(x[1] < y[0] for x, y in zip(table, table[1:]))
+    body = source[source.index('initial_misc[] = {'):source.index('/* Initial of the active')]
+    table = [(int(a, 16), int(b, 16)) for a, b in re.findall(r'MISC\((0x[0-9a-f]+), (0x[0-9a-f]+)\)', body)]
+    assert len(table) == body.count('MISC(') and all(a <= b < a + 256 for a, b in table)  # the span in a byte
+    assert all(x[1] < y[0] for x, y in zip(table, table[1:]))
     listed = {c for a, b in table for c in range(a, b + 1)}
     for c in listed:
         assert unicodedata.category(chr(c))[0] in 'NPZCS', hex(c)  # Cn: newer than this python's Unicode
@@ -1920,35 +1922,222 @@ APP0, EXIF = segment(0xe0, b'JFIF\0' + bytes(9)), segment(0xe1, b'Exif\0\0' + by
 DQT, DHT, DAC = segment(0xdb, bytes(65)), segment(0xc4, bytes(28)), segment(0xcc, bytes(2))
 
 
-def jpeg(sof, w, h, *before):
-    """A JPEG to its scan: SOI, the segments before, the frame header (8 bits, 3 components), SOS."""
-    frame = segment(sof, struct.pack('>BHHB', 8, h, w, 3) + bytes(9))
-    return b'\xff\xd8' + b''.join(before) + frame + segment(0xda, bytes(10)) + bytes(64)
+def jpeg(sof, w, h, *before, parts=3, scan=None):
+    """A JPEG to its scan: SOI, the segments before, the frame header (8 bits, parts components), SOS (scan of them,
+    by default all)."""
+    frame = segment(sof, struct.pack('>BHHB', 8, h, w, parts) + bytes(3 * parts))
+    scan = parts if scan is None else scan
+    return b'\xff\xd8' + b''.join(before) + frame + segment(0xda, bytes([scan]) + bytes(2 * scan + 3)) + bytes(64)
+
+
+def decoy(skipped):
+    """A big progressive JPEG after two bytes libjpeg steps over (a marker with no length, or a stuffed 0xff00).
+    Read as a segment, those two take the frame's own marker for their length, 0xffc2, and that many bytes on,
+    inside the comment that follows the frame, sits a 16 x 16 baseline frame header no decoder reads."""
+    real, small = jpeg(0xc2, 8000, 8000)[2:21], jpeg(0xc0, 16, 16)[2:21]
+    body = bytearray(65533)
+    at = 4 + 0xffc2 - (4 + len(real) + 4)  # where the walk lands, as an offset into the comment
+    body[at:at + len(small)] = small
+    return b'\xff\xd8' + skipped + real + segment(0xfe, bytes(body)) + segment(0xda, bytes(10)) + bytes(64)
+
+
+DRI, COM, APP14 = segment(0xdd, bytes(2)), segment(0xfe, b'made by hand'), segment(0xee, b'Adobe' + bytes(7))
 
 
 @pytest.mark.parametrize('head, big', (
     (png(4000, 4000), 1), (png(1025, 16), 1), (png(16, 1025), 1), (png(70000, 1), 1), (png(1, 70000), 1),
     (png(1024, 1024), 0), (png(4000, 4000)[:20], 0),
     (jpeg(0xc2, 3000, 3000, APP0, EXIF, DQT, DHT, DAC), 1), (jpeg(0xc2, 1025, 16), 1), (jpeg(0xc2, 16, 1025), 1),
-    (jpeg(0xc6, 2000, 2000), 0), (jpeg(0xca, 2000, 2000), 0), (jpeg(0xce, 2000, 2000), 0),
+    (jpeg(0xc6, 2000, 2000), 1), (jpeg(0xca, 2000, 2000), 1), (jpeg(0xce, 2000, 2000), 1), (jpeg(0xc9, 2000, 2000), 1),
+    (jpeg(0xc0, 4000, 4000, scan=1), 1), (jpeg(0xc1, 16, 1025, scan=2), 1), (jpeg(0xc0, 1024, 1024, scan=1), 0),
+    (jpeg(0xc0, 4000, 4000, parts=1), 1), (jpeg(0xc0, 1024, 1024, parts=1), 0), (jpeg(0xc0, 4000, 4000, parts=4), 0),
+    (jpeg(0xc0, 4000, 4000, *[APP0] * 63), 1), (jpeg(0xc0, 4000, 4000, *[APP0] * 62), 0),
     (png(4000, 4000).replace(b'IHDR', b'CgBI'), 0),
     (jpeg(0xc2, 1024, 1024, APP0), 0), (jpeg(0xc0, 4000, 4000, APP0, EXIF), 0), (jpeg(0xc1, 4000, 4000), 0),
     (jpeg(0xc2, 3000, 3000, *[APP0] * 63), 1), (jpeg(0xc2, 3000, 3000, *[APP0] * 64), 1),
     (jpeg(0xc2, 3000, 3000, APP0, b'\xff'), 1), (jpeg(0xc0, 4000, 4000, b'\xff\xff', APP0, b'\xff'), 0),
     (b'\xff\xd8' + bytes(64), 1),
+    (decoy(b'\xff\x01'), 1), (decoy(b'\xff\xd0'), 1), (decoy(b'\xff\xd7'), 1), (decoy(b'\xff\x00'), 1),
+    (jpeg(0xc0, 4000, 4000, APP0, DRI, COM, APP14, DQT), 0), (jpeg(0xc2, 3000, 3000, APP0, DRI, COM, APP14, DQT), 1),
     (b'RIFF\0\0\0\0WEBPVP8 ' + bytes(16), 0)))
 def test_thumb_sends_a_picture_stock_would_decode_whole_to_ffmpeg(fw, head, big):
-    """Stock's PNG reader expands the whole image before its 1024 px test, and libjpeg holds a progressive JPEG's
-    full-size coefficients at any scale, both in demo, the OOM killer's pick (#216): those go to ffmpeg alone, whose
-    child the kernel kills first. A baseline JPEG decodes scaled, so it stays with stock, as does what thumb can't
-    size (a cut-short PNG header, another type) or ffmpeg can't decode (an arithmetic or hierarchical progressive JPEG).
+    """Stock's PNG reader expands the whole image before its 1024 px test, libjpeg holds the full-size coefficients of a
+    JPEG it reads in passes (progressive, arithmetic, hierarchical, or a first scan short of a component) at any
+    scale, and stock's folder-image finder decodes a one-component JPEG unscaled, all in demo, the OOM killer's pick
+    (#216): those over 1024 px go to ffmpeg alone, whose child the kernel kills first, even one ffmpeg can't decode. A
+    colour JPEG whose first scan holds every component decodes scaled in one pass, so it stays with stock, as does what
+    thumb can't size (a cut-short PNG header, another type). A JPEG whose first scan isn't found in its first 64
+    segments counts as one read in passes.
     Fill bytes before a marker are stepped over, and a JPEG whose frame header isn't found in its first 64 segments
-    goes to ffmpeg, as it may be a big progressive one (GHSA-w54x-mvfw-c7v3)."""
+    goes to ffmpeg, as it may be a big progressive one (GHSA-w54x-mvfw-c7v3). So does one with a marker that carries
+    no length before its frame header: libjpeg steps over it, and a length read there led to a frame header of the
+    file's own choosing."""
     g = api(fw)
     card = Card(fw, {'/p/a': head, '/d.ff': b'jpg'})
     builder(fw, card, thumb=True, ff=0)
     assert g.thumb(b'/p/a', b'/d', 160, 160) == 1 and card.files['/d'] == (b'jpg' if big else b'art')
     assert len(fw.calls('toolsThumbSpecCover')) == 1 - big and len(fw.calls('fw_fork')) == big
+
+
+TAG, UNSIZED = b'/tmp/.tmp_picture', b'\xff\xd8' + bytes(64)
+
+
+@pytest.mark.parametrize('hook, src, head, refused', (
+    ('png_thumb', TAG, png(4000, 4000), 1), ('png_thumb', TAG, png(1025, 16), 1), ('png_thumb', TAG, png(16, 1025), 1),
+    ('png_thumb', TAG, png(1024, 1024), 0), ('png_thumb', TAG, jpeg(0xc0, 4000, 4000), 0),
+    ('jpeg_thumb', TAG, jpeg(0xc2, 3000, 3000, APP0, EXIF), 1), ('jpeg_thumb', TAG, jpeg(0xc2, 16, 1025), 1),
+    ('jpeg_thumb', TAG, UNSIZED, 1), ('jpeg_thumb', TAG, jpeg(0xc2, 1024, 1024), 0), ('jpeg_thumb', TAG, jpeg(0xc0, 4000, 4000), 0),
+    ('png_thumb', b'/m/cover.png', png(4000, 4000), 0), ('jpeg_thumb', b'/m/cover.jpg', jpeg(0xc2, 3000, 3000), 0),
+    ('png_thumb', b'/tmp/.tmp_picture2', png(4000, 4000), 0)))
+def test_an_embedded_picture_stock_would_hold_whole_is_none_from_stock(fw, hook, src, head, refused):
+    """toolsGetAlbumCover gives the picture it wrote to /tmp/.tmp_picture to stock's PNG or JPEG thumbnailer by a call
+    of its own, so thumb's test is made again at those routines' entries: such a picture is no art from stock, and no
+    ffmpeg starts there (the caller's fallback runs it, in its own time). Any other goes on into stock with the call's
+    arguments, and so does another caller's file, a folder image, which a picture probe's hook checked before."""
+    stock = f'stock_{hook}_trampoline'
+    card = Card(fw, {src.decode(): head})
+    builder(fw, card, ff=0)
+    fw.mock(stock, lambda *_: 1)
+    got = fw.fn('ringnav_' + hook, C.c_int, C.c_char_p, C.c_char_p, C.c_int, C.c_int)(src, b'/d', 160, 150)
+    assert got == 1 - refused and not fw.calls('fw_fork')
+    calls = [(C.string_at(s), C.string_at(d), w, h) for s, d, w, h, *_ in (args for _, args in fw.calls(stock))]
+    assert calls == ([] if refused else [(src, b'/d', 160, 150)])
+
+
+def probe(fw):
+    return fw.fn('ringnav_picture_info', C.c_int, C.c_char_p, *[C.c_void_p] * 5)
+
+
+@pytest.mark.parametrize('hook, n', (('picture_info', 6), ('picture_probe', 5)))
+@pytest.mark.parametrize('head, refused', (
+    (png(1024, 1024), 0), (jpeg(0xc0, 4000, 4000, APP0, EXIF), 0), (jpeg(0xc2, 1024, 1024), 0),
+    (b'RIFF\0\0\0\0WEBPVP8 ' + bytes(16), 0), (png(4000, 4000), 1), (jpeg(0xc2, 3000, 3000, APP0, EXIF), 1), (UNSIZED, 1),
+    (jpeg(0xc0, 4000, 4000, scan=1), 1), (jpeg(0xc0, 4000, 4000, parts=1), 1), (jpeg(0xca, 2000, 2000), 1)))
+def test_a_picture_stock_s_finder_reads_is_checked_before_stock_reads_it(fw, hook, n, head, refused):
+    """toolsGetTidalPictureInfo reads the type and size of each picture toolsGetExternCover (a folder's images) and
+    toolsTidalSpecCover (Tidal's and AirPlay's covers) look at, a JPEG's with jpeg_start_decompress, before any
+    decoder, and toolsGetPictureInfo does the same for toolsThumbSpecCover (Folder view's own folder images, online
+    thumbnails), the lock screen's pictures and Now Playing's cover file: one stock would hold whole is no picture
+    there, stock's body never runs and no ffmpeg starts; any other goes on into it with all its arguments, and its
+    answer comes back."""
+    builder(fw, Card(fw, {'/m/cover.jpg': head}), ff=0)
+    stock = f'stock_{hook}_trampoline'
+    fw.mock(stock, lambda *_: 1)
+    path, outs = b'/m/cover.jpg', [C.c_int() for _ in range(n - 1)]
+    fn = fw.fn('ringnav_' + hook, C.c_int, C.c_char_p, *[C.c_void_p] * (n - 1))
+    assert fn(path, *[C.addressof(o) for o in outs]) == 1 - refused and not fw.calls('fw_fork')
+    calls = [(C.string_at(a[0]), *a[1:n]) for _, a in fw.calls(stock)]
+    assert calls == ([] if refused else [(path, *[C.addressof(o) for o in outs])])
+
+
+def finder(fw, card):
+    """Stock's folder-image finder over /m: cover.jpg first, as it puts the cover and folder names first, then the
+    folder's other picture, back.jpg; the first its probe (ringnav_picture_info, stock's body answering) passes is
+    stock's decoder's, written to dst."""
+    info = probe(fw)
+    fw.mock('stock_picture_info_trampoline', lambda *_: 1)
+
+    def find(track, dst, *_):
+        for name in ('/m/cover.jpg', '/m/back.jpg'):
+            if name in card.files and info(name.encode(), 0, 0, 0, 0, 0) == 1:
+                card.files[C.string_at(dst).decode()] = b'stock ' + name.encode()
+                return 1
+        return 0
+    fw.mock('toolsGetExternCover', find)
+
+
+@pytest.mark.parametrize('head, refused', ((jpeg(0xc2, 3000, 3000), 1), (jpeg(0xc0, 3000, 3000, parts=1), 1),
+                                           (jpeg(0xc2, 1000, 1000), 0)))
+def test_player_cover_a_folder_image_kept_from_stock_goes_to_ffmpeg(fw, head, refused):
+    """Now Playing: a cover.jpg stock would hold whole goes to ffmpeg before stock's finder is asked, which would
+    refuse it and show the folder's back.jpg instead; a small one is stock's, with no process."""
+    g = api(fw)
+    player_rig(fw)
+    card = Card(fw, {'/m/a.mp3': b'', '/m/cover.jpg': head, '/m/back.jpg': jpeg(0xc0, 600, 600), '/d.ff': b'jpg'})
+    builder(fw, card, ff=0)
+    finder(fw, card)
+    assert g.coverflow_player_cover(b'/m/a.mp3', b'/d', 240, 240) == 1
+    assert card.files['/d'] == (b'jpg' if refused else b'stock /m/cover.jpg') and len(fw.calls('fw_fork')) == refused
+    assert len(fw.calls('toolsGetExternCover')) == 1 - refused
+
+
+@pytest.mark.parametrize('head, refused', ((jpeg(0xc2, 3000, 3000), 1), (png(4000, 4000), 1), (jpeg(0xc2, 1000, 1000), 0)))
+def test_album_cover_a_folder_image_kept_from_stock_goes_to_ffmpeg_whatever_the_track(fw, head, refused):
+    """The Albums grid's call gives a cover.jpg stock would hold whole to ffmpeg, as on Now Playing, for an MP3 album
+    too, before stock's finder, which would show the folder's back.jpg instead; a small one is the finder's, with no
+    process. A track row's call, which has no folder fallback, asks no finder."""
+    g = api(fw)
+    card = Card(fw, {'/m/a.mp3': b'', '/m/cover.jpg': head, '/m/back.jpg': jpeg(0xc0, 600, 600), '/d.ff': b'jpg'})
+    builder(fw, card, ff=0)
+    finder(fw, card)
+    assert g.coverflow_grid_cover(b'/m/a.mp3', b'/d', 110, 110) == 0 and not fw.calls('toolsGetExternCover')
+    assert g.coverflow_album_cover(b'/m/a.mp3', b'/d', 110, 110) == 1
+    assert card.files['/d'] == (b'jpg' if refused else b'stock /m/cover.jpg') and len(fw.calls('fw_fork')) == refused
+    assert len(fw.calls('toolsGetExternCover')) == 1 - refused
+
+
+def test_album_cover_a_big_cover_ffmpeg_fails_on_is_a_miss_after_one_show(fw):
+    """An MP3 album whose only picture is a cover.jpg stock would hold whole and ffmpeg can't decode: its first row
+    tries ffmpeg on the cover, the finder (which refuses it) and ffmpeg on the track, and shows none; the next asks
+    nothing, leaving stock's own fallback."""
+    g = api(fw)
+    card = Card(fw, {'/m/a.mp3': b'', '/m/cover.jpg': jpeg(0xc2, 3000, 3000)})
+    builder(fw, card, ff=0)
+    finder(fw, card)
+    assert g.coverflow_album_cover(b'/m/a.mp3', b'/d', 110, 110) == 0 and '/d' not in card.files
+    assert len(fw.calls('fw_fork')) == 2 and len(fw.calls('toolsGetExternCover')) == 1
+    assert g.coverflow_album_cover(b'/m/a.mp3', b'/d', 110, 110) == 0
+    assert len(fw.calls('fw_fork')) == 2 and len(fw.calls('toolsGetExternCover')) == 1
+
+
+def test_album_cover_a_track_row_s_miss_leaves_the_album_row_its_cover(fw):
+    """An Ogg track's row (Folder view) that ffmpeg found no picture in is remembered apart from its album's row,
+    which still gives the folder's big cover.jpg to ffmpeg rather than leave stock's finder its back.jpg."""
+    g = api(fw)
+    card = Card(fw, {'/m/a.opus': b'', '/m/cover.jpg': jpeg(0xc2, 3000, 3000), '/m/back.jpg': jpeg(0xc0, 600, 600)})
+    builder(fw, card, ff=0)
+    finder(fw, card)
+    assert g.coverflow_grid_cover(b'/m/a.opus', b'/d', 110, 110) == 0 and len(fw.calls('fw_fork')) == 1
+    card.files['/d.ff'] = b'jpg'
+    assert g.coverflow_album_cover(b'/m/a.opus', b'/d', 110, 110) == 1 and card.files['/d'] == b'jpg'
+    assert len(fw.calls('fw_fork')) == 2 and not fw.calls('toolsGetExternCover')
+
+
+def test_album_cover_an_mp3_album_with_nothing_kept_from_stock_costs_no_process(fw):
+    """An MP3 album without art: the call asks stock's finder once and, with nothing kept from stock, leaves the row
+    to stock's own fallback, starting no ffmpeg on the cover.jpg stock's decoder failed on."""
+    g = api(fw)
+    card = Card(fw, {'/m/a.mp3': b'', '/m/cover.jpg': b'x'})
+    builder(fw, card, ff=0)
+    fw.mock('toolsGetExternCover', lambda *_: 0)
+    assert g.coverflow_album_cover(b'/m/a.mp3', b'/d', 110, 110) == 0
+    assert len(fw.calls('toolsGetExternCover')) == 1 and not fw.calls('fw_fork') and '/d' not in card.files
+
+
+@pytest.mark.hostile('coverflow_art.c:ringnav_airplay_art')
+def test_an_airplay_cover_name_reaches_stock_only_as_the_receiver_writes_it(fw):
+    """ringnav_airplay_art at airplaySetArtcoverInfo's entry: the receiver's own cover-<32 hex digits>.jpg or .png goes
+    on to stock, the same pointer; any other name goes nowhere, so stock keeps the cover it had."""
+    fw.mock('stock_airplay_art_trampoline', lambda *_: None)
+    art = fw.fn('ringnav_airplay_art', None, C.c_void_p)
+    md5 = b'0123456789abcdef' * 2
+    taken = [block(fw, b'cover-' + md5 + ext) for ext in (b'.jpg', b'.png')]
+    refused = [b'', b'\xff' * 255, b'cover-' + md5[:-1] + b'\xff.jpg', b'/etc/passwd', b'../../mnt/mmc/a.webp',
+               b'cover-' + md5 + b'.jpg/../../x.jpg', b'../cover-' + md5 + b'.jpg', b'..', b'.cover-' + md5 + b'.jpg',
+               b'.' + md5 + b'.jpg', b'cover-' + md5[:16] + b' ' + md5[17:] + b'.jpg', b'cover-' + md5 + b'.jpg ',
+               b'cover-$(id)' + md5[5:] + b'.jpg', b'cover-`id`' + md5[4:] + b'.jpg', b'cover-' + md5[:-1] + b';.jpg',
+               b'cover-' + md5 + b'.jpg;id', b'cover-' + md5 + b'.jpg|id', b'cover-' + md5 + b'.jpg&', b'cover-' + md5 + b".jpg'",
+               b'Cover-' + md5 + b'.jpg', b'cover-' + md5.upper() + b'.jpg', b'cover-' + md5 + b'.JPG',
+               b'cover-' + md5[:-1] + b'g.jpg', b'cover-' + md5[:-1] + b'.jpg', b'cover-' + md5 + b'0.jpg',
+               b'cover-' + md5 + b'.gif', b'cover-' + md5 + b'.jpgx', b'cover-' + md5 + b'.jp', b'cover-', b'now_playing',
+               b'cover-' + md5 + b'.png/../x.png', b'cover-' + md5[:-1] + b':.jpg', b'cover_' + md5 + b'.jpg']
+    for name in refused:
+        art(block(fw, name))
+    art(None)
+    assert not fw.calls('stock_airplay_art_trampoline')
+    for name in taken:
+        art(name)
+    assert [args[0] for _, args in fw.calls('stock_airplay_art_trampoline')] == taken
 
 
 def ogg_rig(fw, cover=0, status=1 << 8, ogg=b'/m/a.ogg'):
@@ -1977,6 +2166,19 @@ def test_grid_cover_an_ogg_by_any_case_does(fw, track):
     ogg_rig(fw, ogg=track)
     g.coverflow_grid_cover(track, b'/d', 1, 1)
     assert fw.calls('fw_fork')
+
+
+def test_grid_cover_a_picture_kept_from_stock_goes_to_ffmpeg_whatever_the_track(fw):
+    """An .mp3 whose tag holds a 4000 px PNG: stock's thumbnailer is kept from it, so toolsGetAlbumCover has no art, and
+    the row's cover comes from ffmpeg as an Ogg's does. A track stock just had no art for still costs no process."""
+    g = api(fw)
+    card = ogg_rig(fw, ogg=b'/m/a.mp3')
+    card.files['/tmp/.tmp_picture'] = png(4000, 4000)
+    thumbnailer = fw.fn('ringnav_png_thumb', C.c_int, C.c_char_p, C.c_char_p, C.c_int, C.c_int)
+    fw.mock('toolsGetAlbumCover', lambda *_: thumbnailer(TAG, b'/d', 1, 1))
+    assert g.coverflow_grid_cover(b'/m/a.mp3', b'/d', 1, 1) == 0 and len(fw.calls('fw_fork')) == 1
+    fw.mock('toolsGetAlbumCover', lambda *_: 0)
+    assert g.coverflow_grid_cover(b'/m/b.mp3', b'/d', 1, 1) == 0 and len(fw.calls('fw_fork')) == 1
 
 
 def test_grid_cover_a_miss_is_remembered(fw):
@@ -2523,7 +2725,7 @@ def test_split_makes_a_name_s_row_one_card_per_album_in_its_place(fw):
 def test_hide_duplicate_albums_keeps_the_first_card_of_a_name_and_artist(fw, on):
     """album_cmp keeps a name's albums in other folders apart, each a card; on (CFDUPALBUMS), a card named as one before
     it by the same artist, ASCII case aside, goes: the first stays where it was."""
-    Config(fw, **({'CFDUPALBUMS': '1'} if on else {}))
+    Config(fw, CFDUPALBUMS=str(on))
     q = Deques(fw)
     albums = [(1, 'Abbey', 'Beatles', '/m/A/1.flac'), (2, 'abbey', 'BEATLES', '/m/B/1.mp3'), (3, 'Abbey', 'Other', '/m/C/1.flac'),
               (4, 'Help', 'Beatles', '/m/H/1.flac'), (5, 'Abbey', 'Beatles', '/m/D/1.flac')]
@@ -2902,7 +3104,7 @@ class Homes:
                 row = ui.make(view, 'view', 0, 60 * i, 375, 60)
                 b = ui.make(row, 'button', 10, 60 * i, 355, 60)
                 ui.make(b, 'hscroll_label', 80, 10, 200, 40)
-                ui[ui.make(b, 'image', 10, 10, 50, 50)].image = ('stream_radio', 'file:///mnt/mmc/apps/x/icon.png')[i]
+                ui[ui.make(b, 'image', 10, 10, 50, 50)].image = ('stream_spotify', 'file:///mnt/mmc/apps/x/icon.png')[i]
         self.sets, self.lib, self.stream = self.lists['homeset'], self.lists['homelib'], self.lists['homestream']
         self.carousel = []
         if carousel:
@@ -3064,7 +3266,7 @@ def test_the_streaming_row_takes_home_s_row_height_and_decodes_the_build_s_icons
     for b in rows_of(ui, h.stream):
         assert ui.at(b) == (0, 0, SPLIT_W, 70)  # the main list's row height
         assert ui.at(ui.of('hscroll_label', b)[0])[1::2] == (0, 70)
-    assert loads == [(h.art, b'classic_light_stream_radio')]  # a card app's own file waits for the pane
+    assert loads == [(h.art, b'classic_light_stream_spotify')]  # a card app's own file waits for the pane
     ui.click(h.rows['img_services'])
     assert stock_bg[1] == 1
 
@@ -3077,8 +3279,9 @@ def test_the_streaming_row_opens_the_page_in_full(fw, stock_bg):
 
 @pytest.mark.parametrize('home', ('0', '1', '2'))
 @pytest.mark.parametrize('theme', (MINIMAL, CLASSIC, MODERN))
-@pytest.mark.parametrize('shortcut, shown, label', (('0', 0, 'rockbox'), ('6', 1, 'Games'), ('11', 0, 'Favourites'),
-                                                    ('12', 1, 'Rated Artists'), ('13', 1, 'Favourites')))
+@pytest.mark.parametrize('shortcut, shown, label', (('0', 0, 'rockbox'), ('6', 1, 'Games'), ('11', 0, 'Playlists'),
+                                                    ('12', 1, 'Rated Artists'), ('13', 1, 'Sleep Timer'),
+                                                    ('14', 1, 'Playlists')))
 def test_the_shortcut_row_sits_after_folder_unless_rockbox_is_missing_or_none(fw, theme, home, shortcut, shown, label):
     # None hides the row in every layout and theme; the carousel's card stays, naming the default as with no choice. A
     # card app not on the card hides it too, named by its id
@@ -3606,11 +3809,11 @@ def name_at(t):
 
 
 def test_a_built_in_service_s_pane_is_its_icon_and_name(fw):
-    t, ui, home, b, canvas, paint = service_rig(fw, 'stream_radio')
+    t, ui, home, b, canvas, paint = service_rig(fw, 'stream_spotify')
     side = t['pane_svc_px']
-    b.images['classic_light_stream_radio'] = (side, side, rgba(1, 1, lambda x, y: (0, 0, 0, 0)))  # the build's, made at it
+    b.images['classic_light_stream_spotify'] = (side, side, rgba(1, 1, lambda x, y: (0, 0, 0, 0)))  # the build's, made at it
     paint()
-    assert b.loads == ['classic_light_stream_radio'] and not b.unloads  # the build's copy, at the pane's size
+    assert b.loads == ['classic_light_stream_spotify'] and not b.unloads  # the build's copy, at the pane's size
     assert [i[1:] for i in canvas.images] == [icon_at(t, side)] and not b.made  # drawn as it is: nothing scaled
     assert canvas.texts == [('Spotify', name_at(t), t['pane_count_px'])]
 
@@ -3690,17 +3893,17 @@ def test_a_service_icon_that_won_t_load_shows_the_card_apps_own(fw):
 
 
 def test_a_long_service_name_shrinks_to_three_quarters_then_loses_its_end(fw):
-    t, ui, home, b, canvas, paint = service_rig(fw, 'stream_radio', name='Internet Radio Stations')
+    t, ui, home, b, canvas, paint = service_rig(fw, 'stream_spotify', name='Spotify Connect Receiver')
     paint()
     (text, box, px), = canvas.texts
     px0 = t['pane_count_px']
     assert box == name_at(t) and px <= px0 * 3 // 4
-    assert text.endswith('…') and 'Internet Radio Stations'.startswith(text[:-1])
+    assert text.endswith('…') and 'Spotify Connect Receiver'.startswith(text[:-1])
     assert len(text) * (px0 * 3 // 4) * .75 <= box[2] < (len(text) + 1) * (px0 * 3 // 4) * .75  # as much as fits
 
 
 def test_no_service_row_or_name_draws_no_service(fw):
-    t, ui, home, b, canvas, paint = service_rig(fw, 'stream_radio', name='')
+    t, ui, home, b, canvas, paint = service_rig(fw, 'stream_spotify', name='')
     ui[home.row_label].text = None
     paint()
     assert not canvas.texts
@@ -3709,7 +3912,7 @@ def test_no_service_row_or_name_draws_no_service(fw):
     assert not canvas.images and not canvas.texts
 
 
-# The pages' pieces, shared with photos.c and navigation.c
+# The pages' pieces, shared with navigation.c
 
 def bar_title(fw, ui, scratch, width):
     """Classic's bar title, width px: a caption of n characters measures 10 n px."""
@@ -3755,11 +3958,11 @@ def test_an_empty_page_says_so_and_a_bar_still_reads_its_name(fw, theme):
     ui = Ui(fw)
     page = ui.make(0, 'window')
     body = ui.make(page, 'view')
-    page_list_or(fw, page, body, b'Photos', b'No photos', 0)
+    page_list_or(fw, page, body, b'Most Played', b'No plays yet', 0)
     labels = ui.of('hscroll_label', body)
-    assert [ui[w].text for w in labels if ui[w].visible] == ['No photos']
+    assert [ui[w].text for w in labels if ui[w].visible] == ['No plays yet']
     read = [ui[w].text for w in labels if ui[w].name == '_page_title' and not ui[w].visible]
-    assert read == (['Photos'] if theme == CLASSIC else [])
+    assert read == (['Most Played'] if theme == CLASSIC else [])
     assert ui.at(ui.of('list_view', body)[0])[3] == 0  # no rows
 
 
@@ -3871,15 +4074,15 @@ class Th(C.Structure):
                 ('hold_k', C.c_int), ('arch', C.c_float), ('seen_arch', C.c_float)]
 
 
-def captions(fw, theme, scoped=0, albums=(('Abbey', 'Beatles'), ('Help', 'Beatles')), also=0, appearing=0):
+def captions(fw, theme, scoped=0, albums=(('Abbey', 'Beatles'), ('Help', 'Beatles')), also=0, appearing=0, favs=0):
     t = themed(fw, theme)
     ui = Ui(fw)
     recs = [Rec(n, artist=a) for n, a in albums]
     deque_of(fw, recs)
     c = cf(fw)
-    c.albums, c.scoped, c.screen, c.also, c.appearing = 0x5000, scoped, COVERS, also, appearing
+    c.albums, c.scoped, c.screen, c.also, c.appearing, c.favs = 0x5000, scoped, COVERS, also, appearing, favs
     c.slide = ui.make(0, 'slide_menu')
-    cards = (bool(also) and not appearing) + (len(recs) > 1) if scoped == ARTIST_ALBUMS else scoped != 0
+    cards = (bool(also) and not appearing) + (bool(favs) and not appearing) + (len(recs) > 1) if scoped == ARTIST_ALBUMS else scoped != 0
     for _ in range(len(recs) + cards):
         ui.make(c.slide, 'image')
     c.name, c.artist = ui.make(0, 'hscroll_label'), ui.make(0, 'hscroll_label')
@@ -3908,6 +4111,20 @@ def test_the_card_after_the_albums_is_named_for_what_it_does(fw, scoped, also, a
     c.sort = SORT_RATING
     titles(at)
     assert (ui[c.name].text, ui[c.artist].text) == (card, '')
+
+
+# An artist with songs in My Fav: Favourites after Also Appears On… (when it has one), before All albums; none while
+# the albums it appears on show.
+@pytest.mark.parametrize('also, appearing, cards', ((0x6000, 0, ['Also Appears On\u2026', 'Favourites', 'All albums']),
+                                                   (0, 0, ['Favourites', 'All albums']),
+                                                   (0x6000, 1, ['All albums'])))
+def test_an_artist_s_favourites_have_a_card_of_their_own(fw, also, appearing, cards):
+    _, ui, c, titles = captions(fw, MINIMAL, ARTIST_ALBUMS, also=also, appearing=appearing, favs=0x7000)
+    named = []
+    for at in range(2, 2 + len(cards)):
+        titles(at)
+        named.append(ui[c.name].text)
+    assert named == cards
 
 
 def test_classic_s_captions_are_in_now_playing_s_face(fw):
@@ -4061,7 +4278,7 @@ def test_a_gone_playlist_song_says_why_it_doesn_t_play(fw, card, said):
 from test_nav_loop import Clock, Flip, Land  # noqa: E402
 import test_nav_paint  # noqa: E402  its theme(): the settings the C reads
 
-W_W, W_H, CANVAS_LCD, LCD_FILL_COLOR, REC_PATH = O['W_W'], O['W_H'], O['CANVAS_LCD'], O['LCD_FILL_COLOR'], O['REC_PATH']
+W_W, CANVAS_LCD, LCD_FILL_COLOR, REC_PATH = O['W_W'], O['CANVAS_LCD'], O['LCD_FILL_COLOR'], O['REC_PATH']
 FLIP_H, BACK_W, BACK_H = 294, 294, 285
 RET_REPEAT = 8
 

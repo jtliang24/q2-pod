@@ -4,11 +4,11 @@ scrub, Return and close) and the browser's search, Downloads hub, Storage Manage
 tick. The protocol, the state file's parse and the browser's core are test_streaming.py's, whose struct mirrors and
 enums these share."""
 import ctypes as C
+import struct
 
 import pytest
 
-from conftest import O, SPOT_NOSOCK, Config, Files
-from test_radio import Clock
+from conftest import O, SPOT_NOSOCK, Config, Files, key_event
 from test_streaming import (A_CAPS, A_DOWNLOAD, A_PLAY, A_PREVIEW, A_REMOVE, A_SIGNOUT, L_CONFIRM, L_DOWNLOADS, L_JOB,
                             L_LIST, L_REMOVE, L_SELECT, L_STORAGE, S_OLD, S_PAIR, S_WAIT, Br, Sp, Wk, track)
 
@@ -21,6 +21,19 @@ SPOT_BAR_W, DOUBLE_CLICK_MS, SCRUB_MS = O['SPOT_BAR_W'], O['DOUBLE_CLICK_MS'], O
 RET_REPEAT, RET_STOP = 8, 11
 STOPPED, PLAYING, PAUSED = 1, 2, 3
 ALL_CAPS = [b'download', b'collections', b'collection', b'playcollection', b'downloadliked', b'jobs', b'job', b'remove']
+
+
+class Clock:
+    """time_now_ms, sleep_ms passing it on, and clock_gettime's CLOCK_MONOTONIC (now_ms) in step."""
+    def __init__(self, fw, now=100000):
+        self.now = now
+        fw.mock('time_now_ms', lambda *_: self.now)
+        fw.mock('sleep_ms', lambda ms, *_: self.step(ms))
+        fw.mock('fw_clock_gettime', lambda which, t, *_: struct.pack_into('<qq', (C.c_char * 16).from_address(t), 0,
+                                                                          self.now // 1000, self.now % 1000 * 1000000))
+
+    def step(self, ms):
+        self.now += ms
 
 
 class Ui(C.Structure):
@@ -91,12 +104,6 @@ def handler(fw, w, event):
     """The newest handler w has for event, as AWTK would call it."""
     fn, ctx = [(a[2], a[3]) for _, a in fw.calls('widget_on') if a[0] == w and C.c_int(a[1]).value == event][-1]
     return lambda e=None: C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(fn)(ctx, e)
-
-
-def key_event(key):
-    event = C.create_string_buffer(0x40)
-    C.c_int.from_address(C.addressof(event) + O['EVENT_KEY']).value = key
-    return event
 
 
 class Timers:
@@ -414,7 +421,8 @@ class Np:
         return self.fw.fn('spot_key', C.c_int, C.c_void_p, C.c_uint)(self.ui.page, key)
 
     def keyup(self, key):
-        return handler(self.fw, self.ui.page, EVT_KEY_UP)(C.addressof(key_event(key)))
+        event = key_event(key)  # kept until the handler has read it
+        return handler(self.fw, self.ui.page, EVT_KEY_UP)(C.addressof(event))
 
     def paint(self, w, canvas):
         self.fw.fn('spot_paint', None, C.c_void_p, C.c_void_p)(w, canvas.address)
@@ -910,7 +918,8 @@ class Browser:
         handler(self.fw, w, event)()
 
     def key(self, key):
-        return handler(self.fw, self.br.page, EVT_KEY_UP)(C.addressof(key_event(key)))
+        event = key_event(key)  # kept until the handler has read it
+        return handler(self.fw, self.br.page, EVT_KEY_UP)(C.addressof(event))
 
     def back(self):
         assert self.key(KEY_RETURN) == RET_STOP

@@ -25,7 +25,9 @@ TIMEZONES = host.tools_build.TIMEZONES  # g_time_zone's zones: (label, TZ) by in
 class Flash:
     """/mnt/data, which a power-off keeps: config.ini as {(section, key): text}, and the files."""
     def __init__(self, **ini):
-        self.ini, self.files = {}, {}
+        # Setup's key (Q2POD SETUP): a Q2 that has run Setup, so a test that reaches Home opens none; test_setup.py
+        # takes it away
+        self.ini, self.files = {(b'Q2POD', b'SETUP'): b'0'}, {}
         for name, value in ini.items():
             section, key = name.split('_', 1)
             self.ini[section.encode(), key.encode()] = value.encode()
@@ -167,7 +169,9 @@ class Screen:
     def labels(self, root):
         for w in self.subtree(root):
             if self.types[w] == 'hscroll_label' and w in self.texts and self.names.get(w) != '_setting_value':
-                value = self.lookup(self.parent(w), '_setting_value')
+                # a page's title sits in the window, which holds no value of its own: only a row's parent has one
+                parent = self.parent(w)
+                value = self.lookup(parent, '_setting_value') if self.types[parent] != 'window' else 0
                 yield w, self.texts[w] + (': ' + self.texts[value] if value and value in self.texts else '')
 
     def rows(self, root=None):
@@ -463,8 +467,9 @@ def test_classic_asks_to_restart_and_boots_into_its_own_geometry(fw, library, tm
     assert q2.protect == [] and written(q2, 0) == []  # Minimal is SET0, what stock's text holds
     minimal = client(q2)
     appearance(q2)
+    q2.fw.mock('fw_access', lambda *_: -1)  # no Studio file on the card: no Card Theme row
     q2.screen.click('Theme')
-    assert sorted(q2.screen.rows()) == sorted(themes)  # a row for each theme in assets/themes
+    assert sorted(q2.screen.rows()) == sorted(themes[:4])  # a row for each theme in assets/themes but Compact, a card theme's base
     q2.confirm = 0  # Cancel
     q2.screen.click('Classic')
     assert q2.dialogs == ['dialog/confirminfo_dialog'] and q2.flash.get('IPOD', 'THEME') is None
@@ -729,7 +734,7 @@ def no_such_file(q2):
 
 def startup_picture(q2):
     """Stock's config_init: SYSSET SCREENSAVERPATH into the picture, or the default when it is not a file by its
-    access call, which tools/build.py points at lockscreen_access (0x504d24)."""
+    access call, which tools/build.py points at lockscreen_access (0x5087d0)."""
     saved = q2.flash.ini.get((b'SYSSET', b'SCREENSAVERPATH'), DEFAULT_WALL)
     access = q2.fw.fn('lockscreen_access', C.c_int, C.c_char_p, C.c_int)
     picture(q2).value = saved if saved == DEFAULT_WALL or access(saved, 4) == 0 else DEFAULT_WALL  # R_OK
@@ -738,7 +743,7 @@ def startup_picture(q2):
 class Pictures:
     """Stock's get_screensaver_image (stock_saverlist_trampoline) and p_deque_screensaverlist, which it fills: the
     default and the card's images. It resets a picture that is neither the default nor a file by its access call
-    (0x505724): hooked, tools/build.py's lockscreen_access; unhooked, stock's own, to which no built-in is a file."""
+    (0x5091d0): hooked, tools/build.py's lockscreen_access; unhooked, stock's own, to which no built-in is a file."""
     def __init__(self, q2, names, hooked=True):
         self.names, self.held = list(names), []
         access = q2.fw.fn('lockscreen_access', C.c_int, C.c_char_p, C.c_int)
@@ -1325,9 +1330,9 @@ def nearest(x):
 @pytest.fixture
 def response_level():
     """Stock's responseSetVolume level, a byte at a fixed address the poll writes: put back after."""
-    saved = C.c_byte.from_address(0xa4cbb5).value
+    saved = C.c_byte.from_address(0xa527f5).value
     yield
-    C.c_byte.from_address(0xa4cbb5).value = saved
+    C.c_byte.from_address(0xa527f5).value = saved
 
 
 def test_control_device_volume_hands_the_volume_to_the_headset_and_follows_its_keys(q2, response_level):

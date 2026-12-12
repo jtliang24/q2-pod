@@ -13,7 +13,7 @@ import host
 from conftest import O, Files, block, in_fork, Config, rgba, st
 from test_nav_loop import LIBC, Clock, Flip, Land  # coverflow_render.c's cf_flip_t, fl; coverflow_land.c's land
 
-W_X, W_Y, W_W, W_H, W_PARENT = O['W_X'], O['W_Y'], O['W_W'], O['W_H'], O['W_PARENT']
+W_X, W_PARENT = O['W_X'], O['W_PARENT']
 CANVAS_LCD, LCD_FILL_COLOR = O['CANVAS_LCD'], O['LCD_FILL_COLOR']
 EVT_DESTROY = O['EVT_DESTROY']
 STOCK_RED, PAPER, INK = O['STOCK_RED'], O['LIGHT_PAPER'], O['LIGHT_INK']
@@ -1110,7 +1110,7 @@ def paint_bg(fw, w, canvas, stock=0):
     return fw.fn('ringnav_paint_bg', C.c_int, C.c_void_p, C.c_void_p)(w, canvas.p)
 
 
-PH_GREY = O['PH_GREY']
+PRESS_GREY = O['PRESS_GREY']
 
 
 def press_row(world, width=375, h=52, style='s_btn_listitem', state='pressed', tile=False):
@@ -1131,7 +1131,7 @@ def test_a_pressed_row_is_grey_in_the_selection_s_shape(fw, world, rounded, inse
     canvas = Canvas(fw)
     assert paint_bg(fw, row, canvas, stock=5) == 5  # the row's own (clear) background is still stock's
     _, _, w, h = world.at(row)
-    assert canvas.rounded == [((inset, 0, w - 2 * inset, h), PH_GREY, h // 2 if inset else 0)]
+    assert canvas.rounded == [((inset, 0, w - 2 * inset, h), PRESS_GREY, h // 2 if inset else 0)]
     assert paint_bg(fw, button, canvas, stock=5) == 0 and len(fw.calls('stock_paint_bg_trampoline')) == 1
 
 
@@ -1145,7 +1145,7 @@ def test_a_pressed_row_s_centred_button_is_the_row_s_body(fw, world, rounded, in
     button = world.add(row, 'btn', 'button', box=(20, 4, 335, 70), style='s_btn_listitem', state_for_style='pressed')
     canvas = Canvas(fw)
     paint_bg(fw, row, canvas)
-    assert canvas.rounded == [((inset, 0, 375 - 2 * inset, 78), PH_GREY, 39 if inset else 0)]
+    assert canvas.rounded == [((inset, 0, 375 - 2 * inset, 78), PRESS_GREY, 39 if inset else 0)]
     assert paint_bg(fw, button, canvas, stock=5) == 0 and len(fw.calls('stock_paint_bg_trampoline')) == 1
 
 
@@ -1155,7 +1155,7 @@ def test_the_other_list_buttons_press_grey_too(fw, world, style):
     row, _ = press_row(world, style=style)
     canvas = Canvas(fw)
     paint_bg(fw, row, canvas)
-    assert [c for _, c, _ in canvas.rounded] == [PH_GREY]
+    assert [c for _, c, _ in canvas.rounded] == [PRESS_GREY]
 
 
 @pytest.mark.parametrize('style, state', [('s_btn_white', 'pressed'), ('s_btn_listitem', 'normal')])
@@ -1192,7 +1192,7 @@ def test_a_pressed_tile_is_grey_inside_its_card(fw, world, rounded, radius):
     assert canvas.rounded == []  # the tile draws its own
     assert paint_bg(fw, tile, canvas, stock=5) == 0
     inset = O['TILE_INSET']
-    assert canvas.rounded == [((inset, inset, 125 - 2 * inset, 52 - 2 * inset), PH_GREY, radius)]
+    assert canvas.rounded == [((inset, inset, 125 - 2 * inset, 52 - 2 * inset), PRESS_GREY, radius)]
 
 
 def test_a_row_its_own_target_draws_its_pill_as_its_background(fw, world):
@@ -1202,7 +1202,7 @@ def test_a_row_its_own_target_draws_its_pill_as_its_background(fw, world):
     row = world.add(surface, 'row', 'list_item', box=(0, 0, 375, 52), style='s_listitem_black', state_for_style='pressed')
     world.add(row, 'title', 'label', box=(20, 0, 300, 52))
     canvas = Canvas(fw)
-    assert paint_bg(fw, row, canvas, stock=5) == 0 and canvas.rounded == [((0, 0, 375, 52), PH_GREY, 0)]
+    assert paint_bg(fw, row, canvas, stock=5) == 0 and canvas.rounded == [((0, 0, 375, 52), PRESS_GREY, 0)]
 
 
 def test_a_childless_page_is_no_row(fw, world):
@@ -1571,7 +1571,7 @@ def sync(fw, win):
 
 @pytest.mark.parametrize('name, title', [('playing_page', 'Now Playing'), ('playing_page_stock', 'Now Playing'),
                                          ('coverflow_page', 'Cover Flow'), ('equalizer_page', 'EQ'),
-                                         ('spotify_page', 'Spotify'), ('radionp_page', 'Internet Radio'),
+                                         ('spotify_page', 'Spotify'),
                                          ('usbmode_page', ''),  # USB mode's: no wordmark
                                          ('saverscreen_page', '')])  # the lock screen's date has the bar
 def test_a_page_known_by_name_titles_the_bar(fw, world, st, name, title):
@@ -2698,6 +2698,38 @@ def test_each_tab_s_label_has_a_shadow_a_pixel_above_it(fw, world, st):
                                                      for n, (x, y, w, h) in zip(TABS, boxes)]
     assert all(c & 0xffffff == 0 and 0 < c >> 24 < 255 for _, _, c, _ in canvas.texts)  # black, faint
     assert canvas.fill == 0xff123456
+
+
+@pytest.mark.parametrize('number', [CLASSIC, MINIMAL])
+def test_a_tab_s_word_too_long_for_its_box_is_drawn_smaller(fw, world, st, number):
+    """Each word at the largest size, down from its style's, whose width (here px x chars / 2) is within its box less 4
+    px, in every state; a word that fits keeps its style's. Classic's shadow follows the label's face and size."""
+    theme(fw, number)
+    win = search_window(world)
+    ui_load(fw, st, b'search_dialog', win)
+    fw.mock('stock_search_init_trampoline', lambda *_: 9)
+    fw.fn('ringnav_search_init', C.c_int, C.c_void_p, C.c_void_p)(win, 0x77)
+    group = named(world, win, 'tab_button_group')
+    words, base = ['Songs', 'A' * 10, 'Albums', 'A' * 40], 21 if number == CLASSIC else 22
+    for name, word in zip(TABS, words):
+        tab = named(world, win, name)
+        world.set_text(tab, word)
+        world[tab].props['style:normal:font_size'] = base  # the bin's, which the test's window lacks
+    canvas = Canvas(fw)
+    fw.mock('canvas_measure_text', lambda c, s, n, *_: canvas.font[1] * n / 2)
+    paint_bg(fw, group, canvas)
+    boxes = [world.at(named(world, win, n))[2] - 4 for n in TABS]
+    want = [min(base, max(12, int(b * 2 // len(w)))) for b, w in zip(boxes, words)]
+    assert want[0] == base and 12 < want[1] < base and want[3] == 12
+    for name, px_ in zip(TABS, want):
+        props = world[named(world, win, name)].props
+        assert props['style:normal:font_size'] == px_ and props.get('style:focused_of_active:font_size', px_) == px_
+    if number == CLASSIC:
+        assert [t[3] for t in canvas.texts] == [('classic-light', px_) for px_ in want]
+    assert st('search_tabs', C.c_void_p).value == group
+    for gone in world.on(win, EVT_DESTROY):
+        gone()
+    assert st('search_tabs', C.c_void_p).value is None
 
 
 # Classic's New Playlist and Rename: the keyboard's page under the bar.

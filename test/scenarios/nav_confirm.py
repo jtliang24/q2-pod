@@ -70,7 +70,9 @@ for gap in (0,100,DC-1):
     assert m.release()==11 and m.release(gap)==0
     assert m.screens==[0] and not m.u.mem_read(syms['g_backlight_status'],1)[0]
     m.advance(1000); assert not m.clicks and not m.timers
-    # A release while off follows the real stock wake path, with no menu activation.
+    # A release while off follows the real stock wake path, with no menu activation: stock's awake_screen,
+    # run as stock's, its window redraw answered 0.
+    m.handlers.pop(syms['awake_screen']); m.mock('widget_invalidate_force')
     assert m.release()==0 and m.screens==[0,1]
     assert m.u.mem_read(syms['g_backlight_status'],1)[0]==1 and not m.clicks; passed()
 # A page still sliding in takes Centre, but a double press there still turns the screen off; a slow
@@ -156,7 +158,7 @@ assert not m.timers and not m.clicks and m.screens==[0]; passed()
 # Audit the stock creation path independently: live offset, duration, easing,
 # completion address and deselection agree with the fields used by the patch.
 m=Machine(); w=m.page('home_page','slide_menu')
-m.call(address=0x606290,args=(w,-240,0,0),gap=0)
+m.call(address=0x60a240,args=(w,-240,0,0),gap=0)
 a=m.get(w+O['SLIDE_ANIMATOR'])
 assert m.get(a+O['ANIM_DURATION'])==150 and signed(m.get(a+O['ANIM_X_TO']))==-240
 assert m.slide_callbacks[a]==(syms['slide_menu_on_scroll_done'],w)

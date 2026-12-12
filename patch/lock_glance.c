@@ -299,7 +299,10 @@ static void clock_place(void) {
         put(gl.battery, G.right - 170, G.date_y - G.date_gap, 170, G.date_px + 5, G.date_px,
             ROLE_INFO, "right", GL_TEXT_A);
     }
-    if (gl.battery) widget_set_visible(gl.battery, ipod_battery() != 0, 0);
+    if (gl.battery) { /* put wrote it white: sync's lock_battery_ink looks again */
+        widget_set_visible(gl.battery, ipod_battery() != 0, 0);
+        widget_set_prop_int(gl.battery, "_charging", 0);
+    }
     gl.minute = now ? hour * 60 + min : -1;
 }
 
@@ -322,7 +325,7 @@ static void song_lines(void) {
     tk_snprintf(s, sizeof s, "%d:%02d / %d:%02d", sec / 60, sec % 60, total / 60, total % 60);
     retext(gl.place, s);
     if (n)
-        tk_snprintf(s, sizeof s, tr("%u of %u"), pos + 1, n);
+        tk_snprintf(s, sizeof s, tr("%u of %u"), playback_place(pos) + 1, n);
     else
         *s = 0;
     retext(gl.count, s);
@@ -345,11 +348,13 @@ static void sync(int force) {
     int minute = tm ? tm[2] * 60 + tm[1] : -1, changed = force || mode != gl.mode;
     gl.mode = mode;
     if (changed || minute != gl.minute) clock_place();
-    /* stock's battery percent, which it still writes in its hidden view_timeinfo */
+    /* stock's battery percent, which it still writes in its hidden view_timeinfo, in the bar's
+     * charging colour while it charges, at clock_place's alpha */
     widget_t *stock_battery = gl.win ? widget_lookup(gl.win, "label_battery", 1) : 0;
     char pct[16];
     if (stock_battery && !widget_get_text_utf8(stock_battery, pct, sizeof pct))
         retext(gl.battery, pct);
+    lock_battery_ink(gl.battery, mode == GL_CLOCK ? GL_DAY_A : GL_TEXT_A);
     if (song) {
         /* another song, or its cover file written since (np_art_key holds the file's size and
          * time): every song's cover shares one file name, so the ground is sampled again; and
@@ -579,7 +584,7 @@ static void paint_slider(canvas_t *canvas) {
             box(canvas, cx + 2 + i, cy - 9 + i, 1, 19 - 2 * i, 0xff6b6b6bu, 0);
         return;
     }
-    unsigned arrow = 0xff000000u | (bright_tone(on) ? flat_ink[1] : 0xffffffu);
+    unsigned arrow = 0xff000000u | flat_over(on);
     box(canvas, cx - 12, cy - 2, 14, 4, arrow, 0);
     for (int i = 0; i < 8; ++i) box(canvas, cx + 2 + i, cy - 7 + i, 1, 15 - 2 * i, arrow, 0);
 }

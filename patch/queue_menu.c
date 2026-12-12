@@ -65,8 +65,10 @@ enum {
     QA_MORE,
     QA_NEW_PLAYLIST,
     QA_EDIT_PLAYLISTS,
+    QA_IMPORT_PLAYLISTS,
     QA_REPAIR_PLAYLIST,
-    QA_SORT
+    QA_SORT,
+    QA_SAVE_QUEUE
 };
 #define QM_SORTS 4 /* qm_choice: the held row's list's orders, after the play modes */
 
@@ -90,11 +92,11 @@ static widget_t *qm_under(void) {
 
 /* A row of more than a song, which the picker adds as Play Next queues it (qm_collect) on the UI
  * thread (playlists.c pl_add_songs), not as stock's add of the selected row would: that runs on a
- * thread of stock's (0x4b4750), where batch_add_file (0x4ff344) fills and reads the staging deque
+ * thread of stock's (0x4b48c0), where batch_add_file (0x502d44) fills and reads the staging deque
  * staged_into points elsewhere from the UI thread, adds without a limit, and for an Albums row
  * takes every album of the name; a Coverflow cover has no showlist row at all. The class stock's
  * add takes the songs as: a folder's files 1, their tags read from each file as stock's folder
- * add reads them (0x4ff918), any other row's 0xf001. 0 for a song's own row, in a list or
+ * add reads them (0x503318), any other row's 0xf001. 0 for a song's own row, in a list or
  * playing, whose add stays stock's; but a Search song's is its own: stock's reads the showlist. */
 int qm_own_songs(void) {
     return (qm.qm_kind == QM_SONG && !QM_SEARCH) || qm.qm_kind == QM_PLAYING ? 0
@@ -339,8 +341,24 @@ void artist_page(unsigned cls, void *r) {
 #endif
     qm_restore_on(page);
 }
+/* The row Go to Artist and Now Playing More's Artist info open the artist page with, which names
+ * the page: under Album Artist (artist_type 1) r named by its album artist, the playing file's as
+ * Now Playing reads it (a folder queue's rows have none), copied into row with r's strings, which
+ * the page's init copies; with no album artist, or under Artist, r itself. */
+static void *artist_row(void *r, unsigned *row) {
+    const char *aa = now_tag(r, REC_ALBUM_ARTIST);
+    if (I(artist_type, 0) != 1 || !aa || !*aa) return r;
+    memcpy(row, r, REC_SIZE);
+    P(row, REC_ARTIST) = (void *)aa;
+    return row;
+}
+/* Artist info's playing row (tools/build.py MORE_ARTIST_ROW), as Go to Artist's. */
+void *ringnav_more_artist(void *queue, unsigned i) {
+    static unsigned row[REC_SIZE / 4];
+    return artist_row(deque_at(queue, i), row);
+}
 
-/* Now Playing's More rows, for this record: Album info (0x5397cc) fills the album query and opens
+/* Now Playing's More rows, for this record: Album info (0x53d2ec) fills the album query and opens
  * playerjumpinfo_page; Artist info opens artistinfo_page with {class, record}. A song played in
  * Coverflow, or with Artist albums: Coverflow, goes to the album's tracks in Coverflow instead, as
  * Go to Artist reaches its covers. A card app's song goes to the app's page when it offers one
@@ -354,7 +372,8 @@ static void qm_goto(void *r, int album) {
         coverflow_goto_album(r))
         return;
     if (!album) {
-        artist_page(qm.qm_cls, r);
+        unsigned row[REC_SIZE / 4];
+        artist_page(qm.qm_cls, artist_row(r, row));
         return;
     }
     memcpy(qm.qm_classinfo, info, sizeof qm.qm_classinfo);
@@ -374,9 +393,10 @@ static void qm_goto(void *r, int album) {
 /* Deferred so the dialog is never closed under its own click dispatch. */
 static int qm_open(const void *unused);
 
-/* New Playlist (edit 0) and Select Playlists… run once the dialog is destroyed, so the Playlists
- * page is on top however its close animates (playlists.c's click acts on the top page only), and
- * from the pass after, so the covers never close inside the dialog's destroy. */
+/* New Playlist (edit 0), Select Playlists… (1) and Import Playlists (2) run once the dialog is
+ * destroyed, so the Playlists page is on top however its close animates (playlists.c's click acts
+ * on the top page only), and from the pass after, so the covers never close inside the dialog's
+ * destroy. */
 static int qm_edit_run(const void *info) {
     playlists_edit((int)(long)P(info, TIMER_CTX));
     return 0;
@@ -410,9 +430,8 @@ static int qm_lit(const void *unused) {
 static int qm_run(const void *unused) {
     qm.qm_timer = 0;
     if (!st.qm_dialog) return 0;
-    if (qm.qm_action == QA_NEW_PLAYLIST || qm.qm_action == QA_EDIT_PLAYLISTS)
-        widget_on(st.qm_dialog, EVT_DESTROY, qm_edit_due,
-                  (void *)(long)(qm.qm_action == QA_EDIT_PLAYLISTS));
+    unsigned edit = qm.qm_action - QA_NEW_PLAYLIST; /* playlists_edit's: New, Select, Import */
+    if (edit <= 2) widget_on(st.qm_dialog, EVT_DESTROY, qm_edit_due, (void *)(long)edit);
     if (qm.qm_action >= 100 && qm.qm_choice == QM_SORTS) {
         /* before the close: Albums loads its list as it comes back, inside it */
         unsigned n;
@@ -440,6 +459,8 @@ static int qm_run(const void *unused) {
         qm.qm_choice = 0;
     } else if (r && a == QA_CHAPTERS) {
         chapters_open(r);
+    } else if (r && a == QA_SAVE_QUEUE) {
+        playlist_save_queue(qm.qm_queue);
     } else if (r && a == QA_QUEUE) {
         /* A shuffle's play order is not the list's: ours (Up Next). A Play Next stock's Shuffle was
          * holding (ringnav_shuffle) goes first in it, as advanced play has no forced pick. */
@@ -470,7 +491,7 @@ static int qm_run(const void *unused) {
     } else if (a == QA_REPAIR_PLAYLIST && r) {
         repair_playlist(qm.qm_page, I(r, REC_DISC));
 #endif
-    } else if (a == QA_NEW_PLAYLIST || a == QA_EDIT_PLAYLISTS) {
+    } else if (edit <= 2) {
         /* the page's own, not the playlist's: qm_edit_due */
     } else if (a == QA_MORE) {
         widget_t *more = np_more(); /* clicked as a tap would, so stock's own handler opens it */
@@ -504,7 +525,7 @@ static int qm_run(const void *unused) {
         fav_told(r, 0);
         st.np_seen = 0;
         if (cls == 0xf00a)
-            g_delete_flag = 1;          /* My Fav reloads, as Now Playing's heart (0x53cafc) */
+            g_delete_flag = 1;          /* My Fav reloads, as Now Playing's heart (0x54061c) */
     } else if (r && a == QA_PLAYLIST) { /* the playlist page's add mode adds the selected row */
         unsigned n = 1;
         qm_songs_free();
@@ -764,7 +785,8 @@ static int qm_open(const void *unused) {
     }
     unsigned cls = qm.qm_cls;
     int song = qm.qm_kind == QM_SONG || qm.qm_kind == QM_COVERFLOW || qm.qm_kind == QM_PLAYING;
-    const char *album = P(r, REC_ALBUM), *artist = P(r, REC_ARTIST);
+    unsigned copy[REC_SIZE / 4];
+    const char *album = P(r, REC_ALBUM), *artist = P(artist_row(r, copy), REC_ARTIST);
     /* a song by its title: the player's parse names a folder play's untagged record */
     char name[512];
     const char *tag = song ? now_tag(r, REC_TITLE) : (void *)0;
@@ -792,6 +814,7 @@ static int qm_open(const void *unused) {
     if (qm.qm_kind == QM_PLAYING) {
         if (chapter_file(r)) acts[n++] = QA_CHAPTERS;
         acts[n++] = QA_QUEUE;
+        acts[n++] = QA_SAVE_QUEUE;
     }
     if (!song) acts[n++] = QA_SHUFFLE;
     if (song) acts[n++] = checkFavExist(r) ? QA_UNFAV : QA_FAV;
@@ -827,11 +850,11 @@ static int qm_open(const void *unused) {
         acts[n++] = QA_REPAIR_PLAYLIST;
 #endif
     if (qm.qm_kind == QM_PLAYLIST) acts[n++] = QA_MORE; /* its dots' page */
-    /* the list's own rows, which its covers hide: Select Playlists… is Classic's select mode; a
-     * toolbar's page edits from its toolbar */
+    /* the list's own rows, which its covers hide: Select Playlists… is Classic's select mode, which
+     * holds Import; a toolbar's page imports from its Import tile */
     if (qm.qm_kind == QM_PLAYLIST && coverflow_playlist(page)) {
         acts[n++] = QA_NEW_PLAYLIST;
-        if (!geom_val(V_TOOLBAR)) acts[n++] = QA_EDIT_PLAYLISTS;
+        acts[n++] = geom_val(V_TOOLBAR) ? QA_IMPORT_PLAYLISTS : QA_EDIT_PLAYLISTS;
     }
     unsigned orders_n;
     int order;
@@ -857,8 +880,10 @@ static int qm_open(const void *unused) {
                                         N_("More…"),
                                         N_("New Playlist"),
                                         N_("Select Playlists…"),
+                                        N_("Import Playlists"),
                                         N_("Repair Playlist"),
-                                        0 };
+                                        0,
+                                        N_("Save Queue as Playlist") };
     char rated[128];
     /* stock sortselect row styles */
     int painted = own_hold(), pitch = painted ? theme()->page_row : QM_ROW;

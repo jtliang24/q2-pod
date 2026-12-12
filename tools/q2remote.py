@@ -50,10 +50,10 @@ CARD = "/mnt/mmc"
 LOG = "/tmp/q2-demo.log"  # --dev builds' demo output (tools/build.py LOG_HOOK)
 TRAILER = re.compile(rb"\n\0q2rc=(\d+)\n\Z")  # run()'s last line: the exit status
 SETTLE_S, SETTLE_POLL_S, REBOOT_WAIT_S = 5, .15, 360
-# demo's byte globals at stock V1.36's addresses, as build/*/peq_platform.h has them; test/remote.py checks them.
-GLOBALS = {"backlight": ("g_backlight_status", 0x9b3214), "usb": ("g_usblink_status", 0xa4ca5f),
-           "keylock": ("g_keylock_flag", 0xa4cba5), "lockscreen": ("g_lockscreen_pageflag", 0xa4ca7f),
-           "volume": ("g_volume", 0xa4cbb5)}
+# demo's byte globals at stock V1.39's addresses, as build/*/peq_platform.h has them; test/remote.py checks them.
+GLOBALS = {"backlight": ("g_backlight_status", 0x9b8854), "usb": ("g_usblink_status", 0xa5269f),
+           "keylock": ("g_keylock_flag", 0xa527e5), "lockscreen": ("g_lockscreen_pageflag", 0xa526bf),
+           "volume": ("g_volume", 0xa527f5)}
 # The same bytes in V2.1's demo (an M1 Plus build's peq_platform.h: backlight_status, usblink_status, keylock_flag,
 # lockscreen_pageflag, volume), read on a Q2 with an md-rotary-knob.
 M1_GLOBALS = {"backlight": 0x97cae4, "usb": 0xa059f4, "keylock": 0xa05aa0, "lockscreen": 0xa059fc, "volume": 0x97cb10}
@@ -424,7 +424,7 @@ def install(tar):
         raise ValueError("update.tar reads back differently from the card; check the card")
 
 
-# stock's TF card update by hand (update_firmware, 0x5028e0, then its dialog's timer, 0x499594): the card's update.tar
+# stock's TF card update by hand (update_firmware, 0x506304, then its dialog's timer, 0x499714): the card's update.tar
 # unpacked and checked against its firmware_v20.info, then the flag that boots the recovery system, which flashes
 # recovery-update/. Stock's battery gate asks for this much or a cable; here a cable is not enough.
 FLASH_BATTERY, GAUGE = 16, "/sys/devices/i2c-0/0-0062/cw2015_capacity"

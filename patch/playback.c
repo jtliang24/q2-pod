@@ -63,6 +63,13 @@ static int back_to __attribute__((section(".scratch"))),
  * ponytail: RAM only, so a reboot mid-shuffle keeps Shuffle; a queue-file header field fixes it. */
 static int unshuffle __attribute__((section(".scratch")));
 unsigned playback_loads __attribute__((section(".scratch")));
+/* The Shuffle button's count and the songs it counted (heard_step), the playing one last, oldest
+ * first: read from what plays, never changing it. */
+#define HEARD_MAX 250
+static struct {
+    unsigned loads, size, count, n; /* the load and queue size seen; the playing song's number */
+    unsigned idx[HEARD_MAX];        /* queue indices (a queue may pass 65,535); n 0: not counting */
+} heard __attribute__((section(".scratch")));
 /* The wheel's ticks. Stock's encoder thread looks at the wheel once per 80 ms (200 ms after
  * touching) and ticks at most once a look, dropping any travel past its threshold: on the device
  * a tick took 27 units of travel against a threshold of 12, a fast half turn gave a single tick,
@@ -181,7 +188,7 @@ int wheel_remote(int n) {
 
 /* main_loop_queue_event (tools/build.py QUEUE_LEAF): the one way into the UI loop's queue, for
  * every input thread, SyncLink's keys and idle requests alike; full, it drops its oldest event. The
- * touch thread (tslib_run, 0x635c50) posts an event of type 0 for every sample with no pressure
+ * touch thread (tslib_run, 0x639c00) posts an event of type 0 for every sample with no pressure
  * while it holds no finger down, which the loop hands the window manager as EVT_NONE. Twenty of
  * them would evict a queued release, and the wheel and Centre were dead until a tap (inferred).
  * They mean nothing, so they are not queued; everything else goes to stock's poster.
@@ -266,7 +273,7 @@ volatile int wheel_held __attribute__((section(".scratch"))); /* a finger on the
 void wheel_sample(int *ts, int ret, char *info) {
     if (ret <= 0) return;
     if (!ts[2]) { /* lifted */
-        /* Stock's lift path (0x638a68) ticks on an x away from its touch-down x, 0 once it has seen
+        /* Stock's lift path (0x63ca18) ticks on an x away from its touch-down x, 0 once it has seen
          * this touch's lift, per sample and past wheel_post's guard: it only ever sees that x. */
         ts[0] = wh_anchor;
         wh_anchor = 0;
@@ -409,10 +416,20 @@ int ringnav_speed(int mode) {
 
 /* A local track whose MP4 index would not fit in RAM (mp4_fits) is never opened: the decoder
  * would take the whole device down with it, at boot again through Memory Playback. */
-static const char *track_path(int at) {
+static void *rec_at(int at) {
     void *q = queue();
-    void *r = q && at >= 0 && (unsigned)at < deque_size(q) ? deque_at(q, (unsigned)at) : 0;
+    return q && at >= 0 && (unsigned)at < deque_size(q) ? deque_at(q, (unsigned)at) : 0;
+}
+static const char *track_path(int at) {
+    void *r = rec_at(at);
     return r && I(r, REC_TYPE) == 8 ? P(r, REC_PATH) : 0;
+}
+/* Nor, silently, is a path stock's player has no room for: mclStartPlayer and mcl_open_preload
+ * copy the record's REC_PATH, whatever its type, into a 0x600 stack buffer, then expand each } to
+ * %0x7d in place, unbounded (player_no_room). */
+static int no_room(int at) {
+    void *r = rec_at(at);
+    return r && player_no_room(P(r, REC_PATH));
 }
 static int
     too_long; /* set where mclStartPlayer runs, maybe off the UI thread; toasted by the poll */
@@ -423,12 +440,16 @@ static int
  * ponytail: RAM taken since that file's start is not counted; a boot's first start always checks.
  */
 static char started[1024];
+static void *refused; /* the queue record last refused here, until a start fits (next_song) */
 int playback_start_fits(void) {
     const char *path = track_path(M(MCL_POS));
+    refused = rec_at(M(MCL_POS));
+    if (no_room(M(MCL_POS))) return 0;
     if (path && strcmp(path, started) && !mp4_start_fits(path, started)) {
         too_long = 1;
         return 0;
     }
+    refused = 0;
     tk_snprintf(started, sizeof started, "%s", path ? path : ""); /* a stream: the book is closed */
     return 1;
 }
@@ -437,7 +458,8 @@ int ringnav_open_preload(void) {
     /* A gapless handoff does not run player_initconfig: reopen at a speed boundary. A track too
      * long to open goes through mclStartPlayer, whose hook declines it. */
     const char *path = track_path(M(MCL_PREPOS));
-    if (speed_read(M(MCL_PREPOS)) != g_playspeed_mode || (path && !mp4_fits(path))) {
+    if (speed_read(M(MCL_PREPOS)) != g_playspeed_mode || (path && !mp4_fits(path)) ||
+        no_room(M(MCL_PREPOS))) {
         M(MCL_PRELOAD) = -1; /* stock's failed attempt: do not rescan on every auto-change tick */
         return 1;
     }
@@ -995,7 +1017,7 @@ int ringnav_mode(int mode) {
     int initconfig = __builtin_return_address(0) == (void *)INITCONFIG_MODE_RET;
     if (initconfig) {
         /* A new hciplayer has no filter: peq_chain attaches again. With the EQ on,
-         * player_initconfig's own set_equalizer_value (0x51e068, before this call) has put it in
+         * player_initconfig's own set_equalizer_value (0x521b28, before this call) has put it in
          * already. */
         if (!g_equalizer_flag) peq_chained = 0;
     }
@@ -1022,6 +1044,9 @@ static int list_end(void) {
 unsigned auto_nexts __attribute__((section(".scratch"))); /* tracks that ended by themselves */
 static int next_song(int automatic) {
     auto_nexts += automatic != 0;
+    /* Repeat One starts its track again at a natural change: one playback_start_fits refused would
+     * be tried again at once, and again. From it, the change moves on as Next does. */
+    int stuck = automatic && refused && refused == rec_at(M(MCL_POS));
     if (follow_queue() || !s.active) {
         if (list_end()) {
             close_preload();
@@ -1031,8 +1056,9 @@ static int next_song(int automatic) {
             mclStop();
             return -1;
         }
-        return stock_next_trampoline(automatic);
+        return stock_next_trampoline(automatic && !(stuck && M(MCL_MODE) == 1));
     }
+    if (stuck && s.repeat == 3) automatic = 0;
     int next = playback_successor(automatic);
     if (next < 0) {
         close_preload();
@@ -1188,7 +1214,7 @@ static int change_music(int next) {
     *skip = was;
     return result;
 }
-/* on_wm_timer_dialog's skip past a file it can't play (jalr player_next_music, 0x4f4dd4, which
+/* on_wm_timer_dialog's skip past a file it can't play (jalr player_next_music, 0x4f555c, which
  * tail-branches here with ra restored) is the only Next nobody pressed; its Folder Skip load stamps
  * nothing either. */
 /* UNPLAYABLE_NEXT_RET: m1plus_q2.inc, m1plus_offsets.inc */
@@ -1235,7 +1261,7 @@ void playback_np(void) {
 }
 /* Picks of the playing file reach player_start from PAGE_PICK_RET, ALBUM_PLAY_RET and
  * ALBUMINFO_PLAY_RET (m1plus_q2.inc, m1plus_offsets.inc); none reads its result. */
-/* The same row of the same list: nothing starts. SyncLink's (0x5264c4, 0x5266b4), off the UI
+/* The same row of the same list: nothing starts. SyncLink's (0x529f84, 0x52a174), off the UI
  * thread, stays silent, the track playing on. From another list stock loads it, and the poll goes
  * back to the place. Not a press: an app's .play (press_natural), Shuffle Albums' load, DLNA and
  * online. An album's Play All then opens Now Playing, as a song's row does. */
@@ -1365,7 +1391,7 @@ static void reverse_rows(void *queue, unsigned from, unsigned to) {
 }
 /* Play Next or Add: the tracks land at pos+1 (next) or the end, and every queue index moves with
  * them. The stock side (deque, shuffle pool, last pick, previous index, gapless preload) is kept
- * whether or not advanced play is on; the preload closes as mclSetPlayMode @0x5bd98c does, flag -1,
+ * whether or not advanced play is on; the preload closes as mclSetPlayMode @0x5c14c0 does, flag -1,
  * then advanced play's own state follows. Returns the index the first track lands at. */
 unsigned playback_queue_insert(void *queue, void *add, int next) {
     unsigned size = deque_size(queue), n = deque_size(add), pos = (unsigned)M(MCL_POS);
@@ -1387,6 +1413,9 @@ unsigned playback_queue_insert(void *queue, void *add, int next) {
     if (M(MCL_LASTPOS) != -1 && (unsigned)M(MCL_LASTPOS) >= at) M(MCL_LASTPOS) += (int)n;
     /* back_to is the previous index + 1 (0 none), shifted like the rest */
     if (back_to && (unsigned)back_to - 1 >= at) back_to += (int)n;
+    for (unsigned i = 0; i < heard.n; ++i) /* the Shuffle button's songs counted, shifted too */
+        if (heard.idx[i] >= at) heard.idx[i] += n;
+    heard.size += n;
     /* A preload always targets pos+1 (or the wrap); only an insert there makes it stale. */
     if (M(MCL_PRELOAD) == 1 && at == pos + 1) {
         if (M(MCL_FD) != -1) send(M(MCL_FD), "{mcl-closegapless\\null}", 23, 0);
@@ -1816,7 +1845,7 @@ int playback_resumed(void *r) {
     return pending && s.resume_elapsed && (unsigned)M(MCL_POS) == s.resume_pos &&
            fnv(FNV_SEED, P(r, REC_PATH)) == s.resume_key;
 }
-/* Stock Shuffle's next, drawn ahead so Crossfade can ask about the file. Stock's pick (0x5ba7d0)
+/* Stock Shuffle's next, drawn ahead so Crossfade can ask about the file. Stock's pick (0x5be2d0)
  * takes the current index out of the pool and sets the position to a random one left there, which
  * stays until it is current: so ringnav_shuffle overrides the position with this draw, a uniform
  * one of the same set. Neither touches the pool. The two records say the queue under it hasn't
@@ -1853,6 +1882,96 @@ int playback_peek(unsigned at) {
     peek.now = 0;
     return to;
 }
+/* The Shuffle button's play: stock Shuffle (mode 2) on a local queue, advanced play off. */
+int playback_stock_shuffle(void) {
+    return !s.active && M(MCL_MODE) == 2 && local_class(M(MCL_TYPE));
+}
+/* The Shuffle button's count, from what the UI thread sees playing (playback_poll, playback_place,
+ * playback_played); it writes only heard. The song playing when a pass first finds the Shuffle
+ * button on, or as a list loads (playback_loads: a pick, a restart's restore, Folder Skip's next
+ * folder), is 1; each change after it is one more. Stock's Previous (ringnav_prev's back_to and
+ * back_at name it) back to the song before counts one less and takes the playing one off; one that
+ * lands elsewhere (a second Previous in a row draws at random; the first song has none before it)
+ * puts its song in the playing one's place. A queue size changed by anything but Play Next or Add
+ * to Queue (playback_queue_insert shifts idx), such as stock's View Queue delete or a card app's
+ * remove, keeps the count and only the playing song. ponytail: two changes inside one pass count
+ * once; stock's pick hooked would see each. */
+static void heard_step(void) {
+    unsigned at = (unsigned)M(MCL_POS), size = queue() ? deque_size(queue()) : 0;
+    if (!playback_stock_shuffle() || at >= size) {
+        heard.n = 0;
+        return;
+    }
+    if (!heard.n || heard.loads != playback_loads) {
+        heard.loads = playback_loads, heard.count = 1;
+        heard.n = 1, heard.idx[0] = at;
+    } else if (size != heard.size) {
+        heard.n = 1, heard.idx[0] = at;
+    } else if (at != heard.idx[heard.n - 1]) {
+        int back = back_to && (unsigned)back_to - 1 == heard.idx[heard.n - 1] && back_at == (int)at;
+        if (back && heard.n >= 2 && heard.idx[heard.n - 2] == at) {
+            --heard.n;
+            --heard.count;
+        } else if (back) {
+            heard.idx[heard.n - 1] = at;
+        } else {
+            if (heard.n == HEARD_MAX) { /* the oldest out */
+                --heard.n;
+                memmove(heard.idx, heard.idx + 1, heard.n * sizeof *heard.idx);
+            }
+            heard.idx[heard.n++] = at;
+            ++heard.count;
+        }
+    }
+    heard.size = size;
+}
+/* Stock Shuffle's next, in ringnav_shuffle's order: a Play next, back after Previous, then the
+ * draw, made here (shuffle_peek, -2 when none can be) only when draw; else the one held, or -1. */
+static int shuffle_next(int draw) {
+    unsigned at = (unsigned)M(MCL_POS), n = queue() ? deque_size(queue()) : 0;
+    if (at >= n || n < 2) return -1;
+    int to = shuffle_forced();
+    if (to >= 0) return to;
+    if (back_to && (int)at == back_at && (unsigned)back_to <= n) return back_to - 1;
+    return draw ? shuffle_peek(at) : peek_holds(at) ? (int)peek.index : -1;
+}
+/* The Shuffle button's next as it stands, read only: the draw stays for ringnav_shuffle. -1 for
+ * none (under 2 in the pool, after a Folder Skip jump) or another play. */
+int playback_held(void) { return playback_stock_shuffle() ? shuffle_next(0) : -1; }
+/* Now Playing's "X of N" (np_bar.c, lock_glance.c, btmeta.c), on the UI thread: the playing track's
+ * place in a shuffle's order, so it counts 1, 2, 3 as it plays and starts again with Repeat All's
+ * next round; under the Shuffle button heard's count, from 1 again past N; at, its queue index,
+ * otherwise. */
+unsigned playback_place(unsigned at) {
+    if (s.active)
+        return s.shuffle && at < s.n && s.cursor < s.n && s.order[s.cursor].index == at ? s.cursor
+                                                                                        : at;
+    heard_step();
+    return heard.n && at == heard.idx[heard.n - 1] ? (heard.count - 1) % heard.size : at;
+}
+/* View Queue's rows before the playing one, the last max, oldest first: under advanced play the
+ * tracks Previous would go back through, a song's own replays (Repeat Song) once; under the Shuffle
+ * button the songs counted before it. */
+unsigned playback_played(unsigned *out, unsigned max) {
+    unsigned at = (unsigned)M(MCL_POS), i = s.hn, k = 0, last = at;
+    if (!s.active) {
+        heard_step();
+        k = heard.n ? heard.n - 1 : 0;
+        i = k > max ? k - max : 0;
+        memcpy(out, heard.idx + i, (k - i) * sizeof *out);
+        return k - i;
+    }
+    if (at >= s.n) return 0;
+    if (i && s.history[i - 1] == at) --i; /* the playing track tops the history */
+    while (i-- > 0 && k < max)
+        if (s.history[i] != last && s.history[i] < s.n) out[k++] = last = s.history[i];
+    for (unsigned a = 0, b = k; a + 1 < b; ++a, --b) {
+        unsigned t = out[a];
+        out[a] = out[b - 1];
+        out[b - 1] = t;
+    }
+    return k;
+}
 /* The track that plays after this one, or -1: Crossfade's next (crossfade.c). Stock preloads pos+1
  * only in order and repeat-all (mclSetPlayMode's modes 0 and 3), repeat-all's wrapping to 0; stock
  * Shuffle (2) goes back after a Previous, to a Play next, or to the draw above. */
@@ -1861,13 +1980,7 @@ static int playback_next(void) {
     unsigned at = (unsigned)M(MCL_POS);
     int mode = M(MCL_MODE);
     unsigned n = queue() ? deque_size(queue()) : 0;
-    if (mode == 2) {
-        if (at >= n || n < 2) return -1;
-        int to = shuffle_forced();
-        if (to >= 0) return to;
-        if (back_to && (int)at == back_at && (unsigned)back_to <= n) return back_to - 1;
-        return shuffle_peek(at);
-    }
+    if (mode == 2) return shuffle_next(1);
     if (mode == 3 && n && at + 1 == n) return 0;
     return (mode == 0 || mode == 3) && at + 1 < n ? (int)at + 1 : -1;
 }
@@ -1885,6 +1998,8 @@ void playback_poll(void) {
     }
     follow_queue(); /* before Crossfade reads the next track */
     xfade_poll(playback_next(), !s.active && M(MCL_MODE) == 2);
+    heard_step();   /* the Shuffle button's count, also while nothing shows it */
+    up_next_poll(); /* after the draw above, which the Shuffle button's list shows next */
     mono_sync();
     unsigned now = time_now_ms();
     /* playback_save writes only what changed, at most every 5 s. A track that just plays on
@@ -1942,6 +2057,35 @@ int ringnav_reboot(void) {
 int ringnav_checkfw(widget_t *win, void *ctx) {
     reboot_save();
     return stock_checkfw_trampoline(win, ctx);
+}
+
+/* Stock's folder listing (toolsLoadDirectory), hooked at its entry, so every caller comes here:
+ * Folders, its walk to the next or previous folder, SyncLink and the payload's own. A folder that
+ * is missing or 0x400 bytes or longer is refused as stock refuses the folders it hides: the list
+ * emptied, 0. After stock, a subfolder it gave no path (folder, '/', name and NUL 0x400 bytes or
+ * more, its own test; folder_enter won't open it either) is taken out, so the folder walks' copies
+ * and joins of a subfolder's path fit. A listing with none is left as stock made it.
+ * ponytail: the folder is bounded; each name in it is listed as stock lists it. */
+extern int stock_load_directory_trampoline(const char *dir);
+static int no_path(void *r) { return I(r, REC_TYPE) == 4 && !P(r, REC_PATH); }
+int ringnav_load_directory(const char *dir) {
+    unsigned n = dir ? strlen(dir) : 0x400, i = 0;
+    if (n >= 0x400) {
+        deque_clear(P(tools_pdeq_directory, 0));
+        return 0;
+    }
+    int got = stock_load_directory_trampoline(dir);
+    void *dq = P(tools_pdeq_directory, 0);
+    unsigned size = deque_size(dq);
+    while (i < size && !no_path(deque_at(dq, i))) ++i;
+    if (i == size) return got;
+    void *kept = song_list();
+    for (i = 0; i < size; ++i)
+        if (!no_path(deque_at(dq, i))) _deque_push_back(kept, deque_at(dq, i));
+    deque_clear(dq);
+    deque_assign(dq, kept);
+    deque_destroy(kept);
+    return (int)deque_size(dq);
 }
 
 /* Stock passes its audio extension list and the final dot suffix in folder and scan paths.

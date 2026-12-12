@@ -18,7 +18,7 @@ ALL_ACCENTS = (1 << len(ACCENT_NAMES)) - 1
 SETTINGS = {'light': ('SETTING_LIGHT', ('off', 'on', 'auto')), 'accent': ('SETTING_ACCENT', ACCENT_NAMES),
             'corners': ('SETTING_ROUNDED', ('square', 'round')), 'home': ('SETTING_HOME', ('split', 'full', 'carousel')),
             'battery': ('SETTING_BATTERY', ('icon', 'percent', 'both', 'inside')),
-            'shortcut': ('SETTING_SHORTCUT', ('app', 'artists', 'albums', 'favorites', 'rated_albums', 'shuffle', 'games', 'playlists', 'podcasts', 'audiobooks', '(unused)', 'none', 'rated_artists')),
+            'shortcut': ('SETTING_SHORTCUT', ('app', 'artists', 'albums', 'favorites', 'rated_albums', 'shuffle', 'games', 'playlists', 'podcasts', 'audiobooks', '(unused)', 'none', 'rated_artists', 'sleep_timer')),
             'time_title': ('SETTING_TIMETITLE', ('off', 'on')),
             'np_layout': ('SETTING_NPCENTRED', ('ipod', 'centred'))}
 ACCENT_KEYS = {'ACCENT': '&st.accent', 'MINIMAL_ACCENT': '&st.minimal_accent'}
@@ -98,7 +98,7 @@ SCHEMA = {k.path: k for k in (
     Key('list.separator.stops', 'sep', 'stops', 0, 0, (), 'live', True),  # ... its last rows, one stop a row, final
     key('list.row.tall_font', 'font[ROLE_TALL]', 'enum'),  # a two-line row's title
     key('list.row.tall_px', 'font_px[ROLE_TALL]', 'int', 64),
-    key('list.chevron.x', 'chevron_x', 'int', 375),  # the theme's own chevron's box on screen in a full-width list; 0: stock's
+    key('list.chevron.x', 'chevron_x', 'int', 375),  # the chevron's box on screen in a full-width list, its own under chevron_sel, else stock's image; 0: stock's
     key('home.chevron.x', 'home_chevron_x', 'int', 375),  # ... and in Split's list
     key('list.letter.raw', 'letter_raw', 'bool'),  # the fast-scroll letter's colours are final in both halves
     key('list.letter.px', 'letter_px', 'int', 64),  # ... and its size, 0: LETTER_PX
@@ -236,10 +236,6 @@ SCHEMA = {k.path: k for k in (
     Key('bar.state.edge', 'state_edge', 'stops', 0, 0, (), 'art'),
     Key('bar.state.halo_light', 'state_halo_light', 'int', 0, 255, 0, 'art'),
     Key('bar.state.halo_dark', 'state_halo_dark', 'int', 0, 255, 0, 'art'),
-    Key('playing.station.stops', 'station_stops', 'stops', 0, 0, (), 'art'),  # Internet Radio's cover (tools/art.py station)
-    Key('playing.station.mast', 'station_mast', 'stops', 0, 0, (), 'art'),
-    Key('playing.station.band_a', 'station_band_a', 'int', 0, 255, 0, 'art'),
-    Key('playing.station.shadow_a', 'station_shadow_a', 'int', 0, 255, 0, 'art'),
     Key('geometry.set', 'geom_set', 'set', 0, 0, 'ipod', 'boot'),
     *(Key(f'motion.{k}.{a}', f'motion.{k}.{a}', t, 0, hi, 0, 'motion')
       for k in (*MOTION_WINDOW, *MOTION_WIDGET) for a, t, hi in (('ms', 'int', 2000), ('easing', 'easing', len(EASINGS) - 1))),
@@ -299,6 +295,16 @@ def turn(c, top):
     (h0, s0, v0), (h, s, v), (ch, cs, cv) = hsv(GLOSS[2][1]), hsv(top), hsv(c)
     rgb = colorsys.hsv_to_rgb((ch + h - h0) % 1, min(1, cs * s / s0), min(1, cv * v / v0))
     return '#' + ''.join(f'{round(255 * x):02x}' for x in rgb)
+
+
+def pale(tone):
+    """navigation.c bright_tone: a tone whose perceived brightness is over GLYPH_LIGHT_MAX."""
+    return ((tone >> 16) * 299 + (tone >> 8 & 255) * 587 + (tone & 255) * 114) // 1000 > int(O['GLYPH_LIGHT_MAX'])
+
+
+def mix(a, b):
+    """Halfway between colours a and b, 0xRRGGBB."""
+    return sum(((a >> s & 255) + (b >> s & 255)) // 2 << s for s in (16, 8, 0))
 
 
 def derive_gloss(tones):
@@ -906,6 +912,8 @@ def resolve(root, by_id, seen=()):
                 s['sel_top'] = s['sel_top'] or s['sel'][0][1]
                 s['sel_tall_top'] = s['sel_tall_top'] or s['sel'][0][1]
                 s['sel_edge'] = s['sel_edge'] or int(turn(GLOSS_EDGE, top)[1:], 16)
+                if pale(top):  # Pink on Light Mode's paper: its rim turns white, its edge near black; one rose line, halfway
+                    s['light']['sel_top'] = s['light']['sel_edge'] = mix(s['sel'][-1][1], int(turn(GLOSS_EDGE, top)[1:], 16))
                 s['sel_tall_edge'] = s['sel_tall_edge'] or int(turn(GLOSS_TALL_EDGE, top)[1:], 16)
                 s['sel_tall_line'] = s['sel_tall_line'] or s['sel_tall_edge']
                 for f in ('sel', 'sel_top', 'sel_edge', 'sel_tall_edge', 'sel_tall_line', 'sel_tall_top'):  # the gloss is both halves' design (Graphite's grey band flipped would turn upside down)
@@ -962,9 +970,15 @@ def validate(t, name):
         err('card.theme.colors needs one scheme array for both halves')
     if t['painter[PAINT_BATTERY]'] == list(CHOICES['bar.battery.painter']).index('classic-light') and not t['batt']:
         err('battery: this painter needs stops')
+    if ((t['painter[PAINT_SCRUB]'] == list(CHOICES['playing.scrubber.painter']).index('rows') or
+         t['painter[PAINT_VOLUME]'] == list(CHOICES['volume.panel.painter']).index('classic-light')) and
+            not any(t[k.field] for k in SCHEMA.values() if k.type == 'rows')):  # paint_rows_bar's: emit writes none
+        err('playing.scrubber: painter rows and volume.panel classic-light need its rows')
     for n in sorted({t['geom_set'], *(s for o in t['opts'] for s in o.get('sets') or ())}):
-        g = sets(t)[n]  # the bar's own label is laid out at bar_px (tools/ipod.py status_metrics), its text drawn at font_size
-        if g.bar_px and t['font_px[ROLE_BAR]'] != g.bar_px:
+        # the bar's own label is laid out at bar_px (tools/ipod.py status_metrics), its text drawn at font_size; the payload
+        # reads a font_size as the set's bar holding the title (status_bar.c bar_sync)
+        g = sets(t)[n]
+        if t['font_px[ROLE_BAR]'] != g.bar_px:
             err(f"bar.title.font_size {t['font_px[ROLE_BAR]']} is not set {n}'s bar_px {g.bar_px}")
         # the times beside the bar (np_bar.c np_beside) are drawn with the iPod bar and its speakers (tools/art.py)
         if bool(g.np_ipod) != bool(t['np_track'] or t['light'].get('np_track')):
@@ -1065,9 +1079,6 @@ def validate(t, name):
         for s in o['sets']:  # theme_t has one bar; the caption check above then holds for every set
             if sets(t)[s].bar != bar:
                 err(f"{o['key']}: set {s} has a {sets(t)[s].bar} px bar, the theme's is {bar}")
-    # a card theme's rules come with the flag, and their boxes (patch/card_widgets.inc) are the ipod set's
-    if t['card_colors'] and {t['geom_set'], *(s for o in t['opts'] for s in o.get('sets') or ())} != {SET0.name}:
-        err(f'card.theme.colors needs geometry set {SET0.name} alone')
 
 
 def accent_default(t):
@@ -1120,7 +1131,7 @@ def builtins(root=ROOT/'assets/themes'):
     for (_, _, t), (_, n, u) in itertools.combinations(found, 2):
         if t['accent_key'] == u['accent_key'] and (t['accents'], accent_default(t)) != (u['accents'], accent_default(u)):
             fail(n.file, n.line, f'accent key {u["accent_key"]} is {t["id"]}\'s, with other colorSchemes or default')
-    # Themes on one set switch live (theme_select), relabelling the booted one's Appearance rows: the same rows;
+    # Themes on one set switch live (theme_switch), relabelling the booted one's Appearance rows: the same rows;
     # and keeping the card theme's accent card_theme_load kept or dropped by the booted one's card_colors.
     def rows(t): return [o['key'] if o['setting'] == 'SETTING_OWN' else o['setting'] for o in t['opts']]
     def boots(t): return {t['geom_set'], *(s for o in t['opts'] for s in o.get('sets') or ())}
@@ -1129,6 +1140,14 @@ def builtins(root=ROOT/'assets/themes'):
             fail(n.file, n.line, f"{u['id']} runs on {t['id']}'s set, with other options")
         if boots(t) & boots(u) and t['card_colors'] != u['card_colors']:
             fail(n.file, n.line, f"{u['id']} shares a set with {t['id']}, with other card.theme.colors")
+    # A card theme's rules come with the flag, their boxes patch/card_widgets.inc's: the ipod set's, and on one other
+    # set the same but the place's (card_rules.c box_of), the same for every theme with the flag.
+    card_sets = set()
+    for _, n, t in found:
+        card_sets |= boots(t) - {SET0.name} if t['card_colors'] else set()
+        if len(card_sets) > 1:
+            fail(n.file, n.line, f"card.theme.colors: patch/card_widgets.inc has boxes for set {SET0.name} and one other, "
+                                 f"not {' and '.join(sorted(card_sets))}")
     # An own key is one stored value too: its values and default alike; its preset is each theme's (as LIGHT's).
     def shape(e): return e[:2] + ({k: v for k, v in e[2].items() if k not in ('preset', 'keep')} if e[2] else None,)
     owners = {}
@@ -1177,14 +1196,20 @@ def emit(themes, out, redirects={}):
             return '{%s}' % (', '.join(f'0x{c:08x}' for c in v) or '0')
         return list(CHOICES[k.path].values())[v] if k.type == 'enum' else v
     lines = ['/* tools/theme.py wrote this from assets/themes/<id>/theme.xml; edit those. */']
+    pooled = {}  # the stops (scheme_t's, theme_t's) and rows (theme.h: pointers): each distinct array once, all at it
+    def pool(decl, init):
+        if (decl, init) not in pooled:
+            pooled[decl, init] = name = f'theme_array{len(pooled)}'
+            lines.append(f'static const {decl.replace("@", name)} = {init};')
+        return pooled[decl, init]
     def rows(t, light):
         return [f'    {{ .tones = accents[{s.get("base", v)}], .flags = {s["card"] | s["raw_red"] << 1}, .fill = 0x{s["fill"]:06x}, '
                 f'.chevron = 0x{s["chevron"]:06x}, .muted = 0x{s["muted"]:06x}, .bar_light = 0x{s["bar_light"]:06x}, '
-                f'.sel = {stops_c(s["sel"])}, .sel_top = 0x{s["sel_top"]:06x}, .sel_edge = 0x{s["sel_edge"]:06x}, '
+                f'.sel = {pool("stops_t @[]", "{%s}" % stops_c(s["sel"]))}, .sel_top = 0x{s["sel_top"]:06x}, .sel_edge = 0x{s["sel_edge"]:06x}, '
                 f'.sel_tall_edge = 0x{s["sel_tall_edge"]:06x}, .sel_tall_line = 0x{s["sel_tall_line"]:06x}, .sel_tall_top = 0x{s["sel_tall_top"]:06x}, '
                 f'.sel_text = 0x{s["sel_text"]:06x}, .mode = {c(SCHEMA["scheme.mode"], s["mode"])}, '
                 f'.paper = 0x{s["paper"]:06x}, .ink = 0x{s["ink"]:06x}, '
-                f'.bar = {stops_c(s["bar"])}, .bar_line = 0x{s["bar_line"]:06x}, .bar_line2 = 0x{s["bar_line2"]:06x}'
+                f'.bar = {pool("stops_t @[]", "{%s}" % stops_c(s["bar"]))}, .bar_line = 0x{s["bar_line"]:06x}, .bar_line2 = 0x{s["bar_line2"]:06x}'
                 + (f', .label = {json.dumps(s["label"])}' if 'label' in s else '') + ' },'
                 for v, s in enumerate(scheme_half(s, light) for s in t['schemes'])]
     drawn, named = {}, {}  # a theme whose rows are an earlier one's points at its array (Classic Modern at Classic's)
@@ -1202,15 +1227,21 @@ def emit(themes, out, redirects={}):
         lines += [f'    {{ .setting = {setting(o)}, .def = {o["def"]}, .preset = {o["preset"]}, .keep = {o["keep"]}, '
                   f'.values = 0x{o["values"]:x} }},' for o in t['opts']]
         lines.append('};')
-    lines.append('const theme_t themes[THEME_N] = {')
+    np_rows = [k for k in SCHEMA.values() if k.type == 'rows']
+    body = []
     for t in themes:
         # a final field's halves {dark, light}, flipped between the default accent's light paper and ink
         d = t['schemes'][max(accent_default(t), 0)]
         halves = [half(t, light, d['paper'], d['ink']) for light in (False, True)]
-        def field(k): return '{%s, %s}' % tuple(c(k, h[k.field]) for h in halves) if k.final else c(k, t[k.field])
+        def field(k):
+            if k.type == 'stops':
+                return pool('stops_t @[]', '{%s}' % ', '.join(c(k, h[k.field]) for h in (halves if k.final else [t])))
+            return '{%s, %s}' % tuple(c(k, h[k.field]) for h in halves) if k.final else c(k, t[k.field])
         # theme_t order: the live element fields, the pointers and n_opts, then the 'open' fields.
         fields = [('name', json.dumps(t['name'])),
-                  *((k.field, field(k)) for k in SCHEMA.values() if k.cls == 'live' and view_attr(k.path)),
+                  *((k.field, field(k)) for k in SCHEMA.values() if k.cls == 'live' and view_attr(k.path) and k.type != 'rows'),
+                  ('np_rows', pool('unsigned @[4][NP_ROWS]', '{%s}' % ', '.join(c(k, t[k.field]) for k in np_rows))
+                   if any(t[k.field] for k in np_rows) else 0),  # 0: none, as validate keeps it to themes that don't paint rows
                   ('accent_slot', ACCENT_KEYS.get(t['accent_key']) or f'&st.own[{keys.index(t["accent_key"])}]'), ('accent_key', json.dumps(t['accent_key'])),
                   ('schemes', named[c_name(t)][0]), ('light', named[c_name(t)][1]),
                   ('n_schemes', len(t['schemes'])),
@@ -1218,8 +1249,8 @@ def emit(themes, out, redirects={}):
                   ('undeclared', ' | '.join(f'(1 << {m})' for m in t['undeclared']) or 0),
                   *((k.field, c(k, t[k.field])) for k in SCHEMA.values() if k.cls == 'open'),
                   ('geom', sets.index(geometry(t))), *motion_fields(t)]
-        lines += ['    {', *(f'        .{k} = {v},' for k, v in fields), '    },']
-    lines.append('};')
+        body += ['    {', *(f'        .{k} = {v},' for k, v in fields), '    },']
+    lines += ['const theme_t themes[THEME_N] = {', *body, '};']
     for name, bits in redirects.items():
         check(not bits & 1, f'{name}: SET0 never redirects')
         check(len(name) + 1 + max(len(g.name) for g in sets) < 64, f'{name}: its set path exceeds ringnav_ui_load\'s 64 bytes')

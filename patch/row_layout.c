@@ -44,25 +44,26 @@ int two_lines(widget_t *row) {
 
 /* A row's text after its title, however deep stock nests it (view_artist): the meta role. A theme
  * with its own face there also takes it to stock's secondary grey, the theme's muted (a style's
- * white would read as black ink in Light Mode). */
+ * white would read as black ink in Light Mode); so does a card theme's stated muted (the style
+ * hook's card_theme_muted), at each layout, as no face marks the label. */
 void row_meta(widget_t *w) {
     const theme_t *T = theme();
+    unsigned grey = SPOT_GREY;
+    int own = T->font[ROLE_META] || T->font_px[ROLE_META], muted = card_theme_muted(&grey);
     if (tk_strcmp(widget_get_type(w), "hscroll_label")) {
-        for (unsigned i = 0;
-             (T->font[ROLE_META] || T->font_px[ROLE_META]) && i < widget_count_children(w); ++i)
+        for (unsigned i = 0; (own || muted) && i < widget_count_children(w); ++i)
             row_meta(widget_get_child(w, i));
         return;
     }
-    int fresh =
-        (T->font[ROLE_META] || T->font_px[ROLE_META]) && widget_get_prop_int(w, "_font", -1) < 0;
+    int fresh = own && widget_get_prop_int(w, "_font", -1) < 0;
     theme_font(w, ROLE_META, FONT_ROW);
-    if (fresh) widget_set_prop_int(w, "style:normal:text_color", (int)SPOT_GREY);
+    if (fresh || muted) widget_set_prop_int(w, "style:normal:text_color", (int)SPOT_GREY);
 }
 
 /* Only audited ordinary row constructors install this per-instance layouter. Stock still
  * positions every child, skips hidden controls, and owns clone/destruction and text overflow. */
 static int compact_row_layout(void *layout, widget_t *row) {
-    widget_t *text = (void *)0, *title = (void *)0;
+    widget_t *text = (void *)0, *title = (void *)0, *into = (void *)0; /* stock's chevron, last */
     /* Classic's playlist rows hold their children in their own places: stock's layout has none */
     if (widget_get_prop_int(P(row, W_PARENT), PL_ROW, 0)) {
         pl_fit(row);
@@ -115,8 +116,9 @@ static int compact_row_layout(void *layout, widget_t *row) {
         /* stock's chevron last, as Search's Artists and Library's one-line Artists, Composers and
          * Genres: the text ends where an art row's does, not before stock's 50 px img_into */
         widget_t *last = widget_get_child(row, count - 1);
-        int into = last != text && widget_get_visible(last) &&
-                   !tk_strcmp(widget_get_prop_str(last, "image", ""), "list_into");
+        if (last != text && widget_get_visible(last) &&
+            !tk_strcmp(widget_get_prop_str(last, "image", ""), "list_into"))
+            into = last;
         fixed = !choice && (plain || (into && one_line(row)));
         if (fixed) width = (into ? T->art_text_end : T->row_text_end) - geom_val(V_TEXT_X) + 2;
         if (width < 0) width = 0;
@@ -164,6 +166,11 @@ static int compact_row_layout(void *layout, widget_t *row) {
             widget_move_resize(text, T->art_text_x - 2 - I(row, W_X), I(text, W_Y), I(text, W_W),
                                I(text, W_H));
     }
+    /* Stock flows its chevron after the text's box, which a theme's column ends: a theme that shows
+     * stock's at its own chevron_x (Compact's) puts it there, as Local Music's sits */
+    if (into && T->chevron_x && !T->chevron_sel)
+        widget_move_resize(into, T->chevron_x - I(row, W_X), I(into, W_Y), I(into, W_W),
+                           I(into, W_H));
     /* The set's text inset (Classic's text_x, on screen, clear of the glass; the row may sit
      * in from it): text leading the row moves there, its right edge kept. Text after art or stock's
      * choice box keeps its place. */
@@ -377,11 +384,17 @@ static void set_row(widget_t *item) {
 #else
         widget_move_resize(b, 0, 0, row_w, row_h);
 #endif
-        for (unsigned j = 0; j < n; ++j)
-            set_child(widget_get_child(b, j), row_w, row_h,
-                      row_w - SET_EDGE - 50 - SET_STOCK_X - trail);
-        /* a marked row's text ends before the chevron's box, as row_into's; stock's box has no x */
         int chevron_x = theme()->chevron_x;
+        for (unsigned j = 0; j < n; ++j) {
+            widget_t *c = widget_get_child(b, j);
+            set_child(c, row_w, row_h, row_w - SET_EDGE - 50 - SET_STOCK_X - trail);
+            /* a theme that shows stock's > at its chevron_x (Compact's) puts it there, as on its
+             * lists, a pixel right of the trailing column */
+            if (chevron_x && !theme()->chevron_sel &&
+                !tk_strcmp(widget_get_prop_str(c, "image", ""), "list_into"))
+                widget_move_resize(c, chevron_x - I(item, W_X), I(c, W_Y), I(c, W_W), I(c, W_H));
+        }
+        /* a marked row's text ends before the chevron's box, as row_into's; stock's box has no x */
         if (chevron_x && into_mark(item))
             for (unsigned j = 0; j < n; ++j) {
                 widget_t *c = widget_get_child(b, j);

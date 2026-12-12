@@ -9,11 +9,11 @@ import urllib.parse
 
 import pytest
 
-from conftest import O, Deques, Files, block, high_halves, libc
+from conftest import O, CJson, Deques, Files, block, high_halves, libc
 
 LRC_CANCELLED, LRC_CARD, LRC_OFFLINE, LRC_BUSY, LRC_NONE, LRC_SAVED, LRC_PLAIN = -4, -3, -2, -1, 0, 1, 2
 LJ_DONE, LJ_OFFLINE, LJ_CARD, LJ_CANCELLED = range(4)
-LRCLIB_MAX, COVER_MAX = 512 << 10, 256 << 10
+LRCLIB_MAX = 512 << 10
 LRCLIB = 'https://lrclib.net/api/search?track_name='
 MUSICBRAINZ = 'https://musicbrainz.org/ws/2/release/?fmt=json&limit=10&query=release%3A%22'
 ITUNES = 'https://itunes.apple.com/search?entity=album&limit=5&term='
@@ -552,7 +552,7 @@ class Net:
     """libcurl and cJSON: a transfer answers from replies by URL, and cJSON_Parse is json.loads over
     nodes laid out as the Q2's cJSON (valuestring at +16)."""
     def __init__(self, fw, replies=()):
-        self.replies, self.urls, self.nodes, self.keep = dict(replies), [], {}, []
+        self.replies, self.urls, self.keep = dict(replies), [], []
         self.opts, self.info = {}, {}
         def setopt(c, opt, value, *_):
             self.opts[opt] = value
@@ -571,38 +571,13 @@ class Net:
         fw.mock('fw_curl_easy_init', lambda *_: self.opts.clear() or 1)
         fw.mock('fw_curl_easy_setopt', setopt)
         fw.mock('fw_curl_easy_perform', perform)
-        fw.mock('cJSON_Parse', self.parse)
-        fw.mock('cJSON_GetArraySize', lambda n, *_: len(self.nodes[n]))
-        fw.mock('cJSON_GetArrayItem', lambda n, i, *_: self.node(self.nodes[n][i]))
-        fw.mock('cJSON_GetObjectItem', self.member)
+        CJson(fw)
 
     def reply(self, url):
         for prefix, reply in self.replies.items():
             if url.startswith(prefix):
                 return reply[0](url) if isinstance(reply, tuple) else reply
         return None
-
-    def node(self, value):
-        """A cJSON item: valuestring at byte 16, 0 unless a string."""
-        raw = C.create_string_buffer(32)
-        if isinstance(value, str):
-            s = C.create_string_buffer(value.encode())
-            self.keep.append(s)
-            C.c_void_p.from_buffer(raw, 16).value = C.addressof(s)
-        self.keep.append(raw)
-        self.nodes[C.addressof(raw)] = value
-        return C.addressof(raw)
-
-    def parse(self, text, *_):
-        try:
-            return self.node(json.loads(C.string_at(text)))
-        except ValueError:
-            return 0
-
-    def member(self, n, key, *_):
-        value = self.nodes[n]
-        name = C.string_at(key).decode()
-        return self.node(value[name]) if isinstance(value, dict) and name in value else 0
 
 
 class Written:
@@ -881,14 +856,14 @@ def test_a_copy_goes_through_a_part_file(fw):
     copy = Copy(fw, b'x' * 10000)
     assert copy.fn(b'/tmp/oslyric_1', b'/a/1.lrc') == 1
     assert copy.opened == [b'/tmp/oslyric_1', b'/a/1.lrc.part'] and copy.written == b'x' * 10000
-    assert copy.card.log == [('rename', b'/a/1.lrc.part', b'/a/1.lrc')]
+    assert copy.card.log == [('unlink', b'/a/1.lrc.part'), ('rename', b'/a/1.lrc.part', b'/a/1.lrc')]  # cleared first
 
 
 def test_a_copy_that_fails_leaves_no_part_file(fw):
     for kind in (dict(opens=1), dict(writes=False), dict(close=-1)):
         copy = Copy(fw, b'x', **kind)
         assert copy.fn(b'/tmp/t', b'/a/1.lrc') == 0
-        assert copy.card.log == [('unlink', b'/a/1.lrc.part')], kind
+        assert copy.card.log == [('unlink', b'/a/1.lrc.part')] * 2, kind  # cleared, then gone
 
 
 def test_our_covers_go_before_stocks_kugou_search(fw):
@@ -1004,6 +979,63 @@ def test_now_playing_copies_a_picked_cover_and_leaves_the_shell_nothing(fw):
     cmd = block(fw, size=0x600)
     assert copy(cmd, 0x600, b'cp -f "%s" \'%s\'', src.encode(), b'/tmp/externpic.jpg') == 1 and C.string_at(cmd) == b':'
     assert disk.files == {src: b'jpeg', '/tmp/externpic.jpg': b'jpeg'}
+
+
+@pytest.mark.hostile('onlinematch.c:ringnav_cover_copy')
+def test_the_lyrics_loader_s_and_the_thumbnailers_copies_leave_the_shell_nothing(fw):
+    """ringnav_cover_copy at COPY_CALLS: the lyrics loader's cp "<.lrc>" /tmp/templyric, and the JPEG and PNG
+    thumbnailers' cp "<picture>" "<thumbnail>", whose pictures stock lets be 6 MB and 1 MB, copied byte for byte."""
+    lrc, jpeg, png = '/mnt/mmc/A$AP `id`/$(touch p).lrc', '/mnt/mmc/$(touch p)/cover.jpg', '/mnt/mmc/`id`/cover.png'
+    data = {lrc: b'[00:01.00]\0' * 1000, jpeg: bytes(range(256)) * (0x600000 // 256), png: b'\0\x89PNG' * (0x100000 // 5)}
+    disk = Disk(fw, dict(data))
+    copy = fw.fn('ringnav_cover_copy', C.c_int, C.c_void_p, C.c_uint, C.c_char_p, C.c_char_p, C.c_char_p)
+    for n, fmt, src, dst in ((0x600, b'cp "%s" %s', lrc, b'/tmp/templyric'), (0x61b, b'cp "%s" "%s"', jpeg, b'/tmp/externpic.jpg'),
+                             (0x61b, b'cp "%s" "%s"', png, b'/mnt/mmc/.downpic/fd_0123456789abcdef0123456789abcdef.jpg')):
+        cmd = block(fw, size=n)
+        assert copy(cmd, n, fmt, src.encode(), dst) == 1 and C.string_at(cmd) == b':'
+        assert disk.files.pop(dst.decode()) == data[src]
+    assert disk.files == data
+
+
+def test_a_copy_goes_through_its_own_part_file_or_none(fw):
+    """A cover picked for a song is sized into .downpic/<file name>.jpg, a name stock gives 0x400 bytes: the copy goes
+    through that name's own .part, not one cut to another file's name. A name too long for a whole .part copies nothing."""
+    dst = '/mnt/mmc/.downpic/' + 'y' * (0x3ff - 22) + '.jpg'
+    other = (dst + '.part')[:0x20f]  # cut to the 0x210 bytes .part once had: a file of its own
+    disk = Disk(fw, {'/tmp/online/thumb3.jpg': b'jpeg', other: b'other'})
+    copy = fw.fn('ringnav_cover_copy', C.c_int, C.c_void_p, C.c_uint, C.c_char_p, C.c_char_p, C.c_char_p)
+    for to in (dst, dst + 'yyyyy'):
+        assert copy(block(fw, size=0x61b), 0x61b, b'cp "%s" "%s"', b'/tmp/online/thumb3.jpg', to.encode()) == 1
+    assert disk.files == {'/tmp/online/thumb3.jpg': b'jpeg', other: b'other', dst: b'jpeg'}
+
+
+def test_a_copy_never_writes_through_a_link_at_its_part_name(fw):
+    """lrc_copy's .part: a link left at that name, to another file, is unlinked rather than followed, and the copy goes
+    on; one back at the name by the open (planted between the two) is refused by the open's "x", which follows no
+    link, and nothing is copied. The other file is never written."""
+    src, dst, kept = '/tmp/online/thumb3.jpg', '/tmp/externpic.jpg', '/mnt/mmc/Music/kept.flac'
+    disk, links = Disk(fw, {src: b'jpeg', kept: b'flac'}), {}
+
+    def fopen(path, mode, *_):
+        name = C.string_at(path).decode()
+        if name in links and b'x' in C.string_at(mode):
+            return 0  # EEXIST
+        return Files.fopen(disk, block(fw, links.get(name, name).encode()), mode)  # a link is followed
+
+    def unlink(path, *_):
+        name = C.string_at(path).decode()
+        disk.files.pop(name, None)
+        if links.pop(name, None) and back:
+            links[name] = kept
+        return 0
+    fw.mock('fw_fopen', fopen)
+    fw.mock('fw_unlink', unlink)
+    copy = fw.fn('ringnav_cover_copy', C.c_int, C.c_void_p, C.c_uint, C.c_char_p, C.c_char_p, C.c_char_p)
+    for back, copied in ((False, {dst: b'jpeg'}), (True, {})):
+        links[dst + '.part'] = kept
+        assert copy(block(fw, size=0x61b), 0x61b, b'cp "%s" "%s"', src.encode(), dst.encode()) == 1
+        assert disk.files == {src: b'jpeg', kept: b'flac', **copied}
+        disk.files.pop(dst, None)
 
 
 def test_an_accepted_match_goes_beside_the_playing_song_and_its_hiding_copy_goes(fw, mcl, records):
