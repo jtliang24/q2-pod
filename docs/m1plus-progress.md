@@ -7903,6 +7903,18 @@ in Network. Test the card player's volume and input in both rotations. With comp
 card apps, check Home Shortcut, the full-screen exit and a one-time takeover. Record and
 restore Screen Off around the pass.
 
+## 129. Python tool coverage (Dec 12)
+
+`test/unit` covers the fork's tools again, and `pyproject.toml`'s 99.5% floor is back on (`fail_under`,
+`tools/check.sh`, `tests.yml`). The figure went from 82.55% to 99.74%: new suites for `tools/m1plus.py`,
+`tools/release_m1.py` and `tools/wsl_relay.py`, and the fork's paths in `tools/m1plus_ipod.py`, `tools/ipod.py`'s
+`settings_page` and `library_page`, and `tools/q2remote.py`'s M1 input and `peek`. All synthetic, no V2.1 image.
+
+`m1plus.py`'s `build`, `compile_common`, `compile_payload` and `patch_player` carry `# pragma: no mutate block`,
+as their Q2 counterparts do: they link against V2.1's files or pin hciplayer's SHA-256, and `build` is too big
+to mutate. They stay with the M1 build suites. What's left uncovered is upstream's own, as on the Q2, plus one
+`m1_themes` branch both M1 themes skip (neither is non-split). No firmware change, so no flash.
+
 ## How to check a build now
 
 ```sh
