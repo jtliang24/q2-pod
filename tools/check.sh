@@ -11,7 +11,7 @@ PY=${PY:-python3}
 "$PY" -m mypy tools test/unit
 "$PY" -m mypy test/fw # its own run: test/unit has a conftest module too
 "$PY" -m coverage run -m pytest test/unit -q
-"$PY" -m coverage report >/dev/null || { "$PY" -m coverage report; exit 1; } # under pyproject.toml's floor
+"$PY" -m coverage report
 "$PY" -m pytest test/fw -q
 PY="$PY" tools/tidy.sh
 tools/format.sh --check

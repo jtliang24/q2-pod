@@ -459,3 +459,11 @@ A stored Games, or no key, reads as Favourites. Card apps and games are chosen b
 shown while the card has them. Playlists opens V2.1's `playlist_page`, and Podcasts and Audiobooks open the folder view's entry, as the Library's
 rows do. None hides Home's Shortcut row, and Carousel keeps its card.
 
+
+## Python tool coverage
+
+Port the remaining unit and branch coverage tests for the fork's build, iPod
+layout, release and remote tooling. Use the M1 Plus build suites for paths that
+require the V2.1 stock image. Restore the upstream 99.5% unit coverage minimum in
+`pyproject.toml` once the unit suite meets it. The local check and CI still report
+coverage while this work is pending.
