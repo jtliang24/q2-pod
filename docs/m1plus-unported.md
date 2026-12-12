@@ -118,6 +118,7 @@ to its [progress](m1plus-progress.md) section.
 | Wi-Fi names with escapes and post-disconnect rescan | 1.9.9 | `WIFI_NAME_CALLS`, `WIFI_RESCAN` (`e9e2cd40`) | NOT PORTED. V2.1 retains its native decoder and the existing supplicant permissions hook. |
 | TagLib ID3v2 frame parsing | 1.9.9 | `patch_id3_frames` (`2b3769c5`) | NOT PORTED. The Q2 word patch pins a different library image. |
 | Blank cover suppression after a local skip | 1.9.9 | `np_update_poll`, `NP_TICK` (`55058f95`) | NOT PORTED. The new hold is armed in the Q2 stock update wrapper. V2.1 follows its native refresh. |
+| App Store install checked against the release's SHA-256 | 029d2b0e | `netupdate.c` `install`, `asset_sha`, `netupdate_sha256` (`bceef22f`) | NOT PORTED. V2.1's AWTK has no `tk_sha256_*` (`M1PLUS_UNRESOLVED`), so the M1's install skips the check (`!M1PLUS`) and is checked by TLS and curl's length alone, as before. |
 
 Ported in the 1.8.9 round and passed on the device ([progress section 112](m1plus-progress.md#112-device-pass-v09dm-and-its-fixes-dec-2)):
 the extra time zones, SyncLink's keys past the Buttons lock, Play/Pause's hold at 700 ms, Simple EQ's Presets button, Enlarged

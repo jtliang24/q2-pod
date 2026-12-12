@@ -22565,6 +22565,7 @@ if 'usbmode_page_init' in HOOKS:
             assert all(m.files[f'/mnt/mmc/.{app}/q2-{app}']==b'ELF' for app in ('panel','helper'))
             passed()
         shelf_needs()
+        not_ported("An install checks its zip against the release's SHA-256 (029d2b0e; V2.1's AWTK has no tk_sha256_*)")
     if not is_m1plus:  # Rockbox's rows: Q2 only
         m=ShelfMachine({LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.spotify/run\n.spotify/librespot\n'),
                         '/mnt/mmc/.spotify/run':bytearray(b'sh'),'/mnt/mmc/.spotify/librespot':bytearray(b'ELF'),

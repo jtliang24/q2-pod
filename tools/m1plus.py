@@ -931,10 +931,11 @@ M1PLUS_UNRESOLVED = {
     'ab_x': "Classic A-B fitted bar; AB_X_CALLS is unported",
     'fwupdate_tf': 'Network Update (netupdate.c): stock\'s TF card update, systemset_fwupdate_page_init unported',
     # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256); V2.1's
-    # AWTK has no tk_sha256_*
-    'tk_sha256_init': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
-    'tk_sha256_hash': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
-    'tk_sha256_done': 'Network Update (netupdate.c netupdate_sha256): systemset_fwupdate_page_init unported',
+    # AWTK has no tk_sha256_*. 029d2b0e's App Store install checks its zip with it too: on M1 netupdate.c's
+    # install() skips that check (!M1PLUS), as before
+    'tk_sha256_init': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
+    'tk_sha256_hash': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
+    'tk_sha256_done': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
     # Home's Library list in Split (coverflow.c home_library, 1.6.7): bound only where Home's asset has
     # list_view_homelib, a geometry set's home_lib, which only Classic's has (unported on M1)
     'on_home_music_onclick': "Classic's Home Library list (coverflow.c home_library): Classic is unported",
