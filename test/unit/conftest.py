@@ -32,7 +32,7 @@ if 'MUTANT_UNDER_TEST' in os.environ:
 sys.path.insert(0, str(ROOT))
 # build first: the others import it, or each other in this order, while they load.
 for name in ('build', 'ipod', 'm1plus_ipod', 'theme', 'art', 'peq', 'm1plus', 'q2remote', 'release', 'release_m1', 'rebase', 'lastfm_key',
-             'langpack'):
+             'langpack', 'wsl_relay'):
     sys.modules[name] = importlib.import_module('tools.' + name)
 
 # The compilers a test may run. A mutant changes these tools' commands before they run, and
