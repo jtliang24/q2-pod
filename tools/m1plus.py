@@ -443,8 +443,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # (0x51cd80) has no done store: My Collection's poll (0x4c99f8) parses once the thread has ended.
         'TIDAL_PAGE_DONE': ((0x518590, 0xa0430000, 0), (0x5194e8, 0xa0430000, 0)),
         # The Tidal login page's back button (0x4c708c) calls navigator_back_to_home: it calls navigator_back
-        # (GOT -0x5528) instead, a bal with its $t9; login success and logout keep their Home.
-        'LOGIN_BACK': ((0x4c709c, 0x8f99ade0, 0x8f99aad0), (0x4c70a8, 0x04112cca, 0x04112c20)),
+        # (GOT -0x5530, at 0x4d2410) instead, a bal with its $t9; login success and logout keep their Home.
+        'LOGIN_BACK': ((0x4c709c, 0x8f99ade0, 0x8f99aad0),
+                       (0x4c70a8, 0x04112cca, 0x04110000 | ((0x4d2410 - 0x4c70ac) >> 2) & 0xffff)),
         # 1.6.7's natural start (crossfade.c start_mute, start_sleep) at V2.1's twins of the Q2's, in the static start
         # routine (0x5d6d08) that mclStartPlayer and mcl_tidalStartPlayer bal: the idle branch's bal mclSetMute (a0=1
         # in its slot) and its jalr usleep (100000), which the 0xf/0x12 branch's 150000 also reaches. Skipping demo's
@@ -2233,6 +2234,10 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # The GOT load FOLDER_NAME writes, as build.py checks the Q2's: no stock word beside it names its slot.
     check(got_word(CALL_SITES['m1plus']['FOLDER_NAME'][1][2]) == syms['tk_strncpy'],
           'tk_strncpy: the GOT load written for it names another slot')
+    (_, _, load), (bal_at, _, bal) = CALL_SITES['m1plus']['LOGIN_BACK']
+    check(isinstance(load, int) and isinstance(bal, int) and
+          got_word(load) == syms['navigator_back'] == bal_at + 4 + ((bal & 0xffff) ^ 0x8000) * 4 - 0x20000,
+          'navigator_back: the GOT load or bal written for it names another function')
     fmt, (ref, addiu) = CARD_MOUNT_M1PLUS
     check(struct.unpack_from('<I', patched, fileoff(patched, ref))[0] == addiu, "Unexpected USB storage's card mount")
     at = fileoff(patched, fmt)
