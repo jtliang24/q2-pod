@@ -10,7 +10,7 @@ from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, WIFI_LPS, ICONS,
-                   STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa,
+                   STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN,
@@ -1927,29 +1927,6 @@ def compile_helper(out, cat, src, name, rels):
         '--image-base=0x400000', '-z', 'noexecstack', '--gc-sections', '-s', '--hash-style=sysv', '--build-id=none',
         *objs, *libs, '-o', out/name)
     return (out/name).read_bytes()
-
-TAG_C_SHA = 'b00f06c20b33b1238d095fcbcd9e9e04594e715b44e8a9e1a0aa9e3962e8b2b1'
-
-def patch_m4b_cover(raw):
-    """Extend the pinned TagLib cover dispatcher with its existing MP4 extractor."""
-    from ipod import branch
-    check(sha(raw) == TAG_C_SHA, 'Unexpected TagLib cover library')
-    image = bytearray(raw)
-    base, site, mp4, next_format, gp = 0x30000, 0x1255c, 0x12688, 0x12564, 0x32770
-    # Keep M4A's successful comparison, then compare M4B before the original MP4 check.
-    # GP-relative data and PC-relative branches work at any shared-library load address.
-    words = [branch(0x10400000, base, mp4), 0,
-             0x8f998170, 0x02002025, 0x27850000 | ((base + 44 - gp) & 0xffff),
-             0x0320f809, 0,
-             branch(0x10400000, base + 28, mp4), 0x8fbc0010,
-             branch(0x10000000, base + 36, next_format), 0]
-    payload = struct.pack('<11I', *words) + b'm4b\0'
-    append_payload(image, payload, base, len(payload), 'TagLib cover')
-    struct.pack_into('<I', image, segments(image)[-1][0] + 24, 5)  # immutable code/data
-    check(struct.unpack_from('<I', raw, fileoff(raw, site))[0] == 0x1040004a,
-          'Unexpected TagLib M4A cover branch')
-    struct.pack_into('<I', image, fileoff(raw, site), branch(0x10000000, site, base))
-    return bytes(image)
 
 
 # V2.1's UI pages in English as the Q2's are (build.py english_ui, with tr_text so a language pack reaches them): the

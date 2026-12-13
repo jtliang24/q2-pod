@@ -14,7 +14,7 @@ import m1plus
 import m1plus_ipod
 import peq
 import test_build
-from test_build import image, taglib, dispatch
+from test_build import image
 from test_ipod import style_file, w
 
 
@@ -355,48 +355,6 @@ def test_compile_helper(tmp_path, monkeypatch):
                            '--image-base=0x400000', '-z', 'noexecstack', '--gc-sections', '-s', '--hash-style=sysv', '--build-id=none',
                            *objs, tmp_path/'libc.so', tmp_path/'libz.so', '-o', tmp_path/'helper')
     assert len(commands) == 3
-
-
-@pytest.fixture
-def m1_tag_c(monkeypatch):
-    """test_build's TagLib library and dispatch at V2.1's TagLib addresses, the pin its bytes."""
-    site, gp = 0x1255c, 0x32770
-    for name, value in (('SITE', site), ('MP4', site + 4 + 0x4a * 4), ('NEXT', site + 8), ('GP', gp), ('STRCASECMP', gp - 0x7e90)):
-        monkeypatch.setattr(test_build, name, value)
-    lib = taglib()
-    monkeypatch.setattr(m1plus, 'TAG_C_SHA', hashlib.sha256(lib).hexdigest())
-    return lib
-
-
-@pytest.mark.parametrize('load', [0, 0x7700000])
-@pytest.mark.parametrize('ext,goes,compared', [('m4a', 'MP4', []), ('M4B', 'MP4', [b'm4b']), ('m4b', 'MP4', [b'm4b']),
-                                               ('mp3', 'NEXT', [b'm4b']), ('m4bx', 'NEXT', [b'm4b'])])
-def test_patch_m4b_cover_sends_m4b_to_the_mp4_extractor(m1_tag_c, load, ext, goes, compared):
-    assert dispatch(m1plus.patch_m4b_cover(m1_tag_c), ext, load) == ([getattr(test_build, goes)], compared)
-
-
-def test_patch_m4b_cover_changes_only_the_branch_and_the_null_slot(m1_tag_c):
-    out = m1plus.patch_m4b_cover(m1_tag_c)
-    at, header = build.segments(out)[-1]
-    assert header == (1, header[1], 0x30000, 0x30000, 48, 48, 5, 0x10000) and out[-4:] == b'm4b\0'
-    site = build.fileoff(m1_tag_c, test_build.SITE)
-    rest = bytearray(out[:len(m1_tag_c)])
-    assert rest[site:site + 4] != m1_tag_c[site:site + 4]
-    rest[site:site + 4], rest[at:at + 32] = m1_tag_c[site:site + 4], m1_tag_c[at:at + 32]
-    assert rest == m1_tag_c
-
-
-def test_patch_m4b_cover_wants_the_pinned_library(m1_tag_c):
-    with pytest.raises(ValueError, match='^Unexpected TagLib cover library$'):
-        m1plus.patch_m4b_cover(m1_tag_c + b'\0')
-
-
-def test_patch_m4b_cover_wants_the_m4a_branch(m1_tag_c, monkeypatch):
-    lib = bytearray(m1_tag_c)
-    struct.pack_into('<I', lib, build.fileoff(lib, test_build.SITE), 0x1040004b)
-    monkeypatch.setattr(m1plus, 'TAG_C_SHA', hashlib.sha256(lib).hexdigest())
-    with pytest.raises(ValueError, match='^Unexpected TagLib M4A cover branch$'):
-        m1plus.patch_m4b_cover(bytes(lib))
 
 
 def wifitransport(**info):

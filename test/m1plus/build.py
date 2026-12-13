@@ -486,7 +486,6 @@ def shared_checks(directory, manifest, stock, demo, read):
                        WATCHDOG_SLEEP, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, STOCK_EQ)
     import build as q2, m1plus as m1, peq
     m1plus = manifest.get('model') == 'Shanling M1 Plus'  # upstream's Q2 manifest has no model
-    patch_m4b_cover = (m1 if m1plus else q2).patch_m4b_cover
     assert manifest['version'].encode()+b'\0' in demo
     # Each of the model's call sites (m1plus.py CALL_SITES) holds stock's word, now its replacement; the
     # manifest lists the M4B extension checks among them.
