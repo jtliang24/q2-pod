@@ -1119,8 +1119,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # first line is demo's model string and its second has a V and differs from demo's version
     # literal: strcmp, strchr(line, 'V'), strcmp, each string a GOT page plus an addiu.
     updater = fileoff(stock, 0x4e1950)
-    assert stock[updater:updater+0x44].hex() == ('08a7858f6cf5998f09f820031877a524a2ff40141800bc8fecf4998f5600052409f82003'
-                                                '252080029cff40101800bc8f08a7858f252080026cf5998f09f820033c77a524'), 'update_firmware: not the audited checks'
+    assert stock[updater:updater+0x44].hex() == ('2080858fd4f5998f09f8200398baa524a2ff40141800bc8f54f5998f5600052409f82003'
+                                                '252080029cff40101800bc8f2080858f25208002d4f5998f09f82003bcbaa524'), 'update_firmware: not the audited checks'
     def compared(lw, addiu):
         page = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP + struct.unpack_from('<h', stock, fileoff(stock, lw))[0]))[0]
         o = fileoff(stock, page + struct.unpack_from('<h', stock, fileoff(stock, addiu))[0])
@@ -1231,8 +1231,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     pause_glyph, play_glyph = (m1ipod.status_icon(n, read('stock.squashfs', xx + n)) for n in ('bar_pause.png', 'bar_play.png'))
     assert play_glyph != pause_glyph and read('rootfs.squashfs', xx + 'bar_play.png') == pause_glyph and read('rootfs.squashfs', xx + 'bar_pause.png') == play_glyph
     for addiu, name in ((0x475eac, b'bar_play'), (0x475f44, b'bar_pause'), (0x546954, b'bar_play'), (0x5469ec, b'bar_pause')):
-        assert stock[fileoff(stock, 0x748948 if name == b'bar_play' else 0x748954):][:len(name) + 1] == name + b'\0'
-        assert struct.unpack_from('<h', stock, fileoff(stock, addiu))[0] == (0x4678 if name == b'bar_play' else 0x4684)
+        string = 0x748948 if name == b'bar_play' else 0x748954
+        assert stock[fileoff(stock, string):][:len(name) + 1] == name + b'\0'
+        assert struct.unpack_from('<h', stock, fileoff(stock, addiu))[0] == (string & 0xffff ^ 0x8000) - 0x8000  # its page's low half
     # ipod-ui 4.6, Now Playing's controls: V2.1's own (hashed), as the iPod's quiet glyphs, 28 px.
     assert set(M1_AUDIT['quiet_icons']) == {f'p_{n}.png' for n in ('fav', 'unfav', 'favdown', 'unfavdown', 'cycle', 'cycle1', 'order', 'random',
                                                                    'more', 'moredown', 'playqueue', 'playqueuedown')}
@@ -1374,7 +1375,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     for at in (0x4ad03c, 0x4acd8c):  # after the enter, and after Return's specfolder_back
         assert got(at) == stock_syms['all_selectflag'] and got(at + 4) == stock_syms['set_allchoice_btn']
         assert words(at + 12, 1) == (0x8c450000,)
-    assert got(0x4ac2e0) == stock_syms['specfolder_back'] == M1PLUS_HOOKS['specfolder_back'][0]
+    assert got(0x4acd40) == stock_syms['specfolder_back'] == M1PLUS_HOOKS['specfolder_back'][0]
     # The page's init lists the card with specfolder_enter(-1); the enter and the back start the batch record again
     # (select_recordinit) and return 1.
     assert got(0x4ad8a0) == stock_syms['specfolder_enter'] and words(0x4ad8a8, 1) == (0x2404ffff,)
@@ -1449,6 +1450,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # one of two tables, memcpy'd by a GPIO, which differ only in Double Tap's. The rows' click
     # (on_syssetback_onclick) reads the name back with atoi and indexes syssetMenu, so a restacked row keeps its click.
     def cstr(a): return stock[fileoff(stock, a):stock.index(b'\0', fileoff(stock, a))].decode()
+    def half(addiu): return struct.unpack_from('<h', stock, fileoff(stock, addiu))[0]
+    def gstr(lw, addiu): return cstr(got(lw) + half(addiu))  # GOT page plus low half
     tables = [[cstr(p) for p in words(t, 16)] for t in (0x981018, 0x981058)]
     assert words(stock_syms['syssetMenu'], 16) == tuple(range(16))
     assert tables[0] == ['system_language', 'sset_wifiset', 'sset_netservice', 'sset_display', 'sset_powermanager', 'system_time',
@@ -1456,10 +1459,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                          'system_formatcard', 'system_reset', 'sset_about', 'sset_prove']
     assert tables[1] == tables[0][:7] + ['sset_doublewake'] + tables[0][8:]
     showinfo = stock_syms['get_systemset_showinfo']
-    assert words(showinfo + 0x70, 1)[0] & 0xffff == 0x10000 - 0x3678 and words(showinfo + 0xb4, 1)[0] & 0xffff == 0x10000 - 0x3638
+    assert [words(showinfo + o, 1)[0] & 0xffff for o in (0x70, 0xb4)] == [t & 0xffff for t in (0x981018, 0x981058)]
     assert got(showinfo + 0x80) == 0x747820  # strcpy(buf, table[id])
     click = stock_syms['on_syssetback_onclick'] + 0x260  # the row click (0x4ae210), bound at 0x4ae840
-    assert click == 0x4ae210 and words(0x4ae848, 1)[0] & 0xffff == 0x10000 - 0x2850 and got(0x4ae83c) == 0x4b0000
+    assert click == 0x4ae210 and words(0x4ae848, 1)[0] & 0xffff == click & 0xffff and got(0x4ae83c) == 0x4b0000
     assert got(0x4ae220) == 0x747860 and words(0x4ae240, 1) == (0x8c840010,) and got(0x4ae250) == stock_syms['syssetMenu']  # atoi(name)
     sysset_c = (ROOT/'patch/m1plus_nav_sysset.c').read_text()
     # Restacked by upstream's sysset_order (m1plus_nav_sysset.c): each id's V2.1 row, then V2.1's extras by the id
@@ -1475,7 +1478,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4ae268, 2) == (0x8f828020, 0x2442ce60) and (words(0x74ce60 + 6 * 4, 1)[0] + M1PLUS_GP) & 0xffffffff == 0x4ae2ac
     assert got(0x4ae2ac) == stock_syms['car_mode'] and words(0x4ae2c0, 1) == (0x92440000,) and words(0x4ae2d0, 2)[0] == 0x38840001
     assert words(0x4ae2d8, 1) == (0xa2440000,) and got(0x4ae2bc) == stock_syms['write_int_config']  # lbu a0; xori; sb a0
-    assert cstr(got(0x4ae2b8) + 0x4540) == 'SYSSET' and cstr(got(0x4ae2b4) - 0x7680) == 'CARMODE'
+    assert gstr(0x4ae2b8, 0x4ae2c8) == 'SYSSET' and gstr(0x4ae2b4, 0x4ae2c4) == 'CARMODE'
     assert got(0x4ae354) == stock_syms['carmode_startflag'] and words(0x4ae358, 1) == (0xac400000,)  # sw zero, 0(v0)
     # Controls (m1plus_nav_display.c, U26c): Buttons Lock opens what V2.1's row does (id 8: navigator_to through the
     # shared call at 0x4ae28c), and Double Tap to Turn On is a payload switch over V2.1's own row's state. That row's case
@@ -1491,11 +1494,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert f"#define g_doublewake_flag (*(volatile unsigned char *)0x{stock_syms['doublewake_flag']:x}u)" in platform
     assert f"#define get_systemset_showinfo ((int (*)(int, char *))0x{stock_syms['get_systemset_showinfo']:x}u)" in platform
     assert (words(0x74ce60 + 8 * 4, 1)[0] + M1PLUS_GP) & 0xffffffff == 0x4ae448 and words(0x4ae44c, 1) == (0x1000ff8f,)
-    assert cstr(got(0x4ae448) - 0x762c) == 'systemset/keylock_page' and got(0x4ae28c) == stock_syms['navigator_to']
+    assert gstr(0x4ae448, 0x4ae450) == 'systemset/keylock_page' and got(0x4ae28c) == stock_syms['navigator_to']
     assert (words(0x74ce60 + 7 * 4, 1)[0] + M1PLUS_GP) & 0xffffffff == 0x4ae390 and got(0x4ae390) == stock_syms['doublewake_flag']
     assert words(0x4ae3a4, 1) == (0x92440000,) and words(0x4ae3b4, 1)[0] == 0x38840001 and words(0x4ae3bc, 1) == (0xa2440000,)
-    assert got(0x4ae3a0) == stock_syms['write_int_config'] and cstr(got(0x4ae39c) + 0x4540) == 'SYSSET'
-    assert cstr(got(0x4ae398) - 0x764c) == 'DOUBLEWAKE' and words(0x4ae434, 1) == (0x1000ffca,)  # b to the return
+    assert got(0x4ae3a0) == stock_syms['write_int_config'] and gstr(0x4ae39c, 0x4ae3ac) == 'SYSSET'
+    assert gstr(0x4ae398, 0x4ae3a8) == 'DOUBLEWAKE' and words(0x4ae434, 1) == (0x1000ffca,)  # b to the return
     assert got(0x4d7158) == stock_syms['doublewake_flag'] and got(0x4e7b64) == stock_syms['config_doublewake_switch']
     assert words(showinfo + 0x14, 1) == (0x2c820010,)  # sltiu v0, a0, 16: -1 past the menu
     assert got(0x4ae60c) == showinfo and got(0x4ae644) == stock_syms['image_base_set_image']
@@ -1508,14 +1511,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # skip (16) are found by their icons, the last two rows (test/m1plus/patch.py PSET_ICONS).
     assert words(stock_syms['playsetMenu'], 16) == (*range(11), *range(12, 17))
     pshow = stock_syms['get_playsetset_showinfo']
-    assert pshow == 0x4daad8 and words(pshow + 0x4c, 1)[0] & 0xffff == 0x10000 - 0x35c0 and got(pshow + 0x44) - 0x35c0 == 0x9810d0
+    assert pshow == 0x4daad8 and got(pshow + 0x44) + half(pshow + 0x4c) == 0x9810d0
     pset = [cstr(p) for p in words(0x9810d0, 17)]
     assert [pset[i] for i in words(stock_syms['playsetMenu'], 16)] == [
         'pset_gain', 'pset_filter', 'pset_eq', 'pset_playmode', 'pset_maxvol', 'pset_bootvol', 'pset_dsdoutput', 'pset_usbaudiovol',
         'pset_memplay', 'pset_gapless', 'pset_replaygain', 'pset_digital', 'pset_balance', 'pset_covermode', 'playset_foldercover',
         'pset_jumpfolder']
-    assert cstr(got(0x4a1290) - 0x1610) == '%d' and words(0x4a1284, 1) == (0x02203825,)  # sprintf(name, "%d", count): move a3, s1
-    assert got(0x4a12dc) - 0x18 == 0x4a0a48 and words(0x4a12e8, 1)[0] & 0xffff == 0x10000 - 0x18 and words(0x4a12cc, 1) == (0x2405010c,)
+    assert gstr(0x4a1290, 0x4a129c) == '%d' and words(0x4a1284, 1) == (0x02203825,)  # sprintf(name, "%d", count): move a3, s1
+    assert got(0x4a12dc) + half(0x4a12e8) == 0x4a0a48 and words(0x4a12cc, 1) == (0x2405010c,)
     assert got(0x4a0a58) == got(0x4ae220) and words(0x4a0a78, 1) == (0x8c840010,) and got(0x4a0a88) == stock_syms['playsetMenu']  # atoi(name)
     m1_audioset = (ROOT/'patch/m1plus_nav_audioset.c').read_text()
     assert re.search(r'^#define[ \t]+ICON_FOLDERCOVER[ \t]+"playset_foldercover"',
@@ -1557,7 +1560,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # str_t, so the vtable (0x908fb4, "default", its layout at [2]) is at 0xc, rows and cols at 0x10 and 0x12, and the x,
     # y and spacing bytes at 0x14, 0x15 and 0x16 (set_param's switch on the key's letter, its jump table at 0x761150).
     create = stock_syms['children_layouter_default_create']
-    assert words(create + 0x1c, 1) == (0x2405001c,) and words(create + 0x6c, 2) == (0x24424924, 0xae02000c)  # calloc 0x1c; vt @0xc
+    assert words(create + 0x1c, 1) == (0x2405001c,) and words(create + 0x6c, 2) == (0x24420000 | m1plus_inc('DEFAULT_LAYOUT_VTABLE') & 0xffff, 0xae02000c)  # calloc 0x1c; vt @0xc
     assert m1plus_inc('DEFAULT_LAYOUT_VTABLE') == 0x908fb4 and cstr(words(0x908fb4, 1)[0]) == 'default' and words(0x908fb4 + 8, 1) == (0x63e644,)
     assert m1plus_inc('CHILDREN_LAYOUT_VTABLE') == 0xc and m1plus_inc('DEFAULT_LAYOUT_X_MARGIN') == 0x14 and m1plus_inc('DEFAULT_LAYOUT_SPACING') == 0x16
     params = {chr(97 + i): (w + M1PLUS_GP) & 0xffffffff for i, w in enumerate(struct.unpack_from('<25i', stock, fileoff(stock, 0x761150)))}
@@ -1571,7 +1574,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # (0x524eb4) is navigator_to("search_page"), which pull to search calls (stock_search).
     assert M1PLUS_PRIVATE_FUNCTIONS['stock_search'] == 0x524eb4 and got(0x524ec8) == stock_syms['navigator_to'] and compared(0x524ec4, 0x524ed8)[1] == b'search_page'
     assert compared(0x524c2c, 0x524c38)[1] == b'search_style' and got(0x524c50) == stock_syms['widget_on'] and \
-        words(0x524c3c, 1) == (0x2405010c,) and words(0x524c58, 1)[0] & 0xffff == 0x3304 and got(0x524c4c) == 0x520000
+        words(0x524c3c, 1) == (0x2405010c,) and got(0x524c4c) + half(0x524c58) == M1PLUS_PRIVATE_FUNCTIONS['stock_search']
     # Hold: AWTK's key-down arms a 1000 ms timer (0x6a8aa0) for every key; it sends EVT_KEY_LONG (0x110) for a key held
     # 1000 ms or more. on_wm_keylong_fun (ringnav_keylong) acts on the power key's (0xd2) alone, so Previous's
     # (KEY_BACK_BTN, or KEY_FWD_BTN rotated) does nothing in stock.
@@ -1699,12 +1702,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x4e59ec) == stock_syms['atoi@GLIBC_2.0'] and got(0x4e5a04) == stock_syms['mclSetGaplessMode']
     assert words(0x4e5a08, 2) == (0x0320f809, 0x30440001)
     # CARD_TOAST (1.7.3's ringnav_cardmount): check_cardmount_status (hooked) asks for on_wm_timer_dialogresponse's TF
-    # card toast after devicemount_action with a word at GOT[-0x7d40] + 0x41a8 set to 1 (li $v1, 1; lw $v0; b; sw $v1,
-    # 0x41a8($v0)); on_wm_timer_dialogresponse toasts only for 1 (lw $s0; bne $s0, $v1) and clears it (sw $zero).
+    # card toast after devicemount_action with a word at GOT[-0x7f4c] - 0x7738 set to 1 (li $v1, 1; lw $v0; b; sw $v1,
+    # -0x7738($v0)); on_wm_timer_dialogresponse toasts only for 1 (lw $s0; bne $s0, $v1) and clears it (sw $zero).
     # into_standby waits at most 30 x 50 ms for the card's mount after the resume: $s2 = 31, decremented first, usleep
     # (GOT[-0x85c]) and toolsCheckMount on "/mnt/mmc".
-    toast = got(0x4ce784) + 0x41a8
-    assert toast == m1['CARD_TOAST'] and got(0x4cf724) + 0x41a8 == toast
+    toast = got(0x4ce784) + half(0x4ce78c)
+    assert toast == m1['CARD_TOAST'] and got(0x4cf724) + half(0x4cf72c) == toast
     assert words(0x4ce774, 7) == (0x04114a9a, 0xac450fb8, 0x24030001, 0x8fbc0010, 0x8f8280b4, 0x1000fff2, 0xac4388c8)
     assert words(0x4ce774, 1)[0] == 0x04110000 | ((stock_syms['devicemount_action'] - 0x4ce774 - 4) >> 2) & 0xffff
     assert words(0x4cf724, 5) == (0x8f8280b4, 0x24030001, 0x8c5088c8, 0x16030031, 0x8f99b388)
@@ -1725,7 +1728,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert switch == M1PLUS_HOOKS['toolsSetChargeSwitch'][0] == 0x5f0444
     assert words(switch + 0xc, 26) == (0x27bdff58, 0x8f99f58c, 0x24060080, 0xafb000a0, 0x00002825, 0x00808025, 0xafbf00a4,
                                        0xafbc0010, 0x0320f809, 0x27a40018, 0x02003025, 0x8fbc0010, 0x00402025, 0xafa20098,
-                                       0x8f858020, 0x8f99f650, 0x0320f809, 0x24a57868, 0x8fbc0010, 0x8f99f328, 0x0320f809,
+                                       0x8f858054, 0x8f99f650, 0x0320f809, 0x24a5c514, 0x8fbc0010, 0x8f99f328, 0x0320f809,
                                        0x8fa40098, 0x8fb000a0, 0x8fbf00a4, 0x03e00008, 0x27bd00a8), 'toolsSetChargeSwitch: not the audited body'
     assert got(switch + 0x10) == stock_syms['memset@GLIBC_2.0'] and got(switch + 0x48) == stock_syms['sprintf@GLIBC_2.0']
     assert got(switch + 0x58) == stock_syms['system@GLIBC_2.0']
@@ -1764,19 +1767,19 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(otg + 0x48) == 0x980000 and got(otg + 0x64) == stock_syms['toolsGpioSetValue'] and compared(otg + 0x58, otg + 0x70)[1] == b'PE22'
     # SyncLink's keys (1.5.0's ringnav_post_key, hooked): on_wm_idle_status posts SyncLink's 0x65 (Play/Pause), 0x66 and
     # 0x67 (by rotate_mode, 0x4ceff0: 215 or 214) as a press (li $a1, 1) and a release of main_loop() through
-    # main_loop_post_key_event (GOT[-0x4be0]), each key its li $a2.
+    # main_loop_post_key_event (GOT[-0x4bbc]), each key its li $a2.
     assert words(0x4cef78, 3) == (0x24030065, 0x1443001a, 0x24030066) and stock_syms['on_wm_idle_status'] < 0x4cef78
     for site, posted in ((0x4cef84, 'KEY_PLAY'), (0x4cf000, 'KEY_FWD_BTN'), (0x4cf068, 'KEY_BACK_BTN')):
-        assert words(site, 7) == (0x8f99b440, 0x0320f809, 0, 0x24060000 | m1[posted], 0x8fbc0010, 0x24050001, 0x8f99b420)
+        assert words(site, 7) == (0x8f99b440, 0x0320f809, 0, 0x24060000 | m1[posted], 0x8fbc0010, 0x24050001, 0x8f99b444)
         assert got(site) == stock_syms['main_loop'] and got(site + 24) == stock_syms['main_loop_post_key_event']
     # The posted event (addiu $s3, $sp, 0x48) is stamped with time_now_ms at EVENT_TIME (sw $v0, 0x50($sp)).
     assert words(0x697fec, 1) == (0x27b30048,) and words(0x698028, 1) == (0xafa20050,) and m1['EVENT_TIME'] == 8
     assert got(0x698014) == stock_syms['time_now_ms']
     # Cover Flow's touch glides (coverflow.c release) ease cubic out: easing_get indexes its 24 callbacks (sltiu 0x18)
-    # from GOT[-0x3f4c] + 0x4f2c, and EASE_CUBIC_OUT's is 1 + (k - 1)^3 (sub.s, mul.s, then madd.s with 1).
+    # from GOT[-0x5780] - 0x6a44, and EASE_CUBIC_OUT's is 1 + (k - 1)^3 (sub.s, mul.s, then madd.s with 1).
     assert stock_syms['easing_get'] == 0x6f8308 and words(0x6f8314, 1) == (0x2c820018,)
     assert words(0x6f8320, 2) == (0x8f82a880, 0x244295bc)
-    cubic = struct.unpack_from('<I', stock, fileoff(stock, got(0x6f8320) + 0x4f2c + 4 * m1plus_inc('EASE_CUBIC_OUT')))[0]
+    cubic = struct.unpack_from('<I', stock, fileoff(stock, got(0x6f8320) + half(0x6f8324) + 4 * m1plus_inc('EASE_CUBIC_OUT')))[0]
     assert cubic == 0x6f79c4 and words(cubic + 0x14, 4) == (0x46006301, 0x460c6042, 0x03e00008, 0x4c0c0820)
     # on_wm_keyup_fun's lock, for 213 and alike for 214 and 215 (0x4cddcc, 0x4cde2c): dark (backlight_status 0), locked
     # (keylock_flag) and a mode other than 1 (keylock_mode) end the key unplayed (0x4cf2b8); ringnav_input clears
@@ -1786,17 +1789,17 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert (got(0x4cdce4), got(0x4cdcf0), got(0x4cdd00)) == (stock_syms['backlight_status'], stock_syms['keylock_flag'],
                                                              stock_syms['keylock_mode'])
     assert words(0x4cdd0c, 1) == (0x1483005e,) and words(0x4cddcc, 1) == words(0x4cde2c, 1) == (0x8f83ab54,)
-    mnt = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x58f8))[0] + 0x4bd0
-    assert stock[fileoff(stock, mnt):fileoff(stock, mnt) + 9] == b'/mnt/mmc\0' and words(0x4e7dd8, 1) == (0x26738ea0,)
+    mnt = got(0x4e7dcc) + half(0x4e7dd8)  # $s3: GOT page plus low half
+    assert stock[fileoff(stock, mnt):fileoff(stock, mnt) + 9] == b'/mnt/mmc\0' and words(0x4e7dd8, 1)[0] >> 16 == 0x2673
     # DIALOG_CLOSE (1.8.1's ringnav_dialog_close): dialog_modal (a PIC entry) ends with bal idle_add(close, dialog), the
-    # dialog in $a1 and the close (GOT[-0x2694] - 0x12fc) in the slot. idle_add hands its ctx to idle_info_create as $a2,
+    # dialog in $a1 and the close (GOT[-0x26c0] + 0x2f04) in the slot. idle_add hands its ctx to idle_info_create as $a2,
     # which keeps it at 0x24 (IDLE_CTX; on_idle at 0x20), and idle_info_on_idle calls on_idle with the idle_info_t
     # itself, from which the close reads its dialog (lw $a1, 0x24($a0)).
     assert pic_gp(stock, stock_syms['dialog_modal']) == M1PLUS_GP
     assert stock_syms['dialog_modal'] < 0x653550 < stock_syms['dialog_quit']
     assert words(0x653540, 6) == (0x02202825, 0x8fbc0010, 0x8f84d940, 0x8f99c21c, 0x04111353, 0x24842f04)
     assert words(0x653550, 1)[0] == 0x04110000 | ((stock_syms['idle_add'] - 0x653550 - 4) >> 2) & 0xffff
-    close = got(0x653548) - 0x12fc
+    close = got(0x653548) + half(0x653554)
     assert close == 0x652f04 and pic_gp(stock, close) == M1PLUS_GP and words(close + 12, 2) == (0x8c850024, 0x10a00004)
     idle_add = stock_syms['idle_add']
     assert got(idle_add + 0x10) == stock_syms['idle_manager'] and got(idle_add + 0x44) == stock_syms['idle_manager_add']
@@ -1823,14 +1826,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(stock_syms['hscroll_label_set_xoffset'] + 0x40, 1) == (0xac51008c,)
     assert words(hs + 0x3c, 2) == (0x8c510098, 0x16200010) and words(hs + 0x58, 1) == (0xac40009c,)
     assert words(hs + 0x50, 1) == (0x8f99a840,) and got(hs + 0x50) == stock_syms['widget_add_timer']
-    assert words(hs + 0x48, 1) == (0x8f85d004,) and got(hs + 0x48) - 0x67b0 == 0x60da50
-    assert words(hs + 0x4c, 1) == (0x24060010,) and words(hs + 0x5c, 3) == (0x0320f809, 0x24a59850, 0xae020098)
+    assert words(hs + 0x48, 1) == (0x8f85d004,) and got(hs + 0x48) + half(hs + 0x60) == 0x60da50
+    assert words(hs + 0x4c, 1) == (0x24060010,) and words(hs + 0x5c, 3) == (0x0320f809, 0x24a50000 | 0x60da50 & 0xffff, 0xae020098)
     stop = stock_syms['hscroll_label_stop']
     assert words(stop + 0x38, 1) == (0xac40008c,) and words(0x60d6a8, 2) == (0x8f99c0e0, 0x0320f809)
     assert got(0x60d6a8) == stock_syms['timer_remove'] and words(0x60d6b8, 1) == (0xae000098,)
     assert words(0x60daa4, 2) == (0x8e02009c, 0x8e430040)
     assert words(0x60db54, 4) == (0x9202007a, 0x8e120080, 0x14400025, 0xae00009c) and words(0x60dbf4, 1) == (0x1a40ffe0,)
-    assert got(0x60dc14) - 0x6888 == 0x60d978 and words(0x60dc20, 1) == (0x24a5d978,)
+    assert got(0x60dc14) + half(0x60dc20) == 0x60d978 and words(0x60dc20, 1) == (0x24a50000 | 0x60d978 & 0xffff,)
     assert got(0x60dc18) == stock_syms['widget_add_timer'] and words(0x60dc18, 2) == (0x8f99a840, 0x0320f809)
     assert words(0x60d994, 1) == (0x8c840024,) and m1plus_inc('TIMER_CTX') == 0x24 and words(0x60d9c0, 1) == (0xac600098,)
     assert words(0x60d9bc, 1)[0] == branch(0x04110000, 0x60d9bc, 0x60d8d4) and words(0x60d934, 1)[0] == branch(0x04110000, 0x60d934, hs)
@@ -1882,29 +1885,29 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x4a1fb0) == stock_syms['strcmp@GLIBC_2.0'] and got(0x4a1fcc) == stock_syms['getFormatString']
     assert words(0x4a1fa8, 5) == (0x8f858020, 0x02202025, 0x8f99f5d4, 0x0320f809, 0x24a58d48)
     assert words(0x4a1fc4, 1) == (0x8f848020,) and words(0x4a1fdc, 1) == (0x2484bae0,) and got(0x4a1ff0) == stock_syms['wifi_mac']
-    assert stock[fileoff(stock, key - 0x74bc + 0x4a78):][:10] == b'scrlabel3\0'
-    assert stock[fileoff(stock, key - 0x74bc + 0x7760):][:14] == b'about_wifimac\0'
+    assert gstr(0x4a1fa8, 0x4a1fb8) == 'scrlabel3'
+    assert gstr(0x4a1fc4, 0x4a1fdc) == 'about_wifimac'
     assert '#define ABOUT_MAC_LABEL "scrlabel3"' in (ROOT/'patch/m1plus_offsets.inc').read_text() and 'about_mac' in ps
     # Folder's roots (m1plus_nav_folder.c ringnav_folder_top): load_rootfolder fills pdeq_showlist (lw $s2) with three
     # rows (li 3; bne $s1 at its loop's end), the second (li 1; bne $s1) named "OTG" with /mnt/usb, both addiu off the
     # GOT page at -0x7fe0(gp) ($s6's, and $a1's for the path).
     root = stock_syms['load_rootfolder']
-    assert root == 0x4dbd88 and got(root + 0x3c) == stock_syms['pdeq_showlist'] and words(root + 0x3c, 1) == (0x8f92ac08,)
+    assert root == 0x4dbd88 and got(root + 0x3c) == stock_syms['pdeq_showlist'] and words(root + 0x3c, 1) == (0x8f92ac0c,)
     assert words(root + 0x180, 2) == (0x24020003, 0x1622ffb6) and words(root + 0x1b4, 2) == (0x24020001, 0x16220024)
-    assert words(root + 0x1d8, 1) == (0x26c5ad4c,) and words(root + 0x248, 1) == (0x24a5ad50,) and words(root + 0x48, 1) == (0x8f968020,)
+    assert words(root + 0x1d8, 1)[0] >> 16 == 0x26c5 and words(root + 0x248, 1)[0] >> 16 == 0x24a5 and words(root + 0x48, 1) == (0x8f968020,)
     page = got(root + 0x48)
-    assert stock[fileoff(stock, page - 0x52b4):][:4] == b'OTG\0' and stock[fileoff(stock, page - 0x52b0):][:9] == b'/mnt/usb\0'
+    assert cstr(page + half(root + 0x1d8)) == 'OTG' and cstr(page + half(root + 0x248)) == '/mnt/usb'
     assert 'ringnav_folder_top' in ps
     # Set Time Manually (m1plus_nav_settime.c): systemset_datetime_page_init's visitor (0x4a5d40) puts 0x4a61cc on
     # btn_timereturn's and btn_datereturn's click (EVT_CLICK, 0x10c), and that reads the five selectors, sets the
     # clock (set_systime) and goes back: so Centre on the day presses Return to save.
-    assert stock_syms['systemset_datetime_page_init'] == 0x4a635c and words(0x4a635c + 0x28, 1) == (0x24a552e0,)
+    assert stock_syms['systemset_datetime_page_init'] == 0x4a635c and words(0x4a635c + 0x28, 1) == (0x24a50000 | 0x4a5d40 & 0xffff,)
     page = got(0x4a5d88)
     assert got(0x4a5da4) == page and words(0x4a5d98, 1) == (0x24a5bf7c,) and words(0x4a5db4, 1) == (0x24a5bf8c,)
-    assert stock[fileoff(stock, page + 0x7bfc):][:15] == b'btn_timereturn\0' and stock[fileoff(stock, page + 0x7c0c):][:15] == b'btn_datereturn\0'
+    assert cstr(page + half(0x4a5d98)) == 'btn_timereturn' and cstr(page + half(0x4a5db4)) == 'btn_datereturn'
     assert words(0x4a5dcc, 2) == (0x24c661cc, 0x2405010c) and got(0x4a5dd4) == stock_syms['widget_on']
-    assert [stock[fileoff(stock, page + o):].split(b'\0')[0] for o in (0x7c8c, 0x7c9c, 0x7cac, 0x7cbc, 0x7ccc)] == \
-        [b'tselector_hour', b'tselector_min', b'tselector_month', b'tselector_day', b'tselector_year']
+    assert [cstr(page + half(a)) for a in (0x4a61ec, 0x4a622c, 0x4a626c, 0x4a628c, 0x4a624c)] == \
+        ['tselector_hour', 'tselector_min', 'tselector_month', 'tselector_day', 'tselector_year']
     assert got(0x4a6328) == stock_syms['set_systime'] and got(0x4a6338) == stock_syms['navigator_back']
     # HOLD_KEYS (1.4.5's, at V2.1's input_device_status): a key-down with no key-long timer (lw 0x14($s0); bnez) adds
     # one, timer_add(0x6a8aa0, ids, 1000) with the li in the jalr's slot, and keeps its id at 0x14. The timer (a PIC
@@ -1915,7 +1918,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock_syms['input_device_status_on_input_event'] == 0x6a8d0c and pic_gp(stock, 0x6a88b8) == M1PLUS_GP
     assert words(0x6a8970, 9) == (0x8e020014, 0x14400007, 0x240603e8, 0x8f84e474, 0x8f99c224, 0x02002825, 0x0320f809,
                                   0x24848aa0, 0xae020014)
-    assert got(0x6a8980) == stock_syms['timer_add'] and got(0x6a897c) + 0x48a0 == 0x6a8aa0
+    assert got(0x6a8980) == stock_syms['timer_add'] and got(0x6a897c) + half(0x6a898c) == 0x6a8aa0
     assert pic_gp(stock, 0x6a8aa0) == M1PLUS_GP and got(0x6a8ab0) == stock_syms['time_now_ms']
     assert words(0x6a8ae8, 2) == (0x0320f809, 0x8c900024) and words(0x6a8af4, 2) == (0x00409025, 0x26110018)
     assert words(0x6a8b04, 1) == (0xafa30040,) and words(0x6a8b08, 1) == (0x26170198,)
@@ -1943,14 +1946,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # ringnav_localclass takes an artist's albums by CLASS_ARTIST_ALBUMS (artist_tab): V2.1's loadAlbumList
     # stores 0xff01 in classinfo_save (ori $v0, 0xff01; sw $v0, 0($s0)) and branches to loadLocalClassList.
     assert words(0x4eeff8, 1) == (0x3402ff01,) and words(0x4ef004, 1) == (0xae020000,)
-    assert words(0x4ef070, 1)[0] == 0x10000000 | ((stock_syms['loadLocalClassList'] - 0x4ee9ac) >> 2) & 0xffff
+    assert words(0x4ef070, 1)[0] == 0x10000000 | ((stock_syms['loadLocalClassList'] - (0x4ef070 + 4)) >> 2) & 0xffff
     # SCAN_REFRESH: toolsLoadAllFile's bal toolsCheckItemExist, V1.32's word.
     assert bal(0x5f4168, 'toolsCheckItemExist') and stock_syms['toolsLoadAllFile'] < 0x5f4168
     # FOLDER_NAME: the folder row's text (0x534a34, a PIC entry bal'd from 0x534d24, V1.32's 0x522304):
     # tk_snprintf at -0x57a0, tk_strncpy at -0x32b4 from V2.3's GOT base.
     def slot(offset): return struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP + offset))[0]
     assert got(0x534ac0) == stock_syms['tk_snprintf'] and slot(-0x32b4) == stock_syms['tk_strncpy']
-    assert words(0x534d24, 1)[0] == 0x04110000 | ((0x534a34 - 0x533128) >> 2) & 0xffff
+    assert words(0x534d24, 1)[0] == 0x04110000 | ((0x534a34 - (0x534d24 + 4)) >> 2) & 0xffff
     assert words(0x534a34, 3) == (0x3c1c004d, 0x279c3b1c, 0x0399e021)  # gp = 0xa08550
     # ID3_PATH: get_id3info's strcpy(playsong_id3info, record->path), the id3 info ringnav_id3_path fills.
     assert got(0x4e07ac) == stock_syms['strcpy@GLIBC_2.0'] and got(0x4e07b0) == stock_syms['playsong_id3info']
@@ -1971,7 +1974,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x50c4f4) == stock_syms['btctl_create_daemon_thread'] and stock_syms['platform_init'] < 0x50c4f8
     assert bal(0x4d73dc, 'initBluetoothParam') and stock_syms['config_bt_init'] < 0x4d73dc
     assert got(0x4d301c) == stock_syms['btctl_device_status_callback'] and got(0x4d3004) == stock_syms['btctl_set_prompt_callback']
-    assert slot(-0x4d4c) + 0x4738 == 0x4d4a68 and words(0x4d300c, 1) == (0x24842640,) and stock_syms['openBluetooth'] < 0x4d3008
+    assert got(0x4d3018) + half(0x4d3024) == 0x4d4a68 and got(0x4d3000) + half(0x4d300c) == 0x4d2640 and stock_syms['openBluetooth'] < 0x4d3008
     assert pic_gp(stock, 0x4d4a68) == pic_gp(stock, 0x4d2640) == M1PLUS_GP and got(0x4d3034) == stock_syms['btrecvA2dpFunc']
     assert bal(0x4d4814, 'checkPairDev') and stock_syms['autoLinkBluetooth'] < 0x4d4814
     # BTLINKMAC: readBtLinkMac's buffer, its GOT page and offset
@@ -1979,7 +1982,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # FOLDER_PLAY: the Folder file click's navigator_to_with_context("playing_page", ...), after its loadSongList.
     def cstr(at): return stock[fileoff(stock, at):stock.index(b'\0', fileoff(stock, at))]
     assert got(0x533a7c) == stock_syms['navigator_to_with_context'] and got(0x533a48) == stock_syms['loadSongList']
-    assert words(0x533a88, 1) == (0x24849e94,) and cstr(slot(-0x58f8) + 0x5b14) == b'playing_page'  # $a0 from -0x58f8's page
+    assert words(0x533a88, 1) == (0x24849e94,) and cstr(got(0x533a74) + half(0x533a88)) == b'playing_page'  # $a0 from -0x7fe0's page
     # Coverflow's covers (coverflow.c touch) and the photo viewer (navigation.c slide_swipe) take the
     # touch on their own view: V2.1's slide_menu steps by its height, not an item and a spacer. Its scroll-done
     # (0x6165f4, through 0x616560) commits round(xoffset @0x88 / h @0xc); its own drag stores
@@ -2065,13 +2068,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     asset = read('rootfs.squashfs', 'release/assets/default/raw/ui/dialog/sortselect_dialog.bin')
     assert b'to_modal' not in asset and b'default(x=c,y=m,w=260,h=360)' in asset
     # HiFi Music's sign-in page sets its Register button (0x74b204) and, with its account page, its title (0x74b20c)
-    # from these literals, each read through one addiu off the GOT's 0x740000 page and passed to widget_set_text_utf8
+    # from these literals, each read through one addiu off the GOT's 0x750000 page and passed to widget_set_text_utf8
     signup = 0x400000 + stock.index(HIFI_ACCOUNT[0]) + len(b'navbar_signin_style\0')
     assert fileoff(stock, signup) == signup - 0x400000
     assert stock_syms['dialog_userlogin_page_init'] == 0x49bd94 and stock_syms['dialog_userlogout_page_init'] == 0x49c250
     for addiu, literal in ((0x49be44, signup), (0x49bf14, signup + 8), (0x49c3e8, signup + 8)):
         assert words(addiu, 1) == (0x24a50000 | literal & 0xffff,) and words(addiu - 12, 1) == (0x8f858020,)
-        assert got(addiu - 12) == literal & ~0xffff and got(addiu - 8) == stock_syms['widget_set_text_utf8']
+        assert got(addiu - 12) == (literal + 0x8000) & ~0xffff and got(addiu - 8) == stock_syms['widget_set_text_utf8']
     for old, new in (RTC_WRITE, RTC_READ, LOCK_CLOCK_12H, WIFI_LPS, HIFI_ACCOUNT):  # same-length literals in place
         at = stock.index(old)
         assert stock.count(old) == 1 and len(new) == len(old) and demo[at:at+len(old)] == new, old
