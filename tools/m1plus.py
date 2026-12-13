@@ -265,7 +265,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'KEYLOCK_LIT': ((0x4f2db8, 0x10400010, 0x10000010),),
         'KEY_ABORTED': ((0x6b75ac, 0x10400011, 0x10000011),),
         'MORE_ARTIST_CLOSE': ((0x53d4f4, 0x26240cd8, 0x26246994), (0x53d520, 0x24840cbc, 0x2484dd1c)),
-        'NAV_SHOWN': ((0x504b5c, 0xa0620000, 0xa0600000),),
+        'NAV_SHOWN': ((0x50860c, 0xa0620000, 0xa0600000),),
         'NP_CENTRE': ((0x5416cc, 0x1443000d, 0x1000000d),),
         'SCAN_CENTRE': ((0x4a2c4c, 0x14430009, 0x10000009),),  # 1.8.9
         'STOCK_DB_OPEN': ((0x5ccb34, 0x0320f809, 'stock_db_open'),),
