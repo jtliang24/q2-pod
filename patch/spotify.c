@@ -858,7 +858,7 @@ widget_t *stream_page(stream_page_t *n, const char *name, int (*closed)(void *, 
     /* the codec and bitrate, short of a station's heart */
     if (detail)
         *detail = label(n->info, SPOT_TEXT_X, SPOT_ART_Y + 129, 303 - SPOT_TEXT_X, 20,
-                        "s_scrlabel_white20l", 14, SPOT_GREY);
+                        STYLE_SCRLABEL_WHITE20L, 14, SPOT_GREY);
     widget_t *rows[] = { n->title, n->artist, n->album, detail ? *detail : 0 };
     for (unsigned i = 0; i < 3u + !!detail; ++i) {
         hscroll_label_set_only_focus(rows[i], 0);

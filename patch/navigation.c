@@ -1271,7 +1271,7 @@ static int pull_event(void *page, event_t *event) {
      * can't be made. */
     if (!prompt && (prompt = label_create(page, 0, 0, I(page, W_W), 44))) {
         widget_set_name(prompt, PULL_PROMPT);
-        widget_use_style(prompt, "s_label_white18c");
+        widget_use_style(prompt, STYLE_LABEL_WHITE18C);
         widget_set_enable(prompt, 0);
         widget_set_sensitive(prompt, 0);
         prop(prompt, "floating", 1);
