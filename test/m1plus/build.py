@@ -1927,9 +1927,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # SCAN_REFRESH: toolsLoadAllFile's bal toolsCheckItemExist, V1.32's word.
     assert bal(0x5f4168, 'toolsCheckItemExist') and stock_syms['toolsLoadAllFile'] < 0x5f4168
     # FOLDER_NAME: the folder row's text (0x534a34, a PIC entry bal'd from 0x534d24, V1.32's 0x522304):
-    # tk_snprintf at -0x5798, tk_strncpy at -0x3300 from V2.1's GOT base.
+    # tk_snprintf at -0x57a0, tk_strncpy at -0x32b4 from V2.3's GOT base.
     def slot(offset): return struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP + offset))[0]
-    assert got(0x534ac0) == stock_syms['tk_snprintf'] and slot(-0x3300) == stock_syms['tk_strncpy']
+    assert got(0x534ac0) == stock_syms['tk_snprintf'] and slot(-0x32b4) == stock_syms['tk_strncpy']
     assert words(0x534d24, 1)[0] == 0x04110000 | ((0x534a34 - 0x533128) >> 2) & 0xffff
     assert words(0x534a34, 3) == (0x3c1c004d, 0x279c3b1c, 0x0399e021)  # gp = 0xa08550
     # ID3_PATH: get_id3info's strcpy(playsong_id3info, record->path), the id3 info ringnav_id3_path fills.

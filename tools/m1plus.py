@@ -408,8 +408,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # toolsLoadAllFile's existing-song check (bal toolsCheckItemExist), folder scans only: V1.32's word.
         'SCAN_REFRESH': ((0x5f4168, 0x0411fd8d, 'ringnav_scan_refresh'),),
         # The folder row's text (0x534a34, bal'd from 0x534d24; V1.32's 0x522304): tk_snprintf(buf, 512,
-        # name) becomes tk_strncpy(buf, name, 511), its GOT slot -0x3300.
-        'FOLDER_NAME': ((0x534ab4, 0x24050200, 0x240601ff), (0x534ac0, 0x8f99a860, 0x8f99cd00),
+        # name) becomes tk_strncpy(buf, name, 511), its GOT slot -0x32b4 (checked in build).
+        'FOLDER_NAME': ((0x534ab4, 0x24050200, 0x240601ff), (0x534ac0, 0x8f99a860, 0x8f99cd4c),
                         (0x534ac8, 0x8e260008, 0x8e250008)),
         # get_id3info's strcpy(playsong_id3info, record->path), its lw $t9 pinned.
         'ID3_PATH': ((0x4e07ac, 0x8f99f384, None), (0x4e07b8, 0x0320f809, 'ringnav_id3_path')),
@@ -2230,6 +2230,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     (out/'watchdog').write_bytes(cat(WATCHDOG).replace(*WATCHDOG_SLEEP))
     for name, address, old, new in call_site_words(True, ps):
         patch_word(patched, address, old, new, CALL_SITE_PURPOSES[name])
+    # The GOT load FOLDER_NAME writes, as build.py checks the Q2's: no stock word beside it names its slot.
+    check(got_word(CALL_SITES['m1plus']['FOLDER_NAME'][1][2]) == syms['tk_strncpy'],
+          'tk_strncpy: the GOT load written for it names another slot')
     fmt, (ref, addiu) = CARD_MOUNT_M1PLUS
     check(struct.unpack_from('<I', patched, fileoff(patched, ref))[0] == addiu, "Unexpected USB storage's card mount")
     at = fileoff(patched, fmt)
