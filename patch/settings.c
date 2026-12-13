@@ -639,7 +639,7 @@ int ringnav_btrows(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_btrows_trampoline(win, ctx);
     if (!g_bluetoothflag) return result;
-#if M1PLUS /* V2.1's (0x4a3734) takes any widget of the page, as its clicks pass their rows */
+#if M1PLUS /* V2.1's (0x4a4194) takes any widget of the page, as its clicks pass their rows */
     win = win ? widget_get_window(win) : (void *)0;
 #endif
     pod_rows(win, VIEW_BLUETOOTH, POD_RESUME, 1, icons);

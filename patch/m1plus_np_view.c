@@ -118,7 +118,7 @@ int np_sync(widget_t *top) { /* navigation.h's; 0: the M1 writes its times itsel
  * whose it is while it runs and settles. Elsewhere it is the local page's, which chapter_pick and
  * ringnav_playing's held seek start directly.
  *
- * The local page follows stock's own key seek (0x52c754; docs/internals.md#scrub-ipod): its 250 ms
+ * The local page follows stock's own key seek (0x52e354; docs/internals.md#scrub-ipod): its 250 ms
  * timer stops, the slider and label_playtime preview the target, player_seek_time commits it once
  * on exit in track seconds (it adds a CUE track's start), and the timer restarts. A paused touch on
  * its bar scrubs too (np_bar_touch); a playing one is V2.1's. Spotify's page reads the target
@@ -246,8 +246,8 @@ void np_scrub_drag(const np_page_t *p, int sec, int done) {
 
 /* The local bar's value-changing (ctx 0) and value-changed (ctx 1), bound after V2.1's, so they run
  * first. V2.1's own pair seeks through player_seek_time, which resumes a paused track:
- * value-changing (0x53c834) resets BC_IDLE, stops the page's timer and sets the page's mode word to
- * 2, and value-changed (0x53c5d0) seeks only in that mode (0x53c2d8) and sets it back to 0. A touch
+ * value-changing (0x53e434) resets BC_IDLE, stops the page's timer and sets the page's mode word to
+ * 2, and value-changed (0x53e1d0) seeks only in that mode (0x53ded8) and sets it back to 0. A touch
  * is decided at its first value-changing, st.np_drag: paused, it is the scrub's, as Spotify's bar
  * is, and its release seeks once and waits for Play (np_scrub_end); stopping value-changing is
  * enough, V2.1's mode stays 0 and its value-changed does nothing. Playing, it stays V2.1's. A

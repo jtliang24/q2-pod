@@ -34,7 +34,7 @@
             }
         }
         /* Buttons lock is the buttons': SyncLink's keys, which on_wm_idle_status posts, pass the lock test of
-         * on_wm_keyup_fun (0x4cda44) and ringnav's (#113), as the Q2 branch of ringnav_input does */
+         * on_wm_keyup_fun (0x4cdce4) and ringnav's (#113), as the Q2 branch of ringnav_input does */
         int remote = (type == EVT_KEY_DOWN || type == EVT_KEY_UP) && remote_key(e);
         unsigned char lock = g_keylock_flag;
         if (remote) g_keylock_flag = 0;

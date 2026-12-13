@@ -52,7 +52,7 @@ static void m1plus_goto(void *r, int album) {
  * its navigator_to_with_context): after Go to Folder from Now Playing, a play opened a second Now
  * Playing over the folders, and the first one, under them, went stale. That one closes first,
  * unanimated and unseen, as Coverflow's scoped page closes the artist page under it, so Back from
- * the new one goes to the folder. V2.1's album track click instead goes back down to it (0x525860).
+ * the new one goes to the folder. V2.1's album track click instead goes back down to it (0x527410).
  */
 int m1plus_play_page(const char *name, void *context) {
     void *wm = window_manager();

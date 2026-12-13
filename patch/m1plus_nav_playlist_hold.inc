@@ -4,7 +4,7 @@
     /* It opens the hold menu's playlist rows (QM_PLAYLIST: Play Next, Add to Queue, Shuffle, More…), as the Q2's
      * does; More… opens the playlist's editor (qm_run), as V2.1 has no playlistsmore_page, deletes playlists by its
      * own multi-select, and renames none. A playlist's list_item is named its pdeq_playlist index
-     * (playlist_listitem_layout, 0x53e6d0), which its click reads too (0x53d34c); the page's New and Import rows
+     * (playlist_listitem_layout, 0x5402d0), which its click reads too (0x53ef4c); the page's New and Import rows
      * aren't numbers. The Add to Playlist picker shares the page's name, and its add mode tells the two apart. */
     if (!tk_strcmp(name, "playlist_page")) {
         if (I(PLAYLIST_ADD_MODE, 0)) return 0; /* the picker keeps stock's hold; never fall through to song rows */

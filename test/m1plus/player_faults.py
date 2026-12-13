@@ -21,7 +21,7 @@ from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE
 build = pathlib.Path(sys.argv[1]).resolve()
 player = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else build/'peq'/'hciplayer'
 work, root, aud = build/'player_faults', build/'player_faults'/'root', build/'player_faults'/'aud'
-AUTH = 0x43050c        # the licence check, called from 0x420ee8 as V1.32's 0x43084c
+AUTH = 0x4308ac        # the licence check, called from 0x420ee8 as V1.32's 0x43084c
 LENGTH = PLAYER_PROFILE['length_addr']  # the length get-music-info reads (V1.32's 0xb10e84); 0 takes the length call's path
 WALK = PLAYER_PROFILE['flac_meta_eof'][0][0]  # the walk's length check, once per metadata block
 RATE, FRAMES = 44100, 54   # 54 blocks of 4096: 5 s
@@ -132,7 +132,7 @@ def music_info_no_stream():
 def length_word():
     """While a file plays, PLAYER_PROFILE's length_addr (the payload's LENGTH: Crossfade's and the EQ carry's
     near-end test) holds its whole seconds, the third field of get-music-info's reply. V2.1 stores the length there
-    at 0x421d74 (trunc of demuxer_get_time_length) and the bitrate, the reply's first field, at 0xb10e5c."""
+    at 0x421e64 (trunc of demuxer_get_time_length) and the bitrate, the reply's first field, at 0xb12078."""
     p = Player()
     p.song('a.flac')
     p.run(1)

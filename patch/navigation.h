@@ -19,7 +19,7 @@
 #define MAX_ENTRIES 512
 #define POS_MEM 64
 #define B(p, o) (*(unsigned char *)((char *)(p) + (o)))
-#if M1PLUS /* V2.1's library pages are at ui/'s top, as its Home card click (0x533b80) opens them  \
+#if M1PLUS /* V2.1's library pages are at ui/'s top, as its Home card click (0x535780) opens them  \
             */
 #define LOCAL_UI ""
 #else

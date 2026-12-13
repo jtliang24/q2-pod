@@ -46,7 +46,7 @@ V2.1
 f63408dc999c94d70b5bd01f164b9162  recovery-update/rootfs.squashfs
 ```
 - **No cryptographic signatures / RSA certificates**: The Shanling recovery update mechanism calculates the standard MD5 checksums of `recovery-update/xImage` and `recovery-update/rootfs.squashfs` and checks them against `firmware_v20.info`. Recovery runs from the device, not from `update.bin`, so this comes from the Q2 port and can't be checked here. `test/m1plus/build.py` checks that the MD5 lines match the packed files.
-- **What V2.1's updater accepts** (`update_firmware`, `0x4e0e34`, read from its code): line 1 of `firmware_v20.info` must equal demo's model string (`Shanling M1 Plus`, `0x747718`), and line 2 must contain a `V` and differ from demo's version literal (`V2.1`, `0x74773c`), or the card's `update.bin` is deleted unapplied. This is Q2's rule. The M1 build (`tools/m1plus.py`) writes its 5-character tag (`V122S`; a `--dev` build's, such as `V00Ms`; or a release's, `V1221`) to both the info file and that literal, so a build installs over stock, stock installs back over it, and the same build is refused once installed. `test/m1plus/build.py` pins those instructions and checks the built archive against them.
+- **What V2.1's updater accepts** (`update_firmware`, `0x4e16a0`, read from its code): line 1 of `firmware_v20.info` must equal demo's model string (`Shanling M1 Plus`, `0x74ba98`), and line 2 must contain a `V` and differ from demo's version literal (`V2.1`, `0x74babc`), or the card's `update.bin` is deleted unapplied. This is Q2's rule. The M1 build (`tools/m1plus.py`) writes its 5-character tag (`V122S`; a `--dev` build's, such as `V00Ms`; or a release's, `V1221`) to both the info file and that literal, so a build installs over stock, stock installs back over it, and the same build is refused once installed. `test/m1plus/build.py` pins those instructions and checks the built archive against them.
 - **Image format**: the M1 build (`tools/m1plus.py`) repacks the rootfs with stock's own settings (lzo, 128 KiB blocks, `-tailends`) and writes the archive with stock's GNU tar headers and member list. It refuses a rootfs larger than stock's, since stock's size is known to fit the partition (V2.1's rootfs shrinks by about 2.4 MB). `test/m1plus/build.py` checks the superblock, members and headers against stock.
 - **Flash layout** (`/proc/mtd` on the device): `uboot` 1 MiB, `kernel` 6 MiB, `rootfs` 75 MiB (`0x4b00000`), `kernel2` 6 MiB and `rootfs2` 12 MiB (a separate recovery system, which flashes the `recovery-update/` files V2.1's updater untars to the card), `userid`, `ota` and `userdata` (UBI, mounted at `/mnt/data`). The build's "no larger than stock" limit (55.7 MB) is well inside the rootfs partition.
 - **Verified only on the device**: recovery's flash itself, and the hardware. `test/m1plus/patch.py` runs the payload's hooks one by one with the toolkit mocked, and `test/m1plus/boot.py` starts V2.1's whole demo, stock and patched, under qemu-user (see [building.md](building.md#tests)). If demo dies at startup on the device, `checkappprocess.sh` reboots about 10 s later, so know how to reflash stock V2.1 before a first boot test.
@@ -215,8 +215,8 @@ On the Q2, Play/Pause held on a highlighted row opens Q2 Pod's hold menu for tha
 ### 4.4 The Q2 Pod Home Card and Page
 V1.32 has a Local Music menu that Q2 Pod extends with its own rows. V2.1 has none: its Home *is* the library, a grid of cards the user picks in V2.1's Home menu editor. So the M1 build adds one card, **Q2 Pod**, after V2.1's own, and it opens a payload page (`library_page`) with the rows Q2 Pod adds to the Q2's Library: Shuffle, Ratings, Most Played, Long Songs, then Podcasts, Audiobooks, Photos, Books and Videos (each only when its folder is on the card), Coverflow, then Streaming's Spotify, Internet Radio and AirPlay (V2.1 has no Streaming page), and Upload Scrobbles (only with an account).
 
-- **No asset changes.** V2.1 builds the grid in code: `home_page_init`'s builder (`0x534064`) lays out `pdeq_choicemenu`'s ids six to a page of `home_sview` (a slide_view) and sets `home_sindicator`'s count. [`home_card`](../patch/coverflow.c) adds the card in the next slot exactly as V2.1's card builder (`0x533d8c`) places its own, or on a new page when the last one is full. The icon pair (`home_q2pod.png`, `_down`) is new art in V2.1's 66 px card style, added to the rootfs like the row icons.
-- **V2.1's card click can't see it.** V2.1's card click (`0x533b80`) reads `atoi(name)` as one of its 18 ids, and the card's image has no name and its own click.
+- **No asset changes.** V2.1 builds the grid in code: `home_page_init`'s builder (`0x535c64`) lays out `pdeq_choicemenu`'s ids six to a page of `home_sview` (a slide_view) and sets `home_sindicator`'s count. [`home_card`](../patch/coverflow.c) adds the card in the next slot exactly as V2.1's card builder (`0x53598c`) places its own, or on a new page when the last one is full. The icon pair (`home_q2pod.png`, `_down`) is new art in V2.1's 66 px card style, added to the rootfs like the row icons.
+- **V2.1's card click can't see it.** V2.1's card click (`0x535780`) reads `atoi(name)` as one of its 18 ids, and the card's image has no name and its own click.
 - **It survives V2.1's rebuilds.** Turning cards on or off in the editor, or changing the language, makes V2.1 rebuild the grid the next time Home comes to the front, which destroys every card. The card binds its own to-foreground handler before V2.1's init binds V2.1's, so it runs after V2.1's rebuild and puts the card back once. `test/m1plus/build.py` pins the builder's only two callers.
 - **The page** is built from `page_open` and `page_list` (title bar and back button) with V2.1's 64 px rows (`list_row`). Coverflow's carousel, the photo viewer and the book reader got the back button over their content, and Coverflow's covers go back to this page, not Home.
 - **What its rows needed on V2.1.** The details are in [m1plus-progress.md](m1plus-progress.md) section 18.
@@ -305,11 +305,11 @@ and name the M1 doesn't take, and why (V2.1 has it already, Q2 only, or not port
 ### 5.3 The Player (`/usr/bin/hciplayer`)
 
 `tools/m1plus.py` `patch_player` applies upstream's player patch ([`tools/peq.py`](../tools/peq.py), [`patch/peq_player.c`](../patch/peq_player.c)) at V2.1's addresses (`PLAYER_PROFILE`), on the one audited binary (`M1PLUS_PLAYER_SHA`):
-1. **The equalizer filter's open slot.** The filter descriptor at `0x893808` (its info string `"Equalizer audio filter"` at `0x8937bc`, its name `"equalizer"` at `0x885e2c`, checked byte for byte) gets `peq_open` in its open slot (`0x89381c`).
-2. **Hi-res rate gates.** The two branches that skip the filter above 48 kHz become unconditional, as upstream's: `0x42ce34` (to "setequalizer off") a `nop`, `0x42fa78` (a `bnez` to the insert at `0x42fbc4`) a `b`, so PEQ, ReplayGain, crossfade and the visualizer run on hi-res tracks. The like-looking gate at `0x42e6fc` is scaletempo's (speed modes, "only files below 48khz") and stays stock.
-3. **MP3 seek.** The full-file VBR scan on open (`0x48f5fc`) is skipped, and the audio demuxer's seek slot (`0x89f76c`) goes to `mp3_seek`.
-4. **MP3 ReplayGain.** The three calls to V2.1's ID3v2 walker (`0x48b760`, from `0x48ee74`, `0x492028`, `0x492ab4`) go to [`id3_gain`](../patch/m1plus_peq_player_id3.c), which reads `TXXX` `replaygain_*` tags (V2.1's walker takes its arguments swapped).
-5. **The rest** is upstream's code at V2.1's addresses: [`dsd()`](../patch/peq_player.c) leaves native DSD unfiltered, and [`decoded()`](../patch/peq_player.c) reads `written_audio_pts` (`0x44600c`, a leaf; `0x4300f4` is `playing_audio_pts`, which also needs the output) and the track length (`0xb10e68`, V1.32's `0xb10e84`) for crossfade and the EQ's carry across a track change.
+1. **The equalizer filter's open slot.** The filter descriptor at `0x895058` (its info string `"Equalizer audio filter"` at `0x8937bc`, its name `"equalizer"` at `0x88750c`, checked byte for byte) gets `peq_open` in its open slot (`0x89506c`).
+2. **Hi-res rate gates.** The two branches that skip the filter above 48 kHz become unconditional, as upstream's: `0x42cf30` (to "setequalizer off") a `nop`, `0x42fa78` (a `bnez` to the insert at `0x42fed4`) a `b`, so PEQ, ReplayGain, crossfade and the visualizer run on hi-res tracks. The like-looking gate at `0x42e6dc` is scaletempo's (speed modes, "only files below 48khz") and stays stock.
+3. **MP3 seek.** The full-file VBR scan on open (`0x4904cc`) is skipped, and the audio demuxer's seek slot (`0x8a100c`) goes to `mp3_seek`.
+4. **MP3 ReplayGain.** The three calls to V2.1's ID3v2 walker (`0x48c630`, from `0x48fd44`, `0x492ef8`, `0x493984`) go to [`id3_gain`](../patch/m1plus_peq_player_id3.c), which reads `TXXX` `replaygain_*` tags (V2.1's walker takes its arguments swapped).
+5. **The rest** is upstream's code at V2.1's addresses: [`dsd()`](../patch/peq_player.c) leaves native DSD unfiltered, and [`decoded()`](../patch/peq_player.c) reads `written_audio_pts` (`0x44693c`, a leaf; `0x430494` is `playing_audio_pts`, which also needs the output) and the track length (`0xb12084`, V1.32's `0xb10e84`) for crossfade and the EQ's carry across a track change.
 
 The payload is mapped through the player's final `PT_NULL` header, as the demo's is.
 
@@ -323,7 +323,7 @@ The payload is mapped through the player's final `PT_NULL` header, as the demo's
 | **`usr/bin/q2video`** ([`patch/video.c`](../patch/video.c)) | `H` is 480, and ffmpeg scales and pads to `320 × 480` with no `transpose=clock`. The DAC ioctls are the Q2's: V2.1 has `/dev/shanling_dac` too. The position bar is the M1's (`m1plus_video_overlay.c`), and every frame shows a back chevron, since there is no Return key. |
 | **`usr/bin/q2remote`** ([`patch/remote.c`](../patch/remote.c), `--dev` only) | `shot` takes a 375- or 480-line framebuffer. |
 | **`/etc/init.d/S90play`, `S11logo_display_shell`, `watchdog`** | Upstream's edits: `BOOT_HOOK`, and `REMOTE_HOOK` and `LOG_HOOK` with `--dev`, in `S90play`, and `LOGO_HOOK` in `S11logo_display_shell`, each checked to match V2.1's script exactly once; `WATCHDOG_SLEEP` in `watchdog`. |
-| **`usr/bin/q2mount`, `etc/mdev/add_removesd.sh`, `usr/bin/wifi_connect.sh`, `etc/passwd`, `etc/group`** | Card apps without root: V2.1's files hold the Q2's lines, so upstream's `Q2MOUNT_SH`, `SD_MOUNT_HOOK`, `WPA_HOOK`, `PASSWD_HOOK` and `GROUP_HOOK` apply unchanged. In demo, `usbmode_exit`'s `"ntfs-3g %s /mnt/mmc"` (`0x7523b0`, its `addiu` at `0x5458c8`) becomes upstream's `CARD_MOUNT_LINE`, its tail still the System Update's folder, and V2.1's Format (`format_sdcard`, which the Q2 lacks) mounts the new volume through that line too (`FORMAT_MOUNT_M1PLUS`, `0x4d8a4c`): `CARD_MOUNT_M1PLUS` in `tools/m1plus.py`. |
+| **`usr/bin/q2mount`, `etc/mdev/add_removesd.sh`, `usr/bin/wifi_connect.sh`, `etc/passwd`, `etc/group`** | Card apps without root: V2.1's files hold the Q2's lines, so upstream's `Q2MOUNT_SH`, `SD_MOUNT_HOOK`, `WPA_HOOK`, `PASSWD_HOOK` and `GROUP_HOOK` apply unchanged. In demo, `usbmode_exit`'s `"ntfs-3g %s /mnt/mmc"` (`0x756c1c`, its `addiu` at `0x5474b8`) becomes upstream's `CARD_MOUNT_LINE`, its tail still the System Update's folder, and V2.1's Format (`format_sdcard`, which the Q2 lacks) mounts the new volume through that line too (`FORMAT_MOUNT_M1PLUS`, `0x4d92b8`): `CARD_MOUNT_M1PLUS` in `tools/m1plus.py`. |
 
 ## 7. Status
 
@@ -343,19 +343,19 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
   page, since V2.1's Home is a grid of cards and the Q2 Pod card follows them.
 - `crossfade.c`, `xfade_open`: V2.1's Boot volume page has its switch on a settings row
   (`VIEW_BOOTVOL_SWITCH`), which becomes Crossfade's, and its title bar's Back button stays stock's.
-- `headset.c`, `media_key`: V2.1's Now Playing shows a new track only when `force_refreshflag` (`0xa05a63`)
-  is set, and its lock window only when `screensaver_refresh` (`0xa05a60`) is; its skip keys
-  (`next_quick_click` `0x4ccf00`, `prev_quick_click` `0x4cccb0`) set both after the change. A headset's local
+- `headset.c`, `media_key`: V2.1's Now Playing shows a new track only when `force_refreshflag` (`0xa0a183`)
+  is set, and its lock window only when `screensaver_refresh` (`0xa0a180`) is; its skip keys
+  (`next_quick_click` `0x4cd1a0`, `prev_quick_click` `0x4ccf50`) set both after the change. A headset's local
   Next and Previous call `player_next_music` and `player_prev_music` directly, so `skip_shown` sets them
   after (`FORCE_REFRESH`, `SCREENSAVER_REFRESH`, both 0 on the Q2), as `ringnav_start_queue` sets
   `FORCE_REFRESH` after a View Queue start.
 - `lockscreen.c`, `big_clock`: the Large clock's top line is at `LOCK_CLOCK_Y`; at its right end the M1
   Plus shows V2.1's battery icon with its level bar, where the Q2 shows the percent.
-- `navigation.c`, `ringnav_art_header`: V2.1's album page big cover snprintf is at `0x525b84`.
+- `navigation.c`, `ringnav_art_header`: V2.1's album page big cover snprintf is at `0x527734`.
 - `navigation.c`, `qm_pick`: on V2.1, `qm_sortselect_init` clears `to_modal`, so the dialog is the top
   window once `navigator_to` returns.
 - `navigation.c`, `ringnav_touch` and `ringnav_playing`: a touch on Now Playing's bar while paused is the scrub's,
-  not "the stock way". V2.1's slider handlers (value-changing `0x53c834`, value-changed `0x53c5d0`) seek through
+  not "the stock way". V2.1's slider handlers (value-changing `0x53e434`, value-changed `0x53e1d0`) seek through
   `player_seek_time`, which resumes a paused track, so `ringnav_playing` binds `np_bar_touch`
   (`patch/m1plus_np_view.c`) on `slider_play` after V2.1's init, and it runs first: paused at the touch's first
   value-changing, the drag or tap previews as the knob's scrub does and its release seeks once and waits for Play;
@@ -364,7 +364,7 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
   highlighted one, with the finger still down and no key to swallow.
 - `playback.c`, `stock_memory` and `ringnav_savequeue`: an era's Play All, Most Played, Ratings, Long Songs and Coverflow's all-albums play load the all-songs class (`0xf001`), which V2.1's resume rebuilds as the whole library, so without advanced play such a queue came back after a power-off as every song, on the same track. Power-off also keeps a queue of that class, with advanced play off and up to `SAVE_LIMIT` tracks, in order in `/mnt/data/ringnav-subset` ([`subset_save`](../patch/m1plus_playback_subset.inc): a checksum, the count and size, then each track's path and CUE start and end, as the snapshot's); any other queue removes it. When stock's resume rebuilds `0xf001`, `subset_only` keeps the saved tracks found in its rebuild, in their order, and the resumed track's index among them; stock's second and seek stand. A bad checksum, or a resumed track not among them (a rescan, another card), leaves stock's queue. ponytail: written only at power-off and on the saving reboots, as stock's own record; a track since removed from the library is left out.
 - `navigation.c`, `headset_gain`: V2.1 has no `mclSetBtVol`. Its `mclSetVol` sets the DAC and, on Bluetooth,
-  hciplayer's gain. Over 100 is its player's own full scale (the private routine at `0x5d4e00` sends 255,
+  hciplayer's gain. Over 100 is its player's own full scale (the private routine at `0x5d6d08` sends 255,
   255), never a volume, and stays stock's. Bluetooth's end puts the DAC back: `checkBluetoothStatus` and
   `switchBluetooth` stop the player, change the output and call `set_devicevolume` before they restart it.
 - `peq_ui.c`, `render` and `bar`: there is no Back row; the M1 Plus's back button, over the title bar's left
@@ -372,7 +372,7 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
 - `photos.c`, `moved`: V2.1's `slide_menu` has no spacer and steps by its height, so on M1 Plus the viewer
   takes the touch (`swiped`) and the paint spaces the photos a screen apart.
 - `radio.c`, `dac_take`: V2.1's `set_outputchannel` takes a third argument, which V1.32's lacks. On the output
-  path it calls `mclSetDacPwr(a2 ? 100 : 1)` (`0x4d6fd4`), and only 1 powers the DAC on in full, its FPGA
+  path it calls `mclSetDacPwr(a2 ? 100 : 1)` (`0x4d78cc`), and only 1 powers the DAC on in full, its FPGA
   loaded; `start_player` passes 0 (`test/m1plus/build.py` pins both). So on M1 Plus `dac_take` passes 0, for
   radio, Spotify's sink and a card game with the sound alike: without it a DAC off since boot or idle never
   clocks the PCM (progress section 23; lost in the 1.9.0 sync, when upstream moved `dac_take` from `books.c`,

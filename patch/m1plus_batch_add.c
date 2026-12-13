@@ -1,5 +1,5 @@
 /* M1 Plus: Add to Playlist and Add to My Fav for an artist, genre, album or folder row (2.9).
- * V2.1's batch_add_file (0x4da7dc) expands the row and commits one song at a time, each its own
+ * V2.1's batch_add_file (0x4db048) expands the row and commits one song at a time, each its own
  * journaled SQLite write to the card, on the UI thread: the watchdog's long count covers it, as it
  * does an import's (navigation.c ringnav_wdt_long). Every caller reaches it here: the stock pages'
  * Add, the playlist page's row, and the payload's own adds, which tools/m1plus.py keeps at V2.1's

@@ -18,7 +18,7 @@
 - Alternatively, use the included Nix flake devshell for a hermetic build environment: `nix develop`
 - The original stock firmware:
   - **Shanling Q2 (V1.39 ZIP):** SHA-256 `e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d`, or the `update.tar` in it, `3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66`
-  - **Shanling M1 Plus (V2.1 ZIP):** SHA-256 `db7bdbc42ffe6d5c1e3fdca9363edb78a01898b9a725c34793394cf6abfa33c0`, or the `update.bin` in it, `1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925`
+  - **Shanling M1 Plus (V2.1 ZIP):** SHA-256 `794e36a70515fd77bfe40ee519be31bb9dff53f2c5d0cd864d152ee54365d437`, or the `update.bin` in it, `eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4`
 
   `tools/build.py` refuses any other input.
 
@@ -32,7 +32,7 @@ python3 tools/build.py 'Q2 Firmware V1.39.zip' --out /tmp/q2-dev --dev          
 
 ### Shanling M1 Plus
 ```sh
-python3 tools/build.py 'M1 Plus Firmware V2.1.zip' --out /tmp/m1plus-build   # or 'M1 Plus Firmware V2.1/update.bin'
+python3 tools/build.py 'M1 Plus Firmware V2.1.zip' --out /tmp/m1plus-build   # or 'M1 Plus Firmware V2.3/update.bin'
 ```
 
 M1 Plus builds the iPod variant only (`V158M`); `--ipod` changes nothing for it. The iPod assets are not patched yet ([m1plus-ipod-ui.md](m1plus-ipod-ui.md)), so it still looks like Stock.

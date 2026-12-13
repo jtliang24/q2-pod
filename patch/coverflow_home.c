@@ -75,7 +75,7 @@ extern const char *ipod_home_shortcut(void), *shortcut_app(void);
 /* player_parsecover_thd writes the playing track's cover and then sets g_playcover_type, as Now
  * Playing reads it: 1 embedded, 2 folder image, 4 downloaded; 0 while parsing or stopped, 3 none.
  * Tidal's (5) is keyed by its online URL, never a queue path, so Home leaves it out. */
-#if M1PLUS /* V2.1's (its Home's cover refresh, 0x5343e8): 2 embedded, 3 and 5 the folder's or     \
+#if M1PLUS /* V2.1's (its Home's cover refresh, 0x535fe8): 2 embedded, 3 and 5 the folder's or     \
             * downloaded, 4 a built-in random cover, 6 HiFi Music's and 7 Tidal's (keyed by their  \
             * online sources) */
 static const char *const player_covers[] = { 0,
@@ -1335,7 +1335,7 @@ extern int library_page_open(void *, event_t *), streaming_open(void *, event_t 
 extern void slide_step(void *s, int k, int bounded);
 /* Home's destinations V2.1 has no binding for (its init binds no row: the payload binds each,
  * coverflow_home): Now Playing as V2.1's playing strip opened it (on_backtoplayer_onclick's
- * context), and the pages its Home cards open (the card click, 0x533b80: Folder, Playback and
+ * context), and the pages its Home cards open (the card click, 0x535780: Folder, Playback and
  * System settings). */
 static int home_playing(void *ctx, event_t *event) {
     compact_now_playing();
@@ -1371,8 +1371,8 @@ static const struct {
                                { home_arrow, 0 },
                                { home_arrow, (void *)1 } };
 extern int stock_dispatch_trampoline(void *target, void *event);
-/* V2.1's image_base_on_event (0x654444) sets an image's press (+147) on a pointer down and clears
- * it only on an abort (0x6545d8), not on the release that clicks: a later release over the image,
+/* V2.1's image_base_on_event (0x658644) sets an image's press (+147) on a pointer down and clears
+ * it only on an abort (0x6587d8), not on the release that clicks: a later release over the image,
  * from a touch pressed where nothing grabs it (a fling from the art), clicked it again. A Home
  * click ends its image's press with that abort, then goes on. */
 static int home_click(void *ctx, event_t *event) {

@@ -33,7 +33,7 @@ STACK, DONE, MPCTX = 0x2008000, 0x2000000, 0x2001000
 IOCTL = P['plt']['ioctl']  # V2.1's ioctl PLT stub, which its DAC helper calls
 WAY, MUTED, DAC_FD = P['output_way'], P['dac_muted'], P['dac_fd']  # V1.32's 0xb10e54, 0xb11584, 0xb1158c
 DAC_RELEASE_MS = 130  # peq_player.c's: a resume on the jack waits this long for the DAC's mute line
-IDLE_DONE = P['idle_wait'][0] + 0x14  # past the stopped loop: the flag was seen set (0x42d84c)
+IDLE_DONE = P['idle_wait'][0] + 0x14  # past the stopped loop: the flag was seen set (0x42da58)
 failures = []
 
 
@@ -49,7 +49,7 @@ def hooks():
     sites = [(P[k][0], jal(ps[P[k][2]])) for k in ('pause_wait', 'cmd_done', 'idle_wait')]
     got = [struct.unpack_from('<I', raw, fileoff(raw, a))[0] for a, _ in sites]
     check(got == [w for _, w in sites], f'the three waits are jal hci_*: {[hex(w) for w in got]}')
-    check(struct.unpack_from('<I', raw, fileoff(raw, 0x42ff2c))[0] == 0x24044e20, "the pause wait's slot is stock's 20000")
+    check(struct.unpack_from('<I', raw, fileoff(raw, 0x430294))[0] == 0x24044e20, "the pause wait's slot is stock's 20000")
     if got != [w for _, w in sites]: return  # stock: nothing of the payload's to call
     gen = ps['cmd_gen']
     check({'ao_init', 'ao_uninit', 'dac_resume'} <= set(ps), 'the output side is linked: ao_init, ao_uninit, dac_resume')
@@ -97,7 +97,7 @@ def hooks():
     word(u, gen, 6); call(u, 'hci_pause_wait')
     check(seen == [(4238, gen, 128, 5)], f'the paused loop waits only while cmd_gen is as last seen: {seen}')
     # A Pause undone with no PCM pause (test/hci_wait.py's): no resume will come, so demo's mute(2) is released here,
-    # once, through V2.1's helper (0x43ae74) and its ioctl. After a real pause, or Pause alone, resume's to do.
+    # once, through V2.1's helper (0x43b7a4) and its ioctl. After a real pause, or Pause alone, resume's to do.
     def tap(state, muted=0, way=0, fd=5, then=2):
         u, seen = machine_with(lambda u: word(u, MPCTX + 4, then))
         word(u, MPCTX + 4, state), word(u, MUTED, muted), word(u, WAY, way), word(u, DAC_FD, fd)

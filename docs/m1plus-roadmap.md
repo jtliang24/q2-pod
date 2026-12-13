@@ -203,12 +203,12 @@ They stay off on M1 until ported (U4), so a sync never waits for them.
     device pass found (`LYRIC_SOURCES`: V2.1 ran NetEase after every lyric search). Those whose code
     doesn't change after the step that brings them, whose function V2.1's `demo` has, and that aren't
     tied to the Q2:
-    - the shared hooks `toolsQueryDbTableAndSort` (V2.1's `0x5ee9ac`) and `networkGetWifiSignal`
+    - the shared hooks `toolsQueryDbTableAndSort` (V2.1's `0x5f2bd4`) and `networkGetWifiSignal`
       (`write_int_config` and `mclSetOutputWay` are native: V2.1 keeps Bluetooth's level apart);
     - `lockscreen_access` (the wallpaper fix, below);
     - the timezone page (`select_timezone`): to U4;
     - View Queue's and Up Next's picks in a shuffle's play order (`player_start_queue`, V2.1's
-      `start_playqueue`, `0x4e47d0`, which the payload's own calls already reach by alias);
+      `start_playqueue`, `0x4e4c00`, which the payload's own calls already reach by alias);
     - embedded lyrics (`mclLoadExLyric`);
     - chapters;
     - online cover and lyric search (`kugou_obtain*`);
@@ -247,7 +247,7 @@ here goes with other sections' features:
   the host, unchanged by it. The fix is `W - M1_BAR_X` as the end, with a host check in `test/m1plus/`
   (U1d) and a look on the device.
 - **The `test:` lines whose features M1 can't reach yet.** Two lines, each going with its feature:
-  - the stock key-down helper with STOP (`0x65f688`): with V2.1's copy of that private AWTK
+  - the stock key-down helper with STOP (`0x663888`): with V2.1's copy of that private AWTK
     helper, still to be found (V2.1 binds no key-down handler for the payload to hook);
   - folder rollover and the UI scheduler delay: with the player call sites (section 4).
 
@@ -348,7 +348,7 @@ Not ported, because V2.1 has them (ground rules: prefer V2.1's own UI):
   ([m1plus-progress.md](m1plus-progress.md) section 29).
 
 Now Playing's info lines (`NP_INFO_CALL`) only change how the lines read, so they are in section 7.
-Their V2.1 site is the fill's one call, `0x53bebc` (`0x0411f760`, the fill at `0x539c40`).
+Their V2.1 site is the fill's one call, `0x53dabc` (`0x0411f760`, the fill at `0x53b840`).
 
 ## 5. The iPod UI on M1: ported
 

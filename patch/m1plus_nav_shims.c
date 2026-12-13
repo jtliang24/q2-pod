@@ -16,7 +16,7 @@ int sort_playlist_addtime(int id) { return getMusicByPlayList(id); }
 int album_covermode(void *page, event_t *event) { return 0; }
 /* AWTK's widget_vtable_on_paint_self (1.8.4, font_weight.c), which V2.1's AWTK lacks: the widget's
  * own painter alone, no paint event. V2.1's vtables are flat, so its widget_on_paint_self
- * (0x66db78) calls this slot with no parent walk; it dispatches a paint event only where the slot
+ * (0x671d78) calls this slot with no parent walk; it dispatches a paint event only where the slot
  * is empty, which this leaves out (RET_NOT_IMPL, as V1.36's). */
 int widget_vtable_on_paint_self(widget_t *w, canvas_t *canvas) {
     const char *vt = w ? P(w, W_VT) : (const char *)0;
@@ -35,8 +35,8 @@ int tk_str_end_with(const char *str, const char *part) {
     return 1;
 }
 /* AWTK's unload by name, which V2.1's AWTK lacks (ipod-ui 4.5): V2.1's image_manager_lookup
- * (0x655850) finds the cached bitmap by name and copies it, not owning its buffer, into a bitmap_t
- * (72 bytes); image_manager_unload_bitmap (0x656004) removes every cached entry with that buffer,
+ * (0x659a50) finds the cached bitmap by name and copies it, not owning its buffer, into a bitmap_t
+ * (72 bytes); image_manager_unload_bitmap (0x65a204) removes every cached entry with that buffer,
  * which frees it. The copy is not used after. Home drops the player's cover file this way when the
  * next track writes the same name. */
 int image_manager_unload_bitmap_by_name(image_manager_t *manager, const char *name) {

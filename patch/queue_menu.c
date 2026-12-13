@@ -304,10 +304,10 @@ static int qm_restore(void *page, event_t *event) {
     return 0;
 }
 #if M1PLUS
-/* V2.1's playlist page (its init, 0x53eb24) sets cur_classtype to its own, so the album page it
- * opened over reloads as it comes back (0x5266d4): its head is laid out again with the placeholder
- * art, and its cover timer (0x5261d8) sets the album's only when the cover thread raises
- * ALBUM_COVER_DONE, long done. Raised once more, the timer's next tick sets it again (0x525b00),
+/* V2.1's playlist page (its init, 0x540724) sets cur_classtype to its own, so the album page it
+ * opened over reloads as it comes back (0x528284): its head is laid out again with the placeholder
+ * art, and its cover timer (0x527d88) sets the album's only when the cover thread raises
+ * ALBUM_COVER_DONE, long done. Raised once more, the timer's next tick sets it again (0x5276b0),
  * from the same task and file. */
 static int qm_cover_again(void *page, event_t *event) {
     (void)page, (void)event;
@@ -473,7 +473,7 @@ static int qm_run(const void *unused) {
                 playback_move(at);
             up_next();
         } else {
-#if M1PLUS /* no playerqueue_page: V2.1's queue, as Now Playing's More opens it (0x53b14c), which  \
+#if M1PLUS /* no playerqueue_page: V2.1's queue, as Now Playing's More opens it (0x53cd4c), which  \
             * first resets Enlarged Art's countdown so the big cover doesn't open over it */
             *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
             navigator_to(STOCK_QUEUE_DIALOG);

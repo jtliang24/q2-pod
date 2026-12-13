@@ -55,7 +55,7 @@ static inline int getMusicByAlbumArtist(const char *artist) {
 }
 #endif
 #if !defined(config_playmode) && defined(dmrSendPlayMode)
-/* V2.1 has none: its Play mode page's sequence (0x49fc78). The mode goes through the payload's
+/* V2.1 has none: its Play mode page's sequence (0x4a06d8). The mode goes through the payload's
  * mclSetPlayMode hook, as stock's own call does; then the remote apps, the DLNA renderer, and the
  * saved setting. */
 int ringnav_mode(int mode);
@@ -84,7 +84,7 @@ static inline int slide_menu_scroll_to_next(void *w) {
 #endif
 #if !defined(edit_set_select) && defined(text_edit_set_select)
 /* V2.1 has none: V1.32's, on the edit's text model, which V2.1's edit_set_cursor reads at +0xbc
- * (0x62a28c; V1.32's +0xc8) */
+ * (0x62e48c; V1.32's +0xc8) */
 static inline int edit_set_select(void *edit, unsigned start, unsigned end) {
     void *model = edit ? *(void **)((char *)edit + 0xbc) : 0;
     return model ? text_edit_set_select(model, start, end) : 0x10; /* RET_BAD_PARAMS, as V1.32's */

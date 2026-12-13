@@ -15,7 +15,7 @@
 #define W_VT 0x74
 #define EVT_POINTER_UP 0x103
 /* A press as the input thread queues it for window_manager_dispatch_input_event (tslib_run: 0xff
- * on the first sample with pressure, then 0x101 moves, 0x103 on release; V2.1 0x637634); the wm
+ * on the first sample with pressure, then 0x101 moves, 0x103 on release; V2.1 0x63b834); the wm
  * turns it into EVT_POINTER_DOWN for widgets. */
 #define EVT_INPUT_POINTER_DOWN 0xff
 #define EVT_INPUT_POINTER_MOVE 0x101

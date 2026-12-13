@@ -14,7 +14,7 @@ char *m1_timezone_label(char *buf, int zone) {
 }
 /* V2.1's Set Time Manually, datetime_page, is V1.32's manualtime_page in another form: a slide of
  * the time (tselector_hour, tselector_min), then one of the date (year, month, day), and no OK.
- * Either slide's Return (btn_timereturn, btn_datereturn: 0x4a576c) reads all five, sets the clock
+ * Either slide's Return (btn_timereturn, btn_datereturn: 0x4a61cc) reads all five, sets the clock
  * and goes back. In Knob: Navigation the setting editors take it in the page's order: the knob
  * turns the outlined field, Centre moves to the next, onto the date's slide after the minute, and
  * on the day presses Return, as the own pages' Centre presses OK on their last field. Outside Knob:

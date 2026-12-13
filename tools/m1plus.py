@@ -17,10 +17,10 @@ from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BA
                    LABELS, relabel)
 
 MODEL = 'Shanling M1 Plus'
-M1PLUS_BIN_SHA = '1ccb4667e3e9bdf9a35be4dc58d09b898ca53c5fd58396b7667fb91fe895f925'
-M1PLUS_ZIP_SHA = 'db7bdbc42ffe6d5c1e3fdca9363edb78a01898b9a725c34793394cf6abfa33c0'
-M1PLUS_DEMO_SHA = '29e23119bc2a0f153f3ea0ba942a39754d1aab0879c1040fae2269df8bd9b3f1'
-M1PLUS_GP = 0xa03ed0
+M1PLUS_BIN_SHA = 'eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4'
+M1PLUS_ZIP_SHA = '794e36a70515fd77bfe40ee519be31bb9dff53f2c5d0cd864d152ee54365d437'
+M1PLUS_DEMO_SHA = 'e6d2f957a9b7c9812aae8c9e81c477de9907954a995f7a545d9740f639974bd1'
+M1PLUS_GP = 0xa08550
 # V2.1 keeps the supplicant's credential permissions without Q2's rescan watcher.
 M1PLUS_WPA_HOOK = (b'\twpa_supplicant -Dnl80211', b'\tumask 077\n\tchmod 600 $WPA_CONF\n\twpa_supplicant -Dnl80211')
 # The M1's edition letter in the tag where the Q2's is I (build.py TAG, V159I): V159M, and dev builds
@@ -38,7 +38,7 @@ def web_page(path, data):
 def m1_dev_tag(number):
     return dev_tag(number)[:-1] + 'm'
 
-INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.1/update.bin', M1PLUS_BIN_SHA), M1PLUS_BIN_SHA: (None, M1PLUS_BIN_SHA)}
+INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.3/update.bin', M1PLUS_BIN_SHA), M1PLUS_BIN_SHA: (None, M1PLUS_BIN_SHA)}
 # Stock routines only the M1 Plus payload calls, beside build.py's FUNCTIONS (compile_common merges them).
 M1PLUS_FUNCTIONS = {
  'm1_home_click': ('int', 'void *, event_t *'),
@@ -59,7 +59,7 @@ M1PLUS_FUNCTIONS = {
  'widget_get_window': ('widget_t *', 'widget_t *'),
  # V2.1's Lock screen page: its pick of picture index (lockscreen.c lockscreen_page)
  'saver_pick': ('int', 'widget_t *, int'),
- # V2.1's Play mode page's other two calls (0x49fc88): the M1 Plus's config_playmode (patch/peq.h)
+ # V2.1's Play mode page's other two calls (0x4a06e8): the M1 Plus's config_playmode (patch/peq.h)
  'notifyPlayMode': ('int', 'void'),
  'dmrSendPlayMode': ('int', 'int'),
  'volume_refresh': ('void', 'widget_t *'),  # the volume dialog shows the output's level
@@ -73,12 +73,12 @@ M1PLUS_FUNCTIONS = {
  'vector_size': ('unsigned', 'void *'),
  'vector_at': ('void *', 'void *, unsigned'),
 }
-WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x677b44, 'ringnav_wm_paint', (0x10800009, 0, 0x8c820088))
+WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0x10800009, 0, 0x8c820088))
 # style_get_gradient (docs/m1plus-ipod-ui.md 4.1) is the Q2's leaf again: beqz a0; nop; lw v0, 0(a0), then the
 # style vtable's get_gradient (+0x18) tail-called. style_get_color's own bal to it returns to
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
-GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x659f9c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
-BLUEALSA_SHA = '0a4ffb7cc8207a46a3568440c5f31022b7125befd164e2f1af52537340a9892a'  # the same binary in Q2 V1.32 and M1 Plus V2.1
+GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
+BLUEALSA_SHA = '23a586376a3a90364247fe339419eec3b71a28d97e5daac768b937f5c48a8bb7'  # the same binary in Q2 V1.32 and M1 Plus V2.1
 # V2.1 also reads the RTC back each time demo starts (platform_init's toolsGetRtcTime), local time
 # too: it reads UTC as well, or every start would shift the clock by the zone's offset.
 RTC_READ_M1PLUS = (b'hwclock -s\0\0', b'hwclock -su\0')
@@ -295,224 +295,224 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
     },
     # V2.1's routines are V1.32's, moved: each site is its Q2 counterpart's word in V2.1's copy.
     'm1plus': {
-        # V2.1's mclWaitAccept's jalr accept (its lw $t9 accept@GLIBC at 0x5d0020); the delay slot's store of the
+        # V2.1's mclWaitAccept's jalr accept (its lw $t9 accept@GLIBC at 0x5d1c10); the delay slot's store of the
         # address length stays, and a positive descriptor is published at MCL_FD after it, as V1.32's.
-        'MQA_ACCEPT': ((0x5d0030, 0x0320f809, 'mqa_accept'),),
+        'MQA_ACCEPT': ((0x5d1c20, 0x0320f809, 'mqa_accept'),),
         # V2.1 toolsFixId3ErrorCode's round-trip strcmp, with the Latin-1 source in a1.
-        'TAG_TEXT': ((0x5ec5e4, 0x0320f809, 'ringnav_gbk_tag'),),
+        'TAG_TEXT': ((0x5f0764, 0x0320f809, 'ringnav_gbk_tag'),),
         # V2.1 toolsGetMusicInfo's genre strcpy (dst info+0x200, the 0x80-byte style field before the title at
         # +0x280; its delay slot moves the joined genre into a1), its lw $t9 strcpy pinned (1.6.7).
         'GENRE_COPY': ((0x5ecaa0, 0x0320f809, 'ringnav_genre_copy'), (0x5eca9c, 0x8f99f324, None)),
-        # V2.1 importPlayList's (0x4ef394) jalr toolsGetDirectoryM3u8, its lw $t9 pinned; the delay slot's addiu
+        # V2.1 importPlayList's (0x4efa5c) jalr toolsGetDirectoryM3u8, its lw $t9 pinned; the delay slot's addiu
         # of the export folder stays. The card apps' library update is unported (addon.c library_poll), so
         # addon_m3u_dir lists the whole folder: on M1 it is the watchdog's long count for the import (1.6.2).
-        'M3U_DIR_CALL': ((0x4ef434, 0x0320f809, 'addon_m3u_dir'), (0x4ef430, 0x8f99bad8, None)),
+        'M3U_DIR_CALL': ((0x4efafc, 0x0320f809, 'addon_m3u_dir'), (0x4efaf8, 0x8f99bb00, None)),
         # V2.1's CUE parser has seven bal conversions plus a shared jalr for track titles.
         # The jalr can call toolsIconvConvert or toolsIconvConvertNew (UTF-8 <- GBK).
-        'CUE_TEXT': ((0x5e72dc, 0x0411f1b4, 'ringnav_cue_text'),
-                     (0x5e73a0, 0x0411f183, 'ringnav_cue_text'),
-                     (0x5e7458, 0x0411f155, 'ringnav_cue_text'),
-                     (0x5e7514, 0x0411f126, 'ringnav_cue_text'),
-                     (0x5e77d4, 0x0411f076, 'ringnav_cue_text'),
-                     (0x5e7b90, 0x0411ef87, 'ringnav_cue_text'),
-                     (0x5e7de4, 0x0320f809, 'ringnav_cue_text'),
-                     (0x5e7f18, 0x0411eea5, 'ringnav_cue_text')),
-        # toolsLoadAllFile's recursive directory walk (0x5ea364), first directory strcmp, ".".
-        'SCAN_DIRS': ((0x5ea6a8, 0x0320f809, 'ringnav_scan_dir'), (0x5ea6ac, 0x24a53ed4, None)),
+        'CUE_TEXT': ((0x5eafb8, 0x0411f140, 'ringnav_cue_text'),
+                     (0x5eb07c, 0x0411f10f, 'ringnav_cue_text'),
+                     (0x5eb134, 0x0411f0e1, 'ringnav_cue_text'),
+                     (0x5eb1f0, 0x0411f0b2, 'ringnav_cue_text'),
+                     (0x5eb4b0, 0x0411f002, 'ringnav_cue_text'),
+                     (0x5eb86c, 0x0411ef13, 'ringnav_cue_text'),
+                     (0x5ebac0, 0x0320f809, 'ringnav_cue_text'),
+                     (0x5ebbf4, 0x0411ee31, 'ringnav_cue_text')),
+        # toolsLoadAllFile's recursive directory walk (0x5ee1b0), first directory strcmp, ".".
+        'SCAN_DIRS': ((0x5ee4f4, 0x0320f809, 'ringnav_scan_dir'), (0x5ee4f8, 0x24a581a4, None)),
         # mclLoadExLyric's private loader: fopen of the final (possibly converted) .lrc.
-        'LYRIC_OPEN': ((0x5d3bdc, 0x0320f809, 'ringnav_lrc_open'),),
+        'LYRIC_OPEN': ((0x5d3adc, 0x0320f809, 'ringnav_lrc_open'),),
         # onlinesearch's accept: snprintf(cp -rf tmp, .downpic/name), after both access checks; and no lyrics chosen,
         # snprintf(rm -rf ".downpic/name") for the same system(), its format's addiu in the delay slot (1.8.1's
         # LYRIC_DROP_CALL: the name never reaches the shell)
-        'LYRIC_SAVE': ((0x537ca0, 0x0320f809, 'ringnav_lyric_save'), (0x537c9c, 0x24c61b90, None),
-                       (0x537d24, 0x0320f809, 'ringnav_lyric_drop'), (0x537d28, 0x24c61bb4, None)),
+        'LYRIC_SAVE': ((0x5398a0, 0x0320f809, 'ringnav_lyric_save'), (0x53989c, 0x24c66440, None),
+                       (0x539924, 0x0320f809, 'ringnav_lyric_drop'), (0x539928, 0x24c66464, None)),
         # parseplaycover_thd's snprintf(cp -f ".downpic/<file name>.jpg" '/tmp/externpic.jpg') for system(), its
-        # format's addiu (0x74afb8) in the delay slot: the pick copied without the shell (1.8.1's COVER_PICK_CALL)
-        'COVER_PICK': ((0x4df154, 0x0320f809, 'ringnav_cover_copy'), (0x4df158, 0x24c6afb8, None)),
-        # remove_file's snprintf(rm -rf "<folder>") for system(), its format's addiu (0x74b294) in the delay slot: the
+        # format's addiu (0x74f4ac) in the delay slot: the pick copied without the shell (1.8.1's COVER_PICK_CALL)
+        'COVER_PICK': ((0x4df9c0, 0x0320f809, 'ringnav_cover_copy'), (0x4df9c4, 0x24c6f4ac, None)),
+        # remove_file's snprintf(rm -rf "<folder>") for system(), its format's addiu (0x74f788) in the delay slot: the
         # path single-quoted (1.8.1's FOLDER_RM_CALL, folder_delete.c)
-        'FOLDER_RM': ((0x4e1364, 0x0320f809, 'ringnav_folder_rm'), (0x4e1368, 0x24c6b294, None)),
+        'FOLDER_RM': ((0x4e1bd0, 0x0320f809, 'ringnav_folder_rm'), (0x4e1bd4, 0x24c6f788, None)),
         # Cover accept: preserve its native thumbnail and also save the JPEG beside the song.
-        'COVER_SAVE': ((0x537b10, 0x0320f809, 'm1plus_cover_save'),),
-        # mclNextSong's bal to the shuffle pick (0x5d03b0).
-        'SHUFFLE_CALL': ((0x5d5a28, 0x0411ea61, 'ringnav_shuffle'),),
+        'COVER_SAVE': ((0x539710, 0x0320f809, 'm1plus_cover_save'),),
+        # mclNextSong's bal to the shuffle pick (0x5d1fa0).
+        'SHUFFLE_CALL': ((0x5d8074, 0x0411e7ca, 'ringnav_shuffle'),),
         # V2.1's check_cpumem is the complete detached memory thread: open drop_caches,
         # write "3" every five one-second sleeps, forever; no other work. Return NULL at entry.
-        'DROP_CACHES': ((0x50b810, 0x3c1c0050, 0x03e00008), (0x50b814, 0x279c86c0, 0x00001025)),
+        'DROP_CACHES': ((0x50bee0, 0x3c1c0050, 0x03e00008), (0x50bee4, 0x279cc670, 0x00001025)),
         # V2.1's bt_thread_run is V1.36's btinput_thread_run: main_loop_init starts it on /dev/input/event4, BlueZ's
         # AVRCP device, which headset.c's worker reads too, so each press would act twice. It returns NULL at entry,
-        # which main_loop_init stores and main_loop's teardown (0x637178) tests, as a failed open's.
-        'BT_INPUT': ((0x63858c, 0x3c1c003d, 0x03e00008), (0x638590, 0x279cb944, 0x00001025)),
+        # which main_loop_init stores and main_loop's teardown (0x63b378) tests, as a failed open's.
+        'BT_INPUT': ((0x63c78c, 0x3c1c003d, 0x03e00008), (0x63c790, 0x279cbdc4, 0x00001025)),
         # mclSyncPlayerStatus's outer 200 ms wait, and both cover workers' idle waits.
         # Its inner 10 ms playback/seek settling wait stays native.
-        'DARK_POLLS': ((0x5d1814, 0x0320f809, 'ringnav_dark_usleep'),
-                       (0x4dd4b4, 0x0320f809, 'ringnav_dark_cover_usleep'),
-                       (0x4deef0, 0x0320f809, 'ringnav_dark_cover_usleep')),
+        'DARK_POLLS': ((0x5d340c, 0x0320f809, 'ringnav_dark_usleep'),
+                       (0x4ddd20, 0x0320f809, 'ringnav_dark_cover_usleep'),
+                       (0x4df75c, 0x0320f809, 'ringnav_dark_cover_usleep')),
         # toolsLoadAllFile's count check, the count at -0x4f7c($fp).
         'SCAN_LIMIT': ((0x5efeb4, 0x8fc2b084, 'ringnav_scan_room'), (0x5efeb8, 0x28424e20, 0x8fc4b084)),
-        # toolsLoadDirectory's and the recursive scan's (0x5ea364) extension checks.
-        'AUDIO_EXTENSION_CALLS': ((0x5e8ae8, 0x8f99f694, None), (0x5e8af0, 0x0320f809, 'ringnav_audio_extension'),
-                                  (0x5ea838, 0x8f99f694, None), (0x5ea840, 0x0320f809, 'ringnav_audio_extension')),
-        # The two name comparators, 0x5e0dac and 0x5e16c4.
-        'SORT_TRIMS': ((0x5e0ea4, 0x0411ff86, 'ringnav_sort_key'), (0x5e0f10, 0x0411ff6b, 'ringnav_sort_key'),
-                       (0x5e17bc, 0x0411fd40, 'ringnav_sort_key'), (0x5e1828, 0x0411fd25, 'ringnav_sort_key')),
+        # toolsLoadDirectory's and the recursive scan's (0x5ee1b0) extension checks.
+        'AUDIO_EXTENSION_CALLS': ((0x5ec934, 0x8f99f704, None), (0x5ec93c, 0x0320f809, 'ringnav_audio_extension'),
+                                  (0x5ee684, 0x8f99f704, None), (0x5ee68c, 0x0320f809, 'ringnav_audio_extension')),
+        # The two name comparators, 0x5e44d8 and 0x5e4df0.
+        'SORT_TRIMS': ((0x5e45d0, 0x0411ff86, 'ringnav_sort_key'), (0x5e463c, 0x0411ff6b, 'ringnav_sort_key'),
+                       (0x5e4ee8, 0x0411fd40, 'ringnav_sort_key'), (0x5e4f54, 0x0411fd25, 'ringnav_sort_key')),
         # album_page, which lists the library's albums and an artist's: its row renderer's snprintf of the
         # name (the row in s2), its three albumcoverinfo_init calls, and the album page's big cover's.
-        'ALBUM_ART': ((0x523a34, 0x0320f809, 'ringnav_art_name'), (0x523a38, 0x24c61158, 0x02403025),
-                      (0x524720, 0x0320f809, 'ringnav_albumcovers'), (0x524760, 0x0320f809, 'ringnav_albumcovers'),
-                      (0x5248d0, 0x0320f809, 'ringnav_albumcovers'), (0x525b84, 0x0320f809, 'ringnav_art_header')),
-        # The Albums list's (album_page) scroll start (0x522870); V2.1's Songs and artist page don't pause.
-        'COVER_PAUSE': ((0x522890, 0xac430000, 0),),
-        # parse_albumcovertask_thd's local completion and its folder path's branch to it (0x4de660).
+        'ALBUM_ART': ((0x5255e4, 0x0320f809, 'ringnav_art_name'), (0x5255e8, 0x24c65a08, 0x02403025),
+                      (0x5262d0, 0x0320f809, 'ringnav_albumcovers'), (0x526310, 0x0320f809, 'ringnav_albumcovers'),
+                      (0x526480, 0x0320f809, 'ringnav_albumcovers'), (0x527734, 0x0320f809, 'ringnav_art_header')),
+        # The Albums list's (album_page) scroll start (0x523f40); V2.1's Songs and artist page don't pause.
+        'COVER_PAUSE': ((0x524440, 0xac430000, 0),),
+        # parse_albumcovertask_thd's local completion and its folder path's branch to it (0x4deecc).
         # albumcoverinfo_init's and folderoverinfo_init's (sic) jalr _deque_push_back of each row's cover
         # task, after its lw t9 (pinned), becomes jal ringnav_cover_push: stAlbumCoverInfo's copy
-        # (0x5db33c) duplicates the task's name and path, so stock's own copies leaked.
-        'COVER_PUSH': ((0x4dd170, 0x8f99f488, None), (0x4dd17c, 0x0320f809, 'ringnav_cover_push'),
-                       (0x4e8408, 0x8f99f488, None), (0x4e8410, 0x0320f809, 'ringnav_cover_push')),
-        'COVER_DONE': ((0x4dd630, 0x8f99b86c, 0x27a61688), (0x4dd634, 0x0411fde3, 'ringnav_cover_done'),
-                       (0x4de660, 0x1000fbf4, 0x1000fbf3)),
+        # (0x5ddbac) duplicates the task's name and path, so stock's own copies leaked.
+        'COVER_PUSH': ((0x4dd9dc, 0x8f99f4f0, None), (0x4dd9e8, 0x0320f809, 'ringnav_cover_push'),
+                       (0x4e8894, 0x8f99f4f0, None), (0x4e889c, 0x0320f809, 'ringnav_cover_push')),
+        'COVER_DONE': ((0x4dde9c, 0x8f99b890, 0x27a61688), (0x4ddea0, 0x0411fde3, 'ringnav_cover_done'),
+                       (0x4deecc, 0x1000fbf4, 0x1000fbf3)),
         # checkBluetoothStatus' bal save_start_player once a headset's A2DP comes up (a0 0).
-        'BT_CONNECT_START': ((0x4d6320, 0x04113031, 'ringnav_bt_connect_start'),),
+        'BT_CONNECT_START': ((0x4d6650, 0x04113180, 'ringnav_bt_connect_start'),),
         # switchBtPriority's dispatch, its jump table at -0x5b50 from its GOT page: HQ and Standard (rows 0
         # and 1, btquality_page's btcode_ldachq and btcode_ldacst) share the li $4,0x16.
-        'LDAC_HQ': ((0x4d304c, 0x00042080, 0x00041880),   # sll $3,$4,2
-                    (0x4d3050, 0x2442a4b0, 0x00431021),   # addu $2,$2,$3
-                    (0x4d3054, 0x00442021, 0x8c42a4b0),   # lw $2,-0x5b50($2)
-                    (0x4d3058, 0x8c820000, 0x24840015),   # addiu $4,$4,0x15
-                    (0x4d3064, 0x00000000, 0xafa40014),   # sw $4,0x14($sp), jr's delay slot
-                    (0x4d3070, 0x24040016, 0x8fa40014)),  # lw $4,0x14($sp), was li $4,0x16
-        # The lock screen picture's access checks, config_init's (0x4e5030) and get_screensaver_image's
-        # (0x4d7524), access from -0x834($gp): a built-in wallpaper isn't a file. The Q2's build()
+        'LDAC_HQ': ((0x4d337c, 0x00042080, 0x00041880),   # sll $3,$4,2
+                    (0x4d3380, 0x2442e9a0, 0x00431021),   # addu $2,$2,$3
+                    (0x4d3384, 0x00442021, 0x8c42a4b0),   # lw $2,-0x5b50($2)
+                    (0x4d3388, 0x8c820000, 0x24840015),   # addiu $4,$4,0x15
+                    (0x4d3394, 0x00000000, 0xafa40014),   # sw $4,0x14($sp), jr's delay slot
+                    (0x4d33a0, 0x24040016, 0x8fa40014)),  # lw $4,0x14($sp), was li $4,0x16
+        # The lock screen picture's access checks, config_init's (0x4e5460) and get_screensaver_image's
+        # (0x4d7e1c), access from -0x834($gp): a built-in wallpaper isn't a file. The Q2's build()
         # patches its two with upstream's code, as LOCKSCREEN_ACCESS's words.
-        'LOCKSCREEN_ACCESS': ((0x4e6218, 0x0320f809, 'lockscreen_access'), (0x4d75b0, 0x0320f809, 'lockscreen_access')),
-        # online_lyricthd (0x50a048) runs the hooked kugou_obtainlyric (LRCLIB, then Kugou), then NetEase's
+        'LOCKSCREEN_ACCESS': ((0x4e66a4, 0x0320f809, 'lockscreen_access'), (0x4d7ea8, 0x0320f809, 'lockscreen_access')),
+        # online_lyricthd (0x50a718) runs the hooked kugou_obtainlyric (LRCLIB, then Kugou), then NetEase's
         # com163_obtainlyric if it found nothing, as V1.32's does, but then NetEase again in every case
-        # (0x50a1e4), which overwrote a found lyric. A find now branches past both (bnez $v0, 0x50a1ec).
-        'LYRIC_SOURCES': ((0x50a1c0, 0x14400006, 0x1440000a),),
-        # Now Playing's info page: show_player_face's bal to its fill (np_info, 0x539c40; $t9 is set
+        # (0x50a8b4), which overwrote a found lyric. A find now branches past both (bnez $v0, 0x50a8bc).
+        'LYRIC_SOURCES': ((0x50a890, 0x14400006, 0x1440000a),),
+        # Now Playing's info page: show_player_face's bal to its fill (np_info, 0x53b840; $t9 is set
         # before it), as the Q2's one call.
-        'NP_INFO_CALL': ((0x53bebc, 0x0411f760, 'ringnav_np_info'),),
+        'NP_INFO_CALL': ((0x53dabc, 0x0411f760, 'ringnav_np_info'),),
         # platform_init's jalr btctl_create_daemon_thread: the callbacks before the control thread, and
         # config_bt_init's bal initBluetoothParam moves before it too (headset_bt_init), as V1.32's.
-        'BT_INIT': ((0x50be24, 0x8f99f2c0, None), (0x50be28, 0x0320f809, 'headset_bt_init')),
-        'BT_PARAMS': ((0x4d6ae4, 0x0411f51d, 0),),
+        'BT_INIT': ((0x50c4f4, 0x8f99f320, None), (0x50c4f8, 0x0320f809, 'headset_bt_init')),
+        'BT_PARAMS': ((0x4d73dc, 0x0411f3ab, 0),),
         # openBluetooth's btctl_device_status_callback(BT_STATUS_CB, 0) registers headset_bt_status, and
         # autoLinkBluetooth's bal checkPairDev also skips while the link list holds a connected link.
-        'BT_STATUS': ((0x4d2cec, 0x8f99f888, None), (0x4d2cf0, 0x0320f809, 'headset_status_register'),
-                      (0x4d2cf4, 0x24844738, None)),
-        'BT_AUTOLINK': ((0x4d44e4, 0x0411fd04, 'headset_bt_autolink'),),
+        'BT_STATUS': ((0x4d301c, 0x8f99f910, None), (0x4d3020, 0x0320f809, 'headset_status_register'),
+                      (0x4d3024, 0x24844a68, None)),
+        'BT_AUTOLINK': ((0x4d4814, 0x0411fd04, 'headset_bt_autolink'),),
         # 1.9.1's STANDBY_UMOUNT: into_standby (V2.1's device_standby) runs system("umount /mnt/mmc") at its jalr, the
-        # command loaded in the delay slot (0x4e7770), before toolsIntoStandby's suspend: jal ringnav_standby_umount.
-        'STANDBY_UMOUNT': ((0x4e776c, 0x0320f809, 'ringnav_standby_umount'),),
+        # command loaded in the delay slot (0x4e7bfc), before toolsIntoStandby's suspend: jal ringnav_standby_umount.
+        'STANDBY_UMOUNT': ((0x4e7bf8, 0x0320f809, 'ringnav_standby_umount'),),
         # Now Playing's timer: scroll_view_scroll_to(scroll_lrc, 0, y, 10), its lyric follow, as V1.32's.
-        'LYRIC_FOLLOW': ((0x53ad54, 0x8f99acfc, None), (0x53ad64, 0x0320f809, 'ringnav_lyric_follow')),
+        'LYRIC_FOLLOW': ((0x53c954, 0x8f99ad00, None), (0x53c964, 0x0320f809, 'ringnav_lyric_follow')),
         # show_player_face's bal to the lyric row builder (LYRIC_ROW_BUILDER, $t9 set before it), after
         # NP_INFO_CALL's: the rebuild ends at offset 0.
-        'LYRIC_ROWS': ((0x53bed0, 0x0411f8db, 'ringnav_lyric_rows'),),
-        # The Folder file click's navigator_to_with_context("playing_page", ...) (0x531c38's), which doesn't
+        'LYRIC_ROWS': ((0x53dad0, 0x0411f8db, 'ringnav_lyric_rows'),),
+        # The Folder file click's navigator_to_with_context("playing_page", ...) (0x533838's), which doesn't
         # look for an open one as the album track click does: m1plus_play_page closes it first.
-        'FOLDER_PLAY': ((0x531e7c, 0x8f99a980, None), (0x531e94, 0x0320f809, 'm1plus_play_page')),
+        'FOLDER_PLAY': ((0x533a7c, 0x8f99a978, None), (0x533a94, 0x0320f809, 'm1plus_play_page')),
         # toolsLoadAllFile's existing-song check (bal toolsCheckItemExist), folder scans only: V1.32's word.
-        'SCAN_REFRESH': ((0x5eff54, 0x0411fd88, 'ringnav_scan_refresh'),),
-        # The folder row's text (0x532e34, bal'd from 0x533124; V1.32's 0x522304): tk_snprintf(buf, 512,
+        'SCAN_REFRESH': ((0x5f4168, 0x0411fd8d, 'ringnav_scan_refresh'),),
+        # The folder row's text (0x534a34, bal'd from 0x534d24; V1.32's 0x522304): tk_snprintf(buf, 512,
         # name) becomes tk_strncpy(buf, name, 511), its GOT slot -0x3300.
-        'FOLDER_NAME': ((0x532eb4, 0x24050200, 0x240601ff), (0x532ec0, 0x8f99a868, 0x8f99cd00),
-                        (0x532ec8, 0x8e260008, 0x8e250008)),
+        'FOLDER_NAME': ((0x534ab4, 0x24050200, 0x240601ff), (0x534ac0, 0x8f99a860, 0x8f99cd00),
+                        (0x534ac8, 0x8e260008, 0x8e250008)),
         # get_id3info's strcpy(playsong_id3info, record->path), its lw $t9 pinned.
-        'ID3_PATH': ((0x4dff40, 0x8f99f324, None), (0x4dff4c, 0x0320f809, 'ringnav_id3_path')),
+        'ID3_PATH': ((0x4e07ac, 0x8f99f384, None), (0x4e07b8, 0x0320f809, 'ringnav_id3_path')),
         # parse_albumcovertask_thd's toolsGetAlbumCover calls, under parse_cover_mutex: the Albums grid's,
         # before its toolsGetExternCover, then Folder view's two (40 px): the folder row's (1.6.3: its folder's first
         # song by name first), then the track row's.
-        'GRID_COVER': ((0x4dd6a8, 0x0320f809, 'coverflow_album_cover'), (0x4de8a4, 0x0320f809, 'coverflow_folder_cover'),
-                       (0x4de960, 0x0320f809, 'coverflow_grid_cover')),
-        # 1.8.8's PNG_GUARDS at V2.1's twins: its embedded-PNG reader (0x5de1a8) and toolsGrayPngConvRgbPng (0x5e0734)
+        'GRID_COVER': ((0x4ddf14, 0x0320f809, 'coverflow_album_cover'), (0x4df110, 0x0320f809, 'coverflow_folder_cover'),
+                       (0x4df1cc, 0x0320f809, 'coverflow_grid_cover')),
+        # 1.8.8's PNG_GUARDS at V2.1's twins: its embedded-PNG reader (0x5e0c5c) and toolsGrayPngConvRgbPng (0x5e341c)
         # are V1.36's instruction for instruction ($gp's base, strings' and GOT offsets aside), the stack frame too.
         # Each jalr png_init_io becomes jal its guard, the lw $t9 _setjmp and lw $t9 png_init_io before it pinned; then
         # pinned, as build.py checks them: each ending's first words (PNG_*_FAIL, patch/m1plus_offsets.inc), the gray
         # read's sw of the height (0x54) and rows (0x4c) that png_gray_guard reads, and its fclose ending's lw $t9.
-        'PNG_GUARDS': ((0x5de2c0, 0x8f99f5d8, None), (0x5de2d4, 0x8f99f530, None), (0x5de2d8, 0x0320f809, 'png_read_guard'),
-                       (0x5e082c, 0x8f99f5d8, None), (0x5e0840, 0x8f99f530, None), (0x5e0844, 0x0320f809, 'png_gray_guard'),
-                       (0x5e0ad8, 0x8f99f5d8, None), (0x5e0af0, 0x8f99f530, None), (0x5e0af4, 0x0320f809, 'png_rgb_guard'),
-                       (0x5de3dc, 0xafa00028, None), (0x5de3e0, 0x8f99f780, None),
-                       (0x5e08ec, 0x8fbc0028, None), (0x5e08f0, 0x8f99f780, None),
-                       (0x5e0b80, 0x8fbc0028, None), (0x5e0b84, 0x8fa20054, None),
-                       (0x5e08bc, 0xafa20054, None), (0x5e098c, 0xafa2004c, None), (0x5e07b8, 0x8f99f704, None)),
-        # parseplaycover_thd's toolsGetExternCover after a local track's embedded art failed (0x4df1e8),
+        'PNG_GUARDS': ((0x5e0d74, 0x8f99f640, None), (0x5e0d88, 0x8f99f598, None), (0x5e0d8c, 0x0320f809, 'png_read_guard'),
+                       (0x5e3514, 0x8f99f640, None), (0x5e3528, 0x8f99f598, None), (0x5e352c, 0x0320f809, 'png_gray_guard'),
+                       (0x5e37c0, 0x8f99f640, None), (0x5e37d8, 0x8f99f598, None), (0x5e37dc, 0x0320f809, 'png_rgb_guard'),
+                       (0x5e0e90, 0xafa00028, None), (0x5e0e94, 0x8f99f800, None),
+                       (0x5e35d4, 0x8fbc0028, None), (0x5e35d8, 0x8f99f800, None),
+                       (0x5e3868, 0x8fbc0028, None), (0x5e386c, 0x8fa20054, None),
+                       (0x5e35a4, 0xafa20054, None), (0x5e3674, 0xafa2004c, None), (0x5e34a0, 0x8f99f780, None)),
+        # parseplaycover_thd's toolsGetExternCover after a local track's embedded art failed (0x4dfa54),
         # under parse_cover_mutex: m1plus_player_cover drops it for ffmpeg (patch/m1plus_player_cover.c).
-        'PLAYER_COVER': ((0x4df218, 0x8f99b880, None), (0x4df228, 0x0320f809, 'm1plus_player_cover')),
-        # Tidal's main page with no session opens its login page from its init (tidal_tidal_main_init, 0x4b9e44):
+        'PLAYER_COVER': ((0x4dfa84, 0x8f99b8a4, None), (0x4dfa94, 0x0320f809, 'm1plus_player_cover')),
+        # Tidal's main page with no session opens its login page from its init (tidal_tidal_main_init, 0x4ba564):
         # bal navigator_to("tidal/tidal_userlongin"), its lw $t9 pinned, becomes jal m1_tidal_login, which replaces
         # the page when it stays unbuilt under the login (no saved login), as HiFi Music's page replaces itself
-        # with its login (0x487eec). Back from the login then unwinds to the page that opened Tidal.
-        'TIDAL_LOGIN': ((0x4b9e94, 0x8f99a704, None), (0x4b9e98, 0x04115fb9, 'm1_tidal_login')),
+        # with its login (0x48894c). Back from the login then unwinds to the page that opened Tidal.
+        'TIDAL_LOGIN': ((0x4ba5b4, 0x8f99a700, None), (0x4ba5b8, 0x04115ebe, 'm1_tidal_login')),
         # Tidal's playlist and album threads' done store, tidaldetail_thread_run = 2 (sb $3,0($2) -> nop): their hooks
         # (tidal.c tidal_pages) run them once per page and set the flag after the last. V2.1's favourite-tracks thread
-        # (0x51b2d4) has no done store: My Collection's poll (0x4c973c) parses once the thread has ended.
-        'TIDAL_PAGE_DONE': ((0x516d40, 0xa0430000, 0), (0x517a3c, 0xa0430000, 0)),
-        # The Tidal and HiFi Music login pages' back buttons (0x4c703c, 0x49aa54; HiFi's dialog_quit first, which
+        # (0x51cd80) has no done store: My Collection's poll (0x4c99f8) parses once the thread has ended.
+        'TIDAL_PAGE_DONE': ((0x518590, 0xa0430000, 0), (0x5194e8, 0xa0430000, 0)),
+        # The Tidal and HiFi Music login pages' back buttons (0x4c708c, 0x49b4b4; HiFi's dialog_quit first, which
         # returns at once on a window) call navigator_back_to_home: they call navigator_back (GOT -0x5528)
         # instead. Tidal's is a bal with its $t9, HiFi's a jalr; login success and logout keep their Home.
-        'LOGIN_BACK': ((0x4c704c, 0x8f99ade4, 0x8f99aad8), (0x4c7058, 0x04112c11, 0x04112c20),
-                       (0x49aa7c, 0x8f99ade4, 0x8f99aad8)),
+        'LOGIN_BACK': ((0x4c709c, 0x8f99ade0, 0x8f99aad0), (0x4c70a8, 0x04112cca, 0x04112c20),
+                       (0x49b4dc, 0x8f99ade0, 0x8f99aad0)),
         # 1.6.7's natural start (crossfade.c start_mute, start_sleep) at V2.1's twins of the Q2's, in the static start
-        # routine (0x5d4e00) that mclStartPlayer and mcl_tidalStartPlayer bal: the idle branch's bal mclSetMute (a0=1
+        # routine (0x5d6d08) that mclStartPlayer and mcl_tidalStartPlayer bal: the idle branch's bal mclSetMute (a0=1
         # in its slot) and its jalr usleep (100000), which the 0xf/0x12 branch's 150000 also reaches. Skipping demo's
         # mute leans on ao_init's after the drain and dac_ioctl's wait (PLAYER_PROFILE's ao_init_slot, dac_release).
-        'START_MUTE_CALL': ((0x5d50fc, 0x0411ff2b, 'start_mute'),),
-        'START_SLEEP_CALL': ((0x5d5114, 0x0320f809, 'start_sleep'),),
-        # 1.8.5's LANGUAGE_EN at V2.1's twin: config_init (0x4e5030) reads [SYSSET] LANGUAGE from /mnt/data/config.ini,
-        # then jalr atoi, its result stored to language (0xa05ab8) in the next jalr's slot. V2.1's switch_language
+        'START_MUTE_CALL': ((0x5d70c8, 0x0411fefa, 'start_mute'),),
+        'START_SLEEP_CALL': ((0x5d70e0, 0x0320f809, 'start_sleep'),),
+        # 1.8.5's LANGUAGE_EN at V2.1's twin: config_init (0x4e5460) reads [SYSSET] LANGUAGE from /mnt/data/config.ini,
+        # then jalr atoi, its result stored to language (0xa0a1d8) in the next jalr's slot. V2.1's switch_language
         # takes en_US at 2, as V1.36's, and the M1 hides System Setting's Language row as the Q2 does (1.8.4).
-        'LANGUAGE_EN': ((0x4e6510, 0x0320f809, 0x24020002),),
+        'LANGUAGE_EN': ((0x4e699c, 0x0320f809, 0x24020002),),
         # 1.8.9's xfade_boot (crossfade.c), which the Q2 runs from ringnav_bootmode: V2.1's config_init reads [PLAYSET]
-        # GAPLESS (0x4e55a8: toolsReadConfig, its lw $t9 pinned, the key's addiu in the jalr's slot), then atoi and
+        # GAPLESS (0x4e59d8: toolsReadConfig, its lw $t9 pinned, the key's addiu in the jalr's slot), then atoi and
         # mclSetGaplessMode. The jalr becomes jal m1_gapless_read, which saves Gapless on for Crossfade saved on first,
         # then reads it for stock.
-        'XFADE_BOOT_CALL': ((0x4e55ac, 0x8f99aa40, None), (0x4e55b0, 0x0320f809, 'm1_gapless_read')),
-        # 1.8.1's STOCK_DB_OPEN at V2.1's twin: stock's shared database connection, opened lazily by 0x5ddd50 (V1.32's
+        'XFADE_BOOT_CALL': ((0x4e59dc, 0x8f99aa38, None), (0x4e59e0, 0x0320f809, 'm1_gapless_read')),
+        # 1.8.1's STOCK_DB_OPEN at V2.1's twin: stock's shared database connection, opened lazily by 0x5e07d0 (V1.32's
         # shape: no auto_vacuum after it), its jalr sqlite3_open (lw $t9 = GOT[-0x8c8] at 0x5ddd78, the beqz's slot,
         # pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out playlist
         # art's reader (Playlist View, 1.8.0).
-        'STOCK_DB_OPEN': ((0x5ddd90, 0x0320f809, 'stock_db_open'), (0x5ddd78, 0x8f99f738, None)),
-        # 1.8.1's DIALOG_CLOSE at V2.1's twin: dialog_modal (0x64f230) ends with bal idle_add(close, dialog), the close
-        # (0x64ed04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
+        'STOCK_DB_OPEN': ((0x5e0804, 0x0320f809, 'stock_db_open'), (0x5ddd78, 0x8f99f738, None)),
+        # 1.8.1's DIALOG_CLOSE at V2.1's twin: dialog_modal (0x653430) ends with bal idle_add(close, dialog), the close
+        # (0x652f04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
         # dialog still open. V2.1's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
-        'DIALOG_CLOSE': ((0x64f350, 0x04111353, 'ringnav_dialog_close'), (0x64f354, 0x2484ed04, None)),
-        # 1.7.0's HSCROLL_LULL and HSCROLL_ONCE at V2.1's twins (test/m1plus/build.py): hscroll_label's timer (0x609850),
+        'DIALOG_CLOSE': ((0x653550, 0x04111353, 'ringnav_dialog_close'), (0x653554, 0x24842f04, None)),
+        # 1.7.0's HSCROLL_LULL and HSCROLL_ONCE at V2.1's twins (test/m1plus/build.py): hscroll_label's timer (0x60da50),
         # at a looping label's end of pass, adds its lull (lw $t9 widget_add_timer pinned) with that jalr, which becomes
         # jal ringnav_hscroll_lull; its bnez on loop (lbu 0x7a) becomes b, so a label that doesn't loop holds its end too.
-        'HSCROLL_LULL': ((0x609a18, 0x8f99a848, None), (0x609a1c, 0x0320f809, 'ringnav_hscroll_lull')),
-        'HSCROLL_ONCE': ((0x60995c, 0x14400025, 0x10000025),),
-        # 1.9.4's LOCK_DARK_CALL at V2.1's twin: screen_action (0x4e71a4) with 0 ends in bal disable_fb (0x4e7088), as
+        'HSCROLL_LULL': ((0x60dc18, 0x8f99a840, None), (0x60dc1c, 0x0320f809, 'ringnav_hscroll_lull')),
+        'HSCROLL_ONCE': ((0x60db5c, 0x14400025, 0x10000025),),
+        # 1.9.4's LOCK_DARK_CALL at V2.1's twin: screen_action (0x4e7630) with 0 ends in bal disable_fb (0x4e7514), as
         # V1.39's (0x5059f0); it becomes jal lockscreen_dark, which clears the framebuffer first while the lock screen
         # is on (screensaver_mode) and no lock window is up (lockscreen_pageflag).
-        'LOCK_DARK_CALL': ((0x4e720c, 0x0411ff9e, 'lockscreen_dark'),),
-        # 1.2.9's extra time zones (build.py patch_timezones) at V2.1's twins. Time zone's page builder (0x4a2424) makes
+        'LOCK_DARK_CALL': ((0x4e7698, 0x0411ff9e, 'lockscreen_dark'),),
+        # 1.2.9's extra time zones (build.py patch_timezones) at V2.1's twins. Time zone's page builder (0x4a2e84) makes
         # Automatic and the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29; the click
-        # (0x4a25b8) takes a row name below 30 as zone name - 2; config_init keeps a saved zone below 27, else 22. Each
+        # (0x4a3018) takes a row name below 30 as zone name - 2; config_init keeps a saved zone below 27, else 22. Each
         # count takes all of TIMEZONES. The layout reads its label from its stack's copy of the 27-entry table
-        # (0x97c810): its jalr strcpy(buf, table[i - 2]), lw $t9 pinned, becomes jal m1_timezone_label(buf, i - 2).
-        'TIMEZONES': ((0x4a246c, 0x2402001d, 0x24020000 | (len(TIMEZONES) + 2)),  # li $v0, 29
-                      (0x4a2604, 0x2c43001e, 0x2c430000 | (len(TIMEZONES) + 3)),  # sltiu $v1, $v0, 30
-                      (0x4e65dc, 0x2c43001b, 0x2c430000 | len(TIMEZONES)),        # sltiu $v1, $v0, 27
-                      (0x4a2244, 0x8f99f324, None), (0x4a2248, 0x0320f809, 'm1_timezone_label'),
-                      (0x4a224c, 0x8c450080, 0x02802825)),                        # lw $a1, 0x80($v0) -> move $a1, $s4
-        # 1.4.5's HOLD_KEYS at V2.1's twin: input_device_status has one key-long timer for all held keys (0x6a48a0),
-        # added on a key-down with 1000 ms (li $a2 in timer_add's slot, 0x6a4778) and kept while one is held; it
-        # fires a press's long press once it is held 1000 ms (sltiu 0x3e8, 0x6a4964). The timer looks every 50 ms,
+        # (0x980ea0): its jalr strcpy(buf, table[i - 2]), lw $t9 pinned, becomes jal m1_timezone_label(buf, i - 2).
+        'TIMEZONES': ((0x4a2ecc, 0x2402001d, 0x24020000 | (len(TIMEZONES) + 2)),  # li $v0, 29
+                      (0x4a3064, 0x2c43001e, 0x2c430000 | (len(TIMEZONES) + 3)),  # sltiu $v1, $v0, 30
+                      (0x4e6a68, 0x2c43001b, 0x2c430000 | len(TIMEZONES)),        # sltiu $v1, $v0, 27
+                      (0x4a2ca4, 0x8f99f384, None), (0x4a2ca8, 0x0320f809, 'm1_timezone_label'),
+                      (0x4a2cac, 0x8c450080, 0x02802825)),                        # lw $a1, 0x80($v0) -> move $a1, $s4
+        # 1.4.5's HOLD_KEYS at V2.1's twin: input_device_status has one key-long timer for all held keys (0x6a8aa0),
+        # added on a key-down with 1000 ms (li $a2 in timer_add's slot, 0x6a8978) and kept while one is held; it
+        # fires a press's long press once it is held 1000 ms (sltiu 0x3e8, 0x6a8b64). The timer looks every 50 ms,
         # and the press's time test (lw its time; subu, sltu, bne, sltiu) becomes jal ringnav_hold_wait(press, now's
         # low and high words: $s2, $v1), whose answer the bnez that skips the press reads (m1plus_nav_back.c).
-        'HOLD_KEYS': ((0x6a4778, 0x240603e8, 0x24060032),   # li $a2, 1000 -> li $a2, 50
-                      (0x6a494c, 0x8e820008, 0x02802025),   # lw $v0, 8($s4) -> move $a0, $s4
-                      (0x6a4950, 0x8e84000c, 0x02402825),   # lw $a0, 0xc($s4) -> move $a1, $s2
-                      (0x6a4954, 0x02421023, 'ringnav_hold_wait'),
-                      (0x6a4958, 0x00642023, 0x00603025),   # subu $a0, $v1, $a0 -> move $a2, $v1, the jal's slot
-                      (0x6a495c, 0x0242282b, 0x10000002),   # sltu -> b 0x6a4968, the bnez
-                      (0x6a4960, 0x14850003, 0)),           # bne -> nop, the b's slot
+        'HOLD_KEYS': ((0x6a8978, 0x240603e8, 0x24060032),   # li $a2, 1000 -> li $a2, 50
+                      (0x6a8b4c, 0x8e820008, 0x02802025),   # lw $v0, 8($s4) -> move $a0, $s4
+                      (0x6a8b50, 0x8e84000c, 0x02402825),   # lw $a0, 0xc($s4) -> move $a1, $s2
+                      (0x6a8b54, 0x02421023, 'ringnav_hold_wait'),
+                      (0x6a8b58, 0x00642023, 0x00603025),   # subu $a0, $v1, $a0 -> move $a2, $v1, the jal's slot
+                      (0x6a8b5c, 0x0242282b, 0x10000002),   # sltu -> b 0x6a8b68, the bnez
+                      (0x6a8b60, 0x14850003, 0)),           # bne -> nop, the b's slot
         # Like V1.36's KEY_EMITTED, V2.1's timer marks the record after dispatch. A modal
         # release can have cleared it and a fresh key-down does not clear the emitted word.
         # Store the record's key as its mark: 0 leaves an empty record ready for reuse.
-        'KEY_EMITTED': ((0x6a4a24, 0x24020001, 0x8e820000),),  # li v0,1 -> lw v0,0(s4)
+        'KEY_EMITTED': ((0x6a8c24, 0x24020001, 0x8e820000),),  # li v0,1 -> lw v0,0(s4)
     },
 }
 CALL_SITE_PURPOSES = {
@@ -605,8 +605,8 @@ M1PLUS_PORTS = {
     'DISC_ROWS': ('unported', "1.9.9: V2.1 keeps its stock album and song rows"),
     'TAG_YEAR': ('unported', "1.9.8: V2.1's TagLib call at 0x5ecbe0 still stores only the year"),
     'ARTIST_ALBUM_MATCH': ('native', "V2.1's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
-    'PLAYLIST_ADD_THREAD': ('native', "V2.1's playlist picker calls batch_add_file synchronously at 0x53d4d4"),
-    'ALBUM_ROW_BOUND': ('native', "V2.1's Albums builder checks i < size at 0x5245c4 before creating a row"),
+    'PLAYLIST_ADD_THREAD': ('native', "V2.1's playlist picker calls batch_add_file synchronously at 0x53f0d4"),
+    'ALBUM_ROW_BOUND': ('native', "V2.1's Albums builder checks i < size at 0x526174 before creating a row"),
     'library_name_cmp_pinyin': ('unported', "1.9.6: V2.1's pinyin comparator remains stock"),
     'library_name_cmp': ('unported', "1.9.6: V2.1's name comparator remains stock"),
     'JAPANESE_ORDER': ('unported', "1.9.6: V2.1's Japanese ordering flag and writer not pinned"),
@@ -635,7 +635,7 @@ M1PLUS_PORTS = {
     'read_artistype_value': ('native', "V2.1's Artists page has its own Artist/Album Artist switch (roadmap 4)"),
     'saver_cover': ('native', "V2.1's image_base_set_image always invalidates (progress 29)"),
     'toolsQueryContentDbTable': ('native', "an artist's albums tab's album-artist rewrite (1.2.9); V2.1's "
-                                 'getAlbumByAlbumArtist queries through toolsQueryDbTable (0x4eb1ac), which '
+                                 'getAlbumByAlbumArtist queries through toolsQueryDbTable (0x4eb7ec), which '
                                  'ringnav_library_query rewrites'),
     'write_int_config': ('native', "Bluetooth's own saved level (1.3.8); V2.1 keeps it apart, [PLAYSET] BTVOLUME, "
                          '(m1plus_nav_btvol.c)'),
@@ -663,11 +663,11 @@ M1PLUS_PORTS = {
     'STANDBY_WAKE': ('q2only', "Standby resume staying dark goes with the Q2's Centre-key Wake; V2.1 has Double wake"),
     'WHEEL_TS_READ': ('q2only', 'the touch wheel'),
     'MAINSCHEDULING_CALL': ('native', "demo's paced player scheduling (1.5.5), left V2.1's by decision (Nov 14): V2.1 inlines "
-                            "player_mainscheduling in on_wm_idle_status, its round trip mclAutoChange's call at 0x4ce834; "
+                            "player_mainscheduling in on_wm_idle_status, its round trip mclAutoChange's call at 0x4ceb3c; "
                             "the player's command-driven waits are ported (PLAYER_PROFILE's pause_wait, cmd_done, idle_wait)"),
-    'STREAM_POLL_CALLS': ('native', "V2.1 creates a Tidal URL worker per request (get_tidal_trackurl, 0x512ed0); "
+    'STREAM_POLL_CALLS': ('native', "V2.1 creates a Tidal URL worker per request (get_tidal_trackurl, 0x513ed8); "
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
-    'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51c288); goes with Tidal "
+    'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51dd38); goes with Tidal "
                      'Downloads (REC_TIDAL_ID)'),
     'folder_click': ('unported', "Folder view's row click, a folder entered pushing its list in (1.9.0 dropped its "
                      "videos); V2.1's folder row click is not yet found"),
@@ -695,7 +695,7 @@ M1PLUS_PORTS = {
     'NP_CENTRE': ('q2only', "V1.36's Now Playing key-up takes Centre; V2.1's is V1.32's"),
     # 1.8.9
     'SCAN_CENTRE': ('q2only', "V1.34's Update Library key-up (updatemusic_dialog_on_keyup) stops the scan on Centre; "
-                              "V2.1's Update Local Music (dialog_scanmusic_dialog_init, 0x47bba8) binds no key-up and "
+                              "V2.1's Update Local Music (dialog_scanmusic_dialog_init, 0x47c1b8) binds no key-up and "
                               'tests no key'),
     'rotate_bgra8888_image': ('q2only', "the flush's word-a-pixel turn is the Q2's 270 alone (the UI landscape, the "
                                         "panel portrait); V2.1's panel and UI are both portrait, and its flush turns "
@@ -704,17 +704,17 @@ M1PLUS_PORTS = {
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
     # 1.9.1
     'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every stock "
-                                   'text; V2.1 has locale_info_tr (0x658db4), not pinned; a new feature, not ported in a '
+                                   'text; V2.1 has locale_info_tr (0x65cfb4), not pinned; a new feature, not ported in a '
                                    'merge step'),
     'systemset_language_page_init': ('unported', "1.9.1's Languages: the Language page's rows of the card's packs; "
-                                                 "V2.1's page is its own (0x4a80b0), and the M1's System Setting hides "
+                                                 "V2.1's page is its own (0x4a8b10), and the M1's System Setting hides "
                                                  'Language (1.8.4)'),
     'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): checkBluetoothStatus' getBtService sites at V2.1's "
-                               "0x4d5a10 not pinned; the Bluetooth page's row is hidden on the M1"),
+                               "0x4d5d40 not pinned; the Bluetooth page's row is hidden on the M1"),
     # 1.9.2
     'NP_TICK': ('unported', "1.9.2's 0cf5606d: Now Playing's update skipped while the screen is off. V2.1's twin is its "
-                            "500 ms player timer (0x53cf48, player_timer_start's), whose bal show_player_face (0x53bab4) "
-                            "at 0x53cffc passes no force; which of V2.1's flags (autochange_refresh, "
+                            "500 ms player timer (0x53eb48, player_timer_start's), whose bal show_player_face (0x53d6b4) "
+                            "at 0x53ebfc passes no force; which of V2.1's flags (autochange_refresh, "
                             "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
@@ -760,7 +760,7 @@ M1PLUS_PORTS = {
 #   pane_icon: Classic's Streaming pane icons; Classic is unported.
 # 1.8.4's, each ruled out likewise:
 #   TIDAL_NO_URL and the TIDAL_ALL_RET checks: V1.36's stream-URL thread answers Download All without a URL; V2.1's
-#     URL thread is another (0x51c288) and Download All rides on Tidal Downloads, unported (TIDAL_ALL_RET M1_UNPORTED);
+#     URL thread is another (0x51dd38) and Download All rides on Tidal Downloads, unported (TIDAL_ALL_RET M1_UNPORTED);
 #   CONTEXT_DATA's tidalsongid and tidalmutex: zero stubs on the M1 (V2.1 has tidalStreamingLevelNext); only
 #     tidal_poll reads them, which returns at once with no Download All run;
 #   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
@@ -779,7 +779,7 @@ M1PLUS_PORTS = {
 # without root, CARD_MOUNT_M1PLUS below, are ported; the A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
 # Receive Audio row BTRECEIVE stays unset, so bluealsa starts as the Q2's with Receive Audio on):
 #   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000;
-#   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.1's font_get_glyph (0x6508b0) is the
+#   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.1's font_get_glyph (0x654ab0) is the
 #     same leaf, left unhooked with Languages;
 #   STOCK_BY_ADDRESS and the stock_call_ stubs (99d35f4f, cf1e0a9c): the M1's stock calls stay direct casts
 #     (compile_common), with about 158 KB of room under SCRATCH;
@@ -802,15 +802,15 @@ M1PLUS_PORTS = {
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.1 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
 # the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
-# Q2's lines, so build.py's hooks and q2mount go in unchanged. usbmode_exit (0x54575c) sprintfs the same
-# "ntfs-3g %s /mnt/mmc" for system() through its one addiu, and its plain "mount %s /mnt/mmc" (0x74aa28) only when that
-# fails. The line's tail "mnt/mmc" (0x7523bc) is also the folder the System Update thread (0x471070) hands
-# update_firmware (its addiu at 0x47109c), so CARD_MOUNT_LINE keeps it there, as on the Q2.
-CARD_MOUNT_M1PLUS = (0x7523b0, (0x5458c8, 0x24a523b0))  # addiu $a1, $a1, 0x23b0
-# M1 only: V2.1's Format (format_sdcard, 0x4d88c0; V1.32 has none) mounts the new volume with that plain mount line, which
-# would leave a formatted card root's and every app root until the next mount. Its addiu at 0x4d8a4c takes q2mount's line
+# Q2's lines, so build.py's hooks and q2mount go in unchanged. usbmode_exit (0x54735c) sprintfs the same
+# "ntfs-3g %s /mnt/mmc" for system() through its one addiu, and its plain "mount %s /mnt/mmc" (0x74ef2c) only when that
+# fails. The line's tail "mnt/mmc" (0x756c28) is also the folder the System Update thread (0x471680) hands
+# update_firmware (its addiu at 0x4716ac), so CARD_MOUNT_LINE keeps it there, as on the Q2.
+CARD_MOUNT_M1PLUS = (0x756c1c, (0x5474b8, 0x24a56c1c))  # addiu $a1, $a1, 0x23b0
+# M1 only: V2.1's Format (format_sdcard, 0x4d912c; V1.32 has none) mounts the new volume with that plain mount line, which
+# would leave a formatted card root's and every app root until the next mount. Its addiu at 0x4d92b8 takes q2mount's line
 # instead (q2mount reads only $1), so it mounts for APP_UID too, with stock's plain mount as q2mount's last try.
-FORMAT_MOUNT_M1PLUS = (0x4d8a4c, 0x24a5aa28, 0x24a523b0)  # addiu $a1, $a1, -0x55d8 -> 0x23b0
+FORMAT_MOUNT_M1PLUS = (0x4d92b8, 0x24a5ef2c, 0x24a56c1c)  # addiu $a1, $a1, -0x55d8 -> 0x23b0
 # The USB charging guard's boot script and Rockbox's hand-back (build.py's S12usbcharge and BOOT_HOOK's PE22 line): the
 # M1's charge switch is the AXP2101's attribute (m1plus_offsets.inc CHARGER_SYSFS), a built-in driver's, so S12 holds
 # charging off before demo reads its DAC charging choice, and Rockbox, which never writes it, starts with charging on.
@@ -828,7 +828,7 @@ ROCKBOX_CHARGE_M1PLUS = (b'/usr/bin/cmd_gpio set_func PE22 output0', f'echo 1 > 
 # STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.1's says COVERMODE=0 already, and
 # WHEELMODE is ruled out above.
 M1PLUS_CONFIG_OFF = (b'STANDBYMODE',)
-PDR_M1PLUS = (0x5f388c, 0x65800)  # demo's .pdr, as build.py's PDR
+PDR_M1PLUS = (0x5f7f98, 0x660c0)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
 
@@ -836,7 +836,7 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_backlight_status': 'backlight_status',
     'g_lockscreen_pageflag': 'lockscreen_pageflag',
     # The Lock screen's switch (lockscreen.c lockscreen_dark, 1.9.4): a byte, as V1.36's; config_init sets it, the Lock
-    # screen page (0x4ab2a8) flips it, and on_wm_keyup_fun's wake (0x4cdca0) and into_standby read it
+    # screen page (0x4abd08) flips it, and on_wm_keyup_fun's wake (0x4cdf40) and into_standby read it
     'g_screensaver_mode': 'screensaver_mode',
     'g_keylock_flag': 'keylock_flag',
     'g_keylock_mode': 'keylock_mode',
@@ -861,10 +861,10 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_carmode': 'car_mode',
     'g_standbyflag': 'standbyflag',
     'g_savepower_mode': 'savepowermode',
-    # In-Vehicle Mode's row (pod_click) zeroes it as V2.1's System row does (on_syssetback_onclick, 0x4ad8f8): a word of
+    # In-Vehicle Mode's row (pod_click) zeroes it as V2.1's System row does (on_syssetback_onclick, 0x4ae358): a word of
     # 0-2 that the window manager's handlers read, so the payload's byte write of 0 clears it.
     'g_carmode_state': 'carmode_startflag',
-    # Controls' Double Tap to Turn On (m1plus_nav_display.c), as V2.1's System row flips it (0x4ad930)
+    # Controls' Double Tap to Turn On (m1plus_nav_display.c), as V2.1's System row flips it (0x4ae390)
     'g_doublewake_flag': 'doublewake_flag',
     # Matched by their users in both firmwares (config_init's first-boot guide; folder_enter and
     # folder_back clear the navbar state).
@@ -874,7 +874,7 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_rotate_mode': 'rotate_mode',
     'g_time_zone': 'time_zone',
     # A game's dim (addon.c, 1.8.9): the Brightness level, which V2.1 gives the panel as toolSetBackLight(lightness + 1)
-    # (screen_action, 0x4e71c0), as V1.36's config_lightness does g_lightness. V2.1's is a word, V1.36's a byte: 0-100
+    # (screen_action, 0x4e764c), as V1.36's config_lightness does g_lightness. V2.1's is a word, V1.36's a byte: 0-100
     # either way, so the low byte the payload reads is the level.
     'g_lightness': 'lightness',
     # Songs' sort (navigation.c songs_sorted, 1.6.3): V2.1's getAllMusic takes no argument and reads it itself
@@ -890,7 +890,7 @@ M1PLUS_GLOBAL_ALIASES = {
 # V2.1 globals V1.32 lacks, read as GLOBALS are. Bluetooth keeps its own level, [PLAYSET] BTVOLUME:
 # the volume dialog (on_volume_tsup_fun), status bar and set_devicevolume use it while headset_output
 # is 2, and `volume` stays the jacks'. on_wm_keyup_fun swaps Previous and Next, and the volume keys,
-# while rotate_mode is 1 (the rotated screen, 0x4cd9f8). doublewake_flag is Double Tap to Turn On's (SYSSET DOUBLEWAKE).
+# while rotate_mode is 1 (the rotated screen, 0x4cdc98). doublewake_flag is Double Tap to Turn On's (SYSSET DOUBLEWAKE).
 M1PLUS_GLOBALS = ['g_btvolume', 'g_rotate_mode', 'g_doublewake_flag']
 # V2.1 data V1.32 lacks, read as CONTEXT_DATA is (sizes checked). The grid's cards (pdeq_choicemenu) left with the iPod
 # Home (ipod-ui 4.5); Tidal's session holds the saved login m1_tidal_login reads (TIDAL_SAVED_LOGIN).
@@ -898,7 +898,7 @@ M1PLUS_CONTEXT_DATA = {'theTidal': 2628}
 # Renamed in V2.1; each has the size of its V1.32 counterpart (checked in m1plus_symbols).
 M1PLUS_CONTEXT_ALIASES = {
     # The track whose cover the player's files hold (ipod-ui 4.5, Home's art): parseplaycover_thd clears it while it
-    # parses (0x4defec) and writes the track's path once its files are written (0x4df1a0), as V1.32's g_lastcover_url.
+    # parses (0x4df858) and writes the track's path once its files are written (0x4dfa0c), as V1.32's g_lastcover_url.
     'g_lastcover_url': 'savecover_path',
     'g_folder_path': 'folder_path',
     'g_dacoff_time': 'dacoff_time',
@@ -908,7 +908,7 @@ M1PLUS_CONTEXT_ALIASES = {
     'g_class_type': 'cur_classtype',
     'g_local_classinfo_save': 'classinfo_save',
     'p_deque_showlist': 'pdeq_showlist',
-    'p_deque_playlist': 'pdeq_playlist',  # the playlists getAllPlayList loads (loadLocalClassList, 0x4ee634)
+    'p_deque_playlist': 'pdeq_playlist',  # the playlists getAllPlayList loads (loadLocalClassList, 0x4eecfc)
     'p_vector_select_record': 'pvec_selectrecord',
     'g_play_id3_info': 'playsong_id3info',
     'p_deque_screensaverlist': 'pdeq_screensaverlist',
@@ -924,49 +924,49 @@ M1PLUS_CONTEXT_ALIASES = {
 # (m1stub_<name>), never a guessed address. Every reader must treat zero as "off" or "none".
 M1PLUS_STUB = 'm1stub_'
 # V2.1 globals without a symbol. on_wm_keylong_fun sets this byte on a long power (knob) press
-# (0x4cde14) and on_wm_keyup_fun drops that release and clears it (0x4cdc5c), as V1.32 does.
-M1PLUS_RAW_GLOBALS = {'g_power_longkey': 0xa041b8}
+# (0x4ce0b4) and on_wm_keyup_fun drops that release and clears it (0x4cdefc), as V1.32 does.
+M1PLUS_RAW_GLOBALS = {'g_power_longkey': 0xa088d8}
 # Local V2.1 routines, each checked to be a PIC entry with V2.1's GOT base.
 M1PLUS_PRIVATE_FUNCTIONS = {
-    'm1_home_click': 0x533b80,  # V2.1 Home destination dispatcher; widget name is the native menu id
-    'playlist_delete_click': 0x53dbcc,  # playlist_page's Delete button click (widget_on at 0x53d78c), hooked
-    'standby_row': 0x4a97c4,  # Power's standby_listitem0 with the window as ctx
-    'shutdown_row': 0x4a966c,  # Power's standby_listitem1, Auto-shutdown
+    'm1_home_click': 0x535780,  # V2.1 Home destination dispatcher; widget name is the native menu id
+    'playlist_delete_click': 0x53f7cc,  # playlist_page's Delete button click (widget_on at 0x53f38c), hooked
+    'standby_row': 0x4aa224,  # Power's standby_listitem0 with the window as ctx
+    'shutdown_row': 0x4aa0cc,  # Power's standby_listitem1, Auto-shutdown
 
-    # The status bar's 1 s tick (docs/m1plus-ipod-ui.md 4.2): systembar_timer_start (0x5453c8) arms a 1000 ms timer on
-    # 0x545394, which calls this with 0. It finds the bar's widgets by name from the system_bar global, as the Q2's
+    # The status bar's 1 s tick (docs/m1plus-ipod-ui.md 4.2): systembar_timer_start (0x546fc8) arms a 1000 ms timer on
+    # 0x546f94, which calls this with 0. It finds the bar's widgets by name from the system_bar global, as the Q2's
     # systembar_showface finds them from its argument, and sets their images and text but not their geometry.
-    'systembar_showface': 0x544b48,
-    'slide_menu_on_scroll_done': 0x6123f4,  # what slide_menu's scroll_to binds to its animator's end (0x612320)
-    'folder_refresh': 0x5318ac,  # folder_page_init's (0x53354c): navbar and table from pdeq_showlist
-    'album_row': 0x4e93c8,  # getAllAlbum's toolsQueryDbTable callback (0x4ea458): a record to tools_pdeq_directory
+    'systembar_showface': 0x546748,
+    'slide_menu_on_scroll_done': 0x6165f4,  # what slide_menu's scroll_to binds to its animator's end (0x616520)
+    'folder_refresh': 0x5334ac,  # folder_page_init's (0x53514c): navbar and table from pdeq_showlist
+    'album_row': 0x4e9a08,  # getAllAlbum's toolsQueryDbTable callback (0x4eaa98): a record to tools_pdeq_directory
     # select * rows' sqlite3_exec callback, a song record from each songtable row (library_lists.c songs_by_path): what
-    # sort_filename (0x4ea138) hands toolsQueryDbTableAndSort, as V1.39's sort_filename hands it 0x509ed8
-    'db_song_row_callback': 0x4e9058,
-    'gif_image_create': 0x5fb69c,
-    'mcl_shuffle_pick': 0x5d03b0,  # mclNextSong's and mclPrevSong's shuffle pick (SHUFFLE_CALL)
+    # sort_filename (0x4ea778) hands toolsQueryDbTableAndSort, as V1.39's sort_filename hands it 0x509ed8
+    'db_song_row_callback': 0x4e9698,
+    'gif_image_create': 0x5ff89c,
+    'mcl_shuffle_pick': 0x5d1fa0,  # mclNextSong's and mclPrevSong's shuffle pick (SHUFFLE_CALL)
     # The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six
     # pictures' clicks to it): the picture's index into pdeq_screensaverlist, saved and checked
-    'saver_pick': 0x4ab52c,
-    'mcl_preload': 0x5d0ea4,  # the gapless pick and its open, hooked (M1PLUS_HOOKS) as on the Q2
-    'mcl_open_preload': 0x5d0bd8,
-    'btmenu_rows': 0x4a3734,  # the Bluetooth page's list: switch, name, quality, volume, search, devices
+    'saver_pick': 0x4abf8c,
+    'mcl_preload': 0x5d2a9c,  # the gapless pick and its open, hooked (M1PLUS_HOOKS) as on the Q2
+    'mcl_open_preload': 0x5d27c8,
+    'btmenu_rows': 0x4a4194,  # the Bluetooth page's list: switch, name, quality, volume, search, devices
     # Now Playing's info page: its labels from the playing track, "Label:value" (show_player_face's bal, NP_INFO_CALL)
-    'np_info': 0x539c40,
-    'volume_refresh': 0x47d664,  # the volume dialog's label, bar and slider from the output's level (on_volume_tsup_fun)
-    # The library title bar's Search button (0x5230a8 binds it, in search_style): navigator_to("search_page"), V2.1's
+    'np_info': 0x53b840,
+    'volume_refresh': 0x47e0c4,  # the volume dialog's label, bar and slider from the output's level (on_volume_tsup_fun)
+    # The library title bar's Search button (0x524c58 binds it, in search_style): navigator_to("search_page"), V2.1's
     # library search, which pull to search opens (ipod-ui 4.4; m1plus_ipod.json private_prologues).
-    'stock_search': 0x523304,
+    'stock_search': 0x524eb4,
     # playlist_page's rows (playlist_page_init's, its to-foreground's and New Playlist's bal): V1.32's 0x4b2dac but for
     # its argument, any of the page's widgets (New Playlist passes its row), whose window it takes (widget_get_window)
-    'playlist_rebuild': 0x53e74c,
-    # Scan Folders' row click: the table's on_create_row (0x4ac378) binds it to a row's click (widget_child_on, 0x10c),
+    'playlist_rebuild': 0x54034c,
+    # Scan Folders' row click: the table's on_create_row (0x4acdd8) binds it to a row's click (widget_child_on, 0x10c),
     # the window its ctx. Left of TICK_COLUMN it ticks the row (set_selectindex), past it opens it (specfolder_enter)
-    'specfolder_click': 0x4ac3c8,
+    'specfolder_click': 0x4ace28,
     # The lock window's slide (event 0x2004), as V1.39's saver_unlock (0x542788): screensaver_page_init's visit
-    # (0x53f1bc) binds it with the window (0x53f3a8); it ends the window's timer_id timer, then closes the window
-    # (0x53f4f8). lock_glance.c's unlock calls it (1.9.4).
-    'saver_unlock': 0x53f434,
+    # (0x540dbc) binds it with the window (0x540fa8); it ends the window's timer_id timer, then closes the window
+    # (0x5410f8). lock_glance.c's unlock calls it (1.9.4).
+    'saver_unlock': 0x541034,
 }
 # V1.32 routines V2.1 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -1023,28 +1023,28 @@ M1PLUS_SHIMS = {
 M1PLUS_FUNCTION_ALIASES = {
     'device_set_volume': 'set_devicevolume',
     'config_outputchannel': 'set_outputchannel',
-    # ringnav_boot's paused boot resume (ipod-ui 4.5): (queue, index, class, mode), as playing_page_init (0x53d28c) calls it
+    # ringnav_boot's paused boot resume (ipod-ui 4.5): (queue, index, class, mode), as playing_page_init (0x53ee8c) calls it
     'player_start': 'start_player',
     'player_stop': 'stop_player',  # mclStop with the mute, seek, play status and headset updates (V1.32 has both)
     'player_play_pause': 'play_pause_music',
     'player_prev_music': 'prev_music',
     'player_next_music': 'next_music',
     'player_save_start': 'save_start_player',
-    # A game's audio (addon.c, 1.8.9): V2.1's save_stop_player (0x4e2304) is V1.36's player_save_stop, call for call
+    # A game's audio (addon.c, 1.8.9): V2.1's save_stop_player (0x4e2b70) is V1.36's player_save_stop, call for call
     # (mclGetPlayStatus, then unless 1 mclGetPlayTime, mclSetSavePlayStatus, mclSetStartSeekTime, ..., mclStop), less
     # V1.36's trailing 300 ms usleep
     'player_save_stop': 'save_stop_player',
     'folder_reload_data': 'folder_reload',
     'player_playtime_and_length': 'get_playtimeandlength',
     'player_seek_time': 'seek_time',
-    # Previous's restart ask (playback.c ringnav_seek_start, 1.6.7): prev_music's bal seek_starttime (0x4e4320),
-    # whose own bal get_playtime (0x4e0430) is V1.32's player_playtime but for its end: V2.1 returns the raw
+    # Previous's restart ask (playback.c ringnav_seek_start, 1.6.7): prev_music's bal seek_starttime (0x4e4750),
+    # whose own bal get_playtime (0x4e0c9c) is V1.32's player_playtime but for its end: V2.1 returns the raw
     # difference, no clamp at 0, which "> 10" reads alike
     'player_seek_start': 'seek_starttime',
     'player_playtime': 'get_playtime',
     'switch_charge_enable': 'toolsSetChargeSwitch',
     # Now Playing's position timer, which the scrub stops and restarts: V2.1's playing_page_init starts
-    # player_timer_start (0x53c210) and player_timer_clear (0x53c758) ends it. V1.32's shape; the
+    # player_timer_start (0x53de10) and player_timer_clear (0x53e358) ends it. V1.32's shape; the
     # interval is 500 ms where V1.32's is 250.
     'playing_timer_start': 'player_timer_start',
     'playing_timer_clear': 'player_timer_clear',
@@ -1062,169 +1062,169 @@ M1PLUS_FUNCTION_ALIASES = {
     'music_nagvation_title': 'musicNagvationTitle',
 }
 M1PLUS_HOOKS = {
-    'widget_on_paint_border': (0x668810, 'ringnav_paint', 'paint'),
-    'systembar_showface': (0x544b48, 'ringnav_showface', 'showface'),  # V2.1's show_sysbar_face (ipod-ui 4.2)
+    'widget_on_paint_border': (0x66ca10, 'ringnav_paint', 'paint'),
+    'systembar_showface': (0x546748, 'ringnav_showface', 'showface'),  # V2.1's show_sysbar_face (ipod-ui 4.2)
     # The iPod UI's paint backbone (ipod-ui 4.1): the selection bar behind the rows, the accents and Light Mode on every
     # style colour and cached image, and each window's asset
-    'widget_on_paint_background': (0x66b778, 'ringnav_paint_bg', 'paint_bg'),
-    'style_get_color': (0x659fcc, 'ringnav_style_color', 'color'),
-    'image_manager_add': (0x655638, 'ringnav_image_add', 'image'),
-    'ui_loader_load_widget_with_parent': (0x663a74, 'ringnav_ui_load', 'ui_load'),
-    'widget_dispatch': (0x66cec8, 'ringnav_dispatch', 'dispatch'),
+    'widget_on_paint_background': (0x66f978, 'ringnav_paint_bg', 'paint_bg'),
+    'style_get_color': (0x65e1cc, 'ringnav_style_color', 'color'),
+    'image_manager_add': (0x659838, 'ringnav_image_add', 'image'),
+    'ui_loader_load_widget_with_parent': (0x667c74, 'ringnav_ui_load', 'ui_load'),
+    'widget_dispatch': (0x6710c8, 'ringnav_dispatch', 'dispatch'),
     # Quick Settings (ipod-ui 4.7): V2.1's pull-down, dialog/dropdown_dialog, for V1.32's statusbar_dialog: the holds
     # (Wi-Fi, Bluetooth, the EQ page) and quick_cancel; the lock label stays V2.1's (quick_lock is native)
-    'dialog_dropdown_dialog_init': (0x475f04, 'ringnav_quick_settings', 'quicksettings'),
-    'on_wm_keylong_fun': (0x4cdd9c, 'ringnav_keylong', 'keylong'),
-    'playset_equalizer_page_init': (0x49e358, 'peq_page_init', None),
-    'set_equalizer_value': (0x4d851c, 'peq_stock_eq', 'eq'),
-    'home_page_init': (0x534cd4, 'coverflow_home', 'home'),
-    'toolsQueryDbTable': (0x5ee77c, 'ringnav_library_query', 'dbquery'),
+    'dialog_dropdown_dialog_init': (0x476514, 'ringnav_quick_settings', 'quicksettings'),
+    'on_wm_keylong_fun': (0x4ce03c, 'ringnav_keylong', 'keylong'),
+    'playset_equalizer_page_init': (0x49edb8, 'peq_page_init', None),
+    'set_equalizer_value': (0x4d8d88, 'peq_stock_eq', 'eq'),
+    'home_page_init': (0x5368d4, 'coverflow_home', 'home'),
+    'toolsQueryDbTable': (0x5f29a4, 'ringnav_library_query', 'dbquery'),
     # Songs by filename and by format (sort_filename, sort_format); V2.1's title sort runs toolsQueryDbTable
-    'toolsQueryDbTableAndSort': (0x5ee9ac, 'ringnav_sorted_query', 'sorted_query'),
-    'scanAllMusicFile': (0x4e9df4, 'coverflow_scan_all', 'scan_all'),
-    'scanSpecFolder': (0x4e9e90, 'coverflow_scan_folder', 'scan_folder'),
-    'deleteMusicFromMusicDb': (0x4ede44, 'coverflow_delete_song', 'delete_song'),
-    'main_loop_sleep_default': (0x658f70, 'ringnav_sleep', 'sleep'),
-    'systemset_about_page_init': (0x4a170c, 'ringnav_about', 'about'),
-    'folder_page_init': (0x53349c, 'ringnav_folder', 'folder'),
-    'folder_back': (0x4dbecc, 'ringnav_folder_back', 'folder_back'),
+    'toolsQueryDbTableAndSort': (0x5f2bd4, 'ringnav_sorted_query', 'sorted_query'),
+    'scanAllMusicFile': (0x4ea434, 'coverflow_scan_all', 'scan_all'),
+    'scanSpecFolder': (0x4ea4d0, 'coverflow_scan_folder', 'scan_folder'),
+    'deleteMusicFromMusicDb': (0x4ee50c, 'coverflow_delete_song', 'delete_song'),
+    'main_loop_sleep_default': (0x65d170, 'ringnav_sleep', 'sleep'),
+    'systemset_about_page_init': (0x4a216c, 'ringnav_about', 'about'),
+    'folder_page_init': (0x53509c, 'ringnav_folder', 'folder'),
+    'folder_back': (0x4dc738, 'ringnav_folder_back', 'folder_back'),
     # Folder's roots (V1.36's folder_load_top): OTG only with a drive plugged in (g_otg_status)
-    'load_rootfolder': (0x4db51c, 'ringnav_folder_top', 'folder_top'),
-    'window_manager_dispatch_input_event': (0x677b74, 'ringnav_input', 'input'),
+    'load_rootfolder': (0x4dbd88, 'ringnav_folder_top', 'folder_top'),
+    'window_manager_dispatch_input_event': (0x67bd74, 'ringnav_input', 'input'),
     # SyncLink's (Eddict Player's) play/pause, previous and next pass the Buttons lock (#113): on_wm_idle_status posts
-    # them as 213, 214 and 215, a press and a release (0x4cec70), and on_wm_keyup_fun drops them dark, locked, in a mode
-    # other than 1 (0x4cda44), as it does the buttons
-    'main_loop_post_key_event': (0x693d9c, 'ringnav_post_key', 'post_key'),
-    'systemset_sysset_page_init': (0x4ada78, 'ringnav_systemset', 'systemset'),
-    'systemset_display_page_init': (0x4a5eb8, 'ringnav_display', 'display'),
-    'get_screensaver_image': (0x4d7524, 'lockscreen_images', 'saverlist'),
-    'save_memoryplay_info': (0x4e3340, 'ringnav_savequeue', 'savequeue'),
+    # them as 213, 214 and 215, a press and a release (0x4cef78), and on_wm_keyup_fun drops them dark, locked, in a mode
+    # other than 1 (0x4cdce4), as it does the buttons
+    'main_loop_post_key_event': (0x697f9c, 'ringnav_post_key', 'post_key'),
+    'systemset_sysset_page_init': (0x4ae4d8, 'ringnav_systemset', 'systemset'),
+    'systemset_display_page_init': (0x4a6918, 'ringnav_display', 'display'),
+    'get_screensaver_image': (0x4d7e1c, 'lockscreen_images', 'saverlist'),
+    'save_memoryplay_info': (0x4e3770, 'ringnav_savequeue', 'savequeue'),
     # A reboot and the card update are clean ends (ringnav_clean_end: the watchdog stops, no crash log at the next
     # boot) and save the queue first, as power-off does (1.5.0). V2.1's update is the card's alone: its dialog's
-    # init stops the player and starts the update_firmware thread (0x471070), whose timer (0x471198) reboots; it
-    # stands for V1.32's dialog_checkfw_dialog_init. A power key held (on_poweroff_keylong_fun, 0x53ebf0) runs
+    # init stops the player and starts the update_firmware thread (0x471680), whose timer (0x4717a8) reboots; it
+    # stands for V1.32's dialog_checkfw_dialog_init. A power key held (on_poweroff_keylong_fun, 0x5407f0) runs
     # reboot itself: a forced restart, logged as one.
-    'device_reboot': (0x4e743c, 'ringnav_reboot', 'reboot'),
-    'dialog_cardupdate_dialog_init': (0x471578, 'ringnav_checkfw', 'checkfw'),
-    'mclLoadPlayList': (0x5d1f28, 'ringnav_load', 'load'),
-    'mclNextSong': (0x5d5800, 'ringnav_next', 'next'),
-    'mclPrevSong': (0x5d56dc, 'ringnav_prev', 'prev'),
-    'mclSetPlayMode': (0x5d278c, 'ringnav_mode', 'mode'),
-    'mclSetPlaySpeed': (0x5d281c, 'ringnav_speed', 'speed'),
+    'device_reboot': (0x4e78c8, 'ringnav_reboot', 'reboot'),
+    'dialog_cardupdate_dialog_init': (0x471b88, 'ringnav_checkfw', 'checkfw'),
+    'mclLoadPlayList': (0x5d4798, 'ringnav_load', 'load'),
+    'mclNextSong': (0x5d7e40, 'ringnav_next', 'next'),
+    'mclPrevSong': (0x5d7d1c, 'ringnav_prev', 'prev'),
+    'mclSetPlayMode': (0x5d5150, 'ringnav_mode', 'mode'),
+    'mclSetPlaySpeed': (0x5d51e0, 'ringnav_speed', 'speed'),
     # A queue row's pick (View Queue, stock's View Queue dialog, a queue delete) in a shuffle's play
     # order: V1.32's player_start_queue. The payload's player_start_queue calls reach it by alias.
-    'start_playqueue': (0x4e47d0, 'ringnav_start_queue', 'start_queue'),
+    'start_playqueue': (0x4e4c00, 'ringnav_start_queue', 'start_queue'),
     # 1.6.7's press timing and restart ask: a pick of the playing file keeps it playing (its callers' return
     # addresses, m1plus_offsets.inc PAGE_PICK_RET and ALBUM_PLAY_RET), Previous past 10 s asks before it
     # restarts a held place (prev_music's only call), and a user's seek stamps a press (the slider's two
-    # GOT calls, 0x53c5bc and 0x53c70c). V1.32's player_start, player_seek_start and player_seek_time.
-    'start_player': (0x4e4648, 'ringnav_player_start', 'player_start'),
-    'seek_starttime': (0x4e03cc, 'ringnav_seek_start', 'seek_start'),
-    'seek_time': (0x4e0544, 'ringnav_seek_time', 'seek_time'),
+    # GOT calls, 0x53e1bc and 0x53e30c). V1.32's player_start, player_seek_start and player_seek_time.
+    'start_player': (0x4e4a78, 'ringnav_player_start', 'player_start'),
+    'seek_starttime': (0x4e0c38, 'ringnav_seek_start', 'seek_start'),
+    'seek_time': (0x4e0db0, 'ringnav_seek_time', 'seek_time'),
     # A track's LYRICS tag without a .lrc; stock's loader runs first, from every caller's GOT call
-    'mclLoadExLyric': (0x5d41e4, 'ringnav_lyric', 'lyric'),
-    # An .lrc's UTF-8 test (1.5.9), the local loader's (bal at 0x5d3d34) and the match page's (online_loadexlyric,
-    # GOT call at 0x508da0): V2.1's reads 6 bytes from the first non-ASCII one and no 4-byte character, as V1.32's did
-    'mclIsUtf8WithoutBOM': (0x5d1824, 'ringnav_lrc_utf8', None),
+    'mclLoadExLyric': (0x5d4b54, 'ringnav_lyric', 'lyric'),
+    # An .lrc's UTF-8 test (1.5.9), the local loader's (bal at 0x5d3c34) and the match page's (online_loadexlyric,
+    # GOT call at 0x509470): V2.1's reads 6 bytes from the first non-ASCII one and no 4-byte character, as V1.32's did
+    'mclIsUtf8WithoutBOM': (0x5d341c, 'ringnav_lrc_utf8', None),
     # Online lyric and cover search: LRCLIB, then MusicBrainz and iTunes, before stock's Kugou. Both,
     # online_getkeyword_info and online_setkeyword_info are V1.32's but for their data addresses.
-    'kugou_obtainlyric': (0x509ee4, 'ringnav_lyric_search', None),  # LRCLIB alone (1.5.0): no stock trampoline
-    'kugou_obtaincover': (0x50aa78, 'ringnav_cover_search', 'kugoucover'),
+    'kugou_obtainlyric': (0x50a5b4, 'ringnav_lyric_search', None),  # LRCLIB alone (1.5.0): no stock trampoline
+    'kugou_obtaincover': (0x50b148, 'ringnav_cover_search', 'kugoucover'),
     # The status bar's Wi-Fi signal from rtl8733bs's rx_signal, which keeps the radio's power save;
     # V2.1's asks the radio (SIOCGIWSTATS), as V1.32's does
-    'networkGetWifiSignal': (0x5d76a8, 'ringnav_wifi_signal', None),
+    'networkGetWifiSignal': (0x5d9de8, 'ringnav_wifi_signal', None),
     # Standby Limit: into_standby's suspend to RAM (V1.32's device_standby's), V1.32's instruction for
     # instruction; the M1's rtc-ingenic has the same wakealarm
-    'toolsIntoStandby': (0x5e5228, 'ringnav_standby', 'standby'),
+    'toolsIntoStandby': (0x5e8d90, 'ringnav_standby', 'standby'),
     # The USB charging guard (usb_charge.c): V2.1's toolsSetChargeSwitch (V1.36's switch_charge_enable) echoes 1 or 0 to the
     # AXP2101's battery/charger through system(); ringnav_usb_charge writes the file as the guard allows, for its callers
     # (usbmode_page_init's usbdac_chargeflag once a host links, the usbmode_exit wrapper's 1, allmusic_page_init's and
     # dialog_dialog_bt_test_init's 0) and Charge Limit's. config_init reads DAC_CHARGE with charging held; usb_detect is
     # PD17, a cable; check_usb_status, USB mode's poll.
-    'toolsSetChargeSwitch': (0x5ec2c8, 'ringnav_usb_charge', None),
-    'config_init': (0x4e5030, 'ringnav_usb_config', 'usb_config'),
-    'usb_detect': (0x4d6f30, 'ringnav_usb_detect', 'usb_detect'),
-    'check_usb_status': (0x4ce1e8, 'ringnav_usb_status', 'usb_status'),
-    # Standby's resume waits at most 30 x 50 ms for the card's mount (into_standby's toolsCheckMount loop, 0x4e790c), as
+    'toolsSetChargeSwitch': (0x5f0444, 'ringnav_usb_charge', None),
+    'config_init': (0x4e5460, 'ringnav_usb_config', 'usb_config'),
+    'usb_detect': (0x4d7828, 'ringnav_usb_detect', 'usb_detect'),
+    'check_usb_status': (0x4ce488, 'ringnav_usb_status', 'usb_status'),
+    # Standby's resume waits at most 30 x 50 ms for the card's mount (into_standby's toolsCheckMount loop, 0x4e7d98), as
     # the Q2's device_standby does: no removed and inserted toasts on the wake. V2.1's check_cardmount_status asks for
     # the toast with a word set to 1 (CARD_TOAST), where V1.36's stores a byte.
-    'check_cardmount_status': (0x4ce3f0, 'ringnav_cardmount', 'cardmount'),
+    'check_cardmount_status': (0x4ce6f8, 'ringnav_cardmount', 'cardmount'),
     # 1.8.8's settings writer (system.c ringnav_config_write): every save on a copy that replaces config.ini by rename.
     # V2.1's toolsWriteConfig and the toolsCopyFile it ends with are V1.36's instruction for instruction (only $gp's
-    # base, strings' and GOT offsets differ): /tmp/tmp.cfg, then toolsCopyFile($s5, path) at 0x5e4684 and 0x5e4818.
-    'toolsWriteConfig': (0x5e43f8, 'ringnav_config_write', 'config_write'),
+    # base, strings' and GOT offsets differ): /tmp/tmp.cfg, then toolsCopyFile($s5, path) at 0x5e8190 and 0x5e8324.
+    'toolsWriteConfig': (0x5e7f04, 'ringnav_config_write', 'config_write'),
     # Add to Playlist and Add to My Fav (2.9): batch_add_file commits one song at a time on the UI thread, so it runs
     # under the watchdog's long count (m1plus_batch_add.c). The Q2 doesn't hook it (V1.32's 0x4f4be8).
-    'batch_add_file': (0x4da7dc, 'ringnav_batch_add', 'batchadd'),
+    'batch_add_file': (0x4db048, 'ringnav_batch_add', 'batchadd'),
     # Gapless: the next track's pick and its decoder's open, V1.32's moved
-    'mcl_preload': (0x5d0ea4, 'ringnav_preload', 'preload'),
-    'mcl_open_preload': (0x5d0bd8, 'ringnav_open_preload', 'open_preload'),
+    'mcl_preload': (0x5d2a9c, 'ringnav_preload', 'preload'),
+    'mcl_open_preload': (0x5d27c8, 'ringnav_open_preload', 'open_preload'),
     # The Bluetooth page's list builder, rebuilt whole on every search and switch: Resume on Connect
-    'btmenu_rows': (0x4a3734, 'ringnav_btrows', 'btrows'),
-    'memeory_startplayer': (0x4e34dc, 'ringnav_memory', 'memory'),
-    'systemset_netservice_page_init': (0x4a8c90, 'ringnav_netservice', 'netservice'),
-    'systemset_powermanager_page_init': (0x4a9d18, 'ringnav_powermanager', 'power'),
-    'standby_row': (0x4a97c4, 'ringnav_m1_standby_row', 'standby_row'),
-    'shutdown_row': (0x4a966c, 'ringnav_m1_shutdown_row', 'shutdown_row'),
-    'playset_playset_page_init': (0x4a0c88, 'ringnav_audioset', 'audioset'),
-    'mclStartPlayer': (0x5d5300, 'ringnav_start_player', 'start_player'),
-    'mcl_tidalStartPlayer': (0x5d5184, 'tidal_start', 'tidal'),
+    'btmenu_rows': (0x4a4194, 'ringnav_btrows', 'btrows'),
+    'memeory_startplayer': (0x4e390c, 'ringnav_memory', 'memory'),
+    'systemset_netservice_page_init': (0x4a96f0, 'ringnav_netservice', 'netservice'),
+    'systemset_powermanager_page_init': (0x4aa778, 'ringnav_powermanager', 'power'),
+    'standby_row': (0x4aa224, 'ringnav_m1_standby_row', 'standby_row'),
+    'shutdown_row': (0x4aa0cc, 'ringnav_m1_shutdown_row', 'shutdown_row'),
+    'playset_playset_page_init': (0x4a16e8, 'ringnav_audioset', 'audioset'),
+    'mclStartPlayer': (0x5d791c, 'ringnav_start_player', 'start_player'),
+    'mcl_tidalStartPlayer': (0x5d714c, 'tidal_start', 'tidal'),
     # Tidal's playlist, album and favourite-tracks threads: every page, not stock's first 50 (tidal.c tidal_pages)
-    'tidalPlaylistDetailThd': (0x516b9c, 'ringnav_tidal_playlist', 'tidalplaylist'),
-    'tidalAlbumDetailThd': (0x5178cc, 'ringnav_tidal_album', 'tidalalbum'),
-    'tidalColTracksThd': (0x51b2d4, 'ringnav_tidal_favs', 'tidalfavs'),
-    'playing_page_init': (0x53d1e4, 'ringnav_playing', 'playing'),
-    'bigcover_page_init': (0x529a24, 'ringnav_bigcover', 'bigcover'),
-    'on_wm_keyup_fun': (0x4cd9ac, 'ringnav', 'keyup'),
-    'on_wm_before_tsdown_fun': (0x4cd608, 'ringnav_touch', 'touch'),
-    'screensaver_page_init': (0x53fd44, 'lockscreen_init', 'saver'),
+    'tidalPlaylistDetailThd': (0x5183ec, 'ringnav_tidal_playlist', 'tidalplaylist'),
+    'tidalAlbumDetailThd': (0x519378, 'ringnav_tidal_album', 'tidalalbum'),
+    'tidalColTracksThd': (0x51cd80, 'ringnav_tidal_favs', 'tidalfavs'),
+    'playing_page_init': (0x53ede4, 'ringnav_playing', 'playing'),
+    'bigcover_page_init': (0x52b624, 'ringnav_bigcover', 'bigcover'),
+    'on_wm_keyup_fun': (0x4cdc4c, 'ringnav', 'keyup'),
+    'on_wm_before_tsdown_fun': (0x4cd8a8, 'ringnav_touch', 'touch'),
+    'screensaver_page_init': (0x541944, 'lockscreen_init', 'saver'),
     # The Lock screen page: its picture grid, Time show and About; V2.1 has no rows hook
-    'systemset_screensaver_page_init': (0x4abe04, 'lockscreen_page', 'saverpage'),
-    'loadLocalClassList': (0x4ee504, 'ringnav_localclass', 'localclass'),
-    'loadAlbumdetailList': (0x4eea98, 'ringnav_album_detail', 'detail'),
-    'change_music': (0x4e3cec, 'ringnav_change', 'change'),
+    'systemset_screensaver_page_init': (0x4ac864, 'lockscreen_page', 'saverpage'),
+    'loadLocalClassList': (0x4eebcc, 'ringnav_localclass', 'localclass'),
+    'loadAlbumdetailList': (0x4ef160, 'ringnav_album_detail', 'detail'),
+    'change_music': (0x4e411c, 'ringnav_change', 'change'),
     # Bluetooth absolute volume: V2.1 merged V1.32's mclSetLocalVol and mclSetBtVol into mclSetVol
-    'mclSetVol': (0x5d4cb0, 'ringnav_btvol', 'btvol'),
+    'mclSetVol': (0x5d6a84, 'ringnav_btvol', 'btvol'),
     # The hold menu: its sortselect_dialog opens non-modal, as V1.32's init leaves it
-    'dialog_sortselect_dialog_init': (0x47d358, 'qm_sortselect_init', 'sortselect'),
+    'dialog_sortselect_dialog_init': (0x47db48, 'qm_sortselect_init', 'sortselect'),
     # A manual Play/Pause (V2.1's playpause_quick_click, DLNA, the payload's own) is marked, so a
     # headset's automatic resume doesn't undo it: V1.32's player_play_pause, (void) -> int as V2.1's
-    'play_pause_music': (0x4e43b4, 'ringnav_play_pause', 'pause'),
+    'play_pause_music': (0x4e47e4, 'ringnav_play_pause', 'pause'),
     # A FLAC's ALBUM ARTIST when libtag finds no ALBUMARTIST; V2.1's (a, info, path), V1.32's
     # instruction for instruction, keeps the album artist at +0x580
-    'toolsGetMusicInfo': (0x5ec6a8, 'ringnav_music_info', 'music_info'),
+    'toolsGetMusicInfo': (0x5f0828, 'ringnav_music_info', 'music_info'),
     # A song's added date: the card's creation stamp, not the access time (coverflow.c, 1.6.4). V2.1's is V1.32's
     # (access check, then stat), its three callers in the library scan's song records.
-    'toolsGetFileCreateTime': (0x5e4ac8, 'ringnav_file_created', 'file_created'),
+    'toolsGetFileCreateTime': (0x5e85d4, 'ringnav_file_created', 'file_created'),
     # USB mode's page, as a cable to a computer opens it, before stock unmounts the card for USB
     # storage: the card apps end first (addon_card_away). V2.1's init binds its window as V1.32's.
-    'dialog_playmore_dialog_init': (0x479cc4, 'ringnav_playermore', 'playermore'),
-    'usbmode_page_init': (0x545dd8, 'ringnav_usbmode', 'usbmode'),
+    'dialog_playmore_dialog_init': (0x47a2d4, 'ringnav_playermore', 'playermore'),
+    'usbmode_page_init': (0x5478e4, 'ringnav_usbmode', 'usbmode'),
     # Add to Playlist (ipod-ui 4.7): each playlist_page keeps the add mode it opened with, and Now Playing's picker
     # keeps its guarded pick on the rows New Playlist rebuilds
-    'playlist_rebuild': (0x53e74c, 'ringnav_playlist', 'playlist'),
+    'playlist_rebuild': (0x54034c, 'ringnav_playlist', 'playlist'),
     # New Playlist and importPlayList's create (1.5.5): V2.1's allocator takes the first row whose id isn't its
-    # index (0x4eed5c), so the name-ordered list (ringnav_library_query) gives it an occupied id, and it returns
+    # index (0x4ef424), so the name-ordered list (ringnav_library_query) gives it an occupied id, and it returns
     # that id although addPlayList ignored the failed insert. The Q2's allocator reads the ids under BEGIN IMMEDIATE.
-    'createPlayListItem': (0x4eeca8, 'ringnav_playlist_create', None),
+    'createPlayListItem': (0x4ef370, 'ringnav_playlist_create', None),
     # Delete Playlist (1.5.5): playlist_page's Delete button click, V2.1's own multi-select (no playlistsmore_page);
     # every ticked playlist in one transaction (m1plus_nav_playlist_delete.inc), where stock's batch_delete_file
-    # (0x4e1408) deletes each header and its entries apart and says success whatever happened.
-    'playlist_delete_click': (0x53dbcc, 'ringnav_playlist_delete', None),
+    # (0x4e1c74) deletes each header and its entries apart and says success whatever happened.
+    'playlist_delete_click': (0x53f7cc, 'ringnav_playlist_delete', None),
     # The extra time zones (1.2.9, 1.5.0; CALL_SITES TIMEZONES): every saved index's TZ, and Time zone's rows, each
     # the offset in effect now, west to east. V2.1's timezone_listitem_layout is only the zone rows' (i from TZ_ROW).
-    'select_timezone': (0x4d6b2c, 'ringnav_timezone', 'timezone'),
-    'timezone_listitem_layout': (0x4a21c8, 'ringnav_timezone_row', 'timezone_row'),
+    'select_timezone': (0x4d7424, 'ringnav_timezone', 'timezone'),
+    'timezone_listitem_layout': (0x4a2c28, 'ringnav_timezone_row', 'timezone_row'),
     # Scan Folders (1.7.6, 1.8.8; scan_folders.c): a tap on a folder with no folders inside ticks it, and the ticks last
     # from folder to folder until a scan. V2.1's page is V1.36's: specfolder_enter and specfolder_back start the batch
     # record again (select_recordinit), its Scan button (on_startscan_onclick) scans the listed folder's ticks, and
     # set_allchoice_btn reads all_selectflag (g_allselect_flag) once the enter or back returns.
-    'specfolder_click': (0x4ac3c8, 'ringnav_specfolder_click', 'specfolder_click'),
-    'specfolder_enter': (0x4dc384, 'ringnav_specfolder_enter', 'specfolder_enter'),
-    'specfolder_back': (0x4dc6ec, 'ringnav_specfolder_back', 'specfolder_back'),
-    'on_startscan_onclick': (0x4ac9f8, 'ringnav_specfolder_scan', 'specfolder_scan'),
+    'specfolder_click': (0x4ace28, 'ringnav_specfolder_click', 'specfolder_click'),
+    'specfolder_enter': (0x4dcbf0, 'ringnav_specfolder_enter', 'specfolder_enter'),
+    'specfolder_back': (0x4dcf58, 'ringnav_specfolder_back', 'specfolder_back'),
+    'on_startscan_onclick': (0x4ad458, 'ringnav_specfolder_scan', 'specfolder_scan'),
     # Every scrolling label's start (1.7.0): its hold and pace (m1plus_nav_marquee.inc ringnav_hscroll_start)
-    'hscroll_label_start': (0x609648, 'ringnav_hscroll_start', 'hscroll_start'),
+    'hscroll_label_start': (0x60d848, 'ringnav_hscroll_start', 'hscroll_start'),
 }
 
 def m1plus_symbols(syms, symbol_table):
@@ -1311,183 +1311,183 @@ def stub_asm(stubs):
 
 # hciplayer: the PEQ, ReplayGain and MP3 seek patch (tools/peq.py) at V2.1's addresses, each found in V2.1's
 # binary; peq.py's constants are V1.32's.
-M1PLUS_PLAYER_SHA = 'a64503746862af3e69b57f2e06167351b30cda28479348a845be5172e083a8c6'
+M1PLUS_PLAYER_SHA = '1091fcd76eea50e038fff1883790159677b6220dac25fa41725763618acf6a40'
 PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups and identity bytes
-    'desc': 0x893808,
+    'desc': 0x895058,
     'desc_bytes': 'bc3789002c5e88004c358900b8c388000100000014fd4400',
-    'open_slot': 0x89381c,
-    'vbr_scan': 0x48f5fc,
+    'open_slot': 0x89506c,
+    'vbr_scan': 0x4904cc,
     # mpctx's three loads fed only the gate and fault with no sh_audio (Q2 0x42cec0, docs/internals.md#music-info-between-songs)
-    'eq_rate_gates': ((0x42ce24, 0x8c429e30, 0), (0x42ce28, 0x8c42002c, 0), (0x42ce2c, 0x8c42003c, 0),
-                      (0x42ce34, 0x10400098, 0),
+    'eq_rate_gates': ((0x42cf20, 0x8c42b030, 0), (0x42cf24, 0x8c42002c, 0), (0x42cf28, 0x8c42003c, 0),
+                      (0x42cf30, 0x10400098, 0),
                       (0x42fa78, 0x14400052, 0x10000052)),  # bnez $v0 to the insert -> b
     # peq.py's MEDIA_INFO_NULL: get-music-info's NULL sh_audio branch answers as with no stream (the block is V1.32's
-    # 0x42c030 less 0x9c; the reply at 0x42c3c0 sends "{media-info\no-playing-status}", 0x8864e0)
-    'media_info_null': ((0x42bfcc, 0x10600008, 0x106000fc),   # beqz $v1, 0x42bff0 -> 0x42c3c0 (Q2 0x42c068)
-                        (0x42c4ec, 0x8fa21b20, 0x1060ffb4)),  # lw $v0 (dead) -> beqz $v1, 0x42c3c0 (Q2 0x42c588)
+    # 0x42c010 less 0x9c; the reply at 0x42c4bc sends "{media-info\no-playing-status}", 0x887bc0)
+    'media_info_null': ((0x42c0c8, 0x10600008, 0x106000fc),   # beqz $v1, 0x42c0ec -> 0x42c4bc (Q2 0x42c068)
+                        (0x42c5e8, 0x8fa21b20, 0x1060ffb4)),  # lw $v0 (dead) -> beqz $v1, 0x42c4bc (Q2 0x42c588)
     # peq.py's FLAC_META_EOF: demux_audio_open's FLAC metadata walk ends on a length read past the file's end (V1.32's
-    # walk less 0x540; 0x490704 follows the last block's branch, as V1.32's 0x490c44)
-    'flac_meta_eof': ((0x490660, 0x06000163, 0x06000028),   # bltz $s0, 0x490bf0 -> 0x490704 (Q2 0x490d20)
-                      (0x492464, 0x1000f9e2, 0x1000f8a7)),  # b 0x490bf0 -> b 0x490704 (Q2 0x492b24)
-    'seek_slot': 0x89f76c,
-    'stock_seek': 0x48cc6c,
-    'id3_calls': (0x48ee74, 0x492028, 0x492ab4),
-    'stock_id3': 0x48b760,
-    'written_audio_pts': 0x44600c,
-    # the length in whole seconds, Q2 0xb10e84: get-music-info's third field (0x42bfbc), stored at 0x421d74; 0xb10e5c
+    # walk less 0x540; 0x4915d4 follows the last block's branch, as V1.32's 0x490c44)
+    'flac_meta_eof': ((0x491530, 0x06000163, 0x06000028),   # bltz $s0, 0x491ac0 -> 0x4915d4 (Q2 0x490d20)
+                      (0x493334, 0x1000f9e2, 0x1000f8a7)),  # b 0x491ac0 -> b 0x4915d4 (Q2 0x492b24)
+    'seek_slot': 0x8a100c,
+    'stock_seek': 0x48db3c,
+    'id3_calls': (0x48fd44, 0x492ef8, 0x493984),
+    'stock_id3': 0x48c630,
+    'written_audio_pts': 0x44693c,
+    # the length in whole seconds, Q2 0xb10e84: get-music-info's third field (0x42bfbc), stored at 0x421e64; 0xb12078
     # next to it is the bitrate, its first field
-    'length_addr': 0xb10e68,
+    'length_addr': 0xb12084,
     # the skip and stop flags, Q2 0xb10e6c and 0xb10e70: the idle loop clears both at 0x42d864 (Q2 0x42da10),
-    # set-nexturl sets the first at 0x42d304 (Q2 0x42d380)
-    'next_flag': 0xb10e50,
-    'stop_flag': 0xb10e54,
-    'av_dict_set': 0x6ea1a4,
-    'av_dict_free': 0x6ea65c,
-    'rg_export': 0x5381c4,
-    'hr_mp3_seek': 0xb15298,
-    # peq.py's PROBE_STOP: the DSF, DFF and ISO checks' failure stores of the stop code (V2.1's 0xb10e58). DFF's no
+    # set-nexturl sets the first at 0x42d400 (Q2 0x42d380)
+    'next_flag': 0xb1206c,
+    'stop_flag': 0xb12070,
+    'av_dict_set': 0x6eb874,
+    'av_dict_free': 0x6ebd2c,
+    'rg_export': 0x539894,
+    'hr_mp3_seek': 0xb26458,
+    # peq.py's PROBE_STOP: the DSF, DFF and ISO checks' failure stores of the stop code (V2.1's 0xb12074). DFF's no
     # longer has its epilogue inline (a b to the shared one at 0x479e64, the flag store in its delay slot): an M1 hook
     'probe_stop': ((0x47b4cc, 0xac640e58, 'probe_stop_dsf'), (0x47a4d8, 0xac640e58, 'probe_stop_dff'),
-                   (0x478800, 0xac640e58, 'probe_stop_iso')),  # sw $a0, 0xe58($v1)
+                   (0x479130, 0xac642074, 'probe_stop_iso')),  # sw $a0, 0xe58($v1)
     # peq.py's STOP_SITES, STOP_NOPS and STOP_FILL: the ISO TOC's, the AAC scan's and the ASF open's stores (lui $v0, 0xb1)
-    'stop_sites': ((0x478730, 0x3c0200b1, 'stop_iso'), (0x47fc44, 0x3c0200b1, 'stop_aac'), (0x482164, 0x3c0200b1, 'stop_asf')),
-    'stop_nops': ((0x478740, 0x3c0200b1, 0), (0x47fc50, 0x3c0200b1, 0), (0x482170, 0x3c0200b1, 0)),
-    'stop_fill': (0x46bd74, 0xac430e58, 'stop_fill'),  # sw $v1, 0xe58($v0)
+    'stop_sites': ((0x479060, 0x3c0200b1, 'stop_iso'), (0x480b14, 0x3c0200b1, 'stop_aac'), (0x483034, 0x3c0200b1, 'stop_asf')),
+    'stop_nops': ((0x479070, 0x3c0200b1, 0), (0x480b20, 0x3c0200b1, 0), (0x483040, 0x3c0200b1, 0)),
+    'stop_fill': (0x46c6a4, 0xac432074, 'stop_fill'),  # sw $v1, 0xe58($v0)
     # peq.py's FORCED_EOF: mpctx in $v1 and 1 in $a0, and the jal's delay slot (lw $v1, 0x1058($sp)) overwrites mpctx: an M1 hook
     'forced_eof': (0x423310, 0xac640014, 'forced_eof'),  # sw $a0, 0x14($v1)
     # peq.py's EXIT_HOLD: {player-status\exit}'s lui is $a1's here, and $a0 is kept: an M1 hook
     'exit_hold': (0x4226fc, 0x3c050089, 'exit_hold'),  # lui $a1, 0x89
     # peq.py's PRELOAD_*: the preload thread (V1.32's less 0x9c) and the cold path's clear (base $s6: an M1 hook)
-    'preload_publish': (0x42ba7c, 0xac440dd0, 'preload_publish'),  # sw $a0, 0xdd0($v0)
-    'preload_failed': (0x42bb08, 0x00001025, 'preload_failed'),    # move $v0, $zero
-    'preload_fail_stores': ((0x42bae4, 0xac430dd0, 0), (0x42bb50, 0xac430dd0, 0), (0x42bb78, 0xac430dd0, 0)),  # sw $v1, 0xdd0($v0)
+    'preload_publish': (0x42bb78, 0xac441fe8, 'preload_publish'),  # sw $a0, 0xdd0($v0)
+    'preload_failed': (0x42bc04, 0x00001025, 'preload_failed'),    # move $v0, $zero
+    'preload_fail_stores': ((0x42bbe0, 0xac431fe8, 0), (0x42bc4c, 0xac431fe8, 0), (0x42bc74, 0xac431fe8, 0)),  # sw $v1, 0xdd0($v0)
     'cold_clear': (0x421a20, 0xaec00dd0, 'cold_clear'),            # sw $zero, 0xdd0($s6)
-    'preload_close': ((0x42c1c8, 0x24030002, 'preload_close'), (0x42c8f8, 0x24030002, 'preload_stop')),  # li $v1, 2
+    'preload_close': ((0x42c2c4, 0x24030002, 'preload_close'), (0x42c9f4, 0x24030002, 'preload_stop')),  # li $v1, 2
     # peq.py's FLAC_GATE (the decoder less 0x5a0), SEEK_NOSYNC and SEEK_WORDS (demux_audio_seek less 0x540); the
     # branches' sites and targets move together, so their words are V1.32's
-    'flac_gate': (0x5b7824, 0x1000fd74, 'flac_gate'),     # b 0x5b6df8
-    'seek_nosync': (0x48d0ac, 0x8fa20030, 'seek_nosync'), # lw $v0, 0x30($sp)
-    'seek_words': ((0x48d0b0, 0x00822023, 0), (0x48ced8, 0x03c0a825, 0), (0x48cedc, 0x02e08825, 0),
-                   (0x48d7a0, 0x1440fdcd, 0x14400003), (0x48d2cc, 0x188002d5, 0)),
+    'flac_gate': (0x5b8ef4, 0x1000fd74, 'flac_gate'),     # b 0x5b84c8
+    'seek_nosync': (0x48df7c, 0x8fa20030, 'seek_nosync'), # lw $v0, 0x30($sp)
+    'seek_words': ((0x48df80, 0x00822023, 0), (0x48dda8, 0x03c0a825, 0), (0x48ddac, 0x02e08825, 0),
+                   (0x48e670, 0x1440fdcd, 0x14400003), (0x48e19c, 0x188002d5, 0)),
     # The addresses those hooks read, as peq_player.c's macros (PLAYER_MACROS); pinned by player_words
-    'mpctx': 0xaf9e30,
+    'mpctx': 0xafb030,
     'player_globals': 0xb10000,
-    'stop_code': 0xb10e58,
-    'dsd_file': 0xb10e44,
-    'audio_demuxer': 0x89f740,  # demux_audio's desc: its seek slot is seek_slot
-    'probe_loop_ra': 0x485464,
-    'probe_open_ra': 0x4854b0,
-    'preload_state': 0xb10dd0,
-    'preload_free': 0x42a9cc,
-    'preload_publish_ret': 0x42ba80,
-    'preload_close_ret': 0x42c1d0,
-    'preload_stop_ret': 0x42c900,
-    'flac_target': 0xb15290,
-    'flac_pass_ret': 0x5b6518,
-    'flac_epilogue_ret': 0x5b6b88,
-    'seek_nosync_ret': 0x48d0b4,
+    'stop_code': 0xb12074,
+    'dsd_file': 0xb1205c,
+    'audio_demuxer': 0x8a0fe0,  # demux_audio's desc: its seek slot is seek_slot
+    'probe_loop_ra': 0x486334,
+    'probe_open_ra': 0x486380,
+    'preload_state': 0xb11fe8,
+    'preload_free': 0x42aa0c,
+    'preload_publish_ret': 0x42bb7c,
+    'preload_close_ret': 0x42c2cc,
+    'preload_stop_ret': 0x42c9fc,
+    'flac_target': 0xb26450,
+    'flac_pass_ret': 0x5b7be8,
+    'flac_epilogue_ret': 0x5b8258,
+    'seek_nosync_ret': 0x48df84,
     # peq.py's MP3_* (patch/mp3_gapless.c): demux_audio_open's malloc(16) of its private state, filter_n_bytes' af_play
     # call, ad_libmad read_frame's demux_read_data call (V1.32's less 0x540, 0x540 and 0x580), and the audio
     # demuxer's fill and close slots (audio_demuxer + 0x20, + 0x28)
-    'mp3_alloc': (0x48f650, 0x0c2b69e0, 'mp3_private_alloc'),  # jal 0xada780, malloc's PLT stub
-    'mp3_filter': (0x47f3a0, 0x0c1133d0, 'mp3_filter_entry'),  # jal af_play
-    'mp3_read': (0x4b1f0c, 0x0c1211b3, 'mp3_read'),            # jal demux_read_data
-    'mp3_fill': (0x89f760, 0x48bc44, 'mp3_fill'),
-    'mp3_close': (0x89f768, 0x48b2a4, 'mp3_close'),
+    'mp3_alloc': (0x490520, 0x0c2b70f8, 'mp3_private_alloc'),  # jal 0xadc3e0, malloc's PLT stub
+    'mp3_filter': (0x480270, 0x0c11361c, 'mp3_filter_entry'),  # jal af_play
+    'mp3_read': (0x4b35bc, 0x0c121567, 'mp3_read'),            # jal demux_read_data
+    'mp3_fill': (0x8a1000, 0x48cb14, 'mp3_fill'),
+    'mp3_close': (0x8a1008, 0x48c174, 'mp3_close'),
     # peq.py's LAVF_PRIV and MOV_EDITS (patch/lavf_gapless.c): lavf_check_file's calloc of lavf_priv_t (V1.32's less
     # 0x540), and mov_read_trak's av_freep(&sc->elst_data) (FFmpeg's less 0x5a0)
-    'lavf_priv': (0x4ae50c, 0x24040c38, 0x24040c58),  # addiu $a0, $zero, 0xc38 -> 0xc58
-    'mov_edits': (0x516358, 0x0c1bcede, 0),           # jal 0x6f3b78, av_freep
+    'lavf_priv': (0x4afb7c, 0x24040c38, 0x24040c58),  # addiu $a0, $zero, 0xc38 -> 0xc58
+    'mov_edits': (0x517a28, 0x0c1bd492, 0),           # jal 0x6f5248, av_freep
     # The addresses those two read, as their macros (PLAYER_MACROS)
-    'af_play': 0x44cf40,
-    'demux_read_data': 0x4846cc,
-    'stock_mp3_fill': 0x48bc44,
-    'stock_mp3_close': 0x48b2a4,
-    'mp3_seek_fill': 0xb15294,  # stock's fill-after-seek flag, V1.32's 0xb152b4
-    'lavf_pref_desc': 0x8a431c,
-    'lavf_desc': 0x8a4350,
-    'mov_format': 0xafc030,
-    'ogg_format': 0xafc250,
-    'av_dict_get': 0x6ea068,
-    'ds_get_next_pts': 0x485968,
+    'af_play': 0x44d870,
+    'demux_read_data': 0x48559c,
+    'stock_mp3_fill': 0x48cb14,
+    'stock_mp3_close': 0x48c174,
+    'mp3_seek_fill': 0xb26454,  # stock's fill-after-seek flag, V1.32's 0xb152b4
+    'lavf_pref_desc': 0x8a5d0c,
+    'lavf_desc': 0xafba40,
+    'mov_format': 0xafd230,
+    'ogg_format': 0xafd450,
+    'av_dict_get': 0x6eb738,
+    'ds_get_next_pts': 0x486838,
     # peq.py's PAUSE_WAIT, CMD_DONE and IDLE_WAIT (patch/peq_player.c's hci_*): the paused loop's usec_sleep(20000), the
     # command thread's handler call (its $a0 set in the blez's slot before it, its own slot a nop) and the stopped
     # loop's usleep(10000), V1.32's less 0x308, 0xcc and 0x190. V2.1's command thread has no heartbeat to keep
-    'pause_wait': (0x42ff28, 0x0c1291cc, 'hci_pause_wait'),  # jal 0x4a4730, usec_sleep
+    'pause_wait': (0x430290, 0x0c129580, 'hci_pause_wait'),  # jal 0x4a5600, usec_sleep
     'cmd_done': (0x42d6f8, 0x0c10af61, 'hci_command'),       # jal cmd_handler
-    'idle_wait': (0x42d838, 0x0c2b6a14, 'hci_idle_wait'),    # jal 0xada850, usleep's PLT stub
-    'play_flag': 0xb10e1c,    # V1.32's 0xb10e34: the idle loop waits on it, the handler sets it
-    'cmd_handler': 0x42bd84,  # V1.32's 0x42be20
+    'idle_wait': (0x42d838, 0x0c2b6a14, 'hci_idle_wait'),    # jal 0xadc4b0, usleep's PLT stub
+    'play_flag': 0xb12034,    # V1.32's 0xb10e34: the idle loop waits on it, the handler sets it
+    'cmd_handler': 0x42be80,  # V1.32's 0x42be20
     # peq.py's DAC_RELEASE (the wired outputs' release wait): init's end jal ioctl (its DAC_MUTE 0 after the sw $zero to
     # the mute flag), seek's jal to the DAC helper, resume's jal snd_pcm_pause and play's jal snd_pcm_writei (V1.32's
-    # 0x4391b0, 0x42b164, 0x43881c, 0x43afa4)
-    'dac_release': ((0x438e64, 0x0c2b6d0c, 'dac_ioctl'), (0x42b184, 0x0c10eb9d, 'dac_unmute'),
-                    (0x4384dc, 0x0c2b695c, 'dac_resume'), (0x43ab98, 0x0c2b6aa8, 'ao_write')),
-    # peq.py's AO_INIT_SLOT and AO_UNINIT_SLOT: ao_alsa's descriptor (0x88f168, V1.32's 0x88f758), init and uninit
-    'ao_init_slot': (0x88f170, 0x438648, 'ao_init'),
-    'ao_uninit_slot': (0x88f174, 0x43834c, 'ao_uninit'),
+    # 0x439574, 0x42b1a4, 0x438bbc, 0x43b8d4)
+    'dac_release': ((0x439210, 0x0c2b7430, 'dac_ioctl'), (0x42b1c4, 0x0c10ede9, 'dac_unmute'),
+                    (0x43887c, 0x0c2b7074, 'dac_resume'), (0x43b4ac, 0x0c2b71c8, 'ao_write')),
+    # peq.py's AO_INIT_SLOT and AO_UNINIT_SLOT: ao_alsa's descriptor (0x8908f4, V1.32's 0x88f758), init and uninit
+    'ao_init_slot': (0x8908fc, 0x4389e8, 'ao_init'),
+    'ao_uninit_slot': (0x890900, 0x4386ec, 'ao_uninit'),
     # peq.py's USB_BUFFER: one site on V2.1, hw:2,0's and hw:1,0's blocks merged; the bne's delay slot after
     # lui/ori 100000 (V1.32's 0x43977c and 0x439a60)
     'usb_buffer': ((0x439580, 0xafc4017c, 0),),  # sw $a0, 0x17c($fp) -> nop
-    # peq.py's RS_OPEN_SLOT: lavcresample's af_info (0x8a3ef0, V1.32's 0x8a4540), its open at + 0x14; rs_open sets the
+    # peq.py's RS_OPEN_SLOT: lavcresample's af_info (0x8a58e0, V1.32's 0x8a4540), its open at + 0x14; rs_open sets the
     # instance's play and uninit to rs_play and rs_uninit, which call stock's (the addresses open stores) and swr_free
-    'rs_open_slot': (0x8a3f04, 0x4abd80, 'rs_open'),
-    'stock_rs_open': 0x4abd80, 'stock_rs_play': 0x4abe1c, 'stock_rs_uninit': 0x4abff4, 'swr_free': 0x41e2d0,
+    'rs_open_slot': (0x8a58f4, 0x4ad3f0, 'rs_open'),
+    'stock_rs_open': 0x4ad3f0, 'stock_rs_play': 0x4ad48c, 'stock_rs_uninit': 0x4ad664, 'swr_free': 0x41e330,
     # The addresses the output hooks read, as their macros (PLAYER_MACROS). ao_data and the MQA words are V1.32's
-    'output_way': 0xb10e3c,   # V1.32's 0xb10e54 (V2.1's stop flag there)
-    'alsa_pcm': 0xb11588,     # V1.32's 0xb115a8
-    'ao_bytes': 0xb11578,     # V1.32's 0xb11598
-    'dac_fd': 0xb1156c,       # V1.32's 0xb1158c
-    'dac_muted': 0xb11564,    # V1.32's 0xb11584
-    'keep_gapless': 0xb10e40, # V1.32's 0xb10e58 (V2.1's stop code there)
-    'dac_helper': 0x43ae74,   # V1.32's 0x43b280
-    'stock_ao_init': 0x438648, 'stock_ao_uninit': 0x43834c, 'ao_get_space': 0x437e1c,
-    'ao_rate': 0xafa1a0, 'ao_channels': 0xafa1a4, 'ao_format': 0xafa1a8, 'ao_outburst': 0xafa1b0, 'ao_buffersize': 0xafa1b4,
-    'prev_format': 0xafa164, 'prev_rate': 0xafa168, 'prev_channels': 0xafa16c,
-    'mqa_mode': 0xb10c54, 'mqa_width': 0xb10b6c, 'seek_pending': 0xb10c38,
+    'output_way': 0xb12054,   # V1.32's 0xb10e54 (V2.1's stop flag there)
+    'alsa_pcm': 0xb22740,     # V1.32's 0xb115a8
+    'ao_bytes': 0xb22730,     # V1.32's 0xb11598
+    'dac_fd': 0xb22724,       # V1.32's 0xb1158c
+    'dac_muted': 0xb12714,    # V1.32's 0xb11584
+    'keep_gapless': 0xb12058, # V1.32's 0xb10e58 (V2.1's stop code there)
+    'dac_helper': 0x43b7a4,   # V1.32's 0x43b280
+    'stock_ao_init': 0x4389e8, 'stock_ao_uninit': 0x4386ec, 'ao_get_space': 0x4381bc,
+    'ao_rate': 0xafb3a0, 'ao_channels': 0xafb3a4, 'ao_format': 0xafb3a8, 'ao_outburst': 0xafb3b0, 'ao_buffersize': 0xafb3b4,
+    'prev_format': 0xafb364, 'prev_rate': 0xafb368, 'prev_channels': 0xafb36c,
+    'mqa_mode': 0xb11e5c, 'mqa_width': 0xb11d74, 'seek_pending': 0xb11e40,
     # the PLT stubs, checked by their JUMP_SLOT symbols
-    'plt': {'snd_pcm_state': 0xadaf00, 'snd_pcm_status': 0xada450, 'snd_pcm_status_get_avail': 0xadb030,
-            'snd_pcm_drain': 0xadaf20, 'snd_pcm_drop': 0xada7e0, 'snd_pcm_writei': 0xadaaa0, 'snd_pcm_pause': 0xada570,
-            'snd_pcm_prepare': 0xadab30, 'ioctl': 0xadb430},
+    'plt': {'snd_pcm_state': 0xadcb70, 'snd_pcm_status': 0xadc0a0, 'snd_pcm_status_get_avail': 0xadccc0,
+            'snd_pcm_drain': 0xadcba0, 'snd_pcm_drop': 0xadc440, 'snd_pcm_writei': 0xadc720, 'snd_pcm_pause': 0xadc1d0,
+            'snd_pcm_prepare': 0xadc7b0, 'ioctl': 0xadd0c0},
     # Stock words that pin them (address, word): patch_player checks each
     'player_words': ((0x423308, 0x8ea39e30),  # forced EOF's lw $v1, -0x61d0($s5): mpctx, 0xb00000 - 0x61d0
-                     (0x409144, 0xaca40e44),  # sw $a0, 0xe44($a1): the DSD flag, V1.32's 0xe5c at the same address
-                     (0x4853f4, 0x8e420e54),  # the probe loop's lw $v0, 0xe54($s2): the stop flag, through $18
-                     (0x48545c, 0x0320f809), (0x485464, 0x1440ffcd),  # jalr $t9; the unsafe pass's return: bnez $v0
-                     (0x4854a8, 0x0320f809), (0x4854b0, 0x1040ffa3),  # jalr $t9; the open's return: beqz $v0
-                     (0x42a9cc, 0x27bdffd8),  # the context free's addiu $sp, -0x28
-                     (0x42ba80, 0x3c0200b1),  # after the publish: lui $v0, 0xb1
-                     (0x42c1cc, 0x8c440dd0), (0x42c1d0, 0x1483ff4f),  # mcl-closegapless: lw $a0, 0xdd0($v0); bne $a0, $v1
-                     (0x42c8fc, 0x8c440dd0), (0x42c900, 0x14830002),  # the direct stop's: the same
-                     (0x5b6508, 0xc4415290),  # the gate's lwc1 $f1, 0x5290($v0): the seek's target
-                     (0x5b6510, 0x450104c4), (0x5b6518, 0x8e02000c),  # bc1t to the gate's failure; the pass: lw $v0, 0xc($s0)
-                     (0x5b6b88, 0x02801025),  # the decoder's epilogue: move $v0, $s4
-                     (0x48d0b4, 0x000417c3),  # after the scan's subtraction: sra $v0, $a0, 31
-                     (0xada784, 0x8df99744),  # malloc's PLT stub: lw $t9, -0x68bc($t7), GOT 0xaf9744 as V1.32's
-                     (0x48be78, 0x8c425294), (0x48be90, 0xac405294),  # the fill reads and clears the seek flag
-                     (0x48d2b4, 0xac445294),  # the seek sets it
-                     (0x4ae5cc, 0x0c1ba81a),  # lavf_check_file's jal av_dict_get (V1.32's 0x4aeb0c)
-                     (0x492e54, 0x0c12165a),  # jal ds_get_next_pts (V1.32's 0x493394)
+                     (0x4091a4, 0xaca4205c),  # sw $a0, 0xe44($a1): the DSD flag, V1.32's 0xe5c at the same address
+                     (0x4862c4, 0x8e422070),  # the probe loop's lw $v0, 0xe54($s2): the stop flag, through $18
+                     (0x48632c, 0x0320f809), (0x486334, 0x1440ffcd),  # jalr $t9; the unsafe pass's return: bnez $v0
+                     (0x486378, 0x0320f809), (0x486380, 0x1040ffa3),  # jalr $t9; the open's return: beqz $v0
+                     (0x42aa0c, 0x27bdffd8),  # the context free's addiu $sp, -0x28
+                     (0x42bb7c, 0x3c0200b1),  # after the publish: lui $v0, 0xb1
+                     (0x42c2c8, 0x8c441fe8), (0x42c2cc, 0x1483ff4f),  # mcl-closegapless: lw $a0, 0xdd0($v0); bne $a0, $v1
+                     (0x42c9f8, 0x8c441fe8), (0x42c9fc, 0x14830002),  # the direct stop's: the same
+                     (0x5b7bd8, 0xc4416450),  # the gate's lwc1 $f1, 0x5290($v0): the seek's target
+                     (0x5b7be0, 0x450104c4), (0x5b7be8, 0x8e02000c),  # bc1t to the gate's failure; the pass: lw $v0, 0xc($s0)
+                     (0x5b8258, 0x02801025),  # the decoder's epilogue: move $v0, $s4
+                     (0x48df84, 0x000417c3),  # after the scan's subtraction: sra $v0, $a0, 31
+                     (0xadc3e4, 0x8df99744),  # malloc's PLT stub: lw $t9, -0x68bc($t7), GOT 0xaf9744 as V1.32's
+                     (0x48cd48, 0x8c426454), (0x48cd60, 0xac406454),  # the fill reads and clears the seek flag
+                     (0x48e184, 0xac446454),  # the seek sets it
+                     (0x4afc3c, 0x0c1badce),  # lavf_check_file's jal av_dict_get (V1.32's 0x4aeb0c)
+                     (0x493d24, 0x0c121a0e),  # jal ds_get_next_pts (V1.32's 0x493394)
                      (0x42d82c, 0x8e020e1c), (0x42d840, 0x8e020e1c),  # the idle loop's lw $v0, 0xe1c($s0): the play flag
-                     (0x42d2e0, 0xaca60e1c), (0x42d51c, 0xaca60e1c),  # the handler's two sw $a2, 0xe1c($a1) (V1.32's less 0x9c)
-                     (0x42fd80, 0x8e029e30), (0x42fd88, 0x8c450004),  # the pause loop's mpctx, then its state (MPCTX_STATE)
-                     (0x42ff2c, 0x24044e20),  # the pause wait's slot: a0 = 20000, which hci_pause_wait ignores
+                     (0x42d3dc, 0xaca62034), (0x42d618, 0xaca62034),  # the handler's two sw $a2, 0xe1c($a1) (V1.32's less 0x9c)
+                     (0x430074, 0x8e02b030), (0x43007c, 0x8c450004),  # the pause loop's mpctx, then its state (MPCTX_STATE)
+                     (0x430294, 0x24044e20),  # the pause wait's slot: a0 = 20000, which hci_pause_wait ignores
                      (0x42d6f4, 0x27a40020), (0x42d6fc, 0x00000000),  # the handler's buffer in the slot before; its own slot
-                     (0x438928, 0x8e820e3c), (0x438964, 0x8e820e3c),  # init's lw $v0, 0xe3c($s4): the output way
-                     (0x4389a0, 0x8ea41588), (0x437e68, 0x8c441588),  # init's and get_space's lw $a0, 0x1588: the PCM
-                     (0x439094, 0xae021578), (0x437ea8, 0x8c631578),  # init's sw $v0, 0x1578($s0): bytes a frame; get_space's lw
-                     (0x438950, 0x8c420e40), (0x43920c, 0x8c420e40),  # init's lw $v0, 0xe40($v0): Gapless kept
-                     (0x438988, 0x8c64156c), (0x43ae7c, 0x8c64156c),  # init's and the DAC helper's lw $a0, 0x156c($v1): the fd
-                     (0x438e58, 0xae001564), (0x438a30, 0x8e121564),  # sw $zero, 0x1564($s0) before init's unmute; the mute flag
-                     (0x439614, 0xaee2a1a0), (0x4393a4, 0x8c63a164),  # ao_data's rate store; the triple's lw -0x5e9c: PREV_FORMAT
-                     (0x43ab24, 0x8c42a1b0),  # play's lw -0x5e50: ao_data's outburst
+                     (0x438928, 0x8e820e3c), (0x438d14, 0x8e820e3c),  # init's lw $v0, 0xe3c($s4): the output way
+                     (0x438d50, 0x8ea42740), (0x438208, 0x8c442740),  # init's and get_space's lw $a0, 0x1588: the PCM
+                     (0x439458, 0xae022730), (0x438248, 0x8c632730),  # init's sw $v0, 0x1578($s0): bytes a frame; get_space's lw
+                     (0x438d00, 0x8c422058), (0x4395d0, 0x8c422058),  # init's lw $v0, 0xe40($v0): Gapless kept
+                     (0x438d38, 0x8c642724), (0x43b7ac, 0x8c642724),  # init's and the DAC helper's lw $a0, 0x156c($v1): the fd
+                     (0x439204, 0xae001564), (0x438de0, 0x8e122714),  # sw $zero, 0x1564($s0) before init's unmute; the mute flag
+                     (0x4399fc, 0xaee2b3a0), (0x439788, 0x8c63b364),  # ao_data's rate store; the triple's lw -0x5e9c: PREV_FORMAT
+                     (0x43b42c, 0x8c42b3b0),  # play's lw -0x5e50: ao_data's outburst
                      (0x439574, 0x3c040001), (0x439578, 0x348486a0),  # USB's 100000 us, stored in usb_buffer's slot
-                     (0x43908c, 0x27c6017c), (0x439098, 0x0c2b6c8c),  # &0x17c($fp) to set_buffer_time_near (0xadb230)
-                     (0x88f17c, 0x437e1c),  # the descriptor's get_space
-                     (0x4abd84, 0x24050048),  # lavcresample's open: calloc(1, 0x48), the lavc_resample peq_player.c asserts
-                     (0x4abdc0, 0x2463bff4), (0x4abdc8, 0xae030008),  # addiu $v1, -0x400c: uninit, stored at af + 8
-                     (0x4abdd0, 0x2463be1c), (0x4abddc, 0xae03000c),  # addiu $v1, -0x41e4: play, stored at af + 0xc
-                     (0x4ac030, 0x0c1078b4))  # uninit's jal swr_free
+                     (0x439450, 0x27c6017c), (0x43945c, 0x0c2b73b0),  # &0x17c($fp) to set_buffer_time_near (0xadcec0)
+                     (0x890908, 0x4381bc),  # the descriptor's get_space
+                     (0x4ad3f4, 0x24050048),  # lavcresample's open: calloc(1, 0x48), the lavc_resample peq_player.c asserts
+                     (0x4ad430, 0x2463d664), (0x4ad438, 0xae030008),  # addiu $v1, -0x400c: uninit, stored at af + 8
+                     (0x4ad440, 0x2463d48c), (0x4ad44c, 0xae03000c),  # addiu $v1, -0x41e4: play, stored at af + 0xc
+                     (0x4ad6a0, 0x0c1078cc))  # uninit's jal swr_free
 }
 # peq_player.c's address macros (V1.32's values by default) and the PLAYER_PROFILE keys the M1 sets them from.
 # patch_player checks that the code it links reads no other (player_coverage).
@@ -1549,7 +1549,7 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
         words = line.split()
         if len(words) >= 6 and 'UND' in words and re.fullmatch('[0-9a-f]{8}', words[0]):
             got[words[-1].split('@')[0]] = int(words[0], 16)
-    gp = 0xb16750 if player else M1PLUS_GP
+    gp = 0xb17950 if player else M1PLUS_GP
     header = ['struct dirent { unsigned ino, off; unsigned short reclen; unsigned char d_type; char d_name[256]; };',
               'typedef struct { void *w[7]; } cstl_iter; /* libcstl 2.2 iterator_t, passed by value */']
     asm = ['.set noreorder', '.text']
@@ -1688,13 +1688,13 @@ def patch_player(raw, out):  # pragma: no mutate block
     check(prof['flac_target'] - prof['player_globals'] == 0x5290 and prof['dsd_file'] & 0xffff == 0xe44, 'FLAC target, DSD flag')
     check(prof['preload_publish_ret'] == prof['preload_publish'][0] + 4 and prof['seek_nosync_ret'] == prof['seek_nosync'][0] + 8 and
           [r - 8 for r in (prof['preload_close_ret'], prof['preload_stop_ret'])] == [a for a, _, _ in prof['preload_close']], 'Return targets')
-    check(prof['mp3_alloc'][1] == jal(0xada780) and prof['mp3_filter'][1] == jal(prof['af_play']) and
+    check(prof['mp3_alloc'][1] == jal(0xadc3e0) and prof['mp3_filter'][1] == jal(prof['af_play']) and
           prof['mp3_read'][1] == jal(prof['demux_read_data']), 'MP3 gapless calls')
     check([prof[k][0] - prof['audio_demuxer'] for k in ('mp3_fill', 'mp3_close')] == [0x20, 0x28] and
           (prof['mp3_fill'][1], prof['mp3_close'][1]) == (prof['stock_mp3_fill'], prof['stock_mp3_close']), 'MP3 gapless slots')
     check(prof['mp3_seek_fill'] - prof['player_globals'] == 0x5294, 'MP3 seek fill flag')
-    check(prof['pause_wait'][1] == jal(0x4a4730) and prof['cmd_done'][1] == jal(prof['cmd_handler']) and
-          prof['idle_wait'][1] == jal(0xada850) and prof['play_flag'] - prof['player_globals'] == 0xe1c, 'Player waits')
+    check(prof['pause_wait'][1] == jal(0x4a5600) and prof['cmd_done'][1] == jal(prof['cmd_handler']) and
+          prof['idle_wait'][1] == jal(0xadc4b0) and prof['play_flag'] - prof['player_globals'] == 0xe1c, 'Player waits')
     # each PLT stub the output hooks call, by the JUMP_SLOT symbol its .got.plt slot (lui $t7; lw $t9) holds
     slots = dict((int(m[1], 16), m[2].split('@')[0]) for m in
                  re.finditer(r'^([0-9a-f]{8})\s+\S+\s+R_MIPS_JUMP_SLOT\s+\S+\s+(\S+)', run('readelf', '-rW', binary), re.M))
@@ -1928,7 +1928,7 @@ def compile_helper(out, cat, src, name, rels):
         *objs, *libs, '-o', out/name)
     return (out/name).read_bytes()
 
-TAG_C_SHA = '2541a577c124d62221c15d68a92ca72d7395b43ead3ed9968aa78c0f28e21dce'
+TAG_C_SHA = 'b00f06c20b33b1238d095fcbcd9e9e04594e715b44e8a9e1a0aa9e3962e8b2b1'
 
 def patch_m4b_cover(raw):
     """Extend the pinned TagLib cover dispatcher with its existing MP4 extractor."""
@@ -2110,7 +2110,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(info[0] == MODEL, f'Unsupported model: {info[0]}')
     model = MODEL
     stock_version = info[1]
-    check(stock_version == 'V2.1', f'Unsupported M1 Plus version: {stock_version}')
+    check(stock_version == 'V2.3', f'Unsupported M1 Plus version: {stock_version}')
     archive_name = 'update.bin'
     expected_logo = (320, 480)
     if m1_release:  # tools/release_m1.py's (name, tag)
@@ -2223,7 +2223,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         check(load and words[4] == 0x0320f809 and got_word(load) == syms[callee], f'{ret:#x}: unexpected {callee} call')
     # The unplayable skip's entry branches to the toast's jalr with next_music's slot in its delay slot (1.6.7).
     ret = m1plus_inc('UNPLAYABLE_NEXT_RET')
-    entry = struct.unpack_from('<2I', raw_demo, fileoff(raw_demo, 0x4cfd3c))
+    entry = struct.unpack_from('<2I', raw_demo, fileoff(raw_demo, 0x4d0044))
     check(struct.unpack_from('<I', raw_demo, fileoff(raw_demo, ret - 8))[0] == 0x0320f809 and
           entry[0] == 0x10000000 | ((ret - 8 - 0x4cfd40) >> 2) & 0xffff and entry[1] >> 16 == 0x8f99 and
           got_word(entry[1]) == syms['next_music'], 'on_wm_timer_dialogresponse: unexpected unplayable skip')
@@ -2248,7 +2248,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     at = fileoff(patched, fmt)
     check(patched[at:at+20] == CARD_MOUNT_LINE[0], "Unexpected USB storage's card mount line")
     patched[at:at+20] = CARD_MOUNT_LINE[1]  # the card mounted for card apps (q2mount)
-    check(patched[at+12:at+20] == b'mnt/mmc\0', "the System Update's folder (0x7523bc) overwritten")
+    check(patched[at+12:at+20] == b'mnt/mmc\0', "the System Update's folder (0x756c28) overwritten")
     patch_word(patched, *FORMAT_MOUNT_M1PLUS, "Format mounts the new volume for card apps")
     # The iPod UI's private entries and the event ids its code reads (m1plus_ipod.json), as V2.1 has them.
     for name, original in m1plus_ipod.AUDIT['private_prologues'].items():
@@ -2258,7 +2258,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         check(raw_demo[fileoff(raw_demo, int(address, 16)):][:4].hex() == original, f'{address}: unexpected event ABI instruction')
     compact_code = m1plus_ipod.patch_code(patched, ps)  # the iPod UI's audited code edits
     # Single shared version literal: V2.1's updater refuses an equal firmware_v20.info version (update_firmware,
-    # 0x4e0e34; docs/m1plus.md), so it carries the build tag and stock V2.1 can be flashed back. About's FW.
+    # 0x4e16a0; docs/m1plus.md), so it carries the build tag and stock V2.1 can be flashed back. About's FW.
     # Version row reads it too; ringnav_about shows STOCK_VERSION there instead.
     check(patched.count(b'V2.1\0') == 1, 'Version literal is not unique')
     off = patched.find(b'V2.1\0')

@@ -45,7 +45,7 @@ static int fb = -1;
 static int (*real_open)(const char *, int, int);
 static int (*real_access)(const char *, int);
 /* The buttons' (md-gpio-keys) and knob's (md-rotary-knob) devices, as main_loop_init names them:
- * FIFOs the harness writes struct input_event to. The readers only read() them (0x637870, 0x637e70). */
+ * FIFOs the harness writes struct input_event to. The readers only read() them (0x63ba70, 0x63c070). */
 static const char *key_file(const char *path) {
     if (!path) return 0;
     if (!strcmp(path, "/dev/input/event1")) return KEYS_FILE;

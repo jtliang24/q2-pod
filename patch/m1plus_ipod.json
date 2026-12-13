@@ -357,19 +357,19 @@
       "purpose": "library row height: V2.1's 60 px rows (All Songs, the class lists, Albums, an album's tracks)",
       "sites": [
         [
-          "0x528570",
+          "0x52a178",
           "0x2402003c"
         ],
         [
-          "0x5368bc",
+          "0x5384bc",
           "0x2402003c"
         ],
         [
-          "0x5245f0",
+          "0x5261a0",
           "0x2402003c"
         ],
         [
-          "0x52667c",
+          "0x52822c",
           "0x2402003c"
         ]
       ]
@@ -379,11 +379,11 @@
       "purpose": "library row body: the inner button and its children, V2.1's 56 px (All Songs, the class lists)",
       "sites": [
         [
-          "0x5285a0",
+          "0x52a1a8",
           "0x24110038"
         ],
         [
-          "0x5368e8",
+          "0x5384e8",
           "0x24110038"
         ]
       ]
@@ -393,11 +393,11 @@
       "purpose": "title re-centred in the 60 px body (All Songs, Albums), font unchanged",
       "sites": [
         [
-          "0x528734",
+          "0x52a33c",
           "0x2406000a"
         ],
         [
-          "0x522918",
+          "0x5244c8",
           "0x2406000a"
         ]
       ]
@@ -407,7 +407,7 @@
       "purpose": "All Songs' artist line re-centred in the 60 px body",
       "sites": [
         [
-          "0x5287b8",
+          "0x52a3c0",
           "0x2406001e"
         ]
       ]
@@ -417,7 +417,7 @@
       "purpose": "Albums' artist line re-centred in the 60 px body",
       "sites": [
         [
-          "0x5229c0",
+          "0x524570",
           "0x24060020"
         ]
       ]
@@ -427,42 +427,42 @@
     "purpose": "fit ordinary row titles and their containers on every native relayout",
     "sites": [
       [
-        "0x528624",
+        "0x52a22c",
         "0x0320f809"
       ],
       [
-        "0x53696c",
+        "0x53856c",
         "0x0320f809"
       ],
       [
-        "0x5332bc",
+        "0x534ebc",
         "0x0320f809"
       ],
       [
-        "0x524494",
+        "0x526044",
         "0x0320f809"
       ],
       [
-        "0x52651c",
+        "0x5280cc",
         "0x0320f809"
       ],
       [
-        "0x53e6ec",
+        "0x5402ec",
         "0x0320f809"
       ]
     ]
   },
   "private_prologues": {
-    "stock_search": "4e001c3ccc0b9c2721e09903",
-    "m1_home_click": "4d001c3c50039c2721e09903",
-    "standby_row": "56001c3c0ca79c2721e09903",
-    "shutdown_row": "56001c3c64a89c2721e09903"
+    "stock_search": "4e001c3c9c369c2721e09903",
+    "m1_home_click": "4d001c3cd02d9c2721e09903",
+    "standby_row": "56001c3c2ce39c2721e09903",
+    "shutdown_row": "56001c3c84e49c2721e09903"
   },
   "event_abi_words": {
-    "0x534f70": "ff000524",
-    "0x534fbc": "13010524",
-    "0x534ff4": "02010524",
-    "0x535010": "00010524"
+    "0x536b70": "ff000524",
+    "0x536bbc": "13010524",
+    "0x536bf4": "02010524",
+    "0x536c10": "00010524"
   },
   "settings_icons": {
     "playset_foldercover.png": "95a2776f7511146c7005235f139452f9206b952a946e97a869f938cb52ecab46",
@@ -620,57 +620,57 @@
   "home": {
     "safe_returns": [
       [
-        "0x5340dc",
+        "0x535cdc",
         "1240003b",
-        "the grid builder (0x534064) returns with no home_sview"
+        "the grid builder (0x535c64) returns with no home_sview"
       ],
       [
-        "0x5340e4",
+        "0x535ce4",
         "12200039",
         "and with no home_sindicator"
       ],
       [
-        "0x534254",
+        "0x535e54",
         "14400007",
-        "the playing strip's title refresh (0x5341f4) returns with no home_scrlabel_title"
+        "the playing strip's title refresh (0x535df4) returns with no home_scrlabel_title"
       ],
       [
-        "0x534430",
+        "0x536030",
         "1040005a",
-        "the playing strip's cover refresh (0x5343e8) returns with no home_img_icon"
+        "the playing strip's cover refresh (0x535fe8) returns with no home_img_icon"
       ],
       [
-        "0x5346f8",
+        "0x5362f8",
         "14400007",
-        "init's visitor (0x53469c) binds the grid's swipe to the Home editor only on app_gesture"
+        "init's visitor (0x53629c) binds the grid's swipe to the Home editor only on app_gesture"
       ]
     ],
     "unbound": [
       [
-        "0x534e2c",
+        "0x536a2c",
         "24050103",
-        "0x534e44",
+        "0x536a44",
         "0320f809",
-        "home_page_init's pointer-up handler (0x53439c) opens Now Playing for a release below y 415, V2.1's playing strip, which the iPod Home replaces with its rows: the binding (widget_on, event 0x103) is skipped"
+        "home_page_init's pointer-up handler (0x535f9c) opens Now Playing for a release below y 415, V2.1's playing strip, which the iPod Home replaces with its rows: the binding (widget_on, event 0x103) is skipped"
       ]
     ],
     "boot_resume": [
-      "0x534f04",
+      "0x536b04",
       "0320f809",
       "home_page_init's memory-play resume, navigator_to_with_context(\"playing_page\", {queue, index, class, mode}) (mode 2 in car mode, else 3): ringnav_boot starts the queue paused and stays on Home outside car mode"
     ],
-    "menu_names": "0x97c940"
+    "menu_names": "0x980fd0"
   },
   "playing": {
     "status_tap": [
       [
-        "0x4cd938",
+        "0x4cdbd8",
         "0x2842002a",
         "0x2842001e",
         "the status bar's tap opens the VOLUME page within its own 30 px, not 42"
       ],
       [
-        "0x4cd94c",
+        "0x4cdbec",
         "0x2842002a",
         "0x2842001e",
         "the status bar's tap opens the VOLUME page within its own 30 px, not 42"
@@ -678,231 +678,231 @@
     ],
     "recursive_lookups": [
       [
-        "0x539740",
+        "0x53b340",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x5397f4",
+        "0x53b3f4",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53989c",
+        "0x53b49c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x539c54",
+        "0x53b854",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x539c94",
+        "0x53b894",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x539cb4",
+        "0x53b8b4",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x539cd4",
+        "0x53b8d4",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x539cf4",
+        "0x53b8f4",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53a254",
+        "0x53be54",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53a294",
+        "0x53be94",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53a66c",
+        "0x53c26c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53a9e4",
+        "0x53c5e4",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53aab8",
+        "0x53c6b8",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53ab1c",
+        "0x53c71c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53ab9c",
+        "0x53c79c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53abe0",
+        "0x53c7e0",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53aed0",
+        "0x53cad0",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53aee8",
+        "0x53cae8",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53b904",
+        "0x53d504",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53b92c",
+        "0x53d52c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53bbc8",
+        "0x53d7c8",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53be14",
+        "0x53da14",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53bf24",
+        "0x53db24",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53bf38",
+        "0x53db38",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53bf58",
+        "0x53db58",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53c354",
+        "0x53df54",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53c6d4",
+        "0x53e2d4",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53c90c",
+        "0x53e50c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53c93c",
+        "0x53e53c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53cb7c",
+        "0x53e77c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53cb94",
+        "0x53e794",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53cd14",
+        "0x53e914",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53cd3c",
+        "0x53e93c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53ce50",
+        "0x53ea50",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53ce7c",
+        "0x53ea7c",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53ceb0",
+        "0x53eab0",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53cef0",
+        "0x53eaf0",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ],
       [
-        "0x53cf88",
+        "0x53eb88",
         "0x24060001",
         "a widget_lookup of Now Playing's code searches the whole tree (the iPod page moves its widgets)"
       ]
     ],
     "ab_dots": [
       [
-        "0x53b8d4",
+        "0x53d4d4",
         "0x24020128",
         "getx_by_playtime: the bar's 296 px width"
       ],
       [
-        "0x53b8ec",
+        "0x53d4ec",
         "0x2442000c",
         "getx_by_playtime: the bar's x, 12"
       ],
       [
-        "0x53b9c4",
+        "0x53d5c4",
         "0x2406016c",
         "the A dot's row, 364"
       ],
       [
-        "0x53ba48",
+        "0x53d648",
         "0x2406016c",
         "the A dot's row, 364"
       ],
       [
-        "0x53ba64",
+        "0x53d664",
         "0x2406016c",
         "the B dot's row, 364"
       ]
     ],
     "volume_init": [
       [
-        "0x47e438",
+        "0x47ee98",
         "0x3025",
         "dialog_volume_dialog_init moves the dialog to y 0"
       ],
       [
-        "0x47e458",
+        "0x47eeb8",
         "0x2825",
         "dialog_volume_dialog_init moves the dialog to x 0"
       ]
@@ -910,108 +910,108 @@
   },
   "quick": {
     "init": [
-      "0x475f04",
-      "dialog_dropdown_dialog_init (win): its window alone; a null one returns, and no widget moves after its visit (0x473f30) and dropdown_showface"
+      "0x476514",
+      "dialog_dropdown_dialog_init (win): its window alone; a null one returns, and no widget moves after its visit (0x474540) and dropdown_showface"
     ],
     "edge": [
       [
-        "0x4cd830",
+        "0x4cdad0",
         "0x28820051",
         "on_wm_tsmove_fun opens the pull-down for a touch from y < 81 (QUICK_EDGE_PX)"
       ]
     ],
     "states": [
       [
-        "0x4cd84c",
+        "0x4cdaec",
         "0x24020001",
         "on_wm_tsmove_fun opens the pull-down at dropdown_menu_state 1"
       ],
       [
-        "0x475664",
+        "0x475c74",
         "0x24020001",
         "its pointer move drags it (state 1, then 2) from its bottom 60 px"
       ],
       [
-        "0x475690",
+        "0x475ca0",
         "0x24020002",
         "its pointer move drags it (state 1, then 2) from its bottom 60 px"
       ],
       [
-        "0x4754bc",
+        "0x475acc",
         "0x24030003",
         "its slide timer (timer_idex) leaves it open at state 3"
       ],
       [
-        "0x475118",
+        "0x475728",
         "0xac400000",
         "its window close sets state 0"
       ],
       [
-        "0x475310",
+        "0x475920",
         "0x2442ffff",
         "its pointer-up starts the slide timer at states 1 and 2, wherever the release is (quick_stuck)"
       ],
       [
-        "0x475314",
+        "0x475924",
         "0x2c420002",
         "its pointer-up starts the slide timer at states 1 and 2, wherever the release is (quick_stuck)"
       ]
     ],
     "events": [
       [
-        "0x475f34",
+        "0x476544",
         "0x24050103",
-        "init binds its pointer-up (0x4752f0): the release that slides it"
+        "init binds its pointer-up (0x475900): the release that slides it"
       ],
       [
-        "0x475f54",
+        "0x476564",
         "0x240500ff",
-        "init binds its pointer-down (0x47514c)"
+        "init binds its pointer-down (0x47575c)"
       ],
       [
-        "0x475f74",
+        "0x476584",
         "0x24050101",
-        "init binds its pointer move (0x4755e8)"
+        "init binds its pointer move (0x475bf8)"
       ],
       [
-        "0x475f94",
+        "0x4765a4",
         "0x2405012e",
-        "init binds its window close (0x4750ec)"
+        "init binds its window close (0x4756fc)"
       ]
     ],
     "into": [
       [
-        "0x4742e4",
-        "0x8f82a96c",
+        "0x4748f4",
+        "0x8f82a964",
         "dropdown_dialog's visit reads syssetinto_flag (GOT gp-0x5694) at img_sysset"
       ],
       [
-        "0x4742ec",
+        "0x4748fc",
         "0x1c40ffe1",
-        "inside System settings (flag > 0) it branches to 0x474274: no click bound"
+        "inside System settings (flag > 0) it branches to 0x474884: no click bound"
       ],
       [
-        "0x474264",
-        "0x8f82a95c",
+        "0x474874",
+        "0x8f82a954",
         "and playsetinto_flag (GOT gp-0x56a4) at img_playset"
       ],
       [
-        "0x47426c",
+        "0x47487c",
         "0x18400007",
         "inside Playback settings the same branch"
       ],
       [
-        "0x474274",
-        "0x8f99a8b4",
+        "0x474884",
+        "0x8f99a8ac",
         "which disables the switch (widget_set_enable, 0): drawn dimmed, by design (Phase 4.7 fixes, D)"
       ],
       [
-        "0x4754f4",
+        "0x475b04",
         "0x14400013",
         "System's click handler does nothing while syssetinto_flag is set"
       ],
       [
-        "0x475584",
+        "0x475b94",
         "0x14400013",
         "nor Playback's while playsetinto_flag is"
       ]
@@ -1020,122 +1020,122 @@
   "confirm": {
     "prompt_rows": [
       [
-        "0x472d74",
+        "0x473384",
         "0x24060038",
-        "0x472d6c",
+        "0x47337c",
         "0x24020014",
         "a one-line prompt (type 1) at y 56, 20 tall"
       ],
       [
-        "0x472e30",
+        "0x473440",
         "0x24060019",
-        "0x472e28",
+        "0x473438",
         "0x24020050",
         "a wrapped prompt (type 5) at y 25, 80 tall"
       ],
       [
-        "0x472eb0",
+        "0x4734c0",
         "0x24060022",
-        "0x472ea8",
+        "0x4734b8",
         "0x24020014",
         "Delete File's prompt (type 3) at y 34, 20 tall"
       ],
       [
-        "0x472f40",
+        "0x473550",
         "0x24060042",
-        "0x472f34",
+        "0x473544",
         "0x24020028",
         "Delete File's msg_delcheckbutton at y 66, 40 tall"
       ],
       [
-        "0x473008",
+        "0x473618",
         "0x24060022",
-        "0x473000",
+        "0x473610",
         "0x24020014",
         "a prompt with a check (type 6) at y 34, 20 tall"
       ],
       [
-        "0x473098",
+        "0x4736a8",
         "0x24060042",
-        "0x47308c",
+        "0x47369c",
         "0x24020028",
         "its check button at y 66, 40 tall"
       ],
       [
-        "0x4730f0",
+        "0x473700",
         "0x24060028",
-        "0x4730e8",
+        "0x4736f8",
         "0x24020014",
         "the countdown's prompt (type 7) at y 40, 20 tall"
       ],
       [
-        "0x473198",
+        "0x4737a8",
         "0x2406004b",
-        "0x47318c",
+        "0x47379c",
         "0x24020012",
         "its countdown line at y 75, 18 tall"
       ]
     ]
   },
   "playlist": {
-    "rebuild": "0x53e74c",
+    "rebuild": "0x54034c",
     "calls": [
       [
-        "0x53ebbc",
+        "0x5407bc",
         "0x0411fee3",
-        "playlist_page_init rebuilds its rows (bal 0x53e74c) with its window"
+        "playlist_page_init rebuilds its rows (bal 0x54034c) with its window"
       ],
       [
-        "0x53eae8",
+        "0x5406e8",
         "0x0411ff18",
-        "its to-foreground handler (0x53ea2c) rebuilds them with its window"
+        "its to-foreground handler (0x54062c) rebuilds them with its window"
       ],
       [
-        "0x53ea1c",
+        "0x54061c",
         "0x0411ff4b",
-        "New Playlist's click (0x53e8e4) rebuilds them with its row: the rebuild takes widget_get_window"
+        "New Playlist's click (0x5404e4) rebuilds them with its row: the rebuild takes widget_get_window"
       ]
     ],
     "events": [
       [
-        "0x53eb58",
+        "0x540758",
         "0x2405012d",
-        "playlist_page_init binds only its to-foreground (0x53ea2c): no key-up of its own (PLAYLIST_KEYUP)"
+        "playlist_page_init binds only its to-foreground (0x54062c): no key-up of its own (PLAYLIST_KEYUP)"
       ]
     ],
     "add_mode": [
-      "0x53eb9c",
-      "0xac506f50",
-      "playlist_page_init keeps its context >> 16 at PLAYLIST_ADD_MODE (0xa06f50)"
+      "0x54079c",
+      "0xac50b6c0",
+      "playlist_page_init keeps its context >> 16 at PLAYLIST_ADD_MODE (0xa0b6c0)"
     ],
     "add_rows": [
       [
-        "0x53eb90",
-        "0xac436f54",
-        "playlist_page_init keeps its context & 0xffff at 0xa06f54: the class its add mode adds as (qm_run's cls)"
+        "0x540790",
+        "0xac43b6c4",
+        "playlist_page_init keeps its context & 0xffff at 0xa0b6c4: the class its add mode adds as (qm_run's cls)"
       ],
       [
-        "0x53d470",
-        "0x8e226f50",
-        "a playlist row's click (0x53d300) reads the add mode: 0 opens the playlist, else it adds to it"
+        "0x53f070",
+        "0x8e22b6c0",
+        "a playlist row's click (0x53ef00) reads the add mode: 0 opens the playlist, else it adds to it"
       ],
       [
-        "0x53d484",
-        "0x8c726f54",
+        "0x53f084",
+        "0x8c72b6c4",
         "and the class, batch_add_file's first argument"
       ],
       [
-        "0x53d488",
-        "0x8f83ac50",
+        "0x53f088",
+        "0x8f83ac54",
         "the selection: pvec_selectrecord (GOT gp-0x53b0), which qm_select's batch_init_selectrecord and batch_set_selectitem set"
       ],
       [
-        "0x53d574",
-        "0x8f82ac08",
+        "0x53f174",
+        "0x8f82ac0c",
         "mode 1's rows: pdeq_showlist (GOT gp-0x53f8), the hold menu's list (qm_list); mode 2's are mcl_pdeqplaylist"
       ],
       [
-        "0x53d4b8",
+        "0x53f0b8",
         "0x3405f00b",
         "batch_add_file's second argument: the playlist class 0xf00b"
       ]

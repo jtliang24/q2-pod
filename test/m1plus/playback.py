@@ -9,11 +9,11 @@ source = pathlib.Path(__file__).with_name('patch.py').read_text()
 exec(compile(source[:source.index('checks=0')], 'test/m1plus/patch.py', 'exec'))
 exec(compile(source[source.index('class QueueMachine'):source.index('sel=lambda m:')], 'test/m1plus/patch.py', 'exec'))
 ps = payload_syms
-# mclGetPlayStatus's word: V2.1 reads it at 0xa0abe4 (its GOT page 0xa10000 - 0x541c), V1.32 at 0xa3beac
-PLAY_STATUS = 0xa0abe4 if is_m1plus else 0xa55cc4
+# mclGetPlayStatus's word: V2.1 reads it at 0xa0f354 (its GOT page 0xa10000 - 0x541c), V1.32 at 0xa3beac
+PLAY_STATUS = 0xa0f354 if is_m1plus else 0xa55cc4
 FOLDER_CALLBACK = O['MCL_POOL'] - 8
-# db_song_row_callback, songs_by_path's select * rows: V2.1's 0x4e9058 (tools/m1plus.py), V1.39's 0x509ed8
-SONG_ROWS = 0x4e9058 if is_m1plus else 0x509ed8
+# db_song_row_callback, songs_by_path's select * rows: V2.1's 0x4e9698 (tools/m1plus.py), V1.39's 0x509ed8
+SONG_ROWS = 0x4e9698 if is_m1plus else 0x509ed8
 
 class PlaybackMachine(QueueMachine):
     def __init__(self, files=None, **kw):
@@ -334,7 +334,7 @@ if 'ringnav_start_queue' in ps:
     m.fn('ringnav_start_queue',old+1); assert m.sequence(limit=2)[1:]==[old+2,old+3]
     m=PlaybackMachine(); m.options(0,2,0); m.fn('ringnav_start_queue',4)  # ordered: the tracks after it follow
     assert m.sequence(limit=3)==[4,5]  # the play order is 2,6,0,1,3,4,5
-    # Now Playing redraws its title and position, as after stock's own row click (V2.1 0x47a0c4).
+    # Now Playing redraws its title and position, as after stock's own row click (V2.1 0x47a6d4).
     if O['FORCE_REFRESH']: assert m.u.mem_read(O['FORCE_REFRESH'],1)==b'\1'
     checks+=1
 else:  # M1 Plus: player_start_queue (V2.1's start_playqueue) isn't hooked: roadmap U3's batch
@@ -743,7 +743,7 @@ if is_m1plus:
             r.fn('ringnav_load',out,at,0xf001)
             r.word(O['MCL_FD'],9); r.sent=[]
             if mode==3: r.config['MQA']='1'
-            r.call(address=0x4d869c,args=(0,0,0,0),gap=0) # config_mplayer
+            r.call(address=0x4d8f08,args=(0,0,0,0),gap=0) # config_mplayer
             assert '/mnt/data/ringnav-queue' in r.files and r.sequence()==want and r.eq_boots==1
             # MQA is already sent at accept (MQA_ACCEPT, 1.6.3); config_mplayer does not send it again.
             mqa=lambda: [x[1] for x in r.sent if x[1].startswith(b'{mcl-mqa')]
@@ -1290,8 +1290,8 @@ m=single(k=3); m.options(0,2,0); assert change(m,0)[2]==0  # advanced play with 
 m=single(); m.fn('ringnav_change',0); assert m.get(ps['restart_ask'])==1; m.fn('playback_poll'); assert m.get(ps['restart_ask'])==0  # toasted once
 checks+=6
 # It asks exactly when stock, run bare, would start the file again: not when it leaves for a sibling folder or stops.
-# mclGetPlayM3uFlag's byte: V2.1 reads it at 0xa0ab86 (its GOT page 0xa10000 - 0x547a), V1.32 at 0xa3be51
-M3U_FLAG = 0xa0ab86 if is_m1plus else 0xa55c69
+# mclGetPlayM3uFlag's byte: V2.1 reads it at 0xa0f2f9 (its GOT page 0xa10000 - 0x547a), V1.32 at 0xa3be51
+M3U_FLAG = 0xa0f2f9 if is_m1plus else 0xa55c69
 for nxt in (0,1):
     for mode in (0,1,2,3):
         for cls in (1,0xff10,0xf001):
@@ -1338,9 +1338,9 @@ checks+=1
 # with one key at a time.
 PREV_KEY,NEXT_KEY=syms['prev_quick_click'],syms['next_quick_click']
 # V2.1's quick clicks take the key event and filter on its time (+8), 1000 ms from the last change key's, where V1.32's
-# read toolsmtimer and keep 500; V2.1's toast stops Play, Previous and Next in a leaf (0x4783b0, its key-up's). The
+# read toolsmtimer and keep 500; V2.1's toast stops Play, Previous and Next in a leaf (0x4789c0, its key-up's). The
 # rest of the V1.32 code entered below has its V2.1 twin beside it (work/unported/r2/2.2/firstcheck.md).
-DEMO_GP=0xa03ed0 if is_m1plus else 0xa40120
+DEMO_GP=0xa08550 if is_m1plus else 0xa40120
 KEY_GAP=1100 if is_m1plus else 600  # above prev_quick_click's own filter
 class KeyMixin:
     def keys(self,status=2,sec=100):
@@ -1425,11 +1425,11 @@ m=book(3580); m.seeks=[]; stopped(m); m.word(PLAY_STATUS,2); m.poll(1); assert n
 # A remote's Previous on a DLNA or online queue stays stock's: its seek at once.
 for cls in (2,3,0xf1,0xf2):
     m=keyed(cls=cls); m.call(address=syms['player_prev_music'],args=(0,0,0,0),gap=0); assert m.set_seeks==[0] and not m.get(ps['restart_ask']),cls
-# The toast's msginfo_dialog stops Previous, Next and Play itself, in stock's own words (V1.32 0x49a478, V2.1 0x4783b0),
+# The toast's msginfo_dialog stops Previous, Next and Play itself, in stock's own words (V1.32 0x49a478, V2.1 0x4789c0),
 # so a second press under it would never reach on_wm_keyup_fun.
 m=keyed(); m.u.reg_write(UC_MIPS_REG_GP,DEMO_GP)
 for key,stop in ((O['KEY_BACK_BTN'],1),(O['KEY_FWD_BTN'],1),(O['KEY_PLAY'] if is_m1plus else 0xab,1),(0x40,0)):
-    assert m.call(key,address=0x4783b0 if is_m1plus else 0x49b948,args=(0,m.event,0,0),gap=0)==(11 if stop else 0),key
+    assert m.call(key,address=0x4789c0 if is_m1plus else 0x49b948,args=(0,m.event,0,0),gap=0)==(11 if stop else 0),key
 # On the Q2 the before-hook sends the same key on. Another key stays stopped, and armed.
 if not is_m1plus:
     def under_toast(m,key,gap=600):
@@ -1460,8 +1460,8 @@ checks+=2
 # row of the same list starts nothing, what the page does after depends on who called. A short song keeps stock's restart.
 class PickMachine(ChangeMachine):
     if is_m1plus:  # V2.1 has no albuminfo page, and its View Queue row keeps the row in $s2
-        PAGE=(0x53d27c,0x53d2a0); ALBUM=(0x525e44,0x525e5c); INFO=None; SYNC=(0x510628,0x510640); SYNC2=(0x5107f8,0x510810); ROW=(0x47a0c4,0x47a0d0)
-        PAGE_SKIP=0x53d2a4
+        PAGE=(0x53ee7c,0x53eea0); ALBUM=(0x5279f4,0x527a0c); INFO=None; SYNC=(0x510cf8,0x510d10); SYNC2=(0x510ec8,0x510ee0); ROW=(0x47a6d4,0x47a6e0)
+        PAGE_SKIP=0x53eea4
     else:
         PAGE=(0x542014,0x542034); ALBUM=(0x4a9918,0x4a9930); INFO=(0x4ac160,0x4ac178); SYNC=(0x529f6c,0x529f84); SYNC2=(0x52a15c,0x52a174); ROW=(0x53e80c,0x53e818)
         PAGE_SKIP=0x53e51c
@@ -1550,7 +1550,7 @@ class BodyMachine(PickMachine):
         super().__init__(); self.handlers.pop(ps['stock_player_start_trampoline'])
         # V2.1's: airplay_stop, set_outputchannel, mclSetPlayM3uFlag, mclSetPause, get_id3info, notifyPlayStatus,
         # dmrNotifyPlayStatus, notifyPlayInfo, notifyRefreshLyric, notifyRefleshList, dlnaRenderSaveUrlMetadata, reset_repeatinfo
-        for a in (0x507908,0x4d6f68,0x5d4308,0x5d2604,0x4dfd58,0x50e4e4,0x4f11c0,0x50e8dc,0x5116b4,0x50ff6c,0x5081c8,0x4e3ccc) if is_m1plus else (0x51d904,0x504d4c,0x522e64,0x527db8,0x5133fc,0x5281b0,0x52b074,0x529880,0x514948,0x520e70,0x5126d4,0x77bee0): self.handlers[a]='x:body'
+        for a in (0x507fd8,0x4d7860,0x5d60dc,0x5d4fc8,0x4e05c4,0x50ebb4,0x4f1890,0x50efac,0x511d84,0x51063c,0x508898,0x4e40fc) if is_m1plus else (0x51d904,0x504d4c,0x522e64,0x527db8,0x5133fc,0x5281b0,0x52b074,0x529880,0x514948,0x520e70,0x5126d4,0x77bee0): self.handlers[a]='x:body'
         for name in ('mclSetPlayMode','sendBtHeadsetPlayStatus','sendBtHeadsetPlayInfo','dmrRenderQplayQueueSize'):
             if name in syms: self.handlers[syms[name]]='x:body'
         self.handlers[ps['stock_load_trampoline']]='x:loaded'; self.handlers[syms['mclStartPlayer']]='x:started'
@@ -1891,12 +1891,12 @@ assert fades=={0,7000},fades  # both cases met along the way
 print('Crossfade: the next change\'s fade, album and Gapless gates, the shared file, the filter and Shuffle Songs passed')
 
 # V2.1's twins (work/unported/r2/2.2/firstcheck.md): on_wm_timer_dialogresponse's skip past a file it can't play enters at
-# 0x4cfd3c and comes back at UNPLAYABLE_NEXT_RET; the start routine's idle branch runs from its jack test to its send, with
+# 0x4d0044 and comes back at UNPLAYABLE_NEXT_RET; the start routine's idle branch runs from its jack test to its send, with
 # $fp on V2.1's page of the running byte.
 CHANGE_MUSIC='change_music' if is_m1plus else 'player_change_music'
-UNPLAYABLE_ENTRY,UNPLAYABLE_RET=(0x4cfd3c,0x4cf8bc) if is_m1plus else (0x4f5860,0x4f5564)
+UNPLAYABLE_ENTRY,UNPLAYABLE_RET=(0x4d0044,0x4cfbc4) if is_m1plus else (0x4f5860,0x4f5564)
 # The running byte's page is in $fp on V2.1, as on V1.32; V1.36's routine keeps it in $s7.
-if is_m1plus: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5d50e8,0x5d5124),UC_MIPS_REG_FP,0xa10000,0xa0abe8,0x5d50fc,0x5d5114
+if is_m1plus: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5d706c,0x5d5124),UC_MIPS_REG_FP,0xa10000,0xa0f358,0x5d70c8,0x5d70e0
 else: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5c33e4,0x5c3420),UC_MIPS_REG_S7,0xa50000,0xa55cc8,0x5c33f8,0x5c3410
 # What waits for the DAC (crossfade.c press_stamp, docs/internals.md#wired-start): demo's stamp in PRESS_FILE.
 class PressMachine(XfadeMachine):
@@ -2003,7 +2003,7 @@ class StartMachine(PressMachine):
         super().__init__(); self.quiet=[]
         if is_m1plus:  # V2.1's twins, in CALL_SITES['m1plus'] since DAC_RELEASE (round 2 step 6): the build's own words
             from m1plus import CALL_SITES
-            assert [w[:2] for k in ('START_MUTE_CALL','START_SLEEP_CALL') for w in CALL_SITES['m1plus'][k]]==[(MUTE_AT,0x0411ff2b),(SLEEP_AT,0x0320f809)]
+            assert [w[:2] for k in ('START_MUTE_CALL','START_SLEEP_CALL') for w in CALL_SITES['m1plus'][k]]==[(MUTE_AT,0x0411fefa),(SLEEP_AT,0x0320f809)]
         self.handlers[syms['mclSetMute']]='xf:mute'; self.handlers[syms['usleep@GLIBC_2.0']]='xf:usleep'
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')

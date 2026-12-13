@@ -65,8 +65,8 @@ static void audioset_rows(void *win, int sub) {
 }
 /* V2.1 rebuilds the list whole, stock's rows only, each time the page comes back to the front (from
  * EQ, Default Vol or Crossfade's page): its init binds EVT_WINDOW_FOREGROUND to the list's builder
- * (0x4a0c50), which destroys every row first. This adds ours again after it. AWTK runs a widget's
- * handlers newest first (emitter_on_with_tag puts each at the head, 0x6f4668), so it is bound
+ * (0x4a16b0), which destroys every row first. This adds ours again after it. AWTK runs a widget's
+ * handlers newest first (emitter_on_with_tag puts each at the head, 0x6f8868), so it is bound
  * before stock's init binds its own. Its ctx is the window, its low bit set on Library & Folders:
  * playset_sub holds only while library_open opens the page. */
 static int audioset_again(void *ctx, event_t *event) {

@@ -2,7 +2,7 @@
 #if M1PLUS
     /* V2.1 has no key-up filter: this hooks on_wm_keyup_fun itself, which plays, skips and wakes
      * as it runs and returns 0. So the keys taken below are taken before it, and its key lock
-     * (screen off, locked, mode other than 1: 0x4cda44) is kept. */
+     * (screen off, locked, mode other than 1: 0x4cdce4) is kept. */
     int locked = !g_backlight_status && g_keylock_flag && g_keylock_mode != 1;
     if (key == KEY_PLAY && hold_released()) return STOP;
     if (!locked && (media_focused() || media_owner() != 1) &&

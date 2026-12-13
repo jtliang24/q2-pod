@@ -24,7 +24,7 @@ assert n.nodes[rows2['AAA']]['visible'] and n.nodes[rows2['Configuration']]['vis
 m.row(5); assert m.nodes[rows['Spotify']]['visible'] and 'SPOTIFY' not in m.config['STREAMHIDE'].split(','); passed()
 # Memory housekeeping has no job beyond dropping caches: the patched native entry returns
 # before opening any file or scheduling a periodic wake.
-m=Machine(); assert m.call(address=0x50b810,args=(0,0,0,0),gap=0)==0 and not m.calls; passed()
+m=Machine(); assert m.call(address=0x50bee0,args=(0,0,0,0),gap=0)==0 and not m.calls; passed()
 # The status poll stretches only while dark and quiet. Cover workers stretch whenever dark;
 # waking restores their original pace, and already-long waits stay long.
 for quiet,lit in ((0,1),(0,0),(1,0),(1,1)):
@@ -49,7 +49,7 @@ class NativeTidal(QueueMachine):
         if name=='networkGetConnectStatus': ret=self.online
         elif name=='mclGetPlayPos': ret=0
         elif name.startswith('pthread_create'):
-            assert c==0x51c288 and d==self.items(self.get(syms['mcl_pdeqplaylist']))[0]
+            assert c==0x51dd38 and d==self.items(self.get(syms['mcl_pdeqplaylist']))[0]
             self.word(a,77); self.lifecycle.append('create')
         elif name.startswith('pthread_detach'): assert a==77; self.lifecycle.append('detach')
         elif name.startswith('pthread_cancel'): self.lifecycle.append('cancel')
@@ -151,8 +151,8 @@ class CueNative(TagTextMachine):
 def native_cue(title,artist,album,encoding,old_indirect=False):
     data=(f'PERFORMER "{artist}"\nTITLE "{album}"\nFILE "04 Cue.flac" WAVE\n  TRACK 01 AUDIO\n    TITLE "{title}"\n    INDEX 01 00:00:00\n').encode(encoding)
     m=CueNative(data)
-    if old_indirect: m.word(0x5e7de4,0x0320f809)
-    assert m.call(address=0x5e6f00,args=(m.string('/mnt/mmc/test'),m.string('/mnt/mmc/test/04 Cue.cue'),m.string('04 Cue.flac'),0),gap=0,count=5000000)==1
+    if old_indirect: m.word(0x5ebac0,0x0320f809)
+    assert m.call(address=0x5eabdc,args=(m.string('/mnt/mmc/test'),m.string('/mnt/mmc/test/04 Cue.cue'),m.string('04 Cue.flac'),0),gap=0,count=5000000)==1
     assert len(m.records)==1
     return m
 for title,artist,album,encoding in [('Canção','Beyoncé’s','Café “Hi” €','cp1252'),('Ñandú','Artist','Álbum','utf-8'),('晴天','周杰伦','叶惠美','gbk')]:

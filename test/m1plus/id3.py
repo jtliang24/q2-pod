@@ -22,7 +22,7 @@ id3_calls = profile['id3_calls'] if profile else ID3_CALLS
 stock_id3 = profile['stock_id3'] if profile else STOCK_ID3
 id3_gain = symbols(out/'peq.elf')['id3_gain']
 IMPORTS = 0x2800000  # each .got.plt slot gets IMPORTS + 4i, the way the loader binds it to libc
-PENDING, UNKNOWN = 0xafc790 if is_m1plus else 0xafdbd0, -0x80000000  # M1 Plus: its player keeps V1.32's
+PENDING, UNKNOWN = 0xafd990 if is_m1plus else 0xafdbd0, -0x80000000  # M1 Plus: its player keeps V1.32's
 for site in id3_calls:
     assert struct.unpack_from('<I', raw, site-0x400000)[0] == jal(id3_gain), hex(site)
 
@@ -105,8 +105,8 @@ def run(data, entry):
             return v & 0xffffffff
         raise AssertionError('unmodelled import ' + name)
     def hook(u, addr, size, _):
-        if addr in (0x4cda04, 0x4cc134): r = fill()        # stream_fill_buffer (Q2: 0x4cda04, M1 Plus: 0x4cc134)
-        elif addr in (0x4465ec, 0x4460fc): r = 0  # mp_msg (Q2: 0x4465ec, M1 Plus: V1.32's 0x4460fc)
+        if addr in (0x4cda04, 0x4cd7e4): r = fill()        # stream_fill_buffer (Q2: 0x4cda04, M1 Plus: 0x4cd7e4)
+        elif addr in (0x4465ec, 0x446a2c): r = 0  # mp_msg (Q2: 0x4465ec, M1 Plus: V1.32's 0x4460fc)
         elif addr in plt: r = libc(plt[addr])
         else: return
         u.reg_write(UC_MIPS_REG_V0, r & 0xffffffff)

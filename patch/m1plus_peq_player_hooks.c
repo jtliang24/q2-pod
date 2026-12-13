@@ -38,7 +38,7 @@ __asm__(
     "jr $ra\naddiu $sp, $sp, 88\n.set pop\n");
 
 /* From 0x4226fc by jal, in the main loop's exit send: stock's lui is $a1's here
- * ({player-status\exit}, 0x88836c), and $a0 is kept. Every register as it was, $a1 stock's lui. */
+ * ({player-status\exit}, 0x889b54), and $a0 is kept. Every register as it was, $a1 stock's lui. */
 __asm__(".set push\n.set noreorder\n.set noat\n.globl exit_hold\nexit_hold:\naddiu $sp, $sp, -80\n"
         "sw $ra, 76($sp)\nsw $v0, 16($sp)\nsw $v1, 20($sp)\nsw $a0, 24($sp)\nsw $a2, 28($sp)\nsw "
         "$a3, 32($sp)\n"

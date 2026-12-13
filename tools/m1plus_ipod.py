@@ -45,7 +45,7 @@ UI_ASSETS = AUDIT['assets'] | AUDIT['navbar_only'] | AUDIT['slide_only'] | {p: r
 
 # 4.2: V2.1's system_bar.bin is a system_bar of view_bar_left (img_playstate, img_volume, label_volume, img_digital), a
 # digit_clock (bar_dclock), view_bar_right (img_btclass, img_synclink, img_wifi), and the battery as a progress bar
-# (pgbar_battery) over its icon (img_battery). show_sysbar_face (0x544b48, each second) finds them by name and sets
+# (pgbar_battery) over its icon (img_battery). show_sysbar_face (0x546748, each second) finds them by name and sets
 # their images and text, never their geometry.
 STATUS_BAR = 'system_bar.bin'
 STATUS_NAMES = ['view_bar_left', 'bar_dclock', 'view_bar_right', 'pgbar_battery', 'img_battery']
@@ -210,7 +210,7 @@ def library_page(path):
 
 
 # 4.5: V2.1's Home (home_page.bin) is a gesture view (app_gesture) holding the card grid (home_svview: home_sview, a
-# slide_view home_page_init's builder 0x534064 fills, and its dots home_sindicator) and the playing strip
+# slide_view home_page_init's builder 0x535c64 fills, and its dots home_sindicator) and the playing strip
 # (home_bottomview), then the serial-error label (label_snerr) its init shows on a bad serial. The iPod Home replaces
 # the gesture view with the Q2's Home (ipod.ipod_home) in portrait: the art (img_homeart) across the top, HOME_ART_H
 # high; the main list (list_view_home) and the Settings list (list_view_homeset, hidden) of HOME_ROW rows; and the
@@ -479,7 +479,7 @@ def playing_stock(data):
 
 # The volume dialog: V2.1's 320x42 strip over the status bar becomes the payload's drawing (navigation.c vol_paint), as the
 # Q2's does: the dialog full screen and clear, the strip's children hidden, the band over Now Playing's bar and times, the
-# panel elsewhere. V2.1 shows the strip's img_vol each time (0x47d78c), so it stays, transparent. The knob's and keys'
+# panel elsewhere. V2.1 shows the strip's img_vol each time (0x47e1ec), so it stays, transparent. The knob's and keys'
 # opener passes context 1, the strip (on_wm_keyup_fun); a tap on the status bar passes 2 (on_wm_tsup_fun), and a tap on the
 # strip's top 30 px switches to 2 (on_volume_tsup_fun): view_page2, V2.1's full VOLUME page, which stays as V2.1 has it, under
 # the status bar, and vol_paint leaves alone. Any other tap on the strip closes it, now anywhere on the screen. The init's
@@ -509,8 +509,8 @@ def volume_dialog(root):
 
 
 # The big cover (a tap on Now Playing's art or Enlarged Art's countdown opens it, any tap closes it): V2.1's page, as the
-# Q2's: full screen, its art a centred square, a shade with the title on its foot. bigcover_page_init (0x529a24) binds the
-# window's tap and fills the labels by name; each time, its refresh (0x52952c) sets the artist visible, so the artist stays,
+# Q2's: full screen, its art a centred square, a shade with the title on its foot. bigcover_page_init (0x52b624) binds the
+# window's tap and fills the labels by name; each time, its refresh (0x52b12c) sets the artist visible, so the artist stays,
 # transparent. The square glass gives the screen's width: bc_fit sizes the box to the cover's shape on the first paint.
 BIGCOVER = 'bigcover_page.bin'
 BC_ART = ipod.UI_W
@@ -753,9 +753,9 @@ def patch_code(data, symbols):
         word(int(address, 16), int(instruction, 16), ipod.jal(symbols['compact_set_row_layout']), group['purpose'])
     # 4.4: Folders' and an album's tracks' rebinds resize the row's label (by multi-select), as the Q2's folder rebind
     # does (0x522410): the width is the row layouter's (compact_row_layout).
-    for address in (0x532f6c, 0x527918):
+    for address in (0x534b6c, 0x529520):
         word(address, 0x0320f809, 0, 'library rebind retains the width owned by its row layouter')
-    # 4.3: the settings rows, through V2.1's list_view layouter's layout slot (data, vtable 0x9047a0 + 8).
+    # 4.3: the settings rows, through V2.1's list_view layouter's layout slot (data, vtable 0x908e30 + 8).
     word(M1['LIST_VIEW_LAYOUT_SLOT'], M1['LIST_VIEW_LAYOUT'], symbols['ipod_list_layout'],
          'settings lists stack SET_ROW rows and map their children')
     # 4.6: V2.1's status bar tap opens the VOLUME page (on_wm_tsup_fun, a window manager handler: any window's pointer-up)

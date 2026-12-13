@@ -21,17 +21,17 @@ import hci_emu  # 1.9.1: Emu(auth_off=True) hooks hci_emu.AUTH, not the runner's
 
 # V2.1's twins of hci_natural.py's V1.32 addresses: the profile's where it has them; the rest found as the first checks
 # found the sites (work/unported/r2/2.1a), a 49-word window matched at the same delta as the code around them
-hci_emu.AUTH = 0x43050c                   # the licence check, as player_faults.py's
+hci_emu.AUTH = 0x4308ac                   # the licence check, as player_faults.py's
 n.STOP, n.NEXT, n.LENGTH = P['stop_flag'], P['preload_state'], P['length_addr']
 n.COLD_PATH, n.FREE_PRELOAD = P['cold_clear'][0], P['preload_free']
-n.LAVF_CHECK, n.LAVF_PREFERRED = 0x4ae124, 0x4aeafc  # V1.32's less 0x540
+n.LAVF_CHECK, n.LAVF_PREFERRED = 0x4af794, 0x4b016c  # V1.32's less 0x540
 n.STOP_READ = 0x4223dc                    # lw $a1, 0xe54($s1), V1.32's 0x4223c8
-n.FORCED = (0x4855ac, 0x4855b4)           # the probe loop's, V1.32's less 0x540
+n.FORCED = (0x48647c, 0x486484)           # the probe loop's, V1.32's less 0x540
 n.ISO_STOP, n.AAC_STOP, n.ASF_STOP = (a for a, _, _ in P['stop_sites'])
-n.ISO_TOC, n.ISO_ZEROS = 0x469c00, (0x46b908, 0x469a80)  # V1.32's 0x46a010 (less 0x410); its two jal targets
-n.DAC_HELPER = 0x43ae74                   # V1.32's 0x43b280
+n.ISO_TOC, n.ISO_ZEROS = 0x46a530, (0x46c238, 0x46a3b0)  # V1.32's 0x46a010 (less 0x410); its two jal targets
+n.DAC_HELPER = 0x43b7a4                   # V1.32's 0x43b280
 # V2.1's list tries lavf ahead of the DSD checks (stock's order): a thread that gives up at one has met lavf first.
-# A junk .iso or .dff its forced check (0x4855ac) let by meets lavf, too, and the thread gives up there
+# A junk .iso or .dff its forced check (0x48647c) let by meets lavf, too, and the thread gives up there
 n.LAVF_LAST = False
 
 

@@ -56,7 +56,7 @@ GLOBALS = {"backlight": ("g_backlight_status", 0x9b8854), "usb": ("g_usblink_sta
            "volume": ("g_volume", 0xa527f5)}
 # The same bytes in V2.1's demo (an M1 Plus build's peq_platform.h: backlight_status, usblink_status, keylock_flag,
 # lockscreen_pageflag, volume), read on a Q2 with an md-rotary-knob.
-M1_GLOBALS = {"backlight": 0x97cae4, "usb": 0xa059f4, "keylock": 0xa05aa0, "lockscreen": 0xa059fc, "volume": 0x97cb10}
+M1_GLOBALS = {"backlight": 0x981170, "usb": 0xa0a114, "keylock": 0xa0a1c0, "lockscreen": 0xa0a11c, "volume": 0x98119c}
 
 
 def event(kind, code, value):

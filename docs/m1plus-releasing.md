@@ -25,7 +25,7 @@ About's **CFW. Version** row shows the name, and **FW. Version** the tag.
 2. Commit, then package in `nix develop`, from stock V2.1's `update.bin` (or the vendor ZIP):
 
    ```sh
-   python3 tools/release_m1.py package 'stock/M1 Plus Firmware V2.1/update.bin' --out <fresh dir>
+   python3 tools/release_m1.py package 'stock/M1 Plus Firmware V2.3/update.bin' --out <fresh dir>
    python3 test/release_m1.py
    ```
 

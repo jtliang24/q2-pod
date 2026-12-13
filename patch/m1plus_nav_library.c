@@ -17,8 +17,8 @@ static void m1_svc_row(void *row, int i, char *hide) {
     if (svc_find(hide, i)) widget_set_visible(row, 0, 0);
 }
 /* Bind the native dispatcher with the row as its context: its only widget read is the name
- * (0x533ba4), parsed as a native Home id. Albums builds its own {class, record} context. The ids
- * index V2.1's Home table (get_homemenu_showinfo, 0x97c940): 0 hifimusic, 1 tidal,
+ * (0x5357a4), parsed as a native Home id. Albums builds its own {class, record} context. The ids
+ * index V2.1's Home table (get_homemenu_showinfo, 0x980fd0): 0 hifimusic, 1 tidal,
  * 2 sset_updatemusic, 3 mymusic, 5 album, 6 songer, 7 genre, 8 composer, 9 hr, 11 many, 12 recent,
  * 13 recentadd, 14 playlist, 15 cdripper. The dispatcher checks the network for 0 and 1. */
 static void m1_native_row(void *view, const char *icon, const char *name, const char *title) {
@@ -29,9 +29,9 @@ static void m1_native_row(void *view, const char *icon, const char *name, const 
 }
 
 /* Tidal's main page with no session opens its login page from its init (tidal_tidal_main_init's
- * navigator_to, 0x4b9e98, CALL_SITES TIDAL_LOGIN). With a saved login it builds itself under the
+ * navigator_to, 0x4bb548, CALL_SITES TIDAL_LOGIN). With a saved login it builds itself under the
  * login and stays; without one it returns unbuilt, so the login takes its place, as HiFi Music's
- * page replaces itself with its login (0x487eec): the login's Back (navigator_back, LOGIN_BACK)
+ * page replaces itself with its login (0x48894c): the login's Back (navigator_back, LOGIN_BACK)
  * then returns to Streaming, not to an empty page. */
 int m1_tidal_login(const char *name) {
     return theTidal[TIDAL_SAVED_LOGIN] ? navigator_to(name) : navigator_replace(name);

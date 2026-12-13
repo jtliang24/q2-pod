@@ -30,7 +30,7 @@ void settings_row_border(void *row) {
         widget_set_prop_int(row, widths[i], 0);
 }
 
-/* A stock settings row as V2.1 builds them (playset's, 0x4a0578): a list_item_style list_item (64
+/* A stock settings row as V2.1 builds them (playset's, 0x4a0fd8): a list_item_style list_item (64
  * high, the list's item height), a 40 px icon at 12,10, a 21 px srlabel_leftwhite21_style label at
  * 60,20 (no icon: at 12), and, opening a page, right_arrow at 295. The click is the row's. Returns
  * the label. */
@@ -71,7 +71,7 @@ void list_toggle(widget_t *label, const char *title, int on) {
     image_base_set_image(image, on ? ICON_SWITCH_ON : ICON_SWITCH_OFF);
 }
 
-/* A V2.1 switch row (playset's builder, 0x4a0578: a 57 px switch at x 251, its label at x 60 190
+/* A V2.1 switch row (playset's builder, 0x4a0fd8: a 57 px switch at x 251, its label at x 60 190
  * wide, Folder Album Cover's 220, under the switch) with its label narrowed clear of the switch as
  * list_toggle's, resting on its start (only_focus, at offset 0) until its row is selected and the
  * marquee scrolls it. Other rows are left as they are. */

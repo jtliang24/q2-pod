@@ -3,7 +3,7 @@
 #if M1PLUS
 /* Double Tap to Turn On, the Controls row in the Wake row's place: V2.1's System row for it
  * (syssetMenu 7) flips doublewake_flag and saves it as SYSSET DOUBLEWAKE (on_syssetback_onclick,
- * 0x4ad930), as this does, and into_standby hands it to the panel (config_doublewake_switch). Its
+ * 0x4ae390), as this does, and into_standby hands it to the panel (config_doublewake_switch). Its
  * label is that row's, the name get_systemset_showinfo gives by a GPIO: Double Tap Wake, or Tap to
  * Wake (tools/m1plus.py M1_LABELS). */
 #define SYSSET_DOUBLE_TAP 7
