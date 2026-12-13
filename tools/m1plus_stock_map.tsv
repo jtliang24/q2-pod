@@ -1,11 +1,17 @@
 # Our names for the stock functions and data the M1 Plus port touches that V2.1 leaves unnamed or names otherwise, at stock V2.1's addresses: tools/m1plus.py's (docs/rebasing.md)
 binary	address	size	name	what
+demo	0x471070	0x4c	fwupdate_thread	The System Update dialog's update_firmware thread: hands update_firmware the card's folder ("mnt/mmc"); its timer reboots. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x479f60	0x198	queue_dialog_row_click	The queue dialog's row click (View Queue): both its paths reach its one jalr start_playqueue. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x47d664	0x264	volume_refresh	the volume dialog's label, bar and slider from the output's level (on_volume_tsup_fun)
+demo	0x49aa54	0x44	hifi_login_back	The HiFi Music login page's back button: dialog_quit, then navigator_back_to_home. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x4a2424	0x194	timezone_page_build	Time zone's page builder: Automatic, the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x4a25b8	0x200	timezone_row_click	Time zone's row click: a row name below 30 is zone name - 2. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x4a3734	0x2f4	btmenu_rows	the Bluetooth page's list: switch, name, quality, volume, search, devices
 demo	0x4a966c	0x158	shutdown_row	Power's standby_listitem1, Auto-shutdown
 demo	0x4a97c4	0x160	standby_row	Power's standby_listitem0 with the window as ctx
 demo	0x4ab52c	0x2d0	saver_pick	The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six pictures' clicks to it): the picture's index into pdeq_screensaverlist, saved and checked
 demo	0x4ac3c8	0x238	specfolder_click	Scan Folders' row click: the table's on_create_row (0x4ac378) binds it to a row's click (widget_child_on, 0x10c), the window its ctx. Left of TICK_COLUMN it ticks the row (set_selectindex), past it opens it (specfolder_enter)
+demo	0x4c703c	0x34	tidal_login_back	The Tidal login page's back button: bal navigator_back_to_home with its $t9. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x4d6cf8	0x238	device_set_volume	V2.1's set_devicevolume (M1PLUS_FUNCTION_ALIASES)
 demo	0x4d6f68	0x144	config_outputchannel	V2.1's set_outputchannel (M1PLUS_FUNCTION_ALIASES)
 demo	0x4da3b0	0x84	batch_init_selectrecord	V2.1's select_recordinit (M1PLUS_FUNCTION_ALIASES): The batch record (pvec_selectrecord): n rows unselected, then one row's selection toggled
@@ -28,22 +34,44 @@ demo	0x4e47d0	0x108	player_start_queue	V2.1's start_playqueue (M1PLUS_FUNCTION_A
 demo	0x4e9058	0x370	db_song_row_callback	select * rows' sqlite3_exec callback, a song record from each songtable row (library_lists.c songs_by_path): what sort_filename (0x4ea138) hands toolsQueryDbTableAndSort, as V1.36's sort_filename hands it 0x506428
 demo	0x4e93c8	0x1f0	album_row	getAllAlbum's toolsQueryDbTable callback (0x4ea458): a record to tools_pdeq_directory
 demo	0x4ee278	0x28c	music_nagvation_title	V2.1's musicNagvationTitle (M1PLUS_FUNCTION_ALIASES): Library -> Songs' load (navigation.c songs_load, 1.6.3): loadLocalClassList's default calls it with 0xf001 after getAllMusic, where V1.32's load_localclass_list calls music_nagvation_title
+demo	0x51c288	0x7f4	tidal_trackurl_thread	The Tidal URL thread get_tidal_trackurl starts per request, handed the whole row. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x522870	0x2c	album_page_scroll_start	The Albums list's (album_page) scroll start. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x523304	0x38	stock_search	The library title bar's Search button (0x5230a8 binds it, in search_style): navigator_to("search_page"), V2.1's library search, which pull to search opens (ipod-ui 4.4; m1plus_ipod.json private_prologues).
 demo	0x5318ac	0x150	folder_refresh	folder_page_init's (0x53354c): navbar and table from pdeq_showlist
+demo	0x532e34	0x1bc	folder_row_set_name	The folder row's text: tk_snprintf(buf, 512, name) into its label. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x533b80	0x20c	m1_home_click	V2.1 Home destination dispatcher; widget name is the native menu id
 demo	0x539c40	0x600	np_info	Now Playing's info page: its labels from the playing track, "Label:value" (show_player_face's bal, NP_INFO_CALL)
+demo	0x53a240	0x398	lyric_row_build	show_player_face's lyric row builder, stock's one mclGetLyricTime reader. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x53b8f0	0x1c4	playing_page_update_ab_markers	Shows and positions Now Playing's A-B repeat markers. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x53c210	0xc8	playing_timer_start	V2.1's player_timer_start (M1PLUS_FUNCTION_ALIASES): Now Playing's position timer, which the scrub stops and restarts: V2.1's playing_page_init starts player_timer_start (0x53c210) and player_timer_clear (0x53c758) ends it. V1.32's shape; the interval is 500 ms where V1.32's is 250.
+demo	0x53c2d8	0x2f8	playing_page_commit_seek	Applies a seek or an A-B repeat point: seeks the player, sets the repeat point and shows a toast for the result. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x53c608	0x150	playing_page_on_keyup_seek	Now Playing's key-up handler: Return calls on_return_onclick, keys 222/223 end a seek via slider_play and restart the timer. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x53c758	0xdc	playing_timer_clear	V2.1's player_timer_clear (M1PLUS_FUNCTION_ALIASES)
+demo	0x53c834	0x200	playing_bar_value_changing	Now Playing's bar value-changing: resets BC_IDLE, stops the page's timer, sets the page's mode word to 2. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x53cf48	0x29c	player_timer_tick	Now Playing's 500 ms player timer (player_timer_start's): bal show_player_face with no force. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x53d300	0x128	playlist_row_click	The playlist page's row click; in add mode 2 (Now Playing's hold) it adds the queue's selected record. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x53dbcc	0x168	playlist_delete_click	playlist_page's Delete button click (widget_on at 0x53d78c), hooked
 demo	0x53e74c	0x198	playlist_rebuild	playlist_page's rows (playlist_page_init's, its to-foreground's and New Playlist's bal): V1.32's 0x4b2dac but for its argument, any of the page's widgets (New Playlist passes its row), whose window it takes (widget_get_window)
+demo	0x53f1bc	0x278	screensaver_page_bind_widget	screensaver_page_init's widget visitor: binds the lock window's slide (event 0x2004) with the window. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x53f434	0xec	saver_unlock	The lock window's slide (event 0x2004), as V1.36's saver_unlock (0x53ec68): screensaver_page_init's visit (0x53f1bc) binds it with the window (0x53f3a8); it ends the window's timer_id timer, then closes the window (0x53f4f8). lock_glance.c's unlock calls it (1.9.4).
 demo	0x544b48	0x81c	systembar_showface	The status bar's 1 s tick (docs/m1plus-ipod-ui.md 4.2): systembar_timer_start (0x5453c8) arms a 1000 ms timer on 0x545394, which calls this with 0. It finds the bar's widgets by name from the system_bar global, as the Q2's systembar_showface finds them from its argument, and sets their images and text but not their geometry.
 demo	0x5d03b0	0x378	mcl_shuffle_pick	mclNextSong's and mclPrevSong's shuffle pick (SHUFFLE_CALL)
 demo	0x5d0bd8	0x2cc	mcl_open_preload	M1PLUS_PRIVATE_FUNCTIONS
 demo	0x5d0ea4	0x138	mcl_preload	the gapless pick and its open, hooked (M1PLUS_HOOKS) as on the Q2
+demo	0x5d4e00	0x384	mcl_send_play_url	Shared player start: mutes and waits for wired DACs, sends set-songurl or set-nexturl to hciplayer. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x5ddd50	0x58	tools_db_open	Opens stock's shared database connection lazily: sqlite3_open of its caller's path into the handle, no auto_vacuum after it. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x5de1a8	0x3ac	png_load_file	Reads a PNG file with libpng into row pixels; rejects images over 1024 px and unsupported color types. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x5e0dac	0x918	library_name_cmp_pinyin	Name comparator for sorted library lists that converts names to pinyin. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x5e16c4	0x884	library_name_cmp	Name comparator for sorted library lists; trims both names before comparing. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x5e6f00	0x1264	tools_parse_cue_file	Parses a .cue sheet (FILE, TRACK, TITLE, PERFORMER, INDEX 01, REM) into song entries, converting encodings with iconv. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x5ea364	0xb7c	tools_scan_folder_list	Library scan folder walk: lists a folder, skips system dirs, handles .cue files, queues songs. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x5ec2c8	0x74	switch_charge_enable	V2.1's toolsSetChargeSwitch (M1PLUS_FUNCTION_ALIASES)
 demo	0x5fb69c	0xa4	gif_image_create	M1PLUS_PRIVATE_FUNCTIONS
+demo	0x6093cc	0x9c	hscroll_label_get_range	hscroll_label's get_range: reads the label's measured text width. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x609850	0x1dc	hscroll_label_on_timer_tick	Scroll timer tick: stops an unfocused only_focus label, steps the scroll, restarts after the lull. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x612278	0xe8	slide_menu_scroll_to	Starts a scroll animator moving a slide_menu to a new offset, finishing in slide_menu_on_scroll_done. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x6123f4	0xbc	slide_menu_on_scroll_done	what slide_menu's scroll_to binds to its animator's end (0x612320)
+demo	0x6a48a0	0x234	input_device_status_key_long_timer	input_device_status's one key-long timer for all held keys: every 50 ms, a press held 1000 ms fires its long press. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x97cad4	0x4	g_class_type	V2.1's cur_classtype (M1PLUS_CONTEXT_ALIASES)
 demo	0x97cad8	0x4	g_playcover_type	V2.1's playcover_type (M1PLUS_GLOBAL_ALIASES)
 demo	0x97cae0	0x4	g_dacoff_time	V2.1's dacoff_time (M1PLUS_CONTEXT_ALIASES)
@@ -100,3 +128,22 @@ demo	0xa06322	0x1	tidal_albuminfo_thread_run	V2.1's tidaldetail_thread_run (M1PL
 demo	0xa0c768	0x390	g_local_classinfo_save	V2.1's classinfo_save (M1PLUS_CONTEXT_ALIASES)
 demo	0xa0caf8	0xd94	g_memory_info	V2.1's meminfo_save (M1PLUS_CONTEXT_ALIASES)
 demo	0xa0d88c	0xa9c	g_play_id3_info	V2.1's playsong_id3info (M1PLUS_CONTEXT_ALIASES)
+hciplayer	0x4208b8	0x3150	mplayer_main	MPlayer's main: config, input and RTC timer setup, Shanling's author check and socket, then the per-file open/demux/play loop. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x42b030	0x1ec	mplayer_seek	MPlayer's seek(): resets audio, seeks the demuxer, clears pts state, then unmutes the DAC if hciplayer muted it. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x42b834	0x380	gapless_preload_thread	Gapless preload thread: opens the next URL's stream, demuxer and audio codec ahead and publishes them under the preload mutex. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x42bd84	0x17b4	mcl_command_handler	Parses one {...} command string from demo on the command thread and acts on it or replies (media-info etc.). Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x42d538	0x2dc	sock_play_thread	Command thread: connects to /tmp/sock_play, hands each received message to the command handler, exits the process after six idle seconds. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x42f1fc	0xa90	fill_audio_out_buffers	MPlayer fill_audio_out_buffers: decodes, filters (MQA renderer for MQA streams) and plays audio while the AO has space. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x437e1c	0x1c8	ao_alsa_get_space	ao_alsa get_space: free bytes from snd_pcm_status avail, capped at the buffer; MQA 24 bit counts 6 bytes a frame. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x438648	0x1374	ao_alsa_init	ao_alsa's init: parses device/block suboptions, opens and configures the ALSA PCM (500 ms buffer, 16 periods). Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x43ae74	0x5c	hci_dac_mute	Sets hciplayer's DAC mute state through the codec ioctl (jacks only). Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x46bb4c	0x26c	sacd_iso_fill	SACD ISO reader: reads the next track blocks for a stream, up to 1000 retries, flags unsupported on exhaustion. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x478034	0xa00	demux_sacd_iso_open	SACD ISO demuxer check/open: opens the disc image, reads the TOC and sets up track streams. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x47f14c	0x43c	filter_n_bytes	dec_audio.c static: decodes enough input and runs it through the audio filter chain, growing the filtered buffer when needed. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x47f6b0	0x7f0	aac_scan_adts_duration	Vendor ADTS scan: counts frames for frames*1024/rate, records frame offsets; a .aac with no sync in 1 MB stores the global stop. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x480990	0x185c	read_asf_header	Parses an ASF header: streams, DRM notice, content description tags, file properties, data chunk start. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x485074	0x6a8	demux_open_stream	Probes demuxer types in order on a stream, logging the detected format and trying fuzzy guesses; calls itself. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x4abff4	0x74	af_lavcresample_uninit	Frees the lavcresample filter instance and its resampler state. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x4ae124	0x450	lavf_check_file	Probes a stream for libavformat, honouring a forced format, and logs LAVF_check results. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x4b1e20	0x124	ad_libmad_read_frame	ad_libmad.c static read_frame: tops up the MAD buffer from demux_read_data and decodes one frame, resyncing on errors. Named as the Q2's V1.39 build names the function it aligns with
+hciplayer	0x5b63b0	0x1524	flac_decode_frame	Decodes one FLAC packet, skipping header packets and failing on a bad frame header. Named as the Q2's V1.39 build names the function it aligns with
