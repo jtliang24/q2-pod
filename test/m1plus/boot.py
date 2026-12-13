@@ -210,7 +210,7 @@ def start(image, out, seconds, sn_addr, net_addr, trace='', home_menu='', card=N
     for d in ('mnt/data', 'mnt/mmc', 'var/run/dbus'): (root/d).mkdir(parents=True, exist_ok=True)
     if card: media_db(root/'mnt/data/database.db')
     # Past the first-boot language choice; with home_menu, V2.1's Home cards ([MAIN] HOMEMENU, ids each
-    # followed by |, as saveHomemenu 0x4d7940 writes them).
+    # followed by |, as save_menu_file 0x4d820c writes them; V2.3's default drops HiFi Music's 0).
     # Knob: Volume, so the walk starts on V2.1's own knob; it turns Knob: Navigation on itself (patch.py has the default).
     # The media walk's Library steps go back and hold with Previous, so it starts in Navigation (the M1's default).
     (root/'mnt/data/config.ini').write_text(f'[SYSSET]\nLANGUAGE=2\n[Q2POD]\nKNOB={CARD_KNOB if card else 0}\n' + IPOD_CLASSIC + home + (f'[MAIN]\nHOMEMENU={home_menu}\n' if home_menu else ''))
