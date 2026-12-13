@@ -1405,7 +1405,7 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     'stock_mp3_close': 0x48c174,
     'mp3_seek_fill': 0xb26454,  # stock's fill-after-seek flag, V1.32's 0xb152b4
     'lavf_pref_desc': 0x8a5d0c,
-    'lavf_desc': 0xafba40,
+    'lavf_desc': 0x8a5d40,
     'mov_format': 0xafd230,
     'ogg_format': 0xafd450,
     'av_dict_get': 0x6eb738,
