@@ -1570,8 +1570,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4dfa30, 3) == (0x8f99f940, 0x8f84b89c, 0x0320f809) and got(0x4dfa34) == stock_syms['parse_cover_mutex']
     assert got(0x4dfa30) == stock_syms['pthread_mutex_lock@GLIBC_2.0'] and stock_syms['parseplaycover_thd'] < 0x4dfa30 < 0x4dfa54
     # now_tag's ID3_ALBUM_ARTIST (coverflow.c): toolsGetMusicInfo fixes id3 field 6 (li $v1, 6) and
-    # copies it to info+0x580 (addiu $a0, $s2, 0x580), MUSIC_INFO_ALBUM_ARTIST, as V1.32 does.
-    assert stock_syms['toolsGetMusicInfo'] < 0x5ecba0 and words(0x5ecba0, 1) == (0x24030006,) and words(0x5ecbc4, 1) == (0x26440580,)
+    # copies it to info+0x580 (addiu $a0, $s1, 0x580), MUSIC_INFO_ALBUM_ARTIST, as V1.32 does.
+    assert stock_syms['toolsGetMusicInfo'] < 0x5f0cc4 and words(0x5f0cc4, 1) == (0x24030006,) and words(0x5f0ce8, 1) == (0x26240580,)
     # The online searches (onlinematch.c) read stock's keyinfo as online_setkeyword_info fills it: the
     # title at +0x200, the album at +0x400 and the artist at +0x500 (addiu $a0, $s0, ...; $s0 keyinfo).
     assert got(0x50bb6c) == stock_syms['keyinfo'] and words(0x50bba4, 1) == (0x26040200,)
@@ -1586,8 +1586,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # 1.7.0's oversized-Ogg tag path uses V2.1's own converter. Its six native tag reads
     # load the same GOT entry before passing the Latin-1 flag, both strings, output and field kind.
     assert stock_syms['toolsFixId3ErrorCode'] == 0x5f05e0
-    for site in (0x5ec8c0, 0x5ec958, 0x5ec9f0, 0x5eca88, 0x5ecb20, 0x5ecbb8):
-        assert words(site, 1) == (0x8f99c770,) and got(site) == stock_syms['toolsFixId3ErrorCode']
+    for site in (0x5f09e4, 0x5f0a7c, 0x5f0b14, 0x5f0bac, 0x5f0c44, 0x5f0cdc):
+        assert words(site, 1) == (0x8f99c7bc,) and got(site) == stock_syms['toolsFixId3ErrorCode']
     # usbmode_page_init branches to DAC handling on usb_mode == 1 (lb; li 1; bne).
     assert got(0x547970) == stock_syms['usb_mode'] == 0xa0a1c8
     assert words(0x545e68, 3) == (0x80430000, 0x24020001, 0x14620067)

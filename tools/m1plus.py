@@ -300,9 +300,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'MQA_ACCEPT': ((0x5d1c20, 0x0320f809, 'mqa_accept'),),
         # V2.1 toolsFixId3ErrorCode's round-trip strcmp, with the Latin-1 source in a1.
         'TAG_TEXT': ((0x5f0764, 0x0320f809, 'ringnav_gbk_tag'),),
-        # V2.1 toolsGetMusicInfo's genre strcpy (dst info+0x200, the 0x80-byte style field before the title at
+        # V2.3 toolsGetMusicInfo's genre strcpy (dst info+0x200, the 0x80-byte style field before the title at
         # +0x280; its delay slot moves the joined genre into a1), its lw $t9 strcpy pinned (1.6.7).
-        'GENRE_COPY': ((0x5ecaa0, 0x0320f809, 'ringnav_genre_copy'), (0x5eca9c, 0x8f99f324, None)),
+        'GENRE_COPY': ((0x5f0bc4, 0x0320f809, 'ringnav_genre_copy'), (0x5f0bc0, 0x8f99f384, None)),
         # V2.1 importPlayList's (0x4efa5c) jalr toolsGetDirectoryM3u8, its lw $t9 pinned; the delay slot's addiu
         # of the export folder stays. The card apps' library update is unported (addon.c library_poll), so
         # addon_m3u_dir lists the whole folder: on M1 it is the watchdog's long count for the import (1.6.2).
@@ -603,7 +603,7 @@ M1PLUS_PORTS = {
     'SCAN_RELIST': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
     'WIFI_NAME_CALLS': ('unported', "1.9.9: the V2.1 supplicant name decoder calls are not mapped"),
     'DISC_ROWS': ('unported', "1.9.9: V2.1 keeps its stock album and song rows"),
-    'TAG_YEAR': ('unported', "1.9.8: V2.1's TagLib call at 0x5ecbe0 still stores only the year"),
+    'TAG_YEAR': ('unported', "1.9.8: V2.3's TagLib call at 0x5f0d04 still stores only the year"),
     'ARTIST_ALBUM_MATCH': ('native', "V2.1's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
     'PLAYLIST_ADD_THREAD': ('native', "V2.1's playlist picker calls batch_add_file synchronously at 0x53f0d4"),
     'ALBUM_ROW_BOUND': ('native', "V2.1's Albums builder checks i < size at 0x526174 before creating a row"),

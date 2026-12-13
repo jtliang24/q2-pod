@@ -725,7 +725,7 @@ static inline int arc_out(int r, int y) {
 #define ID3_ALBUM 0x404
 #define ID3_ARTIST 0x504
 #define ID3_TITLE 0x684
-/* toolsGetMusicInfo's info (ID3_ALBUM's base): abmartist, its id3 field 6, copied to +0x580 @0x5ecbc4 as
+/* toolsGetMusicInfo's info (ID3_ALBUM's base): abmartist, its id3 field 6, copied to +0x580 @0x5f0ce8 as
  * V1.32 does. ringnav_music_info isn't hooked on M1 (toolsGetMusicInfo, roadmap U4); now_tag reads it. */
 #define MUSIC_INFO_ALBUM_ARTIST 0x580
 #define ID3_ALBUM_ARTIST (ID3_ALBUM + MUSIC_INFO_ALBUM_ARTIST) /* a CUE track's, from its file (ringnav_id3_path) */
