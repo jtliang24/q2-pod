@@ -247,7 +247,7 @@ static unsigned np_art(const char **file) {
     void *r = queue_now(&at, &n);
     unsigned char type = now_cover(r, file);
     unsigned written = now_cover_written(*file);
-#if M1PLUS /* none is type 4, V2.1's own random_cover%d, which stays: a key for the change,        \
+#if M1PLUS /* none is type 4, V2.3's own random_cover%d, which stays: a key for the change,        \
               nothing to load */
     int none = type == 4;
 #else
@@ -337,7 +337,7 @@ static unsigned np_shown(void) {
     return np_track() ^ hash_bytes(hash_bytes(FNV_SEED, g_song_name, 512), g_song_artist, 256);
 }
 void np_update_poll(void) {
-    if (M1PLUS) return; /* V2.1's update isn't pinned; the M1's page is m1plus_np_view.c */
+    if (M1PLUS) return; /* V2.3's update isn't pinned; the M1's page is m1plus_np_view.c */
     if (!st.np_win || !g_backlight_status || st.scrub || st.settle_timer ||
         window_manager_get_top_window(window_manager()) != st.np_win)
         return;
@@ -415,7 +415,7 @@ int stream_ipod(widget_t *art, widget_t *const text[4], widget_t *elapsed, widge
 }
 
 #if M1PLUS
-/* A tap on the art opens the big cover, as the Q2's stock tap does: V2.1 opens it only from
+/* A tap on the art opens the big cover, as the Q2's stock tap does: V2.3 opens it only from
  * Enlarged Art's countdown, and binds its art no click. */
 static int np_art_click(void *ctx, event_t *event) {
     (void)ctx, (void)event;
@@ -458,7 +458,7 @@ int ringnav_playing(widget_t *win, void *ctx) {
     st.np_cover = widget_lookup(win, VIEW_COVER, 1);
 #if M1PLUS
     if (st.np_cover) widget_on(st.np_cover, EVT_CLICK, np_art_click, (void *)0);
-    /* after stock's init bound V2.1's pair, so these run first: a paused touch scrubs
+    /* after stock's init bound V2.3's pair, so these run first: a paused touch scrubs
      * (np_bar_touch) */
     if (st.np_slider) {
         widget_on(st.np_slider, EVT_VALUE_CHANGING, np_bar_touch, (void *)0);
@@ -575,7 +575,7 @@ void bc_fit(widget_t *win) {
                  tk_str_end_with(name, "/tmp/hifi_album.jpg") ||
 #endif
                  tk_str_end_with(name, "/tmp/album_tidal.jpg");
-#if M1PLUS /* V2.1's types (coverflow_art.c player_covers) */
+#if M1PLUS /* V2.3's types (coverflow_art.c player_covers) */
     const char *own = type == 2                ? "/tmp/coverpic.jpg"
                       : type == 3 || type == 5 ? "/tmp/externpic.jpg"
                                                : "";

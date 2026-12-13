@@ -1,17 +1,17 @@
-/* M1 Plus: Playback settings' rows again after V2.1's rebuild. patch/navigation.c includes this
+/* M1 Plus: Playback settings' rows again after V2.3's rebuild. patch/navigation.c includes this
  * where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* Playback settings as upstream 1.6.4's (navigation.c ringnav_audioset): V2.1's rows less Folder
+/* Playback settings as upstream 1.6.4's (navigation.c ringnav_audioset): V2.3's rows less Folder
  * skip and Folder Album Cover, then Crossfade, Resume Songs, Mono Audio, Swap L/R, MQA and Library
- * & Folders. That row opens stock's page again (library_open) with only those two of V2.1's rows,
+ * & Folders. That row opens stock's page again (library_open) with only those two of V2.3's rows,
  * after Artists, Artist Album Order, Year Order and Folder Root: upstream's library_order less
- * Album View. V2.1's rows go by their icons (pset_jumpfolder, playset_foldercover); its click reads
+ * Album View. V2.3's rows go by their icons (pset_jumpfolder, playset_foldercover); its click reads
  * a row's name, its index in playsetMenu, so the rows left keep theirs. reorder takes the Q2's row
- * ids, so V2.1's list keeps its order. */
+ * ids, so V2.3's list keeps its order. */
 void mqa_row(void *label); /* m1plus_mqa.c: upstream dropped MQA at 1.8.1 */
 int mqa_click(void *ctx, event_t *event);
 #define ICON_FOLDERCOVER                                                                           \
-    "playset_foldercover" /* V2.1's Folder Album Cover row (foldercover_flag, PLAYSET FOLDERCOVER) \
+    "playset_foldercover" /* V2.3's Folder Album Cover row (foldercover_flag, PLAYSET FOLDERCOVER) \
                            */
 static int library_row(void *row) {
     return draws_image(row, ICON_FOLDERJUMP, 0) || draws_image(row, ICON_FOLDERCOVER, 0);
@@ -23,7 +23,7 @@ static void audioset_rows(void *win, int sub) {
     for (int i = (int)widget_count_children(view); i-- > 0;)
         if (library_row(widget_get_child(view, (unsigned)i)) != sub)
             widget_destroy(widget_get_child(view, (unsigned)i));
-    /* V2.1's switch rows' labels clear of their switch, as ours (Folder Album Cover's ran under it)
+    /* V2.3's switch rows' labels clear of their switch, as ours (Folder Album Cover's ran under it)
      */
     for (unsigned i = 0, n = widget_count_children(view); i < n; ++i)
         stock_toggle_label(widget_get_child(view, i));
@@ -63,7 +63,7 @@ static void audioset_rows(void *win, int sub) {
                          tr("Library & Folders"));
     reorder(view, playset_order, sizeof playset_order);
 }
-/* V2.1 rebuilds the list whole, stock's rows only, each time the page comes back to the front (from
+/* V2.3 rebuilds the list whole, stock's rows only, each time the page comes back to the front (from
  * EQ, Default Vol or Crossfade's page): its init binds EVT_WINDOW_FOREGROUND to the list's builder
  * (0x4a16b0), which destroys every row first. This adds ours again after it. AWTK runs a widget's
  * handlers newest first (emitter_on_with_tag puts each at the head, 0x6f8868), so it is bound
@@ -83,7 +83,7 @@ int ringnav_audioset(void *win, void *ctx) {
     audioset_rows(win, sub);
     return result;
 }
-/* V2.1's config_init reads stock's Gapless (PLAYSET GAPLESS) through this (m1plus.py
+/* V2.3's config_init reads stock's Gapless (PLAYSET GAPLESS) through this (m1plus.py
  * XFADE_BOOT_CALL), then sets it: Crossfade saved on saves Gapless on first (crossfade.c
  * xfade_boot), as the Q2's ringnav_bootmode does. Night Shift's setting is read here too, as the
  * Q2's ringnav_bootmode reads it, so no paint reads one (nightshift.c). */

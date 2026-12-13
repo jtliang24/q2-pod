@@ -14,7 +14,7 @@
     if (xfade_knob_key(key, boot_guard)) return STOP;
     /* Previous is Back: the page's back button, pressed (Home has nothing to go back to: there
      * it stays Previous track, but for its Settings list's back), also on a slider page, where the knob keeps the volume
-     * (knob_back_active). It is the button stock takes as Previous: V2.1 swaps the two on a
+     * (knob_back_active). It is the button stock takes as Previous: V2.3 swaps the two on a
      * rotated screen (on_wm_keyup_fun, rotate_mode 1). knob_gate() already leaves a dark screen
      * and the key lock to stock. */
     /* Its hold opened Now Playing (hold_previous): the release is spent, wherever it lands. */

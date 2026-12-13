@@ -69,7 +69,7 @@ void ringnav_timezone_row(widget_t *item, int i) {
     int zone = i >= TZ_ROW && i < TZ_ROW + (int)TZ_COUNT ? rows[i - TZ_ROW] : -1;
     stock_timezone_row_trampoline(item, zone < 0 ? i : zone + TZ_ROW);
     if (i == TZ_ROW) zone_caption(item);
-    /* stock's button; V2.1's row holds its label and tick itself */
+    /* stock's button; V2.3's row holds its label and tick itself */
     widget_t *row = M1PLUS ? item : widget_get_child(item, widget_count_children(item) - 1);
     for (unsigned c = 0; row && c < widget_count_children(row); ++c) {
         widget_t *label = widget_get_child(row, c);

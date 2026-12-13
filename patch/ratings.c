@@ -58,7 +58,7 @@ static const char *const rate_files[][2] = {
 #if !M1PLUS
 #define FAV_HEART_TOP 3
 #define FAV_HEART_ROWS 21
-#else /* V2.1's full heart, p_fav (ICON_FAV): 22x20, the heart its rows 0-19 */
+#else /* V2.3's full heart, p_fav (ICON_FAV): 22x20, the heart its rows 0-19 */
 #define FAV_HEART_TOP 0
 #define FAV_HEART_ROWS 20
 #endif
@@ -389,7 +389,7 @@ static void rate_close(int save) {
     if (!r) return;
     int fav = checkFavExist(r) != 0;
     if (!rate_saved(rate_keep(0, listen_key(r), n))) return;
-#if M1PLUS /* V2.1's click takes the heart from the event */
+#if M1PLUS /* V2.3's click takes the heart from the event */
     void *click[8] = { (void *)EVT_CLICK };
     click[EVENT_TARGET / 4] = ra.rate_fav;
     if ((n == 5) != fav)

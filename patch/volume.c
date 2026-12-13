@@ -85,7 +85,7 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     widget_t *wm = window_manager();
     void *lcd = P(canvas, CANVAS_LCD);
     if (!lcd || tk_strcmp(widget_get_prop_str(top, "name", ""), "volume_dialog")) return;
-#if M1PLUS /* V2.1's full VOLUME page (view_page2, tools/m1plus_ipod.py volume_dialog) draws       \
+#if M1PLUS /* V2.3's full VOLUME page (view_page2, tools/m1plus_ipod.py volume_dialog) draws       \
               itself */
     void *strip = widget_lookup(top, "view_page1", 1);
     if (strip && !widget_get_visible(strip)) return;
@@ -110,7 +110,7 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     rect_t area, bar, text, lo, hi;
     int beside = 0;
     if (np) {
-#if M1PLUS /* Centred's V2.1 page: the times are above the bar, in the column under the gesture    \
+#if M1PLUS /* Centred's V2.3 page: the times are above the bar, in the column under the gesture    \
               view */
         void *win = spot ? under : st.np_win, *slider = spot ? spot_bar : st.np_slider,
              *times = spot ? spot_times : st.np_elapsed;

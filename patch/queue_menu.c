@@ -169,7 +169,7 @@ unsigned qm_artist_id(void *r) {
 static const unsigned char *qm_orders(unsigned *n, int *now) {
     if (qm.qm_kind == QM_COVERALBUM) return coverflow_sorts(n, now);
 #if M1PLUS
-    return 0; /* Library Albums still uses V2.1 order */
+    return 0; /* Library Albums still uses V2.3 order */
 #else
     return qm.qm_kind == QM_ALBUM && qm.qm_cls == CLASS_ALBUMS && !qm.qm_search
                ? album_orders(n, now)
@@ -304,7 +304,7 @@ static int qm_restore(void *page, event_t *event) {
     return 0;
 }
 #if M1PLUS
-/* V2.1's playlist page (its init, 0x540724) sets cur_classtype to its own, so the album page it
+/* V2.3's playlist page (its init, 0x540724) sets cur_classtype to its own, so the album page it
  * opened over reloads as it comes back (0x528284): its head is laid out again with the placeholder
  * art, and its cover timer (0x527d88) sets the album's only when the cover thread raises
  * ALBUM_COVER_DONE, long done. Raised once more, the timer's next tick sets it again (0x5276b0),
@@ -473,7 +473,7 @@ static int qm_run(const void *unused) {
                 playback_move(at);
             up_next();
         } else {
-#if M1PLUS /* no playerqueue_page: V2.1's queue, as Now Playing's More opens it (0x53cd4c), which  \
+#if M1PLUS /* no playerqueue_page: V2.3's queue, as Now Playing's More opens it (0x53cd4c), which  \
             * first resets Enlarged Art's countdown so the big cover doesn't open over it */
             *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
             navigator_to(STOCK_QUEUE_DIALOG);
@@ -545,7 +545,7 @@ static int qm_run(const void *unused) {
         if (under && !tk_strcmp(widget_get_prop_str(under, "name", ""), "albuminfo_page"))
             widget_on(under, EVT_WINDOW_FOREGROUND, qm_cover_again, under);
 #endif
-        /* M1 Plus: V2.1's mode 1 row click (0x53d470) adds the same selection from the same list
+        /* M1 Plus: V2.3's mode 1 row click (0x53d470) adds the same selection from the same list
          * (pdeq_showlist, pvec_selectrecord) as the context's class (m1plus_ipod.json playlist) */
         navigator_to_with_context(
             LOCAL_UI "playlist_page",
@@ -701,7 +701,7 @@ static int qm_open(const void *unused) {
         window_close(dialog);
         return 0;
     }
-    /* V2.1's view doesn't slide (its own sort rows fit): the menu's rows past the fifth need a
+    /* V2.3's view doesn't slide (its own sort rows fit): the menu's rows past the fifth need a
      * drag, and the knob moves only a sliding list (kind) */
     widget_set_prop_int(view, "yslidable", 1);
 #else
@@ -751,7 +751,7 @@ static int qm_open(const void *unused) {
         widget_destroy_children(view);
         int painted = own_hold(), row = painted ? theme()->page_row : QM_ROW,
             w = painted ? BACK_W : 375;
-        (void)w; /* M1 rows keep V2.1's own widths */
+        (void)w; /* M1 rows keep V2.3's own widths */
         for (int i = 0; i < count; ++i) {
 #if M1PLUS
             void *item = list_item_create(view, 0, i * QM_ROW, SORTSELECT_W, QM_ROW);

@@ -580,7 +580,7 @@ done:
 
 /* A confirm whose second cell says verb, under a theme that dresses it the tray (a row action's:
  * the prompt's own text isn't read) or the page. A newline in text starts a second line: stock's
- * two-line prompt, kind 2 (7 in V2.1), which reads that line at its context's 0x208. */
+ * two-line prompt, kind 2 (7 in V2.3), which reads that line at its context's 0x208. */
 int confirm_over(const char *text, const char *verb, int tray) {
     struct {
         int kind, ms;
@@ -883,7 +883,7 @@ void qm_playlist_bind(widget_t *w, int depth, int (*pick)(void *, event_t *)) {
  * click those hidden widgets, so its mode, marks, dialogs and reload stay its own. Stock's own
  * handlers, which the rows' dispatch looks up: */
 enum { PL_SELECT_ALL, PL_NEW, PL_EDIT, PL_IMPORT, PL_EXPORT, PL_DELETE, PL_DONE, PL_N };
-/* The page's rows' view. V2.1's (M1PLUS) holds list_items alone, each its own button: New
+/* The page's rows' view. V2.3's (M1PLUS) holds list_items alone, each its own button: New
  * Playlist first, then a playlist's named its index, which stock's pick (PLAYLIST_PICK) reads. */
 #define PL_VIEW (M1PLUS ? "playlist_scrollview" : "scroll_view")
 static const unsigned pl_stock[PL_N] = { 0x4b4814, 0x4b4714, 0x4b4644, 0x4b5f88,
@@ -977,7 +977,7 @@ static widget_t *pl_target(widget_t *parent, unsigned fn) {
 /* The hidden widget stock binds action's handler to: in its toolbar, or its tile row. */
 static widget_t *pl_find(widget_t *win, int action) {
     widget_t *view = widget_lookup(win, PL_VIEW, 1);
-    if (M1PLUS) /* V2.1's page has no toolbar: its first row is New Playlist, a cover hold's edit */
+    if (M1PLUS) /* V2.3's page has no toolbar: its first row is New Playlist, a cover hold's edit */
         return action == PL_NEW && view && widget_count_children(view) ? widget_get_child(view, 0)
                                                                        : (widget_t *)0;
     return pl_target(widget_lookup(win, "view_navbar", 1), pl_stock[action])
@@ -1032,7 +1032,7 @@ static void pl_action(widget_t *view, const char *caption, int action, int into,
  * Moving between normal and select mode the selection stays on its playlist; marks only add rows
  * after it, so the count that load() would reset it on follows. */
 static void pl_rows(widget_t *win) {
-    if (M1PLUS) return; /* Classic Playlists is unported; V2.1 keeps its own rows */
+    if (M1PLUS) return; /* Classic Playlists is unported; V2.3 keeps its own rows */
     widget_t *view = widget_lookup(win, "scroll_view", 1),
              *nav = widget_lookup(win, "view_navbar", 1);
     void *lists = P(p_deque_playlist, 0);
@@ -1321,7 +1321,7 @@ static void pl_dress(widget_t *win, int first) {
  * Row Art (Classic's alone) the rows' art, not the Add to Playlist picker's, a list as it was, and
  * Playlist View's covers. Stock's add mode is one global, left by any picker that closes, which it
  * reads as this page comes back: each page keeps the one it opened with. */
-#if M1PLUS /* V2.1's rebuild takes any of the page's widgets: New Playlist's click passes its row  \
+#if M1PLUS /* V2.3's rebuild takes any of the page's widgets: New Playlist's click passes its row  \
             */
 int ringnav_playlist(void *w) {
     void *win = window_of(w);

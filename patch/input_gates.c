@@ -292,7 +292,7 @@ int ringnav_input(widget_t *wm, event_t *e) {
     unsigned type = e ? (unsigned)I(e, EVENT_TYPE) : 0;
     unsigned key = e ? (unsigned)I(e, EVENT_KEY) : 0;
 #if M1PLUS
-    if (addon_game_input(e)) return 0; /* before V2.1 handles the raw button or pointer */
+    if (addon_game_input(e)) return 0; /* before V2.3 handles the raw button or pointer */
 #endif
 #include "m1plus_nav_input.inc"
     if (addon_game_input(e)) return 0;

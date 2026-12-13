@@ -1011,7 +1011,7 @@ void playback_clear(void) {
 }
 int ringnav_mode(int mode) {
     /* player_initconfig re-applies the saved mode when hciplayer reconnects after a disconnect
-     * (never on the first connection at boot): not a choice, so advanced play stays. V2.1's
+     * (never on the first connection at boot): not a choice, so advanced play stays. V2.3's
      * config_init applies it at boot itself, before memory play reads the queue (V1.32's goes
      * through ringnav_bootmode). */
     int initconfig = __builtin_return_address(0) == (void *)INITCONFIG_MODE_RET;
@@ -1985,7 +1985,7 @@ static int playback_next(void) {
     return (mode == 0 || mode == 3) && at + 1 < n ? (int)at + 1 : -1;
 }
 void playback_poll(void) {
-    if (!M1PLUS) btmeta_poll(); /* V2.1 keeps stock Bluetooth metadata */
+    if (!M1PLUS) btmeta_poll(); /* V2.3 keeps stock Bluetooth metadata */
     ui_thread = pthread_self();
     wheel_pct(); /* the saved sensitivity from the first UI pass */
     if (too_long) {

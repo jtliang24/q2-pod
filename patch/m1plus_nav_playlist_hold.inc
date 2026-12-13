@@ -2,7 +2,7 @@
  * the playlist's hold menu (docs/m1plus-roadmap.md U4, docs/m1plus-ipod-ui.md 4.4). */
 #if M1PLUS
     /* It opens the hold menu's playlist rows (QM_PLAYLIST: Play Next, Add to Queue, Shuffle, More…), as the Q2's
-     * does; More… opens the playlist's editor (qm_run), as V2.1 has no playlistsmore_page, deletes playlists by its
+     * does; More… opens the playlist's editor (qm_run), as V2.3 has no playlistsmore_page, deletes playlists by its
      * own multi-select, and renames none. A playlist's list_item is named its pdeq_playlist index
      * (playlist_listitem_layout, 0x5402d0), which its click reads too (0x53ef4c); the page's New and Import rows
      * aren't numbers. The Add to Playlist picker shares the page's name, and its add mode tells the two apart. */

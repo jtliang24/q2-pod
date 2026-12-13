@@ -31,7 +31,7 @@
 #include "navigation.h"
 #include "playlist_art.h"
 /* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
-#include "m1plus_nav_shims.c" /* the M1 Plus's V2.1 stand-ins and globals, once (m1plus_nav.h) */
+#include "m1plus_nav_shims.c" /* the M1 Plus's V2.3 stand-ins and globals, once (m1plus_nav.h) */
 extern int stock_sorted_query_trampoline(const char *, const char *, void *, int);
 extern int stock_dbquery_trampoline(const char *, const char *, void *, int),
     stock_content_query_trampoline(const char *, const char *, void *, void *, int);
@@ -447,7 +447,7 @@ static int slides(widget_t *win) {
 static void motion_hint(widget_t *win, int kind) {
     const char *hint = theme()->motion[kind].hint;
     if (!hint || (M1PLUS && tk_str_start_with(hint, "split("))) return;
-    if (!M1PLUS) window_split_register(); /* V2.1's split animator remains unported */
+    if (!M1PLUS) window_split_register(); /* V2.3's split animator remains unported */
     const char *prop = kind == MOTION_PLAYING ? "close_anim_hint" : "anim_hint";
     if (tk_strcmp(widget_get_prop_str(win, prop, ""), hint)) widget_set_prop_str(win, prop, hint);
 }
@@ -1179,7 +1179,7 @@ static int confirm_center(const void *info) {
     }
     cancel_center(); /* Clear before any app callback can destroy or navigate the page. */
     if (valid) {
-#if !M1PLUS /* V2.1 has no wheel lockout */
+#if !M1PLUS /* V2.3 has no wheel lockout */
         /* Stock's wheel lockout after the centre key (up to 800 ms) has guarded the press; the
          * page it opens scrolls at once. */
         *(volatile unsigned char *)KEY_LOCKOUT = 0;
@@ -1286,7 +1286,7 @@ static int pull_event(void *page, event_t *event) {
 }
 
 #if M1PLUS
-/* The pages pull to search opens V2.1's search on: its library lists (the title bar's Search
+/* The pages pull to search opens V2.3's search on: its library lists (the title bar's Search
  * button, which the iPod rewrite hides, opens it there: stock_search) and the Q2 Pod page. Not the
  * Add to Playlist picker, which shares playlist_page's name: its add mode tells them apart
  * (m1plus_nav_playlist_hold.inc). */
@@ -1309,7 +1309,7 @@ static void pull_begin(event_t *event) {
      * Split, whose own lists take no pull. */
     const char *name = widget_get_prop_str(page, "name", "");
     int home = !tk_strcmp(name, "home_page");
-#if M1PLUS /* V2.1's library lists and the Q2 Pod page, whose search is V2.1's search_page         \
+#if M1PLUS /* V2.3's library lists and the Q2 Pod page, whose search is V2.3's search_page         \
               (ipod-ui 4.4) */
     if (!home && !m1_search_page(name)) return;
 #else
@@ -1740,7 +1740,7 @@ static void draw_letter(canvas_t *canvas, const unsigned *c, unsigned n, rect_t 
 static int own_order(const char *page) {
     if (!tk_strcmp(page, "allmusic_page")) {
         int cls = I(g_class_type, 0), sort = I(g_sort_flag, 0);
-        /* M1 Plus: V2.1 has no playlist Sort (g_playlistsort_flag a zero stub): its one order is
+        /* M1 Plus: V2.3's playlist sort is held (g_playlistsort_flag a zero stub): its one order is
          * Time added */
         return (cls >= 0xf007 && cls <= 0xf009) ||
                (cls == 0xff13 && (M1PLUS || I(g_playlistsort_flag, 0))) ||
@@ -2101,7 +2101,7 @@ static int hscroll_lull_end(const void *info) {
     widget_t *w = P(info, TIMER_CTX);
     if (!B(w, HSCROLL_LOOP)) {
         I(w, HSCROLL_TIMER) = 0;
-        if (M1PLUS) hscroll_label_set_xoffset(w, 0); /* V2.1's stop doesn't repaint */
+        if (M1PLUS) hscroll_label_set_xoffset(w, 0); /* V2.3's stop doesn't repaint */
         hscroll_label_stop(w);
         return 7; /* RET_REMOVE */
     }
@@ -2461,7 +2461,7 @@ static void toast_paint(widget_t *w, canvas_t *canvas) {
 /* Load and settle the painted surface's selection, then draw it behind the rows: Minimal's card
  * (a dot on Home), Modern's full-width accent bar (SEL_BAR) or Classic's stops band (SEL_STOPS). */
 #if M1PLUS
-/* Quick Settings on top: V2.1's pull-down shows the page under it, whose held row stays drawn
+/* Quick Settings on top: V2.3's pull-down shows the page under it, whose held row stays drawn
  * (paint_selection; the Q2's fills the screen). Its keys stay Quick Settings'. So does the
  * volume a knob turn opens over it, judged by the window under it as chevron_sync does. */
 static int quick_over(void *top) {
@@ -2478,7 +2478,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     widget_t *top = window_manager_get_top_window(window_manager());
     int i, shown = !st.touch_mode;
     widget_t *own = window_of(w);
-#if M1PLUS /* also under V2.1's pull-down, which covers only the screen's top (quick_over) */
+#if M1PLUS /* also under V2.3's pull-down, which covers only the screen's top (quick_over) */
     if (own && own != top && (slides(top) || quick_over(top))) {
 #else
     if (own && own != top && slides(top)) {
@@ -2818,7 +2818,7 @@ static void paint_into(widget_t *w, canvas_t *canvas) {
 }
 
 #if M1PLUS
-/* V2.1's settings rows' `>` (an image widget showing ROW_CHEVRON) on the selected row takes the
+/* V2.3's settings rows' `>` (an image widget showing ROW_CHEVRON) on the selected row takes the
  * row's text colour, as ringnav_style_color gives a white label there: the coloured selection's
  * white (or its sel_text), or the card's dark ink (paper in Light Mode). The border hook runs after
  * the image drew itself, so the glyph's alpha is drawn again over stock's in that colour (its soft
@@ -3052,7 +3052,7 @@ void bar_rect(canvas_t *canvas, unsigned color, int x, int y, int w, int h) {
 
 #if M1PLUS
 /* The Large lock clock's percentage (lockscreen.c, ipod-ui 4.2), for a Battery setting that shows
- * one: V2.1's lock window has no "88%" label, only its icon (screens_battery, _charge or
+ * one: V2.3's lock window has no "88%" label, only its icon (screens_battery, _charge or
  * _lowbattery) with the level bar inside, both set again as the level changes. The icon hides; the
  * bar, its fill clear and as wide as the status bar's Percent, ends where the icon did and carries
  * the percentage as Percent paints it, green while charging, red when low. */
@@ -3820,8 +3820,8 @@ unsigned *ringnav_style_color(unsigned *color, void *style, const char *name, un
         return color;
     }
 #if M1PLUS
-    /* V2.1's pickers (Theme, Screen Rotation, USB, Update Local Music) fit their list, so a knob
-     * step shows V2.1's mobile bar as a full-length thumb beside the selection: a list that doesn't
+    /* V2.3's pickers (Theme, Screen Rotation, USB, Update Local Music) fit their list, so a knob
+     * step shows V2.3's mobile bar as a full-length thumb beside the selection: a list that doesn't
      * scroll draws no bar. */
     void *bar_list = st.paint_w ? P(st.paint_w, W_PARENT) : (void *)0;
     int no_table;
@@ -4469,7 +4469,7 @@ void ringnav_boot(const char *page, const int *ctx) {
  * Elsewhere it opens Now Playing over the page, remembered as np_origin; on Now Playing it goes
  * back to that page while it lies right under it, else Home. With Hold Return: Home it goes Home
  * from any page but Home itself, where it still opens Now Playing. On the M1, Now Playing is the
- * page of whatever owns playback (media_owner): Spotify's or Soloify's, the radio's, else V2.1's.
+ * page of whatever owns playback (media_owner): Spotify's or Soloify's, the radio's, else V2.3's.
  * Over Quick Settings the hold closes it, as Return does (ringnav), and acts on the page under it
  * once it has gone (quick_poll): Now Playing opened over the dialog left it open underneath, and
  * stock's pull-down starts none while one is (g_dropdown_menu_state), so Now Playing had no Quick
@@ -4927,7 +4927,7 @@ int search_key(unsigned key) {
     return 1;
 }
 
-/* NOLINTNEXTLINE(readability-function-size): shared key dispatch includes the V2.1 input paths. */
+/* NOLINTNEXTLINE(readability-function-size): shared key dispatch includes the V2.3 input paths. */
 int ringnav(void *ctx, event_t *event) {
     pull_cancel();
     /* The stock filter dereferences the event before returning. */
@@ -5033,7 +5033,7 @@ int ringnav(void *ctx, event_t *event) {
      * it; a dark pass takes several ticks, so a dark turn left a stack, each dialog closing 3 s
      * after the last and showing the volume it opened at (#303). The tick steps the volume here,
      * and the dialog's slider with it. */
-#if !M1PLUS /* the M1's knob is V2.1's own volume keys, which its dialog takes */
+#if !M1PLUS /* the M1's knob is V2.3's own volume keys, which its dialog takes */
     widget_t *vol = key == KEY_PREV || key == KEY_NEXT ? vol_top() : (void *)0;
     if (vol && P(window_manager(), W_KEY_TARGET) != vol) {
         vol_step(key);

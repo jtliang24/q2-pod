@@ -7,7 +7,7 @@
  * Streaming helper): only Classic's theme sets pane_icon_x, and Classic is unported on M1 (its own
  * geometry set boots V1.32's immediates), so coverflow_home never arms it. */
 static void *const m1_unported_home_foreground __attribute__((unused)) = (void *)home_foreground;
-/* Library on Home (home_library): Classic's HOMELIB option, unported with it; V2.1's Home binds its
+/* Library on Home (home_library): Classic's HOMELIB option, unported with it; V2.3's Home binds its
  * Library row as every row (home_bind). */
 static void *const m1_unported_home_library __attribute__((unused)) = (void *)home_library;
 /* Classic's Home Streaming pane is unported along with its Library pane. */

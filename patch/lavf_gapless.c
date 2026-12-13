@@ -15,7 +15,7 @@
  * ASF's WMA none. */
 #define AT(p, o, type) (*(type *)((char *)(p) + (o)))
 /* V1.39's hciplayer addresses, each overridable: an M1 Plus build's peq_platform.h
- * (tools/m1plus.py) gives V2.1's. */
+ * (tools/m1plus.py) gives V2.3's. */
 #ifndef LAVF_PREF_DESC
 #define LAVF_PREF_DESC 0x8a5f5cu /* demuxer_desc_lavf_preferred */
 #endif

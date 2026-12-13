@@ -32,7 +32,7 @@ static int lp_select(void *top) {
     return 1;
 }
 
-/* The pages a hold can act on: V2.1's library pages, the payload's track lists (Most Played,
+/* The pages a hold can act on: V2.3's library pages, the payload's track lists (Most Played,
  * Ratings' and Long Songs', Coverflow's tracks), Coverflow's covers and the tracks.
  */
 static int lp_page(void *top) {

@@ -771,7 +771,7 @@ static int np_seek(void *ctx, event_t *event) {
                   ctx != 0); /* 32-bit to 19 h */
     return 0;
 }
-/* A button on the page, in V2.1's style, its images (normal, pressed) when it draws them as its
+/* A button on the page, in V2.3's style, its images (normal, pressed) when it draws them as its
  * background. */
 static void *np_button(void *parent, int x, int y, int w, int h, const char *style,
                        const char *image, const char *down) {
@@ -790,7 +790,7 @@ static int np_queue(void *ctx, event_t *event) {
     np_level((int)(long)ctx);
     return 0;
 }
-/* The back in the top row, the seek's touch, and V2.1's transport row at Now Playing's place (its x
+/* The back in the top row, the seek's touch, and V2.3's transport row at Now Playing's place (its x
  * and widths): Previous, Play and Next send the keys' commands, Queue and Mode open the browser's
  * Queue and Playback Settings, Mode's icon static: the page's state doesn't carry the mode. */
 static void np_controls(void) {
@@ -812,7 +812,7 @@ static void np_controls(void) {
     widget_on(ui.play, EVT_CLICK, np_transport, (void *)(long)KEY_PLAY);
     widget_on(np_button(row, 203, 0, 59, h, "img_btn_style", "next", "next_down"), EVT_CLICK,
               np_transport, (void *)(long)KEY_FWD_BTN);
-    /* its image directly: V2.1's btn_imgrandom_style is playing_page.bin's, no style a payload page
+    /* its image directly: V2.3's btn_imgrandom_style is playing_page.bin's, no style a payload page
      * has */
     widget_on(np_button(row, 0, 0, 48, h, "img_btn_style", "p_random", "p_random"), EVT_CLICK,
               np_queue, (void *)1);

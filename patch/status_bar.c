@@ -119,7 +119,7 @@ void bar_place(widget_t *w, int y, int h) {
  * picks the icon. Reads stock's widgets, no I/O. */
 static unsigned battery_now(int classic_light) {
     const char *icon = widget_get_prop_str(st.bar_icon, "image", "");
-#if M1PLUS /* V2.1's bar has a progress bar, not a "88%" label: the level it shows is the          \
+#if M1PLUS /* V2.3's bar has a progress bar, not a "88%" label: the level it shows is the          \
               kernel's, as power_capacity follows the charging animation */
     const char *bicon = st.bar_icon ? widget_get_prop_str(st.bar_icon, "image", "") : "";
     int level = ringnav_battery_level(),
@@ -210,7 +210,7 @@ void bar_sync(widget_t *bar) {
     if (shown)
         others += STATUS_GAP +
                   (st.codec && st.codec_step < CODEC_STEPS ? codec_reach[st.codec - 1] : BT_REACH);
-    /* the bar with the title (Classic's sets, and V2.1's): the play state shares the group */
+    /* the bar with the title (Classic's sets, and V2.3's): the play state shares the group */
     if ((M1PLUS || classic_row) && st.bar_state && widget_get_visible(st.bar_state))
         others += I(st.bar_state, W_W) + STATUS_GAP;
     /* the group's reach in each mode (Icon, Percent, Icon + Percent, Percent Inside), and what a
@@ -266,7 +266,7 @@ void bar_sync(widget_t *bar) {
 int ringnav_showface(widget_t *bar) {
     int result = stock_showface_trampoline(bar);
     if (M1PLUS)
-        bar = *(void *const *)system_bar; /* M1 Plus: V2.1's tick passes 0 and reads the system_bar
+        bar = *(void *const *)system_bar; /* M1 Plus: V2.3's tick passes 0 and reads the system_bar
                                              global itself */
     bar_state_sync(bar);                  /* no I/O, and a relayout waits for a paint */
     if (st.bar_pct && st.bar_icon && g_backlight_status) {

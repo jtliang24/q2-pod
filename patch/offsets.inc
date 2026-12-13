@@ -2,7 +2,7 @@
  * The test harness parses this file, so a field change cannot leave the mocks behind.
  * Fields marked "same slot" are class-specific views of one offset. */
 #include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
-#if M1PLUS /* the M1 Plus's V2.1 values: patch/m1plus_offsets.inc (docs/m1plus-roadmap.md U1b) */
+#if M1PLUS /* the M1 Plus's V2.3 values: patch/m1plus_offsets.inc (docs/m1plus-roadmap.md U1b) */
 #include "m1plus_offsets.inc"
 #else
 #define I(p, o) (*(int *)((char *)(p) + (o)))

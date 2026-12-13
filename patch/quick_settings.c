@@ -6,7 +6,7 @@ extern int stock_quicksettings_trampoline(widget_t *, void *);
 
 static void quick_lock_text(widget_t *win) {
     if (M1PLUS)
-        return; /* V2.1's pull-down keeps its own lock switch and label (quick_lock is native) */
+        return; /* V2.3's pull-down keeps its own lock switch and label (quick_lock is native) */
     widget_set_text_utf8(widget_lookup(win, "label_lock", 1), tr(lock_names[lock_choice()]));
     image_base_set_image(widget_lookup(win, "img_lock", 1),
                          g_keylock_flag ? "drop_keylockopen" : "drop_keylock");

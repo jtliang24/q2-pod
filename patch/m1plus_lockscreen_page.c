@@ -1,18 +1,18 @@
-/* M1 Plus: the Lock screen page's picture grid in V2.1's page. patch/lockscreen.c includes this
+/* M1 Plus: the Lock screen page's picture grid in V2.3's page. patch/lockscreen.c includes this
  * where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* A picture past V2.1's six (ctx its index): V2.1's own pick, as its first six's clicks run it. */
+/* A picture past V2.3's six (ctx its index): V2.3's own pick, as its first six's clicks run it. */
 static int saver_more(void *ctx, event_t *event) {
     void *img = event ? P(event, EVENT_TARGET) : (void *)0;
     if (img) saver_pick(widget_get_window(img), (int)(long)ctx);
     return 0;
 }
 
-/* systemset_screensaver_page_init (V2.1 has no rows routine to hook). Its grid holds six pictures,
+/* systemset_screensaver_page_init (V2.3 has no rows routine to hook). Its grid holds six pictures,
  * placing a seventh on off the screen, with no click: two rows over Time show and About in
  * view_covers. With the built-ins there are up to twelve, so everything moves into a scroll view
- * over view_covers: every picture in V2.1's grid, then Time show, Clock (navigation.c's
- * POD_LOCKCLOCK, with Time show's icon) and About. Pictures past the sixth run V2.1's pick, and the
+ * over view_covers: every picture in V2.3's grid, then Time show, Clock (navigation.c's
+ * POD_LOCKCLOCK, with Time show's icon) and About. Pictures past the sixth run V2.3's pick, and the
  * built-ins' thumbnails are found for lockscreen_paint. */
 int lockscreen_page(void *win, void *ctx) {
     static const char *const icons[] = { ICON_SAVER_CLOCK };
@@ -41,7 +41,7 @@ int lockscreen_page(void *win, void *ctx) {
         if (i >= SAVER_PICTURES) widget_on(img, EVT_CLICK, saver_more, (void *)(long)i);
         int id = wall_id(deque_at(list, i));
         if (id < 0) continue;
-        image_base_set_image(img, ""); /* V2.1 set the name as a file:// path */
+        image_base_set_image(img, ""); /* V2.3 set the name as a file:// path */
         lk.thumb[id] = img;
         widget_on(img, EVT_DESTROY, forget, img);
     }

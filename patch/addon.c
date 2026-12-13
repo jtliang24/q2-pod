@@ -1164,7 +1164,7 @@ static void poll_one(app_t *a) {
  * (any app's SEEN_FILE touched counts as input, caps word seen);
  * one still there GAME_KILL_MS after a TERM is KILLed. demo repaints when it has gone. Stock makes
  * a held key's long press after this hook, so the hold is timed here, from the game's key-down.
- * On V2.1, hold Previous (the other side button when rotated) to end any full-screen app;
+ * On V2.3, hold Previous (the other side button when rotated) to end any full-screen app;
  * Power is stock's. Short knob turns are the game's wheel datagrams.
  * ponytail: the screen stays on while it is in front, and the idle quit is what
  * lets it sleep without Smart Awake; a game that wants to sleep on screen needs the wake path to
@@ -1495,7 +1495,7 @@ int addon_game_input(event_t *e) {
     if (type == EVT_KEY_DOWN || type == EVT_KEY_UP) {
 #if M1PLUS
         if (key == KEY_VOLUMEUP || key == KEY_VOLUMEDOWN) {
-            /* V2.1 acts on a knob release, one detent at a time. In the game protocol,
+            /* V2.3 acts on a knob release, one detent at a time. In the game protocol,
              * positive travel is anticlockwise, the turn that lowers the stock volume. */
             if (type == EVT_KEY_UP)
                 tk_snprintf(m, sizeof m, "w %d",
@@ -2322,7 +2322,7 @@ static int take_row(char **f, int *n, const char *kind) {
  * title and subtitle aren't shown: the box's tips are the app's. Whether it did, from reply f's *n
  * rows. */
 static int take_find(char **f, int *n) {
-    if (M1PLUS) return 0; /* V2.1's theme has no s_img_search: the row stays (unported, 1.7.3) */
+    if (M1PLUS) return 0; /* V2.3's theme has no s_img_search: the row stays (unported, 1.7.3) */
     return theme()->page_title_h && take_row(f, n, "search");
 }
 

@@ -1,5 +1,5 @@
 /* M1 Plus: MQA's row in Playback settings and its mode on every player connection. Upstream dropped
- * both at 1.8.1, as stock Q2 V1.36's hciplayer has no MQA decoder; V2.1's still has one, so the M1
+ * both at 1.8.1, as stock Q2 V1.36's hciplayer has no MQA decoder; V2.3's still has one, so the M1
  * keeps 1.7.6's crossfade.c code here (docs/m1plus-sync.md: the M1's old behaviour stays in an M1
  * file). m1plus_nav_audioset.c builds the row; CALL_SITES['m1plus'] MQA_ACCEPT reaches mqa_accept
  * from mclWaitAccept.

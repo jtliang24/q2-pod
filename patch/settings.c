@@ -74,7 +74,7 @@ static widget_t *list_row_into(widget_t *view, const char *icon, int (*click)(vo
 static void value_row(widget_t *label, const char *title, const char *value, int w);
 /* Classic's On or Off at 27 px, laid out 42 wide: a switch's title takes the rest */
 #define TOGGLE_VALUE_W 48
-#if !M1PLUS /* M1 Plus: V2.1's switch (m1plus_nav_rows.c) */
+#if !M1PLUS /* M1 Plus: V2.3's switch (m1plus_nav_rows.c) */
 /* Use the same trailing switch images and hit target as Shanling's settings rows: at screen x 302
  * whether the label sits in a settings button (x 20) or a full-width page row (page_row_detail,
  * peq_ui.c's). */
@@ -639,12 +639,12 @@ int ringnav_btrows(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_btrows_trampoline(win, ctx);
     if (!g_bluetoothflag) return result;
-#if M1PLUS /* V2.1's (0x4a4194) takes any widget of the page, as its clicks pass their rows */
+#if M1PLUS /* V2.3's (0x4a4194) takes any widget of the page, as its clicks pass their rows */
     win = win ? widget_get_window(win) : (void *)0;
 #endif
     pod_rows(win, VIEW_BLUETOOTH, POD_RESUME, 1, icons);
     pod_rows(win, VIEW_BLUETOOTH, POD_BT_LINK, 1, icons);
-    /* M1 Plus: no Receive Audio, whose BT_SERVICE sites are unported (V2.1's getBtService), nor
+    /* M1 Plus: no Receive Audio, whose BT_SERVICE sites are unported (V2.3's getBtService), nor
      * Auto Reconnect */
     if (!M1PLUS) pod_rows(win, VIEW_BLUETOOTH, POD_BT_RECEIVE, 1, icons);
     if (!M1PLUS) pod_rows(win, VIEW_BLUETOOTH, POD_BT_AUTO, 1, icons);
@@ -664,7 +664,7 @@ int ringnav_btrows(widget_t *win, void *ctx) {
  * is left as built. */
 static void reorder(widget_t *view, const unsigned char *order, unsigned n) {
     widget_t *rows[32];
-    /* The orders are V1.32's row ids: V2.1's lists keep their own order. */
+    /* The orders are V1.32's row ids: V2.3's lists keep their own order. */
     if (M1PLUS || !view || n > sizeof rows / sizeof *rows || widget_count_children(view) != n)
         return;
     for (unsigned i = 0; i < n; i++) rows[i] = widget_get_child(view, i);

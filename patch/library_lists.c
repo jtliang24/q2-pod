@@ -935,7 +935,7 @@ void albums_made(int whole, unsigned gen) {
 #endif
 }
 
-#if !M1PLUS /* Search's kept results await the V2.1 hooks. */
+#if !M1PLUS /* Search's kept results await the V2.3 hooks. */
 /* Search's rows as its last query left them (ringnav_search_foreground below). A tab's
  * builder destroys the tab's rows, runs stock's search_load_results for the tab and the box's text,
  * and makes a row for each record of p_deque_searchshowlist: a widget tree a record, about half of

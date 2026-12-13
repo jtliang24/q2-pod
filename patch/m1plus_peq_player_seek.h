@@ -1,4 +1,4 @@
-/* M1 Plus: mp3_seek's stock routine and flag at V2.1's hciplayer addresses (tools/m1plus.py
+/* M1 Plus: mp3_seek's stock routine and flag at V2.3's hciplayer addresses (tools/m1plus.py
  * PLAYER_PROFILE). patch/peq_player.c includes this after upstream's (docs/m1plus-roadmap.md U1c).
  */
 #if M1PLUS

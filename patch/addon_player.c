@@ -83,7 +83,7 @@ static void *local_queue(void) {
 }
 
 #if M1PLUS
-/* V2.1's jack and Bluetooth volumes are separate, including in set_devicevolume. */
+/* V2.3's jack and Bluetooth volumes are separate, including in set_devicevolume. */
 int card_output_volume(void) { return g_headset_output == 2 ? g_btvolume : g_volume; }
 void card_set_output_volume(int v) {
     int bluetooth = g_headset_output == 2;
@@ -361,7 +361,7 @@ static const char *input(const char *l, const char *arg) {
 #if M1PLUS
         void *loop = main_loop();
         if (!input_room(loop, t < 2 ? WHEEL_QUEUE_FREE + 1 : 2)) return INPUT_BUSY;
-        /* V2.1 queues portrait panel coordinates and device status rotates them to the view. */
+        /* V2.3 queues portrait panel coordinates and device status rotates them to the view. */
         if (g_rotate_mode == 1) vx = UI_W - 1 - vx, vy = UI_H - 1 - vy;
         pointer_event_init(r, types[t], 0, vx, vy);
 #else

@@ -50,7 +50,7 @@ void slide_step(void *s, int k, int bounded) {
 }
 
 /* A finger on a carousel the payload paints over an insensitive slide_menu: the photo viewer,
- * whose view passes its pointer events here. V2.1's slide_menu steps by its
+ * whose view passes its pointer events here. V2.3's slide_menu steps by its
  * own height (450 px), wider than an item as painted, so its own drag would lag the finger
  * and a swipe would have to cross more than the screen. Here the finger moves the offset a stride
  * per px, an item as painted; the release settles on the nearest item, or the next for a flick. A

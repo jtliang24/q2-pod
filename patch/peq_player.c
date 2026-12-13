@@ -1,7 +1,7 @@
 #include "peq.h"
 
 /* V1.39's hciplayer addresses, each a name under #ifndef: an M1 Plus build's peq_platform.h
- * (tools/m1plus.py compile_common, from PLAYER_PROFILE) gives a name V2.1's value when its feature
+ * (tools/m1plus.py compile_common, from PLAYER_PROFILE) gives a name V2.3's value when its feature
  * is ported. Unsuffixed, as some reach asm text through ASM_STR. */
 #define ASM_STR_(x) #x
 #define ASM_STR(x) ASM_STR_(x)

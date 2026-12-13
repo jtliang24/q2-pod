@@ -1,11 +1,11 @@
-/* M1 Plus: what Now Playing's two pages share (docs/m1plus-ipod-ui.md 4.6). V2.1's playing_page.bin
+/* M1 Plus: what Now Playing's two pages share (docs/m1plus-ipod-ui.md 4.6). V2.3's playing_page.bin
  * is the local page and spotify.c's spot_np builds Spotify and Soloify's in code; each fills an
  * np_src_t from its player and owns an np_view_t, and patch/m1plus_np_view.c writes one from the
  * other. The Q2 has neither. */
 #ifndef M1PLUS_NP_VIEW_H
 #define M1PLUS_NP_VIEW_H
 
-/* A page's player now. A title or artist of 0 is the page's own to write: V2.1's timer writes the
+/* A page's player now. A title or artist of 0 is the page's own to write: V2.3's timer writes the
  * local page's. count 0 has no "3 of 12". */
 typedef struct {
     const char *title, *artist, *album;
@@ -13,7 +13,7 @@ typedef struct {
     int playing;
 } np_src_t;
 
-/* A page's widgets, 0 for what is not np_write's: V2.1 writes the local page's elapsed time and
+/* A page's widgets, 0 for what is not np_write's: V2.3 writes the local page's elapsed time and
  * shows its own play state. hash: of the texts shown, 0 to refresh. bold: bold_label's last answer.
  * shown: playing + 1, as play last styled. */
 typedef struct {
@@ -23,7 +23,7 @@ typedef struct {
 } np_view_t;
 
 /* The bar's numbers and colours, for a w x h widget (np_bar_fill): the fill's width (0: none), and
- * the line's y and height in the widget, its corners, the fill's colour and the track's. V2.1's
+ * the line's y and height in the widget, its corners, the fill's colour and the track's. V2.3's
  * slider draws the local page's from fill and h; Spotify's view paints all of it. */
 typedef struct {
     int x, y, h, radius;

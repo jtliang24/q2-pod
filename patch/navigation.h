@@ -7,7 +7,7 @@
 #include "peq.h" /* libc/libcstl imports (deque_*, send) and the shared helpers */
 #include "playback.h"
 #include "stock.h"
-#include "m1plus_nav.h" /* the M1 Plus's declarations and V2.1 stand-ins (docs/m1plus-roadmap.md U1c) */
+#include "m1plus_nav.h" /* the M1 Plus's declarations and V2.3 stand-ins (docs/m1plus-roadmap.md U1c) */
 #if M1PLUS
 #include "m1plus_np_view.h"
 #endif
@@ -19,7 +19,7 @@
 #define MAX_ENTRIES 512
 #define POS_MEM 64
 #define B(p, o) (*(unsigned char *)((char *)(p) + (o)))
-#if M1PLUS /* V2.1's library pages are at ui/'s top, as its Home card click (0x535780) opens them  \
+#if M1PLUS /* V2.3's library pages are at ui/'s top, as its Home card click (0x535780) opens them  \
             */
 #define LOCAL_UI ""
 #else
@@ -130,7 +130,7 @@ typedef struct {
         hide_folder, remind_daily, album_skip,
         crossfeed; /* crossfeed: Playback's level, 0 Off .. 3 High */
 #if M1PLUS
-    int knob_mode;    /* Display's Knob: 0 Volume (V2.1's own), 1 Navigation */
+    int knob_mode;    /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
     int knob_reverse; /* Display's Knob Up: 0 List Up (Previous), 1 List Down (Next) */
     void *bar_back;   /* the status bar's back chevron (img_back), whose tap is previous_back
                          (ipod-ui 4.2) */
@@ -182,7 +182,7 @@ typedef struct {
     int confirm_tray;
     widget_t *confirm_win;
 #if M1PLUS
-    int confirm_split; /* the V2.1 two-line prompt owns btn_enter */
+    int confirm_split; /* the V2.3 two-line prompt owns btn_enter */
 #endif
     int codec, codec_step, batt_mode;
     unsigned codec_timer, batt_key, bar_timer;
@@ -238,7 +238,7 @@ typedef struct {
                                (m1plus_np_view.c) */
     unsigned np_repaint;    /* np_sync's repaint, after the frame that wrote the labels */
     unsigned char np_drag;  /* whose the local bar's touch is: 0 not decided yet, 1 the scrub's, 2
-                               V2.1's (np_bar_touch) */
+                               V2.3's (np_bar_touch) */
 #endif
     /* The lyrics (np_lyrics.c keeps the rest), of the song lyric_song, their rows built for
      * lyric_rows_song: lyric_held once the wheel or a drag moved them; lyric_glide while the glide

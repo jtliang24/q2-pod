@@ -1,6 +1,6 @@
 /* The names the M1 Plus port adds to the shared C files, at the Q2's values: patch/offsets.inc
  * includes this after upstream's own names. Each is V1.39's, or an upstream literal the shared code
- * now names; patch/m1plus_offsets.inc gives V2.1's. */
+ * now names; patch/m1plus_offsets.inc gives V2.3's. */
 #define UI_W 375
 #define CHOICE_CHECK "select" /* a CHOICE picker's checked option's image */
 #define TZ_ROW 1 /* Time zone's first zone row (timezone_row's i): row 0 is Automatic */
@@ -15,12 +15,12 @@
 #define W_VT 0x74
 #define EVT_POINTER_UP 0x103
 /* A press as the input thread queues it for window_manager_dispatch_input_event (tslib_run: 0xff
- * on the first sample with pressure, then 0x101 moves, 0x103 on release; V2.1 0x63b834); the wm
+ * on the first sample with pressure, then 0x101 moves, 0x103 on release; V2.3 0x63b834); the wm
  * turns it into EVT_POINTER_DOWN for widgets. */
 #define EVT_INPUT_POINTER_DOWN 0xff
 #define EVT_INPUT_POINTER_MOVE 0x101
 /* The stock settings lists the payload adds rows to, and the icons its rows borrow (each in the
- * firmware's UI assets and images; tools/build.py checks them against the rootfs). V2.1 names its
+ * firmware's UI assets and images; tools/build.py checks them against the rootfs). V2.3 names its
  * lists <page>_scrollview, and its 40 px settings icons pset_ and sset_. */
 #define VIEW_ABOUT "scroll_view_about"
 #define VIEW_SYSSET "scroll_view_sysset"
@@ -45,8 +45,8 @@
 #define ICON_BALANCE "playset_balance" /* Mono Audio's row */
 #define ICON_GAPLESS "playset_gapless"
 #define ICON_DSDOUTPUT "playset_dsdoutput" /* MQA's row */
-/* The payload's own widgets' styles: V1.32's, or V2.1's nearest of the same widget type, colour,
- * size and alignment (V2.1 has no centred 18 px label, no right-aligned 20 px scrolling label: their
+/* The payload's own widgets' styles: V1.32's, or V2.3's nearest of the same widget type, colour,
+ * size and alignment (V2.3 has no centred 18 px label, no right-aligned 20 px scrolling label: their
  * nearest are 20 px and 16 px). */
 #define STYLE_LISTITEM_BLACK "s_listitem_black"
 #define STYLE_BTN_LISTITEM "s_btn_listitem"
@@ -160,7 +160,7 @@
     "having max(100,ifnull(max(id),100))<2147483647"
 #define QR_NO_WIFI "Connect the Q2 to Wi-Fi" /* a card app's QR page, without an address (addon.c) */
 #define SPOT_REFUSED_SUB "Its tracks can't play on the Q2" /* Spotify's refused account, under its note (spotify.c) */
-/* The byte a queue start sets so Now Playing redraws (V2.1's stock row click does); 0: upstream sets none */
+/* The byte a queue start sets so Now Playing redraws (V2.3's stock row click does); 0: upstream sets none */
 #define FORCE_REFRESH 0
 #define SCREENSAVER_REFRESH 0 /* and the lock window's, which a skip sets with it */
 #define TOO_LONG_PLAY "Too long to play on the Q2: split it into parts" /* an MP4 over the player's limit (playback.c) */

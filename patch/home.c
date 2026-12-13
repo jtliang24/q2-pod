@@ -1,7 +1,7 @@
 /* Home's Library and Streaming: their pages and the lists Home's Split shows. */
 #include "navigation.h"
 
-/* A list_row label's list_item: its parent on V2.1, its button's on V1.32. */
+/* A list_row label's list_item: its parent on V2.3, its button's on V1.32. */
 static void *row_of(void *label) {
     return M1PLUS ? P(label, W_PARENT) : P(P(label, W_PARENT), W_PARENT);
 }
@@ -168,7 +168,7 @@ void library_rows(widget_t *list) {
     widget_off_by_ctx(list, list);
 }
 
-#if !M1PLUS /* V2.1 has no Streaming page: the rows are on the Q2 Pod page (library_open) */
+#if !M1PLUS /* V2.3 has no Streaming page: the rows are on the Q2 Pod page (library_open) */
 /* Whether w, or a widget in it, shows the image name. */
 static int shows_image(widget_t *w, const char *name) {
     if (!tk_strcmp(widget_get_prop_str(w, "image", ""), name)) return 1;

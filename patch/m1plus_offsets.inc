@@ -1,11 +1,11 @@
-/* The M1 Plus's values for every name of patch/offsets.inc, which includes this file for M1PLUS: V2.1
- * layout, ABI and asset names, each found in V2.1's own code or assets (docs/m1plus-roadmap.md ground
- * rules). An upstream name missing here fails the M1 compile, so a sync gives each new one a V2.1
- * value or compiles its feature out. Names V2.1 shares with V1.32 keep V1.32's comments. */
+/* The M1 Plus's values for every name of patch/offsets.inc, which includes this file for M1PLUS: V2.3
+ * layout, ABI and asset names, each found in V2.3's own code or assets (docs/m1plus-roadmap.md ground
+ * rules). An upstream name missing here fails the M1 compile, so a sync gives each new one a V2.3
+ * value or compiles its feature out. Names V2.3 shares with V1.32 keep V1.32's comments. */
 
 /* A name whose code can't run on M1, since the hook or call site that reaches it isn't ported
  * (M1PLUS_PORTS 'unported'): #define NAME M1_UNPORTED. test/m1plus/ports.py lists each. A name that
- * code the M1 runs uses gets its V2.1 value instead. */
+ * code the M1 runs uses gets its V2.3 value instead. */
 #define M1_UNPORTED 0
 /* The same for an address code reads through I() or P(): 0 there would be arithmetic on a null pointer,
  * a GNU extension -Werror refuses. Low memory is unmapped, so a read faults as one at 0 would. */
@@ -33,11 +33,11 @@
 #define W_W 0x08
 #define W_H 0x0c
 #define W_FOCUS 0x24            /* stock focused flag byte (tests) */
-#define IM_WIDGET 0x04 /* input_method_t's editing target, V2.1's input_method_request @0x65a508 (V1.32's too) */
-/* the default input method's open keyboard window, 0 once it closes: V2.1's close handler reads it
+#define IM_WIDGET 0x04 /* input_method_t's editing target, V2.3's input_method_request @0x65a508 (V1.32's too) */
+/* the default input method's open keyboard window, 0 once it closes: V2.3's close handler reads it
  * @0x69850c to close it (V1.32's 0x0c, @0x68bbec) */
 #define IM_KEYBOARD 0x08
-/* V2.1's widget_t has one field fewer before its parent: the block to the vtable is 4 lower (parent
+/* V2.3's widget_t has one field fewer before its parent: the block to the vtable is 4 lower (parent
  * window_close and widget_to_global, emitter widget_off_by_func, children layout
  * widget_set_children_layout, vtable widget_get_type 0x70); subclasses still start at 0x78. */
 #define W_PARENT 0x44
@@ -46,15 +46,15 @@
 #define W_EMITTER 0x5c
 #define W_CHILDREN_LAYOUT 0x64
 #define W_VT 0x70
-#define VT_ON_PAINT_SELF 0x5c /* widget_vtable_t's on_paint_self, as V2.1's widget_on_paint_self (0x671d78) calls it */
-/* children_layouter_t: V2.1's str_t params is 12 bytes (V1.32's 16), so its vtable is at 0xc
+#define VT_ON_PAINT_SELF 0x5c /* widget_vtable_t's on_paint_self, as V2.3's widget_on_paint_self (0x671d78) calls it */
+/* children_layouter_t: V2.3's str_t params is 12 bytes (V1.32's 16), so its vtable is at 0xc
  * (children_layouter_default_create, 0x63f12c). The default layouter's rows and cols follow at 0x10
  * and 0x12, then its x, y and spacing bytes (its set_param, 0x63e2e4: x 0x14, y 0x15, s 0x16). */
 #define CHILDREN_LAYOUT_VTABLE 0x0c
 #define DEFAULT_LAYOUT_X_MARGIN 0x14
 #define DEFAULT_LAYOUT_SPACING 0x16
 #define EMIT_TYPE 0x08
-#define EMIT_PENDING_REMOVE 0x14 /* emitter_remove_item sets it there; V2.1 keeps no other flag */
+#define EMIT_PENDING_REMOVE 0x14 /* emitter_remove_item sets it there; V2.3 keeps no other flag */
 #define EMIT_NEXT 0x20
 #define ROW_HEIGHT 0x78         /* table_client row height */
 #define ROW_INDEX 0x78          /* table_row logical index (same slot) */
@@ -73,28 +73,28 @@
 #define EVENT_TYPE 0x00
 #define EVENT_KEY 0x18
 #define EVENT_TARGET 0x10
-#define EVENT_TIME 0x08 /* low word of the uint64 time_now_ms stamp: V2.1's event_init (0x6f8e40) stores it at 8 */
+#define EVENT_TIME 0x08 /* low word of the uint64 time_now_ms stamp: V2.3's event_init (0x6f8e40) stores it at 8 */
 #define EVENT_X 0x18           /* pointer_event_init @0x644498 */
 #define EVENT_Y 0x1c
-#define EVT_POINTER_FIRST 0xff /* the pointer events the wm dispatches: tslib_run's down 0xff (V2.1 0x63b834, as EVT_INPUT_POINTER_DOWN) */
+#define EVT_POINTER_FIRST 0xff /* the pointer events the wm dispatches: tslib_run's down 0xff (V2.3 0x63b834, as EVT_INPUT_POINTER_DOWN) */
 #define EVT_POINTER_DOWN 0x100 /* wm registers on_wm_tsdown_before_fun for this type @0x525aa0 */
 #define EVT_POINTER_MOVE_BEFORE 0x102 /* wm move-before forwards this type to the down hook @0x525a84 */
 #define EVT_POINTER_UP_BEFORE 0x104
 #define EVT_POINTER_UP 0x103
 #define EVT_POINTER_ABORT 0x107
 /* A press as the input thread queues it for window_manager_dispatch_input_event (tslib_run: 0xff
- * on the first sample with pressure, then 0x101 moves, 0x103 on release; V2.1 0x63b834); the wm
+ * on the first sample with pressure, then 0x101 moves, 0x103 on release; V2.3 0x63b834); the wm
  * turns it into EVT_POINTER_DOWN for widgets. */
 #define EVT_INPUT_POINTER_DOWN 0xff
 #define EVT_INPUT_POINTER_MOVE 0x101
 #define EVT_DESTROY 0x0c
 /* The stock settings lists the payload adds rows to, and the icons its rows borrow (each in the
- * firmware's UI assets and images; tools/build.py checks them against the rootfs). V2.1 names its
+ * firmware's UI assets and images; tools/build.py checks them against the rootfs). V2.3 names its
  * lists <page>_scrollview, and its 40 px settings icons pset_ and sset_. */
 #define VIEW_ABOUT "about_scrollview"
 #define ABOUT_FW_LABEL "scrlabel1"            /* About's FW. Version row */
 #define ABOUT_MAC_LABEL "scrlabel3"           /* About's Wi-Fi MAC row (test/m1plus/build.py) */
-#define ROW_STYLE "list_item_style"            /* V2.1's settings row (list_row_core) */
+#define ROW_STYLE "list_item_style"            /* V2.3's settings row (list_row_core) */
 #define ROW_LABEL_STYLE "srlabel_leftwhite21_style"
 #define ROW_CHEVRON "right_arrow"
 #define VIEW_SYSSET "sysset_scrollview"
@@ -103,14 +103,14 @@
 #define VIEW_PLAYSET "playset_scrollview"
 #define VIEW_BLUETOOTH "bluetooth_scrollview"
 #define BT_ROW_H 64 /* its rows' height (the list builder's list_item_create) */
-#define ICON_CHARGE 0 /* USB DAC Charging on Power has no icon, as V2.1's standby rows (m1plus_nav_power.c) */
+#define ICON_CHARGE 0 /* USB DAC Charging on Power has no icon, as V2.3's standby rows (m1plus_nav_power.c) */
 #define ICON_POWER "sset_powermanager"
-#define BOOT_ICON 0 /* Boot to on Power has no icon, as V2.1's standby rows (m1plus_nav_power.c) */
-#define STR_CARMODE "sset_carmode" /* In-Vehicle Mode's label: V2.1's System row's string */
+#define BOOT_ICON 0 /* Boot to on Power has no icon, as V2.3's standby rows (m1plus_nav_power.c) */
+#define STR_CARMODE "sset_carmode" /* In-Vehicle Mode's label: V2.3's System row's string */
 #define ICON_KEYLOCK "sset_keylock"
 #define ICON_DISPLAY "sset_display"
-/* Display's four V2.1 rows (systemset_display_page_init builds them with no icon), in its order: Brightness, Screen
- * Off, Lock screen, Atmosphere Lamp Settings; all V2.1's own (settings_icons) */
+/* Display's four V2.3 rows (systemset_display_page_init builds them with no icon), in its order: Brightness, Screen
+ * Off, Lock screen, Atmosphere Lamp Settings; all V2.3's own (settings_icons) */
 #define DISPLAY_STOCK_ICONS { ICON_DISPLAY, "sset_lighttime", "sset_screenlock", "sset_atmosphereled" }
 #define ICON_COVERMODE "pset_covermode"
 #define ICON_KEYTONE ICON_DISPLAY /* Click With Headphones is Q2 only (no buzzer): no row on M1 */
@@ -119,25 +119,25 @@
 #define ICON_BALANCE "pset_balance" /* Mono Audio's row */
 #define ICON_GAPLESS "pset_gapless"
 #define ICON_DSDOUTPUT "pset_dsdoutput" /* MQA's row */
-/* The payload's own widgets' styles: V1.32's, or V2.1's nearest of the same widget type, colour,
- * size and alignment (V2.1 has no centred 18 px label, no right-aligned 20 px scrolling label: their
+/* The payload's own widgets' styles: V1.32's, or V2.3's nearest of the same widget type, colour,
+ * size and alignment (V2.3 has no centred 18 px label, no right-aligned 20 px scrolling label: their
  * nearest are 20 px and 16 px). */
 #define STYLE_LISTITEM_BLACK "list_item_black_style"
 #define STYLE_BTN_LISTITEM "btn_listmore_style"
 #define STYLE_LABEL_WHITE18C "label_centerwhite20_style"
 #define STYLE_LABEL_WHITE20C "label_centerwhite20_style"
 #define STYLE_LABEL_WHITE20L "navbar_leftlabel_white"
-/* Now Playing's genre scroller (genre_fill, 1.6.7) stands in for V2.1's label_genre, inline white 18 px centred: V2.1's theme
+/* Now Playing's genre scroller (genre_fill, 1.6.7) stands in for V2.3's label_genre, inline white 18 px centred: V2.3's theme
  * has no such named style, and its white centred scroll label is 20 px */
 #define STYLE_SCRLABEL_WHITE16C "srlabel_msgwhite_style"
 #define STYLE_SCRLABEL_WHITE20C "srlabel_msgwhite_style"
 #define STYLE_SCRLABEL_WHITE20L "srlabel_leftwhite20_style"
 #define STYLE_SCRLABEL_WHITE20R "srlabel_item_right_gray16_styl"
 #define STYLE_SCRLABEL_WHITE24L "srlabel_leftwhite22_style"
-/* USB Storage's OK to Disconnect (usb_poll) stands in for V2.1's scrlabel_info, inline white 22 px centred: V2.1's
+/* USB Storage's OK to Disconnect (usb_poll) stands in for V2.3's scrlabel_info, inline white 22 px centred: V2.3's
  * theme has no such named style, and its white centred scroll label is 20 px */
 #define STYLE_SCRLABEL_WHITE24C "srlabel_msgwhite_style"
-/* V2.1's title-bar back button (btn_return in its pages' navigationbar_view). The payload's pages no longer copy it: the
+/* V2.3's title-bar back button (btn_return in its pages' navigationbar_view). The payload's pages no longer copy it: the
  * status bar's chevron closes them (4.2). */
 #define STYLE_NAVBAR_RETURN "navbar_btnreturn_style"
 #define ICON_RETURN "return"
@@ -148,18 +148,18 @@
 #define HOME_ROW 64
 #define HOME_ART_H 200
 #define HOME_CARD 290
-#define M1PLUS_CONTEXTS "m1plus_contexts.inc" /* V2.1's pages ringnav navigates, for patch/contexts.inc */
-/* A CHOICE picker's checked option: V2.1 has no "select" image; its pickers set "selected", and
+#define M1PLUS_CONTEXTS "m1plus_contexts.inc" /* V2.3's pages ringnav navigates, for patch/contexts.inc */
+/* A CHOICE picker's checked option: V2.3 has no "select" image; its pickers set "selected", and
  * "unselect" otherwise, as V1.32 (timezone_listitem_layout, 0x4a2388 and 0x4a2420) */
 #define CHOICE_CHECK "selected"
-/* Time zone's first zone row: V2.1's page builder (0x4a2e84) makes Automatic, then the caption, then
+/* Time zone's first zone row: V2.3's page builder (0x4a2e84) makes Automatic, then the caption, then
  * timezone_listitem_layout(item, i) for zone i - 2 */
 #define TZ_ROW 2
 /* Scan Folders' row click (0x4ace28): a tap left of x 91 ticks its row, past it opens the folder (slti 0x5b,
  * 0x4aced8) */
 #define TICK_COLUMN 91
-/* V2.1's AWTK numbers its events differently from V1.32's from focus on: one lower to the key
- * events (one entry fewer before them), two higher from the window events. Each is V2.1's value in
+/* V2.3's AWTK numbers its events differently from V1.32's from focus on: one lower to the key
+ * events (one entry fewer before them), two higher from the window events. Each is V2.3's value in
  * the same stock function that uses V1.32's: widget_on_keydown (0x670908: 0x10f, 0x111, long
  * 0x110), widget_on_keyup (0x674f10: 0x114 before children), home_page_init's on_wm_keyup_fun
  * (0x113), widget_set_focused_internal (0x10d, 0x10e), and the pages' window and value bindings. */
@@ -173,7 +173,7 @@
 #define EVT_WINDOW_CLOSE 0x12e
 #define PULL_SEARCH_PX 48       /* device tuning: release distance from the initial touch */
 #define PULL_CLAIM_PX 8
-#define QUICK_EDGE_PX 81        /* V2.1 on_wm_tsmove_fun opens the pull-down from y < 81 (0x4cdad0) */
+#define QUICK_EDGE_PX 81        /* V2.3 on_wm_tsmove_fun opens the pull-down from y < 81 (0x4cdad0) */
 #define EVT_CLICK 0x10c
 #define EVT_FOCUS 0x10d
 #define EVT_BLUR 0x10e
@@ -186,7 +186,7 @@
 #define CANVAS_LCD 0x30
 #define CANVAS_ALIGN_V 0x28
 #define CANVAS_ALIGN_H 0x2c
-#define FONT_GET_GLYPH 0x24 /* font_t's get_glyph: V2.1's font_get_glyph @0x654ab0 is V1.36's leaf, word for word */
+#define FONT_GET_GLYPH 0x24 /* font_t's get_glyph: V2.3's font_get_glyph @0x654ab0 is V1.36's leaf, word for word */
 #define LCD_FILL_COLOR 0xbc
 #define LCD_STROKE_COLOR 0xc0
 #define LCD_TEXT_COLOR 0xb8     /* lcd_set_text_color @0x64b6c4 */
@@ -336,7 +336,7 @@ static inline int arc_out(int r, int y) {
  * colour flips too when it is mostly glyph: under LIGHT_SURFACE (1/n of its area) opaque and darker
  * than LIGHT_GLYPH, so a grey or dark disc keeps its white glyph. The M1 has no iPod build, so the
  * Q2's white chevron is never loaded. */
-#define LIST_INTO_WHITE "right_arrow" /* V2.1's payload row chevron */
+#define LIST_INTO_WHITE "right_arrow" /* V2.3's payload row chevron */
 #define LIGHT_PAPER 0xf4
 #define LIGHT_INK 0x16
 #define LIGHT_SPREAD 16
@@ -377,7 +377,7 @@ static inline int arc_out(int r, int y) {
 #define LYRIC_DIM 0x808080
 #define LYRIC_REST 0x5f5f5f
 /* Now Playing (ipod-ui 4.6, tools/m1plus_ipod.py playing_page), in the 320x450 window: the top row, the art slide with the
- * art and the text under it, the dots, the bar (V2.1's x and width, a touch high around its row), the times, then V2.1's
+ * art and the text under it, the dots, the bar (V2.3's x and width, a touch high around its row), the times, then V2.3's
  * transport row. */
 #define NP_TOP_H 40
 #define NP_BACK_W 48
@@ -417,7 +417,7 @@ static inline int arc_out(int r, int y) {
 #define SPOT_TIME_X NP_BAR_X
 #define SPOT_TAG_X 56
 /* iPod settings rows (docs/ipod.md#settings): Minimal starts SET_TOP below the status bar, Classic flush, and
- * holds SET_ROWS complete SET_ROW rows (ipod-ui 4.3: six 72 px rows in the 450 px under the bar). V2.1 builds
+ * holds SET_ROWS complete SET_ROW rows (ipod-ui 4.3: six 72 px rows in the 450 px under the bar). V2.3 builds
  * each row as a list_item_style list_item holding its children itself, no inner button (m1plus_nav_rows.c):
  * a SET_STOCK_ICON icon at 12,10, a label at 60,20 (12,20 without an icon) and trailing images ending at x
  * 308 (a 57x28 switch, right_arrow, a tick), all centred on a SET_STOCK_BODY body; items made SET_STOCK_ROW
@@ -437,12 +437,12 @@ static inline int arc_out(int r, int y) {
 #define SET_STOCK_X 0
 #define SET_STOCK_W UI_W
 #define SET_STOCK_ICON 40
-#define SET_STOCK_TRAIL 258   /* a 50 px trailing image ending where V2.1's end, at x 308 */
+#define SET_STOCK_TRAIL 258   /* a 50 px trailing image ending where V2.3's end, at x 308 */
 #define SET_RIGHT_SIDE 150    /* stock children starting here keep to the right edge */
-#define SET_MAPPED "_set_row" /* a V2.1 row's custom prop once ipod_list_layout has mapped it */
+#define SET_MAPPED "_set_row" /* a V2.3 row's custom prop once ipod_list_layout has mapped it */
 /* iPod library rows (ipod-ui 4.4): LIB_ROWS complete LIB_PITCH rows from the top of the 450 px under the bar (the
- * title bar hidden), each a LIB_BODY body, as V2.1's Folders rows already are. V2.1's other library rows are 60 on a
- * 56 body (LIB_STOCK_PITCH, LIB_STOCK_BODY); their text views re-centre by half the difference. Their art keeps V2.1's
+ * title bar hidden), each a LIB_BODY body, as V2.3's Folders rows already are. V2.3's other library rows are 60 on a
+ * 56 body (LIB_STOCK_PITCH, LIB_STOCK_BODY); their text views re-centre by half the difference. Their art keeps V2.3's
  * size, LIB_ART: 40 px icons drawn 1:1 (centred) and 60 px album covers the layouter scales, so ART_INSET is
  * LIB_ART_INSET. */
 #define LIB_PITCH 64
@@ -496,21 +496,21 @@ static inline int arc_out(int r, int y) {
 #define CHARGE_RESUME 75
 #define CHARGE_POLL_MS 5000
 /* The charge switch (usb_charge.c charge_set): the AXP2101 driver's attribute, 1 charging, 0 the
- * charge current 0, which V2.1's toolsSetChargeSwitch (0x5f0444) echoes to. V2.1 keeps the USB DAC
+ * charge current 0, which V2.3's toolsSetChargeSwitch (0x5f0444) echoes to. V2.3 keeps the USB DAC
  * charging choice as PLAYSET DAC_CHARGE (the DAC screen's switch, usbdac_chargeflag). */
 #define CHARGER_SYSFS "/sys/class/power_supply/battery/charger"
 #define DAC_CHARGE_SECTION "PLAYSET"
 #define DAC_CHARGE_KEY "DAC_CHARGE"
 #define DAC_CHARGE_DEFAULT 1 /* turned On once (usb_charge.c dac_default) */
-/* check_otg_status's last reading of the ID pin PD18 (a word in V2.1's .data, 1 at boot): 0 while
+/* check_otg_status's last reading of the ID pin PD18 (a word in V2.3's .data, 1 at boot): 0 while
  * the M1 powers a USB device, which the USB charging guard reads as the Q2's g_last_otgid. */
 #define OTG_LAST_ID 0x980fb0
 /* Standby limit (docs/internals.md#standby-limit): its three choices after Off, in hours of one
- * Standby, after which the Q2 powers off. The M1 hooks V2.1's toolsIntoStandby (0x5e8d90) the same way. */
+ * Standby, after which the Q2 powers off. The M1 hooks V2.3's toolsIntoStandby (0x5e8d90) the same way. */
 #define STANDBY_LIMIT_1 1
 #define STANDBY_LIMIT_2 8
 #define STANDBY_LIMIT_3 24
-/* check_cardmount_status's request for on_wm_timer_dialogresponse's TF card toast (1.7.3, V1.32 0xa37c97): V2.1's is a
+/* check_cardmount_status's request for on_wm_timer_dialogresponse's TF card toast (1.7.3, V1.32 0xa37c97): V2.3's is a
  * word stock sets to 1 and tests for 1 (test/m1plus/build.py), so ringnav_cardmount's zero to its low byte drops it */
 #define CARD_TOAST 0xa088c8
 #define CARD_QUIET_MS 15000
@@ -550,8 +550,8 @@ static inline int arc_out(int r, int y) {
 /* Now Playing's heart and its stock click, which toggles My Fav for the playing track (manage_myfav)
  * and the heart with it; playing_page_init binds it with the window. */
 #define VIEW_FAV "btn_fav"
-/* Now Playing's, the big cover's and the volume dialog's other widgets, by V2.1's names. */
-#define NP_COLUMN_X 0 /* V2.1's column, its x and width, and its slide_view's height (Centred Now Playing's np_full) */
+/* Now Playing's, the big cover's and the volume dialog's other widgets, by V2.3's names. */
+#define NP_COLUMN_X 0 /* V2.3's column, its x and width, and its slide_view's height (Centred Now Playing's np_full) */
 #define NP_COLUMN_W 320
 #define NP_COLUMN_SLIDE_H 254
 #define VIEW_COVER "img_playcover"
@@ -568,16 +568,16 @@ static inline int arc_out(int r, int y) {
 /* The playlist page's row click, which in add mode 2 (Now Playing's hold) adds the queue's selected
  * record, with the row as context. */
 #define PLAYLIST_PICK_ADDR 0x53ef00
-/* Quick Settings: V2.1's pull-down, dialog/dropdown_dialog.bin (dialog_dropdown_dialog_init, ipod-ui 4.7) */
+/* Quick Settings: V2.3's pull-down, dialog/dropdown_dialog.bin (dialog_dropdown_dialog_init, ipod-ui 4.7) */
 #define QUICK_NAME "dropdown_dialog"
 /* Lock screen (lockscreen.c): the lock window's clock and battery, which Large lays out again. */
 #define VIEW_LOCK_TIME "dclock_time"
 #define VIEW_LOCK_DATE "dclock_date"
 #define VIEW_LOCK_LEVEL "pgbar_battery"
 #define LOCK_CLOCK_Y 60 /* Large's top line: all above the now-playing card at 362 */
-/* The Lock screen page (systemset_screensaver_page_init): view_covers holds V2.1's picture grid,
+/* The Lock screen page (systemset_screensaver_page_init): view_covers holds V2.3's picture grid,
  * 90 x 135 pictures three to a row, over its Time show and About rows; its visit binds the first
- * SAVER_PICTURES pictures' clicks to V2.1's pick (saver_pick). */
+ * SAVER_PICTURES pictures' clicks to V2.3's pick (saver_pick). */
 #define VIEW_SAVER_COVERS "view_covers"
 #define VIEW_SAVER_TIME "listitem_time"
 #define VIEW_SAVER_ABOUT "listitem_about"
@@ -588,7 +588,7 @@ static inline int arc_out(int r, int y) {
 #define SAVER_ROW 143
 #define SAVER_ITEM 58 /* Time show to About */
 #define VIEW_LOCK_BATTERY "img_battery"
-/* The status bar's widgets by name (ipod-ui 4.2): V2.1's system_bar.bin has img_playstate, img_btclass and the battery as
+/* The status bar's widgets by name (ipod-ui 4.2): V2.3's system_bar.bin has img_playstate, img_btclass and the battery as
  * a progress bar over its icon, and no label_eq, label_idle or label_battery; the rewrite adds view_battery. A name
  * absent from the bar is a null lookup, which bar_state_sync tolerates. */
 #define STATUSW_BT "img_btclass"
@@ -637,7 +637,7 @@ static inline int arc_out(int r, int y) {
 #define WHEEL_TICK_UNITS 28
 #define WHEEL_INFO_EVENT 0x20 /* event type: 0x110 key down, 0x114 key up */
 #define WHEEL_INFO_KEY 0x38   /* the event's key (EVENT_KEY) */
-/* main_loop_queue_event (0x65d118) is V2.1's leaf too, its queue_event slot at +0x18; the M1 doesn't take
+/* main_loop_queue_event (0x65d118) is V2.3's leaf too, its queue_event slot at +0x18; the M1 doesn't take
  * upstream's QUEUE_LEAF (1.6.4: Wheel QS's lift flooded the queue with the touch thread's empty events).
  * main_loop_simple_init (0x698158) stores its 20-entry queue at +0x38; event_queue_send (0x6a8070)
  * uses the same four halfword counters as V1.36. The loop's poster drops the oldest on a full queue. */
@@ -646,23 +646,23 @@ static inline int arc_out(int r, int y) {
 #define WHEEL_QUEUE_FREE 8
 /* The stale press backstop (navigation.c stale_heal, 1.6.4) runs on the M1 too: m1plus_nav_input.inc notes
  * each finger that reaches the window manager. Its --dev note (stale_note, q2-wheel.log) is the Q2's alone,
- * so main_loop_simple's pressed byte is unread here. V2.1's is 0x44 as V1.32's: input_dispatch_to_main_loop
+ * so main_loop_simple's pressed byte is unread here. V2.3's is 0x44 as V1.32's: input_dispatch_to_main_loop
  * (0x63b270) sets it on a press and clears it on the release. stale_heal reads the window manager's own flag
  * (window_manager_get_pointer_pressed 0x67c2f0: vtable +0x88, slot +0x44, wm+0x104). */
 #define LOOP_PRESSED M1_UNPORTED
 #define STALE_TOUCH_MS 5000
-/* An empty Library list's page (navigation.c empty_toast): V2.1's window_base_on_event (0x67ad5c) sets the
+/* An empty Library list's page (navigation.c empty_toast): V2.3's window_base_on_event (0x67ad5c) sets the
  * window's stage 3 on EVT_WINDOW_OPEN (0x12b, 0x67ae24), as V1.32's. */
 #define WINDOW_STAGE_OPENED 3
 #define EMPTY_POLL_MS 50
-/* V2.1 has no wheel lockout and no Return key latch. on_wm_keyup_fun (0x4cdc4c) drops a power
+/* V2.3 has no wheel lockout and no Return key latch. on_wm_keyup_fun (0x4cdc4c) drops a power
  * (knob) release while this byte or g_power_longkey (tools/build.py M1PLUS_RAW_GLOBALS) is set and
  * clears both; to_poweroptions sets this one after into_standby returns (0x4ce9dc). */
 #define BOOT_KEY_GUARD 0xa088c3
 
 /* slide_menu_scroll_to @0x5f7600 and completion @0x5f7854; animator
  * start @0x669cb0, time_elapse @0x66a2d4, scroll_set_params @0x686324. */
-/* V2.1's slide_menu has no spacer: on_scroll_done (0x6165f4) moves value - round(xoffset / h),
+/* V2.3's slide_menu has no spacer: on_scroll_done (0x6165f4) moves value - round(xoffset / h),
  * and scroll_to (0x616478) keeps xoffset at 0x88 and its animator at 0xb8, which it registers for
  * 0x127. widget_animator_t is 4 bytes on: time_elapse (0x677878) and scroll_set_params (0x690f04). */
 #define SLIDE_OFFSET 0x88
@@ -677,7 +677,7 @@ static inline int arc_out(int r, int y) {
 #define EVT_ANIM_END 0x127
 #define slide_stride(w) I(w, W_H)
 #define SLIDE_EASING 8          /* stock scroll_to easing */
-/* V2.1's easing_get (0x6f8308) indexes its 24 callbacks: the sixth (0x6f79c4) is 1 + (k - 1)^3. */
+/* V2.3's easing_get (0x6f8308) indexes its 24 callbacks: the sixth (0x6f79c4) is 1 + (k - 1)^3. */
 #define EASE_CUBIC_OUT 5 /* AWTK easing_type_t: starts at 3x the mean speed, then decelerates */
 /* Touch on the covers (coverflow.c touch), upstream's but CF_DRAG_PX */
 #define CF_DRAG_PX 100     /* finger travel per album: CF_STRIDE, the shelf's step between covers */
@@ -701,9 +701,9 @@ static inline int arc_out(int r, int y) {
 /* stSongInfo rows of p_deque_showlist and the mcl queue. */
 #define REC_ID 0x00             /* -1/-2: unknown album/artist */
 /* tidal_play's Downloads naming only: on M1, tidal_start passes no song id, so it streams stock's
- * way first. V2.1's get_tidal_trackurl (0x513ed8) hands its URL thread (0x51dd38) the whole row. */
+ * way first. V2.3's get_tidal_trackurl (0x513ed8) hands its URL thread (0x51dd38) the whole row. */
 #define REC_TIDAL_ID M1_UNPORTED
-/* tidal_start passes no song id: V2.1's two callers (0x50142c, 0x51e260) keep no audited id, so stock
+/* tidal_start passes no song id: V2.3's two callers (0x50142c, 0x51e260) keep no audited id, so stock
  * streams, uncached (patch/tidal.c, roadmap U4). */
 #define TIDAL_ID_REG "$zero"
 #define REC_NAME 0x08          /* the file name; REC_TITLE is the tag's, empty when untagged */
@@ -713,7 +713,7 @@ static inline int arc_out(int r, int y) {
 #define REC_ARTIST 0x18
 #define REC_GENRE 0x1c
 #define REC_ALBUM_ARTIST 0x24   /* albumsonger; empty or null in folder-queue records */
-#define REC_COVER 0x28          /* an online row's cover, as V2.1's get_id3info reads it (0x4e08a4) */
+#define REC_COVER 0x28          /* an online row's cover, as V2.3's get_id3info reads it (0x4e08a4) */
 #define REC_TYPE 0x34           /* 8 song, 4 directory */
 #define REC_TRACK 0x3c          /* the tag's track and disc numbers, 0 when untagged */
 #define REC_DISC 0x40
@@ -735,18 +735,18 @@ static inline int arc_out(int r, int y) {
  * its exports are offsets.inc's; demo's GOT slot for taglib_file_new is its own (-0x8dc($gp)). */
 #define MCL_LYRICS 0xa0f254
 #define MCL_LYRIC_LOCK 0xa0f260
-#define LYRIC_ROW_BUILDER 0x53be40 /* show_player_face's (0x53dad0); V2.1's one mclGetLyricTime reader */
+#define LYRIC_ROW_BUILDER 0x53be40 /* show_player_face's (0x53dad0); V2.3's one mclGetLyricTime reader */
 #define TAGLIB_NEW_GOT 0xa07c74
 #define TAGLIB_FILE_NEW 0x98e0
 #define TAGLIB_PROPERTY_GET 0xb4dc
 #define TAGLIB_PROPERTY_FREE 0xb700
-/* V2.1's seven options rows are in playmore_dialog.bin, with search at index 3.
+/* V2.3's seven options rows are in playmore_dialog.bin, with search at index 3.
  * No kind table: the M1 hook uses the native asset's order, pinned by the build suite. */
 #define PLAYMORE_ROWS 0
 #define PLAYMORE_COUNT 7
 #define PLAYMORE_SEARCH 3
 #define CLASS_ALBUMS 0xf003     /* all albums: rows open getMusicByAlbum (load_localclass_list 0xff10) */
-/* album_page's grid (V1.36's album_modetype 1): V2.1's album_page has no grid and no album_modetype, whose
+/* album_page's grid (V1.36's album_modetype 1): V2.3's album_page has no grid and no album_modetype, whose
  * stand-in reads 0, so the grid's code (navigation.c's touch map) never runs; upstream's value, copied. */
 #define ALBUM_GRID 3
 /* Marked folders stay indexed for playlists; the wrappers expand this before grouping. */
@@ -759,11 +759,11 @@ static inline int arc_out(int r, int y) {
 /* One row per album, as album_cmp tells them apart (coverflow.c; navigation.c's Era). */
 #define ALBUM_GROUP " group by album COLLATE NOCASE," \
     "ifnull(albumsonger,'') COLLATE NOCASE,case ifnull(albumsonger,'') when '' then rtrim(fileurl,replace(fileurl,'/','')) end"
-/* An album group's art track, as offsets.inc's (1.6.3): V2.1's songtable has the same cd_num, track and fileurl. */
+/* An album group's art track, as offsets.inc's (1.6.3): V2.3's songtable has the same cd_num, track and fileurl. */
 #define ALBUM_TRACK \
     "substr(min(substr(10000+min(max(ifnull(cd_num,0),0),9999),2)||" \
     "substr(10000+min(max(ifnull(track,0),0),9999),2)||fileurl),9)"
-/* An artist's albums. V2.1 loads them with this class too: loadAlbumList stores 0xff01 in classinfo_save,
+/* An artist's albums. V2.3 loads them with this class too: loadAlbumList stores 0xff01 in classinfo_save,
  * then branches to loadLocalClassList (0x4eeff8, 0x4ef070), where V1.32 loads 0xff11 (ringnav_localclass's
  * artist_tab). */
 #define CLASS_ARTIST_ALBUMS 0xff01
@@ -771,7 +771,7 @@ static inline int arc_out(int r, int y) {
 /* The hold menu's Go to (m1plus_nav_goto.c): albuminfo_page is the album's, and an artist's albums are
  * album_page with classinfo CLASS_ARTIST_ALBUMS, the Albums list's own page too */
 #define GOTO_ALBUM_PAGE "albuminfo_page"
-/* dialog_scanmusic_dialog_init's: V2.1's Update Local Music, and Scan Folders' scan (on_startscan_onclick) */
+/* dialog_scanmusic_dialog_init's: V2.3's Update Local Music, and Scan Folders' scan (on_startscan_onclick) */
 #define SCAN_DIALOG "scanmusic_dialog"
 #define GOTO_ARTIST_SHOWN (I(g_local_classinfo_save, 0) == CLASS_ARTIST_ALBUMS)
 /* playlist_page_init's context >> 16 (0x54079c): Add to Playlist's mode, 0 when browsing; its row
@@ -780,7 +780,7 @@ static inline int arc_out(int r, int y) {
 /* The playlist editor's tick (ple_tick) at the end of a compact row, before the scroll bar */
 #define PLE_TICK_X 284
 #define PLE_ROW_H LIB_PITCH
-/* ple_mutate's temporary id. V2.1's libsqlite3 is 3.19.3, which refuses HAVING without GROUP BY ("a
+/* ple_mutate's temporary id. V2.3's libsqlite3 is 3.19.3, which refuses HAVING without GROUP BY ("a
  * GROUP BY clause is required before HAVING"), so Move Up/Down said "Could not save playlist": a CASE
  * gives NULL at the top id instead, which ple_number refuses as the Q2's empty result is */
 #define PLE_TEMP_ID_SQL                                                                                \
@@ -798,7 +798,7 @@ static inline int arc_out(int r, int y) {
  * timer (0x527d88) sets the art then, and clears it */
 #define ALBUM_COVER_DONE 0xa0a17b
 /* Static mcl queue state (mclLoadPlayList @0x5ac384, mclNextSong @0x5af66c). */
-/* V2.1 keeps the same block, the words at the same offsets from MCL_POS: mclGetPlayPos (0x5d6034),
+/* V2.3 keeps the same block, the words at the same offsets from MCL_POS: mclGetPlayPos (0x5d6034),
  * mclGetPlayType, mclGetPlayMode, mclGetLastPos, mclGetRandomNum (the pool), mclCheckMplayerSocket
  * and mclGetJumpFolder/mclGetGaplessMode (bytes) read them; mclSetPlayMode (0x5d5150) closes a
  * preload with MCL_PRELOAD and MCL_FD, and the preload pick (0x5d2a9c) sets MCL_PREPOS.
@@ -815,10 +815,10 @@ static inline int arc_out(int r, int y) {
 #define MCL_FD 0xa0f35c
 #define INITCONFIG_SPEED_RET 0x4d8f30
 #define INITCONFIG_MODE_RET 0x4d8fa4
-/* tidal_start's way back for a song Download All asked for (tidal_play returns 1): V2.1's URL thread is another
+/* tidal_start's way back for a song Download All asked for (tidal_play returns 1): V2.3's URL thread is another
  * (0x51dd38), and tidal_start passes no song id (TIDAL_ID_REG), so tidal_play never returns 1 here. */
 #define TIDAL_ALL_RET M1_UNPORTED
-/* Where coverflow.c's PNG guards send a libpng error (1.8.8), at V2.1's twins: its embedded-PNG reader (0x5e0c5c)
+/* Where coverflow.c's PNG guards send a libpng error (1.8.8), at V2.3's twins: its embedded-PNG reader (0x5e0c5c)
  * and toolsGrayPngConvRgbPng (0x5e341c) are V1.36's instruction for instruction, each ending at the same offset. */
 #define PNG_READ_FAIL 0x5e0e90 /* the embedded-PNG reader, out of memory: the read structs destroyed, the file closed, no picture */
 #define PNG_GRAY_FAIL 0x5e35d4 /* toolsGrayPngConvRgbPng, a cover that isn't gray: lw $gp, the read structs destroyed, the file closed, -1 */
@@ -834,7 +834,7 @@ static inline int arc_out(int r, int y) {
 #define SORTSELECT_CLOSE 0x47d700
 #define SORTSELECT_BACK "button_return"
 #define SORTSELECT_VIEW "scrollview_sortselect"
-/* The hold menu's rows as V2.1 builds its own (dialog_sortselect_dialog_init 0x47dc30): in its
+/* The hold menu's rows as V2.3 builds its own (dialog_sortselect_dialog_init 0x47dc30): in its
  * 260 px popup (the asset's self_layout), 50 px rows, the label at 12, the check image at 224. */
 #define VIEW_SORTSELECT_TITLE "hscroll_label"
 #define STYLE_SORTSELECT_ROW "list_itemsort_style"
@@ -869,17 +869,17 @@ static inline int arc_out(int r, int y) {
 #define VIEW_BOOTVOL_DEC "btn_dec"
 #define VIEW_BOOTVOL_ADD "btn_add"
 #define VIEW_BOOTVOL_VALUE "label_vol"
-/* The T9 keyboard's pages (language.c language_keyboard, 1.9.2): V2.1's kb_default_t9 names them kb_t9cn, with the
+/* The T9 keyboard's pages (language.c language_keyboard, 1.9.2): V2.3's kb_default_t9 names them kb_t9cn, with the
  * Q2's number, symbols, lower, upper and chinese views and upper's page:lower key. */
 #define VIEW_KB_PAGES "kb_t9cn"
 #define ICON_SWITCH_ON "sset_on"
 #define ICON_SWITCH_OFF "sset_off"
-/* Playback's Gapless switch (crossfade.c GAP_SW): V2.1's list builder (0x4a16b0) names it img_gapless<i> by row, and
+/* Playback's Gapless switch (crossfade.c GAP_SW): V2.3's list builder (0x4a16b0) names it img_gapless<i> by row, and
  * its 16 rows (0x980e60) put Gapless, id 9, at 9; an image on the row's button, as the Q2's */
 #define GAPLESS_SW "img_gapless9"
 #define SCAN_THREAD 0xa08154
 #define SCAN_DONE 0xa08150
-#define BT_PAIRLIST 0xa088e0 /* stock pdeq_btpairlist (a symbol in V2.1) */
+#define BT_PAIRLIST 0xa088e0 /* stock pdeq_btpairlist (a symbol in V2.3) */
 #define BTLINKMAC 0xa088f0 /* readBtLinkMac's buffer (0x4d2b30: GOT page 0xa10000 - 0x7710) */
 #define BT_STATUS_CB 0x4d4a68 /* openBluetooth's status callback (0x4d3020), V1.32's 0x4f1a50 */
 #define BT_PROMPT_CB 0x4d2640 /* openBluetooth's prompt callback (0x4d3008), V1.32's 0x4ef600 */
@@ -942,20 +942,20 @@ static inline int arc_out(int r, int y) {
 /* Timing is behaviour, not device: Q2's values. */
 #define MARQUEE_HOLD_MS 1500
 #define MARQUEE_PASSES 3 /* the selected row's title: navigation.c marq_moved */
-#define HSCROLL_ONLY_FOCUS 0x78 /* hscroll_label_t, a char: V2.1's hscroll_label_set_only_focus (0x60d49c) */
-#define HSCROLL_TEXT_W 0x90 /* its measured text width: V2.1's get_range (0x60d5cc) reads it at 0x60d654; V1.32's 0x94 */
+#define HSCROLL_ONLY_FOCUS 0x78 /* hscroll_label_t, a char: V2.3's hscroll_label_set_only_focus (0x60d49c) */
+#define HSCROLL_TEXT_W 0x90 /* its measured text width: V2.3's get_range (0x60d5cc) reads it at 0x60d654; V1.32's 0x94 */
 #define WHEEL_FRESH_MS 1000 /* tick_gate's: the touch wheel's, which runs on the Q2 only */
 /* Classic's Home Library list (navigation.c library_rows, 1.6.7): Classic is unported */
 #define LOCALMUSIC_BG M1_UNPORTED
 /* The return addresses two live playback.c hooks compare (1.6.7): View Queue's pick of the playing file keeps it
- * playing (ringnav_start_queue), and the skip past an unplayable file is no press (ringnav_change). V2.1's View
+ * playing (ringnav_start_queue), and the skip past an unplayable file is no press (ringnav_change). V2.3's View
  * Queue is its queue dialog, whose row click (0x47a570) reaches its one jalr start_playqueue (0x47a6d8) from both
  * paths. on_wm_timer_dialogresponse's skip (0x4d0044) goes to that dialog's jalr (0x4cfbbc) with next_music in
  * $t9, which tail-branches to change_music with ra restored. */
 #define VIEW_QUEUE_RET 0x47a6e0
 #define UNPLAYABLE_NEXT_RET 0x4cfbc4
 /* ringnav_player_start's callers (1.6.7): playing_page_init's jalr start_player (0x53ee98), past its class 0xff
- * skip, and the album page's play (0x527a04), which stays on its page. V2.1 has no localmusic_albuminfo_page:
+ * skip, and the album page's play (0x527a04), which stays on its page. V2.3 has no localmusic_albuminfo_page:
  * its other two callers are SyncLink's startPlayFolderSong and startPlayClassSong. */
 #define PAGE_PICK_RET 0x53eea0
 #define ALBUM_PLAY_RET 0x527a0c
@@ -975,37 +975,37 @@ static inline int arc_out(int r, int y) {
 #define GLASS_SLACK 4
 #define BC_TITLE_PAD 12 /* the song name's inset from the art's sides */
 #define HOME_FULL_CHEVRON_SHIFT 10
-/* The confirm pop-up (4.7, tools/m1plus_ipod.py confirm_dialog): Cancel and OK rows from CONFIRM_TOP, under V2.1's
+/* The confirm pop-up (4.7, tools/m1plus_ipod.py confirm_dialog): Cancel and OK rows from CONFIRM_TOP, under V2.3's
  * prompts and Delete File's check (all end by y 106); the prompt at CONFIRM_PROMPT_PX, the Q2's 24 at 375 px. */
 #define CONFIRM_TOP 112
 #define CONFIRM_PROMPT_PX 22
 /* The default children layouter's vtable ("default", 8 words: the layout at [2]), which compact_set_row_layout
  * copies for the library rows (ipod-ui 4.4). */
 #define DEFAULT_LAYOUT_VTABLE 0x908fb4
-/* V2.1's list_view layouter (children_layouter_list_view_create, 0x60f99c): its vtable 0x908e30's layout slot,
+/* V2.3's list_view layouter (children_layouter_list_view_create, 0x60f99c): its vtable 0x908e30's layout slot,
  * which patch_code points at ipod_list_layout, and the layout it held (ipod-ui 4.3). */
 #define LIST_VIEW_LAYOUT 0x60edb0
 #define LIST_VIEW_LAYOUT_SLOT 0x908e38
 /* style_get_color's bal style_get_gradient (0x65e248) returns here (4.1). */
 #define STYLE_COLOR_GRADIENT_RET 0x65e250
-/* V2.1 has no long Return (HOLD_RETURN is Q2 only): the latch is a byte of the payload's own, which Previous's hold
+/* V2.3 has no long Return (HOLD_RETURN is Q2 only): the latch is a byte of the payload's own, which Previous's hold
  * (hold_previous, ipod-ui 4.4) arms and its release clears (m1plus_nav_knob.inc). */
 extern unsigned char m1_return_latch;
 #define RETURN_RELEASE_LATCH ((unsigned)&m1_return_latch)
-/* Enlarged Album Art's countdown (4.6): V2.1's big cover is unported, so ringnav_sleep's reset goes to a
+/* Enlarged Album Art's countdown (4.6): V2.3's big cover is unported, so ringnav_sleep's reset goes to a
  * byte of the payload's own that nothing reads. */
-/* Enlarged Art's countdown: V2.1's word, which Now Playing's 500 ms timer takes down while a song plays there
+/* Enlarged Art's countdown: V2.3's word, which Now Playing's 500 ms timer takes down while a song plays there
  * (playing_choiceshowpage 0x53ecd4); at 0 it opens bigcover_page and sets it back to BC_IDLE_FULL (0x53ecf4), 10 s. */
 #define BC_IDLE 0x981350
 #define BC_IDLE_T int
 #define BC_IDLE_FULL 20
-/* V2.1's queue: Now Playing's More opens it (0x53cd4c); V1.32's playerqueue_page isn't V2.1's, so a hold menu's
+/* V2.3's queue: Now Playing's More opens it (0x53cd4c); V1.32's playerqueue_page isn't V2.3's, so a hold menu's
  * View Queue off Shuffle opens this too. */
 #define STOCK_QUEUE_DIALOG "dialog/playqueue_dialog"
 /* Tidal's saved login, a string in theTidal (0xa44 bytes) that tidal_tidal_main_init (0x4ba564) tests before it builds
  * its page under its login page (m1_tidal_login, CALL_SITES TIDAL_LOGIN). */
 #define TIDAL_SAVED_LOGIN 0x929
-/* Night Shift (nightshift.c): the screen's lcd_mem, BGRA8888, laid out as V1.32's (V2.1's lcd_mem create @0x69d490
+/* Night Shift (nightshift.c): the screen's lcd_mem, BGRA8888, laid out as V1.32's (V2.3's lcd_mem create @0x69d490
  * and lcd_begin_frame @0x65bd28 store the same fields at the same offsets; test/m1plus/build.py). demo's tk_init is
  * 320 x 480, the panel's own portrait, so the buffer is 320 x 480 (LCD_LINE_LENGTH = 4 x LCD_W). */
 #define LCD_END_FRAME 0x7c   /* lcd_end_frame @0x65c3d8 calls it */
@@ -1017,11 +1017,11 @@ extern unsigned char m1_return_latch;
 #define LCD_OFFLINE_FB 0x110 /* the buffer drawn into */
 #define LCD_LINE_LENGTH 0x124
 #define LCD_FORMAT 0x128
-/* AWTK's BITMAP_FMT_BGRA8888, V2.1's too (bitmap_t's format above): Cover Flow's frames since 1.8.1 (opaque_frame),
+/* AWTK's BITMAP_FMT_BGRA8888, V2.3's too (bitmap_t's format above): Cover Flow's frames since 1.8.1 (opaque_frame),
  * filled BGRA (bgra) for the Q2's screen, so the M1's must say so or they draw with no format */
 #define LCD_BGRA8888 3
-/* The state record and S90play's crash log (1.6.1) run on M1: /mnt/data is V2.1's writable UBIFS. The hardware
- * watchdog (1.6.2) runs on every M1 build (2.9; navigation.c wdt_poll): V2.1 ships the Q2's soc_watchdog.ko and
+/* The state record and S90play's crash log (1.6.1) run on M1: /mnt/data is V2.3's writable UBIFS. The hardware
+ * watchdog (1.6.2) runs on every M1 build (2.9; navigation.c wdt_poll): V2.3 ships the Q2's soc_watchdog.ko and
  * libhardware2.so byte for byte, and nothing of its own opens /dev/jz_watchdog. */
 #define WDT_MS 60000
 #define WDT_LONG_MS 900000
@@ -1068,17 +1068,17 @@ extern unsigned char m1_return_latch;
 #define QS_HOLD_MS 1000
 #define VOL_PCT_PX 20 /* Classic's volume percentage: Classic is unported */
 #define REC_YEAR REC_CUE_END /* a Year ranking row's year (coverflow.c), matched, never played */
-/* 1.8.1: Shut Down?'s touch held below stock's pull band: V2.1's on_wm_tsmove_fun opens the pull-down for a touch
+/* 1.8.1: Shut Down?'s touch held below stock's pull band: V2.3's on_wm_tsmove_fun opens the pull-down for a touch
  * that began above y 81 (pressdown_y, 0x4cdad0; test/m1plus/build.py), QUICK_EDGE_PX's slti */
 #define QS_PULL_Y 81
-/* idle_info_t.ctx: dialog_modal's queued close (system.c dialog_close) reads its dialog there; V2.1's idle_info_create
+/* idle_info_t.ctx: dialog_modal's queued close (system.c dialog_close) reads its dialog there; V2.3's idle_info_create
  * keeps on_idle at 0x20 and ctx at 0x24 (test/m1plus/build.py DIALOG_CLOSE) */
 #define IDLE_CTX 0x24
 #define STREAM_BG M1_UNPORTED
 #define GLIDE_MS 300 /* a remembered row's recall glide */
 #define HOME_SLIDE_MS 200 /* Cover Flow's and the carousel's wheel step */
 #define HOME_FAST_SLIDE_MS 120 /* ... and within HOME_FAST_WINDOW_MS of the last */
-/* V2.1's hscroll_label_t (its setters and timer, 0x60d450 to 0x60dc28; test/m1plus/build.py): V1.32's layout, with no
+/* V2.3's hscroll_label_t (its setters and timer, 0x60d450 to 0x60dc28; test/m1plus/build.py): V1.32's layout, with no
  * delay of its own (m1plus_nav_marquee.inc holds the start) and the speed, offset and timer 4, 4 and 12 bytes lower */
 #define HSCROLL_LOOP 0x7a  /* a char: a pass ends on its lull and starts again (0x60db54) */
 #define HSCROLL_YOYO 0x7b  /* a char: it scrolls back instead of snapping (0x60db78) */
@@ -1086,12 +1086,12 @@ extern unsigned char m1_return_latch;
 #define HSCROLL_SPEED 0x88 /* a float, px per ms; 0 runs a pass in its duration (hscroll_label_set_speed) */
 #define HSCROLL_TIMER 0x98 /* its running timer's id; 0 stopped (hscroll_label_start) */
 #define HSCROLL_PACE 0x3d4ccccd
-#define TIMER_CTX 0x24 /* timer_info_t.ctx: V2.1's timer_info_create sets on_timer at 0x20, ctx at 0x24 */
+#define TIMER_CTX 0x24 /* timer_info_t.ctx: V2.3's timer_info_create sets on_timer at 0x20, ctx at 0x24 */
 #define IMAGE_DRAW_FILL M1_UNPORTED
 #define BAR_MAX M1_UNPORTED
 #define EASE_FOLLOW 24 /* past AWTK's 24: coverflow.c's follow, never handed to easing_get */
 #define PL_RENAME_ROW M1_UNPORTED_ADDR
-#define PLAYLIST_KEYUP_ADDR M1_UNPORTED_ADDR /* V2.1's playlist_page binds no key-up; Classic is unported */
+#define PLAYLIST_KEYUP_ADDR M1_UNPORTED_ADDR /* V2.3's playlist_page binds no key-up; Classic is unported */
 #define ARTIST_TITLE M1_UNPORTED_ADDR
 #define G_ALLSELECT_FLAG M1_UNPORTED_ADDR
 #define PLAYMORE_INTO_FIRST M1_UNPORTED
@@ -1104,7 +1104,7 @@ extern unsigned char m1_return_latch;
 #define CF_THIRD 1    /* 1: the third out stays, gone half a step past it */
 
 /* 2.0.0's names the shared code the M1 builds uses */
-#define SHUTDOWN_TIMES 10 /* system.c's tables' size: Auto-shutdown's added times are unported (setsavepower_time), and V2.1's Standby page keeps its own four */
+#define SHUTDOWN_TIMES 10 /* system.c's tables' size: Auto-shutdown's added times are unported (setsavepower_time), and V2.3's Standby page keeps its own four */
 #define PLAYMORE_CLICK M1_UNPORTED_ADDR /* upnext.c up_next_more: the ⋯ page's Queue row, from onlinematch.c's Q2-only branch */
 #define PLAYMORE_QUEUE M1_UNPORTED
 /* Centred Now Playing (np_centred.c) is unported: np_bar.c's tables name its boxes */

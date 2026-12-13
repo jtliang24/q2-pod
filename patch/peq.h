@@ -37,7 +37,7 @@ static inline void crash_note(const char *path, const char *file, const char *lo
 #else
 #include "peq_platform.h"
 #define PEQ_ROOT ""     /* host tests pass a scratch directory */
-#include "m1plus_peq.h" /* stand-ins for routines V2.1 lacks (docs/m1plus-roadmap.md U1c) */
+#include "m1plus_peq.h" /* stand-ins for routines V2.3 lacks (docs/m1plus-roadmap.md U1c) */
 void child_exit(int status) __attribute__((noreturn));
 int chapter_kill(int pid, int sig); /* chapters.c: kill(2), which demo does not import */
 int chapter_execv(const char *path, char *const *args); /* chapters.c: execve(2), the same */
@@ -517,7 +517,7 @@ enum {
     POD_TIME24H,    /* Date & Time's 24-Hour: stock's g_time24h_flag (SYSSET TIME24H), clock.c */
     POD_BT_AUTO,    /* Bluetooth's Auto Reconnect (headset_bt_autolink), on unless the key is 0 */
 #if M1PLUS
-    POD_KNOB,     /* Display's Knob: 0 Volume (V2.1's own), 1 Navigation */
+    POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
     POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
 #endif
     POD_COUNT
@@ -688,7 +688,7 @@ void addon_eq_poll(int slot, const char *id); /* addon_eq.c: app id's EQ request
 void addon_player_ask(int slot, const char *id);
 void addon_player_poll(int on);
 #if M1PLUS
-/* The active V2.1 output's level, shared by the player and full-screen card app protocols. */
+/* The active V2.3 output's level, shared by the player and full-screen card app protocols. */
 int card_output_volume(void);
 void card_set_output_volume(int v);
 #endif

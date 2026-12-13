@@ -80,7 +80,7 @@ static const char *artist_key(char *buf, void *list, unsigned i);
 int ringnav_art_name(char *buf, unsigned size, unsigned row, const char *album) {
     char key[256];
     void *list = P(p_deque_showlist, 0);
-#if M1PLUS /* V2.1's album_page also lists an artist's albums. */
+#if M1PLUS /* V2.3's album_page also lists an artist's albums. */
     const char *artist = artist_key(key, list, row);
     if (artist) return snprintf(buf, size, "%s", artist);
 #endif
@@ -293,7 +293,7 @@ static void artist_bar(void) {
 }
 #if M1PLUS
 /* An artist's albums, the n rows stock just put in p_deque_showlist (none for another tab): by
- * year or A-Z, with each row's art key and album_id. V2.1 loads them in ringnav_localclass too. */
+ * year or A-Z, with each row's art key and album_id. V2.3 loads them in ringnav_localclass too. */
 static int artist_tab(int tab, int n) {
 #else
 static int artist_list(int tab) {
@@ -545,7 +545,7 @@ int ringnav_localclass(int cls) {
     if (n > 0 && (cls == 0xf00a || cls == 0xf008 || cls == 0xf007)) n = music_records(list, 1);
     if (n > 0 && cls == 0xff10 && a) album_only(list, a, 0), n = (int)deque_size(list);
     if (n > 0 && cls == CLASS_ALBUMS) n = coverflow_split(list);
-#if M1PLUS /* V2.1 loads an artist's albums here. The same page shows the library's Albums. */
+#if M1PLUS /* V2.3 loads an artist's albums here. The same page shows the library's Albums. */
     if (cls == CLASS_ARTIST_ALBUMS) artist_tab(1, n);
     if (cls == CLASS_ALBUMS) {
         for (unsigned i = 0; i < st.art_n; ++i) free(st.art_keys[i]);

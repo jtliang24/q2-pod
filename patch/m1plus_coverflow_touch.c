@@ -3,7 +3,7 @@
 #if M1PLUS
 /* The covers' touch is coverflow.c's (touch): a drag follows the finger CF_DRAG_PX an album, the
  * release glides on at its speed, a tap brings a side cover to the centre or opens the centre one.
- * A cover's step in SLIDE_OFFSET is slide_stride's, as carousel_glide's: V2.1's covers' slide_menu
+ * A cover's step in SLIDE_OFFSET is slide_stride's, as carousel_glide's: V2.3's covers' slide_menu
  * height, where the Q2's is its item's width and spacer. */
 int stride_of(widget_t *s) { return slide_stride(s); }
 

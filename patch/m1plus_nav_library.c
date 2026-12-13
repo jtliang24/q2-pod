@@ -7,9 +7,9 @@ static int m1_home_closed(void *ctx, event_t *event) {
     if (ctx == st.stream_page) st.stream_page = 0;
     return 0;
 }
-/* V2.1 has neither page: its Home grid held the library's categories and its services as cards. The
+/* V2.3 has neither page: its Home grid held the library's categories and its services as cards. The
  * iPod Home (docs/m1plus-ipod-ui.md 4.5) opens the Library, upstream's rows in its order with
- * V2.1's own categories and maintenance, and Streaming, V2.1's native services with the payload's.
+ * V2.3's own categories and maintenance, and Streaming, V2.3's native services with the payload's.
  */
 /* Tag a service row so Configuration updates the page beneath it immediately. */
 static void m1_svc_row(void *row, int i, char *hide) {
@@ -18,7 +18,7 @@ static void m1_svc_row(void *row, int i, char *hide) {
 }
 /* Bind the native dispatcher with the row as its context: its only widget read is the name
  * (0x5357a4), parsed as a native Home id. Albums builds its own {class, record} context. The ids
- * index V2.1's Home table (get_homemenu_showinfo, 0x980fd0): 1 tidal, 2 sset_updatemusic,
+ * index V2.3's Home table (get_homemenu_showinfo, 0x980fd0): 1 tidal, 2 sset_updatemusic,
  * 3 mymusic, 5 album, 6 songer, 7 genre, 8 composer, 9 hr, 11 many, 12 recent, 13 recentadd,
  * 14 playlist, 15 cdripper. The dispatcher checks the network for 1. Id 0, HiFi Music, has no
  * row: upstream has none, and V2.3's Home dropped it (HOMEMENU's default starts at 1). */
@@ -98,7 +98,7 @@ int library_page_open(void *ctx, event_t *event) {
     m1_native_row(view, "recentadd", "13", "Recently Added");
     m1_native_row(view, "recent", "12", "Recently Played");
     library_row(view, "local_frequentplay", most_played, 0, "Most Played", 1);
-    /* no Frequent (V2.1's "many", 11): Most Played is its list, from every listen (upstream 1.7.3,
+    /* no Frequent (V2.3's "many", 11): Most Played is its list, from every listen (upstream 1.7.3,
      * home.c) */
     m1_native_row(view, "hr", "9", "Hi-Res");
     library_row(view, "local_longsongs", long_songs, 0, "Long Songs", 1);
@@ -107,7 +107,7 @@ int library_page_open(void *ctx, event_t *event) {
     /* after the card's other media, as upstream's Library has them (1.8.9, home.c
      * ringnav_localmusic): Apps, the card apps whose q2app says row=library on a page of their own
      * (addon.c addon_apps), in local_apps (the card app's disc, at 40 px); Games opens the
-     * card-game chooser. App Store, from System settings, uses local_store (V2.1's Update icon, as
+     * card-game chooser. App Store, from System settings, uses local_store (V2.3's Update icon, as
      * it had there). Each unless Appearance hides it. */
     if (apps) {
         void *row = library_row(view, "local_apps", addon_apps, 0, "Apps", 1);
@@ -123,7 +123,7 @@ int library_page_open(void *ctx, event_t *event) {
     if (store) library_row(view, "local_store", shelf_open, 0, "App Store", 1);
     m1_native_row(view, "composer", "8", "Composers");
     if (scrobbles) library_row(view, "local_scrobble", upload_scrobbles, 0, "Upload Scrobbles", 0);
-    /* Maintenance last, as upstream's Update Local Music: V2.1's CD ripper card (the USB host for
+    /* Maintenance last, as upstream's Update Local Music: V2.3's CD ripper card (the USB host for
      * the drive) first. */
     m1_native_row(view, "cdripper", "15", "CD Ripper");
     m1_native_row(view, "sset_updatemusic", "2", "Update Local Music");
@@ -134,6 +134,6 @@ int library_page_open(void *ctx, event_t *event) {
  * M1 compile takes the unused page; nothing calls it, so it isn't linked. */
 static void *const m1_unported_tidal_downloads __attribute__((unused)) = (void *)tidal_downloads;
 /* No trailing dots on a playlist row (navigation.c more_image, the Q2's qm_hold, 1.3.8): they open
- * playlistsmore_page, which V2.1 doesn't have; the M1's hold opens the hold menu, whose More… is
+ * playlistsmore_page, which V2.3 doesn't have; the M1's hold opens the hold menu, whose More… is
  * the editor (m1plus_nav_playlist_hold.inc). */
 #endif

@@ -1153,7 +1153,7 @@ static int install(int i) {
     bad = fclose(f) || bad;
     r = sh.cancel ? SH_CANCELLED : bad ? SH_CARD : err ? SH_NET : code != 200 ? SH_MISSING : SH_OK;
     if (!r) sh.stage = 2;
-    if (!M1PLUS && !r && *want) /* M1 Plus: V2.1's AWTK has no tk_sha256_* (m1plus.py) */
+    if (!M1PLUS && !r && *want) /* M1 Plus: V2.3's AWTK has no tk_sha256_* (m1plus.py) */
         r = !netupdate_sha256(part, got, &n) ? SH_CARD
             : n != size || strcmp(got, want) ? SH_BAD
                                              : SH_OK;

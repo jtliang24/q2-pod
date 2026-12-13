@@ -194,7 +194,7 @@ void bt_volume_poll(void) {
     if (v > limit) v = limit;
     btvol.last = cur;
     BT_VOLUME = (unsigned char)v;
-#if !M1PLUS /* V2.1's responseSetVolume (0x50f59c) keeps only volume, g_volume */
+#if !M1PLUS /* V2.3's responseSetVolume (0x50f59c) keeps only volume, g_volume */
     *(volatile signed char *)0xa527f5u = (signed char)v; /* stock responseSetVolume's level */
 #endif
     device_set_volume(v, 1);

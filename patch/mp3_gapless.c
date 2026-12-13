@@ -279,7 +279,7 @@ static const char *mp3_smpb_text(int fd, long long end, char *t, unsigned cap) {
 }
 
 /* V1.39's hciplayer addresses, each overridable: an M1 Plus build's peq_platform.h
- * (tools/m1plus.py) gives V2.1's. */
+ * (tools/m1plus.py) gives V2.3's. */
 #ifndef AUDIO_DEMUXER
 #define AUDIO_DEMUXER 0x8a1230u /* demux_audio's demuxer_desc */
 #endif

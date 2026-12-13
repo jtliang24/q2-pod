@@ -340,7 +340,7 @@ static void set_child(widget_t *c, int row_w, int row_h, int shift) {
 static widget_t *set_button(widget_t *item) {
     if (tk_strcmp(widget_get_type(item), "list_item")) return (void *)0;
 #if M1PLUS
-    /* V2.1's rows hold their children (m1plus_nav_rows.c): a row V2.1 made (SET_STOCK_ROW
+    /* V2.3's rows hold their children (m1plus_nav_rows.c): a row V2.3 made (SET_STOCK_ROW
      * high, or 0 and laid out at SET_ROW) is its own, until mapped; another height is
      * another builder's */
     int h = I(item, W_H);
@@ -368,7 +368,7 @@ static void set_row(widget_t *item) {
         unsigned n = widget_count_children(b);
         for (unsigned j = 0; j < n; ++j) {
             widget_t *c = widget_get_child(b, j);
-#if M1PLUS /* V2.1's trailing images differ in width; their right edges line up */
+#if M1PLUS /* V2.3's trailing images differ in width; their right edges line up */
             if (I(c, W_X) >= SET_RIGHT_SIDE && I(c, W_X) + I(c, W_W) - 50 > trail &&
                 !tk_strcmp(widget_get_type(c), "image"))
                 trail = I(c, W_X) + I(c, W_W) - 50;

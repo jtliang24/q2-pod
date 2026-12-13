@@ -1,11 +1,11 @@
 /* M1 Plus: the declarations navigation.h's files share of the M1's own routines
- * (docs/m1plus-roadmap.md U1c). navigation.h includes this after its headers; the V2.1 stand-ins
+ * (docs/m1plus-roadmap.md U1c). navigation.h includes this after its headers; the V2.3 stand-ins
  * and the M1's globals are m1plus_nav_shims.c's. */
 #if M1PLUS
 extern int coverflow_centre(int x, int y); /* coverflow.c */
 extern int coverflow_home_sets(void *top); /* coverflow.c: Home shows its Settings list */
-/* Upstream 1.5.5's scheduling wrapper has no V2.1 call site yet (MAINSCHEDULING_CALL).
- * It remains inert until that port; V2.1 still runs its native scheduler. */
+/* Upstream 1.5.5's scheduling wrapper has no V2.3 call site yet (MAINSCHEDULING_CALL).
+ * It remains inert until that port; V2.3 still runs its native scheduler. */
 #define player_mainscheduling() 0
 /* RETURN_RELEASE_LATCH (m1plus_offsets.inc): armed by Previous's hold (hold_previous), spent by its
  * release */

@@ -61,7 +61,7 @@ static int library_scan(int (*stock)(void *, void *), void *a, void *b, int drop
     return result;
 }
 #if M1PLUS
-/* V2.1 still uses its stock whole-card scanner. */
+/* V2.3 still uses its stock whole-card scanner. */
 extern int stock_scan_all_trampoline(void *, void *);
 int coverflow_scan_all(void *a, void *b) {
     return library_scan(stock_scan_all_trampoline, a, b, 1);
@@ -297,7 +297,7 @@ int page_h(int h) {
     const theme_t *T = theme();
 #if M1PLUS
     (void)T;
-    return h; /* PEQ and other native-height callers retain their V2.1 row heights. */
+    return h; /* PEQ and other native-height callers retain their V2.3 row heights. */
 #else
     return h == 64 ? T->page_detail : h == 48 ? T->page_row : h;
 #endif
@@ -356,7 +356,7 @@ void row_into(widget_t *item, int h) {
         widget_move_resize(label, I(label, W_X), I(label, W_Y),
                            (M1PLUS ? UI_W - 38 : 316) - I(label, W_X), I(label, W_H));
     }
-#if M1PLUS /* V2.1's small chevron in the compact row */
+#if M1PLUS /* V2.3's small chevron in the compact row */
     image_base_set_image(image_create(item, UI_W - 25, (h - 22) / 2, 13, 22), ROW_CHEVRON);
 #else
     widget_t *into = image_create(item, 302, 0, 50, h);

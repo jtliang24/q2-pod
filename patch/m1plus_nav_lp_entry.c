@@ -3,7 +3,7 @@
  * qm_hold calls it (m1plus_nav.h). */
 #if M1PLUS
 /* A touch long-press's row: the entry under the pressed point, as an index into m. The point must
- * be on the list itself, since a recycled table keeps rows past its viewport. V2.1's
+ * be on the list itself, since a recycled table keeps rows past its viewport. V2.3's
  * widget_to_local adds each widget's own scroll offset (get_offset), the list's too, so the
  * point is in the list's content; bounds() and m->height are on screen, so take the list's
  * offset off again, as bounds() does: a scroll view's (SCROLL_X, SCROLL_Y), a table's TABLE_TOP. */

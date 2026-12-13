@@ -1,4 +1,4 @@
-/* V2.1 uses playmore_dialog, whose seven rows live in its UI asset, rather than a
+/* V2.3 uses playmore_dialog, whose seven rows live in its UI asset, rather than a
  * PLAYMORE_ROWS kind table. Download Cover & Lyrics is listitem3. Keep the native
  * 50 px rows, 28 px icons and 20 px labels, with an unnamed new row under that one. */
 int ringnav_playermore(void *win, void *ctx) {

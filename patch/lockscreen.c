@@ -238,7 +238,7 @@ int lockscreen_images(void) {
 /* The Large clock: the date (22 px) centred on a top line at y 14 with the battery percent at its
  * right end, wide enough for "100%", when the Battery setting shows a percentage (the icon hides;
  * stock never sets their visibility), the time (116 px)
- * across the screen under it, all above the now-playing card (y 190). M1 Plus: Icon keeps V2.1's
+ * across the screen under it, all above the now-playing card (y 190). M1 Plus: Icon keeps V2.3's
  * icon and its level bar there; a percentage takes their place (navigation.c's ipod_lock_level). */
 static void big_clock(widget_t *win) {
     widget_t *info = widget_lookup(win, "view_timeinfo", 1),
@@ -251,7 +251,7 @@ static void big_clock(widget_t *win) {
     widget_move_resize(date, 0, 0, UI_W, 30);
     widget_move_resize(time, 0, 26, UI_W, 124);
     extern int ipod_battery(void); /* navigation.c: IPOD BATTERY, 0 Icon, else a percentage */
-#if M1PLUS                         /* the bar sits in the icon as V2.1 places them (2, 1 in) */
+#if M1PLUS                         /* the bar sits in the icon as V2.3 places them (2, 1 in) */
     extern void ipod_lock_level(void *icon, void *level);
     widget_move_resize(batt, UI_W - 54, 4, I(batt, W_W), I(batt, W_H));
     widget_move_resize(pct, UI_W - 52, 5, I(pct, W_W), I(pct, W_H));

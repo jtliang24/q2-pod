@@ -23,7 +23,7 @@
     "dialog/statusbar_dialog.bin": {
       "v21": "dialog/dropdown_dialog.bin",
       "opener": "dialog_dropdown_dialog_init",
-      "why": "the pull-down status bar: V2.1 names it dropdown_dialog (sysbar views, volume, clock, battery)"
+      "why": "the pull-down status bar: V2.3 names it dropdown_dialog (sysbar views, volume, clock, battery)"
     },
     "dialog/volume_dialog.bin": {
       "v21": "dialog/volume_dialog.bin",
@@ -43,42 +43,42 @@
     "localmusic/album_page.bin": {
       "v21": "album_page.bin",
       "opener": "album_page_init",
-      "why": "V2.1 has no localmusic/ directory: the same page at the top level"
+      "why": "V2.3 has no localmusic/ directory: the same page at the top level"
     },
     "localmusic/albuminfo_page.bin": {
       "v21": "albuminfo_page.bin",
       "opener": "albuminfo_page_init",
-      "why": "V2.1 has no localmusic/ directory: the same page at the top level"
+      "why": "V2.3 has no localmusic/ directory: the same page at the top level"
     },
     "localmusic/allmusic_page.bin": {
       "v21": "allmusic_page.bin",
       "opener": "allmusic_page_init",
-      "why": "V2.1 has no localmusic/ directory: the same page at the top level"
+      "why": "V2.3 has no localmusic/ directory: the same page at the top level"
     },
     "localmusic/artistinfo_page.bin": {
       "v21": null,
       "opener": null,
-      "why": "V2.1 has no artist page: an artist's albums load through loadLocalClassList(0xff01) (m1plus_nav_goto.c). Phase 4.4 (Library) decided it: they show on V2.1's localclass_page, laid out as the other library lists."
+      "why": "V2.3 has no artist page: an artist's albums load through loadLocalClassList(0xff01) (m1plus_nav_goto.c). Phase 4.4 (Library) decided it: they show on V2.3's localclass_page, laid out as the other library lists."
     },
     "localmusic/localclass_page.bin": {
       "v21": "localclass_page.bin",
       "opener": "localclass_page_init",
-      "why": "V2.1 has no localmusic/ directory: the same page at the top level"
+      "why": "V2.3 has no localmusic/ directory: the same page at the top level"
     },
     "localmusic/playlist_page.bin": {
       "v21": "playlist_page.bin",
       "opener": "playlist_page_init",
-      "why": "V2.1 has no localmusic/ directory: the same page at the top level"
+      "why": "V2.3 has no localmusic/ directory: the same page at the top level"
     },
     "localmusic/playlistsmore_page.bin": {
       "v21": null,
       "opener": null,
-      "why": "V2.1 has no playlist menu page (progress 60). Phase 4.4 (Library) decided it: a Playlists row's hold opens the hold menu's playlist rows (QM_PLAYLIST), whose More... is the playlist editor."
+      "why": "V2.3 has no playlist menu page (progress 60). Phase 4.4 (Library) decided it: a Playlists row's hold opens the hold menu's playlist rows (QM_PLAYLIST), whose More... is the playlist editor."
     },
     "localmusic_page.bin": {
       "v21": null,
       "opener": null,
-      "why": "V2.1 has no localmusic_page and no localmusic_page_init: the Library root is not a page of its own. Phase 4.4 (Library) decided it: the root is the payload's library_page_open page (m1plus_nav_library.c), on the Q2's page rows."
+      "why": "V2.3 has no localmusic_page and no localmusic_page_init: the Library root is not a page of its own. Phase 4.4 (Library) decided it: the root is the payload's library_page_open page (m1plus_nav_library.c), on the Q2's page rows."
     },
     "playing_page.bin": {
       "v21": "playing_page.bin",
@@ -98,7 +98,7 @@
     "playset/dsdoutput_page.bin": {
       "v21": "systemset/dsdmode_page.bin",
       "opener": "systemset_dsdmode_page_init",
-      "why": "the DSD output mode list; V2.1 keeps it under systemset/"
+      "why": "the DSD output mode list; V2.3 keeps it under systemset/"
     },
     "playset/equalizer_page.bin": {
       "v21": "playset/equalizer_page.bin",
@@ -138,12 +138,12 @@
     "playset/usbvol_page.bin": {
       "v21": "systemset/usbvolmode_page.bin",
       "opener": "systemset_usbvolmode_page_init",
-      "why": "the USB volume mode list; V2.1 keeps it under systemset/"
+      "why": "the USB volume mode list; V2.3 keeps it under systemset/"
     },
     "stream_page.bin": {
       "v21": null,
       "opener": null,
-      "why": "V2.1 has no stream_page: its Home lists the streaming apps (airplay, hifi, tidal) as pages of their own. Phase 4.5 (Home) decides the Streams row."
+      "why": "V2.3 has no stream_page: its Home lists the streaming apps (airplay, hifi, tidal) as pages of their own. Phase 4.5 (Home) decides the Streams row."
     },
     "system_bar.bin": {
       "v21": "system_bar.bin",
@@ -183,7 +183,7 @@
     "systemset/datetime_page.bin": {
       "v21": "systemset/typedatetime_page.bin",
       "opener": "systemset_typedatetime_page_init",
-      "why": "the Date & Time list (auto, manual, 24-hour): opened beside powermanager_page by the Settings handler, as V1.32 does with its datetime_page; V2.1 reuses the name datetime_page for the manual selectors"
+      "why": "the Date & Time list (auto, manual, 24-hour): opened beside powermanager_page by the Settings handler, as V1.32 does with its datetime_page; V2.3 reuses the name datetime_page for the manual selectors"
     },
     "systemset/display_page.bin": {
       "v21": "systemset/display_page.bin",
@@ -213,7 +213,7 @@
     "systemset/manualtime_page.bin": {
       "v21": "systemset/datetime_page.bin",
       "opener": "systemset_datetime_page_init",
-      "why": "the manual date and time selectors (tselector_*), which V2.1 puts in datetime_page"
+      "why": "the manual date and time selectors (tselector_*), which V2.3 puts in datetime_page"
     },
     "systemset/netservice_page.bin": {
       "v21": "systemset/netservice_page.bin",
@@ -243,12 +243,12 @@
     "systemset/sleepshutdown_page.bin": {
       "v21": null,
       "opener": null,
-      "why": "V2.1 folds the sleep timer into powermanager_page (view_sleep: switch, tselector_hour, tselector_min). Phase 4.3 (Settings pages) decides it."
+      "why": "V2.3 folds the sleep timer into powermanager_page (view_sleep: switch, tselector_hour, tselector_min). Phase 4.3 (Settings pages) decides it."
     },
     "systemset/standby_page.bin": {
       "v21": null,
       "opener": null,
-      "why": "V2.1 folds the standby list into powermanager_page (view_standby). Phase 4.3 (Settings pages) decides it."
+      "why": "V2.3 folds the standby list into powermanager_page (view_standby). Phase 4.3 (Settings pages) decides it."
     },
     "systemset/synclink_page.bin": {
       "v21": "systemset/synclink_page.bin",
@@ -290,27 +290,27 @@
   "m1_only": {
     "dialog/msginfo_dialog.bin": {
       "sha256": "d7d2b3ae29e32d62e16fcc232e482e33876cf8affe4db97b0526fc2e81fa9e26",
-      "why": "V2.1's toast (no V1.32 page maps to it): its msginfo_bg art drawn in styles, so Light Mode flips the box with its text (Phase 4.7 fixes, F)"
+      "why": "V2.3's toast (no V1.32 page maps to it): its msginfo_bg art drawn in styles, so Light Mode flips the box with its text (Phase 4.7 fixes, F)"
     },
     "dialog/rippercompleted_dialog.bin": {
       "sha256": "4c78c724e3ec8a331342091a1e21fd5f897118f6900c08e772af6a1a12199815",
-      "why": "V2.1's rip-complete prompt (no V1.32 page maps to it): its confirminfo_bg art drawn in styles, as the toast's, so Light Mode flips the box with its text"
+      "why": "V2.3's rip-complete prompt (no V1.32 page maps to it): its confirminfo_bg art drawn in styles, as the toast's, so Light Mode flips the box with its text"
     },
     "systemset/screenrotate_page.bin": {
       "sha256": "90e171d8789911ec6540cd96dfcf541295b3f6619e3f780941197695ac74a68e",
-      "why": "V2.1's Screen Rotation picker (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"
+      "why": "V2.3's Screen Rotation picker (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"
     },
     "systemset/theme_page.bin": {
       "sha256": "80ec57e66b2c8fce87d56d603fb52c6135f3806ed37897ce358d210c7729bd2a",
-      "why": "V2.1's Theme picker (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"
+      "why": "V2.3's Theme picker (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"
     },
     "systemset/updatemusic_page.bin": {
       "sha256": "fffac06c4193dde0c832b0fbde9fcac81e24d8238f194cb54d4c2e1b852b15f7",
-      "why": "V2.1's Update Local Music page (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"
+      "why": "V2.3's Update Local Music page (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"
     },
     "systemset/usbset_page.bin": {
       "sha256": "e4e9ae0835904543afc9b39f2061cb1df367cf8afd5e8e0ed85df4ea2f27ef8d",
-      "why": "V2.1's USB picker (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"
+      "why": "V2.3's USB picker (no V1.32 page maps to it): a settings list like dsdmode_page's, so M1_SETTINGS gives it the settings-page rewrite (aesthetics, 7b)"
     }
   },
   "navbar_only": {
@@ -354,7 +354,7 @@
   "immediates": [
     {
       "value": "pitch",
-      "purpose": "library row height: V2.1's 60 px rows (All Songs, the class lists, Albums, an album's tracks)",
+      "purpose": "library row height: V2.3's 60 px rows (All Songs, the class lists, Albums, an album's tracks)",
       "sites": [
         [
           "0x52a178",
@@ -376,7 +376,7 @@
     },
     {
       "value": "body",
-      "purpose": "library row body: the inner button and its children, V2.1's 56 px (All Songs, the class lists)",
+      "purpose": "library row body: the inner button and its children, V2.3's 56 px (All Songs, the class lists)",
       "sites": [
         [
           "0x52a1a8",
@@ -540,7 +540,7 @@
   "styles": {
     "default.bin": {
       "sha256": "24a8f765f315d836afa85731ca923512a506138930398683242ffaaa831b00c9",
-      "why": "V2.1's list rows are opaque dark greys (131313, black) that hide the selection bar paint_bg draws behind them, and its pressed rows are a brown tint (362221); iPod rows are transparent with a grey press (333333). V2.1's accent text on rows (the gold of the playing item) turns white as the Q2's red does. The hold menu's list_itemsort_style rows (black, 362221 pressed) are clear too: opaque, they hid the bar, and Light Mode turned them to paper under the selected row's white text. Dialogs' notpress rows and Tidal's btn_tidal_more stay (4.7, 4.5).",
+      "why": "V2.3's list rows are opaque dark greys (131313, black) that hide the selection bar paint_bg draws behind them, and its pressed rows are a brown tint (362221); iPod rows are transparent with a grey press (333333). V2.3's accent text on rows (the gold of the playing item) turns white as the Q2's red does. The hold menu's list_itemsort_style rows (black, 362221 pressed) are clear too: opaque, they hid the bar, and Light Mode turned them to paper under the selected row's white text. Dialogs' notpress rows and Tidal's btn_tidal_more stay (4.7, 4.5).",
       "edits": [
         [
           "list_item",
@@ -651,7 +651,7 @@
         "24050103",
         "0x536a44",
         "0320f809",
-        "home_page_init's pointer-up handler (0x535f9c) opens Now Playing for a release below y 415, V2.1's playing strip, which the iPod Home replaces with its rows: the binding (widget_on, event 0x103) is skipped"
+        "home_page_init's pointer-up handler (0x535f9c) opens Now Playing for a release below y 415, V2.3's playing strip, which the iPod Home replaces with its rows: the binding (widget_on, event 0x103) is skipped"
       ]
     ],
     "boot_resume": [

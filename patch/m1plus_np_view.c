@@ -92,7 +92,7 @@ static np_src_t np_src_local(void) {
                        .playing = mclGetPlayStatus() == 2 };
 }
 
-/* np_sync writes in a paint, and AWTK drops what a paint invalidates. V2.1's own writes leave the
+/* np_sync writes in a paint, and AWTK drops what a paint invalidates. V2.3's own writes leave the
  * top row out of the frame when the cover stays, so a Next within an album kept the old count on
  * screen until something repainted the row. Once, after the frame. Spotify's page writes from its
  * timer, which needs none of this. */
@@ -121,7 +121,7 @@ int np_sync(widget_t *top) { /* navigation.h's; 0: the M1 writes its times itsel
  * The local page follows stock's own key seek (0x52e354; docs/internals.md#scrub-ipod): its 250 ms
  * timer stops, the slider and label_playtime preview the target, player_seek_time commits it once
  * on exit in track seconds (it adds a CUE track's start), and the timer restarts. A paused touch on
- * its bar scrubs too (np_bar_touch); a playing one is V2.1's. Spotify's page reads the target
+ * its bar scrubs too (np_bar_touch); a playing one is V2.3's. Spotify's page reads the target
  * through np_scrub_shown, and seeks by its socket. */
 static void np_local_read(np_src_t *s) { *s = np_src_local(); }
 static void *np_local_bar(void) { return st.np_slider; }
@@ -244,14 +244,14 @@ void np_scrub_drag(const np_page_t *p, int sec, int done) {
     rearm(&st.scrub_timer, scrub_expire, SCRUB_MS);
 }
 
-/* The local bar's value-changing (ctx 0) and value-changed (ctx 1), bound after V2.1's, so they run
- * first. V2.1's own pair seeks through player_seek_time, which resumes a paused track:
+/* The local bar's value-changing (ctx 0) and value-changed (ctx 1), bound after V2.3's, so they run
+ * first. V2.3's own pair seeks through player_seek_time, which resumes a paused track:
  * value-changing (0x53e434) resets BC_IDLE, stops the page's timer and sets the page's mode word to
  * 2, and value-changed (0x53e1d0) seeks only in that mode (0x53ded8) and sets it back to 0. A touch
  * is decided at its first value-changing, st.np_drag: paused, it is the scrub's, as Spotify's bar
  * is, and its release seeks once and waits for Play (np_scrub_end); stopping value-changing is
- * enough, V2.1's mode stays 0 and its value-changed does nothing. Playing, it stays V2.1's. A
- * value-changed with no touch behind it (a value set) is V2.1's. */
+ * enough, V2.3's mode stays 0 and its value-changed does nothing. Playing, it stays V2.3's. A
+ * value-changed with no touch behind it (a value set) is V2.3's. */
 static int np_bar_touch(void *ctx, event_t *event) {
     static unsigned char
         busy; /* the preview sets the slider's value, which may send value-changed */
@@ -261,7 +261,7 @@ static int np_bar_touch(void *ctx, event_t *event) {
     if (!ctx) {
         if (!st.np_drag) st.np_drag = mclGetPlayStatus() == 3 ? 1 : 2;
         if (st.np_drag != 1) return 0;
-        *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL; /* V2.1's handler's, which no longer runs */
+        *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL; /* V2.3's handler's, which no longer runs */
     } else {
         if (st.np_drag != 1) return 0;
         st.np_drag = 2;

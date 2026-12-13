@@ -1,10 +1,10 @@
 /* M1 Plus: System Setting in the iPod's order. patch/navigation.c includes this before
  * ringnav_systemset (docs/m1plus-ipod-ui.md item 3). */
 #if M1PLUS
-/* The rows by role in upstream's sysset_order: each id's V2.1 row (0 for a row V2.1 lacks), then
- * V2.1's extras by the id they follow: Screen Rotation and Theme after Language (Display's group,
+/* The rows by role in upstream's sysset_order: each id's V2.3 row (0 for a row V2.3 lacks), then
+ * V2.3's extras by the id they follow: Screen Rotation and Theme after Language (Display's group,
  * the user's answer, Dec 6), Format card after Reset, and the rows other pages have (hidden below)
- * with upstream's hidden ones; a row no role names before About. V2.1's builder
+ * with upstream's hidden ones; a row no role names before About. V2.3's builder
  * (systemset_sysset_page_init) makes a row per syssetMenu entry, its icon get_systemset_showinfo's
  * (two tables, which differ only in Double Tap's icon, by a GPIO), and its click reads the row's
  * name, which is its menu index, so restacking keeps each click. App Store moved to the Library
@@ -21,7 +21,7 @@ static const char *const sysset_ids[] = {
     "sset_carmode" /* 6 In-Vehicle, Power's: hidden */,
     0 /* 7 General */,
     0 /* 8 System */,
-    0 /* 9 Certification, V1.39's: V2.1's sset_prove stays SYSSET_OTHER's */,
+    0 /* 9 Certification, V1.39's: V2.3's sset_prove stays SYSSET_OTHER's */,
     ICON_FOLDERJUMP /* 10 Controls */,
     "system_time" /* 11 Date & Time */,
     "system_update" /* 12 Update */,
@@ -67,7 +67,7 @@ static unsigned sysset_role(void *row, const char *const *roles, unsigned n) {
     }
     return other;
 }
-/* Restacks the rows once, each role in its place, rows of one role in V2.1's order. */
+/* Restacks the rows once, each role in its place, rows of one role in V2.3's order. */
 static void sysset_ipod_order(void *view) {
     void *rows[32];
     unsigned char role[32];
@@ -87,8 +87,8 @@ static void sysset_ipod_order(void *view) {
  * (m1plus_nav_power.c), and Buttons lock onto Controls, a row here opening Display's Controls page
  * (m1plus_nav_display.c), where Double Tap to Turn On is too. */
 int ringnav_systemset(void *win, void *ctx) {
-    /* V2.1's rows whose roles are other pages' rows now, and Language, as the Q2's (1.8.4): Q2
-     * Pod's pages and labels are English only, so V2.1's other languages read half-blank; hidden
+    /* V2.3's rows whose roles are other pages' rows now, and Language, as the Q2's (1.8.4): Q2
+     * Pod's pages and labels are English only, so V2.3's other languages read half-blank; hidden
      * until they are translated (docs/internals.md, English). */
     static const char *const hidden[] = { "system_language", "sset_carmode", "sset_keylock",
                                           "sset_doublewake", "sset_tswake" };

@@ -1,4 +1,4 @@
-/* V2.1 Streaming Configuration, included by navigation.c. */
+/* V2.3 Streaming Configuration, included by navigation.c. */
 static const char *const sc_dirs[] = { TIDAL_DIR, SPOT_DIR };
 extern int spot_soloify_running(void); /* spotify.c */
 /* Soloify's card settings, read by its relay when it connects (docs/wire.md): .delay (ms, none for
@@ -101,7 +101,7 @@ static const char *svc(int i, int label) {
     return svc_fixed[i < 1 ? i : i - st.svc_n][label];
 }
 void svc_hidden(char *s) {
-    /* V2.1 leaves the destination untouched for a missing key and an empty default. */
+    /* V2.3 leaves the destination untouched for a missing key and an empty default. */
     s[0] = 0;
     toolsReadConfig("/mnt/data/config.ini", "Q2POD", "STREAMHIDE", s, "");
 }
