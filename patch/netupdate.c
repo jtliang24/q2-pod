@@ -1267,8 +1267,10 @@ static int sh_state(int i) {
 /* Whether row i has a row: a theme always, Rockbox Themes only with Rockbox on the card, a dropped
  * app only while installed. */
 static int sh_shown(int i) {
-    if (M1PLUS && i < TH_ROW && m1_hidden(apps[i].id))
+#if M1PLUS
+    if (i < TH_ROW && m1_hidden(apps[i].id))
         return 0; /* M1 Plus: no Rockbox for it, and S90play would boot the Q2's; m1_hidden */
+#endif
     return i >= TH_ROW ||
            ((!is(i, "themes") || rockbox_available()) && (!apps[i].dropped || sh_tagged(i) >= 0));
 }
