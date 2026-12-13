@@ -1816,27 +1816,27 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # 1.5.0's Tidal lists past 50 (tidal.c tidal_pages): the playlist, album and favourite-tracks threads (hooked) each
     # fetch one page at stTidalTracks' limit (+4) and offset (+8), the favourites' offset their argument, to
     # "/tmp/tidal_%u" by pthread_self; the parser pushes each row on the deque at +12 (parseTidalColTracksJson is a
-    # branch to the playlist's). The playlist and album pages set tidaldetail_thread_run to 1, start the thread and
-    # parse once it is 2 (0x4bf26c), the threads' done store (TIDAL_PAGE_DONE, nopped). My Collection keeps its
-    # favourites thread's id (0xa088a4) and parses once pthread_kill(id, 0) says ESRCH (0x4c9774): the thread has no
-    # done store, so the hook's last page is the thread's end.
+    # branch to the playlist's). The playlist and album pages set tidaldetail_thread_run to 1, start the thread (V2.3 sets
+    # 2 itself if pthread_create fails) and parse once it is 2 (0x4bf824), the threads' done store (TIDAL_PAGE_DONE,
+    # nopped). My Collection keeps its favourites thread's id (0xa088a4) and parses once pthread_kill(id, 0) says ESRCH
+    # (0x4c9b64): the thread has no done store, so the hook's last page is the thread's end.
     flag = stock_syms['tidaldetail_thread_run']
-    for thread, store, page, slot in ((0x5183ec, 0x518590, 0x4bde18, 0x4bde24), (0x519378, 0x5194e8, 0x4be1dc, 0x4be1e8)):
+    for thread, store, page, slot in ((0x5183ec, 0x518590, 0x4be560, 0x4be55c), (0x519378, 0x5194e8, 0x4be5ec, 0x4be5e8)):
         assert words(store - 12, 4) == (0x24030002, 0x8fbc0020, 0x8f82b230, 0xa0430000) and got(store - 4) == flag
         assert demo[fileoff(stock, store):fileoff(stock, store) + 4] == bytes(4)
-        assert words(page - 0x20, 1) == (0x8f82b230,) and words(page - 0x14, 1) == (0x24110001,) and words(page, 1) == (0xa0510000,) and got(page - 0x20) == flag
+        assert words(page - 0x10, 1) == (0x8f91b230,) and words(page - 0x28, 1) == (0x24020001,) and words(page, 1) == (0xa2220000,) and got(page - 0x10) == flag
         assert got(slot) == thread and pic_gp(stock, thread) == M1PLUS_GP
     for at, n in ((0x5184e0, 0x5184f8), (0x519438, 0x519450)):
         assert got(at) == stock_syms['stTidalTracks'] and words(at + 12, 1) == (0x8c430004,) and words(n, 1) == (0x8c420008,)
     for at in (0x518524, 0x51947c, 0x51ce74):
         assert got(at) == stock_syms['pthread_self@GLIBC_2.0']
-    assert words(0x4bf268, 3) == (0x8f96b220, 0x82c20000, 0x1443005c) and got(0x4bf268) == flag and words(0x4bf244, 1) == (0x24030002,)
+    assert words(0x4bf81c, 4) == (0x8f82b230, 0x24030002, 0x80550000, 0x16a3014a) and got(0x4bf81c) == flag
     favs = stock_syms['tidalColTracksThd']
     assert favs == 0x51cd80 and not [w for w in words(favs, 0x170 // 4) if w >> 26 in (0x28, 0x29, 0x2b) and w >> 21 & 31 != 29]  # stack stores only
-    assert got(0x4c821c) == favs and words(0x4c8224, 1) == (0x8c470008,) and got(0x4c8218) == stock_syms['stTidalTracks']
-    assert got(0x4c8ed8) == stock_syms['pthread_create@GLIBC_2.2'] and words(0x4c81e0, 1) == (0xac43418c,) and got(0x4c81dc) == 0xa00000
-    assert words(0x4c9768, 1) == (0x8e44418c,) and got(0x4c9774) == stock_syms['pthread_kill@GLIBC_2.0']
-    assert words(0x4c9780, 2) == (0x24030003, 0x14430031) and words(0x4c9be0, 1) == (0x8c4688a4,)
+    assert got(0x4c8f2c) == favs and words(0x4c8f34, 1) == (0x8c470008,) and got(0x4c8f28) == stock_syms['stTidalTracks']
+    assert got(0x4c8ed8) == stock_syms['pthread_create@GLIBC_2.2'] and words(0x4c8f04, 1) == (0xae2288a4,) and got(0x4c8d94) == 0xa10000
+    assert words(0x4c9b58, 1) == (0x8e8488a4,) and got(0x4c9b64) == stock_syms['pthread_kill@GLIBC_2.0']
+    assert words(0x4c9b70, 3) == (0x00409025, 0x24020003, 0x1642008e) and words(0x4c9be0, 1) == (0x8c4688a4,)
     assert words(0x51da2c, 1)[0] == branch(0x10000000, 0x51da2c, stock_syms['parseTidalPlaylistDetailJson'])
     assert got(0x51da00) == stock_syms['_deque_push_back'] and words(0x51da08, 1) == (0x8c44000c,)
     assert {'ringnav_tidal_playlist', 'ringnav_tidal_album', 'ringnav_tidal_favs'} <= set(ps)
