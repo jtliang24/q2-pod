@@ -809,11 +809,11 @@ M1PLUS_PORTS = {
 # "ntfs-3g %s /mnt/mmc" for system() through its one addiu, and its plain "mount %s /mnt/mmc" (0x74ef2c) only when that
 # fails. The line's tail "mnt/mmc" (0x756c28) is also the folder the System Update thread (0x471680) hands
 # update_firmware (its addiu at 0x4716ac), so CARD_MOUNT_LINE keeps it there, as on the Q2.
-CARD_MOUNT_M1PLUS = (0x756c1c, (0x5474b8, 0x24a56c1c))  # addiu $a1, $a1, 0x23b0
+CARD_MOUNT_M1PLUS = (0x756c1c, (0x5474b8, 0x24a50000 | 0x756c1c & 0xffff))  # addiu $a1, $a1, <the line's low half>
 # M1 only: V2.1's Format (format_sdcard, 0x4d912c; V1.32 has none) mounts the new volume with that plain mount line, which
 # would leave a formatted card root's and every app root until the next mount. Its addiu at 0x4d92b8 takes q2mount's line
 # instead (q2mount reads only $1), so it mounts for APP_UID too, with stock's plain mount as q2mount's last try.
-FORMAT_MOUNT_M1PLUS = (0x4d92b8, 0x24a5ef2c, 0x24a56c1c)  # addiu $a1, $a1, -0x55d8 -> 0x23b0
+FORMAT_MOUNT_M1PLUS = (0x4d92b8, 0x24a50000 | 0x74ef2c & 0xffff, 0x24a50000 | 0x756c1c & 0xffff)  # both on the 0x750000 page
 # The USB charging guard's boot script and Rockbox's hand-back (build.py's S12usbcharge and BOOT_HOOK's PE22 line): the
 # M1's charge switch is the AXP2101's attribute (m1plus_offsets.inc CHARGER_SYSFS), a built-in driver's, so S12 holds
 # charging off before demo reads its DAC charging choice, and Rockbox, which never writes it, starts with charging on.
@@ -2244,6 +2244,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(patched[at:at+20] == CARD_MOUNT_LINE[0], "Unexpected USB storage's card mount line")
     patched[at:at+20] = CARD_MOUNT_LINE[1]  # the card mounted for card apps (q2mount)
     check(patched[at+12:at+20] == b'mnt/mmc\0', "the System Update's folder (0x756c28) overwritten")
+    check((0x74ef2c + 0x8000) >> 16 == (fmt + 0x8000) >> 16, "Format's mount lines are on two GOT pages")  # one lw, its addiu
     patch_word(patched, *FORMAT_MOUNT_M1PLUS, "Format mounts the new volume for card apps")
     # The iPod UI's private entries and the event ids its code reads (m1plus_ipod.json), as V2.1 has them.
     for name, original in m1plus_ipod.AUDIT['private_prologues'].items():
