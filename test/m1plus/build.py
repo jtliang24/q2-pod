@@ -102,8 +102,8 @@ def m1_boot_without_publisher(script):
 def boot_check(s90play=None):
     """S90play's dual boot under the host sh, with stand-in programs: build.py's BOOT_HOOK, or a
     built rootfs's whole S90play (its dbus start stubbed), run as init runs it."""
-    import os, subprocess, tempfile, pathlib, shutil
-    from build import BOOT_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF
+    import os, subprocess, tempfile, pathlib, shutil, time
+    from build import BOOT_HOOK, WHEEL_LOG_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF, BOOT_GIF, BOOT_GIF_FPS, BOOT_GIF_FRAME_MS, BOOT_GIF_MARGIN_MS
     with tempfile.TemporaryDirectory(prefix='q2-boot-') as tmp:
         r = pathlib.Path(tmp)
         def host(hook):
@@ -411,6 +411,23 @@ def boot_check(s90play=None):
         crash.write_text('== demo exit 137\n'); state.write_text(line); boot(True, False, status=0)
         assert crash.read_text().startswith('== demo exit 137\n== last state\n') and line in crash.read_text() and not state.exists()
         for f in (crash, copy): f.unlink(missing_ok=True)
+        # the wheel's stale-press notes (input_gates.c stale_note), on the Q2's BOOT_HOOK alone (the M1 takes no WHEEL_LOG_HOOK):
+        # a release build leaves them alone, and a --dev one takes them to the card, appended, on their own
+        if s90play is None:
+            assert 'wheel' not in script
+            wheel, wcopy = r/'mnt/data/q2-wheel.log', r/'mnt/mmc/q2-wheel.log'
+            script = host(BOOT_HOOK[1].replace(*WHEEL_LOG_HOOK))
+            wheel.write_text('== wheel: one\n'); mounts.write_text(''); boot(True, False, status=0)
+            assert wheel.exists() and not wcopy.exists() and not copy.exists()  # no card: kept
+            mounts.write_text(f'/dev/mmcblk0p1 {r}/mnt/mmc vfat rw 0 0\n'); wcopy.write_text('== wheel: earlier\n'); boot(True, False, status=0)
+            assert wcopy.read_text() == '== wheel: earlier\n== wheel: one\n' and not wheel.exists() and not copy.exists()
+            wheel.write_text('== wheel: two\n'); crash.write_text('== demo exit 137\n'); boot(True, False, status=0)
+            assert wcopy.read_text().endswith('== wheel: two\n') and copy.read_text() == '== demo exit 137\n' and not wheel.exists() and not crash.exists()
+            wcopy.write_bytes(b'x' * 262144); wheel.write_text('== wheel: three\n'); boot(True, False, status=0)
+            assert wcopy.stat().st_size == 262144 and not wheel.exists()  # the card's file stops growing
+            wcopy.write_bytes(b'x' * 262143); wheel.write_text('== wheel: four\n'); boot(True, False, status=0)
+            assert wcopy.read_bytes().endswith(b'== wheel: four\n') and not wheel.exists() and not (r/'mnt/data/q2-wheel.log.m').exists()
+            for f in (crash, copy, wheel, wcopy): f.unlink(missing_ok=True)
         # a release build mounts nothing for its log; a --dev one links q2-demo.log into a tmpfs of its own (LOG_HOOK),
         # and with the mount refused keeps /tmp's file as before. The crash log's tail reads it either way
         assert 'q2-log' not in BOOT_HOOK[1].decode()
