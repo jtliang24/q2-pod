@@ -1598,9 +1598,6 @@ void *probe_stop_c(unsigned ra) {
 }
 /* clang-format off */
 __asm__(".set push\n.set noreorder\n"
-#if M1PLUS /* V2.1's DSF check stores the stop and returns, as the ISO's: its DFF's is m1plus_peq_player_hooks.c's */
-        ".globl probe_stop_dsf\nprobe_stop_dsf:\nb probe_stop\naddiu $sp, $sp, 0xa8\n"
-#endif
         ".globl probe_stop_iso\nprobe_stop_iso:\nlw $s1, 0x3c($sp)\naddiu $sp, $sp, 0x60\n"
         "probe_stop:\naddiu $sp, $sp, -24\nsw $ra, 20($sp)\nmove $a0, $ra\njal probe_stop_c\nnop\n"
         "lw $ra, 20($sp)\nbeqz $v0, 1f\naddiu $sp, $sp, 24\nmove $s2, $v0\n"

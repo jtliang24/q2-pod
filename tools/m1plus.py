@@ -1345,14 +1345,15 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     'av_dict_free': 0x6ebd2c,
     'rg_export': 0x539894,
     'hr_mp3_seek': 0xb26458,
-    # peq.py's PROBE_STOP: the DSF, DFF and ISO checks' failure stores of the stop code (V2.1's 0xb12074). DFF's no
-    # longer has its epilogue inline (a b to the shared one at 0x479e64, the flag store in its delay slot): an M1 hook
-    'probe_stop': ((0x47b4cc, 0xac640e58, 'probe_stop_dsf'), (0x47a4d8, 0xac640e58, 'probe_stop_dff'),
-                   (0x479130, 0xac642074, 'probe_stop_iso')),  # sw $a0, 0xe58($v1)
+    # peq.py's PROBE_STOP: the ISO check's failure store of the stop code (0xb12074)
+    'probe_stop': ((0x479130, 0xac642074, 'probe_stop_iso'),),  # sw $a0, 0x2074($v1)
+    # peq.py's STOP_STORES: V2.3's DSF and DFF checks are V1.39's, each storing the stop twice mid-function
+    'stop_stores': ((0x47cb9c, 0xac432074, 'stop_dsf'), (0x47d35c, 0xac432074, 'stop_dsf'),     # sw $v1, 0x2074($v0)
+                    (0x47b4ac, 0xac432074, 'stop_dff'), (0x47b7f8, 0xac432074, 'stop_dff')),
     # peq.py's STOP_SITES, STOP_NOPS and STOP_FILL: the ISO TOC's, the AAC scan's and the ASF open's stores (lui $v0, 0xb1)
     'stop_sites': ((0x479060, 0x3c0200b1, 'stop_iso'), (0x480b14, 0x3c0200b1, 'stop_aac'), (0x483034, 0x3c0200b1, 'stop_asf')),
     'stop_nops': ((0x479070, 0x3c0200b1, 0), (0x480b20, 0x3c0200b1, 0), (0x483040, 0x3c0200b1, 0)),
-    'stop_fill': (0x46c6a4, 0xac432074, 'stop_fill'),  # sw $v1, 0xe58($v0)
+    'stop_fill': (0x46c6a4, 0xac432074, 'stop_fill'),  # sw $v1, 0x2074($v0)
     # peq.py's FORCED_EOF: mpctx in $v1 and 1 in $a0, and the jal's delay slot (lw $v1, 0x1058($sp)) overwrites mpctx: an M1 hook
     'forced_eof': (0x423310, 0xac640014, 'forced_eof'),  # sw $a0, 0x14($v1)
     # peq.py's EXIT_HOLD: {player-status\exit}'s lui is $a1's here, and $a0 is kept: an M1 hook
@@ -1681,7 +1682,7 @@ def patch_player(raw, out):  # pragma: no mutate block
         check(struct.unpack_from('<I', raw, fileoff(raw, address))[0] == word, f'hciplayer 0x{address:x}: not 0x{word:08x}')
     # the globals and targets the hooks take, against the stock words they replace
     check(prof['seek_slot'] - prof['audio_demuxer'] == 0x2c, 'Audio demuxer desc')
-    check(all(w & 0xffff == prof['stop_code'] - prof['player_globals'] for _, w, _ in prof['probe_stop']), 'Stop code')
+    check(all(w & 0xffff == prof['stop_code'] - prof['player_globals'] for _, w, _ in (*prof['probe_stop'], *prof['stop_stores'])), 'Stop code')
     check(prof['stop_fill'][1] & 0xffff == prof['stop_code'] - prof['player_globals'], 'Stop code')
     check({w for _, w, _ in prof['stop_sites']} == {0x3c020000 | prof['player_globals'] >> 16}, 'Player globals')
     check(prof['stop_flag'] - prof['player_globals'] == 0xe54 and prof['mpctx'] == 0xb00000 - 0x61d0, 'Stop flag, mpctx')
@@ -1731,7 +1732,7 @@ def patch_player(raw, out):  # pragma: no mutate block
                       '*(.MIPS.abiflags) *(.reginfo) } }')
     # peq.py's bad-next, exit and preload hooks, its FLAC seek's, its MP3 trim's and its player waits (each (address,
     # stock word, symbol))
-    hooks = (*prof['probe_stop'], *prof['stop_sites'], prof['stop_fill'], *prof['preload_close'], prof['forced_eof'],
+    hooks = (*prof['probe_stop'], *prof['stop_sites'], *prof['stop_stores'], prof['stop_fill'], *prof['preload_close'], prof['forced_eof'],
              prof['exit_hold'], prof['preload_publish'], prof['preload_failed'], prof['cold_clear'], prof['flac_gate'],
              prof['seek_nosync'], *(prof[k] for k in ('mp3_alloc', 'mp3_filter', 'mp3_read', 'mp3_fill', 'mp3_close')),
              prof['pause_wait'], prof['cmd_done'], prof['idle_wait'], *prof['dac_release'], prof['ao_init_slot'],
@@ -1782,6 +1783,8 @@ def patch_player(raw, out):  # pragma: no mutate block
     patch_site('exit_hold', jal(ps['exit_hold']), 'Exit hold')
     for address, stock, name in prof['stop_sites']:
         patch_word(data, address, stock, jal(ps[name]), 'Stop base')
+    for address, stock, name in prof['stop_stores']:
+        patch_word(data, address, stock, jal(ps[name]), 'Stop store')
     for address, stock, patched in prof['stop_nops']:
         patch_word(data, address, stock, patched, 'Stop base')
     patch_site('stop_fill', j(ps['stop_fill']), 'Stop in a fill')

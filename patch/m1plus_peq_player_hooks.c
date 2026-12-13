@@ -1,20 +1,8 @@
 /* M1 Plus: the player hooks whose V2.1 sites take other instructions than V1.32's (tools/m1plus.py
- * PLAYER_PROFILE's probe_stop, forced_eof, exit_hold and cold_clear). patch/peq_player.c includes
- * this in place of its own, after probe_stop, forced_eof_c, exit_hold_c and PRELOAD_LO; their C and
+ * PLAYER_PROFILE's forced_eof, exit_hold and cold_clear). patch/peq_player.c includes
+ * this in place of its own, after forced_eof_c, exit_hold_c and PRELOAD_LO; their C and
  * addresses are shared. */
 #if M1PLUS
-/* From 0x47a4d8 by j, the DFF check's store of the stop code: V2.1 then branches to the check's
- * shared epilogue (0x479e64, frame 0xc0) with the flag's store in the delay slot. Neither runs: the
- * epilogue is done here, and probe_stop does the rest as for DSF and ISO. The j's delay slot,
- * stock's lui $v1, is harmless. */
-__asm__(".set push\n.set noreorder\n"
-        ".globl probe_stop_dff\nprobe_stop_dff:\n"
-        "lw $s0, 0x98($sp)\nlw $s1, 0x9c($sp)\nlw $s2, 0xa0($sp)\nlw $s3, 0xa4($sp)\nlw $s4, "
-        "0xa8($sp)\n"
-        "lw $s5, 0xac($sp)\nlw $s6, 0xb0($sp)\nlw $s7, 0xb4($sp)\nlw $fp, 0xb8($sp)\nlw $ra, "
-        "0xbc($sp)\n"
-        "b probe_stop\naddiu $sp, $sp, 0xc0\n.set pop\n");
-
 /* From 0x423310 by jal, in place of stock's sw $a0, 0x14($v1) (mpctx's eof): the jal's delay slot
  * has already loaded $v1 with what the code after needs, so mpctx is read again here. $s0 is the
  * position; every register as it was. */
