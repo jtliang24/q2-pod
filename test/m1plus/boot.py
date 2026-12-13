@@ -396,13 +396,11 @@ MENU_WALK = [('menu_library', home_row(LIBRARY), 4, 'same'),
              ('menu_settings', home_row(SETTINGS), 4, 'same'),
              ('menu_settings_back', CHEVRON, 4, 'same')]
 
-# --media: a card with two 11-minute songs, a Books folder and two photos, and V2.1's songtable listing the
+# --media: a card with two 11-minute songs and a Books folder, and V2.1's songtable listing the
 # songs as its scan writes them (time and time_end 0: not CUE tracks). The card is on a tmpfs: on
 # ext4, a 32-bit guest's readdir under qemu-user fails on 64-bit directory offsets (EOVERFLOW), so
 # the payload would find it empty. The walk, patched only: Long Songs measures and lists both songs;
-# the Books folder adds no Library row (1.9.0: Books is a card app); a tap opens the photo (a hidden
-# viewer must not take it); a swipe moves to
-# the next photo and back; Spotify and Internet Radio open from their rows; Coverflow's covers (each song an album
+# the Books folder adds no Library row (1.9.0: Books is a card app); Spotify opens from its row; Coverflow's covers (each song an album
 # of its own: since 1.4.5 the ring is the albums alone) turn by swipe and open by a tap on the centre cover;
 # Shuffle Songs saves stock's Shuffle play mode.
 LONG_S = 660
@@ -419,10 +417,6 @@ def media_card(card):
     (card/'Music/long.mp3').write_bytes(xing + bytes(size - len(xing)) + (head + bytes(size - 4)) * 50)
     (card/'Books').mkdir()  # a folder like any other since 1.9.0: no Library row
     (card/'Books/Alpha.txt').write_text('A short book.\n' * 200)
-    (card/'Photos').mkdir()
-    from ipod import imagemagick
-    (card/'Photos/one.jpg').write_bytes(imagemagick('-size', '200x150', 'gradient:red-blue', 'jpg:-', data=b''))
-    (card/'Photos/two.jpg').write_bytes(imagemagick('-size', '200x150', 'gradient:green-yellow', 'jpg:-', data=b''))
 
 def media_db(path):
     import sqlite3
@@ -441,11 +435,11 @@ def media_db(path):
 
 # The Library page's rows (patch/m1plus_nav_library.c), 64 px under the 48 px title, upstream's order with V2.1's
 # categories: Shuffle, Artists, Albums, All Songs, Genres, Era, Playlists, Ratings, Recently Added, Recently Played,
-# Most Played, Hi-Res, Long Songs (no Frequent since 1.7.3), then the card's Photos (its Books folder no row since
-# 1.9.0), Composers, CD Ripper and Update Local Music: 17 rows, six showing. A slow drag held before its release scrolls by its length (no fling),
+# Most Played, Hi-Res, Long Songs (no Frequent since 1.7.3), then (the card's Books folder no row since
+# 1.9.0) Composers, CD Ripper and Update Local Music: 16 rows, six showing. A slow drag held before its release scrolls by its length (no fling),
 # from y 420 (a touch lower is V2.1's swipe up to Home): two of DRAG_PX bring Most Played to the top. Tap row centres:
 # a settling scroll must not pick the row above.
-LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 17, STATUS_H + 48, H - STATUS_H - 48, 320
+LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 16, STATUS_H + 48, H - STATUS_H - 48, 320
 def drag(x, y0, y1, steps=20):
     return [line for i in range(steps + 1) for line in (f'{x} {y0 + (y1 - y0) * i // steps} 200', 'wait 24')] + ['wait 600', f'{x} {y1} 0']
 def page_row(i, scroll=0): return tap(160, LIB_LIST_Y + 64 * i - scroll + 32)
@@ -495,13 +489,6 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('lib_mid', drag(160, 420, 420 - DRAG_PX) + ['wait 800'] + drag(160, 420, 420 - DRAG_PX), 4, ('not', 'lib')),
               ('long_songs', page_row(12, MID), 12, ('not', 'lib_mid')),  # measures, then lists
               ('long_songs_back', CHEVRON, 4, ('as', 'lib_mid')),
-              ('photos', page_row(13, MID), 6, ('not', 'lib_mid')),
-              ('photo', tap(56, 126), 5, ('not', 'photos')),         # the first tile
-              # qemu's demo decodes neither photo ("Can't open this photo"), so the move to the
-              # second and back shows only in the trace (photos.c moved); the viewer stays open.
-              ('photo_swipes', swipe(240, 250, 60, 250) + ['wait 1500'] + swipe(60, 250, 240, 250), 4, ('as', 'photo')),
-              ('photo_back', CHEVRON, 4, ('not', 'photo')),
-              ('photos_back', CHEVRON, 4, ('as', 'lib_mid')),
               ('lib_closed', CHEVRON, 4, ('as', 'home')),  # Home, its Library row chosen: its first, with no song loaded
               # Home's Folder row: V2.1's Folder view, closed by Previous.
               ('folder', home_row(FOLDER, True), 5, ('not', 'lib_closed')),
@@ -514,15 +501,13 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('cover_back', CHEVRON, 4, ('as', 'coverflow')),
               ('coverflow_back', CHEVRON, 4, ('not', 'coverflow', 'folder_back')),
               # Home's list, flung to its end: Streaming's row opens its page: native Tidal, Spotify,
-              # Internet Radio, AirPlay and Configuration. Spotify, not on the card, says so on its Now Playing page;
-              # Internet Radio opens its menu. Each closes with the chevron.
+              # AirPlay and Configuration. Spotify, not on the card, says so on its Now Playing page.
+              # Each closes with the chevron.
               ('home_end', DOWN_LIST, 4, ('not', 'coverflow_back')),
               ('streaming', home_row(STREAMING, True, HOME_END), 4, ('not', 'home_end')),
               ('spotify', page_row(1), 4, ('not', 'streaming')),
               ('spotify_back', NP_BACK, 4, ('as', 'streaming')),
-              ('radio', page_row(2), 5, ('not', 'streaming')),
-              ('radio_back', CHEVRON, 4, ('as', 'streaming')),
-              ('configuration', page_row(4), 4, ('not', 'streaming')),
+              ('configuration', page_row(3), 4, ('not', 'streaming')),
               ('configuration_back', CHEVRON, 4, ('as', 'streaming')),
              ] + LOGIN_WALK + [
               # Back at Home's end, Streaming chosen (the fling chose the visible row nearest the list's middle).
@@ -966,13 +951,13 @@ def bar_keys(build):
         page('Coverflow', home_row(COVERFLOW, True), 10, MISSES)
         step(DOWN_LIST)
         step(home_row(STREAMING, True, HOME_END))
-        page('Internet Radio', page_row(3), 5, MISSES + [(200, 8)])  # 200: V2.1's VOLUME, whose dialog holds the target until it closes
-        page('Internet Radio by Previous', page_row(3), 5, [(70, 8)], ([PREVIOUS],))
+        page('Configuration', page_row(3), 5, MISSES + [(200, 8)])  # 200: V2.1's VOLUME, whose dialog holds the target until it closes
+        page('Configuration by Previous', page_row(3), 5, [(70, 8)], ([PREVIOUS],))
         step(CHEVRON)
         step(home_row(SETTINGS, True, HOME_END))
         page('System Setting', home_row(SYSTEM, True, loaded=True), 4, [(70, 8)])
         p.kill()
-    print('M1 Plus status bar under qemu: Back and Previous still go back after a tap in the bar on Coverflow, Internet Radio and a V2.1 page, each with its control, passed.')
+    print('M1 Plus status bar under qemu: Back and Previous still go back after a tap in the bar on Coverflow, Configuration and a V2.1 page, each with its control, passed.')
 
 
 if __name__ == '__main__':
@@ -983,11 +968,11 @@ if __name__ == '__main__':
     ap.add_argument('--home-menu', action='store_true',
                     help=f'V2.1 Home cards saved ({HOME_MENU}): the iPod Home and its pages as without them')
     ap.add_argument('--media', action='store_true',
-                    help='Home in Split, a card with long songs, a Books folder and two photos: the Library, Long Songs, Photos, '
+                    help='Home in Split, a card with long songs and a Books folder: the Library, Long Songs, '
                          'Folder, Coverflow and Streaming by touch, Shuffle Songs')
     ap.add_argument('--now-playing', action='store_true', help='Now Playing and Centred in both themes: their layout, the volume band, the big cover')
     ap.add_argument('--soloify', action='store_true', help="Spotify's page on a fake Soloify in both themes: its layout, its touch, the scrub, the band, Hold Return")
-    ap.add_argument('--bar-keys', action='store_true', help='Back and Previous after a tap in the status bar, on Coverflow, Internet Radio and a V2.1 page')
+    ap.add_argument('--bar-keys', action='store_true', help='Back and Previous after a tap in the status bar, on Coverflow, Configuration and a V2.1 page')
     args = ap.parse_args()
     if args.home_menu and args.media: raise SystemExit('--home-menu and --media are separate runs')
     if args.now_playing:
@@ -1143,12 +1128,10 @@ if __name__ == '__main__':
             # TagLib rounds the MP3's frames down a second
             assert len(secs) == len(MEDIA_SONGS) and all(LONG_S - 1 <= x <= LONG_S for x in secs), (
                 f'long_songs: lengths cached as {secs}, not {LONG_S} s each')
-            assert hits['to_viewer'], 'photo: the tap on the tile never opened the viewer'
-            assert hits['swiped'] and hits['moved'], 'photo_swipes: the swipes never moved the viewer to another photo'
             assert hits['touch'], 'cover_next: no touch reached the covers'  # coverflow.c's handler (touched() is the frame's still test)
             assert hits['to_tracks'], 'cover_open: the tap on the centre cover never opened its tracks'
             assert hits['era_menu'] and hits['era_open_row'] and hits['stream_config']
-            assert hits['spot_np'] and hits['radio_open'], 'spotify, radio: the rows never opened their pages'
+            assert hits['spot_np'], 'spotify: the row never opened its page'
             assert hits['coverflow_open'] and hits['home_page'], "coverflow, folder: Home's rows never opened them"
             config = (data/'config.ini').read_text(errors='replace')
             assert re.search(r'^PLAYMODE=2$', config, re.M), 'shuffle_songs: Shuffle (2) not saved as the play mode'
