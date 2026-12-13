@@ -9,7 +9,7 @@ source = pathlib.Path(__file__).with_name('patch.py').read_text()
 exec(compile(source[:source.index('checks=0')], 'test/m1plus/patch.py', 'exec'))
 exec(compile(source[source.index('class QueueMachine'):source.index('sel=lambda m:')], 'test/m1plus/patch.py', 'exec'))
 ps = payload_syms
-# mclGetPlayStatus's word: V2.1 reads it at 0xa0f354 (its GOT page 0xa10000 - 0x541c), V1.32 at 0xa3beac
+# mclGetPlayStatus's word: V2.3 reads it at 0xa0f354 (its GOT page 0xa10000 - 0xcac), V1.32 at 0xa3beac
 PLAY_STATUS = 0xa0f354 if is_m1plus else 0xa55cc4
 FOLDER_CALLBACK = O['MCL_POOL'] - 8
 # db_song_row_callback, songs_by_path's select * rows: V2.1's 0x4e9698 (tools/m1plus.py), V1.39's 0x509ed8
@@ -1290,7 +1290,7 @@ m=single(k=3); m.options(0,2,0); assert change(m,0)[2]==0  # advanced play with 
 m=single(); m.fn('ringnav_change',0); assert m.get(ps['restart_ask'])==1; m.fn('playback_poll'); assert m.get(ps['restart_ask'])==0  # toasted once
 checks+=6
 # It asks exactly when stock, run bare, would start the file again: not when it leaves for a sibling folder or stops.
-# mclGetPlayM3uFlag's byte: V2.1 reads it at 0xa0f2f9 (its GOT page 0xa10000 - 0x547a), V1.32 at 0xa3be51
+# mclGetPlayM3uFlag's byte: V2.3 reads it at 0xa0f2f9 (its GOT page 0xa10000 - 0xd07), V1.32 at 0xa3be51
 M3U_FLAG = 0xa0f2f9 if is_m1plus else 0xa55c69
 for nxt in (0,1):
     for mode in (0,1,2,3):

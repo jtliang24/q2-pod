@@ -453,7 +453,7 @@ static inline int arc_out(int r, int y) {
 #define LIB_STOCK_PITCH 60
 #define LIB_STOCK_BODY 56
 #define LIST_DEFAULT_ITEM_HEIGHT 0x7c  /* list_view default_item_height */
-#define IMAGE_DRAW_SCALE_DOWN 5        /* "scale_down" in the stock draw type table @0x9272c0 */
+#define IMAGE_DRAW_SCALE_DOWN 5        /* "scale_down" in the stock draw type table @0x9097b0 */
 #define IMAGE_DRAW_CENTER 1            /* "center", the same table */
 /* iPod fast-scroll letter: the selected row's first character in white, LETTER_PX high, on a
  * LETTER_BOX square of the stock dark surface at LETTER_ALPHA, centred over the list. */
@@ -826,8 +826,8 @@ static inline int arc_out(int r, int y) {
 /* config_init applies the saved play mode itself at boot, before memory play reads the queue: its
  * mclSetPlayMode call (jalr 0x4e5d9c) returns here. V1.32's goes through ringnav_bootmode. */
 #define BOOT_MODE_RET 0x4e5da4
-/* mclUsbAudioSetVol (0x5ae024): the USB DAC's volume control, -1 before the first set, -2 when it
- * has none and hciplayer's soft volume (mcl-softvolflag) applies instead (0x5a9f48 opens hw:1). */
+/* mclUsbAudioSetVol (0x5d6468): the USB DAC's volume control, -1 before the first set, -2 when it
+ * has none and hciplayer's soft volume (mcl-softvolflag) applies instead (its snd_ctl_open at 0x5d669c opens hw:1). */
 #define USB_MIXER 0xa0f314 /* mclUsbAudioSetVol (0x5d6468), MCL_POS - 0x38 as in V1.32 */
 /* Stock sortselect_dialog callbacks the menu replaces: both set g_sort_changeflag, which makes
  * allmusic reload and scroll to the top on return. */

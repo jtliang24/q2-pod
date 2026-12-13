@@ -375,7 +375,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
                     (0x4d3394, 0x00000000, 0xafa40014),   # sw $4,0x14($sp), jr's delay slot
                     (0x4d33a0, 0x24040016, 0x8fa40014)),  # lw $4,0x14($sp), was li $4,0x16
         # The lock screen picture's access checks, config_init's (0x4e5460) and get_screensaver_image's
-        # (0x4d7e1c), access from -0x834($gp): a built-in wallpaper isn't a file. The Q2's build()
+        # (0x4d7e1c), access from -0x7b4($gp): a built-in wallpaper isn't a file. The Q2's build()
         # patches its two with upstream's code, as LOCKSCREEN_ACCESS's words.
         'LOCKSCREEN_ACCESS': ((0x4e66a4, 0x0320f809, 'lockscreen_access'), (0x4d7ea8, 0x0320f809, 'lockscreen_access')),
         # online_lyricthd (0x50a718) runs the hooked kugou_obtainlyric (LRCLIB, then Kugou), then NetEase's
@@ -2177,8 +2177,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     payload_end = max(v + m for _, (t, _, v, _, _, m, _, _) in segments((out/'patch.elf').read_bytes()) if t == 1)
     # The M1's cap is upstream's plus its own: its scratch is upstream's plus the M1's pages' (Now Playing, Home, the
     # visualizer), so M1PLUS_SCRATCH_MAX is SCRATCH_MAX and 32 KB more (1.8.1's Cover Flow letters and loader had put a
-    # --dev build 324 bytes past 1.8.1's 128 KB; 1.8.8's 64 card-app slots, upstream's 192 KB). V2.1's demo maps nothing
-    # above its data's end (0xa10fc8), and the heap starts past the payload's segment (docs/m1plus-roadmap.md, the 1.3.8
+    # --dev build 324 bytes past 1.8.1's 128 KB; 1.8.8's 64 card-app slots, upstream's 192 KB). V2.3's demo maps nothing
+    # above its data's end (0xa15738), and the heap starts past the payload's segment (docs/m1plus-roadmap.md, the 1.3.8
     # step), so the bound is headroom, not a neighbour.
     check(ps['__scratch_end'] <= payload_end <= SCRATCH + M1PLUS_SCRATCH_MAX, f'Scratch state exceeds its {M1PLUS_SCRATCH_MAX >> 10} KB')
     patched = bytearray(raw_demo)

@@ -983,7 +983,7 @@
       [
         "0x4748f4",
         "0x8f82a964",
-        "dropdown_dialog's visit reads syssetinto_flag (GOT gp-0x5694) at img_sysset"
+        "dropdown_dialog's visit reads syssetinto_flag (GOT gp-0x569c) at img_sysset"
       ],
       [
         "0x4748fc",
@@ -993,7 +993,7 @@
       [
         "0x474874",
         "0x8f82a954",
-        "and playsetinto_flag (GOT gp-0x56a4) at img_playset"
+        "and playsetinto_flag (GOT gp-0x56ac) at img_playset"
       ],
       [
         "0x47487c",
@@ -1127,12 +1127,12 @@
       [
         "0x53f088",
         "0x8f83ac54",
-        "the selection: pvec_selectrecord (GOT gp-0x53b0), which qm_select's batch_init_selectrecord and batch_set_selectitem set"
+        "the selection: pvec_selectrecord (GOT gp-0x53ac), which qm_select's batch_init_selectrecord and batch_set_selectitem set"
       ],
       [
         "0x53f174",
         "0x8f82ac0c",
-        "mode 1's rows: pdeq_showlist (GOT gp-0x53f8), the hold menu's list (qm_list); mode 2's are mcl_pdeqplaylist"
+        "mode 1's rows: pdeq_showlist (GOT gp-0x53f4), the hold menu's list (qm_list); mode 2's are mcl_pdeqplaylist"
       ],
       [
         "0x53f0b8",
