@@ -95,7 +95,7 @@ else:
     THEME_STYLES = None
     UI_PAGES = None
     FREE_GOT = 0xa3f8d4
-    MALLOC_GOT, COVER_COPY, COVER_DESTROY = 0xa40120-0xabc, 0x5c9edc, 0x5c9788
+    MALLOC_GOT, COVER_COPY, COVER_DESTROY = 0xa3f74c, 0x5c9edc, 0x5c9788
 def ui_page(page):  # M1 Plus: a page V2.1's navigator can't open fails the scenario
     assert UI_PAGES is None or page in UI_PAGES, f'no such V2.1 page: {page}'
     return page
@@ -11174,8 +11174,8 @@ TAG_TEXT, CUE_TEXT, SCAN_DIRS = (SITES[n] for n in ('TAG_TEXT', 'CUE_TEXT', 'SCA
 class TagTextMachine(Machine):
     def __init__(self,patched=True):
         super().__init__(patched)
-        self.word((0xa03ed0-0xd4c) if is_m1plus else (0xa548f0-0xabc),0x1000014); self.handlers[0x1000014]='t:malloc'  # lazy-bound, as RolloverMachine's
-        self.word((0xa03ed0-0xbdc) if is_m1plus else 0xa53e20,0x1000010); self.handlers[0x1000010]='t:free'
+        self.word((0xa03ed0-0xd4c) if is_m1plus else 0xa3f74c,0x1000014); self.handlers[0x1000014]='t:malloc'  # lazy-bound, as RolloverMachine's
+        self.word((0xa03ed0-0xbdc) if is_m1plus else 0xa3f8d4,0x1000010); self.handlers[0x1000010]='t:free'
         self.handlers[syms['strcpy@GLIBC_2.0']]='t:strcpy'; self.handlers[syms['toolsIconvConvert']]='t:iconv'
         self.handlers[syms['strcmp@GLIBC_2.0']]='t:strcmp'  # on bytes: GBK isn't UTF-8
         self.mock('snprintf@GLIBC_2.0'); self.iconv=0
@@ -12788,7 +12788,7 @@ class RolloverMachine(CoverflowMachine):
         self.handlers[0x5d5614]='r:directory'; self.handlers[0x5d58e4]='r:directory'
         self.handlers[0x5bf504]='r:decoder_start'
         # Lazy-bound malloc, as used by stock player_refresh_playqueue.
-        self.word((0xa03ed0-0xd4c) if is_m1plus else (0xa548f0-0xabc),0x1000014); self.handlers[0x1000014]='r:malloc'
+        self.word((0xa03ed0-0xd4c) if is_m1plus else 0xa3f74c,0x1000014); self.handlers[0x1000014]='r:malloc'
         for name in ('strcpy@GLIBC_2.0','strncmp@GLIBC_2.0','strstr@GLIBC_2.0','strchr@GLIBC_2.0',
                      'toolsGetMusicInfo','toolsGetFileSize','toolsGetAlbumCover','toolsGetExternCover',
                      'access@GLIBC_2.0','remove@GLIBC_2.0','usleep@GLIBC_2.0','fork@GLIBC_2.0'):
@@ -23721,8 +23721,8 @@ if 'toolsGetMusicInfo' in HOOKS:
                 super().__init__(patched); self.fail=fail; self.png=[]; self.live=set()
                 for n in ('fopen@GLIBC_2.2','fread@GLIBC_2.0','rewind@GLIBC_2.0','_setjmp@GLIBC_2.0','fclose@GLIBC_2.2','printf@GLIBC_2.0',
                           *('png_%s@PNG12_0'%n for n in self.LIBPNG)): self.handlers[syms[n]]='png:'+n.split('@')[0]
-                self.word(GP-0x9f8,self.MALLOC); self.handlers[self.MALLOC]='png:malloc'  # malloc's GOT slot, and free's
-                self.handlers[self.get(GP-0x870)]='png:free'
+                self.word(GP-0x9d4,self.MALLOC); self.handlers[self.MALLOC]='png:malloc'  # malloc's GOT slot, and free's
+                self.handlers[self.get(GP-0x84c)]='png:free'
             def hook(self,u,address,size,unused):
                 name=self.handlers.get(address,'')
                 if not name.startswith('png:'): return super().hook(u,address,size,unused)

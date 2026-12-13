@@ -1340,7 +1340,7 @@ PREV_KEY,NEXT_KEY=syms['prev_quick_click'],syms['next_quick_click']
 # V2.1's quick clicks take the key event and filter on its time (+8), 1000 ms from the last change key's, where V1.32's
 # read toolsmtimer and keep 500; V2.1's toast stops Play, Previous and Next in a leaf (0x4783b0, its key-up's). The
 # rest of the V1.32 code entered below has its V2.1 twin beside it (work/unported/r2/2.2/firstcheck.md).
-DEMO_GP=0xa03ed0 if is_m1plus else 0xa548f0
+DEMO_GP=0xa03ed0 if is_m1plus else 0xa40120
 KEY_GAP=1100 if is_m1plus else 600  # above prev_quick_click's own filter
 class KeyMixin:
     def keys(self,status=2,sec=100):
