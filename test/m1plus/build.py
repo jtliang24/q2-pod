@@ -1656,6 +1656,17 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert pic_gp(stock, 0x5e07d0) == M1PLUS_GP and got(0x5e0800) == stock_syms['sqlite3_open']
     assert words(0x5e07f4, 4) == (0x8e02f3e4, 0x14400008, 0x24110001, 0x8f99f7b4) and words(0x5e0804, 2) == (0x0320f809, 0x2605f3e4)
     assert words(0x5e0818, 1) == (0xae00f3e4,)
+    # PLAYLIST_ORDER: get_sorted_playlist_music (0x4ee3ec) snprintfs its select from GOT -0x7fe0's page (0x750000) plus
+    # 0xb00, the ORDER BY id DESC one, where getMusicByPlayList's plain one is 0xb40; then bal playlist_sort_by_alphabet,
+    # whose byte goes to toolsQueryDbTable as its last argument (move $a3, $v0). Its two callers load it by its GOT.
+    page = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x7fe0))[0]
+    assert page == 0x750000 and stock_syms['get_sorted_playlist_music'] == 0x4ee3ec
+    for at, sql in ((0xb00, b'select * from %s where id > 100 and cd_num=%d ORDER BY id DESC\0'),
+                    (0xb40, b'select * from %s where id > 100 and cd_num=%d\0')):
+        assert stock[fileoff(stock, page + at):fileoff(stock, page + at) + len(sql)] == sql
+    assert got(0x4ee434) == stock_syms['playlist_sort_by_alphabet'] and words(0x4ee43c, 4)[1:3] == (0x02002825, 0x8fbc0018)
+    assert words(0x4ee448, 1) == (0x00403825,) and got(0x4ee454) == stock_syms['toolsQueryDbTable']
+    assert got(0x4eee10) == got(0x4e3b80) == stock_syms['get_sorted_playlist_music']
     # XFADE_BOOT_CALL (1.8.9's xfade_boot): config_init's read of [PLAYSET] GAPLESS, its jalr toolsReadConfig with the
     # key in the slot (a GOT page plus an addiu), then atoi and mclSetGaplessMode(value & 1) in the next jalr's slot.
     assert stock_syms['config_init'] < 0x4e59dc and got(0x4e59dc) == stock_syms['toolsReadConfig']

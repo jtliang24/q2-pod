@@ -470,6 +470,17 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # at 0x5e0800, pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out
         # playlist art's reader (Playlist View, 1.8.0).
         'STOCK_DB_OPEN': ((0x5e0804, 0x0320f809, 'stock_db_open'), (0x5e0800, 0x8f99f7b4, None)),
+        # V2.3's playlist sort (playlist_sort_dialog, [SYSSET] PLAYLISTSORTSELECT) held at V2.1's order, the stored
+        # one, which Edit Playlist's Move Up/Down and pl_pick keep (playlists.c ple_query). A playlist's songs
+        # (loadLocalClassList's playlist class, 0x4eee10) and its resume (memeory_startplayer, 0x4e3b80) load through
+        # get_sorted_playlist_music (0x4ee3ec): its select adds ORDER BY id DESC, newest first, and its last argument
+        # is playlist_sort_by_alphabet's saved byte. The format's addiu takes getMusicByPlayList's plain one on the
+        # same page (0x750b00 -> 0x750b40), so ringnav_library_query adds its order by id asc as on V2.1 (after the
+        # DESC it would have made the select fail), and the bal to playlist_sort_by_alphabet (its lw $t9 pinned)
+        # becomes move $v0, $zero, so a key saved under stock V2.3 sorts nothing. Nothing on the M1 writes the key or
+        # opens the dialog: its button is on the album pages' title bar (0x528a1c), which the iPod pages hide.
+        'PLAYLIST_ORDER': ((0x4ee41c, 0x24c60b00, 0x24c60b40), (0x4ee434, 0x8f99ab38, None),
+                           (0x4ee438, 0x0411a3be, 0x00001025)),
         # 1.8.1's DIALOG_CLOSE at V2.1's twin: dialog_modal (0x653430) ends with bal idle_add(close, dialog), the close
         # (0x652f04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
         # dialog still open. V2.1's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
@@ -569,6 +580,7 @@ CALL_SITE_PURPOSES = {
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
+    'PLAYLIST_ORDER': "a playlist's songs keep their stored order, V2.3's sort held",
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
     'STOCK_DB_OPEN': "stock's database waits out a reader",
     'DIALOG_CLOSE': "a modal dialog's close skips one already gone",
