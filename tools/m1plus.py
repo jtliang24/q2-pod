@@ -9,7 +9,7 @@ import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
-                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, WIFI_LPS, ICONS,
+                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
@@ -77,9 +77,6 @@ WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
 GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
 BLUEALSA_SHA = '23a586376a3a90364247fe339419eec3b71a28d97e5daac768b937f5c48a8bb7'  # the same binary in Q2 V1.39 and M1 Plus V2.3
-# V2.1 also reads the RTC back each time demo starts (platform_init's toolsGetRtcTime), local time
-# too: it reads UTC as well, or every start would shift the clock by the zone's offset.
-RTC_READ_M1PLUS = (b'hwclock -s\0\0', b'hwclock -su\0')
 # V2.1's lock clock formats: its 12-hour clock_time pair written as the 24-hour one (build.py's until 2.0.0, whose
 # V1.39 lock clock is 24-hour only).
 LOCK_CLOCK_12H = (b'hh:mm\0\0\0HH:TT\0', b'hh:mm\0\0\0H:mm\0\0')
@@ -2253,7 +2250,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(patched.count(b'V2.3\0') == 1, 'Version literal is not unique')
     off = patched.find(b'V2.3\0')
     patched[off:off+len(version)+1] = version.encode() + b'\0'
-    for rtc in [RTC_WRITE, RTC_READ_M1PLUS, WIFI_LPS]:
+    for rtc in [RTC_WRITE, RTC_READ, WIFI_LPS]:  # RTC_READ: V2.3's boot read is V1.39's (build.py's, ffddb65d)
         check(patched.count(rtc[0]) == 1, f'Unexpected RTC command {rtc[0]!r}')
         patched = patched.replace(*rtc)
     check(patched.count(LOCK_CLOCK_12H[0]) == 1, 'Unexpected lock clock formats')

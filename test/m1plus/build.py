@@ -691,10 +691,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     identity strings, and its rootfs only in the files build.py names; and V2.1 still provides
     what the boot hook relies on."""
     import filecmp, os, pathlib, re, struct, subprocess, tarfile, tempfile
-    from build import (sha, run, fileoff, segments, symbols, BASE, RTC_WRITE, WIFI_LPS, TAG_C, ICONS, STOCK_EQ,
+    from build import (sha, run, fileoff, segments, symbols, BASE, RTC_WRITE, RTC_READ, WIFI_LPS, TAG_C, ICONS, STOCK_EQ,
                        OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
-    from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, RTC_READ_M1PLUS, LOCK_CLOCK_12H,
+    from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page,
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
@@ -2048,7 +2048,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     for addiu, literal in ((0x49be44, signup), (0x49bf14, signup + 8), (0x49c3e8, signup + 8)):
         assert words(addiu, 1) == (0x24a50000 | literal & 0xffff,) and words(addiu - 12, 1) == (0x8f858020,)
         assert got(addiu - 12) == literal & ~0xffff and got(addiu - 8) == stock_syms['widget_set_text_utf8']
-    for old, new in (RTC_WRITE, RTC_READ_M1PLUS, LOCK_CLOCK_12H, WIFI_LPS, HIFI_ACCOUNT):  # same-length literals in place
+    for old, new in (RTC_WRITE, RTC_READ, LOCK_CLOCK_12H, WIFI_LPS, HIFI_ACCOUNT):  # same-length literals in place
         at = stock.index(old)
         assert stock.count(old) == 1 and len(new) == len(old) and demo[at:at+len(old)] == new, old
         allowed.update(range(at, at+len(old)))
