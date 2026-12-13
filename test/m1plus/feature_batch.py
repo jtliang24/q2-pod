@@ -5,10 +5,10 @@ m=AppMachine(); card_app(m,'deezer','name=Deezer\n')
 rows=streaming(m); lib=m.top
 m.click(rows['Configuration']); m.page=m.top
 assert m.labels()==['Configuration','Tidal Cache: 2 GB','Spotify Cache: 2 GB','Erase Spotify Data','Stop Streaming Services',
-                    'Spotify','Deezer','Soulseek','Internet Radio','AirPlay'],m.labels()
+                    'Spotify','Deezer','Soulseek','AirPlay'],m.labels()
 gap=m.rows()[4]
 assert m.nodes[gap]['style']==NAMES['ROW_STYLE'] and m.nodes[gap]['style:normal:bg_color']==-16777216
-for index,key,label in ((5,'SPOTIFY','Spotify'),(6,'deezer','Deezer'),(8,'RADIO','Internet Radio'),(9,'AIRPLAY','AirPlay')):
+for index,key,label in ((5,'SPOTIFY','Spotify'),(6,'deezer','Deezer'),(8,'AIRPLAY','AirPlay')):
     m.row(index)
     assert key in m.config['STREAMHIDE'].split(',') and not m.nodes[rows[label]]['visible'], (key,m.config,m.nodes[rows[label]])
     switch=m.nodes[m.rows()[index]]['children'][-1]
@@ -19,7 +19,7 @@ assert m.config==saved and m.nodes[m.nodes[m.rows()[5]]['children'][-1]]['image'
 # A fresh payload instance models reboot; adding another app cannot shift the hidden app's key.
 n=AppMachine(); card_app(n,'deezer','name=Deezer\n'); card_app(n,'aaa','name=AAA\n'); n.config.update(saved)
 rows2=streaming(n)
-assert all(not n.nodes[rows2[label]]['visible'] for label in ('Spotify','Deezer','Internet Radio','AirPlay'))
+assert all(not n.nodes[rows2[label]]['visible'] for label in ('Spotify','Deezer','AirPlay'))
 assert n.nodes[rows2['AAA']]['visible'] and n.nodes[rows2['Configuration']]['visible']; passed()
 m.row(5); assert m.nodes[rows['Spotify']]['visible'] and 'SPOTIFY' not in m.config['STREAMHIDE'].split(','); passed()
 # Memory housekeeping has no job beyond dropping caches: the patched native entry returns
