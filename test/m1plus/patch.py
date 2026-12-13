@@ -10640,7 +10640,7 @@ if 'mclLoadExLyric' in HOOKS:
     got=next(int(l.split()[0],16) for l in subprocess.run(['readelf','-AW',B/'stock-demo'],capture_output=True,text=True).stdout.splitlines() if l.endswith(' taglib_file_new'))
     lib=symbols(B/'libtag_c.so.2.0.1')
     assert got==O['TAGLIB_NEW_GOT'] and [lib[n] for n in ('taglib_file_new','taglib_property_get','taglib_property_free')]==[O['TAGLIB_FILE_NEW'],O['TAGLIB_PROPERTY_GET'],O['TAGLIB_PROPERTY_FREE']]
-    m=Machine(); assert m.get(M1PLUS_GP-0x7f4c)==0xa10000 and m.get(0x5d4b24)==0x8c44f254 and m.get(0x5d4b10)==0x2624f260; passed()  # -0x551c, -0x5510
+    m=Machine(); assert m.get(M1PLUS_GP-0x7f4c)==0xa10000 and m.get(0x5d4b24)==0x8c44f254 and m.get(0x5d4b10)==0x2624f260; passed()  # -0xdac, -0xda0
     TAGLIB=0x1180000  # libtag_c's load address here
     class LyricMachine(QueueMachine):
         def __init__(self,tags,lrc=(),cls=0xf001,kind=8,bound=True):

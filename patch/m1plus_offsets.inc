@@ -730,16 +730,16 @@ static inline int arc_out(int r, int y) {
 #define MUSIC_INFO_ALBUM_ARTIST 0x580
 #define ID3_ALBUM_ARTIST (ID3_ALBUM + MUSIC_INFO_ALBUM_ARTIST) /* a CUE track's, from its file (ringnav_id3_path) */
 /* Lyrics from tags (ringnav_lyric). mclLoadExLyric (0x5d4b54) clears the list under its lock, both off
- * GOT[gp-0x7f4c] (0xa10000): -0x551c and -0x5510, as mclGetLyricSize reads them (0x5d4b24, 0x5d4b10).
- * MCL_POS sits 0xf8 past the list, as on V1.32. libtag_c.so.2.0.1 is another build than the Q2's:
- * its exports, and demo's GOT slot for taglib_file_new (-0x94c($gp)). */
+ * GOT[gp-0x7f4c] (0xa10000): -0xdac and -0xda0, as mclGetLyricSize reads them (0x5d4b24, 0x5d4b10).
+ * MCL_POS sits 0xf8 past the list, as on V1.32. V2.3's libtag_c.so.2.0.1 is the Q2's (TAG_C_SHA), so
+ * its exports are offsets.inc's; demo's GOT slot for taglib_file_new is its own (-0x8dc($gp)). */
 #define MCL_LYRICS 0xa0f254
 #define MCL_LYRIC_LOCK 0xa0f260
 #define LYRIC_ROW_BUILDER 0x53be40 /* show_player_face's (0x53dad0); V2.1's one mclGetLyricTime reader */
 #define TAGLIB_NEW_GOT 0xa07c74
-#define TAGLIB_FILE_NEW 0x98a0
-#define TAGLIB_PROPERTY_GET 0xb48c
-#define TAGLIB_PROPERTY_FREE 0xb6b0
+#define TAGLIB_FILE_NEW 0x98e0
+#define TAGLIB_PROPERTY_GET 0xb4dc
+#define TAGLIB_PROPERTY_FREE 0xb700
 /* V2.1's seven options rows are in playmore_dialog.bin, with search at index 3.
  * No kind table: the M1 hook uses the native asset's order, pinned by the build suite. */
 #define PLAYMORE_ROWS 0
