@@ -24610,24 +24610,24 @@ if is_m1plus:  # M1 Plus: 1.8.5's LANGUAGE_EN at V2.1's twin (tools/m1plus.py CA
     # Every unit boots in English: V2.1's config_init, from its LANGUAGE read to its language store (in memset's delay
     # slot), gives en_US's index, 2, whatever an older version saved, missing included (stock's 0, Simplified Chinese).
     # The key is not written; a missing one still sets first_guideflag (stock's first-boot guide). $18 and $19 hold the
-    # strings' base (GOT -0x58f8), $17 the default, $21 the guide flag's 1.
+    # strings' base (GOT -0x7fe0), $17 the default, $21 the guide flag's 1.
     from m1plus import M1PLUS_GP
     for held in ({},{'LANGUAGE':'0'},{'LANGUAGE':'2'},{'LANGUAGE':'6'}):
         for patched in (True,False):
             c=Machine(patched); c.mock('puts@GLIBC_2.0'); c.config.update(held); before=dict(c.config); c.byte(syms['language'],9); c.byte(syms['first_guideflag'],0)
-            strings=c.get(M1PLUS_GP-0x58f8)
+            strings=c.get(M1PLUS_GP-0x7fe0)
             for r,v in ((UC_MIPS_REG_SP,0x7000f000),(UC_MIPS_REG_GP,M1PLUS_GP),(UC_MIPS_REG_S0,c.alloc(0x100)),(UC_MIPS_REG_S1,c.string('0')),
                         (UC_MIPS_REG_S2,strings),(UC_MIPS_REG_S3,strings),(UC_MIPS_REG_S5,1)):
                 c.u.reg_write(r,v)
-            c.word(0x7000f000+0x18,M1PLUS_GP); c.u.emu_start(0x4e64c0,0x4e6538,count=100000)
-            assert c.u.reg_read(UC_MIPS_REG_PC)==0x4e6538 and [r[:3] for r in c.config_reads]==[('/mnt/data/config.ini','SYSSET','LANGUAGE')]
+            c.word(0x7000f000+0x18,M1PLUS_GP); c.u.emu_start(0x4e694c,0x4e69c4,count=100000)
+            assert c.u.reg_read(UC_MIPS_REG_PC)==0x4e69c4 and [r[:3] for r in c.config_reads]==[('/mnt/data/config.ini','SYSSET','LANGUAGE')]
             assert c.u.mem_read(syms['language'],1)[0]==(2 if patched else int(held.get('LANGUAGE','0'))),(held,patched)
             assert c.u.mem_read(syms['first_guideflag'],1)[0]==(not held) and c.config==before,(held,patched)
     passed()
 if is_m1plus:  # M1 Plus: 1.8.9's xfade_boot at V2.1's config_init (tools/m1plus.py CALL_SITES['m1plus'] XFADE_BOOT_CALL)
     # Crossfade saved on boots with Gapless on: V2.1's config_init, from its GAPLESS read to its mclSetGaplessMode, sets
     # Gapless 1 whatever was saved, missing included, and saves it; Crossfade off leaves stock's value, unwritten. $18
-    # and $19 hold the strings' base (GOT -0x58f8), $16 the buffer, $17 the default.
+    # and $19 hold the strings' base (GOT -0x7fe0), $16 the buffer, $17 the default.
     from m1plus import M1PLUS_GP
     for held in ({'XFADE':'1','GAPLESS':'0'},{'XFADE':'1'},{'XFADE':'1','GAPLESS':'1'},{'XFADE':'0','GAPLESS':'0'},
                  {'XFADE':'0','GAPLESS':'1'},{'GAPLESS':'0'}):
@@ -24638,12 +24638,12 @@ if is_m1plus:  # M1 Plus: 1.8.9's xfade_boot at V2.1's config_init (tools/m1plus
             c.seed={k:v for k,v in c.seed.items() if k not in ('XFADE','GAPLESS')}
             for k in ('XFADE','GAPLESS'): c.config.pop(k,None)
             c.config.update(held); before=dict(c.config)
-            strings=c.get(M1PLUS_GP-0x58f8)
+            strings=c.get(M1PLUS_GP-0x7fe0)
             for r,v in ((UC_MIPS_REG_SP,0x7000f000),(UC_MIPS_REG_GP,M1PLUS_GP),(UC_MIPS_REG_S0,c.alloc(0x100)),(UC_MIPS_REG_S1,c.string('0')),
                         (UC_MIPS_REG_S2,strings),(UC_MIPS_REG_S3,strings)):
                 c.u.reg_write(r,v)
-            c.word(0x7000f000+0x18,M1PLUS_GP); c.u.emu_start(0x4e5594,0x4e6cb0,count=200000)
-            assert c.u.reg_read(UC_MIPS_REG_PC)==0x4e6cb0
+            c.word(0x7000f000+0x18,M1PLUS_GP); c.u.emu_start(0x4e59c4,0x4e5a10,count=200000)
+            assert c.u.reg_read(UC_MIPS_REG_PC)==0x4e5a10
             assert [r[:3] for r in c.config_reads][-1]==('/mnt/data/config.ini','PLAYSET','GAPLESS'),c.config_reads
             assert [x[1] for x in c.calls if x[0]=='mclSetGaplessMode']==[want if patched else stock_value],(held,patched)
             wrote=patched and held.get('XFADE')=='1' and held.get('GAPLESS')!='1'

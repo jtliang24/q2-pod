@@ -1659,8 +1659,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # key in the slot (a GOT page plus an addiu), then atoi and mclSetGaplessMode(value & 1) in the next jalr's slot.
     assert stock_syms['config_init'] < 0x4e59dc and got(0x4e59dc) == stock_syms['toolsReadConfig']
     assert words(0x4e59d8, 4) == (0x8f868020, 0x8f99aa38, 0x0320f809, 0x24c6b83c)
-    key = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x58f8))[0] + 0x74bc
-    assert stock[fileoff(stock, key):fileoff(stock, key) + 8] == b'GAPLESS\0' and words(0x4e5594, 1) == (0x26654264,)
+    key = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x7fe0))[0] - 0x47c4
+    assert stock[fileoff(stock, key):fileoff(stock, key) + 8] == b'GAPLESS\0' and words(0x4e59c4, 1) == (0x26458534,)
     assert got(0x4e59ec) == stock_syms['atoi@GLIBC_2.0'] and got(0x4e5a04) == stock_syms['mclSetGaplessMode']
     assert words(0x4e5a08, 2) == (0x0320f809, 0x30440001)
     # CARD_TOAST (1.7.3's ringnav_cardmount): check_cardmount_status (hooked) asks for on_wm_timer_dialogresponse's TF
@@ -1705,7 +1705,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x547aa0, 2) == (0x0320f809, 0x00002025)  # the bne's target: jalr $t9 (the switch, loaded in its delay slot), a0 0
     config = stock_syms['config_init']
     assert config < 0x4e5660 and got(0x4e5660) == stock_syms['toolsReadConfig'] and got(0x4e5680) == stock_syms['atoi@GLIBC_2.0']
-    assert [n for n, _ in dac_key] == ['SECTION', 'KEY'] and compared(0x4e5224, 0x4e5234)[1].decode() == dac_key[0][1]
+    assert [n for n, _ in dac_key] == ['SECTION', 'KEY'] and compared(0x4e5654, 0x4e5664)[1].decode() == dac_key[0][1]
     assert compared(0x4e5658, 0x4e566c)[1].decode() == dac_key[1][1] and compared(0x4e5650, 0x4e565c)[1] == b'0'
     assert words(0x4e5694, 2) == (0x2c430002, 0x0003100a) and got(0x4e56a4) == stock_syms['usbdac_chargeflag']
     assert words(0x4e56b0, 1) == (0xac620000,)  # sw v0, 0(v1)
