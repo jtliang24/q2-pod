@@ -1105,7 +1105,7 @@ static void setting_row(widget_t *view, int i) {
                                          ICON_DISPLAY, ICON_COVERMODE, ICON_DISPLAY,
                                          ICON_DISPLAY, ICON_DISPLAY,   ICON_COVERMODE,
                                          ICON_KEYTONE, ICON_COVERMODE, ICON_DISPLAY };
-    const char *icon = i < SETTING_OWN ? icons[i] : "system_display";
+    const char *icon = i < SETTING_OWN ? icons[i] : ICON_DISPLAY;
     widget_t *label = list_row(view, icon, i == SETTING_THEME ? display_open : setting_click,
                                (void *)(long)(i == SETTING_THEME ? DISPLAY_THEMES : i));
     widget_on(label, EVT_DESTROY, setting_gone, label);
