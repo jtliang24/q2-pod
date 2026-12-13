@@ -1088,8 +1088,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert stock_syms[name] == address and struct.unpack_from('<III', stock, fileoff(stock, address)) == words
         jumped(address, replacement)
     # The one version literal takes the 5-character tag; the byte past V2.1's NUL is padding.
-    at, n = stock.index(b'V2.1\0'), len(manifest['version']) + 1
-    assert stock.count(b'V2.1\0') == 1 and stock[at+5:at+n] == bytes(n-5) and demo[at:at+n] == manifest['version'].encode()+b'\0'
+    at, n = stock.index(b'V2.3\0'), len(manifest['version']) + 1
+    assert stock.count(b'V2.3\0') == 1 and stock[at+5:at+n] == bytes(n-5) and demo[at:at+n] == manifest['version'].encode()+b'\0'
     allowed.update(range(at, at+n))
     # V2.1's updater (update_firmware, 0x4e16a0) takes a card's update.bin only if firmware_v20.info's
     # first line is demo's model string and its second has a V and differs from demo's version

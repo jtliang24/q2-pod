@@ -2237,8 +2237,8 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # Single shared version literal: V2.1's updater refuses an equal firmware_v20.info version (update_firmware,
     # 0x4e16a0; docs/m1plus.md), so it carries the build tag and stock V2.1 can be flashed back. About's FW.
     # Version row reads it too; ringnav_about shows STOCK_VERSION there instead.
-    check(patched.count(b'V2.1\0') == 1, 'Version literal is not unique')
-    off = patched.find(b'V2.1\0')
+    check(patched.count(b'V2.3\0') == 1, 'Version literal is not unique')
+    off = patched.find(b'V2.3\0')
     patched[off:off+len(version)+1] = version.encode() + b'\0'
     for rtc in [RTC_WRITE, RTC_READ_M1PLUS, WIFI_LPS]:
         check(patched.count(rtc[0]) == 1, f'Unexpected RTC command {rtc[0]!r}')
