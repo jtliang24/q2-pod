@@ -1727,19 +1727,20 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4e56b0, 1) == (0xac620000,)  # sw v0, 0(v1)
     # The USB charging guard (usb_charge.c), hooked at config_init, usb_detect and check_usb_status as on the Q2 (PIC entries,
     # checked with every hook). usb_detect is !toolsGpioGetValue("PD17"), the cable. check_otg_status reads the ID pin PD18
-    # and, when it changed from the .data word OTG_LAST_ID (GOT[-0x5778] 0x980000, -0x36e0; 1 at boot), switches PE22 and
+    # and, when it changed from the .data word OTG_LAST_ID (GOT[-0x5780] 0x980000, +0xfb0; 1 at boot), switches PE22 and
     # stores the reading there: 0 while it powers a USB device.
     for name, trampoline in (('config_init', 'usb_config'), ('usb_detect', 'usb_detect'), ('check_usb_status', 'usb_status')):
         assert M1PLUS_HOOKS[name][::2] == (stock_syms[name], trampoline), name
     detect = stock_syms['usb_detect']
-    assert words(detect + 0xc, 11) == (0x27bdffe0, 0x8f848020, 0x8f99b368, 0xafbf001c, 0xafbc0010, 0x0320f809, 0x2484a8ec,
+    assert words(detect + 0xc, 11) == (0x27bdffe0, 0x8f848020, 0x8f99b38c, 0xafbf001c, 0xafbc0010, 0x0320f809, 0x2484edf0,
                                        0x8fbf001c, 0x2c420001, 0x03e00008, 0x27bd0020), 'usb_detect: not the audited body'
     assert got(detect + 0x14) == stock_syms['toolsGpioGetValue'] and compared(detect + 0x10, detect + 0x24)[1] == b'PD17'
     otg, last_id = stock_syms['check_otg_status'], defines('m1plus_offsets.inc')['OTG_LAST_ID']
     assert otg == 0x4ce1ec and last_id == 0x980fb0 and words(last_id, 1) == (1,)
-    assert words(otg + 0x30, 19) == (0x8f848020, 0x8f99b368, 0x0320f809, 0x24849b00, 0x8fbc0010, 0x00408025, 0x8f82a888,
-                                     0x8c43c920, 0x1203000a, 0x00408825, 0x8f848020, 0x24050001, 0x12000002, 0x8f99a91c,
-                                     0x00002825, 0x0320f809, 0x24849b08, 0x8fbc0010, 0xae30c920), 'check_otg_status: not the audited body'
+    assert words(otg + 0x30, 19) == (0x8f848020, 0x8f99b38c, 0x0320f809, 0x2484df74, 0x8fbc0010, 0x00408025, 0x8f82a880,
+                                     0x8c430000 | last_id & 0xffff, 0x1203000a, 0x00408825, 0x8f848020, 0x24050001, 0x12000002,
+                                     0x8f99a914, 0x00002825, 0x0320f809, 0x2484df7c, 0x8fbc0010,
+                                     0xae300000 | last_id & 0xffff), 'check_otg_status: not the audited body'
     assert got(otg + 0x34) == stock_syms['toolsGpioGetValue'] and compared(otg + 0x30, otg + 0x3c)[1] == b'PD18'
     assert got(otg + 0x48) == 0x980000 and got(otg + 0x64) == stock_syms['toolsGpioSetValue'] and compared(otg + 0x58, otg + 0x70)[1] == b'PE22'
     # SyncLink's keys (1.5.0's ringnav_post_key, hooked): on_wm_idle_status posts SyncLink's 0x65 (Play/Pause), 0x66 and
