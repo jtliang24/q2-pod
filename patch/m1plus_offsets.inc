@@ -822,7 +822,7 @@ static inline int arc_out(int r, int y) {
  * and toolsGrayPngConvRgbPng (0x5e341c) are V1.36's instruction for instruction, each ending at the same offset. */
 #define PNG_READ_FAIL 0x5e0e90 /* the embedded-PNG reader, out of memory: the read structs destroyed, the file closed, no picture */
 #define PNG_GRAY_FAIL 0x5e35d4 /* toolsGrayPngConvRgbPng, a cover that isn't gray: lw $gp, the read structs destroyed, the file closed, -1 */
-#define PNG_RGB_FAIL 0x5e0b80  /* and its last steps after writing one: lw $gp, the rows freed from $s0 on, the write structs destroyed, the file closed */
+#define PNG_RGB_FAIL 0x5e3868  /* and its last steps after writing one: lw $gp, the rows freed from $s0 on, the write structs destroyed, the file closed */
 /* config_init applies the saved play mode itself at boot, before memory play reads the queue: its
  * mclSetPlayMode call (jalr 0x4e5d9c) returns here. V1.32's goes through ringnav_bootmode. */
 #define BOOT_MODE_RET 0x4e5da4
