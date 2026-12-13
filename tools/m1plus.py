@@ -469,11 +469,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # mclSetGaplessMode. The jalr becomes jal m1_gapless_read, which saves Gapless on for Crossfade saved on first,
         # then reads it for stock.
         'XFADE_BOOT_CALL': ((0x4e59dc, 0x8f99aa38, None), (0x4e59e0, 0x0320f809, 'm1_gapless_read')),
-        # 1.8.1's STOCK_DB_OPEN at V2.1's twin: stock's shared database connection, opened lazily by 0x5e07d0 (V1.32's
-        # shape: no auto_vacuum after it), its jalr sqlite3_open (lw $t9 = GOT[-0x8c8] at 0x5ddd78, the beqz's slot,
-        # pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out playlist
-        # art's reader (Playlist View, 1.8.0).
-        'STOCK_DB_OPEN': ((0x5e0804, 0x0320f809, 'stock_db_open'), (0x5ddd78, 0x8f99f738, None)),
+        # 1.8.1's STOCK_DB_OPEN at V2.3's twin: stock's shared database connection, opened lazily by 0x5e07d0 (V1.36's
+        # shape: its PRAGMA auto_vacuum runs on a new connection after it), its jalr sqlite3_open (lw $t9 = GOT[-0x84c]
+        # at 0x5e0800, pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out
+        # playlist art's reader (Playlist View, 1.8.0).
+        'STOCK_DB_OPEN': ((0x5e0804, 0x0320f809, 'stock_db_open'), (0x5e0800, 0x8f99f7b4, None)),
         # 1.8.1's DIALOG_CLOSE at V2.1's twin: dialog_modal (0x653430) ends with bal idle_add(close, dialog), the close
         # (0x652f04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
         # dialog still open. V2.1's idle_info_t holds the dialog at 0x24 (IDLE_CTX).

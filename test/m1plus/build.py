@@ -1648,12 +1648,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # word (sw $v0, -0x5414($s4)) after it, as V1.32's does.
     assert got(0x5d1c10) == stock_syms['accept@GLIBC_2.0'] and stock_syms['mclWaitAccept'] < 0x5d1c20
     assert words(0x5d1c28, 3) == (0x18400002, 0x8fbc0010, 0xae82f35c)
-    # STOCK_DB_OPEN (1.8.1, for Playlist View): V2.1's shared database opener (0x5e07d0, a PIC entry its library
-    # routines bal) returns 1 for a handle already open (lw $v0, -0x538c($s0); beqz), else its jalr sqlite3_open opens
-    # the path in $a0 into that handle (addiu $a1, $s0, -0x538c in the slot), and a failure clears it (sw $zero).
-    assert pic_gp(stock, 0x5e07d0) == M1PLUS_GP and got(0x5ddd78) == stock_syms['sqlite3_open']
-    assert words(0x5ddd70, 3) == (0x8e02ac74, 0x10400006, 0x8f99f738) and words(0x5e0804, 2) == (0x0320f809, 0x2605f3e4)
-    assert words(0x5ddda4, 1) == (0xae00ac74,)
+    # STOCK_DB_OPEN (1.8.1, for Playlist View): V2.3's shared database opener (0x5e07d0, a PIC entry its library
+    # routines bal) returns 1 for a handle already open (lw $v0, -0xc1c($s0); bnez, li $s1, 1 in its slot), else its
+    # jalr sqlite3_open opens the path in $a0 into that handle (addiu $a1, $s0, -0xc1c in the slot), a failure clears
+    # it (sw $zero), and a success runs PRAGMA auto_vacuum on it, as V1.36's.
+    assert pic_gp(stock, 0x5e07d0) == M1PLUS_GP and got(0x5e0800) == stock_syms['sqlite3_open']
+    assert words(0x5e07f4, 4) == (0x8e02f3e4, 0x14400008, 0x24110001, 0x8f99f7b4) and words(0x5e0804, 2) == (0x0320f809, 0x2605f3e4)
+    assert words(0x5e0818, 1) == (0xae00f3e4,)
     # XFADE_BOOT_CALL (1.8.9's xfade_boot): config_init's read of [PLAYSET] GAPLESS, its jalr toolsReadConfig with the
     # key in the slot (a GOT page plus an addiu), then atoi and mclSetGaplessMode(value & 1) in the next jalr's slot.
     assert stock_syms['config_init'] < 0x4e59dc and got(0x4e59dc) == stock_syms['toolsReadConfig']
