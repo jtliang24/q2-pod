@@ -4957,7 +4957,7 @@ if not is_m1plus:
             # Stock's private playlist add-mode global, loaded through its GOT.
             data=(B/'stock-demo').read_bytes()
             from build import fileoff, GP
-            self.mode=struct.unpack_from('<I',data,fileoff(data,GP-0x5810))[0]-0x482c
+            self.mode=struct.unpack_from('<I',data,fileoff(data,GP-0x5808))[0]+0xe44
             assert self.mode==O['PLAYLIST_ADD_MODE']
             self.word(self.mode,mode)
             # playlist_art.c (test/coverflow.py tests it): art ready for the playlists (cd_num) in self.art, each ask kept
@@ -6902,7 +6902,7 @@ if 'search_dialog_on_foreground' in HOOKS:
             self.calls.append((name,self.text(u.reg_read(REGS[0])),0,0))
             self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',e) for e in self.found]
             self.returns(len(self.found))
-        def tab(self,i): self.word(self.get(0xa3aae0-0x5810)-0x4f4c,i)  # the tab on show: 0 Songs, 1 Artists, 2 Albums, else Genres
+        def tab(self,i): self.word(0xa40724,i)  # the tab on show: 0 Songs, 1 Artists, 2 Albums, else Genres
         def type(self,text): self.u.mem_write(syms['g_historical_record'],text.encode()+b'\0')  # the text the last confirm took
         def foreground(self):
             """The dialog back on top; what ran: the queries, stock's mark step, its timer step; and, kept apart, the cover
