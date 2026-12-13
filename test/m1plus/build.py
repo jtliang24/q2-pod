@@ -483,7 +483,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     import hashlib, pathlib, re, struct, subprocess, tarfile, tempfile
     from build import (sha, run, fileoff, segments, symbols, ROOT, TAG_C, HELPER, HELPER_LIKE, BOOT, BOOT_HOOK,
                        REMOTE, REMOTE_HOOK, LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, RTC_WRITE, WATCHDOG,
-                       WATCHDOG_SLEEP, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, AAC_44K1, STOCK_EQ)
+                       WATCHDOG_SLEEP, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, STOCK_EQ)
     import build as q2, m1plus as m1, peq
     m1plus = manifest.get('model') == 'Shanling M1 Plus'  # upstream's Q2 manifest has no model
     patch_m4b_cover = (m1 if m1plus else q2).patch_m4b_cover
@@ -561,11 +561,11 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert read('rootfs.squashfs', BLUEALSA2) == read('stock.squashfs', BLUEALSA2).replace(*BT_KEEPALIVE)  # keep-alive 5 s, Receive Audio
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
     assert read('rootfs.squashfs', BLUETOOTHD) == bare(daemon.replace(*BT_GRACE), BLUETOOTHD) != bare(daemon, BLUETOOTHD)
-    # bluealsa: AAC capability, the A2DP Sink default, DROP jumps, silence sites and one appended LOAD payload.
+    # bluealsa: the A2DP Sink default, DROP jumps, silence sites and one appended LOAD payload.
     from build import BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa, segments
     old, new = read('stock.squashfs', BLUEALSA), read('rootfs.squashfs', BLUEALSA)
     header = segments(old)[-1][0]
-    allowed = {AAC_44K1, *range(header, header+32)}
+    allowed = set(range(header, header+32))
     for address, size in ((BT_DROP, 8), (BT_DROP_HANDLER, 8), (BT_SINK_DEFAULT[0], 4), *((a, 4) for a, *_ in BT_SILENCE_SITES)):
         off = fileoff(old, address)
         allowed.update(range(off, off+size))
@@ -573,7 +573,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert {i for i in range(len(old)) if plain[i] != new[i]} <= allowed
     assert new == bare(patch_bluealsa(old), BLUEALSA)
     assert segments(new)[-1][1][2] == BT_DROP_PAYLOAD
-    assert new[AAC_44K1] == 0 and manifest['bluealsa_sha256'] == sha(new)
+    assert manifest['bluealsa_sha256'] == sha(new)
     from bluealsa import check as check_bluetooth_drop
     check_bluetooth_drop(directory)
     from build import SCROBBLE_CA

@@ -78,7 +78,7 @@ WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0
 # style vtable's get_gradient (+0x18) tail-called. style_get_color's own bal to it returns to
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
 GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
-BLUEALSA_SHA = '23a586376a3a90364247fe339419eec3b71a28d97e5daac768b937f5c48a8bb7'  # the same binary in Q2 V1.32 and M1 Plus V2.1
+BLUEALSA_SHA = '23a586376a3a90364247fe339419eec3b71a28d97e5daac768b937f5c48a8bb7'  # the same binary in Q2 V1.39 and M1 Plus V2.3
 # V2.1 also reads the RTC back each time demo starts (platform_init's toolsGetRtcTime), local time
 # too: it reads UTC as well, or every start would shift the clock by the zone's offset.
 RTC_READ_M1PLUS = (b'hwclock -s\0\0', b'hwclock -su\0')
