@@ -1833,7 +1833,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x60d6a8) == stock_syms['timer_remove'] and words(0x60d6b8, 1) == (0xae000098,)
     assert words(0x60daa4, 2) == (0x8e02009c, 0x8e430040)
     assert words(0x60db54, 4) == (0x9202007a, 0x8e120080, 0x14400025, 0xae00009c) and words(0x60dbf4, 1) == (0x1a40ffe0,)
-    assert got(0x60dc14) + half(0x60dc20) == 0x60d978 and words(0x60dc20, 1) == (0x24a50000 | 0x60d978 & 0xffff,)
+    assert words(0x60dc14, 1) == (0x8f85d004,) and got(0x60dc14) + half(0x60dc20) == 0x60d978
+    assert words(0x60dc20, 1) == (0x24a50000 | 0x60d978 & 0xffff,)
     assert got(0x60dc18) == stock_syms['widget_add_timer'] and words(0x60dc18, 2) == (0x8f99a840, 0x0320f809)
     assert words(0x60d994, 1) == (0x8c840024,) and m1plus_inc('TIMER_CTX') == 0x24 and words(0x60d9c0, 1) == (0xac600098,)
     assert words(0x60d9bc, 1)[0] == branch(0x04110000, 0x60d9bc, 0x60d8d4) and words(0x60d934, 1)[0] == branch(0x04110000, 0x60d934, hs)
@@ -1941,7 +1942,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock_syms['online_lyricthd'] < 0x50a888 and words(0x50a8bc, 1) == (0x24030001,)
     # mclIsUtf8WithoutBOM (hooked, its entry jumped to ringnav_lrc_utf8): the local .lrc loader's bal, and
     # online_loadexlyric's (the lyrics match page) call through its GOT slot, both with the path in $a0 (move $a0, $s0).
-    assert bal(0x5d3c34, 'mclIsUtf8WithoutBOM') and words(0x5d3c38, 1) == (0x02002025,)
+    assert words(0x5d3c34, 2) == (0x0411fdf9, 0x02002025) and bal(0x5d3c34, 'mclIsUtf8WithoutBOM')
     assert got(0x509470) == stock_syms['mclIsUtf8WithoutBOM'] and words(0x509474, 1) == (0x0320f809,) and words(0x509478, 1) == (0x02002025,)
     # ringnav_localclass takes an artist's albums by CLASS_ARTIST_ALBUMS (artist_tab): V2.3's loadAlbumList
     # stores 0xff01 in classinfo_save (ori $v0, 0xff01; sw $v0, 0($s0)) and branches to loadLocalClassList.
