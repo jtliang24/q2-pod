@@ -1354,15 +1354,14 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     'stop_sites': ((0x479060, 0x3c0200b1, 'stop_iso'), (0x480b14, 0x3c0200b1, 'stop_aac'), (0x483034, 0x3c0200b1, 'stop_asf')),
     'stop_nops': ((0x479070, 0x3c0200b1, 0), (0x480b20, 0x3c0200b1, 0), (0x483040, 0x3c0200b1, 0)),
     'stop_fill': (0x46c6a4, 0xac432074, 'stop_fill'),  # sw $v1, 0x2074($v0)
-    # peq.py's FORCED_EOF: mpctx in $v1 and 1 in $a0, and the jal's delay slot (lw $v1, 0x1058($sp)) overwrites mpctx: an M1 hook
-    'forced_eof': (0x423310, 0xac640014, 'forced_eof'),  # sw $a0, 0x14($v1)
-    # peq.py's EXIT_HOLD: {player-status\exit}'s lui is $a1's here, and $a0 is kept: an M1 hook
-    'exit_hold': (0x4226fc, 0x3c050089, 'exit_hold'),  # lui $a1, 0x89
-    # peq.py's PRELOAD_*: the preload thread (V1.32's less 0x9c) and the cold path's clear (base $s6: an M1 hook)
-    'preload_publish': (0x42bb78, 0xac441fe8, 'preload_publish'),  # sw $a0, 0xdd0($v0)
+    # peq.py's FORCED_EOF and EXIT_HOLD: V2.3's sites are V1.39's ({player-status\exit} at 0x889b54)
+    'forced_eof': (0x42331c, 0xac850014, 'forced_eof'),  # sw $a1, 0x14($a0)
+    'exit_hold': (0x422734, 0x3c040089, 'exit_hold'),  # lui $a0, 0x89
+    # peq.py's PRELOAD_*: the preload thread and the cold path's clear, at V1.39's addresses
+    'preload_publish': (0x42bb78, 0xac441fe8, 'preload_publish'),  # sw $a0, 0x1fe8($v0)
     'preload_failed': (0x42bc04, 0x00001025, 'preload_failed'),    # move $v0, $zero
-    'preload_fail_stores': ((0x42bbe0, 0xac431fe8, 0), (0x42bc4c, 0xac431fe8, 0), (0x42bc74, 0xac431fe8, 0)),  # sw $v1, 0xdd0($v0)
-    'cold_clear': (0x421a20, 0xaec00dd0, 'cold_clear'),            # sw $zero, 0xdd0($s6)
+    'preload_fail_stores': ((0x42bbe0, 0xac431fe8, 0), (0x42bc4c, 0xac431fe8, 0), (0x42bc74, 0xac431fe8, 0)),  # sw $v1, 0x1fe8($v0)
+    'cold_clear': (0x421a9c, 0xac601fe8, 'cold_clear'),            # sw $zero, 0x1fe8($v1)
     'preload_close': ((0x42c2c4, 0x24030002, 'preload_close'), (0x42c9f4, 0x24030002, 'preload_stop')),  # li $v1, 2
     # peq.py's FLAC_GATE (the decoder less 0x5a0), SEEK_NOSYNC and SEEK_WORDS (demux_audio_seek less 0x540); the
     # branches' sites and targets move together, so their words are V1.32's
@@ -1452,7 +1451,7 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
             'snd_pcm_drain': 0xadcba0, 'snd_pcm_drop': 0xadc440, 'snd_pcm_writei': 0xadc720, 'snd_pcm_pause': 0xadc1d0,
             'snd_pcm_prepare': 0xadc7b0, 'ioctl': 0xadd0c0},
     # Stock words that pin them (address, word): patch_player checks each
-    'player_words': ((0x423308, 0x8ea39e30),  # forced EOF's lw $v1, -0x61d0($s5): mpctx, 0xb00000 - 0x61d0
+    'player_words': ((0x423314, 0x8ea4b030),  # forced EOF's lw $a0, -0x4fd0($s5): mpctx, 0xb00000 - 0x4fd0
                      (0x4091a4, 0xaca4205c),  # sw $a0, 0xe44($a1): the DSD flag, V1.32's 0xe5c at the same address
                      (0x4862c4, 0x8e422070),  # the probe loop's lw $v0, 0xe54($s2): the stop flag, through $18
                      (0x48632c, 0x0320f809), (0x486334, 0x1440ffcd),  # jalr $t9; the unsafe pass's return: bnez $v0
@@ -1685,7 +1684,7 @@ def patch_player(raw, out):  # pragma: no mutate block
     check(all(w & 0xffff == prof['stop_code'] - prof['player_globals'] for _, w, _ in (*prof['probe_stop'], *prof['stop_stores'])), 'Stop code')
     check(prof['stop_fill'][1] & 0xffff == prof['stop_code'] - prof['player_globals'], 'Stop code')
     check({w for _, w, _ in prof['stop_sites']} == {0x3c020000 | prof['player_globals'] >> 16}, 'Player globals')
-    check(prof['stop_flag'] - prof['player_globals'] == 0xe54 and prof['mpctx'] == 0xb00000 - 0x61d0, 'Stop flag, mpctx')
+    check(prof['stop_flag'] - prof['player_globals'] == 0xe54 and prof['mpctx'] == 0xb00000 - 0x4fd0, 'Stop flag, mpctx')
     check(all(w & 0xffff == prof['preload_state'] - prof['player_globals'] for _, w, _ in
               (prof['preload_publish'], prof['cold_clear'], *prof['preload_fail_stores'])), 'Preload state')
     check(prof['flac_target'] - prof['player_globals'] == 0x5290 and prof['dsd_file'] & 0xffff == 0xe44, 'FLAC target, DSD flag')
