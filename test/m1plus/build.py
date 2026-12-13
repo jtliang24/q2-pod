@@ -867,7 +867,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 43
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
-    assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 404
+    # 405: V2.1's 404 and V2.3's playlist_sort_time (the sort dialog's Time added); every other key and value is V2.1's
+    assert [k for k, _ in before] == [k for k, _ in after] and len(after) == 405
     renamed = {k.decode(): (o.decode(), n.decode()) for k, o, n in M1_LABELS}
     assert {k: (o, n) for (k, o), (_, n) in zip(before, after) if o != n} == renamed
     table = dict(after)
