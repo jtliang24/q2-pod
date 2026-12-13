@@ -1588,9 +1588,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock_syms['toolsFixId3ErrorCode'] == 0x5f05e0
     for site in (0x5f09e4, 0x5f0a7c, 0x5f0b14, 0x5f0bac, 0x5f0c44, 0x5f0cdc):
         assert words(site, 1) == (0x8f99c7bc,) and got(site) == stock_syms['toolsFixId3ErrorCode']
-    # usbmode_page_init branches to DAC handling on usb_mode == 1 (lb; li 1; bne).
+    # usbmode_page_init branches to DAC handling on usb_mode == 1 (lb $s1; li 1; bne).
     assert got(0x547970) == stock_syms['usb_mode'] == 0xa0a1c8
-    assert words(0x545e68, 3) == (0x80430000, 0x24020001, 0x14620067)
+    assert words(0x547974, 3) == (0x80510000, 0x24020001, 0x1622004e)
     # USB Storage's eject (navigation.c's usb_poll on usbmode_page): V2.1's storage_config.sh, which demo starts with the
     # card's path, builds the gadget storage_demo with that path as mass_storage.msg's lun.0 file, as V1.36's does, and
     # demo writes that LUN's nofua itself, so the payload polls V1.36's USB_LUN. Its OK to Disconnect covers V2.1's
@@ -1680,8 +1680,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4e7dd0, 1) == (0x2412001f,) and stock_syms['into_standby'] < 0x4e7d98
     # The charge switch (usb_charge.c ringnav_usb_charge, hooked): V2.1's toolsSetChargeSwitch(on) is memset(buf, 0,
     # 128), sprintf(buf, "echo %d > <CHARGER_SYSFS>", on), system(buf), and nothing else. Its four callers, each a GOT call
-    # (GOT[-0x56d0]): usbmode_page_init (1, else 0 at 0x547aa0) and dialog_dialog_bt_test_init and allmusic_page_init (0),
-    # each after testing usbdac_chargeflag (GOT[-0x56d8]) for 1, and the usbmode_exit wrapper (1). config_init reads that flag as PLAYSET
+    # (GOT[-0x56d8]): usbmode_page_init (1, else 0 at 0x547aa0) and dialog_dialog_bt_test_init and allmusic_page_init (0),
+    # each after testing usbdac_chargeflag (GOT[-0x56e0]) for 1 (usbmode_page_init against usb_mode's 1 in $s1), and the
+    # usbmode_exit wrapper (1). config_init reads that flag as PLAYSET
     # DAC_CHARGE (toolsReadConfig, default "0"; atoi; anything but 0 or 1 is 0).
     charger = re.search(r'^#define CHARGER_SYSFS "([^"]+)"', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M)[1]
     dac_key = re.findall(r'^#define DAC_CHARGE_(SECTION|KEY) "([^"]+)"', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M)
@@ -1696,11 +1697,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert compared(switch + 0x44, switch + 0x50)[1] == b'echo %d > ' + charger.encode()
     for site, arg in ((0x5479b4, 0x24040001), (0x473fa4, 0x00002025), (0x52a8d4, 0x00002025), (0x547574, 0x24040001)):
         assert got(site) == switch and words(site + 4, 2)[0 if arg == 0x00002025 else 1] == arg, hex(site)
-    for site in (0x545f10, 0x473f98, 0x52a8c8):
+    for site in (0x5479a8, 0x473f98, 0x52a8c8):
         assert got(site) == stock_syms['usbdac_chargeflag'], hex(site)
     assert stock_syms['usbmode_page_init'] < 0x5479b4 and stock_syms['dialog_dialog_bt_test_init'] < 0x473fa4
     assert stock_syms['allmusic_page_init'] < 0x52a8d4 and stock_syms['usbmode_exit'] < 0x547574
-    assert words(0x545f14, 3) == (0x8c430000, 0x24020001, 0x14620036) and words(0x547564, 4)[1:] == (0x0411ff7c, 0, 0x8fbc0010)
+    assert words(0x5479ac, 2) == (0x8c420000, 0x1451003b) and words(0x547564, 4)[1:] == (0x0411ff7c, 0, 0x8fbc0010)
     assert words(0x547aa0, 2) == (0x0320f809, 0x00002025)  # the bne's target: jalr $t9 (the switch, loaded in its delay slot), a0 0
     config = stock_syms['config_init']
     assert config < 0x4e5660 and got(0x4e5660) == stock_syms['toolsReadConfig'] and got(0x4e5680) == stock_syms['atoi@GLIBC_2.0']
