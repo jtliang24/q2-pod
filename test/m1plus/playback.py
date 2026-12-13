@@ -1892,11 +1892,11 @@ print('Crossfade: the next change\'s fade, album and Gapless gates, the shared f
 
 # V2.1's twins (work/unported/r2/2.2/firstcheck.md): on_wm_timer_dialogresponse's skip past a file it can't play enters at
 # 0x4d0044 and comes back at UNPLAYABLE_NEXT_RET; the start routine's idle branch runs from its jack test to its send, with
-# $fp on V2.1's page of the running byte.
+# $s7 on V2.3's page of the running byte.
 CHANGE_MUSIC='change_music' if is_m1plus else 'player_change_music'
 UNPLAYABLE_ENTRY,UNPLAYABLE_RET=(0x4d0044,0x4cfbc4) if is_m1plus else (0x4f5860,0x4f5564)
-# The running byte's page is in $fp on V2.1, as on V1.32; V1.36's routine keeps it in $s7.
-if is_m1plus: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5d706c,0x5d5124),UC_MIPS_REG_FP,0xa10000,0xa0f358,0x5d70c8,0x5d70e0
+# The running byte's page is in $s7 on V2.3 (V2.1 kept it in $fp, as V1.32), as in V1.36's routine.
+if is_m1plus: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5d70b4,0x5d70f0),UC_MIPS_REG_S7,0xa10000,0xa0f358,0x5d70c8,0x5d70e0
 else: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5c33e4,0x5c3420),UC_MIPS_REG_S7,0xa50000,0xa55cc8,0x5c33f8,0x5c3410
 # What waits for the DAC (crossfade.c press_stamp, docs/internals.md#wired-start): demo's stamp in PRESS_FILE.
 class PressMachine(XfadeMachine):
