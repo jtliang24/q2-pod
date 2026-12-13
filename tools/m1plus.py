@@ -1426,9 +1426,10 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     # peq.py's AO_INIT_SLOT and AO_UNINIT_SLOT: ao_alsa's descriptor (0x8908f4, V1.32's 0x88f758), init and uninit
     'ao_init_slot': (0x8908fc, 0x4389e8, 'ao_init'),
     'ao_uninit_slot': (0x890900, 0x4386ec, 'ao_uninit'),
-    # peq.py's USB_BUFFER: one site on V2.1, hw:2,0's and hw:1,0's blocks merged; the bne's delay slot after
-    # lui/ori 100000 (V1.32's 0x43977c and 0x439a60)
-    'usb_buffer': ((0x439580, 0xafc4017c, 0),),  # sw $a0, 0x17c($fp) -> nop
+    # peq.py's USB_BUFFER: hw:2,0's and hw:1,0's blocks, each the bne's delay slot after lui/ori 100000 (V1.39's
+    # 0x4397ac and 0x439a90)
+    'usb_buffer': ((0x4397dc, 0xafc2017c, 0),    # sw $v0, 0x17c($fp) -> nop (hw:2,0)
+                   (0x439ac0, 0xafc3017c, 0)),   # sw $v1, 0x17c($fp) -> nop (hw:1,0)
     # peq.py's RS_OPEN_SLOT: lavcresample's af_info (0x8a58e0, V1.32's 0x8a4540), its open at + 0x14; rs_open sets the
     # instance's play and uninit to rs_play and rs_uninit, which call stock's (the addresses open stores) and swr_free
     'rs_open_slot': (0x8a58f4, 0x4ad3f0, 'rs_open'),
@@ -1481,7 +1482,8 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
                      (0x439204, 0xae001564), (0x438de0, 0x8e122714),  # sw $zero, 0x1564($s0) before init's unmute; the mute flag
                      (0x4399fc, 0xaee2b3a0), (0x439788, 0x8c63b364),  # ao_data's rate store; the triple's lw -0x5e9c: PREV_FORMAT
                      (0x43b42c, 0x8c42b3b0),  # play's lw -0x5e50: ao_data's outburst
-                     (0x439574, 0x3c040001), (0x439578, 0x348486a0),  # USB's 100000 us, stored in usb_buffer's slot
+                     (0x4397d0, 0x3c020001), (0x4397d4, 0x344286a0),  # USB's 100000 us, stored in usb_buffer's slots
+                     (0x439ab4, 0x3c030001), (0x439ab8, 0x346386a0),
                      (0x439450, 0x27c6017c), (0x43945c, 0x0c2b73b0),  # &0x17c($fp) to set_buffer_time_near (0xadcec0)
                      (0x890908, 0x4381bc),  # the descriptor's get_space
                      (0x4ad3f4, 0x24050048),  # lavcresample's open: calloc(1, 0x48), the lavc_resample peq_player.c asserts
@@ -1708,7 +1710,8 @@ def patch_player(raw, out):  # pragma: no mutate block
     check([w for _, w, _ in prof['dac_release']] == [jal(prof['plt']['ioctl']), jal(prof['dac_helper']), jal(prof['plt']['snd_pcm_pause']),
                                                     jal(prof['plt']['snd_pcm_writei'])], 'DAC release calls')
     check([prof[k] - prof['player_globals'] for k in ('output_way', 'keep_gapless', 'dac_muted', 'dac_fd', 'ao_bytes', 'alsa_pcm')] ==
-          [0xe3c, 0xe40, 0x1564, 0x156c, 0x1578, 0x1588] and prof['usb_buffer'][0][1] == 0xafc4017c, 'Output globals')
+          [0xe3c, 0xe40, 0x1564, 0x156c, 0x1578, 0x1588] and {w & 0xffe0ffff for _, w, _ in prof['usb_buffer']} == {0xafc0017c},
+          'Output globals')  # each usb_buffer word a sw to 0x17c($fp)
     def text(address):
         at = fileoff(raw, address)
         return raw[at:raw.index(0, at)].decode()
