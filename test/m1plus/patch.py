@@ -583,7 +583,7 @@ class Machine:
         elif name=='hscroll_label_cast': ret=a
         elif name=='hscroll_label_set_only_focus': self.byte(a+O['HSCROLL_ONLY_FOCUS'],b); n[name]=b; ret=0
         elif name in ('hscroll_label_start','hscroll_label_stop'):
-            # stock's timer (0x5ff9ac) stops an only_focus label that isn't focused on its first tick
+            # stock's timer (0x5fb7ac) stops an only_focus label that isn't focused on its first tick
             n['scrolling']=name.endswith('start') and not self.u.mem_read(a+O['HSCROLL_ONLY_FOCUS'],1)[0]; ret=0
         elif name.startswith('hscroll_label_set_') or name=='set_hscroll_label_attribute':
             n[name]=b if name!='set_hscroll_label_attribute' else True; ret=0
@@ -841,7 +841,7 @@ class Machine:
             assert self.get(a+O['VIEW_ANIMATOR'])==0
             self.word(a+O['SCROLL_X'],b); self.word(a+O['SCROLL_Y'],c)
             ret=0
-        elif name=='scroll_view_scroll_to':  # stock's clamps the end to the content (0x607208)
+        elif name=='scroll_view_scroll_to':  # stock's clamps the end to the content (0x603008)
             end=signed(self.get(a+O['VIEW_CONTENT_H']))-signed(self.get(a+O['W_H']))
             self.word(a+O['SCROLL_X'],b); self.word(a+O['SCROLL_Y'],max(0,min(signed(c),end))); ret=0
         elif name=='table_client_scroll_to':
@@ -1736,9 +1736,9 @@ assert m.confirm()==11 and len(m.dispatched())==1; passed()
 # artwork at natural size (no rescaling) and gives it an even eight-pixel inset on all four
 # sides of the 68px row body. The playing overlay follows.
 ARTWORK = {
-    0x5357c4: [('img_icon', (4, 9, 52, 52), (0, 8, 52, 52)),
+    0x533bc4: [('img_icon', (4, 9, 52, 52), (0, 8, 52, 52)),
                ('git_playing', (0, 9, 52, 52), (0, 8, 52, 52))],
-    0x4acfe8: [('img_icon', (48, 0, 50, 70), (48, 0, 52, 68)),
+    0x4ac588: [('img_icon', (48, 0, 50, 70), (48, 0, 52, 68)),
                ('img_gifbg', (0, 9, 50, 52), (0, 8, 50, 52))],
     0x4b39f4: [('img_icon', (48, 0, 50, 70), (48, 0, 52, 68))],
     0x4a6910: [('img_icon', (48, 0, 50, 70), (48, 0, 52, 68)),
@@ -4042,7 +4042,7 @@ class NavigationMachine(Machine):
         self.rockbox_mode=0o100755  # Rockbox's binary and its card app's launcher on the card
         self.handlers[syms['__xstat@GLIBC_2.0']]='rockbox_stat'
         self.handlers[syms['strcmp@GLIBC_2.0']]='strcmp'
-        for address in (0x53eb08,0x69cbcc,0x69fd70,0x69d984): self.handlers[address]='nav:'+hex(address)
+        for address in (0x53cf08,0x6989cc,0x69bb70,0x699784): self.handlers[address]='nav:'+hex(address)
     def sync_order(self):
         self.top=self.order[-1] if self.order else 0
         arr=self.alloc(12); items=self.alloc(max(4,len(self.order)*4))
@@ -6487,8 +6487,8 @@ for car,cls,want in ((0,1,[(0x5550,4,1,3)]),(0,0xff,[]),(1,0xf003,[])):
     m=Machine(); m.word(syms['g_memory_info'],cls); m.byte(syms['g_carmode'],car)
     m.u.reg_write(UC_MIPS_REG_GP,GP); m.u.reg_write(UC_MIPS_REG_SP,0x7000f000)
     m.u.reg_write(UC_MIPS_REG_S0,0x5550); m.u.reg_write(UC_MIPS_REG_S1,4)
-    # Require Output on: stock's test ahead of the resume (0x536844) skipped it, whatever was connected; it
-    # falls through to Memory Playback's own test now (0x536854), and the context's build runs as with it off.
+    # Require Output on: stock's test ahead of the resume (0x534c44) skipped it, whatever was connected; it
+    # falls through to Memory Playback's own test now (0x534c54), and the context's build runs as with it off.
     if not is_m1plus:  # Headphones Required is V1.36's (not_ported below)
         m.byte(syms['g_block_withoutphone_flag'],1); m.u.emu_start(0x538744,0x538758,count=10)
         assert 0x538750<=m.u.reg_read(UC_MIPS_REG_PC)<0x53875c  # not 0x538840, past the resume
@@ -6646,10 +6646,10 @@ assert m.call(address=HOOKS['load_localclass_list'][0],args=(0xf001,0,0,0),gap=0
 assert m.names(m.get(syms['p_deque_showlist']))==['T1','T2'] and m.get(syms['tools_pdeq_directory'])==staging and not m.items(staging)
 assert ('getAllMusic',0 if is_m1plus else 2,1) in m.calls and ('title',0xf001,['T1','T2']) in m.calls
 assert not [c for c in m.calls if c[0] in ('stock_localclass','deque_assign','deque_init_copy')]; passed()
-# Songs' cover tasks: stock's albumcoverinfo_init at the page's open (0x4ad808) and both branches of
-# its return (0x4ac1e8 reloads, 0x4ac290 keeps the list) malloc'd each row's name and path for a task
-# that the cover list's copy (0x5c7e4c) duplicates, and never freed them. With malloc and free
-# counted, and the list's elements copied and destroyed (0x5c76f8) as libcstl does, what stays
+# Songs' cover tasks: stock's albumcoverinfo_init at the page's open (0x4acda8) and both branches of
+# its return (0x4ab788 reloads, 0x4ab830 keeps the list) malloc'd each row's name and path for a task
+# that the cover list's copy (0x5c639c) duplicates, and never freed them. With malloc and free
+# counted, and the list's elements copied and destroyed (0x5c5c48) as libcstl does, what stays
 # allocated after each is what the list holds.
 class SongCoversMachine(QueueMachine):
     def __init__(self):
@@ -7469,7 +7469,7 @@ def asset_tree(m,path):
     """A built UI asset as mock widgets, the window's parent the window manager, with what the payload
     reads: type, name, visible, enable, geometry and, for a scroll view, its content height and the
     slidable flags as AWTK sets them. scroll_view_create (0x6042fc) leaves both off, the asset's
-    xslidable/yslidable props set them (0x608dc4), and a list_view's layout (0x601434) clears x and
+    xslidable/yslidable props set them (0x604bc4), and a list_view's layout (0x5fd234) clears x and
     sets y only when the list holds a mobile scroll bar."""
     def build(n,parent,parent_kind='',siblings=()):
         kind,g,props,children=n
@@ -12760,7 +12760,7 @@ class RolloverMachine(CoverflowMachine):
         self.native_trace[syms['open@GLIBC_2.0']]='press_open'  # only a stamp opens a file here; it fails at the write
         self.mock('open@GLIBC_2.0','write@GLIBC_2.0','close@GLIBC_2.0')
         self.trace=[]; self.files={}; self.dirs={}; self.artfiles=set(); self.worker=False; self.forks=0
-        self.handlers[0x5d7c88]='r:directory'; self.handlers[0x5d7f24]='r:directory'
+        self.handlers[0x5d5614]='r:directory'; self.handlers[0x5d58e4]='r:directory'
         self.handlers[0x5bf504]='r:decoder_start'
         # Lazy-bound malloc, as used by stock player_refresh_playqueue.
         self.word((0xa08550-0xd4c) if is_m1plus else 0xa3f74c,0x1000014); self.handlers[0x1000014]='r:malloc'
@@ -12835,7 +12835,7 @@ class RolloverMachine(CoverflowMachine):
 
     def ui(self):
         self.top=self.win
-        self.call(address=0x53f410,args=(self.info,0,0,0),gap=0) # stock playing_timer_start callback
+        self.call(address=0x53d810,args=(self.info,0,0,0),gap=0) # stock playing_timer_start callback
         self.paint(self.win,gap=0)
         self.top=self.home; self.paint(self.home,gap=0); self.top=self.win
     def setup_ui(self):
@@ -15902,7 +15902,7 @@ assert boxof(al)==(20,0,280,32) and boxof(ap)==(0,0,300,32); passed()  # Recentl
 # The separators, final colours in each half. A Songs row's 3 px at offsets 49 to 51, across the list, none on the selected
 # row, under the paint hook's cap. Albums' rows have none, nor do Classic's. Play All's row has them at offsets 25 to 27.
 SEP={'1':(0xfcfcfc,0xe2e3e2,0xf7f7f7),'0':(0x000000,0x2c2c2c,0x000000)}
-def song_list(boot,address=0x4acfe8,n=7):
+def song_list(boot,address=0x4ac588,n=7):
     m=Machine(); boot(m); w=m.page('allmusic_page','table_client')
     m.mock('table_row_create','button_create','image_create','view_create','hscroll_label_create','gif_image_create',
            'widget_use_style','widget_set_name','widget_set_children_layout','image_set_draw_type','image_base_set_image',
@@ -22313,7 +22313,7 @@ else:
     not_ported('Card apps (addon.c: the card app host, usbmode_page_init not hooked on M1 Plus)')
 
 # About: FW. Version shows the stock firmware's version again, not the updater tag in demo's
-# literal, and a CFW. Version row follows it. Stock's own row builder (0x4c1604) builds Model and FW.
+# literal, and a CFW. Version row follows it. Stock's own row builder (0x4c0de4) builds Model and FW.
 # Version, so the added row is checked against the real stock widgets, geometry and styles. A page of another
 # count of rows (V1.32's seven) is left as stock built it. Stock's thanks, V1.36's eighth child, is dropped.
 if not is_m1plus:
@@ -22380,7 +22380,7 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     # fetches the latest GitHub release over verified TLS to the card's update.tar.part, carrying on from a
     # part already there. Only a part of the size and SHA-256 that GitHub's record of the release names
     # (stock's own SHA-256, run here on the MIPS build) is renamed update.tar; then stock's TF card
-    # update (0x4c81e0) runs. A failure keeps the old update.tar.
+    # update (0x4c7eb4) runs. A failure keeps the old update.tar.
     class UpdateMachine(RadioMachine):
         """RadioMachine with the card in and GitHub's API: release answers the request for the tag's
         release in reply's place; a transfer carried on from a byte (RESUME_FROM, froms) gets reply from
