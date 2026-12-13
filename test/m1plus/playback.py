@@ -10,9 +10,9 @@ exec(compile(source[:source.index('checks=0')], 'test/m1plus/patch.py', 'exec'))
 exec(compile(source[source.index('class QueueMachine'):source.index('sel=lambda m:')], 'test/m1plus/patch.py', 'exec'))
 ps = payload_syms
 # mclGetPlayStatus's word: V2.1 reads it at 0xa0abe4 (its GOT page 0xa10000 - 0x541c), V1.32 at 0xa3beac
-PLAY_STATUS = 0xa0abe4 if is_m1plus else 0xa50084
+PLAY_STATUS = 0xa0abe4 if is_m1plus else 0xa55cc4
 FOLDER_CALLBACK = O['MCL_POOL'] - 8
-# db_song_row_callback, songs_by_path's select * rows: V2.1's 0x4e9058 (tools/m1plus.py), V1.36's 0x506428
+# db_song_row_callback, songs_by_path's select * rows: V2.1's 0x4e9058 (tools/m1plus.py), V1.39's 0x509ed8
 SONG_ROWS = 0x4e9058 if is_m1plus else 0x509ed8
 
 class PlaybackMachine(QueueMachine):
@@ -1291,7 +1291,7 @@ m=single(); m.fn('ringnav_change',0); assert m.get(ps['restart_ask'])==1; m.fn('
 checks+=6
 # It asks exactly when stock, run bare, would start the file again: not when it leaves for a sibling folder or stops.
 # mclGetPlayM3uFlag's byte: V2.1 reads it at 0xa0ab86 (its GOT page 0xa10000 - 0x547a), V1.32 at 0xa3be51
-M3U_FLAG = 0xa0ab86 if is_m1plus else 0xa50029
+M3U_FLAG = 0xa0ab86 if is_m1plus else 0xa55c69
 for nxt in (0,1):
     for mode in (0,1,2,3):
         for cls in (1,0xff10,0xf001):
@@ -1340,7 +1340,7 @@ PREV_KEY,NEXT_KEY=syms['prev_quick_click'],syms['next_quick_click']
 # V2.1's quick clicks take the key event and filter on its time (+8), 1000 ms from the last change key's, where V1.32's
 # read toolsmtimer and keep 500; V2.1's toast stops Play, Previous and Next in a leaf (0x4783b0, its key-up's). The
 # rest of the V1.32 code entered below has its V2.1 twin beside it (work/unported/r2/2.2/firstcheck.md).
-DEMO_GP=0xa03ed0 if is_m1plus else 0xa4ecb0
+DEMO_GP=0xa03ed0 if is_m1plus else 0xa548f0
 KEY_GAP=1100 if is_m1plus else 600  # above prev_quick_click's own filter
 class KeyMixin:
     def keys(self,status=2,sec=100):
@@ -1894,10 +1894,10 @@ print('Crossfade: the next change\'s fade, album and Gapless gates, the shared f
 # 0x4cfd3c and comes back at UNPLAYABLE_NEXT_RET; the start routine's idle branch runs from its jack test to its send, with
 # $fp on V2.1's page of the running byte.
 CHANGE_MUSIC='change_music' if is_m1plus else 'player_change_music'
-UNPLAYABLE_ENTRY,UNPLAYABLE_RET=(0x4cfd3c,0x4cf8bc) if is_m1plus else (0x4f5020,0x4f5564)
+UNPLAYABLE_ENTRY,UNPLAYABLE_RET=(0x4cfd3c,0x4cf8bc) if is_m1plus else (0x4f5860,0x4f5564)
 # The running byte's page is in $fp on V2.1, as on V1.32; V1.36's routine keeps it in $s7.
 if is_m1plus: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5d50e8,0x5d5124),UC_MIPS_REG_FP,0xa10000,0xa0abe8,0x5d50fc,0x5d5114
-else: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5bf8b0,0x5bf8ec),UC_MIPS_REG_S7,0xa50000,0xa50088,0x5bf8c4,0x5bf8dc
+else: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5c33e4,0x5c3420),UC_MIPS_REG_S7,0xa50000,0xa55cc8,0x5c33f8,0x5c3410
 # What waits for the DAC (crossfade.c press_stamp, docs/internals.md#wired-start): demo's stamp in PRESS_FILE.
 class PressMachine(XfadeMachine):
     def __init__(self):
