@@ -986,8 +986,8 @@ static inline int arc_out(int r, int y) {
  * which patch_code points at ipod_list_layout, and the layout it held (ipod-ui 4.3). */
 #define LIST_VIEW_LAYOUT 0x60edb0
 #define LIST_VIEW_LAYOUT_SLOT 0x908e38
-/* style_get_color's bal style_get_gradient (0x65e248, V2.1's) returns here (4.1). */
-#define STYLE_COLOR_GRADIENT_RET 0x65a050
+/* style_get_color's bal style_get_gradient (0x65e248) returns here (4.1). */
+#define STYLE_COLOR_GRADIENT_RET 0x65e250
 /* V2.1 has no long Return (HOLD_RETURN is Q2 only): the latch is a byte of the payload's own, which Previous's hold
  * (hold_previous, ipod-ui 4.4) arms and its release clears (m1plus_nav_knob.inc). */
 extern unsigned char m1_return_latch;
