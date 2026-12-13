@@ -499,7 +499,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     helpers and init scripts, bluealsa, the watchdog and hciplayer."""
     import hashlib, pathlib, re, struct, subprocess, tarfile, tempfile
     from build import (sha, run, fileoff, segments, symbols, ROOT, TAG_C, HELPER, HELPER_LIKE, BOOT, BOOT_HOOK,
-                       REMOTE, REMOTE_HOOK, LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, RTC_WRITE, WATCHDOG,
+                       REMOTE, REMOTE_HOOK, LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, RTC_WRITE, RTC_READ, WATCHDOG,
                        WATCHDOG_SLEEP, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, STOCK_EQ)
     import build as q2, m1plus as m1, peq
     m1plus = manifest.get('model') == 'Shanling M1 Plus'  # upstream's Q2 manifest has no model
@@ -516,6 +516,8 @@ def shared_checks(directory, manifest, stock, demo, read):
                                                  for name, a, o, n in words if name == 'AUDIO_EXTENSION_CALLS' and n != o]
     # The RTC is written in UTC: the one hwclock -w literal gains -u in its own padding.
     assert demo.index(RTC_WRITE[1]) == stock.index(RTC_WRITE[0])
+    # and read at boot as UTC: the one hwclock -s literal gains -u the same way.
+    assert demo.index(RTC_READ[1]) == stock.index(RTC_READ[0]) and RTC_READ[0] not in demo
     # V2.1's lock window's 12-hour clock reads hour:minutes (H:mm), in stock HH:TT's slot after its 24-hour hh:mm.
     if m1plus:
         assert demo.index(m1.LOCK_CLOCK_12H[1]) == stock.index(m1.LOCK_CLOCK_12H[0]) and m1.LOCK_CLOCK_12H[0] not in demo
