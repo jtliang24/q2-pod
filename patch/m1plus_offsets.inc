@@ -588,6 +588,10 @@ static inline int arc_out(int r, int y) {
 #define SAVER_ROW 143
 #define SAVER_ITEM 58 /* Time show to About */
 #define VIEW_LOCK_BATTERY "img_battery"
+/* ... and its song's title and artist (view_bottomview's hscroll_labels), which lockscreen.c lock_titles
+ * writes again on a song change */
+#define VIEW_LOCK_TITLE "view_scrlabel_title"
+#define VIEW_LOCK_ARTIST "view_scrlabel_artist"
 /* The status bar's widgets by name (ipod-ui 4.2): V2.3's system_bar.bin has img_playstate, img_btclass and the battery as
  * a progress bar over its icon, and no label_eq, label_idle or label_battery; the rewrite adds view_battery. A name
  * absent from the bar is a null lookup, which bar_state_sync tolerates. */

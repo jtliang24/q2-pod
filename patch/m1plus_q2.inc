@@ -98,6 +98,9 @@
 #define VIEW_LOCK_LEVEL "label_battery"
 #define LOCK_CLOCK_Y 14
 #define VIEW_LOCK_BATTERY "img_battery"
+/* ... and its song's title and artist, which lockscreen.c lock_titles writes again on a song change */
+#define VIEW_LOCK_TITLE "scrlabel_title"
+#define VIEW_LOCK_ARTIST "scrlabel_artist"
 /* The status bar's widgets by name, which navigation.c finds in system_bar (bar_state_sync) and whose layout tools/ipod.py
  * status_bar sets. No VIEW_ prefix: the M1's label_idle, label_eq and view_battery are added by its rewrite. */
 #define STATUSW_BT "img_bt"

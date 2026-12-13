@@ -352,8 +352,8 @@ static void lock_titles(void) {
     if (!g_lockscreen_pageflag || !g_backlight_status) return;
     unsigned key = hash_bytes(hash_bytes(FNV_SEED, g_song_name, 512), g_song_artist, 256);
     widget_t *top = key != lk.titles ? window_manager_get_top_window(window_manager()) : 0;
-    widget_t *t = top ? widget_lookup(top, "scrlabel_title", 1) : 0,
-             *a = top ? widget_lookup(top, "scrlabel_artist", 1) : 0;
+    widget_t *t = top ? widget_lookup(top, VIEW_LOCK_TITLE, 1) : 0,
+             *a = top ? widget_lookup(top, VIEW_LOCK_ARTIST, 1) : 0;
     if (!t && !a) return; /* not the lock window on top (a pop-up over it): the next pass */
     lk.titles = key;
     if (t && text_differs(t, (const char *)g_song_name))
