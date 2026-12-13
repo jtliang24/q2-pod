@@ -19687,8 +19687,10 @@ if 'LYRIC_SAVE' in SITES:
     m=LyricSaveMachine({}); assert cover_copy(m,src)==':' and not m.files; passed()  # gone since stock's access()
     # The lyrics loader's and the thumbnailers' cp snprintfs (COPY_CALLS) become the same copy (a long one's case is last).
     from build import COPY_CALLS
-    assert m.text(0x79122c)=='cp "%s" %s' and m.text(0x791d7c)=='cp "%s" "%s"'
-    assert all(m.get(call)==jal(payload_syms['ringnav_cover_copy']) for call,_ in COPY_CALLS)
+    # M1 Plus: V2.3's two formats; its calls stay stock's (COPY_CALLS unported, tools/m1plus.py)
+    COPY_FMTS=(0x75ac08,0x75b74c) if is_m1plus else (0x78fb5c,0x7906ac)
+    assert m.text(COPY_FMTS[0])=='cp "%s" %s' and m.text(COPY_FMTS[1])=='cp "%s" "%s"'
+    assert is_m1plus or all(m.get(call)==jal(payload_syms['ringnav_cover_copy']) for call,_ in COPY_CALLS)
     # A folder's delete (folder_delete.c ringnav_folder_rm, at FOLDER_RM_CALL): remove_file's rm -rf "<folder>" puts the
     # path in single quotes instead, so the shell expands nothing in it; test/fw runs the command through /bin/sh.
     from build import FOLDER_RM_CALL
