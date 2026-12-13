@@ -791,7 +791,7 @@ def code_patches():
     rows = audit['row_layout_calls']
     playing, home = audit['playing'], audit['home']
     return [*immediates, *[(int(at, 16), int(old, 16), 0x0c102800, rows['purpose']) for at, old in rows['sites']],
-            *[(at, 0x0320f809, 0, 'library rebind retains the width owned by its row layouter') for at in (0x532f6c, 0x527918)],
+            *[(at, 0x0320f809, 0, 'library rebind retains the width owned by its row layouter') for at in (0x534b6c, 0x529520)],
             (M1['LIST_VIEW_LAYOUT_SLOT'], M1['LIST_VIEW_LAYOUT'], 0x40b000, 'settings lists stack SET_ROW rows and map their children'),
             *[(int(at, 16), int(old, 16), int(new, 16), why) for at, old, new, why in playing['status_tap']],
             *[(int(at, 16), int(old, 16), 0, why) for _, _, at, old, why in home['unbound']],
