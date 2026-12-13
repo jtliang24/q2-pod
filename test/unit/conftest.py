@@ -31,7 +31,7 @@ if 'MUTANT_UNDER_TEST' in os.environ:
     threading.stack_size(1 << 20)
 sys.path.insert(0, str(ROOT))
 # build first: the others import it, or each other in this order, while they load.
-for name in ('build', 'ipod', 'm1plus_ipod', 'theme', 'art', 'peq', 'm1plus', 'q2remote', 'release', 'release_m1', 'rebase', 'langpack',
+for name in ('build', 'ipod', 'm1plus_ipod', 'theme', 'art', 'peq', 'm1plus', 'q2remote', 'release', 'release_m1', 'rebase', 'm1plus_rebase', 'langpack',
              'thirdparty', 'wsl_relay'):
     sys.modules[name] = importlib.import_module('tools.' + name)
 
