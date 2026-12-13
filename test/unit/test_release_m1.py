@@ -139,11 +139,11 @@ def test_release_body(repo):
     manifest = json.loads((out/'m1plus/manifest.json').read_text())
     body = release_m1.release_body(out, dict(tag=NAME, assets={ASSET: 'abc'}))
     assert body == '\n'.join([
-        f'**{NAME}**\n- One.\n- Two.', '', 'Q2 Pod 1.2.2 for the Shanling M1 Plus, built on its stock firmware V2.1.', '',
-        'Install, on stock V2.1 or any Q2 Pod build:',
+        f'**{NAME}**\n- One.\n- Two.', '', 'Q2 Pod 1.2.2 for the Shanling M1 Plus, built on its stock firmware V2.3.', '',
+        'Install, on stock V2.3 or any Q2 Pod build:',
         f'1. Unzip `{ASSET}` and copy `update.bin` to the root of the card.',
         '2. Open **System settings → System Update → TF card update**, and leave the card in until the player restarts.',
-        '', "Back to stock: put Shanling's V2.1 `update.bin` at the root of the card and run the same TF card update.", '',
+        '', "Back to stock: put Shanling's V2.3 `update.bin` at the root of the card and run the same TF card update.", '',
         'SHA-256:', f'- {ASSET}: `abc`', f'- update.bin ({TAG}): `{manifest["update_sha256"]}`']) + '\n'
 
 
@@ -168,7 +168,7 @@ def test_validate_refuses_a_name(tmp_path, gates):
     ('dev', True, '^Wrong release identity$'),
     ('input_sha256', 'x', '^Wrong stock identity$'),
     ('stock_demo_sha256', 'x', '^Wrong stock identity$'),
-    ('logo_source', 'assets/boot-logo.jpg', "^A release keeps V2.1's own splash$"),
+    ('logo_source', 'assets/boot-logo.jpg', "^A release keeps V2.3's own splash$"),
     ('rootfs_sha256', 'x', 'rootfs.squashfs: hash mismatch$'),
     ('update_sha256', 'x', 'update.bin: hash mismatch$'),
     ('kernel_sha256', 'x', '^Update payload mismatch$'),
