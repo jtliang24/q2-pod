@@ -356,7 +356,7 @@ static inline int arc_out(int r, int y) {
 #define TILE_CLEARANCE 4 /* artwork and labels sit this far inside the card */
 #define EDIT_OK_PX 18 /* the date, time and sleep timer pages' OK label, on that card */
 /* Minimal's Now Playing album is NP_CAPS_PX capitals, NP_CAPS_INSET in from its label's edge as
- * stock hscroll_label insets the title and artist (margin_left, default 2, 0x5e8378). */
+ * stock hscroll_label insets the title and artist (margin_left, default 2, 0x60df94). */
 #define NP_CAPS_PX 15
 #define NP_CAPS_INSET 2
 #define PAGE_SLIDE_MS 120
