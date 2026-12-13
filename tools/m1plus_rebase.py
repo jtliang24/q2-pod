@@ -258,7 +258,7 @@ def m1_pins(text, old, new, hashes):
     text, notes = UPSTREAM['pins'](text, old, types.SimpleNamespace(version=old.version, member=old.member), hashes)
     if old.version != new.version:
         text = text.replace(old.member, new.member)
-        text = re.sub(rf'(?<=[\'"]){re.escape(old.version)}(?=[\'"])', new.version, text)
+        text = re.sub(rf'(?<=([\'"])){re.escape(old.version)}(?=\1)', new.version, text)  # "V2.1's ..." is prose
         head, sep, rest = text.partition('\n')
         if rest.startswith('binary\taddress\t'): text = UPSTREAM['pins'](head, old, new, ({}, {}))[0] + sep + rest
     return text, notes

@@ -276,9 +276,9 @@ def test_m1_pins():
     old = types.SimpleNamespace(version='V2.1', member='M1 Plus Firmware V2.1/update.bin')
     new = types.SimpleNamespace(version='V2.3', member='M1 Plus Firmware V2.3/update.bin')
     hashes = ({A64: 'the update.bin'}, {B64: 'the update.bin'})
-    text = f"BIN = '{A64}'\nV2.1's demo, 'V2.1', b\"V2.1\", 'V2.1 only'\n'M1 Plus Firmware V2.1/update.bin'\n"
+    text = f"BIN = '{A64}'\nV2.1's demo, 'V2.1', b\"V2.1\", 'V2.1 only', \"V2.1's page\"\n'M1 Plus Firmware V2.1/update.bin'\n"
     assert mr.m1_pins(text, old, new, hashes) == (
-        f"BIN = '{B64}'\nV2.1's demo, 'V2.3', b\"V2.3\", 'V2.1 only'\n'M1 Plus Firmware V2.3/update.bin'\n", [])
+        f"BIN = '{B64}'\nV2.1's demo, 'V2.3', b\"V2.3\", 'V2.1 only', \"V2.1's page\"\n'M1 Plus Firmware V2.3/update.bin'\n", [])
     table = "# at stock V2.1's addresses\nbinary\taddress\tsize\tfunction\tV2.1\n"
     assert mr.m1_pins(table, old, new, hashes)[0] == table.replace("V2.1's", "V2.3's")
     assert mr.m1_pins(text, old, old, hashes)[0] == text.replace(A64, B64)
