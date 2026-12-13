@@ -5033,8 +5033,7 @@ int ringnav(void *ctx, event_t *event) {
      * it; a dark pass takes several ticks, so a dark turn left a stack, each dialog closing 3 s
      * after the last and showing the volume it opened at (#303). The tick steps the volume here,
      * and the dialog's slider with it. */
-#if !M1PLUS /* the M1's knob is V2.1's own volume keys, which its dialog takes (M1PLUS_PORTS       \
-               VOL_DARK) */
+#if !M1PLUS /* the M1's knob is V2.1's own volume keys, which its dialog takes */
     widget_t *vol = key == KEY_PREV || key == KEY_NEXT ? vol_top() : (void *)0;
     if (vol && P(window_manager(), W_KEY_TARGET) != vol) {
         vol_step(key);

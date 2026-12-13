@@ -1226,7 +1226,7 @@ for name in ['playing_page','volume_dialog','saverscreen_page','usbmode_page','u
     m=Machine(); m.page(name); assert m.call()==0 and not m.moved(); passed()
 # A volume dialog in front that is not yet the window manager's key target (its open event comes on the pass's idle): the
 # tick would pass it and open another dialog over it (#303). The filter steps the volume and the dialog's slider and stops
-# the key, at the limit too; dark as lit. M1 Plus: the knob is V2.1's own volume keys, which its dialog takes (VOL_DARK).
+# the key, at the limit too; dark as lit. M1 Plus: the knob is V2.1's own volume keys, which its dialog takes.
 if not is_m1plus:
     for lit in (1,0):
         m=Machine(); m.mock('device_set_volume','write_int_config'); slider=m.node('slider','slider_vol')
@@ -23398,17 +23398,6 @@ if not is_m1plus:
         return c.u.reg_read(UC_MIPS_REG_PC)!=0x4f2dfc
     assert [lock_applies(True,*s) for s in ((0,0),(0,1),(1,0),(1,1))]==[True,True,False,False] and not lock_applies(True,0,0,on=0)
     assert [lock_applies(False,*s) for s in ((0,0),(0,1),(1,0),(1,1))]==[True,True,False,True]; passed()
-    # The volume dialog steps the volume with the screen off, as on V1.32 (build.py VOL_DARK, #303): stock V1.39's
-    # volume_dialog_on_keyup returns 0 dark, so the tick went on to on_wm_keyup_fun, which opened one more volume dialog over
-    # the last and changed nothing. Stock's own handler, a wheel tick up at 10: patched it stores 11, sets and saves it and
-    # stops the key (RET_STOP) dark as lit; stock's does so only lit.
-    def vol_steps(patched,lit):
-        c=Machine(patched); c.mock('device_set_volume','write_int_config','widget_get_prop','value_uint32','timer_count','widget_remove_timer','value_set_uint32','widget_set_prop','widget_add_timer')
-        for name,v in (('g_backlight_status',lit),('g_volume',10),('g_maxvolume',100)): c.byte(syms[name],v)
-        ret=c.call(O['KEY_NEXT'],address=0x4a3808,args=(c.node('dialog','volume_dialog'),c.event,0,0),gap=0)
-        return ret,c.u.mem_read(syms['g_volume'],1)[0],[x[0] for x in c.calls if x[0] in ('device_set_volume','write_int_config')]
-    for lit in (0,1): assert vol_steps(True,lit)==(0xb,11,['device_set_volume','write_int_config']),lit
-    assert vol_steps(False,1)==(0xb,11,['device_set_volume','write_int_config']) and vol_steps(False,0)==(0,10,[]); passed()
     # A press the window in front changed under stays ended until its release, as on V1.32 (build.py KEY_ABORTED, #303).
     # Stock's own input_device_status, a held Play/Pause: its press, its hold, the window change (the abort a window's open
     # event makes), the button's next repeat, time for another hold, its release. Stock V1.39 takes the repeat as a new press:

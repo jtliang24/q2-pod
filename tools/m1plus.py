@@ -269,7 +269,6 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'NP_CENTRE': ((0x5416cc, 0x1443000d, 0x1000000d),),
         'SCAN_CENTRE': ((0x4a2c4c, 0x14430009, 0x10000009),),  # 1.8.9
         'STOCK_DB_OPEN': ((0x5ccb34, 0x0320f809, 'stock_db_open'),),
-        'VOL_DARK': ((0x4a36b4, 0x10400045, 0),),
         'WHEEL_MODE': ((0x508650, 0x0003100a, 0x24020001),),
         # 1.8.5: config_init's jalr atoi of SYSSET LANGUAGE becomes li $v0, 2 (en_US), whatever an older version saved.
         'LANGUAGE_EN': ((0x5082d0, 0x0320f809, 0x24020002),),
@@ -702,8 +701,6 @@ M1PLUS_PORTS = {
                                         "panel portrait); V2.1's panel and UI are both portrait, and its flush turns "
                                         '0 or 180 only (tk_set_lcd_orientation from main, awtk_configinit and the '
                                         'screen-rotate page), so ringnav_rotate would always fall through to stock'),
-    'VOL_DARK': ('q2only', "V1.36's volume dialog leaves at once with the screen off; V2.1 has no "
-                           'volume_dialog_on_keyup, its knob is the volume'),
     'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
     # 1.9.1
     'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every stock "
