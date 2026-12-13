@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""V2.1's hciplayer faults that tools/peq.py fixes on the Q2 (MEDIA_INFO_NULL, FLAC_META_EOF), in the real player:
+"""V2.3's hciplayer faults that tools/peq.py fixes on the Q2 (MEDIA_INFO_NULL, FLAC_META_EOF), in the real player:
 test/hci_emu.py runs it, its threads, demuxers and decoders on Unicorn with ALSA modelled and a virtual clock, driven
-over its socket as demo drives it. test/hci_natural.py's music_info_no_stream and metadata_cut, at V2.1's addresses
+over its socket as demo drives it. test/hci_natural.py's music_info_no_stream and metadata_cut, at V2.3's addresses
 (m1plus.PLAYER_PROFILE's media_info_null and flac_meta_eof).
 
 A get-music-info with no sh_audio gets the no-stream reply, and playback carries on; stock reads through NULL and the
 player dies. A FLAC cut inside its metadata ends the walk; stock reads the same blocks forever. While a file plays,
 PLAYER_PROFILE's length_addr holds its length. The FLACs are written here (verbatim subframes), so the suite needs no
 encoder.
-Usage: test/m1plus/player_faults.py BUILD_DIR [PLAYER]  (PLAYER: another V2.1 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer,
+Usage: test/m1plus/player_faults.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer,
 to see stock fail)"""
 import pathlib, random, shutil, struct, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -131,7 +131,7 @@ def music_info_no_stream():
 
 def length_word():
     """While a file plays, PLAYER_PROFILE's length_addr (the payload's LENGTH: Crossfade's and the EQ carry's
-    near-end test) holds its whole seconds, the third field of get-music-info's reply. V2.1 stores the length there
+    near-end test) holds its whole seconds, the third field of get-music-info's reply. V2.3 stores the length there
     at 0x421e64 (trunc of demuxer_get_time_length) and the bitrate, the reply's first field, at 0xb12078."""
     p = Player()
     p.song('a.flac')

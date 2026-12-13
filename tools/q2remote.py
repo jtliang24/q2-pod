@@ -54,7 +54,7 @@ SETTLE_S, SETTLE_POLL_S, REBOOT_WAIT_S = 5, .15, 360
 GLOBALS = {"backlight": ("g_backlight_status", 0x9b8854), "usb": ("g_usblink_status", 0xa5269f),
            "keylock": ("g_keylock_flag", 0xa527e5), "lockscreen": ("g_lockscreen_pageflag", 0xa526bf),
            "volume": ("g_volume", 0xa527f5)}
-# The same bytes in V2.1's demo (an M1 Plus build's peq_platform.h: backlight_status, usblink_status, keylock_flag,
+# The same bytes in V2.3's demo (an M1 Plus build's peq_platform.h: backlight_status, usblink_status, keylock_flag,
 # lockscreen_pageflag, volume), read on a Q2 with an md-rotary-knob.
 M1_GLOBALS = {"backlight": 0x981170, "usb": 0xa0a114, "keylock": 0xa0a1c0, "lockscreen": 0xa0a11c, "volume": 0x98119c}
 

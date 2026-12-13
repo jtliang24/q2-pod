@@ -2,12 +2,12 @@
 loaded with the M1's PROFILE, so sys.modules['ipod'] stays the Q2's that tools/m1plus.py imports from.
 
 The profile is the screen from patch/m1plus_offsets.inc: UI_W, UI_H, STATUS_H, and GLASS_R (0, the square corners),
-and the layout names a Phase 4 item has given V2.1's values (4.2: BATT_ROOM, as the 320 px bar fits it; 4.3: the
-settings rows' SET_ROW, SET_TOP, SET_ROWS and V2.1's SET_STOCK_ROW; 4.4: the library rows' LIB_PITCH, LIB_BODY and
+and the layout names a Phase 4 item has given V2.3's values (4.2: BATT_ROOM, as the 320 px bar fits it; 4.3: the
+settings rows' SET_ROW, SET_TOP, SET_ROWS and V2.3's SET_STOCK_ROW; 4.4: the library rows' LIB_PITCH, LIB_BODY and
 LIB_ART, which ipod.py's PITCH, BODY and ART take; 4.5: Home's HOME_ROW and its labels' HOME_DOT_X and HOME_LABEL_END).
 Every other layout name keeps the Q2's value until its item.
 
-Phase 3 adds the V2.1 patch around that copy: patch/m1plus_ipod.json (V1.32's pages mapped onto V2.1's, every
+Phase 3 adds the V2.3 patch around that copy: patch/m1plus_ipod.json (V1.32's pages mapped onto V2.3's, every
 other section empty), and patch_asset and patch_code, which m1plus.build() runs on every build. A Phase 4 item adds
 its page to REWRITES and its sites to the JSON; 4.1 adds the `styles` section, through patch_style."""
 import copy
@@ -43,7 +43,7 @@ M1_VIEW_COVER, M1_VIEW_BIGCOVER, M1_VIEW_FAV, M1_VIEW_MORE = (M1_STR[n] for n in
 AUDIT = json.loads((ROOT/'patch/m1plus_ipod.json').read_text())
 UI_ASSETS = AUDIT['assets'] | AUDIT['navbar_only'] | AUDIT['slide_only'] | {p: r['sha256'] for p, r in AUDIT['m1_only'].items()}
 
-# 4.2: V2.1's system_bar.bin is a system_bar of view_bar_left (img_playstate, img_volume, label_volume, img_digital), a
+# 4.2: V2.3's system_bar.bin is a system_bar of view_bar_left (img_playstate, img_volume, label_volume, img_digital), a
 # digit_clock (bar_dclock), view_bar_right (img_btclass, img_synclink, img_wifi), and the battery as a progress bar
 # (pgbar_battery) over its icon (img_battery). show_sysbar_face (0x546748, each second) finds them by name and sets
 # their images and text, never their geometry.
@@ -52,18 +52,18 @@ STATUS_NAMES = ['view_bar_left', 'bar_dclock', 'view_bar_right', 'pgbar_battery'
 STATUS_LEFT = ['img_playstate', 'img_volume', 'label_volume', 'img_digital']
 STATUS_RIGHT = ['img_btclass', 'img_synclink', 'img_wifi']
 # Shown on the iPod bar: the back chevron on the left; Bluetooth, the play state, Wi-Fi and the payload's battery
-# (view_battery) on the right. The volume, the digital badge, the link badge and V2.1's own battery stay in the bar,
-# still updated by V2.1, but never drawn. The play state sits right of Bluetooth, whose 42 px canvas has its ink at the
+# (view_battery) on the right. The volume, the digital badge, the link badge and V2.3's own battery stay in the bar,
+# still updated by V2.3, but never drawn. The play state sits right of Bluetooth, whose 42 px canvas has its ink at the
 # right edge: left of it the icon would stand BT_REACH's 32 px hole away and in the clock, and it would move as a codec
-# badge fades. V2.1 finds them all by recursive lookups and never names the groups.
+# badge fades. V2.3 finds them all by recursive lookups and never names the groups.
 STATUS_SHOWN = ['img_back', 'img_btclass', 'img_playstate', 'img_wifi', 'view_battery']
 STATUS_HIDDEN = ['img_volume', 'label_volume', 'img_digital', 'img_synclink', 'pgbar_battery', 'img_battery']
 BACK_W = M1['BAR_BACK_W']  # the chevron's image and tap width, the bar's height tall
-CLOCK_W = 90  # V2.1's digit_clock width; "12:59 PM" is CLOCK_TEXT px at the bar's font
+CLOCK_W = 90  # V2.3's digit_clock width; "12:59 PM" is CLOCK_TEXT px at the bar's font
 
 
 def status_bar(root):
-    """V2.1's status bar as the iPod's: square-cornered margins, Bluetooth, the play state, Wi-Fi and the payload's
+    """V2.3's status bar as the iPod's: square-cornered margins, Bluetooth, the play state, Wi-Fi and the payload's
     battery slot, the clock centred, and a back chevron at the far left (shown by the payload when a page is open)."""
     check(root[0] == 'system_bar' and [n[2].get('name') for n in root[3]] == STATUS_NAMES, 'Unexpected status bar')
     left, clock, right, pgbar, battery = root[3]
@@ -85,7 +85,7 @@ def status_bar(root):
     left[1], right[1] = [0, 0, ipod.UI_W // 2 - CLOCK_W // 2, height], [ipod.UI_W // 2 + CLOCK_W // 2, 0, ipod.UI_W // 2 - CLOCK_W // 2, height]
     left[2]['children_layout'] = f'default(r=1,c=0,x=0,s={gap})'
     right[2]['children_layout'] = f'default(r=1,c=0,a=right,xm={margin},s={gap})'
-    # The clock: V2.1's own digit_clock, centred.
+    # The clock: V2.3's own digit_clock, centred.
     clock[1] = [(ipod.UI_W - CLOCK_W) // 2, 0, CLOCK_W, 100]
     clock[2]['self_layout'] = f'default(x={(ipod.UI_W - CLOCK_W) // 2},y=0,w={CLOCK_W},h=100%)'
     # Room: the right group's ink, with every glyph, stays clear of the widest clock text; the left's chevron too.
@@ -93,8 +93,8 @@ def status_bar(root):
     reach = ipod.BT_REACH + 3 * gap + 12 + 14 + max(ipod.BATT_PCT_W, ipod.BATT_H_W, ipod.inc('BATT_INSIDE_W') + ipod.inc('BATT_NUB_W'))
     check(ipod.BATT_ROOM == room and reach <= room, f'Status bar battery needs {reach}px of {room}px')
     check(BACK_W <= ipod.UI_W // 2 - ipod.CLOCK_TEXT // 2 - ipod.CLOCK_GAP, 'Status bar left group meets the clock')
-    # Widgets V2.1 shows each second but the iPod doesn't draw: at the bar's left, transparent (opacity 0, which AWTK
-    # doesn't paint), not off-screen as the Q2's are. V2.1's face resizes and sets them each second, and on V2.1 an
+    # Widgets V2.3 shows each second but the iPod doesn't draw: at the bar's left, transparent (opacity 0, which AWTK
+    # doesn't paint), not off-screen as the Q2's are. V2.3's face resizes and sets them each second, and on V2.3 an
     # invalidate left of the screen loses that frame's flush to the panel: the page painted with it stays in the back
     # buffer until something repaints it (docs/m1plus-progress.md section 63).
     moved = [named[k] for k in ('img_volume', 'label_volume', 'img_digital', 'img_synclink')]
@@ -113,38 +113,38 @@ def back_chevron():
 
 
 # The play state shows what a tap on it does, as the big transport button: pause while playing, play while paused.
-# V2.1's two faces (show_sysbar_face, dropdown_showface) and the payload's bar_state_sync pick bar_play while playing,
+# V2.3's two faces (show_sysbar_face, dropdown_showface) and the payload's bar_state_sync pick bar_play while playing,
 # and no UI file names either image, so each ships the other's glyph.
 STATUS_DRAWN = {'bar_play.png': 'bar_pause.png', 'bar_pause.png': 'bar_play.png'}
 
 
 def status_icon(name, data):
-    """The audited V2.1 status image (hashed in `status_icons`) as the iPod's slim glyph, of the same name but for
+    """The audited V2.3 status image (hashed in `status_icons`) as the iPod's slim glyph, of the same name but for
     STATUS_DRAWN."""
     drawn = STATUS_DRAWN.get(name, name)
-    ipod.STATUS_ICONS = {**AUDIT['status_icons'], drawn: AUDIT['status_icons'][name]}  # the copy checks V2.1's hashes, not the Q2's
+    ipod.STATUS_ICONS = {**AUDIT['status_icons'], drawn: AUDIT['status_icons'][name]}  # the copy checks V2.3's hashes, not the Q2's
     return ipod.status_icon(drawn, data)
 
 
-# 4.3: V2.1's settings pages (navbar_only) lose their navigationbar_view as the Q2's lose view_navbar
+# 4.3: V2.3's settings pages (navbar_only) lose their navigationbar_view as the Q2's lose view_navbar
 # (ipod.settings_page): hidden and disabled, its return button left for back_of (patch/m1plus_nav_back.c), their
-# lists holding SET_ROWS SET_ROW rows that ipod_list_layout maps (V2.1's are 64 high, memplay's 60). The Lock Screen
+# lists holding SET_ROWS SET_ROW rows that ipod_list_layout maps (V2.3's are 64 high, memplay's 60). The Lock Screen
 # page keeps its toolbar, which holds its on/off switch (image_switch), as the Q2's TOOLBAR_SWITCHES do. Date & Time
 # and Power have no page toolbar: each slide of their slide_view has its own (navigationbar_view, numbered), and a
-# slide's list stops at the slide's foot (the slide indicator under it). V2.1's scroll view and scroll bar have fixed
+# slide's list stops at the slide's foot (the slide indicator under it). V2.3's scroll view and scroll bar have fixed
 # heights (the Q2's scroll view follows its list, h=100%): they take the list's.
 NAVBAR = 'navigationbar_view'
 SETTINGS_TOOLBAR_SWITCHES = ('systemset/screensaver_page.bin',)
 SETTINGS_SLIDES = ('systemset/datetime_page.bin', 'systemset/powermanager_page.bin')
 SETTINGS_STOCK_ROWS = (ipod.SET_STOCK_ROW, 60)
-# V2.1's own pickers (m1_only), built as dsdmode_page is: they take the same rewrite, so they lose the navigationbar_view
-# whose back button doubled the Q2's, and V2.1's scroll bar no longer runs down the list's right edge (aesthetics, 7b).
+# V2.3's own pickers (m1_only), built as dsdmode_page is: they take the same rewrite, so they lose the navigationbar_view
+# whose back button doubled the Q2's, and V2.3's scroll bar no longer runs down the list's right edge (aesthetics, 7b).
 M1_SETTINGS = ('systemset/screenrotate_page.bin', 'systemset/theme_page.bin', 'systemset/updatemusic_page.bin',
                'systemset/usbset_page.bin')
 
 
 def settings_page(path):
-    """The rewrite of V2.1's settings page path: ipod.settings_page on the page, or on each of its slides."""
+    """The rewrite of V2.3's settings page path: ipod.settings_page on the page, or on each of its slides."""
     def toolbar(node):
         nav = [n for n in node[3] if n[2].get('name', '').startswith(NAVBAR)]
         check(len(nav) == 1 and nav[0][0] == 'view' and nav[0][1] == [0, 0, ipod.UI_W, 50], f'{path}: unexpected toolbar')
@@ -169,12 +169,12 @@ def settings_page(path):
     return rewrite
 
 
-# 4.4: V2.1's library pages, through ipod.library_page with V2.1's row sizes. Their rows are built in code (the
-# constructors patch_code edits); the pages hold the lists, an empty navigationbar_view (V2.1 fills it at run time:
+# 4.4: V2.3's library pages, through ipod.library_page with V2.3's row sizes. Their rows are built in code (the
+# constructors patch_code edits); the pages hold the lists, an empty navigationbar_view (V2.3 fills it at run time:
 # Return, the title, Search, Multi-select, Back to player) and the rows' 60 px template. The title bar is hidden and
 # disabled, as the Q2's view_navbar is, its run-time return button still Previous's and the chevron's (back_of); the
 # Playlists page keeps its own, as the Q2's does. Each list then reaches BOTTOM from the top, LIB_ROWS LIB_PITCH rows,
-# and its scroll view, table client and scroll bar, which have fixed heights on V2.1, take its height; the table
+# and its scroll view, table client and scroll bar, which have fixed heights on V2.3, take its height; the table
 # clients span the screen, as the Q2's do, the scroll bar over the rows' right edge.
 LIBRARY_PAGES = ('allmusic_page.bin', 'album_page.bin', 'albuminfo_page.bin', 'localclass_page.bin', 'playlist_page.bin',
                  'folder_page.bin')
@@ -183,7 +183,7 @@ LIBRARY_STOCK = ipod.LIBRARY_STOCK | {'playlist': 'playlist_page.bin', 'list_y':
 
 
 def library_page(path):
-    """The rewrite of V2.1's library page path."""
+    """The rewrite of V2.3's library page path."""
     def rewrite(root):
         nav = [n for n in root[3] if n[2].get('name') == NAVBAR]
         check(len(nav) == 1 and nav[0][1] == [0, 0, ipod.UI_W, 50] and not nav[0][3], f'{path}: unexpected toolbar')
@@ -209,14 +209,14 @@ def library_page(path):
     return rewrite
 
 
-# 4.5: V2.1's Home (home_page.bin) is a gesture view (app_gesture) holding the card grid (home_svview: home_sview, a
+# 4.5: V2.3's Home (home_page.bin) is a gesture view (app_gesture) holding the card grid (home_svview: home_sview, a
 # slide_view home_page_init's builder 0x535c64 fills, and its dots home_sindicator) and the playing strip
 # (home_bottomview), then the serial-error label (label_snerr) its init shows on a bad serial. The iPod Home replaces
 # the gesture view with the Q2's Home (ipod.ipod_home) in portrait: the art (img_homeart) across the top, HOME_ART_H
 # high; the main list (list_view_home) and the Settings list (list_view_homeset, hidden) of HOME_ROW rows; and the
 # carousel (slide_menu with img_left and img_right, hidden and taking no taps until chosen). The serial-error label
-# stays last, over all of it. V2.1 names no Home widget but these (its init's lookups are audited in
-# `home.safe_returns`), so nothing of V2.1's binds the new ones: the payload binds every row (coverflow_home), and every
+# stays last, over all of it. V2.3 names no Home widget but these (its init's lookups are audited in
+# `home.safe_returns`), so nothing of V2.3's binds the new ones: the payload binds every row (coverflow_home), and every
 # label carries its text.
 HOME_PAGE = 'home_page.bin'
 HOME_GRID = ['home_svview', 'home_bottomview']
@@ -226,7 +226,7 @@ HOME_LABEL_STYLE = 'srlabel_leftwhite20_style'  # patch/m1plus_offsets.inc STYLE
 CARD_LABEL_STYLE = 'label_centerwhite20_style'  # STYLE_LABEL_WHITE20C
 # Carousel: V1.32's slide_menu card (a CARD square: its 190 px art 23 from the top, the caption at 232), centred
 # on the screen and in the page's height, with the previous and next arrows at the screen's edges; each card's art is
-# the V2.1 Home card art of its role, at 190 px (tools/m1plus.py home_cards), but the Shortcut's: its target is a
+# the V2.3 Home card art of its role, at 190 px (tools/m1plus.py home_cards), but the Shortcut's: its target is a
 # setting (Controls: Shortcut), so its card has art of its own (home_card_shortcut) and the caption names the target.
 CARD, CARD_ART, ARROW_W = M1['HOME_CARD'], 190, 48
 HOME_CARD_ART = {'playing': 'mymusic', 'localmusic': 'playlist', 'coverflow': 'album', 'folder': 'folder',
@@ -234,10 +234,10 @@ HOME_CARD_ART = {'playing': 'mymusic', 'localmusic': 'playlist', 'coverflow': 'a
 
 
 def home_list(name, rows, extra=None):
-    """ipod.home_list with V2.1's label style and every label's text."""
+    """ipod.home_list with V2.3's label style and every label's text."""
     node = ipod.home_list(name, rows, ipod.SET0, extra)
     # Upstream's rows are img_/label_cover_flow since 1.8.1 (ipod.HOME_OURS: stock V1.34's own Album Wall card took
-    # img_coverflow). V2.1 has no such card, and the M1's carousel and bindings (coverflow.c home_names) keep the row's
+    # img_coverflow). V2.3 has no such card, and the M1's carousel and bindings (coverflow.c home_names) keep the row's
     # own name.
     ours = {f'{kind}_{v}': f'{kind}_{k}' for k, v in ipod.HOME_OURS.items() for kind in ('img', 'label')}
     stack = [node]
@@ -265,7 +265,7 @@ def home_card(row):
 
 
 def home_page(root):
-    """V2.1's Home as the iPod's, in portrait."""
+    """V2.3's Home as the iPod's, in portrait."""
     check([n[2].get('name') for n in root[3]] == ['app_gesture', 'label_snerr'], 'Unexpected Home')
     gesture, snerr = root[3]
     check(gesture[0] == 'gesture' and [n[2].get('name') for n in gesture[3]] == HOME_GRID, 'Unexpected Home grid')
@@ -295,8 +295,8 @@ def home_arrow(name):
 
 def home_card_shortcut(down=False):
     """The Carousel's Shortcut card art, CARD_ART square, rendered at 4x: the Controls page's Shortcut row icon
-    (V2.1's pset_covermode, 40 px) as a Home card, an accent-blue disc with a white box and the arrow out of its corner.
-    Pressed (down), at half brightness, as V2.1's *_down card art."""
+    (V2.3's pset_covermode, 40 px) as a Home card, an accent-blue disc with a white box and the arrow out of its corner.
+    Pressed (down), at half brightness, as V2.3's *_down card art."""
     box = "'M52,100 L52,64 Q52,52 64,52 L126,52 Q138,52 138,64 L138,126 Q138,138 126,138 L90,138'"
     corner = "'M56,116 L70,116 Q74,116 74,120 L74,134 Q74,138 70,138 L56,138 Q52,138 52,134 L52,120 Q52,116 56,116 Z'"
     arrow = "'M88,102 L118,72 M96,72 L118,72 L118,94'"
@@ -309,13 +309,13 @@ def home_card_shortcut(down=False):
                             '-resize', f'{CARD_ART}x{CARD_ART}!', *shade, *ipod.PNG_OUT, data=b'')
 
 
-# 4.6: V2.1's Now Playing is app_gesture > view_local + view_dlna, where the Q2's is flat. The iPod page keeps V2.1's tree
+# 4.6: V2.3's Now Playing is app_gesture > view_local + view_dlna, where the Q2's is flat. The iPod page keeps V2.3's tree
 # and its transport row (view_buttons, unchanged inside): the top row (btn_return, the back; the position; the HR badge,
 # the heart and More), the art slide holding the art, title, artist and album, the dots, the bar and the times. The gesture
 # and its views span the window, so the band vol_paint draws over the bar and the times is in the window's coordinates:
-# both are view_local's children. V2.1's lookups of all of them are recursive (`playing.recursive_lookups`). The bar keeps
-# V2.1's x and width, which getx_by_playtime's A-B dots assume, as they assume the row under the bar
-# (`playing.ab_dots`). label_index and label_playlen stay, hidden: V2.1 still writes them. view_dlna stays as V2.1 has it.
+# both are view_local's children. V2.3's lookups of all of them are recursive (`playing.recursive_lookups`). The bar keeps
+# V2.3's x and width, which getx_by_playtime's A-B dots assume, as they assume the row under the bar
+# (`playing.ab_dots`). label_index and label_playlen stay, hidden: V2.3 still writes them. view_dlna stays as V2.3 has it.
 PLAYING_PAGE = 'playing_page.bin'
 NP_LOCAL = ['slide_view_view', 'img_hr', 'scrlabel_title', 'scrlabel_artist', 'btn_return', 'slider_play', 'img_repeata',
             'img_repeatb', 'view_buttons']
@@ -329,13 +329,13 @@ def np_text(node, px, color, hold=False):
     node[2].update({f'style:{s}:font_size': str(px) for s in TEXT_STATES})
     node[2].update({f'style:{s}:text_color': color for s in TEXT_STATES})
     if hold:
-        # V2.1's lull only pauses between loops; delay holds a new song's start too, as the album's marquee
+        # V2.3's lull only pauses between loops; delay holds a new song's start too, as the album's marquee
         node[2].update({f'style:{s}:text_align_h': 'left' for s in TEXT_STATES})
         node[2].update(delay=str(ipod.inc('MARQUEE_HOLD_MS')), lull=str(ipod.inc('MARQUEE_HOLD_MS')))
 
 
 def np_tree(root):
-    """V2.1's exact Now Playing, checked: its named widgets, and view_local's and the column's own children."""
+    """V2.3's exact Now Playing, checked: its named widgets, and view_local's and the column's own children."""
     check(root[2].get('name') == 'playing_page' and [n[2].get('name') for n in root[3]] == ['app_gesture'],
           'Unexpected Now Playing page')
     gesture, = root[3]
@@ -350,16 +350,16 @@ def np_tree(root):
 
 
 def np_bar(slider, cy, touch):
-    """The progress bar, through ipod.np_slider, in a touch-high slider centred on row cy, at V2.1's x and width."""
+    """The progress bar, through ipod.np_slider, in a touch-high slider centred on row cy, at V2.3's x and width."""
     check(slider[1] == [12, 342, 296, 30] and slider[1][::2] == [M1['NP_BAR_X'], M1['NP_BAR_W']], 'Unexpected progress bar')
     ipod.np_slider(slider, M1['NP_BAR_X'], cy, M1['NP_BAR_W'], ipod.inc('NP_BAR_MINIMAL'))
     slider[1] = [M1['NP_BAR_X'], cy - touch // 2, M1['NP_BAR_W'], touch]
-    # V2.1 draws a style it doesn't know as the widget's default, whose thumb is the rounded_* icon: none, in every state.
+    # V2.3 draws a style it doesn't know as the widget's default, whose thumb is the rounded_* icon: none, in every state.
     slider[2].update({f'style:{state}:icon': '' for state in ('normal', 'pressed', 'over', 'disable', 'focused')})
 
 
 def playing_page(root):
-    """V2.1's Now Playing as the iPod's, keeping its transport row."""
+    """V2.3's Now Playing as the iPod's, keeping its transport row."""
     gesture, local, named = np_tree(root)
     view_dlna = gesture[3][1]
     width, height = ipod.UI_W, ipod.BOTTOM
@@ -393,7 +393,7 @@ def playing_page(root):
     art_page[3] += [title, artist, album]
 
     # The lyrics page is the payload's (patch/lyrics.c): its rows span the page and start a slot down, ending 20 px above
-    # the page's foot; "No lyrics" stays in its middle. The info page keeps V2.1's rows.
+    # the page's foot; "No lyrics" stays in its middle. The info page keeps V2.3's rows.
     view_lrc, msg = named['view_lrc'], named['label_lyricmsg']
     lrc = named['scroll_lrc']
     check(view_lrc[1] == [33, 26, 254, 228] and lrc[2].get('self_layout') == 'default(x=0,y=0,w=100%,h=100%)' and
@@ -426,7 +426,7 @@ def playing_page(root):
     np_text(pos, 16, ipod.NP_GREY)
     index[2]['visible'] = 'false'
 
-    # The bar and the times, each view_local's child; the A-B dots' row stays V2.1's, under the bar.
+    # The bar and the times, each view_local's child; the A-B dots' row stays V2.3's, under the bar.
     slider, elapsed, total = named['slider_play'], named['label_playtime'], named['label_playlen']
     np_bar(slider, M1['NP_BAR_CY'], M1['NP_BAR_TOUCH'])
     remain = copy.deepcopy(total)
@@ -449,16 +449,16 @@ def playing_page(root):
     return root
 
 
-# Display's Centred Now Playing (IPOD NPCENTRED) opens V2.1's own page, as PLAYING_STOCK (navigation.c ringnav_ui_load), named
-# playing_page too, as the Q2's opens its stock one. It keeps V2.1's layout and transport, with the cover on the centre line,
+# Display's Centred Now Playing (IPOD NPCENTRED) opens V2.3's own page, as PLAYING_STOCK (navigation.c ringnav_ui_load), named
+# playing_page too, as the Q2's opens its stock one. It keeps V2.3's layout and transport, with the cover on the centre line,
 # the iPod's bar (the accent and Theme), the marquee holds, the page's black under the art's corners, and lyrics across their
-# column. Its back is V2.1's top-left btn_return, as on the iPod page, with no chevron.
+# column. Its back is V2.3's top-left btn_return, as on the iPod page, with no chevron.
 PLAYING_STOCK = 'playing_page_stock.bin'
 NP_STOCK_BAR_CY = 342 + 30 // 2
 
 
 def playing_stock(data):
-    """V2.1's Now Playing with the light fixes, for Centred Now Playing."""
+    """V2.3's Now Playing with the light fixes, for Centred Now Playing."""
     check(sha(data) == UI_ASSETS[PLAYING_PAGE], f'{PLAYING_PAGE}: unaudited UI asset')
     root = ipod.decode(data)
     _, _, named = np_tree(root)
@@ -466,7 +466,7 @@ def playing_stock(data):
     named[M1_VIEW_COVER][2]['clickable'] = 'true'  # its tap opens the big cover (navigation.c np_art_click)
     cover = named['img_playcover']
     check(cover[1] == [36, 0, 254, 254], 'Unexpected Centred cover')
-    cover[1][0] = (ipod.UI_W - 254) // 2  # on the centre line, as its DLNA twin img_playcover1 (V2.1 has 36)
+    cover[1][0] = (ipod.UI_W - 254) // 2  # on the centre line, as its DLNA twin img_playcover1 (V2.3 has 36)
     for name in ('scrlabel_title', 'scrlabel_artist'):
         named[name][2].update(delay=str(ipod.inc('MARQUEE_HOLD_MS')), lull=str(ipod.inc('MARQUEE_HOLD_MS')))
     np_bar(named['slider_play'], NP_STOCK_BAR_CY, 30)
@@ -477,18 +477,18 @@ def playing_stock(data):
     return ipod.encode(root)
 
 
-# The volume dialog: V2.1's 320x42 strip over the status bar becomes the payload's drawing (navigation.c vol_paint), as the
+# The volume dialog: V2.3's 320x42 strip over the status bar becomes the payload's drawing (navigation.c vol_paint), as the
 # Q2's does: the dialog full screen and clear, the strip's children hidden, the band over Now Playing's bar and times, the
-# panel elsewhere. V2.1 shows the strip's img_vol each time (0x47e1ec), so it stays, transparent. The knob's and keys'
+# panel elsewhere. V2.3 shows the strip's img_vol each time (0x47e1ec), so it stays, transparent. The knob's and keys'
 # opener passes context 1, the strip (on_wm_keyup_fun); a tap on the status bar passes 2 (on_wm_tsup_fun), and a tap on the
-# strip's top 30 px switches to 2 (on_volume_tsup_fun): view_page2, V2.1's full VOLUME page, which stays as V2.1 has it, under
+# strip's top 30 px switches to 2 (on_volume_tsup_fun): view_page2, V2.3's full VOLUME page, which stays as V2.3 has it, under
 # the status bar, and vol_paint leaves alone. Any other tap on the strip closes it, now anywhere on the screen. The init's
 # move is to 0,0 (`playing.volume_init`).
 VOLUME = 'dialog/volume_dialog.bin'
 
 
 def volume_dialog(root):
-    """V2.1's volume dialog, clear and full screen, for vol_paint."""
+    """V2.3's volume dialog, clear and full screen, for vol_paint."""
     check(root[2].get('name') == 'volume_dialog' and root[2].get('highlight') == 'default(alpha=0)' and root[1] == [0, 0, ipod.UI_W, 42],
           'Unexpected volume dialog')
     check([n[2].get('name') for n in root[3]] == ['view_page1', 'view_page2'], 'Unexpected volume pages')
@@ -508,7 +508,7 @@ def volume_dialog(root):
     return root
 
 
-# The big cover (a tap on Now Playing's art or Enlarged Art's countdown opens it, any tap closes it): V2.1's page, as the
+# The big cover (a tap on Now Playing's art or Enlarged Art's countdown opens it, any tap closes it): V2.3's page, as the
 # Q2's: full screen, its art a centred square, a shade with the title on its foot. bigcover_page_init (0x52b624) binds the
 # window's tap and fills the labels by name; each time, its refresh (0x52b12c) sets the artist visible, so the artist stays,
 # transparent. The square glass gives the screen's width: bc_fit sizes the box to the cover's shape on the first paint.
@@ -518,7 +518,7 @@ BC_SHADE_H = 50
 
 
 def bigcover_page(root):
-    """V2.1's big cover as the iPod's."""
+    """V2.3's big cover as the iPod's."""
     check(root[2].get('name') == 'bigcover_page' and 'fullscreen' not in root[2] and
           [n[2].get('name') for n in root[3]] == [M1_VIEW_BIGCOVER, 'scrlabel_title', 'scrlabel_artist'], 'Unexpected big cover')
     art, title, artist = root[3]
@@ -538,10 +538,10 @@ def bigcover_page(root):
     return root
 
 
-# 4.7: Quick Settings is V2.1's pull-down, dialog/dropdown_dialog (QUICK_NAME): a sysbar of the bar's widgets, which
+# 4.7: Quick Settings is V2.3's pull-down, dialog/dropdown_dialog (QUICK_NAME): a sysbar of the bar's widgets, which
 # dropdown_showface fills by name each second and never moves; eight 50 px switches over their labels (view_switchs),
 # each bound by name in dialog_dropdown_dialog_init; and the brightness row (view_backlight). The Q2's grid
-# (ipod.quick_settings) on the M1's 320 px: four 80 px columns, V2.1's own 50 px art, 16 px labels under each icon, and
+# (ipod.quick_settings) on the M1's 320 px: four 80 px columns, V2.3's own 50 px art, 16 px labels under each icon, and
 # a plain slider exactly under the volume panel (vol_paint), as the Q2's.
 QUICK = 'dialog/dropdown_dialog.bin'
 QS_ICONS = ['wifiswitch', 'btswitch', 'keylockswitch', 'gainswitch', 'usbmode', 'outputswitch', 'playset', 'sysset']
@@ -550,12 +550,12 @@ QS_TOP, QS_ICON, QS_LABEL_GAP, QS_LABEL_H, QS_ROW_GAP = 40, 50, 6, 40, ipod.QS_R
 QS_COLUMN = ipod.UI_W // 4
 QS_LABEL_W = QS_COLUMN - 4
 QS_PITCH = QS_ICON + QS_LABEL_GAP + QS_LABEL_H + QS_ROW_GAP
-QS_SUN = 20  # V2.1's drop_lighticon art
+QS_SUN = 20  # V2.3's drop_lighticon art
 QS_SYSBAR = ['view_bar_left', 'bar_dclock', 'view_bar_right', 'pgbar_battery', 'img_battery']
 
 
 def quick_settings(root):
-    """V2.1's pull-down as the iPod's Quick Settings."""
+    """V2.3's pull-down as the iPod's Quick Settings."""
     check(root[2].get('name') == 'dropdown_dialog' and root[1] == [0, -340, ipod.UI_W, 340] and
           [n[2].get('name') for n in root[3]] == ['view_sysbar', 'view_switchs', 'view_backlight'], 'Unexpected quick settings')
     sysbar, menu, light = root[3]
@@ -589,7 +589,7 @@ def quick_settings(root):
     props.update(self_layout='default(x={},y=0,w={},h={})'.format(*track[::2], touch), dragger_size=str(touch))
     props.pop('dragger_adapt_to_icon', None)
     slider[1], slider[2] = track, props
-    # The sysbar as the bar (status_bar): the clock centred, Bluetooth, the play state and Wi-Fi at its right, V2.1's
+    # The sysbar as the bar (status_bar): the clock centred, Bluetooth, the play state and Wi-Fi at its right, V2.3's
     # battery last; the volume, digital and link badges transparent in place (opacity 0), never moved off screen.
     check([n[2].get('name') for n in sysbar[3]] == QS_SYSBAR, 'Unexpected quick settings sysbar')
     left, clock, right, pgbar, battery = sysbar[3]
@@ -610,7 +610,7 @@ def quick_settings(root):
     return root
 
 
-# 4.7: the confirm pop-up. V2.1's is a 260x180 box, centred, its Cancel and OK half-width buttons along its foot (y 131);
+# 4.7: the confirm pop-up. V2.3's is a 260x180 box, centred, its Cancel and OK half-width buttons along its foot (y 131);
 # dialog_confirminfo_dialog_init adds its prompts, Delete File's check and the countdown line at x 0, 260 wide, all
 # ending by y 106. The Q2's form (ipod.confirm_rows): a full-width sheet from the top, the prompt above full-width Cancel
 # and OK rows from CONFIRM_TOP, under which the page shows dimmed. Stock binds both buttons by name (btn_cancel,
@@ -618,12 +618,12 @@ def quick_settings(root):
 CONFIRM = 'dialog/confirminfo_dialog.bin'
 CONFIRM_STOCK = ([0, 0, 260, 180], [[1, 131, 128, 48], [131, 131, 128, 48]])
 CONFIRM_H = M1['CONFIRM_TOP'] + 2 * ipod.CONFIRM_ROW
-CONFIRM_EDGE = '#666666'  # V2.1's dialog edge (msginfo_bg's, confirminfo_bg's): about #9b9b9b in Light Mode
+CONFIRM_EDGE = '#666666'  # V2.3's dialog edge (msginfo_bg's, confirminfo_bg's): about #9b9b9b in Light Mode
 CONFIRM_PROMPTS_END = 106  # m1plus_ipod.json confirm.prompt_rows: Delete File's check, y 66 and 40 tall
 
 
 def confirm_dialog(root):
-    """V2.1's confirm pop-up as the iPod's: the Q2's sheet, its rows from CONFIRM_TOP."""
+    """V2.3's confirm pop-up as the iPod's: the Q2's sheet, its rows from CONFIRM_TOP."""
     check(root[2].get('name') == 'confirminfo_dialog' and (root[1], [n[1] for n in root[3]]) == CONFIRM_STOCK and
           [(n[0], n[2].get('name')) for n in root[3]] == [('button', 'btn_cancel'), ('button', 'btn_enter')] and
           CONFIRM_PROMPTS_END <= ipod.CONFIRM_TOP == M1['CONFIRM_TOP'], 'Unexpected confirm dialog')
@@ -634,9 +634,9 @@ def confirm_dialog(root):
             del root[2][f'style:{state}:{key}']
         root[2][f'style:{state}:bg_color'] = '#000000'
     ipod.confirm_rows(root)
-    # The sheet ends above the page (the Q2's fills the screen), and V2.1 dims nothing under it: its init clears the
+    # The sheet ends above the page (the Q2's fills the screen), and V2.3 dims nothing under it: its init clears the
     # highlight (set_dialog_highlight sets ""). Light Mode flips the black sheet to the page's paper, so a 1 px rule
-    # along its foot, V2.1's own dialog edge grey, which flips with it, keeps the two apart; only the foot, so the
+    # along its foot, V2.3's own dialog edge grey, which flips with it, keeps the two apart; only the foot, so the
     # border stays clear over the bar's ends.
     for state in TEXT_STATES:
         root[2].update({f'style:{state}:border_color': CONFIRM_EDGE, f'style:{state}:border': 'bottom',
@@ -646,14 +646,14 @@ def confirm_dialog(root):
           CONFIRM_H == root[1][3], 'Unexpected confirm rows')
 
 
-# V2.1's toast (Added To Playlist and the rest): a clear 260x180 dialog over msginfo_bg, a black box with a #666666 edge,
+# V2.3's toast (Added To Playlist and the rest): a clear 260x180 dialog over msginfo_bg, a black box with a #666666 edge,
 # whose labels its init makes white. The style hook flips the labels to ink in Light Mode, but not the art, so the text
 # went dark on black (V063m pass, finding F). Drawn in styles instead, the box, edge and text flip together.
 MSGINFO = 'dialog/msginfo_dialog.bin'
 
 
 def msginfo_dialog(root):
-    """V2.1's toast box in styles: black, a 1 px edge in CONFIRM_EDGE, its corners; size, place and highlight kept."""
+    """V2.3's toast box in styles: black, a 1 px edge in CONFIRM_EDGE, its corners; size, place and highlight kept."""
     style = {f'style:{s}:{k}': v for s in TEXT_STATES for k, v in (('bg_color', '#00000000'), ('bg_image', 'msginfo_bg'),
                                                                    ('border_color', '#00000000'), ('round_radius', '12'))}
     check(root[0] == 'dialog' and root[1] == [0, 0, 260, 180] and not root[3] and root[2] == {
@@ -665,7 +665,7 @@ def msginfo_dialog(root):
                         f'style:{state}:border': 'all', f'style:{state}:border_width': '1'})
 
 
-# V2.1's rip-complete prompt (after a CD rip): the toast's 260x180 box over confirminfo_bg, the same black box, with a
+# V2.3's rip-complete prompt (after a CD rip): the toast's 260x180 box over confirminfo_bg, the same black box, with a
 # full-width OK button (btn_enter, black with a #666666 edge) along its foot. The style hook flips the labels its init
 # adds, and the button's styles, but not the art, as the toast's before its rewrite; drawn in styles in the same way.
 RIPPED = 'dialog/rippercompleted_dialog.bin'
@@ -675,7 +675,7 @@ RIPPED_STOCK = {'name': 'rippercompleted_dialog', 'highlight': 'default(alpha=10
 
 
 def rippercompleted_dialog(root):
-    """V2.1's rip-complete box in styles, as msginfo_dialog's; its OK button, size, place and highlight kept."""
+    """V2.3's rip-complete box in styles, as msginfo_dialog's; its OK button, size, place and highlight kept."""
     check(root[0] == 'dialog' and root[1] == [0, 0, 260, 180] and root[2] == RIPPED_STOCK and
           [(n[0], n[1], n[2].get('name')) for n in root[3]] == [('button', [0, 128, 100, 52], 'btn_enter')],
           'Unexpected rip-complete dialog')
@@ -686,13 +686,13 @@ def rippercompleted_dialog(root):
                         f'style:{state}:round_radius': '12'})
 
 
-# V2.1's unticked ring (unselect: check_button_style's, Delete Song?'s check, and the M1's choice rows and Theme picker) is a
+# V2.3's unticked ring (unselect: check_button_style's, Delete Song?'s check, and the M1's choice rows and Theme picker) is a
 # white ring over a 50% black disc; the Q2's is the ring alone. Light Mode's image flip (navigation.c ringnav_image_add)
 # takes an image mostly dark as a plate and leaves it, so the ring went white on the paper and the disc showed as a grey
 # dot, read as ticked (V064m pass). Shipped as the Q2's: each pixel white, its alpha its alpha times its grey, so the
 # ring keeps its exact coverage and the disc goes. Over black it looks the same.
 def clear_icon(name, data):
-    """The audited V2.1 ring (`clear_icons`) without the black under it: white, alpha = alpha x grey."""
+    """The audited V2.3 ring (`clear_icons`) without the black under it: white, alpha = alpha x grey."""
     check(sha(data) == AUDIT['clear_icons'].get(name), f'{name}: unaudited ring icon')
     return ipod.imagemagick('png:-', '(', '+clone', '-alpha', 'extract', ')',
                             '(', '-clone', '0', '-alpha', 'off', '-channel', 'R', '-separate', '+channel', ')',
@@ -701,7 +701,7 @@ def clear_icon(name, data):
 
 
 def quiet_icon(name, data):
-    """The audited V2.1 control image (`quiet_icons`) as the iPod's quiet glyph of the same name, greyer when pressed."""
+    """The audited V2.3 control image (`quiet_icons`) as the iPod's quiet glyph of the same name, greyer when pressed."""
     check(sha(data) == AUDIT['quiet_icons'].get(name), f'{name}: unaudited control icon')
     return ipod.imagemagick('png:-', '-trim', '+repage', '-filter', 'Lanczos', '-resize', '24x24',
                             '-channel', 'RGB', '-fill', '#aaaaaa' if name.endswith('down.png') else '#eeeeee',
@@ -709,7 +709,7 @@ def quiet_icon(name, data):
                             '-extent', '28x28', *ipod.PNG_OUT, data=data)
 
 
-# V2.1 page path -> function(root) that edits the decoded page in place. A Phase 4 item adds its pages here.
+# V2.3 page path -> function(root) that edits the decoded page in place. A Phase 4 item adds its pages here.
 REWRITES = {STATUS_BAR: status_bar, HOME_PAGE: home_page, PLAYING_PAGE: playing_page, BIGCOVER: bigcover_page, VOLUME: volume_dialog,
             QUICK: quick_settings, CONFIRM: confirm_dialog, MSGINFO: msginfo_dialog,
             RIPPED: rippercompleted_dialog} | {
@@ -737,7 +737,7 @@ def patch_style(rel, data):
 
 
 def patch_code(data, symbols):
-    """The audited code edits (immediates, row layout calls, then the list_view layout slot) on data, V2.1's demo;
+    """The audited code edits (immediates, row layout calls, then the list_view layout slot) on data, V2.3's demo;
     returns the manifest's changes."""
     changes = []
     word = functools.partial(ipod.patch_word, data, changes=changes)
@@ -755,10 +755,10 @@ def patch_code(data, symbols):
     # does (0x522410): the width is the row layouter's (compact_row_layout).
     for address in (0x534b6c, 0x529520):
         word(address, 0x0320f809, 0, 'library rebind retains the width owned by its row layouter')
-    # 4.3: the settings rows, through V2.1's list_view layouter's layout slot (data, vtable 0x908e30 + 8).
+    # 4.3: the settings rows, through V2.3's list_view layouter's layout slot (data, vtable 0x908e30 + 8).
     word(M1['LIST_VIEW_LAYOUT_SLOT'], M1['LIST_VIEW_LAYOUT'], symbols['ipod_list_layout'],
          'settings lists stack SET_ROW rows and map their children')
-    # 4.6: V2.1's status bar tap opens the VOLUME page (on_wm_tsup_fun, a window manager handler: any window's pointer-up)
+    # 4.6: V2.3's status bar tap opens the VOLUME page (on_wm_tsup_fun, a window manager handler: any window's pointer-up)
     # within 42 px of the screen's top, its stock title's first rows. The iPod's top row starts under the 30 px bar, and
     # its heart must not open the page too. The other names the page relies on are pinned as they are.
     playing = AUDIT['playing']
@@ -767,7 +767,7 @@ def patch_code(data, symbols):
     for group in ('recursive_lookups', 'ab_dots', 'volume_init'):
         for address, instruction, purpose in playing[group]:
             pin(data, int(address, 16), int(instruction, 16), purpose)
-    # 4.5: Home. V2.1's initializer and refresh stay, each returning where a widget the iPod Home removes is gone (pinned);
+    # 4.5: Home. V2.3's initializer and refresh stay, each returning where a widget the iPod Home removes is gone (pinned);
     # the playing strip's tap is not bound; the boot resume stays on Home, as the Q2's (ipod.patch_code).
     home = AUDIT['home']
     for address, instruction, purpose in home['safe_returns']:
@@ -781,5 +781,5 @@ def patch_code(data, symbols):
 
 
 def pin(data, address, instruction, purpose):
-    """A V2.1 word the iPod code relies on as it is."""
+    """A V2.3 word the iPod code relies on as it is."""
     check(struct.unpack_from('<I', data, fileoff(data, address))[0] == instruction, f'{address:#x}: unexpected instruction ({purpose})')

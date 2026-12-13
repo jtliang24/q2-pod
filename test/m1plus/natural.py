@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test/hci_natural.py's natural changes on V2.1's hciplayer, at V2.1's addresses (m1plus.PLAYER_PROFILE): the fixes
+"""test/hci_natural.py's natural changes on V2.3's hciplayer, at V2.3's addresses (m1plus.PLAYER_PROFILE): the fixes
 tools/m1plus.py patch_player ports from tools/peq.py, run in the real player on test/hci_emu.py as on the Q2.
 
 A next file no demuxer knows leaves the song playing to its last frame, then reports (PROBE_STOP, STOP_SITES,
@@ -8,7 +8,7 @@ STOP_FILL); a stop landing in that open still stops. A next file that ends as it
 that understates the length cuts nothing, and an MP3's frame count ends the junk after it (FORCED_EOF). A preload the
 song outran or the queue closed is dropped (PRELOAD_*, COLD_CLEAR). A FLAC seek near the end keeps that end
 (FLAC_GATE, SEEK_NOSYNC, SEEK_WORDS).
-Usage: test/m1plus/natural.py BUILD_DIR [PLAYER]  (PLAYER: another V2.1 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer,
+Usage: test/m1plus/natural.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer,
 to see stock fail). CASES=name,... runs only those (hci_natural.py's function names). Needs ffmpeg and flac on PATH,
 as test/hci_natural.py: gates.py's natural step puts nixpkgs' there."""
 import os, pathlib, shutil, sys, traceback
@@ -19,7 +19,7 @@ from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE as P
 import hci_natural as n
 import hci_emu  # 1.9.1: Emu(auth_off=True) hooks hci_emu.AUTH, not the runner's
 
-# V2.1's twins of hci_natural.py's V1.32 addresses: the profile's where it has them; the rest found as the first checks
+# V2.3's twins of hci_natural.py's V1.32 addresses: the profile's where it has them; the rest found as the first checks
 # found the sites (work/unported/r2/2.1a), a 49-word window matched at the same delta as the code around them
 hci_emu.AUTH = 0x4308ac                   # the licence check, as player_faults.py's
 n.STOP, n.NEXT, n.LENGTH = P['stop_flag'], P['preload_state'], P['length_addr']
@@ -30,7 +30,7 @@ n.FORCED = (0x48647c, 0x486484)           # the probe loop's, V1.32's less 0x540
 n.ISO_STOP, n.AAC_STOP, n.ASF_STOP = (a for a, _, _ in P['stop_sites'])
 n.ISO_TOC, n.ISO_ZEROS = 0x46a530, (0x46c238, 0x46a3b0)  # V1.32's 0x46a010 (less 0x410); its two jal targets
 n.DAC_HELPER = 0x43b7a4                   # V1.32's 0x43b280
-# V2.1's list tries lavf ahead of the DSD checks (stock's order): a thread that gives up at one has met lavf first.
+# V2.3's list tries lavf ahead of the DSD checks (stock's order): a thread that gives up at one has met lavf first.
 # A junk .iso or .dff its forced check (0x48647c) let by meets lavf, too, and the thread gives up there
 n.LAVF_LAST = False
 

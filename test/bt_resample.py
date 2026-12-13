@@ -139,7 +139,7 @@ def change(first, second, rate, output_rate, rate2=None, ending=1, pause=0, open
 
 def resampler(slot=RS_OPEN_SLOT, stock_open=RS_OPEN):
     """A tone through lavcresample's instances at slot, its descriptor's open (stock_open before the patch): V1.32's
-    by default, V2.1's from test/m1plus/bt_resample.py."""
+    by default, V2.3's from test/m1plus/bt_resample.py."""
     global INFO
     assert struct.unpack_from('<I', raw, fileoff(raw, slot))[0] == ps['rs_open']
     INFO = slot - 20

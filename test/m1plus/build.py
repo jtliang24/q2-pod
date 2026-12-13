@@ -56,7 +56,7 @@ assert [ipod.CORNER_R, ipod.BC_ART, ipod.HOME_LIST_W, ipod.STATUS_MARGIN, ipod.N
 m1ipod = m1plus_ipod.ipod
 assert [getattr(m1ipod, n) for n in SCREEN] == [m1[n] for n in SCREEN] == [320, 480, 30, 450]
 assert m1ipod.CORNER_R == m1['GLASS_R'] == 0 and m1ipod.HOME_LIST_W == 320
-# ... and the layout names a Phase 4 item has given V2.1's (4.2: the bar's battery room, which the 320 px bar fits; 4.5:
+# ... and the layout names a Phase 4 item has given V2.3's (4.2: the bar's battery room, which the 320 px bar fits; 4.5:
 # Home's rows and their labels' insets; 4.7: the confirm pop-up's rows).
 assert {k for k in m1ipod.O if m1ipod.O[k] != ipod.O.get(k)} == {'UI_W', 'UI_H', 'GLASS_R', 'BATT_ROOM', 'SET_ROW', 'SET_ROWS',
                                                                 'SET_STOCK_ROW', 'LIB_PITCH', 'LIB_BODY', 'LIB_ART', 'HOME_ROW',
@@ -77,23 +77,23 @@ assert all(m1[f'SPOT_{n}'] == m1[f'NP_{n}'] for n in ('TEXT_X', 'TEXT_W', 'TITLE
 assert sys.modules['ipod'] is ipod and m1ipod is not ipod
 print('iPod screen profile checks passed.')
 
-# patch/m1plus_ipod.json (Phase 3): each of V1.32's 54 audited iPod pages is mapped onto V2.1's, or is a null row
+# patch/m1plus_ipod.json (Phase 3): each of V1.32's 54 audited iPod pages is mapped onto V2.3's, or is a null row
 # that names the Phase 4 item deciding it. A sync that adds a page to patch/ipod.json fails here until it is mapped.
 import json
 AUDIT, M1_AUDIT = (json.loads((ROOT/'patch'/f).read_text()) for f in ('ipod.json', 'm1plus_ipod.json'))
 SECTIONS = ('assets', 'navbar_only', 'slide_only')
 assert set(M1_AUDIT['pages']) == {p for s in SECTIONS for p in AUDIT[s]} and len(M1_AUDIT['pages']) == 54
 MAPPED = {p: r for p, r in M1_AUDIT['pages'].items() if r['v21']}
-assert len({r['v21'] for r in MAPPED.values()}) == len(MAPPED), 'two V1.32 pages map to one V2.1 page'
-for section in SECTIONS:  # each V2.1 page sits in the section of the V1.32 page it replaces
+assert len({r['v21'] for r in MAPPED.values()}) == len(MAPPED), 'two V1.32 pages map to one V2.3 page'
+for section in SECTIONS:  # each V2.3 page sits in the section of the V1.32 page it replaces
     assert set(M1_AUDIT[section]) == {r['v21'] for p, r in MAPPED.items() if p in AUDIT[section]}, section
 for p, r in M1_AUDIT['pages'].items():
     assert bool(r['v21']) == bool(r['opener']) and r['why'], p
     assert r['v21'] or re.search(r'Phase 4\.\d ', r['why']), f'{p}: a null row names its Phase 4 item'
-print('V2.1 iPod page inventory checks passed.')
+print('V2.3 iPod page inventory checks passed.')
 
 def m1_boot_without_publisher(script):
-    """The M1's boot script uses V2.1's Bluetooth metadata in place of q2mpris."""
+    """The M1's boot script uses V2.3's Bluetooth metadata in place of q2mpris."""
     mpris_lines = (b'            /usr/bin/q2mpris ', b'        mkdir -m 700 -p /tmp/q2-bt ',
                    b'            rm -f /tmp/q2-bt/nowplaying', b'            kill $! 2>/dev/null; wait $! 2>/dev/null')
     return b''.join(line for line in script.splitlines(keepends=True) if not line.startswith(mpris_lines))
@@ -228,7 +228,7 @@ def boot_check(s90play=None):
         mpris.write_text('')
         assert boot(False, True, 81, 2) == (['demo', *rockbox * 2], False) and not pathlib.Path(flag).exists()
         if s90play:
-            assert not mpris.read_text() and not record.exists()  # V2.1 uses its own Bluetooth metadata
+            assert not mpris.read_text() and not record.exists()  # V2.3 uses its own Bluetooth metadata
         else:
             assert mpris.read_text().split() == ['mpris'] * 3 and not record.exists()  # one a demo run, its record gone after
         assert boot(True, False, 81, 1) == (['demo', 'demo'], False)  # not on the card: Q2 Pod again
@@ -476,7 +476,7 @@ def logo_check(s11logo=None):
         config.write_text('[IPOD]\nLIGHT=2\n')
         def at(hour): return subprocess.run(['sh', '-c', script.replace('$(TZ=$z date +%H)', hour), 'S11logo', 'start'], check=True, capture_output=True, text=True).stdout.strip()
         assert at('06') == str(dark) and at('07') == str(light) and at('18') == str(light) and at('19') == str(dark)
-        # Auto reads the hour in the saved zone: only the zone's own TZ gets a light hour. V2.1's 27 stock zones
+        # Auto reads the hour in the saved zone: only the zone's own TZ gets a light hour. V2.3's 27 stock zones
         # are the Q2's first 27, in order (its select_timezone table at 0x980ea0).
         for i, (_, zone) in enumerate(TIMEZONES):
             config.write_text(f'[SYSSET]\nTIMEZONE={i}\n[IPOD]\nLIGHT=2\n')
@@ -518,7 +518,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert demo.index(RTC_WRITE[1]) == stock.index(RTC_WRITE[0])
     # and read at boot as UTC: the one hwclock -s literal gains -u the same way.
     assert demo.index(RTC_READ[1]) == stock.index(RTC_READ[0]) and RTC_READ[0] not in demo
-    # V2.1's lock window's 12-hour clock reads hour:minutes (H:mm), in stock HH:TT's slot after its 24-hour hh:mm.
+    # V2.3's lock window's 12-hour clock reads hour:minutes (H:mm), in stock HH:TT's slot after its 24-hour hh:mm.
     if m1plus:
         assert demo.index(m1.LOCK_CLOCK_12H[1]) == stock.index(m1.LOCK_CLOCK_12H[0]) and m1.LOCK_CLOCK_12H[0] not in demo
     tag_old, tag_new = read('stock.squashfs', TAG_C), read('rootfs.squashfs', TAG_C)
@@ -558,7 +558,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert read('rootfs.squashfs', S90PLAY) == expected_start
     assert read('rootfs.squashfs', S11LOGO) == read('stock.squashfs', S11LOGO).replace(*LOGO_HOOK)  # the card's logo, if saved
     # Card apps without root (build.py APP_UID): q2mount, executable, from the mdev script and USB storage's end, and
-    # wpa_supplicant's saves 600; the M1's usbmode_exit line is V2.1's (m1plus.py CARD_MOUNT_M1PLUS)
+    # wpa_supplicant's saves 600; the M1's usbmode_exit line is V2.3's (m1plus.py CARD_MOUNT_M1PLUS)
     from build import SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, WPA_HOOK, PASSWD, PASSWD_HOOK, GROUP, GROUP_HOOK, Q2MOUNT, Q2MOUNT_SH, CARD_MOUNT_FMT, CARD_MOUNT_LINE
     if m1plus: CARD_MOUNT_FMT = m1.CARD_MOUNT_M1PLUS[0]
     assert read('rootfs.squashfs', SD_MOUNT) == read('stock.squashfs', SD_MOUNT).replace(*SD_MOUNT_HOOK)
@@ -597,7 +597,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     from build import SCROBBLE_CA
     assert read('rootfs.squashfs', SCROBBLE_CA) == (ROOT/'assets/scrobble-ca.pem').read_bytes()
     if m1plus:
-        # The Q2 Pod page's Streaming row for Spotify at V2.1's 40 px; the 52 px originals stay for Now
+        # The Q2 Pod page's Streaming row for Spotify at V2.3's 40 px; the 52 px originals stay for Now
         # Playing's art (a station's, station.c station_art).
         xx = 'release/assets/default/raw/images/xx/'
         assert struct.unpack('>II', read('rootfs.squashfs', xx+'row_spotify.png')[16:24]) == (40, 40)
@@ -622,7 +622,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     if m1plus: profile = dict(profile, eq_rate_gates=(*profile['eq_rate_gates'],
                                                       *profile['media_info_null'], *profile['flac_meta_eof']))
     gates = [fileoff(old, a) for a in (*(a for a, _, _ in profile['eq_rate_gates']), *profile['id3_calls'])]
-    if m1plus:  # peq.py's bad-next, exit, preload, FLAC seek and gapless fixes at V2.1's sites: a j or jal to the payload's hook,
+    if m1plus:  # peq.py's bad-next, exit, preload, FLAC seek and gapless fixes at V2.3's sites: a j or jal to the payload's hook,
         # or the word peq.py writes (PLAYER_PROFILE's probe_stop .. seek_words, mp3_alloc .. mov_edits, pause_wait .. idle_wait,
         # dac_release, usb_buffer)
         ps = symbols(directory/'peq'/'peq.elf')
@@ -706,8 +706,8 @@ def shared_checks(directory, manifest, stock, demo, read):
     logo_check(read('rootfs.squashfs', S11LOGO))
 
 def m1plus_checks(directory, manifest, stock, demo, read):
-    """An M1 Plus build changes V2.1's demo only at M1PLUS_HOOKS, window_manager_paint and the
-    identity strings, and its rootfs only in the files build.py names; and V2.1 still provides
+    """An M1 Plus build changes V2.3's demo only at M1PLUS_HOOKS, window_manager_paint and the
+    identity strings, and its rootfs only in the files build.py names; and V2.3 still provides
     what the boot hook relies on."""
     import filecmp, os, pathlib, re, struct, subprocess, tarfile, tempfile
     from build import (sha, run, fileoff, segments, symbols, BASE, RTC_WRITE, RTC_READ, WIFI_LPS, TAG_C, ICONS, STOCK_EQ,
@@ -739,7 +739,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # The iPod UI is the only UI. Its code edits and page rewrites (tools/m1plus_ipod.py) are what each Phase 4
     # item has audited so far: the TagLib cover library, the style files (4.1) and the pages in REWRITES.
     import m1plus_ipod
-    # 4.3's one code edit: V2.1's list_view layout slot is ipod_list_layout.
+    # 4.3's one code edit: V2.3's list_view layout slot is ipod_list_layout.
     slot = dict(address=hex(0x908e38), original=hex(0x60edb0), patched=hex(ps['ipod_list_layout']),
                 purpose='settings lists stack SET_ROW rows and map their children')
     # 4.4's: the library rows' immediates (pitch and body, the text re-centred by half the body's growth), each row
@@ -752,7 +752,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
               for a, _ in M1_AUDIT['row_layout_calls']['sites']]
     edits += [dict(address=hex(a), original='0x320f809', patched='0x0', purpose='library rebind retains the width owned by its row layouter')
               for a in (0x534b6c, 0x529520)]
-    # The private entries the payload calls and V2.1's event ids, pinned against stock.
+    # The private entries the payload calls and V2.3's event ids, pinned against stock.
     # Hooked entries keep the third word after the patch replaces the first two.
     assert M1_AUDIT['private_prologues'] == {
         'stock_search': '4e001c3c9c369c2721e09903',
@@ -777,7 +777,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     home_edits = [dict(address=a, original=hex(int(w, 16)), patched='0x0', purpose=why) for _, _, a, w, why in home['unbound']]
     a, w, why = home['boot_resume']
     home_edits.append(dict(address=a, original=hex(int(w, 16)), patched=hex(m1ipod.jal(ps['ringnav_boot'])), purpose=why))
-    # 4.6's: the status bar's tap opens the VOLUME page within the bar's 30 px, not 42 (the top row's first 12 px); V2.1's
+    # 4.6's: the status bar's tap opens the VOLUME page within the bar's 30 px, not 42 (the top row's first 12 px); V2.3's
     # Now Playing lookups all recurse, and the A-B dots' arithmetic is the bar's x, width and row, pinned as they are.
     playing = M1_AUDIT['playing']
     np_edits = [dict(address=a, original=w, patched=n, purpose=why) for a, w, n, why in playing['status_tap']]
@@ -789,7 +789,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert struct.unpack_from('<I', demo, fileoff(demo, int(a, 16)))[0] == int(w, 16), why
     for a, w, why in home['safe_returns'] + [r[:2] + ['the pointer-up event id'] for r in home['unbound']]:
         assert struct.unpack_from('<I', demo, fileoff(demo, int(a, 16)))[0] == int(w, 16), why
-    # 4.7's: V2.1's pull-down (dropdown_dialog) keeps V1.32's states (1 and 2 dragged or sliding, 3 open, 0 shut) and
+    # 4.7's: V2.3's pull-down (dropdown_dialog) keeps V1.32's states (1 and 2 dragged or sliding, 3 open, 0 shut) and
     # opens from QUICK_EDGE_PX; the confirm's prompts and checks end above CONFIRM_TOP; the playlist page's rows are one
     # rebuild, called with any widget of its window, and it binds no key-up of its own.
     quick, confirm, playlist = M1_AUDIT['quick'], M1_AUDIT['confirm'], M1_AUDIT['playlist']
@@ -803,15 +803,15 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     rebuild = int(playlist['rebuild'], 16)
     assert all(word_at(a) == 0x04110000 | ((rebuild - int(a, 16) - 4) >> 2) & 0xffff for a, _, _ in playlist['calls'])
     assert word_at(playlist['add_mode'][0]) & 0xffff == m1plus_ipod.M1['PLAYLIST_ADD_MODE'] & 0xffff
-    # Add to Playlist from a hold menu (qm_run) opens V2.1's playlist_page in add mode 1, whose row click adds
+    # Add to Playlist from a hold menu (qm_run) opens V2.3's playlist_page in add mode 1, whose row click adds
     # the batch selection from pdeq_showlist as the context's class, as V1.32's does (the payload's names).
     import m1plus
     got = lambda a: word_at(hex(m1plus.M1PLUS_GP - (0x10000 - (word_at(a) & 0xffff))))
     assert [got(a) for a, _, _ in playlist['add_rows'][3:5]] == [demo_syms[m1plus.M1PLUS_CONTEXT_ALIASES.get(n, n)] for n in
                                                                 ('p_vector_select_record', 'p_deque_showlist')]
-    # V2.1 has no localmusic/ pages: the payload names none (V063m's hold menu opened a localmusic/playlist_page).
+    # V2.3 has no localmusic/ pages: the payload names none (V063m's hold menu opened a localmusic/playlist_page).
     assert b'localmusic/' not in payload, 'patch.bin names a localmusic/ page'
-    # Inside System or Playback settings V2.1 disables that switch and binds it no click: dimmed by design.
+    # Inside System or Playback settings V2.3 disables that switch and binds it no click: dimmed by design.
     assert [got(quick['into'][i][0]) for i in (0, 2, 4)] == [demo_syms[n] for n in
                                                              ('syssetinto_flag', 'playsetinto_flag', 'widget_set_enable')]
     # Shut Down? below Quick Settings (1.8.0): the edge's slti tests the touch's start (pressdown_y, loaded at 0x4cdac8),
@@ -823,9 +823,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                       [r[2:] for r in confirm['prompt_rows']]):
         assert word_at(a) == int(w, 16), why
     raw_styles = 'release/assets/default/raw/styles/'
-    # V2.1's pages in English (english_ui over M1_ENGLISH): every text and key name of every shipped page has no Chinese
+    # V2.3's pages in English (english_ui over M1_ENGLISH): every text and key name of every shipped page has no Chinese
     # left; a page with Chinese is its rewrite (or stock's) given in English, each English text with tr_text so a
-    # language pack reaches it, but the T9 keyboards' keys (M1_KEYS): 36 pages change, among them ones only V2.1 has.
+    # language pack reaches it, but the T9 keyboards' keys (M1_KEYS): 36 pages change, among them ones only V2.3 has.
     from build import CJK
     from m1plus import M1_ENGLISH, M1_ENGLISH_IN, M1_KEYS, M1_PAGES, m1_english_ui
     from ipod import decode, walk
@@ -848,7 +848,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
             assert manifest['changed_assets'][raw_ui + page] == dict(original_sha256=sha(old), sha256=sha(new)), page
     assert len(chinese) == 38 and {'usbmode_page.bin', 'dialog/dialog_daccharge.bin', 'dialog/preequalizer_dialog.bin', 'dialog/playlist_sort_dialog.bin',
                                    'systemset/keylock_page.bin', 'search_page.bin', *M1_KEYS} <= chinese
-    # The T9 keyboards' keys as 1.9.1 renames the Q2's: 中 is the case toggle (ABC on lower case and V2.1's number and
+    # The T9 keyboards' keys as 1.9.1 renames the Q2's: 中 is the case toggle (ABC on lower case and V2.3's number and
     # symbol pages, abc on the capitals), so no key leads to the pinyin page; 英 reads abc; 《》, ， and 。？！ type ASCII.
     def keys(page, name):
         return [(view, n[2].get('name'), n[2].get('text')) for view in walk(decode(read(name, raw_ui + page)))
@@ -913,7 +913,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     taglib_old, taglib_new = read('stock.squashfs', TAGLIB), read('rootfs.squashfs', TAGLIB)
     assert taglib_new == patch_id3_frames(taglib_old)
     assert manifest['changed_assets'][TAGLIB] == dict(original_sha256=sha(taglib_old), sha256=sha(taglib_new))
-    # Wi-Fi transfer: the Q2's page with the M1's title, and q2cgi over all five stock CGIs, which V2.1 ships as V1.36's.
+    # Wi-Fi transfer: the Q2's page with the M1's title, and q2cgi over all five stock CGIs, which V2.3 ships as V1.36's.
     for path in WEB:
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == web_page(path, old) and b'Shanling Q2' not in new
@@ -924,7 +924,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == q2cgi and old != q2cgi, path
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(q2cgi))
-    # Vietnamese's letters: V2.1's default.ttf, which lacks them as V1.36's does, gains each as a composite of its own
+    # Vietnamese's letters: V2.3's default.ttf, which lacks them as V1.36's does, gains each as a composite of its own
     # base letter and marks (font_letters); curly quotes draw the straight glyphs and ♡ takes ♥'s box and advance
     # (font_quotes), as on the Q2.
     from build import font_letters, font_quotes, QUOTES, STOCK_LETTERS
@@ -946,24 +946,24 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert new_font['hmtx'][empty] == new_font['hmtx'][full] == (old_font['hmtx'][old_map[0x2665]][0] + 32, g[full].xMin)
     assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
     assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
-    # The config a reset copies: Enlarged Album Art and Standby off, as the Q2's default_config makes it. V2.1's own
-    # already says COVERMODE=0, so only STANDBYMODE changes; V2.1 has no WHEELMODE.
+    # The config a reset copies: Enlarged Album Art and Standby off, as the Q2's default_config makes it. V2.3's own
+    # already says COVERMODE=0, so only STANDBYMODE changes; V2.3 has no WHEELMODE.
     config, stock_config = read('rootfs.squashfs', DEFAULT_CONFIG), read('stock.squashfs', DEFAULT_CONFIG)
     assert stock_config.count(b'\nSTANDBYMODE=1\n') == 1 and b'WHEELMODE' not in stock_config and stock_config.endswith(b'\n')
     assert config == stock_config.replace(b'\nSTANDBYMODE=1\n', b'\nSTANDBYMODE=0\n') and config.count(b'\nCOVERMODE=0\n') == 1
     assert manifest['changed_assets'][DEFAULT_CONFIG] == dict(original_sha256=sha(stock_config), sha256=sha(config))
     stock_syms = symbols(directory/'stock-demo')
-    # Each V2.1 iPod page is the stock page the inventory hashed, decodes and re-encodes exactly, and its init
-    # function is in V2.1's demo.
+    # Each V2.3 iPod page is the stock page the inventory hashed, decodes and re-encodes exactly, and its init
+    # function is in V2.3's demo.
     from ipod import decode, encode, walk
-    m1_only = {p: r['sha256'] for p, r in M1_AUDIT['m1_only'].items()}  # V2.1 pages no V1.32 page maps to
+    m1_only = {p: r['sha256'] for p, r in M1_AUDIT['m1_only'].items()}  # V2.3 pages no V1.32 page maps to
     assert all(r['why'] for r in M1_AUDIT['m1_only'].values()) and not set(m1_only) & {r['v21'] for r in MAPPED.values()}
     for section in (*SECTIONS, 'm1_only'):
         for page, digest in (m1_only if section == 'm1_only' else M1_AUDIT[section]).items():
             data = read('stock.squashfs', f'release/assets/default/raw/ui/{page}')
             assert sha(data) == digest and encode(decode(data)) == data, page
     for page, row in MAPPED.items():
-        assert row['opener'] in stock_syms, f"{page}: no {row['opener']} in V2.1"
+        assert row['opener'] in stock_syms, f"{page}: no {row['opener']} in V2.3"
     # patch_asset returns every page no rewrite touches as the stock bytes, and refuses what the audit didn't hash,
     # bytes the codec rejects, and a page of the wrong kind (every page's round trip is checked above).
     for page in m1plus_ipod.UI_ASSETS:
@@ -983,14 +983,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert all(qs_named[k][2].get('opacity') == '0' and qs_named[k][1][0] >= 0 for k in ('img_volume', 'label_volume', 'img_digital', 'img_synclink'))
     assert qs_named['slider_backlight'][2]['style'] == 's_ipod_progress' and qs_named['label_wifi'][2]['style:normal:font_size'] == '16'
     # 4.7: the confirm pop-up, the built sheet: full width from the top, Cancel and OK rows from CONFIRM_TOP to its foot,
-    # under every prompt V2.1 adds; stock's names, which its init binds.
+    # under every prompt V2.3 adds; stock's names, which its init binds.
     cf = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/' + m1plus_ipod.CONFIRM))
     top, row = m1plus_ipod.M1['CONFIRM_TOP'], 48
     assert cf[1] == [0, 0, m1plus_ipod.M1['UI_W'], top + 2 * row] and cf[2]['self_layout'] == f'default(x=0,y=0,w=100%,h={top + 2 * row})'
     assert [(n[2]['name'], n[2]['text'], n[1]) for n in cf[3]] == [
         ('btn_cancel', 'Cancel', [0, top, m1plus_ipod.M1['UI_W'], row]), ('btn_enter', 'OK', [0, top + row, m1plus_ipod.M1['UI_W'], row])]
     assert not any(k.endswith(('bg_image', 'round_radius')) for k in cf[2])
-    # The toast and the rip-complete prompt as built: each box black with V2.1's #666666 edge in styles, no art (the
+    # The toast and the rip-complete prompt as built: each box black with V2.3's #666666 edge in styles, no art (the
     # style hook flips styles in Light Mode, not images), its size and place stock's; the prompt's OK button stock's.
     for page, name in ((m1plus_ipod.MSGINFO, 'msginfo_dialog'), (m1plus_ipod.RIPPED, 'rippercompleted_dialog')):
         box = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/' + page))
@@ -999,9 +999,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert not any(k.endswith('bg_image') for k in box[2]) and any(k.endswith('bg_image') for k in art[2]), page
         assert all([box[2][f'style:{s}:{k}'] for k in ('bg_color', 'border_color', 'border', 'border_width')] ==
                    ['#000000', '#666666', 'all', '1'] for s in ('normal', 'disable', 'focused')), page
-    # ipod-ui 4.1, the styles: V2.1's default.bin is the file the audit hashed, each edit's old value is in exactly its
+    # ipod-ui 4.1, the styles: V2.3's default.bin is the file the audit hashed, each edit's old value is in exactly its
     # audited number of states, and the build's file differs from it in those states and nowhere else. Each edited style
-    # is one a V2.1 page or its code names (a style nothing uses would edit nothing that paints).
+    # is one a V2.3 page or its code names (a style nothing uses would edit nothing that paints).
     from ipod import style_props
     with tempfile.TemporaryDirectory(prefix='m1-ui-') as tmp:
         run('unsquashfs', '-q', '-no-xattrs', '-d', f'{tmp}/ui', directory/'stock.squashfs', 'release/assets/default/raw/ui')
@@ -1015,10 +1015,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         for widget, style, prop, old, new, n in audit['edits']:
             at = [a for w, st, _, p, a, v in props if (w, st, p, v) == (widget, style, prop, bytes.fromhex(old))]
             assert len(at) == n and all(done[a:a + 4] == bytes.fromhex(new) for a in at), (style, prop)
-            assert style in used or b'\0' + style.encode() + b'\0' in stock, f'{style}: no page or code of V2.1 names it'
+            assert style in used or b'\0' + style.encode() + b'\0' in stock, f'{style}: no page or code of V2.3 names it'
             sites.update(i for a in at for i in range(a, a + 4))
         assert {i for i in range(len(raw)) if raw[i] != done[i]} <= sites
-        # Every row style of V2.1's lists, settings pages, tables and the hold menu is clear at rest, its press 333333
+        # Every row style of V2.3's lists, settings pages, tables and the hold menu is clear at rest, its press 333333
         # or clear: an opaque row hides the selection bar behind it, and Light Mode turns it to paper (the hold menu's,
         # 4.1's device pass).
         rows = [(st, state, v.hex()) for _, st, state, p, _, v in style_props(done) if p == 'bg_color' and st in (
@@ -1074,17 +1074,17 @@ def m1plus_checks(directory, manifest, stock, demo, read):
             0x513fdc: 0x24c6dd38, 0x513fe8: 0x0320f809, 0x51dda8: 0xa1230000,
             0x50bf14: 0x0320f809, 0x50bf48: 0x0320f809, 0x50bf64: 0x0320f809,
             0x5d3410: 0x24840d40,
-            # V2.1 animator easing callback, not Q2's 0x38 field.
+            # V2.3 animator easing callback, not Q2's 0x38 field.
             0x677748: 0xae120044}
     assert all(struct.unpack_from('<I', stock, fileoff(stock, a))[0] == word for a, word in pins.items())
     for n in ('local_era', 'row_stream_config'):
         assert struct.unpack('>II', read('rootfs.squashfs', f'release/assets/default/raw/images/xx/{n}.png')[16:24]) == (40,40)
-    # the Library's Apps and App Store rows: the card app's disc at the rows' 40 px, V2.1's System Update icon
+    # the Library's Apps and App Store rows: the card app's disc at the rows' 40 px, V2.3's System Update icon
     xx = 'release/assets/default/raw/images/xx/'
     assert read('rootfs.squashfs', xx+'local_apps.png') == read('rootfs.squashfs', xx+'stream_app.png')
     assert struct.unpack('>II', read('rootfs.squashfs', xx+'local_apps.png')[16:24]) == (40,40)
     assert read('rootfs.squashfs', xx+'local_store.png') == read('stock.squashfs', xx+'system_update.png')
-    # Every page m1plus_contexts.inc lets ringnav navigate is a window V2.1's assets name, as build.py
+    # Every page m1plus_contexts.inc lets ringnav navigate is a window V2.3's assets name, as build.py
     # checks contexts.inc's against V1.32's.
     listing = subprocess.run(['unsquashfs', '-l', str(directory/'stock.squashfs')], capture_output=True, text=True).stdout
     windows = set()
@@ -1098,24 +1098,24 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         off = fileoff(stock, address)
         assert demo[off:off+8] == struct.pack('<II', 0x08000000 | ps[name] >> 2, 0), f'{name}: no jump at {address:#x}'
         allowed.update(range(off, off+8))
-    # Each hook: V2.1's own symbol, or a private routine M1PLUS_PRIVATE_FUNCTIONS names (the gapless
-    # pick and open), a PIC entry resolving V2.1's GOT base (the trampoline restores it), now a jump
+    # Each hook: V2.3's own symbol, or a private routine M1PLUS_PRIVATE_FUNCTIONS names (the gapless
+    # pick and open), a PIC entry resolving V2.3's GOT base (the trampoline restores it), now a jump
     # to its payload replacement.
     for name, (address, replacement, _) in M1PLUS_HOOKS.items():
         assert stock_syms.get(name, M1PLUS_PRIVATE_FUNCTIONS.get(name)) == address and pic_gp(stock, address) == M1PLUS_GP, name
         jumped(address, replacement)
-    # The call sites in V2.1's own code (CALL_SITES['m1plus']); shared_checks checks their words.
+    # The call sites in V2.3's own code (CALL_SITES['m1plus']); shared_checks checks their words.
     for _, address, _, _ in call_site_words(True, ps):
         off = fileoff(stock, address)
         allowed.update(range(off, off+4))
     for name, address, replacement, words in (WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS):
         assert stock_syms[name] == address and struct.unpack_from('<III', stock, fileoff(stock, address)) == words
         jumped(address, replacement)
-    # The one version literal takes the 5-character tag; the byte past V2.1's NUL is padding.
+    # The one version literal takes the 5-character tag; the byte past V2.3's NUL is padding.
     at, n = stock.index(b'V2.3\0'), len(manifest['version']) + 1
     assert stock.count(b'V2.3\0') == 1 and stock[at+5:at+n] == bytes(n-5) and demo[at:at+n] == manifest['version'].encode()+b'\0'
     allowed.update(range(at, at+n))
-    # V2.1's updater (update_firmware, 0x4e16a0) takes a card's update.bin only if firmware_v20.info's
+    # V2.3's updater (update_firmware, 0x4e16a0) takes a card's update.bin only if firmware_v20.info's
     # first line is demo's model string and its second has a V and differs from demo's version
     # literal: strcmp, strchr(line, 'V'), strcmp, each string a GOT page plus an addiu.
     updater = fileoff(stock, 0x4e1950)
@@ -1132,12 +1132,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # This build installs over stock (and stock back over it), and the same build is refused once installed.
     assert info[0].encode() == model and 'V' in info[1] and info[1].encode() != version and info[1] == manifest['version']
     # Knob Navigation Mode remaps the knob on its release (navigation.c knob_nav_active), which is
-    # enough because V2.1 turns the volume there: home_page_init binds the window manager's key-up
+    # enough because V2.3 turns the volume there: home_page_init binds the window manager's key-up
     # to on_wm_keyup_fun and no key-down at all, and on_wm_keyup_fun opens the volume dialog for
-    # 220/221 (key - 220 < 2). V2.1 has no Key Tone (no buzzer command) to port.
+    # 220/221 (key - 220 < 2). V2.3 has no Key Tone (no buzzer command) to port.
     def got(lw): return struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP + struct.unpack_from('<h', stock, fileoff(stock, lw))[0]))[0]
     def words(address, n): return struct.unpack_from(f'<{n}I', stock, fileoff(stock, address))
-    # ipod-ui 4.1, the paint backbone: V2.1's own code for what the four hooks and the gradient leaf read.
+    # ipod-ui 4.1, the paint backbone: V2.3's own code for what the four hooks and the gradient leaf read.
     # style_get_gradient is a leaf: a null style, vtable or slot returns 0, else it tail-calls the style
     # vtable's get_gradient (+0x18), as the Q2's does. style_get_color asks it first (a bal, which returns to
     # STYLE_COLOR_GRADIENT_RET) and takes a gradient's first stop; with none it calls the vtable's get_color (+0x14).
@@ -1186,8 +1186,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                         (0x5468f8, b'pgbar_battery')):
         assert compared(addiu - 0xc, addiu)[1] == name, name
     assert compared(0x546f5c, 0x546f60)[1] == b'bar_charge' and compared(0x546d60, 0x546d68)[1] == b'bar_lowpower'
-    # V2.1's system_bar.bin as the rewrite takes it (its names are the audit's) and as the build ships it: the payload's
-    # names are in it (label_eq and label_idle are not: V2.1 has neither, and a null lookup is tolerated), the chevron is
+    # V2.3's system_bar.bin as the rewrite takes it (its names are the audit's) and as the build ships it: the payload's
+    # names are in it (label_eq and label_idle are not: V2.3 has neither, and a null lookup is tolerated), the chevron is
     # a hidden BAR_BACK_W x STATUS_H image at the far left, the clock stays centred, the groups clear it, and what the
     # iPod doesn't draw is off-screen. A bar whose widgets differ is refused.
     bar_path = 'release/assets/default/raw/ui/system_bar.bin'
@@ -1204,7 +1204,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [n for n in m1plus_ipod.STATUS_SHOWN if n != 'img_back'] == [n[2]['name'] for n in named['view_bar_right'][3]]
     clock = named['bar_dclock'][1]
     assert clock[0] + clock[2] // 2 == 160
-    # The widgets the iPod doesn't draw stay inside the bar, transparent: on V2.1 an invalidate off the screen's left
+    # The widgets the iPod doesn't draw stay inside the bar, transparent: on V2.3 an invalidate off the screen's left
     # loses the frame's flush (boot.py's walk saw the page stay as it was after a tap, about 9 runs in 10).
     assert all(named[n][1][0] >= 0 and named[n][1][0] + named[n][1][2] <= 320 and named[n][2].get('opacity') == '0'
                for n in m1plus_ipod.STATUS_HIDDEN)
@@ -1217,7 +1217,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert 'Unexpected status bar' in str(e)
     else:
         raise AssertionError('status_bar took a bar with other names')
-    # The status images: V2.1's own (hashed), as the iPod's slim glyphs, at the Q2's sizes (Wi-Fi 14, Bluetooth 42, 12).
+    # The status images: V2.3's own (hashed), as the iPod's slim glyphs, at the Q2's sizes (Wi-Fi 14, Bluetooth 42, 12).
     from ipod import png_header
     for icon, digest in M1_AUDIT['status_icons'].items():
         path = 'release/assets/default/raw/images/xx/' + icon
@@ -1225,7 +1225,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert sha(read('stock.squashfs', path)) == digest and sha(shipped) == manifest['changed_assets'][path]['sha256']
         assert png_header(shipped) == (14 if icon.startswith('bar_wifi') else 42 if icon.startswith('bar_bt') else 12, 16, 8, 6), icon
     assert png_header(read('rootfs.squashfs', 'release/assets/default/raw/images/xx/bar_back.png')) == (32, 30, 8, 6)
-    # The play state shows the tap's action: V2.1 picks bar_play while playing (status 2, its faces' only users; no UI file names them), which ships pause's glyph.
+    # The play state shows the tap's action: V2.3 picks bar_play while playing (status 2, its faces' only users; no UI file names them), which ships pause's glyph.
     xx = 'release/assets/default/raw/images/xx/'
     m1ipod.STATUS_ICONS = M1_AUDIT['status_icons']
     pause_glyph, play_glyph = (m1ipod.status_icon(n, read('stock.squashfs', xx + n)) for n in ('bar_pause.png', 'bar_play.png'))
@@ -1234,7 +1234,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         string = 0x748948 if name == b'bar_play' else 0x748954
         assert stock[fileoff(stock, string):][:len(name) + 1] == name + b'\0'
         assert struct.unpack_from('<h', stock, fileoff(stock, addiu))[0] == (string & 0xffff ^ 0x8000) - 0x8000  # its page's low half
-    # ipod-ui 4.6, Now Playing's controls: V2.1's own (hashed), as the iPod's quiet glyphs, 28 px.
+    # ipod-ui 4.6, Now Playing's controls: V2.3's own (hashed), as the iPod's quiet glyphs, 28 px.
     assert set(M1_AUDIT['quiet_icons']) == {f'p_{n}.png' for n in ('fav', 'unfav', 'favdown', 'unfavdown', 'cycle', 'cycle1', 'order', 'random',
                                                                    'more', 'moredown', 'playqueue', 'playqueuedown')}
     for icon, digest in M1_AUDIT['quiet_icons'].items():
@@ -1242,7 +1242,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         shipped = read('rootfs.squashfs', path)
         assert sha(read('stock.squashfs', path)) == digest and sha(shipped) == manifest['changed_assets'][path]['sha256']
         assert png_header(shipped) == (28, 28, 8, 6), icon
-    # The unticked ring (V064m pass): V2.1's (hashed) without its black disc, as the Q2's, so Light Mode flips it.
+    # The unticked ring (V064m pass): V2.3's (hashed) without its black disc, as the Q2's, so Light Mode flips it.
     assert set(M1_AUDIT['clear_icons']) == {'unselect.png'}
     for icon, digest in M1_AUDIT['clear_icons'].items():
         path = 'release/assets/default/raw/images/xx/' + icon
@@ -1257,8 +1257,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert all(abs(b[3] * b[0] / 255 - a[3]) <= 1 for b, a in zip(before, after))
         side = png_header(original)[0]
         assert before[side * (side // 2) + side // 2][3] >= 120 and after[side * (side // 2) + side // 2][3] == 0  # the disc's middle
-    # ... and its page: V2.1's tree with the top row, the art slide's text, the dots, the bar, the times and the transport
-    # at the layout's places. view_buttons and view_dlna are V2.1's inside.
+    # ... and its page: V2.3's tree with the top row, the art slide's text, the dots, the bar, the times and the transport
+    # at the layout's places. view_buttons and view_dlna are V2.3's inside.
     np_stock, np_page = (decode(read(i, 'release/assets/default/raw/ui/playing_page.bin')) for i in ('stock.squashfs', 'rootfs.squashfs'))
     np = {n[2].get('name'): n for n in walk(np_page)}
     L = m1plus_ipod.M1
@@ -1282,7 +1282,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert np['slider_play'][2]['style'] == 's_ipod_progress' and all(np['slider_play'][2][f'style:{st}:icon'] == '' for st in ('normal', 'pressed', 'over', 'disable', 'focused'))
     np_old = {n[2].get('name'): n for n in walk(np_stock)}
     assert np['view_buttons'][3] == np_old['view_buttons'][3] and np['view_dlna'][3] == np_old['view_dlna'][3]
-    # Centred Now Playing's page: V2.1's, named playing_page, its layout and transport, the iPod's bar and lyrics across their column.
+    # Centred Now Playing's page: V2.3's, named playing_page, its layout and transport, the iPod's bar and lyrics across their column.
     centred_page = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK))
     assert centred_page[2]['name'] == 'playing_page' and centred_page[3][0][1] == np_stock[3][0][1]
     centred = {n[2].get('name'): n for n in walk(centred_page)}
@@ -1298,8 +1298,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [S[f'SPOT_{n}'] for n in 'ART_X ART_Y ART_PX TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y TIME_X TAG_X'.split()] == [
         L[f'NP_{n}'] for n in 'ART_X ART_Y ART TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y BAR_X'.split()] + [L['NP_BACK_W'] + 8]
     assert S['SPOT_BAR_Y'] == L['NP_BAR_CY'] - S['SPOT_BAR_H'] // 2 and S['SPOT_BAR_H'] == L['NP_BAR_CLASSIC']
-    # ipod-ui 4.6, the big cover: V2.1's page, full screen, the art a centred square with the shade and title on its foot; the
-    # artist transparent, as its refresh (0x52b18c) shows it. V2.1 opens it only from Enlarged Art's countdown, whose word and reset
+    # ipod-ui 4.6, the big cover: V2.3's page, full screen, the art a centred square with the shade and title on its foot; the
+    # artist transparent, as its refresh (0x52b18c) shows it. V2.3 opens it only from Enlarged Art's countdown, whose word and reset
     # are BC_IDLE and BC_IDLE_FULL, and its image names are the ones the payload reads.
     big = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/bigcover_page.bin'))
     assert big[2]['fullscreen'] == 'true' and [n[2]['name'] for n in big[3]] == ['img_playcover', 'view_shade', 'scrlabel_title', 'scrlabel_artist']
@@ -1308,7 +1308,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert big[3][0][1] == [0, art_y, 320, 320] and big[3][1][1] == [0, foot, 320, m1plus_ipod.BC_SHADE_H] and foot <= big[3][2][1][1] < art_y + 320
     assert big[3][3][2]['opacity'] == '0' and m1plus_ipod.BC_ART == m1ipod.UI_W
     assert words(0x53ecf4, 1) == (0x24020014,) and words(0x53ecfc, 1) == (0xae221350,) and L['BC_IDLE'] == 0x981350 and L['BC_IDLE_FULL'] == 20
-    # ... and the volume dialog: clear and full screen for vol_paint, the strip's children hidden; view_page2, V2.1's VOLUME page, as V2.1 has it.
+    # ... and the volume dialog: clear and full screen for vol_paint, the strip's children hidden; view_page2, V2.3's VOLUME page, as V2.3 has it.
     vol_old, vol = (decode(read(i, 'release/assets/default/raw/ui/dialog/volume_dialog.bin')) for i in ('stock.squashfs', 'rootfs.squashfs'))
     assert 'highlight' not in vol[2] and vol[1] == [0, 0, m1ipod.UI_W, m1ipod.UI_H] and vol[3][1] == vol_old[3][1]
     assert all(vol[2][f'style:{st}:bg_color'] == vol[3][0][2][f'style:{st}:bg_color'] == '#00000000' for st in ('normal', 'disable', 'focused'))
@@ -1322,13 +1322,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert 'Unexpected Now Playing' in str(e)
     else:
         raise AssertionError('playing_page took a page with other names')
-    # ipod-ui 4.3, the settings pages. V2.1's list_view layouter (children_layouter_list_view_create) uses the vtable at
+    # ipod-ui 4.3, the settings pages. V2.3's list_view layouter (children_layouter_list_view_create) uses the vtable at
     # 0x908e30: its type name, then the layout slot ipod_list_layout takes (LIST_VIEW_LAYOUT_SLOT) holding
     # LIST_VIEW_LAYOUT.
     assert stock_syms['children_layouter_list_view_create'] == 0x60f99c and words(0x908e38, 1) == (0x60edb0,)
     vtable_name = words(0x908e30, 1)[0]
     assert stock[fileoff(stock, vtable_name):fileoff(stock, vtable_name) + 10] == b'list_view\0'
-    # V2.1's settings rows have no inner button: a list_item_style list_item holds its children directly, centred on a
+    # V2.3's settings rows have no inner button: a list_item_style list_item holds its children directly, centred on a
     # 60 px body in a 64 px row: a 40 px icon at 12,10, the label at 60,20 (at 12 without an icon), and trailing
     # images that end at x 308 (a 57x28 switch at 251,16, right_arrow 13 px at 295, a 26 px tick at 282,17). Each
     # pinned word is an `li` of one argument (a1 x, a2 y, a3 w) at System Setting's, Playback Setting's, Display's,
@@ -1393,7 +1393,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     dialog = got(0x4ad584) + struct.unpack_from('<h', stock, fileoff(stock, 0x4ad590))[0]
     assert stock[fileoff(stock, dialog):].startswith(b'dialog/scanmusic_dialog\0') and got(0x4ad588) == stock_syms['navigator_to_with_context']
     assert got(0x4ad598) == stock_syms['deque_destroy'] and got(0x4ad5a8) == stock_syms['clear_specfoldervariate']
-    assert 'on_cancelchoice_onclick' not in stock_syms  # V2.1's page has no Cancel (M1PLUS_PORTS)
+    assert 'on_cancelchoice_onclick' not in stock_syms  # V2.3's page has no Cancel (M1PLUS_PORTS)
     # Its row icons (settings_icons): every 40 px pset_, sset_, system_ and playset_ image, hashed; already SET_ICON
     # square RGBA, so the build ships them as they are, and the image hook leaves their category colours alone.
     import fnmatch
@@ -1445,7 +1445,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     network = decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/systemset/netservice_page.bin'))
     services, = [n for n in walk(network) if n[0] == 'scroll_view' and n[2].get('name') == 'netservice_scrollview']
     assert [n[2]['name'] for n in services[3] if n[0] == 'list_item'] == ['listitem0', 'listitem1', 'listitem2']
-    # System Setting in the iPod order (m1plus_nav_sysset.c sysset_ipod_order). V2.1's builder makes a row per
+    # System Setting in the iPod order (m1plus_nav_sysset.c sysset_ipod_order). V2.3's builder makes a row per
     # syssetMenu entry (0..14, or 15 with sset_prove), names it by its index and draws get_systemset_showinfo's icon:
     # one of two tables, memcpy'd by a GPIO, which differ only in Double Tap's. The rows' click
     # (on_syssetback_onclick) reads the name back with atoi and indexes syssetMenu, so a restacked row keeps its click.
@@ -1465,12 +1465,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert click == 0x4ae210 and words(0x4ae848, 1)[0] & 0xffff == click & 0xffff and got(0x4ae83c) == 0x4b0000
     assert got(0x4ae220) == 0x747860 and words(0x4ae240, 1) == (0x8c840010,) and got(0x4ae250) == stock_syms['syssetMenu']  # atoi(name)
     sysset_c = (ROOT/'patch/m1plus_nav_sysset.c').read_text()
-    # Restacked by upstream's sysset_order (m1plus_nav_sysset.c): each id's V2.1 row, then V2.1's extras by the id
-    # they follow; every V2.1 row but sset_prove has a role, once.
+    # Restacked by upstream's sysset_order (m1plus_nav_sysset.c): each id's V2.3 row, then V2.3's extras by the id
+    # they follow; every V2.3 row but sset_prove has a role, once.
     roles = re.findall(r'"(\w+)"', sysset_c[sysset_c.index('sysset_ids[]'):sysset_c.index('#define SYSSET_EXTRAS')])
     assert set(roles) == set(tables[0] + tables[1]) - {'sset_prove'} and len(roles) == 16, roles
     assert 'unported_sysset_order' not in sysset_c and 'sysset_order[k]' in sysset_c
-    # Power (m1plus_nav_power.c, U26b): In-Vehicle Mode is pod_click's POD_CARMODE over V2.1's own row's state. That row's
+    # Power (m1plus_nav_power.c, U26b): In-Vehicle Mode is pod_click's POD_CARMODE over V2.3's own row's state. That row's
     # case in the click (syssetMenu id 6, sset_carmode: the jump table at 0x74ce60) flips car_mode, saves it as SYSSET
     # CARMODE and zeroes carmode_startflag, as pod_click does g_carmode and g_carmode_state (tools/m1plus.py aliases).
     from m1plus import M1PLUS_GLOBAL_ALIASES
@@ -1480,8 +1480,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4ae2d8, 1) == (0xa2440000,) and got(0x4ae2bc) == stock_syms['write_int_config']  # lbu a0; xori; sb a0
     assert gstr(0x4ae2b8, 0x4ae2c8) == 'SYSSET' and gstr(0x4ae2b4, 0x4ae2c4) == 'CARMODE'
     assert got(0x4ae354) == stock_syms['carmode_startflag'] and words(0x4ae358, 1) == (0xac400000,)  # sw zero, 0(v0)
-    # Controls (m1plus_nav_display.c, U26c): Buttons Lock opens what V2.1's row does (id 8: navigator_to through the
-    # shared call at 0x4ae28c), and Double Tap to Turn On is a payload switch over V2.1's own row's state. That row's case
+    # Controls (m1plus_nav_display.c, U26c): Buttons Lock opens what V2.3's row does (id 8: navigator_to through the
+    # shared call at 0x4ae28c), and Double Tap to Turn On is a payload switch over V2.3's own row's state. That row's case
     # (id 7, get_systemset_showinfo's sset_tswake or sset_doublewake) flips doublewake_flag and saves it as SYSSET
     # DOUBLEWAKE, then only draws its switch and returns; into_standby hands the flag to the panel
     # (config_doublewake_switch). The builder draws the row's icon and label from the name get_systemset_showinfo copies
@@ -1504,7 +1504,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x4ae60c) == showinfo and got(0x4ae644) == stock_syms['image_base_set_image']
     assert got(0x4ae694) == stock_syms['widget_set_tr_text']
     assert words(0x4ae604, 1) == words(0x4ae63c, 1) == words(0x4ae688, 1) == (0x02202825,)  # move a1, s1
-    # Playback and its Library & Folders (m1plus_nav_audioset.c, U26a). V2.1's list builder (0x4a0fd8) makes a row per
+    # Playback and its Library & Folders (m1plus_nav_audioset.c, U26a). V2.3's list builder (0x4a0fd8) makes a row per
     # playsetMenu entry (ids 0-10 and 12-16), names it by its index ("%d" of its count) and draws
     # get_playsetset_showinfo's icon for its id; the rows' click (0x4a0a48, bound at 0x4a12dc) reads the name back with
     # atoi and indexes playsetMenu, so the rows the payload keeps keep their clicks. Folder Album Cover (15) and Folder
@@ -1533,7 +1533,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4a1604, 2) == (0x24070039, 0x24060010) and words(0x4a1610, 1) == (0x240500fb,)
     assert 'stock_toggle_label(widget_get_child(view, i))' in m1_audioset
     assert '#define ICON_FOLDERJUMP "pset_jumpfolder"' in (ROOT/'patch/m1plus_offsets.inc').read_text()
-    # ipod-ui 4.4, the Library. V2.1's library rows: each builder's own constructor makes a row 60 high (Folders' 64), and
+    # ipod-ui 4.4, the Library. V2.3's library rows: each builder's own constructor makes a row 60 high (Folders' 64), and
     # All Songs' and the class lists' an inner button 56 high (Folders' 60) that holds the row's children. Each row's
     # children are laid out by its own default(r=1,c=0,...) layouter (one row, every child its height), set by a jalr
     # widget_set_children_layout with the params a GOT page plus an addiu: All Songs (music_create_tablerow), the class
@@ -1556,7 +1556,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     for call, params in layouts.items():
         assert words(call, 1) == (0x0320f809,) and got(call - 4) == stock_syms['widget_set_children_layout'] and \
             compared(call - 8, call + 4)[1] == params.encode(), hex(call)
-    # V2.1's default children layouter: a 0x1c-byte children_layouter_default_t whose children_layouter_t holds a 12-byte
+    # V2.3's default children layouter: a 0x1c-byte children_layouter_default_t whose children_layouter_t holds a 12-byte
     # str_t, so the vtable (0x908fb4, "default", its layout at [2]) is at 0xc, rows and cols at 0x10 and 0x12, and the x,
     # y and spacing bytes at 0x14, 0x15 and 0x16 (set_param's switch on the key's letter, its jump table at 0x761150).
     create = stock_syms['children_layouter_default_create']
@@ -1570,7 +1570,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # 220, and 200 or 250, by multi-select), as the Q2's folder rebind does (0x522410).
     for call in (0x534b6c, 0x529520):
         assert words(call, 1) == (0x0320f809,) and got(call - 8) == stock_syms['widget_resize'], hex(call)
-    # Search: the library title bar's Search button (search_style, at 183) opens V2.1's search_page; its click
+    # Search: the library title bar's Search button (search_style, at 183) opens V2.3's search_page; its click
     # (0x524eb4) is navigator_to("search_page"), which pull to search calls (stock_search).
     assert M1PLUS_PRIVATE_FUNCTIONS['stock_search'] == 0x524eb4 and got(0x524ec8) == stock_syms['navigator_to'] and compared(0x524ec4, 0x524ed8)[1] == b'search_page'
     assert compared(0x524c2c, 0x524c38)[1] == b'search_style' and got(0x524c50) == stock_syms['widget_on'] and \
@@ -1587,7 +1587,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert {0x10f, 0x111, 0x113} & bound == {0x113}, 'home_page_init binds a key-down handler'
     assert words(0x4cde94, 2) == (0x2443ff24, 0x2c630002) and compared(0x4cded4, 0x4cdee4)[1] == b'dialog/volume_dialog'
     assert b'buzzer' not in stock and b'cmd_mcu' not in stock
-    # Coverflow's worker (coverflow.c build_art) holds parse_cover_mutex alone on M1: V2.1 has no
+    # Coverflow's worker (coverflow.c build_art) holds parse_cover_mutex alone on M1: V2.3 has no
     # player cover lock. Its toolsGetAlbumCover calls (lw $t9 from its GOT slot) are the three in
     # parse_albumcovertask_thd and the one in parseplaycover_thd, which locks parse_cover_mutex first.
     text = next(p for _, p in segments(stock) if p[0] == 1 and p[6] & 1)  # the executable LOAD segment
@@ -1603,14 +1603,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # title at +0x200, the album at +0x400 and the artist at +0x500 (addiu $a0, $s0, ...; $s0 keyinfo).
     assert got(0x50bb6c) == stock_syms['keyinfo'] and words(0x50bba4, 1) == (0x26040200,)
     assert words(0x50bbc0, 1) == (0x26040400,) and words(0x50bbdc, 1) == (0x26040500,)
-    # radio.c's and spotify.c's Search take the keyboard's OK as EVT_IM_ACTION: V2.1's
+    # radio.c's and spotify.c's Search take the keyboard's OK as EVT_IM_ACTION: V2.3's
     # input_method_dispatch_action dispatches 0x13c (li $a1), V1.32's 0x13a.
     assert words(stock_syms['input_method_dispatch_action'] + 0x14, 1) == (0x2405013c,)
-    # V2.1's names for two V1.32 routines (M1PLUS_FUNCTION_ALIASES), each called where V1.32 calls its
+    # V2.3's names for two V1.32 routines (M1PLUS_FUNCTION_ALIASES), each called where V1.32 calls its
     # twin: folder_back's bal clear_foldervariate (folder_reset_variable) and delete_playqueue_file's
     # bal start_playqueue (player_start_queue).
     def bal(site, name): return words(site, 1)[0] == 0x04110000 | ((stock_syms[name] - site - 4) >> 2) & 0xffff
-    # 1.7.0's oversized-Ogg tag path uses V2.1's own converter. Its six native tag reads
+    # 1.7.0's oversized-Ogg tag path uses V2.3's own converter. Its six native tag reads
     # load the same GOT entry before passing the Latin-1 flag, both strings, output and field kind.
     assert stock_syms['toolsFixId3ErrorCode'] == 0x5f05e0
     for site in (0x5f09e4, 0x5f0a7c, 0x5f0b14, 0x5f0bac, 0x5f0c44, 0x5f0cdc):
@@ -1618,10 +1618,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # usbmode_page_init branches to DAC handling on usb_mode == 1 (lb $s1; li 1; bne).
     assert got(0x547970) == stock_syms['usb_mode'] == 0xa0a1c8
     assert words(0x547974, 3) == (0x80510000, 0x24020001, 0x1622004e)
-    # USB Storage's eject (navigation.c's usb_poll on usbmode_page): V2.1's storage_config.sh, which demo starts with the
+    # USB Storage's eject (navigation.c's usb_poll on usbmode_page): V2.3's storage_config.sh, which demo starts with the
     # card's path, builds the gadget storage_demo with that path as mass_storage.msg's lun.0 file, as V1.36's does, and
-    # demo writes that LUN's nofua itself, so the payload polls V1.36's USB_LUN. Its OK to Disconnect covers V2.1's
-    # scrlabel_info in a style V2.1's theme has (STYLE_SCRLABEL_WHITE24C), not V1.36's s_scrlabel_white24c.
+    # demo writes that LUN's nofua itself, so the payload polls V1.36's USB_LUN. Its OK to Disconnect covers V2.3's
+    # scrlabel_info in a style V2.3's theme has (STYLE_SCRLABEL_WHITE24C), not V1.36's s_scrlabel_white24c.
     usb_lun = re.search(r'^#define USB_LUN "([^"]+)"', (ROOT/'patch/navigation.c').read_text(), re.M)[1]
     gadget = read('stock.squashfs', 'usr/bin/storage_config.sh').decode()
     assert usb_lun == '/sys/kernel/config/usb_gadget/storage_demo/functions/mass_storage.msg/lun.0/file'
@@ -1632,7 +1632,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert {'usbmode_page', 'scrlabel_info'} <= usb_page
     assert '\n#define STYLE_SCRLABEL_WHITE24C "srlabel_msgwhite_style"\n' in (ROOT/'patch/m1plus_offsets.inc').read_text()
     assert usb_lun.encode() + b'\0' in payload and b'srlabel_msgwhite_style\0' in payload and b's_scrlabel_white24c' not in payload
-    # Night Shift (nightshift.c; m1plus_offsets.inc LCD_*): V2.1's lcd_t and lcd_mem_t are V1.32's. lcd_end_frame calls the
+    # Night Shift (nightshift.c; m1plus_offsets.inc LCD_*): V2.3's lcd_t and lcd_mem_t are V1.32's. lcd_end_frame calls the
     # lcd's end_frame at 0x7c; lcd_begin_frame reads w and h at 0xb0 and 0xb4, stores the draw mode at 0xcc and the dirty
     # rect at 0xf8; lcd_mem's create (0x69d490, lcd_mem_bgra8888_init's) stores w, h, line_length (0x124, w x 4) and
     # end_frame, and the format BGRA8888 at 0x128; its offline fb setter stores the buffer at 0x110. demo's main calls
@@ -1648,26 +1648,26 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x69d47c, 1) == (0xac850110,) and lcd('LCD_OFFLINE_FB LCD_LINE_LENGTH LCD_FORMAT LCD_BGRA8888', 0x110, 0x124, 0x128, 3)
     assert words(0x470ab4, 3) == (0x24100140, 0x1000ff8f, 0x240501e0) and got(0x470908) == stock_syms['tk_init']
     assert b'    /release/bin/demo &\n' in read('stock.squashfs', S90PLAY)
-    # NS_DONE (0xf7): V2.1's fill (fill_bgra8888_rect), image pixels (RGBA 0x6b8d50, BGRA 0x6b9b70) and glyph pixel (0x69d83c)
+    # NS_DONE (0xf7): V2.3's fill (fill_bgra8888_rect), image pixels (RGBA 0x6b8d50, BGRA 0x6b9b70) and glyph pixel (0x69d83c)
     # copy a source's alpha only above 0xf8 and blend an opaque pixel (>= 0xf5) to 0xff, as V1.32's.
     assert stock_syms['fill_bgra8888_rect'] == 0x6d3e84 and words(0x6d3ea4, 1) == (0x2e0200f9,)
     for pixel in (0x6bcf50, 0x6b9b70): assert words(pixel + 0x1c, 1) == (0x2c4300f9,), hex(pixel)
     assert words(0x69d84c, 1) == (0x2c6400f5,)
     assert bal(0x4dc778, 'clear_foldervariate') and stock_syms['folder_back'] < 0x4dc778
     assert bal(0x4e4eb0, 'start_playqueue') and stock_syms['delete_playqueue_file'] < 0x4e4eb0
-    # 1.8.9's player_save_stop (addon.c, a game's audio) is V2.1's save_stop_player: the same calls in the same order.
-    # g_lightness is V2.1's lightness, the level screen_action gives the panel plus one (lw; lw; lw $a0; addiu 1).
+    # 1.8.9's player_save_stop (addon.c, a game's audio) is V2.3's save_stop_player: the same calls in the same order.
+    # g_lightness is V2.3's lightness, the level screen_action gives the panel plus one (lw; lw; lw $a0; addiu 1).
     stop = stock_syms['save_stop_player']
     assert [got(stop + o) for o in (0x10, 0x38, 0x54, 0x98)] == [stock_syms[n] for n in (
         'mclGetPlayStatus', 'mclGetPlayTime', 'mclSetSavePlayStatus', 'mclStop')]
     assert got(0x4e764c) == stock_syms['toolSetBackLight'] and got(0x4e7650) == stock_syms['lightness']
     assert words(0x4e7654, 3) == (0x8c440000, 0x0320f809, 0x24840001)
     # Library -> Songs (songs_load, 1.6.3): loadLocalClassList's default branch calls getAllMusic, then
-    # musicNagvationTitle (music_nagvation_title) with 0xf001 (ori $a0); V2.1's getAllMusic reads sort_flag
+    # musicNagvationTitle (music_nagvation_title) with 0xf001 (ori $a0); V2.3's getAllMusic reads sort_flag
     # (g_sort_flag) itself, so the payload's argument is ignored.
     assert bal(0x4eec88, 'getAllMusic') and bal(0x4eec9c, 'musicNagvationTitle') and words(0x4eec90, 1) == (0x3404f001,)
     assert stock_syms['loadLocalClassList'] < 0x4eec88 and got(0x4ea9b4) == stock_syms['sort_flag']
-    # An artist's albums tab (1.2.9's toolsQueryContentDbTable rewrite): V2.1's getAlbumByAlbumArtist runs its query
+    # An artist's albums tab (1.2.9's toolsQueryContentDbTable rewrite): V2.3's getAlbumByAlbumArtist runs its query
     # through toolsQueryDbTable's jalr at 0x4eb7ec, so ringnav_library_query rewrites it.
     assert stock_syms['getAlbumByAlbumArtist'] < 0x4eb7ec and got(0x4eb7dc) == stock_syms['toolsQueryDbTable']
     assert words(0x4eb7ec, 1) == (0x0320f809,) and words(0x4eb990, 1) == (0x02801025,)  # patch.py's epilogue: move $v0, $s4
@@ -1716,7 +1716,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                                    0x8fbc0010, 0x2652ffff, 0x1640fff6)
     assert got(0x4e7da4) == stock_syms['toolsCheckMount'] and got(0x4e7dc0) == stock_syms['usleep@GLIBC_2.0']
     assert words(0x4e7dd0, 1) == (0x2412001f,) and stock_syms['into_standby'] < 0x4e7d98
-    # The charge switch (usb_charge.c ringnav_usb_charge, hooked): V2.1's toolsSetChargeSwitch(on) is memset(buf, 0,
+    # The charge switch (usb_charge.c ringnav_usb_charge, hooked): V2.3's toolsSetChargeSwitch(on) is memset(buf, 0,
     # 128), sprintf(buf, "echo %d > <CHARGER_SYSFS>", on), system(buf), and nothing else. Its four callers, each a GOT call
     # (GOT[-0x56d8]): usbmode_page_init (1, else 0 at 0x547aa0) and dialog_dialog_bt_test_init and allmusic_page_init (0),
     # each after testing usbdac_chargeflag (GOT[-0x56e0]) for 1 (usbmode_page_init against usb_mode's 1 in $s1), and the
@@ -1810,7 +1810,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(stock_syms['idle_info_create'] + 0x58, 2) == (0xac530020, 0xac540024) and m1['IDLE_CTX'] == 0x24
     assert words(stock_syms['idle_info_on_idle'] + 0xc, 1) == (0x8c990020,)
     assert words(stock_syms['idle_info_on_idle'] + 0x34, 1) == (0x0320f809,)
-    # 1.7.0's scrolling labels' holds (m1plus_nav_marquee.inc ringnav_hscroll_start, HSCROLL_LULL, HSCROLL_ONCE): V2.1's
+    # 1.7.0's scrolling labels' holds (m1plus_nav_marquee.inc ringnav_hscroll_start, HSCROLL_LULL, HSCROLL_ONCE): V2.3's
     # hscroll_label is V1.32's, with no delay. Its setters store loop (0x7a), yoyo (0x7b), speed (a float, 0x88) and the
     # offset (0x8c). hscroll_label_start (hooked) does nothing while its timer (0x98) runs, else zeroes the elapsed time
     # (0x9c) and keeps widget_add_timer(w, on_timer 0x60da50, 16)'s id there; stop zeroes the offset and removes that
@@ -1839,10 +1839,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x60d9bc, 1)[0] == branch(0x04110000, 0x60d9bc, 0x60d8d4) and words(0x60d934, 1)[0] == branch(0x04110000, 0x60d934, hs)
     assert 'ringnav_hscroll_start' in ps and 'ringnav_hscroll_lull' in ps
     # 1.7.0's slide motion (m1plus_nav_home_step.inc home_step): a carousel's knob step takes the theme's step or
-    # Cover Flow step row, fast within HOME_FAST_WINDOW_MS. V2.1's slide_menu_scroll_to (0x616478) creates its animator
+    # Cover Flow step row, fast within HOME_FAST_WINDOW_MS. V2.3's slide_menu_scroll_to (0x616478) creates its animator
     # as widget_animator_scroll_create(w, 200, 0, 8) and keeps it at SLIDE_ANIMATOR (0xb8): the M1's themes' rows give
     # that step, 120 ms fast, so a theme that states none moves as stock's does.
-    st_ = 0x616478  # unnamed in V2.1's symbols: its gp prologue
+    st_ = 0x616478  # unnamed in V2.3's symbols: its gp prologue
     assert words(st_, 2) == (0x3c1c003f, 0x279c20d8) and got(st_ + 0x54) == stock_syms['widget_animator_scroll_create']
     assert words(st_ + 0x58, 3) == (0x24070008, 0x00003025, 0x240500c8) and words(st_ + 0x7c, 1) == (0xae0400b8,)
     assert (m1plus_inc('HOME_SLIDE_MS'), m1plus_inc('HOME_FAST_SLIDE_MS'), m1plus_inc('SLIDE_EASING')) == (200, 120, 8)
@@ -1909,7 +1909,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [cstr(page + half(a)) for a in (0x4a61ec, 0x4a622c, 0x4a626c, 0x4a628c, 0x4a624c)] == \
         ['tselector_hour', 'tselector_min', 'tselector_month', 'tselector_day', 'tselector_year']
     assert got(0x4a6328) == stock_syms['set_systime'] and got(0x4a6338) == stock_syms['navigator_back']
-    # HOLD_KEYS (1.4.5's, at V2.1's input_device_status): a key-down with no key-long timer (lw 0x14($s0); bnez) adds
+    # HOLD_KEYS (1.4.5's, at V2.3's input_device_status): a key-down with no key-long timer (lw 0x14($s0); bnez) adds
     # one, timer_add(0x6a8aa0, ids, 1000) with the li in the jalr's slot, and keeps its id at 0x14. The timer (a PIC
     # entry, ids its ctx at 0x24) takes time_now_ms ($s2 low, high word at 0x40($sp)), then for each of the 16
     # 24-byte presses from ids + 0x18 (key at +0, fired at +4, time at +8, aborted at +0x10): Power (0xd2) on
@@ -1943,7 +1943,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # online_loadexlyric's (the lyrics match page) call through its GOT slot, both with the path in $a0 (move $a0, $s0).
     assert bal(0x5d3c34, 'mclIsUtf8WithoutBOM') and words(0x5d3c38, 1) == (0x02002025,)
     assert got(0x509470) == stock_syms['mclIsUtf8WithoutBOM'] and words(0x509474, 1) == (0x0320f809,) and words(0x509478, 1) == (0x02002025,)
-    # ringnav_localclass takes an artist's albums by CLASS_ARTIST_ALBUMS (artist_tab): V2.1's loadAlbumList
+    # ringnav_localclass takes an artist's albums by CLASS_ARTIST_ALBUMS (artist_tab): V2.3's loadAlbumList
     # stores 0xff01 in classinfo_save (ori $v0, 0xff01; sw $v0, 0($s0)) and branches to loadLocalClassList.
     assert words(0x4eeff8, 1) == (0x3402ff01,) and words(0x4ef004, 1) == (0xae020000,)
     assert words(0x4ef070, 1)[0] == 0x10000000 | ((stock_syms['loadLocalClassList'] - (0x4ef070 + 4)) >> 2) & 0xffff
@@ -1969,7 +1969,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x53dad0, 1)[0] == 0x04110000 | ((0x53be40 - 0x53dad4) >> 2) & 0xffff and stock_syms['show_player_face'] < 0x53dad0
     assert pic_gp(stock, 0x53be40) == M1PLUS_GP and got(0x53bfe4) == stock_syms['scroll_view_set_offset']
     assert got(0x53c02c) == stock_syms['mclGetLyricBuffer'] and got(0x53c168) == stock_syms['mclGetLyricTime']
-    # BT_INIT, BT_PARAMS, BT_STATUS and BT_AUTOLINK: V1.32's calls in V2.1's platform_init, config_bt_init,
+    # BT_INIT, BT_PARAMS, BT_STATUS and BT_AUTOLINK: V1.32's calls in V2.3's platform_init, config_bt_init,
     # openBluetooth (its two callbacks PIC entries, the a2dp one btrecvA2dpFunc) and autoLinkBluetooth.
     assert got(0x50c4f4) == stock_syms['btctl_create_daemon_thread'] and stock_syms['platform_init'] < 0x50c4f8
     assert bal(0x4d73dc, 'initBluetoothParam') and stock_syms['config_bt_init'] < 0x4d73dc
@@ -1984,7 +1984,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x533a7c) == stock_syms['navigator_to_with_context'] and got(0x533a48) == stock_syms['loadSongList']
     assert words(0x533a88, 1) == (0x24849e94,) and cstr(got(0x533a74) + half(0x533a88)) == b'playing_page'  # $a0 from -0x7fe0's page
     # Coverflow's covers (coverflow.c touch) and the photo viewer (navigation.c slide_swipe) take the
-    # touch on their own view: V2.1's slide_menu steps by its height, not an item and a spacer. Its scroll-done
+    # touch on their own view: V2.3's slide_menu steps by its height, not an item and a spacer. Its scroll-done
     # (0x6165f4, through 0x616560) commits round(xoffset @0x88 / h @0xc); its own drag stores
     # xdown (@0x84) on the press and sets xoffset to x - xdown, the finger's px one for one, once it
     # has moved 10 px.
@@ -1999,7 +1999,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x4d78dc) == stock_syms['mclSetDacPwr'] and words(0x4e4ab8, 1) == (0x00003025,)
     assert words(0x5d82c4, 6) == (0x2603ffea, 0x2c630002, 0x1460005d, 0x02403025, 0x24030001, 0x1443005b)
     assert words(0x5d82e8, 1) == (0x26854d1a,) and got(0x5d8338) == stock_syms['toolsDownFpgafirmware']
-    # Bluetooth absolute volume hooks mclSetVol (navigation.c ringnav_btvol): V2.1 has no
+    # Bluetooth absolute volume hooks mclSetVol (navigation.c ringnav_btvol): V2.3 has no
     # mclSetLocalVol or mclSetBtVol, and its mclSetVol issues the DAC's volume ioctl (0xc0044d00)
     # and sends hciplayer {mcl-setvol%d}. set_devicevolume calls it with 0-100 (its clamps); the
     # private routine mclStartPlayer and mcl_tidalStartPlayer call (0x5d6d08) sends 255, 255,
@@ -2009,7 +2009,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x5d6ac8, 1) == (0x3c05c004,) and words(0x5d6ad8, 1) == (0x24a54d00,)
     assert compared(0x5d6b1c, 0x5d6b28)[1] == b'{mcl-setvol\\%d}'
     assert got(0x4d7638) == got(0x4d7784) == got(0x5d7048) == stock_syms['mclSetVol']
-    # V2.1's Home grid, which the iPod Home (ipod-ui 4.5) replaces: its pages are gone, but its init and refresh still
+    # V2.3's Home grid, which the iPod Home (ipod-ui 4.5) replaces: its pages are gone, but its init and refresh still
     # run its builder (pinned in m1plus_ipod.json home.safe_returns, returning with no home_sview). Its builder (0x535c64)
     # lays pdeq_choicemenu's ids six to a page (li $s0, 6), each page a view_create(home_sview, 0, 0,
     # 320, 364) and home_sindicator's max set to the pages; each card (0x53598c) a 154x118 view, two
@@ -2054,9 +2054,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x47ea50) == volume and compared(0x47ea88, 0x47ea90)[1] == b'VOLUME'
     assert got(0x47e0d4) == volume and got(0x47e10c) == bt and got(0x5469b0) == bt
     assert got(0x47e1c8) == stock_syms['progress_bar_set_value'] and got(0x47e308) == stock_syms['slider_set_value']
-    # The hold menu is V2.1's sortselect_dialog (navigation.c qm_sortselect_init). V2.1's navigator
+    # The hold menu is V2.3's sortselect_dialog (navigation.c qm_sortselect_init). V2.3's navigator
     # (0x4d03c0, navigator_to's) runs its init, and when that returns 0 tail-calls dialog_modal for a
-    # dialog whose to_modal reads set, by default: V2.1's init sets no property, and the asset has
+    # dialog whose to_modal reads set, by default: V2.3's init sets no property, and the asset has
     # none, so without the hook navigator_to would return only once the menu had closed. The popup is
     # 260 px wide (offsets.inc SORTSELECT_W).
     sortselect = stock_syms['dialog_sortselect_dialog_init']
@@ -2115,11 +2115,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
             if stock[block:block+4096] != image[block:block+4096]:
                 changed.update(i for i in range(block, min(block+4096, len(stock))) if stock[i] != image[i])
         return sorted(changed - allowed)
-    assert not stray(demo), f'demo differs from V2.1 outside the audited sites: {[hex(i) for i in stray(demo)[:8]]}'
+    assert not stray(demo), f'demo differs from V2.3 outside the audited sites: {[hex(i) for i in stray(demo)[:8]]}'
     damaged = bytearray(demo)  # one changed .text word next to a hook is caught
     damaged[fileoff(stock, M1PLUS_HOOKS['on_wm_keyup_fun'][0]) + 8] ^= 1
     assert stray(damaged), 'The demo audit accepted an unaudited change'
-    # rootfs: the same files as V2.1 but for the ones build.py replaces, adds and removes.
+    # rootfs: the same files as V2.3 but for the ones build.py replaces, adds and removes.
     xx = 'release/assets/default/raw/images/xx/'
     added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks',
                                                                     'longsongs', 'era')} | {
@@ -2149,7 +2149,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                     path = os.path.join(root, name)
                     files[os.path.relpath(path, f'{tmp}/{image}')] = path
         old, new = trees['stock.squashfs'], trees['rootfs.squashfs']
-        # No V2.1 page holds a slide_menu (V1.32's Home and settings menus did): the payload's
+        # No V2.3 page holds a slide_menu (V1.32's Home and settings menus did): the payload's
         # Coverflow and photo viewer are the M1's only ones, so the Q2's next and previous on other
         # slide menus have nothing to act on (test/m1plus/patch.py, Q2 only).
         pages = [p for p in old if '/raw/ui/' in p and p.endswith('.bin')]
@@ -2159,7 +2159,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         differ = {p for p in set(old) & set(new) if os.path.isfile(old[p]) and not os.path.islink(old[p])
                   and not filecmp.cmp(old[p], new[p], shallow=False)}
         assert differ - {logo} == replaced, differ ^ replaced
-        # The Carousel's card art (ipod-ui 4.5): each role's V2.1 Home card art at CARD_ART, pressed too; the Shortcut's
+        # The Carousel's card art (ipod-ui 4.5): each role's V2.3 Home card art at CARD_ART, pressed too; the Shortcut's
         # its own (Phase 4.5 fixes, item 3: not Favorites' heart, whatever the Shortcut's target).
         card = lambda n: pathlib.Path(new[xx+f'home_card_{n}.png']).read_bytes()
         art_of = lambda n: m1ipod.sized_art(pathlib.Path(old[xx+n]).read_bytes(), m1plus_ipod.CARD_ART)
@@ -2172,11 +2172,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert card('rockbox') != card('rockbox_down') and card('rockbox') != art_of('fav.png')
         logo_new = pathlib.Path(new[logo]).read_bytes()
         assert sha(logo_new) == manifest['logo_sha256'] and (logo not in differ) == (manifest['logo_source'] == 'stock')
-        # The boot hook's assumptions about V2.1: the card script announces a mounted card, and
+        # The boot hook's assumptions about V2.3: the card script announces a mounted card, and
         # q2boot's Play/Pause (KEY_PLAYPAUSE) is on the "md-gpio-keys" device.
         stock_file = lambda rel: pathlib.Path(old[rel]).read_bytes()
         assert re.search(rb'^\s*touch +/tmp/mmc_add$', stock_file('etc/mdev/add_removesd.sh'), re.M)
-        # mount_check's stock lines, which SD_MOUNT_HOOK goes before, are V2.1's
+        # mount_check's stock lines, which SD_MOUNT_HOOK goes before, are V2.3's
         assert b'\tntfs-3g /dev/$MDEV /mnt/mmc\n\tif [ $? -ne 0 ];then\n\t\tmount /dev/$MDEV /mnt/mmc\n\tfi\n' in stock_file(SD_MOUNT)
         assert re.search(rb'mmcblk\[0-9\]p\[0-9\] .* /etc/mdev/add_removesd\.sh', stock_file('etc/mdev.conf'))
         assert re.search(rb'^echo gpio="\w+" key_code=164 tag="KEY_PLAYPAUSE"', stock_file('module_driver/keyboard_gpio_add.sh'), re.M)

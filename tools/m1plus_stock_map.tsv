@@ -12,41 +12,41 @@ demo	0x4aa224	0x160	standby_row	Power's standby_listitem0 with the window as ctx
 demo	0x4abf8c	0x2d0	saver_pick	The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six pictures' clicks to it): the picture's index into pdeq_screensaverlist, saved and checked
 demo	0x4ace28	0x238	specfolder_click	Scan Folders' row click: the table's on_create_row (0x4ac378) binds it to a row's click (widget_child_on, 0x10c), the window its ctx. Left of TICK_COLUMN it ticks the row (set_selectindex), past it opens it (specfolder_enter)
 demo	0x4c708c	0x34	tidal_login_back	The Tidal login page's back button: bal navigator_back_to_home with its $t9. Named by what tools/m1plus.py and patch/m1plus_* say of it
-demo	0x4d75f0	0x238	device_set_volume	V2.1's set_devicevolume (M1PLUS_FUNCTION_ALIASES)
-demo	0x4d7860	0x144	config_outputchannel	V2.1's set_outputchannel (M1PLUS_FUNCTION_ALIASES)
-demo	0x4dac1c	0x84	batch_init_selectrecord	V2.1's select_recordinit (M1PLUS_FUNCTION_ALIASES): The batch record (pvec_selectrecord): n rows unselected, then one row's selection toggled
-demo	0x4daca0	0xec	batch_set_selectitem	V2.1's set_selectindex (M1PLUS_FUNCTION_ALIASES)
-demo	0x4dae0c	0x6c	batch_get_selectitem	V2.1's get_indexrecord (M1PLUS_FUNCTION_ALIASES): a row's tick: its record word, 0 past the end
-demo	0x4dbce8	0xa0	folder_reset_variable	V2.1's clear_foldervariate (M1PLUS_FUNCTION_ALIASES): folder_back calls it where V1.32's calls folder_reset_variable (0x4dbf0c): a fresh Folder visit. V2.1's clears one enter-history deque where V1.32's clears two, and its flags are words.
-demo	0x4dc058	0x98	folder_reload_data	V2.1's folder_reload (M1PLUS_FUNCTION_ALIASES)
-demo	0x4e09c8	0x188	player_playtime_and_length	V2.1's get_playtimeandlength (M1PLUS_FUNCTION_ALIASES)
-demo	0x4e0b50	0xe8	player_playtime	V2.1's get_playtime (M1PLUS_FUNCTION_ALIASES)
-demo	0x4e0c38	0x178	player_seek_start	V2.1's seek_starttime (M1PLUS_FUNCTION_ALIASES): Previous's restart ask (playback.c ringnav_seek_start, 1.6.7): prev_music's bal seek_starttime (0x4e4320), whose own bal get_playtime (0x4e0430) is V1.32's player_playtime but for its end: V2.1 returns the raw difference, no clamp at 0, which "> 10" reads alike
-demo	0x4e0db0	0x168	player_seek_time	V2.1's seek_time (M1PLUS_FUNCTION_ALIASES)
-demo	0x4e1130	0xb0	player_stop	V2.1's stop_player (M1PLUS_FUNCTION_ALIASES): mclStop with the mute, seek, play status and headset updates (V1.32 has both)
+demo	0x4d75f0	0x238	device_set_volume	V2.3's set_devicevolume (M1PLUS_FUNCTION_ALIASES)
+demo	0x4d7860	0x144	config_outputchannel	V2.3's set_outputchannel (M1PLUS_FUNCTION_ALIASES)
+demo	0x4dac1c	0x84	batch_init_selectrecord	V2.3's select_recordinit (M1PLUS_FUNCTION_ALIASES): The batch record (pvec_selectrecord): n rows unselected, then one row's selection toggled
+demo	0x4daca0	0xec	batch_set_selectitem	V2.3's set_selectindex (M1PLUS_FUNCTION_ALIASES)
+demo	0x4dae0c	0x6c	batch_get_selectitem	V2.3's get_indexrecord (M1PLUS_FUNCTION_ALIASES): a row's tick: its record word, 0 past the end
+demo	0x4dbce8	0xa0	folder_reset_variable	V2.3's clear_foldervariate (M1PLUS_FUNCTION_ALIASES): folder_back calls it where V1.32's calls folder_reset_variable (0x4dbf0c): a fresh Folder visit. V2.3's clears one enter-history deque where V1.32's clears two, and its flags are words.
+demo	0x4dc058	0x98	folder_reload_data	V2.3's folder_reload (M1PLUS_FUNCTION_ALIASES)
+demo	0x4e09c8	0x188	player_playtime_and_length	V2.3's get_playtimeandlength (M1PLUS_FUNCTION_ALIASES)
+demo	0x4e0b50	0xe8	player_playtime	V2.3's get_playtime (M1PLUS_FUNCTION_ALIASES)
+demo	0x4e0c38	0x178	player_seek_start	V2.3's seek_starttime (M1PLUS_FUNCTION_ALIASES): Previous's restart ask (playback.c ringnav_seek_start, 1.6.7): prev_music's bal seek_starttime (0x4e4320), whose own bal get_playtime (0x4e0430) is V1.32's player_playtime but for its end: V2.3 returns the raw difference, no clamp at 0, which "> 10" reads alike
+demo	0x4e0db0	0x168	player_seek_time	V2.3's seek_time (M1PLUS_FUNCTION_ALIASES)
+demo	0x4e1130	0xb0	player_stop	V2.3's stop_player (M1PLUS_FUNCTION_ALIASES): mclStop with the mute, seek, play status and headset updates (V1.32 has both)
 demo	0x4e2b70	0xe4	player_save_stop	V2.1's save_stop_player (M1PLUS_FUNCTION_ALIASES): A game's audio (addon.c, 1.8.9): V2.1's save_stop_player (0x4e2304) is V1.36's player_save_stop, call for call (mclGetPlayStatus, then unless 1 mclGetPlayTime, mclSetSavePlayStatus, mclSetStartSeekTime, ..., mclStop), less V1.36's trailing 300 ms usleep
-demo	0x4e2c54	0x114	player_save_start	V2.1's save_start_player (M1PLUS_FUNCTION_ALIASES)
-demo	0x4e46bc	0xac	player_prev_music	V2.1's prev_music (M1PLUS_FUNCTION_ALIASES)
-demo	0x4e4768	0x7c	player_next_music	V2.1's next_music (M1PLUS_FUNCTION_ALIASES)
-demo	0x4e47e4	0x294	player_play_pause	V2.1's play_pause_music (M1PLUS_FUNCTION_ALIASES)
-demo	0x4e4a78	0x188	player_start	V2.1's start_player (M1PLUS_FUNCTION_ALIASES): ringnav_boot's paused boot resume (ipod-ui 4.5): (queue, index, class, mode), as playing_page_init (0x53d28c) calls it
-demo	0x4e4c00	0x108	player_start_queue	V2.1's start_playqueue (M1PLUS_FUNCTION_ALIASES): delete_playqueue_file calls it where V1.32's calls player_start_queue (0x4e4a80): the queue row's play
+demo	0x4e2c54	0x114	player_save_start	V2.3's save_start_player (M1PLUS_FUNCTION_ALIASES)
+demo	0x4e46bc	0xac	player_prev_music	V2.3's prev_music (M1PLUS_FUNCTION_ALIASES)
+demo	0x4e4768	0x7c	player_next_music	V2.3's next_music (M1PLUS_FUNCTION_ALIASES)
+demo	0x4e47e4	0x294	player_play_pause	V2.3's play_pause_music (M1PLUS_FUNCTION_ALIASES)
+demo	0x4e4a78	0x188	player_start	V2.3's start_player (M1PLUS_FUNCTION_ALIASES): ringnav_boot's paused boot resume (ipod-ui 4.5): (queue, index, class, mode), as playing_page_init (0x53d28c) calls it
+demo	0x4e4c00	0x108	player_start_queue	V2.3's start_playqueue (M1PLUS_FUNCTION_ALIASES): delete_playqueue_file calls it where V1.32's calls player_start_queue (0x4e4a80): the queue row's play
 demo	0x4e9698	0x370	db_song_row_callback	select * rows' sqlite3_exec callback, a song record from each songtable row (library_lists.c songs_by_path): what sort_filename (0x4ea138) hands toolsQueryDbTableAndSort, as V1.36's sort_filename hands it 0x506428
 demo	0x4e9a08	0x1f0	album_row	getAllAlbum's toolsQueryDbTable callback (0x4ea458): a record to tools_pdeq_directory
-demo	0x4ee940	0x28c	music_nagvation_title	V2.1's musicNagvationTitle (M1PLUS_FUNCTION_ALIASES): Library -> Songs' load (navigation.c songs_load, 1.6.3): loadLocalClassList's default calls it with 0xf001 after getAllMusic, where V1.32's load_localclass_list calls music_nagvation_title
+demo	0x4ee940	0x28c	music_nagvation_title	V2.3's musicNagvationTitle (M1PLUS_FUNCTION_ALIASES): Library -> Songs' load (navigation.c songs_load, 1.6.3): loadLocalClassList's default calls it with 0xf001 after getAllMusic, where V1.32's load_localclass_list calls music_nagvation_title
 demo	0x51dd38	0x7f4	tidal_trackurl_thread	The Tidal URL thread get_tidal_trackurl starts per request, handed the whole row. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x524420	0x2c	album_page_scroll_start	The Albums list's (album_page) scroll start. Named by what tools/m1plus.py and patch/m1plus_* say of it
-demo	0x524eb4	0x38	stock_search	The library title bar's Search button (0x5230a8 binds it, in search_style): navigator_to("search_page"), V2.1's library search, which pull to search opens (ipod-ui 4.4; m1plus_ipod.json private_prologues).
+demo	0x524eb4	0x38	stock_search	The library title bar's Search button (0x5230a8 binds it, in search_style): navigator_to("search_page"), V2.3's library search, which pull to search opens (ipod-ui 4.4; m1plus_ipod.json private_prologues).
 demo	0x5334ac	0x150	folder_refresh	folder_page_init's (0x53354c): navbar and table from pdeq_showlist
 demo	0x534a34	0x1bc	folder_row_set_name	The folder row's text: tk_snprintf(buf, 512, name) into its label. Named by what tools/m1plus.py and patch/m1plus_* say of it
-demo	0x535780	0x20c	m1_home_click	V2.1 Home destination dispatcher; widget name is the native menu id
+demo	0x535780	0x20c	m1_home_click	V2.3 Home destination dispatcher; widget name is the native menu id
 demo	0x53b840	0x600	np_info	Now Playing's info page: its labels from the playing track, "Label:value" (show_player_face's bal, NP_INFO_CALL)
 demo	0x53be40	0x398	lyric_row_build	show_player_face's lyric row builder, stock's one mclGetLyricTime reader. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x53d4f0	0x1c4	playing_page_update_ab_markers	Shows and positions Now Playing's A-B repeat markers. Named as the Q2's V1.39 build names the function it aligns with
-demo	0x53de10	0xc8	playing_timer_start	V2.1's player_timer_start (M1PLUS_FUNCTION_ALIASES): Now Playing's position timer, which the scrub stops and restarts: V2.1's playing_page_init starts player_timer_start (0x53c210) and player_timer_clear (0x53c758) ends it. V1.32's shape; the interval is 500 ms where V1.32's is 250.
+demo	0x53de10	0xc8	playing_timer_start	V2.3's player_timer_start (M1PLUS_FUNCTION_ALIASES): Now Playing's position timer, which the scrub stops and restarts: V2.3's playing_page_init starts player_timer_start (0x53c210) and player_timer_clear (0x53c758) ends it. V1.32's shape; the interval is 500 ms where V1.32's is 250.
 demo	0x53ded8	0x2f8	playing_page_commit_seek	Applies a seek or an A-B repeat point: seeks the player, sets the repeat point and shows a toast for the result. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x53e208	0x150	playing_page_on_keyup_seek	Now Playing's key-up handler: Return calls on_return_onclick, keys 222/223 end a seek via slider_play and restart the timer. Named as the Q2's V1.39 build names the function it aligns with
-demo	0x53e358	0xdc	playing_timer_clear	V2.1's player_timer_clear (M1PLUS_FUNCTION_ALIASES)
+demo	0x53e358	0xdc	playing_timer_clear	V2.3's player_timer_clear (M1PLUS_FUNCTION_ALIASES)
 demo	0x53e434	0x200	playing_bar_value_changing	Now Playing's bar value-changing: resets BC_IDLE, stops the page's timer, sets the page's mode word to 2. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x53eb48	0x29c	player_timer_tick	Now Playing's 500 ms player timer (player_timer_start's): bal show_player_face with no force. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x53ef00	0x128	playlist_row_click	The playlist page's row click; in add mode 2 (Now Playing's hold) it adds the queue's selected record. Named by what tools/m1plus.py and patch/m1plus_* say of it
@@ -65,69 +65,69 @@ demo	0x5e44d8	0x918	library_name_cmp_pinyin	Name comparator for sorted library l
 demo	0x5e4df0	0x884	library_name_cmp	Name comparator for sorted library lists; trims both names before comparing. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x5eabdc	0x1264	tools_parse_cue_file	Parses a .cue sheet (FILE, TRACK, TITLE, PERFORMER, INDEX 01, REM) into song entries, converting encodings with iconv. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x5ee1b0	0xb7c	tools_scan_folder_list	Library scan folder walk: lists a folder, skips system dirs, handles .cue files, queues songs. Named as the Q2's V1.39 build names the function it aligns with
-demo	0x5f0444	0x74	switch_charge_enable	V2.1's toolsSetChargeSwitch (M1PLUS_FUNCTION_ALIASES)
+demo	0x5f0444	0x74	switch_charge_enable	V2.3's toolsSetChargeSwitch (M1PLUS_FUNCTION_ALIASES)
 demo	0x5ff89c	0xa4	gif_image_create	M1PLUS_PRIVATE_FUNCTIONS
 demo	0x60d5cc	0x9c	hscroll_label_get_range	hscroll_label's get_range: reads the label's measured text width. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x60da50	0x1dc	hscroll_label_on_timer_tick	Scroll timer tick: stops an unfocused only_focus label, steps the scroll, restarts after the lull. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x616478	0xe8	slide_menu_scroll_to	Starts a scroll animator moving a slide_menu to a new offset, finishing in slide_menu_on_scroll_done. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x6165f4	0xbc	slide_menu_on_scroll_done	what slide_menu's scroll_to binds to its animator's end (0x612320)
 demo	0x6a8aa0	0x234	input_device_status_key_long_timer	input_device_status's one key-long timer for all held keys: every 50 ms, a press held 1000 ms fires its long press. Named by what tools/m1plus.py and patch/m1plus_* say of it
-demo	0x981160	0x4	g_class_type	V2.1's cur_classtype (M1PLUS_CONTEXT_ALIASES)
-demo	0x981164	0x4	g_playcover_type	V2.1's playcover_type (M1PLUS_GLOBAL_ALIASES)
-demo	0x98116c	0x4	g_dacoff_time	V2.1's dacoff_time (M1PLUS_CONTEXT_ALIASES)
-demo	0x981170	0x1	g_backlight_status	V2.1's backlight_status (M1PLUS_GLOBAL_ALIASES)
-demo	0x981174	0x4	g_usbdac_chargeflag	V2.1's usbdac_chargeflag (M1PLUS_GLOBAL_ALIASES)
-demo	0x981178	0x4	g_keylock_mode	V2.1's keylock_mode (M1PLUS_GLOBAL_ALIASES)
-demo	0x98117c	0x4	g_lightness	V2.1's lightness (M1PLUS_GLOBAL_ALIASES): A game's dim (addon.c, 1.8.9): the Brightness level, which V2.1 gives the panel as toolSetBackLight(lightness + 1) (screen_action, 0x4e71c0), as V1.36's config_lightness does g_lightness. V2.1's is a word, V1.36's a byte: 0-100 either way, so the low byte the payload reads is the level.
-demo	0x981194	0x4	g_maxvolume	V2.1's max_volume (M1PLUS_GLOBAL_ALIASES)
-demo	0x981198	0x4	g_btvolume	V2.1's btsource_volume (M1PLUS_GLOBAL_ALIASES)
-demo	0x98119c	0x4	g_volume	V2.1's volume (M1PLUS_GLOBAL_ALIASES)
+demo	0x981160	0x4	g_class_type	V2.3's cur_classtype (M1PLUS_CONTEXT_ALIASES)
+demo	0x981164	0x4	g_playcover_type	V2.3's playcover_type (M1PLUS_GLOBAL_ALIASES)
+demo	0x98116c	0x4	g_dacoff_time	V2.3's dacoff_time (M1PLUS_CONTEXT_ALIASES)
+demo	0x981170	0x1	g_backlight_status	V2.3's backlight_status (M1PLUS_GLOBAL_ALIASES)
+demo	0x981174	0x4	g_usbdac_chargeflag	V2.3's usbdac_chargeflag (M1PLUS_GLOBAL_ALIASES)
+demo	0x981178	0x4	g_keylock_mode	V2.3's keylock_mode (M1PLUS_GLOBAL_ALIASES)
+demo	0x98117c	0x4	g_lightness	V2.3's lightness (M1PLUS_GLOBAL_ALIASES): A game's dim (addon.c, 1.8.9): the Brightness level, which V2.3 gives the panel as toolSetBackLight(lightness + 1) (screen_action, 0x4e71c0), as V1.36's config_lightness does g_lightness. V2.3's is a word, V1.36's a byte: 0-100 either way, so the low byte the payload reads is the level.
+demo	0x981194	0x4	g_maxvolume	V2.3's max_volume (M1PLUS_GLOBAL_ALIASES)
+demo	0x981198	0x4	g_btvolume	V2.3's btsource_volume (M1PLUS_GLOBAL_ALIASES)
+demo	0x98119c	0x4	g_volume	V2.3's volume (M1PLUS_GLOBAL_ALIASES)
 demo	0xa088d8	0x1	g_power_longkey	a byte on_wm_keylong_fun sets on a long power press and on_wm_keyup_fun clears (M1PLUS_RAW_GLOBALS)
-demo	0xa08cec	0x4	p_deque_screensaverlist	V2.1's pdeq_screensaverlist (M1PLUS_CONTEXT_ALIASES)
-demo	0xa08cf0	0x4	p_deque_playlist	V2.1's pdeq_playlist (M1PLUS_CONTEXT_ALIASES): the playlists getAllPlayList loads (loadLocalClassList, 0x4ee634)
-demo	0xa08cf8	0x4	p_deque_showlist	V2.1's pdeq_showlist (M1PLUS_CONTEXT_ALIASES)
-demo	0xa08d00	0x4	p_vector_select_record	V2.1's pvec_selectrecord (M1PLUS_CONTEXT_ALIASES)
-demo	0xa08e5c	0x100	g_screensaver_picture	V2.1's screensaver_picture (M1PLUS_CONTEXT_ALIASES)
-demo	0xa0935c	0x400	g_lastcover_url	V2.1's savecover_path (M1PLUS_CONTEXT_ALIASES): The track whose cover the player's files hold (ipod-ui 4.5, Home's art): parseplaycover_thd clears it while it parses (0x4defec) and writes the track's path once its files are written (0x4df1a0), as V1.32's g_lastcover_url.
-demo	0xa09c6c	0x4	g_folder_layer	V2.1's folder_layer (M1PLUS_GLOBAL_ALIASES)
-demo	0xa09c70	0x400	g_folder_path	V2.1's folder_path (M1PLUS_CONTEXT_ALIASES)
-demo	0xa0a0f4	0x4	g_sort_flag	V2.1's sort_flag (M1PLUS_GLOBAL_ALIASES): Songs' sort (navigation.c songs_sorted, 1.6.3): V2.1's getAllMusic takes no argument and reads it itself
-demo	0xa0a0fc	0x4	g_carmode_state	V2.1's carmode_startflag (M1PLUS_GLOBAL_ALIASES): In-Vehicle Mode's row (pod_click) zeroes it as V2.1's System row does (on_syssetback_onclick, 0x4ad8f8): a word of 0-2 that the window manager's handlers read, so the payload's byte write of 0 clears it.
+demo	0xa08cec	0x4	p_deque_screensaverlist	V2.3's pdeq_screensaverlist (M1PLUS_CONTEXT_ALIASES)
+demo	0xa08cf0	0x4	p_deque_playlist	V2.3's pdeq_playlist (M1PLUS_CONTEXT_ALIASES): the playlists getAllPlayList loads (loadLocalClassList, 0x4ee634)
+demo	0xa08cf8	0x4	p_deque_showlist	V2.3's pdeq_showlist (M1PLUS_CONTEXT_ALIASES)
+demo	0xa08d00	0x4	p_vector_select_record	V2.3's pvec_selectrecord (M1PLUS_CONTEXT_ALIASES)
+demo	0xa08e5c	0x100	g_screensaver_picture	V2.3's screensaver_picture (M1PLUS_CONTEXT_ALIASES)
+demo	0xa0935c	0x400	g_lastcover_url	V2.3's savecover_path (M1PLUS_CONTEXT_ALIASES): The track whose cover the player's files hold (ipod-ui 4.5, Home's art): parseplaycover_thd clears it while it parses (0x4defec) and writes the track's path once its files are written (0x4df1a0), as V1.32's g_lastcover_url.
+demo	0xa09c6c	0x4	g_folder_layer	V2.3's folder_layer (M1PLUS_GLOBAL_ALIASES)
+demo	0xa09c70	0x400	g_folder_path	V2.3's folder_path (M1PLUS_CONTEXT_ALIASES)
+demo	0xa0a0f4	0x4	g_sort_flag	V2.3's sort_flag (M1PLUS_GLOBAL_ALIASES): Songs' sort (navigation.c songs_sorted, 1.6.3): V2.3's getAllMusic takes no argument and reads it itself
+demo	0xa0a0fc	0x4	g_carmode_state	V2.3's carmode_startflag (M1PLUS_GLOBAL_ALIASES): In-Vehicle Mode's row (pod_click) zeroes it as V2.3's System row does (on_syssetback_onclick, 0x4ad8f8): a word of 0-2 that the window manager's handlers read, so the payload's byte write of 0 clears it.
 demo	0xa0a108	0x4	g_power_chargestate	V2.1's pmucharge_status (M1PLUS_CONTEXT_ALIASES): get_battery_capacity keeps 0-2 in both
-demo	0xa0a10c	0x4	g_power_capacity	V2.1's power_capacity (M1PLUS_CONTEXT_ALIASES)
-demo	0xa0a110	0x4	g_otg_status	V2.1's otg_status (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a114	0x4	g_usblink_status	V2.1's usblink_status (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a118	0x4	g_usbdet_value	V2.1's usbdet_value (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a11c	0x4	g_lockscreen_pageflag	V2.1's lockscreen_pageflag (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a120	0x4	bt__recv_pageflag	V2.1's btrecv_pageflag (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a124	0x4	g_bal_status	V2.1's bal_status (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a128	0x4	g_po_status	V2.1's po_status (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a130	0x4	g_headset_output	V2.1's headset_output (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a140	0x4	g_allselect_flag	V2.1's all_selectflag (M1PLUS_GLOBAL_ALIASES): A multi-select page's select-all picture (scan_folders.c): set_selectindex's "every row is ticked" (on_allchoice_onclick toggles it, set_allchoice_btn draws it). V2.1's is a word of 0 or 1, the payload's write its low byte.
-demo	0xa0a144	0x4	g_navbar_status	V2.1's navigation_status (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a14c	0x4	g_dropdown_menu_state	V2.1's dropdown_menu_state (M1PLUS_CONTEXT_ALIASES): The pull-down (ipod-ui 4.7): on_wm_tsmove_fun and dropdown_dialog's handlers keep V1.32's states (1 and 2 dragged or sliding, 3 open, 0 shut; m1plus_ipod.json quick), and the window manager's pointer-down the touch's start
-demo	0xa0a150	0x4	g_pressdown_y	V2.1's pressdown_y (M1PLUS_CONTEXT_ALIASES)
-demo	0xa0a179	0x1	g_guideflag	V2.1's first_guideflag (M1PLUS_GLOBAL_ALIASES): Matched by their users in both firmwares (config_init's first-boot guide; folder_enter and folder_back clear the navbar state).
-demo	0xa0a17a	0x1	g_delete_flag	V2.1's delete_flag (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1a4	0x4	g_savepower_mode	V2.1's savepowermode (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1ac	0x1	g_standbyflag	V2.1's standbyflag (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1bc	0x4	g_rotate_mode	V2.1's rotate_mode (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1c0	0x1	g_keylock_flag	V2.1's keylock_flag (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1c1	0x1	g_doublewake_flag	V2.1's doublewake_flag (M1PLUS_GLOBAL_ALIASES): Controls' Double Tap to Turn On (m1plus_nav_display.c), as V2.1's System row flips it (0x4ad930)
-demo	0xa0a1c3	0x1	g_screensaver_mode	V2.1's screensaver_mode (M1PLUS_GLOBAL_ALIASES): The Lock screen's switch (lockscreen.c lockscreen_dark, 1.9.4): a byte, as V1.36's; config_init sets it, the Lock screen page (0x4ab2a8) flips it, and on_wm_keyup_fun's wake (0x4cdca0) and into_standby read it
-demo	0xa0a1c6	0x1	g_carmode	V2.1's car_mode (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1c8	0x1	g_usbmode	V2.1's usb_mode (M1PLUS_GLOBAL_ALIASES): V2.1 usbmode_page_init's saved storage/DAC choice
-demo	0xa0a1cc	0x4	g_usbvol_mode	V2.1's usbvol_mode (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1d0	0x1	g_time24h_flag	V2.1's time24hflag (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1d4	0x4	g_time_zone	V2.1's time_zone (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1e0	0x1	g_bluetoothflag	V2.1's bluetoothflag (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1e2	0x1	g_equalizer_flag	V2.1's equalizer_flag (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1e4	0x4	g_memory_play	V2.1's memory_play (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0a1ec	0x4	g_playspeed_mode	V2.1's playspeed_mode (M1PLUS_GLOBAL_ALIASES)
-demo	0xa0aa42	0x1	tidal_albuminfo_thread_run	V2.1's tidaldetail_thread_run (M1PLUS_GLOBAL_ALIASES): Tidal's playlist and album pages wait for 2 in it (tidal.c ringnav_tidal_playlist, ringnav_tidal_album). V2.1 has no tidal_collection_thread_run: its My Collection waits for the thread's end, so the payload's flag is a stub.
-demo	0xa10ed8	0x390	g_local_classinfo_save	V2.1's classinfo_save (M1PLUS_CONTEXT_ALIASES)
-demo	0xa11268	0xd94	g_memory_info	V2.1's meminfo_save (M1PLUS_CONTEXT_ALIASES)
-demo	0xa11ffc	0xa9c	g_play_id3_info	V2.1's playsong_id3info (M1PLUS_CONTEXT_ALIASES)
+demo	0xa0a10c	0x4	g_power_capacity	V2.3's power_capacity (M1PLUS_CONTEXT_ALIASES)
+demo	0xa0a110	0x4	g_otg_status	V2.3's otg_status (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a114	0x4	g_usblink_status	V2.3's usblink_status (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a118	0x4	g_usbdet_value	V2.3's usbdet_value (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a11c	0x4	g_lockscreen_pageflag	V2.3's lockscreen_pageflag (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a120	0x4	bt__recv_pageflag	V2.3's btrecv_pageflag (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a124	0x4	g_bal_status	V2.3's bal_status (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a128	0x4	g_po_status	V2.3's po_status (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a130	0x4	g_headset_output	V2.3's headset_output (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a140	0x4	g_allselect_flag	V2.3's all_selectflag (M1PLUS_GLOBAL_ALIASES): A multi-select page's select-all picture (scan_folders.c): set_selectindex's "every row is ticked" (on_allchoice_onclick toggles it, set_allchoice_btn draws it). V2.3's is a word of 0 or 1, the payload's write its low byte.
+demo	0xa0a144	0x4	g_navbar_status	V2.3's navigation_status (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a14c	0x4	g_dropdown_menu_state	V2.3's dropdown_menu_state (M1PLUS_CONTEXT_ALIASES): The pull-down (ipod-ui 4.7): on_wm_tsmove_fun and dropdown_dialog's handlers keep V1.32's states (1 and 2 dragged or sliding, 3 open, 0 shut; m1plus_ipod.json quick), and the window manager's pointer-down the touch's start
+demo	0xa0a150	0x4	g_pressdown_y	V2.3's pressdown_y (M1PLUS_CONTEXT_ALIASES)
+demo	0xa0a179	0x1	g_guideflag	V2.3's first_guideflag (M1PLUS_GLOBAL_ALIASES): Matched by their users in both firmwares (config_init's first-boot guide; folder_enter and folder_back clear the navbar state).
+demo	0xa0a17a	0x1	g_delete_flag	V2.3's delete_flag (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1a4	0x4	g_savepower_mode	V2.3's savepowermode (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1ac	0x1	g_standbyflag	V2.3's standbyflag (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1bc	0x4	g_rotate_mode	V2.3's rotate_mode (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1c0	0x1	g_keylock_flag	V2.3's keylock_flag (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1c1	0x1	g_doublewake_flag	V2.3's doublewake_flag (M1PLUS_GLOBAL_ALIASES): Controls' Double Tap to Turn On (m1plus_nav_display.c), as V2.3's System row flips it (0x4ad930)
+demo	0xa0a1c3	0x1	g_screensaver_mode	V2.3's screensaver_mode (M1PLUS_GLOBAL_ALIASES): The Lock screen's switch (lockscreen.c lockscreen_dark, 1.9.4): a byte, as V1.36's; config_init sets it, the Lock screen page (0x4ab2a8) flips it, and on_wm_keyup_fun's wake (0x4cdca0) and into_standby read it
+demo	0xa0a1c6	0x1	g_carmode	V2.3's car_mode (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1c8	0x1	g_usbmode	V2.3's usb_mode (M1PLUS_GLOBAL_ALIASES): V2.3 usbmode_page_init's saved storage/DAC choice
+demo	0xa0a1cc	0x4	g_usbvol_mode	V2.3's usbvol_mode (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1d0	0x1	g_time24h_flag	V2.3's time24hflag (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1d4	0x4	g_time_zone	V2.3's time_zone (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1e0	0x1	g_bluetoothflag	V2.3's bluetoothflag (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1e2	0x1	g_equalizer_flag	V2.3's equalizer_flag (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1e4	0x4	g_memory_play	V2.3's memory_play (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0a1ec	0x4	g_playspeed_mode	V2.3's playspeed_mode (M1PLUS_GLOBAL_ALIASES)
+demo	0xa0aa42	0x1	tidal_albuminfo_thread_run	V2.3's tidaldetail_thread_run (M1PLUS_GLOBAL_ALIASES): Tidal's playlist and album pages wait for 2 in it (tidal.c ringnav_tidal_playlist, ringnav_tidal_album). V2.3 has no tidal_collection_thread_run: its My Collection waits for the thread's end, so the payload's flag is a stub.
+demo	0xa10ed8	0x390	g_local_classinfo_save	V2.3's classinfo_save (M1PLUS_CONTEXT_ALIASES)
+demo	0xa11268	0xd94	g_memory_info	V2.3's meminfo_save (M1PLUS_CONTEXT_ALIASES)
+demo	0xa11ffc	0xa9c	g_play_id3_info	V2.3's playsong_id3info (M1PLUS_CONTEXT_ALIASES)
 hciplayer	0x420918	0x3150	mplayer_main	MPlayer's main: config, input and RTC timer setup, Shanling's author check and socket, then the per-file open/demux/play loop. Named as the Q2's V1.39 build names the function it aligns with
 hciplayer	0x42b070	0x1ec	mplayer_seek	MPlayer's seek(): resets audio, seeks the demuxer, clears pts state, then unmutes the DAC if hciplayer muted it. Named as the Q2's V1.39 build names the function it aligns with
 hciplayer	0x42b930	0x380	gapless_preload_thread	Gapless preload thread: opens the next URL's stream, demuxer and audio codec ahead and publishes them under the preload mutex. Named as the Q2's V1.39 build names the function it aligns with

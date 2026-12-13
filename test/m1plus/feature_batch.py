@@ -1,4 +1,4 @@
-"""Extra V2.1 scenarios, executed in patch.py's MIPS harness namespace."""
+"""Extra V2.3 scenarios, executed in patch.py's MIPS harness namespace."""
 # Configuration changes the Q2 Pod page beneath it, using persistent service ids. Tidal's Home
 # card and unavailable Downloads have no switches; Configuration itself always remains visible.
 m=AppMachine(); card_app(m,'deezer','name=Deezer\n')
@@ -34,7 +34,7 @@ for quiet,lit in ((0,1),(0,0),(1,0),(1,1)):
             m.call(address=payload_syms[name],args=(delay,0,0,0),gap=0)
             assert [c[1] for c in m.calls if c[0].startswith('usleep')]==[max(delay,O['DARK_POLL_US']) if on else delay]
     passed()
-# V2.1's Tidal launcher creates a worker on demand. There is no idle boot worker needing a
+# V2.3's Tidal launcher creates a worker on demand. There is no idle boot worker needing a
 # semaphore post. Execute the real launcher with only network/thread endpoints mocked.
 class NativeTidal(QueueMachine):
     def __init__(self,online):
@@ -109,7 +109,7 @@ rows=streaming(m); assert m.nodes[rows['Spotify']]['visible']
 m.click(rows['Configuration']); m.page=m.top; m.row(5)
 assert m.config['STREAMHIDE']=='SPOTIFY' and not m.nodes[rows['Spotify']]['visible']; passed()
 
-# Execute V2.1's complete CUE parser with byte-oriented stdio mocks. Its eighth conversion
+# Execute V2.3's complete CUE parser with byte-oriented stdio mocks. Its eighth conversion
 # is a shared jalr (the seven direct calls alone miss Windows-1252 track titles).
 class CueNative(TagTextMachine):
     def __init__(self,data):
