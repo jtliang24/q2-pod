@@ -958,7 +958,7 @@ static inline int arc_out(int r, int y) {
  * skip, and the album page's play (0x527a04), which stays on its page. V2.1 has no localmusic_albuminfo_page:
  * its other two callers are SyncLink's startPlayFolderSong and startPlayClassSong. */
 #define PAGE_PICK_RET 0x53eea0
-#define ALBUM_PLAY_RET 0x525e5c
+#define ALBUM_PLAY_RET 0x527a0c
 #define ALBUMINFO_PLAY_RET M1_UNPORTED
 #define LYRIC_PUSH_DETENTS 2
 #define LYRIC_PUSH_MS 1000
