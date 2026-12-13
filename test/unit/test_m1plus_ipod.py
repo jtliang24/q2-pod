@@ -1,4 +1,4 @@
-"""tools/m1plus_ipod.py's page rewrites on small synthetic V2.1 trees built to the shape each one checks for."""
+"""tools/m1plus_ipod.py's page rewrites on small synthetic V2.3 trees built to the shape each one checks for."""
 import copy
 import re
 import struct
@@ -13,7 +13,7 @@ STATES = ('normal', 'disable', 'focused')
 
 
 def confirm():
-    """V2.1's confirminfo_dialog.bin: a centred 260x180 box, its art and corners, Cancel and OK along its foot."""
+    """V2.3's confirminfo_dialog.bin: a centred 260x180 box, its art and corners, Cancel and OK along its foot."""
     style = {f'style:{s}:{k}': v for s in STATES for k, v in (('round_radius', '12'), ('bg_color', '#00000000'),
                                                               ('bg_image', 'confirminfo_bg'), ('border_color', '#00000000'))}
     root = ['dialog', [0, 0, 260, 180], {'self_layout': 'default(x=c,y=m,w=260,h=180)', 'name': 'confirminfo_dialog', **style}, []]
@@ -34,7 +34,7 @@ def test_confirm_dialog():
     assert not any(k.endswith(('round_radius', 'bg_image')) for k in root[2])
     for i, (n, name, text) in enumerate(zip(root[3], ('btn_cancel', 'btn_enter'), ('Cancel', 'OK'))):
         assert n[0] == 'button' and n[1] == [0, top + 48 * i, w, 48]
-        # tr_text: the English, which a language pack translates (1.9.1); V2.1's table, lacking it, shows it as is
+        # tr_text: the English, which a language pack translates (1.9.1); V2.3's table, lacking it, shows it as is
         assert (n[2]['name'], n[2]['text'], n[2]['tr_text'], n[2]['focusable']) == (name, text, text, 'false')
 
 
@@ -57,7 +57,7 @@ def test_confirm_dialog_rows_clear_the_prompts(monkeypatch):
 
 
 def msginfo():
-    """V2.1's msginfo_dialog.bin: a clear 260x180 dialog over msginfo_bg, its corners; its init adds the labels."""
+    """V2.3's msginfo_dialog.bin: a clear 260x180 dialog over msginfo_bg, its corners; its init adds the labels."""
     style = {f'style:{s}:{k}': v for s in STATES for k, v in (('bg_color', '#00000000'), ('bg_image', 'msginfo_bg'),
                                                               ('border_color', '#00000000'), ('round_radius', '12'))}
     return ['dialog', [0, 0, 260, 180], {'highlight': 'default(alpha=100)', 'name': 'msginfo_dialog',
@@ -90,7 +90,7 @@ def test_msginfo_dialog_wants_stock(change):
 
 
 def ripped():
-    """V2.1's rippercompleted_dialog.bin: the toast's clear 260x180 dialog over confirminfo_bg, an OK button along its
+    """V2.3's rippercompleted_dialog.bin: the toast's clear 260x180 dialog over confirminfo_bg, an OK button along its
     foot."""
     button = ['button', [0, 128, 100, 52], {'name': 'btn_enter', 'tr_text': 'msg_yes', 'style:normal:bg_color': '#000000',
                                             'style:normal:border_color': '#666666'}, []]
@@ -119,7 +119,7 @@ def test_rippercompleted_dialog():
                                     lambda r: r[3].clear(), lambda r: r[3][0][1].__setitem__(1, 120),
                                     lambda r: r[2].update({'style:normal:bg_image': 'msginfo_bg'})])
 def test_rippercompleted_dialog_wants_stock(change):
-    """Another tree, a moved button or the toast's art isn't V2.1's rip-complete prompt."""
+    """Another tree, a moved button or the toast's art isn't V2.3's rip-complete prompt."""
     root = ripped()
     change(root)
     with pytest.raises(ValueError, match='^Unexpected rip-complete dialog$'):
@@ -127,10 +127,10 @@ def test_rippercompleted_dialog_wants_stock(change):
 
 
 def test_clear_icon_is_audited(monkeypatch):
-    """The unticked ring is rewritten only from V2.1's audited bytes (V064m pass)."""
+    """The unticked ring is rewritten only from V2.3's audited bytes (V064m pass)."""
     monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: pytest.fail('ran ImageMagick'))
     with pytest.raises(ValueError, match='^unselect.png: unaudited ring icon$'):
-        m1plus_ipod.clear_icon('unselect.png', b'not V2.1')
+        m1plus_ipod.clear_icon('unselect.png', b'not V2.3')
 
 
 def test_clear_icon(monkeypatch):
@@ -157,7 +157,7 @@ def test_quiet_icon(monkeypatch):
     assert [a for a in plain if a not in ('#eeeeee',)] == [a for a in down if a not in ('#aaaaaa',)]
 
 
-@pytest.mark.parametrize('name,data', [('p_fav.png', b'not V2.1'), ('p_other.png', b'p_fav.png')])
+@pytest.mark.parametrize('name,data', [('p_fav.png', b'not V2.3'), ('p_other.png', b'p_fav.png')])
 def test_quiet_icon_is_audited(monkeypatch, name, data):
     monkeypatch.setitem(m1plus_ipod.AUDIT['quiet_icons'], 'p_fav.png', m1plus_ipod.sha(b'p_fav.png'))
     monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: pytest.fail('ran ImageMagick'))
@@ -174,7 +174,7 @@ def names(nodes):
 
 
 def bar_groups():
-    """V2.1's bar groups: view_bar_left's play state and volume badges, view_bar_right's Bluetooth, link and Wi-Fi."""
+    """V2.3's bar groups: view_bar_left's play state and volume badges, view_bar_right's Bluetooth, link and Wi-Fi."""
     left = w('view_bar_left', *(w(n, kind='image', at=[0, 0, 20, 30]) for n in m1plus_ipod.STATUS_LEFT))
     right = w('view_bar_right', *(w(n, kind='image', at=[0, 0, 20, 30]) for n in m1plus_ipod.STATUS_RIGHT))
     return [left, w('bar_dclock', kind='digit_clock', at=[115, 0, 90, 30]), right,
@@ -182,13 +182,13 @@ def bar_groups():
 
 
 def status_bar():
-    """V2.1's system_bar.bin: the two groups, its digit clock between them and the battery as a bar over its icon."""
+    """V2.3's system_bar.bin: the two groups, its digit clock between them and the battery as a bar over its icon."""
     return ['system_bar', [0, 0, 320, 30], {'name': 'system_bar'}, bar_groups()]
 
 
 def test_status_bar():
     """The chevron alone on the left; Bluetooth, the play state, Wi-Fi and the payload's battery slot on the right; the
-    clock centred; the badges V2.1 still updates transparent in place at the bar's left."""
+    clock centred; the badges V2.3 still updates transparent in place at the bar's left."""
     root = m1plus_ipod.status_bar(status_bar())
     ui_w, height = m1plus_ipod.ipod.UI_W, m1plus_ipod.ipod.STATUS_H
     left, clock, right, pgbar, battery, *moved = root[3]
@@ -229,7 +229,7 @@ def test_status_bar_battery_room(monkeypatch):
 
 
 def test_back_chevron(monkeypatch):
-    """A slim `<` drawn on a clear canvas four times BACK_W x STATUS_H, then shrunk to it: nothing of V2.1's kept."""
+    """A slim `<` drawn on a clear canvas four times BACK_W x STATUS_H, then shrunk to it: nothing of V2.3's kept."""
     calls = []
     monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: calls.append((a, data)) or b'png')
     assert m1plus_ipod.back_chevron() == b'png'
@@ -242,7 +242,7 @@ def test_back_chevron(monkeypatch):
 
 
 def test_status_icon_ships_the_tap_glyph(monkeypatch):
-    """bar_play.png, checked against V2.1's hash, is drawn as the copy's pause glyph and bar_pause.png as its play; any
+    """bar_play.png, checked against V2.3's hash, is drawn as the copy's pause glyph and bar_pause.png as its play; any
     other is its own."""
     calls = []
     monkeypatch.setattr(m1plus_ipod.ipod, 'STATUS_ICONS', {})  # status_icon replaces it; restored after
@@ -262,18 +262,18 @@ def test_status_icon_ships_the_tap_glyph(monkeypatch):
 
 
 def test_status_icon_is_audited(monkeypatch):
-    """The drawn glyph is made only from V2.1's audited bytes of the shipped name; a name V2.1's audit lacks is refused."""
+    """The drawn glyph is made only from V2.3's audited bytes of the shipped name; a name V2.3's audit lacks is refused."""
     monkeypatch.setattr(m1plus_ipod.ipod, 'STATUS_ICONS', {})
     monkeypatch.setitem(m1plus_ipod.AUDIT['status_icons'], 'bar_play.png', m1plus_ipod.sha(b'bar_play.png'))
     monkeypatch.setattr(m1plus_ipod.ipod, 'imagemagick', lambda *a, data: pytest.fail('ran ImageMagick'))
     with pytest.raises(ValueError, match='^bar_pause.png: unaudited status icon$'):
-        m1plus_ipod.status_icon('bar_play.png', b'not V2.1')
+        m1plus_ipod.status_icon('bar_play.png', b'not V2.3')
     with pytest.raises(KeyError):
         m1plus_ipod.status_icon('bar_other.png', b'bar_play.png')
 
 
 def volume():
-    """V2.1's volume_dialog.bin: a 42 px strip of its icon, bar and level over a full page under the bar."""
+    """V2.3's volume_dialog.bin: a 42 px strip of its icon, bar and level over a full page under the bar."""
     ui_w, top, bottom = m1plus_ipod.ipod.UI_W, m1plus_ipod.ipod.STATUS_H, m1plus_ipod.ipod.BOTTOM
     strip = w('view_page1', *(w(n) for n in ('img_vol', m1plus_ipod.M1_STR['VIEW_VOL'], 'label_vol')))
     page = w('view_page2', self_layout=f'default(x=0,y={top},w=100%,h={bottom})')
@@ -281,7 +281,7 @@ def volume():
 
 
 def test_volume_dialog():
-    """Clear and full screen, unhighlighted, its strip filling it with nothing of V2.1's drawn: vol_paint draws it."""
+    """Clear and full screen, unhighlighted, its strip filling it with nothing of V2.3's drawn: vol_paint draws it."""
     root = m1plus_ipod.volume_dialog(volume())
     strip, page = root[3]
     assert root[1] == [0, 0, m1plus_ipod.ipod.UI_W, m1plus_ipod.ipod.UI_H] and 'highlight' not in root[2]
@@ -305,7 +305,7 @@ def test_volume_dialog_wants_stock(change, message):
 
 
 def bigcover():
-    """V2.1's bigcover_page.bin: the art, a square from the top left, then the title at y 340 and the artist."""
+    """V2.3's bigcover_page.bin: the art, a square from the top left, then the title at y 340 and the artist."""
     art = w(m1plus_ipod.M1_VIEW_BIGCOVER, kind='image', at=[0, 0, m1plus_ipod.BC_ART, m1plus_ipod.BC_ART], draw_type='scale_auto',
             image=m1plus_ipod.M1_STR['ICON_BIGCOVER'])
     return ['window', [0, 0, 320, 480], {'name': 'bigcover_page'},
@@ -314,7 +314,7 @@ def bigcover():
 
 def test_bigcover_page():
     """Full screen and black, the art a centred square, a shade over its foot with the title centred in it, the artist
-    transparent (V2.1's refresh shows it)."""
+    transparent (V2.3's refresh shows it)."""
     root = m1plus_ipod.bigcover_page(bigcover())
     art, shade, title, artist = root[3]
     ui_h, side, shade_h = m1plus_ipod.ipod.UI_H, m1plus_ipod.BC_ART, m1plus_ipod.BC_SHADE_H
@@ -339,7 +339,7 @@ def test_bigcover_page_wants_stock(change, message):
 
 
 def quick():
-    """V2.1's dropdown_dialog.bin: the sysbar, the eight switches over their labels in two rows (y 14 and 114), and the
+    """V2.3's dropdown_dialog.bin: the sysbar, the eight switches over their labels in two rows (y 14 and 114), and the
     brightness row of the slider between its two suns."""
     controls = []
     for i, (icon, label) in enumerate(zip(m1plus_ipod.QS_ICONS, m1plus_ipod.QS_LABELS)):
@@ -397,13 +397,13 @@ def test_quick_settings_brightness_under_the_volume_panel(monkeypatch):
 
 
 def home():
-    """V2.1's home_page.bin: the gesture view of the card grid and the playing strip, then the serial-error label."""
+    """V2.3's home_page.bin: the gesture view of the card grid and the playing strip, then the serial-error label."""
     gesture = w('app_gesture', w('home_svview'), w('home_bottomview'), kind='gesture')
     return ['window', [0, 0, 320, 480], {'name': 'home_page'}, [gesture, w('label_snerr', kind='label', text='SN Error')]]
 
 
 def test_home_page():
-    """The art across the top, the main and Settings lists (every label V2.1's style and its text), the hidden Carousel
+    """The art across the top, the main and Settings lists (every label V2.3's style and its text), the hidden Carousel
     and its arrows, and the serial-error label still last."""
     root = m1plus_ipod.home_page(home())
     ipod = m1plus_ipod.ipod
@@ -470,7 +470,7 @@ def test_home_card_shortcut(monkeypatch):
 
 
 def playing():
-    """V2.1's playing_page.bin: app_gesture > view_local (its widgets as NP_LOCAL) and view_dlna, 438 high."""
+    """V2.3's playing_page.bin: app_gesture > view_local (its widgets as NP_LOCAL) and view_dlna, 438 high."""
     M1 = m1plus_ipod.M1
     cover = w(m1plus_ipod.M1_VIEW_COVER, kind='image')
     lyrics = w('view_lyrics', w('view_lrc', w('scroll_lrc', kind='scroll_view', self_layout='default(x=0,y=0,w=100%,h=100%)'), at=[33, 26, 254, 228]),
@@ -557,8 +557,8 @@ def test_playing_page_lyrics_fit(monkeypatch):
 
 
 def test_playing_stock(monkeypatch):
-    """Centred Now Playing: V2.1's audited page, its black under the art, the cover clickable on the centre line, the
-    marquee holds, the iPod's bar on V2.1's row and the lyrics across their column."""
+    """Centred Now Playing: V2.3's audited page, its black under the art, the cover clickable on the centre line, the
+    marquee holds, the iPod's bar on V2.3's row and the lyrics across their column."""
     M1, ipod = m1plus_ipod.M1, m1plus_ipod.ipod
     root = playing()
     _child(root, 'app_gesture', 'view_local', 'slide_view_view', 'slide_view', 'view', m1plus_ipod.M1_VIEW_COVER)[1] = [36, 0, 254, 254]
@@ -575,7 +575,7 @@ def test_playing_stock(monkeypatch):
     assert slider[1] == [M1['NP_BAR_X'], m1plus_ipod.NP_STOCK_BAR_CY - 15, M1['NP_BAR_W'], 30] and slider[2]['style:normal:icon'] == ''
     assert named['view_lrc'][2]['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)'
     assert named['label_lyricmsg'][2]['self_layout'] == 'default(x=0,y=100,w=100%,h=28)'
-    assert named['view_buttons'][1] == [0, 372, 320, 66] and named['app_gesture'][1] == [0, 0, 320, 438]  # V2.1's layout
+    assert named['view_buttons'][1] == [0, 372, 320, 66] and named['app_gesture'][1] == [0, 0, 320, 438]  # V2.3's layout
 
 
 @pytest.mark.parametrize('change,message', [
@@ -597,7 +597,7 @@ def test_playing_stock_wants_stock(monkeypatch, change, message):
 
 
 def settings(rows=64):
-    """A V2.1 settings page: the 50 px toolbar, then its list of rows a scroll view and V2.1's scroll bar, each 400 high."""
+    """A V2.3 settings page: the 50 px toolbar, then its list of rows a scroll view and V2.3's scroll bar, each 400 high."""
     lst = w('list_view', w('scroll_view', kind='scroll_view', at=[0, 0, 320, 400]), w('scroll_bar', kind='scroll_bar_m', at=[314, 0, 6, 400]),
             kind='list_view', at=[0, 50, 320, 400], default_item_height=str(rows))
     return ['window', [0, 0, 320, 480], {'name': 'audiosetting_page'}, [w(m1plus_ipod.NAVBAR, at=[0, 0, 320, 50]), lst]]
@@ -617,7 +617,7 @@ def test_settings_page():
 
 @pytest.mark.parametrize('page', m1plus_ipod.M1_SETTINGS)
 def test_m1_settings_pickers(page):
-    """V2.1's own pickers (aesthetics 7b) take the settings rewrite: no toolbar, and the scroll bar (Update Local
+    """V2.3's own pickers (aesthetics 7b) take the settings rewrite: no toolbar, and the scroll bar (Update Local
     Music's is 372 high) as tall as the list."""
     g = m1plus_ipod.ipod.SET0
     root = settings()
@@ -640,7 +640,7 @@ def test_settings_page_wants_stock(change, message):
 
 
 def slides():
-    """A V2.1 Date & Time page: a slide view of two slides, each its own numbered 50 px toolbar over a list of 64 px
+    """A V2.3 Date & Time page: a slide view of two slides, each its own numbered 50 px toolbar over a list of 64 px
     rows to the slide's foot, the indicator under the slides."""
     def slide(i, height):
         lst = w('list_view', w('scroll_view', kind='scroll_view', at=[0, 0, 320, height - 50]),
@@ -671,7 +671,7 @@ def test_settings_page_slides(page):
     (lambda r: r[3][0][3][0][3][0][3].append(w(m1plus_ipod.NAVBAR + '9', at=[0, 0, 320, 50])), 'unexpected toolbar'),
     (lambda r: r[3][0][3][0][3][1][3][1][2].update(default_item_height='78'), 'unexpected settings list')])
 def test_settings_page_slides_want_stock(change, message):
-    """A slide whose toolbar isn't one 320x50 navigationbar_view, or whose list isn't V2.1's, is refused."""
+    """A slide whose toolbar isn't one 320x50 navigationbar_view, or whose list isn't V2.3's, is refused."""
     path = m1plus_ipod.SETTINGS_SLIDES[0]
     root = slides()
     change(root)
@@ -680,7 +680,7 @@ def test_settings_page_slides_want_stock(change, message):
 
 
 def library():
-    """A V2.1 library page: an empty toolbar V2.1 fills at run time, then a table of 60 px rows from y 50 to BOTTOM, its
+    """A V2.3 library page: an empty toolbar V2.3 fills at run time, then a table of 60 px rows from y 50 to BOTTOM, its
     310 px client and its scroll bar."""
     tall = m1plus_ipod.ipod.BOTTOM - 50
     pitch = m1plus_ipod.M1['LIB_STOCK_PITCH']
@@ -711,7 +711,7 @@ def test_library_page_folders_layout():
 
 
 def test_library_page_keeps_a_childs_own_height():
-    """Only a child as tall as V2.1's list takes the new list's height; one of its own height keeps it."""
+    """Only a child as tall as V2.3's list takes the new list's height; one of its own height keeps it."""
     root = library()
     root[3][1][3][1][1][3] = 200
     table = m1plus_ipod.REWRITES['allmusic_page.bin'](root)[3][1]
@@ -783,7 +783,7 @@ SYMBOLS = {'compact_set_row_layout': 0x40a000, 'ipod_list_layout': 0x40b000, 'ri
 
 
 def code_patches():
-    """(address, V2.1 word, patched word, purpose) for each word patch_code changes, in its order."""
+    """(address, V2.3 word, patched word, purpose) for each word patch_code changes, in its order."""
     audit, M1 = m1plus_ipod.AUDIT, m1plus_ipod.M1
     values = {'pitch': M1['LIB_PITCH'], 'body': M1['LIB_BODY']}
     immediates = [(int(at, 16), int(old, 16), int(old, 16) & 0xffff0000 | values.get(group['value'], group['value']), group['purpose'])
@@ -799,7 +799,7 @@ def code_patches():
 
 
 def code_pins():
-    """(address, V2.1 word, purpose) for each word patch_code needs as it is."""
+    """(address, V2.3 word, purpose) for each word patch_code needs as it is."""
     playing, home = m1plus_ipod.AUDIT['playing'], m1plus_ipod.AUDIT['home']
     return [*[(int(at, 16), int(old, 16), why) for group in ('recursive_lookups', 'ab_dots', 'volume_init') for at, old, why in playing[group]],
             *[(int(at, 16), int(old, 16), why) for at, old, why in home['safe_returns']],
@@ -807,7 +807,7 @@ def code_pins():
 
 
 def demo():
-    """A synthetic demo holding V2.1's word at every patched and pinned site."""
+    """A synthetic demo holding V2.3's word at every patched and pinned site."""
     data = image(0x510000)
     for at, old, *_ in [*code_patches(), *code_pins()]:
         struct.pack_into('<I', data, at - 0x3ff000, old)
@@ -827,7 +827,7 @@ def test_patch_code():
 
 @pytest.mark.parametrize('pinned', [0, -1])
 def test_patch_code_wants_the_pinned_words(pinned):
-    """A pinned word that isn't V2.1's stops the patch, naming its address and why it's pinned."""
+    """A pinned word that isn't V2.3's stops the patch, naming its address and why it's pinned."""
     at, old, why = code_pins()[pinned]
     data = demo()
     struct.pack_into('<I', data, at - 0x3ff000, old ^ 1)

@@ -107,7 +107,7 @@ def test_targets_skip_the_stock_bound_and_import_only_functions():
     assert 'patch_asset' not in ipod and 'patch_code' in ipod  # patch_code pins no stock hash: test_patch_code
     assert not {'compile_common', 'patch_player'} & set(peq)
     assert not {'build', 'compile_payload', 'compile_common', 'patch_player'} & set(m1plus)
-    assert 'm1plus_names' in m1plus  # it reads V2.1's names, pinning no hash: test_m1plus_names
+    assert 'm1plus_names' in m1plus  # it reads V2.3's names, pinning no hash: test_m1plus_names
     assert not {'Stock.__init__', 'Stock.hashes', 'sites'} & set(m1plus_rebase) and 'classify' in m1plus_rebase
     assert 'wave' not in art
 
