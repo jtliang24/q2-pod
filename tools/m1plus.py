@@ -2202,7 +2202,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     ret = m1plus_inc('UNPLAYABLE_NEXT_RET')
     entry = struct.unpack_from('<2I', raw_demo, fileoff(raw_demo, 0x4d0044))
     check(struct.unpack_from('<I', raw_demo, fileoff(raw_demo, ret - 8))[0] == 0x0320f809 and
-          entry[0] == 0x10000000 | ((ret - 8 - 0x4cfd40) >> 2) & 0xffff and entry[1] >> 16 == 0x8f99 and
+          entry[0] == 0x10000000 | ((ret - 8 - (0x4d0044 + 4)) >> 2) & 0xffff and entry[1] >> 16 == 0x8f99 and
           got_word(entry[1]) == syms['next_music'], 'on_wm_timer_dialogresponse: unexpected unplayable skip')
     raw_player = cat('usr/bin/hciplayer')
     audio = patch_player(raw_player, out/'peq')
