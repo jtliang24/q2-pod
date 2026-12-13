@@ -11145,8 +11145,8 @@ TAG_TEXT, CUE_TEXT, SCAN_DIRS = (SITES[n] for n in ('TAG_TEXT', 'CUE_TEXT', 'SCA
 class TagTextMachine(Machine):
     def __init__(self,patched=True):
         super().__init__(patched)
-        self.word((0xa08550-0xd4c) if is_m1plus else 0xa3f74c,0x1000014); self.handlers[0x1000014]='t:malloc'  # lazy-bound, as RolloverMachine's
-        self.word((0xa08550-0xbdc) if is_m1plus else 0xa3f8d4,0x1000010); self.handlers[0x1000010]='t:free'
+        self.word((0xa08550-0xcec) if is_m1plus else 0xa3f74c,0x1000014); self.handlers[0x1000014]='t:malloc'  # lazy-bound, as RolloverMachine's
+        self.word((0xa08550-0xb74) if is_m1plus else 0xa3f8d4,0x1000010); self.handlers[0x1000010]='t:free'
         self.handlers[syms['strcpy@GLIBC_2.0']]='t:strcpy'; self.handlers[syms['toolsIconvConvert']]='t:iconv'
         self.handlers[syms['strcmp@GLIBC_2.0']]='t:strcmp'  # on bytes: GBK isn't UTF-8
         self.mock('snprintf@GLIBC_2.0'); self.iconv=0
@@ -12758,7 +12758,7 @@ class RolloverMachine(CoverflowMachine):
         self.handlers[0x5d95c4]='r:directory'; self.handlers[0x5d9894]='r:directory'
         self.handlers[0x5c3038]='r:decoder_start'
         # Lazy-bound malloc, as used by stock player_refresh_playqueue.
-        self.word((0xa08550-0xd4c) if is_m1plus else 0xa3f74c,0x1000014); self.handlers[0x1000014]='r:malloc'
+        self.word((0xa08550-0xcec) if is_m1plus else 0xa3f74c,0x1000014); self.handlers[0x1000014]='r:malloc'
         for name in ('strcpy@GLIBC_2.0','strncmp@GLIBC_2.0','strstr@GLIBC_2.0','strchr@GLIBC_2.0',
                      'toolsGetMusicInfo','toolsGetFileSize','toolsGetAlbumCover','toolsGetExternCover',
                      'access@GLIBC_2.0','remove@GLIBC_2.0','usleep@GLIBC_2.0','fork@GLIBC_2.0'):
@@ -20244,8 +20244,8 @@ if 'usbmode_page_init' in HOOKS:
 
             def link(self,up):
                 from m1plus import M1PLUS_GP
-                # V2.1's networkGetConnectStatus (0x5da3f8) reads this monitor word.
-                self.word(self.get(M1PLUS_GP-0x7f4c)-0x53c8,up)
+                # V2.3's networkGetConnectStatus (0x5da3f8: lw -0x7f4c(gp), lw -0xc58) reads this monitor word.
+                self.word(self.get(M1PLUS_GP-0x7f4c)-0xc58,up)
 
             def poll_controls(self,ms=500):
                 self.now+=ms
@@ -22009,7 +22009,7 @@ else:  # M1 Plus: V2.1's About rows are in its asset; its init's widget_foreach 
     assert m.nodes[model]['text']=='about_model:Shanling M1 Plus' and m.nodes[fw]['text']==f"about_version:{manifest['version']}"  # the tag in demo's literal
     rows=list(m.nodes[view]['children']); m.handlers[tramp]='stock_about'
     assert m.call(address=HOOKS['systemset_about_page_init'][0],args=(page,5,0,0),gap=0)==0 and m.calls[0][:3]==('stock_about',page,5)
-    kids=m.nodes[view]['children']; assert kids[:2]==rows[:2] and kids[3:]==rows[2:] and m.nodes[fw]['text']=='about_version:V2.1'
+    kids=m.nodes[view]['children']; assert kids[:2]==rows[:2] and kids[3:]==rows[2:] and m.nodes[fw]['text']=='about_version:V2.3'
     def tree(w):
         n=m.nodes[w]
         return (n['type'],[m.get(w+O[k]) for k in ('W_X','W_Y','W_W','W_H')],n.get('style'),[tree(c) for c in n['children']])
@@ -23595,8 +23595,8 @@ if is_m1plus:
     def half(a): return struct.unpack_from('<h',v21,fileoff(v21,a))[0]
     assert O['EVT_WINDOW_FOREGROUND']==0x12d and word(0x4a1704)==0x2405012d  # init: li $a1, 0x12d for its widget_on
     assert (word(M1PLUS_GP+half(0x4a1700))+half(0x4a1714))&0xffffffff==0x4a16b0  # its $a2: GOT page + addiu
-    assert word(0x4a16d0)==0x04110000|((0x4a0fd8-0x4a0c74)>>2&0xffff)  # the handler: bal the list's builder
-    assert word(0x4a104c)==0x8f99a9f4 and word(M1PLUS_GP-0x5604)==syms['widget_destroy_children']  # which empties it
+    assert word(0x4a16d0)==0x04110000|((0x4a0fd8-(0x4a16d0+4))>>2&0xffff)  # the handler: bal the list's builder
+    assert word(0x4a104c)==0x8f99a9f4 and word(M1PLUS_GP+half(0x4a104c))==syms['widget_destroy_children']  # which empties it
     assert (word(0x6f8868),word(0x6f886c),word(0x6f8870))==(0x8e030000,0xac430020,0xae020000)  # emitter_on: item->next=items; items=item
     m,rows,texts,*_=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'XFADE':'1','XFADESEC':'7'},stock_rows=15)
     before=texts(); view=named(m,m.top,NAMES['VIEW_PLAYSET'])
@@ -25192,7 +25192,7 @@ if 'toolsIntoStandby' in HOOKS:
         site_patched('M3U_DIR_CALL'); site=SITES['M3U_DIR_CALL'][0][0]
         m=WatchdogMachine(key=600); m.pass_(1); m.ioctls=[]; m.handlers[syms['toolsGetDirectoryM3u8']]='m3u_dir'
         m.u.hook_add(UC_HOOK_CODE,lambda u,a,s,x: u.reg_write(UC_MIPS_REG_PC,0x1000000),begin=site+8,end=site+8)
-        m.call(address=site,args=(m.string('/mnt/mmc/_explaylist_data')+0x3aa0,0x4321,0,0),gap=0)  # the delay slot's addiu
+        m.call(address=site,args=(m.string('/mnt/mmc/_explaylist_data')-0xb90,0x4321,0,0),gap=0)  # the delay slot's addiu (V2.3's +0xb90)
         assert m.listed==[('/mnt/mmc/_explaylist_data',0x4321,[(3,WDT_STOP),(3,WDT_START,O['WDT_LONG_MS'])])],m.listed
         assert m.u.reg_read(UC_MIPS_REG_V0)==7; m.ioctls=[]
         m.pass_(1); assert m.ioctls==[(3,WDT_STOP),(3,WDT_START,O['WDT_MS'])],m.ioctls; passed()
@@ -26589,14 +26589,14 @@ if is_m1plus:
     from m1plus import M1PLUS_GP
     site_patched('TIDAL_LOGIN'); site_patched('LOGIN_BACK')
     half=lambda a: (m.get(a)&0xffff)-((m.get(a)&0x8000)<<1)  # an instruction's signed immediate
-    m=Machine(); NET=m.get(M1PLUS_GP-0x7f4c)-0x53c8  # networkGetConnectStatus's word (0x5da3f8: lw -0x7f4c(gp), lw -0x53c8)
+    m=Machine(); NET=m.get(M1PLUS_GP+half(0x5da3f8))+half(0x5da400)  # networkGetConnectStatus's word (0x5da3f8: lw -0x7f4c(gp), lw -0xc58)
     assert (m.get(0x5da3f8),m.get(0x5da400))==(0x8f8280b4,0x8c42f3a8)
     LOGINS={}
     for service,row_id,page,login,style_at,lw_at,add_at in (
             ('tidal','1','tidal/tidal_main','tidal/tidal_userlongin',0x4c75e4,0x4c75f8,0x4c7604),):
-        # The login page's init styles its back button navbar_btnreturn_style and binds its click: lw $a2, page(gp);
-        # addiu $a2, offset.
-        assert m.text((m.get(M1PLUS_GP-0x58f8)+half(style_at))&0xffffffff)=='navbar_btnreturn_style'
+        # The login page's init styles its back button navbar_btnreturn_style (lw $a1, page(gp) three words before the
+        # addiu) and binds its click: lw $a2, page(gp); addiu $a2, offset.
+        assert m.text((m.get(M1PLUS_GP+half(style_at-12))+half(style_at))&0xffffffff)=='navbar_btnreturn_style'
         assert m.get(lw_at)>>16==0x8f86 and m.get(add_at)>>16==0x24c6
         LOGINS[service]=(row_id,page,login,(m.get(M1PLUS_GP+half(lw_at))+half(add_at))&0xffffffff)
     assert [v[3] for v in LOGINS.values()]==[0x4c708c]
