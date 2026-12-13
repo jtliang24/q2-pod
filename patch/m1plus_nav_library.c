@@ -18,9 +18,10 @@ static void m1_svc_row(void *row, int i, char *hide) {
 }
 /* Bind the native dispatcher with the row as its context: its only widget read is the name
  * (0x5357a4), parsed as a native Home id. Albums builds its own {class, record} context. The ids
- * index V2.1's Home table (get_homemenu_showinfo, 0x980fd0): 0 hifimusic, 1 tidal,
- * 2 sset_updatemusic, 3 mymusic, 5 album, 6 songer, 7 genre, 8 composer, 9 hr, 11 many, 12 recent,
- * 13 recentadd, 14 playlist, 15 cdripper. The dispatcher checks the network for 0 and 1. */
+ * index V2.1's Home table (get_homemenu_showinfo, 0x980fd0): 1 tidal, 2 sset_updatemusic,
+ * 3 mymusic, 5 album, 6 songer, 7 genre, 8 composer, 9 hr, 11 many, 12 recent, 13 recentadd,
+ * 14 playlist, 15 cdripper. The dispatcher checks the network for 1. Id 0, HiFi Music, has no
+ * row: upstream has none, and V2.3's Home dropped it (HOMEMENU's default starts at 1). */
 static void m1_native_row(void *view, const char *icon, const char *name, const char *title) {
     void *row = library_row(view, icon, 0, 0, title, 1);
     image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
@@ -30,9 +31,8 @@ static void m1_native_row(void *view, const char *icon, const char *name, const 
 
 /* Tidal's main page with no session opens its login page from its init (tidal_tidal_main_init's
  * navigator_to, 0x4bb548, CALL_SITES TIDAL_LOGIN). With a saved login it builds itself under the
- * login and stays; without one it returns unbuilt, so the login takes its place, as HiFi Music's
- * page replaces itself with its login (0x48894c): the login's Back (navigator_back, LOGIN_BACK)
- * then returns to Streaming, not to an empty page. */
+ * login and stays; without one it returns unbuilt, so the login takes its place: the login's Back
+ * (navigator_back, LOGIN_BACK) then returns to Streaming, not to an empty page. */
 int m1_tidal_login(const char *name) {
     return theTidal[TIDAL_SAVED_LOGIN] ? navigator_to(name) : navigator_replace(name);
 }
@@ -47,11 +47,10 @@ int streaming_open(void *ctx, event_t *event) {
     char hide[SVC_HIDE];
     svc_hidden(hide);
     void *view =
-        page_list(st.stream_page, st.stream_page, 0, "Streaming", 6 + apps + soloify, LIB_PITCH);
+        page_list(st.stream_page, st.stream_page, 0, "Streaming", 4 + apps + soloify, LIB_PITCH);
     widget_set_name(view, "scroll_view");
     /* Native Tidal had no visibility switch; retain that behavior and all existing service ids. */
     m1_native_row(view, "tidal", "1", "Tidal");
-    m1_native_row(view, "hifimusic", "0", "HiFi Music"); /* V2.1's own store, a native Home card */
     m1_svc_row(library_row(view, "row_spotify", spot_open, 0, "Spotify", 1), 0,
                hide); /* stream_*'s at 40 px (tools/m1plus.py) */
     if (soloify)      /* the second backend of the Spotify page, its icon Spotify's for now */

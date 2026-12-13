@@ -145,6 +145,7 @@ to its [progress](m1plus-progress.md) section.
 | A shuffle counting 1, 2, 3, View Queue in play order, Save Queue as Playlist, Favourites repaired after an update, Cover Flow's Favourites card | 2.0.0 | `b2cfbac9`, `upnext.c`, `queue_menu.c`, `coverflow.c` | NOT PORTED; in the shared code the M1 builds, unchecked until the M1 builds on V2.3 |
 | Wi-Fi transfer: no framing, and no `update.tar` to the card's top | 2.0.0 | `WEB`'s frame guard (`3bab9b3b`), `assets/web/q2cgi` (`423657ba`) | NOT PORTED; the M1 takes `WEB` and `q2cgi` from build.py, unchecked until the M1 builds on V2.3 |
 | Photos and Internet Radio removed from the firmware | 2.0.0 | `photos.c`, `radio.c` deleted | Followed: the M1's Library, Streaming page, Configuration and touch hold drop them too |
+| HiFi Music, V2.1's own store, off the Streaming page | V2.3 | none: upstream has no HiFi Music row, and V2.3's Home drops it (`HOMEMENU` starts at 1) | Followed: the Streaming page has no HiFi Music row, and its login's Back word (`LOGIN_BACK`) and store pages' contexts go. Its pages' English and the `login.conf` mode (`app_user.c`) stay |
 
 Ported in the 1.8.9 round and passed on the device ([progress section 112](m1plus-progress.md#112-device-pass-v09dm-and-its-fixes-dec-2)):
 the extra time zones, SyncLink's keys past the Buttons lock, Play/Pause's hold at 700 ms, Simple EQ's Presets button, Enlarged

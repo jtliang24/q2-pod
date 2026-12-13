@@ -440,18 +440,16 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'PLAYER_COVER': ((0x4dfa84, 0x8f99b8a4, None), (0x4dfa94, 0x0320f809, 'm1plus_player_cover')),
         # Tidal's main page with no session opens its login page from its init (tidal_tidal_main_init, 0x4ba564):
         # bal navigator_to("tidal/tidal_userlongin"), its lw $t9 pinned, becomes jal m1_tidal_login, which replaces
-        # the page when it stays unbuilt under the login (no saved login), as HiFi Music's page replaces itself
-        # with its login (0x48894c). Back from the login then unwinds to the page that opened Tidal.
+        # the page when it stays unbuilt under the login (no saved login). Back from the login then unwinds to the
+        # page that opened Tidal.
         'TIDAL_LOGIN': ((0x4ba5b4, 0x8f99a700, None), (0x4ba5b8, 0x04115ebe, 'm1_tidal_login')),
         # Tidal's playlist and album threads' done store, tidaldetail_thread_run = 2 (sb $3,0($2) -> nop): their hooks
         # (tidal.c tidal_pages) run them once per page and set the flag after the last. V2.1's favourite-tracks thread
         # (0x51cd80) has no done store: My Collection's poll (0x4c99f8) parses once the thread has ended.
         'TIDAL_PAGE_DONE': ((0x518590, 0xa0430000, 0), (0x5194e8, 0xa0430000, 0)),
-        # The Tidal and HiFi Music login pages' back buttons (0x4c708c, 0x49b4b4; HiFi's dialog_quit first, which
-        # returns at once on a window) call navigator_back_to_home: they call navigator_back (GOT -0x5528)
-        # instead. Tidal's is a bal with its $t9, HiFi's a jalr; login success and logout keep their Home.
-        'LOGIN_BACK': ((0x4c709c, 0x8f99ade0, 0x8f99aad0), (0x4c70a8, 0x04112cca, 0x04112c20),
-                       (0x49b4dc, 0x8f99ade0, 0x8f99aad0)),
+        # The Tidal login page's back button (0x4c708c) calls navigator_back_to_home: it calls navigator_back
+        # (GOT -0x5528) instead, a bal with its $t9; login success and logout keep their Home.
+        'LOGIN_BACK': ((0x4c709c, 0x8f99ade0, 0x8f99aad0), (0x4c70a8, 0x04112cca, 0x04112c20)),
         # 1.6.7's natural start (crossfade.c start_mute, start_sleep) at V2.1's twins of the Q2's, in the static start
         # routine (0x5d6d08) that mclStartPlayer and mcl_tidalStartPlayer bal: the idle branch's bal mclSetMute (a0=1
         # in its slot) and its jalr usleep (100000), which the 0xf/0x12 branch's 150000 also reaches. Skipping demo's
@@ -570,7 +568,7 @@ CALL_SITE_PURPOSES = {
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
-    'LOGIN_BACK': 'Back from the Tidal and HiFi Music logins goes back, not Home',
+    'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
     'STOCK_DB_OPEN': "stock's database waits out a reader",
     'DIALOG_CLOSE': "a modal dialog's close skips one already gone",

@@ -26,12 +26,13 @@
 { "searchcdripper_page", CTX_DYNAMIC, 0 },
 /* Now Playing's queue (its queue button's playqueue_dialog), found on dev 8: the knob turned the volume there. */
 { "playqueue_dialog", CTX_DYNAMIC, 0 },
-/* V2.1's own Tidal and HiFi store pages, as contexts.inc's V1.32 Tidal ones: the pages with a list,
- * and the dialogs whose buttons or rows are the list (Add to Collection or Playlist, Tidal's sort,
- * the store's Collect and Download). The login and logout pages have no list, so the knob keeps
- * the volume there, as on Tidal's login page. Their lists of results, collections and albums are
- * MORE (1.9.2's 69597214), keeping the hard ends they had: which of them fetch more at the end isn't
- * pinned in V2.1, and carrying over on one that does would hide its later rows. */
+/* V2.1's own Tidal pages, as contexts.inc's V1.32 Tidal ones: the pages with a list, and the
+ * dialogs whose buttons or rows are the list (Add to Collection or Playlist, Tidal's sort). The
+ * login and logout pages have no list, so the knob keeps the volume there, as on Tidal's login
+ * page. Their lists of results, collections and albums are MORE (1.9.2's 69597214), keeping the
+ * hard ends they had: which of them fetch more at the end isn't pinned in V2.1, and carrying over
+ * on one that does would hide its later rows. HiFi Music's store pages have none: nothing opens
+ * them (V2.3's Home dropped HiFi Music, and the Streaming page has no row for it). */
 { "tidal_main", CTX_DYNAMIC, 0 },
 { "tidal_my_collection", CTX_DYNAMIC, MORE },
 { "tidalcollection_class", CTX_DYNAMIC, MORE },
@@ -50,17 +51,3 @@
 { "tidal_add_dialog", CTX_DYNAMIC, BUTTONS },
 { "tidal_add_albums", CTX_DYNAMIC, BUTTONS },
 { "sortmode_dialog", CTX_DYNAMIC, BUTTONS }, /* Tidal's sort */
-{ "hifimusic_page", CTX_DYNAMIC, 0 },
-{ "my_collect_page", CTX_DYNAMIC, MORE },
-{ "download_management_page", CTX_DYNAMIC, MORE },
-{ "bought_Album_page", CTX_DYNAMIC, MORE },
-{ "recommend_album_page", CTX_DYNAMIC, MORE },
-{ "artist_menus_page", CTX_DYNAMIC, 0 },
-{ "more_menus_page", CTX_DYNAMIC, 0 },
-{ "introduction_page", CTX_DYNAMIC, 0 },
-{ "member_page", CTX_DYNAMIC, 0 },
-{ "vippackage_page", CTX_DYNAMIC, 0 },
-{ "addpackage_page", CTX_DYNAMIC, 0 },
-{ "serach_page", CTX_DYNAMIC, 0 },
-{ "search_result_page", CTX_DYNAMIC, MORE },
-{ "add_collect_dialong", CTX_DYNAMIC, BUTTONS },

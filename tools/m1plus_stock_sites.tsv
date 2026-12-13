@@ -42,7 +42,6 @@ demo	0x47e1ec	0x4	volume_refresh	`addiu $5, $zero, 0x1`, before the only call to
 demo	0x47ee98	0x4	dialog_volume_dialog_init	`move $6, $zero` (1st of 2 such), before the only call to widget_move; patch/m1plus_ipod.json playing
 demo	0x47eeb8	0x4	dialog_volume_dialog_init	`move $5, $zero`, the delay slot of the only call to widget_move; patch/m1plus_ipod.json playing
 demo	0x48894c	0x4	sub_487e98	the load of $25 for the only call to navigator_replace; patch/m1plus_nav_library.c m1_tidal_login, tools/m1plus.py TIDAL_LOGIN
-demo	0x49b4dc	0x4	hifi_login_back	the load of $25 for the only call to navigator_back_to_home; tools/m1plus.py CALL_SITES
 demo	0x4a06d8	0x4	sub_49fb58	the load of $25 for the only call to mclSetPlayMode, after "unselect"; patch/m1plus_peq.h getMusicByAlbumArtist
 demo	0x4a06e8	0x4	sub_49fb58	the load of $25 for the only call to notifyPlayMode, after "unselect"; tools/m1plus.py notifyPlayMode
 demo	0x4a2ca4	0x4	timezone_listitem_layout	the load of $25 for the only call to strcpy; tools/m1plus.py CALL_SITES

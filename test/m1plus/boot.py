@@ -101,7 +101,7 @@ static int touch_fd = -1;
 static char tbuf[256];
 static unsigned tlen;
 /* "net 1" holds V2.1's network status (the word networkGetConnectStatus returns, NET_ADDR) at connected, as the
- * touch thread waits, until "net 0" clears it: the sandbox has no network, and Tidal and HiFi Music open only with one. */
+ * touch thread waits, until "net 0" clears it: the sandbox has no network, and Tidal opens only with one. */
 static int net;
 /* "bar 1" holds V2.1's bluetoothflag and wififlag up, which show the status bar's two icons (show_sysbar_face): the sandbox has neither radio. */
 static int bar_flags;
@@ -472,22 +472,15 @@ LIBRARY_WALK = [('lib', home_row(LIBRARY, True), 5, ('not', 'home')),
                 ('lib_album_back', [PREVIOUS], 4, ('as', 'lib_albums')),
                 ('lib_albums_back', CHEVRON, 4, ('as', 'lib'))]
 LOGIN_BACK = tap(50, STATUS_H + 25)  # V2.1's login pages' back button, its title bar's first 80 px, clear of the edge
-# Streaming's logins, from its page (MEDIA_WALK): with the network up (the shim's "net 1") and no login stored, Tidal's
-# row opens its login page in its main page's place, and HiFi Music's page replaces itself with its own, its account
-# field focused under AWTK's keyboard. Back from either, by the chevron, Previous or the page's own back button, is
-# Streaming again (V04Hm's went Home; on HiFi's, the chevron and Previous were a Return in the keyboard).
+# Streaming's login, from its page (MEDIA_WALK): with the network up (the shim's "net 1") and no login stored, Tidal's
+# row opens its login page in its main page's place. Back from it, by the chevron, Previous or the page's own back
+# button, is Streaming again (V04Hm's went Home). HiFi Music has no row (V2.3's Home dropped it; upstream has none).
 LOGIN_WALK = [('tidal', ['net 1'] + page_row(0), 6, ('not', 'streaming')),
               ('tidal_back', CHEVRON, 4, ('as', 'streaming')),
               ('tidal_again', page_row(0), 6, ('not', 'streaming')),
               ('tidal_previous', [PREVIOUS], 4, ('as', 'streaming')),
               ('tidal_third', page_row(0), 6, ('not', 'streaming')),
-              ('tidal_button', LOGIN_BACK, 4, ('as', 'streaming')),
-              ('hifi', page_row(1), 8, ('not', 'streaming', 'tidal')),
-              ('hifi_back', CHEVRON, 4, ('as', 'streaming')),
-              ('hifi_again', page_row(1), 8, ('not', 'streaming')),
-              ('hifi_previous', [PREVIOUS], 4, ('as', 'streaming')),
-              ('hifi_third', page_row(1), 8, ('not', 'streaming')),
-              ('hifi_button', LOGIN_BACK + ['net 0'], 4, ('as', 'streaming'))]
+              ('tidal_button', LOGIN_BACK + ['net 0'], 4, ('as', 'streaming'))]
 MEDIA_WALK = LIBRARY_WALK + [
               # At the Library's top, a pull opens V2.1's search (4.4).
               ('lib_search', UP_LIST, 4, ('not', 'lib')),
@@ -519,16 +512,16 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('cover_open', tap(160, 120), 5, ('not', 'coverflow')),               # the centre cover's tracks
               ('cover_back', CHEVRON, 4, ('as', 'coverflow')),
               ('coverflow_back', CHEVRON, 4, ('not', 'coverflow', 'folder_back')),
-              # Home's list, flung to its end: Streaming's row opens its page: native Tidal and HiFi Music, Spotify,
+              # Home's list, flung to its end: Streaming's row opens its page: native Tidal, Spotify,
               # Internet Radio, AirPlay and Configuration. Spotify, not on the card, says so on its Now Playing page;
               # Internet Radio opens its menu. Each closes with the chevron.
               ('home_end', DOWN_LIST, 4, ('not', 'coverflow_back')),
               ('streaming', home_row(STREAMING, True, HOME_END), 4, ('not', 'home_end')),
-              ('spotify', page_row(2), 4, ('not', 'streaming')),
+              ('spotify', page_row(1), 4, ('not', 'streaming')),
               ('spotify_back', NP_BACK, 4, ('as', 'streaming')),
-              ('radio', page_row(3), 5, ('not', 'streaming')),
+              ('radio', page_row(2), 5, ('not', 'streaming')),
               ('radio_back', CHEVRON, 4, ('as', 'streaming')),
-              ('configuration', page_row(5), 4, ('not', 'streaming')),
+              ('configuration', page_row(4), 4, ('not', 'streaming')),
               ('configuration_back', CHEVRON, 4, ('as', 'streaming')),
              ] + LOGIN_WALK + [
               # Back at Home's end, Streaming chosen (the fling chose the visible row nearest the list's middle).
@@ -684,7 +677,7 @@ class FakeSoloify:
             try: out.append(self.sock.recv(64).decode())
             except BlockingIOError: return out
 
-SOLO_ROW = 3  # Streaming's: Tidal, HiFi Music, Spotify, Soloify
+SOLO_ROW = 2  # Streaming's: Tidal, Spotify, Soloify
 def soloify(build, captures=None, themes=(0, 1)):
     sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
     def px(shot, x, y): return shot[(y * W + x) * 4:(y * W + x) * 4 + 3]
