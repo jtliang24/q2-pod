@@ -1960,7 +1960,9 @@ M1_ENGLISH = {
     '请在浏览器中输入以下网址:': 'Open this address in a browser:',
     '请确定此设备与浏览器处于同一WiFi下，请保持在当前页面，关闭页面将中断传输':
         'Use the same Wi-Fi as your browser. Stay on this page: leaving it stops the transfer.',
-    'USB已连接': 'USB Connected'}
+    'USB已连接': 'USB Connected',
+    # V2.3's playlist sort dialog, in its en_US.bin words (title_sort, sort_alphabet, playlist_sort_time)
+    '排序方式': 'List sort order', '首字母排序': 'Alphabetical', '添加时间排序': 'Time added'}
 M1_ENGLISH_IN = {**ENGLISH_IN, 'systemset/lighttime_page.bin': {'常亮': 'Off'},  # Screen Off: never (powerm_lighton)
                  'kb_default_t9.bin': {'中': 'abc', '《》': '«»', '英': 'abc', '，': ',', '。？！': '.?!'},
                  'kb_ascii_t9.bin': {'《》': '«»'}}
