@@ -348,8 +348,6 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'DARK_POLLS': ((0x5d340c, 0x0320f809, 'ringnav_dark_usleep'),
                        (0x4ddd20, 0x0320f809, 'ringnav_dark_cover_usleep'),
                        (0x4df75c, 0x0320f809, 'ringnav_dark_cover_usleep')),
-        # toolsLoadAllFile's count check, the count at -0x4f7c($fp).
-        'SCAN_LIMIT': ((0x5efeb4, 0x8fc2b084, 'ringnav_scan_room'), (0x5efeb8, 0x28424e20, 0x8fc4b084)),
         # toolsLoadDirectory's and the recursive scan's (0x5ee1b0) extension checks.
         'AUDIO_EXTENSION_CALLS': ((0x5ec934, 0x8f99f704, None), (0x5ec93c, 0x0320f809, 'ringnav_audio_extension'),
                                   (0x5ee684, 0x8f99f704, None), (0x5ee68c, 0x0320f809, 'ringnav_audio_extension')),
@@ -526,7 +524,6 @@ CALL_SITE_PURPOSES = {
     'HOLD_RETURN': 'long Return destination after stock input gates',
     'STANDBY_WAKE': 'Standby resume stays dark',
     'BT_CONNECT_START': 'Bluetooth: Resume on connect',
-    'SCAN_LIMIT': 'scan up to 65,000 songs',
     'DROP_CACHES': 'keep the page cache',
     'BT_INPUT': "a headset's keys are read once",
     'PLAYER_COVER': 'Now Playing art through ffmpeg',

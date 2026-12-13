@@ -8,8 +8,9 @@
 
 #define SCAN_SONGS 65000
 
-/* Replaces toolsLoadAllFile's 20,000-song check (SCAN_LIMIT): the scan goes on while it holds.
- * A leaf: the scanner reuses its gp after the call without reloading it. */
+/* Replaced V2.1 toolsLoadAllFile's 20,000-song check (SCAN_LIMIT): the scan goes on while it holds.
+ * V2.3's has no song count check (every 100 songs it stops only if /mnt/data runs short), so no
+ * site calls this one. A leaf: the scanner reuses its gp after the call without reloading it. */
 int ringnav_scan_room(int songs) {
     int folder;
     /* This fixed call site keeps toolsLoadAllFile's third argument (folder scan) in $s5. */
