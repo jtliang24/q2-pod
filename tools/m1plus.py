@@ -366,11 +366,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
                        (0x4deecc, 0x1000fbf4, 0x1000fbf3)),
         # checkBluetoothStatus' bal save_start_player once a headset's A2DP comes up (a0 0).
         'BT_CONNECT_START': ((0x4d6650, 0x04113180, 'ringnav_bt_connect_start'),),
-        # switchBtPriority's dispatch, its jump table at -0x5b50 from its GOT page: HQ and Standard (rows 0
+        # switchBtPriority's dispatch, its jump table at 0x74e9a0 off its GOT page: HQ and Standard (rows 0
         # and 1, btquality_page's btcode_ldachq and btcode_ldacst) share the li $4,0x16.
         'LDAC_HQ': ((0x4d337c, 0x00042080, 0x00041880),   # sll $3,$4,2
                     (0x4d3380, 0x2442e9a0, 0x00431021),   # addu $2,$2,$3
-                    (0x4d3384, 0x00442021, 0x8c42a4b0),   # lw $2,-0x5b50($2)
+                    (0x4d3384, 0x00442021, 0x8c420000 | 0x74e9a0 & 0xffff),   # lw $2,<the table's low half>($2)
                     (0x4d3388, 0x8c820000, 0x24840015),   # addiu $4,$4,0x15
                     (0x4d3394, 0x00000000, 0xafa40014),   # sw $4,0x14($sp), jr's delay slot
                     (0x4d33a0, 0x24040016, 0x8fa40014)),  # lw $4,0x14($sp), was li $4,0x16
