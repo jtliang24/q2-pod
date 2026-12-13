@@ -6296,18 +6296,18 @@ if not is_m1plus:
     assert m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m/'),0,0,0),gap=0)==1 and m.added==['/m//s/b','/m//a']
     assert m.listed==['/m/','/m//s']; passed()
     assert walked(0,True,{'/m':[]})[0]==walked(0,False,{'/m':[]})[0]==(-1,[('toolsSetScanFolderPath','/m')],0,0); passed()
-if is_m1plus and 'SCAN_LIMIT' in SITES:
-    # Update Local Music: the stock scanner, nested folders and all, checks ringnav_scan_room (65,000
-    # songs; stock 20,000) before each entry. Only the folder listing, paths and database insert are mocked.
-    site_patched('SCAN_LIMIT')
+if is_m1plus:
+    # Update Local Music: the stock scanner, nested folders and all. V2.3's has no song limit (V2.1's stopped at
+    # 20,000, which the M1 raised to 65,000): every 100 songs it stops only if /mnt/data runs short, as the Q2's
+    # does. Only the folder listing, paths and database insert are mocked.
     # toolsGetMusicNum's count, toolsStopUpdateMusic's flag, the listing deque; the private routines that list a
-    # folder and add a song (V2.1's from toolsLoadAllFile's calls and its GOT page 0xa10000)
+    # folder and add a song (V2.3's from toolsLoadAllFile's calls, 0x5f4020 and 0x5f4194)
     SONGS,STOP,LISTING,LIST,INSERT=0xa0f7f4,0xa0f7f8,0xa0f3e8,0x5ee1b0,0x5f1d0c
     class ScanMachine(Machine):
         def __init__(self,tree,songs,patched=True,stop_at=None):
             super().__init__(patched); self.tree=tree; self.added=[]; self.stop_at=stop_at
             for n in ('toolsSetScanFolderPath','toolsCheckItemExist','deque_size','deque_at','sprintf@GLIBC_2.0'): self.handlers[syms[n]]='scan:'+n
-            self.handlers.pop(syms['toolsLoadAllFile'],None)  # execute V2.1's recursive scanner
+            self.handlers.pop(syms['toolsLoadAllFile'],None)  # execute V2.3's recursive scanner
             self.handlers[LIST]='scan:list'; self.handlers[INSERT]='scan:insert'
             self.word(SONGS,songs); self.word(LISTING,self.alloc(0x20))
         def hook(self,u,address,size,unused):
@@ -6331,17 +6331,10 @@ if is_m1plus and 'SCAN_LIMIT' in SITES:
         """(return, songs added, stop flag, count): 1 finished, 0 stopped."""
         m=ScanMachine(tree,songs,**kw)
         return m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m'),0,0,0),gap=0),m.added,m.u.mem_read(STOP,1)[0],m.get(SONGS)
-    for patched,limit in ((True,65000),(False,20000)):  # M1 Plus: V2.1's scanner keeps stock's 20,000 (V1.36 has none)
-        for songs in (19999,20000,32767,32768,64999,65000,65001):
-            more=songs<limit
-            assert scan(songs,patched=patched)==(more,['/m/a']*more,1-more,songs+more),(patched,songs); passed()
     nested={'/m':['a','sub','b'],'/m/sub':['c','d']}
     assert scan(0,nested)==(1,['/m/a','/m/sub/c','/m/sub/d','/m/b'],0,4); passed()
-    assert scan(64998,nested)==(0,['/m/a','/m/sub/c'],1,65000); passed()  # the limit inside a subfolder ends the scan
     assert scan(0,nested,stop_at=2)==(0,['/m/a','/m/sub/c'],1,2); passed()  # the bnez delay slot's stop flag
     assert scan(0,{'/m':['a','b','c']},stop_at=1)==(0,['/m/a'],1,1); passed()
-elif is_m1plus:
-    not_ported('65,000-song scan (SCAN_LIMIT not patched in V2.1)')
 if is_m1plus:
     not_ported('Single listing per subfolder (SCAN_SUBFOLDER and SCAN_RELIST are Q2 only)')
 # A folder rescan refreshes existing tags in place, including quoted paths/tags and CUE rows.

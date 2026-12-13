@@ -345,8 +345,6 @@ demo	0x5ecbc4	0x4	toolsGetMusicInfo	`addiu $4, $18, 0x580` (5th of 5 such), befo
 demo	0x5ecbe0	0x4	toolsGetMusicInfo	the only call to taglib_tag_year, after "albumartist"; tools/m1plus.py TAG_YEAR
 demo	0x5f3c68	0x4	toolsGetDbTableMaxId	`lw $4, 0x224($sp)`, the delay slot of the only call to sqlite3_free, after "select max(id) from %s"; patch/m1plus_offsets.inc EVT_SCROLL
 demo	0x5f3c84	0x4	toolsGetDbTableMaxId	`addiu $sp, $sp, 0x238`, after "select max(id) from %s"; patch/m1plus_offsets.inc VIEW_ON_SCROLL
-demo	0x5efeb4	0x4	toolsLoadAllFile	`lw $2, -0x4f7c($fp)`, after "%s/%s"; tools/m1plus.py SCAN_LIMIT
-demo	0x5efeb8	0x4	toolsLoadAllFile	`slti $2, $2, 0x4e20`, after "%s/%s"; tools/m1plus.py SCAN_LIMIT
 demo	0x5f4168	0x4	toolsLoadAllFile	the only call to toolsCheckItemExist, after "%s/%s"; tools/m1plus.py SCAN_REFRESH
 demo	0x5f740c	0x4	tk_deinit_internal	`move $4, $zero`, the delay slot of the only call to widget_factory_set; patch/m1plus_offsets.inc EVT_VALUE_CHANGED
 demo	0x5f7600	0x4	tk_deinit_internal	`lw $gp, 0x10($sp)` (50th of 65 such), before the only call to locale_info_set; patch/m1plus_offsets.inc SLIDE_OFFSET

@@ -269,9 +269,6 @@ int ringnav_scan_refresh(void *row, const char *table, int type) {
     if (known >= 0) return known;
 #endif
     int exists = toolsCheckItemExist(row, table, type);
-#if M1PLUS /* V2.1 keeps the song limit: a new row at capacity is skipped (m1plus_scan_room.c) */
-    if (!exists && songs) return m1_scan_full();
-#endif
     if (exists && songs) tags_refresh(row, 0);
     return exists;
 }
