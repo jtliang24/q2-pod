@@ -1411,11 +1411,11 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     'av_dict_get': 0x6eb738,
     'ds_get_next_pts': 0x486838,
     # peq.py's PAUSE_WAIT, CMD_DONE and IDLE_WAIT (patch/peq_player.c's hci_*): the paused loop's usec_sleep(20000), the
-    # command thread's handler call (its $a0 set in the blez's slot before it, its own slot a nop) and the stopped
-    # loop's usleep(10000), V1.32's less 0x308, 0xcc and 0x190. V2.1's command thread has no heartbeat to keep
+    # command thread's handler call (its $a0 set in its own delay slot) and the stopped loop's usleep(10000): V1.39's
+    # code, the pause wait 0x28 past V1.39's. The stopped loop sets the command thread's heartbeat (0xb12068), as V1.39's
     'pause_wait': (0x430290, 0x0c129580, 'hci_pause_wait'),  # jal 0x4a5600, usec_sleep
-    'cmd_done': (0x42d6f8, 0x0c10af61, 'hci_command'),       # jal cmd_handler
-    'idle_wait': (0x42d838, 0x0c2b6a14, 'hci_idle_wait'),    # jal 0xadc4b0, usleep's PLT stub
+    'cmd_done': (0x42d824, 0x0c10afa0, 'hci_command'),       # jal cmd_handler
+    'idle_wait': (0x42da28, 0x0c2b712c, 'hci_idle_wait'),    # jal 0xadc4b0, usleep's PLT stub
     'play_flag': 0xb12034,    # V1.32's 0xb10e34: the idle loop waits on it, the handler sets it
     'cmd_handler': 0x42be80,  # V1.32's 0x42be20
     # peq.py's DAC_RELEASE (the wired outputs' release wait): init's end jal ioctl (its DAC_MUTE 0 after the sw $zero to
@@ -1468,11 +1468,11 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
                      (0x48e184, 0xac446454),  # the seek sets it
                      (0x4afc3c, 0x0c1badce),  # lavf_check_file's jal av_dict_get (V1.32's 0x4aeb0c)
                      (0x493d24, 0x0c121a0e),  # jal ds_get_next_pts (V1.32's 0x493394)
-                     (0x42d82c, 0x8e020e1c), (0x42d840, 0x8e020e1c),  # the idle loop's lw $v0, 0xe1c($s0): the play flag
-                     (0x42d3dc, 0xaca62034), (0x42d618, 0xaca62034),  # the handler's two sw $a2, 0xe1c($a1) (V1.32's less 0x9c)
+                     (0x42da10, 0x8e222034), (0x42da4c, 0x8e222034),  # the idle loop's lw $v0, 0x2034($s1): the play flag
+                     (0x42d3dc, 0xaca62034), (0x42d618, 0xaca62034),  # the handler's two sw $a2, 0x2034($a1)
                      (0x430074, 0x8e02b030), (0x43007c, 0x8c450004),  # the pause loop's mpctx, then its state (MPCTX_STATE)
                      (0x430294, 0x24044e20),  # the pause wait's slot: a0 = 20000, which hci_pause_wait ignores
-                     (0x42d6f4, 0x27a40020), (0x42d6fc, 0x00000000),  # the handler's buffer in the slot before; its own slot
+                     (0x42d820, 0x00000000), (0x42d828, 0x27a40020),  # the blez's slot; the handler's buffer in its own slot
                      (0x438928, 0x8e820e3c), (0x438d14, 0x8e820e3c),  # init's lw $v0, 0xe3c($s4): the output way
                      (0x438d50, 0x8ea42740), (0x438208, 0x8c442740),  # init's and get_space's lw $a0, 0x1588: the PCM
                      (0x439458, 0xae022730), (0x438248, 0x8c632730),  # init's sw $v0, 0x1578($s0): bytes a frame; get_space's lw
