@@ -1314,13 +1314,13 @@ def stub_asm(stubs):
 M1PLUS_PLAYER_SHA = '1091fcd76eea50e038fff1883790159677b6220dac25fa41725763618acf6a40'
 PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups and identity bytes
     'desc': 0x895058,
-    'desc_bytes': 'bc3789002c5e88004c358900b8c388000100000014fd4400',
+    'desc_bytes': '0c5089000c7588009c4d890098db88000100000044064500',
     'open_slot': 0x89506c,
     'vbr_scan': 0x4904cc,
     # mpctx's three loads fed only the gate and fault with no sh_audio (Q2 0x42cec0, docs/internals.md#music-info-between-songs)
     'eq_rate_gates': ((0x42cf20, 0x8c42b030, 0), (0x42cf24, 0x8c42002c, 0), (0x42cf28, 0x8c42003c, 0),
                       (0x42cf30, 0x10400098, 0),
-                      (0x42fa78, 0x14400052, 0x10000052)),  # bnez $v0 to the insert -> b
+                      (0x42fde4, 0x1440003b, 0x10000000 | 0x1440003b & 0xffff)),  # bnez $v0 to the insert (0x42fed4) -> b
     # peq.py's MEDIA_INFO_NULL: get-music-info's NULL sh_audio branch answers as with no stream (the block is V1.32's
     # 0x42c010 less 0x9c; the reply at 0x42c4bc sends "{media-info\no-playing-status}", 0x887bc0)
     'media_info_null': ((0x42c0c8, 0x10600008, 0x106000fc),   # beqz $v1, 0x42c0ec -> 0x42c4bc (Q2 0x42c068)
