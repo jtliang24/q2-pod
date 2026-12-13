@@ -1955,7 +1955,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert pic_gp(stock, 0x4d4a68) == pic_gp(stock, 0x4d2640) == M1PLUS_GP and got(0x4d3034) == stock_syms['btrecvA2dpFunc']
     assert bal(0x4d4814, 'checkPairDev') and stock_syms['autoLinkBluetooth'] < 0x4d4814
     # BTLINKMAC: readBtLinkMac's buffer, its GOT page and offset
-    assert words(0x4d2b30, 1) == (0x8f9080b4,) and slot(-0x7d40) == 0xa00000 and words(0x4d2b3c, 1) == (0x261088f0,)
+    assert words(0x4d2b30, 1) == (0x8f9080b4,) and slot(-0x7f4c) == 0xa10000 and words(0x4d2b3c, 1) == (0x261088f0,)
     # FOLDER_PLAY: the Folder file click's navigator_to_with_context("playing_page", ...), after its loadSongList.
     def cstr(at): return stock[fileoff(stock, at):stock.index(b'\0', fileoff(stock, at))]
     assert got(0x533a7c) == stock_syms['navigator_to_with_context'] and got(0x533a48) == stock_syms['loadSongList']

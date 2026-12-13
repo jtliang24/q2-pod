@@ -880,7 +880,7 @@ static inline int arc_out(int r, int y) {
 #define SCAN_THREAD 0xa08154
 #define SCAN_DONE 0xa08150
 #define BT_PAIRLIST 0xa088e0 /* stock pdeq_btpairlist (a symbol in V2.1) */
-#define BTLINKMAC 0xa088f0 /* readBtLinkMac's buffer (0x4d2b30: GOT page 0xa00000 + 0x41d0) */
+#define BTLINKMAC 0xa088f0 /* readBtLinkMac's buffer (0x4d2b30: GOT page 0xa10000 - 0x7710) */
 #define BT_STATUS_CB 0x4d4a68 /* openBluetooth's status callback (0x4d3020), V1.32's 0x4f1a50 */
 #define BT_PROMPT_CB 0x4d2640 /* openBluetooth's prompt callback (0x4d3008), V1.32's 0x4ef600 */
 /* Coverflow text: iPod keeps every label CF_EDGE from the sides, where the lowest track row's text
