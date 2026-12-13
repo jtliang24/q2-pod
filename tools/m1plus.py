@@ -1434,7 +1434,7 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     # instance's play and uninit to rs_play and rs_uninit, which call stock's (the addresses open stores) and swr_free
     'rs_open_slot': (0x8a58f4, 0x4ad3f0, 'rs_open'),
     'stock_rs_open': 0x4ad3f0, 'stock_rs_play': 0x4ad48c, 'stock_rs_uninit': 0x4ad664, 'swr_free': 0x41e330,
-    # The addresses the output hooks read, as their macros (PLAYER_MACROS). ao_data and the MQA words are V1.32's
+    # The addresses the output hooks read, as their macros (PLAYER_MACROS): V1.39's less 0x240, as V2.3's RW segment
     'output_way': 0xb12054,   # V1.32's 0xb10e54 (V2.1's stop flag there)
     'alsa_pcm': 0xb22740,     # V1.32's 0xb115a8
     'ao_bytes': 0xb22730,     # V1.32's 0xb11598
@@ -1450,45 +1450,46 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     'plt': {'snd_pcm_state': 0xadcb70, 'snd_pcm_status': 0xadc0a0, 'snd_pcm_status_get_avail': 0xadccc0,
             'snd_pcm_drain': 0xadcba0, 'snd_pcm_drop': 0xadc440, 'snd_pcm_writei': 0xadc720, 'snd_pcm_pause': 0xadc1d0,
             'snd_pcm_prepare': 0xadc7b0, 'ioctl': 0xadd0c0},
-    # Stock words that pin them (address, word): patch_player checks each
-    'player_words': ((0x423314, 0x8ea4b030),  # forced EOF's lw $a0, -0x4fd0($s5): mpctx, 0xb00000 - 0x4fd0
-                     (0x4091a4, 0xaca4205c),  # sw $a0, 0xe44($a1): the DSD flag, V1.32's 0xe5c at the same address
-                     (0x4862c4, 0x8e422070),  # the probe loop's lw $v0, 0xe54($s2): the stop flag, through $18
+    # Stock words that pin them (address, word[, the key whose address's low half the word's immediate is]):
+    # patch_player checks each
+    'player_words': ((0x423314, 0x8ea4b030, 'mpctx'),  # forced EOF's lw $a0, -0x4fd0($s5): mpctx, $s5 0xb00000
+                     (0x4091a4, 0xaca4205c, 'dsd_file'),  # sw $a0, 0x205c($a1): the DSD flag
+                     (0x4862c4, 0x8e422070, 'stop_flag'),  # the probe loop's lw $v0, 0x2070($s2): the stop flag, through $18
                      (0x48632c, 0x0320f809), (0x486334, 0x1440ffcd),  # jalr $t9; the unsafe pass's return: bnez $v0
                      (0x486378, 0x0320f809), (0x486380, 0x1040ffa3),  # jalr $t9; the open's return: beqz $v0
                      (0x42aa0c, 0x27bdffd8),  # the context free's addiu $sp, -0x28
                      (0x42bb7c, 0x3c0200b1),  # after the publish: lui $v0, 0xb1
-                     (0x42c2c8, 0x8c441fe8), (0x42c2cc, 0x1483ff4f),  # mcl-closegapless: lw $a0, 0xdd0($v0); bne $a0, $v1
-                     (0x42c9f8, 0x8c441fe8), (0x42c9fc, 0x14830002),  # the direct stop's: the same
-                     (0x5b7bd8, 0xc4416450),  # the gate's lwc1 $f1, 0x5290($v0): the seek's target
+                     (0x42c2c8, 0x8c441fe8, 'preload_state'), (0x42c2cc, 0x1483ff4f),  # mcl-closegapless: lw $a0, 0x1fe8($v0); bne $a0, $v1
+                     (0x42c9f8, 0x8c441fe8, 'preload_state'), (0x42c9fc, 0x14830002),  # the direct stop's: the same
+                     (0x5b7bd8, 0xc4416450, 'flac_target'),  # the gate's lwc1 $f1, 0x6450($v0): the seek's target
                      (0x5b7be0, 0x450104c4), (0x5b7be8, 0x8e02000c),  # bc1t to the gate's failure; the pass: lw $v0, 0xc($s0)
                      (0x5b8258, 0x02801025),  # the decoder's epilogue: move $v0, $s4
                      (0x48df84, 0x000417c3),  # after the scan's subtraction: sra $v0, $a0, 31
-                     (0xadc3e4, 0x8df99744),  # malloc's PLT stub: lw $t9, -0x68bc($t7), GOT 0xaf9744 as V1.32's
-                     (0x48cd48, 0x8c426454), (0x48cd60, 0xac406454),  # the fill reads and clears the seek flag
-                     (0x48e184, 0xac446454),  # the seek sets it
+                     (0xadc3e4, 0x8df9a954),  # malloc's PLT stub: lw $t9, -0x56ac($t7), its GOT slot 0xafa954
+                     (0x48cd48, 0x8c426454, 'mp3_seek_fill'), (0x48cd60, 0xac406454, 'mp3_seek_fill'),  # the fill reads and clears the seek flag
+                     (0x48e184, 0xac446454, 'mp3_seek_fill'),  # the seek sets it
                      (0x4afc3c, 0x0c1badce),  # lavf_check_file's jal av_dict_get (V1.32's 0x4aeb0c)
                      (0x493d24, 0x0c121a0e),  # jal ds_get_next_pts (V1.32's 0x493394)
-                     (0x42da10, 0x8e222034), (0x42da4c, 0x8e222034),  # the idle loop's lw $v0, 0x2034($s1): the play flag
-                     (0x42d3dc, 0xaca62034), (0x42d618, 0xaca62034),  # the handler's two sw $a2, 0x2034($a1)
-                     (0x430074, 0x8e02b030), (0x43007c, 0x8c450004),  # the pause loop's mpctx, then its state (MPCTX_STATE)
+                     (0x42da10, 0x8e222034, 'play_flag'), (0x42da4c, 0x8e222034, 'play_flag'),  # the idle loop's lw $v0, 0x2034($s1)
+                     (0x42d3dc, 0xaca62034, 'play_flag'), (0x42d618, 0xaca62034, 'play_flag'),  # the handler's two sw $a2, 0x2034($a1)
+                     (0x430074, 0x8e02b030, 'mpctx'), (0x43007c, 0x8c450004),  # the pause loop's mpctx, then its state (MPCTX_STATE)
                      (0x430294, 0x24044e20),  # the pause wait's slot: a0 = 20000, which hci_pause_wait ignores
                      (0x42d820, 0x00000000), (0x42d828, 0x27a40020),  # the blez's slot; the handler's buffer in its own slot
-                     (0x438928, 0x8e820e3c), (0x438d14, 0x8e820e3c),  # init's lw $v0, 0xe3c($s4): the output way
-                     (0x438d50, 0x8ea42740), (0x438208, 0x8c442740),  # init's and get_space's lw $a0, 0x1588: the PCM
-                     (0x439458, 0xae022730), (0x438248, 0x8c632730),  # init's sw $v0, 0x1578($s0): bytes a frame; get_space's lw
-                     (0x438d00, 0x8c422058), (0x4395d0, 0x8c422058),  # init's lw $v0, 0xe40($v0): Gapless kept
-                     (0x438d38, 0x8c642724), (0x43b7ac, 0x8c642724),  # init's and the DAC helper's lw $a0, 0x156c($v1): the fd
-                     (0x439204, 0xae001564), (0x438de0, 0x8e122714),  # sw $zero, 0x1564($s0) before init's unmute; the mute flag
-                     (0x4399fc, 0xaee2b3a0), (0x439788, 0x8c63b364),  # ao_data's rate store; the triple's lw -0x5e9c: PREV_FORMAT
-                     (0x43b42c, 0x8c42b3b0),  # play's lw -0x5e50: ao_data's outburst
+                     (0x438cd8, 0x8e822054, 'output_way'), (0x438d14, 0x8e822054, 'output_way'),  # init's lw $v0, 0x2054($s4)
+                     (0x438d50, 0x8ea42740, 'alsa_pcm'), (0x438208, 0x8c442740, 'alsa_pcm'),  # init's and get_space's lw $a0, 0x2740: the PCM
+                     (0x439458, 0xae022730, 'ao_bytes'), (0x438248, 0x8c632730, 'ao_bytes'),  # init's sw $v0, 0x2730($s0): bytes a frame; get_space's lw
+                     (0x438d00, 0x8c422058, 'keep_gapless'), (0x4395d0, 0x8c422058, 'keep_gapless'),  # init's lw $v0, 0x2058($v0): Gapless kept
+                     (0x438d38, 0x8c642724, 'dac_fd'), (0x43b7ac, 0x8c642724, 'dac_fd'),  # init's and the DAC helper's lw $a0, 0x2724($v1): the fd
+                     (0x439204, 0xae002714, 'dac_muted'), (0x438de0, 0x8e122714, 'dac_muted'),  # sw $zero, 0x2714($s0) before init's unmute; the mute flag
+                     (0x4399fc, 0xaee2b3a0, 'ao_rate'), (0x439788, 0x8c63b364, 'prev_format'),  # ao_data's rate store; the triple's lw -0x4c9c
+                     (0x43b42c, 0x8c42b3b0, 'ao_outburst'),  # play's lw -0x4c50: ao_data's outburst
                      (0x4397d0, 0x3c020001), (0x4397d4, 0x344286a0),  # USB's 100000 us, stored in usb_buffer's slots
                      (0x439ab4, 0x3c030001), (0x439ab8, 0x346386a0),
                      (0x439450, 0x27c6017c), (0x43945c, 0x0c2b73b0),  # &0x17c($fp) to set_buffer_time_near (0xadcec0)
                      (0x890908, 0x4381bc),  # the descriptor's get_space
                      (0x4ad3f4, 0x24050048),  # lavcresample's open: calloc(1, 0x48), the lavc_resample peq_player.c asserts
-                     (0x4ad430, 0x2463d664), (0x4ad438, 0xae030008),  # addiu $v1, -0x400c: uninit, stored at af + 8
-                     (0x4ad440, 0x2463d48c), (0x4ad44c, 0xae03000c),  # addiu $v1, -0x41e4: play, stored at af + 0xc
+                     (0x4ad430, 0x2463d664), (0x4ad438, 0xae030008),  # addiu $v1, -0x299c: uninit, stored at af + 8
+                     (0x4ad440, 0x2463d48c), (0x4ad44c, 0xae03000c),  # addiu $v1, -0x2b74: play, stored at af + 0xc
                      (0x4ad6a0, 0x0c1078cc))  # uninit's jal swr_free
 }
 # peq_player.c's address macros (V1.32's values by default) and the PLAYER_PROFILE keys the M1 sets them from.
@@ -1666,7 +1667,7 @@ M1PLUS_SCRATCH_MAX = SCRATCH_MAX + 0x8000
 PLAYER_BASE = 0xe20000
 
 def patch_player(raw, out):  # pragma: no mutate block
-    """peq.patch_player for V2.1's hciplayer, at PLAYER_PROFILE's addresses."""
+    """peq.patch_player for V2.3's hciplayer, at PLAYER_PROFILE's addresses."""
     from ipod import jal, patch_word
     from build import j
     out.mkdir(exist_ok=True)
@@ -1677,26 +1678,25 @@ def patch_player(raw, out):  # pragma: no mutate block
     prof = PLAYER_PROFILE
     check(raw[fileoff(raw, prof['desc']):fileoff(raw, prof['desc'])+24].hex() ==
           prof['desc_bytes'], 'EQ descriptor mismatch')
-    for address, word in prof['player_words']:
+    for address, word, *key in prof['player_words']:
         check(struct.unpack_from('<I', raw, fileoff(raw, address))[0] == word, f'hciplayer 0x{address:x}: not 0x{word:08x}')
+        for name in key:
+            check(word & 0xffff == prof[name] & 0xffff, f'hciplayer 0x{address:x}: not {name}\'s low half')
     # the globals and targets the hooks take, against the stock words they replace
     check(prof['seek_slot'] - prof['audio_demuxer'] == 0x2c, 'Audio demuxer desc')
     check(all(w & 0xffff == prof['stop_code'] - prof['player_globals'] for _, w, _ in (*prof['probe_stop'], *prof['stop_stores'])), 'Stop code')
     check(prof['stop_fill'][1] & 0xffff == prof['stop_code'] - prof['player_globals'], 'Stop code')
     check({w for _, w, _ in prof['stop_sites']} == {0x3c020000 | prof['player_globals'] >> 16}, 'Player globals')
-    check(prof['stop_flag'] - prof['player_globals'] == 0xe54 and prof['mpctx'] == 0xb00000 - 0x4fd0, 'Stop flag, mpctx')
     check(all(w & 0xffff == prof['preload_state'] - prof['player_globals'] for _, w, _ in
               (prof['preload_publish'], prof['cold_clear'], *prof['preload_fail_stores'])), 'Preload state')
-    check(prof['flac_target'] - prof['player_globals'] == 0x5290 and prof['dsd_file'] & 0xffff == 0xe44, 'FLAC target, DSD flag')
     check(prof['preload_publish_ret'] == prof['preload_publish'][0] + 4 and prof['seek_nosync_ret'] == prof['seek_nosync'][0] + 8 and
           [r - 8 for r in (prof['preload_close_ret'], prof['preload_stop_ret'])] == [a for a, _, _ in prof['preload_close']], 'Return targets')
     check(prof['mp3_alloc'][1] == jal(0xadc3e0) and prof['mp3_filter'][1] == jal(prof['af_play']) and
           prof['mp3_read'][1] == jal(prof['demux_read_data']), 'MP3 gapless calls')
     check([prof[k][0] - prof['audio_demuxer'] for k in ('mp3_fill', 'mp3_close')] == [0x20, 0x28] and
           (prof['mp3_fill'][1], prof['mp3_close'][1]) == (prof['stock_mp3_fill'], prof['stock_mp3_close']), 'MP3 gapless slots')
-    check(prof['mp3_seek_fill'] - prof['player_globals'] == 0x5294, 'MP3 seek fill flag')
     check(prof['pause_wait'][1] == jal(0x4a5600) and prof['cmd_done'][1] == jal(prof['cmd_handler']) and
-          prof['idle_wait'][1] == jal(0xadc4b0) and prof['play_flag'] - prof['player_globals'] == 0xe1c, 'Player waits')
+          prof['idle_wait'][1] == jal(0xadc4b0), 'Player waits')
     # each PLT stub the output hooks call, by the JUMP_SLOT symbol its .got.plt slot (lui $t7; lw $t9) holds
     slots = dict((int(m[1], 16), m[2].split('@')[0]) for m in
                  re.finditer(r'^([0-9a-f]{8})\s+\S+\s+R_MIPS_JUMP_SLOT\s+\S+\s+(\S+)', run('readelf', '-rW', binary), re.M))
@@ -1709,20 +1709,21 @@ def patch_player(raw, out):  # pragma: no mutate block
           'ao_alsa descriptor')
     check([w for _, w, _ in prof['dac_release']] == [jal(prof['plt']['ioctl']), jal(prof['dac_helper']), jal(prof['plt']['snd_pcm_pause']),
                                                     jal(prof['plt']['snd_pcm_writei'])], 'DAC release calls')
-    check([prof[k] - prof['player_globals'] for k in ('output_way', 'keep_gapless', 'dac_muted', 'dac_fd', 'ao_bytes', 'alsa_pcm')] ==
-          [0xe3c, 0xe40, 0x1564, 0x156c, 0x1578, 0x1588] and {w & 0xffe0ffff for _, w, _ in prof['usb_buffer']} == {0xafc0017c},
-          'Output globals')  # each usb_buffer word a sw to 0x17c($fp)
+    check({w & 0xffe0ffff for _, w, _ in prof['usb_buffer']} == {0xafc0017c}, 'USB buffer')  # each a sw to 0x17c($fp)
     def text(address):
         at = fileoff(raw, address)
         return raw[at:raw.index(0, at)].decode()
     word = lambda address: struct.unpack_from('<I', raw, fileoff(raw, address))[0]
     check([text(word(prof[k] + 4)) for k in ('lavf_pref_desc', 'lavf_desc')] == ['lavfpref', 'lavf'] and
           [text(word(prof[k])) for k in ('mov_format', 'ogg_format')] == ['mov,mp4,m4a,3gp,3g2,mj2', 'ogg'], 'lavf demuxers')
-    # lavcresample: the slot's af_info names it, and its open stores the play and uninit the profile names (lui $v1, 0x4b)
+    # lavcresample: the slot's af_info names it, and its open stores the play and uninit the profile names (lui $v1 at
+    # + 0x38 and + 0x4c, each addiu $v1 after it)
     rs_slot, rs_stock, _ = prof['rs_open_slot']
     low = lambda address: ((word(address) & 0xffff) ^ 0x8000) - 0x8000
+    high = (word(rs_stock + 0x38) & 0xffff) << 16
     check(text(word(rs_slot - 0x10)) == 'lavcresample' and rs_stock == prof['stock_rs_open'] and
-          [0x4b0000 + low(rs_stock + d) for d in (0x40, 0x50)] == [prof['stock_rs_uninit'], prof['stock_rs_play']] and
+          word(rs_stock + 0x4c) == word(rs_stock + 0x38) and
+          [high + low(rs_stock + d) for d in (0x40, 0x50)] == [prof['stock_rs_uninit'], prof['stock_rs_play']] and
           word(prof['stock_rs_uninit'] + 0x3c) == jal(prof['swr_free']), 'lavcresample')
     script = out/'link.ld'
     script.write_text(f'SECTIONS {{ . = {PLAYER_BASE:#x}; .text : {{ *(.text*) }} .rodata : {{ *(.rodata*) }} '
