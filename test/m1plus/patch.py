@@ -4317,24 +4317,9 @@ assert m.top==page
 assert m.get(w+O['SCROLL_Y'])==0 and len(m.nodes[w]['children'])==6
 passed()
 
-# Artist detail opens on Albums: the real init reaches the stock Albums tab handler, which
-# selects tab 1 and queries albums before building; stock builds Songs instead.
-if 'ARTIST_ALBUMS' in SITES:
-    for patched in (True, False):
-        m=Machine(patched)
-        for address,name in ((0x4b0f1c,'songs_view'),(0x4afa3c,'albums_view'),(0x4b1a28,'timer_idex'),(0x4f8eb4,'query_run')):
-            m.handlers[address]=name
-        m.mock('load_artistinfo_list','load_localartist_list','widget_get_window','widget_foreach','strcpy@GLIBC_2.0')
-        arg=m.alloc(8); m.word(arg+4,m.alloc(0x40))
-        assert m.call(address=syms['localmusic_artistinfo_page_init'],args=(m.node('window','artistinfo_page'),arg,0,0))==0
-        names=[c[0] for c in m.calls if c[0] in ('songs_view','albums_view','load_localartist_list','query_run')]
-        tab=m.get(0xa3b5ac)  # the artist page's tab, which the Albums tab's handler sets (0x4b01d0)
-        if patched:
-            assert names==['query_run','load_localartist_list','query_run','albums_view'] and tab==1, names
-            assert [c[1] for c in m.calls if c[0]=='load_localartist_list']==[1]
-        else: assert names==['query_run','songs_view'] and tab==0, names
-        passed()
-else:
+# Artist detail opens on Albums: the M1's artist page lists the artist's albums natively; the Q2's case (V1.36's
+# addresses) left 2.0.0's test/patch.py.
+if is_m1plus:
     not_ported('Artist pages open on Albums (ARTIST_ALBUMS not patched in V2.1)')
 
 # Play/Pause hold queue menu. libcstl deques are Python lists of element addresses; the stock
