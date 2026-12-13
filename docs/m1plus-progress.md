@@ -7915,6 +7915,27 @@ as their Q2 counterparts do: they link against V2.1's files or pin hciplayer's S
 to mutate. They stay with the M1 build suites. What's left uncovered is upstream's own, as on the Q2, plus one
 `m1_themes` branch both M1 themes skip (neither is non-split). No firmware change, so no flash.
 
+## 130. Sync to Q2 Pod 2.0.0 and rebase to M1 stock V2.3 (Dec 12–13)
+
+The sync merged the last V1.36 checkpoint (`029d2b0e`) and then the 2.0.0 release
+(`e6045117`, Q2 stock V1.39). The M1 stock move followed in the same branch. V2.3
+shares Bluetooth and TagLib binaries with V1.39, so the port uses the shared tables
+for both. Its own player tables move the payload to `0xe20000`, beyond stock's
+writable segment. [The sync runbook](m1plus-sync.md#rebasing-onto-a-new-m1-stock)
+records the model-scoped rebase commands.
+
+V2.3 is the M1 build and recovery input. Home follows the new stock card list,
+and the Streaming page drops HiFi Music. Playlist order stays under Move Up/Down.
+USB DAC follows stock’s loopback routing to the DAC or Bluetooth. The Tidal collection's User and Tidal tabs are touch
+controls. The lock screen updates its title and artist through V2.3's widget
+names. See the [unported list](m1plus-unported.md) for the 2.0.0 features held for
+a later port round.
+
+The device checklist covers cold boot and first audio, Bluetooth AAC, USB DAC,
+playlist add/remove/reordering, Home, Time zone, Buttons lock, Bluetooth settings,
+TF card update, Tidal collection, lyrics, covers, battery and charging, gapless
+and the DSF/DFF error paths.
+
 ## How to check a build now
 
 ```sh

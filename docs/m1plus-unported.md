@@ -1,9 +1,8 @@
 # M1 Plus: unported features
 
-The upstream Q2 Pod features still unported or awaiting validation after the 1.5.8 sync (`staging`;
-`1.5.8-m1.1` is the last release). Each row has a status:
+The upstream Q2 Pod features still unported or awaiting validation through the 2.0.0 sync. Each row has a status:
 
-- **Planned:** to be ported. Most have a known way in on V2.1, or a check to make first.
+- **Planned:** to be ported. Most have a known way in on M1 stock, or a check to make first.
 - **Native; live validation pending:** the firmware already provides the behavior; account-dependent checks remain.
 - **In progress:** being ported on a branch, per its plan.
 - **Unplanned:** not to be ported for now, for the reason given.
@@ -15,7 +14,7 @@ This doc replaces the roadmap's U4 list. Machines keep two other lists:
 - the port report, `test/m1plus/ports.py --unported`;
 - `test/m1plus/patch.py`'s `NOT PORTED` lines.
 
-A sync's new rows go here (roadmap U5). A port follows the ground rules: find the feature in V2.1's
+A sync's new rows go here (roadmap U5). A port follows the ground rules: find the feature in the current stock
 code, then pin it in a test. A row is removed once its port has passed on the device, with a pointer
 to its [progress](m1plus-progress.md) section.
 
@@ -118,32 +117,32 @@ to its [progress](m1plus-progress.md) section.
 | Wi-Fi names with escapes and post-disconnect rescan | 1.9.9 | `WIFI_NAME_CALLS`, `WIFI_RESCAN` (`e9e2cd40`) | NOT PORTED. V2.1 retains its native decoder and the existing supplicant permissions hook. |
 | TagLib ID3v2 frame parsing | 1.9.9 | `patch_id3_frames` (`2b3769c5`) | Ported with the V2.3 rebase: V2.3's `libtag.so` is V1.39's, so the Q2's three words apply as they are. Device check pending |
 | Blank cover suppression after a local skip | 1.9.9 | `np_update_poll`, `NP_TICK` (`55058f95`) | NOT PORTED. The new hold is armed in the Q2 stock update wrapper. V2.1 follows its native refresh. |
-| App Store install checked against the release's SHA-256 | 029d2b0e | `netupdate.c` `install`, `asset_sha`, `netupdate_sha256` (`bceef22f`) | Planned, before the next release: a SHA-256 of its own in an M1 file, since V2.1's AWTK has no `tk_sha256_*` (`M1PLUS_UNRESOLVED`). Until then the M1's install skips the check (`!M1PLUS`) and is checked by TLS and curl's length alone, as before. |
-| V1.39 as the Q2's stock base (64-bit samples, the Certification page) | 2.0.0 | `841d008c`, `9662e5df`; `tools/build.py` `ZIP_SHA`, `patch/offsets.inc` | NOT PORTED, and stays so: the M1's base is V2.1; the shared tables' V1.39 values reach V2.1 in the V2.3 rebase's Part B |
-| Third-party components rebuilt from current releases (OpenSSL, curl, zlib, SQLite, libpng, BusyBox, wpa_supplicant, FFmpeg) | 2.0.0 | `tools/thirdparty.py` (`f5bae722`), `test/thirdparty.py` | NOT PORTED: they replace V1.39's rootfs files; V2.1's own libraries stay |
+| App Store install checked against the release's SHA-256 | 029d2b0e | `netupdate.c` `install`, `asset_sha`, `netupdate_sha256` (`bceef22f`) | Planned, before the next release: a SHA-256 of its own in an M1 file, since V2.3's AWTK has no `tk_sha256_*` (`M1PLUS_UNRESOLVED`). Until then the M1's install skips the check (`!M1PLUS`) and is checked by TLS and curl's length alone, as before. |
+| V1.39 as the Q2's stock base (64-bit samples, the Certification page) | 2.0.0 | `841d008c`, `9662e5df`; `tools/build.py` `ZIP_SHA`, `patch/offsets.inc` | Q2 stock is V1.39. The M1 uses V2.3 and shares V1.39's Bluetooth and TagLib tables. |
+| Third-party components rebuilt from current releases (OpenSSL, curl, zlib, SQLite, libpng, BusyBox, wpa_supplicant, FFmpeg) | 2.0.0 | `tools/thirdparty.py` (`f5bae722`), `test/thirdparty.py` | NOT PORTED. The M1 keeps V2.3's third-party components. |
 | The Theme Store and store themes: the App Store's Themes tab, a card theme by name in Theme, its colours, fonts, pictures and motion, the format line on Now Playing | 2.0.0 | `theme_pick.c`, `theme_fonts.c`, `theme_pictures.c`, `theme_motion.c` (`c00412de`, `acd94121`, `70e73064`), `netupdate.c`'s themes fetch (`TH_ROW`) | NOT PORTED. The M1's Appearance lists Minimal and Modern (`THEME_ROWS` 2) and builds no picker rows for card themes |
 | First-run Setup and System settings' Tips row | 2.0.0 | `setup.c` (`3461f616`, `ebe22bb3`, `f8f22961`, `44732387`), `settings.c` `tips_click`, `system.c` `shutdown_asked` | NOT PORTED. Its screens are the Q2's settings pages; `tips_click` and the Tips row are under `#if !M1PLUS` |
-| About's Credits row | 2.0.0 | `settings.c` `about_credits` (`6227d1fd`) | NOT PORTED; the M1's About is V2.1's page, and the row is in a Q2-only branch |
+| About's Credits row | 2.0.0 | `settings.c` `about_credits` (`6227d1fd`) | NOT PORTED; the M1's About is V2.3's page, and the row is in a Q2-only branch |
 | Startup Screen: a GIF from the card's `bootanimations` at power-on | 2.0.0 | `startup_pick.c`, `BOOT_GIF` in `BOOT_HOOK` (`b340ee18`, `b2df9909`, `13c75a8f`), Display's Startup Screen row | NOT PORTED; the M1's Appearance has no Startup Screen row, and its boot hook plays no GIF |
-| Keyboard rework: bigger keys, one case key, and Japanese kana pages | 2.0.0 | `english_ui`'s T9 pages (`d8cff54f`, `41dc66f4`), `KANA_UI`, `language.c` | NOT PORTED. The M1 keeps V2.1's two T9 keyboards as before (`m1plus.py` `m1_english_ui`, `M1_KEYS`) |
+| Keyboard rework: bigger keys, one case key, and Japanese kana pages | 2.0.0 | `english_ui`'s T9 pages (`d8cff54f`, `41dc66f4`), `KANA_UI`, `language.c` | NOT PORTED. The M1 keeps V2.3's two T9 keyboards as before (`m1plus.py` `m1_english_ui`, `M1_KEYS`) |
 | Card apps as Now Playing's source, and their station lists | 2.0.0 | `source.c`, `station.c` (`6dbe8336`, `da249e55`, `b02828e6`), caps words `source` and `covers` | NOT PORTED. The M1's `ADDON_CAPS` keeps its own words; `station_stop` stops a station where `radio_stop` stopped the radio |
 | Smart Wi-Fi's `wifiplay=1` and `wifi_hold=1` for card apps | 2.0.0 | `smart_wifi.c`, caps words `wifiplay` and `wifihold` (`5aff2e2a`, `914bd63b`, `4e979bd3`) | NOT PORTED; Smart Wi-Fi is unported on the M1 (`m1plus_smart_wifi.c`) |
 | Card apps' lists as Cover Flow | 2.0.0 | `2b7cd0ee` | NOT PORTED; with the card-app caps of release B |
 | Centred Now Playing filling the screen, on its cover's colour | 2.0.0 | `np_centred.c` (`0692b462`, `4e917d4b`), `NP_CENT_*` | NOT PORTED; the M1's Now Playing is its own page (`m1plus_np_view.c`), and the `NP_CENT_*` names are Q2-only |
-| Shortcut: the Sleep Timer, and Playlists first | 2.0.0 | `SHORTCUT_SLEEP` (`429a9295`), `a465f1c1` | NOT PORTED; the M1's Shortcut picker has no Sleep Timer row (`shortcut_pick.c`'s `#if !M1PLUS`) and keeps its legacy Games value (`theme_engine.c`) |
+| Shortcut: the Sleep Timer, and Playlists first | 2.0.0 | `SHORTCUT_SLEEP` (`429a9295`), `a465f1c1` | NOT PORTED; the M1's Shortcut picker has no Sleep Timer row (`shortcut_pick.c`'s `#if !M1PLUS`) and defaults to Playlists. A saved Games shortcut still resolves to Favourites (`theme_engine.c`). |
 | Bluetooth's Auto Reconnect row | 2.0.0 | `POD_BT_AUTO`, `BTAUTO`, `headset_bt_autolink` (`8d1e461f`) | NOT PORTED: the M1 stores `BTAUTO` and its headset code reads it, but the Bluetooth page adds no row on the M1 (`ours = M1PLUS ? 2 : 4`) |
-| Date & Time's 24-Hour row and the lock clock following it | 2.0.0 | `systemset_datetime_page_init`, `LOCK_CLOCK_FORMAT` (`295a38e1`) | Native: V2.1's Date & Time has its own 24-hour row (`TIME24H`), and the M1 keeps its 12-hour lock clock pair (`m1plus.py` `LOCK_CLOCK_12H`) |
-| Auto-shutdown's 15 min to 1 h times | 2.0.0 | `setsavepower_time`, `SHUTDOWN_*` (`cba09d3d`) | NOT PORTED; V2.1's Standby rows and config read are not pinned |
-| Go to Artist and Artist info by album artist | 2.0.0 | `MORE_ARTIST_ROW` (`9b71dbfc`) | NOT PORTED; V2.1's ⋯ page row is not pinned |
-| Stock's file commands taking any name: lyrics, playlists, CUE sheets, covers | 2.0.0 | `toolsParseM3u8Format`, `toolsLoadDirectory`, `COPY_CALLS` (`ae7c1e2a`) | NOT PORTED; V2.1's sites are not pinned |
+| Date & Time's 24-Hour row and the lock clock following it | 2.0.0 | `systemset_datetime_page_init`, `LOCK_CLOCK_FORMAT` (`295a38e1`) | Native: V2.3's Date & Time has its own 24-hour row (`TIME24H`), and the M1 keeps its 12-hour lock clock pair (`m1plus.py` `LOCK_CLOCK_12H`) |
+| Auto-shutdown's 15 min to 1 h times | 2.0.0 | `setsavepower_time`, `SHUTDOWN_*` (`cba09d3d`) | NOT PORTED; V2.3's Standby rows and config read are not pinned |
+| Go to Artist and Artist info by album artist | 2.0.0 | `MORE_ARTIST_ROW` (`9b71dbfc`) | NOT PORTED; V2.3's ⋯ page row is not pinned |
+| Stock's file commands taking any name: lyrics, playlists, CUE sheets, covers | 2.0.0 | `toolsParseM3u8Format`, `toolsLoadDirectory`, `COPY_CALLS` (`ae7c1e2a`) | NOT PORTED; V2.3's sites are not pinned |
 | Very large pictures made by ffmpeg, not stock's decoders | 2.0.0 | `png_thumb`, `jpeg_thumb`, `toolsGetPictureInfo`, `toolsGetTidalPictureInfo` (`a98e3a2c`, `e3205bf6`, `fa398930`, `125921c1`) | NOT PORTED; V2.1 has no `png_thumb` or `jpeg_thumb` symbol, and its thumbnailers are not pinned |
-| AirPlay covers only by the receiver's own names | 2.0.0 | `airplaySetArtcoverInfo` (`fb70d09e`) | NOT PORTED; V2.1 has no such symbol |
-| A Tidal URL too long for the player passed over | 2.0.0 | `TIDAL_URL_COPY` (`aa1875a9`) | NOT PORTED; V2.1's URL worker (`get_tidal_trackurl`) is another |
-| Stock's AT command poll on a USB serial adapter held | 2.0.0 | `HOST_UART` (`384c0650`) | Native: V2.1 has no such poll (no `ttyUSB0`) |
-| EQ: Export to SD /EQ | 2.0.0 | `peq_ui.c` (`0605570d`) | NOT PORTED; in the M1 build with the EQ page, unchecked until the M1 builds on V2.3 |
-| Ratings and favourites carried on the card between Q2s | 2.0.0 | `ratings.c` (`8695ad7f`, `bb5bd8a7`) | NOT PORTED; in the shared code the M1 builds, unchecked until the M1 builds on V2.3 |
-| A shuffle counting 1, 2, 3, View Queue in play order, Save Queue as Playlist, Favourites repaired after an update, Cover Flow's Favourites card | 2.0.0 | `b2cfbac9`, `upnext.c`, `queue_menu.c`, `coverflow.c` | NOT PORTED; in the shared code the M1 builds, unchecked until the M1 builds on V2.3 |
-| Wi-Fi transfer: no framing, and no `update.tar` to the card's top | 2.0.0 | `WEB`'s frame guard (`3bab9b3b`), `assets/web/q2cgi` (`423657ba`) | NOT PORTED; the M1 takes `WEB` and `q2cgi` from build.py, unchecked until the M1 builds on V2.3 |
+| AirPlay covers only by the receiver's own names | 2.0.0 | `airplaySetArtcoverInfo` (`fb70d09e`) | Planned for the next port round. V2.3 exports `airplaySetArtcoverInfo`, and the port still needs its hook and tests. |
+| A Tidal URL too long for the player passed over | 2.0.0 | `TIDAL_URL_COPY` (`aa1875a9`) | NOT PORTED; V2.3's URL worker (`get_tidal_trackurl`) is another |
+| Stock's AT command poll on a USB serial adapter held | 2.0.0 | `HOST_UART` (`384c0650`) | Native: V2.3 has no such poll (no `ttyUSB0`) |
+| EQ: Export to SD /EQ | 2.0.0 | `peq_ui.c` (`0605570d`) | In the shared M1 EQ page. Device check pending. |
+| Ratings and favourites carried on the card between Q2s | 2.0.0 | `ratings.c` (`8695ad7f`, `bb5bd8a7`) | In the shared M1 build. Device check pending. |
+| A shuffle counting 1, 2, 3, View Queue in play order, Save Queue as Playlist, Favourites repaired after an update, Cover Flow's Favourites card | 2.0.0 | `b2cfbac9`, `upnext.c`, `queue_menu.c`, `coverflow.c` | In the shared M1 build. Device check pending. |
+| Wi-Fi transfer: no framing, and no `update.tar` to the card's top | 2.0.0 | `WEB`'s frame guard (`3bab9b3b`), `assets/web/q2cgi` (`423657ba`) | The M1 takes the shared `WEB` and `q2cgi` changes. Device check pending. |
 | Photos and Internet Radio removed from the firmware | 2.0.0 | `photos.c`, `radio.c` deleted | Followed: the M1's Library, Streaming page, Configuration and touch hold drop them too |
 | HiFi Music, V2.1's own store, off the Streaming page | V2.3 | none: upstream has no HiFi Music row, and V2.3's Home drops it (`HOMEMENU` starts at 1) | Followed: the Streaming page has no HiFi Music row, and its login's Back word (`LOGIN_BACK`) and store pages' contexts go. Its pages' English and the `login.conf` mode (`app_user.c`) stay |
 | V2.3's playlist sort: Alphabetical, or Time added newest first | V2.3 | none: upstream has no sort dialog | Held at V2.1's stored order, which Edit Playlist's Move Up/Down keeps: no row opens `playlist_sort_dialog`, its key (`PLAYLISTSORTSELECT`) is never written, and `PLAYLIST_ORDER` gives a playlist's songs and its resume `getMusicByPlayList`'s select and no alphabet sort |

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""The M1 Plus target: its V2.1 tables and its own build pipeline, beside upstream's tools/build.py.
+"""The M1 Plus target: its V2.3 tables and its own build pipeline, beside upstream's tools/build.py.
 
 build.py keeps upstream's Q2 code; its build() hands an M1 Plus input to build() here
-(docs/m1plus-roadmap.md U1). The pipeline reuses build.py's helpers and tables where V2.1 matches the Q2's stock
-(V1.36 since upstream 1.8.1; V2.1 is V1.32's twin, as the comments here name it), and every V2.1 address here was
-found in V2.1's own code."""
+(docs/m1plus-roadmap.md U1). V2.3 and Q2 stock V1.39 share the Bluetooth and TagLib binaries, so both targets use
+the same patch tables for them. The M1's demo and hciplayer tables use addresses from its own V2.3 binaries."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
@@ -736,7 +735,7 @@ M1PLUS_PORTS = {
     'toolsGetPictureInfo': ('unported', "2.0.0's fa398930: the thumbnailer's probe keeps big pictures from stock; "
                                         'V2.1 is not pinned'),
     'airplaySetArtcoverInfo': ('unported', "2.0.0's fb70d09e: an AirPlay cover's name passed on only as the receiver "
-                                           'writes it; V2.1 has no airplaySetArtcoverInfo symbol'),
+                                           "writes it; V2.3 exports the setter, whose hook is deferred to the next port round"),
     'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.1's page keeps its own "
                                                '(datetime_24h, TIME24H)'),
     'LOCK_CLOCK_FORMAT': ('native', "2.0.0's 295a38e1: V2.1's lock clock keeps its 12-hour pair (m1plus.py "

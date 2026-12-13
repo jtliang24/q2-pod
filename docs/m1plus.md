@@ -1,16 +1,16 @@
 # Shanling M1 Plus Firmware Porting Analysis
 
-Technical exploration, hardware breakdown, and reverse-engineered architecture for porting **Q2 Pod** to the **Shanling M1 Plus** (Firmware V2.1), level with the upstream release named in `UPSTREAM_BASE` (now **Q2 Pod 1.2.2**; [m1plus-sync.md](m1plus-sync.md) moves it).
+Technical exploration, hardware breakdown, and reverse-engineered architecture for porting **Q2 Pod** to the **Shanling M1 Plus** (Firmware V2.3), level with **Q2 Pod 2.0.0** as recorded in `UPSTREAM_BASE`. See [the sync runbook](m1plus-sync.md) for how that baseline moves.
 
 ---
 
 ## 1. Summary
 
-The port carries over Q2 Pod's 30-band PEQ, ReplayGain, crossfade, visualizer, Spotify Connect and Internet Radio, CUE and audiobook resume points, ratings, the Coverflow 3D renderer and View Queue. The iPod UI is ported, reflowed for the M1's portrait touchscreen and knob, and is the M1's only UI since 1.7.0-m1.1 ([m1plus-ipod-ui.md](m1plus-ipod-ui.md), [m1plus-roadmap.md](m1plus-roadmap.md) section 5), and the Q2 hooks the M1 doesn't take are listed by `test/m1plus/ports.py`.
+The port carries over Q2 Pod's 30-band PEQ, ReplayGain, crossfade, visualizer, Spotify Connect, CUE and audiobook resume points, ratings, the Coverflow 3D renderer and View Queue. The iPod UI is ported, reflowed for the M1's portrait touchscreen and knob, and is the M1's only UI since 1.7.0-m1.1 ([m1plus-ipod-ui.md](m1plus-ipod-ui.md), [m1plus-roadmap.md](m1plus-roadmap.md) section 5), and the Q2 hooks the M1 doesn't take are listed by `test/m1plus/ports.py`.
 
 While the industrial design and hardware controls differ (an upright 3.2" portrait touchscreen, a side rotary encoder knob, and no physical Back/Return button instead of a landscape-mounted rounded panel with a capacitive front touch wheel), the underlying software stack comes from the same Shanling X2000 codebase family as the Q2:
 
-| Component | Shanling Q2 (V1.32) | Shanling M1 Plus (V2.1) | Porting Impact |
+| Component | Shanling Q2 (V1.39) | Shanling M1 Plus (V2.3) | Porting Impact |
 | :--- | :--- | :--- | :--- |
 | **CPU Architecture** | MIPS32r2 Little-Endian (`mipsel`, o32) | MIPS32r2 Little-Endian (`mipsel`, o32) | **Identical** |
 | **GUI Framework** | ZLG AWTK (`/release/bin/demo`) | ZLG AWTK (`/release/bin/demo`) | **Identical** |
@@ -27,7 +27,7 @@ While the industrial design and hardware controls differ (an upright 3.2" portra
 
 ## 2. Firmware Packaging & Container Analysis
 
-The official firmware release file `update.bin` in `M1 Plus Firmware V2.1` is **an uncompressed standard POSIX tar archive** structured as follows:
+The official firmware release file `update.bin` in `M1 Plus Firmware V2.3` is **an uncompressed standard POSIX tar archive** structured as follows:
 
 ```text
 update.bin (tar archive)
@@ -41,15 +41,15 @@ update.bin (tar archive)
 The file `firmware_v20.info` contains:
 ```text
 Shanling M1 Plus
-V2.1
-867d05c9895df6f3f136a7311f3b7a55  recovery-update/xImage
-f63408dc999c94d70b5bd01f164b9162  recovery-update/rootfs.squashfs
+V2.3
+aeae59f9f78e3aa5eaa0a1bc934ad462  recovery-update/xImage
+1cfe287e378f27ff4f39be6cf6286cd1  recovery-update/rootfs.squashfs
 ```
 - **No cryptographic signatures / RSA certificates**: The Shanling recovery update mechanism calculates the standard MD5 checksums of `recovery-update/xImage` and `recovery-update/rootfs.squashfs` and checks them against `firmware_v20.info`. Recovery runs from the device, not from `update.bin`, so this comes from the Q2 port and can't be checked here. `test/m1plus/build.py` checks that the MD5 lines match the packed files.
-- **What V2.1's updater accepts** (`update_firmware`, `0x4e16a0`, read from its code): line 1 of `firmware_v20.info` must equal demo's model string (`Shanling M1 Plus`, `0x74ba98`), and line 2 must contain a `V` and differ from demo's version literal (`V2.1`, `0x74babc`), or the card's `update.bin` is deleted unapplied. This is Q2's rule. The M1 build (`tools/m1plus.py`) writes its 5-character tag (`V122S`; a `--dev` build's, such as `V00Ms`; or a release's, `V1221`) to both the info file and that literal, so a build installs over stock, stock installs back over it, and the same build is refused once installed. `test/m1plus/build.py` pins those instructions and checks the built archive against them.
-- **Image format**: the M1 build (`tools/m1plus.py`) repacks the rootfs with stock's own settings (lzo, 128 KiB blocks, `-tailends`) and writes the archive with stock's GNU tar headers and member list. It refuses a rootfs larger than stock's, since stock's size is known to fit the partition (V2.1's rootfs shrinks by about 2.4 MB). `test/m1plus/build.py` checks the superblock, members and headers against stock.
-- **Flash layout** (`/proc/mtd` on the device): `uboot` 1 MiB, `kernel` 6 MiB, `rootfs` 75 MiB (`0x4b00000`), `kernel2` 6 MiB and `rootfs2` 12 MiB (a separate recovery system, which flashes the `recovery-update/` files V2.1's updater untars to the card), `userid`, `ota` and `userdata` (UBI, mounted at `/mnt/data`). The build's "no larger than stock" limit (55.7 MB) is well inside the rootfs partition.
-- **Verified only on the device**: recovery's flash itself, and the hardware. `test/m1plus/patch.py` runs the payload's hooks one by one with the toolkit mocked, and `test/m1plus/boot.py` starts V2.1's whole demo, stock and patched, under qemu-user (see [building.md](building.md#tests)). If demo dies at startup on the device, `checkappprocess.sh` reboots about 10 s later, so know how to reflash stock V2.1 before a first boot test.
+- **What V2.3's updater accepts** (`update_firmware`, `0x4e16a0`, read from its code): line 1 of `firmware_v20.info` must equal demo's model string (`Shanling M1 Plus`), and line 2 must contain a `V` and differ from demo's version literal (`V2.3`), or the card's `update.bin` is deleted unapplied. This is Q2's rule. The M1 build (`tools/m1plus.py`) writes its 5-character tag (`V122S`; a `--dev` build's, such as `V00Ms`; or a release's, `V1221`) to both the info file and that literal, so a build installs over stock, stock installs back over it, and the same build is refused once installed. `test/m1plus/build.py` pins those instructions and checks the built archive against them.
+- **Image format**: the M1 build (`tools/m1plus.py`) repacks the rootfs with stock's own settings (lzo, 128 KiB blocks, `-tailends`) and writes the archive with stock's GNU tar headers and member list. It refuses a rootfs larger than stock's, since stock's size is known to fit the partition (the build audit measures the packed image). `test/m1plus/build.py` checks the superblock, members and headers against stock.
+- **Flash layout** (`/proc/mtd` on the device): `uboot` 1 MiB, `kernel` 6 MiB, `rootfs` 75 MiB (`0x4b00000`), `kernel2` 6 MiB and `rootfs2` 12 MiB (a separate recovery system, which flashes the `recovery-update/` files V2.3's updater untars to the card), `userid`, `ota` and `userdata` (UBI, mounted at `/mnt/data`). The build's "no larger than stock" limit (55.7 MB) is well inside the rootfs partition.
+- **Verified only on the device**: recovery's flash itself, and the hardware. `test/m1plus/patch.py` runs the payload's hooks one by one with the toolkit mocked, and `test/m1plus/boot.py` starts V2.3's whole demo, stock and patched, under qemu-user (see [building.md](building.md#tests)). If demo dies at startup on the device, `checkappprocess.sh` reboots about 10 s later, so know how to reflash stock V2.3 before a first boot test.
 
 ---
 
@@ -226,7 +226,18 @@ V1.32 has a Local Music menu that Q2 Pod extends with its own rows. V2.1 has non
 
 ---
 
-## 5. What the M1 Build Changes in V2.1
+## 5. What the M1 Build Changes
+
+V2.3 and Q2 V1.39 share `bluealsa`, `bluealsa-aplay`, `bluetoothd` and the TagLib libraries.
+The M1 uses the shared Bluetooth and cover-art tables. Its `demo` and `hciplayer` have their own
+tables, and the player payload starts at `0xe20000`, above stock's writable segment. The V2.3 lists
+of stock functions and patch sites are [m1plus_stock_map.tsv](../tools/m1plus_stock_map.tsv) and
+[m1plus_stock_sites.tsv](../tools/m1plus_stock_sites.tsv).
+
+### V2.1 port reference
+
+The original port's hook inventory below describes the V2.1 layout. Use the current source
+tables and the build audit for V2.3 addresses.
 
 The tables in [`tools/m1plus.py`](../tools/m1plus.py) are the source: every V2.1 address the build
 uses is there or in [`patch/m1plus_offsets.inc`](../patch/m1plus_offsets.inc), found in V2.1's own code
@@ -305,7 +316,7 @@ and name the M1 doesn't take, and why (V2.1 has it already, Q2 only, or not port
 ### 5.3 The Player (`/usr/bin/hciplayer`)
 
 `tools/m1plus.py` `patch_player` applies upstream's player patch ([`tools/peq.py`](../tools/peq.py), [`patch/peq_player.c`](../patch/peq_player.c)) at V2.1's addresses (`PLAYER_PROFILE`), on the one audited binary (`M1PLUS_PLAYER_SHA`):
-1. **The equalizer filter's open slot.** The filter descriptor at `0x895058` (its info string `"Equalizer audio filter"` at `0x89500c`, its name `"equalizer"` at `0x88750c`, checked byte for byte) gets `peq_open` in its open slot (`0x89506c`).
+1. **The equalizer filter's open slot.** The filter descriptor at `0x895058` (checked byte for byte against its info and name pointers) gets `peq_open` in its open slot (`0x89506c`).
 2. **Hi-res rate gates.** The two branches that skip the filter above 48 kHz become unconditional, as upstream's: `0x42cf30` (to "setequalizer off") a `nop`, `0x42fde4` (a `bnez` to the insert at `0x42fed4`) a `b`, so PEQ, ReplayGain, crossfade and the visualizer run on hi-res tracks. The like-looking gate at `0x42e910` is scaletempo's (speed modes, "only files below 48khz") and stays stock.
 3. **MP3 seek.** The full-file VBR scan on open (`0x4904cc`) is skipped, and the audio demuxer's seek slot (`0x8a100c`) goes to `mp3_seek`.
 4. **MP3 ReplayGain.** The three calls to V2.1's ID3v2 walker (`0x48c630`, from `0x48fd44`, `0x492ef8`, `0x493984`) go to [`id3_gain`](../patch/m1plus_peq_player_id3.c), which reads `TXXX` `replaygain_*` tags (V2.1's walker takes its arguments swapped).

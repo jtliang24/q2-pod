@@ -19,8 +19,8 @@ Sizes are rough: **S** is a day or less, **M** a few days.
 `tools/build.py <input>` picks the target from the audited input's SHA-256 (`ZIP_SHA` and `Q2_TAR_SHA` in
 `tools/build.py`, `INPUTS` in `tools/m1plus.py`):
 
-- a Q2 input, stock V1.36 since 1.8.1 (the vendor ZIP or its `update.tar`), gives `UPSTREAM_BASE`'s Q2 Pod;
-- an M1 Plus V2.1 input (the vendor ZIP or its `update.bin`) gives the M1 Plus build.
+- a Q2 input, stock V1.39 since 2.0.0 (the vendor ZIP or its `update.tar`), gives `UPSTREAM_BASE`'s Q2 Pod;
+- an M1 Plus V2.3 input (the vendor ZIP or its `update.bin`) gives the M1 Plus build.
 
 The dispatch works, and `test/q2compare.py` proves the Q2 output is `UPSTREAM_BASE`'s (R1 below).
 
@@ -34,12 +34,12 @@ The dispatch works, and `test/q2compare.py` proves the Q2 output is `UPSTREAM_BA
   - None is dropped, skipped or turned into an M1-only check. New Q2 cases are welcome.
 - **R3. The Q2 release works.** `tools/release.py package` and `upload`, and `test/release.py`, work as on
   `main`: two builds per variant, byte comparison, the suites on each.
-- **R4. M1 is unchanged.** The M1 build and its gates keep passing: the V2.1 name check,
+- **R4. M1 is unchanged.** The M1 build and its gates keep passing: the V2.3 name check,
   `test/m1plus/build.py --build`, `test/m1plus/patch.py` and `test/m1plus/boot.py`.
 - **R5. The docs give both targets.** `building.md` and the README give both targets' commands, and say
   what ships for each device.
 
-## Current status (measured 2026-10-23, at upstream 1.3.0, U3 step 2)
+## Status at upstream 1.3.0 (measured 2026-10-23, U3 step 2)
 
 Measured with `TMPDIR=/tmp test/q2compare.py --suites` against `UPSTREAM_BASE` (1.3.0, `92112b8`), from
 the vendor ZIP.

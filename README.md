@@ -89,7 +89,8 @@ The updater refuses the build that's already installed, so only a different one 
 
 ## Restoring stock firmware
 
-Put Shanling's V2.1 `update.bin` at the root of the card and run the same **TF card update**.
+Put the matching Shanling stock `update.bin` at the root of the card and run the same **TF card update**.
+Use V2.3 for builds from this source tree and V2.1 for the 1.9.9-m1.1 release.
 
 ## For developers
 
@@ -97,7 +98,7 @@ The M1 Plus build sits beside upstream's Q2 build: `tools/build.py` hands M1 Plu
 the M1 code lives in `patch/m1plus_*`, and its suites in `test/m1plus/`. The Q2 builds from this tree stay
 byte-identical to upstream's.
 
-- [Building](docs/building.md): `nix develop -c python3 tools/build.py "<M1 Plus Firmware V2.1.zip>" --out <fresh dir>`
+- [Building](docs/building.md): `nix develop -c python3 tools/build.py "<M1 Plus Firmware V2.3.zip>" --out <fresh dir>`
 - [The M1 Plus port](docs/m1plus.md): the hardware, the firmware's layout and how the port works
 - [Syncing with upstream](docs/m1plus-sync.md) · [Releasing](docs/m1plus-releasing.md) · [Roadmap](docs/m1plus-roadmap.md) · [Unported features](docs/m1plus-unported.md) · [Progress log](docs/m1plus-progress.md)
 - [Remote control (dev builds)](docs/remote.md) · [Internals](docs/internals.md)
