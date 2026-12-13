@@ -193,12 +193,13 @@ HOME_FULL, HOME_SPLIT = 'HOME=1\n', 'HOME=0\n'
 CARD_KNOB = 1  # Knob: Navigation with a card (start); a review sheet may want the volume
 BATTERY_UV = None  # a review sheet's battery voltage (start), which V2.1 reads for its level; the sandbox has none, and the level is garbage
 def net_address(build):
-    """The word the shim's "net" lines set: V2.1's network flag, as networkGetConnectStatus reads it
-    (lw v0, -0x7f4c(gp); jr ra; lw v0, -0x53c8(v0))."""
+    """The word the shim's "net" lines set: V2.3's network flag, as networkGetConnectStatus reads it
+    (lw v0, -0x7f4c(gp); jr ra; lw v0, <its low half>(v0)), the low half taken from that last word."""
     stock_demo = (build/'stock-demo').read_bytes()
     at = fileoff(stock_demo, symbols(build/'stock-demo')['networkGetConnectStatus'])
-    assert struct.unpack_from('<3I', stock_demo, at + 12) == (0x8f8280b4, 0x03e00008, 0x8c42ac38), 'networkGetConnectStatus'
-    return struct.unpack_from('<I', stock_demo, fileoff(stock_demo, M1PLUS_GP - 0x7f4c))[0] - 0x53c8
+    page, ret, load = struct.unpack_from('<3I', stock_demo, at + 12)
+    assert (page, ret, load >> 16) == (0x8f8280b4, 0x03e00008, 0x8c42), 'networkGetConnectStatus'
+    return struct.unpack_from('<I', stock_demo, fileoff(stock_demo, M1PLUS_GP - 0x7f4c))[0] + ((load & 0xffff) ^ 0x8000) - 0x8000
 
 
 def start(image, out, seconds, sn_addr, net_addr, trace='', home_menu='', card=None, home=HOME_FULL, tmp=None):
