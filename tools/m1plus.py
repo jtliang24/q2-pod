@@ -1660,8 +1660,8 @@ def player_coverage(where, payload, link):
 # state (Now Playing, Home, the visualizer), so the M1's cap moves with upstream's (1.8.8's 128 to 192 KB, 1.9.1's to
 # 256 KB: 288 KB from 0xbf0000, to 0xc38000).
 M1PLUS_SCRATCH_MAX = SCRATCH_MAX + 0x8000
-# The player payload's base: V2.1's hciplayer's last LOAD ends at 0xe03b38. peq.py's is V1.39's (0xe20000, since 1.8.1).
-PLAYER_BASE = 0xe10000
+# The player payload's base, peq.py's: V2.3's hciplayer's last LOAD ends at 0xe14cf8 (V1.39's 0x240 higher).
+PLAYER_BASE = 0xe20000
 
 def patch_player(raw, out):  # pragma: no mutate block
     """peq.patch_player for V2.1's hciplayer, at PLAYER_PROFILE's addresses."""
