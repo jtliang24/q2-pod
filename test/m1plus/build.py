@@ -1954,11 +1954,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x616af0, 3) == (0x8e030084, 0x8e220018, 0x00431023) and words(0x616b14, 1) == (0xae020088,)
     # The payload readies the headphone DAC (radio.c dac_take) through set_outputchannel, whose third
     # argument V1.32's lacks: on the output path it calls mclSetDacPwr(a2 ? 100 : 1) (0x4d78cc), and
-    # only 1 powers the DAC on in full, its FPGA loaded (0x4d1a 1, toolsDownFpgafirmware, 0x4d1a 2).
-    # start_player passes 0 (0x4e4ab8).
+    # only 1 powers the DAC on in full, its FPGA loaded (0x4d1a 1, toolsDownFpgafirmware, 0x4d1a 2); V2.3's sends
+    # any level as it is while its format word (0xa0f36c) is 0x16 or 0x17 (sltiu; bnez). start_player passes 0 (0x4e4ab8).
     assert words(0x4d78cc, 3) == (0x24040064, 0x16000002, 0x8fbc0010) and words(0x4d78d8, 1) == (0x24040001,)
     assert got(0x4d78dc) == stock_syms['mclSetDacPwr'] and words(0x4e4ab8, 1) == (0x00003025,)
-    assert words(0x5d5c74, 3) == (0x24030001, 0x24a54d1a, 0x14430034) and got(0x5d5cb0) == stock_syms['toolsDownFpgafirmware']
+    assert words(0x5d82c4, 6) == (0x2603ffea, 0x2c630002, 0x1460005d, 0x02403025, 0x24030001, 0x1443005b)
+    assert words(0x5d82e8, 1) == (0x26854d1a,) and got(0x5d8338) == stock_syms['toolsDownFpgafirmware']
     # Bluetooth absolute volume hooks mclSetVol (navigation.c ringnav_btvol): V2.1 has no
     # mclSetLocalVol or mclSetBtVol, and its mclSetVol issues the DAC's volume ioctl (0xc0044d00)
     # and sends hciplayer {mcl-setvol%d}. set_devicevolume calls it with 0-100 (its clamps); the
