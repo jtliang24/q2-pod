@@ -647,7 +647,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _, _ in flac] == [p for _, _, p in flac]
     id3_gain = symbols(directory/'peq'/'peq.elf')['id3_gain']
     assert {struct.unpack_from('<I', new, fileoff(old, a))[0] for a in profile['id3_calls']} == {0x0c000000 | id3_gain >> 2}
-    if m1plus:  # the second gate branches to the EQ's insert (a jal), as peq.py's 0x430078, not past scaletempo's
+    if m1plus:  # the second gate branches to the EQ's insert (a jal), as peq.py's 0x42feac, not past scaletempo's
         insert, _, _ = next(g for g in profile['eq_rate_gates'] if g[2])  # the loads and first gate are nops
         target = insert + 4 + (struct.unpack_from('<h', old, fileoff(old, insert))[0] << 2)
         assert struct.unpack_from('<I', old, fileoff(old, target))[0] >> 26 == 3, hex(target)
@@ -2226,7 +2226,7 @@ def validate_assets(directory):
     # The slide hint names a stock animator and gives it a duration (a missing one means stock's 500 ms).
     assert re.fullmatch(r'htranslate\(duration=\d+\)', SLIDE) and b'\0htranslate\0' in stock
     # The animated lookup pages need synchronous unwind.
-    for address, slot in ((0x4a8aa4, 0x468), (0x4b040c, 0x468), (0x53d6dc, 0x420)):
+    for address, slot in ((0x4a8044, 0x468), (0x4af9ac, 0x468), (0x53badc, 0x420)):
         off = fileoff(stock, address)
         want = struct.pack('<III', 0x8f99a91c, 0x0320f809, 0x8fa40000 | slot)
         assert demo[off:off+12] == want
@@ -2730,7 +2730,7 @@ def validate_assets(directory):
             assert named['label_playlen'][2]['visible'] == 'false'
             assert {v for n in ('label_playtime', 'label_ipod_remain') for k, v in named[n][2].items() if k.endswith(':text_color')} == {'#AAAAAA'}
             # Stock places the A-B markers at y 250 and x = 50 + t * 290 / length; iPod's follow its bar.
-            assert [int.from_bytes(demo[fileoff(demo, a):fileoff(demo, a)+4], 'little') for a in (0x5411a8, 0x5411c0)] == [
+            assert [int.from_bytes(demo[fileoff(demo, a):fileoff(demo, a)+4], 'little') for a in (0x53f5a8, 0x53f5c0)] == [
                 0x24020000 | NP_BAR[2], 0x24420000 | NP_BAR[0]]
             continue
         if short == ARTIST_PAGE:
@@ -2902,7 +2902,7 @@ def validate_assets(directory):
                 assert min(n[1][0], 375 - value[1][0] - value[1][2]) >= corner_x(dy + n[1][1], n[1][3]), (g.name, table[key])
             assert len(info) == 18 and info[8][1][1] + info[8][1][3] <= page['slide_indicator1'][1][1], g.name
     payload_symbols = symbols(directory/'patch.elf')
-    for address in [AUDIT['immediates'][0]['sites'][0][0], '0x53843c', '0x53a3f8', '0x4b61a4', AUDIT['row_layout_calls']['sites'][0][0],
+    for address in [AUDIT['immediates'][0]['sites'][0][0], '0x53683c', '0x5387f8', '0x4b59e4', AUDIT['row_layout_calls']['sites'][0][0],
                     hex(inc('LIST_VIEW_LAYOUT_SLOT'))]:
         damaged = bytearray(stock)
         damaged[fileoff(stock, int(address, 16))] ^= 1
