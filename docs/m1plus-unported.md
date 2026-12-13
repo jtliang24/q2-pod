@@ -116,7 +116,7 @@ to its [progress](m1plus-progress.md) section.
 | Playlist Repair | 1.9.9 | `playlist_repair.c`, `QA_REPAIR_PLAYLIST` (`e9e2cd40`, `7b15636c`) | NOT PORTED. The repair action is absent from the V2.1 hold menu. |
 | Crossfeed | 1.9.9 | `crossfeed.c`, `POD_CROSSFEED` (`e9e2cd40`) | NOT PORTED. The V2.1 demo and player retain their existing EQ and output path. |
 | Wi-Fi names with escapes and post-disconnect rescan | 1.9.9 | `WIFI_NAME_CALLS`, `WIFI_RESCAN` (`e9e2cd40`) | NOT PORTED. V2.1 retains its native decoder and the existing supplicant permissions hook. |
-| TagLib ID3v2 frame parsing | 1.9.9 | `patch_id3_frames` (`2b3769c5`) | NOT PORTED. The Q2 word patch pins a different library image. |
+| TagLib ID3v2 frame parsing | 1.9.9 | `patch_id3_frames` (`2b3769c5`) | Ported with the V2.3 rebase: V2.3's `libtag.so` is V1.39's, so the Q2's three words apply as they are. Device check pending |
 | Blank cover suppression after a local skip | 1.9.9 | `np_update_poll`, `NP_TICK` (`55058f95`) | NOT PORTED. The new hold is armed in the Q2 stock update wrapper. V2.1 follows its native refresh. |
 | App Store install checked against the release's SHA-256 | 029d2b0e | `netupdate.c` `install`, `asset_sha`, `netupdate_sha256` (`bceef22f`) | Planned, before the next release: a SHA-256 of its own in an M1 file, since V2.1's AWTK has no `tk_sha256_*` (`M1PLUS_UNRESOLVED`). Until then the M1's install skips the check (`!M1PLUS`) and is checked by TLS and curl's length alone, as before. |
 | V1.39 as the Q2's stock base (64-bit samples, the Certification page) | 2.0.0 | `841d008c`, `9662e5df`; `tools/build.py` `ZIP_SHA`, `patch/offsets.inc` | NOT PORTED, and stays so: the M1's base is V2.1; the shared tables' V1.39 values reach V2.1 in the V2.3 rebase's Part B |

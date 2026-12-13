@@ -10,7 +10,7 @@ from typing import Any, cast
 from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
-                   STOCK_EQ, OBSOLETE, TAG_C, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover,
+                   STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN,
@@ -2391,8 +2391,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     changed_assets = {}
     # V2.1's default.ttf gains Vietnamese's letters as the Q2's does (font_letters): its combining marks and the bases'
     # boxes are V1.36's, give or take a unit, so the marks' offsets hold. Its curly quotes and hearts are V1.36's too,
-    # so font_quotes maps the quotes to the straight glyphs and fits ♡ to ♥, as on the Q2.
-    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
+    # so font_quotes maps the quotes to the straight glyphs and fits ♡ to ♥, as on the Q2. V2.3's libtag.so is V1.39's
+    # (bed4f264), so its ID3v2 frames take the Q2's three words (patch_id3_frames, 1.9.9's 2b3769c5).
+    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (TAGLIB, patch_id3_frames, 'libtag.so.2.0.1'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
                   (DEFAULT_CONFIG, lambda d: default_config(d, M1PLUS_CONFIG_OFF), 'config.ini'),
                   *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:

@@ -319,6 +319,7 @@ The payload is mapped through the player's final `PT_NULL` header, as the demo's
 | :--- | :--- |
 | **`usr/bin/bluealsa`** | The same binary as the Q2's (`BLUEALSA_SHA`), so upstream's [`patch_bluealsa`](../tools/build.py) applies unchanged. |
 | **`usr/lib/libtag_c.so.2.0.1`** | The same binary as the Q2's (`TAG_C_SHA`), so upstream's [`patch_m4b_cover`](../tools/build.py) applies unchanged. |
+| **`usr/lib/libtag.so.2.0.1`** | V2.3's is V1.39's (`TAGLIB_SHA`), so upstream's [`patch_id3_frames`](../tools/build.py) applies unchanged. |
 | **`usr/bin/q2boot`** ([`patch/boot.c`](../patch/boot.c)) | The same `md-gpio-keys` device, with Play/Pause `164` (`KEY_PLAYPAUSE`) where the Q2 has `108`. |
 | **`usr/bin/q2video`** ([`patch/video.c`](../patch/video.c)) | `H` is 480, and ffmpeg scales and pads to `320 × 480` with no `transpose=clock`. The DAC ioctls are the Q2's: V2.1 has `/dev/shanling_dac` too. The position bar is the M1's (`m1plus_video_overlay.c`), and every frame shows a back chevron, since there is no Return key. |
 | **`usr/bin/q2remote`** ([`patch/remote.c`](../patch/remote.c), `--dev` only) | `shot` takes a 375- or 480-line framebuffer. |
