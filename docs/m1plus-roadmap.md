@@ -194,7 +194,7 @@ They stay off on M1 until ported (U4), so a sync never waits for them.
       the payload functions it changed against dev 22.
     - 1.3.9 is its own step for 13f04f0, which moves the payload's scratch state to 0xb80000 and lets it
       grow to 128 KB. The M1 takes `SCRATCH` from `build.py`. 1.3.8 already moves it once, to 0xb60000
-      (`9738051`), and V2.1's `demo` maps nothing above its data segment's end (0xa10fc8): the payload's
+      (`9738051`), and V2.1's `demo` maps nothing above its data segment's end (0xa10fc8; V2.3's 0xa15738): the payload's
       segment at 0xb00000 grows, and the heap starts above `__scratch_end`. Checked at the 1.3.8 step,
       for both moves. 13f04f0 also folds `.bss` into `.scratch`, upstream's own fix for the orphan
       `.bss` the 1.3.8 step found on M1 (progress section 42), so there is no PR to raise.

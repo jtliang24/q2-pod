@@ -767,7 +767,7 @@ M1PLUS_PORTS = {
 #   CONTEXT_DATA's tidalsongid and tidalmutex: zero stubs on the M1 (V2.1 has tidalStreamingLevelNext); only
 #     tidal_poll reads them, which returns at once with no Download All run;
 #   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
-#     data's end (0xa10fc8) and the payload's segment is its last, so the room above stays the M1's own.
+#     data's end (0xa10fc8; V2.3's 0xa15738) and the payload's segment is its last, so the room above stays the M1's own.
 # 1.8.8's (PNG_GUARDS, BT_GRACE and toolsWriteConfig are ported; BOOT_HOOK's print-fatal-signals comes with BOOT_HOOK):
 #   FACE_RANGES: Vietnamese's letters kept in the bundled faces; the M1 has no bold face (BOLD_RANGES);
 #   default_config's final newline: V2.1's config.ini already ends with one;
@@ -781,7 +781,7 @@ M1PLUS_PORTS = {
 # 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; STANDBY_UMOUNT and card apps
 # without root, CARD_MOUNT_M1PLUS below, are ported; the A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
 # Receive Audio row BTRECEIVE stays unset, so bluealsa starts as the Q2's with Receive Audio on):
-#   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000;
+#   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000 (V2.3 nothing past 0xa15738);
 #   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.1's font_get_glyph (0x654ab0) is the
 #     same leaf, left unhooked with Languages;
 #   STOCK_BY_ADDRESS and the stock_call_ stubs (99d35f4f, cf1e0a9c): the M1's stock calls stay direct casts
