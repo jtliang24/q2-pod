@@ -1248,7 +1248,7 @@ def m1plus_symbols(syms, symbol_table):
         if name in M1PLUS_RAW_GLOBALS:
             syms[name] = M1PLUS_RAW_GLOBALS[name]
             continue
-        check(name not in M1PLUS_GLOBALS or size(alias) is not None, f'{name}: no {alias} in V2.1')
+        check(name not in M1PLUS_GLOBALS or size(alias) is not None, f'{name}: no {alias} in V2.3')
         if size(alias) is None:
             stubs.append((name, 1))
             continue
@@ -1262,7 +1262,7 @@ def m1plus_symbols(syms, symbol_table):
         check(size(alias) == want, f'{name}: {alias} context data size mismatch')
         syms[name] = syms[alias]
     for name, want in M1PLUS_CONTEXT_DATA.items():
-        check(size(name) == want, f'{name}: no {want}-byte {name} in V2.1')
+        check(size(name) == want, f'{name}: no {want}-byte {name} in V2.3')
     return syms, stubs
 
 def m1plus_names(sq, out):
@@ -1287,7 +1287,7 @@ def m1plus_names(sq, out):
     for key, value in sorted(defines.items()):
         kind = ('image', images) if key.startswith('ICON_') or key == 'ROW_CHEVRON' else \
                ('style', styles) if key.startswith('STYLE_') or key.endswith('_STYLE') else ('widget', widgets)
-        check(value in kind[1], f'{key}: no {kind[0]} named {value!r} in V2.1')
+        check(value in kind[1], f'{key}: no {kind[0]} named {value!r} in V2.3')
     import shutil
     shutil.rmtree(tree)
 
@@ -2197,7 +2197,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(struct.unpack_from('<I', patched, fileoff(patched, ret - 8))[0] ==
           branch(0x04110000, ret - 8, GRADIENT_LEAF_M1PLUS[1]), 'style_get_color: unexpected gradient call')
     for name, address in M1PLUS_PRIVATE_FUNCTIONS.items():
-        check(pic_gp(raw_demo, address) == M1PLUS_GP, f'{name}: not a V2.1 PIC entry')
+        check(pic_gp(raw_demo, address) == M1PLUS_GP, f'{name}: not a V2.3 PIC entry')
     # ringnav_speed and ringnav_mode tell config_mplayer's re-applying calls, and config_init's
     # boot one, from a choice by their return addresses: each a jalr $t9 after lw $t9, <callee's
     # GOT slot>($gp). So do ringnav_player_start and ringnav_start_queue their picks (1.6.7).

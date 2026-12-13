@@ -1,6 +1,6 @@
 """tools/m1plus.py's stock-free half on small synthetic inputs: its tables' resolvers, the player's address audit,
 the M1's themes, its asset and page edits, the TagLib cover patch, and the commands behind its names check and
-helper link, recorded instead of run. What links against V2.1 (compile_common, compile_payload, patch_player and
+helper link, recorded instead of run. What links against V2.3 (compile_common, compile_payload, patch_player and
 build) is test/m1plus's, with a stock image."""
 import hashlib
 import struct
@@ -119,7 +119,7 @@ def tables(monkeypatch):
 
 
 def test_m1plus_symbols(tables):
-    """Aliases take their V2.1 name's address; a global or context data V2.1 lacks (a local is not V2.1's export) is a
+    """Aliases take their V2.3 name's address; a global or context data V2.3 lacks (a local is not V2.3's export) is a
     stub of its size; a raw global is its fixed address; the V1.32 private routines are the M1's own addresses."""
     syms, rows = tables
     got, stubs = m1plus.m1plus_symbols(syms, symbol_table(*rows.values()))
@@ -129,12 +129,12 @@ def test_m1plus_symbols(tables):
 
 
 @pytest.mark.parametrize('name,row,message', [
-    ('g_m1', None, 'g_m1: no g_m1 in V2.1'),
+    ('g_m1', None, 'g_m1: no g_m1 in V2.3'),
     ('g_byte', ('g_byte', 0xa00000, 2, 'GLOBAL'), 'g_byte: g_byte is not a byte or word global'),
     ('v21_word', ('v21_word', 0xa00004, 8, 'GLOBAL'), 'g_word: v21_word is not a byte or word global'),
     ('v21_ctx', ('v21_ctx', 0xa00010, 4, 'GLOBAL'), 'ctx_ok: v21_ctx context data size mismatch'),
-    ('theTidal', ('theTidal', 0xa00020, 16, 'GLOBAL'), 'theTidal: no 32-byte theTidal in V2.1'),
-    ('theTidal', None, 'theTidal: no 32-byte theTidal in V2.1')])
+    ('theTidal', ('theTidal', 0xa00020, 16, 'GLOBAL'), 'theTidal: no 32-byte theTidal in V2.3'),
+    ('theTidal', None, 'theTidal: no 32-byte theTidal in V2.3')])
 def test_m1plus_symbols_wants_v21s_sizes(tables, name, row, message):
     syms, rows = tables
     rows[name] = row
@@ -148,7 +148,7 @@ DEFINES = {'VIEW_LIST': 'list_view', 'ROW_TITLE': 'row_title', 'ICON_PLAY': 'ic_
 
 @pytest.fixture
 def v21(tmp_path, monkeypatch):
-    """A V2.1 rootfs as unsquashfs unpacks it: a UI page in a subfolder, the three style files (each with one of the
+    """A V2.3 rootfs as unsquashfs unpacks it: a UI page in a subfolder, the three style files (each with one of the
     names), two images; the clang -E of offsets.inc that names them. Both commands recorded."""
     calls = []
     files = {'ui/home/page.bin': ipod.encode(w('page', w('list_view', w('row_title', kind='label')))),
@@ -189,7 +189,7 @@ def test_m1plus_names_wants_each_in_its_kind(tmp_path, v21, key, kind):
     """A name of another kind is no match: a style named as an image is still missing."""
     defines, _ = v21
     defines[key] = 's_card' if kind == 'image' else 'ic_play'
-    with pytest.raises(ValueError, match=f"^{key}: no {kind} named '{defines[key]}' in V2.1$"):
+    with pytest.raises(ValueError, match=f"^{key}: no {kind} named '{defines[key]}' in V2.3$"):
         m1plus.m1plus_names(tmp_path/'stock.squashfs', tmp_path)
 
 
