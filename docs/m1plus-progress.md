@@ -7936,6 +7936,29 @@ playlist add/remove/reordering, Home, Time zone, Buttons lock, Bluetooth setting
 TF card update, Tidal collection, lyrics, covers, battery and charging, gapless
 and the DSF/DFF error paths.
 
+## 131. V2.3 device pass fixes (Dec 14)
+
+The Tidal login page tracks whether its device-code request is running without polling a detached
+thread handle. Quick Settings shares the status bar's battery painter. Buttons Lock gives its
+three option labels room before the radio buttons. The playlist editor asks
+`Remove from <playlist>?`, and holding the centre playlist cover opens its hold menu.
+The Q2 updater stayed byte-identical to 2.0.0. Its copy of the playlist question is an upstream
+cleanup candidate.
+
+On the M1 Plus running V0C8m (2.0.0 dev 28), five Tidal login opens showed a QR code and two
+opens held on the spinner with the device's default route removed. All seven stayed open at least
+30 seconds during local playback, returned to Streaming on Back, and kept the same demo PID and
+crash log. The battery icons matched in Quick Settings and the status bar when charging and
+discharging. All three English Buttons Lock labels stayed fully visible. A cover hold opened the
+playlist menu and release kept it open. A tap showed the songs in added order, and the editor's
+confirmation removed the selected song.
+
+The 15-second MP3 played through before both malformed DSD files showed “Not Supported.”
+With Folder Skip enabled, playback continued to the next playable folder, as previously observed.
+The pass also checked Home, Now Playing metadata and artwork, and advancing ALSA playback.
+The test playlist and malformed files were removed. Playlist View returned to Cover Flow,
+Buttons Lock to Off, and Screen Off to one minute. The backlight turned off while idle.
+
 ## How to check a build now
 
 ```sh
