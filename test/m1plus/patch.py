@@ -8537,7 +8537,10 @@ if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no pl
     assert m.names()==m.before_queue and not m.playback(); passed()
     # Touch actions and confirmation; cancel and Back leave the entry intact.
     m.choose(3); assert m.showlabels()==['Move Up','Move Down','Remove from Playlist']
-    m.choose(2); assert m.showlabels()==['Remove from Playlist','Cancel']; m.choose(1)
+    m.choose(2); assert m.showlabels()==['Remove from Playlist','Cancel']
+    title=m.nodes[m.page]['children'][0]
+    assert m.nodes[title]['text']==('Remove from Mix?' if is_m1plus else 'Remove song?: Mix')
+    m.choose(1)
     assert m.order()==['B','A','C']; m.choose(3); m.choose(0); assert m.order()==['A','B','C']
     m.choose(2); m.choose(1); assert m.order()==['B','A','C']
     m.choose(3); m.choose(2); m.choose(0); assert m.order()==['B','C'] and m.selected(m.view)==3
@@ -8587,7 +8590,13 @@ if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no pl
     # M1 Plus: the playlist editor (More… on a playlist row's hold menu, m1plus_nav_playlist_hold.inc), the playlist
     # the row's name gives; the New row isn't one, and the Add to Playlist picker keeps stock's hold.
     if is_m1plus:
-        m=PlaylistEditMachine(); m.open_editor(); assert m.nodes[m.nodes[m.page]['children'][0]]['text']=='Editing: Mix'
+        m=PlaylistEditMachine(); name='Road Trip through the Pacific Northwest and the Canadian Rockies'
+        playlist,=m.items(m.get(syms['p_deque_playlist']))
+        m.word(playlist+O['REC_TITLE'],m.string(name))
+        m.open_editor(); title=m.nodes[m.page]['children'][0]; assert m.nodes[title]['text']==f'Editing: {name}'
+        m.choose(2); m.choose(2); title=m.nodes[m.page]['children'][0]; label=m.nodes[title]
+        assert label['text']==f'Remove from {name}?' and label['type']=='hscroll_label' and label['loop']==1
+        assert m.get(title+O['W_X'])==O['M1_BACK_W'] and m.get(title+O['W_W'])==O['UI_W']-2*O['M1_BACK_W']
         m.close(); passed()
         m=PlaylistEditMachine(); m.open_from_hold(mode=2); assert m.nodes[m.top]['name']!='playlistedit_page'; passed()
         m=PlaylistEditMachine(); m.surface,_,es=m.table_page(4,'playlist_page',rebind=True)

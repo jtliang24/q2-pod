@@ -568,6 +568,7 @@ static inline int arc_out(int r, int y) {
 /* The playlist page's row click, which in add mode 2 (Now Playing's hold) adds the queue's selected
  * record, with the row as context. */
 #define PLAYLIST_PICK_ADDR 0x53ef00
+#define PLAYLIST_REMOVE_TITLE M1_PLAYLIST_REMOVE_TITLE
 /* Quick Settings: V2.3's pull-down, dialog/dropdown_dialog.bin (dialog_dropdown_dialog_init, ipod-ui 4.7) */
 #define QUICK_NAME "dropdown_dialog"
 /* Lock screen (lockscreen.c): the lock window's clock and battery, which Large lays out again. */

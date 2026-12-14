@@ -330,6 +330,9 @@ static void ple_search_show(void) {
     widget_on(ple.edit, EVT_IM_ACTION, ple_searched, 0);
     widget_set_focused(ple.edit, 1);
 }
+/* Keep both model captions in the language pack template. */
+#define Q2_PLAYLIST_REMOVE_TITLE N_("Remove song?: %s")
+#define M1_PLAYLIST_REMOVE_TITLE N_("Remove from %s?")
 static void ple_show(void) {
     int mode = ple.mode;
     if (mode == 4) {
@@ -347,7 +350,7 @@ static void ple_show(void) {
                 mode == 0   ? tr("Editing: %s")
                 : mode == 1 ? tr("Add Songs: %s")
                 : mode == 2 ? tr("Song Actions: %s")
-                            : tr("Remove song?: %s"),
+                            : tr(PLAYLIST_REMOVE_TITLE),
                 ple.name);
     /* a bar that holds captions has room for the task's name alone, and no first line for it */
     ple.view = page_list(ple.page, ple.page, 0,
