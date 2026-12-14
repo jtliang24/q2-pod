@@ -26656,6 +26656,67 @@ if is_m1plus:
         assert [m.text(c[1]) for c in m.calls if c[0]=='getFormatString']==['msg_notnetwork']
         assert [m.text(c[1]) for c in m.calls if c[0].startswith('navigator')]==['dialog/msginfo_dialog']
     passed()
+    # The login page's 500 ms timer (0x4c70c0, V2.3's and V2.1's alike) starts its device-code request detached, every
+    # 3 s while it has no link, and polled the handle with pthread_kill(qecode_pid, 0) until ESRCH: a request that had
+    # ended left a freed handle, and V0BWm's poll segfaulted in libpthread (ra 0x4c71bc) with the fetch failing
+    # (LOGIN_POLL). Now the request runs through m1_login_request's wrapper and m1_login_alive answers from its end,
+    # never reading the handle: stock's pthread_kill is never reached. A failing fetch keeps retrying and the page
+    # stays; a fetched link still shows, as its QR code and its text; an older request ending late doesn't end the
+    # newer one's wait; and a handle the payload never started (a page of another session) reads as ended.
+    site_patched('LOGIN_POLL')
+    HANDLE=0x655fc470  # V0BWm's crash's handle, unmapped here as on the device
+    class LoginMachine(Machine):
+        def __init__(self):
+            super().__init__(); self.threads=[]; self.made=[]; self.link=''
+            for n in ('pthread_create@GLIBC_2.2','pthread_detach@GLIBC_2.0','pthread_kill@GLIBC_2.0','userRequestUriThd',
+                      'widget_lookup','strcpy@GLIBC_2.0','toolsMakeQrcode','widget_set_text_utf8','widget_set_visible',
+                      'widget_set_enable','image_animation_pause','widget_load_image','image_base_set_image',
+                      'image_set_draw_type','widget_unload_image'): self.handlers[syms[n]]='lt:'+n
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('lt:'): return super().hook(u,address,size,unused)
+            name=name[3:].split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]; self.calls.append((name,a,b,c)); ret=0
+            if name=='pthread_create': self.word(a,HANDLE+0x1000*len(self.threads)); self.threads.append((c,d))
+            elif name=='userRequestUriThd':
+                assert a==0
+                if self.link: self.u.mem_write(syms['theTidal']+0x90,self.link.encode()+b'\0')
+            elif name=='widget_lookup': ret=self.node('label',self.text(b))
+            elif name=='strcpy': self.u.mem_write(a,self.raw(b)+b'\0'); ret=a
+            elif name=='toolsMakeQrcode': self.made.append(self.text(a)); ret=self.string('/tmp/qrcode.png')
+            elif name=='widget_set_text_utf8': self.nodes[a]['text']=self.text(b)
+            self.returns(ret,clobber=True)
+        def tick(self):
+            info=self.alloc(0x40); self.word(info+0x24,self.node('window','tidal_userlongin'))
+            assert self.call(address=0x4c70c0,args=(info,0,0,0),gap=0)==8
+            assert 'pthread_kill' not in [c[0] for c in self.calls]
+        def requests(self):  # the device-code requests started; stock's poll-auth threads (userPollAuthThd) aside
+            return [t for t in self.threads if t[0]==payload_syms['login_request']]
+        def run(self,i):  # request i's start routine, as its thread runs it
+            start,arg=self.requests()[i]; self.call(address=start,args=(arg,0,0,0),gap=0)
+    m=LoginMachine(); page=m.get(M1PLUS_GP-0x7f4c); COUNT,FLAG,PID=page-0x7780,page-0x777c,syms['qecode_pid']
+    m.word(COUNT,0); m.byte(FLAG,1); m.word(PID,0)  # no link yet, the last request ended: the 6th tick starts one
+    m.tick(); assert m.threads==m.requests() and len(m.threads)==1 and m.get(PID)==HANDLE and m.u.mem_read(FLAG,1)[0]==0
+    for _ in range(5): m.tick()  # running: polled, waited for
+    assert len(m.threads)==1 and m.get(PID)==HANDLE and m.get(COUNT)==6
+    m.run(0); m.tick()  # the fetch failed (curl fail): ended, no link, so the next 6th tick asks again
+    assert m.get(PID)==0 and m.u.mem_read(FLAG,1)[0]==1 and not m.made
+    ran=1
+    for _ in range(30):  # 15 s more of failing fetches, each request ended before its next poll
+        m.tick()
+        while ran<len(m.requests()): m.run(ran); ran+=1
+    assert len(m.requests())>=5 and not m.made; passed()
+    # The fetch answers: its link shows, as the QR code and the label's text.
+    m.word(COUNT,0); m.byte(FLAG,1); m.word(PID,0); m.link='https://link.tidal.com/ABCDE'
+    m.tick(); m.run(len(m.requests())-1); m.tick()
+    assert m.made==[m.link] and m.link in [x.get('text') for x in m.nodes.values()]
+    assert m.get(PID)==0 and m.u.mem_read(FLAG,1)[0]==0; passed()
+    # 600 ticks on (the link's 5 minutes), a newer request starts while the older runs: the older ending first leaves
+    # the newer one waited for. A handle no request of the payload's made reads as ended, unread.
+    m=LoginMachine(); m.word(COUNT,0); m.byte(FLAG,1); m.word(PID,0)
+    m.tick(); m.word(COUNT,600); m.tick(); assert len(m.requests())==2 and m.get(PID)==HANDLE+0x1000
+    m.run(0); m.tick(); assert m.get(PID)==HANDLE+0x1000
+    m.run(1); m.tick(); assert m.get(PID)==0
+    m.word(COUNT,1); m.word(PID,HANDLE+0x8000); m.tick(); assert m.get(PID)==0 and m.u.mem_read(FLAG,1)[0]==1; passed()
     # A page that is no context and has no back button keeps it a media key: the volume dialog.
     m=input_machine('volume_dialog'); m.config['KNOB']='1'; m.calls=[]
     m.call(O['KEY_BACK_BTN'],gap=1000); m.advance(0,clear=False)

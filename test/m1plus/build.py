@@ -1880,6 +1880,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x51da2c, 1)[0] == branch(0x10000000, 0x51da2c, stock_syms['parseTidalPlaylistDetailJson'])
     assert got(0x51da00) == stock_syms['_deque_push_back'] and words(0x51da08, 1) == (0x8c44000c,)
     assert {'ringnav_tidal_playlist', 'ringnav_tidal_album', 'ringnav_tidal_favs'} <= set(ps)
+    # The login page's timer (0x4c70c0, CALL_SITES LOGIN_POLL): pthread_create(&t, 0, userRequestUriThd, 0), its jalr now
+    # m1_login_request, then pthread_detach(t) (lw $a0, 0x18($sp) in the slot) and t stored to qecode_pid; each tick
+    # pthread_kill(qecode_pid, 0), its jalr now m1_login_alive, and ESRCH (3) clears qecode_pid.
+    assert got(0x4c7148) == stock_syms['pthread_create@GLIBC_2.2'] and got(0x4c7174) == stock_syms['userRequestUriThd']
+    assert got(0x4c7188) == stock_syms['pthread_detach@GLIBC_2.0'] and words(0x4c718c, 2) == (0x0320f809, 0x8fa40018)
+    assert got(0x4c7140) == stock_syms['qecode_pid'] and words(0x4c71a0, 2) == (0xae620000, 0x8e640000)
+    assert got(0x4c71b0) == stock_syms['pthread_kill@GLIBC_2.0'] and words(0x4c71bc, 2) == (0x24030003, 0x14430005)
+    assert words(0x4c71d0, 1) == (0xae600000,) and {'m1_login_request', 'm1_login_alive'} <= set(ps)
     # ABOUT_MAC_LABEL (1.8.9's about_mac): About's visit (0x4a1d20) gives the label strcmp names "scrlabel3" (the
     # name's addiu in the jalr's slot) getFormatString's "about_wifimac" title, and wifi_mac after it; its row's click
     # (m1plus_nav_about.c about_mac) is in the payload.

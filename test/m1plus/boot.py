@@ -470,10 +470,16 @@ LOGIN_BACK = tap(50, STATUS_H + 25)  # V2.3's login pages' back button, its titl
 # Streaming's login, from its page (MEDIA_WALK): with the network up (the shim's "net 1") and no login stored, Tidal's
 # row opens its login page in its main page's place. Back from it, by the chevron, Previous or the page's own back
 # button, is Streaming again (V04Hm's went Home). HiFi Music has no row (V2.3's Home dropped it; upstream has none).
+# The sandbox has no network, so the login's device-code request fails and its timer retries it every 3 s: the page
+# stays 30 s, and Back during its spinner leaves Streaming for 30 s, with demo up (LOGIN_POLL: V0BWm's poll of an
+# ended request's thread segfaulted).
 LOGIN_WALK = [('tidal', ['net 1'] + page_row(0), 6, ('not', 'streaming')),
+              ('tidal_held', [], 30, ('not', 'streaming')),
               ('tidal_back', CHEVRON, 4, ('as', 'streaming')),
               ('tidal_again', page_row(0), 6, ('not', 'streaming')),
               ('tidal_previous', [PREVIOUS], 4, ('as', 'streaming')),
+              ('tidal_spin_back', page_row(0) + ['wait 2500'] + LOGIN_BACK, 6, ('as', 'streaming')),
+              ('tidal_spin_after', [], 30, ('as', 'streaming')),
               ('tidal_third', page_row(0), 6, ('not', 'streaming')),
               ('tidal_button', LOGIN_BACK + ['net 0'], 4, ('as', 'streaming'))]
 MEDIA_WALK = LIBRARY_WALK + [
