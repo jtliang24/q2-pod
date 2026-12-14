@@ -62,6 +62,11 @@ BACK_W = M1['BAR_BACK_W']  # the chevron's image and tap width, the bar's height
 CLOCK_W = 90  # V2.3's digit_clock width; "12:59 PM" is CLOCK_TEXT px at the bar's font
 
 
+def battery_slot():
+    """The payload's battery (view_battery), sized and painted at run time; it hides until the first sync."""
+    return ['view', [0, 0, ipod.BATT_H_W, 0], {'name': 'view_battery', 'visible': 'false'}, []]
+
+
 def status_bar(root):
     """V2.3's status bar as the iPod's: square-cornered margins, Bluetooth, the play state, Wi-Fi and the payload's
     battery slot, the clock centred, and a back chevron at the far left (shown by the payload when a page is open)."""
@@ -77,10 +82,8 @@ def status_bar(root):
     named['img_playstate'][1][2], named['img_wifi'][1][2], named['img_btclass'][1][2] = 12, 14, 42
     back = ['image', [0, 0, BACK_W, height], {'name': 'img_back', 'image': 'bar_back', 'draw_type': 'center',
                                               'visible': 'false'}, []]
-    # The payload's battery (view_battery) is sized and painted at run time; it hides until the first sync.
-    slot = ['view', [0, 0, ipod.BATT_H_W, 0], {'name': 'view_battery', 'visible': 'false'}, []]
     left[3] = [back]
-    right[3] = [named['img_btclass'], named['img_playstate'], named['img_wifi'], slot]
+    right[3] = [named['img_btclass'], named['img_playstate'], named['img_wifi'], battery_slot()]
     shown = [left, right]
     left[1], right[1] = [0, 0, ipod.UI_W // 2 - CLOCK_W // 2, height], [ipod.UI_W // 2 + CLOCK_W // 2, 0, ipod.UI_W // 2 - CLOCK_W // 2, height]
     left[2]['children_layout'] = f'default(r=1,c=0,x=0,s={gap})'
@@ -589,8 +592,9 @@ def quick_settings(root):
     props.update(self_layout='default(x={},y=0,w={},h={})'.format(*track[::2], touch), dragger_size=str(touch))
     props.pop('dragger_adapt_to_icon', None)
     slider[1], slider[2] = track, props
-    # The sysbar as the bar (status_bar): the clock centred, Bluetooth, the play state and Wi-Fi at its right, V2.3's
-    # battery last; the volume, digital and link badges transparent in place (opacity 0), never moved off screen.
+    # The sysbar as the bar (status_bar): the clock centred, Bluetooth, the play state, Wi-Fi and the payload's battery
+    # (view_battery, the bar's, status_bar.c's quick_battery) at its right, ending at the bar's margin; V2.3's battery,
+    # the volume, digital and link badges transparent in place (opacity 0), never moved off screen.
     check([n[2].get('name') for n in sysbar[3]] == QS_SYSBAR, 'Unexpected quick settings sysbar')
     left, clock, right, pgbar, battery = sysbar[3]
     check([n[2].get('name') for n in left[3]] == STATUS_LEFT and [n[2].get('name') for n in right[3]] == STATUS_RIGHT,
@@ -599,13 +603,13 @@ def quick_settings(root):
     bar['img_playstate'][1][2], bar['img_wifi'][1][2], bar['img_btclass'][1][2] = 12, 14, 42
     height, gap = ipod.STATUS_H, ipod.inc('STATUS_GAP')
     clock[1] = [(ipod.UI_W - CLOCK_W) // 2, 0, CLOCK_W, height]
-    right[1] = [clock[1][0] + CLOCK_W, 0, battery[1][0] - gap - clock[1][0] - CLOCK_W, height]
-    right[2]['children_layout'] = f'default(r=1,c=0,a=right,s={gap})'
-    right[3] = [bar['img_btclass'], bar['img_playstate'], bar['img_wifi']]
+    right[1] = [clock[1][0] + CLOCK_W, 0, ipod.UI_W - clock[1][0] - CLOCK_W, height]
+    right[2]['children_layout'] = f'default(r=1,c=0,a=right,xm={ipod.STATUS_MARGIN},s={gap})'
+    right[3] = [bar['img_btclass'], bar['img_playstate'], bar['img_wifi'], battery_slot()]
     hidden = [bar[k] for k in ('img_volume', 'label_volume', 'img_digital', 'img_synclink')]
     left[3] = []
     sysbar[3] += hidden
-    for n in hidden:
+    for n in hidden + [pgbar, battery]:
         n[1], n[2]['opacity'] = [0, 0, n[1][2], height], '0'
     return root
 

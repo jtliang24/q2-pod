@@ -1027,6 +1027,7 @@ void bar_place(widget_t *w, int y, int h);
 const char *bar_title_of(widget_t *win, widget_t **label);
 void bar_sync(widget_t *bar);
 void paint_battery(widget_t *w, canvas_t *canvas);
+void quick_battery(widget_t *w, canvas_t *canvas); /* M1 Plus */
 
 /* now_playing.c */
 void scrub_end(void);

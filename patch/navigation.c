@@ -3694,6 +3694,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
     if (w && w == st.bar_slot) paint_battery(w, canvas);
 #if M1PLUS
     if (w && w == st.lock_level) paint_lock_level(w, canvas);
+    quick_battery(w, canvas);
 #endif
     if (w && w == st.action_view && P(canvas, CANVAS_LCD)) { /* Play All's row: the same lines */
         const stops_t *lines = &theme()->sep[ipod_light()];

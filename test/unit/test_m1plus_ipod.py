@@ -353,7 +353,8 @@ def quick():
 
 def test_quick_settings():
     """Four columns of icons with 16 px labels under them, the brightness row plain under them where the volume panel
-    covers it, and the sysbar as the bar's: the clock centred, Bluetooth, the play state and Wi-Fi right of it."""
+    covers it, and the sysbar as the bar's: the clock centred, Bluetooth, the play state, Wi-Fi and the bar's battery
+    slot right of it, V2.3's battery clear."""
     root = m1plus_ipod.quick_settings(quick())
     sysbar, menu, light = root[3]
     col, pitch = m1plus_ipod.QS_COLUMN, m1plus_ipod.QS_PITCH
@@ -370,9 +371,12 @@ def test_quick_settings():
     dim, slider, bright = light[3]
     assert dim[1][0] + bright[1][0] + 20 == m1plus_ipod.ipod.UI_W and slider[1][0] * 2 + slider[1][2] == m1plus_ipod.ipod.UI_W
     left, clock, right, pgbar, battery, *hidden = sysbar[3]
-    assert left[3] == [] and names(right[3]) == ['img_btclass', 'img_playstate', 'img_wifi']
+    assert left[3] == [] and names(right[3]) == ['img_btclass', 'img_playstate', 'img_wifi', 'view_battery']
+    assert right[3][-1] == m1plus_ipod.battery_slot()  # the bar's slot, the payload's battery (quick_battery)
     assert clock[1][0] * 2 + clock[1][2] == m1plus_ipod.ipod.UI_W and right[1][0] == clock[1][0] + clock[1][2]
-    assert names(hidden) == ['img_volume', 'label_volume', 'img_digital', 'img_synclink'] and all(n[2]['opacity'] == '0' for n in hidden)
+    assert sum(right[1][::2]) == m1plus_ipod.ipod.UI_W and f'xm={m1plus_ipod.ipod.STATUS_MARGIN},' in right[2]['children_layout']
+    assert names(hidden) == ['img_volume', 'label_volume', 'img_digital', 'img_synclink']
+    assert all(n[2]['opacity'] == '0' for n in [pgbar, battery, *hidden])
 
 
 @pytest.mark.parametrize('change,message', [

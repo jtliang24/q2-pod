@@ -1612,6 +1612,28 @@ def battery_checks():
         b.word(row+O['W_H'],row_h); b.word(w['view_battery']+O['W_H'],0); paint()
         assert b.get(w['view_battery']+O['W_H'])==row_h
     passed()
+    if is_m1plus:
+        # Quick Settings' battery is the bar's (quick_battery; V2.1's and V2.3's pull-down showed stock's own): the
+        # pull-down's sysbar paint gives its slot (tools/m1plus_ipod.py's quick_settings) the bar's slot's width and
+        # shows it, and the slot paints what the bar's paints, in each mode, charging, discharging and low, under
+        # the M1's two looks, Minimal and Modern (Classic is unported there).
+        for theme in ('0',MODERN):
+            for mode in range(4):
+                b,bar,w,paint=battery_bar(mode,THEME=theme); b.nodes[w['img_bt']]['visible']=0
+                qslot=b.node('view',NAMES['STATUSW_SLOT'],visible=0)
+                qrow=b.node('view','view_bar_right',[qslot]); b.word(qrow+O['W_H'],30); b.word(qslot+O['W_PARENT'],qrow)
+                sysbar=b.node('view','view_sysbar',[qrow]); b.word(qrow+O['W_PARENT'],sysbar)
+                b.top=b.node('dialog',QS_NAME,[sysbar])
+                def drawn(x):
+                    b.bands=[]; b.letters=[]; b.rounded=[]; paint(x)
+                    return [x[:5] for x in b.bands],[(l['text'],l['rect'],l['color']) for l in b.letters],[(r['kind'],r['rect'],r['color']) for r in b.rounded]
+                for image,value in (('bar_battery',50),('bar_charge',63),('bar_lowcharge',5)):
+                    level(b,w,value,image)
+                    paint(); paint(w['view_battery']); paint()  # the digits measured, the bar's slot sized
+                    want=drawn(w['view_battery']); paint(sysbar)
+                    assert b.nodes[qslot]['visible'] and b.get(qslot+O['W_W'])==b.get(w['view_battery']+O['W_W']) and b.get(qslot+O['W_H'])==30,(theme,mode,image)
+                    assert any(want) and drawn(qslot)==want,(theme,mode,image,want)
+        passed()
 battery_checks()
 assert m.confirm()==11 and m.dispatched()[0][1]==entries[0]; passed()
 assert m.call()==11 and m.selected(w)==1 and m.get(w+O['SCROLL_Y'])==12

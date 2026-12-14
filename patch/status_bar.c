@@ -427,6 +427,30 @@ void paint_battery(widget_t *w, canvas_t *canvas) {
     }
     stock_canvas_set_fill_color(canvas, fill);
 }
+#if M1PLUS
+/* Quick Settings' battery is the bar's: the pull-down's sysbar has a STATUSW_SLOT of its own
+ * (tools/m1plus_ipod.py's quick_settings), V2.3's progress bar and icon there clear as the bar's
+ * are. The sysbar's paint gives the slot the bar's slot's width, shown with it, and relayouts its
+ * row before the row paints, as bar_sync does the bar's; the slot's paint is paint_battery with
+ * the bar's level, charge and mode. */
+void quick_battery(widget_t *w, canvas_t *canvas) {
+    if (!w || !st.bar_slot || w == st.bar_slot) return;
+    const char *name = widget_get_prop_str(w, "name", "");
+    if (!tk_strcmp(name, STATUSW_SLOT)) {
+        paint_battery(w, canvas);
+        return;
+    }
+    widget_t *slot = tk_strcmp(name, "view_sysbar") ? (void *)0 : widget_lookup(w, STATUSW_SLOT, 1);
+    if (!slot) return;
+    widget_t *row = P(slot, W_PARENT);
+    int width = I(st.bar_slot, W_W), shown = !!widget_get_visible(st.bar_slot);
+    if (I(slot, W_W) == width && I(slot, W_H) == I(row, W_H) && !!widget_get_visible(slot) == shown)
+        return;
+    widget_set_visible(slot, shown, 0);
+    widget_resize(slot, width, I(row, W_H));
+    widget_layout_children(row);
+}
+#endif
 
 /* A payload page's caption, 48 px or page_title's: a child of win, or the first in one of its
  * children. The one on show, else the first: a hidden caption still names the page. */
