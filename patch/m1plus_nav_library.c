@@ -64,8 +64,7 @@ int m1_login_request(unsigned long *t, const void *attr, void *(*fn)(void *), vo
 }
 int m1_login_alive(unsigned long t, int sig) {
     (void)sig;
-    return t && t == login.thread &&
-                   __atomic_load_n(&login.ended, __ATOMIC_ACQUIRE) != login.gen
+    return t && t == login.thread && __atomic_load_n(&login.ended, __ATOMIC_ACQUIRE) != login.gen
                ? 0
                : 3; /* ESRCH */
 }
