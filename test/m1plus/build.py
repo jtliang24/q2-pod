@@ -866,8 +866,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
             'kb_ascii_t9.bin': [('symbols', ('opt:《》', '《》'), ('opt:«»', '«»'))]}[page], page
     changed_ui = {p for p in chinese if read('stock.squashfs', raw_ui + p) != read('rootfs.squashfs', raw_ui + p)}
     assert chinese - changed_ui == {'search_page.bin'}  # its Chinese is the edit's tips, which stock sets (search_tips1)
-    keylock = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/keylock_page.bin')))}
-    assert [keylock[f'scrlabel{i}']['text'] for i in (1, 2, 3)] == ['Lock Volume Only', 'Lock Buttons Only', 'Lock Volume & Buttons']
+    keylock = {n[2]['name']: n for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/keylock_page.bin')))}
+    for i, text in enumerate(('Lock Volume Only', 'Lock Buttons Only', 'Lock Volume & Buttons'), 1):
+        label, radio = keylock[f'scrlabel{i}'], keylock[f'img_choice{i}']
+        assert (label[0], label[1], label[2]['text']) == ('hscroll_label', [12, 20, 258, 20], text)
+        assert radio[1] == [282, 17, 26, 26]
     # Wi-Fi File Transfer's title is whole (no 17-character length) and its instruction scrolls as the Q2's does
     assert set(M1_PAGES) <= chinese
     wifits = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/wifitransport_page.bin')))

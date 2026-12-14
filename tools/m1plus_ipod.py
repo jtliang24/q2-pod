@@ -168,6 +168,14 @@ def settings_page(path):
                 check([c[0] for c in n[3]] == ['scroll_view', 'scroll_bar_m'], f'{path}: unexpected settings list')
                 for c in n[3]:
                     c[1][3] = n[1][3]
+        if path == 'systemset/keylock_page.bin':
+            # Buttons Lock's three marquees use the room up to their radio icons.
+            named = {n[2].get('name'): n for n in ipod.walk(root)}
+            for i in (1, 2, 3):
+                label, radio = named[f'scrlabel{i}'], named[f'img_choice{i}']
+                check(label[0] == 'hscroll_label' and label[1] == [12, 20, 160, 20] and
+                      radio[0] == 'image' and radio[1][0] == 282, 'Unexpected keylock_page option')
+                label[1][2] = radio[1][0] - label[1][0] - 12
         return root
     return rewrite
 

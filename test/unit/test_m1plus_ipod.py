@@ -619,6 +619,24 @@ def test_settings_page():
     assert g.set_top + g.set_rows * g.set_row <= ipod.BOTTOM
 
 
+def test_keylock_asset_widens_only_the_option_labels(monkeypatch):
+    ipod = m1plus_ipod.ipod
+    root = settings()
+    rows = [w('listitem0', w('scrlabel0', kind='hscroll_label', at=[12, 20, 160, 20]), kind='list_item')]
+    rows += [w(f'listitem{i}',
+               w(f'scrlabel{i}', kind='hscroll_label', at=[12, 20, 160, 20], text=f'Option {i}'),
+               w(f'img_choice{i}', kind='image', at=[282, 17, 26, 26]), kind='list_item')
+             for i in (1, 2, 3)]
+    root[3][1][3][0][3] = rows
+    path = 'systemset/keylock_page.bin'
+    stock = ipod.encode(root)
+    monkeypatch.setitem(m1plus_ipod.UI_ASSETS, path, m1plus_ipod.sha(stock))
+    out = ipod.decode(m1plus_ipod.patch_asset(path, stock))
+    for row in rows[1:]:
+        row[3][0][1][2] = 258
+    assert out[3][1][3][0][3] == rows
+
+
 @pytest.mark.parametrize('page', m1plus_ipod.M1_SETTINGS)
 def test_m1_settings_pickers(page):
     """V2.3's own pickers (aesthetics 7b) take the settings rewrite: no toolbar, and the scroll bar (Update Local
