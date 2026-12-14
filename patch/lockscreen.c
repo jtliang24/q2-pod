@@ -164,6 +164,7 @@ static struct {
     int clock;                              /* Show Time on: the clock's tray and face paint */
     unsigned timer, shown;
     unsigned full_key; /* full's id, width and height, kept between windows */
+    unsigned titles;   /* the song's title and artist last written to a lock window (lock_titles) */
     widget_t *thumb[WALLS];
     void *small[WALLS]; /* the picker's built-in thumbnails and theirs */
 } lk __attribute__((section(".scratch")));
@@ -237,7 +238,7 @@ int lockscreen_images(void) {
 /* The Large clock: the date (22 px) centred on a top line at y 14 with the battery percent at its
  * right end, wide enough for "100%", when the Battery setting shows a percentage (the icon hides;
  * stock never sets their visibility), the time (116 px)
- * across the screen under it, all above the now-playing card (y 190). M1 Plus: Icon keeps V2.1's
+ * across the screen under it, all above the now-playing card (y 190). M1 Plus: Icon keeps V2.3's
  * icon and its level bar there; a percentage takes their place (navigation.c's ipod_lock_level). */
 static void big_clock(widget_t *win) {
     widget_t *info = widget_lookup(win, "view_timeinfo", 1),
@@ -250,7 +251,7 @@ static void big_clock(widget_t *win) {
     widget_move_resize(date, 0, 0, UI_W, 30);
     widget_move_resize(time, 0, 26, UI_W, 124);
     extern int ipod_battery(void); /* navigation.c: IPOD BATTERY, 0 Icon, else a percentage */
-#if M1PLUS                         /* the bar sits in the icon as V2.1 places them (2, 1 in) */
+#if M1PLUS                         /* the bar sits in the icon as V2.3 places them (2, 1 in) */
     extern void ipod_lock_level(void *icon, void *level);
     widget_move_resize(batt, UI_W - 54, 4, I(batt, W_W), I(batt, W_H));
     widget_move_resize(pct, UI_W - 52, 5, I(pct, W_W), I(pct, W_H));
@@ -300,11 +301,12 @@ static int info_tick(const void *info) {
  * lock window up, the framebuffer is cleared first: stock's wake unblanks the panel on whatever the
  * framebuffer holds and opens the lock window after, so the page left at screen-off showed until
  * the lock window was painted. Both pages go black, so that moment is black. Stock's wake order is
- * untouched. A wake that opens no lock window (awake_screen: a USB cable, a prompt or message, a
- * held Centre's Shut Down?) shows black until the first lit loop pass repaints the whole screen.
+ * untouched; a USB cable in or out is one of these wakes (check_usb_status). A wake that opens no
+ * lock window (awake_screen: a prompt or message, a held Centre's Shut Down?) shows black until the
+ * first lit loop pass repaints the whole screen.
  * ponytail: a screen-off and such a wake in one loop pass leave no pass dark, so the black stays
- * until something repaints; clearing at the two lock wakes' enable_fb (0x4f3224, 0x502694)
- * instead would spare them. */
+ * until something repaints; clearing at the lock wakes' enable_fb (0x4f38ac, 0x5060b8, and the
+ * cable's 0x4f3e84 and 0x4f40b8) instead would spare them. */
 int lockscreen_dark(void) {
     int fd = g_screensaver_mode && !g_lockscreen_pageflag ? open("/dev/fb0", 2) : -1; /* O_RDWR */
     if (fd >= 0) {
@@ -342,7 +344,26 @@ int lockscreen_input(widget_t *wm, event_t *e) {
     return keyed && key == KEY_RETURN && !pod_value(POD_LOCKRETURN) && (vol || lock);
 }
 
+/* The lock window's title and artist, as Now Playing's update draws them (g_song_name,
+ * g_song_artist): stock writes them only as the window opens, so a song changed under it (a skip
+ * from the side buttons, a headset or a car, a song's end) kept the last one's. Each loop pass with
+ * the lock page lit, they are written again once the song's tags change. */
+static void lock_titles(void) {
+    if (!g_lockscreen_pageflag || !g_backlight_status) return;
+    unsigned key = hash_bytes(hash_bytes(FNV_SEED, g_song_name, 512), g_song_artist, 256);
+    widget_t *top = key != lk.titles ? window_manager_get_top_window(window_manager()) : 0;
+    widget_t *t = top ? widget_lookup(top, VIEW_LOCK_TITLE, 1) : 0,
+             *a = top ? widget_lookup(top, VIEW_LOCK_ARTIST, 1) : 0;
+    if (!t && !a) return; /* not the lock window on top (a pop-up over it): the next pass */
+    lk.titles = key;
+    if (t && text_differs(t, (const char *)g_song_name))
+        widget_set_text_utf8(t, (const char *)g_song_name);
+    if (a && text_differs(a, (const char *)g_song_artist))
+        widget_set_text_utf8(a, (const char *)g_song_artist);
+}
+
 void info_poll(void) {
+    lock_titles();
     glance_poll();
     if (!lk.info || lk.timer || !g_backlight_status) return;
     lk.shown = info_state();
@@ -370,6 +391,26 @@ static void info_label(widget_t *w, int x, int y, int ww, int h, int px, const c
     if (!w) return;
     slider_label(w, x, y, ww, h, px, "classic-light");
     widget_set_prop_str(w, "style:normal:text_align_h", align);
+}
+/* A lock screen's battery percent, stock's label_battery or At a Glance's, at alpha a of 255: the
+ * bar's charging colour while the bar shows charging (bar_battery_key: a cable Charge Limit holds
+ * off is not), else white. Written and repainted only when its "_charging" changes; a layout that
+ * writes the label white again clears that. */
+void lock_battery_ink(widget_t *w, unsigned a) {
+    int charging = !!(bar_battery_key() & 2);
+    if (!w || widget_get_prop_int(w, "_charging", 0) == charging) return;
+    widget_set_prop_int(w, "_charging", charging);
+    widget_set_prop_int(w, "style:normal:text_color",
+                        (int)(a << 24 | (RGBA(charging ? BATT_CHARGE_RGB : 0xffffff) & 0xffffffu)));
+    widget_invalidate_force(w, 0);
+}
+/* saverscreen_battery_timer's one format for the lock clock (tools/build.py LOCK_CLOCK_FORMAT),
+ * stock's hh:mm: with 24-Hour off, H:mm, the 12-hour hour without a leading zero. Stock calls it
+ * after each write of its battery percent, beside the clock in view_timeinfo, which takes its ink
+ * here. */
+int lock_clock_format(widget_t *clock, const char *format) {
+    if (clock) lock_battery_ink(widget_lookup(P(clock, W_PARENT), "label_battery", 0), 0xff);
+    return digit_clock_set_format(clock, g_time24h_flag ? format : "H:mm");
 }
 /* Stock's window, stock's widgets, in screen pixels: over the picture or the page, the status bar
  * with the date, a tray with the clock, a tray with the song. A digit_clock formats itself each
@@ -406,7 +447,7 @@ static void info_screen(widget_t *win, widget_t *img, int id) {
         else
             info_label(time, 134, 44, 219, 116, 112, "center");
     }
-    /* the bar has the battery. Hidden, not emptied: stock's battery timer (0x53ed54) writes its
+    /* the bar has the battery. Hidden, not emptied: stock's battery timer (0x542874) writes its
      * image again */
     if (pct) widget_set_visible(pct, 0, 0);
     if (batt) widget_set_visible(batt, 0, 0);
@@ -514,7 +555,7 @@ int lockscreen_init(widget_t *win, void *ctx) {
     return result;
 }
 
-/* The lock window's cover (stock 0x53f124, from the window's timer once a new track's cover is
+/* The lock window's cover (stock 0x542c2c, from the window's timer once a new track's cover is
  * parsed, and from its init): stock sets img_playcover to the same file name and never invalidates
  * it, so the old art stayed until something else repainted over it. */
 int lockscreen_cover(widget_t *win) {
@@ -528,7 +569,7 @@ int lockscreen_cover(widget_t *win) {
 static widget_t *layout_row __attribute__((section(".scratch")));
 static widget_t *rows_win __attribute__((section(".scratch")));
 
-/* The Lock screen page's list (stock 0x4cff00), rebuilt whole when its switch turns: Time show and
+/* The Lock screen page's list (stock 0x4d05a0), rebuilt whole when its switch turns: Time show and
  * About, then the picture grid with the switch on. Layout (settings.c's POD_LOCKLAYOUT) follows
  * Time show, then Clock under Default, or Background and Slider under At a Glance, then
  * Return Unlocks, and Wheel Unlocks under At a Glance, 78 high as stock's rows, and the built-ins'

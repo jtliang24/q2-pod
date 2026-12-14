@@ -1,0 +1,537 @@
+# How to find each stock code address our files name again, at stock V2.3's addresses. docs/rebasing.md
+binary	address	size	function	where in it; what uses it
+demo	0x4716ac	0x4	fwupdate_thread	`addiu $4, $4, 0x6c28, forming "mnt/mmc"`, the delay slot of the only call to update_firmware, after "/mnt/mmc/update.bin"; tools/m1plus.py CARD_MOUNT_M1PLUS
+demo	0x47337c	0x4	dialog_confirminfo_dialog_init	`addiu $2, $zero, 0x14` (1st of 4 such), before 1st of 5 calls to hscroll_label_create; patch/m1plus_ipod.json confirm
+demo	0x473384	0x4	dialog_confirminfo_dialog_init	`addiu $6, $zero, 0x38`, before 1st of 5 calls to hscroll_label_create; patch/m1plus_ipod.json confirm
+demo	0x473438	0x4	dialog_confirminfo_dialog_init	`addiu $2, $zero, 0x50`, before the only call to label_create, after "srlabel_msgwhite_style"; patch/m1plus_ipod.json confirm
+demo	0x473440	0x4	dialog_confirminfo_dialog_init	`addiu $6, $zero, 0x19`, before the only call to label_create, after "srlabel_msgwhite_style"; patch/m1plus_ipod.json confirm
+demo	0x4734b8	0x4	dialog_confirminfo_dialog_init	`addiu $2, $zero, 0x14` (2nd of 4 such), before 2nd of 5 calls to hscroll_label_create, after "label_centerwhite20_style"; patch/m1plus_ipod.json confirm
+demo	0x4734c0	0x4	dialog_confirminfo_dialog_init	`addiu $6, $zero, 0x22` (1st of 2 such), before 2nd of 5 calls to hscroll_label_create, after "label_centerwhite20_style"; patch/m1plus_ipod.json confirm
+demo	0x473544	0x4	dialog_confirminfo_dialog_init	`addiu $2, $zero, 0x28` (1st of 2 such), before 1st of 2 calls to check_button_create, after "srlabel_msgwhite_style"; patch/m1plus_ipod.json confirm
+demo	0x473550	0x4	dialog_confirminfo_dialog_init	`addiu $6, $zero, 0x42` (1st of 2 such), before 1st of 2 calls to check_button_create, after "srlabel_msgwhite_style"; patch/m1plus_ipod.json confirm
+demo	0x473610	0x4	dialog_confirminfo_dialog_init	`addiu $2, $zero, 0x14` (3rd of 4 such), before 3rd of 5 calls to hscroll_label_create, after "msg_delcheckbutton"; patch/m1plus_ipod.json confirm
+demo	0x473618	0x4	dialog_confirminfo_dialog_init	`addiu $6, $zero, 0x22` (2nd of 2 such), before 3rd of 5 calls to hscroll_label_create, after "msg_delcheckbutton"; patch/m1plus_ipod.json confirm
+demo	0x47369c	0x4	dialog_confirminfo_dialog_init	`addiu $2, $zero, 0x28` (2nd of 2 such), before 2nd of 2 calls to check_button_create, after "srlabel_msgwhite_style"; patch/m1plus_ipod.json confirm
+demo	0x4736a8	0x4	dialog_confirminfo_dialog_init	`addiu $6, $zero, 0x42` (2nd of 2 such), before 2nd of 2 calls to check_button_create, after "srlabel_msgwhite_style"; patch/m1plus_ipod.json confirm
+demo	0x4736f8	0x4	dialog_confirminfo_dialog_init	`addiu $2, $zero, 0x14` (4th of 4 such), before 4th of 5 calls to hscroll_label_create, after "msg_allowrepeatwrite"; patch/m1plus_ipod.json confirm
+demo	0x473700	0x4	dialog_confirminfo_dialog_init	`addiu $6, $zero, 0x28`, before 4th of 5 calls to hscroll_label_create, after "msg_allowrepeatwrite"; patch/m1plus_ipod.json confirm
+demo	0x47379c	0x4	dialog_confirminfo_dialog_init	`addiu $2, $zero, 0x12`, before 5th of 5 calls to hscroll_label_create, after "srlabel_msgwhite_style"; patch/m1plus_ipod.json confirm
+demo	0x4737a8	0x4	dialog_confirminfo_dialog_init	`addiu $6, $zero, 0x4b`, before 5th of 5 calls to hscroll_label_create, after "srlabel_msgwhite_style"; patch/m1plus_ipod.json confirm
+demo	0x474874	0x4	sub_474540	`lw $2, GOT[a page]` (7th of 14 such), before the only call to widget_set_enable, after "img_playset"; patch/m1plus_ipod.json quick
+demo	0x47487c	0x4	sub_474540	`blez $2, +8 words`, before the only call to widget_set_enable, after "img_playset"; patch/m1plus_ipod.json quick
+demo	0x474884	0x4	sub_474540	the load of $25 for the only call to widget_set_enable, after "img_playset"; patch/m1plus_ipod.json quick
+demo	0x4748f4	0x4	sub_474540	`lw $2, GOT[a page]` (10th of 14 such), after "img_sysset"; patch/m1plus_ipod.json quick
+demo	0x4748fc	0x4	sub_474540	`bgtz $2, -30 words`, after "img_sysset"; patch/m1plus_ipod.json quick
+demo	0x475728	0x4	sub_4756fc	`sw $zero, 0x0($2), forming g_dropdown_menu_state`, before the only call to widget_remove_timer; patch/m1plus_ipod.json quick
+demo	0x475920	0x4	sub_475900	`addiu $2, $2, -0x1`, before the only call to sub_475838; patch/m1plus_ipod.json quick
+demo	0x475924	0x4	sub_475900	`sltiu $2, $2, 0x2`, before the only call to sub_475838; patch/m1plus_ipod.json quick
+demo	0x475acc	0x4	sub_47596c	`addiu $3, $zero, 0x3`, after "timer_idex"; patch/m1plus_ipod.json quick
+demo	0x475b04	0x4	sub_475ad8	`bnez $2, +20 words`; patch/m1plus_ipod.json quick
+demo	0x475b94	0x4	sub_475b68	`bnez $2, +20 words`; patch/m1plus_ipod.json quick
+demo	0x475c74	0x4	sub_475bf8	`addiu $2, $zero, 0x1`; patch/m1plus_ipod.json quick
+demo	0x475ca0	0x4	sub_475bf8	`addiu $2, $zero, 0x2`; patch/m1plus_ipod.json quick
+demo	0x476544	0x4	dialog_dropdown_dialog_init	`addiu $5, $zero, 0x103`, before 1st of 4 calls to widget_on; patch/m1plus_ipod.json quick
+demo	0x476564	0x4	dialog_dropdown_dialog_init	`addiu $5, $zero, 0xff`, before 2nd of 4 calls to widget_on; patch/m1plus_ipod.json quick
+demo	0x476584	0x4	dialog_dropdown_dialog_init	`addiu $5, $zero, 0x101`, before 3rd of 4 calls to widget_on; patch/m1plus_ipod.json quick
+demo	0x4765a4	0x4	dialog_dropdown_dialog_init	`addiu $5, $zero, 0x12e`, before 4th of 4 calls to widget_on; patch/m1plus_ipod.json quick
+demo	0x47a6d8	0x4	queue_dialog_row_click	the only call to start_playqueue, after "Please check the network"; patch/m1plus_offsets.inc VIEW_QUEUE_RET
+demo	0x47a6e0	0x4	queue_dialog_row_click	`lw $gp, 0x10($sp)` (9th of 10 such), before the only call to sub_47a51c, after "Please check the network"; patch/m1plus_offsets.inc VIEW_QUEUE_RET
+demo	0x47a704	0x4	queue_dialog_row_click	`sb $3, 0x0($2), forming force_refreshflag`, after "Please check the network"; patch/m1plus_offsets.inc FORCE_REFRESH
+demo	0x47dc30	0x4	dialog_sortselect_dialog_init	the load of $25 for the only call to list_item_create, after "mulselected"; patch/m1plus_offsets.inc VIEW_SORTSELECT_TITLE
+demo	0x47e1ec	0x4	volume_refresh	`addiu $5, $zero, 0x1`, before the only call to widget_set_visible, after "img_vol"; tools/m1plus_ipod.py VOLUME
+demo	0x47ee98	0x4	dialog_volume_dialog_init	`move $6, $zero` (1st of 2 such), before the only call to widget_move; patch/m1plus_ipod.json playing
+demo	0x47eeb8	0x4	dialog_volume_dialog_init	`move $5, $zero`, the delay slot of the only call to widget_move; patch/m1plus_ipod.json playing
+demo	0x4a06d8	0x4	sub_4a05b8	the load of $25 for the only call to mclSetPlayMode, after "unselect"; patch/m1plus_peq.h getMusicByAlbumArtist
+demo	0x4a06e8	0x4	sub_4a05b8	the load of $25 for the only call to notifyPlayMode, after "unselect"; tools/m1plus.py notifyPlayMode
+demo	0x4a2ca4	0x4	timezone_listitem_layout	the load of $25 for the only call to strcpy; tools/m1plus.py CALL_SITES
+demo	0x4a2ca8	0x4	timezone_listitem_layout	the only call to strcpy; tools/m1plus.py CALL_SITES
+demo	0x4a2cac	0x4	timezone_listitem_layout	`lw $5, 0x80($2)`, the delay slot of the only call to strcpy; tools/m1plus.py CALL_SITES
+demo	0x4a2ecc	0x4	timezone_page_build	`addiu $2, $zero, 0x1d`, before the only call to widget_lookup, after "autosynctime_scrollview"; tools/m1plus.py TIMEZONES
+demo	0x4a3064	0x4	timezone_row_click	`sltiu $3, $2, 0x1e`; tools/m1plus.py CALL_SITES
+demo	0x4a4e30	0x4	sub_4a4cf0	`addiu $6, $6, 0x50d8` (2nd of 4 such), before 2nd of 2 calls to widget_on, after "slider_brightness"; patch/m1plus_offsets.inc EVT_SCROLL_END
+demo	0x4abd08	0x4	sub_4abc74	`lw $2, GOT[a page]` (1st of 3 such), before the only call to widget_set_visible, after "view_covers"; tools/m1plus.py g_screensaver_mode
+demo	0x4aced8	0x4	specfolder_click	`slti $2, $2, 0x5b`, before the only call to set_selectindex; patch/m1plus_offsets.inc TICK_COLUMN
+demo	0x4ae358	0x4	sub_4ae210	`sw $zero, 0x0($2), forming g_carmode_state`, after "sset_on"; tools/m1plus.py g_carmode_state
+demo	0x4ae390	0x4	sub_4ae210	`lw $18, GOT[a page]` (2nd of 2 such), after "systemset/powermanager_page"; patch/m1plus_nav_display.c SYSSET_DOUBLE_TAP, tools/m1plus.py g_doublewake_flag
+demo	0x4ba5b4	0x4	tidal_tidal_main_init	`lw $25, GOT[navigator_to]` (2nd of 33 such), before the only call to navigator_to; tools/m1plus.py TIDAL_LOGIN
+demo	0x4ba5b8	0x4	tidal_tidal_main_init	the only call to navigator_to; tools/m1plus.py TIDAL_LOGIN
+demo	0x4c709c	0x4	tidal_login_back	`lw $25, GOT[navigator_back_to_home]`, before the only call to navigator_back_to_home; tools/m1plus.py LOGIN_BACK
+demo	0x4c70a8	0x4	tidal_login_back	the only call to navigator_back_to_home; tools/m1plus.py CALL_SITES
+demo	0x4c7148	0x4	tidal_login_timer	the load of $25 for the only call to pthread_create, after "qrcode_image"; tools/m1plus.py LOGIN_POLL
+demo	0x4c7170	0x4	tidal_login_timer	`move $7, $zero` (1st of 2 such), before the only call to pthread_create, after "qrcode_image"; tools/m1plus.py LOGIN_POLL
+demo	0x4c7174	0x4	tidal_login_timer	`lw $6, GOT[userRequestUriThd]` (2nd of 3 such), before the only call to pthread_create, after "qrcode_image"; tools/m1plus.py LOGIN_POLL
+demo	0x4c717c	0x4	tidal_login_timer	the only call to pthread_create, after "qrcode_image"; tools/m1plus.py CALL_SITES
+demo	0x4c71b0	0x4	tidal_login_timer	the load of $25 for the only call to pthread_kill, after "qrcode_image"; tools/m1plus.py CALL_SITES
+demo	0x4c71b4	0x4	tidal_login_timer	the only call to pthread_kill, after "qrcode_image"; tools/m1plus.py CALL_SITES
+demo	0x4c71b8	0x4	tidal_login_timer	`move $5, $zero`, the delay slot of the only call to pthread_kill, after "qrcode_image"; tools/m1plus.py CALL_SITES
+demo	0x4c71bc	0x4	tidal_login_timer	`addiu $3, $zero, 0x3`, after "qrcode_image"; tools/m1plus.py LOGIN_POLL
+demo	0x4cdad0	0x4	on_wm_tsmove_fun	`slti $2, $4, 0x51`; patch/m1plus_ipod.json quick, patch/m1plus_offsets.inc QUICK_EDGE_PX, patch/m1plus_offsets.inc QS_PULL_Y
+demo	0x4cdaec	0x4	on_wm_tsmove_fun	`addiu $2, $zero, 0x1` (2nd of 2 such), before 1st of 3 calls to navigator_to; patch/m1plus_ipod.json quick
+demo	0x4cdbd8	0x4	on_wm_tsup_fun	`slti $2, $2, 0x2a` (1st of 2 such); patch/m1plus_ipod.json playing
+demo	0x4cdbec	0x4	on_wm_tsup_fun	`slti $2, $2, 0x2a` (2nd of 2 such), before the only call to navigator_to_with_context; patch/m1plus_ipod.json playing
+demo	0x4cdc98	0x4	on_wm_keyup_fun	`lw $2, GOT[a page]` (3rd of 11 such); tools/m1plus.py M1PLUS_GLOBALS
+demo	0x4cdce4	0x4	on_wm_keyup_fun	`lw $3, GOT[a page]` (2nd of 16 such); patch/m1plus_nav_input.inc, patch/m1plus_nav_keyup.inc, tools/m1plus.py main_loop_post_key_event
+demo	0x4cddb4	0x4	on_wm_keyup_fun	`bne $2, $3, +25 words` (4th of 9 such); patch/m1plus_offsets.inc KEY_BACK_BTN
+demo	0x4cdefc	0x4	on_wm_keyup_fun	`lbu $2, -0x7728($18)`, after "dialog/volume_dialog"; tools/m1plus.py M1PLUS_RAW_GLOBALS
+demo	0x4cdf40	0x4	on_wm_keyup_fun	`lw $2, GOT[a page]` (10th of 11 such), before the only call to window_manager, after "dialog/volume_dialog"; tools/m1plus.py g_screensaver_mode
+demo	0x4ce0b4	0x4	on_wm_keylong_fun	`sb $3, -0x7728($2), forming g_power_longkey`, the delay slot of the only call to awake_screen; tools/m1plus.py M1PLUS_RAW_GLOBALS
+demo	0x4ce9dc	0x4	to_poweroptions	`sb $3, -0x773d($2)`, before 2nd of 2 calls to mclGetPlayStatus; patch/m1plus_offsets.inc BOOT_KEY_GUARD
+demo	0x4ceb3c	0x4	on_wm_idle_status	the only call to mclAutoChange; tools/m1plus.py M1PLUS_PORTS
+demo	0x4cef78	0x4	on_wm_idle_status	`addiu $3, $zero, 0x65`, before 1st of 8 calls to main_loop, after "playing_page"; tools/m1plus.py main_loop_post_key_event
+demo	0x4cfbbc	0x4	on_wm_timer_dialogresponse	the only call to mclOrderStop, after "dialog/msginfo_dialog"; patch/m1plus_offsets.inc VIEW_QUEUE_RET
+demo	0x4cfbc4	0x4	on_wm_timer_dialogresponse	`b +62 words` (11th of 15 such), before 2nd of 2 calls to access, after "dialog/msginfo_dialog"; patch/m1plus_offsets.inc UNPLAYABLE_NEXT_RET
+demo	0x4d0044	0x4	on_wm_timer_dialogresponse	`b -290 words` (13th of 15 such), before the only call to sub_4cfdb8, after "dialog/msginfo_dialog"; patch/m1plus_offsets.inc VIEW_QUEUE_RET, tools/m1plus.py build
+demo	0x4d2b30	0x4	readBtLinkMac	`lw $16, GOT[a page]`, before 1st of 2 calls to memset; patch/m1plus_offsets.inc BTLINKMAC
+demo	0x4d3008	0x4	openBluetooth	the only call to btctl_set_prompt_callback, after "/tmp/bt_startup"; patch/m1plus_offsets.inc BT_PROMPT_CB
+demo	0x4d301c	0x4	openBluetooth	the load of $25 for the only call to btctl_device_status_callback, after "/tmp/bt_startup"; tools/m1plus.py BT_STATUS
+demo	0x4d3020	0x4	openBluetooth	the only call to btctl_device_status_callback, after "/tmp/bt_startup"; patch/m1plus_offsets.inc BT_STATUS_CB, tools/m1plus.py BT_STATUS
+demo	0x4d3024	0x4	openBluetooth	`addiu $4, $4, 0x4a68`, the delay slot of the only call to btctl_device_status_callback, after "/tmp/bt_startup"; tools/m1plus.py CALL_SITES
+demo	0x4d337c	0x4	switchBtPriority	`sll $4, $4, 0x2`, before the only call to btctl_set_codec_priority; tools/m1plus.py LDAC_HQ
+demo	0x4d3380	0x4	switchBtPriority	`addiu $2, $2, -0x1660`, before the only call to btctl_set_codec_priority; tools/m1plus.py CALL_SITES
+demo	0x4d3384	0x4	switchBtPriority	`addu $4, $2, $4`, before the only call to btctl_set_codec_priority; tools/m1plus.py CALL_SITES
+demo	0x4d3388	0x4	switchBtPriority	`lw $2, 0x0($4)`, before the only call to btctl_set_codec_priority; tools/m1plus.py CALL_SITES
+demo	0x4d3394	0x4	switchBtPriority	`nop` (1st of 4 such), before the only call to btctl_set_codec_priority; tools/m1plus.py CALL_SITES
+demo	0x4d33a0	0x4	switchBtPriority	`addiu $4, $zero, 0x16`, before 1st of 4 calls to btctl_set_ldac_quality; tools/m1plus.py CALL_SITES
+demo	0x4d4814	0x4	autoLinkBluetooth	the only call to checkPairDev; tools/m1plus.py BT_AUTOLINK
+demo	0x4d6650	0x4	checkBluetoothStatus	1st of 3 calls to save_start_player, after "[%s]"; tools/m1plus.py BT_CONNECT_START
+demo	0x4d73dc	0x4	config_bt_init	the only call to initBluetoothParam; tools/m1plus.py BT_PARAMS
+demo	0x4d7ea8	0x4	get_screensaver_image	the only call to access, after "screensaver_default"; tools/m1plus.py LOCKSCREEN_ACCESS
+demo	0x4d8f30	0x4	config_mplayer	`lw $gp, 0x10($sp)` (1st of 9 such), before the only call to set_equalizer_value; patch/m1plus_offsets.inc INITCONFIG_SPEED_RET
+demo	0x4d8fa4	0x4	config_mplayer	`lw $gp, 0x10($sp)` (8th of 9 such), before the only call to mclGetDsdMode; patch/m1plus_offsets.inc INITCONFIG_MODE_RET
+demo	0x4d92b8	0x4	format_sdcard	`addiu $5, $5, -0x10d4, forming "mount %s /mnt/mmc"`, the delay slot of the only call to sprintf, after "touch  /tmp/mmc_add"; tools/m1plus.py FORMAT_MOUNT_M1PLUS
+demo	0x4dd9dc	0x4	albumcoverinfo_init	the load of $25 for the only call to _deque_push_back; tools/m1plus.py COVER_PUSH
+demo	0x4dd9e8	0x4	albumcoverinfo_init	the only call to _deque_push_back; tools/m1plus.py COVER_PUSH
+demo	0x4ddd20	0x4	parse_albumcovertask_thd	the only call to usleep, after "/mnt/mmc/.downpic/fd_%s.jpg"; tools/m1plus.py CALL_SITES
+demo	0x4dde9c	0x4	parse_albumcovertask_thd	`lw $25, GOT[set_albumcover_flag]` (14th of 188 such), before 1st of 2 calls to set_albumcover_flag, after "/tmp/abp/%s0.jpg"; tools/m1plus.py COVER_DONE
+demo	0x4ddea0	0x4	parse_albumcovertask_thd	1st of 2 calls to set_albumcover_flag, after "/tmp/abp/%s0.jpg"; tools/m1plus.py COVER_DONE
+demo	0x4ddf14	0x4	parse_albumcovertask_thd	1st of 4 calls to toolsGetAlbumCover, after "/tmp/abp/%s1.jpg"; tools/m1plus.py GRID_COVER
+demo	0x4deecc	0x4	parse_albumcovertask_thd	`b -1035 words` (17th of 28 such), before 3rd of 5 calls to strcmp, after "cp -f "%s" '%s'"; tools/m1plus.py COVER_PUSH, tools/m1plus.py CALL_SITES
+demo	0x4df110	0x4	parse_albumcovertask_thd	2nd of 4 calls to toolsGetAlbumCover, after "cp -f "%s" '%s'"; tools/m1plus.py GRID_COVER
+demo	0x4df1cc	0x4	parse_albumcovertask_thd	4th of 4 calls to toolsGetAlbumCover, after "cp -f "%s" '%s'"; tools/m1plus.py CALL_SITES
+demo	0x4df75c	0x4	parseplaycover_thd	the only call to usleep, after "/tmp/airplaypic.png"; tools/m1plus.py CALL_SITES
+demo	0x4df858	0x4	parseplaycover_thd	`lw $4, GOT[a page]` (6th of 14 such), before 2nd of 6 calls to memset, after "/tmp/dlnadownpic.jpg"; tools/m1plus.py g_lastcover_url
+demo	0x4df9c0	0x4	parseplaycover_thd	2nd of 3 calls to snprintf, after "/tmp/externpic.jpg"; tools/m1plus.py COVER_PICK
+demo	0x4df9c4	0x4	parseplaycover_thd	`addiu $6, $6, -0xb54, forming "cp -f "%s" '%s'"`, the delay slot of 2nd of 3 calls to snprintf, after "/tmp/externpic.jpg"; tools/m1plus.py COVER_PICK
+demo	0x4dfa0c	0x4	parseplaycover_thd	`lw $4, GOT[a page]` (8th of 14 such), before 3rd of 3 calls to snprintf, after "cp -f "%s" '%s'"; tools/m1plus.py g_lastcover_url
+demo	0x4dfa54	0x4	parseplaycover_thd	the load of $25 for the only call to toolsGetAlbumCover, after "/tmp/coverpic.jpg"; tools/m1plus.py PLAYER_COVER
+demo	0x4dfa84	0x4	parseplaycover_thd	the load of $25 for 3rd of 4 calls to toolsGetExternCover, after "/tmp/coverpic.jpg"; tools/m1plus.py PLAYER_COVER
+demo	0x4dfa94	0x4	parseplaycover_thd	3rd of 4 calls to toolsGetExternCover, after "btcode_ldacauto"; tools/m1plus.py PLAYER_COVER
+demo	0x4e07ac	0x4	get_id3info	the load of $25 for 1st of 2 calls to strcpy; tools/m1plus.py ID3_PATH
+demo	0x4e07b8	0x4	get_id3info	1st of 2 calls to strcpy; tools/m1plus.py ID3_PATH
+demo	0x4e08a4	0x4	get_id3info	`lw $4, 0x28($16)`, before 2nd of 2 calls to setparsecover_info; patch/m1plus_offsets.inc REC_COVER
+demo	0x4e0c9c	0x4	seek_starttime	the only call to player_playtime; tools/m1plus.py player_seek_start
+demo	0x4e1bd0	0x4	remove_file	the only call to snprintf, after "sync"; tools/m1plus.py FOLDER_RM
+demo	0x4e1bd4	0x4	remove_file	`addiu $6, $6, -0x878, forming "rm -rf "%s""`, the delay slot of the only call to snprintf, after "sync"; tools/m1plus.py FOLDER_RM
+demo	0x4e3b80	0x4	memeory_startplayer	the load of $25 for the only call to get_sorted_playlist_music; tools/m1plus.py PLAYLIST_ORDER
+demo	0x4e4750	0x4	prev_music	the only call to seek_starttime; tools/m1plus.py player_seek_start
+demo	0x4e59d8	0x4	config_init	`lw $6, GOT[a page]` (13th of 66 such), before 10th of 63 calls to toolsReadConfig, after "/mnt/data/config.ini"; tools/m1plus.py XFADE_BOOT_CALL
+demo	0x4e59dc	0x4	config_init	the load of $25 for 10th of 63 calls to toolsReadConfig, after "/mnt/data/config.ini"; tools/m1plus.py XFADE_BOOT_CALL
+demo	0x4e59e0	0x4	config_init	10th of 63 calls to toolsReadConfig, after "/mnt/data/config.ini"; tools/m1plus.py XFADE_BOOT_CALL
+demo	0x4e5d9c	0x4	config_init	the only call to mclSetPlayMode, after "PLAYMODE"; patch/m1plus_offsets.inc BOOT_MODE_RET
+demo	0x4e5da4	0x4	config_init	`addiu $6, $zero, 0x100` (23rd of 67 such), before 23rd of 67 calls to memset, after "PLAYMODE"; patch/m1plus_offsets.inc BOOT_MODE_RET
+demo	0x4e66a4	0x4	config_init	4th of 5 calls to access, after "SCREENSAVERPATH"; tools/m1plus.py LOCKSCREEN_ACCESS
+demo	0x4e699c	0x4	config_init	48th of 61 calls to atoi, after "===first not set language==="; tools/m1plus.py LANGUAGE_EN
+demo	0x4e6a68	0x4	config_init	`sltiu $3, $2, 0x1b`, before the only call to select_timezone, after "TIMEZONE"; tools/m1plus.py CALL_SITES
+demo	0x4e764c	0x4	screen_action	the load of $25 for the only call to toolSetBackLight; tools/m1plus.py g_lightness
+demo	0x4e7698	0x4	screen_action	the only call to disable_fb; tools/m1plus.py LOCK_DARK_CALL
+demo	0x4e7bf8	0x4	into_standby	4th of 4 calls to system, after "/tmp/mmc_add"; tools/m1plus.py STANDBY_UMOUNT
+demo	0x4e7bfc	0x4	into_standby	`addiu $4, $4, -0x1108, forming "umount /mnt/mmc"`, the delay slot of 4th of 4 calls to system, after "/tmp/mmc_add"; tools/m1plus.py STANDBY_UMOUNT
+demo	0x4e7d98	0x4	into_standby	the only call to stop_wifisynclink, after "PA09"; tools/m1plus.py check_cardmount_status
+demo	0x4e8894	0x4	folderoverinfo_init	the load of $25 for the only call to _deque_push_back; tools/m1plus.py CALL_SITES
+demo	0x4e889c	0x4	folderoverinfo_init	the only call to _deque_push_back; tools/m1plus.py CALL_SITES
+demo	0x4eaa98	0x4	getAllAlbum	`addiu $6, $6, -0x65f8, forming album_row` (2nd of 2 such), before the only call to toolsQueryDbTable, after "select id,album,songer,fileurl from %s group by album COLLATE NOCASE"; tools/m1plus.py album_row
+demo	0x4eb7ec	0x4	getAlbumByAlbumArtist	the only call to toolsQueryDbTable, after "/mnt/data/database.db"; tools/m1plus.py M1PLUS_PORTS
+demo	0x4ee41c	0x4	get_sorted_playlist_music	`addiu $6, $6, 0xb00, forming "select * from %s where id > 100 and cd_num=%d ORDER BY id DESC"` (1st of 2 such), before the only call to snprintf, after "playlist"; tools/m1plus.py PLAYLIST_ORDER
+demo	0x4ee434	0x4	get_sorted_playlist_music	`lw $25, GOT[playlist_sort_by_alphabet]` (2nd of 3 such), before the only call to playlist_sort_by_alphabet, after "select * from %s where id > 100 and cd_num=%d ORDER BY id DESC"; tools/m1plus.py PLAYLIST_ORDER
+demo	0x4ee438	0x4	get_sorted_playlist_music	the only call to playlist_sort_by_alphabet, after "select * from %s where id > 100 and cd_num=%d ORDER BY id DESC"; tools/m1plus.py CALL_SITES
+demo	0x4eecfc	0x4	loadLocalClassList	`lw $17, GOT[a page]` (2nd of 4 such), before 1st of 2 calls to deque_clear; tools/m1plus.py p_deque_playlist
+demo	0x4eee10	0x4	loadLocalClassList	the load of $25 for the only call to get_sorted_playlist_music; tools/m1plus.py PLAYLIST_ORDER
+demo	0x4eeff8	0x4	loadAlbumList	`ori $2, $zero, 0xff01`, before 2nd of 4 calls to memset; patch/m1plus_offsets.inc CLASS_ARTIST_ALBUMS
+demo	0x4ef424	0x4	createPlayListItem	`lw $2, 0x0($2)`; tools/m1plus.py createPlayListItem
+demo	0x4efaf8	0x4	importPlayList	the load of $25 for the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
+demo	0x4efafc	0x4	importPlayList	the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
+demo	0x50142c	0x4	sub_501390	the only call to mcl_tidalStartPlayer; patch/m1plus_offsets.inc TIDAL_ID_REG
+demo	0x509470	0x4	online_loadexlyric	the load of $25 for the only call to mclIsUtf8WithoutBOM, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py mclIsUtf8WithoutBOM
+demo	0x50a890	0x4	online_lyricthd	`bnez $2, +7 words` (2nd of 3 such), before 1st of 3 calls to com163_obtainlyric, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
+demo	0x50a8b4	0x4	online_lyricthd	2nd of 3 calls to com163_obtainlyric, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
+demo	0x50a8bc	0x4	online_lyricthd	`addiu $3, $zero, 0x1`, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
+demo	0x50bee4	0x4	check_cpumem	`addiu $gp, $gp, -0x3990`; tools/m1plus.py DROP_CACHES
+demo	0x50c4f4	0x4	platform_init	the load of $25 for the only call to btctl_create_daemon_thread, after "int"; tools/m1plus.py BT_INIT
+demo	0x50c4f8	0x4	platform_init	the only call to btctl_create_daemon_thread, after "int"; tools/m1plus.py BT_INIT
+demo	0x515d70	0x4	parseTidalPollAuthJson	`move $4, $16`, the delay slot of 1st of 2 calls to fseek; patch/m1plus_offsets.inc ID3_ALBUM
+demo	0x518590	0x4	tidalPlaylistDetailThd	`sb $3, 0x0($2), forming tidaldetail_thread_run`, after "/tmp/tidal_%u"; tools/m1plus.py TIDAL_PAGE_DONE
+demo	0x5194e8	0x4	tidalAlbumDetailThd	`sb $3, 0x0($2), forming tidaldetail_thread_run`, after "/tmp/tidal_%u"; tools/m1plus.py TIDAL_PAGE_DONE
+demo	0x51e260	0x4	tidal_trackurl_thread	the only call to mcl_tidalStartPlayer, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; patch/m1plus_offsets.inc TIDAL_ID_REG
+demo	0x522410	0x4	parseTidalSearchArtistsJson	`move $4, $17`, the delay slot of 1st of 2 calls to fseek; tools/m1plus_ipod.py patch_code
+demo	0x524440	0x4	album_page_scroll_start	`sw $3, 0x0($2), forming albumcover_taskstate`; tools/m1plus.py COVER_PAUSE
+demo	0x5244c8	0x4	sub_52444c	`addiu $6, $zero, 0xa`, before 1st of 2 calls to hscroll_label_create; patch/m1plus_ipod.json immediates library row body: the inner button and its children, V2.3's 56 px (All Songs, the class lists) (title re-centred in the 60 px body (All Songs, Albums), font unchanged)
+demo	0x524570	0x4	sub_52444c	`addiu $6, $zero, 0x20`, before 2nd of 2 calls to hscroll_label_create, after "listsscrlabel"; patch/m1plus_ipod.json immediates All Songs' artist line re-centred in the 60 px body (Albums' artist line re-centred in the 60 px body)
+demo	0x524c58	0x4	sub_52493c	`addiu $6, $6, 0x4eb4, forming stock_search`, the delay slot of 5th of 7 calls to widget_on, after "search_style"; tools/m1plus.py stock_search
+demo	0x5255e4	0x4	sub_525498	1st of 3 calls to snprintf, after "imgleftcover"; tools/m1plus.py ALBUM_ART
+demo	0x5255e8	0x4	sub_525498	`addiu $6, $6, 0x5a08`, the delay slot of 1st of 3 calls to snprintf, after "imgleftcover"; tools/m1plus.py ALBUM_ART
+demo	0x525a84	0x4	sub_525a18	`addiu $4, $4, 0x56c0, forming "msg_delalbumfailed"` (1st of 5 such), before 1st of 2 calls to getFormatString; patch/m1plus_offsets.inc EVT_POINTER_MOVE_BEFORE
+demo	0x525aa0	0x4	sub_525a18	the load of $25 for 1st of 3 calls to navigator_to_with_context, after "msg_delalbumfailed"; patch/m1plus_offsets.inc EVT_POINTER_DOWN
+demo	0x526044	0x4	album_listitem_layout	1st of 2 calls to widget_set_children_layout, after "list_item_style"; patch/m1plus_ipod.json row_layout_calls (fit ordinary row titles and their containers on every native relayout)
+demo	0x526174	0x4	sub_52608c	`slt $2, $17, $18`, after "album_scrollview"; tools/m1plus.py ALBUM_ROW_BOUND
+demo	0x5261a0	0x4	sub_52608c	`addiu $2, $zero, 0x3c`, before the only call to list_item_create, after "album_scrollview"; patch/m1plus_ipod.json immediates pitch (library row height: V2.3's 60 px rows (All Songs, the class lists, Albums, an album's tracks))
+demo	0x5262d0	0x4	sub_5261fc	1st of 2 calls to albumcoverinfo_init, after "yoffset"; patch/m1plus_nav_page_key.c page_key, tools/m1plus.py CALL_SITES
+demo	0x526310	0x4	sub_5261fc	2nd of 2 calls to albumcoverinfo_init, after "yoffset"; patch/m1plus_nav_page_key.c page_key, tools/m1plus.py CALL_SITES
+demo	0x526480	0x4	album_page_init	the only call to albumcoverinfo_init; patch/m1plus_nav_page_key.c page_key, tools/m1plus.py CALL_SITES
+demo	0x527410	0x4	sub_527380	`lw $gp, 0x18($sp)` (5th of 19 such), before 2nd of 3 calls to deque_at, after "stSongInfo"; patch/m1plus_nav_goto.c m1plus_play_page
+demo	0x527734	0x4	sub_5276b0	1st of 3 calls to snprintf, after "img_albumcover_m"; tools/m1plus.py CALL_SITES
+demo	0x527a04	0x4	sub_5278f8	the only call to start_player, after "stSongInfo"; patch/m1plus_offsets.inc PAGE_PICK_RET
+demo	0x5280cc	0x4	albumdeinfo_listitem_layout	1st of 2 calls to widget_set_children_layout, after "list_item_style"; patch/m1plus_ipod.json row_layout_calls (fit ordinary row titles and their containers on every native relayout)
+demo	0x52822c	0x4	sub_528114	`addiu $2, $zero, 0x3c`, before 2nd of 2 calls to albuminfo_listitem0_layout, after "albuminfo_scrollview"; patch/m1plus_ipod.json immediates pitch (library row height: V2.3's 60 px rows (All Songs, the class lists, Albums, an album's tracks))
+demo	0x528a1c	0x4	sub_5285ec	`addiu $6, $6, -0x740c`, the delay slot of 6th of 9 calls to widget_on, after "navbar_btnsongsort_style"; tools/m1plus.py PLAYLIST_ORDER
+demo	0x529520	0x4	sub_529418	1st of 3 calls to widget_resize, after ".mqa"; tools/m1plus_ipod.py patch_code
+demo	0x52a178	0x4	music_create_tablerow	`addiu $2, $zero, 0x3c`; patch/m1plus_ipod.json immediates pitch (library row height: V2.3's 60 px rows (All Songs, the class lists, Albums, an album's tracks))
+demo	0x52a1a8	0x4	music_create_tablerow	`addiu $17, $zero, 0x38`, the delay slot of the only call to table_row_create; patch/m1plus_ipod.json immediates body (library row body: the inner button and its children, V2.3's 56 px (All Songs, the class lists))
+demo	0x52a22c	0x4	music_create_tablerow	1st of 2 calls to widget_set_children_layout, after "btn_tablerow_style"; patch/m1plus_ipod.json row_layout_calls (fit ordinary row titles and their containers on every native relayout)
+demo	0x52a33c	0x4	music_create_tablerow	`addiu $6, $zero, 0xa`, before 1st of 2 calls to hscroll_label_create, after "view_info"; patch/m1plus_ipod.json immediates library row body: the inner button and its children, V2.3's 56 px (All Songs, the class lists) (title re-centred in the 60 px body (All Songs, Albums), font unchanged)
+demo	0x52a3c0	0x4	music_create_tablerow	`addiu $6, $zero, 0x1e`, before 2nd of 2 calls to view_create, after "srlabel_item_white_style"; patch/m1plus_ipod.json immediates title re-centred in the 60 px body (All Songs, Albums), font unchanged (All Songs' artist line re-centred in the 60 px body)
+demo	0x52e354	0x4	sub_52e1e8	`move $4, $2` (2nd of 5 such), before 2nd of 4 calls to widget_use_style, after "navbar_btnreturn_style"; patch/m1plus_np_view.c np_repaint
+demo	0x533a7c	0x4	sub_53397c	the load of $25 for the only call to navigator_to_with_context, after "stSongInfo"; tools/m1plus.py FOLDER_PLAY
+demo	0x533a94	0x4	sub_53397c	the only call to navigator_to_with_context, after "playing_page"; tools/m1plus.py FOLDER_PLAY
+demo	0x534ab4	0x4	folder_row_set_name	`addiu $5, $zero, 0x200`, before the only call to tk_snprintf, after "scrlabel_name"; tools/m1plus.py FOLDER_NAME
+demo	0x534ac0	0x4	folder_row_set_name	the load of $25 for the only call to tk_snprintf, after "scrlabel_name"; tools/m1plus.py FOLDER_NAME
+demo	0x534ac8	0x4	folder_row_set_name	`lw $6, 0x8($17)`, the delay slot of the only call to tk_snprintf, after "scrlabel_name"; tools/m1plus.py CALL_SITES
+demo	0x534b6c	0x4	folder_row_set_name	the only call to widget_resize, after "srlabel_item_gold20_style"; tools/m1plus_ipod.py patch_code
+demo	0x534d24	0x4	sub_534bf0	the only call to folder_row_set_name, after "mulselected"; tools/m1plus.py FOLDER_NAME
+demo	0x534ebc	0x4	folder_create_tablerow	the only call to widget_set_children_layout, after "btn_tablerow_style"; patch/m1plus_ipod.json row_layout_calls (fit ordinary row titles and their containers on every native relayout)
+demo	0x53514c	0x4	folder_page_init	the only call to folder_refresh; tools/m1plus.py folder_refresh
+demo	0x5357a4	0x4	m1_home_click	`lw $4, 0x10($4)`, the delay slot of the only call to atoi; patch/m1plus_nav_library.c m1_native_row
+demo	0x535cdc	0x4	sub_535c64	`beqz $18, +60 words`, before the only call to widget_destroy_children, after "home_sindicator"; patch/m1plus_ipod.json home
+demo	0x535ce4	0x4	sub_535c64	`beqz $17, +58 words`, before the only call to widget_destroy_children, after "home_sindicator"; patch/m1plus_ipod.json home
+demo	0x535e54	0x4	sub_535df4	`bnez $2, +8 words` (2nd of 2 such), after "home_scrlabel_title"; patch/m1plus_ipod.json home
+demo	0x536030	0x4	sub_535fe8	`beqz $2, +91 words`, after "home_img_icon"; patch/m1plus_ipod.json home
+demo	0x5362f8	0x4	sub_53629c	`bnez $2, +8 words` (1st of 2 such), before the only call to widget_on, after "app_gesture"; patch/m1plus_ipod.json home
+demo	0x536a2c	0x4	home_page_init	`addiu $5, $zero, 0x103` (1st of 2 such), before 3rd of 11 calls to widget_on, after "guide_page"; patch/m1plus_ipod.json home
+demo	0x536a44	0x4	home_page_init	3rd of 11 calls to widget_on, after "guide_page"; patch/m1plus_ipod.json home
+demo	0x536b04	0x4	home_page_init	the only call to navigator_to_with_context, after "playing_page"; patch/m1plus_ipod.json home
+demo	0x536b70	0x4	home_page_init	`addiu $5, $zero, 0xff`, before 4th of 11 calls to widget_on, after "playing_page"; patch/m1plus_ipod.json event_abi_words
+demo	0x536bbc	0x4	home_page_init	`addiu $5, $zero, 0x113`, before 7th of 11 calls to widget_on, after "playing_page"; patch/m1plus_ipod.json event_abi_words
+demo	0x536bf4	0x4	home_page_init	`addiu $5, $zero, 0x102`, before 9th of 11 calls to widget_on, after "playing_page"; patch/m1plus_ipod.json event_abi_words
+demo	0x536c10	0x4	home_page_init	`addiu $5, $zero, 0x100`, before 10th of 11 calls to widget_on, after "playing_page"; patch/m1plus_ipod.json event_abi_words
+demo	0x537904	0x4	sub_537708	`bltz $16, -64 words` (2nd of 2 such), before 2nd of 2 calls to deque_size, after "allmusic_page"; patch/m1plus_offsets.inc CLASS_ARTISTS
+demo	0x5384bc	0x4	localclass_create_tablerow	`addiu $2, $zero, 0x3c`; patch/m1plus_ipod.json immediates pitch (library row height: V2.3's 60 px rows (All Songs, the class lists, Albums, an album's tracks))
+demo	0x5384e8	0x4	localclass_create_tablerow	`addiu $17, $zero, 0x38`, the delay slot of the only call to table_row_create; patch/m1plus_ipod.json immediates body (library row body: the inner button and its children, V2.3's 56 px (All Songs, the class lists))
+demo	0x53856c	0x4	localclass_create_tablerow	the only call to widget_set_children_layout, after "btn_tablerow_style"; patch/m1plus_ipod.json row_layout_calls (fit ordinary row titles and their containers on every native relayout)
+demo	0x539710	0x4	sub_5393ec	1st of 2 calls to toolsThumbSpecCover, after "/tmp/online/thumb%d.jpg"; tools/m1plus.py COVER_SAVE
+demo	0x53989c	0x4	sub_5393ec	`addiu $6, $6, 0x6440, forming "cp -rf %s "/mnt/mmc/.downpic/%s""` (6th of 7 such), before 6th of 7 calls to snprintf, after "/tmp/mmc_add"; tools/m1plus.py LYRIC_SAVE
+demo	0x5398a0	0x4	sub_5393ec	6th of 7 calls to snprintf, after "cp -rf %s "/mnt/mmc/.downpic/%s""; tools/m1plus.py LYRIC_SAVE
+demo	0x539924	0x4	sub_5393ec	7th of 7 calls to snprintf, after "/tmp/mmc_add"; tools/m1plus.py CALL_SITES
+demo	0x539928	0x4	sub_5393ec	`addiu $6, $6, 0x6464, forming "rm -rf "/mnt/mmc/.downpic/%s""`, the delay slot of 7th of 7 calls to snprintf, after "/tmp/mmc_add"; tools/m1plus.py CALL_SITES
+demo	0x53b340	0x4	sub_53b290	`addiu $6, $zero, 0x1` (1st of 2 such), before 1st of 3 calls to widget_lookup, after "scrlabel_artist1"; patch/m1plus_ipod.json playing
+demo	0x53b3f4	0x4	sub_53b290	`addiu $6, $zero, 0x1` (2nd of 2 such), before 3rd of 3 calls to widget_lookup, after "scrlabel_artist"; patch/m1plus_ipod.json playing
+demo	0x53b49c	0x4	sub_53b488	`addiu $6, $zero, 0x1`, before the only call to widget_lookup; patch/m1plus_ipod.json playing
+demo	0x53b854	0x4	np_info	`addiu $6, $zero, 0x1` (1st of 5 such); patch/m1plus_ipod.json playing
+demo	0x53b894	0x4	np_info	`addiu $6, $zero, 0x1` (2nd of 5 such), before 2nd of 5 calls to widget_lookup, after "label_album"; patch/m1plus_ipod.json playing
+demo	0x53b8b4	0x4	np_info	`addiu $6, $zero, 0x1` (3rd of 5 such), before 3rd of 5 calls to widget_lookup, after "label_genre"; patch/m1plus_ipod.json playing
+demo	0x53b8d4	0x4	np_info	`addiu $6, $zero, 0x1` (4th of 5 such), before 4th of 5 calls to widget_lookup, after "label_year"; patch/m1plus_ipod.json playing
+demo	0x53b8f4	0x4	np_info	`addiu $6, $zero, 0x1` (5th of 5 such), before 5th of 5 calls to widget_lookup, after "label_size"; patch/m1plus_ipod.json playing
+demo	0x53be54	0x4	lyric_row_build	`addiu $6, $zero, 0x1` (1st of 2 such); patch/m1plus_ipod.json playing
+demo	0x53be94	0x4	lyric_row_build	`addiu $6, $zero, 0x1` (2nd of 2 such), before 2nd of 2 calls to widget_lookup, after "scroll_lrc"; patch/m1plus_ipod.json playing
+demo	0x53c26c	0x4	sub_53c1d8	`addiu $6, $zero, 0x1`, before the only call to widget_lookup, after "img_playcover1"; patch/m1plus_ipod.json playing
+demo	0x53c5e4	0x4	sub_53c4b0	`addiu $6, $zero, 0x1` (1st of 5 such), before 1st of 6 calls to widget_lookup, after "label_playlen1"; patch/m1plus_ipod.json playing
+demo	0x53c6b8	0x4	sub_53c4b0	`addiu $6, $zero, 0x1` (2nd of 5 such), before 3rd of 6 calls to widget_lookup, after "label_playlen"; patch/m1plus_ipod.json playing
+demo	0x53c71c	0x4	sub_53c4b0	`addiu $6, $zero, 0x1` (3rd of 5 such), before 4th of 6 calls to widget_lookup, after "label_playlen"; patch/m1plus_ipod.json playing
+demo	0x53c79c	0x4	sub_53c4b0	`addiu $6, $zero, 0x1` (4th of 5 such), before 5th of 6 calls to widget_lookup, after "label_playlen"; patch/m1plus_ipod.json playing
+demo	0x53c7e0	0x4	sub_53c4b0	`addiu $6, $zero, 0x1` (5th of 5 such), before 6th of 6 calls to widget_lookup, after "scroll_lrc"; patch/m1plus_ipod.json playing
+demo	0x53c954	0x4	sub_53c4b0	the load of $25 for the only call to scroll_view_scroll_to, after "lrc_time"; tools/m1plus.py LYRIC_FOLLOW
+demo	0x53c964	0x4	sub_53c4b0	the only call to scroll_view_scroll_to, after "lrc_time"; tools/m1plus.py LYRIC_FOLLOW
+demo	0x53cad0	0x4	sub_53ca54	`addiu $6, $zero, 0x1` (1st of 2 such), before 1st of 2 calls to widget_lookup, after "btn_play1"; patch/m1plus_ipod.json playing
+demo	0x53cae8	0x4	sub_53ca54	`addiu $6, $zero, 0x1` (2nd of 2 such), before 2nd of 2 calls to widget_lookup, after "btn_play1"; patch/m1plus_ipod.json playing
+demo	0x53d4d4	0x4	getx_by_playtime	`addiu $2, $zero, 0x128`; patch/m1plus_ipod.json playing
+demo	0x53d4ec	0x4	getx_by_playtime	`addiu $2, $2, 0xc`; patch/m1plus_ipod.json playing
+demo	0x53d504	0x4	playing_page_update_ab_markers	`addiu $6, $zero, 0x1` (1st of 2 such), before 1st of 2 calls to widget_lookup; patch/m1plus_ipod.json playing
+demo	0x53d52c	0x4	playing_page_update_ab_markers	`addiu $6, $zero, 0x1` (2nd of 2 such), before 2nd of 2 calls to widget_lookup, after "img_repeata"; patch/m1plus_ipod.json playing
+demo	0x53d5c4	0x4	playing_page_update_ab_markers	`addiu $6, $zero, 0x16c` (1st of 3 such), before 1st of 4 calls to widget_move, after "img_repeatb"; patch/m1plus_ipod.json playing, patch/m1plus_offsets.inc NP_AB_Y
+demo	0x53d648	0x4	playing_page_update_ab_markers	`addiu $6, $zero, 0x16c` (2nd of 3 such), before 3rd of 4 calls to widget_move, after "img_repeatb"; patch/m1plus_ipod.json playing
+demo	0x53d664	0x4	playing_page_update_ab_markers	`addiu $6, $zero, 0x16c` (3rd of 3 such), before 4th of 4 calls to widget_move, after "img_repeatb"; patch/m1plus_ipod.json playing
+demo	0x53d7c8	0x4	show_player_face	`addiu $6, $zero, 0x1` (1st of 5 such), before 1st of 5 calls to widget_lookup; patch/m1plus_ipod.json playing
+demo	0x53da14	0x4	show_player_face	`addiu $6, $zero, 0x1` (2nd of 5 such), before 2nd of 5 calls to widget_lookup, after "btn_imgfav_style"; patch/m1plus_ipod.json playing
+demo	0x53dabc	0x4	show_player_face	the only call to np_info, after "%d/%d"; tools/m1plus.py NP_INFO_CALL
+demo	0x53dad0	0x4	show_player_face	the only call to lyric_row_build, after "%d/%d"; patch/m1plus_offsets.inc LYRIC_ROW_BUILDER, tools/m1plus.py LYRIC_ROWS
+demo	0x53db24	0x4	show_player_face	`addiu $6, $zero, 0x1` (3rd of 5 such), before 3rd of 5 calls to widget_lookup, after "%d/%d"; patch/m1plus_ipod.json playing
+demo	0x53db38	0x4	show_player_face	`addiu $6, $zero, 0x1` (4th of 5 such), before 4th of 5 calls to widget_lookup, after "img_mqa"; patch/m1plus_ipod.json playing
+demo	0x53db58	0x4	show_player_face	`addiu $6, $zero, 0x1` (5th of 5 such), before 5th of 5 calls to widget_lookup, after "img_hr"; patch/m1plus_ipod.json playing
+demo	0x53df54	0x4	playing_page_commit_seek	`addiu $6, $zero, 0x1` (1st of 4 such), before the only call to widget_lookup, after "slider_play1"; patch/m1plus_ipod.json playing
+demo	0x53e1bc	0x4	playing_page_commit_seek	the load of $25 for the only call to seek_time, after "To     B:%s"; tools/m1plus.py start_player
+demo	0x53e2d4	0x4	playing_page_on_keyup_seek	`addiu $6, $zero, 0x1`, before the only call to widget_lookup, after "slider_play1"; patch/m1plus_ipod.json playing
+demo	0x53e30c	0x4	playing_page_on_keyup_seek	the load of $25 for the only call to seek_time, after "slider_play1"; tools/m1plus.py start_player
+demo	0x53e50c	0x4	playing_bar_value_changing	`addiu $6, $zero, 0x1` (1st of 3 such), before 1st of 2 calls to widget_lookup, after "label_playtime1"; patch/m1plus_ipod.json playing
+demo	0x53e53c	0x4	playing_bar_value_changing	`addiu $6, $zero, 0x1` (2nd of 3 such), before 2nd of 2 calls to widget_lookup, after "label_playtime1"; patch/m1plus_ipod.json playing
+demo	0x53e77c	0x4	sub_53e634	`addiu $6, $zero, 0x1` (1st of 2 such), before 1st of 3 calls to widget_lookup, after "label_playtime1"; patch/m1plus_ipod.json playing
+demo	0x53e794	0x4	sub_53e634	`addiu $6, $zero, 0x1` (2nd of 2 such), before 2nd of 3 calls to widget_lookup, after "label_playtime1"; patch/m1plus_ipod.json playing
+demo	0x53e914	0x4	playing_choiceshowpage	`addiu $6, $zero, 0x1` (1st of 6 such), before 1st of 6 calls to widget_lookup; patch/m1plus_ipod.json playing
+demo	0x53e93c	0x4	playing_choiceshowpage	`addiu $6, $zero, 0x1` (2nd of 6 such), before 2nd of 6 calls to widget_lookup, after "view_local"; patch/m1plus_ipod.json playing
+demo	0x53ea50	0x4	playing_choiceshowpage	`addiu $6, $zero, 0x1` (3rd of 6 such), before 3rd of 6 calls to widget_lookup, after "view_dlna"; patch/m1plus_ipod.json playing
+demo	0x53ea7c	0x4	playing_choiceshowpage	`addiu $6, $zero, 0x1` (4th of 6 such), before 4th of 6 calls to widget_lookup, after "btn_more"; patch/m1plus_ipod.json playing
+demo	0x53eab0	0x4	playing_choiceshowpage	`addiu $6, $zero, 0x1` (5th of 6 such), before 5th of 6 calls to widget_lookup, after "view_tidalinfo"; patch/m1plus_ipod.json playing
+demo	0x53eaf0	0x4	playing_choiceshowpage	`addiu $6, $zero, 0x1` (6th of 6 such), before 6th of 6 calls to widget_lookup, after "slide_indicator"; patch/m1plus_ipod.json playing
+demo	0x53eb88	0x4	player_timer_tick	`addiu $6, $zero, 0x1`, before the only call to widget_lookup; patch/m1plus_ipod.json playing
+demo	0x53ebfc	0x4	player_timer_tick	the only call to show_player_face, after "view_local"; tools/m1plus.py M1PLUS_PORTS
+demo	0x53ecd4	0x4	player_timer_tick	`lw $2, 0x1350($17)` (2nd of 2 such), before the only call to navigator_to, after "playing_page"; patch/m1plus_offsets.inc BC_IDLE
+demo	0x53ecf4	0x4	player_timer_tick	`addiu $2, $zero, 0x14`, before 3rd of 3 calls to mclGetPlayType, after "bigcover_page"; patch/m1plus_offsets.inc BC_IDLE
+demo	0x53ee8c	0x4	playing_page_init	the load of $25 for the only call to start_player; tools/m1plus.py player_start
+demo	0x53ee98	0x4	playing_page_init	the only call to start_player; patch/m1plus_offsets.inc PAGE_PICK_RET
+demo	0x53eea0	0x4	playing_page_init	`lw $gp, 0x10($sp)` (4th of 6 such), before the only call to widget_foreach; patch/m1plus_offsets.inc PAGE_PICK_RET
+demo	0x53ef4c	0x4	playlist_row_click	`lw $4, 0x10($20)`, the delay slot of the only call to atoi; patch/m1plus_nav_playlist_hold.inc
+demo	0x53f070	0x4	sub_53f028	`lw $2, -0x4940($17)`, after "unselect"; patch/m1plus_ipod.json playlist, patch/m1plus_offsets.inc PLAYLIST_ADD_MODE
+demo	0x53f084	0x4	sub_53f028	`lw $18, -0x493c($3)`, after "unselect"; patch/m1plus_ipod.json playlist
+demo	0x53f088	0x4	sub_53f028	`lw $3, GOT[a page]` (2nd of 2 such), after "unselect"; patch/m1plus_ipod.json playlist
+demo	0x53f0b8	0x4	sub_53f028	`ori $5, $zero, 0xf00b`, before the only call to batch_add_file, after "unselect"; patch/m1plus_ipod.json playlist
+demo	0x53f0d4	0x4	sub_53f028	the only call to batch_add_file, after "unselect"; tools/m1plus.py PLAYLIST_ADD_THREAD
+demo	0x53f174	0x4	sub_53f028	`lw $2, GOT[a page]` (2nd of 3 such), before 2nd of 2 calls to memset, after "dialog/msginfo_dialog"; patch/m1plus_ipod.json playlist
+demo	0x53f38c	0x4	sub_53f1f8	`addiu $6, $6, -0x834, forming playlist_delete_click`, the delay slot of 2nd of 5 calls to widget_on, after "navbar_btndel_style"; tools/m1plus.py playlist_delete_click
+demo	0x5402d0	0x4	playlist_listitem_layout	the load of $25 for 2nd of 2 calls to widget_set_name, after "right_arrow"; patch/m1plus_nav_playlist_hold.inc
+demo	0x5402ec	0x4	playlist_listitem_layout	the only call to widget_set_children_layout, after "right_arrow"; patch/m1plus_ipod.json row_layout_calls (fit ordinary row titles and their containers on every native relayout)
+demo	0x54061c	0x4	sub_5404e4	the only call to playlist_rebuild, after "msg_playlistexist"; patch/m1plus_ipod.json playlist
+demo	0x5406e8	0x4	sub_54062c	the only call to playlist_rebuild, after "yoffset"; patch/m1plus_ipod.json playlist
+demo	0x540758	0x4	playlist_page_init	`addiu $5, $zero, 0x12d`, before the only call to widget_on; patch/m1plus_ipod.json playlist
+demo	0x540790	0x4	playlist_page_init	`sw $3, -0x493c($2)` (2nd of 2 such), before the only call to loadLocalClassList; patch/m1plus_ipod.json playlist
+demo	0x54079c	0x4	playlist_page_init	`sw $16, -0x4940($2)`, the delay slot of the only call to loadLocalClassList; patch/m1plus_ipod.json playlist, patch/m1plus_offsets.inc PLAYLIST_ADD_MODE
+demo	0x5407bc	0x4	playlist_page_init	the only call to playlist_rebuild; patch/m1plus_ipod.json playlist
+demo	0x540fa8	0x4	screensaver_page_bind_widget	`addiu $5, $zero, 0x2004`, before the only call to widget_on, after "app_gesture"; tools/m1plus.py saver_unlock
+demo	0x5410f8	0x4	saver_unlock	the load of $25 for the only call to navigator_back, after "timer_idex"; tools/m1plus.py saver_unlock
+demo	0x5474b8	0x4	usbmode_exit	`addiu $5, $5, 0x6c1c, forming "ntfs-3g %s /mnt/mmc"`, the delay slot of 1st of 2 calls to sprintf, after "touch  /tmp/mmc_add"; tools/m1plus.py CARD_MOUNT_M1PLUS
+demo	0x5ac384	0x4	sub_5ac314	the load of $25 for the only call to _ZN6google8protobuf2io17CodedOutputStreamC1EPNS1_20ZeroCopyOutputStreamEb; patch/m1plus_offsets.inc MCL_POOL
+demo	0x5af66c	0x4	_ZN6google8protobuf5Arena3OwnIN2SL22GetArtistAlbumListRespEEEvPT_	`beqz $5, +5 words`; patch/m1plus_offsets.inc MCL_POOL
+demo	0x5d1c10	0x4	mclWaitAccept	the load of $25 for the only call to accept; tools/m1plus.py MQA_ACCEPT
+demo	0x5d1c20	0x4	mclWaitAccept	the only call to accept; tools/m1plus.py MQA_ACCEPT
+demo	0x5d340c	0x4	mclSyncPlayerStatus	2nd of 2 calls to usleep, after "no-playing-status"; tools/m1plus.py DARK_POLLS
+demo	0x5d3adc	0x4	sub_5d39c4	the only call to fopen, after "cp "%s" %s"; tools/m1plus.py LYRIC_OPEN
+demo	0x5d3c34	0x4	sub_5d3bb0	the only call to mclIsUtf8WithoutBOM, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py mclIsUtf8WithoutBOM
+demo	0x5d4b10	0x4	mclGetLyricSize	`addiu $4, $17, -0xda0`, the delay slot of the only call to pthread_mutex_lock; patch/m1plus_offsets.inc MCL_LYRICS
+demo	0x5d4b24	0x4	mclGetLyricSize	`lw $4, -0xdac($2)`, the delay slot of the only call to deque_size; patch/m1plus_offsets.inc MCL_LYRICS
+demo	0x5d669c	0x4	mclUsbAudioSetVol	the only call to snd_ctl_open, after "{mcl-softvolflag\1}"; patch/m1plus_offsets.inc USB_MIXER
+demo	0x5d70c8	0x4	mcl_send_play_url	3rd of 4 calls to mclSetMute, after "killall -9 hciplayer"; tools/m1plus.py START_MUTE_CALL
+demo	0x5d70e0	0x4	mcl_send_play_url	3rd of 3 calls to usleep, after "killall -9 hciplayer"; tools/m1plus.py START_SLEEP_CALL
+demo	0x5d8074	0x4	mclNextSong	the only call to mcl_shuffle_pick, after "{mcl-orderstop\null}"; tools/m1plus.py SHUFFLE_CALL
+demo	0x5de3f0	0x4	platformTypeRegister	`addiu $4, $zero, 0x58`, after "stPlayCommandInfo"; patch/m1plus_offsets.inc REC_SIZE
+demo	0x5e0800	0x4	tools_db_open	the load of $25 for the only call to sqlite3_open; tools/m1plus.py STOCK_DB_OPEN
+demo	0x5e0804	0x4	tools_db_open	the only call to sqlite3_open; tools/m1plus.py STOCK_DB_OPEN
+demo	0x5e0d74	0x4	png_load_file	the load of $25 for the only call to _setjmp, after "1.2.37"; tools/m1plus.py PNG_GUARDS
+demo	0x5e0d88	0x4	png_load_file	the load of $25 for the only call to png_init_io, after "1.2.37"; tools/m1plus.py PNG_GUARDS
+demo	0x5e0d8c	0x4	png_load_file	the only call to png_init_io, after "1.2.37"; tools/m1plus.py PNG_GUARDS
+demo	0x5e0e90	0x4	png_load_file	`sw $zero, 0x28($sp)` (4th of 4 such), before 2nd of 2 calls to png_destroy_read_struct, after "1.2.37"; patch/m1plus_offsets.inc PNG_READ_FAIL, tools/m1plus.py CALL_SITES
+demo	0x5e0e94	0x4	png_load_file	the load of $25 for 2nd of 2 calls to png_destroy_read_struct, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e34a0	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 3 calls to fclose; tools/m1plus.py CALL_SITES
+demo	0x5e3514	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 2 calls to _setjmp, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e3528	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 2 calls to png_init_io, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e352c	0x4	toolsGrayPngConvRgbPng	1st of 2 calls to png_init_io, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e35a4	0x4	toolsGrayPngConvRgbPng	`sw $2, 0x54($sp)`, the delay slot of the only call to png_get_bit_depth, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e35d4	0x4	toolsGrayPngConvRgbPng	`lw $gp, 0x28($sp)` (14th of 41 such), before 1st of 2 calls to png_destroy_read_struct, after "1.2.37"; patch/m1plus_offsets.inc PNG_GRAY_FAIL, tools/m1plus.py CALL_SITES
+demo	0x5e35d8	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 2 calls to png_destroy_read_struct, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e3674	0x4	toolsGrayPngConvRgbPng	`sw $2, 0x4c($sp)`, before the only call to png_read_image, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e37c0	0x4	toolsGrayPngConvRgbPng	the load of $25 for 2nd of 2 calls to _setjmp, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e37d8	0x4	toolsGrayPngConvRgbPng	the load of $25 for 2nd of 2 calls to png_init_io, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e37dc	0x4	toolsGrayPngConvRgbPng	2nd of 2 calls to png_init_io, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e3868	0x4	toolsGrayPngConvRgbPng	`lw $gp, 0x28($sp)` (38th of 41 such), before 3rd of 4 calls to free, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e386c	0x4	toolsGrayPngConvRgbPng	`lw $2, 0x54($sp)` (3rd of 3 such), before 3rd of 4 calls to free, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e45d0	0x4	library_name_cmp_pinyin	1st of 2 calls to toolsTrimLeft; tools/m1plus.py SORT_TRIMS
+demo	0x5e463c	0x4	library_name_cmp_pinyin	2nd of 2 calls to toolsTrimLeft; tools/m1plus.py SORT_TRIMS
+demo	0x5e4ee8	0x4	library_name_cmp	1st of 2 calls to toolsTrimLeft; tools/m1plus.py CALL_SITES
+demo	0x5e4f54	0x4	library_name_cmp	2nd of 2 calls to toolsTrimLeft; tools/m1plus.py CALL_SITES
+demo	0x5e8190	0x4	toolsWriteConfig	1st of 2 calls to toolsCopyFile, after "/tmp/tmp.cfg"; tools/m1plus.py toolsWriteConfig
+demo	0x5e8324	0x4	toolsWriteConfig	2nd of 2 calls to toolsCopyFile, after "cp %s %s -f"; tools/m1plus.py toolsWriteConfig
+demo	0x5eafb8	0x4	tools_parse_cue_file	1st of 7 calls to toolsIconvConvert, after "gbk"; tools/m1plus.py CUE_TEXT
+demo	0x5eb07c	0x4	tools_parse_cue_file	2nd of 7 calls to toolsIconvConvert, after "gbk"; tools/m1plus.py CALL_SITES
+demo	0x5eb134	0x4	tools_parse_cue_file	3rd of 7 calls to toolsIconvConvert, after "gbk"; tools/m1plus.py CALL_SITES
+demo	0x5eb1f0	0x4	tools_parse_cue_file	4th of 7 calls to toolsIconvConvert, after "gbk"; tools/m1plus.py CALL_SITES
+demo	0x5eb4b0	0x4	tools_parse_cue_file	5th of 7 calls to toolsIconvConvert, after "utf-8"; tools/m1plus.py CALL_SITES
+demo	0x5eb86c	0x4	tools_parse_cue_file	6th of 7 calls to toolsIconvConvert, after "read file error"; tools/m1plus.py CALL_SITES
+demo	0x5ebbf4	0x4	tools_parse_cue_file	7th of 7 calls to toolsIconvConvert, after "utf-8"; tools/m1plus.py CALL_SITES
+demo	0x5ec934	0x4	toolsLoadDirectory	the load of $25 for 2nd of 6 calls to strstr, after "lockscreenimage"; tools/m1plus.py AUDIO_EXTENSION_CALLS
+demo	0x5ec93c	0x4	toolsLoadDirectory	2nd of 6 calls to strstr, after "lockscreenimage"; tools/m1plus.py AUDIO_EXTENSION_CALLS
+demo	0x5ee4f4	0x4	tools_scan_folder_list	3rd of 13 calls to strcmp, after "%s/%s"; tools/m1plus.py SCAN_DIRS
+demo	0x5ee4f8	0x4	tools_scan_folder_list	`addiu $5, $5, -0x7e5c`, the delay slot of 3rd of 13 calls to strcmp, after "%s/%s"; tools/m1plus.py SCAN_DIRS
+demo	0x5ee684	0x4	tools_scan_folder_list	the load of $25 for 2nd of 5 calls to strstr, after ".Trashes"; tools/m1plus.py CALL_SITES
+demo	0x5ee68c	0x4	tools_scan_folder_list	2nd of 5 calls to strstr, after ".Trashes"; tools/m1plus.py CALL_SITES
+demo	0x5f0764	0x4	toolsFixId3ErrorCode	the only call to strcmp, after "gbk"; tools/m1plus.py TAG_TEXT
+demo	0x5f0bc0	0x4	toolsGetMusicInfo	the load of $25 for 4th of 6 calls to strcpy, after "genre"; tools/m1plus.py GENRE_COPY
+demo	0x5f0bc4	0x4	toolsGetMusicInfo	4th of 6 calls to strcpy, after "genre"; tools/m1plus.py GENRE_COPY
+demo	0x5f0ce8	0x4	toolsGetMusicInfo	`addiu $4, $17, 0x580` (5th of 5 such), before 6th of 6 calls to strcpy, after "albumartist"; patch/m1plus_offsets.inc MUSIC_INFO_ALBUM_ARTIST
+demo	0x5f0d04	0x4	toolsGetMusicInfo	the only call to taglib_tag_year, after "albumartist"; tools/m1plus.py TAG_YEAR
+demo	0x5f3c68	0x4	toolsGetDbTableMaxId	`lw $4, 0x224($sp)`, the delay slot of the only call to sqlite3_free, after "select max(id) from %s"; patch/m1plus_offsets.inc EVT_SCROLL
+demo	0x5f3c84	0x4	toolsGetDbTableMaxId	`addiu $sp, $sp, 0x238`, after "select max(id) from %s"; patch/m1plus_offsets.inc VIEW_ON_SCROLL
+demo	0x5f4168	0x4	toolsLoadAllFile	the only call to toolsCheckItemExist, after "%s/%s"; tools/m1plus.py SCAN_REFRESH
+demo	0x5f740c	0x4	tk_deinit_internal	`move $4, $zero`, the delay slot of the only call to widget_factory_set; patch/m1plus_offsets.inc EVT_VALUE_CHANGED
+demo	0x5f7600	0x4	tk_deinit_internal	`lw $gp, 0x10($sp)` (50th of 65 such), before the only call to locale_info_set; patch/m1plus_offsets.inc SLIDE_OFFSET
+demo	0x5f7854	0x4	tk_set_lcd_orientation	`sw $16, 0x10($sp)`, before the only call to orientation_event_init; patch/m1plus_offsets.inc SLIDE_OFFSET
+demo	0x60d654	0x4	hscroll_label_get_range	`lw $2, 0x90($17)`, after "margin_right"; patch/m1plus_offsets.inc HSCROLL_TEXT_W
+demo	0x60db54	0x4	hscroll_label_on_timer_tick	`lbu $2, 0x7a($16)` (3rd of 6 such), before 1st of 2 calls to sub_60d668; patch/m1plus_offsets.inc HSCROLL_LOOP
+demo	0x60db5c	0x4	hscroll_label_on_timer_tick	`bnez $2, +38 words` (3rd of 3 such), before 1st of 2 calls to sub_60d668; tools/m1plus.py HSCROLL_ONCE
+demo	0x60db78	0x4	hscroll_label_on_timer_tick	`lbu $2, 0x7b($16)` (4th of 6 such); patch/m1plus_offsets.inc HSCROLL_YOYO
+demo	0x60dc18	0x4	hscroll_label_on_timer_tick	the load of $25 for the only call to widget_add_timer; tools/m1plus.py HSCROLL_LULL
+demo	0x60dc1c	0x4	hscroll_label_on_timer_tick	the only call to widget_add_timer; tools/m1plus.py HSCROLL_LULL
+demo	0x60dc28	0x4	hscroll_label_on_timer_tick	`sw $2, 0x98($16)` (2nd of 2 such); patch/m1plus_offsets.inc HSCROLL_LOOP
+demo	0x60df94	0x4	sub_60debc	`addiu $6, $zero, 0x2` (1st of 3 such), before 1st of 5 calls to style_get_int, after "font_name"; patch/m1plus_offsets.inc NP_CAPS_PX
+demo	0x616520	0x4	slide_menu_scroll_to	`lw $6, GOT[sub_610000]`, before the only call to widget_animator_on; tools/m1plus.py slide_menu_on_scroll_done
+demo	0x62e48c	0x4	edit_set_cursor	`lw $4, 0xbc($2)`; patch/m1plus_peq.h edit_set_select
+demo	0x63b834	0x4	tslib_run	`addiu $2, $zero, 0xff`, before the only call to a pointer, after "tslib_run"; patch/m1plus_offsets.inc EVT_POINTER_FIRST, patch/m1plus_offsets.inc EVT_INPUT_POINTER_DOWN, patch/m1plus_q2.inc
+demo	0x63c790	0x4	bt_thread_run	`addiu $gp, $gp, -0x423c`; tools/m1plus.py BT_INPUT
+demo	0x63f12c	0x4	children_layouter_default_create	`sw $2, 0xc($16)`, after "children_layouter_default_create"; patch/m1plus_offsets.inc CHILDREN_LAYOUT_VTABLE
+demo	0x644498	0x4	bitmap_get_line_length	the only call to bitmap_set_line_length; patch/m1plus_offsets.inc EVENT_X
+demo	0x64b6c4	0x4	canvas_draw_image_patch3_y	`sw $8, 0x68($sp)`; patch/m1plus_offsets.inc LCD_TEXT_COLOR
+demo	0x653550	0x4	dialog_modal	the only call to idle_add, after "dialog_modal"; tools/m1plus.py DIALOG_CLOSE
+demo	0x653554	0x4	dialog_modal	`addiu $4, $4, 0x2f04`, the delay slot of the only call to idle_add, after "dialog_modal"; tools/m1plus.py DIALOG_CLOSE
+demo	0x6587d8	0x4	sub_658644	`lw $25, GOT[widget_ungrab]` (10th of 11 such), before 2nd of 2 calls to widget_ungrab, after "normal"; patch/coverflow_home.c home_click
+demo	0x65ac0c	0x4	input_method_dispatch_action	`addiu $5, $zero, 0x13c`; patch/m1plus_offsets.inc EVT_IM_ACTION
+demo	0x65e248	0x4	style_get_color	the only call to style_get_gradient; patch/m1plus_offsets.inc STYLE_COLOR_GRADIENT_RET
+demo	0x669cb0	0x4	sub_669c84	`slt $8, $2, $6`; patch/m1plus_offsets.inc SLIDE_OFFSET
+demo	0x66a2d4	0x4	sub_66a2c0	`move $9, $5`, before 1st of 2 calls to sub_669d4c; patch/m1plus_offsets.inc SLIDE_OFFSET
+demo	0x672934	0x4	widget_set_focused_internal	`move $5, $18` (1st of 2 such), before 1st of 2 calls to widget_dispatch, after "You can not set focus of a widget when window is in background"; patch/m1plus_offsets.inc EVT_KEY_LONG
+demo	0x675044	0x4	widget_on_keyup	`lw $4, 0x54($16)`, before 1st of 2 calls to widget_dispatch; patch/m1plus_offsets.inc W_KEY_TARGET
+demo	0x675788	0x4	widget_on_pointer_down_children	`sw $16, 0x54($17)` (2nd of 2 such), before 2nd of 2 calls to widget_get_window; patch/m1plus_offsets.inc W_KEY_TARGET
+demo	0x677748	0x4	widget_animator_init	`sw $18, 0x44($16)`, before the only call to widget_on; patch/m1plus_offsets.inc ANIM_EASING
+demo	0x67ae24	0x4	window_base_on_event	`addiu $2, $zero, 0x3` (1st of 2 such); patch/m1plus_offsets.inc EVT_WINDOW_OPEN, patch/m1plus_offsets.inc WINDOW_STAGE_OPENED
+demo	0x686324	0x4	sub_686298	`sra $8, $8, 0x14`; patch/m1plus_offsets.inc SLIDE_OFFSET
+demo	0x698158	0x4	main_loop_simple_init	the only call to event_queue_create; patch/m1plus_offsets.inc LOOP_POST
+demo	0x69850c	0x4	sub_6984b8	`lw $4, 0x8($16)`, before the only call to window_close; patch/m1plus_offsets.inc IM_KEYBOARD
+demo	0x6a8978	0x4	sub_6a88b8	`addiu $6, $zero, 0x3e8`, before the only call to timer_add; tools/m1plus.py HOLD_KEYS
+demo	0x6a8b4c	0x4	input_device_status_key_long_timer	`lw $2, 0x8($20)` (3rd of 3 such); tools/m1plus.py CALL_SITES
+demo	0x6a8b50	0x4	input_device_status_key_long_timer	`lw $4, 0xc($20)`; tools/m1plus.py CALL_SITES
+demo	0x6a8b54	0x4	input_device_status_key_long_timer	`subu $2, $18, $2`, before the only call to window_manager; tools/m1plus.py CALL_SITES
+demo	0x6a8b58	0x4	input_device_status_key_long_timer	`subu $4, $3, $4`, before the only call to window_manager; tools/m1plus.py CALL_SITES
+demo	0x6a8b5c	0x4	input_device_status_key_long_timer	`sltu $5, $18, $2`, before the only call to window_manager; tools/m1plus.py CALL_SITES
+demo	0x6a8b60	0x4	input_device_status_key_long_timer	`bne $4, $5, +4 words`, before the only call to window_manager; tools/m1plus.py CALL_SITES
+demo	0x6a8b64	0x4	input_device_status_key_long_timer	`sltiu $2, $2, 0x3e8`, before the only call to window_manager; tools/m1plus.py HOLD_KEYS
+demo	0x6a8b68	0x4	input_device_status_key_long_timer	`bnez $2, +50 words` (3rd of 5 such), before the only call to window_manager; tools/m1plus.py CALL_SITES
+demo	0x6a8c24	0x4	input_device_status_key_long_timer	`addiu $2, $zero, 0x1`; tools/m1plus.py KEY_EMITTED
+demo	0x6f8868	0x4	emitter_on_with_tag	`lw $3, 0x0($16)` (2nd of 2 such), after "emitter_on_with_tag"; patch/m1plus_nav_audioset.c audioset_again
+hciplayer	0x4091a4	0x4	sub_409024	`sw $4, 0x205c($5)`; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x421a9c	0x4	mplayer_main	`sw $zero, 0x1fe8($3)` (3rd of 9 such), after " '%s'"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x421e64	0x4	mplayer_main	`swc1 $f0, 0x2084($3)` (1st of 4 such), after "main"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x422734	0x4	mplayer_main	`lui $4, 0x89` (26th of 37 such), after "xit}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x423314	0x4	mplayer_main	`lw $4, -0x4fd0($21)` (14th of 17 such), after "key_events"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42331c	0x4	mplayer_main	`sw $5, 0x14($4)`, after "key_events"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42b1c4	0x4	mplayer_seek	the only call to hci_dac_mute, after "seek_audio_reset"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bb78	0x4	gapless_preload_thread	`sw $4, 0x1fe8($2)` (1st of 2 such), after "lavf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bb7c	0x4	gapless_preload_thread	`lui $2, 0xb1` (8th of 14 such), after "lavf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bbe0	0x4	gapless_preload_thread	`sw $3, 0x1fe8($2)` (3rd of 5 such), before 1st of 2 calls to sub_4a6864, after "lavf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bc04	0x4	gapless_preload_thread	`move $2, $zero`, after "lavf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bc4c	0x4	gapless_preload_thread	`sw $3, 0x1fe8($2)` (4th of 5 such), before 3rd of 3 calls to sub_44661c, after "lavf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bc74	0x4	gapless_preload_thread	`sw $3, 0x1fe8($2)` (5th of 5 such), before 2nd of 2 calls to sub_4a6864, after "lavf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bfbc	0x4	mcl_command_handler	`bnez $2, +291 words` (2nd of 16 such), after "get_cache_buffer"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c0c8	0x4	mcl_command_handler	`beqz $3, +9 words` (2nd of 2 such), after "get-music-info"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c0ec	0x4	mcl_command_handler	`sw $2, 0x1c($sp)`, after "get-music-info"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c2c4	0x4	mcl_command_handler	`addiu $3, $zero, 0x2` (1st of 5 such), before 1st of 28 calls to strtol, after "mcl-closegapless"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c2c8	0x4	mcl_command_handler	`lw $4, 0x1fe8($2)` (2nd of 6 such), before 1st of 28 calls to strtol, after "mcl-closegapless"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c2cc	0x4	mcl_command_handler	`bne $4, $3, -176 words` (1st of 2 such), before 1st of 28 calls to strtol, after "mcl-closegapless"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c4bc	0x4	mcl_command_handler	`addiu $2, $21, 0x7bc0`, after "{mcl-pcmstate\%d}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c5e8	0x4	mcl_command_handler	`lw $2, 0x1b20($sp)`, after "{mcl-getuvmeter\%d|%d}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c9f4	0x4	mcl_command_handler	`addiu $3, $zero, 0x2` (3rd of 5 such), after "{mcl-getuvmeter\%d|%d}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c9f8	0x4	mcl_command_handler	`lw $4, 0x1fe8($2)` (3rd of 6 such), after "{mcl-getuvmeter\%d|%d}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42c9fc	0x4	mcl_command_handler	`bne $4, $3, +3 words` (2nd of 2 such), before 8th of 13 calls to strcmp, after "{mcl-getuvmeter\%d|%d}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42cf20	0x4	mcl_command_handler	`lw $2, -0x4fd0($2)` (11th of 13 such), after "{player-status\ready}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42cf24	0x4	mcl_command_handler	`lw $2, 0x2c($2)` (12th of 13 such), after "{player-status\ready}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42cf28	0x4	mcl_command_handler	`lw $2, 0x3c($2)` (13th of 13 such), after "{player-status\ready}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42cf30	0x4	mcl_command_handler	`beqz $2, +153 words` (16th of 18 such), before 11th of 13 calls to strcmp, after "{player-status\ready}"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42d3dc	0x4	mcl_command_handler	`sw $6, 0x2034($5)` (1st of 2 such), after "set-gapless"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42d618	0x4	mcl_command_handler	`sw $6, 0x2034($5)` (2nd of 2 such), after "set-gapless"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42d820	0x4	sock_play_thread	`nop` (7th of 8 such), before the only call to mcl_command_handler, after "k_play"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42d824	0x4	sock_play_thread	the only call to mcl_command_handler, after "k_play"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42d828	0x4	sock_play_thread	`addiu $4, $sp, 0x20`, the delay slot of the only call to mcl_command_handler, after "k_play"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42d864	0x4	sock_play_thread	`sw $2, -0x4d10($22)`, after "k_play"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42da10	0x4	sub_42d9f4	`lw $2, 0x2034($17)` (1st of 3 such), before the only call to usleep; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42da28	0x4	sub_42d9f4	the only call to usleep; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42da4c	0x4	sub_42d9f4	`lw $2, 0x2034($17)` (2nd of 3 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42fde4	0x4	fill_audio_out_buffers	`bnez $2, +60 words` (7th of 8 such), after "oss"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42fed4	0x4	fill_audio_out_buffers	the only call to sub_42920c, after "oss"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x430074	0x4	sub_42ff70	`lw $2, -0x4fd0($16)` (3rd of 9 such), before the only call to pthread_mutex_lock; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x43007c	0x4	sub_42ff70	`lw $5, 0x4($2)` (1st of 2 such), before the only call to pthread_mutex_lock; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x430290	0x4	sub_42ff70	the only call to sub_4a5600; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x430294	0x4	sub_42ff70	`addiu $4, $zero, 0x4e20`, the delay slot of the only call to sub_4a5600; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438208	0x4	ao_alsa_get_space	`lw $4, 0x2740($2)`, the delay slot of the only call to snd_pcm_status; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438248	0x4	ao_alsa_get_space	`lw $3, 0x2730($3)` (1st of 2 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4386ec	0x4	sub_4383b0	`addiu $sp, $sp, -0x30`, after ":AES0=6"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x43887c	0x4	sub_4383b0	3rd of 3 calls to snd_pcm_pause, after ":AES0=6"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438bbc	0x4	ao_alsa_init	`addiu $6, $6, -0xc` (3rd of 45 such), before 3rd of 30 calls to sub_44661c, after "device"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438cd8	0x4	ao_alsa_init	`lw $2, 0x2054($20)` (1st of 8 such), before 5th of 30 calls to sub_44661c, after "default"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438d00	0x4	ao_alsa_init	`lw $2, 0x2058($2)` (3rd of 8 such), after "default"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438d14	0x4	ao_alsa_init	`lw $2, 0x2054($20)` (2nd of 8 such), after "default"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438d38	0x4	ao_alsa_init	`lw $4, 0x2724($3)` (2nd of 2 such), after "default"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438d50	0x4	ao_alsa_init	`lw $4, 0x2740($21)` (1st of 21 such), before the only call to snd_pcm_drain, after "default"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x438ddc	0x4	ao_alsa_init	`addiu $2, $zero, 0x1` (2nd of 10 such), after "default"; patch/m1plus_offsets.inc VIS_LATENCY_MS
+hciplayer	0x438de0	0x4	ao_alsa_init	`lw $18, 0x2714($16)`, after "default"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439204	0x4	ao_alsa_init	`sw $zero, 0x2714($16)` (1st of 4 such), before 3rd of 4 calls to ioctl, after "surround51"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439210	0x4	ao_alsa_init	3rd of 4 calls to ioctl, after "surround51"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439450	0x4	ao_alsa_init	`addiu $6, $fp, 0x17c`, before the only call to snd_pcm_hw_params_set_buffer_time_near, after "non-"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439458	0x4	ao_alsa_init	`sw $2, 0x2730($16)` (1st of 4 such), before the only call to snd_pcm_hw_params_set_buffer_time_near, after "non-"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x43945c	0x4	ao_alsa_init	the only call to snd_pcm_hw_params_set_buffer_time_near, after "non-"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439574	0x4	ao_alsa_init	`lw $2, 0x184($fp)` (7th of 8 such), before the only call to snd_pcm_format_description, after "non-"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4395d0	0x4	ao_alsa_init	`lw $2, 0x2058($2)` (5th of 8 such), before the only call to usleep, after "non-"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439788	0x4	ao_alsa_init	`lw $3, -0x4c9c($3)` (4th of 6 such), before the only call to snd_config_update_free_global, after "hw:1,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4397ac	0x4	ao_alsa_init	`b -573 words` (44th of 77 such), after "hw:1,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4397d0	0x4	ao_alsa_init	`lui $2, 0x1` (46th of 51 such), after "hw:2,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4397d4	0x4	ao_alsa_init	`ori $2, $2, 0x86a0` (2nd of 2 such), after "hw:2,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4397dc	0x4	ao_alsa_init	`sw $2, 0x17c($fp)` (2nd of 2 such), after "hw:2,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4399fc	0x4	ao_alsa_init	`sw $2, -0x4c60($23)`, before 10th of 24 calls to snd_strerror, after "plughw:1,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439a90	0x4	ao_alsa_init	13th of 24 calls to snd_strerror, after "plughw:1,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439ab4	0x4	ao_alsa_init	`lui $3, 0x1` (18th of 19 such), after "hw:1,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439ab8	0x4	ao_alsa_init	`ori $3, $3, 0x86a0`, after "hw:1,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x439ac0	0x4	ao_alsa_init	`sw $3, 0x17c($fp)`, after "hw:1,0"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x43b42c	0x4	sub_43af18	`lw $2, -0x4c50($2)` (1st of 3 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x43b4ac	0x4	sub_43af18	the only call to snd_pcm_writei; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x43b7ac	0x4	hci_dac_mute	`lw $4, 0x2724($3)`; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x43b8d4	0x4	sub_43b800	the only call to inet_aton; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x46c6a4	0x4	sacd_iso_fill	`sw $3, 0x2074($2)` (1st of 2 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x479060	0x4	demux_sacd_iso_open	`lui $2, 0xb1` (11th of 14 such), before the only call to sub_46c238, after "dsf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x479070	0x4	demux_sacd_iso_open	`lui $2, 0xb1` (12th of 14 such), before the only call to sub_46c238, after "dsf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x479130	0x4	demux_sacd_iso_open	`sw $4, 0x2074($3)` (2nd of 2 such), after "dsf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x47b4ac	0x4	sub_47ae14	`sw $3, 0x2074($2)` (2nd of 5 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x47b7f8	0x4	sub_47ae14	`sw $3, 0x2074($2)` (4th of 5 such), after "dsdiff_read_prop_snd"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x47cb9c	0x4	sub_47ca64	`sw $3, 0x2074($2)` (1st of 5 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x47d35c	0x4	sub_47ca64	`sw $3, 0x2074($2)` (4th of 5 such), after "data"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x480270	0x4	filter_n_bytes	the only call to sub_44d870; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x480b14	0x4	aac_scan_adts_duration	`lui $2, 0xb1` (2nd of 3 such), after ".aac"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x480b20	0x4	aac_scan_adts_duration	`lui $2, 0xb1` (3rd of 3 such), after ".aac"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x483034	0x4	read_asf_header	`lui $2, 0xb1` (12th of 14 such), after "AspectRatioY"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x483040	0x4	read_asf_header	`lui $2, 0xb1` (13th of 14 such), after "AspectRatioY"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4862c4	0x4	demux_open_stream	`lw $2, 0x2070($18)` (1st of 4 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48632c	0x4	demux_open_stream	3rd of 6 calls to a pointer; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x486334	0x4	demux_open_stream	`bnez $2, -50 words` (4th of 6 such), before 5th of 7 calls to sub_485c38; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x486378	0x4	demux_open_stream	4th of 6 calls to a pointer; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x486380	0x4	demux_open_stream	`beqz $2, -92 words` (6th of 10 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48c174	0x4	sub_48c004	`lw $4, 0xc70($4)`, before the only call to free; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48cb14	0x4	sub_48c8dc	`addiu $sp, $sp, -0x78` (1st of 2 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48cd48	0x4	sub_48c8dc	`lw $2, 0x6454($2)` (1st of 3 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48cd60	0x4	sub_48c8dc	`sw $zero, 0x6454($2)` (1st of 3 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48db3c	0x4	sub_48c8dc	`addiu $sp, $sp, -0x78` (2nd of 2 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48dda8	0x4	sub_48c8dc	`move $21, $fp` (2nd of 3 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48ddac	0x4	sub_48c8dc	`move $17, $23` (3rd of 4 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48df7c	0x4	sub_48c8dc	`lw $2, 0x30($sp)` (2nd of 2 such), before 19th of 19 calls to free; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48df80	0x4	sub_48c8dc	`subu $4, $4, $2`, before 19th of 19 calls to free; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48df84	0x4	sub_48c8dc	`sra $2, $4, 0x1f` (1st of 2 such), before 19th of 19 calls to free; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48e184	0x4	sub_48c8dc	`sw $4, 0x6454($2)`; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48e19c	0x4	sub_48c8dc	`blez $4, +726 words` (2nd of 2 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48e670	0x4	sub_48c8dc	`bnez $2, -562 words` (22nd of 29 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x48fd44	0x4	sub_48f040	1st of 3 calls to sub_48c630; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4904cc	0x4	sub_48f040	`bnez $2, +2217 words` (16th of 43 such), before 3rd of 6 calls to free; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x490520	0x4	sub_48f040	4th of 8 calls to malloc; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x491530	0x4	sub_48f040	`bltz $16, +356 words`; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4915d4	0x4	sub_48f040	`lw $6, 0xc0($fp)` (2nd of 2 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x491ac0	0x4	sub_48f040	`lw $3, 0x28($23)` (8th of 15 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x492ef8	0x4	sub_48f040	2nd of 3 calls to sub_48c630; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x493334	0x4	sub_48f040	`b -1565 words` (217th of 288 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x493984	0x4	sub_48f040	3rd of 3 calls to sub_48c630, after "ID3"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x493d24	0x4	sub_48f040	the only call to sub_486838, after "ID3"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4ad3f0	0x4	sub_4ad03c	`addiu $sp, $sp, -0x28`, before 1st of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4ad3f4	0x4	sub_4ad03c	`addiu $5, $zero, 0x48`, before 1st of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4ad430	0x4	sub_4ad03c	`addiu $3, $3, -0x299c, forming af_lavcresample_uninit` (2nd of 3 such), before 2nd of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4ad438	0x4	sub_4ad03c	`sw $3, 0x8($16)` (3rd of 4 such), before 2nd of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4ad440	0x4	sub_4ad03c	`addiu $3, $3, -0x2b74` (3rd of 3 such), before 2nd of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4ad44c	0x4	sub_4ad03c	`sw $3, 0xc($16)`, the delay slot of 2nd of 2 calls to calloc, after "%d:%d:%d"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4ad6a0	0x4	af_lavcresample_uninit	the only call to sub_41e330; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4afb7c	0x4	lavf_check_file	`addiu $4, $zero, 0xc38`, the delay slot of the only call to calloc, after "hls,applehttp"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4afc3c	0x4	sub_4afbe4	1st of 5 calls to sub_6eb738, after "language"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4b35bc	0x4	ad_libmad_read_frame	the only call to sub_48559c; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x517a28	0x4	sub_5173b8	7th of 8 calls to sub_6f5248, after "../"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x523f40	0x4	sub_523c34	the only call to a pointer; tools/m1plus.py COVER_PAUSE
+hciplayer	0x5b7bd8	0x4	flac_decode_frame	`lwc1 $f1, 0x6450($2)`; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x5b7be0	0x4	flac_decode_frame	`bc1t 0x5b8ef4`; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x5b7be8	0x4	flac_decode_frame	`lw $2, 0xc($16)` (2nd of 29 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x5b8258	0x4	flac_decode_frame	`move $2, $20` (1st of 5 such); tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x5b84c8	0x4	flac_decode_frame	`lui $6, 0x8f` (15th of 24 such), before 9th of 21 calls to sub_6f207c; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x5b8ef4	0x4	flac_decode_frame	`b -651 words` (47th of 53 such), before 18th of 21 calls to sub_6f207c; tools/m1plus.py PLAYER_PROFILE

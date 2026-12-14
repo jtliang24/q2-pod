@@ -10,6 +10,8 @@ import pytest
 import host
 import art as tools_art  # tools/, on the path host.py set: the art's own sizes
 from conftest import NAVIGATION_SOURCE, O, Config, Deques, Files, Externpic, ask_cover, channels_low_first, in_fork, m1_only, rgba, ui_name
+from test_nav_painters import bright
+from test_card_theme import ct, ct_fields  # noqa: F401 (fixtures)
 
 THEMES = host.tools_theme.builtins()
 SETS = host.tools_theme.geometry_sets(THEMES)
@@ -22,8 +24,8 @@ W_PARENT = O['W_PARENT']
 CANVAS_LCD, LCD_FILL, LCD_TEXT = O['CANVAS_LCD'], O['LCD_FILL_COLOR'], O['LCD_TEXT_COLOR']
 SCROLL_X, SCROLL_Y, CONTENT_H = O['SCROLL_X'], O['SCROLL_Y'], O['VIEW_CONTENT_H']
 KEY_NEXT, KEY_PREV, KEY_CENTER = O['KEY_NEXT'], O['KEY_PREV'], O['KEY_CENTER']
-PCT_W, BODY_W, BODY_H, NUB_W, NUB_H, GAP = (O[k] for k in ('BATT_PCT_W', 'BATT_BODY_W', 'BATT_BODY_H', 'BATT_NUB_W',
-                                                           'BATT_NUB_H', 'BATT_GAP'))
+PCT_W, BODY_W, BODY_H, NUB_W, GAP = (O[k] for k in ('BATT_PCT_W', 'BATT_BODY_W', 'BATT_BODY_H', 'BATT_NUB_W',
+                                                           'BATT_GAP'))
 INSIDE_W, INSIDE_H, ROOM, STATUS_GAP, BT_REACH = (O[k] for k in ('BATT_INSIDE_W', 'BATT_INSIDE_H', 'BATT_ROOM',
                                                                  'STATUS_GAP', 'BT_REACH'))
 CODECS = re.findall(r'"(\w+)"', host.ROOT.joinpath('patch/offsets.inc').read_text().split('#define BT_CODECS', 1)[1].split('\n')[0])
@@ -43,11 +45,6 @@ def read_wide(p):
     while p and C.c_uint.from_address(p + 4 * len(out)).value:
         out.append(chr(C.c_uint.from_address(p + 4 * len(out)).value))
     return ''.join(out)
-
-
-def lum(c):
-    """A colour's channels summed: which of two is lighter, in either byte order."""
-    return sum(c >> s & 255 for s in (0, 8, 16))
 
 
 def within(inner, outer, slack=0):
@@ -79,7 +76,7 @@ def has(runs, text):
 
 PTRS = set('''msg_win bar_bt bar_wifi bar_pct bar_slot bar_icon bar_idle bar_state bar_eq bar_title np_win np_pos
     np_album np_slider np_remain np_elapsed np_cover np_title np_slide np_lrc slider_win slider_w slider_sw slider_hint
-    t9_page t9_back kb_win search_win search_tabs pl_box stream_art stream_bar genre_label number_face'''.split())
+    t9_page t9_back kb_win search_win search_tabs pl_box stream_art genre_label number_face'''.split())
 BYTES = {'slider_kind'}
 UNSIGNED = set('''codec_timer batt_key bar_timer np_hash np_art np_marquee np_remain_timer np_fit_timer np_press
     np_press_at scrub_timer scrub_track settle_timer lyric_song lyric_rows_song
@@ -691,6 +688,22 @@ def test_classics_percent_shows_beside_bluetooth_wifi_and_the_play_state(fw, st,
     assert slot_width(ui, bar) == 2 * 8 + 13
 
 
+COMPACT = next(t for t in THEMES if t['id'] == 'compact')
+
+
+@pytest.mark.parametrize('status, mode', [(2, 0), (0, 2)])
+def test_compacts_group_holds_the_play_state_as_classics_row_does(fw, st, ui, status, mode):
+    """Compact's set's bar holds the title, as Classic's does, so the play state shares the battery's group: with every
+    icon, Icon + Percent fits beside a hidden play state and drops to the icon (the stock battery's fall) beside one."""
+    theme(fw, st, COMPACT, BATTERY=2)
+    bar = Bar(fw, ui)
+    crowded(fw, ui, bar)
+    fw.mock('mclGetPlayStatus', lambda *_: status)
+    st.pct_digit, st.pct_sign = 8, 13  # 37 px for 100%: 89 px of BATT_ROOM without the play state, 111 with it
+    Paint(fw, ui, bar)()
+    assert ui.shown[bar.state] == (status == 2) and st.batt_mode == mode
+
+
 @pytest.mark.parametrize('look', [0, 1])  # Classic's own bar, and a flat one on Classic's row
 def test_classics_percent_is_centred_on_the_icons_row_not_the_bar(fw, st, ui, look):
     """Classic's icon row is 22 px of its 26 px bar: digits centred on the bar's height sat 2 px under the icons."""
@@ -1047,6 +1060,20 @@ def test_the_bar_names_the_page_in_front(fw, st, ui, name, navbar, want):
     assert len(fw.calls('widget_set_text')) == sets  # the same title is written once
 
 
+def test_a_card_themes_caps_bar_names_the_page_in_capitals_once(fw, st, ui):
+    from test_nav_loop import Card, Clock
+    Clock(fw)
+    Card(fw, {'/mnt/data/q2pod-theme': b'q2theme 1\ncaps bar\nend\n'})
+    theme(fw, st, TIMETITLE=0)
+    bar = Bar(fw, ui)
+    top = window(ui, 'display_page', 'Display')
+    bar_title(fw, bar, top)
+    assert ui.text(bar.clock) == 'DISPLAY'
+    sets = len(fw.calls('widget_set_text'))
+    bar_title(fw, bar, top)
+    assert len(fw.calls('widget_set_text')) == sets  # compared as it shows: written once
+
+
 @pytest.mark.parametrize('title, shown', [('Display', 1), ('', 0), ('(null)', 0)])
 def test_a_page_without_a_hidden_title_gives_the_clock_back(fw, st, ui, title, shown):
     theme(fw, st, TIMETITLE=0)
@@ -1118,6 +1145,35 @@ def test_classics_own_title_takes_the_clocks_room_up_to_eq(fw, st, ui):
     ui.set_text(bar.title, '')
     bar_title(fw, bar, 0)
     assert ui.box(bar.title)[2] == 91 and len(ui.due('clock_due')) == 1
+
+
+@pytest.mark.parametrize('pick, beside', [(True, 103), (False, 109)])
+def test_classics_title_ends_short_of_a_picks_wider_clock(fw, st, ui, pick, beside):
+    """Time in Title on, from the first paint: under a pick's face, digits wider than Classic's would put the widest
+    clock ('0' 11.5 px, so 4 x 11.5 + 4 = 50 px, from 135 + 27 = 162) where a long title's ellipsis ends (109 px from
+    57, 2 px in: 164), so the title's text stops STATUS_GAP short of it; it takes the clock's room while the clock
+    makes way, then that box again. Classic's own face, no pick, keeps the box as built and measures nothing."""
+    theme(fw, st, CLASSIC)
+    bar = Bar(fw, ui, title=True)
+    st.bar_title, st.bar_eq = bar.title, bar.eq
+    ui.place(bar.title, 57, -1, 109, 25)  # tools/ipod.py status_metrics: Classic's set's boxes
+    ui.place(bar.clock, 135, -1, 105, 25)
+    face = C.create_string_buffer(b'q2-theme', 0x200)
+    fw.var('theme_fonts__faces', C.c_void_p * 2)[1] = C.addressof(face) if pick else None
+    fw.mock('stbtt_FindGlyphIndex', lambda *_: 7)
+    fw.mock('widget_get_canvas', lambda *_: 0x1000)
+    fw.mock('canvas_measure_text', lambda c, s, n, *_: {'1': 6.0, ':': 4.0}.get(chr(C.c_uint.from_address(s).value), 11.5))
+    bar_title(fw, bar, window(ui, 'display_page', 'Display'))
+    assert ui.box(bar.title)[2] == beside and len(ui.due('bar_repaint')) == pick
+    # the clock's face (the asset's) at Classic's bar px
+    assert [(C.string_at(c[1][1]), c[1][2]) for c in fw.calls('canvas_set_font')] == [(b'classic-light', 21)] * pick
+    ui.set_text(bar.title, 'Albums')
+    st.time_title = 0
+    bar_title(fw, bar, 0)
+    assert ui.box(bar.title)[2] == 240 - 57 and ui.text(bar.clock) == ''
+    st.time_title = 1
+    bar_title(fw, bar, 0)
+    assert ui.box(bar.title)[2] == beside and st.bar_titled == 0
 
 
 def test_classics_clock_makes_way_on_home_with_no_wordmark(fw, st, ui):
@@ -1213,7 +1269,24 @@ def test_set_time_and_update_library_give_their_title_the_clock_s_room(fw, st, u
     assert ui.box(bar.title) == box and st.bar_titled == 0
 
 
-def test_another_dialog_or_a_slider_page_keeps_the_clock(fw, st, ui):
+@pytest.mark.parametrize('store, timetitle, held', [(1, 1, True), (1, 0, False), (0, 1, False)])
+def test_an_installed_themes_update_library_title_keeps_to_the_room_before_the_clock(fw, st, ui, ct, store, timetitle,
+                                                                                    held):
+    """An installed theme's bar.png may draw a box where the clock sits (Winamp's): with Time in Title on, the scan's
+    dialog keeps its clock there and its title keeps the box beside it, cut short as any page's, so the box is never
+    left empty. Time in Title off, every page's title takes the clock's room, this one's too."""
+    theme(fw, st, COMPACT, TIMETITLE=timetitle)
+    ct('store', C.c_int).value = store
+    bar = Bar(fw, ui, title=True, eq_x=-40)
+    st.bar_title, st.bar_eq = bar.title, bar.eq
+    ui.set_text(bar.title, 'UPDATE LIBRARY')
+    box = ui.box(bar.title)
+    top = window(ui, 'updatemusic_dialog')
+    ui.types[top] = b'dialog'
+    st.msg_win = top
+    bar_title(fw, bar, top)
+    assert st.bar_titled == (not held) and (held or ui.text(bar.clock) == '')
+    assert (ui.box(bar.title) == box) == held
     theme(fw, st, CLASSIC)
     bar = Bar(fw, ui, title=True)
     st.bar_title = bar.title
@@ -1934,14 +2007,6 @@ def test_a_scrubs_cue_is_a_diamond_at_the_fills_end_kept_in_the_bar(fw, ui, now,
     assert {r[0] + r[2] // 2 for r in ink} == {min(max(fill_end, mark), w - 1 - mark)}  # its widest row whole in the bar
 
 
-def test_the_radios_bar_paints_always_full(fw, ui, now, st):
-    bar = ui.widget(now.win, 'bar', 66, 245, 243, 26)
-    st.stream_bar = bar
-    canvas = Canvas(fw)
-    scrubber(fw, bar, canvas)
-    assert {r[2] for r in canvas.rects if r[3] == 1} == {243, 0, 1}  # the band across, none of the track, its end columns
-
-
 def test_a_theme_without_classics_track_paints_no_bar(fw, ui, mcl, st):
     theme(fw, st, MINIMAL)
     now = Now(fw, ui, mcl, st)
@@ -2373,23 +2438,22 @@ def test_smart_awake_holds_the_screen_on_off_the_art_page_while_playing(fw, ui, 
     assert fw.fn('ringnav_smart_awake', C.c_int)() == keep and st.np_slide == lyr.slide
 
 
-# Classic's Spotify and Internet Radio Now Playing (stream_ipod): the local page's places, and the art's frame
+# Classic's Spotify and sources' Now Playing (stream_ipod): the local page's places, and the art's frame
 # goes with the page that set it.
-def stream(fw, ui, with_bar=True):
-    page = ui.widget(ui.wm, 'radionp_page', 0, 0, 375, 320, kind='window')
+def stream(fw, ui):
+    page = ui.widget(ui.wm, 'sourcenp_page', 0, 0, 375, 320, kind='window')
     art = ui.widget(page, 'art', 0, 0, 166, 166)
     texts = (C.c_void_p * 4)(*[ui.widget(page, f't{i}') for i in range(4)])
     elapsed, remain = ui.widget(page, 'elapsed'), ui.widget(page, 'remain')
-    bar = ui.widget(page, 'bar') if with_bar else None
+    bar = ui.widget(page, 'bar')
     ipod = fw.fn('stream_ipod', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p)
     return ipod(art, C.addressof(texts), elapsed, remain, bar, None), art, texts, elapsed, remain, bar
 
 
 def test_classics_stream_page_takes_the_local_pages_places(fw, ui, st):
     theme(fw, st, CLASSIC)
-    ok, art, texts, elapsed, remain, bar = stream(fw, ui, with_bar=False)
-    assert ok == 1 and st.stream_art == art and st.stream_bar
-    bar = st.stream_bar
+    ok, art, texts, elapsed, remain, bar = stream(fw, ui)
+    assert ok == 1 and st.stream_art == art
     bx, by, bw, bh = ui.box(bar)
     assert bx + bw == 375 - bx and bh == O['NP_BAR_IPOD'] + O['SCRUB_REFLECT_ROWS']
     ex, ey, ew, eh = ui.box(elapsed)
@@ -2417,7 +2481,7 @@ def test_the_stream_arts_frame_goes_with_its_own_page_only(fw, ui, st):
     ui.emit(old, O['EVT_DESTROY'])
     assert st.stream_art == new
     ui.emit(new, O['EVT_DESTROY'])
-    assert st.stream_art == 0 and st.stream_bar == 0
+    assert st.stream_art == 0
 
 
 # The full-screen art (ringnav_bigcover): the song name and its shade fade out, the art takes its cover's shape.
@@ -3017,7 +3081,7 @@ def label(canvas):
     """A key's label as drawn twice, its shadow then its ink: (text, shadow's offset down, shadow lighter, px)."""
     (text, shadow, _, under, _), (again, rect, (_, px), ink, _) = canvas.texts
     assert text == again and shadow[::2] == rect[::2]
-    return text, shadow[1] - rect[1], lum(under) > lum(ink), px
+    return text, shadow[1] - rect[1], bright(under) > bright(ink), px
 
 
 def test_the_keys_faces_and_labels(fw, st, ui):
@@ -3047,6 +3111,34 @@ def test_a_pinyin_letter_key_paints_as_a_letter(fw, st, ui):
     kb, cand, row = keyboard(fw, ui)
     plain, pinyin = paint_key(fw, ui, row, '2', 'abc'), paint_key(fw, ui, row, 'key:2', 'ABC')
     assert label(pinyin)[1:] == label(plain)[1:] and mid_row(pinyin, 60) == mid_row(plain, 60)
+
+
+def test_a_kana_key_paints_as_a_letter_and_a_row_key_as_a_page_key(fw, st, ui):
+    """A Japanese pack's kana pages (build.py's T9_KANA): a key that types its kana is a letter key, light, at a
+    letter's size (27, default.ttf's 22); the row keys, the toggle (ぁ, the あ row's) and カナ are page keys, slate, so
+    the rows read apart."""
+    theme(fw, st, CLASSIC)
+    kb, cand, row = keyboard(fw, ui)
+    letter, fn = paint_key(fw, ui, row, '2', 'abc', w=68, h=60), paint_key(fw, ui, row, 'page:123', '123', w=68, h=60)
+    for name, text in (('こ', 'こ'), ('ー', 'ー'), ('！', '！')):
+        key = paint_key(fw, ui, row, name, text, w=68, h=60)
+        assert label(key) == (text, *label(letter)[1:3], 22) and mid_row(key, 68) == mid_row(letter, 68)
+    for name, text in (('page:kana1', 'か'), ('page:kana15', 'ぁ'), ('page:kata', 'カナ')):
+        key = paint_key(fw, ui, row, name, text, w=68, h=60)
+        assert label(key) == (text, *label(fn)[1:3], 20) and mid_row(key, 68) == mid_row(fn, 68)
+
+
+def test_the_capitals_arrow_paints_as_a_letter_key_with_a_dark_arrow(fw, st, ui):
+    """The arrow is the one case key: on the capitals (page:lower, no label) it is lit, a letter key's face with the dark
+    arrow; on the lower page (page:upper) a function key's with the white one. A labelled page:lower (abc, or a
+    Chinese pack's 中) is a function key."""
+    theme(fw, st, CLASSIC)
+    kb, cand, row = keyboard(fw, ui)
+    plain, lower, caps, abc = (paint_key(fw, ui, row, n, t) for n, t in (('2', 'abc'), ('page:upper', None),
+                                                                          ('page:lower', None), ('page:lower', 'abc')))
+    assert [art for art, _ in lower.images] == [b'classic_light_kb_shift']
+    assert [art for art, _ in caps.images] == [b'classic_light_kb_caps'] and caps.texts == []
+    assert mid_row(caps, 60) == mid_row(plain, 60) != mid_row(lower, 60) == mid_row(abc, 60)
 
 
 @pytest.mark.parametrize('w, h', [(60, 50), (61, 47)])
@@ -3190,7 +3282,7 @@ def test_new_playlist_is_the_keyboards_page_with_a_field_and_its_name_on_the_bar
     ui.run(due)  # the next pass: stock's init has written its own hint
     assert ui.prop(edit, b'tips') == b'Playlist Name' and ui.text(bar.title) == 'New Playlist'
     hint, ink = (ui.ints[edit, key] & 0xffffffff for key in (b'style:empty:tips_text_color', b'style:normal:text_color'))
-    assert lum(hint) > lum(ink)  # a muted hint, lighter than the typed text on the white field
+    assert bright(hint) > bright(ink)  # a muted hint, lighter than the typed text on the white field
     ui.emit(win, O['EVT_DESTROY'], 0)
     assert st.pl_box == 0 and ui.run(ui.timer_add(ui.fn('classic_pages__pl_box_due'), 0, 0)) == 0
 
@@ -3210,7 +3302,7 @@ def test_rename_hints_the_playlists_own_name(fw, st, ui, rename_row, rows, at, t
     ui.run(ui.due('pl_box_due')[0])
     assert ui.prop(edit, b'tips') == tips
     hint, ink = (ui.ints[edit, key] & 0xffffffff for key in (b'style:empty_focus:tips_text_color', b'style:normal:text_color'))
-    assert lum(hint) < lum(ink)  # stored flipped, as the typed text's ink: Light Mode's hook turns both back
+    assert bright(hint) < bright(ink)  # stored flipped, as the typed text's ink: Light Mode's hook turns both back
 
 
 def test_a_playlist_dialog_missing_a_part_stays_stocks(fw, st, ui):

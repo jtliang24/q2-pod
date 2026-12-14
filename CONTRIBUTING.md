@@ -15,13 +15,25 @@ Ideas go in a feature request issue or on Discord. Security problems go through 
 
 ## Adding an app
 
-Apps live in their own repos, not in the firmware. The quickest start is to point Claude, or the assistant you use, at the app closest to yours and at [internals.md's Card apps](docs/internals.md#card-apps), and ask for a new app made the same way:
+Apps live in their own repos, not in the firmware. [docs/design.md](docs/design.md) says how an app looks and behaves on the Q2. The quickest start is to point Claude, or the assistant you use, at the app closest to yours and at [internals.md's Card apps](docs/internals.md#card-apps), and ask for a new app made the same way:
 
 - **Menus Q2 Pod draws** (lists, search, actions, settings rows, in the user's theme): [Mixtape](https://github.com/DiamondBond/q2-mixtape) in C; [Deck](https://github.com/DiamondBond/q2-deck) and [EQ Studio](https://github.com/DiamondBond/q2-eq-studio) in Go, which add a phone page through a QR code.
 - **Logging in to an online service:** [Plex](https://github.com/lampsonlnguyen/q2-plex), and [Vault](https://github.com/js-surya/q2-vault) to keep the login sealed on the card.
 - **The whole screen:** [Videos](https://github.com/DiamondBond/q2-videos) keeps Q2 Pod's menus and plays on the framebuffer; [Buddy](https://github.com/DiamondBond/q2-fidget) and [Groovebox](https://github.com/DiamondBond/q2-groovebox) draw everything themselves; [Emu Hub](https://github.com/lampsonlnguyen/q2-emuhub) runs emulators. The games in [`sources.list`](sources.list) work this way too.
 
 To list one on the App Store page, open a pull request adding a line to [`sources.list`](sources.list): `owner/repo Name`. A game goes under `[Games]`, any other app above it. The repo needs a release with a zip; see [internals.md](docs/internals.md#q2-shelf).
+
+## Listing a theme
+
+Themes live in one repo, [q2-pod-themes](https://github.com/DiamondBond/q2-pod-themes), the only one the App Store's **Themes** tab reads. A theme's pull request goes there, not to [`sources.list`](sources.list) or this repo, with:
+
+- the theme's folder, `themes/<id>/`: `theme.txt` and the files that repo's [FORMAT.md](https://github.com/DiamondBond/q2-pod-themes/blob/main/FORMAT.md) names, `LICENSE.txt` among them when the theme holds a font or copies another project's files;
+- a screenshot for the review, `screenshots/<id>.png`;
+- its line in `themes.list`: `id  version  level  Name`, the fields two or more spaces apart, never a tab. The version and the name are its `theme.txt`'s, and the level is the highest [level](https://github.com/DiamondBond/q2-pod-themes/blob/main/FORMAT.md#levels) of anything the theme holds: a Q2 whose firmware draws fewer levels leaves the theme off the tab, so a theme never half-applies.
+
+The id is the folder's name: lower-case letters and digits in words joined by single hyphens, at most 15 bytes, such as `my-theme`. The Q2 skips a line whose id is one of its own card folders: `coverflow`, `downpic`, `q2`, `sldp` and `tidal`. The version is a whole number of at most 7 digits. Run `python3 tools/check.py` in that repo before the pull request: it checks every theme and `themes.list` with Q2 Pod's own reader, built from a checkout beside it (`--firmware PATH` for another), and needs a C compiler, binutils and fontTools.
+
+Each version is a release of that repo, tagged `<id>-<version>` with the asset `<id>.zip`, the address the Q2 builds from the list line. `tools/pack.py` makes the zip: the folder's files under `Q2Pod/themes/<id>/`, the only folder the Q2 unpacks, 1 MB at most in all. The Q2 installs it only when that `theme.txt`'s `version` line, in its first 510 bytes, is the list's. So a change to a theme is a new version, in `theme.txt` and `themes.list` both, released under its own tag: a theme changed under the same version never shows **UPDATE** on a Q2 that has it.
 
 ## Changing the firmware
 

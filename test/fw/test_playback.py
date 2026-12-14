@@ -101,9 +101,9 @@ class Player:
     def history(self):
         return list(self.s.history[:self.s.hn])
 
-    def up_next(self, limit=64):
-        out = (C.c_uint * limit)()
-        return list(out[:self.upcoming(out, limit)])
+    def up_next(self):
+        out = (C.c_uint * 64)()
+        return list(out[:self.upcoming(out, 64)])
 
     def run(self, limit):
         """The tracks automatic nexts play, until the queue stops or limit of them."""
@@ -584,6 +584,43 @@ def test_repeat_song_repeats_automatically_and_next_moves_on(player):
     at = player.mcl.pos
     assert player.run(3) == [at] * 3
     assert player.next(0) >= 0 and player.mcl.pos == player.order()[player.s.cursor] != at
+
+
+def advanced(player, order, history=(), cursor=0):
+    """Advanced play as it stands part way through this order, these tracks played before the one playing."""
+    plan(player, order, cursor=cursor, shuffle=1)
+    for i, index in enumerate(history):
+        player.s.history[i] = index
+    player.s.hn = len(history)
+
+
+def behind(player, most=64):
+    """View Queue's rows before the playing one (playback_played), the last most of them."""
+    out = (C.c_uint * most)()
+    return out[:player.fw.fn('playback_played', C.c_uint, C.POINTER(C.c_uint), C.c_uint)(out, most)]
+
+
+def test_the_rows_behind_the_playing_track_are_the_tracks_previous_goes_back_through_oldest_first(player):
+    """A track's own replays once, the playing one not among them when it is the last one played, and none the
+    order no longer has."""
+    advanced(player, [0, 1, 2, 3, 4, 5], history=[4, 1, 1, 6, 3, 2])
+    player.mcl.pos = 2
+    assert behind(player) == [4, 1, 3] and behind(player, 2) == [1, 3]
+    player.mcl.pos = 0  # not the last one played: that one is a row too
+    assert behind(player) == [4, 1, 3, 2]
+    player.mcl.pos = 6  # past the order: no row
+    assert behind(player) == []
+
+
+def test_x_of_n_is_the_playing_track_s_place_in_a_shuffle_s_order_and_a_track_s_index_otherwise(player):
+    place = player.fw.fn('playback_place', C.c_uint, C.c_uint)
+    advanced(player, [3, 1, 0, 2], cursor=2)
+    assert place(0) == 2  # the third the shuffle plays
+    assert place(1) == 1 and place(3) == 3  # not the one at the cursor: its index
+    player.s.shuffle = 0
+    assert place(0) == 0  # in order: its index
+    player.s.shuffle, player.s.cursor = 1, 4  # the round played out: no track at the cursor
+    assert place(0) == 0
 
 
 def test_repeat_song_next_at_a_rounds_end_moves_on(player):
@@ -2245,13 +2282,13 @@ def saved(fw, mcl):
     return Saved(fw, mcl)
 
 
-def full_queue(saved, shuffle=1, repeat=REPEAT_ALL, n=9):
+def full_queue(saved, n=9):
     rows = saved.load([saved.song(b'/m/%c/%02d.flac' % (65 + i % 3, i), b'%c' % (65 + i % 3), track=i, cue=(i, i * 2))
                        for i in range(n)], 4)
     saved.mcl.type = LIBRARY
     saved.deques[saved.library][:] = rows
     saved.rng(0xbeef)
-    assert saved.set(0, shuffle) == 1 and saved.set(1, repeat) == 1
+    assert saved.set(0, 1) == 1 and saved.set(1, REPEAT_ALL) == 1
     saved.run(2)
     saved.s.pend[:2], saved.s.npend = saved.up_next()[-2:], 2
     return rows
@@ -3426,6 +3463,64 @@ def test_a_preload_too_long_is_not_opened(saved, fw, mcl):
     assert fw.fn('ringnav_open_preload', C.c_int)() == 1 and mcl.preload == -1
 
 
+@pytest.mark.parametrize('kind', [8, 4])
+def test_a_path_the_player_has_no_room_for_is_neither_started_nor_preloaded(saved, fw, mcl, kind):
+    # stock copies REC_PATH, of any type, into 0x600 bytes and makes each } %0x7d there: 13 + 5n bytes here
+    paths = [b'/mnt/mmc/' + b'}' * n + b'.mp3' for n in (202, 203)] + [b'/' + b'a' * 1022, b'/' + b'a' * 1023]
+    rows = [saved.song(path, kind=kind) for path in paths + [b'']]
+    C.c_uint64.from_address(rows[-1] + O['REC_PATH']).value = 0  # a Tidal row has none
+    saved.load(rows, 0)
+    start, preload = fw.fn('playback_start_fits', C.c_int), fw.fn('ringnav_open_preload', C.c_int)
+    fw.mock('stock_open_preload_trampoline', lambda *_: 7)
+    for at, fits in enumerate((1, 0, 1, 0, 1)):
+        other = 1 if fits else 0  # the index a hook does not read is on a row with the opposite answer
+        mcl.pos, mcl.prepos, mcl.preload = at, other, 0
+        assert start() == fits
+        mcl.pos, mcl.prepos = other, at
+        assert preload() == (7 if fits else 1) and mcl.preload == fits - 1
+    assert fw.var('playback__too_long', C.c_int).value == 0  # no toast: nothing to split
+    assert len(fw.calls('stock_open_preload_trampoline')) == 3
+
+
+def refusing(saved, why):
+    """A queue whose middle track the player refuses (no room for its path, or an MP4 too long for RAM), at it."""
+    saved.disk.files['/b/long.m4b'] = mp4(1 << 26)
+    saved.disk.files['/proc/meminfo'] = b'MemAvailable: 40000 kB\n'
+    middle = b'/mnt/mmc/' + b'}' * 203 + b'.mp3' if why == 'room' else b'/b/long.m4b'
+    return saved.load([saved.song(b'/a/a.flac'), saved.song(middle), saved.song(b'/z/b.flac')], 1)
+
+
+@pytest.mark.parametrize('why', ['room', 'ram'])
+def test_repeat_one_moves_on_from_a_track_the_player_refused(saved, fw, mcl, why):
+    """Stock's Repeat One starts its track again at a natural change: from one playback_start_fits refused, that change
+    asks stock for Next, which moves on, rather than the same refusal on every pass. A change from a track that
+    started, or in another mode, or after a start since, is passed on as it came."""
+    refusing(saved, why)
+    start = fw.fn('playback_start_fits', C.c_int)
+    asked = []
+    fw.mock('stock_next_trampoline', lambda automatic, *_: asked.append(automatic) or 3)
+    mcl.mode = 1
+    assert start() == 0 and saved.next(1) == 3 and saved.next(0) == 3
+    mcl.mode = 0  # List Play: a natural change moves on as it is
+    saved.next(1)
+    mcl.mode, mcl.pos = 1, 0
+    assert start() == 1 and saved.next(1) == 3 and saved.next(0) == 3
+    mcl.pos = 1  # back on the refused track, no start since the one that fitted
+    saved.next(1)
+    assert asked == [0, 0, 1, 1, 0, 1]
+
+
+def test_repeat_song_moves_on_from_a_track_the_player_refused(saved, fw, mcl):
+    """Advanced play's Repeat Song, the same: from a refused track a natural change plays the next; from one that
+    started it plays that one again."""
+    refusing(saved, 'room')
+    start = fw.fn('playback_start_fits', C.c_int)
+    assert saved.set(1, REPEAT_SONG) == 1 and mcl.pos == 1
+    assert saved.order() == [0, 1, 2]
+    assert start() == 0 and saved.next(1) >= 0 and mcl.pos == 2
+    assert start() == 1 and saved.next(1) >= 0 and mcl.pos == 2
+
+
 def tables(saved):
     """Where advanced play's order, groups and ids are: a rebuild takes new ones while the old are held."""
     return (C.cast(saved.s.order, C.c_void_p).value, C.cast(saved.s.groups, C.c_void_p).value,
@@ -3940,8 +4035,8 @@ def test_a_pick_that_keeps_nothing_is_stocks(fw, keeps, player, case):
 
 
 # Calls from stock's own sites, which the C tells by its return address.
-VIEW_QUEUE_RET, UNPLAYABLE_NEXT_RET, SPEED_RECONNECT_RET = 0x53acf8, 0x4f4ddc, 0x51e04c
-PAGE_PICK_RET, ALBUM_PLAY_RET, ALBUMINFO_PLAY_RET = 0x53e514, 0x4a97c0, 0x4ac008
+VIEW_QUEUE_RET, UNPLAYABLE_NEXT_RET, SPEED_RECONNECT_RET = 0x53e818, 0x4f5564, 0x521b0c
+PAGE_PICK_RET, ALBUM_PLAY_RET, ALBUMINFO_PLAY_RET = 0x542034, 0x4a9930, 0x4ac178
 
 
 @pytest.fixture

@@ -1,8 +1,8 @@
 /* M1 Plus: Delete on Library -> Playlists' multi-select. patch/navigation.c includes this where the Q2's
  * ringnav_playlist_delete stands (docs/m1plus-unported.md, "Playlist allocation and deletion"). */
 #if M1PLUS
-/* V2.1 has no playlistsmore_page: playlist_page's Delete button (its click, 0x53dbcc) deletes the rows ticked in
- * pvec_selectrecord. Stock's batch_delete_file (0x4e1408) deletes each header, then its entries, every statement
+/* V2.3 has no playlistsmore_page: playlist_page's Delete button (its click, 0x53f7cc) deletes the rows ticked in
+ * pvec_selectrecord. Stock's batch_delete_file (0x4e1c74) deletes each header, then its entries, every statement
  * its own write with its result ignored, and always says msg_delplaylistsuccess. Here every ticked playlist goes
  * in one BEGIN IMMEDIATE transaction, each header checked by changes(), and success is said only after the commit;
  * a failure rolls back, keeps every playlist and says so. Stock's empty-selection message and confirm stay. */
@@ -23,7 +23,7 @@ int ringnav_playlist_delete(void *ctx, event_t *event) {
     unsigned n = vector_size(chosen), rows = deque_size(list);
     int ok = 0;
     char sql[256];
-    if (pl_db(&db)) goto done; /* waits out a reader, as upstream's delete since 1.8.0 */
+    if (lib_db_open(&db, "PRAGMA busy_timeout=500")) goto done; /* waits out a reader, as upstream's delete */
     if (sqlite3_exec(db, "begin immediate", 0, 0, 0)) goto done;
     for (unsigned i = 0; i < n && i < rows; ++i) {
         if (!*(int *)vector_at(chosen, i)) continue;

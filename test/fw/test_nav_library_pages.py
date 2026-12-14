@@ -13,7 +13,7 @@ import pytest
 
 import host
 import messy_playlists
-from conftest import FNV_PRIME, O, Deques, Files, dir_readdir, favdir_card, fnv1a, high_halves, in_fork, libc, ui_name, stock_stub
+from conftest import FNV_PRIME, O, Deques, Files, box, dir_readdir, favdir_card, fnv1a, high_halves, in_fork, libc, ui_name, stock_stub
 from conftest import Rows as HeldRows  # Rows here is Folder view's list
 from test_addon import Pg  # test_addon.py keeps the mirror
 from test_coverflow import SONGTABLE
@@ -33,7 +33,7 @@ LIBRARY, FOLDER = 0xf001, 1
 STOP, REPEAT = 11, 8  # a handler's RET_STOP; a timer's RET_REPEAT
 PLAYS_FILE, RESUME_FILE = '/mnt/data/ringnav-plays', '/mnt/data/ringnav-resume'
 RATINGS, ALBUM_RATINGS, LENGTHS = '/mnt/data/ringnav-ratings', '/mnt/data/ringnav-album-ratings', '/mnt/data/ringnav-durations-v1'
-FAV_CLICK = 0x53c968  # Now Playing's heart: stock's My Fav toggle
+FAV_CLICK = 0x540488  # Now Playing's heart: stock's My Fav toggle
 TIDAL_DIR, SPOT_DIR = '/mnt/mmc/.tidal', '/mnt/mmc/.spotify'
 DOT = '·'
 HEART, NO_HEART = '♥', '♡'
@@ -340,7 +340,7 @@ def test_hide_duplicate_songs_lists_a_title_and_artist_once(fw, song, on):
     """A cover's tracks in album order (disc, number, path); on (CFDUPSONGS), a track with an earlier one's title tag and
     artist, ASCII case aside, goes, whatever its disc and number. Untitled songs are never copies (disc folders'
     01.flac), and the Unknown card, every untagged song in the library, is left as it is."""
-    Config(fw, **({'CFDUPSONGS': b'1'} if on else {}))
+    Config(fw, CFDUPSONGS=b'1' if on else b'0')
     q = Deques(fw)
     t = [song(b'/m/A/01 One.mp3', b'one', album=b'A', track=1), song(b'/m/A/01 One.flac', b'One', album=b'A', track=1),
          song(b'/m/A/02 Two.flac', b'Two', album=b'A', track=2), song(b'/m/A/CD1/01.flac', album=b'A'),
@@ -1958,10 +1958,6 @@ def test_a_song_has_no_chapters(fw, ui, song, mcl):
     assert Book(fw, ui, song, mcl, path=b'/mnt/mmc/Music/song.mp3').open() is None and not fw.calls('fw_fork')
 
 
-def box(kind, payload):
-    return struct.pack('>I', 8 + len(payload)) + kind + payload
-
-
 def test_a_book_too_long_for_ram_says_so(fw, ui, song, mcl):
     samples = 2 ** 20  # 28 MB of index against 20 MB free
     stsz = box(b'stsz', struct.pack('>3I', 0, 0, samples))
@@ -2345,14 +2341,14 @@ def switches(ui, page):
     return out
 
 
-SERVICES = ['TIDAL', 'Spotify', 'Tidal Downloads', 'Internet Radio', 'AirPlay']
+SERVICES = ['TIDAL', 'Spotify', 'Tidal Downloads', 'AirPlay']
 
 
 def test_configuration_lists_the_caches_erase_stop_and_each_service(fw, ui):
-    page, *_ = configuration(fw, ui, {f'{SPOT_DIR}/.cache-size': b'1024M'}, hide=b'RADIO')
+    page, *_ = configuration(fw, ui, {f'{SPOT_DIR}/.cache-size': b'1024M'}, hide=b'AIRPLAY')
     assert ui.name[page] == 'streamconf_page'
     assert ui.captions(page)[:5] == ['Tidal Cache: 2 GB', 'Spotify Cache: 1 GB', 'Erase Spotify Data', 'Stop Streaming Services', None]
-    assert switches(ui, page) == [(s, s != 'Internet Radio') for s in SERVICES]
+    assert switches(ui, page) == [(s, s != 'AirPlay') for s in SERVICES]
     call(fw, 'stream_config')
     assert ui.windows == [page]
 
@@ -2437,6 +2433,19 @@ def test_an_erase_s_end_with_the_page_gone_writes_nothing(fw, ui):
     assert len(fw.calls('widget_set_text_utf8')) == writes
 
 
+@in_fork  # a toggle wrote a gone label: the host crashed
+def test_a_service_switch_with_the_page_gone_saves_and_writes_no_label(fw, ui):
+    """The page opens once at a time (st.sc_page), so its switch labels are pinned here: a toggle after they went
+    saves, and touches none of them (setting_gone let them go)."""
+    page, _, _, written = configuration(fw, ui)
+    labels = {ui.kids[item][0] for item in ui.kids[ui.view(page)][5:]}
+    ui.close(page)
+    calls = len(fw.calls())
+    fw.fn('settings__svc_toggle', C.c_int, C.c_int)(0)
+    assert written == [b'TIDAL']
+    assert not [c for c in fw.calls()[calls:] if labels & set(c[1])]
+
+
 @pytest.mark.parametrize('kind, status, stops', [(0x2000, 2, 1), (0x2000, 1, 0), (LIBRARY, 2, 0), (FOLDER, 2, 0)])
 def test_stop_streaming_ends_streams_and_leaves_local_music(fw, ui, mcl, kind, status, stops):
     page, *_ = configuration(fw, ui)
@@ -2450,9 +2459,9 @@ def test_stop_streaming_ends_streams_and_leaves_local_music(fw, ui, mcl, kind, s
 def test_a_service_row_hides_it(fw, ui):
     page, _, config, written = configuration(fw, ui, hide=b'TIDAL')
     ui.click(page, 5 + 3)
-    assert written == [b'TIDAL,RADIO'] and switches(ui, page)[3] == ('Internet Radio', False)
+    assert written == [b'TIDAL,AIRPLAY'] and switches(ui, page)[3] == ('AirPlay', False)
     ui.click(page, 5)
-    assert written[-1] == b'RADIO' and switches(ui, page)[0] == ('TIDAL', True)
+    assert written[-1] == b'AIRPLAY' and switches(ui, page)[0] == ('TIDAL', True)
 
 
 # Stock's pages the payload rearranges: Streaming, the Library and About.
@@ -2504,8 +2513,8 @@ def deezer(name=b'Deezer'):
 
 def test_streaming_drops_baidu_and_adds_the_payload_s_services(fw, ui):
     win, view = streaming(fw, ui)
-    assert page_rows(ui, view) == [(c, True) for c in ('TIDAL', 'Qobuz', 'Spotify', 'Tidal Downloads', 'Internet Radio',
-                                                       'AirPlay', 'Configuration')]
+    assert page_rows(ui, view) == [(c, True) for c in ('TIDAL', 'Qobuz', 'Spotify', 'Tidal Downloads', 'AirPlay',
+                                                       'Configuration')]
 
 
 def test_streaming_lists_the_card_s_apps_after_spotify(fw, ui):
@@ -2532,10 +2541,10 @@ def test_a_service_hidden_on_configuration_goes_from_streaming_at_once(fw, ui):
     ui.handler(button, EVT_CLICK)()  # Configuration
     config = ui.top()
     assert ui.name[config] == 'streamconf_page'
-    ui.click(config, 5 + 3)  # Internet Radio's switch
-    assert dict(page_rows(ui, view))['Internet Radio'] is False
+    ui.click(config, 5 + 3)  # AirPlay's switch
+    assert dict(page_rows(ui, view))['AirPlay'] is False
     ui.click(config, 5 + 3)
-    assert dict(page_rows(ui, view))['Internet Radio'] is True
+    assert dict(page_rows(ui, view))['AirPlay'] is True
     ui.click(config, 5 + 0)  # stock's own TIDAL row too
     assert dict(page_rows(ui, view))['TIDAL'] is False
 
@@ -2557,7 +2566,7 @@ def home_pane(fw):
     return list(out)
 
 
-@pytest.mark.parametrize('hide, services', [(b'', 6), (b'RADIO,deez', 4)])
+@pytest.mark.parametrize('hide, services', [(b'', 5), (b'AIRPLAY,deez', 3)])
 def test_home_counts_the_shown_services(fw, hide, services):
     Disk(fw, {**deezer(), **BLOCKS})
     Config(fw, STREAMHIDE=hide)
@@ -2639,9 +2648,9 @@ def test_the_library_s_rows_in_their_order(fw, ui, st, theme, lead):
 
 
 def test_the_library_adds_the_card_s_media_folders_and_upload(fw, ui):
-    # Books is a card app's: its folder is a folder like any other, with no row
-    win, view = library(fw, ui, folders=['/mnt/mmc/podcasts', '/mnt/mmc/AUDIOBOOKS', '/mnt/mmc/Books', '/mnt/mmc/Music'],
-                        token=b'x')
+    # Books and Photos have no row: their folders are folders like any other
+    win, view = library(fw, ui, folders=['/mnt/mmc/podcasts', '/mnt/mmc/AUDIOBOOKS', '/mnt/mmc/Books', '/mnt/mmc/Photos',
+                                         '/mnt/mmc/Music'], token=b'x')
     rows = [c for c, _ in page_rows(ui, view)]
     assert rows[rows.index('Long Songs'):] == ['Long Songs', 'Podcasts', 'Audiobooks', 'Apps', 'Games', 'App Store',
                                                'Upload Scrobbles', 'Update Library']
@@ -3017,7 +3026,23 @@ def test_about_shows_stock_s_version_and_the_payload_s_after_it_without_stock_s_
     assert fw.fn('ringnav_about', C.c_int, C.c_void_p, C.c_void_p)(win, None) == 5
     version, beta = host.tools_build.VERSION, host.tools_build.BETA
     assert about_rows(ui, view) == [ABOUT[0], ('FW. Version', host.tools_build.STOCK_VERSION), ('CFW. Version', version + (f' beta {beta}' if beta else '')),
-                                    *ABOUT[2:]]
+                                    *ABOUT[2:], ('Credits',)]
+
+
+CREDITS = ("Thank you to Shanling, Shanling's software team and Frankie, for the Q2 and the firmware & foundation Q2 Pod "
+           "is built on.\n\nCode\nDiamond, karanthakakr04, tyleree, js-surya & lampson.\n\n"
+           "Apps and games\nlampsonlnguyen, Carbon-66, js-surya & tyleree.")
+
+
+def test_credits_last_in_about_opens_one_page_of_thanks(fw, ui):
+    win, view = about(ui, ABOUT)
+    fw.mock('stock_about_trampoline', lambda *_: 5)
+    fw.fn('ringnav_about', C.c_int, C.c_void_p, C.c_void_p)(win, None)
+    button = ui.kids[ui.kids[view][-1]][0]
+    assert ui.handler(button, EVT_CLICK)() == 0
+    assert [t for t in ui.text.values() if 'Frankie' in t] == [CREDITS]
+    ui.handler(button, EVT_CLICK)()  # again while it is open: no second page
+    assert [t for t in ui.text.values() if 'Frankie' in t] == [CREDITS]
 
 
 @pytest.mark.parametrize('mac, toasts', [('a0:b1:c2:d3:e4:f5', ['a0:b1:c2:d3:e4:f5']), ('', [])])
@@ -3056,26 +3081,23 @@ def test_a_track_too_long_for_ram_does_not_start(fw, ui, song, mcl):
     assert fw.fn('ringnav_start_player', C.c_int)() == -1 and not fw.calls('stock_start_player_trampoline')
 
 
-def test_a_local_track_starts_once_the_streams_let_go(fw, ui, song, mcl):
-    """mclStartPlayer's hook: a playing librespot is told to pause (and says it has) and a radio station's
-    q2video to quit, both before stock opens the DAC's PCM, whose result is the hook's."""
-    files = Files(fw, {'/tmp/q2-librespot.state': b'state=paused\n', '/tmp/q2radio.state': b'state=playing\n'})
+def test_a_local_track_starts_once_spotify_lets_go(fw, ui, song, mcl):
+    """mclStartPlayer's hook: a playing librespot is told to pause (and says it has) before stock opens the DAC's PCM,
+    whose result is the hook's."""
+    Files(fw, {'/tmp/q2-librespot.state': b'state=paused\n'})
     fw.var('fw_ctx_mcl_pdeqplaylist', C.c_uint).value = ui.deques.new([song(b'/m/a.flac')])
     sp = fw.var('spotify__sp', C.c_int * 8)  # launched, sock, playing, paused, local, active
     sp[2], sp[5] = 1, 1
-    rd = fw.var('radio__rd', C.c_int * 3)  # pid, sock, active
-    rd[0], rd[2] = 4242, 1
     clock = [0]
     fw.mock('time_now_ms', lambda *_: clock[0])
     fw.mock('sleep_ms', lambda ms, *_: clock.__setitem__(0, clock[0] + ms))
     fw.mock('fw_socket', lambda *_: 7)
     order: list[object] = []  # each datagram as (socket path, bytes), then stock's start
     fw.mock('fw_sendto', lambda s, data, n, flags, to, *_: order.append((C.string_at(to + 2), C.string_at(data, n))) or n)
-    fw.mock('fw_waitpid', lambda pid, *_: pid)  # q2video quits when told
     fw.mock('stock_start_player_trampoline', lambda *_: order.append('start') or 4)
     assert fw.fn('ringnav_start_player', C.c_int)() == 4
-    assert order == [(b'/tmp/q2-librespot.sock', b's'), (b'/tmp/q2radio.sock', b'q'), 'start']
-    assert (sp[2], sp[5], rd[0], rd[2]) == (0, 0, 0, 0) and '/tmp/q2radio.state' not in files.files
+    assert order == [(b'/tmp/q2-librespot.sock', b's'), 'start']
+    assert (sp[2], sp[5]) == (0, 0)
 
 
 # Era.
@@ -3250,6 +3272,8 @@ def test_the_years_tab_lists_each_year_newest_first_and_a_year_opens_its_albums(
     assert ui.rows(era) == [('90s', '3 albums')]
     fw.fn('store_tabs_key', C.c_int, C.c_void_p, C.c_uint)(era, O['KEY_FWD_BTN'])
     assert len(ui.rows(era)) == 7 and len(db.asked) == asked  # the years are read once a page
+    assert fw.fn('store_tabs_key', C.c_int, C.c_void_p, C.c_uint)(era, O['KEY_FWD_BTN']) == 1  # Next on the last tab
+    assert ui.rows(era)[0] == ('2022', '1 album') and len(ui.rows(era)) == 7 and len(db.asked) == asked  # stays
 
 
 def test_era_opened_again_lists_each_decade_once_and_reads_its_years_again(fw, ui):
@@ -3456,13 +3480,6 @@ def test_a_media_row_whose_folder_went_says_so(fw, ui, kind, name):
     Disk(fw, {'/mnt/mmc/Podcasts': b'a file, not a folder'}, folders=['/mnt/mmc/Music'])
     call(fw, 'media_click', kind)
     assert ui.toasts == [f'No {name} folder on the card'] and not ui.went
-
-
-def test_photos_opens_its_own_page(fw, ui):
-    Disk(fw, folders=['/mnt/mmc/photos'])
-    fw.mock('fw_pthread_create', lambda *_: 0)
-    call(fw, 'media_click', 3)
-    assert ui.name[ui.top()] == 'photos_page' and not ui.went
 
 
 class Folder:
@@ -3967,10 +3984,13 @@ def test_remove_isn_t_offered(fw, ui, why):
     assert PROMPT not in seen and saved == []
 
 
-def test_logins_the_app_can_t_fill_say_so(fw, ui):
+@pytest.mark.parametrize('missing, says', [(1, 'Logins missing: add them back to .scrobble.ini'),
+                                           (2, "Vault didn't answer: try again")])
+def test_logins_the_app_can_t_fill_say_so(fw, ui, missing, says):
+    """1: the app answered without them; 2: it didn't answer (secrets.c), so the copy may well be there."""
     scrobbler = Scrobbler(fw)
     call(fw, 'upload_scrobbles')
     scrobbler.ends(0, 0)
-    scrobbler.up.missing = 1
+    scrobbler.up.missing, scrobbler.up.name = missing, b'Vault'
     ui.fire('upload_wait')
-    assert ui.toasts[1:] == ['Logins missing: add them back to .scrobble.ini']
+    assert ui.toasts[1:] == [says]

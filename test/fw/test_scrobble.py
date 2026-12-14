@@ -350,11 +350,7 @@ def test_requests_carry_credentials_only_over_verified_tls(fw):
     for _, _, _, opts in net.requests:
         assert (opts[64], opts[81], opts[10065]) == (1, 2, CA) and opts[99] == 1  # verify peer and host; no signals
         assert opts[78] > 0 and opts[13] >= opts[78]  # a connect timeout within the whole one
-    flags = (C.c_uint * 4)()
-    ctx = (C.c_void_p * 33)()
-    ctx[0x100 // 8] = C.addressof(flags)
-    assert C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p, C.c_void_p)(net.requests[0][3][20108])(0x9000, C.addressof(ctx), None) == 0
-    assert flags[3] == 0x200000  # X509_V_FLAG_NO_CHECK_TIME: past 2038 the chain still verifies
+        assert 20108 not in opts  # no SSL_CTX_FUNCTION: libcurl's mbedTLS checks no dates, so past 2038 the chain still verifies
 
 
 def test_json_escapes_quotes_backslashes_and_control_bytes(fw):
@@ -377,7 +373,7 @@ def test_listens_go_in_batches_of_50_with_one_session(fw):
     assert [t for b in net.listens() for t, *_ in b] == list(range(1700000000, 1700000051))
 
 
-# A session key in the file (tools/lastfm_key.py puts it where the password was).
+# A session key in the file (Link Last.fm saves it).
 
 KEYED = {('LASTFM', 'USER'): 'u', ('LASTFM', 'SESSION_KEY'): 'SK9', ('LASTFM', 'API_KEY'): 'key',
          ('LASTFM', 'API_SECRET'): 'sec'}
@@ -983,6 +979,15 @@ def test_an_upload_keeps_one_handle_and_never_sends_one_host_s_token_to_the_othe
 def test_the_sent_lines_cross_the_rewrite_s_pieces_whole(fw, pad):
     """A comment and real lines across the 4 KB pieces: every line in .sent once, no part of the comment."""
     lines = b''.join(line(f'A{i}', time=str(1700000000 + i)) for i in range(40))
+    result, card, net = upload(fw, HEADER + line('First') + b'#' + b'c' * pad + b'\n' + lines + b'torn', LB_ONLY)
+    assert result == (1, 1, 41)
+    assert card.files[LOG] == HEADER + b'torn' and card.files[LOG + '.sent'] == line('First') + lines
+
+
+def test_sent_lines_that_end_one_byte_into_a_piece_are_moved_whole(fw):
+    """What was sent ends on a 4 KB piece of one byte, the last line's newline: it goes to .sent with the rest."""
+    lines = b''.join(line(f'A{i}', time=str(1700000000 + i)) for i in range(40))
+    pad = (1 - len(HEADER + line('First') + b'#\n' + lines)) % 4096  # 4096 * k + 1 bytes sent
     result, card, net = upload(fw, HEADER + line('First') + b'#' + b'c' * pad + b'\n' + lines + b'torn', LB_ONLY)
     assert result == (1, 1, 41)
     assert card.files[LOG] == HEADER + b'torn' and card.files[LOG + '.sent'] == line('First') + lines

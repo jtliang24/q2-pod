@@ -22,10 +22,10 @@ About's **CFW. Version** row shows the name, and **FW. Version** the tag.
 1. Add a `- **<VERSION>-m1.<n>**:` entry to the top of [m1plus-changelog.md](m1plus-changelog.md). Its
    text becomes the release notes: one bullet a sentence, or nested bullets as written. After a sync
    that changed `VERSION`, `n` starts again at 1.
-2. Commit, then package in `nix develop`, from stock V2.1's `update.bin` (or the vendor ZIP):
+2. Commit, then package in `nix develop`, from stock V2.3's `update.bin` (or the vendor ZIP):
 
    ```sh
-   python3 tools/release_m1.py package 'stock/M1 Plus Firmware V2.1/update.bin' --out <fresh dir>
+   python3 tools/release_m1.py package 'stock/M1 Plus Firmware V2.3/update.bin' --out <fresh dir>
    python3 test/release_m1.py
    ```
 
@@ -35,7 +35,7 @@ About's **CFW. Version** row shows the name, and **FW. Version** the tag.
    GCC 16).
 
    Packaging builds twice and compares `update.bin` and the ZIP byte for byte. It validates the first
-   build: the manifest's model, release, tag, stock input and splash; the archive against V2.1's
+   build: the manifest's model, release, tag, stock input and splash; the archive against V2.3's
    updater rule; then `peq`, `build --build`, `patch`, `boot`, `playback`, `m4b` and `ldac`. It writes
    `M1Plus.Firmware.<name>.zip` (`update.bin` and `manifest.json`), `SHA256SUMS`, `release-notes.md`
    and `release.json`. It uses no network.
@@ -52,5 +52,5 @@ About's **CFW. Version** row shows the name, and **FW. Version** the tag.
    the asset again and compares it before `--publish` takes the draft live. A failure leaves the draft
    unpublished; run upload again to repair it.
 
-The release notes end with the install steps and the way back to stock: Shanling's V2.1 `update.bin` at
+The release notes end with the install steps and the way back to stock: Shanling's V2.3 `update.bin` at
 the card root, then the same TF card update.

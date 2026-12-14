@@ -3,18 +3,23 @@ info page, touch and click dispatch, the settings and list rows' layouts, Hold R
 queue menu's checks and the Library's album and artist lists."""
 import ctypes as C
 import re
+import shutil
 import sqlite3
 import struct
+import subprocess
 import threading
 
 import pytest
 
 import host
-from conftest import NAVIGATION_SOURCE, O, Config, Deques, Files, claim, high_halves, libc, pod_value
+from conftest import NAVIGATION_SOURCE, O, Config, Deques, Files, c_enum, claim, dir_readdir, high_halves, in_fork, libc, pod_value
 from test_coverflow import SONGTABLE  # stock's songtable, as demo's CREATE TABLE text has it
 from test_games import run
+from test_language import statfs_free
 from test_navigation import clock
 from test_addon import card
+from test_nav_loop import Card
+from test_netupdate import JOB_CHECK, JOB_INSTALL, Sh
 
 W_PARENT, EVT_CLICK, EVENT_TYPE, EVENT_KEY, EVENT_X = O['W_PARENT'], O['EVT_CLICK'], O['EVENT_TYPE'], O['EVENT_KEY'], O['EVENT_X']
 STOP = 11
@@ -324,10 +329,10 @@ STATE = {'THEME': 'theme', 'LIGHT': 'light', 'ACCENT': 'accent', 'ROUNDED': 'rou
 
 def appearance_titles(t):
     """Appearance's rows under theme t: Theme, t's options in its theme.xml's order with Show Sample Rate after Show
-    Wordmark (last for a theme without it), then the Hide page's row every theme has."""
+    Wordmark (last for a theme without it), then the Startup Screen and Hide pages' rows every theme has."""
     rows = ['Theme'] + [o['label'] if o['setting'] == 'SETTING_OWN' else PAYLOAD[o['setting']][0] for o in t['opts']]
     at = rows.index('Show Wordmark') + 1 if 'Show Wordmark' in rows else len(rows)
-    return rows[:at] + ['Show Sample Rate'] + rows[at:] + ['Hide']
+    return rows[:at] + ['Show Sample Rate'] + rows[at:] + ['Startup Screen', 'Hide']
 
 
 def stored_key(t, o):
@@ -350,13 +355,15 @@ def value_name(setting, v):
     return {s: names for s, names in host.tools_theme.SETTINGS.values()}[setting][v].capitalize()
 
 
-def preset_writes(t, stored):
+def preset_writes(t, stored, frm=None):
     """What choosing t saves after THEME, over the stored values (key -> value): each option's preset, in t's order,
-    where it changes the value and the value isn't the option's keep (Light Mode's Auto)."""
+    where it changes the value and the value isn't the option's keep (Light Mode's Auto). From a theme that shares t's
+    settings (frm), only the presets that differ."""
     out = []
     for o in t['opts']:
         key = stored_key(t, o)
-        if o['preset'] >= 0 and stored[key] not in (o['preset'], o['keep']):
+        was = next((f['preset'] for f in frm['opts'] if stored_key(frm, f) == key), None) if frm and frm['accent_key'] == t['accent_key'] else None
+        if o['preset'] >= 0 and was != o['preset'] and stored[key] not in (o['preset'], o['keep']):
             out.append((key, o['preset']))
     return out
 
@@ -384,9 +391,9 @@ def test_appearance_lists_theme_then_minimals_options_in_its_order(fw):
     read = readings(page.view())
     # the running theme's name, and Accent at Minimal's own default, under its own key
     assert read['Theme'] == t['name'] and read['Accent'] == accent_name(t, host.tools_theme.accent_default(t))
-    # nothing stored: the payload's own defaults (dark, Minimal round, Split, the clock in the title); no Rockbox: Favourites
+    # nothing stored: the payload's own defaults (dark, Minimal round, Split, the clock in the title); no Rockbox: Playlists
     assert (read['Light Mode'], read['Rounded Corners'], read['Home'], read['Shortcut'], read['Time in Title']) == \
-        ('Off', 'On' if t['name'] == 'Minimal' else 'Off', 'Split', 'Favourites', 'On')
+        ('Off', 'On' if t['name'] == 'Minimal' else 'Off', 'Split', 'Playlists', 'On')
     assert read['Show Wordmark'] == 'On'
     assert read['Show Sample Rate'] == 'Off'
     ui.click(button_of(page.view(), 'Show Sample Rate'))
@@ -423,7 +430,7 @@ def test_classic_appearance_rows_read_title_and_value_and_its_own_options(fw):
     assert own and [read[o['label']] for o in own] == [o['names'][o['def']] for o in own]  # each at its default
     # nothing stored: the payload's own defaults, Battery's Icon one of Classic's two
     assert (read['Light Mode'], read['Home'], read['Shortcut'], read['Battery'], read['Time in Title']) == \
-        ('Off', 'Split', 'Favourites', 'Icon', 'On')
+        ('Off', 'Split', 'Playlists', 'Icon', 'On')
 
 
 def clicks_of(fw, ui, page, title, n):
@@ -474,8 +481,47 @@ def test_a_saved_accent_keeps_its_name(fw, look, stored, name):
     assert (row_of(label)[1] or label.text.partition(': ')[2]) == name
 
 
+def free(ui, w):
+    """w destroyed as widget_destroy_sync does it: its EVT_DESTROY handlers, its children's, then its block zeroed."""
+    for h, evt, fn, ctx in ui.handlers:
+        if h == w.addr and evt == O['EVT_DESTROY']:
+            C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(fn)(ctx, None)
+    for c in w.children:
+        free(ui, c)
+    C.memset(w.addr, 0, 0x78)
+
+
+@pytest.mark.parametrize('row, write', [('Accent', ('CLASSIC_LIGHT_ACCENT', ACCENT_VALUE['Tidal'])),
+                                        ('Show Sample Rate', ('SAMPLERATE', 1))])
+@in_fork  # a freed label's parent is 0: the Q2's crash (1.9.9, Classic) read address 0 here
+def test_a_row_under_a_closed_second_appearance_writes_no_freed_label(fw, row, write):
+    ui = Ui(fw)
+    page = display(fw, ui, THEME=b'1', CLASSIC_LIGHT_ACCENT=b'1')
+    ui.click(button_of(page.view(), 'Appearance'))
+    ui.click(button_of(page.pages[0].find('scroll_view_display'), 'Appearance'))  # a second over the first
+    first, second = page.pages[1:]
+    ui.wm.children.remove(second)
+    free(ui, second)
+    ui.click(button_of(first.find('scroll_view_display'), row))  # Accent: Crimson to Tidal
+    assert writes(fw) == [write]
+
+
+@in_fork  # Key Tone shows Click With Headphones through slot 9's label: freed, its parent read address 0
+def test_key_tone_under_a_closed_second_controls_writes_and_shows_nothing_freed(fw):
+    ui = Ui(fw)
+    Config(fw)
+    settings, page = Settings(fw, ui), Display(fw, ui)
+    ui.click(button_of(settings.view, 'Controls'))
+    ui.click(button_of(settings.view, 'Controls'))  # a second over the first
+    first, second = page.pages
+    ui.wm.children.remove(second)
+    free(ui, second)
+    ui.click(button_of(first.find('scroll_view_display'), 'system_keytone'))
+    assert writes(fw) == [('KEYTONE', 1)]
+
+
 # The Shortcut row's picker: the fixed ones, then the card's apps by name, then its games by name.
-FIXED = ['Favourites', 'Shuffle', 'Rated Albums', 'Rated Artists', 'Playlists', 'Artists', 'Albums', 'Games', 'Podcasts', 'Audiobooks', 'None']
+FIXED = ['Favourites', 'Shuffle', 'Rated Albums', 'Rated Artists', 'Playlists', 'Artists', 'Albums', 'Games', 'Podcasts', 'Audiobooks', 'Sleep Timer', 'None']
 
 
 def shortcut_page(fw, ui, **config):
@@ -487,7 +533,7 @@ def shortcut_page(fw, ui, **config):
     return page
 
 
-@pytest.mark.parametrize('config, chosen', [({}, 'Favourites'), ({'SHORTCUT': b'11'}, 'None'), ({'SHORTCUT': b'0'}, None),
+@pytest.mark.parametrize('config, chosen', [({}, 'Playlists'), ({'SHORTCUT': b'11'}, 'None'), ({'SHORTCUT': b'0'}, None),
                                             ({'SHORTCUT': b'0', 'SHORTCUT_APP': b'snake'}, 'Snake')])
 def test_the_shortcut_picker_lists_fixed_ones_then_apps_then_games(fw, config, chosen):
     ui = Ui(fw)
@@ -509,6 +555,492 @@ def test_a_shortcut_pick_saves_it_and_goes_back(fw, row, saved, app):
     put = [tuple(C.string_at(a[k]) for k in (1, 2, 3)) for _, a in fw.calls('toolsWriteConfig')]
     assert put == ([(b'IPOD', b'SHORTCUT_APP', app)] if app else [])
     assert readings(page.pages[1].find('scroll_view_display'))['Shortcut'] == row
+
+
+
+# Appearance's Startup Screen (startup_pick.c): Default, then the card's GIFs in bootanimations by name, the one in use
+# ticked. A pick checks the GIF, ffmpeg makes its frames in the slot BOOT_GIF doesn't name, sync puts them on flash,
+# then BOOT_GIF names the slot and the GIF.
+BOOT_GIF, GIF_DIR = '/mnt/data/boot-gif', '/mnt/mmc/bootanimations'
+def ffmpeg_args(gif, out):
+    return ['-nostdin', '-v', 'quiet', '-xerror', '-f', 'gif', '-i', gif, '-vf', 'fps=15,scale=375:320,transpose=1', '-frames:v', '46', '-pix_fmt', 'yuvj444p',
+            '-q:v', '2', '-f', 'image2', '-y', out]
+
+
+def gif(size=(375, 320), delays=(7,) * 42, rect=(0, 0, 1, 1), trailer=True):
+    """A GIF89a of a frame a delay, each at rect after a graphic control giving its delay (None: no graphic control)."""
+    out = b'GIF89a' + struct.pack('<HHBBB', *size, 0x80, 0, 0) + bytes(6)  # a two-colour global table
+    for d in delays:
+        if d is not None:
+            out += b'\x21\xf9\x04\x00' + struct.pack('<H', d) + b'\x00\x00'
+        out += b'\x2c' + struct.pack('<HHHHB', *rect, 0) + b'\x02\x02\x44\x01\x00'  # one sub-block of LZW data
+    return out + (b'\x3b' if trailer else b'')
+
+
+@pytest.mark.parametrize('data', [gif(), gif(delays=(6, 7) * 23), gif(delays=(None,) * 30), gif(delays=(0,) * 30),
+                                  gif(delays=(1, 30, None)), gif(delays=(300,)), gif(rect=(374, 319, 1, 1)),
+                                  gif()[:19] + b'\x21\xfe\x03abc\x00' + gif()[19:]])  # a comment passed
+def test_a_gif_within_the_limits_fits(fw, data):
+    """375x320, every frame 1/15 s or more (a 15 fps GIF's 6s and 7s), 3 s in all; no delay, or one under 2, is 10."""
+    assert fw.fn('startup_pick__startup_fits', C.c_int, C.c_char_p, C.c_uint)(data, len(data)) == 1
+
+
+@pytest.mark.parametrize('data', [b'', b'GIF89a', gif(size=(320, 375)), gif(size=(376, 320)), gif(delays=(5,) * 10),
+                                  gif(delays=(10,) * 31), gif(delays=(301,)), gif(delays=(None,) * 31), gif(delays=()),
+                                  gif(trailer=False), gif()[:-3] + b'\x3b', gif(rect=(375, 0, 1, 1)), gif(rect=(0, 0, 0, 1)),
+                                  b'GIF87b' + gif()[6:], gif(delays=(29,) * 10 + (None,))])
+def test_a_gif_past_the_limits_or_broken_does_not_fit(fw, data):
+    """Another size, faster than 15 fps, over 3 s, no frame, cut short, a frame off the screen, not a GIF; a frame
+    without a graphic control of its own shows for the last one's 29, past 3 s (10 would be 3 s whole)."""
+    assert fw.fn('startup_pick__startup_fits', C.c_int, C.c_char_p, C.c_uint)(data, len(data)) == 0
+
+
+class Startup:
+    """Appearance's Startup Screen over a card of GIFs and /mnt/data, as Files: opendir lists names in GIF_DIR, fork
+    answers pids in turn (-1 when none is left), waitpid a pid once ended holds its status, mkdir's paths are kept,
+    timer_add keeps the poll (poll() runs it), time_now_ms is now, and the toasts and Returns are kept."""
+    def __init__(self, fw, names, files=None, free=64 << 20):
+        self.fw, self.names, self.files = fw, names, Files(fw, files).files
+        self.pids, self.ended, self.argv, self.timer, self.now, self.toasts, self.back = [], {}, [], None, 0, [], 0
+        self.ents, self.listing, self.made = [], [], []
+        fw.mock('fw_mkdir', lambda path, mode, *_: self.made.append(C.string_at(path).decode()))
+        fw.mock('fw_opendir', lambda path, *_: (self.listing.__setitem__(slice(None), list(self.names)), 0x55)[1]
+                if C.string_at(path).decode() == GIF_DIR else 0)
+        fw.mock('fw_readdir', self.readdir)
+        fw.mock('fw_fork', lambda *_: self.pids.pop(0) if self.pids else -1)
+        fw.mock('fw_waitpid', self.wait)
+        fw.mock('chapter_execv', lambda path, argv, *_: self.argv.append(self.strings(argv)))
+        fw.mock('timer_add', lambda fn, ctx, ms, *_: setattr(self, 'timer', fn) or 7)
+        fw.mock('time_now_ms', lambda *_: self.now)
+        fw.mock('navigator_to_with_context', lambda path, info, *_: self.toasts.append(C.string_at(info + 8).decode()))
+        fw.mock('navigator_back', lambda *_: setattr(self, 'back', self.back + 1))
+        fw.mock('chapter_kill', lambda pid, sig, *_: self.ended.setdefault(pid, sig) and 0)
+        statfs_free(fw, free)
+        fw.var('g_backlight_status', C.c_ubyte).value = 1  # the screen is on: usable() lets the end's toast show
+
+    def readdir(self, d, *_):
+        if not self.listing:
+            return 0
+        ent = C.create_string_buffer(268)  # host.py's struct dirent: d_name at 11
+        name = self.listing.pop(0).encode()
+        C.memmove(C.addressof(ent) + 11, name, len(name))
+        self.ents.append(ent)
+        return C.addressof(ent)
+
+    def wait(self, pid, status, *_):
+        if pid not in self.ended:
+            return 0
+        C.c_int.from_address(status).value = self.ended[pid]
+        return pid
+
+    @staticmethod
+    def strings(argv):
+        out, at = [], C.cast(argv, C.POINTER(C.c_char_p))
+        while at[len(out)]:
+            out.append(at[len(out)].decode())
+        return out
+
+    def page(self, ui):
+        page = appearance(self.fw, ui)
+        ui.click(button_of(page.view(), 'Startup Screen'))
+        return page
+
+    def pick(self, ui, page, row):
+        (item,) = [item for item in page.view().children if item.labels()[0].text == row]
+        ui.click(item.children[0])
+
+    def poll(self):
+        """The poll's answer: 8 to come again, 0 when it is done."""
+        assert self.timer is not None, 'no poll armed'
+        return C.CFUNCTYPE(C.c_int, C.c_void_p)(self.timer)(None)
+
+
+FAILED, TOO_LARGE = 'Could not save startup animation', 'Startup animation is too large'
+
+
+def frames(slot, n, size=40 << 10):
+    return {f'{BOOT_GIF}-{slot}/{k:03d}.jpg': b'\xff\xd8' + bytes(size - 2) for k in range(1, n + 1)}
+
+
+@pytest.mark.parametrize('mark, ticked', [(None, 'Default'), (b'a\nwave.gif', 'wave.gif'), (b'b\nZed.GIF', 'Zed.GIF'),
+                                          (b'b\ngone.gif', None), (b'c\nwave.gif', 'Default')])
+def test_the_startup_picker_lists_default_then_the_cards_gifs_by_name(fw, mark, ticked):
+    """Default, then each .gif (any case) by its file name, sorted without regard to case; a dot file and other kinds are left out. The one
+    BOOT_GIF names is ticked, Default with none (or a slot it can't be); a GIF no longer on the card ticks nothing."""
+    start = Startup(fw, ['wave.gif', 'notes.txt', '.hidden.gif', 'Zed.GIF', 'alpha.gif', 'gif'],
+                    {BOOT_GIF: mark} if mark else {})
+    ui = Ui(fw)
+    page = start.page(ui)
+    assert len(page.pages) == 3 and page.title() == 'Startup Screen'
+    names = ['Default', 'alpha.gif', 'wave.gif', 'Zed.GIF']
+    assert picks(page.view()) == [(n, 'select' if n == ticked else 'unselect') for n in names]
+
+
+def test_a_gif_pick_makes_its_frames_then_names_them(fw):
+    """ffmpeg writes the GIF's frames in the slot BOOT_GIF doesn't name, sync follows, then BOOT_GIF names that slot
+    and the GIF, and the old slot's frames go. The pick goes back at once; the toast says when it's saved."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), BOOT_GIF: b'a\nold.gif', **frames('a', 30)})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pids = [100, 101]
+    start.pick(ui, page, 'wave.gif')
+    assert start.back == 1 and not start.toasts
+    assert start.made == [f'{BOOT_GIF}-b']
+    assert start.poll() == 8  # ffmpeg running
+    start.files.update(frames('b', 45))
+    start.ended[100] = 0
+    assert start.poll() == 8 and start.files[BOOT_GIF] == b'a\nold.gif'  # sync running: nothing named yet
+    assert len(fw.calls('fw_fork')) == 2
+    start.ended[101] = 0
+    assert start.poll() == 0
+    assert start.files[BOOT_GIF] == b'b\nwave.gif' and BOOT_GIF + '.tmp' not in start.files
+    assert not any(p.startswith(f'{BOOT_GIF}-a/') for p in start.files) and len(frames('b', 45).keys() & start.files.keys()) == 45
+    assert start.toasts == ['Startup animation saved']
+
+
+def test_the_child_runs_ffmpeg_into_the_slot(fw):
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pids = [0]  # the child
+    start.pick(ui, page, 'wave.gif')
+    assert start.argv == [['/usr/bin/ffmpeg', *ffmpeg_args(f'{GIF_DIR}/wave.gif', f'{BOOT_GIF}-a/%03d.jpg')]]
+    assert [c[1][0] for c in fw.calls('child_exit')] == [127]
+    assert C.string_at(fw.calls('fw_open')[0][1][0]) == b'/proc/self/oom_score_adj'  # the OOM killer's first
+
+
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='needs ffmpeg')
+def test_ffmpeg_turns_a_gif_that_fits_into_the_frames_display_logo_shows(fw, tmp_path):
+    """The command the child runs, on a 3 s 15 fps GIF ffmpeg's own encoder writes: the picker takes the GIF, and the
+    frames are 45 baseline 320x375 JPEGs (4:4:4; a 4:2:0 one's height would be 374), as display_logo's splash is."""
+    made = tmp_path/'wave.gif'
+    subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=376x320:rate=15:duration=3', '-vf',
+                    'format=rgb24,crop=375:320:0:0,split[a][b];[a]palettegen[p];[b][p]paletteuse', str(made)], check=True)
+    data = made.read_bytes()
+    assert len(data) <= 512 << 10 and fw.fn('startup_pick__startup_fits', C.c_int, C.c_char_p, C.c_uint)(data, len(data))
+    subprocess.run(['ffmpeg', *ffmpeg_args(str(made), str(tmp_path/'%03d.jpg'))], check=True)
+    out = sorted(tmp_path.glob('*.jpg'))
+    assert [f.name for f in out] == [f'{k:03d}.jpg' for k in range(1, 46)]
+    assert {host.tools_build.jpeg_size(f.read_bytes()) for f in out} == {(320, 375)}
+    assert sum(f.stat().st_size for f in out) <= 3 << 20
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='needs ffmpeg')
+def test_ffmpeg_keeps_the_frames_320x375_for_a_gif_that_changed_after_the_check(tmp_path):
+    """The card file can change between startup_fits and ffmpeg: whatever ffmpeg reads, display_logo gets 320x375."""
+    made = tmp_path/'swapped.gif'
+    subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=500x200:rate=15:duration=1', '-vf',
+                    'format=rgb24,split[a][b];[a]palettegen[p];[b][p]paletteuse', str(made)], check=True)
+    subprocess.run(['ffmpeg', *ffmpeg_args(str(made), str(tmp_path/'%03d.jpg'))], check=True)
+    out = sorted(tmp_path.glob('*.jpg'))
+    assert len(out) == 15 and {host.tools_build.jpeg_size(f.read_bytes()) for f in out} == {(320, 375)}
+
+
+def test_the_second_child_runs_sync(fw):
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pids = [100, 0]  # the second is the child
+    start.pick(ui, page, 'wave.gif')
+    start.files.update(frames('a', 45))
+    start.ended[100] = 0
+    start.poll()
+    assert [C.string_at(c[1][k]) for c in fw.calls('fw_execl') for k in (0, 1)] == [b'/bin/sync', b'sync']
+    assert [c[1][0] for c in fw.calls('child_exit')] == [127]
+
+@pytest.mark.parametrize('ffmpeg, made, sync, said', [(1 << 8, 45, 0, FAILED), (0, 0, 0, FAILED), (0, 47, 0, TOO_LARGE),
+                                                     (0, 45, 1 << 8, FAILED), (0, 45, None, FAILED)])
+def test_a_failed_job_keeps_the_animation_there_was(fw, ffmpeg, made, sync, said):
+    """ffmpeg failing, no frames or more than it may write (only the first SP_FRAMES are counted: past 46 they are
+    over 3 MB here), sync failing or not starting: BOOT_GIF stays as it was, the new slot is emptied, and the toast
+    says so: the frames over the cap as too large, the rest as not saved."""
+    big = 80 << 10 if made > 46 else 40 << 10
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), BOOT_GIF: b'a\nold.gif', **frames('a', 30)})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pids = [100] + ([101] if sync is not None else [])
+    start.pick(ui, page, 'wave.gif')
+    start.files.update(frames('b', made, big))
+    start.ended[100] = ffmpeg
+    if sync is not None and ffmpeg == 0 and 0 < made <= 46:
+        assert start.poll() == 8
+        start.ended[101] = sync
+    assert start.poll() == 0
+    assert start.files[BOOT_GIF] == b'a\nold.gif' and len(frames('a', 30).keys() & start.files.keys()) == 30
+    assert not any(p.startswith(f'{BOOT_GIF}-b/') and int(p[-7:-4]) <= 46 for p in start.files)
+    assert start.toasts == [said]
+
+
+def test_a_hung_ffmpeg_is_killed_and_given_up(fw):
+    """Past SP_WAIT_MS (30 s) ffmpeg is killed; still not reaped FF_GRACE_MS (1 s) later it is given up: nothing is
+    named and a new pick is taken."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pids = [100]
+    start.pick(ui, page, 'wave.gif')
+    kills = []
+    fw.mock('chapter_kill', lambda pid, sig, *_: kills.append((pid, sig)))
+    start.now = 29_999
+    assert start.poll() == 8 and not kills
+    start.now = 30_000
+    assert start.poll() == 8 and kills == [(100, 9)]
+    start.now = 30_999
+    assert start.poll() == 8
+    start.now = 31_000
+    assert start.poll() == 0 and BOOT_GIF not in start.files
+    assert start.toasts == [FAILED]
+    start.pids = [102]
+    page = start.page(ui)
+    start.pick(ui, page, 'wave.gif')
+    assert start.back == 2 and len(fw.calls('fw_fork')) == 2
+
+
+def test_a_failed_marker_write_is_not_saved(fw):
+    """The frames are whole and sync is done, but BOOT_GIF can't be written: the old animation stays, and the toast is
+    the failure's, not the cap's."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), BOOT_GIF: b'a\nold.gif', **frames('a', 30)})
+    fw.mock('fw_rename', lambda *_: -1)
+    ui = Ui(fw)
+    start.pids = [100, 101]
+    start.pick(ui, start.page(ui), 'wave.gif')
+    start.files.update(frames('b', 45))
+    start.ended[100] = start.ended[101] = 0
+    assert start.poll() == 8 and start.poll() == 0
+    assert start.toasts == [FAILED] and start.files[BOOT_GIF] == b'a\nold.gif'
+    assert not any(p.startswith(f'{BOOT_GIF}-b/') for p in start.files)
+
+
+def started(ui, start):
+    """A pick of wave.gif under way: ffmpeg is pid 100, and the sync after it 101."""
+    start.pids = [100, 101]
+    start.pick(ui, start.page(ui), 'wave.gif')
+
+
+def test_a_failed_timer_ends_the_job_and_kills_its_child(fw):
+    """No poll to watch ffmpeg: the child is killed, the job is idle (a next pick is taken, not refused as being
+    prepared) and the failure is toasted; the page stays."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), BOOT_GIF: b'a\nold.gif'})
+    fw.mock('timer_add', lambda *_: 0)
+    ui = Ui(fw)
+    started(ui, start)
+    assert start.ended == {100: 9} and start.toasts == ['Could not save startup animation'] and not start.back
+    assert start.files[BOOT_GIF] == b'a\nold.gif'
+    start.toasts.clear()
+    start.pids = [102]
+    start.pick(ui, start.page(ui), 'wave.gif')
+    assert start.toasts == ['Could not save startup animation'] and len(fw.calls('fw_fork')) == 2  # not "Preparing"
+
+
+@pytest.mark.parametrize('why', ['toast', 'touch', 'screen off', 'shut down?', 'updatemusic_dialog', 'usbmode_page'])
+def test_the_end_of_the_job_toasts_only_where_a_toast_is_safe(fw, st, why):
+    """As durations_poll: not over a toast, a touch, a screen that is off, the power-off prompt, the Update Library dialog or USB mode. The
+    job still ends (the animation is named and a next pick is taken); the toast is dropped, not kept for later."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    started(ui, start)
+    start.files.update(frames('a', 45))
+    start.ended[100] = 0
+    assert start.poll() == 8
+    if why == 'toast':
+        st('toasts').value = 1
+    elif why == 'touch':
+        fw.mock('window_manager_get_pointer_pressed', lambda *_: 1)
+    elif why == 'screen off':
+        fw.var('g_backlight_status', C.c_ubyte).value = 0
+    elif why == 'shut down?':
+        fw.var('g_poweroff_state', C.c_ubyte).value = 1
+        name = C.create_string_buffer(b'confirminfo_dialog')
+        fw.mock('window_manager_get_top_window', lambda *_: 0x9000)
+        fw.mock('widget_get_prop_str', lambda *_: C.addressof(name))
+    else:
+        fw.mock('navigator_window_is_exist', lambda name, *_: C.string_at(name).decode() == why)
+    start.ended[101] = 0
+    assert start.poll() == 0
+    assert start.files[BOOT_GIF] == b'a\nwave.gif' and not start.toasts
+    assert start.poll() == 0 and not start.toasts  # idle: nothing comes later
+
+
+def test_usb_mode_ends_the_job_without_a_toast(fw):
+    """The card goes to the computer: ffmpeg is killed, the half-written slot is emptied, the old animation stays, no
+    toast, and the next pick is taken."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), BOOT_GIF: b'a\nold.gif', **frames('a', 30)})
+    ui = Ui(fw)
+    started(ui, start)
+    start.files.update(frames('b', 12))
+    fw.mock('stock_usbmode_trampoline', lambda *_: 3)
+    fw.fn('ringnav_usbmode', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p)(None, None, None, None)
+    assert start.ended == {100: 9} and not start.toasts
+    assert not any(p.startswith(f'{BOOT_GIF}-b/') for p in start.files)
+    assert start.files[BOOT_GIF] == b'a\nold.gif' and len(frames('a', 30).keys() & start.files.keys()) == 30
+    assert start.poll() == 0 and not start.toasts
+    start.pids = [102]
+    start.pick(ui, start.page(ui), 'wave.gif')
+    assert not start.toasts and len(fw.calls('fw_fork')) == 2
+
+
+def test_usb_mode_waits_for_the_killed_child_before_clearing_its_slot(fw):
+    """A child that is not yet gone is polled every 20 ms, FF_GRACE_MS / 20 (50) times, then given up; the slot is
+    emptied after the waits, not before, and the call returns."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    started(ui, start)
+    start.files.update(frames('a', 12))
+    seen = []
+    fw.mock('fw_waitpid', lambda *_: 0)
+    fw.mock('sleep_ms', lambda ms, *_: seen.append((ms, len([p for p in start.files if p.startswith(f'{BOOT_GIF}-a/')]))))
+    fw.mock('stock_usbmode_trampoline', lambda *_: 3)
+    fw.fn('ringnav_usbmode', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p)(None, None, None, None)
+    assert seen == [(20, 12)] * 50 and start.ended == {100: 9}
+    assert not any(p.startswith(f'{BOOT_GIF}-a/') for p in start.files)
+
+
+def test_the_picker_clears_the_slot_no_one_names_when_it_opens(fw):
+    """Frames an orphaned ffmpeg left in the slot BOOT_GIF doesn't name go when the page opens; the named slot's stay.
+    With no marker both go. While a job runs nothing is cleared."""
+    start = Startup(fw, ['wave.gif'], {BOOT_GIF: b'a\nwave.gif', **frames('a', 5), **frames('b', 7)})
+    start.page(Ui(fw))
+    assert len(frames('a', 5).keys() & start.files.keys()) == 5
+    assert not any(p.startswith(f'{BOOT_GIF}-b/') for p in start.files)
+    start = Startup(fw, ['wave.gif'], {**frames('a', 5), **frames('b', 7)})
+    start.page(Ui(fw))
+    assert not any(p.startswith(f'{BOOT_GIF}-') for p in start.files)
+
+
+def test_the_picker_leaves_the_slots_alone_while_a_job_runs(fw):
+    """The job's own slot is being written: opening the page again does not empty it."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    started(ui, start)
+    start.files.update(frames('a', 6))
+    start.page(ui)
+    assert len(frames('a', 6).keys() & start.files.keys()) == 6
+
+
+def test_ffmpeg_is_killed_as_its_frames_pass_the_cap(fw):
+    """The 3 MB of frames (SP_BYTES) is watched while ffmpeg runs, not once it ends: 40 frames of 80 KB are killed
+    at once and the job ends as a failed run does, the old animation kept; under the cap ffmpeg is left alone."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), BOOT_GIF: b'a\nold.gif', **frames('a', 30)})
+    ui = Ui(fw)
+    started(ui, start)
+    start.files.update(frames('b', 40, 70 << 10))  # 2.8 MB
+    assert start.poll() == 8 and not start.ended
+    start.files.update(frames('b', 40, 80 << 10))  # 3.2 MB
+    assert start.poll() == 8 and start.ended == {100: 9} and not start.toasts
+    assert start.poll() == 0
+    assert start.toasts == [TOO_LARGE] and len(fw.calls('fw_fork')) == 1  # no sync
+    assert start.files[BOOT_GIF] == b'a\nold.gif' and not any(p.startswith(f'{BOOT_GIF}-b/') for p in start.files)
+
+
+def test_a_33rd_gif_is_not_listed_and_nothing_past_the_name_table_changes(fw):
+    """40 GIFs on the card: Default and 32 rows, and the bytes after the 32-name table (the job's own name) stay 0."""
+    start = Startup(fw, [f'g{k:02d}.gif' for k in range(40)])
+    page = start.page(Ui(fw))
+    assert len(picks(page.view())) == 33
+    assert C.string_at(C.addressof(fw.var('startup_pick__sp', C.c_char * (33 * 96))) + 32 * 96, 96) == bytes(96)
+
+
+def test_a_name_of_96_bytes_is_not_listed(fw):
+    """A name BOOT_GIF's line could not keep (96 bytes with its NUL) is left out; one byte shorter is listed."""
+    long, fits = 'x' * 92 + '.gif', 'y' * 91 + '.gif'
+    start = Startup(fw, [long, fits])
+    assert [n for n, _ in picks(start.page(Ui(fw)).view())] == ['Default', fits]
+
+
+def test_the_target_slot_is_emptied_before_the_room_is_counted(fw):
+    """Frames a cut job left in the slot are room too: with them the 5 MB is short, without them it is there."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif(), **frames('a', 20, 50 << 10)})
+    left = lambda: sum(len(v) for k, v in start.files.items() if k.startswith(f'{BOOT_GIF}-a/'))
+    def statfs(path, out, *_):  # 5 MB free once the frames are gone
+        C.c_uint.from_address(out + 4).value, C.c_uint.from_address(out + 28).value = 4096, ((5 << 20) - left()) // 4096
+        return 0
+    fw.mock('fw_statfs', statfs)
+    ui = Ui(fw)
+    start.pids = [100]
+    start.pick(ui, start.page(ui), 'wave.gif')
+    assert not start.toasts and start.back == 1 and left() == 0
+
+
+def test_sync_is_given_its_own_time_not_ffmpegs(fw):
+    """Past FF_WAIT_MS (10 s) a hung sync is killed, not past SP_WAIT_MS (30 s) as ffmpeg is."""
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    started(ui, start)
+    start.files.update(frames('a', 45))
+    start.ended[100] = 0
+    assert start.poll() == 8 and len(fw.calls('fw_fork')) == 2
+    start.now = 9_999
+    assert start.poll() == 8 and 101 not in start.ended
+    start.now = 10_000
+    assert start.poll() == 8 and start.ended == {100: 0, 101: 9}
+
+
+@pytest.mark.parametrize('data', [gif(size=(320, 375)), gif(delays=(10,) * 31), b'\0' * (512 << 10), None])
+def test_a_gif_past_the_limits_is_refused_with_a_toast(fw, data):
+    """Checked as it is picked, before anything runs: the page stays, and so does the animation there was. A file over
+    512 KB, or one that can't be read, is refused the same way."""
+    start = Startup(fw, ['big.gif'], {**({f'{GIF_DIR}/big.gif': data + b'\0'} if data else {}), BOOT_GIF: b'a\nold.gif'})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pick(ui, page, 'big.gif')
+    assert start.toasts == ['Startup GIF must be 375x320, up to 512 KB, 3 s and 15 fps'] and not start.back
+    assert not fw.calls('fw_fork') and start.files[BOOT_GIF] == b'a\nold.gif'
+
+
+def test_a_pick_without_room_is_refused(fw):
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()}, free=4 << 20)
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pick(ui, page, 'wave.gif')
+    assert start.toasts == ['Not enough room for the startup animation'] and not fw.calls('fw_fork') and not start.back
+
+
+def test_a_pick_while_one_is_prepared_waits_for_it(fw):
+    start = Startup(fw, ['wave.gif'], {f'{GIF_DIR}/wave.gif': gif()})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pids = [100, 101]
+    start.pick(ui, page, 'wave.gif')
+    page = start.page(ui)
+    start.pick(ui, page, 'Default')
+    assert start.toasts == ['Preparing startup animation'] and len(fw.calls('fw_fork')) == 1 and start.back == 1
+
+
+def test_default_removes_the_animation_and_goes_back(fw):
+    start = Startup(fw, ['wave.gif'], {BOOT_GIF: b'b\nwave.gif', **frames('b', 45), **frames('a', 3)})
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pick(ui, page, 'Default')
+    assert start.files == {} and start.back == 1 and not start.toasts and not fw.calls('fw_fork')
+
+
+@pytest.mark.parametrize('marker, errno, kept', [(True, 5, True), (True, 30, True), (False, 2, False)],
+                         ids=['EIO', 'EROFS', 'none set'])
+def test_default_keeps_the_frames_while_boot_gif_still_names_them(fw, marker, errno, kept):
+    """BOOT_GIF goes before the frames: a failed unlink leaves it and the slot it names as they were, told, on the
+    page (the page's opening has already cleared the slot no one names); none set (ENOENT) clears what a cut job
+    left."""
+    files = {**frames('b', 45), **frames('a', 3), **({BOOT_GIF: b'b\nwave.gif'} if marker else {})}
+    start = Startup(fw, ['wave.gif'], dict(files))
+    errno_at = fw.fn('fw___errno_location', C.POINTER(C.c_int))
+    def unlink(path, *_):
+        name = C.string_at(path).decode()
+        if name == BOOT_GIF:
+            errno_at().contents.value = errno
+            return -1
+        start.files.pop(name, None)
+        return 0
+    fw.mock('fw_unlink', unlink)
+    ui = Ui(fw)
+    page = start.page(ui)
+    start.pick(ui, page, 'Default')
+    if kept:
+        named = {**frames('b', 45), BOOT_GIF: b'b\nwave.gif'}
+        assert start.files == named and start.toasts == ['Could not save startup animation'] and start.back == 0
+    else:
+        assert start.files == {} and not start.toasts and start.back == 1
 
 
 def test_home_cycles_split_full_carousel(fw):
@@ -628,7 +1160,7 @@ def test_row_art_needs_a_restart_into_its_other_set(fw, st, geometry, answer):
     assert len(fw.calls('stock_reboot_trampoline')) == (answer == 10)
 
 
-def themes_page(fw, ui, page):
+def themes_page(ui, page):
     """Appearance's Theme row: the picker over it."""
     ui.click(button_of(page.view(), 'Theme'))
     return page.pages[-1]
@@ -639,11 +1171,29 @@ def picks(view):
 
 
 def test_the_theme_picker_lists_minimal_modern_classic_classic_modern_marking_the_running_one(fw):
+    Card(fw)  # no theme on it
     ui = Ui(fw)
     page = appearance(fw, ui, THEME=b'2')
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     assert page.title() == 'Theme'
     assert picks(page.view()) == [('Minimal', 'unselect'), ('Modern', 'select'), ('Classic', 'unselect'), ('Classic Modern', 'unselect')]
+
+
+def test_compacts_appearance_rows_are_moderns(fw):
+    """Compact runs Modern's options: its rows are Modern's, read as Modern's (no set_text), under its own name."""
+    ui = Ui(fw)
+    page = appearance(fw, ui, THEME=b'4')
+    assert titles(page.view()) == appearance_titles(theme_of(4)) == appearance_titles(theme_of(MODERN))
+    assert readings(page.view())['Theme'] == 'Compact' and not theme_of(4)['set_text']
+
+
+def test_the_theme_picker_leaves_out_compact_even_running(fw):
+    """Compact (THEME 4), a base for card themes, isn't offered (theme_engine.c theme_rows), nor marked when it runs."""
+    Card(fw)
+    ui = Ui(fw)
+    page = appearance(fw, ui, THEME=b'4')
+    themes_page(ui, page)
+    assert picks(page.view()) == [('Minimal', 'unselect'), ('Modern', 'unselect'), ('Classic', 'unselect'), ('Classic Modern', 'unselect')]
 
 
 def pick(ui, page, t):
@@ -655,7 +1205,7 @@ def pick(ui, page, t):
 def test_choosing_a_theme_puts_status_bar_back_on_theme(fw, st):
     ui = Ui(fw)
     page = appearance(fw, ui, STATUSBAR=b'3')
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     pick(ui, page, theme_of(MODERN))
     assert ('STATUSBAR', 0) in writes(fw) and st('own', i=KEYS.index('STATUSBAR')).value == 0
 
@@ -663,16 +1213,17 @@ def test_choosing_a_theme_puts_status_bar_back_on_theme(fw, st):
 def test_picking_modern_applies_its_preset_live(fw, st):
     modern = theme_of(MODERN)
     # Minimal running dark on Full, the clock in the title, its corners already Modern's
-    stored = {'LIGHT': 0, 'ACCENT': 0, 'ROUNDED': preset(modern, 'SETTING_ROUNDED'), 'HOME': 1, 'TIMETITLE': 1, 'STATUSBAR': 0}
+    stored = {'LIGHT': 0, 'ACCENT': 0, 'ROUNDED': preset(modern, 'SETTING_ROUNDED'), 'HOME': 1, 'TIMETITLE': 1, 'STATUSBAR': 0,
+              'NPCENTRED': 0}
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
     under = page.view()
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     pick(ui, page, modern)
     saved = writes(fw)
     # THEME, then Modern's preset where it changes what is stored: only what differs is saved
     assert saved[0] == ('THEME', MODERN) and saved[1:] == preset_writes(modern, stored) and saved[1:]
-    assert 'ROUNDED' not in dict(saved)
+    assert 'ROUNDED' not in dict(saved) and ('NPCENTRED', 1) in saved
     # live: the running state is what was saved, and the picker marks Modern
     assert [(k, st(STATE[k]).value) for k, _ in saved] == saved
     assert [name for name, image in picks(page.view()) if image == 'select'] == [modern['name']]
@@ -688,7 +1239,7 @@ def test_picking_modern_applies_its_preset_live(fw, st):
 def test_picking_the_running_theme_changes_nothing(fw):
     ui = Ui(fw)
     page = appearance(fw, ui)
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     pick(ui, page, theme_of(MINIMAL))
     assert writes(fw) == [] and not fw.calls('image_manager_unload_all')
 
@@ -700,7 +1251,7 @@ def test_picking_classic_asks_to_restart_and_saves_its_preset_alone(fw, st, answ
     stored = {'LIGHT': 2, 'HOME': 2, 'TIMETITLE': 1} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     prompts = Prompts(fw, answer, st)
     pick(ui, page, classic)
     assert [p[3] for p in prompts.seen] == ['Restart to apply?'] and prompts.verbs == ['Restart']
@@ -724,19 +1275,21 @@ def test_classic_and_classic_modern_switch_live(fw, st):
         if not restart(CLASSIC):
             break
     assert not restart(cm['index']) and restart(MINIMAL)
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     prompts = Prompts(fw, 0)
     pick(ui, page, cm)
     assert prompts.seen == [] and writes(fw)[0] == ('THEME', cm['index']) and st('theme').value == cm['index']
 
 
 @pytest.mark.parametrize('frm', ['Classic', 'Classic Modern'])
-def test_classic_and_classic_modern_keep_each_other_s_settings(fw, st, frm):
-    """The two share their settings (one accent key, Classic's options), so a switch either way loads no preset: what the
-    user set stays, for both. Dark, Tidal, Library on Home and Row Art off, here."""
+def test_classic_and_classic_modern_set_only_what_differs(fw, st, frm):
+    """The two share their settings (one accent key, Classic's options), so a switch either way sets only the presets that
+    differ, Status Bar: Minimal for Classic Modern and Theme for Classic: what the user set stays, for both. Dark, Tidal,
+    Library on Home and Row Art off, here."""
     cm = next(t for t in THEMES if t['id'] == 'classic-modern')
     there, to = (CLASSIC, cm) if frm == 'Classic' else (cm['index'], theme_of(CLASSIC))
-    stored = {'THEME': there, 'LIGHT': 0, 'CLASSIC_LIGHT_ACCENT': 2, 'HOMELIB': 0, 'ROWART': 0, 'TIMETITLE': 0}
+    bar = 0 if frm == 'Classic' else 1
+    stored = {'THEME': there, 'LIGHT': 0, 'CLASSIC_LIGHT_ACCENT': 2, 'HOMELIB': 0, 'ROWART': 0, 'TIMETITLE': 0, 'STATUSBAR': bar}
     restart = fw.fn('theme_restart', C.c_int, C.c_int)
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
@@ -744,9 +1297,24 @@ def test_classic_and_classic_modern_keep_each_other_s_settings(fw, st, frm):
         st('geom').value = g
         if not restart(there):
             break
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     pick(ui, page, to)
-    assert writes(fw) == [('THEME', to['index'])] and (st('light').value, st('time_title').value) == (0, 0)
+    assert writes(fw) == [('THEME', to['index']), ('STATUSBAR', 1 - bar)] == [('THEME', to['index'])] + preset_writes(
+        to, stored, theme_of(there))
+    assert (st('light').value, st('time_title').value) == (0, 0)
+
+
+def test_a_pair_that_does_not_share_sets_every_preset_that_differs(fw):
+    """Modern to Minimal shares nothing: Minimal's presets all apply, Centred Now Playing off among them."""
+    minimal = theme_of(MINIMAL)
+    stored = {'THEME': theme_of(MODERN)['index'], 'LIGHT': 1, 'MINIMAL_ACCENT': 4, 'ROUNDED': 0, 'HOME': 1, 'TIMETITLE': 0, 'STATUSBAR': 0,
+              'NPCENTRED': 1}
+    ui = Ui(fw)
+    page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
+    themes_page(ui, page)
+    pick(ui, page, minimal)
+    saved = writes(fw)
+    assert saved == [('THEME', MINIMAL)] + preset_writes(minimal, stored, theme_of(MODERN)) and ('NPCENTRED', 0) in saved
 
 
 def test_minimal_to_classic_modern_saves_classic_s_preset(fw):
@@ -755,12 +1323,281 @@ def test_minimal_to_classic_modern_saves_classic_s_preset(fw):
     stored = {'LIGHT': 0, 'HOME': 2, 'TIMETITLE': 0} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     Prompts(fw, 10)
     pick(ui, page, cm)
     saved = writes(fw)
     assert saved == [('THEME', cm['index'])] + preset_writes(cm, stored) and saved[1:]
-    assert preset_writes(cm, stored) == preset_writes(theme_of(CLASSIC), stored)
+    # Classic's preset, and Status Bar: Minimal
+    assert ('STATUSBAR', 1) in saved
+    assert [w for w in preset_writes(cm, stored) if w[0] != 'STATUSBAR'] == preset_writes(theme_of(CLASSIC), stored)
+
+
+# Installed themes (theme_pick.c): the card's Q2Pod/themes/<id> after the built-ins, by name, then Card Theme while the
+# Studio's file applies or is on the card beside a running pick; one row ticked, what this start runs.
+THEMES_DIR, STUDIO = '/mnt/mmc/Q2Pod/themes', '/mnt/mmc/Q2Pod/theme.txt'
+STUDIO_COPY = '/mnt/data/q2pod-theme'
+PICK, TRY = STUDIO_COPY + '.pick', STUDIO_COPY + '.try'
+BUILT_INS = ['Minimal', 'Modern', 'Classic', 'Classic Modern']
+COMPACT = 4  # a base for installed themes, not offered
+
+
+def theme_txt(*lines, name=b'Slate', base=b'compact'):
+    return b'\n'.join([b'q2theme 1', *([b'name ' + name] if name else []), *([b'base ' + base] if base else []), *lines, b'end']) + b'\n'
+
+
+STUDIO_THEME = theme_txt(b'accent #c04a8a', name=None, base=None)
+
+
+class ThemeCard(Card):
+    """Card (the card and flash as files) with themes in Q2Pod/themes, and opendir and readdir listing a folder's names as
+    its files' paths give them, in the order they were added; room on /mnt/data for a pick; the card mounted."""
+    def __init__(self, fw, themes=(), files=None):
+        super().__init__(fw, {f'{THEMES_DIR}/{i}/theme.txt': data for i, data in themes} | dict(files or {}) |
+                         {'/proc/mounts': b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'})
+        self.dirs, self.ents = {}, []
+        fw.mock('fw_opendir', self.opendir)
+        fw.mock('fw_readdir', self.readdir)
+        statfs_free(fw, 64 << 20)
+
+    def opendir(self, path, *_):
+        path = C.string_at(path).decode() + '/'
+        names = list(dict.fromkeys(p[len(path):].split('/')[0] for p in self.files if p.startswith(path)))
+        self.dirs[0x3100 + len(self.dirs)] = names
+        return 0x3100 + len(self.dirs) - 1 if names else 0
+
+    readdir = dir_readdir
+
+
+def theme_picker(fw, **config):
+    ui = Ui(fw)
+    page = appearance(fw, ui, **{k: v if isinstance(v, bytes) else b'%d' % v for k, v in config.items()})
+    under = page.view()
+    themes_page(ui, page)
+    return ui, page, under
+
+
+def tap(ui, page, name):
+    (item,) = [item for item in page.view().children if item.labels()[0].text == name]
+    ui.click(item.children[0])
+
+
+def ticked(page):
+    return [name for name, image in picks(page.view()) if image == 'select']
+
+
+def config_writes(fw):
+    return [(C.string_at(a[2]).decode(), C.string_at(a[3]).decode()) for _, a in fw.calls('toolsWriteConfig')]
+
+
+@pytest.mark.parametrize('studio', [False, True])
+@pytest.mark.parametrize('n', [0, 1, 3])
+def test_installed_themes_follow_the_built_ins_in_the_cards_order(fw, n, studio):
+    """Card Theme isn't listed for the Studio's file that doesn't apply: there a press would do nothing."""
+    names = [b'Slate', b'Ember Glow', b'Birch'][:n]
+    ThemeCard(fw, zip(['slate', 'ember', 'birch'], [theme_txt(name=m, base=b) for m, b in zip(names, [b'compact', b'Minimal', b'MODERN'])]),
+              {STUDIO: STUDIO_THEME} if studio else {})
+    _, page, _ = theme_picker(fw)
+    assert picks(page.view()) == ([(t, 'select' if t == 'Minimal' else 'unselect') for t in BUILT_INS] +
+                                  [(m.decode(), 'unselect') for m in names])
+
+
+def test_a_folder_without_a_theme_to_pick_is_left_out(fw):
+    ThemeCard(fw, [('Slate', theme_txt()), ('.slate', theme_txt()), ('a-sixteen-chars', theme_txt()),
+                   ('a-seventeen-chars', theme_txt()), ('big', theme_txt().ljust(16385, b'\n')), ('cut', theme_txt()[:-4]),
+                   ('nobase', theme_txt(base=None)), ('classic', theme_txt(base=b'classic')), ('noname', theme_txt(name=None)),
+                   ('full', theme_txt().ljust(16384, b'\n'))],
+              {f'{THEMES_DIR}/empty/cover.png': b'x'})
+    _, page, _ = theme_picker(fw)
+    assert [name for name, _ in picks(page.view())] == BUILT_INS + ['Slate', 'Slate']
+
+
+def test_32_themes_at_most(fw):
+    ThemeCard(fw, [(f't{i}', theme_txt(name=b'T%d' % i)) for i in range(33)])
+    _, page, _ = theme_picker(fw)
+    assert [name for name, _ in picks(page.view())] == BUILT_INS + [f'T{i}' for i in range(32)]
+    assert len(fw.calls('fw_closedir')) == len(fw.calls('fw_opendir')) == 1  # left at the cap, closed
+
+
+def test_the_pick_is_ticked_and_named_on_the_theme_row(fw):
+    ember = theme_txt(b'accent #ff00aa', name=b'Ember Glow', base=b'modern')
+    ThemeCard(fw, [('slate', theme_txt(base=b'modern')), ('ember', ember)], {PICK: ember, STUDIO: STUDIO_THEME, STUDIO_COPY: STUDIO_THEME})
+    _, page, under = theme_picker(fw, THEME=MODERN, THEME_ID=b'ember')
+    assert ticked(page) == ['Ember Glow'] and readings(under)['Theme'] == 'Ember Glow'
+
+
+def test_the_studios_applied_file_is_ticked_and_a_live_switch_keeps_it_so(fw):
+    ThemeCard(fw, [('slate', theme_txt(base=b'modern'))], {STUDIO: STUDIO_THEME, STUDIO_COPY: STUDIO_THEME})
+    ui, page, under = theme_picker(fw, THEME_ID=b'slate')
+    assert ticked(page) == ['Card Theme'] and readings(under)['Theme'] == 'Minimal'
+    pick(ui, page, theme_of(MODERN))  # live, the Studio's file still over it
+    assert writes(fw)[0] == ('THEME', MODERN) and ticked(page) == ['Card Theme'] and readings(under)['Theme'] == 'Modern'
+
+
+def test_the_studios_applied_copy_is_ticked_with_the_card_out(fw):
+    ThemeCard(fw, [], {STUDIO_COPY: STUDIO_THEME})
+    _, page, _ = theme_picker(fw)
+    assert picks(page.view()) == [(t, 'unselect') for t in BUILT_INS] + [('Card Theme', 'select')]
+
+
+@pytest.mark.parametrize('listed', [[], [('slate', theme_txt(base=b'modern'))]])  # the card out; the pick's folder gone
+def test_the_running_pick_not_listed_is_ticked_by_name_and_a_press_on_it_changes_nothing(fw, st, listed):
+    ember = theme_txt(b'accent #ff00aa', name=b'Ember Glow', base=b'modern')
+    card = ThemeCard(fw, listed, {PICK: ember})
+    ui, page, under = theme_picker(fw, THEME=MODERN, THEME_ID=b'ember')
+    assert picks(page.view()) == ([(t, 'unselect') for t in BUILT_INS] + [('Slate', 'unselect')] * len(listed) +
+                                  [('Ember Glow', 'select')])
+    prompts = Prompts(fw, 10, st)
+    tap(ui, page, 'Ember Glow')
+    assert prompts.seen == [] and card.files[PICK] == ember and not fw.calls('stock_reboot_trampoline')
+
+
+@pytest.mark.parametrize('theme', [CLASSIC, COMPACT])
+def test_under_a_theme_that_takes_no_card_colours_the_built_in_is_ticked(fw, theme):
+    """Classic takes only the Studio file's battery style: it is ticked. Compact isn't offered: nothing is."""
+    ThemeCard(fw, [], {STUDIO: STUDIO_THEME, STUDIO_COPY: STUDIO_THEME})
+    _, page, _ = theme_picker(fw, THEME=theme)
+    assert ticked(page) == (['Classic'] if theme == CLASSIC else ['Card Theme'])
+
+
+def test_a_pick_set_aside_after_two_failed_starts_gives_the_tick_back_to_its_base(fw):
+    ember = theme_txt(b'accent #ff00aa', name=b'Ember Glow', base=b'modern')
+    card = ThemeCard(fw, [('ember', ember)], {PICK: ember, TRY: b'2'})
+    _, page, under = theme_picker(fw, THEME=MODERN, THEME_ID=b'ember')
+    assert ticked(page) == ['Modern'] and readings(under)['Theme'] == 'Modern'
+    assert PICK not in card.files and card.files[f'{THEMES_DIR}/ember/theme.txt'] == ember
+
+
+@pytest.mark.parametrize('answer', [0, 10])
+@pytest.mark.parametrize('base', [MINIMAL, MODERN])
+def test_a_pick_copies_its_file_names_it_writes_its_base_and_restarts(fw, st, answer, base):
+    ember = theme_txt(b'accent #ff00aa', name=b'Ember Glow', base=theme_of(base)['name'].encode())
+    card = ThemeCard(fw, [('ember', ember)], {TRY: b'1'})
+    ui, page, _ = theme_picker(fw)
+    prompts = Prompts(fw, answer, st)
+    tap(ui, page, 'Ember Glow')
+    assert [p[3] for p in prompts.seen] == ['Restart to apply?']
+    assert (card.files.get(PICK), TRY in card.files) == ((ember, False) if answer else (None, True))
+    assert config_writes(fw) == ([('THEME_ID', 'ember')] if answer else [])
+    # THEME_ID before the reboot, which on a Q2 never returns
+    assert [n for n, _ in fw.calls() if n in ('toolsWriteConfig', 'stock_reboot_trampoline')] == (
+        ['toolsWriteConfig', 'stock_reboot_trampoline'] if answer else [])
+    assert writes(fw)[:1] == ([('THEME', base)] if answer and base != MINIMAL else [])
+    assert len(fw.calls('stock_reboot_trampoline')) == (answer == 10) and st('theme').value == MINIMAL
+
+
+def test_a_pick_that_cant_be_copied_says_so_and_changes_nothing(fw, st):
+    card = ThemeCard(fw, [('ember', theme_txt(base=b'modern'))])
+    card.fail_rename = True
+    ui, page, _ = theme_picker(fw)
+    prompts = Prompts(fw, 10, st)
+    tap(ui, page, 'Slate')
+    assert [p[3] for p in prompts.seen] == ['Restart to apply?', 'Could not save card theme']
+    assert not {PICK, PICK + '.tmp'} & set(card.files) and not config_writes(fw) and not writes(fw)
+    assert not fw.calls('stock_reboot_trampoline')
+
+
+# A pick's home and clock lines (theme_pick.c pick_lines): Home and Time in Title, saved after its base's preset
+SHOWN = {'LIGHT': 0, 'ACCENT': 0, 'ROUNDED': 1, 'HOME': 0, 'TIMETITLE': 1, 'STATUSBAR': 0, 'NPCENTRED': 0}  # Minimal's
+
+
+def pick_saves(fw, st, *lines, **config):
+    """Ember Glow on Compact with lines, picked and the restart said yes to: write_int_config's writes, every one
+    before the reboot, which on a Q2 never returns."""
+    ThemeCard(fw, [('ember', theme_txt(*lines, name=b'Ember Glow'))])
+    ui, page, _ = theme_picker(fw, **config)
+    Prompts(fw, 10, st)
+    tap(ui, page, 'Ember Glow')
+    assert [n for n, _ in fw.calls() if n in ('write_int_config', 'stock_reboot_trampoline')][-1:] == ['stock_reboot_trampoline']
+    return writes(fw)
+
+
+@pytest.mark.parametrize('line, own', [(None, []), (b'home full', [('HOME', 1)]), (b'home split', [('HOME', 0)]),
+                                       (b'clock on', [('TIMETITLE', 1)]), (b'clock off', [('TIMETITLE', 0)])])
+def test_a_picks_home_or_clock_line_is_saved_after_its_bases_preset(fw, st, line, own):
+    """From Minimal, which shares no settings with Compact: THEME, Compact's preset (Time in Title off among it), then the
+    line, written whatever the preset wrote; without the line the preset stands."""
+    saved = pick_saves(fw, st, *[line] if line else [], **SHOWN)
+    assert saved == [('THEME', COMPACT)] + preset_writes(theme_of(COMPACT), SHOWN) + own and ('TIMETITLE', 0) in saved
+
+
+@pytest.mark.parametrize('line, own', [(None, []), (b'home split', [('HOME', 0)])])
+def test_from_a_theme_sharing_its_settings_the_line_is_saved_all_the_same(fw, st, line, own):
+    """Modern and Compact share their settings (one accent key): a pick from Modern saves only the presets that differ,
+    so Home's Full stays without a line, and the line still saves Split."""
+    stored = SHOWN | {'HOME': 1, 'TIMETITLE': 0, 'LIGHT': 1, 'ACCENT': 4, 'ROUNDED': 0, 'NPCENTRED': 1}
+    saved = pick_saves(fw, st, *[line] if line else [], THEME=MODERN, **stored)
+    assert saved == [('THEME', COMPACT)] + preset_writes(theme_of(COMPACT), stored, theme_of(MODERN)) + own
+    assert 'HOME' not in dict(preset_writes(theme_of(COMPACT), stored, theme_of(MODERN)))
+
+
+@pytest.mark.parametrize('lines, own', [((b'home full', b'home split'), [('HOME', 0)]), ((b'home split', b'home full'), [('HOME', 1)]),
+                                        ((b'clock on', b'home full'), [('HOME', 1), ('TIMETITLE', 1)]),
+                                        ((b'home full', b'home Full'), []),  # the last line, out of shape: none
+                                        ((b'home carousel',), []), ((b'home  full',), []), ((b'home full ',), []),
+                                        ((b'home\tfull',), []), ((b'clock 1',), []), ((b'Clock on',), [])])
+def test_the_last_home_and_clock_lines_count_as_the_base_line_does(fw, lines, own):
+    ThemeCard(fw, [], {PICK: theme_txt(*lines)})
+    fw.fn('theme_pick__pick_lines', None)()
+    assert writes(fw) == own
+
+
+@pytest.mark.parametrize('job', [JOB_INSTALL, JOB_CHECK])
+@pytest.mark.parametrize('row', ['Slate', 'Modern', 'Card Theme'])
+def test_a_restart_from_the_picker_waits_for_an_app_store_job_but_a_check(fw, st, row, job):
+    """An install's or remove's theme_sync copies into the pick's files, and the restart would reboot in its middle: a
+    pick, a built-in or Card Theme ending the running pick waits (Setup's shelf_hold_restart). A check writes none: they
+    ask, here cancelled."""
+    glow = theme_txt(b'accent #ff00aa', name=b'Ember Glow', base=b'modern')
+    card = ThemeCard(fw, [('slate', theme_txt(base=b'modern')), ('ember', glow)], {PICK: glow, STUDIO: STUDIO_THEME})
+    ui, page, _ = theme_picker(fw, THEME=MODERN, THEME_ID=b'ember')
+    prompts = Prompts(fw, 0, st)
+    fw.var('netupdate__sh', Sh).job = job
+    tap(ui, page, row)
+    assert [p[3] for p in prompts.seen] == ['Restart to apply?' if job == JOB_CHECK else 'Wait until the App Store finishes']
+    assert card.files[PICK] == glow and not config_writes(fw) and not writes(fw) and not fw.calls('stock_reboot_trampoline')
+
+
+def picked(fw, **config):
+    ember = theme_txt(b'accent #ff00aa', name=b'Ember Glow', base=b'modern')
+    card = ThemeCard(fw, [('ember', ember)], {PICK: ember, STUDIO: STUDIO_THEME, STUDIO_COPY: STUDIO_THEME})
+    ui, page, _ = theme_picker(fw, THEME=MODERN, THEME_ID=b'ember', **config)
+    return card, ui, page
+
+
+def test_the_ticked_pick_again_changes_nothing(fw, st):
+    card, ui, page = picked(fw)
+    prompts = Prompts(fw, 10, st)
+    tap(ui, page, 'Ember Glow')
+    assert prompts.seen == [] and PICK in card.files and not fw.calls('stock_reboot_trampoline')
+
+
+@pytest.mark.parametrize('answer', [0, 10])
+@pytest.mark.parametrize('row', ['Modern', 'Minimal', 'Card Theme'])
+def test_a_built_in_or_card_theme_ends_the_pick_with_a_restart(fw, st, row, answer):
+    """Even its own base, and Minimal, a live switch from Modern otherwise: the pick's colours are the start's. Cancelled,
+    the pick stays."""
+    card, ui, page = picked(fw)
+    prompts = Prompts(fw, answer, st)
+    tap(ui, page, row)
+    assert [p[3] for p in prompts.seen] == ['Restart to apply?'] and (PICK in card.files) == (not answer)
+    assert writes(fw)[:1] == ([('THEME', MINIMAL)] if row == 'Minimal' and answer else [])
+    assert len(fw.calls('stock_reboot_trampoline')) == (answer == 10) and card.files[STUDIO_COPY] == STUDIO_THEME
+
+
+def test_a_restart_for_another_setting_keeps_the_pick(fw, st):
+    card, _, _ = picked(fw)
+    Prompts(fw, 10, st)
+    fw.fn('restart_confirm', None, C.c_int, C.c_int)(c_enum('SETTING_ACCENT')['SETTING_OWN'], 1)  # an own option's
+    assert card.files[PICK] and len(fw.calls('stock_reboot_trampoline')) == 1
+
+
+def test_card_theme_ticked_changes_nothing(fw, st):
+    card = ThemeCard(fw, [], {STUDIO: STUDIO_THEME, STUDIO_COPY: STUDIO_THEME})
+    ui, page, _ = theme_picker(fw)
+    prompts = Prompts(fw, 10, st)
+    tap(ui, page, 'Card Theme')
+    assert prompts.seen == [] and not fw.calls('stock_reboot_trampoline') and card.files[STUDIO_COPY] == STUDIO_THEME
 
 
 def test_a_new_theme_moves_a_cached_settings_list_to_its_top(fw, st, geometry):
@@ -774,7 +1611,7 @@ def test_a_new_theme_moves_a_cached_settings_list_to_its_top(fw, st, geometry):
     other = ui.add('list_view', page.pages[0], (0, tops[MINIMAL], 375, 290))
     struct.pack_into('<i', other.block, O['LIST_DEFAULT_ITEM_HEIGHT'], set_row + 4)
     assert tops[MINIMAL] != tops[MODERN]
-    themes_page(fw, ui, page)
+    themes_page(ui, page)
     pick(ui, page, theme_of(MODERN))
     assert cached.box[1] == tops[MODERN] and other.box[1] == tops[MINIMAL]
 
@@ -802,8 +1639,8 @@ def test_log_failed_artwork_is_off_unless_1_and_its_row_saves_cfartlog(fw, store
 
 @pytest.mark.parametrize('row, key, pod', [('Hide Duplicate Albums', 'CFDUPALBUMS', 'POD_CF_DUP_ALBUMS'),
                                            ('Hide Duplicate Songs', 'CFDUPSONGS', 'POD_CF_DUP_SONGS')])
-@pytest.mark.parametrize('stored, on', [(None, 0), (b'1', 1), (b'2', 0)])
-def test_the_hide_duplicate_switches_are_off_unless_1_and_save_their_key(fw, row, key, pod, stored, on):
+@pytest.mark.parametrize('stored, on', [(None, 1), (b'0', 0), (b'1', 1), (b'2', 1)])
+def test_the_hide_duplicate_switches_are_on_unless_0_and_save_their_key(fw, row, key, pod, stored, on):
     ui = Ui(fw)
     page = display(fw, ui, **({key: stored} if stored else {}))
     ui.click(button_of(page.view(), 'Cover Flow'))
@@ -813,12 +1650,12 @@ def test_the_hide_duplicate_switches_are_off_unless_1_and_save_their_key(fw, row
 
 
 class Settings:
-    """Settings' System page: its stock rows (0-8: Language, Wireless, Network, Display, Power, Wheel Function, In-Vehicle,
-    General, System) and what ringnav_systemset adds."""
+    """Settings' System page: its stock rows (0-9: Language, Wireless, Network, Display, Power, Wheel Function, In-Vehicle,
+    General, System, Certification) and what ringnav_systemset adds."""
     def __init__(self, fw, ui, keytone=0):
         self.win = ui.window('systemset_page')
         self.view = ui.add('scroll_view', self.win, name='scroll_view_sysset')
-        for i in range(9):
+        for i in range(10):
             ui.add('list_item', self.view, name=f'stock_{i}')
         fw.var('g_keytone_flag', C.c_ubyte).value = keytone
         fw.fn('ringnav_systemset', C.c_int, C.c_void_p, C.c_void_p)(self.win.addr, None)
@@ -829,7 +1666,7 @@ def test_system_settings_adds_its_rows_and_hides_five(fw):
     Config(fw)
     page = Settings(fw, ui)
     assert titles(page.view) == ['stock_1', 'stock_2', 'stock_3', 'Controls', 'stock_4', 'system_time', 'stock_0',
-                                 'system_update', 'system_reset', 'stock_5', 'stock_6', 'stock_7', 'stock_8', 'system_about']
+                                 'system_update', 'system_reset', 'stock_5', 'stock_6', 'stock_7', 'stock_8', 'system_about', 'Tips', 'stock_9']
     # stock's Language (English only for now), Wheel Function, In-Vehicle, General and System
     assert [item.name for item in page.view.children if not item.visible] == ['stock_0', 'stock_5', 'stock_6', 'stock_7', 'stock_8']
     # the rows stock moved to its System page open stock's pages from here
@@ -838,6 +1675,15 @@ def test_system_settings_adds_its_rows_and_hides_five(fw):
     for key in ('system_time', 'system_update', 'system_reset', 'system_about'):
         ui.click(button_of(page.view, key))
     assert opened == ['systemset/datetime_page', 'systemset/fwupdate_page', 'systemset/reset_page', 'systemset/about_page']
+
+
+def test_system_settings_tips_row_under_about_opens_setup_s_tips_alone(fw):
+    ui = Ui(fw)
+    Config(fw)
+    page = Settings(fw, ui)
+    fw.mock('window_create', lambda *_: ui.new('window', ui.wm.addr, 0, 0, 375, 320))
+    ui.click(button_of(page.view, 'Tips'))
+    assert ui.wm.children[-1].name == 'setup_page'
 
 
 class Network:
@@ -1055,7 +1901,7 @@ INFO = ['label_album', 'label_genre', 'label_size', 'label_year', 'label_encode'
 class Info:
     """Now Playing's info page: a label per stock line, stock's np_info having written them; rows adds
     Classic's <name>_value labels."""
-    def __init__(self, fw, ui, texts, rows=False, location=b'Location'):
+    def __init__(self, fw, ui, texts, rows=False, location=b'Location', unknown=b'Unknown Artist'):
         self.fw, self.ui = fw, ui
         self.win = ui.window('playing_page')
         self.view = ui.add('view', self.win, (0, 30, 375, 290), 'view_info')
@@ -1068,7 +1914,10 @@ class Info:
             self.labels[name].text = value
         self.timers = []
         fw.mock('np_info', lambda *_: 7)
-        fw.mock('getFormatString', lambda key, out, n, *_: C.memmove(out, location + b'\0', len(location) + 1))
+        def strings(key, out, n, *_):
+            s = (unknown if C.string_at(key) == b'player_unknown' else location) + b'\0'
+            C.memmove(out, s, len(s))
+        fw.mock('getFormatString', strings)
         fw.mock('tk_str_start_with', lambda s, p, *_: C.string_at(s).startswith(C.string_at(p)))
         fw.mock('timer_add', lambda fn, ctx, ms, *_: self.timers.append((fn, ms)) or len(self.timers))
         self.fill = fw.fn('ringnav_np_info', C.c_int, C.c_void_p)
@@ -1159,6 +2008,76 @@ def test_classic_rows_take_a_value_without_a_value_label(fw):
     info.win.find('label_size_value').name = 'gone'
     info.labels['label_size'].text = 'Size:35.92MB'
     assert info()['label_size'] == 'Size' and info.win.find('label_album_value').text == 'Kind of Blue'
+
+
+QUALITY_INFO = {'label_encode': 'Format:FLAC', 'label_bits': 'Bit Depth:16bit', 'label_kbps': 'Bitrate:950kbps',
+                'label_sample': 'Sample Rate:44.1kHz'}
+
+
+def quality_info(fw, ui, st, texts, rules=1, **keys):
+    """Info and the art page's label_ipod_quality, a card theme's rules on Now Playing (st.card_rules' CARD_PLAYING
+    bit) or not."""
+    info = Info(fw, ui, texts, **keys)
+    st('card_rules').value = rules
+    return info, ui.add('label', ui.add('view', info.win, name='view_album'), name='label_ipod_quality')
+
+
+def stock_again(info, texts):
+    """stock's np_info at a fill: each line written again as it has them."""
+    for name, value in texts.items():
+        info.labels[name].text = value
+
+
+@pytest.mark.parametrize('stock, shown', [
+    ({}, 'FLAC \xb7 16-bit \xb7 44.1 kHz'),
+    ({'label_bits': 'Bit Depth:24bit', 'label_kbps': 'Bitrate:2852kbps', 'label_sample': 'Sample Rate:96kHz'},
+     'FLAC \xb7 24-bit \xb7 96 kHz'),  # stock's %dkHz for a whole rate
+    ({'label_encode': 'Format:MP3', 'label_kbps': 'Bitrate:320kbps'}, 'MP3 \xb7 320 kbps \xb7 44.1 kHz'),  # lossy: its bitrate
+    ({'label_encode': 'Format:AAC', 'label_bits': 'Bit Depth:Unknown Artist', 'label_kbps': 'Bitrate:128kbps',
+      'label_sample': 'Sample Rate:48kHz'}, 'AAC \xb7 128 kbps \xb7 48 kHz'),  # a stream: no depth
+    ({'label_bits': 'Bit Depth:Unknown Artist'}, 'FLAC \xb7 950 kbps \xb7 44.1 kHz'),  # no depth: the bitrate
+    ({'label_encode': 'Format:UNK'}, '950 kbps \xb7 44.1 kHz'),  # hciplayer's unknown: no codec, so no depth
+    ({'label_encode': 'Format:Unknown Artist', 'label_kbps': 'Bitrate:Unknown Artist'}, '44.1 kHz'),  # stock's
+    (dict.fromkeys(QUALITY_INFO, 'x:Unknown Artist'), ''),
+])
+def test_a_card_themes_quality_line_takes_the_known_details(fw, st, stock, shown):
+    ui = Ui(fw)
+    info, line = quality_info(fw, ui, st, dict(QUALITY_INFO, **stock))
+    info()
+    assert line.text == shown
+
+
+def test_the_quality_lines_unknown_is_the_languages(fw, st):
+    ui = Ui(fw)
+    info, line = quality_info(fw, ui, st, dict(QUALITY_INFO, label_encode='Format:Unbekannt'), unknown=b'Unbekannt')
+    info()
+    assert line.text == '950 kbps \xb7 44.1 kHz'
+
+
+def test_the_quality_line_follows_the_song_and_writes_only_a_change(fw, st):
+    ui = Ui(fw)
+    info, line = quality_info(fw, ui, st, QUALITY_INFO)
+    info()
+    assert line.text == 'FLAC \xb7 16-bit \xb7 44.1 kHz'
+
+    def written():
+        return [a for _, a in fw.calls('widget_set_text_utf8') if a[0] == line.addr]
+    before = len(written())
+    stock_again(info, QUALITY_INFO)
+    info()
+    assert len(written()) == before
+    stock_again(info, dict(QUALITY_INFO, label_encode='Format:MP3', label_kbps='Bitrate:320kbps'))  # the next song
+    info()
+    assert line.text == 'MP3 \xb7 320 kbps \xb7 44.1 kHz' and len(written()) == before + 1
+
+
+def test_without_card_rules_the_quality_line_is_never_looked_up(fw, st):
+    ui = Ui(fw)
+    info, line = quality_info(fw, ui, st, QUALITY_INFO, rules=0b110)  # the lock screen's and Home's rules: not Now Playing's
+    info()
+    looked = [C.string_at(a[1]) for _, a in fw.calls('widget_lookup')]
+    assert b'label_ipod_quality' not in looked and line.text == ''
+    assert [C.string_at(a[0]) for _, a in fw.calls('getFormatString')] == [b'player_location']
 
 
 class Np:
@@ -1751,11 +2670,16 @@ def test_a_drill_rows_title_ends_clear_of_the_chevron(fw, st, geometry, default_
 TWO_LINES = [('hscroll_label', (0, 0, 200, 16), 'title'), ('hscroll_label', (0, 16, 200, 16), 'artist')]
 
 
-def test_classics_one_line_row_hides_its_art_and_second_line(fw, st, geometry, default_layout):
+# Classic's rows, and Compact's on its own set, Classic's numbers (a base for card themes)
+CLASSIC_ROWS = pytest.mark.parametrize('geom, theme', [('GEOM_CLASSIC_LIGHT', b'1'), ('GEOM_COMPACT', b'4')])
+
+
+@CLASSIC_ROWS
+def test_classics_one_line_row_hides_its_art_and_second_line(fw, st, geometry, default_layout, geom, theme):
     ui = Ui(fw)
-    rows = Rows(fw, ui, st, geometry, geom='GEOM_CLASSIC_LIGHT', theme=b'1')
-    pitch = rows.rows['boot_values'][rows.names['GEOM_CLASSIC_LIGHT']][rows.names['G_PITCH']]
-    text_x = rows.rows['geom_vals'][rows.names['GEOM_CLASSIC_LIGHT']][rows.names['V_TEXT_X']]
+    rows = Rows(fw, ui, st, geometry, geom=geom, theme=theme)
+    pitch = rows.rows['boot_values'][rows.names[geom]][rows.names['G_PITCH']]
+    text_x = rows.rows['geom_vals'][rows.names[geom]][rows.names['V_TEXT_X']]
     item = rows.row(pitch, ICON, ('image', (66, 0, 20, 20), 'img_playing'), ('image', (90, 0, 26, 26), 'img_choice0'),
                     ('view', (MARGIN, 0, 200, pitch), 'view_info', TWO_LINES))
     text = item.children[3]
@@ -1769,10 +2693,11 @@ def test_classics_one_line_row_hides_its_art_and_second_line(fw, st, geometry, d
     assert title.box[2] == width - title.box[0]
 
 
-def test_classics_two_line_row_without_art_ends_its_text_at_the_themes_column(fw, st, geometry, default_layout):
+@CLASSIC_ROWS
+def test_classics_two_line_row_without_art_ends_its_text_at_the_themes_column(fw, st, geometry, default_layout, geom, theme):
     ui = Ui(fw)
-    rows = Rows(fw, ui, st, geometry, geom='GEOM_CLASSIC_LIGHT', theme=b'1')
-    text_x = rows.rows['geom_vals'][rows.names['GEOM_CLASSIC_LIGHT']][rows.names['V_TEXT_X']]
+    rows = Rows(fw, ui, st, geometry, geom=geom, theme=theme)
+    text_x = rows.rows['geom_vals'][rows.names[geom]][rows.names['V_TEXT_X']]
     item = rows.row(52, ('image', (MARGIN, 0, 0, 52), 'img_icon'), ('view', (MARGIN, 0, 300, 52), 'view_info', TWO_LINES))
     with_chevron = rows.row(52, ('image', (MARGIN, 0, 0, 52), 'img_icon'), ('view', (MARGIN, 0, 300, 52), 'view_info', TWO_LINES),
                             ('image', (300, 0, 58, 52), 'img_into'))
@@ -1790,12 +2715,13 @@ def test_classics_two_line_row_without_art_ends_its_text_at_the_themes_column(fw
     assert other.box[0] + other.box[2] == rows.theme['art_text_end'] + 2
 
 
-def test_classics_one_line_row_with_stocks_chevron_ends_its_text_where_an_art_rows_does(fw, st, geometry, default_layout):
+@CLASSIC_ROWS
+def test_classics_one_line_row_with_stocks_chevron_ends_its_text_where_an_art_rows_does(fw, st, geometry, default_layout, geom, theme):
     """Library's Artists, Composers and Genres: the name ran out 29 px short, before stock's 50 px img_into."""
     ui = Ui(fw)
-    rows = Rows(fw, ui, st, geometry, geom='GEOM_CLASSIC_LIGHT', theme=b'1')
-    pitch = rows.rows['boot_values'][rows.names['GEOM_CLASSIC_LIGHT']][rows.names['G_PITCH']]
-    text_x = rows.rows['geom_vals'][rows.names['GEOM_CLASSIC_LIGHT']][rows.names['V_TEXT_X']]
+    rows = Rows(fw, ui, st, geometry, geom=geom, theme=theme)
+    pitch = rows.rows['boot_values'][rows.names[geom]][rows.names['G_PITCH']]
+    text_x = rows.rows['geom_vals'][rows.names[geom]][rows.names['V_TEXT_X']]
     item = rows.row(pitch, ('image', (MARGIN, 0, 26, pitch), 'img_choice'), ('image', (MARGIN, 0, 0, pitch), 'img_icon'),
                     ('hscroll_label', (MARGIN, 0, 200, pitch), 'scrlabel_name'), ('image', (300, 0, 50, pitch), 'img_into'))
     item.box = (20, 0, 335, pitch)  # stock's button in the row, at text_x
@@ -1810,9 +2736,32 @@ def test_classics_one_line_row_with_stocks_chevron_ends_its_text_where_an_art_ro
     assert title.box[0] + title.box[2] == 335 - MARGIN - 50 - SPACING
 
 
-def test_classics_art_row_puts_cover_and_text_on_the_themes_columns(fw, st, geometry, default_layout):
+@pytest.mark.parametrize('geom, theme, moves', [('GEOM_COMPACT', b'4', True), ('GEOM_CLASSIC_LIGHT', b'1', False),
+                                                ('GEOM_CLASSIC_LIGHT', b'3', False), ('GEOM_IPOD', b'2', False),
+                                                ('GEOM_IPOD', b'0', False)])
+@pytest.mark.parametrize('kind', ['one line', 'art'])
+def test_compacts_rows_put_stocks_chevron_where_local_musics_sits(fw, st, geometry, default_layout, geom, theme, moves, kind):
+    """Artists, Folder (one line) and Albums (an art row): stock flows img_into after the text's box, which Compact's
+    columns end, so their `>` sat at 354, 368 (cut at the screen's edge) and 360. Under Compact it goes where Local
+    Music's is, its glyph (x 20 of the image) at 322; the other themes keep stock's place."""
     ui = Ui(fw)
-    rows = Rows(fw, ui, st, geometry, geom='GEOM_CLASSIC_LIGHT', theme=b'1')
+    rows = Rows(fw, ui, st, geometry, geom=geom, theme=theme)
+    pitch = rows.rows['boot_values'][rows.names[geom]][rows.names['G_PITCH']]
+    h = pitch if kind == 'one line' else 52
+    text = ('hscroll_label', (MARGIN, 0, 200, h), 'scrlabel_name') if kind == 'one line' else \
+        ('view', (66, 0, 200, h), 'view_info', TWO_LINES)
+    item = rows.row(h, ('image', (MARGIN, 0, 52, h), 'img_icon'), text, ('image', (314, 0, 50, h), 'img_into'))
+    item.box = (20, 0, 335, h)  # stock's button in each row these layouts serve, in a 375 px list
+    into = item.children[-1]
+    into.props['image'] = b'list_into'
+    rows(item)
+    assert into.box == ((302 - 20) if moves else 314, 0, 50, h)
+
+
+@CLASSIC_ROWS
+def test_classics_art_row_puts_cover_and_text_on_the_themes_columns(fw, st, geometry, default_layout, geom, theme):
+    ui = Ui(fw)
+    rows = Rows(fw, ui, st, geometry, geom=geom, theme=theme)
     item = rows.row(52, ('image', (MARGIN, 0, 52, 52), 'img_icon'), ('view', (66, 0, 300, 52), 'view_info',
                     [('hscroll_label', (0, 0, 200, 26), 'title'), ('view', (0, 26, 151, 26), 'meta')]))
     meta_label = ui.add('hscroll_label', item.children[1].children[1], (0, 0, 151, 26))
@@ -1824,8 +2773,9 @@ def test_classics_art_row_puts_cover_and_text_on_the_themes_columns(fw, st, geom
     # stock's 151 px second line takes the text's width, as the title does
     title, meta = text.children
     assert title.box[2] == meta.box[2] == meta_label.box[2] == text.box[2]
-    # the second line takes the theme's muted colour, the title keeps its style's
-    assert 'style:normal:text_color' in meta_label.props and 'style:normal:text_color' not in title.props
+    # the second line takes the theme's muted colour where it has a meta face (Classic), the title keeps its style's
+    meta_face = bool(t['font[ROLE_META]'] or t['font_px[ROLE_META]'])
+    assert ('style:normal:text_color' in meta_label.props) == meta_face == (theme == b'1') and 'style:normal:text_color' not in title.props
 
 
 def test_an_art_row_with_stocks_choice_box_keeps_stocks_places(fw, st, geometry, default_layout):
@@ -1895,7 +2845,7 @@ def test_a_row_with_no_title_is_stocks(fw, st, geometry, default_layout):
     assert rows(item) == 4 and [c.visible for c in item.children] == [1, 1] and item.children[1].box == (66, 0, 200, 32)
 
 
-def layout_of(fw, row):
+def layout_of(row):
     """A row with stock's children layout object at W_CHILDREN_LAYOUT."""
     lay = C.create_string_buffer(0x40)
     C.c_void_p.from_address(row.addr + O['W_CHILDREN_LAYOUT']).value = C.addressof(lay)
@@ -1905,7 +2855,7 @@ def layout_of(fw, row):
 def test_a_compact_rows_layout_is_stocks_with_ours_in_its_slot(fw, default_layout):
     ui = Ui(fw)
     rows = [ui.add('list_item', ui.window('localmusic_page')) for _ in range(2)]
-    lays = [layout_of(fw, r) for r in rows]
+    lays = [layout_of(r) for r in rows]
     install = fw.fn('compact_set_row_layout', C.c_int, C.c_void_p, C.c_char_p)
     assert [install(r.addr, b'default(h=72)') for r in rows] == [0, 0]
     vtables = [C.c_void_p.from_buffer(lay, O['CHILDREN_LAYOUT_VTABLE']).value or 0 for lay in lays]
@@ -1919,7 +2869,7 @@ def test_a_compact_rows_layout_is_stocks_with_ours_in_its_slot(fw, default_layou
 def test_a_row_stock_refused_a_layout_keeps_its_own(fw, default_layout):
     ui = Ui(fw)
     row = ui.add('list_item', ui.window('localmusic_page'))
-    lay = layout_of(fw, row)
+    lay = layout_of(row)
     fw.mock('widget_set_children_layout', lambda *_: 3)
     assert fw.fn('compact_set_row_layout', C.c_int, C.c_void_p, C.c_char_p)(row.addr, b'x') == 3
     assert not C.c_void_p.from_buffer(lay, O['CHILDREN_LAYOUT_VTABLE']).value
@@ -1931,7 +2881,7 @@ def test_stocks_table_rows_take_ours_only_under_a_set_that_repitches_them(fw, st
     st('geom').value = names[geom]
     ui = Ui(fw)
     row = ui.add('list_item', ui.window('localmusic_page'))
-    lay = layout_of(fw, row)
+    lay = layout_of(row)
     assert fw.fn('stock_set_row_layout', C.c_int, C.c_void_p, C.c_char_p)(row.addr, b'x') == 0
     assert bool(C.c_void_p.from_buffer(lay, O['CHILDREN_LAYOUT_VTABLE']).value) == bool(ours)
 
@@ -2132,9 +3082,10 @@ def test_a_detail_line_doubles_a_short_row(fw, st, geometry, stand_in, geom, the
     assert (detail.box[3], single.box[3]) == ((2 * row if doubles else row), row)
 
 
-def test_classics_rows_drop_their_icons_and_keep_a_pickers_mark(fw, st, geometry, stand_in):
+@CLASSIC_ROWS
+def test_classics_rows_drop_their_icons_and_keep_a_pickers_mark(fw, st, geometry, stand_in, geom, theme):
     ui = Ui(fw)
-    lst = SettingsList(fw, ui, st, geometry, stand_in, geom='GEOM_CLASSIC_LIGHT', theme=b'1')
+    lst = SettingsList(fw, ui, st, geometry, stand_in, geom=geom, theme=theme)
     assert lst.g['V_SET_ICON'] == 0
     plain = lst.row(STOCK_ICON, STOCK_LABEL, STOCK_INTO)
     device = lst.row(('image', (10, 10, 50, 50), 'device', b'bt_headset'), STOCK_LABEL)
@@ -2146,6 +3097,22 @@ def test_classics_rows_drop_their_icons_and_keep_a_pickers_mark(fw, st, geometry
     assert not device.children[0].children[0].visible and device.children[0].children[1].box[0] == SET_TEXT_X
     mark = picker.children[0].children[0]
     assert mark.visible and mark.box == (375 - SET_EDGE - 50, 0, 50, row)  # in the column of stock's own marks
+
+
+@pytest.mark.parametrize('geom, theme, moves', [('GEOM_COMPACT', b'4', True), ('GEOM_CLASSIC_LIGHT', b'1', False),
+                                                ('GEOM_IPOD', b'2', False), ('GEOM_IPOD', b'0', False)])
+def test_compacts_settings_rows_put_stocks_chevron_in_its_lists_column(fw, st, geometry, stand_in, geom, theme, moves):
+    """Playback, System and Display: the trailing column ends SET_EDGE from the row's edge, its 50 px box at 301, a
+    pixel left of Compact's lists' `>` (chevron_x 302, the card themes' base). Under Compact stock's list_into goes
+    there, stock's row's and list_row_core's alike, and a switch keeps the trailing column; the others keep theirs."""
+    ui = Ui(fw)
+    lst = SettingsList(fw, ui, st, geometry, stand_in, geom=geom, theme=theme)
+    rows = [lst.row(STOCK_LABEL, STOCK_INTO), lst.row(STOCK_LABEL, ('image', (282, 0, 50, STOCK_BODY), 'into', b'list_into')),
+            lst.row(STOCK_LABEL, ('image', (282, 0, 50, STOCK_BODY), '_setting_switch', b'switch_on'))]
+    lst()
+    lst()  # once
+    trail = 375 - SET_EDGE - 50
+    assert [r.children[0].children[1].box[0] for r in rows] == [302 if moves else trail] * 2 + [trail]
 
 
 def test_an_icon_sized_image_goes_wherever_it_sits_in_a_set_without_icons(fw, st, geometry, stand_in):

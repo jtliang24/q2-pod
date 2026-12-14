@@ -1,14 +1,14 @@
-"""Extra V2.1 scenarios, executed in patch.py's MIPS harness namespace."""
+"""Extra V2.3 scenarios, executed in patch.py's MIPS harness namespace."""
 # Configuration changes the Q2 Pod page beneath it, using persistent service ids. Tidal's Home
 # card and unavailable Downloads have no switches; Configuration itself always remains visible.
 m=AppMachine(); card_app(m,'deezer','name=Deezer\n')
 rows=streaming(m); lib=m.top
 m.click(rows['Configuration']); m.page=m.top
 assert m.labels()==['Configuration','Tidal Cache: 2 GB','Spotify Cache: 2 GB','Erase Spotify Data','Stop Streaming Services',
-                    'Spotify','Deezer','Soulseek','Internet Radio','AirPlay'],m.labels()
+                    'Spotify','Deezer','Soulseek','AirPlay'],m.labels()
 gap=m.rows()[4]
 assert m.nodes[gap]['style']==NAMES['ROW_STYLE'] and m.nodes[gap]['style:normal:bg_color']==-16777216
-for index,key,label in ((5,'SPOTIFY','Spotify'),(6,'deezer','Deezer'),(8,'RADIO','Internet Radio'),(9,'AIRPLAY','AirPlay')):
+for index,key,label in ((5,'SPOTIFY','Spotify'),(6,'deezer','Deezer'),(8,'AIRPLAY','AirPlay')):
     m.row(index)
     assert key in m.config['STREAMHIDE'].split(',') and not m.nodes[rows[label]]['visible'], (key,m.config,m.nodes[rows[label]])
     switch=m.nodes[m.rows()[index]]['children'][-1]
@@ -19,12 +19,12 @@ assert m.config==saved and m.nodes[m.nodes[m.rows()[5]]['children'][-1]]['image'
 # A fresh payload instance models reboot; adding another app cannot shift the hidden app's key.
 n=AppMachine(); card_app(n,'deezer','name=Deezer\n'); card_app(n,'aaa','name=AAA\n'); n.config.update(saved)
 rows2=streaming(n)
-assert all(not n.nodes[rows2[label]]['visible'] for label in ('Spotify','Deezer','Internet Radio','AirPlay'))
+assert all(not n.nodes[rows2[label]]['visible'] for label in ('Spotify','Deezer','AirPlay'))
 assert n.nodes[rows2['AAA']]['visible'] and n.nodes[rows2['Configuration']]['visible']; passed()
 m.row(5); assert m.nodes[rows['Spotify']]['visible'] and 'SPOTIFY' not in m.config['STREAMHIDE'].split(','); passed()
 # Memory housekeeping has no job beyond dropping caches: the patched native entry returns
 # before opening any file or scheduling a periodic wake.
-m=Machine(); assert m.call(address=0x50b810,args=(0,0,0,0),gap=0)==0 and not m.calls; passed()
+m=Machine(); assert m.call(address=0x50bee0,args=(0,0,0,0),gap=0)==0 and not m.calls; passed()
 # The status poll stretches only while dark and quiet. Cover workers stretch whenever dark;
 # waking restores their original pace, and already-long waits stay long.
 for quiet,lit in ((0,1),(0,0),(1,0),(1,1)):
@@ -34,7 +34,7 @@ for quiet,lit in ((0,1),(0,0),(1,0),(1,1)):
             m.call(address=payload_syms[name],args=(delay,0,0,0),gap=0)
             assert [c[1] for c in m.calls if c[0].startswith('usleep')]==[max(delay,O['DARK_POLL_US']) if on else delay]
     passed()
-# V2.1's Tidal launcher creates a worker on demand. There is no idle boot worker needing a
+# V2.3's Tidal launcher creates a worker on demand. There is no idle boot worker needing a
 # semaphore post. Execute the real launcher with only network/thread endpoints mocked.
 class NativeTidal(QueueMachine):
     def __init__(self,online):
@@ -49,7 +49,7 @@ class NativeTidal(QueueMachine):
         if name=='networkGetConnectStatus': ret=self.online
         elif name=='mclGetPlayPos': ret=0
         elif name.startswith('pthread_create'):
-            assert c==0x51c288 and d==self.items(self.get(syms['mcl_pdeqplaylist']))[0]
+            assert c==0x51dd38 and d==self.items(self.get(syms['mcl_pdeqplaylist']))[0]
             self.word(a,77); self.lifecycle.append('create')
         elif name.startswith('pthread_detach'): assert a==77; self.lifecycle.append('detach')
         elif name.startswith('pthread_cancel'): self.lifecycle.append('cancel')
@@ -109,7 +109,7 @@ rows=streaming(m); assert m.nodes[rows['Spotify']]['visible']
 m.click(rows['Configuration']); m.page=m.top; m.row(5)
 assert m.config['STREAMHIDE']=='SPOTIFY' and not m.nodes[rows['Spotify']]['visible']; passed()
 
-# Execute V2.1's complete CUE parser with byte-oriented stdio mocks. Its eighth conversion
+# Execute V2.3's complete CUE parser with byte-oriented stdio mocks. Its eighth conversion
 # is a shared jalr (the seven direct calls alone miss Windows-1252 track titles).
 class CueNative(TagTextMachine):
     def __init__(self,data):
@@ -151,8 +151,8 @@ class CueNative(TagTextMachine):
 def native_cue(title,artist,album,encoding,old_indirect=False):
     data=(f'PERFORMER "{artist}"\nTITLE "{album}"\nFILE "04 Cue.flac" WAVE\n  TRACK 01 AUDIO\n    TITLE "{title}"\n    INDEX 01 00:00:00\n').encode(encoding)
     m=CueNative(data)
-    if old_indirect: m.word(0x5e7de4,0x0320f809)
-    assert m.call(address=0x5e6f00,args=(m.string('/mnt/mmc/test'),m.string('/mnt/mmc/test/04 Cue.cue'),m.string('04 Cue.flac'),0),gap=0,count=5000000)==1
+    if old_indirect: m.word(0x5ebac0,0x0320f809)
+    assert m.call(address=0x5eabdc,args=(m.string('/mnt/mmc/test'),m.string('/mnt/mmc/test/04 Cue.cue'),m.string('04 Cue.flac'),0),gap=0,count=5000000)==1
     assert len(m.records)==1
     return m
 for title,artist,album,encoding in [('Canção','Beyoncé’s','Café “Hi” €','cp1252'),('Ñandú','Artist','Álbum','utf-8'),('晴天','周杰伦','叶惠美','gbk')]:

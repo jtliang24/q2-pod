@@ -7915,6 +7915,50 @@ as their Q2 counterparts do: they link against V2.1's files or pin hciplayer's S
 to mutate. They stay with the M1 build suites. What's left uncovered is upstream's own, as on the Q2, plus one
 `m1_themes` branch both M1 themes skip (neither is non-split). No firmware change, so no flash.
 
+## 130. Sync to Q2 Pod 2.0.0 and rebase to M1 stock V2.3 (Dec 12–13)
+
+The sync merged the last V1.36 checkpoint (`029d2b0e`) and then the 2.0.0 release
+(`e6045117`, Q2 stock V1.39). The M1 stock move followed in the same branch. V2.3
+shares Bluetooth and TagLib binaries with V1.39, so the port uses the shared tables
+for both. Its own player tables move the payload to `0xe20000`, beyond stock's
+writable segment. [The sync runbook](m1plus-sync.md#rebasing-onto-a-new-m1-stock)
+records the model-scoped rebase commands.
+
+V2.3 is the M1 build and recovery input. Home follows the new stock card list,
+and the Streaming page drops HiFi Music. Playlist order stays under Move Up/Down.
+USB DAC follows stock’s loopback routing to the DAC or Bluetooth. The Tidal collection's User and Tidal tabs are touch
+controls. The lock screen updates its title and artist through V2.3's widget
+names. See the [unported list](m1plus-unported.md) for the 2.0.0 features held for
+a later port round.
+
+The device checklist covers cold boot and first audio, Bluetooth AAC, USB DAC,
+playlist add/remove/reordering, Home, Time zone, Buttons lock, Bluetooth settings,
+TF card update, Tidal collection, lyrics, covers, battery and charging, gapless
+and the DSF/DFF error paths.
+
+## 131. V2.3 device pass fixes (Dec 14)
+
+The Tidal login page tracks whether its device-code request is running without polling a detached
+thread handle. Quick Settings shares the status bar's battery painter. Buttons Lock gives its
+three option labels room before the radio buttons. The playlist editor asks
+`Remove from <playlist>?`, and holding the centre playlist cover opens its hold menu.
+The Q2 updater stayed byte-identical to 2.0.0. Its copy of the playlist question is an upstream
+cleanup candidate.
+
+On the M1 Plus running V0C8m (2.0.0 dev 28), five Tidal login opens showed a QR code and two
+opens held on the spinner with the device's default route removed. All seven stayed open at least
+30 seconds during local playback, returned to Streaming on Back, and kept the same demo PID and
+crash log. The battery icons matched in Quick Settings and the status bar when charging and
+discharging. All three English Buttons Lock labels stayed fully visible. A cover hold opened the
+playlist menu and release kept it open. A tap showed the songs in added order, and the editor's
+confirmation removed the selected song.
+
+The 15-second MP3 played through before both malformed DSD files showed “Not Supported.”
+With Folder Skip enabled, playback continued to the next playable folder, as previously observed.
+The pass also checked Home, Now Playing metadata and artwork, and advancing ALSA playback.
+The test playlist and malformed files were removed. Playlist View returned to Cover Flow,
+Buttons Lock to Off, and Screen Off to one minute. The backlight turned off while idle.
+
 ## How to check a build now
 
 ```sh

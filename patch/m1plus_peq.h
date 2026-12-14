@@ -1,4 +1,4 @@
-/* M1 Plus: stand-ins for stock routines V2.1 lacks, each used only where peq_platform.h defines no
+/* M1 Plus: stand-ins for stock routines V2.3 lacks, each used only where peq_platform.h defines no
  * such routine (on the Q2 it defines them all but tk_strcmp). patch/peq.h includes this in its
  * target branch (docs/m1plus-roadmap.md U1c). */
 #ifndef tk_strcmp
@@ -8,7 +8,7 @@
 #endif
 #endif
 #if M1PLUS && !defined canvas_stroke_rounded_rect
-/* V2.1 has only the per-corner form (V1.32's wrapper calls it so); peq.h's Light Mode ink wraps
+/* V2.3 has only the per-corner form (V1.32's wrapper calls it so); peq.h's Light Mode ink wraps
  * this */
 #define canvas_stroke_rounded_rect(c, rect, s, color, radius, width)                               \
     canvas_stroke_rounded_rect_ex(c, rect, s, color, radius, radius, radius, radius, width, 0xffff)
@@ -48,14 +48,14 @@ static inline int switch_charge_enable(int n) {
 }
 #endif
 #if !defined(getMusicByAlbumArtist) && defined(getMusicByAlbumAndAlbumSonger)
-/* V2.1 has none: its album query's All songs flag drops the album (where albumsonger like the
+/* V2.3 has none: its album query's All songs flag drops the album (where albumsonger like the
  * artist, or ="" for none); the album is copied even then, so it can't be null */
 static inline int getMusicByAlbumArtist(const char *artist) {
     return getMusicByAlbumAndAlbumSonger("", artist, 1);
 }
 #endif
 #if !defined(config_playmode) && defined(dmrSendPlayMode)
-/* V2.1 has none: its Play mode page's sequence (0x49fc78). The mode goes through the payload's
+/* V2.3 has none: its Play mode page's sequence (0x4a06d8). The mode goes through the payload's
  * mclSetPlayMode hook, as stock's own call does; then the remote apps, the DLNA renderer, and the
  * saved setting. */
 int ringnav_mode(int mode);
@@ -83,8 +83,8 @@ static inline int slide_menu_scroll_to_next(void *w) {
 }
 #endif
 #if !defined(edit_set_select) && defined(text_edit_set_select)
-/* V2.1 has none: V1.32's, on the edit's text model, which V2.1's edit_set_cursor reads at +0xbc
- * (0x62a28c; V1.32's +0xc8) */
+/* V2.3 has none: V1.32's, on the edit's text model, which V2.3's edit_set_cursor reads at +0xbc
+ * (0x62e48c; V1.32's +0xc8) */
 static inline int edit_set_select(void *edit, unsigned start, unsigned end) {
     void *model = edit ? *(void **)((char *)edit + 0xbc) : 0;
     return model ? text_edit_set_select(model, start, end) : 0x10; /* RET_BAD_PARAMS, as V1.32's */

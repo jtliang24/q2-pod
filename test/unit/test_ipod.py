@@ -86,7 +86,7 @@ def test_home_card_wants_the_local_music_card(image, label):
 
 def home():
     m = menu()
-    m[3].insert(2, w('btn_coverflow', w('img_coverflow', kind='image'), w('label_coverflow', kind='label', text='Album Wall')))  # stock V1.36's own card
+    m[3].insert(2, w('btn_coverflow', w('img_coverflow', kind='image'), w('label_coverflow', kind='label', text='Album Wall')))  # stock V1.39's own card
     return w('home', m, w('img_left', kind='image'), w('img_right', kind='image'))
 
 
@@ -329,42 +329,51 @@ def test_playing_page_moves_controls_beside_the_art(page):
     assert n['img_fav'][1] == [x, y, ipod.NP_ICON, ipod.NP_ICON]
     assert n['img_playmode'][1] == [x - ipod.NP_ICON - 6, y, ipod.NP_ICON, ipod.NP_ICON]
     assert [c[2].get('name') for c in n['view_album'][3]] == ['img_cover', 'img_playstate', 'scrlabel_title', 'scrlabel_artist',
-                                                              'label_ipod_album', 'img_playmode', 'img_fav']
+                                                              'label_ipod_album', 'label_ipod_quality', 'img_playmode', 'img_fav']
 
 
-CARD_WIDGETS = [(m[1], m[2], set(m[3].split(' | ')), int(m[4]), [int(v) for v in m.groups()[4:]]) for m in re.finditer(
-    r'^CARD_WIDGET\((CARD_\w+), "(\w+)", ([A-Z_ |]+), (\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+)\)$',
-    (ipod.ROOT/'patch/card_widgets.inc').read_text(), re.M)]
+CARD_WIDGETS = [(m[1], m[2], set(m[3].split(' | ')), int(m[4]), [int(v) for v in m.groups()[4:]])
+                for m in re.finditer(r'^CARD_WIDGET\((CARD_\w+), "(\w+)", ([A-Z_ |]+), (\d+)' + ', (-?\\d+)' * 2 + r'\)$',
+                                     (ipod.ROOT/'patch/card_widgets.inc').read_text(), re.M)]
+# card_rules.c box_of: the place's box (its POS) on the other set
+OTHER_POS = [int(v) for v in re.findall(r'pos\[2\] = \{ (\d+), (\d+) \}', (ipod.ROOT/'patch/card_rules.c').read_text())[0]]
 
 
-def test_card_widgets_match_the_layout(page):
+@pytest.mark.parametrize('col', [0, 1])
+def test_card_widgets_match_the_layout(col):
     """patch/card_widgets.inc, a card theme's rows (the Studio's catalogue on Q2 Pod): a Now Playing row is a widget
-    of the set-0 page, its box its parent's laid-out size (view_album fills slide_view; the place ends at More) and
+    of the page, its box on set 0 and on the one other set a theme with card colours boots, but the place's there
+    (card_rules.c box_of), its box its parent's laid-out size (view_album fills slide_view; the place ends at More) and
     holding the widget, its text size the built one (the album's Minimal's capitals); a lock row is a widget
     lockscreen.c looks up, its box the screen; Home's rows are the main list's, last and in its order (card_rules.c's
     HOME), each a view whose first child is its label, at Minimal's capitals' size. A box exactly where a move or size
     is taken."""
-    root, n = page
+    other, = {theme.sets(t)[t['geom_set']] for t in theme.builtins() if t['card_colors']} - {ipod.SET0}
+    root = playing()
+    ipod.playing_page(root, other if col else ipod.SET0)
+    ipod.encode(root)
+    n = named(root)
     parent = {c[2].get('name'): node[2].get('name') for node in ipod.walk(root) for c in node[3]}
     lock = (ipod.ROOT/'patch/lockscreen.c').read_text()
     home = {view[2]['name']: view for view in ipod.home_list('home', ipod.HOME_ROWS, ipod.SET0)[3][0][3]}
-    assert len(CARD_WIDGETS) == 27 and CARD_WIDGETS[0][1] == 'img_cover'  # card_rules.c's ART
+    assert len(CARD_WIDGETS) == 28 and CARD_WIDGETS[0][1] == 'img_cover' and CARD_WIDGETS[6][1] == 'label_ipod_pos'  # card_rules.c's ART, POS
     assert [name for page_id, name, *_ in CARD_WIDGETS[-7:] if page_id == 'CARD_HOME'] == list(home)  # its HOME
     for page_id, name, acts, font, box in CARD_WIDGETS:
-        assert (box != [0] * 4) == bool(acts & {'CR_MOVE', 'CR_SIZE'}) and bool(font) == ('CR_FONT' in acts), name
+        box = OTHER_POS if col and name == 'label_ipod_pos' else box
+        assert (box != [0] * 2) == bool(acts & {'CR_MOVE', 'CR_SIZE'}) and bool(font) == ('CR_FONT' in acts), name
         if page_id == 'CARD_HOME':
             assert home[name][3][0][0] == 'hscroll_label' and font == ipod.O['HOME_CAPS_PX'], name
             # the Shortcut row's label is the Shortcut's; Settings is always there
             assert acts == {'CR_HIDE', 'CR_FONT', 'CR_TEXT'} - {{'btn_rockbox': 'CR_TEXT', 'btn_settings': 'CR_HIDE'}.get(name)}, name
             continue
         if page_id == 'CARD_LOCK':
-            assert f'"{name}"' in lock and box in ([0] * 4, [0, 0, 375, 320]), name
+            assert f'"{name}"' in lock and box in ([0] * 2, [375, 320]), name
             continue
         x, y, w, h = n[name][1]
-        if box != [0] * 4:
+        if box != [0] * 2:
             up = 'slide_view' if parent[name] == 'view_album' else parent[name]
             room = n[up][1][2:] if name != 'label_ipod_pos' else [n['img_more'][1][0], n[up][1][3]]
-            assert box == [0, 0, *room] and x + w <= box[2] and y + h <= box[3], name
+            assert box == [*room] and x + w <= box[0] and y + h <= box[1], name
         built = n[name][2].get('style:normal:font_size')
         if built:
             assert font == (ipod.O['NP_CAPS_PX'] if name == 'label_ipod_album' else int(built)), name
@@ -388,6 +397,9 @@ def test_playing_page_text_column(page):
     assert artist['style:normal:text_color'] == f'#{ipod.inc("NP_ARTIST_RGB"):06X}'
     assert album['style:normal:text_color'] == f'#{ipod.inc("NP_ALBUM_RGB"):06X}'
     assert album['name'] == 'label_ipod_album' and album['text'] == '' and artist['text'] == 'x'
+    # a card theme's quality line, the album's style a row lower, hidden until a rule places it (card_rules.c CR_SHOW)
+    quality = n['label_ipod_quality']
+    assert quality[1] == [ipod.NP_TEXT_X, top + 90, width, 22] and quality[2] == {**album, 'name': 'label_ipod_quality', 'visible': 'false'}
 
 
 def test_playing_page_art_and_spinners(page):
@@ -472,6 +484,7 @@ def test_playing_page_classic_ipod():
     title, album, pos = n['scrlabel_title'][1], n['label_ipod_album'][1], n['label_ipod_pos'][1]
     assert n['label_ipod_pos'] in n['view_album'][3] and pos[0] - 2 == album[0] == title[0] == cover[0] + cover[2] + 12  # its text under theirs
     assert view[1] + title[1] >= n['img_more'][1][3] - 2 and pos[1] == album[1] + 28
+    assert n['label_ipod_quality'][2]['visible'] == 'false'  # Classic takes no card rules: its place is "3 of 12"'s
     assert pos[1] + pos[3] < n['img_fav'][1][1] + (ipod.NP_ICON - 28) // 2
     play, remain, bar = n['label_playtime'], n['label_ipod_remain'], ipod.inc('NP_BAR_IPOD')
     assert play[1][0] == ipod.corner_x(g.bar + play[1][1], play[1][3]) and x + w_ == 375 - x and w_ >= 170  # the times' rows clear the glass
@@ -534,17 +547,24 @@ def test_playing_page_three_lyric_lines_just_fit(monkeypatch):
 def stock_page():
     slider = dict(SLIDER)
     root = w('playing_page',
-             w('slide_view_view', w('slide_view', w('view_lrc', self_layout='default(x=0,y=0,w=100%,h=178)'),
+             w('slide_view_view', w('slide_view', w('view_album'), w('view_lrc', self_layout='default(x=0,y=0,w=100%,h=178)'),
                                     w('label_lyricmsg', at=[0, 73, 225, 28]), w('scroll_lrc', self_layout='default(x=0,y=0,w=-10,h=-20)'),
-                                    at=[0, 0, 225, 198])),
-             w('scrlabel_title'), w('scrlabel_artist'),
-             w('img_cover', at=[18, 0, 188, 188]), w('img_playstate', at=[52, 34, 120, 120]),
-             w('view_buttons', w('img_return', self_layout='default(x=5,y=-5,w=90,h=60)'), w('img_spectrum'), w('img_fav', draw_type='center'),
-               w('img_more', self_layout='default(x=285,y=-5,w=90,h=60)'), w('img_vu'), w('img_playmode', at=[285, 135, 90, 60], draw_type='center', other='kept')),
-             w('label_playtime'), w('label_playlen'), w('img_repeata'), w('img_repeatb'), w('image_wait'),
+                                    w('view_info', w('label_album', at=[0, 0, 225, 16]), w('label_genre', at=[2, 16, 225, 16])),
+                                    at=[0, 0, 225, 198]),
+               w('slide_indicator1', self_layout='default(x=0,y=270,w=100%,h=10)',
+                 **{'style:normal:selected_fg_color': '#FF1448', 'style:normal:fg_color': '#66666664'})),
+             w('scrlabel_title'), w('scrlabel_artist', **{'style:normal:text_color': '#FFFFFF'}),
+             w('img_cover', at=[18, 0, 188, 188], **{'style:normal:bg_color': '#000000'}), w('img_playstate', at=[52, 34, 120, 120]),
+             w('view_buttons', w('img_return', **{'style:normal:y_offset': '-5'}), w('img_spectrum'), w('img_fav', draw_type='center'),
+               w('img_more'), w('img_vu'), w('img_playmode', at=[285, 135, 90, 60], draw_type='center', other='kept')),
+             w('label_playtime', **{'style:normal:text_color': '#FFFFFF'}), w('label_playlen', **{'style:normal:text_color': '#FFFFFF'}),
+             w('img_repeata'), w('img_repeatb'), w('image_wait'),
              w('slider_play', kind='slider', **slider))
-    for name, (stock, _) in ipod.PLAYING_STOCK_BOXES.items():  # as stock V1.36 lays them out
+    for name, stock in ipod.PLAYING_STOCK_BOXES.items():  # as stock V1.39 lays them out
         named(root)[name][1] = list(stock)
+    for name in ('img_return', 'img_more'):
+        node = named(root)[name]
+        node[2]['self_layout'] = 'default(x={},y={},w={},h={})'.format(*node[1])
     return root
 
 
@@ -558,21 +578,42 @@ def audited(monkeypatch):
 
 
 def test_playing_stock(audited):
-    n = named(ipod.decode(ipod.playing_stock(audited(stock_page()))))
+    """Full screen: the art centred over the title, artist and dots, the thin bar with the times beside it at the foot, and
+    the icons beside the art's corners."""
+    root = ipod.decode(ipod.playing_stock(audited(stock_page())))
+    n = named(root)
+    art, top, x = ipod.NP_CENT_ART, ipod.NP_CENT_ART_Y, ipod.NP_CENT_BAR_X
+    assert root[2]['fullscreen'] == 'true'
+    assert x == (375 - art) // 2 == 75 + (225 - art) // 2  # the art's left edge, in the window and the column
+    assert n['img_cover'][1] == [(225 - art) // 2, top, art, art] and n['img_cover'][2]['style:normal:bg_color'] == '#00000000'
+    assert n['img_playstate'][1] == [(225 - art) // 2 + (art - 120) // 2, top + (art - 120) // 2, 120, 120]
+    assert n['image_wait'][1] == [x + (art - 54) // 2, top + (art - 54) // 2, 54, 54]
+    assert n['slide_view'][1] == [0, 0, 225, top + art + 4] and n['slide_view_view'][1] == [75, 0, 225, ipod.NP_CENT_DOTS_Y + 10]
     assert n['scroll_lrc'][2]['self_layout'] == 'default(x=0,y=0,w=100%,h=100%)'
-    assert n['view_lrc'][2]['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)'
-    assert n['label_lyricmsg'][2]['self_layout'] == 'default(x=0,y=73,w=100%,h=28)'
-    assert n['img_cover'][1] == [22, 8, 180, 180] and n['img_playstate'][1] == [52, 38, 120, 120]
-    assert n['img_playmode'][1] == [375 - 2 - 86, 129, 86, 73]
-    assert n['img_playmode'][2] == {'name': 'img_playmode', 'draw_type': 'center', 'other': 'kept'}
-    assert n['img_fav'][1] == [2, 132, 86, 73]
+    assert n['view_lrc'][2]['self_layout'] == f'default(x=0,y={top},w=100%,h=-20)'
+    assert n['label_album'][1][1] == top and n['label_genre'][1][1] == 16 + top
+    dots = n['slide_indicator1']
+    assert dots[1] == [0, ipod.NP_CENT_DOTS_Y, 225, 10] and dots[2]['size'] == '6' and dots[2]['spacing'] == '12'
+    assert (dots[2]['style:normal:selected_fg_color'], dots[2]['style:normal:fg_color']) == ('#FFFFFF', ipod.NP_CENT_DOT_OFF)
     assert [c[2]['name'] for c in n['view_buttons'][3]] == ['img_return', 'img_fav', 'img_more', 'img_playmode']  # no spectrum, no VU
     assert all('self_layout' not in n[name][2] for name in ('img_return', 'img_more'))
-    assert {name: n[name][1] for name in ipod.PLAYING_STOCK_BOXES if name not in ('img_fav', 'slider_play')} == {
-        'img_return': [3, 0, 85, 60], 'img_more': [295, 0, 70, 60], 'label_playtime': [52, 266, 48, 14], 'label_playlen': [288, 266, 48, 14],
-        'slide_view_view': [80, 0, 225, 290], 'img_repeata': [50, 250, 3, 10], 'img_repeatb': [50, 250, 3, 10], 'image_wait': [165, 70, 54, 54]}
-    assert n['slider_play'][1] == [50, 208 + 41 + 6 - ipod.NP_TOUCH // 2, 290, ipod.NP_TOUCH]
-    assert n['slider_play'][2]['bar_size'] == str(ipod.NP_BAR[3])
+    foot = top + art - ipod.NP_CENT_FOOT
+    assert {name: n[name][1] for name in ('img_return', 'img_more', 'img_fav', 'img_playmode')} == {
+        'img_return': [0, ipod.NP_CENT_ICON_Y + 5 - 30, x, 60], 'img_more': [375 - x, ipod.NP_CENT_ICON_Y - 30, x, 60],
+        'img_fav': [0, foot - 27, x, 60], 'img_playmode': [375 - x, foot - 30, x, 60]}  # the heart 3 px low, by eye
+    assert n['img_playmode'][2] == {'name': 'img_playmode', 'draw_type': 'center', 'other': 'kept'}
+    assert n['scrlabel_title'][1][1] > top + art and n['scrlabel_artist'][2]['style:normal:text_color'] == ipod.NP_CENT_ARTIST
+    bar = n['slider_play']
+    assert bar[1] == [x, ipod.NP_CENT_BAR_Y - ipod.NP_TOUCH // 2, 375 - 2 * x, ipod.NP_TOUCH]
+    assert bar[2]['bar_size'] == str(ipod.inc('NP_BAR_MINIMAL')) and bar[2]['style:normal:bg_color'] == ipod.NP_CENT_TRACK
+    w1, gap = ipod.NP_CENT_TIME_WS[0], ipod.NP_IPOD_TIME_GAP
+    assert n['label_playtime'][1] == [x - gap - w1, ipod.NP_CENT_BAR_Y - 8, w1, 16]
+    assert n['label_ipod_remain'][1] == [375 - x + gap, ipod.NP_CENT_BAR_Y - 8, w1, 16]
+    assert n['label_playtime'][2]['style:normal:text_align_h'] == 'right' and n['label_ipod_remain'][2]['style:normal:text_align_h'] == 'left'
+    assert n['label_ipod_remain'][2]['style:normal:text_color'] == ipod.NP_CENT_TIMES and n['label_playlen'][2]['visible'] == 'false'
+    kids = [c[2]['name'] for c in root[3]]
+    assert kids.index('label_ipod_remain') == kids.index('label_playlen') + 1
+    assert n['img_repeata'][1] == n['img_repeatb'][1] == [x, ipod.NP_CENT_BAR_Y - 5, 3, 10]
 
 
 def test_playing_stock_is_audited(audited):
@@ -588,7 +629,9 @@ def test_playing_stock_is_audited(audited):
     ('slide_view_view', 'width', 224, 'Unexpected stock slide_view_view'),
     ('view_buttons', 'children', 1, 'Unexpected Now Playing buttons'),
     ('view_buttons', 'children', 4, 'Unexpected Now Playing buttons'),
-    *((name, 'geometry', [box[0] + 1, *box[1:]], f'Unexpected stock {name}') for name, (box, _) in ipod.PLAYING_STOCK_BOXES.items()),
+    *((name, 'geometry', [box[0] + 1, *box[1:]], f'Unexpected stock {name}') for name, box in ipod.PLAYING_STOCK_BOXES.items()),
+    ('slide_indicator1', 'self_layout', 'default(x=0,y=271,w=100%,h=10)', 'Unexpected stock page dots'),
+    ('img_return', 'style:normal:y_offset', '0', 'Unexpected stock Return'),
     ('slide_view', 'geometry', [0, 0, 225, 199], 'Unexpected stock lyrics page'),
     ('view_lrc', 'self_layout', 'x', 'Unexpected stock lyrics page'),
     ('label_lyricmsg', 'geometry', [0, 74, 225, 28], 'Unexpected stock lyrics page'),
@@ -784,9 +827,7 @@ def test_sized_art(monkeypatch):
     calls = []
     monkeypatch.setattr(ipod, 'imagemagick', lambda *args, data: calls.append((args, data)) or b'png')
     assert ipod.sized_art(b'in', 52) == b'png'
-    assert ipod.sized_art(b'in', (140, 100)) == b'png'
-    assert calls == [(('png:-', '-filter', 'Lanczos', '-resize', '52x52!', '-background', 'none', '-gravity', 'center', '-extent', '52x52', *ipod.PNG_OUT), b'in'),
-                     (('png:-', '-filter', 'Lanczos', '-resize', '100x100!', '-background', 'black', '-gravity', 'center', '-extent', '140x100', *ipod.PNG_OUT), b'in')]
+    assert calls == [(('png:-', '-filter', 'Lanczos', '-resize', '52x52!', '-background', 'none', '-gravity', 'center', '-extent', '52x52', *ipod.PNG_OUT), b'in')]
 
 
 SET0_VALUES = dict(BOTTOM=290, PITCH=72, BODY=68, ART=52, ART_INSET=8, NP_POS_X=22, NP_ICONS_END=353,
@@ -1200,8 +1241,8 @@ def test_library_page_wants_stock(root, message):
         ipod.library_page(ipod.ARTIST_PAGE, root, root[3][0])
 
 
-TEXT_SITES = {'0x4b3a80': 'pitch', '0x4b2a48': 'pitch', '0x4b3ab8': 'body', '0x4b3b64': 'text_art',
-              '0x4ac6fc': 'text_art', '0x4afca4': 'text_art', '0x4ac774': 'text_art_inset', '0x4afd14': 'text_art_inset'}
+TEXT_SITES = {'0x4b3bf0': 'pitch', '0x4b2bb8': 'pitch', '0x4b3c28': 'body', '0x4b3cd4': 'text_art',
+              '0x4ac86c': 'text_art', '0x4afe14': 'text_art', '0x4ac8e4': 'text_art_inset', '0x4afe84': 'text_art_inset'}
 
 
 def test_localclass_sites_are_text():
@@ -1429,29 +1470,29 @@ IMMEDIATES = ipod.immediate_values(ipod.SET0) | {name: SET0_WORDS[name if name i
 
 def code_patches():
     """(address, stock word, patched word, purpose) for each word patch_code changes, in its order."""
-    lookups = [(at + 4 * i, old, new, why) for at, slot in ((0x4a7ed4, 0x468), (0x4af83c, 0x468), (0x537fbc, 0x420))
+    lookups = [(at + 4 * i, old, new, why) for at, slot in ((0x4a8044, 0x468), (0x4af9ac, 0x468), (0x53badc, 0x420))
                for i, (old, new, why) in enumerate(((0x8f99af04, ipod.CLOSE_LOAD, 'lookup unwind uses navigator_close'),
                                                     (0x0320f809, 0x0320f809, 'lookup close call'),
                                                     (0, 0x8fa40000 | slot, 'lookup close receives the top window name')))]
     immediates = [(int(at, 16), int(old, 16), int(old, 16) & 0xffff0000 | (IMMEDIATES[v] if isinstance(v := group['value'], str) else v),
                    group['purpose']) for group in ipod.AUDIT['immediates'] for at, old in group['sites']]
     rows = ipod.AUDIT['row_layout_calls']
-    tiles = [site for icon, style in ((0x4b56c0, 0x4b5748), (0x4b57e8, 0x4b5874)) for site in (
+    tiles = [site for icon, style in ((0x4b5830, 0x4b58b8), (0x4b5958, 0x4b59e4)) for site in (
         (icon, 0x24070032, 0x24070000, 'playlist tile icon width 0'),
         (icon + 0x54, 0x2407005b, 0x240700a4, 'playlist tile label spans the tile'),
         (icon + 0x60, 0x2405003f, 0x24050000, 'playlist tile label at the tile edge'),
-        (style, 0x2505c434, 0x2505c990, 'playlist tile label centred'))]
+        (style, 0x25050414, 0x25050000 | 0x780970 & 0xffff, 'playlist tile label centred'))]
     # toolsTimeItoa's two formats, back to back
     times = zip(struct.unpack('<7I', b'%02d:%02d:%02d\0\0%02d:%02d\0\0\0'), struct.unpack('<7I', b'%d:%02d:%02d\0\0\0\0%d:%02d\0\0\0\0\0'))
     return [*lookups, *immediates, *[(int(at, 16), int(old, 16), 0x0c102800, rows['purpose']) for at, old in rows['sites']],
             *[(int(at, 16), int(old, 16), jal, ipod.AUDIT[name]['purpose']) for name, jal in (('stock_row_layout_calls', 0x0c103400), ('stock_row_text_calls', 0x0c103800),
                                                                                          ('stock_row_style_calls', 0x0c103c00), ('stock_row_title_calls', 0x0c104000)) for at, old in ipod.AUDIT[name]['sites']],
-            (0x532d3c, 0x0320f809, 0, 'folder rebind retains the width owned by its row layouter'),
+            (0x53683c, 0x0320f809, 0, 'folder rebind retains the width owned by its row layouter'),
             *[(int(at, 16), int(old, 16), ipod.DUMMY_LOAD, ipod.AUDIT['navbar_resize_calls']['purpose']) for at, old in ipod.AUDIT['navbar_resize_calls']['sites']], *tiles,
             (ipod.inc('LIST_VIEW_LAYOUT_SLOT'), ipod.inc('LIST_VIEW_LAYOUT'), 0x40b000, 'settings lists stack SET_ROW rows and map their children'),
-            *[(0x78bba0 + 4 * i, old, new, 'times without a leading zero') for i, (old, new) in enumerate(times)],
-            (0x534cf8, 0x0320f809, 0x0c103000, 'boot resume restores the queue paused and stays on Home'),
-            (0x534c4c, 0x1440003c, 0, 'boot resume with Require Output on')]
+            *[(0x790948 + 4 * i, old, new, 'times without a leading zero') for i, (old, new) in enumerate(times)],
+            (0x5387f8, 0x0320f809, 0x0c103000, 'boot resume restores the queue paused and stays on Home'),
+            (0x53874c, 0x1440003c, 0, 'boot resume with Require Output on')]
 
 
 def test_patch_code():
@@ -1610,7 +1651,7 @@ def test_patch_style():
 
 
 def test_patch_style_takes_one_state_and_then_the_rest():
-    # stock V1.36's rows: every state grey. An edit that names a state changes that one; the next sees what is left.
+    # stock V1.39's rows: every state grey. An edit that names a state changes that one; the next sees what is left.
     def audit(*edits): return {'sha256': ipod.sha(list_styles(pressed=GREY)), 'edits': [list(e) for e in edits]}
     one = ('button', 's_btn_listitem', 'bg_color', '2b2b2bff', '333333ff', 1, 'pressed')
     assert ipod.patch_style(list_styles(pressed=GREY), audit(one)) == list_styles(pressed=PRESSED)
@@ -1891,9 +1932,9 @@ def test_branch_out_of_range(target):
 
 
 def test_artist_albums_branch():
-    # The artist page's init: stock's bal builds the Songs view (0x4af8ac); the patch's calls the Albums tab handler (0x4aeb1c).
+    # The artist page's init: stock's bal builds the Songs view (0x4afa1c); the patch's calls the Albums tab handler (0x4aec8c).
     at, stock, patched = ipod.ARTIST_ALBUMS[1]
-    assert (stock, patched) == (ipod.branch(0x04110000, at, 0x4af8ac), ipod.branch(0x04110000, at, 0x4aeb1c))
+    assert (stock, patched) == (ipod.branch(0x04110000, at, 0x4afa1c), ipod.branch(0x04110000, at, 0x4aec8c))
 
 
 def program(*words, base=0x400000):

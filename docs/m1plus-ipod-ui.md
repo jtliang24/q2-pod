@@ -250,7 +250,7 @@ Each feature follows the same steps:
 
    Implemented and gated on Nov 7 (progress §69; plan `.plan/phase4-5.md`):
    - **Entry pages:** `library_page_open` is the complete Library (upstream's order, V2.1's categories bound to its
-     Home card click `0x533b80` by its Home ids, then CD Ripper and Update Local Music); `streaming_open` is
+     Home card click `0x535780` by its Home ids, then CD Ripper and Update Local Music); `streaming_open` is
      Streaming (native Tidal and HiFi Music, then the payload's services and Configuration).
    - **The asset:** `home_page.bin` drops V2.1's grid, dots and playing strip, keeping the serial-error label;
      the Q2's Home lists and a portrait carousel take their place. V2.1's initializer and refresh still run:
@@ -277,7 +277,7 @@ Each feature follows the same steps:
    knob stays the volume while it is open. `tools/m1plus_ipod.py` lays out the pull-down as the iPod's Quick
    Settings and V2.1's centred 260x180 confirm pop-up as a full-width sheet from the top: its prompts above
    `CONFIRM_TOP` (112) at `CONFIRM_PROMPT_PX` (22) and Cancel and OK as two rows below them. Add to Playlist hooks
-   V2.1's row builder (`playlist_rebuild`, `0x53e74c`): each playlist page keeps the add mode it opened with, and
+   V2.1's row builder (`playlist_rebuild`, `0x54034c`): each playlist page keeps the add mode it opened with, and
    Now Playing's picker keeps its guarded pick on the rows New Playlist rebuilds. V2.1's New Playlist keyboard
    needs no rewrite (its `add_edit` has no `sensitive` prop). Pull-to-search now starts below the pull-down's edge.
    After the V063m pass (progress §83): in Knob: Navigation a single knob press closes Quick Settings and a double

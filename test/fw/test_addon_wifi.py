@@ -206,8 +206,9 @@ def test_card_away_and_back_launches_once(fw):
     link.poll(1)
     running(world, link)
     fw.mock('sleep_ms', lambda *_: world.files.pop(b'/tmp/q2-vpn', None))
+    vpn(fw).wifi_hold = 1
     fw.fn('addon_card_away', None)()
-    assert vpn(fw).relaunch == 1
+    assert vpn(fw).relaunch == 1 and vpn(fw).wifi_hold == 0
     link.poll(1, 500)  # the follower leaves it to the relaunch
     assert link.starts() == 1
     fw.mock('navigator_window_is_exist', lambda *_: 0)  # USB mode's page gone: the card is back
@@ -215,6 +216,43 @@ def test_card_away_and_back_launches_once(fw):
     fw.fn('addon__poll_one', None, C.POINTER(App))(C.pointer(vpn(fw)))
     link.poll(1, 500)
     assert link.starts() == 2 and vpn(fw).launched == 1
+
+
+def test_wifi_1_written_from_the_computer_starts_the_app_once_the_card_is_back(fw):
+    """USB storage's card is read again once it is back: the link, which the cable holds up, never came
+    anew, and without the read the app would wait for the next link or a visit to its page."""
+    world, link = vpn_app(fw)
+    world.files[b'/mnt/mmc/.vpn/q2app'] = b'name=Tunnel\n'
+    link.poll(1)
+    assert link.starts() == 0 and vpn(fw).wifi == 0
+    fw.fn('addon_card_away', None)()
+    mounts = world.files.pop(b'/proc/mounts')
+    world.files[b'/mnt/mmc/.vpn/q2app'] = b'name=Tunnel\nwifi=1\n'
+    link.poll(1, 1000)
+    assert link.starts() == 0  # the card is the computer's still
+    world.files[b'/proc/mounts'] = mounts
+    link.poll(1, 1000)
+    assert link.starts() == 1 and vpn(fw).wifi == 1
+    running(world, link)
+    for _ in range(3):
+        link.poll(1, 1000)
+    assert link.starts() == 1
+
+
+def test_an_app_put_on_the_card_from_the_computer_starts_once_it_is_back(fw):
+    world = card(fw, foo=b'name=Foo\n')
+    link = Link(fw, world)
+    link.poll(1)
+    assert link.starts() == 0
+    fw.fn('addon_card_away', None)()
+    mounts = world.files.pop(b'/proc/mounts')
+    world.files[b'/mnt/mmc/.vpn/q2app'] = b'name=Tunnel\nwifi=1\n'
+    world.files[b'/mnt/mmc/.vpn/q2-vpn'] = b'ELF'
+    world.dirs[b'/mnt/mmc'].append(b'.vpn')
+    link.poll(1, 1000)
+    world.files[b'/proc/mounts'] = mounts
+    link.poll(1, 1000)
+    assert link.starts() == 1
 
 
 def test_no_wifi_apps_does_nothing(fw):
@@ -434,7 +472,9 @@ def test_an_app_waiting_on_retry_is_started_by_its_own_poll_alone(fw):
     world, link = vpn_app(fw)
     link.poll(1)
     running(world, link)
+    vpn(fw).wifi_hold = 1
     retry(fw, vpn(fw))
+    assert vpn(fw).wifi_hold == 0
     del world.files[b'/tmp/q2-vpn']  # the old loop gone
     link.poll(1, 500)
     world.ms += 500

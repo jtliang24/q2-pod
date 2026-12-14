@@ -10,8 +10,8 @@ import host
 from conftest import O, Files, Game, Rows, favdir_card, fnv1a, st  # noqa: F401  st: navigation.c's state by field
 from test_addon import ap, card, scan
 from test_crossfade import PRESS, Shared, clock  # the press file hciplayer maps
-from test_radio import Sp
-from test_headset import players  # which of the Radio and Spotify run
+from test_streaming import Sp
+from test_headset import players  # whether Spotify runs
 from test_onlinematch import records  # noqa: F401  the queue's songs
 
 STATE, QUEUE, REQ, DONE, LIST = '/tmp/q2-player', '/tmp/q2-player.queue', '/tmp/q2-foo.player', '/tmp/q2-foo.player.done', '/tmp/q2-foo.list'
@@ -174,14 +174,24 @@ def test_the_output(fw, player, library, way, word, airplay):
     assert player.state()['output'] == ('airplay' if airplay else word)
 
 
-@pytest.mark.parametrize('word, game, radio, spotify', [('game', 1, 9, 1), ('radio', 0, 9, 1), ('spotify', 0, 0, 1)])
-def test_the_owner_is_a_card_game_with_the_sound_then_the_radio_then_spotify(fw, player, word, game, radio, spotify):
-    """Whoever holds the sound (addon_player.c state_text's order: a card game, the Radio, then Spotify), not the Q2's
-    own player with its song loaded."""
+@pytest.mark.parametrize('word, game', [('game', 1), ('spotify', 0)])
+def test_the_owner_is_a_card_game_with_the_sound_then_spotify(fw, player, word, game):
+    """Whoever holds the sound (addon_player.c state_text's order: a card game, then Spotify), not the Q2's own player
+    with its song loaded."""
     gm = fw.var('addon__gm', Game)
     gm.pid, gm.audio = 4321 * game, game
-    players(fw, radio=radio, spotify=spotify)  # radio: the station's pid
+    players(fw, spotify=1)
     assert player.state()['owner'] == word
+
+
+def test_a_station_is_the_radio_s(fw, player):
+    """A source app's station (station.c) holds the sound under the word Internet Radio's had, so a player app that knew
+    it still does; before Spotify."""
+    from test_station import Stn
+    stn = fw.var('station__stn', Stn)
+    stn.active, stn.pid = 1, 9
+    players(fw, spotify=1)
+    assert player.state()['owner'] == 'radio'
 
 
 def test_leaving_a_song_for_nothing_loaded_clears_its_numbers_and_its_heart(fw, mcl, records):
@@ -439,6 +449,18 @@ def test_a_start_asks_for_an_output_first(fw, player):
     assert player.ask(b'p\npause\n') == b'p ok\n' and len(fw.calls('player_play_pause')) == 1  # a pause needs no output
 
 
+def test_a_refused_start_lets_stock_show_its_message(fw, player):
+    """docs: a start asks check_forbid_play_no_headset(0) first, No output connected with stock's message shown (0: it
+    shows it), whichever command starts: play, next, jump or load."""
+    asked = []
+    fw.mock('check_forbid_play_no_headset', lambda quiet, *_: asked.append(quiet) or 1)
+    player.now['status'], player.tmp.files[LIST] = PAUSED, D + b'\n'
+    for seq, cmd in ((b'a', b'play'), (b'b', b'next'), (b'c', b'jump 2'), (b'd', b'load 0')):
+        assert player.ask(seq + b'\n' + cmd + b'\n') == seq + b' error 1: No output connected\n'
+        assert asked == [0], cmd
+        asked.clear()
+
+
 def test_nothing_to_play(fw, player):
     player.mcl.pos, player.now['status'] = 9, STOPPED
     assert player.ask(b'x\nplay\n') == b'x error 1: Nothing is playing\n'
@@ -513,13 +535,13 @@ def test_seek_in_a_cue_track_is_from_its_start_while_paused(fw, mcl, records):
     assert p.ask(b'x\nseek 5000\n') == b'x ok\n' and [a[0] for _, a in fw.calls('mclSetSeek')] == [35]
 
 
-@pytest.mark.parametrize('pos, status, radio', [(0, STOPPED, 0), (9, PLAYING, 0), (9, PAUSED, 0), (0, PLAYING, 9)])
-def test_seek_needs_the_q2_s_own_song_playing_or_paused(fw, player, pos, status, radio):
+@pytest.mark.parametrize('pos, status, spotify', [(0, STOPPED, 0), (9, PLAYING, 0), (9, PAUSED, 0), (0, PLAYING, 1)])
+def test_seek_needs_the_q2_s_own_song_playing_or_paused(fw, player, pos, status, spotify):
     """Each alone refuses it: a song loaded but stopped; no song at the position while the player says it plays or is paused; and
-    a song loaded and playing while the Radio (its pid 9) owns the sound."""
+    a song loaded and playing while Spotify owns the sound."""
     player.mcl.pos, player.now['status'] = pos, status
-    if radio:
-        players(fw, radio=radio)
+    if spotify:
+        players(fw, spotify=1)
     assert player.ask(b'x\nseek 1000\n') == b'x error 1: Nothing is playing\n'
     assert not fw.calls('player_seek_time') and not fw.calls('mclSetSeek')
 
@@ -801,15 +823,10 @@ def test_every_list_made_for_a_request_is_destroyed(fw, player, cmd, songs):
     assert len(player.deques.lists) == lists
 
 
-class TestNoRoom:
+class TestNoRoom(faults.NoRoom):
     """A list with no room for its text, and what a list's read leaves held: the firmware's calloc, realloc, strdup and
     free through faults.py's shim, failing the call the firmware makes today. list_songs reads the list into a buffer
     it frees; without one it has no lines."""
-    @pytest.fixture(scope='class')
-    @classmethod
-    def library(cls, library, tmp_path_factory):
-        return faults.wrapped(library, tmp_path_factory.mktemp('faults'))
-
     def test_a_list_with_no_room_for_its_text_is_answered_as_an_empty_one(self, fw, player):
         player.tmp.files[LIST] = b''
         empty = player.ask(b'w\nload 0\n')  # what a list with nothing in it answers
@@ -1070,7 +1087,8 @@ def test_a_key_s_halves_span_requests_for_a_hold(fw, player):
 @pytest.mark.parametrize('line', [b'key', b'key menu', b'key cent', b'key centre sideways', b'key centre down up', b'wheel 0',
                                   b'wheel 51', b'wheel -51', b'wheel x', b'wheel +2', b'touch', b'touch d 1', b'touch x 1 1',
                                   b'touch d 375 0', b'touch d 0 320', b'touch d -1 0', b'touch d 1 2 3', b'wake now',
-                                  b'touch dx10 20', b'touch d 0000000010 20'])
+                                  b'touch dx10 20', b'touch d 0000000010 20',
+                                  b'touch d 00000375 0'])  # 375, padded to 8 digits: one more than x's copy takes
 def test_a_bad_input_line(fw, player, line):
     loop = Loop(fw)
     assert player.ask(b'x\n' + line + b'\n') == b'x error 1: Bad value\n' and not loop.keys and not loop.queued

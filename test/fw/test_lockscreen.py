@@ -11,14 +11,13 @@ import pytest
 
 import art as tools_art  # tools/, which host puts on the path
 import ipod as tools_ipod
-from conftest import O, block, Config, channels_low_first
+from conftest import O, block, Config, channels_low_first, heap, rgba
 from conftest import channels_low_first as rgb
-from test_radio import heap
 
 WALLS = [b'q2pod:' + n for n in (b'aurora', b'sunrise', b'graphite', b'tide', b'ember', b'black')]
 AURORA, SUNRISE, GRAPHITE, TIDE, EMBER, BLACK = range(6)
 EVT_DESTROY, EVT_CLICK = O['EVT_DESTROY'], O['EVT_CLICK']
-W_Y, W_W, W_PARENT = O['W_Y'], O['W_W'], O['W_PARENT']
+W_W, W_PARENT = O['W_W'], O['W_PARENT']
 RET_OK, RET_REPEAT = 0, 8
 # The 4x4 ordered-dither (Bayer) index matrix: each value's place in the order a fraction fills a 4x4 tile
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
@@ -590,10 +589,11 @@ class Bitmaps:
 
 
 def handlers(fw, event):
-    """widget_on's handlers for event: [(widget, call)], call(ctx) running the handler."""
-    out = []
+    """widget_on's handlers for event: [(widget, call)], call(ctx) running the handler; a settings row's
+    setting_gone, which lets its label go, is not the page's."""
+    out, gone = [], C.cast(fw.lib.settings__setting_gone, C.c_void_p).value
     for _, (w, evt, fn, ctx, *_) in fw.calls('widget_on'):
-        if evt == event:
+        if evt == event and fn != gone:
             out.append((w, lambda c=ctx, f=fn: C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(f)(c, 0)))
     return out
 
@@ -1655,6 +1655,42 @@ def test_the_info_screen_repaints_on_each_percent_and_on_charging(fw, clock, st,
     playing.charging(True)
     assert tick(0) == RET_REPEAT and len(invalidated(fw)) == 2
     assert tick(0) == RET_REPEAT and len(invalidated(fw)) == 2
+
+
+# Stock's percent outside Classic's info screen: lock_clock_format, which stock calls after each write of it.
+
+@pytest.mark.parametrize('theme', ['0', '2'])  # Minimal, Modern
+@pytest.mark.parametrize('large', ['0', '1'])
+def test_stock_s_percent_is_the_bar_s_charging_colour_while_the_bar_shows_charging(fw, st, theme, large):
+    """Stock's label_battery, beside the clock in view_timeinfo, takes the bar's charging colour while the bar shows
+    charging and stock's white after, written and repainted only on a change; a cable Charge Limit holds off is not
+    charging."""
+    Bitmaps(fw)
+    win = lock_window(fw, WALLS[AURORA], names=CLOCK, THEME=theme, LOCKCLOCK=large, BATTERY='1')
+    C.c_void_p.from_address(win['clock_time'] + W_PARENT).value = win['view_timeinfo']
+    playing = Playing(fw, st)
+    Battery(fw, '88%')
+    readable(fw, win)
+    fmt = fw.fn('lock_clock_format', C.c_int, C.c_void_p, C.c_char_p)
+    usb = fw.var('usb_charge__usb_charge', C.c_int * 12)  # mutex[6], ready, cable, requested, have_request, applied
+
+    def ink():
+        mark, looked, drawn = len(win.set), len(fw.calls('widget_lookup')), len(fw.calls('widget_invalidate_force'))
+        fmt(win['clock_time'], b'hh:mm')
+        assert [args[0] for _, args in fw.calls('widget_lookup')[looked:]] == [win['view_timeinfo']]  # the clock's view
+        assert fw.calls('digit_clock_set_format')[-1][1][0] == win['clock_time']
+        inks = [v & 0xffffffff for kind, at, k, v in win.set[mark:]
+                if at == win['label_battery'] and k == 'style:normal:text_color']
+        assert len(fw.calls('widget_invalidate_force')) - drawn == len(inks)  # each new ink repaints the label
+        return inks
+    assert ink() == []  # not charging: stock's own white, untouched
+    playing.charging(True)
+    assert ink() == [rgba(O['BATT_CHARGE_RGB'])] and ink() == []
+    playing.charging(False)
+    assert ink() == [0xffffffff] and ink() == []  # stock's white again
+    usb[10], usb[11] = 0, 1  # applied off, have_applied: Charge Limit holds the cable's charge off
+    playing.charging(True)
+    assert ink() == []
 
 
 # Screen-off (lockscreen_dark, screen_action(0)'s disable_fb): black under the next lock screen.

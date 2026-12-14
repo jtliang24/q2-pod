@@ -17,18 +17,18 @@ from test_coverflow import Ui as HomeUi
 from test_lockscreen import Bitmaps as LockBitmaps
 from test_lockscreen import Window
 from test_nav_loop import Clock, jpeg
-from test_nav_playing import MINIMAL, MODERN, Now, st, theme, ui  # noqa: F401 (st, ui: fixtures)
+from test_nav_playing import MINIMAL, MODERN, THEMES, Now, st, theme, ui  # noqa: F401 (st, ui: fixtures)
 
 HIDE, MOVE, SIZE, TEXT = 1, 2, 4, 32  # card_rules.c's CR_*
 PAGES = {'CARD_PLAYING': (0, 'playing_page'), 'CARD_LOCK': (1, 'saverscreen_page'), 'CARD_HOME': (2, 'home_page')}
-ROWS = [(PAGES[m[1]], m[2], set(m[3].split(' | ')), int(m[4]), tuple(int(v) for v in m.groups()[4:])) for m in re.finditer(
-    r'^CARD_WIDGET\((CARD_\w+), "(\w+)", ([A-Z_ |]+), (\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+)\)$',
-    host.ROOT.joinpath('patch/card_widgets.inc').read_text(), re.M)]
+ROWS = [(PAGES[m[1]], m[2], set(m[3].split(' | ')), int(m[4]), tuple(int(v) for v in m.groups()[4:6])) for m in re.finditer(
+    r'^CARD_WIDGET\((CARD_\w+), "(\w+)", ([A-Z_ |]+), (\d+)' + ', (-?\\d+)' * 2 + r'\)$',
+    host.ROOT.joinpath('patch/card_widgets.inc').read_text(), re.M)]  # the ipod set's boxes, the Studio's
 HOME = next(i for i, (pg, *_) in enumerate(ROWS) if pg[1] == 'home_page')  # card_rules.c's: Home's rows, the last
 VERBS = {'hide': (1, 'CR_HIDE'), 'move': (3, 'CR_MOVE'), 'size': (3, 'CR_SIZE'), 'font': (2, 'CR_FONT')}
 JS_SPACE = '\t\n\v\f\r \xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'  # JS's \s, all trim() strips
 W_EMITTER, EMIT_TYPE, EVT_CLICK = O['W_EMITTER'], O['EMIT_TYPE'], O['EVT_CLICK']
-FAV_CLICK = 0x53c968  # Now Playing's heart: stock's My Fav toggle (ratings.c rate_bind)
+FAV_CLICK = 0x540488  # Now Playing's heart: stock's My Fav toggle (ratings.c rate_bind)
 # Every kind of line, on both pages: what the gate must drop whole.
 EVERY = theme_file(b'page playing_page', b'hide img_cover', b'move scrlabel_title 10 20', b'size label_ipod_album 100 30',
                    b'font scrlabel_artist 30', b'hide slider_play', b'page saverscreen_page', b'hide clock_time',
@@ -130,7 +130,7 @@ def studio_rules(data):
         elif word == 'size' and 'CR_SIZE' not in acts:
             w, h, flags = v[0], v[1], flags | SIZE
         elif word == 'size':
-            least, bw, bh = 12 if 'CR_FONT' in acts else 40, box[2] - box[0], box[3] - box[1]
+            least, (bw, bh) = 12 if 'CR_FONT' in acts else 40, box
             if 'CR_SQUARE' in acts:
                 v, bw, bh = [min(v)] * 2, min(bw, bh), min(bw, bh)
             w, h, flags = min(max(v[0], least), max(bw, least)), min(max(v[1], least), max(bh, least)), flags | SIZE
@@ -268,10 +268,15 @@ PLAYING = [('win', 'view_buttons', (0, 0, 375, 40)), ('view_buttons', 'img_more'
            ('slide_view', 'view_album', (0, 0, 100, 100)),  # the asset's, laid out to 375 x 186 after the hook
            ('view_album', 'img_cover', (16, 2, 166, 166)), ('view_album', 'img_playstate', (39, 25, 120, 120)),
            ('view_album', 'scrlabel_title', (194, 18, 165, 28)), ('view_album', 'scrlabel_artist', (194, 52, 165, 22)),
-           ('view_album', 'label_ipod_album', (194, 80, 165, 22)), ('view_album', 'img_playmode', (247, 133, 50, 50)),
+           ('view_album', 'label_ipod_album', (194, 80, 165, 22)), ('view_album', 'label_ipod_quality', (194, 108, 165, 22)),
+           ('view_album', 'img_playmode', (247, 133, 50, 50)),
            ('view_album', 'img_fav', (303, 133, 50, 50)), ('slide_view_view', 'slide_indicator1', (0, 182, 375, 10)),
            ('win', 'label_playtime', (46, 265, 80, 16)), ('win', 'label_ipod_remain', (249, 265, 80, 16)),
            ('win', 'slider_play', (21, 233, 333, 44)), ('win', 'image_wait', (72, 98, 54, 54))]
+QUALITY = 'label_ipod_quality'  # Q2 Pod's own row: hidden in the asset until a move or size shows it (CR_SHOW)
+COMPACT = next(t for t in THEMES if t['id'] == 'compact')  # on the other set: the same boxes, the place's 3 px narrower
+# ... and on Compact's, its 26 px bar 4 px shorter: More and the heart 3 px left, the place ending at More
+ON_COMPACT = {'img_more': (300, 0, 50, 40), 'label_ipod_pos': (22, 0, 278, 40), 'img_fav': (300, 133, 50, 50)}
 
 
 class Page:
@@ -285,13 +290,14 @@ class Page:
         self.win = ui.top = ui.widget(ui.wm, 'playing_page', 0, 0, 375, 320, kind='window')
         self.w = {'win': self.win}
         for parent, name, box in PLAYING:
-            self.w[name] = ui.widget(self.w[parent], name, *box)
+            self.w[name] = ui.widget(self.w[parent], name, *(ON_COMPACT.get(name, box) if t is COMPACT else box))
         self.emitter, self.item = C.create_string_buffer(0x40), C.create_string_buffer(0x40)
         struct.pack_into('<Q', self.emitter, 0, C.addressof(self.item))
         struct.pack_into('<Q', self.item, 0, 0x5eed)  # emitter_on_with_tag's item: {ctx, id, type, handler...}
         struct.pack_into('<i', self.item, EMIT_TYPE, EVT_CLICK)
         struct.pack_into('<Q', self.item, 12, FAV_CLICK)
         C.c_void_p.from_address(self.w['img_fav'] + W_EMITTER).value = C.addressof(self.emitter)
+        ui.shown[self.w[QUALITY]] = 0  # the asset's, until a rule places it
         assert fw.fn('ringnav_playing', C.c_int, C.c_void_p, C.c_void_p)(self.win, 0x77) == 41
 
     def box(self, name):
@@ -323,6 +329,33 @@ def test_np_hide_is_visibility_opacity_and_sensitivity(fw, page, name):
 ])
 def test_a_move_stays_in_the_parents_laid_out_box(page, t, line, name, want):
     assert page(line, t=t).box(name) == want
+
+
+@pytest.mark.parametrize('line, name, want', [
+    (b'move label_ipod_pos 400 7', 'label_ipod_pos', (22, 0, 278, 40)),  # it ends at Compact's More
+    (b'size label_ipod_pos 400 30', 'label_ipod_pos', (0, 0, 300, 30)),  # 303 on the ipod set's
+    (b'move img_fav 9999 -50', 'img_fav', (325, 0, 50, 50)),
+])
+def test_on_the_other_set_the_rows_take_its_boxes(page, line, name, want):
+    """Compact's set: a size and a move are held to its boxes, the place's ending at its More (card_rules.c box_of)."""
+    assert page(line, t=COMPACT).box(name) == want
+
+
+@pytest.mark.parametrize('line, shown, box', [
+    (b'hide img_cover', 0, (194, 108, 165, 22)),  # another row's rule: as the asset has it
+    (b'font label_ipod_quality 20', 0, (194, 108, 165, 22)),  # a font places nothing
+    (b'move label_ipod_quality 10 150', 1, (10, 150, 165, 22)),
+    (b'size label_ipod_quality 200 30', 1, (175, 108, 200, 30)),  # pushed left to hold 200 in 375
+])
+def test_the_quality_line_shows_once_a_move_or_size_places_it(page, line, shown, box):
+    p = page(line)
+    assert p.ui.shown[p.w[QUALITY]] == shown and p.box(QUALITY) == box
+
+
+def test_the_quality_line_takes_no_hide(fw, cr_fields):
+    """It is hidden already: a hide is no rule, so a file of one has none."""
+    parse(fw, rules(b'hide label_ipod_quality'))
+    assert state(fw, cr_fields) == [(0, 0, 0, 0, 0, 0, '')] * len(ROWS) and fw.fn('card_rules_used', C.c_int)() == 0
 
 
 def test_a_size_alone_keeps_the_widget_in_its_box(page):
@@ -479,6 +512,12 @@ class HomePage:
             self.labels[name] = ui.make(self.rows[name], 'hscroll_label', 20, 0, 150, 39, name='label_' + name[4:])
             ui[self.labels[name]].text = name
             ui.make(self.rows[name], 'image', 0, 0, 188, 39, name='img_' + name[4:])
+        sets = ui.make(ui.make(self.win, 'list_view', 0, 0, 188, 78, name='list_view_homeset'), 'scroll_view', 0, 0, 188, 78)
+        # the list Settings opens, Playback and System, its labels named as tools/ipod.py names them
+        for i, (name, label) in enumerate((('btn_playset', 'label_playback'), ('btn_sysset', 'label_system'))):
+            row = ui.make(sets, 'view', 0, 39 * i, 188, 39, name=name)
+            self.labels[name] = ui.make(row, 'hscroll_label', 20, 0, 150, 39, name=label)
+            ui.make(row, 'image', 0, 0, 188, 39, name='img_' + name[4:])
         ui.top = self.win
         fw.mock('stock_home_trampoline', lambda *_: 0)
         fw.fn('coverflow_home', C.c_int, C.c_void_p, C.c_void_p)(self.win, 0)
@@ -530,12 +569,51 @@ def test_home_words_come_before_home_width(fw, home):
     assert calls.index(('widget_set_text_utf8', label)) < calls.index(('widget_move_resize', label))
 
 
+def capitals(fw):
+    """The rows' words as widget_set_text writes them (HomeUi has utf8's alone), by widget."""
+    from test_nav_paint import wide
+    written: dict = {}
+    fw.mock('widget_set_text', lambda w, s, *_: written.__setitem__(w, wide(s)))
+    return written
+
+
+@pytest.mark.parametrize('t', ['minimal', 'modern', 'compact'])
+def test_caps_home_puts_homes_rows_in_capitals_its_words_too(fw, home, t):
+    written = capitals(fw)
+    h = home(b'caps home', 'text btn_folder Álbumes de ıx'.encode(), t=t)
+    assert written[h.labels['btn_folder']] == 'ÁLBUMES DE IX' and written[h.labels['btn_coverflow']] == 'BTN_COVERFLOW'
+
+
+def test_caps_home_alone_lays_homes_rows_out(fw, home):
+    written = capitals(fw)
+    h = home(b'caps home')
+    assert written[h.labels['btn_settings']] == 'BTN_SETTINGS'
+
+
+def test_without_caps_home_the_rows_keep_their_case(fw, home):
+    written = capitals(fw)
+    home(b'caps bar', b'text btn_folder Albums')
+    assert not written
+
+
 def test_settings_takes_words_never_a_hide(fw, home, cr_fields):
     """Settings is always on Home: its hide is no rule, its words and font are."""
     h = home(b'hide btn_settings', b'text btn_settings Setup', b'font btn_settings 24')
     row = h.rows['btn_settings']
     assert h.ui[row].visible and h.ui[row].sensitive and h.text('btn_settings') == 'Setup'
     assert h.fonts('btn_settings') == dict.fromkeys(SIZES, 24) and state(fw, cr_fields)[ROWS.index(ROWS[-1])][0] == TEXT
+
+
+@pytest.mark.parametrize('lines, px', [((b'font btn_settings 24',), 24), ((b'font btn_settings 60',), 39),
+                                       ((b'font btn_settings 18',), None),  # the row's own: none
+                                       ((b'font btn_playing 24', b'text btn_settings Setup'), None)])
+def test_settings_font_sizes_the_list_settings_opens(fw, home, lines, px):
+    """Settings opens Playback and System, a second list on Home's window, which no rule names: Settings' font sizes
+    them too, held to their height, at each layout of Home; without it they keep their style's."""
+    h = home(*lines)
+    for _ in range(2):
+        assert h.fonts('btn_playset') == h.fonts('btn_sysset') == (dict.fromkeys(SIZES, px) if px else {})
+        fw.fn('coverflow_home_layout', None)()
 
 
 def test_the_shortcut_row_takes_no_words(fw, home, cr_fields):

@@ -170,19 +170,16 @@ def test_zero_pdr_refuses_anything_but_a_pdr_of_its_own_outside_every_segment(da
         build.zero_pdr(data, 'x')
 
 
-# Stock's shape: sections of KEY=value lines, the last without its newline. Only a key's own line counts, not one whose
+# Stock's shape: sections of KEY=value lines. Only a key's own line counts, not one whose
 # name ends or starts with the key's.
 RESET_CONFIG = (b'[SYSTEM]\nLANGUAGE=1\nCOVERMODE=1\nXCOVERMODE=1\nSTANDBYMODE=1\nSTANDBYMODE2=1\n'
                 b'[PLAY]\nWHEELMODE=1\nPLAYMODE=1\nNAVHIDE=0')
 
 
 def test_default_config():
-    # Enlarged Album Art, Standby and the Wheel Function start off and every other byte stays; stock's last line gets
-    # the newline a saved section needs before it, once
-    reset = (b'[SYSTEM]\nLANGUAGE=1\nCOVERMODE=0\nXCOVERMODE=1\nSTANDBYMODE=0\nSTANDBYMODE2=1\n'
-             b'[PLAY]\nWHEELMODE=0\nPLAYMODE=1\nNAVHIDE=0\n')
-    assert build.default_config(RESET_CONFIG) == reset
-    assert build.default_config(RESET_CONFIG + b'\n') == reset
+    # Enlarged Album Art, Standby and the Wheel Function start off and every other byte stays
+    assert build.default_config(RESET_CONFIG) == (b'[SYSTEM]\nLANGUAGE=1\nCOVERMODE=0\nXCOVERMODE=1\nSTANDBYMODE=0\nSTANDBYMODE2=1\n'
+                                                  b'[PLAY]\nWHEELMODE=0\nPLAYMODE=1\nNAVHIDE=0')
 
 
 @pytest.mark.parametrize('key', [b'COVERMODE', b'STANDBYMODE', b'WHEELMODE'])
@@ -262,7 +259,7 @@ def test_check_layout_wants_the_scratch_state_at_its_page():
         build.check_layout(b'', {'__scratch_start': build.SCRATCH + 4, '__scratch_end': build.SCRATCH + 4})
 
 
-STOCK_ROOTFS = 50_688_000  # V1.36's rootfs.squashfs as packaged
+STOCK_ROOTFS = 50_688_000  # V1.39's rootfs.squashfs as packaged
 
 
 @pytest.mark.parametrize('size,message', [
@@ -287,10 +284,10 @@ def test_timezone_offset(label, minutes):
 
 def zones():
     demo = image()
-    start = build.fileoff(demo, 0x77efb0)
+    start = build.fileoff(demo, 0x782f90)
     labels = [b'timedate_auto', *[f'stock{i}'.encode() for i in range(26)], b'timezone_gmt+12']
     demo[start:start + 28 * 64] = b''.join(l.ljust(64, b'\0') for l in labels)
-    for address, old in ((0x4c1bd8, 0x00102980), (0x4c1ed8, 0x2402001c), (0x4c23f4, 0x2402001c), (0x504eec, 0x2c43001b)):
+    for address, old in ((0x4c1d48, 0x00102980), (0x4c2048, 0x2402001c), (0x4c2564, 0x2402001c), (0x508998, 0x2c43001b)):
         struct.pack_into('<I', demo, build.fileoff(demo, address), old)
     return demo, start
 
@@ -303,7 +300,7 @@ def test_patch_timezones():
     assert rows == [b'timedate_auto', *[z[0].encode() for z in build.TIMEZONES]]
     assert table[32 * (len(build.TIMEZONES) + 1):] == bytes(len(table) - 32 * (len(build.TIMEZONES) + 1))
     count = len(build.TIMEZONES) + 1
-    assert [struct.unpack_from('<I', demo, build.fileoff(demo, a))[0] for a in (0x4c1bd8, 0x4c1ed8, 0x4c23f4, 0x504eec)] == [
+    assert [struct.unpack_from('<I', demo, build.fileoff(demo, a))[0] for a in (0x4c1d48, 0x4c2048, 0x4c2564, 0x508998)] == [
         0x00102940, 0x24020000 | count, 0x24020000 | (count - 1), 0x2c430000 | (count - 1)]
     assert len(demo) == len(zones()[0])
 
@@ -338,7 +335,7 @@ def test_patch_timezones_counts_are_fields_of_the_word(monkeypatch):
     demo, _ = zones()
     monkeypatch.setattr(build, 'TIMEZONES', build.TIMEZONES[:2])
     build.patch_timezones(demo)
-    assert [struct.unpack_from('<I', demo, build.fileoff(demo, a))[0] for a in (0x4c1ed8, 0x4c23f4, 0x504eec)] == [0x24020003, 0x24020002, 0x2c430002]
+    assert [struct.unpack_from('<I', demo, build.fileoff(demo, a))[0] for a in (0x4c2048, 0x4c2564, 0x508998)] == [0x24020003, 0x24020002, 0x2c430002]
 
 
 def test_patch_timezones_label_must_fit(monkeypatch):
@@ -355,7 +352,7 @@ def test_patch_timezones_longest_label_fits(monkeypatch):
     assert demo[start + 32:start + 63] == b'x' * 31 and demo[start + 63] == 0
 
 
-@pytest.mark.parametrize('address', [0x4c1bd8, 0x4c1ed8, 0x4c23f4, 0x504eec])
+@pytest.mark.parametrize('address', [0x4c1d48, 0x4c2048, 0x4c2564, 0x508998])
 def test_patch_timezones_wants_stock_code(address):
     demo, _ = zones()
     struct.pack_into('<I', demo, build.fileoff(demo, address), 0)
@@ -369,6 +366,11 @@ def test_patch_web(path):
     out = build.patch_web(path, text.encode()).decode()
     assert out == 'head\n' + '\n'.join(new for _, new in build.WEB[path]) + '\ntail' or all(new in out for _, new in build.WEB[path])
     assert out.startswith('head\n') and out.endswith('\ntail')
+
+
+def test_patch_web_index_blanks_a_framed_page():
+    out = build.patch_web('usr/share/web/index.html', ''.join(old for old, _ in build.WEB['usr/share/web/index.html']).encode()).decode()
+    assert '<meta charset="utf-8"><script>if(top!==self){stop();document.documentElement.remove()}</script>' in out
 
 
 def test_patch_web_replaces_every_occurrence(monkeypatch):
@@ -434,17 +436,201 @@ def test_english_ui_unknown_text_stops_the_build():
         build.english_ui('home_page.bin', ipod.encode(ui(label('未知'))))
 
 
-def t9():
-    return ui(['view', [0, 0, 1, 1], {'name': 'upper'}, [label('中', name='page:chinese')]],
-              ['view', [0, 0, 1, 1], {'name': 'lower'}, [label('中', name='page:chinese'), label('《》', name='opt:《》')]])
+# Stock's kb_default_t9 as V1.39 ships it: each page's keys (an image key by its bg_image, a key whose label isn't
+# its name past opt: as name and label), its rows' geometry and the props t9_layout reads. build.T9_STOCK holds
+# these keys' names and labels, so a key here that isn't stock's fails every test that builds it.
+STOCK_T9 = {
+    'lower': (('page:symnum', '123'), 'opt:@?%', 'opt:abc', 'opt:def', 'keyboard_del', ('page:chinese', 'EN'),
+              'opt:ghi', 'opt:jkl', 'opt:mno', 'keyboard_lower', ('page:symbol', 'sym'), 'opt:pqrs', 'opt:tuv',
+              'opt:wxyz', 'keyboard_enter', '_', '.', 'keyboard_space'),
+    'upper': (('page:symnum', '123'), 'opt:@?%', 'opt:ABC', 'opt:DEF', 'keyboard_del', ('page:chinese', 'EN'),
+              'opt:GHI', 'opt:JKL', 'opt:MNO', 'keyboard_upper', ('page:symnum', 'sym'), 'opt:PQRS', 'opt:TUV',
+              'opt:WXYZ', 'keyboard_enter', '_', '.', 'keyboard_space'),
+    'symnum': ('opt:+-', '1', '2', '3', 'keyboard_del', 'opt:*/', '4', '5', '6', '0', '.', '7', '8', '9',
+               'keyboard_enter', ('page:lower', 'abc'), ('page:symbol', 'sym'), 'keyboard_space'),
+    'symbol': ('opt:<=>', 'opt:()|', 'opt:[]_', 'opt:{}~', 'keyboard_del', 'opt:!?%', ('opt:\\*/', '\\&*/'), 'opt:《》',
+               'opt:$@#', 'opt:.,', 'opt:^"', "opt:'`", 'opt:+-', 'opt::;', 'keyboard_enter', ('page:lower', 'abc'),
+               ('page:symnum', '123'), 'keyboard_space'),
+    'chinese': (('page:symnum', '123'), 'opt:@?%', ('key:2', 'ABC'), ('key:3', 'DEF'), 'keyboard_del',
+                ('page:lower', '中'), ('key:4', 'GHI'), ('key:5', 'JKL'), ('key:6', 'MNO'), 'keyboard_lower',
+                ('page:symnum', 'sym'), ('key:7', 'PQRS'), ('key:8', 'TUV'), ('key:9', 'WXYZ'), 'keyboard_enter', '_',
+                '.', 'keyboard_space'),
+}
+IMAGE_NAMES = {'keyboard_del': 'key:backspace', 'keyboard_lower': 'page:upper', 'keyboard_upper': 'page:lower',
+               'keyboard_enter': 'action', 'keyboard_space': 'space'}
 
 
-def test_english_ui_t9_key_toggles_case():
-    root = ipod.decode(build.english_ui('kb_default_t9.bin', ipod.encode(t9())))
-    upper, lower = root[3]
-    assert upper[3][0][2] == {'text': 'abc', 'name': 'page:lower'}
-    assert lower[3][0][2] == {'text': 'ABC', 'name': 'page:upper'}
-    assert lower[3][1][2] == {'text': '«»', 'name': 'opt:«»'}
+def stock_t9():
+    def button(spec, w=0):
+        if spec in IMAGE_NAMES:
+            props = {'style': 's_btn_kb_item', 'name': IMAGE_NAMES[spec], 'style:normal:bg_image': spec,
+                     'style:pressed:bg_image': spec + '_down'}
+        else:
+            name, text = spec if isinstance(spec, tuple) else (spec, spec.removeprefix('opt:'))
+            props = {'name': name, 'style': 's_btn_kb_item', 'text': text}
+        return ['button', [0, 0, w, 0], props, []]
+
+    def page(name, keys):
+        rows = [['view', [0, 4 + 54 * i, 375, 50], {'children_layout': 'default(c=5,r=1,xm=6,s=5)'},
+                 [button(k) for k in keys[5 * i:5 * i + 5]]] for i in range(3)]
+        rows.append(['view', [55, 166, 266, 50], {'children_layout': 'default(r=1,c=0,s=5)'},
+                     [button(k, w) for k, w in zip(keys[15:], (68, 68, 120))]])
+        return ['clip_view', [0, 0, 100, 100], {'name': name, **({'lang': 'zh_cn'} if name == 'chinese' else {})}, rows]
+
+    return ['keyboard', [0, 60, 100, 260], {'name': 'kb_default_t9'},
+            [['candidates', [10, 0, 355, 40], {'name': 'candidates'}, []],
+             ['pages', [0, 40, 100, 221], {'self_layout': 'default(x=0,y=40,w=100%,h=221)', 'name': 'panel'},
+              [page(name, keys) for name, keys in STOCK_T9.items()]]]]
+
+
+def t9_pages(root):
+    return {page[2]['name']: page[3] for page in root[3][1][3]}
+
+
+def key_names(rows):
+    return [b[2]['name'] for row in rows for b in row[3]]
+
+
+def typed(rows):
+    """What a page's keys type, as stock's keyboard types them: an opt: key each character of its label, a key named
+    by one character that one."""
+    return {c for row in rows for b in row[3] for c in (b[2].get('text', '') if b[2]['name'].startswith('opt:') else
+                                                         b[2]['name'] if len(b[2]['name']) == 1 else '')}
+
+
+def test_t9_pages_are_four_keys_wide_over_stocks_inset_row():
+    root = ipod.decode(build.english_ui('kb_default_t9.bin', ipod.encode(stock_t9())))
+    pages = t9_pages(root)
+    assert key_names(pages['lower']) == ['opt:.@_-', 'opt:abc', 'opt:def', 'key:backspace', 'opt:ghi', 'opt:jkl',
+                                         'opt:mno', 'page:upper', 'opt:pqrs', 'opt:tuv', 'opt:wxyz', 'action',
+                                         'page:symbol', 'page:symnum', 'space']
+    # the arrow, the capitals' one case key: language.c's; stock's capitals' sym opened 123
+    assert key_names(pages['upper']) == ['opt:.@_-', 'opt:ABC', 'opt:DEF', 'key:backspace', 'opt:GHI', 'opt:JKL',
+                                         'opt:MNO', 'page:lower', 'opt:PQRS', 'opt:TUV', 'opt:WXYZ', 'action',
+                                         'page:symbol', 'page:symnum', 'space']
+    assert key_names(pages['symnum']) == ['1', '2', '3', 'key:backspace', '4', '5', '6', '0', '7', '8', '9', 'action',
+                                          '.', 'page:lower', 'space']
+    assert key_names(pages['symbol']) == ['opt:<=>', 'opt:()|', 'opt:[]_', 'opt:{}~', 'key:backspace', 'opt:!?%',
+                                          'opt:\\&*/', 'opt:«»', 'opt:$@#', 'opt:.,', 'opt:^"', "opt:'`", 'opt:+-',
+                                          'opt::;', 'action', 'page:lower', 'page:symnum', 'space']
+    assert key_names(pages['chinese']) == ['opt:.@_-', 'key:2', 'key:3', 'key:backspace', 'key:4', 'key:5', 'key:6',
+                                           'page:lower', 'key:7', 'key:8', 'key:9', 'action', 'page:symbol',
+                                           'page:symnum', 'space']
+    assert list(pages) == list(build.T9_PAGES)  # the kana pages are kb_kana.bin's alone
+    assert {name: [b[2].get('text') for row in rows for b in row[3] if b[2]['name'].startswith('page:')]
+            for name, rows in pages.items()} == {'lower': [None, 'sym', '123'], 'upper': [None, 'sym', '123'],
+                                                 'symnum': ['abc'], 'symbol': ['abc', '123'],
+                                                 'chinese': ['abc', 'sym', '123']}
+    for name, rows in pages.items():
+        assert [r[1] for r in rows] == [[0, 4, 375, 60], [0, 68, 375, 60], [0, 132, 375, 60], [55, 196, 266, 60]]
+        assert [b[1][2] for b in rows[3][3]] == [68, 68, 120]
+        # stock's edge margin and gaps, a column for each key
+        assert [r[2]['children_layout'] for r in rows] == [f'default(c={5 if name == "symbol" else 4},r=1,xm=6,s=5)'
+                                                           ] * 3 + ['default(r=1,c=0,s=5)']
+    strip, panel = root[3]
+    assert strip[2]['visible'] == 'false'
+    assert panel[1] == [0, 0, 100, 260] and panel[2]['self_layout'] == 'default(x=0,y=0,w=100%,h=260)'
+
+
+def test_t9_keeps_stocks_image_keys_and_pinyin():
+    pages = t9_pages(ipod.decode(build.english_ui('kb_default_t9.bin', ipod.encode(stock_t9()))))
+    arrow = pages['lower'][1][3][3][2]
+    assert arrow == {'style': 's_btn_kb_item', 'name': 'page:upper', 'style:normal:bg_image': 'keyboard_lower',
+                     'style:pressed:bg_image': 'keyboard_lower_down'}
+    assert pages['upper'][1][3][3][2]['style:normal:bg_image'] == 'keyboard_upper'
+    assert [b[2]['text'] for row in pages['chinese'] for b in row[3] if b[2]['name'][4:].isdigit()] == [
+        'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ']  # key:2 to key:9, pinyin's
+
+
+def test_t9_loses_no_character():
+    stock = set().union(*map(typed, t9_pages(stock_t9()).values()))
+    pages = t9_pages(ipod.decode(build.english_ui('kb_default_t9.bin', ipod.encode(stock_t9()))))
+    assert stock - {'《', '》'} <= set().union(*map(typed, pages.values())) and {'«', '»'} <= typed(pages['symbol'])
+    assert {'.', '@', '_', '-'} <= typed(pages['lower']) and '.' in typed(pages['symnum'])
+
+
+def test_t9_leaves_no_chinese_and_no_tr_text():
+    root = ipod.decode(build.english_ui('kb_default_t9.bin', ipod.encode(stock_t9())))
+    assert not any(build.CJK.search(n[2].get('text', '')) or 'tr_text' in n[2] for n in ipod.walk(root))
+    # kb_kana.bin: CJK text only on the kana pages, no tr_text anywhere
+    root = ipod.decode(build.english_ui(build.KANA_UI, ipod.encode(stock_t9())))
+    assert not any('tr_text' in n[2] for n in ipod.walk(root))
+    for page in root[3][1][3]:
+        if page[2]['name'] not in build.T9_KANA:
+            assert not any(build.CJK.search(n[2].get('text', '')) for n in ipod.walk(page))
+
+
+# Every kana default.ttf keeps, ぁ to ん and ァ to ヶ (ゔ, ゕ and ゖ it has not), and the marks ー、。・〜.
+EVERY_KANA = {chr(c) for c in range(0x3041, 0x3094)} | {chr(c) for c in range(0x30a1, 0x30f7)} | set('ー、。・〜')
+
+
+def test_t9_kana_pages_type_a_kana_a_press():
+    """A Japanese pack's keyboard, kb_kana.bin (language.c starts on 'kana'): kb_default_t9.bin's tree and root name
+    with the kana pages after its own, four rows of five across, the symbols page's keys. Rows 1 and 2 lead to the
+    pages of the set, each labelled with its page's first kana (123 last in the marked set); row 3 is the page's row,
+    plain keys named as they type, so one press types a kana and the page stays; row 4 is the toggle, labelled with the
+    first kana of the row it opens, カナ (the same row in katakana) or abc, then stock's space, delete and enter. Rows 1
+    and 2 and the toggle have the muted label (SUDO_MUTED) in normal and over; no key has a size of its own."""
+    t9 = ipod.decode(build.english_ui('kb_default_t9.bin', ipod.encode(stock_t9())))
+    root = ipod.decode(build.english_ui(build.KANA_UI, ipod.encode(stock_t9())))
+    assert root[2]['name'] == 'kb_default_t9'  # language_keyboard's and Classic's kb_open's name
+    kana = root[3][1][3][len(build.T9_PAGES):]
+    root[3][1][3][len(build.T9_PAGES):] = []
+    assert root == t9  # kb_default_t9.bin's tree, plus the kana pages
+    pages = {page[2]['name']: page[3] for page in kana}
+    assert list(pages) == list(build.T9_KANA) and len(pages) == 38
+    row = {n: ''.join(b[2]['text'] for b in pages[n][2][3]) for n in build.T9_KANA}
+    assert [row[n] for n in build.T9_KANA] == [
+        'あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの', 'はひふへほ', 'まみむめも', 'や「ゆ」よ', 'らりるれろ',
+        'わをんー〜', 'がぎぐげご', 'ざじずぜぞ', 'だぢづでど', 'ばびぶべぼ', 'ぱぴぷぺぽ', 'ぁぃぅぇぉ', 'っゃゅょゎ', 'ー、。・〜',
+        '！？～ゐゑ',
+        'アイウエオ', 'カキクケコ', 'サシスセソ', 'タチツテト', 'ナニヌネノ', 'ハヒフヘホ', 'マミムメモ', 'ヤ「ユ」ヨ', 'ラリルレロ',
+        'ワヲンー〜', 'ガギグゲゴ', 'ザジズゼゾ', 'ダヂヅデド', 'バビブベボ', 'パピプペポ', 'ァィゥェォ', 'ッャュョヮ', 'ー、。・〜',
+        'ヴヵヶヰヱ']
+    muted = {f'style:{s}:text_color': '#8C8C8C' for s in ('normal', 'over')}
+    labels, scripts = {}, {}
+    for name in build.T9_KANA:
+        rows = pages[name]
+        assert [r[1] for r in rows] == [[0, y, 375, 60] for y in (4, 68, 132, 196)]
+        assert [r[2]['children_layout'] for r in rows] == ['default(c=5,r=1,xm=6,s=5)'] * 4
+        heads, own, (flip, script, *image) = rows[0][3] + rows[1][3], rows[2][3], rows[3][3]
+        i = int(name[4:] or 0)
+        to = [f'{name[:4]}{j or ""}' for j in (range(10) if i < 10 else range(10, 19))] + ['symnum'] * (i >= 10)
+        assert [b[2]['name'][5:] for b in heads] == to
+        assert [b[2]['text'] for b in heads] == [row[n][0] if n in row else '123' for n in to]
+        assert all(b[2] == {'name': b[2]['name'], 'style': 's_btn_kb_item', 'text': b[2]['text'], **muted}
+                   for b in (*heads, flip))
+        assert all(b[2] == {'name': b[2]['text'], 'style': 's_btn_kb_item', 'text': b[2]['text']} and
+                   len(b[2]['text']) == 1 for b in own)
+        assert script[2] == {'name': script[2]['name'], 'style': 's_btn_kb_item', 'text': script[2]['text']}
+        assert [b[2]['name'] for b in image] == ['space', 'key:backspace', 'action']
+        assert flip[2]['text'] == row[flip[2]['name'][5:]][0]  # the first kana of the row it opens
+        labels[name] = flip[2]['text']
+        scripts[name] = (script[2]['text'], script[2]['name'][5:])
+    # the toggle both ways: a plain row to its marked one (な, ま, ら and わ to ー), a marked row back to its plain one
+    assert [labels[n] for n in build.T9_KANA] == [*'ぁがざだーばーっーーかさたははあやわわ', *'ァガザダーバーッーーカサタハハアヤワワ']
+    for name, (text, to) in scripts.items():
+        assert (text, to) == (('カナ', name.replace('kana', 'kata')) if name.startswith('kana') else ('abc', 'lower'))
+    assert EVERY_KANA <= set().union(*(typed(pages[n]) for n in build.T9_KANA))
+    # every label in default.ttf's cut (ゔゕゖ and ヷヸヹヺ are not in it)
+    keep = build.cjk_keep(set())
+    texts = {c for n in build.T9_KANA for r in pages[n] for b in r[3] for c in b[2].get('text', '')}
+    assert all(keep(ord(c)) for c in texts) and not texts & set('ゔゕゖヷヸヹヺ')
+
+
+def test_t9_refuses_a_keyboard_it_doesnt_know():
+    other, moved, gone, relabelled, no_enter = (stock_t9() for _ in range(5))
+    other[2]['name'] = 'kb_other'
+    moved[3][1][3][0][3][0][1] = [0, 5, 375, 50]
+    del gone[3][1][3][4]
+    next(n for n in ipod.walk(relabelled) if n[2].get('name') == 'opt:$@#')[2]['text'] = '$@#€'
+    for n in ipod.walk(no_enter):
+        if n[2].get('name') == 'action':
+            del n[2]['style:normal:bg_image']
+    for tree, message in ((other, 'Unexpected T9 keyboard'), (moved, 'Unexpected T9 rows'), (gone, 'Unexpected T9 pages'),
+                          (relabelled, 'Unexpected T9 keys'), (no_enter, 'T9 has no keyboard_enter key')):
+        with pytest.raises(ValueError, match=f'^{message}$'):
+            build.english_ui('kb_default_t9.bin', ipod.encode(tree))
 
 
 def test_english_ui_other_keyboards_keep_their_names():
@@ -969,6 +1155,32 @@ def test_assemble_commands(monkeypatch):
     assert objcopy == ('llvm-objcopy', '-O', 'binary', '-j', '.text', elf, binary)
 
 
+def test_got_names_each_slot(monkeypatch):
+    # readelf -AW's GOT listing: an import by its name less the version, a local slot by the function at its address.
+    # A slot holding no symbol's address (the lazy resolver's 0, a page) and the lines around the slots name nothing.
+    listing = """Primary GOT:
+ Canonical gp value: 00a40120
+
+ Reserved entries:
+   Address     Access  Initial Purpose
+  00a38130 -32752(gp) 00000000 Lazy resolver
+
+ Local entries:
+   Address     Access  Initial
+  00a3b89c -18564(gp) 005db5f0
+  00a38140 -32736(gp) 00790000
+
+ Global entries:
+   Address     Access  Initial Sym.Val. Type    Ndx Name
+  00a3f7c4  -2396(gp) 0077d110 0077d110 FUNC    UND strcpy@GLIBC_2.0
+"""
+    calls = []
+    monkeypatch.setattr(build, 'run', lambda *args: calls.append(args) or listing)
+    syms = {'toolsGetExternCover': 0x5db5f0, 'unknown': 0}
+    assert build.got('demo', syms) == {'toolsGetExternCover': -18564, 'strcpy': -2396}
+    assert calls == [('readelf', '-AW', 'demo')]
+
+
 @pytest.mark.skipif(not shutil.which('llvm-objcopy'), reason='no LLVM')
 def test_bt_silence():
     code, symbols = build.bt_silence()
@@ -980,9 +1192,8 @@ def test_bt_silence():
 
 def bluealsa():
     raw = image(0x4e000, 0x400000, null=True)
-    raw[build.AAC_44K1] = 0xff
     for caller, _ in build.BT_PCM_CALLERS:
-        struct.pack_into('<I', raw, build.fileoff(raw, caller - 8), 0x0c105174)
+        struct.pack_into('<I', raw, build.fileoff(raw, caller - 8), 0x0c10516c)  # jal io_poll_and_read_pcm, 0x4145b0
     for address, old, _, _ in build.BT_SILENCE_SITES:
         struct.pack_into('<I', raw, build.fileoff(raw, address), old)
     struct.pack_into('<I', raw, build.fileoff(raw, build.BT_SINK_DEFAULT[0]), build.BT_SINK_DEFAULT[1])
@@ -1002,20 +1213,13 @@ def payload(out):
     return bytes(out[header[1]:header[1] + header[4]]), header
 
 
-def test_patch_bluealsa_drops_aac_44k1(silence):
-    raw = bluealsa()
-    out = build.patch_bluealsa(raw)
-    assert out[build.AAC_44K1] == 0
-    assert isinstance(out, bytes) and raw[build.AAC_44K1] == 0xff
-
-
 def test_patch_bluealsa_payload(silence):
     out = build.patch_bluealsa(bluealsa())
     data, header = payload(out)
     assert header[3] == build.BT_DROP_PAYLOAD and header[6] == 7
     assert len(data) == build.BT_SILENCE - build.BT_DROP_PAYLOAD + 24 and data[-24:] == b'\x11' * 24
     # tools/bt_drop.S, zero-padded to BT_SILENCE: the words patch_bluealsa listed before it
-    assert build.sha(data[:-24]) == 'daf76a14bcb97be5515fb0e93d947536428e6e6791eb4060fdff8c1f7a523d7d'
+    assert build.sha(data[:-24]) == 'd01ae08d18eb2ea6bf055f2ce2337573c20262ad5c204ee5667ff7a574235886'
 
 
 def test_patch_bluealsa_hooks(silence):
@@ -1024,8 +1228,8 @@ def test_patch_bluealsa_hooks(silence):
     assert struct.unpack_from('<2I', out, build.fileoff(raw, build.BT_DROP)) == (build.j(build.BT_DROP_PAYLOAD), 0)
     reset = build.BT_DROP_PAYLOAD + 21 * 4
     assert struct.unpack_from('<2I', out, build.fileoff(raw, build.BT_DROP_HANDLER)) == (build.j(reset), 0)
-    expected = {0x41465c: build.j(silence['timeout']), 0x414684: build.j(silence['fill']), 0x414688: 0x00002825,
-                0x414754: build.jal(silence['read']), 0x42d09c: 0x004147a0}
+    expected = {0x41463c: build.j(silence['timeout']), 0x414664: build.j(silence['fill']), 0x414668: 0x00002825,
+                0x414734: build.jal(silence['read']), 0x42d07c: 0x00414780}
     for address, new in expected.items():
         assert struct.unpack_from('<I', out, build.fileoff(raw, address))[0] == new
 
@@ -1042,7 +1246,7 @@ def test_patch_bluealsa_leaves_the_a2dp_sink_to_its_options(silence):
 
 def test_patch_bluealsa_refuses_a_moved_caller(silence):
     raw = bytearray(bluealsa())
-    struct.pack_into('<I', raw, build.fileoff(raw, 0x418114 - 8), 0)
+    struct.pack_into('<I', raw, build.fileoff(raw, build.BT_PCM_CALLERS[3][0] - 8), 0)
     with pytest.raises(ValueError, match='^Bluetooth PCM caller mismatch$'):
         build.patch_bluealsa(bytes(raw))
 
@@ -1241,7 +1445,7 @@ const unsigned long h_sizes[] = {{sizeof h_zones / sizeof *h_zones, sizeof h_cit
     zones, cities, order, icons, lit, rounds, bold = array(ctypes.c_ulong, 'h_sizes', 7)
     assert array(ctypes.c_int, 'h_ints', 4) == [build.RING_STEP, len(themes), len(theme.theme_keys(themes)), 0]
     assert [s.decode() for s in array(ctypes.c_char_p, 'h_strings', 6)] == [
-        build.TAKEOVER_FLAG, 'V1.36', build.VERSION, build.VERSION, build.REPO, f'Q2Pod/{build.VERSION} (https://github.com/DiamondBond/q2-pod)']
+        build.TAKEOVER_FLAG, 'V1.39', build.VERSION, build.VERSION, build.REPO, f'Q2Pod/{build.VERSION} (https://github.com/DiamondBond/q2-pod)']
     assert [s.decode() for s in array(ctypes.c_char_p, 'h_zones', zones)] == [zone for _, zone in build.TIMEZONES]
     # each row's city, its label after the offset
     cities = [s.decode() for s in array(ctypes.c_char_p, 'h_cities', cities)]
@@ -1304,3 +1508,94 @@ def test_lastfm_app_builds_in_the_pair_xored_with_its_pad_or_nothing(tmp_path, m
         pad, key, secret = (bytes(map(int, r.split(','))) for r in re.findall(r'\{([0-9,]+)\}', header.read_text()))
         assert bytes(a ^ b for a, b in zip(key, pad)) == b'ab' * 16 and bytes(a ^ b for a, b in zip(secret, pad)) == b'0f' * 16
         assert 'abab' not in header.read_text() and '0f0f' not in header.read_text()
+
+
+def strings_table(*pairs):
+    """A strings/*.bin as relabel reads it: a u16 0, a u16 pair count, a u32 offset to each key and value, then the strings."""
+    body, offsets = b'', []
+    for s in [t for pair in pairs for t in pair]:
+        offsets.append(4 + 8 * len(pairs) + len(body))  # past the header: 4 bytes and 8 a pair
+        body += s.encode() + b'\0'
+    return struct.pack('<HH', 0, len(pairs)) + struct.pack(f'<{len(offsets)}I', *offsets) + body
+
+
+def test_string_chars_reads_each_key_and_text_of_a_table():
+    assert build.string_chars(strings_table(('History_record', '历史记录'), ('a', 'é'))) == set(map(ord, 'History_record历史记录aé'))
+
+
+def test_cjk_codec_chars_are_the_codecs_characters_in_their_byte_ranges():
+    chars = build.cjk_codec_chars()
+    assert {'中', '日', '한', '「', '一'} <= {chr(c) for c in chars}  # GB2312, JIS X 0208, KS X 1001, Big5 level 1
+    assert not any(c < 0x80 for c in chars)
+
+
+@pytest.mark.parametrize('keep, kept', [('common', {'中', 'A'}), ('minimal', {'A'}), ('full', {'中', 'A'})])
+def test_cjk_keep_follows_cjk_keep(monkeypatch, keep, kept):
+    monkeypatch.setattr(build, 'CJK_KEEP', keep)
+    rare = '\U00020000'  # a block character no codec or string has: dropped unless full
+    keeps = build.cjk_keep({ord('A')})
+    assert keeps(ord('A')) and keeps(ord('é')) and keeps(0x2116) == 1 and (keeps(ord('中')) == ('中' in kept))
+    assert keeps(0x10000) and (keeps(ord(rare)) == (keep == 'full'))
+
+
+def test_cjk_drop_bits_are_lsb_first_over_the_blocks_only():
+    bits = build.cjk_drop_bits(lambda c: c in (0x1100, 0x1101, 0x1200, 0xfaff))
+    assert bits[0] == 0b11 and bits[(0xfaff - 0x1100) >> 3] == 1 << ((0xfaff - 0x1100) & 7)
+    assert sum(bin(b).count('1') for b in bits) == 3  # 0x1200 is no block: no bit
+    index, pages = build.cjk_drop_pages(bits)  # the first and last pages have bits, the 232 between one empty page
+    assert len(index) == 234 and index[0] == 0 and index[1] == index[-2] == 1 and index[-1] == 2 and len(pages) == 3
+    assert build.cjk_drop_macro(bits).startswith('#define CJK_DROPPED {{0x3,')
+    assert build.cjk_drop_macro(bits).endswith('\n#define CJK_PAGES {0,1,' + '1,' * 231 + '2}')
+
+
+def cjk_test_font(chars):
+    """A TrueType font with a box for each of chars (its own cmap), names and metrics as FontBuilder writes them."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    names = ['.notdef'] + [f'g{c:x}' for c in chars]
+
+    def box():
+        pen = TTGlyphPen(None)
+        pen.moveTo((0, 0)), pen.lineTo((0, 500)), pen.lineTo((500, 500)), pen.closePath()
+        return pen.glyph()
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder(names)
+    fb.setupCharacterMap({c: f'g{c:x}' for c in chars})
+    fb.setupGlyf({n: box() for n in names})
+    fb.setupHorizontalMetrics({n: (500, 0) for n in names})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupNameTable({'familyName': 'Cut', 'styleName': 'Regular'})
+    fb.setupOS2()
+    fb.setupPost()
+    out = io.BytesIO()
+    fb.save(out)
+    return out.getvalue()
+
+
+def test_cut_font_keeps_the_chosen_characters_and_the_name_table():
+    from fontTools.ttLib import TTFont
+    font = cjk_test_font([0x41, 0x4e00, 0x4e02, 0x3042, 0x20000])
+    cut = build.cut_font(font, lambda c: c in (0x41, 0x4e00))
+    assert set(TTFont(io.BytesIO(cut)).getBestCmap()) == {0x41, 0x4e00}
+    assert build.font_names(cut) == build.font_names(font)
+
+
+def test_cjk_fonts_cuts_default_and_packs_every_block_character_with_the_drop_bitmap():
+    from fontTools.ttLib import TTFont
+
+    def cmap(data):
+        return set(TTFont(io.BytesIO(data)).getBestCmap())
+    font = cjk_test_font([0x41, 0x4e00, 0x4e02, 0x3042, 0x20000])
+    cut, pack, macro = build.cjk_fonts(font, build.string_chars(strings_table(('A', '丂'))))  # stock's own: kept, codecs or not
+    assert cmap(cut) == {0x41, 0x4e00, 0x3042, 0x4e02}  # 一 and あ are in the codecs, 丂 in stock's strings; U+20000 goes
+    assert cmap(pack) == {0x4e00, 0x4e02, 0x3042, 0x20000}  # cjk.ttf: every block character, the same glyphs
+    assert macro.startswith('#define CJK_DROPPED {') and macro.endswith('}')
+    assert build.font_names(cut) == build.font_names(pack) == build.font_names(font)
+
+
+def test_cjk_fonts_full_cuts_nothing_above_u_ffff_either(monkeypatch):
+    from fontTools.ttLib import TTFont
+    monkeypatch.setattr(build, 'CJK_KEEP', 'full')
+    cut, pack, macro = build.cjk_fonts(cjk_test_font([0x41, 0x4e02, 0x20000]), set())
+    assert set(TTFont(io.BytesIO(cut)).getBestCmap()) == {0x41, 0x4e02, 0x20000}

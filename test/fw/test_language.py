@@ -7,6 +7,7 @@ import struct
 import pytest
 
 from conftest import O, Config, Files, block
+import host
 from test_e2e_system import Screen
 
 langpack = importlib.import_module('tools.langpack')
@@ -17,9 +18,10 @@ COPY = '/mnt/data/q2-lang-de.tsv'
 TABLES = [('cmap', 12), ('head', 54), ('hhea', 36), ('hmtx', 4), ('loca', 4), ('glyf', 4), ('maxp', 32)]
 
 
-def sfnt(version=b'\0\1\0\0', tables=TABLES, n=None, count=1):
+def sfnt(version=b'\0\1\0\0', tables=TABLES, n=None, count=1, line=(800, -200)):
     """A font the check takes, as small as it goes: a directory of (tag, length) tables laid one after the other,
-    or (tag, offset, length) where given; the first cmap says count records; n pads or cuts the bytes."""
+    or (tag, offset, length) where given; the first cmap says count records and the first hhea line's ascent and
+    descent; n pads or cuts the bytes."""
     at = 12 + 16 * len(tables)
     recs = []
     for t in tables:
@@ -35,6 +37,10 @@ def sfnt(version=b'\0\1\0\0', tables=TABLES, n=None, count=1):
     for tag, off, ln in recs:
         if tag == 'cmap' and off + 4 <= len(d):
             d[off + 2:off + 4] = struct.pack('>H', count)
+            break
+    for tag, off, ln in recs:
+        if tag == 'hhea' and ln >= 8 and off + 8 <= len(d):
+            d[off + 4:off + 8] = struct.pack('>hh', *line)
             break
     return bytes(d) if n is None else bytes(d[:n]) + b'\0' * max(0, n - len(d))
 
@@ -113,7 +119,7 @@ def test_english_without_a_copy(fw, lang):
 
 def test_lines_and_their_fallbacks(fw, lang):
     Config(fw, LANG='de')
-    lang.en |= {'local_genre': 'Genres', 'playset_noplay': 'Require Output (Beta)', 'album': 'Album'}
+    lang.en |= {'local_genre': 'Genres', 'playset_noplay': 'Require Output', 'album': 'Album'}
     lang.files[COPY] = lines(
         ('Shuffle Songs', 'Shuffle Songs', 'Titel mischen'),
         ('local_genre', 'Genres', 'Genres DE'),
@@ -127,7 +133,8 @@ def test_lines_and_their_fallbacks(fw, lang):
     )
     assert lang.tr('Shuffle Songs') == 'Titel mischen'
     assert lang.stock('local_genre') == 'Genres DE'
-    assert lang.stock('playset_noplay') == 'Require Output (Beta)'
+    assert lang.stock('playset_noplay') == 'Require Output'
+    assert (b'playset_noplay', b'Headphones required for playback', b'Require Output') in host.tools_build.LABELS
     assert lang.tr('%d songs') == '%d songs'
     assert lang.tr('Empty') == 'Empty'
     assert lang.tr('Two\nlines') == 'Zwei\nZeilen\tTab \\ \\x'
@@ -144,6 +151,22 @@ def test_a_duplicate_key_takes_the_line_for_stocks_english(fw, lang):
     lang.files[COPY] = lines(('msg_delfile', 'Are you sure you want to delete this file?', 'Wirklich löschen?'),
                              ('msg_delfile', 'Delete File?', 'Datei löschen?'))
     assert lang.stock('msg_delfile') == 'Datei löschen?'
+
+
+def test_tr_key_reads_a_key_as_a_labels_tr_text_does_with_the_locale_stock_last_passed(fw, lang):
+    """Stock's locale_info_tr answers the key itself without a locale, as before its first page."""
+    Config(fw, LANG='de')
+    lang.files[COPY] = lines(('system_powermanager', 'Power', 'Energie'), ('30min', '30min', '30 Min.'))
+    power = C.create_string_buffer(b'Power')
+    fw.mock('stock_locale_tr_trampoline',
+            lambda info, key, *_: C.addressof(power) if info and C.string_at(key) == b'system_powermanager' else key)
+    tr_key = fw.fn('tr_key', C.c_char_p, C.c_char_p)
+    hook = fw.fn('ringnav_locale_tr', C.c_void_p, C.c_void_p, C.c_char_p)
+    assert tr_key(b'system_powermanager') == b'system_powermanager'
+    hook(0x5a5a0, b'local_genre')  # a page's tr_text
+    hook(0, b'local_genre')  # a call without a locale keeps the last one
+    assert tr_key(b'system_powermanager').decode() == 'Energie'
+    assert tr_key(b'30min').decode() == '30 Min.'  # Q2 Pod's English, as the Standby page's later times
 
 
 ROWS = (('Saved', 'Saved', 'Gespeichert'), ('local_genre', 'Genres', 'Genres DE'), ('OK', 'OK', 'Ja'))  # each a line
@@ -262,7 +285,7 @@ def test_the_row_needs_a_pack_with_a_table(fw, lang):
     assert offered() == 0
     lang.pack('langs', {'de': lines(), 'zh_CN': lines(name='简体中文'), 'x': b'', 'notes': None or b'# no\n'})
     lang.dirs['/mnt/mmc/.langs/lang'] += ['README.md', 'de.tsv.bak']
-    assert offered() == 1 and picks(fw) == 3  # de, zh_CN and notes
+    assert offered() == 3 and picks(fw) == 3  # de, zh_CN and notes
 
 
 @pytest.mark.parametrize('name, listed', [
@@ -282,13 +305,13 @@ def test_a_table_is_named_by_a_code_of_2_to_11_letters_and_underscores(fw, lang,
 def test_every_table_of_a_big_pack_is_listed(fw, lang):
     Config(fw)
     lang.pack('langs', {'l' + chr(97 + i // 26) + chr(97 + i % 26): lines() for i in range(40)})
-    assert fw.fn('language_offered', C.c_int)() == 1 and picks(fw) == 40
+    assert fw.fn('language_offered', C.c_int)() == 40 and picks(fw) == 40
 
 def test_the_page_reads_names(fw, lang):
     Config(fw)
     lang.pack('langs', {'de': lines(), 'zh_CN': lines(name='简体中文') + b'x' * 5000, 'fr': b'# Fran\xc3\xa7ais\r\nk\te\tt\n'})
     lang.pack('more', {'de': lines(name='Deutsch (2)'), 'it': lines(name='Italiano')})
-    assert fw.fn('language_offered', C.c_int)() == 1 and picks(fw) == 4  # de once, the first app's
+    assert fw.fn('language_offered', C.c_int)() == 4 and picks(fw) == 4  # de once, the first app's
     raw = bytes(fw.var('language__lg', C.c_char * 3000))
     for name in ('Deutsch', '简体中文', 'Français', 'Italiano'):
         assert name.encode() + b'\0' in raw
@@ -452,6 +475,21 @@ def test_a_failed_copy_says_so_and_keeps_the_language(fw, picking):
     assert picked(fw, picking, 2) == ([], 0) and picking.written == []  # one past the tables, the confirm yes
 
 
+@pytest.mark.parametrize('job,held', [(2, 1), (3, 1), (4, 1), (5, 1), (1, 0)], ids=['install', 'remove', 'erase', 'language pack', 'check'])
+def test_a_pick_while_an_app_store_job_writes_the_card_says_to_wait_asks_nothing_and_writes_nothing(fw, picking, job, held):
+    """A restart would cancel the job (netupdate.c shelf_settle): any but a check holds it. The language in use, which
+    restarts nothing, is no change."""
+    from test_netupdate import Sh
+    Config(fw)
+    fw.fn('language_offered', C.c_int)()
+    sh = fw.var('netupdate__sh', Sh)
+    sh.job = job
+    assert picked(fw, picking, -1) == ([], 0)  # English, in use
+    assert picked(fw, picking, 1) == ((['Wait until the App Store finishes'], 0) if held else ([], 1))
+    assert len(fw.calls('navigator_to_with_context')) == 1  # the toast, or Restart to apply?
+    assert (picking.written == []) == held and ('/mnt/data/q2-lang-fr.tsv' in picking.files) != held and sh.cancel != held
+
+
 def test_a_copy_flash_refuses_says_so_and_leaves_no_half_of_it(fw, picking):
     Config(fw, LANG='de')
     picking.files[COPY] = b'# Deutsch\n'
@@ -522,12 +560,32 @@ def test_a_packs_font_draws_what_no_face_has(fw, lang, copied):
     glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
     g = C.create_string_buffer(32)
     assert glyph(C.addressof(stock), ord('A'), 20, g) == 0 and made == []  # Latin: the font's, nothing read
-    for c, size in ((0x627, 20), (0xfefb, 18), (0x5d0, 20), (0x200f, 20)):
+    for c, size in ((0x627, 20), (0xfefb, 18), (0x5d0, 20)):
         assert glyph(C.addressof(stock), c, size, g) == 0
     to = 'pack' if copied else 'stock'
-    assert got == [('stock', 65, 20), (to, 0x627, 20), (to, 0xfefb, 18), (to, 0x5d0, 20), (to, 0x200f, 20)]
+    assert got == [('stock', 65, 20), (to, 0x627, 20), (to, 0xfefb, 18), (to, 0x5d0, 20)]
     assert made == ([(b'q2-font', b'\0\1\0\0')] if copied else [])  # read at the first, once
     assert glyph(None, 65, 20, g) == glyph(C.addressof(stock), 65, 20, None) == 0x10  # stock's bad params
+
+
+def test_a_zero_width_control_is_found_with_no_advance(fw, lang):
+    """script.c ringnav_font_glyph: FriBidi's lam-alef filler and the other zero-width controls are found,
+    with no ink, as stb answers a space, but with no advance, and ask no font (zero_width says why)."""
+    got: list = []
+    stock, pack = font(got, 'stock'), font(got, 'pack')
+    lang.files['/mnt/data/q2-font.ttf'] = sfnt()
+    fw.mock('font_stb_create', lambda *_: C.addressof(pack))
+    glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
+    for c in (*range(0x200b, 0x2010), *range(0x2066, 0x206a), 0x61c, 0xfeff):
+        g = C.create_string_buffer(b'\xff' * 32)  # glyph_t is 24 bytes on the host (its data pointer is 8)
+        assert glyph(C.addressof(stock), c, 20, g) == 0 and g.raw[:24] == bytes(24)
+    assert got == []
+    # not zero-width, still asked: the pack for U+061B and U+061D (in its range), stock for the rest
+    asked = [(0x61b, 'pack'), (0x61d, 'pack'), (0x200a, 'stock'), (0x206a, 'stock'), (0x2070, 'stock')]
+    for c, _ in asked:
+        assert glyph(C.addressof(stock), c, 20, C.create_string_buffer(32)) == 0
+    assert got == [(name, c, 20) for c, name in asked]
+    assert glyph(C.addressof(stock), 0xfeff, 20, None) == 0x10  # stock's bad params: no glyph to fill
 
 
 def marked(marker=True):
@@ -548,12 +606,12 @@ def with_q2dv(table):
     return sfnt(tables=TABLES + [('q2DV', len(table))])[:-len(table)] + table
 
 
-def q2dv(keys, codes=None):
-    """A q2DV v1 table of these keys (bytes, sorted), glyph indices 0 up unless given."""
+def q2dv(keys):
+    """A q2DV v1 table of these keys (bytes, sorted), glyph indices 0 up."""
     offsets = [0]
     for k in keys:
         offsets.append(offsets[-1] + len(k))
-    codes = list(range(len(keys))) if codes is None else codes
+    codes = list(range(len(keys)))
     return struct.pack(f'>{2 + len(offsets) + len(codes)}H', 1, len(keys), *offsets, *codes) + b''.join(keys)
 
 
@@ -707,6 +765,7 @@ BAD_FONTS = [
     sfnt(tables=[('glyf', 0, 4)] + [t for t in TABLES if t[0] != 'glyf'] + [('CFF ', 4)]),
     sfnt(tables=[('head', 53)] + TABLES[:1] + TABLES[2:]), sfnt(tables=TABLES[:2] + [('hhea', 35)] + TABLES[3:]),
     sfnt(tables=TABLES[:6] + [('maxp', 5)]), sfnt(tables=[('cmap', 3)] + TABLES[1:]),
+    sfnt(line=(255, 0)), sfnt(line=(0, 0)), sfnt(line=(-200, 800)), sfnt(line=(128, -127)),  # a line under 256 units
 ] + [sfnt(tables=[t for t in TABLES if t[0] != tag]) for tag in ('cmap', 'head', 'hhea', 'hmtx', 'loca', 'glyf')]
 
 
@@ -719,6 +778,17 @@ def test_a_flash_font_that_is_cut_short_never_reaches_the_loader_and_goes(fw, la
     g = C.create_string_buffer(32)
     fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)(C.addressof(stock), 0x5d0, 20, g)
     assert made == [] and '/mnt/data/q2-font.ttf' not in lang.files
+
+
+@pytest.mark.parametrize('line', [(256, 0), (0, -256), (800, -200)])
+def test_a_flash_font_with_a_line_of_256_units_reaches_the_loader(fw, lang, line):
+    made = []
+    lang.files['/mnt/data/q2-font.ttf'] = sfnt(line=line)
+    fw.mock('font_stb_create', lambda name, b, *_: made.append(name) or 0)
+    stock = font([], 'stock')
+    g = C.create_string_buffer(32)
+    fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)(C.addressof(stock), 0x5d0, 20, g)
+    assert len(made) == 1
 
 
 @pytest.mark.parametrize('bad', BAD_FONTS, ids=range(len(BAD_FONTS)))
@@ -788,20 +858,33 @@ def test_an_era_and_a_playlist_s_delete_button_say_the_language_s_words(fw, lang
 
 
 class Keyboard:
-    """Stock's kb_default_t9 as language_keyboard looks it up (its panel, the capitals' page and its case key), and the
-    input method's box, of input_type kind, in a window named window, marked to keep the letters or not."""
-    W = {'kb': 0x10, 'panel': 0x11, 'upper': 0x12, 'page:lower': 0x13}
+    """Stock's kb_default_t9 as language_keyboard looks it up (its strip, its panel of two pages of build.py's four
+    rows, the capitals' page and its arrow), and the input method's box, of input_type kind, in a window named window,
+    marked to keep the letters or not."""
+    W = {'kb': 0x10, 'upper': 0x12, 'page:lower': 0x13, 'candidates': 0x14}
     WM = 0x99
+    ROWS = ((0, 375), (0, 375), (0, 375), (55, 266))  # x and width: three full rows over the inset one
 
     def __init__(self, fw, name=b'kb_default_t9', kind=0, window=b'search_dialog', letters=0):
         self.fw, self.renamed, self.text = fw, {}, {}
-        self.win, self.box, self.im = (C.create_string_buffer(0x100) for _ in range(3))
+        self.win, self.box, self.im, self.panel = (C.create_string_buffer(0x100) for _ in range(4))
+        self.W = {**self.W, 'panel': C.addressof(self.panel)}
+        self.rows = [[C.create_string_buffer(0x100) for _ in self.ROWS] for _ in range(2)]
+        for page in self.rows:
+            for (x, w), row in zip(self.ROWS, page):
+                struct.pack_into('<4i', row, O['W_X'], x, 0, w, 60)
+        struct.pack_into('<4i', self.panel, O['W_X'], 0, 0, 375, 260)
+        children = {C.addressof(self.panel): [0x20, 0x21], **{p: [C.addressof(r) for r in rows]
+                                                             for p, rows in zip((0x20, 0x21), self.rows)}}
+        fw.mock('widget_count_children', lambda w, *_: len(children.get(w, [])))
+        fw.mock('widget_get_child', lambda w, i, *_: children[w][i])
         for child, parent in ((self.box, C.addressof(self.win)), (self.win, self.WM)):
             C.c_void_p.from_address(C.addressof(child) + O['W_PARENT']).value = parent
         C.c_void_p.from_address(C.addressof(self.im) + O['IM_WIDGET']).value = C.addressof(self.box)
         names = {self.W['kb']: C.create_string_buffer(name), C.addressof(self.win): C.create_string_buffer(window)}
         found = {(self.W['kb'], b'panel'): self.W['panel'], (self.W['kb'], b'upper'): self.W['upper'],
-                 (self.W['upper'], b'page:lower'): self.W['page:lower']}
+                 (self.W['upper'], b'page:lower'): self.W['page:lower'],
+                 (self.W['kb'], b'candidates'): self.W['candidates']}
         fw.mock('widget_get_prop_str', lambda w, key, default, *_: C.addressof(names[w])
                 if w in names and C.string_at(key) == b'name' else default)
         ints = {b'input_type': kind, b'_ringnav_letters': letters}
@@ -812,15 +895,32 @@ class Keyboard:
         fw.mock('widget_set_name', lambda w, s, *_: self.renamed.__setitem__(w, C.string_at(s).decode()))
         fw.mock('widget_set_text_utf8', lambda w, s, *_: self.text.__setitem__(w, C.string_at(s).decode()))
         fw.mock('input_method', lambda *_: C.addressof(self.im))
+        self.props = set()  # read as it's set: style_key's buffer is the caller's stack
+        fw.mock('widget_set_prop_str', lambda w, k, v, *_: self.props.add(
+            (w, C.string_at(k).decode(), C.string_at(v).decode())))
 
     def open(self):
         self.fw.fn('language_keyboard', None, C.c_void_p)(self.W['kb'])
         return ([(a[0], C.string_at(a[1]).decode()) for _, a in self.fw.calls('pages_set_active_by_name')],
                 [(a[0], C.string_at(a[1]).decode()) for _, a in self.fw.calls('input_method_set_lang')])
 
+    def strip(self):
+        """What came back for pinyin's strip: what was shown, the panel's self_layout and where each widget moved, and
+        the props set (the 中 key's pictures)."""
+        moved = {a[0]: tuple(C.c_int(v).value for v in a[1:5]) for _, a in self.fw.calls('widget_move_resize')}
+        return ([a[:2] for _, a in self.fw.calls('widget_set_visible')],
+                [(a[0], *(C.string_at(v).decode() for v in a[1:5]))
+                 for _, a in self.fw.calls('widget_set_self_layout_params')],
+                moved, self.props)
+
 
 def chinese(fw, lang, code='zh_CN'):
     lang.files[f'/mnt/data/q2-lang-{code}.tsv'] = lines(('OK', 'OK', '确定'), name='中文')
+    Config(fw, LANG=code)
+
+
+def japanese(fw, lang, code='ja'):
+    lang.files[f'/mnt/data/q2-lang-{code}.tsv'] = lines(('space', 'space', 'スペース'), name='日本語')
     Config(fw, LANG=code)
 
 
@@ -833,6 +933,58 @@ def test_a_chinese_packs_keyboard_starts_in_pinyin_and_its_case_key_leads_there(
     assert fw.fn('language_zh', C.c_int)() == 1
 
 
+@pytest.mark.parametrize('code', ['ja', 'ja_JP'])
+def test_a_japanese_packs_keyboard_starts_on_kana_and_its_case_key_leads_there(fw, lang, code):
+    """The capitals' arrow becomes page:kana labelled かな and the keyboard starts there: no strip, no engine
+    language, Chinese off."""
+    japanese(fw, lang, code)
+    kb = Keyboard(fw)
+    assert kb.open() == ([(kb.W['panel'], 'kana')], [])
+    assert kb.renamed == {kb.W['page:lower']: 'page:kana'} and kb.text == {kb.W['page:lower']: 'かな'}
+    shown, layout, moved, props = kb.strip()
+    assert (shown, layout, moved) == ([], [], {})
+    assert props == {(kb.W['page:lower'], f'style:{state}:bg_image', '')
+                     for state in ('normal', 'pressed', 'over', 'disable', 'focused')}
+    assert fw.fn('language_zh', C.c_int)() == 0
+
+
+@pytest.mark.parametrize('code, asset', [('', 'kb_default_t9'), ('de', 'kb_default_t9'), ('zh_CN', 'kb_default_t9'),
+                                         ('ja', 'kb_kana'), ('ja_JP', 'kb_kana')])
+def test_a_japanese_pack_alone_opens_the_keyboard_with_the_kana_pages(fw, lang, code, asset):
+    """The load hook opens build.py's kb_kana (kb_default_t9 with the kana pages) in kb_default_t9's place with a
+    Japanese pack, reading its table first; with none, or any other, every text box's keyboard is kb_default_t9, its
+    pages T9_PAGES' alone. Other windows keep their names."""
+    if code[:2] in ('ja', 'zh'):
+        (japanese if code[:2] == 'ja' else chinese)(fw, lang, code)
+    elif code:
+        lang.files[COPY] = lines(('OK', 'OK', 'OK'))
+        Config(fw, LANG=code)
+    else:
+        Config(fw)
+    asked = []
+    fw.mock('stock_ui_load_trampoline', lambda n, p, *_: asked.append(C.string_at(n).decode()))
+    load = fw.fn('ringnav_ui_load', C.c_void_p, C.c_char_p, C.c_void_p)
+    assert not load(b'kb_default_t9', 0x4000) and not load(b'search_dialog', 0x4000)
+    assert asked == [asset, 'search_dialog']
+    assert fw.fn('language_ja', C.c_int)() == (asset == 'kb_kana')
+
+
+def test_a_chinese_packs_keyboard_gets_stocks_strip_back_and_its_case_key_loses_the_arrow(fw, lang):
+    """build.py's t9_layout hides the candidate strip and lays 60 px rows over it: pinyin's candidates need it, so the
+    panel goes back under it and every row to stock's y 4, 58, 112 and 166, 50 px high, keeping its x and width; 中 is
+    a label."""
+    chinese(fw, lang)
+    kb = Keyboard(fw)
+    kb.open()
+    shown, layout, moved, props = kb.strip()
+    assert shown == [(kb.W['candidates'], 1)] and layout == [(kb.W['panel'], '0', '40', '100%', '221')]
+    rows = {C.addressof(r): (x, 4 + 54 * i, w, 50)
+            for page in kb.rows for i, ((x, w), r) in enumerate(zip(kb.ROWS, page))}
+    assert moved == {kb.W['panel']: (0, 40, 375, 221), **rows}
+    assert props == {(kb.W['page:lower'], f'style:{state}:bg_image', '')
+                     for state in ('normal', 'pressed', 'over', 'disable', 'focused')}
+
+
 @pytest.mark.parametrize('code, copy', [('', None), ('de', COPY), ('th', '/mnt/data/q2-lang-th.tsv'),
                                         ('zu', '/mnt/data/q2-lang-zu.tsv'), ('zh_CN', None)])
 def test_any_other_keyboard_stays_letters(fw, lang, code, copy):
@@ -843,21 +995,24 @@ def test_any_other_keyboard_stays_letters(fw, lang, code, copy):
     Config(fw, LANG=code)
     kb = Keyboard(fw)
     assert kb.open() == ([], []) and not kb.renamed and not kb.text
+    assert kb.strip() == ([], [], {}, set())  # build.py's rows over the strip, as they load
     assert fw.fn('language_zh', C.c_int)() == 0
 
 
 @pytest.mark.parametrize('kind, window', [(7, b'kbwifipass_dialog'), (7, b'searchbox_dialog'), (6, b'search_dialog'),
                                           (0, b'editwifi_dialog')])
-def test_a_password_box_keeps_the_letters(fw, lang, kind, window):
+@pytest.mark.parametrize('pack', [chinese, japanese])
+def test_a_password_box_keeps_the_letters(fw, lang, kind, window, pack):
     """Stock's password boxes that name kb_default_t9, an email box, and Wi-Fi's text box for a name or password."""
-    chinese(fw, lang)
+    pack(fw, lang)
     kb = Keyboard(fw, kind=kind, window=window)
-    assert kb.open() == ([], []) and not kb.renamed and not kb.text
+    assert kb.open() == ([], []) and not kb.renamed and not kb.text and kb.strip() == ([], [], {}, set())
 
 
-def test_a_card_apps_field_keeps_the_letters(fw, lang):
+@pytest.mark.parametrize('pack', [chinese, japanese])
+def test_a_card_apps_field_keeps_the_letters(fw, lang, pack):
     """addon.c marks a field (a sign-in's name, password or address) _ringnav_letters; its Search isn't."""
-    chinese(fw, lang)
+    pack(fw, lang)
     kb = Keyboard(fw, letters=1)
     assert kb.open() == ([], []) and not kb.renamed and not kb.text
 
@@ -920,3 +1075,369 @@ def test_a_language_row_picks_its_table_and_the_next_page_ticks_it(fw, lang):
     assert lang.files['/mnt/data/q2-lang-fr.tsv'] == lang.files['/mnt/mmc/.langs/lang/fr.tsv']
     assert len(fw.calls('stock_reboot_trampoline')) == 1
     assert [name for name, icon in language_page(fw, screen) if icon == 'select'] == ['Français']
+
+
+MB = 1 << 20
+CJK_CARD = '/mnt/mmc/.langs/lang/cjk.ttf'
+CJK_COPY = '/mnt/data/q2-cjk.ttf'
+
+
+class Maps:
+    """The calls the CJK copy and font make to map a file: fopen (Files) opens a stream on a file of files, fseek and
+    ftell give its size, fileno the stream as its descriptor, and mmap its bytes as they are, each map kept as (path,
+    prot, flags) in maps and its length in lengths."""
+    def __init__(self, fw, files):
+        self.files, self.maps, self.lengths, self.keep = files, [], [], []
+        self.io = Files(fw, files)
+        self.fopen = self.io.fopen
+        fw.mock('fw_fileno', lambda f, *_: f)
+        fw.mock('fw_mmap', self.map)
+
+    def map(self, at, n, prot, flags, fd, *_):
+        name = self.io.open[fd][0]
+        self.maps.append((name, prot, flags))
+        self.lengths.append(n)
+        self.keep.append(C.create_string_buffer(bytes(self.files[name]), len(self.files[name])))
+        return C.addressof(self.keep[-1])
+
+
+def statfs_free(fw, free, asked=None):
+    """statfs answers 4 KB blocks, with free bytes of them free; each path it is asked for goes on the list asked,
+    so what follows is the copy's own streams."""
+    def statfs(path, out, *_):
+        if asked is not None:
+            asked.append(C.string_at(path))
+        C.c_uint.from_address(out + 4).value, C.c_uint.from_address(out + 28).value = 4096, free // 4096
+        return 0
+    fw.mock('fw_statfs', statfs)
+
+
+@pytest.fixture
+def cjk(fw, lang):
+    """The card's and flash's files, with maps, and room on /mnt/data."""
+    lang.maps = Maps(fw, lang.files)
+    statfs_free(fw, 64 * MB)
+    return lang
+
+
+def cjk_pack(lang, data):
+    lang.pack('langs', {})
+    lang.files[CJK_CARD] = data
+    lang.dirs['/mnt/mmc/.langs/lang'].append('cjk.ttf')
+
+
+def test_sync_copies_a_packs_cjk_font_whole_and_maps_it_read_only(fw, cjk):
+    Config(fw)  # English: the CJK font is for any language, as the pack's font is
+    font = sfnt() + b'c'
+    cjk_pack(cjk, font)
+    fw.fn('language_sync', None)()
+    assert cjk.files[CJK_COPY] == font and CJK_COPY + '.tmp' not in cjk.files
+    assert cjk.maps.maps == [(CJK_COPY + '.tmp', 1, 2)]  # checked through a PROT_READ, MAP_PRIVATE map of the .tmp, never the card's
+
+
+def test_a_cjk_copy_with_the_cards_size_and_directory_is_not_written_again(fw, cjk):
+    """The identity is the size and the sfnt header and table directory, not a byte compare of the whole file."""
+    Config(fw)
+    cjk_pack(cjk, sfnt() + b'1')
+    cjk.files[CJK_COPY] = sfnt() + b'2'  # the same size and directory: taken as the same font
+    fw.fn('language_sync', None)()
+    assert not fw.calls('fw_rename') and cjk.files[CJK_COPY] == sfnt() + b'2'
+
+
+def test_a_changed_cjk_font_replaces_the_copy_by_a_rename(fw, cjk):
+    Config(fw)
+    cjk_pack(cjk, sfnt() + b'22')
+    cjk.files[CJK_COPY] = sfnt()
+    fw.fn('language_sync', None)()
+    assert cjk.files[CJK_COPY] == sfnt() + b'22' and CJK_COPY + '.tmp' not in cjk.files
+    assert fw.calls('fw_rename')  # never written in place: the old copy's pages may be mapped
+
+
+def test_a_cjk_copy_the_flash_refuses_leaves_the_old_copy_and_no_tmp(fw, cjk):
+    Config(fw)
+    cjk_pack(cjk, sfnt() + b'22')
+    old = cjk.files[CJK_COPY] = sfnt() + b'1'
+    fw.mock('fw_fsync', lambda *_: -1)
+    fw.fn('language_sync', None)()
+    assert cjk.files[CJK_COPY] == old and CJK_COPY + '.tmp' not in cjk.files
+
+
+@pytest.mark.parametrize('bad', BAD_FONTS, ids=range(len(BAD_FONTS)))
+def test_a_cjk_font_sfnt_refuses_is_never_copied(fw, cjk, bad):
+    Config(fw)
+    cjk_pack(cjk, bad)
+    fw.fn('language_sync', None)()
+    assert CJK_COPY not in cjk.files and CJK_COPY + '.tmp' not in cjk.files
+
+
+@pytest.mark.parametrize('bad', [sfnt(b'OTTO', tables=TABLES + [('CFF ', 4)]), sfnt(b'ttcf'), sfnt()[:-1]],
+                         ids=['otto', 'ttcf', 'cut'])
+def test_a_cjk_font_whose_header_sfnt_refuses_is_never_streamed(fw, cjk, bad):
+    """A CFF font, a collection or a file cut short shows in the header cjk_head reads: no .tmp is written."""
+    Config(fw)
+    cjk_pack(cjk, bad)
+    fw.fn('language_sync', None)()
+    assert not fw.calls('fw_fwrite') and CJK_COPY not in cjk.files
+
+
+def test_a_sync_takes_the_copies_a_power_loss_left_with_no_font_on_the_card(fw, cjk):
+    Config(fw)
+    cjk.pack('langs', {})
+    cjk.files[CJK_COPY + '.tmp'] = b'x' * 4096
+    cjk.files['/mnt/data/q2-font.ttf.new'] = b'x'
+    fw.fn('language_sync', None)()
+    assert CJK_COPY + '.tmp' not in cjk.files and '/mnt/data/q2-font.ttf.new' not in cjk.files
+
+
+def test_a_cjk_font_past_16_MB_is_never_copied(fw, cjk):
+    """map_font maps none past 16 MB, so such a file is not streamed to the flash at all."""
+    Config(fw)
+    cjk_pack(cjk, sfnt(n=16 * MB + 1))
+    fw.fn('language_sync', None)()
+    assert not fw.calls('fw_fwrite') and CJK_COPY not in cjk.files
+
+
+@pytest.mark.parametrize('count, copied', [(64, True), (65, False)])
+def test_a_cjk_font_with_more_than_64_tables_is_never_copied(fw, cjk, count, copied):
+    """cjk_head reads the directory into CJK_HEAD bytes: 12 and 16 a table."""
+    Config(fw)
+    cjk_pack(cjk, sfnt(tables=TABLES + [(f'x{i:03d}', 4) for i in range(count - len(TABLES))]))
+    fw.fn('language_sync', None)()
+    assert (CJK_COPY in cjk.files) == copied
+
+
+def test_a_cjk_copy_that_would_leave_less_than_16_MB_on_data_is_skipped(fw, cjk):
+    """The copy's 1 MB, rounded up, and CJK_ROOM_MB's 16 MB free after it: 17 MB in all."""
+    Config(fw)
+    cjk_pack(cjk, sfnt())
+    statfs_free(fw, 17 * MB - 4096)
+    fw.fn('language_sync', None)()
+    assert CJK_COPY not in cjk.files
+    statfs_free(fw, 17 * MB)
+    fw.fn('language_sync', None)()
+    assert cjk.files[CJK_COPY] == sfnt()
+
+
+def test_a_cjk_copy_is_told_by_its_header_and_directory_and_no_byte_after_them(fw, cjk):
+    Config(fw)
+    font = sfnt() + b'1'
+    cjk_pack(cjk, font)
+    other = bytearray(font)
+    other[12 + 16 * len(TABLES)] ^= 0xff  # the first table's first byte
+    cjk.files[CJK_COPY] = bytes(other)
+    fw.fn('language_sync', None)()
+    assert not fw.calls('fw_rename') and cjk.files[CJK_COPY] == bytes(other)
+    other = bytearray(font)
+    other[12 + 4] ^= 0xff  # the first table's checksum, in the directory
+    cjk.files[CJK_COPY] = bytes(other)
+    fw.fn('language_sync', None)()
+    assert fw.calls('fw_rename') and cjk.files[CJK_COPY] == font
+
+
+def test_an_apple_true_cjk_font_is_copied_and_each_copy_put_in_place_counted_once(fw, cjk):
+    Config(fw)
+    font = sfnt(b'true') + b'c'
+    cjk_pack(cjk, font)
+    gen = fw.var('cjk_gen', C.c_uint)
+    was = gen.value
+    fw.fn('language_sync', None)()
+    assert cjk.files[CJK_COPY] == font and gen.value == was + 1
+    fw.fn('language_sync', None)()  # the same font: none put in place
+    assert gen.value == was + 1
+
+
+@pytest.mark.parametrize('size, free', [(16 * MB, 64 * MB), (MB, 17 * MB), ((1 << 16) + 1, 64 * MB)],
+                         ids=['16 MB to the byte', '1 MB to the byte with 17 MB free', 'a byte past a 64 KB piece'])
+def test_a_cjk_font_at_each_limit_is_copied_whole(fw, cjk, size, free):
+    Config(fw)
+    font = sfnt(n=size)
+    cjk_pack(cjk, font)
+    statfs_free(fw, free)
+    fw.fn('language_sync', None)()
+    assert cjk.files.get(CJK_COPY) == font
+
+
+def test_a_short_read_ends_a_cjk_copy_at_that_piece(fw, cjk):
+    Config(fw)
+    cjk_pack(cjk, sfnt(n=3 << 16))
+    old = cjk.files[CJK_COPY] = sfnt() + b'1'
+    asked, read, pieces = [], cjk.maps.io.fread, []
+    statfs_free(fw, 64 * MB, asked)
+
+    def fread(out, size, count, f, *_):
+        got = read(out, size, count, f)
+        if not asked:
+            return got
+        pieces.append(count)
+        return got - 1  # the card gone part way
+    fw.mock('fw_fread', fread)
+    fw.fn('language_sync', None)()
+    assert pieces == [1 << 16] and not fw.calls('fw_fwrite')
+    assert cjk.files[CJK_COPY] == old and CJK_COPY + '.tmp' not in cjk.files
+
+
+@pytest.mark.parametrize('failing', ['fw_fflush', 'fw_fclose'])
+def test_a_cjk_copy_the_flash_fails_to_flush_or_close_leaves_the_old_copy_and_no_tmp(fw, cjk, failing):
+    Config(fw)
+    cjk_pack(cjk, sfnt() + b'22')
+    old = cjk.files[CJK_COPY] = sfnt() + b'1'
+    closed = cjk.maps.io.fclose
+
+    def fclose(f, *_):
+        tmp = cjk.maps.io.open[f][0].endswith('.tmp')
+        closed(f)
+        return -1 if tmp else 0  # the .tmp's alone: its last bytes never reached the flash
+    fw.mock(failing, fclose if failing == 'fw_fclose' else lambda *_: -1)
+    fw.fn('language_sync', None)()
+    assert cjk.files[CJK_COPY] == old and CJK_COPY + '.tmp' not in cjk.files and not fw.calls('fw_rename')
+
+
+@pytest.mark.parametrize('refused', [None, CJK_CARD, CJK_COPY + '.tmp'], ids=['copied', 'no card stream', 'no .tmp'])
+def test_each_stream_a_cjk_copy_opens_is_closed_and_one_it_could_not_open_is_never_used(fw, cjk, refused):
+    Config(fw)
+    cjk_pack(cjk, sfnt() + b'c')
+    asked, opened = [], cjk.maps.io.fopen
+    statfs_free(fw, 64 * MB, asked)
+    fw.mock('fw_fopen', lambda name, mode, *_: 0 if asked and C.string_at(name).decode() == refused else opened(name, mode))
+    fw.fn('language_sync', None)()
+    assert (CJK_COPY in cjk.files) == (refused is None) and CJK_COPY + '.tmp' not in cjk.files
+    assert cjk.maps.io.open == {}
+    assert all(args[0] for name in ('fw_fclose', 'fw_fflush', 'fw_fileno') for _, args in fw.calls(name))
+
+
+def test_an_app_without_a_cjk_font_leaves_the_copy_alone(fw, cjk):
+    Config(fw)
+    cjk.pack('langs', {})
+    cjk.files[CJK_COPY] = sfnt()
+    fw.fn('language_sync', None)()
+    assert cjk.files[CJK_COPY] == sfnt()
+
+
+def test_remove_takes_the_cjk_copy_and_its_tmp(fw, cjk):
+    removing = fw.fn('language_removing', None, C.c_char_p)
+    cjk.pack('langs', {})
+    cjk.files[CJK_COPY] = sfnt()
+    cjk.files[CJK_COPY + '.tmp'] = b'x'
+    removing(b'.langs')
+    assert CJK_COPY not in cjk.files and CJK_COPY + '.tmp' not in cjk.files
+
+
+def test_a_sync_and_a_remove_each_hold_one_lock_across_their_files(fw, cjk):
+    """The logo thread's sync and the App Store worker's can run at once: each writes or deletes only under the lock."""
+    Config(fw)
+    cjk_pack(cjk, sfnt())
+    fw.fn('language_sync', None)()
+    fw.fn('language_removing', None, C.c_char_p)(b'.langs')
+    marks = {'fw_pthread_mutex_lock': '(', 'fw_pthread_mutex_unlock': ')', 'fw_rename': 'r', 'fw_unlink': 'u'}
+    assert ''.join(marks.get(name, '') for name, _ in fw.calls()) == '(uur)(uuu)'
+    assert len({args[0] for _, args in fw.calls('fw_pthread_mutex_lock')}) == 1
+
+
+def cjk_font_in_use(fw, lang, copy=True):
+    """script.c ringnav_font_glyph's CJK fallback: default's, bold's and classic-light's CJK characters from the pack's
+    font, once, read at the first; the other faces keep their own. Returns (got, made, the pack's font name list)."""
+    got, made = [], []
+    stock, bold, light, other = (font(got, n) for n in ('default', 'bold', 'classic-light', 'other'))
+    pack = font(got, 'cjk')
+    fw.mock('font_manager', lambda *_: 0x1234)
+    fw.mock('font_manager_get_font', lambda m, name, size, *_: C.addressof(stock))
+    fw.mock('font_stb_create', lambda name, b, *_: made.append(C.string_at(name)) or C.addressof(pack))
+    if copy:
+        lang.files[CJK_COPY] = sfnt(n=(128 << 10) + 1)  # past a theme font's cap: CJK_FONT_BYTES holds
+    Maps(fw, lang.files)
+    return got, made, (stock, bold, light, other)
+
+
+def test_a_cjk_character_default_lacks_is_drawn_from_the_packs_cjk_font(fw, lang):
+    statfs_free(fw, 64 * MB)
+    got, made, (stock, bold, light, other) = cjk_font_in_use(fw, lang)
+    glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
+    g = C.create_string_buffer(32)
+    for f, c, size in ((stock, 0x4e2d, 20), (bold, 0x4e2d, 20), (light, 0x4e2d, 24), (stock, 65, 20),
+                       (other, 0x4e2d, 20), (stock, 0x416, 24)):
+        assert glyph(C.addressof(f), c, size, g) == 0
+    assert got == [('cjk', 0x4e2d, 20), ('cjk', 0x4e2d, 20), ('cjk', 0x4e2d, 24), ('default', 65, 20),
+                   ('other', 0x4e2d, 20), ('default', 0x416, 24)]  # bold and classic-light hop to default, then the pack
+    assert made == [b'q2-cjk']  # read at the first such character, once
+
+
+def test_without_the_packs_cjk_font_a_cjk_character_is_as_before(fw, lang):
+    statfs_free(fw, 64 * MB)
+    got, made, (stock, bold, light, other) = cjk_font_in_use(fw, lang, copy=False)
+    glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
+    g = C.create_string_buffer(32)
+    assert glyph(C.addressof(bold), 0x4e2d, 20, g) == 0 and glyph(C.addressof(stock), 0x4e2d, 20, g) == 0
+    assert got == [('default', 0x4e2d, 20), ('default', 0x4e2d, 20)] and made == []
+
+
+def test_a_cjk_font_copied_after_a_miss_is_read_at_the_next_character(fw, lang):
+    """A miss is read once, not at each character; a copy language_sync puts in place is read at the next."""
+    statfs_free(fw, 64 * MB)
+    got, made, (stock, *_) = cjk_font_in_use(fw, lang, copy=False)
+    glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
+    g = C.create_string_buffer(32)
+    assert glyph(C.addressof(stock), 0x4e2d, 20, g) == 0 and glyph(C.addressof(stock), 0x4e2d, 20, g) == 0
+    assert [C.string_at(c[1][0]) for c in fw.calls('fw_fopen')].count(CJK_COPY.encode()) == 1  # map_font's, the first only
+    Config(fw)
+    cjk_pack(lang, sfnt(n=(128 << 10) + 1))
+    fw.fn('language_sync', None)()
+    assert glyph(C.addressof(stock), 0x4e2d, 20, g) == 0 and glyph(C.addressof(stock), 0x4e2d, 20, g) == 0
+    assert got == [('default', 0x4e2d, 20)] * 2 + [('cjk', 0x4e2d, 20)] * 2 and made == [b'q2-cjk']
+
+
+def test_a_copy_put_in_place_while_the_miss_reads_is_read_at_the_next_character(fw, lang):
+    """cjk_font takes cjk_gen before map_font: a copy cjk_sync renames in and counts while the miss looks is read next."""
+    statfs_free(fw, 64 * MB)
+    got, made, (stock, *_) = cjk_font_in_use(fw, lang, copy=False)
+    maps, gen = Maps(fw, lang.files), C.c_uint.in_dll(fw.lib, 'cjk_gen')
+
+    def copied_meanwhile(path, *a):
+        if CJK_COPY in lang.files:
+            return maps.fopen(path, *a)
+        lang.files[CJK_COPY] = sfnt()
+        gen.value += 1
+        return 0
+    fw.mock('fw_fopen', copied_meanwhile)
+    glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
+    g = C.create_string_buffer(32)
+    assert glyph(C.addressof(stock), 0x4e2d, 20, g) == 0 and glyph(C.addressof(stock), 0x4e2d, 20, g) == 0
+    assert got == [('default', 0x4e2d, 20), ('cjk', 0x4e2d, 20)] and made == [b'q2-cjk']
+
+
+def test_the_cjk_font_is_mapped_at_the_length_of_the_file_it_opened(fw, lang):
+    """A shorter copy renamed over the name just before the open is mapped at its own length, never the old one's."""
+    statfs_free(fw, 64 * MB)
+    got, made, (stock, *_) = cjk_font_in_use(fw, lang, copy=False)
+    lang.files[CJK_COPY] = sfnt() + bytes(4096)
+    maps = Maps(fw, lang.files)
+
+    def renamed_then_opened(path, *a):
+        lang.files[CJK_COPY] = sfnt()
+        return maps.fopen(path, *a)
+    fw.mock('fw_fopen', renamed_then_opened)
+    glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
+    assert glyph(C.addressof(stock), 0x4e2d, 20, C.create_string_buffer(32)) == 0
+    assert maps.lengths == [len(sfnt())] and got == [('cjk', 0x4e2d, 20)]
+
+
+def test_a_sfnt_refused_cjk_font_is_never_drawn_from(fw, lang):
+    statfs_free(fw, 64 * MB)
+    got, made, (stock, *_) = cjk_font_in_use(fw, lang, copy=False)
+    lang.files[CJK_COPY] = BAD_FONTS[2]
+    glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
+    g = C.create_string_buffer(32)
+    assert glyph(C.addressof(stock), 0x4e2d, 20, g) == 0
+    assert got == [('default', 0x4e2d, 20)] and made == []
+
+
+@pytest.mark.parametrize('c', [0x10ff, 0x1100, 0x11ff, 0x1200, 0x2e7f, 0x2e80, 0xfaff, 0xfb00, 0xffff, 0x10000,
+                               0x1ffff, 0x20000, 0x3ffff, 0x40000, 0x4e2d, 0x4e2e, 65, 0x416])
+def test_the_cjk_bitmap_is_read_at_each_code_point(fw, lang, c):
+    """The host's CJK_DROPPED drops every third character of the blocks (host.py HOST_DROPPED): each code point in
+    the bitmap's span, the blocks above it, and the ends either side, reads as its bit says."""
+    statfs_free(fw, 64 * MB)
+    got, made, (stock, *_) = cjk_font_in_use(fw, lang)
+    glyph = fw.fn('ringnav_font_glyph', C.c_int, C.c_void_p, C.c_uint, C.c_uint, C.c_void_p)
+    g = C.create_string_buffer(32)
+    assert glyph(C.addressof(stock), c, 20, g) == 0
+    assert got == [('cjk' if host.HOST_DROPPED(c) else 'default', c, 20)]

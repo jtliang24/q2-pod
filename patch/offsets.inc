@@ -1,8 +1,8 @@
-/* Stock V1.36 layout and ABI constants shared by patch/navigation.c and test/patch.py.
+/* Stock V1.39 layout and ABI constants shared by patch/navigation.c and test/patch.py.
  * The test harness parses this file, so a field change cannot leave the mocks behind.
  * Fields marked "same slot" are class-specific views of one offset. */
 #include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
-#if M1PLUS /* the M1 Plus's V2.1 values: patch/m1plus_offsets.inc (docs/m1plus-roadmap.md U1b) */
+#if M1PLUS /* the M1 Plus's V2.3 values: patch/m1plus_offsets.inc (docs/m1plus-roadmap.md U1b) */
 #include "m1plus_offsets.inc"
 #else
 #define I(p, o) (*(int *)((char *)(p) + (o)))
@@ -14,19 +14,19 @@
 #define W_H 0x0c
 #define W_FOCUS 0x24            /* stock focused flag byte (tests) */
 #define W_PARENT 0x48
-#define W_KEY_TARGET 0x58 /* the child its keys go to (widget_on_keyup @0x6760d0): a window manager's is the
-                             window in front, from its open event on (0x6817c0, 0x67fba0) */
-#define IM_WIDGET 0x04 /* input_method_t's editing target, input_method_request @0x658cc8 */
+#define W_KEY_TARGET 0x58 /* the child its keys go to (widget_on_keyup @0x67a080): a window manager's is the
+                             window in front, from its open event on (0x685770, 0x683b50) */
+#define IM_WIDGET 0x04 /* input_method_t's editing target, input_method_request @0x65cc78 */
 #define IM_KEYBOARD                                                                                \
-    0x0c /* the default input method's open keyboard window, 0 once it closes (@0x69f19c) */
+    0x0c /* the default input method's open keyboard window, 0 once it closes (@0x6a314c) */
 #define W_EMITTER 0x60
-#define W_ASTYLE 0x64 /* widget_update_style reads it at 0x6717a0; 0x74 is the vtable */
+#define W_ASTYLE 0x64 /* widget_update_style reads it at 0x675750; 0x74 is the vtable */
 #define ALIGN_H_LEFT 2 /* stock's align_h_t, in a style's text_align_h */
 #define W_CHILDREN_LAYOUT 0x68
 #define CHILDREN_LAYOUT_VTABLE 0x10
 #define DEFAULT_LAYOUT_X_MARGIN 0x18
 #define DEFAULT_LAYOUT_SPACING 0x1a
-#define DEFAULT_LAYOUT_VTABLE 0x93a6b4
+#define DEFAULT_LAYOUT_VTABLE 0x93fcdc
 #define EMIT_TYPE 0x08
 #define EMIT_PENDING_REMOVE 0x15
 #define EMIT_NEXT 0x20
@@ -49,51 +49,51 @@
 #define EVENT_KEY 0x18
 #define EVENT_TIME 0x08 /* low word of the uint64 time_now_ms stamp */
 #define EVENT_TARGET 0x10
-#define EVENT_X 0x18           /* pointer_event_init @0x653808 */
+#define EVENT_X 0x18           /* pointer_event_init @0x6577b8 */
 #define EVENT_Y 0x1c
 #define EVT_POINTER_FIRST 0xff /* the pointer events the wm dispatches: down 0xff, move 0x101, up 0x103 */
-#define EVT_POINTER_DOWN 0x100 /* wm registers on_wm_tsdown_before_fun for this type @0x534e08 */
-#define EVT_POINTER_MOVE_BEFORE 0x102 /* wm move-before forwards this type to the down hook @0x534dec */
+#define EVT_POINTER_DOWN 0x100 /* wm registers on_wm_tsdown_before_fun for this type @0x538908 */
+#define EVT_POINTER_MOVE_BEFORE 0x102 /* wm move-before forwards this type to the down hook @0x5388ec */
 #define EVT_POINTER_UP_BEFORE 0x104
 #define EVT_POINTER_ABORT 0x107
 #define EVT_DESTROY 0x0c
-#define EVT_KEY_DOWN 0x110        /* widget_on_keydown @0x675d34 (0x111 is its long press) */
-#define EVT_KEY_DOWN_BEFORE 0x112 /* wm keydown-before dispatch @0x534d84 */
-#define EVT_KEY_UP 0x114          /* wm keyup dispatch @0x534dd0 */
-#define EVT_KEY_UP_BEFORE 0x115   /* wm keyup-before dispatch @0x534d98 */
-#define EVT_WINDOW_OPEN 0x129 /* the window manager's open idle @0x69beb0, or its open animation's end */
+#define EVT_KEY_DOWN 0x110        /* widget_on_keydown @0x679ce4 (0x111 is its long press) */
+#define EVT_KEY_DOWN_BEFORE 0x112 /* wm keydown-before dispatch @0x538884 */
+#define EVT_KEY_UP 0x114          /* wm keyup dispatch @0x5388d0 */
+#define EVT_KEY_UP_BEFORE 0x115   /* wm keyup-before dispatch @0x538898 */
+#define EVT_WINDOW_OPEN 0x129 /* the window manager's open idle @0x69fe60, or its open animation's end */
 #define EVT_WINDOW_BACKGROUND 0x12a
 #define EVT_WINDOW_FOREGROUND 0x12b
 #define EVT_WINDOW_CLOSE 0x12c
 #define PULL_SEARCH_PX 48       /* device tuning: release distance from the initial touch */
 #define PULL_CLAIM_PX 8
-#define QUICK_EDGE_PX 31        /* stock on_wm_tsmove_fun @0x4f2b28 */
+#define QUICK_EDGE_PX 31        /* stock on_wm_tsmove_fun @0x4f31b8 */
 #define EVT_CLICK 0x10c
-#define EVT_FOCUS 0x10e /* widget_set_focused_internal @0x673364 */
-#define EVT_BLUR 0x10f  /* widget_set_focused_internal @0x6733b0 */
-#define EVT_IM_ACTION 0x13a /* the keyboard's OK, input_method_dispatch_action @0x659390 */
-#define EVT_SCROLL 0x14e /* stock scroll_view on_scroll @0x6028d0; table setter emits this too */
-#define EVT_SCROLL_END 0x14f /* stock lists queue their visible covers on this (demo's album page registers @0x4a5d7c) */
-#define VIEW_ON_SCROLL 0x100 /* scroll_view callback installed by list_view, called by touch @0x6028ec */
+#define EVT_FOCUS 0x10e /* widget_set_focused_internal @0x677314 */
+#define EVT_BLUR 0x10f  /* widget_set_focused_internal @0x677360 */
+#define EVT_IM_ACTION 0x13a /* the keyboard's OK, input_method_dispatch_action @0x65d340 */
+#define EVT_SCROLL 0x14e /* stock scroll_view on_scroll @0x606880; table setter emits this too */
+#define EVT_SCROLL_END 0x14f /* stock lists queue their visible covers on this (demo's album page registers @0x4a5eec) */
+#define VIEW_ON_SCROLL 0x100 /* scroll_view callback installed by list_view, called by touch @0x60689c */
 #define CANVAS_X 0x00
 #define CANVAS_Y 0x04
 #define CANVAS_LCD 0x38
 #define LCD_FILL_COLOR 0xbc
 #define LCD_STROKE_COLOR 0xc0
-#define LCD_TEXT_COLOR 0xb8     /* lcd_set_text_color @0x65aa34 */
-/* Night Shift (nightshift.c): the screen's lcd_mem, BGRA8888 (lcd_mem create @0x6a5870) */
-#define LCD_END_FRAME 0x7c   /* lcd_end_frame @0x65aec8 calls it */
+#define LCD_TEXT_COLOR 0xb8     /* lcd_set_text_color @0x65e9e4 */
+/* Night Shift (nightshift.c): the screen's lcd_mem, BGRA8888 (lcd_mem create @0x6a9820) */
+#define LCD_END_FRAME 0x7c   /* lcd_end_frame @0x65ee78 calls it */
 #define LCD_W 0xb0
 #define LCD_H 0xb4
-#define LCD_DRAW_MODE 0xcc   /* lcd_begin_frame @0x65a818 */
+#define LCD_DRAW_MODE 0xcc   /* lcd_begin_frame @0x65e7c8 */
 #define LCD_DRAW_NORMAL 0    /* 1 a window animation's */
 #define LCD_DIRTY 0xf8       /* the frame's rect, x y w h; lcd_begin_frame sets it */
 #define LCD_OFFLINE_FB 0x110 /* the buffer drawn into */
 #define LCD_LINE_LENGTH 0x124
 #define LCD_FORMAT 0x128
 #define LCD_BGRA8888 3
-/* window_animator_t, a window's open or close animation (window_animator_create @0x696578,
- * _prepare @0x696498, _update @0x6961f8), as window_split.c reads it */
+/* window_animator_t, a window's open or close animation (window_animator_create @0x69a528,
+ * _prepare @0x69a448, _update @0x69a1a8), as window_split.c reads it */
 #define WA_PREV_WIN 0x14 /* the window underneath */
 #define WA_CURR_WIN 0x18 /* the window opening or closing */
 #define WA_PREV_IMG 0x1c /* bitmap_t: prepare's snapshot of the window underneath */
@@ -102,9 +102,10 @@
 #define WA_PERCENT 0xb4  /* float: update's eased time, 0 to 1 opening, 1 to 0 closing */
 #define WA_CANVAS 0xb8
 #define WA_SIZE 0xc8 /* window_animator_create refuses a vtable whose size is less */
-#define CANVAS_ALIGN_V 0x30     /* canvas_set_text_align @0x64770c; middle = 1 */
+#define CANVAS_ALIGN_V 0x30     /* canvas_set_text_align @0x64b6bc; middle = 1 */
 #define CANVAS_ALIGN_H 0x34     /* center = 1 */
-#define FONT_GET_GLYPH 0x24     /* font_t's get_glyph, font_get_glyph @0x6548e0 calls it */
+#define FONT_GET_GLYPH 0x24     /* font_t's get_glyph, font_get_glyph @0x658890 calls it */
+#define STB_INFO 0x3c /* font_stb_t's stbtt_fontinfo: its get_glyph @0x68c054 passes it at 0x68c070 */
 #define FILL_RGB 0x2b2b2b /* the stock dark surface, under the letter and volume overlays */
 /* iPod accents, in the order of the Accent setting (IPOD/ACCENT in config.ini; 0 is the default):
  * { selection top, bottom, light tone, red tone, highlight }, 0xRRGGBB. Equal stops keep
@@ -151,7 +152,7 @@
  * by bitmap_get_bpp_of_format; per format, the byte offsets of r, g, b and a. */
 #define BITMAP_RGBA_AT { { 0, 1, 2, 3 }, { 3, 2, 1, 0 }, { 2, 1, 0, 3 }, { 1, 2, 3, 0 } }
 #define BITMAP_PREMULTI 16 /* AWTK's BITMAP_FLAG_PREMULTI_ALPHA in bitmap_t's u16 flags @0xc */
-#define STYLE_COLOR_GRADIENT_RET 0x65d560 /* style_get_color's bal style_get_gradient (0x65d558) returns here */
+#define STYLE_COLOR_GRADIENT_RET 0x661510 /* style_get_color's bal style_get_gradient (0x661508) returns here */
 #define STOCK_RED 0xff1448
 #define RED_TOLERANCE 8 /* per channel, 0-255: how far a color may sit from a red/neutral blend */
 /* iPod black status chrome, in every theme; TRACK_COLOR is Now Playing's progress track. */
@@ -163,6 +164,7 @@
 #define CONFIRM_PROMPT_PX 24
 #define NP_TIMES_PX 14 /* Now Playing's times, and the volume text in their place */
 #define VOL_PCT_PX 20 /* Classic's volume percentage, in the page dots' place */
+#define NP_CENT_PCT_PX 18 /* Centred's, a size down and 2 px lower: its dots sit close under the artist */
 #define NP_ART_RADIUS 12 /* Now Playing's art corners (paint_cover), as stock's play_defaultcover scaled to the art */
 /* Classic's Now Playing, an iPod classic's (coverflow_home.c slant_render, np_bar.c paint_scrubber),
  * fitted to Apple's own 320 x 240 capture: the art's far edge SLANT_FAR/256 of its near one (118 of
@@ -186,7 +188,7 @@
 #define NP_IPOD_TIME_W 56
 #define NP_IPOD_TIME_GAP 8
 #define NP_SCRUB_MARK 8 /* the scrub's diamond: 17 rows, one in from the bar's top line, two from its foot */
-/* Classic's Spotify and Internet Radio Now Playing take the local page's np_ipod places, in the
+/* Classic's Spotify and sources' Now Playing take the local page's np_ipod places, in the
  * window (now_playing.c stream_ipod; tools/ipod.py playing_page checks them): the art NP_IPOD_ART
  * square at SPOT_ART_X, NP_IPOD_ART_Y, its box its reflection's room taller; the title's row at
  * NP_IPOD_TEXT_X, NP_IPOD_TEXT_Y, the artist's, album's and "3 of 12"'s 34, 62 and 90 under it; the
@@ -202,6 +204,20 @@
 #define NP_IPOD_FAV_Y 165
 #define NP_IPOD_BAR_X 66
 #define NP_IPOD_BAR_Y 245
+/* Centred Now Playing (tools/ipod.py playing_stock), full screen over the status bar: the art
+ * NP_CENT_ART square, centred, NP_CENT_ART_Y down; under the title, artist and page dots the
+ * progress bar NP_BAR_MINIMAL high from NP_CENT_BAR_X, the art's left edge, to the mirrored one;
+ * its track NP_CENT_TRACK (a color_t, white at a fifth, which Light Mode inks); the times
+ * NP_TIMES_PX beside it, NP_IPOD_TIME_GAP away, in boxes fitted to the track as Classic's are
+ * (np_bar.c ipod_times): NP_CENT_TIME_W1 holds "-9:59", the build's layout, NP_CENT_TIME_W2
+ * "-59:59" and NP_CENT_TIME_W "-9:59:59", in stock's default face (tools/build.py measures them). */
+#define NP_CENT_ART 209
+#define NP_CENT_ART_Y 12
+#define NP_CENT_BAR_X 83
+#define NP_CENT_TIME_W1 28
+#define NP_CENT_TIME_W2 34
+#define NP_CENT_TIME_W 44
+#define NP_CENT_TRACK 0x33ffffff
 /* A radius-r corner's arc at row y (0 the outermost): how far in it starts, in 1/16 pixels. */
 static inline int arc_out(int r, int y) {
     int d = 2 * (r - y) - 1, v = (4 * r * r - d * d) * 64, s = 0;
@@ -253,13 +269,13 @@ static inline int arc_out(int r, int y) {
 /* iPod: the full-screen art (stock's bigcover_page) shows the song name BC_MS, then it and its shade
  * fade out in BC_STEPS steps, BC_STEP_MS apart. The art takes the cover's shape (bc_fit). */
 #define BC_MS 3000
-#define QS_PULL_Y 31 /* stock's pull-down (on_wm_tsmove_fun, 0x4f2a4c) takes a touch that began above here */
+#define QS_PULL_Y 31 /* stock's pull-down (on_wm_tsmove_fun, 0x4f30dc) takes a touch that began above here */
 #define QS_HOLD_MS 1000 /* Return's hold over Quick Settings acts once it has closed, within this (quick_poll) */
-#define QS_SWIPE_STOCK 295 /* stock's handler (0x4a2270): Quick Settings' swipe up starts from here down, */
+#define QS_SWIPE_STOCK 295 /* stock's handler (0x4a23f0): Quick Settings' swipe up starts from here down, */
 #define QS_SWIPE_Y 250     /* and Classic Light's from here, its slider above stock's line */
-/* No symbol: Enlarged Album Art's countdown. Now Playing's timer (0x53d810) counts it down while a
+/* No symbol: Enlarged Album Art's countdown. Now Playing's timer (0x541330) counts it down while a
  * song plays there and opens bigcover_page at 0, then sets it back to BC_IDLE_FULL (10 s). */
-#define BC_IDLE 0x9b3350
+#define BC_IDLE 0x9b8990
 #define BC_IDLE_FULL 40
 #define BC_TITLE_PAD 12 /* the song name's inset from the art's sides */
 /* The screen glass's rounded corners and how far content keeps clear of them (tools/ipod.py). */
@@ -283,8 +299,8 @@ static inline int arc_out(int r, int y) {
 /* Modern's Now Playing progress bar is an NP_BAR_CLASSIC capsule (Minimal's NP_BAR_MINIMAL line, Classic's NP_BAR_IPOD). Minimal's settings icons are grey and list_into
  * MINIMAL_CHEVRON under every accent; its own accent (MINIMAL_ACCENT) fills with MINIMAL_FILL. */
 #define HOME_SPLIT_W 187
-#define LOCALMUSIC_BG 0x534fa0 /* the Library page's EVT_WINDOW_BACKGROUND: stops its play gif's timer */
-#define STREAM_BG 0x540d30 /* Streaming's, the same */
+#define LOCALMUSIC_BG 0x538ac0 /* the Library page's EVT_WINDOW_BACKGROUND: stops its play gif's timer */
+#define STREAM_BG 0x544830 /* Streaming's, the same */
 /* Split's cover pans (docs/ipod.md#home): zoomed DRIFT_ZOOM_PCT, each axis a linear ping-pong of
  * its own period across the zoom's margin (about 1.5 px/s on a square cover, as iPod.js's), drawn
  * at sub-pixel positions every DRIFT_TICK_MS, a step at most DRIFT_MAX_STEP_MS. A cover whose zoomed
@@ -331,11 +347,13 @@ static inline int arc_out(int r, int y) {
 /* Minimal's selection is a card SEL_INSET px in from each side of the row, corners SEL_RADIUS. */
 #define SEL_INSET 6
 #define SEL_RADIUS 6
+/* A pressed row's pill and a pressed tile's card (navigation.c pressed_pill). */
+#define PRESS_GREY 0xff333333 /* color_t #333333 */
 #define TILE_INSET 2 /* album cards stay inside their tile on all four sides */
 #define TILE_CLEARANCE 4 /* artwork and labels sit this far inside the card */
 #define EDIT_OK_PX 18 /* the date, time and sleep timer pages' OK label, on that card */
 /* Minimal's Now Playing album is NP_CAPS_PX capitals, NP_CAPS_INSET in from its label's edge as
- * stock hscroll_label insets the title and artist (margin_left, default 2, 0x5fb18c). */
+ * stock hscroll_label insets the title and artist (margin_left, default 2, 0x5ff13c). */
 #define NP_CAPS_PX 15
 #define NP_CAPS_INSET 2
 #define PAGE_SLIDE_MS 120
@@ -343,7 +361,7 @@ static inline int arc_out(int r, int y) {
 #define HOME_SLIDE_MS 200 /* Cover Flow's and the carousel's wheel step */
 #define HOME_FAST_SLIDE_MS 120 /* ... and within HOME_FAST_WINDOW_MS of the last */
 #define NP_ARTIST_RGB 0xcccccc
-/* Now Playing's text (local, Spotify and Radio): the title over the artist and album, the album
+/* Now Playing's text (local, Spotify and sources'): the title over the artist and album, the album
  * lighter than the other grey text so it reads at a glance. */
 #define NP_TITLE_PX 22
 #define NP_META_PX 18
@@ -354,13 +372,13 @@ static inline int arc_out(int r, int y) {
 #define MARQUEE_HOLD_MS 1500
 #define MARQUEE_PASSES 3        /* the selected row's title: navigation.c marq_moved */
 #define HSCROLL_ONLY_FOCUS 0x78 /* hscroll_label_t, a char: hscroll_label_set_only_focus */
-#define HSCROLL_LOOP 0x7a       /* a char: a pass ends on its lull and starts again (0x5fb86c) */
-#define HSCROLL_YOYO 0x7b       /* a char: it scrolls back instead of snapping (0x5fb888) */
+#define HSCROLL_LOOP 0x7a       /* a char: a pass ends on its lull and starts again (0x5ff81c) */
+#define HSCROLL_YOYO 0x7b       /* a char: it scrolls back instead of snapping (0x5ff838) */
 #define HSCROLL_DELAY 0x88      /* ms its start waits before the first step (hscroll_label_start) */
-#define HSCROLL_SPEED 0x8c      /* a float, px per ms; 0 runs a pass in its duration (0x5fb394) */
+#define HSCROLL_SPEED 0x8c      /* a float, px per ms; 0 runs a pass in its duration (0x5ff344) */
 #define HSCROLL_TEXT_W 0x94     /* its measured text width: hscroll_label_get_range */
 #define HSCROLL_TIMER 0xa4      /* its running timer's id; 0 stopped (stock paints the ellipsis) */
-/* Every pass's fastest pace, 0.05f px per ms: stock Now Playing's title and artist (0x53d0e8); its
+/* Every pass's fastest pace, 0.05f px per ms: stock Now Playing's title and artist (0x540c08); its
  * set_hscroll_label_attribute sets the same since V1.36 (0.1 before), some pages 0.2. As float bits,
  * which order as their values for any positive float. */
 #define HSCROLL_PACE 0x3d4ccccd
@@ -376,7 +394,7 @@ static inline int arc_out(int r, int y) {
 #define LYRIC_LIT 0xffffff
 #define LYRIC_DIM 0x808080
 #define LYRIC_REST 0x5f5f5f
-/* Spotify's and Internet Radio's Now Playing layout (tools/ipod.py NP_*, which checks they match):
+/* Spotify's and sources' Now Playing layout (tools/ipod.py NP_*, which checks they match):
  * the art and the text 16px from the sides, 12 apart, the bar and times clear of the glass's
  * corners. */
 #define SPOT_ART_X 16
@@ -418,11 +436,11 @@ static inline int arc_out(int r, int y) {
 #define SET_STOCK_TRAIL 276   /* the usual trailing image x in the stock button */
 #define SET_RIGHT_SIDE 150    /* stock children starting here keep to the right edge */
 #define LIST_DEFAULT_ITEM_HEIGHT 0x7c  /* list_view default_item_height */
-#define LIST_VIEW_LAYOUT 0x5fcd44      /* children_layouter_list_view's layout */
-#define LIST_VIEW_LAYOUT_SLOT 0x93a4c4 /* its vtable slot (vtable 0x93a4bc + 8) */
-#define LIBRARY_ROW_BODY 0x535540      /* localmusic_page_init's row body immediate (ipod.json) */
-#define LIBRARY_ROW_ICON_X 0x535678    /* its icon x (art_inset) */
-#define IMAGE_DRAW_SCALE_DOWN 5        /* "scale_down" in the stock draw type table @0x93ae54 */
+#define LIST_VIEW_LAYOUT 0x600cf4      /* children_layouter_list_view's layout */
+#define LIST_VIEW_LAYOUT_SLOT 0x93faec /* its vtable slot (vtable 0x93fae4 + 8) */
+#define LIBRARY_ROW_BODY 0x539060      /* localmusic_page_init's row body immediate (ipod.json) */
+#define LIBRARY_ROW_ICON_X 0x539198    /* its icon x (art_inset) */
+#define IMAGE_DRAW_SCALE_DOWN 5        /* "scale_down" in the stock draw type table @0x94047c */
 #define IMAGE_DRAW_CENTER 1            /* "center", the same table */
 #define IMAGE_DRAW_FILL 8              /* "fill", the same table: stretched to the box */
 /* iPod fast-scroll letter: the selected row's first character in white, LETTER_PX high, on a
@@ -494,21 +512,15 @@ static inline int arc_out(int r, int y) {
  * its own end) per lock wait: Now Playing holds g_playcover_mutex B, and album_art waits for it
  * holding parse_cover_mutex, so the UI thread's own parse_cover_mutex takes wait B; a Cover Flow
  * join is that wait and its album's B, 22 s; a playlist join that wait and the album's or 2x2's B,
- * plus publish's stock decode waiting B again, 33 s; a Photos join B, its copy's PH_FF_WAIT_MS +
- * FF_GRACE_MS, then its thumbnail's stock decode waiting B for the next track's request, 43 s;
- * Spotify's art B and UI_FF_WAIT_MS + FF_GRACE_MS, 15 s, once a track. All under 45 s, so the
- * workers check cancel between albums only. ponytail: fixed guesses (the chapter read's 10 s,
- * chapters.c), which a slow card's real decode times would tune; two Now Playing requests within
- * one wait (a track under 11 s) add B each. A timeout reads as a kernel kill, so a file that times
- * out every time is tried again at each ask: B on stock's list cover thread each time its row
- * shows, B at each start of its track, B at each Cover Flow open; telling a timeout from a kill in
- * ff_reap and remembering it would lift that. */
+ * plus publish's stock decode waiting B again, 33 s; Spotify's art B and UI_FF_WAIT_MS +
+ * FF_GRACE_MS, 15 s, once a track. All under 45 s, so the workers check cancel between albums only.
+ * ponytail: fixed guesses (the chapter read's 10 s, chapters.c), which a slow card's real decode
+ * times would tune; two Now Playing requests within one wait (a track under 11 s) add B each. A
+ * timeout reads as a kernel kill, so a file that times out every time is tried again at each ask: B
+ * on stock's list cover thread each time its row shows, B at each start of its track, B at each
+ * Cover Flow open; telling a timeout from a kill in ff_reap and remembering it would lift that. */
 #define FF_WAIT_MS 10000
 #define FF_GRACE_MS 1000
-/* Photos' (photos.c's build): a camera's JPEG over 6 MB or a large PNG, decoded whole, can take
- * ffmpeg past FF_WAIT_MS; its copy and thumbnail share it. ponytail: a guess, held to 20 s by the
- * join above, which a big photo's real decode time on a Q2 would tune. */
-#define PH_FF_WAIT_MS 20000
 /* Spotify's cover (spotify.c), sized on the UI thread: a track's every try shares it. */
 #define UI_FF_WAIT_MS 3000
 /* Standby limit (docs/internals.md#standby-limit): its three choices after Off, in hours of one
@@ -516,9 +528,12 @@ static inline int arc_out(int r, int y) {
 #define STANDBY_LIMIT_1 1
 #define STANDBY_LIMIT_2 8
 #define STANDBY_LIMIT_3 24
+/* Auto-shutdown's times (docs/internals.md#auto-shutdown-times): stock's four, then six more
+ * (system.c ringnav_shutdown_time), on the Standby page's rows 2 to SHUTDOWN_TIMES + 1. */
+#define SHUTDOWN_TIMES 10
 /* check_cardmount_status's request for on_wm_timer_dialog's TF card toast, and how long after a
  * Standby resume ringnav_cardmount drops it (docs/internals.md#standby-limit). */
-#define CARD_TOAST 0xa4bc07
+#define CARD_TOAST 0xa51277
 #define CARD_QUIET_MS 15000
 /* Smart Wi-Fi (docs/internals.md#smart-wi-fi), checked every SMART_POLL_MS: the radio goes off after
  * SMART_IDLE_MS with nothing needing the network (a new link counts as a use), SMART_RELEASE_MS
@@ -528,8 +543,8 @@ static inline int arc_out(int r, int y) {
 #define SMART_IDLE_MS 300000
 #define SMART_RELEASE_MS 30000
 #define SMART_CONNECT_MS 15000
-#define NET_TYPE 0xa500d4 /* no symbol: initNetworkModule's type, 2 Wi-Fi; networkStart and networkStop act only then */
-#define SCAN_LISTING 0xa50118 /* no symbol: toolsLoadAllFile's deque of stSongInfo, the library scan's listing */
+#define NET_TYPE 0xa55d14 /* no symbol: initNetworkModule's type, 2 Wi-Fi; networkStart and networkStop act only then */
+#define SCAN_LISTING 0xa55d58 /* no symbol: toolsLoadAllFile's deque of stSongInfo, the library scan's listing */
 /* The Wi-Fi signal (ringnav_wifi_signal) is read from the driver again at most every
  * WIFI_SIGNAL_MS; its two pollers each ask about once a second. */
 #define WIFI_SIGNAL_MS 1000
@@ -573,10 +588,10 @@ static inline int arc_out(int r, int y) {
 #define KEY_PREV 172
 #define KEY_NEXT 173
 #define KEY_PLAY 171
-#define KEY_RETURN 170 /* on_common_keyup @0x4f2394 */
+#define KEY_RETURN 170 /* on_common_keyup @0x4f2a24 */
 #define KEY_BACK_BTN 222 /* the previous and next buttons: on_wm_keyup_fun, prev_quick_click */
 #define KEY_FWD_BTN 223
-#define KEY_LOCKOUT 0xa4bbf8 /* stock: a centre key sets 8, on_wm_timer_setup_state counts it down per 100 ms */
+#define KEY_LOCKOUT 0xa51268 /* stock: a centre key sets 8, on_wm_timer_setup_state counts it down per 100 ms */
 /* Stock drops wheel ticks while KEY_LOCKOUT is set, 800 ms after Centre, so a press that brushes
  * the wheel cannot scroll; only its first LOCKOUT_KEEP x 100 ms are kept (ringnav). */
 #define LOCKOUT_KEEP 2
@@ -590,7 +605,7 @@ static inline int arc_out(int r, int y) {
  * a turn), 200 a turn, and stock's poster encoderknob_thread_run+0x150, which dispatches the
  * thread info's key event. */
 #define WHEEL_TICK_UNITS 28
-#define WHEEL_POST 0x6386d0
+#define WHEEL_POST 0x63c680
 #define WHEEL_INFO_EVENT 0x20 /* event type: 0x110 key down, 0x114 key up */
 #define WHEEL_INFO_KEY 0x38   /* the event's key (EVENT_KEY) */
 /* The poster's target is the info's main loop, whose input queue (stock event_queue_t: u16 r, w,
@@ -610,7 +625,7 @@ static inline int arc_out(int r, int y) {
 #define STALE_TOUCH_MS 5000
 /* An empty Library list's page (library_pages.c empty_toast) closes once the window manager marks it
  * opened ("stage" WINDOW_STAGE_OPENED, after the open animation): polled every EMPTY_POLL_MS.
- * The close path reads the same property @0x69d218 (3 or 5, suspended). */
+ * The close path reads the same property @0x6a11c8 (3 or 5, suspended). */
 #define WINDOW_STAGE_OPENED 3
 #define EMPTY_POLL_MS 50
 /* With the screen off (the wheel is the volume), WHEEL_DARK_GUARD units of one touch's travel one
@@ -628,11 +643,11 @@ static inline int arc_out(int r, int y) {
 #define WHEEL_ARM_MS 2000
 #define WHEEL_ESCAPE_TICK_MS 300
 #define WHEEL_STOP_TICKS 3
-#define BOOT_KEY_GUARD 0xa4bbf9 /* no symbol: set after a Standby resume, on_wm_keyup_fun drops the next centre release */
-#define RETURN_RELEASE_LATCH 0xa4bbfa /* stock long Return arms it; the key-up filter consumes it */
+#define BOOT_KEY_GUARD 0xa51269 /* no symbol: set after a Standby resume, on_wm_keyup_fun drops the next centre release */
+#define RETURN_RELEASE_LATCH 0xa5126a /* stock long Return arms it; the key-up filter consumes it */
 
-/* slide_menu_scroll_to @0x606290 and completion @0x6064e4; animator
- * start @0x679060, time_elapse @0x679684, scroll_set_params @0x6956d4. */
+/* slide_menu_scroll_to @0x60a240 and completion @0x60a494; animator
+ * start @0x67d010, time_elapse @0x67d634, scroll_set_params @0x699684. */
 #define SLIDE_SPACER 0x84
 #define SLIDE_OFFSET 0x94
 #define SLIDE_ANIMATOR 0xc8
@@ -641,13 +656,13 @@ static inline int arc_out(int r, int y) {
 #define ANIM_DURATION 0x20
 #define ANIM_X_TO 0x60
 #define SLIDE_EASING 8          /* stock scroll_to easing */
-#define ANIM_EASING 0x38 /* widget_animator_init (0x679464) stores easing_get(type) here */
+#define ANIM_EASING 0x38 /* widget_animator_init (0x67d414) stores easing_get(type) here */
 #define EASE_CUBIC_OUT 5 /* AWTK easing_type_t: starts at 3x the mean speed, then decelerates */
 #define EASE_FOLLOW 24 /* past AWTK's 24: coverflow.c's follow, never handed to easing_get */
 #define EVT_ANIM_END 0x125
 
 /* Play/Pause hold queue menu (docs/internals.md). AWTK input_device_status lives at
- * wm+0x98 (window_manager_get_input_device_status @0x681ce4): 16 key records of 0x18 bytes from
+ * wm+0x98 (window_manager_get_input_device_status @0x685c94): 16 key records of 0x18 bytes from
  * +0x30, each {key, long fired, u64 press time @8, aborted @0x10}. */
 #define EVT_KEY_LONG 0x111
 #define INPUT_KEYS 0x30
@@ -656,7 +671,7 @@ static inline int arc_out(int r, int y) {
 #define INPUT_KEY_TIME 0x08
 /* stSongInfo rows of p_deque_showlist and the mcl queue. */
 #define REC_ID 0x00             /* -1/-2: unknown album/artist */
-#define REC_TIDAL_ID 0x04       /* a Tidal queue row's song id (get_tidal_trackurl 0x483fdc) */
+#define REC_TIDAL_ID 0x04       /* a Tidal queue row's song id (get_tidal_trackurl 0x48415c) */
 #define REC_NAME 0x08           /* the file name; REC_TITLE is the tag's, empty when untagged */
 #define REC_PATH 0x0c
 #define REC_TITLE 0x10
@@ -664,7 +679,7 @@ static inline int arc_out(int r, int y) {
 #define REC_ARTIST 0x18
 #define REC_GENRE 0x1c           /* a library row's genre (class_query's qm_by) */
 #define REC_ALBUM_ARTIST 0x24   /* albumsonger; empty or null in folder-queue records */
-#define REC_COVER 0x28          /* an online row's cover, a Tidal row's a jpg in /tmp/tidal (player_get_id3info 0x51f6c0) */
+#define REC_COVER 0x28          /* an online row's cover, a Tidal row's a jpg in /tmp/tidal (player_get_id3info 0x523180) */
 #define REC_TYPE 0x34           /* 8 song, 4 directory */
 #define REC_TRACK 0x3c          /* the tag's track and disc numbers, 0 when untagged */
 #define REC_DISC 0x40
@@ -673,13 +688,13 @@ static inline int arc_out(int r, int y) {
 #define REC_CUE_END 0x4c
 #define REC_YEAR REC_CUE_END /* a Year ranking row's year (coverflow_albums.c), matched, never played */
 #define REC_TWIN REC_CUE_END /* -1 on a sorted Albums row whose name is another album's too (art_key); never played */
-/* A row's size, as platformTypeRegister registers stSongInfo (0x5c6be0). Its copy (0x5c65ac) gives
+/* A row's size, as platformTypeRegister registers stSongInfo (0x5ca720). Its copy (0x5ca0ec) gives
  * each of the 11 strings at 0x04-0x2c its own buffer, so a row owns them and nothing points into it. */
 #define REC_SIZE 0x58
 /* libcstl 2.2.0's deque: its element type's record (_type_register's: the size, then the name), as
  * _deque_iterator_next reads it */
 #define DEQUE_TYPE 0x100
-/* g_play_id3_info, as player_get_id3info (0x51f3a4) parses the playing file: its path, then tags. */
+/* g_play_id3_info, as player_get_id3info (0x522e64) parses the playing file: its path, then tags. */
 #define ID3_ALBUM 0x404
 #define ID3_ARTIST 0x504
 #define ID3_TITLE 0x684
@@ -687,20 +702,20 @@ static inline int arc_out(int r, int y) {
 #define ID3_ALBUM_ARTIST (ID3_ALBUM + MUSIC_INFO_ALBUM_ARTIST) /* a CUE track's, from its file (ringnav_id3_path) */
 #define CLASS_ALBUMS 0xf003     /* all albums: rows open getMusicByAlbum (load_localclass_list 0xff10) */
 /* album_page's grid (album_modetype 1, PLAYSET ALBUMTYPE): its table rows hold this many albums,
- * album row * ALBUM_GRID + cell of p_deque_showlist; a last row's missing cells are hidden (on_load_data 0x4a5658). */
+ * album row * ALBUM_GRID + cell of p_deque_showlist; a last row's missing cells are hidden (on_load_data 0x4a57c8). */
 #define ALBUM_GRID 3
 /* localmusic/playlist_page's add mode (g_play_info + 0x7894): non-zero while it is Add to Playlist;
  * 0 when browsing the Playlists list, whose rows' trailing dots open playlistsmore_page. */
-#define PLAYLIST_ADD_MODE 0xa3b7d4
-#define PL_RENAME_ROW 0xa3b7e0 /* the playlist row playlistsmore_page_init saved (0x4b6688) */
+#define PLAYLIST_ADD_MODE 0xa40e44
+#define PL_RENAME_ROW 0xa40e50 /* the playlist row playlistsmore_page_init saved (0x4b67f8) */
 /* The artist page's navbar title (g_play_info + 0x7680, 512 bytes): localmusic_artistinfo_page_init
  * copies g_local_classinfo_save + 0x10d into it, which load_artistinfo_list wrote as "%s" of the
- * record's REC_ARTIST: "(null)" for an artist with no name. Each tab's navbar build (0x4ad020)
+ * record's REC_ARTIST: "(null)" for an artist with no name. Each tab's navbar build (0x4ad190)
  * reads it after load_localartist_list. */
-#define ARTIST_TITLE 0xa3b5b4
-/* g_allselect_flag: playlist_page's Select All (0x4b46a4) toggles on it; a row's mark sets it to
- * whether every row is now marked (0x4b4950). */
-#define G_ALLSELECT_FLAG 0xa4ca30
+#define ARTIST_TITLE 0xa40c24
+/* g_allselect_flag: playlist_page's Select All (0x4b4814) toggles on it; a row's mark sets it to
+ * whether every row is now marked (0x4b4ac0). */
+#define G_ALLSELECT_FLAG 0xa52670
 /* Marked folders stay indexed for playlists; the wrappers expand this before grouping. */
 #include "library_scope.h"
 #define MUSIC_WHERE "fileurl not like '/mnt/mmc/audiobooks/%' and fileurl not like '/mnt/mmc/podcasts/%' and fileurl not like '%.m4b' and " LIBRARY_SCOPE_TOKEN
@@ -722,78 +737,80 @@ static inline int arc_out(int r, int y) {
 #define ALBUM_GROUP " group by album COLLATE NOCASE," \
     "ifnull(albumsonger,'') COLLATE NOCASE,case ifnull(albumsonger,'') when '' then rtrim(fileurl,replace(fileurl,'/','')) end"
 #define CLASS_ARTIST_ALBUMS 0xff01 /* an artist's albums (load_localclass_list 0xff11) */
-#define ALBUMINFO_ROW 0xa3b0f0  /* the albums row localmusic_albuminfo_page_init opened (0x4a9b10) */
-/* Static mcl queue state (mclLoadPlayList @0x5bcfc8, mclNextSong @0x5c063c). */
-#define MCL_POOL 0xa4ff88       /* deque_t * of int: unplayed shuffle indices */
-/* The playing track's lyrics (mclGetLyricSize @0x5bd314): a deque_t * of stLyricInfo { int time;
+#define ALBUMINFO_ROW 0xa40760  /* the albums row localmusic_albuminfo_page_init opened (0x4a9c80) */
+/* Static mcl queue state (mclLoadPlayList @0x5c0ac8, mclNextSong @0x5c4170). */
+#define MCL_POOL 0xa55bc8       /* deque_t * of int: unplayed shuffle indices */
+/* The playing track's lyrics (mclGetLyricSize @0x5c0e14): a deque_t * of stLyricInfo { int time;
  * char *text; }, whose copy duplicates the text, and the mutex every reader and the loader hold. */
-#define MCL_LYRICS 0xa4ff84
-#define MCL_LYRIC_LOCK 0xa4ff90
+#define MCL_LYRICS 0xa55bc4
+#define MCL_LYRIC_LOCK 0xa55bd0
 /* demo's GOT entry for taglib_file_new, libtag_c's own address once a call has bound it, and the
  * pinned libtag_c.so.2.0.1's (build.py TAG_C_SHA) offsets of it and the property calls demo lacks. */
-#define TAGLIB_NEW_GOT 0xa3a510
+#define TAGLIB_NEW_GOT 0xa3fb74
 #define TAGLIB_FILE_NEW 0x98e0
 #define TAGLIB_PROPERTY_GET 0xb4dc
 #define TAGLIB_PROPERTY_FREE 0xb700
-/* Now Playing's ⋯ page (playermore_page_init @0x539f60): its 8 rows' kinds by position, which the
- * row click (0x539dbc) reads at the button name's atoi, and Download Cover & Lyrics' kind
- * (get_playmore_showinfo @0x50be68: player_onlinesearch). Kinds 2 to 6 open a screen (Queue, Add to
- * Playlist, Download Cover & Lyrics, Album and Artist info); 0 A-B Repeat, 1 Speed and 7 Delete's
- * confirm don't. */
-#define PLAYMORE_ROWS 0x786a70
+/* Now Playing's ⋯ page (playermore_page_init @0x53da80): its 8 rows' kinds by position, which the
+ * row click (PLAYMORE_CLICK, bound on each row's button with the button as ctx) reads at the button
+ * name's atoi, and Download Cover & Lyrics' kind (get_playmore_showinfo @0x50f918:
+ * player_onlinesearch). Kinds 2 to 6 open a screen (Queue, Add to Playlist, Download Cover &
+ * Lyrics, Album and Artist info); 0 A-B Repeat, 1 Speed and 7 Delete's confirm don't. */
+#define PLAYMORE_ROWS 0x78b790
 #define PLAYMORE_COUNT 8
+#define PLAYMORE_CLICK 0x53d8dc
+#define PLAYMORE_QUEUE 2
 #define PLAYMORE_SEARCH 4
 #define PLAYMORE_DELETE 7
 #define PLAYMORE_INTO_FIRST 2
 #define PLAYMORE_INTO_LAST 6
-#define MCL_LASTPOS 0xa50068    /* shuffle "previous" index, -1 none */
-#define MCL_PREPOS 0xa5006c
-#define MCL_PRELOAD 0xa50070    /* 1 preloaded, 0 none, -1 closed for this track */
-#define MCL_TYPE 0xa50078       /* queue classType: 1 folder, 0xfxxx local */
-#define MCL_POS 0xa5007c
-#define MCL_MODE 0xa50080       /* 0 order, 1 repeat one, 2 shuffle, 3 repeat all */
-#define MCL_JUMPFOLDER 0xa5002b /* byte: Folder Skip, read only for class 1 queues */
-#define MCL_GAPLESS 0xa5002c    /* byte: stock's Gapless setting (mclGetGaplessMode); mclAutoChange preloads only with it */
-#define MCL_FD 0xa5008c         /* player socket, -1 none */
-#define INITCONFIG_MODE_RET 0x51e0d0 /* player_initconfig's mclSetPlayMode call (jalr 0x51e0c8) returns here */
-#define TIDAL_ALL_RET 0x487b7c /* the Tidal stream thread's id free and loop, past its ending for a song started (tidal.c tidal_start) */
+#define MCL_LASTPOS 0xa55ca8    /* shuffle "previous" index, -1 none */
+#define MCL_PREPOS 0xa55cac
+#define MCL_PRELOAD 0xa55cb0    /* 1 preloaded, 0 none, -1 closed for this track */
+#define MCL_TYPE 0xa55cb8       /* queue classType: 1 folder, 0xfxxx local */
+#define MCL_POS 0xa55cbc
+#define MCL_MODE 0xa55cc0       /* 0 order, 1 repeat one, 2 shuffle, 3 repeat all */
+#define MCL_JUMPFOLDER 0xa55c6b /* byte: Folder Skip, read only for class 1 queues */
+#define MCL_GAPLESS 0xa55c6c    /* byte: stock's Gapless setting (mclGetGaplessMode); mclAutoChange preloads only with it */
+#define MCL_FD 0xa55ccc         /* player socket, -1 none */
+#define INITCONFIG_MODE_RET 0x521b90 /* player_initconfig's mclSetPlayMode call (jalr 0x521b88) returns here */
+#define TIDAL_ALL_RET 0x487cfc /* the Tidal stream thread's id free and loop, past its ending for a song started (tidal.c tidal_start) */
 /* Where coverflow_art.c's PNG guards send a libpng error: one of stock's own endings in each routine. */
-#define PNG_READ_FAIL 0x5c93f0 /* the embedded-PNG reader (0x5c91bc), out of memory: the read structs destroyed, the file closed, no picture */
-#define PNG_GRAY_FAIL 0x5cb96c /* toolsGrayPngConvRgbPng (0x5cb7b4), a cover that isn't gray: lw $gp, the read structs destroyed, the file closed, -1 */
-#define PNG_RGB_FAIL 0x5cbc00  /* and its last steps after writing one: lw $gp, the rows freed from $s0 on, the write structs destroyed, the file closed */
-/* mclUsbAudioSetVol (0x5bec64): the USB DAC's volume control, -1 before the first set, -2 when it
- * has none and hciplayer's soft volume (mcl-softvolflag) applies instead (0x5bab48 opens hw:1). */
-#define USB_MIXER 0xa50044
+#define PNG_READ_FAIL 0x5cd1c0 /* the embedded-PNG reader (0x5ccf8c), out of memory: the read structs destroyed, the file closed, no picture */
+#define PNG_GRAY_FAIL 0x5cf904 /* toolsGrayPngConvRgbPng (0x5cf74c), a cover that isn't gray: lw $gp, the read structs destroyed, the file closed, -1 */
+#define PNG_RGB_FAIL 0x5cfb98  /* and its last steps after writing one: lw $gp, the rows freed from $s0 on, the write structs destroyed, the file closed */
+/* mclUsbAudioSetVol (0x5c2798): the USB DAC's volume control, -1 before the first set, -2 when it
+ * has none and hciplayer's soft volume (mcl-softvolflag) applies instead (0x5be648 opens hw:1). */
+#define USB_MIXER 0xa55c84
 /* Stock sortselect_dialog callbacks the menu replaces: both set g_sort_changeflag, which makes
  * allmusic reload and scroll to the top on return. */
-#define SORTSELECT_KEYUP 0x4a0b54
-#define SORTSELECT_CLOSE 0x4a0810
+#define SORTSELECT_KEYUP 0x4a0cd4
+#define SORTSELECT_CLOSE 0x4a0990
 
 /* Coverflow (docs/internals.md). slide_menu dispatches EVT_VALUE_CHANGED after its
- * index moves (0x60609c). The stock scan thread handle (dialog_updatemusic_dialog_init) and its
+ * index moves (0x60a04c). The stock scan thread handle (dialog_updatemusic_dialog_init) and its
  * done flag (wait_scan sets it) have no symbols: a scan runs while the handle is set and the
  * flag is clear. */
 #define EVT_VALUE_CHANGED 0x0e
 #define EVT_VALUE_CHANGING 0x0f
-/* playset_bootvol_page_init (0x4b7968) binds these, each with the window as context; Crossfade
+/* playset_bootvol_page_init (0x4b7ad8) binds these, each with the window as context; Crossfade
  * re-dresses the page (crossfade.c) and unbinds them first. */
-#define BOOTVOL_SWITCH 0x4b72e8   /* on_bootvol_switch_onclick: img_bootswitch's click */
-#define BOOTVOL_DEC 0x4b7434      /* img_dec's click */
-#define BOOTVOL_ADD 0x4b73b8      /* img_add's click */
-#define BOOTVOL_CHANGING 0x4b7704 /* slider_bootvol's EVT_VALUE_CHANGING */
-#define BOOTVOL_CHANGED 0x4b7110  /* slider_bootvol's EVT_VALUE_CHANGED */
-#define SCAN_THREAD 0xa3b0c8
+#define BOOTVOL_SWITCH 0x4b7458   /* on_bootvol_switch_onclick: img_bootswitch's click */
+#define BOOTVOL_DEC 0x4b75a4      /* img_dec's click */
+#define BOOTVOL_ADD 0x4b7528      /* img_add's click */
+#define BOOTVOL_CHANGING 0x4b7874 /* slider_bootvol's EVT_VALUE_CHANGING */
+#define BOOTVOL_CHANGED 0x4b7280  /* slider_bootvol's EVT_VALUE_CHANGED */
+#define SCAN_THREAD 0xa40738
 /* byte, 1 for the whole library's scan, 0 for a folder's (the same init): our reading of stock's
  * code */
-#define SCAN_WHOLE 0xa3b0c0
-#define SCAN_DONE 0xa3b0c4
+#define SCAN_WHOLE 0xa40730
+#define SCAN_DONE 0xa40734
 /* The tools* functions' shared connection (tools_db_open), and the scan's: songs in the open
  * transaction (tools_insert_song_to_db), songs so far (toolsGetMusicNum) and the stop byte
  * (toolsGetUserStop: 1 Back, 2 /mnt/data full) */
-#define SHARED_DB 0xa50114
-#define SCAN_PENDING 0xa50520
-#define SCAN_SONGS 0xa50524
-#define SCAN_STOP 0xa50528
+#define SHARED_DB 0xa55d54
+#define SCAN_PENDING 0xa56160
+#define SCAN_SONGS 0xa56164
+#define SCAN_STOP 0xa56168
 /* Coverflow text: every label, captions included, sits CF_EDGE from the sides, where the lowest
  * track row's text clears the bottom corners. Album names and artists scroll
  * within that. Under the covers (CF_TEXT_Y), the album name is CF_NAME_PX white and the artist
@@ -837,22 +854,6 @@ static inline int arc_out(int r, int y) {
 #define CF_GLIDE_MAX 1400  /* ms, the longest glide */
 #define CF_SETTLE_MS 280   /* a release with no flick settles on the nearest cover */
 #define CF_TAP_MS 320      /* a tapped side cover's glide to the centre */
-/* Photos (patch/photos.c, docs/internals.md#photos): under a 48px title, PH_COLS columns of
- * PH_TILE_W x PH_TILE_H tiles from x PH_GRID_X, three whole rows in the 240px below it (with the
- * title in the bar, the view runs to the page's foot), each a
- * thumbnail of at most PH_THUMB_W x PH_THUMB_H centred in its tile, so the selection shows round
- * it. The viewer's screen-size copy fits PH_SHOT_W x PH_SHOT_H (the client area). PH_GREY marks a
- * thumbnail not made yet or a file that will not open. */
-#define PH_COLS 4
-#define PH_GRID_X 1
-#define PH_TILE_W 93
-#define PH_TILE_H 80
-#define PH_THUMB_W 85
-#define PH_THUMB_H 72
-#define PH_SHOT_W 375
-#define PH_SHOT_H 290
-#define PH_GREY 0xff333333 /* color_t #333333 */
-#define PHOTOS_MAX 500 /* ponytail: ringnav navigates at most MAX_ENTRIES (512) rows; page beyond */
 /* PEQ editor (patch/peq_ui.c): on the main and band screens a PEQ_GRAPH_H view heads the Advanced
  * list and holds the response from PEQ_GRAPH_X to 375 - PEQ_GRAPH_X (20 Hz to 20 kHz, log),
  * +-PEQ_GRAPH_DB at its plot's top and bottom (rows PEQ_PLOT_TOP to PEQ_PLOT_BOTTOM), frequency
@@ -864,7 +865,7 @@ static inline int arc_out(int r, int y) {
 #define PEQ_PLOT_BOTTOM 78
 /* iPod visualizer (patch/visualizer.c, docs/ipod.md#visualizer), Now Playing's fourth page. The
  * page shows the audio VIS_LATENCY_MS behind what hciplayer last handed the filter: its ao_alsa asks
- * for a 500 ms buffer in 16 periods (0x4382ec: buffer_time 500000 us) and refills it a period at a
+ * for a 500 ms buffer in 16 periods (0x438a5c: buffer_time 500000 us) and refills it a period at a
  * time, so a block waits about 500 ms less half a period to a period; Bluetooth adds its own, so this
  * stays the knob for sync. VIS_FPS frames a second; spectrum bars
  * fall VIS_DECAY of full scale a second, their caps hold VIS_HOLD_MS then fall at VIS_GRAVITY full

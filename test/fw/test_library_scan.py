@@ -1,5 +1,5 @@
 """Update Library's quick scan (library_scan.c), over a real SQLite library and a card of files. Stock's walk and
-insert are stand-ins with stock's transactions (0x5da07c); test/patch.py runs stock's own walk."""
+insert are stand-ins with stock's transactions (0x5de02c); test/patch.py runs stock's own walk."""
 import ctypes as C
 import sqlite3
 import struct
@@ -128,7 +128,7 @@ class Library:
         return -1 if flags & 0x8000 and self.dead == 'direct' else 51
 
     def row(self, path, start=0, end=0, year=0, title=''):
-        name = title.encode() or path.rsplit('/', 1)[1].encode()  # a CUE track's is its title (stock 0x5d3e84)
+        name = title.encode() or path.rsplit('/', 1)[1].encode()  # a CUE track's is its title (stock 0x5d7e34)
         C.memset(self.record, 0, 0x60)
         C.memmove(NAME_AT, name + b'\0', len(name) + 1)
         C.memmove(PATH_AT, path.encode() + b'\0', len(path.encode()) + 1)
@@ -815,6 +815,7 @@ def test_full_scan_is_the_rows_and_one_scans_only(lib):
     lib.fw.fn('ringnav_updatemusic', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
     assert titles(view) == ['stock_0', 'stock_1', 'stock_2', 'Full scan']
     button = button_of(view, 'Full scan')
+    assert button.labels()[0].props['style'] == 's_scrlabel_white24l'  # stock's three rows' (0x545bd0)
     lib.scan()
     opened = []
     lib.fw.mock('navigator_to_with_context', lambda name, ctx, *_: (opened.append((C.string_at(name), C.string_at(ctx, 16))), lib.scan())[0] and 0)
@@ -846,13 +847,8 @@ def test_a_folder_scan_asks_stock(lib):
     assert lib.lookups == 1 and not lib.sqls
 
 
-class TestNoRoom:
+class TestNoRoom(faults.NoRoom):
     """Memory that runs out makes the scan full, or keeps no stamps; it never shortens it."""
-    @pytest.fixture(scope='class')
-    @classmethod
-    def library(cls, library, tmp_path_factory):
-        return faults.wrapped(library, tmp_path_factory.mktemp('faults'))
-
     def test_for_the_first_or_a_larger_list_of_rows(self, lib):
         lib.card = {f'{ROOT}/{i:04}.mp3': [1, 1, 'a'] for i in range(1500)}
         for realloc in (1, 2):

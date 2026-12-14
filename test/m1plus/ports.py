@@ -40,7 +40,7 @@ def report():
         elif row: rows.append(('site', name, *row))
         else: problems.append(f'site {name}: not on M1 and not in M1PLUS_PORTS')
     problems += [f'{name}: M1PLUS_PORTS has a row, but the Q2 has no such hook or call site' for name in ports]
-    # Functions V2.1 has no twin of: a shim is the payload's own stand-in, an unresolved one is never reached.
+    # Functions V2.3 has no twin of: a shim is the payload's own stand-in, an unresolved one is never reached.
     rows += [('function', name, *status_why) for name, status_why in M1PLUS_SHIMS.items()]
     rows += [('function', name, 'unported', why) for name, why in M1PLUS_UNRESOLVED.items()]
     problems += [f'function {name}: status {status!r} is not one of {STATUSES}'

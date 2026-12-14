@@ -83,7 +83,7 @@ static void *local_queue(void) {
 }
 
 #if M1PLUS
-/* V2.1's jack and Bluetooth volumes are separate, including in set_devicevolume. */
+/* V2.3's jack and Bluetooth volumes are separate, including in set_devicevolume. */
 int card_output_volume(void) { return g_headset_output == 2 ? g_btvolume : g_volume; }
 void card_set_output_volume(int v) {
     int bluetooth = g_headset_output == 2;
@@ -117,6 +117,7 @@ static unsigned state_text(char *out, unsigned size) {
         addon_game_audio() ? "game"
         : owner == 3       ? "radio"
         : owner == 2       ? "spotify"
+        : owner == 4       ? "source"
         : r                ? "player"
                            : "none");
     num(&t, "kind", "%x", (int)type);
@@ -309,9 +310,9 @@ static int input_room(void *loop, unsigned needed) {
  * its half, posted as SyncLink's keys are (ringnav_post_key, which Buttons Lock passes), by the
  * codes demo dispatches; the wheel's ticks (wheel_remote); a finger queued as the touch thread
  * queues one (tslib_run: type, x, y and the pressed byte at +0x24), in the panel's portrait
- * coordinates, the upright view's x its y and 319 less its y its x; wake as a USB cable's
- * (awake_screen: no lock window, no click), the screen's timers started again. -1 not one of them,
- * else as run. */
+ * coordinates, the upright view's x its y and 319 less its y its x; wake as a USB cable's with the
+ * lock screen off (awake_screen: no lock window, no click), the screen's timers started again. -1
+ * not one of them, else as run. */
 static const char *input(const char *l, const char *arg) {
     static const char *const names[] = { "centre", "return", "play", "next", "prev" };
     static const int codes[] = { KEY_CENTER, KEY_RETURN, KEY_PLAY, KEY_FWD_BTN, KEY_BACK_BTN };
@@ -360,7 +361,7 @@ static const char *input(const char *l, const char *arg) {
 #if M1PLUS
         void *loop = main_loop();
         if (!input_room(loop, t < 2 ? WHEEL_QUEUE_FREE + 1 : 2)) return INPUT_BUSY;
-        /* V2.1 queues portrait panel coordinates and device status rotates them to the view. */
+        /* V2.3 queues portrait panel coordinates and device status rotates them to the view. */
         if (g_rotate_mode == 1) vx = UI_W - 1 - vx, vy = UI_H - 1 - vy;
         pointer_event_init(r, types[t], 0, vx, vy);
 #else

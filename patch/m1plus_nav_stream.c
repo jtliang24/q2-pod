@@ -1,4 +1,4 @@
-/* V2.1 Streaming Configuration, included by navigation.c. */
+/* V2.3 Streaming Configuration, included by navigation.c. */
 static const char *const sc_dirs[] = { TIDAL_DIR, SPOT_DIR };
 extern int spot_soloify_running(void); /* spotify.c */
 /* Soloify's card settings, read by its relay when it connects (docs/wire.md): .delay (ms, none for
@@ -89,12 +89,10 @@ static void sc_soloify_click(int i) {
     }
 }
 
-/* M1's Q2 Pod services: Spotify, Soloify if installed, installed card apps, Internet Radio,
- * AirPlay. Native Tidal stays on Home and has no switch; Tidal Downloads is unavailable. Keys and
- * cache files remain upstream's, so a card and its settings survive model changes. */
-static const char *const svc_fixed[][2] = { { "SPOTIFY", "Spotify" },
-                                            { "RADIO", "Internet Radio" },
-                                            { "AIRPLAY", "AirPlay" } };
+/* M1's Q2 Pod services: Spotify, Soloify if installed, installed card apps, AirPlay. Native Tidal
+ * stays on Home and has no switch; Tidal Downloads is unavailable. Keys and cache files remain
+ * upstream's, so a card and its settings survive model changes. */
+static const char *const svc_fixed[][2] = { { "SPOTIFY", "Spotify" }, { "AIRPLAY", "AirPlay" } };
 /* Service i's key (label 0) or row label (1), as Streaming last listed them. */
 static const char *svc(int i, int label) {
     if (i == 1 && svc_soloify) return label ? "Soloify" : "SOLOIFY";
@@ -103,7 +101,7 @@ static const char *svc(int i, int label) {
     return svc_fixed[i < 1 ? i : i - st.svc_n][label];
 }
 void svc_hidden(char *s) {
-    /* V2.1 leaves the destination untouched for a missing key and an empty default. */
+    /* V2.3 leaves the destination untouched for a missing key and an empty default. */
     s[0] = 0;
     toolsReadConfig("/mnt/data/config.ini", "Q2POD", "STREAMHIDE", s, "");
 }
@@ -138,7 +136,7 @@ static int svc_toggle(int i) {
 /* A cache row steps to the next size and saves it: Tidal's applies at the next download's trim,
  * Spotify's when librespot next starts. Erase Spotify Data wants a second press in a row, as the
  * App Store's Remove: any other row's press or leaving the page drops the first. Stop Streaming
- * Services ends librespot and its restart loop, a radio station, the card apps (addon.c) and a
+ * Services ends librespot and its restart loop, a station, the card apps (addon.c) and a
  * stock stream (Tidal's) queue, so the keys and the output are local music's again; local music
  * already stopped is left as it is. */
 static int sc_click(void *ctx, event_t *event) {
@@ -152,7 +150,7 @@ static int sc_click(void *ctx, event_t *event) {
     if (i == 3 + x) {
         unsigned type = (unsigned)MCL(MCL_TYPE);
         spot_stop();
-        radio_stop();
+        station_stop();
         addon_stop();
         tidal_all_stop(); /* as the Q2's (1.8.4): Download All, which nothing starts on the M1 yet
                            */
@@ -174,7 +172,7 @@ static int sc_click(void *ctx, event_t *event) {
 int stream_config(void *ctx, event_t *event) {
     if (st.sc_page || !(st.sc_page = page_open("streamconf_page", page_closed, page_keyup)))
         return 0;
-    int n = 3 + st.svc_n, x = svc_soloify ? 2 : 0;
+    int n = 2 + st.svc_n, x = svc_soloify ? 2 : 0;
     void *view = page_list(st.sc_page, st.sc_page, 0, "Configuration", 5 + n + x, LIB_PITCH);
     for (int i = 0; i < 3; ++i)
         st.sc_row[i] = page_row_detail(view, i, "", 0, sc_click), sc_text(i);

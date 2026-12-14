@@ -1,10 +1,10 @@
-/* M1 Plus: Power, V2.1's Idle page by role (upstream 1.6.4's ringnav_powermanager).
+/* M1 Plus: Power, V2.3's Idle page by role (upstream 1.6.4's ringnav_powermanager).
  * patch/navigation.c includes this where the Q2's stands. */
 #if M1PLUS
 extern int stock_shutdown_row_trampoline(widget_t *, event_t *);
 
 static int power_switch_off(int shutdown) {
-    /* V2.1's Auto-shutdown uses a signed word, its Auto-standby a byte. */
+    /* V2.3's Auto-shutdown uses a signed word, its Auto-standby a byte. */
     return shutdown ? *(volatile int *)&g_savepower_mode <= 0 : !g_standbyflag;
 }
 
@@ -36,14 +36,14 @@ int ringnav_m1_shutdown_row(widget_t *win, event_t *event) {
     return power_switch_allowed(win, 1) ? stock_shutdown_row_trampoline(win, event) : 0;
 }
 
-/* V2.1's Idle page (powermanager_page), which System's row names Power (tools/m1plus.py M1_LABELS),
+/* V2.3's Idle page (powermanager_page), which System's row names Power (tools/m1plus.py M1_LABELS),
  * is two swipe pages: the sleep timer, then standby_scrollview's Auto-standby, Auto-shutdown, their
  * minutes and a note. Upstream's Power rows go first on that list, in its order: Standby Limit,
- * Charge Limit, USB DAC Charging (usb_charge.c's, the DAC_CHARGE that V2.1's DAC dialog switches),
- * In-Vehicle Mode (V2.1's car_mode, its System row hidden: m1plus_nav_sysset.c), Battery History
- * and, with Rockbox on the card, Boot to; V2.1's rows follow. V2.1's page finds its rows by name
+ * Charge Limit, USB DAC Charging (usb_charge.c's, the DAC_CHARGE that V2.3's DAC dialog switches),
+ * In-Vehicle Mode (V2.3's car_mode, its System row hidden: m1plus_nav_sysset.c), Battery History
+ * and, with Rockbox on the card, Boot to; V2.3's rows follow. V2.3's page finds its rows by name
  * (widget_lookup), so their place is free, and its list shows five rows, so Battery History is in
- * view. No icons, as V2.1's rows. No Smart Wi-Fi (m1plus_smart_wifi.c), no Wake row (V2.1 has its
+ * view. No icons, as V2.3's rows. No Smart Wi-Fi (m1plus_smart_wifi.c), no Wake row (V2.3 has its
  * own Double Tap, and the knob's press is not Centre) and no Volume Guard (the touch wheel's). */
 int ringnav_powermanager(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };

@@ -278,25 +278,25 @@ static const char *mp3_smpb_text(int fd, long long end, char *t, unsigned cap) {
     return 0;
 }
 
-/* V1.36's hciplayer addresses, each overridable: an M1 Plus build's peq_platform.h
- * (tools/m1plus.py) gives V2.1's. */
+/* V1.39's hciplayer addresses, each overridable: an M1 Plus build's peq_platform.h
+ * (tools/m1plus.py) gives V2.3's. */
 #ifndef AUDIO_DEMUXER
-#define AUDIO_DEMUXER 0x8a0360u /* demux_audio's demuxer_desc */
+#define AUDIO_DEMUXER 0x8a1230u /* demux_audio's demuxer_desc */
 #endif
 #ifndef STOCK_AF_PLAY_ADDR
-#define STOCK_AF_PLAY_ADDR 0x44d0d0u /* af_play, the filter chain */
+#define STOCK_AF_PLAY_ADDR 0x44d840u /* af_play, the filter chain */
 #endif
 #ifndef MP3_SEEK_FILL_ADDR
-#define MP3_SEEK_FILL_ADDR 0xb26254u /* stock's fill-after-seek flag */
+#define MP3_SEEK_FILL_ADDR 0xb26694u /* stock's fill-after-seek flag */
 #endif
 #ifndef DEMUX_READ_DATA_ADDR
-#define DEMUX_READ_DATA_ADDR 0x48498cu
+#define DEMUX_READ_DATA_ADDR 0x4857bcu
 #endif
 #ifndef STOCK_MP3_FILL_ADDR
-#define STOCK_MP3_FILL_ADDR 0x48bf04u /* demux_audio's fill and close */
+#define STOCK_MP3_FILL_ADDR 0x48cd34u /* demux_audio's fill and close */
 #endif
 #ifndef STOCK_MP3_CLOSE_ADDR
-#define STOCK_MP3_CLOSE_ADDR 0x48b564u
+#define STOCK_MP3_CLOSE_ADDR 0x48c394u
 #endif
 static mp3_private *mp3_state(void *d) {
     mp3_private *p = d && AT(d, 0, unsigned) == AUDIO_DEMUXER ? AT(d, 0xc70, mp3_private *) : 0;
@@ -354,8 +354,8 @@ void mp3_gapless_seek(void *d, int at_start) {
         p->held = 0;
         p->guarded = 0;
         p->seeked = at_start ? 2 : 1;
-        /* Stock's fill after a seek (flag 0xb26254, 0x48c138) checks the next frame's header, goes
-         * back, and sizes the first packet from the next frame (0x48c250): the tag frame, cut short
+        /* Stock's fill after a seek (flag 0xb26694, 0x48cf68) checks the next frame's header, goes
+         * back, and sizes the first packet from the next frame (0x48d080): the tag frame, cut short
          * if that one is shorter, loses libmad its sync, and a rewind starts two frames late on
          * VBR. The start needs no checking. */
         if (at_start) *(volatile int *)MP3_SEEK_FILL_ADDR = 0;
@@ -376,7 +376,7 @@ int mp3_read(void *ds, unsigned char *buf, int room) {
     return 8;
 }
 
-/* demux_audio's fill (0x48bf04, the descriptor's slot): the stream stops where the tail tags start.
+/* demux_audio's fill (0x48cd34, the descriptor's slot): the stream stops where the tail tags start.
  */
 int mp3_fill(void *d, void *ds) {
     mp3_private *p = mp3_state(d);

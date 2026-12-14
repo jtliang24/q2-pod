@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""test/hci_wait.py's futex waits on V2.1's hciplayer (patch/peq_player.c's hci_*, m1plus.PLAYER_PROFILE's pause_wait,
+"""test/hci_wait.py's futex waits on V2.3's hciplayer (patch/peq_player.c's hci_*, m1plus.PLAYER_PROFILE's pause_wait,
 cmd_done and idle_wait), then the whole player's wakeups in test/hci_emu.py.
 
 The hooks, as on the Q2: the command handler's wrapper wakes the stopped loop when a command set the play flag
 (set-songurl) and the paused loop when one changed its state (mcl-play's resume), and wakes nothing for a status query;
 the stopped loop waits on the flag while 0, the paused loop on cmd_gen only while no command moved it. A Pause undone
-before the PCM paused releases demo's mute once, through V2.1's DAC helper, on the jack with its DAC open only.
+before the PCM paused releases demo's mute once, through V2.3's DAC helper, on the jack with its DAC open only.
 
-The whole player: stock V2.1's stopped loop sleeps 10 ms a pass and its paused loop 20 ms (the M1 before this, 50 ms)
+The whole player: stock V2.3's stopped loop sleeps 10 ms a pass and its paused loop 20 ms (the M1 before this, 50 ms)
 after its own 20 ms select, so the main thread blocks 100 and 50 times a second (25 paused passes; the M1's, 14). With
 the waits each loop passes once a second, the player blocks 3 and 4 times a second (the rest is stock's floor: the
 command thread's 1 s select and its 10 ms sleep after, the paused loop's select), and set-songurl, mcl-play,
 set-nexturl and mcl-stop still act as soon as the handler has run. demo's half (its paced scheduling,
-MAINSCHEDULING_CALL) stays V2.1's by decision.
-Usage: test/m1plus/hci_wait.py BUILD_DIR [PLAYER]  (PLAYER: another V2.1 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer,
+MAINSCHEDULING_CALL) stays V2.3's by decision.
+Usage: test/m1plus/hci_wait.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer,
 to see stock fail)"""
 import collections, pathlib, shutil, struct, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -30,10 +30,10 @@ build, player = pf.build, pf.player
 work = build/'hci_wait'
 FLAG, HANDLER, NEXT, STOP = P['play_flag'], P['cmd_handler'], P['next_flag'], P['stop_flag']
 STACK, DONE, MPCTX = 0x2008000, 0x2000000, 0x2001000
-IOCTL = P['plt']['ioctl']  # V2.1's ioctl PLT stub, which its DAC helper calls
+IOCTL = P['plt']['ioctl']  # V2.3's ioctl PLT stub, which its DAC helper calls
 WAY, MUTED, DAC_FD = P['output_way'], P['dac_muted'], P['dac_fd']  # V1.32's 0xb10e54, 0xb11584, 0xb1158c
 DAC_RELEASE_MS = 130  # peq_player.c's: a resume on the jack waits this long for the DAC's mute line
-IDLE_DONE = P['idle_wait'][0] + 0x14  # past the stopped loop: the flag was seen set (0x42d84c)
+IDLE_DONE = P['idle_wait'][0] + 0x30  # past the stopped loop: the flag was seen set (0x42da58)
 failures = []
 
 
@@ -49,7 +49,7 @@ def hooks():
     sites = [(P[k][0], jal(ps[P[k][2]])) for k in ('pause_wait', 'cmd_done', 'idle_wait')]
     got = [struct.unpack_from('<I', raw, fileoff(raw, a))[0] for a, _ in sites]
     check(got == [w for _, w in sites], f'the three waits are jal hci_*: {[hex(w) for w in got]}')
-    check(struct.unpack_from('<I', raw, fileoff(raw, 0x42ff2c))[0] == 0x24044e20, "the pause wait's slot is stock's 20000")
+    check(struct.unpack_from('<I', raw, fileoff(raw, P['pause_wait'][0] + 4))[0] == 0x24044e20, "the pause wait's slot is stock's 20000")
     if got != [w for _, w in sites]: return  # stock: nothing of the payload's to call
     gen = ps['cmd_gen']
     check({'ao_init', 'ao_uninit', 'dac_resume'} <= set(ps), 'the output side is linked: ao_init, ao_uninit, dac_resume')
@@ -97,7 +97,7 @@ def hooks():
     word(u, gen, 6); call(u, 'hci_pause_wait')
     check(seen == [(4238, gen, 128, 5)], f'the paused loop waits only while cmd_gen is as last seen: {seen}')
     # A Pause undone with no PCM pause (test/hci_wait.py's): no resume will come, so demo's mute(2) is released here,
-    # once, through V2.1's helper (0x43ae74) and its ioctl. After a real pause, or Pause alone, resume's to do.
+    # once, through V2.3's helper (0x43b7a4) and its ioctl. After a real pause, or Pause alone, resume's to do.
     def tap(state, muted=0, way=0, fd=5, then=2):
         u, seen = machine_with(lambda u: word(u, MPCTX + 4, then))
         word(u, MPCTX + 4, state), word(u, MUTED, muted), word(u, WAY, way), word(u, DAC_FD, fd)

@@ -4,20 +4,23 @@ a place, a listen and the state record (resume, library_lists.c's Most Played, s
 limit, watchdog and q2-state)."""
 import ctypes as C
 import re
+import sqlite3
 import struct
 
 import pytest
 
 import host
 import test_nav_loop as NL  # Now Playing's update (NP_UPDATE) and the window manager's paint (Wm)
-from conftest import O, Deques, Files, Rows, claim, favdir_card, fnv1a, high_halves, in_fork, libc, ui_name
+from conftest import O, Config, Deques, Files, Rows, claim, favdir_card, fnv1a, high_halves, in_fork, libc, ui_name
 from test_nav_display_library import Ple  # playlists.c's editor state
 from test_navigation import directory
 from test_coverflow import PLAYLISTS, Cf  # coverflow.c's state, and its scope for the playlists' covers
 from test_e2e_library import QA  # queue_menu.c's actions by name
+from test_playlist_art import real_sqlite
+from test_playlist_repair import PLAYLIST, Repair  # playlist_repair.c's state
 
 W_X, W_PARENT, W_EMITTER = O['W_X'], O['W_PARENT'], O['W_EMITTER']
-EMIT_TYPE, EMIT_PENDING_REMOVE, EMIT_NEXT = O['EMIT_TYPE'], O['EMIT_PENDING_REMOVE'], O['EMIT_NEXT']
+EMIT_TYPE, EMIT_NEXT = O['EMIT_TYPE'], O['EMIT_NEXT']
 EVENT_TYPE, EVENT_KEY, EVENT_X, EVENT_Y, EVENT_TARGET = (O[k] for k in ('EVENT_TYPE', 'EVENT_KEY', 'EVENT_X', 'EVENT_Y',
                                                                          'EVENT_TARGET'))
 EVT_DESTROY, EVT_CLICK, EVT_KEY_UP, EVT_IM_ACTION = O['EVT_DESTROY'], O['EVT_CLICK'], O['EVT_KEY_UP'], O['EVT_IM_ACTION']
@@ -26,14 +29,14 @@ KEY_PLAY, KEY_RETURN, KEY_BACK_BTN, KEY_FWD_BTN = O['KEY_PLAY'], O['KEY_RETURN']
 KEY_NEXT = O['KEY_NEXT']
 REC_ID, REC_NAME, REC_PATH, REC_TITLE, REC_ALBUM, REC_ARTIST = (O[k] for k in ('REC_ID', 'REC_NAME', 'REC_PATH', 'REC_TITLE',
                                                                               'REC_ALBUM', 'REC_ARTIST'))
-REC_TYPE, REC_TRACK, REC_DISC, REC_CUE_START, REC_CUE_END = (O[k] for k in ('REC_TYPE', 'REC_TRACK', 'REC_DISC',
-                                                                            'REC_CUE_START', 'REC_CUE_END'))
+REC_TYPE, REC_TRACK, REC_DISC, REC_CUE_START = (O[k] for k in ('REC_TYPE', 'REC_TRACK', 'REC_DISC',
+                                                                            'REC_CUE_START'))
 TIMER_CTX, INPUT_KEYS, INPUT_KEY_SIZE, INPUT_KEY_TIME = O['TIMER_CTX'], O['INPUT_KEYS'], O['INPUT_KEY_SIZE'], O['INPUT_KEY_TIME']
 PLAYLIST_ADD_MODE, G_ALLSELECT_FLAG = O['PLAYLIST_ADD_MODE'], O['G_ALLSELECT_FLAG']
 STOP = 11
-PLAYLIST_PICK, PLAYLIST_KEYUP = 0x4b4840, 0x4f2394  # playlists.c's stock handlers
+PLAYLIST_PICK, PLAYLIST_KEYUP = 0x4b49b0, 0x4f2a24  # playlists.c's stock handlers
 PL_SELECT_ALL, PL_NEW, PL_EDIT, PL_IMPORT, PL_EXPORT, PL_DELETE, PL_DONE = range(7)
-PL_STOCK = [0x4b46a4, 0x4b45a4, 0x4b44d4, 0x4b5e18, 0x4b5c70, 0x4b5b08, 0x4b45ec]  # pl_stock[]: stock's own handlers
+PL_STOCK = [0x4b4814, 0x4b4714, 0x4b4644, 0x4b5f88, 0x4b5de0, 0x4b5c78, 0x4b475c]  # pl_stock[]: stock's own handlers
 PL_MARK_X = 333
 SETS = host.tools_theme.geometry_sets(host.tools_theme.builtins())
 THEMES = host.tools_theme.builtins()
@@ -505,7 +508,7 @@ class Table:
                 self.saved = dict(self.rows)
             elif s == 'rollback':
                 self.rows = self.saved
-            elif s in ('commit', 'PRAGMA busy_timeout=500'):  # pl_db's wait for a reader
+            elif s in ('commit', 'PRAGMA busy_timeout=500'):  # lib_db_open's wait for a reader
                 pass
             elif m := re.fullmatch(r'select id,fileurl,time,time_end from playlist where cd_num=(-?\d+) and id in \((-?\d+),(-?\d+)\)', s):
                 dest, a, b = map(int, m.groups())
@@ -1058,9 +1061,11 @@ class Playlists:
     """Stock's playlist_page as its init and every rebuild (stock_playlist_trampoline) leave it: the toolbar
     (view_navbar), its title and the buttons bound to stock's handlers; the list (scroll_view): Import and Export's
     tile row (none in the picker), then a row a playlist, its button bound to PLAYLIST_PICK holding the art, view_info
-    (name and "N songs"), its dots img_more<i> and select mode's mark img_choice."""
+    (name and "N songs"), its dots img_more<i> and select mode's mark img_choice. Playlist View is List: the list
+    is what these test."""
     def __init__(self, fw, ui, recs, counts=(12, 1, 0), add=0):
         self.fw, self.ui, self.counts = fw, ui, counts
+        Config(fw, PLAYLISTCF=0)
         self.deques = Deques(fw)
         self.names = ['Gym', 'Road Trip', 'Sleep'][:len(counts)]
         self.headers = [recs(name=n, title=n, disc=i + 1, id_=i + 1) for i, n in enumerate(self.names)]
@@ -1157,6 +1162,14 @@ def test_classic_playlists_hide_stocks_tiles_and_bind_their_own_keys(classic, ui
     assert all(ui.handlers(p.playlist(i), EVT_CLICK) == [ui.fn('pl_pick')] for i in range(3))  # one: AWTK runs the newest first
 
 
+def test_playlists_open_as_covers_with_no_key_saved(classic, ui, fw):
+    """Playlist View starts as Cover Flow: a Q2 that never set the row opens Playlists veiled, the covers next pass."""
+    p = classic()
+    Config(fw)  # no PLAYLISTCF
+    p.ring(p.win)
+    assert ui.fn('playlists__pl_cf_open') in ui.pending()
+
+
 def test_an_empty_list_says_so_and_offers_import(classic, ui):
     p = classic(counts=())
     p.ring(p.win)
@@ -1241,11 +1254,12 @@ def menu_over_the_covers(fw, ui, classic, st, qm, action):
     return covers, dialog, cf
 
 
-@pytest.mark.parametrize('action, stock', [('NEW_PLAYLIST', PL_NEW), ('EDIT_PLAYLISTS', PL_EDIT)])
+@pytest.mark.parametrize('action, stock', [('NEW_PLAYLIST', PL_NEW), ('EDIT_PLAYLISTS', PL_EDIT),
+                                           ('IMPORT_PLAYLISTS', PL_IMPORT)])
 def test_the_covers_menu_runs_the_page_s_own_row_once_the_menu_has_gone(fw, ui, classic, st, qm, action, stock):
-    """New Playlist and Select Playlists… from the hold's menu over the covers: nothing runs inside the menu's close;
-    the pass after, the covers close over the Playlists page; the pass after that, the page's own row runs stock's
-    handler, as a click on it does."""
+    """New Playlist, Select Playlists… and Import Playlists from the hold's menu over the covers: nothing runs inside
+    the menu's close; the pass after, the covers close over the Playlists page; the pass after that, the page's own
+    row runs stock's handler, as a click on it does, and nothing else opens."""
     covers, dialog, _ = menu_over_the_covers(fw, ui, classic, st, qm, action)
     fw.fn('queue_menu__qm_run', C.c_int, C.c_void_p)(None)
     assert dialog not in ui.stack and covers in ui.stack and not ui.dispatched
@@ -1254,6 +1268,7 @@ def test_the_covers_menu_runs_the_page_s_own_row_once_the_menu_has_gone(fw, ui, 
     assert covers not in ui.stack and not ui.dispatched
     ui.due('pl_due')
     assert [ui.handlers(t, EVT_CLICK) for t, _ in ui.dispatched] == [[PL_STOCK[stock]]]
+    assert not ui.contexts and not ui.toasts
 
 
 def test_the_covers_gone_before_the_pass_after_the_menu_runs_nothing(fw, ui, classic, st, qm):
@@ -1484,6 +1499,33 @@ def test_go_to_artist_opens_artistinfo_with_the_class_and_record(fw, ui, qm, rec
     assert seen == [(0xf004, r)] and ui.handlers(ui.top(), EVT_WINDOW_CLOSE) == [ui.fn('qm_restore')]
 
 
+def artist_named(ui):
+    """The artists Go to Artist opens pages for, read off each page's record as it opens."""
+    seen = []
+    ui.routes['localmusic/artistinfo_page'] = lambda ctx: seen.append(field(C.c_void_p.from_address(ctx + 8).value, REC_ARTIST)) or ui.window('artistinfo_page')
+    return seen
+
+
+@pytest.mark.parametrize('artist_type, album_artist, named', [(1, 'The Beatles', 'The Beatles'), (1, '', 'Paul McCartney'),
+                                                             (0, 'The Beatles', 'Paul McCartney')])
+def test_go_to_artist_names_the_artist_as_artists_groups_them(fw, ui, recs, artist_type, album_artist, named):
+    seen = artist_named(ui)
+    fw.var('fw_ctx_artist_type', C.c_int).value = artist_type
+    r = recs(artist='Paul McCartney', album_artist=album_artist, path='/mnt/mmc/p.flac')
+    fw.fn('queue_menu__qm_goto', None, C.c_void_p, C.c_int)(r, 0)
+    assert seen == [named] and field(r, REC_ARTIST) == 'Paul McCartney'  # a copy is named, the row stays
+
+
+def test_go_to_artist_takes_the_playing_files_album_artist_a_folder_row_lacks(fw, ui, recs):
+    seen = artist_named(ui)
+    fw.var('fw_ctx_artist_type', C.c_int).value = 1
+    info = fw.var('fw_ctx_g_play_id3_info', C.c_char * 2716)
+    C.memmove(info, b'/mnt/mmc/p.flac\0', 16)
+    C.memmove(C.addressof(info) + O['ID3_ALBUM'] + O['MUSIC_INFO_ALBUM_ARTIST'], b'The Beatles\0', 12)
+    fw.fn('queue_menu__qm_goto', None, C.c_void_p, C.c_int)(recs(artist='Paul McCartney', path='/mnt/mmc/p.flac'), 0)
+    assert seen == ['The Beatles']
+
+
 def test_a_go_to_that_opened_nothing_keeps_no_restore(fw, ui, st, recs):
     under = ui.window('playing_page')
     fw.fn('queue_menu__qm_goto', None, C.c_void_p, C.c_int)(recs(album='A'), 1)
@@ -1607,8 +1649,8 @@ def song(recs, n, **kw):
                 artist=kw.pop('artist', 'The Beatles'), **kw)
 
 
-PLAYING_ROWS = ['Play Next', 'Add to Queue', 'View Queue', 'Add to Favourites', 'Add to Playlist', 'Go to Album',
-                'Go to Artist', 'Shuffle', 'Repeat', 'Group by: Album']
+PLAYING_ROWS = ['Play Next', 'Add to Queue', 'View Queue', 'Save Queue as Playlist', 'Add to Favourites',
+                'Add to Playlist', 'Go to Album', 'Go to Artist', 'Shuffle', 'Repeat', 'Group by: Album']
 
 
 def test_holding_play_on_now_playing_opens_its_menu(hold, recs, ui, st):
@@ -1626,7 +1668,7 @@ def test_now_playings_menu_offers_its_folder_rating_and_more(hold, recs, ui, st)
     st('np_win', C.c_void_p).value = hold.page
     ui.nodes[ui.child(hold.page, 'image')].name = 'img_more'
     hold.hold()
-    assert hold.menu() == PLAYING_ROWS[:7] + ['Go to Folder'] + PLAYING_ROWS[7:] + ['Rate', 'More…']
+    assert hold.menu() == PLAYING_ROWS[:8] + ['Go to Folder'] + PLAYING_ROWS[8:] + ['Rate', 'More…']
 
 
 def test_a_favourite_reads_remove_and_its_rating_full(hold, recs, ui, st):
@@ -1647,6 +1689,14 @@ def test_go_to_is_left_out_where_its_page_is_open(hold, recs, ui):
     hold.hold()
     rows = hold.menu()
     assert 'Go to Album' not in rows and 'Go to Artist' not in rows
+
+
+@pytest.mark.parametrize('artist_type', [0, 1])
+def test_a_song_tagged_only_with_an_album_artist_goes_to_it_under_album_artist(hold, recs, fw, artist_type):
+    fw.var('fw_ctx_artist_type', C.c_int).value = artist_type
+    hold.now_playing([recs(path=f'/mnt/mmc/{i}.flac', album='Abbey Road', album_artist='The Beatles') for i in range(3)])
+    hold.hold()
+    assert ('Go to Artist' in hold.menu()) == bool(artist_type)
 
 
 def test_an_untagged_song_has_no_go_to(hold, recs):
@@ -1747,6 +1797,44 @@ def test_view_queue_opens_stocks_queue_in_order(hold, recs, ui):
     hold.menu()
     hold.pick('View Queue')
     assert ui.went[-1] == 'playerqueue_page'
+
+
+@pytest.mark.parametrize('failure', ['', 'missing track', 'insert error', 'queue changed'])
+def test_save_queue_as_playlist(hold, recs, fw, ui, tmp_path, failure):
+    path = tmp_path / 'database.db'
+    first, second = "/mnt/mmc/It's here.flac", '/mnt/mmc/Cue.flac'
+    with sqlite3.connect(path) as db:
+        db.execute(PLAYLIST)
+        db.execute("insert into playlist(id, filename, cd_num) values(3, 'Queue 1', 3)")
+        if failure == 'insert error':
+            db.execute("create trigger fail before insert on playlist when new.time=120 "
+                       "begin select raise(abort, 'write failed'); end;")
+    real_sqlite(fw, path)
+    hold.card.files[first] = b''
+    if failure != 'missing track':
+        hold.card.files[second] = b''
+    a, b = recs(path=first, title="It's here"), recs(path=second, cue=120, end=155, track=2)
+    hold.now_playing([a, b, a])
+    hold.hold()
+    hold.menu()
+    if failure == 'queue changed':
+        hold.deques[hold.queue][2] = b
+    hold.pick('Save Queue as Playlist')
+    assert fw.var('g_delete_flag', C.c_ubyte).value == (0 if failure else 1)
+
+    with sqlite3.connect(path) as db:
+        assert db.execute('select filename from playlist where id=3').fetchone() == ('Queue 1',)
+        saved = db.execute('select fileurl, name, track, time, time_end from playlist '
+                           'where cd_num=0 and id>100 order by id').fetchall()
+        if failure:
+            assert db.execute('select count(*) from playlist').fetchone() == (1,)
+            assert ui.toasts == ['Queue unchanged' if failure == 'queue changed' else 'Could not save playlist']
+        else:
+            assert db.execute('select filename from playlist where id=0').fetchone() == ('Queue 2',)
+            assert saved == [(first, "It's here", 0, 0, 0), (second, 'Cue.flac', 2, 120, 155),
+                             (first, "It's here", 0, 0, 0)]
+            assert ui.toasts == ['Saved as Queue 2']
+            assert hold.deques[hold.queue] == [a, b, a]
 
 
 def test_add_to_queue_appends_the_song(hold, recs, ui):
@@ -1957,6 +2045,30 @@ def test_a_choice_is_its_sort_text_past_the_colon(fw, text, word):
     assert fw.fn('after_colon', C.c_char_p, C.c_char_p)(text) == word
 
 
+def test_a_playlist_cover_s_hold_under_classic_adds_new_playlist_and_select_playlists(hold, classic, ui, fw):
+    """Classic's Playlists page has no toolbar: its covers' menu offers the list's own two rows."""
+    p = classic()
+    cf = cover_flow(fw, ui, 1)  # COVERS
+    slide = C.create_string_buffer(0x100)
+    cf.slide, cf.albums, cf.scoped = C.addressof(slide), p.deques.new([p.headers[1]]), PLAYLISTS  # Road Trip's cover
+    hold.hold()
+    assert hold.menu() == ['Play Next', 'Add to Queue', 'Shuffle', 'Repair Playlist', 'More…', 'New Playlist',
+                           'Select Playlists…']
+
+
+def test_a_playlist_cover_s_hold_under_a_toolbar_adds_new_playlist_and_import_playlists(hold, ui, fw, st, recs,
+                                                                                         stock_globals):
+    """Minimal's and Modern's Playlists page imports from its Import tile, which the covers hide: their menu offers it."""
+    use_set(st, MINIMAL)
+    p = Playlists(fw, ui, recs)
+    cf = cover_flow(fw, ui, 1)  # COVERS
+    slide = C.create_string_buffer(0x100)
+    cf.slide, cf.albums, cf.scoped = C.addressof(slide), p.deques.new([p.headers[1]]), PLAYLISTS  # Road Trip's cover
+    hold.hold()
+    assert hold.menu() == ['Play Next', 'Add to Queue', 'Shuffle', 'Repair Playlist', 'More…', 'New Playlist',
+                           'Import Playlists']
+
+
 def test_go_to_folder_opens_the_songs_folder(hold, recs, ui, st):
     hold.now_playing([song(recs, i) for i in range(3)])
     hold.folders.add('/mnt/mmc/Music')
@@ -2073,7 +2185,7 @@ def test_a_play_next_stocks_shuffle_holds_goes_first_in_up_next(hold, recs, ui, 
     hold.hold()
     hold.menu()
     hold.pick('View Queue')
-    assert ui.nodes[ui.top()].name == 'upnext_page' and up_next_rows(ui)[0] == 'Song 0'
+    assert ui.nodes[ui.top()].name == 'upnext_page' and up_next_rows(ui)[:2] == ['\u25b6 Song 0', 'Song 0']  # playing, then next
 
 
 SHUFFLE = ['Off', 'All Songs', 'Songs in Album', 'Albums', 'Albums and Songs']  # stock's play modes, in its order
@@ -2218,7 +2330,7 @@ def picker(hold, recs, ui, fw, playlists=2):
         nav = ui.child(win, 'view')
         ui.nodes[nav].name = 'view_navbar'
         title = ui.child(nav, 'hscroll_label')
-        ui.nodes[title].name, ui.nodes[title].text = 'scrlabel_title', 'local_playlist'  # stock's tr_text (0x4b4ecc)
+        ui.nodes[title].name, ui.nodes[title].text = 'scrlabel_title', 'local_playlist'  # stock's tr_text (0x4b503c)
         for i in range(playlists):
             rows.append(ui.child(win, 'button'))
             ui.nodes[rows[-1]].name = str(i)
@@ -2366,7 +2478,7 @@ def test_a_song_rows_add_to_playlist_stays_stocks_with_the_row_selected(hold, re
 
 
 # Every row of more than a song adds its own songs, as Play Next queues them.
-def held_row(hold, recs, ui, fw, kind, songs):
+def held_row(hold, recs, fw, kind, songs):
     """A held row of kind whose songs stock's query for it answers; the menu up. The class stock's add takes them as."""
     if kind == 'folder':
         C.memmove(C.addressof(fw.var('fw_ctx_g_folder_path', C.c_char)), b'/mnt/mmc/Music\0', 15)
@@ -2404,7 +2516,7 @@ def test_a_row_of_songs_adds_the_songs_play_next_would_queue(hold, recs, ui, st,
     songs = [song(recs, i, track=i + 1) for i in range(3)]
     rows, headers = picker(hold, recs, ui, fw)
     lists = Lists(hold, fw)
-    cls = held_row(hold, recs, ui, fw, kind, songs)
+    cls = held_row(hold, recs, fw, kind, songs)
     hold.pick('Add to Playlist')
     assert selections(fw) == [] and st('qm_playlist', C.c_void_p).value == ui.top()
     assert all(ui.handlers(r, EVT_CLICK) == [ui.fn('qm_playlist_pick')] for r in rows)  # never stock's pick
@@ -2416,6 +2528,7 @@ def test_a_row_of_songs_adds_the_songs_play_next_would_queue(hold, recs, ui, st,
 @pytest.mark.parametrize('kind', ROWS_OF_SONGS + ('cover',))
 @pytest.mark.parametrize('count, toast', [(0, 'No songs yet'), (500, None), (501, 'Too many songs to add')])
 def test_add_to_playlist_is_refused_before_the_picker_for_no_songs_or_too_many(hold, recs, ui, st, fw, kind, count, toast):
+    Config(fw, CFDUPSONGS=0)  # one song, count times: Hide Duplicate Songs would keep one
     songs = [song(recs, 0)] * count
     rows, headers = picker(hold, recs, ui, fw)
     lists = Lists(hold, fw)
@@ -2424,7 +2537,7 @@ def test_add_to_playlist_is_refused_before_the_picker_for_no_songs_or_too_many(h
         held_cover(hold, recs, ui, fw, songs)
         made += 1  # its covers' list
     else:
-        held_row(hold, recs, ui, fw, kind, songs)
+        held_row(hold, recs, fw, kind, songs)
         made += 1  # its page's list
     hold.pick('Add to Playlist')
     assert ui.toasts == ([toast] if toast else [])
@@ -2752,7 +2865,7 @@ def test_an_albums_rows_add_leaves_the_kept_albums_list_as_it_was(hold, recs, ui
     songs = [song(recs, i, track=i + 1) for i in range(3)]
     rows, headers = picker(hold, recs, ui, fw)
     lists = Lists(hold, fw)
-    held_row(hold, recs, ui, fw, 'albums', songs)
+    held_row(hold, recs, fw, 'albums', songs)
     show = fw.var('fw_ctx_p_deque_showlist', C.c_uint).value
     fw.var('fw_ctx_tools_pdeq_directory', C.c_uint).value = hold.deques.new()  # stock's staging deque, empty
     fw.fn('albums_made', None, C.c_int, C.c_uint)(1, fw.var('library_gen', C.c_uint).value)
@@ -3102,6 +3215,27 @@ def test_a_playlist_rows_more_opens_its_dots_page(hold, recs, ui, st, fw, stock_
     assert hold.menu() == ['Play Next', 'Add to Queue', 'Shuffle', 'Repair Playlist', 'More…'] and hold.title() == 'Road Trip'
     hold.pick('More…')
     assert ui.contexts[-1] == ('localmusic/playlistsmore_page', 1)
+
+
+@pytest.mark.parametrize('cd_num, repair', [(-1, False), (0, True), (100, True), (101, False)])
+def test_repair_playlist_is_a_user_playlist_s_from_cd_num_0_to_100(hold, recs, ui, fw, stock_globals, cd_num, repair):
+    p = Playlists(fw, ui, recs)
+    struct.pack_into('<i', (C.c_char * 0x60).from_address(p.headers[1]), REC_DISC, cd_num)  # Road Trip's
+    p.ring(p.win)
+    fw.fn('ringnav_select', None, C.c_void_p, C.c_int, C.c_int)(p.view, 3, 5)  # Import, Export, Gym, then Road Trip
+    hold.hold()
+    assert hold.menu() == ['Play Next', 'Add to Queue', 'Shuffle'] + ['Repair Playlist'] * repair + ['More…']
+
+
+def test_repair_playlist_picked_starts_that_playlist_s_repair(hold, recs, ui, fw, stock_globals):
+    p = Playlists(fw, ui, recs)
+    hold.card.files['/tmp/mmc_add'] = b''  # the card is in
+    p.ring(p.win)
+    fw.fn('ringnav_select', None, C.c_void_p, C.c_int, C.c_int)(p.view, 3, 5)  # Road Trip, cd_num 2
+    hold.hold()
+    hold.menu()
+    hold.pick('Repair Playlist')
+    assert fw.var('playlist_repair__rp', Repair).cd == 2 and len(fw.calls('fw_pthread_create')) == 1
 
 
 @pytest.mark.parametrize('add, menu', [(0, ['Play Next', 'Add to Queue', 'Shuffle', 'Repair Playlist', 'More…']), (1, None)])
@@ -3965,7 +4099,7 @@ def rec_hash(fw, r):
     return fw.fn('rec_hash', C.c_uint, C.c_void_p)(r)
 
 
-def shuffle_queue(fw, recs, mcl, n=4):
+def shuffle_queue(fw, recs, n=4):
     deques = Deques(fw)
     songs = [recs(path=f'/mnt/mmc/{i}.flac') for i in range(n)]
     fw.var('fw_ctx_mcl_pdeqplaylist', C.c_uint).value = deques.new(songs)
@@ -3973,7 +4107,7 @@ def shuffle_queue(fw, recs, mcl, n=4):
 
 
 def test_a_play_next_held_for_stocks_shuffle_plays_next_once(fw, recs, mcl, st):
-    deques, songs = shuffle_queue(fw, recs, mcl)
+    deques, songs = shuffle_queue(fw, recs)
     st('qm_forced', C.c_uint).value, st('qm_forced_hash', C.c_uint).value = 3, rec_hash(fw, songs[2])
     fw.mock('mcl_shuffle_pick', lambda forward, *_: setattr(mcl, 'pos', 1) or 0x10)
     shuffle = fw.fn('ringnav_shuffle', C.c_int, C.c_int)
@@ -3982,7 +4116,7 @@ def test_a_play_next_held_for_stocks_shuffle_plays_next_once(fw, recs, mcl, st):
 
 
 def test_a_play_next_whose_track_moved_is_dropped(fw, recs, mcl, st):
-    deques, songs = shuffle_queue(fw, recs, mcl)
+    deques, songs = shuffle_queue(fw, recs)
     st('qm_forced', C.c_uint).value, st('qm_forced_hash', C.c_uint).value = 3, rec_hash(fw, songs[1])
     assert fw.fn('shuffle_forced', C.c_int)() == -1
     fw.mock('mcl_shuffle_pick', lambda forward, *_: setattr(mcl, 'pos', 3))
@@ -3992,13 +4126,13 @@ def test_a_play_next_whose_track_moved_is_dropped(fw, recs, mcl, st):
 
 @pytest.mark.parametrize('forced', [0, 5])
 def test_no_play_next_is_none(fw, recs, mcl, st, forced):
-    shuffle_queue(fw, recs, mcl)
+    shuffle_queue(fw, recs)
     st('qm_forced', C.c_uint).value = forced
     assert fw.fn('shuffle_forced', C.c_int)() == -1
 
 
 def test_next_after_previous_in_stocks_shuffle_returns_to_the_track_it_left(fw, recs, mcl):
-    shuffle_queue(fw, recs, mcl)
+    shuffle_queue(fw, recs)
     mcl.mode, mcl.pos = 2, 2
     fw.mock('stock_prev_trampoline', lambda *_: setattr(mcl, 'pos', 1))
     fw.fn('ringnav_prev', C.c_int)()
@@ -4008,7 +4142,7 @@ def test_next_after_previous_in_stocks_shuffle_returns_to_the_track_it_left(fw, 
 
 
 def test_next_in_stocks_shuffle_is_the_track_drawn_ahead_for_crossfade(fw, recs, mcl):
-    deques, songs = shuffle_queue(fw, recs, mcl)
+    deques, songs = shuffle_queue(fw, recs)
     mcl.mode, mcl.pos = 2, 0
     drawn = [C.c_int(3), C.c_int(3)]  # stock's unplayed pool: index 3 whatever the draw
     C.c_uint64.from_address(O['MCL_POOL']).value = deques.new([C.addressof(d) for d in drawn])

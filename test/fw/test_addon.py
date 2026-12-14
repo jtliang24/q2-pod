@@ -11,11 +11,12 @@ import pytest
 
 import faults
 import host
-from conftest import O, SPOT_FAIL, SPOT_NOSOCK, SPOT_OK, Config, Deques, Dirent, Game, block, card_fread, claim, fake_lists, fnv1a, high_halves, libc, text
+from conftest import O, SPOT_FAIL, SPOT_NOSOCK, SPOT_OK, Config, Deques, Dirent, Game, block, card_fread, claim, fake_lists, fnv1a, high_halves, key_event, libc, text
 from fuzz import hostile
 from test_coverflow import png  # an icon's header
 from test_netupdate import JOB_INSTALL, JOB_REMOVE, SH_CANCELLED, SH_CARD, SH_NET, SH_OK, Sh, Store, needing  # test_netupdate.py keeps netupdate.c's App Store mirror
-from test_radio import SPOT_SOCK, Hs, Rd, Sp, execl, mixer  # noqa: F401  the mirrors; the child's execl calls; USB_MIXER, for a USB DAC's volume
+from test_headset import Hs  # each file keeps its own state's mirror
+from test_streaming import SPOT_SOCK, Sp
 from test_tidal import Au, Queue, free_stubbed  # test_tidal.py keeps tidal.c's au mirror
 from test_nav_loop import toasts
 
@@ -45,7 +46,8 @@ class App(C.Structure):
                                          'nowifi', 'row', 'wifi', 'wifi_off')),
                 *((n, C.c_uint) for n in ('polled', 'launch_at', 'restart_at', 'play')), ('baricon', C.c_char * 56),
                 ('barword', C.c_char * 12), ('barw', C.c_int), ('root', C.c_int), ('takeover', C.c_int), ('player', C.c_int), ('lang', C.c_int),
-                ('needs', (C.c_char * 16) * 4), ('nneeds', C.c_int), ('bt', C.c_int), ('secrets', C.c_int)]
+                ('needs', (C.c_char * 16) * 4), ('nneeds', C.c_int), ('bt', C.c_int), ('secrets', C.c_int), ('wifiplay', C.c_int),
+                ('wifi_hold', C.c_int), ('source', C.c_int)]
 
 
 class Ap(C.Structure):
@@ -54,7 +56,7 @@ class Ap(C.Structure):
 
 class Sm(C.Structure):
     _fields_ = [('app', C.c_void_p), ('dir', C.c_char * 160), ('last', C.c_char * 192), ('playing', C.c_char * 512), ('state', C.c_int),
-                ('timer', C.c_uint), ('seen', C.c_long), ('m3u', C.c_int), ('urls', C.c_int), ('next', C.c_int), ('more', C.c_int), ('first', C.c_char * 512),
+                ('timer', C.c_uint), ('seen', C.c_long), ('m3u', C.c_int), ('urls', C.c_int), ('stations', C.c_int), ('next', C.c_int), ('more', C.c_int), ('first', C.c_char * 512),
                 ('want', C.c_char * 512), ('loads', C.c_uint), ('seq', C.c_char * 24)]
 
 
@@ -69,7 +71,7 @@ class Req(C.Structure):
 
 
 class Lv(C.Structure):
-    _fields_ = [*((n, C.c_int) for n in ('state', 'n', 'sel', 'live', 'retry', 'nosock', 'slow', 'art', 'find', 'sort')),
+    _fields_ = [*((n, C.c_int) for n in ('state', 'n', 'sel', 'live', 'retry', 'nosock', 'slow', 'art', 'find', 'sort', 'covers')),
                 *((n, C.c_uint) for n in ('since', 'base', 'id', 'hash', 'key')),
                 ('title', C.c_char * 128), ('note', C.c_char * 128), ('op', C.c_char * 16), ('args', C.c_char * 400)]
 
@@ -220,6 +222,21 @@ def ap(fw):
     return fw.var('addon__ap', Ap)
 
 
+def execl(fw):
+    """The child's execl calls, each up to its NULL (the stub sees six arguments), read while its stack holds them."""
+    calls = []
+
+    def run(*args):
+        calls.append([])
+        for a in args:
+            if not a:
+                break
+            calls[-1].append(C.string_at(a))
+        return -1
+    fw.mock('fw_execl', run)
+    return calls
+
+
 def valid_id(fw, s):
     return fw.fn('valid_id', C.c_int, C.c_void_p)(block(fw, s))
 
@@ -229,6 +246,12 @@ def valid_id(fw, s):
     (b'', 0), (b'a' * 16, 0), (b'A', 0), (b'a b', 0), (b'a;b', 0), (b'a/b', 0), (b"a'b", 0), (b'a.b', 0), (b'$(x)', 0), (b'\xc3\xa9', 0),
 ])
 def test_an_id_goes_into_shell_commands(fw, s, ok):
+    assert valid_id(fw, s) == ok
+
+
+@pytest.mark.parametrize('s,ok', [(b'coverflow', 0), (b'downpic', 0), (b'q2', 0), (b'sldp', 0), (b'tidal', 0),
+                                  (b'downpics', 1), (b'q2-downpic', 1), (b'q', 1), (b'tida', 1)])
+def test_the_firmware_s_own_card_folders_are_no_app_s_id(fw, s, ok):
     assert valid_id(fw, s) == ok
 
 
@@ -390,14 +413,18 @@ def test_a_drop_that_doesn_t_take_ends_the_child_before_anything_runs(fw, fails)
     assert os.waitpid(child, 0)[1] == 126 << 8  # the next drop (97) and the exec (99) never came
 
 
+def shelf(fw, repo):
+    table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
+    fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(repo, table, 1)
+
+
 def wake_with_needs(fw, apps, wake=b'a', files=(), replacing=None):
     """The runs (their /bin/sh lines) addon_wake(wake) starts on a card of apps (all root=1, so system() records them)."""
     world = card(fw, **apps)
     world.files.update({k: b'1' for k in files})
     scan(fw)
     if replacing:  # the App Store installing it
-        table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-        fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(b'me/' + replacing, table, 1)
+        shelf(fw, b'me/' + replacing)
         sh = fw.var('netupdate__sh', Sh)
         sh.running, sh.job, sh.app = 1, JOB_INSTALL, 0
     assert fw.fn('addon_wake', C.c_int, C.c_char_p)(wake) == 1
@@ -481,8 +508,7 @@ def test_an_app_being_replaced_starts_nothing_it_needs(fw):
     """A wifi=1 app the App Store is updating isn't started, and neither is what it needs, at every Wi-Fi pass."""
     world = card(fw, a=b'root=1\nneeds=v\n', v=b'root=1\n')
     scan(fw)
-    table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-    fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(b'me/a', table, 1)
+    shelf(fw, b'me/a')
     sh = fw.var('netupdate__sh', Sh)
     sh.running, sh.job, sh.app = 1, JOB_INSTALL, 0
     fw.fn('addon_wake', C.c_int, C.c_char_p)(b'a')
@@ -701,6 +727,16 @@ def test_only_a_dot_folder_with_a_valid_id_is_an_app(fw):
     assert scan(fw) == 1 and ap(fw).n == 1 and names(fw, 'addon_name') == [None, b'Ok', None]
 
 
+def test_a_q2app_in_stock_s_lyrics_folder_makes_no_app(fw):
+    """A streamed song's lyrics are saved in .downpic under its title, with no extension: three songs called
+    q2app, run and q2-downpic would otherwise be a card app, with a launcher the firmware starts."""
+    world = card(fw, ok=b'name=Ok\n')
+    world.dirs[b'/mnt/mmc'].append(b'.downpic')
+    for name, text in (b'q2app', b'[00:01.00]wifi=1\n'), (b'run', b'[00:01.00]$(reboot)\n'), (b'q2-downpic', b'[00:01.00]la\n'):
+        world.files[b'/mnt/mmc/.downpic/' + name] = text
+    assert scan(fw) == 1 and ap(fw).n == 1 and names(fw, 'addon_name') == [None, b'Ok', None]
+
+
 def test_boot_to_lists_the_takeover_apps_by_name_whatever_their_order_on_the_card(fw):
     """Three of them, listed on the card last name first, a hidden one among them; an app without the key is not one."""
     card(fw, zed=b'name=Zed\ntakeover=1\n', mid=b'name=mid\ntakeover=1\nhidden=1\n', alpha=b'name=Alpha\ntakeover=1\n',
@@ -806,6 +842,38 @@ def test_a_manifest_can_drop_the_stop_row_and_take_now_playings_more(fw, manifes
     card(fw, one=manifest)
     scan(fw)
     assert (ap(fw).a[0].nostop, ap(fw).a[0].more) == (nostop, more)
+
+
+@pytest.mark.parametrize('manifest,asks', [
+    (b'name=N\nwifi=1\nwifiplay=1\n', 1), (b'name=N\r\nwifi=1\r\nwifiplay=1\r\n', 1),  # a Windows editor's line ends
+    (b'name=N\nwifi=1\n', 0), (b'name=N\nwifi=1\nwifiplay=0\n', 0), (b'name=N\nwifi=1\nwifiplay=yes\n', 0),
+    (b'name=N\nwifiplay=1\n', 0), (b'name=N\nwifi=0\nwifiplay=1\n', 0),  # only an app that follows the link
+])
+def test_a_wifi_app_can_ask_for_the_radio_while_music_plays(fw, manifest, asks):
+    """wifiplay=1 on a wifi=1 app: Smart Wi-Fi's addon_wifiplay counts it while music plays, started or not (the
+    radio off stopped it, and playing brings both back); not paused or stopped, nor an app the link doesn't start."""
+    world = card(fw, one=manifest, two=b'name=Two\n')
+    status = [2]
+    fw.mock('mclGetPlayStatus', lambda *_: status[0])
+    wifiplay = fw.fn('addon_wifiplay', C.c_int)
+    assert wifiplay() == 0  # no scan yet: no app known
+    scan(fw)
+    one = ap(fw).a[0]
+    assert one.wifiplay == asks and ap(fw).a[1].wifiplay == 0 and wifiplay() == asks
+    for status[0] in (1, 3):  # stopped, paused
+        assert wifiplay() == 0
+    status[0] = 2
+    one.launched = 1  # running, it asks as before
+    assert wifiplay() == asks
+    for held in ('wifi_off', 'hidden', 'bt'):  # the user's stop; one the link never starts; Bluetooth's
+        setattr(one, held, 1)
+        assert wifiplay() == 0
+        setattr(one, held, 0)
+    one.present = 0  # taken off the card
+    assert wifiplay() == 0
+    one.present = 1
+    del world.files[b'/mnt/mmc/.one/q2-one']  # deleted over USB storage, no link to scan the card again
+    assert wifiplay() == 0
 
 
 @pytest.mark.parametrize('manifest, nowifi, counts', [
@@ -1203,7 +1271,7 @@ def test_more_apps_than_slots(fw):
 def test_the_features_are_published_at_every_scan(fw):
     world = card(fw)
     scan(fw)
-    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places\n'
+    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places wifiplay wifihold source covers\n'
     assert world.of('rename') == [(b'/tmp/q2-addon.caps.tmp', b'/tmp/q2-addon.caps')]
 
 
@@ -1423,15 +1491,10 @@ def test_no_list_ends(fw):
     assert sm(fw).next == 0 and sm(fw).want == b''
 
 
-class TestNoRoom:
+class TestNoRoom(faults.NoRoom):
     """A playlist with no room for its text, and what its read leaves held: the firmware's calloc, realloc, strdup and
     free through faults.py's shim, failing the call the firmware makes today. m3u_songs reads the list into a buffer it
     frees; without one it has no lines."""
-    @pytest.fixture(scope='class')
-    @classmethod
-    def library(cls, library, tmp_path_factory):
-        return faults.wrapped(library, tmp_path_factory.mktemp('faults'))
-
     def test_a_playlist_with_no_room_for_its_text_is_an_empty_one(self, fw):
         world = World(fw)
         failed = faults.failed(fw)
@@ -2541,32 +2604,32 @@ def test_another_player_lets_end_go(fw, mcl):
     s, t = Sleep(fw), Track(fw, mcl)
     s.read(b'end')
     t.at(100)
-    rd = fw.var('radio__rd', Rd)
-    rd.pid, rd.active = 99, 1  # Internet Radio playing
+    sp = fw.var('spotify__sp', Sp)
+    sp.active = sp.playing = 1  # Spotify playing
     t.at(199)
     t.ends()
     assert sl(fw).end == 0 and s.paused() == 0
 
 
 def test_another_player_taking_over_as_the_track_ends_is_let_go_unpaused(fw, mcl):
-    """The "end" timer waits on the local player's track: with the Radio playing by the pass that sees the queue move on from
-    the track's last seconds, the timer is let go and the station plays on."""
+    """The "end" timer waits on the local player's track: with Spotify playing by the pass that sees the queue move on from
+    the track's last seconds, the timer is let go and Spotify plays on."""
     s, t = Sleep(fw), Track(fw, mcl)
-    fw.mock('fw_waitpid', lambda pid, *_: pid)  # a station asked to end does
     s.read(b'end')
     t.at(199)
-    rd = fw.var('radio__rd', Rd)
-    rd.pid, rd.active = 99, 1  # Internet Radio playing
+    sp = fw.var('spotify__sp', Sp)
+    sp.active = sp.playing = 1  # Spotify playing
     t.at(0, pos=4)
-    assert sl(fw).end == 0 and s.paused() == 0 and rd.pid == 99 and (b'/tmp/q2-foo.sleep',) in s.world.of('unlink')
+    assert sl(fw).end == 0 and s.paused() == 0 and sp.playing == 1 and (b'/tmp/q2-foo.sleep',) in s.world.of('unlink')
+    assert not fw.calls('fw_sendto')  # nothing told to librespot
 
 
-@pytest.mark.parametrize('status,radio,end', [(1, 0, 0), (2, 1, 0), (2, 0, 1), (3, 0, 1)])
-def test_end_needs_the_local_player_playing_or_paused(fw, mcl, status, radio, end):
+@pytest.mark.parametrize('status,spotify,end', [(1, 0, 0), (2, 1, 0), (2, 0, 1), (3, 0, 1)])
+def test_end_needs_the_local_player_playing_or_paused(fw, mcl, status, spotify, end):
     s = Sleep(fw)
     Track(fw, mcl)
     fw.mock('mclGetPlayStatus', lambda *_: status)
-    fw.var('radio__rd', Rd).active = radio
+    fw.var('spotify__sp', Sp).active = spotify
     s.read(b'end')
     assert sl(fw).end == end and sl(fw).owner == end and len(s.world.of('unlink')) == 1 - end
 
@@ -2688,12 +2751,49 @@ def test_an_app_asking_to_hold_keeps_standby_and_power_off_away(fw):
     assert a.hold == 0 and len(fw.calls('reset_poweroptions_timer')) == 1
 
 
+def test_an_app_asking_to_hold_wifi_keeps_smart_wifi_on_until_dropped_or_stopped(fw):
+    """A launched app that writes wifi_hold=1 keeps Smart Wi-Fi on until it drops the line, stops,
+    or says wifi=0; an app the user stopped earlier and opened again still holds."""
+    world, a = running(fw, b'wifi_hold=1\n')
+    a.wifi = 1
+    wifi_hold = fw.fn('addon_wifi_hold', C.c_int)
+    addon_poll(fw, world)
+    assert a.wifi_hold == 1 and wifi_hold() == 1
+    a.nowifi = 1  # wifi=0 apps never hold Wi-Fi even if .state says wifi_hold=1
+    assert wifi_hold() == 0
+    a.nowifi = 0
+    a.wifi_off = 1  # stopped by the user earlier and opened again: the ask still holds
+    assert wifi_hold() == 1
+    world.files[b'/tmp/q2-foo.state'] = b'wifi_hold=0\n'
+    addon_poll(fw, world)
+    assert a.wifi_hold == 0 and wifi_hold() == 0
+    world.files[b'/tmp/q2-foo.state'] = b'wifi_hold=1\n'
+    addon_poll(fw, world)
+    assert a.wifi_hold == 1 and wifi_hold() == 1
+    del world.files[b'/tmp/q2-foo']  # loop exits: pid file gone past ADDON_START_MS
+    addon_poll(fw, world, ms=11000)
+    assert a.launched == 0 and a.wifi_hold == 0 and wifi_hold() == 0
+
+
+def test_addon_stop_and_forget_clear_wifi_hold(fw):
+    """Stopping or forgetting an app ends its ask to hold Smart Wi-Fi."""
+    world, a = running(fw, b'wifi_hold=1\n')
+    a.wifi = 1
+    wifi_hold = fw.fn('addon_wifi_hold', C.c_int)
+    addon_poll(fw, world)
+    assert a.wifi_hold == 1 and wifi_hold() == 1
+    fw.fn('addon_stop', None)()
+    assert a.launched == 0 and a.wifi_hold == 0 and wifi_hold() == 0
+    a.launched = a.wifi_hold = 1
+    fw.fn('addon_forget', None, C.c_char_p)(b'.foo')
+    assert a.launched == 0 and a.wifi_hold == 0 and wifi_hold() == 0
+
+
 @pytest.mark.parametrize('job, result, kept', [(JOB_INSTALL, SH_NET, 1), (JOB_INSTALL, SH_CANCELLED, 1), (JOB_INSTALL, SH_OK, 0), (JOB_REMOVE, SH_OK, 0), (JOB_REMOVE, SH_CARD, 1)])
 def test_the_app_store_forgets_a_running_app_only_once_its_job_replaced_it(fw, job, result, kept):
     # an update that fails or is cancelled leaves the app running: still tracked, its hold still honoured
     world, a = running(fw, b'hold=1\n')
-    table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-    fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(b'me/foo', table, 1)
+    shelf(fw, b'me/foo')
     fw.mock('fw_pthread_create', lambda *_: 0)  # the worker not run: its end set below
     fw.mock('timer_add', lambda *_: 1)
     fw.fn('netupdate__sh_start', None, C.c_int, C.c_int)(job, 0)
@@ -3516,15 +3616,15 @@ def test_the_game_has_the_sound_through_the_take(fw):
 
 
 @pytest.mark.parametrize('how', ['a game with the sound starts', 'a running game takes it'])
-def test_the_sound_going_to_a_game_ends_the_radio_s_station_pauses_spotify_and_is_a_manual_change(fw, how):
-    """The Radio's station ends, a playing Spotify is told to pause as before any local start (spot_yield), and the
-    headset counts a manual change (headset_manual)."""
+def test_the_sound_going_to_a_game_pauses_spotify_and_is_a_manual_change(fw, how):
+    """A playing Spotify is told to pause as before any local start (spot_yield), and the headset counts a manual
+    change (headset_manual)."""
     if how == 'a game with the sound starts':
         g = CardGame(fw, snake=b'name=Snake\ngame=1\naudio=1\n')
     else:
         g, _ = switched(fw)
-    rd, sp, ears = fw.var('radio__rd', Rd), fw.var('spotify__sp', Sp), fw.var('headset__hs', Hs)
-    rd.active = sp.active = sp.playing = 1
+    sp, ears = fw.var('spotify__sp', Sp), fw.var('headset__hs', Hs)
+    sp.active = sp.playing = 1
     fw.mock('sleep_ms', lambda ms, *_: setattr(g.world, 'ms', g.world.ms + ms))  # no state file: Spotify reads as not playing, so spot_yield returns after one 20 ms sleep
     epoch = ears.epoch
     if how == 'a game with the sound starts':
@@ -3533,7 +3633,7 @@ def test_the_sound_going_to_a_game_ends_the_radio_s_station_pauses_spotify_and_i
         g.world.files[SOUND] = b'game'
         g.poll(500)
     assert fw.fn('addon_game_audio', C.c_int)() == 1
-    assert (rd.active, sp.active) == (0, 0) and (SPOT_SOCK.encode(), b's') in g.sent and ears.epoch > epoch
+    assert sp.active == 0 and (SPOT_SOCK.encode(), b's') in g.sent and ears.epoch > epoch
 
 
 def test_a_game_taking_the_sound_over_bluetooth_is_told_the_device_and_its_volume_and_the_dac_is_left(fw):
@@ -3547,7 +3647,7 @@ def test_a_game_taking_the_sound_over_bluetooth_is_told_the_device_and_its_volum
 
 
 def test_a_game_gives_now_playing_the_screen_the_way_stock_s_own_button_opens_it(fw):
-    """playback_np opens Now Playing with the context stock's own button gives it (on_backplay_click, 0x4f1e84). The
+    """playback_np opens Now Playing with the context stock's own button gives it (on_backplay_click, 0x4f2514). The
     game's switch and playback_np's, seen through the same stand-in, are the same page with the same context."""
     g, current = game_with_view(fw)
     assert g.start() == 1
@@ -3779,7 +3879,7 @@ def test_a_level_is_never_over_100_nor_the_maximum_volume(fw, most, asked, level
     assert volumes(fw) == ([(level, 1)], [(level, b'PLAYSET', b'VOLUME')])
 
 
-@pytest.mark.parametrize('left, kept', [(1, 0), (-1, -1)])  # -1: the DAC was off at the start; dac_take powered it on and left the flag, as radio_poll does
+@pytest.mark.parametrize('left, kept', [(1, 0), (-1, -1)])  # -1: the DAC was off at the start; dac_take powered it on and left the flag, as spot_poll does
 def test_a_game_with_the_sound_clears_a_dac_off_countdown_and_leaves_a_flag_of_minus_one_alone(fw, left, kept):
     g = loud(fw)
     dac = fw.var('fw_ctx_g_dacoff_time', C.c_int)
@@ -4090,8 +4190,7 @@ def test_a_game_off_the_card_says_so(fw):
 @pytest.mark.parametrize('repo, waits', [(b'me/snake', 1), (b'me/other', 0)])  # the App Store's job is this game, or another app
 def test_a_game_the_app_store_is_replacing_waits_for_it(fw, repo, waits):
     g = CardGame(fw)
-    table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-    fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(repo, table, 1)
+    shelf(fw, repo)
     sh = fw.var('netupdate__sh', Sh)
     sh.running, sh.job, sh.app = 1, JOB_INSTALL, 0  # installing app 0
     assert g.start() == 1 - waits and g.toasts == [b'Wait until the App Store finishes'] * waits and len(fw.calls('fw_fork')) == 1 - waits
@@ -4844,10 +4943,7 @@ def test_stop_0_still_offers_cancel_on_an_app_that_isnt_running(fw):
 
 
 def art_path(uri, ctx):
-    h = 2166136261
-    for c in uri + b'\t' + ctx:
-        h = ((h ^ c) * 16777619) & 0xffffffff
-    return b'/tmp/q2-foo.art/%08x.jpg' % h
+    return b'/tmp/q2-foo.art/%08x.jpg' % fnv1a(uri + b'\t' + ctx)
 
 
 def jpeg(w=64, h=64):
@@ -5936,8 +6032,7 @@ def test_a_screen_row_that_cannot_start_says_why_as_a_game_s_row_does(fw, why, s
     fw.mock('fw_fork', lambda *_: -1 if why == 'fork' else 77)
     gm = fw.var('addon__gm', Game)
     if why == 'store':
-        table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-        fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(b'me/foo', table, 1)
+        shelf(fw, b'me/foo')
         sh = fw.var('netupdate__sh', Sh)
         sh.running, sh.job, sh.app = 1, JOB_INSTALL, 0  # installing app 0, foo
     elif why == 'gone':
@@ -6189,8 +6284,7 @@ def test_only_an_app_that_answered_and_ended_itself_is_started_again(fw, why):
     if why == 'USB storage starts it':  # addon_card_away stopped it: poll_one starts it once the card is back
         a.relaunch = 1
     elif why == 'the App Store has it':  # replacing its files: launch refuses
-        table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-        fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(b'me/foo', table, 1)
+        shelf(fw, b'me/foo')
         sh = fw.var('netupdate__sh', Sh)
         sh.running, sh.job, sh.app = 1, JOB_INSTALL, 0
     elif why == 'gone from the card':
@@ -6767,12 +6861,6 @@ def test_a_short_first_page_is_drawn_again_with_the_next(fw, first, lists):
     assert len(fw.calls('widget_destroy')) == 2 - lists
 
 
-def key_event(fw, code):
-    e = block(fw, size=0x40)
-    C.c_int.from_address(e + 0x18).value = code  # EVENT_KEY
-    return e
-
-
 def search_box(fw):
     """A page whose first row is a search, its box open from the title bar's icon, and the rows its level drew."""
     p = Page(fw)
@@ -6806,8 +6894,8 @@ def test_return_in_the_search_box_empties_it_and_stays(fw):
     p, edit, _ = search_box(fw)
     keyup = fw.fn('addon__keyup', C.c_int, C.c_void_p, C.c_void_p)
     timers = p.timers
-    assert keyup(None, key_event(fw, CENTRE)) == 0 and p.timers == timers  # stock's
-    assert keyup(None, key_event(fw, RETURN)) == 11 and p.timers == timers + 1  # RET_STOP: its leave, next pass
+    assert keyup(None, key_event(CENTRE)) == 0 and p.timers == timers  # stock's
+    assert keyup(None, key_event(RETURN)) == 11 and p.timers == timers + 1  # RET_STOP: its leave, next pass
     p.back()
     texts = [C.string_at(a[1]) for _, a in fw.calls('widget_set_text_utf8') if a[0] == edit]
     assert texts[-1] == b'' and (edit, 0) in [a[:2] for _, a in fw.calls('widget_set_focused')]
@@ -6845,8 +6933,7 @@ def test_a_page_that_cant_open_leaves_nothing_behind(fw):
 def test_a_page_the_app_store_is_replacing_waits_for_it(fw, job, stage, running, opens):
     p = Page(fw, opens=False)
     ap(fw).a[0].launched = int(running)
-    table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-    fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(b'me/foo', table, 1)
+    shelf(fw, b'me/foo')
     sh = fw.var('netupdate__sh', Sh)
     sh.running, sh.job, sh.app, sh.stage = 1, job, 0, stage
     fw.fn('addon_open', C.c_int, C.c_void_p, C.c_void_p)(0, None)
@@ -6861,8 +6948,7 @@ def test_a_network_row_the_app_store_is_replacing_waits_for_it(fw):
     # Network's row presses as Streaming's does: a remove's files going, no page and the App Store's toast
     p = Page(fw, b'name=Foo\nrow=network\n', opens=False)
     assert fw.fn('addon_network', C.c_int)() == 1
-    table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-    fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(b'me/foo', table, 1)
+    shelf(fw, b'me/foo')
     sh = fw.var('netupdate__sh', Sh)
     sh.running, sh.job, sh.app, sh.stage = 1, JOB_REMOVE, 0, 4
     fw.fn('addon_network_open', C.c_int, C.c_void_p, C.c_void_p)(0, None)
@@ -6968,8 +7054,7 @@ def test_go_to_opens_the_apps_page_at_the_song(fw):
 def test_go_to_during_the_apps_remove_waits_and_stock_s_go_to_doesnt_run(fw):
     # Go to on a song of an app the App Store is removing toasts and returns 1, so stock's own Go to doesn't run
     p = Page(fw, b'name=Foo\ngoto=1\n', opens=False)
-    table = C.addressof(C.c_char.in_dll(fw.lib, 'shelf_apps'))
-    fw.var('shelf_n', C.c_int).value = fw.fn('shelf_sources', C.c_int, C.c_char_p, C.c_void_p, C.c_int)(b'me/foo', table, 1)
+    shelf(fw, b'me/foo')
     sh = fw.var('netupdate__sh', Sh)
     sh.running, sh.job, sh.app, sh.stage = 1, JOB_REMOVE, 0, 4
     assert goto(fw, b'/mnt/mmc/.foo/a.flac') == 1
@@ -7309,8 +7394,8 @@ def test_return_on_the_code_goes_back(fw):
     timers = []
     fw.mock('timer_add', lambda fn, *_: timers.append(fn) or len(timers))
     keyup = fw.fn('addon__qr_keyup', C.c_int, C.c_void_p, C.c_void_p)
-    assert keyup(None, key_event(fw, CENTRE)) == 0 and timers == []
-    assert keyup(None, key_event(fw, RETURN)) == 11 and len(timers) == 1  # RET_STOP: its leave, next pass
+    assert keyup(None, key_event(CENTRE)) == 0 and timers == []
+    assert keyup(None, key_event(RETURN)) == 11 and len(timers) == 1  # RET_STOP: its leave, next pass
     assert not fw.calls('navigator_back')
     C.CFUNCTYPE(C.c_int, C.c_void_p)(timers[0])(None)
     assert len(fw.calls('navigator_back')) == 1 and q.qp.leave == 0
@@ -8468,7 +8553,7 @@ def test_the_game_with_the_sound_ending_clears_a_pause_stuck_on_nothing(fw, stat
 def test_a_url_queue_waiting_leaves_a_queue_loaded_since(fw, how):
     world = World(fw, {b'/tmp/q2-a.play': b'1 /tmp/q2-a.urls\n', b'/tmp/q2-a.urls': b'#Q2URLS/1\n'}, now=500)
     fw.mock('timer_add', lambda *_: 5)
-    app = block(fw, size=512)  # an app_t, its id first
+    app = block(fw, size=C.sizeof(App))  # an app_t, its id first
     C.memmove(app, b'a\0', 2)
     poll = fw.fn('addon__stream_poll', None, C.c_void_p)
     poll(app)
@@ -8669,15 +8754,15 @@ def test_a_pass_with_no_place_or_state_to_tell_writes_nothing_and_a_later_one_te
     assert n.now() == b'4\t1\tplaying\t0\t200\n'
 
 
-@pytest.mark.parametrize('other', ['local', 'tidal', 'older', 'radio'])
+@pytest.mark.parametrize('other', ['local', 'tidal', 'older', 'spotify'])
 def test_another_queue_playing_is_told_as_a_stop_at_once(fw, mcl, other):
     n = Now(fw, mcl, rows=('app:7:0', '12345', 'app:6:0'))
     n.start()
     n.step(sec=30)
     if other == 'local':
         mcl.type = 0xf001
-    elif other == 'radio':
-        fw.var('radio__rd', Rd).active = 1
+    elif other == 'spotify':
+        fw.var('spotify__sp', Sp).active = 1
     else:
         mcl.pos = 1 if other == 'tidal' else 2
     n.step()
@@ -8825,7 +8910,7 @@ def test_a_card_apps_first_song_waits_while_a_game_has_the_sound(fw, audio, time
     gm = fw.var('addon__gm', Game)
     gm.pid, gm.audio = 77, audio
     fw.mock('timer_add', lambda *_: 5)
-    app = block(fw, size=512)  # an app_t, its id first
+    app = block(fw, size=C.sizeof(App))  # an app_t, its id first
     C.memmove(app, b'a\0', 2)
     fw.fn('addon__stream_poll', None, C.c_void_p)(app)
     s = sm(fw)
@@ -8865,3 +8950,34 @@ def test_a_theme_icon_alone_is_taken_too(fw, settings_read):
     card(fw, vpn=(b'name=Tunnel\nrow=network\n', ('icon.png', 'icon-40-minimal.png')))
     assert fw.fn('addon_network', C.c_int)() == 1
     assert fw.fn('addon_network_icon', C.c_char_p, C.c_int)(0) == b'file:///mnt/mmc/.vpn/icon-40-minimal.png'
+
+
+# Covers (docs/internals.md#card-apps): a level whose reply says covers opens Cover Flow over the page (coverflow_app,
+# its empty records a deque made then) once its pages are in, each row a cover named by its title and subtitle;
+# Centre there is the row's press, Return the page's.
+def test_a_covers_level_opens_cover_flow_over_its_page_once_its_pages_are_in(fw):
+    p = Page(fw)
+    fw.mock('window_manager_get_top_window', lambda *_: p.page)
+    opened = lambda: len(fw.calls('fw__create_deque'))
+    before = opened()
+    p.answer(msg=b'covers', cursor=b'c0', rows=rows_of(0, ADDON_ROWS))
+    assert p.pg.paging == 1 and opened() == before  # its next page first, as pages'
+    p.answer(msg=b'covers', rows=[item(ADDON_ROWS, kind=b'list'), item(ADDON_ROWS + 1)])
+    assert opened() == before + 1 and p.top.n == ADDON_ROWS + 2
+    text = fw.fn('addon_cover_text', C.c_char_p, C.c_uint, C.c_int)
+    assert (text(1, 0), text(1, 1), text(ADDON_ROWS + 2, 0)) == (b'Row 1', b'sub', b'')
+    press = fw.fn('addon_cover_press', None, C.c_int)
+    press(ADDON_ROWS)
+    p.fw.fn('addon__go', C.c_int, C.c_void_p)(None)
+    assert p.pg.depth == 2 and p.top.op == b'op%d' % ADDON_ROWS  # the row's list
+    press(-1)
+    assert p.pg.leave
+
+
+@pytest.mark.parametrize('msg', (b'', b'pages', b'refresh'))
+def test_a_list_without_covers_opens_no_cover_flow(fw, msg):
+    p = Page(fw)
+    fw.mock('window_manager_get_top_window', lambda *_: p.page)
+    before = len(fw.calls('fw__create_deque'))
+    p.answer(msg=msg, rows=rows_of(0, 3))
+    assert len(fw.calls('fw__create_deque')) == before

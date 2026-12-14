@@ -85,7 +85,7 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     widget_t *wm = window_manager();
     void *lcd = P(canvas, CANVAS_LCD);
     if (!lcd || tk_strcmp(widget_get_prop_str(top, "name", ""), "volume_dialog")) return;
-#if M1PLUS /* V2.1's full VOLUME page (view_page2, tools/m1plus_ipod.py volume_dialog) draws       \
+#if M1PLUS /* V2.3's full VOLUME page (view_page2, tools/m1plus_ipod.py volume_dialog) draws       \
               itself */
     void *strip = widget_lookup(top, "view_page1", 1);
     if (strip && !widget_get_visible(strip)) return;
@@ -110,7 +110,7 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     rect_t area, bar, text, lo, hi;
     int beside = 0;
     if (np) {
-#if M1PLUS /* Centred's V2.1 page: the times are above the bar, in the column under the gesture    \
+#if M1PLUS /* Centred's V2.3 page: the times are above the bar, in the column under the gesture    \
               view */
         void *win = spot ? under : st.np_win, *slider = spot ? spot_bar : st.np_slider,
              *times = spot ? spot_times : st.np_elapsed;
@@ -194,9 +194,11 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     int w = vol_part(bar.w, level, max);
     if (beside) { /* paper over the times alone; ponytail: the elapsed time's box also takes the
                    * reflection's faint last rows (internals.md) */
-        canvas_set_fill_color(canvas, RGBA(0));
+        ground_fill(canvas, np_ground(), 255);
         canvas_fill_rect(canvas, lo.x, lo.y, lo.w, lo.h);
         canvas_fill_rect(canvas, hi.x, hi.y, hi.w, hi.h);
+        if (np_centred()) /* and Centred's bar, whose track shows what is under it */
+            canvas_fill_rect(canvas, bar.x, bar.y, bar.w, bar.h);
     } else if (np) {
         canvas_set_fill_color(canvas, RGBA(0));
         canvas_fill_rect(canvas, area.x, area.y, area.w, area.h);
@@ -207,7 +209,9 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     /* Pills, like the progress capsule: a non-zero fill is at least round, never a sliver. Over
      * Classic's Now Playing, its own bar. */
     if (!np || !ipod_bar(canvas, bar.x, bar.y, bar.w, w, 0)) {
-        fill_box(canvas, &bar, RGBA(np ? TRACK_COLOR : VOL_PANEL_TRACK), bar.h / 2);
+        fill_box(canvas, &bar,
+                 np && np_centred() ? NP_CENT_TRACK : RGBA(np ? TRACK_COLOR : VOL_PANEL_TRACK),
+                 bar.h / 2);
         rect_t on = { bar.x, bar.y, w < bar.h ? bar.h : w, bar.h };
         /* Over Now Playing it is the progress bar's own: the accent's fill */
         if (w) fill_box(canvas, &on, RGBA(np ? accent_tone(TONE_LIGHT) : 0xffffff), bar.h / 2);
@@ -232,14 +236,15 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
             return;
         }
         int dy = I(st.np_win, W_Y) - I(top, W_Y) + I(P(dots, W_PARENT), W_Y);
-        rect_t pct = { 0, dy + I(dots, W_Y) + I(dots, W_H) / 2 - VOL_PCT_PX / 2 - 2,
-                       I(st.np_win, W_W), VOL_PCT_PX + 4 },
+        int cent = np_centred(), px = cent ? NP_CENT_PCT_PX : VOL_PCT_PX;
+        rect_t pct = { 0, dy + I(dots, W_Y) + I(dots, W_H) / 2 - px / 2 - (cent ? 0 : 2),
+                       I(st.np_win, W_W), px + 4 },
                clip;
         k = put_num(s, (unsigned)vol_part(100, level, max));
         s[k++] = '%';
         /* White, which the text setter (ui_ink) flips to the ink on Light Mode's paper, as the
          * image hook flips the speakers: flipped here too, it came back white on white. */
-        draw_centred(canvas, s, k, &pct, VOL_PCT_PX, RGBA(0xffffff));
+        draw_centred(canvas, s, k, &pct, px, RGBA(0xffffff));
         /* A repaint of the bar's rows alone (stock's, or the page's of its times) leaves the old
          * number above them: vol_poll then repaints it whole, so the number follows the bar. */
         canvas_get_clip_rect(canvas, &clip);

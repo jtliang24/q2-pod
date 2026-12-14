@@ -10,9 +10,9 @@ Each sheet writes into OUT_DIR/<sheet>/:
   home   Home in each theme, a row per layout (Split, Full, Carousel): the knob three rows or cards on, Settings,
          Playback, and the chevron twice (six runs, about a minute each)
   np     Now Playing in each theme, a row per layout (the iPod's, Centred): the art, lyrics, info, the visualizer, the
-         volume band, the big cover, the panel over the list and V2.1's VOLUME; then the local page and Spotify's on
+         volume band, the big cover, the panel over the list and V2.3's VOLUME; then the local page and Spotify's on
          boot.py's fake Soloify side by side (four runs of about two minutes, two of about five)
-  theme  Theme and Appearance with V2.1's real renderer and input: the picker's marks, the preset tap's saved keys, the
+  theme  Theme and Appearance with V2.3's real renderer and input: the picker's marks, the preset tap's saved keys, the
          focus pills (one run of about three minutes; --record-only keeps the captures without the checks)
   settings  the settings pages in each theme, dark and Light: System, Display and its end, Controls, Screen Rotation's
          and Theme's pickers, Configuration and Erase's armed confirm, and Coverflow (four runs of about two minutes)"""
@@ -133,7 +133,7 @@ def np(s, out):
     steps = [('art', []), ('lyrics', slide), ('info', slide), ('visualizer', slide), ('art_again', unslide + ['wait 800'] + unslide + ['wait 800'] + unslide),
              ('volume', [boot.KNOB_UP]), ('bigcover', ['wait 3500'] + boot.tap(160, 150)), ('bigcover_title', ['wait 4000']), ('closed', boot.tap(160, 150)),
              ('back', boot.NP_BACK), ('panel', [boot.KNOB_UP]), ('volume_page', ['wait 3500'] + boot.tap(160, 15)), ('volume_page_back', boot.tap(30, 55))]
-    wait = {'volume': 1, 'panel': 1, 'bigcover': 2, 'volume_page': 1}  # V2.1's volume closes itself after 3 s; the big cover's title fades after 3 s
+    wait = {'volume': 1, 'panel': 1, 'bigcover': 2, 'volume_page': 1}  # V2.3's volume closes itself after 3 s; the big cover's title fades after 3 s
     for t in themes:
         for c in layouts:
             name = f't{t}-c{c}'
@@ -240,7 +240,7 @@ def theme(s, out):
 
 
 def settings(s, out):
-    """The settings pages and V2.1's pickers in each theme, dark and Light: System (and its selection bar after a knob
+    """The settings pages and V2.3's pickers in each theme, dark and Light: System (and its selection bar after a knob
     turn), Display, Controls, Screen Rotation and Theme (and their focus frames), Streaming's Configuration with Erase's
     confirm armed, and Coverflow (the aesthetics pass's review sheet)."""
     themes = {s.args.theme: THEMES[s.args.theme]} if s.args.theme is not None else THEMES

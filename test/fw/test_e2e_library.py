@@ -17,7 +17,7 @@ import pytest
 
 import host
 from conftest import NAVIGATION_SOURCE, O, Deques, Dirent, high_halves, libc
-from test_photos import key
+from test_nav_library_pages import file_key
 
 FIXED = 0x100022  # MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE
 STRINGS = 'name path title album artist genre composer album_artist cover'.split()  # REC_NAME on, a word apart
@@ -472,7 +472,7 @@ class Q2:
         return 0
 
     def make_album(self, ctx, n, v, c):
-        """getAllAlbum's row (stock's album_row, 0x506e94): id, album, songer and the art track's path."""
+        """getAllAlbum's row (stock's album_row, 0x50a944): id, album, songer and the art track's path."""
         r = self.memory.record(kind=4, id_=int(v[0]), album=(v[1] or b'').decode(), artist=(v[2] or b'').decode(),
                                path=(v[3] or b'').decode())
         self.deques[self.directory()].append(r)
@@ -480,9 +480,8 @@ class Q2:
 
     def query(self, sql, row):
         """A stock query function's body: toolsQueryDbTable, which the build hooks."""
-        sql = C.create_string_buffer(sql.encode())
-        return self.call('toolsQueryDbTable', C.addressof(C.create_string_buffer(b'/mnt/data/database.db')),
-                         C.addressof(sql), C.cast(row, C.c_void_p).value, 0)
+        db, sql = C.create_string_buffer(b'/mnt/data/database.db'), C.create_string_buffer(sql.encode())
+        return self.call('toolsQueryDbTable', C.addressof(db), C.addressof(sql), C.cast(row, C.c_void_p).value, 0)
 
     def all_music(self, sort, *_):
         return self.query('select * from songtable order by ' + ('id' if sort == 3 else 'title collate nocase'),
@@ -872,8 +871,8 @@ def test_cover_flow_s_most_played_sums_each_album_as_the_whole_library_did(q2):
     q.library.db.execute("update songtable set albumsonger=null where fileurl=?", (dark,))
     plays = {'Alpha/First/01 Dawn.flac': 3, 'Beta/First/01 Other.flac': 4, 'Beta/Second/01 Rise.flac': 1,
              'Beta/Second/03 Dark.flac': 2, 'Junk/Demos/Demo.flac': 5, 'Junk/Keep/Gem.flac': 6, 'Gone.flac': 9}
-    table = [(key('/mnt/mmc/Music/' + path), n) for path, n in plays.items()]
-    table += [(key('/mnt/mmc/Audiobooks/Novel/Novel.m4b'), 7), (key('/mnt/mmc/Podcasts/Show/Episode 1.mp3'), 8)]
+    table = [(file_key(b'/mnt/mmc/Music/' + path.encode()), n) for path, n in plays.items()]
+    table += [(file_key(b'/mnt/mmc/Audiobooks/Novel/Novel.m4b'), 7), (file_key(b'/mnt/mmc/Podcasts/Show/Episode 1.mp3'), 8)]
     slots = b''.join(struct.pack('<2I', *t) for t in table)
     files['/mnt/data/ringnav-plays'] = slots.ljust(8 * O['PLAYS_SLOTS'], b'\0')
     albums = [('First', 'Alpha'), ('First', 'Beta'), ('Kept', 'Gamma'), ('Second', 'Beta'), ('Second', ''),
@@ -896,8 +895,8 @@ def test_cover_flow_s_most_played_sums_each_album_as_the_whole_library_did(q2):
     whole = q.deques[staged(C.cast(q.fw.lib.songs_unsorted, C.c_void_p), 1, C.byref(C.c_int()))]
     want = [0] * len(albums)
     for r in whole:
-        if count.get(key(text_of(r, 'path'))):
-            want[of(r)] += count[key(text_of(r, 'path'))]
+        if count.get(file_key(text_of(r, 'path').encode())):
+            want[of(r)] += count[file_key(text_of(r, 'path').encode())]
     assert len(whole) == 8 and list(sums) == want
 
 
@@ -991,9 +990,12 @@ def shuffle_albums(q):
 
 
 def up_next(q):
-    """View Queue in a shuffle: Up Next's rows, each its title over its artist."""
+    """View Queue in a shuffle: its rows after the playing one (the one marked ▶), each its title over its
+    artist."""
     q.fw.fn('up_next', None)()
-    return q.rows_of(q.last('scroll_view_create'))
+    rows = q.rows_of(q.last('scroll_view_create'))
+    playing, = [k for k, (title, _) in enumerate(rows) if title.startswith('\u25b6 ')]
+    return rows[playing + 1:]
 
 
 def test_shuffle_albums_plays_each_album_whole_in_turn_as_up_next_said(q2):
@@ -1024,9 +1026,9 @@ def test_a_pick_from_up_next_plays_it_and_previous_gives_back_what_it_jumped(q2)
     shuffle_albums(q)
     first = q.opened[0]
     q.hold_playing(QA['QUEUE'])  # View Queue: in a shuffle, Up Next
-    rows = q.rows_of(q.last('scroll_view_create'))
+    playing, *rows = q.rows_of(q.last('scroll_view_create'))
     page = q.pages[-1]
-    assert len(rows) == 6
+    assert playing[0] == '\u25b6 ' + title_of(q, first) and len(rows) == 6  # nothing played before it
     q.tap(rows[2][0])  # the third: two jumped
     assert title_of(q, q.opened[-1]) == rows[2][0] and page not in q.pages  # it plays, and Up Next closes
     q.play_for(3)
@@ -1156,7 +1158,7 @@ def place(q, path):
     """The resume ring's saved place for path (resume.c spots: RESUME_SLOTS of key, seconds), None for none."""
     words = 2 * O['RESUME_SLOTS']
     ring = struct.unpack(f'<{words}I', q.disk.files.get(RESUME_FILE, bytes(4 * words)))
-    return next((ring[i + 1] for i in range(0, words, 2) if ring[i] == key(path)), None)
+    return next((ring[i + 1] for i in range(0, words, 2) if ring[i] == file_key(path.encode())), None)
 
 
 @pytest.mark.parametrize('path', [EPISODE, NOVEL])

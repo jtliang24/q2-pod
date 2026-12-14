@@ -8,7 +8,7 @@
 
 #define LOG_FILE PEQ_ROOT "/mnt/mmc/.scrobbler.log"
 #define INI_FILE PEQ_ROOT "/mnt/mmc/.scrobble.ini"
-/* supplied by the firmware, no card setup; netupdate.c, radio.c and onlinematch.c verify by it too
+/* supplied by the firmware, no card setup; netupdate.c and onlinematch.c verify by it too
  * (tls_easy): ISRG, GTS Root R4, DigiCert G2 and github.com's roots */
 #define CA_FILE PEQ_ROOT "/etc/scrobble-ca.pem"
 #define BATCH 50 /* Last.fm's limit; ListenBrainz takes 100 */
@@ -46,8 +46,9 @@ static struct {
     /* A secrets app (secrets.c) for this upload, by its id and name, or a SECRETS=1 in the file:
      * marks, by section bit (1 ListenBrainz, 2 Last.fm), the file's SECRETS=1; own its sections
      * with a login of the file's own; ask those the app now keeps (scrobble_ui.c offers them off
-     * the card); missing: a marked section left without its logins, so nothing went; refused:
-     * Last.fm turned the password down, so Upload Scrobbles opens Link Last.fm */
+     * the card); missing: a marked section left without its logins, so nothing went, 2 when the
+     * app didn't answer; refused: Last.fm turned the password down, so Upload Scrobbles opens Link
+     * Last.fm */
     char app[16], name[32];
     int marks, own, ask, missing, refused;
 } up __attribute__((section(".scratch")));
@@ -79,7 +80,7 @@ static int fm_ready(char c[][256]) {
 }
 
 /* Bit 0 ListenBrainz, bit 1 Last.fm: its API pair with a session key (SESSION_KEY, which
- * tools/lastfm_key.py puts in the password's place) or with the user and password that fetch one
+ * Link Last.fm saves) or with the user and password that fetch one
  * at each upload. toolsReadConfig leaves the value alone for a missing file. A section the file
  * doesn't complete counts with SECRETS=1 too, its logins in a secrets app (*marks). *own: the file
  * has its own API pair; a file with neither half takes Q2 Pod's, which signs only a session key: a
@@ -251,9 +252,9 @@ static unsigned got(const char *data, unsigned size, unsigned n, void *ctx) {
     return size * n;
 }
 
-/* A libcurl handle for url, verified against CA_FILE without date checks (tls_untimed), with no
- * signals (off the UI thread) and these timeouts in seconds; timeout_s 0 sets none. 0 when curl
- * can't make one. */
+/* A libcurl handle for url, verified against CA_FILE (the rootfs's libcurl checks no certificate's
+ * dates, docs/internals.md#2038), with no signals (off the UI thread) and these timeouts in
+ * seconds; timeout_s 0 sets none. 0 when curl can't make one. */
 void *tls_easy(const char *url, long connect_s, long timeout_s) {
     void *c = curl_easy_init();
     if (!c) return 0;
@@ -264,7 +265,6 @@ void *tls_easy(const char *url, long connect_s, long timeout_s) {
     curl_easy_setopt(c, 10065, CA_FILE);               /* CAINFO */
     curl_easy_setopt(c, 64, 1L);                       /* SSL_VERIFYPEER */
     curl_easy_setopt(c, 81, 2L);                       /* SSL_VERIFYHOST */
-    curl_easy_setopt(c, 20108, tls_untimed);           /* SSL_CTX_FUNCTION: no date checks */
     return c;
 }
 
@@ -472,7 +472,8 @@ static int secrets_load(void) {
     up.own = 0;
     for (int i = 0; i < CONFIG_N; i++)
         if (KEPT(i) && up.cfg[i][0]) up.own |= BIT(i);
-    if (up.marks && up.app[0] && secrets_get(up.app, copy, sizeof copy) > 0)
+    int got = up.marks && up.app[0] ? secrets_get(up.app, copy, sizeof copy) : 0;
+    if (got > 0)
         for (char *line = copy, *next; *line; line = next) {
             for (next = line; *next && *next != '\n'; ++next) {}
             if (*next) *next++ = 0;
@@ -488,7 +489,8 @@ static int secrets_load(void) {
     for (int i = 0; i < CONFIG_N; i++)
         if (KEPT(i) && up.marks & BIT(i) && !up.cfg[i][0]) memcpy(up.cfg[i], b[i], 256);
     memset(copy, 0, sizeof copy), memset(b, 0, sizeof b);
-    up.missing = (up.marks & 1 && !up.cfg[LB_TOKEN][0]) || (up.marks & 2 && !fm_ready(up.cfg));
+    int unfilled = (up.marks & 1 && !up.cfg[LB_TOKEN][0]) || (up.marks & 2 && !fm_ready(up.cfg));
+    up.missing = unfilled ? 1 + (got < 0) : 0; /* 2: no answer, so the copy may well be there */
     return up.missing ? -1 : 0;
 }
 

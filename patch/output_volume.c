@@ -1,4 +1,5 @@
-/* The volume each output keeps, its saves, and Bluetooth's absolute volume. */
+/* The volume each output keeps, its saves, Bluetooth's absolute volume, and the output a helper
+ * outside hciplayer plays on (output_device, dac_take). */
 #include "navigation.h"
 
 /* A volume's save waits until the level has been still for VOLUME_SAVE_MS (volume_save_poll, every
@@ -106,6 +107,44 @@ static int bt_sync_volume(int left, int right) {
 int headset_gain(void) { return bt_audio_ready() && btvol.ready && g_volume ? 100 : g_volume; }
 #endif
 
+/* The output in use for librespot's sink (spotify.c, q2video -s) and a card game's sound
+ * (addon.c): 0 for the headphone DAC, which keeps the volume set. Bluetooth's is hciplayer's soft
+ * volume, so the helper gets headset_gain() in vol (5 bytes: g_volume, or 100 for a volume above 0
+ * while the headset's own is synced) to apply it the same way, on hciplayer's own plug:bluealsa
+ * (the device demo writes to /mnt/data/asound.conf). A USB DAC is "usb", which the helper finds in
+ * /proc/asound/cards (plughw, for its rate): with g_volume when its volume is soft, else "h" and
+ * the volume, which the helper leaves to the DAC. */
+const char *output_device(char *vol) {
+    int way = mclGetOutputWay();
+    /* A USB DAC's volume is in software, hciplayer's as Bluetooth's, only when the USB volume is
+     * variable (g_usbvol_mode) and the DAC has no volume control of its own: mclUsbAudioSetVol then
+     * finds none (USB_MIXER -2) and tells hciplayer {mcl-softvolflag\1}. Otherwise the DAC applies
+     * it. */
+    tk_snprintf(vol, 5, way == 2 && !(g_usbvol_mode && I(USB_MIXER, 0) == -2) ? "h%u" : "%u",
+                way == 1 ? headset_gain() : g_volume);
+    return way == 1 ? "plug:bluealsa" : way == 2 ? "usb" : 0;
+}
+
+/* The headphone output readied as stock's player_start readies it before each track (headset mode,
+ * DAC powered, PCM mode, unmuted, the volume); Bluetooth's way left alone. For Spotify's sink
+ * (spotify.c) and a card game's sound (addon.c). */
+void dac_take(void) {
+#if M1PLUS
+    /* V2.3's set_outputchannel, as V2.1's, takes a third argument: 0, as its start_player passes,
+     * powers the DAC on in full (mclSetDacPwr(1), its FPGA loaded); anything else only marks it on
+     * (mclSetDacPwr(100)), and a DAC off since boot or idle then never clocks the PCM. */
+    if (g_headset_output < 2)
+        ((int (*)(int, int, int))(void *)config_outputchannel)(g_headset_output, 2, 0);
+#else
+    if (g_headset_output < 2) config_outputchannel(g_headset_output, 2);
+#endif
+    else if (I(g_dacoff_time, 0) < 0)
+        mclSetDacPwr(1);
+    mclSetPcmMode();
+    mclSetMute(0);
+    device_set_volume(g_volume, 1);
+}
+
 /* Absolute zero still needs software mute. Unsupported/failed writes retain stock gain. */
 int ringnav_btvol(int left, int right) {
 #if M1PLUS
@@ -155,8 +194,8 @@ void bt_volume_poll(void) {
     if (v > limit) v = limit;
     btvol.last = cur;
     BT_VOLUME = (unsigned char)v;
-#if !M1PLUS /* V2.1's responseSetVolume (0x50eecc) keeps only volume, g_volume */
-    *(volatile signed char *)0xa4cbb5u = (signed char)v; /* stock responseSetVolume's level */
+#if !M1PLUS /* V2.3's responseSetVolume (0x50f59c) keeps only volume, g_volume */
+    *(volatile signed char *)0xa527f5u = (signed char)v; /* stock responseSetVolume's level */
 #endif
     device_set_volume(v, 1);
     write_int_config(v, "PLAYSET", BT_VOLUME_KEY);

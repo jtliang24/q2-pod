@@ -1,6 +1,6 @@
 /* M1 Plus: every hscroll_label's holds and pace, as the Q2's ringnav_hscroll_start (navigation.c).
- * V2.1's hscroll_label_start has no delay (V1.36's HSCROLL_DELAY): it starts the label's 16 ms
- * timer (0x609648) at once. A start that would run holds MARQUEE_HOLD_MS first, on a timer of its
+ * V2.3's hscroll_label_start has no delay (V1.36's HSCROLL_DELAY): it starts the label's 16 ms
+ * timer (0x60d848) at once. A start that would run holds MARQUEE_HOLD_MS first, on a timer of its
  * own in the label's timer slot, so a second start, stock's stop and the label's destroy see a
  * running label and remove it; its end clears the slot and starts the label through stock's start.
  * The lull (ringnav_hscroll_lull) is the Q2's. */

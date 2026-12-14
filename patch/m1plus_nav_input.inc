@@ -21,7 +21,7 @@
             st.touch_type = (int)type;
             st.touch_x = I(e, EVENT_X);
             st.touch_y = I(e, EVENT_Y);
-            /* Restore the selection after a swipe. Arm before V2.1 dispatches the lift so a tap's
+            /* Restore the selection after a swipe. Arm before V2.3 dispatches the lift so a tap's
              * synchronous click can still hide the outline and stop the timer. */
             if (type == EVT_INPUT_POINTER_DOWN) st.relight = !st.touch_mode || st.untouch_timer;
             else if (type == EVT_POINTER_ABORT) st.relight = 0;
@@ -34,7 +34,7 @@
             }
         }
         /* Buttons lock is the buttons': SyncLink's keys, which on_wm_idle_status posts, pass the lock test of
-         * on_wm_keyup_fun (0x4cda44) and ringnav's (#113), as the Q2 branch of ringnav_input does */
+         * on_wm_keyup_fun (0x4cdce4) and ringnav's (#113), as the Q2 branch of ringnav_input does */
         int remote = (type == EVT_KEY_DOWN || type == EVT_KEY_UP) && remote_key(e);
         unsigned char lock = g_keylock_flag;
         if (remote) g_keylock_flag = 0;

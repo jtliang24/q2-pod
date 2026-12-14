@@ -13,7 +13,7 @@ static struct {
 
 #if M1PLUS
 /* The M1 Plus's charge switch is the AXP2101 driver's battery/charger attribute (CHARGER_SYSFS): 1
- * charges, 0 sets the charge current to 0. V2.1's toolsSetChargeSwitch writes it through
+ * charges, 0 sets the charge current to 0. V2.3's toolsSetChargeSwitch writes it through
  * system("echo %d > ..."); this writes it, no shell. charge_off reads it back: 1 held off, 0
  * charging, -1 unreadable. */
 static int charge_set(int on) {
@@ -30,7 +30,7 @@ static int charge_off(void) {
     return n == 1 && (c == '0' || c == '1') ? c == '0' : -1;
 }
 
-/* While the M1 Plus powers a USB device: V2.1's check_otg_status keeps the ID pin PD18's last
+/* While the M1 Plus powers a USB device: V2.3's check_otg_status keeps the ID pin PD18's last
  * reading at OTG_LAST_ID, 0 then (the Q2's g_last_otgid is 1). */
 #define otg_powered() (*(volatile int *)OTG_LAST_ID == 0)
 #else
@@ -74,7 +74,7 @@ int ringnav_usb_charge(int on) {
  * copies in at first boot or a reset says 0, Off. Until Q2POD DACCHARGEOWN is 2 it is turned Off
  * once and the mark written 2; then the key is the user's (docs/internals.md).
  * ponytail: a user's On from before the mark is turned Off once too, as nothing on the Q2 tells it
- * from the On Q2 Pod once set. The M1 Plus's is PLAYSET DAC_CHARGE (V2.1's default "0", its
+ * from the On Q2 Pod once set. The M1 Plus's is PLAYSET DAC_CHARGE (V2.3's default "0", its
  * config.ini 0), turned On once (DAC_CHARGE_DEFAULT): its users' choice. */
 static void dac_default(void) {
     usb_charge.never = config_value("Q2POD", "DACCHARGENEVER", 2, 0);

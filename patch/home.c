@@ -1,7 +1,7 @@
 /* Home's Library and Streaming: their pages and the lists Home's Split shows. */
 #include "navigation.h"
 
-/* A list_row label's list_item: its parent on V2.1, its button's on V1.32. */
+/* A list_row label's list_item: its parent on V2.3, its button's on V1.32. */
 static void *row_of(void *label) {
     return M1PLUS ? P(label, W_PARENT) : P(P(label, W_PARENT), W_PARENT);
 }
@@ -15,8 +15,8 @@ static widget_t *library_row(widget_t *view, const char *icon, int (*click)(void
     return row_of(label);
 }
 
-/* localmusic_page_init: stock's 11 category rows (0x535508), by index (get_localmusic_showinfo
- * 0x50bf30): Update Library, All Songs, Album, Artist, Genre, Hi-Res, My Fav, Frequent,
+/* localmusic_page_init: stock's 11 category rows (0x539028), by index (get_localmusic_showinfo
+ * 0x50f9e0): Update Library, All Songs, Album, Artist, Genre, Hi-Res, My Fav, Frequent,
  * Recent, Recently Added, Playlist. */
 enum {
     L_UPDATE,
@@ -34,7 +34,7 @@ enum {
 };
 
 /* 1 when the Library leads with Search, in a set without Library icons (Classic): the pull-down's
- * own stock search (0x5350d4, which ignores its arguments) shown, as Home's Split list hides the
+ * own stock search (0x538bf4, which ignores its arguments) shown, as Home's Split list hides the
  * pull. Home's pane counts Shuffle's row from it (coverflow_home.c coverflow_home_row). */
 int library_search(void) { return !geom_val(V_LIB_ART); }
 
@@ -70,7 +70,7 @@ static void library_look(widget_t *view) {
  * (netupdate.c), each unless Appearance hides it, then upkeep. Apps and Games show while the card
  * has one: addon_apps_sync finds them by name, as the page comes back on top (one handler, should
  * stock build the page twice) or an App Store job ends. The added rows' buttons have no name, so
- * stock's row click (atoi of the name, 0x53510c) never sees them. */
+ * stock's row click (atoi of the name, 0x538c2c) never sees them. */
 int ringnav_localmusic(widget_t *win, void *ctx) {
     int result = stock_localmusic_trampoline(win, ctx);
     widget_t *view = win ? widget_lookup(win, "scroll_view_localmusic", 1) : (void *)0;
@@ -100,10 +100,10 @@ int ringnav_localmusic(widget_t *win, void *ctx) {
     if (pod_value(POD_HIDE_HIRES)) widget_set_visible(stock[L_HIRES], 0, 0); /* kept, as My Fav */
     widget_restack(stock[L_HIRES], n++);
     widget_restack(library_row(view, "local_longsongs", long_songs, 0, tr("Long Songs"), 1), n++);
-    /* Podcasts, Audiobooks and Photos, each only with its folder. */
-    static const char *const icons[] = { "local_podcasts", "local_audiobooks", "local_photos" };
+    /* Podcasts and Audiobooks, each only with its folder. */
+    static const char *const icons[] = { "local_podcasts", "local_audiobooks" };
     char path[sizeof st.media_root];
-    for (int k = 0; k < PHOTOS; k++)
+    for (int k = 0; k < AUDIOBOOKS; k++)
         if (media_find(k + 1, path))
             widget_restack(
                 library_row(view, icons[k], media_click, (void *)(long)(k + 1), tr(MEDIA[k]), 1),
@@ -168,7 +168,7 @@ void library_rows(widget_t *list) {
     widget_off_by_ctx(list, list);
 }
 
-#if !M1PLUS /* V2.1 has no Streaming page: the rows are on the Q2 Pod page (library_open) */
+#if !M1PLUS /* V2.3 has no Streaming page: the rows are on the Q2 Pod page (library_open) */
 /* Whether w, or a widget in it, shows the image name. */
 static int shows_image(widget_t *w, const char *name) {
     if (!tk_strcmp(widget_get_prop_str(w, "image", ""), name)) return 1;
@@ -184,7 +184,7 @@ static int shows_image(widget_t *w, const char *name) {
 void home_pane_read(int *services, int *games, int *free_tenths) {
     char hide[SVC_HIDE];
     unsigned card[36], mnt[36], fs[32];
-    int n = 0, total = (st.svc_n = addon_scan()) + 5;
+    int n = 0, total = (st.svc_n = addon_scan()) + SVC_FIXED;
     svc_hidden(hide);
     for (int i = 0; i < total; ++i)
         if (!svc_find(hide, i)) ++n;
@@ -207,9 +207,8 @@ static void svc_row(widget_t *row, int i, char *hide) {
 /* stream_page_init: stock's rows but Baidu Netdisk (a Chinese cloud drive, signed in to from
  * Baidu's app: its row, the one with list_baidu's icon, removed), then Spotify (spotify.c), which
  * opens its browser, the card apps on the card (addon.c: Deezer, Soulseek, File Browser… as the
- * App Store or the user put them there), Tidal Downloads, Internet Radio (radio.c), AirPlay
- * and Configuration. Their buttons have no name, so stock's row click never sees them. Smart
- * Wi-Fi's radio comes back first. */
+ * App Store or the user put them there), Tidal Downloads, AirPlay and Configuration. Their buttons
+ * have no name, so stock's row click never sees them. Smart Wi-Fi's radio comes back first. */
 int ringnav_stream(widget_t *win, void *ctx) {
     smart_wake();
     int result = stock_stream_trampoline(win, ctx);
@@ -231,8 +230,6 @@ int ringnav_stream(widget_t *win, void *ctx) {
                                 addon_name(k), 1),
                     i++, hide);
         svc_row(library_row(view, "list_tidal", tidal_downloads, 0, tr("Tidal Downloads"), 1), i++,
-                hide);
-        svc_row(library_row(view, "stream_radio", radio_open, 0, tr("Internet Radio"), 1), i++,
                 hide);
         /* Streaming's AirPlay row: stock's own receiver (Shairport 1.1.1, AirPlay 1), whose switch
          * is on System settings' Network service page; that page, one press from Streaming. */

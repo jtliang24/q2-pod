@@ -229,7 +229,7 @@ static void lrc_push(const lrc_line *l, unsigned n, int clear) {
     pthread_mutex_unlock((void *)MCL_LYRIC_LOCK);
 }
 
-/* Stock's .lrc loader (0x5bbdc8, in mclLoadExLyric) opens the file it parses here (LYRIC_OPEN in
+/* Stock's .lrc loader (0x5bf8c8, in mclLoadExLyric) opens the file it parses here (LYRIC_OPEN in
  * tools/build.py), a UTF-8 copy when it was in another code page: its first LYRIC_TAG_MAX bytes
  * wait for ringnav_lyric, which reads them again as a tag's, with their milliseconds and word
  * stamps and without blank lines. */
@@ -252,7 +252,7 @@ void *ringnav_lrc_open(const char *path, const char *mode) {
     return f;
 }
 
-/* Stock's mclIsUtf8WithoutBOM (0x5bbc4c), which the .lrc loader and the lyrics match page ask
+/* Stock's mclIsUtf8WithoutBOM (0x5bf74c), which the .lrc loader and the lyrics match page ask
  * before converting a file from GB18030: it checked only the 6 bytes from the first non-ASCII one
  * and knew no 4-byte character, so a UTF-8 .lrc with an emoji, or a character crossing those 6
  * bytes (an accent, then a ’ four letters on), was converted and loaded garbled or cut short.
@@ -319,7 +319,7 @@ int ringnav_lyric(void) {
     /* A card app's streamed track (a 0xf1 queue, which stock and the tags above skip): the .lrc the
      * app left for it (tidal.c app_lyrics), its server's lyrics, synced or plain. */
     char lp[96];
-    /* M1PLUS: no URL queues (unported), and V2.1's REC_TIDAL_ID isn't pinned */
+    /* M1PLUS: no URL queues (unported), and V2.3's REC_TIDAL_ID isn't pinned */
     if (!M1PLUS && I(MCL_TYPE, 0) == 0xf1 && q && pos < deque_size(q) && (r = deque_at(q, pos)) &&
         app_lyrics(P(r, REC_TIDAL_ID), lp, sizeof lp) && (file = file_text(lp)) &&
         (n = lrc_parse(file + 3 * !memcmp(file, "\xef\xbb\xbf", 3), &l, &m)) > 0) {

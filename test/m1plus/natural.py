@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test/hci_natural.py's natural changes on V2.1's hciplayer, at V2.1's addresses (m1plus.PLAYER_PROFILE): the fixes
+"""test/hci_natural.py's natural changes on V2.3's hciplayer, at V2.3's addresses (m1plus.PLAYER_PROFILE): the fixes
 tools/m1plus.py patch_player ports from tools/peq.py, run in the real player on test/hci_emu.py as on the Q2.
 
 A next file no demuxer knows leaves the song playing to its last frame, then reports (PROBE_STOP, STOP_SITES,
@@ -8,10 +8,10 @@ STOP_FILL); a stop landing in that open still stops. A next file that ends as it
 that understates the length cuts nothing, and an MP3's frame count ends the junk after it (FORCED_EOF). A preload the
 song outran or the queue closed is dropped (PRELOAD_*, COLD_CLEAR). A FLAC seek near the end keeps that end
 (FLAC_GATE, SEEK_NOSYNC, SEEK_WORDS).
-Usage: test/m1plus/natural.py BUILD_DIR [PLAYER]  (PLAYER: another V2.1 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer,
+Usage: test/m1plus/natural.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer,
 to see stock fail). CASES=name,... runs only those (hci_natural.py's function names). Needs ffmpeg and flac on PATH,
 as test/hci_natural.py: gates.py's natural step puts nixpkgs' there."""
-import os, pathlib, random, shutil, struct, sys, traceback
+import os, pathlib, shutil, sys, traceback
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
 from build import sha
@@ -19,46 +19,20 @@ from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE as P
 import hci_natural as n
 import hci_emu  # 1.9.1: Emu(auth_off=True) hooks hci_emu.AUTH, not the runner's
 
-# V2.1's twins of hci_natural.py's V1.32 addresses: the profile's where it has them; the rest found as the first checks
+# V2.3's twins of hci_natural.py's V1.32 addresses: the profile's where it has them; the rest found as the first checks
 # found the sites (work/unported/r2/2.1a), a 49-word window matched at the same delta as the code around them
-hci_emu.AUTH = 0x43050c                   # the licence check, as player_faults.py's
+hci_emu.AUTH = 0x4308ac                   # the licence check, as player_faults.py's
 n.STOP, n.NEXT, n.LENGTH = P['stop_flag'], P['preload_state'], P['length_addr']
 n.COLD_PATH, n.FREE_PRELOAD = P['cold_clear'][0], P['preload_free']
-n.LAVF_CHECK, n.LAVF_PREFERRED = 0x4ae124, 0x4aeafc  # V1.32's less 0x540
-n.STOP_READ = 0x4223dc                    # lw $a1, 0xe54($s1), V1.32's 0x4223c8
-n.FORCED = (0x4855ac, 0x4855b4)           # the probe loop's, V1.32's less 0x540
+n.LAVF_CHECK, n.LAVF_PREFERRED = 0x4af794, 0x4b016c  # V1.32's less 0x540
+n.STOP_READ = 0x422428                    # lw $a1, 0x2070($s2), V1.39's at the same address
+n.FORCED = (0x48647c, 0x486484)           # the probe loop's, V1.32's less 0x540
 n.ISO_STOP, n.AAC_STOP, n.ASF_STOP = (a for a, _, _ in P['stop_sites'])
-n.ISO_TOC, n.ISO_ZEROS = 0x469c00, (0x46b908, 0x469a80)  # V1.32's 0x46a010 (less 0x410); its two jal targets
-n.DAC_HELPER = 0x43ae74                   # V1.32's 0x43b280
-# V2.1's list tries lavf ahead of the DSD checks (stock's order): a thread that gives up at one has met lavf first.
-# A junk .iso or .dff its forced check (0x4855ac) let by meets lavf, too, and the thread gives up there
+n.ISO_TOC, n.ISO_ZEROS = 0x46a530, (0x46c238, 0x46a3b0)  # V1.32's 0x46a010 (less 0x410); its two jal targets
+n.DAC_HELPER = 0x43b7a4                   # V1.32's 0x43b280
+# V2.3's list tries lavf ahead of the DSD checks (stock's order): a thread that gives up at one has met lavf first.
+# A junk .iso or .dff its forced check (0x48647c) let by meets lavf, too, and the thread gives up there
 n.LAVF_LAST = False
-
-
-def rate_dff():
-    """A DSDIFF file whose FS chunk holds a rate V2.1 doesn't take (44.1 kHz), next: the DFF check's own failure store
-    (0x47a4d8, probe_stop_dff), which a junk .dff never reaches, stores nothing on the thread, which goes on probing.
-    KNOWN GAP: V2.1's list then reaches lavf, which takes the file, and its decoder's store (0x507dd0, V1.32's 0x508370,
-    one peq_player.c's ponytail leaves) still stops the song. On the Q2 the DFF check comes first and the thread gives up."""
-    def chunk(cid, body): return cid + struct.pack('>Q', len(body)) + body + bytes(len(body) & 1)
-    prop = b'SND ' + chunk(b'FS  ', struct.pack('>I', 44100)) + chunk(b'CHNL', struct.pack('>H', 2) + b'SLFTSRGT') + \
-           chunk(b'CMPR', b'DSD ' + bytes([14]) + b'not compressed\0')
-    body = b'DSD ' + chunk(b'FVER', struct.pack('>I', 0x01050000)) + chunk(b'PROP', prop) + \
-           chunk(b'DSD ', random.Random(4).randbytes(44100 // 8 * 2))
-    (n.aud/'rate.dff').write_bytes(chunk(b'FRM8', body))
-    site, decoder = P['probe_stop'][1][0], 0x507dd0
-    p = n.Player()
-    hit, stores = [], []
-    p.e.watch_fn(site, lambda e: hit.append(e.cur.tid))
-    p.e.watch_fn(site + 0x10, lambda e: stores.append((e.cur.tid, site + 0x10)))  # the flag's store, in the b's delay slot
-    p.e.watch_fn(decoder, lambda e: stores.append((e.cur.tid, decoder)))
-    p.song('a.flac')
-    p.run(1)
-    p.gapless('rate.dff')
-    p.run(1)
-    n.check([t for t in hit if t != 1], f'rate.dff: the thread reached 0x{site:x} ({hit})')
-    n.check(not [a for t, a in stores if t != 1 and a != decoder], f'rate.dff: the DFF check stores no stop on the thread ({[(t, hex(a)) for t, a in stores]})')
-    print(f'KNOWN GAP rate.dff: lavf takes it on the thread and its decoder stores the stop: {[t for t, a in stores if a == decoder]}')
 
 
 def g3():
@@ -71,7 +45,8 @@ def g3():
 CASES = [
     ('seam', ()), ('bad_next', ('junk.flac',)), ('bad_next', ('empty.flac',)), ('bad_next', ('junk.dff',)),
     ('bad_next', ('junk.iso',)), ('bad_next', ('big.flac',)), ('bad_next', ('big.aac', n.AAC_STOP)),
-    ('bad_next', ('nostreams.wma', n.ASF_STOP)), ('rate_dff', ()), ('iso_no_tracks', ()), ('exit_apart', ()), ('g3', ()), ('metadata_cut', ()),
+    ('bad_next', ('nostreams.wma', n.ASF_STOP)),
+    ('bad_next', ('magic.dsf', P['stop_stores'][0][0])), ('bad_next', ('rate.dff', P['stop_stores'][2][0])), ('iso_no_tracks', ()), ('exit_apart', ()), ('g3', ()), ('metadata_cut', ()),
     ('next_whole', ('x.wma',)), ('next_whole', ('bigmeta.flac',)), ('stop_in_failed_open', ()), ('stop_while_open', ()),
     ('understated', ()), ('late', (1.5,)), ('late', (0,)), ('late_failed', ()), ('second_cold', ()), ('race_publish', ()),
     ('race_cold', ()), ('close_while_open', (False,)), ('close_while_open', (True,)), ('close_while_open', ('race',)),

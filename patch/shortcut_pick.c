@@ -18,14 +18,9 @@ static int shortcut_pick(void *ctx, event_t *event) {
     return 0;
 }
 
-static void pick_row(widget_t *view, int on, const char *name, int ctx) {
-    widget_set_text_utf8(
-        list_row(view, on ? "select" : "unselect", shortcut_pick, (void *)(long)ctx), name);
-}
-
 void shortcut_rows(widget_t *view) {
     /* Favourites, Shuffle, Rated Albums, Rated Artists, Playlists, Artists, Albums, Games,
-     * Podcasts, Audiobooks, None */
+     * Podcasts, Audiobooks, Sleep Timer, None */
     static const unsigned char fixed[] = { 3,
                                            5,
                                            4,
@@ -38,14 +33,17 @@ void shortcut_rows(widget_t *view) {
 #endif
                                            8,
                                            9,
+#if !M1PLUS
+                                           SHORTCUT_SLEEP,
+#endif
                                            SHORTCUT_NONE };
     int s = shortcut(), slots[APPS_MAX];
     for (unsigned k = 0; k < sizeof fixed; ++k)
-        pick_row(view, s == fixed[k], tr(shortcut_names[fixed[k]]), fixed[k]);
+        pick_row(view, s == fixed[k], tr(shortcut_names[fixed[k]]), shortcut_pick, fixed[k]);
     for (int game = 0; game < 2; ++game)
         for (int k = 0, n = addon_sorted(game, slots); k < n; ++k) {
             const char *id = addon_slot_id(slots[k]);
             pick_row(view, s == SHORTCUT_APP && !strcmp(id, shortcut_app()), addon_name_of(id),
-                     PICK_SLOT + slots[k]);
+                     shortcut_pick, PICK_SLOT + slots[k]);
         }
 }

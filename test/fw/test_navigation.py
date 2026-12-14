@@ -8,8 +8,8 @@ import struct
 import pytest
 
 import host
-from conftest import POD, text, Game, opus, pod_value, stock_stub
-from test_nav_painters import strings
+from conftest import POD, text, Game, key_event, opus, pod_value, stock_stub
+from test_nav_painters import comments, mapped, strings
 from conftest import FNV_PRIME, O, Deques, Files, channels_low_first, claim, fnv1a, in_fork, rgba  # noqa: F401
 
 STOCK_RED = O['STOCK_RED']
@@ -358,15 +358,15 @@ def test_pod_rows_choices(fw, i, choices):
 
 def test_pod_settings_defaults(fw):
     Config(fw)
-    assert pod_value(fw, 'POD_ARTIST_CF') == 1  # Artist albums defaults to Coverflow
+    assert pod_value(fw, 'POD_ARTIST_CF') == pod_value(fw, 'POD_PL_CF') == 1  # Artist and Playlist View: Coverflow
     assert [pod_value(fw, name) for name in ('POD_YEAR_OLD', 'POD_ARTIST_AZ', 'POD_LOCKCLOCK', 'POD_RESUME',
-                                             'POD_BIG_LIB', 'POD_PL_CF')] == [0] * 6  # Fast Navigation off
+                                             'POD_BIG_LIB')] == [0] * 5  # Fast Navigation off
 
 
 def test_pod_settings_read_their_keys_once(fw):
-    Config(fw, YEAROLD=b'1', ARTISTCF=b'2', PLAYLISTCF=b'1', ARTISTAZ=b'9', VOLGUARD=b'1', BIGLIBRARY=b'1')
+    Config(fw, YEAROLD=b'1', ARTISTCF=b'2', PLAYLISTCF=b'0', ARTISTAZ=b'9', VOLGUARD=b'1', BIGLIBRARY=b'1')
     assert pod_value(fw, 'POD_ARTIST_CF') == 2 and pod_value(fw, 'POD_BIG_LIB') == 1
-    assert pod_value(fw, 'POD_PL_CF') == 1
+    assert pod_value(fw, 'POD_PL_CF') == 0
     assert pod_value(fw, 'POD_YEAR_OLD') == 1 and pod_value(fw, 'POD_ARTIST_AZ') == 0
     assert fw.var('wheel_guard', C.c_int).value == 1
     count = len(fw.calls('toolsReadConfig'))
@@ -392,14 +392,14 @@ def test_display_settings(fw, clock, st, values, theme, home, light):
 
 
 @pytest.mark.parametrize('values, name', [
-    ({}, b'Favourites'), (dict(SHORTCUT=b'0'), b'rockbox'), (dict(SHORTCUT=b'0', SHORTCUT_APP=b'mixtape'), b'mixtape'),
+    ({}, b'Playlists'), (dict(SHORTCUT=b'0'), b'rockbox'), (dict(SHORTCUT=b'0', SHORTCUT_APP=b'mixtape'), b'mixtape'),
     (dict(SHORTCUT=b'0', SHORTCUT_APP=b'Bad id'), b'rockbox'),  # an older build's 0, no key: the app it was
     (dict(SHORTCUT=b'10', SHORTCUT_APP=b'mixtape'), b'groovebox'),  # an older build's 10
     (dict(SHORTCUT=b'1'), b'Artists'), (dict(SHORTCUT=b'2'), b'Albums'), (dict(SHORTCUT=b'3'), b'Favourites'),
     (dict(SHORTCUT=b'4'), b'Rated Albums'), (dict(SHORTCUT=b'5'), b'Shuffle'), (dict(SHORTCUT=b'6'), b'Games'),
     (dict(SHORTCUT=b'7'), b'Playlists'), (dict(SHORTCUT=b'8'), b'Podcasts'), (dict(SHORTCUT=b'9'), b'Audiobooks'),
-    (dict(SHORTCUT=b'11'), b'Favourites'),  # None: the carousel's card takes the default
-    (dict(SHORTCUT=b'12'), b'Rated Artists'), (dict(SHORTCUT=b'13'), b'Favourites'), (dict(SHORTCUT=b'1x'), b'Favourites'),
+    (dict(SHORTCUT=b'11'), b'Playlists'),  # None: the carousel's card takes the default
+    (dict(SHORTCUT=b'12'), b'Rated Artists'), (dict(SHORTCUT=b'13'), b'Sleep Timer'), (dict(SHORTCUT=b'14'), b'Playlists'), (dict(SHORTCUT=b'1x'), b'Playlists'),
 ])
 def test_shortcut(fw, clock, values, name):
     """A card app not on the card is named by its id (no slot has its name)."""
@@ -409,7 +409,7 @@ def test_shortcut(fw, clock, values, name):
 
 
 @pytest.mark.parametrize('value, there, shown', [
-    (b'0', 1, 1), (b'0', 0, 0), (b'3', 0, 1), (b'11', 1, 0), (b'13', 0, 1),  # None hides it, an unknown value is the default
+    (b'0', 1, 1), (b'0', 0, 0), (b'3', 0, 1), (b'11', 1, 0), (b'14', 0, 1),  # None hides it, an unknown value is the default
 ])
 def test_the_shortcut_row_hides_without_its_app(fw, clock, st, value, there, shown):
     Config(fw, SHORTCUT=value, SHORTCUT_APP=b'mixtape')
@@ -728,20 +728,32 @@ def test_csv_any_list_against_a_model(fw, heap):
         heap.free(items), heap.free(needle)
 
 
+@pytest.mark.parametrize('current, failed, s, differs', [
+    (b'Loading', 0, b'Loading', 0), (b'Loading', 0, b'Loading\xe2\x80\xa6', 1), (b'', 0, b'', 0),
+    (b'x', 1, b'x', 1),  # stock wrote nothing: it didn't fit, so it differs
+])
+def test_text_differs(fw, current, failed, s, differs):
+    def get(w, out, n, *_):
+        C.memmove(out, current + b'\0', len(current) + 1)
+        return failed
+    fw.mock('widget_get_text_utf8', get)
+    assert fw.fn('text_differs', C.c_int, C.c_void_p, C.c_char_p)(0x40, s) == differs
+
+
 def test_csv_toggle_round_trip(fw, heap):
     toggle = fw.fn('csv_toggle', C.c_int, C.c_void_p, C.c_uint, C.c_char_p)
     items = heap.string(b'', 32)
-    for key in (b'TIDAL', b'deezer', b'RADIO'):
+    for key in (b'TIDAL', b'deezer', b'AIRPLAY'):
         assert toggle(items, 32, key) == 1
-    assert C.string_at(items) == b'TIDAL,deezer,RADIO'
-    for key in (b'deezer', b'RADIO', b'TIDAL'):
+    assert C.string_at(items) == b'TIDAL,deezer,AIRPLAY'
+    for key in (b'deezer', b'AIRPLAY', b'TIDAL'):
         assert toggle(items, 32, key) == 0
     assert C.string_at(items) == b''
 
 
 # Streaming's services.
 @pytest.mark.parametrize('i, key, label', [(0, b'TIDAL', b'TIDAL'), (1, b'SPOTIFY', b'Spotify'), (2, b'DOWNLOADS', b'Tidal Downloads'),
-                                           (3, b'RADIO', b'Internet Radio'), (4, b'AIRPLAY', b'AirPlay')])
+                                           (3, b'AIRPLAY', b'AirPlay')])
 def test_fixed_services(fw, i, key, label):
     svc = fw.fn('settings__svc', C.c_char_p, C.c_int, C.c_int)
     assert svc(i, 0) == key and svc(i, 1) == label
@@ -751,12 +763,12 @@ def test_card_apps_sit_between_spotify_and_the_rest(fw, st):
     svc = fw.fn('settings__svc', C.c_char_p, C.c_int, C.c_int)
     st('svc_n').value = 2
     assert svc(1, 0) == b'SPOTIFY' and svc(2, 0) is None and svc(3, 0) is None  # no apps on this card
-    assert svc(4, 0) == b'DOWNLOADS' and svc(6, 0) == b'AIRPLAY'
+    assert svc(4, 0) == b'DOWNLOADS' and svc(5, 0) == b'AIRPLAY'
 
 
 def test_svc_find(fw, st):
     find = fw.fn('svc_find', C.c_char_p, C.c_char_p, C.c_int)
-    assert find(b'TIDAL,RADIO', 3) == b'RADIO' and find(b'TIDAL,RADIO', 1) is None
+    assert find(b'TIDAL,AIRPLAY', 3) == b'AIRPLAY' and find(b'TIDAL,AIRPLAY', 1) is None
     st('svc_n').value = 1
     assert find(b'TIDAL', 2) is None  # an app gone from the card has no key
 
@@ -961,7 +973,7 @@ def test_cue_text_any_field_in_its_512(fw, heap):
 @pytest.mark.parametrize('data', [b'\xb0\xa1', b'\xb0\xa1' * 170])
 def test_cue_text_gbk_goes_through_stocks_conversion(fw, heap, data):
     log = (C.c_long * 3)()
-    stock_stub(0x5cf83c, 9, log)
+    stock_stub(0x5d37ec, 9, log)
     block = heap.string(data, 512)
     assert fw.fn('ringnav_cue_text', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p)(block, 0x11, 0x22) == 9
     assert list(log) == [block, 0x11, 0x22]
@@ -1132,11 +1144,6 @@ def test_scrobble_tag_of_nothing_is_an_empty_field(fw):
 # FLAC's album artist.
 def block(kind, body, last=False):
     return bytes([kind | 0x80 * last]) + struct.pack('>I', len(body))[1:] + body
-
-
-def comments(*items, vendor=b'libFLAC'):
-    return (struct.pack('<I', len(vendor)) + vendor + struct.pack('<I', len(items)) +
-            b''.join(struct.pack('<I', len(c)) + c for c in items))
 
 
 def flac(*blocks):
@@ -1443,6 +1450,56 @@ def test_a_subfolder_past_1023_bytes_is_passed_over(fw):
     fits, over = b'd' * 1020, b'd' * 1021
     tree = Tree(fw, {b'/m': [(fits, 4), (over, 4)], b'/m/' + fits: [(b'a', 8)], b'/m/' + over: [(b'b', 8)]})
     assert folder_tracks(fw, tree, b'/m') == [b'/m/' + fits + b'/a']
+
+
+def listing(fw, rows, got=None):
+    """ringnav_load_directory over stock's toolsLoadDirectory, which fills the directory deque with rows in place and is
+    got (their count by default)."""
+    deques = Deques(fw)
+    dq = fw.var('fw_ctx_tools_pdeq_directory', C.c_uint).value = deques.new()
+    fw.mock('stock_load_directory_trampoline',
+            lambda *_: deques[dq].__setitem__(slice(None), rows) or (len(rows) if got is None else got))
+    return deques, dq, fw.fn('ringnav_load_directory', C.c_int, C.c_char_p)
+
+
+def test_a_folder_of_0x400_bytes_lists_nothing_and_stock_never_sees_it(fw):
+    """No folder, or one of 0x400 bytes or more, empties the list and is 0, as stock's hidden folders are; a byte
+    shorter is stock's to list."""
+    keep = []
+    deques, dq, load = listing(fw, [record(keep, kind=8)])
+    for folder in (None, b'/' + b'd' * 0x3ff, b'/' + b'd' * 0x5ff):
+        deques[dq][:] = [1]
+        assert load(folder) == 0 and deques[dq] == []
+    assert not fw.calls('stock_load_directory_trampoline')
+    assert load(b'/' + b'd' * 0x3fe) == 1 and len(deques[dq]) == 1
+
+
+def test_a_subfolder_stock_gave_no_path_leaves_its_listing(fw):
+    """A folder record stock gave no path (its folder, '/', name as on the card and NUL came to 0x400 bytes or more) goes,
+    however short its listed name, which stock's merge of kana marks can shorten; songs, with a path or not, and the other
+    folders stay, in order, in the same deque, and the spare one is destroyed."""
+    keep, folder, low = [], b'/' + b'm' * 0x3e8, 0x10000000
+    rows = [record(keep, b'/a.flac', kind=8), record(keep, b'/m/n', name=b'n' * 0x200, kind=4), record(keep, kind=4),
+            record(keep, kind=8), record(keep, b'/m/c', name=b'c', kind=4), record(keep, kind=4)]
+    # The last is a folder of 'a' and seven marks on the card (22 bytes), 'a' once stock merged them. Its name sits
+    # below 4 GB, so P() reads the path's word, that pointer's high half here, as 0.
+    with mapped((low, 0x1000)):
+        C.memmove(low, b'a\0', 2)
+        C.c_uint64.from_address(rows[5] + REC_NAME).value = low
+        deques, dq, load = listing(fw, rows)
+        assert load(folder) == 4 and deques[dq] == [rows[0], rows[1], rows[3], rows[4]]
+    assert directory(fw) == dq and list(deques.lists) == [dq]
+
+
+def test_a_listing_with_every_subfolder_reachable_is_stock_s_own(fw):
+    """With no such record the list is stock's, the same object, and its result stock's, -1 for a folder it can't open."""
+    keep, folder = [], b'/' + b'm' * 0x1ff
+    rows = [record(keep, b'/a.flac', kind=8), record(keep, b'/m/n', name=b'n' * 0x200, kind=4)]
+    for got, listed in ((7, rows), (-1, [])):
+        deques, dq, load = listing(fw, listed, got)
+        held = deques[dq]
+        assert load(folder) == got and deques[dq] is held and held == listed
+    assert not any(fw.calls(n) for n in ('fw__create_deque', 'fw__deque_push_back', 'fw_deque_clear', 'fw_deque_assign'))
 
 
 def qm_folder_tracks(fw, qm, tree, folder, name):
@@ -1777,7 +1834,7 @@ def test_a_modal_dialogs_close_skips_a_dialog_already_freed(fw):
     fw.mock('widget_get_child', lambda w, i, *_: windows[i])
     fw.mock('idle_add', lambda f, ctx, *_: queued.append((f, ctx)) or 1)
     close = fw.fn('system__dialog_close', C.c_int, C.c_void_p)
-    fw.fn('ringnav_dialog_close', C.c_int, C.c_void_p, C.c_void_p)(0x6521dc, dialog)
+    fw.fn('ringnav_dialog_close', C.c_int, C.c_void_p, C.c_void_p)(0x65618c, dialog)
     assert queued == [(C.cast(close, C.c_void_p).value, dialog)]
     idle = (C.c_char * 0x28)()
     C.c_void_p.from_buffer(idle, O['IDLE_CTX']).value = dialog
@@ -1932,17 +1989,17 @@ class Services:
 def test_a_service_hides_and_shows_again(fw, st, scratch):
     services = Services(fw, st, scratch, STREAMHIDE=b'TIDAL')
     services.toggle(3)
-    assert services.written == [b'TIDAL,RADIO']
-    services.config.values[b'STREAMHIDE'] = b'TIDAL,RADIO'
+    assert services.written == [b'TIDAL,AIRPLAY']
+    services.config.values[b'STREAMHIDE'] = b'TIDAL,AIRPLAY'
     services.toggle(0)
-    assert services.written[-1] == b'RADIO'
+    assert services.written[-1] == b'AIRPLAY'
 
 
 def test_a_full_list_refuses_with_a_toast(fw, st, scratch):
-    services = Services(fw, st, scratch, STREAMHIDE=b'x' * 194)
+    services = Services(fw, st, scratch, STREAMHIDE=b'x' * 192)
     seen = []
     fw.mock('navigator_to_with_context', lambda name, *_: seen.append(C.string_at(name)) and 0)
-    services.toggle(3)  # 194 + , + RADIO is ROOT_MAX: stock's config line can't keep more
+    services.toggle(3)  # 192 + , + AIRPLAY is ROOT_MAX: stock's config line can't keep more
     assert not services.written and seen == [b'dialog/msginfo_dialog']
 
 
@@ -1973,7 +2030,7 @@ def test_root_click_saves_the_next_folder(fw):
 
 
 # The queue menu's last step.
-QM_SONG, QM_FOLDER, QM_COVERFLOW = 1, 4, 5
+QM_SONG, QM_FOLDER = 1, 4
 
 
 def qm_apply(fw, qm, deques, add, next_, kind, cls=0xf00a):
@@ -2188,6 +2245,20 @@ def test_each_song_s_hearts_are_those_every_rated_key_gave_it(fw, seed):
     assert list(hearts[:len(rows)]) == want and set(want) == {0, 1, 2, 3, 4, 5}
 
 
+def test_favourites_of_keeps_the_songs_in_my_fav_in_their_order(fw):
+    """An artist's Favourites card (coverflow_artist): of its songs, those in My Fav, in the songs' order; none, 0."""
+    keep, deques = [], Deques(fw)
+    Files(fw)
+    paths = [b'/m/%d.flac' % i for i in range(6)]
+    favs = [paths[4], paths[1], b'/x/elsewhere.flac']
+    fw.mock('getAllFav', lambda *_: deques[directory(fw)].extend(record(keep, p) for p in favs) or len(favs))
+    of = fw.fn('favourites_of', C.c_void_p, C.c_void_p)
+    out = of(deques.new(record(keep, p, id_=i) for i, p in enumerate(paths)))
+    assert [struct.unpack_from('<i', C.string_at(r, 8), O['REC_ID'])[0] for r in deques[out]] == [1, 4]
+    fw.mock('getAllFav', lambda *_: 0)
+    assert not of(deques.new(record(keep, p) for p in paths))
+
+
 # Era's Shuffle.
 def test_era_shuffle_is_its_query_s_records_alone(fw, heap):
     """Shuffle's songs are the records stock's select * fill makes of its one query's rows, in the query's order; the
@@ -2371,7 +2442,7 @@ def test_a_playlist_goes_with_its_songs(fw):
     assert len(fw.calls('navigator_back')) == 1 and fw.var('g_delete_flag', C.c_ubyte).value == 1
 
 
-BUSY = b'PRAGMA busy_timeout=500'  # playlists.c's pl_db: a write waits out one playlist_art read
+BUSY = b'PRAGMA busy_timeout=500'  # playlists.c's lib_db_open: a write waits out one playlist_art read
 
 
 def test_each_playlist_writer_waits_for_a_reader_before_its_write(fw):
@@ -2385,7 +2456,7 @@ def test_each_playlist_writer_waits_for_a_reader_before_its_write(fw):
 
 @pytest.mark.parametrize('opened', [0, 14])
 def test_stock_s_connection_waits_for_a_reader_once_open(fw, opened):
-    """tools/build.py's hook in stock's lazy open (0x5c8d64): the pragma on the connection it opened, none
+    """tools/build.py's hook in stock's lazy open (0x5ccb34): the pragma on the connection it opened, none
     when the open failed, and the open's result back to stock."""
     sql = Sql(fw)
     fw.mock('sqlite3_open', lambda path, db, *_: C.c_void_p.from_address(db).__setattr__('value', 0xdb) or opened)
@@ -2765,7 +2836,7 @@ def test_hold_info_gives_play_and_return_700_ms(fw):
 @in_fork
 def test_hold_info_of_any_other_key_is_stocks(fw):
     log = (C.c_long * 3)()
-    stock_stub(0x6b384c, 0x1234, log)
+    stock_stub(0x6b77fc, 0x1234, log)
     assert fw.fn('ringnav_hold_info', C.c_void_p, C.c_void_p, C.c_int)(0x55, KEY_CENTER) == 0x1234
     assert list(log[:2]) == [0x55, KEY_CENTER]
 
@@ -2797,13 +2868,6 @@ def test_a_passing_dark_press_clears_the_resume_guard(fw, st):
     assert cleared == b'\0' and st('woke_at', C.c_uint).value == 5000 and st('dark').value == 3
 
 
-def key_event(key, at):
-    event = C.create_string_buffer(0x40)
-    struct.pack_into('<I', event, O['EVENT_KEY'], key)
-    struct.pack_into('<I', event, O['EVENT_TIME'], at & 0xffffffff)
-    return event
-
-
 @pytest.fixture
 def post(fw):
     now = {'t': 1000}
@@ -2816,7 +2880,7 @@ def post(fw):
 
 
 def remote_key(fw, key, at):
-    return fw.fn('input_gates__remote_key', C.c_int, C.c_void_p)(key_event(key, at))
+    return fw.fn('input_gates__remote_key', C.c_int, C.c_void_p)(key_event(key, at=at))
 
 
 def test_a_remote_key_is_known_by_its_stamp(fw, post):

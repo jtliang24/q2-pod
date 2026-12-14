@@ -31,7 +31,9 @@ enum {
     BATT_STOCK,
     BATT_CLASSIC_LIGHT
 }; /* painter[PAINT_BATTERY]: the bar's battery and status marks */
-enum { SCHEME_CARD = 1, SCHEME_RAW_RED = 2 };      /* scheme_t.flags (Ivory in Minimal; Crimson) */
+/* scheme_t.flags: Ivory in Minimal; Crimson; a card theme's own selection, its fill final and its
+ * sel_text over a pale one too (card_theme_row) */
+enum { SCHEME_CARD = 1, SCHEME_RAW_RED = 2, SCHEME_SEL = 4 };
 enum { SCHEME_DERIVE, SCHEME_LIGHT, SCHEME_DARK }; /* scheme_t.mode */
 enum { NP_IPOD, NP_CENTRED, NP_N };                /* theme_t.np_layout: np_pages[] index */
 enum {
@@ -55,21 +57,21 @@ typedef struct {
                            Both halves carry it; light_on() reads the dark row's */
     /* 0xRRGGBB; 0: role unused (ponytail: no black role) */
     unsigned fill, chevron, muted, bar_light;
-    stops_t sel;       /* the stops painter's band */
-    unsigned sel_top;  /* its first pixel row, a crisp line above the stops, 0 none */
-    unsigned sel_edge; /* its last pixel row, 0 none */
+    const stops_t *sel; /* the stops painter's band (as bar: into themes.inc's arrays, n 0 none) */
+    unsigned sel_top;   /* its first pixel row, a crisp line above the stops, 0 none */
+    unsigned sel_edge;  /* its last pixel row, 0 none */
     unsigned sel_tall_edge, sel_tall_line; /* a row taller than the set's pitch: its last two rows,
                                               0 sel_edge alone */
     unsigned sel_tall_top;                 /* ... and its second, 0 in both halves the stops */
     unsigned sel_text;                     /* text on it, 0: the row's own */
-    stops_t bar;                           /* BAR_GLOSS: the status bar's rows above its line */
+    const stops_t *bar;                    /* BAR_GLOSS: the status bar's rows above its line */
     unsigned bar_line;                     /* BAR_GLOSS: the bar's last pixel row */
     unsigned bar_line2;  /* BAR_GLOSS: the light half's row above it, final, 0 none */
     unsigned paper, ink; /* this half's, greys 0xRRGGBB: the light half's are the flip's ends
                             (LIGHT_PAPER and LIGHT_INK unless set), the dark half's 0x000000 and
                             0xffffff. A one-array theme's row holds the light half's, or in the
-                            card theme's copy its page and ink (card_theme_row): only
-                            ipod_paper()-gated code reads them there */
+                            card theme's copy its page and its text, a colour (card_theme_row):
+                            only ipod_paper()-gated code reads them there */
     const char *label;   /* a theme's own scheme's name ("Classic Blue"); NULL: accent_names[v] */
 } scheme_t;
 typedef struct {
@@ -161,9 +163,10 @@ typedef struct {
         icons_badge_muted, icons_addon_mono, icons_badge_ink, art_final, np_album_op, np_state_op,
         card_colors; /* flags 0/1; *_op 0/255; card_colors: takes a card theme's */
     unsigned char font[ROLE_N], font_px[ROLE_N]; /* FONT_*; px 0: the style's size */
-    stops_t batt;       /* BATT_CLASSIC_LIGHT: the level's stops, a hue in both halves */
-    stops_t batt_empty; /* BATT_CLASSIC_LIGHT: the rows past the level */
-    unsigned batt_low;  /* BATT_CLASSIC_LIGHT: the low level, batt_low_w columns */
+    /* the stops and rows below point into themes.inc's arrays, each array once (n 0: none) */
+    const stops_t *batt;       /* BATT_CLASSIC_LIGHT: the level's stops, a hue in both halves */
+    const stops_t *batt_empty; /* BATT_CLASSIC_LIGHT: the rows past the level */
+    unsigned batt_low;         /* BATT_CLASSIC_LIGHT: the low level, batt_low_w columns */
     short batt_low_w;
     unsigned batt_line[2]; /* BATT_CLASSIC_LIGHT: the outline and nub, final: [0] dark, [1] light */
     unsigned batt_edge;    /* BATT_CLASSIC_LIGHT: its bottom row inside the outline */
@@ -177,9 +180,9 @@ typedef struct {
     /* a row with art, on screen: the cover's x and its text's first and last columns; 0: stock's */
     short art_x, art_text_x, art_text_end;
     short row_text_end; /* a two-line row without art: its text's last column on screen */
-    stops_t sep[2];     /* its last rows, one stop a row, final: [0] dark, [1] light; 0: none */
-    /* the theme's classic_light_chevron's box on screen: a full-width list's, Split's; 0: stock's
-     * list_into
+    const stops_t *sep; /* [2] its last rows, one stop a row, final: [0] dark, [1] light; 0: none */
+    /* the chevron's box on screen, a full-width list's and Split's: a chevron_sel theme's own
+     * classic_light_chevron, else stock's list_into (Compact's); 0: stock's place
      */
     short chevron_x, home_chevron_x, art_placeholder; /* stock's grey tiles (list_folder, list_song)
                                                          this size, centred, 0: as stock */
@@ -193,19 +196,20 @@ typedef struct {
     unsigned page_fill[2]; /* Classic's own full-screen pages, final: [0] dark, [1] light; 0:
                               home_pane's */
     short date_gap;
-    stops_t np_track[2]; /* Classic's progress bar's track (paint_scrubber), final: [0] dark, [1]
-                            light; n 0: stock's plain bar */
-    stops_t np_fill;     /* ... its played part under the theme's own scheme (Classic Blue), both
-                            halves; n 0: the scheme's band */
-    unsigned np_rows[4][NP_ROWS]; /* SCRUB_ROWS: 0xAARRGGBB; dark track, fill, light track, fill */
-    unsigned np_info_value[2];    /* the info page's values, final: [0] dark, [1] light */
+    const stops_t *np_track; /* [2] Classic's progress bar's track (paint_scrubber), final: [0]
+                                dark, [1] light; n 0: stock's plain bar */
+    const stops_t *np_fill;  /* ... its played part under the theme's own scheme (Classic Blue),
+                                both halves; n 0: the scheme's band */
+    const unsigned (*np_rows)[NP_ROWS]; /* [4] SCRUB_ROWS: 0xAARRGGBB; dark track, fill, light
+                                           track, fill; 0 in a theme that paints no rows */
+    unsigned np_info_value[2];          /* the info page's values, final: [0] dark, [1] light */
     /* Split's panel where no cover shows (home_pane_paint), final: [0] dark, [1] light; n 0:
      * HOME_PLACEHOLDER. pane_shadow is
      * 0xRRGGBB, the shadow down its left edge; _w in columns, _a each column's alpha. pane_light_a
      * the white over the stops at the left edge, falling to 0 at the right. A row's icon's top-left
      * (0: the pane stays the current cover or the note whatever the row), the note's and the
      * count's line box in the panel, the count's px. */
-    stops_t home_pane[2];
+    const stops_t *home_pane; /* [2] */
     unsigned pane_shadow;
     unsigned char pane_shadow_a[32];
     short pane_shadow_w, pane_light_a, pane_icon_x, pane_icon_y, pane_note_x, pane_note_y,
@@ -240,17 +244,24 @@ static inline int classic_pages(void) {
 /* The flat look's own pages: Quick Settings, the slider pages, the message screens, Set Date and
  * Set Time, in flat painters (flat_pages wins over classic_pages where a screen has both) */
 static inline int flat_pages(void) { return !!(theme()->painter[PAINT_PAGES] & PAGES_FLAT); }
-#define FLAT_ART "flat_"             /* the flat look's images' prefix (tools/art.py FLAT_ART) */
-extern const unsigned flat_quiet[2]; /* flat.c: a quiet line, final, [0] dark, [1] light */
+#define FLAT_ART "flat_"       /* the flat look's images' prefix (tools/art.py FLAT_ART) */
+extern unsigned flat_quiet[2]; /* flat.c: a quiet line, final, [0] dark, [1] light */
 /* A theme's own pages in either look: where the page's layout and touch are shared */
 static inline int own_pages(void) { return theme()->painter[PAINT_PAGES] != PAGES_STOCK; }
+/* the Theme picker's rows (theme_rows): the themes it offers; one not among them, a base for card
+ * themes, is never offered */
+#if M1PLUS
+enum { THEME_ROWS = 2 }; /* Minimal and Modern: Classic and Classic Modern are unported */
+#else
+enum { THEME_ROWS = 4 };
+#endif
 int theme_geom(const theme_t *T); /* navigation.c: the set T boots with its stored values */
 const scheme_t *scheme(void);     /* theme()'s scheme accent(), in the half Light Mode picks */
-extern const unsigned char theme_rows[]; /* the Theme picker's order, by stored THEME */
-const theme_t *bar_theme(void);          /* Status Bar's choice: the theme whose bar is painted */
-const scheme_t *bar_scheme(void);        /* scheme() for bar_theme() */
-int bar_geom_val(int v); /* geom_val for what bar_theme() paints: V_BATT_W, V_BATT_H */
-int client_h(void);      /* the window under the bar of the set theme_boot wrote (theme_engine.c) */
+extern const unsigned char theme_rows[THEME_ROWS]; /* the Theme picker's order, by stored THEME */
+const theme_t *bar_theme(void);   /* Status Bar's choice: the theme whose bar is painted */
+const scheme_t *bar_scheme(void); /* scheme() for bar_theme() */
+int bar_geom_val(int v);          /* geom_val for what bar_theme() paints: V_BATT_W, V_BATT_H */
+int client_h(void); /* the window under the bar of the set theme_boot wrote (theme_engine.c) */
 void paint_stops(canvas_t *canvas, int x, int y, int w, int h, const stops_t *s); /* navigation.c */
 /* The rows painter: the track across w, the played part over its first fill_w px; final colours
  * (the volume panel away from Now Playing, a card app's progress). */

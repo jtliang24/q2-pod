@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Start an M1 Plus build's demo and V2.1's own, side by side, under qemu-mipsel: the patched one must
+"""Start an M1 Plus build's demo and V2.3's own, side by side, under qemu-mipsel: the patched one must
 come up as stock does. Usage: python3 test/m1plus/boot.py BUILD [--seconds N] [--captures DIR]
 
 Each runs in a bwrap sandbox (no network, no host files but the Nix store qemu needs) whose root is
-that build's rootfs, with V2.1's own dbus-daemon. A preloaded shim (SHIM) gives demo a 320x480
+that build's rootfs, with V2.3's own dbus-daemon. A preloaded shim (SHIM) gives demo a 320x480
 framebuffer backed by a file, and the device's serial; config.ini has the first-boot language set.
 So both reach Home: stock its grid, the patched demo the iPod Home (ipod-ui 4.5), which the harness checks for itself:
 the art panel and the list's rows in Split, the rows from the top in Full, the selection on Now Playing. The patched
@@ -13,7 +13,7 @@ Then the patched demo takes the input of WALK: touches (the shim stands in for t
 and keys (the buttons' and knob's devices, /dev/input/event1 and event2, are FIFOs the harness writes Linux key events
 to): Home's Settings list, System Setting, About, Playback Setting and its EQ, Display and the slider pages, where the
 chevron (and Previous, in Knob: Navigation) goes back, and the payload's back button must close its EQ and Previous
-must not; the Library and Streaming from Home's rows, by touch and by the knob. With --home-menu, a saved V2.1 Home
+must not; the Library and Streaming from Home's rows, by touch and by the knob. With --home-menu, a saved V2.3 Home
 card selection must change nothing: the control is the same build without it.
 Not covered: the card, the DAC, GPIO and battery, and the X2000 CPU.
 """
@@ -28,7 +28,7 @@ ACCENT_TOPS = [int(r, 16) for r in re.findall(r'\{ 0x([0-9a-fA-F]{6}),', (pathli
 BAR_BACK_W, BAR_BACK_HIT_W, STATUS_H = M1['BAR_BACK_W'], M1['BAR_BACK_HIT_W'], M1['STATUS_H']
 
 W, H = 320, 480
-# The hooks V2.1's startup reaches with no input: Home, the paint and dispatch paths, the UI loop and
+# The hooks V2.3's startup reaches with no input: Home, the paint and dispatch paths, the UI loop and
 # the boot play mode. A payload whose startup never enters them proves nothing.
 STARTUP = {'home_page_init', 'widget_dispatch', 'widget_on_paint_border', 'window_manager_paint',
            'main_loop_sleep_default', 'mclSetPlayMode'}
@@ -45,7 +45,7 @@ static int fb = -1;
 static int (*real_open)(const char *, int, int);
 static int (*real_access)(const char *, int);
 /* The buttons' (md-gpio-keys) and knob's (md-rotary-knob) devices, as main_loop_init names them:
- * FIFOs the harness writes struct input_event to. The readers only read() them (0x637870, 0x637e70). */
+ * FIFOs the harness writes struct input_event to. The readers only read() them (0x63ba70, 0x63c070). */
 static const char *key_file(const char *path) {
     if (!path) return 0;
     if (!strcmp(path, "/dev/input/event1")) return KEYS_FILE;
@@ -93,17 +93,17 @@ int ioctl(int fd, unsigned long req, void *arg) {
     if ((req & 0xff00) == 0x4600 || (req & 0xffff) == 0x4620) return 0;  /* put var, pan, blank, vsync */
     return real_ioctl(fd, req, arg);
 }
-/* tslib (V2.1's 0.0 API; tslib_run reads one sample at a time): samples from TOUCH_FILE, which the
+/* tslib (V2.3's 0.0 API; tslib_run reads one sample at a time): samples from TOUCH_FILE, which the
  * harness appends to. Lines: "x y pressure" (0 lifts the finger), or "wait ms". ts_read blocks for one. */
 struct ts_sample { int x, y; unsigned pressure; struct { long sec, usec; } tv; };
 int gettimeofday(void *, void *), nanosleep(const void *, void *), read(int, void *, unsigned);
 static int touch_fd = -1;
 static char tbuf[256];
 static unsigned tlen;
-/* "net 1" holds V2.1's network status (the word networkGetConnectStatus returns, NET_ADDR) at connected, as the
- * touch thread waits, until "net 0" clears it: the sandbox has no network, and Tidal and HiFi Music open only with one. */
+/* "net 1" holds V2.3's network status (the word networkGetConnectStatus returns, NET_ADDR) at connected, as the
+ * touch thread waits, until "net 0" clears it: the sandbox has no network, and Tidal opens only with one. */
 static int net;
-/* "bar 1" holds V2.1's bluetoothflag and wififlag up, which show the status bar's two icons (show_sysbar_face): the sandbox has neither radio. */
+/* "bar 1" holds V2.3's bluetoothflag and wififlag up, which show the status bar's two icons (show_sysbar_face): the sandbox has neither radio. */
 static int bar_flags;
 static void nap(long ms) { long t[2] = { ms / 1000, ms % 1000 * 1000000 }; nanosleep(t, 0); }
 void *ts_open(const char *dev, int nonblock) { (void)dev; (void)nonblock; static int ts; return &ts; }
@@ -173,7 +173,7 @@ def tool(name):
     return str(pathlib.Path(path).resolve())
 
 def shim(out, root, sn_addr, net_addr):
-    """SHIM, compiled for V2.1's ABI (o32, nan2008, FR=1) against its own glibc 2.28."""
+    """SHIM, compiled for V2.3's ABI (o32, nan2008, FR=1) against its own glibc 2.28."""
     src = out/'shim.c'
     syms = symbols(root/'release/bin/demo')
     src.write_text(f'#define W {W}\n#define H {H}\n#define FB_FILE "/out/fb.raw"\n#define TOUCH_FILE "/out/touch"\n'
@@ -193,25 +193,26 @@ HOME_FULL, HOME_SPLIT = 'HOME=1\n', 'HOME=0\n'
 CARD_KNOB = 1  # Knob: Navigation with a card (start); a review sheet may want the volume
 BATTERY_UV = None  # a review sheet's battery voltage (start), which V2.1 reads for its level; the sandbox has none, and the level is garbage
 def net_address(build):
-    """The word the shim's "net" lines set: V2.1's network flag, as networkGetConnectStatus reads it
-    (lw v0, -0x7f4c(gp); jr ra; lw v0, -0x53c8(v0))."""
+    """The word the shim's "net" lines set: V2.3's network flag, as networkGetConnectStatus reads it
+    (lw v0, -0x7f4c(gp); jr ra; lw v0, <its low half>(v0)), the low half taken from that last word."""
     stock_demo = (build/'stock-demo').read_bytes()
     at = fileoff(stock_demo, symbols(build/'stock-demo')['networkGetConnectStatus'])
-    assert struct.unpack_from('<3I', stock_demo, at + 12) == (0x8f8280b4, 0x03e00008, 0x8c42ac38), 'networkGetConnectStatus'
-    return struct.unpack_from('<I', stock_demo, fileoff(stock_demo, M1PLUS_GP - 0x7f4c))[0] - 0x53c8
+    page, ret, load = struct.unpack_from('<3I', stock_demo, at + 12)
+    assert (page, ret, load >> 16) == (0x8f8280b4, 0x03e00008, 0x8c42), 'networkGetConnectStatus'
+    return struct.unpack_from('<I', stock_demo, fileoff(stock_demo, M1PLUS_GP - 0x7f4c))[0] + ((load & 0xffff) ^ 0x8000) - 0x8000
 
 
 def start(image, out, seconds, sn_addr, net_addr, trace='', home_menu='', card=None, home=HOME_FULL, tmp=None):
     """Unpack image as a sandbox root and start dbus-daemon, then demo for seconds; returns the bwrap.
-    With card, a directory mounted as the card, and V2.1's library database listing its songs. With tmp, a directory
+    With card, a directory mounted as the card, and V2.3's library database listing its songs. With tmp, a directory
     mounted as /tmp, for what the test plays of a backend there (FakeSoloify)."""
     root = out/'root'
     run('unsquashfs', '-q', '-no-xattrs', '-d', root, image)
     for d in ('mnt/data', 'mnt/mmc', 'var/run/dbus'): (root/d).mkdir(parents=True, exist_ok=True)
     if card: media_db(root/'mnt/data/database.db')
-    # Past the first-boot language choice; with home_menu, V2.1's Home cards ([MAIN] HOMEMENU, ids each
-    # followed by |, as saveHomemenu 0x4d7940 writes them).
-    # Knob: Volume, so the walk starts on V2.1's own knob; it turns Knob: Navigation on itself (patch.py has the default).
+    # Past the first-boot language choice; with home_menu, V2.3's Home cards ([MAIN] HOMEMENU, ids each
+    # followed by |, as save_menu_file 0x4d820c writes them; V2.3's default drops HiFi Music's 0).
+    # Knob: Volume, so the walk starts on V2.3's own knob; it turns Knob: Navigation on itself (patch.py has the default).
     # The media walk's Library steps go back and hold with Previous, so it starts in Navigation (the M1's default).
     (root/'mnt/data/config.ini').write_text(f'[SYSSET]\nLANGUAGE=2\n[Q2POD]\nKNOB={CARD_KNOB if card else 0}\n' + IPOD_CLASSIC + home + (f'[MAIN]\nHOMEMENU={home_menu}\n' if home_menu else ''))
     if BATTERY_UV:
@@ -253,18 +254,18 @@ def swipe(x0, y0, x1, y1, steps=10):
     return [line for i in range(steps + 1) for line in (f'{x0 + (x1 - x0) * i // steps} {y0 + (y1 - y0) * i // steps} 200', 'wait 16')] + [f'{x1} {y1} 0']
 NEXT_PAGE = swipe(280, 250, 40, 250)  # Home's carousel, a page right
 DOWN_LIST = swipe(160, 420, 160, 60)  # a list scrolled towards its end
-QUICK_OPEN = swipe(160, 5, 160, 300)  # V2.1's pull-down, dragged from the bar
+QUICK_OPEN = swipe(160, 5, 160, 300)  # V2.3's pull-down, dragged from the bar
 QUICK_CLOSE = swipe(160, 300, 160, 5)  # and pushed back up
 UP_LIST = swipe(160, 100, 160, 460)    # and back towards its start
 # The iPod settings rows (ipod-ui 4.3): SET_ROWS rows of SET_ROW, in Classic (the walk's theme) flush under the bar, the
-# same whether the list is at its start or scrolled to its end. V2.1's title bar is hidden there: the chevron and
+# same whether the list is at its start or scrolled to its end. V2.3's title bar is hidden there: the chevron and
 # Previous are the backs.
 def set_row(i): return tap(160, STATUS_H + M1['SET_ROW'] * i + M1['SET_ROW'] // 2)
 def set_band(i): return (STATUS_H + M1['SET_ROW'] * i, STATUS_H + M1['SET_ROW'] * (i + 1))
 CHEVRON_EDGE = tap(BAR_BACK_HIT_W - 4, STATUS_H // 2)  # its tap's far edge, past the image (BAR_BACK_W)
 NP_BACK = tap(M1['NP_BACK_W'] // 2, STATUS_H + M1['NP_TOP_H'] // 2)  # Now Playing's large back (ipod-ui 4.6): the page has no chevron
 CHEVRON = tap(BAR_BACK_W // 2, STATUS_H // 2)  # the status bar's back chevron: the payload's pages' only back (ipod-ui 4.2),
-                                               # and V2.1's pages' too, which previous_back clicks the button of
+                                               # and V2.3's pages' too, which previous_back clicks the button of
 # Keys, as Linux reports them (keyboard_gpio_add.sh, keyboard_encoder): "keys CODE" on the buttons'
 # device, "knob CODE" on the knob's; each a press and a release.
 PREVIOUS, KNOB_UP = 'keys 165', 'knob 115'  # KEY_PREVIOUSSONG, KEY_VOLUMEUP
@@ -276,7 +277,7 @@ PLAY_KEY = 'keys 164'  # KEY_PLAYPAUSE
 # ('as', step, same, differ), as at that step in the y band same and unlike it in differ; or ('kept',
 # step, box): unlike that step, but the box (x0, y0, x1, y1, the status bar's included) as it was then;
 # ('still', step, box): as at that step, the box too.
-# Positions are V2.1's 320x480 layout, the settings pages' the iPod rows' (set_row).
+# Positions are V2.3's 320x480 layout, the settings pages' the iPod rows' (set_row).
 # The iPod Home (ipod-ui 4.5) in Classic: its rows HOME_ROW apart from the window's top in Full, under the art
 # (HOME_ART_H) in Split; Home's Settings list takes the menu's place, its rows where the menu's are.
 HOME_ROW, HOME_ART_H = M1['HOME_ROW'], M1['HOME_ART_H']
@@ -296,8 +297,8 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # Back twice, Home's Settings list again, System (tapped) chosen.
         ('settings_again', CHEVRON + ['wait 2500'] + CHEVRON, 5, ('not', 'settings', 'about')),
         ('playset', home_row(PLAYBACK, loaded=True), 4, ('not', 'settings_again')),
-        # The knob turns the volume (Knob: Volume): the iPod bar draws no figure (V2.1's img_volume and label_volume
-        # stay transparent), the chevron and the play state as they were. The wait outlasts V2.1's volume dialog,
+        # The knob turns the volume (Knob: Volume): the iPod bar draws no figure (V2.3's img_volume and label_volume
+        # stay transparent), the chevron and the play state as they were. The wait outlasts V2.3's volume dialog,
         # which closes 3 s after the last turn: a 3 s settle caught it still open under a loaded host.
         ('knob', [KNOB_UP, KNOB_UP], 8, ('still', 'playset', (0, 0, 60, 30))),
         ('eq', set_row(2), 5, ('not', 'playset')),  # the PEQ editor in stock's EQ page
@@ -313,7 +314,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('playset_end', (DOWN_LIST + ['wait 800']) * 3 + DOWN_LIST, 6, ('not', 'playset')),
         ('crossfade', set_row(0), 4, ('not', 'playset_end')),  # the first row at the end, Library & Folders the last
         ('crossfade_slid', tap(230, 197), 4, ('not', 'crossfade')),  # its slider, up the hidden title bar's 50 px
-        # Back: the list as before (the rows V2.1 rebuilds, then ours again), Crossfade's row now 11 s. Resume Songs'
+        # Back: the list as before (the rows V2.3 rebuilds, then ours again), Crossfade's row now 11 s. Resume Songs'
         # label (row 1) is wider than its row and scrolls, so the rows compared are the last three.
         ('crossfade_back', CHEVRON, 4, ('as', 'playset_end', (set_band(3)[0], 480), set_band(0))),
         # Back at its top before leaving, so Playback Setting's reopening (which glides to its remembered row) starts there.
@@ -323,9 +324,9 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('knob_home', CHEVRON, 5, ('as', 'settings')),  # Playback Setting closes to Home's Settings list
         ('knob_sysset', home_row(SYSTEM, loaded=True) + ['wait 2000'] + (UP_LIST + ['wait 800']) * 2, 4, ('as', 'sysset')),
         ('display', set_row(2), 4, ('not', 'knob_sysset')),  # Wireless, Network Service, then Display
-        # Lock screen: switched on, V2.1's grid shows its pictures, the built-ins drawn, in
+        # Lock screen: switched on, V2.3's grid shows its pictures, the built-ins drawn, in
         # the payload's scroll view; scrolled to its end, Time show, Clock and About. Switched
-        # off again, then the chevron returns to Display: on V2.1's pages it clicks their own back
+        # off again, then the chevron returns to Display: on V2.3's pages it clicks their own back
         # button (previous_back), which knob_home and display_back tap.
         ('lockscreen', set_row(4), 4, ('not', 'display')),  # it keeps its title bar, which holds its switch
         ('lockscreen_on', tap(221, 53), 4, ('not', 'lockscreen')),
@@ -347,7 +348,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('previous_back', [PREVIOUS], 4, ('as', 'settings_again')),
         ('previous_settings', [PREVIOUS], 4, ('not', 'previous_back')),
         ('previous_home', [PREVIOUS], 4, ('as', 'previous_settings')),
-        # V2.1's slider pages keep the knob's volume (no context) but Previous goes back there too: Max
+        # V2.3's slider pages keep the knob's volume (no context) but Previous goes back there too: Max
         # Volume and Default Vol (bootvol_page, Crossfade's page too). On V039m it stayed a media key there.
         # Playback Setting reopens where its list was left (playset_top): at its start, Max Volume the fifth row.
         ('slider_playset', home_row(SETTINGS) + ['wait 1500'] + home_row(PLAYBACK, loaded=True) + ['wait 2000'],
@@ -369,7 +370,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('home_knob', [KNOB_DOWN] * 4, 3, ('not', 'library_back')),
         ('home_knob_open', [PRESS], 4, ('not', 'home_knob')),
         ('home_knob_back', [PREVIOUS], 4, ('as', 'home_knob')),
-        # Quick Settings (ipod-ui 4.7) is V2.1's pull-down: a drag down from the bar opens it over Home, a drag up closes it.
+        # Quick Settings (ipod-ui 4.7) is V2.3's pull-down: a drag down from the bar opens it over Home, a drag up closes it.
         ('quick', QUICK_OPEN, 4, ('not', 'home_knob_back')),
         ('quick_closed', QUICK_CLOSE, 4, ('as', 'home_knob_back')),
         # The Carousel Home (ipod-ui 4.5): Appearance's Home row, Full then Carousel; out through Display and System,
@@ -386,7 +387,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('carousel_next', NEXT_PAGE, 4, ('not', 'carousel')),
         ('carousel_open', [PRESS], 5, ('not', 'carousel_next')),
         ('carousel_back', [PREVIOUS], 4, ('as', 'carousel_next'))]
-# --home-menu: V2.1's Home cards saved ([MAIN] HOMEMENU, six cards from My Music to Composer), which the iPod Home
+# --home-menu: V2.3's Home cards saved ([MAIN] HOMEMENU, six cards from My Music to Composer), which the iPod Home
 # replaces: the control is the same build without them, and both must draw the same Home and pages: the Library from
 # Home's row, closed by the chevron; Home's Settings list, closed by its chevron.
 HOME_MENU = '3|4|5|6|7|8|'
@@ -395,13 +396,11 @@ MENU_WALK = [('menu_library', home_row(LIBRARY), 4, 'same'),
              ('menu_settings', home_row(SETTINGS), 4, 'same'),
              ('menu_settings_back', CHEVRON, 4, 'same')]
 
-# --media: a card with two 11-minute songs, a Books folder and two photos, and V2.1's songtable listing the
+# --media: a card with two 11-minute songs and a Books folder, and V2.3's songtable listing the
 # songs as its scan writes them (time and time_end 0: not CUE tracks). The card is on a tmpfs: on
 # ext4, a 32-bit guest's readdir under qemu-user fails on 64-bit directory offsets (EOVERFLOW), so
 # the payload would find it empty. The walk, patched only: Long Songs measures and lists both songs;
-# the Books folder adds no Library row (1.9.0: Books is a card app); a tap opens the photo (a hidden
-# viewer must not take it); a swipe moves to
-# the next photo and back; Spotify and Internet Radio open from their rows; Coverflow's covers (each song an album
+# the Books folder adds no Library row (1.9.0: Books is a card app); Spotify opens from its row; Coverflow's covers (each song an album
 # of its own: since 1.4.5 the ring is the albums alone) turn by swipe and open by a tap on the centre cover;
 # Shuffle Songs saves stock's Shuffle play mode.
 LONG_S = 660
@@ -418,15 +417,11 @@ def media_card(card):
     (card/'Music/long.mp3').write_bytes(xing + bytes(size - len(xing)) + (head + bytes(size - 4)) * 50)
     (card/'Books').mkdir()  # a folder like any other since 1.9.0: no Library row
     (card/'Books/Alpha.txt').write_text('A short book.\n' * 200)
-    (card/'Photos').mkdir()
-    from ipod import imagemagick
-    (card/'Photos/one.jpg').write_bytes(imagemagick('-size', '200x150', 'gradient:red-blue', 'jpg:-', data=b''))
-    (card/'Photos/two.jpg').write_bytes(imagemagick('-size', '200x150', 'gradient:green-yellow', 'jpg:-', data=b''))
 
 def media_db(path):
     import sqlite3
     db = sqlite3.connect(path)
-    # V2.1's own create statement (its demo's strings)
+    # V2.3's own create statement (its demo's strings)
     db.execute('create table songtable(id INTEGER PRIMARY KEY, filename VARCHAR(512), fileurl VARCHAR(1024), '
                'album VARCHAR(512), songer VARCHAR(256), style VARCHAR(128), name VARCHAR(512), composer VARCHAR(256), '
                'albumsonger VARCHAR(256), year INTEGER, track INTEGER, cd_num INTEGER, time INTEGER, time_end INTEGER, '
@@ -438,20 +433,20 @@ def media_db(path):
     db.commit()
     db.close()
 
-# The Library page's rows (patch/m1plus_nav_library.c), 64 px under the 48 px title, upstream's order with V2.1's
+# The Library page's rows (patch/m1plus_nav_library.c), 64 px under the 48 px title, upstream's order with V2.3's
 # categories: Shuffle, Artists, Albums, All Songs, Genres, Era, Playlists, Ratings, Recently Added, Recently Played,
-# Most Played, Hi-Res, Long Songs (no Frequent since 1.7.3), then the card's Photos (its Books folder no row since
-# 1.9.0), Composers, CD Ripper and Update Local Music: 17 rows, six showing. A slow drag held before its release scrolls by its length (no fling),
-# from y 420 (a touch lower is V2.1's swipe up to Home): two of DRAG_PX bring Most Played to the top. Tap row centres:
+# Most Played, Hi-Res, Long Songs (no Frequent since 1.7.3), then (the card's Books folder no row since
+# 1.9.0) Composers, CD Ripper and Update Local Music: 16 rows, six showing. A slow drag held before its release scrolls by its length (no fling),
+# from y 420 (a touch lower is V2.3's swipe up to Home): two of DRAG_PX bring Most Played to the top. Tap row centres:
 # a settling scroll must not pick the row above.
-LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 17, STATUS_H + 48, H - STATUS_H - 48, 320
+LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 16, STATUS_H + 48, H - STATUS_H - 48, 320
 def drag(x, y0, y1, steps=20):
     return [line for i in range(steps + 1) for line in (f'{x} {y0 + (y1 - y0) * i // steps} 200', 'wait 24')] + ['wait 600', f'{x} {y1} 0']
 def page_row(i, scroll=0): return tap(160, LIB_LIST_Y + 64 * i - scroll + 32)
 MID = 2 * DRAG_PX
-# The Library (ipod-ui 4.4) and V2.1's library lists, from Home's rows in Split (the art above them): V2.1's lists
+# The Library (ipod-ui 4.4) and V2.3's library lists, from Home's rows in Split (the art above them): V2.3's lists
 # without their title bar, in LIB_PITCH rows from the top; each closes by the chevron or Previous (Knob: Navigation, the
-# M1's default). On an album's tracks, Previous held (V2.1's key-long, after 1000 ms) opens Now Playing, and so does
+# M1's default). On an album's tracks, Previous held (V2.3's key-long, after 1000 ms) opens Now Playing, and so does
 # the chevron held (LONG_PRESS_MS); Now Playing's own back button goes back to the list. Home's list shows four rows under the
 # art: a fling to its end (HOME_END px on) brings Streaming and Settings up.
 LIB_PITCH = M1['LIB_PITCH']
@@ -471,25 +466,24 @@ LIBRARY_WALK = [('lib', home_row(LIBRARY, True), 5, ('not', 'home')),
                 ('lib_chevron_hold', CHEVRON_HOLD, 5, ('as', 'lib_album')),
                 ('lib_album_back', [PREVIOUS], 4, ('as', 'lib_albums')),
                 ('lib_albums_back', CHEVRON, 4, ('as', 'lib'))]
-LOGIN_BACK = tap(50, STATUS_H + 25)  # V2.1's login pages' back button, its title bar's first 80 px, clear of the edge
-# Streaming's logins, from its page (MEDIA_WALK): with the network up (the shim's "net 1") and no login stored, Tidal's
-# row opens its login page in its main page's place, and HiFi Music's page replaces itself with its own, its account
-# field focused under AWTK's keyboard. Back from either, by the chevron, Previous or the page's own back button, is
-# Streaming again (V04Hm's went Home; on HiFi's, the chevron and Previous were a Return in the keyboard).
+LOGIN_BACK = tap(50, STATUS_H + 25)  # V2.3's login pages' back button, its title bar's first 80 px, clear of the edge
+# Streaming's login, from its page (MEDIA_WALK): with the network up (the shim's "net 1") and no login stored, Tidal's
+# row opens its login page in its main page's place. Back from it, by the chevron, Previous or the page's own back
+# button, is Streaming again (V04Hm's went Home). HiFi Music has no row (V2.3's Home dropped it; upstream has none).
+# The sandbox has no network, so the login's device-code request fails and its timer retries it every 3 s: the page
+# stays 30 s, and Back during its spinner leaves Streaming for 30 s, with demo up (LOGIN_POLL: V0BWm's poll of an
+# ended request's thread segfaulted).
 LOGIN_WALK = [('tidal', ['net 1'] + page_row(0), 6, ('not', 'streaming')),
+              ('tidal_held', [], 30, ('not', 'streaming')),
               ('tidal_back', CHEVRON, 4, ('as', 'streaming')),
               ('tidal_again', page_row(0), 6, ('not', 'streaming')),
               ('tidal_previous', [PREVIOUS], 4, ('as', 'streaming')),
+              ('tidal_spin_back', page_row(0) + ['wait 2500'] + LOGIN_BACK, 6, ('as', 'streaming')),
+              ('tidal_spin_after', [], 30, ('as', 'streaming')),
               ('tidal_third', page_row(0), 6, ('not', 'streaming')),
-              ('tidal_button', LOGIN_BACK, 4, ('as', 'streaming')),
-              ('hifi', page_row(1), 8, ('not', 'streaming', 'tidal')),
-              ('hifi_back', CHEVRON, 4, ('as', 'streaming')),
-              ('hifi_again', page_row(1), 8, ('not', 'streaming')),
-              ('hifi_previous', [PREVIOUS], 4, ('as', 'streaming')),
-              ('hifi_third', page_row(1), 8, ('not', 'streaming')),
-              ('hifi_button', LOGIN_BACK + ['net 0'], 4, ('as', 'streaming'))]
+              ('tidal_button', LOGIN_BACK + ['net 0'], 4, ('as', 'streaming'))]
 MEDIA_WALK = LIBRARY_WALK + [
-              # At the Library's top, a pull opens V2.1's search (4.4).
+              # At the Library's top, a pull opens V2.3's search (4.4).
               ('lib_search', UP_LIST, 4, ('not', 'lib')),
               ('lib_search_back', CHEVRON, 4, ('as', 'lib')),
               ('era', page_row(5), 4, ('not', 'lib')),
@@ -501,15 +495,8 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('lib_mid', drag(160, 420, 420 - DRAG_PX) + ['wait 800'] + drag(160, 420, 420 - DRAG_PX), 4, ('not', 'lib')),
               ('long_songs', page_row(12, MID), 12, ('not', 'lib_mid')),  # measures, then lists
               ('long_songs_back', CHEVRON, 4, ('as', 'lib_mid')),
-              ('photos', page_row(13, MID), 6, ('not', 'lib_mid')),
-              ('photo', tap(56, 126), 5, ('not', 'photos')),         # the first tile
-              # qemu's demo decodes neither photo ("Can't open this photo"), so the move to the
-              # second and back shows only in the trace (photos.c moved); the viewer stays open.
-              ('photo_swipes', swipe(240, 250, 60, 250) + ['wait 1500'] + swipe(60, 250, 240, 250), 4, ('as', 'photo')),
-              ('photo_back', CHEVRON, 4, ('not', 'photo')),
-              ('photos_back', CHEVRON, 4, ('as', 'lib_mid')),
               ('lib_closed', CHEVRON, 4, ('as', 'home')),  # Home, its Library row chosen: its first, with no song loaded
-              # Home's Folder row: V2.1's Folder view, closed by Previous.
+              # Home's Folder row: V2.3's Folder view, closed by Previous.
               ('folder', home_row(FOLDER, True), 5, ('not', 'lib_closed')),
               ('folder_back', [PREVIOUS], 4, ('not', 'folder', 'lib_closed')),
               ('coverflow', home_row(COVERFLOW, True), 10, ('not', 'folder_back')),
@@ -519,16 +506,14 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('cover_open', tap(160, 120), 5, ('not', 'coverflow')),               # the centre cover's tracks
               ('cover_back', CHEVRON, 4, ('as', 'coverflow')),
               ('coverflow_back', CHEVRON, 4, ('not', 'coverflow', 'folder_back')),
-              # Home's list, flung to its end: Streaming's row opens its page: native Tidal and HiFi Music, Spotify,
-              # Internet Radio, AirPlay and Configuration. Spotify, not on the card, says so on its Now Playing page;
-              # Internet Radio opens its menu. Each closes with the chevron.
+              # Home's list, flung to its end: Streaming's row opens its page: native Tidal, Spotify,
+              # AirPlay and Configuration. Spotify, not on the card, says so on its Now Playing page.
+              # Each closes with the chevron.
               ('home_end', DOWN_LIST, 4, ('not', 'coverflow_back')),
               ('streaming', home_row(STREAMING, True, HOME_END), 4, ('not', 'home_end')),
-              ('spotify', page_row(2), 4, ('not', 'streaming')),
+              ('spotify', page_row(1), 4, ('not', 'streaming')),
               ('spotify_back', NP_BACK, 4, ('as', 'streaming')),
-              ('radio', page_row(3), 5, ('not', 'streaming')),
-              ('radio_back', CHEVRON, 4, ('as', 'streaming')),
-              ('configuration', page_row(5), 4, ('not', 'streaming')),
+              ('configuration', page_row(3), 4, ('not', 'streaming')),
               ('configuration_back', CHEVRON, 4, ('as', 'streaming')),
              ] + LOGIN_WALK + [
               # Back at Home's end, Streaming chosen (the fling chose the visible row nearest the list's middle).
@@ -536,11 +521,11 @@ MEDIA_WALK = LIBRARY_WALK + [
               # Settings, the last row: its list in the menu's place, under the art; its chevron goes back.
               ('settings', home_row(SETTINGS, True, HOME_END), 4, ('not', 'streaming_back')),
               ('settings_back', CHEVRON, 4, ('not', 'settings')),
-              # A fling from the art (which takes no touch) released over the Settings row clicks nothing: V2.1's
+              # A fling from the art (which takes no touch) released over the Settings row clicks nothing: V2.3's
               # image kept its press after its click, and on V04Fm the release opened Settings again (home_click).
               ('art_fling', swipe(160, 100, 160, home_y(SETTINGS, True, HOME_END)), 4, ('as', 'settings_back')),
               # Opened again, the Library starts at its top, as every fixed menu opened forward (1.9.2). The knob (Knob:
-              # Navigation) walks it six rows down to Playlists (Home id 14: V2.1's playlist_page), which Previous closes,
+              # Navigation) walks it six rows down to Playlists (Home id 14: V2.3's playlist_page), which Previous closes,
               # then six back up to Shuffle at its top; the press opens Shuffle, its first row chosen (the tap that opened
               # it before chose none), and that row shuffles the songs.
               ('home_top', swipe(160, 260, 160, 450), 4, ('not', 'settings_back')),
@@ -588,7 +573,7 @@ def png(pixels, path):
 
 # --now-playing (ipod-ui 4.6): for each theme, the iPod page and Centred, on a card's song: no chevron on the page and its own back
 # at the top left, the bar's track at its row, the art; the knob's volume band; the big cover, full screen with the bar gone, a tap
-# closing it back to the page; Back to the album. Centred's bar is V2.1's, inside the gesture view that V2.1's layout centres.
+# closing it back to the page; Back to the album. Centred's bar is V2.3's, inside the gesture view that V2.3's layout centres.
 NP_OPEN = [home_row(LIBRARY, True), page_row(2), lib_row(0), tap(160, 160)]  # the Library, Albums, the first album, its first track, under the head
 def now_playing(build):
     sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
@@ -629,11 +614,11 @@ def now_playing(build):
                 back = screen(run_dir)
                 assert rows(page, back, STATUS_H, H) == 0, f'{name}: the big cover did not close back to the page'
                 assert ink(back, 200, 0, 300, STATUS_H), f'{name}: the status bar did not come back'
-                # The bar's play state is Play/Pause, by the Play key: the icon and the transport change, and it opens no VOLUME page. A near miss is V2.1's bar,
+                # The bar's play state is Play/Pause, by the Play key: the icon and the transport change, and it opens no VOLUME page. A near miss is V2.3's bar,
                 # which opens it and doesn't pause.
                 x, y = bar_icon(back)
                 assert bar_glyph(back, (x, y)) == 2, f'{name}: the bar shows no pause glyph while playing'
-                send(run_dir, tap(x, y)); time.sleep(1.2)  # V2.1's volume closes itself after 3 s
+                send(run_dir, tap(x, y)); time.sleep(1.2)  # V2.3's volume closes itself after 3 s
                 assert rows(back, screen(run_dir), STATUS_H, STATUS_H + M1['NP_BUTTONS_Y']) == 0, f'{name}: a tap on the bar\'s icon opened a page'
                 time.sleep(2)
                 paused = screen(run_dir)
@@ -644,7 +629,7 @@ def now_playing(build):
                 assert rows(back, resumed, STATUS_H, H) == 0 and bar_glyph(resumed, (x, y)) == 2, f'{name}: a second tap on the bar\'s icon did not resume'
                 send(run_dir, tap(x - M1['BAR_PLAY_HIT_W'] // 2 - 2, y)); time.sleep(1.2)
                 assert rows(back, screen(run_dir), STATUS_H, H) > 100, f'{name}: a tap beside the bar\'s icon did not open VOLUME'
-                time.sleep(4)  # V2.1's volume closes itself after 3 s
+                time.sleep(4)  # V2.3's volume closes itself after 3 s
                 assert rows(back, screen(run_dir), STATUS_H, H) == 0, f'{name}: a tap beside the bar\'s icon paused'
                 # Back's corner: x 64 is past it; inside, a tap from the screen's top goes Back through the page's button (the page's own back is NP_BACK).
                 send(run_dir, tap(BAR_BACK_HIT_W, 10)); time.sleep(5)
@@ -684,7 +669,7 @@ class FakeSoloify:
             try: out.append(self.sock.recv(64).decode())
             except BlockingIOError: return out
 
-SOLO_ROW = 3  # Streaming's: Tidal, HiFi Music, Spotify, Soloify
+SOLO_ROW = 2  # Streaming's: Tidal, Spotify, Soloify
 def soloify(build, captures=None, themes=(0, 1)):
     sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
     def px(shot, x, y): return shot[(y * W + x) * 4:(y * W + x) * 4 + 3]
@@ -941,7 +926,7 @@ def soloify_paused(build, captures=None):
 # --bar-keys: a press takes AWTK's key target for the window under it, the status bar's too. A payload page's Back is a Return through that target
 # (previous_back), so a tap in the bar used to leave Back and Previous dead there until the page was tapped. Each page: a control, then its Back after a
 # tap in the bar past the corner, compared with where the control's Back landed, not just with the page: an unanswered Return still draws the first key's
-# highlight, which once passed for a Back. The page with V2.1's button goes back by a click and has never been affected.
+# highlight, which once passed for a Back. The page with V2.3's button goes back by a click and has never been affected.
 def bar_keys(build):
     sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
     def rows(a, b, y0, y1): return sum(a[y * W * 4:(y + 1) * W * 4] != b[y * W * 4:(y + 1) * W * 4] for y in range(y0, y1))
@@ -966,19 +951,19 @@ def bar_keys(build):
             for back in backs:
                 for bar_tap in taps:
                     step(opener, settle)
-                    step(tap(*bar_tap), 5)  # V2.1's VOLUME closes itself after 3 s
+                    step(tap(*bar_tap), 5)  # V2.3's VOLUME closes itself after 3 s
                     assert rows(parent, step(back), STATUS_H, H) == 0, f'{name}: {back} did not go back after a tap in the bar at {bar_tap}'
         MISSES = [(BAR_BACK_HIT_W, 8), (70, 8), (W - 20, 8)]
         page('Coverflow', home_row(COVERFLOW, True), 10, MISSES)
         step(DOWN_LIST)
         step(home_row(STREAMING, True, HOME_END))
-        page('Internet Radio', page_row(3), 5, MISSES + [(200, 8)])  # 200: V2.1's VOLUME, whose dialog holds the target until it closes
-        page('Internet Radio by Previous', page_row(3), 5, [(70, 8)], ([PREVIOUS],))
+        page('Configuration', page_row(3), 5, MISSES + [(200, 8)])  # 200: V2.3's VOLUME, whose dialog holds the target until it closes
+        page('Configuration by Previous', page_row(3), 5, [(70, 8)], ([PREVIOUS],))
         step(CHEVRON)
         step(home_row(SETTINGS, True, HOME_END))
         page('System Setting', home_row(SYSTEM, True, loaded=True), 4, [(70, 8)])
         p.kill()
-    print('M1 Plus status bar under qemu: Back and Previous still go back after a tap in the bar on Coverflow, Internet Radio and a V2.1 page, each with its control, passed.')
+    print('M1 Plus status bar under qemu: Back and Previous still go back after a tap in the bar on Coverflow, Configuration and a V2.3 page, each with its control, passed.')
 
 
 if __name__ == '__main__':
@@ -987,13 +972,13 @@ if __name__ == '__main__':
     ap.add_argument('--seconds', type=int, default=60)
     ap.add_argument('--captures', type=pathlib.Path, help='write stock.png and patched.png here')
     ap.add_argument('--home-menu', action='store_true',
-                    help=f'V2.1 Home cards saved ({HOME_MENU}): the iPod Home and its pages as without them')
+                    help=f'V2.3 Home cards saved ({HOME_MENU}): the iPod Home and its pages as without them')
     ap.add_argument('--media', action='store_true',
-                    help='Home in Split, a card with long songs, a Books folder and two photos: the Library, Long Songs, Photos, '
+                    help='Home in Split, a card with long songs and a Books folder: the Library, Long Songs, '
                          'Folder, Coverflow and Streaming by touch, Shuffle Songs')
     ap.add_argument('--now-playing', action='store_true', help='Now Playing and Centred in both themes: their layout, the volume band, the big cover')
     ap.add_argument('--soloify', action='store_true', help="Spotify's page on a fake Soloify in both themes: its layout, its touch, the scrub, the band, Hold Return")
-    ap.add_argument('--bar-keys', action='store_true', help='Back and Previous after a tap in the status bar, on Coverflow, Internet Radio and a V2.1 page')
+    ap.add_argument('--bar-keys', action='store_true', help='Back and Previous after a tap in the status bar, on Coverflow, Configuration and a V2.3 page')
     args = ap.parse_args()
     if args.home_menu and args.media: raise SystemExit('--home-menu and --media are separate runs')
     if args.now_playing:
@@ -1059,7 +1044,7 @@ if __name__ == '__main__':
         # Stock reached Home (not a blank page, "SN Error" or the language guide): its pages' dots.
         assert len(set(stock[i:i+4] for i in range(0, len(stock), 4))) > 50, 'stock demo drew no Home'
         bar = 30 * W * 4  # the status bar, whose clock and battery change from run to run
-        # The style audit's colours (patch/m1plus_ipod.json): V2.1's list rows are 0x131313 in stock and transparent
+        # The style audit's colours (patch/m1plus_ipod.json): V2.3's list rows are 0x131313 in stock and transparent
         # (black) patched, and their press 0x362221 is 0x333333. A screen is stock's but for those (edits=True): a pixel
         # of one colour is the other, and an icon's soft edge, blended over the row, is darker by at most the row's 0x13.
         edited = {bytes((0x13, 0x13, 0x13)): bytes((0, 0, 0)), bytes((0x36, 0x22, 0x21)): bytes((0x33, 0x33, 0x33))}
@@ -1134,7 +1119,7 @@ if __name__ == '__main__':
         hooks[WM_PAINT_LEAF_M1PLUS[0]] = WM_PAINT_LEAF_M1PLUS[2]
         reached = {n for n, r in hooks.items() if hits[r]}
         assert STARTUP <= reached, f'startup never entered {sorted(STARTUP - reached)}'
-        # crossfade's tap opened crossfade.c's page: its row was there again after EQ, when V2.1
+        # crossfade's tap opened crossfade.c's page: its row was there again after EQ, when V2.3
         # rebuilt the list (a tap on a stock row there would change the screens as well).
         assert args.home_menu or args.media or hits['xfade_open'], 'crossfade: the Crossfade row was not there to open its page'
         assert hits['library_page_open'], "library: Home's row did not open the Library"
@@ -1149,14 +1134,12 @@ if __name__ == '__main__':
             # TagLib rounds the MP3's frames down a second
             assert len(secs) == len(MEDIA_SONGS) and all(LONG_S - 1 <= x <= LONG_S for x in secs), (
                 f'long_songs: lengths cached as {secs}, not {LONG_S} s each')
-            assert hits['to_viewer'], 'photo: the tap on the tile never opened the viewer'
-            assert hits['swiped'] and hits['moved'], 'photo_swipes: the swipes never moved the viewer to another photo'
             assert hits['touch'], 'cover_next: no touch reached the covers'  # coverflow.c's handler (touched() is the frame's still test)
             assert hits['to_tracks'], 'cover_open: the tap on the centre cover never opened its tracks'
             assert hits['era_menu'] and hits['era_open_row'] and hits['stream_config']
-            assert hits['spot_np'] and hits['radio_open'], 'spotify, radio: the rows never opened their pages'
+            assert hits['spot_np'], 'spotify: the row never opened its page'
             assert hits['coverflow_open'] and hits['home_page'], "coverflow, folder: Home's rows never opened them"
             config = (data/'config.ini').read_text(errors='replace')
             assert re.search(r'^PLAYMODE=2$', config, re.M), 'shuffle_songs: Shuffle (2) not saved as the play mode'
-    print(f'M1 Plus under qemu: both demos up, {"the same iPod Home with saved V2.1 cards and without" if args.home_menu else "the iPod Home"}; the walk ({", ".join(n for n, *_ in walk)}) '
+    print(f'M1 Plus under qemu: both demos up, {"the same iPod Home with saved V2.3 cards and without" if args.home_menu else "the iPod Home"}; the walk ({", ".join(n for n, *_ in walk)}) '
           f'as expected; the payload entered through {len(reached)} hooks ({", ".join(sorted(reached))}), {len(hits)} payload functions ran.')

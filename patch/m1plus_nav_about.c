@@ -1,7 +1,7 @@
-/* M1 Plus: About's CFW. Version row in V2.1's own rows. patch/navigation.c includes this where it
+/* M1 Plus: About's CFW. Version row in V2.3's own rows. patch/navigation.c includes this where it
  * stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* V2.1's About (systemset_about_page_init's widget_foreach callback, 0x4a12c0): each row is a
+/* V2.3's About (systemset_about_page_init's widget_foreach callback, 0x4a1d20): each row is a
  * list_item holding one hscroll_label, getFormatString's title and the value as "%s:%s"; FW.
  * Version is scrlabel1, from demo's version literal (the updater tag). It shows the stock
  * firmware's again, and a row in the same widgets and styles after it shows this build's. */

@@ -32,10 +32,11 @@ static int ple_checked(void *ctx, int n, char **v, char **names) {
     c->seen++;
     return 0;
 }
-/* One song into playlist dest through stock's add (batch_add_file, 0x4ff344), as class cls: in a
- * list of its own, since stock rewrites the added record's ID and cd_num, under ple_add_select.
- * 0 with no memory for the list. Stock's insert fails without a word. */
-static int pl_add_one(int cls, void *r, int dest) {
+/* One song into playlist dest (into 0xf00b; 0xf00a, My Fav, for ratings.c's card copy) through
+ * stock's add (batch_add_file, 0x502d44), as class cls: in a list of its own, since stock rewrites
+ * the added record's ID and cd_num, under ple_add_select. 0 with no memory for the list. Stock's
+ * insert fails without a word. */
+int pl_add_one(int cls, void *r, int into, int dest) {
     void *one = _create_deque("stSongInfo");
     if (!one) return 0;
     deque_init(one);
@@ -44,7 +45,7 @@ static int pl_add_one(int cls, void *r, int dest) {
         vector_init(ple_add_select);
         _vector_push_back(ple_add_select, 1);
     }
-    if (ple_add_select) batch_add_file(cls, 0xf00b, one, ple_add_select, dest);
+    if (ple_add_select) batch_add_file(cls, into, one, ple_add_select, dest);
     deque_destroy(one);
     return 1;
 }
@@ -57,11 +58,11 @@ static int ple_number(void *ctx, int n, char **v, char **names) {
     return 0;
 }
 
-/* Stock's shared connection, opened lazily and again after any error (0x5c8d30's jalr
- * sqlite3_open, tools/build.py), and ours (pl_db): the same wait, so Import, Add to Playlist and
- * Rename don't fail (stock's writers drop songs silently) while the art worker reads.
- * ponytail: a stock write that meets Home's or the update dialog's count (a read of the whole
- * songtable) now holds the UI up to 500 ms per statement before it fails as before; a shorter
+/* Stock's shared connection, opened lazily and again after any error (0x5ccb00's jalr
+ * sqlite3_open, tools/build.py), and ours (lib_db_open, the same pragma): the same wait, so Import,
+ * Add to Playlist and Rename don't fail (stock's writers drop songs silently) while the art worker
+ * reads. ponytail: a stock write that meets Home's or the update dialog's count (a read of the
+ * whole songtable) now holds the UI up to 500 ms per statement before it fails as before; a shorter
  * timeout is the knob if that shows. */
 int stock_db_open(const char *path, void **db) {
     int bad = sqlite3_open(path, db);
@@ -73,9 +74,6 @@ int stock_db_open(const char *path, void **db) {
 int lib_db_open(void **db, const char *pragmas) {
     return sqlite3_open("/mnt/data/database.db", db) || sqlite3_exec(*db, pragmas, 0, 0, 0);
 }
-/* The database for a write that waits out a reader, playlist_art.c's worker reading the table,
- * instead of failing with SQLITE_BUSY; nonzero when it won't open. */
-static int pl_db(void **db) { return stock_db_open("/mnt/data/database.db", db); }
 
 /* Revalidate under the write lock; the temporary ID is above every occupied ID. */
 static int ple_mutate(int dest, void *a, void *b) {
@@ -86,7 +84,7 @@ static int ple_mutate(int dest, void *a, void *b) {
     if (dest < 0 || dest >= 100 || !a || I(a, REC_ID) <= 100 ||
         (b && (I(b, REC_ID) <= 100 || I(a, REC_ID) == I(b, REC_ID))))
         return 0;
-    if (pl_db(&db)) goto done;
+    if (lib_db_open(&db, "PRAGMA busy_timeout=500")) goto done;
     if (sqlite3_exec(db, "begin immediate", 0, 0, 0)) goto done;
     tk_snprintf(sql, sizeof sql,
                 "select id,fileurl,time,time_end from playlist where cd_num=%d and id in (%d,%d)",
@@ -122,7 +120,7 @@ done:
     return ok;
 }
 
-/* The stored order (stock V1.36's Time added, V1.32's only one), not getMusicByPlayList's: a move
+/* The stored order (stock V1.39's Time added, V1.32's only one), not getMusicByPlayList's: a move
  * swaps two neighbours' ids, which means nothing in a list sorted by name. */
 static int ple_query(void *ctx) { return sort_playlist_addtime(ple.dest); }
 /* The editor shows the playlist's songs in that order (mode 0), not the A to Z Add Songs picker. */
@@ -262,7 +260,7 @@ static int ple_run(const void *unused) {
                 toast(tr("Already in playlist"));
             else {
                 int before = (int)deque_size(ple.songs);
-                if (!pl_add_one(0xf001, r, ple.dest)) {
+                if (!pl_add_one(0xf001, r, 0xf00b, ple.dest)) {
                     toast(tr("Could not save playlist"));
                     return 0;
                 }
@@ -305,7 +303,7 @@ static int ple_pick(void *ctx, event_t *event) {
     return 0;
 }
 /* ponytail: Add Songs builds every row it lists at once, a list_item and an hscroll_label each, so
- * it lists the first PLE_ROWS matches, under ringnav's MAX_ENTRIES (512) as Photos' and Up Next's
+ * it lists the first PLE_ROWS matches, under ringnav's MAX_ENTRIES (512) as Up Next's
  * 500, then a row that opens Search for the rest. A table_client page would list every song.
  * An edit's first Add Songs, and the first after library_gen moves, still reads and name-sorts the
  * whole library on the UI thread, and the list is held until the editor closes. */
@@ -313,9 +311,9 @@ static int ple_pick(void *ctx, event_t *event) {
 /* That row opens the Search box, as row 0 does; picked by its own index, as a song's row is, it
  * would add the first match not listed. */
 static int ple_more(void *ctx, event_t *event) { return ple_pick(0, event); }
-/* The T9 box over the title, as Internet Radio's pull-down: page children go so the keyboard has
- * room. Its widget is named search_edit, so navigation.c's search_key closes the keyboard before
- * Return can destroy the edit under it. */
+/* The T9 box over the title: page children go so the keyboard has room. Its widget is named
+ * search_edit, so navigation.c's search_key closes the keyboard before Return can destroy the edit
+ * under it. */
 static int ple_searched(void *ctx, event_t *event) {
     widget_set_focused(ple.edit, 0);
     input_method_request(input_method(), 0); /* Detach the keyboard before rebuilding its owner. */
@@ -325,13 +323,16 @@ static int ple_searched(void *ctx, event_t *event) {
 static void ple_search_show(void) {
     widget_destroy_children(ple.page);
     ple.view = 0;
-    ple.edit = edit_create(ple.page, "text", 2, 26);
+    ple.edit = edit_create(ple.page);
     widget_set_name(ple.edit, "search_edit");
     t9_box(ple.page, ple.edit, tr("Search songs"));
     if (*ple.query) widget_set_text_utf8(ple.edit, ple.query);
     widget_on(ple.edit, EVT_IM_ACTION, ple_searched, 0);
     widget_set_focused(ple.edit, 1);
 }
+/* Keep both model captions in the language pack template. */
+#define Q2_PLAYLIST_REMOVE_TITLE N_("Remove song?: %s")
+#define M1_PLAYLIST_REMOVE_TITLE N_("Remove from %s?")
 static void ple_show(void) {
     int mode = ple.mode;
     if (mode == 4) {
@@ -349,7 +350,7 @@ static void ple_show(void) {
                 mode == 0   ? tr("Editing: %s")
                 : mode == 1 ? tr("Add Songs: %s")
                 : mode == 2 ? tr("Song Actions: %s")
-                            : tr("Remove song?: %s"),
+                            : tr(PLAYLIST_REMOVE_TITLE),
                 ple.name);
     /* a bar that holds captions has room for the task's name alone, and no first line for it */
     ple.view = page_list(ple.page, ple.page, 0,
@@ -419,17 +420,14 @@ static int playlist_used(void *ctx, int n, char **v, char **names) {
     if (id >= 0 && id < 100) ((unsigned char *)ctx)[id] = 1;
     return 0;
 }
-int ringnav_playlist_create(void *list, const char *name) {
-    void *db = 0;
+static int pl_create(void *db, const char *name) {
     unsigned char used[100] = { 0 };
     char title[64], quoted[127], sql[512];
-    int result = -1, id = 0;
-    if (!list || pl_db(&db)) goto done;
-    if (sqlite3_exec(db, "begin immediate", 0, 0, 0)) goto done;
+    int id = 0;
     if (sqlite3_exec(db, "select id from playlist where id <= 100", playlist_used, used, 0))
-        goto rollback;
+        return -1;
     for (; id < 100 && used[id]; ++id) {}
-    if (id == 100) goto rollback;
+    if (id == 100) return -1;
     if (name && *name)
         tk_snprintf(title, sizeof title, "%s", name);
     else
@@ -446,29 +444,146 @@ int ringnav_playlist_create(void *list, const char *name) {
     /* As stock, the whole name: a cut one matching would make importPlayList file its songs
      * under -2. */
     if ((!name || strlen(name) < sizeof title) && sqlite3_exec(db, sql, ple_number, &exists, 0))
-        goto rollback;
-    if (exists) {
-        result = -2;
-        goto rollback;
-    }
+        return -1;
+    if (exists) return -2;
     tk_snprintf(sql, sizeof sql,
                 "insert into playlist values (%d,'%s','','','','','%s','','',0,0,%d,0,0,0,0,0,0);"
                 "select changes()",
                 id, quoted, quoted, id);
-    if (sqlite3_exec(db, sql, ple_changed, 0, 0) || sqlite3_exec(db, "commit", 0, 0, 0))
+    return sqlite3_exec(db, sql, ple_changed, 0, 0) ? -1 : id;
+}
+
+int ringnav_playlist_create(void *list, const char *name) {
+    void *db = 0;
+    int id = -1;
+    if (list && !lib_db_open(&db, "PRAGMA busy_timeout=500") &&
+        !sqlite3_exec(db, "begin immediate", 0, 0, 0)) {
+        id = pl_create(db, name);
+        if (id >= 0 && sqlite3_exec(db, "commit", 0, 0, 0)) id = -1;
+        if (id < 0) sqlite3_exec(db, "rollback", 0, 0, 0);
+    }
+    if (db) sqlite3_close(db);
+    return id;
+}
+
+/* Stock's playlist file parser (toolsParseM3u8Format), as Folders, Import Playlists, Memory
+ * Playback and SyncLink open one: it copies the path into two 0x400-byte stack buffers and takes
+ * its folder up to the last '/'. A path that does not fit, or
+ * does not start with '/', fails as a file stock can't open does: its list emptied, -1. */
+extern int stock_m3u_parse_trampoline(const char *path);
+int ringnav_m3u_parse(const char *path) {
+    if (path && *path == '/' && strlen(path) < 0x400) return stock_m3u_parse_trampoline(path);
+    deque_clear(P(tools_pdeq_directory, 0));
+    return -1;
+}
+
+/* It, the lyrics loader (mcl_parse_lrc_file, out /tmp/templyric) and the CUE parser
+ * (tools_parse_cue_file, out /tmp/tempcue.cue) convert a UTF-16 or GB18030 file with an iconv
+ * command for system(), the path in its text. Those sprintfs (ICONV_CMD_CALLS) come to the entry
+ * named for their cmd's size: stock's command up to its quoted path, the path in single quotes
+ * (sh_quoted, as a folder's delete), then >out, emptied before iconv runs. A path with no room, or
+ * a format with no quoted path (the build checks stock's), only empties out, so nothing of the
+ * last file converted there is read. ponytail: room for a path of 968 bytes at the playlist
+ * parser and 459 at the CUE parser, each ' taking three more, where a card path reaches 0x3ff; a
+ * longer one's file lists nothing. The lyrics loader's 0x600 bytes hold a path of 0x3ff bytes
+ * with up to 154 's; one with more shows no lyrics. */
+static int iconv_cmd(char *cmd, unsigned n, const char *fmt, const char *path, const char *out) {
+    unsigned at = sh_quoted(cmd, n - 2 - strlen(out), fmt, path);
+    return (int)at + snprintf(cmd + at, n - at, " >%s", out);
+}
+
+/* The playlist parser's 0x400 bytes. */
+int ringnav_iconv_cmd_0x400(char *cmd, const char *fmt, const char *path, const char *out) {
+    return iconv_cmd(cmd, 0x400, fmt, path, out);
+}
+
+/* The lyrics loader's 0x600 bytes. */
+int ringnav_iconv_cmd_0x600(char *cmd, const char *fmt, const char *path, const char *out) {
+    return iconv_cmd(cmd, 0x600, fmt, path, out);
+}
+
+/* The CUE parser's 0x200 bytes. */
+int ringnav_iconv_cmd_0x200(char *cmd, const char *fmt, const char *path, const char *out) {
+    return iconv_cmd(cmd, 0x200, fmt, path, out);
+}
+
+static int pl_queue_track(void *db, void *r, int id, int dest) {
+    const char *path = r ? P(r, REC_PATH) : 0;
+    if (!path || I(r, REC_TYPE) != 8 || !tk_str_start_with(path, "/mnt/mmc/") || access(path, 0))
+        return 0;
+    const char *name = strrchr(path, '/') + 1;
+    const char *title = P(r, REC_TITLE);
+    const char *const fields[] = { name,
+                                   path,
+                                   P(r, REC_ALBUM),
+                                   P(r, REC_ARTIST),
+                                   P(r, REC_GENRE),
+                                   title && *title ? title : name,
+                                   P(r, 0x20), /* composer, as in the library scanner */
+                                   P(r, REC_ALBUM_ARTIST) };
+    char sql[8192];
+    unsigned n = tk_snprintf(sql, sizeof sql,
+                             "insert into playlist(id,filename,fileurl,album,songer,style,name,"
+                             "composer,albumsonger,cd_num,track,time,time_end,year,time_create,"
+                             "Initial,bitdepth,samprate) values(%d,",
+                             id);
+    for (unsigned i = 0; i < sizeof fields / sizeof *fields; ++i) {
+        if (!scan_quote(sql, sizeof sql, &n, fields[i])) return 0;
+        sql[n++] = ',';
+    }
+    if ((unsigned)tk_snprintf(sql + n, sizeof sql - n, "%d,%d,%d,%d,0,0,0,0,0);select changes()",
+                              dest, I(r, REC_TRACK), I(r, REC_CUE_START),
+                              I(r, REC_CUE_END)) >= sizeof sql - n)
+        return 0;
+    return !sqlite3_exec(db, sql, ple_changed, 0, 0);
+}
+
+/* One transaction for the header and every occurrence, in queue order. */
+void playlist_save_queue(void *queue) {
+    unsigned count = deque_size(queue);
+    if (count > PL_ADD_MAX) {
+        toast(tr("Too many songs to add"));
+        return;
+    }
+    void *db = 0;
+    int dest = -2, last = 0, ok = 0;
+    char name[64];
+    if (!count || library_scanning() || lib_db_open(&db, "PRAGMA busy_timeout=500")) goto done;
+    if (sqlite3_exec(db, "begin immediate", 0, 0, 0)) goto done;
+    /* A free slot implies fewer than 101 existing headers, including stock's slot 100. */
+    for (int i = 1; i <= 101 && dest == -2; ++i) {
+        tk_snprintf(name, sizeof name, "Queue %d", i);
+        dest = pl_create(db, name);
+    }
+    if (dest < 0 ||
+        sqlite3_exec(db,
+                     "select case when ifnull(max(id),100)<=2147483647 "
+                     "then max(100,ifnull(max(id),100)) end from playlist",
+                     ple_number, &last, 0) ||
+        last > 2147483647 - (int)count)
         goto rollback;
-    result = id;
+    ringnav_wdt_long();
+    for (unsigned i = 0; i < count; ++i)
+        if (!pl_queue_track(db, deque_at(queue, i), ++last, dest)) goto rollback;
+    if (sqlite3_exec(db, "commit", 0, 0, 0)) goto rollback;
+    ok = 1;
     goto done;
 rollback:
     sqlite3_exec(db, "rollback", 0, 0, 0);
 done:
     if (db) sqlite3_close(db);
-    return result;
+    if (ok) {
+        g_delete_flag = 1; /* Reload stock's list if it is still open under Now Playing. */
+        char message[128];
+        tk_snprintf(message, sizeof message, tr("Saved as %s"), name);
+        toast(message);
+    } else
+        toast(tr("Could not save playlist"));
 }
 
 /* A confirm whose second cell says verb, under a theme that dresses it the tray (a row action's:
  * the prompt's own text isn't read) or the page. A newline in text starts a second line: stock's
- * two-line prompt, kind 2 (7 in V2.1), which reads that line at its context's 0x208. */
+ * two-line prompt, kind 2 (7 in V2.3), which reads that line at its context's 0x208. */
 int confirm_over(const char *text, const char *verb, int tray) {
     struct {
         int kind, ms;
@@ -505,7 +620,7 @@ int ringnav_playlist_delete(widget_t *win, event_t *event) {
     if (id < 0 || id >= 100) return 0;
     if (confirm_over(tr("Delete Playlist?"), tr("Delete"), 1) != 10) return 0;
     char sql[256];
-    if (pl_db(&db)) goto done;
+    if (lib_db_open(&db, "PRAGMA busy_timeout=500")) goto done;
     if (sqlite3_exec(db, "begin immediate", 0, 0, 0)) goto done;
     tk_snprintf(sql, sizeof sql,
                 "delete from playlist where id=%d;select changes();"
@@ -582,8 +697,8 @@ int ringnav_playlistsmore(widget_t *win, void *ctx) {
     return result;
 }
 
-/* The row alone selected in the stock batch record, as player_addplayList (0x517d68) does. Never
- * an index outside the record just sized: stock's batch_set_selectitem (0x4ff0c8) writes there
+/* The row alone selected in the stock batch record, as player_addplayList (0x51b818) does. Never
+ * an index outside the record just sized: stock's batch_set_selectitem (0x502ac8) writes there
  * unchecked, and a record of none has no storage (a write through NULL). A cover's hold names no
  * row, so its menu leaves qm_idx and qm_rows as they were: both 0 after boot. */
 void qm_select(void) {
@@ -591,7 +706,7 @@ void qm_select(void) {
     if (st.qm_idx < st.qm_rows) batch_set_selectitem((int)st.qm_idx);
 }
 
-/* The picker's add of the marked rows (stock's add, 0x4b4750), called where the row click started
+/* The picker's add of the marked rows (stock's add, 0x4b48c0), called where the row click started
  * a thread for it (tools/build.py PLAYLIST_ADD_THREAD). That thread reads the shown list by index,
  * and writes the song's id and cd_num into its row, while Return can reload the list. One marked
  * song is added here, on the UI thread, as stock adds from Now Playing: no thread comes back, so
@@ -615,7 +730,7 @@ static void *pl_record(widget_t *button);
 /* A row of songs' own (qm_own_songs, taken as the picker opened: qm_songs) into the picked
  * playlist, in qm_collect's order. The pick starts the add and writes nothing; pl_add_pass adds a
  * slice of the songs a pass of the UI's loop, each as the editor adds one (pl_add_one) as class
- * cls, so the loop paints, takes keys, runs stock's idle tick (0x51f958: a song that ends plays
+ * cls, so the loop paints, takes keys, runs stock's idle tick (0x523418: a song that ends plays
  * the next) and feeds the watchdog between slices. pa is the add under way: its timer (0 none),
  * the next song, the first there was to add, the playlist's cd_num, the class and the playlist's
  * count before.
@@ -623,8 +738,8 @@ static void *pl_record(widget_t *button);
  * and a cd_num of 0-99: the table's rows above them are songs), a scan running (it writes on
  * stock's shared connection from its own thread), a count that can't be read, no song to add, or
  * no timer; one while an add is under way does nothing. A song is a record of type 8 whose file
- * is there: stock's add reads a folder file's tags without a look at the file (0x522e30) and
- * writes a NULL path as text (0x5da894).
+ * is there: stock's add reads a folder file's tags without a look at the file (0x5268f0) and
+ * writes a NULL path as text (0x5de844).
  * A pass adds songs until PL_ADD_SLICE_MS is used, one at least, and asks for the next after
  * PL_ADD_GAP_MS; under a scan it adds none and looks again after PL_ADD_WAIT_MS, and so does the
  * end, which asks stock of the first song on that connection (checkPlayListExist). The picker going
@@ -657,7 +772,7 @@ static int pl_count(int dest) {
     tk_snprintf(sql, sizeof sql, "select count(*) from playlist where id>100 and cd_num=%d", dest);
     return library_count(sql);
 }
-/* The picker's title, Working… while an add runs, else stock's (0x4b4ecc): Classic's bar is its
+/* The picker's title, Working… while an add runs, else stock's (0x4b503c): Classic's bar is its
  * navbar's label (bar_title_of), written with it as pl_rows does. */
 void pl_title(widget_t *win, int adding) {
     widget_t *title = widget_lookup(win, "scrlabel_title", 1);
@@ -674,7 +789,7 @@ static int pl_add_pass(const void *unused) {
     if (!songs) return 0; /* the picker went */
     while (!library_scanning() && pa.at < n) {
         void *t = deque_at(songs, pa.at++);
-        if (pl_song(t)) pl_add_one(pa.cls, t, pa.dest);
+        if (pl_song(t)) pl_add_one(pa.cls, t, 0xf00b, pa.dest);
         if ((unsigned)time_now_ms() - start >= PL_ADD_SLICE_MS) break;
     }
     /* nothing to add this pass: it waits for the scan's end, or the picker on top and still */
@@ -741,7 +856,7 @@ int qm_playlist_gone(void *ctx, event_t *event) {
 }
 
 /* w's live EVT_CLICK handler item, as its emitter holds it (ctx @0, fn @12): fn 0 takes any
- * handler. A tap target has one. V1.36 widget emitter @0x60; emitter_on_with_tag items are {ctx,
+ * handler. A tap target has one. V1.39 widget emitter @0x60; emitter_on_with_tag items are {ctx,
  * id, type @8, handler, tag, working @0x14, pending_remove @0x15, next @0x20}. */
 void *click_bound(widget_t *w, const void *fn) {
     void *emitter = w ? P(w, W_EMITTER) : (void *)0;
@@ -771,11 +886,11 @@ void qm_playlist_bind(widget_t *w, int depth, int (*pick)(void *, event_t *)) {
  * click those hidden widgets, so its mode, marks, dialogs and reload stay its own. Stock's own
  * handlers, which the rows' dispatch looks up: */
 enum { PL_SELECT_ALL, PL_NEW, PL_EDIT, PL_IMPORT, PL_EXPORT, PL_DELETE, PL_DONE, PL_N };
-/* The page's rows' view. V2.1's (M1PLUS) holds list_items alone, each its own button: New
+/* The page's rows' view. V2.3's (M1PLUS) holds list_items alone, each its own button: New
  * Playlist first, then a playlist's named its index, which stock's pick (PLAYLIST_PICK) reads. */
 #define PL_VIEW (M1PLUS ? "playlist_scrollview" : "scroll_view")
-static const unsigned pl_stock[PL_N] = { 0x4b46a4, 0x4b45a4, 0x4b44d4, 0x4b5e18,
-                                         0x4b5c70, 0x4b5b08, 0x4b45ec };
+static const unsigned pl_stock[PL_N] = { 0x4b4814, 0x4b4714, 0x4b4644, 0x4b5f88,
+                                         0x4b5de0, 0x4b5c78, 0x4b475c };
 /* on_common_keyup: the page's own static key-up until stock V1.34, which binds the shared one */
 #define PLAYLIST_KEYUP ((int (*)(void *, event_t *))PLAYLIST_KEYUP_ADDR)
 
@@ -865,7 +980,7 @@ static widget_t *pl_target(widget_t *parent, unsigned fn) {
 /* The hidden widget stock binds action's handler to: in its toolbar, or its tile row. */
 static widget_t *pl_find(widget_t *win, int action) {
     widget_t *view = widget_lookup(win, PL_VIEW, 1);
-    if (M1PLUS) /* V2.1's page has no toolbar: its first row is New Playlist, a cover hold's edit */
+    if (M1PLUS) /* V2.3's page has no toolbar: its first row is New Playlist, a cover hold's edit */
         return action == PL_NEW && view && widget_count_children(view) ? widget_get_child(view, 0)
                                                                        : (widget_t *)0;
     return pl_target(widget_lookup(win, "view_navbar", 1), pl_stock[action])
@@ -920,7 +1035,7 @@ static void pl_action(widget_t *view, const char *caption, int action, int into,
  * Moving between normal and select mode the selection stays on its playlist; marks only add rows
  * after it, so the count that load() would reset it on follows. */
 static void pl_rows(widget_t *win) {
-    if (M1PLUS) return; /* Classic Playlists is unported; V2.1 keeps its own rows */
+    if (M1PLUS) return; /* Classic Playlists is unported; V2.3 keeps its own rows */
     widget_t *view = widget_lookup(win, "scroll_view", 1),
              *nav = widget_lookup(win, "view_navbar", 1);
     void *lists = P(p_deque_playlist, 0);
@@ -1008,7 +1123,7 @@ int pl_first(menu_t *m, int cur) {
         if (widget_get_prop_int(P(m->at[i], W_PARENT), PL_ROW, 0)) return i;
     return cur;
 }
-/* Stock's row click opens More from x 286 outside select mode (0x4b48a8, 0x4b4988): a picker has
+/* Stock's row click opens More from x 286 outside select mode (0x4b4a18, 0x4b4af8): a picker has
  * no More, so a tap anywhere picks; in the list the dots' column at the edge (PL_MARK_X on) stays
  * More, and a tap left of it, the chevron's column (from x 317) too, opens the playlist. The band's
  * row draws its chevron and no dots, so it opens to the edge; its More is the hold's. A pick or an
@@ -1148,10 +1263,11 @@ void playlist_open(widget_t *win, int cd_num) {
     coverflow_playlists_close();
 }
 
-/* A playlist cover's hold: New Playlist (edit 0) or Select Playlists… (Classic's alone: its select
- * mode) on this page, the covers closed over it. New is the toolbar's or Classic's row's target. */
+/* A playlist cover's hold: New Playlist (edit 0), Select Playlists… (1, Classic's: its select mode)
+ * or Import Playlists (2, a toolbar's page's) on this page, the covers closed over it: stock's own
+ * button for it, clicked as Classic's rows click it (pl_click; PL_NEW, PL_EDIT, PL_IMPORT). */
 void playlists_edit(int edit) {
-    if (coverflow_playlists_close()) pl_click((void *)(long)(edit ? PL_EDIT : PL_NEW), 0);
+    if (coverflow_playlists_close()) pl_click((void *)(long)(PL_NEW + edit), 0);
 }
 
 /* Stock leaves its mode set for a page gone in it (held Return, to Home); its art's builds stop. */
@@ -1197,7 +1313,7 @@ static void pl_dress(widget_t *win, int first) {
         pl_action(view, tr("Done"), PL_DONE, 0, -1);
     }
     pl_rows(win);
-    if (first && !add) { /* stock binds it with ctx win (0x4b6024) */
+    if (first && !add) { /* stock binds it with ctx win (0x4b6194) */
         widget_off_by_func(win, EVT_KEY_UP, (void *)PLAYLIST_KEYUP, win);
         widget_on(win, EVT_KEY_UP, pl_keyup, win);
         widget_on(win, EVT_DESTROY, pl_gone, win);
@@ -1208,7 +1324,7 @@ static void pl_dress(widget_t *win, int first) {
  * Row Art (Classic's alone) the rows' art, not the Add to Playlist picker's, a list as it was, and
  * Playlist View's covers. Stock's add mode is one global, left by any picker that closes, which it
  * reads as this page comes back: each page keeps the one it opened with. */
-#if M1PLUS /* V2.1's rebuild takes any of the page's widgets: New Playlist's click passes its row  \
+#if M1PLUS /* V2.3's rebuild takes any of the page's widgets: New Playlist's click passes its row  \
             */
 int ringnav_playlist(void *w) {
     void *win = window_of(w);

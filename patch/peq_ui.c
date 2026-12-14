@@ -5,7 +5,7 @@ extern int stock_eq_trampoline(int mode);
 int peq_chained __attribute__((
     section(".scratch"))); /* a peq_stock_eq since hciplayer connected: the filter is in */
 /* All calls, including restored playback, instantiate the replacement even in bypass.
- * Afterwards the flag only drives the status-bar EQ icon (systembar_showface @0x541a70): on
+ * Afterwards the flag only drives the status-bar EQ icon (systembar_showface @0x545570): on
  * while 3EQ or PEQ is. */
 int peq_stock_eq(int mode) {
     peq_chained = 1;
@@ -61,7 +61,7 @@ enum {
 /* clang-format off */
 enum { BACK = 1000, APPLY, RESET, BYPASS, PER_OUTPUT, MENU, IMPORT, SAVE, ENABLE, TYPE, RAISE, LOWER, TYPED, CHANNEL, STEP,
        YES, CANCEL, DELETE, BALANCE, PREAMP, GAIN, /* these three open the picker, in picks[] order */
-       FREQUENCY, QUALITY, /* and these two the value menu */ KEYBOARD, STOCK, FILE_PREV, FILE_NEXT, RENAME, NAMED, IMPORT_ALL };
+       FREQUENCY, QUALITY, /* and these two the value menu */ KEYBOARD, STOCK, FILE_PREV, FILE_NEXT, RENAME, NAMED, IMPORT_ALL, EXPORT };
 /* clang-format on */
 #define FILE_PAGE 128
 #define GRAPH_W (UI_W - 2 * PEQ_GRAPH_X)
@@ -522,12 +522,72 @@ static void import_all(void) {
              kept, bad, full ? tr("; storage full") : "");
 }
 
+/* Every saved preset to the card's /EQ as the text Import reads back (peq_parse): the preamp, the
+ * balance as a side's Preamp, and every band, an off one as OFF, under a Channel line where its
+ * side changes. A name already on the card (FAT matches it case aside) is kept and counted; a
+ * file is written under .tmp and renamed, so a failed write leaves none. Numbers go to 15
+ * significant digits (%.15g), so one that needs 16 or 17 comes back to 15 digits.
+ * ponytail: Import makes every preamp Auto, so a picked one comes back as Auto with its value; the
+ * loop holds the UI thread for every saved preset, a card write, fsync and rename each, with no
+ * page limit as import_all's has: past WDT_LONG_MS (15 min) the watchdog reboots the Q2, the files
+ * written kept. A worker would lift it. */
+static void export_all(void) {
+    ringnav_wdt_long();
+    unsigned made = 0, kept = 0, bad = 0;
+    mkdir(PEQ_SAVED, 0700); /* none saved yet: No presets found, as the list says */
+    list_files(PEQ_SAVED, ".peq");
+    if (!ui.count) return; /* list_files said why */
+    if (!card_mounted()) {
+        snprintf(ui.status, sizeof(ui.status), "%s", tr("Folder missing or unavailable"));
+        return;
+    }
+    mkdir(PEQ_IMPORT, 0777);
+    for (int i = 0; i < ui.count; ++i) {
+        char path[600], tmp[610], text[4096];
+        const char *name = ui.names[i];
+        peq_preset *p = &ui.candidate;
+        snprintf(path, sizeof(path), PEQ_IMPORT "/%.*s.txt", (int)strlen(name) - 4, name);
+        snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+        snprintf(ui.destination, sizeof(ui.destination), PEQ_SAVED "/%s", name);
+        if (!access(path, 0)) {
+            ++kept;
+            continue;
+        }
+        if (!peq_load(ui.destination, p)) {
+            ++bad;
+            continue;
+        }
+        int n = snprintf(text, sizeof(text), "Preamp: %.15g dB\n", p->preamp), side = 1;
+        if (p->balance) { /* balance turns one side down: that side's own Preamp */
+            side = p->balance > 0 ? 2 : 3;
+            n += snprintf(text + n, sizeof(text) - n, "Channel: %s\nPreamp: %.15g dB\n",
+                          side == 2 ? "L" : "R", -__builtin_fabs(p->balance));
+        }
+        for (int k = 0; k < p->count; ++k) {
+            peq_band *b = &p->bands[k];
+            if (b->enabled && b->enabled != side)
+                n += snprintf(text + n, sizeof(text) - n, "Channel: %s\n",
+                              (const char *[]){ 0, "all", "L", "R" }[side = b->enabled]);
+            n += snprintf(
+                text + n, sizeof(text) - n, "Filter: %s %s Fc %.15g Hz Gain %.15g dB Q %.15g\n",
+                b->enabled ? "ON" : "OFF", (const char *[]){ "PK", "LSC", "HSC" }[b->type],
+                b->frequency, b->gain, b->q);
+        }
+        if (blob_io(path, tmp, text, n, 1))
+            ++made;
+        else
+            unlink(tmp), ++bad;
+    }
+    snprintf(ui.status, sizeof(ui.status), tr("Exported %u; %u already there; %u failed"), made,
+             kept, bad);
+}
+
 /* File name in ui.destination: sizeof skips PEQ_SAVED and its "/". */
 static const char *deleting(void) { return ui.destination + sizeof(PEQ_SAVED); }
 
 /* ui.destination (a saved preset's path) renamed to the edit's text, kept if that starts with a
  * dot, holds a character the card's FAT cannot, names another preset or is too long to read back
- * (stock's conversion leaves it empty, 0x72a180); an empty one, as Return's cancel leaves it
+ * (stock's conversion leaves it empty, 0x72e130); an empty one, as Return's cancel leaves it
  * (search_key), goes back to the list. The editor's and the active preset's names follow it. */
 static void rename_preset(void) {
     char text[256], to[600], old[256]; /* a whole name: list_files takes up to 255 bytes */
@@ -588,30 +648,29 @@ static void load_draft(peq_preset *p, const char *name, int length) {
 }
 
 /* Search fits above T9's screen y=60 (page y=30), so opening the keyboard won't shift the page. */
-widget_t *edit_create(widget_t *item, const char *input_type, int y, int h) {
+widget_t *edit_create(widget_t *item) {
     widget_t *edit =
-        widget_factory_create_widget(widget_factory(), "edit", item, 12, y, UI_W - 24, h);
+        widget_factory_create_widget(widget_factory(), "edit", item, 12, 2, UI_W - 24, 26);
     static const char *const props[][2] = { { "keyboard", "kb_default_t9" },
-                                            { "input_type", 0 },
+                                            { "input_type", "text" },
                                             { "action_text", "done" },
                                             { "bg_color", "#2B2B2B" },
                                             { "border_color", "#2B2B2B00" },
                                             { "text_color", "#FFFFFF" },
-                                            { "round_radius", 0 },
+                                            { "round_radius", "13" },
                                             { "margin_left", "12" },
                                             { "font_size", "22" } };
     static const char *const states[] = { "normal",  "focused", "empty", "empty_focus",
                                           "changed", "error",   "over",  "empty_over" };
-    char name[48], radius[12];
-    snprintf(radius, sizeof(radius), "%d", h / 2);
+    char name[48];
     for (unsigned i = 0; i < sizeof(props) / sizeof(props[0]); ++i) {
         if (i < 3) {
-            widget_set_prop_str(edit, props[i][0], i == 1 ? input_type : props[i][1]);
+            widget_set_prop_str(edit, props[i][0], props[i][1]);
             continue;
         }
         for (unsigned j = 0; j < sizeof(states) / sizeof(states[0]); ++j) {
             snprintf(name, sizeof(name), "style:%s:%s", states[j], props[i][0]);
-            widget_set_prop_str(edit, name, props[i][1] ? props[i][1] : radius);
+            widget_set_prop_str(edit, name, props[i][1]);
         }
     }
     widget_set_name(edit, EDIT_NAME);
@@ -794,6 +853,8 @@ static int action(void *ctx, event_t *event) {
         ui.screen = ui.previous;
     else if (id == IMPORT_ALL)
         import_all();
+    else if (id == EXPORT)
+        export_all();
     else if (id < 256) {
         int file = ui.file_page * FILE_PAGE + id;
         if (ui.screen == HOME && id < PEQ_BANDS) {
@@ -929,7 +990,7 @@ static int render(const void *unused) {
     ui.rendered = ui.screen;
     ui.edit = 0;
     widget_destroy_children(ui.page);
-    /* No item_height: stock's layout (0x5fd484) would give the graph a row's height; the rows are
+    /* No item_height: stock's layout (0x601434) would give the graph a row's height; the rows are
      * the theme's high themselves. */
     widget_t *list = list_view_create(ui.page, 0, 48, UI_W, rows);
     /* The theme's default list_view is a light card; stock pages paint theirs black inline. */
@@ -1060,6 +1121,7 @@ static int render(const void *unused) {
         if (ui.screen == PRESETS) {
             row_dim(view, n++, tr("Stock presets"), 0, STOCK, INTO);
             row_dim(view, n++, tr("Import from SD /EQ"), 0, IMPORT, INTO);
+            row(view, n++, tr("Export to SD /EQ"), EXPORT);
             row_dim(view, n++, tr("Save editor preset"), 0, SAVE, INTO);
             row_dim(view, n++, tr("Rename a preset"), 0, RENAME, INTO);
             row_dim(view, n++, tr("Delete a preset"), 0, DELETE, INTO);
@@ -1126,7 +1188,7 @@ static int render(const void *unused) {
     if (ui.screen == ADJUST || ui.screen == NAMING) {
         peq_band *b = &ui.draft.bands[ui.band];
         char s[256]; /* a whole name, as rename_preset reads it */
-        ui.edit = edit_create(ui.page, "text", 2, 26);
+        ui.edit = edit_create(ui.page);
         if (ui.screen == NAMING)
             snprintf(s, sizeof s, "%.*s", (int)strlen(deleting()) - 4, deleting());
         else
@@ -1138,8 +1200,8 @@ static int render(const void *unused) {
             widget_on(ui.edit, EVT_FOCUS, focused, 0);
         else {
             /* The name opens with the keyboard up and the cursor where stock's text setter leaves
-             * it, at the end (0x627028). Stock's focus otherwise selects it all (an idle,
-             * 0x6223f0), so a key replaced the name. Done confirms an unchanged name too. */
+             * it, at the end (0x62afd8). Stock's focus otherwise selects it all (an idle,
+             * 0x6263a0), so a key replaced the name. Done confirms an unchanged name too. */
             widget_set_prop_int(ui.edit, "select_none_when_focused", 1);
             widget_on(ui.edit, EVT_IM_ACTION, named, 0);
             widget_set_focused(ui.edit, 1);
@@ -1572,7 +1634,7 @@ int eq_key(widget_t *top, unsigned key) {
 }
 
 /* Advanced's graph: a press within DRAG_PX of an on band's ring holds that band, and the list stops
- * scrolling (stock's scroll view reads yslidable at every move, 0x6037c8); an off band takes none.
+ * scrolling (stock's scroll view reads yslidable at every move, 0x607778); an off band takes none.
  * Its gain follows the finger in GRAPH_STEP dB steps, within the graph's +-PEQ_GRAPH_DB, and the
  * band becomes the edited one. Only the draft changes, as with every Advanced edit: Apply plays it.
  * A tap changes nothing. ponytail: DRAG_PX and GRAPH_STEP are guesses for a finger on the 72 px
@@ -1597,7 +1659,7 @@ static int graph_touch(int type, int x, int y) {
         return 0;
     }
     /* The lift, or an abort: the list stays held through stock's release, which would otherwise
-     * fling it (0x603314 counts 10 px of the finger's travel as its drag); the render, a pass
+     * fling it (0x6072c4 counts 10 px of the finger's travel as its drag); the render, a pass
      * later, makes a new list that scrolls. */
     if (type != EVT_POINTER_MOVE_BEFORE) {
         ui.drag = 0;

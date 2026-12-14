@@ -1,4 +1,4 @@
-"""Smart Wi-Fi's radio waits, Internet Radio's directory, Boot to and System settings' rows."""
+"""Smart Wi-Fi's radio waits, the boot logo, Boot to, System settings' rows and Languages."""
 from q2emu import *
 
 # A radio that can't come back (stock's own gate shut: the first scan not taken) still runs the press
@@ -24,15 +24,10 @@ m.link=0; m.windows('home_page'); m.poll(SW_IDLE); m.poll(SW_IDLE); assert not m
 m=SmartBrowse(); m.poll(1); m.poll(SW_IDLE); button=m.add_on_row(); m.windows('stream_page'); m.click(button)
 m.advance(SW_CONNECT-500); assert not m.systems
 m.advance(500); assert m.systems==['/bin/sh /mnt/mmc/.spotify/run']; passed()
-# Internet Radio: a directory list waits for the link ("Connecting to Wi-Fi…"), then fetches; a station
-# started meanwhile waits for it too before q2video runs, the local track stopped at the press.
-m=SmartRadio(); m.poll(1); m.poll(SW_IDLE); assert m.flag()==0
-page=radio_open(m); assert m.flag()==1
-m.row(2); assert m.labels()[-1]=='Connecting to Wi-Fi…' and not m.threads
-m.advance(250); assert m.labels()[-1]=='Connecting to Wi-Fi…' and not m.threads
-m.link=1; m.advance(250); assert m.labels()[-1]=='Loading…' and len(m.threads)==1; passed()
-m=SmartRadio(); m.poll(1); m.poll(SW_IDLE); page=radio_open(m); m.row(1); m.forked=4343
-m.row(1); np=m.top; assert m.nodes[np]['name']=='radionp_page' and 'fork' not in [c[0] for c in m.calls]
+# A source app's station started before the link waits for it too before q2video runs, the local track stopped at
+# the press.
+m=SmartRadio(); m.poll(1); m.poll(SW_IDLE); m.top=m.node('window','home_page'); m.forked=4343
+assert stations(m)==1; np=m.top; assert m.nodes[np]['name']=='sourcenp_page' and 'fork' not in [c[0] for c in m.calls]
 assert 'player_stop' in [c[0] for c in m.calls]  # the local track stops now, not once the station starts
 m.advance(500); assert m.labels(np)[4]=='Connecting…'
 m.poll(); assert 'fork' not in [c[0] for c in m.calls]
@@ -98,21 +93,21 @@ m,button,label=boot_row(); view=m.nodes[m.top]['children'][0]; view=m.nodes[view
 m.paint(view)
 for _ in range(8): m.call()  # stock's two, our six, then Boot to
 assert m.confirm()==11 and m.dispatched()[0][1]==button; passed()
-# System settings: stock V1.36's nine rows, its Language (English only for now), Wheel Function, In-Vehicle, General and System hidden, which the wheel
+# System settings: stock V1.39's ten rows, its Language (English only for now), Wheel Function, In-Vehicle, General and System hidden, which the wheel
 # skips; Controls added, and the four rows stock moved to its System page, opening stock's pages, so the
-# list reads as it did. Boot to is Power's now.
+# list reads as it did, then Tips under About and Certification last. Boot to is Power's now.
 for mode in (0o100755,0):
     m=BootMachine({}); m.rockbox_mode=mode; m.restack=True
     m.handlers[int(manifest['patch_symbols']['stock_systemset_trampoline'],16)]='stock_systemset'
-    entries=[m.entry(0) for _ in range(9)]
+    entries=[m.entry(0) for _ in range(10)]
     view=m.node('scroll_view','scroll_view_sysset',entries.copy())
     m.top=m.node('window','sysset_page',[m.node('list_view','list_view_sysset',[view])])
     assert m.call(address=HOOKS['systemset_sysset_page_init'][0],args=(m.top,5,0,0),gap=0)==0
-    kids=m.nodes[view]['children']; assert len(kids)==14
-    assert [kids.index(e) for e in entries]==[6,0,1,2,4,9,10,11,12]  # Language, hidden, after Date and Time; the hidden four before About
-    assert [m.nodes[e]['visible'] for e in entries]==[0,1,1,1,1,0,0,0,0]
-    controls,date,update,reset,about=(m.nodes[kids[i]]['children'][0] for i in (3,5,7,8,13))
-    assert m.nodes[m.nodes[controls]['children'][1]]['text']=='Controls'
+    kids=m.nodes[view]['children']; assert len(kids)==16
+    assert [kids.index(e) for e in entries]==[6,0,1,2,4,9,10,11,12,15]  # Language, hidden, after Date and Time; the hidden four before About; Certification last
+    assert [m.nodes[e]['visible'] for e in entries]==[0,1,1,1,1,0,0,0,0,1]
+    controls,date,update,reset,about,tips=(m.nodes[kids[i]]['children'][0] for i in (3,5,7,8,13,14))
+    assert m.nodes[m.nodes[controls]['children'][1]]['text']=='Controls' and m.nodes[m.nodes[tips]['children'][1]]['text']=='Tips'  # Tips under About
     f,ctx=m.handler(controls,O['EVT_CLICK']); assert f==payload_syms['display_open'] and ctx==3
     for b,key,page in ((date,'system_time','systemset/datetime_page'),(update,'system_update','systemset/fwupdate_page'),(reset,'system_reset','systemset/reset_page'),(about,'system_about','systemset/about_page')):
         f,ctx=m.handler(b,O['EVT_CLICK']); assert m.nodes[m.nodes[b]['children'][1]]['text']==key and m.nodes[m.nodes[b]['children'][0]]['image']==key
@@ -151,7 +146,7 @@ def lang_page(m):
     return buttons,[(m.nodes[m.nodes[b]['children'][0]]['image'],m.nodes[m.nodes[b]['children'][1]]['text']) for b in buttons]
 for files,shown in ((LANG_CARD,1),({k:v for k,v in LANG_CARD.items() if k.endswith('q2app')},0),({},0)):
     m=lang_machine(files)
-    entries=[m.entry(0) for _ in range(9)]
+    entries=[m.entry(0) for _ in range(10)]
     view=m.node('scroll_view','scroll_view_sysset',entries.copy())
     m.top=m.node('window','sysset_page',[m.node('list_view','list_view_sysset',[view])])
     assert m.call(address=HOOKS['systemset_sysset_page_init'][0],args=(m.top,5,0,0),gap=0)==0
@@ -183,7 +178,7 @@ for site in AUDIO_EXTENSION_CALLS:
     for ext, accepted in (('.m4b',1),('.M4B',1),('.m4B',1),('.M4b',1),('.m4a',1),('.M4A',1),('.flac',1),('.mp3',1),('.m4b.tmp',0),('.pdf',0)):
         m=Machine(); m.mock('strstr@GLIBC_2.0')
         formats=m.string('.mp3 .flac .m4a .M4A'); suffix=m.string(ext)
-        m.word(0x7000f000+(0xdd4 if site==0x5d4cac else 0xd64),formats)
+        m.word(0x7000f000+(0xdd4 if site==0x5d8c5c else 0xd64),formats)
         def extension_return(u,address,size,unused):
             u.reg_write(UC_MIPS_REG_PC,0x1000000)
         m.u.hook_add(UC_HOOK_CODE,extension_return,begin=site+8,end=site+8)

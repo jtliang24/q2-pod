@@ -61,32 +61,32 @@ def notes(name):
     return '\n'.join([title, *('- '+s for s in re.split(r'(?<=[.!?]) +(?=[A-Z*"])', text.strip()))])
 
 
-INSTALL = f'''Install, on stock V2.1 or any Q2 Pod build:
+INSTALL = f'''Install, on stock V2.3 or any Q2 Pod build:
 1. Unzip `{{asset}}` and copy `update.bin` to the root of the card.
 2. Open **System settings → System Update → TF card update**, and leave the card in until the player restarts.
 
-Back to stock: put Shanling's V2.1 `update.bin` at the root of the card and run the same TF card update.
+Back to stock: put Shanling's V2.3 `update.bin` at the root of the card and run the same TF card update.
 '''
 
 
 def release_body(out, record):
     name = record['tag']
     manifest = json.loads((out/'m1plus'/'manifest.json').read_text())
-    return '\n'.join([notes(name), '', f'Q2 Pod {VERSION} for the {MODEL}, built on its stock firmware V2.1.', '',
+    return '\n'.join([notes(name), '', f'Q2 Pod {VERSION} for the {MODEL}, built on its stock firmware V2.3.', '',
                       INSTALL.format(asset=asset(name)), 'SHA-256:',
                       f'- {asset(name)}: `{record["assets"][asset(name)]}`',
                       f'- update.bin ({manifest["version"]}): `{manifest["update_sha256"]}`']) + '\n'
 
 
 def validate(directory, name):
-    """The manifest's identity, the archive against it and V2.1's updater rule, then the M1 gates."""
+    """The manifest's identity, the archive against it and V2.3's updater rule, then the M1 gates."""
     m = json.loads((directory/'manifest.json').read_text())
     tag = m1_tag(name)
     check(m.get('model') == MODEL and m.get('release') == name and m.get('version') == tag and
           not m.get('dev'), 'Wrong release identity')
     check(m.get('input_sha256') in (M1PLUS_ZIP_SHA, M1PLUS_BIN_SHA) and m.get('stock_demo_sha256') == M1PLUS_DEMO_SHA,
           'Wrong stock identity')
-    check(m.get('logo_source') == 'stock', 'A release keeps V2.1\'s own splash')
+    check(m.get('logo_source') == 'stock', 'A release keeps V2.3\'s own splash')
     for file, key in [('rootfs.squashfs', 'rootfs_sha256'), ('update.bin', 'update_sha256')]:
         check(sha((directory/file).read_bytes()) == m[key], f'{directory/file}: hash mismatch')
     with tarfile.open(directory/'update.bin') as t:
@@ -100,7 +100,7 @@ def validate(directory, name):
             check(line.split() == [hashlib.md5(data).hexdigest(), member] and sha(data) == m[key],
                   'Update payload mismatch')
     # The M1 suites, as test/m1plus/gates.py's release subset (gates.py --list --release): build checks
-    # V2.1's names, patch the payload, boot demo under QEMU.
+    # V2.3's names, patch the payload, boot demo under QEMU.
     subprocess.run([sys.executable, ROOT/'test/m1plus/gates.py', directory, '--release',
                     '--out', directory.parent/'gates'], check=True)
 
@@ -171,7 +171,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     commands = ap.add_subparsers(dest='command', required=True)
     p = commands.add_parser('package')
-    p.add_argument('stock', type=pathlib.Path, help="stock V2.1's update.bin, or the vendor ZIP")
+    p.add_argument('stock', type=pathlib.Path, help="stock V2.3's update.bin, or the vendor ZIP")
     p.add_argument('--out', type=pathlib.Path, required=True)
     p = commands.add_parser('upload')
     p.add_argument('out', type=pathlib.Path)

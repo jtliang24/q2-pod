@@ -45,10 +45,10 @@ static void tz_now(unsigned char *rows) {
     }
 }
 
-/* Stock's Time Zone caption, between rows 0 and 1, sits 20 px down its item and over row 1: Classic
- * gives it the item, the set's row. */
+/* Stock's Time Zone caption, between rows 0 and 1, sits 20 px down its item and over row 1:
+ * a set whose row is not stock's (Classic's, Compact's) gives it the item, the set's row. */
 static void zone_caption(widget_t *item) {
-    if (!classic_pages()) return;
+    if (geom_val(V_SET_ROW) == SET_ROW) return;
     widget_t *list = P(item, W_PARENT); /* item is its last child, the caption's the one before */
     int n = list ? widget_count_children(list) : 0;
     widget_t *cap = n > 1 ? widget_get_child(list, n - 2) : (void *)0;
@@ -69,7 +69,7 @@ void ringnav_timezone_row(widget_t *item, int i) {
     int zone = i >= TZ_ROW && i < TZ_ROW + (int)TZ_COUNT ? rows[i - TZ_ROW] : -1;
     stock_timezone_row_trampoline(item, zone < 0 ? i : zone + TZ_ROW);
     if (i == TZ_ROW) zone_caption(item);
-    /* stock's button; V2.1's row holds its label and tick itself */
+    /* stock's button; V2.3's row holds its label and tick itself */
     widget_t *row = M1PLUS ? item : widget_get_child(item, widget_count_children(item) - 1);
     for (unsigned c = 0; row && c < widget_count_children(row); ++c) {
         widget_t *label = widget_get_child(row, c);
@@ -313,6 +313,16 @@ void time_open(widget_t *win) {
     widget_on(win, EVT_DESTROY, slider_gone, win);
 }
 
+/* Date & Time: stock builds Automatic Time Set and Set Time Manually; the 24-Hour switch follows
+ * them, on stock's own setting (SYSSET TIME24H). */
+extern int stock_datetime_trampoline(widget_t *win, void *ctx);
+int ringnav_datetime(widget_t *win, void *ctx) {
+    static const char *const icons[] = { 0 };
+    int result = stock_datetime_trampoline(win, ctx);
+    pod_rows(win, "scroll_view", POD_TIME24H, 1, icons);
+    return result;
+}
+
 /* After stock's init: it rebuilds the label the title goes in, and its own handlers, first in line,
  * have clamped the day by the time these read it. */
 extern int stock_manualtime_trampoline(widget_t *win, void *ctx);
@@ -459,8 +469,7 @@ static void time_paint_flat(widget_t *w, canvas_t *canvas) {
     int time = tf.slide && widget_get_prop_int(tf.slide, "value", 0) == 1;
     int at = field_on_page(widget_get_prop_int(w, "_edit_field", 0), time);
     int hour = time_value(3), minute = time_value(4), light = ipod_light();
-    unsigned on = flat_on(), ink = flat_ink[light], rest = flat_rest[light],
-             over = bright_tone(on) ? flat_ink[1] : 0xffffff;
+    unsigned on = flat_on(), ink = flat_ink[light], rest = flat_rest[light], over = flat_over(on);
     const time_row_t *row = time_row(time);
     char b[6];
     bar_rect(canvas, RGBA(flat_page()), 0, 0, 375, 294);

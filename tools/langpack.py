@@ -15,7 +15,9 @@ as the Q2 reads them (patch/language.c).
 A translation is `key<TAB>English<TAB>text` lines under a first line `# ` and the language's own name. check
 names each line whose key and English en.tsv lacks (the English changed since: the Q2 shows English), whose
 text is empty or loses a %-conversion its English has (the Q2 skips it), and with a font each character it
-lacks; then how many of en.tsv's texts it leaves English. Exit 1 on a problem, 2 on a wrong command line."""
+lacks; then how many of en.tsv's texts it leaves English. The font's characters are default.ttf's and, when the
+table's folder holds one, the pack's own cjk.ttf (lang/cjk.ttf, which draws what default.ttf cut). Exit 1 on a
+problem, 2 on a wrong command line."""
 import pathlib
 import re
 import struct
@@ -91,15 +93,14 @@ def own_strings(root=ROOT):
 
 
 def asset_strings():
-    """The English the build gives assets as their tr_text: build.py's english_ui (but the keyboard's keys) and
+    """The English the build gives assets as their tr_text: build.py's english_ui and
     ipod.py's Home labels and confirm buttons; and what the build's headers hand tr(): the time zones' cities
     (clock.c) and the themes' own options and schemes (navigation.c)."""
     import build
     import ipod
     import theme
     themes = theme.builtins()
-    texts = [*build.ENGLISH.values(), *(v for rel, m in build.ENGLISH_IN.items() if rel != 'kb_default_t9.bin'
-                                        for v in m.values()),
+    texts = [*build.ENGLISH.values(), *(v for m in build.ENGLISH_IN.values() for v in m.values()),
              *(row['text'] for row in ipod.HOME_RENAMED.values()), *ipod.HOME_LITERAL.values(), *ipod.CONFIRM_TEXT,
              *(label.split(' ', 1)[1] for label, _ in build.TIMEZONES),
              *(t for _, _, o in theme.theme_keys(themes).values() if o for t in (o['label'], *o['names'])),
@@ -158,6 +159,8 @@ def main(argv):
             if len(argv) == 4:
                 from fontTools.ttLib import TTFont
                 font = set(TTFont(argv[3], lazy=True).getBestCmap() or {})
+                cjk = pathlib.Path(argv[2]).with_name('cjk.ttf')
+                if cjk.is_file(): font |= set(TTFont(cjk, lazy=True).getBestCmap() or {})
             english, translation = (read_lines(pathlib.Path(p).read_text(encoding='utf-8')) for p in argv[1:3])
             problems, left = check(english, translation, font)
             print('\n'.join(problems + [f'{left} texts left English']))

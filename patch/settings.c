@@ -29,7 +29,7 @@ static widget_t *list_button(widget_t *view) {
     return button;
 }
 
-/* A stock settings-style row (0x4c6b94): a list_button with a 52px icon and a 24px label at x 72
+/* A stock settings-style row (0x4c6c94): a list_button with a 52px icon and a 24px label at x 72
  * (no icon: at x 10, as the Bluetooth page's rows), into adding stock's list_into trailing image
  * with the label narrowed clear of it, as the stock Local Music categories place it. Returns the
  * label. */
@@ -41,7 +41,7 @@ widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, e
     widget_t *button = list_button(view);
     if (compact) widget_resize(button, 335, h);
     if (click) widget_on(button, EVT_CLICK, click, ctx);
-    if (icon) { /* centred, as stock's rows (0x5356ac) */
+    if (icon) { /* centred, as stock's rows (0x5391cc) */
         widget_t *image = image_create(
             button, compact ? *(const volatile unsigned short *)LIBRARY_ROW_ICON_X : 10, 0,
             SET_STOCK_ICON, h);
@@ -60,6 +60,11 @@ widget_t *list_row(widget_t *view, const char *icon, int (*click)(void *, event_
     return list_row_core(view, icon, click, ctx, 260, 0);
 }
 
+/* A pick page's row: ticked when on, its click given ctx. */
+void pick_row(widget_t *view, int on, const char *name, int (*fn)(void *, event_t *), int ctx) {
+    widget_set_text_utf8(list_row(view, on ? "select" : "unselect", fn, (void *)(long)ctx), name);
+}
+
 /* A settings row that opens a page, its label clear of the chevron. */
 static widget_t *list_row_into(widget_t *view, const char *icon, int (*click)(void *, event_t *),
                                void *ctx) {
@@ -69,7 +74,7 @@ static widget_t *list_row_into(widget_t *view, const char *icon, int (*click)(vo
 static void value_row(widget_t *label, const char *title, const char *value, int w);
 /* Classic's On or Off at 27 px, laid out 42 wide: a switch's title takes the rest */
 #define TOGGLE_VALUE_W 48
-#if !M1PLUS /* M1 Plus: V2.1's switch (m1plus_nav_rows.c) */
+#if !M1PLUS /* M1 Plus: V2.3's switch (m1plus_nav_rows.c) */
 /* Use the same trailing switch images and hit target as Shanling's settings rows: at screen x 302
  * whether the label sits in a settings button (x 20) or a full-width page row (page_row_detail,
  * peq_ui.c's). */
@@ -215,6 +220,13 @@ int csv_toggle(char *list, unsigned size, const char *item) {
     return 1;
 }
 
+/* w's text isn't s. AWTK keeps a widget's text as UTF-32, which widget_get_prop_str(w, "text")
+ * never returns, so a compare through it always differs and every set repaints. */
+int text_differs(widget_t *w, const char *s) {
+    char cur[512] = ""; /* stock writes nothing when it doesn't fit */
+    return widget_get_text_utf8(w, cur, sizeof cur) || strcmp(cur, s);
+}
+
 /* Stock modes, only with the screen off: 1 locks wheel volume, 2 the buttons, 3 both.
  * KEY_LOCKOUT is the separate, temporary debounce after a button press. */
 const char *const lock_names[] = { N_("Off"), N_("Everything"), N_("Buttons only"),
@@ -248,11 +260,7 @@ int ringnav_keylock_rows(widget_t *win) {
     if (!view) return 0;
     widget_destroy_children(view);
     int choice = lock_choice();
-    for (int i = 0; i < 4; ++i) {
-        widget_t *label =
-            list_row(view, i == choice ? "select" : "unselect", lock_pick, (void *)(long)i);
-        widget_set_text_utf8(label, tr(lock_names[i]));
-    }
+    for (int i = 0; i < 4; ++i) pick_row(view, i == choice, tr(lock_names[i]), lock_pick, i);
     return 0;
 }
 
@@ -279,6 +287,8 @@ int ringnav_keylock_rows(widget_t *win) {
 static int bt_vol_link __attribute__((section(".scratch")));
 /* Bluetooth's Receive Audio (BTRECEIVE), on unless the key is 0: headset.c headset_bt_service. */
 static int bt_receive __attribute__((section(".scratch")));
+/* Bluetooth's Auto Reconnect (BTAUTO), on unless the key is 0: headset.c headset_bt_autolink. */
+static int bt_auto __attribute__((section(".scratch")));
 /* Appearance's Hide Apps, Hide Games, Hide App Store and Hide Hi-Res (HIDEAPPS, HIDEGAMES,
  * HIDESTORE, HIDEHIRES): Library's rows, gone at its next open (home.c ringnav_localmusic). */
 static int hide_lib[4] __attribute__((section(".scratch")));
@@ -344,11 +354,13 @@ static const struct {
     { &lock_rows[4], "LOCKWHEEL" },
     { &sr_setting, "SAMPLERATE" },
 #if M1PLUS
-    { 0, 0 }, /* Crossfeed */
-    { 0, 0 }, /* Split Artists */
-    { 0, 0 }, /* Split Genres */
-    { 0, 0 }, /* Album Skip */
-    { 0, 0 }, /* Disc Headings */
+    { 0, 0 },               /* Crossfeed */
+    { 0, 0 },               /* Split Artists */
+    { 0, 0 },               /* Split Genres */
+    { 0, 0 },               /* Album Skip */
+    { 0, 0 },               /* Disc Headings */
+    { 0, 0 },               /* 24-Hour */
+    { &bt_auto, "BTAUTO" }, /* Auto Reconnect: no row, but headset_bt_autolink reads it */
     { &st.knob_mode, "KNOB" },
     { &st.knob_reverse, "KNOBDIR" },
 #else
@@ -357,6 +369,8 @@ static const struct {
     { &split_on[1], "SPLITGENRES" },
     { &st.album_skip, "ALBUMSKIP" },
     { &disc_heads, "DISCHEADINGS" },
+    { 0, 0 },
+    { &bt_auto, "BTAUTO" },
 #endif
 };
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
@@ -369,12 +383,16 @@ static int pod_choices(unsigned i) {
 void pod_settings(void) {
     if (st.pod_read) return;
     for (unsigned i = 0; i < sizeof pods / sizeof *pods; ++i)
-        if (pods[i].key) /* Artist albums defaults to Coverflow, Update Notifications, Receive
-                            Audio, Return Unlocks and Disc Headings to On */
+        if (pods[i].key) /* Artist albums and Playlist View default to Coverflow, Update
+                            Notifications, Receive Audio, Return Unlocks, Disc Headings, Auto
+                            Reconnect, Scan Song Durations and Hide Duplicate Albums and Songs
+                            to On */
             *pods[i].value =
                 config_value("Q2POD", pods[i].key, pod_choices(i),
                              i == POD_ARTIST_CF || i == POD_REMIND_DAILY || i == POD_BT_RECEIVE ||
-                                 i == POD_LOCKRETURN || i == POD_DISC_HEADS
+                                 i == POD_LOCKRETURN || i == POD_DISC_HEADS || i == POD_BT_AUTO ||
+                                 i == POD_PL_CF || i == POD_SCAN_DURATIONS ||
+                                 i == POD_CF_DUP_ALBUMS || i == POD_CF_DUP_SONGS
 #if M1PLUS /* with no wheel, the knob defaults to Navigation */
                                  || i == POD_KNOB
 #endif
@@ -402,7 +420,7 @@ void ringnav_read_artistype(void) {
 /* checkBluetoothStatus' player_save_start(0) once a headset's A2DP comes up (tools/build.py
  * BT_CONNECT_START): player_save_stop stopped the local or Tidal queue, and stock restarts it
  * unpaused, so a paused queue plays, and a stopped one starts over whatever owns playback
- * (mclStartPlayer's hook yields Spotify and Internet Radio). Resume on connect off (the default):
+ * (mclStartPlayer's hook yields Spotify and a station). Resume on connect off (the default):
  * a queue that was playing goes on, a paused one comes back paused, and nothing else starts. A
  * card game with the sound (addon.c) keeps it either way. */
 int ringnav_bt_connect_start(int pause) {
@@ -465,11 +483,14 @@ static void pod_text(int i) {
         { N_("Split Genres") },
         { N_("Album Skip") },
         { N_("Disc Headings") },
+        { N_("24-Hour") },
+        { N_("Auto Reconnect") },
 #if M1PLUS
         { N_("Knob: Volume"), N_("Knob: Navigation") },
         { N_("Knob Up: List Up"), N_("Knob Up: List Down") },
 #endif
     };
+    if (!sg.pod_label[i]) return; /* its row has gone (setting_gone) */
     _Static_assert(sizeof names / sizeof *names == POD_COUNT, "a names entry per row");
     if (i == POD_CF_SORT) { /* the Sort card's words, as Cover Flow's page holds the row */
         widget_set_text_utf8(sg.pod_label[i], coverflow_sort_name());
@@ -481,6 +502,7 @@ static void pod_text(int i) {
             : i == POD_CARMODE     ? g_carmode != 0
             : i == POD_COVERMODE   ? g_bigcovermode == 1
             : i == POD_FOLDERCOVER ? g_foldercover_flag != 0
+            : i == POD_TIME24H     ? g_time24h_flag != 0
             : pods[i].value        ? *pods[i].value
                                    : 0;
     const char *toggle = names[i][0] && !names[i][1] && i != POD_CF_REFRESH ? tr(names[i][0]) : 0;
@@ -498,6 +520,7 @@ static void pod_text(int i) {
     if (i == POD_CARMODE) widget_set_tr_text(sg.pod_label[i], STR_CARMODE);
     if (i == POD_COVERMODE) widget_set_tr_text(sg.pod_label[i], "playset_covermode");
     if (i == POD_FOLDERCOVER) widget_set_tr_text(sg.pod_label[i], "playset_foldercover");
+    if (i == POD_TIME24H) widget_set_tr_text(sg.pod_label[i], "timedate_24h");
 }
 /* Centre or tap toggles and saves. Charge limit takes effect on the next UI loop pass
  * (power_poll), Smart Wi-Fi within SMART_POLL_MS; Artists on the next load of an artist list, as
@@ -505,7 +528,7 @@ static void pod_text(int i) {
  * Fast Navigation's letters at the next spin, its half copies at Cover Flow's next idle pass;
  * Standby limit at the next Standby; Sort and Refresh Cover Flow at Cover Flow's next open
  * (coverflow.c), Refresh with a toast, as it changes nothing in view. */
-static int pod_click(void *ctx, event_t *event) {
+int pod_click(void *ctx, event_t *event) {
     int i = (int)(long)ctx;
     pod_settings();
     if (i == POD_CF_SORT)
@@ -522,20 +545,28 @@ static int pod_click(void *ctx, event_t *event) {
     } else if (i == POD_KEYTONE) {
         g_keytone_flag = !g_keytone_flag;
         write_int_config(g_keytone_flag, "SYSSET", "KEYTONE");
-        /* Click With Headphones, built just after this row on Controls, shows while it is on. */
-        widget_t *item = P(P(st.setting_label[9], W_PARENT), W_PARENT);
-        widget_set_visible(item, g_keytone_flag != 0, 0);
-        widget_layout(P(item, W_PARENT));
+        /* Click With Headphones, built just after this row on Controls, shows while it is on.
+         * Setup's Key Tone has no such row: its click must not reach the one Controls left. */
+        widget_t *top = window_manager_get_top_window(window_manager());
+        if (st.setting_label[9] && top &&
+            tk_strcmp(widget_get_prop_str(top, "name", ""), "setup_page")) {
+            widget_t *item = P(P(st.setting_label[9], W_PARENT), W_PARENT);
+            widget_set_visible(item, g_keytone_flag != 0, 0);
+            widget_layout(P(item, W_PARENT));
+        }
     } else if (i == POD_CARMODE) {
         g_carmode = !g_carmode;
         write_int_config(g_carmode, "SYSSET", "CARMODE");
-        g_carmode_state = 0;         /* as stock's row (0x4d3530) */
-    } else if (i == POD_COVERMODE) { /* these two as stock's rows (0x4c0714) */
+        g_carmode_state = 0;         /* as stock's row (0x4d3bd0) */
+    } else if (i == POD_COVERMODE) { /* these two as stock's rows (0x4c0884) */
         g_bigcovermode = g_bigcovermode != 1;
         write_int_config(g_bigcovermode, "PLAYSET", "COVERMODE");
     } else if (i == POD_FOLDERCOVER) {
         g_foldercover_flag = !g_foldercover_flag;
         write_int_config(g_foldercover_flag, "PLAYSET", "FOLDERCOVER");
+    } else if (i == POD_TIME24H) { /* the status bar's clock_show sees the flag change itself */
+        g_time24h_flag = !g_time24h_flag;
+        write_int_config(g_time24h_flag, "SYSSET", "TIME24H");
     } else {
         int *value = pods[i].value;
         *value = (*value + 1) % pod_choices(i);
@@ -558,13 +589,20 @@ static int pod_click(void *ctx, event_t *event) {
     pod_text(i);
     return 0;
 }
+static int setting_gone(void *label, event_t *event);
+/* A row pod_rows or Setup (setup.c) builds for pod id i: its label is kept here until the row is
+ * destroyed, so pod_text and pod_click write the row it shows. */
+void pod_label(widget_t *label, int i) {
+    pod_settings();
+    widget_on(label, EVT_DESTROY, setting_gone, label);
+    sg.pod_label[i] = label;
+    pod_text(i);
+}
 void pod_rows(widget_t *win, const char *view_name, int first, int n, const char *const *icons) {
     widget_t *view = win ? widget_lookup(win, view_name, 1) : (void *)0;
     pod_settings();
-    for (int i = 0; view && i < n; ++i) {
-        sg.pod_label[first + i] = list_row(view, icons[i], pod_click, (void *)(long)(first + i));
-        pod_text(first + i);
-    }
+    for (int i = 0; view && i < n; ++i)
+        pod_label(list_row(view, icons[i], pod_click, (void *)(long)(first + i)), first + i);
 }
 
 /* systemset_powermanager_page_init and playset_playset_page_init: stock builds its rows, then
@@ -594,20 +632,23 @@ int ringnav_powermanager(widget_t *win, void *ctx) {
 #endif
 /* The Bluetooth page's list (stock's local builder, btmenu_rows), rebuilt whole on every search and
  * link change: its rows, five with Bluetooth on (one, the switch, off), then the device lists.
- * With Bluetooth on, Resume on connect, Control Device Volume and Receive Audio follow the fourth,
- * Bluetooth Headset Volume Control (bt_adjvol), each time, iconless and 78 high as stock's rows. */
+ * With Bluetooth on, Resume on connect, Control Device Volume, Receive Audio and Auto Reconnect
+ * follow the fourth, Bluetooth Headset Volume Control (bt_adjvol), each time, iconless and 78 high
+ * as stock's rows. */
 int ringnav_btrows(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_btrows_trampoline(win, ctx);
     if (!g_bluetoothflag) return result;
-#if M1PLUS /* V2.1's (0x4a3734) takes any widget of the page, as its clicks pass their rows */
+#if M1PLUS /* V2.3's (0x4a4194) takes any widget of the page, as its clicks pass their rows */
     win = win ? widget_get_window(win) : (void *)0;
 #endif
     pod_rows(win, VIEW_BLUETOOTH, POD_RESUME, 1, icons);
     pod_rows(win, VIEW_BLUETOOTH, POD_BT_LINK, 1, icons);
-    /* M1 Plus: no Receive Audio, whose BT_SERVICE sites are unported (V2.1's getBtService) */
+    /* M1 Plus: no Receive Audio, whose BT_SERVICE sites are unported (V2.3's getBtService), nor
+     * Auto Reconnect */
     if (!M1PLUS) pod_rows(win, VIEW_BLUETOOTH, POD_BT_RECEIVE, 1, icons);
-    const unsigned ours = M1PLUS ? 2 : 3;
+    if (!M1PLUS) pod_rows(win, VIEW_BLUETOOTH, POD_BT_AUTO, 1, icons);
+    const unsigned ours = M1PLUS ? 2 : 4;
     widget_t *view = win ? widget_lookup(win, VIEW_BLUETOOTH, 1) : (void *)0;
     unsigned n = view ? widget_count_children(view) : 0;
     if (n < ours) return result;
@@ -623,7 +664,7 @@ int ringnav_btrows(widget_t *win, void *ctx) {
  * is left as built. */
 static void reorder(widget_t *view, const unsigned char *order, unsigned n) {
     widget_t *rows[32];
-    /* The orders are V1.32's row ids: V2.1's lists keep their own order. */
+    /* The orders are V1.32's row ids: V2.3's lists keep their own order. */
     if (M1PLUS || !view || n > sizeof rows / sizeof *rows || widget_count_children(view) != n)
         return;
     for (unsigned i = 0; i < n; i++) rows[i] = widget_get_child(view, i);
@@ -657,7 +698,8 @@ static const unsigned char library_order[] = {
     9 /* Album Skip */,     7 /* Folder art */,
 #endif
 };
-/* Connections, personalisation and daily controls, then device maintenance; About stays last.
+/* Connections, personalisation and daily controls, then device maintenance, About and Tips, then
+ * stock's Certification (its tenth row, the FCC ID page).
  * Stock's Wheel Function, In-Vehicle, General and System stay hidden, its page left whole: the
  * wheel is Q2 Pod's (tools/build.py WHEEL_MODE), Power and Controls have In-Vehicle's, Key tone's
  * and Buttons lock's rows (pod_click, and the keylock page row), and the rows stock moved to System
@@ -666,17 +708,19 @@ static const unsigned char sysset_order[] = {
     1 /* Wireless */,
     2 /* Network */,
     3 /* Display */,
-    9 /* Controls */,
+    10 /* Controls */,
     4 /* Power */,
-    10 /* Date and time */,
+    11 /* Date and time */,
     0 /* Language, with a language pack */,
-    11 /* Update */,
-    12 /* Reset */,
+    12 /* Update */,
+    13 /* Reset */,
     5 /* Wheel Function, hidden */,
     6 /* In-Vehicle, hidden */,
     7 /* General, hidden */,
     8 /* System, hidden */,
-    13 /* About */,
+    14 /* About */,
+    15 /* Tips */,
+    9 /* Certification */,
 };
 
 /* Folder Root (Q2POD FOLDERROOT): the card's top-level folder Home's Folder opens in, "" the card
@@ -718,6 +762,7 @@ int root_dir(char *path) {
 }
 static void root_text(const char *name) {
     char t[320];
+    if (!sg.root_label) return; /* its row has gone (setting_gone) */
     if (name[0]) tk_snprintf(t, sizeof t, tr("Folder Root: %s"), name);
     widget_set_text_utf8(sg.root_label, name[0] ? t : tr("Folder Root: Card"));
 }
@@ -741,7 +786,9 @@ int to_page(void *ctx, event_t *event) {
  * and stock's Volume and Album Display (11): that page's four rows are here as they were, Max
  * Volume, Default Volume and Enlarged Album Art on Playback and Folder Album Cover on Library &
  * Folders, opening stock's pages and flipping stock's switches (pod_click). Each page builds only
- * its own rows, so a row's kept label is its page's. */
+ * its own rows, so a row's kept label is its page's. Setup's rows (setup.c) share these ids; a
+ * row's label is let go as the row is destroyed (setting_gone), and each page sets its rows' labels
+ * again when it is built, before any click. */
 static int playset_sub __attribute__((section(".scratch")));
 static int library_open(void *ctx, event_t *event) {
     playset_sub = 1;
@@ -769,6 +816,7 @@ int ringnav_audioset(widget_t *win, void *ctx) {
         char name[256];
         root_read(name);
         sg.root_label = list_row(view, "playset_folderjump", root_click, 0);
+        widget_on(sg.root_label, EVT_DESTROY, setting_gone, sg.root_label);
         root_text(name);
         pod_rows(win, "scroll_view_playset", POD_FOLDERCOVER, 1, cover_icons + 1);
         pod_rows(win, "scroll_view_playset", POD_ALBUM_GRID, 1, icons);     /* under Artists */
@@ -803,6 +851,7 @@ int ringnav_audioset(widget_t *win, void *ctx) {
 #include "m1plus_nav_audioset.c"
 
 void setting_text(int i) {
+    if (!st.setting_label[i]) return; /* its row has gone (setting_gone) */
     static const char *const home[] = { N_("Home: Split"), N_("Home: Full"), N_("Home: Carousel") },
                              *const battery[] = { N_("Battery: Icon"), N_("Battery: Percent"),
                                                   N_("Battery: Icon + Percent"),
@@ -833,7 +882,7 @@ void setting_text(int i) {
     }
     if (i == 3 || i == 4 || i >= SETTING_OWN) {
         if (i == 3)
-            tk_snprintf(text, sizeof text, tr("Theme: %s"), theme()->name);
+            tk_snprintf(text, sizeof text, tr("Theme: %s"), card_theme_name());
         else if (i == 4 && shortcut() == SHORTCUT_NONE)
             tk_snprintf(text, sizeof text, "%s", tr("Shortcut: None"));
         else if (i == 4)
@@ -867,24 +916,24 @@ void setting_text(int i) {
  * recreated), and an open Now Playing its progress bar. */
 /* A Theme's preset (its theme.xml's), applied as it is chosen: Classic light, Classic Blue, Time
  * in Title and its own switches on; Modern light, Cobalt, square, Time in Title off; Minimal dark,
- * Graphite, rounded, Time in Title on; all Split. Light Mode's Auto, the battery and Centred Now
- * Playing are kept. Only a change is saved. */
+ * Graphite, rounded, Time in Title on; all Split; Modern Centred Now Playing on, Minimal off.
+ * Light Mode's Auto and the battery are kept. Only a change is saved. */
 static void setting_put(int *value, int v, const char *key) {
     if (*value != v) write_int_config(*value = v, "IPOD", key);
 }
-/* A theme whose settings are another's (its accent key the same: Classic Modern's are Classic's)
- * keeps them on a switch between the two: no preset. */
-static int themes_share(const char *accent_key, const theme_t *T) {
-    return !tk_strcmp(accent_key, T->accent_key);
-}
-/* live 0 saves the preset alone (restart_confirm: the running state keeps the booted theme). */
-static void theme_preset(const theme_t *T, int live) {
+/* live 0 saves the preset alone (restart_confirm: the running state keeps the booted theme). from
+ * is the theme being left. A theme whose settings are another's (its accent key the same: Classic
+ * Modern's are Classic's) keeps them on a switch between the two: only the presets that differ are
+ * set. */
+static void theme_preset(const theme_t *T, const theme_t *from, int live) {
     int buf[11];
     if (live) st.light_day = light_day(clock_now(buf));
     for (int k = 0; k < T->n_opts; ++k) {
         const option_t *o = &T->opts[k];
         int *v = option_slot(T, o->setting), was = *v;
-        if (o->preset >= 0 && *v != o->keep)
+        const option_t *p =
+            !tk_strcmp(from->accent_key, T->accent_key) ? option_of(from, o->setting) : 0;
+        if (o->preset >= 0 && *v != o->keep && !(p && p->preset == o->preset))
             setting_put(live ? v : &was, o->preset, option_key(T, o->setting));
     }
 }
@@ -897,7 +946,6 @@ int display_open(void *ctx, event_t *event) {
     return 0;
 }
 
-void restart_confirm(int setting, int value);
 static int setting_click(void *ctx, event_t *event) {
     int i = (int)(long)ctx;
     if (card_theme_sets(i)) { /* nothing to cycle or save while the card theme sets it */
@@ -960,58 +1008,95 @@ static int setting_click(void *ctx, event_t *event) {
 }
 
 /* A switch to theme t that keeps the set: THEME, then t's preset, Home and the settings inset
- * relaid, the Appearance rows (Theme and t's options) redrawn, the per-theme caches dropped and
- * everything repainted. */
-void theme_select(int t) {
-    const char *was = theme()->accent_key;
+ * relaid, the Appearance rows (Theme and t's options) redrawn if labels is set (Setup's pick
+ * has none to write), the per-theme caches dropped and everything repainted. */
+static void theme_switch(int t, int labels) {
+    const theme_t *was = theme();
     setting_put(&st.theme, t, "THEME");
-    if (!themes_share(was, theme())) theme_preset(theme(), 1);
+    theme_preset(theme(), was, 1);
     coverflow_home_layout();
     settings_layout(window_manager());
     np_theme();
     st.pct_digit = st.pct_sign = 0; /* the battery's digits, measured again in t's font */
-    const theme_t *T = theme();
-    setting_text(SETTING_THEME);
-    for (int k = 0; k < T->n_opts; ++k) setting_text(T->opts[k].setting);
+    if (labels) {
+        const theme_t *T = theme();
+        setting_text(SETTING_THEME);
+        for (int k = 0; k < T->n_opts; ++k) setting_text(T->opts[k].setting);
+    }
     np_fill(0);
     image_manager_unload_all(image_manager());
     widget_invalidate_force(window_manager(), (void *)0);
 }
 int theme_restart(int t) { return geom_with(&themes[t], -1, 0, 1) != st.geom; }
+/* Setup's Theme pick (setup.c): 1 when Setup goes on to Tips, the running theme (nothing written)
+ * or a live switch; a restart asked for is restart_confirm's answer, 1 when it went ahead. */
+int theme_setup(int t) {
+    accent();
+    if (t == st.theme) return 1;
+    if (theme_restart(t)) return restart_confirm(SETTING_THEME, t);
+    theme_switch(t, 0);
+    return 1;
+}
 /* The Restart to apply? confirm: 1 when the user says yes. */
 int restart_asked(void) { return confirm_over(tr("Restart to apply?"), tr("Restart"), 0) == 10; }
 /* A choice that needs another geometry set: confirmed, the config takes value (a theme its presets
  * too, its own options' among them) and the Q2 restarts into it, ringnav_reboot saving the queue
- * first; the running state stays the booted set's theme until then, as theme_boot requires.
- * Cancelled, nothing is written and nothing changes. */
-void restart_confirm(int setting, int value) {
-    if (!restart_asked()) return;
+ * first and Setup, on its Theme screen, coming back on Tips (setup_restart); the running state
+ * stays the booted set's theme until then, as theme_boot requires. Cancelled, or held for an App
+ * Store job (shelf_hold_restart: asked nothing), nothing is written and nothing changes. 1 when the
+ * restart went ahead, else 0. */
+int restart_confirm(int setting, int value) {
+    if (shelf_hold_restart() || !restart_asked()) return 0;
+    if (setting == SETTING_THEME) theme_unpick(); /* a built-in ends a pick */
+    restart_into(setting, value);
+    ringnav_reboot();
+    return 1;
+}
+/* What the restart goes into: value as setting's, a theme with its preset, and Setup's screen
+ * (setup_restart); the caller reboots. */
+void restart_into(int setting, int value) {
     const theme_t *T = theme();
     int was = *option_slot(T, setting);
     setting_put(&was, value, option_key(T, setting));
-    if (setting == SETTING_THEME && !themes_share(T->accent_key, &themes[value]))
-        theme_preset(&themes[value], 0);
-    ringnav_reboot();
+    if (setting == SETTING_THEME) theme_preset(&themes[value], T, 0);
+    setup_restart();
 }
+/* A built-in theme; a restart whenever a pick runs (theme_pick.c: its copy goes). */
 static int theme_pick(void *ctx, event_t *event) {
     int t = (int)(long)ctx;
     accent();
-    if (t == st.theme) return 0;
-    if (theme_restart(t)) {
+    int store = card_theme_on() == 2;
+    if (t == st.theme && !store) return 0;
+    if (store || theme_restart(t)) {
         restart_confirm(SETTING_THEME, t);
         return 0;
     }
-    theme_select(t);
+    theme_switch(t, 1);
     widget_t *win = window_manager_get_top_window(window_manager());
     widget_t *view = win ? widget_lookup(win, VIEW_DISPLAY, 1) : (void *)0;
     for (unsigned i = 0;
-         view && view == theme_view && i < THEME_N && i < widget_count_children(view); ++i)
+         view && view == theme_view && i < THEME_ROWS && i < widget_count_children(view); ++i)
 #if M1PLUS
         theme_mark(widget_get_child(view, i), theme_rows[i] == t);
 #else
         image_base_set_image(widget_get_child(widget_get_child(widget_get_child(view, i), 0), 0),
-                             theme_rows[i] == t ? "select" : "unselect");
+                             theme_rows[i] == t && !card_theme_on() ? "select" : "unselect");
 #endif
+    return 0;
+}
+
+/* A row's label is let go as the row is destroyed, so setting_text and pod_text never write a freed
+ * one: a click on a page whose labels a later page had replaced, that page since closed, read a
+ * freed label's parent. ponytail: that row then keeps its old text; the click's value is saved and
+ * applied all the same. */
+static int setting_gone(void *label, event_t *event) {
+    for (unsigned i = 0; i < sizeof st.setting_label / sizeof *st.setting_label; ++i)
+        if (st.setting_label[i] == label) st.setting_label[i] = (void *)0;
+    for (unsigned i = 0; i < POD_COUNT; ++i)
+        if (sg.pod_label[i] == label) sg.pod_label[i] = (void *)0;
+    for (unsigned i = 0; i < SVC_MAX; ++i)
+        if (sg.sc_check[i] == label) sg.sc_check[i] = (void *)0;
+    if (sg.root_label == label) sg.root_label = (void *)0;
     return 0;
 }
 
@@ -1020,16 +1105,18 @@ static void setting_row(widget_t *view, int i) {
                                          ICON_DISPLAY, ICON_COVERMODE, ICON_DISPLAY,
                                          ICON_DISPLAY, ICON_DISPLAY,   ICON_COVERMODE,
                                          ICON_KEYTONE, ICON_COVERMODE, ICON_DISPLAY };
-    const char *icon = i < SETTING_OWN ? icons[i] : "system_display";
-    st.setting_label[i] = list_row(view, icon, i == SETTING_THEME ? display_open : setting_click,
-                                   (void *)(long)(i == SETTING_THEME ? DISPLAY_THEMES : i));
+    const char *icon = i < SETTING_OWN ? icons[i] : ICON_DISPLAY;
+    widget_t *label = list_row(view, icon, i == SETTING_THEME ? display_open : setting_click,
+                               (void *)(long)(i == SETTING_THEME ? DISPLAY_THEMES : i));
+    widget_on(label, EVT_DESTROY, setting_gone, label);
+    st.setting_label[i] = label;
     setting_text(i);
 }
 
 /* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_display.c"
 #if !M1PLUS /* the M1's is m1plus_nav_display.c's */
-/* systemset_display_page_init: stock builds its four rows (0x4c6b94: a s_listitem_black list_item
+/* systemset_display_page_init: stock builds its four rows (0x4c6c94: a s_listitem_black list_item
  * holding a 335x70 s_btn_listitem button with a 52px icon, a 24px label at x 72 and list_into).
  * Its fourth, Show Navigation Bar, goes: the themes own the bar and each list's box, so stock's
  * switch is held on (tools/build.py NAV_SHOWN). Smart Awake and Night Shift (the brightness icon,
@@ -1043,7 +1130,7 @@ static void setting_row(widget_t *view, int i) {
 int ringnav_display(widget_t *win, void *ctx) {
     static const char *const
         titles[] = { 0,           N_("Appearance"), N_("Cover Flow"), N_("Controls"),
-                     N_("Theme"), N_("Hide"),       N_("Shortcut") },
+                     N_("Theme"), N_("Hide"),       N_("Shortcut"),   N_("Startup Screen") },
         *const sub_icons[] = { 0, "system_display", "playset_covermode", "playset_folderjump" };
     static const char *const cf_icons[] = { "playset_covermode", "playset_covermode",
                                             "system_update", "playset_covermode" };
@@ -1069,20 +1156,23 @@ int ringnav_display(widget_t *win, void *ctx) {
     widget_t *nav = widget_lookup(win, "view_navbar", 1),
              *title = nav ? widget_get_child(nav, 0) : 0;
     if (title) widget_set_text_utf8(title, tr(titles[sub]));
-    if (sub == DISPLAY_THEMES) { /* the built-ins */
+    if (sub == DISPLAY_THEMES) { /* the built-ins, then theme_pick.c's */
         accent();
-        for (int i = 0; i < THEME_N; ++i) {
+        for (int i = 0; i < THEME_ROWS; ++i) {
             int t = theme_rows[i];
-            widget_set_text_utf8(
-                list_row(view, t == st.theme ? "select" : "unselect", theme_pick, (void *)(long)t),
-                themes[t].name);
+            pick_row(view, t == st.theme && !card_theme_on(), themes[t].name, theme_pick, t);
         }
+        theme_pick_rows(view);
         theme_view = view;
         return result;
     }
     if (sub == DISPLAY_SHORTCUT) { /* shortcut_pick.c's rows, opened on the chosen one */
         shortcut_rows(view);
         theme_view = view;
+        return result;
+    }
+    if (sub == DISPLAY_STARTUP) { /* startup_pick.c's rows */
+        startup_rows(view);
         return result;
     }
     if (sub == DISPLAY_COVERFLOW) {
@@ -1099,7 +1189,8 @@ int ringnav_display(widget_t *win, void *ctx) {
     }
     if (sub == DISPLAY_APPEARANCE) {
         /* Theme, then the active theme's options in order, Show Sample Rate after the bar's rows
-         * (Show Wordmark ends them; at the end for a theme without it), and Hide last */
+         * (Show Wordmark ends them; at the end for a theme without it), then Startup Screen and
+         * Hide last */
         const theme_t *T = theme();
         int rate = 0;
         setting_row(view, SETTING_THEME);
@@ -1109,6 +1200,9 @@ int ringnav_display(widget_t *win, void *ctx) {
                 pod_rows(win, "scroll_view_display", POD_SAMPLERATE, 1, home_icons);
         }
         if (!rate) pod_rows(win, "scroll_view_display", POD_SAMPLERATE, 1, home_icons);
+        widget_set_text_utf8(
+            list_row_into(view, "system_display", display_open, (void *)DISPLAY_STARTUP),
+            tr("Startup Screen"));
         widget_set_text_utf8(
             list_row_into(view, "system_display", display_open, (void *)DISPLAY_HIDE), tr("Hide"));
         return result;
@@ -1190,11 +1284,16 @@ static void boot_row(widget_t *view) {
 /* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_sysset.c"
 #if !M1PLUS /* the M1's is m1plus_nav_sysset.c's */
+/* System settings' Tips row, under About: the Tips screen of Setup, alone (setup.c setup_tips). */
+static int tips_click(void *ctx, event_t *event) {
+    setup_tips();
+    return 0;
+}
 int ringnav_systemset(widget_t *win, void *ctx) {
     int result = stock_systemset_trampoline(win, ctx);
     widget_t *view = win ? widget_lookup(win, VIEW_SYSSET, 1) : (void *)0;
     if (view) {
-        /* Stock's System page's rows and Date & Time, which V1.34 took off this list */
+        /* Stock's System page's rows and Date & Time, which stock's list leaves out */
         static const char *const moved[][2] = { { "system_time", "systemset/datetime_page" },
                                                 { "system_update", "systemset/fwupdate_page" },
                                                 { "system_reset", "systemset/reset_page" },
@@ -1205,6 +1304,7 @@ int ringnav_systemset(widget_t *win, void *ctx) {
         for (unsigned i = 0; i < 4; ++i)
             widget_set_tr_text(list_row_into(view, moved[i][0], to_page, (void *)moved[i][1]),
                                moved[i][0]);
+        widget_set_text_utf8(list_row_into(view, "system_about", tips_click, 0), tr("Tips"));
         for (unsigned i = 5; i <= 8; ++i) widget_set_visible(widget_get_child(view, i), 0, 0);
         /* Language: only while the card has a language pack's tables, which its page lists
          * (language.c); stock's own tables leave Q2 Pod's pages English. */
@@ -1257,14 +1357,13 @@ void stream_erased(void) {
 }
 
 /* The services Streaming lists, each shown or hidden by a check row on its Configuration page:
- * 0 stock's Tidal, 1 Spotify, the card apps (addon.c's order), then Tidal Downloads, Internet
- * Radio and AirPlay. Q2POD STREAMHIDE in config.ini holds the hidden ones' keys, comma separated:
- * a fixed row's upper case one, a card app's id (lower case, so never one of those), so a hidden
- * app stays hidden whatever its place. Missing, every row shows. Configuration is never hidden. */
+ * 0 stock's Tidal, 1 Spotify, the card apps (addon.c's order), then Tidal Downloads and AirPlay.
+ * Q2POD STREAMHIDE in config.ini holds the hidden ones' keys, comma separated: a fixed row's upper
+ * case one, a card app's id (lower case, so never one of those), so a hidden app stays hidden
+ * whatever its place. Missing, every row shows. Configuration is never hidden. */
 static const char *const svc_fixed[][2] = { { "TIDAL", "TIDAL" },
                                             { "SPOTIFY", "Spotify" },
                                             { "DOWNLOADS", N_("Tidal Downloads") },
-                                            { "RADIO", N_("Internet Radio") },
                                             { "AIRPLAY", "AirPlay" } };
 /* Service i's key (label 0) or row label (1), as Streaming last listed them. */
 static const char *svc(int i, int label) {
@@ -1295,7 +1394,7 @@ static int svc_toggle(int i) {
         return 0;
     }
     toolsWriteConfig("/mnt/data/config.ini", "Q2POD", "STREAMHIDE", hide);
-    list_toggle(sg.sc_check[i], svc(i, 1), !hidden);
+    if (sg.sc_check[i]) list_toggle(sg.sc_check[i], svc(i, 1), !hidden);
     /* The page's rows, and a set with home_lib's list on Home's window, by window: Home's comes
      * first and may be the empty one. */
     widget_t *wm = window_manager();
@@ -1312,8 +1411,8 @@ static int svc_toggle(int i) {
 /* A cache row steps to the next size and saves it: Tidal's applies at the next download's trim,
  * Spotify's when librespot next starts. Erase Spotify Data wants a second press in a row, as the
  * App Store's Remove: any other row's press or leaving the page drops the first. Stop Streaming
- * Services ends librespot and its restart loop, a radio station, the card apps (addon.c) and a
- * stock stream (Tidal's) queue, so the keys and the output are local music's again; local music
+ * Services ends librespot and its restart loop, a station, the card apps (addon.c) and a stock
+ * stream (Tidal's) queue, so the keys and the output are local music's again; local music
  * already stopped is left as it is. */
 static int sc_click(void *ctx, event_t *event) {
     int i = (int)(long)ctx;
@@ -1325,7 +1424,7 @@ static int sc_click(void *ctx, event_t *event) {
     if (i == 3) {
         unsigned type = (unsigned)MCL(MCL_TYPE);
         spot_stop();
-        radio_stop();
+        station_stop();
         addon_stop();
         tidal_all_stop();
         if (type != 1 && (type & 0xf000) != 0xf000 && mclGetPlayStatus() != 1) player_stop();
@@ -1359,6 +1458,7 @@ int stream_config(void *ctx, event_t *event) {
     svc_hidden(hide);
     for (int i = 0; i < n; ++i) {
         sg.sc_check[i] = widget_get_child(page_row_detail(view, 5 + i, "", 0, sc_click), 0);
+        widget_on(sg.sc_check[i], EVT_DESTROY, setting_gone, sg.sc_check[i]);
         list_toggle(sg.sc_check[i], svc(i, 1), !svc_find(hide, i));
     }
     return 0;
@@ -1366,14 +1466,14 @@ int stream_config(void *ctx, event_t *event) {
 
 #endif
 
-/* systemset_about_page_init: stock's seven rows (0x4c0de4) and its thanks (about_more, a 100 px
+/* systemset_about_page_init: stock's seven rows (0x4c0f54) and its thanks (about_more, a 100 px
  * list_item of wrapped text, the eighth child, dropped here: stock builds it and never reads it
  * again), each row a s_listitem_black list_item holding a 335x70 s_btn_listitem button, a 166px
  * s_scrlabel_white24l title at x 10 and a 149px s_scrlabel_white20r value at x 176, both focus-only
  * scrolling with ellipses. FW. Version (row 1) reads demo's version literal, which carries the
  * updater tag (tools/build.py TAG), so it shows the stock firmware's again; a CFW. Version row in
  * the same widgets follows it. Its button has no name, so stock's row click (atoi of the name,
- * 0x4c12f8) ignores it. */
+ * 0x4c1468) ignores it. */
 #if !M1PLUS
 static void about_label(widget_t *button, int x, int w, const char *style, const char *text) {
     widget_t *label = hscroll_label_create(button, x, 0, w, 70);
@@ -1398,6 +1498,36 @@ static int about_mac(void *label, event_t *event) {
     return 0;
 }
 
+/* About's Credits row, last: a page of thanks, the text in one wrapped label under the bar's title
+ * (the names as they are, the rest through tr). Return leaves (page_keyup). */
+static widget_t *credits;
+static int credits_closed(void *ctx, event_t *event) {
+    credits = 0;
+    return 0;
+}
+static int about_credits(void *ctx, event_t *event) {
+    if (credits || !(credits = page_open("credits_page", credits_closed, page_keyup))) return 0;
+    char t[640];
+    tk_snprintf(
+        t, sizeof t, "%s\n\n%s\n%s\n\n%s\n%s",
+        tr("Thank you to Shanling, Shanling's software team and Frankie, for the Q2 and the "
+           "firmware & foundation Q2 Pod is built on."),
+        tr("Code"), "Diamond, karanthakakr04, tyleree, js-surya & lampson.", tr("Apps and games"),
+        "lampsonlnguyen, Carbon-66, js-surya & tyleree.");
+    widget_t *title = page_title(credits, tr("Credits"), 1);
+    int x = page_x(), y = I(title, W_Y) + I(title, W_H) + 8;
+    widget_t *body = label_create(credits, x, y, 375 - 2 * x, client_h() - y);
+    widget_use_style(body, "s_label_white20l");
+    widget_set_prop_int(body, "line_wrap", 1);
+    widget_set_prop_int(body, "word_wrap", 1);
+    widget_set_text_utf8(body, t);
+    theme_font(body, ROLE_INFO, FONT_ROW);
+    widget_set_prop_int(body, "style:normal:font_size", 18);
+    if (!theme()->page_title_h) bar_title_sync(credits);
+    return 0;
+}
+
+/* Stock's About, its thanks dropped, with a CFW. Version row at 2 and a Credits row last. */
 int ringnav_about(widget_t *win, void *ctx) {
     int result = stock_about_trampoline(win, ctx);
     widget_t *view = win ? widget_lookup(win, VIEW_ABOUT, 1) : (void *)0;
@@ -1411,6 +1541,9 @@ int ringnav_about(widget_t *win, void *ctx) {
         about_label(button, 10, 166, STYLE_SCRLABEL_WHITE24L, tr("CFW. Version"));
         about_label(button, 176, 149, STYLE_SCRLABEL_WHITE20R, Q2POD_VERSION);
         widget_restack(P(button, W_PARENT), 2);
+        button = list_button(view);
+        about_label(button, 10, 166, "s_scrlabel_white24l", tr("Credits"));
+        widget_on(button, EVT_CLICK, about_credits, 0);
     }
     return result;
 }

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""test/hci_ao.py's output cases on V2.1's hciplayer, at V2.1's addresses (m1plus.PLAYER_PROFILE's dac_release,
+"""test/hci_ao.py's output cases on V2.3's hciplayer, at V2.3's addresses (m1plus.PLAYER_PROFILE's dac_release,
 ao_init_slot, ao_uninit_slot, usb_buffer and the globals they read), in the real player on test/hci_emu.py as on the Q2.
 
 A natural change at another format reopens at what the file is, and one at the same format keeps the PCM whole; a kept
 PCM that runs dry before the first write moves past hw_ptr (ao_write); a resume after a pause on the jack replays the
 ring's frames from the fade (dac_resume); a natural start that skipped demo's mute waits for the line before frames
-(dac_ioctl), and a natural end out of DSD sets ao_uninit's word. Two of V2.1's own: a USB DAC's buffer is 500 ms, not
+(dac_ioctl), and a natural end out of DSD sets ao_uninit's word. Two of V2.3's own: a USB DAC's buffer is 500 ms, not
 stock's 100 ms (usb_buffer), and on a USB DAC that negotiated 48 kHz for a 44.1 kHz album the next track's same request
 keeps the PCM open (ao_init's held request) where stock closes and reopens it. Bluetooth's cases compare a cold change
 with a preload through stock's resampler on both routes, so they need no carry (2.6, round 2 step 7).
-Usage: test/m1plus/ao.py BUILD_DIR [PLAYER]  (PLAYER: another V2.1 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer, to
+Usage: test/m1plus/ao.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer, to
 see stock fail). CASES=name,... runs only those. Needs ffmpeg on PATH, as test/hci_ao.py: gates.py's step puts
 nixpkgs' there."""
 import os, pathlib, shutil, signal, sys, traceback
@@ -20,8 +20,8 @@ from m1plus import M1PLUS_PLAYER_SHA, PLAYER_PROFILE as P
 import hci_ao as h
 import hci_emu  # 1.9.1: Emu(auth_off=True) hooks hci_emu.AUTH, not the runner's
 
-# V2.1's twins of hci_ao.py's V1.32 addresses
-hci_emu.AUTH = 0x43050c                 # the licence check, as player_faults.py's
+# V2.3's twins of hci_ao.py's V1.32 addresses
+hci_emu.AUTH = 0x4308ac                 # the licence check, as player_faults.py's
 h.WAY, h.NEXT_FLAG = P['output_way'], P['next_flag']
 h.STOCK_UNINIT = P['stock_ao_uninit']
 h.HOLD_AFTER = P['exit_hold'][0] + 8    # past exit_hold's jal and its delay slot, as V1.32's 0x4226dc

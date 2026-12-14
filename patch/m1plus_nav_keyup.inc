@@ -1,8 +1,8 @@
-/* M1 Plus: ringnav's media keys, taken before V2.1's on_wm_keyup_fun, which ringnav hooks. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: ringnav's media keys, taken before V2.3's on_wm_keyup_fun, which ringnav hooks. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-    /* V2.1 has no key-up filter: this hooks on_wm_keyup_fun itself, which plays, skips and wakes
+    /* V2.3 has no key-up filter: this hooks on_wm_keyup_fun itself, which plays, skips and wakes
      * as it runs and returns 0. So the keys taken below are taken before it, and its key lock
-     * (screen off, locked, mode other than 1: 0x4cda44) is kept. */
+     * (screen off, locked, mode other than 1: 0x4cdce4) is kept. */
     int locked = !g_backlight_status && g_keylock_flag && g_keylock_mode != 1;
     if (key == KEY_PLAY && hold_released()) return STOP;
     if (!locked && (media_focused() || media_owner() != 1) &&
@@ -11,7 +11,7 @@
         return STOP;
     }
     /* search_key (1.3.8) closes the library search's keyboard on Return, which the M1 doesn't
-     * have: V2.1's search dialog closes by its back button. */
+     * have: V2.3's search dialog closes by its back button. */
     (void)search_key;
     /* Knob: Navigation's press and turns on Now Playing, which scrub (m1plus_nav_np.c) */
     if (np_knob_key(window_manager_get_top_window(window_manager()), key, boot_guard)) return STOP;

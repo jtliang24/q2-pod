@@ -1,7 +1,7 @@
-/* M1 Plus: V2.1's settings rows for the payload's list_row. patch/navigation.c includes this where
+/* M1 Plus: V2.3's settings rows for the payload's list_row. patch/navigation.c includes this where
  * it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* Whether w, or a widget under it, draws the image named image (a V2.1 row's icon). */
+/* Whether w, or a widget under it, draws the image named image (a V2.3 row's icon). */
 static int draws_image(void *w, const char *image, int depth) {
     const char *name = w ? widget_get_prop_str(w, "image", (void *)0) : 0;
     if (name && !tk_strcmp(name, image)) return 1;
@@ -9,7 +9,7 @@ static int draws_image(void *w, const char *image, int depth) {
         if (draws_image(widget_get_child(w, i), image, depth + 1)) return 1;
     return 0;
 }
-/* V2.1's row owns its icon directly; the Q2's button is not another level here. */
+/* V2.3's row owns its icon directly; the Q2's button is not another level here. */
 static void theme_mark(void *row, int selected) {
     for (unsigned i = 0; row && i < widget_count_children(row); ++i) {
         void *icon = widget_get_child(row, i);
@@ -30,7 +30,7 @@ void settings_row_border(void *row) {
         widget_set_prop_int(row, widths[i], 0);
 }
 
-/* A stock settings row as V2.1 builds them (playset's, 0x4a0578): a list_item_style list_item (64
+/* A stock settings row as V2.3 builds them (playset's, 0x4a0fd8): a list_item_style list_item (64
  * high, the list's item height), a 40 px icon at 12,10, a 21 px srlabel_leftwhite21_style label at
  * 60,20 (no icon: at 12), and, opening a page, right_arrow at 295. The click is the row's. Returns
  * the label. */
@@ -43,7 +43,7 @@ widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, e
     if (icon) image_base_set_image(image_create(item, 12, 10, 40, 40), icon);
     void *label = hscroll_label_create(item, icon ? 60 : 12, 20, into ? 220 : 240, 21);
     widget_use_style(label, ROW_LABEL_STYLE);
-    /* The label rests on its start (only_focus, at offset 0), as Display's V2.1 rows
+    /* The label rests on its start (only_focus, at offset 0), as Display's V2.3 rows
      * (m1plus_nav_display.c): a toggle's narrowed label or any long one stays put until its row is
      * selected, and the selected row's marquee (marq_moved) scrolls it. */
     hscroll_label_set_only_focus(label, 1);
@@ -52,7 +52,7 @@ widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, e
     return label;
 }
 
-/* A row's switch as V2.1's settings rows draw theirs (powermanager_page's imgswitch_standby: 57x28
+/* A row's switch as V2.3's settings rows draw theirs (powermanager_page's imgswitch_standby: 57x28
  * at x 251, centred in the row), the label narrowed clear of it and left at its height. A
  * list_row_core row is 0x0 until its list lays it out at the list's 64 px; a page_list row has its
  * own height. */
@@ -71,7 +71,7 @@ void list_toggle(widget_t *label, const char *title, int on) {
     image_base_set_image(image, on ? ICON_SWITCH_ON : ICON_SWITCH_OFF);
 }
 
-/* A V2.1 switch row (playset's builder, 0x4a0578: a 57 px switch at x 251, its label at x 60 190
+/* A V2.3 switch row (playset's builder, 0x4a0fd8: a 57 px switch at x 251, its label at x 60 190
  * wide, Folder Album Cover's 220, under the switch) with its label narrowed clear of the switch as
  * list_toggle's, resting on its start (only_focus, at offset 0) until its row is selected and the
  * marquee scrolls it. Other rows are left as they are. */

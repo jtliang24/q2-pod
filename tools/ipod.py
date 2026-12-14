@@ -289,12 +289,12 @@ def encode(root):
 # stock string table already has these keys. The Albums tab and page start active (see ARTIST_ALBUMS).
 ARTIST_PAGE = 'localmusic/artistinfo_page.bin'
 ARTIST_TABS = {'btn_track': ('单曲', 'local_allsongs'), 'btn_album': ('专辑', 'album')}
-# Stock init builds the Songs view (0x4af8ac); call the stock Albums tab click handler (0x4aeb1c)
+# Stock init builds the Songs view (0x4afa1c); call the stock Albums tab click handler (0x4aec8c)
 # instead, which sets the tab state, queries the artist's albums and builds them. Songs stays a tap away.
 # The handler's address makes both patched words (the low half $t9 takes, the bal's distance), so a rebase carries them.
-ARTIST_ALBUMS_TAB = 0x4aeb1c
-ARTIST_ALBUMS = [(0x4b12bc, 0x2739f8ac, 0x27390000 | ARTIST_ALBUMS_TAB & 0xffff),
-                 (0x4b12c0, 0x0411f97a, 0x04110000 | (ARTIST_ALBUMS_TAB - 0x4b12c0 - 4 >> 2) & 0xffff)]
+ARTIST_ALBUMS_TAB = 0x4aec8c
+ARTIST_ALBUMS = [(0x4b142c, 0x2739fa1c, 0x27390000 | ARTIST_ALBUMS_TAB & 0xffff),
+                 (0x4b1430, 0x0411f97a, 0x04110000 | (ARTIST_ALBUMS_TAB - 0x4b1430 - 4 >> 2) & 0xffff)]
 
 
 def artist_tabs(root):
@@ -348,7 +348,7 @@ def home_card(menu, at, row, text):
 
 # Home becomes a list of the stock cards' names, in stock order with Coverflow third,
 # Rockbox before Streaming and one Settings row for Playback and System settings.
-# home_page_init (0x534b6c) looks up no widget: its widget_foreach visitor (0x534750) binds img_*
+# home_page_init (0x53866c) looks up no widget: its widget_foreach visitor (0x538250) binds img_*
 # clicks and translates label_* by name, and only img_left/img_right reach the slide_menu. Each row's transparent image covers the row, on top of its label, so it takes the
 # tap and is the row's click target for the wheel. The payload binds Coverflow, Rockbox (shown
 # only while the card has it) and Settings, which slides list_view_homeset, hidden until then and
@@ -386,7 +386,7 @@ def home_list(name, rows, g, extra=None, view_name=None):
         views.append(['view', [0, i * g.home_row, HOME_LIST_W, g.home_row], {'name': 'btn_' + row}, [
             ['hscroll_label', [HOME_TEXT_X, 0, HOME_LIST_W - HOME_TEXT_X - HOME_LABEL_END, g.home_row], label, []],
             ['image', [0, 0, HOME_LIST_W, g.home_row], {'name': g.home_lib and HOME_LISTED.get(row) or 'img_' + HOME_OURS.get(row, row), 'clickable': 'true'}, []]]])
-    # The list_view's layout (0x5fd234) makes its scroll view vertical only for a mobile scroll bar,
+    # The list_view's layout (0x6011e4) makes its scroll view vertical only for a mobile scroll bar,
     # which Home has none of, and scroll_view_create leaves it off; the payload navigates only
     # vertical scroll views.
     h = g.home_row * len(views) or UI_H - g.bar
@@ -402,7 +402,7 @@ def ipod_home(root, g=SET0):
     check([n[2]['name'] for n in root[3][0][3]] == ['btn_' + r for r in
             ('playing', 'localmusic', 'coverflow', 'folder', 'stream', 'playset', 'sysset')], 'Unexpected home cards')
     menu = root[3][0]
-    del menu[3][2]  # stock V1.36's Album Wall card: not offered, and Cover Flow's card has its place
+    del menu[3][2]  # stock V1.39's Album Wall card: not offered, and Cover Flow's card has its place
     home_card(menu, 2, 'coverflow', 'Cover Flow')
     home_card(menu, 4, 'rockbox', 'Rockbox')
     menu[3][1][3][1][2].update(LIBRARY)
@@ -415,6 +415,12 @@ def ipod_home(root, g=SET0):
                home_list('home', HOME_ROWS, g), home_list('homeset', HOME_SETS, g, {'visible': 'false'}),
                *([home_list('homelib', [], g, {'visible': 'false'}, 'localmusic'),
                   home_list('homestream', [], g, {'visible': 'false'}, 'streamsset')] if g.home_lib else []), *root[3]]
+
+
+def restyle(props, suffix, value):
+    """Each key of props ending in suffix takes value."""
+    for key in props:
+        if key.endswith(suffix): props[key] = value
 
 
 def style_props(data):
@@ -448,7 +454,7 @@ def patch_style(data, audit):
     return bytes(out)
 
 
-# systembar_showface (0x5417d0) finds every widget by name, recursively from the bar,
+# systembar_showface (0x5452d0) finds every widget by name, recursively from the bar,
 # and each second re-shows the volume, EQ, BT, synclink and Wi-Fi widgets and resets their text and
 # images, but never their geometry. So widgets iPod hides move off-screen instead of going invisible.
 # The volume number stays hidden: stock already opens dialog/volume_dialog on every wheel change.
@@ -497,15 +503,16 @@ def status_metrics(g, font):
             'clock': [(UI_W - CLOCK_MIN) // 2, label_y, CLOCK_MIN, h]}
 
 
-def time_widths(font):
-    """Classic's time boxes beside the bar, one a track length class (NP_IPOD_TIME_TEXT), in status_metrics'
-    model: the remaining time's longest text, every digit the face's widest. The elapsed time is never wider."""
+def time_widths(font, px=NP_IPOD_TIME_PX):
+    """The time boxes beside a bar (Classic's, Centred's), one a track length class (NP_IPOD_TIME_TEXT), at px in
+    status_metrics' model: the remaining time's longest text, every digit the face's widest. The elapsed time is never
+    wider."""
     from fontTools.ttLib import TTFont
     f = TTFont(font, lazy=True)
     cmap = f.getBestCmap()
     adv = lambda c: f['hmtx'][cmap[ord(c)]][0]
     wide = max('0123456789', key=adv)
-    return [math.ceil(sum(adv(c) for c in t.replace('0', wide)) * NP_IPOD_TIME_PX / (f['hhea'].ascent - f['hhea'].descent))
+    return [math.ceil(sum(adv(c) for c in t.replace('0', wide)) * px / (f['hhea'].ascent - f['hhea'].descent))
             for t in NP_IPOD_TIME_TEXT]
 
 
@@ -541,15 +548,15 @@ def status_bar(root, g=SET0):
         check('xm=50,s=5)' in layout, 'Unexpected status bar layout')
         view[2]['children_layout'] = layout.replace('xm=50,s=5', f'xm={x},s={inc("STATUS_GAP")}')
     room = int(UI_W - xm - (UI_W / 2 + (m['clock_text'] if m else CLOCK_TEXT) / 2 + (CLASSIC_LIGHT_CLOCK_GAP if m else CLOCK_GAP)))
+    # bar_sync's gate reads BATT_ROOM, the built-in bar's, past this room: Classic offers only the modes the gate
+    # exempts (test_theme); Compact, with the stock battery, offers all four, a group reaching BATT_ROOM kept
+    for name in STATUS_HIDDEN:
+        box = widgets[name][1]
+        box[0], box[3] = -200, g.bar  # still updated by stock, drawn off-screen
+        root[3].append(widgets[name])
     if m:  # every icon, and the battery with the column of soft edge left of it
         reach = BT_REACH + 2 * inc('STATUS_GAP') + widgets['img_wifi'][1][2] + 1 + g.batt_w + inc('BATT_NUB_W')
         check(reach <= room, f'Status bar battery needs {reach}px of {room}px')
-        # bar_sync's gate reads BATT_ROOM, the built-in bar's, past this room: a theme on this bar offers only the modes
-        # the gate exempts (test_theme)
-        for name in STATUS_HIDDEN:
-            box = widgets[name][1]
-            box[0], box[3] = -200, g.bar  # still updated by stock, drawn off-screen
-            root[3].append(widgets[name])
         face = {f'style:{s}:{k}': v for s in ('normal', 'disable', 'focused')
                 for k, v in (('font_size', str(g.bar_px)), ('font_name', CLASSIC_LIGHT_FONT_NAME))}
         # Classic shows no EQ: stock still updates it, drawn above the bar, floating at the room's left edge, where
@@ -574,10 +581,6 @@ def status_bar(root, g=SET0):
     check(width >= CLOCK_MIN and right[1][0] + right[1][2] == UI_W, f'Status bar clock {width}px, too narrow')
     reach = BT_REACH + 2 * inc('STATUS_GAP') + widgets['img_wifi'][1][2] + max(BATT_PCT_W, BATT_H_W, inc('BATT_INSIDE_W') + inc('BATT_NUB_W'))
     check(BATT_ROOM == room and reach <= room, f'Status bar battery needs {reach}px of {room}px')
-    for name in STATUS_HIDDEN:
-        box = widgets[name][1]
-        box[0], box[3] = -200, g.bar  # still updated by stock, drawn off-screen
-        root[3].append(widgets[name])
     root[3].append(['label', [STATUS_MARGIN, 0, 28, g.bar], {
         'name': 'label_idle', 'text': 'Q2', 'visible': 'false',
         'style:normal:font_size': '18', 'style:normal:text_color': '#FFFFFF',
@@ -595,15 +598,14 @@ def status_bar(root, g=SET0):
 PLAYING_PAGE = 'playing_page.bin'
 
 
-def plain_slider(props, track, fill, bar):
+def plain_slider(props, bar):
     """A slider's props drawn in plain colour (stock slider paint uses bg/fg_color without images). The
     style has no theme entry, but stock still reads its default slider style's thumb icon for it, so the
     payload clears the icon in every state (np_bar.c slider_knobless): stock then fills exactly to the value,
     and slide_with_bar keeps tap and drag."""
     props = {k: v for k, v in props.items() if not k.endswith((':bg_image', ':fg_image', ':icon', ':y_offset'))}
-    for key in props:
-        if key.endswith(':bg_color'): props[key] = track
-        if key.endswith(':fg_color'): props[key] = fill
+    restyle(props, ':bg_color', NP_TRACK)
+    restyle(props, ':fg_color', NP_FILL)
     props.update(style='s_ipod_progress', bar_size=str(bar))
     return props
 
@@ -612,18 +614,17 @@ def np_slider(slider, x, cy, w, h):
     """Now Playing's progress bar: an h-high plain track centred on row cy in an NP_TOUCH-high slider,
     the accent's fill and the Theme's height set at runtime (np_bar.c np_fill, np_theme)."""
     slider[1] = [x, cy - NP_TOUCH // 2, w, NP_TOUCH]
-    slider[2] = plain_slider(slider[2], NP_TRACK, NP_FILL, h)
+    slider[2] = plain_slider(slider[2], h)
     # No thumb: stock skips the dragger only when border_color is clear and there is no icon (slider_knobless).
     for state in ('normal', 'pressed', 'over', 'disable', 'focused'):
         slider[2][f'style:{state}:border_color'] = '#00000000'
     # Stock draws small radii square; the four-pixel line deliberately has square ends.
-    for key in slider[2]:
-        if key.endswith(':round_radius'): slider[2][key] = str(h // 2)  # a capsule, track and fill
+    restyle(slider[2], ':round_radius', str(h // 2))  # a capsule, track and fill
 
 
 def np_buttons(named):
-    """Stock V1.36's Now Playing buttons without the two it added, for its spectrum and VU pages, which Q2 Pod doesn't
-    offer: playing_page_init's visitor (0x53c5dc) binds them by name, img_spectrum and img_vu, so with neither in the
+    """Stock V1.39's Now Playing buttons without the two it added, for its spectrum and VU pages, which Q2 Pod doesn't
+    offer: playing_page_init's visitor (0x5400fc) binds them by name, img_spectrum and img_vu, so with neither in the
     page nothing opens those. Stock places Return and More by layout since; here their boxes are set."""
     buttons = named['view_buttons']
     check([n[2].get('name') for n in buttons[3]] == ['img_return', 'img_spectrum', 'img_fav', 'img_more', 'img_vu', 'img_playmode'],
@@ -677,24 +678,25 @@ def playing_page(root, g=SET0):
     # every state: the labels are disabled (enable false), so a lone normal size would not apply
     title[2].update({'style': 's_scrlabel_white20l', **{f'style:{s}:font_size': str(NP_TITLE_PX) for s in ('normal', 'disable', 'focused')}})
     artist[1] = [text_x, top + 34, text_w, 22]
-    for key in artist[2]:
-        if key.endswith(':font_size'): artist[2][key] = str(NP_META_PX)
-        if key.endswith(':text_color'): artist[2][key] = NP_GREY
-        if key.endswith(':text_align_h'): artist[2][key] = 'left'
+    restyle(artist[2], ':font_size', str(NP_META_PX))
+    restyle(artist[2], ':text_color', NP_GREY)
+    restyle(artist[2], ':text_align_h', 'left')
     album = copy.deepcopy(artist)
     album[1] = [text_x, top + 62, text_w, 22]
     album[2].update(name='label_ipod_album', text='')
-    for key in album[2]:
-        if key.endswith(':text_color'): album[2][key] = f'#{inc("NP_ALBUM_RGB"):06X}'
-    for key in artist[2]:
-        if key.endswith(':text_color'): artist[2][key] = f'#{inc("NP_ARTIST_RGB"):06X}'
+    restyle(album[2], ':text_color', f'#{inc("NP_ALBUM_RGB"):06X}')
+    restyle(artist[2], ':text_color', f'#{inc("NP_ARTIST_RGB"):06X}')
+    # a card theme's quality line (now_playing.c ringnav_np_info), styled as the album: hidden until a rule places it
+    quality = copy.deepcopy(album)
+    quality[1] = [text_x, top + 90, text_w, 22]
+    quality[2].update(name='label_ipod_quality', visible='false')
     for n, px in ((title, NP_TITLE_PX), (artist, NP_META_PX), (album, NP_META_PX)):
         check({v for k, v in n[2].items() if k.endswith(':font_size')} == {str(px)}, 'Now Playing text keeps a state size')
     # Classic's box holds the reflection too (navigation.c paint_cover takes a box taller than wide for it)
     named['img_cover'][1] = [NP_MARGIN, art_y, art, art + g.np_ipod * NP_REFLECT]
     named['img_playstate'][1] = [NP_MARGIN + (art - 120) // 2, art_y + (art - 120) // 2, 120, 120]
     named['img_playstate'][2]['opacity'] = '0'  # retain stock gesture target without a transport glyph
-    named['view_album'][3] += [title, artist, album, named['img_playmode'], named['img_fav']] + [pos] * g.np_ipod
+    named['view_album'][3] += [title, artist, album, quality, named['img_playmode'], named['img_fav']] + [pos] * g.np_ipod
     column = (375 - 225) // 2
     named['label_lyricmsg'][1][0] += column
     named['label_lyricmsg'][1][1] += lift
@@ -732,9 +734,8 @@ def playing_page(root, g=SET0):
     named['slide_view_view'][1] = [0, NP_TOP - lift, 375, max(NP_DOTS_Y + lift + 10, slide_h)]
     named['slide_view'][1] = [0, 0, 375, slide_h]
     dots = named['slide_indicator1']
-    for key in dots[2]:
-        if key.endswith(':selected_fg_color'): dots[2][key] = '#eeeeee'
-        elif key.endswith(':fg_color'): dots[2][key] = '#555555'
+    restyle(dots[2], ':selected_fg_color', '#eeeeee')
+    restyle(dots[2], ':fg_color', '#555555')
     dots[1][1] = NP_DOTS_Y + lift
     dots[2]['self_layout'] = f'default(x=0,y={NP_DOTS_Y + lift},w=100%,h=10)'
     # Without an anchor, stock's indicator centres its dots on the slide_view as widget_to_screen places it,
@@ -755,8 +756,7 @@ def playing_page(root, g=SET0):
     total[2]['visible'] = 'false'
     named['label_playtime'][1] = [geo.NP_TIME_X, NP_TIMES_Y, 80, 16]
     for n in (named['label_playtime'], remain):
-        for key in n[2]:
-            if key.endswith(':text_color'): n[2][key] = NP_GREY
+        restyle(n[2], ':text_color', NP_GREY)
     if g.np_ipod:  # an iPod classic's times: beside the bar, centred on its rows as stock centres them
         check(y + h // 2 == 255, 'Classic\'s times are centred on the bar at 255')
         check(time_widths(CLASSIC_LIGHT_FONT_SRC) == NP_IPOD_TIME_WS, 'NP_IPOD_TIME_W1, _W2, _W != the times\' measures')
@@ -776,7 +776,7 @@ def playing_page(root, g=SET0):
         root[3][at:at] = [named['label_playtime'], remain]
         buttons[3].remove(named['img_more'])
         root[3].append(named['img_more'])
-        # Spotify's and Internet Radio's pages take these places (now_playing.c stream_ipod), in the window
+        # Spotify's and a source's pages take these places (now_playing.c stream_ipod), in the window
         dy = NP_TOP - lift
         check([NP_MARGIN, dy + art_y, art, text_x, dy + title[1][1], fav_x, dy + icons_y, x, NP_IPOD_TIME_Y + (NP_IPOD_TIME_H - inc('NP_BAR_IPOD') + 1) // 2,
                *(n[1][1] - title[1][1] for n in (artist, album, pos))] ==
@@ -784,20 +784,36 @@ def playing_page(root, g=SET0):
               "NP_IPOD_* != Classic's Now Playing")
 
 
-# Display's Centred Now Playing (IPOD NPCENTRED) opens stock's own page, its art centred over the
-# title and artist, as PLAYING_STOCK (navigation.c ringnav_ui_load); the payload binds it by the same names.
-# It keeps stock's layout; the title and artist hold at their start as every scrolling label does, and the lyrics
-# span their column, as the iPod page's span the screen (patch/lyrics.c wraps at the rows' width).
+# Display's Centred Now Playing (IPOD NPCENTRED) opens stock's own page as PLAYING_STOCK (navigation.c ringnav_ui_load);
+# the payload binds it by the same names. It is full screen, over the status bar as the full-screen art is: the art
+# NP_CENT_ART square and centred, under it the title, the artist and the page dots, then the progress bar with the
+# times beside it (offsets.inc NP_CENT_*), on the cover's colour (np_centred.c). Return and More above the art's
+# corners and the heart and play mode beside its foot stay in view_buttons, which np_centred.c shows on the art page a
+# moment, then fades. The title and artist hold at their start as every scrolling label does, and the lyrics span
+# their column, as the iPod page's span the screen (patch/lyrics.c wraps at the rows' width).
 PLAYING_STOCK = 'playing_page_stock.bin'
-# Stock V1.36 re-laid its page around the two buttons np_buttons takes out. Centred Now Playing stays the page it has
-# been, so what moved goes back where V1.32 had it: name: (V1.36's box, V1.32's). The play mode's is the heart's, mirrored.
+# Stock V1.39's boxes, checked before the page is laid out again
 PLAYING_STOCK_BOXES = {
-    'img_return': ([5, -5, 90, 60], [3, 0, 85, 60]), 'img_fav': ([0, 135, 90, 60], [2, 129, 86, 73]),
-    'img_more': ([285, -5, 90, 60], [295, 0, 70, 60]),
-    'label_playtime': ([44, 266, 48, 14], [52, 266, 48, 14]), 'label_playlen': ([280, 266, 48, 14], [288, 266, 48, 14]),
-    'slide_view_view': ([75, 0, 225, 290], [80, 0, 225, 290]), 'slider_play': ([42, 208, 290, 82], [50, 208, 290, 82]),
-    'img_repeata': ([42, 250, 3, 10], [50, 250, 3, 10]), 'img_repeatb': ([42, 250, 3, 10], [50, 250, 3, 10]),
-    'image_wait': ([160, 70, 54, 54], [165, 70, 54, 54])}
+    'img_return': [5, -5, 90, 60], 'img_fav': [0, 135, 90, 60], 'img_more': [285, -5, 90, 60],
+    'label_playtime': [44, 266, 48, 14], 'label_playlen': [280, 266, 48, 14], 'slide_view_view': [75, 0, 225, 290],
+    'slider_play': [42, 208, 290, 82], 'img_repeata': [42, 250, 3, 10], 'img_repeatb': [42, 250, 3, 10],
+    'image_wait': [160, 70, 54, 54]}
+NP_CENT_ART, NP_CENT_ART_Y, NP_CENT_BAR_X = inc('NP_CENT_ART'), inc('NP_CENT_ART_Y'), inc('NP_CENT_BAR_X')
+NP_CENT_TIME_WS = [inc('NP_CENT_TIME_W1'), inc('NP_CENT_TIME_W2'), inc('NP_CENT_TIME_W')]  # "-9:59", "-59:59", "-9:59:59"
+NP_TIMES_PX = inc('NP_TIMES_PX')
+NP_CENT_COL = (375 - 225) // 2                   # the slide column, stock's 225 wide, centred
+NP_CENT_SLIDE_H = NP_CENT_ART_Y + NP_CENT_ART + 4  # the pages: the art's down to just under it
+NP_CENT_TEXT_X = 20                              # the title's and artist's boxes, this far in
+NP_CENT_TITLE_Y, NP_CENT_ARTIST_Y = NP_CENT_SLIDE_H + 4, NP_CENT_SLIDE_H + 29
+NP_CENT_DOTS_Y = 275                             # the dots' 10 px row; NP_CENT_DOT round, NP_CENT_DOT_PITCH apart
+NP_CENT_DOT, NP_CENT_DOT_PITCH = 6, 12
+NP_CENT_BAR_Y = 298                              # the bar's middle row, the times' 16 px boxes centred on it
+NP_CENT_ICON_Y = 34                              # Return's and More's middle; the heart's and play mode's NP_CENT_FOOT up the art
+NP_CENT_FOOT = 26
+# White at a share, which Light Mode's style hook turns into the ink at it: the artist, the times, the dots off and
+# the bar's track
+NP_CENT_ARTIST, NP_CENT_TIMES, NP_CENT_DOT_OFF = '#FFFFFFA8', '#FFFFFF9E', '#FFFFFF4D'
+NP_CENT_TRACK = f"#FFFFFF{inc('NP_CENT_TRACK') >> 24:02X}"  # the volume's track over the bar, the same
 
 
 def playing_stock(data):
@@ -806,41 +822,84 @@ def playing_stock(data):
     named = {n[2].get('name'): n for n in walk(root)}
     check(root[2].get('name') == 'playing_page' and named['slide_view'][1][2] == 225, 'Unexpected stock Now Playing')
     np_buttons(named)
-    for name, (stock, ours) in PLAYING_STOCK_BOXES.items():
+    for name, stock in PLAYING_STOCK_BOXES.items():
         check(named[name][1] == stock, f'Unexpected stock {name}')
-        named[name][1] = list(ours)
+    root[2]['fullscreen'] = 'true'
+    art, top, slide_h, bar_x = NP_CENT_ART, NP_CENT_ART_Y, NP_CENT_SLIDE_H, NP_CENT_BAR_X
+    art_x = (225 - art) // 2  # in the column
+    check(NP_CENT_COL + art_x == bar_x == (375 - art) // 2 and art % 2, 'NP_CENT_BAR_X != the art\'s edge, or the art is off centre')
     lrc = named['scroll_lrc'][2]
     check(lrc['self_layout'].startswith('default(x=0,y=0,w=-10,'), 'Unexpected lyrics scroll view')
     lrc['self_layout'] = 'default(x=0,y=0,w=100%,h=100%)'
-    # Full-screen lyrics (np_lyrics.c np_full) take the column and its page from stock's place to the
-    # window's width: the lyrics end 20 px above the page's foot there too (178 of 198 px), and "No lyrics" stays
-    # centred across (at its stock y, so high in full screen).
-    view, msg = named['view_lrc'][2], named['label_lyricmsg']
+    # The lyrics and the info from the art's top. Full-screen lyrics (np_lyrics.c np_full) take the column and its page
+    # to the window's width: the lyrics end 20 px above the page's foot there too, and "No lyrics" stays centred.
+    view, msg, dots = named['view_lrc'][2], named['label_lyricmsg'], named['slide_indicator1']
     check(named['slide_view'][1] == [0, 0, 225, 198] and
           view['self_layout'] == 'default(x=0,y=0,w=100%,h=178)' and msg[1] == [0, 73, 225, 28] and
           'self_layout' not in msg[2], 'Unexpected stock lyrics page')
-    view['self_layout'] = 'default(x=0,y=0,w=100%,h=-20)'
-    msg[2]['self_layout'] = 'default(x=0,y=73,w=100%,h=28)'
-    # Stock's art meets the status bar: it starts 8 px below it, 8 px smaller so its bottom stays
-    # put, with the play-state badge still centred on it.
+    check(dots[2].get('self_layout') == 'default(x=0,y=270,w=100%,h=10)', 'Unexpected stock page dots')
+    view['self_layout'] = f'default(x=0,y={top},w=100%,h=-20)'
+    msg[1] = [0, (slide_h - 28) // 2, 225, 28]
+    msg[2]['self_layout'] = f'default(x=0,y={msg[1][1]},w=100%,h=28)'
+    for n in named['view_info'][3]:
+        n[1][1] += top
+    named['slide_view'][1] = [0, 0, 225, slide_h]
+    named['slide_view_view'][1] = [NP_CENT_COL, 0, 225, NP_CENT_DOTS_Y + 10]
+    dots[1] = [0, NP_CENT_DOTS_Y, 225, 10]
+    dots[2]['self_layout'] = f'default(x=0,y={NP_CENT_DOTS_Y},w=100%,h=10)'
+    restyle(dots[2], ':selected_fg_color', '#FFFFFF')
+    restyle(dots[2], ':fg_color', NP_CENT_DOT_OFF)
+    dots[2].update(size=str(NP_CENT_DOT), spacing=str(NP_CENT_DOT_PITCH))
+    # The art, with the play-state badge and the wait centred on it; under a cover not square, the page's colour
     check(named['img_cover'][1] == [18, 0, 188, 188] and named['img_playstate'][1] == [52, 34, 120, 120],
           'Unexpected stock cover')
-    named['img_cover'][1] = [22, 8, 180, 180]
-    named['img_playstate'][1] = [52, 38, 120, 120]
-    # The play mode mirrors the heart: its box, flipped to the right edge, the icon centred in it as the heart's is
-    # (stock's own since V1.34).
+    cover = named['img_cover']
+    cover[1] = [art_x, top, art, art]
+    restyle(cover[2], ':bg_color', '#00000000')
+    named['img_playstate'][1] = [art_x + (art - 120) // 2, top + (art - 120) // 2, 120, 120]
+    named['image_wait'][1] = [bar_x + (art - 54) // 2, top + (art - 54) // 2, 54, 54]
+    # Return and More over the art's top corners, the play mode and heart beside its foot, each centred in the margin
+    # beside the art. The heart mirrors the play mode, icon centred as its is (stock's own since V1.34); its ink sits
+    # high in its bitmap (weighted centre 11 px of 28, the play modes' 13-14), so it drops 3 px to sit level by eye.
+    # Return's style draws its image 5 px up.
     fav, mode = named['img_fav'], named['img_playmode']
     check(fav[2]['draw_type'] == 'center' and mode[2]['draw_type'] == 'center' and
           not [k for k in mode[2] if k.endswith(('x_offset', 'y_offset'))], 'Unexpected stock heart or play mode')
-    mode[1] = [UI_W - fav[1][0] - fav[1][2], *fav[1][1:]]
-    # The heart's ink sits high in its bitmap (weighted centre 11 px of 28, the play modes' 13-14), so
-    # it drops 3 px to sit level with the play mode by eye.
-    fav[1] = [fav[1][0], fav[1][1] + 3, *fav[1][2:]]
-    # The progress bar is the iPod page's (np_slider), so it takes the accent and Theme, where stock's
-    # images drew theirs: its 82 px box's middle, 6 px down.
+    check(named['img_return'][2].get('style:normal:y_offset') == '-5', 'Unexpected stock Return')
+    foot = top + art - NP_CENT_FOOT
+    named['view_buttons'][1] = [0, 0, UI_W, slide_h]
+    named['img_return'][1] = [0, NP_CENT_ICON_Y + 5 - 30, bar_x, 60]
+    named['img_more'][1] = [UI_W - bar_x, NP_CENT_ICON_Y - 30, bar_x, 60]
+    mode[1] = [UI_W - bar_x, foot - 30, bar_x, 60]
+    fav[1] = [0, foot - 30 + 3, bar_x, 60]
+    title, artist = named['scrlabel_title'], named['scrlabel_artist']
+    title[1] = [NP_CENT_TEXT_X, NP_CENT_TITLE_Y, UI_W - 2 * NP_CENT_TEXT_X, 24]
+    artist[1] = [NP_CENT_TEXT_X, NP_CENT_ARTIST_Y, UI_W - 2 * NP_CENT_TEXT_X, 18]
+    restyle(artist[2], ':text_color', NP_CENT_ARTIST)
+    # The progress bar is the iPod page's (np_slider), so it takes the accent, NP_BAR_MINIMAL high on the track's white
+    # (np_bar.c np_theme), where stock's images drew theirs; the A-B markers on it
     bar = named['slider_play']
     check(bar[2]['style:normal:y_offset'] == '6', 'Unexpected stock progress bar')
-    np_slider(bar, 50, 208 + 82 // 2 + 6, 290, NP_BAR[3])
+    bw = 375 - 2 * bar_x
+    np_slider(bar, bar_x, NP_CENT_BAR_Y, bw, inc('NP_BAR_MINIMAL'))
+    restyle(bar[2], ':bg_color', NP_CENT_TRACK)
+    for name in ('img_repeata', 'img_repeatb'):
+        named[name][1] = [bar_x, NP_CENT_BAR_Y - 5, 3, 10]
+    # The elapsed and remaining times beside the bar in the "-9:59" boxes, which np_bar.c fits to the track; stock's
+    # length stays its label, unseen. The boxes' outer edges stay, clear of the glass.
+    total = named['label_playlen']
+    remain = copy.deepcopy(total)
+    remain[2].update(name='label_ipod_remain', text='')
+    total[2]['visible'] = 'false'
+    w1 = NP_CENT_TIME_WS[0]
+    for n, box_x, align in ((named['label_playtime'], bar_x - NP_IPOD_TIME_GAP - w1, 'right'),
+                            (remain, bar_x + bw + NP_IPOD_TIME_GAP, 'left')):
+        n[1] = [box_x, NP_CENT_BAR_Y - 8, w1, 16]
+        for state in [k.split(':')[1] for k in n[2] if k.endswith(':text_color')]:
+            n[2].update({f'style:{state}:text_color': NP_CENT_TIMES, f'style:{state}:font_size': str(NP_TIMES_PX),
+                         f'style:{state}:text_align_h': align})
+    check(bar_x - NP_IPOD_TIME_GAP - w1 >= corner_x(NP_CENT_BAR_Y - 8, 16), "Centred's times reach the glass")
+    root[3].insert(root[3].index(total) + 1, remain)
     return encode(root)
 
 
@@ -871,7 +930,7 @@ def bigcover_page(root):
 # two-line QS_LABEL_H area in the stock 16px style, top-aligned so single- and two-line labels start
 # on one line, QS_LABEL_GAP under its icon and QS_ROW_GAP above the next row. Brightness becomes a
 # slim QS_BAR track in a QS_TOUCH-high slider (tap or drag anywhere on it, as stock) between the
-# stock dim and bright suns, which keep their images. dialog_statusbar_dialog_init (0x4a2338)
+# stock dim and bright suns, which keep their images. dialog_statusbar_dialog_init (0x4a24b8)
 # finds these widgets by name and never moves or resizes them.
 QUICK_SETTINGS = 'dialog/statusbar_dialog.bin'
 QS_TOP, QS_ICON, QS_LABEL_GAP, QS_LABEL_H, QS_ROW_GAP, QS_LABEL_W = 20, 60, 6, 40, 12, 80
@@ -906,7 +965,7 @@ def quick_settings(root):
     bright[1] = [UI_W - QS_EDGE - QS_SUN, (QS_TOUCH - QS_SUN) // 2, QS_SUN, QS_SUN]
     track = [QS_EDGE + QS_SUN + 12, 0, UI_W - 2 * (QS_EDGE + QS_SUN + 12), QS_TOUCH]
     check(slider[2].get('slide_with_bar') == 'true', 'Unexpected brightness slider')
-    props = plain_slider(slider[2], NP_TRACK, NP_FILL, QS_BAR)  # Now Playing's; the accent at runtime (quick_fill)
+    props = plain_slider(slider[2], QS_BAR)  # Now Playing's; the accent at runtime (quick_fill)
     props.update(self_layout='default(x={},y=0,w={},h={})'.format(*track[::2], QS_TOUCH), dragger_size=str(QS_TOUCH))
     slider[1], slider[2] = track, props
 
@@ -1094,10 +1153,8 @@ ART_PLACEHOLDERS = {'default_album_big.png': 110 - 2 * (inc('TILE_INSET') + inc(
 
 
 def sized_art(data, size):
-    w, h = size if isinstance(size, tuple) else (size, size)
-    px = min(w, h)
-    return imagemagick('png:-', '-filter', 'Lanczos', '-resize', f'{px}x{px}!', '-background', 'black' if w != h else 'none',
-                       '-gravity', 'center', '-extent', f'{w}x{h}', *PNG_OUT, data=data)
+    return imagemagick('png:-', '-filter', 'Lanczos', '-resize', f'{size}x{size}!', '-background', 'none',
+                       '-gravity', 'center', '-extent', f'{size}x{size}', *PNG_OUT, data=data)
 
 
 def settings_icon(name, data):
@@ -1126,7 +1183,7 @@ def slider_plain(path, root):
     if path not in SETTINGS_SLIDERS:
         return
     slider, = [n for n in walk(root) if n[0] == 'slider']
-    slider[2] = plain_slider(slider[2], NP_TRACK, NP_FILL, 8)
+    slider[2] = plain_slider(slider[2], 8)
     for state in ('normal', 'pressed', 'over', 'disable', 'focused'):
         slider[2].update({f'style:{state}:round_radius': '4',
                           f'style:{state}:border_color': '#00000000'})
@@ -1435,7 +1492,7 @@ def set_assets(cat, g):
 
 # The GOT loads patch_code writes, of stock's navigator_close and dummy_destroy. No stock word beside one names its slot,
 # and a slot moves with each stock build: tools/build.py checks that each still holds its function.
-CLOSE_LOAD, DUMMY_LOAD = 0x8f99a914, 0x8f99ea00
+CLOSE_LOAD, DUMMY_LOAD = 0x8f99a91c, 0x8f99ea24
 
 
 def patch_code(data, symbols):
@@ -1444,7 +1501,7 @@ def patch_code(data, symbols):
 
     # Lookup song handlers loop until Now Playing is on top; animated Back cannot finish
     # until they return. Close each named page synchronously with stock navigator_close.
-    for address, name_slot in ((0x4a7ed4, 0x468), (0x4af83c, 0x468), (0x537fbc, 0x420)):
+    for address, name_slot in ((0x4a8044, 0x468), (0x4af9ac, 0x468), (0x53badc, 0x420)):
         word(address, 0x8f99af04, CLOSE_LOAD, 'lookup unwind uses navigator_close')
         word(address + 4, 0x0320f809, 0x0320f809, 'lookup close call')
         word(address + 8, 0, 0x8fa40000 | name_slot, 'lookup close receives the top window name')
@@ -1455,39 +1512,36 @@ def patch_code(data, symbols):
         for address, instruction in group['sites']:
             old = int(instruction, 16)
             word(int(address, 16), old, (old & 0xffff0000) | value, group['purpose'])
-    group = AUDIT['row_layout_calls']
-    for address, instruction in group['sites']:
-        word(int(address, 16), int(instruction, 16),
-             jal(symbols['compact_set_row_layout']), group['purpose'])
-    for name, call in (('stock_row_layout_calls', 'stock_set_row_layout'), ('stock_row_text_calls', 'stock_row_text'), ('stock_row_style_calls', 'stock_row_style'),
+    for name, call in (('row_layout_calls', 'compact_set_row_layout'), ('stock_row_layout_calls', 'stock_set_row_layout'),
+                       ('stock_row_text_calls', 'stock_row_text'), ('stock_row_style_calls', 'stock_row_style'),
                        ('stock_row_title_calls', 'stock_row_title')):
         for address, instruction in AUDIT[name]['sites']:
             word(int(address, 16), int(instruction, 16), jal(symbols[call]), AUDIT[name]['purpose'])
-    word(0x532d3c, 0x0320f809, 0, 'folder rebind retains the width owned by its row layouter')
+    word(0x53683c, 0x0320f809, 0, 'folder rebind retains the width owned by its row layouter')
     # Show Navigation Bar: each page moves its list for the switch, to the box its asset has anyway while the bar shows. The
-    # lists keep the boxes their assets give them, ours included: each call's GOT load takes stock's dummy_destroy (0x72bd8c,
+    # lists keep the boxes their assets give them, ours included: each call's GOT load takes stock's dummy_destroy (0x72fd3c,
     # which returns 0) instead of widget_move_resize or widget_resize.
     for address, instruction in AUDIT['navbar_resize_calls']['sites']:
         word(int(address, 16), int(instruction, 16), DUMMY_LOAD, AUDIT['navbar_resize_calls']['purpose'])
     # Playlist page's Import/Export tiles: no icon (0 wide), the label spans the 164px tile in
-    # stock's centred s_scrlabel_white24c (0x77c990) instead of 91px after the icon.
-    for icon, style in ((0x4b56c0, 0x4b5748), (0x4b57e8, 0x4b5874)):
+    # stock's centred s_scrlabel_white24c (0x780970) instead of 91px after the icon.
+    for icon, style in ((0x4b5830, 0x4b58b8), (0x4b5958, 0x4b59e4)):
         word(icon, 0x24070032, 0x24070000, 'playlist tile icon width 0')
         word(icon + 0x54, 0x2407005b, 0x240700a4, 'playlist tile label spans the tile')
         word(icon + 0x60, 0x2405003f, 0x24050000, 'playlist tile label at the tile edge')
-        word(style, 0x2505c434, 0x25050000 | 0x77c990 & 0xffff, 'playlist tile label centred')
-    # iPod settings rows: the list_view layouter's layout slot (data, vtable 0x93a4bc + 8).
+        word(style, 0x25050414, 0x25050000 | 0x780970 & 0xffff, 'playlist tile label centred')
+    # iPod settings rows: the list_view layouter's layout slot (data, vtable 0x93fae4 + 8).
     word(inc('LIST_VIEW_LAYOUT_SLOT'), inc('LIST_VIEW_LAYOUT'), symbols['ipod_list_layout'],
          'settings lists stack SET_ROW rows and map their children')
     # toolsTimeItoa's formats, as an iPod writes times: 0:02 and 1:02:03, not 00:02 and 01:02:03.
-    for address, old, new in ((0x78bba0, 0x64323025, 0x253a6425), (0x78bba4, 0x3230253a, 0x3a643230),
-                              (0x78bba8, 0x30253a64, 0x64323025), (0x78bbac, 0x00006432, 0),
-                              (0x78bbb0, 0x64323025, 0x253a6425), (0x78bbb4, 0x3230253a, 0x00643230),
-                              (0x78bbb8, 0x00000064, 0)):
+    for address, old, new in ((0x790948, 0x64323025, 0x253a6425), (0x79094c, 0x3230253a, 0x3a643230),
+                              (0x790950, 0x30253a64, 0x64323025), (0x790954, 0x00006432, 0),
+                              (0x790958, 0x64323025, 0x253a6425), (0x79095c, 0x3230253a, 0x00643230),
+                              (0x790960, 0x00000064, 0)):
         word(address, old, new, 'times without a leading zero')
     # home_page_init's memory-play resume opens Now Playing; outside car mode it runs the page's player_start alone.
-    word(0x534cf8, 0x0320f809, jal(symbols['ringnav_boot']),
+    word(0x5387f8, 0x0320f809, jal(symbols['ringnav_boot']),
          'boot resume restores the queue paused and stays on Home')
     # Stock skips that resume with Require Output on (bnez g_block_withoutphone_flag), whatever is connected.
-    word(0x534c4c, 0x1440003c, 0, 'boot resume with Require Output on')
+    word(0x53874c, 0x1440003c, 0, 'boot resume with Require Output on')
     return changes

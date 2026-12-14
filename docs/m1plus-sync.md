@@ -26,9 +26,30 @@ git remote add upstream https://github.com/DiamondBond/q2-pod.git
 ```
 
 `test/q2compare.py` builds upstream's trees, whose `tools/build.py` takes only the vendor ZIP
-(`Q2 Firmware V1.36.zip` since 1.8.1, which rebased Q2 Pod from stock V1.32). It is at `stock/Q2 Firmware V1.36.zip`,
-beside `stock/M1 Plus Firmware V2.1.zip`; `--zip` takes another path. A base before 1.8.1 builds from
-`stock/Q2 Firmware V1.32.zip`, given by `--zip`.
+(`stock/Q2 Firmware V1.39.zip` since 2.0.0), beside `stock/M1 Plus Firmware V2.3.zip`.
+Use `--zip` for a different path or to compare against an older base. Releases from 1.8.1 to 1.9.9
+use Q2 stock V1.36, and earlier releases use V1.32.
+
+## Rebasing onto a new M1 stock
+
+Apply [the stock rebase rules](rebasing.md) to the M1 worktree with both vendor ZIPs on hand.
+`tools/m1plus_rebase.py` runs the shared rebase engine on one model at a time. Use `--side m1`
+for the M1 patch, tests and stock tables. Use `--side q2` for Q2 addresses in mixed M1 files
+when upstream changes its stock base. Run `report` first, commit the `apply` output on its own,
+then verify rewritten functions, unresolved sites and asset names against the new binaries.
+
+```sh
+python3 -I tools/m1plus_rebase.py --side m1 report OLD.zip NEW.zip
+python3 -I tools/m1plus_rebase.py --side m1 apply OLD.zip NEW.zip
+python3 -I tools/m1plus_rebase.py --side m1 check OLD.zip NEW.zip
+python3 -I tools/m1plus_rebase.py --side m1 sites NEW.zip
+python3 -I tools/m1plus_rebase.py --side m1 sites NEW.zip --check
+```
+
+V2.3 shares V1.39's Bluetooth and TagLib binaries. The catch-up to 2.0.0 and the M1 stock rebase
+therefore belong in the same step, with the upstream merge first. Check each stock option against
+the port's existing behaviour, audit the build and keep the Q2 comparison byte-identical. Run the
+M1 gates on a fresh dev build, then flash and pass the device checklist before landing.
 
 ## Cadence
 
@@ -88,19 +109,19 @@ release, or at once after a structural step.
      name for a literal, `build.py`'s hand-off to `m1plus`. Any other M1 line
      in the conflict belongs in an M1 file.
    - **A new upstream hook or call site** needs nothing for the Q2: `tools/build.py` is upstream's. For
-     the M1, it gets V2.1 words in `tools/m1plus.py` (`M1PLUS_HOOKS`, `CALL_SITES['m1plus']`), or a row in
+     the M1, it gets V2.3 words in `tools/m1plus.py` (`M1PLUS_HOOKS`, `CALL_SITES['m1plus']`), or a row in
      `M1PLUS_PORTS` saying why not: `native`, `q2only`, or `unported` (a U4 row). The port report fails
      until it has one or the other. Its trampoline is stubbed on M1 by itself, so its payload links
      either way. A new site also goes into `CALL_SITES['q2']`, the copy of build.py's sites the
      report reads; the report fails on a site constant `build()` patches that the copy lacks.
-   - **A new stock routine in `FUNCTIONS`** that shared code calls fails the M1 compile if V2.1 has no
-     symbol of that name. Find V2.1's by its callers (V1.32's `folder_reset_variable` is V2.1's
+   - **A new stock routine in `FUNCTIONS`** that shared code calls fails the M1 compile if V2.3 has no
+     symbol of that name. Find V2.3's by its callers (V1.32's `folder_reset_variable` is V2.3's
      `clear_foldervariate`, called at the same place in `folder_back`), alias it in
      `M1PLUS_FUNCTION_ALIASES` and pin the call in `test/m1plus/build.py`. A new `GLOBALS` name likewise
      goes in `M1PLUS_GLOBAL_ALIASES` (`g_time_zone` is `time_zone`). A routine only an unported hook's
      code calls can wait in `M1PLUS_UNRESOLVED` (1.3.8's `fwupdate_tf`, Network Update's): declared with
      no address, so the page compiles and `--gc-sections` drops it; the link fails if live code reaches
-     it. A new `CONTEXT_DATA` name V2.1 lacks becomes a zero stub by itself: check what reads it.
+     it. A new `CONTEXT_DATA` name V2.3 lacks becomes a zero stub by itself: check what reads it.
    - **Upstream's other changes to `build()`**, those not at a V1.32 address (a new asset, helper, input
      or packing step): review `git diff <old base> <tag> -- tools/build.py`, and port each into
      `m1plus.build()` or give it a U4 row. The M1's pipeline doesn't take them by itself. The same
@@ -111,7 +132,7 @@ release, or at once after a structural step.
      `upnext.c`, `chapters.c`, `netupdate.c`, `onlinematch.c`) fails the M1 link until it is listed. A
      rootfs file `build()` now patches (1.3.8's `bluealsa2`) goes in the M1's swap list and
      `test/m1plus/build.py`'s `replaced`.
-   - **A new `offsets.inc` name** gets a V2.1 value in `patch/m1plus_offsets.inc`, found in V2.1's code
+   - **A new `offsets.inc` name** gets a V2.3 value in `patch/m1plus_offsets.inc`, found in V2.3's code
      by the roadmap's ground rules, or `M1_UNPORTED` (defined at the top of that file). `M1_UNPORTED` is
      only for a name whose code can't run on M1, because the hook or site that reaches it is unported.
      The M1 compile fails until each new name has one or the other. A name only Q2 code uses needs
@@ -130,14 +151,14 @@ release, or at once after a structural step.
      same change on the M1 side, or rule it out. The 1.2.2 pilot missed one, `navigation.c`'s key-up
      taking `media_focused()`, which `m1plus_nav_keyup.inc` didn't until dev 21's device pass.
    - **A style, view or icon named by a string in shared C** uses its `STYLE_*`, `VIEW_*` or `ICON_*`
-     name (`patch/m1plus_q2.inc` has the Q2's, `patch/m1plus_offsets.inc` V2.1's), adding one for a new
-     string. On M1 the Q2's string is a style V2.1's theme lacks, and the widget stays unstyled: 1.2.2's
+     name (`patch/m1plus_q2.inc` has the Q2's, `patch/m1plus_offsets.inc` V2.3's), adding one for a new
+     string. On M1 the Q2's string is a style V2.3's theme lacks, and the widget stays unstyled: 1.2.2's
      Coverflow tracks came out grey and left-aligned on dev 21. `test/m1plus/patch.py` fails on a style
-     the payload sets that V2.1's theme lacks; nothing checks views and icons.
+     the payload sets that V2.3's theme lacks; nothing checks views and icons.
    - **A Q2 image or screen size in new shared C** reaches the M1 with no conflict. Review the tag's
      added lines that the M1 runs, `git diff <old base> <tag> -- 'patch/*.c' | grep '^+'`, for quoted
      image names and the Q2's sizes (375, 320, 335, 302, 290): name each with each model's value
-     (`UI_W`, `BOTTOM`, an `ICON_*`), or give the M1 its own function where V2.1 lays it out
+     (`UI_W`, `BOTTOM`, an `ICON_*`), or give the M1 its own function where V2.3 lays it out
      differently. 1.4.5's `list_toggle` named `switch_on` and sized its switch from a row height a
      V2.1 row only gets from its list, so the M1's rows showed no state; its `coverflow_goto_album`
      made a 375x290 body.
@@ -149,7 +170,7 @@ release, or at once after a structural step.
      that open a page a chevron; the Q2 Pod page followed by hand.
    - **A V1.32 number in shared C**: a load class, or a stock address called directly. Nothing fails on
      one. List the tag's hex literals with `git diff <old base> <tag> -- 'patch/*.c' | grep '^+' | grep
-     -E '0x[0-9a-f]{4,}'`, and check each against V2.1's `demo` (`llvm-objdump -d` on the gated build's
+     -E '0x[0-9a-f]{4,}'`, and check each against V2.3's `demo` (`llvm-objdump -d` on the gated build's
      `stock-demo`). 1.3.0's artist albums took V1.32's `0xff11` where V2.1 loads `0xff01`; 1.3.9's
      Frequent and Recent (`0xf008`, `0xf007`) are V2.1's too (`guide_page_init`). An address goes in
      `offsets.inc` before its code runs on M1; until then the hook or site that reaches it stays
@@ -196,7 +217,7 @@ release, or at once after a structural step.
       tag's.
    2. **Q2 scenario counts.** `test/patch.py`'s counts are at least the tag's own: no case dropped or
       skipped.
-   3. **M1 gates.** The V2.1 name check (the M1 build itself: `m1plus_names` fails on a V2.1 name the
+   3. **M1 gates.** The V2.3 name check (the M1 build itself: `m1plus_names` fails on a V2.3 name the
       rootfs lacks), then gates.py's steps on that fresh `--dev` build. Edit no source between the build
       and its gates: they check its `source_sha256` against the tree, and a table edit after the build
       fails every one. A failing gate is fixed in a follow-up commit. A fix to tests alone keeps the
@@ -204,7 +225,7 @@ release, or at once after a structural step.
       hashed source (`tools/*`, `patch/*`, `assets/**`) needs a fresh build and every gate: run gates.py
       without `--from`, which refuses the stale build anyway.
    4. **Port report.** gates.py's `ports` step (`python3 test/m1plus/ports.py`) passes: every hook, site
-      and name is classified (ported, native in V2.1, Q2 only, or `NOT PORTED`). `--unported` prints the rows for
+      and name is classified (ported, native in V2.3, Q2 only, or `NOT PORTED`). `--unported` prints the rows for
       [m1plus-unported.md](m1plus-unported.md).
    5. **What changed on M1.** Keep the gated `--dev` build (`work/sync/<tag>/`; U3's are in
       `work/u3/<tag>/`), and list
@@ -236,7 +257,7 @@ Since progress 72 the M1's Now Playing is `patch/m1plus_np_view.c`. Upstream's e
 
 One M1 seam binds into the page: `ringnav_playing`'s `#if M1PLUS` block binds `np_bar_touch` on `slider_play` (value-changing
 and value-changed) after `stock_playing_trampoline`, so a paused touch on the bar scrubs (progress 81). Keep it after the
-trampoline: AWTK runs the newest handler first, and the binding must come after V2.1's.
+trampoline: AWTK runs the newest handler first, and the binding must come after V2.3's.
 
 `test/m1plus/q2only.py <tag>` lists them, as it does any change in a Q2-only branch. Make each in `m1plus_np_view.c`, or rule it out, before `UPSTREAM_BASE` moves. A new label or Theme rule belongs in `np_write` or `np_view_theme`, where both of the M1's pages get it.
 
@@ -301,5 +322,6 @@ stay flat or fall.
 | Merge step to upstream 1.9.6 (Dec 9) | 1.9.6 (`539184f`) | +5,033/−1,843 over 77 upstream files, from +4,998/−1,824 over 73. The payload spans 874,520 B with 108,520 B before `SCRATCH`. `.scratch` is `0xbf0000`–`0xc21f7c`, with 204,668 B of state and 90,244 B of room under `0xc38000`. |
 | Merge step to upstream 1.9.7 (Dec 9) | 1.9.7 (`c85ae4c`) | +5,064/−1,845 over 78 upstream files, from +5,033/−1,843 over 77. `netservice.c` adds the V2.1 guard for the Q2's Link Last.fm row (+1/−1). V0B0m's payload is 856,664 B with 126,376 B under `SCRATCH`. `.scratch` spans `0xbf0000`–`0xc22118`, using 205,080 B with 89,832 B of room under `0xc38000`. |
 | Merge step to upstream 1.9.8 (Dec 9) | 1.9.8 (`3737c637`) | +5,068/−1,848 over 78 upstream files, from +5,064/−1,845 over 78. The new guards keep the two card resume and page-open call sites and the Automatic Uploads row on Q2. V0B2m's payload is 859,208 B with 123,832 B under `SCRATCH`. `.scratch` is `0xbf0000`–`0xc22118`, with 205,080 B in use and 89,832 B under `0xc38000`. |
-| Merge step to upstream 1.9.9 (Dec 10) | 1.9.9 (`c851e2bd`) | +5,203/−1,858 over 93 upstream files, from +5,068/−1,848 over 78. The navigation and Cover Flow splits spread the V2.1 seams across their new owners. V0B6m's payload is 867,816 B with 115,224 B under `SCRATCH`. `.scratch` spans `0xbf0000`–`0xc22168`, using 205,160 B with 89,752 B under `0xc38000`. |
+| Merge step to upstream 1.9.9 (Dec 10) | 1.9.9 (`c851e2bd`) | +5,203/−1,858 over 93 upstream files, from +5,068/−1,848 over 78. The navigation and Cover Flow splits spread the V2.1 seams across their new owners. V0B6m's payload is 867,816 B with 115,224 B under `SCRATCH`. Its `.scratch` uses 205,160 B with 89,752 B free ([progress §127](m1plus-progress.md#127-merge-step-to-upstream-199-dec-10)). |
 | Release B port round (Dec 11) | 1.9.9 (`c851e2bd`) | +5,370/−1,866 over 96 upstream files. V0B8m uses 883,768 B with 99,272 B under `SCRATCH`. `.scratch` spans `0xbf0000`–`0xc223a8`, using 205,736 B with 89,176 B available under `0xc38000`. |
+| Merge step to upstream 2.0.0, stock V1.39 (Dec 12) | 2.0.0 (`e6045117`) | +5,646/−1,920 over 96 upstream files, from +5,706/−1,956 over 97 at 029d2b0e: `photos.c` and `radio.c` went with their seams, and `test/bt_resample.py` (+982/−968) stays the most changed. The Q2 update.tar is 2.0.0's byte for byte; the M1 build stops at V1.39's bluealsa words (the V2.3 rebase's Part B). |

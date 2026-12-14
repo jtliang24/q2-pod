@@ -20,8 +20,8 @@ import argparse, datetime, importlib.util, json, os, pathlib, shlex, shutil, sub
 sys.path.insert(0, sys.path[0] + '/../../tools')  # tools/ first
 from build import ROOT, source_sha256
 
-M1_ZIP = ROOT/'stock/M1 Plus Firmware V2.1.zip'
-Q2_ZIP = ROOT/'stock/Q2 Firmware V1.36.zip'
+M1_ZIP = ROOT/'stock/M1 Plus Firmware V2.3.zip'
+Q2_ZIP = ROOT/'stock/Q2 Firmware V1.39.zip'
 MODEL = 'Shanling M1 Plus'
 
 
@@ -124,9 +124,9 @@ STEPS = {
     # the payload under Unicorn, plus KNOWN GAP and NOT PORTED lines. Never with GAPS_DUMP: gaprun
     # then exits 0 whatever fails.
     'patch': (lambda ctx: ['env', '-u', 'GAPS_DUMP', sys.executable, 'test/m1plus/patch.py', ctx.build], True),
-    # V2.1's demo under QEMU, stock vs patched (walked alongside), touch and key walk
+    # V2.3's demo under QEMU, stock vs patched (walked alongside), touch and key walk
     'boot': (boot(caps='boot-caps'), True),
-    # saved V2.1 Home cards change nothing: the same build without them is the control
+    # saved V2.3 Home cards change nothing: the same build without them is the control
     'menu': (boot('--home-menu', caps='menu-caps'), False),
     # Home in Split, a card with long songs, a book and two photos: Library, Folder, Coverflow, Streaming, Shuffle
     'media': (boot('--media', caps='media-caps'), False),
@@ -135,23 +135,23 @@ STEPS = {
     # Spotify's page on a fake Soloify in both themes: layout, touch, scrub, the band, Hold Return, the
     # message view, and a paused session after local music
     'solo': (boot('--soloify'), False),
-    # Back and Previous after a tap in the status bar, on Coverflow, Internet Radio and a V2.1 page
+    # Back and Previous after a tap in the status bar, on Coverflow, Configuration and a V2.3 page
     'bar': (boot('--bar-keys'), False),
     'playback': (suite('m1plus/playback'), True),
     'm4b': (suite('m1plus/m4b'), True),
     'id3': (suite('m1plus/id3'), False),
     # the real hciplayer under Unicorn: get-music-info with no stream, a FLAC cut inside its metadata
     'faults': (suite('m1plus/player_faults'), True),
-    # test/player_seam.py's seams on V2.1's player, in samples: MP3, M4A, Opus and Vorbis gapless; HE-AAC as stock
+    # test/player_seam.py's seams on V2.3's player, in samples: MP3, M4A, Opus and Vorbis gapless; HE-AAC as stock
     'seam': (lambda ctx: ['env', f'PATH={encoders()}', *suite('m1plus/seam')(ctx)], False),
-    # test/hci_natural.py's natural changes on V2.1's player: a bad next, the exit hold (G3), preloads, FLAC seeks
+    # test/hci_natural.py's natural changes on V2.3's player: a bad next, the exit hold (G3), preloads, FLAC seeks
     'natural': (lambda ctx: ['env', f'PATH={encoders()}', *suite('m1plus/natural')(ctx)], False),
-    # test/hci_wait.py's futex waits on V2.1's player, and its wakeups a second stopped and paused
+    # test/hci_wait.py's futex waits on V2.3's player, and its wakeups a second stopped and paused
     'wait': (suite('m1plus/hci_wait'), False),
-    # test/hci_ao.py's output cases on V2.1's player: reopens, a kept PCM, the jack's resume and release, USB's buffer and
+    # test/hci_ao.py's output cases on V2.3's player: reopens, a kept PCM, the jack's resume and release, USB's buffer and
     # held request
     'ao': (lambda ctx: ['env', f'PATH={encoders()}', *suite('m1plus/ao')(ctx)], False),
-    # test/bt_resample.py's resampler half on V2.1's player: a tone across a change through lavcresample, stock's loses the tail
+    # test/bt_resample.py's resampler half on V2.3's player: a tone across a change through lavcresample, stock's loses the tail
     'resample': (suite('m1plus/bt_resample'), False),
     'headset': (suite('m1plus/headset_io'), False),
     'ldac': (suite('ldac'), True),

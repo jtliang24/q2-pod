@@ -48,6 +48,26 @@
               ++ [
                 # tools/release.py package: the user guide's text check (docs/manual/build.py)
                 poppler-utils
+                # tools/thirdparty.py: the MIPS toolchain (crosstool-ng) and the rebuilt sources (docs/building.md)
+                autoconf
+                automake
+                libtool
+                gnum4
+                bison
+                flex
+                texinfo
+                gawk
+                gnupatch
+                perl
+                ncurses
+                bzip2
+                xz
+                unzip
+                file
+                which
+                wget
+                curl
+                rsync
               ];
 
             hardeningDisable = [ "all" ];

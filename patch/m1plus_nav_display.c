@@ -1,9 +1,9 @@
 /* M1 Plus: Display settings and its sub-pages. patch/settings.c includes this before the Q2's
  * ringnav_display (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* Double Tap to Turn On, the Controls row in the Wake row's place: V2.1's System row for it
+/* Double Tap to Turn On, the Controls row in the Wake row's place: V2.3's System row for it
  * (syssetMenu 7) flips doublewake_flag and saves it as SYSSET DOUBLEWAKE (on_syssetback_onclick,
- * 0x4ad930), as this does, and into_standby hands it to the panel (config_doublewake_switch). Its
+ * 0x4ae390), as this does, and into_standby hands it to the panel (config_doublewake_switch). Its
  * label is that row's, the name get_systemset_showinfo gives by a GPIO: Double Tap Wake, or Tap to
  * Wake (tools/m1plus.py M1_LABELS). */
 #define SYSSET_DOUBLE_TAP 7
@@ -18,7 +18,7 @@ static int double_tap_click(void *label, event_t *event) {
     double_tap_text(label);
     return 0;
 }
-/* systemset_display_page_init: V2.1's four rows (Brightness, Screen Off, Lock screen, Atmosphere
+/* systemset_display_page_init: V2.3's four rows (Brightness, Screen Off, Lock screen, Atmosphere
  * Lamp), Smart Awake and Night Shift (1.6.0, with Brightness's icon) after Screen Off, as
  * upstream 1.6.4's, then Appearance and Coverflow (ipod-ui 4.3), each opening stock's page again
  * (display_open) with its stock rows dropped and its own instead, as the Q2's do. Appearance holds
@@ -27,7 +27,7 @@ static int double_tap_click(void *label, event_t *event) {
  * Coverflow Artist Albums, Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan
  * Song Durations and Position Bar. Controls is System's row (m1plus_nav_sysset.c), as
  * upstream 1.6.4's, on the same page: the volume knob's two rows in the wheel's place, Hold Return,
- * Buttons Lock (V2.1's keylock_page) and Double Tap to Turn On in Wake's place. No Corners (the
+ * Buttons Lock (V2.3's keylock_page) and Double Tap to Turn On in Wake's place. No Corners (the
  * glass is square), no Centred Now Playing row here, no Wheel QS or Wheel Sensitivity (no wheel),
  * no Single Press Scrub (Centre's wheel scrub), no Key Tone or Click With Headphones (no buzzer),
  * no Volume Guard (the touch wheel's). ponytail: stock's page opened over itself; its own rows'
@@ -46,13 +46,13 @@ int ringnav_display(void *win, void *ctx) {
     void *view = win ? widget_lookup(win, VIEW_DISPLAY, 1) : (void *)0;
     if (!view) return result;
     if (!sub) {
-        /* V2.1's four rows (display_listitem_layout: a label at 12,20 and the arrow, no icon) get
+        /* V2.3's four rows (display_listitem_layout: a label at 12,20 and the arrow, no icon) get
          * one at 12,10 and their label at 60, as list_row_core lays a row out, before
          * ipod_list_layout maps them. The label rests on its start (only_focus: stock's own pass
          * parked "Atmosphere Lamp Settings" on its end); the selected row's marquee (marq_moved)
          * scrolls it. */
         static const char *const stock_icons[] = DISPLAY_STOCK_ICONS;
-        _Static_assert(sizeof stock_icons / sizeof *stock_icons == 4, "Display's four V2.1 rows");
+        _Static_assert(sizeof stock_icons / sizeof *stock_icons == 4, "Display's four V2.3 rows");
         for (unsigned i = 0; i < 4 && i < widget_count_children(view); ++i) {
             void *row = widget_get_child(view, i), *label = row_scroller(row, 0);
             if (!label || I(label, W_X) != 12) continue;
@@ -68,7 +68,7 @@ int ringnav_display(void *win, void *ctx) {
             widget_set_text_utf8(list_row_into(view, sub_icons[i], display_open, (void *)(long)i),
                                  titles[i]);
         /* Upstream's main_order: Smart Awake and Night Shift after Brightness and Screen Off,
-         * before Lock screen (V2.1's Atmosphere Lamp after it) */
+         * before Lock screen (V2.3's Atmosphere Lamp after it) */
         if (widget_count_children(view) == 8) {
             widget_restack(widget_get_child(view, 4), 2);
             widget_restack(widget_get_child(view, 5), 3);
@@ -102,7 +102,7 @@ int ringnav_display(void *win, void *ctx) {
     if (sub == DISPLAY_COVERFLOW) {
         pod_rows(win, VIEW_DISPLAY, POD_ARTIST_CF, 1, cf_icons);
         /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers over
-         * V2.1's Playlists page (playlists.c ringnav_playlist), their art playlist_art.c's */
+         * V2.3's Playlists page (playlists.c ringnav_playlist), their art playlist_art.c's */
         pod_rows(win, VIEW_DISPLAY, POD_PL_CF, 1, cf_icons);
         pod_rows(win, VIEW_DISPLAY, POD_CF_SORT, 2, cf_icons + 1);
         /* Fast Navigation (1.8.0): a switch; on, Year sorts go by years (lettered), the knob's fast

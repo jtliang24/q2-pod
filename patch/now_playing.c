@@ -232,7 +232,7 @@ static int np_gone(void *win, event_t *event) {
 
 /* Now Playing's art (either page) follows the player's cover. Stock reloads img_cover only on
  * one-shot flags its 250 ms timer finds set: a song change, a forced refresh, the cover thread's
- * finish. Enlarged Art's timer clears all three while it is open (0x52dac0), so a change it took
+ * finish. Enlarged Art's timer clears all three while it is open (0x531580), so a change it took
  * left the page on the last track's art. Each lit pass, the playing track and the player's file it
  * can use (once g_lastcover_url is this track's: 1 embedded, 2 folder image, 4 downloaded, 3 none:
  * stock's placeholder) are compared with the last, with that file's size and time
@@ -247,7 +247,7 @@ static unsigned np_art(const char **file) {
     void *r = queue_now(&at, &n);
     unsigned char type = now_cover(r, file);
     unsigned written = now_cover_written(*file);
-#if M1PLUS /* none is type 4, V2.1's own random_cover%d, which stays: a key for the change,        \
+#if M1PLUS /* none is type 4, V2.3's own random_cover%d, which stays: a key for the change,        \
               nothing to load */
     int none = type == 4;
 #else
@@ -278,9 +278,10 @@ static void np_art_load(unsigned key, const char *file) {
     image_base_set_image(st.np_cover, file);
     coverflow_slant_close(); /* the same file, another cover: Classic's art drawn again */
     widget_invalidate_force(st.np_cover, (void *)0);
+    np_centred_cover();
 }
 /* Stock's update, run through here. Stock asks for a new song's cover and waits up to 250 ms for it
- * (player_get_id3info, 0x51f3a4); a slower one (a big or PNG picture) met the update with no cover
+ * (player_get_id3info, 0x522e64); a slower one (a big or PNG picture) met the update with no cover
  * yet (g_playcover_type 0), which showed the placeholder until it came. Outside Classic the last
  * cover stays until this song's own (np_art's key) or NP_HOLD_MS. On a local queue only (type 1, or
  * 0xf000 and up), whose cover's thread names the song in g_lastcover_url and always ends with a
@@ -295,7 +296,7 @@ static int np_update(widget_t *win, int force) {
         ng.np_hold = 0;
     else if (!classic_pages() && st.np_cover)
         tk_snprintf(was, sizeof was, "%s", widget_get_prop_str(st.np_cover, "image", ""));
-    int ret = ((int (*)(widget_t *, int))0x53cf08)(win, force);
+    int ret = ((int (*)(widget_t *, int))0x540a28)(win, force);
     if (*was && !g_playcover_type && tk_strcmp(was, "play_defaultcover") &&
         !tk_strcmp(widget_get_prop_str(st.np_cover, "image", ""), "play_defaultcover")) {
         image_base_set_image(st.np_cover, was);
@@ -310,16 +311,19 @@ void np_art_poll(void) {
     unsigned key = np_art(&file);
     if (ng.np_hold && (key || (unsigned)time_now_ms() - ng.np_hold > NP_HOLD_MS)) {
         ng.np_hold = 0;
-        if (!key) image_base_set_image(st.np_cover, "play_defaultcover");
+        if (!key) {
+            image_base_set_image(st.np_cover, "play_defaultcover");
+            np_centred_cover();
+        }
     }
     if (key != ng.np_art) np_art_load(key, file);
 }
 
-/* Stock's update (0x53cf08, from the page's 250 ms timer) writes the title, artist, heart and
+/* Stock's update (0x540a28, from the page's 250 ms timer) writes the title, artist, heart and
  * lyric rows only when forced or while a one-shot flag it clears (g_autochange_flag on a change,
  * g_forcerefresh_flag) is set; the art and "3 of 12" follow the queue each pass. After a skip, or
  * a change while dark, the page could keep the last song's title and heart until a tap; a forced
- * update heals it (the page's return to the front runs one, 0x53d9f0). Before each lit paint
+ * update heals it (the page's return to the front runs one, 0x541510). Before each lit paint
  * (ringnav_wm_paint), with the page in front, the playing track and the title and artist the
  * update draws (g_song_name, g_song_artist, hashed whole: bounded, whatever stock wrote) are
  * compared with the last, and a change forces the update: the first lit frame after a dark
@@ -333,7 +337,7 @@ static unsigned np_shown(void) {
     return np_track() ^ hash_bytes(hash_bytes(FNV_SEED, g_song_name, 512), g_song_artist, 256);
 }
 void np_update_poll(void) {
-    if (M1PLUS) return; /* V2.1's update isn't pinned; the M1's page is m1plus_np_view.c */
+    if (M1PLUS) return; /* V2.3's update isn't pinned; the M1's page is m1plus_np_view.c */
     if (!st.np_win || !g_backlight_status || st.scrub || st.settle_timer ||
         window_manager_get_top_window(window_manager()) != st.np_win)
         return;
@@ -346,7 +350,7 @@ void np_update_poll(void) {
     st.np_stale = 0; /* after: the lyric follow inside it scrolls at once (ringnav_lyric_follow) */
 }
 
-/* The page's 250 ms timer (0x53d810) runs the update through here (NP_TICK in tools/build.py),
+/* The page's 250 ms timer (0x541330) runs the update through here (NP_TICK in tools/build.py),
  * lit or dark, as long as the page is open. With the screen off it is skipped unless it is forced
  * or a flag it consumes is set (g_autochange_flag, g_forcerefresh_flag, g_playcover_finishflag),
  * so what they drive (the flags' clearing, the heart and its SyncLink notice, the art) happens on
@@ -364,30 +368,28 @@ int ringnav_np_tick(widget_t *win, int force) {
     return ret;
 }
 
-/* Classic's Spotify or Internet Radio Now Playing closing: its art's slanted frame goes with it.
+/* Classic's Spotify or a source's Now Playing closing: its art's slanted frame goes with it.
  * Only the latest page's art: an old page destroyed after a new one set its own leaves that be. */
 static int stream_gone(void *ctx, event_t *event) {
     if (ctx != st.stream_art) return 0;
-    st.stream_art = st.stream_bar = (void *)0;
+    st.stream_art = (void *)0;
     coverflow_slant_close();
     return 0;
 }
-/* Classic's Spotify and Internet Radio Now Playing (spotify.c, radio.c) take the local page's
+/* Classic's Spotify and sources' Now Playing (spotify.c, source.c) take the local page's
  * places (NP_IPOD_*): the art, its box taller than wide, so paint_cover slants the image it shows
  * over its reflection (coverflow_slant, whose one frame is keyed by the image's url and pixels, so
  * the local page and this one never show each other's); the title's, artist's, album's and "3 of
  * 12"'s rows (text, any 0 left out); the times in "-9:59"'s boxes beside the bar, in Classic's
  * face, until the page fits them to its track (ipod_times); the bar, which the page paints with
- * ipod_bar, or with none a bar of its own, last so over the art's box, that paint_scrubber paints
- * always full and that takes no touch; the heart. 0 under the other themes, whose pages keep their
- * own layout. */
+ * ipod_bar; the heart. 0 under the other themes, whose pages keep their own layout. */
 int stream_ipod(widget_t *art, widget_t *const text[4], widget_t *elapsed, widget_t *remain,
                 widget_t *bar, widget_t *heart) {
     static const unsigned char dy[] = { 0, 34, 62, 90 }, h[] = { 28, 22, 22, 20 };
     if (theme()->np_track[0].n < 2) return 0;
     int reflect = (NP_IPOD_ART * SLANT_REFLECT_PCT + 99) / 100, bw = 375 - 2 * NP_IPOD_BAR_X;
     widget_move_resize(art, SPOT_ART_X, NP_IPOD_ART_Y, NP_IPOD_ART, NP_IPOD_ART + reflect);
-    st.stream_art = art, st.stream_bar = (void *)0;
+    st.stream_art = art;
     widget_on(art, EVT_DESTROY, stream_gone, art);
     for (unsigned i = 0; i < 4; ++i)
         if (text[i])
@@ -407,18 +409,13 @@ int stream_ipod(widget_t *art, widget_t *const text[4], widget_t *elapsed, widge
         widget_set_prop_int(times[i], "style:normal:font_size", NP_IPOD_TIME_PX);
         widget_set_prop_int(times[i], "style:normal:text_color", (int)0xffffffffu);
     }
-    if (!bar) {
-        bar = st.stream_bar =
-            widget_factory_create_widget(widget_factory(), "view", P(art, W_PARENT), 0, 0, 0, 0);
-        widget_set_sensitive(bar, 0);
-    }
     widget_move_resize(bar, NP_IPOD_BAR_X, NP_IPOD_BAR_Y, bw, NP_BAR_IPOD + SCRUB_REFLECT_ROWS);
     if (heart) widget_move_resize(heart, NP_IPOD_FAV_X, NP_IPOD_FAV_Y, 50, 50); /* local NP's */
     return 1;
 }
 
 #if M1PLUS
-/* A tap on the art opens the big cover, as the Q2's stock tap does: V2.1 opens it only from
+/* A tap on the art opens the big cover, as the Q2's stock tap does: V2.3 opens it only from
  * Enlarged Art's countdown, and binds its art no click. */
 static int np_art_click(void *ctx, event_t *event) {
     (void)ctx, (void)event;
@@ -430,7 +427,7 @@ static int np_art_click(void *ctx, event_t *event) {
 
 /* playing_page_init: stock builds the page and starts its 250 ms timer, then the iPod labels bind.
  * Require Output with none to play to: stock toasts, closes the window it was given and
- * returns STOP before it builds anything (0x53e4b4), so nothing binds. With no song loaded
+ * returns STOP before it builds anything (0x541fd4), so nothing binds. With no song loaded
  * (queue_loaded) an open that only looks (no context, or class 0xff: Home's row and card, the
  * Return hold, Quick Settings, the lock screen, a card app's "now") closes the window the same way,
  * as an iPod has no Now Playing then; a play (another class) opens as before. ponytail: the window
@@ -461,7 +458,7 @@ int ringnav_playing(widget_t *win, void *ctx) {
     st.np_cover = widget_lookup(win, VIEW_COVER, 1);
 #if M1PLUS
     if (st.np_cover) widget_on(st.np_cover, EVT_CLICK, np_art_click, (void *)0);
-    /* after stock's init bound V2.1's pair, so these run first: a paused touch scrubs
+    /* after stock's init bound V2.3's pair, so these run first: a paused touch scrubs
      * (np_bar_touch) */
     if (st.np_slider) {
         widget_on(st.np_slider, EVT_VALUE_CHANGING, np_bar_touch, (void *)0);
@@ -473,6 +470,7 @@ int ringnav_playing(widget_t *win, void *ctx) {
     st.np_bold = -1;
     st.np_slide = widget_lookup(win, "slide_view", 1);
     st.np_lrc = widget_lookup(win, "scroll_lrc", 1);
+    np_centred_open(win);
     st.lyric_song = st.lyric_rows_song = np_track(); /* no song change at the start */
     lyric_init();                                    /* the rows stock's init built */
     widget_t *lyric = widget_lookup(win, VIEW_LYRIC, 1);
@@ -557,7 +555,7 @@ static int bc_repaint(const void *info) {
  * and song name on its foot. Checked as the window paints; the image is decoded for its shape only
  * when the track, stock's cover of it or the image changes, and the box is sized again when that
  * shape or the box (a layout back to the square) changes. Stock names the player's one file per
- * kind by g_playcover_type (0x52d828), so one counts only once it is the type's and g_lastcover_url
+ * kind by g_playcover_type (0x5312e8), so one counts only once it is the type's and g_lastcover_url
  * is this track's, as Home's art; until then the art keeps the shape of g_lastcover_url's cover, or
  * the square once that changes. The file is decoded past the image manager's cached copy, which may
  * be the last track's; the file's size and time count too (np_art). Stock's
@@ -577,7 +575,7 @@ void bc_fit(widget_t *win) {
                  tk_str_end_with(name, "/tmp/hifi_album.jpg") ||
 #endif
                  tk_str_end_with(name, "/tmp/album_tidal.jpg");
-#if M1PLUS /* V2.1's types (coverflow_art.c player_covers) */
+#if M1PLUS /* V2.3's types (coverflow_art.c player_covers) */
     const char *own = type == 2                ? "/tmp/coverpic.jpg"
                       : type == 3 || type == 5 ? "/tmp/externpic.jpg"
                                                : "";
@@ -695,13 +693,18 @@ static void genre_fill(widget_t *win, widget_t *label, const char *text) {
         ng.genre_timer = timer_add(genre_step, (void *)0, MARQUEE_HOLD_MS);
 }
 
-/* Now Playing's info page: stock (0x53bc78, from its one call, NP_INFO_CALL in tools/build.py)
+/* Now Playing's info page: stock (0x53f798, from its one call, NP_INFO_CALL in tools/build.py)
  * writes "Label:value" lines and the folder alone. Each line gets ": ", a number its unit's space
  * ("35.92 MB", "16-bit", "950 kbps", "44.1 kHz"), the folder its Location label, and an unknown
  * value, en_US's first player_unknown ("Unknown Artist"), reads "Unknown". Classic's page has
  * rows (tools/ipod.py np_ipod, #204's): stock's label keeps the name and its <name>_value the
  * value, in the info role's face, the value in the theme's grey (written through the flip, its own
- * inverse on the half's paper and ink), the genre with them, not genre_fill's marquee. */
+ * inverse on the half's paper and ink), the genre with them, not genre_fill's marquee.
+ * While Now Playing has a card theme's rules (st.card_rules), the quality line a rule places
+ * (card_widgets.inc label_ipod_quality) too, filled before card_rules_apply shows it: the Format,
+ * the Bit Depth of a lossless PCM codec or else the Bitrate, and the Sample Rate, as their lines
+ * show them, " · " between and an unknown one left out: "FLAC · 24-bit · 96 kHz". The Format's
+ * unknown is stock's player_unknown or hciplayer's UNK. */
 int ringnav_np_info(widget_t *win) {
     static const char *const names[] = { "label_album", "label_genre",  "label_size",
                                          "label_year",  "label_encode", "label_bits",
@@ -714,6 +717,12 @@ int ringnav_np_info(widget_t *win) {
     getFormatString("player_location", where, sizeof where);
     const char *loc =
         *where && *where != '(' ? where : tr("Location"); /* a missing string reads "(key)" */
+    widget_t *ql = win && st.card_rules >> CARD_PLAYING & 1
+                       ? widget_lookup(win, "label_ipod_quality", 1)
+                       : (void *)0;
+    char q[96] = "", unknown[64] = "";
+    int pcm = 0, depth = 0;
+    if (ql) getFormatString("player_unknown", unknown, sizeof unknown);
     for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
         widget_t *label = win ? widget_lookup(win, names[i], 1) : (void *)0;
         char s[1024], out[1024 + sizeof where + 8];
@@ -728,6 +737,7 @@ int ringnav_np_info(widget_t *win) {
         else
             continue;
         while (*v == ' ') ++v;
+        int known = ql && i == 4 && strcmp(v, unknown) && strcmp(v, "UNK");
         if (!strcmp(v, "Unknown Artist")) v = tr("Unknown");
         char date[16];
         unsigned ymd = i == 3 ? (unsigned)atoi(v) : 0; /* stock's %d: a full date (tags.c) */
@@ -738,6 +748,17 @@ int ringnav_np_info(widget_t *win) {
         int len = (int)strlen(v), u = (int)strlen(unit);
         int split = u && len > u && !strcmp(v + len - u, unit) && v[len - u - 1] >= '0' &&
                     v[len - u - 1] <= '9';
+        if (known || (ql && split && (i == 7 || (i == 5 && pcm) || (i == 6 && !depth)))) {
+            unsigned at = (unsigned)strlen(q);
+            tk_snprintf(q + at, sizeof q - at, "%s%.*s%s", at ? " \xc2\xb7 " : "",
+                        split ? len - u : len, v, split ? units[i] : "");
+            depth |= i == 5;
+            if (i == 4) { /* hciplayer's lossless PCM codecs */
+                char k[8];
+                tk_snprintf(k, sizeof k, " %.5s ", v);
+                pcm = strstr(" FLAC ALAC APE WAV AIFF TAK ", k) != (void *)0;
+            }
+        }
         if (rows) {
             char key[24];
             tk_snprintf(key, sizeof key, "%s_value", names[i]);
@@ -765,5 +786,6 @@ int ringnav_np_info(widget_t *win) {
         }
         if (strcmp(out, s)) widget_set_text_utf8(label, out);
     }
+    if (ql && text_differs(ql, q)) widget_set_text_utf8(ql, q);
     return result;
 }

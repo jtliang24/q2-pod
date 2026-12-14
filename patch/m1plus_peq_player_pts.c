@@ -1,4 +1,4 @@
-/* M1 Plus: decoded(), LENGTH and the skip and stop flags at V2.1's hciplayer addresses
+/* M1 Plus: decoded(), LENGTH and the skip and stop flags at V2.3's hciplayer addresses
  * (tools/m1plus.py PLAYER_PROFILE passes them). patch/peq_player.c includes this where upstream's
  * stand (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS

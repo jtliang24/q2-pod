@@ -14,15 +14,16 @@
 #include "playback.h"
 #include "xiph.h"
 
-enum { ARTIST_ALBUMS = 1, RATED_ALBUMS, ALBUM_TRACKS, PLAYLISTS }; /* cf.scoped */
+enum { ARTIST_ALBUMS = 1, RATED_ALBUMS, ALBUM_TRACKS, PLAYLISTS, APP_COVERS }; /* cf.scoped */
 /* an artist's covers, its own, with albums it appears on: the Also Appears On… card, first */
 #define ALSO_CARD (cf.also && !cf.appearing)
+#define FAVS_CARD (cf.favs && !cf.appearing) /* the artist's Favourites card */
 /* after the albums: an artist's Also Appears On… and All albums (two or more), the rated albums'
  * Sort; none after the library's, whose Sort and Refresh are Cover Flow settings' Sort and Refresh
  * Cover Flow (coverflow_sort_step, coverflow_refresh_art), nor after the playlists */
 #define CARDS                                                                                      \
-    (cf.scoped == ARTIST_ALBUMS ? ALSO_CARD + (deque_size(cf.albums) > 1)                          \
-                                : cf.scoped && cf.scoped != PLAYLISTS)
+    (cf.scoped == ARTIST_ALBUMS ? ALSO_CARD + FAVS_CARD + (deque_size(cf.albums) > 1)              \
+                                : cf.scoped && cf.scoped != PLAYLISTS && cf.scoped != APP_COVERS)
 #define ABS(x) ((x) < 0 ? -(x) : (x))
 
 typedef struct {
@@ -58,6 +59,10 @@ typedef struct {
      * other (appears); 0 when it appears on none. */
     void *also;
     int appearing;
+    /* An artist's songs in My Fav (favourites_of), its Favourites card's, 0 for none; faving: the
+     * tracks shown are those. */
+    void *favs;
+    int faving;
 } cf_page_t;
 enum { PREPARING, COVERS, TRACKS };
 extern cf_page_t cf;
@@ -281,7 +286,6 @@ void draw_quad(shelf_t *f, int xl, int xr, int hl, int hr, const unsigned *tex, 
 int cf_floor(float x);
 int cf_round(float x);
 float cf_smooth(float x);
-void *opaque_frame(int w, int h, int format);
 int coverflow_hit(int frac, int x, int y);
 int fx_slots(void);
 void fx_close(void);
@@ -293,7 +297,11 @@ void panel_ink(void);
 extern int stock_home_trampoline(widget_t *win, void *ctx),
     stock_scan_folder_trampoline(void *, void *), stock_delete_song_trampoline(void *, void *),
     stock_file_created_trampoline(const char *),
-    stock_album_cover_trampoline(const char *, const char *, int, int);
+    stock_album_cover_trampoline(const char *, const char *, int, int),
+    stock_png_thumb_trampoline(const char *, const char *, int, int),
+    stock_jpeg_thumb_trampoline(const char *, const char *, int, int),
+    stock_picture_info_trampoline(const char *, int *, int *, int *, int *, int *),
+    stock_picture_probe_trampoline(const char *, int *, int *, int *, int *);
 
 /* coverflow_letters.c */
 float coverflow_enter_v(void);

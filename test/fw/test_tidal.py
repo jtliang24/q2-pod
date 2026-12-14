@@ -10,8 +10,7 @@ import pytest
 
 import host
 from conftest import O, Deques, Files, Game, claim, dir_readdir, high_halves, in_fork, libc, stock_stub
-from test_radio import Rd, Sp  # test_radio.py keeps the mirror
-from test_streaming import Td
+from test_streaming import Sp, Td
 
 TIDAL = '/mnt/mmc/.tidal'
 CACHE_SIZE = f'{TIDAL}/.cache-size'
@@ -589,17 +588,16 @@ def test_a_start_meanwhile_ends_the_wait_and_its_song_alone_plays(fw, queue, mcl
     assert w.played == [b'https://x/b.flac'] and w.ran == [b'/bin/sh /mnt/mmc/.a/run']
 
 
-# The URL goes to stock's player past ringnav_start_player, which moves Spotify and a station off the PCM and refuses
-# under a card game's sound: one started during the wait keeps it, and the song is dropped.
-@pytest.mark.parametrize('what', ['radio', 'game', 'spotify'])
+# The URL goes to stock's player past ringnav_start_player, which moves Spotify off the PCM and refuses under a card
+# game's sound: one started during the wait keeps it, and the song is dropped.
+@pytest.mark.parametrize('what', ['game', 'spotify'])
 @in_fork
 def test_something_else_started_during_the_wait_keeps_the_sound(fw, queue, mcl, what):
     w = Wake(fw, queue, mcl, running=False, answers_at=10 ** 6)
-    rd, gm, sp = fw.var('radio__rd', Rd), fw.var('addon__gm', Game), fw.var('spotify__sp', Sp)
-    on = {'radio': lambda: setattr(rd, 'active', 1) or setattr(rd, 'pid', 4321),
-          'game': lambda: setattr(gm, 'pid', 4321) or setattr(gm, 'audio', 1),
+    gm, sp = fw.var('addon__gm', Game), fw.var('spotify__sp', Sp)
+    on = {'game': lambda: setattr(gm, 'pid', 4321) or setattr(gm, 'audio', 1),
           'spotify': lambda: setattr(sp, 'active', 1) or setattr(sp, 'playing', 1)}
-    w.later = on[what]  # a station, a game with audio=1 or Spotify starts while the song waits
+    w.later = on[what]  # a game with audio=1 or Spotify starts while the song waits
     w.run(w.start(0))
     assert w.slept == 100000 and w.played == [] and w.ran == [b'/bin/sh /mnt/mmc/.a/run']
 
@@ -609,8 +607,8 @@ def test_something_else_started_during_the_wait_keeps_the_sound(fw, queue, mcl, 
 @in_fork
 def test_a_song_that_didn_t_wait_goes_whatever_else_plays(fw, queue, mcl):
     w = Wake(fw, queue, mcl, running=True)
-    rd = fw.var('radio__rd', Rd)
-    rd.active, rd.pid = 1, 4321
+    sp = fw.var('spotify__sp', Sp)
+    sp.active = sp.playing = 1
     for pos, url in (0, LOCAL), (1, b'https://x/b.flac'):
         w.run(w.start(pos))
         assert w.played[-1] == url
@@ -894,6 +892,16 @@ def test_partial_and_dot_files_never_count_nor_go(fw):
     assert trim(fw, card) == ['a.flac.tmp', 'b.flac'] and cached('.hidden') in card.files
 
 
+def test_a_finished_copy_with_tmp_in_its_name_counts_and_goes(fw):
+    """A copy is named for Tidal's artist and title, which may hold ".tmp": it is a download still being written
+    only when its name ends so, as the copy's .tmp and its remux's .tmp.tag.tmp do."""
+    named, plain, partial, remux = '42-3 a.tmp - b.flac', '43-3 c.flac', '44-3 d.tmp - e.flac.tmp', '44-3 d.flac.tmp.tag.tmp'
+    card = Card(fw, {CACHE_SIZE: b'512', **{cached(name): b'' for name in (named, plain, partial, remux)}})
+    card.sizes.update({cached(named): 400 * MB, cached(plain): 300 * MB, cached(partial): 4000 * MB, cached(remux): 4000 * MB})
+    card.ages.update({cached(named): 10, cached(plain): 20, cached(partial): 1, cached(remux): 2})
+    assert trim(fw, card) == [plain, remux, partial]  # 700 MB of finished copies: the oldest, the named one, goes
+
+
 def test_a_file_stat_cant_read_is_left_out(fw):
     card = Card(fw, {CACHE_SIZE: b'512', cached('a'): b'', cached('b'): b''})
     card.sizes.update({cached('a'): 400 * MB, cached('b'): 400 * MB})
@@ -931,7 +939,7 @@ class All:
         fw.mock('navigator_to_with_context', lambda path, info, *_: self.toasts.append(C.string_at(info + 8).decode()))
         fw.mock('fw_sem_post', lambda gate, *_: self.posts.append(gate))
         fw.mock('networkGetConnectStatus', lambda *_: self.net)
-        fw.mock('time_now_ms', lambda *_: self.t.ms)  # the UI loop's clock, as radio_poll's
+        fw.mock('time_now_ms', lambda *_: self.t.ms)  # the UI loop's clock
         fw.mock('tk_str_start_with', lambda s, p, *_: C.string_at(s).startswith(C.string_at(p)))  # AWTK's
         fw.mock('stock_tidaltrack_trampoline', lambda *_: self.stock_asks())
         fw.var('g_backlight_status', C.c_ubyte).value = 1
@@ -961,7 +969,7 @@ class All:
         return result
 
     def stock_asks(self):
-        """get_tidal_trackurl (0x483f5c on): a fetch in flight is dropped, the id set, the flag raised."""
+        """get_tidal_trackurl (0x4840dc on): a fetch in flight is dropped, the id set, the flag raised."""
         self.on_ask()
         self.flag.value = 0
         self.songid.value = self.ask_id.encode()
@@ -1512,7 +1520,7 @@ def test_tidal_poll_passes_at_most_8_saved_songs_a_second(fw, queue, mcl):
 
 
 def test_an_offline_press_leaves_download_all_s_dropped_fetch_nothing_to_start(fw, queue, mcl):
-    """Offline, stock's get_tidal_trackurl gives up before it sets the id or the flag (0x483f54): the flag Download
+    """Offline, stock's get_tidal_trackurl gives up before it sets the id or the flag (0x4840d4): the flag Download
     All raised comes down at the press, so the dropped fetch's thread doesn't fetch that song again to play it."""
     card = Card(fw)
     Cdn(fw, {URL: b'fLaC'})
@@ -1556,6 +1564,14 @@ def test_a_track_asked_for_wakes_the_stream_thread_once_after_stock_set_its_flag
     (_, stream), (_, wait), (_, baidu) = order[1:]
     assert order[0] == ('track', (1, 2, 3, 4)) and [k for k, _ in order] == ['track', 'post', 'wait', 'wait']
     assert stream == wait and baidu != stream  # Baidu's gate is never posted
+
+
+def test_a_stream_url_the_player_has_no_room_for_is_copied_as_none(fw):
+    url = fw.fn('ringnav_tidal_url', C.c_char_p, C.c_void_p, C.c_char_p)
+    for src, kept in ((b'a' * 1023, True), (b'a' * 1024, False), (b'a' * 1019 + b'}', False), (b'a' * 1018 + b'}', True), (None, False)):
+        dst = C.create_string_buffer(b'x' * 1100, 1100)  # stock's buffer is 1,024: nothing lands past it
+        assert url(C.addressof(dst), src) == (src or b'') * kept and dst.raw[1024:] == b'x' * 76
+        assert dst.value == (src or b'') * kept
 
 
 # Track lists, paged whole.

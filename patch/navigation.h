@@ -7,7 +7,7 @@
 #include "peq.h" /* libc/libcstl imports (deque_*, send) and the shared helpers */
 #include "playback.h"
 #include "stock.h"
-#include "m1plus_nav.h" /* the M1 Plus's declarations and V2.1 stand-ins (docs/m1plus-roadmap.md U1c) */
+#include "m1plus_nav.h" /* the M1 Plus's declarations and V2.3 stand-ins (docs/m1plus-roadmap.md U1c) */
 #if M1PLUS
 #include "m1plus_np_view.h"
 #endif
@@ -19,7 +19,7 @@
 #define MAX_ENTRIES 512
 #define POS_MEM 64
 #define B(p, o) (*(unsigned char *)((char *)(p) + (o)))
-#if M1PLUS /* V2.1's library pages are at ui/'s top, as its Home card click (0x533b80) opens them  \
+#if M1PLUS /* V2.3's library pages are at ui/'s top, as its Home card click (0x535780) opens them  \
             */
 #define LOCAL_UI ""
 #else
@@ -104,7 +104,7 @@ typedef struct {
     widget_t *sc_page, *sc_row[3]; /* Streaming's Configuration page, its cache rows and Erase's */
     int sc_armed;                  /* Erase Spotify Data pressed once: the next press erases */
 /* Streaming's services (svc): five fixed, and at most APPS_MAX card apps. */
-#define SVC_FIXED 5
+#define SVC_FIXED 4
 #define SVC_MAX (SVC_FIXED + APPS_MAX)
 #define SVC_HIDE 260 /* STREAMHIDE, "key,key" */
 #define SVC_PROP "ringnav_svc"
@@ -130,7 +130,7 @@ typedef struct {
         hide_folder, remind_daily, album_skip,
         crossfeed; /* crossfeed: Playback's level, 0 Off .. 3 High */
 #if M1PLUS
-    int knob_mode;    /* Display's Knob: 0 Volume (V2.1's own), 1 Navigation */
+    int knob_mode;    /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
     int knob_reverse; /* Display's Knob Up: 0 List Up (Previous), 1 List Down (Next) */
     void *bar_back;   /* the status bar's back chevron (img_back), whose tap is previous_back
                          (ipod-ui 4.2) */
@@ -182,7 +182,7 @@ typedef struct {
     int confirm_tray;
     widget_t *confirm_win;
 #if M1PLUS
-    int confirm_split; /* the V2.1 two-line prompt owns btn_enter */
+    int confirm_split; /* the V2.3 two-line prompt owns btn_enter */
 #endif
     int codec, codec_step, batt_mode;
     unsigned codec_timer, batt_key, bar_timer;
@@ -222,9 +222,8 @@ typedef struct {
     unsigned np_marquee;
     unsigned np_remain_timer; /* remain_due */
     unsigned np_fit_timer;    /* np_fit_due */
-    /* Classic's Spotify or Internet Radio Now Playing (stream_ipod): its slanted art's widget, and
-     * the radio's bar, always full */
-    widget_t *stream_art, *stream_bar;
+    /* Classic's Spotify or a source's Now Playing (stream_ipod): its slanted art's widget */
+    widget_t *stream_art;
     /* The selected row's marquee (marq_moved); Time in Title off (bar_title). */
     widget_t *marq_row, *marq_label;
     unsigned marq_timer;
@@ -239,7 +238,7 @@ typedef struct {
                                (m1plus_np_view.c) */
     unsigned np_repaint;    /* np_sync's repaint, after the frame that wrote the labels */
     unsigned char np_drag;  /* whose the local bar's touch is: 0 not decided yet, 1 the scrub's, 2
-                               V2.1's (np_bar_touch) */
+                               V2.3's (np_bar_touch) */
 #endif
     /* The lyrics (np_lyrics.c keeps the rest), of the song lyric_song, their rows built for
      * lyric_rows_song: lyric_held once the wheel or a drag moved them; lyric_glide while the glide
@@ -318,7 +317,6 @@ extern menu_t g_menu; /* the one row list load() fills */
 extern void *staged(int (*query)(void *), void *arg, int *count);
 extern int spot_key(widget_t *top, unsigned key), spot_open(void *ctx, event_t *event),
     spot_hold(widget_t *top);
-extern int radio_open(void *ctx, event_t *event);
 extern int games_open(void *ctx, event_t *event);
 extern int stock_keyup_trampoline(void *, event_t *), stock_touch_trampoline(void *, event_t *),
     stock_output_trampoline(int), stock_write_config_trampoline(int, const char *, const char *),
@@ -390,11 +388,11 @@ enum {
     DISPLAY_CONTROLS,
     DISPLAY_THEMES,
     DISPLAY_HIDE,
-    DISPLAY_SHORTCUT
+    DISPLAY_SHORTCUT,
+    DISPLAY_STARTUP
 };
 extern int library_music, library_first;
-extern void coverflow_paint(widget_t *w, canvas_t *canvas),
-    photos_paint(widget_t *w, canvas_t *canvas), photos_open(const char *root);
+extern void coverflow_paint(widget_t *w, canvas_t *canvas);
 int drill(widget_t *w);
 int into_mark(widget_t *w);
 int tile_in(widget_t *b, widget_t *row);
@@ -432,8 +430,15 @@ void bar_rate_room(int used);
 void bar_rate_paint(widget_t *bar, canvas_t *canvas);
 void clock_text(widget_t *label, int negative, int t);
 widget_t *list_row(widget_t *view, const char *icon, int (*click)(void *, event_t *), void *ctx);
+void pick_row(widget_t *view, int on, const char *name, int (*fn)(void *, event_t *), int ctx);
 int language_offered(void); /* language.c */
 int language_zh(void);      /* language.c: the language pack in use is Chinese */
+int language_ja(void);      /* language.c: the language pack in use is Japanese */
+/* language.c: the Language page's rows and pick, shared with Setup's Language screen */
+int language_rows(widget_t *view, void (*row)(widget_t *, int, const char *, int));
+int language_pick(int i, int ask);
+/* language.c: a key's text, as a label's tr_text shows it */
+const char *tr_key(const char *key);
 widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, event_t *),
                         void *ctx, int w, int into);
 void prop(widget_t *w, const char *name, int value);
@@ -543,9 +548,12 @@ int quick_volume(void);
 const char *quick_wheel_toggle(widget_t *top);
 
 /* flat.c */
-extern const unsigned flat_rest[2],
-    flat_ink[2]; /* final, [0] dark, [1] light; flat_quiet: theme.h */
+/* final, [0] dark, [1] light; flat_ink, and flat_quiet (theme.h), are flat_ink0 and flat_quiet0 as
+ * card_theme_load leaves them (a card theme's text and muted) */
+extern const unsigned flat_rest[2], flat_ink0[2], flat_quiet0[2];
+extern unsigned flat_ink[2];
 unsigned flat_on(void);
+unsigned flat_over(unsigned on);
 const char *flat_face(void);
 enum { BAR_PLAIN, BAR_SUNS, BAR_SPEAKERS }; /* flat_bar's marks */
 void flat_bar(widget_t *w, canvas_t *canvas, const rect_t *r, int part, unsigned rest, int marks);
@@ -558,6 +566,13 @@ void confirm_labels_flat(widget_t *w, canvas_t *canvas, int form);
 /* np_marks.c */
 void np_marks_page(widget_t *win);
 void np_marks(widget_t *w, canvas_t *canvas);
+
+/* np_centred.c */
+unsigned np_ground(void);
+void ground_fill(canvas_t *canvas, unsigned g, unsigned a);
+void np_centred_cover(void);
+void np_centred_paint(widget_t *w, canvas_t *canvas);
+void np_centred_open(widget_t *win);
 
 int to_page(void *ctx, event_t *event); /* settings.c: a row that opens the page ctx names */
 int hold_taken(const void *key); /* navigation.c: a Play/Pause hold taken: latch and swallow */
@@ -625,7 +640,7 @@ enum {
 #define INK_EDIT 15
 #define INK_TAB 10
 #define INK_BUTTON 5
-enum { PODCASTS = 1, AUDIOBOOKS, PHOTOS };
+enum { PODCASTS = 1, AUDIOBOOKS };
 enum { TONE_LIGHT = 2, TONE_RED = 3 }; /* columns of ACCENTS */
 int geom_val(int v) __attribute__((pure));
 extern const char *const MEDIA[];
@@ -663,18 +678,76 @@ extern const char *const np_pages[];
 extern const int setting_counts[];
 extern int *const setting_values[];
 /* card_theme.c */
+#define CT_SRC "/mnt/mmc/Q2Pod/theme.txt"
+#define CT_DST "/mnt/data/q2pod-theme"
+#define CT_PICK CT_DST ".pick" /* the picked installed theme's copy (theme_pick.c) */
+#define CT_TRY CT_DST ".try"   /* the starts that never got CT_TRY_MS into the copy, one digit */
+#define CT_MAX 16384
+/* The pick's copies of its theme's fonts and pictures, CT_FILE_MAX bytes at most (CT_SMALL_MAX for
+ * the last two, motion.png and select2.png): each there only while that theme has the file, and
+ * the pick's only while CT_PICK is there (theme_pick.c) */
+#define CT_REGULAR CT_PICK ".regular.ttf"
+#define CT_BOLD CT_PICK ".bold.ttf"
+#define CT_BAR CT_PICK ".bar.png"
+#define CT_SELECT CT_PICK ".select.png"
+#define CT_PLAYING CT_PICK ".playing.png"
+#define CT_BACKDROP CT_PICK ".backdrop.png"
+#define CT_MOTION CT_PICK ".motion.png"
+#define CT_SELECT2 CT_PICK ".select2.png"
+#define CT_FILE_MAX 131072
+#define CT_SMALL_MAX 65536
+#define CT_NAME 28 /* a name line's words: 24 characters, 27 bytes, and the NUL */
 void card_theme_load(void);
 const scheme_t *card_theme_row(const scheme_t *s);
 int card_theme_sets(int i);
 void card_theme_ran(void);
 void card_theme_poll(void);
 void card_theme_sync(void);
+int card_theme_head(char *text, unsigned n, char *name);
+int card_theme_on(void);
+const char *card_theme_name(void);
+enum { CAPS_BAR = 1, CAPS_HOME = 2 }; /* a card theme's caps lines: the bar's title, Home's rows */
+int card_theme_caps(unsigned *to, unsigned room, const unsigned *s, int what);
+const stops_t *card_theme_sep(const stops_t *own);
+#define STOCK_XX (sizeof LIST_INTO_WHITE - sizeof "list_into.png") /* its folder's length */
+int card_theme_knob(const scheme_t *S, const char *name, unsigned tint[2]);
+int card_theme_muted(unsigned *color);
+unsigned card_theme_quiet(void);
+/* theme_pick.c: Appearance → Theme's installed themes and Card Theme, after the built-ins
+ * (settings.c ringnav_display), the pick's copies gone, and IPOD THEME_ID read */
+void theme_pick_rows(widget_t *view);
+void theme_unpick(void);
+int theme_id(char *id);
+int restart_confirm(int setting, int value); /* settings.c */
+void restart_into(int setting, int value);   /* settings.c: restart_confirm's writes, no reboot */
 /* card_rules.c (card_rules_apply: peq.h) */
+int card_words(char *to, const char *s, unsigned n);
+int card_whole(const char *w, unsigned n, int *v);
 void card_rule_line(const char *q);
 void card_rules_clear(void);
 int card_rules_used(void);
 int card_rule_px(widget_t *w, int def);
 int card_rules_art_hidden(void);
+/* theme_fonts.c: a picked theme's regular.ttf and bold.ttf, and the face script.c's glyph hook
+ * draws a character in; face_file: script.c */
+void theme_fonts(int on);
+font_t *picked_face(const font_t *asked, unsigned chr);
+font_t *face_file(const char *path, const char *name, unsigned max);
+/* theme_pictures.c: a picked theme's pictures */
+void theme_pictures_on(int on);
+void theme_pictures_bar(widget_t *bar, canvas_t *canvas);
+int theme_pictures_select(widget_t *w, canvas_t *canvas, const rect_t *r);
+void theme_pictures_paint(widget_t *w, canvas_t *canvas);
+int theme_pictures_ground(void);
+/* theme_motion.c: a picked theme's motion lines; theme_fade_at a fade's start, 0 none */
+extern unsigned theme_fade_at;
+int theme_motion_words(const char *const *w, const unsigned *n, unsigned k);
+void theme_motion_clear(void);
+void theme_motion_pictures(unsigned *motion, unsigned *playing, int select2);
+void theme_motion_paint(widget_t *w, canvas_t *canvas);
+void theme_motion_row(widget_t *w, canvas_t *canvas, const rect_t *r);
+int theme_motion_ink(unsigned *c, unsigned ink);
+int theme_motion_off(void);
 
 static inline const unsigned *tones_of(int v) {
     const theme_t *T = theme();
@@ -733,9 +806,20 @@ void battery_paint(widget_t *w, canvas_t *canvas);
 void shortcut_rows(widget_t *view);
 void setting_text(int i);
 
+/* startup_pick.c: Display's Startup Screen picker (settings.c ringnav_display) */
+void startup_rows(widget_t *view);
+void startup_card_away(void); /* navigation.c ringnav_usbmode ends its job */
+
 /* system.c */
 void power_poll(void);
 int told_once(const char *src, const char *seen, const char *tmp);
+int shutdown_asked(void);
+extern const char *const shutdown_names[SHUTDOWN_TIMES];
+
+/* setup.c: the first-run Setup over Home (docs/internals.md#setup), polled from power_poll */
+void setup_poll(void);
+void setup_restart(void); /* restart_into: from Setup's Theme, Setup comes back on Tips */
+void setup_tips(void);    /* settings.c's System settings row: the Tips screen alone */
 
 /* side_seek.c: a dark hold of Previous or Next (ple_key's phases) */
 int side_seek(unsigned key, int phase);
@@ -771,6 +855,7 @@ int era_menu(void *ctx, event_t *event);
 int era_sql(const char *sql, int (*row)(void *, int, char **, char **), void *ctx);
 int long_songs(void *ctx, event_t *event);
 void *songs_by_path(const char *const *paths, unsigned n);
+int path_query(void *sql);
 /* library_scan.c: Update Library's walk, a song's answer and its row's UPDATE (tags.c
  * tags_refresh); the page's Full scan row */
 void scan_untagged(void);
@@ -793,6 +878,9 @@ int tidal_downloads(void *ctx, event_t *event);
 
 /* tags.c */
 int scan_quote(char *sql, unsigned cap, unsigned *n, const char *s);
+
+/* folder_delete.c */
+unsigned sh_quoted(char *cmd, unsigned n, const char *fmt, const char *path);
 
 /* ratings.c */
 enum { RATE_SONGS, RATE_ALBUMS, RATE_ARTISTS }; /* the tables rate_keep and rate_kept take */
@@ -855,10 +943,12 @@ int qm_own_songs(void); /* queue_menu.c: the class a row of songs' own add takes
 int search_rows(widget_t *win, widget_t *view); /* library_lists.c: Search's tab, for a hold */
 /* The most songs one Add to Playlist adds (playlists.c pl_add_songs): the editor's PLE_ROWS, and
  * the bound on how long an add runs behind the picker, a slice a pass of the UI's loop. Stock's add
- * has no limit: batch_add_file (0x4ff344) runs a copy check, a highest-id read and an insert
+ * has no limit: batch_add_file (0x502d44) runs a copy check, a highest-id read and an insert
  * committed on its own for each song, and reads a folder file's tags first. ponytail: the
  * editor's number, to tune on a Q2. */
 #define PL_ADD_MAX 500
+void playlist_save_queue(void *queue);
+int pl_add_one(int cls, void *r, int into, int dest);
 int qm_playlist_gone(void *ctx, event_t *event);
 int qm_playlist_pick(void *ctx, event_t *event);
 int ple_key(unsigned key, int phase);
@@ -870,6 +960,7 @@ void pl_fit(widget_t *button);
  * file is gone are pointed at their library twins, over page (its title reads Working… meanwhile)
  * or the covers. */
 void repair_playlist(widget_t *page, int cd_num);
+void favourites_poll(void);
 
 /* bt_handover.c: best-effort silence before a takeover's existing gain increase and exit. */
 int bt_handover_route(void);
@@ -921,6 +1012,9 @@ extern const unsigned standby_hours[4];
 char *svc_find(char *hide, int i);
 void svc_hidden(char *s);
 int stream_config(void *ctx, event_t *event);
+int pod_click(void *ctx, event_t *event);
+void pod_label(widget_t *label, int i);
+int theme_setup(int t);
 extern const char *const lock_names[4];
 int lock_choice(void);
 void lock_set(int choice);
@@ -933,6 +1027,7 @@ void bar_place(widget_t *w, int y, int h);
 const char *bar_title_of(widget_t *win, widget_t **label);
 void bar_sync(widget_t *bar);
 void paint_battery(widget_t *w, canvas_t *canvas);
+void quick_battery(widget_t *w, canvas_t *canvas); /* M1 Plus */
 
 /* now_playing.c */
 void scrub_end(void);
@@ -948,5 +1043,11 @@ void bc_fit(widget_t *win);
 
 /* carousel.c */
 void home_step(widget_t *w, int dir, unsigned now, int jump);
+
+/* source.c: its Now Playing's bar and glyph (ringnav_paint), cover (paint_cover) and name, for
+ * Classic's title bar (bar_title_of) */
+void source_paint(widget_t *w, canvas_t *canvas);
+widget_t *source_art(void);
+const char *source_name(void);
 
 #endif

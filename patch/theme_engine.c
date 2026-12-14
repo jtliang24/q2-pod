@@ -26,8 +26,9 @@ static char shortcut_id[16] __attribute__((section(".scratch")));
 
 /* Light Mode (docs/ipod.md#light-mode): a neutral colour, its channels within LIGHT_SPREAD, flipped
  * per channel from black to the light half's paper and white to its ink (LIGHT_PAPER and LIGHT_INK
- * unless the scheme sets them), each channel to the paper's own; any other hue, and the alpha byte,
- * as they are. flip takes a color_t, flip_rgb a 0xRRGGBB. */
+ * unless the scheme sets them), each channel to the paper's and the ink's own (a card theme's text
+ * is a coloured ink); any other hue, and the alpha byte, as they are. flip takes a color_t,
+ * flip_rgb a 0xRRGGBB. */
 int neutral(unsigned c) {
     unsigned hi = 0, lo = 255;
     for (int s = 0; s < 24; s += 8) {
@@ -47,20 +48,23 @@ static const scheme_t *light_row(void);
 static inline __attribute__((always_inline)) unsigned flip_in(unsigned c, int rgb) {
     if (!neutral(c)) return c;
     const scheme_t *S = light_row();
-    unsigned ink = S->ink & 255, out = c & 0xff000000u;
-    for (int s = 0; s < 24; s += 8)
-        out |= flip_v(c >> s & 255, S->paper >> (rgb ? s : 16 - s) & 255, ink) << s;
+    unsigned out = c & 0xff000000u;
+    for (int s = 0; s < 24; s += 8) {
+        int o = rgb ? s : 16 - s;
+        out |= flip_v(c >> s & 255, S->paper >> o & 255, S->ink >> o & 255) << s;
+    }
     return out;
 }
 unsigned flip(unsigned c) { return flip_in(c, 0); }
 unsigned flip_rgb(unsigned c) { return flip_in(c, 1); }
 unsigned flip_if(int on, unsigned c) { return on ? flip_rgb(c) : c; }
-/* The grey whose flip is v, by the paper's mean channel and the ink; v itself unflipped. */
+/* The grey whose flip is v, by the paper's and the ink's mean channels; v itself unflipped, and
+ * where the two means are one (a coloured ink on a page as bright, by the mean). */
+static int mean(unsigned c) { return (int)((c >> 16) + (c >> 8 & 255) + (c & 255)) / 3; }
 unsigned unflip(unsigned v) {
     if (!ipod_paper()) return v;
     const scheme_t *S = light_row();
-    int p = (int)((S->paper >> 16) + (S->paper >> 8 & 255) + (S->paper & 255)) / 3,
-        u = ((int)v - p) * 255 / ((int)(S->ink & 255) - p);
+    int p = mean(S->paper), d = mean(S->ink) - p, u = d ? ((int)v - p) * 255 / d : (int)v;
     return (unsigned)(u < 0 ? 0 : u > 255 ? 255 : u);
 }
 
@@ -271,7 +275,7 @@ _Static_assert(sizeof np_pages / sizeof *np_pages == NP_N, "one page per NP_* la
 /* The Now Playing page: the theme's layout, which Centred Now Playing forces to NP_CENTRED. */
 int np_layout(void) { return setting(SETTING_NPCENTRED) ? NP_CENTRED : theme()->np_layout; }
 /* Shortcut with no key (or a value this build does not know, such as an old build's reading of a
- * newer one) is Favourites. SHORTCUT_NONE is read as it is: the picker and Home's row ask for it
+ * newer one) is Playlists. SHORTCUT_NONE is read as it is: the picker and Home's row ask for it
  * (ipod_home_shown); the carousel's card, which cannot leave, takes the default
  * (shortcut_target). SHORTCUT_APP is the card app shortcut_app names. */
 int shortcut(void) {
@@ -280,7 +284,7 @@ int shortcut(void) {
             */
     if (st.shortcut == 6) return 3;
 #endif
-    return st.shortcut < SETTING_N_SHORTCUT && st.shortcut != 10 ? st.shortcut : 3;
+    return st.shortcut < SETTING_N_SHORTCUT && st.shortcut != 10 ? st.shortcut : 7;
 }
 const char *shortcut_app(void) { return accent(), shortcut_id; }
 /* The picker's choice: v, and for SHORTCUT_APP the app's id, saved. */
@@ -297,7 +301,7 @@ void shortcut_set(int v, const char *id) {
  * cards too); a card left out would need re-adding with the setting. */
 static int shortcut_target(void) {
     int s = shortcut();
-    return s == SHORTCUT_NONE ? 3 : s;
+    return s == SHORTCUT_NONE ? 7 : s;
 }
 /* Whether the Shortcut opens a card app (coverflow_home.c's pane: its pane.png, else the Games
  * icon). */
@@ -322,13 +326,11 @@ int ipod_light(void) {
 /* The Theme picker's rows, by stored THEME: Minimal, Modern, Classic, Classic Modern. Status Bar's
  * values are its first three. */
 #if M1PLUS
-const unsigned char theme_rows[] = {
-    0, 1
-}; /* Minimal, Modern: Classic and Classic Modern are unported */
+const unsigned char theme_rows[] = { 0, 1 };
 #else
 const unsigned char theme_rows[] = { 0, 2, 1, 3 };
 #endif
-_Static_assert(sizeof theme_rows == THEME_N, "a row per theme");
+_Static_assert(THEME_ROWS <= THEME_N, "a row per offered theme");
 /* Status Bar's look: the theme whose fill, battery, play state and icon rows (bar.icons) the bar
  * paints, Status Bar's value in the picker's order, 0 the theme's own. The row is still the booted
  * set's, so a change needs no restart.
@@ -365,18 +367,18 @@ const char *const shortcut_names[SETTING_N_SHORTCUT] = {
     N_("Shuffle"),       N_("Games"),
     N_("Playlists"),     N_("Podcasts"),
     N_("Audiobooks"),    [SHORTCUT_NONE] = N_("None"),
-    N_("Rated Artists")
+    N_("Rated Artists"), N_("Sleep Timer")
 };
-_Static_assert(SHORTCUT_RATED_ARTISTS + 1 == SETTING_N_SHORTCUT, "Rated Artists is the last");
+_Static_assert(SHORTCUT_SLEEP + 1 == SETTING_N_SHORTCUT, "Sleep Timer is the last");
 /* The Shortcut's name: coverflow_home.c's pane compares it, and tr() shows it. */
 const char *ipod_home_shortcut(void) {
     int s = shortcut_target();
     return s == SHORTCUT_APP ? addon_name_of(shortcut_app()) : shortcut_names[s];
 }
 /* Podcasts and Audiobooks (docs/internals.md#podcasts-and-audiobooks): the card's top-level
- * folders of these names, case aside, browsed in folder_page from there; Photos opens photos.c.
+ * folders of these names, case aside, browsed in folder_page from there.
  * The Library's rows (home.c) show them translated. */
-const char *const MEDIA[] = { N_("Podcasts"), N_("Audiobooks"), N_("Photos") };
+const char *const MEDIA[] = { N_("Podcasts"), N_("Audiobooks") };
 int home_shortcut_open(void *ctx, event_t *event) {
     int s = shortcut_target();
     if (s == SHORTCUT_APP) { /* the app's row pressed, wherever it is */
@@ -388,6 +390,8 @@ int home_shortcut_open(void *ctx, event_t *event) {
     }
     if (s == 4) return rated_albums(ctx, event);
     if (s == SHORTCUT_RATED_ARTISTS) return rated_artists(ctx, event);
+    if (s == SHORTCUT_SLEEP) /* stock's Sleep Timer page, Power's first row */
+        return navigator_to_with_context("systemset/sleepshutdown_page", (void *)0);
     if (s == 5) return shuffle_menu(ctx, event);
     if (s == 6) return games_open(ctx, event);
     if (s == 8 || s == 9) return media_click((void *)(long)(s == 8 ? PODCASTS : AUDIOBOOKS), event);
@@ -429,8 +433,7 @@ unsigned accent_tone(int tone) {
  * Crimson is the identity. Light Mode (light) puts the red share over paper instead: a tint over
  * black becomes the same tint of tone over the light half's paper, its grey part flipped. */
 unsigned red_map(unsigned c, unsigned tone, unsigned glyph, int light) {
-    unsigned paper = light ? light_row()->paper : 0;
-    int ink = light ? (int)(light_row()->ink & 255) : 0;
+    unsigned paper = light ? light_row()->paper : 0, ink = light ? light_row()->ink : 0;
     static const int red[3] = { STOCK_RED >> 16, STOCK_RED >> 8 & 255, STOCK_RED & 255 };
     const int sum = red[0] + red[1] + red[2];
     int ch[3] = { c & 255, c >> 8 & 255, c >> 16 & 255 }, s = ch[0] + ch[1] + ch[2], d = 0, dd = 0;
@@ -448,7 +451,8 @@ unsigned red_map(unsigned c, unsigned tone, unsigned glyph, int light) {
         if (miss > RED_TOLERANCE || miss < -RED_TOLERANCE) return c;
         int p = (int)(paper >> (16 - 8 * i) & 255),
             v = t * (int)(tone >> (16 - 8 * i) & 255) / 4096 +
-                (light ? (t < 4096 ? 4096 - t : 0) * p / 4096 - k * (p - ink) / 255
+                (light ? (t < 4096 ? 4096 - t : 0) * p / 4096 -
+                             k * (p - (int)(ink >> (16 - 8 * i) & 255)) / 255
                        : k * (int)(glyph >> (16 - 8 * i) & 255) / 255);
         out |= (unsigned)(v < 0 ? 0 : v > 255 ? 255 : v) << 8 * i;
     }

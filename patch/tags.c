@@ -59,7 +59,7 @@ void crash_note(const char *path, const char *file, const char *log, unsigned ev
 }
 static unsigned scan_counts[2];
 
-/* toolsGetMusicInfo's TagLib branch (0x5d8cdc-0x5d9128) for an Ogg file whose comment header is
+/* toolsGetMusicInfo's TagLib branch (0x5dcc8c-0x5dd0d8) for an Ogg file whose comment header is
  * over OGG_TAGS_MAX, from xiph.c's fields: each text field through stock's toolsFixId3ErrorCode as
  * libtag_c's pair of copies (Latin-1, UTF-8) and isLatin1 would reach it, then strcpy'd (the genre
  * through GENRE_COPY's ringnav_genre_copy); year, track() split into disc (high half, +0x684) and
@@ -269,9 +269,6 @@ int ringnav_scan_refresh(void *row, const char *table, int type) {
     if (known >= 0) return known;
 #endif
     int exists = toolsCheckItemExist(row, table, type);
-#if M1PLUS /* V2.1 keeps the song limit: a new row at capacity is skipped (m1plus_scan_room.c) */
-    if (!exists && songs) return m1_scan_full();
-#endif
     if (exists && songs) tags_refresh(row, 0);
     return exists;
 }

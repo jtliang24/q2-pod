@@ -1,7 +1,7 @@
 /* M1 Plus: a page's title-bar back button, pressed by Previous in Knob: Navigation.
  * patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* A page's title-bar back button: V2.1's, which each page's init makes in navbar_btnreturn_style
+/* A page's title-bar back button: V2.3's, which each page's init makes in navbar_btnreturn_style
  * with on_back_onclick as its click (its pages take no Return). The first one showing, depth first.
  * A widget with no style reads NULL, not the default (value_str of a NULL string). The payload's
  * own pages have none: the status bar's chevron (previous_back) closes them with a Return. A
@@ -55,7 +55,7 @@ static int previous_back(const void *info) {
     char click[0x30];
     if (button && widget_get_prop_bool(button, "enable", 1))
         stock_dispatch_trampoline(button, pointer_event_init(click, EVT_CLICK, button, 0, 0));
-    /* A V2.1 dialog without one (Now Playing's ⋯ menu and its queue) closes, as its tap outside
+    /* A V2.3 dialog without one (Now Playing's ⋯ menu and its queue) closes, as its tap outside
      * does: the queue's own close is navigator_back (dialog_playqueue_dialog_init). */
     else if (!button && top && !tk_strcmp(widget_get_type(top), "dialog"))
         navigator_back();
@@ -131,11 +131,11 @@ int chevron_input(void *e) {
 /* The status bar's play state is a Play/Pause button (ipod-ui 4.2), over BAR_PLAY_HIT_W round the
  * icon wherever the right group has put it, the bar's height, only while the bar shows it and takes
  * the touch: no dark or locked screen, dialog or full-screen page, which all have that press for
- * themselves. V2.1 keeps the press and its moves, so a pull down from here still opens its dropdown
+ * themselves. V2.3 keeps the press and its moves, so a pull down from here still opens its dropdown
  * (on_wm_tsmove_fun); only the lift's x changes, out of the x 80 to 270 where on_wm_tsup_fun opens
  * the VOLUME page, which still resets the power timers. A still tap is the Play key itself, so it
  * follows whichever player the key does; a drag is nothing. The rest of the bar keeps VOLUME, but
- * not on the lock screen, which V2.1's handler doesn't check: there a lift from a press in the bar
+ * not on the lock screen, which V2.3's handler doesn't check: there a lift from a press in the bar
  * changes as the icon's does. A press from lower down is the lock screen's own gesture, its lift
  * left alone. */
 static int bar_play_key(const void *unused) {
@@ -189,12 +189,12 @@ void bar_key_target(void *e) {
 }
 
 /* Display's Knob: Navigation. The knob's turns are Previous and Next (volume up is Previous, up the
- * list, unless Knob Up: List Down) and its press Centre, on their release, which is where V2.1
- * changes the volume (on_wm_keyup_fun opens the volume dialog for 220/221); V2.1 binds no key-down
+ * list, unless Knob Up: List Down) and its press Centre, on their release, which is where V2.3
+ * changes the volume (on_wm_keyup_fun opens the volume dialog for 220/221); V2.3 binds no key-down
  * handler. Only where ringnav navigates: elsewhere the turn would do nothing, so Now Playing, the
  * volume dialog, Bluetooth receiver and USB DAC modes (their pages are no context, and usable()
  * leaves both modes to stock) and a dark screen keep the volume. Now Playing's press is the scrub's
- * (m1plus_nav_np.c), taken before V2.1's key-up. */
+ * (m1plus_nav_np.c), taken before V2.3's key-up. */
 int knob_gate(void) { /* m1plus_quick_knob.c too */
     pod_settings();
     /* Bluetooth receiver mode keeps the knob's volume: usable() no longer refuses it (1.3.8, the
@@ -207,7 +207,7 @@ static int knob_nav_active(void) {
            allowed_top(window_manager_get_top_window(window_manager()));
 }
 int ringnav_knob_nav(void) { return knob_nav_active(); }
-/* Previous is Back wherever ringnav navigates, and on V2.1's pages that keep the knob's volume but
+/* Previous is Back wherever ringnav navigates, and on V2.3's pages that keep the knob's volume but
  * have a back button: its sliders (Channel Balance, Startup and Max Volume, Brightness, Bluetooth
  * volume, and the payload's Crossfade, on Startup Volume's page) and the lock screen's About. On
  * V039m Previous stayed a media key there. Now Playing's enlarged art and Spotify's page, with its
@@ -219,10 +219,10 @@ static int knob_back_active(void) {
                                 tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") &&
                                 tk_strcmp(widget_get_prop_str(top, "name", ""), "spotify_page"));
 }
-/* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.1's key-long
+/* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.3's key-long
  * for it (after KEY_HOLD_MS: ringnav_hold_wait), opens Now Playing, as Return's hold does on the Q2
  * (or goes Home, with Hold Return: Home). Home keeps Previous a track key but on its Settings list,
- * and Now Playing V2.1's own hold. The latch spends its release (m1plus_nav_knob.inc), which would
+ * and Now Playing V2.3's own hold. The latch spends its release (m1plus_nav_knob.inc), which would
  * go back. */
 static int previous_returns(unsigned key) {
     void *top = window_manager_get_top_window(window_manager());
@@ -236,7 +236,7 @@ static int hold_previous(unsigned key) {
     m1_return_latch = 1;
     return 1;
 }
-/* Hold time (HOLD_KEYS in tools/m1plus.py): V2.1's input_device_status has one timer for all held
+/* Hold time (HOLD_KEYS in tools/m1plus.py): V2.3's input_device_status has one timer for all held
  * keys, which looks every 1000 ms and fires a key's long press once it is held 1000 ms, Power's at
  * every look. The timer now looks every 50 ms, and this replaces its test of the press (+0 key, +8
  * time): Play/Pause and Previous where it is Return (previous_returns) fire after KEY_HOLD_MS, as
