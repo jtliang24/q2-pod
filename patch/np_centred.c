@@ -242,9 +242,11 @@ static int gone(void *win, event_t *event) {
     return 0;
 }
 
-/* ringnav_playing, once stock's init has built the page and st.np_* are bound: Centred's page
- * takes its icons, page changes and touch, and shows the icons */
+/* ringnav_playing, once stock's init has built the page and st.np_* are bound: the Q2's Centred
+ * page takes its icons, page changes and touch, and shows the icons. M1 keeps its transport
+ * visible on its stock-style Centred page. */
 void np_centred_open(widget_t *win) {
+    if (M1PLUS) return;
     stop_timer(&nc.timer);
     nc.win = nc.icons = (void *)0;
     nc.read = 0;
