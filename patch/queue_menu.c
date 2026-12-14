@@ -922,13 +922,16 @@ static int qm_open(const void *unused) {
     return 0;
 }
 
+#if !M1PLUS
+#define LP_TOUCH 0
+#endif
 /* A playlist's hold, from its row or its cover: the list's own menu, at its index in the live list
  * (p_deque_playlist), which its More page takes. A cover's title is the name the covers show: the
  * live list keeps a renamed one's old name until its page is on top again. */
 static int qm_list_hold(unsigned at, char *key, void *cover) {
     void *lists = P(p_deque_playlist, 0);
     void *r = lists && at < deque_size(lists) ? deque_at(lists, at) : 0;
-    if (!key || !r || !(qm.qm_timer = timer_add(qm_open, (void *)0, 0))) return 0;
+    if ((!key && !LP_TOUCH) || !r || !(qm.qm_timer = timer_add(qm_open, (void *)0, 0))) return 0;
     qm.qm_kind = QM_PLAYLIST;
     const char *name = cover ? P(cover, REC_TITLE) : 0;
     tk_snprintf(qm.qm_name, sizeof qm.qm_name, "%s", name ? name : "");
@@ -936,12 +939,10 @@ static int qm_list_hold(unsigned at, char *key, void *cover) {
     st.qm_idx = at;
     st.qm_rows = deque_size(lists);
     qm.qm_hash = rec_hash(r);
-    return hold_taken(key);
+    if (LP_TOUCH) st.qm_press = 0;
+    return hold_taken(LP_TOUCH ? 0 : key);
 }
 
-#if !M1PLUS
-#define LP_TOUCH 0
-#endif
 /* The hold: the same gates and row as a centre press, over the stock showlist or Coverflow's
  * own tracks (row count checked), or the album at the centre of Coverflow's covers. A Search
  * result's row is its Library list's (search_cls): stock's queries fill its records through the
@@ -981,12 +982,12 @@ int qm_hold(void) {
     int kind = contexts[context_id(name)].kind;
     void *album = coverflow_album(top), *cover = coverflow_playlist(top);
     char *key = play_key();
+#if M1PLUS
+    if (LP_TOUCH && (album || cover) && !coverflow_centre(st.lp_x, st.lp_y)) return 0;
+#endif
     if (cover)
         return qm_list_hold(playlist_index(I(cover, REC_DISC)), key, cover); /* by its cd_num */
     if (album) {
-#if M1PLUS
-        if (LP_TOUCH && !coverflow_centre(st.lp_x, st.lp_y)) return 0;
-#endif
         if ((!key && !LP_TOUCH) || !(qm.qm_timer = timer_add(qm_open, (void *)0, 0))) return 0;
         qm.qm_kind = QM_COVERALBUM;
         qm.qm_cls = CLASS_ALBUMS;

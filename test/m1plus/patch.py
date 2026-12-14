@@ -11771,6 +11771,24 @@ if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… 
     m.heads=[m.lists[0],new_one,m.lists[2]]; pl_front(m); assert cover_cd(m)==11
     m.press(100); assert m.hold()==11 and m.release()==0 and m.nodes[m.title]['text']=='Renamed',m.nodes[m.title]['text']
     m.pick(3 if is_m1plus else 4); m.advance(0); assert m.more==[1] if is_m1plus else m.opened[-1]==('localmusic/playlistsmore_page',1); passed()
+if is_m1plus:
+    # Playlists' centre cover at (160, 140): a tap clicks its stock row. A hold opens its menu and
+    # even a release delivered to the covers' page cannot click that row.
+    x,y=O['CF_CX'],140
+    for held in (False,True):
+        m=PlaylistCoverMachine(); m.word(m.slide+O['SLIDE_INDEX'],1); m.advance(0)
+        view=m.node('scroll_view','playlist_scrollview'); row=m.node('list_item','1')
+        m.nodes[m.under]['children'].append(view); m.nodes[view]['children'].append(row)
+        m.word(view+O['W_PARENT'],m.under); m.word(row+O['W_PARENT'],view)
+        m.clicks=[]
+        if held:
+            assert touch_hold(m,6,y,1000) is None and m.top==m.page
+        cf_touch(m,[('EVT_POINTER_DOWN',x,y,0)])
+        if held:
+            assert touch_hold(m,x,y,1000)==m.page
+            assert m.labels()==PL_COVER_MENU[:-1]+['Import Playlists'] and m.nodes[m.title]['text']=='List 1'
+        cf_touch(m,[('EVT_POINTER_UP_BEFORE',x,y,10)]); m.advance(0)
+        assert m.clicks==([] if held else [row]); passed()
 if not is_m1plus:  # the M1's: M1PlaylistCovers, on V2.3's page
     # New Playlist and Select Playlists… (playlists.c playlists_edit): the covers close (coverflow_playlists_close) and New
     # runs as the page's own: Classic's row's target, Minimal's toolbar button, stock's dialog either way. Select Playlists…

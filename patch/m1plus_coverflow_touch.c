@@ -14,8 +14,8 @@ static int back_corner(int x, int y) {
     return xy[0] < M1_BACK_W && xy[1] < 48;
 }
 
-/* A touch long-press's point (screen pixels) on the centre cover, whose album menu it opens
- * (navigation.c qm_hold), at rest. */
+/* A touch long-press's point (screen pixels) on the centre cover at rest, for its album or
+ * playlist hold menu (queue_menu.c qm_hold). */
 int coverflow_centre(int x, int y) {
     if (!cf.slide || cf.screen != COVERS || P(cf.slide, SLIDE_ANIMATOR) ||
         I(cf.slide, SLIDE_OFFSET))

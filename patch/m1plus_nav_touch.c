@@ -38,8 +38,9 @@ static int lp_select(void *top) {
 static int lp_page(void *top) {
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
     int ctx = top ? context_id(name) : -1;
-    return ctx >= 0 && (contexts[ctx].kind >= CTX_FOLDER || m1_page_tracks(top) ||
-                        coverflow_album(top) || !tk_strcmp(name, "spotbrowse_page"));
+    return ctx >= 0 &&
+           (contexts[ctx].kind >= CTX_FOLDER || m1_page_tracks(top) || coverflow_album(top) ||
+            coverflow_playlist(top) || !tk_strcmp(name, "spotbrowse_page"));
 }
 
 static int lp_fire(const void *unused) {
