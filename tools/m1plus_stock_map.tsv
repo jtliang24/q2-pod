@@ -12,6 +12,7 @@ demo	0x4aa224	0x160	standby_row	Power's standby_listitem0 with the window as ctx
 demo	0x4abf8c	0x2d0	saver_pick	The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six pictures' clicks to it): the picture's index into pdeq_screensaverlist, saved and checked
 demo	0x4ace28	0x238	specfolder_click	Scan Folders' row click: the table's on_create_row (0x4ac378) binds it to a row's click (widget_child_on, 0x10c), the window its ctx. Left of TICK_COLUMN it ticks the row (set_selectindex), past it opens it (specfolder_enter)
 demo	0x4c708c	0x34	tidal_login_back	The Tidal login page's back button: bal navigator_back_to_home with its $t9. Named by what tools/m1plus.py and patch/m1plus_* say of it
+demo	0x4c70c0	0x354	tidal_login_timer	The Tidal login page's 500 ms timer (tidal_tidal_userlongin_init's widget_add_timer): starts the device-code request and polls its thread with pthread_kill. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x4d75f0	0x238	device_set_volume	V2.3's set_devicevolume (M1PLUS_FUNCTION_ALIASES)
 demo	0x4d7860	0x144	config_outputchannel	V2.3's set_outputchannel (M1PLUS_FUNCTION_ALIASES)
 demo	0x4dac1c	0x84	batch_init_selectrecord	V2.3's select_recordinit (M1PLUS_FUNCTION_ALIASES): The batch record (pvec_selectrecord): n rows unselected, then one row's selection toggled

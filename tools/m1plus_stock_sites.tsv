@@ -57,6 +57,14 @@ demo	0x4ba5b4	0x4	tidal_tidal_main_init	`lw $25, GOT[navigator_to]` (2nd of 33 s
 demo	0x4ba5b8	0x4	tidal_tidal_main_init	the only call to navigator_to; tools/m1plus.py TIDAL_LOGIN
 demo	0x4c709c	0x4	tidal_login_back	`lw $25, GOT[navigator_back_to_home]`, before the only call to navigator_back_to_home; tools/m1plus.py LOGIN_BACK
 demo	0x4c70a8	0x4	tidal_login_back	the only call to navigator_back_to_home; tools/m1plus.py CALL_SITES
+demo	0x4c7148	0x4	tidal_login_timer	the load of $25 for the only call to pthread_create, after "qrcode_image"; tools/m1plus.py LOGIN_POLL
+demo	0x4c7170	0x4	tidal_login_timer	`move $7, $zero` (1st of 2 such), before the only call to pthread_create, after "qrcode_image"; tools/m1plus.py LOGIN_POLL
+demo	0x4c7174	0x4	tidal_login_timer	`lw $6, GOT[userRequestUriThd]` (2nd of 3 such), before the only call to pthread_create, after "qrcode_image"; tools/m1plus.py LOGIN_POLL
+demo	0x4c717c	0x4	tidal_login_timer	the only call to pthread_create, after "qrcode_image"; tools/m1plus.py CALL_SITES
+demo	0x4c71b0	0x4	tidal_login_timer	the load of $25 for the only call to pthread_kill, after "qrcode_image"; tools/m1plus.py CALL_SITES
+demo	0x4c71b4	0x4	tidal_login_timer	the only call to pthread_kill, after "qrcode_image"; tools/m1plus.py CALL_SITES
+demo	0x4c71b8	0x4	tidal_login_timer	`move $5, $zero`, the delay slot of the only call to pthread_kill, after "qrcode_image"; tools/m1plus.py CALL_SITES
+demo	0x4c71bc	0x4	tidal_login_timer	`addiu $3, $zero, 0x3`, after "qrcode_image"; tools/m1plus.py LOGIN_POLL
 demo	0x4cdad0	0x4	on_wm_tsmove_fun	`slti $2, $4, 0x51`; patch/m1plus_ipod.json quick, patch/m1plus_offsets.inc QUICK_EDGE_PX, patch/m1plus_offsets.inc QS_PULL_Y
 demo	0x4cdaec	0x4	on_wm_tsmove_fun	`addiu $2, $zero, 0x1` (2nd of 2 such), before 1st of 3 calls to navigator_to; patch/m1plus_ipod.json quick
 demo	0x4cdbd8	0x4	on_wm_tsup_fun	`slti $2, $2, 0x2a` (1st of 2 such); patch/m1plus_ipod.json playing

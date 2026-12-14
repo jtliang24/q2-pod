@@ -445,6 +445,17 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # (GOT -0x5530, at 0x4d2410) instead, a bal with its $t9; login success and logout keep their Home.
         'LOGIN_BACK': ((0x4c709c, 0x8f99ade0, 0x8f99aad0),
                        (0x4c70a8, 0x04112cca, 0x04110000 | ((0x4d2410 - 0x4c70ac) >> 2) & 0xffff)),
+        # The login page's 500 ms timer (0x4c70c0, widget_add_timer from tidal_tidal_userlongin_init) starts its
+        # device-code request, pthread_create(&t, 0, userRequestUriThd, 0) and pthread_detach(t), keeps t in
+        # qecode_pid, and polls pthread_kill(qecode_pid, 0) each tick until ESRCH (3). A detached thread's handle is
+        # freed with it: a failing request (curl fail, retried every 3 s) ends at once, and the poll then reads the
+        # gone thread's descriptor (V0BWm's segfault, ra 0x4c71bc). V2.1's timer is the same code. The jalr
+        # pthread_create becomes jal m1_login_request, which runs the request through a wrapper that marks its end,
+        # and the jalr pthread_kill jal m1_login_alive, which answers from that mark and never reads the handle.
+        # Pinned: the lw $t9 of each, the request's routine and argument (lw $a2, move $a3, $zero), the signal 0.
+        'LOGIN_POLL': ((0x4c7148, 0x8f99f3bc, None), (0x4c7170, 0x00003825, None), (0x4c7174, 0x8f86b2a8, None),
+                       (0x4c717c, 0x0320f809, 'm1_login_request'),
+                       (0x4c71b0, 0x8f99f4ec, None), (0x4c71b4, 0x0320f809, 'm1_login_alive'), (0x4c71b8, 0x00002825, None)),
         # 1.6.7's natural start (crossfade.c start_mute, start_sleep) at V2.3's twins of the Q2's, in the static start
         # routine (0x5d6d08) that mclStartPlayer and mcl_tidalStartPlayer bal: the idle branch's bal mclSetMute (a0=1
         # in its slot) and its jalr usleep (100000), which the 0xf/0x12 branch's 150000 also reaches. Skipping demo's
@@ -575,6 +586,7 @@ CALL_SITE_PURPOSES = {
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
+    'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
     'PLAYLIST_ORDER': "a playlist's songs keep their stored order, V2.3's sort held",
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
     'STOCK_DB_OPEN': "stock's database waits out a reader",

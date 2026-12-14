@@ -37,6 +37,39 @@ int m1_tidal_login(const char *name) {
     return theTidal[TIDAL_SAVED_LOGIN] ? navigator_to(name) : navigator_replace(name);
 }
 
+/* The login page's timer starts its device-code request detached and polls the handle with
+ * pthread_kill(t, 0) until ESRCH (CALL_SITES LOGIN_POLL). A detached thread's handle goes with the
+ * thread, so the poll after a request that ended read freed memory. The request runs through
+ * login_request, which marks its end; m1_login_alive answers from that mark, by generation, so an
+ * older request that ends late never marks the newer one done. */
+static struct {
+    void *(*fn)(void *);
+    unsigned long thread;
+    int gen, ended;
+} login;
+static void *login_request(void *gen) {
+    login.fn(0); /* userRequestUriThd, whose argument is 0 (pinned) */
+    if ((int)(long)gen == __atomic_load_n(&login.gen, __ATOMIC_ACQUIRE))
+        __atomic_store_n(&login.ended, (int)(long)gen, __ATOMIC_RELEASE);
+    return 0;
+}
+int m1_login_request(unsigned long *t, const void *attr, void *(*fn)(void *), void *arg) {
+    (void)arg;
+    login.fn = fn;
+    int gen = login.gen + 1;
+    __atomic_store_n(&login.gen, gen, __ATOMIC_RELEASE);
+    int err = pthread_create(t, attr, login_request, (void *)(long)gen);
+    login.thread = err ? 0 : *t;
+    return err;
+}
+int m1_login_alive(unsigned long t, int sig) {
+    (void)sig;
+    return t && t == login.thread &&
+                   __atomic_load_n(&login.ended, __ATOMIC_ACQUIRE) != login.gen
+               ? 0
+               : 3; /* ESRCH */
+}
+
 int streaming_open(void *ctx, event_t *event) {
     if (st.stream_page ||
         !(st.stream_page = page_open("streaming_page", m1_home_closed, page_keyup)))
