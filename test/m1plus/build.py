@@ -728,12 +728,32 @@ def m1plus_checks(directory, manifest, stock, demo, read):
             'np_scrub_shown', 'np_repaint', 'settle_poll', 'spot_np_page', 'spot_now_playing'} <= set(ps)
     assert not {'scrub_start', 'scrub_end', 'scrub_commit'} & set(ps)
     # A shim is a stand-in some payload source calls (a row nothing uses is dropped), and the stand-in is defined once.
-    nav = (ROOT/'patch/m1plus_nav_shims.c').read_text()
-    users = ''.join(f.read_text() for f in (ROOT/'patch').glob('*.[ch]') if f.name not in ('m1plus_nav.h', 'm1plus_nav_shims.c'))
+    nav = (ROOT/'patch/m1plus_nav_shims.c').read_text() + (ROOT/'patch/m1plus_sha256.c').read_text()  # tk_sha256_*: its own file
+    users = ''.join(f.read_text() for f in (ROOT/'patch').glob('*.[ch]') if f.name not in ('m1plus_nav.h', 'm1plus_nav_shims.c', 'm1plus_sha256.c'))
     for name in M1PLUS_SHIMS:
         assert len(re.findall(rf'^\w[\w *]* {name}\(', nav, re.M)) == 1, f'{name}: no stand-in in m1plus_nav_shims.c'
         assert re.search(rf'\b{name}\(', users), f'{name}: no payload source calls it; drop its M1PLUS_SHIMS row'
     assert not any(name in ps for name in M1PLUS_UNRESOLVED)
+    # tk_sha256_* (m1plus_sha256.c), the payload's own, on FIPS 180-2's vectors under Unicorn: the context in
+    # netupdate_sha256's 128 bytes, a byte past it untouched, and the input in pieces of any length.
+    from mips import machine, call
+    S = 0x7f000000
+    u = machine((directory/'patch.elf').read_bytes(), S)
+    def sha256(*pieces):
+        u.mem_write(S, b'\xa5' * 0x100)
+        assert call(u, ps['tk_sha256_init'], S, sp=S + 0xff00, done=S + 0xfff0) == 0
+        for data, times in pieces:
+            u.mem_write(S + 0x200, data)
+            for _ in range(times): assert call(u, ps['tk_sha256_hash'], S, S + 0x200, len(data), sp=S + 0xff00, done=S + 0xfff0) == 0
+        assert call(u, ps['tk_sha256_done'], S, S + 0x100, sp=S + 0xff00, done=S + 0xfff0) == 0
+        assert u.mem_read(S + 0x80, 1) == b'\xa5'
+        return bytes(u.mem_read(S + 0x100, 32)).hex()
+    assert sha256() == 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    assert sha256((b'abc', 1)) == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    assert sha256((b'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq', 1)) == (
+        '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1')
+    assert sha256((b'a' * 1000, 999), (b'a' * 999, 1), (b'a', 1)) == (  # a million 'a'
+        'cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0')
     payload = (directory/'patch.bin').read_bytes()
     assert (sha(stock), sha(demo), sha(payload)) == (manifest['stock_demo_sha256'], manifest['demo_sha256'], manifest['patch_sha256'])
     # The iPod UI is the only UI. Its code edits and page rewrites (tools/m1plus_ipod.py) are what each Phase 4

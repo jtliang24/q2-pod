@@ -989,12 +989,6 @@ M1PLUS_UNRESOLVED = {
     'on_home_stream_onclick': "Classic Home Streaming pane; Classic is unported",
     'ab_x': "Classic A-B fitted bar; AB_X_CALLS is unported",
     'fwupdate_tf': 'Network Update (netupdate.c): stock\'s TF card update, systemset_fwupdate_page_init unported',
-    # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256); V2.3's
-    # AWTK has no tk_sha256_*. 029d2b0e's App Store install checks its zip with it too: on M1 netupdate.c's
-    # install() skips that check (!M1PLUS), as before
-    'tk_sha256_init': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
-    'tk_sha256_hash': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
-    'tk_sha256_done': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
     # Home's Library list in Split (coverflow.c home_library, 1.6.7): bound only where Home's asset has
     # list_view_homelib, a geometry set's home_lib, which only Classic's has (unported on M1)
     'on_home_music_onclick': "Classic's Home Library list (coverflow.c home_library): Classic is unported",
@@ -1033,6 +1027,11 @@ M1PLUS_SHIMS = {
     # 2.0.0's
     'stbtt_FindGlyphIndex': ('unported', "2.0.0's store theme fonts (theme_fonts.c picked_face): no glyph of a face's "
                                          'own, as the Theme Store is unported; V2.1\'s stb_truetype is static'),
+    # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256), and
+    # 029d2b0e's App Store install its zip; V2.3's AWTK has no tk_sha256_*, so they are patch/m1plus_sha256.c's
+    'tk_sha256_init': ('ported', "its own C in m1plus_sha256.c: V2.3's AWTK lacks it"),
+    'tk_sha256_hash': ('ported', "its own C in m1plus_sha256.c: V2.3's AWTK lacks it"),
+    'tk_sha256_done': ('ported', "its own C in m1plus_sha256.c: V2.3's AWTK lacks it"),
 }
 M1PLUS_FUNCTION_ALIASES = {
     'device_set_volume': 'set_devicevolume',
@@ -1639,7 +1638,7 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
