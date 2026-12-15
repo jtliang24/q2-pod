@@ -714,7 +714,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                        OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
-                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page,
+                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, m1_q2cgi, web_page,
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
@@ -942,11 +942,28 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert new == web_page(path, old) and b'Shanling Q2' not in new
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(new))
     assert read('rootfs.squashfs', 'usr/share/web/index.html').count(b'<title>Shanling M1 Plus</title>') == 1
-    q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()
+    q2cgi = m1_q2cgi((ROOT/'assets/web/q2cgi').read_bytes())  # its firmware() guard on update.bin, update.bin.part
+    assert b'update.tar|' not in q2cgi and b'"$CARD/update.bin.part"' in q2cgi
     for path in CGIS:
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == q2cgi and old != q2cgi, path
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(q2cgi))
+    # The image's firmware(), run by a POSIX shell on a stand-in card (0: the upload is refused): update.bin and
+    # update.bin.part at the root, by any name FAT reads as theirs or a second name for the file; the Q2's names, a
+    # folder's update.bin and other names are ordinary files.
+    guard = re.search(rb'^firmware\(\) \{.*?^\}$', read('rootfs.squashfs', CGIS[0]), re.M | re.S)[0].decode()
+    with tempfile.TemporaryDirectory(prefix='q2cgi-') as tmp:
+        card = pathlib.Path(tmp)
+        (card/'Music').mkdir(); (card/'update.bin.part').write_bytes(b'PART')
+        os.link(card/'update.bin.part', card/'Second.bin')  # the part's other name, as its FAT short name is
+        def refused(folder, name):
+            return subprocess.run(['sh', '-c', guard + '\nfirmware "$1" "$2"', 'sh', str(folder), name],
+                                  env=dict(os.environ, CARD=str(card))).returncode == 0
+        for name in ('update.bin', 'UPDATE.BIN', 'update.bin. ', 'update.bin.part', 'Update.Bin.Part.', 'Second.bin'):
+            assert refused(card, name) and refused(f'{card}/', name), name
+        for name in ('update.tar', 'update.tar.part', 'update.bin.part2', 'firmware.bin'):
+            assert not refused(card, name), name
+        assert not refused(card/'Music', 'update.bin')
     # Vietnamese's letters: V2.3's default.ttf, which lacks them as V1.36's does, gains each as a composite of its own
     # base letter and marks (font_letters); curly quotes draw the straight glyphs and ♡ takes ♥'s box and advance
     # (font_quotes), as on the Q2.

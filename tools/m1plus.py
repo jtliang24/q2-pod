@@ -34,6 +34,19 @@ def web_page(path, data):
         data = data.replace(b'Shanling Q2', MODEL.encode())
     return data
 
+# Wi-Fi transfer's firmware() guard (assets/web/q2cgi) refuses uploads over the card root's update image and Network
+# Update's part, the Q2's update.tar and update.tar.part. The M1's are update.bin and update.bin.part (NU_FILE in
+# patch/m1plus_offsets.inc), so its q2cgi names those; the comment above the guard still names the Q2's.
+Q2CGI_FIRMWARE = [(b'case $n in update.tar|update.tar.part) return 0;; esac', b'case $n in update.bin|update.bin.part) return 0;; esac'),
+                  (b'for h in "$CARD/update.tar" "$CARD/update.tar.part"; do', b'for h in "$CARD/update.bin" "$CARD/update.bin.part"; do')]
+
+def m1_q2cgi(data):
+    """The Q2's safe file-manager CGI with its firmware() guard on the M1's update.bin (Q2CGI_FIRMWARE)."""
+    for old, new in Q2CGI_FIRMWARE:
+        check(data.count(old) == 1, f'Unexpected q2cgi: {old.decode()}')
+        data = data.replace(old, new)
+    return data
+
 def m1_dev_tag(number):
     return dev_tag(number)[:-1] + 'm'
 
@@ -2436,7 +2449,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # Wi-Fi transfer file manager (docs/internals.md#wi-fi-transfer): V2.3 ships the Q2's five stock CGIs,
     # which pass a request's path or filename to system() inside shell commands, so a name with $(...) runs
     # as root. q2cgi replaces all five, as on the Q2: one script over every cgi-bin/*.cgi inode.
-    q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()
+    q2cgi = m1_q2cgi((ROOT/'assets/web/q2cgi').read_bytes())
     (out/'q2cgi').write_bytes(q2cgi)
     for n in ('create', 'delete', 'list', 'download', 'upload'):
         path = 'usr/share/web/cgi-bin/%s.cgi' % n
