@@ -420,8 +420,6 @@ int netupdate_sha256(const char *path, char *hex, unsigned *size) {
     "https://github.com/" Q2POD_REPO "/releases/latest" /* tools/build.py --update-repo */
 #define NU_API "https://api.github.com/repos/" Q2POD_REPO "/releases/tags/"
 #define NU_GET "https://github.com/" Q2POD_REPO "/releases/download/"
-#define NU_ASSET "update.tar"
-#define NU_FILE "/mnt/mmc/update.tar"
 #define NU_JSON "/tmp/q2-update.json"
 #define NU_BATTERY 16 /* percent: under it, off a charger, stock's updater refuses to flash */
 #define NU_TRIES 3    /* tries in a row that add nothing to the part, before a press gives up */
@@ -579,7 +577,7 @@ static int update(void) {
     /* Room for the tar and for stock's unpacking of it beside it. ponytail: an old update.tar the
      * new one replaces isn't counted as room. */
     long held = file_size(NU_FILE ".part"); /* its bytes are already out of the free room */
-    unsigned long long left = 2ull * size - (held < 0 || (unsigned long)held > size ? 0 : held);
+    unsigned long long left = NU_ROOM(size) - (held < 0 || (unsigned long)held > size ? 0 : held);
     int r = card_mounted() ? room(left, &nu.need) : SH_CARD;
     if (r) return r == SH_SPACE ? NU_SPACE : NU_CARD;
     snprintf(url, sizeof url, NU_GET "%s/" NU_ASSET, tag);

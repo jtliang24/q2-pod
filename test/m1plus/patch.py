@@ -22093,7 +22093,7 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     # fetches the latest GitHub release over verified TLS to the card's update.tar.part, carrying on from a
     # part already there. Only a part of the size and SHA-256 that GitHub's record of the release names
     # (stock's own SHA-256, run here on the MIPS build) is renamed update.tar; then stock's TF card
-    # update (0x4c7fb4) runs. A failure keeps the old update.tar.
+    # update (0x4c7fb4) runs. A failure keeps the old update.tar. The M1's are update.bin (NU_ASSET, NU_FILE).
     class UpdateMachine(NetMachine):
         """NetMachine with the card in and GitHub's API: release answers the request for the tag's
         release in reply's place; a transfer carried on from a byte (RESUME_FROM, froms) gets reply from
@@ -22113,10 +22113,11 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
                 if f: self.handles[f][1]=len(self.files[self.handles[f][0]])
                 return
             return super().hook(u,address,size,unused)
+    UPDATE,ASSET=('/mnt/mmc/update.bin','update.bin') if is_m1plus else ('/mnt/mmc/update.tar','update.tar')
     def record(tar,size=None):
-        """GitHub's record of a release whose update.tar is tar: its size and digest, after another asset's."""
-        assets=[{'name':n,'label':'','size':len(d) if size is None or n!='update.tar' else size,'digest':'sha256:'+hashlib.sha256(d).hexdigest(),
-                 'browser_download_url':'https://h/'+n} for n,d in (('Q2-Pod-User-Guide.pdf',b'guide'),('update.tar',tar))]
+        """GitHub's record of a release whose ASSET is tar: its size and digest, after another asset's."""
+        assets=[{'name':n,'label':'','size':len(d) if size is None or n!=ASSET else size,'digest':'sha256:'+hashlib.sha256(d).hexdigest(),
+                 'browser_download_url':'https://h/'+n} for n,d in (('Q2-Pod-User-Guide.pdf',b'guide'),(ASSET,tar))]
         return json.dumps({'tag_name':'9.9.9','name':'9.9.9','assets':assets,'body':'notes'}).encode()
     m=UpdateMachine(); resume=int(manifest['patch_symbols']['stock_fwupdate_trampoline'],16); m.handlers[resume]='stock_fwupdate'
     m.u.hook_add(UC_HOOK_CODE,m.hook,begin=resume,end=resume)  # fast(): payload addresses hook one by one
@@ -22145,7 +22146,6 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     def press():
         f,ctx=[(f,c) for t,f,c in m.nodes[online]['handlers'] if t==O['EVT_CLICK']][-1]
         assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0; m.advance(0,clear=False)
-    UPDATE='/mnt/mmc/update.tar'; ASSET='update.tar'
     RELEASES=f"https://github.com/{manifest['update_repo']}/releases"  # build.py --update-repo
     m.files[UPDATE]=bytearray(b'old')
     m.wifi=-1; press(); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.threads; m.wifi=3
