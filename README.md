@@ -57,7 +57,7 @@ The fork follows upstream by merging each of its release tags.
 - **Bluetooth:** LDAC HQ at 990 kbps, and Resume on Connect.
 - **Battery:** Standby Limit powers the player off after a long Standby.
 
-Not on the M1 Plus yet: Theme: Classic, Night Shift, the extra time zones and Network Update. Games need the wheel and
+Not on the M1 Plus yet: Theme: Classic, Night Shift and the extra time zones. Games need the wheel and
 aren't planned. [m1plus-unported.md](docs/m1plus-unported.md) lists each one and why.
 
 ## Install
@@ -69,7 +69,7 @@ a USB-C cable and a computer.
 > Charge the M1 Plus before you start, and back up anything on the card you can't lose.
 > Flashing firmware carries risk.
 
-1. **Download** `M1Plus.Firmware.<version>.zip` from the [latest release](https://github.com/jtliang24/q2-pod/releases/latest) and unzip it.
+1. **Download** `update.bin` from the [latest release](https://github.com/jtliang24/q2-pod/releases/latest). Releases up to 1.9.9-m1.1 carry it in `M1Plus.Firmware.<version>.zip`: unzip that.
 2. **Plug the M1 Plus into your computer** with the USB-C cable. The card shows up as a drive.
 3. **Copy `update.bin`** to the **root** of the card (not inside a folder), then eject and unplug.
 4. **Update:** open **System settings → System Update → TF card update**. Leave the card in until the player restarts.
@@ -85,6 +85,8 @@ a USB-C cable and a computer.
 ## Updating
 
 Repeat the [install steps](#install) with the newest release. Your settings, ratings and play counts are kept.
+On a release after 1.9.9-m1.1, **System settings → System Update → Network update** does it over Wi-Fi instead: it
+fetches the newest release's `update.bin` to the card, checks it and runs the same TF card update.
 The updater refuses the build that's already installed, so only a different one goes on.
 
 ## Restoring stock firmware

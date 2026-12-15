@@ -102,6 +102,23 @@
 #define VIEW_DISPLAY "display_scrollview"
 #define VIEW_PLAYSET "playset_scrollview"
 #define VIEW_BLUETOOTH "bluetooth_scrollview"
+/* System Update (netupdate.c ringnav_fwupdate): fwupdate_page's list_items, listitem_sd and
+ * listitem_online, are the buttons, each with its hscroll_label first. The init's visit (0x4a7680)
+ * binds each one's click by name, the window its ctx: TF card update (fwupdate_tf, 0x4a7bc0) and
+ * Shanling's server (FWUPDATE_ONLINE: check_otginfo, "Confirmed%s?", fwdownload_page), which comes off. */
+#define VIEW_FWUPDATE "fwupdate_scrollview"
+#define FWUPDATE_BUTTON(row) (row)
+#define FWUPDATE_ONLINE 0x4a7840
+#define FWUPDATE_TAKE(button, win) widget_off_by_func(button, EVT_CLICK, (void *)FWUPDATE_ONLINE, win)
+/* Network Update (netupdate.c): V2.3's TF card update flashes the card's update.bin, the asset of
+ * an M1 release (tools/release_m1.py). Its thread (0x471680) runs update_firmware, which unpacks it
+ * beside itself (tar xvf /mnt/mmc/update.bin -C mnt/mmc), as the Q2's does; before that,
+ * check_updatefw_exist (0x4d9474) refuses a card with under 0.1 GB (102.4 MB) free with update.bin
+ * in place. So the room is the file plus the larger of its unpacking and 40 MB, which with
+ * SH_RESERVE's 64 MB leaves stock its 0.1 GB whatever the file's size. */
+#define NU_ASSET "update.bin"
+#define NU_FILE "/mnt/mmc/update.bin"
+#define NU_ROOM(size) ((size) + ((size) > (40u << 20) ? (unsigned long long)(size) : 40ull << 20))
 #define BT_ROW_H 64 /* its rows' height (the list builder's list_item_create) */
 #define ICON_CHARGE 0 /* USB DAC Charging on Power has no icon, as V2.3's standby rows (m1plus_nav_power.c) */
 #define ICON_POWER "sset_powermanager"

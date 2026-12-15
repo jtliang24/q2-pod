@@ -28,6 +28,18 @@
 #define VIEW_DISPLAY "scroll_view_display"
 #define VIEW_PLAYSET "scroll_view_playset"
 #define VIEW_BLUETOOTH "scroll_view_bluetooth"
+/* System Update (netupdate.c ringnav_fwupdate): stock's list of two rows, a row's button (its first
+ * child, the label inside), and how stock's click passes the second by: renamed "2", which its atoi
+ * of the name skips. */
+#define VIEW_FWUPDATE "scroll_view_fwupdate"
+#define FWUPDATE_BUTTON(row) widget_get_child(row, 0)
+#define FWUPDATE_TAKE(button, win) widget_set_name(button, "2")
+/* Network Update (netupdate.c): the release's asset, the card's file that TF card update flashes, and
+ * the room a download of size bytes needs on the card beside SH_RESERVE: the tar, and stock's
+ * unpacking of it beside it. */
+#define NU_ASSET "update.tar"
+#define NU_FILE "/mnt/mmc/update.tar"
+#define NU_ROOM(size) (2ull * (size))
 #define BT_ROW_H 78
 #define ICON_CHARGE "usb_chargeswitch"
 #define DAC_CHARGE_SECTION "PLAYSET" /* stock's USB DAC charging choice (usb_charge.c) */

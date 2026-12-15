@@ -41,13 +41,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.notes(name) == f'**{name}**\n- A.\n  - B.'
 
     # validate(): the release's identity, then the stock's, then the splash; then the files (absent here).
-    good = dict(model=r.MODEL, release=name, version=r.m1_tag(name), dev=False,
+    good = dict(model=r.MODEL, release=name, version=r.m1_tag(name), dev=False, update_repo=r.REPO,
                 input_sha256=m1plus.M1PLUS_BIN_SHA, stock_demo_sha256=m1plus.M1PLUS_DEMO_SHA, logo_source='stock')
     d = root/'build'
     d.mkdir()
     for change, error in ((dict(), None), (dict(input_sha256=m1plus.M1PLUS_ZIP_SHA), None),
                           (dict(model='Shanling Q2'), 'release identity'), (dict(version='V122S'), 'release identity'),
                           (dict(dev=21), 'release identity'), (dict(release=f'{v}-m1.2'), 'release identity'),
+                          (dict(update_repo='DiamondBond/q2-pod'), 'Network Update fetches'),
                           (dict(input_sha256=build.Q2_TAR_SHA), 'stock identity'),
                           (dict(stock_demo_sha256=build.DEMO_SHA), 'stock identity'), (dict(logo_source='custom'), 'splash')):
         (d/'manifest.json').write_text(json.dumps(good | change))
@@ -82,14 +83,15 @@ with tempfile.TemporaryDirectory() as tmp:
          patch('release_m1.run', return_value='revision'):
         r.package(pathlib.Path('update.bin'), out)
     record = json.loads((out/'release.json').read_text())
-    zip_name = r.asset(name)
-    assert record['tag'] == name and set(record['assets']) == {zip_name} and zip_name == f'M1Plus.Firmware.{name}.zip'
+    assert record['tag'] == name and set(record['assets']) == {'update.bin'} == {r.ASSET}
+    assert (out/'update.bin').read_bytes() == b'a' and not (out/'SHA256SUMS').exists()
     body = (out/'release-notes.md').read_text()
-    assert body.startswith(f'**{name}**\n- A.\n') and 'Back to stock' in body and f'- {zip_name}: `' in body
-    assert f'update.bin ({r.m1_tag(name)})' in body and 'TF card update' in body
+    assert body.startswith(f'**{name}**\n- A.\n') and 'Back to stock' in body and 'Network update' in body
+    assert f'- update.bin ({r.m1_tag(name)}): `{record["assets"]["update.bin"]}`' in body and 'TF card update' in body
 
     # upload(): a failed step leaves the release a draft; only a verified one is published.
-    for failure in ('upload', 'download', 'corrupt', None):
+    data = (out/'update.bin').read_bytes()
+    for failure in ('upload', 'download', 'corrupt', 'digest', None):
         calls = []
         def gh(*args):
             calls.append(args)
@@ -97,7 +99,10 @@ with tempfile.TemporaryDirectory() as tmp:
             if command == 'list': return '[]'
             if command == failure: raise subprocess.CalledProcessError(1, args)
             if command == 'download':
-                (pathlib.Path(args[-1])/zip_name).write_bytes((out/zip_name).read_bytes() if failure != 'corrupt' else b'bad')
+                (pathlib.Path(args[-1])/'update.bin').write_bytes(data if failure != 'corrupt' else b'bad')
+            if command == 'view':  # GitHub's record, which Network Update installs from
+                digest = build.sha(data if failure != 'digest' else b'bad')
+                return json.dumps(dict(assets=[dict(name='update.bin', size=len(data), digest=f'sha256:{digest}')]))
             return ''
         with patch('release_m1.run', side_effect=gh):
             try: r.upload(out, True)
@@ -105,15 +110,15 @@ with tempfile.TemporaryDirectory() as tmp:
             else: assert failure is None
         assert all(c[:3] == ('gh', '--repo', r.REPO) for c in calls)
         assert any('--draft=false' in c for c in calls) == (failure is None)
-    # A published release is never overwritten, and a changed ZIP fails before GitHub is contacted.
+    # A published release is never overwritten, and a changed update.bin fails before GitHub is contacted.
     with patch('release_m1.run', side_effect=lambda *a: json.dumps([dict(tagName=name, isDraft=False)])):
         try: r.upload(out)
         except ValueError as e: assert 'published' in str(e)
         else: raise AssertionError('Overwrote a published release')
-    (out/zip_name).write_bytes(b'changed')
+    (out/'update.bin').write_bytes(b'changed')
     with patch('release_m1.run') as gh:
         try: r.upload(out)
         except ValueError: pass
-        else: raise AssertionError('Accepted a changed ZIP')
+        else: raise AssertionError('Accepted a changed update.bin')
         gh.assert_not_called()
 print('M1 Plus release: tags, changelog entry, identity checks and build/upload failure paths passed.')

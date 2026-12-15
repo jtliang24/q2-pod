@@ -420,8 +420,6 @@ int netupdate_sha256(const char *path, char *hex, unsigned *size) {
     "https://github.com/" Q2POD_REPO "/releases/latest" /* tools/build.py --update-repo */
 #define NU_API "https://api.github.com/repos/" Q2POD_REPO "/releases/tags/"
 #define NU_GET "https://github.com/" Q2POD_REPO "/releases/download/"
-#define NU_ASSET "update.tar"
-#define NU_FILE "/mnt/mmc/update.tar"
 #define NU_JSON "/tmp/q2-update.json"
 #define NU_BATTERY 16 /* percent: under it, off a charger, stock's updater refuses to flash */
 #define NU_TRIES 3    /* tries in a row that add nothing to the part, before a press gives up */
@@ -579,7 +577,7 @@ static int update(void) {
     /* Room for the tar and for stock's unpacking of it beside it. ponytail: an old update.tar the
      * new one replaces isn't counted as room. */
     long held = file_size(NU_FILE ".part"); /* its bytes are already out of the free room */
-    unsigned long long left = 2ull * size - (held < 0 || (unsigned long)held > size ? 0 : held);
+    unsigned long long left = NU_ROOM(size) - (held < 0 || (unsigned long)held > size ? 0 : held);
     int r = card_mounted() ? room(left, &nu.need) : SH_CARD;
     if (r) return r == SH_SPACE ? NU_SPACE : NU_CARD;
     snprintf(url, sizeof url, NU_GET "%s/" NU_ASSET, tag);
@@ -732,16 +730,17 @@ static int label_gone(void *ctx, event_t *event) {
 
 /* systemset_fwupdate_page_init: stock's two rows (0x4c8760), each button named by its index, which
  * stock's click (0x4c85cc) reads with atoi: 0 TF card update, 1 Shanling's server. Renamed "2", the
- * second does nothing in stock's click and ours runs. */
+ * second does nothing in stock's click and ours runs. VIEW_FWUPDATE, FWUPDATE_BUTTON and
+ * FWUPDATE_TAKE are the Q2's list, button and rename (m1plus_q2.inc; the M1's: m1plus_offsets.inc).
+ */
 int ringnav_fwupdate(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_fwupdate_trampoline(win, ctx);
-    widget_t *view = win ? widget_lookup(win, "scroll_view_fwupdate", 1) : (void *)0;
-    widget_t *button = view && widget_count_children(view) == 2
-                           ? widget_get_child(widget_get_child(view, 1), 0)
-                           : 0;
+    widget_t *view = win ? widget_lookup(win, VIEW_FWUPDATE, 1) : (void *)0;
+    widget_t *button =
+        view && widget_count_children(view) == 2 ? FWUPDATE_BUTTON(widget_get_child(view, 1)) : 0;
     if (button) {
-        widget_set_name(button, "2");
+        FWUPDATE_TAKE(button, win);
         widget_on(button, EVT_CLICK, online_click, 0);
         nu.label = widget_get_child(button, 0);
         widget_on(nu.label, EVT_DESTROY, label_gone, nu.label);
@@ -749,7 +748,7 @@ int ringnav_fwupdate(widget_t *win, void *ctx) {
             show(tr("Downloading…"));
         else if (*nc.tag)
             named(); /* else stock's name, as it built the row */
-        pod_rows(win, "scroll_view_fwupdate", POD_REMIND_DAILY, 1, icons);
+        pod_rows(win, VIEW_FWUPDATE, POD_REMIND_DAILY, 1, icons);
     }
     return result;
 }
@@ -1153,7 +1152,7 @@ static int install(int i) {
     bad = fclose(f) || bad;
     r = sh.cancel ? SH_CANCELLED : bad ? SH_CARD : err ? SH_NET : code != 200 ? SH_MISSING : SH_OK;
     if (!r) sh.stage = 2;
-    if (!M1PLUS && !r && *want) /* M1 Plus: V2.3's AWTK has no tk_sha256_* (m1plus.py) */
+    if (!r && *want)
         r = !netupdate_sha256(part, got, &n) ? SH_CARD
             : n != size || strcmp(got, want) ? SH_BAD
                                              : SH_OK;

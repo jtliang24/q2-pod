@@ -3,6 +3,7 @@ the M1's themes, its asset and page edits, the TagLib cover patch, and the comma
 helper link, recorded instead of run. What links against V2.3 (compile_common, compile_payload, patch_player and
 build) is test/m1plus's, with a stock image."""
 import hashlib
+import re
 import struct
 import sys
 
@@ -75,6 +76,22 @@ def test_web_page_leaves_the_scripts_as_the_q2s():
     path = 'usr/share/web/js/index.js'
     text = 'Shanling Q2\n' + '\n'.join(old for old, _ in build.WEB[path])
     assert m1plus.web_page(path, text.encode()) == build.patch_web(path, text.encode())
+
+
+def test_m1_q2cgi_guards_the_m1s_update_bin():
+    q2cgi = (build.ROOT/'assets/web/q2cgi').read_bytes()
+    out = m1plus.m1_q2cgi(q2cgi)
+    assert out != q2cgi and out.replace(b'update.bin', b'update.tar') == q2cgi
+    found = re.search(rb'^firmware\(\) \{.*?^\}$', out, re.M | re.S)
+    assert found
+    guard = found[0]  # test/m1plus/build.py runs it
+    assert b'update.tar' not in guard and guard.count(b'update.bin|update.bin.part)') == 1
+    assert guard.count(b'"$CARD/update.bin" "$CARD/update.bin.part"') == 1
+
+
+def test_m1_q2cgi_wants_the_q2s_guard():
+    with pytest.raises(ValueError, match=r'^Unexpected q2cgi: case \$n in update\.tar\|'):
+        m1plus.m1_q2cgi(b'firmware() {\n}\n')
 
 
 @pytest.mark.parametrize('number,tag', [(1, 'V001m'), (36, 'V010m'), (46655, 'VZZZm')])

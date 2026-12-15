@@ -6,7 +6,6 @@ and an M1 revision, named <VERSION>-m1.<n> by docs/m1plus-changelog.md's top ent
 import argparse
 import hashlib
 import importlib.util
-import io
 import json
 import pathlib
 import re
@@ -14,11 +13,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import zipfile
 from build import ROOT, VERSION, check, need, run, sha, source_sha256
-from m1plus import M1PLUS_ZIP_SHA, M1PLUS_BIN_SHA, M1PLUS_DEMO_SHA, build
+from m1plus import M1_REPO, M1PLUS_ZIP_SHA, M1PLUS_BIN_SHA, M1PLUS_DEMO_SHA, build
 
-REPO = 'jtliang24/q2-pod'  # the fork: upstream's releases are the Q2's
+REPO = M1_REPO  # the fork: upstream's releases are the Q2's
+# Network Update (patch/netupdate.c, NU_ASSET) finds the asset of this name in the release, for its size
+# and digest, and fetches releases/download/<tag>/<ASSET>, so the name can't carry the version.
+ASSET = 'update.bin'
 MODEL = 'Shanling M1 Plus'
 CHANGELOG = 'docs/m1plus-changelog.md'
 
@@ -43,10 +44,6 @@ def release_name():
     return name
 
 
-def asset(name):
-    return f'M1Plus.Firmware.{name}.zip'
-
-
 def notes(name):
     """The entry's bold heading, then its text as bullets: one a sentence, or its nested bullets as written."""
     lines = (ROOT/CHANGELOG).read_text().splitlines()
@@ -62,8 +59,11 @@ def notes(name):
 
 
 INSTALL = f'''Install, on stock V2.3 or any Q2 Pod build:
-1. Unzip `{{asset}}` and copy `update.bin` to the root of the card.
+1. Copy `{ASSET}` to the root of the card.
 2. Open **System settings → System Update → TF card update**, and leave the card in until the player restarts.
+
+Or, on a Q2 Pod build with **System Update → Network update**, press it: it fetches `{ASSET}` to the card, checks it
+and runs the same TF card update.
 
 Back to stock: put Shanling's V2.3 `update.bin` at the root of the card and run the same TF card update.
 '''
@@ -73,9 +73,7 @@ def release_body(out, record):
     name = record['tag']
     manifest = json.loads((out/'m1plus'/'manifest.json').read_text())
     return '\n'.join([notes(name), '', f'Q2 Pod {VERSION} for the {MODEL}, built on its stock firmware V2.3.', '',
-                      INSTALL.format(asset=asset(name)), 'SHA-256:',
-                      f'- {asset(name)}: `{record["assets"][asset(name)]}`',
-                      f'- update.bin ({manifest["version"]}): `{manifest["update_sha256"]}`']) + '\n'
+                      INSTALL, 'SHA-256:', f'- {ASSET} ({manifest["version"]}): `{record["assets"][ASSET]}`']) + '\n'
 
 
 def validate(directory, name):
@@ -84,6 +82,7 @@ def validate(directory, name):
     tag = m1_tag(name)
     check(m.get('model') == MODEL and m.get('release') == name and m.get('version') == tag and
           not m.get('dev'), 'Wrong release identity')
+    check(m.get('update_repo') == REPO, f"Network Update fetches {m.get('update_repo')}'s releases, not {REPO}'s")
     check(m.get('input_sha256') in (M1PLUS_ZIP_SHA, M1PLUS_BIN_SHA) and m.get('stock_demo_sha256') == M1PLUS_DEMO_SHA,
           'Wrong stock identity')
     check(m.get('logo_source') == 'stock', 'A release keeps V2.3\'s own splash')
@@ -105,17 +104,6 @@ def validate(directory, name):
                     '--out', directory.parent/'gates'], check=True)
 
 
-def archive_bytes(directory):
-    stream = io.BytesIO()
-    with zipfile.ZipFile(stream, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for file in ('update.bin', 'manifest.json'):
-            info = zipfile.ZipInfo(file, (2026, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o100644 << 16
-            z.writestr(info, (directory/file).read_bytes())
-    return stream.getvalue()
-
-
 def package(stock, out):
     check(not out.exists(), 'Release output must be a fresh directory')
     name = release_name()
@@ -126,15 +114,12 @@ def package(stock, out):
         build(stock, out/('m1plus'+suffix), ROOT/'assets/boot-logo.jpg', m1_release=(name, m1_tag(name)))
     # The byte comparisons below prove the repeat build; validate the first only.
     validate(out/'m1plus', name)
-    a, b = out/'m1plus', out/'m1plus-repeat'
-    check((a/'update.bin').read_bytes() == (b/'update.bin').read_bytes(), 'Non-reproducible update.bin')
-    data = archive_bytes(a)
-    check(data == archive_bytes(b), 'Non-reproducible ZIP')
-    (out/asset(name)).write_bytes(data)
+    data = (out/'m1plus/update.bin').read_bytes()
+    check(data == (out/'m1plus-repeat/update.bin').read_bytes(), 'Non-reproducible update.bin')
+    (out/ASSET).write_bytes(data)
     check(source == source_sha256() and revision == run('git', '-C', ROOT, 'rev-parse', 'HEAD').strip(),
           'Source changed during release build')
-    record = dict(tag=name, revision=revision, source_sha256=source, assets={asset(name): sha(data)})
-    (out/'SHA256SUMS').write_text(f'{sha(data)}  {asset(name)}\n')
+    record = dict(tag=name, revision=revision, source_sha256=source, assets={ASSET: sha(data)})
     (out/'release-notes.md').write_text(release_body(out, record))
     (out/'release.json').write_text(json.dumps(record, indent=2)+'\n')
     print(f'{name} ({m1_tag(name)}) validated and reproducible: {out}')
@@ -144,11 +129,11 @@ def upload(out, publish=False):
     record = json.loads((out/'release.json').read_text())
     name = record['tag']
     check(name == release_name() and record['source_sha256'] == source_sha256(), 'Wrong release source/tag')
-    check(set(record['assets']) == {asset(name)}, 'Wrong release assets')
-    # package() validated this tree; the ZIP bytes and source hash prove it is unchanged.
-    data = (out/asset(name)).read_bytes()
-    check(sha(data) == record['assets'][asset(name)] and data == archive_bytes(out/'m1plus'), 'Release ZIP mismatch')
-    check((out/'SHA256SUMS').read_text() == f'{sha(data)}  {asset(name)}\n', 'Release checksums mismatch')
+    check(set(record['assets']) == {ASSET}, f'The release is {ASSET} alone')
+    # package() validated this tree; the update bytes and source hash prove it is unchanged.
+    data = (out/ASSET).read_bytes()
+    check(sha(data) == record['assets'][ASSET] and data == (out/'m1plus/update.bin').read_bytes(),
+          'Release update mismatch')
     (out/'release-notes.md').write_text(release_body(out, record))
     gh = ['gh', '--repo', REPO, 'release']
     # Listing distinguishes an absent tag from an authentication/network failure.
@@ -158,10 +143,15 @@ def upload(out, publish=False):
         check(existing['isDraft'], 'Refusing to overwrite a published release')
     run(*gh, 'edit' if existing else 'create', name, '--draft', '--target', record['revision'],
         '--title', f'{name} (M1 Plus)', '--notes-file', out/'release-notes.md')
-    run(*gh, 'upload', name, out/asset(name), '--clobber')
+    run(*gh, 'upload', name, out/ASSET, '--clobber')
     with tempfile.TemporaryDirectory(prefix='m1-release-verify-') as tmp:
         run(*gh, 'download', name, '--dir', tmp)
-        check((pathlib.Path(tmp)/asset(name)).read_bytes() == data, f'Remote asset mismatch: {asset(name)}')
+        check((pathlib.Path(tmp)/ASSET).read_bytes() == data, f'Remote asset mismatch: {ASSET}')
+    # Network Update installs from GitHub's own record of update.bin: its size and its digest.
+    assets = json.loads(run(*gh, 'view', name, '--json', 'assets'))['assets']
+    found = next((a for a in assets if a['name'] == ASSET), {})
+    check(found.get('size') == len(data) and found.get('digest') == f'sha256:{sha(data)}',
+          f"GitHub's record of {ASSET} has no matching size and digest: Network Update would refuse it")
     if publish:
         run(*gh, 'edit', name, '--draft=false')
     print(f'{"Published" if publish else "Verified draft"}: https://github.com/{REPO}/releases/tag/{name}')

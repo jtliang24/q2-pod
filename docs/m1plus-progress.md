@@ -7959,6 +7959,34 @@ The pass also checked Home, Now Playing metadata and artwork, and advancing ALSA
 The test playlist and malformed files were removed. Playlist View returned to Cover Flow,
 Buttons Lock to Off, and Screen Off to one minute. The backlight turned off while idle.
 
+## 132. Network Update on the M1 Plus (Dec 14)
+
+System Update → **Network update** fetches this fork's latest release (`M1_REPO`, `jtliang24/q2-pod`) instead of
+offering Shanling's stock firmware, as upstream's does for the Q2 from DiamondBond's. V2.3's page has no row
+builder: its init (`0x4a7e70`) binds `listitem_sd` to the TF card update (`fwupdate_tf`, `0x4a7bc0`, a private
+function) and `listitem_online` to stock's online update (`0x4a7840`). `ringnav_fwupdate` takes the online click
+off with `widget_off_by_func` and binds Network update's own (`VIEW_FWUPDATE`, `FWUPDATE_BUTTON`, `FWUPDATE_TAKE`,
+the Q2's in `m1plus_q2.inc`). `NU_ASSET`, `NU_FILE` and `NU_ROOM` became model macros: the M1 fetches
+`update.bin` to `/mnt/mmc/update.bin.part`, and needs the file plus the larger of the file and 40 MB, since
+`update_firmware` unpacks beside it and `check_updatefw_exist` wants 0.1 GB free. A release build's `Q2POD_TAG`
+is its name, so the Home notice runs there; a `--dev` build's is empty and takes any tag. V2.3's updater flashes
+any tag but the installed one, so Network update's `strcmp` is the only "newer" rule.
+
+V2.3's AWTK has no `tk_sha256_*`, so `patch/m1plus_sha256.c` provides them (`M1PLUS_SHIMS`). With them the App
+Store checks a card app's zip against its release's SHA-256 on the M1 again. `tools/release_m1.py` uploads
+`update.bin` alone: no ZIP, no `manifest.json` asset and no `SHA256SUMS`. Upload checks GitHub's size and digest
+record for it, which Network update reads ([releasing](m1plus-releasing.md)). The M1's Wi-Fi transfer `q2cgi`
+guards `update.bin` and `update.bin.part`, where the Q2's guards `update.tar` (`Q2CGI_FIRMWARE`).
+
+The M1 suites pin it: `test/m1plus/build.py` runs the SHA-256 on the NIST vectors from `patch.elf`, pins
+V2.3's bindings and `fwupdate_tf`, and runs the image's `q2cgi` guard. `test/m1plus/patch.py` covers both
+rows, the download to `.part`, the rename and `fwupdate_tf`, a bad digest or size refused with the card's
+`update.bin` kept, equal and older tags on a release build, `--dev` taking any tag, `NU_ROOM` for both models,
+and an App Store zip with a bad digest refused. Dev build `V0CEm` passed the M1 gates build, audit, patch and
+ports, and a release-mode build (`V2001`) passed the changed scenarios. test/fw's `test_netupdate` passed on the
+Q2, and `test/q2compare.py` found the Q2's `update.tar` byte-identical to 2.0.0's. The unit suite passed at
+99.79% coverage. Device check pending.
+
 ## How to check a build now
 
 ```sh

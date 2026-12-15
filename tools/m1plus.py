@@ -34,6 +34,19 @@ def web_page(path, data):
         data = data.replace(b'Shanling Q2', MODEL.encode())
     return data
 
+# Wi-Fi transfer's firmware() guard (assets/web/q2cgi) refuses uploads over the card root's update image and Network
+# Update's part, the Q2's update.tar and update.tar.part. The M1's are update.bin and update.bin.part (NU_FILE in
+# patch/m1plus_offsets.inc), so its q2cgi names those; the comment above the guard still names the Q2's.
+Q2CGI_FIRMWARE = [(b'case $n in update.tar|update.tar.part) return 0;; esac', b'case $n in update.bin|update.bin.part) return 0;; esac'),
+                  (b'for h in "$CARD/update.tar" "$CARD/update.tar.part"; do', b'for h in "$CARD/update.bin" "$CARD/update.bin.part"; do')]
+
+def m1_q2cgi(data):
+    """The Q2's safe file-manager CGI with its firmware() guard on the M1's update.bin (Q2CGI_FIRMWARE)."""
+    for old, new in Q2CGI_FIRMWARE:
+        check(data.count(old) == 1, f'Unexpected q2cgi: {old.decode()}')
+        data = data.replace(old, new)
+    return data
+
 def m1_dev_tag(number):
     return dev_tag(number)[:-1] + 'm'
 
@@ -658,8 +671,6 @@ M1PLUS_PORTS = {
     'localmusic_playlistsmore_page_init': ('ported', "V2.1 has no playlistsmore_page: a playlist row's hold opens "
                                            "the hold menu's playlist rows, whose More… is its editor "
                                            '(m1plus_nav_playlist_hold.inc, ipod-ui 4.4)'),
-    'systemset_fwupdate_page_init': ('unported', "Network Update (1.3.8) fetches DiamondBond's Q2 update.tar; off "
-                                     "until it points at the M1 releases. fwupdate_tf is M1PLUS_UNRESOLVED"),
     # The iPod UI's hooks (docs/m1plus-ipod-ui.md Phase 4): the shared C compiles with IPOD=1, but each of these is
     # unhooked until its item ports it
     'list_get_img_pic': ('native', "song rows' format badge, which the iPod hides: V2.1 has no list_get_img_pic, and "
@@ -981,6 +992,12 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     # (0x540dbc) binds it with the window (0x540fa8); it ends the window's timer_id timer, then closes the window
     # (0x5410f8). lock_glance.c's unlock calls it (1.9.4).
     'saver_unlock': 0x541034,
+    # System Update's TF card update, V1.36's fwupdate_tf (0x4c7fb4): listitem_sd's click, as systemset_fwupdate_page_init's
+    # visit (0x4a7680) binds it. It asks first (msg_confirmupdate, a modal confirminfo_dialog, OK 10), then
+    # check_updatefw_exist (0x4d9474: the battery unless on USB, the card, update.bin, room), and on 1 opens
+    # dialog/cardupdate_dialog, whose init (ringnav_checkfw) starts the update_firmware thread (0x471680). It reads
+    # neither argument, so Network Update (netupdate.c) calls it with none.
+    'fwupdate_tf': 0x4a7bc0,
 }
 # V1.32 routines V2.3 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -988,13 +1005,6 @@ M1PLUS_PRIVATE_FUNCTIONS = {
 M1PLUS_UNRESOLVED = {
     'on_home_stream_onclick': "Classic Home Streaming pane; Classic is unported",
     'ab_x': "Classic A-B fitted bar; AB_X_CALLS is unported",
-    'fwupdate_tf': 'Network Update (netupdate.c): stock\'s TF card update, systemset_fwupdate_page_init unported',
-    # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256); V2.3's
-    # AWTK has no tk_sha256_*. 029d2b0e's App Store install checks its zip with it too: on M1 netupdate.c's
-    # install() skips that check (!M1PLUS), as before
-    'tk_sha256_init': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
-    'tk_sha256_hash': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
-    'tk_sha256_done': 'Network Update and the App Store\'s zip check (netupdate.c netupdate_sha256): unported',
     # Home's Library list in Split (coverflow.c home_library, 1.6.7): bound only where Home's asset has
     # list_view_homelib, a geometry set's home_lib, which only Classic's has (unported on M1)
     'on_home_music_onclick': "Classic's Home Library list (coverflow.c home_library): Classic is unported",
@@ -1033,6 +1043,11 @@ M1PLUS_SHIMS = {
     # 2.0.0's
     'stbtt_FindGlyphIndex': ('unported', "2.0.0's store theme fonts (theme_fonts.c picked_face): no glyph of a face's "
                                          'own, as the Theme Store is unported; V2.1\'s stb_truetype is static'),
+    # 1.8.4: Network Update checks a download's SHA-256 with stock V1.36's AWTK (netupdate.c netupdate_sha256), and
+    # 029d2b0e's App Store install its zip; V2.3's AWTK has no tk_sha256_*, so they are patch/m1plus_sha256.c's
+    'tk_sha256_init': ('ported', "its own C in m1plus_sha256.c: V2.3's AWTK lacks it"),
+    'tk_sha256_hash': ('ported', "its own C in m1plus_sha256.c: V2.3's AWTK lacks it"),
+    'tk_sha256_done': ('ported', "its own C in m1plus_sha256.c: V2.3's AWTK lacks it"),
 }
 M1PLUS_FUNCTION_ALIASES = {
     'device_set_volume': 'set_devicevolume',
@@ -1120,6 +1135,9 @@ M1PLUS_HOOKS = {
     # reboot itself: a forced restart, logged as one.
     'device_reboot': (0x4e78c8, 'ringnav_reboot', 'reboot'),
     'dialog_cardupdate_dialog_init': (0x471b88, 'ringnav_checkfw', 'checkfw'),
+    # System Update: its visit (0x4a7680) binds listitem_sd to fwupdate_tf and listitem_online to Shanling's server
+    # (FWUPDATE_ONLINE), which ringnav_fwupdate takes off for Network Update's own (netupdate.c)
+    'systemset_fwupdate_page_init': (0x4a7e70, 'ringnav_fwupdate', 'fwupdate'),
     'mclLoadPlayList': (0x5d4798, 'ringnav_load', 'load'),
     'mclNextSong': (0x5d7e40, 'ringnav_next', 'next'),
     'mclPrevSong': (0x5d7d1c, 'ringnav_prev', 'prev'),
@@ -1639,7 +1657,7 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'spotify.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -2073,6 +2091,10 @@ def takes(path):
     missing file too, goes on to build.py's own checks, as upstream's tests expect."""
     return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() in INPUTS
 
+
+M1_REPO = 'jtliang24/q2-pod'  # Network Update's releases (netupdate.c Q2POD_REPO, manifest update_repo): the M1's own
+
+
 def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mutate block
     """m1_release: an M1 Plus release's (name, tag), from tools/release_m1.py: the tag instead of
     the build's own, and the name in About and the manifest."""
@@ -2166,11 +2188,13 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     release = m1_release[0] if m1_release else VERSION
     header += [f'#define STOCK_VERSION "{stock_version}"', f'#define Q2POD_VERSION "{release}{f" dev {dev_count}" if dev else ""}"',
-               # netupdate.c (unported on M1): none, so 1.8.4's notice on Home (netupdate_poll, from power_poll) checks
-               # nothing, as in a --dev build: it would point to Network update, which the M1's System Update lacks
-               '#define Q2POD_TAG ""',
+               # netupdate.c: the release's tag, <VERSION>-m1.<n>, which Network update and 1.8.4's notice on Home
+               # (netupdate_poll, from power_poll) compare with the latest; none in any other build, which checks
+               # nothing on Home and takes any tag. ponytail: strcmp orders x.y.z-m1.n while each field is one
+               # digit (m1_tag in release_m1.py holds the release to that); a numeric compare when one isn't.
+               f'#define Q2POD_TAG "{m1_release[0] if m1_release else ""}"',
                f'#define Q2POD_DEV {1 if dev else 0}',  # navigation.c stale_note (Q2 only: the M1's stale_heal logs nothing)
-               '#define Q2POD_REPO "jtliang24/q2-pod"',  # netupdate.c (unported on M1): the repo of its releases
+               f'#define Q2POD_REPO "{M1_REPO}"',  # netupdate.c: the repo of its releases
                f'#define Q2POD_UA "Q2Pod/{release} (https://github.com/jtliang24/q2-pod)"']  # onlinematch.c, as MusicBrainz asks
     themes, theme = m1_themes()
     header.append(f'#define THEME_N {len(themes)}')  # navigation.c setting_counts[]
@@ -2425,7 +2449,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # Wi-Fi transfer file manager (docs/internals.md#wi-fi-transfer): V2.3 ships the Q2's five stock CGIs,
     # which pass a request's path or filename to system() inside shell commands, so a name with $(...) runs
     # as root. q2cgi replaces all five, as on the Q2: one script over every cgi-bin/*.cgi inode.
-    q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()
+    q2cgi = m1_q2cgi((ROOT/'assets/web/q2cgi').read_bytes())
     (out/'q2cgi').write_bytes(q2cgi)
     for n in ('create', 'delete', 'list', 'download', 'upload'):
         path = 'usr/share/web/cgi-bin/%s.cgi' % n
@@ -2518,7 +2542,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         update_sha256=sha(out_archive.read_bytes()), rootfs_sha256=sha(newsq.read_bytes()),
         kernel_sha256=sha(blobs['recovery-update/xImage']), patch_bytes=len(payload), ring_step_pixels=RING_STEP,
         audio_extension_calls=[dict(address=hex(a), original=f'{o:#010x}', replacement=hex(n)) for name, a, o, n in call_site_words(True, ps) if name == 'AUDIO_EXTENSION_CALLS' and n != o],
-        version=version, **({'release': m1_release[0]} if m1_release else {}), dev=dev, **({'dev_count': dev_count} if dev else {}), peq=audio, bluealsa_sha256=sha(bluealsa), q2video_sha256=sha((out/'q2video').read_bytes()), q2boot_sha256=sha((out/'q2boot').read_bytes()), **({'q2remote_sha256': sha((out/'q2remote').read_bytes())} if dev else {}), compact_code=compact_code, changed_assets=changed_assets, logo_sha256=sha(logo_data), logo_source=logo_source,
+        version=version, **({'release': m1_release[0]} if m1_release else {}), dev=dev, **({'dev_count': dev_count} if dev else {}), update_repo=M1_REPO, peq=audio, bluealsa_sha256=sha(bluealsa), q2video_sha256=sha((out/'q2video').read_bytes()), q2boot_sha256=sha((out/'q2boot').read_bytes()), **({'q2remote_sha256': sha((out/'q2remote').read_bytes())} if dev else {}), compact_code=compact_code, changed_assets=changed_assets, logo_sha256=sha(logo_data), logo_source=logo_source,
         patch_symbols={n:hex(v) for n,v in ps.items() if n.startswith('stock_')},
         tools={t:run(t,'--version').splitlines()[0] for t in ['clang','ld.lld','llvm-objcopy']} |
               {'imagemagick': imagemagick('-version', data=b'').decode().splitlines()[0]})

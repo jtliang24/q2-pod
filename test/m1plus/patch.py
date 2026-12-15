@@ -22093,14 +22093,15 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     # fetches the latest GitHub release over verified TLS to the card's update.tar.part, carrying on from a
     # part already there. Only a part of the size and SHA-256 that GitHub's record of the release names
     # (stock's own SHA-256, run here on the MIPS build) is renamed update.tar; then stock's TF card
-    # update (0x4c7fb4) runs. A failure keeps the old update.tar.
+    # update (0x4c7fb4) runs. A failure keeps the old update.tar. The M1's are update.bin (NU_ASSET, NU_FILE).
     class UpdateMachine(NetMachine):
         """NetMachine with the card in and GitHub's API: release answers the request for the tag's
         release in reply's place; a transfer carried on from a byte (RESUME_FROM, froms) gets reply from
-        there; a file opened to append is written at its end."""
+        there; a file opened to append is written at its end; the card's files opened to write are
+        written, and statfs has free bytes."""
         def __init__(self):
             super().__init__({'/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')}); self.release=b''; self.froms=[]
-            self.word(syms['g_power_capacity'],80)
+            self.word(syms['g_power_capacity'],80); self.written=[]; self.free=1<<32
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
             if name=='r:curl_easy_perform' and 20011 in self.opts:
@@ -22108,39 +22109,55 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
                 self.reply=self.release if '/releases/tags/' in self.opts[10002] else reply[start:]
                 try: return super().hook(u,address,size,unused)
                 finally: self.reply=reply
+            if name=='c:statfs@GLIBC_2.0':
+                b=u.reg_read(UC_MIPS_REG_A1); self.word(b+4,4096); self.word(b+28,self.free>>12); self.returns(0,clobber=True); return
+            if name=='b:fopen@GLIBC_2.2' and self.text(u.reg_read(UC_MIPS_REG_A0)).startswith('/mnt/mmc/') and set('wa')&set(self.text(u.reg_read(UC_MIPS_REG_A1))):
+                self.written.append(self.text(u.reg_read(UC_MIPS_REG_A0)))
             if name=='b:fopen@GLIBC_2.2' and 'a' in self.text(u.reg_read(UC_MIPS_REG_A1)):
                 super().hook(u,address,size,unused); f=u.reg_read(UC_MIPS_REG_V0)
                 if f: self.handles[f][1]=len(self.files[self.handles[f][0]])
                 return
             return super().hook(u,address,size,unused)
+    UPDATE,ASSET=('/mnt/mmc/update.bin','update.bin') if is_m1plus else ('/mnt/mmc/update.tar','update.tar')
     def record(tar,size=None):
-        """GitHub's record of a release whose update.tar is tar: its size and digest, after another asset's."""
-        assets=[{'name':n,'label':'','size':len(d) if size is None or n!='update.tar' else size,'digest':'sha256:'+hashlib.sha256(d).hexdigest(),
-                 'browser_download_url':'https://h/'+n} for n,d in (('Q2-Pod-User-Guide.pdf',b'guide'),('update.tar',tar))]
+        """GitHub's record of a release whose ASSET is tar: its size and digest, after another asset's."""
+        assets=[{'name':n,'label':'','size':len(d) if size is None or n!=ASSET else size,'digest':'sha256:'+hashlib.sha256(d).hexdigest(),
+                 'browser_download_url':'https://h/'+n} for n,d in (('Q2-Pod-User-Guide.pdf',b'guide'),(ASSET,tar))]
         return json.dumps({'tag_name':'9.9.9','name':'9.9.9','assets':assets,'body':'notes'}).encode()
     m=UpdateMachine(); resume=int(manifest['patch_symbols']['stock_fwupdate_trampoline'],16); m.handlers[resume]='stock_fwupdate'
     m.u.hook_add(UC_HOOK_CODE,m.hook,begin=resume,end=resume)  # fast(): payload addresses hook one by one
-    m.handlers[0x4c7fb4]='fwupdate_tf'; m.mock('strcpy@GLIBC_2.0','widget_set_tr_text')
-    view=m.node('scroll_view','scroll_view_fwupdate'); m.top=m.node('window','fwupdate_page',[view])
-    for i in range(2):
-        row=m.node('list_item'); m.nodes[view]['children'].append(row)
-        assert m.call(address=0x4c8760,args=(row,i,0,0),gap=0)==0
-    tf,online=(m.nodes[r]['children'][0] for r in m.nodes[view]['children'])
+    m.handlers[syms['fwupdate_tf']]='fwupdate_tf'; m.mock('strcpy@GLIBC_2.0','widget_set_tr_text')
+    if is_m1plus:  # V2.3's rows are its asset's list_items, which take the clicks its init's visit binds by name
+        m.top=m.v21_page(ui_page('systemset/fwupdate_page')); view=named(m,m.top,NAMES['VIEW_FWUPDATE'])
+        del m.handlers[resume]; m.v21_init(resume,m.top,only=('listitem_sd','listitem_online')); m.handlers[resume]='stock_fwupdate'; m.calls.clear()
+        tf,online=m.nodes[view]['children']; stock_click=(O['EVT_CLICK'],O['FWUPDATE_ONLINE'],m.top)
+        assert (O['EVT_CLICK'],syms['fwupdate_tf'],m.top) in m.nodes[tf]['handlers'] and stock_click in m.nodes[online]['handlers']
+    else:
+        view=m.node('scroll_view','scroll_view_fwupdate'); m.top=m.node('window','fwupdate_page',[view])
+        for i in range(2):
+            row=m.node('list_item'); m.nodes[view]['children'].append(row)
+            assert m.call(address=0x4c8760,args=(row,i,0,0),gap=0)==0
+        tf,online=(m.nodes[r]['children'][0] for r in m.nodes[view]['children'])
     assert m.call(address=HOOKS['systemset_fwupdate_page_init'][0],args=(m.top,5,0,0),gap=0,count=5_000_000)==0
-    assert m.calls[0][:3]==('stock_fwupdate',m.top,5) and m.nodes[tf]['name']=='0' and m.nodes[online]['name']=='2'
-    remind=m.nodes[m.nodes[view]['children'][-1]]['children'][0]  # the row's button, its label inside
+    assert m.calls[0][:3]==('stock_fwupdate',m.top,5)
+    if is_m1plus:  # Shanling's server's click comes off; TF card update's stays
+        assert stock_click not in m.nodes[online]['handlers'] and (O['EVT_CLICK'],syms['fwupdate_tf'],m.top) in m.nodes[tf]['handlers']
+        assert [m.nodes[r]['name'] for r in (tf,online)]==['listitem_sd','listitem_online'] and 'widget_set_tr_text' not in [c[0] for c in m.calls]  # each row keeps its asset's name
+        remind=m.nodes[view]['children'][-1]  # the row, its label inside
+    else:
+        assert m.nodes[tf]['name']=='0' and m.nodes[online]['name']=='2'
+        remind=m.nodes[m.nodes[view]['children'][-1]]['children'][0]  # the row's button, its label inside
     assert len(m.nodes[view]['children'])==3 and [m.nodes[k].get('text') for k in m.nodes[remind]['children']]==['Update Notifications: On']  # under Network Update, On when config.ini has no key
     label=m.nodes[online]['children'][0]; assert m.nodes[label]['type']=='hscroll_label'
     def press():
         f,ctx=[(f,c) for t,f,c in m.nodes[online]['handlers'] if t==O['EVT_CLICK']][-1]
         assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0; m.advance(0,clear=False)
-    UPDATE='/mnt/mmc/update.tar'; ASSET='update.tar'
     RELEASES=f"https://github.com/{manifest['update_repo']}/releases"  # build.py --update-repo
     m.files[UPDATE]=bytearray(b'old')
     m.wifi=-1; press(); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.threads; m.wifi=3
     def fetch(codes,tag,reply=b'',done=500,release=None):
         press(); assert m.nodes[label]['text']=='Checking…'
-        m.codes=list(codes); m.location=f'{RELEASES}/tag/{tag}'; m.reply=reply; m.release=record(reply) if release is None else release; m.froms=[]
+        m.codes=list(codes); m.location=f'{RELEASES}/tag/{tag}'; m.reply=reply; m.release=record(reply) if release is None else release; m.froms=[]; m.written=[]
         m.advance(500,clear=False)  # while it runs: the percentage, and standby and auto power-off wait
         assert m.nodes[label]['text']=='Checking…' and ('reset_poweroptions_timer',1,1,0) in [c[:4] for c in m.calls]
         worker,arg=m.threads[-1]; assert m.call(address=worker,args=(arg,0,0,0),gap=0,count=5_000_000)==0
@@ -22152,7 +22169,10 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     assert m.opts[10002]==f'{RELEASES}/download/9.9.9/{ASSET}' and m.opts[52]==1 and m.froms==[0,0] and 21 not in m.opts
     assert m.opts[10065]=='/etc/scrobble-ca.pem' and m.opts[64]==1 and m.opts[81]==2 and m.opts[99]==1 and 20108 not in m.opts
     assert bytes(m.files[UPDATE])==NEW and UPDATE+'.part' not in m.files and '/tmp/q2-update.json' not in m.files
-    assert 'fwupdate_tf' in [c[0] for c in m.calls]
+    assert 'fwupdate_tf' in [c[0] for c in m.calls] and m.written==[UPDATE+'.part']  # written to the part alone, renamed whole
+    if manifest['dev']:  # --dev builds have no release tag: any tag is fetched, an older one too
+        m.files[UPDATE]=bytearray(b'old'); fetch([302,200,200],'0.0.1',NEW)
+        assert bytes(m.files[UPDATE])==NEW and 'fwupdate_tf' in [c[0] for c in m.calls]
     # One byte off what the release's digest names, or another size: never update.tar, and the part goes.
     m.files[UPDATE]=bytearray(b'old')
     fetch([302,200,200],'9.9.9',NEW[:-1]+b'!',release=record(NEW))
@@ -22160,9 +22180,22 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     fetch([302,200,200],'9.9.9',NEW,release=record(NEW,len(NEW)+1))
     assert m.toasts[-1][3]=='The download was damaged, try again' and m.files[UPDATE]==b'old' and UPDATE+'.part' not in m.files
     assert 'fwupdate_tf' not in [c[0] for c in m.calls]
+    del m.files[UPDATE]; fetch([302,200,200],'9.9.9',NEW[:-1]+b'!',release=record(NEW))  # with none on the card: none after
+    assert m.toasts[-1][3]=='The download was damaged, try again' and UPDATE not in m.files and UPDATE+'.part' not in m.files
+    m.files[UPDATE]=bytearray(b'old')
     # A release whose record lacks the tar's digest downloads nothing; a card without room neither.
     fetch([302,200],'9.9.9',NEW,release=record(NEW).replace(b'"digest"',b'"digest_"'))
     assert m.toasts[-1][3]=='No update for this build' and m.froms==[0] and m.files[UPDATE]==b'old'
+    # Room (NU_ROOM) beside SH_RESERVE's 64 MB: the Q2's twice the tar, for stock's unpacking beside it; the M1's
+    # the bin and the same again, 40 MB at least, so stock's own check (0.1 GB free with update.bin in) passes.
+    ROOM=(lambda n:n+max(n,40<<20)) if is_m1plus else (lambda n:2*n)
+    for size in (len(NEW),50<<20):
+        m.free=64<<20; fetch([302,200],'9.9.9',NEW,release=record(NEW,size))
+        assert m.toasts[-1][3]==f'Needs {(ROOM(size)+(1<<20)-1)>>20} MB more space' and m.froms==[0] and m.files[UPDATE]==b'old'
+    m.free=(64<<20)+(ROOM(len(NEW))+4095&~4095)-4096; fetch([302,200],'9.9.9',NEW)
+    assert m.toasts[-1][3]=='Needs 1 MB more space' and m.froms==[0]
+    m.free+=4096; fetch([302,200,200],'9.9.9',NEW); assert bytes(m.files[UPDATE])==NEW and 'fwupdate_tf' in [c[0] for c in m.calls]
+    m.free=1<<32; m.files[UPDATE]=bytearray(b'old')
     # A part left on the card (a lost connection, a power cut, the page left) is carried on from: the rest
     # alone is asked for, and the whole is checked as any other.
     m.files[UPDATE+'.part']=bytearray(NEW[:5000])
@@ -22174,8 +22207,8 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     m.word(syms['g_power_capacity'],15); threads=len(m.threads); press()  # under stock's own gate before the flash: said first
     assert m.toasts[-1][3]=='Charge the battery first' and len(m.threads)==threads; m.word(syms['g_power_capacity'],80)
     fetch([200],'9.9.9'); assert m.toasts[-1][3]=="Can't reach GitHub"  # no redirect: no tag
-    if not manifest['dev']:  # --dev builds have no release tag, so always fetch
-        fetch([302],VERSION); assert m.toasts[-1][3]=='Latest firmware installed' and m.files[UPDATE]==b'old'
+    if not manifest['dev'] and (not is_m1plus or 'release' in manifest):  # --dev builds have no release tag, so always fetch (nor an M1 build but a release's)
+        fetch([302],manifest.get('release',VERSION)); assert m.toasts[-1][3]=='Latest firmware installed' and m.files[UPDATE]==b'old'
         fetch([302],'1.0.0'); assert m.toasts[-1][3]=='Latest firmware installed'  # older: never a downgrade
     # Leaving the page cancels before the download starts: the card may be unmounted or shared next.
     press(); m.codes=[302,200]; m.location=f'{RELEASES}/tag/9.9.9'; m.reply=b'NEW'
@@ -22324,7 +22357,31 @@ if 'usbmode_page_init' in HOOKS:
             assert all(m.files[f'/mnt/mmc/.{app}/q2-{app}']==b'ELF' for app in ('panel','helper'))
             passed()
         shelf_needs()
-        not_ported("An install checks its zip against the release's SHA-256 (029d2b0e; V2.3's AWTK has no tk_sha256_*)")
+        # An install checks its zip against the release's SHA-256 (029d2b0e), with m1plus_sha256.c's tk_sha256_*: a
+        # digest that isn't the zip's is refused, nothing staged or placed; the zip's own installs it.
+        class ZipShelfMachine(NeedsShelfMachine):
+            def hook(self,u,address,size,unused):
+                if self.handlers.get(address,'')=='r:curl_easy_perform' and self.opts.get(10002)=='https://example.test/app.zip':
+                    reply,self.reply=self.reply,self.zip
+                    try: return super().hook(u,address,size,unused)
+                    finally: self.reply=reply
+                return super().hook(u,address,size,unused)
+        def shelf_digest():
+            sources=b'me/q2-foo Foo\n'
+            m=ZipShelfMachine({LIST:bytearray(sources),'/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')})
+            m.wifi=-1; apps_open(m); m.wifi=3; m.listed=sources
+            m.zip=b'PK\3\4 the zip'; m.staged=[('.foo/q2app',b'name=Foo\n'),('.foo/q2-foo',b'ELF')]
+            m.listing=''.join(f'{len(data):9}  10-06-2026 13:18   {path}\n' for path,data in m.staged)
+            def release(data):
+                m.reply=json.dumps({'tag_name':'v1','assets':[{'name':'app.zip','size':len(m.zip),'digest':'sha256:'+hashlib.sha256(data).hexdigest(),
+                                    'browser_download_url':'https://example.test/app.zip'}]}).encode()
+            release(m.zip+b'!'); m.row(1); shelf_job(m)
+            assert m.toasts[-1][3]=='The download is not a usable app',m.toasts
+            assert not [f for f in m.files if '.q2/staging/' in f or f.startswith('/mnt/mmc/.foo/')] and '/mnt/mmc/.q2/apps/foo.tag' not in m.files
+            release(m.zip); m.row(1); shelf_job(m)
+            assert m.toasts[-1][3]=='Foo is ready in Streaming' and m.files['/mnt/mmc/.q2/apps/foo.tag']==b'v1',m.toasts
+            assert m.files['/mnt/mmc/.foo/q2-foo']==b'ELF'; m.close(); passed()
+        shelf_digest()
     if not is_m1plus:  # Rockbox's rows: Q2 only
         m=ShelfMachine({LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.spotify/run\n.spotify/librespot\n'),
                         '/mnt/mmc/.spotify/run':bytearray(b'sh'),'/mnt/mmc/.spotify/librespot':bytearray(b'ELF'),

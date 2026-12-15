@@ -714,7 +714,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                        OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
-                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, web_page,
+                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, m1_q2cgi, web_page,
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
@@ -728,12 +728,32 @@ def m1plus_checks(directory, manifest, stock, demo, read):
             'np_scrub_shown', 'np_repaint', 'settle_poll', 'spot_np_page', 'spot_now_playing'} <= set(ps)
     assert not {'scrub_start', 'scrub_end', 'scrub_commit'} & set(ps)
     # A shim is a stand-in some payload source calls (a row nothing uses is dropped), and the stand-in is defined once.
-    nav = (ROOT/'patch/m1plus_nav_shims.c').read_text()
-    users = ''.join(f.read_text() for f in (ROOT/'patch').glob('*.[ch]') if f.name not in ('m1plus_nav.h', 'm1plus_nav_shims.c'))
+    nav = (ROOT/'patch/m1plus_nav_shims.c').read_text() + (ROOT/'patch/m1plus_sha256.c').read_text()  # tk_sha256_*: its own file
+    users = ''.join(f.read_text() for f in (ROOT/'patch').glob('*.[ch]') if f.name not in ('m1plus_nav.h', 'm1plus_nav_shims.c', 'm1plus_sha256.c'))
     for name in M1PLUS_SHIMS:
         assert len(re.findall(rf'^\w[\w *]* {name}\(', nav, re.M)) == 1, f'{name}: no stand-in in m1plus_nav_shims.c'
         assert re.search(rf'\b{name}\(', users), f'{name}: no payload source calls it; drop its M1PLUS_SHIMS row'
     assert not any(name in ps for name in M1PLUS_UNRESOLVED)
+    # tk_sha256_* (m1plus_sha256.c), the payload's own, on FIPS 180-2's vectors under Unicorn: the context in
+    # netupdate_sha256's 128 bytes, a byte past it untouched, and the input in pieces of any length.
+    from mips import machine, call
+    S = 0x7f000000
+    u = machine((directory/'patch.elf').read_bytes(), S)
+    def sha256(*pieces):
+        u.mem_write(S, b'\xa5' * 0x100)
+        assert call(u, ps['tk_sha256_init'], S, sp=S + 0xff00, done=S + 0xfff0) == 0
+        for data, times in pieces:
+            u.mem_write(S + 0x200, data)
+            for _ in range(times): assert call(u, ps['tk_sha256_hash'], S, S + 0x200, len(data), sp=S + 0xff00, done=S + 0xfff0) == 0
+        assert call(u, ps['tk_sha256_done'], S, S + 0x100, sp=S + 0xff00, done=S + 0xfff0) == 0
+        assert u.mem_read(S + 0x80, 1) == b'\xa5'
+        return bytes(u.mem_read(S + 0x100, 32)).hex()
+    assert sha256() == 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    assert sha256((b'abc', 1)) == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    assert sha256((b'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq', 1)) == (
+        '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1')
+    assert sha256((b'a' * 1000, 999), (b'a' * 999, 1), (b'a', 1)) == (  # a million 'a'
+        'cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0')
     payload = (directory/'patch.bin').read_bytes()
     assert (sha(stock), sha(demo), sha(payload)) == (manifest['stock_demo_sha256'], manifest['demo_sha256'], manifest['patch_sha256'])
     # The iPod UI is the only UI. Its code edits and page rewrites (tools/m1plus_ipod.py) are what each Phase 4
@@ -922,11 +942,28 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert new == web_page(path, old) and b'Shanling Q2' not in new
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(new))
     assert read('rootfs.squashfs', 'usr/share/web/index.html').count(b'<title>Shanling M1 Plus</title>') == 1
-    q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()
+    q2cgi = m1_q2cgi((ROOT/'assets/web/q2cgi').read_bytes())  # its firmware() guard on update.bin, update.bin.part
+    assert b'update.tar|' not in q2cgi and b'"$CARD/update.bin.part"' in q2cgi
     for path in CGIS:
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == q2cgi and old != q2cgi, path
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(q2cgi))
+    # The image's firmware(), run by a POSIX shell on a stand-in card (0: the upload is refused): update.bin and
+    # update.bin.part at the root, by any name FAT reads as theirs or a second name for the file; the Q2's names, a
+    # folder's update.bin and other names are ordinary files.
+    guard = re.search(rb'^firmware\(\) \{.*?^\}$', read('rootfs.squashfs', CGIS[0]), re.M | re.S)[0].decode()
+    with tempfile.TemporaryDirectory(prefix='q2cgi-') as tmp:
+        card = pathlib.Path(tmp)
+        (card/'Music').mkdir(); (card/'update.bin.part').write_bytes(b'PART')
+        os.link(card/'update.bin.part', card/'Second.bin')  # the part's other name, as its FAT short name is
+        def refused(folder, name):
+            return subprocess.run(['sh', '-c', guard + '\nfirmware "$1" "$2"', 'sh', str(folder), name],
+                                  env=dict(os.environ, CARD=str(card))).returncode == 0
+        for name in ('update.bin', 'UPDATE.BIN', 'update.bin. ', 'update.bin.part', 'Update.Bin.Part.', 'Second.bin'):
+            assert refused(card, name) and refused(f'{card}/', name), name
+        for name in ('update.tar', 'update.tar.part', 'update.bin.part2', 'firmware.bin'):
+            assert not refused(card, name), name
+        assert not refused(card/'Music', 'update.bin')
     # Vietnamese's letters: V2.3's default.ttf, which lacks them as V1.36's does, gains each as a composite of its own
     # base letter and marks (font_letters); curly quotes draw the straight glyphs and ♡ takes ♥'s box and advance
     # (font_quotes), as on the Q2.
@@ -1578,6 +1615,25 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert M1PLUS_PRIVATE_FUNCTIONS['stock_search'] == 0x524eb4 and got(0x524ec8) == stock_syms['navigator_to'] and compared(0x524ec4, 0x524ed8)[1] == b'search_page'
     assert compared(0x524c2c, 0x524c38)[1] == b'search_style' and got(0x524c50) == stock_syms['widget_on'] and \
         words(0x524c3c, 1) == (0x2405010c,) and got(0x524c4c) + half(0x524c58) == M1PLUS_PRIVATE_FUNCTIONS['stock_search']
+    # System Update (netupdate.c ringnav_fwupdate, Network Update): systemset_fwupdate_page_init is widget_foreach of its
+    # visit (0x4a7680) with the window, and the visit binds listitem_sd's click to fwupdate_tf and listitem_online's to
+    # Shanling's server (FWUPDATE_ONLINE), each by name, with widget_on (EVT_CLICK) and the window its ctx.
+    init, tf, online = stock_syms['systemset_fwupdate_page_init'], M1PLUS_PRIVATE_FUNCTIONS['fwupdate_tf'], m1plus_inc('FWUPDATE_ONLINE')
+    assert got(init + 0x20) == stock_syms['widget_foreach'] and got(init + 0x18) + half(init + 0x30) == 0x4a7680
+    assert words(0x4a768c, 1) == (0x00803825,) and words(0x4a76f4, 1) == (0x2405010c,) and got(0x4a76f0) == stock_syms['widget_on']
+    assert compared(0x4a7748, 0x4a7754)[1] == b'listitem_sd' and got(0x4a7770) + half(0x4a7778) == tf
+    assert compared(0x4a777c, 0x4a7788)[1] == b'listitem_online' and got(0x4a77a4) + half(0x4a77ac) == online
+    assert pic_gp(stock, tf) == pic_gp(stock, online) == M1PLUS_GP
+    # fwupdate_tf asks first (msg_confirmupdate's modal confirm, OK 10), then check_updatefw_exist (the battery, unless
+    # on USB, the card and update.bin), then opens cardupdate_dialog, whose thread runs update_firmware (CARD_MOUNT_M1PLUS).
+    assert compared(0x4a7c0c, 0x4a7c18)[1] == b'msg_confirmupdate' and got(0x4a7c28) == stock_syms['navigator_to_with_context'] and words(0x4a7c34, 1) == (0x2403000a,)
+    assert got(0x4a7c48) == stock_syms['check_updatefw_exist'] and compared(0x4a7c40, 0x4a7c4c)[1] == b'/mnt/mmc/update.bin'
+    assert got(0x4a7c64) == stock_syms['navigator_to'] and compared(0x4a7c60, 0x4a7c6c)[1] == b'dialog/cardupdate_dialog'
+    check = stock_syms['check_updatefw_exist']
+    assert got(check + 0x10) == stock_syms['usbdet_value'] and got(check + 0x14) == stock_syms['power_capacity']
+    # Shanling's server: its own check, then "Confirmed%s?" (msg_update's "%s%s?") and the download page.
+    assert compared(0x4a7abc, 0x4a7ac8)[1] == b'msg_update' and compared(0x4a7b00, 0x4a7b0c)[1] == b'%s%s?' and \
+        compared(0x4a7bb0, 0x4a7bbc)[1] == b'systemset/fwdownload_page'
     # Hold: AWTK's key-down arms a 1000 ms timer (0x6a8aa0) for every key; it sends EVT_KEY_LONG (0x110) for a key held
     # 1000 ms or more. on_wm_keylong_fun (ringnav_keylong) acts on the power key's (0xd2) alone, so Previous's
     # (KEY_BACK_BTN, or KEY_FWD_BTN rotated) does nothing in stock.
