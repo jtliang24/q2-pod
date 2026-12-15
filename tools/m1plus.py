@@ -2175,9 +2175,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     release = m1_release[0] if m1_release else VERSION
     header += [f'#define STOCK_VERSION "{stock_version}"', f'#define Q2POD_VERSION "{release}{f" dev {dev_count}" if dev else ""}"',
-               # netupdate.c: none yet, so 1.8.4's notice on Home (netupdate_poll, from power_poll) checks nothing, as
-               # in a --dev build, and Network update takes any tag, until the M1's releases carry its asset
-               '#define Q2POD_TAG ""',
+               # netupdate.c: the release's tag, <VERSION>-m1.<n>, which Network update and 1.8.4's notice on Home
+               # (netupdate_poll, from power_poll) compare with the latest; none in any other build, which checks
+               # nothing on Home and takes any tag. ponytail: strcmp orders x.y.z-m1.n while each field is one
+               # digit (m1_tag in release_m1.py holds the release to that); a numeric compare when one isn't.
+               f'#define Q2POD_TAG "{m1_release[0] if m1_release else ""}"',
                f'#define Q2POD_DEV {1 if dev else 0}',  # navigation.c stale_note (Q2 only: the M1's stale_heal logs nothing)
                f'#define Q2POD_REPO "{M1_REPO}"',  # netupdate.c: the repo of its releases
                f'#define Q2POD_UA "Q2Pod/{release} (https://github.com/jtliang24/q2-pod)"']  # onlinematch.c, as MusicBrainz asks

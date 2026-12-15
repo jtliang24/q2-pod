@@ -22185,8 +22185,8 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     m.word(syms['g_power_capacity'],15); threads=len(m.threads); press()  # under stock's own gate before the flash: said first
     assert m.toasts[-1][3]=='Charge the battery first' and len(m.threads)==threads; m.word(syms['g_power_capacity'],80)
     fetch([200],'9.9.9'); assert m.toasts[-1][3]=="Can't reach GitHub"  # no redirect: no tag
-    if not manifest['dev']:  # --dev builds have no release tag, so always fetch
-        fetch([302],VERSION); assert m.toasts[-1][3]=='Latest firmware installed' and m.files[UPDATE]==b'old'
+    if not manifest['dev'] and (not is_m1plus or 'release' in manifest):  # --dev builds have no release tag, so always fetch (nor an M1 build but a release's)
+        fetch([302],manifest.get('release',VERSION)); assert m.toasts[-1][3]=='Latest firmware installed' and m.files[UPDATE]==b'old'
         fetch([302],'1.0.0'); assert m.toasts[-1][3]=='Latest firmware installed'  # older: never a downgrade
     # Leaving the page cancels before the download starts: the card may be unmounted or shared next.
     press(); m.codes=[302,200]; m.location=f'{RELEASES}/tag/9.9.9'; m.reply=b'NEW'
