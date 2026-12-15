@@ -22324,7 +22324,31 @@ if 'usbmode_page_init' in HOOKS:
             assert all(m.files[f'/mnt/mmc/.{app}/q2-{app}']==b'ELF' for app in ('panel','helper'))
             passed()
         shelf_needs()
-        not_ported("An install checks its zip against the release's SHA-256 (029d2b0e; V2.3's AWTK has no tk_sha256_*)")
+        # An install checks its zip against the release's SHA-256 (029d2b0e), with m1plus_sha256.c's tk_sha256_*: a
+        # digest that isn't the zip's is refused, nothing staged or placed; the zip's own installs it.
+        class ZipShelfMachine(NeedsShelfMachine):
+            def hook(self,u,address,size,unused):
+                if self.handlers.get(address,'')=='r:curl_easy_perform' and self.opts.get(10002)=='https://example.test/app.zip':
+                    reply,self.reply=self.reply,self.zip
+                    try: return super().hook(u,address,size,unused)
+                    finally: self.reply=reply
+                return super().hook(u,address,size,unused)
+        def shelf_digest():
+            sources=b'me/q2-foo Foo\n'
+            m=ZipShelfMachine({LIST:bytearray(sources),'/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')})
+            m.wifi=-1; apps_open(m); m.wifi=3; m.listed=sources
+            m.zip=b'PK\3\4 the zip'; m.staged=[('.foo/q2app',b'name=Foo\n'),('.foo/q2-foo',b'ELF')]
+            m.listing=''.join(f'{len(data):9}  10-06-2026 13:18   {path}\n' for path,data in m.staged)
+            def release(data):
+                m.reply=json.dumps({'tag_name':'v1','assets':[{'name':'app.zip','size':len(m.zip),'digest':'sha256:'+hashlib.sha256(data).hexdigest(),
+                                    'browser_download_url':'https://example.test/app.zip'}]}).encode()
+            release(m.zip+b'!'); m.row(1); shelf_job(m)
+            assert m.toasts[-1][3]=='The download is not a usable app',m.toasts
+            assert not [f for f in m.files if '.q2/staging/' in f or f.startswith('/mnt/mmc/.foo/')] and '/mnt/mmc/.q2/apps/foo.tag' not in m.files
+            release(m.zip); m.row(1); shelf_job(m)
+            assert m.toasts[-1][3]=='Foo is ready in Streaming' and m.files['/mnt/mmc/.q2/apps/foo.tag']==b'v1',m.toasts
+            assert m.files['/mnt/mmc/.foo/q2-foo']==b'ELF'; m.close(); passed()
+        shelf_digest()
     if not is_m1plus:  # Rockbox's rows: Q2 only
         m=ShelfMachine({LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.spotify/run\n.spotify/librespot\n'),
                         '/mnt/mmc/.spotify/run':bytearray(b'sh'),'/mnt/mmc/.spotify/librespot':bytearray(b'ELF'),
