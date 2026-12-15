@@ -731,14 +731,14 @@ static int label_gone(void *ctx, event_t *event) {
 /* systemset_fwupdate_page_init: stock's two rows (0x4c8760), each button named by its index, which
  * stock's click (0x4c85cc) reads with atoi: 0 TF card update, 1 Shanling's server. Renamed "2", the
  * second does nothing in stock's click and ours runs. VIEW_FWUPDATE, FWUPDATE_BUTTON and
- * FWUPDATE_TAKE are the Q2's list, button and rename (m1plus_q2.inc; the M1's: m1plus_offsets.inc). */
+ * FWUPDATE_TAKE are the Q2's list, button and rename (m1plus_q2.inc; the M1's: m1plus_offsets.inc).
+ */
 int ringnav_fwupdate(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_fwupdate_trampoline(win, ctx);
     widget_t *view = win ? widget_lookup(win, VIEW_FWUPDATE, 1) : (void *)0;
-    widget_t *button = view && widget_count_children(view) == 2
-                           ? FWUPDATE_BUTTON(widget_get_child(view, 1))
-                           : 0;
+    widget_t *button =
+        view && widget_count_children(view) == 2 ? FWUPDATE_BUTTON(widget_get_child(view, 1)) : 0;
     if (button) {
         FWUPDATE_TAKE(button, win);
         widget_on(button, EVT_CLICK, online_click, 0);
