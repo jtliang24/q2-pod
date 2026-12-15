@@ -2072,6 +2072,10 @@ def takes(path):
     missing file too, goes on to build.py's own checks, as upstream's tests expect."""
     return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() in INPUTS
 
+
+M1_REPO = 'jtliang24/q2-pod'  # Network Update's releases (netupdate.c Q2POD_REPO, manifest update_repo): the M1's own
+
+
 def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mutate block
     """m1_release: an M1 Plus release's (name, tag), from tools/release_m1.py: the tag instead of
     the build's own, and the name in About and the manifest."""
@@ -2169,7 +2173,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
                # nothing, as in a --dev build: it would point to Network update, which the M1's System Update lacks
                '#define Q2POD_TAG ""',
                f'#define Q2POD_DEV {1 if dev else 0}',  # navigation.c stale_note (Q2 only: the M1's stale_heal logs nothing)
-               '#define Q2POD_REPO "jtliang24/q2-pod"',  # netupdate.c (unported on M1): the repo of its releases
+               f'#define Q2POD_REPO "{M1_REPO}"',  # netupdate.c (unported on M1): the repo of its releases
                f'#define Q2POD_UA "Q2Pod/{release} (https://github.com/jtliang24/q2-pod)"']  # onlinematch.c, as MusicBrainz asks
     themes, theme = m1_themes()
     header.append(f'#define THEME_N {len(themes)}')  # navigation.c setting_counts[]
@@ -2517,7 +2521,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         update_sha256=sha(out_archive.read_bytes()), rootfs_sha256=sha(newsq.read_bytes()),
         kernel_sha256=sha(blobs['recovery-update/xImage']), patch_bytes=len(payload), ring_step_pixels=RING_STEP,
         audio_extension_calls=[dict(address=hex(a), original=f'{o:#010x}', replacement=hex(n)) for name, a, o, n in call_site_words(True, ps) if name == 'AUDIO_EXTENSION_CALLS' and n != o],
-        version=version, **({'release': m1_release[0]} if m1_release else {}), dev=dev, **({'dev_count': dev_count} if dev else {}), peq=audio, bluealsa_sha256=sha(bluealsa), q2video_sha256=sha((out/'q2video').read_bytes()), q2boot_sha256=sha((out/'q2boot').read_bytes()), **({'q2remote_sha256': sha((out/'q2remote').read_bytes())} if dev else {}), compact_code=compact_code, changed_assets=changed_assets, logo_sha256=sha(logo_data), logo_source=logo_source,
+        version=version, **({'release': m1_release[0]} if m1_release else {}), dev=dev, **({'dev_count': dev_count} if dev else {}), update_repo=M1_REPO, peq=audio, bluealsa_sha256=sha(bluealsa), q2video_sha256=sha((out/'q2video').read_bytes()), q2boot_sha256=sha((out/'q2boot').read_bytes()), **({'q2remote_sha256': sha((out/'q2remote').read_bytes())} if dev else {}), compact_code=compact_code, changed_assets=changed_assets, logo_sha256=sha(logo_data), logo_source=logo_source,
         patch_symbols={n:hex(v) for n,v in ps.items() if n.startswith('stock_')},
         tools={t:run(t,'--version').splitlines()[0] for t in ['clang','ld.lld','llvm-objcopy']} |
               {'imagemagick': imagemagick('-version', data=b'').decode().splitlines()[0]})
