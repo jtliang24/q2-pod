@@ -5,6 +5,12 @@ carries and an M1 revision, `<version>-m1.<n>`. `tools/release_m1.py` takes the 
 turns its text into the release notes, as `tools/release.py` does with [changelog.md](changelog.md).
 Upstream's changes are in that file.
 
+- **2.0.0-m1.1**:
+  - **System Update → Network update** installs new M1 Plus releases over Wi-Fi: it fetches the latest release's `update.bin` to the card, checks its size and SHA-256, and runs **TF card update**. Home tells you when a newer release is out. Shanling's online update, which offered stock firmware on that row, is gone.
+  - A release's download is `update.bin` alone, with no ZIP and no `SHA256SUMS`: copy it to the root of the card and run **TF card update**, as before. The release notes list its SHA-256.
+  - App Store: an app's zip is checked against the SHA-256 its release records before it installs, as on the Q2.
+  - Wi-Fi transfer refuses an upload named `update.bin` or `update.bin.part` to the top of the card.
+
 - **1.9.9-m1.1**:
   - Q2 Pod 1.9.9 for the Shanling M1 Plus, based on stock firmware V2.1.
   - Home Shortcut has a picker with library destinations and compatible card apps. Cover Flow's optional Position Bar now supports touch scrubbing.
