@@ -20,7 +20,7 @@ to its [progress](m1plus-progress.md) section.
 
 | Feature | Since | Q2 Pod's pieces | Status |
 |---|---|---|---|
-| [Network Update](#network-update) | 1.3.8 | `systemset_fwupdate_page_init`, `netupdate.c`, `fwupdate_tf`; 1.8.4: the update notice on Home (`3b02d942`), SHA-256 checks (`tk_sha256_*`, `M1PLUS_UNRESOLVED`) and resumable downloads (`32160de0`, `ef30467a`, `a8f70d9f`) | Planned; the M1 sets `Q2POD_TAG` "" (only `netupdate.c` reads it), so the notice stays off |
+| [Network Update](#network-update) | 1.3.8 | `systemset_fwupdate_page_init`, `netupdate.c`, `fwupdate_tf`; 1.8.4: the update notice on Home (`3b02d942`), SHA-256 checks (`tk_sha256_*`, the M1's in `m1plus_sha256.c`) and resumable downloads (`32160de0`, `ef30467a`, `a8f70d9f`) | Ported; device check pending (§132): it fetches this fork's `update.bin`, and the notice is on in release builds |
 | [Battery: Tidal's stream thread parked](#battery-fixes) | 1.4.5 | `STREAM_POLL_CALLS` and `get_tidal_trackurl` (1.5.0; 1.4.5's `STREAM_POLLS`) | Native; live validation pending |
 | [FLAC fast paths](#flac-fast-paths) | 1.5.0 | `tools/flac.py`, `patch/flac_*.c` (`tools/peq.py`, `--flac-experiments`) | Closed (§118): the user's decision (Dec 6), skipped entirely, with no measurement |
 | [Videos in Folder view](#videos-in-folder-view) | 1.5.0 | `folder_click`, `books_video`, `LOAD_DIRECTORY_RET` (1.5.5) | Closed (§114): 1.9.0 deletes `books.c` and the video player, and the M1's Library no longer has a Videos row (`38529771`); `LOAD_DIRECTORY_RET` went with it (`a5bec8cd`) |
@@ -117,7 +117,7 @@ to its [progress](m1plus-progress.md) section.
 | Wi-Fi names with escapes and post-disconnect rescan | 1.9.9 | `WIFI_NAME_CALLS`, `WIFI_RESCAN` (`e9e2cd40`) | NOT PORTED. V2.1 retains its native decoder and the existing supplicant permissions hook. |
 | TagLib ID3v2 frame parsing | 1.9.9 | `patch_id3_frames` (`2b3769c5`) | Ported with the V2.3 rebase: V2.3's `libtag.so` is V1.39's, so the Q2's three words apply as they are. Device check pending |
 | Blank cover suppression after a local skip | 1.9.9 | `np_update_poll`, `NP_TICK` (`55058f95`) | NOT PORTED. The new hold is armed in the Q2 stock update wrapper. V2.1 follows its native refresh. |
-| App Store install checked against the release's SHA-256 | 029d2b0e | `netupdate.c` `install`, `asset_sha`, `netupdate_sha256` (`bceef22f`) | Ported: V2.3's AWTK has no `tk_sha256_*`, so the M1 has its own in `m1plus_sha256.c` (`M1PLUS_SHIMS`), and the install checks its zip as the Q2's does. Device check pending |
+| App Store install checked against the release's SHA-256 | 029d2b0e | `netupdate.c` `install`, `asset_sha`, `netupdate_sha256` (`bceef22f`) | Ported: V2.3's AWTK has no `tk_sha256_*`, so the M1 has its own in `m1plus_sha256.c` (`M1PLUS_SHIMS`), and the install checks its zip as the Q2's does. Device check pending (§132) |
 | V1.39 as the Q2's stock base (64-bit samples, the Certification page) | 2.0.0 | `841d008c`, `9662e5df`; `tools/build.py` `ZIP_SHA`, `patch/offsets.inc` | Q2 stock is V1.39. The M1 uses V2.3 and shares V1.39's Bluetooth and TagLib tables. |
 | Third-party components rebuilt from current releases (OpenSSL, curl, zlib, SQLite, libpng, BusyBox, wpa_supplicant, FFmpeg) | 2.0.0 | `tools/thirdparty.py` (`f5bae722`), `test/thirdparty.py` | NOT PORTED. The M1 keeps V2.3's third-party components. |
 | The Theme Store and store themes: the App Store's Themes tab, a card theme by name in Theme, its colours, fonts, pictures and motion, the format line on Now Playing | 2.0.0 | `theme_pick.c`, `theme_fonts.c`, `theme_pictures.c`, `theme_motion.c` (`c00412de`, `acd94121`, `70e73064`), `netupdate.c`'s themes fetch (`TH_ROW`) | NOT PORTED. The M1's Appearance lists Minimal and Modern (`THEME_ROWS` 2) and builds no picker rows for card themes |
@@ -142,7 +142,7 @@ to its [progress](m1plus-progress.md) section.
 | EQ: Export to SD /EQ | 2.0.0 | `peq_ui.c` (`0605570d`) | In the shared M1 EQ page. Device check pending. |
 | Ratings and favourites carried on the card between Q2s | 2.0.0 | `ratings.c` (`8695ad7f`, `bb5bd8a7`) | In the shared M1 build. Device check pending. |
 | A shuffle counting 1, 2, 3, View Queue in play order, Save Queue as Playlist, Favourites repaired after an update, Cover Flow's Favourites card | 2.0.0 | `b2cfbac9`, `upnext.c`, `queue_menu.c`, `coverflow.c` | In the shared M1 build. Device check pending. |
-| Wi-Fi transfer: no framing, and no `update.tar` to the card's top | 2.0.0 | `WEB`'s frame guard (`3bab9b3b`), `assets/web/q2cgi` (`423657ba`) | The M1 takes the shared `WEB` and `q2cgi` changes. Device check pending. |
+| Wi-Fi transfer: no framing, and no `update.tar` to the card's top | 2.0.0 | `WEB`'s frame guard (`3bab9b3b`), `assets/web/q2cgi` (`423657ba`) | The M1 takes the shared `WEB` and `q2cgi` changes, its `q2cgi`'s guard on `update.bin` and `update.bin.part` (`Q2CGI_FIRMWARE`). Device check pending. |
 | Photos and Internet Radio removed from the firmware | 2.0.0 | `photos.c`, `radio.c` deleted | Followed: the M1's Library, Streaming page, Configuration and touch hold drop them too |
 | HiFi Music, V2.1's own store, off the Streaming page | V2.3 | none: upstream has no HiFi Music row, and V2.3's Home drops it (`HOMEMENU` starts at 1) | Followed: the Streaming page has no HiFi Music row, and its login's Back word (`LOGIN_BACK`) and store pages' contexts go. Its pages' English and the `login.conf` mode (`app_user.c`) stay |
 | V2.3's playlist sort: Alphabetical, or Time added newest first | V2.3 | none: upstream has no sort dialog | Held at V2.1's stored order, which Edit Playlist's Move Up/Down keeps: no row opens `playlist_sort_dialog`, its key (`PLAYLISTSORTSELECT`) is never written, and `PLAYLIST_ORDER` gives a playlist's songs and its resume `getMusicByPlayList`'s select and no alphabet sort |
@@ -269,10 +269,30 @@ tick (`TZ_ROW`). V2.1's 27 zones are upstream's first 27, so a saved zone keeps 
 
 ### Network Update
 
-It fetches DiamondBond's Q2 `update.tar`, so it stays off until it points at this fork's M1
-releases. Its `fwupdate_tf`, stock's TF card update, is `M1PLUS_UNRESOLVED`. V2.1's twin is to be
-traced from its updater thread (`0x471680`, which calls `update_firmware`) back to the System Update
-row's click.
+Ported (§132). System Update → Network update fetches the latest release of this fork
+(`Q2POD_REPO`, `M1_REPO` in `tools/m1plus.py`), whose one asset is `update.bin`
+([releasing](m1plus-releasing.md)), to `/mnt/mmc/update.bin.part`. It checks the size and SHA-256 GitHub
+records, renames it to `update.bin` and calls `fwupdate_tf`. `NU_ASSET`, `NU_FILE` and `NU_ROOM` are model
+macros (`m1plus_offsets.inc`; the Q2's in `m1plus_q2.inc`). Releases up to 1.9.9-m1.1 carry only a zip, so
+Network update says "No update for this build" for them.
+
+- **The page.** V2.3's System Update is its asset's `fwupdate_scrollview`, two list items, `listitem_sd` and
+  `listitem_online`, with no row builder. Its init (`0x4a7e70`) visits them (`0x4a7680`) and binds each click
+  by name: `listitem_sd` to the TF card update (`fwupdate_tf`, `0x4a7bc0`, in `M1PLUS_PRIVATE_FUNCTIONS`),
+  `listitem_online` to Shanling's server (`FWUPDATE_ONLINE`, `0x4a7840`). `ringnav_fwupdate` takes that click
+  off (`FWUPDATE_TAKE`, `widget_off_by_func`) and binds Network update's own.
+- **`fwupdate_tf`** asks first (`msg_confirmupdate`), then `check_updatefw_exist` (`0x4d9474`: the battery
+  unless on USB, the card, `update.bin`, room) and opens `cardupdate_dialog`, whose thread (`0x471680`) runs
+  `update_firmware`. It reads neither argument.
+- **Room.** `update_firmware` unpacks `update.bin` beside itself, as the Q2's does, and `check_updatefw_exist`
+  refuses under 0.1 GB free with `update.bin` in place. `NU_ROOM(size)` is the file plus the larger of the
+  file and 40 MB, so with `SH_RESERVE`'s 64 MB stock keeps its 0.1 GB.
+- **The tag.** A release build's `Q2POD_TAG` is its name, `<VERSION>-m1.<n>`, so Network update says a tag
+  that isn't newer is installed and the Home notice runs; any other build's is "", which takes any tag and
+  has no notice. V2.3's updater has no order of its own: it flashes any tag but the installed one
+  ([m1plus.md](m1plus.md#checksum--verification-mechanism)).
+- **SHA-256.** V2.3's AWTK has no `tk_sha256_*`, so `patch/m1plus_sha256.c` gives them, with stock V1.36's
+  signatures (`M1PLUS_SHIMS`). Network update and the App Store's zip check both use them.
 
 ### Battery fixes
 
@@ -366,6 +386,8 @@ The M1 takes the Q2's page: V2.1's `/usr/share/web` files patched with `WEB`'s t
 1.8.1's `q2cgi` replaces the five stock CGIs (`usr/share/web/cgi-bin/{create,delete,list,download,upload}.cgi`),
 which build shell commands from the request and pass a name with `$(...)` or a backtick to `system()` as root.
 V2.1 shipped the same five, so the M1 had the same hole while Wi-Fi transfer ran; its `build()` now swaps all five.
+2.0.0's `firmware()` guard refuses uploads over the card's `update.tar` and `update.tar.part`; the M1's `q2cgi`
+names `update.bin` and `update.bin.part` instead (`m1_q2cgi`, `Q2CGI_FIRMWARE`).
 
 ### The rip-complete toast
 
