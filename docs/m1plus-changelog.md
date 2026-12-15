@@ -6,10 +6,22 @@ turns its text into the release notes, as `tools/release.py` does with [changelo
 Upstream's changes are in that file.
 
 - **2.0.0-m1.1**:
+  - Q2 Pod 2.0.0 for the Shanling M1 Plus, now based on stock firmware V2.3. Upstream's changes since 1.9.9 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
+  - Updating from 1.9.9-m1.1: copy `update.bin` to the root of the card and run **TF card update**, as before. It moves the player from V2.1 to V2.3 in one step, with no stock V2.3 to install first.
   - **System Update → Network update** installs new M1 Plus releases over Wi-Fi: it fetches the latest release's `update.bin` to the card, checks its size and SHA-256, and runs **TF card update**. Home tells you when a newer release is out. Shanling's online update, which offered stock firmware on that row, is gone.
-  - A release's download is `update.bin` alone, with no ZIP and no `SHA256SUMS`: copy it to the root of the card and run **TF card update**, as before. The release notes list its SHA-256.
+  - A release's download is `update.bin` alone, with no ZIP and no `SHA256SUMS`. The release notes list its SHA-256.
+  - V2.3: Home and Streaming have no HiFi Music, as stock V2.3's Home and upstream have none. **Update Local Music** no longer stops at 65,000 songs. A playlist keeps the order Edit Playlist's Move Up/Down gives it: V2.3's playlist sort isn't offered.
+  - Photos and Internet Radio are no longer built in, as in Q2 Pod 2.0.0: the Library has no **Photos** row, and Streaming and its Configuration no **Internet Radio**. The card's `Photos` and `Radio` folders stay as they are.
+  - Library: an MP3 whose ID3v2 tag has an empty frame, or an old ID3v2.2 cover picture, shows its artist, album and title, where it showed under **Unknown Artist**. Run **Update Local Music** once.
+  - Playback: with a shuffle on, Now Playing's "1 of 600" counts the songs in the order they play, and **View Queue** lists them in that order: the songs that played, the playing one, then the next. Hold Play/Pause and pick **Save Queue as Playlist** to save the queue as **Queue 1**, **Queue 2** and so on in Playlists.
+  - Lock screen: a song changed while it is up, by a skip or at a song's end, shows its own title and artist. It kept the last song's.
+  - Ratings: the card's `.ratings.tsv` carries your ratings and favourites to another player with Q2 Pod. After **Update Local Music**, a favourite whose song you moved or renamed finds it again. An artist's covers in Cover Flow end with a **Favourites** card when any of the artist's songs is a favourite.
+  - EQ: **Export to SD /EQ**, under **Import from SD /EQ** in the presets, writes every saved preset to the card's `EQ` folder as a `.txt` file that Import reads back.
+  - Defaults: **Scan Song Durations** is on, **Playlist View** is **Cover Flow** and Home's **Shortcut** is **Playlists**. A setting you made before stays as you set it.
+  - Playlists: Edit Playlist names the playlist when it asks before it takes a song out, and holding the centre cover in Playlists' Cover Flow opens its menu.
   - App Store: an app's zip is checked against the SHA-256 its release records before it installs, as on the Q2.
-  - Wi-Fi transfer refuses an upload named `update.bin` or `update.bin.part` to the top of the card.
+  - Wi-Fi transfer refuses an upload named `update.bin` or `update.bin.part` to the top of the card, and another website can no longer use the transfer page in a frame.
+  - Not on the M1 Plus yet: 2.0.0's Theme Store and card themes, first-run Setup with its Tips, About's Credits, Startup Screen, the new keyboard, the full-screen Centred Now Playing, Bluetooth's Auto Reconnect row, Auto-shutdown's longer times, the Sleep Timer as a Shortcut, card apps that play on Now Playing or hand it stations, such as the Internet Radio app, Link Last.fm, the rebuilt open-source libraries, and the rest of the port report (docs/m1plus-unported.md).
 
 - **1.9.9-m1.1**:
   - Q2 Pod 1.9.9 for the Shanling M1 Plus, based on stock firmware V2.1.
