@@ -20,7 +20,7 @@ to its [progress](m1plus-progress.md) section.
 
 | Feature | Since | Q2 Pod's pieces | Status |
 |---|---|---|---|
-| [Network Update](#network-update) | 1.3.8 | `systemset_fwupdate_page_init`, `netupdate.c`, `fwupdate_tf`; 1.8.4: the update notice on Home (`3b02d942`), SHA-256 checks (`tk_sha256_*`, the M1's in `m1plus_sha256.c`) and resumable downloads (`32160de0`, `ef30467a`, `a8f70d9f`) | Ported; device check pending (§132): it fetches this fork's `update.bin`, and the notice is on in release builds |
+| [Network Update](#network-update) | 1.3.8 | `systemset_fwupdate_page_init`, `netupdate.c`, `fwupdate_tf`; 1.8.4: the update notice on Home (`3b02d942`), SHA-256 checks (`tk_sha256_*`, the M1's in `m1plus_sha256.c`) and resumable downloads (`32160de0`, `ef30467a`, `a8f70d9f`) | Ported (§132), device-checked (§133): it fetches this fork's `update.bin`, and the notice is on in release builds |
 | [Battery: Tidal's stream thread parked](#battery-fixes) | 1.4.5 | `STREAM_POLL_CALLS` and `get_tidal_trackurl` (1.5.0; 1.4.5's `STREAM_POLLS`) | Native; live validation pending |
 | [FLAC fast paths](#flac-fast-paths) | 1.5.0 | `tools/flac.py`, `patch/flac_*.c` (`tools/peq.py`, `--flac-experiments`) | Closed (§118): the user's decision (Dec 6), skipped entirely, with no measurement |
 | [Videos in Folder view](#videos-in-folder-view) | 1.5.0 | `folder_click`, `books_video`, `LOAD_DIRECTORY_RET` (1.5.5) | Closed (§114): 1.9.0 deletes `books.c` and the video player, and the M1's Library no longer has a Videos row (`38529771`); `LOAD_DIRECTORY_RET` went with it (`a5bec8cd`) |

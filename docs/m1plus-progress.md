@@ -7987,6 +7987,41 @@ ports, and a release-mode build (`V2001`) passed the changed scenarios. test/fw'
 Q2, and `test/q2compare.py` found the Q2's `update.tar` byte-identical to 2.0.0's. The unit suite passed at
 99.79% coverage. Device check pending.
 
+## 133. 2.0.0-m1.1 (Dec 15)
+
+The user (Dec 15): release what `staging` carries, upstream 2.0.0 on stock V2.3 (§130), the V2.3 pass fixes (§131)
+and Network Update (§132). It is the first M1 release whose one asset is `update.bin`.
+
+**Device check of §132** (V0CGm, dev, from 5e147e77; all 24 M1 gates, `test/q2compare.py` and
+`tools/check.sh --full` passed): System Update shows TF card update and Network update, and stock's online update is
+gone. Against 1.9.9-m1.1, which has only its ZIP, Network update says "No update for this build" and writes nothing.
+With the default route removed it says "Can't reach GitHub" within a second. Home shows no notice in a `--dev`
+build. The App Store installed Devices with its zip's SHA-256 checked, and removed it again.
+- a52bfc9b wrote the changelog entry, which keeps a "Not on the M1 Plus yet" bullet as 1.8.9-m1.1's and
+  1.9.9-m1.1's do.
+
+**Package** (`tools/release_m1.py package`, from `work/gatetree` at a52bfc9b, stock V2.3's ZIP,
+`work/release/2.0.0-m1.1`): `V2001`, built twice with byte-identical `update.bin` (`94f9de73…`, 59,392,000 bytes);
+the release gates (peq, audit, patch, boot, playback, m4b, faults, ldac) and `test/release_m1.py` pass. Its
+`source_sha256` (`a891cd29…`) is V0CGm's. `test/peq.py` now imports pytest, which the dev shell's Python lacks:
+package with a pytest appended to the dev shell's `PYTHONPATH`, not set in its place, which drops unicorn.
+
+**Released:** `staging` pushed (a52bfc9b), the draft verified (one asset, `update.bin`, downloaded back and compared,
+GitHub's digest `sha256:94f9de73…`), and published on Dec 15 (07:13Z) as Latest. The tag `2.0.0-m1.1` is a52bfc9b,
+and `main` moved from 5770198d to a52bfc9b.
+
+**Network update, end to end:** V0CGm's Network update, against the published release, showed "Downloading" with
+its percentage, then "Verifying…", fetched `update.bin` to `update.bin.part` (about 10 s), found the size and
+SHA-256 GitHub records, renamed it over `update.bin` and opened stock's "Confirm Update?", where Cancel left V0CGm
+running (same demo pid). A second press downloaded it again and asked again: a `--dev` build takes any tag and
+compares nothing with the card's `update.bin`; a release build at that tag says "Latest firmware installed".
+V0CGm's `update.bin` went back on the card and Screen Off back to 1 minute. Evidence:
+`work/netupdate/work/pass-v0cgm/`, `work/netupdate/work/pass-v0cgm-nu/`.
+
+**Installed by Network update:** the user then pressed Network update on V0CGm and took stock's confirm: it
+fetched 2.0.0-m1.1's `update.bin` and flashed it, so the M1 runs the release (`V2001`), installed the way a user's
+would be. A release build has no q2remote: the next `--dev` build goes on by hand.
+
 ## How to check a build now
 
 ```sh
