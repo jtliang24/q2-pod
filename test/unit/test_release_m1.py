@@ -6,7 +6,6 @@ import pathlib
 import re
 import subprocess
 import tarfile
-import zipfile
 
 import pytest
 
@@ -22,7 +21,7 @@ def md5(data):
 
 
 NAME, TAG = '1.2.2-m1.1', 'V1221'
-ASSET = f'M1Plus.Firmware.{NAME}.zip'
+ASSET = 'update.bin'
 MEMBERS = ['firmware_v20.info', 'recovery-update', 'recovery-update/xImage', 'recovery-update/rootfs.squashfs']
 KERNEL, ROOTFS = b'kernel', b'rootfs'
 INFO = (f'Shanling M1 Plus\n{TAG}\n{md5(KERNEL)} recovery-update/xImage\n'
@@ -47,7 +46,8 @@ def built(directory, manifest=None, **tar):
     directory.mkdir(parents=True, exist_ok=True)
     (directory/'rootfs.squashfs').write_bytes(ROOTFS)
     update_bin(directory/'update.bin', **tar)
-    fields = {**dict(model=release_m1.MODEL, release=NAME, version=TAG, input_sha256=release_m1.M1PLUS_ZIP_SHA,
+    fields = {**dict(model=release_m1.MODEL, release=NAME, version=TAG, update_repo=release_m1.REPO,
+                  input_sha256=release_m1.M1PLUS_ZIP_SHA,
                   stock_demo_sha256=release_m1.M1PLUS_DEMO_SHA, logo_source='stock', rootfs_sha256=sha(ROOTFS),
                   kernel_sha256=sha(KERNEL), update_sha256=sha((directory/'update.bin').read_bytes())),
               **(manifest or {})}
@@ -85,8 +85,8 @@ def test_m1_tag_refuses_other_names(name):
         release_m1.m1_tag(name)
 
 
-def test_asset():
-    assert release_m1.asset(NAME) == ASSET
+def test_asset_carries_no_version():
+    assert release_m1.ASSET == ASSET and release_m1.REPO == release_m1.M1_REPO
 
 
 def test_release_name_is_the_top_entry(repo):
@@ -141,10 +141,12 @@ def test_release_body(repo):
     assert body == '\n'.join([
         f'**{NAME}**\n- One.\n- Two.', '', 'Q2 Pod 1.2.2 for the Shanling M1 Plus, built on its stock firmware V2.3.', '',
         'Install, on stock V2.3 or any Q2 Pod build:',
-        f'1. Unzip `{ASSET}` and copy `update.bin` to the root of the card.',
+        '1. Copy `update.bin` to the root of the card.',
         '2. Open **System settings → System Update → TF card update**, and leave the card in until the player restarts.',
+        '', 'Or, on a Q2 Pod build with **System Update → Network update**, press it: it fetches `update.bin` to the card, checks it',
+        'and runs the same TF card update.',
         '', "Back to stock: put Shanling's V2.3 `update.bin` at the root of the card and run the same TF card update.", '',
-        'SHA-256:', f'- {ASSET}: `abc`', f'- update.bin ({TAG}): `{manifest["update_sha256"]}`']) + '\n'
+        'SHA-256:', f'- update.bin ({manifest["version"]}): `abc`']) + '\n'
 
 
 @pytest.mark.parametrize('stock', [release_m1.M1PLUS_ZIP_SHA, release_m1.M1PLUS_BIN_SHA])
@@ -166,6 +168,7 @@ def test_validate_refuses_a_name(tmp_path, gates):
     ('release', '1.2.2-m1.2', '^Wrong release identity$'),
     ('version', 'V1222', '^Wrong release identity$'),
     ('dev', True, '^Wrong release identity$'),
+    ('update_repo', 'DiamondBond/q2-pod', f"^Network Update fetches DiamondBond/q2-pod's releases, not {release_m1.REPO}'s$"),
     ('input_sha256', 'x', '^Wrong stock identity$'),
     ('stock_demo_sha256', 'x', '^Wrong stock identity$'),
     ('logo_source', 'assets/boot-logo.jpg', "^A release keeps V2.3's own splash$"),
@@ -219,19 +222,6 @@ def test_validate_refuses_wrong_checksum_lines(tmp_path, gates, line2, line3):
     assert not gates
 
 
-def test_archive_bytes(tmp_path):
-    a, b = built(tmp_path/'a'), built(tmp_path/'b')
-    (a/'rootfs.squashfs').write_bytes(b'not packed')
-    data = release_m1.archive_bytes(a)
-    assert data == release_m1.archive_bytes(b)  # same files, same bytes: no timestamps or modes of their own
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        assert z.namelist() == ['update.bin', 'manifest.json']
-        assert all(i.date_time == (2026, 1, 1, 0, 0, 0) and i.compress_type == zipfile.ZIP_DEFLATED and
-                   i.external_attr == 0o100644 << 16 for i in z.infolist())
-        assert z.read('update.bin') == (a/'update.bin').read_bytes()
-        assert z.read('manifest.json') == (a/'manifest.json').read_bytes()
-
-
 class Packaging:
     def __init__(self, monkeypatch, sources=('source',) * 2, revisions=('rev\n',) * 2, repeat=None, manifest=None):
         self.calls, self.builds, self.validated = [], [], []
@@ -260,8 +250,7 @@ def test_package(repo, monkeypatch, tmp_path, capsys):
                         (pathlib.Path('stock.zip'), out/'m1plus-repeat', logo, (NAME, TAG))]
     assert p.validated == [(out/'m1plus', NAME)]
     data = (out/ASSET).read_bytes()
-    assert data == release_m1.archive_bytes(out/'m1plus')
-    assert (out/'SHA256SUMS').read_text() == f'{sha(data)}  {ASSET}\n'
+    assert data == (out/'m1plus/update.bin').read_bytes() and not (out/'SHA256SUMS').exists()
     record = json.loads((out/'release.json').read_text())
     assert record == dict(tag=NAME, revision='rev', source_sha256='source', assets={ASSET: sha(data)})
     assert (out/'release.json').read_text().endswith('}\n') and '\n  "tag"' in (out/'release.json').read_text()
@@ -292,13 +281,6 @@ def test_package_wants_identical_builds(repo, monkeypatch, tmp_path):
     assert p.validated and not (tmp_path/'out'/ASSET).exists()
 
 
-def test_package_wants_identical_zips(repo, monkeypatch, tmp_path):
-    Packaging(monkeypatch, manifest=dict(extra=1))
-    with pytest.raises(ValueError, match='^Non-reproducible ZIP$'):
-        release_m1.package(pathlib.Path('stock.zip'), tmp_path/'out')
-    assert not (tmp_path/'out'/ASSET).exists()
-
-
 @pytest.mark.parametrize('kwargs', [dict(sources=('a', 'b')), dict(revisions=('a', 'b'))])
 def test_package_wants_a_steady_source(repo, monkeypatch, tmp_path, kwargs):
     Packaging(monkeypatch, **kwargs)
@@ -309,17 +291,16 @@ def test_package_wants_a_steady_source(repo, monkeypatch, tmp_path, kwargs):
 
 def packaged(root):
     out = root/'package'
-    data = release_m1.archive_bytes(built(out/'m1plus'))
+    data = (built(out/'m1plus')/'update.bin').read_bytes()
     (out/ASSET).write_bytes(data)
-    (out/'SHA256SUMS').write_text(f'{sha(data)}  {ASSET}\n')
     (out/'release.json').write_text(json.dumps(dict(tag=NAME, revision='rev', source_sha256='source',
                                                     assets={ASSET: sha(data)})))
     return out
 
 
 class Gh:
-    def __init__(self, monkeypatch, out, releases='[]', corrupt=False):
-        self.calls, self.out, self.releases, self.corrupt = [], out, releases, corrupt
+    def __init__(self, monkeypatch, out, releases='[]', corrupt=False, record=None):
+        self.calls, self.out, self.releases, self.corrupt, self.record = [], out, releases, corrupt, record
         monkeypatch.setattr(release_m1, 'run', self)
 
     def __call__(self, *args):
@@ -328,6 +309,10 @@ class Gh:
             return self.releases
         if 'download' in args:
             (pathlib.Path(args[-1])/ASSET).write_bytes(b'bad' if self.corrupt else (self.out/ASSET).read_bytes())
+        if args[4:5] == ('view',):  # GitHub's record of the release's assets
+            data = (self.out/ASSET).read_bytes()
+            mine = dict(name=ASSET, size=len(data), digest=f'sha256:{sha(data)}')
+            return json.dumps(dict(assets=[dict(name='other', size=1, digest='sha256:0'), {**mine, **(self.record or {})}]))
         return ''
 
 
@@ -342,8 +327,9 @@ def test_upload_draft(repo, monkeypatch, capsys):
     assert gh.calls[1] == (*PREFIX, 'create', NAME, '--draft', '--target', 'rev', '--title', f'{NAME} (M1 Plus)',
                            '--notes-file', out/'release-notes.md')
     assert gh.calls[2] == (*PREFIX, 'upload', NAME, out/ASSET, '--clobber')
-    assert gh.calls[3][:6] == (*PREFIX, 'download', NAME) and gh.calls[3][6] == '--dir' and len(gh.calls) == 4
+    assert gh.calls[3][:6] == (*PREFIX, 'download', NAME) and gh.calls[3][6] == '--dir'
     assert not pathlib.Path(gh.calls[3][7]).exists()  # the download's folder goes with the check
+    assert gh.calls[4] == (*PREFIX, 'view', NAME, '--json', 'assets') and len(gh.calls) == 5
     record = json.loads((out/'release.json').read_text())
     assert (out/'release-notes.md').read_text() == release_m1.release_body(out, record)
     assert capsys.readouterr().out == f'Verified draft: https://github.com/{release_m1.REPO}/releases/tag/{NAME}\n'
@@ -353,7 +339,7 @@ def test_upload_publish(repo, monkeypatch, capsys):
     out = packaged(repo)
     gh = Gh(monkeypatch, out)
     release_m1.upload(out, publish=True)
-    assert gh.calls[-1] == (*PREFIX, 'edit', NAME, '--draft=false') and len(gh.calls) == 5
+    assert gh.calls[-1] == (*PREFIX, 'edit', NAME, '--draft=false') and len(gh.calls) == 6
     assert capsys.readouterr().out == f'Published: https://github.com/{release_m1.REPO}/releases/tag/{NAME}\n'
 
 
@@ -380,11 +366,21 @@ def test_upload_checks_what_landed(repo, monkeypatch):
     assert not any('--draft=false' in c for c in gh.calls)
 
 
+@pytest.mark.parametrize('record', [dict(size=1), dict(digest='sha256:0'), dict(digest=None), dict(name='other.bin')])
+def test_upload_checks_githubs_record(repo, monkeypatch, record):
+    # Network Update installs from GitHub's size and digest of update.bin, so a release without them stays a draft.
+    out = packaged(repo)
+    gh = Gh(monkeypatch, out, record=record)
+    with pytest.raises(ValueError, match=f"^GitHub's record of {ASSET} has no matching size and digest"):
+        release_m1.upload(out, publish=True)
+    assert not any('--draft=false' in c for c in gh.calls)
+
+
 @pytest.mark.parametrize('change,message', [
     (dict(tag='1.2.1-m1.1'), '^Wrong release source/tag$'),
     (dict(source_sha256='other'), '^Wrong release source/tag$'),
-    (dict(assets={ASSET: 'x', 'extra.zip': 'y'}), '^Wrong release assets$'),
-    (dict(assets={ASSET: 'x'}), '^Release ZIP mismatch$'),
+    (dict(assets={ASSET: 'x', 'extra.zip': 'y'}), '^The release is update.bin alone$'),
+    (dict(assets={ASSET: 'x'}), '^Release update mismatch$'),
 ])
 def test_upload_checks_the_record_first(repo, monkeypatch, change, message):
     out = packaged(repo)
@@ -400,15 +396,6 @@ def test_upload_wants_the_build_tree_unchanged(repo, monkeypatch):
     out = packaged(repo)
     (out/'m1plus/update.bin').write_bytes(b'other')
     gh = Gh(monkeypatch, out)
-    with pytest.raises(ValueError, match='^Release ZIP mismatch$'):
-        release_m1.upload(out)
-    assert not gh.calls
-
-
-def test_upload_wants_the_checksums_unchanged(repo, monkeypatch):
-    out = packaged(repo)
-    (out/'SHA256SUMS').write_text('x  other.zip\n')
-    gh = Gh(monkeypatch, out)
-    with pytest.raises(ValueError, match='^Release checksums mismatch$'):
+    with pytest.raises(ValueError, match='^Release update mismatch$'):
         release_m1.upload(out)
     assert not gh.calls
