@@ -22097,10 +22097,11 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     class UpdateMachine(NetMachine):
         """NetMachine with the card in and GitHub's API: release answers the request for the tag's
         release in reply's place; a transfer carried on from a byte (RESUME_FROM, froms) gets reply from
-        there; a file opened to append is written at its end."""
+        there; a file opened to append is written at its end; the card's files opened to write are
+        written, and statfs has free bytes."""
         def __init__(self):
             super().__init__({'/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')}); self.release=b''; self.froms=[]
-            self.word(syms['g_power_capacity'],80)
+            self.word(syms['g_power_capacity'],80); self.written=[]; self.free=1<<32
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
             if name=='r:curl_easy_perform' and 20011 in self.opts:
@@ -22108,6 +22109,10 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
                 self.reply=self.release if '/releases/tags/' in self.opts[10002] else reply[start:]
                 try: return super().hook(u,address,size,unused)
                 finally: self.reply=reply
+            if name=='c:statfs@GLIBC_2.0':
+                b=u.reg_read(UC_MIPS_REG_A1); self.word(b+4,4096); self.word(b+28,self.free>>12); self.returns(0,clobber=True); return
+            if name=='b:fopen@GLIBC_2.2' and self.text(u.reg_read(UC_MIPS_REG_A0)).startswith('/mnt/mmc/') and set('wa')&set(self.text(u.reg_read(UC_MIPS_REG_A1))):
+                self.written.append(self.text(u.reg_read(UC_MIPS_REG_A0)))
             if name=='b:fopen@GLIBC_2.2' and 'a' in self.text(u.reg_read(UC_MIPS_REG_A1)):
                 super().hook(u,address,size,unused); f=u.reg_read(UC_MIPS_REG_V0)
                 if f: self.handles[f][1]=len(self.files[self.handles[f][0]])
@@ -22137,6 +22142,7 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     assert m.calls[0][:3]==('stock_fwupdate',m.top,5)
     if is_m1plus:  # Shanling's server's click comes off; TF card update's stays
         assert stock_click not in m.nodes[online]['handlers'] and (O['EVT_CLICK'],syms['fwupdate_tf'],m.top) in m.nodes[tf]['handlers']
+        assert [m.nodes[r]['name'] for r in (tf,online)]==['listitem_sd','listitem_online'] and 'widget_set_tr_text' not in [c[0] for c in m.calls]  # each row keeps its asset's name
         remind=m.nodes[view]['children'][-1]  # the row, its label inside
     else:
         assert m.nodes[tf]['name']=='0' and m.nodes[online]['name']=='2'
@@ -22151,7 +22157,7 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     m.wifi=-1; press(); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.threads; m.wifi=3
     def fetch(codes,tag,reply=b'',done=500,release=None):
         press(); assert m.nodes[label]['text']=='Checking…'
-        m.codes=list(codes); m.location=f'{RELEASES}/tag/{tag}'; m.reply=reply; m.release=record(reply) if release is None else release; m.froms=[]
+        m.codes=list(codes); m.location=f'{RELEASES}/tag/{tag}'; m.reply=reply; m.release=record(reply) if release is None else release; m.froms=[]; m.written=[]
         m.advance(500,clear=False)  # while it runs: the percentage, and standby and auto power-off wait
         assert m.nodes[label]['text']=='Checking…' and ('reset_poweroptions_timer',1,1,0) in [c[:4] for c in m.calls]
         worker,arg=m.threads[-1]; assert m.call(address=worker,args=(arg,0,0,0),gap=0,count=5_000_000)==0
@@ -22163,7 +22169,10 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     assert m.opts[10002]==f'{RELEASES}/download/9.9.9/{ASSET}' and m.opts[52]==1 and m.froms==[0,0] and 21 not in m.opts
     assert m.opts[10065]=='/etc/scrobble-ca.pem' and m.opts[64]==1 and m.opts[81]==2 and m.opts[99]==1 and 20108 not in m.opts
     assert bytes(m.files[UPDATE])==NEW and UPDATE+'.part' not in m.files and '/tmp/q2-update.json' not in m.files
-    assert 'fwupdate_tf' in [c[0] for c in m.calls]
+    assert 'fwupdate_tf' in [c[0] for c in m.calls] and m.written==[UPDATE+'.part']  # written to the part alone, renamed whole
+    if manifest['dev']:  # --dev builds have no release tag: any tag is fetched, an older one too
+        m.files[UPDATE]=bytearray(b'old'); fetch([302,200,200],'0.0.1',NEW)
+        assert bytes(m.files[UPDATE])==NEW and 'fwupdate_tf' in [c[0] for c in m.calls]
     # One byte off what the release's digest names, or another size: never update.tar, and the part goes.
     m.files[UPDATE]=bytearray(b'old')
     fetch([302,200,200],'9.9.9',NEW[:-1]+b'!',release=record(NEW))
@@ -22171,9 +22180,22 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     fetch([302,200,200],'9.9.9',NEW,release=record(NEW,len(NEW)+1))
     assert m.toasts[-1][3]=='The download was damaged, try again' and m.files[UPDATE]==b'old' and UPDATE+'.part' not in m.files
     assert 'fwupdate_tf' not in [c[0] for c in m.calls]
+    del m.files[UPDATE]; fetch([302,200,200],'9.9.9',NEW[:-1]+b'!',release=record(NEW))  # with none on the card: none after
+    assert m.toasts[-1][3]=='The download was damaged, try again' and UPDATE not in m.files and UPDATE+'.part' not in m.files
+    m.files[UPDATE]=bytearray(b'old')
     # A release whose record lacks the tar's digest downloads nothing; a card without room neither.
     fetch([302,200],'9.9.9',NEW,release=record(NEW).replace(b'"digest"',b'"digest_"'))
     assert m.toasts[-1][3]=='No update for this build' and m.froms==[0] and m.files[UPDATE]==b'old'
+    # Room (NU_ROOM) beside SH_RESERVE's 64 MB: the Q2's twice the tar, for stock's unpacking beside it; the M1's
+    # the bin and the same again, 40 MB at least, so stock's own check (0.1 GB free with update.bin in) passes.
+    ROOM=(lambda n:n+max(n,40<<20)) if is_m1plus else (lambda n:2*n)
+    for size in (len(NEW),50<<20):
+        m.free=64<<20; fetch([302,200],'9.9.9',NEW,release=record(NEW,size))
+        assert m.toasts[-1][3]==f'Needs {(ROOM(size)+(1<<20)-1)>>20} MB more space' and m.froms==[0] and m.files[UPDATE]==b'old'
+    m.free=(64<<20)+(ROOM(len(NEW))+4095&~4095)-4096; fetch([302,200],'9.9.9',NEW)
+    assert m.toasts[-1][3]=='Needs 1 MB more space' and m.froms==[0]
+    m.free+=4096; fetch([302,200,200],'9.9.9',NEW); assert bytes(m.files[UPDATE])==NEW and 'fwupdate_tf' in [c[0] for c in m.calls]
+    m.free=1<<32; m.files[UPDATE]=bytearray(b'old')
     # A part left on the card (a lost connection, a power cut, the page left) is carried on from: the rest
     # alone is asked for, and the whole is checked as any other.
     m.files[UPDATE+'.part']=bytearray(NEW[:5000])
