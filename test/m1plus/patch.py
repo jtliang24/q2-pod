@@ -22120,15 +22120,26 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
         return json.dumps({'tag_name':'9.9.9','name':'9.9.9','assets':assets,'body':'notes'}).encode()
     m=UpdateMachine(); resume=int(manifest['patch_symbols']['stock_fwupdate_trampoline'],16); m.handlers[resume]='stock_fwupdate'
     m.u.hook_add(UC_HOOK_CODE,m.hook,begin=resume,end=resume)  # fast(): payload addresses hook one by one
-    m.handlers[0x4c7fb4]='fwupdate_tf'; m.mock('strcpy@GLIBC_2.0','widget_set_tr_text')
-    view=m.node('scroll_view','scroll_view_fwupdate'); m.top=m.node('window','fwupdate_page',[view])
-    for i in range(2):
-        row=m.node('list_item'); m.nodes[view]['children'].append(row)
-        assert m.call(address=0x4c8760,args=(row,i,0,0),gap=0)==0
-    tf,online=(m.nodes[r]['children'][0] for r in m.nodes[view]['children'])
+    m.handlers[syms['fwupdate_tf']]='fwupdate_tf'; m.mock('strcpy@GLIBC_2.0','widget_set_tr_text')
+    if is_m1plus:  # V2.3's rows are its asset's list_items, which take the clicks its init's visit binds by name
+        m.top=m.v21_page(ui_page('systemset/fwupdate_page')); view=named(m,m.top,NAMES['VIEW_FWUPDATE'])
+        del m.handlers[resume]; m.v21_init(resume,m.top,only=('listitem_sd','listitem_online')); m.handlers[resume]='stock_fwupdate'; m.calls.clear()
+        tf,online=m.nodes[view]['children']; stock_click=(O['EVT_CLICK'],O['FWUPDATE_ONLINE'],m.top)
+        assert (O['EVT_CLICK'],syms['fwupdate_tf'],m.top) in m.nodes[tf]['handlers'] and stock_click in m.nodes[online]['handlers']
+    else:
+        view=m.node('scroll_view','scroll_view_fwupdate'); m.top=m.node('window','fwupdate_page',[view])
+        for i in range(2):
+            row=m.node('list_item'); m.nodes[view]['children'].append(row)
+            assert m.call(address=0x4c8760,args=(row,i,0,0),gap=0)==0
+        tf,online=(m.nodes[r]['children'][0] for r in m.nodes[view]['children'])
     assert m.call(address=HOOKS['systemset_fwupdate_page_init'][0],args=(m.top,5,0,0),gap=0,count=5_000_000)==0
-    assert m.calls[0][:3]==('stock_fwupdate',m.top,5) and m.nodes[tf]['name']=='0' and m.nodes[online]['name']=='2'
-    remind=m.nodes[m.nodes[view]['children'][-1]]['children'][0]  # the row's button, its label inside
+    assert m.calls[0][:3]==('stock_fwupdate',m.top,5)
+    if is_m1plus:  # Shanling's server's click comes off; TF card update's stays
+        assert stock_click not in m.nodes[online]['handlers'] and (O['EVT_CLICK'],syms['fwupdate_tf'],m.top) in m.nodes[tf]['handlers']
+        remind=m.nodes[view]['children'][-1]  # the row, its label inside
+    else:
+        assert m.nodes[tf]['name']=='0' and m.nodes[online]['name']=='2'
+        remind=m.nodes[m.nodes[view]['children'][-1]]['children'][0]  # the row's button, its label inside
     assert len(m.nodes[view]['children'])==3 and [m.nodes[k].get('text') for k in m.nodes[remind]['children']]==['Update Notifications: On']  # under Network Update, On when config.ini has no key
     label=m.nodes[online]['children'][0]; assert m.nodes[label]['type']=='hscroll_label'
     def press():

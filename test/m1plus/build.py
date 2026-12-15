@@ -1598,6 +1598,25 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert M1PLUS_PRIVATE_FUNCTIONS['stock_search'] == 0x524eb4 and got(0x524ec8) == stock_syms['navigator_to'] and compared(0x524ec4, 0x524ed8)[1] == b'search_page'
     assert compared(0x524c2c, 0x524c38)[1] == b'search_style' and got(0x524c50) == stock_syms['widget_on'] and \
         words(0x524c3c, 1) == (0x2405010c,) and got(0x524c4c) + half(0x524c58) == M1PLUS_PRIVATE_FUNCTIONS['stock_search']
+    # System Update (netupdate.c ringnav_fwupdate, Network Update): systemset_fwupdate_page_init is widget_foreach of its
+    # visit (0x4a7680) with the window, and the visit binds listitem_sd's click to fwupdate_tf and listitem_online's to
+    # Shanling's server (FWUPDATE_ONLINE), each by name, with widget_on (EVT_CLICK) and the window its ctx.
+    init, tf, online = stock_syms['systemset_fwupdate_page_init'], M1PLUS_PRIVATE_FUNCTIONS['fwupdate_tf'], m1plus_inc('FWUPDATE_ONLINE')
+    assert got(init + 0x20) == stock_syms['widget_foreach'] and got(init + 0x18) + half(init + 0x30) == 0x4a7680
+    assert words(0x4a768c, 1) == (0x00803825,) and words(0x4a76f4, 1) == (0x2405010c,) and got(0x4a76f0) == stock_syms['widget_on']
+    assert compared(0x4a7748, 0x4a7754)[1] == b'listitem_sd' and got(0x4a7770) + half(0x4a7778) == tf
+    assert compared(0x4a777c, 0x4a7788)[1] == b'listitem_online' and got(0x4a77a4) + half(0x4a77ac) == online
+    assert pic_gp(stock, tf) == pic_gp(stock, online) == M1PLUS_GP
+    # fwupdate_tf asks first (msg_confirmupdate's modal confirm, OK 10), then check_updatefw_exist (the battery, unless
+    # on USB, the card and update.bin), then opens cardupdate_dialog, whose thread runs update_firmware (CARD_MOUNT_M1PLUS).
+    assert compared(0x4a7c0c, 0x4a7c18)[1] == b'msg_confirmupdate' and got(0x4a7c28) == stock_syms['navigator_to_with_context'] and words(0x4a7c34, 1) == (0x2403000a,)
+    assert got(0x4a7c48) == stock_syms['check_updatefw_exist'] and compared(0x4a7c40, 0x4a7c4c)[1] == b'/mnt/mmc/update.bin'
+    assert got(0x4a7c64) == stock_syms['navigator_to'] and compared(0x4a7c60, 0x4a7c6c)[1] == b'dialog/cardupdate_dialog'
+    check = stock_syms['check_updatefw_exist']
+    assert got(check + 0x10) == stock_syms['usbdet_value'] and got(check + 0x14) == stock_syms['power_capacity']
+    # Shanling's server: its own check, then "Confirmed%s?" (msg_update's "%s%s?") and the download page.
+    assert compared(0x4a7abc, 0x4a7ac8)[1] == b'msg_update' and compared(0x4a7b00, 0x4a7b0c)[1] == b'%s%s?' and \
+        compared(0x4a7bb0, 0x4a7bbc)[1] == b'systemset/fwdownload_page'
     # Hold: AWTK's key-down arms a 1000 ms timer (0x6a8aa0) for every key; it sends EVT_KEY_LONG (0x110) for a key held
     # 1000 ms or more. on_wm_keylong_fun (ringnav_keylong) acts on the power key's (0xd2) alone, so Previous's
     # (KEY_BACK_BTN, or KEY_FWD_BTN rotated) does nothing in stock.

@@ -658,8 +658,6 @@ M1PLUS_PORTS = {
     'localmusic_playlistsmore_page_init': ('ported', "V2.1 has no playlistsmore_page: a playlist row's hold opens "
                                            "the hold menu's playlist rows, whose More… is its editor "
                                            '(m1plus_nav_playlist_hold.inc, ipod-ui 4.4)'),
-    'systemset_fwupdate_page_init': ('unported', "Network Update (1.3.8) fetches DiamondBond's Q2 update.tar; off "
-                                     "until it points at the M1 releases. fwupdate_tf is M1PLUS_UNRESOLVED"),
     # The iPod UI's hooks (docs/m1plus-ipod-ui.md Phase 4): the shared C compiles with IPOD=1, but each of these is
     # unhooked until its item ports it
     'list_get_img_pic': ('native', "song rows' format badge, which the iPod hides: V2.1 has no list_get_img_pic, and "
@@ -981,6 +979,12 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     # (0x540dbc) binds it with the window (0x540fa8); it ends the window's timer_id timer, then closes the window
     # (0x5410f8). lock_glance.c's unlock calls it (1.9.4).
     'saver_unlock': 0x541034,
+    # System Update's TF card update, V1.36's fwupdate_tf (0x4c7fb4): listitem_sd's click, as systemset_fwupdate_page_init's
+    # visit (0x4a7680) binds it. It asks first (msg_confirmupdate, a modal confirminfo_dialog, OK 10), then
+    # check_updatefw_exist (0x4d9474: the battery unless on USB, the card, update.bin, room), and on 1 opens
+    # dialog/cardupdate_dialog, whose init (ringnav_checkfw) starts the update_firmware thread (0x471680). It reads
+    # neither argument, so Network Update (netupdate.c) calls it with none.
+    'fwupdate_tf': 0x4a7bc0,
 }
 # V1.32 routines V2.3 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -988,7 +992,6 @@ M1PLUS_PRIVATE_FUNCTIONS = {
 M1PLUS_UNRESOLVED = {
     'on_home_stream_onclick': "Classic Home Streaming pane; Classic is unported",
     'ab_x': "Classic A-B fitted bar; AB_X_CALLS is unported",
-    'fwupdate_tf': 'Network Update (netupdate.c): stock\'s TF card update, systemset_fwupdate_page_init unported',
     # Home's Library list in Split (coverflow.c home_library, 1.6.7): bound only where Home's asset has
     # list_view_homelib, a geometry set's home_lib, which only Classic's has (unported on M1)
     'on_home_music_onclick': "Classic's Home Library list (coverflow.c home_library): Classic is unported",
@@ -1119,6 +1122,9 @@ M1PLUS_HOOKS = {
     # reboot itself: a forced restart, logged as one.
     'device_reboot': (0x4e78c8, 'ringnav_reboot', 'reboot'),
     'dialog_cardupdate_dialog_init': (0x471b88, 'ringnav_checkfw', 'checkfw'),
+    # System Update: its visit (0x4a7680) binds listitem_sd to fwupdate_tf and listitem_online to Shanling's server
+    # (FWUPDATE_ONLINE), which ringnav_fwupdate takes off for Network Update's own (netupdate.c)
+    'systemset_fwupdate_page_init': (0x4a7e70, 'ringnav_fwupdate', 'fwupdate'),
     'mclLoadPlayList': (0x5d4798, 'ringnav_load', 'load'),
     'mclNextSong': (0x5d7e40, 'ringnav_next', 'next'),
     'mclPrevSong': (0x5d7d1c, 'ringnav_prev', 'prev'),
@@ -2169,11 +2175,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     release = m1_release[0] if m1_release else VERSION
     header += [f'#define STOCK_VERSION "{stock_version}"', f'#define Q2POD_VERSION "{release}{f" dev {dev_count}" if dev else ""}"',
-               # netupdate.c (unported on M1): none, so 1.8.4's notice on Home (netupdate_poll, from power_poll) checks
-               # nothing, as in a --dev build: it would point to Network update, which the M1's System Update lacks
+               # netupdate.c: none yet, so 1.8.4's notice on Home (netupdate_poll, from power_poll) checks nothing, as
+               # in a --dev build, and Network update takes any tag, until the M1's releases carry its asset
                '#define Q2POD_TAG ""',
                f'#define Q2POD_DEV {1 if dev else 0}',  # navigation.c stale_note (Q2 only: the M1's stale_heal logs nothing)
-               f'#define Q2POD_REPO "{M1_REPO}"',  # netupdate.c (unported on M1): the repo of its releases
+               f'#define Q2POD_REPO "{M1_REPO}"',  # netupdate.c: the repo of its releases
                f'#define Q2POD_UA "Q2Pod/{release} (https://github.com/jtliang24/q2-pod)"']  # onlinematch.c, as MusicBrainz asks
     themes, theme = m1_themes()
     header.append(f'#define THEME_N {len(themes)}')  # navigation.c setting_counts[]

@@ -7,6 +7,9 @@ demo	0x49b4b4	0x44	hifi_login_back	The HiFi Music login page's back button: dial
 demo	0x4a2e84	0x194	timezone_page_build	Time zone's page builder: Automatic, the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x4a3018	0x200	timezone_row_click	Time zone's row click: a row name below 30 is zone name - 2. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x4a4194	0x2f4	btmenu_rows	the Bluetooth page's list: switch, name, quality, volume, search, devices
+demo	0x4a7680	0x1c0	fwupdate_visit	systemset_fwupdate_page_init's widget_foreach visit: binds btn_return, btn_backtoplayer, listitem_sd (fwupdate_tf) and listitem_online (fwupdate_online) to their clicks by name, the window their ctx, and sets the title and rows' text
+demo	0x4a7840	0x380	fwupdate_online	System Update's second row, Shanling's server: check_otginfo, then msg_update's "%s%s?" ("Confirmed%s?") and fwdownload_page. FWUPDATE_ONLINE: ringnav_fwupdate takes it off for Network Update
+demo	0x4a7bc0	0x2b0	fwupdate_tf	System Update's TF card update, V1.36's fwupdate_tf: confirm (msg_confirmupdate), check_updatefw_exist (battery, card, update.bin, room), then dialog/cardupdate_dialog, whose thread calls update_firmware
 demo	0x4aa0cc	0x158	shutdown_row	Power's standby_listitem1, Auto-shutdown
 demo	0x4aa224	0x160	standby_row	Power's standby_listitem0 with the window as ctx
 demo	0x4abf8c	0x2d0	saver_pick	The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six pictures' clicks to it): the picture's index into pdeq_screensaverlist, saved and checked

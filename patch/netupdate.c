@@ -732,16 +732,17 @@ static int label_gone(void *ctx, event_t *event) {
 
 /* systemset_fwupdate_page_init: stock's two rows (0x4c8760), each button named by its index, which
  * stock's click (0x4c85cc) reads with atoi: 0 TF card update, 1 Shanling's server. Renamed "2", the
- * second does nothing in stock's click and ours runs. */
+ * second does nothing in stock's click and ours runs. VIEW_FWUPDATE, FWUPDATE_BUTTON and
+ * FWUPDATE_TAKE are the Q2's list, button and rename (m1plus_q2.inc; the M1's: m1plus_offsets.inc). */
 int ringnav_fwupdate(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
     int result = stock_fwupdate_trampoline(win, ctx);
-    widget_t *view = win ? widget_lookup(win, "scroll_view_fwupdate", 1) : (void *)0;
+    widget_t *view = win ? widget_lookup(win, VIEW_FWUPDATE, 1) : (void *)0;
     widget_t *button = view && widget_count_children(view) == 2
-                           ? widget_get_child(widget_get_child(view, 1), 0)
+                           ? FWUPDATE_BUTTON(widget_get_child(view, 1))
                            : 0;
     if (button) {
-        widget_set_name(button, "2");
+        FWUPDATE_TAKE(button, win);
         widget_on(button, EVT_CLICK, online_click, 0);
         nu.label = widget_get_child(button, 0);
         widget_on(nu.label, EVT_DESTROY, label_gone, nu.label);
@@ -749,7 +750,7 @@ int ringnav_fwupdate(widget_t *win, void *ctx) {
             show(tr("Downloading…"));
         else if (*nc.tag)
             named(); /* else stock's name, as it built the row */
-        pod_rows(win, "scroll_view_fwupdate", POD_REMIND_DAILY, 1, icons);
+        pod_rows(win, VIEW_FWUPDATE, POD_REMIND_DAILY, 1, icons);
     }
     return result;
 }
