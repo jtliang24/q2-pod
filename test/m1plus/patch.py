@@ -23124,7 +23124,7 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     for value,name in ((1,'On'),(2,'Auto'),(0,'Off')):
         m.calls=[]; assert click(1)==[(value,'IPOD','LIGHT')] and texts()[1]=='Light Mode: '+name and did(m,'image_manager_unload_all'),name
     for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),
-                       (10,'Pink'),(7,'Ivory'),(0,'Graphite')):
+                       (10,'Pink'),(11,'Red'),(7,'Ivory'),(0,'Graphite')):
         assert click(2)==[(value,'IPOD','MINIMAL_ACCENT')] and texts()[2]=='Accent: '+name,name
     for value,name in ((1,'Percent'),(2,'Icon + Percent'),(3,'Percent Inside'),(0,'Icon')):
         assert click(5)==[(value,'IPOD','BATTERY')] and texts()[5]=='Battery: '+name,name
