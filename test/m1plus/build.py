@@ -709,15 +709,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
-    # One Now Playing for the local page and Spotify's (m1plus_np_view.c): now_playing.c takes the file under M1PLUS where the Q2 has its
-    # np_sync, and the file guards itself, so the Q2 never compiles it. Both pages' painters and the one scrub are in the payload, and the
-    # Q2's scrub isn't.
+    # The local page uses the V2.3 painters, and the source page uses the shared host.
     assert '#if M1PLUS\n#include "m1plus_np_view.c"\n#else\n' in (ROOT/'patch/now_playing.c').read_text()
     view_c = (ROOT/'patch/m1plus_np_view.c').read_text()
     assert re.fullmatch(r'/\*.*?\*/\n#if M1PLUS\n.*\n#endif\n', view_c, re.S) and view_c.count('#endif') == view_c.count('#if ')
     assert {'np_write', 'np_view_theme', 'np_bar_fill', 'np_scrub_start', 'np_scrub_drag', 'np_scrub_end', 'np_scrub_gone', 'np_scrubbing',
-            'np_scrub_shown', 'np_repaint', 'settle_poll', 'spot_np_page', 'spot_now_playing'} <= set(ps)
-    assert not {'scrub_start', 'scrub_end', 'scrub_commit'} & set(ps)
+            'np_scrub_shown', 'np_repaint', 'settle_poll', 'source_page', 'source_open', 'source_key'} <= set(ps)
+    assert not {'spot_np_page', 'spot_now_playing', 'spot_open', 'spot_stop'} & set(ps)
     # A shim is a stand-in some payload source calls (a row nothing uses is dropped), and the stand-in is defined once.
     nav = (ROOT/'patch/m1plus_nav_shims.c').read_text() + (ROOT/'patch/m1plus_sha256.c').read_text()  # tk_sha256_*: its own file
     users = ''.join(f.read_text() for f in (ROOT/'patch').glob('*.[ch]') if f.name not in ('m1plus_nav.h', 'm1plus_nav_shims.c', 'm1plus_sha256.c'))
@@ -1324,10 +1322,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert centred['slider_play'][1] == np_old['slider_play'][1] and centred['slider_play'][2]['style'] == 's_ipod_progress'
     assert centred['view_lrc'][2]['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)' and centred['label_lyricmsg'][2]['self_layout'] == 'default(x=0,y=100,w=100%,h=28)'
     assert m1plus_ipod.playing_stock(read('stock.squashfs', 'release/assets/default/raw/ui/playing_page.bin')) == read('rootfs.squashfs', 'release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)
-    # Spotify's page shares Now Playing's layout.
+    # The source page uses the portrait Now Playing geometry.
     S = defines('m1plus_offsets.inc')
-    assert [S[f'SPOT_{n}'] for n in 'ART_X ART_Y ART_PX TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y TIME_X TAG_X'.split()] == [
-        L[f'NP_{n}'] for n in 'ART_X ART_Y ART TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y BAR_X'.split()] + [L['NP_BACK_W'] + 8]
+    assert [S[f'SPOT_{n}'] for n in 'ART_X ART_Y ART_PX TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y TIME_X'.split()] == [
+        L[f'NP_{n}'] for n in 'ART_X ART_Y ART TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y BAR_X'.split()]
     assert S['SPOT_BAR_Y'] == L['NP_BAR_CY'] - S['SPOT_BAR_H'] // 2 and S['SPOT_BAR_H'] == L['NP_BAR_CLASSIC']
     # ipod-ui 4.6, the big cover: V2.3's page, full screen, the art a centred square with the shade and title on its foot; the
     # artist transparent, as its refresh (0x52b18c) shows it. V2.3 opens it only from Enlarged Art's countdown, whose word and reset
@@ -2182,9 +2180,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     xx = 'release/assets/default/raw/images/xx/'
     added = {xx+n for n in ICONS} | {xx+f'local_{n}.png' for n in ('shuffle', 'scrobble', 'podcasts', 'audiobooks',
                                                                     'longsongs', 'era')} | {
-             xx+f'stream_{n}.png' for n in ('spotify', 'radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT, S12USBCHARGE} | ({REMOTE} if manifest['dev'] else set())
+             xx+f'stream_{n}.png' for n in ('radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT, S12USBCHARGE} | ({REMOTE} if manifest['dev'] else set())
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
-    added |= {xx+f'row_{n}.png' for n in ('spotify', 'stream_config')}  # the Q2 Pod page's Streaming rows, at 40 px
+    added |= {xx+'row_stream_config.png'}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too
     added |= {xx+f'local_{n}.png' for n in ('apps', 'games', 'store')}  # the Library's Apps, Games and App Store rows
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its

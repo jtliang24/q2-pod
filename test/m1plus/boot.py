@@ -536,7 +536,7 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('shuffle_again', [PRESS], 4, ('not', 'lib_top')),
               ('shuffle_songs', tap(160, 110), 5, ('not', 'shuffle_again'))]  # Shuffle's first row
 
-def send(out, lines):
+def send(out, lines, key_gap=0.4, key_hold=0.12):
     """A step's input: key lines to their device's FIFO, as a press and a release each with its
     EV_SYN (a "hold" line holds the key MS before its release); the rest to the touch file."""
     touch = [l for l in lines if not l.startswith(('keys ', 'knob ', 'hold '))]
@@ -552,10 +552,10 @@ def send(out, lines):
                 now = time.time()
                 event = lambda kind, code, value: struct.pack('<IIHHi', int(now), int(now % 1 * 1e6), kind, code, value)
                 os.write(fd, event(1, int(code), value) + event(0, 0, 0))  # EV_KEY, then EV_SYN
-                time.sleep(int(ms[0]) / 1000 if held and value else 0.12)
+                time.sleep(int(ms[0]) / 1000 if held and value else key_hold)
         finally:
             os.close(fd)
-        time.sleep(0.4)
+        time.sleep(key_gap)
 
 def bar_icon(shot, y=STATUS_H // 2):
     """The x and y of the status bar's play state, at the sandbox's plain bar (no Bluetooth or Wi-Fi: "bar 1" adds them): the first ink past the
@@ -692,6 +692,9 @@ class CardSource:
                             continue
                         ident, op, *_ = request.readline().strip().split('\t')
                     self.requests.append(op)
+                    if op == 'menu':
+                        # The fixture stands in for the guest launcher and its supervised process.
+                        self.base.write_text('99999999\n')
                     conn.sendall(f'Q2SPOT/1\n{ident}\tok\t\t\n{pages.get(op, "")}'.encode())
                 except (TimeoutError, OSError):
                     pass
@@ -750,8 +753,12 @@ def source_apps(build, captures=None):
                 png(playing, captures/'source-playing.png')
             apps[0].state('paused')
             step([], 1)
-            step([PRESS, PRESS, KNOB_UP, PRESS], 2)
-            assert apps[0].sent() == ['S55000']
+            send(run_dir, [PRESS, PRESS, KNOB_UP, PRESS], key_gap=0.02, key_hold=0.03)
+            scrubbed = step([], 2)
+            if captures:
+                png(scrubbed, captures/'source-scrub.png')
+            sent = apps[0].sent()
+            assert sent == ['S55000'], sent
             step(CHEVRON)
             step(CHEVRON)
             step(page_row(2))

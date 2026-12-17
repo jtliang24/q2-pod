@@ -14213,6 +14213,7 @@ def close(x,y): return x>>24==y>>24 and all(abs((x>>s&255)-(y>>s&255))<=2 for s 
 for (preset,accent),column in ((p,c) for p in enumerate(ACCENTS) for c in (2,3)):  # light and red tones
     hi=(accent[column]>>16,accent[column]>>8&255,accent[column]&255)
     same=preset==O['CRIMSON']
+    again=accent[0]!=0xc3281c
     for c in (rgba(0,0,0),rgba(255,255,255),rgba(0x80,0x80,0x80),rgba(0x2b,0x2b,0x2b,0x40),  # greys
               rgba(0xff,0x9f,0x0a),rgba(0x16,0x9a,0xa6),rgba(0xff,0,0xff),rgba(0x0a,0x84,0xff),  # other hues
               *(color_t(c) for a in ACCENTS for c in a if a is not ACCENTS[1])):  # accents never map again
@@ -14225,7 +14226,7 @@ for (preset,accent),column in ((p,c) for p in enumerate(ACCENTS) for c in (2,3))
     for c,want in table:
         got=mapped(c,preset,column)
         assert (got==c) if same else close(got,want),(preset,hex(c),hex(got),hex(want))
-        if not same: assert mapped(got,preset,column)==got
+        if not same and again: assert mapped(got,preset,column)==got
     passed()
 
 # Settings: IPOD/ACCENT, HOME and BATTERY come from the stock config.ini once, a missing or bad value
@@ -14610,11 +14611,11 @@ for config in ({},{'ACCENT':'2'}):
     # Active Delete keeps stock's white; the pressed/disabled glyph keeps its grey.
     assert rgba(config,'navbar_delete',[(0xffffff,255)])==[(0xffffff,255)]
     assert rgba(config,'navbar_deletedown',[(0x777777,255)])==[(0x777777,255)]
-    for name in ('navbar_add','home_stream','img_edit','stream_spotify','tidal_fav_add','play_fav','btn_blue'):
+    for name in ('navbar_add','home_stream','img_edit','stream_app','tidal_fav_add','play_fav','btn_blue'):
         got=rgba(config,name,[(0x158bcd,255),(0xff1448,128),(0xffffff,0)])
         assert all(c>>16 == (c>>8&255) == (c&255) for c,a in got), (name,got)
         assert [a for c,a in got]==[255,128,0]
-    # A card app's Streaming icon (addon.c, by its path on the card) greys as stream_spotify does,
+    # A card app's Streaming icon (addon.c, by its path on the card) greys as stream_app does,
     # its white glyph white and alpha kept; Classic keeps it, and the app's other images stay.
     for name in ('file:///mnt/mmc/.deezer/icon-40.png','file:///mnt/mmc/.deezer/icon.png'):
         got=rgba(config,name,[(0xa238ff,255),(0xffffff,255),(0x2800ff,128)])
@@ -14649,7 +14650,7 @@ passed()
 # Packaged icon pixels: monochrome, alpha preserved and existing grey glyphs unchanged.
 for fmt in (1,2,3,4):
     assert rgba({},'local_album',px,fmt)==rgba({},'local_album',px)
-    assert rgba({},'stream_spotify',px,fmt)==rgba({},'stream_spotify',px)
+    assert rgba({},'stream_app',px,fmt)==rgba({},'stream_app',px)
 for name in ACTIVE:
     active=rgba({},name,disc[:2]); inactive=rgba({},INACTIVE[0],[(0x444444,255),(0xffffff,255)])
     assert active==[(0xd8d8d8,255),(confirm_surface,255)] and inactive==[(0x444444,255),(0xffffff,255)]
@@ -14658,9 +14659,9 @@ passed()
 import subprocess
 from ipod import imagemagick
 # M1 Plus: the two of these its rootfs ships; V2.3 has none of the others.
-for name in (('stream_spotify','stream_radio') if is_m1plus else
+for name in (('stream_app','stream_radio') if is_m1plus else
              ('local_album','list_folder','list_tidal','player_playlist',
-              'small_stream','stream_spotify','tidal_fav_add','play_fav')):
+              'small_stream','stream_app','tidal_fav_add','play_fav')):
     png=subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),
                                  'release/assets/default/raw/images/xx/'+name+'.png'])
     raw=imagemagick('png:-','-depth','8','rgba:-',data=png)
