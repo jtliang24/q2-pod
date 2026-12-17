@@ -1370,7 +1370,9 @@ static void sc_text(void) {
  * case one, a card app's id (lower case, so never one of those), so a hidden app stays hidden
  * whatever its place. Missing, every row shows. Configuration is never hidden. */
 static const char *const svc_fixed[][2] = { { "TIDAL", "TIDAL" },
+#if !M1PLUS
                                             { "DOWNLOADS", N_("Tidal Downloads") },
+#endif
                                             { "AIRPLAY", "AirPlay" } };
 /* Service i's key (label 0) or row label (1), as Streaming last listed them. */
 static const char *svc(int i, int label) {
@@ -1418,7 +1420,7 @@ static int svc_toggle(int i) {
  * as it is. */
 static int sc_click(void *ctx, event_t *event) {
     int i = (int)(long)ctx;
-    if (i > 2) return svc_toggle(i - 3);
+    if (i > 2) return svc_toggle(i - 3 + M1PLUS);
     if (i == 1) {
         unsigned type = (unsigned)MCL(MCL_TYPE);
         station_stop();
@@ -1440,16 +1442,16 @@ int stream_config(void *ctx, event_t *event) {
     if (st.sc_page || !(st.sc_page = page_open("streamconf_page", page_closed, page_keyup)))
         return 0;
     int n = SVC_FIXED + st.svc_n;
-    widget_t *view = page_list(st.sc_page, st.sc_page, 0, tr("Configuration"), 3 + n, 48);
+    widget_t *view = page_list(st.sc_page, st.sc_page, 0, tr("Configuration"), 3 + n - M1PLUS, 48);
     st.sc_row = page_row_detail(view, 0, "", 0, sc_click), sc_text();
     page_row_detail(view, 1, tr("Stop Streaming Services"), 0, sc_click);
     /* a gap before the toggles, clear as the rows (the theme's default list_item fills) */
     int rh = page_h(48);
-    widget_use_style(list_item_create(view, 0, 2 * rh, 375, rh), "s_listitem_black");
+    widget_use_style(list_item_create(view, 0, 2 * rh, UI_W, rh), "s_listitem_black");
     char hide[SVC_HIDE];
     svc_hidden(hide);
-    for (int i = 0; i < n; ++i) {
-        sg.sc_check[i] = widget_get_child(page_row_detail(view, 3 + i, "", 0, sc_click), 0);
+    for (int i = M1PLUS; i < n; ++i) {
+        sg.sc_check[i] = widget_get_child(page_row_detail(view, 3 + i - M1PLUS, "", 0, sc_click), 0);
         widget_on(sg.sc_check[i], EVT_DESTROY, setting_gone, sg.sc_check[i]);
         list_toggle(sg.sc_check[i], svc(i, 1), !svc_find(hide, i));
     }

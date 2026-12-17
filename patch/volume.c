@@ -94,12 +94,6 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     widget_t *vol = widget_lookup(top, VIEW_VOL, 1), *label = widget_lookup(top, "label_vol", 1);
     if (n < 2 || !vol) return;
     int np = widget_get_child(wm, n - 2) == st.np_win && st.np_slider && st.np_elapsed;
-#if M1PLUS /* the band over Spotify's page too, which paints its bar (spot_paint): the Theme's     \
-              line */
-    void *under = widget_get_child(wm, n - 2), *spot_bar = (void *)0, *spot_times = (void *)0;
-    int spot = spot_band(under, &spot_bar, &spot_times);
-    np = np || spot;
-#endif
     const theme_t *T = theme();
     int gloss = !np && T->painter[PAINT_VOLUME] == VOL_CLASSIC_LIGHT,
         flat = !np && T->painter[PAINT_VOLUME] == VOL_FLAT;
@@ -112,10 +106,9 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
     if (np) {
 #if M1PLUS /* Centred's V2.3 page: the times are above the bar, in the column under the gesture    \
               view */
-        void *win = spot ? under : st.np_win, *slider = spot ? spot_bar : st.np_slider,
-             *times = spot ? spot_times : st.np_elapsed;
+        void *win = st.np_win, *slider = st.np_slider, *times = st.np_elapsed;
         int dy = I(win, W_Y) - I(top, W_Y), y = dy, ty = dy,
-            bh = spot ? theme()->np_bar : widget_get_prop_int(slider, "bar_size", 8);
+            bh = widget_get_prop_int(slider, "bar_size", 8);
         for (void *p = slider; p && p != win; p = P(p, W_PARENT)) y += I(p, W_Y);
         for (void *p = times; p && p != win; p = P(p, W_PARENT)) ty += I(p, W_Y);
         int from = y < ty ? y : ty,

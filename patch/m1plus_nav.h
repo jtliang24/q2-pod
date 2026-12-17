@@ -15,16 +15,10 @@ extern unsigned char m1_return_latch;
 int m1_ple_open(void *ctx, event_t *event); /* playlists.c ple_open: qm_run's playlist editor */
 void m1_rate_close(
     int save); /* ratings.c rate_close: a tap outside the picker (m1plus_nav_touch.c) */
-extern int spot_band(void *win, void **bar, void **times); /* spotify.c */
-static inline int spot_page(void *w) {
-    return w && !tk_strcmp(widget_get_prop_str(w, "name", ""), "spotify_page");
-}
-/* m1plus_nav_stream.c (settings.c), for Streaming's page (m1plus_nav_library.c, home.c): Soloify's
- * row */
-extern int svc_soloify;
-int soloify_installed(void);
 /* 1.8.7's split: Quick Settings' knob press (m1plus_quick_knob.c, in quick_settings.c, where
  * `quick` is static) */
+int source_page(widget_t *top);
+int source_open_current(void);
 int knob_gate(void); /* m1plus_nav_back.c: Knob: Navigation, where ringnav may navigate */
 int quick_knob_key(unsigned key, int boot_guard); /* m1plus_nav_knob.inc's call */
 int xfade_knob_key(unsigned key,

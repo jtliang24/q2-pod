@@ -867,17 +867,6 @@ static int is(int i, const char *id) {
 }
 
 #if M1PLUS
-/* The upstream list (SH_LIST_URL) doesn't carry Soloify, an M1 Plus app: it is added here, as a
- * list line "jtliang24/q2-soloify Soloify" would make it (dir .soloify, binary
- * .soloify/q2-soloify). It stops, as Spotify does, before a job touches its files. n entries of
- * out, then the count. */
-static int soloify_listed(shelf_app *out, int n, int max) {
-    for (int k = 0; k < n; ++k)
-        if (!strcmp(out[k].id, "soloify")) return n;
-    if (n >= max) return n;
-    return n + shelf_sources("jtliang24/q2-soloify Soloify\n", out + n, 1);
-}
-#define IS_SPOT(i) (is(i, "spotify") || is(i, "soloify"))
 /* The apps the M1 Plus can't run, for hardware reasons, so its App Store neither lists nor checks
  * them: Rockbox and its themes (S90play would boot the Q2's), AirPlay (its sender was rejected on
  * the M1: PipeWire) and RockWheel (the Q2's wheel app). */
@@ -886,7 +875,6 @@ static int m1_hidden(const char *id) {
            !strcmp(id, "rockwheel");
 }
 #else
-#define IS_SPOT(i) is(i, "spotify")
 #define m1_hidden(id) 0
 #endif
 
@@ -1082,11 +1070,6 @@ static int check(void) {
                               g && !said++ ? "[Games]\n" : "", sh.next[k].dropped ? "-" : "",
                               sh.next[k].repo, sh.next[k].name);
     if (fresh) mkdir(SH_DIR, 0755), blob_io(SH_LIST, SH_LIST ".tmp", text, m, 1);
-#if M1PLUS
-    if (fresh)
-        n = soloify_listed(sh.next, n,
-                           SH_MAX); /* after the kept list: upstream's own stays as fetched */
-#endif
     /* then the themes' list, kept as fetched when a line of it is a theme's (a bad list never
      * replaces one), for the UI thread to read at the check's end (th_load) */
     char *themes = fresh ? get(TH_URL, &code) : 0;
@@ -1645,9 +1628,6 @@ int shelf_open(void *ctx, event_t *event) {
         int own;
         char *list = read_all(SH_LIST, 1u << 16, &n);
         shelf_n = custom_sources(list, apps, &own);
-#if M1PLUS
-        if (shelf_n) shelf_n = soloify_listed(apps, shelf_n, SH_MAX);
-#endif
         free(list);
     }
     if (!shelf_tn) th_load(); /* so no theme's job runs */

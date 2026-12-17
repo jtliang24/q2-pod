@@ -417,8 +417,7 @@ static inline int arc_out(int r, int y) {
 #define NP_AB_Y 364 /* getx_by_playtime's row for the A-B dots (0x53d5c4) */
 #define NP_TIMES_Y 368
 #define NP_BUTTONS_Y 384
-/* Spotify's Now Playing (spotify.c spot_np, for both backends): Now Playing's layout (ipod-ui 4.6). The bar's view holds the
- * Theme's line in its middle, on NP_BAR_CY (np_bar_fill); the seek's slider takes the touch around it. */
+/* Shared source Now Playing, laid out for V2.3's portrait screen. */
 #define SPOT_ART_X NP_ART_X
 #define SPOT_ART_Y NP_ART_Y
 #define SPOT_ART_PX NP_ART
@@ -433,7 +432,6 @@ static inline int arc_out(int r, int y) {
 #define SPOT_BAR_W NP_BAR_W
 #define SPOT_TIMES_Y NP_TIMES_Y
 #define SPOT_TIME_X NP_BAR_X
-#define SPOT_TAG_X 56
 /* iPod settings rows (docs/ipod.md#settings): Minimal starts SET_TOP below the status bar, Classic flush, and
  * holds SET_ROWS complete SET_ROW rows (ipod-ui 4.3: six 72 px rows in the 450 px under the bar). V2.3 builds
  * each row as a list_item_style list_item holding its children itself, no inner button (m1plus_nav_rows.c):
@@ -810,7 +808,6 @@ static inline int arc_out(int r, int y) {
     "select case when ifnull(max(id),100)<2147483647 then max(100,ifnull(max(id),100))+1 end "         \
     "from playlist"
 #define QR_NO_WIFI "Connect the M1 Plus to Wi-Fi"
-#define SPOT_REFUSED_SUB "Its tracks can't play on the M1 Plus"
 #define TOO_LONG_PLAY "Too long to play on the M1 Plus: split it into parts"
 #define TOO_LONG_CHAPTERS "Too long to read chapters on the M1 Plus"
 #define FORCE_REFRESH 0xa0a183 /* force_refreshflag: the stock queue row click sets it after start_playqueue (0x47a704) */
@@ -1140,4 +1137,5 @@ extern unsigned char m1_return_latch;
 #define NP_CENT_ART M1_UNPORTED
 #define NP_CENT_ART_Y M1_UNPORTED
 #define STB_INFO M1_UNPORTED /* theme_fonts.c picked_face: a store theme's fonts, never loaded on the M1 */
-#define NP_ICON_PAD M1_UNPORTED /* source.c source_open's heart: a card app source's Now Playing, unported (no source caps word) */
+#define DARK_PLAY_SLEEP_MS 1000
+#define NP_ICON_PAD 0 /* Source and station Now Playing heart */

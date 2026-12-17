@@ -1,7 +1,4 @@
-/* M1 Plus: what Now Playing's two pages share (docs/m1plus-ipod-ui.md 4.6). V2.3's playing_page.bin
- * is the local page and spotify.c's spot_np builds Spotify and Soloify's in code; each fills an
- * np_src_t from its player and owns an np_view_t, and patch/m1plus_np_view.c writes one from the
- * other. The Q2 has neither. */
+/* The M1 Plus local Now Playing view and scrub state (docs/m1plus-ipod-ui.md 4.6). */
 #ifndef M1PLUS_NP_VIEW_H
 #define M1PLUS_NP_VIEW_H
 
@@ -55,10 +52,5 @@ void np_scrub_end(void);
 void np_scrub_gone(const np_page_t *p);
 int np_scrubbing(const np_page_t *p);
 unsigned np_scrub_shown(const np_page_t *p, unsigned ms);
-const np_page_t *
-spot_np_page(void *top); /* the Spotify page's, when top is it with a track to scrub */
-void *spot_album(void);  /* the Spotify page's album label, which paint_caps draws in Minimal; 0
-                            without the page */
-void spot_theme(void);   /* the Theme's change, on the Spotify page */
 
 #endif

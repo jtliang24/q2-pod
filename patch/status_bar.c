@@ -153,7 +153,7 @@ static int chevron_sync(void) {
     if (top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "volume_dialog") &&
         widget_count_children(wm) > 1)
         top = widget_get_child(wm, widget_count_children(wm) - 2);
-    int show = top != st.np_win && !spot_page(top) && (!home_menu(top) || coverflow_home_sets(top)),
+    int show = top != st.np_win && (!home_menu(top) || coverflow_home_sets(top)),
         changed = show != !!widget_get_visible(st.bar_back);
     widget_set_visible(st.bar_back, show, 0);
     return changed;

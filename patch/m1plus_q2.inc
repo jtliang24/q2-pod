@@ -75,7 +75,6 @@
 #define SPOT_TITLE_Y (SPOT_ART_Y + 41)
 #define SPOT_ARTIST_Y (SPOT_ART_Y + 75)
 #define SPOT_ALBUM_Y (SPOT_ART_Y + 103)
-#define SPOT_TAG_X 16
 #define SPOT_HEART_X (UI_W - 72) /* local Now Playing's heart (tools/ipod.py img_fav) */
 #define SPOT_HEART_Y (SPOT_ART_Y + SPOT_ART_PX - 50 + NP_ICON_PAD)
 /* Now Playing's heart and its stock click, which toggles My Fav for the playing track (manage_myfav)
@@ -175,7 +174,6 @@
     "select max(100,ifnull(max(id),100))+1 from playlist "                                             \
     "having max(100,ifnull(max(id),100))<2147483647"
 #define QR_NO_WIFI "Connect the Q2 to Wi-Fi" /* a card app's QR page, without an address (addon.c) */
-#define SPOT_REFUSED_SUB "Its tracks can't play on the Q2" /* Spotify's refused account, under its note (spotify.c) */
 /* The byte a queue start sets so Now Playing redraws (V2.3's stock row click does); 0: upstream sets none */
 #define FORCE_REFRESH 0
 #define SCREENSAVER_REFRESH 0 /* and the lock window's, which a skip sets with it */

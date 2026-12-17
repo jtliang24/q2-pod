@@ -73,20 +73,14 @@ int streaming_open(void *ctx, event_t *event) {
     if (st.stream_page ||
         !(st.stream_page = page_open("streaming_page", m1_home_closed, page_keyup)))
         return 0;
-    int apps = addon_scan(), soloify = soloify_installed();
-    st.svc_n = apps + soloify;
-    svc_soloify = soloify;
+    int apps = st.svc_n = addon_scan();
     char hide[SVC_HIDE];
     svc_hidden(hide);
     void *view =
-        page_list(st.stream_page, st.stream_page, 0, "Streaming", 4 + apps + soloify, LIB_PITCH);
-    widget_set_name(view, "scroll_view");
+        page_list(st.stream_page, st.stream_page, 0, "Streaming", 3 + apps, LIB_PITCH);
+    widget_set_name(view, "scroll_view_streamsset");
     /* Native Tidal had no visibility switch; retain that behavior and all existing service ids. */
     m1_native_row(view, "tidal", "1", "Tidal");
-    m1_svc_row(library_row(view, "row_spotify", spot_open, 0, "Spotify", 1), 0,
-               hide); /* stream_*'s at 40 px (tools/m1plus.py) */
-    if (soloify)      /* the second backend of the Spotify page, its icon Spotify's for now */
-        m1_svc_row(library_row(view, "row_spotify", spot_open, (void *)1, "Soloify", 1), 1, hide);
     for (int k = 0; k < apps;
          ++k) { /* the card apps on the card (addon.c), as Streaming lists them */
         /* each with its own icon (addon_icon): its 40 px icon-40.png 1:1, else its icon.png scaled
@@ -95,11 +89,11 @@ int streaming_open(void *ctx, event_t *event) {
         void *row = library_row(view, addon_icon(k), addon_open, (void *)(long)addon_slot(k),
                                 addon_name(k), 1);
         image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
-        m1_svc_row(row, k + 1 + soloify, hide);
+        m1_svc_row(row, k + 1, hide);
     }
     m1_svc_row(library_row(view, "stream_airplay", to_page, (void *)"systemset/netservice_page",
                            "AirPlay", 1),
-               st.svc_n + 1, hide);
+               st.svc_n + SVC_FIXED - 1, hide);
     library_row(view, "row_stream_config", stream_config, 0, "Configuration", 1);
     return 0;
 }

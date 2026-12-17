@@ -1,4 +1,4 @@
-/* M1 Plus: Now Playing's one set of painters, for the local page and Spotify's (m1plus_np_view.h).
+/* M1 Plus: local Now Playing painters and scrub controls (m1plus_np_view.h).
  * now_playing.c includes this beside the Q2 scrub. */
 #if M1PLUS
 /* "-" first when negative is 1, as clock_text, written only when it changed. */
@@ -151,7 +151,7 @@ static const np_page_t np_local = { np_local_read,   np_local_bar,    np_track,
 
 /* The page on top, if it is a Now Playing with a bar to scrub. */
 static const np_page_t *np_page_on(void *top) {
-    return top && top == st.np_win ? &np_local : spot_np_page(top);
+    return top && top == st.np_win ? &np_local : (void *)0;
 }
 
 int np_scrubbing(const np_page_t *p) { return st.scrub && SCRUB_PAGE == p; }

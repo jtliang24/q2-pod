@@ -13,6 +13,16 @@
     /* search_key (1.3.8) closes the library search's keyboard on Return, which the M1 doesn't
      * have: V2.3's search dialog closes by its back button. */
     (void)search_key;
+    /* The source page owns scrub before stock sees Centre or the knob's power release. */
+    widget_t *source_top = window_manager_get_top_window(window_manager());
+    if (source_page(source_top) && usable() && !boot_guard) {
+        unsigned source_button = key == KEY_POWER ? KEY_CENTER : key;
+        if (knob_gate()) {
+            if (key == KEY_VOLUMEUP) source_button = KEY_NEXT;
+            if (key == KEY_VOLUMEDOWN) source_button = KEY_PREV;
+        }
+        if (source_key(source_top, source_button)) return STOP;
+    }
     /* Knob: Navigation's press and turns on Now Playing, which scrub (m1plus_nav_np.c) */
     if (np_knob_key(window_manager_get_top_window(window_manager()), key, boot_guard)) return STOP;
     int result = stock_keyup_trampoline(ctx, event);

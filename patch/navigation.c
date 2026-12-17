@@ -1891,22 +1891,12 @@ static int draw_spaced(canvas_t *canvas, const unsigned *s, int x, int y, unsign
 static int np_marquee(const void *info) {
     st.np_marquee = 0;
     /* Covered or dark, paint_caps restarts it on Now Playing's next paint. */
-#if M1PLUS /* the page on top's: Spotify's has one too */
-    void *top = window_manager_get_top_window(window_manager());
-    void *album = top == st.np_win ? st.np_album : spot_page(top) ? spot_album() : (void *)0;
-    if (!album || st.np_over <= 0 || !g_backlight_status) return 0;
-#else
     if (!st.np_album || st.np_over <= 0 || !g_backlight_status ||
         window_manager_get_top_window(window_manager()) != st.np_win)
         return 0;
-#endif
     int end = st.np_off >= st.np_over;
     st.np_off = end ? 0 : st.np_off + MARQUEE_PX > st.np_over ? st.np_over : st.np_off + MARQUEE_PX;
-#if M1PLUS
-    widget_invalidate_force(album, (void *)0);
-#else
     widget_invalidate_force(st.np_album, (void *)0);
-#endif
     st.np_marquee = timer_add(np_marquee, (void *)0,
                               end || st.np_off >= st.np_over ? MARQUEE_HOLD_MS : MARQUEE_MS);
     return 0;
@@ -1945,17 +1935,9 @@ static void paint_caps(widget_t *w, canvas_t *canvas) {
         stock_canvas_set_text_color(canvas, text);
         return;
     }
-#if M1PLUS /* Spotify's page paints its album as this page does */
-    void *a = st.np_album && w == P(st.np_album, W_PARENT)     ? st.np_album
-              : spot_album() && w == P(spot_album(), W_PARENT) ? spot_album()
-                                                               : (void *)0;
-    if (a) {
-        if (!T->caps_np) return; /* Modern's album keeps its label */
-#else
     if (st.np_album && w == P(st.np_album, W_PARENT)) {
         if (!T->caps_np) return;
         widget_t *a = st.np_album;
-#endif
         /* a card theme's rule: its size, or none drawn for a hidden album */
         int px = st.card_rules >> CARD_PLAYING & 1 ? card_rule_px(a, NP_CAPS_PX) : NP_CAPS_PX;
         int old[4], clip[4];
@@ -4443,8 +4425,7 @@ void ringnav_boot(const char *page, const int *ctx) {
  * release act on Home, and since V1.34 go straight back from the Now Playing it had opened (#303).
  * A release that never arrives leaves it for chord_gate's next press to clear. */
 #if M1PLUS
-extern void spot_now_playing(void);
-#define on_now_playing(top, name) (!tk_strcmp(name, "playing_page") || spot_page(top))
+#define on_now_playing(top, name) (!tk_strcmp(name, "playing_page") || source_page(top))
 #else
 #define on_now_playing(top, name) (!tk_strcmp(name, "playing_page"))
 #endif
@@ -4489,10 +4470,9 @@ int compact_now_playing(void) {
                 if (classic) coverflow_home_top();
                 navigator_back_to_home();
             }
-#if M1PLUS /* Spotify's own page: its session, whether or not a song is loaded */
-        } else if (media_owner() == 2) {
+#if M1PLUS /* Open the same source page as its card app's Now Playing row. */
+        } else if (source_open_current()) {
             st.np_origin = top;
-            spot_now_playing();
 #endif
         } else if (queue_loaded()) { /* nothing loaded: no Now Playing to look at */
             static const int context[4] = { 0, 0, 0xff, 2 };
@@ -5000,12 +4980,7 @@ int ringnav(void *ctx, event_t *event) {
         return STOP;
     }
 #endif
-#if M1PLUS /* Spotify's page ends its own, by its keyup */
-    if (key == KEY_RETURN && st.scrub &&
-        !spot_page(window_manager_get_top_window(window_manager()))) {
-#else
     if (key == KEY_RETURN && st.scrub) { /* ends the scrub without leaving the page */
-#endif
         np_cancel();
         if (window_manager_get_top_window(window_manager()) == st.np_win) return STOP;
     }
@@ -5084,7 +5059,9 @@ int ringnav(void *ctx, event_t *event) {
         return result;
     }
     widget_t *wm = window_manager(), *top = window_manager_get_top_window(wm);
+#if !M1PLUS /* V2.3 must check before its stock power-key release, in m1plus_nav_keyup.inc. */
     if (source_key(top, key)) return STOP; /* a source's page: Centre scrubs (q2app seek=1) */
+#endif
     if (xfade_key(top, key))
         return STOP; /* Crossfade's page: Centre toggles, the wheel sets the length */
     if (eq_key(top, key))

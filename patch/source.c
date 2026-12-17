@@ -383,22 +383,22 @@ widget_t *stream_page(stream_page_t *n, const char *name, int (*closed)(void *, 
     if (n->page || !(n->page = page_open(name, closed, keyup))) return 0;
     widget_factory_t *f = widget_factory();
     int h = widget_get_prop_int(n->page, "h", client_h());
-    n->info = widget_factory_create_widget(f, "view", n->page, 0, 0, 375, h);
-    n->msg = widget_factory_create_widget(f, "view", n->page, 0, 0, 375, h);
+    n->info = widget_factory_create_widget(f, "view", n->page, 0, 0, UI_W, h);
+    n->msg = widget_factory_create_widget(f, "view", n->page, 0, 0, UI_W, h);
     widget_t *top = label(n->info, 16, 12, 200, 16, "s_scrlabel_white20l", 16, SPOT_GREY);
-    n->glyph = widget_factory_create_widget(f, "view", n->info, 337, 13, 14, 14); /* NP's top row */
+    n->glyph = widget_factory_create_widget(f, "view", n->info, UI_W - 38, 13, 14, 14); /* NP's top row */
     n->art = image_create(n->info, SPOT_ART_X, SPOT_ART_Y, SPOT_ART_PX, SPOT_ART_PX);
     image_set_draw_type(n->art, 4); /* as Coverflow's covers */
     image_base_set_image(n->art, PLACEHOLDER);
-    n->title = label(n->info, SPOT_TEXT_X, SPOT_ART_Y + 41, SPOT_TEXT_W, 28, "s_scrlabel_white20l",
+    n->title = label(n->info, SPOT_TEXT_X, SPOT_TITLE_Y, SPOT_TEXT_W, 28, "s_scrlabel_white20l",
                      NP_TITLE_PX, 0xffffffffu);
-    n->artist = label(n->info, SPOT_TEXT_X, SPOT_ART_Y + 75, SPOT_TEXT_W, 22, "s_scrlabel_white20l",
+    n->artist = label(n->info, SPOT_TEXT_X, SPOT_ARTIST_Y, SPOT_TEXT_W, 22, "s_scrlabel_white20l",
                       NP_META_PX, 0xff000000u | NP_ARTIST_RGB);
-    n->album = label(n->info, SPOT_TEXT_X, SPOT_ART_Y + 103, SPOT_TEXT_W, 22, "s_scrlabel_white20l",
+    n->album = label(n->info, SPOT_TEXT_X, SPOT_ALBUM_Y, SPOT_TEXT_W, 22, "s_scrlabel_white20l",
                      NP_META_PX, 0xff000000u | NP_ALBUM_RGB);
     /* the codec and bitrate, short of a station's heart */
     if (detail)
-        *detail = label(n->info, SPOT_TEXT_X, SPOT_ART_Y + 129, 303 - SPOT_TEXT_X, 20,
+        *detail = label(n->info, SPOT_TEXT_X, M1PLUS ? SPOT_ALBUM_Y + 25 : SPOT_ART_Y + 129, UI_W - 72 - SPOT_TEXT_X, 20,
                         "s_scrlabel_white20l", 14, SPOT_GREY);
     widget_t *rows[] = { n->title, n->artist, n->album, detail ? *detail : 0 };
     for (unsigned i = 0; i < 3u + !!detail; ++i) {
@@ -409,10 +409,10 @@ widget_t *stream_page(stream_page_t *n, const char *name, int (*closed)(void *, 
                                           SPOT_BAR_H);
     n->elapsed =
         label(n->info, SPOT_TIME_X, SPOT_TIMES_Y, 80, 16, "s_scrlabel_white20l", 14, SPOT_GREY);
-    n->remain = label(n->info, 375 - SPOT_TIME_X - 80, SPOT_TIMES_Y, 80, 16, "s_scrlabel_white20r",
+    n->remain = label(n->info, UI_W - SPOT_TIME_X - 80, SPOT_TIMES_Y, 80, 16, "s_scrlabel_white20r",
                       14, SPOT_GREY);
     n->note =
-        label(n->msg, CF_EDGE, 100, 375 - 2 * CF_EDGE, 30, "s_scrlabel_white20c", 20, 0xffffffffu);
+        label(n->msg, CF_EDGE, 100, UI_W - 2 * CF_EDGE, 30, "s_scrlabel_white20c", 20, 0xffffffffu);
     return top;
 }
 
@@ -443,6 +443,16 @@ static int heart(void *ctx, event_t *event) {
     return 0;
 }
 
+#if M1PLUS
+int source_page(widget_t *top) { return top && top == ui.n.page; }
+
+int source_open_current(void) {
+    if (!source_status()) return 0;
+    source_open(src.slot - 1, addon_name_of(src.id));
+    return 1;
+}
+#endif
+
 static int closed(void *ctx, event_t *event) {
     stop_timer(&ui.timer);
     stop_timer(&ui.leave);
@@ -462,7 +472,7 @@ void source_open(int slot, const char *name) {
     tk_snprintf(ui.name, sizeof ui.name, "%s", name);
     widget_t *rows[4] = { ui.n.title, ui.n.artist, ui.n.album, ui.detail };
     /* a station's heart: local Now Playing's (tools/ipod.py img_fav) */
-    ui.heart = image_create(ui.n.page, 303, SPOT_ART_Y + SPOT_ART_PX - 50 + NP_ICON_PAD, 50, 50);
+    ui.heart = image_create(ui.n.page, UI_W - 72, SPOT_ART_Y + SPOT_ART_PX - 50 + NP_ICON_PAD, 50, 50);
     image_set_draw_type(ui.heart, IMAGE_DRAW_CENTER);
     widget_set_prop_str(ui.heart, "clickable", "true");
     widget_on(ui.heart, EVT_CLICK, heart, 0);

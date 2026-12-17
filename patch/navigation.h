@@ -103,7 +103,7 @@ typedef struct {
     int ch_cue, ch_end;         /* the Chapters track's CUE start and end, file seconds */
     widget_t *sc_page, *sc_row; /* Streaming's Configuration page and its cache row */
 /* Streaming's services (svc): three fixed, and at most APPS_MAX card apps. */
-#define SVC_FIXED 3
+#define SVC_FIXED (M1PLUS ? 2 : 3)
 #define SVC_MAX (SVC_FIXED + APPS_MAX)
 #define SVC_HIDE 260 /* STREAMHIDE, "key,key" */
 #define SVC_PROP "ringnav_svc"

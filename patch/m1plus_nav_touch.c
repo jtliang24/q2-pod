@@ -20,11 +20,9 @@ void dispatch_key_return(void) { dispatch_key(KEY_RETURN); }
  * that row's hold menu, as Play/Pause held on a highlighted row does (qm_hold takes the row under
  * the finger). The native press is aborted, as a claimed pull is (pull_event), and the release's
  * click swallowed, so the row doesn't open as well. A press that moves is the list's scroll. */
-/* Spotify's tracks: their hold (spot_hold) takes the
- * highlighted row, as Play/Pause held does, so the row under the finger is highlighted first. */
 static int lp_select(void *top) {
     const char *name = widget_get_prop_str(top, "name", "");
-    if (tk_strcmp(name, "spotbrowse_page")) return 0;
+    if (tk_strcmp(name, "addon_page")) return 0;
     void *w = surface_under(top, (void *)0, (void *)0, 0);
     int cur = w && load(&g_menu, w, 0) && g_menu.kind == 1 ? lp_entry(&g_menu) : -1;
     if (cur < 0) return 0;
@@ -37,10 +35,11 @@ static int lp_select(void *top) {
  */
 static int lp_page(void *top) {
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
+    if (!tk_strcmp(name, "addon_page")) return 1;
     int ctx = top ? context_id(name) : -1;
     return ctx >= 0 &&
            (contexts[ctx].kind >= CTX_FOLDER || m1_page_tracks(top) || coverflow_album(top) ||
-            coverflow_playlist(top) || !tk_strcmp(name, "spotbrowse_page"));
+            coverflow_playlist(top));
 }
 
 static int lp_fire(const void *unused) {
@@ -49,7 +48,7 @@ static int lp_fire(const void *unused) {
     void *wm = window_manager(), *top = window_manager_get_top_window(wm);
     if (!top || top != st.lp_top || !window_manager_get_pointer_pressed(wm)) return 0;
     st.lp_touch = 1;
-    int taken = lp_select(top) && spot_hold(top);
+    int taken = lp_select(top) && addon_hold(top);
     if (!taken) taken = qm_hold();
     st.lp_touch = 0;
     if (!taken) return 0;

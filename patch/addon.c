@@ -119,7 +119,7 @@
  * addon_playing.c's, and takeover uses the shared hand-over to S90play. */
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages goto sleep playkept playing network takeover player input "           \
-    "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen"
+    "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \

@@ -199,5 +199,10 @@ void bt_volume_poll(void) {
 #endif
     device_set_volume(v, 1);
     write_int_config(v, "PLAYSET", BT_VOLUME_KEY);
+#if M1PLUS
+    widget_t *top = vol_top();
+    if (top) volume_refresh(top);
+#else
     vol_set(v);
+#endif
 }

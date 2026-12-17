@@ -389,7 +389,6 @@ void np_theme(void) {
     (void)T;
     np_view_t v = np_view_local();
     np_view_theme(&v);
-    spot_theme();
 #else
     if (glyph) widget_set_opacity(glyph, card_rules_art_hidden() ? 0 : T->np_state_op);
     /* Minimal: the album is paint_caps' capitals. */

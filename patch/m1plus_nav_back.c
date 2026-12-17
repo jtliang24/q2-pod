@@ -39,7 +39,7 @@ static void *back_window(void) {
 }
 /* Back, from Previous in Knob: Navigation (after its key's dispatch: the click closes the page) and
  * from the status bar's chevron: the top page's back button, clicked; else a dialog closes, as its
- * tap outside does; else a payload page (Coverflow, Photos, Books, Radio, Spotify, the PEQ, the QR
+ * tap outside does; else a payload page (Coverflow, Books, a card source, the PEQ, the QR
  * page) takes a Return, which its key-up handler turns into a close or a step back a screen. Home's
  * back is its Settings list's, to the menu it opened from (coverflow_home_back); Home itself has
  * none. */
@@ -88,7 +88,7 @@ static int chevron_hold(const void *unused) {
 }
 static int chevron_np_corner(void) {
     void *top = window_manager_get_top_window(window_manager());
-    return usable() && top && (top == st.np_win || spot_page(top));
+    return usable() && top && (top == st.np_win || source_page(top));
 }
 int chevron_input(void *e) {
     if (!e || !st.bar_back) return 0;
@@ -210,14 +210,14 @@ int ringnav_knob_nav(void) { return knob_nav_active(); }
 /* Previous is Back wherever ringnav navigates, and on V2.3's pages that keep the knob's volume but
  * have a back button: its sliders (Channel Balance, Startup and Max Volume, Brightness, Bluetooth
  * volume, and the payload's Crossfade, on Startup Volume's page) and the lock screen's About. On
- * V039m Previous stayed a media key there. Now Playing's enlarged art and Spotify's page, with its
+ * V039m Previous stayed a media key there. Now Playing's enlarged art and a card source's page, with its
  * own back, keep it a media key, as Now Playing does. */
 static int knob_back_active(void) {
     if (!knob_gate()) return 0;
     void *top = back_window(); /* a page under the keyboard too */
     return allowed_top(top) || (m1_back_of(top, 0) &&
                                 tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") &&
-                                tk_strcmp(widget_get_prop_str(top, "name", ""), "spotify_page"));
+                                !source_page(top));
 }
 /* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.3's key-long
  * for it (after KEY_HOLD_MS: ringnav_hold_wait), opens Now Playing, as Return's hold does on the Q2
