@@ -7,7 +7,7 @@ m.nodes[m.wm]=dict(type='window_manager',name='',children=[lib],visible=1)  # se
 m.click(rows['Configuration']); m.page=m.top
 assert m.labels()==['Configuration','Tidal Cache: 2 GB','Stop Streaming Services','Deezer','Soulseek','AirPlay'],m.labels()
 gap=m.rows()[2]
-assert m.nodes[gap]['style']==NAMES['ROW_STYLE'] and m.nodes[gap]['style:normal:bg_color']==-16777216
+assert m.nodes[gap]['style']==NAMES['STYLE_LISTITEM_BLACK']  # settings.c stream_config's gap, black as the page
 for index,key,label in ((3,'deezer','Deezer'),(5,'AIRPLAY','AirPlay')):
     m.row(index)
     assert key in m.config['STREAMHIDE'].split(',') and not m.nodes[rows[label]]['visible'], (key,m.config,m.nodes[rows[label]])

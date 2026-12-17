@@ -1453,7 +1453,7 @@ int stream_config(void *ctx, event_t *event) {
     page_row_detail(view, 1, tr("Stop Streaming Services"), 0, sc_click);
     /* a gap before the toggles, clear as the rows (the theme's default list_item fills) */
     int rh = page_h(48);
-    widget_use_style(list_item_create(view, 0, 2 * rh, UI_W, rh), "s_listitem_black");
+    widget_use_style(list_item_create(view, 0, 2 * rh, UI_W, rh), STYLE_LISTITEM_BLACK);
     char hide[SVC_HIDE];
     svc_hidden(hide);
     for (int i = M1PLUS; i < n; ++i) {
