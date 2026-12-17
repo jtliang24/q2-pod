@@ -397,21 +397,21 @@ widget_t *stream_page(stream_page_t *n, const char *name, int (*closed)(void *, 
     int h = widget_get_prop_int(n->page, "h", client_h());
     n->info = widget_factory_create_widget(f, "view", n->page, 0, 0, UI_W, h);
     n->msg = widget_factory_create_widget(f, "view", n->page, 0, 0, UI_W, h);
-    widget_t *top = label(n->info, 16, 12, 200, 16, "s_scrlabel_white20l", 16, SPOT_GREY);
+    widget_t *top = label(n->info, 16, 12, 200, 16, STYLE_SCRLABEL_WHITE20L, 16, SPOT_GREY);
     n->glyph = widget_factory_create_widget(f, "view", n->info, UI_W - 38, 13, 14, 14); /* NP's top row */
     n->art = image_create(n->info, SPOT_ART_X, SPOT_ART_Y, SPOT_ART_PX, SPOT_ART_PX);
     image_set_draw_type(n->art, 4); /* as Coverflow's covers */
     image_base_set_image(n->art, PLACEHOLDER);
-    n->title = label(n->info, SPOT_TEXT_X, SPOT_TITLE_Y, SPOT_TEXT_W, 28, "s_scrlabel_white20l",
+    n->title = label(n->info, SPOT_TEXT_X, SPOT_TITLE_Y, SPOT_TEXT_W, 28, STYLE_SCRLABEL_WHITE20L,
                      NP_TITLE_PX, 0xffffffffu);
-    n->artist = label(n->info, SPOT_TEXT_X, SPOT_ARTIST_Y, SPOT_TEXT_W, 22, "s_scrlabel_white20l",
+    n->artist = label(n->info, SPOT_TEXT_X, SPOT_ARTIST_Y, SPOT_TEXT_W, 22, STYLE_SCRLABEL_WHITE20L,
                       NP_META_PX, 0xff000000u | NP_ARTIST_RGB);
-    n->album = label(n->info, SPOT_TEXT_X, SPOT_ALBUM_Y, SPOT_TEXT_W, 22, "s_scrlabel_white20l",
+    n->album = label(n->info, SPOT_TEXT_X, SPOT_ALBUM_Y, SPOT_TEXT_W, 22, STYLE_SCRLABEL_WHITE20L,
                      NP_META_PX, 0xff000000u | NP_ALBUM_RGB);
     /* the codec and bitrate, short of a station's heart */
     if (detail)
-        *detail = label(n->info, SPOT_TEXT_X, M1PLUS ? SPOT_ALBUM_Y + 25 : SPOT_ART_Y + 129, UI_W - 72 - SPOT_TEXT_X, 20,
-                        "s_scrlabel_white20l", 14, SPOT_GREY);
+        *detail = label(n->info, SPOT_TEXT_X, M1PLUS ? SPOT_ALBUM_Y + 25 : SPOT_ART_Y + 129,
+                        UI_W - 72 - SPOT_TEXT_X, 20, STYLE_SCRLABEL_WHITE20L, 14, SPOT_GREY);
     widget_t *rows[] = { n->title, n->artist, n->album, detail ? *detail : 0 };
     for (unsigned i = 0; i < 3u + !!detail; ++i) {
         hscroll_label_set_only_focus(rows[i], 0);
@@ -420,11 +420,11 @@ widget_t *stream_page(stream_page_t *n, const char *name, int (*closed)(void *, 
     n->bar = widget_factory_create_widget(f, "view", n->info, SPOT_BAR_X, SPOT_BAR_Y, SPOT_BAR_W,
                                           SPOT_BAR_H);
     n->elapsed =
-        label(n->info, SPOT_TIME_X, SPOT_TIMES_Y, 80, 16, "s_scrlabel_white20l", 14, SPOT_GREY);
-    n->remain = label(n->info, UI_W - SPOT_TIME_X - 80, SPOT_TIMES_Y, 80, 16, "s_scrlabel_white20r",
-                      14, SPOT_GREY);
-    n->note =
-        label(n->msg, CF_EDGE, 100, UI_W - 2 * CF_EDGE, 30, "s_scrlabel_white20c", 20, 0xffffffffu);
+        label(n->info, SPOT_TIME_X, SPOT_TIMES_Y, 80, 16, STYLE_SCRLABEL_WHITE20L, 14, SPOT_GREY);
+    n->remain = label(n->info, UI_W - SPOT_TIME_X - 80, SPOT_TIMES_Y, 80, 16,
+                      STYLE_SCRLABEL_WHITE20R, 14, SPOT_GREY);
+    n->note = label(n->msg, CF_EDGE, 100, UI_W - 2 * CF_EDGE, 30, STYLE_SCRLABEL_WHITE20C, 20,
+                    0xffffffffu);
     return top;
 }
 
