@@ -575,7 +575,7 @@ def png(pixels, path):
 # at the top left, the bar's track at its row, the art; the knob's volume band; the big cover, full screen with the bar gone, a tap
 # closing it back to the page; Back to the album. Centred's bar is V2.3's, inside the gesture view that V2.3's layout centres.
 NP_OPEN = [home_row(LIBRARY, True), page_row(2), lib_row(0), tap(160, 160)]  # the Library, Albums, the first album, its first track, under the head
-def now_playing(build):
+def now_playing(build, captures=None):
     sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
     def px(shot, x, y): return shot[(y * W + x) * 4:(y * W + x) * 4 + 3]
     def ink(shot, x0, y0, x1, y1): return any(px(shot, x, y) != b'\0\0\0' for y in range(y0, y1) for x in range(x0, x1))
@@ -583,7 +583,7 @@ def now_playing(build):
     track = M1['TRACK_COLOR'].to_bytes(3, 'big')[::-1]  # BGRA's first three
     global IPOD_CLASSIC
     for theme in (0, 1):
-        for centred in (0, 1):
+        for centred in (0, 1, 2):  # Left, Centred and Centred 1.x (NPCENTRED)
             name = f'theme {theme}, centred {centred}'
             with tempfile.TemporaryDirectory(prefix='m1-np-') as tmp, tempfile.TemporaryDirectory(prefix='m1-card-', dir='/dev/shm') as cards:
                 run_dir, card = pathlib.Path(tmp)/'p', pathlib.Path(cards)/'p'
@@ -595,6 +595,7 @@ def now_playing(build):
                 for step in NP_OPEN:
                     send(run_dir, step); time.sleep(6)
                 page = screen(run_dir)
+                if captures: png(page, captures/f'np-theme{theme}-centred{centred}.png')
                 bar_y = STATUS_H + (M1['NP_BAR_CY'] if not centred else 6 + 342 + 15)
                 assert not ink(page, 13, 0, 18, STATUS_H), f'{name}: the chevron shows on Now Playing'
                 assert ink(page, 0, STATUS_H, M1['NP_BACK_W'], STATUS_H + M1['NP_TOP_H']), f'{name}: no back at the top left'
@@ -639,7 +640,7 @@ def now_playing(build):
                 err = (run_dir/'demo.err').read_bytes()
                 assert b'uncaught target signal' not in err, f'{name}: the demo crashed: {err[-400:].decode("latin-1")}'
                 p.kill()
-    print('M1 Plus Now Playing under qemu: the iPod page and Centred in both themes, their back, bar and art, the volume band and the big cover passed.')
+    print('M1 Plus Now Playing under qemu: the iPod page, Centred and Centred 1.x in both themes, their back, bar and art, the volume band and the big cover passed.')
 
 
 # Two source apps with the same manifest and menu protocol. Their runtime files and
@@ -829,7 +830,7 @@ if __name__ == '__main__':
     ap.add_argument('--media', action='store_true',
                     help='Home in Split, a card with long songs and a Books folder: the Library, Long Songs, '
                          'Folder, Coverflow and Streaming by touch, Shuffle Songs')
-    ap.add_argument('--now-playing', action='store_true', help='Now Playing and Centred in both themes: their layout, the volume band, the big cover')
+    ap.add_argument('--now-playing', action='store_true', help='Now Playing, Centred and Centred 1.x in both themes: their layout, the volume band, the big cover')
     ap.add_argument('--soloify', action='store_true', help="Two card sources through Streaming, Now Playing and scrub")
     ap.add_argument('--bar-keys', action='store_true', help='Back and Previous after a tap in the status bar, on Coverflow, Configuration and a V2.3 page')
     args = ap.parse_args()
@@ -837,7 +838,7 @@ if __name__ == '__main__':
     if args.now_playing:
         if json.loads((args.build/'manifest.json').read_text()).get('source_sha256') != source_sha256():
             raise SystemExit(f'{args.build}/manifest.json does not match the current sources; rebuild into a fresh directory')
-        now_playing(args.build)
+        now_playing(args.build, args.captures)
         raise SystemExit(0)
     if args.soloify:
         if json.loads((args.build/'manifest.json').read_text()).get('source_sha256') != source_sha256():
