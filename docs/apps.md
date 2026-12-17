@@ -22,8 +22,12 @@
   </tr>
   <tr valign="top">
     <td><b><a href="https://github.com/DiamondBond/q2-librespot">Spotify</a></b></td>
-    <td>Needs Premium. Open <b>Streaming → Spotify</b> and, the first time, pick the Q2 in the Spotify app on your phone on the same Wi-Fi. If playback won't start on your account, see <a href="https://github.com/DiamondBond/q2-pod/issues/98">#98</a>, or try <a href="https://github.com/jtliang24/q2-soloify">Soloify</a>: it plays Spotify through a computer at home that stays on, and takes Spotify's place on the card. Soloify isn't part of Q2 Pod: you set it up by hand, with your own Soloist key from Spotify, and it is still a test release.</td>
+    <td>Needs Premium. Open <b>Streaming → Spotify</b> and, the first time, pick the Q2 in the Spotify app on your phone on the same Wi-Fi. If playback won't start on your account, see <a href="https://github.com/DiamondBond/q2-pod/issues/98">#98</a>, or try <a href="https://github.com/jtliang24/q2-soloify">Soloify</a>: it plays Spotify through a computer at home that stays on.</td>
     <td></td>
+  </tr>
+  <tr>
+    <td><b><a href="https://github.com/jtliang24/q2-soloify">Soloify</a></b></td>
+    <td>Play Spotify through a Soloist bridge on your computer. Open <b>Streaming → Soloify</b>. Requires Q2 Pod 2.0.2 on Q2 or 2.0.3-m1.1 on M1 Plus, Spotify Premium and a Soloist key. See the <a href="https://github.com/jtliang24/q2-soloify/blob/main/docs/device.md">device guide</a> for the prerelease ZIP, migration and legacy firmware.</td>
   </tr>
   <tr valign="top">
     <td><b><a href="https://github.com/group-a-study/q2-deezer">Deezer</a></b></td>
