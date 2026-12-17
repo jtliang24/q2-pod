@@ -5,6 +5,17 @@ carries and an M1 revision, `<version>-m1.<n>`. `tools/release_m1.py` takes the 
 turns its text into the release notes, as `tools/release.py` does with [changelog.md](changelog.md).
 Upstream's changes are in that file.
 
+- **2.0.3-m1.1**:
+  - Q2 Pod 2.0.3 for Shanling M1 Plus, based on stock V2.3.
+  - Spotify and Soloify use the same card-app host as the Q2. Install Spotify's standalone
+    `.librespot` package from the App Store. Soloify 0.0.3 uses its own `.soloify` ZIP
+    and keeps existing pairing, Delay and Quality.
+  - **Streaming → Soloify → Configuration** follows Account. Changes apply on the
+    next relay connection. Stop and reopen Soloify to apply them immediately.
+  - Double-press Centre on a seekable source's Now Playing page to scrub. Install
+    [Soloify v0.0.2](https://github.com/jtliang24/q2-soloify/releases/tag/v0.0.2)
+    if you roll back to M1 Plus firmware before this release.
+
 - **2.0.0-m1.1**:
   - Q2 Pod 2.0.0 for the Shanling M1 Plus, now based on stock firmware V2.3. Upstream's changes since 1.9.9 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
   - Updating from 1.9.9-m1.1: copy `update.bin` to the root of the card and run **TF card update**, as before. It moves the player from V2.1 to V2.3 in one step, with no stock V2.3 to install first.
