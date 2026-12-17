@@ -3344,6 +3344,54 @@ def test_a_remove_leaves_nothing_an_app_saves_on_its_way_out(fw, save_ms):
     assert not [k for k in card.files if k.startswith(b'/mnt/mmc/.foo')]
 
 
+@pytest.mark.parametrize('target', ['soloify', 'librespot'])
+def test_updating_and_removing_one_source_leaves_the_other_running(fw, target):
+    names = ('soloify', 'librespot')
+    listed = b'jtliang24/q2-soloify Soloify\nDiamondBond/q2-librespot Spotify\n'
+    files = {SOURCES: listed}
+    for i, name in enumerate(names):
+        folder = f'.{name}'
+        package = (f'{folder}/q2-{name}', f'{folder}/q2app')
+        files.update({
+            f'/mnt/mmc/.q2/apps/{name}.files'.encode(): ('\n'.join(package) + '\n').encode(),
+            f'/mnt/mmc/.q2/apps/{name}.tag'.encode(): b'1.0',
+            f'/mnt/mmc/{package[0]}'.encode(): b'old binary',
+            f'/mnt/mmc/{package[1]}'.encode(): b'row=streaming\nsource=1\nseek=1\n',
+            f'/mnt/mmc/{folder}/remote'.encode(): b'pairing',
+            f'/tmp/q2-{name}'.encode(): str(4321 + i).encode(),
+            f'/tmp/q2-{name}.state'.encode(): b'state=playing\n',
+        })
+    i = names.index(target)
+    other = names[1 - i].encode()
+    own_pid = f'/tmp/q2-{target}'.encode()
+    own_settings = f'/mnt/mmc/.{target}/remote'.encode()
+    keep = {key: value for key, value in files.items() if other in key and key != SOURCES}
+    card = Disk(fw, files)
+    store_net(fw, {f'.{target}/q2-{target}': b'new binary',
+                   f'.{target}/q2app': b'row=streaming\nsource=1\nseek=1\n'}, listed=listed)
+    store = Store(fw, card)
+    store.run()
+
+    def system(cmd):
+        if cmd.startswith(f'kill {4321 + i} '.encode()):
+            card.files.pop(own_pid)
+            return 0
+        return card.shell(cmd)
+
+    card.system = system
+    store.click(i + 1)
+    assert store.run() == 0
+    assert own_pid not in card.files and card.files[own_settings] == b'pairing'
+    assert {key: card.files.get(key) for key in keep} == keep
+
+    card.files[own_pid] = str(4321 + i).encode()
+    store.click(i + 1)
+    store.click(i + 1)
+    assert store.run() == 0
+    assert own_pid not in card.files and own_settings not in card.files
+    assert {key: card.files.get(key) for key in keep} == keep
+
+
 # USB storage started during a remove's wait for the app: the card is gone, so nothing is removed and it says so, not
 # "Foo removed" with the app still there to start again once the card is back.
 def test_a_remove_cut_off_by_usb_storage_says_the_card_was_not_written(fw):
