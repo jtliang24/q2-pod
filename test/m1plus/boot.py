@@ -400,7 +400,7 @@ MENU_WALK = [('menu_library', home_row(LIBRARY), 4, 'same'),
 # songs as its scan writes them (time and time_end 0: not CUE tracks). The card is on a tmpfs: on
 # ext4, a 32-bit guest's readdir under qemu-user fails on 64-bit directory offsets (EOVERFLOW), so
 # the payload would find it empty. The walk, patched only: Long Songs measures and lists both songs;
-# the Books folder adds no Library row (1.9.0: Books is a card app); Spotify opens from its row; Coverflow's covers (each song an album
+# the Books folder adds no Library row (1.9.0: Books is a card app); AirPlay opens from Streaming's row; Coverflow's covers (each song an album
 # of its own: since 1.4.5 the ring is the albums alone) turn by swipe and open by a tap on the centre cover;
 # Shuffle Songs saves stock's Shuffle play mode.
 LONG_S = 660
@@ -506,14 +506,14 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('cover_open', tap(160, 120), 5, ('not', 'coverflow')),               # the centre cover's tracks
               ('cover_back', CHEVRON, 4, ('as', 'coverflow')),
               ('coverflow_back', CHEVRON, 4, ('not', 'coverflow', 'folder_back')),
-              # Home's list, flung to its end: Streaming's row opens its page: native Tidal, Spotify,
-              # AirPlay and Configuration. Spotify, not on the card, says so on its Now Playing page.
-              # Each closes with the chevron.
+              # Home's list, flung to its end: Streaming's row opens its page: native Tidal, AirPlay and
+              # Configuration, no card source being on the card (--soloify walks those). Each closes with
+              # the chevron.
               ('home_end', DOWN_LIST, 4, ('not', 'coverflow_back')),
               ('streaming', home_row(STREAMING, True, HOME_END), 4, ('not', 'home_end')),
-              ('spotify', page_row(1), 4, ('not', 'streaming')),
-              ('spotify_back', NP_BACK, 4, ('as', 'streaming')),
-              ('configuration', page_row(3), 4, ('not', 'streaming')),
+              ('airplay', page_row(1), 4, ('not', 'streaming')),
+              ('airplay_back', CHEVRON, 4, ('as', 'streaming')),
+              ('configuration', page_row(2), 4, ('not', 'streaming')),
               ('configuration_back', CHEVRON, 4, ('as', 'streaming')),
              ] + LOGIN_WALK + [
               # Back at Home's end, Streaming chosen (the fling chose the visible row nearest the list's middle).
@@ -811,8 +811,8 @@ def bar_keys(build):
         page('Coverflow', home_row(COVERFLOW, True), 10, MISSES)
         step(DOWN_LIST)
         step(home_row(STREAMING, True, HOME_END))
-        page('Configuration', page_row(3), 5, MISSES + [(200, 8)])  # 200: V2.3's VOLUME, whose dialog holds the target until it closes
-        page('Configuration by Previous', page_row(3), 5, [(70, 8)], ([PREVIOUS],))
+        page('Configuration', page_row(2), 5, MISSES + [(200, 8)])  # 200: V2.3's VOLUME, whose dialog holds the target until it closes
+        page('Configuration by Previous', page_row(2), 5, [(70, 8)], ([PREVIOUS],))
         step(CHEVRON)
         step(home_row(SETTINGS, True, HOME_END))
         page('System Setting', home_row(SYSTEM, True, loaded=True), 4, [(70, 8)])
@@ -990,7 +990,6 @@ if __name__ == '__main__':
             assert hits['touch'], 'cover_next: no touch reached the covers'  # coverflow.c's handler (touched() is the frame's still test)
             assert hits['to_tracks'], 'cover_open: the tap on the centre cover never opened its tracks'
             assert hits['era_menu'] and hits['era_open_row'] and hits['stream_config']
-            assert hits['spot_np'], 'spotify: the row never opened its page'
             assert hits['coverflow_open'] and hits['home_page'], "coverflow, folder: Home's rows never opened them"
             config = (data/'config.ini').read_text(errors='replace')
             assert re.search(r'^PLAYMODE=2$', config, re.M), 'shuffle_songs: Shuffle (2) not saved as the play mode'
