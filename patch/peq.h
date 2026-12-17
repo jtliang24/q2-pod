@@ -289,6 +289,7 @@ void mute_stamp(void);
  * stop and a takeover app's row, which lets ALSA go too. A q2video sink ends with librespot's pipe.
  */
 #define SPOT_OUT "/tmp/q2-librespot.out" /* the output for the card's aplay.sh, none on the DAC */
+#define SINK_SOCK "/tmp/q2sink.sock"     /* q2video -s's sink off the DAC (video.c's own too) */
 #define SPOT_DOWNLOAD                                                                              \
     "/tmp/q2-librespot.download" /* backend download progress, independent of playback */
 #if M1PLUS
@@ -520,6 +521,19 @@ enum {
     POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
     POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
 #endif
+    /* Appearance's Hide Genres to Hide Upload Scrobbles: the Library's other rows (home.c
+     * ringnav_localmusic); Search, Shuffle, Artists, Albums, Songs, Playlists and Update Library
+     * always show. Podcasts and Audiobooks in MEDIA's order. */
+    POD_HIDE_GENRES,
+    POD_HIDE_ERA,
+    POD_HIDE_RATINGS,
+    POD_HIDE_ADDED,
+    POD_HIDE_RECENT,
+    POD_HIDE_PLAYED,
+    POD_HIDE_LONG,
+    POD_HIDE_PODCASTS,
+    POD_HIDE_AUDIOBOOKS,
+    POD_HIDE_SCROBBLES,
     POD_COUNT
 };
 int pod_value(int i);
@@ -682,6 +696,8 @@ const char *addon_where(const char *id);
 void ringnav_wdt_long(void);   /* system.c: the watchdog's long count for a long pass */
 int ringnav_smart_awake(void); /* now_playing.c: Smart Awake (IPOD KEEPLIT) is on */
 void library_poll(void); /* addon_library.c: an app's library update request, once per addon_poll */
+/* addon_library.c: s's first line ended at its "\n" or "\r\n"; the next line's start */
+char *line_end(char *s);
 void addon_eq_poll(int slot, const char *id); /* addon_eq.c: app id's EQ request, in its poll */
 /* addon_player.c, from addon_poll: a running player=1 app's request (every pass, at most every
  * 30 ms an app), then the state files, kept while such an app runs (on) and removed otherwise */
@@ -780,6 +796,7 @@ typedef struct {
     int x, y, w, h;
 } rect_t;
 void screen_off(void); /* now_playing.c: Centre's release replayed to stock, the screen off */
+void vol_set(int v);   /* now_playing.c: an open volume dialog's bar to v */
 void theme_pictures_page(widget_t *win); /* theme_pictures.c: Now Playing's slide paged */
 /* navigation.c: a rounded box in color, or a square one when the canvas declines to round it */
 void fill_box(canvas_t *canvas, rect_t *r, unsigned color, unsigned radius);
@@ -1001,6 +1018,7 @@ void language_keyboard(widget_t *kb);
 #define CARD_RESERVED "coverflow", "downpic", "q2", "sldp", "tidal"
 int valid_id(const char *s); /* addon.c: a card app's id */
 #define NEEDS_MAX 4          /* the most apps a card app's q2app needs= may name */
+#define QR_RAW 1536          /* an app's status file as far as it is read (addon.c, source.c) */
 /* addon.c: raw's needs= ids, how many (16: its APP_ID) */
 int needs_ids(const char *raw, char ids[][16]);
 /* smart_wifi.c: its radio woken, 1 while its link comes up; its radio off; an action
@@ -1063,6 +1081,8 @@ void album_lyrics_stop(void);   /* onlinematch.c: Download Album Lyrics before U
 void setup_languages(void);     /* setup.c: the Language screen follows the pack's install */
 /* netupdate.c: Setup's language pack, started, and its stage while it runs */
 const char *shelf_languages(int start, char *s);
+/* netupdate.c: path's type bits (st_mode & 0170000), 0 when it is missing */
+unsigned file_mode(const char *path);
 /* netupdate.c: a restart held while a job writes the card (1, the user told to wait), and a clean
  * end's wait for the job, cancelled */
 int shelf_hold_restart(void);

@@ -89,9 +89,7 @@ class Ui:
 
     def cstr(self, value):
         """A NUL-terminated copy of value the C may keep: one buffer per distinct string."""
-        if value not in self.cstrings:
-            self.cstrings[value] = C.create_string_buffer(value.encode())
-        return C.addressof(self.cstrings[value])
+        return C.addressof(self.cstrings.setdefault(value, C.create_string_buffer(value.encode())))
 
     def new(self, kind, parent, x, y, w, h):
         block = C.create_string_buffer(0x200)
@@ -2829,6 +2827,20 @@ def test_hide_hi_res_hides_stock_s_row_and_leaves_the_others_in_order(fw, ui, co
     assert names['Hi-Res'] == '5' and names['Playlist'] == '10'  # stock's click reads the name, not the place
 
 
+def test_every_library_hide_leaves_the_rows_that_always_show(fw, ui):
+    """Hide's Library switches all on: Shuffle, Artists, Albums, Songs, Playlists and Update Library are left; stock's
+    rows stay in the page, hidden, named for stock's click."""
+    keys = ('HIDEGENRES', 'HIDEERA', 'HIDERATINGS', 'HIDEADDED', 'HIDERECENT', 'HIDEPLAYED', 'HIDEHIRES', 'HIDELONG',
+            'HIDEPODCASTS', 'HIDEAUDIOBOOKS', 'HIDEAPPS', 'HIDEGAMES', 'HIDESTORE', 'HIDESCROBBLES')
+    win, view = library(fw, ui, folders=['/mnt/mmc/Podcasts', '/mnt/mmc/Audiobooks'], token=b'x',
+                        files={**TAPE, **BLOCKS}, **{k: b'1' for k in keys})
+    rows = page_rows(ui, view)
+    assert [c for c, shown in rows if shown] == ['Shuffle', 'Artist', 'Album', 'All Songs', 'Playlist', 'Update Library']
+    assert sorted(c for c, _ in rows if c in LIBRARY_STOCK) == sorted(LIBRARY_STOCK)
+    names = {row_text(ui, i): ui.name[ui.kids[i][0]] for i in ui.kids[view] if row_text(ui, i) in LIBRARY_STOCK}
+    assert names['Genre'] == '4' and names['Playlist'] == '10'
+
+
 def test_the_app_store_row_opens_the_store_s_page_and_games_its_chooser(fw, ui):
     win, view = library(fw, ui)
     assert row_click(ui, view, 'App Store') == [(ui.fn('shelf_open'), 0)]
@@ -3026,7 +3038,7 @@ def test_about_shows_stock_s_version_and_the_payload_s_after_it_without_stock_s_
     assert fw.fn('ringnav_about', C.c_int, C.c_void_p, C.c_void_p)(win, None) == 5
     version, beta = host.tools_build.VERSION, host.tools_build.BETA
     assert about_rows(ui, view) == [ABOUT[0], ('FW. Version', host.tools_build.STOCK_VERSION), ('CFW. Version', version + (f' beta {beta}' if beta else '')),
-                                    *ABOUT[2:], ('Credits',)]
+                                    *ABOUT[2:], ('Credits',), ('Tips',)]
 
 
 CREDITS = ("Thank you to Shanling, Shanling's software team and Frankie, for the Q2 and the firmware & foundation Q2 Pod "
@@ -3034,15 +3046,23 @@ CREDITS = ("Thank you to Shanling, Shanling's software team and Frankie, for the
            "Apps and games\nlampsonlnguyen, Carbon-66, js-surya & tyleree.")
 
 
-def test_credits_last_in_about_opens_one_page_of_thanks(fw, ui):
+def test_credits_before_tips_in_about_opens_one_page_of_thanks(fw, ui):
     win, view = about(ui, ABOUT)
     fw.mock('stock_about_trampoline', lambda *_: 5)
     fw.fn('ringnav_about', C.c_int, C.c_void_p, C.c_void_p)(win, None)
-    button = ui.kids[ui.kids[view][-1]][0]
+    button = ui.kids[ui.kids[view][-2]][0]
     assert ui.handler(button, EVT_CLICK)() == 0
     assert [t for t in ui.text.values() if 'Frankie' in t] == [CREDITS]
     ui.handler(button, EVT_CLICK)()  # again while it is open: no second page
     assert [t for t in ui.text.values() if 'Frankie' in t] == [CREDITS]
+
+
+def test_tips_last_in_about_opens_setup_s_tips_alone(fw, ui):
+    win, view = about(ui, ABOUT)
+    fw.mock('stock_about_trampoline', lambda *_: 5)
+    fw.fn('ringnav_about', C.c_int, C.c_void_p, C.c_void_p)(win, None)
+    assert about_rows(ui, view)[-1] == ('Tips',)
+    assert ui.handler(ui.kids[ui.kids[view][-1]][0], EVT_CLICK)() == 0 and ui.name[ui.top()] == 'setup_page'
 
 
 @pytest.mark.parametrize('mac, toasts', [('a0:b1:c2:d3:e4:f5', ['a0:b1:c2:d3:e4:f5']), ('', [])])

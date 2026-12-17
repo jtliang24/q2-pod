@@ -108,7 +108,6 @@
 #define QR_PX 186        /* the code's white plate: 5 px modules up to a 33-module code */
 #define QR_COL 214       /* the text beside it */
 #define QR_LIGHT_PX 166  /* Classic's plate: 5 px modules up to 29, 4 up to 37 */
-#define QR_RAW 1536      /* an app's status file as far as it is read (poll_one, qr_refresh) */
 #define PLACES_MAX 4096  /* an app's .places read this far: some dozen songs' places */
 #define CARD "/mnt/mmc"
 #define CAPS_FILE "/tmp/q2-addon.caps"
@@ -336,19 +335,21 @@ static void slots_read(void) {
     if (d) closedir(d);
 }
 
+/* App i put into order's first k slots by name: an insertion, APPS_MAX at most. */
+static void by_name(int *order, int k, int i) {
+    for (; k && strcasecmp(ap.a[order[k - 1]].name, ap.a[i].name) > 0; --k) order[k] = order[k - 1];
+    order[k] = i;
+}
+
 /* Streaming's page (navigation.c): the slots read again; how many apps there are, by name for
  * addon_name. */
 int addon_scan(void) {
     slots_read();
     memset(ap.cnt, 0, sizeof ap.cnt);
-    for (int i = 0; i < ap.n; ++i) { /* by name: an insertion, APPS_MAX at most */
+    for (int i = 0; i < ap.n; ++i) { /* by name */
         if (!ap.a[i].present || ap.a[i].hidden) continue;
         int row = ap.a[i].row;
-        int *order = ap.rows[row];
-        int k = ap.cnt[row]++;
-        for (; k && strcasecmp(ap.a[order[k - 1]].name, ap.a[i].name) > 0; --k)
-            order[k] = order[k - 1];
-        order[k] = i;
+        by_name(ap.rows[row], ap.cnt[row]++, i);
     }
     blob_io(CAPS_FILE, CAPS_FILE ".tmp", ADDON_CAPS "\n", sizeof(ADDON_CAPS "\n") - 1, 1);
     return ap.cnt[ROW_STREAMING];
@@ -368,15 +369,13 @@ int addon_secrets(char *id, char *name, int scan) {
     return 0;
 }
 
-const char *addon_name(int k) {
-    return k >= 0 && k < ap.cnt[ROW_STREAMING] ? ap.a[ap.rows[ROW_STREAMING][k]].name : 0;
-}
-const char *addon_id(int k) {
-    return k >= 0 && k < ap.cnt[ROW_STREAMING] ? ap.a[ap.rows[ROW_STREAMING][k]].id : 0;
-}
-const char *addon_icon(int k) {
-    return k >= 0 && k < ap.cnt[ROW_STREAMING] ? ap.a[ap.rows[ROW_STREAMING][k]].icon : 0;
-}
+/* An app row's accessor: row k's app's field, 0 past the row's end (Streaming's, the Library's,
+ * Network's and Games' rows). */
+#define ROW_FIELD(fn, row, field)                                                                  \
+    const char *fn(int k) { return k >= 0 && k < ap.cnt[row] ? ap.a[ap.rows[row][k]].field : 0; }
+ROW_FIELD(addon_name, ROW_STREAMING, name)
+ROW_FIELD(addon_id, ROW_STREAMING, id)
+ROW_FIELD(addon_icon, ROW_STREAMING, icon)
 /* Streaming's row k, as the last scan sorted them: its app's slot, which stays that app's, or -1
  * (home.c ringnav_stream gives it to the row). */
 int addon_slot(int k) {
@@ -389,18 +388,12 @@ const char *addon_slot_id(int i) {
 }
 /* Library's Apps rows (addon_apps): how many, the card read again, then one's name. */
 int addon_libs(void) { return addon_scan(), ap.cnt[ROW_LIBRARY]; }
-const char *addon_lib_name(int k) {
-    return k >= 0 && k < ap.cnt[ROW_LIBRARY] ? ap.a[ap.rows[ROW_LIBRARY][k]].name : 0;
-}
+ROW_FIELD(addon_lib_name, ROW_LIBRARY, name)
 /* System settings → Network's card rows (netservice.c ringnav_netservice, row=network): how many,
  * the card read again, then one's name and icon. */
 int addon_network(void) { return addon_scan(), ap.cnt[ROW_NETWORK]; }
-const char *addon_network_name(int k) {
-    return k >= 0 && k < ap.cnt[ROW_NETWORK] ? ap.a[ap.rows[ROW_NETWORK][k]].name : 0;
-}
-const char *addon_network_icon(int k) {
-    return k >= 0 && k < ap.cnt[ROW_NETWORK] ? ap.a[ap.rows[ROW_NETWORK][k]].icon : 0;
-}
+ROW_FIELD(addon_network_name, ROW_NETWORK, name)
+ROW_FIELD(addon_network_icon, ROW_NETWORK, icon)
 
 /* Power's Boot to (settings.c boot_row): how many takeover apps the card has, read again, by name
  * as the rows are, hidden ones too; then one's id and name, 0 past them. */
@@ -409,10 +402,7 @@ int addon_takeovers(void) {
     ap.boots = 0;
     for (int i = 0; i < ap.n; ++i) {
         if (!ap.a[i].present || !ap.a[i].takeover) continue;
-        int k = ap.boots++;
-        for (; k && strcasecmp(ap.a[ap.boot[k - 1]].name, ap.a[i].name) > 0; --k)
-            ap.boot[k] = ap.boot[k - 1];
-        ap.boot[k] = i;
+        by_name(ap.boot, ap.boots++, i);
     }
     return ap.boots;
 }
@@ -624,10 +614,9 @@ static void *m3u_songs(void) {
     sm.want[0] = 0, sm.more = 0; /* at its end, unless a missing song or a full batch stops it */
     int entry = 0, lists = 0;
     for (line = raw ? raw + 1 : 0; line && *line; line = end) {
-        if ((end = strstr(line, "\n"))) *end++ = 0;
+        end = line_end(line);
         if (tk_str_start_with(line, "\xEF\xBB\xBF")) line += 3; /* a BOM */
         unsigned k = strlen(line);
-        if (k && line[k - 1] == '\r') line[--k] = 0;
         if (!k || line[0] == '#' || entry++ < sm.next) continue;
         if (!card_path(line) || k >= sizeof sm.want) {
             ++sm.next;
@@ -1212,9 +1201,7 @@ static struct {
 
 int addon_games(void) { return addon_scan(), ap.cnt[ROW_GAMES]; }
 int addon_games_last(void) { return ap.cnt[ROW_GAMES]; }
-const char *addon_game_name(int k) {
-    return k >= 0 && k < ap.cnt[ROW_GAMES] ? ap.a[ap.rows[ROW_GAMES][k]].name : 0;
-}
+ROW_FIELD(addon_game_name, ROW_GAMES, name)
 int addon_game_front(void) { return gm.pid && !gm.native; }
 /* chord_gate's Centre drop skipped: a gameview game in front, or an eaten Centre, whose repeats and
  * release it would otherwise drop within CHORD_MS of an edge press, leaving the eat bit set */
@@ -3093,8 +3080,11 @@ static void page_opened(const app_t *a) {
 
 /* Slot k's page, its first level op (args: "\t" and escaped each) titled title: the app started if
  * it isn't (its QR code shown at the first answer when qr); gone from the card, the page says so.
- * 1 when it opened or said why not. */
-static int page_at(int k, const char *op, const char *args, const char *title, int qr) {
+ * 1 when it opened or said why not. A page already open is closed first when replace. */
+static int page_at(int k, const char *op, const char *args, const char *title, int qr,
+                   int replace) {
+    widget_t *old = pg.page;
+    if (replace && old) closed(old, 0), window_manager_close_window_force(window_manager(), old);
     const char *busy = shelf_busy(); /* a job on this app's folder */
     app_t *b = &ap.a[k];
     /* A page is refused when the folder is being deleted or moved into, and while an update
@@ -3148,7 +3138,7 @@ static int press(int slot) {
     app_t *a = &ap.a[slot];
     return a->takeover ? takeover(a)
            : a->game   ? game_start(a, 0, 0)
-                       : page_at(slot, "menu", "", a->name, 1);
+                       : page_at(slot, "menu", "", a->name, 1, 0);
 }
 
 /* An app's Streaming row (home.c ringnav_stream; ctx: its app's slot, addon_slot): a read that
@@ -3226,11 +3216,7 @@ int addon_network_open(void *ctx, event_t *event) { return row_press(ROW_NETWORK
 void addon_open_id(const char *id) {
     addon_scan();
     app_t *a = found(id);
-    if (a && a->present) {
-        widget_t *old = pg.page;
-        if (old) closed(old, 0), window_manager_close_window_force(window_manager(), old);
-        page_at((int)(a - ap.a), "menu", "", a->name, 1);
-    }
+    if (a && a->present) page_at((int)(a - ap.a), "menu", "", a->name, 1, 1);
 }
 
 /* Home's Shortcut (theme_engine.c): addon_open_app presses the row of the present, unhidden app
@@ -3262,10 +3248,7 @@ int addon_sorted(int game, int *slots) {
     addon_scan();
     for (int i = 0; i < ap.n; ++i) { /* by name: an insertion, as addon_scan's */
         if (!ap.a[i].present || ap.a[i].hidden || ap.a[i].game != game) continue;
-        int k = n++;
-        for (; k && strcasecmp(ap.a[slots[k - 1]].name, ap.a[i].name) > 0; --k)
-            slots[k] = slots[k - 1];
-        slots[k] = i;
+        by_name(slots, n++, i);
     }
     return n;
 }
@@ -3363,9 +3346,7 @@ int addon_goto(const char *path, const char *title, int album) {
     if (!a || !spot_put(args, sizeof args, album ? "album" : "artist") ||
         !spot_put(args, sizeof args, path))
         return 0;
-    widget_t *old = pg.page;
-    if (old) closed(old, 0), window_manager_close_window_force(window_manager(), old);
-    return page_at((int)(a - ap.a), "goto", args, title && *title ? title : a->name, 0);
+    return page_at((int)(a - ap.a), "goto", args, title && *title ? title : a->name, 0, 1);
 }
 
 /* Now Playing's ⋯ (navigation.c's img_more click, and queue_menu.c's More… in the hold menu) while
@@ -3383,9 +3364,7 @@ int addon_more(void) {
     unsigned k = title ? (unsigned)(title - a->more) : strlen(a->more);
     if (!k || k >= sizeof op) return 0; /* no op, or one too long for a level */
     tk_snprintf(op, k + 1, "%s", a->more);
-    widget_t *old = pg.page;
-    if (old) closed(old, 0), window_manager_close_window_force(window_manager(), old);
-    return page_at((int)(a - ap.a), op, "", title && title[1] ? title + 1 : a->name, 0);
+    return page_at((int)(a - ap.a), op, "", title && title[1] ? title + 1 : a->name, 0, 1);
 }
 
 /* ringnav_keylong: Play/Pause held on a row with a hold op (a list: all of it downloaded) sends it;

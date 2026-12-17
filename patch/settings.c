@@ -290,8 +290,9 @@ static int bt_receive __attribute__((section(".scratch")));
 /* Bluetooth's Auto Reconnect (BTAUTO), on unless the key is 0: headset.c headset_bt_autolink. */
 static int bt_auto __attribute__((section(".scratch")));
 /* Appearance's Hide Apps, Hide Games, Hide App Store and Hide Hi-Res (HIDEAPPS, HIDEGAMES,
- * HIDESTORE, HIDEHIRES): Library's rows, gone at its next open (home.c ringnav_localmusic). */
-static int hide_lib[4] __attribute__((section(".scratch")));
+ * HIDESTORE, HIDEHIRES), then Hide Genres to Hide Upload Scrobbles: Library's rows, gone at its
+ * next open (home.c ringnav_localmusic). */
+static int hide_lib[14] __attribute__((section(".scratch")));
 /* Display's Log Failed Artwork (CFARTLOG): coverflow_art.c build_art. */
 static int cf_art_log __attribute__((section(".scratch")));
 /* Display's Hide Duplicate Albums and Hide Duplicate Songs (CFDUPALBUMS, CFDUPSONGS):
@@ -310,69 +311,84 @@ static int lock_rows[5] __attribute__((section(".scratch")));
 static const struct {
     int *value;
     const char *key;
-} pods[] = {
-    { &st.charge_limit, "CHARGELIMIT" },
-    { &st.wake_double, "WAKEDOUBLE" },
-    { &st.artist_cf, "ARTISTCF" },
-    { &st.year_old, "YEAROLD" },
-    { 0, 0 },
-    { &st.resume, "RESUME" },
-    { &st.lock_clock, "LOCKCLOCK" },
-    { &st.artist_az, "ARTISTAZ" },
-    { &wheel_guard, "VOLGUARD" },
-    { &st.hold_home, "HOLDRETURN" },
-    { &st.standby_limit, "STANDBYLIMIT" },
-    { &bt_vol_link, "BTVOLLINK" },
-    { 0, 0 },
-    { 0, 0 },
-    { &st.eq_output, "EQOUTPUT" },
-    { 0, 0 },
-    { 0, 0 },
-    { &st.smart_wifi, "SMARTWIFI" },
-    { 0, 0 },
-    { 0, 0 },
-    { &st.big_library, "BIGLIBRARY" },
-    { &st.playlist_cf, "PLAYLISTCF" },
-    { &st.scan_durations, "SCANDURATIONS" },
-    { &st.cf_position, "CFPOSITION" },
-    { &st.hide_stream, "HIDESTREAM" },
-    { &st.hide_folder, "HIDEFOLDER" },
-    { &st.remind_daily, "REMINDDAILY" },
-    { 0, 0 },
-    { &hide_lib[0], "HIDEAPPS" },
-    { &hide_lib[1], "HIDEGAMES" },
-    { &hide_lib[2], "HIDESTORE" },
-    { &hide_lib[3], "HIDEHIRES" },
-    { &bt_receive, "BTRECEIVE" },
-    { &cf_art_log, "CFARTLOG" },
-    { &cf_dups[0], "CFDUPALBUMS" },
-    { &cf_dups[1], "CFDUPSONGS" },
-    { &lock_rows[0], "LOCKLAYOUT" },
-    { &lock_rows[1], "LOCKGROUND" },
-    { &lock_rows[2], "LOCKSLIDER" },
-    { &lock_rows[3], "LOCKRETURN" },
-    { &lock_rows[4], "LOCKWHEEL" },
-    { &sr_setting, "SAMPLERATE" },
+} pods[] = { { &st.charge_limit, "CHARGELIMIT" },
+             { &st.wake_double, "WAKEDOUBLE" },
+             { &st.artist_cf, "ARTISTCF" },
+             { &st.year_old, "YEAROLD" },
+             { 0, 0 },
+             { &st.resume, "RESUME" },
+             { &st.lock_clock, "LOCKCLOCK" },
+             { &st.artist_az, "ARTISTAZ" },
+             { &wheel_guard, "VOLGUARD" },
+             { &st.hold_home, "HOLDRETURN" },
+             { &st.standby_limit, "STANDBYLIMIT" },
+             { &bt_vol_link, "BTVOLLINK" },
+             { 0, 0 },
+             { 0, 0 },
+             { &st.eq_output, "EQOUTPUT" },
+             { 0, 0 },
+             { 0, 0 },
+             { &st.smart_wifi, "SMARTWIFI" },
+             { 0, 0 },
+             { 0, 0 },
+             { &st.big_library, "BIGLIBRARY" },
+             { &st.playlist_cf, "PLAYLISTCF" },
+             { &st.scan_durations, "SCANDURATIONS" },
+             { &st.cf_position, "CFPOSITION" },
+             { &st.hide_stream, "HIDESTREAM" },
+             { &st.hide_folder, "HIDEFOLDER" },
+             { &st.remind_daily, "REMINDDAILY" },
+             { 0, 0 },
+             { &hide_lib[0], "HIDEAPPS" },
+             { &hide_lib[1], "HIDEGAMES" },
+             { &hide_lib[2], "HIDESTORE" },
+             { &hide_lib[3], "HIDEHIRES" },
+             { &bt_receive, "BTRECEIVE" },
+             { &cf_art_log, "CFARTLOG" },
+             { &cf_dups[0], "CFDUPALBUMS" },
+             { &cf_dups[1], "CFDUPSONGS" },
+             { &lock_rows[0], "LOCKLAYOUT" },
+             { &lock_rows[1], "LOCKGROUND" },
+             { &lock_rows[2], "LOCKSLIDER" },
+             { &lock_rows[3], "LOCKRETURN" },
+             { &lock_rows[4], "LOCKWHEEL" },
+             { &sr_setting, "SAMPLERATE" },
+             { &st.crossfeed, "CROSSFEED" },
+             { &split_on[0], "SPLITARTISTS" },
+             { &split_on[1], "SPLITGENRES" },
+             { &st.album_skip, "ALBUMSKIP" },
+             { &disc_heads, "DISCHEADINGS" },
+             { 0, 0 },
+             { &bt_auto, "BTAUTO" },
 #if M1PLUS
-    { 0, 0 },               /* Crossfeed */
-    { 0, 0 },               /* Split Artists */
-    { 0, 0 },               /* Split Genres */
-    { 0, 0 },               /* Album Skip */
-    { 0, 0 },               /* Disc Headings */
-    { 0, 0 },               /* 24-Hour */
-    { &bt_auto, "BTAUTO" }, /* Auto Reconnect: no row, but headset_bt_autolink reads it */
-    { &st.knob_mode, "KNOB" },
-    { &st.knob_reverse, "KNOBDIR" },
+             { 0, 0 },               /* Crossfeed */
+             { 0, 0 },               /* Split Artists */
+             { 0, 0 },               /* Split Genres */
+             { 0, 0 },               /* Album Skip */
+             { 0, 0 },               /* Disc Headings */
+             { 0, 0 },               /* 24-Hour */
+             { &bt_auto, "BTAUTO" }, /* Auto Reconnect: no row, but headset_bt_autolink reads it */
+             { &st.knob_mode, "KNOB" },
+             { &st.knob_reverse, "KNOBDIR" },
 #else
-    { &st.crossfeed, "CROSSFEED" },
-    { &split_on[0], "SPLITARTISTS" },
-    { &split_on[1], "SPLITGENRES" },
-    { &st.album_skip, "ALBUMSKIP" },
-    { &disc_heads, "DISCHEADINGS" },
-    { 0, 0 },
-    { &bt_auto, "BTAUTO" },
+             { &st.crossfeed, "CROSSFEED" },
+             { &split_on[0], "SPLITARTISTS" },
+             { &split_on[1], "SPLITGENRES" },
+             { &st.album_skip, "ALBUMSKIP" },
+             { &disc_heads, "DISCHEADINGS" },
+             { 0, 0 },
+             { &bt_auto, "BTAUTO" },
 #endif
-};
+             { &hide_lib[4], "HIDEGENRES" },
+             { &hide_lib[5], "HIDEERA" },
+             { &hide_lib[6], "HIDERATINGS" },
+             { &hide_lib[7], "HIDEADDED" },
+             { &hide_lib[8], "HIDERECENT" },
+             { &hide_lib[9], "HIDEPLAYED" },
+             { &hide_lib[10], "HIDELONG" },
+             { &hide_lib[11], "HIDEPODCASTS" },
+             { &hide_lib[12], "HIDEAUDIOBOOKS" },
+             { &hide_lib[13], "HIDESCROBBLES" } };
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
 /* a row's choices: Artist albums and the lock screen's Background and Slider three, Standby limit
  * and Crossfeed four, every other row two */
@@ -489,6 +505,16 @@ static void pod_text(int i) {
         { N_("Knob: Volume"), N_("Knob: Navigation") },
         { N_("Knob Up: List Up"), N_("Knob Up: List Down") },
 #endif
+        { N_("Hide Genres") },
+        { N_("Hide Era") },
+        { N_("Hide Ratings") },
+        { N_("Hide Recently Added") },
+        { N_("Hide Recent") },
+        { N_("Hide Most Played") },
+        { N_("Hide Long Songs") },
+        { N_("Hide Podcasts") },
+        { N_("Hide Audiobooks") },
+        { N_("Hide Upload Scrobbles") },
     };
     if (!sg.pod_label[i]) return; /* its row has gone (setting_gone) */
     _Static_assert(sizeof names / sizeof *names == POD_COUNT, "a names entry per row");
@@ -698,7 +724,7 @@ static const unsigned char library_order[] = {
     9 /* Album Skip */,     7 /* Folder art */,
 #endif
 };
-/* Connections, personalisation and daily controls, then device maintenance, About and Tips, then
+/* Connections, personalisation and daily controls, then device maintenance and About, then
  * stock's Certification (its tenth row, the FCC ID page).
  * Stock's Wheel Function, In-Vehicle, General and System stay hidden, its page left whole: the
  * wheel is Q2 Pod's (tools/build.py WHEEL_MODE), Power and Controls have In-Vehicle's, Key tone's
@@ -719,7 +745,6 @@ static const unsigned char sysset_order[] = {
     7 /* General, hidden */,
     8 /* System, hidden */,
     14 /* About */,
-    15 /* Tips */,
     9 /* Certification */,
 };
 
@@ -729,9 +754,10 @@ static const unsigned char sysset_order[] = {
  * line (toolsWriteConfig's 257-byte sprintf, toolsReadConfig's 255-byte fgets, then trimmed) can't
  * keep them. */
 #define ROOT_MAX 200
-static void root_read(char *name) {
-    name[0] = 0;
-    toolsReadConfig("/mnt/data/config.ini", "Q2POD", "FOLDERROOT", name, "");
+/* Q2POD's key into s, "" without one (toolsReadConfig leaves s as it was then). */
+static void q2pod_read(const char *key, char *s) {
+    s[0] = 0;
+    toolsReadConfig("/mnt/data/config.ini", "Q2POD", key, s, "");
 }
 /* The card's next top-level folder after name, in name order (case aside, as FAT and exFAT hold
  * no two names differing only so; no dot-folders): the first after "", "" (the card) after the
@@ -754,11 +780,9 @@ static void root_next(char *name) {
 /* The saved root's folder into path (265 bytes), 0 when there is none to open. */
 int root_dir(char *path) {
     char name[256];
-    unsigned info[36];
-    root_read(name);
+    q2pod_read("FOLDERROOT", name);
     tk_snprintf(path, 265, "/mnt/mmc/%s", name);
-    return name[0] && name[0] != '.' && !strrchr(name, '/') && !__xstat(3, path, info) &&
-           (info[5] & 0170000) == 0040000;
+    return name[0] && name[0] != '.' && !strrchr(name, '/') && file_mode(path) == 0040000;
 }
 static void root_text(const char *name) {
     char t[320];
@@ -769,7 +793,7 @@ static void root_text(const char *name) {
 /* Centre or tap: the next root, saved; Folder opens there from its next visit. */
 static int root_click(void *ctx, event_t *event) {
     char name[256];
-    root_read(name);
+    q2pod_read("FOLDERROOT", name);
     root_next(name);
     toolsWriteConfig("/mnt/data/config.ini", "Q2POD", "FOLDERROOT", name);
     root_text(name);
@@ -814,7 +838,7 @@ int ringnav_audioset(widget_t *win, void *ctx) {
         pod_rows(win, "scroll_view_playset", POD_SPLIT_ARTISTS, 2, split_icons); /* under Artists */
         pod_rows(win, "scroll_view_playset", POD_ARTIST_AZ, 1, icons);
         char name[256];
-        root_read(name);
+        q2pod_read("FOLDERROOT", name);
         sg.root_label = list_row(view, "playset_folderjump", root_click, 0);
         widget_on(sg.root_label, EVT_DESTROY, setting_gone, sg.root_label);
         root_text(name);
@@ -870,9 +894,7 @@ void setting_text(int i) {
         (const char *)0,
         (const char *)0,
         (const char *)0,
-        card_theme_sets(SETTING_LIGHT) ? N_("Light Mode: Card Theme") : light[st.light],
-        (const char *)0,
-        (const char *)0
+        card_theme_sets(SETTING_LIGHT) ? N_("Light Mode: Card Theme") : light[st.light]
     };
     char text[192];
     if (i == 0 && S->label) {
@@ -955,9 +977,9 @@ static int setting_click(void *ctx, event_t *event) {
     const theme_t *T = theme();
     int *value = option_slot(T, i), was = *value;
     const char *key = option_key(T, i);
-    /* Graphite, ..., Plum, Green, Pink, Classic Blue, Ivory (masks skip the last two where they are
-     * another theme's) */
-    static const int accent_next[] = { 1, 2, 3, 4, 5, 6, 8, 0, 10, MINIMAL_ACCENT, 9 };
+    /* Graphite, ..., Plum, Green, Pink, Red, Classic Blue, Ivory (masks skip the last two where
+     * they are another theme's) */
+    static const int accent_next[] = { 1, 2, 3, 4, 5, 6, 8, 0, 10, MINIMAL_ACCENT, 11, 9 };
     _Static_assert(sizeof accent_next / sizeof *accent_next == ACCENT_N, "one per ACCENTS row");
     if (i == 4) return display_open((void *)DISPLAY_SHORTCUT, event); /* its picker */
     if (i) {
@@ -967,7 +989,7 @@ static int setting_click(void *ctx, event_t *event) {
             *value = (*value + 1) %
                      (i >= SETTING_OWN ? theme_keys[i - SETTING_OWN].n : setting_counts[i]);
         while (!(mask >> *value & 1));
-    } else { /* Graphite, ..., Pink, then the theme's own (Classic Blue, Ivory) */
+    } else { /* Graphite, ..., Pink, Red, then the theme's own (Classic Blue, Ivory) */
         const option_t *o = option_of(T, SETTING_ACCENT);
         unsigned mask = o && o->values ? o->values : (1u << ACCENT_N) - 1;
         do {
@@ -1179,18 +1201,17 @@ int ringnav_display(widget_t *win, void *ctx) {
         pod_rows(win, VIEW_DISPLAY, POD_ARTIST_CF, 1, cf_icons);
         pod_rows(win, VIEW_DISPLAY, POD_PL_CF, 1, cf_icons);
         pod_rows(win, VIEW_DISPLAY, POD_CF_SORT, 2, cf_icons + 1);
-        pod_rows(win, VIEW_DISPLAY, POD_BIG_LIB, 1, cf_icons + 3);
-        pod_rows(win, VIEW_DISPLAY, POD_SCAN_DURATIONS, 1, cf_icons + 3);
-        pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons + 3);
-        pod_rows(win, VIEW_DISPLAY, POD_CF_DUP_ALBUMS, 1, cf_icons + 3);
-        pod_rows(win, VIEW_DISPLAY, POD_CF_DUP_SONGS, 1, cf_icons + 3);
-        pod_rows(win, VIEW_DISPLAY, POD_CF_ART_LOG, 1, cf_icons + 3);
+        static const unsigned char more[] = { POD_BIG_LIB,      POD_SCAN_DURATIONS,
+                                              POD_CF_POSITION,  POD_CF_DUP_ALBUMS,
+                                              POD_CF_DUP_SONGS, POD_CF_ART_LOG };
+        for (unsigned i = 0; i < sizeof more; ++i)
+            pod_rows(win, VIEW_DISPLAY, more[i], 1, cf_icons + 3);
         return result;
     }
     if (sub == DISPLAY_APPEARANCE) {
         /* Theme, then the active theme's options in order, Show Sample Rate after the bar's rows
-         * (Show Wordmark ends them; at the end for a theme without it), then Startup Screen and
-         * Hide last */
+         * (Show Wordmark ends them; at the end for a theme without it), then Startup Screen (while
+         * there is a GIF to pick or one in use) and Hide last */
         const theme_t *T = theme();
         int rate = 0;
         setting_row(view, SETTING_THEME);
@@ -1200,17 +1221,24 @@ int ringnav_display(widget_t *win, void *ctx) {
                 pod_rows(win, "scroll_view_display", POD_SAMPLERATE, 1, home_icons);
         }
         if (!rate) pod_rows(win, "scroll_view_display", POD_SAMPLERATE, 1, home_icons);
-        widget_set_text_utf8(
-            list_row_into(view, "system_display", display_open, (void *)DISPLAY_STARTUP),
-            tr("Startup Screen"));
+        if (startup_offered())
+            widget_set_text_utf8(
+                list_row_into(view, "system_display", display_open, (void *)DISPLAY_STARTUP),
+                tr("Startup Screen"));
         widget_set_text_utf8(
             list_row_into(view, "system_display", display_open, (void *)DISPLAY_HIDE), tr("Hide"));
         return result;
     }
-    if (sub == DISPLAY_HIDE) { /* Appearance's Hide page: Home's and the Library's hides */
-        pod_rows(win, "scroll_view_display", POD_HIDE_STREAM, 2, home_icons);
-        pod_rows(win, "scroll_view_display", POD_HIDE_APPS, 2, home_icons);
-        pod_rows(win, "scroll_view_display", POD_HIDE_STORE, 2, home_icons);
+    if (sub == DISPLAY_HIDE) { /* Appearance's Hide page: Home's hides, then the Library's in its
+                                * rows' order */
+        static const unsigned char hides[] = {
+            POD_HIDE_STREAM,  POD_HIDE_FOLDER, POD_HIDE_GENRES,   POD_HIDE_ERA,
+            POD_HIDE_RATINGS, POD_HIDE_ADDED,  POD_HIDE_RECENT,   POD_HIDE_PLAYED,
+            POD_HIDE_HIRES,   POD_HIDE_LONG,   POD_HIDE_PODCASTS, POD_HIDE_AUDIOBOOKS,
+            POD_HIDE_APPS,    POD_HIDE_GAMES,  POD_HIDE_STORE,    POD_HIDE_SCROBBLES
+        };
+        for (unsigned i = 0; i < sizeof hides; ++i)
+            pod_rows(win, "scroll_view_display", hides[i], 1, home_icons);
         return result;
     }
     wheel_row(list_row_into(view, "system_display", xfade_open, (void *)1));
@@ -1284,7 +1312,7 @@ static void boot_row(widget_t *view) {
 /* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_sysset.c"
 #if !M1PLUS /* the M1's is m1plus_nav_sysset.c's */
-/* System settings' Tips row, under About: the Tips screen of Setup, alone (setup.c setup_tips). */
+/* About's Tips row, under Credits: the Tips screen of Setup, alone (setup.c setup_tips). */
 static int tips_click(void *ctx, event_t *event) {
     setup_tips();
     return 0;
@@ -1304,7 +1332,6 @@ int ringnav_systemset(widget_t *win, void *ctx) {
         for (unsigned i = 0; i < 4; ++i)
             widget_set_tr_text(list_row_into(view, moved[i][0], to_page, (void *)moved[i][1]),
                                moved[i][0]);
-        widget_set_text_utf8(list_row_into(view, "system_about", tips_click, 0), tr("Tips"));
         for (unsigned i = 5; i <= 8; ++i) widget_set_visible(widget_get_child(view, i), 0, 0);
         /* Language: only while the card has a language pack's tables, which its page lists
          * (language.c); stock's own tables leave Q2 Pod's pages English. */
@@ -1371,10 +1398,7 @@ static const char *svc(int i, int label) {
     const char *s = svc_fixed[i < 2 ? i : i - st.svc_n][label];
     return label ? tr(s) : s;
 }
-void svc_hidden(char *s) {
-    s[0] = 0; /* as root_read: a missing key leaves s alone */
-    toolsReadConfig("/mnt/data/config.ini", "Q2POD", "STREAMHIDE", s, "");
-}
+void svc_hidden(char *s) { q2pod_read("STREAMHIDE", s); }
 char *svc_find(char *hide, int i) {
     const char *key = svc(i, 0);
     return key ? csv_find(hide, key) : 0;
@@ -1498,8 +1522,8 @@ static int about_mac(void *label, event_t *event) {
     return 0;
 }
 
-/* About's Credits row, last: a page of thanks, the text in one wrapped label under the bar's title
- * (the names as they are, the rest through tr). Return leaves (page_keyup). */
+/* About's Credits row, before Tips: a page of thanks, the text in one wrapped label under the bar's
+ * title (the names as they are, the rest through tr). Return leaves (page_keyup). */
 static widget_t *credits;
 static int credits_closed(void *ctx, event_t *event) {
     credits = 0;
@@ -1527,7 +1551,7 @@ static int about_credits(void *ctx, event_t *event) {
     return 0;
 }
 
-/* Stock's About, its thanks dropped, with a CFW. Version row at 2 and a Credits row last. */
+/* Stock's About, its thanks dropped, with a CFW. Version row at 2 and Credits and Tips last. */
 int ringnav_about(widget_t *win, void *ctx) {
     int result = stock_about_trampoline(win, ctx);
     widget_t *view = win ? widget_lookup(win, VIEW_ABOUT, 1) : (void *)0;
@@ -1544,6 +1568,9 @@ int ringnav_about(widget_t *win, void *ctx) {
         button = list_button(view);
         about_label(button, 10, 166, "s_scrlabel_white24l", tr("Credits"));
         widget_on(button, EVT_CLICK, about_credits, 0);
+        button = list_button(view);
+        about_label(button, 10, 166, "s_scrlabel_white24l", tr("Tips"));
+        widget_on(button, EVT_CLICK, tips_click, 0);
     }
     return result;
 }

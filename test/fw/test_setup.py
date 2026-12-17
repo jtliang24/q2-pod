@@ -2,7 +2,7 @@
 config.ini and no SETUP key opens it on the first UI pass with Home on top and the screen lit. Its rows write their keys,
 Auto-standby is off after it, Auto-shutdown's row agrees with the Standby page, the Wi-Fi row follows the link, a
 language restarts into it and Setup goes on, a theme pick goes on to Tips (through a restart too), Tips' Centre ends it,
-and Return goes back a screen. System settings' Tips row shows the tips alone, and Return closes them."""
+and Return goes back a screen. About's Tips row shows the tips alone, and Return closes them."""
 import ctypes as C
 
 import pytest
@@ -34,6 +34,8 @@ TIPS = [('Hold Play/Pause', 'Options for a song, album or playlist.'),
         ('Controls → Wake: Double Press', 'A bump in a pocket leaves the screen off.'),
         ('Hold Next or Previous', 'Screen off: move forward or back in the song.')]
 TIPS_ROWS = ['Tips'] + [text for tip in TIPS for text in tip]
+# Setup's Tips screen: its line above the rows says where they are kept (none when About's Tips row opens them alone)
+SETUP_TIPS = TIPS_ROWS + ['Tips are also in System settings → About']
 
 
 # Stock's en_US table for the keys Setup shows: its locale_info_tr answers the key itself for any other key, and for
@@ -123,6 +125,11 @@ class Page(Q2):
         button = self.screen.button(caption, exact=True)
         (fn, ctx), = [(fn, ctx) for w, evt, fn, ctx in self.screen.handlers if w == button and evt == EVT_CLICK]
         return C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(fn)(ctx, 0)
+
+    def tapped(self, caption):
+        """tap, then the timers it set."""
+        self.tap(caption)
+        self.run_timers()
 
     def rows(self):
         return self.screen.rows()
@@ -273,8 +280,7 @@ def test_welcome_opens_with_get_started_and_return_goes_back_a_screen(q2):
 
 def test_skip_ends_setup_for_good(q2):
     lit(q2)
-    q2.tap('Skip')
-    q2.run_timers()
+    q2.tapped('Skip')
     assert q2.top() == 'home_page' and q2.flash.get('Q2POD', 'SETUP') == '0'
 
 
@@ -454,19 +460,17 @@ def test_a_theme_pick_of_the_running_theme_goes_on_to_tips_and_writes_nothing(q2
     reach(q2, 'Theme')
     assert q2.selected() == 0  # Minimal, the running theme
     ini = dict(q2.flash.ini)
-    q2.tap('Minimal')
-    q2.run_timers()
-    assert q2.top() == 'setup_page' and q2.rows() == TIPS_ROWS and q2.flash.ini == ini and q2.dialogs == []
+    q2.tapped('Minimal')
+    assert q2.top() == 'setup_page' and q2.rows() == SETUP_TIPS and q2.flash.ini == ini and q2.dialogs == []
 
 
 @pytest.mark.parametrize('tip', [0, len(TIPS) - 1])
 def test_centre_on_any_tip_ends_setup_on_home_and_writes_nothing(q2, tip):
     lit(q2)
     reach(q2, 'Tips')
-    assert q2.rows() == TIPS_ROWS and q2.selected() == 0
+    assert q2.rows() == SETUP_TIPS and q2.selected() == 0
     ini = dict(q2.flash.ini)
-    q2.tap(TIPS[tip][0])
-    q2.run_timers()
+    q2.tapped(TIPS[tip][0])
     assert q2.top() == 'home_page' and q2.flash.ini == ini and q2.dialogs == []
 
 
@@ -478,7 +482,7 @@ def test_return_on_tips_goes_back_to_theme(q2):
     assert q2.top() == 'setup_page' and 'Theme' in q2.rows() and q2.selected() == 0
 
 
-def test_system_settings_tips_row_opens_the_tips_alone_and_writes_nothing(q2):
+def test_about_s_tips_row_opens_the_tips_alone_and_writes_nothing(q2):
     q2.var('g_standbyflag').value = 1
     q2.flash.ini[(b'SYSSET', b'STANDBYMODE')] = b'1'
     ini = dict(q2.flash.ini)
@@ -489,8 +493,7 @@ def test_system_settings_tips_row_opens_the_tips_alone_and_writes_nothing(q2):
     q2.run_timers()
     assert q2.top() == 'home_page' and q2.flash.ini == ini
     lit(q2)  # Setup itself after it: its Return goes back a screen again
-    q2.tap('Get Started')
-    q2.run_timers()
+    q2.tapped('Get Started')
     q2.key_up(KEY_RETURN)
     q2.run_timers()
     assert q2.top() == 'setup_page' and 'Get Started' in q2.rows()
@@ -511,10 +514,9 @@ def test_a_theme_pick_on_the_same_set_applies_live_and_goes_on_to_tips(q2):
     assert 'Theme: Minimal' in kept
     lit(q2)
     reach(q2, 'Theme')
-    q2.tap('Modern')
-    q2.run_timers()
+    q2.tapped('Modern')
     assert q2.dialogs == [] and q2.flash.get('IPOD', 'THEME') == str(THEMES.index('Modern'))
-    assert q2.top() == 'setup_page' and q2.rows() == TIPS_ROWS and not q2.fw.calls('stock_reboot_trampoline')
+    assert q2.top() == 'setup_page' and q2.rows() == SETUP_TIPS and not q2.fw.calls('stock_reboot_trampoline')
     assert q2.screen.rows(page) == kept
 
 
@@ -522,8 +524,7 @@ def test_a_theme_pick_that_restarts_is_refused_and_setup_stays(q2):
     lit(q2)
     reach(q2, 'Theme')
     q2.confirm = 0  # Cancel the Restart to apply? prompt
-    q2.tap('Classic')
-    q2.run_timers()
+    q2.tapped('Classic')
     assert q2.dialogs == [CONFIRM] and q2.top() == 'setup_page' and 'Classic' in q2.rows()
     assert q2.flash.get('IPOD', 'THEME') is None and not q2.fw.calls('stock_reboot_trampoline')
     assert q2.flash.get('Q2POD', 'SETUP') == '0'
@@ -555,7 +556,7 @@ def test_a_theme_pick_that_restarts_is_accepted_and_setup_comes_back_at_tips(q2)
     q2.power_on()
     q2.home()
     lit(q2)
-    assert q2.top() == 'setup_page' and q2.rows() == TIPS_ROWS and q2.flash.get('Q2POD', 'SETUP') == '0'
+    assert q2.top() == 'setup_page' and q2.rows() == SETUP_TIPS and q2.flash.get('Q2POD', 'SETUP') == '0'
     q2.key_up(KEY_RETURN)
     q2.run_timers()
     assert 'Theme' in q2.rows()
@@ -589,7 +590,7 @@ def test_picking_the_running_classic_with_row_art_off_asks_nothing_and_writes_no
     ini = dict(q.flash.ini)
     q.tap('Classic')
     q.run_timers()
-    assert q.dialogs == [] and q.flash.ini == ini and q.top() == 'setup_page' and q.rows() == TIPS_ROWS
+    assert q.dialogs == [] and q.flash.ini == ini and q.top() == 'setup_page' and q.rows() == SETUP_TIPS
 
 
 def front(q):
@@ -644,8 +645,7 @@ def test_wifi_is_passed_over_either_way_while_connected(q2):
 def test_a_label_left_with_its_screen_is_never_written_and_the_second_stops_with_setup(q2):
     wifi_screen(q2, [-1])
     (old,) = [w for w, text in q2.screen.labels(q2.screen.top) if text.startswith('Wi-Fi:')]
-    q2.tap('Continue')
-    q2.run_timers()
+    q2.tapped('Continue')
     q2.var('g_wififlag').value = 1
     q2.run_timers()
     assert 'Language' in q2.rows() and q2.screen.texts[old] == 'Wi-Fi: Off'
@@ -691,18 +691,15 @@ def test_more_languages_shows_with_a_card_link_or_not(q2, card, signal, more):
         on_card(q2)
     wifi_screen(q2, [signal])
     if signal < 0:
-        q2.tap('Continue')
-        q2.run_timers()
+        q2.tapped('Continue')
     assert q2.rows() == ['Language', 'English'] + ['More Languages…'] * more and q2.selected() == 0
 
 
 def test_more_languages_with_no_link_goes_to_the_wi_fi_screen_and_downloads_nothing(q2):
     on_card(q2)
     wifi_screen(q2, [-1])
-    q2.tap('Continue')
-    q2.run_timers()
-    q2.tap('More Languages…')
-    q2.run_timers()
+    q2.tapped('Continue')
+    q2.tapped('More Languages…')
     assert q2.top() == 'setup_page' and 'Wi-Fi' in q2.rows() and NOTE in q2.rows()
     assert q2.fw.var('netupdate__sh', Sh).job == 0 and q2.dialogs == []
 
@@ -710,12 +707,10 @@ def test_more_languages_with_no_link_goes_to_the_wi_fi_screen_and_downloads_noth
 def test_more_languages_with_the_pack_s_job_running_and_the_link_lost_says_to_wait(q2):
     on_card(q2)
     wifi_screen(q2, [-1])
-    q2.tap('Continue')
-    q2.run_timers()
+    q2.tapped('Continue')
     sh = q2.fw.var('netupdate__sh', Sh)
     sh.job, sh.stage, sh.percent = JOB_LANG, 1, 42  # started with a link, which has gone since
-    q2.tap('More Languages…')
-    q2.run_timers()
+    q2.tapped('More Languages…')
     assert q2.rows() == ['Language', 'English', 'Downloading 42%'] and q2.dialogs == [TOAST] and sh.job == JOB_LANG
 
 
@@ -766,21 +761,17 @@ def test_the_language_pack_s_job_holds_setup_s_restarts_until_it_ends(q2):
     q2.tap('More Languages…')
     sh = q2.fw.var('netupdate__sh', Sh)
     sh.stage = 3  # moving the pack's files into place
-    q2.tap('English')
-    q2.run_timers()
+    q2.tapped('English')
     for _ in SCREENS[2:-1]:  # Playback, System, Power
-        q2.tap('Continue')
-        q2.run_timers()
-    q2.tap('Classic')
-    q2.run_timers()
+        q2.tapped('Continue')
+    q2.tapped('Classic')
     assert said == ['Wait until the App Store finishes'] and q2.dialogs == [TOAST] and q2.top() == 'setup_page'
     assert q2.flash.get('IPOD', 'THEME') is None and 'Classic' in q2.rows()
     add(de='Deutsch')  # placed so far
     for _ in SCREENS[2:]:  # back to Language, built again from the card
         q2.key_up(KEY_RETURN)
         q2.run_timers()
-    q2.tap('Deutsch')
-    q2.run_timers()
+    q2.tapped('Deutsch')
     assert said == ['Wait until the App Store finishes'] * 2 and q2.rows() == ['Language', 'English', 'Deutsch']
     assert q2.flash.get('Q2POD', 'LANG') is None and q2.flash.get('Q2POD', 'SETUP') == '0'
     assert not q2.fw.calls('stock_reboot_trampoline') and sh.job == JOB_LANG and sh.running and not sh.cancel
@@ -860,8 +851,7 @@ def test_a_failed_copy_leaves_the_key_alone_and_setup_on_the_language_screen(q2)
     lit(q2)
     reach(q2, 'Language')
     del q2.flash.files['/mnt/mmc/.langs/lang/de.tsv']  # gone since the screen was built
-    q2.tap('Deutsch')
-    q2.run_timers()
+    q2.tapped('Deutsch')
     assert q2.dialogs == [TOAST] and not q2.fw.calls('stock_reboot_trampoline')
     assert q2.flash.get('Q2POD', 'SETUP') == '0' and q2.flash.get('Q2POD', 'LANG') is None and 'Deutsch' in q2.rows()
 
@@ -875,15 +865,12 @@ def test_one_bar_of_signal_is_a_link_and_none_is_none(q2, bars):
     signal[0] = bars
     q2.run_timers()  # a second on
     assert q2.row('Wi-Fi:') == ('Wi-Fi: Connected' if bars else 'Wi-Fi: Off')
-    q2.tap('Continue')
-    q2.run_timers()
+    q2.tapped('Continue')
     q2.key_up(KEY_RETURN)
     q2.run_timers()
     assert ('Get Started' if bars else NOTE) in q2.rows()  # back from Language: past the Wi-Fi screen with a link
-    q2.tap('Get Started' if bars else 'Continue')
-    q2.run_timers()
-    q2.tap('More Languages…')
-    q2.run_timers()
+    q2.tapped('Get Started' if bars else 'Continue')
+    q2.tapped('More Languages…')
     assert q2.fw.var('netupdate__sh', Sh).job == (JOB_LANG if bars else 0) and (NOTE in q2.rows()) == (not bars)
 
 
@@ -917,8 +904,7 @@ def test_the_live_row_arms_a_one_second_tick_and_a_screen_change_a_zero_delay_st
 
 def test_return_goes_back_a_screen_and_another_key_does_not(q2):
     lit(q2)
-    q2.tap('Get Started')
-    q2.run_timers()
+    q2.tapped('Get Started')
     assert q2.key_up(KEY_RETURN + 1) == 0  # another key: stock's own
     q2.run_timers()
     assert 'Wi-Fi' in q2.rows()
@@ -942,8 +928,7 @@ def test_the_pack_s_end_on_another_screen_and_a_restart_with_setup_shut_change_n
     q2.run_timers()
     assert 'Playback' in q2.rows()  # not the Language screen again
     for _ in range(3):
-        q2.tap('Continue')
-        q2.run_timers()
+        q2.tapped('Continue')
     assert 'Theme' in q2.rows()
     q2.shut(q2.screen.top)
     q2.fw.fn('setup_restart', None)()  # Appearance's, with no Setup under it

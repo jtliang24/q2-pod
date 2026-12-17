@@ -21,7 +21,7 @@ CP1252 = {0x80: 0x20ac, 0x82: 0x201a, 0x83: 0x192, 0x84: 0x201e, 0x85: 0x2026, 0
           0x94: 0x201d, 0x95: 0x2022, 0x96: 0x2013, 0x97: 0x2014, 0x98: 0x2dc, 0x99: 0x2122, 0x9a: 0x161, 0x9b: 0x203a,
           0x9c: 0x153, 0x9e: 0x17e, 0x9f: 0x178}
 ACCENTS = [[int(v, 16) for v in re.findall(r'0x[0-9a-f]+', row)]
-           for row in re.findall(r'\{ (0x[^}]*)\}', (host.ROOT/'patch/offsets.inc').read_text())][:11]
+           for row in re.findall(r'\{ (0x[^}]*)\}', (host.ROOT/'patch/offsets.inc').read_text())][:12]
 
 
 LOWER = bytes.maketrans(bytes(range(65, 91)), bytes(range(97, 123)))
@@ -2011,7 +2011,7 @@ def test_a_gone_app_has_nothing_to_toggle(fw, st, scratch):
 
 
 def test_no_streamhide_key_hides_nothing(fw):
-    """Stock leaves out alone for a missing key with an empty default (root_read's note): svc_hidden
+    """Stock leaves out alone for a missing key with an empty default (q2pod_read's note): svc_hidden
     empties it first, whatever the stack held."""
     seen = []
     fw.mock('toolsReadConfig', lambda path, section, key, out, *_: seen.append(C.string_at(out)))  # no key: out kept

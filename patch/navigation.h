@@ -727,6 +727,7 @@ void card_rule_line(const char *q);
 void card_rules_clear(void);
 int card_rules_used(void);
 int card_rule_px(widget_t *w, int def);
+void card_rules_grow(widget_t *row, int add);
 int card_rules_art_hidden(void);
 /* theme_fonts.c: a picked theme's regular.ttf and bold.ttf, and the face script.c's glyph hook
  * draws a character in; face_file: script.c */
@@ -808,6 +809,7 @@ void setting_text(int i);
 
 /* startup_pick.c: Display's Startup Screen picker (settings.c ringnav_display) */
 void startup_rows(widget_t *view);
+int startup_offered(void);    /* startup_pick.c: a GIF to pick, or one in use */
 void startup_card_away(void); /* navigation.c ringnav_usbmode ends its job */
 
 /* system.c */

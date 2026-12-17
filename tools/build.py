@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
 Q2_TAR_SHA = '3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66'  # the update.tar in the ZIP, alone
-VERSION = '2.0.0'  # major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.0.1'  # major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'DiamondBond/q2-pod'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -1165,8 +1165,7 @@ ENGLISH = {
     '共0首': '0 songs',
 }
 ENGLISH_IN = {'testmode/test_key.bin': {'中': 'Centre'},
-              'dialog/search_dialog.bin': {'专辑': 'Albums', '风格': 'Genres'},
-              'systemset/screensaver_about.bin': {}}
+              'dialog/search_dialog.bin': {'专辑': 'Albums', '风格': 'Genres'}}
 
 # The T9 keyboard (stock's kb_default_t9, every text box's), rebuilt page by page: three rows of four keys
 # (five on the symbols page) over the inset bottom row, which clears the screen's rounded corners as stock's
@@ -1880,7 +1879,6 @@ FUNCTIONS = {
  'widget_get_visible': ('int', 'widget_t *'),
  'widget_get_prop_bool': ('int', 'widget_t *, const char *, int'),
  'widget_get_prop_int': ('int', 'widget_t *, const char *, int'),
- 'style_get_int': ('int', 'void *, const char *, int'),
  'widget_get_prop_str': ('const char *', 'widget_t *, const char *, const char *'),
  'widget_get_text': ('const unsigned *', 'widget_t *'),
  'widget_get_text_utf8': ('int', 'widget_t *, char *, unsigned'),

@@ -1,5 +1,13 @@
 # Changelog
 
+- **2.0.1**:
+  - Themes: a theme from the App Store can make Home's selected row bigger as you turn the wheel (`grow` in its `theme.txt`). Zune's grows.
+  - App Store: **Remove** also deletes a folder an app made for itself, when the app names it (`removes=` in its `q2app`), such as Toolbox's apply folder.
+  - System settings: **Tips** is in **About**, under **Credits**. Setup's Tips screen says so in a line above the tips.
+  - Display: **Startup Screen** in **Appearance** shows only when the card's `bootanimations` folder has a GIF, or one is in use.
+  - Display: **Accent: Red**, after Pink, is the red of the red Q2, in every theme.
+  - Library: **Display → Appearance → Hide** can now hide every Library row but Search, Shuffle, Artists, Albums, Songs, Playlists and Update Library. The new switches are off, so the Library is as it was until you turn one on.
+  - Display: in Minimal and Modern, the **>** on **Playback**, **System** and **Display** sits where it is on **Local Songs**, a pixel further right than before.
 - **2.0.0**:
   - App Store: room for more apps, so apps you list yourself in `custom-sources.list` still show after the App Store's own as its list grows.
   - EQ: **Export to SD /EQ**, under **Import from SD /EQ** in Advanced's **Presets**, writes every saved preset to the card's `EQ` folder as a `.txt` file that **Import from SD /EQ** reads back. A file of the same name already there is kept.

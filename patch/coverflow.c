@@ -1718,6 +1718,10 @@ static int scoped_open(void) {
     cf.page = page;
     return 1;
 }
+/* The page's albums become list, scoped to kind; all_albums keeps the library's. */
+static void scope_to(int kind, void *list) {
+    cf.all_albums = cf.albums, cf.albums = list, cf.scoped = kind;
+}
 
 /* An artist's and the playlists' covers open over their page, which opened unseen and shows again
  * under them at once (library_pages.c's cf_veil): an open animation's snapshot of the page
@@ -1755,9 +1759,7 @@ int coverflow_artist(void *albums, void *guests) {
     cf.favs = favourites_of(albums);
     deque_destroy(albums);
     albums = music;
-    cf.all_albums = cf.albums;
-    cf.albums = albums;
-    cf.scoped = ARTIST_ALBUMS;
+    scope_to(ARTIST_ALBUMS, albums);
     load();
     return 1;
 }
@@ -1777,9 +1779,7 @@ int coverflow_goto_album(void *r) {
     }
     /* no covers, so no split in or out: an empty anim_hint is both hints */
     widget_set_prop_str(cf.page, "anim_hint", "");
-    cf.all_albums = cf.albums;
-    cf.albums = one;
-    cf.scoped = ALBUM_TRACKS;
+    scope_to(ALBUM_TRACKS, one);
     cf.covers = cf.slide = cf.name = cf.artist = 0;
     cf.album = 0;
     cf.body =
@@ -1878,9 +1878,7 @@ int coverflow_playlists(void *lists) {
         return 0;
     }
     cut_in();
-    cf.all_albums = cf.albums;
-    cf.albums = mine;
-    cf.scoped = PLAYLISTS;
+    scope_to(PLAYLISTS, mine);
     cf.album = 0;
     widget_on(cf.page, EVT_WINDOW_FOREGROUND, playlists_front, 0);
     playlist_art_ready = playlist_ready;
@@ -1909,9 +1907,7 @@ int coverflow_app(int n) {
         return 0;
     }
     cut_in();
-    cf.all_albums = cf.albums;
-    cf.albums = mine;
-    cf.scoped = APP_COVERS;
+    scope_to(APP_COVERS, mine);
     cf.album = 0;
     load();
     return 1;

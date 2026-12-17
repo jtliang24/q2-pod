@@ -105,7 +105,6 @@ int spot_reply(char *buf, unsigned len, char **f, int max) {
 #define SPOT_STATE "/tmp/q2-librespot.state" /* the fork's --status-file */
 #define SPOT_COVER SPOT_STATE ".jpg"
 #define SPOT_SOCK "/tmp/q2-librespot.sock" /* its --control-socket */
-#define SPOT_SINK "/tmp/q2sink.sock"       /* q2video -s, its sink off the DAC: video.c SINK_SOCK */
 #define SPOT_ART "/tmp/q2spot.jpg"         /* the cover at the page's size */
 #define SPOT_POLL_MS 500
 /* clang-format off */
@@ -246,7 +245,7 @@ static void spot_output(void) {
     void *f = out[0] ? fopen(SPOT_OUT ".tmp", "w") : 0;
     if (f) fwrite(out, 1, strlen(out), f), fclose(f), rename(SPOT_OUT ".tmp", SPOT_OUT);
     if (!out[0]) unlink(SPOT_OUT);
-    dgram_send(&sp.sock, SPOT_SINK, v, 2);
+    dgram_send(&sp.sock, SINK_SOCK, v, 2);
 }
 
 static int spot_started(void);
@@ -704,12 +703,8 @@ static int leave(const void *unused) {
 
 /* Return: a scrub seeks first, as on Now Playing; then back to the browser. */
 static int keyup(void *ctx, event_t *event) {
-    if (I(event, EVENT_KEY) != KEY_RETURN) return 0;
-    if (SCRUBBING())
-        scrub_commit();
-    else
-        rearm(&ui.leave, leave, 0);
-    return 11; /* RET_STOP */
+    if (SCRUBBING() && I(event, EVENT_KEY) == KEY_RETURN) return scrub_commit(), 11; /* RET_STOP */
+    return return_key(event, &ui.leave, leave);
 }
 
 static int closed(void *ctx, event_t *event) {

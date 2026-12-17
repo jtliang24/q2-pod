@@ -126,13 +126,8 @@
     <td></td>
   </tr>
   <tr valign="top">
-    <td><b><a href="https://github.com/lampsonlnguyen/q2-wallpapers">Wallpapers</a></b></td>
-    <td>Browse and download wallpaper collections, which Ambient shows behind its music, in <b>Library → Apps → Wallpapers</b>.</td>
-    <td></td>
-  </tr>
-  <tr valign="top">
-    <td><b><a href="https://github.com/wansimon91-eng/q2-customizer">Customizer</a></b></td>
-    <td>Switch custom fonts and Now Playing background images (Minimal and Modern themes, with live preview), with optional auto-apply on boot in <b>System settings → Power → Boot to</b>. In <b>Library → Apps → Customizer</b>.</td>
+    <td><b><a href="https://github.com/lampsonlnguyen/q2-toolbox">Toolbox</a></b></td>
+    <td>Wallpaper collections (Ambient shows them behind its music), Lock Screen pictures, fonts, the Now Playing background, default album art and the startup screen in one place, in <b>Library → Apps → Toolbox</b>. <b>Library → Apps → Apply Toolbox Changes</b> applies the picks; set it in <b>System settings → Power → Boot to</b> to keep them after a restart.</td>
     <td></td>
   </tr>
   <tr valign="top">
@@ -142,7 +137,12 @@
   </tr>
   <tr valign="top">
     <td><b><a href="https://github.com/DiamondBond/q2-radio">Internet Radio</a></b></td>
-    <td>Radio stations in <b>Streaming → Internet Radio</b>: the lists in the card's <code>Radio</code> folder, and radio-browser.info's directory by country, by genre and by search. In the App Store from Q2 Pod 2.0; until then, unzip its release's <code>radio.zip</code> at the card's root.</td>
+    <td>Radio stations in <b>Streaming → Internet Radio</b>: the lists in the card's <code>Radio</code> folder, and radio-browser.info's directory by country, by genre and by search. In the App Store from Q2 Pod 2.0.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/hadad95/q2-attune">Attune</a></b></td>
+    <td>Tunes the EQ to your ears and IEMs: a short listening test makes a correction, then eight sliders named for what you hear, such as Dark ↔ Bright and Body, change it live on a song. In <b>Library → Apps → Attune</b>. Needs Q2 Pod 2.0.</td>
     <td></td>
   </tr>
   <tr valign="top">
@@ -277,6 +277,11 @@ Install these from the App Store's **Games** tab. Open Artemis from **Streaming*
     <td><b><a href="https://github.com/lampsonlnguyen/q2-quiiz">Music Quiz</a></b></td>
     <td>Music quizzes made from your own library, with offline trivia packs, practice, daily challenges, survival and a two-player mode. In <b>Library → Games → QUIIZ</b>.</td>
     <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/lampsonlnguyen/q2-dailyred">Daily Red</a></b></td>
+    <td>One battle a day against RED with six random level-100 Pokémon, the same team for everyone that day. Brings no game: patch your own English Pokémon FireRed v1.0 ROM on the <a href="https://lampsonlnguyen.github.io/q2-dailyred/">patcher page</a> and copy the result into <b>.dailyred</b>.</td>
+    <td><a href="https://github.com/lampsonlnguyen/q2-dailyred/blob/main/USER_GUIDE.md">Guide</a></td>
   </tr>
 </table>
 

@@ -347,6 +347,25 @@ int shelf_place(int i) {
     return err ? SH_CARD : SH_OK;
 }
 
+/* q2app's removes=: one more card folder of app i's own, ".<id>-<word>", deleted with it, as a
+ * helper folder the app makes itself (Toolbox's .toolbox-apply). A name not under the app's id
+ * and a dash, not one valid_id passes, or a listed app's is ignored, so no app names Music or
+ * another app. Boot to's app gone, S90play starts Q2 Pod (build.py BOOT_HOOK). */
+static void remove_extra(int i) {
+    char path[96], raw[512], name[32];
+    snprintf(path, sizeof path, CARD "/%s/q2app", apps[i].dir);
+    if (!state_read(path, raw, sizeof raw)) return;
+    field(raw, "removes", name, sizeof name);
+    for (char *c = name; *c; ++c)
+        if (*c == '\r') *c = 0; /* a CRLF line's */
+    unsigned n = strlen(apps[i].id);
+    if (!valid_id(name) || strncmp(name, apps[i].id, n) || name[n] != '-') return;
+    for (int j = 0; j < shelf_n; ++j)
+        if (!strcmp(apps[j].dir + 1, name)) return;
+    snprintf(path, sizeof path, "rm -rf '" CARD "/.%s'", name);
+    system(path);
+}
+
 /* Remove: app i's listed files, but those another app lists too (two fonts are both Rockbox's and
  * the themes'), then the folders that left empty, up to and with its own; then its list and tag.
  * A card app's folder goes whole, with what the app saved there (a login among it). A listed path
@@ -380,6 +399,7 @@ void shelf_remove(int i) {
     /* dir is shelf_sources' checked ".<id>". ponytail: addon_quit waits QUIT_MS (20 s), so an app
      * still saving on its TERM past that can write files back. */
     if (!special_id(apps[i].id)) {
+        remove_extra(i); /* first: its q2app goes with the folder */
         snprintf(path, sizeof path, "rm -rf '" CARD "/%s'", apps[i].dir);
         system(path);
     }
@@ -487,7 +507,6 @@ static int progress(void *xfer, long long total, long long now, long long c, lon
 static int fetch_on(void **keep, const char *url, void *file, char *tag, unsigned n, long *code,
                     volatile int *xfer, long from) {
     void *c = keep && *keep ? *keep : tls_easy(url, 15, file ? 0 : 30); /* header-only: 30 s */
-    int err = 1;
     char *location = 0;
     if (!c) return 1;
     curl_easy_setopt(c, 10002, url);     /* URL: a kept handle has the last one */
@@ -513,7 +532,7 @@ static int fetch_on(void **keep, const char *url, void *file, char *tag, unsigne
         curl_easy_setopt(c, 44, 1L); /* NOBODY */
     }
     /* curl itself fails a body shorter than its Content-Length (PARTIAL_FILE). */
-    err = curl_easy_perform(c);
+    int err = curl_easy_perform(c);
     if (!err) err = curl_easy_getinfo(c, 0x200002, code);            /* RESPONSE_CODE */
     if (!err && tag && !curl_easy_getinfo(c, 0x10001f, &location)) { /* REDIRECT_URL */
         const char *t = netupdate_tag(location);
@@ -902,7 +921,7 @@ static const char *sh_name(int i) {
 const char *shelf_moving(void) { return sh.stage >= 3 ? shelf_busy() : 0; }
 
 /* glibc 2.28 MIPS o32 stat v3: st_mode at byte 20; 0 when path is missing. */
-static unsigned file_mode(const char *path) {
+unsigned file_mode(const char *path) {
     unsigned info[36];
     return __xstat(3, path, info) ? 0 : info[5] & 0170000;
 }
