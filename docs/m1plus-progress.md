@@ -8068,3 +8068,10 @@ source Now Playing and generic App Store lifecycle. Routed V2.3 Centre through
 source scrub ahead of stock's key release. Classified the Q2 `get_mountdev` hook
 in the port report. Built the M1 Plus dev image. The Q2 comparison matched
 `54418b8d7bc0`.
+
+## Upstream 2.0.3 sync
+
+Merged the card-player heart refresh and theme changes through the V2.3 seams.
+The Q2 V1.39 comparison at `b9e311f17ef8a429c8ce227b22fa717c57f9244e` matched
+`da8a910e5a0f`. The M1 Plus dev build passed the binary and rootfs audit.
+The port report classified 930 hooks, sites, stock functions and offsets.
