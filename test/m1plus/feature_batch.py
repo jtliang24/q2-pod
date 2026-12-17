@@ -3,25 +3,25 @@
 # card and unavailable Downloads have no switches; Configuration itself always remains visible.
 m=AppMachine(); card_app(m,'deezer','name=Deezer\n')
 rows=streaming(m); lib=m.top
+m.nodes[m.wm]=dict(type='window_manager',name='',children=[lib],visible=1)  # settings.c svc_toggle finds the page by window
 m.click(rows['Configuration']); m.page=m.top
-assert m.labels()==['Configuration','Tidal Cache: 2 GB','Spotify Cache: 2 GB','Erase Spotify Data','Stop Streaming Services',
-                    'Spotify','Deezer','Soulseek','AirPlay'],m.labels()
-gap=m.rows()[4]
+assert m.labels()==['Configuration','Tidal Cache: 2 GB','Stop Streaming Services','Deezer','Soulseek','AirPlay'],m.labels()
+gap=m.rows()[2]
 assert m.nodes[gap]['style']==NAMES['ROW_STYLE'] and m.nodes[gap]['style:normal:bg_color']==-16777216
-for index,key,label in ((5,'SPOTIFY','Spotify'),(6,'deezer','Deezer'),(8,'AIRPLAY','AirPlay')):
+for index,key,label in ((3,'deezer','Deezer'),(5,'AIRPLAY','AirPlay')):
     m.row(index)
     assert key in m.config['STREAMHIDE'].split(',') and not m.nodes[rows[label]]['visible'], (key,m.config,m.nodes[rows[label]])
     switch=m.nodes[m.rows()[index]]['children'][-1]
     assert m.nodes[switch]['image']==NAMES['ICON_SWITCH_OFF']
 assert m.nodes[rows['Configuration']]['visible']
 saved=dict(m.config); m.close(); m.top=lib; m.click(rows['Configuration']); m.page=m.top
-assert m.config==saved and m.nodes[m.nodes[m.rows()[5]]['children'][-1]]['image']==NAMES['ICON_SWITCH_OFF']; passed()
+assert m.config==saved and m.nodes[m.nodes[m.rows()[3]]['children'][-1]]['image']==NAMES['ICON_SWITCH_OFF']; passed()
 # A fresh payload instance models reboot; adding another app cannot shift the hidden app's key.
 n=AppMachine(); card_app(n,'deezer','name=Deezer\n'); card_app(n,'aaa','name=AAA\n'); n.config.update(saved)
 rows2=streaming(n)
-assert all(not n.nodes[rows2[label]]['visible'] for label in ('Spotify','Deezer','AirPlay'))
+assert all(not n.nodes[rows2[label]]['visible'] for label in ('Deezer','AirPlay'))
 assert n.nodes[rows2['AAA']]['visible'] and n.nodes[rows2['Configuration']]['visible']; passed()
-m.row(5); assert m.nodes[rows['Spotify']]['visible'] and 'SPOTIFY' not in m.config['STREAMHIDE'].split(','); passed()
+m.row(3); assert m.nodes[rows['Deezer']]['visible'] and 'deezer' not in m.config['STREAMHIDE'].split(','); passed()
 # Memory housekeeping has no job beyond dropping caches: the patched native entry returns
 # before opening any file or scheduling a periodic wake.
 m=Machine(); assert m.call(address=0x50bee0,args=(0,0,0,0),gap=0)==0 and not m.calls; passed()
@@ -105,9 +105,10 @@ class MissingStreamHide(AppMachine):
             return self.returns(0,clobber=True)
         return super().hook(u,address,size,unused)
 m=MissingStreamHide(); m.u.mem_write(0x70000000,b'\xa5'*0x10000)
-rows=streaming(m); assert m.nodes[rows['Spotify']]['visible']
-m.click(rows['Configuration']); m.page=m.top; m.row(5)
-assert m.config['STREAMHIDE']=='SPOTIFY' and not m.nodes[rows['Spotify']]['visible']; passed()
+rows=streaming(m); assert m.nodes[rows['AirPlay']]['visible']
+m.nodes[m.wm]=dict(type='window_manager',name='',children=[m.top],visible=1)
+m.click(rows['Configuration']); m.page=m.top; m.row(m.labels().index('AirPlay'))
+assert m.config['STREAMHIDE']=='AIRPLAY' and not m.nodes[rows['AirPlay']]['visible']; passed()
 
 # Execute V2.3's complete CUE parser with byte-oriented stdio mocks. Its eighth conversion
 # is a shared jalr (the seven direct calls alone miss Windows-1252 track titles).
