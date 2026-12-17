@@ -465,11 +465,14 @@ def playing_page(root):
 # the iPod's bar (the accent and Theme), the marquee holds, the page's black under the art's corners, and lyrics across their
 # column. Its back is V2.3's top-left btn_return, as on the iPod page, with no chevron.
 PLAYING_STOCK = 'playing_page_stock.bin'
+# Centred 1.x (IPOD NPCENTRED 2, upstream's 1.x page) opens PLAYING_ORIGINAL, also named playing_page: V2.3's page as stock
+# lays it out, its cover where V2.3 puts it and its lyrics in V2.3's box, with Centred's bar, holds, black and cover tap.
+PLAYING_ORIGINAL = 'playing_page_original.bin'
 NP_STOCK_BAR_CY = 342 + 30 // 2
 
 
-def playing_stock(data):
-    """V2.3's Now Playing with the light fixes, for Centred Now Playing."""
+def playing_stock(data, *, original=False):
+    """V2.3's Now Playing with the light fixes, for Centred Now Playing; original: in V2.3's own places, for Centred 1.x."""
     check(sha(data) == UI_ASSETS[PLAYING_PAGE], f'{PLAYING_PAGE}: unaudited UI asset')
     root = ipod.decode(data)
     _, _, named = np_tree(root)
@@ -477,12 +480,15 @@ def playing_stock(data):
     named[M1_VIEW_COVER][2]['clickable'] = 'true'  # its tap opens the big cover (navigation.c np_art_click)
     cover = named['img_playcover']
     check(cover[1] == [36, 0, 254, 254], 'Unexpected Centred cover')
-    cover[1][0] = (ipod.UI_W - 254) // 2  # on the centre line, as its DLNA twin img_playcover1 (V2.3 has 36)
+    if not original:
+        cover[1][0] = (ipod.UI_W - 254) // 2  # on the centre line, as its DLNA twin img_playcover1 (V2.3 has 36)
     for name in ('scrlabel_title', 'scrlabel_artist'):
         named[name][2].update(delay=str(ipod.inc('MARQUEE_HOLD_MS')), lull=str(ipod.inc('MARQUEE_HOLD_MS')))
     np_bar(named['slider_play'], NP_STOCK_BAR_CY, 30)
     view, msg = named['view_lrc'], named['label_lyricmsg']
     check(view[1] == [33, 26, 254, 228] and msg[1] == [0, 100, ipod.UI_W, 28] and 'self_layout' not in msg[2], 'Unexpected lyrics page')
+    if original:
+        return ipod.encode(root)
     view[2]['self_layout'] = 'default(x=0,y=0,w=100%,h=-20)'
     msg[2]['self_layout'] = 'default(x=0,y=100,w=100%,h=28)'
     return ipod.encode(root)

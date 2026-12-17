@@ -23100,7 +23100,7 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     assert loaded('playing_page')==['playing_page']
     assert click(6)==[(1,'IPOD','NPCENTRED')] and texts()[6]=='Now Playing: Centred' and loaded('playing_page')==['playing_page_stock'] and loaded('home_page')==['home_page']
     assert click(6)==[(2,'IPOD','NPCENTRED')] and texts()[6]=='Now Playing: Centred 1.x'
-    assert all(ui_page(p) for p in loaded('playing_page')),loaded('playing_page')
+    assert loaded('playing_page')==[ui_page('playing_page_original')]  # build.py playing_stock(original=True)
     assert click(6)==[(0,'IPOD','NPCENTRED')] and texts()[6]=='Now Playing: Left' and loaded('playing_page')==['playing_page']
     for value,name in ((1,'Full'),(2,'Carousel'),(0,'Split')):
         assert click(3)==[(value,'IPOD','HOME')] and texts()[3]=='Home: '+name

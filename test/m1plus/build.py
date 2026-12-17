@@ -1322,6 +1322,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert centred['slider_play'][1] == np_old['slider_play'][1] and centred['slider_play'][2]['style'] == 's_ipod_progress'
     assert centred['view_lrc'][2]['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)' and centred['label_lyricmsg'][2]['self_layout'] == 'default(x=0,y=100,w=100%,h=28)'
     assert m1plus_ipod.playing_stock(read('stock.squashfs', 'release/assets/default/raw/ui/playing_page.bin')) == read('rootfs.squashfs', 'release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)
+    # Centred 1.x's page: the same, the cover and lyrics left in V2.3's places.
+    original = {n[2].get('name'): n for n in walk(decode(read('rootfs.squashfs', 'release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)))}
+    assert original['img_playcover'][1] == np_old['img_playcover'][1] and original['slider_play'][2]['style'] == 's_ipod_progress'
+    assert all(original[n][1] == np_old[n][1] for n in ('scrlabel_title', 'scrlabel_artist', 'label_playtime', 'view_buttons'))  # title, artist, times
+    assert original['view_lrc'][2].get('self_layout') == np_old['view_lrc'][2].get('self_layout') and original['playing_page'][2]['style:normal:bg_color'] == '#000000'
+    assert m1plus_ipod.playing_stock(read('stock.squashfs', 'release/assets/default/raw/ui/playing_page.bin'), original=True) == read('rootfs.squashfs', 'release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)
     # The source page uses the portrait Now Playing geometry.
     S = defines('m1plus_offsets.inc')
     assert [S[f'SPOT_{n}'] for n in 'ART_X ART_Y ART_PX TEXT_X TEXT_W TITLE_Y ARTIST_Y ALBUM_Y BAR_X BAR_W TIMES_Y TIME_X'.split()] == [
@@ -2190,6 +2196,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
     added |= {xx+f'home_card_{row}{s}.png' for row in m1ipod.HOME_ROWS for s in ('', '_down')}
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
+    added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)  # Centred 1.x (upstream 8a4f0b06)
     replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
                 SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
