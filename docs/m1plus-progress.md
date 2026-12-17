@@ -8060,3 +8060,11 @@ card update.
 Kept V2.3's navigation, knob and Bluetooth seams through the upstream settings and
 list refactor. Mirrored the red accent at the end of the existing palette. Built the
 M1 Plus dev image. The Q2 comparison matched `f1aaa135cf54`.
+
+## Upstream 2.0.2 sync
+
+Replaced the built-in streaming backends with the upstream card browser,
+source Now Playing and generic App Store lifecycle. Routed V2.3 Centre through
+source scrub ahead of stock's key release. Classified the Q2 `get_mountdev` hook
+in the port report. Built the M1 Plus dev image. The Q2 comparison matched
+`54418b8d7bc0`.
