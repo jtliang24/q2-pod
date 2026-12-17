@@ -26,7 +26,7 @@ SH_MAX = 64
 SH_CAP = 1 << 30
 SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY = range(8)
 NU_IDLE, NU_RUNNING, NU_DONE, NU_LATEST, NU_NET, NU_MISSING, NU_CARD, NU_CANCELLED, NU_BUSY, NU_SPACE, NU_BAD = range(11)
-JOB_CHECK, JOB_INSTALL, JOB_REMOVE, JOB_ERASE, JOB_LANG = 1, 2, 3, 4, 5
+JOB_CHECK, JOB_INSTALL, JOB_REMOVE, JOB_LANG = 1, 2, 3, 4
 ST_INSTALL, ST_UPDATE, ST_INSTALLED = range(3)
 STATES = ['Install', 'Update', 'Installed']
 ROW_CHECK, ROW_ALL = SH_MAX, SH_MAX + 1
@@ -86,7 +86,7 @@ def test_no_redirect_no_tag(fw):
     assert fw.fn('netupdate_tag', C.c_char_p, C.c_char_p)(None) is None
 
 
-@pytest.mark.parametrize('name,yes', [(b'rockbox', 1), (b'themes', 1), (b'spotify', 1), (b'q2-rockbox', 0), (b'rock', 0), (b'', 0), (b'deezer', 0)])
+@pytest.mark.parametrize('name,yes', [(b'rockbox', 1), (b'themes', 1), (b'spotify', 0), (b'q2-rockbox', 0), (b'rock', 0), (b'', 0), (b'deezer', 0)])
 def test_q2_pods_own_apps(fw, name, yes):
     assert fw.fn('netupdate__special_id', C.c_int, C.c_char_p)(name) == yes
 
@@ -143,8 +143,8 @@ def test_the_id_is_the_repo_without_its_q2(fw):
 def test_q2_pods_own_repos_by_any_owner(fw):
     table = sources(fw, b'fork/q2-rockbox\nfork/q2-rockbox-themes T\nfork/q2-librespot\n')
     assert [(a[2], a[3], a[4]) for a in table] == [(b'rockbox', b'.rockbox', b'.rockbox/rockbox'), (b'themes', b'.rockbox', b''),
-                                                   (b'spotify', b'.spotify', b'.spotify/librespot')]
-    assert [a[5] for a in table] == [b'.rockbox/config.cfg', b'.rockbox/config.cfg', b"'.spotify/cache/*' .spotify/.cache-size"]
+                                                   (b'librespot', b'.librespot', b'.librespot/q2-librespot')]
+    assert [a[5] for a in table] == [b'.rockbox/config.cfg', b'.rockbox/config.cfg', b'']  # q2-librespot: a card app
 
 
 @pytest.mark.parametrize('line', [
@@ -155,7 +155,7 @@ def test_q2_pods_own_repos_by_any_owner(fw):
     b'a' * 40 + b'/q2-x',                    # GitHub's longest owner is 39
     b'me/q2-' + b'a' * 16,                   # an id is 15 at most
     b'me/q2-x ' + b'n' * 32,                 # a name, 31
-    b'me/rockbox', b'me/q2-spotify', b'me/themes',          # another repo's "spotify" isn't Q2 Pod's
+    b'me/rockbox', b'me/themes',                           # another repo's "rockbox" isn't Q2 Pod's
     b'me/coverflow', b'me/q2-downpic', b'me/q2', b'me/sldp', b'me/q2-tidal',
 ])
 def test_a_bad_line_is_passed_over_and_the_next_read(fw, line):
@@ -581,9 +581,8 @@ def test_the_folder_a_job_is_replacing(fw):
     assert busy() == b'.bar'
     sh.job = JOB_REMOVE
     assert busy() == b'.bar'
-    for job in (JOB_CHECK, JOB_ERASE):
-        sh.job = job
-        assert busy() is None
+    sh.job = JOB_CHECK
+    assert busy() is None
     sh.job = JOB_LANG
     assert busy() == b'.bar'  # the language pack's, its list in
     sh.app = -1  # before it
@@ -592,7 +591,7 @@ def test_the_folder_a_job_is_replacing(fw):
     assert busy() is None
     moving = fw.fn('shelf_moving', C.c_char_p)  # once its files move: a remove's whole run, an install's stage 3
     for job, stage, folder in ((JOB_INSTALL, 1, None), (JOB_INSTALL, 2, None), (JOB_INSTALL, 3, b'.bar'),
-                               (JOB_REMOVE, 4, b'.bar'), (JOB_CHECK, 4, None), (JOB_ERASE, 4, None)):
+                               (JOB_REMOVE, 4, b'.bar'), (JOB_CHECK, 4, None)):
         sh.running, sh.job, sh.stage = 1, job, stage
         assert moving() == folder
     sh.running = 0
@@ -861,11 +860,11 @@ def test_a_failed_listing_is_bad(fw):
 
 
 def test_unpacking_keeps_a_special_apps_kept_files(fw):
-    apps(fw, b'x/q2-librespot')
+    apps(fw, b'x/q2-rockbox')
     card = Card(fw)
     assert fw.fn('shelf_unpack', C.c_int, C.c_int)(0) == SH_OK
     cmd = card.of('system')[0][0].decode()
-    assert cmd == f"busybox unzip -o -qq -d {STAGING}/spotify {STAGING}/spotify.part '.spotify/*' -x '*/._*' '.spotify/cache/*' .spotify/.cache-size"
+    assert cmd == f"busybox unzip -o -qq -d {STAGING}/rockbox {STAGING}/rockbox.part '.rockbox/*' -x '*/._*' .rockbox/config.cfg"
 
 
 def test_a_failed_unpack_is_a_card_error(fw):
@@ -1633,12 +1632,11 @@ def test_check_for_updates_while_checking_or_busy(fw):
 
 
 def test_netupdate_busy_is_1_through_each_kind_of_job_and_a_network_update_and_0_after(fw):
-    """netupdate_busy, which Smart Wi-Fi asks before it lets the radio go: 1 through an install, a remove, an erase
-    and a check, and while Network Update's state is running; 0 once each has ended and in its every other state."""
+    """netupdate_busy, which Smart Wi-Fi asks before it lets the radio go: 1 through an install, a remove and a
+    check, and while Network Update's state is running; 0 once each has ended and in its every other state."""
     p, busy = Page(fw, b'me/a', b'me/b'), fw.fn('netupdate_busy', C.c_int)
     p.card.files[b'/mnt/mmc/.q2/apps/b.tag'] = b'1.0'
-    for job, start in ((JOB_INSTALL, lambda: p.click(1)), (JOB_REMOVE, lambda: (p.click(2), p.click(2))),
-                       (JOB_ERASE, lambda: fw.fn('shelf_erase', C.c_int, C.c_int)(1))):
+    for job, start in ((JOB_INSTALL, lambda: p.click(1)), (JOB_REMOVE, lambda: (p.click(2), p.click(2)))):
         assert busy() == 0
         start()
         assert p.sh.job == job and busy() == 1
@@ -1695,7 +1693,7 @@ def test_no_toast_when_the_page_is_left_covered_or_the_check_stopped(fw):
 
 
 def test_an_app_pressed_while_another_installs_waits_and_a_second_press_takes_it_out(fw):
-    p = Page(fw, b'me/foo', b'me/bar', b'me/baz')
+    p = Page(fw, b'me/bar', b'me/baz', b'me/foo')
     p.click(1)
     p.click(2)
     p.click(3)
@@ -1820,15 +1818,6 @@ def test_a_press_while_checking_stops_the_check(fw):
     p.sh.job = JOB_CHECK
     p.click(1)
     assert p.sh.cancel == 1 and p.toasts == ['Stopped checking for updates']
-
-
-def test_erase_runs_unless_a_job_does(fw):
-    p = Page(fw, b'me/foo')
-    erase = fw.fn('shelf_erase', C.c_int, C.c_int)
-    assert erase(0) == 0
-    assert erase(1) == 1 and p.sh.job == JOB_ERASE
-    p.sh.job = JOB_INSTALL
-    assert erase(1) == 0 and p.toasts == ['Wait for the one in progress']
 
 
 def test_the_language_pack_waits_for_a_job_running(fw):
@@ -2551,7 +2540,6 @@ class Poll:
         assert C.CFUNCTYPE(C.c_void_p, C.c_void_p)(self.workers.pop())(None) is None
 
 
-
 def test_a_newer_release_is_told_once_on_home(fw):
     card = slot(fw)
     p = Poll(fw, card)
@@ -2727,10 +2715,9 @@ def test_without_a_newer_release_the_row_keeps_its_name(fw):
     assert row.label() is None and row.tr == {}  # stock's own, untouched
 
 
-
 class Store:
     """The App Store opened for real on a Disk, on top while open: each row's detail, the toasts, the wait timer, the
-    worker, the standby holds, the clocks (now_ms, boot_ms), the card's free bytes (statfs) and the card mounted (/proc/mounts,
+    worker, the standby holds, the clocks (now_ms, now_ms_on(7)), the card's free bytes (statfs) and the card mounted (/proc/mounts,
     card_mounted). Row 0 is Check for Updates, the list's apps under it (app_rows)."""
     def __init__(self, fw, card, wifi=1, thread=0, free=1 << 30):
         self.fw, self.card, self.wifi, self.free, self.seconds, self.slept = fw, card, wifi, free, 5000, 0
@@ -2905,14 +2892,26 @@ def test_a_press_while_a_remove_ends_keeps_its_row_until_it_returns(fw):
     card = Disk(fw, {SOURCES: b'-me/q2-foo Foo\nme/q2-bar Bar\n', b'/mnt/mmc/.q2/apps/foo.tag': b'1.0',
                      b'/mnt/mmc/.q2/apps/foo.files': b'.foo/q2-foo\n', FOO_APP: b'\x7fELF foo'})
     s = Store(fw, card, wifi=0)
-    assert s.labels() == ['Installed', 'Install']
-    s.click(1), s.click(1)  # Foo's Remove, pressed twice
+    assert s.labels() == ['Install', 'Installed']  # Bar, Foo: by name
+    s.click(2), s.click(2)  # Foo's Remove, pressed twice
     assert s.sh.job == JOB_REMOVE
     seen = toast_ends_the_job(fw, s)
     s.click(0)  # Check for Updates while it runs
     assert seen == [RET_REPEAT, 0] and s.sh.job == JOB_REMOVE and FOO_APP not in card.files
     assert s.wait() == 0 and s.labels() == ['Install']
     assert s.toasts == ['Wait for the one in progress', 'Foo removed']
+
+
+def test_each_tab_lists_its_apps_by_name_whatever_the_case(fw):
+    """The rows go by name, A to Z whatever the case, as Library's Apps and Games do, under Check for Updates; the list
+    keeps its own order (the card's copy, Update All's)."""
+    card = Disk(fw, {SOURCES: b'me/q2-zed zed\nme/q2-foo Foo\nme/q2-apt apt\n[Games]\nme/q2-tic Tic\nme/q2-two 2048\n'})
+    s = Store(fw, card, wifi=0)
+    table = fw.var('shelf_apps', App * SH_MAX)
+    names = lambda: [table[i].name.decode() for i in list(s.sh.map)[1:s.sh.rows]]
+    assert s.sh.map[0] == ROW_CHECK and names() == ['apt', 'Foo', 'zed'] and table[0].name == b'zed'
+    fw.fn('shelf_tab', None, C.c_int)(1)
+    assert names() == ['2048', 'Tic']
 
 
 def test_a_check_stopped_part_way_is_done_again_at_the_next_open(fw):
@@ -2953,10 +2952,10 @@ def checked(fw, listed=TWO, first=TWO, **replies):
 
 def test_a_check_stopped_by_a_press_keeps_the_updates_found_before(fw):
     s, net = checked(fw)
-    net.only, net.during = b'https://raw', lambda k: k == CHUNKS - 1 and s.click(1)  # Foo's row, as the list comes in
+    net.only, net.during = b'https://raw', lambda k: k == CHUNKS - 1 and s.click(2)  # Foo's row, as the list comes in
     assert s.run() == 0 and net.urls[-1].startswith(b'https://raw')  # a fresh list, then no release asked
     assert s.sh.cancel == 1 and s.labels() == ['Update', 'Update']
-    s.click(1)
+    s.click(2)  # Foo's, under Bar's
     assert s.sh.job == JOB_INSTALL and s.sh.app == 0 and s.sh.armed == 0  # an update, not Remove's first press
 
 
@@ -2978,7 +2977,7 @@ def test_apps_after_a_check_stops_unanswered_keep_their_update_with_a_fresh_list
                          ids=['moved to another repo', 'dropped'])
 def test_an_app_moved_or_dropped_keeps_no_update_from_before(fw, listed):
     s, _ = checked(fw, listed=listed, latest=(0, 429, None))
-    assert s.run() == 0 and s.labels() == ['Installed', 'Update']
+    assert s.run() == 0 and s.labels() == ['Update', 'Installed']  # Bar, Foo
 
 
 @pytest.mark.parametrize('latest', [(0, 404, None), (0, 302, b'https://github.com/me/q2-foo/releases')],
@@ -3520,12 +3519,12 @@ def test_another_app_s_remove_leaves_rockbox_and_its_themes(fw):
     card = Disk(fw, {SOURCES: b'x/q2-rockbox Rockbox\nx/q2-rockbox-themes Rockbox Themes\nme/q2-foo Foo\n', **rockbox,
                      FOO_APP: b'bin', b'/mnt/mmc/.q2/apps/foo.files': b'.foo/q2-foo\n', b'/mnt/mmc/.q2/apps/foo.tag': b'2.0'})
     s = Store(fw, card, wifi=0)
-    assert s.labels() == ['Installed', 'Installed', 'Installed']
-    s.click(3)
-    s.click(3)
+    assert s.labels() == ['Installed', 'Installed', 'Installed']  # Foo, Rockbox, Rockbox Themes: by name
+    s.click(1)
+    s.click(1)
     assert s.run() == 0 and s.toasts[-1] == 'Foo removed' and FOO_APP not in card.files
     assert {path: card.files.get(path) for path in rockbox} == rockbox  # the themes go with Rockbox alone
-    assert s.labels() == ['Installed', 'Installed', 'Install']
+    assert s.labels() == ['Install', 'Installed', 'Installed']
 
 
 def test_the_themes_pressed_once_rockbox_left_the_card_ask_for_it(fw):
@@ -3535,91 +3534,6 @@ def test_the_themes_pressed_once_rockbox_left_the_card_ask_for_it(fw):
     del card.files[b'/mnt/mmc/.rockbox/rockbox']
     s.online_click(2)
     assert s.toasts == ['Install Rockbox first'] and s.sh.job == 0
-
-
-def test_spotify_installs_with_librespot_stopped_and_its_cache_kept(fw):
-    kill = b'killall -9 librespot aplay'
-    card = Disk(fw, {SOURCES: b'x/q2-librespot Spotify\n', b'/mnt/mmc/.spotify/cache/x': b'mine', b'/mnt/mmc/.spotify/.cache-size': b'2G'})
-    store_net(fw, {'.spotify/librespot': b'bin', '.spotify/run': b'sh', '.spotify/cache/x': b'theirs', '.spotify/.cache-size': b'0'},
-              listed=b'x/q2-librespot Spotify\n')
-    s = Store(fw, card, wifi=0)
-    s.online_click()
-    assert s.run() == 0 and s.toasts == ['Spotify is ready in Streaming']
-    assert card.files[b'/mnt/mmc/.spotify/cache/x'] == b'mine' and card.files[b'/mnt/mmc/.spotify/.cache-size'] == b'2G'
-    assert card.files[b'/mnt/mmc/.spotify/librespot'] == b'bin'
-    steps = []
-    for e in card.log:
-        if e[0] == 'system' and e[1].startswith(kill):
-            steps.append('stop')
-        elif e[0] == 'system' and e[1].startswith(b'busybox unzip -o'):
-            steps.append('unpack')
-        elif e[0] == 'rename' and e[2].startswith(b'/mnt/mmc/.spotify/') and 'move' not in steps:
-            steps.append('move')
-    # stopped on the UI thread as the job starts, again before .spotify is touched (it may have started since), and
-    # as the job ends, so spotify.c forgets the old one
-    assert steps == ['stop', 'unpack', 'stop', 'move', 'stop']
-
-
-def test_erasing_spotify_s_data_runs_as_a_job(fw):
-    card = Disk(fw, {SOURCES: b'x/q2-librespot Spotify\n', b'/mnt/mmc/.spotify/librespot': b'bin',
-                     b'/mnt/mmc/.spotify/cache/x': b'mine', b'/mnt/mmc/.spotify/.cache-size': b'2G'})
-    s = Store(fw, card, wifi=0)
-    erase = fw.fn('shelf_erase', C.c_int, C.c_int)
-    assert erase(1) == 1 and erase(0) == 1
-    assert s.run() == 0 and s.toasts == ["Spotify's login and cache erased"] and erase(0) == 0
-    assert [k for k in card.files if b'.spotify' in k] == [b'/mnt/mmc/.spotify/librespot']
-    assert ('rmdir', b'/mnt/mmc/.spotify') in card.log  # tried: still holds librespot
-
-
-SPOT_LOGS = [b'/mnt/mmc/.spotify/spot.log', b'/mnt/mmc/.spotify/aplay.log', b'/mnt/mmc/.spotify/load.log']
-
-
-def test_erasing_spotify_s_data_takes_the_add_on_s_logs_and_leaves_its_settings(fw):
-    """q2-librespot's launcher appends librespot's messages to spot.log, which so names the account at each login and
-    every track played; aplay.log is its sink's and load.log its debug file's. .quality and debug are settings the
-    user put there, and a spot.log elsewhere on the card is not Spotify's."""
-    kept = [b'/mnt/mmc/.spotify/.quality', b'/mnt/mmc/.spotify/debug', b'/mnt/mmc/.spotify/librespot',
-            b'/mnt/mmc/Music/spot.log']
-    card = Disk(fw, {SOURCES: b'x/q2-librespot Spotify\n', b'/mnt/mmc/.spotify/cache/credentials.json': b'{}',
-                     **dict.fromkeys(kept + SPOT_LOGS, b"Authenticated as 'me' !\n")})
-    s = Store(fw, card, wifi=0)
-    assert fw.fn('shelf_erase', C.c_int, C.c_int)(1) == 1 and s.run() == 0
-    assert sorted(k for k in card.files if b'/.spotify/' in k or k.endswith(b'spot.log')) == sorted(kept)
-
-
-def test_erasing_spotify_s_data_after_removing_spotify_leaves_no_folder(fw):
-    """Remove takes only the files the add-on's zip listed, so the logs, cache/ and .cache-size stay after it;
-    the erase must take every one of them for the folder to go."""
-    card = Disk(fw, {SOURCES: b'x/q2-librespot Spotify\n', b'/mnt/mmc/.spotify/cache/credentials.json': b'{}',
-                     **dict.fromkeys(SPOT_LOGS, b'log')})
-    card.dirs.add(b'/mnt/mmc/.spotify')
-    s = Store(fw, card, wifi=0)
-    assert fw.fn('shelf_erase', C.c_int, C.c_int)(1) == 1 and s.run() == 0
-    assert not [k for k in card.files if b'.spotify' in k] and b'/mnt/mmc/.spotify' not in card.dirs
-
-
-def test_erase_while_checking_stops_the_check(fw):
-    card = Disk(fw)
-    store_net(fw)
-    s = Store(fw, card)
-    assert fw.fn('shelf_erase', C.c_int, C.c_int)(1) == 0
-    assert s.sh.cancel == 1 and s.toasts == ['Stopped checking for updates'] and s.sh.job == JOB_CHECK
-
-
-@pytest.mark.parametrize('running', [0, JOB_CHECK, JOB_INSTALL])
-def test_asking_whether_an_erase_runs_starts_and_stops_nothing(fw, running):
-    """shelf_erase(0) only asks (Configuration's row, drawing itself). With no job, a check or an install running it
-    answers 0, starts no erase, stops no check and says nothing."""
-    card = Disk(fw, {SOURCES: b'me/q2-foo Foo\n'})
-    store_net(fw)
-    s = Store(fw, card)  # its opening check running
-    if running != JOB_CHECK:
-        assert s.run() == 0
-    if running == JOB_INSTALL:
-        s.click(1)
-    workers = len(s.workers)
-    assert s.sh.job == running and fw.fn('shelf_erase', C.c_int, C.c_int)(0) == 0
-    assert (s.sh.job, s.sh.cancel, len(s.workers)) == (running, 0, workers) and s.toasts == []
 
 
 def test_a_job_that_can_t_start_says_so_and_the_row_stays(fw):
@@ -3668,7 +3582,8 @@ def test_only_a_checked_id_reaches_the_shell_from_a_list_or_a_zip(fw, put):
         assert s.toasts == ['The download is not a usable app'] and len(ran) == 3 and ran[1].startswith('busybox unzip -l ')
     elif not (entry and '\n' in put):  # a zip's name with a newline (no FAT card holds one) is held to the forms alone; else
         # Foo went in and out, so each call was made; a zip's file with it, moved by its name
-        assert s.toasts[-2:] == ['Foo is ready in Streaming', 'Foo removed']
+        foo = s.toasts.index('Foo is ready in Streaming')  # its row's place is its name's
+        assert s.toasts[foo:foo + 2] == ['Foo is ready in Streaming', 'Foo removed']
         assert all(any(re.fullmatch(form, c) for c in ran) for form in shell)
         assert not entry or (b'/mnt/mmc/' + put.encode()) in card.moves(b'/mnt/mmc/.foo/')
     # -rf, the one value that is an id, goes the whole way too
@@ -4668,7 +4583,7 @@ def theme_rows(fw, s):
 
 
 def test_the_themes_tab_lists_the_cards_themes_with_their_states(fw):
-    """The card's themes.list as the page opens: its themes of this firmware's level in its order, none on the other
+    """The card's themes.list as the page opens: its themes of this firmware's level by name, none on the other
     tabs. A theme's detail is blank (the list names no author); its state is its theme.txt's: none INSTALL, its version
     line the list's INSTALLED, another or none in the file's first 510 bytes UPDATE. The Themes tab's badge counts its
     UPDATE rows; Update All, the apps' own, doesn't show for them."""
@@ -4676,8 +4591,8 @@ def test_the_themes_tab_lists_the_cards_themes_with_their_states(fw):
     s = theme_store(fw, {CHALK: theme_txt(b'2'), b'/mnt/mmc/Q2Pod/themes/slate/theme.txt': theme_txt(b'0'),
                          b'/mnt/mmc/Q2Pod/themes/late/theme.txt': theme_txt(b'1', before=b'author ' + b'x' * 500 + b'\n'),
                          b'/mnt/mmc/Q2Pod/themes/bare/theme.txt': b'q2theme 1\nname Bare\nend\n'}, listed=listed)
-    assert theme_rows(fw, s) == ['Chalk', 'Slate Night', 'Late', 'Bare'] and fw.var('shelf_tn', C.c_int).value == 4
-    assert s.labels() == ['Installed', 'Update', 'Update', 'Update'] and set(s.details()) <= {'', ' '}
+    assert theme_rows(fw, s) == ['Bare', 'Chalk', 'Late', 'Slate Night'] and fw.var('shelf_tn', C.c_int).value == 4
+    assert s.labels() == ['Update', 'Installed', 'Update', 'Update'] and set(s.details()) <= {'', ' '}
     assert s.props[(88, '_b2')] == 3 and (s.props[(88, '_b0')], s.props[(88, '_b1')]) == (0, 0) and s.all_label() is None
     fw.fn('shelf_tab', None, C.c_int)(0)
     assert theme_rows(fw, s) == [] and s.labels() == ['Install']  # Apps: Foo
@@ -4848,14 +4763,14 @@ def test_only_a_checked_theme_id_reaches_the_shell(fw):
     listed = ''.join(f'{e}  1  1  Evil\n' for e in evil).encode() + b'-rf  2  1  Dash\nchalk  2  1  Chalk\n'
     zips = {b'-rf': theme_zip('-rf'), b'chalk': theme_zip()}
     s = theme_store(fw, listed=listed)
-    s.net.replies[TH_GET] = [(0, 200, None, zips[b'-rf']), (0, 200, None, zips[b'chalk'])]
-    assert theme_rows(fw, s) == ['Dash', 'Chalk']
+    s.net.replies[TH_GET] = [(0, 200, None, zips[b'chalk']), (0, 200, None, zips[b'-rf'])]
+    assert theme_rows(fw, s) == ['Chalk', 'Dash']
     s.wifi = 1
     for r in (1, 2):
         s.click(r), s.run()
         s.click(r), s.click(r), s.run()
-    assert [t for t in s.toasts if 'ready' in t or 'removed' in t] == ['Dash is ready in Appearance', 'Dash removed',
-                                                                       'Chalk is ready in Appearance', 'Chalk removed']
+    assert [t for t in s.toasts if 'ready' in t or 'removed' in t] == ['Chalk is ready in Appearance', 'Chalk removed',
+                                                                       'Dash is ready in Appearance', 'Dash removed']
     forms = [re.escape(c).replace('ID', '([a-z0-9-]{1,15})', 1).replace('ID', r'\1') for c in (
         f'rm -rf {STAGING}', 'sync',
         f"busybox unzip -l -qq {STAGING}/ID.part 'Q2Pod/themes/ID/*' -x '*/._*'  > {STAGING}/ID.list",
@@ -4871,12 +4786,12 @@ def test_a_theme_pressed_during_a_job_waits_its_turn_inside_the_queue(fw):
     (SH_MAX) it is told to wait, as Update All adds nothing more."""
     s = theme_store(fw, listed=LISTED_THEMES + b'quill  1  1  Quill\n')
     s.online_click(1)  # Chalk
-    s.click(2)  # Slate, meanwhile
-    assert s.labels() == ['Checking…', 'Waiting…', 'Install'] and list(s.sh.wait)[:s.sh.waiting] == [TH_ROW + 1]
+    s.click(3)  # Slate Night, meanwhile, under Quill
+    assert s.labels() == ['Checking…', 'Install', 'Waiting…'] and list(s.sh.wait)[:s.sh.waiting] == [TH_ROW + 1]
     assert s.run() == 0 and s.sh.job == JOB_INSTALL and s.sh.app == TH_ROW + 1  # Slate's turn
     s.sh.waiting = SH_MAX
     s.sh.wait[:] = [-1] * SH_MAX
-    s.click(3)  # Quill, the queue full
+    s.click(2)  # Quill, the queue full
     assert s.sh.waiting == SH_MAX and s.toasts[-1] == 'Wait for the one in progress'
     table = fw.var('shelf_apps', App * SH_MAX)
     table[0].latest = b'2.0'

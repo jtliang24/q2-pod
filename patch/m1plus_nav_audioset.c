@@ -39,7 +39,7 @@ static void audioset_rows(void *win, int sub) {
         pod_rows(win, VIEW_PLAYSET, POD_YEAR_OLD, 2, icons);
         pod_rows(win, VIEW_PLAYSET, POD_ARTIST_AZ, 1, icons);
         char name[256];
-        q2pod_read("FOLDERROOT", name);
+        root_read(name);
         sg.root_label = list_row(view, ICON_FOLDERJUMP, root_click, 0);
         root_text(name);
         for (unsigned i = 0, n = widget_count_children(view); i < n; ++i) {

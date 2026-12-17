@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
 Q2_TAR_SHA = '3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66'  # the update.tar in the ZIP, alone
-VERSION = '2.0.1'  # major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.0.2'  # major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'DiamondBond/q2-pod'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -186,6 +186,8 @@ HOOKS = {
     'toolsIntoStandby': (0x5d50c0, 'ringnav_standby', 'standby'),
     # Standby's card driver reload: no removed and inserted toasts on the wake
     'check_cardmount_status': (0x4f41c4, 'ringnav_cardmount', 'cardmount'),
+    # The card's volume for USB storage and the mount at its end: its largest partition (system.c)
+    'get_mountdev': (0x506fe8, 'ringnav_mountdev', 'mountdev'),
     # The Standby page's row click, which has no symbol: turning Auto-standby or Auto-shutdown on asks first (system.c)
     'standby_row': (0x4d24e8, 'ringnav_standby_row', 'standby_row'),
     # Auto-shutdown's seconds by its mode: stock's four times, then six more (system.c, SHUTDOWN_TIMES)
@@ -195,7 +197,7 @@ HOOKS = {
     'playset_playset_page_init': (0x4bd640, 'ringnav_audioset', 'audioset'),
     # Bluetooth's list, rebuilt on every search and link change, gains Resume on connect
     'btmenu_rows': (0x4c4068, 'ringnav_btrows', 'btrows'),
-    # Spotify (patch/spotify.c): Streaming's row, and local music letting librespot go first
+    # Streaming's card app rows (home.c), and local music letting a source app or station go first
     'stream_page_init': (0x544bcc, 'ringnav_stream', 'stream'),
     'mclStartPlayer': (0x5c3c4c, 'ringnav_start_player', 'start_player'),
     # View Queue's row and Up Next's (navigation.c): a picked queue index, kept in advanced play's order
@@ -274,7 +276,7 @@ FONT_GLYPH_LEAF = ('font_get_glyph', 0x658890, 'ringnav_font_glyph', (0x10800008
 # of stock's face.
 GLYPH_FALLBACK = ((0x0590, 0x08ff), (0x200b, 0x200f), (0x2066, 0x2069), (0xe7e0, 0xefff), (0xfb1d, 0xfdff), (0xfe70, 0xfeff))
 GLYPH_FALLBACK_MACRO = '#define GLYPH_FALLBACK_RANGES {' + ','.join(f'0x{u:x}' for r in GLYPH_FALLBACK for u in r) + '}'
-# The station player's sound and Spotify's sink (patch/video.c): a separate executable against the
+# The station player's sound and a source app's sink (patch/video.c): a separate executable against the
 # rootfs's own libraries, with display_logo's inode metadata.
 HELPER, HELPER_LIKE = 'usr/bin/q2video', 'usr/bin/display_logo'
 HELPER_LIBS = ['lib/libc-2.28.so', 'lib/libpthread-2.28.so', 'usr/lib/libasound.so.2.0.0']
@@ -296,11 +298,28 @@ MPRIS_LIBS = ['lib/libc-2.28.so', 'lib/libpthread-2.28.so', 'usr/lib/libdbus-1.s
 S90PLAY = 'etc/init.d/S90play'
 TAKEOVER_FLAG = '/tmp/q2pod-takeover'
 # Startup Screen's GIF (patch/startup_pick.c, docs/boot.md#startup-animation): BOOT_GIF names its slot, BOOT_GIF-a or
-# -b, whose JPEG frames BOOT_HOOK shows at BOOT_GIF_FPS; the whole run is killed past BOOT_GIF_FRAME_MS for each
-# frame in the slot plus BOOT_GIF_MARGIN_MS (12.5 s for 46 frames). The bound covers the frames at display_logo's cost,
-# which is 100 ms or more a frame, and the end of a frame that hangs.
-# ponytail: one bound for the whole run, not a kill per frame; a hung frame costs the rest of the bound
-BOOT_GIF, BOOT_GIF_FPS, BOOT_GIF_FRAME_MS, BOOT_GIF_MARGIN_MS = '/mnt/data/boot-gif', 15, 250, 1000
+# -b, which holds the card's GIF (BOOT_PLAY_GIF, below) or, saved before, JPEG frames, which BOOT_HOOK streams through
+# one ffmpeg (BOOT_PLAY) at BOOT_GIF_FPS; that run is killed past
+# BOOT_GIF_FRAME_MS for each frame in the slot plus BOOT_GIF_MARGIN_MS (6.6 s for 46 frames). A frame is 67 ms at
+# 15 fps, so 100 ms leaves room for a slow decode; the margin is ffmpeg's start from a cold flash.
+BOOT_GIF, BOOT_GIF_FPS, BOOT_GIF_FRAME_MS, BOOT_GIF_MARGIN_MS = '/mnt/data/boot-gif', 15, 100, 2000
+# One process for the run, where 2.0.1 started display_logo for each frame (100 ms or more each, so about 10 fps).
+# -re paces the frames by -framerate's timestamps (fbdev has no pacing of its own); -threads 1: 4.2's mjpeg decoder
+# has no threads, so it only keeps a later FFmpeg from adding a frame thread's buffers. -probesize 32: image2 gives
+# no frame rate, so the probe would otherwise read the whole slot (up to 3 MB) into memory before the first frame.
+# fbdev writes each frame into the page shown, in the screen's own BGRA, matched against the driver's bpp and red,
+# green and blue offsets (an unsupported layout ends ffmpeg and the boot goes on).
+BOOT_PLAY = (f'/usr/bin/ffmpeg -nostdin -v quiet -threads 1 -probesize 32 -re -framerate {BOOT_GIF_FPS} -f image2 '
+             f'-i {BOOT_GIF}-$s/%03d.jpg -pix_fmt bgra -f fbdev /dev/fb0')
+# A slot saved by this picker holds the card's GIF itself (startup_pick.c SP_GIF), up to 3 s (BOOT_GIF_CS) and 30 fps:
+# one ffmpeg plays it at the GIF's own rate (-re follows its delays), turned a quarter clockwise as the splash is
+# stored (transpose=1), so nothing is converted at the pick. JPEG frames (BOOT_PLAY) are what a slot saved before
+# holds. A GIF frame costs ffmpeg far less than a JPEG one: palette lookups and LZW, no IDCT and no swscale scaler.
+# The run is cut at 1.5 times the GIF's longest length plus BOOT_GIF_MARGIN_MS (6.5 s), as it has no frame count here.
+BOOT_GIF_FILE, BOOT_GIF_CS = 'anim.gif', 300
+BOOT_GIF_GIF_MS = BOOT_GIF_CS * 10 * 3 // 2 + BOOT_GIF_MARGIN_MS
+BOOT_PLAY_GIF = (f'/usr/bin/ffmpeg -nostdin -v quiet -threads 1 -probesize 32 -re -f gif -i {BOOT_GIF}-$s/{BOOT_GIF_FILE} '
+                 f'-vf transpose=1 -pix_fmt bgra -f fbdev /dev/fb0')
 # An app in demo's place has no Wi-Fi (Rockbox can't use it) and the radio costs battery, so app() below stops it.
 # Nothing is saved or restored here: demo, which follows every app's exit, restarts Wi-Fi from WIFI in config.ini, which wifi_switch writes on
 # every toggle. That covers a forced reset during the app too, and writing the config here would lose the user's choice.
@@ -360,17 +379,23 @@ BOOT_HOOK = (b'    /release/bin/demo &\n', f'''    (
         t=$(cat /mnt/data/boot-target 2>/dev/null)
         case $t in q2pod|*[!a-z0-9-]*|'') t= ;; esac
         # Startup Screen's animation, with one built (BOOT_GIF): Play/Pause is read before it, as a hold at power-on
-        # can end while it plays. Each frame shows 1/BOOT_GIF_FPS s or as long as display_logo takes, and the whole run
-        # BOOT_GIF_FRAME_MS a frame ($# counts the slot's) plus BOOT_GIF_MARGIN_MS at most: past it the loop is stopped,
-        # its children killed by parent (its display_logo, or a fork not yet exec'd as one; S11's display_logo isn't one
-        # of them) and the boot goes on.
+        # can end while it plays. One ffmpeg plays the slot's GIF (BOOT_PLAY_GIF, the whole run BOOT_GIF_GIF_MS at
+        # most) or, in a slot saved before, its JPEG frames (BOOT_PLAY, at BOOT_GIF_FPS, the whole run
+        # BOOT_GIF_FRAME_MS a frame, $# counting them, plus BOOT_GIF_MARGIN_MS at most): past it ffmpeg is killed by
+        # its own pid (S11's display_logo is left) and the boot goes on.
         [ -f {BOOT_GIF} ] && {{
             [ "$t" ] && /usr/bin/q2boot && t=
             read s < {BOOT_GIF}
             case $s in a|b)
-                set -- {BOOT_GIF}-$s/*.jpg
-                (for f; do usleep {1000000 // BOOT_GIF_FPS} & /usr/bin/display_logo $f; wait $!; done) & p=$!
-                (usleep $((($#*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})*1000)); kill -STOP $p 2>/dev/null && kill -9 $(pgrep -P $p); kill -9 $p) 2>/dev/null & w=$!
+                if [ -f {BOOT_GIF}-$s/{BOOT_GIF_FILE} ]; then
+                    {BOOT_PLAY_GIF} & p=$!
+                    b={BOOT_GIF_GIF_MS}
+                else
+                    set -- {BOOT_GIF}-$s/*.jpg
+                    {BOOT_PLAY} & p=$!
+                    b=$(($#*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS}))
+                fi
+                (usleep $((b*1000)); kill -9 $p) 2>/dev/null & w=$!
                 wait $p
                 kill -9 $w 2>/dev/null ;;
             esac
@@ -481,10 +506,17 @@ SCROBBLE_CA = 'etc/scrobble-ca.pem'
 # Card apps without root (patch/app_user.c, docs/internals.md#card-apps): APP_UID runs them, and the card is mounted for
 # it so they can still write it. q2mount mounts it for the mdev script (boot, a card put in, Standby's resume) and for USB
 # storage's end; a mount that refuses the option is done as stock does it, ntfs-3g then mount, without one.
+# A partition smaller than another on the card is left unmounted, with success so stock's lines don't mount it:
+# stock's script mounts each partition at /mnt/mmc, so a card formatted on a Mac (GUID scheme) also had its 200 MB EFI
+# partition there, and that alone showed when the volume itself didn't mount. The largest is also the one USB storage
+# exports and remounts (patch/system.c ringnav_mountdev). awk's numbers are doubles: a 2 TB card's 1 KB blocks fit.
 APP_UID = 1000
 Q2MOUNT = 'usr/bin/q2mount'
 Q2MOUNT_SH = f'''#!/bin/sh
-# The card at /mnt/mmc for card apps (uid {APP_UID}: tools/build.py), else as stock mounts it
+# The card at /mnt/mmc for card apps (uid {APP_UID}: tools/build.py), else as stock mounts it; only its largest partition
+p=${{1#/dev/}}
+[ "$(awk -v p=$p 'BEGIN {{ d = p; sub(/p[0-9]+$/, "", d) }} $4 == p {{ s = $3 }}
+    $4 ~ "^" d "p[0-9]+$" && $3 > m {{ m = $3 }} END {{ if (s != "" && s < m) print 1 }}' /proc/partitions 2>/dev/null)" ] && exit 0
 o=uid={APP_UID},gid={APP_UID}
 ntfs-3g -o $o "$1" /mnt/mmc 2>/dev/null || ntfs-3g "$1" /mnt/mmc 2>/dev/null ||
     mount -o $o "$1" /mnt/mmc 2>/dev/null || mount "$1" /mnt/mmc
@@ -2160,7 +2192,7 @@ FUNCTIONS = {
  'btctl_transport_get_volume': ('int', 'void'),
  'btctl_transport_set_volume': ('int', 'int'),
  'device_set_volume': ('int', 'int, int'),  # volume, notify: the DAC's or hciplayer's, as the volume dialog
- # Spotify (spotify.c): the headphone output as a headset insert sets it, then PCM mode and unmuted, as AirPlay's page
+ # dac_take (output_volume.c): the headphone output as a headset insert sets it, then PCM mode and unmuted, as AirPlay's page
  'config_outputchannel': ('int', 'int, int'),  # g_headset_output, 2
  'mclSetPcmMode': ('int', 'void'),
  'mclSetMute': ('int', 'int'),
@@ -2306,8 +2338,8 @@ CONTEXT_DATA = {'bt_showcoding': 4, 'g_memory_info': 3476, 'g_folder_path': 1024
                 'bt_initstatus': 4,  # Bluetooth's start-up status: -102 is stock's "Bluetooth abnormal" (system.c reboot_record)
                 'g_sleep_time': 4}  # the Sleep Timer's seconds left: OK sets it, check_to_poweroption counts it down
 # Windows the payload creates at runtime (window_create), so no rootfs asset names them.
-PAYLOAD_WINDOWS = {'playlistedit_page', 'chapters_page', 'coverflow_page', 'games_page', 'cardapps_page', 'mostplayed_page', 'shuffle_page', 'upnext_page', 'ratings_page', 'era_page', 'era_albums_page', 'rated_page', 'longsongs_page', 'spotify_page',
-                   'spotbrowse_page', 'streamconf_page', 'tidal_downloads', 'apps_page',
+PAYLOAD_WINDOWS = {'playlistedit_page', 'chapters_page', 'coverflow_page', 'games_page', 'cardapps_page', 'mostplayed_page', 'shuffle_page', 'upnext_page', 'ratings_page', 'era_page', 'era_albums_page', 'rated_page', 'longsongs_page',
+                   'streamconf_page', 'tidal_downloads', 'apps_page',
                    'addon_page', 'sourcenp_page', 'app_songs', 'qrcode_page', 'battery_page', 'setup_page',
                    'library_page', 'streaming_page'}  # M1 Plus only: Home's Library and Streaming pages
 ICONS = [f'menu_{c}{s}.png' for c in ('coverflow', 'rockbox') for s in ('', 'down')]
@@ -2523,7 +2555,8 @@ def stock_header(context, ranges, themes, dev=0, repo=REPO):
     names = ''.join(n.removesuffix('.png') + '\\0' for n in SETTINGS_ICONS)
     header.append(f'#define SETTINGS_ICON_NAMES "{names}"')
     header.append(f'#define TAKEOVER_FLAG "{TAKEOVER_FLAG}"')  # a takeover app's id, for S90play
-    header += [f'#define BOOT_GIF "{BOOT_GIF}"', f'#define BOOT_GIF_FPS {BOOT_GIF_FPS}']  # startup_pick.c, for S90play
+    header += [f'#define BOOT_GIF "{BOOT_GIF}"', f'#define BOOT_GIF_CS {BOOT_GIF_CS}',
+               f'#define BOOT_GIF_FILE "{BOOT_GIF_FILE}"']  # startup_pick.c, for S90play
     header.append(f'#define APP_UID {APP_UID}')  # card apps' uid (app_user.c), the card's at each mount
     # About: the stock firmware's version on its own row, and this build's on the CFW. Version row.
     header += [f'#define STOCK_VERSION "{STOCK_VERSION}"', f'#define Q2POD_VERSION "{VERSION}{f" dev {dev}" if dev else f" beta {BETA}" if BETA else ""}"',
@@ -2989,7 +3022,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
                       (LOGO.encode(), logo)):
         p = swap_inode(p, path, src)
     # New inodes, each with its stock image's metadata: Home's Coverflow and Shortcut card icons (menu_music's,
-    # in their own colours like stock's cards), the Local Music and Spotify rows' icons, drawn in assets/icons/ (stock's
+    # in their own colours like stock's cards), the Local Music rows' icons, drawn in assets/icons/ (stock's
     # 52px style) or else a copy of the stock image named (not the copies iPod pre-sizes for Settings), and q2video.
     xx = 'release/assets/default/raw/images/xx/'
     icons = {n: ('menu_musicdown.png' if n.endswith('down.png') else 'menu_music.png',
@@ -3005,16 +3038,15 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     icons['local_apps.png'] = ('system_language.png', (ROOT/'assets/icons/stream_app.png').read_bytes())  # 52 px, Library's Apps
     # Minimal's selected Wi-Fi and Bluetooth rows draw this grey copy over stock's white delete mark
     icons['list_delete.png'] = ('navbar_delete.png', cat(xx+'navbar_delete.png'))
-    for n in ('spotify', 'app', 'config'):  # Streaming's Spotify, card app and Configuration rows
+    for n in ('app', 'config'):  # Streaming's card app and Configuration rows
         icons[f'stream_{n}.png'] = ('list_tidal.png', (ROOT/'assets/icons'/f'stream_{n}.png').read_bytes())
     icons['stream_airplay.png'] = ('list_tidal.png', cat(xx+'netservice_airplay.png'))  # iPod resizes stock's
     # a station's art on Now Playing (station.c station_art), at a row icon's size, never scaled up
     icons['stream_radio.png'] = ('list_tidal.png', row_icon((ROOT/'assets/icons/stream_radio.png').read_bytes(), sharp=True))
     art = (ROOT/'assets/icons/default_album_home.png').read_bytes()
     # Streaming's rows draw them at SET_ICON; Home's placeholder at the art panel's 290px
-    from theme import builtins as builtin_themes
-    pane = max(t['pane_svc_px'] for t in builtin_themes())  # Home's pane on Streaming's list, 1:1 (coverflow_home.c pane_service)
-    for n in ('spotify', 'app', 'airplay', 'config'):
+    pane = max(t['pane_svc_px'] for t in themes)  # Home's pane on Streaming's list, 1:1 (coverflow_home.c pane_service)
+    for n in ('app', 'airplay', 'config'):
         like, data = icons[f'stream_{n}.png']
         icons[f'classic_light_stream_{n}.png'] = (like, pane_icon(data, pane))
         icons[f'stream_{n}.png'] = (like, row_icon(data, sharp=True))
@@ -3027,7 +3059,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     changed_assets = {}
     from art import images as theme_images
     drawn = {}
-    for t in builtin_themes():  # a theme on another's art draws its names, as that one does
+    for t in themes:  # a theme on another's art draws its names, as that one does
         for n, d in theme_images(t).items():
             check(drawn.setdefault(xx+n+'.png', (xx+'list_tidal.png', d))[1] == d, f'{t["id"]}: {n} is another theme\'s, drawn otherwise')
     for path, (like, data) in {**{xx+n: (xx+l, d) for n, (l, d) in icons.items()}, **pages, **drawn,

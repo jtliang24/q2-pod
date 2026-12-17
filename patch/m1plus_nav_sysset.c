@@ -27,6 +27,7 @@ static const char *const sysset_ids[] = {
     "system_update" /* 12 Update */,
     "system_reset" /* 13 Reset */,
     "sset_about" /* 14 About */,
+    0 /* 15 Tips, the Q2's (setup.c) */,
 };
 _Static_assert(sizeof sysset_ids / sizeof *sysset_ids == sizeof sysset_order,
                "a role per sysset_order id");

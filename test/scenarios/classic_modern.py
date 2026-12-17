@@ -144,7 +144,7 @@ for light, line in (('0', 0x38383a), ('1', 0xd1d1d6)):
 # the half's colour, each row's icon flat in the half's ink at Classic's places, the caption quiet at 17 px in the system's face.
 P = sys.modules['__main__']  # test/patch.py's PaneMachine
 PANE_ROWS = [('note', '3 Songs'), ('note', '7 Songs'), ('icon_stack', '6 Albums'), ('icon_folder', None), ('icon_game', None),
-             ('icon_wave', '4 Services'), ('icon_gear', '4.0 GB Free')]
+             ('icon_wave', '3 Services'), ('icon_gear', '4.0 GB Free')]
 for light, pane, quiet in (('0', 0x1c1c1c, 0x98989d), ('1', 0xf2f2f7, 0x6e6e73)):
     with as_cm(light): m = P.pane_home(SHORTCUT='6')
     view = named(m, m.top, 'scroll_view_home'); pane_nocover(m); m.advance(1500); m.paint(view); k = '_l' if light == '1' else ''
@@ -161,11 +161,11 @@ for light, quiet in (('0', 0x98989d), ('1', 0x6e6e73)):
     with as_cm(light): m = split_stream(light=light)
     card_app(m, 'deezer', 'name=A long name for a card app here\n'); sview = named(m, m.top, 'scroll_view_streamsset')
     stock_tidal(m, sview); assert stream_open(m) == 0; m.art_size = (40, 40); m.paint(sview); m.advance(10); m.paint(sview)
-    for i, name in enumerate(['TIDAL', 'Spotify', 'A long name for a card app here']):
+    for i, name in enumerate(['TIDAL', 'A long name for a card app here']):
         if i: assert m.call() == 11
         loaded, draws, caption = stream_shows(m)
         assert [(l['font'][0], l['color']) for l in m.letters] == [('default', color_t(quiet))], (i, m.letters)
-        assert caption == [name] if i < 2 else caption[0].endswith('…'), (i, caption)
+        assert caption == [name] if i < 1 else caption[0].endswith('…'), (i, caption)
     passed()
 
 

@@ -162,7 +162,7 @@ static const char *library_missing(char *why, unsigned size) {
 }
 
 /* Whether the scan or the import may run now: nothing plays (media_playing: the player or
- * Spotify; or AirPlay, or the Bluetooth receiver, as ringnav_sleep's quiet check has it;
+ * a source app; or AirPlay, or the Bluetooth receiver, as ringnav_sleep's quiet check has it;
  * stock's scan dialog stops the player), no scan runs, and every open window, the window manager's
  * children less the status bar, is one known to hold no library records: Home, Streaming and its
  * Configuration, a card app's page and its QR code, Now Playing, and System and Playback settings'
@@ -344,8 +344,6 @@ int addon_m3u_dir(const char *dir, void *dq) {
         const char *p = P(r, REC_PATH);
         if (p && listed(p)) _deque_push_back(kept, r);
     }
-    deque_clear(dq);
-    deque_assign(dq, kept);
-    deque_destroy(kept);
+    songs_replace(dq, kept);
     return (int)deque_size(dq);
 }

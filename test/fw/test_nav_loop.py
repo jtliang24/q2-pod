@@ -564,6 +564,21 @@ def test_card_mounted_reads_proc_mounts(fw, mounts, mounted):
     assert fw.fn('card_mounted', C.c_int)() == mounted
 
 
+PARTS = b'major minor  #blocks  name\n\n  31        0       1024 mtdblock0\n 179        0 2147483648 mmcblk4\n'
+@pytest.mark.parametrize('parts, dev', [
+    (PARTS + b' 179        1     204800 mmcblk4p1\n 179        2 2147245056 mmcblk4p2\n', b'/dev/mmcblk4p2'),  # a Mac's
+    (PARTS + b' 179        1 2147479552 mmcblk4p1\n', b'/dev/mmcblk4p1'),  # one partition, as most cards
+    (PARTS, None), (None, None)])  # an unpartitioned card, or no list: stock's search
+def test_the_cards_volume_is_its_largest_partition(fw, parts, dev):
+    """USB storage exports, and remounts at its end, the partition q2mount mounts: stock's first was a Mac-formatted
+    card's EFI partition."""
+    Files(fw, {} if parts is None else {'/proc/partitions': parts})
+    fw.mock('stock_mountdev_trampoline', lambda out, *_: C.memmove(out, b'/dev/mmcblk4\0', 13) and 1)
+    out = C.create_string_buffer(64)
+    assert fw.fn('ringnav_mountdev', C.c_int, C.c_char_p)(out) == 1
+    assert out.value == (dev or b'/dev/mmcblk4') and len(fw.calls('stock_mountdev_trampoline')) == (dev is None)
+
+
 @pytest.mark.parametrize('fails, mounted, gone, tries', [(0, 1, 0, 1), (99, 0, 0, 1), (3, 1, 0, 4), (99, 1, 3, 3),
                                                         (99, 1, 0, 20)])
 def test_standby_unmount_retries_then_remounts_read_only_and_detaches(fw, fails, mounted, gone, tries):
@@ -1701,7 +1716,7 @@ def test_headset_gain_is_full_once_the_headset_holds_the_volume(fw, volume, gain
     assert fw.fn('headset_gain', C.c_int)() == volume
 
 
-# The output a helper outside hciplayer plays on (Spotify's sink, a card game with the sound), and the DAC readied.
+# The output a helper outside hciplayer plays on (a source app's sink, a card game with the sound), and the DAC readied.
 
 @pytest.mark.parametrize('way, usbvol, level, volume, device, vol', [
     (0, 0, 0, 40, None, b'40'),               # the headphone DAC, which keeps the volume set
@@ -3635,6 +3650,43 @@ def test_dark_but_busy_the_loop_idles_short(fw, stock_bytes, st, why):
     else:
         fw.var('bt__recv_pageflag', C.c_ubyte).value = 2
     assert loop() == [O['SCREEN_OFF_SLEEP_MS']] and loop.dark_quiet() == 0
+
+
+def playing(fw, sec, total):
+    """Stock's player playing a local track, at this second of this known length as its cache has them."""
+    fw.mock('mclGetPlayStatus', lambda *_: 2)
+
+    def times(at, length, *_):
+        C.c_int.from_address(at).value, C.c_int.from_address(length).value = sec, total
+        return 0
+    fw.mock('player_playtime_and_length', times)
+
+
+@pytest.mark.parametrize('sec, total, idle', [
+    (10, 200, 'DARK_PLAY_SLEEP_MS'),
+    (2, 200, 'DARK_PLAY_SLEEP_MS'),    # from the track's second 2, as the scheduling
+    (191, 200, 'DARK_PLAY_SLEEP_MS'),  # 9 s left
+    (192, 200, 'SCREEN_OFF_SLEEP_MS'),  # 8 s: back to 100 ms a second before the scheduling's last 7 s
+    (1, 200, 'SCREEN_OFF_SLEEP_MS'),   # a track's first seconds
+    (10, 0, 'SCREEN_OFF_SLEEP_MS'),    # no length known
+])
+def test_dark_and_playing_the_loop_idles_long_only_mid_track(fw, stock_bytes, sec, total, idle):
+    loop = Loop(fw, stock_bytes, lit=False)
+    playing(fw, sec, total)
+    assert loop() == [O[idle]] and loop.dark_quiet() == 0  # stock's status sync keeps its pace
+
+
+@pytest.mark.parametrize('why', ['input', 'wake', 'airplay'])
+def test_dark_mid_track_the_idle_stays_short(fw, stock_bytes, st, why):
+    loop = Loop(fw, stock_bytes, lit=False)
+    playing(fw, 10, 200)
+    if why == 'input':
+        st('last_input', C.c_uint).value = loop.clock.now
+    elif why == 'wake':
+        st('wake_at', C.c_uint).value = loop.clock.now - O['WAKE_MS'] + 1
+    else:
+        fw.mock('airplayGetFlag', lambda *_: 2)
+    assert loop() == [O['SCREEN_OFF_SLEEP_MS']]
 
 
 def test_dark_and_quiet_the_idle_is_short_after_an_input(fw, stock_bytes, st):

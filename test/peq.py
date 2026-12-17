@@ -722,10 +722,8 @@ int on_wm_keyup_fun(void *a, void *b) { return ++offs; }
 void screen_off(void) { on_wm_keyup_fun(0, 0); }
 int widget_to_local(void *x, void *xy) { return 0; }
 int eq_key(void *top, unsigned key);
-int shim_e3_open(void) { return shim_open(); } /* the EQ page opens on Simple */
 int shim_e3_key(int k) { return eq_key((void *)1, (unsigned[]){KEY_PREV, KEY_NEXT, KEY_CENTER}[k]); }
 void shim_e3_return(void) { int event[8] = {0}; event[EVENT_KEY / 4] = KEY_RETURN; w[1].keyup(0, event); }
-void shim_e3_close(void) { w[1].destroy((void *)1L, 0); }
 int shim_e3_touch(int type, int x, int y) {
     int event[8] = {0}, view = child(0);
     event[EVENT_TYPE / 4] = type; event[EVENT_X / 4] = x; event[EVENT_Y / 4] = y;
@@ -1309,7 +1307,7 @@ def eq3_captures(tmp, out, font):
         ui.shim_classic(classic)
         (tmp/'root/mnt/data/peq-active').unlink(missing_ok=True)
         ui.peq_attach()  # EQ off, the flag clear, 3EQ flat
-        ui.shim_e3_open()
+        ui.shim_open()
         keys = lambda *k: [ui.shim_e3_key(x) for x in k]
         keys(CENTRE, *[NEXT] * 6, CENTRE, NEXT, CENTRE, *[PREV] * 4, CENTRE, NEXT, CENTRE, *[NEXT] * 8, CENTRE, PREV, PREV)
         shot(f'{theme}-off')  # Low +3, Mid -2, High +4; Low selected; 3EQ off
@@ -1323,7 +1321,7 @@ def eq3_captures(tmp, out, font):
         shot(f'{theme}-tabs-selected')
         keys(NEXT, NEXT, CENTRE); ui.shim_run(); assert ui.shim_click(b'Rock', 1)
         shot(f'{theme}-preset')  # Rock picked from Presets: PEQ plays, the sliders dimmed
-        ui.shim_e3_close()
+        ui.shim_close()
 
 def eq3_editor_check(lib, ui, tmp):
     """3EQ's page through its real keys, touch and timers, against the state PEQ shares."""
@@ -1343,7 +1341,7 @@ def eq3_editor_check(lib, ui, tmp):
     assert ui.shim_tab_touch(50); ui.shim_close()  # back to Simple, where the page opens after a boot
     before = active.read_bytes(); peq = bytes(state().peq)
     assert state().mode == EQ_PEQ and ui.shim_flag() == 1
-    assert ui.shim_e3_open() == 0 and title() == '' and active.read_bytes() == before
+    assert ui.shim_open() == 0 and title() == '' and active.read_bytes() == before
     # The wheel picks Mid (from Low) and Centre takes it: over a playing PEQ, 3EQ takes over at once
     # and PEQ's preset is kept. The wheel turns it in 0.5 dB steps: one save timer for the run, and
     # nothing written until it fires.
@@ -1398,19 +1396,19 @@ def eq3_editor_check(lib, ui, tmp):
     # Return leaves; leaving with Off held lets the preamp go.
     keys(PREV, PREV, PREV, CENTRE); assert state().hold == 1
     backs = ui.shim_backs(); ui.shim_e3_return(); assert ui.shim_backs() == backs + 1
-    ui.shim_e3_close(); s = state(); assert (s.mode, s.hold) == (EQ_OFF, 0)
+    ui.shim_close(); s = state(); assert (s.mode, s.hold) == (EQ_OFF, 0)
     assert lib.peq_load_active(C.byref(e)) and e.bypass == 1 and ui.shim_flag() == 0
     # PEQ's switch selects PEQ again; the 3EQ settings stay.
     ui.shim_open(); assert ui.shim_tab_touch(300) and ui.shim_click(b'Enabled Off', 1); s = state()
     assert s.mode == EQ_PEQ and bytes(s.peq) == peq and gains(s) == [0.5, 0, 0] and ui.shim_flag() == 1
     assert ui.shim_tab_touch(50); ui.shim_close()
-    ui.shim_e3_open(); assert ui.shim_e3_touch(0x100, 50, 70) == 0 and (state().mode, state().hold) == (EQ_OFF, 0)  # shown on: off
+    ui.shim_open(); assert ui.shim_e3_touch(0x100, 50, 70) == 0 and (state().mode, state().hold) == (EQ_OFF, 0)  # shown on: off
     assert ui.shim_e3_touch(0x100, 50, 70) == 0 and state().mode == EQ_3  # and back
-    ui.shim_e3_close(); assert state().mode == EQ_3 and ui.shim_flag() == 1
+    ui.shim_close(); assert state().mode == EQ_3 and ui.shim_flag() == 1
     # The tabs: the wheel reaches the bar above Simple's switch, Centre opens Advanced with the wheel
     # still on the bar; past it the list's first row, and back. Neither tab changes what plays.
     before = active.read_bytes()
-    ui.shim_e3_open(); keys(*[PREV] * 4, CENTRE); ui.shim_run()
+    ui.shim_open(); keys(*[PREV] * 4, CENTRE); ui.shim_run()
     assert ui.shim_click(b'Enabled Off', 2) and ui.shim_selection() == -1 and title() == ''
     keys(NEXT); assert ui.shim_selection() == 0
     assert not ui.shim_e3_key(NEXT)  # the list's own
@@ -1418,10 +1416,10 @@ def eq3_editor_check(lib, ui, tmp):
     keys(CENTRE); ui.shim_run(); assert not ui.shim_click(b'Enabled', 2)  # Simple: no list
     keys(NEXT, CENTRE); assert state().mode == EQ_OFF; keys(CENTRE)  # the switch, from the bar
     assert active.read_bytes() == before and state().mode == EQ_3
-    ui.shim_e3_close()
+    ui.shim_close()
     # Restarting with the Simple page still open must not keep its temporary Off attenuation.
     before = active.read_bytes(); ui.peq_boot(); assert active.read_bytes() == before  # 3EQ stays on
-    ui.shim_e3_open(); ui.shim_e3_touch(0x100, 50, 70)
+    ui.shim_open(); ui.shim_e3_touch(0x100, 50, 70)
     s = state(); assert (s.mode, s.hold) == (EQ_OFF, 1) and s.eq3.preamp < 0
     ui.peq_stock_eq(1); assert state().hold == 1  # live player updates keep the comparison
     before = active.read_bytes(); (active.parent/'peq-active.tmp').mkdir()
@@ -1431,7 +1429,7 @@ def eq3_editor_check(lib, ui, tmp):
     assert (after.mode, after.hold) == (EQ_OFF, 0)
     assert bytes(after.peq) == bytes(s.peq) and bytes(after.eq3) == bytes(s.eq3)
     assert lib.peq_load_active(C.byref(e)) and e.bypass == 1
-    ui.shim_e3_close()
+    ui.shim_close()
     after.mode = EQ_PEQ; assert lib.eq_save(C.byref(after))
     before = active.read_bytes(); ui.peq_boot(); assert active.read_bytes() == before  # PEQ stays on
     # Simple's Presets, between the switch and R: Advanced's Stock presets screen, Return back to Simple.
@@ -1444,7 +1442,7 @@ def eq3_editor_check(lib, ui, tmp):
         return [ui.shim_text(i, r, C.byref(px), C.byref(c)).decode('latin-1') for i in range(ui.shim_texts())][i]  # code points < 256, a byte each
     simple = lambda: not ui.shim_click(b'Enabled', 2) and not ui.shim_click(b'Rock', 2)  # no list
     eq3 = gains(); after.mode = EQ_3; assert lib.eq_save(C.byref(after)); before = active.read_bytes()
-    ui.shim_e3_open(); assert label() == 'Presets'
+    ui.shim_open(); assert label() == 'Presets'
     keys(PREV, PREV, CENTRE); ui.shim_run(); assert ui.shim_click(b'Rock', 2) and not ui.shim_click(b'Stock presets', 2)
     ui.shim_return(); assert simple() and active.read_bytes() == before
     keys(CENTRE); ui.shim_run(); assert ui.shim_click(b'Rock', 1)
@@ -1461,10 +1459,10 @@ def eq3_editor_check(lib, ui, tmp):
     presets = active.parent/'peq-presets'
     for f in presets.glob('Batch *.peq'): f.unlink()
     assert lib.peq_save(bytes(presets/'Kopfhörerbässe.peq'), C.byref(state().peq), 1) == 1
-    ui.shim_e3_open(); assert ui.shim_tab_touch(300)
+    ui.shim_open(); assert ui.shim_tab_touch(300)
     assert ui.shim_click(b'Presets', 1) and ui.shim_click('Kopfhörerbässe.peq'.encode(), 1) and ui.shim_click(b'Apply changes', 1)
     assert ui.shim_click(b'Enabled Off', 1) and state().mode == EQ_PEQ and ui.shim_tab_touch(50)
-    assert label(0) == 'Kopfhörerb'; ui.shim_e3_close()
+    assert label(0) == 'Kopfhörerb'; ui.shim_close()
     print('EQ Simple tab: entry without change, tabs, wheel and touch adjustment, coalesced saves, switch, held Off, reset, failed save and indicator passed.')
 
 # Drives patch/peq_player.c the way hciplayer's af chain does. Built 32-bit like the device,
@@ -1523,15 +1521,17 @@ static peq_preset active(double preamp, double gain) {
 
 static int negotiate(af_instance *af, af_data *in) { return af->control(af, 0x10000100, in); }
 
+static void *mapped_file(const char *path, size_t size) {
+    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    assert(fd >= 0 && !ftruncate(fd, size));
+    void *p = mmap(0, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    assert(p != MAP_FAILED && !close(fd));
+    return p;
+}
 /* The visualizer's tap (demo creates the file before the player maps it). */
 static vis_tap *tap_view(void) {
     static vis_tap *t;
-    if (!t) {
-        int fd = open(VIS_FILE, O_RDWR | O_CREAT, 0644);
-        assert(fd >= 0 && !ftruncate(fd, sizeof(vis_tap)));
-        t = mmap(0, sizeof(vis_tap), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        assert(t != MAP_FAILED && !close(fd));
-    }
+    if (!t) t = mapped_file(VIS_FILE, sizeof(vis_tap));
     return t;
 }
 
@@ -1557,12 +1557,7 @@ static void same(af_instance *af, peq_dsp *ref, int rate, int nch) {
 /* Crossfade (peq_player.c crossfade): demo's flag, one filter instance per track. */
 static volatile int *xfade_view(int ms) {
     static volatile int *f;
-    if (!f) {
-        int fd = open(XFADE_FILE, O_RDWR | O_CREAT, 0644);
-        assert(fd >= 0 && !ftruncate(fd, sizeof *f));
-        f = mmap(0, sizeof *f, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        assert(f != MAP_FAILED && !close(fd));
-    }
+    if (!f) f = mapped_file(XFADE_FILE, sizeof *f);
     *f = ms;
     return f;
 }
@@ -1588,12 +1583,6 @@ static unsigned block(af_instance *af, float *out, unsigned frames, unsigned *n,
  * crossfeed.c's filter on the same signal (crossfeed_check holds that to bs2b) at the level in the file; Mono Audio
  * slides it out; a gapless join carries its memory, and nothing else does; Crossfade comes after it. */
 static volatile int *feed_file, *mono_file;
-static void int_file(const char *path, volatile int **slot) {
-    int fd = open(path, O_RDWR | O_CREAT, 0644);
-    assert(fd >= 0 && !ftruncate(fd, sizeof(int)));
-    *slot = mmap(0, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    assert(*slot != MAP_FAILED && !close(fd));
-}
 static xfeed_dsp feed_want; /* the filter the blocks should come from */
 static void feed_signal(float *a, unsigned *n) { /* one block of 1024 frames from frame *n */
     for (unsigned i = 0; i < 1024; ++i, ++*n) a[2 * i] = 0.5f * sinf(0.01f * *n), a[2 * i + 1] = 0.25f * cosf(0.0137f * *n);
@@ -1661,8 +1650,8 @@ static void feed_check(void) {
     unsigned n = 0;
     unlink(PEQ_ACTIVE); /* the EQ bypassed: the filter runs for Crossfeed alone */
     xfade_view(0);
-    int_file(MONO_FILE, &mono_file);
-    int_file(CROSSFEED_FILE, &feed_file);
+    mono_file = mapped_file(MONO_FILE, sizeof(int));
+    feed_file = mapped_file(CROSSFEED_FILE, sizeof(int));
     *mono_file = *feed_file = 0;
     /* the watch is shared by every instance: a second's audio maps the file, then all read it alike */
     peq_length = 1000;
@@ -1925,14 +1914,7 @@ static void crossfade_check(void) {
 static void mono_check(void) {
     static float buf[2 * 1024];
     af_instance a;
-    int fd = open(MONO_FILE, O_RDWR | O_CREAT, 0644);
-    assert(fd >= 0 && !ftruncate(fd, sizeof(int)));
-    volatile int *f = mmap(0, sizeof *f, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    assert(f != MAP_FAILED && !close(fd));
-    int sf = open(SWAP_FILE, O_RDWR | O_CREAT, 0644);
-    assert(sf >= 0 && !ftruncate(sf, sizeof(int)));
-    volatile int *swap = mmap(0, sizeof *swap, PROT_READ | PROT_WRITE, MAP_SHARED, sf, 0);
-    assert(swap != MAP_FAILED && !close(sf));
+    volatile int *f = mapped_file(MONO_FILE, sizeof *f), *swap = mapped_file(SWAP_FILE, sizeof *swap);
     *swap = 1;
     *f = 1;
     unlink(PEQ_ACTIVE); /* bypass */
@@ -1958,10 +1940,7 @@ static void mono_check(void) {
 static void cast_check(void) {
     static float buf[2 * 1024];
     af_instance a;
-    int fd = open(CAST_FILE, O_RDWR | O_CREAT, 0644);
-    assert(fd >= 0 && !ftruncate(fd, sizeof(cast_tap)));
-    cast_tap *t = mmap(0, sizeof *t, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    assert(t != MAP_FAILED && !close(fd));
+    cast_tap *t = mapped_file(CAST_FILE, sizeof(cast_tap));
     t->magic = CAST_MAGIC, t->size = sizeof *t, t->mute = 1, t->want = CAST_CLOCK(now_ns());
     unlink(PEQ_ACTIVE); /* bypass */
     track(&a, CAST_RATE);
@@ -2959,9 +2938,9 @@ int main(void) {
     subprocess.run([str(binary)],check=True)
     print('Audio writer: partial frames retained, underrun retry, zero progress, output failures and end delay passed.')
 
-def spotify_check(tmp):
-    """Spotify's browser (spotify.c): Q2SPOT/1 replies cut in place and fields escaped."""
-    lib = compile_host(tmp, 'spotify.so', ROOT/'patch/spotify.c')
+def q2spot_check(tmp):
+    """Q2SPOT/1 (q2spot.c): replies cut in place and fields escaped."""
+    lib = compile_host(tmp, 'q2spot.so', ROOT/'patch/q2spot.c')
     def reply(text, max=50):
         buf, f = C.create_string_buffer(text), (C.c_char_p * (4 + 6 * max))()
         n = lib.spot_reply(buf, len(text), f, max)
@@ -2980,7 +2959,7 @@ def spotify_check(tmp):
     out = C.create_string_buffer(20)
     assert lib.spot_escape(b'a%b\tc\nd\re\xc3\xa9', out, 20) == 19 and out.value == b'a%25b%09c%0Ad%0De\xc3\xa9'
     assert lib.spot_escape(b'abc', out, 3) == -1 and lib.spot_escape(b'%', out, 3) == -1 and lib.spot_escape(b'%', out, 4) == 3
-    print('Spotify: Q2SPOT/1 replies, escapes and malformed input passed.')
+    print('Q2SPOT/1: replies, escapes and malformed input passed.')
 
 TIDAL_DL = r'''#include <assert.h>
 #include <dirent.h>
@@ -3097,7 +3076,7 @@ static void list(int total, int offset, int fail, int reopen) {
 }
 static void headset_manual(void) {}
 static int card_space(const char *d) { return 1; }
-static int stream_cache(int s) { return 2; }
+static int stream_cache(void) { return 2; }
 int stock_tidal_trampoline(const char *u) { return 0; }
 int stock_tidaltrack_trampoline(void *a, void *b, void *c, void *d) { return 0; }
 static int __xstat(int v, const char *p, unsigned *st) {
@@ -3183,8 +3162,10 @@ int main(void) {
 SHELF_SHIM = r"""
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
+unsigned long long now_ms_on(int clock) { struct timespec t; clock_gettime(clock, &t); return t.tv_sec * 1000ULL + t.tv_nsec / 1000000; } /* peq.c's */
 int card_path(const char *path) { return 1; } /* addon.c's */
-/* remove_extra's reads (spotify.c's, addon.c's): no q2app here; test/fw's test_netupdate.py checks it */
+/* remove_extra's reads (q2spot.c's, addon.c's): no q2app here; test/fw's test_netupdate.py checks it */
 unsigned state_read(const char *path, char *raw, unsigned size) { return 0; }
 void field(const char *raw, const char *key, char *out, unsigned n) { *out = 0; }
 int valid_id(const char *s) { return 0; }
@@ -3216,7 +3197,7 @@ def netupdate_check(tmp):
 
 def shelf_check(tmp, lib):
     """Q2 Shelf (netupdate.c): GitHub's release JSON, the unzip listing's checks, and an install and
-    remove of Rockbox, its themes, Spotify and the card apps on a scratch card, host unzip (Info-ZIP)
+    remove of Rockbox, its themes and a card app on a scratch card, host unzip (Info-ZIP)
     for busybox's."""
     import shutil, zipfile
     def release(json):
@@ -3262,8 +3243,8 @@ def shelf_check(tmp, lib):
                  1: zip_of(tmp/'themes.zip', [('INSTALL.txt', b'readme'), ('.rockbox/._fonts', b'mac'), (font, b'th'),
                                               ('.rockbox/wps/Big Theme.wps', b'w'), ('.rockbox/themes/._x.cfg', b'mac'),
                                               ('__MACOSX/.rockbox/._wps', b'mac')]),
-                 3: zip_of(tmp/'spotify.zip', [('.spotify/run', b'#!/bin/sh'), ('.spotify/librespot', b'ELF'),
-                                               ('.spotify/cache/credentials.json', b'theirs'), ('.spotify/.cache-size', b'1M')])}
+                 3: zip_of(tmp/'librespot.zip', [('.librespot/run', b'#!/bin/sh'), ('.librespot/q2-librespot', b'ELF'),
+                                                 ('.librespot/q2app', b'name=Spotify\n')])}
     # sources.list's lines into the apps: the id less "q2-", Q2 Pod's own by their repo's name.
     class App(C.Structure):
         _fields_ = [('name', C.c_char * 32), ('id', C.c_char * 16), ('repo', C.c_char * 80), ('dir', C.c_char * 17),
@@ -3275,21 +3256,20 @@ def shelf_check(tmp, lib):
     scratch = (App * 16)()
     assert sources('# a comment\n\n  me/q2-foo  Foo Bar \r\nme/plain\nx/q2-librespot\nx/q2-rockbox-themes Themes\n', scratch) == [
         ('me/q2-foo', 'Foo Bar', 'foo', '.foo', '.foo/q2-foo', ''), ('me/plain', 'plain', 'plain', '.plain', '.plain/q2-plain', ''),
-        ('x/q2-librespot', 'q2-librespot', 'spotify', '.spotify', '.spotify/librespot', "'.spotify/cache/*' .spotify/.cache-size"),
+        ('x/q2-librespot', 'q2-librespot', 'librespot', '.librespot', '.librespot/q2-librespot', ''),
         ('x/q2-rockbox-themes', 'Themes', 'themes', '.rockbox', '', '.rockbox/config.cfg')]
     for bad in ('me/q2-Foo', 'me/q2-a;b', 'me/q2-' + 'a' * 16, 'me', '/q2-x', 'm e/q2-x', 'me/q2-x/y', 'me/q2-x a\x01b',
-                'me/q2-spotify', 'me/q2-x N' + 'n' * 31, 'a.b/q2-x', 'me/..'):
+                'me/q2-x N' + 'n' * 31, 'a.b/q2-x', 'me/..'):
         assert sources(bad, scratch) == [], bad
     assert [a[2] for a in sources('a/q2-x\nb/q2-x\nc/x\n', scratch)] == ['x']  # a repeated id: the first
     assert len(sources(''.join(f'me/q2-a{i}\n' for i in range(20)), scratch)) == 16
     assert [a[2] for a in sources('a/q2\nb/q2-tidal\nc/downpic\nd/q2-tidal2\n', scratch)] == ['tidal2']  # never the firmware's folders
     own = {m for f in (ROOT/'patch').glob('*.[ch]')
-           for m in re.findall(r'(?:mmc/|CARD "/)\.([a-z0-9-]+)["/]', f.read_text())} - {'rockbox', 'spotify'}  # card apps the firmware knows by path
-    own -= {'soloify'}  # M1 Plus's Soloify (peq.h SOLOIFY_DIR): a card app there, not a firmware folder
+           for m in re.findall(r'(?:mmc/|CARD "/)\.([a-z0-9-]+)["/]', f.read_text())} - {'rockbox'}  # card apps the firmware knows by path
     assert own and not [x for x in own if sources(f'a/q2-{x}\n', scratch)], own  # every card folder of the firmware's
     C.c_int.in_dll(lib, 'shelf_n').value = len(sources((ROOT/'sources.list').read_text()))
     ids = [a.id.decode() for a in apps[:7]]
-    assert ids == ['rockbox', 'themes', 'rockwheel', 'spotify', 'deezer', 'soulseek', 'filebrowser'], ids
+    assert ids == ['rockbox', 'themes', 'rockwheel', 'librespot', 'deezer', 'soulseek', 'filebrowser'], ids
     def install(i, zip_path):
         shutil.rmtree(staging, ignore_errors=True); staging.mkdir(parents=True); (card/'.q2/apps').mkdir(exist_ok=True)
         shutil.copy(zip_path, staging/f'{ids[i]}.part')
@@ -3300,23 +3280,24 @@ def shelf_check(tmp, lib):
     def tree():
         return sorted(str(f.relative_to(card)) for f in card.rglob('*') if f.is_file() and '.q2' not in f.parts)
     def files(i): return (card/f'.q2/apps/{ids[i]}.files').read_text().split('\n')[:-1]
-    shutil.rmtree(card, ignore_errors=True); (card/'.rockbox').mkdir(parents=True); (card/'.spotify/cache').mkdir(parents=True)
-    (card/'.rockbox/config.cfg').write_bytes(b'mine'); (card/'.spotify/cache/credentials.json').write_bytes(b'login')
-    (card/'.spotify/.cache-size').write_bytes(b'4096M'); (card/'Music').mkdir(); (card/'Music/a.flac').write_bytes(b'song')
+    shutil.rmtree(card, ignore_errors=True); (card/'.rockbox').mkdir(parents=True); (card/'.librespot/cache').mkdir(parents=True)
+    (card/'.rockbox/config.cfg').write_bytes(b'mine'); (card/'.librespot/cache/credentials.json').write_bytes(b'login')
+    (card/'Music').mkdir(); (card/'Music/a.flac').write_bytes(b'song')
     for i in synthetic: assert install(i, synthetic[i]) == 0, i
     have = tree()
-    assert '.rockbox/rockbox' in have and '.spotify/librespot' in have and font in have and 'INSTALL.txt' not in have
+    assert '.rockbox/rockbox' in have and '.librespot/q2-librespot' in have and font in have and 'INSTALL.txt' not in have
     assert not [f for f in have if '/._' in f or f.startswith('__MACOSX')] and not list(staging.parent.glob('staging'))
-    assert (card/'.rockbox/config.cfg').read_bytes() == b'mine' and (card/'.spotify/cache/credentials.json').read_bytes() == b'login'
-    assert (card/'.spotify/.cache-size').read_bytes() == b'4096M' and not [f for f in files(3) if 'cache' in f]
-    assert set(files(0)) | set(files(1)) | set(files(3)) == set(have) - {'.rockbox/config.cfg', '.spotify/cache/credentials.json', '.spotify/.cache-size', 'Music/a.flac'}
+    # a card app's own files (its login) are not the zip's: an install leaves them, and they aren't its listed files
+    assert (card/'.rockbox/config.cfg').read_bytes() == b'mine' and (card/'.librespot/cache/credentials.json').read_bytes() == b'login'
+    assert not [f for f in files(3) if 'cache' in f]
+    assert set(files(0)) | set(files(1)) | set(files(3)) == set(have) - {'.rockbox/config.cfg', '.librespot/cache/credentials.json', 'Music/a.flac'}
     assert font in files(0) and font in files(1)
     assert install(0, synthetic[0]) == 0 and tree() == have  # an update: the same files again
     lib.shelf_remove(1)  # the themes: the font Rockbox lists stays, and so does Rockbox
     assert font in tree() and '.rockbox/rockbox' in tree() and not set(files(1) if (card/'.q2/apps/themes.files').exists() else []) and \
         not [f for f in tree() if f in set(have) - set(files(0)) and f.startswith('.rockbox/') and f != '.rockbox/config.cfg']
     lib.shelf_remove(0); lib.shelf_remove(3)
-    assert tree() == ['.rockbox/config.cfg', '.spotify/.cache-size', '.spotify/cache/credentials.json', 'Music/a.flac']
+    assert tree() == ['.rockbox/config.cfg', 'Music/a.flac']  # a card app's folder goes whole, its login too
     assert [d.name for d in (card/'.rockbox').iterdir()] == ['config.cfg'] and not list((card/'.q2/apps').iterdir())
     # A failed codec replacement must leave the old binary and installed file list intact.
     (card/'.rockbox/rockbox').write_bytes(b'old')
@@ -3535,7 +3516,7 @@ def tidal_check(tmp):
 #define tk_snprintf snprintf
 struct dirent { char d_name[16]; };
 static int fail, left, cursor, attempts, choice = 2;
-static int stream_cache(int spotify) { assert(!spotify); return choice; } /* 512 << choice MB */
+static int stream_cache(void) { return choice; } /* 512 << choice MB */
 static void *opendir(const char *p) { cursor=0; return (void *)1; }
 static struct dirent *readdir(void *d) {
     static struct dirent e;
@@ -3562,7 +3543,6 @@ int main(void) {
     binary = tmp/'tidal_trim'
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', str(source), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=5)
-    import re
     # tag()'s flac test: the end of the copy's name, not a title that holds ".flac.tmp".
     flac = re.search(r'int flac = (.*?);', (ROOT/'patch/tidal.c').read_text()).group(1)
     (tmp/'tidal_flac.c').write_text('#include <assert.h>\n#include <string.h>\nstatic int f(const char *tmp) { unsigned n = strlen(tmp); return ' + flac + '; }\n'
@@ -3600,7 +3580,7 @@ if __name__ == '__main__':
         scrobble_check(tmp)
         video_check(tmp)
         audio_writer_check(tmp)
-        spotify_check(tmp)
+        q2spot_check(tmp)
         tidal_check(tmp)
         shelf_check(tmp, netupdate_check(tmp))
         online_check(tmp)

@@ -188,7 +188,7 @@ assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_co
 # The row, after Charge Limit: off by default and saved as SMARTWIFI. Turned off while Smart Wi-Fi has
 # the radio off, the user's Wi-Fi comes back, unsaved, and is left alone.
 m,rows,texts,icons,click=settings_page('power','scroll_view_powermanager',cls=SmartMachine,config={'SMARTWIFI':'0'})
-assert texts()==['Standby Limit: Off','Charge Limit (80%)','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History'] and icons[3]=='wifiset_wifi'
+assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History'] and icons[3]=='wifiset_wifi'
 assert switch_image(m,rows[3])=='switch_off' and click(3)==[(1,'Q2POD','SMARTWIFI')] and switch_image(m,rows[3])=='switch_on'
 m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==0
 assert click(3)==[(0,'Q2POD','SMARTWIFI')] and switch_image(m,rows[3])=='switch_off'
@@ -225,10 +225,10 @@ for case,setup,kept in CASES:
     m=SmartMachine(); setup(m); m.pass_(1); m.pass_(SW_IDLE)
     assert (not m.switch())==kept and (kept or m.flag()==0),case
 passed()
-# The payload's own users hold it on while they run: librespot, a card app, an upload,
+# The payload's own users hold it on while they run: a card app, an upload,
 # Network Update's download or an Apps job, Download Album Lyrics and a Tidal download.
 
-for name in ('spot_running','addon_running','scrobble_busy','netupdate_busy','album_lyrics_busy','tidal_busy'):
+for name in ('addon_running','scrobble_busy','netupdate_busy','album_lyrics_busy','tidal_busy'):
     for busy in (0,2):
         m=SmartBusy(name,busy); m.pass_(1); m.pass_(SW_IDLE); assert (not m.switch())==bool(busy),(name,busy)
 passed()
