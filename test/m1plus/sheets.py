@@ -153,12 +153,8 @@ def np(s, out):
         tiles = [a for c, layout in layouts.items() for shot in sorted((out/f't{t}-c{c}').glob('*.png'))
                  for a in ('-label', f'{layout}: {shot.stem[3:]}', str(shot))]
         s.sheet(tiles, f'{len(steps)}x{len(layouts)}', '200x+6+6', out/f'np-{theme}.png')
-    if not s.args.light and 0 in layouts:  # boot.py's checks of the fake Soloify's page don't know Light Mode's
-        boot.soloify(s.build, out/'soloify', tuple(themes))
-        for t, theme in themes.items():
-            shots = [out/f't{t}-c0/00-art.png', out/f't{t}-c0/05-volume.png', *(out/f'soloify/t{t}-{k}.png' for k in ('page', 'volume', 'scrub', 'message'))]
-            labels = ('local', 'local: volume', 'Soloify', 'Soloify: volume', 'Soloify: scrub', 'Soloify: no track')
-            s.sheet([a for label, path in zip(labels, shots) for a in ('-label', label, str(path))], f'{len(shots)}x1', '240x+6+6', out/f'pages-{theme}.png')
+    if not s.args.light and 0 in layouts:
+        boot.source_apps(s.build, out/'source')
 
 
 def pill(shot, y, height=72):

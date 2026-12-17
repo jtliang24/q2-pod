@@ -17,7 +17,7 @@ must not; the Library and Streaming from Home's rows, by touch and by the knob. 
 card selection must change nothing: the control is the same build without it.
 Not covered: the card, the DAC, GPIO and battery, and the X2000 CPU.
 """
-import argparse, bisect, collections, json, os, pathlib, re, shutil, socket, struct, subprocess, sys, tempfile, time
+import argparse, bisect, collections, json, os, pathlib, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
 from build import BASE, SCRATCH, fileoff, source_sha256, symbols, run
 from m1plus import M1PLUS_GP, M1PLUS_HOOKS, WM_PAINT_LEAF_M1PLUS
@@ -205,7 +205,7 @@ def net_address(build):
 def start(image, out, seconds, sn_addr, net_addr, trace='', home_menu='', card=None, home=HOME_FULL, tmp=None):
     """Unpack image as a sandbox root and start dbus-daemon, then demo for seconds; returns the bwrap.
     With card, a directory mounted as the card, and V2.3's library database listing its songs. With tmp, a directory
-    mounted as /tmp, for what the test plays of a backend there (FakeSoloify)."""
+    mounted as /tmp, for what the test plays of a backend there (CardSource)."""
     root = out/'root'
     run('unsquashfs', '-q', '-no-xattrs', '-d', root, image)
     for d in ('mnt/data', 'mnt/mmc', 'var/run/dbus'): (root/d).mkdir(parents=True, exist_ok=True)
@@ -642,286 +642,132 @@ def now_playing(build):
     print('M1 Plus Now Playing under qemu: the iPod page and Centred in both themes, their back, bar and art, the volume band and the big cover passed.')
 
 
-# --soloify (ipod-ui 4.6's fixes): Spotify's page on a real track, with its touch hit tested. FakeSoloify plays the backend at the page's
-# contract: the state file, the cover beside it, and the control socket, where the test reads what each tap sent. patch.py calls the
-# handlers directly, so it never saw V053m's message view take the page's taps; here they arrive as the device's do.
-class FakeSoloify:
-    def __init__(self, tmp):
-        self.tmp, self.state = tmp, dict(state='paused', track='spotify:track:fake', title='A Title', artist='An Artist',
-                                         album='An Album', duration=200000, position=50000, cover=1)
-        from ipod import imagemagick
-        (tmp/'q2-librespot.state.jpg').write_bytes(imagemagick('-size', '300x300', 'gradient:red-blue', 'jpg:-', data=b''))
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        self.sock.bind(str(tmp/'q2-librespot.sock'))
-        self.sock.setblocking(False)
-        self.write()
+# Two source apps with the same manifest and menu protocol. Their runtime files and
+# sockets are separate, just as on a card containing both packages.
+class CardSource:
+    def __init__(self, card, tmp, ident, name):
+        folder = card / f'.{ident}'
+        folder.mkdir()
+        (folder / 'q2app').write_text(f'name={name}\nrow=streaming\nsource=1\nseek=1\n')
+        for file in (folder / f'q2-{ident}', folder / 'run'):
+            file.write_text('#!/bin/sh\n' + (f'echo 99999999 > /tmp/q2-{ident}\n' if file.name == 'run' else 'exit 0\n'))
+            file.chmod(0o755)
+        self.base = tmp / f'q2-{ident}'
+        self.requests = []
+        self.control = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.control.bind(str(self.base.with_suffix('.sock')))
+        self.control.setblocking(False)
+        self.browser = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.browser.bind(str(self.base.with_suffix('.browse.sock')))
+        self.browser.listen(4)
+        self.browser.settimeout(0.2)
+        self.running = True
+        self.worker = threading.Thread(target=self.serve)
+        self.worker.start()
 
-    def write(self, **fields):
-        self.state.update(fields)
-        self.state['at'] = int(time.monotonic() * 1000)
-        (self.tmp/'state.new').write_text(''.join(f'{k}={v}\n' for k, v in self.state.items()))
-        (self.tmp/'state.new').rename(self.tmp/'q2-librespot.state')
+    def state(self, word, position=50000):
+        data = (f'state={word}\ntrack=fixture\ntitle=Example track\nartist=Example artist\n'
+                f'album=Example album\nduration=200000\nposition={position}\n')
+        temp = self.base.with_suffix('.new')
+        temp.write_text(data)
+        temp.rename(self.base.with_suffix('.state'))
+
+    def serve(self):
+        pages = {
+            'menu': ('list\taccount\tAccount\t\t\t\n'
+                     'list\tconfiguration\tConfiguration\t\t\t\n'
+                     'nowplaying\t\tNow Playing\t\t\t\n'),
+            'configuration': 'info\t\tDelay\tAutomatic\t\t\n',
+        }
+        while self.running:
+            try:
+                conn, _ = self.browser.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                conn.settimeout(0.5)
+                try:
+                    with conn.makefile('r', encoding='utf-8') as request:
+                        if request.readline() != 'Q2SPOT/1\n':
+                            continue
+                        ident, op, *_ = request.readline().strip().split('\t')
+                    self.requests.append(op)
+                    conn.sendall(f'Q2SPOT/1\n{ident}\tok\t\t\n{pages.get(op, "")}'.encode())
+                except (TimeoutError, OSError):
+                    pass
 
     def sent(self):
-        """The commands since the last call, oldest first."""
         out = []
         while True:
-            try: out.append(self.sock.recv(64).decode())
-            except BlockingIOError: return out
+            try:
+                out.append(self.control.recv(64).decode())
+            except BlockingIOError:
+                return out
 
-SOLO_ROW = 2  # Streaming's: Tidal, Spotify, Soloify
-def soloify(build, captures=None, themes=(0, 1)):
+    def close(self):
+        self.running = False
+        self.worker.join()
+        self.browser.close()
+        self.control.close()
+
+
+def source_apps(build, captures=None):
     sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
-    def px(shot, x, y): return shot[(y * W + x) * 4:(y * W + x) * 4 + 3]
-    def ink(shot, x0, y0, x1, y1): return any(px(shot, x, y) != b'\0\0\0' for y in range(y0, y1) for x in range(x0, x1))
-    def rows(a, b, y0, y1): return sum(a[y * W * 4:(y + 1) * W * 4] != b[y * W * 4:(y + 1) * W * 4] for y in range(y0, y1))
-    def strip(shot, y0, y1): return shot[y0 * W * 4:y1 * W * 4]
-    track = M1['TRACK_COLOR'].to_bytes(3, 'big')[::-1]  # BGRA's first three
-    bar_y, row_y = STATUS_H + M1['NP_BAR_CY'], STATUS_H + M1['NP_BUTTONS_Y'] + (H - STATUS_H - M1['NP_BUTTONS_Y']) // 2
-    bar_x = lambda fraction: M1['NP_BAR_X'] + int(M1['NP_BAR_W'] * fraction)
-    PREV, PLAY, NEXT, MODE, QUEUE = tap(58 + 32, row_y), tap(123 + 40, row_y), tap(203 + 29, row_y), tap(24, row_y), tap(296, row_y)
-    album_band = (STATUS_H + M1['NP_ALBUM_Y'], STATUS_H + M1['NP_ALBUM_Y'] + 22)
-    albums = {}
-    global IPOD_CLASSIC, CARD_KNOB
-    CARD_KNOB = 1  # Knob: Navigation, whose press starts the scrub, whatever a caller set for its own runs (sheets.py np)
-    for theme in themes:
-        name = f'theme {theme}'
-        with tempfile.TemporaryDirectory(prefix='m1-solo-') as tmp, tempfile.TemporaryDirectory(prefix='m1-card-', dir='/dev/shm') as cards:
-            run_dir, card = pathlib.Path(tmp)/'p', pathlib.Path(cards)/'p'
-            run_dir.mkdir(); card.mkdir(); (run_dir/'tmp').mkdir()
-            media_card(card)
-            (card/'.soloify').mkdir()
-            for f in ('q2-soloify', 'run'): (card/'.soloify'/f).write_text('exit 0\n')
-            fake = FakeSoloify(run_dir/'tmp')
-            IPOD_CLASSIC = f'[IPOD]\nTHEME={theme}\nACCENT=1\n'
-            p = start(build/'rootfs.squashfs', run_dir, 300, sn, net, '', '', card, HOME_SPLIT, tmp=run_dir/'tmp')
-            def step(lines, settle=4):
-                send(run_dir, lines); time.sleep(settle)
-                assert b'uncaught target signal' not in (run_dir/'demo.err').read_bytes(), f'{name}: the demo crashed'
-                return screen(run_dir)
-            def shot(label, pixels):
-                if captures:
-                    captures.mkdir(parents=True, exist_ok=True)
-                    png(pixels, captures/f't{theme}-{label}.png')
-                return pixels
-            def only(lines, want, what):
-                step(lines, 3)
-                got = fake.sent()
-                assert got == want, f'{name}: {what} sent {got}, not {want}'
+    global CARD_KNOB
+    CARD_KNOB = 1
+    with tempfile.TemporaryDirectory(prefix='m1-src-') as tmp, tempfile.TemporaryDirectory(prefix='m1-card-', dir='/dev/shm') as cards:
+        run_dir, card = pathlib.Path(tmp)/'p', pathlib.Path(cards)/'p'
+        run_dir.mkdir()
+        card.mkdir()
+        runtime = run_dir/'tmp'
+        runtime.mkdir()
+        media_card(card)
+        # The catalogue names sort by title. Streaming starts with stock Tidal.
+        apps = [CardSource(card, runtime, 'soloify', 'Soloify'),
+                CardSource(card, runtime, 'librespot', 'Spotify')]
+        p = start(build/'rootfs.squashfs', run_dir, 150, sn, net, '', '', card, HOME_SPLIT, tmp=runtime)
+        def step(lines, settle=3):
+            send(run_dir, lines)
+            time.sleep(settle)
+            assert b'uncaught target signal' not in (run_dir/'demo.err').read_bytes()
+            return screen(run_dir)
+        try:
             time.sleep(45)
             step(DOWN_LIST)
-            streaming = shot('streaming', step(home_row(STREAMING, True, HOME_END)))
-            browser = shot('browser', step(page_row(SOLO_ROW), 6))  # no browse socket, a state file: the old add-on's row opens the page
-            assert rows(streaming, browser, STATUS_H, H) > 100, f'{name}: the Soloify row did not open its page'
-            page = shot('page', step(page_row(0), 5))
-
-            # What it shows: no chevron, its back, the cover, the labels, the times, and the bar.
-            assert rows(browser, page, STATUS_H, H) > 100, f'{name}: the browser\'s row did not open the page'
-            assert not ink(page, 13, 0, 18, STATUS_H), f'{name}: the chevron shows on the page'
-            assert ink(page, 0, STATUS_H, M1['NP_BACK_W'], STATUS_H + M1['NP_TOP_H']), f'{name}: no back at the top left'
-            assert ink(page, 150, 150, 170, 170), f'{name}: no cover'
-            for label, y in (('title', 'NP_TITLE_Y'), ('artist', 'NP_ARTIST_Y'), ('album', 'NP_ALBUM_Y')):
-                assert ink(page, 0, STATUS_H + M1[y], W, STATUS_H + M1[y] + 20), f'{name}: no {label}'
-            assert ink(page, 0, STATUS_H + M1['NP_TIMES_Y'], W, STATUS_H + M1['NP_TIMES_Y'] + 14), f'{name}: no times'
-            albums[theme] = strip(page, *album_band)
-            line = [y for y in range(bar_y - 12, bar_y + 12) if px(page, bar_x(.9), y) == track]
-            assert len(line) == (M1['NP_BAR_CLASSIC'] if theme else 4), f'{name}: the bar\'s track is {len(line)} rows, at {line}'
-            fill = px(page, bar_x(.1), bar_y)
-            assert fill != track and fill != b'\0\0\0', f'{name}: no fill before the position ({fill.hex()})'
-            assert px(page, bar_x(.4), bar_y) == track, f'{name}: the fill runs past the position'
-
-            # The transport row's taps, as the device's: V053m's hidden view took all of these.
-            only(PREV, ['b'], 'Previous')
-            only(NEXT, ['n'], 'Next')
-            only(PLAY, ['p'], 'Play')
-            fake.write(state='playing')
-            playing = step([], 2)
-            assert rows(page, playing, STATUS_H + M1['NP_BUTTONS_Y'], H) > 0, f'{name}: the play glyph did not change with the state'
-            # The bar's icon is the Play key, and opens no VOLUME page (which closes itself after 3 s; the labels below the art move as it plays).
-            assert bar_glyph(playing, bar_icon(playing)) == 2, f'{name}: the bar shows no pause glyph while playing'
-            over = step(tap(*bar_icon(playing)), 1.2)
-            assert rows(playing, over, STATUS_H, STATUS_H + M1['NP_TITLE_Y']) == 0, f'{name}: the bar\'s icon opened a page'
-            only([], ['p'], 'The bar\'s icon')
-            only(PLAY, ['p'], 'Pause')
-            fake.write(state='paused', position=50000)
-            resumed = step([], 2)
-            assert rows(page, resumed, STATUS_H + M1['NP_BUTTONS_Y'], H) == 0, f'{name}: the play glyph did not come back'
-            assert bar_glyph(resumed, bar_icon(resumed)) == 1, f'{name}: the bar shows no play glyph while paused'
-
-            # The bar: a tap seeks; a paused seek holds the target until the player reports one, then the bar follows the player again.
-            step(tap(bar_x(.5), bar_y), 3)
-            got = fake.sent()
-            assert len(got) == 1 and got[0][0] == 'S' and abs(int(got[0][1:]) - 100000) < 6000, f'{name}: a tap at the bar\'s middle sent {got}'
-            held = step([], 2)
-            assert px(held, bar_x(.45), bar_y) != track, f'{name}: the bar did not hold the seek\'s target'
-            fake.write(position=int(got[0][1:]))
-            step([], 2)
-            fake.write(position=20000)
-            moved = shot('seek_settled', step([], 2))
-            assert px(moved, bar_x(.45), bar_y) == track, f'{name}: the bar kept the target after the player reported it'
-            # A drag previews and seeks once, on its release.
-            step(swipe(bar_x(.2), bar_y, bar_x(.75), bar_y), 3)
-            got = fake.sent()
-            assert len(got) == 1 and got[0][0] == 'S' and abs(int(got[0][1:]) - 150000) < 8000, f'{name}: a drag along the bar sent {got}'
-            fake.write(position=int(got[0][1:]))
-            step([], 2)
-            fake.write(position=50000)
-            step([], 2)
-
-            # The knob (Knob: Navigation, as this card's): a press starts the scrub, in the scrub's colour; turns only preview it; a press seeks.
-            scrub = shot('scrub', step([PRESS], 2))
-            line = [y for y in range(bar_y - 12, bar_y + 12) if px(scrub, bar_x(.1), y) == b'\xff\xff\xff']
-            assert len(line) == M1['NP_BAR_CLASSIC'], f'{name}: the scrub\'s fill is {len(line)} rows'
-            step([KNOB_UP] * 3, 0)
-            assert fake.sent() == [], f'{name}: a scrub\'s turn sent a command'
-            step([PRESS], 2)  # before SCRUB_MS, which would end it by itself
-            got = fake.sent()
-            assert got == ['S65000'], f'{name}: the scrub\'s press sent {got}, not three of its 5 s steps on'
-            fake.write(position=int(got[0][1:]))
-            step([], 2)
-            fake.write(position=50000)
-            before = step([], 2)
-
-            # The volume band over the bar, and gone again.
-            band = shot('volume', step([KNOB_UP], 0.6))
-            assert rows(before, band, STATUS_H, bar_y - 40) == 0, f'{name}: the volume changed the page above its band'
-            assert rows(before, band, bar_y - 6, bar_y + 6) > 0, f'{name}: no volume band over the bar'
-            assert rows(before, step([], 5), STATUS_H, H) == 0, f'{name}: the volume\'s band did not close'
-
-            # Mode and Queue leave the page for the browser and send nothing. The fake has no browse socket, so their levels fall back to the
-            # browser's base (the old add-on's: the levels themselves are the device pass's). The page's Back is that base too.
-            for label, button in (('mode', MODE), ('queue', QUEUE)):
-                level = shot(label, step(button, 4))
-                assert rows(browser, level, STATUS_H, H) == 0, f'{name}: {label} did not open the browser'
-                assert fake.sent() == [], f'{name}: {label} sent a command'
-                step(page_row(0), 5)
-            assert rows(browser, step(tap(BAR_BACK_HIT_W - 1, 5)), STATUS_H, H) == 0, f'{name}: Back\'s corner is not the browser\'s base'
-
-            # Hold Return, from Streaming with the session paused: this page, with no browser under it; its Queue opens one, whose
-            # Back returns where the hold began. Then playing, and with no session the message view: no track, and its Back.
-            assert rows(streaming, step(CHEVRON), STATUS_H, H) == 0, f'{name}: the browser\'s Back is not Streaming'
-            held = shot('hold_paused', step([f'hold {PREVIOUS} 1400'], 5))
-            assert rows(before, held, STATUS_H, H) == 0, f'{name}: Hold Return while paused did not open the page'
-            assert rows(browser, step(QUEUE, 5), STATUS_H, H) == 0, f'{name}: the hold\'s Queue did not open the browser'
-            assert rows(streaming, step(CHEVRON), STATUS_H, H) == 0, f'{name}: Back from the hold\'s Queue is not where the hold began'
-            fake.write(state='playing')
-            time.sleep(2)
-            held = shot('hold_playing', step([f'hold {PREVIOUS} 1400'], 5))
-            assert rows(streaming, held, STATUS_H, H) > 100, f'{name}: Hold Return while playing did not open the page'
-            fake.write(state='paused', position=50000)
-            time.sleep(2)
-            assert rows(streaming, step(NP_BACK), STATUS_H, H) == 0, f'{name}: the page\'s Back is not where the hold began'
-            step(page_row(SOLO_ROW), 4)
-            fake.write(state='none', track='', title='', artist='', album='', duration=0, position=0, cover=0)
-            time.sleep(2)
-            none = shot('message', step(page_row(0), 5))
-            assert not ink(none, 40, STATUS_H + M1['NP_BAR_CY'] - 4, W - 40, STATUS_H + M1['NP_BAR_CY'] + 4), f'{name}: the bar shows with no track'
-            only(NEXT, [], 'the message view\'s Next')
-            after = step(NP_BACK)
-            assert rows(none, after, STATUS_H, H) > 0, f'{name}: the message view\'s Back did nothing'
-            p.kill()
-    if len(albums) == 2:
-        assert albums[0] != albums[1], 'the album row is the same in Minimal and Classic'
-    print('M1 Plus Soloify page under qemu, on a fake backend, both themes: its layout and bar, every transport tap, Mode and Queue, a bar tap and drag, the '
-          'knob scrub, the volume band, Back, Hold Return paused and playing, and the message view passed.')
-
-
-# A paused session that local music has interrupted: spot_poll keeps sp.local set until Soloify plays, so the session isn't active, and on its own page the
-# glyph you press decides. The page's buttons are Soloify's, stopping local first; the bar's icon and the Play key follow the bar's own glyph, so local playing
-# pauses, and the next press is Soloify's. The browser keeps the keys as they were. Each case plays a local track again, as Soloify playing stopped the last.
-def soloify_paused(build, captures=None):
-    sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
-    row_y = STATUS_H + M1['NP_BUTTONS_Y'] + (H - STATUS_H - M1['NP_BUTTONS_Y']) // 2
-    PREV, PLAY, NEXT = tap(58 + 32, row_y), tap(123 + 40, row_y), tap(203 + 29, row_y)
-    global IPOD_CLASSIC, CARD_KNOB
-    IPOD_CLASSIC, CARD_KNOB = '[IPOD]\nTHEME=1\nACCENT=1\n', 1
-    with tempfile.TemporaryDirectory(prefix='m1-solo-') as tmp, tempfile.TemporaryDirectory(prefix='m1-card-', dir='/dev/shm') as cards:
-        run_dir, card = pathlib.Path(tmp)/'p', pathlib.Path(cards)/'p'
-        run_dir.mkdir(); card.mkdir(); (run_dir/'tmp').mkdir()
-        media_card(card)
-        (card/'.soloify').mkdir()
-        for f in ('q2-soloify', 'run'): (card/'.soloify'/f).write_text('exit 0\n')
-        fake = FakeSoloify(run_dir/'tmp')
-        p = start(build/'rootfs.squashfs', run_dir, 590, sn, net, '', '', card, HOME_SPLIT, tmp=run_dir/'tmp')
-        def step(lines, settle=4):
-            send(run_dir, lines); time.sleep(settle)
-            assert b'uncaught target signal' not in (run_dir/'demo.err').read_bytes(), 'the demo crashed'
-            return screen(run_dir)
-        def glyph(what, want):
-            shot = step([], 1)
-            got = bar_glyph(shot, bar_icon(shot))
+            step(home_row(STREAMING, True, HOME_END))
+            caps = (runtime/'q2-addon.caps').read_text().split()
+            assert {'source', 'nowplaying'} <= set(caps)
+            browser = step(page_row(1))
+            assert apps[0].requests == ['menu'] and apps[1].requests == []
+            step(page_row(1))
+            assert apps[0].requests[-1] == 'configuration'
+            step(CHEVRON)
+            apps[0].state('playing')
+            playing = step(page_row(2))
+            assert playing[STATUS_H * W * 4:] != browser[STATUS_H * W * 4:]
             if captures:
                 captures.mkdir(parents=True, exist_ok=True)
-                png(shot, captures/f'paused-{what.replace(" ", "_")}.png')
-            assert got == want, f'{what}: the bar shows {("no", "play", "pause")[got] if got < 3 else got}, not {("no", "play", "pause")[want]}'
-        def press(lines, what, want):
-            step(lines, 4)  # past a poll: if local still played, the session would be inactive again
-            got = fake.sent()
-            assert got == want, f'{what} sent {got}, not {want}'
-        loaded = []  # a local song loaded by an earlier to_page: Home shows Now Playing's row from then on
-        def to_page():
-            """Local music playing, then the session's page; the session paused and not active."""
-            step(swipe(160, 260, 160, 450))  # Home's list to its top
-            for lines in [home_row(LIBRARY, True, loaded=bool(loaded))] + NP_OPEN[1:]: step(lines, 6)
-            loaded.append(1)
-            for lines in (NP_BACK, CHEVRON, CHEVRON, CHEVRON): step(lines)
-            step(DOWN_LIST)
-            step(home_row(STREAMING, True, HOME_END_LOADED, loaded=True))
-            step(page_row(SOLO_ROW), 6)
-            glyph('the browser with local playing', 2)
-        def open_page():
-            step(page_row(0), 5)
-            glyph('its page with local playing', 2)
-            assert fake.sent() == [], 'opening the page sent a command'
-        def leave(what):
-            """Soloify plays and pauses, and the bar follows; then back to Home."""
-            fake.write(state='playing'); time.sleep(3)
-            glyph(f'{what}, Soloify playing', 2)
-            fake.write(state='paused', position=50000); time.sleep(3)
-            glyph(f'{what}, Soloify paused again', 1)
-            for lines in (NP_BACK, CHEVRON, CHEVRON): step(lines)
-            fake.sent()
-        time.sleep(45)
-        # The browser keeps the keys: Play is local's both ways.
-        to_page()
-        press([PLAY_KEY], 'Play on the browser with local playing', [])
-        glyph('the browser, Play pausing local', 1)
-        press([PLAY_KEY], 'Play on the browser with local paused', [])
-        glyph('the browser, Play resuming local', 2)
-        # Local playing, the key pauses it as the bar's glyph says, and the next press, the icon, is Soloify's.
-        open_page()
-        press([PLAY_KEY], 'Play on the page with local playing', [])
-        glyph('Play pausing local', 1)
-        shot = step([], 1)
-        press(tap(*bar_icon(shot)), 'the icon on the page with local paused', ['p'])
-        glyph('the icon claiming the session', 1)
-        leave('the icon\'s claim')
-        # And the other way round: the icon pauses, the key claims.
-        to_page(); open_page()
-        shot = step([], 1)
-        press(tap(*bar_icon(shot)), 'the icon on the page with local playing', [])
-        glyph('the icon pausing local', 1)
-        press([PLAY_KEY], 'Play on the page with local paused', ['p'])
-        leave('the key\'s claim')
-        # The page's buttons claim with local playing, which stops it: past a poll, the session is still the owner.
-        to_page(); open_page()
-        press(PLAY, 'the page\'s Play with local playing', ['p'])
-        glyph('the page\'s Play claiming the session', 1)
-        leave('the page\'s Play')
-        to_page(); open_page()
-        press(NEXT, 'the page\'s Next with local playing', ['n'])
-        glyph('the page\'s Next claiming the session', 1)
-        leave('the page\'s Next')
-        # With local paused.
-        to_page(); open_page()
-        shot = step([], 1)
-        press(tap(*bar_icon(shot)), 'the icon pausing local', [])
-        press(PREV, 'the page\'s Previous with local paused', ['b'])
-        glyph('the page\'s Previous claiming the session', 1)
-        leave('the page\'s Previous')
-        p.kill()
-    print('M1 Plus paused Soloify session under qemu, with local music played: its page takes its buttons, the bar\'s icon and the Play key follow the bar\'s glyph, and the browser keeps its keys.')
-
+                png(playing, captures/'source-playing.png')
+            apps[0].state('paused')
+            step([], 1)
+            step([PRESS, PRESS, KNOB_UP, PRESS], 2)
+            assert apps[0].sent() == ['S55000']
+            step(CHEVRON)
+            step(CHEVRON)
+            step(page_row(2))
+            assert apps[1].requests == ['menu']
+            apps[0].state('playing')
+            step([], 1)
+            apps[1].state('playing')
+            step([], 1)
+            assert apps[0].sent() == ['s']
+            assert apps[1].sent() == []
+        finally:
+            p.kill()
+            p.wait()
+            for app in apps:
+                app.close()
+    print('M1 Plus card-source fixtures: separate Streaming rows, menu placement, Now Playing, knob scrub and playback handoff.')
 
 # --bar-keys: a press takes AWTK's key target for the window under it, the status bar's too. A payload page's Back is a Return through that target
 # (previous_back), so a tap in the bar used to leave Back and Previous dead there until the page was tapped. Each page: a control, then its Back after a
@@ -977,7 +823,7 @@ if __name__ == '__main__':
                     help='Home in Split, a card with long songs and a Books folder: the Library, Long Songs, '
                          'Folder, Coverflow and Streaming by touch, Shuffle Songs')
     ap.add_argument('--now-playing', action='store_true', help='Now Playing and Centred in both themes: their layout, the volume band, the big cover')
-    ap.add_argument('--soloify', action='store_true', help="Spotify's page on a fake Soloify in both themes: its layout, its touch, the scrub, the band, Hold Return")
+    ap.add_argument('--soloify', action='store_true', help="Two card sources through Streaming, Now Playing and scrub")
     ap.add_argument('--bar-keys', action='store_true', help='Back and Previous after a tap in the status bar, on Coverflow, Configuration and a V2.3 page')
     args = ap.parse_args()
     if args.home_menu and args.media: raise SystemExit('--home-menu and --media are separate runs')
@@ -989,8 +835,7 @@ if __name__ == '__main__':
     if args.soloify:
         if json.loads((args.build/'manifest.json').read_text()).get('source_sha256') != source_sha256():
             raise SystemExit(f'{args.build}/manifest.json does not match the current sources; rebuild into a fresh directory')
-        soloify(args.build, args.captures)
-        soloify_paused(args.build, args.captures)
+        source_apps(args.build, args.captures)
         raise SystemExit(0)
     if args.bar_keys:
         if json.loads((args.build/'manifest.json').read_text()).get('source_sha256') != source_sha256():

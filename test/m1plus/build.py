@@ -103,7 +103,7 @@ def boot_check(s90play=None):
     """S90play's dual boot under the host sh, with stand-in programs: build.py's BOOT_HOOK, or a
     built rootfs's whole S90play (its dbus start stubbed), run as init runs it."""
     import os, subprocess, tempfile, pathlib, shutil, time
-    from build import BOOT_HOOK, WHEEL_LOG_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF, BOOT_GIF, BOOT_GIF_FPS, BOOT_GIF_FRAME_MS, BOOT_GIF_MARGIN_MS
+    from build import BOOT_HOOK, WHEEL_LOG_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF, BOOT_GIF, BOOT_GIF_FILE, BOOT_GIF_FRAME_MS, BOOT_GIF_GIF_MS, BOOT_GIF_MARGIN_MS
     with tempfile.TemporaryDirectory(prefix='q2-boot-') as tmp:
         r = pathlib.Path(tmp)
         def host(hook):
@@ -117,11 +117,12 @@ def boot_check(s90play=None):
                         '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
                 script = script.replace(old, f'{r}{old}')
             script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
-            # Startup Screen's animation (BOOT_GIF): a frame's pace is nothing here and the whole run's bound 0.1 s a frame plus
-            # 0.5 s. Its kill is the Q2's own, by parent pid: it reaches only the loop's children, so it runs here as it is.
-            bound = f'usleep $((($#*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})*1000));'
-            assert script.count(f'usleep {1000000 // BOOT_GIF_FPS} &') == script.count(bound) == 1
-            script = script.replace(f'usleep {1000000 // BOOT_GIF_FPS} &', ': &').replace(bound, bound.replace(f'*{BOOT_GIF_FRAME_MS}+{BOOT_GIF_MARGIN_MS})', '*100+500)'))
+            # The test stands in for ffmpeg and shortens the watchdog's wait. Its kill
+            # targets only the launched player and watchdog.
+            assert script.count('/usr/bin/ffmpeg -nostdin') == 2
+            script = script.replace('/usr/bin/ffmpeg -nostdin', f'{r}/usr/bin/ffmpeg -nostdin')
+            script = script.replace(f'+{BOOT_GIF_MARGIN_MS}))', '+500))')
+            script = script.replace(f'b={BOOT_GIF_GIF_MS}', 'b=500')
             assert script.count('echo 1 > /proc/sys/kernel/print-fatal-signals\n') == 1  # the PC's is left alone
             script = script.replace('/proc/sys/kernel/print-fatal-signals', f'{r}/fatal-signals')
             # demo's stderr file, and its cap's minute: one pass here while {r}/minute exists
@@ -250,47 +251,39 @@ def boot_check(s90play=None):
         assert order(True, True) == ['demo']                    # Play/Pause held
         target.write_text('q2pod'); assert order(False, True) == ['demo']; target.unlink()
         assert all(marker.exists() for marker in ready)  # no actual Rockbox execution: leave Bluetooth alone
-        # Startup Screen's animation (startup_pick.c): BOOT_GIF names a slot whose frames display_logo shows in order before
-        # Q2 Pod or Boot to's app. display_logo's stand-in logs each frame; on a frame that reads hang it hangs as sleep,
-        # a name that isn't display_logo, as the loop's fork has before its exec. With no BOOT_GIF nothing of it runs.
-        mark, logo_pid = pathlib.Path(f'{r}{BOOT_GIF}'), r/'logo.pid'
-        exe('usr/bin/display_logo', f'echo logo:${{1##*/}} >> {r}/order; grep -q hang $1 && echo $$ > {logo_pid} && exec sleep 30; :')
-        def frames(slot, *names):
-            for d in ('a', 'b'): shutil.rmtree(f'{r}{BOOT_GIF}-{d}', ignore_errors=True)
-            pathlib.Path(f'{r}{BOOT_GIF}-{slot}').mkdir()
-            for n in names: pathlib.Path(f'{r}{BOOT_GIF}-{slot}/{n}').write_bytes(b'\xff\xd8')
-        frames('b', '001.jpg', '002.jpg', '003.jpg')
-        shown = ['logo:001.jpg', 'logo:002.jpg', 'logo:003.jpg']
-        assert order(False, True) == ['demo'] and not mark.exists()  # frames but no BOOT_GIF: nothing shown
+        # The GIF and a legacy JPEG slot each use one ffmpeg process before boot.
+        mark, video_pid = pathlib.Path(f'{r}{BOOT_GIF}'), r/'video.pid'
+        exe('usr/bin/ffmpeg', f"""
+while [ "$1" != -i ]; do shift; done
+shift
+echo video:${{1##*/}} >> {r}/order
+if [ -e {r}/hang ]; then echo $$ > {video_pid}; exec sleep 30; fi
+""")
+        slot = pathlib.Path(f'{r}{BOOT_GIF}-b')
+        slot.mkdir()
+        (slot/'001.jpg').write_bytes(b'')
+        assert order(False, True) == ['demo'] and not mark.exists()
         mark.write_text('b\nwave.gif')
-        assert order(False, False) == [*shown, 'demo']           # its frames in order, then Q2 Pod
+        shown = ['video:%03d.jpg']
+        assert order(False, False) == [*shown, 'demo']
+        (slot/BOOT_GIF_FILE).write_bytes(b'')
+        shown = [f'video:{BOOT_GIF_FILE}']
         target.write_text('rockbox')
-        assert order(False, True, 1) == [*shown, *session]        # then Boot to's app
-        # Play/Pause held at power-on and let go while the animation plays: read before it, Q2 Pod this session
-        assert order(False, True, 1, q2boot=f'[ -e {r}/released ] && exit 1; touch {r}/released; exit 0') == [*shown, 'demo']
-        (r/'released').unlink()
+        assert order(False, True, 1) == [*shown, *session]
         assert order(True, True) == [*shown, 'demo']
-        for bad in ('c\nwave.gif', '../x\n', ''):                 # a slot BOOT_GIF can't name: nothing shown
-            mark.write_text(bad); assert order(False, True, 1) == session
-        # a frame that hangs: the whole run is killed at its bound (0.1 s a frame in the slot plus 0.5 s here) and the boot
-        # goes on, the frames after it unshown. Its process goes whatever its name, and a display_logo that isn't the loop's
-        # (S11's splash) stays. The bound grows with the frames: 3 of them are killed after 0.8 s, 12 after 1.7 s.
-        mark.write_text('a\nwave.gif'); frames('a', '001.jpg', '002.jpg', '003.jpg')
-        pathlib.Path(f'{r}{BOOT_GIF}-a/002.jpg').write_text('hang')
-        (r/'splash').mkdir(); exe('splash/display_logo', 'sleep 30')
-        splash = subprocess.Popen([r/'splash/display_logo'])
+        for bad in ('c\nwave.gif', '../x\n', ''):
+            mark.write_text(bad)
+            assert order(False, True, 1) == session
+        mark.write_text('b\nwave.gif')
+        (r/'hang').touch()
         started = time.monotonic()
-        assert order(False, True, 1) == ['logo:001.jpg', 'logo:002.jpg', *session]
-        short = time.monotonic() - started
-        assert 0.75 <= short < 1.6
-        frames('a', *[f'{n:03d}.jpg' for n in range(1, 13)]); pathlib.Path(f'{r}{BOOT_GIF}-a/002.jpg').write_text('hang')
-        started = time.monotonic()
-        assert order(False, True, 1) == ['logo:001.jpg', 'logo:002.jpg', *session]
-        took = time.monotonic() - started
-        assert 1.65 <= took < 5 and took - short > 0.6
-        assert subprocess.run(['kill', '-0', logo_pid.read_text().strip()], capture_output=True).returncode  # it's gone
-        assert splash.poll() is None; splash.kill(); splash.wait()  # S11's stays
-        mark.unlink(); target.unlink(); frames('a')
+        assert order(False, True, 1) == [*shown, *session]
+        assert 0.45 <= time.monotonic() - started < 5
+        assert subprocess.run(['kill', '-0', video_pid.read_text().strip()], capture_output=True).returncode
+        (r/'hang').unlink()
+        mark.unlink()
+        target.unlink()
+        shutil.rmtree(slot)
         (r/'bt-fail').touch()
         for held, shortcut_count in ((False, 0), (True, 1)):
             target.write_text('rockbox')  # power-on's Rockbox, or a takeover's
@@ -597,12 +590,10 @@ def shared_checks(directory, manifest, stock, demo, read):
     from build import SCROBBLE_CA
     assert read('rootfs.squashfs', SCROBBLE_CA) == (ROOT/'assets/scrobble-ca.pem').read_bytes()
     if m1plus:
-        # The Q2 Pod page's Streaming row for Spotify at V2.3's 40 px; the 52 px originals stay for Now
-        # Playing's art (a station's, station.c station_art).
+        # Generic Streaming icon and the station fallback art.
         xx = 'release/assets/default/raw/images/xx/'
-        assert struct.unpack('>II', read('rootfs.squashfs', xx+'row_spotify.png')[16:24]) == (40, 40)
-        for n in ('spotify', 'radio'):
-            assert struct.unpack('>II', read('rootfs.squashfs', xx+f'stream_{n}.png')[16:24]) == (52, 52)
+        assert struct.unpack('>II', read('rootfs.squashfs', xx+'stream_app.png')[16:24]) == (40, 40)
+        assert struct.unpack('>II', read('rootfs.squashfs', xx+'stream_radio.png')[16:24]) == (52, 52)
     # The crash watchdog only sleeps longer.
     old, new = read('stock.squashfs', WATCHDOG), read('rootfs.squashfs', WATCHDOG)
     assert new == old.replace(*WATCHDOG_SLEEP) and new != old

@@ -132,8 +132,7 @@ STEPS = {
     'media': (boot('--media', caps='media-caps'), False),
     # Now Playing and Centred in both themes: back, bar, art, the volume band, the big cover
     'np': (boot('--now-playing'), False),
-    # Spotify's page on a fake Soloify in both themes: layout, touch, scrub, the band, Hold Return, the
-    # message view, and a paused session after local music
+    # Two card sources through the shared Streaming page, source Now Playing and scrub.
     'solo': (boot('--soloify'), False),
     # Back and Previous after a tap in the status bar, on Coverflow, Configuration and a V2.3 page
     'bar': (boot('--bar-keys'), False),
