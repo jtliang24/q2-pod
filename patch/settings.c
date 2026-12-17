@@ -352,13 +352,6 @@ static const struct {
              { &lock_rows[3], "LOCKRETURN" },
              { &lock_rows[4], "LOCKWHEEL" },
              { &sr_setting, "SAMPLERATE" },
-             { &st.crossfeed, "CROSSFEED" },
-             { &split_on[0], "SPLITARTISTS" },
-             { &split_on[1], "SPLITGENRES" },
-             { &st.album_skip, "ALBUMSKIP" },
-             { &disc_heads, "DISCHEADINGS" },
-             { 0, 0 },
-             { &bt_auto, "BTAUTO" },
 #if M1PLUS
              { 0, 0 },               /* Crossfeed */
              { 0, 0 },               /* Split Artists */
@@ -1462,8 +1455,6 @@ int stream_config(void *ctx, event_t *event) {
     }
     return 0;
 }
-
-#endif
 
 /* systemset_about_page_init: stock's seven rows (0x4c0f54) and its thanks (about_more, a 100 px
  * list_item of wrapped text, the eighth child, dropped here: stock builds it and never reads it
