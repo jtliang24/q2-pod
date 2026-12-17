@@ -1,5 +1,15 @@
 # Changelog
 
+- **2.0.3**:
+  - Card themes can slide the artwork and its moving parts as you swipe between Now Playing pages while keeping the progress bar frame in place.
+  - Scrolling folders with **Folder Album Cover** on keeps images in memory when there’s room, including in Podcasts and Audiobooks.
+  - The Q2 checks free space again when the card mounts after startup, a swap or USB storage. About could show 0 GB and album covers could stay blank.
+  - In Classic Modern with Light Mode on, the Search tabs no longer show a second copy of the text behind each label.
+  - Card themes can show icons in colour, grey or a tint and mark the selected Home row with a dot, a chevron or neither. The volume bar keeps the theme’s Now Playing background.
+  - Player apps now see a favourite added or removed on the Q2 without waiting for the song to change (#754).
+  - In **Display → Appearance → Now Playing**, choose **Left**, **Centred** or **Centred 1.x**. The 1.x layout keeps the status bar, plain background and controls visible. Reopen Now Playing to see the change (#752).
+  - Card apps, games and stations can use the headphone or USB output after an album ends. Previously you had to play and pause a song first.
+  - A song from your library plays when it is started while Spotify or another streaming app plays. Previously it could start with no sound until you pushed Play. A streaming app played again right after a song stopped it takes the sound back.
 - **2.0.2**:
   - Spotify: Spotify is now a card app, so Q2 Pod is smaller. After you update Q2 Pod, install **Spotify** from **Library → App Store**. Your login and downloads from the previous version stay. Its row, page and Now Playing work as before: on Now Playing, push Centre two times to scrub, and a song you select opens Now Playing. **Streaming → Configuration** no longer has **Spotify Cache** and **Erase Spotify Data**: **Remove** in the App Store erases Spotify's login and downloads. **Remove Tracks…** in Storage Management is gone: **Clear All Downloads…** and each playlist's **Remove Download** stay.
   - Display: the **Startup Screen** animation plays at its own speed. It ran at about 10 frames a second whatever the GIF; now each frame shows as long as the GIF says, up to 30 frames a second (GIFs of up to 30 frames a second can be picked). The animation takes the GIF's own size on the Q2, not up to 3 MB. An animation picked before still plays, at 15 frames a second, until you pick one again.

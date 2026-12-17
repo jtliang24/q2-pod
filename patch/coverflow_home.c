@@ -1123,6 +1123,15 @@ static void home_width(widget_t *w, int outer, int inner, int x, int end, int de
     widget_move_resize(w, I(w, W_X), depth ? I(w, W_Y) : top, depth < 2 ? outer : inner,
                        depth ? I(w, W_H) : BOTTOM - top);
 #else
+    if (!depth) {
+        int mark = card_theme_home_mark();
+        if (mark == HOME_MARK_CHEVRON || mark == HOME_MARK_NONE) {
+            if (x > 18) x = 18;
+            if (mark == HOME_MARK_CHEVRON && end < 22) end = 22;
+        } else if (mark == HOME_MARK_DOT && x < 39) {
+            x = 39;
+        }
+    }
     widget_move_resize(w, I(w, W_X), depth ? I(w, W_Y) : theme()->home_top,
                        depth < 2 ? outer : inner, I(w, W_H));
 #endif

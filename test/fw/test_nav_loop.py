@@ -400,6 +400,37 @@ class Mounts:
         return 0
 
 
+def test_card_space_is_read_once_per_mount_even_when_the_marker_arrives_first(fw):
+    card = Card(fw)
+    mounts = Mounts(fw, card, mounted=False)
+    usb = fw.var('g_usblink_status', C.c_ubyte)
+    fw.mock('stock_cardmount_trampoline', lambda *_: 7)
+    check = fw.fn('ringnav_cardmount', C.c_int)
+
+    def polls(reads):
+        assert check() == check() == 7
+        assert len(fw.calls('get_tfcard_memory')) == reads
+
+    polls(0)
+    card.files['/tmp/mmc_add'] = b''
+    polls(0)
+    mounts.set(True)
+    polls(1)
+    del card.files['/tmp/mmc_add']
+    mounts.set(False)
+    polls(1)
+    card.files['/tmp/mmc_add'] = b''
+    mounts.set(True)
+    polls(2)
+    usb.value = 2  # USB storage can keep the marker
+    polls(2)
+    usb.value = 0
+    mounts.set(False)
+    polls(2)
+    mounts.set(True)
+    polls(3)
+
+
 def logo_poll(fw):
     fw.fn('system__logo_poll', None)()
 
@@ -3664,6 +3695,7 @@ def playing(fw, sec, total):
 
 @pytest.mark.parametrize('sec, total, idle', [
     (10, 200, 'DARK_PLAY_SLEEP_MS'),
+    (1800, 3600, 'DARK_PLAY_SLEEP_MS'),
     (2, 200, 'DARK_PLAY_SLEEP_MS'),    # from the track's second 2, as the scheduling
     (191, 200, 'DARK_PLAY_SLEEP_MS'),  # 9 s left
     (192, 200, 'SCREEN_OFF_SLEEP_MS'),  # 8 s: back to 100 ms a second before the scheduling's last 7 s

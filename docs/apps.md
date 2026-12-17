@@ -56,7 +56,7 @@
     <td></td>
   </tr>
   <tr valign="top">
-    <td><b><a href="https://github.com/m-d-e-v/q2-podcasts">Podcasts</a></b></td>
+    <td><b><a href="https://github.com/hadad95/q2-podcasts">Podcasts</a></b></td>
     <td>Subscribe to shows and download episodes, with a sleep timer.</td>
     <td></td>
   </tr>
@@ -127,7 +127,7 @@
   </tr>
   <tr valign="top">
     <td><b><a href="https://github.com/lampsonlnguyen/q2-toolbox">Toolbox</a></b></td>
-    <td>Wallpaper collections (Ambient shows them behind its music), Lock Screen pictures, fonts, the Now Playing background, default album art and the startup screen in one place, in <b>Library → Apps → Toolbox</b>. <b>Library → Apps → Apply Toolbox Changes</b> applies the picks; set it in <b>System settings → Power → Boot to</b> to keep them after a restart.</td>
+    <td>Wallpaper collections (Ambient shows them behind its music), Lock Screen pictures, fonts, the Now Playing background, default album art and the startup screen in one place, in <b>Library → Apps → Toolbox</b>. For a saved boot GIF, leave Toolbox and select the GIF in <b>System settings → Display → Appearance → Startup Screen</b>. For other picks, run <b>Library → Apps → Apply Toolbox Changes</b> and set it in <b>System settings → Power → Boot to</b> to keep them after a restart.</td>
     <td></td>
   </tr>
   <tr valign="top">
@@ -143,6 +143,16 @@
   <tr valign="top">
     <td><b><a href="https://github.com/hadad95/q2-attune">Attune</a></b></td>
     <td>Tunes the EQ to your ears and IEMs: a short listening test makes a correction, then eight sliders named for what you hear, such as Dark ↔ Bright and Body, change it live on a song. In <b>Library → Apps → Attune</b>. Needs Q2 Pod 2.0.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/js-surya/q2-snapify">Snapify</a></b></td>
+    <td>Browse with the Spotify card app and play through your own Encore server. In <b>Streaming → Snapify</b>. Needs Q2 Pod 2.0.2 or later, Spotify Premium, your own Soloist key and a server that stays on. Sign in to Spotify once. If Vault is unavailable, Snapify saves the Encore token in plain text on the card until Vault responds.</td>
+    <td><a href="https://github.com/js-surya/q2-snapify/blob/main/docs/server-setup.md">Server setup</a></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/hadad95/q2-ear-lab">Ear Lab</a></b></td>
+    <td>Practise hearing EQ changes with clips from your own songs or pink noise. Switch between two versions, find peaks and dips, and track your progress. In <b>Library → Apps → Ear Lab</b>. Needs Q2 Pod 2.0 or later.</td>
     <td></td>
   </tr>
   <tr valign="top">

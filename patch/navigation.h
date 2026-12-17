@@ -711,6 +711,18 @@ const stops_t *card_theme_sep(const stops_t *own);
 int card_theme_knob(const scheme_t *S, const char *name, unsigned tint[2]);
 int card_theme_muted(unsigned *color);
 unsigned card_theme_quiet(void);
+int card_theme_icons_mono(int def);
+unsigned card_theme_icon_tint(void);
+void card_theme_disc(void *bitmap, unsigned char *px, const unsigned char *o, int icon, int square,
+                     unsigned chevron);
+/* A built-in or app icon pixel, red low. A tint scales its brightness in each channel. */
+static inline unsigned mono_icon(unsigned r, unsigned g, unsigned b, unsigned tint) {
+    unsigned grey = (r * 299 + g * 587 + b * 114) / 1000;
+    if (!tint) return grey * 0x010101;
+    return (grey * (tint >> 16 & 255) / 255) | (grey * (tint >> 8 & 255) / 255) << 8 |
+           (grey * (tint & 255) / 255) << 16;
+}
+unsigned card_theme_home_mark_color(void);
 /* theme_pick.c: Appearance → Theme's installed themes and Card Theme, after the built-ins
  * (settings.c ringnav_display), the pick's copies gone, and IPOD THEME_ID read */
 void theme_pick_rows(widget_t *view);
@@ -733,17 +745,21 @@ void theme_fonts(int on);
 font_t *picked_face(const font_t *asked, unsigned chr);
 font_t *face_file(const char *path, const char *name, unsigned max);
 /* theme_pictures.c: a picked theme's pictures */
+int theme_pictures_words(const char *const *w, const unsigned *n, unsigned k);
+void theme_pictures_clear(void);
+int theme_pictures_slides(int x, int y);
 void theme_pictures_on(int on);
 void theme_pictures_bar(widget_t *bar, canvas_t *canvas);
 int theme_pictures_select(widget_t *w, canvas_t *canvas, const rect_t *r);
 void theme_pictures_paint(widget_t *w, canvas_t *canvas);
+void theme_pictures_volume(widget_t *top, canvas_t *canvas, const rect_t *area);
 int theme_pictures_ground(void);
 /* theme_motion.c: a picked theme's motion lines; theme_fade_at a fade's start, 0 none */
 extern unsigned theme_fade_at;
 int theme_motion_words(const char *const *w, const unsigned *n, unsigned k);
 void theme_motion_clear(void);
 void theme_motion_pictures(unsigned *motion, unsigned *playing, int select2);
-void theme_motion_paint(widget_t *w, canvas_t *canvas);
+void theme_motion_paint(widget_t *w, canvas_t *canvas, int page, int shift);
 void theme_motion_row(widget_t *w, canvas_t *canvas, const rect_t *r);
 int theme_motion_ink(unsigned *c, unsigned ink);
 int theme_motion_off(void);

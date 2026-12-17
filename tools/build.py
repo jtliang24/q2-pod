@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
 Q2_TAR_SHA = '3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66'  # the update.tar in the ZIP, alone
-VERSION = '2.0.2'  # major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.0.3'  # major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'DiamondBond/q2-pod'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -790,6 +790,9 @@ LYRIC_OPEN = (0x5bfe0c, 0x0320f809)
 # row's jal coverflow_folder_cover, which tries the folder's first song by name first.
 GRID_COVER = ((0x4f8edc, 0x4f8ed8, 'coverflow_album_cover'), (0x4f9fd8, 0x4f9fc8, 'coverflow_folder_cover'),
               (0x4fa094, 0x4fa090, 'coverflow_grid_cover'))
+# Folder's scroll handler clears the whole image cache at 25 MiB or less. Count reclaimable
+# memory too. Its signed comparison still clears the cache on mem_available_kb's unknown (-1).
+FOLDER_MEMORY = 0x536d44
 # Stock's three libpng routines never test their _setjmp, so a libpng error's longjmp started the read or the write
 # again, forever (coverflow_art.c, PNG_GUARD): the reader for an embedded PNG (0x5ccf8c), and toolsGrayPngConvRgbPng's
 # read and write of a PNG cover file. Each row: the jalr png_init_io after the _setjmp, which becomes jal its
@@ -2153,6 +2156,7 @@ FUNCTIONS = {
  'check_forbid_play_no_headset': ('int', 'int'),
  'on_wm_keyup_fun': ('int', 'void *, event_t *'),  # stock key-up: np_single replays a centre release
  'get_wifisignal': ('int', 'void'),  # the status bar's Wi-Fi bars, 1-4; -1 when not connected
+ 'get_tfcard_memory': ('void', 'void'),  # refresh the card's space for About and the cover worker
  'fwupdate_tf': ('int', 'void'),  # System Update's TF card update: battery check, confirm, flash
  'widget_set_tr_text': ('int', 'widget_t *, const char *'),
  'digit_clock_set_format': ('int', 'widget_t *, const char *'),  # the lock clock's (lockscreen.c lock_clock_format)
@@ -2182,6 +2186,7 @@ FUNCTIONS = {
  'mclGetPlayStatus': ('int', 'void'),  # 1 stopped, 2 playing, 3 paused (mclStop, mclSetResume, mclSetPause)
  'player_stop': ('int', 'void'),
  'player_save_stop': ('int', 'void'),  # a playing or paused queue stopped, its status and place kept for player_save_start; nothing when stopped
+ 'mclOrderStop': ('int', 'void'),  # {mcl-orderstop}, whatever the status (mclStop sends nothing when demo isn't playing): hciplayer closes a PCM left open (output_volume.c player_off)
  'player_save_start': ('int', 'int'),  # pause: mclStartPlayer at the saved seek, then paused if set
  'mclSetSavePlayStatus': ('int', 'int'),  # what player_save_start resumes: 2 playing, 3 paused, 1 nothing (0x5c2458)
  'mclGetSavePlayStatus': ('int', 'void'),  # player_save_stop's mclGetPlayStatus, unless that was 1
@@ -2609,7 +2614,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     # a prefix-trimmed typo cannot silently disable a screen this way.
     from ipod import (AUDIT, ARTIST_ALBUMS, SETTINGS_ICONS, inc, UI_ASSETS, patch_asset,
                       QUIET_ICONS, quiet_icon, imagemagick, patch_code, CLOSE_LOAD, DUMMY_LOAD, patch_style, patch_word, branch, settings_icon,
-                      STATUS_ICONS, status_icon, row_icon, pane_icon, ART_PLACEHOLDERS, sized_art, PLAYING_STOCK, PLAYING_PAGE, playing_stock,
+                      STATUS_ICONS, status_icon, row_icon, pane_icon, ART_PLACEHOLDERS, sized_art, PLAYING_STOCK, PLAYING_ORIGINAL,
+                      PLAYING_PAGE, playing_stock,
                       set_assets, STOCK_ROWS, time_widths, NP_CENT_TIME_WS, NP_TIMES_PX)
     contexts = re.findall(r'"([^"]+)"', (ROOT/'patch/contexts.inc').read_text())
     check(contexts, 'No navigation contexts audited')
@@ -2783,6 +2789,9 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     check(word(raw_demo, 0x5bfe04) == lw['fopen'],
           'lyric file: expected fopen import')
     patch_word(patched, *LYRIC_OPEN, jal(ps['ringnav_lrc_open']), 'lyric files read as tags are')
+    check(word(raw_demo, FOLDER_MEMORY - 4) == lw['toolsGetSysMemFree'],
+          'folder scroll: expected toolsGetSysMemFree import')
+    patch_word(patched, FOLDER_MEMORY, 0x0320f809, jal(ps['mem_available_kb']), 'folder scroll uses available memory')
     for call, load, fn in GRID_COVER:
         check(word(raw_demo, load) == lw['toolsGetAlbumCover'],
               'grid cover: expected toolsGetAlbumCover import')
@@ -3053,7 +3062,9 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     icons['classic_light_list_tidal.png'] = ('list_tidal.png', pane_icon(cat(xx+'list_tidal.png'), pane))
     icons['default_album_home.png'] = ('default_album_big.png', art)
     icons['default_album_flow.png'] = ('default_album_big.png', sized_art(art, 160))
-    pages = {ui+PLAYING_STOCK: (ui+'playing_page.bin', english_ui(PLAYING_PAGE, playing_stock(cat(ui+'playing_page.bin')))), **set_pages,
+    stock_playing = cat(ui+PLAYING_PAGE)
+    pages = {ui+PLAYING_STOCK: (ui+PLAYING_PAGE, english_ui(PLAYING_PAGE, playing_stock(stock_playing))),
+             ui+PLAYING_ORIGINAL: (ui+PLAYING_PAGE, english_ui(PLAYING_PAGE, playing_stock(stock_playing, original=True))), **set_pages,
              ui+KANA_UI: (ui+'kb_default_t9.bin', english_ui(KANA_UI, cat(ui+'kb_default_t9.bin')))}
     added = []
     changed_assets = {}
