@@ -8054,3 +8054,9 @@ card update.
 - **A way out is on screen.** Every page has a visible Back button. A gesture or a key can't be the
   only exit. The hardware keys keep stock's meaning, except Previous in Knob: Navigation, which
   presses that same button.
+
+## Upstream 2.0.1 sync
+
+Kept V2.3's navigation, knob and Bluetooth seams through the upstream settings and
+list refactor. Mirrored the red accent at the end of the existing palette. Built the
+M1 Plus dev image. The Q2 comparison matched `f1aaa135cf54`.
