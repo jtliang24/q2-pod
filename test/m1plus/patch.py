@@ -23016,12 +23016,12 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
             assert m.nodes[label]['hscroll_label_set_only_focus']==1 and m.nodes[label]['hscroll_label_set_xoffset']==0
         assert [m.nodes[l]['text'] for _,l in v21][3]=='Atmosphere Lamp Settings'
         passed()
-    # Every payload row's label rests on its start too (list_row_core), the Centred Now Playing toggle's narrowed one
-    # included: stock left it scrolling while unselected (finding B of the V06Bm pass).
+    # Every payload row's label rests on its start too (list_row_core), the Now Playing row's included: stock left
+    # it scrolling while unselected (finding B of the V06Bm pass).
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1,
                                            mock=('hscroll_label_set_only_focus','hscroll_label_set_xoffset'))
     labels=[next(c for c in m.nodes[row_button(m,r)]['children'] if m.nodes[c]['type']=='hscroll_label') for r in rows]
-    assert texts()[6].startswith('Centred Now Playing') and switch_image(m,rows[6]) in ('switch_on','switch_off')
+    assert texts()[6]=='Now Playing: Left',texts()
     assert all(m.nodes[l].get('hscroll_label_set_only_focus')==1 and m.nodes[l].get('hscroll_label_set_xoffset')==0
                for l in labels),[(m.nodes[l]['text'],m.nodes[l].get('hscroll_label_set_only_focus'),m.nodes[l].get('hscroll_label_set_xoffset')) for l in labels]
     passed()
@@ -23088,17 +23088,20 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     # then Hide (1.9.4: its own page of Hide Streaming and Hide Folder, 1.8.4's Home rows, and Hide Apps and Hide App
     # Store, 1.8.9's Library rows, with Games between Apps and App Store). Shortcut after Home, as the themes' options have it (upstream
     # 1.6.4 left Controls for Appearance)
-    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Shortcut','Battery','Centred Now Playing','Show Sample Rate','Hide'] and texts()[0]=='Theme: Minimal'
+    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home','Shortcut','Battery','Now Playing','Show Sample Rate','Hide'] and texts()[0]=='Theme: Minimal'
     assert click(8)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     assert icons[:7]==['sset_display']*3+['pset_covermode','pset_covermode','sset_powermanager','pset_covermode'] and texts()[3]=='Home: Split'
-    # Centred Now Playing (ipod-ui 4.6): a switch that only saves; the next Now Playing opens V2.3's own page.
+    # Now Playing (IPOD NPCENTRED, ipod-ui 4.6; 1.x from upstream's 8a4f0b06): Left, Centred (V2.3's own page) and Centred
+    # 1.x cycle, saved; each the next Now Playing's, a page V2.3's navigator can open.
     load=HOOKS['ui_loader_load_widget_with_parent'][0]; m.handlers[int(manifest['patch_symbols']['stock_ui_load_trampoline'],16)]='stock_ui_load'
     def loaded(name):
         m.calls=[]; m.call(address=load,args=(m.string(name),0,0,0),gap=0)
         return [m.text(c[1]) for c in m.calls if c[0]=='stock_ui_load']
     assert loaded('playing_page')==['playing_page']
-    assert click(6)==[(1,'IPOD','NPCENTRED')] and loaded('playing_page')==['playing_page_stock'] and loaded('home_page')==['home_page']
-    assert click(6)==[(0,'IPOD','NPCENTRED')] and loaded('playing_page')==['playing_page']
+    assert click(6)==[(1,'IPOD','NPCENTRED')] and texts()[6]=='Now Playing: Centred' and loaded('playing_page')==['playing_page_stock'] and loaded('home_page')==['home_page']
+    assert click(6)==[(2,'IPOD','NPCENTRED')] and texts()[6]=='Now Playing: Centred 1.x'
+    assert all(ui_page(p) for p in loaded('playing_page')),loaded('playing_page')
+    assert click(6)==[(0,'IPOD','NPCENTRED')] and texts()[6]=='Now Playing: Left' and loaded('playing_page')==['playing_page']
     for value,name in ((1,'Full'),(2,'Carousel'),(0,'Split')):
         assert click(3)==[(value,'IPOD','HOME')] and texts()[3]=='Home: '+name
     m.nodes[m.wm]={'type':'window_manager','children':[m.top]}  # Theme lays every settings list out again
