@@ -14213,6 +14213,8 @@ def close(x,y): return x>>24==y>>24 and all(abs((x>>s&255)-(y>>s&255))<=2 for s 
 for (preset,accent),column in ((p,c) for p in enumerate(ACCENTS) for c in (2,3)):  # light and red tones
     hi=(accent[column]>>16,accent[column]>>8&255,accent[column]&255)
     same=preset==O['CRIMSON']
+    # Red's tones sit near stock red, so its darkest blends would map again; nothing maps a colour
+    # twice (images as they decode, colours in the style hooks), so it alone may.
     again=accent[0]!=0xc3281c
     for c in (rgba(0,0,0),rgba(255,255,255),rgba(0x80,0x80,0x80),rgba(0x2b,0x2b,0x2b,0x40),  # greys
               rgba(0xff,0x9f,0x0a),rgba(0x16,0x9a,0xa6),rgba(0xff,0,0xff),rgba(0x0a,0x84,0xff),  # other hues
@@ -14719,15 +14721,15 @@ else:
     assert [row_text(r) for r in (hold,scrub_one)]==['Hold Return: Recent','Single Press Scrub']; passed()
     # Appearance's Hide page: Home's and the Library's hide switches, each off.
     hv=display_page(m,5)
-    assert [row_text(r) for r in m.nodes[hv]['children']]==['Hide Streaming','Hide Folder','Hide Apps','Hide Games','Hide App Store','Hide Hi-Res']
-    assert m.icons_set==['system_display','switch_off']*6,m.icons_set; passed()
+    assert [row_text(r) for r in m.nodes[hv]['children']]==['Hide Streaming','Hide Folder','Hide Genres','Hide Era','Hide Ratings','Hide Recently Added','Hide Recent','Hide Most Played','Hide Hi-Res','Hide Long Songs','Hide Podcasts','Hide Audiobooks','Hide Apps','Hide Games','Hide App Store','Hide Upload Scrobbles']
+    assert m.icons_set==['system_display','switch_off']*16,m.icons_set; passed()
     view=display_page(m,1); rows=setting_rows(m,view)
-    kids=m.nodes[view]['children']; status_row,time_title,show_q2,rate,light,corners,shortcut,centred,startup,hide=kids[1],kids[2],kids[3],kids[4],kids[5],kids[7],kids[9],kids[11],kids[12],kids[13]
+    kids=m.nodes[view]['children']; status_row,time_title,show_q2,rate,light,corners,shortcut,centred,hide=kids[1],kids[2],kids[3],kids[4],kids[5],kids[7],kids[9],kids[11],kids[12]
     assert row_text(shortcut)=='Shortcut: Playlists'
-    assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,startup,hide] and m.nodes[rows[0]].get('visible',1)==1  # Theme, Status Bar, Time in Title, Show Wordmark, Show Sample Rate, Light Mode, Accent, Corners, Home, Shortcut, Battery, Centred Now Playing, Startup Screen, Hide
-    assert [row_text(r) for r in (show_q2,startup,hide)]==['Show Wordmark: On','Startup Screen','Hide'],[row_text(r) for r in (show_q2,startup,hide)]
+    assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,hide] and m.nodes[rows[0]].get('visible',1)==1  # Theme, Status Bar, Time in Title, Show Wordmark, Show Sample Rate, Light Mode, Accent, Corners, Home, Shortcut, Battery, Centred Now Playing, Hide (Startup Screen: no GIF on the card, none in use)
+    assert [row_text(r) for r in (show_q2,hide)]==['Show Wordmark: On','Hide'],[row_text(r) for r in (show_q2,hide)]
     assert [row_text(r) for r in (rate,kids[-1])]==['Show Sample Rate','Hide']  # the bar's rows, then the Hide page's row last
-    assert m.icons_set==['system_display']*3+['switch_on']+['system_display']*2+['switch_off']+['system_display']*3+['switch_off','playset_covermode','playset_covermode','system_powermanager','playset_covermode','switch_off']+['system_display','list_into']*2,m.icons_set
+    assert m.icons_set==['system_display']*3+['switch_on']+['system_display']*2+['switch_off']+['system_display']*3+['switch_off','playset_covermode','playset_covermode','system_powermanager','playset_covermode']+['system_display','list_into'],m.icons_set
     assert all(m.nodes[r]['type']=='list_item' and m.nodes[r]['style']=='s_listitem_black' for r in rows)
     buttons=[m.nodes[r]['children'][0] for r in rows]; labels=[m.nodes[b]['children'][1] for b in buttons]
     for b,l in zip(buttons,labels):
@@ -14754,9 +14756,8 @@ else:
     assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and not did(m,'image_manager_unload_all')
     assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(1,'IPOD','SCRUBSINGLE')]
     m.call(address=f,args=(ctx,m.event,0,0),gap=0)
-    # Centred Now Playing (IPOD NPCENTRED): a switch that only saves; the next Now Playing opens stock's
-    # own page (PLAYING_STOCK) through the window loader, and no other window changes.
-    centred_label=m.nodes[m.nodes[centred]['children'][0]]['children'][1]; assert m.nodes[centred_label]['text']=='Centred Now Playing'
+    # Now Playing (IPOD NPCENTRED): the selection changes only the next Now Playing's asset.
+    centred_label=m.nodes[m.nodes[centred]['children'][0]]['children'][1]; assert m.nodes[centred_label]['text']=='Now Playing: Left'
     f,ctx=m.handler(m.nodes[centred]['children'][0],O['EVT_CLICK']); m.calls=[]
     assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and not did(m,'image_manager_unload_all')
     assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(1,'IPOD','NPCENTRED')]
@@ -14765,6 +14766,9 @@ else:
         m.calls=[]; m.call(address=load,args=(m.string(name),0,0,0),gap=0)
         return [m.text(c[1]) for c in m.calls if c[0]=='stock_ui_load']
     assert loaded('playing_page')==['playing_page_stock'] and loaded('home_page')==['home_page']
+    assert m.nodes[centred_label]['text']=='Now Playing: Centred'
+    m.call(address=f,args=(ctx,m.event,0,0),gap=0)
+    assert m.nodes[centred_label]['text']=='Now Playing: Centred 1.x' and loaded('playing_page')==['playing_page_original']
     m.call(address=f,args=(ctx,m.event,0,0),gap=0); assert loaded('playing_page')==['playing_page']; passed()
 # Geometry sets: the first system_bar load rewrites only the stock immediates whose set value differs.
 settings_m=m  # the Appearance cases go on with it below
@@ -15131,7 +15135,7 @@ def title_value(r):  # (title, value) of a value row, or None
 assert [title_value(r) for r in dm.nodes[dv]['children']]==[('Theme','Classic'),('Status Bar','Theme'),('Time in Title','On'),('Show Wordmark','On'),
                                                            *([] if is_m1plus else [('Show Sample Rate','Off')]),('Light Mode','On'),
                                                            ('Accent','Classic Blue'),('Home','Split'),('Shortcut','Playlists'),('Battery','Icon'),('Library on Home','On'),('Row Preview','On'),('Row Art','On'),
-                                                           None,None]  # Startup Screen and Hide open their pages: no value
+                                                           None]  # Hide opens its page: no value (Startup Screen: no GIF)
 assert not {'switch_on','switch_off'} & set(dm.icons_set); passed()
 # Controls' switches read On/Off as values under Classic.
 dm,dv=classic_light_display(sub=3)
@@ -15282,7 +15286,7 @@ else:
     assert corners_switch()==['switch_off'] and m.nodes[light_label]['text']=='Light Mode: On'
     assert ('image_manager_unload_all',0x1000500) in [c[:2] for c in m.calls] and ('widget_invalidate_force',m.wm) in [c[:2] for c in m.calls]
     kids=m.nodes[view]['children']
-    assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,startup,hide] and m.nodes[rows[0]].get('visible',1)==1
+    assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,hide] and m.nodes[rows[0]].get('visible',1)==1
     assert texts()==['Accent: Cobalt','Home: Split','Battery: Icon','Theme: Modern']; home_bounds(False,True); passed()
     # Theme, the first row, keeps the selection, and the very next paint is the preset's Cobalt bar.
     m.paint(view); assert m.selected(view)==0 and [m.bands[i][4] for i in (0,1,47)]==[color_t(ACCENTS[4][i]) for i in (4,0,1)]; passed()
@@ -15291,7 +15295,7 @@ else:
     # The preset's rows are the user's after it: Light Mode back off (On, Auto, Off) stays off.
     for _ in range(2): m.call(address=f_light,args=(ctx_light,m.event,0,0),gap=0)
     assert m.nodes[light_label]['text']=='Light Mode: Off'
-    for value,name in ((5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine')):  # Ivory skipped
+    for value,name in ((5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red'),(0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine')):  # Ivory skipped
         writes=click(0)
         assert len(writes)==1 and writes[0][0]==value and m.text(writes[0][1])=='IPOD' and m.text(writes[0][2])=='ACCENT'
         assert ('image_manager_unload_all',0x1000500) in [c[:2] for c in m.calls] and ('widget_invalidate_force',m.wm) in [c[:2] for c in m.calls]
@@ -15303,7 +15307,7 @@ else:
     assert texts()[3]=='Theme: Minimal' and corners_switch()==['switch_on'] and m.nodes[light_label]['text']=='Light Mode: Off'
     m.paint(view); assert m.selected(view)==0
     kids=m.nodes[view]['children']
-    assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,startup,hide] and texts()[0]=='Accent: Graphite' and texts()[1]=='Home: Split'
+    assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,hide] and texts()[0]=='Accent: Graphite' and texts()[1]=='Home: Split'
     home_bounds(False)
     m.paint(view); assert not m.bands and m.rounded[0]['color']==color_t(ACCENTS[0][0]); passed()
     # Light Mode's Auto survives a Theme change; the other preset rows are the user's to change after.
@@ -15313,7 +15317,7 @@ else:
         writes=pick_theme(t); assert 'LIGHT' not in [m.text(w[2]) for w in writes] and m.nodes[light_label]['text']=='Light Mode: Auto'
     m.call(address=f_light,args=(ctx_light,m.event,0,0),gap=0); assert m.nodes[light_label]['text']=='Light Mode: Off'; passed()
     # Minimal's accents (MINIMAL_ACCENT): Ivory, then Modern's; a coloured one is the card's fill.
-    for value,name in ((1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(7,'Ivory'),(0,'Graphite')):
+    for value,name in ((1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red'),(7,'Ivory'),(0,'Graphite')):
         writes=click(0); assert [(w[0],m.text(w[2])) for w in writes]==[(value,'MINIMAL_ACCENT')] and texts()[0]=='Accent: '+name
         m.paint(view); assert not m.bands and m.rounded[0]['color']==color_t(0xeeeeec if value==7 else ACCENTS[value][0])
     passed()
@@ -15643,8 +15647,9 @@ def check_row(m,item,slot):
             if kind=='image' and w==SET['ICON']:
                 icon=(x,y,w,h); box=(x,top+y,w,h)
                 assert (x,h)==(SET['ICON_X'],SET['ICON']) and y*2+h==bh and m.nodes[c]['draw_type']==O['IMAGE_DRAW_SCALE_DOWN']
-            elif kind=='image':
-                assert w==50 and x+w==375-SET['EDGE'], (x,w); trail=x; box=(x,top+y+(h-50)//2+13,50,25)
+            elif kind=='image':  # stock's > in the lists' column (Local Music's 302), the others ending SET_EDGE in
+                into=m.nodes[c].get('image')=='list_into'
+                assert w==50 and x==(302 if into else 375-SET['EDGE']-50), (x,w); trail=x; box=(x,top+y+(h-50)//2+13,50,25)
             else:
                 label=(x,w); size=20 if h<30 else 24
                 box=(x,top+y+(h-size)//2,w,size)
@@ -15865,9 +15870,9 @@ else:
     m,view,rows=display({'THEME':'1','CLASSIC_LIGHT_ACCENT':'7'})
     assert [row_text(r) for r in m.nodes[view]['children']][:4]==['Theme: Classic','Status Bar: Theme','Time in Title: On','Show Wordmark: On']
     m,view,rows=display({'THEME':MODERN,'ACCENT':'7'})
-    assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Modern','Status Bar: Theme','Time in Title','Show Wordmark: On','Show Sample Rate','Light Mode: Off','Accent: Graphite','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Centred Now Playing','Startup Screen','Hide']
+    assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Modern','Status Bar: Theme','Time in Title','Show Wordmark: On','Show Sample Rate','Light Mode: Off','Accent: Graphite','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Now Playing: Left','Hide']
     m,view,rows=display({'THEME':'9'})
-    assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Minimal','Status Bar: Theme','Time in Title','Show Wordmark: On','Show Sample Rate','Light Mode: Off','Accent: Ivory','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Centred Now Playing','Startup Screen','Hide']
+    assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Minimal','Status Bar: Theme','Time in Title','Show Wordmark: On','Show Sample Rate','Light Mode: Off','Accent: Ivory','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Now Playing: Left','Hide']
     passed()
 # Classic's stops painter: a 52 px selected row is the #94c7de top line, Classic Blue's six stops over the
 # 50 rows below it and the #004184 edge on its last, full width and square, its colours final
@@ -16136,7 +16141,7 @@ for stored,name in ((None,'Classic Blue'),('7','Classic Blue'),('12','Classic Bl
 if is_m1plus: not_ported("Classic's Accent row on the Q2 Display page (1.6.7; Classic unported)")
 else:
     m,view,rows=display({},setup=classic_light); f,ctx=m.handler(m.nodes[rows[0]]['children'][0],O['EVT_CLICK'])
-for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(9,'Classic Blue')):
+for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red'),(9,'Classic Blue')):
     m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
     assert [(c[1],m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(value,'CLASSIC_LIGHT_ACCENT')] and row_text(rows[0])=='Accent: '+name
     a=ACCENTS[value][0]; m.paint(view)  # the first row: the top line, a pale accent's (Pink's) one rose line halfway to its edge
@@ -18142,6 +18147,24 @@ if is_m1plus: not_ported("Automatic scrobble uploads (1.5.8); pure scheduling ar
 auto=lambda n: m.call(address=payload_syms['scrobble_auto_ms'],args=(n,0,0,0),gap=0)
 assert [auto(n)//60000 for n in (0,1,10,30,31,1000)]==[180,176,140,60,60,60]; passed()
 
+# With Folder Album Cover on, scrolling should keep the image cache when Linux can reclaim
+# enough memory. Stock reads only MemFree and drops every image on every scroll in that case.
+if 'FOLDER_MEMORY' in SITES:
+    for available,drop in ((25601,False),(25600,True),(None,True)):
+        m=UsbMachine(); m.mock('deque_size','local_songercover_folder')
+        view=m.node('table_client','tableclient_folder'); win=m.node('window','folder_page',[view])
+        m.byte(syms['g_folder_layer'],3); m.byte(syms['g_foldercover_flag'],1)
+        if available is not None: m.files['/proc/meminfo']=b'MemFree:5000 kB\nMemAvailable:%d kB\n'%available
+        for offset in (0,320,640):
+            m.nodes[view]['yoffset']=offset
+            m.word(syms['albumcover_taskstate'],2)  # paused at scroll start
+            assert m.call(address=0x536ce8,args=(win,0,0,0),gap=0)==0
+            assert sum(c[0]=='image_manager_unload_all' for c in m.calls)==int(drop)
+            assert [c[2] for c in m.calls if c[0]=='local_songercover_folder']==[9]
+        passed()
+else:
+    not_ported("Folder Album Cover's scroll keeps the image cache with MemAvailable (FOLDER_MEMORY not patched in V2.3)")
+
 # Podcasts and Audiobooks: a row each, above upkeep, only for the card's top-level folder of that name (case
 # aside, a directory). A press opens folder_page there as a deeper folder (layer 3, stock reload, title
 # and rebuild); Back there leaves the page (layer 1 before stock's step down), and only for that root.
@@ -19143,10 +19166,10 @@ else:
     # A station: local music stops, then q2video -r on the headphone DAC's PCM with the URL as plain argv, Now Playing
     # under the app's name. The page says it connects.
     m=NetMachine(); m.top=m.node('window','home_page'); home=m.top
-    m.forked=0; stations(m)  # the child, which execs and never returns
+    m.play=2; m.forked=0; stations(m)  # local music playing, the child execs and never returns
     names=[c[0] for c in m.calls]; assert names.index('player_stop')<names.index('config_outputchannel')<names.index('mclSetMute')<names.index('fork')
     assert m.execs==[('/usr/bin/q2video','/usr/bin/q2video','-r','plughw:0,0',('https://three/c?x=1',0))]
-    m.forked=4343; assert stations(m)==1; np=m.top; assert m.nodes[np]['name']=='sourcenp_page'
+    m.play=1; m.forked=4343; assert stations(m)==1; np=m.top; assert m.nodes[np]['name']=='sourcenp_page'
     m.advance(500); assert m.labels(np)==['Tuner','Three','','','Connecting…','','','Nothing playing']
     # The heart, at local Now Playing's place, empty: the app's favourites are its own to know.
     heart=next(w for w in m.nodes[np]['children'] if m.nodes[w].get('image') in ('play_fav','play_unfav'))
@@ -19158,6 +19181,8 @@ else:
     # in the title's, artist's and album's rows, the stream in "3 of 12"'s, the heart at local Now Playing's, the running
     # time left of the page's bar; the app's name in the bar.
     CONFIG.clear(); CONFIG.update(THEME='1',LIGHT='0')
+    A,bx,by=O['NP_IPOD_ART'],O['NP_IPOD_BAR_X'],O['NP_IPOD_BAR_Y']; R=(A*O['SLANT_REFLECT_PCT']+99)//100; TO=(O['NP_IPOD_TIME_H']-O['NP_BAR_IPOD']+1)//2  # the times' box above the bar
+    GAP,W1=O['NP_IPOD_TIME_GAP'],O['NP_IPOD_TIME_W1']; edge=bx-GAP-W1
     r=NetMachine(); r.top=r.node('window','home_page'); r.forked=4343; assert stations(r,STATIONS.replace(b'start=1',b'start=0'))==1
     rnp=r.top; assert r.nodes[rnp]['name']=='sourcenp_page'; r.advance(500)
     rinfo=r.nodes[rnp]['children'][0]  # the page's track view
@@ -20645,10 +20670,13 @@ if 'usbmode_page_init' in HOOKS:
             g.way=way; g.forked=0; g.execs=[]; g.calls=[]; gn('addon_game_start',0)  # the child
             return [c[0] for c in g.calls]
         assert gn('addon_games')==1 and gn('addon_game_audio')==0  # scanned: the game is listed, none runs
+        g.play=2  # start over a playing track
         g.word(syms['g_dacoff_time'],0xffffffff); g.byte(syms['g_headset_output'],1); g.byte(syms['g_volume'],42); names=start(0)
         take=[n for n in names if n in ('player_stop','config_outputchannel','mclSetPcmMode','mclSetMute','device_set_volume','fork')]
         assert take==['player_stop','config_outputchannel','mclSetPcmMode','mclSetMute','device_set_volume','fork'] and g.execs[-1]==(GB,GB,'plughw:0,0','',0)
         names=start(1); assert 'player_stop' in names and 'config_outputchannel' not in names and g.execs[-1]==(GB,GB,'plug:bluealsa','42',0)
+        g.play=1  # after the queue ends, hciplayer still owns the PCM
+        names=start(0); assert 'player_stop' not in names and names.index('mclOrderStop')<names.index('config_outputchannel')<names.index('fork')
         g.byte(syms['g_usbvol_mode'],0); g.word(O['USB_MIXER'],0xfffffffe); start(2); assert g.execs[-1]==(GB,GB,'usb','h42',0)
         g.way=0; g.forked=4243; assert gn('addon_game_start',0)==1 and gn('addon_game_front')==1 and gn('addon_game_audio')==1
         g.handlers[inp+12]='stock_input'
@@ -22040,7 +22068,7 @@ if not is_m1plus:
         if i<2: assert m.call(address=0x4c0f54,args=(row,i,0,0),gap=0)==0
     rows=list(m.nodes[view]['children'])
     assert m.call(address=HOOKS['systemset_about_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and m.calls[0][:3]==('stock_about',m.top,5)
-    kids=m.nodes[view]['children']; assert kids[:2]==rows[:2] and kids[3:8]==rows[2:7] and len(kids)==9
+    kids=m.nodes[view]['children']; assert kids[:2]==rows[:2] and kids[3:8]==rows[2:7] and len(kids)==10
     fw=m.nodes[m.nodes[rows[1]]['children'][0]]['children'][1]; assert m.nodes[fw]['text']=='V1.39'
     item=kids[2]; button=m.nodes[item]['children'][0]; title,value=m.nodes[button]['children']
     # Stock's row, title and value widgets alike.
@@ -22048,8 +22076,9 @@ if not is_m1plus:
     assert m.nodes[item]['style']==S('s_listitem_black') and tree(button)==want
     assert m.nodes[title]['text']=='CFW. Version' and m.nodes[value]['text']==f"{VERSION}{f" dev {manifest['dev']}" if manifest['dev'] else f' beta {BETA}' if BETA else ''}"
     assert not m.nodes[button].get('handlers') and not m.nodes[button].get('name'); passed()
-    # Credits, last: a row as stock's, its title alone, which a press opens (settings.c about_credits).
+    # Credits, then Tips last: rows as stock's, each its title alone, which a press opens (settings.c about_credits, tips_click).
     cbutton=m.nodes[kids[8]]['children'][0]; assert tree(cbutton)[:3]==want[:3] and m.nodes[m.nodes[cbutton]['children'][0]]['text']=='Credits'
+    tbutton=m.nodes[kids[9]]['children'][0]; assert tree(tbutton)[:3]==want[:3] and m.nodes[m.nodes[tbutton]['children'][0]]['text']=='Tips'
     assert m.nodes[cbutton].get('handlers'); passed()
     m.nodes[view]['children']=rows[:7]; assert m.call(address=HOOKS['systemset_about_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and m.nodes[view]['children']==rows[:7]; passed()
 else:  # M1 Plus: V2.3's About rows are in its asset; its init's widget_foreach visit fills them
@@ -22881,7 +22910,7 @@ if is_m1plus:
     # (usb_charge.c's; its cases with the guard's), In-Vehicle Mode (V2.3's own
     # string) and Battery History (battery.c); Boot to appears only with a takeover app on the card. V2.3's
     # rows after. No Wake row (V2.3 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
-    POWER=['Standby Limit: Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'USB DAC Charging: Off','sset_carmode','Battery History']
+    POWER=['Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'USB DAC Charging: Off','sset_carmode','Battery History']
     assert texts()==POWER and icons==[None]*5 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
     assert m.nodes[m.settings_view]['children']==rows+m.entries and texts().index('Battery History')<5
     assert [switch_image(m,rows[i]) for i in (1,3)]==['switch_off']*2
@@ -22970,9 +22999,13 @@ if is_m1plus:
                         ('shutdown',PowerConfirmMachine(limit=False))):
         assert p.switch(power_row)==9 and not p.prompts
         assert p.stock==[(f'stock_{power_row}_row_trampoline',p.page,p.event)]; passed()
-# Standby limit (its alarm with the power poll's tests): each click steps to the next limit, then Off.
+# Standby limit (its alarm with the power poll's tests): with Auto-standby on, each click steps to the next
+# limit, then Off. Off, a click only toasts (test/fw/test_nav_painters.py).
+class AutoStandby(QueueMachine):
+    def __init__(self): super().__init__(); self.byte(syms['g_standbyflag'],1)
+m.byte(syms['g_standbyflag'],1)
 limits=[f"Standby Limit: {O[f'STANDBY_LIMIT_{i}']} h" for i in (1,2,3)]
-standby_row=texts().index('Standby Limit: Off')
+standby_row=texts().index('Standby Limit: Standby Off')
 for v,want in ((1,limits[0]),(2,limits[1]),(3,limits[2]),(0,'Standby Limit: Off')):
     assert click(standby_row)==[(v,'Q2POD','STANDBYLIMIT')] and texts()[standby_row]==want
 passed()
@@ -25507,7 +25540,7 @@ if not is_m1plus:
     # The row, after Charge Limit: off by default and saved as SMARTWIFI. Turned off while Smart Wi-Fi has
     # the radio off, the user's Wi-Fi comes back, unsaved, and is left alone.
     m,rows,texts,icons,click=settings_page('power','scroll_view_powermanager',cls=SmartMachine,config={'SMARTWIFI':'0'})
-    assert texts()==['Standby Limit: Off','Charge Limit (80%)','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History'] and icons[3]=='wifiset_wifi'
+    assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History'] and icons[3]=='wifiset_wifi'
     assert switch_image(m,rows[3])=='switch_off' and click(3)==[(1,'Q2POD','SMARTWIFI')] and switch_image(m,rows[3])=='switch_on'
     m.pass_(1); m.pass_(SW_IDLE); assert m.flag()==0
     assert click(3)==[(0,'Q2POD','SMARTWIFI')] and switch_image(m,rows[3])=='switch_off'
@@ -26002,11 +26035,11 @@ if not is_m1plus:
         view=m.node('scroll_view','scroll_view_sysset',entries.copy())
         m.top=m.node('window','sysset_page',[m.node('list_view','list_view_sysset',[view])])
         assert m.call(address=HOOKS['systemset_sysset_page_init'][0],args=(m.top,5,0,0),gap=0)==0
-        kids=m.nodes[view]['children']; assert len(kids)==16
-        assert [kids.index(e) for e in entries]==[6,0,1,2,4,9,10,11,12,15]  # Language, hidden, after Date and Time; the hidden four before About; Certification last
+        kids=m.nodes[view]['children']; assert len(kids)==15
+        assert [kids.index(e) for e in entries]==[6,0,1,2,4,9,10,11,12,14]  # Language, hidden, after Date and Time; the hidden four before About; Certification last
         assert [m.nodes[e]['visible'] for e in entries]==[0,1,1,1,1,0,0,0,0,1]
-        controls,date,update,reset,about,tips=(m.nodes[kids[i]]['children'][0] for i in (3,5,7,8,13,14))
-        assert m.nodes[m.nodes[controls]['children'][1]]['text']=='Controls' and m.nodes[m.nodes[tips]['children'][1]]['text']=='Tips'  # Tips under About
+        controls,date,update,reset,about=(m.nodes[kids[i]]['children'][0] for i in (3,5,7,8,13))
+        assert m.nodes[m.nodes[controls]['children'][1]]['text']=='Controls'  # Tips is About's own row now
         f,ctx=m.handler(controls,O['EVT_CLICK']); assert f==payload_syms['display_open'] and ctx==3
         for b,key,page in ((date,'system_time','systemset/datetime_page'),(update,'system_update','systemset/fwupdate_page'),(reset,'system_reset','systemset/reset_page'),(about,'system_about','systemset/about_page')):
             f,ctx=m.handler(b,O['EVT_CLICK']); assert m.nodes[m.nodes[b]['children'][1]]['text']==key and m.nodes[m.nodes[b]['children'][0]]['image']==key
@@ -27673,7 +27706,7 @@ if not is_m1plus:
     assert [cm.text(c[1]) for c in cm.calls if c[0]=='stock_ui_load']==['compact_system_bar'] and {cm.get(a)&0xffff for a,v in SITES.items() if v=='pitch'}=={32}
     tramp={n:int(manifest['patch_symbols'][f'stock_{n}_trampoline'],16) for n in ('color','image','display')}  # display's, rebound since
     m,view,_=display({'THEME':'4'})
-    assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Compact','Status Bar: Theme','Time in Title','Show Wordmark: On','Show Sample Rate','Light Mode: Off','Accent: Graphite','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Centred Now Playing','Startup Screen','Hide']
+    assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Compact','Status Bar: Theme','Time in Title','Show Wordmark: On','Show Sample Rate','Light Mode: Off','Accent: Graphite','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Now Playing: Left','Hide']
     m,view,_=display({'THEME':'4'},sub=4)
     assert [row_text(r) for r in m.nodes[view]['children']]==['Minimal','Modern','Classic','Classic Modern'] and m.icons_set==['unselect']*4; passed()
     # An installed theme picked (theme_pick.c): its copy, Slate on Compact, is this start's. The Theme row names it, and the
