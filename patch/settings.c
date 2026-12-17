@@ -353,13 +353,6 @@ static const struct {
              { &lock_rows[3], "LOCKRETURN" },
              { &lock_rows[4], "LOCKWHEEL" },
              { &sr_setting, "SAMPLERATE" },
-             { &st.crossfeed, "CROSSFEED" },
-             { &split_on[0], "SPLITARTISTS" },
-             { &split_on[1], "SPLITGENRES" },
-             { &st.album_skip, "ALBUMSKIP" },
-             { &disc_heads, "DISCHEADINGS" },
-             { 0, 0 },
-             { &bt_auto, "BTAUTO" },
 #if M1PLUS
              { 0, 0 },               /* Crossfeed */
              { 0, 0 },               /* Split Artists */
