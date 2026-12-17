@@ -288,6 +288,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # 1.9.4: screen_action(0)'s bal disable_fb -> jal lockscreen_dark (black under the next lock screen).
         'LOCK_DARK_CALL': ((0x5059f0, 0x0411f0c2, 'lockscreen_dark'),),
         # 2.0.0, at V1.39's addresses (tools/build.py's): stock's cp commands -> jal ringnav_cover_copy
+        'FOLDER_MEMORY': ((0x536d44, 0x0320f809, 'mem_available_kb'),),
         'COPY_CALLS': ((0x5bfda4, 0x24c6fb5c, 'ringnav_cover_copy'), (0x5cdc24, 0x24c606ac, 'ringnav_cover_copy'),
                        (0x5cf378, 0x24c606ac, 'ringnav_cover_copy')),
         'HOST_UART': ((0x5389c0, 0x0320f809, 0),),  # home_page_init's timer_add of the AT command poll goes
@@ -626,6 +627,7 @@ def call_site_words(m1plus, ps):
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
     'get_mountdev': ('unported', "2.0.2: Q2's USB export geometry guard, at its stock get_mountdev"),
+    'FOLDER_MEMORY': ('unported', "2.0.3: Q2's folder-scroll free-memory call site"),
     'updatemusic_page_init': ('unported', "1.9.9: V2.1 keeps stock Library Update"),
     'SCAN_SUBFOLDER': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
     'SCAN_RELIST': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
