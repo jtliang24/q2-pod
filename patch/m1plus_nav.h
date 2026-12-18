@@ -17,7 +17,7 @@ void m1_rate_close(
     int save); /* ratings.c rate_close: a tap outside the picker (m1plus_nav_touch.c) */
 /* 1.8.7's split: Quick Settings' knob press (m1plus_quick_knob.c, in quick_settings.c, where
  * `quick` is static) */
-int source_page(widget_t *top);
+int source_page(widget_t *top), source_empty(widget_t *top);
 int source_open_current(void);
 int knob_gate(void); /* m1plus_nav_back.c: Knob: Navigation, where ringnav may navigate */
 int quick_knob_key(unsigned key, int boot_guard); /* m1plus_nav_knob.inc's call */

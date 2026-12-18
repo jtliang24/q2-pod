@@ -143,7 +143,8 @@ unsigned bar_battery_key(void) { return st.bar_icon && st.bar_pct ? battery_now(
 #if M1PLUS
 /* The back chevron shows whenever the top window is not Home (ipod-ui 4.2), or Home shows its
  * Settings list (4.5), which it closes, and not on Now Playing, whose top row has its large back
- * (4.6). The volume, drawn by a transparent dialog over the page, leaves the page's bar as it was.
+ * (4.6). A card source's page uses the chevron in place of that button. The volume, drawn by a
+ * transparent dialog over the page, leaves the page's bar as it was.
  * Only a paint changes it: the top window's (or the bar's) background reaches bar_sync, which then
  * repaints the bar after the frame; the 1 s tick leaves it, as nothing paints after a change made
  * there. Returns whether it changed. */
@@ -153,8 +154,7 @@ static int chevron_sync(void) {
     if (top && !tk_strcmp(widget_get_prop_str(top, "name", ""), "volume_dialog") &&
         widget_count_children(wm) > 1)
         top = widget_get_child(wm, widget_count_children(wm) - 2);
-    int show =
-            top != st.np_win && !source_page(top) && (!home_menu(top) || coverflow_home_sets(top)),
+    int show = top != st.np_win && (!home_menu(top) || coverflow_home_sets(top)),
         changed = show != !!widget_get_visible(st.bar_back);
     widget_set_visible(st.bar_back, show, 0);
     return changed;

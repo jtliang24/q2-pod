@@ -211,6 +211,10 @@ widget_t *source_art(void) { return ui.n.art; }
 /* What the page shows: the station while station_now gave one, else the app's. */
 static const src_t *shown(void) { return ui.station ? &sta : &src; }
 
+static int source_has_track(void) {
+    return ui.station || (src.slot == ui.slot && (src.playing || src.paused));
+}
+
 /* The position now: moved on since at while playing, held to the duration when there is one. */
 static unsigned position(const src_t *s) {
     unsigned long long now = now_ms();
@@ -226,12 +230,16 @@ static void refresh(void) {
     unsigned long long at;
     if ((ui.station = station_now(raw, sizeof raw, &at))) parse(&sta, raw), sta.at = at;
     const src_t *s = shown();
-    int on = ui.station || (src.slot == ui.slot && (src.playing || src.paused));
+    int on = source_has_track();
     if (text_differs(ui.top, source_name())) widget_set_text_utf8(ui.top, source_name());
     widget_set_visible(ui.n.info, on, 0);
     widget_set_visible(ui.n.msg, !on, 0);
     widget_set_visible(ui.heart, ui.station != 0, 0);
-    if (!on) return;
+    if (!on) {
+        stop_timer(&ui.press);
+        ui.scrub = 0;
+        return;
+    }
     if (ui.station && ui.faved != station_session() + 1) { /* a new station, or its heart tapped */
         ui.faved = station_session() + 1;
         image_base_set_image(ui.heart, station_faved() ? "play_fav" : "play_unfav");
@@ -294,6 +302,7 @@ static void scrub_commit(void) {
     char c[16], path[48];
     int n = tk_snprintf(c, sizeof c, "S%d", ui.scrub_ms);
     ui.scrub = 0;
+    if (ui.station || !source_has_track()) return;
     path_of(src.id, ".sock", path, sizeof path);
     dgram_send(&src.sock, path, c, (unsigned)n);
 }
@@ -308,7 +317,7 @@ static int tick(const void *unused) {
  * Playing (np_single). */
 static int single(const void *info) {
     ui.press = 0;
-    screen_off();
+    if (source_has_track()) screen_off();
     return 0;
 }
 
@@ -444,7 +453,8 @@ static int leave(const void *unused) {
 
 /* Return: a scrub seeks first, as on Now Playing; then back. */
 static int keyup(void *ctx, event_t *event) {
-    if (ui.scrub && I(event, EVENT_KEY) == KEY_RETURN) return scrub_commit(), 11; /* RET_STOP */
+    if (ui.scrub && source_has_track() && I(event, EVENT_KEY) == KEY_RETURN)
+        return scrub_commit(), 11; /* RET_STOP */
     return return_key(event, &ui.leave, leave);
 }
 
@@ -457,6 +467,7 @@ static int heart(void *ctx, event_t *event) {
 
 #if M1PLUS
 int source_page(widget_t *top) { return top && top == ui.n.page; }
+int source_empty(widget_t *top) { return source_page(top) && !source_has_track(); }
 
 int source_open_current(void) {
     if (!source_status()) return 0;

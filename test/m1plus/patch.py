@@ -25702,29 +25702,41 @@ if is_m1plus:
             assert touch((LIFT,x,10),m=m)==[]; m.advance(0); assert dispatched(m)==[],(status,x)
         x=O['BAR_BACK_HIT_W']; m=corner(status=status); assert touch((PRESS,x,10),(LIFT,x,10),m=m)==[(PRESS,x),(LIFT,x)]; m.advance(0); assert dispatched(m)==[]
     passed()
-    # Now Playing's pages hide the chevron, for their own back under the bar: the corner still goes Back through that button, to the foot of its row, with the
-    # same hold. A card source's here (source_page); the local page's in boot.py's walk (st.np_win is set by its paint). Any other page keeps its rows
-    # that low, as Folder's first starts there, and a dark screen's tap is no Back.
+    # A card source's actual page uses the visible chevron, without an in-page back button.
+    # Its hit area reaches the foot of the top row, with the same hold as local Now Playing.
     def np_corner():
-        m=corner(); back=m.node('button',style='navbar_btnreturn_style'); hook=m.hook; made=[]
+        m=corner(); hook=m.hook; made=[]
         def window(u,address,size,unused):  # source_open's page: a window of the machine's own, the rest of it stock's
             if address==syms['window_create']: made.append(m.node('window')); return m.returns(made[-1],clobber=True)
             return hook(u,address,size,unused)
         m.u.hook_del(m.code_hook); m.code_hook=m.u.hook_add(UC_HOOK_CODE,window)
         m.call(address=payload_syms['source_open'],args=(0,m.string('FM'),0,0),gap=0,count=5_000_000)
         page=m.top=made[0]; assert m.nodes[page]['name']=='sourcenp_page',m.nodes[page]
-        m.call(address=HOOKS['widget_on_paint_background'][0],args=(m.get(syms['system_bar']),m.canvas,0,0),gap=0); dispatched(m)  # the bar's chevron, synced to the page
-        view=m.node('view','view_page',[back]); m.nodes[page]['children'].append(view); m.word(view+O['W_PARENT'],page); m.word(back+O['W_PARENT'],view)
+        bar=m.get(syms['system_bar'])
+        m.call(address=HOOKS['widget_on_paint_background'][0],args=(bar,m.canvas,0,0),gap=0)
+        assert m.nodes[m.nodes[bar]['children'][0]]['visible']
         m.handlers[payload_syms['compact_now_playing']]='np_hold'; m.calls=[]
-        return m,back
+        return m
     foot=O['STATUS_H']+O['NP_TOP_H']
     for x,y in ((0,0),(40,10),(63,foot-1)):
-        m,back=np_corner(); assert touch((PRESS,x,y),(LIFT,x,y),m=m)==[]; m.advance(0); assert m.clicks==[back] and dispatched(m)==[],(x,y)
-        m,back=np_corner(); assert touch((PRESS,x,y),m=m)==[]; m.advance(O['LONG_PRESS_MS']+50,clear=False); assert [c[0] for c in m.calls].count('np_hold')==1,(x,y)
-        assert touch((LIFT,x,y),m=m)==[]; m.advance(0); assert not m.clicks and dispatched(m)==[],(x,y)
+        m=np_corner(); assert touch((PRESS,x,y),(LIFT,x,y),m=m)==[]; m.advance(0); assert dispatched(m)==RETURN,(x,y)
+        f,ctx=next((f,ctx) for kind,f,ctx in m.nodes[m.top]['handlers'] if kind==O['EVT_KEY_UP'])
+        assert m.call(O['KEY_RETURN'],address=f,args=(ctx,m.event,0,0),gap=0)==11
+        m.advance(0); assert [c[0] for c in m.calls].count('navigator_back')==1
+        m=np_corner(); assert touch((PRESS,x,y),m=m)==[]; m.advance(O['LONG_PRESS_MS']+50,clear=False); assert [c[0] for c in m.calls].count('np_hold')==1,(x,y)
+        assert touch((LIFT,x,y),m=m)==[]; m.advance(0); assert dispatched(m)==[],(x,y)
     for x,y in ((O['BAR_BACK_HIT_W'],10),(10,foot)):
-        m,back=np_corner(); assert touch((PRESS,x,y),(LIFT,x,y),m=m)==[(PRESS,x),(LIFT,x)]; m.advance(0); assert not m.clicks,(x,y)
-    m,back=np_corner(); m.byte(syms['g_backlight_status'],0); assert touch((PRESS,40,10),(LIFT,40,10),m=m)==[(PRESS,40),(LIFT,40)]; m.advance(0); assert not m.clicks
+        m=np_corner(); assert touch((PRESS,x,y),(LIFT,x,y),m=m)==[(PRESS,x),(LIFT,x)]; m.advance(0); assert dispatched(m)==[],(x,y)
+    m=np_corner(); m.byte(syms['g_backlight_status'],0); assert touch((PRESS,40,10),(LIFT,40,10),m=m)==[(PRESS,40),(LIFT,40)]; m.advance(0); assert dispatched(m)==[]
+    for mode in ('0','1'):
+        for rotate,key in ((0,'KEY_BACK_BTN'),(1,'KEY_FWD_BTN')):
+            m=np_corner(); m.config['KNOB']=mode; m.byte(syms['g_rotate_mode'],rotate)
+            assert m.call(O[key],gap=0)==11
+            m.advance(0); assert dispatched(m)==RETURN,(mode,rotate)
+        m=np_corner(); m.config['KNOB']=mode
+        for key in ('KEY_PLAY','KEY_FWD_BTN'):
+            m.call(O[key],gap=1000)
+            assert 'on_wm_keyup_fun' in [c[0] for c in m.calls],(mode,key)
     m=corner('folder_page',theme='0'); y=O['STATUS_H']+O['SET_TOP']; assert touch((PRESS,10,y),(LIFT,10,y),m=m)==[(PRESS,10),(LIFT,10)]; m.advance(0); assert dispatched(m)==[]
     passed()
     # A level with another digit count moves the whole right group: it repaints the bar once after the frame, as what a paint invalidates is dropped (#116). The same

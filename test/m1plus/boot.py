@@ -75,6 +75,14 @@ int open(const char *path, int flags, int mode) {
     return real_open(path, flags, mode);
 }
 int open64(const char *path, int flags, int mode) { return open(path, flags, mode); }
+/* toolsCheckMount runs `mount` through a guest shell, which cannot exec under qemu-user here.
+ * Supply the mount listing for the card that start() binds into the sandbox. */
+void *fopen(const char *path, const char *mode) {
+    void *(*real_fopen)(const char *, const char *) = dlsym(RTLD_NEXT, "fopen");
+    if (!strcmp(path, "/tmp/tmpcheckmd") && !access("/out/card-mounts", 0))
+        path = "/out/card-mounts";
+    return real_fopen(path, mode);
+}
 int ioctl(int fd, unsigned long req, void *arg) {
     if (!real_ioctl) real_ioctl = (int (*)(int, unsigned long, void *))dlsym(RTLD_NEXT, "ioctl");
     if (fd != fb || fb < 0) return real_ioctl(fd, req, arg);
@@ -202,14 +210,17 @@ def net_address(build):
     return struct.unpack_from('<I', stock_demo, fileoff(stock_demo, M1PLUS_GP - 0x7f4c))[0] + ((load & 0xffff) ^ 0x8000) - 0x8000
 
 
-def start(image, out, seconds, sn_addr, net_addr, trace='', home_menu='', card=None, home=HOME_FULL, tmp=None):
+def start(image, out, seconds, sn_addr, net_addr, trace='', home_menu='', card=None, home=HOME_FULL, tmp=None,
+          songs=None):
     """Unpack image as a sandbox root and start dbus-daemon, then demo for seconds; returns the bwrap.
     With card, a directory mounted as the card, and V2.3's library database listing its songs. With tmp, a directory
     mounted as /tmp, for what the test plays of a backend there (CardSource)."""
     root = out/'root'
     run('unsquashfs', '-q', '-no-xattrs', '-d', root, image)
     for d in ('mnt/data', 'mnt/mmc', 'var/run/dbus'): (root/d).mkdir(parents=True, exist_ok=True)
-    if card: media_db(root/'mnt/data/database.db')
+    if card:
+        media_db(root/'mnt/data/database.db', songs or MEDIA_SONGS)
+        (out/'card-mounts').write_text('/dev/mmcblk0p1 on /mnt/mmc type vfat (rw)\n')
     # Past the first-boot language choice; with home_menu, V2.3's Home cards ([MAIN] HOMEMENU, ids each
     # followed by |, as save_menu_file 0x4d820c writes them; V2.3's default drops HiFi Music's 0).
     # Knob: Volume, so the walk starts on V2.3's own knob; it turns Knob: Navigation on itself (patch.py has the default).
@@ -271,6 +282,7 @@ CHEVRON = tap(BAR_BACK_W // 2, STATUS_H // 2)  # the status bar's back chevron: 
 PREVIOUS, KNOB_UP = 'keys 165', 'knob 115'  # KEY_PREVIOUSSONG, KEY_VOLUMEUP
 KNOB_DOWN, PRESS = 'knob 114', 'keys 116'   # KEY_VOLUMEDOWN, and the knob's press, KEY_POWER
 PLAY_KEY = 'keys 164'  # KEY_PLAYPAUSE
+NEXT_KEY = 'keys 163'  # KEY_NEXTSONG
 # (name, touches for both, seconds to settle, expectation): 'same', stock's below the status bar;
 # ('rows', same, differ), the y bands that match stock's and that must not; 'differs'; ('as', step),
 # the patched screen as it was at that step; ('not', step, ...), unlike it at each of those steps;
@@ -418,7 +430,7 @@ def media_card(card):
     (card/'Books').mkdir()  # a folder like any other since 1.9.0: no Library row
     (card/'Books/Alpha.txt').write_text('A short book.\n' * 200)
 
-def media_db(path):
+def media_db(path, songs=MEDIA_SONGS):
     import sqlite3
     db = sqlite3.connect(path)
     # V2.3's own create statement (its demo's strings)
@@ -426,7 +438,7 @@ def media_db(path):
                'album VARCHAR(512), songer VARCHAR(256), style VARCHAR(128), name VARCHAR(512), composer VARCHAR(256), '
                'albumsonger VARCHAR(256), year INTEGER, track INTEGER, cd_num INTEGER, time INTEGER, time_end INTEGER, '
                'time_create INTEGER, Initial INTEGER, bitdepth INTEGER, samprate INTEGER)')
-    for i, n in enumerate(MEDIA_SONGS):
+    for i, n in enumerate(songs):
         db.execute('insert into songtable values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                    (i + 1, n, f'/mnt/mmc/Music/{n}', ('Long', 'Longer')[i], 'Tester', '', f'Long {n}', '', 'Tester', 2024, i + 1, 1,
                     0, 0, 0, 0, 16, 44100))
@@ -667,8 +679,10 @@ class CardSource:
         self.worker.start()
 
     def state(self, word, position=50000):
-        data = (f'state={word}\ntrack=fixture\ntitle=Example track\nartist=Example artist\n'
-                f'album=Example album\nduration=200000\nposition={position}\n')
+        data = f'state={word}\n'
+        if word != 'none':
+            data += ('track=fixture\ntitle=Example track\nartist=Example artist\n'
+                     f'album=Example album\nduration=200000\nposition={position}\n')
         temp = self.base.with_suffix('.new')
         temp.write_text(data)
         temp.rename(self.base.with_suffix('.state'))
@@ -716,6 +730,8 @@ class CardSource:
 
 
 def source_apps(build, captures=None):
+    import wave
+
     sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
     global CARD_KNOB
     CARD_KNOB = 1
@@ -725,16 +741,27 @@ def source_apps(build, captures=None):
         card.mkdir()
         runtime = run_dir/'tmp'
         runtime.mkdir()
-        media_card(card)
+        # Give both local tracks enough decodable audio to stay on the selected track.
+        songs = ('first.wav', 'second.wav')
+        music = card/'Music'
+        music.mkdir()
+        for song in songs:
+            with wave.open(str(music/song), 'wb') as wav:
+                wav.setparams((1, 2, 44100, 0, 'NONE', 'not compressed'))
+                wav.writeframes(bytes(44100 * 2 * 90))
         # The catalogue names sort by title. Streaming starts with stock Tidal.
         apps = [CardSource(card, runtime, 'soloify', 'Soloify'),
                 CardSource(card, runtime, 'librespot', 'Spotify')]
-        p = start(build/'rootfs.squashfs', run_dir, 150, sn, net, '', '', card, HOME_SPLIT, tmp=runtime)
+        p = start(build/'rootfs.squashfs', run_dir, 240, sn, net, '', '', card, HOME_SPLIT, tmp=runtime, songs=songs)
         def step(lines, settle=3):
             send(run_dir, lines)
             time.sleep(settle)
             assert b'uncaught target signal' not in (run_dir/'demo.err').read_bytes()
             return screen(run_dir)
+        def body(shot):
+            return shot[STATUS_H * W * 4:]
+        def chevron(shot):
+            return tuple(shot[y * W * 4:y * W * 4 + BAR_BACK_W * 4] for y in range(STATUS_H))
         try:
             time.sleep(45)
             step(DOWN_LIST)
@@ -746,21 +773,69 @@ def source_apps(build, captures=None):
             step(page_row(1))
             assert apps[0].requests[-1] == 'configuration'
             step(CHEVRON)
+            apps[0].state('none')
+            # Select the nowplaying row by knob. Both Back paths restore this exact selection.
+            selected = step([KNOB_DOWN] * 2)
+            empty = step([PRESS])
+            assert body(empty) != body(selected)
+            assert chevron(empty) == chevron(selected)
+            assert body(step(CHEVRON)) != body(empty)
+            assert body(step([PRESS])) == body(empty)
+            for key in (PLAY_KEY, NEXT_KEY):
+                assert body(step([key])) == body(empty)
+            assert apps[0].sent() == []
+            assert body(step([PREVIOUS])) != body(empty)
+            assert body(step([PRESS])) == body(empty)
             apps[0].state('playing')
-            playing = step(page_row(2))
-            assert playing[STATUS_H * W * 4:] != browser[STATUS_H * W * 4:]
+            playing = step([])
+            assert body(playing) != body(browser) and body(playing) != body(empty)
+            assert chevron(playing) == chevron(empty)
             if captures:
                 captures.mkdir(parents=True, exist_ok=True)
                 png(playing, captures/'source-playing.png')
+            step([PLAY_KEY])
+            assert apps[0].sent() == ['p']
             apps[0].state('paused')
-            step([], 1)
+            step([PLAY_KEY, NEXT_KEY])
+            assert apps[0].sent() == ['p', 'n']
             send(run_dir, [PRESS, PRESS, KNOB_UP, PRESS], key_gap=0.02, key_hold=0.03)
             scrubbed = step([], 2)
             if captures:
                 png(scrubbed, captures/'source-scrub.png')
             sent = apps[0].sent()
             assert sent == ['S55000'], sent
+            apps[0].state('none')
+            ended = step([])
+            assert body(ended) == body(empty) and chevron(ended) == chevron(empty)
+            assert apps[0].sent() == []
+            assert body(step(CHEVRON)) != body(empty)
             step(CHEVRON)
+            step(CHEVRON)
+            step(swipe(160, STATUS_H + HOME_ART_H + 32, 160, 450))
+            step(home_row(LIBRARY, True))
+            step(page_row(3))  # All Songs, so both local tracks are in the same queue.
+            local = step(lib_row(0), 6)
+            playing_file = runtime/'q2-playing'
+            first, second = (f'/mnt/mmc/Music/{song}' for song in songs)
+            assert playing_file.exists() and playing_file.read_text() == first, 'the local queue did not start'
+            icon = bar_icon(local)
+            assert bar_glyph(local, icon) == 2
+            for _ in range(3):  # Local Now Playing, All Songs, Library.
+                step(CHEVRON)
+            step(DOWN_LIST)
+            step(home_row(STREAMING, True, HOME_END_LOADED, loaded=True))
+            step(page_row(1))
+            local_menu = step([KNOB_DOWN] * 2)
+            assert body(step([PRESS])) == body(empty)
+            for glyph in (1, 2):  # Pause, then resume, with the same track still loaded.
+                shot = step([PLAY_KEY])
+                assert body(shot) == body(empty) and bar_glyph(shot, icon) == glyph
+                assert playing_file.read_text() == first
+            assert body(step([NEXT_KEY])) == body(empty)
+            assert (actual := playing_file.read_text()) == second, f'Next left the local queue on {actual}'
+            assert body(step([PREVIOUS])) == body(local_menu)
+            assert playing_file.read_text() == second
+            assert apps[0].sent() == []
             step(CHEVRON)
             step(page_row(2))
             assert apps[1].requests == ['menu']
@@ -775,7 +850,7 @@ def source_apps(build, captures=None):
             p.wait()
             for app in apps:
                 app.close()
-    print('M1 Plus card-source fixtures: separate Streaming rows, menu placement, Now Playing, knob scrub and playback handoff.')
+    print('M1 Plus card-source fixtures: idle Back, local queue and idle media routing, active controls and scrub, and playback handoff.')
 
 # --bar-keys: a press takes AWTK's key target for the window under it, the status bar's too. A payload page's Back is a Return through that target
 # (previous_back), so a tap in the bar used to leave Back and Previous dead there until the page was tapped. Each page: a control, then its Back after a

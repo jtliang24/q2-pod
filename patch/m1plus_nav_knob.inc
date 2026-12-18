@@ -22,10 +22,13 @@
         m1_return_latch = 0;
         return STOP;
     }
-    if (key == (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN) && knob_back_active() &&
-        (!home_menu(window_manager_get_top_window(window_manager())) ||
-         coverflow_home_sets(window_manager_get_top_window(window_manager())))) {
-        timer_add(previous_back, 0, 0);
-        return STOP;
+    if (key == (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN)) {
+        widget_t *top = window_manager_get_top_window(window_manager());
+        /* An empty card source page takes Previous as Back in either Knob mode. */
+        if ((usable() && source_empty(top)) ||
+            (knob_back_active() && (!home_menu(top) || coverflow_home_sets(top)))) {
+            timer_add(previous_back, 0, 0);
+            return STOP;
+        }
     }
 #endif

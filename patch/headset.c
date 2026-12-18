@@ -2,6 +2,9 @@
 #include "offsets.inc"
 #include "peq.h"
 #include "stock.h"
+#if M1PLUS
+#include "m1plus_nav.h"
+#endif
 
 extern int stock_pause_trampoline(void);
 /* Stock drops an unlisted device's Connected (3) while a link thread waits; adopt it when the wait
@@ -114,6 +117,9 @@ void media_set_playing(int playing) {
 static int focus(void) {
     widget_t *top = window_manager_get_top_window(window_manager());
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
+#if M1PLUS
+    if (source_empty(top)) return 0;
+#endif
     return tk_str_start_with(name, "tidal_") ? 3 : !tk_strcmp(name, "sourcenp_page") ? 4 : 0;
 }
 int media_focused(void) { return focus() != 0; }
