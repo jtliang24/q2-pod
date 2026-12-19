@@ -389,7 +389,7 @@ class Machine:
         self.rockbox_mode=0o100755  # Rockbox's binary and its card app's launcher on the card
         for glibc_sym, handler in (('__xstat@GLIBC_2.0', 'rockbox_stat'),
                                    ('strcmp@GLIBC_2.0', 'strcmp'),
-                                   ('memcpy@GLIBC_2.0', 'memcpy'),
+                                   ('memcpy@GLIBC_2.0', 'memcpy'), ('memmove@GLIBC_2.0', 'memmove'),
                                    ('memset@GLIBC_2.0', 'memset')):
             if glibc_sym in syms: self.handlers[syms[glibc_sym]] = handler
         self.mock('canvas_set_global_alpha')
@@ -533,7 +533,7 @@ class Machine:
                 v=(next(it),next(it)) if k=='w' else next(it)
                 if k!='_': out.append(render(self,k,v))
             trace(name,*out)
-        if name=='memcpy': self.u.mem_write(a,bytes(self.u.mem_read(b,c))); ret=a
+        if name in ('memcpy','memmove'): self.u.mem_write(a,bytes(self.u.mem_read(b,c))); ret=a
         elif name=='strncpy@GLIBC_2.0': self.u.mem_write(a,self.raw(b)[:c].ljust(c,b'\0')); ret=a
         elif name=='memset': self.u.mem_write(a,bytes([b&255])*c); ret=a
         elif name=='thread:run': self.nested(c,d); ret=0
@@ -1331,9 +1331,16 @@ for visible,radius in ((1,2),(0,24)):
 k=Machine(); k.config['THEME']=MODERN; kw,_=k.page_list(5,extent=1000); k.paint(kw)
 assert [b[:3] for b in k.bands]==[(0,j,240) for j in range(48)]
 k=Machine(); k.config.update(THEME=MODERN,ROUNDED='1'); kw,_=k.page_list(5,extent=1000); k.paint(kw)
-def chord(j,h):
-    out=8*h-math.isqrt((h*h-(2*j+1-h)**2)*64)
-    return (out+15)//16, out&15
+def pill_row(j,h,radius):
+    """Row j of a pill h high (navigation.c gradient): how far in its whole run starts, and each part pixel before it,
+    (x, alpha): its coverage by the end's arc, the circle's chord at four heights in the row, each to the nearest 1/16 px."""
+    out=[]
+    for s in range(4):
+        d=abs(4*(2*j+1-h)+2*s-3)-4*(h-2*radius); v=(16*radius)**2-4*d*d; k=math.isqrt(max(v,0))
+        out.append(16*radius-k-(4*v>=(2*k+1)**2) if radius and d>0 else 0)
+    cover=lambda x: sum(min(16,max(0,16*(x+1)-o)) for o in out)
+    n=max((o+15)//16 for o in out)
+    return n,[(x,cover(x)*255//64) for x in range(min(o//16 for o in out),n) if cover(x)]
 want=[]
 for band_y in range(48):
     n,part=pill_row(band_y,48,24)
@@ -3476,9 +3483,9 @@ m.click(m.node('button')); assert m.selected(w)==0; passed()
 # LCD from the clip's left edge; Modern's Rounded pill only its row pixels inside the clip.
 pill=[]
 for band_y in range(10,20):
-    n,frac=chord(band_y,20)
+    n,part=pill_row(band_y,20,10)
     pill.append((7+O['SEL_INSET']+n,20+band_y))
-    if frac: pill.extend([(7+O['SEL_INSET']+n-1,20+band_y),(7+240-O['SEL_INSET']-n,20+band_y)])
+    for x,_ in part: pill.extend([(7+O['SEL_INSET']+x,20+band_y),(7+240-O['SEL_INSET']-1-x,20+band_y)])
 for config,want in (({'THEME':'1'},[(10,y) for y in range(30,40)]),({'THEME':MODERN,'ROUNDED':'1'},[(x,y) for x,y in pill if 10<=x<=229])):
     m=Machine(); w=m.page(); m.word(w+O['W_H'],96)
     m.config.update(config)
@@ -4583,7 +4590,9 @@ class QueueMachine(Machine):
         elif name=='navigator_to_with_context':
             page=ui_page(self.text(a))
             if page=='dialog/msginfo_dialog': self.toasts.append((page,self.get(b),self.get(b+4),self.text(b+8)))
-            elif page=='playing_page': self.opened.append((page,self.names(self.get(b)),self.get(b+4),self.get(b+8),self.get(b+12)))
+            elif page=='playing_page':
+                self.opened.append((page,self.names(self.get(b)),self.get(b+4),self.get(b+8),self.get(b+12)))
+                if getattr(self,'stock_load',0): self.nested(syms['mclLoadPlayList'],self.get(b),self.get(b+4),self.get(b+8),0)
             elif page==PLAYLIST_PAGE: self.opened.append((page,b))
             elif page=='localmusic/playlistsmore_page': self.opened.append((page,b))
             elif page=='albuminfo_page': self.opened.append((page,b)); self.top=self.node('window',page); self.stack.append(self.top)  # V2.3: row << 16 | class
@@ -5607,14 +5616,16 @@ assert m.run(0,steps=4) is None and m.names()==['A','Row 4','B','C']
 assert m.pool()==[0,2,3,1] and m.mcl('MCL_LASTPOS')==3 and m.mcl('MCL_POS')==0
 m.run(0); assert m.names()==['A','Row 4','Row 4','B','C'] and not m.playback(); passed()
 # Stock fills a separate shuffle pool on each load. Only that pool changes size in the loop.
-m=QueueMachine()
-for n in (1,37,0):
-    songs=m.deque([m.song(str(i)) for i in range(n)])
-    assert m.call(address=syms['mclLoadPlayList'],args=(songs,0,0xf001,0),gap=0)==0
-    assert m.pool()==list(range(n)) and m.names()==[str(i) for i in range(n)]
-    queue=m.get(syms['mcl_pdeqplaylist'])
-    assert sum(c[:2]==('deque_size',queue) for c in m.calls)==1
-passed()
+if 'SHUFFLE_FILL' in SITES:
+    m=QueueMachine()
+    for n in (1,37,0):
+        songs=m.deque([m.song(str(i)) for i in range(n)])
+        assert m.call(address=syms['mclLoadPlayList'],args=(songs,0,0xf001,0),gap=0)==0
+        assert m.pool()==list(range(n)) and m.names()==[str(i) for i in range(n)]
+        queue=m.get(syms['mcl_pdeqplaylist'])
+        assert sum(c[:2]==('deque_size',queue) for c in m.calls)==1
+    passed()
+else: not_ported("The shuffle pool's fill reading the queue size once (2.0.5's SHUFFLE_FILL; V2.3's fill is unmapped)")
 # An artist's albums use the stock detail queries (Albums, below Coverflow's); a folder row loads
 # like folder_enter, then its subfolders in listing order, dot folders skipped. Only songs join, in
 # order, and the staging deque is restored.
@@ -21617,7 +21628,7 @@ if 'usbmode_page_init' in HOOKS:
             def hook(self,u,address,size,unused):  # each transfer's URL as it goes: 1.8.9's fetch_on sets it on tls_easy's handle again
                 if self.handlers.get(address,'')=='r:curl_easy_perform': self.urls.append(self.opts.get(10002))
                 return super().hook(u,address,size,unused)
-        APPS=['Ambient', 'Attune', 'Bandcamp', 'Books', 'Deck', 'Deezer', 'Devices', 'Ear Lab', 'EQ Studio', 'File Browser', 'Groovebox', 'Internet Radio', 'Jellyfin', 'Languages', 'Listen Together', 'Live Music Archive', 'Mixtape', 'Photos', 'Plex', 'Podcasts', 'Snapify', 'Soloify', 'Soulseek', 'Spotify', 'Subsonic', 'Tailscale', 'Toolbox', 'Upcoming', 'Utilities', 'Vault', 'Videos']  # the Apps tab, by name
+        APPS=['Ambient', 'Attune', 'Bandcamp', 'Books', 'Deck', 'Deezer', 'Devices', 'Ear Lab', 'EQ Studio', 'File Browser', 'Groovebox', 'Internet Radio', 'Jellyfin', 'Languages', 'Listen Together', 'Live Music Archive', 'Mixtape', 'Photos', 'Plex', 'Podcasts', 'Snapify', 'Soloify', 'Soulseek', 'Spotify', 'Subsonic', 'Tailscale', 'Toolbox', 'Upcoming', 'Utilities', 'Vault', 'Videos', 'Yandex Music']  # the Apps tab, by name
         GAMES=['2048', 'Arcade Games', 'Artemis', 'Buddy', 'Cave Story', 'Chess & Checkers', 'ClassiCube', 'Connect Four', 'Daily Red', 'Dino Runner', 'Doom', 'Emu Hub', 'Flappy Bird', 'iPod Classic: Collection', 'Music Quiz', 'Q2 Hero', 'Q2A Miami', 'Six Track', 'Tic-Tac-Toe', 'Wings', 'Wordle']
         def store(installed=()): return [s for n in APPS for s in (n,'Installed' if n in installed else 'Install')]
         m=M1ShelfMachine({LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.librespot/run\n.librespot/q2-librespot\n'),
