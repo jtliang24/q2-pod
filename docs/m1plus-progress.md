@@ -8109,3 +8109,39 @@ and removes 146 of 2,560. The device checklist for the next pass: the media walk
 Playing with idle Back and the handoff between two card sources, Left, Centred and Centred 1.x in
 both themes, Light Mode and Accent controls, a paused resume and a seek on the jack (the silent
 preroll), the library's lists and the knob's defaults, and the App Store shelf.
+
+## Upstream 2.0.5 sync
+
+Merged 2.0.5 (`0d1c7bc9`) in `1d1cd708`, resolving 9 files with upstream's side and the M1 lines
+kept as seams:
+
+- `library_pages.c`: V2.3 loads `0xf001` directly and splits stock-loaded Albums with the new
+  `coverflow_split`; `ringnav_cover_push` stays for V2.3's `COVER_PUSH` sites.
+- `playback.c`: upstream's hashed resume lookup. `resume_cmp` and `resume_before` move into
+  `m1plus_playback_subset.inc`, their last user.
+- `np_lyrics.c`: upstream's tap-to-seek, with the M1's hold guard.
+- `queue_menu.c`: Song Options before the M1's `qm_opening` wrapper; the `qm_search` resets stay
+  off V2.3.
+- `playlists.c`, `ui_loop.c`, `tools/build.py`, `test/patch.py` and `test_nav_playing.py` take
+  upstream's changes beside the M1's lines.
+
+The follow-ups:
+
+- V2.3's Now Playing calls the shared `np_seek` that chapter and lyric seeks use (`d5c34365`), and
+  pages slide over 200 ms as upstream's do (`e2392333`).
+- The new `SHUFFLE_FILL` site is mirrored and classified unported (`f83b6be5`).
+- A lyric tap maps to its line through V2.3's `widget_to_local`, which adds the scroll view's own
+  offset once more than V1.39's; the M1 takes it off again (`cea929cb`).
+- The Q2's queue menu keeps upstream's chained `qm_choice = qm_search = 0`. The merge had split it
+  into two stores in the other order, which q2compare caught (`08fe4213`).
+- The M1 suites take upstream's new cases (`2c936cb6`), and the M1 copy of the emulator takes the
+  stock queue load, `pill_row`, `memmove` and Yandex Music on the M1 shelf (`aced63cc`).
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`7c05717c6989`). V0D5m passed all 25 M1
+gates, and the unit gate's 2,011 tests passed. The port report classified 941 hooks, sites and
+names. The new unported rows are in [m1plus-unported.md](m1plus-unported.md).
+
+Against V2001 (`work/release/2.0.0-m1.1/m1plus`), V0D5m changes 678 payload functions, adds 217
+and removes 152 of 2,585. The device checklist for the next pass adds, to 2.0.4's: a tap on a
+lyric line in full-screen lyrics after they have scrolled, chapter seeks, the 200 ms page slides,
+Albums and a genre's lists on V2.3, and the queue menu's rows and pickers.
