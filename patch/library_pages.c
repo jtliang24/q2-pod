@@ -540,9 +540,9 @@ int ringnav_localclass(int cls) {
     unsigned gen = library_gen, failed = library_failed;
     int saved = library_music, stored = cls == 0xf00a || cls == 0xf008 || cls == 0xf007;
     library_music = 1;
-    n = stored || cls == 0xf001 || cls == 0xf002 || cls == 0xf009
-            ? songs_load(cls)
-            : stock_localclass_trampoline(cls);
+    /* V2.3 has a separate native loader for the remaining classes. */
+    int direct = cls == 0xf001 || (!M1PLUS && (stored || cls == 0xf002 || cls == 0xf009));
+    n = direct ? songs_load(cls) : stock_localclass_trampoline(cls);
     void *list = P(p_deque_showlist, 0), *dir = P(tools_pdeq_directory, 0), *a = album_opened();
     if (n > 0 && cls == 0xff20) n = music_records(list, 0);
     /* These stored lists bypass songtable too. Keep Discovery out of their displayed copies,

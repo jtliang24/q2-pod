@@ -421,7 +421,11 @@ void pod_settings(void) {
                              i == POD_ARTIST_CF || i == POD_REMIND_DAILY || i == POD_BT_RECEIVE ||
                                  i == POD_LOCKRETURN || i == POD_DISC_HEADS || i == POD_BT_AUTO ||
                                  i == POD_PL_CF || i == POD_SCAN_DURATIONS || i == POD_NP_ANIM ||
-                                 i == POD_CF_DUP_ALBUMS || i == POD_CF_DUP_SONGS);
+                                 i == POD_CF_DUP_ALBUMS || i == POD_CF_DUP_SONGS
+#if M1PLUS /* with no wheel, the knob defaults to Navigation */
+                                 || i == POD_KNOB
+#endif
+                );
     st.pod_read = 1;
 }
 /* A pod_rows row's value (POD_*, one with a pods entry), read once from config.ini. */

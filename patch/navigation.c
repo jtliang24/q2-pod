@@ -314,6 +314,8 @@ widget_t *window_of(widget_t *w) {
  * the page under it into the animator's snapshots while it is the top window and before
  * window_manager_is_animating is set; nothing else paints the page under it. */
 static int slides(widget_t *win) {
+    /* V2.3's Now Playing uses its close hint, outside the normal slide property. */
+    if (M1PLUS && win && win == st.np_win && theme()->motion[MOTION_PLAYING].hint) return 1;
     const char *hint = win ? widget_get_prop_str(win, "anim_hint", (void *)0) : (void *)0;
     return hint && *hint;
 }
