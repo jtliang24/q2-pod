@@ -975,9 +975,10 @@ static int qm_playing(widget_t *more) {
     unsigned at, n;
     void *r = queue_now(&at, &n), *q = P(mcl_pdeqplaylist, 0);
     if (!r || !(qm.qm_timer = timer_add(qm_open, more, 0))) return 0;
+#if M1PLUS /* V2.3 has no Search hold (QM_SEARCH) */
     qm.qm_choice = 0;
-#if !M1PLUS /* V2.3 has no Search hold (QM_SEARCH) */
-    qm.qm_search = 0;
+#else
+    qm.qm_choice = qm.qm_search = 0;
 #endif
     qm.qm_kind = QM_PLAYING;
     qm.qm_cls = 0xf001;
@@ -1021,9 +1022,10 @@ int qm_hold(void) {
         char *key = play_key();
         return key && qm_playing(0) ? hold_taken(key) : 0;
     }
+#if M1PLUS
     qm.qm_choice = 0; /* here: the open menu or its picker still reads its list */
-#if !M1PLUS
-    qm.qm_search = 0;
+#else
+    qm.qm_choice = qm.qm_search = 0; /* here: the open menu or its picker still reads its list */
 #endif
     int kind = contexts[context_id(name)].kind;
     void *album = coverflow_album(top), *cover = coverflow_playlist(top);
