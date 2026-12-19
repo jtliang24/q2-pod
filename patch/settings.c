@@ -309,12 +309,12 @@ static int cf_dups[2] __attribute__((section(".scratch")));
 #if !M1PLUS
 /* Library & Folders' Split Artists and Split Genres (SPLITARTISTS, SPLITGENRES): tag_split.c. */
 static int split_on[2] __attribute__((section(".scratch")));
-static int added_albums __attribute__((section(".scratch")));
-static int np_anim __attribute__((section(".scratch")));
-static int tidal_title __attribute__((section(".scratch")));
 /* Library & Folders' Disc Headings (DISCHEADINGS), on unless the key is 0: discs.c disc_head. */
 static int disc_heads __attribute__((section(".scratch")));
 #endif
+static int added_albums __attribute__((section(".scratch")));
+static int np_anim __attribute__((section(".scratch")));
+static int tidal_title __attribute__((section(".scratch")));
 /* The Lock Screen's Layout, Background, Slider, Return Unlocks and Wheel Unlocks
  * (LOCKLAYOUT, LOCKGROUND, LOCKSLIDER, LOCKRETURN, LOCKWHEEL): lockscreen.c and lock_glance.c read
  * them as each lock window opens, Return Unlocks at each Return and Wheel Unlocks at each tick. */
@@ -393,16 +393,9 @@ static const struct {
              { &hide_lib[11], "HIDEPODCASTS" },
              { &hide_lib[12], "HIDEAUDIOBOOKS" },
              { &hide_lib[13], "HIDESCROBBLES" },
-#if M1PLUS
-             { 0, 0 }, /* Recently Added album view */
-             { 0, 0 }, /* Tidal title mode */
-             { 0, 0 }  /* Now Playing transition */
-#else
-             { &added_albums, "ADDEDALBUMS" },
-             { &tidal_title, "TIDALTITLE" },
-             { &np_anim, "NPANIM" }
-#endif
-};
+             { M1PLUS ? 0 : &added_albums, M1PLUS ? 0 : "ADDEDALBUMS" },
+             { M1PLUS ? 0 : &tidal_title, M1PLUS ? 0 : "TIDALTITLE" },
+             { M1PLUS ? 0 : &np_anim, M1PLUS ? 0 : "NPANIM" } };
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
 /* STANDBYLIMIT 3 stays 24 h. Cycle through 12 h (4) between 8 h and 24 h. */
 static const unsigned char standby_next[] = { 1, 2, 4, 0, 3 };
@@ -1615,7 +1608,8 @@ int stream_config(void *ctx, event_t *event) {
     char hide[SVC_HIDE];
     svc_hidden(hide);
     for (int i = M1PLUS; i < n; ++i) {
-        sg.sc_check[i] = widget_get_child(page_row_detail(view, 3 + i - M1PLUS, "", 0, sc_click), 0);
+        sg.sc_check[i] =
+            widget_get_child(page_row_detail(view, 3 + i - M1PLUS, "", 0, sc_click), 0);
         widget_on(sg.sc_check[i], EVT_DESTROY, setting_gone, sg.sc_check[i]);
         list_toggle(sg.sc_check[i], svc(i, 1), !svc_find(hide, i));
     }

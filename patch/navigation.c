@@ -333,7 +333,7 @@ static void motion_load(widget_t *root, int np) {
     const motion_t *M = theme()->motion;
     if (!M[MOTION_PAGE].hint && !M[MOTION_PLAYING].hint) return;
     if (np) {
-        if (pod_value(POD_NP_ANIM)) motion_hint(root, MOTION_PLAYING);
+        if (M1PLUS || pod_value(POD_NP_ANIM)) motion_hint(root, MOTION_PLAYING);
     } else if (M[MOTION_PAGE].hint && slides(root))
         motion_hint(root, MOTION_PAGE);
 }
@@ -558,7 +558,8 @@ static int context_now(unsigned *scope) {
             h = hash_bytes(FNV_SEED, g_class_type, 4);
             h = hash_bytes(h, g_artist_type, 4);
         }
-        if (!M1PLUS && cls == CLASS_ALBUMS && albums_by_date) h ^= 1; /* its own place in Recently Added */
+        if (!M1PLUS && cls == CLASS_ALBUMS && albums_by_date)
+            h ^= 1; /* its own place in Recently Added */
         *scope = hash_bytes(h, album_modetype, 4);
     } else if (contexts[ctx].kind == CTX_FIXED) {
         *scope = 1;
@@ -1576,11 +1577,11 @@ static void paint_chevrons(widget_t *w, canvas_t *canvas) {
             (!sel_only || (lit && i == st.sel_row)) &&
             (drill(g_menu.at[i]) ||
              (T->chevron_sel && (page_into(g_menu.at[i]) || folder_into(&g_menu, i))))) {
-            int cx =
-                box ? r.x + box + (int)(lit && i == st.sel_row ? white : bitmap)[0] / 2
-                    : r.x + r.w - CHEVRON_W + (int)bitmap[0] / 2 +
-                          (home ? (M1PLUS || ipod_home() == 1 ? HOME_FULL_CHEVRON_SHIFT : HOME_CHEVRON_SHIFT)
-                                : 0);
+            int cx = box ? r.x + box + (int)(lit && i == st.sel_row ? white : bitmap)[0] / 2
+                         : r.x + r.w - CHEVRON_W + (int)bitmap[0] / 2 +
+                               (home ? (M1PLUS || ipod_home() == 1 ? HOME_FULL_CHEVRON_SHIFT
+                                                                   : HOME_CHEVRON_SHIFT)
+                                     : 0);
             int cy = home ? st.sel_y : r.y + r.h / 2;
             if (mc) {
                 unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
@@ -3940,7 +3941,8 @@ static int page_release(unsigned key) {
 }
 
 static int editor_key(widget_t *top, unsigned key) {
-    if (!M1PLUS && source_key(top, key)) return STOP; /* a source's page: Centre scrubs (q2app seek=1) */
+    if (!M1PLUS && source_key(top, key))
+        return STOP; /* a source's page: Centre scrubs (q2app seek=1) */
     if (xfade_key(top, key))
         return STOP; /* Crossfade's page: Centre toggles, the wheel sets the length */
     if (eq_key(top, key))

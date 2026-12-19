@@ -430,7 +430,7 @@ static int td_clear(void *ctx, event_t *event) {
  * All Downloads…. Returns the list. */
 static widget_t *songs_rows(const char *dir, const char *title, int tidal, int album) {
     if (ll.td_list) deque_destroy(ll.td_list);
-    ll.td_list = card_songs(dir, tidal && pod_value(POD_TIDAL_TITLE) ? TD_TITLE : album);
+    ll.td_list = card_songs(dir, tidal && !M1PLUS && pod_value(POD_TIDAL_TITLE) ? TD_TITLE : album);
     int n = (int)deque_size(ll.td_list);
     widget_t *view = page_list_or(ll.td_page, ll.td_page, title, tr("No downloads yet"),
                                   n + tidal + (tidal && n), 48);

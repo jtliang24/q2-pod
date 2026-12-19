@@ -407,7 +407,8 @@ widget_t *stream_page(stream_page_t *n, const char *name, int (*closed)(void *, 
     n->info = widget_factory_create_widget(f, "view", n->page, 0, 0, UI_W, h);
     n->msg = widget_factory_create_widget(f, "view", n->page, 0, 0, UI_W, h);
     widget_t *top = label(n->info, 16, 12, 200, 16, STYLE_SCRLABEL_WHITE20L, 16, SPOT_GREY);
-    n->glyph = widget_factory_create_widget(f, "view", n->info, UI_W - 38, 13, 14, 14); /* NP's top row */
+    n->glyph =
+        widget_factory_create_widget(f, "view", n->info, UI_W - 38, 13, 14, 14); /* NP's top row */
     n->art = image_create(n->info, SPOT_ART_X, SPOT_ART_Y, SPOT_ART_PX, SPOT_ART_PX);
     image_set_draw_type(n->art, 4); /* as Coverflow's covers */
     image_base_set_image(n->art, PLACEHOLDER);
@@ -495,7 +496,8 @@ void source_open(int slot, const char *name) {
     tk_snprintf(ui.name, sizeof ui.name, "%s", name);
     widget_t *rows[4] = { ui.n.title, ui.n.artist, ui.n.album, ui.detail };
     /* a station's heart: local Now Playing's (tools/ipod.py img_fav) */
-    ui.heart = image_create(ui.n.page, UI_W - 72, SPOT_ART_Y + SPOT_ART_PX - 50 + NP_ICON_PAD, 50, 50);
+    ui.heart =
+        image_create(ui.n.page, UI_W - 72, SPOT_ART_Y + SPOT_ART_PX - 50 + NP_ICON_PAD, 50, 50);
     image_set_draw_type(ui.heart, IMAGE_DRAW_CENTER);
     widget_set_prop_str(ui.heart, "clickable", "true");
     widget_on(ui.heart, EVT_CLICK, heart, 0);

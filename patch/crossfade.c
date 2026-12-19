@@ -28,7 +28,7 @@
 #define RS_ROW "label_resumemin" /* and Playback's Resume Songs row's */
 #define NS_ROW "label_night"     /* and Night Shift's own page's row's */
 #define ND_ROW "label_nightmenu" /* and Display's Night Shift row's */
-#define GAP_SW GAPLESS_SW    /* stock's Gapless switch, in its row's button "7" */
+#define GAP_SW GAPLESS_SW        /* stock's Gapless switch, in its row's button "7" */
 #define RS_MIN 20
 #define RS_MAX 120
 #define RS_DEFAULT 30

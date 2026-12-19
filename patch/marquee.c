@@ -32,7 +32,7 @@ static void marq_stop(void) {
 #if !M1PLUS
 static
 #endif
-widget_t *row_scroller(widget_t *w, int depth) {
+    widget_t *row_scroller(widget_t *w, int depth) {
     unsigned n = widget_count_children(w);
     for (unsigned i = 0; i < n; ++i) {
         widget_t *c = widget_get_child(w, i);

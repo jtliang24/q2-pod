@@ -976,8 +976,9 @@ int qm_hold(void) {
         return hold_taken(play_key());
     }
     if (st.qm_dialog || qm.qm_timer || st.qm_playlist || !usable() ||
-        (!playing && !allowed_top(top)) || window_manager_is_animating(wm) || (!LP_TOUCH && pointer_down()) ||
-        (playing ? !qm_local_queue() : airplayGetFlag() == 2) || g_navbar_status)
+        (!playing && !allowed_top(top)) || window_manager_is_animating(wm) ||
+        (!LP_TOUCH && pointer_down()) || (playing ? !qm_local_queue() : airplayGetFlag() == 2) ||
+        g_navbar_status)
         return 0;
 #if !M1PLUS
     qm.qm_search = 0; /* here: an open menu or its picker still reads its row's list */
