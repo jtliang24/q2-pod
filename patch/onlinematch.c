@@ -690,17 +690,18 @@ int ringnav_playermore(widget_t *win, void *ctx) {
     for (unsigned i = 0; i < PLAYMORE_COUNT; ++i) {
         int kind = ((const int *)PLAYMORE_ROWS)[i];
         if (kind == PLAYMORE_SEARCH) at = i;
-        if ((local &&
-             (kind == PLAYMORE_QUEUE || kind == PLAYMORE_PLAYLIST || kind == PLAYMORE_ALBUM)) ||
+        if ((local && (kind == PLAYMORE_QUEUE || kind == PLAYMORE_PLAYLIST ||
+                       kind == PLAYMORE_ALBUM || kind == PLAYMORE_ARTIST)) ||
             (kind == PLAYMORE_DELETE && coverflow_playlist_queue()))
             widget_set_visible(widget_get_child(view, i), 0, 0);
     }
-    int air = airplay_more(view); /* first, over stock's rows, when the app is installed */
+    int added = airplay_more(view); /* first, over stock's rows, when the app is installed */
+    if (local) qm_more_row(win, view, added++);
     if (at == PLAYMORE_COUNT || !al_playing()) return result;
     widget_t *label = list_row(view, "player_onlinesearch", al_click, 0);
     widget_use_style(label, "s_scrlabel_white24l");
     widget_resize(label, 253, I(label, W_H));
-    widget_restack(P(P(label, W_PARENT), W_PARENT), at + 1 + (unsigned)air); /* after AirPlay's */
+    widget_restack(P(P(label, W_PARENT), W_PARENT), at + 1 + (unsigned)added);
     widget_on(label, EVT_DESTROY, al_gone, label);
     al.label = label;
     al_show();

@@ -206,6 +206,17 @@ void np_scrub_end(void) {
     p->hold(0);
 }
 
+/* now_playing.c's np_seek: a chapter or lyric picks a second outright, committed as a scrub. */
+void np_seek(unsigned track, int to) {
+    st.scrub_track = track;
+    st.scrub_to = to;
+    st.scrub = st.scrub_moved = 1;
+    if (st.np_win) playing_timer_clear(st.np_win);
+    if (st.np_slider) widget_set_prop_int(st.np_slider, "value", to);
+    if (st.np_elapsed) clock_text(st.np_elapsed, 0, to);
+    scrub_end();
+}
+
 static int scrub_expire(const void *info) {
     st.scrub_timer = 0;
     scrub_end();

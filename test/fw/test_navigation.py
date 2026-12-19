@@ -1496,7 +1496,7 @@ def test_a_folder_of_0x400_bytes_lists_nothing_and_stock_never_sees_it(fw):
 def test_a_subfolder_stock_gave_no_path_leaves_its_listing(fw):
     """A folder record stock gave no path (its folder, '/', name as on the card and NUL came to 0x400 bytes or more) goes,
     however short its listed name, which stock's merge of kana marks can shorten; songs, with a path or not, and the other
-    folders stay, in order, in the same deque, and the spare one is destroyed."""
+    folders stay, in order, in the original deque without copying their strings."""
     keep, folder, low = [], b'/' + b'm' * 0x3e8, 0x10000000
     rows = [record(keep, b'/a.flac', kind=8), record(keep, b'/m/n', name=b'n' * 0x200, kind=4), record(keep, kind=4),
             record(keep, kind=8), record(keep, b'/m/c', name=b'c', kind=4), record(keep, kind=4)]
@@ -1506,7 +1506,10 @@ def test_a_subfolder_stock_gave_no_path_leaves_its_listing(fw):
         C.memmove(low, b'a\0', 2)
         C.c_uint64.from_address(rows[5] + REC_NAME).value = low
         deques, dq, load = listing(fw, rows)
-        assert load(folder) == 4 and deques[dq] == [rows[0], rows[1], rows[3], rows[4]]
+        expected = [C.string_at(rows[i], O['REC_SIZE']) for i in (0, 1, 3, 4)]
+        assert load(folder) == 4 and deques[dq] == rows[:4]
+        assert [C.string_at(r, O['REC_SIZE']) for r in deques[dq]] == expected
+    assert not any(fw.calls(n) for n in ('fw__create_deque', 'fw__deque_push_back', 'fw_deque_assign'))
     assert directory(fw) == dq and list(deques.lists) == [dq]
 
 
@@ -2141,7 +2144,10 @@ def test_shuffle_play_takes_a_random_start_and_the_saved_mode(fw, queue, mcl):
     deques, _ = queue
     mcl.mode = 3
     seen = []
-    fw.mock('navigator_to_with_context', lambda name, context, *_: seen.append(C.string_at(context + 8, 8)) and 0)
+    def now_playing(name, context, *_):
+        seen.append(C.string_at(context + 8, 8))
+        fw.var('playback_loads', C.c_uint).value += 1
+    fw.mock('navigator_to_with_context', now_playing)
     play = fw.fn('shuffle_play', C.c_int, C.c_void_p)
     assert play(deques.new([1, 2, 3])) == 3
     index, cls = struct.unpack('<2i', seen[0])

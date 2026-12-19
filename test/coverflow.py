@@ -144,7 +144,7 @@ TEST = r"""
 static const cf_style_t shipped = CF_SHIPPED;
 static const cf_style_t shipped3[3] = { CF_SHIPPED0, CF_SHIPPED, CF_SHIPPED2 };
 int coverflow_home(void *, void *), coverflow_player_cover(const char *, const char *, int, int);
-int coverflow_artist(void *albums, void *guests, void *favs);
+int coverflow_artist(void *albums, void *guests, void *favs, unsigned artist);
 const char *track_name(char *, unsigned, void *);
 
 /* Cache boundary: the duration service has its own tests, test/fw/test_durations.py. */
@@ -789,9 +789,13 @@ int getMusicByAlbum(const char *a) {
         ++unknown_queries;
         if (unknown_songs) d->at[d->n++] = untagged_song;
         if (untagged_two) d->at[d->n++] = untagged_more;
-    } else
+    } else {
+        /* The query owns the tracks it reorders. The cards keep the original records. */
+        static char songs[1024][REC_SIZE];
         for (int i = 0; i < albums; ++i)
-            if (!strcasecmp(names[i], a) && (!music_only || !spoken_path(paths[i]))) d->at[d->n++] = records[i]; /* each album's one song: its record */
+            if (!strcasecmp(names[i], a) && (!music_only || !spoken_path(paths[i])))
+                d->at[d->n++] = memcpy(songs[i], records[i], REC_SIZE);
+    }
     return (int)d->n;
 }
 
@@ -2239,7 +2243,7 @@ static void depth(void) {
             playing.at[0] = records[8];
             shim_queue = k ? &playing : 0;
             page = &w[nw + 1];
-            assert(coverflow_artist(theirs, 0, 0));
+            assert(coverflow_artist(theirs, 0, 0, 0));
             run();
             at[k] = *(int *)(slide()->raw + SLIDE_INDEX);
             close_page();
@@ -2360,11 +2364,12 @@ static void sorting(void) {
     extern void coverflow_by_year(void *);
     void *mine = _create_deque("stSongInfo");
     deque_init(mine);
-    for (int i = 5; i < 8; ++i) _deque_push_back(mine, records[i]); /* A B C */
+    char grid[3][REC_SIZE]; /* the grid owns its rows, which move in place */
+    for (int i = 0; i < 3; ++i) _deque_push_back(mine, memcpy(grid[i], records[i + 5], REC_SIZE));
     ranked[0] = "C", ranked[1] = "New", ranked[2] = "a", ranked[3] = 0;
     coverflow_by_year(mine);
-    assert(deque_size(mine) == 3 && deque_at(mine, 0) == records[7] && deque_at(mine, 1) == records[5] &&
-           deque_at(mine, 2) == records[6]);
+    assert(deque_size(mine) == 3 && !memcmp(grid[0], records[7], REC_SIZE) && !memcmp(grid[1], records[5], REC_SIZE) &&
+           !memcmp(grid[2], records[6], REC_SIZE));
     deque_destroy(mine);
     /* Recently Added: the query's order (a name in another case still matches), the rest after. */
     ranked[0] = "C", ranked[1] = "a", ranked[2] = "New", ranked[3] = "COVER", ranked[4] = "Gone", ranked[5] = 0;
@@ -2409,7 +2414,7 @@ static void artist_only(void) {
     deque *d = _create_deque(0);
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     page = &w[nw + 1];
-    assert(coverflow_artist(d, 0, 0));
+    assert(coverflow_artist(d, 0, 0, 0));
     run();
     assert(slide()->nkids == 3);
     order_is((const char *const[]){ "B", "Tight", 0 });
@@ -2430,7 +2435,7 @@ static void artist_only(void) {
     deque *again = _create_deque(0);
     again->at[again->n++] = records[0];
     page = &w[nw + 1];
-    assert(coverflow_artist(again, 0, 0)); /* a scoped page replaces the open one (#73) and owns the list */
+    assert(coverflow_artist(again, 0, 0, 0)); /* a scoped page replaces the open one (#73) and owns the list */
     run();
     order_is((const char *const[]){ "Cover", 0 });
     close_page();
@@ -2439,7 +2444,7 @@ static void artist_only(void) {
     order_is((const char *const[]){ "Cover", "Folder", 0 });
     close_page();
     deque *none = _create_deque(0);
-    assert(!coverflow_artist(none, 0, 0));
+    assert(!coverflow_artist(none, 0, 0, 0));
     free(none);
     assert(loads == unloads);
     artist_view = 2;
@@ -2447,7 +2452,7 @@ static void artist_only(void) {
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     page = &w[nw + 1];
     int before = loads;
-    assert(coverflow_artist(d, 0, 0));
+    assert(coverflow_artist(d, 0, 0, 0));
     run();
     assert(loads == before); /* text mode never decodes artwork */
     widget *row = 0;
@@ -2513,7 +2518,7 @@ static void same_name(void) {
         w[s->kids[i]].click(w[s->kids[i]].ctx, 0);
         run();
         void *t = coverflow_tracks(page);
-        assert(!strcmp(title(), "Purple") && deque_size(t) == 1 && deque_at(t, 0) == records[i]);
+        assert(!strcmp(title(), "Purple") && deque_size(t) == 1 && !memcmp(deque_at(t, 0), records[i], REC_SIZE));
         key(KEY_RETURN);
     }
     close_page();
@@ -2544,7 +2549,7 @@ static void audiobooks(void) {
     *(const char **)(records[music + 3] + REC_ALBUM_ARTIST) = "Shared";
     extern void *coverflow_album_tracks(void *);
     deque *tracks = coverflow_album_tracks(records[0]);
-    assert(tracks->n == 1 && tracks->at[0] == records[0]);
+    assert(tracks->n == 1 && !memcmp(tracks->at[0], records[0], REC_SIZE));
     free(tracks);
 
     rescan();
@@ -2555,7 +2560,7 @@ static void audiobooks(void) {
     deque *artist = _create_deque(0);
     artist->at[artist->n++] = records[music + 1];
     artist->at[artist->n++] = records[music + 4];
-    assert(!coverflow_artist(artist, 0, 0) && artist->n == 2);
+    assert(!coverflow_artist(artist, 0, 0, 0) && artist->n == 2);
     free(artist);
     before = groupings;
     assert(coverflow_rated() && groupings == before + 1);
@@ -2618,8 +2623,8 @@ static void disc_folders(void) {
         w[s->kids[albums - 3 + i]].click(w[s->kids[albums - 3 + i]].ctx, 0);
         run();
         void *t = coverflow_tracks(page);
-        assert(deque_size(t) == (unsigned)(2 - i) && deque_at(t, 0) == records[albums - 3 + 2 * i]);
-        if (!i) assert(deque_at(t, 1) == records[albums - 2]);
+        assert(deque_size(t) == (unsigned)(2 - i) && !memcmp(deque_at(t, 0), records[albums - 3 + 2 * i], REC_SIZE));
+        if (!i) assert(!memcmp(deque_at(t, 1), records[albums - 2], REC_SIZE));
         key(KEY_RETURN);
     }
     close_page();
@@ -3136,7 +3141,7 @@ static void thumb_wheel(void) {
     deque *d = _create_deque(0);
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     page = &w[nw + 1];
-    assert(coverflow_artist(d, 0, 0));
+    assert(coverflow_artist(d, 0, 0, 0));
     run();
     s = slide(), top_window = page;
     index = (int *)(s->raw + SLIDE_INDEX), n = s->nkids;
@@ -4595,7 +4600,7 @@ static void flip_turn(void) {
     navs = 0;
     row->click(row->ctx, 0);
     assert(navs == 1 && !strcmp(nav_to, "playing_page") && nav_ctx.dq == coverflow_tracks(page) && !nav_ctx.idx);
-    assert(nav_ctx.cls == 0xff10 && nav_ctx.mode == 2 && nav_n == 1 && nav_queue[0] == records[a]);
+    assert(nav_ctx.cls == 0xff10 && nav_ctx.mode == 2 && nav_n == 1 && !memcmp(nav_queue[0], records[a], REC_SIZE));
     assert(!shim_memory[0x60d] && !strcmp((char *)shim_memory + 0x611, names[a]));
     char away[620];
     snprintf(away, sizeof away, "%.600s.away", paths[a]);
@@ -4675,7 +4680,7 @@ static void scoped_pages(void) {
     deque *d = _create_deque(0);
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     page = &w[nw + 1];
-    assert(coverflow_artist(d, 0, 0));
+    assert(coverflow_artist(d, 0, 0, 0));
     run();
     widget *s = slide(), *cv = &w[s->parent];
     assert(s->nkids == 3);
@@ -4683,7 +4688,7 @@ static void scoped_pages(void) {
     w[s->kids[2]].click(w[s->kids[2]].ctx, 0);
     run();
     assert(navs == 1 && !strcmp(nav_to, "playing_page") && nav_ctx.cls == 0xf001 && !nav_ctx.idx && nav_ctx.mode == 2);
-    assert(nav_n == 2 && nav_queue[0] == records[6] && nav_queue[1] == records[8]);
+    assert(nav_n == 2 && !memcmp(nav_queue[0], records[6], REC_SIZE) && !memcmp(nav_queue[1], records[8], REC_SIZE));
     char away[620];
     snprintf(away, sizeof away, "%.600s.away", paths[6]);
     rename(paths[6], away);
@@ -4709,6 +4714,10 @@ static void scoped_pages(void) {
     run();
     s = slide();
     int n = s->nkids - 1, lib = saved_sort();
+    slide_menu_set_value(s, 1);
+    changed_fn(0, 0);
+    char rated[64];
+    snprintf(rated, sizeof rated, "%s", album_caption(&w[s->parent]));
     unlink(PEQ_ROOT "/mnt/data/ringnav-ratedsort");
     static const char *const steps[] = { "Sort: Album", "Sort: Artist" };
     for (int k = 0; k < 2; ++k) {
@@ -4718,6 +4727,11 @@ static void scoped_pages(void) {
         assert(rated_sort() == k && saved_sort() == lib && *(int *)(s->raw + SLIDE_INDEX) == n);
         assert(!strcmp(album_caption(&w[s->parent]), steps[k]));
     }
+    close_page();
+    page = &w[nw + 1];
+    assert(coverflow_rated());
+    run();
+    assert(!strcmp(album_caption(&w[slide()->parent]), rated)); /* the album, even after Sort */
     close_page();
     page = &w[nw + 1];
     assert(coverflow_goto_album(records[0]));
@@ -4735,47 +4749,60 @@ static void scoped_pages(void) {
     window_fail = 0;
     /* An artist page's albums with no memory to sort them keep their order. */
     void *mine = _create_deque(0);
-    _deque_push_back(mine, records[5]), _deque_push_back(mine, records[7]);
+    char grid[2][REC_SIZE];
+    _deque_push_back(mine, memcpy(grid[0], records[5], REC_SIZE));
+    _deque_push_back(mine, memcpy(grid[1], records[7], REC_SIZE));
     ranked[0] = "C", ranked[1] = 0;
     calloc_fail = 1;
     coverflow_by_year(mine);
     calloc_fail = 0;
-    assert(deque_at(mine, 0) == records[5] && deque_at(mine, 1) == records[7]);
+    assert(!memcmp(grid[0], records[5], REC_SIZE) && !memcmp(grid[1], records[7], REC_SIZE));
     coverflow_by_year(mine);
-    assert(deque_at(mine, 0) == records[7] && deque_at(mine, 1) == records[5]);
+    assert(!memcmp(grid[0], records[7], REC_SIZE) && !memcmp(grid[1], records[5], REC_SIZE));
     ranked[0] = 0;
     free(mine);
 }
 
 /* An artist's Also Appears On… card (coverflow_artist's guests, the songs that credit the artist besides): there only
    while a guest is on an album that isn't the artist's, first after the covers. Its press shows those albums, one each,
-   with no card for one; Return the artist's own, centred on the card, then the Artists list, and All albums still
+   with All albums for two; Return the artist's own, centred on the card, then the Artists list, and All albums still
    plays the artist's own. A guest on the artist's own album alone, or none, makes no card: All albums as before. */
 static void also_appears(void) {
     rescan();
     deque *d = _create_deque(0), *guests = _create_deque(0);
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     guests->at[guests->n++] = records[8], guests->at[guests->n++] = records[0], guests->at[guests->n++] = records[0];
+    guests->at[guests->n++] = records[1];
     page = &w[nw + 1];
-    assert(coverflow_artist(d, guests, 0));
+    assert(coverflow_artist(d, guests, 0, 1));
     free(guests); /* the caller's */
     run();
     widget *s = slide();
     assert(s->nkids == 4);
+    slide_menu_set_value(s, 1); /* Tight, independent of the album on Also Appears On */
+    changed_fn(0, 0);
     w[s->kids[2]].click(w[s->kids[2]].ctx, 0);
     run();
     s = slide();
-    assert(s->nkids == 1);
-    order_is((const char *const[]){ "Cover", 0 });
+    assert(s->nkids == 3);
+    order_is((const char *const[]){ "Cover", "Folder", 0 });
+    slide_menu_set_value(s, 1);
+    changed_fn(0, 0);
     key(KEY_RETURN);
     s = slide();
     assert(s->nkids == 4 && *(int *)(s->raw + SLIDE_INDEX) == 2);
     assert(!strcmp(album_caption(&w[s->parent]), "Also Appears On\xe2\x80\xa6"));
     order_is((const char *const[]){ "B", "Tight", 0 });
+    w[s->kids[2]].click(w[s->kids[2]].ctx, 0);
+    run();
+    s = slide();
+    assert(*(int *)(s->raw + SLIDE_INDEX) == 1 && !strcmp(album_caption(&w[s->parent]), "Folder"));
+    key(KEY_RETURN);
+    s = slide();
     navs = 0;
     w[s->kids[3]].click(w[s->kids[3]].ctx, 0);
     run();
-    assert(navs == 1 && nav_n == 2 && nav_queue[0] == records[6] && nav_queue[1] == records[8]);
+    assert(navs == 1 && nav_n == 2 && !memcmp(nav_queue[0], records[6], REC_SIZE) && !memcmp(nav_queue[1], records[8], REC_SIZE));
     widget *artist_page = make(0, "artistinfo_page");
     wm_stack[0] = artist_page, wm_stack[1] = page, wm_n = 2;
     backs = force_closes = 0;
@@ -4788,11 +4815,11 @@ static void also_appears(void) {
         d->at[d->n++] = records[6], d->at[d->n++] = records[8];
         if (own) guests->at[guests->n++] = records[6];
         page = &w[nw + 1];
-        assert(coverflow_artist(d, own ? guests : 0, 0));
+        assert(coverflow_artist(d, own ? guests : 0, 0, own ? 1 : 2));
         free(guests);
         run();
         s = slide();
-        assert(s->nkids == 3);
+        assert(s->nkids == 3 && *(int *)(s->raw + SLIDE_INDEX) == own); /* another artist, then the first */
         navs = 0;
         w[s->kids[2]].click(w[s->kids[2]].ctx, 0);
         run();
@@ -7519,11 +7546,14 @@ static void playlist_covers(void) {
     assert(!playlist_art_ready); /* the rows take it again as their page is rebuilt */
     assert(!coverflow_playlists_close() && force_closes == 1 && !coverflow_playlist(page));
     /* Classic's Centre, with no room to turn: the songs as a list, under the name; a pick plays
-       them as a song list (0xf001), never an album's resume; no position memory. */
+       them as a song list (0xf001), never an album's resume; no song-row memory. */
     shim_themes[0].painter[PAINT_PAGES] = PAGES_CLASSIC_LIGHT;
     page = &w[nw + 1];
     wm_stack[1] = page;
     assert(coverflow_playlists(d));
+    assert(*(int *)(slide()->raw + SLIDE_INDEX) == 1 && !strcmp(album_caption(&w[slide()->parent]), "List 1"));
+    slide_menu_set_value(slide(), 0);
+    changed_fn(0, 0);
     w[slide()->kids[0]].click(w[slide()->kids[0]].ctx, 0);
     run();
     void *tracks = coverflow_tracks(page);
@@ -7774,7 +7804,7 @@ static char land_lcd[0x200];
 static void *land_mcl; /* MCL_POS's page, mapped for the queue's position */
 static void land_values(int on) {
     cf_style_t *c = &shim_themes[1].cf;
-    assert(shipped.land_press == 0 && shipped.land_ms == 400 && shipped.land_hold == 2000 && shipped.land_np_at == 90);
+    assert(shipped.land_press == 0 && shipped.land_ms == 600 && shipped.land_hold == 2000 && shipped.land_np_at == 135);
     c->land_press = on ? shipped.land_press : 0, c->land_ms = on ? shipped.land_ms : 0;
     c->land_travel = on ? shipped.land_travel : 0, c->land_out_at = on ? shipped.land_out_at : 0;
     c->land_out_ms = on ? shipped.land_out_ms : 0, c->land_np_at = on ? shipped.land_np_at : 0;
@@ -7879,25 +7909,25 @@ static void land_lifecycle(void) {
     /* Opaque at first: the whole window each tick; the back goes once the front faces the eye. */
     clock_ms = 1316;
     assert(tick(0) == 8 && invalidated == np_win && invalid_whole && land_back == back);
-    /* Veiled (np_at 90 + np_ms 100): the window still; the paper's veil and the face, over Now Playing's children (the
+    /* Veiled (np_at 135 + np_ms 150): the window still; the paper's veil and the face, over Now Playing's children (the
        page dots too): no fill of the art's box there. */
-    assert(land_run(tick, 1420) == 8 && invalidated == np_win && invalid_whole && !land_back);
+    assert(land_run(tick, 1480) == 8 && invalidated == np_win && invalid_whole && !land_back);
     assert(land_paint_now() == 1 && !drawn_opaque && fills == 1 && fill[0].w == 375 && fill[0].h == 294);
     assert(fill[0].color >> 24 > 0 && fill[0].color >> 24 < 255 && fill_color == 0x12345678);
     /* Then only the face's old and new boxes. */
-    assert(land_run(tick, 1500) == 8 && invalid_whole && land_paint_now() == 1);
+    assert(land_run(tick, 1590) == 8 && invalid_whole && land_paint_now() == 1);
     int old[4];
     memcpy(old, drawn, sizeof old);
-    clock_ms = 1516;
+    clock_ms = 1606;
     assert(tick(0) == 8 && invalidated == np_win && !invalid_whole);
     assert(land_paint_now() == 1 && !drawn_opaque && !fills && memcmp(old, drawn, sizeof old));
     for (int *b = old; b; b = b == old ? drawn : 0)
         assert(invalid_rect[0] <= b[0] && invalid_rect[1] <= b[1] && invalid_rect[0] + invalid_rect[2] >= b[0] + b[2] &&
                invalid_rect[1] + invalid_rect[3] >= b[1] + b[3]);
-    assert(land_run(tick, 1699) == 8 && coverflow_turning());
+    assert(land_run(tick, 1899) == 8 && coverflow_turning());
     /* At land_ms: the art as slant_render lands it, opaque, drawn by the art's own paint at its place, the window's
        paint over it drawing nothing (the page dots stay); the bar's title follows; the hold's tick. */
-    clock_ms = 1700;
+    clock_ms = 1900;
     assert(!coverflow_turning() && tick(0) == 0 && timer_fn == tick && timer_ms == 50 && coverflow_landing());
     assert(land_paint_now() == 0 && !fills);
     moves = 0;
@@ -7907,9 +7937,9 @@ static void land_lifecycle(void) {
     moves = 0;
     /* The player's cover written but Now Playing's art not this song's yet: held. Then it is: handed over. */
     snprintf(shim_lastcover, sizeof shim_lastcover, "%s", paths[1]);
-    clock_ms = 1750;
+    clock_ms = 1950;
     assert(tick(0) == 8 && coverflow_landing());
-    np_ready = 1, clock_ms = 1800;
+    np_ready = 1, clock_ms = 2000;
     assert(tick(0) == 0 && invalidated == np_art);
     land_gone_all(panel);
     assert(navs == 1 && land_paint_now() == 0);
@@ -7919,10 +7949,10 @@ static void land_lifecycle(void) {
     press = timer_fn, nav_ms = 0;
     clock_ms = 2000, press(0), tick = timer_fn;
     land_paint_now();
-    land_run(tick, 2400);
-    clock_ms = 4399;
+    land_run(tick, 2600);
+    clock_ms = 4599;
     assert(tick(0) == 8);
-    clock_ms = 4400;
+    clock_ms = 4600;
     assert(tick(0) == 0);
     land_gone_all(panel);
     /* Now Playing destroyed mid-motion, and mid-hold: it ends, the covers drawn again; another window's goes by. */
@@ -7930,7 +7960,7 @@ static void land_lifecycle(void) {
         row->click(row->ctx, 0);
         press = timer_fn, clock_ms = 5000, press(0), tick = timer_fn;
         land_paint_now();
-        land_run(tick, k ? 5400 : 5100);
+        land_run(tick, k ? 5600 : 5100);
         assert(!np_gone(page, 0) && coverflow_landing());
         assert(!np_gone(np_gone_ctx, 0) && invalidated == &w[slide()->parent] && !timer_fn);
         land_gone_all(panel);
@@ -7947,8 +7977,8 @@ static void land_lifecycle(void) {
     row->click(row->ctx, 0);
     press = timer_fn, clock_ms = 9000, press(0), tick = timer_fn;
     land_paint_now();
-    land_run(tick, 9400);
-    clock_ms = 11400;
+    land_run(tick, 9600);
+    clock_ms = 11600;
     assert(tick(0) == 0);
     land_gone_all(panel);
     /* A touch on Now Playing, another window on top or another song: ends it at once, mid-motion or mid-hold, the
@@ -7977,8 +8007,8 @@ static void land_lifecycle(void) {
     press = timer_fn, clock_ms = 13000, press(0), tick = timer_fn;
     assert(land_run(tick, 13700) == 8 && coverflow_turning() && coverflow_landing());
     assert(land_paint_now() == 1 && drawn_opaque);
-    assert(land_run(tick, 14100) == 0 && !coverflow_turning() && coverflow_landing());
-    clock_ms = 14150;
+    assert(land_run(tick, 14300) == 0 && !coverflow_turning() && coverflow_landing());
+    clock_ms = 14350;
     assert(tick(0) == 0 && !coverflow_landing() && !land_tex && invalidated == np_art);
     land_gone_all(panel);
     shim_themes[1].cf.land_hold = 2000;
@@ -8030,23 +8060,24 @@ static void land_clock(void) {
     int (*tick)(const void *) = timer_fn;
     clock_ms = 40100;
     land_paint_now();
-    assert(land_ends_at(40500));
+    assert(land_ends_at(40100 + shipped.land_ms));
     clock_ms = 40150; /* the first tick 50 ms after the first paint: ms 16, not 50; t0 40134 */
-    assert(tick(0) == 8 && land_ends_at(40534));
+    assert(tick(0) == 8 && land_ends_at(40134 + shipped.land_ms));
     clock_ms = 40166; /* ms 32 */
-    assert(tick(0) == 8 && land_ends_at(40534));
+    assert(tick(0) == 8 && land_ends_at(40134 + shipped.land_ms));
     clock_ms = 40180; /* on time: its own step, 14 */
-    assert(tick(0) == 8 && land_ends_at(40534));
+    assert(tick(0) == 8 && land_ends_at(40134 + shipped.land_ms));
     clock_ms = 40212; /* two ticks' step, still its own: ms 78 */
-    assert(tick(0) == 8 && land_ends_at(40534));
+    assert(tick(0) == 8 && land_ends_at(40134 + shipped.land_ms));
     clock_ms = 40312; /* a 100 ms stall: 16 on, ms 94; t0 40218 */
-    assert(tick(0) == 8 && land_ends_at(40618));
-    assert(land_run(tick, 40617) == 8 && coverflow_turning());
-    clock_ms = 40618;
+    unsigned end = 40218 + shipped.land_ms;
+    assert(tick(0) == 8 && land_ends_at(end));
+    assert(land_run(tick, end - 1) == 8 && coverflow_turning());
+    clock_ms = end;
     assert(!coverflow_turning() && tick(0) == 0 && timer_fn == tick && timer_ms == 50 && coverflow_landing());
-    clock_ms = 40618 + 1999; /* the hold's 50 ms ticks are never slid: land_hold from the end */
+    clock_ms = end + 1999; /* the hold's 50 ms ticks are never slid: land_hold from the end */
     assert(tick(0) == 8 && coverflow_landing());
-    clock_ms = 40618 + 2000;
+    clock_ms = end + 2000;
     assert(tick(0) == 0);
     land_gone_all(panel);
     close_page();
@@ -8146,7 +8177,7 @@ static void land_fallbacks(void) {
                 press(0);
                 int (*tick)(const void *) = timer_fn;
                 land_paint_now();
-                land_run(tick, clock_ms + 384);
+                land_run(tick, clock_ms + shipped.land_ms - 16);
                 clock_ms += 16, timer_fail = 1;
                 assert(tick(0) == 0);
             } else

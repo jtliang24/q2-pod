@@ -378,7 +378,7 @@ static inline int arc_out(int r, int y) {
  * stock hscroll_label insets the title and artist (margin_left, default 2, 0x60df94). */
 #define NP_CAPS_PX 15
 #define NP_CAPS_INSET 2
-#define PAGE_SLIDE_MS 120
+#define PAGE_SLIDE_MS 200
 #define NP_ARTIST_RGB 0xcccccc
 /* Now Playing's text (local, Spotify and Radio): the title over the artist and album, the album
  * lighter than the other grey text so it reads at a glance. */

@@ -390,8 +390,7 @@ void *staged_music(int (*query)(void *), void *arg, int *count);
 /* coverflow_albums.c; album_only: list down to r's album */
 int staged_into(void *into, int (*query)(void *), void *arg),
     album_only(void *list, void *r, int at);
-int coverflow_split(void *list);
-void *coverflow_split_artist(void *list);
+void coverflow_split(void *names, void *out, int artist);
 struct album_ref;
 struct album_ref *artist_names(void *list);
 int artist_album(void *list, struct album_ref *names, void *r);
@@ -406,10 +405,23 @@ int rate_kept(int k, unsigned key); /* ratings.c: the kept hearts of row key in 
 /* tag_split.c: Split Artists is on, and whether a tag names a name (Also Appears On's own test). */
 int tag_split_artists(void);
 int tag_split_has(const char *tag, const char *name, int artists);
-/* coverflow_albums.c: dst given src's rows; src destroyed */
-void songs_replace(void *dst, void *src);
 /* Exchange distinct rows and return row's new address. */
 void *song_swap(void *list, unsigned at, void *row);
+#ifdef deque_at
+/* Compact a listing in its original order. Only the discarded rows lose their strings. */
+static inline unsigned songs_keep(void *list, unsigned n, int (*keep)(void *)) {
+    unsigned kept = 0;
+    for (unsigned i = 0; i < n; ++i) {
+        void *r = deque_at(list, i);
+        if (!keep(r)) continue;
+        if (kept != i) song_swap(list, kept, r);
+        ++kept;
+    }
+    for (; n > kept; --n) deque_pop_back(list);
+    return kept;
+}
+#endif
+void songs_order(void *list, unsigned *to, unsigned n); /* consumes the one-based destinations */
 void *song_list(void);            /* coverflow_albums.c: an empty stSongInfo deque */
 void *favourites_of(void *songs); /* ratings.c: songs' My Fav ones, 0 for none */
 /* A card app's covers (coverflow.c) and the rows they show (addon.c) */
@@ -576,6 +588,7 @@ int clock_night(void); /* theme_engine.c: Night Shift's Auto hours now */
 int worker_stop(unsigned long thread, int *running, volatile int *cancel, unsigned *timer);
 void ringnav_select(widget_t *w, int id, int rows), ringnav_light(widget_t *list, int index);
 void ringnav_select_kept(widget_t *w, int id, int rows);
+void qm_more_row(widget_t *win, widget_t *view, int at);
 int qm_blinking(void);              /* queue_menu.c: the hold menu's blink owns the keys */
 int qm_local_queue(void);           /* queue_menu.c: this queue has the hold menu */
 int library_scanning(void);         /* coverflow.c: a library scan's thread runs */
@@ -601,6 +614,7 @@ void *coverflow_cover_tracks(void *r); /* as Cover Flow lists them: Hide Duplica
 int key_cmp(const void *a, const void *b);
 int has_key(const unsigned *keys, unsigned n, unsigned key);
 unsigned key_at(const unsigned *keys, unsigned n, unsigned key);
+unsigned album_ident(const char *album, const char *album_artist, const char *path);
 unsigned album_id(void *r), album_dir(const char *p, int disc), artist_id(const char *name);
 /* carousel.c: Cover Flow's glide; navigation.c: its letter */
 int carousel_glide(widget_t *w, int goal, unsigned ms, int easing);
@@ -792,6 +806,7 @@ typedef struct {
  * lyrics_sec its whole second (off the page), lyrics_line the playing line there (-1 before the
  * first), repainting it while page shows; lyrics_paint draws a row's line. */
 void lyrics_publish(const lrc_line *l, unsigned n, const lrc_mark *m);
+int lyrics_at(widget_t *lrc, int x, int y); /* line start in ms, -1 off a synced line */
 int lyrics_rows(widget_t *lrc), lyrics_fit(widget_t *lrc), lyrics_on(widget_t *lrc),
     lyrics_now(void), lyrics_sec(void), lyrics_line(widget_t *lrc, int ms, int page);
 #if M1PLUS
@@ -854,6 +869,7 @@ int volume_value(const char *section, const char *key, int def); /* pending leve
 /* bt_volume.c: output way's saved level, in Max Volume; headset.c: the connected Bluetooth
  * device's volume key, 16 bytes */
 int output_volume(int way, int def);
+void output_volume_save(void);
 void headset_volume_key(char *key);
 void headset_poll(void), headset_eq_poll(void), headset_manual(void);
 /* headset.c publishes one word to Bluetooth settings. Zero means unreported, including for
@@ -1073,7 +1089,7 @@ int coverflow_playlist_queue(void); /* the queue a playlist's cover played, no l
 void *coverflow_playlist(widget_t *page);
 widget_t *coverflow_playlists_close(void);
 void playlist_open(widget_t *win, int cd_num);
-unsigned playlist_index(int cd_num);
+unsigned playlist_index(void *lists, int cd_num);
 void playlists_edit(int edit);
 int rockbox_available(void); /* theme_engine.c: a regular Rockbox binary on the card */
 #define SHORTCUT_APP 0       /* IPOD SHORTCUT's card app, IPOD SHORTCUT_APP its id */

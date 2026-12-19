@@ -2,6 +2,19 @@
  * before stock_memory, which calls subset_only, and ringnav_savequeue subset_save. */
 #if M1PLUS
 #define SUBSET_FILE "/mnt/data/ringnav-subset"
+/* Queue rows by path and CUE bounds, then queue order: subset_only's sorted lookup. */
+static int resume_cmp(void *r, const char *path, unsigned start, unsigned end) {
+    int cmp = strcmp(P(r, REC_PATH), path);
+    if (cmp) return cmp;
+    unsigned a = (unsigned)I(r, REC_CUE_START), b = (unsigned)I(r, REC_CUE_END);
+    return a != start ? (a > start ? 1 : -1) : b != end ? (b > end ? 1 : -1) : 0;
+}
+static int resume_before(const void *a, const void *b) {
+    const queue_row *x = a, *y = b;
+    void *r = y->record;
+    int cmp = resume_cmp(x->record, P(r, REC_PATH), I(r, REC_CUE_START), I(r, REC_CUE_END));
+    return cmp ? cmp : (x->ordinal > y->ordinal) - (x->ordinal < y->ordinal);
+}
 /* Without advanced play, an all-songs class queue (0xf001) built from some of the library (an era's
  * Play All, Most Played, Ratings, Long Songs) came back as the whole library: stock's resume rebuilds
  * the class. Power-off keeps its tracks in order here, as {checksum, n, size} and each track's

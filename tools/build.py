@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
 Q2_TAR_SHA = '3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66'  # the update.tar in the ZIP, alone
-VERSION = '2.0.4'  # major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.0.5'  # major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'DiamondBond/q2-pod'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -629,6 +629,12 @@ FOLDER_NAME = ((0x5367b0, 0x24050200, 0x240601ff),  # a2 = 511
                (0x5367c4, 0x8e260008, 0x8e250008))  # a1 = record->name
 # mclNextSong's shuffle pick; the payload calls the stock pick, then applies a pending Play next.
 SHUFFLE_CALL = (0x5c43a4, 0x0411e7ca)  # bal mcl_shuffle_pick; its delay slot (a0=1) stays
+# mclLoadPlayList has assigned the queue. Only the separate shuffle pool grows.
+# Keep deque_size's result in s3 (the source list, last used by deque_assign).
+SHUFFLE_FILL = ((0x5c0b58, 0x0222102b, 0x00409825),  # move s3,v0
+                (0x5c0b5c, 0x14400008, 0x16330008),  # bne s1,s3,push
+                (0x5c0b94, 0x1000ffed, 0x1000fff1),  # back to bne, which restores gp in its slot
+                (0x5c0b98, 0x8fbc0010, 0x00001025))  # return 0, also when the last push clobbers v0
 # Wi-Fi names (patch/wifi_name.c): the two calls of stock's \x-only decoder, networkGetWifiResult's (jalr, from the
 # stack slot 0x31c) and networkGetConnectName's (bal), and networkGetSsidList's strchr for a saved name's and a saved
 # password's closing quote (jalr, delay slot a0 stays). Each becomes a jal to its payload function, which takes the
@@ -863,6 +869,34 @@ RECORD_SORTS = {
     4: (0x5dee40, 0x5df078, 0x5df444, 0x5d9510),
     36: (0x50d894, 0x50df44, 0x50e198, 0x50e464, 0x50e730, 0x50e9fc),
 }
+# V1.39's queue builders: second deque_at load, toolsFreeStSongInfo call and the
+# registers for the source deque's address, index and temporary stSongInfo,
+# followed by that row's stack offset.
+QUEUE_ROWS = (
+    (0x517e18, 0x5181a8, 21, 18, 30, 24),  # load_searchsong_list
+    (0x521ec4, 0x522254, 21, 18, 30, 24),  # player_load_songlist
+    (0x5223dc, 0x522730, 21, 18, 22, 24),  # player_refresh_playqueue
+    (0x5250f8, 0x525498, 20, 21, 22, 3500),  # memeory_startplayer
+    (0x5299cc, 0x529d5c, 20, 18, 30, 24),  # synclinkLoadSongList
+)
+# First strlen load and number of consecutive string fields, starting at +4.
+DEQUE_STRINGS = ((0x5ca244, 11),  # stsonginfo_copy
+                 (0x5c9f5c, 2))   # albumcover_task_copy
+# V1.39's SQLite row callbacks: the branch or strlen call with the id store in its delay
+# slot, where the text copies end, the toolsFreeStSongInfo call, the register holding argv
+# ($s0 or $s2), and the column for each stSongInfo string from REC_NAME to REC_ALBUM_ARTIST.
+# Zero leaves that pointer clear. Stock also uses the composer slot for an album's artist.
+# Field order: file name, path, title, album, artist, genre, composer, album artist.
+ROW_STRINGS = (
+    (0x509f38, 0x50a154, 0x50a220, 16, (1, 2, 6, 3, 4, 5, 7, 8)),  # song
+    (0x50a2c8, 0x50a368, 0x50a388, 18, (0, 0, 1, 0, 1, 0, 0, 1)),  # album artist
+    (0x50a434, 0x50a49c, 0x50a4bc, 18, (0, 0, 1, 0, 1, 0, 0, 0)),  # artist
+    (0x50a568, 0x50a690, 0x50a6b0, 16, (0, 4, 1, 1, 2, 3, 0, 0)),  # genre's albums
+    (0x50a75c, 0x50a7c4, 0x50a7e4, 18, (0, 0, 1, 0, 0, 0, 1, 0)),  # composer
+    (0x50a890, 0x50a8f8, 0x50a918, 18, (0, 0, 1, 0, 0, 1, 0, 0)),  # genre
+    (0x50aa08, 0x50ab24, 0x50ab44, 16, (0, 3, 1, 1, 2, 0, 2, 0)),  # album
+    (0x50ac34, 0x50ad5c, 0x50ad7c, 16, (0, 3, 1, 1, 4, 0, 2, 0)),  # album artist's albums
+)
 # toolsReplceQuote's writers and duplicate checks pass the buffer size. The album and song
 # lists and Search pass strlen instead. Each jalr strlen becomes li v0,size, so the move a1,v0
 # in the quote call's delay slot passes the room stock cleared (first word and memset of the rest).
@@ -907,9 +941,11 @@ ALBUM_ART = ((0x4a542c, 'ringnav_art_name'), (0x4a5d70, 'ringnav_albumcovers'), 
              (0x4adcbc, 'ringnav_artist_art_name'), (0x4aece0, 'ringnav_artist_covers'),
              (0x4b0960, 'ringnav_artist_covers'), (0x4b141c, 'ringnav_artist_covers'))
 ALBUM_ART_ROW = ((0x4a5430, 0x24c6fb64, 0x02603025), (0x4adcc0, 0x24c6fb64, 0x02403025))
-# albumcoverinfo_init's and foldercoverinfo_init's jalr _deque_push_back of each row's cover task becomes jal
-# ringnav_cover_push, which frees the task's name and path once the list has copied them; see docs/internals.md.
-COVER_PUSH = ((0x4f8264, 0x4f8258), (0x4f840c, 0x4f8404))  # the jalr, the lw t9 that loads it
+# Cover tasks: deque_size load, name load and null check, push load, loop back and its slot.
+COVER_ROWS = (
+    (0x4f8104, 0x4f8168, 'REC_ALBUM', 0x1040001a, 0x4f8258, 0x4f826c, 0x8fbc0010),  # albumcoverinfo_init
+    (0x4f82f4, 0x4f8378, 'REC_NAME', 0x14400031, 0x4f8404, 0x4f843c, 0x26100001),   # foldercoverinfo_init
+)
 # Library Artists rows: the row bind's bal to class_icon becomes jal ringnav_class_icon, which hides the head.
 CLASS_ICON = 0x4b3954
 # Library Genres: after deque_at, pass {class, row} to album_page as Artists does to artistinfo_page.
@@ -1880,8 +1916,11 @@ LOGO_HOOK = (b'   \tdisplay_logo /release/assets/default/raw/images/xx/logo.jpg\
     if [ ! -f $l ]; then
         l=/{LOGO}
         cfg=/mnt/data/config.ini
+        pick=/mnt/data/q2pod-theme.pick
         light=0
-        if grep -qx LIGHT=1 "$cfg" 2>/dev/null; then
+        if [ -f "$pick" ] && grep -qx 'boot dark[[:space:]]*' "$pick" && grep -q '^THEME_ID=.' "$cfg" 2>/dev/null; then
+            light=0
+        elif grep -qx LIGHT=1 "$cfg" 2>/dev/null; then
             light=1
         elif grep -qx LIGHT=2 "$cfg" 2>/dev/null; then
             case $(sed -n s/^TIMEZONE=//p "$cfg") in {LOGO_ZONES} esac
@@ -2159,7 +2198,12 @@ FUNCTIONS = {
  'getAllAlbum': ('int', 'void'),
  # Shuffle Songs (library_lists.c): every song, shuffle saved as the play-mode setting does, a random start
  'getAllMusic': ('int', 'int'),
- # Library song lists (library_pages.c songs_load)
+ # Top-level Library lists (library_pages.c class_load)
+ 'getAllArtist': ('int', 'void'),
+ 'GetAllAlbumArtist': ('int', 'void'),
+ 'getAllComposer': ('int', 'void'),
+ 'getAllGenre': ('int', 'void'),
+ 'getAlbumByGenre': ('int', 'const char *'),
  'getAllHr': ('int', 'void'),
  'getAllRecentRecord': ('int', 'void'),
  'getAllOftenRecord': ('int', 'void'),
@@ -2701,6 +2745,89 @@ def stock_header(context, ranges, themes, dev=0, repo=REPO):
     header.append(f'#define QS_LIT "{qs_lit()}"')  # quick_settings.c quick_page: Classic's buttons that are on
     return '\n'.join(header)+'\n'
 
+def patch_deque_strings(data, lw):  # pragma: no mutate block
+    """V1.39's temporary queue rows borrow strings. Only the deque copies own them."""
+    from ipod import branch, patch_word
+    call, gp = 0x0320f809, 0x8fbc0010  # jalr t9, lw gp,16(sp)
+
+    def string_copies(first, count, stack=0):
+        # The same strlen/malloc/strcpy sequence copies s0 into a stack row or
+        # s1 into an owning row at s0. Check even the instructions we jump over.
+        src, dst = (16, 29) if stack else (17, 16)
+        for i in range(count):
+            field, start = (i + 1) * 4, first + i * 64
+            test = start - (4 if i else 8)  # the first null check restores gp in its delay slot
+            restore = stack != 0 or i + 1 < count
+            resume = start + (56 if restore else 52)
+            expected = (0x8c040000 | src << 21 | field, branch(0x10800000, test, resume),
+                        *((gp,) if not i else ()), lw['strlen'], call, 0, gp, lw['malloc'], call,
+                        0x24440001, gp, 0x00402025, 0xac020000 | dst << 21 | (stack + field),
+                        lw['strcpy'], call, 0x8c050000 | src << 21 | field, *((gp,) if restore else ()))
+            check(struct.unpack_from(f'<{len(expected)}I', data, fileoff(data, test - 4)) == expected,
+                  f'{start:#x}: unexpected deque string copy')
+            if not stack:
+                # Owning rows keep their null checks and old fields' frees. Store
+                # strdup's result in the delay slot of the jump past malloc/strcpy.
+                patch_word(data, start, lw['strlen'], lw['strdup'], 'duplicate a deque string')
+                patch_word(data, start + 16, lw['malloc'], j(resume), 'skip the second string walk')
+                patch_word(data, start + 20, call, 0xae020000 | field, 'store the duplicate in the row')
+        return resume
+
+    for at, release, source, index, row, stack in QUEUE_ROWS:
+        # The first deque_at already returned the record in v0. Compare its type against
+        # t0 instead of overwriting v0. Stock skips non-songs and fills +48..84 itself,
+        # including the queue's own class at +56. Clear the id and the flag's padding.
+        load = (lw['deque_at'], index << 21 | 0x2825, call, 0x8c040000 | source << 21)
+        first = at + 56  # first strlen after the second deque_at and memset
+        resume = string_copies(first, 11, stack)
+        check(struct.unpack_from('<5I', data, fileoff(data, at - 32)) == (*load, 0x8c430034) and
+              word(data, resume) == 0x8e020030 and word(data, resume + 4) == row << 21 | 0x2825 and
+              word(data, resume + 8) == lw['_deque_push_back'] and
+              word(data, release - 4) == lw['toolsFreeStSongInfo'] and
+              word(data, release + 4) == row << 21 | 0x2025, f'{at:#x}: unexpected queue row')
+        before = (0x24020008, branch(0x14620000, at - 8, release + 12), gp, *load,
+                  0x24060058, gp, 0x00408025, 0x00002825, lw['memset'], call, row << 21 | 0x2025)
+        after = (0x24080008, branch(0x14680000, at - 8, release + 12), gp,
+                 0x00408025, 0x24450004, 0x24040004 | row << 21,  # s0=v0, a1=v0+4, a0=row+4
+                 lw['memcpy'], 0xac000000 | row << 21, 0xac000054 | row << 21,
+                 call, 0x2406002c, j(resume), gp, 0)
+        for i, (old, new) in enumerate(zip(before, after, strict=True)):
+            patch_word(data, at - 12 + 4*i, old, new, 'queue row borrows the source strings')
+        patch_word(data, release, call, 0, 'skip freeing the borrowed strings')
+
+    for first, count in DEQUE_STRINGS:
+        string_copies(first, count)
+
+def patch_cover_rows(patched, lw):  # pragma: no mutate block
+    """Read each source row once. Only the pushed cover task owns its strings."""
+    from ipod import branch, inc, patch_word
+    for size, start, field, test, push, back, slot in COVER_ROWS:
+        # Only the cover list grows. The skipped string copies were the only users
+        # of saved s3, so keep the source count there across deque_at and the push.
+        check(word(patched, size) == lw['deque_size'] and word(patched, size + 4) == 0x0320f809 and
+              word(patched, size + 8) == 0x02202025 and word(patched, size + 20) == 0x8fbc0010 and
+              word(patched, size + 72) == lw['deque_at'] and word(patched, back + 4) == slot,
+              f'{size:#x}: unexpected cover loop')
+        patch_word(patched, size + 12, 0x0202102b, 0x00409825, 'save the cover row count in s3')
+        patch_word(patched, size + 16, 0x1440000d, 0x1613000d, 'compare the row index to s3')
+        patch_word(patched, back, branch(0x10000000, back, size), branch(0x10000000, back, size + 16),
+                   'reuse the cover row count')
+        if field == 'REC_NAME':
+            # Folder view reads the type first. Test both 4 and 8 against t0,
+            # keeping that first deque_at result in v0 through the task's setup.
+            old = (0x8c430034, 0x24020004, 0x14620031, 0x8fbc0010, lw['deque_at'], 0x02002825,
+                   0x02202025, 0xafa00018, 0xafa0001c, 0x0320f809, 0xafa00020)
+            new = (0x8c430034, 0x24080004, 0x10680004, 0x8fbc0010, 0x24080008,
+                   branch(0x14680000, start - 24, back), 0x02202025, 0xafa00018, 0xafa0001c, 0, 0xafa00020)
+            for i, (before, after) in enumerate(zip(old, new, strict=True)):
+                patch_word(patched, start - 44 + 4*i, before, after, 'reuse the folder row after its type check')
+        check(word(patched, push) == lw['_deque_push_back'], 'cover task: expected _deque_push_back import')
+        old = (0x8c420000 | inc(field), test, 0x8fbc0010, lw['deque_at'], 0x02002825, 0x0320f809)
+        new = (0x8c480000 | inc(field), 0x8c490000 | inc('REC_PATH'), 0x8fbc0010,  # t0, t1 from v0, restore gp
+               0xafa8001c, j(push), 0xafa90020)  # task at sp+24: flags already clear, name at +4, path at +8
+        for i, (before, after) in enumerate(zip(old, new, strict=True)):
+            patch_word(patched, start + 4*i, before, after, "cover task borrows the row's name and path")
+
 def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragma: no mutate block
     import m1plus  # the M1 Plus's own pipeline, beside this one (docs/m1plus-roadmap.md U1)
     if m1plus.takes(zip_path): return m1plus.build(zip_path, out, logo, dev=dev)
@@ -2867,6 +2994,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
         patch_word(patched, address, old, new, 'artist detail opens on Albums')
     patch_word(patched, *SHUFFLE_CALL, jal(ps['ringnav_shuffle']),
                'shuffle honours Play next')
+    for entry in SHUFFLE_FILL:
+        patch_word(patched, *entry, 'read the queue size once when filling the shuffle pool')
     for address, old, name in WIFI_NAME_CALLS:
         patch_word(patched, address, old, jal(ps[name]), 'Wi-Fi names: escapes and quotes')
     patch_word(patched, *HOLD_RETURN, jal(ps['compact_now_playing']),
@@ -3077,6 +3206,24 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     check(word(raw_demo, PLAYLIST_ADD_THREAD-4) == lw['tk_thread_create'] and word(raw_demo, PLAYLIST_ADD_THREAD+4) == 0x248448c0,
           'playlist add: expected tk_thread_create(localmusic_playlist_add_selected)')  # addiu a0, a0, 0x4750
     patch_word(patched, PLAYLIST_ADD_THREAD, 0x0320f809, jal(ps['ringnav_playlist_add']), "one song's add runs on the UI thread")
+    patch_deque_strings(patched, lw)
+    # SQLite's strings live through the callback. Borrow them for the row at sp+24:
+    # _deque_push_back makes its own copy (0x5ca0ec) before returning. Leave stock's
+    # validation, number conversions and push in place, and skip freeing borrowed text.
+    for start, resume, release, reg, columns in ROW_STRINGS:
+        check(word(patched, start) in (0x10a00010, 0x0320f809) and word(patched, start + 4) == 0xafa20018 and
+              word(patched, resume) in (0x8fbc0010, 0x02202825, 0x02402825) and  # restore gp or move row to a1
+              word(patched, release - 20) == lw['_deque_push_back'] and
+              word(patched, release - 4) == lw['toolsFreeStSongInfo'], f'{start:#x}: unexpected library row')
+        code = [0xafa20018]  # sw v0,24(sp): id
+        for i, col in enumerate(columns):
+            if col:
+                code += [0x8c080000 | reg << 21 | col * 4,  # lw t0,col*4(argv)
+                         0xafa80000 | (24 + inc('REC_NAME') + i * 4)]  # sw t0,field(sp)
+        code += [j(resume), 0]
+        check(start + len(code)*4 <= resume, 'library row copies overrun their block')
+        struct.pack_into(f'<{len(code)}I', patched, fileoff(patched, start), *code)
+        patch_word(patched, release, 0x0320f809, 0, "library row borrows SQLite's strings")
     for distance, calls in RECORD_SORTS.items():
         for address in calls:
             check(word(raw_demo, address-distance) == lw['algo_sort_if'], 'record sort: expected the algo_sort_if import')
@@ -3088,10 +3235,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
         patch_word(patched, address, 0x0320f809, jal(ps[name]), 'same-named albums apart in art')
     for row in ALBUM_ART_ROW:
         patch_word(patched, *row, 'same-named albums apart in art')
-    for address, load in COVER_PUSH:
-        check(word(raw_demo, load) == lw['_deque_push_back'],
-              'cover push: expected _deque_push_back import')
-        patch_word(patched, address, 0x0320f809, jal(ps['ringnav_cover_push']), "a cover task's name and path freed once copied")
+    patch_cover_rows(patched, lw)
     patch_word(patched, CLASS_ICON, branch(0x04110000, CLASS_ICON, syms['class_icon']),
                jal(ps['ringnav_class_icon']), 'Artists rows without the head picture')
     for entry in GENRE_ALBUMS:

@@ -2712,7 +2712,7 @@ class Query:
         def query(db, sql, cb, sort, *_):
             assert C.string_at(db) == b'/mnt/data/database.db' and not sort
             self.sql.append(C.string_at(sql).decode())
-            assert self.listed is None or not q[self.listed]  # emptied once copied: four lists never held at once
+            assert self.listed is None or not q[self.listed]  # the split writes directly to the empty list
             for row in rows:
                 v = (C.c_char_p * 5)(*[None if x is None else str(x).encode() for x in row])
                 assert Query.ROW(cb)(0, 5, C.addressof(v), 0) == 0
@@ -2737,20 +2737,22 @@ def test_split_makes_a_name_s_row_one_card_per_album_in_its_place(fw):
     q = Deques(fw)
     hits, abbey, lost, unknown = Rec('Hits', '/m/H1/1.flac', id=1), Rec('Abbey', '/m/A/1.flac', id=3), \
         Rec('Lost', '/m/L/1.flac', id=9), Rec('Unknown Album', id=-1)
-    listed = q.new([hits.p, abbey.p, lost.p, unknown.p])
+    names, listed = q.new([hits.p, abbey.p, lost.p, unknown.p]), q.new()
     staging = fw.var('fw_ctx_tools_pdeq_directory', C.c_void_p)
     staging.value = 0x4321
     query = Query(fw, q, [(1, 'Hits', 'A', '/m/H1/1.flac', 'Various'), (2, 'hits', 'A', '/m/H2/1.flac', 'Other'),
                           (4, 'Hits', 'A', '/m/H3/1.flac', 'various'), (3, 'Abbey', 'B', '/m/A/1.flac', ''),
                           (5, 'Zed', 'Z', '/m/Z/1.flac', None)])
     query.listed = listed
-    assert fw.fn('coverflow_split', C.c_int, C.c_void_p)(listed) == 5
+    fw.fn('coverflow_split', None, C.c_void_p, C.c_void_p, C.c_int)(names, listed, 0)
+    assert q[names] == [hits.p, abbey.p, lost.p, unknown.p]
+    assert not fw.calls('fw_deque_init_copy') and not fw.calls('fw_deque_assign')
     got = [(field(p, 0x14), field(p, 0x24)) for p in q[listed]]
     assert got == [('Hits', 'Various'), ('hits', 'Other'), ('Abbey', ''), ('Lost', None), ('Unknown Album', None)]
     assert q[listed][2] == query.made[3].p and q[listed][3] == lost.p  # the query's row; a name it missed stays
     assert query.sql[0].startswith('select id,album,songer,') and ' order by ' not in query.sql[0]
     assert staging.value == 0x4321  # the staging pointer leaves no trace
-    assert len(q.lists) == 1  # the copy, the query's rows and the split all gone
+    assert set(q.lists) == {names, listed}  # only the borrowed names and the destination
 
 
 @pytest.mark.parametrize('on', [0, 1])
@@ -2775,7 +2777,7 @@ def test_hide_duplicate_albums_keeps_the_first_card_of_a_name_and_artist(fw, on)
     out = fw.fn('album_copies', C.c_void_p, C.c_void_p)(music)
     paths = [field(p, 0x0c) for p in q[out]]
     assert paths == (['/m/A/1.flac', '/m/C/1.flac', '/m/H/1.flac'] if on else [x[3] for x in albums])
-    assert len(q.lists) == 1  # the list, the query's rows and the copy before the duplicates went
+    assert set(q.lists) == {music} and music == out  # no replacement list, even with duplicates
 
 
 def test_filtering_a_unique_list_leaves_the_original_records_in_place(fw):
@@ -2787,6 +2789,16 @@ def test_filtering_a_unique_list_leaves_the_original_records_in_place(fw):
     assert fw.fn('album_copies', C.c_void_p, C.c_void_p)(albums) == albums
     assert fw.fn('album_only', C.c_int, C.c_void_p, C.c_void_p, C.c_int)(tracks, recs[2].p, 1) == 1
     assert not fw.calls('fw__create_deque') and not fw.calls('fw_deque_assign')
+
+
+def test_order_album_tracks_borrows_a_row_from_the_same_list_and_never_copies_it(fw):
+    q = Rows(fw)
+    recs = [Rec('B', '/m/B/1.flac'), Rec('A', '/m/A/2.flac'), Rec('A', '/m/A/1.flac'), Rec('B', '/m/B/2.flac')]
+    tracks = q.rows(r.p for r in recs)
+    order = fw.fn('album_tracks_in_order', C.c_void_p, C.c_void_p, C.c_void_p)
+    assert order(tracks, q[tracks][2]) == tracks
+    assert [field(r, 0x0c) for r in q[tracks]] == ['/m/A/1.flac', '/m/A/2.flac']
+    assert q.peak == 4 and q.live() == 2 and not fw.calls('fw__create_deque')
 
 
 def test_album_only_keeps_the_album_s_tracks_in_order_and_where_the_track_went(fw):

@@ -907,9 +907,16 @@ TRACE=saved
 GATES=[('g_backlight_status',0),('g_lockscreen_pageflag',1),('g_testmode_flag',1),
        ('g_guideflag',1),('g_poweroff_state',2),('g_usblink_status',2)]
 
-def chord(j,h):
-    out=8*h-math.isqrt((h*h-(2*j+1-h)**2)*64)
-    return (out+15)//16, out&15
+def pill_row(j,h,radius):
+    """Row j of a pill h high (navigation.c gradient): how far in its whole run starts, and each part pixel before it,
+    (x, alpha): its coverage by the end's arc, the circle's chord at four heights in the row, each to the nearest 1/16 px."""
+    out=[]
+    for s in range(4):
+        d=abs(4*(2*j+1-h)+2*s-3)-4*(h-2*radius); v=(16*radius)**2-4*d*d; k=math.isqrt(max(v,0))
+        out.append(16*radius-k-(4*v>=(2*k+1)**2) if radius and d>0 else 0)
+    cover=lambda x: sum(min(16,max(0,16*(x+1)-o)) for o in out)
+    n=max((o+15)//16 for o in out)
+    return n,[(x,cover(x)*255//64) for x in range(min(o//16 for o in out),n) if cover(x)]
 
 def title_machine(**config):
     CONFIG.update(config); t=Machine(); CONFIG.clear(); t.clock_minutes=True
@@ -1361,7 +1368,9 @@ class QueueMachine(Machine):
         elif name=='navigator_to_with_context':
             page=self.text(a)
             if page=='dialog/msginfo_dialog': self.toasts.append((page,self.get(b),self.get(b+4),self.text(b+8)))
-            elif page=='playing_page': self.opened.append((page,self.names(self.get(b)),self.get(b+4),self.get(b+8),self.get(b+12)))
+            elif page=='playing_page':
+                self.opened.append((page,self.names(self.get(b)),self.get(b+4),self.get(b+8),self.get(b+12)))
+                if getattr(self,'stock_load',0): self.nested(syms['mclLoadPlayList'],self.get(b),self.get(b+4),self.get(b+8),0)
             elif page=='localmusic/playlist_page': self.opened.append((page,b))
             elif page=='localmusic/playlistsmore_page': self.opened.append((page,b))
             else: self.opened.append((page,self.get(b),self.get(b+4))); self.top=self.node('window',page); self.stack.append(self.top)
@@ -1887,8 +1896,16 @@ class ClassMachine(QueueMachine):
     dbquery=int(manifest['patch_symbols']['stock_dbquery_trampoline'],16)
     split=[]  # Albums' own grouping (split), which toolsQueryDbTable stages
     fetched=0  # library rows the queries staged
-    def __init__(self,**kw): super().__init__(**kw); self.word(0xa3f8d4,0x1000010)  # free's GOT slot, as Coverflow's
+    categories={syms[k]:k for k in ('getAllAlbum','getAllArtist','GetAllAlbumArtist','getAllComposer','getAllGenre')}
+    def __init__(self,**kw):
+        super().__init__(**kw); self.word(0xa3f8d4,0x1000010)  # free's GOT slot, as Coverflow's
+        self.categories_found=list(self.items(self.get(syms['p_deque_showlist'])))
     def hook(self,u,address,size,unused):
+        if address in self.categories:
+            query=self.categories[address]; staging=self.get(syms['tools_pdeq_directory'])
+            self.calls.append((query,staging,self.get(payload_syms['library_music'])))
+            self.deqs[staging][1]=[self.copy('stSongInfo',e) for e in self.categories_found]
+            self.returns(len(self.categories_found)); return
         if address==syms['toolsQueryDbTable']:
             self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',e) for e in self.split]
             self.fetched+=len(self.split); self.returns(len(self.split)); return
@@ -1937,10 +1954,10 @@ class SongsMachine(ClassMachine):
 class SongCoversMachine(QueueMachine):
     def __init__(self):
         super().__init__(rows=0)
-        self.live=set(); self.result=self.alloc(4)
+        self.live=set(); self.allocations=0; self.result=self.alloc(4)
         self.handlers.pop(syms['albumcoverinfo_init'])
-        self.word(0xa3f74c,0x1000014); self.handlers[0x1000014]='c:malloc'  # lazy-bound, as RolloverMachine's
-        self.handlers[0x1000010]='c:free'; self.handlers[syms['strcpy@GLIBC_2.0']]='c:strcpy'
+        self.handlers[syms['strdup@GLIBC_2.0']]='c:strdup'
+        self.handlers[0x1000010]='c:free'
         self.mock('pthread_mutex_lock@GLIBC_2.0','pthread_mutex_unlock@GLIBC_2.0','clear_albumcover_task')
         self.word(syms['pdeq_albumcoverlist'],self.deque([],'stAlbumCoverInfo'))
     def hook(self,u,address,size,unused):
@@ -1948,9 +1965,8 @@ class SongCoversMachine(QueueMachine):
         cover=name in ('q:_deque_push_back','q:deque_clear') and self.deqs[a][0]=='stAlbumCoverInfo'
         if not cover and not name.startswith('c:'): return super().hook(u,address,size,unused)
         ret=0
-        if name=='c:malloc': ret=self.alloc(a); self.live.add(ret)
+        if name=='c:strdup': ret=self.string(self.text(a)); self.live.add(ret); self.allocations+=1
         elif name=='c:free': assert not a or a in self.live, 'freed twice'; self.live.discard(a)
-        elif name=='c:strcpy': u.mem_write(a,self.raw(b)+b'\0'); ret=a
         elif name=='q:_deque_push_back':
             e=self.alloc(12); u.mem_write(e,bytes(12)); self.nested(0x5c9edc,e,b,self.result); self.items(a).append(e)
         else:
@@ -2722,7 +2738,7 @@ class AlbumLyricsMachine(CoverflowMachine):
         return self.nodes[view]['children']
 
 def album_lyrics_page(**queue):
-    m=AlbumLyricsMachine(**queue); button=m.nodes[m.more()[4]]['children'][0]; label=m.nodes[button]['children'][1]
+    m=AlbumLyricsMachine(**queue); button=m.nodes[m.more()[5]]['children'][0]; label=m.nodes[button]['children'][1]
     cue=m.song('Cue'); m.word(cue+O['REC_CUE_END'],90)
     m.found=[m.song('T1'),cue,m.song('T2')]
     def press():

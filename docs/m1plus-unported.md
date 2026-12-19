@@ -157,6 +157,10 @@ to its [progress](m1plus-progress.md) section.
 | Recently Added albums and Tidal's sort order | 2.0.4 | `9cb9f6be` | NOT PORTED. The M1 keeps its recent-song lists and stock Tidal browsing. |
 | AirPods listening mode and battery levels | 2.0.4 | `18f742e3`, `5d71b23e` | NOT PORTED. Needs separate V2.3 UI work. |
 | Card theme marks, cover mask and overlay, cover spin, a custom CJK font, and card app covers and options | 2.0.4 | `05424ffb`, `170b6570`, `21379246`, `9160b419`, `ab1f04ad`, `3b28f3e6` | NOT PORTED. The M1 doesn't advertise `covers`, `cjkcustom`, `coverat` or `options` until each is checked on V2.3; its existing capabilities stay. |
+| Shuffle pool fill in one pass | 2.0.5 | `SHUFFLE_FILL` (`a93c8864`) | NOT PORTED. V2.3's shuffle pool fill is unmapped. |
+| V1.39 song, queue and cover row copies cut | 2.0.5 | `QUEUE_ROWS`, `DEQUE_STRINGS` (`5228ed5a`), `ROW_STRINGS` (`a52b6645`), `COVER_ROWS` (`0e387219`) | NOT PORTED. They patch V1.39's copy sites, and V2.3's are unmapped. |
+| Song Options from Now Playing's ⋯ | 2.0.5 | `65f2f878` | NOT PORTED. V2.3's ⋯ page keeps its stock rows. |
+| Go to Artist kept in the hold menu for local playback | 2.0.5 | `53767e9d` | NOT PORTED. The M1's hold menu keeps its own rows. |
 | HiFi Music, V2.1's own store, off the Streaming page | V2.3 | none: upstream has no HiFi Music row, and V2.3's Home drops it (`HOMEMENU` starts at 1) | Followed: the Streaming page has no HiFi Music row, and its login's Back word (`LOGIN_BACK`) and store pages' contexts go. Its pages' English and the `login.conf` mode (`app_user.c`) stay |
 | V2.3's playlist sort: Alphabetical, or Time added newest first | V2.3 | none: upstream has no sort dialog | Held at V2.1's stored order, which Edit Playlist's Move Up/Down keeps: no row opens `playlist_sort_dialog`, its key (`PLAYLISTSORTSELECT`) is never written, and `PLAYLIST_ORDER` gives a playlist's songs and its resume `getMusicByPlayList`'s select and no alphabet sort |
 
