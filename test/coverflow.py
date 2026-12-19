@@ -8847,7 +8847,7 @@ def main():
         want = {'max(time_create) desc': ['Full Date', 'old', 'Undated', 'Mid', 'New', 'Also 2020'],  # Recently Added
                 'album COLLATE NOCASE': ['Also 2020', 'Full Date', 'Mid', 'New', 'old', 'Undated']}  # Artist Album Order: A-Z
         for o in orders:
-            got = [r[1] for r in db.execute(macro('ALBUM_SQL').replace(',,', ',' + macro('ALBUM_TRACK') + ',') + macro('ALBUM_GROUP') + ' order by ' + o)]
+            got = [r[1] for r in db.execute(macro('ALBUM_SQL') + ' order by ' + o)]
             assert got == want.pop(o), (o, got)
         assert not want, want
 
