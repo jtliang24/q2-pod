@@ -6,7 +6,7 @@ build.py keeps upstream's Q2 code; its build() hands an M1 Plus input to build()
 the same patch tables for them. The M1's demo and hciplayer tables use addresses from its own V2.3 binaries."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
-from build import (ROOT, NAVIGATION, GENRE_ALBUMS, SCAN_SLEEPS, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
+from build import (ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
@@ -254,7 +254,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'ARTIST_ALBUM_MATCH': ((0x50abe4, 0x8f99f900, 0x8f99f72c),),
         'PLAYLIST_ADD_THREAD': ((0x4b4cd0, 0x0320f809, 'ringnav_playlist_add'),),
         'ALBUM_ROW_BOUND': ((0x4a5818, 0x0050102b, 0x0202102b), (0x4a581c, 0x10400009, 0x14400009)),
-        'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for a in (0x5dee40, 0x5df078, 0x5df444)),
+        'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for sites in RECORD_SORTS.values() for a in sites),
+        'QUOTE_SIZES': tuple((a, 0x0320f809, 0x24020000 | capacity) for capacity, sites in QUOTE_SIZES.items() for a in sites),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
         # reader's genre copy (ringnav_genre_copy, 1.6.7). build() patches each by its constant.
         'START_MUTE_CALL': ((0x5c33f8, 0x0411fefa, 'start_mute'),),
@@ -630,6 +631,7 @@ M1PLUS_PORTS = {
     'toolsReplceQuote': ('unported', "2.0.4: V2.3 quote-helper callers and buffer sizes are unmapped"),
     'toolsFixId3ErrorCode': ('unported', "2.0.4: V2.3 keeps stock tag text decoding"),
     'systemset_reset_page_init': ('unported', "2.0.4: V2.3 keeps stock reset actions"),
+    'QUOTE_SIZES': ('unported', "2.0.4: V2.3 quote-helper callers and buffer sizes are unmapped"),
     'GENRE_ALBUMS': ('unported', "2.0.4: V2.3 genre album navigation is unmapped"),
     'SCAN_SLEEPS': ('unported', "2.0.4: V2.3 library scan sleep sites are unmapped"),
     'get_mountdev': ('unported', "2.0.2: Q2's USB export geometry guard, at its stock get_mountdev"),
