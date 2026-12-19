@@ -11,14 +11,17 @@
 #define SCAN_FILE "/mnt/data/q2-scan"
 #define SCAN_DB "/mnt/data/database.db"
 #define SCAN_BATCH 100 /* a commit's songs, as stock's insert */
-#define SCAN_IDS 256   /* a delete's rows */
+#define STAMP_BATCH 64 /* 12 bytes a record */
+#define SCAN_IDS 256   /* a lookup or delete's rows */
 
 extern int stock_scan_all_trampoline(void *, void *);
 
 typedef struct {
     unsigned long long key;
     unsigned stamp; /* 0: unknown */
-    unsigned id : 30, seen : 1, changed : 1;
+    /* Only unseen rows need their id for deletion. A walked row uses that space for a second
+     * hash of the file path, independent of the CUE times and the key's 32-bit path hash. */
+    unsigned id_or_path : 30, seen : 1, changed : 1;
 } song_t;
 typedef struct {
     unsigned key[2], stamp; /* song_t's key, low half first */
@@ -27,7 +30,7 @@ static struct {
     song_t *known, *added;                             /* known: the table's rows, by key */
     unsigned n, cap, added_n, added_cap, calls, moved; /* moved: as rows_moved counts */
     /* on: a walk runs; oom: added is not whole; failed: a write may have been rolled back */
-    int on, quick, oom, failed;
+    int on, quick, oom, failed, changed;
     char last[0x400]; /* the last song walked that has bytes to read */
     /* the rows of files gone */
     const char *root;
@@ -41,12 +44,17 @@ static int full_scan __attribute__((section(".scratch"))); /* the row's, taken b
  * path's with ASCII case aside, as the card's. The row's name is left out: it is the path's last
  * part, or a CUE track's title (stock 0x5d7e34), whose edit keeps the row and its place in the
  * album. */
-static unsigned long long song_key(const char *path, int start, int end) {
-    unsigned long long h = fnv64(FNV64_SEED, path);
-    unsigned dir = FNV_SEED;
-    for (const char *p = path; *p; ++p)
-        dir = (dir ^ ((unsigned)(*p - 'A') < 26u ? (unsigned)*p + 32 : (unsigned char)*p)) *
-              16777619u;
+static unsigned long long song_key(const char *path, int start, int end, unsigned *file) {
+    unsigned long long h = FNV64_SEED;
+    unsigned dir = FNV_SEED, hash = 5381;
+    for (const char *p = path; *p; ++p) {
+        unsigned c = (unsigned char)*p;
+        h = (h ^ c) * 0x100000001b3ull; /* the row key keeps case */
+        if (c - 'A' < 26u) c += 32;
+        dir = (dir ^ c) * 16777619u;
+        hash = hash * 33 + c;
+    }
+    if (file) *file = hash & 0x3fffffff;
     h = (h ^ (unsigned)start) * 0x100000001b3ull;
     h = (h ^ (unsigned)end) * 0x100000001b3ull;
     return (unsigned long long)dir << 32 | (unsigned)(h ^ h >> 32);
@@ -101,66 +109,76 @@ static int row_known(void *ctx, int n, char **v, char **c) {
     for (int i = 0; i < 4; ++i)
         if (!v[i]) return 1;
     unsigned id = (unsigned)atoi(v[0]);
-    return id >> 30 ||
-           !song_add(&ls.known, &ls.n, &ls.cap,
-                     (song_t){ .key = song_key(v[1], atoi(v[2]), atoi(v[3])), .id = id });
+    return id >> 30 || !song_add(&ls.known, &ls.n, &ls.cap,
+                                 (song_t){ .key = song_key(v[1], atoi(v[2]), atoi(v[3]), 0),
+                                           .id_or_path = id });
 }
 #define SONG_ROWS "select id,fileurl,time,time_end from songtable"
 
 /* The last scan's stamps put on the rows, both in key order. A row it has no stamp for stays
  * unknown; a stamp whose row is gone is left out. */
-static int stamps_read(void) {
-    char magic[8];
-    rec_t r;
-    unsigned i = 0, got = 0;
+static int stamps_read(void *f) {
+    rec_t batch[STAMP_BATCH];
+    unsigned i = 0, got;
     unsigned long long last = 0;
+    /* Read bytes so even a partial final record invalidates the file. */
+    while ((got = fread(batch, 1, sizeof batch, f))) {
+        if (got % sizeof *batch) return 0;
+        for (unsigned j = 0; j < got / sizeof *batch; ++j) {
+            const rec_t *r = batch + j;
+            unsigned long long key = (unsigned long long)r->key[1] << 32 | r->key[0];
+            if (key < last) return 0;
+            last = key;
+            while (i < ls.n && ls.known[i].key < key) ++i;
+            if (i < ls.n && ls.known[i].key == key) ls.known[i++].stamp = r->stamp;
+        }
+    }
+    return !ferror(f);
+}
+/* Check the stamp header before reading and sorting the whole library. A missing index
+ * means stock rebuilt the table, or a scan stopped before the indexes were back. */
+static int scan_load(void) {
+    char magic[8];
     void *f = fopen(SCAN_FILE, "rb");
     if (!f) return 0;
-    int ok = fread(magic, 1, 8, f) == 8 && !memcmp(magic, SCAN_MAGIC, 8);
-    while (ok && (got = fread(&r, 1, sizeof r, f)) == sizeof r) {
-        unsigned long long key = (unsigned long long)r.key[1] << 32 | r.key[0];
-        ok = key >= last;
-        last = key;
-        while (i < ls.n && ls.known[i].key < key) ++i;
-        if (i < ls.n && ls.known[i].key == key) ls.known[i++].stamp = r.stamp;
+    int ok = fread(magic, 1, sizeof magic, f) == sizeof magic &&
+             !memcmp(magic, SCAN_MAGIC, sizeof magic) &&
+             !sqlite3_exec(P(SHARED_DB, 0),
+                           SONG_ROWS " where exists(select 1 from sqlite_master where "
+                                     "name='songtable_album')",
+                           row_known, 0, 0) &&
+             ls.n;
+    if (ok) {
+        qsort(ls.known, ls.n, sizeof *ls.known, song_order);
+        ok = stamps_read(f);
     }
-    ok = ok && !got && !ferror(f);
     fclose(f);
     return ok;
 }
-/* No row is read without the index rows_moved drops first: stock's own firmware made the table
- * since, so the stamps aren't its rows', or a scan was cut off before the indexes were back. */
-static int scan_load(void) {
-    if (sqlite3_exec(P(SHARED_DB, 0),
-                     SONG_ROWS " where exists(select 1 from sqlite_master where "
-                               "name='songtable_album')",
-                     row_known, 0, 0) ||
-        !ls.n)
-        return 0;
-    qsort(ls.known, ls.n, sizeof *ls.known, song_order);
-    return stamps_read();
-}
 
-static int record_put(void *f, const song_t *s) {
-    rec_t r = { { (unsigned)s->key, (unsigned)(s->key >> 32) },
-                s->changed && ls.failed ? 0 : s->stamp };
-    return fwrite(&r, sizeof r, 1, f) == 1;
-}
 /* Every row's stamp for the next scan, by key; a stamp whose row was not kept is never used. A
  * quick scan that met nothing new leaves the file as it is. */
 static int stamps_write(void) {
-    unsigned news = ls.added_n;
-    for (unsigned i = 0; i < ls.n; ++i) news += ls.known[i].changed;
-    if (!news) return 1;
+    if (!ls.added_n && !ls.changed) return 1;
     /* not /mnt/data's last megabyte, where the settings are too */
     if (!toolsGetFreeSpace("/mnt/data")) return 0;
     void *f = fopen(SCAN_FILE ".tmp", "wb");
     if (!f) return 0;
     int ok = fwrite(SCAN_MAGIC, 8, 1, f) == 1;
-    for (unsigned i = 0, j = 0; ok && (i < ls.n || j < ls.added_n);)
-        ok = record_put(f, j == ls.added_n || (i < ls.n && ls.known[i].key <= ls.added[j].key)
-                               ? ls.known + i++
-                               : ls.added + j++);
+    rec_t batch[STAMP_BATCH];
+    unsigned n = 0;
+    for (unsigned i = 0, j = 0; ok && (i < ls.n || j < ls.added_n);) {
+        const song_t *s = j == ls.added_n || (i < ls.n && ls.known[i].key <= ls.added[j].key)
+                              ? ls.known + i++
+                              : ls.added + j++;
+        batch[n++] = (rec_t){ { (unsigned)s->key, (unsigned)(s->key >> 32) },
+                              s->changed && ls.failed ? 0 : s->stamp };
+        if (n == STAMP_BATCH) {
+            ok = fwrite(batch, sizeof batch, 1, f) == 1;
+            n = 0;
+        }
+    }
+    if (ok && n) ok = fwrite(batch, sizeof *batch, n, f) == n;
     if (ok && (fflush(f) || fsync(fileno(f)))) ok = 0;
     if (fclose(f)) ok = 0;
     return ok && toolsGetFreeSpace("/mnt/data") && !rename(SCAN_FILE ".tmp", SCAN_FILE);
@@ -239,19 +257,21 @@ int scan_known(void *row) {
         ls.oom = 1; /* no key to know it by: no stamps */
         return 0;
     }
-    song_t song = { .key = song_key(path, I(row, REC_CUE_START), I(row, REC_CUE_END)),
-                    .stamp = song_stamp(row) }; /* before its tags are read */
+    unsigned file;
+    unsigned long long key = song_key(path, I(row, REC_CUE_START), I(row, REC_CUE_END), &file);
+    song_t song = { .key = key, .id_or_path = file, .seen = 1, .stamp = song_stamp(row) };
     unsigned i = song_at(ls.known, ls.n, song.key);
     /* N equal songs (two sheets for one image) keep N rows, as a full scan */
     while (i < ls.n && ls.known[i].key == song.key && ls.known[i].seen) ++i;
     if (i < ls.n && ls.known[i].key == song.key) {
         song_t *k = ls.known + i;
-        k->seen = 1;
         if (!song.stamp || k->stamp != song.stamp) {
-            k->changed = 1;
-            k->stamp = song.stamp && tags_refresh(row, k->id) ? song.stamp : 0;
+            ls.changed = k->changed = 1;
+            k->stamp = song.stamp && tags_refresh(row, k->id_or_path) ? song.stamp : 0;
             rows_moved(k->stamp != 0);
         }
+        k->id_or_path = file;
+        k->seen = 1;
         ++I(SCAN_SONGS, 0);
         return 1;
     }
@@ -261,12 +281,11 @@ int scan_known(void *row) {
 }
 
 /* Whether the walk met key's file, in this row or another (a sheet added, edited or removed). */
-static int file_seen(unsigned long long key) {
-    unsigned i = song_at(ls.known, ls.n, key >> 32 << 32);
-    for (; i < ls.n && ls.known[i].key >> 32 == key >> 32; ++i)
-        if (ls.known[i].seen) return 1;
-    i = song_at(ls.added, ls.added_n, key >> 32 << 32);
-    return i < ls.added_n && ls.added[i].key >> 32 == key >> 32;
+static int file_seen(const song_t *songs, unsigned n, unsigned long long key, unsigned file) {
+    unsigned i = song_at(songs, n, key >> 32 << 32);
+    for (; i < n && songs[i].key >> 32 == key >> 32; ++i)
+        if (songs[i].seen && songs[i].id_or_path == file) return 1;
+    return 0;
 }
 /* A row the walk never met goes only when its file is gone or was met as another row. A file that
  * is there but was not met, or that can't be asked about, keeps its row: the listing of its folder
@@ -274,15 +293,18 @@ static int file_seen(unsigned long long key) {
  * letter's case keeps the old row too, until Full scan. */
 static int row_gone(void *ctx, int n, char **v, char **c) {
     if (toolsGetUserStop() || !v[0] || !v[1] || !v[2] || !v[3]) return 1;
-    unsigned long long key = song_key(v[1], atoi(v[2]), atoi(v[3]));
+    unsigned file;
+    unsigned long long key = song_key(v[1], atoi(v[2]), atoi(v[3]), &file);
     unsigned i = song_at(ls.known, ls.n, key), id = (unsigned)atoi(v[0]), sx[64],
              len = strlen(ls.root);
-    while (i < ls.n && ls.known[i].key == key && ls.known[i].id != id) ++i;
-    if (i == ls.n || ls.known[i].key != key || ls.known[i].seen) return 0;
+    while (i < ls.n && ls.known[i].key == key && (ls.known[i].seen || ls.known[i].id_or_path != id))
+        ++i;
+    if (i == ls.n || ls.known[i].key != key) return 0;
     if (strncmp(v[1], ls.root, len) || v[1][len] != '/') return 0;
     int error = ringnav_statx(ls.fd, v[1] + len + 1, 0, 1 /* TYPE */, sx); /* the errno itself */
     if (error == 2 /* ENOENT */ || error == 20 /* ENOTDIR */ ||
-        (!error && !ls.failed && file_seen(key)))
+        (!error && !ls.failed &&
+         (file_seen(ls.known, ls.n, key, file) || file_seen(ls.added, ls.added_n, key, file))))
         ls.gone[ls.gone_n++] = id;
     return 0;
 }
@@ -299,6 +321,19 @@ static int card_answers(void) {
     free(buf);
     return ok;
 }
+/* One batch of at most SCAN_IDS rows. The ids are all in the SQL before row_gone starts
+ * filling ls.gone with the ones to delete. */
+static int scan_ids(const unsigned *ids, unsigned count, int deleting) {
+    char sql[sizeof(SONG_ROWS " where id in ()") + SCAN_IDS * 11];
+    unsigned n = tk_snprintf(sql, sizeof sql, "%s where id in(",
+                             deleting ? "delete from songtable" : SONG_ROWS);
+    for (unsigned i = 0; i < count && i < SCAN_IDS; ++i)
+        n += tk_snprintf(sql + n, sizeof sql - n, i ? ",%u" : "%u", ids[i]);
+    sql[n++] = ')';
+    sql[n] = 0;
+    return sqlite3_exec(P(SHARED_DB, 0), sql, deleting ? 0 : row_gone, 0, 0);
+}
+
 /* The gone rows deleted, a batch a statement in id order, if the card still answers; -1 when it
  * doesn't, 0 when a delete failed. Back leaves the rest to the next scan. */
 static int scan_purge(void) {
@@ -308,19 +343,19 @@ static int scan_purge(void) {
     ls.fd = open(ls.root, 0x80000); /* O_RDONLY | O_CLOEXEC */
     if (ls.fd < 0) return -1;
     ls.gone = unseen ? calloc(unseen, sizeof *ls.gone) : 0;
-    if (ls.gone && sqlite3_exec(P(SHARED_DB, 0), SONG_ROWS, row_gone, 0, 0)) ls.gone_n = 0;
+    if (ls.gone && unseen <= SCAN_IDS) {
+        /* A few missing files: look up just their rows by primary key. */
+        for (unsigned i = 0, k = 0; i < ls.n && k < unseen; ++i)
+            if (!ls.known[i].seen) ls.gone[k++] = ls.known[i].id_or_path;
+        if (scan_ids(ls.gone, unseen, 0)) ls.gone_n = 0;
+    } else if (ls.gone && sqlite3_exec(P(SHARED_DB, 0), SONG_ROWS, row_gone, 0, 0))
+        ls.gone_n = 0;
     if (!card_answers())
         ok = -1;
     else if (ls.gone_n) {
-        char sql[SCAN_IDS * 11 + 64];
         rows_moved(ls.gone_n);
-        for (unsigned i = 0; ok && i < ls.gone_n && !toolsGetUserStop();) {
-            unsigned n = tk_snprintf(sql, sizeof sql, "delete from songtable where id in(");
-            for (unsigned k = 0; k < SCAN_IDS && i < ls.gone_n; ++k)
-                n += tk_snprintf(sql + n, sizeof sql - n, "%s%u", k ? "," : "", ls.gone[i++]);
-            tk_snprintf(sql + n, sizeof sql - n, ")");
-            ok = !sqlite3_exec(P(SHARED_DB, 0), sql, 0, 0, 0);
-        }
+        for (unsigned i = 0; ok && i < ls.gone_n && !toolsGetUserStop(); i += SCAN_IDS)
+            ok = !scan_ids(ls.gone + i, ls.gone_n - i, 1);
     }
     close(ls.fd);
     free(ls.gone);

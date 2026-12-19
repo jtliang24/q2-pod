@@ -13,7 +13,7 @@ import pytest
 
 import host
 from conftest import NAVIGATION_SOURCE, O, Config, Deques, Files, c_enum, claim, dir_readdir, high_halves, in_fork, libc, pod_value
-from test_coverflow import SONGTABLE  # stock's songtable, as demo's CREATE TABLE text has it
+from test_coverflow import SONGTABLE, cf  # stock's songtable, as demo's CREATE TABLE text has it
 from test_games import run
 from test_language import statfs_free
 from test_navigation import clock
@@ -298,6 +298,14 @@ def titles(view):
     return [item.name or item.labels()[0].text.split(': ')[0] for item in view.children]
 
 
+def test_night_shift_s_row_opens_a_page_of_its_slider_s_row_and_its_auto_s_two_hours(fw):
+    ui = Ui(fw)
+    page = display(fw, ui)
+    ui.click(button_of(page.view(), 'Night Shift'))
+    assert len(page.pages) == 2 and page.title() == 'Night Shift'
+    assert titles(page.view()) == ['Night Shift', 'Auto From', 'Auto Until']
+
+
 def appearance(fw, ui, **config):
     """Display, then its Appearance row: the sub-page over it."""
     page = display(fw, ui, **config)
@@ -305,7 +313,7 @@ def appearance(fw, ui, **config):
     return page
 
 
-HIDES = ['Hide Streaming', 'Hide Folder', 'Hide Genres', 'Hide Era', 'Hide Ratings', 'Hide Recently Added', 'Hide Recent',
+HIDES = ['Hide Streaming', 'Hide Folder', 'Hide Genres', 'Hide Era', 'Hide Ratings', 'Hide Recently Added', 'Hide Recently Played',
          'Hide Most Played', 'Hide Hi-Res', 'Hide Long Songs', 'Hide Podcasts', 'Hide Audiobooks', 'Hide Apps', 'Hide Games',
          'Hide App Store', 'Hide Upload Scrobbles']
 
@@ -322,7 +330,7 @@ def hide_page(fw, ui, **config):
 PAYLOAD = {'SETTING_LIGHT': ('Light Mode', 'LIGHT', False), 'SETTING_ACCENT': ('Accent', None, False),
            'SETTING_ROUNDED': ('Rounded Corners', 'ROUNDED', True), 'SETTING_HOME': ('Home', 'HOME', False),
            'SETTING_SHORTCUT': ('Shortcut', 'SHORTCUT', False), 'SETTING_BATTERY': ('Battery', 'BATTERY', False),
-           'SETTING_TIMETITLE': ('Time in Title', 'TIMETITLE', True),
+           'SETTING_TIMETITLE': ('Time in Title', 'TIMETITLE', False),
            'SETTING_NPCENTRED': ('Now Playing', 'NPCENTRED', False)}
 # st's field for each stored key a theme's preset writes
 STATE = {'THEME': 'theme', 'LIGHT': 'light', 'ACCENT': 'accent', 'ROUNDED': 'rounded', 'HOME': 'home', 'SHORTCUT': 'shortcut',
@@ -335,7 +343,7 @@ def appearance_titles(t):
     GIF to pick or one in use)."""
     rows = ['Theme'] + [o['label'] if o['setting'] == 'SETTING_OWN' else PAYLOAD[o['setting']][0] for o in t['opts']]
     at = rows.index('Show Wordmark') + 1 if 'Show Wordmark' in rows else len(rows)
-    return rows[:at] + ['Show Sample Rate'] + rows[at:] + ['Hide']
+    return rows[:at] + ['Show Sample Rate'] + rows[at:] + ['Animate Now Playing', 'Hide']
 
 
 def stored_key(t, o):
@@ -361,12 +369,12 @@ def value_name(setting, v):
 def preset_writes(t, stored, frm=None):
     """What choosing t saves after THEME, over the stored values (key -> value): each option's preset, in t's order,
     where it changes the value and the value isn't the option's keep (Light Mode's Auto). From a theme that shares t's
-    settings (frm), only the presets that differ."""
+    settings (frm), only corners and the presets that differ."""
     out = []
     for o in t['opts']:
         key = stored_key(t, o)
         was = next((f['preset'] for f in frm['opts'] if stored_key(frm, f) == key), None) if frm and frm['accent_key'] == t['accent_key'] else None
-        if o['preset'] >= 0 and was != o['preset'] and stored[key] not in (o['preset'], o['keep']):
+        if o['preset'] >= 0 and (key == 'ROUNDED' or was != o['preset']) and stored[key] not in (o['preset'], o['keep']):
             out.append((key, o['preset']))
     return out
 
@@ -389,33 +397,43 @@ def test_appearance_lists_theme_then_minimals_options_in_its_order(fw):
     assert titles(page.view()) == appearance_titles(t)
     # no set_text: a row reads "Title: value", a switch its On or Off
     switches = [PAYLOAD[o['setting']][0] for o in t['opts'] if o['setting'] in PAYLOAD and PAYLOAD[o['setting']][2]]
-    switches = [r for r in appearance_titles(t) if r in switches or r == 'Show Sample Rate']
+    switches = [r for r in appearance_titles(t) if r in switches or r in ('Show Sample Rate', 'Animate Now Playing')]
     assert switches and [row[0] for row in rows(page.view()) if row[1] is not None] == switches
     read = readings(page.view())
     # the running theme's name, and Accent at Minimal's own default, under its own key
     assert read['Theme'] == t['name'] and read['Accent'] == accent_name(t, host.tools_theme.accent_default(t))
     # nothing stored: the payload's own defaults (dark, Minimal round, Split, the clock in the title); no Rockbox: Playlists
     assert (read['Light Mode'], read['Rounded Corners'], read['Home'], read['Shortcut'], read['Time in Title']) == \
-        ('Off', 'On' if t['name'] == 'Minimal' else 'Off', 'Split', 'Playlists', 'On')
-    assert read['Show Wordmark'] == 'On'
+        ('Off', 'On' if t['name'] == 'Minimal' else 'Off', 'Split', 'Playlists', 'Only on Home')
+    assert read['Show Wordmark'] == 'Off' and read['Animate Now Playing'] == 'On'
     assert read['Show Sample Rate'] == 'Off'
     ui.click(button_of(page.view(), 'Show Sample Rate'))
     assert readings(page.view())['Show Sample Rate'] == 'On' and writes(fw) == [('SAMPLERATE', 1)]
+    ui.click(button_of(page.view(), 'Animate Now Playing'))
+    assert readings(page.view())['Animate Now Playing'] == 'Off' and writes(fw)[-1] == ('NPANIM', 0)
 
 
-def test_appearances_hide_row_opens_the_hide_switches_all_off(fw):
+@pytest.mark.parametrize('theme', [t['index'] for t in THEMES])
+def test_appearances_hide_rows_use_system_switches(fw, theme):
     ui = Ui(fw)
-    page = hide_page(fw, ui)
+    page = hide_page(fw, ui, THEME=b'%d' % theme)
     assert len(page.pages) == 3 and page.title() == 'Hide'
-    assert titles(page.view()) == HIDES and [row[0] for row in rows(page.view()) if row[1] is not None] == HIDES
-    assert [readings(page.view())[t] for t in HIDES] == ['Off'] * len(HIDES)
+    assert titles(page.view()) == HIDES
+    for title in HIDES:
+        button = button_of(page.view(), title)
+        switch = button.find('_setting_switch')
+        assert switch and switch.props['image'] == b'switch_off'
+        ui.click(button)
+        assert switch.props['image'] == b'switch_on' and not button.find('_setting_value')
+        ui.click(button)
+        assert switch.props['image'] == b'switch_off'
 
 
 @pytest.mark.parametrize('title, key', [('Hide Apps', 'HIDEAPPS'), ('Hide Games', 'HIDEGAMES'),
                                         ('Hide App Store', 'HIDESTORE'), ('Hide Hi-Res', 'HIDEHIRES'),
                                         ('Hide Genres', 'HIDEGENRES'), ('Hide Era', 'HIDEERA'),
                                         ('Hide Ratings', 'HIDERATINGS'), ('Hide Recently Added', 'HIDEADDED'),
-                                        ('Hide Recent', 'HIDERECENT'), ('Hide Most Played', 'HIDEPLAYED'),
+                                        ('Hide Recently Played', 'HIDERECENT'), ('Hide Most Played', 'HIDEPLAYED'),
                                         ('Hide Long Songs', 'HIDELONG'), ('Hide Podcasts', 'HIDEPODCASTS'),
                                         ('Hide Audiobooks', 'HIDEAUDIOBOOKS'),
                                         ('Hide Upload Scrobbles', 'HIDESCROBBLES')])
@@ -436,10 +454,11 @@ def test_classic_appearance_rows_read_title_and_value_and_its_own_options(fw):
     # Accent: the theme's own scheme, its default
     assert read['Theme'] == t['name'] and read['Accent'] == accent_name(t, host.tools_theme.accent_default(t))
     own = [o for o in t['opts'] if o['setting'] == 'SETTING_OWN']
-    assert own and [read[o['label']] for o in own] == [o['names'][o['def']] for o in own]  # each at its default
+    assert own and [read[o['label']] for o in own] == [
+        'Off' if o['label'] == 'Show Wordmark' else o['names'][o['def']] for o in own]
     # nothing stored: the payload's own defaults, Battery's Icon one of Classic's two
     assert (read['Light Mode'], read['Home'], read['Shortcut'], read['Battery'], read['Time in Title']) == \
-        ('Off', 'Split', 'Playlists', 'Icon', 'On')
+        ('Off', 'Split', 'Playlists', 'Icon', 'Only on Home')
 
 
 def clicks_of(fw, ui, page, title, n):
@@ -457,26 +476,21 @@ def clicks_of(fw, ui, page, title, n):
 ACCENT_VALUE = {name.capitalize(): i for i, name in enumerate(host.tools_theme.ACCENT_NAMES)}
 
 
-def test_minimal_accent_runs_graphite_to_red_then_its_ivory(fw):
+@pytest.mark.parametrize('look, key, extra', [(b'0', 'MINIMAL_ACCENT', ['Ivory']), (b'1', 'CLASSIC_LIGHT_ACCENT', ['Classic Blue']),
+                                             (b'2', 'ACCENT', [])])
+def test_accent_picker_marks_the_active_colour_and_updates_the_appearance_row(fw, look, key, extra):
     ui = Ui(fw)
-    page = appearance(fw, ui, MINIMAL_ACCENT=b'0')
-    seen = clicks_of(fw, ui, page, 'Accent', 11)
-    order = ['Crimson', 'Tidal', 'Champagne', 'Cobalt', 'Tangerine', 'Plum', 'Green', 'Pink', 'Red', 'Ivory', 'Graphite']
-    assert seen == [(v, [('MINIMAL_ACCENT', ACCENT_VALUE[v])]) for v in order]
-
-
-def test_modern_accent_skips_ivory(fw):
-    ui = Ui(fw)
-    page = appearance(fw, ui, THEME=b'2', ACCENT=b'5')
-    assert [v for v, _ in clicks_of(fw, ui, page, 'Accent', 6)] == ['Plum', 'Green', 'Pink', 'Red', 'Graphite', 'Crimson']
-    assert [k for k, _ in writes(fw)] == ['ACCENT'] * 6
-
-
-def test_classic_accent_takes_classic_blue_after_red_and_skips_ivory(fw):
-    ui = Ui(fw)
-    page = appearance(fw, ui, THEME=b'1', CLASSIC_LIGHT_ACCENT=b'6')
-    assert [v for v, _ in clicks_of(fw, ui, page, 'Accent', 6)] == ['Green', 'Pink', 'Red', 'Classic Blue', 'Graphite', 'Crimson']
-    assert [k for k, _ in writes(fw)] == ['CLASSIC_LIGHT_ACCENT'] * 6
+    page = appearance(fw, ui, THEME=look, **{key: b'0'})
+    parent = page.view()
+    ui.click(button_of(parent, 'Accent'))
+    assert page.title() == 'Accent'
+    order = ['Graphite', 'Crimson', 'Tidal', 'Champagne', 'Cobalt', 'Tangerine', 'Plum', 'Green', 'Pink', 'Red'] + extra
+    assert picks(page.view()) == [(name, 'select' if name == 'Graphite' else 'unselect') for name in order]
+    ui.click(button_of(page.view(), 'Tidal'))
+    ui.click(button_of(page.view(), 'Tidal'))
+    assert writes(fw) == [(key, ACCENT_VALUE['Tidal'])]
+    assert readings(parent)['Accent'] == 'Tidal'
+    assert picks(page.view()) == [(name, 'select' if name == 'Tidal' else 'unselect') for name in order]
 
 
 @pytest.mark.parametrize('look, stored, name', [
@@ -512,7 +526,9 @@ def test_a_row_under_a_closed_second_appearance_writes_no_freed_label(fw, row, w
     first, second = page.pages[1:]
     ui.wm.children.remove(second)
     free(ui, second)
-    ui.click(button_of(first.find('scroll_view_display'), row))  # Accent: Crimson to Tidal
+    ui.click(button_of(first.find('scroll_view_display'), row))
+    if row == 'Accent':
+        ui.click(button_of(page.view(), 'Tidal'))
     assert writes(fw) == [write]
 
 
@@ -1072,8 +1088,21 @@ def test_light_modes_auto_applies_from_its_click(fw, st, clock, hour, day):
     page = appearance(fw, ui, LIGHT=b'1')
     clock['hour'] = hour
     st('light_day').value = 1 - day
+    ui.click(button_of(page.view(), 'Light Mode'))  # its page
     assert clicks_of(fw, ui, page, 'Light Mode', 1) == [('Auto', [('LIGHT', 2)])]
     assert st('light_day').value == day
+
+
+def test_light_mode_s_row_opens_a_page_of_its_row_and_its_auto_s_two_times(fw):
+    ui = Ui(fw)
+    page = appearance(fw, ui, LIGHT=b'1')
+    below = page.view()
+    ui.click(button_of(below, 'Light Mode'))
+    assert len(page.pages) == 3 and page.title() == 'Light Mode' and not writes(fw)
+    assert titles(page.view()) == ['Light Mode', 'Auto From', 'Auto Until']
+    assert clicks_of(fw, ui, page, 'Light Mode', 2) == [('Auto', [('LIGHT', 2)]), ('Off', [('LIGHT', 0)])]
+    label = button_of(below, 'Light Mode').labels()[0]  # Appearance's row follows
+    assert (row_of(label)[1] or label.text.partition(': ')[2]) == 'Off'
 
 
 def repaints(fw):
@@ -1081,7 +1110,7 @@ def repaints(fw):
     return len(fw.calls('image_manager_unload_all')), len(fw.calls('widget_invalidate_force'))
 
 
-@pytest.mark.parametrize('theme', [MINIMAL, MODERN])
+@pytest.mark.parametrize('theme', [MINIMAL, MODERN, CLASSIC])
 def test_corners_drop_the_art_cache_only_where_art_takes_them(fw, theme):
     ui = Ui(fw)
     page = appearance(fw, ui, THEME=b'%d' % theme)
@@ -1102,23 +1131,26 @@ def test_now_playing_cycles_without_repainting_the_open_page(fw):
     assert repaints(fw) == before
 
 
-def test_time_in_title_redraws_only_its_toggle(fw):
-    title, key = 'Time in Title', 'TIMETITLE'
+def test_home_clock_and_wordmark_replace_one_another(fw):
     ui = Ui(fw)
-    page = appearance(fw, ui)
-    label = button_of(page.view(), title).labels()[0]
-    was = row_of(label)[1]
-    before = repaints(fw)
-    ui.click(label.parent)
-    assert row_of(label)[1] == {'On': 'Off', 'Off': 'On'}[was]
-    assert writes(fw) == [(key, int(was == 'Off'))] and repaints(fw) == before
+    page = appearance(fw, ui, TIMETITLE=b'1')
+    view = page.view()
+    ui.click(button_of(view, 'Time in Title'))
+    assert readings(view)['Time in Title'] == 'Only on Home' and readings(view)['Show Wordmark'] == 'Off'
+    assert writes(fw) == [('SHOWQ2POD', 0), ('TIMETITLE', 2)]
+    ui.click(button_of(view, 'Show Wordmark'))
+    assert readings(view)['Time in Title'] == 'Off' and readings(view)['Show Wordmark'] == 'On'
+    assert writes(fw)[-2:] == [('TIMETITLE', 0), ('SHOWQ2POD', 1)]
+    ui.click(button_of(view, 'Time in Title'))
+    assert readings(view)['Time in Title'] == 'On' and writes(fw)[-1] == ('TIMETITLE', 1)
 
 
 def test_accent_repaints_and_drops_the_cached_images(fw):
     ui = Ui(fw)
     page = appearance(fw, ui)
     before = repaints(fw)
-    clicks_of(fw, ui, page, 'Accent', 1)
+    ui.click(button_of(page.view(), 'Accent'))
+    ui.click(button_of(page.view(), 'Cobalt'))
     after = repaints(fw)
     assert after[0] == before[0] + 1 and after[1] > before[1]
 
@@ -1267,7 +1299,7 @@ def test_picking_the_running_theme_changes_nothing(fw):
 def test_picking_classic_asks_to_restart_and_saves_its_preset_alone(fw, st, answer):
     classic = theme_of(CLASSIC)
     # Light Mode on Auto, Home on Carousel, the clock in the title, the themes' own keys at their defaults
-    stored = {'LIGHT': 2, 'HOME': 2, 'TIMETITLE': 1} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
+    stored = {'LIGHT': 2, 'HOME': 2, 'TIMETITLE': 1, 'ROUNDED': 1} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
     themes_page(ui, page)
@@ -1301,14 +1333,12 @@ def test_classic_and_classic_modern_switch_live(fw, st):
 
 
 @pytest.mark.parametrize('frm', ['Classic', 'Classic Modern'])
-def test_classic_and_classic_modern_set_only_what_differs(fw, st, frm):
-    """The two share their settings (one accent key, Classic's options), so a switch either way sets only the presets that
-    differ, Status Bar: Minimal for Classic Modern and Theme for Classic: what the user set stays, for both. Dark, Tidal,
-    Library on Home and Row Art off, here."""
+def test_classic_and_classic_modern_reset_corners_and_status_bar(fw, st, frm):
+    """A switch either way sets the status bar and squares the corners, keeping the other shared choices."""
     cm = next(t for t in THEMES if t['id'] == 'classic-modern')
     there, to = (CLASSIC, cm) if frm == 'Classic' else (cm['index'], theme_of(CLASSIC))
     bar = 0 if frm == 'Classic' else 1
-    stored = {'THEME': there, 'LIGHT': 0, 'CLASSIC_LIGHT_ACCENT': 2, 'HOMELIB': 0, 'ROWART': 0, 'TIMETITLE': 0, 'STATUSBAR': bar}
+    stored = {'THEME': there, 'LIGHT': 0, 'CLASSIC_LIGHT_ACCENT': 2, 'HOMELIB': 0, 'ROWART': 0, 'TIMETITLE': 0, 'STATUSBAR': bar, 'ROUNDED': 1}
     restart = fw.fn('theme_restart', C.c_int, C.c_int)
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
@@ -1318,9 +1348,9 @@ def test_classic_and_classic_modern_set_only_what_differs(fw, st, frm):
             break
     themes_page(ui, page)
     pick(ui, page, to)
-    assert writes(fw) == [('THEME', to['index']), ('STATUSBAR', 1 - bar)] == [('THEME', to['index'])] + preset_writes(
+    assert writes(fw) == [('THEME', to['index']), ('STATUSBAR', 1 - bar), ('ROUNDED', 0)] == [('THEME', to['index'])] + preset_writes(
         to, stored, theme_of(there))
-    assert (st('light').value, st('time_title').value) == (0, 0)
+    assert (st('light').value, st('time_title').value, st('rounded').value) == (0, 0, 0)
 
 
 def test_a_pair_that_does_not_share_sets_every_preset_that_differs(fw):
@@ -1339,7 +1369,7 @@ def test_a_pair_that_does_not_share_sets_every_preset_that_differs(fw):
 def test_minimal_to_classic_modern_saves_classic_s_preset(fw):
     """Settings Classic Modern doesn't share: Classic's preset, as picking Classic saves it."""
     cm = next(t for t in THEMES if t['id'] == 'classic-modern')
-    stored = {'LIGHT': 0, 'HOME': 2, 'TIMETITLE': 0} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
+    stored = {'LIGHT': 0, 'HOME': 2, 'TIMETITLE': 0, 'ROUNDED': 1} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
     themes_page(ui, page)
@@ -1352,7 +1382,7 @@ def test_minimal_to_classic_modern_saves_classic_s_preset(fw):
     assert [w for w in preset_writes(cm, stored) if w[0] != 'STATUSBAR'] == preset_writes(theme_of(CLASSIC), stored)
 
 
-# Installed themes (theme_pick.c): the card's Q2Pod/themes/<id> after the built-ins, by name, then Card Theme while the
+# Installed themes (theme_pick.c): the card's Q2Pod/themes/<id> after the built-ins, by name, then "Theme" while the
 # Studio's file applies or is on the card beside a running pick; one row ticked, what this start runs.
 THEMES_DIR, STUDIO = '/mnt/mmc/Q2Pod/themes', '/mnt/mmc/Q2Pod/theme.txt'
 STUDIO_COPY = '/mnt/data/q2pod-theme'
@@ -1412,7 +1442,7 @@ def config_writes(fw):
 @pytest.mark.parametrize('studio', [False, True])
 @pytest.mark.parametrize('n', [0, 1, 3])
 def test_installed_themes_follow_the_built_ins_in_the_cards_order(fw, n, studio):
-    """Card Theme isn't listed for the Studio's file that doesn't apply: there a press would do nothing."""
+    """The Theme row isn't listed for the Studio's file that doesn't apply: there a press would do nothing."""
     names = [b'Slate', b'Ember Glow', b'Birch'][:n]
     ThemeCard(fw, zip(['slate', 'ember', 'birch'], [theme_txt(name=m, base=b) for m, b in zip(names, [b'compact', b'Minimal', b'MODERN'])]),
               {STUDIO: STUDIO_THEME} if studio else {})
@@ -1449,15 +1479,15 @@ def test_the_pick_is_ticked_and_named_on_the_theme_row(fw):
 def test_the_studios_applied_file_is_ticked_and_a_live_switch_keeps_it_so(fw):
     ThemeCard(fw, [('slate', theme_txt(base=b'modern'))], {STUDIO: STUDIO_THEME, STUDIO_COPY: STUDIO_THEME})
     ui, page, under = theme_picker(fw, THEME_ID=b'slate')
-    assert ticked(page) == ['Card Theme'] and readings(under)['Theme'] == 'Minimal'
+    assert ticked(page) == ['Theme'] and readings(under)['Theme'] == 'Minimal'
     pick(ui, page, theme_of(MODERN))  # live, the Studio's file still over it
-    assert writes(fw)[0] == ('THEME', MODERN) and ticked(page) == ['Card Theme'] and readings(under)['Theme'] == 'Modern'
+    assert writes(fw)[0] == ('THEME', MODERN) and ticked(page) == ['Theme'] and readings(under)['Theme'] == 'Modern'
 
 
 def test_the_studios_applied_copy_is_ticked_with_the_card_out(fw):
     ThemeCard(fw, [], {STUDIO_COPY: STUDIO_THEME})
     _, page, _ = theme_picker(fw)
-    assert picks(page.view()) == [(t, 'unselect') for t in BUILT_INS] + [('Card Theme', 'select')]
+    assert picks(page.view()) == [(t, 'unselect') for t in BUILT_INS] + [('Theme', 'select')]
 
 
 @pytest.mark.parametrize('listed', [[], [('slate', theme_txt(base=b'modern'))]])  # the card out; the pick's folder gone
@@ -1477,7 +1507,7 @@ def test_under_a_theme_that_takes_no_card_colours_the_built_in_is_ticked(fw, the
     """Classic takes only the Studio file's battery style: it is ticked. Compact isn't offered: nothing is."""
     ThemeCard(fw, [], {STUDIO: STUDIO_THEME, STUDIO_COPY: STUDIO_THEME})
     _, page, _ = theme_picker(fw, THEME=theme)
-    assert ticked(page) == (['Classic'] if theme == CLASSIC else ['Card Theme'])
+    assert ticked(page) == (['Classic'] if theme == CLASSIC else ['Theme'])
 
 
 def test_a_pick_set_aside_after_two_failed_starts_gives_the_tick_back_to_its_base(fw):
@@ -1512,7 +1542,7 @@ def test_a_pick_that_cant_be_copied_says_so_and_changes_nothing(fw, st):
     ui, page, _ = theme_picker(fw)
     prompts = Prompts(fw, 10, st)
     tap(ui, page, 'Slate')
-    assert [p[3] for p in prompts.seen] == ['Restart to apply?', 'Could not save card theme']
+    assert [p[3] for p in prompts.seen] == ['Restart to apply?', 'Could not save theme']
     assert not {PICK, PICK + '.tmp'} & set(card.files) and not config_writes(fw) and not writes(fw)
     assert not fw.calls('stock_reboot_trampoline')
 
@@ -1563,10 +1593,10 @@ def test_the_last_home_and_clock_lines_count_as_the_base_line_does(fw, lines, ow
 
 
 @pytest.mark.parametrize('job', [JOB_INSTALL, JOB_CHECK])
-@pytest.mark.parametrize('row', ['Slate', 'Modern', 'Card Theme'])
+@pytest.mark.parametrize('row', ['Slate', 'Modern', 'Theme'])
 def test_a_restart_from_the_picker_waits_for_an_app_store_job_but_a_check(fw, st, row, job):
     """An install's or remove's theme_sync copies into the pick's files, and the restart would reboot in its middle: a
-    pick, a built-in or Card Theme ending the running pick waits (Setup's shelf_hold_restart). A check writes none: they
+    pick, a built-in or the Studio file ending the running pick waits (Setup's shelf_hold_restart). A check writes none: they
     ask, here cancelled."""
     glow = theme_txt(b'accent #ff00aa', name=b'Ember Glow', base=b'modern')
     card = ThemeCard(fw, [('slate', theme_txt(base=b'modern')), ('ember', glow)], {PICK: glow, STUDIO: STUDIO_THEME})
@@ -1593,7 +1623,7 @@ def test_the_ticked_pick_again_changes_nothing(fw, st):
 
 
 @pytest.mark.parametrize('answer', [0, 10])
-@pytest.mark.parametrize('row', ['Modern', 'Minimal', 'Card Theme'])
+@pytest.mark.parametrize('row', ['Modern', 'Minimal', 'Theme'])
 def test_a_built_in_or_card_theme_ends_the_pick_with_a_restart(fw, st, row, answer):
     """Even its own base, and Minimal, a live switch from Modern otherwise: the pick's colours are the start's. Cancelled,
     the pick stays."""
@@ -1616,7 +1646,7 @@ def test_card_theme_ticked_changes_nothing(fw, st):
     card = ThemeCard(fw, [], {STUDIO: STUDIO_THEME, STUDIO_COPY: STUDIO_THEME})
     ui, page, _ = theme_picker(fw)
     prompts = Prompts(fw, 10, st)
-    tap(ui, page, 'Card Theme')
+    tap(ui, page, 'Theme')
     assert prompts.seen == [] and not fw.calls('stock_reboot_trampoline') and card.files[STUDIO_COPY] == STUDIO_THEME
 
 
@@ -3664,7 +3694,6 @@ class Library:
         for name, handle in (('p_deque_showlist', self.show), ('tools_pdeq_directory', self.dir),
                              ('pdeq_albumcoverlist', self.covers)):
             ctx_ptr(fw, name).value = handle
-        fw.mock('fw_deque_pop_back', lambda q, *_: self.d[q].pop() and 0)
 
     def staging(self):
         """The deque a query fills now: staged_into points tools_pdeq_directory at its own."""
@@ -3797,11 +3826,17 @@ def classinfo(fw, name=b'', artist=b'', unknown=0):
     C.memmove(C.addressof(info) + 0x10d, artist + b'\0', len(artist) + 1)
 
 
+SONG_QUERIES = {0xf001: 'getAllMusic', 0xf002: 'getAllHr', 0xf007: 'getAllRecentRecord',
+                0xf008: 'getAllOftenRecord', 0xf009: 'getAllRecentAddRecord', 0xf00a: 'getAllFav'}
+
+
 class Localclass:
-    """load_localclass_list: stock fills the showlist (stock_localclass_trampoline) and returns its size."""
+    """Stock fills the showlist through a song query or load_localclass_list."""
     def __init__(self, fw, lib, rows=None):
         self.fw, self.lib, self.rows = fw, lib, rows or []
         fw.mock('stock_localclass_trampoline', lambda cls, *_: self.stock())
+        for query in SONG_QUERIES.values():
+            lib.query(query, self.rows)
         self.load = fw.fn('ringnav_localclass', C.c_int, C.c_int)
         self.timers = []
         fw.mock('timer_add', lambda fn, ctx, ms, *_: self.timers.append((fn, ms)) or len(self.timers))
@@ -3923,6 +3958,22 @@ def test_albums_from_stocks_names_to_one_albums_songs_and_cover(fw, stand_in, re
     assert out.value == keys[2]
 
 
+def test_many_albums_named_alike_keep_query_order_and_the_first_disc_without_rescanning_output(fw, records):
+    lib = Library(fw)
+    other = records.song(album=b'Blue', kind=4)
+    unknown = records.song(id_=-1, kind=4)
+    stock = lib.d.new([other, records.song(album=b'Greatest Hits', kind=4), unknown])
+    albums = [records.song(album=b'Greatest Hits', album_artist=b'Artist %03d' % i, kind=4)
+              for i in reversed(range(128))]
+    albums.insert(5, records.song(album=b'GREATEST HITS', path=b'/m/Box/CD1/01.flac', kind=4))
+    copies = [records.song(album=b'Greatest Hits', path=b'/m/Box/Disc 2/01.flac', kind=4),
+              records.song(album=b'greatest hits', album_artist=b'ARTIST 127', kind=4)]
+    lib.query('toolsQueryDbTable', albums + copies)
+    out = fw.fn('split', C.c_void_p, C.c_void_p, C.c_int)(stock, 0)
+    assert lib.d[out] == [other, *albums, unknown]
+    assert len(fw.calls('fw_deque_at')) < 4 * len(albums)
+
+
 def test_an_unknown_row_whose_query_finds_nothing_goes(fw, records):
     lib = Library(fw)
     rows = [records.song(artist=b'ABBA', kind=4), records.song(artist=b'Queen', kind=4), records.song(id_=-1, kind=4)]
@@ -4026,19 +4077,39 @@ def test_an_empty_list_in_an_unscanned_library_says_to_update(fw, st, records):
     assert [p[3] for p in prompts.seen] == ['Update Library first']
 
 
-def test_songs_load_straight_into_the_showlist(fw, records):
+@pytest.mark.parametrize('cls, query', SONG_QUERIES.items())
+@pytest.mark.parametrize('n', [0, 3])
+def test_songs_load_straight_into_the_showlist(fw, records, cls, query, n):
     lib = Library(fw)
-    songs = [records.song(title=b'%d' % i, path=b'/m/%d.flac' % i) for i in range(3)]
+    songs = [records.song(title=b'%d' % i, path=b'/m/%d.flac' % i) for i in range(n)]
     lib.d[lib.show][:] = [records.song(title=b'stale')]
     lib.d[lib.dir][:] = [records.song(title=b'staged')]
     C.c_int.from_address(C.addressof(fw.var('fw_ctx_g_sort_flag', C.c_char))).value = 2
-    seen = []
-    fw.mock('getAllMusic', lambda order, *_: seen.append((order, ctx_ptr(fw, 'tools_pdeq_directory').value)) or
-            lib.staging().extend(songs) or 3)
     load = Localclass(fw, lib)
-    assert load(0xf001) == 3 and lib.d[lib.show] == songs
-    assert seen == [(2, lib.show)] and ctx_ptr(fw, 'tools_pdeq_directory').value == lib.dir and lib.d[lib.dir] == []
-    assert not fw.calls('stock_localclass_trampoline') and fw.calls('music_nagvation_title')[0][1][0] == 0xf001
+    scope = fw.var('library_music', C.c_int)
+
+    def fill(order, *_):
+        assert scope.value == 1 and lib.staging() is lib.d[lib.show] and not lib.staging()
+        if cls == 0xf001:
+            assert order == 2
+        lib.staging().extend(songs)
+        return -1  # even on a partial read stock returns the number of rows actually staged
+
+    fw.mock(query, fill)
+    assert load(cls) == n and lib.d[lib.show] == songs and len(fw.calls(query)) == 1
+    assert not scope.value and ctx_ptr(fw, 'tools_pdeq_directory').value == lib.dir and lib.d[lib.dir] == []
+    assert not fw.calls('stock_localclass_trampoline') and fw.calls('music_nagvation_title')[0][1][0] == cls
+    assert not fw.calls('fw_deque_assign') and not fw.calls('fw__create_deque')
+
+
+@pytest.mark.parametrize('cls', [0xff20, 0xf00a, 0xf008, 0xf007])
+def test_an_all_music_list_needs_no_second_copy(fw, records, cls):
+    lib = Library(fw)
+    Files(fw)
+    rows = [records.song(title=b'A', path=b'/mnt/mmc/a.flac'), records.song(title=b'B', path=b'/mnt/mmc/b.flac')]
+    load = Localclass(fw, lib, rows)
+    assert load(cls) == 2 and load.shown() == [b'A', b'B']
+    assert not fw.calls('fw__create_deque') and not fw.calls('fw_deque_assign')
 
 
 def test_a_playlist_hides_its_spoken_songs(fw, records):
@@ -4049,6 +4120,9 @@ def test_a_playlist_hides_its_spoken_songs(fw, records):
             records.song(title=b'folder', path=b'/mnt/mmc/Podcasts', kind=4)]
     load = Localclass(fw, lib, rows)
     assert load(0xff20) == 2 and load.shown() == [b'song', b'folder']
+    assert not fw.calls('fw__create_deque') and not fw.calls('fw_deque_assign')
+    load.rows = [records.song(path=b'/mnt/mmc/Podcasts/show.mp3'), records.song(path=b'/mnt/mmc/x.m4b')]
+    assert load(0xff20) == 0 and not load.shown()
 
 
 @pytest.mark.parametrize('cls', [0xf00a, 0xf008, 0xf007])
@@ -4185,10 +4259,16 @@ def test_an_artists_pages_albums_take_the_pages_name(fw, stand_in, records, on):
     ui = Ui(fw)
     ArtistPage(fw, ui)
     rows, songs = queen(records)
-    lib, made = artist(fw, stand_in, records, rows, songs, view=b'0', SPLITARTISTS=b'%d' % on), []
-    fw.mock('fw__create_deque', lambda *_: made.append(lib.d.new()) or made[-1])
-    # tagged as the list's first copy goes, the last step before: here a tag's 8-byte pointer runs into the next field
-    fw.mock('fw_deque_destroy', lambda q, *_: tag(rows[3], 'REC_ARTIST', b'Queen; David Bowie') if q == made[0] else 0)
+    lib = artist(fw, stand_in, records, rows, songs, view=b'0', SPLITARTISTS=b'%d' % on)
+    stock = set(lib.d.lists)
+
+    def destroy(q, *_):
+        # Tag after the last temporary list goes. Here an 8-byte pointer overlaps the album name.
+        del lib.d.lists[q]
+        if lib.d.lists.keys() == stock:
+            tag(rows[3], 'REC_ARTIST', b'Queen; David Bowie')
+
+    fw.mock('fw_deque_destroy', destroy)
     assert fw.fn('ringnav_artist_list', C.c_int, C.c_int)(1) == 4
     assert C.c_char_p.from_address(rows[3] + O['REC_ARTIST']).value == (b'Queen' if on else b'Queen; David Bowie')
 
@@ -4210,6 +4290,45 @@ def test_an_artists_albums_tab_orders_its_albums_and_notes_their_ids(fw, st, sta
     out = C.create_string_buffer(64)
     fw.fn('ringnav_artist_art_name', C.c_int, C.c_char_p, C.c_uint, C.c_uint, C.c_char_p)(out, 64, 1, b'Stock')
     assert out.value == b'Stock'  # no name shared: stock's own key
+
+
+@pytest.mark.parametrize('others', [0, 12])
+def test_an_artist_album_prefers_its_folder_then_the_first_album_artist(fw, records, others):
+    q = Deques(fw)
+    rows = [records.song(album=b'LIVE', album_artist=b'Band', path=b'/m/First/1.flac'),
+            records.song(album=b'Live', album_artist=b'Band', path=b'/m/Second/1.flac'),
+            records.song(album=b'live', album_artist=b'Guests', path=b'/m/Third/CD1/1.flac')]
+    rows.extend(records.song(album=b'Studio %d' % i) for i in range(others))
+    albums = q.new(rows)
+    index = fw.fn('artist_names', C.c_void_p, C.c_void_p)(albums)
+    match = fw.fn('artist_album', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p)
+    assert bool(index) == bool(others)
+    for folder, want in [(b'Third/CD2', 2), (b'Elsewhere', 0)]:
+        r = records.song(album=b'Live', artist=b'BAND', path=b'/m/' + folder + b'/2.flac')
+        assert match(albums, index, r) == want
+    libc.free(index)
+
+
+def test_an_artists_grid_and_art_keys_do_not_scan_the_albums_per_row(fw, st, stand_in, records):
+    ArtistPage(fw, Ui(fw))
+    rows = [records.song(album=b'Live %03d' % i, path=b'/m/%d/1.flac' % i, kind=4) for i in range(120)]
+    songs = [records.song(album=b'LIVE %03d' % i, path=b'/m/%d/2.flac' % i) for i in reversed(range(0, 120, 2))]
+    lib = artist(fw, stand_in, records, rows, songs, view=b'0')
+    reads = 0
+
+    def at(q, i, *_):
+        nonlocal reads
+        reads += 1
+        return lib.d[q][i]
+
+    fw.mock('fw_deque_at', at)
+    assert fw.fn('ringnav_artist_list', C.c_int, C.c_int)(1) == len(rows)
+    order = rows[::2] + rows[1::2]  # the matches first, then every unmatched row in its original order
+    assert lib.d[lib.show] == order
+    ids = C.cast(st('art_ids', C.c_void_p).value, C.POINTER(C.c_uint))
+    album_id = fw.fn('album_id', C.c_uint, C.c_void_p)
+    assert ids[:len(rows)] == [album_id(r) for r in order]
+    assert reads < 30 * len(rows)
 
 
 def test_an_artists_songs_tab_keeps_no_keys(fw, st, stand_in, records):
@@ -4293,15 +4412,19 @@ def test_cover_flow_for_a_page_no_longer_on_top_drops_its_albums(fw, st, stand_i
     ui = Ui(fw)
     page = ArtistPage(fw, ui)
     rows, songs = queen(records)
-    artist(fw, stand_in, records, rows, songs)
+    lib = artist(fw, stand_in, records, rows, songs)
+    lib.query('getAllFav', [songs[1]])
     timers = []
     fw.mock('timer_add', lambda fn, ctx, ms, *_: timers.append(fn) or 3)
     fw.fn('ringnav_artist_list', C.c_int, C.c_int)(1)
     pending, guests = st('art_cf_list', C.c_void_p).value, st('art_cf_guests', C.c_void_p).value
+    favs = st('art_cf_favs', C.c_void_p).value
+    assert lib.d[favs] == [songs[1]]
     ui.window('playing_page')
     destroyed = len(fw.calls('fw_deque_destroy'))
     run(timers[0])
-    assert [a[0] & 0xffffffff for _, a in fw.calls('fw_deque_destroy')[destroyed:]] == [pending, guests]
+    assert [a[0] & 0xffffffff for _, a in fw.calls('fw_deque_destroy')[destroyed:]] == [pending, favs, guests]
+    assert not st('art_cf_favs', C.c_void_p).value
     assert page.win.props['anim_hint'] == b'htranslate'
 
 
@@ -4379,6 +4502,76 @@ class Songtable:
             self.named.append(col[1])
             self.lib.staging().append(self.records.song(id_=int(col[0]), album=col[1], artist=col[2], path=col[3], kind=4))
         return 0
+
+
+def test_a_failed_cover_grouping_still_tries_the_music_query_on_the_stock_rows(fw, records):
+    lib = Library(fw)
+    db = Songtable(fw, lib, records, library=[(1, '/m/A/1.mp3', 'A', 'Artist', None, 0, 1, 1)])
+    queries = []
+
+    def fail_first(*args):
+        queries.append(1)
+        return -1 if len(queries) == 1 else db.query(*args)
+
+    fw.mock('stock_dbquery_trampoline', fail_first)
+    stock = lib.d.new([records.song(kind=4, id_=1, album=b'A', path=b'/m/A/2.mp3')])
+    out = fw.fn('cover_albums', C.c_void_p, C.c_void_p)(stock)
+    assert len(queries) == 2 and [field(r, 'path') for r in lib.d[out]] == [b'/m/A/1.mp3']
+    assert len(lib.d.lists) == 4
+
+
+@pytest.mark.parametrize('tag, loose, unknown', [(None, 'loose.mp3', True), ('', 'loose.mp3', True), ('', 'book.m4b', False)])
+def test_cover_albums_groups_once_in_stock_order_with_the_first_music_track(fw, records, tag, loose, unknown):
+    """CD1 has no music but sets the place of CD2 ahead of CD1Middle. The literal Unknown Album is a separate card."""
+    lib = Library(fw)
+    library = [
+        (1, '/mnt/mmc/Live/CD1/01.m4b', 'Live', 'Reader', None, 0, 1, 1),
+        (2, '/mnt/mmc/Live/CD1Middle/01.mp3', 'Live', 'B', '', 0, 1, 1),
+        (3, '/mnt/mmc/Live/CD2/02.mp3', 'Live', 'C', '', 0, 2, 2),
+        (4, '/mnt/mmc/Live/CD2/01.mp3', 'LIVE', 'D', None, 0, 1, 2),
+        (5, '/mnt/mmc/Live/CD3/01.mp3', 'Live', 'E', None, 0, 1, 3),
+        (6, '/mnt/mmc/Podcasts/show.mp3', 'Live', 'Host', 'VA', 0, 0, 1),
+        (7, '/mnt/mmc/Hidden/01.mp3', 'Live', 'Hidden', 'VA', 0, 1, 1),
+        (8, '/mnt/mmc/Show/02.mp3', 'live', 'Band', 'Va', 0, 2, 1),
+        (9, '/mnt/mmc/Other/01.mp3', 'Unknown Album', 'Other', None, 0, 1, 1),
+        (10, '/mnt/mmc/Audiobooks/01.mp3', 'Book', 'Reader', None, 0, 1, 1),
+        (11, '/mnt/mmc/' + loose, tag, 'Solo', None, 0, 0, 0),
+        (12, '/mnt/mmc/Box/CD1/01.m4b', 'Box', 'Reader', '', 0, 1, 1),
+        (13, '/mnt/mmc/Box/CD2/01.mp3', 'Box', 'A', '', 0, 1, 2),
+        (14, '/mnt/mmc/another/02.mp3', 'Live', 'Other', 'VA', 0, 2, 1)]  # Show before another, even with a scope marker
+    db = Songtable(fw, lib, records, library=library, index=True)
+    names = [records.song(kind=4, id_=i, album=name) for i, name in
+             [(9, b'Unknown Album'), (1, b'Live'), (10, b'Book'), (12, b'Box'), (-1, b'Unknown Album')]]
+    out = fw.fn('cover_albums', C.c_void_p, C.c_void_p)(lib.d.new(names))
+    assert len(db.sent) == 1
+    assert [C.c_int.from_address(r).value for r in lib.d[out]] == [9, 4, 2, 8, 13] + ([-1] if unknown else [])
+    assert [(field(r, 'album'), field(r, 'artist'), field(r, 'album_artist'), field(r, 'path')) for r in lib.d[out][1:4]] == [
+        (b'LIVE', b'D', None, b'/mnt/mmc/Live/CD2/01.mp3'), (b'Live', b'B', b'', b'/mnt/mmc/Live/CD1Middle/01.mp3'),
+        (b'live', b'Band', b'Va', b'/mnt/mmc/Show/02.mp3')]
+    assert len(lib.d.lists) == 4  # Library's three and the result
+
+
+@pytest.mark.parametrize('hearted', [(1,), (0, 1, 2), ()])
+def test_an_artists_favourites_include_every_hearted_track_on_an_album(fw, stand_in, records, hearted):
+    """Opera's cover uses track one. Track two alone can give the artist a Favourites card."""
+    ui = Ui(fw)
+    ArtistPage(fw, ui)
+    fw.mock('window_create', lambda *_: ui.window('coverflow_page').addr)
+    fw.mock('widget_factory_create_widget', lambda f, kind, parent, x, y, w, *_: ui.new(C.string_at(kind).decode(), parent, x, y, w, 0))
+    rows = [records.song(kind=4, path=p.encode(), album=(a or '').encode(), artist=b'Queen') for _, p, a, *_ in (LIBRARY[0], LIBRARY[2])]
+    songs = [records.song(path=p.encode(), album=(a or '').encode(), album_artist=b'Queen') for _, p, a, *_ in LIBRARY[:3]]
+    lib = artist(fw, stand_in, records, rows, songs)
+    Songtable(fw, lib, records)
+    lib.query('getAllFav', [records.song(path=b'/m/other.flac'), *(songs[i] for i in reversed(hearted))])
+    timers = []
+    fw.mock('timer_add', lambda fn, ctx, ms, *_: timers.append(fn) or 3)
+    fw.fn('ringnav_artist_list', C.c_int, C.c_int)(1)
+    run(timers[0])
+    c = cf(fw)
+    assert len(ui.at[c.slide].children) == 3 + bool(hearted)  # the two covers, Favourites if any, All albums
+    shown = lib.d[c.favs] if c.favs else []
+    assert [field(r, 'path') for r in shown] == [LIBRARY[i][1].encode() for i in hearted]
+    assert len(fw.calls('getMusicBySonger')) == len(fw.calls('getAllFav')) == 1
 
 
 def queen_open(fw, st, stand_in, records, refuse=False, index=False, **config):
@@ -4611,15 +4804,79 @@ def test_a_tag_credits_a_name_it_holds_whole_or_joins_to_others(fw, tag, name, c
     assert fw.fn('coverflow_albums__credits', C.c_int, C.c_char_p, C.c_char_p)(tag, name) == credited
 
 
-def test_the_albums_list_and_rated_albums_still_group_the_whole_library(fw, records):
+@pytest.mark.parametrize('count', [1, -1])  # A partial stock read still needs the music filter.
+def test_the_albums_list_and_rated_albums_still_group_the_whole_library(fw, records, count):
     lib = Library(fw)
     db = Songtable(fw, lib, records)
     Localclass(fw, lib, [records.song(id_=1, album=b'A Night at the Opera', kind=4)])(CLASS_ALBUMS)
-    fw.mock('getAllAlbum', lambda *_: lib.staging().append(records.song(id_=3, album=b'Greatest Hits', kind=4)) or 1)
+    fw.mock('getAllAlbum', lambda *_: lib.staging().append(records.song(id_=3, album=b'Greatest Hits', kind=4)) or count)
     assert fw.fn('coverflow_rated', C.c_int)() == 0  # no album has hearts: no ratings file
-    assert len(db.sent) == 3 and not any(NAMED.search(sql) for sql in db.sent)
+    assert len(db.sent) == 2 and not any(NAMED.search(sql) for sql in db.sent)
     assert 'from (select * from songtable where' in db.sent[0]  # the Albums list's, music alone
+    assert ('min(case when ' in db.sent[1]) == (count > 0)
     assert {b'album 00', b'album 19', b'greatest hits'} <= {n.lower() for n in db.named}
+
+
+@pytest.mark.parametrize('column', ['songer', 'albumsonger', 'composer', 'style'])
+@pytest.mark.parametrize('group', ['', ' group by album COLLATE NOCASE'])
+def test_category_queries_check_the_tag_before_the_path_and_group_only_music(fw, records, column, group):
+    db = Songtable(fw, Library(fw), records, index=True)
+    query = fw.fn('ringnav_library_query', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_int)
+    fw.var('library_music', C.c_int).value = 1
+    name = "O'Neil albumsonger group by album COLLATE NOCASE"
+    db.db.execute("update songtable set songer=?, composer=?, style=?, albumsonger='' where id in (1,2,3,10,12)",
+                  (name, name, name))
+    term = column + " like '" + name.replace("'", "''") + "'"
+    sql = 'select id,album,fileurl from songtable where ' + term + group
+    query(None, sql.encode(), C.cast(ROW(lambda *_: 0), C.c_void_p), 0)
+    sent = db.sent[-1]
+    assert sent.index(" like 'O''Neil") < sent.index('fileurl not like')
+    assert [r[0] for r in db.rows(sent)] == ([b'1', b'3'] if group else [b'1', b'2', b'3'])
+    if group:
+        plan = ' '.join(step[-1] for step in db.db.execute('explain query plan ' + sent))
+        assert ('not indexed' in sent) == (column != 'style')
+        if column != 'style':
+            assert 'songtable_album' not in plan
+        db.db.execute('drop index songtable_album')
+        assert [r[0] for r in db.rows(sent)] == [b'1', b'3']
+
+
+@pytest.mark.parametrize('term', ['songer=""', "songer like '%Queen%'", "composer like '_'", "style like 'Rock'"])
+def test_broad_album_groups_keep_the_index_order(fw, records, term):
+    db = Songtable(fw, Library(fw), records, index=True)
+    fw.var('library_music', C.c_int).value = 1
+    sql = 'select id,album,songer,fileurl from songtable where ' + term + ' group by album COLLATE NOCASE'
+    query = fw.fn('ringnav_library_query', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_int)
+    query(None, sql.encode(), C.cast(ROW(lambda *_: 0), C.c_void_p), 0)
+    assert 'not indexed' not in db.sent[-1]
+
+
+@pytest.mark.parametrize('column', ['album', 'albumsonger'])
+def test_an_oversize_rewrite_marks_the_load_failed_before_stock_runs(fw, column):
+    fw.var('library_music', C.c_int).value = 1
+    sql = "select * from songtable where %s like '%s'" % (column, "x" * 2048)
+    query = fw.fn('ringnav_library_query', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_int)
+    assert query(None, sql.encode(), None, 0) == -1
+    assert not fw.calls('stock_dbquery_trampoline') and fw.var('library_failed', C.c_uint).value == 1
+
+
+def test_album_artist_substitution_ignores_sql_in_the_album_name(fw, records):
+    db = Songtable(fw, Library(fw), records)
+    query = fw.fn('ringnav_library_query', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_int)
+    album = "It's ifnull(albumsonger ORDER BY time_create asc;"
+    db.db.execute('update songtable set album=? where id=7', (album,))
+    sql = "select id from songtable where album like 'It''s ifnull(albumsonger ORDER BY time_create asc;' and albumsonger like 'Queen'"
+    query(None, sql.encode(), C.cast(ROW(lambda *_: 0), C.c_void_p), 0)
+    assert db.rows(db.sent[-1]) == [(b'7',)]  # no album artist, so the real column takes the artist fallback
+
+
+def test_a_quoted_table_name_does_not_scope_an_unrelated_query(fw, records):
+    db = Songtable(fw, Library(fw), records)
+    fw.var('library_music', C.c_int).value = 1
+    query = fw.fn('ringnav_library_query', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_int)
+    sql = "select 'It''s from songtable' as name"
+    query(None, sql.encode(), C.cast(ROW(lambda *_: 0), C.c_void_p), 0)
+    assert db.sent == [sql]
 
 
 def test_the_unknown_check_tests_the_tag_before_the_music_filter(fw, records):

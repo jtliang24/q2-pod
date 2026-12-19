@@ -26,6 +26,8 @@ class Library:
         self.fw, self.path, self.card, self.files = fw, db, {}, Files(fw)
         self.disk = sqlite3.connect(db, isolation_level=None)
         self.disk.execute(SONGTABLE)
+        for table in ('playlist', 'myfav'):
+            self.disk.execute(SONGTABLE.replace('songtable', table))
         self.lib, self.sqls = real_sqlite(fw, db, self.before)
         self.real_exec = self.lib.sqlite3_exec
         self.lib.sqlite3_exec.argtypes = [C.c_void_p, C.c_char_p, C.c_void_p, C.c_void_p, C.c_void_p]
@@ -225,6 +227,48 @@ def test_the_first_scan_is_full_and_the_next_reads_and_writes_nothing(lib):
     assert lib.rows() == sorted(lib.card) and lib.rows('id') == ids and lib.stamps() == 6
 
 
+def test_a_missing_or_old_stamp_header_skips_the_library_read(lib):
+    for header in (None, b'Q2SCAN0\0', MAGIC[:-1]):
+        if header is not None:
+            lib.files.files[STAMPS] = header
+        lib.scan()
+        assert lib.drops == 1 and not any(sql.startswith(b'select id,fileurl') for sql in lib.sqls)
+
+
+def test_scan_keys_still_match_q2scan1(lib):
+    lib.card = {f'{ROOT}/Música/É.flac': [1, 1, 'Song'], f'{ROOT}/Disc.CUE': [[0, 98, 1990], [98, 0, 1990]]}
+    lib.scan()
+    keys = [k for k, _ in struct.iter_unpack('<QI', lib.files.files[STAMPS][8:])]
+    assert keys == [0x18885258b0185317, 0x18885258b0c6d643, 0xde29ff15a0dc05ef]
+
+
+def test_stamp_batches_keep_the_last_record_and_check_order_across_reads(lib):
+    lib.card = {f'{ROOT}/{i:03}.flac': [1, 1, 'Song'] for i in range(129)}
+    lib.scan()
+    assert lib.stamps() == 129 and len(lib.fw.calls('fw_fwrite')) == 4  # header, 64, 64, 1
+    lib.scan()
+    assert not lib.read and not lib.wrote() and len(lib.fw.calls('fw_fread')) == 5  # plus EOF
+    data = lib.files.files[STAMPS]
+    at = len(MAGIC) + 63 * 12
+    lib.files.files[STAMPS] = data[:at] + data[at + 12:at + 24] + data[at:at + 12] + data[at + 24:]
+    lib.scan()
+    assert lib.drops == 1 and lib.stamps() == 129
+
+
+@pytest.mark.parametrize('fail_at', [64, 1])
+def test_a_short_stamp_write_discards_the_file(lib, fail_at):
+    lib.card = {f'{ROOT}/{i:03}.flac': [1, 1, 'Song'] for i in range(65)}
+
+    def write(data, size, count, f, *_):
+        if size * count == 12 * fail_at:
+            return 0
+        return lib.files.fwrite(data, size, count, f)
+
+    lib.fw.mock('fw_fwrite', write)
+    lib.scan()
+    assert len(lib.rows()) == 65 and not any(p.startswith(STAMPS) for p in lib.files.files)
+
+
 def test_only_new_and_changed_files_are_read(lib):
     lib.scan()
     ids = dict(lib.disk.execute('select fileurl,id from songtable'))
@@ -366,6 +410,20 @@ def test_a_folder_that_didnt_list_keeps_its_songs(lib):
     lib.unlisted = {f'{ROOT}/A/{i}.flac' for i in range(5)}
     lib.scan()
     assert lib.rows() == sorted(lib.card) and not lib.wrote()
+
+
+@pytest.mark.parametrize('new', [False, True])
+def test_another_path_with_the_same_hash_cannot_remove_an_unlisted_song(lib, new):
+    a = f'{ROOT}/Artist 6368/Album 3556/25.flac'
+    b = f'{ROOT}/Artist 6757/Album 3620/01.flac'
+    lib.card = {a: [100, 5, 'Song A']}
+    if not new:
+        lib.card[b] = [101, 5, 'Song B']
+    lib.scan()
+    lib.unlisted = {a}
+    lib.card[b] = [101, 5, 'Song B']
+    lib.scan()
+    assert lib.rows() == [a, b]
 
 
 @pytest.mark.parametrize('dead', ['root', 'read'])
@@ -713,6 +771,25 @@ def indexes(lib):
 
 def dropped(lib):
     return sum(s.startswith(b'drop index') for s in lib.sqls)
+
+
+@pytest.mark.parametrize('missing', [1, 256, 257])
+def test_up_to_a_batch_of_missing_files_reads_only_their_rows(lib, missing):
+    lib.card = {f'{ROOT}/{i:04}.mp3': [1, 1, 'a'] for i in range(600)}
+    lib.scan()
+    lib.disk.execute('update songtable set id=id+1000000000')
+    ids = dict(lib.disk.execute('select fileurl,id from songtable'))
+    removed = list(lib.card)[::2][:missing]
+    for path in removed:
+        del lib.card[path]
+    lib.scan()
+    assert lib.rows() == sorted(lib.card)
+    _, lookup = [s.decode() for s in lib.sqls if s.startswith(b'select id,fileurl,time,time_end')]
+    if missing <= 256:
+        assert ' where id in(' in lookup
+        assert {int(i) for i in lookup.split(' in(')[1][:-1].split(',')} == {ids[path] for path in removed}
+    else:
+        assert lookup.endswith('from songtable')
 
 
 @pytest.mark.parametrize('gone, drops', [(578, 0), (579, 1)])

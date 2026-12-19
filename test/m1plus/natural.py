@@ -47,7 +47,7 @@ CASES = [
     ('bad_next', ('junk.iso',)), ('bad_next', ('big.flac',)), ('bad_next', ('big.aac', n.AAC_STOP)),
     ('bad_next', ('nostreams.wma', n.ASF_STOP)),
     ('bad_next', ('magic.dsf', P['stop_stores'][0][0])), ('bad_next', ('rate.dff', P['stop_stores'][2][0])), ('iso_no_tracks', ()), ('exit_apart', ()), ('g3', ()), ('metadata_cut', ()),
-    ('next_whole', ('x.wma',)), ('next_whole', ('bigmeta.flac',)), ('stop_in_failed_open', ()), ('stop_while_open', ()),
+    ('next_whole', ('x.wma', 8)), ('next_whole', ('bigmeta.flac',)), ('stop_in_failed_open', ()), ('stop_while_open', ()),
     ('understated', ()), ('late', (1.5,)), ('late', (0,)), ('late_failed', ()), ('second_cold', ()), ('race_publish', ()),
     ('race_cold', ()), ('close_while_open', (False,)), ('close_while_open', (True,)), ('close_while_open', ('race',)),
     *(('tail_noise', c) for c in (('junkx.mp3', 1), ('junkx.m4a', 0.1), ('junkx.ogg', 0.1), ('junkx.wv', 0.1),

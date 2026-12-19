@@ -113,7 +113,7 @@ def test_the_state_says_what_plays(player):
     assert player.poll() == ('status=playing\nowner=player\nkind=f001\npath=/mnt/mmc/A/01 One.flac\ntitle=Title 0\n'
                              'artist=Artist\nalbum=Album\nalbumartist=AA\ngenre=Rock\ntrack=1\ndisc=1\ncuestart=0\ncueend=0\n'
                              'sec=12\nlen=200\nvolume=40\nmaxvolume=100\noutput=jack\nshuffle=0\nrepeat=2\ngroup=0\nheart=0\n'
-                             f'pos=0\ncount=3\nqueue={player.hash()}\naccent={accent(player.fw)}\nscreen=off\nupnext=\n').encode()
+                             f'pos=0\ncount=3\nqueue={player.hash()}\naccent={accent(player.fw)}\nscreen=off\nupnext=\nplayed=\n').encode()
     assert player.fw.fn('playback_set', C.c_int, C.c_int, C.c_int)(2, 1) == 1  # Group by: Folder
     s = player.state()
     assert (s['group'], s['shuffle']) == ('1', '0')
@@ -381,9 +381,30 @@ def test_upnext_is_empty_in_the_queue_s_own_order_and_lists_any_other(fw, mcl, r
     assert player.state()['upnext'] == '1,3,2'  # its first in its own place, the rest not
 
 
-def test_play_next_under_stock_shuffle_turns_advanced_play_on_as_view_queue_does(fw, player):
-    """playnext turns advanced play on first if it isn't, as View Queue's (playback_listable) does: under stock
-    Shuffle, advanced Shuffle Songs (shuffle 1, repeat 5), the row first in Up Next."""
+def test_upnext_under_the_shuffle_button_is_the_one_song_it_plays_next(fw, mcl, records, st):
+    """Stock Shuffle has no order past its next draw (playback_held, View Queue's row): that one is listed, even
+    where it is the queue's own next, so the songs after it don't read as the order."""
+    player = Player(fw, mcl, records, paths=(A, B, C3, D))
+    mcl.mode = 2
+    assert player.state()['upnext'] == ''  # nothing drawn yet
+    st('qm_forced', C.c_uint).value = 1 + 1  # a Play Next of the song after this one
+    st('qm_forced_hash', C.c_uint).value = fw.fn('rec_hash', C.c_uint, C.c_void_p)(player.deques[player.queue][1])
+    assert player.state()['upnext'] == '1'
+
+
+def test_played_lists_what_played_before_the_playing_song_oldest_first(fw, mcl, records):
+    """played: the songs a shuffle played before this one (playback_played, as View Queue's rows above it)."""
+    player = Player(fw, mcl, records, paths=(A, B, C3, D))
+    assert fw.fn('playback_set', C.c_int, C.c_int, C.c_int)(0, 1) == 1  # Shuffle Songs
+    was = []
+    for _ in range(2):
+        was.append(mcl.pos)
+        assert fw.fn('ringnav_next', C.c_int, C.c_int)(1) >= 0
+    assert player.state()['played'] == ','.join(map(str, was)) and mcl.pos not in was
+
+
+def test_play_next_under_stock_shuffle_turns_advanced_play_on(fw, player):
+    """playnext turns stock Shuffle into Shuffle Songs (shuffle 1, repeat 5), the row first in Up Next."""
     player.mcl.mode = 2  # stock Shuffle
     assert player.ask(b'x\nplaynext 2\n') == b'x ok\n'
     s = player.state()
@@ -800,6 +821,34 @@ def test_songs_of_one_folder_in_a_row_list_it_once(fw, player):
     assert player.ask(b'x\nload 0\n') == b'x ok\n' and len(fw.calls('toolsLoadDirectory')) == 2  # A's for its two songs, then B's
 
 
+def folder_with_cues(player, size=128):
+    """One sorts last by name, first by path. Two's CUE rows share its path, the first starting at 10."""
+    player.songs[A] = player.records.song(A, name=b'Z')
+    player.songs[B] = player.records.song(B, name=b'First', cue=(10, 20))
+    later = player.records.song(B, name=b'Later', cue=(20, 30))
+
+    def listing(path, *_):
+        n = player.listing(path)
+        if C.string_at(path) != b'/mnt/mmc/A':
+            return n
+        into = player.fw.var('fw_ctx_tools_pdeq_directory', C.c_uint).value
+        for i in range(size - n):
+            player.deques.push(into, later)
+        return size
+
+    player.fw.mock('toolsLoadDirectory', listing)
+
+
+def test_insert_keeps_the_first_row_for_a_shared_path_and_each_repeat(player):
+    folder_with_cues(player)
+    paths = [B] + [A] * 16 + [B, A, B]
+    player.tmp.files[LIST] = b'\n'.join(paths)
+    assert player.ask(b'x\ninsert next\n') == b'x ok\n'
+    assert player.paths() == [A, *paths, B, C3]
+    added = player.deques[player.queue][1:1 + len(paths)]
+    assert [C.c_int.from_address(r + O['REC_CUE_START']).value for r, path in zip(added, paths) if path == B] == [10] * 3
+
+
 LIST_MAX = 1 << 20
 
 
@@ -854,6 +903,26 @@ class TestNoRoom(faults.NoRoom):
         player.tmp.files[LIST] = A + b'\n' + B + b'\n'
         held = faults.held(fw)
         assert player.ask(b'x\nload 0\n') == b'x ok\n' and faults.held(fw) == held
+
+    def test_a_long_run_does_not_walk_the_folder_again_for_every_song(self, fw, player):
+        folder_with_cues(player)
+        run = [A] * 64
+        player.tmp.files[LIST] = b'\n'.join(run + [A[:-1], B, A, B + b'x', C3, B] + run)
+        held, lists = faults.held(fw), len(player.deques.lists)
+        assert player.ask(b'x\nload 64\n') == b'x ok\n'
+        assert player.started == [(run + [B, A, C3, B] + run, 64, 0xf001, 2)]
+        assert len(fw.calls('toolsLoadDirectory')) == 3  # folder A, folder B, then A again
+        assert len(fw.calls('fw_deque_at')) < 24 * 128  # even with both listings, well under 128 walks
+        assert faults.held(fw) == held and len(player.deques.lists) == lists
+
+    @pytest.mark.parametrize('size, lines, attempts', [(31, 20, 0), (32, 8, 0), (32, 9, 1), (128, 32, 1)])
+    def test_only_a_long_run_in_a_large_folder_tries_an_index_and_without_room_still_plays(self, fw, player, size, lines, attempts):
+        folder_with_cues(player, size)
+        player.tmp.files[LIST] = (A + b'\n') * lines
+        held, failed = faults.held(fw), faults.failed(fw)
+        fw.mock('fw___xstat', lambda *_: faults.arm(fw, calloc_from=1))  # after card_songs has its rows
+        assert player.ask(b'x\nload 0\n') == b'x ok\n' and player.started == [([A] * lines, 0, 0xf001, 2)]
+        assert faults.failed(fw) == failed + attempts and faults.held(fw) == held
 
 
 def test_load_asks_for_an_output_first_and_starts_nothing(fw, player):

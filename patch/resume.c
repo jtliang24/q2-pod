@@ -4,8 +4,10 @@
 extern int stock_seek_time_trampoline(int);
 extern int scrobble_append(const char *line, unsigned n);
 
-#define RESUME_FILE "/mnt/data/ringnav-resume" /* coverflow.c's blob_io */
+#define RESUME_FILE "/mnt/data/ringnav-resume"
 #define PLAYS_FILE "/mnt/data/ringnav-plays"
+static int spots_dirty __attribute__((section(".scratch")));
+static int plays_dirty __attribute__((section(".scratch")));
 
 /* The saved places read in (blob_load; an earlier release's 32 read short), 0 while unread; fails
  * counts a save's failed reads. */
@@ -28,23 +30,16 @@ int plays_load(unsigned *fails) {
            (st.plays_read = blob_load(PLAYS_FILE, st.plays, sizeof st.plays, fails));
 }
 
-/* A play count's key: the path's hash, with a CUE track's start mixed in, since a CUE image's
- * tracks share one path. Never 0, which marks a free slot. */
-unsigned listen_key(void *r) {
-    unsigned key = fnv(FNV_SEED, P(r, REC_PATH));
-    int cue = I(r, REC_CUE_START);
-    if (cue) key = hash_bytes(key, (const unsigned char *)&cue, sizeof cue);
-    return key | !key;
-}
+unsigned listen_key(void *r) { return listen_path(P(r, REC_PATH), I(r, REC_CUE_START)); }
 
-/* Moves key's place to the front of the ring at sec, or forgets it near either end. */
-static void spot_keep(unsigned key, int sec, int total) {
-    if (!spots_load(&st.spots_fails)) return; /* never written over a ring not read */
+/* Moves key's place to the front at sec, or forgets it near either end. 1 for a change. */
+static int spot_update(unsigned key, int sec, int total) {
+    if (!spots_load(&st.spots_fails)) return 0; /* never written over a ring not read */
     int i = 0, keep = sec >= RESUME_EDGE_S && sec < total - RESUME_EDGE_S;
     while (i < RESUME_SLOTS - 1 && st.spots[i].key != key) i++;
     /* nothing to do: already first at sec, or nothing kept to forget */
     if (keep ? !i && st.spots[0].key == key && st.spots[0].sec == sec : st.spots[i].key != key)
-        return;
+        return 0;
     if (keep) {
         for (; i > 0; i--) st.spots[i] = st.spots[i - 1]; /* the oldest falls off the end */
         st.spots[0].key = key;
@@ -53,14 +48,25 @@ static void spot_keep(unsigned key, int sec, int total) {
         for (; i < RESUME_SLOTS - 1; i++) st.spots[i] = st.spots[i + 1];
         st.spots[i].key = 0;
     }
-    BLOB_IO(RESUME_FILE, st.spots, 1);
+    spots_dirty = 1;
+    return 1;
+}
+
+/* A failed save leaves the latest places or counts pending for Standby or a clean end. */
+void ringnav_places_save(void) {
+    if (spots_dirty && BLOB_IO(RESUME_FILE, st.spots, 1)) spots_dirty = 0;
+    if (plays_dirty && BLOB_IO(PLAYS_FILE, st.plays, 1)) plays_dirty = 0;
+}
+
+static void spot_keep(unsigned key, int sec, int total) {
+    if (spot_update(key, sec, total)) ringnav_places_save();
 }
 
 /* A card app's place in a song on the card (addon.c places_read), kept as if it had played there:
  * the song starts there, as from its own place. Under RESUME_EDGE_S, 0 among them, it forgets the
  * song's place. A song playing keeps its own: its next save puts it back. */
-void ringnav_place(const char *path, int sec) {
-    spot_keep(fnv(FNV_SEED, (const unsigned char *)path), sec, 0x7fffffff);
+int ringnav_place(const char *path, int sec) {
+    return spot_update(fnv(FNV_SEED, (const unsigned char *)path), sec, 0x7fffffff);
 }
 
 /* Counts key's play and moves it first, so among equal counts the least recently played is the
@@ -78,7 +84,8 @@ static void play_count(void *r, unsigned key) {
     for (; i > 0; i--) st.plays[i] = st.plays[i - 1];
     st.plays[0].key = key;
     st.plays[0].n = n;
-    BLOB_IO(PLAYS_FILE, st.plays, 1);
+    plays_dirty = 1;
+    ringnav_places_save();
 }
 
 /* Scrobbling (docs/internals.md#scrobbling): a Rockbox-style AudioScrobbler 1.1 log at the card's
@@ -212,9 +219,8 @@ void resume_poll(void) {
      * It scrobbles then too, or with [SCROBBLE] PERCENT once that share of it is heard (of all but
      * its last 2 s, which a poll a second apart may not see). */
     if (!st.rs_pending && !st.rs_spoken) {
-        unsigned lk = listen_key(r);
-        if (lk != st.ls_key || (sec < 2 && st.ls_sec > LISTEN_MIN_S)) {
-            st.ls_key = lk;
+        if (key != st.ls_key || (sec < 2 && st.ls_sec > LISTEN_MIN_S)) {
+            st.ls_key = key;
             st.ls_sec = sec;
             st.ls_heard = st.ls_done = st.ls_sent = 0;
             int pct = scrobble_value("PERCENT");
@@ -226,7 +232,7 @@ void resume_poll(void) {
         int listen = total / 2 < LISTEN_MAX_S ? total / 2 : LISTEN_MAX_S;
         if (!st.ls_done && total > LISTEN_MIN_S && st.ls_heard >= listen) {
             st.ls_done = 1;
-            play_count(r, lk);
+            play_count(r, key);
         }
         if (!st.ls_sent && total > LISTEN_MIN_S &&
             st.ls_heard >= (st.ls_pct ? (total - 2) * st.ls_pct / 100 : listen)) {

@@ -6,7 +6,7 @@ build.py keeps upstream's Q2 code; its build() hands an M1 Plus input to build()
 the same patch tables for them. The M1's demo and hciplayer tables use addresses from its own V2.3 binaries."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
-from build import (ROOT, NAVIGATION, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
+from build import (ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
@@ -102,6 +102,8 @@ HIFI_ACCOUNT = (b'navbar_signin_style\0' + '注册\0\0用户登录\0'.encode(), 
 # the M1's; test/m1plus/build.py and test/m1plus/patch.py read both.
 CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] = {
     'q2': {
+        'GENRE_ALBUMS': GENRE_ALBUMS,
+        'SCAN_SLEEPS': tuple((site, 0x0320f809, 0) for site, _ in SCAN_SLEEPS),
         'AB_X_CALLS': tuple((a, 0x04110000 | ((0x53f4f8-a-4)//4 & 0xffff), 'ringnav_ab_x') for a in (0x53f698, 0x53f714, 0x53f724)),
         'TABLE_LOAD_CALL': ((0x5e0d5c, 0x0320f809, 'ringnav_table_load'),),
         'COVERINFO_CALL': ((0x493888, 0x0320f809, 'app_coverinfo_call'),),
@@ -225,7 +227,6 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # on_wm_idle_status' player_mainscheduling call, paced by the payload.
         'MAINSCHEDULING_CALL': ((0x4f4ac4, 0x0320f809, 'ringnav_mainscheduling'),),
         # toolsFixId3ErrorCode's jalr strcmp of the GBK round trip: GBK only when the bytes read as GBK.
-        'TAG_TEXT': ((0x5dca84, 0x0320f809, 'ringnav_gbk_tag'),),
         # The CUE sheet parser's seven bal toolsIconvConvert: UTF-8, GBK or Windows-1252.
         'CUE_TEXT': ((0x5d72d8, 0x0411f144, 'ringnav_cue_text'), (0x5d739c, 0x0411f113, 'ringnav_cue_text'),
                      (0x5d7454, 0x0411f0e5, 'ringnav_cue_text'), (0x5d7510, 0x0411f0b6, 'ringnav_cue_text'),
@@ -253,7 +254,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'ARTIST_ALBUM_MATCH': ((0x50abe4, 0x8f99f900, 0x8f99f72c),),
         'PLAYLIST_ADD_THREAD': ((0x4b4cd0, 0x0320f809, 'ringnav_playlist_add'),),
         'ALBUM_ROW_BOUND': ((0x4a5818, 0x0050102b, 0x0202102b), (0x4a581c, 0x10400009, 0x14400009)),
-        'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for a in (0x5dee40, 0x5df078, 0x5df444)),
+        'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for sites in RECORD_SORTS.values() for a in sites),
+        'QUOTE_SIZES': tuple((a, 0x0320f809, 0x24020000 | capacity) for capacity, sites in QUOTE_SIZES.items() for a in sites),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
         # reader's genre copy (ringnav_genre_copy, 1.6.7). build() patches each by its constant.
         'START_MUTE_CALL': ((0x5c33f8, 0x0411fefa, 'start_mute'),),
@@ -626,6 +628,12 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
+    'toolsReplceQuote': ('unported', "2.0.4: V2.3 quote-helper callers and buffer sizes are unmapped"),
+    'toolsFixId3ErrorCode': ('unported', "2.0.4: V2.3 keeps stock tag text decoding"),
+    'systemset_reset_page_init': ('unported', "2.0.4: V2.3 keeps stock reset actions"),
+    'QUOTE_SIZES': ('unported', "2.0.4: V2.3 quote-helper callers and buffer sizes are unmapped"),
+    'GENRE_ALBUMS': ('unported', "2.0.4: V2.3 genre album navigation is unmapped"),
+    'SCAN_SLEEPS': ('unported', "2.0.4: V2.3 library scan sleep sites are unmapped"),
     'get_mountdev': ('unported', "2.0.2: Q2's USB export geometry guard, at its stock get_mountdev"),
     'FOLDER_MEMORY': ('unported', "2.0.3: Q2's folder-scroll free-memory call site"),
     'updatemusic_page_init': ('unported', "1.9.9: V2.1 keeps stock Library Update"),
@@ -1660,7 +1668,7 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)

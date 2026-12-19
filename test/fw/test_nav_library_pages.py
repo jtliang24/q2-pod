@@ -11,6 +11,7 @@ import struct
 
 import pytest
 
+import faults
 import host
 import messy_playlists
 from conftest import FNV_PRIME, O, Deques, Files, box, dir_readdir, favdir_card, fnv1a, high_halves, in_fork, libc, ui_name, stock_stub
@@ -354,6 +355,20 @@ def test_hide_duplicate_songs_lists_a_title_and_artist_once(fw, song, on):
     assert len(q.lists) == 2
 
 
+@pytest.mark.parametrize('albums', [4, 40])
+def test_an_artists_albums_keep_split_order_and_share_one_unknown_card(fw, ui, song, albums):
+    rows = [song(b'/m/%d/1.flac' % i, album=b'Same') for i in range(albums)]
+    unknown = song(id_=-1)
+    songs = [song(b'/m/%d/2.flac' % i, album=b'SAME') for i in reversed(range(0, albums, 2))]
+    songs += [song(b'/m/loose.flac'), song(b'/other/loose.flac')]
+    songs *= 10
+    listed, tracks = ui.deques.new([unknown, *rows, rows[0]]), ui.deques.new(songs)
+    match = fw.fn('coverflow_artist_albums', C.c_void_p, C.c_void_p, C.c_void_p)
+    assert ui.deques[match(listed, tracks)] == [unknown, *rows[::2], rows[0]]
+    if albums == 40:
+        assert sum(a[0] == tracks for _, a in fw.calls('fw_deque_at')) == len(songs)
+
+
 def file_key(path):
     return fnv1a(path) * FNV_PRIME & 0xffffffff
 
@@ -545,9 +560,22 @@ def test_most_played_lists_the_counted_songs_most_played_first(fw, ui, song):
 
 def test_most_played_with_no_plays_says_so(fw, ui, song):
     Files(fw)
-    Library(fw, ui, [song(b'/m/a.flac')])
+    library = Library(fw, ui, [song(b'/m/a.flac')])
     call(fw, 'most_played')
-    assert 'No plays yet' in ui.shown(ui.top()) and ui.rows(ui.top()) == []
+    assert 'No plays yet' in ui.shown(ui.top()) and ui.rows(ui.top()) == [] and not library.sql
+
+
+def test_most_played_checks_every_key_in_a_full_bucket(fw, ui, song):
+    a, b, miss = (b'/m/%d.flac' % i for i in (0, 299, 574))
+    keys = [listen_key(p) for p in (a, b, miss)]
+    assert len(set(keys)) == 3 and len({k % PLAYS_SLOTS for k in keys}) == 1
+    others = [(keys[0] + i * PLAYS_SLOTS, 1) for i in range(1, PLAYS_SLOTS - 1)]
+    table = [(keys[0], 2), *others, (keys[1], 5)]
+    Files(fw, {PLAYS_FILE: b''.join(struct.pack('<2I', *t) for t in table)})
+    library = Library(fw, ui, [song(a, b'A'), song(miss, b'Miss'), song(b, b'B')])
+    call(fw, 'most_played')
+    assert ui.captions(ui.top()) == ['B', 'A']
+    assert 'id in (1,3)' in library.fetches()[0]
 
 
 def test_most_played_ranks_its_kept_songs_again_without_the_library(fw, ui, song, st):
@@ -584,6 +612,28 @@ def test_most_played_after_a_failed_read_reads_the_counts_again(fw, ui, song):
     files.fail_open = 0
     call(fw, 'most_played')
     assert ui.captions(ui.top()) == ['A', 'B']
+
+
+@pytest.mark.parametrize('fail_at', [1, 2], ids=['counted ids', 'fetch by id'])
+def test_most_played_retries_a_partial_query_on_reopen(fw, ui, song, fail_at):
+    a, b = song(b'/m/a.flac', b'A'), song(b'/m/b.flac', b'B')
+    Files(fw, {PLAYS_FILE: plays((b'/m/a.flac', 2), (b'/m/b.flac', 1))})
+    library = Library(fw, ui, [a, b])
+
+    def query(*args):
+        if len(library.sql) + 1 != fail_at:
+            return library.query(*args)
+        library.songs = [a]
+        library.query(*args)  # the first row reached the callback before the failure
+        library.songs = [a, b]
+        return -1
+
+    fw.mock('stock_dbquery_trampoline', query)
+    call(fw, 'most_played')
+    assert ui.captions(ui.top()) == ['A']
+    ui.close(ui.top())
+    call(fw, 'most_played')
+    assert ui.captions(ui.top()) == ['A', 'B'] and len(library.passes()) == 2
 
 
 def test_most_played_opens_once(fw, ui, song):
@@ -1763,6 +1813,37 @@ def test_an_album_s_rating_is_kept_apart_from_its_songs(fw, ui, song, st, qm):
     assert ALBUM_RATINGS in files.files
 
 
+class TestRatingSlots(faults.NoRoom):
+    def test_an_import_keeps_its_index_and_can_lose_it_while_growing(self, fw):
+        Files(fw)
+        add = fw.fn('ratings__rc_rate', C.c_int, C.c_int, C.c_uint, C.c_int)
+        kept = fw.fn('rate_kept', C.c_int, C.c_int, C.c_uint)
+        assert kept(0, 8) == 0  # load the table and build its empty index
+        failed = faults.failed(fw)
+        faults.arm(fw, calloc_from=1)
+        for i in range(1, 65):
+            assert add(0, i * 8, 3) and kept(0, i * 8) == 3
+        assert faults.failed(fw) == failed  # no rebuild per line
+        faults.arm(fw, realloc=2)
+        assert add(0, 65 * 8, 4) and faults.failed(fw) == failed + 1
+        faults.arm(fw)
+        assert kept(0, 65 * 8) == 4 and kept(0, 8) == 3
+
+    @pytest.mark.parametrize('no_index', [False, True])
+    def test_a_hole_before_a_match_is_only_taken_for_a_missing_key(self, fw, no_index):
+        words = [0x101, 0, 0x203, 0x204] + [0] * (RATE_SLOTS - 4)
+        Files(fw, {RATINGS: struct.pack(f'<{RATE_SLOTS}I', *words)})
+        assert fw.fn('ratings__rates', C.c_void_p, C.c_int)(0)  # load the table before failing the index
+        slot = fw.fn('ratings__rate_slot', C.c_int, C.c_int, C.c_uint, C.c_int)
+        failed = faults.failed(fw)
+        if no_index:
+            faults.arm(fw, calloc_from=1)
+        assert slot(0, 0x201, 1) == 2  # first matching slot, ignoring the heart bits
+        assert slot(0, 0x300, 0) == -1
+        assert slot(0, 0x300, 1) == 1
+        assert (faults.failed(fw) > failed) == no_index
+
+
 def test_a_lookup_answers_as_the_linear_rule_over_duplicate_keys_before_and_after_a_keep(fw):
     """rate_slot's index: over random tables whose keys repeat with hearts that differ, the lookup finds the slot a
     scan would, free or not, and rate_kept the hearts there, before and after rate_keep changes a table."""
@@ -2100,6 +2181,19 @@ def test_tidal_downloads_lists_newest_first_then_clear(fw, ui, song):
     assert card.paths(queue) == sorted(TIDAL_SONGS, key=lambda p: -TIDAL_SONGS[p]) and at == 1 and cls == LIBRARY
 
 
+def test_tidal_downloads_by_title_puts_the_queue_in_the_same_order(fw, ui, song):
+    Config(fw, TIDALTITLE=b'1')
+    files = [b'/mnt/mmc/.tidal/30-HIGH Zed - apple.m4a', b'/mnt/mmc/.tidal/10-HIGH Apple Pie.m4a',
+             b'/mnt/mmc/.tidal/20-LOSSLESS Ada - Beta.flac']
+    card = Card(fw, ui, song, dict(zip(files, [1, 3, 2])))
+    call(fw, 'tidal_downloads')
+    page = ui.top()
+    assert ui.captions(page) == [DOWNLOAD_ALL, 'Zed - apple', 'Apple Pie', 'Ada - Beta', 'Clear All Downloads…']
+    ui.click(page, 3)
+    (queue, at, cls), = ui.played
+    assert card.paths(queue) == files and at == 2 and cls == LIBRARY
+
+
 def test_a_download_gone_from_the_card_does_not_play(fw, ui, song):
     card = Card(fw, ui, song, TIDAL_SONGS)
     call(fw, 'tidal_downloads')
@@ -2345,7 +2439,9 @@ SERVICES = ['TIDAL', 'Tidal Downloads', 'AirPlay']
 def test_configuration_lists_the_cache_stop_and_each_service(fw, ui):
     page, *_ = configuration(fw, ui, hide=b'AIRPLAY')
     assert ui.name[page] == 'streamconf_page'
-    assert ui.captions(page)[:3] == ['Tidal Cache: 2 GB', 'Stop Streaming Services', None]
+    assert ui.captions(page)[:3] == ['Tidal Cache: 2 GB', 'Stop Streaming Services', 'Tidal Downloads: Newest']
+    ui.click(page, 2)
+    assert ui.captions(page)[2] == 'Tidal Downloads: Title'
     assert switches(ui, page) == [(s, s != 'AirPlay') for s in SERVICES]
     call(fw, 'stream_config')
     assert ui.windows == [page]
@@ -2548,7 +2644,7 @@ def test_home_shows_the_card_s_free_space_in_tenths_of_a_gb(fw, device, bsize, b
     assert home_pane(fw)[2] == tenths
 
 
-LIBRARY_STOCK = ['Update Library', 'All Songs', 'Album', 'Artist', 'Genre', 'Hi-Res', 'My Fav', 'Frequent', 'Recent',
+LIBRARY_STOCK = ['Update Library', 'All Songs', 'Album', 'Artist', 'Genre', 'Hi-Res', 'My Fav', 'Frequent', 'Recently Played',
                  'Recently Added', 'Playlist']
 
 
@@ -2580,8 +2676,14 @@ def test_the_library_s_rows_in_their_order(fw, ui, st, theme, lead):
     # My Fav and Frequent hidden, kept in the page for stock's index: Ratings and Most Played list theirs; Apps
     # and Games hidden with no app or card game for them
     assert page_rows(ui, view) == [(c, c not in ('My Fav', 'Frequent', 'Apps', 'Games')) for c in lead + [
-        'Shuffle', 'Artist', 'Album', 'All Songs', 'Genre', 'Era', 'Playlist', 'Ratings', 'My Fav', 'Recently Added', 'Recent',
+        'Shuffle', 'Artist', 'Album', 'All Songs', 'Genre', 'Era', 'Playlist', 'Ratings', 'My Fav', 'Recently Added', 'Recently Played',
         'Most Played', 'Frequent', 'Hi-Res', 'Long Songs', 'Apps', 'Games', 'App Store', 'Update Library']]
+
+
+@pytest.mark.parametrize('hide, count', [(b'0', 1), (b'1', 0)])
+def test_recently_added_albums_replaces_the_song_row_and_respects_hide(fw, ui, hide, count):
+    _, view = library(fw, ui, ADDEDALBUMS=b'1', HIDEADDED=hide)
+    assert page_rows(ui, view).count(('Recently Added', True)) == count
 
 
 def test_the_library_adds_the_card_s_media_folders_and_upload(fw, ui):
@@ -2981,7 +3083,7 @@ def test_about_shows_stock_s_version_and_the_payload_s_after_it_without_stock_s_
 
 
 CREDITS = ("Thank you to Shanling, Shanling's software team and Frankie, for the Q2 and the firmware & foundation Q2 Pod "
-           "is built on.\n\nCode\nDiamond, karanthakakr04, tyleree, js-surya & lampson.\n\n"
+           "is built on.\n\nCode\nDiamond, karanthakakr04, tyleree, js-surya, lampson, hadad95, wansimon91, rafs & jackngzx.\n\n"
            "Apps and games\nlampsonlnguyen, Carbon-66, js-surya & tyleree.")
 
 
@@ -3350,6 +3452,7 @@ def test_play_all_plays_the_decade_s_albums_in_order(fw, ui, song):
     Albums(fw, ui, song)
     db, page = era_decade(fw, ui)
     ui.click(page, 0)
+    assert len(fw.calls('getMusicByAlbum')) == len(ERA_ALBUMS)
     (queue, at, cls), = ui.played
     assert [field(r, 'title') for r in queue] == [b'B1', b'B2', b'G1', b'R1'] and at == 0 and cls == LIBRARY
 
@@ -3624,6 +3727,7 @@ def test_a_playlist_row_s_tracks_leave_out_spoken_ones(fw, ui, song, qm):
     fw.mock('tk_str_start_with', lambda s, prefix, *_: C.string_at(s).startswith(C.string_at(prefix)))
     playlist = song(kind=4, disc=7)  # a playlist row: its cd_num
     assert collect(fw, ui, qm, QM_PLAYLIST_, playlist) == [b'/mnt/mmc/Music/a.flac', b'/mnt/mmc/Music/b.flac'] and asked == [7]
+    assert len(fw.calls('fw__deque_push_back')) == 2 and not fw.calls('fw_deque_assign')
 
 
 def album_songs(fw, ui, song, qm):
@@ -3734,6 +3838,18 @@ def test_add_songs_search_with_no_picker_matches_nothing(fw, ui):
     ple = fw.var('playlists__ple', Ple)
     fw.fn('playlists__ple_filter', None)()
     assert ple.nmatch == 0 and not ple.match
+
+
+def test_add_songs_stops_at_the_first_hidden_match_and_can_still_find_the_last_song(fw, ui, song):
+    other, last = song(b'/m/a.flac', b'Other'), song(b'/m/b.flac', b'Last')
+    ple = fw.var('playlists__ple', Ple)
+    ple.picker = ui.deques.new([other] * 1000 + [last])
+    search = fw.fn('playlists__ple_filter', None)
+    search()
+    assert ple.nmatch == 501 and len(fw.calls('fw_deque_at')) == 501
+    ple.query = b'last'
+    search()
+    assert ple.nmatch == 1 and C.c_void_p.from_address(ple.match).value == last
 
 
 @pytest.mark.parametrize('selected, size, kept', [(1, 3, 1), (5, 3, 2), (2, 0, 0)])

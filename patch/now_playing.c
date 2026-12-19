@@ -18,6 +18,16 @@ static struct {
     unsigned keep_lit_at;
 } ng __attribute__((section(".scratch")));
 
+/* Use the same queue entry for the track key and its cover. */
+static unsigned track_key(void *r, unsigned at) {
+    return r ? fnv(hash_bytes(FNV_SEED, (const unsigned char *)&at, sizeof at), P(r, REC_PATH)) : 0;
+}
+unsigned np_track(void) {
+    unsigned at, n;
+    void *r = queue_now(&at, &n);
+    return track_key(r, at);
+}
+
 /***************************************************************************************************
  * Now Playing: scrub and Smart Awake
  **************************************************************************************************/
@@ -74,14 +84,15 @@ static int scrub_expire(const void *info) {
  * visualizer page, or its full-screen art in front, holds the screen on as the lyrics wheel does;
  * paused, it times out as usual. */
 void keep_lit_poll(void) {
+    if (!st.np_slide) return;
     unsigned now = (unsigned)time_now_ms();
-    if (!st.np_slide || now - ng.keep_lit_at < 1000) return;
+    if (now - ng.keep_lit_at < 1000) return;
     ng.keep_lit_at = now;
     accent(); /* reads the settings */
+    if (!st.keep_lit || !g_backlight_status || mclGetPlayStatus() != 2) return;
     widget_t *top = window_manager_get_top_window(window_manager());
-    if (st.keep_lit && g_backlight_status && mclGetPlayStatus() == 2 &&
-        ((top == st.np_win && widget_get_prop_int(st.np_slide, "value", 0)) ||
-         (top && top == st.bc[2])))
+    if ((top == st.np_win && widget_get_prop_int(st.np_slide, "value", 0)) ||
+        (top && top == st.bc[2]))
         reset_poweroptions_timer(1, 1, 1);
 }
 
@@ -230,6 +241,7 @@ static int np_gone(void *win, event_t *event) {
         ng.genre_label = (void *)0;
         np_cancel();
         coverflow_slant_close();
+        theme_cover_clear();
         lyrics_gone(); /* the next page's rows may take its rows' place */
     }
     return 0;
@@ -277,6 +289,7 @@ int np_art_ready(void) {
 }
 /* img_cover takes the player's file of np_art's key, if it has one. */
 static void np_art_load(unsigned key, const char *file) {
+    theme_cover_clear();
     ng.np_art = key;
     if (!file || !st.np_cover) return;
     image_manager_unload_bitmap_by_name(image_manager(), file);
@@ -324,23 +337,37 @@ void np_art_poll(void) {
     if (key != ng.np_art) np_art_load(key, file);
 }
 
+/* Now Playing and the lock window draw only the text through the first NUL. Include it to
+ * distinguish "ab", "c" from "a", "bc", and stay inside stock's field even without one.
+ * Inlining gives clang both sizes, so it checks the bound only once per four bytes. */
+static inline __attribute__((always_inline)) unsigned title_hash(unsigned h, const unsigned char *s,
+                                                                 unsigned cap) {
+#pragma GCC unroll 4
+    for (unsigned i = 0; i < cap; ++i) {
+        unsigned c = s[i];
+        h = (h ^ c) * 16777619u;
+        if (!c) break;
+    }
+    return h;
+}
+unsigned np_titles_key(void) {
+    return title_hash(title_hash(FNV_SEED, g_song_name, 512), g_song_artist, 256);
+}
+
 /* Stock's update (0x540a28, from the page's 250 ms timer) writes the title, artist, heart and
  * lyric rows only when forced or while a one-shot flag it clears (g_autochange_flag on a change,
  * g_forcerefresh_flag) is set; the art and "3 of 12" follow the queue each pass. After a skip, or
  * a change while dark, the page could keep the last song's title and heart until a tap; a forced
  * update heals it (the page's return to the front runs one, 0x541510). Before each lit paint
  * (ringnav_wm_paint), with the page in front, the playing track and the title and artist the
- * update draws (g_song_name, g_song_artist, hashed whole: bounded, whatever stock wrote) are
- * compared with the last, and a change forces the update: the first lit frame after a dark
- * change, and the frame after a skip's tags land, show the new song. Not while a scrub or a
- * paused seek holds the bar, which the update sets to the player's second. The album and "3 of
- * 12" are synced first, so their writes land before the paint, not inside it, where an
+ * update draws (np_titles_key) are compared with the last. A change forces the update, so the
+ * first lit frame after a dark change and the frame after a skip's tags land show the new song.
+ * A scrub or paused seek holds off the update, which sets the bar to the player's second. The
+ * album and "3 of 12" are synced first, so their writes land before the paint, where an
  * invalidate can be dropped. ponytail: inferred; which stock path misses the change is not
  * traced. A skip can force it twice (the queue moves before the title is written). The rating
  * badge follows within its 500 ms tick (ratings.c rate_tick). */
-static unsigned np_shown(void) {
-    return np_track() ^ hash_bytes(hash_bytes(FNV_SEED, g_song_name, 512), g_song_artist, 256);
-}
+static unsigned np_shown(void) { return np_track() ^ np_titles_key(); }
 void np_update_poll(void) {
     if (M1PLUS) return; /* V2.3's update isn't pinned; the M1's page is m1plus_np_view.c */
     if (!st.np_win || !g_backlight_status || st.scrub || st.settle_timer ||
@@ -454,6 +481,7 @@ int ringnav_playing(widget_t *win, void *ctx) {
     /* np_gone leaves a replaced page's state alone: its Genre line is that page's. */
     stop_timer(&ng.genre_timer);
     ng.genre_label = (void *)0;
+    theme_cover_clear();
     st.np_win = win;
     st.np_pos = widget_lookup(win, "label_ipod_pos", 1);
     st.np_album = widget_lookup(win, "label_ipod_album", 1);
@@ -567,13 +595,17 @@ static int bc_repaint(const void *info) {
  * default_bigcover placeholder is the square. */
 void bc_fit(widget_t *win) {
     widget_t *img = widget_lookup(win, VIEW_BIGCOVER, 1), *shade = st.bc[1], *title = st.bc[0];
-    const char *name = img ? widget_get_prop_str(img, "image", "") : "";
+    if (!img || !shade || !title) return;
+    const char *name = widget_get_prop_str(img, "image", "");
+    if (!name || !*name) name = ICON_BIGCOVER;
     unsigned at, n;
+    void *r = queue_now(&at, &n);
     const char *cover;
-    unsigned type = now_cover(queue_now(&at, &n), &cover);
-    unsigned box = img ? (unsigned)(I(img, W_W) << 16 | I(img, W_H)) : 0;
-    unsigned key = fnv(np_track() ^ type, (const unsigned char *)name) ^ now_cover_written(cover);
-    if (!img || !shade || !title || (key == ng.bc_key && box == ng.bc_box)) return;
+    unsigned type = now_cover(r, &cover);
+    unsigned box = (unsigned)I(img, W_W) << 16 | (unsigned)I(img, W_H);
+    unsigned key =
+        fnv(track_key(r, at) ^ type, (const unsigned char *)name) ^ now_cover_written(cover);
+    if (key == ng.bc_key && box == ng.bc_box) return;
     int player = tk_str_end_with(name, "/tmp/coverpic.jpg") ||
                  tk_str_end_with(name, "/tmp/externpic.jpg") ||
 #if M1PLUS

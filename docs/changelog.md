@@ -1,5 +1,68 @@
 # Changelog
 
+- **2.0.4**:
+  - The App Store has room for 96 official listings and 16 of your own. It checks for new versions only for apps with a recorded installation version.
+  - On Home, highlight **Library** and hold Play/Pause to open **Update Library**.
+  - In **Library → Genres**, choose a genre to browse its albums, then open an album to see its songs.
+  - Opening **Hi-Res**, **Recently Played**, **Frequent**, **Recently Added** and **My Fav** uses less memory. Hi-Res also skips checking the paths of songs below its sample rate cutoff.
+  - Filtering a playlist or separating albums with the same name uses less memory, including when resuming an album after a restart.
+  - **Playback → Digital Filters** adds **NOS**, which emulates non-oversampling for PCM on the Q2’s DAC.
+  - Using the wheel and touchscreen together no longer leaves either one stuck after you lift your finger.
+  - **Key Tone** retries missed clicks. If the buzzer received part of a command, the Q2 resends only the missing part.
+  - On wired output, the player closes the audio stream when the DAC powers down after the last song.
+  - **Show Sample Rate** no longer labels PCM rates such as 192 kHz as DSD when a DSD track is selected.
+  - **Battery History → Export Log** includes voltage in millivolts for new readings when available. A missing or invalid voltage leaves the time and battery percentage intact.
+  - If the player stalls while adjusting the DAC, `q2-crash.log` can now show which control it was waiting for and when it was sampled.
+  - On wired headphones, starting a song or seeking takes a little longer so the first note comes through in full. Gapless playback at the same format stays seamless.
+  - Library scans and playback skip unnecessary text conversions when reading tags. Themes with a cover mask use less memory to load still covers.
+  - The player does less work to sort folders, album tracks and songs by play count.
+  - Shuffle Albums and Shuffle Folders use less memory and reuse the track order on later passes. If Play Next takes the queue past 65,536 songs, the player clears pending picks when it switches back to stock playback.
+  - When several playlists need covers, the player reads the playlist database fewer times to build them.
+  - Apps that show their lists as Cover Flow can open on any cover. Centre or a held Play/Pause on a cover that acts in place keeps Cover Flow open and updates it, on the same cover. An app can answer a held Play/Pause with a menu of choices, shown as the hold menu. Apps that follow the player can also see the songs a shuffle already played.
+  - Apps can now keep a custom Chinese, Japanese or Korean font separate from the Languages font. Updating or removing Languages leaves the custom font in place.
+  - Adding songs to the library and playlists takes less work, especially with long file paths. Now Playing and the lock screen skip unnecessary updates when the title and artist stay the same.
+  - In **System settings → Reset Settings**, choose **Run Setup Again** to revisit the first-run screens without resetting the player. **Export Settings** saves player preferences to the SD card. **Import Settings** checks the backup and asks before applying it and restarting.
+  - Slow the wheel sharply in a long list to move one row at a time again. In Minimal and Modern the selection responds while Centre waits for a second press.
+  - Update Library checks for hidden folders with fewer card reads. Opening an artist’s or composer’s albums also takes fewer reads on large libraries.
+  - If a volume save fails, switching outputs now keeps the level you just set. Closing **View Queue** cancels a pending Play/Pause hold, so reopening it won’t move a song.
+  - If the queue changes while you’re looking at it, tapping an outdated row in **View Queue** shows **Queue changed** and avoids playing the wrong song.
+  - With the Shuffle button on, removing a song or loading a new queue clears the old choice of what plays next.
+  - During shuffle, **View Queue** now updates when an app adds, removes or moves a song, even while the same song keeps playing.
+  - **Update Library** does less work to check for changes, especially on cards with long file paths.
+  - **Update Library** skips a short wait after every song and folder. Fixed a rare case where a song disappeared from the library when the Q2 couldn’t read its folder.
+  - **Library → Era → Play All** makes half as many album lookups.
+  - If a settings save gets cut short, the Q2 keeps the previous settings. It retries failed volume saves. If Cover Flow can’t save a new sort order, it tells you and keeps the current order.
+  - **Display → Appearance → Accent** now opens a colour picker with a swatch beside each name. Select a colour to apply it immediately. A tick marks your choice. Press Return when you’re done.
+  - In **Appearance**, **Accent**, **Battery** and **Light Mode** show **Theme** when the active theme sets their value. The delete marks in search history now match the theme’s text colour.
+  - **Library → Recently Added** can now show whole albums. In **Playback → Library & Folders → Recently Added**, choose **Albums** or keep **Songs**. Albums use your **Album View** list or grid. The album with the most recently added song comes first.
+  - **Recent** is now **Recently Played** in the Library and on the **Display → Appearance → Hide** page. Every row on that page now has a switch in every theme.
+  - In **Streaming → Configuration → Tidal Downloads**, choose **Newest** or **Title**. Songs play in the order shown.
+  - Now Playing slides in and out by default. Turn off **Display → Appearance → Animate Now Playing** to open and close it instantly.
+  - In **Display → Appearance → Time in Title**, choose **Only on Home** to put the clock on the left in place of the Q2 Pod wordmark. Other pages keep the space for their titles. This is the default if you haven’t saved a setting.
+  - With **Battery** set to **Percent Inside**, the icon fills to show the charge level. The bold percentage stays legible across the filled and empty parts of the icon.
+  - In Modern, Classic Modern and Compact, both lock screen layouts now show the numbered volume slider.
+  - In Cover Flow, an artist’s **Favourites** card now lists every song you’ve hearted, including multiple songs from the same album.
+  - If the Q2 falls back to **Minimal** at startup, it now uses the battery style and corner settings you’d see in Minimal.
+  - AirPods ear detection, battery levels and listening mode no longer miss an update when many reports arrive together.
+  - **Classic** and **Classic Modern** now offer **Rounded Corners** under **Display → Appearance**. Switching to either theme turns it off.
+  - In **System settings → Bluetooth**, select **AirPods** to choose Off, Noise Cancellation, Transparency or Adaptive. The left, right and case battery levels appear on the same Bluetooth page. Each row appears only when the connected AirPods report it (#773).
+  - The player retries failed ratings exports and restores the previous copy if it cannot install the new one. Before Standby and shutdown, it retries saving bookmarks, playback positions and play counts. Closing a slider page retries settings that failed to save at Standby.
+  - **Most Played** and Cover Flow’s play counts take fewer lookups. After the next library scan, adding songs to large playlists and **My Fav** also takes fewer lookups.
+  - Player apps can load or add long lists of tracks from the same folder with fewer searches.
+  - Opening a playlist, an album or a list of favourites uses less memory when every song belongs in the list.
+  - If the Q2 can’t read the card’s ratings, it leaves them in place and tries again. The Q2 does less work when importing or exporting a large set of ratings.
+  - Reopening **Most Played** retries an incomplete library read. Browsing artists with many albums and searching in **Add Songs** take less work on large libraries.
+  - **Cover Flow** and **Rated Albums** read the library one fewer time when building the album list.
+  - **System settings → Power → Standby Limit** now offers **12 h** between 8 h and 24 h. Existing limits stay the same (#767).
+  - Card themes can pair light and dark versions. Install both, pick either one and set **Light Mode** to **Auto** to switch colours and artwork on your schedule.
+  - On Now Playing, card themes can supply their own playback icons, change the shape of the cover, add artwork over it and spin it while music plays.
+  - **Night Shift** and **Light Mode** now have separate **Auto From** and **Auto Until** times. Turn the wheel in five-minute steps or drag to a quarter hour. The defaults are still 19:00–07:00 for Night Shift and 07:00–19:00 for Light Mode. The startup logo follows your Light Mode schedule too.
+  - On Now Playing, hold Play/Pause for **View Queue**, **Add to Playlist** and **Go to Album**. The **⋯** menu no longer repeats them. If you used the Shuffle button, **View Queue** now keeps your shuffle and shows the songs played, the current song and the next song once chosen (#765).
+  - The Q2 does less work when shuffling albums or folders, adding songs to **Play Next** in a large queue and grouping albums with the same title.
+  - Browsing artists, composers and genres, restoring a shuffled queue and scanning after removing a few songs take less work. Split Artists and Split Genres use less memory.
+  - Card apps now check each cover once when building a list. When an app imports several playback positions from one file, the Q2 saves them all in one go.
+  - The App Store now lists **Listen Together** for synced playback on two Q2s and **Bandcamp** for browsing releases, streaming previews and listening to Bandcamp Radio.
+  - **Upcoming** in the App Store shows your queue in Cover Flow by song, album or folder, even with Shuffle on. Hold Play/Pause on a cover to play it next or remove it from the queue.
 - **2.0.3**:
   - Card themes can slide the artwork and its moving parts as you swipe between Now Playing pages while keeping the progress bar frame in place.
   - Scrolling folders with **Folder Album Cover** on keeps images in memory when there’s room, including in Podcasts and Audiobooks.
@@ -815,7 +878,7 @@
   - Wheel QS: Quick Settings follows your swipe across the wheel as it happens, instead of sliding open after you lift your finger. A swipe that turns into a turn of the wheel puts it back.
   - Buttons: after you hold the top button (Back), a second press it sometimes sends as you let go is ignored.
   - Buttons: a Centre press made while Play/Pause, Previous or Next is held is ignored, as it already was for Back. Pressing the wheel's rim near a corner no longer opens the Shut Down dialog when it also catches the Centre button.
-  - Library: an empty `database.ignore` file in a folder keeps that folder's songs out of Songs, Albums, Artists, Coverflow and library shuffle, and from the displayed Favourites, Recent and Frequent lists (the records themselves are kept), while playlists and Folder still play them; a `database.unignore` deeper down shows a subfolder again. Update Local Music after adding or removing one. See [Hide folders from library browsing](discovery.md). From [@czdaniel's PR #144](https://github.com/DiamondBond/q2-pod/pull/144).
+  - Library: an empty `database.ignore` file in a folder keeps that folder's songs out of Songs, Albums, Artists, Coverflow and library shuffle, and from the displayed Favourites, Recent and Frequent lists (the records themselves are kept), while playlists and Folder still play them; a `database.unignore` deeper down shows a subfolder again. Update Local Music after adding or removing one. See [Hide folders from library browsing](library.md). From [@czdaniel's PR #144](https://github.com/DiamondBond/q2-pod/pull/144).
   - Scrobbling: with `AUTO=1` under `[SCROBBLE]` in `.scrobble.ini`, the Q2 uploads your listens by itself while it is on Wi-Fi. A single listen goes up within about three hours; the more you listen, the sooner, down to hourly. **Upload Scrobbles** still sends them at once.
 
 - **1.5.7**:

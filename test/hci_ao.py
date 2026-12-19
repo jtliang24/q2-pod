@@ -16,8 +16,7 @@ from hci_emu import Emu, PCM, scratch
 build = pathlib.Path(sys.argv[1]).resolve()
 player = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else build/'peq'/'hciplayer'
 work, root, aud = build/'hci_ao', build/'hci_ao'/'root', build/'hci_ao'/'aud'
-WAY = 0xb12294
-NEXT_FLAG, STOCK_UNINIT = 0xb122ac, 0x4386bc  # set-nexturl's skip flag; ao_alsa's uninit, which ao_uninit calls
+WAY, NEXT_FLAG, STOCK_UNINIT = 0xb12294, 0xb122ac, 0x4386bc
 ps = symbols(build/'peq'/'peq.elf')
 TONE, SECONDS = 660, 1.5
 FILES = {'a44.flac': (44100, 2, 's16', 'flac'), 'b44.flac': (44100, 2, 's16', 'flac'), 'b48.flac': (48000, 2, 's16', 'flac'),
@@ -44,9 +43,12 @@ def setup():
         rate = 48000 if name.endswith('.opus') else 44100
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'anoisesrc=d={NOISE_SECONDS.get(name, 2)}:c=pink:r={rate}:seed={seed}:a=0.4', '-ac', '2',
                         *args, aud/name], check=True)
-    body = bytes([0x69]) * (4096 * 2 * 138)  # DSD, 1 s (test/hci_natural.py)
-    (aud/'z.dsf').write_bytes(b'DSD ' + struct.pack('<QQQ', 28, 92 + len(body), 0) + b'fmt ' + struct.pack('<QIIIIIIQI', 52, 1, 0, 2, 2, 2822400, 1, 138 * 4096 * 8, 4096) +
-                              bytes(4) + b'data' + struct.pack('<Q', 12 + len(body)) + body)
+    for name, mult in [('z.dsf', 1), ('128.dsf', 2), ('256.dsf', 4), ('512.dsf', 8)]:
+        blocks = 138 * mult
+        body = bytes([0x69]) * (4096 * 2 * blocks)
+        (aud/name).write_bytes(b'DSD ' + struct.pack('<QQQ', 28, 92 + len(body), 0) + b'fmt ' +
+                               struct.pack('<QIIIIIIQI', 52, 1, 0, 2, 2, 2822400 * mult, 1, blocks * 4096 * 8, 4096) +
+                               bytes(4) + b'data' + struct.pack('<Q', 12 + len(body)) + body)
     shutil.copy(aud/'z.dsf', aud/'y.dsf')
 
 
@@ -65,7 +67,7 @@ class Ring(PCM):
     def avail(self):
         return self.hw() + self.buffer_frames - self.appl
     def bytes(self):
-        return {2: 2, 10: 4, 14: 4, 6: 3}.get(self.fmt, 4) * self.ch
+        return {2: 2, 10: 4, 14: 4, 32: 3}.get(self.fmt, 4) * self.ch
     def samples(self):
         """Channel 0 of what got ahead of hw_ptr, on the timeline; a hole reads as silence."""
         width, out, end = self.bytes() // self.ch, array.array('f'), 0
@@ -80,6 +82,11 @@ class Ring(PCM):
 
 class KernelEmu(Emu):
     transport = None  # what a Bluetooth transport's one rate answers, whatever's asked
+    dsd_mode = None
+    def sys_ioctl(self, fd, req, arg, unused):
+        if req == 0xc0044d1b: self.dsd_mode = self.r32(arg) & 255
+        return super().sys_ioctl(fd, req, arg, unused)
+
     def _alsa(self, n):
         a, p = self.a, self.pcm
         if n == 'snd_pcm_hw_params_set_rate_near' and self.transport and p:
@@ -191,6 +198,9 @@ class Player:
     def mark(self):
         """demo's start_mute: it left its mute off for this start."""
         (self.e.tmp/'tmp_q2press').write_bytes(struct.pack('<I', (self.e.clock // 10**6 & 0xffffffff) & ~1))
+    def press(self):
+        """A fresh odd stamp, just before the command reaches the player."""
+        (self.e.tmp/'tmp_q2press').write_bytes(struct.pack('<I', (self.e.clock // 10**6 - 1) | 1))
     def cold(self, first, second, marked=True):
         self.song(first)
         assert self.until(self.ended, 8), first
@@ -249,7 +259,7 @@ def pause_resume(p, after, age_ms=330):
     return held
 
 
-TRIM_MS = -29  # peq_player.c PS_TRIM_MS
+TRIM_MS, RELEASE_MS = -29, 130  # peq_player.c PS_TRIM_MS, DAC_RELEASE_MS
 
 
 def replayed_right(p, held, reference):
@@ -273,6 +283,9 @@ def replayed_right(p, held, reference):
     back = (age + TRIM_MS) * pcm.rate // 1000
     n = left + min(back, since - left)
     after, fade = written(pcm.chunks), pcm.rate // 1000 * 4
+    z = pcm.rate * RELEASE_MS // 1000 * size  # the release's silence goes first, so the DAC's ramp runs on it
+    assert after[:z] == bytes(z), 'silence first'
+    after = after[z:]
     assert after[fade * size:n * size] == all_written[-n * size:][fade * size:], ('replay', n, left, back, since)
     if reference is not None:
         whole = all_written + after[n * size:]
@@ -280,8 +293,8 @@ def replayed_right(p, held, reference):
     return n, left, back, since
 
 
-# Reopens, with demo's mark: each at what its file is, the tone right and the level clean.
 def reopens():
+    # Reopens, with demo's mark: each at what its file is, the tone right and the level clean.
     for second, rate, width in (('b48.flac', 48000, 2), ('c96.flac', 96000, 4), ('d44.flac', 44100, 2)):
         p = Player()
         p.cold('a44.flac', second)
@@ -307,6 +320,7 @@ def reopens():
     p.cold('a44.flac', 'b44.flac', marked=False)
     assert len(p.e.streams) == 2
     print('Natural reopen: 44.1/16 to 48/16, 96/24 and mono each open a PCM at what the file is, the tone right; the same format stays open and whole.')
+
 
 # The first write finds hw_ptr past appl_ptr by this many ms: the review's left values, with T the first block's decode.
 period = lambda pcm: pcm.buffer_frames // 16
@@ -335,6 +349,8 @@ def dry_first_write():
         (p.cold if route == 'cold' else p.preloaded)('a44.flac', 'b44.flac')
         assert p.e.pcm.lost == 0 and not p.e.pcm.forwards, way
     print('Kept PCM run dry by the first write: on the jack and USB, at 44.1 and 192 kHz, FLAC and MP3, appl_ptr moves past hw_ptr; no frame lost, a gap of the deficit and a period.')
+
+
 # Crossfade in stock Shuffle: the filter in the chain, a fade asked, the held tail mixed under the next file's first frames.
 def fade(second, excess, way=0):
     p = Player(way)
@@ -364,6 +380,8 @@ def crossfade_shuffle():
     p, total = fade('h48.flac', None)
     assert len(p.e.streams) == 2 and p.e.pcm.rate == 48000 and p.e.pcm.lost == 0 and total > 40000, (len(p.e.streams), p.e.pcm.rate, total)
     print('Crossfade in Shuffle: at the same format one PCM and the whole tail mixed, past a dry first write too; across a rate one reopen and the tail mixed after it.')
+
+
 # Pause soon after a natural change: the kept frames against the PCM's timeline.
 def reference(first, second, xfade=0, seconds=3):
     p = natural_into(first, second, None, xfade)
@@ -388,6 +406,8 @@ def pause_after_natural():
         got = replayed_right(p, held, None)
         assert got != 'stock', (after, got)
     print('Pause after a natural change: from the fade across the seam, every frame right; after a forward, only the new track goes back.')
+
+
 def pause_in_mix():
     # Pause inside Crossfade's mix on the PCM that stayed open: the mix's frames go back as they were written.
     mixed = reference('f44.flac', 'g44.flac', 1000)
@@ -398,6 +418,8 @@ def pause_in_mix():
     assert len(p.e.streams) == 1, len(p.e.streams)
     assert replayed_right(p, held, mixed) != 'stock'
     print('Pause inside the mix on a stayed-open PCM: the mix resumes where the fade began, nothing lost.')
+
+
 def outputs_keep_nothing():
     # Bluetooth and USB: writes leave the kept frames empty, a kept PCM included, and a resume is stock's.
     for way in 1, 2:
@@ -412,6 +434,8 @@ def outputs_keep_nothing():
         assert fill == 0 and not any(ring) and pcm.released == 1 and not pcm.epochs, (way, fill, pcm.released, len(pcm.epochs))
         assert len(p.e.streams) == 1, (way, len(p.e.streams))
     print('Bluetooth and USB: a write keeps nothing beside the ring, a kept PCM too, and an unpause is stock\'s.')
+
+
 # A track under the exit hold, then a natural reopen: one wait, the drain whole, and none at all for a track of 300 ms or more.
 HOLD_AFTER = 0x42273c  # past exit_hold's jal and its delay slot
 def short_then_reopen(short):
@@ -440,9 +464,11 @@ def exit_hold_reopen():
     hold, apart, _ = short_then_reopen('t400.flac')
     assert hold == 0 and apart >= 0.299, (hold, apart)
     print('A track under the exit hold, then a reopen: its exit waits once, the drain runs whole; a 400 ms track waits for nothing.')
+
+
+# The other trims on the stay-open route: the same frames as a preload's, whose seams test/player_seam.py and
+# test/mp3_gapless_player.py measure in samples, so the seam is what it was and the level can't step.
 def trims_stay_open():
-    # The other trims on the stay-open route: the same frames as a preload's, whose seams test/player_seam.py and
-    # test/mp3_gapless_player.py measure in samples, so the seam is what it was and the level can't step.
     for first, second in (('c1.mp3', 'c2.mp3'), ('c1.m4a', 'c2.m4a'), ('c1.opus', 'c2.opus'), ('c1.ogg', 'c2.ogg')):
         p = Player()
         p.preloaded(first, second)
@@ -454,6 +480,8 @@ def trims_stay_open():
         got = written(pcm.chunks)
         assert got == want, (first, len(got), len(want))
     print('MP3, AAC in M4A, Opus and Vorbis on the stay-open route: frame for frame what a preload gives.')
+
+
 # Crossfade's hold on the stay-open route: the level through hold, mix and on stays flat.
 def windows(v, rate, ms=500):  # pink noise swings over 2 dB by itself in 100 ms
     n = rate * ms // 1000
@@ -467,6 +495,8 @@ def crossfade_level():
     mid = sorted(levels)[len(levels) // 2]
     assert mid > 0.01 and all(abs(20 * math.log10(max(x, 1e-6) / mid)) < 1.5 for x in levels[1:-1]), [round(x, 3) for x in levels]
     print('Crossfade on the stay-open route: the level stays within 1.5 dB through the hold and the mix.')
+
+
 # Bluetooth and USB, real chain, with a volume: way 1 writes zeros without one. What leaves the player is compared.
 def heard(way, transport=None):
     p = Player(way, transport)
@@ -501,6 +531,8 @@ def outputs_cold():
                 f, rms, peak = tone(s, pcm.rate)
                 assert abs(f - TONE) < 2 and abs(rms / peak - 0.707) < 0.03, (way, transport, first, f, rms, peak)
     print('Bluetooth at 48 and 96 kHz and USB, with a volume, a plain cold change: one PCM, frame for frame a preload\'s, the tone right.')
+
+
 def bluetooth_rate():
     # Another file rate on Bluetooth: the request is a constant, so the PCM stays and the chain's resampler changes. The
     # pitch holds on both sides of the change.
@@ -519,6 +551,8 @@ def bluetooth_rate():
                 f, rms, peak = tone(part, rate)
                 assert abs(f - TONE) < 2 and abs(rms / peak - 0.707) < 0.03, (transport, first, f, rms, peak)
     print('Bluetooth, 44.1 and 48 kHz files either way round: one PCM, the pitch right on each side, at 48 and 96 kHz.')
+
+
 def outputs_reopen():
     # Gapless off, another bit depth and channels: a reopen; nothing of the old track lost.
     for way, transport in ROUTES:
@@ -537,6 +571,8 @@ def outputs_reopen():
                 frames = len(written(pcm.chunks)) // pcm.bytes()
                 assert abs(frames - SECONDS * pcm.rate) < 64, (way, transport, second, frames)  # the resampler's few short of a file
     print('Bluetooth and USB: Gapless off, another bit depth and channels reopen, with what the buffer held drained first, tone and level right on both sides.')
+
+
 # Bluetooth with the next track late: under BT_STAY_MS of the ring left, stock's reopen and its Drain; more, it stays.
 def late(ms_left, transport=None):
     p = heard(1, transport)
@@ -555,6 +591,8 @@ def bluetooth_late():
         drains = [k['left'] for _, n, k in p.e.events if n == 'pcm_drain']
         assert len(p.e.streams) == 2 and drains and drains[0] > 0, (transport, len(p.e.streams), drains)
     print('Bluetooth, the next track late: 300 ms left stays on one PCM; 120 ms left reopens through stock\'s Drain.')
+
+
 # Crossfade in Shuffle: the whole tail mixed over one PCM, the level flat, and across a rate on Bluetooth the pitch right.
 def fade_over(way, transport, first, second, preload=False):
     p = heard(way, transport)
@@ -600,6 +638,39 @@ def crossfade_outputs():
         assert abs(f - TONE) < 2 and holes(pcm.samples()) < pcm.rate // 100, (transport, f)
         assert as_preload(pcm, fade_over(1, transport, 'f44.flac', 'h48.flac', True).e.pcm), transport
     print('Crossfade on Bluetooth at 48 and 96 kHz and on USB: one PCM, within 1.5 dB through the hold and the mix, the whole tail mixed; across a rate on Bluetooth the pitch holds.')
+
+
+def wired_idle():
+    # The wired PCM left on silence after the queue ends. At DAC power-off the UI sends
+    # orderstop without touching its saved seek. The next start needs a fresh PCM.
+    p = Player()
+    p.song('a44.flac')
+    p.run(35)
+    assert p.ended() and p.e.pcm.state == 3 and p.e.pcm.hw() > p.e.pcm.appl == 66150
+    p.e.send_cmd('{mcl-orderstop\\null}')
+    p.run(1)
+    assert p.e.pcm is None and [k['left'] for _, n, k in p.e.events if n == 'pcm_drain'] == [0]
+    p.song('b44.flac')
+    p.run(1)
+    assert len(p.e.streams) == 2 and p.e.pcm.appl > 0 and not p.e.pcm.lost
+
+
+def dsd_formats():
+    # The two wired DoP rates carry markers in both channels of packed S24_3LE.
+    for name, rate, fmt in [('z.dsf', 176400, 32), ('128.dsf', 352800, 32),
+                            ('256.dsf', 352800, 2), ('512.dsf', 352800, 2)]:
+        p = Player()
+        p.song(name)
+        p.run(1)
+        pcm = p.e.pcm
+        assert (pcm.rate, pcm.fmt, p.e.dsd_mode) == (rate, fmt, int(fmt == 32)), name
+        if fmt == 32:
+            data = pcm.chunks[len(pcm.chunks)//2][1]
+            markers = data[2:98:6]
+            assert markers == data[5:101:6] and markers in (b'\x05\xfa'*8, b'\xfa\x05'*8)
+    print('Wired idle close and restart, DSD64/128 over DoP, DSD256/512 as PCM.')
+
+
 def dsd_end():
     # A real DSD end stays stock's on either way.
     for way in 1, 2:
@@ -614,9 +685,34 @@ def dsd_end():
         p.run(SECONDS + 0.8)
         assert len(p.e.streams) == 2, (way, len(p.e.streams))
     print('A DSD file\'s end on Bluetooth and USB: not taken as natural, and the next file reopens.')
-# The jack's natural start, demo's mute and sleep skipped: the line lets go, then DAC_RELEASE_MS, then frames, once.
-# The routes ao_init's branch doesn't take read the mark at init's end. Time from the release to hw_ptr's start.
-def released(first, second, marked=True, preload=False):
+
+
+def wired_preroll():
+    # A pick and two scrubs to zero. After the silence the first half second must match a direct decode.
+    p = Player()
+    p.song('n20.flac')
+    p.run(1)
+    size = p.e.pcm.bytes()
+    attack = written(p.e.pcm.chunks)[:22050 * size]
+    assert p.e.pcm.rate == 44100 and len(attack) == 22050 * size and any(attack[:size])
+    p = Player()
+    p.press()
+    p.song('n20.flac')
+    p.run(1)
+    assert written(p.e.pcm.chunks).startswith(bytes(17640 * size) + attack)
+    for paused in False, True:
+        if paused:
+            p.e.send_cmd('{mcl-pause\\null}')
+            p.run(0.5)
+        p.press()
+        p.e.send_cmd('{mcl-seek\\0}')
+        if paused: p.e.send_cmd('{mcl-play\\null}')
+        p.run(1)
+        assert written(p.e.pcm.chunks).startswith(bytes(11025 * size) + attack) and not p.e.pcm.lost, paused
+
+
+# On a wired reopen, separate time asleep from the silence the PCM actually played.
+def released(first, second, marked=True, preload=False, keep=1, press=False):
     p = Player()
     ends, freed = [], []
     p.e.watch_fn(ps['ao_uninit'], lambda e: ends.append(e.clock))
@@ -625,33 +721,37 @@ def released(first, second, marked=True, preload=False):
     if preload:
         p.run(0.2)
         p.gapless(second)
+        if press: p.press()
     assert p.until(lambda: ends, 8), first
     if not preload:
         p.run(0.02)
         if marked: p.mark()
-        p.song(second)
+        p.song(second, keep)
     p.run(1)
-    return (p.e.pcm.hw_at - freed[-1]) // 10**6, len(freed), len(p.e.streams)
+    pcm = p.e.pcm
+    assert not pcm.lost and len(freed) == len(p.e.streams)
+    if len(freed) == 1: return None  # the same PCM stayed open
+    assert len(freed) == 2
+    data, size = written(pcm.chunks), pcm.bytes()
+    start = next(i for i in range(0, len(data), size) if any(data[i:i + size]))
+    return (pcm.hw_at - freed[-1]) // 10**6, start // size * 1000 // pcm.rate
+
 def jack_release():
+    # DSD sleeps, PCM starts running at once. A natural end out of DSD also releases without a mark.
     for first, second in (('a44.flac', 'z.dsf'), ('z.dsf', 'y.dsf'), ('z.dsf', 'b44.flac'), ('a44.flac', 'b48.flac')):
-        wait, opens, pcms = released(first, second)
-        assert wait == 130 and opens == 2 and pcms == 2, (first, second, wait, opens, pcms)
-    # No mark: demo muted and slept as stock, so stock's timing. A preloaded change at another format waits once, the same.
-    wait, opens, pcms = released('a44.flac', 'z.dsf', marked=False)
-    assert wait == 0 and pcms == 2, (wait, pcms)
-    wait, opens, pcms = released('a44.flac', 'b48.flac', preload=True)
-    assert wait == 130 and pcms == 2, (wait, pcms)
-    # The same format stays open: nothing to release, no wait, and a preload the same.
+        want = (130, 0) if second.endswith('.dsf') else (0, 400)
+        assert released(first, second) == want, (first, second)
+        # demo's open_preload (0x5bec10) declines .dsf, .dff and .iso before sending set-gapless.
+        if not second.endswith('.dsf'):
+            assert released(first, second, marked=False, preload=True) == want, (first, second)
+        assert released(first, second, marked=False) == (want if first.endswith('.dsf') else (0, 0)), (first, second)
+    # Gapless off and a preload with an unspent press each get the silence just once.
+    assert released('a44.flac', 'b44.flac', keep=0) == (0, 400)
+    assert released('a44.flac', 'b48.flac', preload=True, press=True) == (0, 400)
     for preload in (False, True):
-        wait, opens, pcms = released('a44.flac', 'b44.flac', preload=preload)
-        assert opens == 1 and pcms == 1, (preload, opens, pcms)
-    # A natural end out of DSD waits with no mark: a preload, where demo has no mute, and a cold one. The flag also reads 1 at
-    # a PCM track's end into a preloaded DSD one, so that waits too. Into DSD with no preload and no mark, and PCM to PCM, as before.
-    for first, second, preload in (('z.dsf', 'b44.flac', True), ('z.dsf', 'y.dsf', True), ('z.dsf', 'b44.flac', False), ('a44.flac', 'z.dsf', True)):
-        wait, opens, pcms = released(first, second, marked=False, preload=preload)
-        assert wait == 130 and opens == 2 and pcms == 2, (first, second, preload, wait, opens, pcms)
-    wait, opens, pcms = released('a44.flac', 'b48.flac', marked=False)
-    assert wait == 0 and pcms == 2, (wait, pcms)
+        assert released('a44.flac', 'b44.flac', preload=preload) is None
+
+
 # ao_uninit's own word, as stock's uninit starts: a natural end out of DSD sets it; the same end cut by a press, and PCM's end, don't.
 def uninit_word(first, second, pressed):
     p = Player()
@@ -668,7 +768,6 @@ def uninit_words():
     assert uninit_word('z.dsf', 'b44.flac', True) == 0
     assert uninit_word('a44.flac', 'b48.flac', False) == 0
     print('The jack, a natural start: DSD on either side and another format wait once before frames; a natural end out of DSD waits with no mark, a press-cut one sets no word; a stay-open adds none.')
-
 
 
 # A stream that stalls mid-song (Wi-Fi gone under a network stream) runs the PCM dry while it keeps RUNNING on
@@ -703,15 +802,37 @@ def stream_stall():
     print('A stream stalled 3 s mid-song, on the jack and USB: it resumes where it stopped, no frame lost behind hw_ptr.')
 
 
-CASES = (reopens, dry_first_write, crossfade_shuffle, pause_after_natural, pause_in_mix, outputs_keep_nothing, exit_hold_reopen,
-         trims_stay_open, crossfade_level, outputs_cold, bluetooth_rate, outputs_reopen, bluetooth_late, crossfade_outputs, dsd_end,
-         jack_release, uninit_words, stream_stall)
+shutil.rmtree(work, ignore_errors=True)
+
+CASES = (
+    reopens,
+    dry_first_write,
+    crossfade_shuffle,
+    pause_after_natural,
+    pause_in_mix,
+    outputs_keep_nothing,
+    exit_hold_reopen,
+    trims_stay_open,
+    crossfade_level,
+    outputs_cold,
+    bluetooth_rate,
+    outputs_reopen,
+    bluetooth_late,
+    crossfade_outputs,
+    wired_idle,
+    dsd_formats,
+    dsd_end,
+    wired_preroll,
+    jack_release,
+    uninit_words,
+    stream_stall,
+)
 
 
-def main(cases=CASES):
+def main():
     signal.alarm(1500)  # a spinning player fails the run
     setup()
-    for case in cases:
+    for case in CASES:
         case()
     shutil.rmtree(work, ignore_errors=True)
 

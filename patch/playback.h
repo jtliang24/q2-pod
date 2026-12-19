@@ -6,7 +6,7 @@ int playback_set(int kind, int value);
 int playback_groups(void *all, int folder);
 int playback_unshuffle(void);   /* the stock mode Shuffle Songs replaces */
 int playback_shuffle(int mode); /* the queue as Shuffle Songs, Repeat All; the next restores mode */
-int playback_listable(void);    /* View Queue: a shuffle's order is up (stock Shuffle given one) */
+int playback_listable(void);    /* playnext: give stock Shuffle an order for playback_move */
 unsigned playback_place(unsigned at); /* "X of N": at's place in a shuffle's order, else at */
 unsigned playback_played(unsigned *out, unsigned max); /* View Queue: played, oldest first */
 int playback_held(void);          /* the Shuffle button's next, read only; else -1 */
@@ -29,6 +29,7 @@ int player_no_room(const char *path);    /* tidal.c: path too long for stock's p
 void xfade_poll(int next, int shuffled); /* crossfade.c */
 void btmeta_poll(void);                  /* btmeta.c */
 void up_next_poll(void);                 /* upnext.c: View Queue follows the playing track */
+void up_next_changed(void);              /* refresh the rows after a queue or order edit */
 void btmeta_seek(int target);            /* explicit track-relative seek, including while paused */
 void xfade_boot(void);                   /* crossfade.c */
 void xfade_save(void);                   /* crossfade.c: the slider page's change, written now */

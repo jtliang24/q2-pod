@@ -71,6 +71,7 @@ enum {
     QA_SAVE_QUEUE
 };
 #define QM_SORTS 4 /* qm_choice: the held row's list's orders, after the play modes */
+#define QM_APP 5   /* and a card app's options (addon.c): addon_menu_text's rows, none ticked */
 
 /* Everything a row's tracks are resolved from; a change while the menu is open cancels it. */
 static unsigned browse_hash(void) { return local_hash(hash_bytes(FNV_SEED, g_folder_path, 1024)); }
@@ -121,13 +122,17 @@ static void *qm_list(void) {
     return qm.qm_kind == QM_COVERFLOW ? page_tracks(qm_under()) : P(p_deque_showlist, 0);
 }
 
+/* Only folder and library queues have the hold menu on Now Playing. */
+int qm_local_queue(void) {
+    unsigned type = (unsigned)MCL(MCL_TYPE);
+    return (type == 1 || (type & 0xf000) == 0xf000) && airplayGetFlag() != 2;
+}
+
 void *qm_record(void) {
     if (qm.qm_kind == QM_PLAYING) {
         unsigned at, n;
         void *r = queue_now(&at, &n), *q = P(mcl_pdeqplaylist, 0);
-        unsigned type = (unsigned)MCL(MCL_TYPE);
-        return r && q == qm.qm_queue && at == st.qm_idx && n == st.qm_rows &&
-                       (type == 1 || (type & 0xf000) == 0xf000) && airplayGetFlag() != 2 &&
+        return r && q == qm.qm_queue && at == st.qm_idx && n == st.qm_rows && qm_local_queue() &&
                        rec_hash(r) == qm.qm_hash && queue_hash(q) == qm.qm_queue_hash
                    ? r
                    : 0;
@@ -249,10 +254,11 @@ static void qm_tracks(void *r, void *add) {
         return;
     }
     void *rows = staged_music(qm_query, r, &n);
-    if (qm.qm_kind == QM_PLAYLIST) music_records(rows, 0); /* as its opened list (0xff20) */
-    for (unsigned i = 0; i < deque_size(rows); ++i) {
+    for (unsigned i = 0, count = deque_size(rows); i < count; ++i) {
         void *t = deque_at(rows, i);
-        if (I(t, REC_TYPE) == 8) _deque_push_back(add, t);
+        /* Leave spoken tracks out of a playlist as its opened list (0xff20) does. */
+        if (I(t, REC_TYPE) == 8 && (qm.qm_kind != QM_PLAYLIST || !spoken(P(t, REC_PATH))))
+            _deque_push_back(add, t);
     }
     deque_destroy(rows);
 }
@@ -448,6 +454,12 @@ static int qm_run(const void *unused) {
         qm_close();
         return 0;
     }
+    if (qm.qm_action >= 100 && qm.qm_choice == QM_APP) {
+        qm_close();
+        qm.qm_choice = 0;
+        addon_menu_pick(qm.qm_action - 100);
+        return 0;
+    }
     if (qm.qm_action != QA_NEXT && qm.qm_action != QA_ADD) qm_close(); /* they may blink first */
     void *r = qm_record();
     int a = qm.qm_action, cls = qm.qm_kind == QM_COVERFLOW ? 0xf001 : (int)qm.qm_cls;
@@ -462,17 +474,11 @@ static int qm_run(const void *unused) {
     } else if (r && a == QA_SAVE_QUEUE) {
         playlist_save_queue(qm.qm_queue);
     } else if (r && a == QA_QUEUE) {
-        /* A shuffle's play order is not the list's: ours (Up Next). A Play Next stock's Shuffle was
-         * holding (ringnav_shuffle) goes first in it, as advanced play has no forced pick. */
-        if (playback_listable()) {
-            void *queue = P(mcl_pdeqplaylist, 0);
-            unsigned at = st.qm_forced - 1;
-            st.qm_forced = 0;
-            if (queue && at < deque_size(queue) &&
-                rec_hash(deque_at(queue, at)) == st.qm_forced_hash)
-                playback_move(at);
+        /* The Shuffle button draws one song at a time. Show its history and held next song
+         * without starting a new shuffle or consuming a Play Next pick. */
+        if (playback_option(0) || playback_stock_shuffle())
             up_next();
-        } else {
+        else {
 #if M1PLUS /* no playerqueue_page: V2.3's queue, as Now Playing's More opens it (0x53cd4c), which  \
             * first resets Enlarged Art's countdown so the big cover doesn't open over it */
             *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
@@ -672,7 +678,9 @@ static void qm_title(widget_t *dialog, const char *s) {
 static int qm_open(const void *unused) {
     qm.qm_timer = 0;
     widget_t *wm = window_manager(), *page = window_manager_get_top_window(wm);
-    void *r = usable() && !window_manager_is_animating(wm) ? qm_record() : (void *)0;
+    void *r = !usable() || window_manager_is_animating(wm) ? (void *)0
+              : qm.qm_choice == QM_APP                     ? (void *)&qm /* no record: its rows */
+                                                           : qm_record();
     if (!r) return 0;
 #if M1PLUS
     st.qm_opening = 1;
@@ -690,7 +698,7 @@ static int qm_open(const void *unused) {
     }
     /* The Play hold is a button, as Centre and Return: it ends a click's touch hiding
      * (hide_outline). A choice opens from a row's click, which may be a tap. */
-    if (!qm.qm_choice) st.touch_mode = 0;
+    if (!qm.qm_choice || qm.qm_choice == QM_APP) st.touch_mode = 0; /* an app's: its row's hold */
     widget_t *back = widget_lookup(dialog, SORTSELECT_BACK, 1),
              *view = widget_lookup(dialog, SORTSELECT_VIEW, 1);
 #if M1PLUS
@@ -744,6 +752,10 @@ static int qm_open(const void *unused) {
             tk_snprintf(head, sizeof head, "%.*s", word == text ? 0 : (int)(word - text) - 2, text);
             title = head;
         }
+        if (qm.qm_choice == QM_APP) {
+            for (count = 0; addon_menu_text(count);) ++count;
+            now = -1, title = addon_menu_text(-1);
+        }
         qm_title(dialog, title);
         widget_destroy_children(view);
         int painted = own_hold(), row = painted ? theme()->page_row : QM_ROW,
@@ -762,7 +774,9 @@ static int qm_open(const void *unused) {
             widget_t *label = hscroll_label_create(item, 30, 0, 310, row);
             widget_use_style(label, "s_scrlabel_white24l");
 #endif
-            widget_set_text_utf8(label, orders ? after_colon(sort_text(orders[i])) : tr(names[i]));
+            widget_set_text_utf8(label, qm.qm_choice == QM_APP ? addon_menu_text(i)
+                                        : orders               ? after_colon(sort_text(orders[i]))
+                                                               : tr(names[i]));
             if (painted) hold_label(item, label);
             if (i == now)
 #if M1PLUS
@@ -777,7 +791,7 @@ static int qm_open(const void *unused) {
         widget_set_prop_int(view, "virtual_h", count * row);
         if (painted) hold_open(dialog, count);
         st.qm_dialog = dialog;
-        ringnav_select(view, now, count);
+        ringnav_select(view, now < 0 ? 0 : now, count);
         return 0;
     }
     unsigned cls = qm.qm_cls;
@@ -940,6 +954,14 @@ static int qm_list_hold(unsigned at, char *key, void *cover) {
     return hold_taken(LP_TOUCH ? 0 : key);
 }
 
+/* A card app's options (addon.c: an action's reply gave them): the hold menu as a choice's, over
+ * the page that is up, its title and rows addon_menu_text's and a pick addon_menu_pick's. */
+void qm_app(void) {
+    if (st.qm_dialog || qm.qm_timer) return;
+    qm.qm_choice = QM_APP;
+    qm.qm_timer = timer_add(qm_open, (void *)0, 0);
+}
+
 /* The hold: the same gates and row as a centre press, over the stock showlist or Coverflow's
  * own tracks (row count checked), or the album at the centre of Coverflow's covers. A Search
  * result's row is its Library list's (search_cls): stock's queries fill its records through the
@@ -955,18 +977,17 @@ int qm_hold(void) {
     }
     if (st.qm_dialog || qm.qm_timer || st.qm_playlist || !usable() ||
         (!playing && !allowed_top(top)) || window_manager_is_animating(wm) ||
-        (!LP_TOUCH && pointer_down()) || airplayGetFlag() == 2 || g_navbar_status)
+        (!LP_TOUCH && pointer_down()) || (playing ? !qm_local_queue() : airplayGetFlag() == 2) ||
+        g_navbar_status)
         return 0;
 #if !M1PLUS
     qm.qm_search = 0; /* here: an open menu or its picker still reads its row's list */
 #endif
     if (playing) {
-        unsigned at, n, type = (unsigned)MCL(MCL_TYPE);
+        unsigned at, n;
         void *r = queue_now(&at, &n), *q = P(mcl_pdeqplaylist, 0);
         char *key = play_key();
-        if (!r || !key || (type != 1 && (type & 0xf000) != 0xf000) ||
-            !(qm.qm_timer = timer_add(qm_open, 0, 0)))
-            return 0;
+        if (!r || !key || !(qm.qm_timer = timer_add(qm_open, 0, 0))) return 0;
         qm.qm_kind = QM_PLAYING;
         qm.qm_cls = 0xf001;
         qm.qm_queue = q;

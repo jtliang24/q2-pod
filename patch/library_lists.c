@@ -64,6 +64,7 @@ void *songs_by_id(const unsigned *ids, unsigned n) { /* and albumskip.c's */
     char *expanded = library_scope_query(sql);
     int count;
     void *out = staged(path_query, expanded ? expanded : sql, &count);
+    if (count < 0) ++library_failed; /* path_query bypasses the hook that counts failed reads */
     free(expanded);
     free(sql);
     return out;
@@ -145,15 +146,40 @@ static int mp_play(void *ctx, event_t *event) {
     return 0;
 }
 
+/* One index for the library pass and the ranking, rebuilt on each open since a play moves
+ * its slot to the front. Chains hold slot + 1 (0 ends one), in the table's recency order. */
+typedef struct {
+    unsigned short head[PLAYS_SLOTS], next[PLAYS_SLOTS];
+} play_index;
+static int plays_index(play_index *ix) {
+    int any = 0;
+    memset(ix->head, 0, sizeof ix->head);
+    if (!plays_load(0)) return 0;
+    unsigned i = PLAYS_SLOTS;
+    do {
+        unsigned key = st.plays[i - 1].key;
+        if (!key) continue;
+        unsigned bucket = key % PLAYS_SLOTS;
+        ix->next[i - 1] = ix->head[bucket];
+        ix->head[bucket] = (unsigned short)i;
+        any = 1;
+    } while (--i);
+    return any;
+}
+static unsigned play_slot(const play_index *ix, unsigned key) {
+    for (unsigned i = ix->head[key % PLAYS_SLOTS]; i; i = ix->next[i - 1])
+        if (st.plays[i - 1].key == key) return i - 1;
+    return PLAYS_SLOTS;
+}
+
 /* The PLAYS_TOP most played of songs, their indices in idx, most played first and, among equal
  * counts, most recently counted first (the table keeps that order); returns how many. */
-static int mp_rank(void *songs, int *idx, unsigned *score) {
+static int mp_rank(void *songs, int *idx, unsigned *score, const play_index *ix) {
     int top = 0, size = (int)deque_size(songs);
-    plays_load(0);
     for (int i = 0; i < size; i++) {
-        unsigned key = listen_key(deque_at(songs, i)), c = 0;
-        for (int j = 0; j < PLAYS_SLOTS && !c; j++)
-            if (st.plays[j].key == key) c = st.plays[j].n * PLAYS_SLOTS + PLAYS_SLOTS - j;
+        unsigned j = play_slot(ix, listen_key(deque_at(songs, i)));
+        if (j == PLAYS_SLOTS) continue;
+        unsigned c = st.plays[j].n * PLAYS_SLOTS + PLAYS_SLOTS - j;
         if (!c || (top == PLAYS_TOP && score[top - 1] >= c)) continue;
         int at = top < PLAYS_TOP ? top++ : PLAYS_TOP - 1;
         for (; at > 0 && score[at - 1] < c; at--) score[at] = score[at - 1], idx[at] = idx[at - 1];
@@ -166,6 +192,7 @@ static int mp_rank(void *songs, int *idx, unsigned *score) {
 /* Most Played's counted songs' ids. */
 static struct {
     unsigned *v, n, cap;
+    const play_index *ix;
 } ids __attribute__((section(".scratch")));
 /* id added to ids; 1 (and nothing added) out of memory. */
 static int ids_add(unsigned id) {
@@ -181,16 +208,10 @@ static int ids_add(unsigned id) {
 /* The counted songs' ids, from one pass over every song's id, path and CUE start on stock's shared
  * connection (rank_query's toolsQueryDbTable), each row keyed as listen_key keys a record
  * (ratings.c's rc_row) and looked up among the table's keys (out of memory, the ids so far). */
-static struct {
-    const unsigned *keys;
-    unsigned n;
-} cs __attribute__((section(".scratch")));
 static int counted_row(void *ctx, int n, char **v, char **c) {
-    int rec[REC_CUE_END / 4 + 1] = { 0 };
     if (n != 3 || !v[0] || !v[1]) return 0;
-    P(rec, REC_PATH) = v[1];
-    I(rec, REC_CUE_START) = v[2] ? atoi(v[2]) : 0;
-    return has_key(cs.keys, cs.n, listen_key(rec)) ? ids_add((unsigned)atoi(v[0])) : 0;
+    unsigned key = listen_path(v[1], v[2] ? atoi(v[2]) : 0);
+    return play_slot(ids.ix, key) == PLAYS_SLOTS ? 0 : ids_add((unsigned)atoi(v[0]));
 }
 static int counted_query(void *unused) {
     return toolsQueryDbTable("/mnt/data/database.db", "select id,fileurl,time from songtable",
@@ -198,20 +219,12 @@ static int counted_query(void *unused) {
 }
 /* The counted songs that are music in the Library's scope, the rows getAllMusic(3) gives for them
  * in its order, in a deque of their own; 0 without memory for the fetch's SQL. */
-static void *counted_songs(void) {
-    unsigned keys[PLAYS_SLOTS], n = 0;
+static void *counted_songs(const play_index *ix) {
     int count;
-    plays_load(0);
-    for (int j = 0; j < PLAYS_SLOTS; j++)
-        if (st.plays[j].key) keys[n++] = st.plays[j].key;
-    ids.n = 0;
-    if (n) {
-        qsort(keys, n, sizeof *keys, key_cmp);
-        cs.keys = keys, cs.n = n;
-        deque_destroy(staged(counted_query, 0, &count));
-        cs.keys = 0;
-    }
-    void *out = songs_by_id(ids.v, ids.n);
+    ids.ix = ix;
+    deque_destroy(staged(counted_query, 0, &count));
+    ids.ix = 0;
+    void *out = ids.n ? songs_by_id(ids.v, ids.n) : song_list();
     free(ids.v);
     ids.v = 0, ids.n = ids.cap = 0;
     return out;
@@ -223,15 +236,14 @@ static void *counted_songs(void) {
  * ponytail: each sort by Most Played still hashes every song's path on the UI thread
  * (counted_songs' pass), as Most Played's first open does. */
 void album_plays(int (*album_of)(void *), unsigned *sum) {
+    play_index ix;
+    if (!plays_index(&ix)) return;
     int n;
-    void *songs = counted_songs();
+    void *songs = counted_songs(&ix);
     if (!songs) songs = staged(songs_unsorted, (void *)1, &n);
-    plays_load(0);
-    for (unsigned i = 0; i < deque_size(songs); i++) {
+    for (unsigned i = 0, size = deque_size(songs); i < size; i++) {
         void *r = deque_at(songs, i);
-        unsigned key = listen_key(r), c = 0;
-        for (int j = 0; j < PLAYS_SLOTS && !c; j++)
-            if (st.plays[j].key == key) c = st.plays[j].n;
+        unsigned j = play_slot(&ix, listen_key(r)), c = j == PLAYS_SLOTS ? 0 : st.plays[j].n;
         int a = c ? album_of(r) : -1;
         if (a >= 0) sum[a] += c;
     }
@@ -273,14 +285,20 @@ static int mp_closed(void *ctx, event_t *event) {
  * tags). */
 int most_played(void *ctx, event_t *event) {
     if (st.mp_page || !(st.mp_page = page_open("mostplayed_page", mp_closed, page_keyup))) return 0;
-    int n, idx[PLAYS_TOP];
+    int idx[PLAYS_TOP];
     unsigned score[PLAYS_TOP], gen = library_gen;
+    play_index ix;
+    int any = plays_index(&ix);
     void *from = st.mp_list;
     if (!from || ll.mp_gen != gen) {
-        if (!(from = counted_songs())) from = staged(songs_unsorted, (void *)1, &n);
-        ll.mp_gen = st.plays_read ? gen : ~gen; /* counts not read: read again at the next open */
+        /* A failed id pass or fetch can leave a partial list. Retry it on the next open. */
+        unsigned failed = library_failed;
+        int n = 0;
+        from = any ? counted_songs(&ix) : song_list();
+        if (!from) from = staged(songs_unsorted, (void *)1, &n);
+        ll.mp_gen = st.plays_read && failed == library_failed && n >= 0 ? gen : ~gen;
     }
-    int top = mp_rank(from, idx, score);
+    int top = mp_rank(from, idx, score, &ix);
     void *ranked = song_list();
     for (int i = 0; i < top; i++) _deque_push_back(ranked, deque_at(from, idx[i]));
     if (st.mp_list && st.mp_list != from) deque_destroy(st.mp_list);
@@ -318,6 +336,29 @@ static int td_named(const void *a, const void *b) {
     const char *x = P(((const td_row *)a)->r, REC_NAME), *y = P(((const td_row *)b)->r, REC_NAME);
     return strcmp(x ? x : "", y ? y : "");
 }
+/* tidal_name writes "<id>-<quality> [Artist - ]Title.ext". Compare the song titles, then
+ * the displayed names and finally the files, so two versions keep a stable play order. */
+static const char *td_label(const char *f) {
+    const char *space = f ? strstr(f, " ") : 0;
+    return space ? space + 1 : f ? f : "";
+}
+static const char *td_title(const char *s, unsigned *len) {
+    const char *by = strstr(s, " - ");
+    if (by) s = by + 3;
+    const char *dot = strrchr(s, '.');
+    *len = dot && dot != s ? (unsigned)(dot - s) : strlen(s);
+    return s;
+}
+static int td_by_title(const void *a, const void *b) {
+    const char *x = td_label(P(((const td_row *)a)->r, REC_NAME)),
+               *y = td_label(P(((const td_row *)b)->r, REC_NAME));
+    unsigned nx, ny;
+    const char *tx = td_title(x, &nx), *ty = td_title(y, &ny);
+    int d = strncasecmp(tx, ty, nx < ny ? nx : ny);
+    if (!d) d = (int)nx - (int)ny;
+    if (!d) d = strcasecmp(x, y);
+    return d ? d : td_named(a, b);
+}
 /* A song's row: on Tidal Downloads the songs follow Download All's row. */
 static int td_play(void *ctx, event_t *event) {
     int i = (int)(long)ctx - (ll.td_all != 0);
@@ -338,8 +379,9 @@ static int td_all(void *ctx, event_t *event) {
     return 0;
 }
 void tidal_all_show(void) { td_all_text(0); }
-/* dir's songs, newest first (or, album, by name), a deque the caller destroys. */
-static void *card_songs(const char *dir, int album) {
+/* The same order for the page and playback. */
+enum { TD_NEWEST, TD_ALBUM, TD_TITLE };
+static void *card_songs(const char *dir, int order) {
     int n = 0;
     void *rows = staged(directory, (void *)dir, &n);
     unsigned size = deque_size(rows), info[36];
@@ -350,7 +392,11 @@ static void *card_songs(const char *dir, int album) {
         if (I(r, REC_TYPE) == 8 && P(r, REC_PATH) && !__xstat(3, P(r, REC_PATH), info))
             v[n++] = (td_row){ (long)info[16], r };
     }
-    if (n) qsort(v, (unsigned)n, sizeof *v, album ? td_named : td_newer);
+    if (n)
+        qsort(v, (unsigned)n, sizeof *v,
+              order == TD_ALBUM   ? td_named
+              : order == TD_TITLE ? td_by_title
+                                  : td_newer);
     void *songs = song_list();
     for (int i = 0; i < n; i++) _deque_push_back(songs, v[i].r);
     free(v);
@@ -359,13 +405,12 @@ static void *card_songs(const char *dir, int album) {
 }
 /* A card app's stream folder's songs in play order (addon.c stream_poll), a deque the caller
  * destroys. */
-void *app_album_songs(const char *dir) { return card_songs(dir, 1); }
+void *app_album_songs(const char *dir) { return card_songs(dir, TD_ALBUM); }
 
 /* A song's label from its file: Tidal's after its "<id>-<quality> ", a card app's before a
  * trailing " [<id>]" (q2-deezer's, as OpenDeezer names them), either less its extension. */
 static void song_label(const char *f, int tidal, char *out, unsigned size) {
-    const char *sp = tidal && f ? strstr(f, " ") : 0;
-    tk_snprintf(out, size, "%s", sp ? sp + 1 : f ? f : "");
+    tk_snprintf(out, size, "%s", tidal ? td_label(f) : f ? f : "");
     char *dot = strrchr(out, '.'), *id;
     if (dot && dot != out) *dot = 0;
     if (!tidal && (id = strrchr(out, '[')) && id > out + 1 && id[-1] == ' ' &&
@@ -385,7 +430,7 @@ static int td_clear(void *ctx, event_t *event) {
  * All Downloads…. Returns the list. */
 static widget_t *songs_rows(const char *dir, const char *title, int tidal, int album) {
     if (ll.td_list) deque_destroy(ll.td_list);
-    ll.td_list = card_songs(dir, album);
+    ll.td_list = card_songs(dir, tidal && !M1PLUS && pod_value(POD_TIDAL_TITLE) ? TD_TITLE : album);
     int n = (int)deque_size(ll.td_list);
     widget_t *view = page_list_or(ll.td_page, ll.td_page, title, tr("No downloads yet"),
                                   n + tidal + (tidal && n), 48);
@@ -590,10 +635,8 @@ static void *era_record(unsigned i, void **songs, int *n) {
         if (!strcmp(P(deque_at(*songs, k), REC_PATH), era.v[i].path)) return deque_at(*songs, k);
     return 0;
 }
-/* Every album's tracks, in the page's order, each in album order; an album whose query failed is
- * skipped, and 0 if every album's did.
- * ponytail: two queries an album, as Coverflow's All albums; one decade query split back into
- * albums if a large decade drags. */
+/* era_record already has all the name's tracks. Keep the album's in order from that same query.
+ * Skip a failed query even if it yielded some rows, and return 0 if every query failed. */
 static void *era_songs(void) {
     void *all = song_list();
     unsigned failed = 0;
@@ -601,9 +644,11 @@ static void *era_songs(void) {
         int n;
         void *songs, *r = era_record(i, &songs, &n);
         failed += n < 0;
-        void *t = r && n >= 0 ? coverflow_album_tracks(r) : 0;
-        for (unsigned j = 0; t && j < deque_size(t); ++j) _deque_push_back(all, deque_at(t, j));
-        if (t) deque_destroy(t);
+        if (r && n >= 0) {
+            songs = album_tracks_in_order(songs, r);
+            for (unsigned j = 0; j < deque_size(songs); ++j)
+                _deque_push_back(all, deque_at(songs, j));
+        }
         deque_destroy(songs);
     }
     if (era.m && failed == era.m) return deque_destroy(all), (void *)0;
@@ -616,7 +661,7 @@ static int era_song_rows(void *sql) {
 }
 /* Shuffle's songs: the Library's music in the open page's ALBUM_GROUP groups, matched on
  * ALBUM_GROUP's keys, in one query, so only the decade's records are made, not the library's. Its
- * order is about to be shuffled, so era_songs' two queries an album would only cost time. An empty
+ * order is about to be shuffled, so era_songs' query per album would only cost time. An empty
  * list without albums (no decade to ask for); 0 if the query failed. */
 static void *era_shuffle_songs(void) {
     char sql[2048];
@@ -921,7 +966,7 @@ int albums_again(int cls) {
     }
     /* as stock's load leaves them: the staging deque empty, the page's title its own again */
     deque_clear(P(tools_pdeq_directory, 0));
-    music_nagvation_title(cls);
+    music_nagvation_title(!M1PLUS && albums_by_date ? 0xf009 : cls);
     return (int)al.n;
 }
 /* Kept at gen, the generation it was read from: one a writer ran across never matches again. */

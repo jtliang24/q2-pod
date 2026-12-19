@@ -89,6 +89,7 @@ def clock(fw):
     """time and localtime_r: hour is what the clock says, None that it can't be read."""
     state = {'hour': 12}
     def local(now, out, *_):
+        C.c_int.from_address(out + 4).value = 0  # on the hour: Night Shift's Auto reads the minute too
         C.c_int.from_address(out + 8).value = state['hour']
         return out
     fw.mock('fw_time', lambda *_: -1 if state['hour'] is None else 1700000000)
@@ -351,9 +352,9 @@ def test_config_value_any_text(fw):
         assert value(b'S', b'K', n, default) == want
 
 
-@pytest.mark.parametrize('i, choices', [(0, 2), (1, 2), (2, 3), (3, 2), (4, 2), (10, 4), (11, 2), (12, 2), (15, 2), (POD['POD_BIG_LIB'], 2), (POD['POD_PL_CF'], 2)])
+@pytest.mark.parametrize('i, choices', [(0, 2), (1, 2), (2, 3), (3, 2), (4, 2), (POD['POD_STANDBY'], 5), (11, 2), (12, 2), (15, 2), (POD['POD_BIG_LIB'], 2), (POD['POD_PL_CF'], 2)])
 def test_pod_rows_choices(fw, i, choices):
-    assert fw.fn('settings__pod_choices', C.c_int, C.c_uint)(i) == choices
+    assert fw.fn('pod_choices', C.c_int, C.c_uint)(i) == choices
 
 
 def test_pod_settings_defaults(fw):
@@ -883,24 +884,30 @@ def test_gbk_text_any_bytes(fw, heap):
         heap.free(block)
 
 
-@pytest.mark.parametrize('round_, latin1, keep', [
-    (b'abc', b'abd', True),                           # TagLib's bytes changed: its UTF-8 stands
-    (b'\xb0\xa1', b'\xb0\xa1', False),                # all the same and GBK: stock's conversion
-    (b'm\xfasica', b'm\xfasica', True),               # all the same, Latin-1: not GBK
-    (b'ascii', b'ascii', True),
-])
-def test_gbk_tag(fw, round_, latin1, keep):
-    assert bool(fw.fn('ringnav_gbk_tag', C.c_int, C.c_char_p, C.c_char_p)(round_, latin1)) == keep
+def test_tag_text_only_round_trips_gbk_candidates(fw, heap):
+    tag = fw.fn('ringnav_tag_text', None, C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_int)
+    calls = []
+    fw.mock('stock_tag_text_trampoline', lambda *args: calls.append(args[:5]))
+    out = C.create_string_buffer(257)
+    for raw in hostile(random.Random(0x7a6), SEEDS, 2000, limit=512):
+        block = heap.string(raw)
+        copy = raw.decode('latin-1').encode()
+        out.raw = b'!' * 257
+        calls.clear()
+        tag(1, block, copy, out, 3)
+        if gbk_like(raw):
+            assert len(calls) == 1 and calls[0][:2] == (1, block) and calls[0][3:] == (C.addressof(out), 3)
+        else:
+            assert not calls and out.value == copy[:255] and out[256] == b'!'
+        heap.free(block)
 
 
-def test_gbk_tag_any_bytes(fw, heap):
-    tag = fw.fn('ringnav_gbk_tag', C.c_int, C.c_void_p, C.c_void_p)
-    rng = random.Random(0x7a6)
-    for data in hostile(rng, SEEDS, 2000):
-        other = data if rng.random() < .8 else data + b'x'
-        a, b = heap.string(other), heap.string(data)
-        assert bool(tag(a, b)) == (other != data or not gbk_like(data))
-        heap.free(a), heap.free(b)
+def test_tag_text_missing_copy_leaves_the_field_alone(fw):
+    tag = fw.fn('ringnav_tag_text', None, C.c_int, C.c_char_p, C.c_char_p, C.c_void_p, C.c_int)
+    out = C.create_string_buffer(b'old', 256)
+    tag(1, None, b'title', out, 1)
+    tag(1, b'title', None, out, 1)
+    assert out.value == b'old' and not fw.calls()
 
 
 # CUE text: 512 bytes or more at s, fields of 500.
@@ -980,6 +987,18 @@ def test_cue_text_gbk_goes_through_stocks_conversion(fw, heap, data):
 
 
 # SQL quoting.
+def test_stock_database_fields_double_quotes_in_place(fw, heap):
+    quote = fw.fn('ringnav_db_quote', C.c_int, C.c_void_p, C.c_uint)
+    for data in (b'', b'plain', b"'a''b'", "d'été".encode(), b"'" * 524, b"/" + b"a" * 1048):
+        escaped = data.replace(b"'", b"''")
+        for cap in {len(data), len(data) + 1, len(escaped), len(escaped) + 1, 1050}:
+            buf = heap.string(data, max(1, cap))
+            fits = len(escaped) < cap
+            assert quote(buf, cap) == fits
+            assert C.string_at(buf) == (escaped if fits else b'')
+            heap.free(buf)
+
+
 def scan_quote(fw, heap, value, cap, n=0, prefix=b''):
     sql, at = heap.string(prefix, cap), C.c_uint(n)
     ok = fw.fn('scan_quote', C.c_int, C.c_void_p, C.c_uint, C.POINTER(C.c_uint), C.c_char_p)(sql, cap, C.byref(at), value)
@@ -1734,6 +1753,20 @@ class Stall:
         return [e[1] for e in self.log if e[0] == 'open']
 
 
+@pytest.mark.parametrize('nr,args,op', [(4054, b'0x5 0xc0044d00', b'volume'), (4054, b'0x5 0xc0044d1f', b'mute'),
+                                        (4054, b'0x5 0xc0044d19', b'filter'), (4054, b'0x5 0xc0044d1a', b'power'),
+                                        (4054, b'0x5 0xc0044d0d', b'gain'), (4054, b'0x5 0x1234', None),
+                                        (4003, b'0x5 0xc0044d00', None), (4054, b'0xc0044d00 0x5', None)])
+def test_stall_identifies_only_a_dac_ioctl_and_keeps_the_stack(fw, power, nr, args, op):
+    s = Stall(fw, power)
+    s.syscall = b'%d %s 0x400 0x0 0x0 0x0 %#x %#x' % (nr, args, s.sp, STALL_PC)
+    s.files[b'/proc/self/syscall'] = s.syscall + b'\n'
+    s.step()
+    s.wait(STALL_MS)
+    note = b'DAC %s at %d ms monotonic\n' % (op, s.now) if op else b''
+    assert s.record == s.expect(STALL_MS).replace(STALL_MEMORY, note + STALL_MEMORY)
+
+
 def test_stall_record_at_20_and_45_s(fw, power):
     s = Stall(fw, power)
     s.step()  # the thread's first wake after the pass: the time counts from here
@@ -1977,6 +2010,19 @@ def test_auto_light_mode_turns_with_the_clock(fw, clock):
     assert len(fw.calls('image_manager_unload_all')) == 1
 
 
+def test_the_clock_switches_the_two_auto_modes_independently(fw, clock):
+    from test_misc import ns
+    label = Clock(fw, clock)
+    Config(fw, LIGHT=b'2', LIGHTFROM=b'810', LIGHTUNTIL=b'1630',
+           NIGHTSHIFT=b'2', NIGHTFROM=b'1605', NIGHTUNTIL=b'745')
+    light = fw.fn('ipod_light', C.c_int)
+    for hour, minute, paper, warm in [(16, 4, 1, 0), (16, 5, 1, 1), (16, 30, 0, 1),
+                                     (0, 0, 0, 1), (7, 45, 0, 0), (8, 10, 1, 0)]:
+        label.time = (0, minute, hour)
+        label.show()
+        assert (light(), ns(fw).dark) == (paper, warm)
+
+
 # Hidden services.
 class Services:
     def __init__(self, fw, st, scratch, **config):
@@ -2115,6 +2161,14 @@ def listen_key(path, cue=0):
     return key or 1
 
 
+def ranked_songs(fw, songs):
+    index = (C.c_ushort * (2 * O['PLAYS_SLOTS']))()
+    assert fw.fn('library_lists__plays_index', C.c_int, C.c_void_p)(index)
+    idx, score = (C.c_int * O['PLAYS_TOP'])(), (C.c_uint * O['PLAYS_TOP'])()
+    top = fw.fn('library_lists__mp_rank', C.c_int, *([C.c_void_p] * 4))(songs, idx, score, index)
+    return list(idx[:top])
+
+
 def test_most_played_ranks_by_count_then_recency(fw, st, scratch):
     keep, deques = [], Deques(fw)
     songs = [record(keep, b'/m/%d' % i) for i in range(5)]
@@ -2122,9 +2176,7 @@ def test_most_played_ranks_by_count_then_recency(fw, st, scratch):
     st('plays_read', C.c_uint).value = 1
     for slot, (i, n) in enumerate(((1, 2), (3, 9), (0, 2))):  # most recently counted first
         plays[2 * slot], plays[2 * slot + 1] = listen_key(b'/m/%d' % i), n
-    idx, score = (C.c_int * 100)(), (C.c_uint * 100)()
-    top = fw.fn('library_lists__mp_rank', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p)(deques.new(songs), idx, score)
-    assert top == 3 and list(idx[:3]) == [3, 1, 0]
+    assert ranked_songs(fw, deques.new(songs)) == [3, 1, 0]
 
 
 def test_most_played_keeps_the_top_100(fw, st, scratch):
@@ -2134,9 +2186,7 @@ def test_most_played_keeps_the_top_100(fw, st, scratch):
     st('plays_read', C.c_uint).value = 1
     for i in range(150):
         plays[2 * i], plays[2 * i + 1] = listen_key(b'/m/%d' % i), i + 1
-    idx, score = (C.c_int * 100)(), (C.c_uint * 100)()
-    top = fw.fn('library_lists__mp_rank', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p)(deques.new(songs), idx, score)
-    assert top == 100 and list(idx) == list(range(149, 49, -1))
+    assert ranked_songs(fw, deques.new(songs)) == list(range(149, 49, -1))
 
 
 # Ratings.
@@ -2292,7 +2342,7 @@ def test_era_shuffle_of_nothing(fw):
 
 # Era.
 class Ids(C.Structure):
-    _fields_ = [('v', C.POINTER(C.c_uint)), ('n', C.c_uint), ('cap', C.c_uint)]
+    _fields_ = [('v', C.POINTER(C.c_uint)), ('n', C.c_uint), ('cap', C.c_uint), ('ix', C.c_void_p)]
 
 
 class EraRow(C.Structure):
@@ -2689,7 +2739,10 @@ def test_library_query_any_text(fw):
         sql = b''.join(rng.choice(pieces) for _ in range(rng.randrange(14)))
         query.seen.clear()
         got = query.run(b'db', sql, None, 0)
-        want = sql if b'albumsonger' not in sql or b'ifnull(albumsonger' in sql else sql.replace(b'albumsonger', AA)
+        parts = sql.split(b"'")  # odd parts are quoted, including either side of a doubled apostrophe
+        if not any(b'ifnull(albumsonger' in part for part in parts[::2]):
+            parts[::2] = [part.replace(b'albumsonger', AA) for part in parts[::2]]
+        want = b"'".join(parts)
         if want == sql or len(want) < 2048:
             assert got == 0 and query.seen[0][0] == want
         else:

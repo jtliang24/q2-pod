@@ -166,6 +166,9 @@ with tempfile.TemporaryDirectory(prefix='q2-chapters-') as tmp:
     assert strict(H + ch('9'))[1] == [(9, b'x')]
     assert strict(H + ch('1A'))[0] == -1
     assert strict(H + '[CHAPTER]\nTIMEBASE=1/1\nSTART=5\nSTART=7\n')[1] == [(7, b'')]
+    # The last START wins, but even an overwritten field must fit a signed 64-bit integer.
+    assert strict(H + ch(str(2**63 - 1)) + 'START=3\n') == (1, [(3, b'x')])
+    assert strict(H + ch(str(2**63)) + 'START=3\n')[0] == -1
     for start in ('18446744073709551617', '9300000000000000000'):
         assert strict(H + ch(start, '1/2147483647'))[0] == -1, start
     assert strict(H + ch(title='title=abc\\'))[1] == [(1, b'abc\\')]
@@ -181,7 +184,8 @@ with tempfile.TemporaryDirectory(prefix='q2-chapters-') as tmp:
     assert strict(H + ch('4611686011984936957', '2147483647/1'))[0] == -1  # wraps to 3 seconds
     assert strict(H + ch(str(999*2147483 + 998), '1000/999'))[0] == -1  # over only by the remainder
     assert strict(H + ch('8', '2/3'))[1] == [(5, b'x')]
-    assert strict(H + ch('2') + ch('2'))[0] == 2
+    # Chapters in the same second keep their input order.
+    assert strict(H + ch('29', '1/10') + ch('21', '1/10', 'title=y\n')) == (2, [(2, b'x'), (2, b'y')])
     assert strict(H + ch(), dirty=True)[1] == [(1, b'x')]
     assert strict(H + ch('0') + '[CHAPTER]\nTIMEBASE=1/1\n')[0] == -1
     assert strict(H + ch('1', title='title=one\n') + ch('2', title=''))[1] == [(1, b'one'), (2, b'')]
@@ -203,6 +207,7 @@ with tempfile.TemporaryDirectory(prefix='q2-chapters-') as tmp:
 #include <stdarg.h>
 struct {
     int no_calloc, no_pipe, no_fcntl, no_dup2, fopen_errno, pipe_fd[2], fork_result, wait_status;
+    int err_fd, oom, args_ok;
     int forks, kills, kill_pid, kill_sig, execs, nclosed, closed[64], ndups, dups[8][2], fcntl_args[3];
     int reads[64], read_sizes[64], read_calls, read_at, waits[16], wait_calls, wait_pid, opened, fclosed;
     long seek_from, seek_to;
@@ -217,7 +222,7 @@ static int f_pipe2(int *p, int flags) {
     return 0;
 }
 static int f_fork(void) { ++s.forks; return s.fork_result; }
-static int f_close(int fd) { if (fd < 0) return -1; s.closed[s.nclosed++] = fd; return 0; }
+static int f_close(int fd) { s.closed[s.nclosed++] = fd; return fd < 0 ? -1 : 0; }
 static int f_fcntl(int fd, int cmd, ...) {
     va_list args;
     va_start(args, cmd);
@@ -229,8 +234,17 @@ static int f_dup2(int a, int b) {
     s.dups[s.ndups][0] = a, s.dups[s.ndups++][1] = b;
     return s.no_dup2 ? -1 : b;
 }
-static int f_open(const char *path, int flags) { (void)flags; return strcmp(path, "/dev/null") ? -1 : 9; }
-static int f_execv(const char *path, char *const *args) { (void)path, (void)args; ++s.execs; return -1; }
+static int f_open(const char *path, int flags) {
+    return !strcmp(path, "/dev/null") && flags == O_WRONLY ? s.err_fd : -1;
+}
+static int f_execv(const char *path, char *const *args) {
+    const char *want[] = { "/usr/bin/ffmpeg", "-nostdin", "-v", "error", "-i", "/x.m4b", "-f", "ffmetadata", "pipe:1", 0 };
+    ++s.execs;
+    int i = 0;
+    while (want[i] && args[i] && !strcmp(want[i], args[i])) ++i;
+    s.args_ok = !strcmp(path, want[0]) && !want[i] && !args[i];
+    return -1;
+}
 static void f_exit(int code) { (void)code; longjmp(out, 1); }
 static long f_read(int fd, void *buf, unsigned long n) {
     (void)fd;
@@ -258,6 +272,15 @@ static FILE *f_fopen(const char *path, const char *mode) {
     return f;
 }
 static int f_fclose(FILE *f) { ++s.fclosed; return fclose(f); }
+static size_t f_fread(void *buf, size_t size, size_t count, FILE *f) {
+    /* A short meminfo read must hide a stale field beyond its last byte. */
+    static const char stale[] = "MemAvailable: 0 kB\n";
+    if (size == 1 && count >= sizeof stale) {
+        memset(buf, ' ', count);
+        memcpy((char *)buf + count - sizeof stale, stale, sizeof stale);
+    }
+    return fread(buf, size, count, f);
+}
 static int f_fseek(FILE *f, long at, int whence) {
     return fseek(f, s.seek_from && at >= s.seek_from ? at - s.seek_from + s.seek_to : at, whence);
 }
@@ -272,9 +295,11 @@ static int f_fseek(FILE *f, long at, int whence) {
 #define read f_read
 #define waitpid f_waitpid
 #define kill f_kill
+#define fread f_fread
 #define fopen f_fopen
 #define fclose f_fclose
 #define fseek f_fseek
+#define child_oom_first() (++s.oom)
 #undef child_exit
 #define child_exit f_exit
 ''' + f'#include "{ROOT}/patch/chapters.c"\n' + r'''
@@ -290,11 +315,13 @@ int run_child(const char *path) { if (setjmp(out)) return 1; chapters_start(path
     fake.mp4_index_bytes.argtypes = [C.c_char_p]
     fake.mp4_index_bytes.restype = C.c_ulonglong
     fake.mp4_fits.argtypes = [C.c_char_p]
+    fake.mp4_start_fits.argtypes = [C.c_char_p, C.c_char_p]
     fake.run_child.argtypes = [C.c_char_p]
     class Script(C.Structure):
         _fields_ = [(k, C.c_int) for k in ('no_calloc', 'no_pipe', 'no_fcntl', 'no_dup2', 'fopen_errno')] + [
-            ('pipe_fd', C.c_int * 2)] + [(k, C.c_int) for k in ('fork_result', 'wait_status', 'forks', 'kills',
-            'kill_pid', 'kill_sig', 'execs', 'nclosed')] + [('closed', C.c_int * 64), ('ndups', C.c_int),
+            ('pipe_fd', C.c_int * 2)] + [(k, C.c_int) for k in ('fork_result', 'wait_status', 'err_fd',
+            'oom', 'args_ok', 'forks', 'kills', 'kill_pid', 'kill_sig', 'execs', 'nclosed')] + [
+            ('closed', C.c_int * 64), ('ndups', C.c_int),
             ('dups', C.c_int * 16), ('fcntl_args', C.c_int * 3), ('reads', C.c_int * 64),
             ('read_sizes', C.c_int * 64)] + [(k, C.c_int) for k in ('read_calls', 'read_at')] + [
             ('waits', C.c_int * 16)] + [(k, C.c_int) for k in ('wait_calls', 'wait_pid', 'opened', 'fclosed')] + [
@@ -304,8 +331,8 @@ int run_child(const char *path) { if (setjmp(out)) return 1; chapters_start(path
     def setup(**flags):
         C.memset(C.byref(s), 0, C.sizeof(s))
         for key, value in flags.items(): setattr(s, key, value)
-    def script(fork=4242, fds=(40, 41), reads=(), waits=(), status=0, feed=TEXT, child=False, **flags):
-        setup(fork_result=fork, wait_status=status, **flags)
+    def script(fork=4242, fds=(40, 41), reads=(), waits=(), status=0, feed=TEXT, child=False, err_fd=9, **flags):
+        setup(fork_result=fork, wait_status=status, err_fd=err_fd, **flags)
         s.pipe_fd[0], s.pipe_fd[1] = fds
         for i, n in enumerate(reads): s.reads[i] = n
         for i, n in enumerate(waits): s.waits[i] = n
@@ -328,6 +355,7 @@ int run_child(const char *path) { if (setjmp(out)) return 1; chapters_start(path
     c = script(reads=[-11], waits=[0, 0])
     assert poll(c, 10999) == 0 and not c.contents.failed  # 9999 ms after the start
     assert poll(c, 11000) == 0 and c.contents.failed
+    assert poll(c, 11001) == 0 and s.kills == 1  # still waiting for the same child
     # A pipe that stays full can't hold up a UI tick: the poll returns with what it has read so far.
     c = script(reads=[4096]*20, waits=[0])
     assert poll(c) == 0 and s.read_calls < 20 and c.contents.used == 4096*s.read_calls and not c.contents.failed
@@ -342,13 +370,16 @@ int run_child(const char *path) { if (setjmp(out)) return 1; chapters_start(path
     c = script(reads=[0], waits=[0])
     c.contents.used = 256*1024
     assert poll(c) == 0 and c.contents.failed and s.kill_pid == 4242 and s.kill_sig == 9
+    assert not s.read_calls  # no read on the pipe just closed
     c = script(reads=[1, 9, len(TEXT) - 10], waits=[4242])
     r = c.contents
     assert poll(c) == 1 and r.used == len(TEXT) and r.count == 1 and r.rows[0].sec == 3 and r.rows[0].title == b'end'
-    assert 40 in closed() and 41 in closed()
+    assert sorted(closed()) == [40, 41]
     calls = s.read_calls
     assert poll(c) == 1 and r.count == 1 and not r.failed and s.read_calls == calls
     c = script(reads=[len(TEXT) - 1], waits=[4242], feed=TEXT[:-1])
+    # A last title without a newline ends at the byte count, even with nonzero bytes beyond it.
+    C.memset(C.addressof(c.contents) + Chapters.raw.offset + len(TEXT) - 1, ord('!'), 1)
     assert poll(c) == 1 and c.contents.rows[0].title == b'end'
     for e, failed in ((4, 0), (11, 0), (5, 1)):
         c = script(reads=[-e, 1], waits=[0])
@@ -382,11 +413,18 @@ int run_child(const char *path) { if (setjmp(out)) return 1; chapters_start(path
     c = script(fds=(0, 7))
     fake.chapters_cancel(c)
     assert 0 in closed()
+    c = script(reads=[0], waits=[0])
+    assert poll(c) == 0
+    fake.chapters_cancel(c)
+    assert s.kills == 1 and sorted(closed()) == [40, 41]  # EOF already closed the read end
     c = script(reads=[-11], waits=[4242])
     poll(c)
     fake.chapters_cancel(c)
     assert not s.kills
-    assert script(fork=0, child=True) == 1 and s.execs == 1 and dups() == [(41, 1), (9, 2)]
+    # A failed exec or stdout setup exits nonzero. Stderr redirection is best effort, even with fd 0.
+    for fd in (9, 0, -1):
+        assert script(fork=0, child=True, err_fd=fd) == 1 and s.oom == s.execs == 1 and s.args_ok
+        assert dups() == [(41, 1)] + ([(fd, 2)] if fd >= 0 else [])
     assert script(fork=0, fds=(0, 1), child=True) == 1 and s.execs == 1 and dups() == [(9, 2)]
     assert list(s.fcntl_args) == [1, 2, 0]
     assert script(fork=0, no_dup2=1, child=True) == 1 and not s.execs
@@ -404,6 +442,8 @@ int run_child(const char *path) { if (setjmp(out)) return 1; chapters_start(path
     assert index('pad.m4b', atom(b'free', b'') + moov) == 5000007*16
     assert index('large.m4b', atom(b'moov', stsz, large=True) + atom(b'stsz', struct.pack('>4xII', 0, 2), large=True)) == 11*16
     assert index('tail.m4b', ftyp + struct.pack('>I4s', 0, b'moov') + stsz) == 9*16
+    # A damaged moov with an all-ones extended size still contains a complete sample table.
+    assert index('damaged.m4b', struct.pack('>I4sQ', 1, b'moov', 2**64 - 1) + stsz) == 9*16
     assert index('short.m4b', struct.pack('>I', 4) + moov) == 0
     assert index('over.m4b', struct.pack('>I4s', 16, b'moov') + struct.pack('>I4s', 28, b'trak') + stsz) == 9*16
     assert index('five.m4b', box(*[b'moov']*5)) == 9*16
@@ -428,21 +468,27 @@ int run_child(const char *path) { if (setjmp(out)) return 1; chapters_start(path
     # What fits, against a meminfo of the test's own.
     need = 5000007*16//1024 + 16*1024
     lines = 'MemTotal:       99999999 kB\nMemFree:               1 kB\nMemAvailable:   {} kB\n'
-    def fits(text, path=big, **flags):
+    def fits(text, path=big, held=None, **flags):
         setup(**flags)
         info = d/'meminfo'
         info.unlink(missing_ok=True)
         if text is not None: info.write_text(text)
         s.meminfo = str(info).encode()
-        got = fake.mp4_fits(path)
+        got = fake.mp4_fits(path) if held is None else fake.mp4_start_fits(path, held)
         assert s.opened == s.fclosed
         return got
     (d/'song.mp3').write_bytes(b'')
     assert fits(lines.format(need)) == 1
     assert fits(lines.format(need - 1)) == 0
+    assert fits(f'MemAvailable:{need} kB\n') == 1
+    # The two indexes are the same size. Closing the old file leaves only the 8 MiB start spare to find.
+    held = str(d/'first.M4A').encode()
+    assert fits(lines.format(8*1024), held=held) == 1
+    assert fits(lines.format(8*1024 - 1), held=held) == 0
     assert fits(lines.format(0), str(d/'song.mp3').encode()) == 1
-    assert fits('MemTotal:       99999999 kB\n') == 1
+    assert fits('MemTotal:       99999999 kB\n') == 1  # no MemAvailable in the bytes read
     assert fits(None) == 1
     assert fits(lines.format(need) + ' '*600) == 1
     assert fits(lines.format(need), fopen_errno=79) == 0
+    assert fits(None, fopen_errno=79) == 1  # fits returns 1: play as stock does
 print('Chapters: parser, QuickTime, Nero, ID3, FLAC and Ogg, literal filenames, empty/error, timeout, cancellation, output cap and MP4 index estimate passed.')

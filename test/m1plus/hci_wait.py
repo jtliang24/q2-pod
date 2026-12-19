@@ -32,7 +32,6 @@ FLAG, HANDLER, NEXT, STOP = P['play_flag'], P['cmd_handler'], P['next_flag'], P[
 STACK, DONE, MPCTX = 0x2008000, 0x2000000, 0x2001000
 IOCTL = P['plt']['ioctl']  # V2.3's ioctl PLT stub, which its DAC helper calls
 WAY, MUTED, DAC_FD = P['output_way'], P['dac_muted'], P['dac_fd']  # V1.32's 0xb10e54, 0xb11584, 0xb1158c
-DAC_RELEASE_MS = 130  # peq_player.c's: a resume on the jack waits this long for the DAC's mute line
 IDLE_DONE = P['idle_wait'][0] + 0x30  # past the stopped loop: the flag was seen set (0x42da58)
 failures = []
 
@@ -155,10 +154,10 @@ def until(p, ok, seconds, step=0.001):
     return p.now() - start
 
 
-def command(p, text, handled, back, done, what, release=0):
+def command(p, text, handled, back, done, what):
     """Send text; once the command thread calls the handler (handled: the times it does; the emulator's read may come a
     loop, 10 ms, after the select), the main thread's wait returns at once (back), and done() follows within 50 ms of
-    the command, plus release: the jack's DAC_RELEASE_MS, which a resume (dac_resume) waits before audio flows."""
+    the command. A resume on the jack plays its DAC release as silence (dac_preroll), not a sleep."""
     sent, n, m = p.now(), len(handled), len(back)
     p.e.send_cmd(text)
     took = until(p, done, 1)
@@ -167,7 +166,7 @@ def command(p, text, handled, back, done, what, release=0):
     woke = after[0] if after else None
     print(f'  {what}: the wait returned {woke} s after the handler, done after {took} s', flush=True)
     check(woke is not None and woke <= 0.002, f'{what}: the main thread is up within 2 ms of the handler ({woke} s)')
-    check(took is not None and release <= took <= release + 0.05, f'{what}: done within {release * 1000 + 50:g} ms, after {release * 1000:g} ({took} s)')
+    check(took is not None and took <= 0.05, f'{what}: done within 50 ms ({took} s)')
 
 
 def whole_player():
@@ -197,7 +196,7 @@ def whole_player():
     print(f'  paused: {passes} loop passes a second; blocking calls a second by thread: {blocks}', flush=True)
     check(passes <= 1.1, f'paused: the pause loop passes {passes} times a second')
     check(sum(blocks.values()) <= 4.1, f'paused: the player blocks {sum(blocks.values())} times a second ({blocks})')
-    command(p, '{mcl-play\\null}', handled, pause_back, lambda: pcm.state == 3, 'paused, mcl-play', DAC_RELEASE_MS / 1000)
+    command(p, '{mcl-play\\null}', handled, pause_back, lambda: pcm.state == 3, 'paused, mcl-play')
     p.run(0.5)
     p.e.send_cmd('{mcl-pause\\null}')
     until(p, lambda: pcm.state == 6, 1)

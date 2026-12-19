@@ -23,7 +23,7 @@ SHELF_180 = {'cf.eye': 94, 'cf.tilt': 89, 'cf.x1': 116, 'cf.xs': 34, 'cf.z1': 77
 
 # coverflow.c, the files split from it, coverflow_thumb.c, coverflow_letters.c, coverflow_loader.c, coverflow_land.c and playlist_art.c as one unit, so the shim's
 # stubs are defined once
-CF_SOURCES = '#include "coverflow.c"\n#include "coverflow_home.c"\n#include "coverflow_art.c"\n#include "coverflow_albums.c"\n#include "coverflow_render.c"\n#include "coverflow_thumb.c"\n#include "coverflow_letters.c"\n#include "coverflow_loader.c"\n#include "coverflow_land.c"\n#include "playlist_art.c"\n#include "coverflow_position.c"\n'
+CF_SOURCES = '#include "coverflow.c"\n#include "coverflow_home.c"\n#include "coverflow_art.c"\n#include "coverflow_albums.c"\n#include "coverflow_render.c"\n#include "coverflow_thumb.c"\n#include "coverflow_letters.c"\n#include "coverflow_loader.c"\n#include "coverflow_land.c"\n#include "playlist_art.c"\n#include "coverflow_position.c"\n#include "persistence.c"\n'
 SHIM_H = r"""
 /* The shim's stock objects are records of its own behind void *: patch/stock_types.h's names are void here,
  * so every stub keeps the signature it was written with. tools/tidy.sh and the Q2's build hold the types. */
@@ -144,7 +144,7 @@ TEST = r"""
 static const cf_style_t shipped = CF_SHIPPED;
 static const cf_style_t shipped3[3] = { CF_SHIPPED0, CF_SHIPPED, CF_SHIPPED2 };
 int coverflow_home(void *, void *), coverflow_player_cover(const char *, const char *, int, int);
-int coverflow_artist(void *albums, void *guests);
+int coverflow_artist(void *albums, void *guests, void *favs);
 const char *track_name(char *, unsigned, void *);
 
 /* Cache boundary: the duration service has its own tests, test/fw/test_durations.py. */
@@ -154,11 +154,10 @@ int duration_seconds(void *song) { return song == dur_skip ? -1 : dur_sec; }
 void toolsTimeItoa(char *out, int sec) { sprintf(out, "%d:%02d", sec / 60, sec % 60); }
 void durations_scanned(void) {}
 void favourites_scanned(void) {}
-void *favourites_of(void *songs) { (void)songs; return 0; } /* ratings.c: no artist's Favourites card here */
 /* addon.c: an app's covers, none here */
 const char *addon_cover_text(unsigned i, int sub) { (void)i; (void)sub; return ""; }
 int addon_cover_art(unsigned i, char *url) { (void)i; (void)url; return 0; }
-void addon_cover_press(int i) { (void)i; }
+int addon_cover_press(int i) { (void)i; return 0; }
 const char *duration_text(char *text, unsigned size, void *song) {
     if (size) text[0] = 0;
     if (dur_scan && duration_seconds(song) > 0) toolsTimeItoa(text, duration_seconds(song));
@@ -256,6 +255,7 @@ void set_hscroll_label_attribute(void *x) { assert(!strcmp(W(x)->type, "hscroll_
 int slide_menu_set_value(void *x, int value) { *(int *)(W(x)->raw + SLIDE_INDEX) = value; return 0; }
 int widget_set_name(void *x, const char *s) { snprintf(W(x)->type, 32, "%s", s); return 0; }
 void page_empty(void *body, const char *name) { (void)body; (void)name; } /* navigation.c: page_list_or only */
+void toast(const char *text) { assert(!"unexpected toast"); } /* failed sort saves: test/fw/test_coverflow.py */
 const char *tr(const char *en) { return en; } /* language.c: English */
 unsigned wide_text(unsigned *to, unsigned room, const char *s) { /* lyrics.c's, for ASCII */
     unsigned n = 0;
@@ -697,7 +697,7 @@ unsigned deque_size(const void *d) { return ((const deque *)d)->n; }
 void *deque_at(const void *d, unsigned i) { return i < ((const deque *)d)->n ? ((const deque *)d)->at[i] : 0; }
 
 static char records[1024][0x60], names[1024][64], paths[1024][600];
-static int albums, queries;
+static int albums, queries, groupings;
 static void album(const char *name, const char *art) {
     char *r = records[albums], dir[500];
     snprintf(names[albums], 64, "%s", name);
@@ -835,6 +835,7 @@ int toolsQueryDbTable(const char *db, const char *sql, void *row, int sort) {
     deque *d = shim_dir;
     d->n = 0;
     if (!strstr(sql, " order by ")) {
+        ++groupings;
         int music = strstr(sql, "fileurl not like") != 0;
         for (int i = 0; i < albums; ++i) {
             const char *path = *(const char **)(records[i] + REC_PATH);
@@ -2238,7 +2239,7 @@ static void depth(void) {
             playing.at[0] = records[8];
             shim_queue = k ? &playing : 0;
             page = &w[nw + 1];
-            assert(coverflow_artist(theirs, 0));
+            assert(coverflow_artist(theirs, 0, 0));
             run();
             at[k] = *(int *)(slide()->raw + SLIDE_INDEX);
             close_page();
@@ -2408,7 +2409,7 @@ static void artist_only(void) {
     deque *d = _create_deque(0);
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     page = &w[nw + 1];
-    assert(coverflow_artist(d, 0));
+    assert(coverflow_artist(d, 0, 0));
     run();
     assert(slide()->nkids == 3);
     order_is((const char *const[]){ "B", "Tight", 0 });
@@ -2429,7 +2430,7 @@ static void artist_only(void) {
     deque *again = _create_deque(0);
     again->at[again->n++] = records[0];
     page = &w[nw + 1];
-    assert(coverflow_artist(again, 0)); /* a scoped page replaces the open one (#73) and owns the list */
+    assert(coverflow_artist(again, 0, 0)); /* a scoped page replaces the open one (#73) and owns the list */
     run();
     order_is((const char *const[]){ "Cover", 0 });
     close_page();
@@ -2438,7 +2439,7 @@ static void artist_only(void) {
     order_is((const char *const[]){ "Cover", "Folder", 0 });
     close_page();
     deque *none = _create_deque(0);
-    assert(!coverflow_artist(none, 0));
+    assert(!coverflow_artist(none, 0, 0));
     free(none);
     assert(loads == unloads);
     artist_view = 2;
@@ -2446,7 +2447,7 @@ static void artist_only(void) {
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     page = &w[nw + 1];
     int before = loads;
-    assert(coverflow_artist(d, 0));
+    assert(coverflow_artist(d, 0, 0));
     run();
     assert(loads == before); /* text mode never decodes artwork */
     widget *row = 0;
@@ -2547,15 +2548,17 @@ static void audiobooks(void) {
     free(tracks);
 
     rescan();
+    int before = groupings;
     open_page();
-    assert(slide()->nkids == music);
+    assert(groupings == before + 1 && slide()->nkids == music);
     close_page();
     deque *artist = _create_deque(0);
     artist->at[artist->n++] = records[music + 1];
     artist->at[artist->n++] = records[music + 4];
-    assert(!coverflow_artist(artist, 0) && artist->n == 2);
+    assert(!coverflow_artist(artist, 0, 0) && artist->n == 2);
     free(artist);
-    assert(coverflow_rated());
+    before = groupings;
+    assert(coverflow_rated() && groupings == before + 1);
     run();
     assert(slide()->nkids == music + 1);
     close_page();
@@ -3133,7 +3136,7 @@ static void thumb_wheel(void) {
     deque *d = _create_deque(0);
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     page = &w[nw + 1];
-    assert(coverflow_artist(d, 0));
+    assert(coverflow_artist(d, 0, 0));
     run();
     s = slide(), top_window = page;
     index = (int *)(s->raw + SLIDE_INDEX), n = s->nkids;
@@ -4672,7 +4675,7 @@ static void scoped_pages(void) {
     deque *d = _create_deque(0);
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     page = &w[nw + 1];
-    assert(coverflow_artist(d, 0));
+    assert(coverflow_artist(d, 0, 0));
     run();
     widget *s = slide(), *cv = &w[s->parent];
     assert(s->nkids == 3);
@@ -4754,7 +4757,7 @@ static void also_appears(void) {
     d->at[d->n++] = records[6], d->at[d->n++] = records[8];
     guests->at[guests->n++] = records[8], guests->at[guests->n++] = records[0], guests->at[guests->n++] = records[0];
     page = &w[nw + 1];
-    assert(coverflow_artist(d, guests));
+    assert(coverflow_artist(d, guests, 0));
     free(guests); /* the caller's */
     run();
     widget *s = slide();
@@ -4785,7 +4788,7 @@ static void also_appears(void) {
         d->at[d->n++] = records[6], d->at[d->n++] = records[8];
         if (own) guests->at[guests->n++] = records[6];
         page = &w[nw + 1];
-        assert(coverflow_artist(d, own ? guests : 0));
+        assert(coverflow_artist(d, own ? guests : 0, 0));
         free(guests);
         run();
         s = slide();
@@ -8754,12 +8757,15 @@ def main():
     cf_style.append('-DCF_ROW_OUT_MIN={ ' + ', '.join(str(next(r for r in range(101) if accepts({**t, 'cf.row_out': r}))) for t in builtins()[:3]) + ' }')  # Classic Modern's shelf is Classic's
     source = ((ROOT/'patch/offsets.inc').read_text() + (ROOT/'patch/coverflow_albums.c').read_text()).replace('\\\n', '')
     def macro(name):
+        if name == 'LIBRARY_SCOPE_TOKEN':
+            return '1'
         line = re.search(r'^#define ' + name + r' (.*)$', source, re.M)[1]
-        return ''.join(ast.literal_eval(x) for x in re.findall(r'"(?:[^"\\]|\\.)*"', line))
+        return ''.join(ast.literal_eval(x) if x.startswith('"') else macro(x)
+                       for x in re.findall(r'"(?:[^"\\]|\\.)*"|[A-Z_]+', line))
     # Marker expansion is executed against real SQLite by test/library_scope.py and the MIPS
     # wrapper tests. These base predicates also apply when no directories have markers.
-    music_where = macro('MUSIC_WHERE') + '1'
-    sql = macro('MUSIC_ALBUM_SQL').replace(',,', ',' + macro('ALBUM_TRACK') + ',') + music_where + macro('ALBUM_GROUP')
+    music_where = macro('MUSIC_WHERE')
+    sql, covers = macro('MUSIC_ALBUM_SQL'), macro('COVER_SQL')
     with sqlite3.connect(':memory:') as db:
         db.execute('create table songtable(id,album,songer,fileurl,albumsonger,track,cd_num)')
         paths = ['/mnt/mmc/Audiobooks/Book/01.mp3', '/mnt/mmc/aUdIoBoOkS/02.flac',
@@ -8771,8 +8777,10 @@ def main():
         assert {r[0] for r in db.execute('select id from songtable where '+music_where)} == {3,4,5,8,9}
         rows = db.execute(sql).fetchall()
         assert len(rows) == 1 and rows[0][3] in paths[3:]
+        assert db.execute(covers).fetchone()[:5] == rows[0]
         db.execute('delete from songtable where id >= 3')
         assert not db.execute(sql).fetchall()
+        assert db.execute(covers).fetchone()[3] is None  # the group's place, no music
         db.execute("insert into songtable(id,album,songer,fileurl,albumsonger) values (10,NULL,'Artist','/mnt/mmc/Music/untagged.mp3',NULL)")
         assert db.execute(sql).fetchone()[:2] == (-1, 'Unknown Album')
         db.execute("update songtable set fileurl='/mnt/mmc/Audiobooks/untagged.mp3' where id=10")
@@ -8791,7 +8799,10 @@ def main():
         album = '/mnt/mmc/Music/Album/'
         for i, (name, track, disc) in enumerate((('d2t1.flac', 1, 2), ('d1t3.flac', 3, 1), ('z.flac', 2, 1), ('a.flac', 2, 1))):
             db.execute('insert into songtable(id,album,songer,fileurl,albumsonger,track,cd_num) values (?,"Album","Artist",?,"Artist",?,?)', (20 + i, album + name, track, disc))
-        art = lambda: db.execute(sql).fetchone()[3]
+        def art():
+            path = db.execute(sql).fetchone()[3]
+            assert db.execute(covers).fetchone()[3] == path
+            return path
         assert art() == album + 'a.flac'
         db.execute("update songtable set track=1 where id=22")
         assert art() == album + 'z.flac'
@@ -8836,7 +8847,7 @@ def main():
         want = {'max(time_create) desc': ['Full Date', 'old', 'Undated', 'Mid', 'New', 'Also 2020'],  # Recently Added
                 'album COLLATE NOCASE': ['Also 2020', 'Full Date', 'Mid', 'New', 'old', 'Undated']}  # Artist Album Order: A-Z
         for o in orders:
-            got = [r[1] for r in db.execute(macro('ALBUM_SQL').replace(',,', ',' + macro('ALBUM_TRACK') + ',') + macro('ALBUM_GROUP') + ' order by ' + o)]
+            got = [r[1] for r in db.execute(macro('ALBUM_SQL') + ' order by ' + o)]
             assert got == want.pop(o), (o, got)
         assert not want, want
 

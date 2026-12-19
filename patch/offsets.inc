@@ -245,8 +245,8 @@ static inline int arc_out(int r, int y) {
 #define BATT_BODY_H 11
 #define BATT_INSIDE_W 28
 #define BATT_INSIDE_H 15
-#define BATT_INSIDE_TEXT_DY 1
 #define BATT_INSIDE_PX 13
+#define BATT_INSIDE_RGB 0xf5f5f5
 #define BATT_NUB_W 2
 #define BATT_NUB_H 5
 #define BATT_PX 16
@@ -371,7 +371,7 @@ static inline int arc_out(int r, int y) {
  * (navigation.c) and every stock hscroll_label's delay and lull (ringnav_hscroll_start,
  * ringnav_hscroll_lull). */
 #define MARQUEE_HOLD_MS 1500
-#define MARQUEE_PASSES 3        /* the selected row's title: navigation.c marq_moved */
+#define MARQUEE_PASSES 3        /* the selected row's title: marquee.c marq_moved */
 #define HSCROLL_ONLY_FOCUS 0x78 /* hscroll_label_t, a char: hscroll_label_set_only_focus */
 #define HSCROLL_LOOP 0x7a       /* a char: a pass ends on its lull and starts again (0x5ff81c) */
 #define HSCROLL_YOYO 0x7b       /* a char: it scrolls back instead of snapping (0x5ff838) */
@@ -529,17 +529,19 @@ static inline int arc_out(int r, int y) {
 #define FF_GRACE_MS 1000
 /* A source's cover (source.c), sized on the UI thread: a track's every try shares it. */
 #define UI_FF_WAIT_MS 3000
-/* Standby limit (docs/internals.md#standby-limit): its three choices after Off, in hours of one
- * Standby, after which the Q2 powers off. */
+/* Standby limit (docs/internals.md#standby-limit): hours until power-off by saved choice.
+ * Keep 3 at 24 hours for existing settings. */
 #define STANDBY_LIMIT_1 1
 #define STANDBY_LIMIT_2 8
 #define STANDBY_LIMIT_3 24
+#define STANDBY_LIMIT_4 12
 /* Auto-shutdown's times (docs/internals.md#auto-shutdown-times): stock's four, then six more
  * (system.c ringnav_shutdown_time), on the Standby page's rows 2 to SHUTDOWN_TIMES + 1. */
 #define SHUTDOWN_TIMES 10
 /* check_cardmount_status's request for on_wm_timer_dialog's TF card toast, and how long after a
  * Standby resume ringnav_cardmount drops it (docs/internals.md#standby-limit). */
 #define CARD_TOAST 0xa51277
+#define CARD_STATUS 0x9b8810 /* check_cardmount_status's last card state (lw at 0x4f4218) */
 #define CARD_QUIET_MS 15000
 /* Smart Wi-Fi (docs/internals.md#smart-wi-fi), checked every SMART_POLL_MS: the radio goes off after
  * SMART_IDLE_MS with nothing needing the network (a new link counts as a use), SMART_RELEASE_MS
@@ -737,9 +739,10 @@ static inline int arc_out(int r, int y) {
  * fileurl would be whichever row SQLite saw last, so an album whose tracks carry different covers
  * showed a random one. Each number is clamped to 0-9999 so its prefix stays four digits (a date as
  * the track, or -1, would cut the path). */
-#define ALBUM_TRACK \
-    "substr(min(substr(10000+min(max(ifnull(cd_num,0),0),9999),2)||" \
-    "substr(10000+min(max(ifnull(track,0),0),9999),2)||fileurl),9)"
+#define ALBUM_TRACK_KEY \
+    "substr(10000+min(max(ifnull(cd_num,0),0),9999),2)||" \
+    "substr(10000+min(max(ifnull(track,0),0),9999),2)||fileurl"
+#define ALBUM_TRACK "substr(min(" ALBUM_TRACK_KEY "),9)"
 #define ALBUM_GROUP " group by album COLLATE NOCASE," \
     "ifnull(albumsonger,'') COLLATE NOCASE,case ifnull(albumsonger,'') when '' then rtrim(fileurl,replace(fileurl,'/','')) end"
 #define CLASS_ARTIST_ALBUMS 0xff01 /* an artist's albums (load_localclass_list 0xff11) */
@@ -757,15 +760,15 @@ static inline int arc_out(int r, int y) {
 #define TAGLIB_PROPERTY_GET 0xb4dc
 #define TAGLIB_PROPERTY_FREE 0xb700
 /* Now Playing's ⋯ page (playermore_page_init @0x53da80): its 8 rows' kinds by position, which the
- * row click (PLAYMORE_CLICK, bound on each row's button with the button as ctx) reads at the button
- * name's atoi, and Download Cover & Lyrics' kind (get_playmore_showinfo @0x50f918:
- * player_onlinesearch). Kinds 2 to 6 open a screen (Queue, Add to Playlist, Download Cover &
- * Lyrics, Album and Artist info); 0 A-B Repeat, 1 Speed and 7 Delete's confirm don't. */
+ * row click (0x53d8dc) reads at the button name's atoi, and Download Cover & Lyrics' kind
+ * (get_playmore_showinfo @0x50f918: player_onlinesearch). Kinds 2 to 6 open a screen (Queue,
+ * Add to Playlist, Download Cover & Lyrics, Album and Artist info). */
 #define PLAYMORE_ROWS 0x78b790
 #define PLAYMORE_COUNT 8
-#define PLAYMORE_CLICK 0x53d8dc
 #define PLAYMORE_QUEUE 2
+#define PLAYMORE_PLAYLIST 3
 #define PLAYMORE_SEARCH 4
+#define PLAYMORE_ALBUM 5
 #define PLAYMORE_DELETE 7
 #define PLAYMORE_INTO_FIRST 2
 #define PLAYMORE_INTO_LAST 6

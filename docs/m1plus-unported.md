@@ -145,6 +145,18 @@ to its [progress](m1plus-progress.md) section.
 | A shuffle counting 1, 2, 3, View Queue in play order, Save Queue as Playlist, Favourites repaired after an update, Cover Flow's Favourites card | 2.0.0 | `b2cfbac9`, `upnext.c`, `queue_menu.c`, `coverflow.c` | In the shared M1 build. Device check pending. |
 | Wi-Fi transfer: no framing, and no `update.tar` to the card's top | 2.0.0 | `WEB`'s frame guard (`3bab9b3b`), `assets/web/q2cgi` (`423657ba`) | The M1 takes the shared `WEB` and `q2cgi` changes, its `q2cgi`'s guard on `update.bin` and `update.bin.part` (`Q2CGI_FIRMWARE`). Device check pending. |
 | Photos and Internet Radio removed from the firmware | 2.0.0 | `photos.c`, `radio.c` deleted | Followed: the M1's Library, Streaming page, Configuration and touch hold drop them too |
+| A genre's albums before its songs | 2.0.4 | `GENRE_ALBUMS` (`59f76983`) | NOT PORTED. V2.3's genre album navigation is unmapped. |
+| Stock library scan delays skipped | 2.0.4 | `SCAN_SLEEPS` (`4c542d55`) | NOT PORTED. V2.3's library scan sleep sites are unmapped. |
+| Stock library quoting streamlined | 2.0.4 | `toolsReplceQuote`, `QUOTE_SIZES` (`db5e1bf5`) | NOT PORTED. V2.3's quote-helper callers and buffer sizes are unmapped. |
+| Redundant tag text conversions skipped | 2.0.4 | `toolsFixId3ErrorCode` (`5f50eb10`) | NOT PORTED. V2.3 keeps its stock tag text decoding and its stock call site with the existing GBK test. |
+| Player preferences backed up, settings import and export | 2.0.4 | `systemset_reset_page_init` (`529233bf`) | NOT PORTED. V2.3 keeps its stock reset actions. |
+| CS43131 NOS emulation and the DAC filter driver | 2.0.4 | `41a6aacc` | NOT PORTED. The M1 keeps its existing EQ filter; the Q2 driver patch needs separate V2.3 work. |
+| Wheel and screen releases kept apart, the two-input touchscreen filter | 2.0.4 | `de4f730a` | NOT PORTED. The M1 keeps its touch pipeline and V2.3's key release filter path. |
+| Battery voltage recorded on drops | 2.0.4 | `8e508fc5`, `3ef8db1f` | NOT PORTED. The sample needs V2.3's battery path and unit. |
+| Settable Light Mode and Night Shift Auto times, and the new picker pages | 2.0.4 | `23d7a53e`, `88bd75f7`, `ee369de9` | NOT PORTED. The M1 keeps its native Light Mode, Accent cycle and Night Shift rows. |
+| Recently Added albums and Tidal's sort order | 2.0.4 | `9cb9f6be` | NOT PORTED. The M1 keeps its recent-song lists and stock Tidal browsing. |
+| AirPods listening mode and battery levels | 2.0.4 | `18f742e3`, `5d71b23e` | NOT PORTED. Needs separate V2.3 UI work. |
+| Card theme marks, cover mask and overlay, cover spin, a custom CJK font, and card app covers and options | 2.0.4 | `05424ffb`, `170b6570`, `21379246`, `9160b419`, `ab1f04ad`, `3b28f3e6` | NOT PORTED. The M1 doesn't advertise `covers`, `cjkcustom`, `coverat` or `options` until each is checked on V2.3; its existing capabilities stay. |
 | HiFi Music, V2.1's own store, off the Streaming page | V2.3 | none: upstream has no HiFi Music row, and V2.3's Home drops it (`HOMEMENU` starts at 1) | Followed: the Streaming page has no HiFi Music row, and its login's Back word (`LOGIN_BACK`) and store pages' contexts go. Its pages' English and the `login.conf` mode (`app_user.c`) stay |
 | V2.3's playlist sort: Alphabetical, or Time added newest first | V2.3 | none: upstream has no sort dialog | Held at V2.1's stored order, which Edit Playlist's Move Up/Down keeps: no row opens `playlist_sort_dialog`, its key (`PLAYLISTSORTSELECT`) is never written, and `PLAYLIST_ORDER` gives a playlist's songs and its resume `getMusicByPlayList`'s select and no alphabet sort |
 

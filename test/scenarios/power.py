@@ -42,6 +42,19 @@ assert m.pass_(0)[1]==[] and m.pass_(O['DARK_TURN_MS']-1)[1]==[] and m.pass_(1)[
 m=Live(); m.handlers[payload_syms['visualizer_live']]='v:live'; m.live=1
 m.top=m.node('window','playing_page'); m.pass_(1)
 assert m.pass_(O['IDLE_MS'])[1]==[]; m.live=0; assert m.pass_(1)[1]==[O['IDLE_SLEEP_MS']]; passed()
+# Stock checks the marker once per pass and saves its result, even on the first pass before
+# /proc/mounts lists the card. The hook uses that same word. USB storage skips the probe.
+for present in (False,True):
+    m=Machine()
+    if present: m.present.add('/tmp/mmc_add')
+    assert m.get(O['CARD_STATUS'])==0xffffffff
+    for usb in (0,0,2):
+        m.byte(syms['g_usblink_status'],usb)
+        m.call(address=HOOKS['check_cardmount_status'][0],gap=0)
+        assert m.get(O['CARD_STATUS'])==present
+        probes=[m.text(a) for name,a,*_ in m.calls if name=='access@GLIBC_2.0']
+        assert probes==([] if usb else ['/tmp/mmc_add']),probes
+    passed()
 # Standby limit (docs/internals.md#standby-limit): with a limit, toolsIntoStandby's suspend runs
 # between the RTC wake alarm's set (the limit past since_epoch) and its clear. A resume at or past the
 # alarm powers off on the next pass (poweroff_page), once, unless a cable is in or the music plays; a
@@ -49,7 +62,7 @@ assert m.pass_(O['IDLE_MS'])[1]==[]; m.live=0; assert m.pass_(1)[1]==[O['IDLE_SL
 
 start=1792363806
 m=StandbyMachine(key=600); assert m.standby()==['suspend'] and not m.opens and not m.off(); passed()
-for i in (1,2,3):
+for i in (1,2,3,4):
     alarm=start+O[f'STANDBY_LIMIT_{i}']*3600; m=StandbyMachine({'STANDBYLIMIT':str(i)})
     assert m.standby()==[('alarm',0),('alarm',alarm),'suspend',('alarm',0)] and m.rtc==alarm
     assert m.off() and not m.off(); passed()

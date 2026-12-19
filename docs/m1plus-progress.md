@@ -8075,3 +8075,37 @@ Merged the card-player heart refresh and theme changes through the V2.3 seams.
 The Q2 V1.39 comparison at `b9e311f17ef8a429c8ce227b22fa717c57f9244e` matched
 `da8a910e5a0f`. The M1 Plus dev build passed the binary and rootfs audit.
 The port report classified 930 hooks, sites, stock functions and offsets.
+
+## Upstream 2.0.4 sync
+
+Merged 2.0.4 (`bd67ebcf`) in `4204f270`, resolving 58 files. The fork README stayed, and the
+Soloify row moved into the upstream app catalogue. The shelf and its fixture list Bandcamp,
+Listen Together, Upcoming and Soloify. The follow-ups kept each M1 path:
+
+- V2.3's key release filter, stock sleep event, marquee, confirm button, native queue dialog and
+  settings builders follow their model-specific paths. The moved marquee and confirm code carry
+  their seams to upstream's new navigation owners.
+- Source Now Playing keeps idle menu behaviour on the M1 only (`da696ff0`). The Q2 keeps
+  upstream's. V2.3's local Now Playing animation keeps its close hint and doesn't read the Q2
+  animation preference (`a1e50c19`).
+- The M1 links the new shared persistence and navigation objects. V2.3 keeps its stock tag text
+  call site (`bf98b693`) and its Bluetooth volume setting. The shared DAC preroll uses V2.3's
+  player mappings.
+- Native list loading and knob defaults (`9e9a8052`), Light Mode (`1af58e5a`) and the Accent cycle
+  (`8e8ed45c`) stay V2.3's.
+- Two M1 suites caught up: the solo handoff now lets the first source start settle (`55626a6f`),
+  and `hci_wait` expects the jack resume's silent preroll instead of a 130 ms sleep (`25c03d76`).
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`e55d9d4ec28d`), and all 25 upstream
+suites passed. V0D0m passed all 25 M1 gates. The port report classified 939 hooks, sites and
+names. The new unported rows are in [m1plus-unported.md](m1plus-unported.md). `tools/check.sh
+--full`: mypy, 2,011 unit tests, and the firmware host suite's 14,468 passed and 11 skipped. It
+stopped at format violations in three files already present on staging (`patch/m1plus_nav_back.c`,
+`patch/m1plus_nav_library.c`, `patch/m1plus_nav_touch.c`), so its dev-release and third-party stages
+did not run.
+
+Against V2001 (`work/release/2.0.0-m1.1/m1plus`), V0D0m changes 663 payload functions, adds 186
+and removes 146 of 2,560. The device checklist for the next pass: the media walk, source Now
+Playing with idle Back and the handoff between two card sources, Left, Centred and Centred 1.x in
+both themes, Light Mode and Accent controls, a paused resume and a seek on the jack (the silent
+preroll), the library's lists and the knob's defaults, and the App Store shelf.

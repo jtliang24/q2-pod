@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Package the release locally; optionally upload and publish it, verified."""
 import argparse
+import concurrent.futures
 import hashlib
 import importlib.util
 import itertools
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -58,23 +60,25 @@ def validate(directory):
             data = need(t.extractfile(name), f'Unreadable {name}').read()
             check(line.split() == [hashlib.md5(data).hexdigest(), name] and sha(data) == m[key], 'Update payload mismatch')
     suites(directory)
+    return {key: m[key] for key in ('payload_room', 'state_room', 'rootfs_room')}
 
 
 def suites(directory):
-    """Every release suite at once. Each is a process of its own that only reads the build (the player suites work
-    in folders of their own under it), so together they take the longest one's time, the MIPS suite's."""
-    # ponytail: no limit on how many run (docs/releasing.md has the peak memory); a pool sized to the machine's
-    # memory if one with less ever packages a release.
-    runs = [(test, subprocess.Popen([sys.executable, ROOT/f'test/{test}.py', *map(str, args)]))
-            for test, *args in (('peq',), ('build', '--build', directory), ('patch', directory),
-                                ('playback', directory), ('m4b', directory), ('ldac', directory),
-                                ('id3', directory), ('taglib_id3', directory), ('headset_io', directory), ('bluealsa', directory),
-                                ('coverflow',), ('mp3',), ('mp3_gapless',),
-                                ('mp3_gapless_player', directory), ('player_seam', directory), ('bt_resample', directory),
-                                ('xfade_player', directory), ('hci_natural', directory),
-                                ('hci_ao', directory), ('hci_wait', directory),
-                                ('remote',), ('thirdparty', directory))]
-    failed = [f'test/{test}.py' for test, suite in runs if suite.wait()]
+    """Each suite reads the build in a separate process. Bound the number of live emulators
+    and report every failure in catalogue order, regardless of completion order."""
+    tests = (('peq',), ('build', '--build', directory), ('patch', directory),
+             ('playback', directory), ('m4b', directory), ('ldac', directory),
+             ('id3', directory), ('taglib_id3', directory), ('headset_io', directory), ('bluealsa', directory),
+             ('coverflow',), ('mp3',), ('mp3_gapless',),
+             ('mp3_gapless_player', directory), ('player_seam', directory), ('bt_resample', directory),
+             ('xfade_player', directory), ('hci_natural', directory),
+             ('hci_ao', directory), ('hci_wait', directory),
+             ('remote',), ('thirdparty', directory))
+    def run_suite(entry):
+        test, *args = entry
+        return subprocess.call([sys.executable, ROOT/f'test/{test}.py', *map(str, args)])
+    with concurrent.futures.ThreadPoolExecutor(int(os.getenv('Q2_JOBS', '4'))) as pool:
+        failed = [f'test/{entry[0]}.py' for entry, status in zip(tests, pool.map(run_suite, tests)) if status]
     check(not failed, f'Failed: {", ".join(failed)}')
 
 
@@ -90,7 +94,7 @@ def package(stock, out):
     for suffix in ('', '-repeat'):
         build(stock, out/('build'+suffix), ROOT/'assets/boot-logo.jpg')
     # The byte comparison below proves the repeat build; validate the first only.
-    validate(out/'build')
+    room = validate(out/'build')
     data = (out/'build/update.tar').read_bytes()
     check(data == (out/'build-repeat/update.tar').read_bytes(), 'Non-reproducible update')
     (out/ASSET).write_bytes(data)
@@ -99,7 +103,7 @@ def package(stock, out):
     check(source == source_sha256() and revision == run('git', '-C', ROOT, 'rev-parse', 'HEAD').strip(),
           'Source changed during release build')
     (out/'release-notes.md').write_text(release_body(text, checksums))
-    record = dict(tag=VERSION, revision=revision, source_sha256=source, assets=checksums,
+    record = dict(tag=VERSION, revision=revision, source_sha256=source, assets=checksums, **room,
                   guide={name: sha((out/name).read_bytes()) for name in GUIDES},
                   notes_sha256=sha((out/'release-notes.md').read_bytes()))
     (out/'release.json').write_text(json.dumps(record, indent=2)+'\n')

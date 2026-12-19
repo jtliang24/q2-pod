@@ -34,8 +34,12 @@ static int library_write(int (*stock)(void *, void *), void *a, void *b) {
  * an index keeps equal keys in rowid order, as stock's sort did,
  * so songs of one second (a CUE image's tracks) keep their order newest first (Recently Added,
  * getAllMusic(3)); oldest first (getAllMusic(4)) library_query adds id for it. ponytail: the album
- * groupings (getAllAlbum, ALBUM_SQL, an artist's albums) walk songtable_album too, a row lookup
- * each in album order: over twice a scan's page reads (docs/internals.md).
+ * groupings (getAllAlbum, ALBUM_SQL) walk songtable_album too, a row lookup each in album order.
+ * For a named artist or composer library_query sorts just the matches (docs/internals.md).
+ *
+ * Stock checks for duplicates once per song added to a playlist or My Fav. Index those checks
+ * here too, and playlist rows by cd_num alone for the count and the list in id order. These
+ * tables survive a scan, so their indexes are built only once.
  *
  * A full scan (drops): toolsInitDatabase drops songtable and creates it again on the connection
  * the tools* functions share, which waits only 500 ms for a reader (stock_db_open). A count
@@ -55,7 +59,10 @@ static int library_scan(int (*stock)(void *, void *), void *a, void *b, int drop
         "/mnt/data/database.db",
         "create index if not exists songtable_album on songtable(album collate nocase);"
         "create index if not exists songtable_filename on songtable(filename);"
-        "create index if not exists songtable_time_create on songtable(time_create desc)");
+        "create index if not exists songtable_time_create on songtable(time_create desc);"
+        "create index if not exists playlist_filename on playlist(filename,cd_num);"
+        "create index if not exists playlist_cd on playlist(cd_num);"
+        "create index if not exists myfav_filename on myfav(filename)");
     /* Scan Song Durations' pass after a whole scan: a stopped one leaves part of the library */
     if (!toolsGetUserStop()) durations_scanned(), favourites_scanned();
     return result;
@@ -395,43 +402,6 @@ int clip_within(canvas_t *canvas, int *old, int *clip, int x, int y, int w, int 
     if (clip[2] < 0) clip[2] = 0;
     if (clip[3] < 0) clip[3] = 0;
     return clip[2] && clip[3];
-}
-
-/* Resume, play counts, the last album and Boot to: each file is written whole, to a .tmp, synced
- * and renamed. Shared with navigation.c. */
-int blob_io(const char *path, const char *tmp, void *buf, unsigned size, int write) {
-    void *f = fopen(write ? tmp : path, write ? "wb" : "rb");
-    if (!f) return 0;
-    int ok = write ? fwrite(buf, size, 1, f) == 1 : fread(buf, size, 1, f) == 1;
-    if (write && (fflush(f) || fsync(fileno(f)))) ok = 0;
-    if (fclose(f) || !ok) {
-        if (!write) memset(buf, 0, size);
-        return 0;
-    }
-    return !write || !rename(tmp, path);
-}
-
-/* A table kept whole in path (play counts, saved places, ratings) read into buf: 1 with what the
- * file holds and zeros after it, all zeros with no file; 0 when it could not be read (buf zeros),
- * so the caller keeps it unread, saves nothing over it and reads it again at the next use. A
- * save's read counts in fails when the fault is the file's own (a read error, or EIO at the
- * open; never EMFILE, ENOMEM or the like): the third sets the file aside as <path>.bad and
- * answers an empty table, so a file that stays unreadable does not stop the saves for good.
- * ponytail: a file set aside is never read back (the flash is not reachable to move it back),
- * and no copy is kept when the rename fails or a <path>.bad is already there (the first one is
- * kept): the next save then replaces the unreadable file. */
-int blob_load(const char *path, void *buf, unsigned size, unsigned *fails) {
-    memset(buf, 0, size);
-    void *f = fopen(path, "rb");
-    int e = f ? 0 : *__errno_location(), bad = f && (fread(buf, 1, size, f), ferror(f));
-    int closed = !f || !fclose(f);
-    if (f ? !bad && closed : e == 2) return 1; /* read, or ENOENT */
-    memset(buf, 0, size);
-    if (!fails || !(bad || e == 5) || ++*fails < 3) return 0; /* 5: EIO */
-    char aside[64];
-    tk_snprintf(aside, sizeof aside, "%s.bad", path);
-    if (access(aside, 0)) rename(path, aside);
-    return 1;
 }
 
 /* Stock pattern (album rows, Now Playing): load the file, set it, drop the load's reference, so the
@@ -905,7 +875,8 @@ static void load_albums(unsigned t0) {
     coverflow_position_reset();
     widget_destroy_children(cf.page);
     cf.covers = cf.slide = cf.name = cf.artist = 0; /* destroyed with the page's children */
-    if (cf.scoped != PLAYLISTS) cf.album = 0;       /* the playlists' read again keep their place */
+    /* the playlists' read again keep their place, and an app's covers the one they are given */
+    if (cf.scoped != PLAYLISTS && cf.scoped != APP_COVERS) cf.album = 0;
     cf.body =
         widget_factory_create_widget(widget_factory(), "view", cf.page, 0, 0, UI_W, client_h());
     int n = 0;
@@ -921,9 +892,7 @@ static void load_albums(unsigned t0) {
         cf.stock = staged(albums, 0, &n);
         cf_trace(t0, "staged albums=", n, 0);
         if (n > 0) {
-            void *v = split(cf.stock, 0);
-            cf_trace(t0, "split albums=", deque_size(v), 0);
-            cf.stock = album_copies(music_albums(v, 0));
+            cf.stock = album_copies(cover_albums(cf.stock));
             cf_trace(t0, "music_albums albums=", deque_size(cf.stock), 0);
         }
         cf.albums_gen = gen, stock_dups = pod_value(POD_CF_DUP_ALBUMS);
@@ -1518,6 +1487,13 @@ static int sort_saved(void) {
     return SORT_ALBUM;
 }
 
+/* Display always changes the library's order, even over a page of rated albums. */
+static int sort_save(int sort, int rated) {
+    int ok = rated ? BLOB_IO(RATED_SORT_FILE, sort, 1) : BLOB_IO(SORT_FILE, sort, 1);
+    if (!ok) toast(tr("Could not save setting"));
+    return ok;
+}
+
 /* Cover Flow settings' Sort: its label ("Sort: Album"), and a press's next order, saved,
  * which Coverflow takes at its next open (load). */
 const char *coverflow_sort_name(void) { return sort_text(sort_saved()); }
@@ -1526,15 +1502,7 @@ void coverflow_sort_step(void) {
     unsigned i = 0;
     while (all_sorts[i] != sort) ++i;
     sort = all_sorts[(i + 1) % sizeof all_sorts];
-    BLOB_IO(SORT_FILE, sort, 1);
-    cf.resort = 1;
-}
-
-static void sort_save(void) {
-    if (cf.scoped)
-        BLOB_IO(RATED_SORT_FILE, cf.sort, 1);
-    else
-        BLOB_IO(SORT_FILE, cf.sort, 1);
+    if (sort_save(sort, 0)) cf.resort = 1;
 }
 /* The covers again in cf.sort. The stock list is kept, so nothing is queried but the order's own
  * ranking. */
@@ -1547,8 +1515,10 @@ static int resorted(const void *unused) {
 }
 /* The rated albums' Sort card: the next order, saved, still on the Sort card. */
 static int resort(const void *unused) {
-    cf.sort = sort_next(1);
-    sort_save();
+    cf.timer = 0;
+    int sort = sort_next(1);
+    if (!sort_save(sort, 1)) return 0;
+    cf.sort = sort;
     cf.on_sort = 1;
     return resorted(0);
 }
@@ -1565,8 +1535,8 @@ const unsigned char *coverflow_sorts(unsigned *n, int *now) {
  * is left as it is, but Random, dealt again. */
 void coverflow_sort_pick(int sort, void *r) {
     if (sort == cf.sort && (cf.scoped || sort == sort_saved()) && sort != SORT_RANDOM) return;
+    if (!sort_save(sort, cf.scoped)) return;
     cf.sort = sort;
-    sort_save();
     cf.held_id = I(r, REC_ID);
     if (!cf.scoped) cf.resort = 1; /* a page closed before the load reads it at its next open */
     rearm(&cf.timer, resorted, 0);
@@ -1738,10 +1708,9 @@ static void cut_in(void) {
     widget_on(cf.page, EVT_WINDOW_OPEN, cut_in_done, cf.page);
 }
 
-/* Display settings' Artist albums: Coverflow (settings.c): albums, coverflow_split's, as the
- * covers, which the page owns, with the albums of guests (coverflow_artist_songs', or 0; the
- * caller's) as its Also Appears On… card's; 0 when there are none, and albums is the caller's. */
-int coverflow_artist(void *albums, void *guests) {
+/* On success the page takes the artist's albums and favourite songs. The caller keeps guests,
+ * whose albums make up the Also Appears On… card. */
+int coverflow_artist(void *albums, void *guests, void *favs) {
     if (!deque_size(albums)) return 0;
     void *music = _create_deque("stSongInfo");
     deque_init_copy(music, albums);
@@ -1756,7 +1725,7 @@ int coverflow_artist(void *albums, void *guests) {
     else
         cut_in();
     cf.also = appearances(guests, albums);
-    cf.favs = favourites_of(albums);
+    cf.favs = favs;
     deque_destroy(albums);
     albums = music;
     scope_to(ARTIST_ALBUMS, albums);
@@ -1798,8 +1767,10 @@ int coverflow_shows_album(void *r) {
 int coverflow_rated(void) {
     int n;
     void *all = staged(albums, 0, &n), *rated = _create_deque("stSongInfo");
-    if (n > 0) all = split(all, 0);
-    all = music_albums(all, 0);
+    if (n > 0)
+        all = cover_albums(all);
+    else if (deque_size(all))
+        all = music_albums(all, 0); /* A failed stock read left partial rows. */
     deque_init(rated);
     for (unsigned i = 0; i < deque_size(all); ++i)
         if (rate_kept(1, album_id(deque_at(all, i)))) _deque_push_back(rated, deque_at(all, i));
@@ -1888,27 +1859,32 @@ int coverflow_playlists(void *lists) {
 
 /* A card app's covers (addon.c, docs/internals.md#card-apps): its list level's n rows over its
  * page, each a cover from the row's picture, title and subtitle (addon_cover_art,
- * addon_cover_text), no cards. The records are empty: only their count is read. Centre on one
- * (cf.album), or Return (-1), closes them and the page under does the row's press, or goes back
- * (addon_cover_press). */
+ * addon_cover_text), no cards, centred on row at. The records are empty: only their count is read.
+ * Centre on one (cf.album) has the page under do the row's press, or Return (-1) go back
+ * (addon_cover_press); they close unless that press keeps them, an action row's. Covers already up
+ * are drawn again in place, as the playlists' are read again (playlists_again), so the level's new
+ * rows show with no page opened or closed; with no rows they close. */
 static int app_pressed(const void *unused) {
     int row = cf.album;
     cf.timer = 0;
-    window_manager_close_window_force(window_manager(), cf.page);
-    addon_cover_press(row);
+    if (!addon_cover_press(row)) window_manager_close_window_force(window_manager(), cf.page);
     return 0;
 }
-int coverflow_app(int n) {
+int coverflow_app(int n, int at) {
     static const char none[REC_SIZE];
     void *mine = n > 0 ? song_list() : 0;
+    int up = cf.page && cf.scoped == APP_COVERS;
+    if (up && n <= 0) window_manager_close_window_force(window_manager(), cf.page); /* no rows */
     for (int i = 0; mine && i < n; ++i) _deque_push_back(mine, (void *)none);
-    if (!mine || !scoped_open()) {
+    if (!mine || (!up && !scoped_open())) {
         if (mine) deque_destroy(mine);
         return 0;
     }
-    cut_in();
-    scope_to(APP_COVERS, mine);
-    cf.album = 0;
+    if (up)
+        deque_destroy(cf.albums), cf.albums = mine;
+    else
+        cut_in(), scope_to(APP_COVERS, mine);
+    cf.album = at < 0 ? 0 : at < n ? at : n - 1;
     load();
     return 1;
 }
@@ -1919,6 +1895,8 @@ int coverflow_app_at(widget_t *w) {
                ? I(cf.slide, SLIDE_INDEX)
                : -1;
 }
+/* The same whatever is over them: its options' menu, still closing as the level's reply comes. */
+int coverflow_app_row(void) { return coverflow_app_at(cf.page); }
 
 /* The playlists' covers closed, unanimated, for their hold's New Playlist, Select Playlists… and
  * Import Playlists: the Playlists page under them, or 0 when they aren't up. */

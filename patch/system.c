@@ -14,12 +14,13 @@ static struct {
     unsigned card_at;
     int card_read;  /* stock's free space is current for this mount */
     char state[96]; /* the state record last written (state_poll) */
+    /* Only a repeat of the failed state record waits to retry. */
+    unsigned state_failed, state_failed_at;
     /* the boot logo's poll: last check, card seen mounted, its sync thread, its failure to toast */
     unsigned logo_at;
     int logo_mounted;
     volatile int logo_busy;
     const char *volatile logo_err;
-    int config_mutex[6]; /* one settings save at a time: MIPS glibc's zero-initialized mutex */
 } pw __attribute__((section(".scratch")));
 
 /* Standby unloads the card's driver and waits at most 1.55 s for the mount after reloading it, so
@@ -31,14 +32,17 @@ int ringnav_cardmount(void) {
         *(volatile char *)CARD_TOAST = 0;
     else
         pw.card_quiet = 0;
-    /* Stock reads the space only on its first poll. A late mount can leave About at zero
-     * and the cover worker skipping every row. The card marker can precede the mount. */
-    if (g_usblink_status == 2 || access("/tmp/mmc_add", 4))
+#if !M1PLUS
+    /* Stock just checked /tmp/mmc_add and saved the result, except during USB storage.
+     * On its first poll it saves 1 even before the mount, so still wait for /proc/mounts
+     * before refreshing the space for About and the cover worker. */
+    if (g_usblink_status == 2 || I(CARD_STATUS, 0) != 1)
         pw.card_read = 0;
     else if (!pw.card_read && card_mounted()) {
         get_tfcard_memory();
         pw.card_read = 1;
     }
+#endif
     return result;
 }
 
@@ -289,10 +293,21 @@ static void stall_write(unsigned age) {
     p = stall_add(p, last, "wchan ", in);
     stall_read(in, "/proc/self/syscall"); /* "nr args sp pc", "-1 sp pc" or "running" */
     p = stall_add(p, last, "syscall ", in);
+    unsigned arg = 0;
     for (s = in; (s = strstr(s, "0x"));) {
         unsigned long v = 0;
         for (s += 2; (d = *s >= '0' && *s <= '9' ? *s - '0' : (*s | 32) - 'a' + 10) < 16; ++s)
             v = v << 4 | d;
+        /* o32 ioctl's second argument. Match the sample to i2c5 timeouts in the kernel log. */
+        if (++arg == 2 && !strncmp(in, "4054 ", 5) && p + 64 < last) {
+            const char *op = v == 0xc0044d00   ? "volume"
+                             : v == 0xc0044d0d ? "gain"
+                             : v == 0xc0044d19 ? "filter"
+                             : v == 0xc0044d1a ? "power"
+                             : v == 0xc0044d1f ? "mute"
+                                               : 0;
+            if (op) p += snprintf(p, 64, "DAC %s at %u ms monotonic\n", op, stall.at + age);
+        }
         sp = pc, pc = v; /* the last two */
     }
     stall_read(in, "/proc/meminfo");
@@ -376,19 +391,37 @@ static void state_poll(void) {
                      g_backlight_status ? "on" : "off", pw.suspended ? "suspending" : "running",
                      g_usbdet_value ? "in" : "out", pct > 100 ? 100 : pct, play[ps < 4 ? ps : 0],
                      out[ow < 3 ? ow : 0]);
-    if (!tk_strcmp(s, pw.state)) return;
-    blob_io(STATE_FILE, STATE_FILE ".tmp", s, (unsigned)n, 1); /* once a change: not each pass */
-    memcpy(pw.state, s, n + 1);
+    if (!tk_strcmp(s, pw.state)) {
+        pw.state_failed = 0;
+        return;
+    }
+    /* Back off only for the same record. A change, including suspend, goes at once. */
+    unsigned key = fnv(FNV_SEED, (const unsigned char *)s) | 1;
+    if (pw.state_failed == key && (unsigned)time_now_ms() - pw.state_failed_at < 30000) return;
+    if (blob_io(STATE_FILE, STATE_FILE ".tmp", s, (unsigned)n, 1)) {
+        memcpy(pw.state, s, n + 1);
+        pw.state_failed = 0;
+    } else {
+        pw.state_failed = key;
+        pw.state_failed_at = (unsigned)time_now_ms();
+    }
 }
+
+/* Before each clean end and Standby's suspend, which the battery may not outlast. */
+static void flush_saves(void) {
+    volume_save_flush();
+    ringnav_places_save();
+    playback_flush();
+    xfade_save(); /* the slider page's, open as Power is held */
+}
+
 /* A clean end: power-off, Restart, a firmware update, a takeover. Nothing to report at the next
  * boot.
  */
 void ringnav_clean_end(void) {
     /* every call's: an update's dialog is a clean end as it opens, and its reboot one more */
-    volume_save_flush();
-    playback_flush(); /* a skip's place still held: a stopped Restart saves no queue of its own */
-    xfade_save();     /* the slider page's, open as Power is held */
-    shelf_settle();   /* the App Store's job, never cut placing: at the update's reboot too */
+    flush_saves();
+    shelf_settle(); /* the App Store's job, never cut placing: at the update's reboot too */
     if (pw.ended) return;
     pw.ended = 1;
     wdt_set(0);
@@ -439,59 +472,110 @@ void reboot_record(void *caller) {
  * every boot, and ringnav_output the volume at each Bluetooth connect and disconnect. An empty one
  * always is, as it reads like a missing key.
  * One save runs at a time: /tmp/tmp.cfg and the copy are one name each. Every save is the UI
- * thread's today, so the mutex is for the first one a worker makes.
- *
- * ponytail: the check counts lines, it doesn't compare them: a copy cut inside its last line
- * passes, and so does one a line or two short when the save added a key or a section. Compare the
- * copy with the file line by line if one is ever seen. */
-/* A file's lines that toolsWriteConfig keeps: one with a character in it and no NUL (it drops a
- * blank line, and a NUL ends what it reads of one). With `sync`, once the file is on the flash;
- * a folder has none and is synced alone. -1 when it can't be opened or synced. */
-static int kept_lines(const char *path, int sync) {
-    char buf[256];
-    int n, count = 0, held = 0; /* held, this line: 1 a character seen, -1 a NUL */
-    void *f = fopen(path, "rb");
-    if (!f) return -1;
-    if (sync && fsync(fileno(f)))
-        count = -1;
-    else {
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0)
-            for (int i = 0; i < n; i++)
-                if (buf[i] == '\n')
-                    count += held > 0, held = 0;
-                else if (!buf[i])
-                    held = -1;
-                else if (!held && (unsigned char)buf[i] > ' ')
-                    held = 1;
-        count += held > 0; /* a last line without its newline */
+ * thread's today, so the mutex is for the first one a worker makes. */
+int config_mutex[6] __attribute__((section(".scratch"))); /* MIPS glibc's zeroed mutex */
+
+/* Next line stock keeps, skipping blank and NUL lines: 1 with a newline, 2 without (the
+ * last line or a full buffer), 0 at EOF, -1 on a read error. */
+int config_line(config_reader *r) {
+    unsigned n = 0;
+    int nul = 0;
+    for (;;) {
+        if (r->at == r->end) {
+            r->at = 0;
+            r->end = fread(r->buf, 1, sizeof r->buf, r->f);
+            if (!r->end && ferror(r->f)) return -1;
+        }
+        int c = r->end ? (unsigned char)r->buf[r->at++] : '\n';
+        if (c == '\n') {
+            if (n && r->line[n - 1] == '\r') n--;
+            if (n && !nul) {
+                r->line[n] = 0;
+                return r->end ? 1 : 2;
+            }
+            if (!r->end) return 0;
+            n = nul = 0;
+        } else if (!c) {
+            if (r->strict) return -1;
+            nul = 1;
+        } else if (!nul && (n || c > ' ')) {
+            if (n == sizeof r->line - 1) {
+                r->at--;
+                r->line[n] = 0;
+                return 2;
+            }
+            r->line[n++] = (char)c;
+        }
     }
-    fclose(f);
-    return count;
+}
+
+/* Walk both files in order. Stock's writer matches "[section]" and "key=" with strncmp,
+ * replaces the first match, inserts before the next section or appends a new section. */
+static int config_matches(config_reader *old, config_reader *copy, const char *section,
+                          const char *key, const char *value) {
+    char header[256], entry[256];
+    if ((unsigned)snprintf(header, sizeof header, "[%s]", section) >= sizeof header ||
+        (unsigned)snprintf(entry, sizeof entry, "%s=%s", key, value) >= sizeof entry)
+        return 0;
+    int inside = 0, written = 0;
+    for (;;) {
+        int have = config_line(old);
+        if (have < 0) return 0;
+        int boundary = !have || old->line[0] == '[';
+        if (!written && inside && (boundary || !strncmp(old->line, entry, strlen(key) + 1))) {
+            if (config_line(copy) != 1 || strcmp(copy->line, entry)) return 0;
+            written = 1;
+            if (!boundary) continue;
+        }
+        if (!have) break;
+        if (boundary) inside = !strncmp(old->line, header, strlen(header));
+        if (config_line(copy) != have || strcmp(old->line, copy->line)) return 0;
+    }
+    if (!written && (config_line(copy) != 1 || strcmp(copy->line, header) ||
+                     config_line(copy) != 1 || strcmp(copy->line, entry)))
+        return 0;
+    return config_line(copy) == 0;
+}
+
+static int config_whole(const char *path, const char *fresh, const char *section, const char *key,
+                        const char *value) {
+    config_reader old = { .f = fopen(path, "rb") }, copy = { .f = fopen(fresh, "rb") };
+    int ok = old.f && copy.f && !fsync(fileno(copy.f)) &&
+             config_matches(&old, &copy, section, key, value);
+    if (old.f && fclose(old.f)) ok = 0;
+    if (copy.f && fclose(copy.f)) ok = 0;
+    return ok;
+}
+void sync_directory(const char *path) {
+    void *dir = fopen(path, "rb");
+    if (dir) fsync(fileno(dir)), fclose(dir);
 }
 int ringnav_config_write(const char *path, const char *section, const char *key,
                          const char *value) {
     char fresh[300], held[256] = ""; /* toolsReadConfig's line: 255 bytes at most */
     int result = -1;
-    pthread_mutex_lock(pw.config_mutex);
+    pthread_mutex_lock(config_mutex);
     if (*value) toolsReadConfig(path, section, key, held, "");
     if (*value && !strcmp(held, value))
         result = 0; /* what toolsReadConfig's callers read already */
-    else if (access(path, 0) || snprintf(fresh, sizeof fresh, "%s.new", path) >= (int)sizeof fresh)
-        result = stock_config_write_trampoline(path, section, key, value);
-    else {
-        int had = kept_lines(path, 0);
-        int now = had < 0 || toolsCopyFile(path, fresh) < 0 ||
-                          stock_config_write_trampoline(fresh, section, key, value)
-                      ? -1
-                      : kept_lines(fresh, 1);
-        if (now > 0 && now >= had && !rename(fresh, path)) {
+    else if (access(path, 0)) {
+        /* Only a missing file is safe for stock to open with "w". */
+        if (*__errno_location() == 2 /* ENOENT */)
+            result = stock_config_write_trampoline(path, section, key, value);
+    } else if ((unsigned)snprintf(fresh, sizeof fresh, "%s.new", path) < sizeof fresh) {
+        if (toolsCopyFile(path, fresh) >= 0 &&
+            !stock_config_write_trampoline(fresh, section, key, value) &&
+            config_whole(path, fresh, section, key, value) && !rename(fresh, path)) {
             char *slash = strrchr(fresh, '/');
             result = 0;
-            if (slash) *slash = 0, kept_lines(fresh, 1); /* the folder: the rename, on the flash */
+            if (slash) {
+                *slash = 0;
+                sync_directory(fresh);
+            }
         } else
             unlink(fresh);
     }
-    pthread_mutex_unlock(pw.config_mutex);
+    pthread_mutex_unlock(config_mutex);
     return result;
 }
 /* Standby limit (docs/internals.md#standby-limit): device_standby puts the radios, the card and the
@@ -525,9 +609,7 @@ int ringnav_standby(void) {
     unsigned start = st.standby_limit ? rtc_now() : 0;
     unsigned alarm = start + standby_hours[st.standby_limit] * 3600;
     int armed = start && rtc_alarm(0) && rtc_alarm(alarm);
-    volume_save_flush(); /* the battery may not last the suspend */
-    playback_flush();
-    xfade_save();
+    flush_saves();
     pw.suspended = 1;
     state_poll(); /* the record a resume that never comes leaves behind */
     wdt_set(0);   /* it would count through the suspend */

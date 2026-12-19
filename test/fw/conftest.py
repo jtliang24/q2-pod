@@ -110,8 +110,8 @@ def library(tmp_path_factory):
 
 
 @pytest.fixture
-def fw(library, tmp_path):
-    loaded = host.Fw(library, tmp_path)
+def fw(library):
+    loaded = host.Fw(library)
     # page_list sizes its rows by its title label's fields (I(t, W_H)): a zeroed widget to read
     label = C.create_string_buffer(0x400)
     loaded.mock('hscroll_label_create', lambda *_: C.addressof(label))
@@ -356,6 +356,7 @@ class Deques:
         fw.mock('fw_deque_size', lambda q, *_: len(self[q]))
         fw.mock('fw_deque_at', lambda q, i, *_: self[q][i])
         fw.mock('fw__deque_push_back', lambda q, v, *_: self[q].append(v))
+        fw.mock('fw_deque_pop_back', lambda q, *_: self[q].pop() and 0)
         fw.mock('fw_deque_clear', lambda q, *_: self[q].clear())
         fw.mock('fw_deque_assign', lambda q, other, *_: self.assign(q, other))
         fw.mock('fw_deque_init_copy', lambda q, other, *_: self.assign(q, other))
@@ -385,6 +386,7 @@ class Rows(Deques):
         self.held, self.copies, self.peak = set(), {}, 0
         fw.mock('fw__create_deque', lambda name, *_: self.rows() if C.string_at(name) == b'stSongInfo' else self.new())
         fw.mock('fw__deque_push_back', lambda q, v, *_: self.push(q, v))
+        fw.mock('fw_deque_pop_back', lambda q, *_: self.pop(q))
         fw.mock('fw_deque_clear', lambda q, *_: self.free(q))
         fw.mock('fw_deque_destroy', lambda q, *_: self.free(q) or self.lists.pop(q & 0xffffffff) and 0)
 
@@ -402,6 +404,11 @@ class Rows(Deques):
             self.copies[v] = copy
             self.peak = max(self.peak, self.live())
         self[q].append(v)
+
+    def pop(self, q):
+        v = self[q].pop()
+        if (q & 0xffffffff) in self.held:
+            del self.copies[v]
 
     def free(self, q):
         if (q & 0xffffffff) in self.held:
@@ -576,7 +583,7 @@ class Game(C.Structure):
 
 
 # Fixtures and fakes the navigation, playback and player tests share.
-OWN_STATE = {'setting_edit': 'ed', 'library_pages': 'lp', 'settings': 'sg', 'now_playing': 'ng', 'carousel': 'ca'}  # a file's own struct
+OWN_STATE = {'setting_edit': 'ed', 'library_pages': 'lp', 'settings': 'sg', 'now_playing': 'ng', 'carousel': 'ca', 'marquee': 'mq'}  # a file's own struct
 
 
 @pytest.fixture(scope='module')

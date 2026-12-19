@@ -1819,7 +1819,7 @@ def test_save_queue_as_playlist(hold, recs, fw, ui, tmp_path, failure):
         if failure == 'insert error':
             db.execute("create trigger fail before insert on playlist when new.time=120 "
                        "begin select raise(abort, 'write failed'); end;")
-    real_sqlite(fw, path)
+    _, sqls = real_sqlite(fw, path)
     hold.card.files[first] = b''
     if failure != 'missing track':
         hold.card.files[second] = b''
@@ -1839,6 +1839,7 @@ def test_save_queue_as_playlist(hold, recs, fw, ui, tmp_path, failure):
             assert db.execute('select count(*) from playlist').fetchone() == (1,)
             assert ui.toasts == ['Queue unchanged' if failure == 'queue changed' else 'Could not save playlist']
         else:
+            assert sum(q.startswith(b'select id from playlist') for q in sqls) == 1
             assert db.execute('select filename from playlist where id=0').fetchone() == ('Queue 2',)
             assert saved == [(first, "It's here", 0, 0, 0), (second, 'Cue.flac', 2, 120, 155),
                              (first, "It's here", 0, 0, 0)]
@@ -2161,7 +2162,9 @@ def test_a_play_next_stocks_shuffle_holds_goes_first_in_up_next(hold, recs, ui, 
     hold.choose('Play Next')  # Song 0, playing, once more after itself
     ui.due('qm_lit'), ui.due('qm_blinked')  # the row's blink, then the menu closes
     hold.choose('View Queue')
-    assert ui.nodes[ui.top()].name == 'upnext_page' and up_next_rows(ui)[:2] == ['\u25b6 Song 0', 'Song 0']  # playing, then next
+    assert ui.nodes[ui.top()].name == 'upnext_page' and up_next_rows(ui) == ['\u25b6 Song 0', 'Song 0']  # playing, then next
+    assert fw.fn('playback_stock_shuffle', C.c_int)() == 1
+    assert fw.fn('shuffle_forced', C.c_int)() == 1  # still queued for the actual Next
 
 
 SHUFFLE = ['Off', 'All Songs', 'Songs in Album', 'Albums', 'Albums and Songs']  # stock's play modes, in its order
@@ -2194,6 +2197,26 @@ def test_a_choice_picked_is_played_and_ticked_next_time(hold, recs, ui, fw):
     assert hold.menu() == PLAYING_ROWS  # the next hold is the menu again, not the choice
     hold.pick('Repeat')
     assert ticked_rows(ui, hold.view()) == ['Repeat All']
+
+
+class Mn(C.Structure):
+    """addon.c's options (mn): the rows an action's reply gave, for the hold menu."""
+    _fields_ = [('n', C.c_int), ('row', C.c_int), ('title', C.c_char * 128), ('text', (C.c_char * 64) * 6),
+                ('op', (C.c_char * 16) * 6), ('ctx', (C.c_char * 160) * 6)]
+
+
+def test_a_card_app_s_options_are_the_menu_s_rows_under_its_row_s_title_and_a_pick_closes_it(hold, ui, fw):
+    """qm_app: the dialog as a choice's, with no record and no row ticked; the pick is addon.c's (addon_menu_pick,
+    which sends nothing here: no app's page is open)."""
+    ui.window('addon_page')
+    mn = fw.var('addon__mn', Mn)
+    mn.n, mn.title = 2, b'Song 2'
+    mn.text[0].value, mn.text[1].value = b'Play Next', b'Remove from Queue'
+    fw.fn('qm_app', None)()
+    assert hold.menu() == ['Play Next', 'Remove from Queue'] and hold.title() == 'Song 2'
+    assert ticked_rows(ui, hold.view()) == [] and ui.nodes[hold.view()].props['_ringnav_index'] == 0
+    hold.pick('Remove from Queue')
+    assert hold.dialog not in ui.stack and not ui.toasts
 
 
 def test_classic_draws_the_menu_as_the_flip_panel_centred_under_the_bar(fw, ui, st, recs, mcl):
@@ -2482,6 +2505,7 @@ def test_a_row_of_songs_adds_the_songs_play_next_would_queue(hold, recs, ui, st,
     assert all(ui.handlers(r, EVT_CLICK) == [ui.fn('qm_playlist_pick')] for r in rows)  # never stock's pick
     pick(ui, rows[0])
     assert lists.calls == [(cls, r, 1) for r in songs] and lists.paths(1) == [field(r, REC_PATH) for r in songs]
+    assert not fw.calls('checkPlayListExist')  # the count grew, so no second lookup of the first song
     assert ui.toasts == ['Added to Playlist'] and not st('qm_playlist', C.c_void_p).value
 
 
@@ -2962,6 +2986,15 @@ def test_a_hold_on_homes_cover_flow_row_opens_displays_cover_flow_page(hold, rec
     ui.routes['systemset/display_page'] = lambda ctx: seen.append(fw.var('settings__display_sub', C.c_int).value)
     assert hold.hold() == (STOP if opened else 0)  # another row's hold stays stock's
     assert seen == opened and hold.menu() is None
+
+
+@pytest.mark.parametrize('image', ('img_library', 'img_localmusic'))
+def test_a_hold_on_homes_library_row_opens_update_library(hold, recs, ui, image):
+    hold.songs_page('home_page', [recs(), recs()], sel=1, showlist=False)
+    ui.nodes[ui.kids(ui.kids(hold.list)[1])[0]].name = image
+    ui.routes['updatemusic_page'] = lambda ctx: ui.window('updatemusic_page')
+    assert hold.hold() == STOP
+    assert ui.nodes[ui.top()].name == 'updatemusic_page' and hold.menu() is None
 
 
 @pytest.mark.parametrize('cls, field_', [(0xf004, 'artist'), (0xf005, 'composer'), (0xf006, 'genre')])
@@ -3870,6 +3903,16 @@ def test_counts_that_could_not_be_read_are_never_written_over(fw, player, recs, 
     failing[0], player.card.fail_open = False, 0  # read again at the next count
     counted(player, '/mnt/mmc/Music/b.flac')
     assert plays(player.card.files[PLAYS_FILE]) == [(key_of('/mnt/mmc/Music/b.flac'), 1), (key_of('/mnt/mmc/Music/old.flac'), 9)]
+
+
+def test_a_failed_play_count_write_retries_at_a_clean_end(fw, player, recs):
+    player.recs = recs
+    player.card.fail_rename = True
+    counted(player, '/mnt/mmc/Music/a.flac')
+    assert PLAYS_FILE not in player.card.files
+    player.card.fail_rename = False
+    fw.fn('ringnav_clean_end', None)()
+    assert plays(player.card.files[PLAYS_FILE]) == [(key_of('/mnt/mmc/Music/a.flac'), 1)]
 
 
 def test_a_short_counts_file_keeps_what_it_holds(player, recs):

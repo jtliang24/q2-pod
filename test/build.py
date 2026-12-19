@@ -384,17 +384,25 @@ def logo_check():
         assert shown() == str(user)  # the card's logo wins in either mode
         user.unlink()
         config.write_text('[IPOD]\nLIGHT=2\n')  # Auto: light from 07:00 to 18:59 by the clock
-        def at(hour): return subprocess.run(['sh', '-c', script.replace('$(TZ=$z date +%H)', hour)], check=True, capture_output=True, text=True).stdout.strip()
-        assert at('06') == str(dark) and at('07') == str(light) and at('18') == str(light) and at('19') == str(dark)
-        # Auto reads the hour in the saved zone: only the zone's own TZ gets a light hour
+        def at(hhmm): return subprocess.run(['sh', '-c', script.replace('$(TZ=$z date +%H%M)', hhmm)], check=True, capture_output=True, text=True).stdout.strip()
+        assert at('0659') == str(dark) and at('0700') == str(light) and at('1859') == str(light) and at('1900') == str(dark)
+        config.write_text('[IPOD]\nLIGHT=2\nLIGHTFROM=805\nLIGHTUNTIL=1630\n')
+        assert at('0804') == str(dark) and at('0805') == str(light) and at('1629') == str(light) and at('1630') == str(dark)
+        config.write_text('[IPOD]\nLIGHT=2\nLIGHTFROM=2215\nLIGHTUNTIL=545\n')
+        assert at('2215') == str(light) and at('0000') == str(light) and at('0545') == str(dark)
+        config.write_text('[IPOD]\nLIGHT=2\nLIGHTFROM=0\nLIGHTUNTIL=0\n')
+        assert at('0000') == str(dark) and at('1200') == str(dark)
+        config.write_text('[IPOD]\nLIGHT=2\nLIGHTFROM=7:30\nLIGHTUNTIL=2360\n')
+        assert at('0659') == str(dark) and at('0700') == str(light) and at('1900') == str(dark)
+        # Only the saved zone's TZ gets a light hour
         for i, (_, zone) in enumerate(TIMEZONES):
             config.write_text(f'[SYSSET]\nTIMEZONE={i}\n[IPOD]\nLIGHT=2\n')
-            fake = f'''date() {{ [ "$TZ" = '{zone}' ] && echo 12 || echo 22; }}; '''
+            fake = f'''date() {{ [ "$TZ" = '{zone}' ] && echo 1200 || echo 2200; }}; '''
             assert subprocess.run(['sh', '-c', fake + script], check=True, capture_output=True, text=True).stdout.strip() == str(light), zone
         # No saved zone, or one past the list: stock's default, as the player reads it (config_init)
         for text in ('[IPOD]\nLIGHT=2\n', f'[SYSSET]\nTIMEZONE={len(TIMEZONES)}\n[IPOD]\nLIGHT=2\n'):
             config.write_text(text)
-            fake = f'''date() {{ [ "$TZ" = '{TIMEZONES[22][1]}' ] && echo 12 || echo 22; }}; '''
+            fake = f'''date() {{ [ "$TZ" = '{TIMEZONES[22][1]}' ] && echo 1200 || echo 2200; }}; '''
             assert subprocess.run(['sh', '-c', fake + script], check=True, capture_output=True, text=True).stdout.strip() == str(light)
     print('Boot logo: the saved card logo, else the light splash under Light Mode, else the built-in one, passed.')
 logo_check()
@@ -446,6 +454,135 @@ def mount_check():
     print('Card mount: for the card apps\' uid, else as stock mounts it, and stock\'s own lines after a failed q2mount, passed.')
 mount_check()
 
+def library_queries(stock, demo):
+    """V1.39's format strings in place. Its existence callback wants 18 columns and only needs one row."""
+    import sqlite3
+    from build import fileoff, word, QUOTE_SIZES
+
+    # Every reader that passed strlen to toolsReplceQuote now passes its field's capacity.
+    assert sum(map(len, QUOTE_SIZES.values())) == 26
+    for capacity, sites in QUOTE_SIZES.items():
+        for site in sites:
+            assert word(demo, site) == 0x24020000 | capacity
+
+    def query(image, address, *args):
+        off = fileoff(image, address)
+        return image[off:image.index(0, off)].decode() % args
+
+    with sqlite3.connect(':memory:') as db:
+        db.execute(query(stock, 0x791570, 'playlist'))
+        db.executemany('insert into playlist(filename,fileurl,time,time_end,cd_num) values(?,?,?,?,?)',
+                       [("it's.flac", "/m/it's.flac", 10, 20, dest) for dest in (1, 2, 1)])
+        for addr, extra in ((0x791b70, ()), (0x791bc4, (1,)), (0x791bc4, (3,))):
+            for cue, end in ((10, 20), (0, 20), (10, 30)):
+                args = ('playlist', "it''s.flac", "/m/it''s.flac", cue, end, *extra)
+                before = db.execute(query(stock, addr, *args)).fetchall()
+                after = db.execute(query(demo, addr, *args)).fetchall()
+                assert after == before[:1] and all(len(row) == 18 for row in after)
+        count = query(demo, 0x791c74, 'playlist')
+        assert db.execute(count).fetchall() == [(3,)]
+        assert 'Count' in [row[1] for row in db.execute('explain ' + count)]
+
+def pressure_filter(module):
+    """Two tslib readers in the same process. Stub malloc, parameter parsing and the raw sample count."""
+    import struct
+    from unicorn import Uc, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_HOOK_CODE
+    from unicorn.mips_const import UC_MIPS_REG_A0, UC_MIPS_REG_RA, UC_MIPS_REG_SP, UC_MIPS_REG_T9, UC_MIPS_REG_V0
+
+    u = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32)
+    u.mem_map(0, 0x40000)
+    u.mem_write(0, module)
+    def words(at, *values):
+        u.mem_write(at, struct.pack('<%dI' % len(values), *values))
+    words(0x10b7c, 0x10000)  # relocated GOT
+    words(0x10ba8, 0x20000, 0x20010)
+    words(0x20000, 0x03e00008, 0)
+    def allocate(cpu, address, size, ctx):
+        assert cpu.reg_read(UC_MIPS_REG_A0) == 36
+        cpu.reg_write(UC_MIPS_REG_V0, dev)
+    u.hook_add(UC_HOOK_CODE, allocate, begin=0x20000, end=0x20000)
+    words(0x20010, 0x03e00008, 0x24020000)  # parse succeeds
+    words(0x20020, 0x03e00008, 0x24020001)  # one raw sample in the caller's buffer
+    words(0x2010c, 0x20110)
+    words(0x20110, 0x20020)
+    def call(pc, *args):
+        for i, v in enumerate(args): u.reg_write(UC_MIPS_REG_A0+i, v)
+        u.reg_write(UC_MIPS_REG_SP, 0x3fff0)
+        u.reg_write(UC_MIPS_REG_T9, pc)
+        u.reg_write(UC_MIPS_REG_RA, 0x30000)
+        u.emu_start(pc, 0x30000, count=500)
+        return u.reg_read(UC_MIPS_REG_V0)
+    wheel, screen, sample = 0x21000, 0x22000, 0x23000
+    for dev in (wheel, screen):
+        u.mem_write(dev, b'X'*40)
+        assert call(0x954, 0, 0) == dev
+        assert u.mem_read(dev+12, 4) == struct.pack('<I', 0x10b64)
+        words(dev+4, 0x20100)
+    def read(dev, x=0, y=0):
+        words(sample, x, y, int(bool(x)))
+        if call(0x7dc, dev, sample, 1): return struct.unpack('<3I', u.mem_read(sample, 12))
+    for first, second in ((wheel, screen), (screen, wheel)):
+        assert read(first) is None
+        assert read(wheel, 50) == (50, 0, 1) and read(screen, 162, 203) == (162, 203, 1)
+        for dev in (first, second):
+            assert read(dev) == ((50, 0, 0) if dev == wheel else (162, 203, 0))
+            assert read(dev) is None  # the remote's extra BTN_TOUCH release
+            assert u.mem_read(dev+36, 4) == b'XXXX'
+
+def dac_filter(module):
+    """Run V1.39's relocated dac_set_filter with I²C transfers and msleep recorded."""
+    import struct
+    from unicorn import Uc, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_HOOK_CODE
+    from unicorn.mips_const import UC_MIPS_REG_A0, UC_MIPS_REG_RA, UC_MIPS_REG_SP, UC_MIPS_REG_V0
+
+    text, bss, rodata, sleep = 0x10000, 0x20000, 0x30000, 0x40000
+    u = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32)
+    u.mem_map(text, 0x50000)
+    u.mem_write(text, module[0x70:0x70+0x1e80])
+    u.mem_write(rodata, module[0x2890:0x3090])
+    assert u.mem_read(text+0x1b5c, 4) == struct.pack('<I', 0x2c820005)
+    # Page-aligned bases leave the low half of each relocation intact.
+    for i, (sym, base) in enumerate(((18, bss), (194, sleep), (10, rodata), (3, text))):
+        hi, a, lo, b = struct.unpack_from('<4I', module, 0x6294+16*i)
+        assert (a, lo, b) == (sym*256+5, hi+4, sym*256+6) and 0x12ec <= hi < 0x1400
+        u.mem_write(text+hi, struct.pack('<H', base >> 16))
+    assert not any(module[0x62d4:0x633c])
+    writes = []
+    def call(cpu, address, size, ctx):
+        chip, reg, value = (cpu.reg_read(UC_MIPS_REG_A0+i) for i in range(3))
+        writes.append(chip if address == sleep else (chip, reg, value))
+        cpu.reg_write(UC_MIPS_REG_V0, int(len(writes) != failed))
+    for address in (text+0x2e8, sleep):
+        u.mem_write(address, struct.pack('<II', 0x03e00008, 0))  # jr ra; nop
+        u.hook_add(UC_HOOK_CODE, call, begin=address, end=address)
+    def run(old, new, power=2, clock=1, fail=0):
+        nonlocal failed
+        failed = fail
+        writes.clear()
+        u.mem_write(bss+0x56, bytes([old]))
+        u.mem_write(bss+0x61, bytes([clock, power]))
+        u.reg_write(UC_MIPS_REG_A0, new)
+        u.reg_write(UC_MIPS_REG_RA, 0x50000)
+        u.reg_write(UC_MIPS_REG_SP, 0x5fff0)
+        u.emu_start(text+0x12ec, 0x50000, count=1000)
+        assert u.reg_read(UC_MIPS_REG_SP) == 0x5fff0
+        return u.mem_read(bss+0x56, 1)[0]
+    def chips(reg, val):
+        return [(i, reg, val) for i in (0x31, 0x32, 0x30, 0x33)]
+    failed = 0
+    mute, release = chips(0x90003, 0xa3), chips(0x90003, 0xa0)
+    for old in range(5):
+        for new, val in enumerate((0x42, 0xc2, 0x02, 0x82, 0x22)):
+            change = chips(0x90000, val)
+            assert run(old, new) == new
+            assert writes == (mute + [150] + change + release if 4 in (old, new) else change)
+    for i in range(1, 5):
+        assert run(2, 4, fail=i) == 2 and writes == mute + release
+        assert run(4, 1, fail=i+5) == 4 and writes[-4:] == release
+    assert run(0, 4, power=1) == 4 and not writes
+    assert run(4, 1, clock=0) == 1 and not writes
+    assert run(1, 255) == 0 and writes == chips(0x90000, 0x42)
+
 def validate_assets(directory):
     import functools, json, struct, subprocess
     from build import sha, run, fileoff, symbols, BLUEALSA, GRADIENT_LEAF, WM_PAINT_LEAF, QUEUE_LEAF, HELPER, HELPER_LIKE, BOOT, BOOT_HOOK, REMOTE, REMOTE_HOOK, LOG_HOOK, WHEEL_LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, LOGO_LIGHT, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, RTC_WRITE, RTC_READ, WIFI_LPS, HOOKS, WATCHDOG, WATCHDOG_SLEEP, DROP_CACHES, STREAM_POLL_CALLS, TIDAL_URL_COPY, DARK_POLLS, WHEEL_TS_READ, PDR
@@ -457,6 +594,12 @@ def validate_assets(directory):
     manifest = json.loads((directory/'manifest.json').read_text())
     stock = (directory/'stock-demo').read_bytes()
     demo = (directory/'demo').read_bytes()
+    payload_symbols = symbols(directory/'patch.elf')
+    from build import BASE, SCRATCH, SCRATCH_MAX, ROOTFS_FREE_MIN
+    assert manifest['payload_room'] == SCRATCH - BASE - (directory/'patch.bin').stat().st_size
+    assert manifest['state_room'] == SCRATCH + SCRATCH_MAX - payload_symbols['__scratch_end']
+    assert manifest['rootfs_room'] == (directory/'stock.squashfs').stat().st_size - (directory/'rootfs.squashfs').stat().st_size - ROOTFS_FREE_MIN
+    library_queries(stock, demo)
     from build import patch_timezones, TIMEZONES, CJK, english_ui
     zones = bytearray(stock)
     patch_timezones(zones)
@@ -483,7 +626,7 @@ def validate_assets(directory):
     assert demo.index(WIFI_LPS[1]) == stock.index(WIFI_LPS[0]) == 0x389fdd - 25 and WIFI_LPS[0] not in demo
     assert [i for i in range(0x389fb0, 0x38a010) if demo[i] != stock[i]] == [0x389fdd] and demo[0x389fdd:0x389fde] == b'2'
     off = fileoff(stock, HOOKS['networkGetWifiSignal'][0])
-    assert demo[off:off+8] == j(symbols(directory/'patch.elf')['ringnav_wifi_signal']).to_bytes(4, 'little') + bytes(4)
+    assert demo[off:off+8] == j(payload_symbols['ringnav_wifi_signal']).to_bytes(4, 'little') + bytes(4)
     # The slide hint names a stock animator and gives it a duration (a missing one means stock's 500 ms).
     assert re.fullmatch(r'htranslate\(duration=\d+\)', SLIDE) and b'\0htranslate\0' in stock
     # The animated lookup pages need synchronous unwind.
@@ -495,7 +638,7 @@ def validate_assets(directory):
     # leaves are window_manager_paint (card games), style_get_gradient and main_loop_queue_event.
     for address, name in [*(h[:2] for h in HOOKS.values()), WM_PAINT_LEAF[1:3], GRADIENT_LEAF[1:3], QUEUE_LEAF[1:3]]:
         off = fileoff(stock, address)
-        assert demo[off:off+8] == j(symbols(directory/'patch.elf')[name]).to_bytes(4, 'little') + bytes(4)
+        assert demo[off:off+8] == j(payload_symbols[name]).to_bytes(4, 'little') + bytes(4)
     from build import AUDIO_EXTENSION_CALLS
     for entry, address in zip(manifest['audio_extension_calls'], AUDIO_EXTENSION_CALLS, strict=True):
         off = fileoff(stock, address)
@@ -506,11 +649,19 @@ def validate_assets(directory):
     changed = manifest['changed_assets']
     xx = 'release/assets/default/raw/images/xx/'
     STOCK_NAMED_ICONS = ('menu_coverflow.png', 'menu_coverflowdown.png')
+    # Read the packed images independently of the builder. Multiple layout checks revisit
+    # the same small UI assets, but there's no need to hold onto the player, libraries or fonts.
+    pages = {}
     def read(image, rel):
-        return subprocess.check_output(['unsquashfs', '-cat', str(directory/image), rel])
+        key = image, rel
+        if key not in pages:
+            data = subprocess.check_output(['unsquashfs', '-processors', '1', '-cat', str(directory/image), rel])
+            if not rel.endswith('.bin'): return data
+            pages[key] = data
+        return pages[key]
     # Stock's other executables and libraries ship their .pdr zeroed too (build.py zero_pdr), each otherwise stock's;
     # hciplayer's, patched, too.
-    from build import zero_pdr
+    from build import zero_pdr, DAC_CODEC, patch_dac_filter, PTHRES, patch_pthres
     for rel in ('usr/bin/shairport', 'release/bin/libawtk.so', 'usr/lib/libasound.so.2.0.0'):
         old = read('stock.squashfs', rel)
         assert read('rootfs.squashfs', rel) == zero_pdr(old, rel) != old, rel
@@ -526,7 +677,8 @@ def validate_assets(directory):
     assert zero_pdr(player, 'hciplayer') == player
     # Every stock UI asset with Chinese text is given in English (english_ui), the edited ones after their edit.
     ui = 'release/assets/default/raw/ui/'
-    chinese = {l.removeprefix('squashfs-root/'+ui) for l in run('unsquashfs', '-l', directory/'stock.squashfs').splitlines()
+    stock_listing = run('unsquashfs', '-l', directory/'stock.squashfs').splitlines()
+    chinese = {l.removeprefix('squashfs-root/'+ui) for l in stock_listing
                if l.startswith('squashfs-root/'+ui) and l.endswith('.bin') and l.removeprefix('squashfs-root/') not in STOCK_EQ + STOCK_PAGES}
     chinese = {rel for rel in chinese if CJK.search(read('stock.squashfs', ui+rel).decode('utf-8', 'replace'))}
     assert chinese and {'testmode/test_key.bin', 'kb_default_t9.bin', 'dialog/search_dialog.bin'} <= chinese
@@ -544,7 +696,7 @@ def validate_assets(directory):
     patched_ui = set(UI_ASSETS)
     assert set(changed) == {ui+p for p in patched_ui | set(STOCK_ROWS) | chinese} | {
         'release/assets/default/raw/styles/'+p for p in AUDIT['styles']} | {
-        xx+n for n in SETTINGS_ICONS | QUIET_ICONS | STATUS_ICONS | ART_PLACEHOLDERS} | {'release/assets/default/raw/strings/en_US.bin', FONT, TAG_C, TAGLIB, *WEB} | {
+        xx+n for n in SETTINGS_ICONS | QUIET_ICONS | STATUS_ICONS | ART_PLACEHOLDERS} | {'release/assets/default/raw/strings/en_US.bin', FONT, TAG_C, TAGLIB, DAC_CODEC, PTHRES, *WEB} | {
         'usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')} | {
         xx+n for n in STOCK_NAMED_ICONS}
     master = (ROOT/'assets/icons/default_album_home.png').read_bytes()
@@ -574,6 +726,16 @@ def validate_assets(directory):
         assert read('rootfs.squashfs', xx+name) == (ROOT/'assets/icons'/name).read_bytes(), name
     for name in STOCK_NAMED_ICONS:  # stock V1.39's Album Wall card icons have Cover Flow's names: ours take their place
         assert name in ICONS and changed[xx+name] == dict(original_sha256=sha(read('stock.squashfs', xx+name)), sha256=sha((ROOT/'assets/icons'/name).read_bytes()))
+    old, new = read('stock.squashfs', DAC_CODEC), read('rootfs.squashfs', DAC_CODEC)
+    assert changed[DAC_CODEC] == dict(original_sha256=sha(old), sha256=sha(new))
+    assert new == patch_dac_filter(old) and len(new) == len(old)
+    dac_filter(new)
+    old, new = read('stock.squashfs', PTHRES), read('rootfs.squashfs', PTHRES)
+    assert changed[PTHRES] == dict(original_sha256=sha(old), sha256=sha(new))
+    assert new == patch_pthres(old) and len(new) == len(old)
+    pressure_filter(new)
+    start = fileoff(demo, 0x781f20)
+    assert demo[start+128:start+160] == b'NOS'.ljust(32, b'\0')
     tag_old, tag_new = read('stock.squashfs', TAG_C), read('rootfs.squashfs', TAG_C)
     assert tag_new == zero_pdr(patch_m4b_cover(tag_old), TAG_C)
     assert changed[TAG_C] == dict(original_sha256=sha(tag_old), sha256=sha(tag_new))
@@ -732,7 +894,7 @@ def validate_assets(directory):
     # default.ttf is that font cut to the CJK characters cjk_keep keeps, and cjk.ttf the blocks' characters in full, both
     # with the name table whole; the build's CJK_DROPPED bitmap is checked where build.py makes it
     strings = set()
-    for line in run('unsquashfs', '-l', directory/'stock.squashfs').splitlines():
+    for line in stock_listing:
         found = re.search(r'/raw/strings/(.+\.bin)$', line)
         if found: strings |= string_chars(read('stock.squashfs', 'release/assets/default/raw/strings/' + found.group(1)))
     assert read('rootfs.squashfs', FONT) == cut_font(post, cjk_keep(strings))
@@ -747,20 +909,20 @@ def validate_assets(directory):
     for address, name in STREAM_POLL_CALLS:
         off = fileoff(stock, address)
         assert struct.unpack_from('<I', stock, off)[0] == 0x0320f809
-        assert struct.unpack_from('<I', demo, off)[0] == jal(symbols(directory/'patch.elf')[name])
+        assert struct.unpack_from('<I', demo, off)[0] == jal(payload_symbols[name])
     # The stream thread's copy of a Tidal URL (strcpy, jalr $25) is tidal.c's, which bounds it.
     off = fileoff(stock, TIDAL_URL_COPY)
     assert struct.unpack_from('<I', stock, off)[0] == 0x0320f809
-    assert struct.unpack_from('<I', demo, off)[0] == jal(symbols(directory/'patch.elf')['ringnav_tidal_url'])
+    assert struct.unpack_from('<I', demo, off)[0] == jal(payload_symbols['ringnav_tidal_url'])
     # Stock's status sync and cover pollers sleep through the dark usleeps (ui_loop.c).
     for address, name in DARK_POLLS:
         off = fileoff(stock, address)
         assert struct.unpack_from('<I', stock, off)[0] == 0x0320f809
-        assert struct.unpack_from('<I', demo, off)[0] == jal(symbols(directory/'patch.elf')[name])
+        assert struct.unpack_from('<I', demo, off)[0] == jal(payload_symbols[name])
     # The encoder thread's ts_read call goes through ringnav_ts_read (playback.c wheel_sample).
     off = fileoff(stock, WHEEL_TS_READ[0])
     assert struct.unpack_from('<I', stock, off)[0] == WHEEL_TS_READ[1]
-    assert struct.unpack_from('<I', demo, off)[0] == jal(symbols(directory/'patch.elf')['ringnav_ts_read'])
+    assert struct.unpack_from('<I', demo, off)[0] == jal(payload_symbols['ringnav_ts_read'])
     # hciplayer's code (.text) differs from stock only in the VBR scan branch, now a nop, the 48 kHz EQ gates, the MQA mode's branch,
     # the ID3v2 walker calls, now id3_gain (MP3 ReplayGain), the pause and idle loops' futex waits and their wakes, gapless MP3 allocation/pre-filter/last-frame
     # hooks, the USB DAC buffer's two stores, now nops, the wired unmute calls, now the DAC release wait,
@@ -776,7 +938,8 @@ def validate_assets(directory):
                                        IDLE_WAIT[0], PAUSE_WAIT[0], CMD_DONE[0])]
     # The FLAC fast paths (tools/peq.py flac_words, on by default) patch hciplayer's sync calls and LPC/output pointers.
     from peq import flac_words
-    flac = flac_words(True, symbols(directory/'peq'/'peq.elf'))
+    ps = symbols(directory/'peq'/'peq.elf')
+    flac = flac_words(True, ps)
     gates += [fileoff(old, a) for a, _, _ in flac]
     # Lossy gapless: the window's room and the kept edit list.
     from peq import LAVF_PRIV, MOV_EDITS
@@ -786,9 +949,7 @@ def validate_assets(directory):
     assert set(differ) <= {*range(off, off+4), *(i for g in gates for i in range(g, g+4))} and not any(new[off:off+4])
     assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _, _ in words] == [p for _, _, p in words]
     assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _, _ in flac] == [p for _, _, p in flac]
-    id3_gain = symbols(directory/'peq'/'peq.elf')['id3_gain']
-    assert {struct.unpack_from('<I', new, fileoff(old, a))[0] for a in ID3_CALLS} == {jal(id3_gain)}
-    ps = symbols(directory/'peq'/'peq.elf')
+    assert {struct.unpack_from('<I', new, fileoff(old, a))[0] for a in ID3_CALLS} == {jal(ps['id3_gain'])}
     for address, value in ((IDLE_WAIT[0], jal(ps['hci_idle_wait'])),
                            (PAUSE_WAIT[0], jal(ps['hci_pause_wait'])), (CMD_DONE[0], jal(ps['hci_command'])),
                            (MP3_ALLOC, jal(ps['mp3_private_alloc'])),
@@ -799,17 +960,16 @@ def validate_assets(directory):
                            *((a, jal(ps[name])) for a, _, name in (*STOP_SITES, *STOP_STORES, FORCED_EOF, EXIT_HOLD, PRELOAD_FAILED, COLD_CLEAR))):
         assert struct.unpack_from('<I', new, fileoff(old, address))[0] == value
     # Include every excluded UI screen and saved-preference defaults in byte parity checks.
-    paths = [l.removeprefix('squashfs-root/') for l in run('unsquashfs', '-l', directory/'stock.squashfs').splitlines()
+    paths = [l.removeprefix('squashfs-root/') for l in stock_listing
              if ('/raw/ui/' in l or '/raw/styles/' in l) and l.endswith('.bin') or l.endswith('/config.ini')]
     names = set(run('unsquashfs', '-l', directory/'rootfs.squashfs').splitlines())
-    stock_names = set(run('unsquashfs', '-l', directory/'stock.squashfs').splitlines())
     # Light Mode's splash ships with the default logo only (build.py LOGO_HOOK)
     light = (ROOT/'assets/boot-logo-light.jpg').read_bytes()
     default = manifest['logo_sha256'] == sha((ROOT/'assets/boot-logo.jpg').read_bytes())
     assert ('squashfs-root/'+LOGO_LIGHT in names) == default and (not default or read('rootfs.squashfs', LOGO_LIGHT) == light)
     assert not {'squashfs-root/'+rel for rel in STOCK_EQ} & names, 'Stock EQ assets remain'
     # Album Wall, the spectrum and the VU meter: their pages and images are gone, and no page that ships names what opened them
-    assert not {'squashfs-root/'+rel for rel in STOCK_PAGES} & names and {'squashfs-root/'+rel for rel in STOCK_PAGES} <= stock_names
+    assert not {'squashfs-root/'+rel for rel in STOCK_PAGES} & names and {'squashfs-root/'+rel for rel in STOCK_PAGES} <= set(stock_listing)
     for rel in (n.removeprefix('squashfs-root/') for n in names if '/raw/ui/' in n and n.endswith('.bin')):
         assert not re.search(rb'img_spectrum|img_vu|img_coverflow|label_coverflow', read('rootfs.squashfs', rel)), rel
     # The Library's rows, stock's and list_row_core's alike, draw each local_* icon centred in one 52px
@@ -1183,7 +1343,6 @@ def validate_assets(directory):
     # immediates (art pages take art_pitch), and its rows fit.
     from theme import builtins, geometry_sets, SCHEMA
     from ipod import PAGE_KIND as page_kind, page_rows
-    built = set(run('unsquashfs', '-l', directory/'rootfs.squashfs').split())
     # Classic's Playlists rows (pl_row) are the theme's page_detail high in a list pitched at song_pitch: one height.
     for t in builtins():
         for g in geometry_sets([t]):
@@ -1200,7 +1359,7 @@ def validate_assets(directory):
         for short, kind in page_kind.items():
             folder, _, base = short.rpartition('/')
             mine = ui + (folder and folder + '/') + f'{g.name}_{base}'
-            new = decode(read('rootfs.squashfs', mine if 'squashfs-root/' + mine in built else ui + short))
+            new = decode(read('rootfs.squashfs', mine if 'squashfs-root/' + mine in names else ui + short))
             old = {n[2].get('name'): n[2] for n in walk(decode(read('stock.squashfs', ui + short)))}
             for n in walk(new):
                 for prop in ('row_height', 'default_item_height'):
@@ -1225,7 +1384,7 @@ def validate_assets(directory):
         # Home's rows are the set's and fit; a theme with Home's chevron ends its labels short of the
         # glyph (x 20 of list_into) in both widths, as Classic's below.
         mine = ui + f'{g.name}_{HOME_PAGE}'
-        listed = {n[2].get('name'): n for n in walk(decode(read('rootfs.squashfs', mine if 'squashfs-root/' + mine in built else ui + HOME_PAGE)))}['list_view_home']
+        listed = {n[2].get('name'): n for n in walk(decode(read('rootfs.squashfs', mine if 'squashfs-root/' + mine in names else ui + HOME_PAGE)))}['list_view_home']
         assert listed[2]['item_height'] == str(g.home_row) and HOME_TOP + 7*g.home_row <= 320 - g.bar, g.name
         for t in builtins():
             if g in geometry_sets([t]) and t['chevron_home']:
@@ -1236,7 +1395,7 @@ def validate_assets(directory):
         for rel in UI_ASSETS:
             folder, _, base = rel.rpartition('/')
             mine = ui + (folder and folder + '/') + f'{g.name}_{base}'
-            if 'squashfs-root/' + mine not in built: continue
+            if 'squashfs-root/' + mine not in names: continue
             for n in walk(decode(read('rootfs.squashfs', mine))):
                 if n[0] != 'list_view' or n[2].get('default_item_height') != str(g.set_row): continue
                 if rel in NAVBAR_ONLY:  # settings lists: the set's rows from its top
@@ -1251,7 +1410,7 @@ def validate_assets(directory):
             for rel in UI_ASSETS:  # every list box the transform resizes ends at the window's end
                 folder, _, base = rel.rpartition('/')
                 mine = ui + (folder and folder + '/') + f'{g.name}_{base}'
-                if 'squashfs-root/' + mine not in built or rel in NAVBAR_ONLY: continue
+                if 'squashfs-root/' + mine not in names or rel in NAVBAR_ONLY: continue
                 was = {n[2].get('name'): n[1] for n in decode(read('stock.squashfs', ui + rel))[3]}
                 for n in decode(read('rootfs.squashfs', mine))[3]:
                     old = was.get(n[2].get('name'))
@@ -1301,7 +1460,6 @@ def validate_assets(directory):
                 assert n[1][3] == value[1][3] >= px and ink(table[key].decode(), px) <= n[1][2] and value[1][0] == n[1][0] + n[1][2], (g.name, table[key])
                 assert min(n[1][0], 375 - value[1][0] - value[1][2]) >= corner_x(dy + n[1][1], n[1][3]), (g.name, table[key])
             assert len(info) == 18 and info[8][1][1] + info[8][1][3] <= page['slide_indicator1'][1][1], g.name
-    payload_symbols = symbols(directory/'patch.elf')
     for address in [AUDIT['immediates'][0]['sites'][0][0], '0x53683c', '0x5387f8', '0x4b59e4', AUDIT['row_layout_calls']['sites'][0][0],
                     hex(inc('LIST_VIEW_LAYOUT_SLOT'))]:
         damaged = bytearray(stock)

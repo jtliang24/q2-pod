@@ -38,6 +38,16 @@ void *song_list(void) {
     deque_init(d);
     return d;
 }
+/* Each stSongInfo owns its strings. Move a kept row into the first gap and leave the
+ * rejected one in its place for deque_pop_back to free after the pass. */
+void *song_swap(void *list, unsigned at, void *row) {
+    void *dst = deque_at(list, at);
+    char tmp[REC_SIZE];
+    memcpy(tmp, dst, REC_SIZE);
+    memcpy(dst, row, REC_SIZE);
+    memcpy(row, tmp, REC_SIZE);
+    return dst;
+}
 /* dst emptied and given src's rows; src destroyed. */
 void songs_replace(void *dst, void *src) {
     deque_clear(dst);
@@ -125,6 +135,12 @@ unsigned artist_id(const char *name) {
 }
 
 #define ALBUM_SQL "select id,album,songer," ALBUM_TRACK ",albumsonger from songtable" ALBUM_GROUP
+/* Keep every group's place. A NULL minimum means none of its tracks is music, but its bare
+ * fileurl still tells split which disc folders belong together. The scope markers' COLLATE
+ * NOCASE inside the CASE would otherwise fold case in the path tie-break too. */
+#define COVER_SQL                                                                                  \
+    "select id,album,songer,substr(min(case when " MUSIC_WHERE " then " ALBUM_TRACK_KEY            \
+    " end collate binary),9),albumsonger,fileurl from songtable" ALBUM_GROUP
 #define MUSIC_ALBUM_SQL                                                                            \
     "select case when ifnull(album,'')='' then -1 else id end,"                                    \
     "case when ifnull(album,'')='' then 'Unknown Album' else album end,"                           \
@@ -541,7 +557,7 @@ const char *album_name(void *r) {
     return s ? s : "";
 }
 /* Rows sorted to look up by binary search, ties in their list's order. */
-typedef struct {
+typedef struct album_ref {
     void *a;
     unsigned j;
 } row_t;
@@ -569,11 +585,16 @@ static unsigned lower(row_t *v, unsigned n, void *r, int (*cmp)(void *, void *))
 }
 /* list's rows sorted by cmp, *m of them, Unknown (REC_ID -1) only if all; 0 out of memory. */
 static row_t *album_rows(void *list, unsigned *m, int (*cmp)(void *, void *), int all) {
-    row_t *v = calloc(deque_size(list) + 1, sizeof *v);
+    unsigned n = deque_size(list);
+    row_t *v = calloc(n + 1, sizeof *v);
     *m = 0;
-    for (unsigned i = 0; v && i < deque_size(list); ++i)
-        if (all || I(deque_at(list, i), REC_ID) != -1) v[*m].a = deque_at(list, i), v[(*m)++].j = i;
-    if (v) row_key = cmp, qsort(v, *m, sizeof *v, by_key);
+    if (!v) return 0;
+    for (unsigned i = 0; i < n; ++i) {
+        void *r = deque_at(list, i);
+        if (all || I(r, REC_ID) != -1) v[(*m)++] = (row_t){ r, i };
+    }
+    row_key = cmp;
+    qsort(v, *m, sizeof *v, by_key);
     return v;
 }
 /* The list row of r's album among album_rows' v, or -1: the Unknown row never matches. */
@@ -581,19 +602,81 @@ static int album_in(row_t *v, unsigned m, void *r) {
     unsigned k = lower(v, m, r, album_cmp);
     return k < m && !album_cmp(v[k].a, r) ? (int)v[k].j : -1;
 }
+/* The artist grid and its artwork both match stock's rows by name. Index every row, including
+ * Unknown, in list order within each name. Short lists and allocation failures use a scan. */
+row_t *artist_names(void *list) {
+    unsigned n;
+    return deque_size(list) < 8 ? 0 : album_rows(list, &n, name_cmp, 1);
+}
+/* Prefer the first matching folder (disc folders together), then the first matching album
+ * artist. ponytail: an album across folders whose album artist isn't the row's keeps stock's
+ * key. Look up its track's albumsonger by fileurl if that shows. */
+int artist_album(void *list, row_t *names, void *r) {
+    const char *name = P(r, REC_ALBUM), *artist = P(r, REC_ARTIST), *path = P(r, REC_PATH);
+    if (!name) return -1;
+    unsigned n = deque_size(list), dir = path ? album_dir(path, 1) : 0;
+    int match = -1;
+    for (unsigned i = names ? lower(names, n, r, name_cmp) : 0; i < n; ++i) {
+        void *a = names ? names[i].a : deque_at(list, i);
+        if (name_cmp(a, r)) {
+            if (names) break;
+            continue;
+        }
+        if (!P(a, REC_ALBUM)) continue;
+        int j = (int)(names ? names[i].j : i);
+        const char *p = P(a, REC_PATH), *aa = P(a, REC_ALBUM_ARTIST);
+        if (dir && p && album_dir(p, 1) == dir && !memcmp(path, p, dir)) return j;
+        if (match < 0 && aa && artist && !strcasecmp(aa, artist)) match = j;
+    }
+    return match;
+}
+/* The artist's albums in the split list's order. Mark every matching row in one pass over
+ * the songs. The Unknown card takes all untagged songs, whatever their folders. */
+void *coverflow_artist_albums(void *all, void *songs) {
+    unsigned n = deque_size(all), count = deque_size(songs), m = 0;
+    unsigned char *hit = n >= 8 ? calloc(n, 1) : 0;
+    row_t *v = hit ? album_rows(all, &m, album_cmp, 0) : 0;
+    int unknown = 0;
+    for (unsigned i = 0; v && i < count; ++i) {
+        void *s = deque_at(songs, i);
+        if (!*album_name(s)) unknown = 1;
+        for (unsigned j = lower(v, m, s, album_cmp); j < m && !album_cmp(v[j].a, s); ++j)
+            hit[v[j].j] = 1;
+    }
+    void *out = song_list();
+    for (unsigned i = 0; i < n; ++i) {
+        void *a = deque_at(all, i);
+        int unnamed = I(a, REC_ID) < 0;
+        int found = v && (unnamed ? unknown : hit[i]);
+        /* A short list or no memory for the index: look for each album's first song. */
+        for (unsigned j = 0; !v && !found && j < count; ++j) {
+            void *s = deque_at(songs, j);
+            found = unnamed ? !*album_name(s) : !album_cmp(a, s);
+        }
+        if (found) _deque_push_back(out, a);
+    }
+    free(v), free(hit);
+    return out;
+}
 /* list less each row cmp finds the same as one before it, in a new deque (list goes): the Hide
  * Duplicate switches. Rows sort by cmp, ties in the list's order, so the first of each stays; the
  * Unknown row (REC_ID -1) is never dropped unless all. Out of memory, list. */
 static void *without_copies(void *list, int (*cmp)(void *, void *), int all) {
     unsigned m, n = deque_size(list);
+    if (n < 2) return list;
     row_t *v = album_rows(list, &m, cmp, all);
-    unsigned char *copy = v ? calloc(n + 1, 1) : 0;
-    if (!copy) return free(v), list;
-    for (unsigned k = 1; k < m; ++k) copy[v[k].j] = !cmp(v[k - 1].a, v[k].a);
+    unsigned char *copy = 0;
+    for (unsigned k = 1; k < m; ++k)
+        if (!cmp(v[k - 1].a, v[k].a)) {
+            if (!copy && !(copy = calloc(n, 1))) break;
+            copy[v[k].j] = 1;
+        }
+    free(v);
+    if (!copy) return list;
     void *out = song_list();
     for (unsigned i = 0; i < n; ++i)
         if (!copy[i]) _deque_push_back(out, deque_at(list, i));
-    free(v), free(copy);
+    free(copy);
     deque_destroy(list);
     return out;
 }
@@ -705,50 +788,97 @@ void *music_albums(void *list, int artist) {
     return out;
 }
 
-/* getAllAlbum groups by name alone, as stock's Albums list does: each of its rows becomes that
- * name's ALBUM_SQL rows, one per album_cmp album (the SQL keeps disc folders apart), in its place;
- * a row the query missed stays; with artist, only stock's names are queried (of_names). Out of
- * memory, the rows stay unsplit. ponytail: a scan of the name's albums so far per row, its albums
- * squared; fine unless one name has thousands. */
-void *split(void *stock, int artist) {
-    int n;
-    void *rows = artist ? of_names(ALBUM_SQL, stock, &n) : 0, *out;
-    if (!rows) rows = staged(rank_query, ALBUM_SQL, &n);
+/* Stock's album_row skips a missing name. Mark an untagged music song as MUSIC_ALBUM_SQL does,
+ * and a named group with no music as -2, a place only. */
+static int cover_row(void *a, int n, char **v, char **c) {
+    int unknown = !v[1] || !*v[1];
+    if (unknown && !v[3]) return 0;
+    char *id = unknown ? "-1" : v[3] ? v[0] : "-2";
+    char *cols[] = { id, unknown ? "Unknown Album" : v[1], v[2], v[3] ? v[3] : v[5], v[4] };
+    return split_row(a, 5, cols, c);
+}
+static int cover_query(void *sql) {
+    return toolsQueryDbTable("/mnt/data/database.db", sql, cover_row, 0);
+}
+
+/* Within a single name, group disc folders with their album, keeping each album's first position.
+ * Put those rows back in query order. The range still holds only that name, so lower() on
+ * the whole index stays valid. */
+static int by_position(const void *x, const void *y) { return tie(0, x, y); }
+static unsigned distinct_albums(row_t *v, unsigned n) {
+    if (n < 2) return n;
+    if (n > 2) {
+        row_key = album_cmp;
+        qsort(v, n, sizeof *v, by_key);
+    }
+    unsigned kept = 1;
+    for (unsigned i = 1; i < n; ++i) {
+        if (album_cmp(v[kept - 1].a, v[i].a))
+            v[kept++] = v[i];
+        else if (I(v[kept - 1].a, REC_ID) == -2)
+            v[kept - 1].a = v[i].a; /* first disc with music, still in the first disc's place */
+    }
+    if (n > 2) qsort(v, kept, sizeof *v, by_position);
+    return kept;
+}
+
+/* Each getAllAlbum name becomes its rows in place, one per album_cmp album. Cover Flow keeps
+ * only albums with music, including stock's Unknown card only for an untagged music song (a -1
+ * row of its own, left out of m). The Library keeps even a name the query missed. */
+static void *split_rows(void *stock, void *rows, int music) {
     unsigned m;
-    row_t *v = album_rows(rows, &m, name_cmp, 1);
-    if (!v) return deque_destroy(rows), stock;
-    out = song_list();
-    for (unsigned i = 0; i < deque_size(stock); ++i) {
+    row_t *v = album_rows(rows, &m, name_cmp, !music);
+    if (!v) return deque_destroy(rows), music ? music_albums(stock, 0) : stock;
+    void *out = song_list();
+    unsigned count = deque_size(stock);
+    for (unsigned i = 0; i < count; ++i) {
         void *r = deque_at(stock, i);
-        unsigned from = deque_size(out), k;
-        for (unsigned j = I(r, REC_ID) == -1 ? m : lower(v, m, r, name_cmp);
-             j < m && !name_cmp(v[j].a, r); ++j) {
-            void *a = v[j].a;
-            for (k = from; k < deque_size(out) && album_cmp(deque_at(out, k), a); ++k) {}
-            if (k == deque_size(out)) _deque_push_back(out, a);
-        }
-        if (from == deque_size(out)) _deque_push_back(out, r);
+        unsigned from = I(r, REC_ID) == -1 ? m : lower(v, m, r, name_cmp), end = from;
+        while (end < m && !name_cmp(v[end].a, r)) ++end;
+        unsigned kept = distinct_albums(v + from, end - from);
+        if (!kept && (!music || (I(r, REC_ID) == -1 && m < deque_size(rows))))
+            _deque_push_back(out, r);
+        for (unsigned j = 0; j < kept; ++j)
+            if (I(v[from + j].a, REC_ID) != -2) _deque_push_back(out, v[from + j].a);
     }
     free(v);
     deque_destroy(rows);
     deque_destroy(stock);
     return out;
 }
-/* library_pages.c's Albums list (load_localclass_list 0xf003), split in place as Coverflow's, or an
- * artist page's albums tab (artist_list), from its names' albums alone: its size. The list empties
+/* Cover Flow and Rated Albums: one grouping for the split and its music tracks. */
+void *cover_albums(void *stock) {
+    int n;
+    void *rows = staged(cover_query, COVER_SQL, &n);
+    /* A failed split used to leave stock's rows for the music query. Discard any partial read. */
+    if (n < 0) return deque_destroy(rows), music_albums(stock, 0);
+    return split_rows(stock, rows, 1);
+}
+/* The Library's split, over just the tab's names for an artist (of_names). */
+void *split(void *stock, int artist) {
+    int n;
+    void *rows = artist ? of_names(ALBUM_SQL, stock, &n) : 0;
+    if (!rows) rows = staged(rank_query, ALBUM_SQL, &n);
+    return split_rows(stock, rows, 0);
+}
+/* library_pages.c's Albums list (load_localclass_list 0xf003), split in place. The list empties
  * once copied, not after the split: its rows, the copy's, the query's and the split's were four
  * album lists held at once. Out of memory the copy comes back, unsplit. */
-static int split_in_place(void *list, int artist) {
-    void *copy = _create_deque("stSongInfo"), *out;
+int coverflow_split(void *list) {
+    void *copy = _create_deque("stSongInfo");
     deque_init_copy(copy, list);
     deque_clear(list);
-    out = split(copy, artist);
+    void *out = split(copy, 0);
     deque_assign(list, out);
     deque_destroy(out);
     return (int)deque_size(list);
 }
-int coverflow_split(void *list) { return split_in_place(list, 0); }
-int coverflow_split_artist(void *list) { return split_in_place(list, 1); }
+/* The artist's grid keeps stock's rows, so the split can return its own list directly. */
+void *coverflow_split_artist(void *list) {
+    void *copy = _create_deque("stSongInfo");
+    deque_init_copy(copy, list);
+    return split(copy, 1);
+}
 /* list down to r's album (album_cmp), in order and in place, unless none is; then at's index. An
  * untagged r keeps every untagged song the card lists (spoken and scoped-out ones left out, as
  * MUSIC_WHERE, which stock's getMusicByAlbum(NULL) skips at resume), and r: the Unknown Album card
@@ -757,20 +887,24 @@ int coverflow_split_artist(void *list) { return split_in_place(list, 1); }
 /* ponytail: keeps the list's (stock's) order, not the card's album_before order; sort here if
  * Next/Previous after a restart shows it. */
 int album_only(void *list, void *r, int at) {
-    void *out = song_list();
+    unsigned kept = 0, n = deque_size(list);
     const char *name = P(r, REC_ALBUM);
     int k = at, unknown = !name || !*name;
-    for (unsigned i = 0; i < deque_size(list); ++i) {
+    for (unsigned i = 0; i < n; ++i) {
         void *x = deque_at(list, i);
         const char *a = P(x, REC_ALBUM), *path = P(x, REC_PATH);
-        if (unknown ? x == r || ((!a || !*a) && !spoken(path) && !library_scope_hidden(path))
-                    : !album_cmp(x, r)) {
-            if ((int)i == at) k = (int)deque_size(out);
-            _deque_push_back(out, x);
+        int keep = unknown ? x == r || ((!a || !*a) && !spoken(path) && !library_scope_hidden(path))
+                           : !album_cmp(x, r);
+        if (!keep) continue;
+        if (kept != i) {
+            void *dst = song_swap(list, kept, x);
+            if (x == r) r = dst; /* stock resume compares against a row in this list */
+            if ((int)i == at) k = (int)kept;
         }
+        ++kept;
     }
-    if (deque_size(out)) deque_clear(list), deque_assign(list, out);
-    deque_destroy(out);
+    if (!kept) return at; /* no match: leave the original list intact */
+    for (; n > kept; --n) deque_pop_back(list);
     return k;
 }
 static void rank_by(order_t *v, const char *sql) {
@@ -892,25 +1026,32 @@ void coverflow_by_year(void *albums) {
     songs_replace(albums, out);
 }
 
-/* Album order: disc, then track, then path, so an untagged album keeps its file-name order and a
- * CUE image's tracks (one path) their start times. */
-int album_before(const void *pa, const void *pb) {
-    void *a = *(void *const *)pa, *b = *(void *const *)pb;
-    int d = I(a, REC_DISC) - I(b, REC_DISC);
-    if (!d) d = I(a, REC_TRACK) - I(b, REC_TRACK);
-    if (!d) d = strcmp(P(a, REC_PATH), P(b, REC_PATH));
-    return d ? d : I(a, REC_CUE_START) - I(b, REC_CUE_START);
+/* Album order starts with disc and track. Folder order starts at the path. Both keep a CUE
+ * image's tracks in start order. A tag can use the full signed range. */
+static int number_cmp(int a, int b) { return (a > b) - (a < b); }
+int track_cmp(void *a, void *b, int folder) {
+    int d = 0;
+    if (!folder) {
+        d = number_cmp(I(a, REC_DISC), I(b, REC_DISC));
+        if (!d) d = number_cmp(I(a, REC_TRACK), I(b, REC_TRACK));
+    }
+    if (!d) d = strcmp(P(a, REC_PATH) ?: "", P(b, REC_PATH) ?: "");
+    return d ? d : number_cmp(I(a, REC_CUE_START), I(b, REC_CUE_START));
+}
+static int album_before(const void *pa, const void *pb) {
+    return track_cmp(*(void *const *)pa, *(void *const *)pb, 0);
 }
 
-/* album's tracks (getMusicByAlbum finds every album of its name) in album order, in a new deque;
- * all of them in stock's name order when out of memory. */
-static void *in_order(void *tracks, void *album) {
-    unsigned n = 0;
-    void **v = calloc(deque_size(tracks) + 1, sizeof *v);
+/* Take ownership of tracks (every album of this name) and return just album's in album order.
+ * Out of memory, return the original deque in stock's name order. */
+void *album_tracks_in_order(void *tracks, void *album) {
+    unsigned n = 0, count = deque_size(tracks);
+    void **v = calloc(count + 1, sizeof *v);
     if (!v) return tracks;
-    for (unsigned i = 0; i < deque_size(tracks); ++i)
-        if (I(album, REC_ID) == -1 || !album_cmp(deque_at(tracks, i), album))
-            v[n++] = deque_at(tracks, i);
+    for (unsigned i = 0; i < count; ++i) {
+        void *r = deque_at(tracks, i);
+        if (I(album, REC_ID) == -1 || !album_cmp(r, album)) v[n++] = r;
+    }
     qsort(v, n, sizeof *v, album_before);
     void *out = song_list();
     for (unsigned i = 0; i < n; ++i) _deque_push_back(out, v[i]);
@@ -940,7 +1081,7 @@ const char *track_name(char *buf, unsigned size, void *t) {
 
 void *coverflow_album_tracks(void *r) {
     int n;
-    return in_order(staged_music(albums, r, &n), r);
+    return album_tracks_in_order(staged_music(albums, r, &n), r);
 }
 /* Hide Duplicate Songs: the title tag, then the artist (ASCII case aside), so a card's copies of a
  * song list it once, whatever their disc and track numbers (one copy's DISCNUMBER missing, or its
@@ -1003,7 +1144,7 @@ static struct {
     int album_artist;
     void *songs;
 } guest;
-/* That read's where term, which navigation.c's library_query adds to stock's, and gives its rows
+/* That read's where term, which library_query.c adds to stock's, and gives its rows
  * to coverflow_guest_row, while set, on the reading thread alone: stock's Add to Playlist thread
  * (batch_add_file) runs its own queries through library_query meanwhile. */
 const char *cf_guests_where;

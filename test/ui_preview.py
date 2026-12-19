@@ -316,7 +316,7 @@ with tempfile.TemporaryDirectory(prefix='q2-ui-preview-') as tmp:
         classic_light_xm=int(re.search(r'xm=(\d+)',boxes['view_right'][2]['children_layout'])[1])  # the right group's margin
     for theme in themes[:1] if classic_light else themes:
         bg=f'#{inc("BAR_COLOR"):06x}'
-        for state,level in [('normal',n) for n in (0,1,9,50,99,100)]+[('charging',50),('low',5),('codec',100)]:
+        for state,level in [('normal',n) for n in (0,1,9,50,63,99,100)]+[('charging',50),('low',5),('codec',100)]:
             columns=[]
             for mode in range(4):
                 color=f'#{inc("BATT_CHARGE_RGB") if state=="charging" else inc("BATT_LOW_RGB") if state=="low" else 0xffffff:06x}'
@@ -333,11 +333,14 @@ with tempfile.TemporaryDirectory(prefix='q2-ui-preview-') as tmp:
                 else: rect(a,0,0,375,30,bg)
                 text(a,f'{theme} / {state} / {level}% / '+('Icon','Percent','Icon + Percent','Inside')[mode],5,30,365,20,11)
                 # Materialize each glyph separately: ImageMagick reads inputs when render runs.
-                def label(value,px,x,y,w,h,ink='white',face=None):
+                def label(value,px,x,y,w,h,ink='white',face=None,split=None):
                     glyph=tmp/f'status-{theme}-{state}-{level}-{mode}-{x}.png'
                     render(['-background','none','-fill',ink,'-font',face or font,'-pointsize',px,
                             'label:'+value,'-gravity','Center','-extent',f'{w}x{h}'],glyph)
                     a.extend([glyph,'-gravity','NorthWest','-geometry',f'+{x}+{y}','-composite'])
+                    if split is not None and split<w:
+                        a.extend(['(',glyph,'-channel','RGB','-fill','#f5f5f5','-colorize','100','+channel',
+                                  '-crop',f'{w-split}x{h}+{split}+0','+repage',')','-geometry',f'+{x+split}+{y}','-composite'])
                     return imagemagick(glyph,'-format','%@','info:',data=b'').decode().strip()
                 if not classic_light:
                     label('12:59 PM',16,142,0,90,30)
@@ -378,17 +381,28 @@ with tempfile.TemporaryDirectory(prefix='q2-ui-preview-') as tmp:
                 width=inc('BATT_PCT_W') if effective==1 else bw+inc('BATT_NUB_W')+(inc('BATT_GAP')+inc('BATT_PCT_W') if effective==2 else 0)
                 x=375-STATUS_MARGIN-width; y=(31-bh)//2-(inc('BATT_PCT_DY') if effective==2 else 0)
                 if effective!=1:
-                    if inside: a += ['-fill',color,'-draw',f'roundrectangle {x},{y} {x+bw-1},{y+bh-1} 3,3']
+                    if inside:
+                        if state=='normal': color=f'#{inc("BATT_INSIDE_RGB"):06x}'
+                        fill=max(3,((bw-1)*level+50)//100) if level else 0
+                        edge,empty=('#'+f'{(inc("BATT_INSIDE_RGB")&255)*p//100:02x}'*3 for p in (45,14))
+                        for start,width,ink in ((0,fill,color),(fill,bw-1-fill,edge)):
+                            if width:
+                                a+=['(','-size',f'{bw-1}x{bh}','xc:none','-fill',ink,'-draw',f'roundrectangle 0,0 {bw-2},{bh-1} 5,5']
+                                if start==fill: a+=['-fill',empty,'-draw',f'roundrectangle 1,1 {bw-3},{bh-2} 4,4']
+                                a+=['-crop',f'{width}x{bh}+{start}+0','+repage',')','-geometry',f'+{x+start}+{y}','-composite']
+                        nub=color if level==100 else edge
+                        rect(a,x+bw,y+(bh-nh)//2,1,nh,nub)
+                        rect(a,x+bw+1,y+(bh-nh)//2+1,1,nh-2,nub)
                     else:
                         for dx,dy,w,h in ((1,0,bw-2,1),(1,bh-1,bw-2,1),(0,1,1,bh-2),(bw-1,1,1,bh-2)):
                             rect(a,x+dx,y+dy,w,h,color)
                         fill=(bw-4)*(100 if state=='charging' else level)//100
                         if fill: rect(a,x+2,y+2,fill,bh-4,color)
-                    rect(a,x+bw,y+(bh-nh)//2,inc('BATT_NUB_W'),nh,color)
+                        rect(a,x+bw,y+(bh-nh)//2,inc('BATT_NUB_W'),nh,color)
                 if inside:
-                    bounds=label(str(level),inc('BATT_INSIDE_PX'),x+2,y+inc('BATT_INSIDE_TEXT_DY'),bw-4,bh,'black')
+                    bounds=label(str(level),inc('BATT_INSIDE_PX'),x,y,bw-1,bh,'black',asset(after,'fonts/bold.ttf'),fill)
                     gw,gh,gx,gy=map(int,re.fullmatch(r'(\d+)x(\d+)\+(\d+)\+(\d+)',bounds).groups())
-                    assert 2+gx>=3 and 2+gx+gw<=bw-3 and gy+inc('BATT_INSIDE_TEXT_DY')>=3 and gy+inc('BATT_INSIDE_TEXT_DY')+gh<=bh-3, bounds
+                    assert gx>=2 and gx+gw<=bw-3 and gy>=3 and gy+gh<=bh-3, bounds
                 elif effective in (1,2):
                     label(str(level)+'%',inc('BATT_PCT_PX'),375-STATUS_MARGIN-inc('BATT_PCT_W'),0,inc('BATT_PCT_W'),30,color)
                 wifi=asset(after,'images/xx/bar_wifi4.png'); ww,wh=png_header(wifi.read_bytes())[:2]
