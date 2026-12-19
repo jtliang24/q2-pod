@@ -203,7 +203,15 @@ static int gbk_text(const char *s) {
     return high && !utf8_text(s);
 }
 
-#if !M1PLUS
+#if M1PLUS
+/* Tag text (TAG_TEXT in tools/build.py): stock toolsFixId3ErrorCode took a field TagLib found all
+ * Latin-1 for GBK when its Latin-1 bytes (latin1) went to UTF-8 and back unchanged (round, the
+ * strcmp this replaces), and "Lo que la música me enseñó" does. It is GBK now only if it also reads
+ * as GBK; anything else (nonzero) keeps TagLib's UTF-8 copy. */
+int ringnav_gbk_tag(const char *round, const char *latin1) {
+    return strcmp(round, latin1) || !gbk_text(latin1);
+}
+#else
 /* toolsFixId3ErrorCode allocates two copies and converts to UTF-8 and back even when it will
  * keep TagLib's UTF-8. Only plausible GBK needs stock's length and round-trip checks. Keep its
  * in-place kana composition and 256-byte copy on the direct path too. */

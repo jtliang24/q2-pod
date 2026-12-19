@@ -227,7 +227,6 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # on_wm_idle_status' player_mainscheduling call, paced by the payload.
         'MAINSCHEDULING_CALL': ((0x4f4ac4, 0x0320f809, 'ringnav_mainscheduling'),),
         # toolsFixId3ErrorCode's jalr strcmp of the GBK round trip: GBK only when the bytes read as GBK.
-        'TAG_TEXT': ((0x5dca84, 0x0320f809, 'ringnav_gbk_tag'),),
         # The CUE sheet parser's seven bal toolsIconvConvert: UTF-8, GBK or Windows-1252.
         'CUE_TEXT': ((0x5d72d8, 0x0411f144, 'ringnav_cue_text'), (0x5d739c, 0x0411f113, 'ringnav_cue_text'),
                      (0x5d7454, 0x0411f0e5, 'ringnav_cue_text'), (0x5d7510, 0x0411f0b6, 'ringnav_cue_text'),
