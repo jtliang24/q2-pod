@@ -211,9 +211,7 @@ widget_t *source_art(void) { return ui.n.art; }
 /* What the page shows: the station while station_now gave one, else the app's. */
 static const src_t *shown(void) { return ui.station ? &sta : &src; }
 
-static int source_has_track(void) {
-    return ui.station || (src.slot == ui.slot && (src.playing || src.paused));
-}
+#define source_has_track() (ui.station || (src.slot == ui.slot && (src.playing || src.paused)))
 
 /* The position now: moved on since at while playing, held to the duration when there is one. */
 static unsigned position(const src_t *s) {
@@ -236,8 +234,10 @@ static void refresh(void) {
     widget_set_visible(ui.n.msg, !on, 0);
     widget_set_visible(ui.heart, ui.station != 0, 0);
     if (!on) {
-        stop_timer(&ui.press);
-        ui.scrub = 0;
+        if (M1PLUS) {
+            stop_timer(&ui.press);
+            ui.scrub = 0;
+        }
         return;
     }
     if (ui.station && ui.faved != station_session() + 1) { /* a new station, or its heart tapped */
@@ -302,7 +302,7 @@ static void scrub_commit(void) {
     char c[16], path[48];
     int n = tk_snprintf(c, sizeof c, "S%d", ui.scrub_ms);
     ui.scrub = 0;
-    if (ui.station || !source_has_track()) return;
+    if (M1PLUS && (ui.station || !source_has_track())) return;
     path_of(src.id, ".sock", path, sizeof path);
     dgram_send(&src.sock, path, c, (unsigned)n);
 }
@@ -317,7 +317,7 @@ static int tick(const void *unused) {
  * Playing (np_single). */
 static int single(const void *info) {
     ui.press = 0;
-    if (source_has_track()) screen_off();
+    if (!M1PLUS || source_has_track()) screen_off();
     return 0;
 }
 
@@ -453,7 +453,7 @@ static int leave(const void *unused) {
 
 /* Return: a scrub seeks first, as on Now Playing; then back. */
 static int keyup(void *ctx, event_t *event) {
-    if (ui.scrub && source_has_track() && I(event, EVENT_KEY) == KEY_RETURN)
+    if (ui.scrub && (!M1PLUS || source_has_track()) && I(event, EVENT_KEY) == KEY_RETURN)
         return scrub_commit(), 11; /* RET_STOP */
     return return_key(event, &ui.leave, leave);
 }
