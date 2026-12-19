@@ -26,7 +26,11 @@ static void confirm_verb(widget_t *w) {
                        : widget_lookup(w, "msg_delcheckbutton", 0) ? tr("Delete")
                                                                    : (const char *)0;
     if (!verb) return;
-    const char *button = M1PLUS && w == st.confirm_win && st.confirm_split ? "btn_enter" : "img_enter";
+#if M1PLUS
+    const char *button = w == st.confirm_win && st.confirm_split ? "btn_enter" : "img_enter";
+#else
+    const char *button = "img_enter";
+#endif
     widget_t *ok = widget_lookup(w, button, 0);
     char now[64] = "";
     if (!ok) return;

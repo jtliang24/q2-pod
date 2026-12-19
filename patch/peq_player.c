@@ -769,6 +769,7 @@ int rs_open(af_instance *af) {
 #define ALSA_PCM (*(void *volatile *)ALSA_PCM_ADDR)
 #define AO_RATE (*(volatile int *)AO_RATE_ADDR)
 #define AO_FORMAT (*(volatile int *)AO_FORMAT_ADDR)
+#define PCM_STATE ((int (*)(void *))PCM_STATE_ADDR)
 #define PCM_PREPARED 2 /* SND_PCM_STATE_*, from snd_pcm_state (0xadcdb0) */
 #define PCM_RUNNING 3
 static int ao_asked[2], ao_got[2],
@@ -777,7 +778,7 @@ static int ao_free; /* get_space's last answer, in bytes */
 static int ao_playing(void) {
     ao_free = ((int (*)(void))STOCK_GET_SPACE_ADDR)(); /* stock's get_space: snd_pcm_status brings
                                                           the ioplug's state up to date */
-    int state = ((int (*)(void *))PCM_STATE_ADDR)(ALSA_PCM);
+    int state = PCM_STATE(ALSA_PCM);
     return state == PCM_RUNNING || state == PCM_PREPARED;
 }
 /* The old track's end at a natural change that reopens the PCM

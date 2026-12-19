@@ -50,11 +50,11 @@ static int subset_only(void *out, int at) {
         memset(buf, 0, 4);
         ok = hash_bytes(FNV_SEED, buf, head[2]) == head[0];
     }
-    resume_row *lookup = ok && n ? calloc(n, sizeof *lookup) : 0;
+    queue_row *lookup = ok && n ? calloc(n, sizeof *lookup) : 0;
     void *q = 0, *mine = deque_at(out, (unsigned)at);
     int pos = -1;
     if (lookup) {
-        for (unsigned i = 0; i < n; ++i) lookup[i] = (resume_row){ deque_at(out, i), i };
+        for (unsigned i = 0; i < n; ++i) lookup[i] = (queue_row){ deque_at(out, i), i };
         qsort(lookup, n, sizeof *lookup, resume_before);
         q = _create_deque("stSongInfo");
         deque_init(q);

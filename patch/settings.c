@@ -94,7 +94,6 @@ static void list_switch(widget_t *label, const char *title, int on) {
     widget_set_text_utf8(label, title);
     image_base_set_image(image, on ? "switch_on" : "switch_off");
 }
-#endif
 
 void list_toggle(widget_t *label, const char *title, int on) {
     if (theme()->set_text)
@@ -102,6 +101,9 @@ void list_toggle(widget_t *label, const char *title, int on) {
     else
         list_switch(label, title, on);
 }
+#else
+#define list_switch list_toggle
+#endif
 
 /* Classic's settings rows (set_text): the title left and the value right-aligned in the
  * trailing column, w wide to screen x 356, the title's box ending where it starts. set_row moves
@@ -391,9 +393,16 @@ static const struct {
              { &hide_lib[11], "HIDEPODCASTS" },
              { &hide_lib[12], "HIDEAUDIOBOOKS" },
              { &hide_lib[13], "HIDESCROBBLES" },
+#if M1PLUS
+             { 0, 0 }, /* Recently Added album view */
+             { 0, 0 }, /* Tidal title mode */
+             { 0, 0 }  /* Now Playing transition */
+#else
              { &added_albums, "ADDEDALBUMS" },
              { &tidal_title, "TIDALTITLE" },
-             { &np_anim, "NPANIM" } };
+             { &np_anim, "NPANIM" }
+#endif
+};
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
 /* STANDBYLIMIT 3 stays 24 h. Cycle through 12 h (4) between 8 h and 24 h. */
 static const unsigned char standby_next[] = { 1, 2, 4, 0, 3 };

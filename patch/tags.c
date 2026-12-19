@@ -203,6 +203,7 @@ static int gbk_text(const char *s) {
     return high && !utf8_text(s);
 }
 
+#if !M1PLUS
 /* toolsFixId3ErrorCode allocates two copies and converts to UTF-8 and back even when it will
  * keep TagLib's UTF-8. Only plausible GBK needs stock's length and round-trip checks. Keep its
  * in-place kana composition and 256-byte copy on the direct path too. */
@@ -215,6 +216,8 @@ void ringnav_tag_text(int latin, const char *latin1, char *utf8, char *out, int 
     if (!latin) tools_fix_kana_combining_marks(utf8);
     snprintf(out, 0x100, "%s", utf8);
 }
+
+#endif
 
 /* The CUE sheet parser's fields (CUE_TEXT in tools/build.py), up to 500 bytes each in buffers of
  * 512 or more: stock took any field that wasn't Chinese UTF-8 for GBK ("Café" became Chinese).

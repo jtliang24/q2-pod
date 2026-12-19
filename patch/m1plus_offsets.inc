@@ -300,6 +300,7 @@ static inline int arc_out(int r, int y) {
 #define BATT_INSIDE_H 15
 #define BATT_INSIDE_TEXT_DY 1
 #define BATT_INSIDE_PX 13
+#define BATT_INSIDE_RGB 0xf5f5f5
 #define BATT_NUB_W 2
 #define BATT_NUB_H 5
 #define BATT_PX 16
@@ -526,6 +527,8 @@ static inline int arc_out(int r, int y) {
 #define STANDBY_LIMIT_1 1
 #define STANDBY_LIMIT_2 8
 #define STANDBY_LIMIT_3 24
+#define STANDBY_LIMIT_4 12
+#define CARD_STATUS M1_UNPORTED /* Q2-only path */
 /* check_cardmount_status's request for on_wm_timer_dialogresponse's TF card toast (1.7.3, V1.32 0xa37c97): V2.3's is a
  * word stock sets to 1 and tests for 1 (test/m1plus/build.py), so ringnav_cardmount's zero to its low byte drops it */
 #define CARD_TOAST 0xa088c8
@@ -765,7 +768,9 @@ static inline int arc_out(int r, int y) {
  * No kind table: the M1 hook uses the native asset's order, pinned by the build suite. */
 #define PLAYMORE_ROWS 0
 #define PLAYMORE_COUNT 7
+#define PLAYMORE_PLAYLIST M1_UNPORTED /* Q2-only path */
 #define PLAYMORE_SEARCH 3
+#define PLAYMORE_ALBUM M1_UNPORTED /* Q2-only path */
 #define CLASS_ALBUMS 0xf003     /* all albums: rows open getMusicByAlbum (load_localclass_list 0xff10) */
 /* album_page's grid (V1.36's album_modetype 1): V2.3's album_page has no grid and no album_modetype, whose
  * stand-in reads 0, so the grid's code (navigation.c's touch map) never runs; upstream's value, copied. */
@@ -781,9 +786,10 @@ static inline int arc_out(int r, int y) {
 #define ALBUM_GROUP " group by album COLLATE NOCASE," \
     "ifnull(albumsonger,'') COLLATE NOCASE,case ifnull(albumsonger,'') when '' then rtrim(fileurl,replace(fileurl,'/','')) end"
 /* An album group's art track, as offsets.inc's (1.6.3): V2.3's songtable has the same cd_num, track and fileurl. */
-#define ALBUM_TRACK \
-    "substr(min(substr(10000+min(max(ifnull(cd_num,0),0),9999),2)||" \
-    "substr(10000+min(max(ifnull(track,0),0),9999),2)||fileurl),9)"
+#define ALBUM_TRACK_KEY \
+    "substr(10000+min(max(ifnull(cd_num,0),0),9999),2)||" \
+    "substr(10000+min(max(ifnull(track,0),0),9999),2)||fileurl"
+#define ALBUM_TRACK "substr(min(" ALBUM_TRACK_KEY "),9)"
 /* An artist's albums. V2.3 loads them with this class too: loadAlbumList stores 0xff01 in classinfo_save,
  * then branches to loadLocalClassList (0x4eeff8, 0x4ef070), where V1.32 loads 0xff11 (ringnav_localclass's
  * artist_tab). */
@@ -1125,7 +1131,6 @@ extern unsigned char m1_return_latch;
 
 /* 2.0.0's names the shared code the M1 builds uses */
 #define SHUTDOWN_TIMES 10 /* system.c's tables' size: Auto-shutdown's added times are unported (setsavepower_time), and V2.3's Standby page keeps its own four */
-#define PLAYMORE_CLICK M1_UNPORTED_ADDR /* upnext.c up_next_more: the ⋯ page's Queue row, from onlinematch.c's Q2-only branch */
 #define PLAYMORE_QUEUE M1_UNPORTED
 /* Centred Now Playing (np_centred.c) is unported: np_bar.c's tables name its boxes */
 #define NP_CENT_TIME_W1 M1_UNPORTED

@@ -558,7 +558,7 @@ static int context_now(unsigned *scope) {
             h = hash_bytes(FNV_SEED, g_class_type, 4);
             h = hash_bytes(h, g_artist_type, 4);
         }
-        if (cls == CLASS_ALBUMS && albums_by_date) h ^= 1; /* its own place in Recently Added */
+        if (!M1PLUS && cls == CLASS_ALBUMS && albums_by_date) h ^= 1; /* its own place in Recently Added */
         *scope = hash_bytes(h, album_modetype, 4);
     } else if (contexts[ctx].kind == CTX_FIXED) {
         *scope = 1;
@@ -3844,9 +3844,11 @@ static int filter_release(void *ctx, event_t *event, unsigned key, int *owned, i
     /* This release's press was silenced by ringnav_keydown: a row change below clicks instead. */
     *owned = st.tone_key == key;
     st.tone_key = 0;
-    if (!M1PLUS && (key == KEY_PREV || key == KEY_NEXT) &&
+#if !M1PLUS
+    if ((key == KEY_PREV || key == KEY_NEXT) &&
         *(volatile signed char *)KEY_LOCKOUT <= 8 - LOCKOUT_KEEP)
         *(volatile unsigned char *)KEY_LOCKOUT = 0;
+#endif
     if (key == KEY_CENTER || key == KEY_RETURN) st.held = 0; /* a button ends a held turn */
     if (rim_centre(key)) return STOP;
     /* A tick the other way ends it too and is dropped with it, before or during its replay;

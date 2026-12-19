@@ -134,7 +134,7 @@ static int library_query(int content, const char *db, const char *sql, void *row
     const char *query = expanded ? expanded : sql;
     /* Split Artists and Genres: tag_split.c. Widened, the row callback's own test of the tag
      * (strcmp with the page's name at 0x50abe8, which its arg is) is left out, as with no arg. */
-    char *split = query ? tag_split_sql(query) : 0;
+    char *split = !M1PLUS && query ? tag_split_sql(query) : 0;
     if (split) query = split;
     result = content == 2 ? stock_sorted_query_trampoline(db, query, row, (int)arg)
              : content    ? stock_content_query_trampoline(db, query, row, split ? 0 : arg, sort)

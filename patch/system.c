@@ -32,6 +32,7 @@ int ringnav_cardmount(void) {
         *(volatile char *)CARD_TOAST = 0;
     else
         pw.card_quiet = 0;
+#if !M1PLUS
     /* Stock just checked /tmp/mmc_add and saved the result, except during USB storage.
      * On its first poll it saves 1 even before the mount, so still wait for /proc/mounts
      * before refreshing the space for About and the cover worker. */
@@ -41,6 +42,7 @@ int ringnav_cardmount(void) {
         get_tfcard_memory();
         pw.card_read = 1;
     }
+#endif
     return result;
 }
 
