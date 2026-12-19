@@ -1496,6 +1496,8 @@ from art import corner_cover
 def round_box(bands,x,y,w,h,R):  # a round box's fills at the head of bands: each row opaque between its corners' pixels, those its colour at their coverage; its rows' colours, the rest
     rows,i,cover=[],0,corner_cover(R)
     for r in range(h):
+        if r==R and i<len(bands) and bands[i][1]==y+R and bands[i][3]==h-2*R>1:  # outside Classic the rows between the corners are one fill: as its rows
+            bands=[*bands[:i],*((*bands[i][:1],y+k,bands[i][2],1,*bands[i][4:]) for k in range(R,h-R)),*bands[i+1:]]
         row=r if r<R else h-1-r if r>=h-R else None; n=0; c=[]
         while row is not None and n<R and cover[row*R+n]<255:
             if cover[row*R+n]:
@@ -17743,8 +17745,9 @@ else:
     not_ported("1.9.6 Cover Flow split animation (window_split.c): V2.3's window animator layout is unported")
 if is_m1plus:
     not_ported('2.0.4 Animate Now Playing toggle (V2.3 keeps its close hint)')
-    # Now Playing stays instant under Classic. A theme with a hint pushes it back on Return only.
-    m=motion_machine('1'); np=motion_load(m,'playing_page'); assert not {'anim_hint','open_anim_hint','close_anim_hint'}&set(m.nodes[np])
+    # A theme's hint applies only when closing Now Playing.
+    m=motion_machine('1'); set_hint(m,'playing',''); np=motion_load(m,'playing_page')
+    assert not {'anim_hint','open_anim_hint','close_anim_hint'}&set(m.nodes[np])
     m=motion_machine('1'); set_hint(m,'playing',OTHER_HINT); np=motion_load(m,'playing_page')
     assert m.nodes[np]['close_anim_hint']==OTHER_HINT and not {'anim_hint','open_anim_hint'}&set(m.nodes[np]); passed()
     # The list under a close-hinted Now Playing draws its held row while Now Playing slides out.
@@ -21746,7 +21749,8 @@ if 'usbmode_page_init' in HOOKS:
     assert m.labels()==FOO and m.files[LIST]==b'me/q2-foo Foo\n'
     assert m.toasts[-1][3]=='All apps are up to date'; passed()  # no installed versions to check
     m.close(); m.now+=11*60*1000; m.reply=b'nothing'; apps_open(m); shelf_job(m)
-    assert m.labels()==FOO and m.files[LIST]==b'me/q2-foo Foo\n'; m.close(); passed()
+    assert m.labels()==FOO[:2]+['Checked 11 min ago']+FOO[3:] and m.files[LIST]==b'me/q2-foo Foo\n'
+    m.close(); passed()
 else:
     not_ported("Q2 Shelf, System settings' Apps (netupdate.c): no Apps row on M1 Plus, with the card app host")
 
