@@ -1082,15 +1082,26 @@ static int setting_click(void *ctx, event_t *event) {
     const theme_t *T = theme();
     int *value = option_slot(T, i), was = *value;
     const char *key = option_key(T, i);
-    if (i == SETTING_ACCENT) return display_open((void *)DISPLAY_ACCENT, event);
+    if (!M1PLUS && i == SETTING_ACCENT) return display_open((void *)DISPLAY_ACCENT, event);
     if (i == SETTING_SHORTCUT) return display_open((void *)DISPLAY_SHORTCUT, event);
     if (i == SETTING_OWN + OWN_SHOWQ2POD) *value = show_q2pod();
     const option_t *o = option_of(T, i);
     unsigned mask = o && o->values ? o->values : ~0u;
-    do
-        *value =
-            (*value + 1) % (i >= SETTING_OWN ? theme_keys[i - SETTING_OWN].n : setting_counts[i]);
-    while (!(mask >> *value & 1));
+    if (M1PLUS && i == SETTING_ACCENT) {
+        /* Graphite through Red, then the theme's own accent. */
+        static const int next[] = { 1, 2, 3, 4, 5, 6, 8, 0, 10, MINIMAL_ACCENT, 11, 9 };
+        _Static_assert(sizeof next / sizeof *next == ACCENT_N, "one per ACCENTS row");
+        do {
+            int v = *value >= ACCENT_N ? *value + 1 : next[*value];
+            if (!v && T->n_schemes > ACCENT_N && *value < ACCENT_N) v = ACCENT_N;
+            *value = v < T->n_schemes ? v : 0;
+        } while (!(mask >> *value & 1));
+    } else {
+        do
+            *value = (*value + 1) %
+                     (i >= SETTING_OWN ? theme_keys[i - SETTING_OWN].n : setting_counts[i]);
+        while (!(mask >> *value & 1));
+    }
     if (i == SETTING_TIMETITLE) {
         if (*value == TIME_HOME)
             setting_put(&st.own[OWN_SHOWQ2POD], 0, theme_keys[OWN_SHOWQ2POD].key);
