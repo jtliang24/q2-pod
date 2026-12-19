@@ -839,12 +839,14 @@ def source_apps(build, captures=None):
             step(CHEVRON)
             step(page_row(2))
             assert apps[1].requests == ['menu']
+            # Stopping the local queue on the first start can hold the loop past a poll: let it settle,
+            # or both apps start in one pass and the poll order, not the test's, decides who stops.
             apps[0].state('playing')
-            step([], 1)
+            step([])
             apps[1].state('playing')
-            step([], 1)
-            assert apps[0].sent() == ['s']
-            assert apps[1].sent() == []
+            step([])
+            assert (sent := apps[0].sent()) == ['s'], sent
+            assert (sent := apps[1].sent()) == [], sent
         finally:
             p.kill()
             p.wait()
