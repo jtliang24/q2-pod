@@ -13,7 +13,7 @@ import pytest
 
 import host
 import test_playlist_art
-from conftest import O, Card as BaseCard, Config, Deques, Dirent, Externpic, Files, ask_cover, block, claim, fnv1a, high_halves, in_fork, libc, ogg as ogg_file
+from conftest import O, Card as BaseCard, Config, Deques, Dirent, Externpic, Files, Rows, ask_cover, block, claim, fnv1a, high_halves, in_fork, libc, ogg as ogg_file
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CX, TOP, ART, ONE, MISS = 187, 13, 160, 65536, 99
@@ -2431,6 +2431,29 @@ def test_sort_step_walks_the_library_s_six_orders_and_wraps(fw):
     assert cf(fw).resort == 1
 
 
+@pytest.mark.parametrize('where', ['display', 'hold', 'rated hold', 'rated card'])
+def test_a_failed_sort_save_keeps_the_order_and_says_so(fw, where):
+    g, c = api(fw), cf(fw)
+    c.scoped = 2 if where.startswith('rated') else 0
+    c.sort = SORT_ARTIST
+    path = '/mnt/data/ringnav-ratedsort' if c.scoped else SORT_FILE
+    card = Card(fw, {path: int_bytes(c.sort)})
+    card.fail_rename = True
+    toasts = []
+    fw.mock('navigator_to_with_context', lambda name, info, *_: toasts.append(C.string_at(info + 8)) or 0)
+    if where == 'display':
+        g.coverflow_sort_step()
+    elif where == 'rated card':
+        c.timer = 1
+        fw.fn('coverflow__resort', C.c_int, C.c_void_p)(None)
+    else:
+        album = C.create_string_buffer(256)
+        fw.fn('coverflow_sort_pick', None, C.c_int, C.c_void_p)(SORT_YEAR, album)
+    assert toasts == [b'Could not save setting']
+    assert c.sort == SORT_ARTIST and card.files[path] == int_bytes(SORT_ARTIST)
+    assert not (c.resort or c.timer or c.held_id or c.on_sort or fw.calls('timer_add'))
+
+
 def test_sort_next_in_the_page_s_own_orders(fw):
     g = api(fw)
     c = cf(fw)
@@ -2483,15 +2506,24 @@ def test_a_scan_ends_by_indexing_what_stock_looks_up_alone(fw, scan):
             query(b'/mnt/data/database.db', sql, None, 0)
     assert len(sent) == 6
     row = "filename='a.flac' and fileurl='/mnt/mmc/a.flac' and time=0 and time_end=0"
-    sent += [f'select * from songtable where {row}', f'delete from songtable where {row}',  # toolsCheckItemExist, toolsDeleteDbTable
-             f"update songtable set album='b' where {row}"]  # ringnav_scan_refresh
+    song = "('a.flac','/mnt/mmc/a.flac',0,0)"
+    sent += [f'select * from {table} where (filename,fileurl,time,time_end)={song} limit 1'
+             for table in ('songtable', 'myfav')]
+    sent += [f'delete from songtable where {row}', f"update songtable set album='b' where {row}",
+             "select * from playlist where (filename,fileurl,time,time_end,cd_num)=('a.flac','/mnt/mmc/a.flac',0,0,3) limit 1",
+             'select * from playlist where id>100 and cd_num=3 order by id']
     bare, indexed = sqlite3.connect(':memory:'), sqlite3.connect(':memory:')
     for db in bare, indexed:
-        db.execute(SONGTABLE)
+        for table in ('songtable', 'playlist', 'myfav'):
+            db.execute(SONGTABLE.replace('songtable', table))
     indexed.executescript(made[0][1])
+    indexed.executescript(made[0][1])  # the next scan leaves playlist and myfav in place
     plan = lambda db, sql: ' '.join(row[-1] for row in db.execute('explain query plan ' + sql))  # noqa: E731
     for sql in sent:
         assert 'INDEX' not in plan(bare, sql) and 'USING INDEX' in plan(indexed, sql), sql
+    assert 'playlist_filename' in plan(indexed, sent[-2])
+    assert 'playlist_cd' in plan(indexed, sent[-1]) and 'TEMP B-TREE' not in plan(indexed, sent[-1])
+    assert 'COVERING INDEX playlist_cd' in plan(indexed, 'select count(*) from playlist where id>100 and cd_num=3')
     # and the same rows in the same order: songs of one second (a CUE image's tracks) stay in rowid order
     songs = [(i, f'{i}.flac', f'/mnt/mmc/{i}.flac', ('Abbey Road', 'abbey road')[i % 2], 'The Beatles', i // 3)
              for i in range(1, 10)]
@@ -2746,14 +2778,26 @@ def test_hide_duplicate_albums_keeps_the_first_card_of_a_name_and_artist(fw, on)
     assert len(q.lists) == 1  # the list, the query's rows and the copy before the duplicates went
 
 
-def test_album_only_keeps_the_album_s_tracks_in_order_and_where_the_track_went(fw):
+def test_filtering_a_unique_list_leaves_the_original_records_in_place(fw):
+    Config(fw, CFDUPALBUMS='1')
     q = Deques(fw)
+    recs = [Rec('A', '/m/A/1.flac'), Rec('B', '/m/B/1.flac'), Rec('a', '/m/A/2.flac')]
+    albums = q.new([recs[0].p, recs[1].p])
+    tracks = q.new([recs[0].p, recs[2].p])
+    assert fw.fn('album_copies', C.c_void_p, C.c_void_p)(albums) == albums
+    assert fw.fn('album_only', C.c_int, C.c_void_p, C.c_void_p, C.c_int)(tracks, recs[2].p, 1) == 1
+    assert not fw.calls('fw__create_deque') and not fw.calls('fw_deque_assign')
+
+
+def test_album_only_keeps_the_album_s_tracks_in_order_and_where_the_track_went(fw):
+    q = Rows(fw)
     recs = [Rec('A', '/m/A/1.flac'), Rec('B', '/m/B/1.flac'), Rec('a', '/m/A/2.flac'), Rec('A', '/m/X/1.flac'),
             Rec('A', '/m/A/3.flac')]
-    listed = q.new([r.p for r in recs])
+    listed = q.rows(r.p for r in recs)
     only = fw.fn('album_only', C.c_int, C.c_void_p, C.c_void_p, C.c_int)
-    assert only(listed, recs[2].p, 2) == 1
-    assert q[listed] == [recs[0].p, recs[2].p, recs[4].p]  # a same-named album in another folder is another album
+    assert only(listed, q[listed][2], 2) == 1
+    assert [field(r, 0x0c) for r in q[listed]] == ['/m/A/1.flac', '/m/A/2.flac', '/m/A/3.flac']
+    assert q.peak == 5 and q.live() == 3 and not fw.calls('fw_deque_assign')
     other = q.new([recs[1].p, recs[3].p])
     assert only(other, recs[0].p, 1) == 1 and q[other] == [recs[1].p, recs[3].p]  # none of it: untouched
     assert len(q.lists) == 2
@@ -2764,16 +2808,15 @@ def test_album_only_keeps_the_unknown_album_card_s_songs_and_the_resumed_one(fw)
     spoken and scoped-out ones are not, unless one is what was playing."""
     Files(fw, {'/mnt/data/q2-library-scope': b'0/mnt/mmc/Hidden\n'})
     fw.mock('tk_str_start_with', lambda s, prefix, *_: C.string_at(s).startswith(C.string_at(prefix)))
-    q = Deques(fw)
+    q = Rows(fw)
     recs = [Rec(path='/mnt/mmc/Loose A/x.flac'), Rec(path='/mnt/mmc/Podcasts/Show/1.mp3'),
             Rec(path='/mnt/mmc/Hidden/h.flac'), Rec(path='/mnt/mmc/Loose B/y.flac'), Rec(path='/mnt/mmc/Loose/b.m4b'),
             Rec(path='/mnt/mmc/audiobooks/Book/1.mp3'), Rec('A', '/mnt/mmc/A/1.flac')]
     only = fw.fn('album_only', C.c_int, C.c_void_p, C.c_void_p, C.c_int)
-    listed = q.new([r.p for r in recs])
-    assert only(listed, recs[3].p, 3) == 1 and q[listed] == [recs[0].p, recs[3].p]
-    for i, kept in ((1, [0, 1, 3]), (2, [0, 2, 3]), (4, [0, 3, 4])):  # what was playing stays, whatever the card shows
-        listed = q.new([r.p for r in recs])
-        assert only(listed, recs[i].p, i) == kept.index(i) and q[listed] == [recs[k].p for k in kept]
+    for i, kept in ((3, [0, 3]), (1, [0, 1, 3]), (2, [0, 2, 3]), (4, [0, 3, 4])):
+        listed = q.rows(r.p for r in recs)
+        assert only(listed, q[listed][i], i) == kept.index(i)
+        assert [field(r, 0x0c) for r in q[listed]] == [field(recs[k].p, 0x0c) for k in kept]
 
 
 @pytest.fixture(scope='module')
@@ -3158,7 +3201,7 @@ def test_a_theme_without_the_pane_asks_no_counts(fw):
 def test_settings_slides_in_over_the_list_and_return_slides_the_list_back(fw):
     t, ui, h, _ = home_open(fw)
     title, back = fw.fn('coverflow_home_title', C.c_char_p), fw.fn('coverflow_home_back', C.c_int, C.c_void_p)
-    assert title() == b'Q2 Pod' and not back(h.win)
+    assert title() == b'' and not back(h.win)
     ui.box(h.sets, 50, 0, SPLIT_W, 290)  # a list still sliding goes to its rest first
     ui.click(h.rows['img_settings'])
     assert not ui[h.main].visible and not ui[h.main].sensitive and ui[h.sets].visible and ui[h.sets].sensitive
@@ -3169,7 +3212,7 @@ def test_settings_slides_in_over_the_list_and_return_slides_the_list_back(fw):
     assert not back(h.art) and back(h.win) == 1
     assert ui[h.main].visible and ui[h.main].sensitive and not ui[h.sets].visible and not ui[h.sets].sensitive
     assert ui.at(h.main)[0] == -SPLIT_W and ui.animators[-1][0] == h.main  # in from the left
-    assert title() == b'Q2 Pod' and not back(h.win)
+    assert title() == b'' and not back(h.win)
 
 
 def test_a_swap_with_no_animator_shows_the_list_in_place(fw):
@@ -3386,7 +3429,7 @@ def test_the_bar_s_pass_lays_home_out_again_only_when_a_song_loads_or_goes(fw, m
 
 @pytest.mark.parametrize('show, want', (('1', b'Q2 Pod'), ('0', b'')))
 def test_show_q2_pod_off_leaves_home_s_title_empty(fw, show, want):
-    home_open(fw, SHOWQ2POD=show)
+    home_open(fw, SHOWQ2POD=show, TIMETITLE='0')
     assert fw.fn('coverflow_home_title', C.c_char_p)() == want
 
 

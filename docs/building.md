@@ -4,9 +4,48 @@
 | --------- | ---------------------------------------------------------------------------- |
 | `patch/`  | The firmware payload (C, MIPS assembly, linker script) and the iPod UI audit |
 | `tools/`  | Build, port and release scripts                                              |
-| `test/`   | Host and MIPS emulator tests, each runnable as `python3 test/<name>.py`      |
+| `test/`   | Python tool tests, host firmware tests and MIPS emulator suites               |
 | `assets/` | Boot splash, added icons (`icons/`) and the README banner                    |
 | `docs/`   | Documentation                                                                |
+
+## Choose a check
+
+Run commands from the repository root. Start with the [test closest to your change](../CONTRIBUTING.md#find-the-code-and-tests).
+
+### Without a Q2 or stock ZIP
+
+In a Python virtual environment, install the dependencies and run the Python tool tests.
+
+```sh
+python3 -m pip install -r requirements.txt -r test/unit/requirements.txt
+python3 -m pytest test/unit
+```
+
+For firmware C, use a host C compiler and [position-independent Python](#firmware-tests). For example, to check just the library scanner, run
+
+```sh
+python3 -m pytest test/fw/test_library_scan.py
+```
+
+[`tools/check.sh`](../tools/check.sh) runs both suites, type and coverage checks, clang-tidy and formatting. It also needs [mypy](#type-check), [clang-tidy](#clang-tidy) and [clang-format](../CONTRIBUTING.md#changing-the-firmware). The [test catalogue](#tests) lists the standalone scripts and their extra dependencies.
+
+### With the stock ZIP
+
+After installing the [build requirements](#requirements), run
+
+```sh
+tools/check.sh --full 'Q2 Firmware V1.39.zip'
+```
+
+For a lighter load on your PC, run `Q2_JOBS=1 tools/check.sh --full`. This runs the release suites one at a time and limits the host C build, clang-tidy and third-party builds to one job each. The sanitised run shares one firmware build and starts a fresh pytest process per test file to release memory between files. An explicit `Q2_THIRDPARTY_JOBS` still takes precedence for third-party builds.
+
+The full check adds a development build, the MIPS tests, the host suites and a sanitised firmware run. It reuses `dist/dev-<hash>` while the build inputs match. Remove that directory to force a rebuild after a toolchain change.
+
+Run this after changing `sources.list`, a painter, a row label or `patch/offsets.inc`. CI lacks the stock ZIP for [`test/patch.py`](../test/patch.py). If you can't run the full check, say so in the pull request. For a change that should leave Classic unchanged, [compare draw traces](#compare-draw-traces).
+
+### With a Q2
+
+Try the affected controls, themes and audio outputs on the player. A [development build](#build) supports [screenshots and remote input](remote.md). Record the firmware version and the steps you tried in the pull request. Host tests can't tell you how fast a screen feels or how a transition sounds.
 
 ## Requirements
 
@@ -80,7 +119,7 @@ python3 test/build.py                      # the boot logo's size, dev tags, and
 python3 test/build.py 'Q2 Firmware V1.39.zip'   # packaging checks (custom logo, quoted paths)
 python3 test/m1plus/build.py 'M1 Plus Firmware V2.3.zip'  # the same for M1 Plus (and its --ipod refusal)
 python3 test/m1plus/build.py --build /tmp/m1plus-build    # audit a build: hook jumps, demo and rootfs diffs, boot scripts
-python3 test/build.py --build BUILD         # a finished build's payloads and packaging
+python3 test/build.py --build BUILD         # a finished build's payloads, separate wheel and screen releases in tslib, and packaging
 python3 test/remote.py                     # q2remote's host shell, auth, shots and --prof
 python3 test/thirdparty.py BUILD           # the rebuilt OpenSSL, curl, zlib, SQLite, libpng, BusyBox, wpa_supplicant and FFmpeg in a bwrap chroot of BUILD's rootfs under qemu-mipsel: versions, links, BusyBox against stock's, TLS (network; --offline skips it) (third-party.md)
 bash test/wifi_transfer_cgi.sh             # Wi-Fi transfer's file manager (assets/web/q2cgi) under the host's busybox ash (the Q2's is 1.38.0 with stock 1.31.1's applets, [third-party.md](third-party.md#busybox)): no ZIP or build; on a tmpfs at /mnt/mmc (one already there, or its own as root); --fat for a FAT32 image and its short-name cases (root). GitHub runs it on every pull request
@@ -91,7 +130,7 @@ python3 test/m4b.py /tmp/q2-build          # native TagLib M4B/MP4 metadata disp
 python3 test/id3.py /tmp/q2-build          # the built player's MP3 ReplayGain on ID3v2.3/2.4 tags
 python3 test/taglib_id3.py /tmp/q2-build   # the built libtag's ID3v2 reading (frames past an empty frame or a v2.2 picture) under Unicorn; --stock runs the unpatched one, which fails
 python3 test/hci_wait.py /tmp/q2-build     # the built player's futex waits for Play and while paused
-python3 test/hci_ao.py /tmp/q2-build       # a natural change in the real player against a kernel-faithful PCM: reopens, a kept PCM, a dry first write
+python3 test/hci_ao.py /tmp/q2-build       # the real player against an emulated PCM, including gapless changes, idle close and restart, DSD64/128 over DoP and DSD256/512 as PCM
 python3 test/bt_resample.py /tmp/q2-build  # the built player's Bluetooth resampler across a gapless change
 python3 test/xfade_player.py /tmp/q2-build  # the built player's crossfade: the hold, the mix at the same and another rate, the drops
 python3 test/hci_natural.py /tmp/q2-build   # natural changes in the real player: a bit-exact seam, a bad next file, an understated length, a late preload, Crossfade's late next and moved fade
@@ -108,16 +147,29 @@ python3 -m pytest test/unit                # tools/: no stock ZIP, no build, no 
 python3 -m pytest test/fw --basetemp ~/.cache/q2-pytest/fw  # the firmware's C on this machine: no stock ZIP, no build, no Q2 (see Firmware tests)
 ```
 
-- **MIPS suite:** `test/patch.py` executes the actual patched payload and the stock key and touch filters under Unicorn. UI services are mocked; the one other mocked boundary is Key Tone's click of the speaker: its write to `/dev/mcu`, and the `system()` call stock makes when that fails. Case coverage lives in `test/patch.py`, the entry point, which runs its scenarios top to bottom. The emulator is `test/q2emu.py`: `Machine`, the mocks, and the machines, helpers and constants scenarios share, imported by name. A stretch of scenarios that reads no name an earlier one set, and sets none a later one reads, is a file in `test/scenarios/` named by area, imported at its place in `test/patch.py`, so the cases keep their order and numbers. One that shares a machine or a name with others stays in `test/patch.py`. Run the payload, headset worker, metadata dispatch and packaging checks for both Stock and iPod builds.
+- **MIPS suite:** `test/patch.py` executes the actual patched payload and the stock key and touch filters under Unicorn. UI services are mocked; the one other mocked boundary is Key Tone's click of the speaker: its write to `/dev/mcu`, and the `system()` call stock makes when that fails. Case coverage lives in `test/patch.py`, the entry point, which runs its scenarios top to bottom. The emulator is `test/q2emu.py`: `Machine`, the mocks, and the machines, helpers and constants scenarios share, imported by name. A stretch of scenarios that reads no name an earlier one set, and sets none a later one reads, is a file in `test/scenarios/` named by area. Call `scenario(name)` in its place in `test/patch.py` to keep case order and numbers and release its machines afterwards. Only `flat_pages` stays imported because `classic_modern` uses its helpers. One that shares a machine or a name with others stays in `test/patch.py`. Run the payload, headset worker, metadata dispatch and packaging checks for both Stock and iPod builds.
 - **M1 Plus:** run the M1's copies of the suites, in `test/m1plus/` (`build`, `patch`, `boot`, `playback`, `id3`, `m4b`, `headset_io`), and the shared `ldac` and `bluealsa`, on an M1 Plus build; `test/` holds upstream's, for the Q2. `test/m1plus/build.py --build` checks that V2.3's demo differs from stock only at the `M1PLUS_HOOKS` jumps, `window_manager_paint`, the version, clock literals, the zeroed `.pdr` and the appended payload. It also checks that the rootfs differs only in the files the build names, and it runs the dual boot and splash scenarios on the image's own `S90play` and `S11logo_display_shell`. The MIPS suites print two kinds of lines for what the port lacks. `KNOWN GAP: <name>` is a real check that fails today, shown with its failing assertion; it must go on failing, and a run fails once it passes, so the marker is removed with the fix. `NOT PORTED: <name>` is a check M1 Plus skips, because the feature isn't in the M1 Plus build (named with the missing hook or patch) or the test still needs V1.32 code (`test: ...`). `test/m1plus/patch.py` ends with a count of both.
 - **M1 Plus startup and touch:** `test/m1plus/boot.py` runs V2.3's whole demo, stock and patched, in a bwrap sandbox under qemu-mipsel (`qemu-user` and `bubblewrap` are in the devShell), with V2.3's own dbus-daemon, a preloaded shim for the framebuffer, the device's serial, the touchscreen (it stands in for tslib, replaying touches) and the buttons and knob (their devices are FIFOs the harness writes Linux key events to), and the first-boot language set. The patched demo must stay up as long as stock, draw the same Home below the status bar, and enter the payload through the hooks startup reaches (QEMU's execution log of the payload's range). Then both take the same touches and keys through Home, System Setting, About, Playback Setting and its EQ: each screen must match stock's, or differ where the payload changes it (About's CFW. Version row, the PEQ editor), the knob must turn the volume on both, and the editor's back button must close it and Previous (Knob: Volume) must not; Back from Advanced's Preamp screen must step back to Advanced, not close it; with Knob: Navigation, Previous must close System Setting and leave Home as it is; Home's last page must match stock's but for the Q2 Pod card, which opens its page (and Shuffle from it), closed by Previous and by the back button. `--home-menu` seeds V2.3's Home with six cards instead (`[MAIN] HOMEMENU`): Home must match stock's but for the page dots, and the Q2 Pod card, alone on the second page, must open its page. `--media` mounts a small card on a tmpfs: two 11-minute songs, a book and a photo, with V2.3's `songtable` listing the songs. On the Q2 Pod page, Long Songs must measure both songs at 660 s, a tap on the first book and the first photo must open the reader and the viewer, and Shuffle Songs must save Shuffle as the play mode. Otherwise the card is empty, and the DAC, GPIO and battery are not emulated. `--captures DIR` writes every screen.
 - **Where a machine's hook runs:** `Machine.hook` (the mocks, and what a test's subclass adds) is Python, so Unicorn does not call it at every instruction: a small C filter, compiled as the suite starts (`cc`), calls it at each symbol's address, at each address a mock is set at and anywhere in the mocks' own region (`0x1000000` up). A hook that tests any other address itself (a place inside a stock function) names it first with `watch(address)`, or is never called there. `test/playback.py` and `test/headset_io.py` import the same machine from `test/q2emu.py`.
+### Compare draw traces
+
+Capture the baseline with its own sources checked out. Repeat after the change with the new build. Each run checks that its build matches the sources.
+
+```sh
+Q2_TRACE=/tmp/before.trace python3 test/patch.py /tmp/q2-before
+Q2_TRACE=/tmp/after.trace python3 test/patch.py /tmp/q2-after
+python3 test/tracecmp.py /tmp/before.trace /tmp/after.trace
+```
+
 - **Draw-call trace:** `Q2_TRACE=FILE python3 test/patch.py BUILD` also writes every draw and widget-property call, each hook's return and each passed case to FILE, by value: payload addresses appear as symbol names (or `P`), stack ones as `S`. Two builds that draw the same give the same file but for the few values below, so it checks a refactor that should change nothing on screen. With `Q2_CARD_THEME=FILE` too, every Classic and Classic Modern machine reads FILE as its card theme, which those themes take none of: the trace should match the run without it, and the run prints how many reads it served.
 - **Proving a move between files:** `python3 test/tracecmp.py BASE.trace NEW.trace` compares two traces with the values that aren't address-free or build-free masked (a `_ringnav_box` key's string address, `t9_box`'s leftover `$v0`, a `--dev` build's tag and number), matches the cases by their `== N` lines and prints each line that differs under its case, then `identical, N cases` or the counts. `--split OLD=NEW`, repeatable, allows a `ret` line of the same length whose hook name or `$v0` is OLD in the base and NEW in the new trace, every other field equal: a destroy handler renamed by a move (`--split page_closed=qm_closed`) or a void function's leftover `$v0` naming another file's struct (`--split st=qm`). Allowed lines are still printed, and each pair used is counted. `python3 test/callcmp.py BASE_BUILD BUILD` lists each function whose count of calls to a payload function changed, as when a helper stops being inlined. Both exit 1 on a difference. `python3 test/budget.py BUILD CASE` runs `test/patch.py` up to the trace's `== CASE` line and prints each call of that case, by file and line, against its limit (`Machine.budget`) as `test/patch.py` counts it (from the last nested run's start, as Unicorn's count restarts there), then the largest call's instructions by function; on an instruction limit, CASE is one past the last `== N` the run wrote.
+### What the build and emulator check
+
 - **Known gap:** the stock rounded vgcanvas branch can't run end to end under Unicorn 2.1.4. Stock is built `-mfp64`, and Unicorn's MIPS32 FPU only implements `FR=0`, so its 64-bit conversions trap. The test runs the branch up to that instruction and asserts the calls before it.
 - **Reproducibility:** two fresh builds must produce identical `update.tar` files. Packaging verifies MD5 entries, unchanged kernel and rootfs metadata, and a rootfs no larger than stock.
 - **Space:** the payload is built with `-Oz`, and every stock executable and shared library ships its `.pdr` section (MIPS procedure descriptors, outside every segment, never read at run time) zeroed: demo's 438,656 bytes, and 3.3 MB in 192 others (`zero_pdr`), whose zeroing saves about 530 KB. Kernel modules keep theirs. mksquashfs packs file tails into fragments (`-tailends`), which saves about 26 KB.
-- **Free space:** the repacked `rootfs.squashfs` may be no larger than stock's, 50,688,000 bytes, the size the stock update proves fits, and must leave `ROOTFS_FREE_MIN` (`tools/build.py`) of it unused. mksquashfs pads to 4,096 bytes, so free space moves in such steps. A build under the floor stops before `update.tar` is written, with `Repacked rootfs leaves … bytes of stock size free` and how many it is short. `unsquashfs -ll` of its `rootfs.squashfs` beside the last release build's shows what grew: shrink that, or lower `ROOTFS_FREE_MIN` in the same change. A custom logo counts too: see [Boot](boot.md#making-a-logo-that-works). The summary a build prints ends with `payload_room`, `state_room` and `rootfs_room`: the bytes left between the payload's end and `SCRATCH`, between its state's end and `SCRATCH + SCRATCH_MAX`, and over the rootfs's floor, so a change that eats into one shows before a check refuses it.
+- **Free space:** the repacked `rootfs.squashfs` may be no larger than stock's, 50,688,000 bytes, the size the stock update proves fits, and must leave `ROOTFS_FREE_MIN` (`tools/build.py`) of it unused. mksquashfs pads to 4,096 bytes, so free space moves in such steps. A build under the floor stops before `update.tar` is written, with `Repacked rootfs leaves … bytes of stock size free` and how many it is short. `unsquashfs -ll` of its `rootfs.squashfs` beside the last release build's shows what grew: shrink that, or lower `ROOTFS_FREE_MIN` in the same change. A custom logo counts too: see [Boot](boot.md#making-a-logo-that-works). The build summary, `manifest.json` and the packaged `release.json` record the same three margins in bytes. `payload_room` measures the gap from the payload’s end to `SCRATCH`. `state_room` measures the gap from the end of its state to `SCRATCH + SCRATCH_MAX`. `rootfs_room` counts space left after the required reserve.
+- **Stock files:** the builder reads regular files by offset from the original `unsquashfs -pf` output. It edits the inode list separately so each replacement copies only that list. After hashing the original files it zeroes the audited `.pdr` sections and writes the new list followed by the file data.
 - **Manifest checks:** the runner refuses a `manifest.json` whose `source_sha256` doesn't match the current patch sources, and verifies the stock, patched and payload hashes against it.
 - **Guards:** the builder rejects any `patch/contexts.inc` name that isn't a window name in the stock rootfs UI assets, so an allowlist typo can't silently disable a screen. Widget offsets and shared ABI constants live in `patch/offsets.inc`, which both the payload and the test mocks read.
 - **Limits:** instruction counts are mocked-service measurements, not hardware latency.
@@ -137,7 +189,7 @@ Q2_FW_STRICT=1 python3 -m pytest test/fw    # fail a test that reaches a stub to
 Q2_FW_PSEUDO=1 python3 -m pytest test/fw    # every text tr() knows three times its bytes; with Q2_FW_SANITIZE, what a long translation overflows
 ```
 
-- **Where it writes:** each test loads its own copy of the library (about 20 MB, more under ASan), deleted as soon as it's loaded, and a passing test's directory goes (`tmp_path_retention_policy`); a run leaves the session's build, a few MB. pytest's default base is under `/tmp`, which is RAM on many systems, so `--basetemp` on disk is the safer habit. A test that crashes the C (a segfault, a divide by zero) ends the whole run: `-v` names it.
+- **Where it writes:** each test opens the built library and closes it afterwards. Only overlapping loads need private copies. A passing test's directory goes (`tmp_path_retention_policy`); a run leaves the session's build, a few MB. pytest's default base is under `/tmp`, which is RAM on many systems, so `--basetemp` on disk is the safer habit. A test that crashes the C (a segfault, a divide by zero) ends the whole run: `-v` names it.
 - **On every CPU:** with [pytest-xdist](https://pytest-xdist.readthedocs.io), `-n logical` starts a worker for each CPU, `--dist loadfile` gives each test file to one worker, in the file's own order, and `--max-worker-restart 0` ends the run at a test that crashes the C, with the test named in the summary. The workers share one build of the library, which the first to need it makes (`conftest.py`'s `library`), and gcovr finds the same lines and branches as one process leaves. Both of `firmware.yml`'s `test/fw` runs go this way.
 - **Python:** stock's fixed addresses (0x400000-0xc00000) must be free, so the python has to be position-independent. Debian's and Ubuntu's own `/usr/bin/python3` isn't; one built with the toolchain's default `-pie` (Arch's, Fedora's, `actions/setup-python`'s builds) is. conftest stops with a message on one that isn't.
 - **Mirrors:** `fw.var` checks a ctypes Structure mirror against the symbol's size, so a C struct that changed fails there instead of reading wrong offsets; `host.offsets(obj, type)` reads a struct's offsets from the debug info where a mirror would be fragile.
@@ -227,7 +279,7 @@ python3 test/cmut/report.py patch/headset.c /tmp/cmut/headset-left /tmp/cmut/hea
 
 `visualizer.c`'s floor is 87% where the table's run would give 89%: the Pulsar and Contour styles came after that run, and most of their mutants change a drawing constant (a colour, a width, a spread) that no test of behaviour tells apart. It scores 87.9% now, 2,377 caught of 2,703 tested.
 
-All 9,753 took 27 minutes one file after another, pinned with `CMUT_CPUS` to four threads on two cores of a Ryzen 7 7800X3D desktop, as a 4-vCPU runner's threads are, at a load average under 6. A runner's slower cores could take that past an hour, so the job gives each file a runner of its own and 60 minutes, against 7 for the longest here. Runs with the same tests agree on every mutant. What `test/fw`'s files leave alive is mostly design constants (colours, coordinates, dither tables, waits) that the tests check by relation rather than by value, and lines with no code of their own, which every test runs against. The host suites check their limits by relation too, so a mutant that moves one consistently lives: `SCOPE_MAX` one lower for both the scan and the reader, or `chapters_poll`'s reads a tick and bytes a read. `mp3_gapless.c`'s checks from the pilot's branch expect a tag frame too small for LAME's extension to be refused, which the parser now reads as a silent frame, so they stay behind and its score is the suite's as it is.
+All 9,753 took 27 minutes one file after another, pinned with `CMUT_CPUS` to four threads on two cores of a Ryzen 7 7800X3D desktop, as a 4-vCPU runner's threads are, at a load average under 6. A runner's slower cores could take that past an hour, so the job gives each file a runner of its own and 60 minutes, against 7 for the longest here. Runs with the same tests agree on every mutant. What `test/fw`'s files leave alive is mostly design constants (colours, coordinates, dither tables, waits) that the tests check by relation rather than by value, and lines with no code of their own, which every test runs against. Two looks are sampled by value as well, loosely: `test_lockscreen.py` takes each wallpaper's colour at nine points to within two levels, and `test_visualizer.py` two of Contour's ridgelines at five columns to within 0.2 px, so a glow in the wrong corner or a ripple out of place fails, and an intended change to either look takes those numbers again. The host suites check their limits by relation too, so a mutant that moves one consistently lives: `SCOPE_MAX` one lower for both the scan and the reader, or `chapters_poll`'s reads a tick and bytes a read. `mp3_gapless.c`'s checks from the pilot's branch expect a tag frame too small for LAME's extension to be refused, which the parser now reads as a silent frame, so they stay behind and its score is the suite's as it is.
 
 The order for the rest:
 

@@ -93,12 +93,15 @@ static int rate_ix_cmp(const void *a, const void *b) {
     return c ? c : key_cmp(&x->slot, &y->slot);
 }
 /* Table k's index, built when it has none: each kept word's key and slot, sorted. 0 when memory
- * runs out, and rate_slot scans then. rate_keep drops it after each change. */
+ * runs out, and rate_slot scans then. rate_keep drops it after each change. The card's import
+ * can add many ratings in one pass, so rc_rate grows it a block at a time. */
+#define RATE_BLOCK 64u
 static rate_ix_t *rate_index(int k) {
     unsigned *t = *rate_table(k), n = 0;
     if (!ra.ix[k]) {
         for (unsigned i = 0; i < RATE_SLOTS; i++) n += t[i] != 0;
-        rate_ix_t *v = calloc(n + 1, sizeof *v);
+        unsigned blocks = n ? (n + RATE_BLOCK - 1) / RATE_BLOCK : 1;
+        rate_ix_t *v = calloc(blocks * RATE_BLOCK, sizeof *v);
         for (unsigned i = 0, j = 0; v && i < RATE_SLOTS; i++)
             if (t[i]) v[j].key = t[i] & ~7u, v[j++].slot = i;
         if (v) qsort(v, n, sizeof *v, rate_ix_cmp);
@@ -106,8 +109,8 @@ static rate_ix_t *rate_index(int k) {
     }
     return ra.ix[k];
 }
-/* The first slot of v (n words) whose key is key's, -1 for none: the match a scan finds first. */
-static int rate_find(const rate_ix_t *v, unsigned n, unsigned key) {
+/* The first entry with this key (the slot a scan finds first), or its insertion point. */
+static unsigned rate_lower(const rate_ix_t *v, unsigned n, unsigned key) {
     unsigned want = key & ~7u, lo = 0, hi = n;
     while (lo < hi) {
         unsigned mid = (lo + hi) / 2;
@@ -116,7 +119,7 @@ static int rate_find(const rate_ix_t *v, unsigned n, unsigned key) {
         else
             hi = mid;
     }
-    return lo < n && v[lo].key == want ? (int)v[lo].slot : -1;
+    return lo;
 }
 /* key's slot: the first whose word matches key above its hearts; with free, the first free one when
  * none does; -1 when neither. */
@@ -124,13 +127,17 @@ static int rate_slot(int k, unsigned key, int free) {
     unsigned *t = rates(k);
     rate_ix_t *v = t ? rate_index(k) : 0;
     if (v) {
-        int i = rate_find(v, ra.ixn[k], key);
-        if (i >= 0 || !free) return i;
+        unsigned i = rate_lower(v, ra.ixn[k], key);
+        if (i < ra.ixn[k] && v[i].key == (key & ~7u)) return (int)v[i].slot;
+        if (!free) return -1;
     }
     int empty = -1;
     for (int i = 0; t && i < RATE_SLOTS; i++) {
         if (!v && t[i] && (t[i] ^ key) < 8) return i; /* no index: the scan's own match */
-        if (!t[i] && empty < 0) empty = i;
+        if (!t[i] && empty < 0) {
+            if (v) return i; /* the index already ruled out a match further on */
+            empty = i;
+        }
     }
     return free ? empty : -1;
 }
@@ -786,8 +793,7 @@ int ratings_menu(void *ctx, event_t *event) {
  * could still make stock's own My Fav writes fail), and writes the card once at the end, only if
  * the file would change; the longest copy so far is kept as .1, the one way back from a lost table.
  * A copy this Q2 didn't leave (RC_MINE) is read first and adds, or wins (rc_lines).
- * ponytail: every row against every rated one still to find; a rating whose song, album or artist
- * has left the library has no name to write, and stays out until it is back. */
+ * A rating whose song, album or artist has left the library is written by key (rc_key). */
 #define RC_FILE "/mnt/mmc/.ratings.tsv"
 /* Four words, zeros with none: the hash and length of the copy this Q2 last left on the card, or
  * took in from it (rc_unfav); the hash of the last copy it read to its end that wasn't that one;
@@ -811,14 +817,16 @@ int ratings_menu(void *ctx, event_t *event) {
 #define RC_READ 16       /* the card's lines that name something, read a poll, or up to a listing */
 #define RC_MAX 0x800000  /* a copy's bytes read at most */
 #define RC_BRAKE 10      /* My Fav's rows from which a copy keeping under half of them only adds */
+typedef struct {
+    unsigned *words, *bits, n; /* the ratings still to find, their hearts in the low bits */
+} rc_table;
 static struct {
     void *db;
-    unsigned *song, *album; /* the rated still to find, their hearts in the low bits */
-    unsigned songs, albums, len, cap, at;
+    rc_table rated[3]; /* songs, albums, artists */
+    unsigned len, cap, at;
     char *out;
     int table, last, rows, oom;
     unsigned gen;
-    unsigned *artist, artists;
     unsigned *fav;      /* My Fav's listen_keys | 7, sorted, while the card's lines are read */
     unsigned favs, pos; /* and the read's place in the card's file */
     unsigned mine[4], file[2]; /* RC_MINE's words, and the card file's hash and length (rc_read) */
@@ -834,12 +842,21 @@ void ratings_copy_due(void) {
     rc.at = time_now_ms();
 }
 
-/* key's hearts in the first n of t, its entry gone, or 0. */
-static int rc_take(unsigned *t, unsigned *n, unsigned key) {
-    for (unsigned i = 0; i < *n; i++)
-        if ((t[i] ^ key) < 8) {
-            int hearts = (int)(t[i] & 7);
-            t[i] = t[--*n];
+/* Most library rows have no rating. A table's optional 4 KB bitmap rules out misses.
+ * Keys can share a bit, so leave it set after a hit and check the full key on a maybe. */
+#define RC_BITS (1u << 15)
+static unsigned rc_bit(unsigned key) { return (key >> 3) & (RC_BITS - 1); }
+
+/* Take key's hearts once. Swap with the last word as before, so the unmatched keys at
+ * the end of the card copy keep their order (and an unchanged copy keeps its hash). */
+static int rc_take(int k, unsigned key) {
+    rc_table *t = &rc.rated[k];
+    unsigned bit = rc_bit(key);
+    if (t->bits && !(t->bits[bit / 32] & (1u << (bit % 32)))) return 0;
+    for (unsigned i = 0; i < t->n; i++)
+        if ((t->words[i] ^ key) < 8) {
+            int hearts = (int)(t->words[i] & 7);
+            t->words[i] = t->words[--t->n];
             return hearts;
         }
     return 0;
@@ -891,8 +908,8 @@ static int rc_plain(const char *s) {
 }
 /* An artist rated under name, a song's artist or album artist (either Artists setting's), once. */
 static void rc_artist(const char *name) {
-    unsigned key = rc.artists ? artist_id(name) : 0;
-    int hearts = key ? rc_take(rc.artist, &rc.artists, key) : 0;
+    unsigned key = rc.rated[RATE_ARTISTS].n ? artist_id(name) : 0;
+    int hearts = key ? rc_take(RATE_ARTISTS, key) : 0;
     if (hearts && !rc_plain(name)) return rc_key(RATE_ARTISTS, key, hearts);
     char *o = hearts ? rc_line("artist", hearts) : (char *)0;
     if (!o) return;
@@ -901,30 +918,38 @@ static void rc_artist(const char *name) {
     rc.len = (unsigned)(o - rc.out);
 }
 
-/* A row as a record, for the keys its song and album are rated under. */
+/* My Fav and the card's lines grow a block at a time. */
+static int rc_append(unsigned **words, unsigned *n, unsigned word) {
+    if (!(*n & 1023)) {
+        unsigned *more = realloc(*words, (*n + 1024) * sizeof *more);
+        if (!more) return 0;
+        *words = more;
+    }
+    (*words)[(*n)++] = word;
+    return 1;
+}
+
 static int rc_row(void *ctx, int n, char **v, char **c) {
-    int rec[REC_CUE_END / 4 + 1] = { 0 };
     rc.last = atoi(v[0]), rc.rows++;
     if (!v[1]) return 0;
-    P(rec, REC_PATH) = v[1], P(rec, REC_ALBUM) = v[3], P(rec, REC_ALBUM_ARTIST) = v[4];
-    int cue = I(rec, REC_CUE_START) = v[2] ? atoi(v[2]) : 0, hearts;
-    if (rc.table < 0) { /* My Fav's keys, for the card's lines */
-        unsigned *f = realloc(rc.fav, (rc.favs + 1) * sizeof *f);
-        if (!f) return rc.oom = 1;
-        rc.fav = f, f[rc.favs++] = listen_key(rec) | 7;
-        return 0;
-    }
+    int cue = v[2] ? atoi(v[2]) : 0, hearts;
+    if (rc.table < 0) /* My Fav's keys, for the card's lines */
+        return !rc_append(&rc.fav, &rc.favs, listen_path(v[1], cue) | 7);
     if (!rc.table) { /* My Fav's: 5, whatever is kept for it */
-        rc_take(rc.song, &rc.songs, listen_key(rec));
+        rc_take(RATE_SONGS, listen_path(v[1], cue));
         rc_song(v[1], 5, cue);
         return rc.oom;
     }
     unsigned key;
-    if (rc.songs && (hearts = rc_take(rc.song, &rc.songs, key = listen_key(rec))))
+    if (rc.rated[RATE_SONGS].n && (hearts = rc_take(RATE_SONGS, key = listen_path(v[1], cue))))
         rc_plain(v[1]) ? rc_song(v[1], hearts, cue) : rc_key(RATE_SONGS, key, hearts);
-    if (rc.albums && (hearts = rc_take(rc.album, &rc.albums, key = album_id(rec))))
-        rc_plain(v[1]) && rc_plain(v[3]) && rc_plain(v[4]) ? rc_album(v[3], v[4], v[1], hearts)
-                                                           : rc_key(RATE_ALBUMS, key, hearts);
+    if (rc.rated[RATE_ALBUMS].n) {
+        int rec[REC_CUE_END / 4 + 1] = { 0 };
+        P(rec, REC_PATH) = v[1], P(rec, REC_ALBUM) = v[3], P(rec, REC_ALBUM_ARTIST) = v[4];
+        if ((hearts = rc_take(RATE_ALBUMS, key = album_id(rec))))
+            rc_plain(v[1]) && rc_plain(v[3]) && rc_plain(v[4]) ? rc_album(v[3], v[4], v[1], hearts)
+                                                               : rc_key(RATE_ALBUMS, key, hearts);
+    }
     rc_artist(v[5]), rc_artist(v[4]);
     return rc.oom;
 }
@@ -938,27 +963,35 @@ static int rc_saved(void) {
 
 static void rc_end(void) {
     if (rc.db) sqlite3_close(rc.db);
-    free(rc.song), free(rc.album), free(rc.artist), free(rc.out), free(rc.fav);
-    rc.db = 0, rc.song = rc.album = rc.artist = 0, rc.out = 0, rc.fav = 0;
+    for (int k = 0; k < 3; k++) {
+        free(rc.rated[k].words), free(rc.rated[k].bits);
+        rc.rated[k] = (rc_table){ 0 };
+    }
+    free(rc.out), free(rc.fav);
+    rc.db = 0, rc.out = 0, rc.fav = 0;
     for (int k = 0; k < 4; k++) free(rc.got[k]), rc.got[k] = 0, rc.gots[k] = 0;
     rc.len = rc.cap = rc.oom = rc.favs = 0;
     rc_saved();
 }
 
-/* path's lines, 0 with no file, and its hash and length in rc.file; same, if asked, whether it is
- * this copy. Its first RC_MAX bytes only. */
-static unsigned rc_read(const char *path, int *same) {
+/* path's lines, 0 with no file, -1 on a read error. Only a successful read (up to RC_MAX bytes)
+ * gives the hash and length in rc.file and, if asked, whether this is the same copy. */
+static int rc_read(const char *path, int *same) {
     void *f = fopen(path, "rb");
     char b[1024];
-    unsigned n, at = 0, lines = 0, h = FNV_SEED;
-    int eq = f != 0;
+    unsigned n, at = 0, h = FNV_SEED;
+    int lines = 0, eq = f != 0;
+    if (!f && *__errno_location() != 2) return -1; /* ENOENT alone means no copy */
     while (f && at < RC_MAX && (n = fread(b, 1, sizeof b, f)) > 0) {
         eq = eq && at + n <= rc.len && !memcmp(b, rc.out + at, n);
         h = hash_bytes(h, (const unsigned char *)b, n);
         at += n;
         for (unsigned i = 0; i < n; i++) lines += b[i] == '\n';
     }
-    if (f) fclose(f);
+    if (f) {
+        int bad = ferror(f);
+        if (fclose(f) || bad) return -1;
+    }
     rc.file[0] = h, rc.file[1] = at;
     if (same) *same = eq && at == rc.len;
     return lines;
@@ -969,47 +1002,69 @@ static unsigned rc_read(const char *path, int *same) {
  * lost table must not take the way back. The copy on the card then is this Q2's (RC_MINE), whole
  * when it ends with RC_MARK. */
 static void rc_write(int whole) {
-    int same;
-    unsigned lines = rc_read(RC_FILE, &same), now = 0;
+    int same, lines = rc_read(RC_FILE, &same), now = 0;
+    if (lines < 0) {
+        rc_due = 1;
+        return;
+    }
     if (!same) {
-        if (!blob_io(RC_FILE ".tmp", RC_FILE ".tmp", rc.out, rc.len, 1)) {
-            unlink(RC_FILE ".tmp");
+        for (unsigned i = 0; i < rc.len; i++) now += rc.out[i] == '\n';
+        int saved = lines > now ? rc_read(RC_FILE ".1", 0) : 0;
+        if (saved < 0) {
+            rc_due = 1;
             return;
         }
-        for (unsigned i = 0; i < rc.len; i++) now += rc.out[i] == '\n';
-        if (lines > now && lines >= rc_read(RC_FILE ".1", 0)) rename(RC_FILE, RC_FILE ".1");
+        int backup = lines > now && lines >= saved;
+        if (!blob_io(RC_FILE ".tmp", RC_FILE ".tmp", rc.out, rc.len, 1) ||
+            (backup && rename(RC_FILE, RC_FILE ".1")))
+            goto failed;
         if (rename(RC_FILE ".tmp", RC_FILE)) {
-            unlink(RC_FILE ".tmp");
-            return;
+            /* Restore only the copy just moved. If that fails too, it stays in .1. */
+            if (backup) rename(RC_FILE ".1", RC_FILE);
+            goto failed;
         }
     }
     unsigned mine[4] = { hash_bytes(FNV_SEED, (const unsigned char *)rc.out, rc.len), rc.len,
                          rc.mine[2], (unsigned)whole };
     if (memcmp(mine, rc.mine, sizeof mine)) blob_io(RC_MINE, RC_MINE ".tmp", mine, sizeof mine, 1);
+    return;
+failed:
+    unlink(RC_FILE ".tmp");
+    rc_due = 1;
 }
 
-/* The rated of table k, valid hearts only, for rc_take. */
-static unsigned *rc_rated(int k, unsigned *n) {
-    unsigned *t = rates(k), *c = t ? calloc(RATE_SLOTS, sizeof *c) : (unsigned *)0;
-    for (unsigned i = 0; c && i < RATE_SLOTS; i++)
-        if ((t[i] & 7) && (t[i] & 7) <= 4u + (k != RATE_SONGS)) c[(*n)++] = t[i];
-    return c;
+/* Snapshot just the valid ratings, in slot order. Empty tables need no copy or bitmap. */
+static int rc_rated(int k) {
+    unsigned *words = rates(k), n = 0, max = 4u + (k != RATE_SONGS);
+    if (!words) return 0;
+    for (unsigned i = 0; i < RATE_SLOTS; i++)
+        if ((words[i] & 7) && (words[i] & 7) <= max) ++n;
+    if (!n) return 1;
+    rc_table *t = &rc.rated[k];
+    if (!(t->words = calloc(n, sizeof *t->words))) return 0;
+    t->bits = calloc(RC_BITS / 32, sizeof *t->bits);
+    for (unsigned i = 0; i < RATE_SLOTS; i++) {
+        unsigned h = words[i] & 7, bit = rc_bit(words[i]);
+        if (!h || h > max) continue;
+        t->words[t->n++] = words[i];
+        if (t->bits) t->bits[bit / 32] |= 1u << (bit % 32);
+        if (t->n == n) break; /* The remaining slots are empty or invalid. */
+    }
+    return 1;
 }
 
 /* This Q2's copy begun: the rated to find, the header and the Unknown Album card. */
 static void rc_begin(void) {
     int unknown[REC_CUE_END / 4 + 1] = { 0 }, hearts;
-    rc.songs = rc.albums = rc.artists = 0, rc.table = rc.last = 0;
-    rc.song = rc_rated(0, &rc.songs), rc.album = rc_rated(1, &rc.albums);
-    rc.artist = rc_rated(RATE_ARTISTS, &rc.artists);
+    rc.table = rc.last = 0;
     rc.out = calloc(rc.cap = RC_GROW, 1);
-    if (!rc.song || !rc.album || !rc.artist || !rc.out) {
+    if (!rc.out || !rc_rated(RATE_SONGS) || !rc_rated(RATE_ALBUMS) || !rc_rated(RATE_ARTISTS)) {
         rc_end();
         return;
     }
     rc.len = (unsigned)tk_snprintf(rc.out, RC_LINE, RC_HEADER);
     I(unknown, REC_ID) = -1; /* the Unknown Album card, which no row is */
-    if ((hearts = rc_take(rc.album, &rc.albums, album_id(unknown))))
+    if ((hearts = rc_take(RATE_ALBUMS, album_id(unknown))))
         rc_album("Unknown Album", "", (const char *)0, hearts);
 }
 
@@ -1026,7 +1081,11 @@ static void rc_start(void) {
         return;
     }
     blob_load(RC_MINE, rc.mine, sizeof rc.mine, 0); /* zeros: none kept */
-    rc_read(RC_FILE, 0);
+    if (rc_read(RC_FILE, 0) < 0) {
+        rc_due = 1;
+        rc_end();
+        return;
+    }
     if (rc.file[1] && memcmp(rc.file, rc.mine, sizeof rc.file))
         rc.table = -2; /* My Fav's keys first, then the card's lines */
     else
@@ -1037,8 +1096,27 @@ static void rc_start(void) {
  * None when the table is full. */
 static int rc_rate(int k, unsigned key, int hearts) {
     int i = rate_slot(k, key, 1);
-    if (i >= 0) rates(k)[i] = (key & ~7u) | (unsigned)hearts, rc.dirty |= 1 << k;
-    free(ra.ix[k]), ra.ix[k] = 0; /* the next lookup rebuilds it */
+    if (i < 0) return 1;
+    unsigned *t = rates(k);
+    key &= ~7u;
+    /* A new slot must be visible to the very next line. An existing slot's key stays put. */
+    rate_ix_t *v = ra.ix[k];
+    if (!t[i] && v) {
+        unsigned n = ra.ixn[k];
+        if (n && n % RATE_BLOCK == 0) {
+            v = realloc(ra.ix[k], (n + RATE_BLOCK) * sizeof *v);
+            if (!v) free(ra.ix[k]); /* rebuild or scan next time */
+            ra.ix[k] = v;
+        }
+        if (v) {
+            unsigned at = rate_lower(v, n, key);
+            memmove(v + at + 1, v + at, (n - at) * sizeof *v);
+            v[at] = (rate_ix_t){ key, (unsigned)i };
+            ++ra.ixn[k];
+        }
+    }
+    t[i] = key | (unsigned)hearts;
+    rc.dirty |= 1 << k;
     return 1;
 }
 
@@ -1046,15 +1124,9 @@ static int rc_rate(int k, unsigned key, int hearts) {
  * (rc_unfav): the songs' 1-4, the albums', the artists', My Fav's 5s (key | 7). A list past its
  * bound (a table's slots, RC_FAVS) or no memory leaves the read only adding. */
 static void rc_note(int k, unsigned word) {
-    unsigned n = rc.gots[k], *g = rc.got[k];
     if (rc.over || !rc.mine[3]) return;
-    if (n < (k == 3 ? RC_FAVS : RATE_SLOTS) && !(n & 1023))
-        g = realloc(rc.got[k], (n + 1024) * sizeof *g);
-    if (n >= (k == 3 ? RC_FAVS : RATE_SLOTS) || !g) {
+    if (rc.gots[k] >= (k == 3 ? RC_FAVS : RATE_SLOTS) || !rc_append(&rc.got[k], &rc.gots[k], word))
         rc.over = 1;
-        return;
-    }
-    rc.got[k] = g, g[rc.gots[k]++] = word;
 }
 
 /* s's length with each ' doubled, as stock's quoted copies (toolsReplceQuote) take it. */
@@ -1188,9 +1260,9 @@ static void rc_lines(void) {
     int bad = rc.pos < RC_MAX && (!f || fseek(f, (long)rc.pos, 0));
     unsigned n = f && !bad ? (unsigned)fread(b, 1, RC_LINE, f) : 0, at = 0, named = 0;
     bad = bad || (f && ferror(f));
-    if (f) fclose(f);
+    if (f && fclose(f)) bad = 1;
     if (bad) {
-        if (!card_mounted()) rc_due = 1;
+        rc_due = 1;
         rc_end();
         return;
     }
@@ -1298,8 +1370,8 @@ static void rc_unfav(void) {
     rc_begin();
 }
 
-/* A page of the pass, then its end. A failed read or write stays as it was, for the next change or
- * boot; a scan rewriting the library ends the pass, and library_gen starts another after it. */
+/* A page of the pass, then its end. A failed card replacement is retried after RC_WAIT_MS.
+ * A scan rewriting the library ends the pass, and library_gen starts another after it. */
 static void rc_page(void) {
     char sql[128];
     if (library_scanning()) {
@@ -1320,7 +1392,8 @@ static void rc_page(void) {
         rc_end();
         return;
     }
-    if (rc.rows == RC_PAGE && (rc.table <= 0 || rc.songs || rc.albums || rc.artists)) return;
+    int more = rc.rated[RATE_SONGS].n || rc.rated[RATE_ALBUMS].n || rc.rated[RATE_ARTISTS].n;
+    if (rc.rows == RC_PAGE && (rc.table <= 0 || more)) return;
     if (rc.table < 0) { /* My Fav's keys read: the card's lines next, over the tables read in */
         qsort(rc.fav, rc.favs, sizeof *rc.fav, key_cmp);
         rc.table = -1;
@@ -1328,7 +1401,8 @@ static void rc_page(void) {
             if (!rates_load(k, &ra.rate_fails[k])) rc_end();
         return;
     }
-    if (!rc.table++) {
+    if (!rc.table && more) {
+        rc.table = 1;
         rc.last = rc.rows = 0;
         /* no songtable before the first scan: My Fav's alone, still worth a copy */
         if (sqlite3_exec(rc.db, "select 1 from sqlite_master where name='songtable'", rc_exists, 0,
@@ -1339,9 +1413,11 @@ static void rc_page(void) {
         if (rc.rows) return;
     }
     /* the ratings no row named, by their keys: every rating then named, a copy that can win */
-    unsigned *w[] = { rc.song, rc.album, rc.artist }, n[] = { rc.songs, rc.albums, rc.artists };
-    for (int k = 0; k < 3; k++) /* RATE_SONGS, RATE_ALBUMS, RATE_ARTISTS */
-        for (unsigned i = 0; i < n[k]; i++) rc_key(k, w[k][i], (int)(w[k][i] & 7));
+    for (int k = 0; k < 3; k++)
+        for (unsigned i = 0; i < rc.rated[k].n; i++) {
+            unsigned word = rc.rated[k].words[i];
+            rc_key(k, word, (int)(word & 7));
+        }
     int whole = !rc.oom;
     if (whole) rc.len += (unsigned)tk_snprintf(rc.out + rc.len, 16, RC_MARK " %08x\n", rc.mine[2]);
     if (!card_mounted())

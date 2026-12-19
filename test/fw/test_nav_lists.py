@@ -330,6 +330,25 @@ def test_a_pause_or_a_turn_back_starts_the_ramp_over(fw, ui, second):
     assert abs(page.selected - before) == 1
 
 
+def test_slowing_down_inside_a_run_lands_one_row_away(fw, ui):
+    page = Page(ui, titles(400))
+    paint(fw, page)
+    a, b = spin(fw, ui, KEY_NEXT, 42, 40)[-2:]
+    assert b - a == NAV['WHEEL_MAX_STEP']
+    assert spin(fw, ui, KEY_NEXT, 3, 100) == [b + 1, b + 2, b + 3]
+    assert spin(fw, ui, KEY_NEXT, 1, 100) == [b + 5]  # the normal ramp starts again
+
+
+def test_accelerated_ticks_delivered_together_keep_their_speed(fw, ui):
+    page = Page(ui, titles(400))
+    paint(fw, page)
+    last = spin(fw, ui, KEY_NEXT, 42, 40)[-1]
+    for gap in (0, 40, 10, 40, 60, 1, 100, 99, 1, 100):
+        now = spin(fw, ui, KEY_NEXT, 1, gap)[0]
+        assert now - last == NAV['WHEEL_MAX_STEP']
+        last = now
+
+
 def test_a_short_list_always_steps_one_row(fw, ui):
     page = Page(ui, titles(NAV['SHORT_LIST_MAX']))
     paint(fw, page)
@@ -491,6 +510,27 @@ def test_centre_clicks_its_row_once_the_double_press_window_has_passed(fw, ui):
     ui.fire(confirm)
     assert clicks.seen == [(page.rows[3].at, EVT_CLICK)]
     assert C.string_at(O['KEY_LOCKOUT'], 1) == b'\0'  # the page it opens takes the wheel at once
+
+
+@pytest.mark.parametrize('index', [0, 1, 2])
+def test_centre_feedback_lasts_until_the_click_and_keeps_classic_unchanged(fw, ui, index):
+    theme(fw, index)
+    page = chosen(fw, ui, Page(ui, titles(30)), 3)
+    canvas = Canvas(fw)
+
+    def selection():
+        canvas.fills.clear()
+        canvas.rounds.clear()
+        paint(fw, page, canvas.at)
+        return canvas.fills.copy(), canvas.rounds.copy()
+
+    before = selection()
+    clicks = Clicks(fw)
+    key(fw, ui, KEY_CENTER, ui.now + SLOW)
+    assert (selection() == before) == (index == 1)
+    assert not clicks.seen
+    ui.fire(ui.due('confirm_center')[0])
+    assert selection() == before and clicks.seen == [(page.rows[3].at, EVT_CLICK)]
 
 
 def test_a_second_centre_in_the_window_leaves_the_press_to_stock(fw, ui):
@@ -1542,7 +1582,7 @@ def test_the_full_screen_arts_corners_follow_its_image(fw, ui, st):
     assert {x for _, x, _, w, _ in canvas.fills if w > 1} >= {40}  # from the image's left edge, not the window's
 
 
-@pytest.mark.parametrize('index, rounded, paints', [(0, 0, True), (1, 0, False), (1, 1, False), (2, 0, False), (2, 1, True)])
+@pytest.mark.parametrize('index, rounded, paints', [(0, 0, True), (1, 0, False), (1, 1, True), (2, 0, False), (2, 1, True)])
 def test_square_art_themes_leave_the_corners(fw, ui, st, index, rounded, paints):
     theme(fw, index, ROUNDED=rounded)
     canvas, cover = Canvas(fw), art(ui)
@@ -1933,7 +1973,7 @@ class Marquee:
         st('sel_row').value = st('marq_id').value = row
         st('marq_row', C.c_void_p).value = self.page.rows[row].at
         self.label = self.labels[row]
-        self.moved = fw.fn('navigation__marq_moved', C.c_int, C.c_void_p)
+        self.moved = fw.fn('marquee__marq_moved', C.c_int, C.c_void_p)
 
 
 def test_the_selected_rows_long_title_scrolls(fw, ui, st):
@@ -2357,7 +2397,14 @@ def test_a_window_takes_its_themes_motion_as_it_loads(fw, ui, index):
         load(win.at, np)
     assert sliding.props[b'anim_hint'] == (hint('PAGE') or b'htranslate')
     assert b'anim_hint' not in still.props  # a page that does not slide is not made to
-    assert playing.props.get(b'close_anim_hint') == hint('PLAYING') and b'anim_hint' not in playing.props  # it opens at once
+    assert playing.props.get(b'anim_hint') == hint('PLAYING') and b'close_anim_hint' not in playing.props
+
+
+def test_now_playing_animations_off_disables_both_directions(fw, ui):
+    theme(fw, 1, NPANIM=0)
+    playing = ui.widget('window', ui.wm, name='playing_page')
+    fw.fn('navigation__motion_load', None, C.c_void_p, C.c_int)(playing.at, 1)
+    assert not {b'anim_hint', b'open_anim_hint', b'close_anim_hint'} & playing.props.keys()
 
 
 @pytest.mark.parametrize('keys, layout', [({}, 0), ({'NPCENTRED': 1}, 1), ({'NPCENTRED': 2}, 2), ({'NPCENTRED': 3}, 0)])
@@ -2540,7 +2587,7 @@ def test_a_selected_row_without_a_scrolling_title_starts_nothing(fw, ui, st):
     st('sel_w', C.c_void_p).value = page.view.at
     st('sel_row').value = st('marq_id').value = 3
     st('marq_row', C.c_void_p).value = page.rows[3].at
-    fw.fn('navigation__marq_moved', C.c_int, C.c_void_p)(None)
+    fw.fn('marquee__marq_moved', C.c_int, C.c_void_p)(None)
     assert not fw.calls('hscroll_label_start')
 
 

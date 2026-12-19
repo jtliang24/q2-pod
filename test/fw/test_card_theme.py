@@ -16,6 +16,7 @@ from test_coverflow import bitmap as cover
 from test_coverflow import rgba as cover_pixels
 from test_language import MB, statfs_free
 from test_nav_display_library import Ui, appearance, button_of, row_of, writes
+from test_navigation import clock  # noqa: F401 (fixture)
 from test_nav_loop import Card, Clock, Mounts, logo_poll, toasts
 from test_nav_painters import mix
 from test_nav_paint import WHITE, Canvas, bitmaps, channels, image_add, paint_bg, px, rgb_of, strings, style_color, system_bar, world  # noqa: F401 (bitmaps, world: fixtures)
@@ -221,7 +222,7 @@ def test_a_whole_file_is_saved_once(fw, card):
     card.files[SRC] = AUBERGINE
     sync(fw)
     assert card.files[DST] == AUBERGINE and DST + '.tmp' not in card.files
-    assert said(fw, seen) == 'Card theme saved. Restart to apply'
+    assert said(fw, seen) == 'Theme saved. Restart to apply'
     opened = len(fw.calls('fw_fopen'))
     sync(fw)
     assert [C.string_at(c[1][1]) for c in fw.calls('fw_fopen')[opened:]] == [b'rb', b'rb']  # read both, wrote nothing
@@ -241,7 +242,7 @@ def test_no_file_on_a_mounted_card_removes_the_copy_and_its_marks(fw, card, ther
     card.files.update({f: AUBERGINE for f in there})
     sync(fw)
     assert not {DST, BAD, TRY, SEEN} & set(card.files)
-    assert said(fw, seen) == 'Card theme removed. Restart to finish'
+    assert said(fw, seen) == 'Theme removed. Restart to finish'
     opened = len(fw.calls('fw_fopen'))
     sync(fw)
     assert said(fw, seen) is None
@@ -280,12 +281,12 @@ def test_a_refused_file_keeps_the_copy_and_is_told_once(fw, card):
     seen = toasts(fw)
     card.files.update({SRC: b'not a theme', DST: AUBERGINE})
     sync(fw)
-    assert card.files[DST] == AUBERGINE and said(fw, seen) == "Card theme file can't be used"
+    assert card.files[DST] == AUBERGINE and said(fw, seen) == "Theme file can't be used"
     sync(fw)
     assert said(fw, seen) is None  # the same file at the next mount
     card.files[SRC] = b'q2theme 1\naccent #000000\n'  # another: another size
     sync(fw)
-    assert said(fw, seen) == "Card theme file can't be used"
+    assert said(fw, seen) == "Theme file can't be used"
     card.files[SRC] = AUBERGINE  # a good one forgets the refused
     sync(fw)
     assert SEEN not in card.files
@@ -307,10 +308,10 @@ def test_over_16_kb_is_refused_at_the_mount_and_at_the_start(fw, card, ct):
     big = b'q2theme 1\naccent #c04a8a\nend'.ljust(16384, b'\n')  # exactly 16 KB: taken
     card.files[SRC] = big
     sync(fw)
-    assert card.files[DST] == big and said(fw, seen) == 'Card theme saved. Restart to apply'
+    assert card.files[DST] == big and said(fw, seen) == 'Theme saved. Restart to apply'
     card.files[SRC] = big + b'\n'  # over, though only an empty line
     sync(fw)
-    assert card.files[DST] == big and said(fw, seen) == "Card theme file can't be used"
+    assert card.files[DST] == big and said(fw, seen) == "Theme file can't be used"
     card.files[DST] = big + b'\n'
     start(fw)
     assert ct('accent').value == 0 and TRY not in card.files
@@ -320,7 +321,7 @@ def test_a_save_that_fails_says_so_and_leaves_no_tmp(fw, card):
     seen = toasts(fw)
     card.files[SRC], card.fail_rename = AUBERGINE, True
     sync(fw)
-    assert DST not in card.files and DST + '.tmp' not in card.files and said(fw, seen) == 'Could not save card theme'
+    assert DST not in card.files and DST + '.tmp' not in card.files and said(fw, seen) == 'Could not save theme'
 
 
 # The start: the guard and the accent
@@ -350,7 +351,7 @@ def test_the_power_poll_clears_the_count_and_says_the_note(fw, card):
     sync(fw)  # a note waiting
     clock.now += 15001
     fw.fn('power_poll', None)()
-    assert TRY not in card.files and b"Card theme file can't be used" in seen
+    assert TRY not in card.files and b"Theme file can't be used" in seen
 
 
 def test_a_clean_end_clears_the_count(fw, card):
@@ -372,7 +373,7 @@ def test_the_second_failed_start_sets_the_theme_aside(fw, card, ct):
     start(fw, BATTERY=0)
     assert card.files[BAD] == AUBERGINE and DST not in card.files and TRY not in card.files
     assert ct('accent').value == 0 and fw.fn('ipod_battery', C.c_int)() == 0
-    assert said(fw, seen) == 'Card theme turned off after a failed start'
+    assert said(fw, seen) == 'Theme turned off after a failed start'
 
 
 def test_a_start_that_cant_keep_count_runs_without_the_theme(fw, card, ct):
@@ -597,11 +598,11 @@ def test_the_rows_say_the_card_theme_sets_them_and_a_press_changes_nothing(fw, c
     ui = Ui(fw)
     seen = toasts(fw)
     page = appearance(fw, ui, THEME=str(INDEX[theme]).encode(), BATTERY=b'0')
-    rows = ['Accent: Card Theme', 'Battery: Card Theme', 'Light Mode: Card Theme']
+    rows = ['Accent: Theme', 'Battery: Theme', 'Light Mode: Theme']
     assert labels(page, 'Accent', 'Battery', 'Light Mode') == rows
     for title in ('Accent', 'Battery', 'Light Mode'):
         ui.click(button_of(page.view(), title))
-        assert seen[-1] == b'Set by the card theme'
+        assert seen[-1] == b'Set by theme'
     assert writes(fw) == [] and not fw.calls('toolsWriteConfig')
     assert labels(page, 'Accent', 'Battery', 'Light Mode') == rows
     assert fw.fn('ipod_battery', C.c_int)() == STYLES.index('inside')
@@ -611,8 +612,9 @@ def test_under_classic_only_the_battery_row_is_the_card_themes(fw, card):
     card.files[DST] = AUBERGINE
     ui = Ui(fw)
     page = appearance(fw, ui, THEME=str(INDEX['classic-light']).encode())
-    assert labels(page, 'Accent', 'Battery', 'Light Mode') == ['Accent: Classic Blue', 'Battery: Card Theme', 'Light Mode: Off']
+    assert labels(page, 'Accent', 'Battery', 'Light Mode') == ['Accent: Classic Blue', 'Battery: Theme', 'Light Mode: Off']
     ui.click(button_of(page.view(), 'Accent'))
+    ui.click(button_of(page.view(), 'Tidal'))
     assert [k for k, _ in writes(fw)] == ['CLASSIC_LIGHT_ACCENT']  # Accent is Classic's own row still
 
 
@@ -860,10 +862,11 @@ STORE = theme_file(b'name Slate', b'version 3', b'author Q2 Pod', b'base compact
 THEME_DIR = '/mnt/mmc/Q2Pod/themes/slate/'
 MOUNTED = {'/proc/mounts': b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'}  # the card in (card_mounted)
 # The fonts and pictures a theme may have, and each file's copy beside the pick's theme.txt
-FILES = ('regular.ttf', 'bold.ttf', 'bar.png', 'select.png', 'playing.png', 'backdrop.png', 'motion.png', 'select2.png')
+FILES = ('regular.ttf', 'bold.ttf', 'bar.png', 'select.png', 'playing.png', 'backdrop.png', 'overlay.png', 'mask.png',
+         'motion.png', 'select2.png', 'marks.png')
 COPY = {'theme.txt': PICK} | {f: f'{PICK}.{f}' for f in FILES}
 CAP = 128 << 10  # CT_FILE_MAX, a font's or a picture's; theme.txt's is CT_MAX, 16 KB
-SMALL = {'motion.png': 64 << 10, 'select2.png': 64 << 10}  # CT_SMALL_MAX, the last two's
+SMALL = {'motion.png': 64 << 10, 'select2.png': 64 << 10, 'marks.png': 64 << 10}  # CT_SMALL_MAX
 
 
 def head(fw, data):
@@ -952,7 +955,7 @@ def test_a_pick_that_fails_two_starts_goes_and_its_theme_stays_on_the_card(fw, c
     assert PICK not in card.files and TRY not in card.files and card.files[BAD] == AUBERGINE and card.files[there] == STORE
     assert ct('accent').value == 0 and fw.fn('card_theme_on', C.c_int)() == 0
     assert C.string_at(fw.fn('card_theme_name', C.c_void_p)()) == b'Compact'
-    assert said(fw, seen) == 'Card theme turned off after a failed start'
+    assert said(fw, seen) == 'Theme turned off after a failed start'
     del card.files[BAD]
     Mounts(fw, card)
     sync(fw)
@@ -1041,7 +1044,7 @@ def unlink(card):
 
 @pytest.fixture
 def picks(fw, card):
-    """Room on /mnt/data, ember's nine copies from the pick before, and slate's theme.txt on the card."""
+    """Room on /mnt/data, ember's copies from the pick before, and slate's theme.txt on the card."""
     statfs_free(fw, 64 * MB)
     card.files.update(EARLIER | {THEME_DIR + 'theme.txt': STORE} | MOUNTED)
     return card
@@ -1073,7 +1076,7 @@ def eio(fw, card, path):
 @pytest.mark.parametrize('case', ['past its cap', 'empty', 'unreadable'])
 @pytest.mark.hostile('theme_pick.c:pick_copy')
 def test_a_file_past_its_cap_empty_or_unreadable_refuses_the_pick_and_keeps_every_copy(fw, picks, file, case):
-    """One byte past its cap (theme.txt's 16 KB, a font's or a picture's 128 KB, motion.png's and select2.png's 64 KB;
+    """One byte past its cap (theme.txt's 16 KB, a font's or a picture's 128 KB, motion.png, select2.png and marks.png at 64 KB;
     each at its cap is picked, below), no byte, or a read that fails, access() too: only ENOENT is a file the theme
     hasn't."""
     picks.files.update({THEME_DIR + f: b'slate ' + f.encode() for f in FILES})
@@ -1100,8 +1103,7 @@ def test_a_write_that_fails_at_the_fourth_file_keeps_every_copy_as_it_was(fw, pi
 
 @pytest.mark.parametrize('free', [3 * MB - 4096, 3 * MB])
 def test_a_pick_wants_3_mb_free_before_any_write_and_then_copies_every_file_at_its_cap(fw, picks, free):
-    """card_room's whole MB: every file at its cap, 912 KB staged beside the copies, is 1 MB, then TP_KEEP_MB's 2 MB
-    free after it for database.db and config.ini."""
+    """Require a megabyte for staging and two for database.db and config.ini before the first write."""
     statfs_free(fw, free)
     full = {'theme.txt': STORE.ljust(16384, b'\n')} | {f: bytes([k]) * SMALL.get(f, CAP) for k, f in enumerate(FILES)}
     picks.files.update({THEME_DIR + f: data for f, data in full.items()})
@@ -1116,7 +1118,7 @@ def test_a_pick_wants_3_mb_free_before_any_write_and_then_copies_every_file_at_i
 
 
 def test_the_tmp_files_a_cut_left_go_before_the_room_is_counted(fw, picks):
-    """They hold up to 912 KB of /mnt/data: a pick refused for room deletes them too."""
+    """They hold up to 1232 KB of /mnt/data: a pick refused for room deletes them too."""
     picks.files.update({THEME_DIR + 'theme.txt': STORE} | {COPY[f] + '.tmp': b'stale' for f in ('theme.txt', *FILES)})
     statfs_free(fw, 3 * MB - 4096)
     assert pick_copy(fw) == -1 and copies(picks) == EARLIER and not staged(picks)
@@ -1165,7 +1167,7 @@ def test_an_update_of_the_picked_theme_is_copied_again_by_the_picks_rules(fw, st
     assert not staged(store)
 
 
-@pytest.mark.parametrize('cut', range(30))
+@pytest.mark.parametrize('cut', range(4 * len(COPY) + 1))
 def test_a_cut_leaves_no_pick_or_one_with_its_own_copies_and_the_next_pick_mends_it(fw, picks, cut):
     """The power cut after the pick's first `cut` renames and unlinks, nothing after it landing: CT_PICK is ember's with
     ember's copies (a cut while staging), none (among the moves), or slate's with slate's alone. Slate has no
@@ -1186,3 +1188,86 @@ def test_a_cut_leaves_no_pick_or_one_with_its_own_copies_and_the_next_pick_mends
     fw.mock('fw_rename', picks.rename)
     fw.mock('fw_unlink', unlink(picks))
     assert pick_copy(fw) == INDEX['compact'] and copies(picks) == mine and not staged(picks)
+
+
+PAIR = PICK + '.pair'
+LIGHT = STORE.replace(b'end\n', b'pair ink\ncolor text #112233\nend\n')
+DARK = theme_file(b'name Ink', b'base compact', b'pair slate', b'color bg #121212', b'color text #edeeff',
+                  b'color select #004488', b'home mark dot #ff8800', b'icon #ffcc88')
+INK_DIR = '/mnt/mmc/Q2Pod/themes/ink/'
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_a_pair_follows_the_stored_auto_hours_from_start_and_across_midnight(fw, card, clock, scheme_at, reverse):
+    card.files.update({PICK: DARK, PAIR: LIGHT} if reverse else {PICK: LIGHT, PAIR: DARK})
+    clock['hour'] = 22
+    start(fw, THEME=INDEX['compact'], THEME_ID='ink' if reverse else 'slate', LIGHT=2, LIGHTFROM=2130, LIGHTUNTIL=515)
+    apply = fw.fn('light_apply', None, C.c_void_p)
+    assert paper_ink(fw, scheme_at) == (0xf4ecd8, 0x112233)
+    for h, m, day in [(5, 14, True), (5, 15, False), (21, 29, False), (21, 30, True)]:
+        apply((C.c_int * 11)(0, m, h))
+        assert fw.fn('ipod_light', C.c_int)() == day
+        assert paper_ink(fw, scheme_at) == ((0xf4ecd8, 0x112233) if day else (0x121212, 0xedeeff))
+        assert fw.fn('card_theme_home_mark_color', C.c_uint)() == (0 if day else 0x1ff8800)
+        assert fw.fn('card_theme_icon_tint', C.c_uint)() == (0 if day else 0x1ffcc88)
+        assert scheme(fw)[0][0] == (0x112233 if day else 0x004488)
+    assert len(fw.calls('image_manager_unload_all')) == 2 and not writes(fw)
+
+
+def test_a_pair_leaves_light_mode_open_for_off_on_and_auto(fw, card, clock, scheme_at):
+    card.files.update({PICK: LIGHT, PAIR: DARK})
+    clock['hour'] = 22
+    ui = Ui(fw)
+    page = appearance(fw, ui, THEME=str(INDEX['compact']).encode(), THEME_ID=b'slate', LIGHT=b'0')
+    assert labels(page, 'Light Mode') == ['Light Mode: Off'] and paper_ink(fw, scheme_at)[0] == 0x121212
+    ui.click(button_of(page.view(), 'Light Mode'))
+    for mode, bg in [('On', 0xf4ecd8), ('Auto', 0x121212), ('Off', 0x121212)]:
+        ui.click(button_of(page.view(), 'Light Mode'))
+        assert labels(page, 'Light Mode') == ['Light Mode: ' + mode] and paper_ink(fw, scheme_at)[0] == bg
+    assert writes(fw) == [('LIGHT', 1), ('LIGHT', 2), ('LIGHT', 0)]
+
+
+@pytest.mark.parametrize('partner', [None, DARK[:-5], DARK.replace(b'compact', b'modern'), DARK.replace(b'slate', b'other'),
+                                     DARK.replace(b'121212', b'ffffff'), DARK.replace(b'color bg', b'unused')])
+def test_a_missing_or_incompatible_partner_leaves_the_pick_fixed(fw, picks, partner, scheme_at):
+    picks.files[THEME_DIR + 'theme.txt'] = LIGHT
+    if partner:
+        picks.files[INK_DIR + 'theme.txt'] = partner
+    assert pick_copy(fw) == INDEX['compact'] and PAIR not in picks.files
+    if partner:  # a stale or damaged flash copy must be checked again at boot
+        picks.files[PAIR] = partner
+    start(fw, THEME=INDEX['compact'], THEME_ID='slate', LIGHT=0)
+    assert fw.fn('card_theme_sets', C.c_int, C.c_int)(6) and paper_ink(fw, scheme_at)[0] == 0xf4ecd8
+
+
+def test_picking_or_updating_a_pair_copies_both_sets_of_pictures_but_only_the_picked_fonts(fw, store):
+    store.files.update({THEME_DIR + 'theme.txt': LIGHT, INK_DIR + 'theme.txt': DARK, INK_DIR + 'regular.ttf': b'ink',
+                        INK_DIR + 'playing.png': b'night', THEME_DIR + 'playing.png': b'day'})
+    assert pick_copy(fw) == INDEX['compact']
+    assert store.files[PAIR] == DARK and store.files[PAIR + '.playing.png'] == b'night'
+    assert store.files[PICK + '.playing.png'] == b'day' and PAIR + '.regular.ttf' not in store.files
+    fw.fn('theme_removing', None, C.c_char_p)(b'ink')
+    assert store.files[PICK] == LIGHT and not any(p.startswith(PAIR) for p in store.files)
+    store.files[INK_DIR + 'playing.png'] = b'new'
+    fw.fn('theme_sync', None, C.c_char_p)(b'ink')
+    assert store.files[PAIR + '.playing.png'] == b'new'
+    fw.fn('theme_unpick', None)()
+    assert not any(p.startswith(PICK) for p in store.files)
+
+
+@pytest.mark.parametrize('mode', [0, 1, 2])
+def test_picking_a_pair_starts_on_the_picked_half_unless_auto(fw, store, st, mode):
+    store.files.update({PICK: LIGHT, PAIR: DARK})
+    st('light').value = mode
+    fw.fn('theme_pick__pick_lines', None)()
+    assert writes(fw) == ([] if mode == 2 else [('LIGHT', 1)])
+
+
+def test_staging_extra_pictures_must_leave_the_database_reserve(fw, picks):
+    free = iter((3 * MB, 2 * MB - 4096))
+    def space(path, out, *_):
+        C.c_uint.from_address(out + 4).value = 4096
+        C.c_uint.from_address(out + 28).value = next(free) // 4096
+    fw.mock('fw_statfs', space)
+    picks.files.update({THEME_DIR + f: bytes(SMALL.get(f, CAP)) for f in FILES})
+    assert pick_copy(fw) == -1 and copies(picks) == EARLIER and not staged(picks)

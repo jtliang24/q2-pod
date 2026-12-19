@@ -180,6 +180,16 @@ def saturation(p):
 RED_PX, WHITE, CLEAR = px(STOCK_RED), (255, 255, 255, 255), (0, 0, 0, 0)
 
 
+@pytest.mark.parametrize('name, look', [(b'list_baidu', MINIMAL), (b'list_into', MINIMAL),
+                                       (b'img_flac', CLASSIC), (b'file:///mnt/mmc/.q2apps/radio/icon.png', MINIMAL)])
+def test_an_icons_stride_is_read_at_most_once_per_pass(fw, bitmaps, name, look):
+    theme(fw, look, MINIMAL_ACCENT=str(IVORY))
+    bm = bitmaps(fw, fill(12, 12, RED_PX))
+    image_add(fw, name, bm)
+    assert 0 < len(fw.calls('bitmap_get_line_length')) <= len(bitmaps.locked)
+    assert bm.padding() == {b'\x5a' * 8}
+
+
 @pytest.mark.parametrize('fmt', [1, 2, 3, 4])
 @pytest.mark.parametrize('accent', [TIDAL, 4, 5])
 def test_a_theme_image_s_red_takes_the_accent_s_red_tone_in_any_byte_order(fw, bitmaps, fmt, accent):
@@ -245,6 +255,15 @@ def test_a_half_white_glyph_is_not_a_surface(fw, bitmaps):
     bm = bitmaps(fw, [[RED_PX, (255, 255, 255, 128)]])
     image_add(fw, b'list_tick', bm)
     assert bm.get(0, 0) == px(ACCENTS[GRAPHITE][RED])
+
+
+@pytest.mark.parametrize('first, last', [(WHITE, RED_PX), (RED_PX, px(0x7f7f7f))])
+def test_a_glyph_and_red_on_different_rows_still_make_a_surface(fw, bitmaps, first, last):
+    theme(fw, MODERN, ACCENT=str(GRAPHITE))
+    bm = bitmaps(fw, [[first, CLEAR], [CLEAR, last]])
+    image_add(fw, b'switch_on', bm)
+    light = px(ACCENTS[GRAPHITE][LIGHT])
+    assert bm.rows() == [[light if first == RED_PX else first, CLEAR], [CLEAR, light if last == RED_PX else last]]
 
 
 @pytest.mark.parametrize('accent', [CRIMSON, TIDAL, GRAPHITE])
@@ -470,7 +489,7 @@ def test_other_themes_keep_the_grey_tiles_whole(fw, bitmaps):
 
 
 def shrink(fw, bm, to, a=3):
-    fw.fn('navigation__shrink_centred', None, C.c_void_p, C.c_int, C.c_int)(bm.header, to, a)
+    fw.fn('theme_images__shrink_centred', None, C.c_void_p, C.c_int, C.c_int)(bm.header, to, a)
 
 
 def test_a_shrunk_pixel_is_the_alpha_weighted_mean_of_the_block_it_covers(fw, bitmaps):
@@ -1753,7 +1772,7 @@ def test_the_window_going_drops_its_title_s_source(fw, world, st):
 
 
 def test_home_s_own_list_is_q2_pod(fw, world, st):
-    label = bar_title(fw, world, st)
+    label = bar_title(fw, world, st, TIMETITLE='0')
     sync(fw, world.window('home_page'))
     assert world[label].text == 'Q2 Pod'
     win, _ = navbar_page(world)
@@ -1961,7 +1980,7 @@ def test_painting_the_bar_keeps_its_clock_and_title_current(fw, world, st):
 def test_home_keeps_its_title_while_music_plays_and_the_state_sits_by_the_battery(fw, world, st):
     """Home's own list is like any page for the play state: the bar's paint shows it by the battery, as over a
     page, and repaints the bar after it; 'Q2 Pod' stays shown."""
-    theme(fw, CLASSIC)
+    theme(fw, CLASSIC, TIMETITLE='1')
     bar = system_bar(fw, world)
     title = world.add(bar, 'label_title', 'hscroll_label', box=(142, 0, 91, 26))
     state = world.add(bar, 'img_state', 'image', box=(250, 0, 18, 26))
@@ -2085,6 +2104,18 @@ def test_away_from_now_playing_the_volume_is_a_pill_and_its_number_on_a_panel(fw
     assert [(t, r) for t, r, *_ in canvas.texts] == [(str(level), (track[0] + track[2], y, room, h))]
     assert world.at(vol) == (x, y, w, h) and world[vol].visible == world[label].visible == 0  # stock's under it
     assert canvas.fill == 0xff123456
+
+
+@pytest.mark.parametrize('look', [MODERN, '3', '4'])  # Modern, Classic Modern and Compact
+@pytest.mark.parametrize('light', ['0', '1'])
+def test_the_flat_lock_screen_reuses_the_numbered_volume_panel(fw, world, st, look, light):
+    theme(fw, look, LIGHT=light)
+    dialog, vol, _ = volume(fw, world, st, 56, under='saverscreen_page')
+    for level in (56, 71):
+        world.set(vol, 'value', level)
+        canvas = vol_paint(fw, dialog)
+        assert [t for t, *_ in canvas.texts] == [str(level)]
+        assert canvas.rounded[2][0][2] == canvas.rounded[1][0][2] * level // 100
 
 
 def test_the_volume_with_no_range_is_empty(fw, world, st):

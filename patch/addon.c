@@ -126,7 +126,7 @@
     "more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch "    \
     "playkept playing takeover player input needs bt seen secrets places wifiplay wifihold "       \
     "source nowplaying "                                                                           \
-    "covers"
+    "covers cjkcustom coverat options"
 #endif
 #define ADDON_SECTIONS 8  /* sections an app's first page may have */
 #define SWIPE_CLAIM_PX 24 /* a sideways move this far, twice as far as up or down, is a swipe's */
@@ -414,15 +414,14 @@ const char *addon_takeover_name(int k) {
 }
 
 /* Whether an image's name is a card app's Streaming icon, file:///mnt/mmc/.<id>/icon*.png
- * (navigation.c ringnav_image_add: Minimal greys it as Streaming's own icons). */
+ * (theme_images.c ringnav_image_add: Minimal greys it as Streaming's own icons). */
 int addon_is_icon(const char *name) {
     return name && tk_str_start_with(name, "file://" CARD "/.") &&
            (tk_str_end_with(name, "/icon.png") || tk_str_end_with(name, "/icon-40.png"));
 }
 
-/* Whether an image's name is a card app's status bar icon, file:///mnt/mmc/.<id>/bar*.png
- * (bar_read; navigation.c ringnav_image_add: Light Mode turns it to the bar's ink, as the bar's own
- * glyphs). */
+/* Whether an image's name is a card app's status bar icon, file:///mnt/mmc/.<id>/bar*.png.
+ * Light Mode gives it the same ink as the bar's own glyphs (theme_images.c ringnav_image_add). */
 int addon_is_bar_icon(const char *name) {
     const char *f = name ? strrchr(name, '/') : (void *)0;
     return f && tk_str_start_with(name, "file://" CARD "/.") && tk_str_start_with(f, "/bar") &&
@@ -1046,13 +1045,13 @@ static void sleep_check(void) {
 /* An app's .places: "<seconds>\t<card path>" lines, each put in the resume ring (resume.c
  * ringnav_place), then the file removed. A line with no newline after it (a file cut at
  * PLACES_MAX), no digits before its tab or more than 7, or a path card_path refuses is passed
- * over; a CR before the newline is dropped. ponytail: the ring is written once a line, so a file
- * of many lines writes /mnt/data as often; a batch would write it once. */
+ * over; a CR before the newline is dropped. Apply in file order, then sync the ring once. */
 static void places_read(app_t *a) {
     char path[48];
     tk_snprintf(path, sizeof path, "/tmp/q2-%s.places", a->id);
     if (access(path, 0)) return;
     char *raw = calloc(1, PLACES_MAX + 2); /* state_read's leading newline, and its nul */
+    int changed = 0;
     if (raw && state_read(path, raw, PLACES_MAX + 2))
         for (char *line = raw + 1, *end; (end = strstr(line, "\n")); line = end + 1) {
             *end = 0;
@@ -1061,9 +1060,11 @@ static void places_read(app_t *a) {
             int sec = 0, k = 0;
             for (; tab && line + k < tab && k < 7 && line[k] >= '0' && line[k] <= '9'; ++k)
                 sec = sec * 10 + (line[k] - '0');
-            if (tab && k && line + k == tab && card_path(tab + 1)) ringnav_place(tab + 1, sec);
+            if (tab && k && line + k == tab && card_path(tab + 1))
+                changed |= ringnav_place(tab + 1, sec);
         }
     free(raw);
+    if (changed) ringnav_places_save();
     unlink(path);
 }
 
@@ -2145,14 +2146,18 @@ static unsigned uri_hash(int i) {
 
 static int is_tall(int i) { return i < ADDON_PAGES * ADDON_ROWS && pg.tall[i / 32] >> i % 32 & 1; }
 
-/* How many of the first count rows have covers, so the list is drawn with them; 0 too with a
- * progress row among them, whose bar is page_row_detail's. */
-static int art_rows(int count) {
+/* One bit per row for this build only: layout and drawing use the same header read. A live
+ * refresh counts afresh. A progress row forces a plain list unless already appending to one
+ * drawn with covers. */
+typedef unsigned covers_t[(ADDON_PAGES * ADDON_ROWS + 31) / 32];
+static int art_rows(int from, int count, unsigned *covers) {
     char url[ART_URL];
     int art = 0;
-    for (int i = 0; i < count; ++i) {
-        if (!strcmp(cell(i, 0), "progress")) return 0;
-        art += art_file(i, url);
+    for (int i = from; i < count; ++i) {
+        if (!from && !strcmp(cell(i, 0), "progress")) return 0;
+        if (!art_file(i, url)) continue;
+        if (covers) covers[i / 32] |= 1u << i % 32;
+        ++art;
     }
     return art;
 }
@@ -2161,12 +2166,11 @@ static int art_rows(int count) {
  * and one without whose uri a row with a cover has, so a song whose cover is missing lines up with
  * the rest; from 0 starts the list again, a later page (append) adds its rows. Past ART_URIS such
  * uris, every row from there. */
-static void art_tall(int from, int count) {
-    char url[ART_URL];
+static void art_tall(int from, int count, const unsigned *covers) {
     if (count > ADDON_PAGES * ADDON_ROWS) count = ADDON_PAGES * ADDON_ROWS;
     if (!from) memset(pg.tall, 0, sizeof pg.tall), pg.art_uris = 0;
     for (int i = from; i < count && pg.art_uris >= 0; ++i) {
-        if (!art_file(i, url)) continue;
+        if (!(covers[i / 32] >> i % 32 & 1)) continue;
         unsigned h = uri_hash(i);
         int k = 0;
         while (k < pg.art_uris && pg.art_uri[k] != h) ++k;
@@ -2239,7 +2243,7 @@ static widget_t *art_row(int index, const char *caption, const char *detail, con
 
 /* Row i of the level's list; i == l->n: the trailing row, Loading… while a page is on its way (a
  * press does nothing), else More…. */
-static void row(lv_t *l, int i) {
+static void row(lv_t *l, int i, const unsigned *covers) {
     if (i == l->n) {
         if (l->art)
             art_row(i, pg.paging ? tr("Loading…") : tr("More…"), "", 0, 0);
@@ -2250,7 +2254,9 @@ static void row(lv_t *l, int i) {
     widget_t *item;
     if (l->art) {
         char url[ART_URL];
-        item = art_row(i, cell(i, 2), cell(i, 3), art_file(i, url) ? url : 0, opens(i));
+        int has = covers[i / 32] >> i % 32 & 1;
+        if (has) art_url(i, url);
+        item = art_row(i, cell(i, 2), cell(i, 3), has ? url : 0, opens(i));
     } else if (!strcmp(cell(i, 0), "switch")) { /* its title and the settings rows' switch */
         item = page_row_detail(pg.view, i, cell(i, 2), "", clicked);
         list_toggle(widget_get_child(item, 0), cell(i, 2), !strcmp(cell(i, 3), "on"));
@@ -2378,8 +2384,12 @@ static void append(lv_t *l, int from) {
         return;
     }
     widget_destroy(widget_get_child(pg.view, (unsigned)from));
-    if (l->art) art_tall(from, l->n);
-    for (int i = from; i < n; ++i) row(l, i);
+    covers_t covers = { 0 };
+    if (l->art) {
+        art_rows(from, l->n, covers);
+        art_tall(from, l->n, covers);
+    }
+    for (int i = from; i < n; ++i) row(l, i, covers);
     widget_set_prop_int(pg.view, "virtual_h", row_top(n));
     ringnav_select(pg.view, cur, n);
 }
@@ -2398,7 +2408,7 @@ static int same_rows(const lv_t *l, char **g, int n) {
             !r[3][0] != !cell(i, 3)[0])
             return 0;
     }
-    return art_rows(n) == l->art;
+    return art_rows(0, n, 0) == l->art;
 }
 
 /* Row item's label w, its title (k 2) or detail (3), says s, from its left in the face it needs;
@@ -2489,11 +2499,12 @@ static void show(void) {
          * choice and Back or an action reloads from the first page; a list rebuilt whole with all
          * its pages there (a short first page, the search box closing) counts them */
         art_forget(); /* the rows are built anew: nothing of theirs decoded yet */
-        l->art = art_rows(l->n);
-        art_tall(0, l->art ? l->n : 0);
+        covers_t covers = { 0 };
+        l->art = art_rows(0, l->n, covers);
+        art_tall(0, l->art ? l->n : 0, covers);
         pg.view = page_list(pg.page, pg.page, 0, l->title, n = l->n + (pg.f[3][0] != 0),
                             l->art ? ART_ROW_H : 64);
-        for (int i = 0; i < n; ++i) row(l, i);
+        for (int i = 0; i < n; ++i) row(l, i, covers);
         if (l->art) rows_fit(n);
         if (l->find) find_icon(l->sort);
         page_push(pg.view, pg.moved), pg.moved = 0;
@@ -2509,12 +2520,14 @@ static unsigned row_key(int i) {
     return hash_bytes(key, (const unsigned char *)cell(i, 4), strlen(cell(i, 4)) + 1);
 }
 
-/* The selected row kept, from a page showing the level's own rows (not an error or a wait's): its
- * index, and what it is while the shown reply still says (the trailing row is nothing). */
+/* The selected row kept, from a page showing the level's own rows (not an error or a wait's), or
+ * from its covers' centre while they are up over it: its index, and what it is while the shown
+ * reply still says (the trailing row is nothing). */
 static void keep_sel(void) {
     lv_t *l = top();
+    int c = coverflow_app_row();
     if (!pg.view || l->state != K_READY) return;
-    l->sel = widget_get_prop_int(pg.view, "_ringnav_index", 0);
+    l->sel = c >= 0 ? c : widget_get_prop_int(pg.view, "_ringnav_index", 0);
     l->key = (unsigned)l->sel < (unsigned)l->n ? row_key(l->sel) : 0;
 }
 
@@ -2660,9 +2673,39 @@ static int revive(void) {
 
 /* The finished request: an action's toast, or the top level's rows. */
 static void covers_up(lv_t *l);
+
+/* An action's ok reply "options" (caps word options): its action rows, up to MENU_ROWS, as the hold
+ * menu over the page (qm_app, queue_menu.c), titled as the row the action was on; a pick sends that
+ * row's uri and context as an action of the same row, so its level is asked again after it. A row
+ * of another kind, or whose uri or context doesn't fit, is left out. */
+#define MENU_ROWS 6 /* the hold menu's rows with no scrolling (QM_ROWS) */
+static struct {
+    int n, row; /* its rows, and the level's row they are for */
+    char title[128], text[MENU_ROWS][64], op[MENU_ROWS][16], ctx[MENU_ROWS][160];
+} mn __attribute__((section(".scratch")));
+static void options_open(char **g, int n) {
+    mn.n = 0, mn.row = pg.arow;
+    tk_snprintf(mn.title, sizeof mn.title, "%s", pg.arow < top()->n ? cell(pg.arow, 2) : "");
+    for (int i = 0; i < n && mn.n < MENU_ROWS; ++i) {
+        char **r = g + 4 + 6 * i;
+        if (strcmp(r[0], "action") || strlen(r[1]) >= sizeof *mn.op ||
+            strlen(r[4]) >= sizeof *mn.ctx)
+            continue;
+        tk_snprintf(mn.text[mn.n], sizeof *mn.text, "%s", r[2]);
+        tk_snprintf(mn.op[mn.n], sizeof *mn.op, "%s", r[1]);
+        tk_snprintf(mn.ctx[mn.n++], sizeof *mn.ctx, "%s", r[4]);
+    }
+    if (mn.n) qm_app();
+}
+/* The menu's row i, 0 past its last; -1 its title. */
+const char *addon_menu_text(int i) { return i < 0 ? mn.title : i < mn.n ? mn.text[i] : 0; }
+void addon_menu_pick(int i) {
+    if (pg.page && i >= 0 && i < mn.n && !pg.act && top()->state == K_READY)
+        action(mn.row, mn.op[i], mn.ctx[i]);
+}
 static void got(void) {
     lv_t *l = top();
-    char id[12], *head[4], *g[4 + 6 * ADDON_ROWS], *reply = req.buf, *fit;
+    char id[12], *g[4 + 6 * ADDON_ROWS], *reply = req.buf, *fit;
     /* its own size, before spot_reply points into it: a full list keeps ADDON_PAGES of them */
     if (req.fail == SPOT_OK && (fit = realloc(reply, req.n + 1))) reply = fit;
     /* The reply's bytes past its id, before spot_reply cuts them: the same as shown, nothing
@@ -2671,10 +2714,10 @@ static void got(void) {
     while (req.fail == SPOT_OK && skip < req.n && reply[skip] != '\t') ++skip;
     if (req.fail == SPOT_OK && skip < req.n)
         hash = hash_bytes(FNV_SEED, (const unsigned char *)reply + skip, req.n - skip);
-    int act = pg.act, n = req.fail == SPOT_OK
-                              ? spot_reply(reply, req.n, act ? head : g, act ? 0 : ADDON_ROWS)
-                              : -1;
-    char **f = act ? head : g;
+    /* an action's reply holds rows only as its options (options_open): malformed otherwise */
+    int act = pg.act, n = req.fail == SPOT_OK ? spot_reply(reply, req.n, g, ADDON_ROWS) : -1;
+    char **f = g;
+    if (act && n > 0 && strcmp(f[2], "options")) n = -1;
     req.buf = 0;
     tk_snprintf(id, sizeof id, "%u", req.id);
     if (n >= 0 && strcmp(f[0], id)) n = -1;
@@ -2687,6 +2730,11 @@ static void got(void) {
                 app()->name);
     if (act) busy_row(0); /* before the toast, whose loop can pop the level */
     pg.act = 0;
+    if (act && ok && n > 0 && !strcmp(f[2], "options")) { /* a menu of them: nothing changed yet */
+        options_open(g, n);
+        free(reply);
+        return;
+    }
     /* a source app's ok "nowplaying" (caps word nowplaying): its Now Playing over the level */
     int np = act && ok && app()->source && !strcmp(f[2], "nowplaying");
     if (act) {
@@ -2735,16 +2783,21 @@ static void got(void) {
         tk_snprintf(l->note, sizeof l->note, "%s",
                     req.fail != SPOT_NOSOCK && n >= 0 && f[2][0] ? f[2] : why);
         show();
+        covers_up(l); /* covers over it close for the error */
     } else {
         l->since = l->slow = 0;
         l->live = !strcmp(f[2], "refresh");
-        l->covers = !strcmp(f[2], "covers");
+        /* "covers <row>" (caps word coverat): the row they open on the first time the level shows,
+         * none kept (keep_sel) */
+        l->covers = !strncmp(f[2], "covers", 6) && (!f[2][6] || f[2][6] == ' ');
+        int at = l->covers && f[2][6] ? (int)strtol(f[2] + 7, 0, 10) : -1;
         pg.again = now + ADDON_LIVE_MS;
         if (l->state != K_READY || hash != l->hash) {
             int find = take_find(g, &n), sort = find && take_sort(g, &n);
             int same = l->state == K_READY && l->live && find == l->find && sort == l->sort &&
                        same_rows(l, g, n);
             keep_sel();
+            if (!l->key && at >= 0) l->sel = at;
             if (same)
                 free(pg.buf[0]); /* same_rows: its one page, and the covers stay drawn */
             else
@@ -2762,7 +2815,7 @@ static void got(void) {
                 relabel(l); /* only texts and bars moved: the rows stay */
             else
                 find_sel(l), show(), covers_up(l);
-        } else if (l->live && pg.view && pg.pages == 1 && art_rows(l->n) != l->art)
+        } else if (l->live && pg.view && pg.pages == 1 && art_rows(0, l->n, 0) != l->art)
             /* the shown reply again, and a cover's file came or went since the list was drawn (an
              * app that fetches art after it answers): drawn again, its row kept.
              * ponytail: a header read, or a failed open, per row every ADDON_LIVE_MS a live list
@@ -2785,12 +2838,17 @@ static void later(int next, int arg) {
 }
 
 /* A level whose reply said "covers" (caps word covers), once all its pages are in: Cover Flow over
- * the list (coverflow_app), each row a cover. Centre there is the row's press, Return the page's
- * (addon_cover_press); the Play/Pause hold the row's (addon_hold). */
+ * the list (coverflow_app), each row a cover, centred on the level's selected row. Covers already
+ * up over the page, after an action from them, are drawn again with the new rows, on the row
+ * keep_sel kept; a level that no longer says covers, or no longer shows its rows, closes them.
+ * Centre there is the row's press, Return the page's (addon_cover_press); the Play/Pause hold the
+ * row's (addon_hold). */
 static void covers_up(lv_t *l) {
-    if (l->covers && l == top() && l->state == K_READY && l->n && !pg.paging &&
-        window_manager_get_top_window(window_manager()) == pg.page)
-        coverflow_app(l->n);
+    int up = coverflow_app_row() >= 0; /* whatever is over them: its options' menu closing */
+    if (l != top() || pg.paging ||
+        (!up && window_manager_get_top_window(window_manager()) != pg.page))
+        return;
+    coverflow_app(l->covers && l->state == K_READY ? l->n : 0, l->sel);
 }
 const char *addon_cover_text(unsigned i, int sub) {
     return pg.page && pg.f && i < (unsigned)top()->n ? cell((int)i, sub ? 3 : 2) : "";
@@ -2803,13 +2861,19 @@ int addon_cover_art(unsigned i, char *url) {
     art_url((int)i, url);
     return picture_size(url + 7, &w, &h) && w && h && w <= COVER_MAX && h <= COVER_MAX;
 }
-/* The covers closed on row i (coverflow.c app_pressed): its press, as the row's click; -1 their
- * Return, the page's. */
-void addon_cover_press(int i) {
+/* Centre on the covers' row i (coverflow.c app_pressed), as the row's click, or Return (-1), the
+ * page's. An action row's press keeps the covers up, its level asked again drawing them anew
+ * (covers_up): 1. Any other, or one while the level isn't shown (a reload's wait or error, whose
+ * Stop or Retry rows a press would take), closes them: 0. */
+int addon_cover_press(int i) {
+    lv_t *l = top();
     if (i < 0)
         rearm(&pg.leave, leave, 0);
-    else
+    else if (l->state == K_READY) {
         later(G_ROW, i);
+        return i < l->n && !strcmp(cell(i, 0), "action");
+    }
+    return 0;
 }
 
 static int clicked(void *ctx, event_t *event) {

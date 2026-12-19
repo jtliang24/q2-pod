@@ -60,7 +60,7 @@ def stock_bytes():
 
 # Standby limit (docs/internals.md#standby-limit).
 RTC_NOW, RTC_ALARM, STATE = '/sys/class/rtc/rtc0/since_epoch', '/sys/class/rtc/rtc0/wakealarm', '/mnt/data/q2-state'
-LIMITS = [0, O['STANDBY_LIMIT_1'], O['STANDBY_LIMIT_2'], O['STANDBY_LIMIT_3']]
+LIMITS = [0, O['STANDBY_LIMIT_1'], O['STANDBY_LIMIT_2'], O['STANDBY_LIMIT_3'], O['STANDBY_LIMIT_4']]
 
 
 class Rtc(Files):
@@ -106,7 +106,7 @@ def standby(fw, rtc, limit, slept, result=7):
     return fw.fn('ringnav_standby', C.c_int)(), seen
 
 
-@pytest.mark.parametrize('limit', [1, 2, 3])
+@pytest.mark.parametrize('limit', [1, 2, 3, 4])
 def test_standby_sets_the_alarm_its_limit_ahead_and_clears_it_after(fw, st, limit):
     rtc = Rtc(fw)
     start = rtc.now
@@ -167,6 +167,35 @@ def test_the_suspend_is_recorded_and_the_watchdog_sleeps_through_it(fw, power):
     ioctls = [(c[1][0], c[1][1] & 0xffffffff) for c in fw.calls('fw_ioctl')]
     assert ioctls == [(9, WDT_STOP), (9, WDT_START)]  # stopped before, started after
     assert power('suspended').value == 0
+    fw.fn('system__state_poll', None)()
+    assert b'power:running' in rtc.files[STATE]
+
+
+def test_a_failed_state_record_retries_after_30_s_and_stops_once_written(fw):
+    disk, clock = Files(fw), Clock(fw, now=0)
+    poll = fw.fn('system__state_poll', None)
+    disk.fail_rename = True
+    poll()
+    disk.fail_rename = False
+    clock.now = 29999
+    poll()
+    assert STATE not in disk.files and len(fw.calls('fw_rename')) == 1
+    clock.now += 1
+    poll()
+    assert b'power:running' in disk.files[STATE]
+    clock.now += 30000
+    poll()
+    assert len(fw.calls('fw_rename')) == 2
+
+
+def test_standby_records_the_suspend_even_during_a_state_record_retry_wait(fw):
+    rtc = Rtc(fw)
+    Clock(fw)
+    rtc.fail_rename = True
+    fw.fn('system__state_poll', None)()
+    rtc.fail_rename = False
+    _, seen = standby(fw, rtc, 0, 10)
+    assert b'power:suspending' in seen['state']
     fw.fn('system__state_poll', None)()
     assert b'power:running' in rtc.files[STATE]
 
@@ -404,6 +433,8 @@ def test_card_space_is_read_once_per_mount_even_when_the_marker_arrives_first(fw
     card = Card(fw)
     mounts = Mounts(fw, card, mounted=False)
     usb = fw.var('g_usblink_status', C.c_ubyte)
+    status = C.c_int.from_address(O['CARD_STATUS'])
+    status.value = 0
     fw.mock('stock_cardmount_trampoline', lambda *_: 7)
     check = fw.fn('ringnav_cardmount', C.c_int)
 
@@ -412,14 +443,14 @@ def test_card_space_is_read_once_per_mount_even_when_the_marker_arrives_first(fw
         assert len(fw.calls('get_tfcard_memory')) == reads
 
     polls(0)
-    card.files['/tmp/mmc_add'] = b''
+    status.value = 1
     polls(0)
     mounts.set(True)
     polls(1)
-    del card.files['/tmp/mmc_add']
+    status.value = 0
     mounts.set(False)
     polls(1)
-    card.files['/tmp/mmc_add'] = b''
+    status.value = 1
     mounts.set(True)
     polls(2)
     usb.value = 2  # USB storage can keep the marker
@@ -429,6 +460,7 @@ def test_card_space_is_read_once_per_mount_even_when_the_marker_arrives_first(fw
     polls(2)
     mounts.set(True)
     polls(3)
+    assert not fw.calls('fw_access')
 
 
 def logo_poll(fw):
@@ -660,13 +692,17 @@ def key_line(hearts, k, key):
 MOUNTED = b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'
 
 
+class RcTable(C.Structure):
+    _fields_ = [('words', C.c_void_p), ('bits', C.c_void_p), ('n', C.c_uint)]
+
+
 class Rc(C.Structure):
-    _fields_ = [('db', C.c_void_p), ('song', C.c_void_p), ('album', C.c_void_p),
-                *((k, C.c_uint) for k in 'songs albums len cap at'.split()), ('out', C.c_void_p),
-                *((k, C.c_int) for k in 'table last rows oom'.split()), ('gen', C.c_uint), ('artist', C.c_void_p),
-                ('artists', C.c_uint), ('fav', C.c_void_p), ('favs', C.c_uint), ('pos', C.c_uint),
+    _fields_ = [('db', C.c_void_p), ('rated', RcTable * 3),
+                *((k, C.c_uint) for k in 'len cap at'.split()), ('out', C.c_void_p),
+                *((k, C.c_int) for k in 'table last rows oom'.split()), ('gen', C.c_uint),
+                ('fav', C.c_void_p), ('favs', C.c_uint), ('pos', C.c_uint),
                 ('mine', C.c_uint * 4), ('file', C.c_uint * 2), *((k, C.c_int) for k in 'dirty behind skip'.split()),
-                ('got', C.c_void_p * 4), ('gots', C.c_uint * 4), *((k, C.c_int) for k in 'mark over apply'.split())]
+                ('got', C.c_void_p * 4), ('gots', C.c_uint * 4), *((k, C.c_int) for k in 'mark over apply changed'.split())]
 
 
 def record(keep, path=None, album=None, artist=None, cue=0, rid=0):
@@ -853,6 +889,65 @@ class Library:
         return self.card.files.get(RC_FILE)
 
 
+def test_the_song_filter_keeps_colliding_ratings_across_favourites_and_pages(fw, st):
+    """All three share a filter bit. The favourite takes only its own rating. A miss using
+    that bit takes nothing, and the last song is still found after a page of misses."""
+    lib = Library(fw)
+    fav, miss, last = (b'/mnt/mmc/%d.flac' % i for i in (450, 908, 3000))
+    keys = [lib.listen_key(record(lib.keep, path)) >> 3 for path in (fav, miss, last)]
+    assert len(set(keys)) == 3 and len({key & 32767 for key in keys}) == 1
+    lib.rate(fav, 2)
+    lib.rate(last, 4)
+    lib.song(fav, table=lib.myfav)
+    lib.song(miss)
+    for i in range(64):
+        lib.song(b'/mnt/mmc/other%d.flac' % i)
+    lib.song(last)
+    assert lib.run()
+    assert lib.copy() == RC_HEADER + b'song\t5\t' + fav + b'\t\nsong\t4\t' + last + b'\t\n' + RC_END
+    assert all(not t.bits and not t.words for t in lib.rc().rated)
+
+
+@pytest.mark.parametrize('k', [0, 1, 2], ids=['song', 'album', 'artist'])
+def test_rating_filter_checks_the_bit_and_falls_back_to_the_scan_without_memory(fw, st, k):
+    """A clear bit skips the scan. Without the optional bitset the same table still works."""
+    lib = Library(fw)
+    key = lib.listen_key(record(lib.keep, b'/mnt/mmc/14113.flac'))  # the high bit of the last word
+    assert lib.keep_fn(k, key, 3) == 1
+    fw.fn('ratings__rc_begin', None)()
+    table = lib.rc().rated[k]
+    assert all(not t.bits and not t.words for i, t in enumerate(lib.rc().rated) if i != k)
+    take = fw.fn('ratings__rc_take', C.c_int, C.c_int, C.c_uint)
+    assert table.bits and table.n == 1
+    bits = (C.c_uint * 1024).from_address(table.bits)
+    bit = key >> 3 & 32767
+    assert bit == 32767
+    assert sum(w.bit_count() for w in bits) == 1 and bits[bit // 32] == 1 << (bit % 32)
+    assert take(k, key ^ (1 << 18)) == 0 and table.n == 1  # different key sharing this bit
+    bits[bit // 32] = 0
+    assert take(k, key) == 0 and table.n == 1
+    saved, table.bits = table.bits, None
+    assert take(k, key) == 3 and table.n == 0
+    table.bits = saved
+    fw.fn('ratings__rc_end', None)()
+
+
+def test_a_sparse_ratings_copy_keeps_the_last_valid_slot_in_order(fw):
+    words = [0] * O['RATE_SLOTS']
+    words[1], words[2], words[-1] = 0x101, 0x205, 0x304  # five hearts belong to My Fav
+    lib = Library(fw, {'/mnt/data/ringnav-ratings': struct.pack(f'<{len(words)}I', *words)})
+    assert lib.run()
+    assert lib.copy() == RC_HEADER + key_line(1, 0, 0x100) + key_line(4, 0, 0x300) + RC_END
+
+
+def test_my_fav_can_finish_the_copy_without_opening_the_library(fw, st):
+    lib = Library(fw)
+    lib.rate(b'/mnt/mmc/f.flac', 2)
+    lib.song(b'/mnt/mmc/f.flac', table=lib.myfav)
+    assert lib.run() and lib.copy() == RC_HEADER + b'song\t5\t/mnt/mmc/f.flac\t\n' + RC_END
+    assert not any('songtable' in q for q in lib.sql)
+
+
 def test_the_card_copy_names_each_rated_song_and_album(fw, st):
     lib = Library(fw)
     lib.song(b'/mnt/mmc/Fav/f.flac', table=lib.myfav)
@@ -996,6 +1091,83 @@ def test_a_copy_that_cant_be_written_leaves_the_old_one(fw, st):
     lib.rate(b'/mnt/mmc/a.flac', 3)
     lib.card.fail_rename = True
     assert lib.run() and lib.copy() == RC_HEADER and RC_FILE + '.tmp' not in lib.card.files
+    lib.card.fail_rename = False
+    assert lib.run() and lib.copy() != RC_HEADER
+
+
+@pytest.mark.parametrize('failed', ['backup', 'install', 'restore'])
+def test_a_failed_ratings_replacement_keeps_the_old_copy_and_retries(fw, failed):
+    original = RC_HEADER + b'x\n' * 5
+    lib = Library(fw, {RC_FILE: original, RC_MINE: fnv_mine(original)})
+    lib.song(b'/mnt/mmc/a.flac')
+    lib.rate(b'/mnt/mmc/a.flac', 3)
+
+    def rename(old, new, *_):
+        src, dst = C.string_at(old).decode(), C.string_at(new).decode()
+        if failed == 'backup' and dst == RC_FILE + '.1':
+            return -1
+        if dst == RC_FILE and (failed == 'restore' or (failed == 'install' and src == RC_FILE + '.tmp')):
+            return -1
+        return lib.card.rename(old, new)
+
+    fw.mock('fw_rename', rename)
+    assert lib.run() and RC_FILE + '.tmp' not in lib.card.files
+    assert lib.card.files[RC_MINE] == fnv_mine(original)
+    assert lib.card.files[RC_FILE + '.1' if failed == 'restore' else RC_FILE] == original
+    fw.mock('fw_rename', lib.card.rename)
+    assert lib.run() and lib.copy() == RC_HEADER + b'song\t3\t/mnt/mmc/a.flac\t\n' + RC_END
+    assert lib.card.files[RC_FILE + '.1'] == original
+
+
+@pytest.mark.parametrize('error', ['open', 'read', 'close'])
+def test_an_unreadable_ratings_copy_waits_for_a_retry(fw, error):
+    theirs = b'song\t3\t/mnt/mmc/theirs.flac\t\n'
+    original = RC_HEADER + theirs + RC_END
+    lib = Library(fw, {RC_FILE: original})
+    lib.song(b'/mnt/mmc/theirs.flac')
+    lib.song(b'/mnt/mmc/mine.flac')
+    lib.rate(b'/mnt/mmc/mine.flac', 4)
+    card = lib.card
+
+    def opened(path, mode, *_):
+        if C.string_at(path) == RC_FILE.encode():
+            card.errno()[0] = 5  # EIO
+            return 0
+        return card.fopen(path, mode)
+
+    def closed(f, *_):
+        failed = card.open[f][0] == RC_FILE
+        card.fclose(f)
+        return -1 if failed else 0
+
+    if error == 'open':
+        fw.mock('fw_fopen', opened)
+    elif error == 'read':
+        fw.mock('fw_fread', lambda p, size, n, f, *_: 0 if card.open[f][0] == RC_FILE else card.fread(p, size, n, f))
+        fw.mock('fw_ferror', lambda f, *_: card.open[f][0] == RC_FILE)
+    else:
+        fw.mock('fw_fclose', closed)
+    lib.clock.now += 5000
+    lib.poll()
+    assert not lib.rc().db and not card.open and lib.copy() == original and RC_MINE not in card.files
+    fw.mock('fw_fopen', card.fopen)
+    fw.mock('fw_fread', card.fread)
+    fw.mock('fw_ferror', lambda *_: 0)
+    fw.mock('fw_fclose', card.fclose)
+    assert lib.run() and lib.copy() == RC_HEADER + theirs + b'song\t4\t/mnt/mmc/mine.flac\t\n' + rc_end(original)
+
+
+@pytest.mark.parametrize('unreadable', [RC_FILE, RC_FILE + '.1'])
+def test_a_failed_comparison_preserves_both_ratings_copies(fw, unreadable):
+    original, backup = RC_HEADER + b'x\n' * 5, RC_HEADER + b'y\n' * 3
+    lib = Library(fw, {RC_FILE: original, RC_FILE + '.1': backup, RC_MINE: fnv_mine(original)})
+    lib.rate(b'/mnt/mmc/mine.flac', 4)
+    lib.clock.now += 5000
+    lib.poll()  # already identified the card's copy
+    fw.mock('fw_ferror', lambda f, *_: lib.card.open[f][0] == unreadable)
+    assert lib.run() and lib.copy() == original and lib.card.files[RC_FILE + '.1'] == backup
+    fw.mock('fw_ferror', lambda *_: 0)
+    assert lib.run() and lib.copy() != original and lib.card.files[RC_FILE + '.1'] == original
 
 
 def test_a_same_size_rating_change_is_written(fw, st):
@@ -1545,6 +1717,15 @@ def test_a_marked_copy_past_its_bound_only_adds(fw, st):
     assert lib.run(600) and hearts(lib) == ADDED and not lib.deletes
 
 
+def test_a_ratings_import_keeps_the_first_hearts_across_index_growth(fw):
+    keys = [i * 8 for i in range(1, 258)]
+    random.Random(9).shuffle(keys)
+    lines = b''.join(key_line(3, 0, key) for key in keys) + b''.join(key_line(1, 0, key) for key in reversed(keys))
+    lib = Library(fw, {RC_FILE: RC_HEADER + lines})
+    assert lib.run(100) and lib.words(0) == {key | 3 for key in keys}
+    assert all(lib.kept(0, key) == 3 for key in keys)
+
+
 @pytest.mark.parametrize('marked', [False, True], ids=['adds', 'wins'])
 def test_a_hostile_copy_is_read_a_bounded_page_a_poll(fw, st, marked):
     """A copy from anyone: a line longer than a page, binary bytes and NULs, hearts out of range, a field too many,
@@ -1913,6 +2094,26 @@ def test_mainscheduling_runs_every_100_ms(fw):
     assert Scheduling(fw).at(0, 50, 99, 100, 150, 200) == [True, False, False, True, False, True]
 
 
+@pytest.mark.parametrize('status,way,preload,fd,close', [
+    (1, 0, 0, 9, True), (2, 0, 0, 9, False), (3, 0, 0, 9, False),
+    (1, 1, 0, 9, False), (1, 2, 0, 9, False), (1, 0, 1, 9, False), (1, 0, 0, -1, False)])
+def test_dac_power_off_releases_only_a_stopped_wired_pcm_once(fw, mcl, status, way, preload, fd, close):
+    sched = Scheduling(fw, status=1)
+    timer = fw.var('fw_ctx_g_dacoff_time', C.c_int)
+    fw.mock('mclGetOutputWay', lambda *_: way)
+    mcl.fd, mcl.preload = fd, preload
+    timer.value = -1
+    sched.at(0)  # already off at startup
+    timer.value = 30
+    sched.at(1000)
+    assert not fw.calls('fw_send')
+    timer.value, sched.status = -1, status
+    sched.at(1000, 2000)
+    assert [(a[0], C.string_at(a[1], a[2]), a[3]) for _, a in fw.calls('fw_send')] == (
+        [(9, b'{mcl-orderstop\\null}', 0x4040)] if close else [])
+    assert not fw.calls('mclOrderStop')  # would clear a saved seek
+
+
 def test_dark_and_quiet_it_runs_every_dark_poll(fw):
     sched = Scheduling(fw)
     C.c_int.in_dll(fw.lib, 'ui_loop__dark_quiet').value = 1
@@ -1983,6 +2184,8 @@ def test_now_playing_animates_while_its_lyrics_glide_or_its_marquee_moves(fw, st
     keep = now_playing_top(fw, top)
     st('lyric_glide').value, st('np_marquee', C.c_uint).value, st('np_off').value, st('np_over').value = glide, marquee, off, over
     assert fw.fn('ui_loop__np_animating', C.c_int)() == animating
+    if not glide and not (marquee and 0 < off < over):
+        assert not fw.calls('window_manager_get_top_window') and not fw.calls('time_now_ms')
 
 
 class Wm:
@@ -2083,6 +2286,21 @@ def test_a_skip_draws_the_new_songs_title_and_heart_in_the_frame_after_its_tags(
 def test_a_cue_tracks_change_in_the_same_file_is_drawn_by_its_title(np_front):
     """A CUE sheet's tracks share the file: stock writes each track's own title."""
     np_front.song(b'Track 2')
+    assert np_front.frame() == [DRAWN, PAINTED]
+
+
+def test_only_the_displayed_title_and_artist_trigger_a_refresh(fw, np_front):
+    artist = fw.var('fw_ctx_g_song_artist', C.c_char * 256)
+    np_front.name[511], artist[255] = b'x', b'y'
+    assert np_front.frame() == [PAINTED]  # bytes past both terminators
+    artist.value = b'BC'
+    assert np_front.frame() == [DRAWN, PAINTED]
+    np_front.song(b'AB')
+    artist.value = b'C'
+    assert np_front.frame() == [DRAWN, PAINTED]  # same bytes, different field boundary
+    np_front.name.raw, artist.raw = b'A' * 512, b'B' * 256
+    assert np_front.frame() == [DRAWN, PAINTED]
+    artist[255] = b'C'
     assert np_front.frame() == [DRAWN, PAINTED]
 
 
@@ -2274,6 +2492,7 @@ class Buzzer:
             return 0
         write = Write.from_address(arg)
         self.sent.append((request & 0xffffffff, write.data, write.len, write.timeout))
+        if isinstance(self.mcu, int): return self.mcu
         return -1 if self.mcu == 'ioctl' else write.len
 
     def clicks(self):
@@ -2292,11 +2511,19 @@ def test_a_click_sounds_on_a_worker(fw):
     assert buzzer.closed == [MCU, MCU] and not buzzer.stocks()
 
 
-@pytest.mark.parametrize('fails', ['open', 'ioctl'])
+@pytest.mark.parametrize('fails', ['open', 'ioctl', 0])
 def test_a_click_the_mcu_wont_take_is_stocks_command(fw, fails):
     buzzer = Buzzer(fw, mcu=fails)
     buzzer.click(1)
-    assert buzzer.stocks() == [1] and buzzer.closed == [MCU] * (fails == 'ioctl')
+    assert buzzer.stocks() == [1] and buzzer.closed == [MCU] * (fails != 'open')
+
+
+@pytest.mark.parametrize('sent', [1, 3, 6])
+def test_a_short_mcu_write_only_retries_the_missing_bytes_once(fw, sent):
+    buzzer = Buzzer(fw, mcu=sent)
+    buzzer.click(1)
+    assert buzzer.sent == [(MCU_WRITE, b'buzzer', 7, 300000), (MCU_WRITE, b'buzzer'[sent:], 7 - sent, 0)]
+    assert buzzer.closed == [MCU] and not buzzer.stocks()
 
 
 def test_a_click_while_one_sounds_is_dropped(fw):

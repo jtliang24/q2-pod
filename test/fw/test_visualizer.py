@@ -1581,10 +1581,16 @@ def test_the_contour_draws_its_lines_in_6_shades_dark_to_bright(fw):
     shades = [rgb(c) for _, c, _ in lines]
     assert all(sum(channels(a)) < sum(channels(b)) for a, b in zip(shades, shades[1:]))
     alphas = [c >> 24 for _, c, _ in lines]
-    assert len(alphas) == 6 and alphas[0] > 0 and alphas == sorted(alphas)  # every shade shows, none fainter than below
+    assert alphas == [0x90, 0xb0, 0xd0, 0xe8, 0xff, 0xff]  # the table in contour(): every shade shows, the top two alike
     assert lines[-1][2]  # a loud frame reaches the brightest shade
     points = (W - 1) // CONTOUR_STEP + 2  # every CONTOUR_STEP px, and the page's right edge
     assert sum(len(s) for _, _, s in lines) == CONTOUR_LINES * (points - 1)  # each segment in one shade
+
+
+def test_the_contour_rounds_the_strokes_where_shades_meet_then_resets_the_pen(fw):
+    _, pen, _ = styled(fw, CONTOUR)
+    caps = [(op, args) for op, args in pen.log[pen.since:] if op in ('set_line_cap', 'stroke')]
+    assert caps == [('set_line_cap', (b'round',))] + [('stroke', ())] * 6 + [('set_line_cap', (b'butt',))]
 
 
 def test_the_contour_is_in_the_accent_s_palette(fw):
@@ -1656,7 +1662,7 @@ def flat(points):
     return [c for p in points for c in p]
 
 
-@pytest.mark.parametrize('width', [375, 225])
+@pytest.mark.parametrize('width', [375, 225, 232])  # 200 px between the margins: no partial step at the end
 def test_each_ridgeline_is_drawn_whole_once(fw, width):
     """The frame the contour works out is the frame it draws: every ridgeline's every step, point to point every
     CONTOUR_STEP px and to the page's right edge, is drawn once, and nothing else."""
@@ -1666,6 +1672,17 @@ def test_each_ridgeline_is_drawn_whole_once(fw, width):
     drawn = sorted(seg for _, _, segs in marks for seg in segs)
     want = sorted(((xs[i], line[i]), (xs[i + 1], line[i + 1])) for line in ridge for i in range(n - 1))
     assert len(drawn) == len(want) and flat(flat(drawn)) == pytest.approx(flat(flat(want)), abs=1e-3)
+
+
+def test_the_contour_keeps_both_mounds_and_the_ripples_in_place_during_a_kick(fw):
+    """Heights at five columns of two ridgelines in a kick frame at a fixed time, through both mounds and the
+    ripples. They are the painter's output: take them again after an intended change to the field's constants."""
+    levels = [0.0] * 16 + [0.8] * 24 + [0.35] * 24
+    _, ridge = contour_frame(fw, spin=0.63, kick=0.8, bass=0.65, level=levels)
+    for line, heights in [(6, (62.3, 23.4, 2.0, 8.3, 48.0)),
+                          (10, (96.7, 67.0, 57.2, 19.2, 71.2))]:
+        samples = [ridge[line][i] for i in (0, 10, 16, 23, -1)]
+        assert samples == pytest.approx(heights, abs=0.2), line
 
 
 def test_the_contour_drifts_with_time_at_steady_levels(fw):
@@ -1724,6 +1741,26 @@ def test_a_full_lift_runs_along_the_page_s_top_2_px_under_it(fw):
     """A full kick over a full bass lifts the mound taller than its room: its summit is held at 2 px."""
     full = contour_frame(fw, kick=1.0, bass=1.0, level=[1.0] * HALO)[1]
     assert min(y for line in full for y in line) == 2
+
+
+def test_the_last_ripple_just_touches_the_name_margin(fw):
+    """A ripple's crest is held at the name's margin; its neighbours, under a pixel short of it, are not pulled up to it.
+    One frame, at default bass."""
+    _, ridge = contour_frame(fw, spin=0.17, level=[1.0] * HALO)
+    edge = PAGE_H - 26
+    left, tip, right = ridge[-1][4:7]
+    assert tip == edge and edge - 1 < left < edge and edge - 1 < right < edge
+
+
+def test_the_mound_levels_off_before_the_top_of_the_screen(fw):
+    """Bass alone leaves the brightest shade unused. With a full kick, a point on the slope has stopped rising by bass
+    0.95 (soft limit)."""
+    shades = contour_marks(fw, bass=1.0)
+    assert shades[-2][2] and not shades[-1][2]
+    def shoulder(bass):
+        _, ridge = contour_frame(fw, kick=1.0, bass=bass, level=[1.0] * HALO)
+        return ridge[6][15]
+    assert 2 < shoulder(0.95) == shoulder(1.0) < shoulder(0.0)
 
 
 def test_a_louder_bass_never_lowers_a_point(fw):

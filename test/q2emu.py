@@ -2,21 +2,26 @@
 the machines and helpers its scenarios share. Imported by test/patch.py, test/scenarios/, test/playback.py and
 test/headset_io.py, with the build directory as argv[1]."""
 import ctypes, hashlib, io, json, math, os, pathlib, re, sqlite3, struct, subprocess, sys, tempfile
-from functools import cmp_to_key
+from functools import cache, cmp_to_key
 from unicorn import Uc, UcError, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_MODE_LITTLE_ENDIAN, UC_HOOK_CODE, UC_HOOK_BLOCK, UC_HOOK_INTR
 from unicorn.unicorn_py3.unicorn import uclib, uccallback, uc_hook_h, HOOK_CODE_CFUNC  # 2.1.4's own: Machine.hooked registers a C hook
 from unicorn.mips_const import *
 sys.path.insert(0, sys.path[0] + '/../tools')  # tools/ first
-from mips import load_elf
+from mips import elf_loader
 from build import jal, j, segments, symbols, BASE, SCRATCH, SCRATCH_MAX, HOOKS, WM_PAINT_LEAF, FUNCTIONS, GLOBALS, CONTEXT_DATA, ROOT, source_sha256, sha, PRIVATE_FUNCTIONS, TAG, VERSION, BETA, dev_tag
 B=pathlib.Path(sys.argv[1] if len(sys.argv)>1 else 'build')
 payload_syms=symbols(B/'patch.elf')
 manifest=json.loads((B/'manifest.json').read_text())
 if manifest.get('source_sha256') != source_sha256():
     raise SystemExit(f'{B}/manifest.json does not match the current patch sources; rebuild into a fresh directory and pass it here')
-for name,key in (('demo','demo_sha256'),('stock-demo','stock_demo_sha256'),('patch.bin','patch_sha256')):
-    if sha((B/name).read_bytes()) != manifest.get(key):
+def verified(name,key):
+    data=(B/name).read_bytes()
+    if sha(data) != manifest.get(key):
         raise SystemExit(f'{B/name} does not match manifest.json; rebuild into a fresh directory')
+    return data
+demo=verified('demo','demo_sha256')
+stock_demo=verified('stock-demo','stock_demo_sha256')
+verified('patch.bin','patch_sha256')
 assert manifest['version'] == (dev_tag(manifest['dev']) if manifest.get('dev') else TAG), 'Wrong version'
 assert manifest.get('compact_code')
 from ipod import INC, O  # patch/offsets.inc and its integer #defines
@@ -43,23 +48,23 @@ syms=symbols(B/'stock-demo')
 syms.update(PRIVATE_FUNCTIONS)
 VG_MOCKS=[n for n in syms if n.startswith(('vgcanvas_','vg_gradient_'))]
 
-def _fp64_fix():
+@cache
+def _loader(patched):
     """The stock binary is -mfp64 (FR=1); Unicorn's MIPS32 FPU only implements FR=0, so
     L-format conversions are rewritten to their W equivalents when an image is loaded. Every
     value the traversed canvas code converts fits 32 bits, so the results are identical. An mthc1
     just before one (the 64-bit integer's high word, as hscroll_label_step's 0x5ff3a8) is dropped:
     the W form doesn't read it, and under FR=0 it would overwrite the odd register beside it."""
-    data=(B/'demo').read_bytes(); fixes=[]
-    for _,(t,o,v,_,f,m,flags,_) in segments(data):
+    data=bytearray(demo if patched else stock_demo)
+    for _,(t,o,_,_,f,_,flags,_) in segments(data):
         if t!=1 or not flags&1: continue
         words=struct.unpack_from(f'<{f//4}I',data,o)
         for i,w in enumerate(words):
             if w>>26&0x3f==0x11 and w>>21&0x1f==0x15:
-                fixes.append((v+4*i,(w&~(0x1f<<21))|(0x14<<21)))
+                struct.pack_into('<I',data,o+4*i,(w&~(0x1f<<21))|(0x14<<21))
             elif w>>26&0x3f==0x11 and w>>21&0x1f==0x07 and any(x>>26&0x3f==0x11 and x>>21&0x1f==0x15 for x in words[i+1:i+4]):
-                fixes.append((v+4*i,0))
-    return fixes
-FP64_FIX=_fp64_fix()
+                struct.pack_into('<I',data,o+4*i,0)
+    return elf_loader(bytes(data))
 REGS=[UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3]
 SAVED=[UC_MIPS_REG_S0,UC_MIPS_REG_S1,UC_MIPS_REG_S2,UC_MIPS_REG_S3,
        UC_MIPS_REG_S4,UC_MIPS_REG_S5,UC_MIPS_REG_S6,UC_MIPS_REG_S7,UC_MIPS_REG_FP]
@@ -146,11 +151,9 @@ class Handlers(dict):
 class Machine:
     def __init__(self, patched=True):
         self.u=Uc(UC_ARCH_MIPS, UC_MODE_MIPS32|UC_MODE_LITTLE_ENDIAN)
-        data=(B/('demo' if patched else 'stock-demo')).read_bytes()
-        load_elf(self.u,data)
+        _loader(patched)(self.u)
         # Payload text is execute-only; its top page holds the scratch cell.
         if patched: self.u.mem_protect(BASE,SCRATCH-BASE,5)
-        for v,w in FP64_FIX: self.u.mem_write(v,struct.pack('<I',w))
         self.u.mem_map(0x1000000,0x200000)
         self.u.mem_map(0x70000000,0x10000)
         self.next=0x1001000; self.nodes={}; self.calls=[]; self.animating=0; self.pressed=0; self.ups=[]
@@ -220,6 +223,7 @@ class Machine:
         self.handlers[syms['__xstat@GLIBC_2.0']]='rockbox_stat'
         self.handlers[syms['strcmp@GLIBC_2.0']]='tk_strcmp'
         self.handlers[syms['memcpy@GLIBC_2.0']]='memcpy'
+        self.handlers[syms['memmove@GLIBC_2.0']]='memmove'
         self.handlers[syms['memset@GLIBC_2.0']]='memset'
         self.mock('canvas_set_global_alpha')
         self.mock('sqrtf@GLIBC_2.0','sinf@GLIBC_2.0','cosf@GLIBC_2.0','acosf@GLIBC_2.0',prefix='float:')
@@ -347,7 +351,7 @@ class Machine:
                 v=(next(it),next(it)) if k=='w' else next(it)
                 if k!='_': out.append(render(self,k,v))
             trace(name,*out)
-        if name=='memcpy': self.u.mem_write(a,bytes(self.u.mem_read(b,c))); ret=a
+        if name in ('memcpy','memmove'): self.u.mem_write(a,bytes(self.u.mem_read(b,c))); ret=a
         elif name=='strncpy@GLIBC_2.0': self.u.mem_write(a,self.raw(b)[:c].ljust(c,b'\0')); ret=a
         elif name=='memset': self.u.mem_write(a,bytes([b&255])*c); ret=a
         elif name=='thread:run': self.nested(c,d); ret=0
@@ -413,7 +417,11 @@ class Machine:
         elif name=='scope_free': ret=0
         elif name=='opendir@GLIBC_2.0':
             path=self.text(a); ret=self.alloc(4) if path in self.scope_tree else 0
-            if ret: self.scope_handles[ret]=list(self.scope_tree[path])
+            if ret:
+                self.scope_handles[ret]=list(self.scope_tree[path])
+                for marker in sorted(self.scope_markers):
+                    folder,filename=marker.rsplit('/',1)
+                    if folder==path: self.scope_handles[ret].append((filename,8))
         elif name=='readdir@GLIBC_2.0':
             ret=0
             if self.scope_handles.get(a):
@@ -1495,9 +1503,8 @@ class PlaylistMachine(PlayingPlaylistMachine):
         self.word(syms['p_deque_playlist'],self.deque([self.song(f'List {i}') for i in range(count)]))
         self.config['PLAYLISTCF']='0'  # Playlist View: List, the list these test (pl_cf sets its own)
         # Stock's private playlist add-mode global, loaded through its GOT.
-        data=(B/'stock-demo').read_bytes()
         from build import fileoff, GP
-        self.mode=struct.unpack_from('<I',data,fileoff(data,GP-0x5808))[0]+0xe44
+        self.mode=struct.unpack_from('<I',stock_demo,fileoff(stock_demo,GP-0x5808))[0]+0xe44
         assert self.mode==O['PLAYLIST_ADD_MODE']
         self.word(self.mode,mode)
         # playlist_art.c (test/coverflow.py tests it): art ready for the playlists (cd_num) in self.art, each ask kept
@@ -1690,8 +1697,6 @@ class KeepsMachine(QueueMachine):
         if name=='keeps:': self.drawn.append(u.reg_read(REGS[1])); return self.returns(len(self.drawn)==1)
         if name=='keeps:np': self.nps+=1; return self.returns(0)
         return super().hook(u,address,size,unused)
-
-demo=(B/'demo').read_bytes()
 
 class BtInitMachine(Machine):
     def hook(self,u,addr,size,_):
@@ -1918,9 +1923,11 @@ class FirstMachine(ClassMachine):
         self.returns(len(rows))
 
 class SongsMachine(ClassMachine):
+    queries={syms[k]:k for k in ('getAllMusic','getAllHr','getAllRecentRecord','getAllOftenRecord','getAllRecentAddRecord','getAllFav')}
     def hook(self,u,address,size,unused):
-        if address==syms['getAllMusic']:
-            self.calls.append(('getAllMusic',u.reg_read(REGS[0]),self.get(payload_syms['library_music'])))
+        if address in self.queries:
+            query=self.queries[address]
+            self.calls.append((query,u.reg_read(REGS[0]) if query=='getAllMusic' else None,self.get(payload_syms['library_music'])))
             self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',e) for e in self.found]
             self.returns(len(self.found)); return
         if address==syms['music_nagvation_title']:
@@ -1963,6 +1970,7 @@ class PlaylistsMachine(ClassMachine):
 
 class QueryDone(Exception): pass
 class LibraryQueryMachine(Machine):
+    row_callback=123
     def __init__(self):
         super().__init__(); self.mock('strstr@GLIBC_2.0'); self.handlers.pop(syms['toolsQueryDbTable'])
         self.db=sqlite3.connect(':memory:')
@@ -1984,7 +1992,7 @@ class LibraryQueryMachine(Machine):
         if address not in self.tramps: return super().hook(u,address,size,unused)
         a,b,c,d=[u.reg_read(r) for r in REGS]; self.sql=self.text(b)
         if self.tramps[address]=='content_query': self.content=(c,self.text(d),self.get(u.reg_read(UC_MIPS_REG_SP)+16))
-        elif self.tramps[address]=='dbquery': assert self.text(a)=='/mnt/data/database.db' and (c,d)==(123,1)
+        elif self.tramps[address]=='dbquery': assert self.text(a)=='/mnt/data/database.db' and (c,d)==(self.row_callback,1)
         self.results=self.db.execute(self.sql).fetchall()
         if self.tramps[address]=='content_query': raise QueryDone  # stock's row handling after it isn't emulated
         self.returns(len(self.results))
@@ -3075,13 +3083,14 @@ class TagTextMachine(Machine):
         self.word(0xa3f8d4,0x1000010); self.handlers[0x1000010]='t:free'
         self.handlers[syms['strcpy@GLIBC_2.0']]='t:strcpy'; self.handlers[syms['toolsIconvConvert']]='t:iconv'
         self.handlers[syms['strcmp@GLIBC_2.0']]='t:strcmp'  # on bytes: GBK isn't UTF-8
-        self.mock('snprintf@GLIBC_2.0'); self.iconv=0
+        self.mock('snprintf@GLIBC_2.0'); self.iconv=self.copies=0
+        self.handlers.pop(syms['tools_fix_kana_combining_marks'])
         self.handlers.pop(syms['toolsFixId3ErrorCode'])  # stock's own runs here (ogg_music_info calls it)
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
         if not name.startswith('t:'): return super().hook(u,address,size,unused)
         a,b,c=[u.reg_read(r) for r in REGS[:3]]; ret=0
-        if name=='t:malloc': ret=self.alloc((a+3)&~3)
+        if name=='t:malloc': self.copies+=1; ret=self.alloc((a+3)&~3)
         elif name=='t:strcpy': u.mem_write(a,self.raw(b)+b'\0'); ret=a
         elif name=='t:strcmp': x,y=self.raw(a),self.raw(b); ret=(x>y)-(x<y)
         elif name=='t:iconv':  # toolsIconvConvert(s, to, from) in place; a failed one leaves s

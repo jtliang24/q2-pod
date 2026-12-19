@@ -1,21 +1,19 @@
 /* Up Next (docs/internals.md#queue-menu): View Queue's list while a shuffle is on, the tracks
  * played, the one playing and those after it, in play order. The hold menu's View Queue opens it
- * (queue_menu.c qm_run, up_next), and so does Now Playing's ⋯ page's Queue row (up_next_more),
- * there also under the Shuffle button, switching nothing; ringnav_keylong hands a Play/Pause hold
- * on a row to un_hold. */
+ * (queue_menu.c qm_run, up_next). ringnav_keylong hands a Play/Pause hold on a row to un_hold. */
 #include "navigation.h"
 
 /* Up Next's snapshot cap, at most half of it played rows. ponytail: ringnav navigates at most
  * MAX_ENTRIES (512) rows; a table_client page for more */
 #define UP_NEXT_ROWS 500
-#define PLAYMORE_CLICK_FN ((int (*)(void *, event_t *))PLAYMORE_CLICK)
 static struct {
     widget_t *page;             /* Up Next's page, one at a time */
     unsigned idx[UP_NEXT_ROWS]; /* its rows' queue indices */
     widget_t *view;             /* its list */
-    unsigned n, hash, row;      /* its rows, the queue_hash they were taken from, a hold's + 1 */
+    unsigned n, hash;           /* its rows and the queue_hash they were taken from */
+    unsigned row, timer;        /* a hold's row while its move is pending */
     unsigned now, pos;          /* the playing row, the MCL_POS the rows were taken at */
-    int held, kind;             /* the Shuffle button's next, and playback_option(0), they show */
+    int held, stale;            /* the Shuffle button's next, and an edit since the last fill */
 } un __attribute__((section(".scratch")));
 
 /* The rows: what played before (playback_played, at most half the cap), the playing track, then
@@ -36,20 +34,24 @@ static unsigned un_rows(unsigned *idx, unsigned *now) {
  * order differs from the queue's that stock's playerqueue_page lists. A row plays its track as
  * stock's does (player_start_queue, unless Require Output forbids it), a played one again from
  * there, the order going on after it (playback_move, as a hold's), and the page closes, as its
- * snapshot is then stale. ponytail: a snapshot taken on open, on a hold's move (un_move) and when
- * the playing track changes (up_next_poll), capped at UP_NEXT_ROWS; a queue replaced at the same
- * place while it is open (a folder play's next folder) leaves a row's tap naming another track; a
- * hold checks. */
+ * snapshot is then stale. A folder change can replace the queue at the same playing position
+ * between polls. Check the snapshot before acting on its index, as a hold does. */
 static int un_play(void *ctx, event_t *event) {
     void *q = P(mcl_pdeqplaylist, 0);
-    unsigned row = (unsigned)(long)ctx, at = un.idx[row];
-    int keeps = q && playback_keeps(q, (int)at);
-    if (!keeps && q && at < deque_size(q) && !check_forbid_play_no_headset(0)) {
+    unsigned row = (unsigned)(long)ctx;
+    if (!un.page || row >= un.n) return 0;
+    unsigned at = un.idx[row];
+    int stale = !q || at >= deque_size(q) || queue_hash(q) != un.hash;
+    int keeps = !stale && playback_keeps(q, (int)at);
+    if (!stale && !keeps && !check_forbid_play_no_headset(0)) {
         if (row < un.now) playback_move(at);
         press_stamp(), player_start_queue((int)at);
     }
     navigator_back();
-    if (keeps) playback_np();
+    if (stale)
+        toast(tr("Queue changed"));
+    else if (keeps)
+        playback_np();
     return 0;
 }
 /* The rows, taken again; the playing one's title after a ▶ (U+25B6), as stock's queue marks it
@@ -59,7 +61,7 @@ static void un_fill(void) {
     unsigned *idx = un.idx, n = un.n = un_rows(idx, &un.now);
     un.hash = q ? queue_hash(q) : 0;
     un.pos = (unsigned)MCL(MCL_POS);
-    un.held = playback_held(), un.kind = playback_option(0);
+    un.held = playback_held(), un.stale = 0;
     widget_t *view = un.view =
         page_list_or(un.page, un.page, tr("View Queue"), tr("Nothing to play next"), n, 64);
     char name[512], mark[516];
@@ -76,21 +78,21 @@ static void un_fill(void) {
 static void un_select(unsigned row) {
     if (un.n) ringnav_select(un.view, (int)(row < un.n ? row : un.n - 1), (int)un.n);
 }
-/* Each UI pass (playback_poll, after Crossfade's draw): the playing track, the Shuffle button's
- * next or the shuffle (a card app's Play Next can switch it) changed under the page, the rows are
- * taken again, the selection staying on the playing row if it was there, else on its row. */
+/* An edit can leave both the playing position and the Shuffle button's next unchanged.
+ * Refill on the UI pass after the edit, once any pending hold has used the old rows. */
+void up_next_changed(void) { un.stale = 1; }
 void up_next_poll(void) {
-    if (!un.page || un.row || /* a hold's move first, on the rows it was held on */
-        ((unsigned)MCL(MCL_POS) == un.pos && playback_held() == un.held &&
-         playback_option(0) == un.kind))
+    if (!un.page || un.timer || /* a hold's move first, on the rows it was held on */
+        (!un.stale && (unsigned)MCL(MCL_POS) == un.pos && playback_held() == un.held))
         return;
     int sel = widget_get_prop_int(un.view, SEL, -1);
     int now = sel < 0 || (unsigned)sel == un.now;
     un_fill();
     un_select(now ? un.now : (unsigned)sel);
 }
-/* The page gone: the next View Queue opens a new one. */
+/* A deferred hold belongs to this page, even if View Queue opens again before the next pass. */
 static int un_closed(void *ctx, event_t *event) {
+    stop_timer(&un.timer);
     un.page = 0;
     return 0;
 }
@@ -99,27 +101,6 @@ void up_next(void) {
     un_fill();
     un_select(un.now);
 }
-/* Now Playing's ⋯ page's Queue row (onlinematch.c ringnav_playermore): Up Next under a shuffle,
- * advanced or the Shuffle button's, opened as it plays (no playback_listable, so nothing switches);
- * otherwise stock's click on its button, whose queue page is then in play order. */
-static int un_queue(void *ctx, event_t *event) {
-    if (!playback_option(0) && !playback_stock_shuffle()) return PLAYMORE_CLICK_FN(ctx, event);
-    up_next();
-    return 0;
-}
-void up_next_more(widget_t *view) {
-    for (unsigned i = 0; i < PLAYMORE_COUNT; ++i) {
-        int queue = ((const int *)PLAYMORE_ROWS)[i] == PLAYMORE_QUEUE;
-        widget_t *row = queue ? widget_get_child(view, i) : (void *)0,
-                 *button = row ? widget_get_child(row, 0) : (void *)0;
-        void *item = button ? click_bound(button, (void *)PLAYMORE_CLICK_FN) : (void *)0;
-        if (item) {
-            void *ctx = P(item, 0);
-            widget_off_by_func(button, EVT_CLICK, (void *)PLAYMORE_CLICK_FN, ctx);
-            widget_on(button, EVT_CLICK, un_queue, ctx);
-        }
-    }
-}
 /* A Play/Pause hold on a row (un_hold, deferred out of its dispatch; up_next_poll keeps the rows it
  * was held on till then, as over 250 played rows a change moves every row up one): the row's track
  * plays next (playback_move) and the rows are taken again, the selection on it after the playing
@@ -127,9 +108,10 @@ void up_next_more(widget_t *view) {
  * no longer listed, takes the rows again and says "Queue changed"; a page gone or a row out of
  * range does nothing. */
 static int un_move(const void *unused) {
-    unsigned row = un.row - 1, rows[UP_NEXT_ROWS], now, n = un_rows(rows, &now), i = 0;
+    if (!un.timer) return 0;
+    un.timer = 0;
+    unsigned row = un.row, rows[UP_NEXT_ROWS], now, n = un_rows(rows, &now), i = 0;
     void *q = P(mcl_pdeqplaylist, 0);
-    un.row = 0;
     if (!un.page || row >= un.n || !q) return 0;
     unsigned at = un.idx[row];
     while (i < n && rows[i] != at) ++i;
@@ -145,8 +127,9 @@ int un_hold(widget_t *top) {
     if (row < 0) return 0;
     /* the Shuffle button's list (no advanced shuffle): taken, so its release neither plays nor
      * pauses, and nothing moves */
-    if (!playback_option(0)) return 1;
-    if (!timer_add(un_move, (void *)0, 0)) return 0;
-    un.row = (unsigned)row + 1;
+    if (!playback_option(0) || un.timer) return 1;
+    un.timer = timer_add(un_move, (void *)0, 0);
+    if (!un.timer) return 0;
+    un.row = (unsigned)row;
     return 1;
 }

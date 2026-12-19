@@ -78,9 +78,23 @@ static int bar_state_sync(widget_t *bar) {
         }
     }
     if (st.bar_idle && st.bar_state && st.bar_eq)
-        widget_set_visible(st.bar_idle,
-                           !widget_get_visible(st.bar_state) && !widget_get_visible(st.bar_eq), 0);
+        widget_set_visible(
+            st.bar_idle,
+            show_q2pod() && !widget_get_visible(st.bar_state) && !widget_get_visible(st.bar_eq), 0);
     return changed;
+}
+
+/* End of the left-hand icons, or the position just before the idle wordmark. */
+int bar_left_end(widget_t *bar) {
+    widget_t *const lefts[] = { st.bar_state, st.bar_eq, st.bar_idle };
+    int left = st.bar_idle ? I(st.bar_idle, W_X) - STATUS_GAP : 0; /* the Q2 mark's column */
+    for (unsigned k = 0; k < sizeof lefts / sizeof *lefts; ++k) {
+        widget_t *w = lefts[k], *p = w ? P(w, W_PARENT) : (void *)0;
+        int end =
+            w && widget_get_visible(w) ? I(w, W_X) + I(w, W_W) + (p != bar ? I(p, W_X) : 0) : 0;
+        if (end > left) left = end;
+    }
+    return left;
 }
 
 /* An invalidate made while another window paints is dropped with that frame's dirty rects, and
@@ -348,7 +362,7 @@ static void classic_light_digits(canvas_t *canvas, const unsigned *s, unsigned n
 static int batt_top(widget_t *w, int bh) {
     return (I(w, W_H) + 1 - bh) / 2 - BATT_PCT_DY * (st.batt_mode == 2);
 }
-/* Mode 1 is the percentage alone; mode 3 uses a compact solid battery with dark digits; mode 2
+/* Mode 1 is the percentage alone; mode 3 puts digits over the charge level; mode 2
  * puts the percentage beside the charge-level icon. Under Classic the battery is
  * classic_light_battery's, its digits in the bar's size. Restore canvas state. */
 void paint_battery(widget_t *w, canvas_t *canvas) {
@@ -362,7 +376,9 @@ void paint_battery(widget_t *w, canvas_t *canvas) {
     unsigned key = st.batt_key, level = key >> 3, s[4], n = put_num(s, level);
     int inside = st.batt_mode == 3;
     if (!inside) s[n++] = '%';
-    unsigned color = RGBA(key & 2 ? BATT_CHARGE_RGB : key & 1 ? BATT_LOW_RGB : 0xffffff);
+    unsigned normal = inside ? BATT_INSIDE_RGB : 0xffffff;
+    unsigned rgb = key & 2 ? BATT_CHARGE_RGB : key & 1 ? BATT_LOW_RGB : normal;
+    unsigned color = RGBA(rgb);
     if (!inside && !st.pct_digit) {
         unsigned c = '0';
         canvas_set_font(canvas, theme_face(&c, 1, 0), px); /* draw_centred's face */
@@ -398,18 +414,36 @@ void paint_battery(widget_t *w, canvas_t *canvas) {
     }
     const int bw = inside ? BATT_INSIDE_W : BATT_BODY_W, bh = inside ? BATT_INSIDE_H : BATT_BODY_H,
               nh = BATT_NUB_H, y = batt_top(w, bh);
-    canvas_set_fill_color(canvas, color);
     if (inside) {
-        rect_t body = { 0, y, bw, bh };
-        fill_box(canvas, &body, color, 3);
-        canvas_set_fill_color(canvas, color);
-        canvas_fill_rect(canvas, bw, y + (bh - nh) / 2, BATT_NUB_W, nh);
-        /* Digits have no descenders: lower their ink within the font's line box. */
-        rect_t r = { 2, y + BATT_INSIDE_TEXT_DY, bw - 4, bh };
-        draw_centred(canvas, s, n, &r, BATT_INSIDE_PX, RGBA(0));
+        /* Clip the fill and its digits together. Both halves use final colours, so a
+         * light page has a light empty interior and dark digits over it. */
+        rect_t body = { 0, y, bw - 1, bh }, inner = { 1, y + 1, bw - 3, bh - 2 };
+        int filled = (body.w * (int)level + 50) / 100;
+        if (level && filled < 3) filled = 3;
+        unsigned paper = flat_page(), ink = ipod_paper() ? scheme()->ink : normal;
+        unsigned edge = mix(paper, ink, 45, 100), lit = key & 3 ? rgb : ink;
+        s[n] = 0;
+        for (int part = 0; part < 2; ++part) {
+            int x = part ? filled : 0, width = part ? body.w - filled : filled;
+            int old[4], clip[4];
+            if (!clip_within(canvas, old, clip, I(canvas, CANVAS_X) + x, I(canvas, CANVAS_Y) + y,
+                             width, bh))
+                continue;
+            canvas_set_clip_rect(canvas, clip);
+            round_fill(canvas, &body, part ? edge : lit, 5);
+            if (part) round_fill(canvas, &inner, mix(paper, ink, 14, 100), 4);
+            unsigned text = part ? ink : key & 3 ? 0 : paper;
+            final_text(canvas, "bold", s, &body, BATT_INSIDE_PX, 0xff000000u | text);
+            canvas_set_clip_rect(canvas, old);
+        }
+        int ny = y + (bh - nh) / 2;
+        stock_canvas_set_fill_color(canvas, RGBA(level == 100 ? lit : edge));
+        canvas_fill_rect(canvas, bw, ny, 1, nh);
+        canvas_fill_rect(canvas, bw + 1, ny + 1, 1, nh - 2);
         stock_canvas_set_fill_color(canvas, fill);
         return;
     }
+    canvas_set_fill_color(canvas, color);
     canvas_fill_rect(canvas, 1, y, bw - 2, 1);
     canvas_fill_rect(canvas, 1, y + bh - 1, bw - 2, 1);
     canvas_fill_rect(canvas, 0, y + 1, 1, bh - 2);

@@ -139,6 +139,7 @@ CF_TODAY = {'cf.top': 13, 'cf.x1': 128, 'cf.xs': 35, 'cf.z1': 77, 'cf.zs': 0, 'c
 
 MOTION_TODAY = {**{f'motion.{k}.{a}': 0 for k in ('page', 'playing', 'coverflow') for a in ('ms', 'easing', 'anim')},
                 **{f'motion.{k}.{a}': 0 for k in ('inplace', 'swap', 'step', 'step_fast', 'coverflow_step', 'coverflow_step_fast') for a in ('ms', 'easing')},
+                'motion.playing.ms': 120, 'motion.playing.easing': 5,
                 'motion.page.ms': 120, 'motion.page.easing': 5, 'motion.swap.ms': 120, 'motion.swap.easing': 8,
                 'motion.step.ms': 200, 'motion.step.easing': 8, 'motion.step_fast.ms': 120, 'motion.step_fast.easing': 8,
                 'motion.coverflow_step.ms': 200, 'motion.coverflow_step.easing': 8, 'motion.coverflow_step_fast.ms': 120, 'motion.coverflow_step_fast.easing': 8,
@@ -306,8 +307,13 @@ ROWS_NEEDED = 'playing.scrubber: painter rows and volume.panel classic-light nee
      "ART: default On boots pico, the theme's geometry is ipod"),
     (A + P + '<option key="ART" label="Art" default="Off"><value label="Off" set="ipod"/><value label="On" set="pico"/></option>', None,
      "ART: set pico has a 26 px bar, the theme's is 30"),
+    (A + '<geometry name="pico" bar_px="18"/><option key="ART" label="Art" default="Off">'
+         '<value label="Off" set="ipod"/><value label="On" set="pico"/></option>', None,
+     "bar.title.font_size 0 is not set pico's bar_px 18"),
     (A + ''.join(f'<colorScheme name="sky{i}" base="cobalt" label="Sky"/>' for i in range(21)), None, '33 accents, at most 32'),
     (A + '<option setting="battery" default="percent"/>', None,
+     "SETTING_BATTERY: default has no effect without values (settings_read holds a stock setting's default)"),
+    (A + '<option setting="battery" default="icon"/>', None,
      "SETTING_BATTERY: default has no effect without values (settings_read holds a stock setting's default)"),
     ('<colorSchemes accents="cobalt"/>' + A, None, 'accent: slot 0 is not offered, so a missing key needs a default'),
     ('<view name="list"><element name="selection" painter="stops"/></view>', None,
@@ -325,6 +331,21 @@ ROWS_NEEDED = 'playing.scrubber: painter rows and volume.panel classic-light nee
 def test_validate_rejects(body, attrs, message):
     t = resolved(body, *([attrs] if attrs else []))
     assert error(theme.validate, t, 't.xml') == f't.xml:1: {message}'
+
+
+def test_accent_option_values():
+    # Offering every built-in colour needs no mask. With just Graphite, the missing key takes slot zero.
+    all_colours = ' '.join(theme.ACCENT_NAMES)
+    for names, default, mask in ((all_colours, ' default="graphite"', 0), ('graphite', '', 1)):
+        t = resolved(f'<colorSchemes accents="{names}"/><option setting="accent" key="ACCENT"{default}/>')
+        theme.validate(t, 't.xml')
+        assert t['opts'][0]['values'] == mask
+
+    # A theme's own colours can fill the last bit and serve as the default.
+    colours = ''.join(f'<colorScheme name="sky{i}" base="cobalt" label="Sky {i}"/>' for i in range(20))
+    t = resolved('<colorSchemes accents="graphite"/>' + colours + '<option setting="accent" key="ACCENT" default="sky19"/>')
+    theme.validate(t, 't.xml')
+    assert t['opts'] == [opt('SETTING_ACCENT', default=31, values=0xfffff001)]
 
 
 def test_validate_accepts():
@@ -463,9 +484,9 @@ def test_minimal_modern_and_compact_take_a_card_themes_colours_and_the_classics_
 
 
 def test_card_colors_needs_one_scheme_array_for_both_halves():
-    classic = theme.builtins()[1]
-    with pytest.raises(theme.ThemeError, match='card.theme.colors needs one scheme array for both halves'):
-        theme.validate({**classic, 'card_colors': 1}, 't.xml')
+    t = {**theme.builtins()[1], 'card_colors': 1}
+    assert error(theme.validate, t, 't.xml') == (
+        f"t.xml:{t['line']}: card.theme.colors needs one scheme array for both halves")
 
 
 def test_card_colors_take_the_ipod_set_and_one_other(tmp_path):
@@ -535,7 +556,7 @@ MINIMAL_FIELDS = [('name', '"Minimal"'), ('painter[PAINT_SELECTION]', 'SEL_CARD'
                   ('schemes', 'minimal_schemes'), ('light', 'minimal_schemes'), ('n_schemes', 12), ('opts', 'minimal_opts'), ('n_opts', 10),
                   ('undeclared', 0), ('np_layout', 'NP_IPOD'),
                   *CF_TODAY.items(), ('page_row', 48), ('page_detail', 64), ('page_title_h', 48), ('page_x', 36), ('page_cap_y', 4), ('page_cap_h', 32), ('page_det_y', 36), ('page_det_h', 24), ('geom', 0),
-                  ('motion[MOTION_PAGE].hint', 0), ('motion[MOTION_PLAYING].hint', 0),
+                  ('motion[MOTION_PAGE].hint', 0), ('motion[MOTION_PLAYING].hint', '"htranslate(duration=120)"'),
                   ('motion[MOTION_COVERFLOW].hint', '"split(duration=200,easing=sin_inout)"'),
                   *((f'motion[MOTION_{k}].{a}', v) for k, ms, e in (('INPLACE', 0, 0), ('SWAP', 120, 8), ('STEP', 200, 8), ('STEP_FAST', 120, 8), ('COVERFLOW_STEP', 200, 8), ('COVERFLOW_STEP_FAST', 120, 8))
                     for a, v in (('ms', ms), ('easing', e))),
@@ -669,9 +690,13 @@ def test_coverflow_thumb_is_every_themes():  # the page's numbers, all retunable
 
 def test_coverflow_arch_needs_its_numbers():  # th_arch's divisors, and a span of an album at least
     c = theme.builtins()[0]
-    for bad in ({'cf.arch_tau': 0}, {'cf.arch_in': 0}, {'cf.arch_out': 0}, {'cf.arch_span': 99}, {'cf.arch_full': c['cf.arch_at']}):
-        with pytest.raises(theme.ThemeError, match='coverflow.shelf: arch_span'):
-            theme.validate({**c, **bad}, 't.xml')
+    prefix = f"t.xml:{c['line']}: coverflow.shelf: arch_span"
+    for field in ('arch_tau', 'arch_in', 'arch_out'):
+        assert error(theme.validate, {**c, f'cf.{field}': 0}, 't.xml') == f'{prefix} needs {field}'
+    for bad in ({'cf.arch_span': 99}, {'cf.arch_full': c['cf.arch_at']}):
+        assert error(theme.validate, {**c, **bad}, 't.xml') == (
+            f'{prefix} must be an album (100) or more, and arch_full must pass arch_at')
+    theme.validate({**c, 'cf.arch_span': 100}, 't.xml')
     theme.validate({**c, 'cf.arch_span': 0, 'cf.arch_tau': 0, 'cf.arch_full': 0}, 't.xml')  # no arch: the row at speed, none read
 
 
@@ -712,9 +737,30 @@ def test_coverflow_thumb_ranges_run_upward(lo, hi):
     theme.validate({**c, 'cf.thumb': 0, f'cf.{hi}': 0}, 't.xml')  # off, they're not read
 
 
+@pytest.mark.parametrize('flat,step,tilt', [(0, 60, 60), (200, 40, 30)])
+def test_coverflow_held_row_fits(flat, step, tilt):
+    # A mid-turn cover uses the first side pose. The second case is two albums out, so depth has advanced.
+    row = {**theme.builtins()[0], 'cf.row_flat': flat, 'cf.zs': step, 'cf.tilt': tilt}
+    theme.validate({**row, 'cf.row_out': 32}, 't.xml')  # all 15 covers fit
+    with pytest.raises(theme.ThemeError, match='puts 16 covers of the held row'):
+        theme.validate({**row, 'cf.row_out': 31}, 't.xml')
+
+
+def test_coverflow_held_row_spacing():
+    # At full row_width only the spacing counts. To fit in 15 slots across 375 px it must stay at least 25 px.
+    row = {**theme.builtins()[0], 'cf.row_width': 100, 'cf.row_out': 32}
+    theme.validate({**row, 'cf.row_shrink': 21}, 't.xml')
+    with pytest.raises(theme.ThemeError, match='puts 16 covers'):
+        theme.validate({**row, 'cf.row_shrink': 22}, 't.xml')
+    with pytest.raises(theme.ThemeError, match='row_out 0'):
+        theme.validate({**row, 'cf.row_out': 0}, 't.xml')
+
+
 def test_coverflow_shelf_near_edge_clears_the_eye():
     with pytest.raises(theme.ThemeError, match="eye \\+ z1 = 69 doesn't clear 80 sin\\(tilt\\) = 69\\.3$"):
         theme.validate({**theme.builtins()[0], 'cf.eye': 39, 'cf.z1': 30, 'cf.tilt': 60}, 't.xml')
+    with pytest.raises(theme.ThemeError, match="doesn't clear"):
+        theme.validate({**theme.builtins()[0], 'cf.eye': 80, 'cf.z1': 0, 'cf.tilt': 90}, 't.xml')
     theme.validate({**theme.builtins()[0], 'cf.eye': 40, 'cf.z1': 30, 'cf.tilt': 60, 'cf.thumb': 0}, 't.xml')  # no held row to fit
 
 
@@ -730,6 +776,23 @@ def test_coverflow_swing_near_edge_clears_the_eye_mid_step():
         theme.validate({**theme.builtins()[0], 'cf.swing': 1, 'cf.eye': 81, 'cf.z1': 0, 'cf.tilt': 90}, 't.xml')
 
 
+def test_coverflow_swing_at_the_projection_limit():
+    swing = {**theme.builtins()[0], 'cf.swing': 1, 'cf.thumb': 0, 'cf.eye': 128, 'cf.z1': 8, 'cf.tilt': 90}
+    # At 90 degrees the near edge projects to x * 128 / (128 + 8 - 80).
+    theme.validate({**swing, 'cf.x1': 895}, 't.xml')
+    with pytest.raises(theme.ThemeError, match='rests 2048 px out'):
+        theme.validate({**swing, 'cf.x1': 896}, 't.xml')
+    # At 60 degrees the corner also sits 40 px to the right before projection.
+    tilted = {**swing, 'cf.eye': 96, 'cf.z1': 10, 'cf.tilt': 60}
+    theme.validate({**tilted, 'cf.x1': 743}, 't.xml')
+    with pytest.raises(theme.ThemeError, match='rests 2050 px out'):
+        theme.validate({**tilted, 'cf.x1': 744}, 't.xml')
+    # At a shallower angle the turn uses less of the available depth.
+    theme.validate({**swing, 'cf.eye': 40, 'cf.z1': 30, 'cf.tilt': 30}, 't.xml')
+    # At full depth only the lift brings the cover closer, leaving a pixel of clearance.
+    theme.validate({**swing, 'cf.eye': 11, 'cf.z1': 81, 'cf.lift': 40}, 't.xml')
+
+
 def test_coverflow_caption_follows_the_bar(monkeypatch):
     monkeypatch.setitem(theme.GEOMETRIES, 'tall', Geometry(name='tall', bar=34))
     t = {**theme.builtins()[0], 'geom_set': 'tall', 'card_colors': 0}
@@ -739,7 +802,7 @@ def test_coverflow_caption_follows_the_bar(monkeypatch):
 
 
 def test_coverflow_edges_pass(monkeypatch):   # each limit itself is allowed
-    for edge in ({'cf.top': 14}, {'cf.text_y': 230}, {'cf.bright2': 192}):
+    for edge in ({'cf.top': 14}, {'cf.view_h': 290}, {'cf.text_y': 230}, {'cf.bright2': 192}):
         theme.validate({**theme.builtins()[0], **edge}, 't.xml')
     theme.validate({**theme.builtins()[0], 'cf.eye': 2046, 'cf.x1': 1023, 'cf.xs': 0}, 't.xml')
 
@@ -775,9 +838,10 @@ def test_page_rows_defaults_and_classic_light():
     assert [(t['page_cap_y'], t['page_cap_h'], t['page_det_y'], t['page_det_h']) for t in theme.builtins()] == [(4, 32, 36, 24), (-1, 28, 28, 18), (4, 32, 36, 24), (-1, 28, 28, 18), (-1, 28, 28, 18)]
     cl = theme.builtins()[1]
     assert cl['page_cap_h'] >= cl['font_px[ROLE_TALL]'] and cl['page_det_h'] >= cl['font_px[ROLE_META]'] and cl['page_row'] >= cl['font_px[ROLE_TITLE]']
-    t = resolved('<view name="page"><element name="rows" height="30" detail_height="56" detail_y="30" detail_h="24"/><element name="title" height="0"/></view>')
-    theme.validate(t, 't.xml')
-    assert (t['page_row'], t['page_detail'], t['page_title_h']) == (30, 56, 0)
+    for y in (30, 32):  # two pixels spare, then exactly flush with the bottom of the row
+        t = resolved(f'<view name="page"><element name="rows" height="30" detail_height="56" detail_y="{y}" detail_h="24"/><element name="title" height="0"/></view>')
+        theme.validate(t, 't.xml')
+        assert (t['page_row'], t['page_detail'], t['page_title_h']) == (30, 56, 0)
     assert all(theme.SCHEMA[p].cls == 'open' for p in ('page.rows.height', 'page.rows.detail_height', 'page.title.height', 'page.rows.title_y'))
 
 
@@ -913,7 +977,7 @@ def test_scheme_mode_paper_ink():
     assert {(s['mode'], s['paper'], s['ink']) for s in minimal['schemes']} == {(0, 0xf4f4f4, 0x161616)}
     assert {(s['mode'], s['paper'], s['ink']) for s in classic['schemes'] if s['sel']} == {(0, 0xffffff, 0)}
     assert (minimal['undeclared'], set0_builtins()[1]['undeclared']) == ([], [])
-    assert classic['undeclared'] == ['SETTING_ROUNDED', 'SETTING_NPCENTRED']
+    assert classic['undeclared'] == ['SETTING_NPCENTRED']
     assert classic['opts'][3] == opt('SETTING_LIGHT', preset=1, keep=2)
     assert not (theme.shared(classic) or not theme.shared(minimal) or not theme.shared(set0_builtins()[1]))
 
@@ -945,10 +1009,21 @@ def test_a_hue_stated_in_one_half_is_the_others():
     ('<colorScheme name="cobalt" light.paper="#ff0000"/>', 'scheme.paper: expected a grey'),
     ('<colorScheme light.ink="#000001"/>', 'scheme.ink: expected a grey'),
     ('<colorScheme light.paper="#101010" light.ink="#f0f0f0"/>', 'scheme.paper: must be lighter than ink'),
+    ('<colorScheme light.paper="#808080" light.ink="#808080"/>', 'scheme.paper: must be lighter than ink'),
     ('<colorScheme mode="light"/>', 'light: a scheme with its own mode has no Light Mode option'),
 ])
 def test_validate_rejects_mode(body, message):
     assert error(theme.validate, resolved(body), 't.xml') == f't.xml:1: {message}'
+
+
+def test_validate_checks_the_light_override():
+    # Check the resolved table, including inherited values, independently of the XML reader.
+    t = theme.builtins()[0]
+    light = {**t['light'], 'page_fill': 0xffffff}
+    theme.validate({**t, 'light': light}, 't.xml')
+    light['page_fill'] += 1
+    assert error(theme.validate, {**t, 'light': light}, 't.xml') == (
+        f"t.xml:{t['line']}: pages.own.fill: 16777216 outside 0..16777215")
 
 
 @pytest.mark.parametrize('body, message', [
@@ -974,7 +1049,7 @@ def test_emit_mode_and_undeclared(tmp_path):
     dark, light = (inc.split(f'static const scheme_t classic_light_{a}[] = {{')[1].split('};')[0] for a in ('schemes', 'light'))
     assert '.paper = 0x000000, .ink = 0xffffff' in dark and '.paper = 0xffffff, .ink = 0x000000' in light
     assert '.light = classic_light_light,' in inc and '_Static_assert(sizeof classic_light_light == sizeof classic_light_schemes' in inc
-    assert '.undeclared = (1 << SETTING_ROUNDED) | (1 << SETTING_NPCENTRED),' in inc
+    assert inc.count('.undeclared = (1 << SETTING_NPCENTRED),') == 2
     assert inc.count('.undeclared = 0,') == 3
 
 
@@ -995,6 +1070,47 @@ def test_a_band_stated_in_one_half_is_not_derived(half):
     dark, light = theme.scheme_half(t['schemes'][4], False), theme.scheme_half(t['schemes'][4], True)
     assert (dark['sel'], light['sel'], dark['sel_top'], light['sel_top']) == (band, band, 0, 0)
     assert t['schemes'][0]['sel'] == tuple((p, int(h[1:], 16)) for p, h in theme.derive_gloss(theme.ACCENT_TONES[0]))  # Graphite, derived
+
+
+def test_replacing_the_palette_clears_derive():
+    palette = '<colorSchemes accents="graphite" derive="gloss"/>'
+    t = resolved(palette)
+    assert t['derive'] == 'gloss' and t['schemes'][0]['sel']
+    t = resolved(palette + '<colorSchemes accents="cobalt"/>')
+    assert 'derive' not in t and t['schemes'][4]['sel'] == ()
+
+
+def test_gloss_uses_only_the_offered_accent_and_its_top_tone(monkeypatch):
+    # The shipped top and bottom tones coincide. Give Cobalt the top of Classic Blue and keep its own bottom.
+    tones = theme.ACCENT_TONES.copy()
+    tones[4] = [theme.GLOSS[2][1], *tones[4][1:]]
+    monkeypatch.setattr(theme, 'ACCENT_TONES', tones)
+    derived = []
+    gloss = theme.derive_gloss
+
+    def record(row):
+        derived.append(row)
+        return gloss(row)
+
+    monkeypatch.setattr(theme, 'derive_gloss', record)
+    t = resolved('<view name="card"><element name="theme" colors="0"/></view>'
+                 '<colorSchemes accents="cobalt" derive="gloss"/><option setting="accent" key="ACCENT" default="cobalt"/>')
+    theme.validate(t, 't.xml')
+    assert derived == [tones[4]]  # no bands computed for rows that will be discarded
+    cobalt = t['schemes'][4]
+    assert (cobalt['sel'], cobalt['sel_edge'], cobalt['sel_tall_edge']) == (theme.GLOSS, theme.GLOSS_EDGE, theme.GLOSS_TALL_EDGE)
+
+
+def test_derived_selection_edges():
+    classic = theme.builtins()[1]
+    cobalt = classic['schemes'][4]
+    light = theme.scheme_half(cobalt, True)
+    assert (cobalt['sel_edge'], cobalt['sel_tall_edge']) == (0x193280, 0x1f389f)
+    assert (light['sel_top'], light['sel_tall_top'], light['sel_tall_line']) == (0x9eb7d8, 0x4a8ddf, 0x7381ae)
+    # On light paper Pink's two rims meet halfway between its last stop and its dark edge.
+    pink = classic['schemes'][10]
+    light = theme.scheme_half(pink, True)
+    assert light['sel_top'] == light['sel_edge'] == theme.mix(pink['sel'][-1][1], pink['sel_edge'])
 
 
 def test_classic_light_second_line_is_its_grey_at_its_size():
@@ -1056,11 +1172,30 @@ def test_own_scheme_label_takes_48_bytes():
     assert theme.scheme_names(t)[12:] == ['sky'] and t['schemes'][12]['label'] == 'é' * 24
 
 
+def test_inherited_scheme_can_be_offered_again():
+    # Plain hides Sky. A theme extending Plain can still offer Sky by name, with its original colours.
+    themes = {'minimal': theme.load(THEMES/'minimal/theme.xml')}
+    for index, (name, parent, body) in enumerate([
+        ('base', 'minimal', '<colorScheme name="sky" base="cobalt" label="Sky" muted="#123456"/>'),
+        ('plain', 'base', '<colorSchemes accents="graphite"/>'),
+        ('both', 'plain', '<colorSchemes accents="graphite sky"/>'),
+    ], 1):
+        xml = f'<theme format="1" id="{name}" name="{name}" index="{index}" extends="{parent}">{body}</theme>'
+        themes[name] = theme.parse(xml, f'{name}.xml')
+    assert theme.resolve(themes['plain'], themes)['accents'] == 1
+    t = theme.resolve(themes['both'], themes)
+    theme.validate(t, 'both.xml')
+    assert t['accents'] == 0x1001 and theme.scheme_names(t)[12:] == ['sky']
+    assert t['schemes'][12]['muted'] == 0x123456
+
+
 def test_own_scheme_restated_is_its_row():
     # stated twice, an own scheme is one row; a theme on Classic restating Classic Blue changes that row and adds none
-    sky = '<colorScheme name="sky" base="cobalt" label="Sky" muted="#{}"/>'
+    sky = '<colorScheme name="sky" base="cobalt" label="Sky" muted="#{}" light.sel.top="#234567"/>'
     t = resolved(sky.format('abcdef') + sky.format('123456'))
     assert theme.scheme_names(t)[12:] == ['sky'] and t['schemes'][12]['muted'] == 0x123456
+    assert t['schemes'][12]['base'] == 4 and t['schemes'][12]['light']['sel_top'] == 0x234567
+    assert not t['schemes'][4]['light'].get('sel_top')  # Sky's override leaves Cobalt alone
     t = resolved('<colorScheme name="classic-blue" label="Classic Blue" muted="#123456"/>',
                  'id="t" name="T" index="2" extends="classic-light"')
     assert theme.scheme_names(t) == theme.ACCENT_NAMES and t['schemes'][9]['muted'] == 0x123456
@@ -1296,7 +1431,7 @@ def test_classic_light_builtin():
     m, n, c, *_ = theme.builtins()
     assert (n['id'], n['name'], n['index'], n['geom_set'], n['accent_key'], n['accents']) == ('classic-light', 'Classic', 1, 'classic-light', 'CLASSIC_LIGHT_ACCENT', 0xf7f)
     assert n['opts'] == [STATUSBAR, opt('SETTING_TIMETITLE', preset=1), SHOWQ2POD, opt('SETTING_LIGHT', preset=1, keep=2),
-                         opt('SETTING_ACCENT', default=9, preset=9, values=0xf7f), opt('SETTING_HOME', preset=0), opt('SETTING_SHORTCUT'),
+                         opt('SETTING_ACCENT', default=9, preset=9, values=0xf7f), opt('SETTING_ROUNDED', preset=0), opt('SETTING_HOME', preset=0), opt('SETTING_SHORTCUT'),
                          opt('SETTING_BATTERY', default=3, values=0b1011), HOMELIB, ROWPREVIEW, own('ROWART', 'Row Art', ('Off', 'On'), ('classic-light-text', 'classic-light'), default=1, preset=1)]
     assert theme.geometry_sets([m, c, n]) == [SET0, CLASSIC_LIGHT, CLASSIC_LIGHT_TEXT]
 
@@ -1435,8 +1570,8 @@ def test_motion_classic_light(tmp_path):
     assert {k.field: light[k.field] for k in theme.SCHEMA.values() if k.cls == 'motion'} == MOTION_CLASSIC_LIGHT
     inc = boot_inc(tmp_path, theme.builtins())
     assert inc.count('.motion[MOTION_PAGE].hint = 0,') == 5  # every theme's pages: the asset's own
-    # Cover Flow's split, every theme's; no other window animates beyond stock's own slide: no push, no dialog fade
-    assert inc.count(SPLIT_HINT) == 5 and inc.count('.hint = "') == 5
+    assert inc.count('.motion[MOTION_PLAYING].hint = "htranslate(duration=120)",') == 5
+    assert inc.count(SPLIT_HINT) == 5 and inc.count('.hint = "') == 10
 
 
 def test_motion_composes_hints(tmp_path):
@@ -1452,7 +1587,7 @@ def test_motion_composes_hints(tmp_path):
                  '.motion[MOTION_STEP].ms = 250,', '.motion[MOTION_STEP].easing = 2,',
                  '.motion[MOTION_INPLACE].ms = 300,', '.recall_ms = 0,', '.bump_px = 0,'):
         assert inc.count(line) == 1, line
-    assert inc.count('.motion[MOTION_PLAYING].hint = 0,') == 2
+    assert inc.count('.motion[MOTION_PLAYING].hint = 0,') == 1
 
 
 @pytest.mark.parametrize('element, message', [

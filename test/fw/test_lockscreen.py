@@ -73,6 +73,24 @@ def test_black_and_any_unknown_id_are_black(fw, wall):
     assert ok == 1 and {px for row in rows for px in row} == {0xff000000}
 
 
+@pytest.mark.parametrize('wall, swatches', [
+    (AURORA,   ('27175a 4149a1 115e77', '4a268d 7c40a7 3d5986', '100d2a a83385 3d194e')),
+    (SUNRISE,  ('c5715e d97c59 cd964f', 'bb5556 e3615d ba5a5c', '561e46 883057 9d385a')),
+    (GRAPHITE, ('222224 3d3d42 222225', '27272b 333338 1e1e21', '2d2d32 19191c 141417')),
+    (TIDE,     ('04081b 05091e 04081b', '091e4e 20417b 091e4e', '4186ba 4590cb 4085b9')),
+    (EMBER,    ('0c0406 170507 0c0406', '3a060b 5b090e 3a060b', '7c1611 cb3c1f 7c1611')),
+])
+def test_each_wallpaper_keeps_its_colours_in_place(fw, wall, swatches):
+    """Nine RGB samples at the centre and an eighth in from each edge of the lock screen. Moving Aurora's
+    teal out of the top right, for instance, could keep its colour range. Allow two levels for rounding.
+    The values are the painter's output at these points: take them again after an intended change to a wallpaper."""
+    _, rows = render(fw, wall, 375, 320)
+    for y, line in zip((40, 160, 280), swatches):
+        for x, colour in zip((47, 187, 327), line.split()):
+            got = rgb(rows[y][x])
+            assert all(abs(a - b) <= 2 for a, b in zip(got, bytes.fromhex(colour))), (wall, x, y, got)
+
+
 @pytest.mark.parametrize('wall, points', [(AURORA, AURORA_RGB), (SUNRISE, SUNRISE_RGB)])
 def test_a_mesh_blends_only_its_points_colours_and_the_vignette_only_darkens(fw, wall, points):
     _, rows = render(fw, wall, 75, 64)
@@ -143,7 +161,7 @@ def test_noise_is_centred_hashed_noise_in_k(fw):
     unrelated; k only scales it."""
     noise = fw.fn('lockscreen__noise', C.c_float, C.c_uint, C.c_float)
     values = [noise(x, 1) for x in range(4096)]
-    assert all(-0.5 <= v <= 0.5 for v in values) and min(values) < -0.49 and max(values) > 0.49
+    assert min(values) == -0.5 and max(values) == 0.5
     assert abs(statistics.fmean(values)) < 0.02 and len(set(values)) >= 200
     assert sum(a == b for a, b in zip(values, values[1:])) < 64
     assert [noise(x, 0.25) for x in range(64)] == [v / 4 for v in values[:64]]
@@ -239,6 +257,27 @@ def field(fw, wall, u, v, aspect=375 / 320):
     out = block(fw, size=3 * 4)
     fw.fn('lockscreen__wall_field', None, C.c_int, C.c_float, C.c_float, C.c_float, C.c_void_p)(wall, u, v, aspect, out)
     return list((C.c_float * 3).from_address(out))
+
+
+def test_an_unknown_wallpaper_clears_all_three_channels(fw):
+    out = (C.c_float * 3)(1, 1, 1)
+    fw.fn('lockscreen__wall_field', None, C.c_int, C.c_float, C.c_float, C.c_float, C.c_void_p)(99, 0.5, 0.5, 1, out)
+    assert list(out) == [0, 0, 0]
+
+
+def test_the_dither_rounds_each_pixel_of_the_gradient(fw):
+    """On a grid row the colour runs straight between two samples. Stepping five rows at a time visits
+    all four rows of the Bayer tile. Allow a thousandth of a level at a rounding boundary."""
+    w, h = 76, 66
+    _, rows = render(fw, AURORA, w, h)
+    for y in range(0, h, 5):
+        samples = [field(fw, AURORA, x / (w - 1), y / (h - 1), w / h) for x in range(0, w, 5)]
+        for x, px in enumerate(rows[y][:-1]):
+            i, step = divmod(x, 5)
+            dither = (BAYER[y % 4][x % 4] + 0.5) / 16
+            for a, b, level in zip(samples[i], samples[i + 1], rgb(px)):
+                value = 255 * (a + (b - a) * step / 5) + dither
+                assert -0.001 <= value - level <= 1.001, (x, y, value, level)
 
 
 def test_the_vignette_darkens_tide_s_flat_sky_toward_its_edges(fw):

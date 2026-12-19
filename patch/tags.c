@@ -3,6 +3,7 @@
 #include "navigation.h"
 
 extern int stock_music_info_trampoline(int, char *, const char *);
+extern void stock_tag_text_trampoline(int, const char *, char *, char *, int);
 
 /* toolsGetMusicInfo's genre strcpy (GENRE_COPY): TagLib joins multi-value genres with " / ",
  * but style has only 0x80 bytes before name. Keep whole entries that fit, or as many whole
@@ -202,12 +203,17 @@ static int gbk_text(const char *s) {
     return high && !utf8_text(s);
 }
 
-/* Tag text (TAG_TEXT in tools/build.py): stock toolsFixId3ErrorCode took a field TagLib found all
- * Latin-1 for GBK when its Latin-1 bytes (latin1) went to UTF-8 and back unchanged (round, the
- * strcmp this replaces), and "Lo que la música me enseñó" does. It is GBK now only if it also reads
- * as GBK; anything else (nonzero) keeps TagLib's UTF-8 copy. */
-int ringnav_gbk_tag(const char *round, const char *latin1) {
-    return strcmp(round, latin1) || !gbk_text(latin1);
+/* toolsFixId3ErrorCode allocates two copies and converts to UTF-8 and back even when it will
+ * keep TagLib's UTF-8. Only plausible GBK needs stock's length and round-trip checks. Keep its
+ * in-place kana composition and 256-byte copy on the direct path too. */
+void ringnav_tag_text(int latin, const char *latin1, char *utf8, char *out, int field) {
+    if (!latin1 || !utf8) return;
+    if (latin && gbk_text(latin1)) {
+        stock_tag_text_trampoline(latin, latin1, utf8, out, field);
+        return;
+    }
+    if (!latin) tools_fix_kana_combining_marks(utf8);
+    snprintf(out, 0x100, "%s", utf8);
 }
 
 /* The CUE sheet parser's fields (CUE_TEXT in tools/build.py), up to 500 bytes each in buffers of
@@ -243,6 +249,28 @@ int ringnav_cue_text(char *s, const char *to, const char *from) {
     }
     out[n] = 0;
     memcpy(s, out, n + 1);
+    return 1;
+}
+
+/* Stock's toolsReplceQuote doubles apostrophes inside a field before formatting SQL. It called
+ * strlen for every byte and cleared two 1050-byte copies even for a field without a quote.
+ * Count once, then expand backwards in the caller's buffer (QUOTE_SIZES in tools/build.py).
+ * Stock ignores the return, so leave an empty field if it won't fit, never a partial path. */
+int ringnav_db_quote(char *s, unsigned cap) {
+    unsigned n = 0, extra = 0;
+    while (n < cap && s[n]) extra += s[n++] == '\'';
+    if (n + extra >= cap) {
+        if (cap) s[0] = 0;
+        return 0;
+    }
+    if (!extra) return 1;
+    unsigned end = n + extra;
+    s[end] = 0;
+    while (end > n) {
+        char c = s[--n];
+        s[--end] = c;
+        if (c == '\'') s[--end] = c;
+    }
     return 1;
 }
 

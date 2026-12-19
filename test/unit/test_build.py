@@ -145,6 +145,19 @@ def sectioned(e_type=3, name=b'.pdr', kind=1, flags=0, offset=0x100, filesz=0x10
     return bytes(data)
 
 
+def test_pseudo_files_keeps_bytes_separate_from_inode_edits():
+    header = (b'/ D 10 755 0 0\na R 20 644 0 0 3 0 0\nb R 20 644 0 0 2 3 0\n'
+              b'link S 20 777 0 0 a\n# START OF DATA - DO NOT MODIFY\n#\n')
+    image = bytearray(header + b'a\0bXY')
+    metadata, files = build.pseudo_files(image)
+    assert metadata == header and set(files) == {'a', 'b'}
+    assert image[files['a']] == b'a\0b' and image[files['b']] == b'XY'
+    with pytest.raises(ValueError, match='Truncated pseudo file: b'):
+        build.pseudo_files(image[:-1])
+    with pytest.raises(ValueError, match='No stock file data'):
+        build.pseudo_files(b'# START OF DATA - DO NOT MODIFY\n#\n')
+
+
 @pytest.mark.parametrize('data,zeroed', [(sectioned(), True), (sectioned(e_type=2), True), (sectioned(flags=1), True),
                                          (sectioned(e_type=1), False), (sectioned(name=b'.pdx'), False), (sectioned(shnum=0, shentsize=0), False),
                                          (b'\x7fELF\2\1' + sectioned()[6:], False), (b'\x89PNG\r\n\x1a\n' + bytes(56), False),
@@ -280,6 +293,47 @@ def test_check_rootfs_size_keeps_512_kib_of_stock_size_free(size, message):
                                            ('GMT-12 Baker Island', -720), ('GMT+5:30 Kolkata', 330)])
 def test_timezone_offset(label, minutes):
     assert build.timezone_offset(label) == minutes
+
+
+def test_filter_page_keeps_the_four_keys_and_accepts_nos_at_boot():
+    demo = image()
+    start = build.fileoff(demo, 0x781f20)
+    with pytest.raises(ValueError, match='Unexpected DAC filter labels'):
+        build.patch_filter_page(demo)
+    keys = [b'filter_fast', b'filter_slow', b'filter_delayfast', b'filter_delayslow']
+    demo[start:start + 256] = b''.join(k.ljust(64, b'\0') for k in keys)
+    sites = (0x4ba7c4, 0x4baea0, 0x4ba568, 0x4ba610, 0x507e80)
+    for addr, old in zip(sites, (0x00122980, 0x24020004, 0x2e030004, 0x24020004, 0x2c440004)):
+        struct.pack_into('<I', demo, build.fileoff(demo, addr), old)
+    build.patch_filter_page(demo)
+    assert demo[start:start + 256] == b''.join(k.ljust(32, b'\0') for k in [*keys, b'NOS']).ljust(256, b'\0')
+    assert [struct.unpack_from('<I', demo, build.fileoff(demo, a))[0] for a in sites] == [
+        0x00122940, 0x24020005, 0x2e030005, 0x24020005, 0x2c440005]
+
+
+def test_pressure_filter_requires_the_exact_stock_library(monkeypatch):
+    raw = bytes(0x1000)
+    with pytest.raises(ValueError, match='Unexpected tslib pressure filter'):
+        build.patch_pthres(raw)
+    monkeypatch.setattr(build, 'sha', lambda _: 'ff1d42f0f25ce1b0ea17d4bad93c21f00a765e85e6877207b02837c9b6692055')
+    patched = build.patch_pthres(raw)
+    assert len(patched) == len(raw)
+    assert struct.unpack_from('<I', patched, 0x968)[0] == 0x24040024  # allocate 36 bytes per reader
+
+
+def test_dac_filter_refuses_an_unknown_module_or_a_function_that_would_not_fit(monkeypatch):
+    raw = bytes(0x8000)
+    with pytest.raises(ValueError, match='Unexpected CS43131 module'):
+        build.patch_dac_filter(raw)
+    monkeypatch.setattr(build, 'sha', lambda _: '43c95bb3f92e07f9461007b5de3b304fe3670025bbe6c2226d18864b3d3101f5')
+    monkeypatch.setattr(build, 'assemble', lambda *_: (bytes(0x115), {}))
+    with pytest.raises(ValueError, match='DAC filter exceeds its slot'):
+        build.patch_dac_filter(raw)
+    labels = {k: 0x10000 + 8 * i for i, k in enumerate(('state', 'delay', 'filters', 'writer'))}
+    monkeypatch.setattr(build, 'assemble', lambda *_: (b'code', labels))
+    patched = build.patch_dac_filter(raw)
+    assert len(patched) == len(raw) and patched[0x135c:0x1360] == b'code'
+    assert struct.unpack_from('<4I', patched, 0x6294) == (0x12ec, 0x1205, 0x12f0, 0x1206)
 
 
 def zones():
@@ -499,6 +553,7 @@ def typed(rows):
 
 
 def test_t9_pages_are_four_keys_wide_over_stocks_inset_row():
+    assert list(t9_pages(build.t9_layout(stock_t9()))) == list(build.T9_PAGES)  # kana is opt-in
     root = ipod.decode(build.english_ui('kb_default_t9.bin', ipod.encode(stock_t9())))
     pages = t9_pages(root)
     assert key_names(pages['lower']) == ['opt:.@_-', 'opt:abc', 'opt:def', 'key:backspace', 'opt:ghi', 'opt:jkl',
@@ -523,7 +578,12 @@ def test_t9_pages_are_four_keys_wide_over_stocks_inset_row():
                                                  'chinese': ['abc', 'sym', '123']}
     for name, rows in pages.items():
         assert [r[1] for r in rows] == [[0, 4, 375, 60], [0, 68, 375, 60], [0, 132, 375, 60], [55, 196, 266, 60]]
+        assert all(r[0] == 'view' for r in rows)
+        assert all(b[0] == 'button' for r in rows for b in r[3])
+        assert all(b[1] == [0, 0, 0, 0] for r in rows[:3] for b in r[3])  # the row sizes its keys
+        assert rows[3][2]['visible'] == rows[3][2]['enable'] == 'true'
         assert [b[1][2] for b in rows[3][3]] == [68, 68, 120]
+        assert all(b[2]['text'] == b[2]['name'][4:] for r in rows for b in r[3] if b[2]['name'].startswith('opt:'))
         # stock's edge margin and gaps, a column for each key
         assert [r[2]['children_layout'] for r in rows] == [f'default(c={5 if name == "symbol" else 4},r=1,xm=6,s=5)'
                                                            ] * 3 + ['default(r=1,c=0,s=5)']
@@ -578,7 +638,9 @@ def test_t9_kana_pages_type_a_kana_a_press():
     root[3][1][3][len(build.T9_PAGES):] = []
     assert root == t9  # kb_default_t9.bin's tree, plus the kana pages
     pages = {page[2]['name']: page[3] for page in kana}
-    assert list(pages) == list(build.T9_KANA) and len(pages) == 38
+    # Compare freshly generated key specs with the keyboard built from the table loaded at import.
+    specs = build.kana_pages()
+    assert list(specs) == list(pages) == list(build.T9_KANA) and len(pages) == 38
     row = {n: ''.join(b[2]['text'] for b in pages[n][2][3]) for n in build.T9_KANA}
     assert [row[n] for n in build.T9_KANA] == [
         'あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの', 'はひふへほ', 'まみむめも', 'や「ゆ」よ', 'らりるれろ',
@@ -596,7 +658,13 @@ def test_t9_kana_pages_type_a_kana_a_press():
         heads, own, (flip, script, *image) = rows[0][3] + rows[1][3], rows[2][3], rows[3][3]
         i = int(name[4:] or 0)
         to = [f'{name[:4]}{j or ""}' for j in (range(10) if i < 10 else range(10, 19))] + ['symnum'] * (i >= 10)
-        assert [b[2]['name'][5:] for b in heads] == to
+        first, second, letters, commands = specs[name]
+        assert len(first) == len(second) == 5
+        assert first + second == tuple((f'page:{n}', row[n][0] if n in row else '123', 1) for n in to)
+        assert letters == tuple(row[name])
+        assert commands == ((flip[2]['name'], flip[2]['text'], 1), (script[2]['name'], script[2]['text']),
+                            'keyboard_space', 'keyboard_del', 'keyboard_enter')
+        assert [b[2]['name'] for b in heads] == [f'page:{n}' for n in to]
         assert [b[2]['text'] for b in heads] == [row[n][0] if n in row else '123' for n in to]
         assert all(b[2] == {'name': b[2]['name'], 'style': 's_btn_kb_item', 'text': b[2]['text'], **muted}
                    for b in (*heads, flip))
@@ -604,6 +672,7 @@ def test_t9_kana_pages_type_a_kana_a_press():
                    len(b[2]['text']) == 1 for b in own)
         assert script[2] == {'name': script[2]['name'], 'style': 's_btn_kb_item', 'text': script[2]['text']}
         assert [b[2]['name'] for b in image] == ['space', 'key:backspace', 'action']
+        assert all(b[2]['name'].startswith('page:') for b in (flip, script))
         assert flip[2]['text'] == row[flip[2]['name'][5:]][0]  # the first kana of the row it opens
         labels[name] = flip[2]['text']
         scripts[name] = (script[2]['text'], script[2]['name'][5:])
@@ -1508,6 +1577,24 @@ def test_lastfm_app_builds_in_the_pair_xored_with_its_pad_or_nothing(tmp_path, m
         pad, key, secret = (bytes(map(int, r.split(','))) for r in re.findall(r'\{([0-9,]+)\}', header.read_text()))
         assert bytes(a ^ b for a, b in zip(key, pad)) == b'ab' * 16 and bytes(a ^ b for a, b in zip(secret, pad)) == b'0f' * 16
         assert 'abab' not in header.read_text() and '0f0f' not in header.read_text()
+
+
+@pytest.mark.parametrize('missing', ['API_KEY', 'API_SECRET', None])
+def test_lastfm_retry_drops_an_old_header_when_the_pair_is_incomplete(tmp_path, monkeypatch, capsys, missing):
+    ini = tmp_path/'lastfm.ini'
+    monkeypatch.setenv('Q2_LASTFM', str(ini))
+    lines = 'API_KEY=' + 'ab' * 16 + '\nAPI_SECRET=' + '0f' * 16 + '\n'
+    ini.write_text(lines)
+    build.lastfm_app(tmp_path)
+    header = tmp_path/'lastfm_app.h'
+    assert header.exists()
+    if missing:
+        ini.write_text(re.sub(missing + r'=\S+', missing + '= ', lines))
+    else:
+        ini.unlink()
+    build.lastfm_app(tmp_path)
+    assert not header.exists()
+    assert capsys.readouterr().out == (f'{ini} has no {missing}: no Last.fm pair built in\n' if missing else '')
 
 
 def strings_table(*pairs):

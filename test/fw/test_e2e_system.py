@@ -467,7 +467,7 @@ def test_classic_asks_to_restart_and_boots_into_its_own_geometry(fw, library, tm
     assert q2.protect == [] and written(q2, 0) == []  # Minimal is SET0, what stock's text holds
     minimal = client(q2)
     appearance(q2)
-    q2.fw.mock('fw_access', lambda *_: -1)  # no Studio file on the card: no Card Theme row
+    q2.fw.mock('fw_access', lambda *_: -1)  # no Studio file on the card: no row for it
     q2.screen.click('Theme')
     assert sorted(q2.screen.rows()) == sorted(themes[:4])  # a row for each theme in assets/themes but Compact, a card theme's base
     q2.confirm = 0  # Cancel
@@ -533,10 +533,6 @@ def test_a_set_the_boot_cant_write_runs_minimal_until_the_next_boot(fw, library,
     q2.close()
 
 
-@pytest.mark.xfail(strict=True, reason='BUG: settings_read checks each option against the theme stored in THEME '
-                   'before theme_boot falls back to Minimal (st.theme = 0), so a stored Battery: Icon + Percent reads as '
-                   'Classic\'s default, Percent Inside, on a Minimal that takes Icon + Percent; the bar draws it and a press '
-                   'saves it over')
 @in_fork
 def test_a_boot_fallen_back_to_minimal_reads_the_settings_as_minimal_does(fw, library, tmp_path):
     q2 = Q2(fw, library, tmp_path, Flash(IPOD_THEME='1', IPOD_BATTERY='2'))
@@ -544,6 +540,28 @@ def test_a_boot_fallen_back_to_minimal_reads_the_settings_as_minimal_does(fw, li
     appearance(q2)
     assert q2.screen.row('Theme') == 'Theme: Minimal'
     assert q2.screen.row('Battery') == 'Battery: Icon + Percent'  # Minimal takes every style; Classic not this one
+    assert q2.screen.switch('Rounded Corners') == 'switch_on'
+    assert q2.flash.get('IPOD', 'BATTERY') == '2' and q2.flash.get('IPOD', 'ROUNDED') is None
+    q2.power_on()
+    boot(q2)
+    appearance(q2)
+    assert q2.screen.row('Theme') == 'Theme: Classic'
+    assert q2.screen.row('Battery') == 'Battery: Percent Inside'
+    assert q2.screen.row('Rounded Corners') == 'Rounded Corners: Off'
+    q2.close()
+
+
+@in_fork
+def test_a_fallback_keeps_the_card_battery_and_explicit_square_corners(fw, library, tmp_path):
+    flash = Flash(IPOD_THEME='3', IPOD_BATTERY='1', IPOD_ROUNDED='0')
+    flash.files['/mnt/data/q2pod-theme'] = b'q2theme 1\nbattery both\nend\n'
+    q2 = Q2(fw, library, tmp_path, flash)
+    boot(q2, refuse=1)
+    appearance(q2)
+    assert q2.screen.row('Theme') == 'Theme: Minimal'
+    assert q2.screen.row('Battery') == 'Battery: Theme'
+    assert fw.fn('ipod_battery', C.c_int)() == 2
+    assert q2.screen.switch('Rounded Corners') == 'switch_off'
     q2.close()
 
 
@@ -629,17 +647,17 @@ def test_the_shortcut_picked_names_homes_row_now_and_after_a_restart(q2):
 
 def test_the_accent_picked_is_saved_drawn_and_drawn_again_after_a_restart(q2):
     appearance(q2)
-    seen, before = [q2.screen.row('Accent')], red(q2)
-    while red(q2) == before:  # the neutral accents (Ivory, Graphite) share a silver red
-        q2.screen.click('Accent')
-        assert q2.screen.row('Accent') not in seen  # each press a new accent
-        seen.append(q2.screen.row('Accent'))
+    before = red(q2)
+    q2.screen.click('Accent')
+    q2.screen.click('Crimson')
     after = red(q2)
+    q2.screen.back()
+    assert after != before and q2.screen.row('Accent') == 'Accent: Crimson'
     saved = q2.flash.get('IPOD', 'MINIMAL_ACCENT')  # Minimal keeps its own accent (its theme.xml's key)
     assert saved is not None and saved.isdigit()
     q2.power_on()
     appearance(q2)
-    assert q2.screen.row('Accent') == seen[-1] and red(q2) == after
+    assert q2.screen.row('Accent') == 'Accent: Crimson' and red(q2) == after
 
 
 def grey(color):
@@ -649,6 +667,7 @@ def grey(color):
 def test_light_mode_turned_on_redraws_the_screen_light_and_stays_on_after_a_restart(q2):
     appearance(q2)
     assert q2.screen.row('Light Mode') == 'Light Mode: Off' and ink(q2) == 0xff000000
+    q2.screen.click('Light Mode')  # its page, whose first row is the mode's
     q2.screen.click('Light Mode')
     assert q2.screen.row('Light Mode') == 'Light Mode: On' and q2.flash.get('IPOD', 'LIGHT') == '1'
     paper = ink(q2)
@@ -666,8 +685,8 @@ def test_light_mode_turned_on_redraws_the_screen_light_and_stays_on_after_a_rest
 def test_light_mode_auto_follows_the_clock_after_a_restart(q2, wall, light):
     q2.wall = NOON
     appearance(q2)
-    q2.screen.click('Light Mode')
-    q2.screen.click('Light Mode')
+    for _ in range(3):  # its page, then On and Auto
+        q2.screen.click('Light Mode')
     assert q2.screen.row('Light Mode') == 'Light Mode: Auto' and q2.flash.get('IPOD', 'LIGHT') == '2'
     assert ink(q2) != 0xff000000  # light from 7:00 to 19:00
     q2.wall = wall
@@ -1023,16 +1042,15 @@ def alarms(q2):
     return [data for path, data in q2.disk.written if path == RTC_ALARM]
 
 
-@pytest.mark.parametrize('presses, hours, late', [(1, O['STANDBY_LIMIT_1'], 5), (2, O['STANDBY_LIMIT_2'], 0),
-                                                 (3, O['STANDBY_LIMIT_3'], 5)])
-def test_a_standby_limit_chosen_on_power_ends_that_long_a_standby_in_a_power_off(q2, presses, hours, late):
+@pytest.mark.parametrize('presses, saved, hours, late', [(1, 1, 1, 5), (2, 2, 8, 0), (3, 4, 12, 0), (4, 3, 24, 5)])
+def test_a_standby_limit_chosen_on_power_ends_that_long_a_standby_in_a_power_off(q2, presses, saved, hours, late):
     q2.fw.var('g_standbyflag', C.c_ubyte).value = 1  # Auto-standby on: the limit counts only in a Standby
     q2.open('systemset/powermanager_page')
     assert q2.screen.row('Standby Limit') == 'Standby Limit: Off'
     for _ in range(presses):
         q2.screen.click('Standby Limit')
     assert q2.screen.row('Standby Limit') == f'Standby Limit: {hours} h'
-    assert q2.flash.get('Q2POD', 'STANDBYLIMIT') == str(presses)
+    assert q2.flash.get('Q2POD', 'STANDBYLIMIT') == str(saved)
     q2.power_on()
     q2.loop()
     start = q2.rtc
@@ -1270,6 +1288,61 @@ def test_a_volume_gesture_is_one_save_once_it_settles(q2, way, lit, gap, key):
     assert saves(q2) == [(50, key)]
 
 
+@pytest.mark.parametrize('flush', [False, True])
+def test_a_failed_volume_save_retries_after_settling_or_at_a_clean_end(q2, flush):
+    q2.fw.mock('stock_write_config_trampoline', lambda *_: -1)
+    set_volume(q2, 15)
+    q2.loop(ms=VOLUME_SAVE_MS)
+    q2.fw.mock('stock_write_config_trampoline', lambda v, s, k, *_: q2.put(s, k, b'%d' % v))
+    q2.loop(ms=VOLUME_SAVE_MS - 1)
+    assert saves(q2) == [(15, b'VOLUME')]
+    if flush:
+        q2.fw.fn('ringnav_clean_end', None)()
+    else:
+        q2.loop(ms=1)
+    assert q2.flash.get('PLAYSET', 'VOLUME') == '15'
+    q2.loop(ms=VOLUME_SAVE_MS)
+    assert saves(q2) == [(15, b'VOLUME')] * 2
+
+
+def test_switching_outputs_uses_the_pending_levels_while_saves_fail(q2):
+    q2.var('g_maxvolume').value = 100
+    set_volume(q2, 70)
+    q2.loop(ms=VOLUME_SAVE_MS)
+    assert q2.flash.get('PLAYSET', 'VOLUME') == '70'
+    q2.fw.mock('stock_write_config_trampoline', lambda *_: -1)
+    set_volume(q2, 15)
+    bt_device(q2.fw, '00:11:22:33:44:55')
+    output(q2, 1)
+    assert q2.var('g_volume').value == 15  # a new headset takes the quieter wired level
+    set_volume(q2, 9)
+    output(q2, 0)
+    assert q2.var('g_volume').value == 15 and q2.fw.calls('device_set_volume')[-1][1][0] == 15
+    output(q2, 1)
+    assert q2.var('g_volume').value == 9
+    q2.var('g_maxvolume').value = 12
+    output(q2, 0)
+    assert q2.var('g_volume').value == 12
+    q2.fw.mock('stock_write_config_trampoline', lambda v, s, k, *_: q2.put(s, k, b'%d' % v))
+    q2.loop(ms=VOLUME_SAVE_MS)
+    assert q2.flash.get('PLAYSET', 'VOLUME') == '15' and q2.flash.get('Q2POD', 'BTV001122334455') == '9'
+
+
+def test_failed_volume_saves_follow_their_devices_and_keep_only_the_latest_level(q2):
+    q2.fw.mock('stock_write_config_trampoline', lambda *_: -1)
+    set_volume(q2, 15)
+    q2.way = 1
+    for device, level in [('00:11:22:33:44:55', 30), ('AA:BB:CC:DD:EE:FF', 40), ('00:11:22:33:44:55', 20)]:
+        bt_device(q2.fw, device)
+        q2.fw.fn('bt_volume_device', None)()
+        set_volume(q2, level)
+    writes = []
+    q2.fw.mock('stock_write_config_trampoline', lambda v, s, k, *_: writes.append((v, C.string_at(s), C.string_at(k))) or 0)
+    q2.loop(ms=VOLUME_SAVE_MS)
+    assert sorted(writes) == [(15, b'PLAYSET', b'VOLUME'), (20, b'Q2POD', b'BTV001122334455'),
+                              (40, b'Q2POD', b'BTVAABBCCDDEEFF')]
+
+
 def test_a_volume_set_just_before_standby_or_a_power_off_is_saved_first(q2):
     set_volume(q2, 42)
     suspend, seen = q2.suspend, []
@@ -1287,8 +1360,11 @@ def test_a_volume_set_just_before_standby_or_a_power_off_is_saved_first(q2):
 def test_a_volume_still_to_save_after_reset_settings_removed_config_ini_is_dropped(q2):
     set_volume(q2, 42)
     # Reset Settings Only: stock's init_usersetting removed config.ini, then device_reboot
+    q2.disk.errno()[0] = 2
     q2.fw.mock('fw_access', lambda path, *_: -(C.string_at(path) == b'/mnt/data/config.ini'))
     q2.fw.fn('ringnav_clean_end', None)()  # the reboot's, hooked
+    q2.fw.mock('fw_access', lambda *_: 0)
+    q2.fw.fn('volume_save_flush', None)()
     assert saves(q2) == []  # a config.ini of the volume alone would start every other setting at its default
 
 

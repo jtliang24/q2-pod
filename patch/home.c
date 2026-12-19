@@ -102,6 +102,13 @@ int ringnav_localmusic(widget_t *win, void *ctx) {
                                n++);
             widget_set_visible(stock[L_FAV], 0, 0);
             widget_restack(stock[L_FAV], n++);
+        } else if (middle[i] == L_ADDED && pod_value(POD_ADDED_ALBUMS) &&
+                   !pod_value(POD_HIDE_ADDED)) {
+            widget_set_visible(stock[L_ADDED], 0, 0);
+            widget_restack(stock[L_ADDED], n++);
+            widget_restack(
+                library_row(view, "local_recentadd", added_albums_open, 0, tr("Recently Added"), 1),
+                n++);
         } else
             widget_restack(stock[middle[i]], n++);
     if (!pod_value(POD_HIDE_PLAYED))
@@ -266,3 +273,18 @@ void stream_rows(widget_t *list) {
     library_look(widget_lookup(list, "scroll_view_streamsset", 1));
 }
 #endif
+
+static int home_image(widget_t *row, const char *name) {
+    return !tk_strcmp(widget_get_prop_str(row, "name", ""), name) || widget_lookup(row, name, 1);
+}
+
+/* Play/Pause held on the selected Home row or Carousel card. */
+int home_hold_row(widget_t *row) {
+    if (home_image(row, "img_cover_flow"))
+        display_open((void *)DISPLAY_COVERFLOW, 0);
+    else if (home_image(row, "img_library") || home_image(row, "img_localmusic"))
+        navigator_to("updatemusic_page");
+    else
+        return 0;
+    return 1;
+}

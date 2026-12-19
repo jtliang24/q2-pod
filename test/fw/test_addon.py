@@ -1278,7 +1278,7 @@ def test_more_apps_than_slots(fw):
 def test_the_features_are_published_at_every_scan(fw):
     world = card(fw)
     scan(fw)
-    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places wifiplay wifihold source nowplaying covers\n'
+    assert world.written[b'/tmp/q2-addon.caps.tmp'] == b'playlist progress pages library goto sleep game audio sections art window urls sort field more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch playkept playing takeover player input needs bt seen secrets places wifiplay wifihold source nowplaying covers cjkcustom coverat options\n'
     assert world.of('rename') == [(b'/tmp/q2-addon.caps.tmp', b'/tmp/q2-addon.caps')]
 
 
@@ -2857,7 +2857,60 @@ def test_an_apps_places_go_in_the_resume_ring_through_the_poll(fw):
     addon_poll(fw, world)
     assert [p for p in struct.iter_unpack('<Ii', world.files[ring]) if p[0]] == \
         [(key(b'long.mp3'), 9999999), (key(b'b.mp3'), 1200), (key(b'a.mp3'), 600)]
+    assert world.log.count(('rename', ring + b'.tmp', ring)) == 1
     assert b'/tmp/q2-foo.places' not in world.files
+
+
+def test_places_apply_in_order_and_a_final_no_op_still_saves_the_earlier_changes(fw):
+    world, _ = running(fw)
+    ring, places = b'/mnt/data/ringnav-resume', b'/tmp/q2-foo.places'
+    world.files[ring] = bytes(8 * O['RESUME_SLOTS'])
+    world.files[places] = (b'100\t/mnt/mmc/a.mp3\n200\t/mnt/mmc/b.mp3\n300\t/mnt/mmc/a.mp3\n'
+                           b'400\t/mnt/mmc/a.mp3\n0\t/mnt/mmc/b.mp3\n400\t/mnt/mmc/a.mp3\n')
+    addon_poll(fw, world)
+    key = fnv1a(b'/mnt/mmc/a.mp3') * 16777619 & 0xffffffff
+    assert [p for p in struct.iter_unpack('<Ii', world.files[ring]) if p[0]] == [(key, 400)]
+    assert world.log.count(('rename', ring + b'.tmp', ring)) == 1
+    world.files[places] = b'400\t/mnt/mmc/a.mp3\n0\t/mnt/mmc/b.mp3\n'
+    addon_poll(fw, world)
+    assert places not in world.files and world.log.count(('rename', ring + b'.tmp', ring)) == 1
+
+
+def test_importing_places_after_two_failed_reads_leaves_the_resume_ring_alone(fw):
+    world, _ = running(fw)
+    ring = b'/mnt/data/ringnav-resume'
+    world.files[ring] = old = struct.pack('<Ii', 123, 456)
+    fw.mock('fw_ferror', lambda f, *_: world.names[f] == ring)
+    world.files[b'/tmp/q2-foo.places'] = b'100\t/mnt/mmc/a.mp3\n200\t/mnt/mmc/b.mp3\n'
+    addon_poll(fw, world)
+    assert world.files[ring] == old and ring + b'.tmp' not in world.written
+
+
+@pytest.mark.parametrize('end', ['ringnav_clean_end', 'ringnav_standby'])
+def test_a_failed_places_save_keeps_the_batch_and_retries_before_power_off_or_standby(fw, end):
+    world, _ = running(fw)
+    ring, places = b'/mnt/data/ringnav-resume', b'/tmp/q2-foo.places'
+    world.files[ring] = old = bytes(8 * O['RESUME_SLOTS'])
+    world.files[places] = b'100\t/mnt/mmc/a.mp3\n200\t/mnt/mmc/b.mp3\n'
+    attempts = []
+
+    def fail(path):
+        if path != ring + b'.tmp':
+            return False
+        attempts.append(path)
+        return True
+
+    world.fail_write = fail
+    addon_poll(fw, world)
+    assert attempts == [ring + b'.tmp'] and world.files[ring] == old and places not in world.files
+    spot = fw.fn('spot_at', C.c_int, C.c_uint)
+    assert [spot(fnv1a(b'/mnt/mmc/' + name) * 16777619 & 0xffffffff) for name in (b'a.mp3', b'b.mp3')] == [100, 200]
+    world.fail_write = lambda name: False
+    finish = fw.fn(end, C.c_int if end == 'ringnav_standby' else None)
+    finish()
+    assert [sec for key, sec in struct.iter_unpack('<Ii', world.files[ring]) if key] == [200, 100]
+    finish()
+    assert world.log.count(('rename', ring + b'.tmp', ring)) == 1
 
 
 def test_each_opening_of_an_apps_page_is_noted_for_it(fw):
@@ -4910,6 +4963,24 @@ def test_a_cover_over_128_px_or_of_no_known_size_is_none(fw, data, art):
     assert p.top.art == art
 
 
+def test_a_cover_list_reads_each_header_once_including_appended_rows(fw):
+    """The URI table fills before the first page ends. Later rows still need their own image
+    or none, even across a bitmap word boundary and on the page replacing Loading."""
+    p = Page(fw)
+    paths = [art_path(b'op%d' % i, b'') for i in range(ADDON_ROWS + 3)]
+    for path in paths:
+        p.world.files[path] = jpeg()
+    del p.world.files[paths[31]]
+    p.world.files[paths[-2]] = jpeg(129, 64)
+    opened = []
+    fw.mock('fw_fopen', lambda path, mode, *_: opened.append(C.string_at(path)) or p.world.fopen(path, mode))
+    names = unloads(fw)
+    p.answer(msg=b'pages', cursor=b'next', rows=rows_of(0, ADDON_ROWS))
+    p.answer(msg=b'pages', rows=rows_of(ADDON_ROWS, 3))
+    assert [path for path in opened if b'.art/' in path] == paths
+    assert names == [b'file://' + path for path in paths if path not in (paths[31], paths[-2])]
+
+
 def test_a_uris_escapes_are_undone_before_the_key(fw):
     """addon.c art_file hashes the field as spot_reply left it: the app's value, not its wire form."""
     p = Page(fw)
@@ -5386,13 +5457,6 @@ def row_of(uri, title=b'Row', detail=b'sub', kind=b'action', position=b'', ctx=b
     return (kind, uri, title, detail, ctx, position)
 
 
-@pytest.fixture
-def marq(fw, library):
-    """st.marq_row, the selected row's marquee (navigation.c), as this build lays scratch_t out."""
-    base = C.addressof(fw.var('st', C.c_char))
-    return C.c_void_p.from_address(base + host.offsets(library.parent/'navigation.o', 'scratch_t')['marq_row'])
-
-
 def row_walk(p, rows):
     """A live level's rows as a real child walk over mocked widgets: each its title and detail labels and, for
     a progress row, a bar. Returns the rows' items, their children, the texts written and the props set."""
@@ -5451,11 +5515,12 @@ def test_a_refresh_writes_only_the_labels_and_bars_that_changed(fw):
     (1, row_of(b'b', b'Old', b'new'), False),  # its detail only
     (0, row_of(b'b', b'New', b'sub'), False),  # another row's title
 ])
-def test_a_refresh_restarts_the_selected_row_s_marquee_only_for_its_title(fw, marq, selected, moved, cleared):
-    """A new title on the marquee's row: st.marq_row cleared, so the next paint re-arms it (paint_selection)."""
+def test_a_refresh_restarts_the_selected_row_s_marquee_only_for_its_title(fw, st, selected, moved, cleared):
+    """A new title on the marquee's row: marq_row cleared, so the next paint re-arms it (paint_selection)."""
     rows = [row_of(b'a', b'Same', b'sub'), row_of(b'b', b'Old', b'sub')]
     p = live(fw, rows)
     items, _, _, _ = row_walk(p, rows)
+    marq = st('marq_row', C.c_void_p)
     marq.value = items[selected]
     refresh(p, [rows[0], moved])
     assert (marq.value is None) == cleared
@@ -8168,14 +8233,27 @@ def test_every_token_in_a_query_is_expanded(fw):
     assert query(fw, TOKEN + b' and (' + TOKEN + b')') == rule + b' and (' + rule + b')'
 
 
+def test_a_scope_token_in_a_quoted_name_stays_in_the_name(fw):
+    World(fw, {RULES: b'0/mnt/mmc/A\n'})
+    name = b"album='It''s " + TOKEN + b"'"
+    assert query(fw, name) == name
+    assert query(fw, TOKEN + b' and ' + name + b' and ' + TOKEN) == predicate(fw) + b' and ' + name + b' and ' + predicate(fw)
+
+
 def test_no_query_no_copy(fw):
     assert fw.fn('library_scope_query', C.c_void_p, C.c_char_p)(None) is None
 
 
-@pytest.mark.parametrize('raw', [b'x/mnt\n', b'2/mnt\n', b'0mnt\n', b'0\n', b'\n', b'0/mnt/mmc/A', b'0/a\n1'])
+@pytest.mark.parametrize('raw', [b'x/mnt\n', b'2/mnt\n', b'0mnt\n', b'0\n', b'\n', b'0/mnt/mmc/A', b'0/a\n1', b'0/mnt/mmc/A\0/B\n'])
 def test_a_bad_rules_file_ignores_the_markers(fw, raw):
     World(fw, {RULES: raw})
     assert predicate(fw) == b'1' and hidden(fw, b'/mnt/mmc/A/x') == 0
+
+
+def test_a_read_error_on_a_line_boundary_drops_the_partial_rules(fw):
+    World(fw, {RULES: b'0/mnt/mmc/A\n'})
+    fw.mock('fw_ferror', lambda *_: 1)
+    assert predicate(fw) == b'1' and not hidden(fw, b'/mnt/mmc/A/x')
 
 
 def test_rules_too_big_for_their_budget_ignore_the_markers(fw):
@@ -8222,6 +8300,10 @@ def test_rules_are_read_once_until_a_scan(fw):
 
 
 def walked(fw, dirs, files=()):
+    for path in files:
+        folder, name = path.rsplit(b'/', 1)
+        if not any(e.d_name == name for e in dirs[folder]):
+            dirs[folder].append(d(name, 8))
     world = World(fw, {f: b'' for f in files}, dirs)
     fw.fn('library_scope_scan', None)()
     return world
@@ -8236,6 +8318,7 @@ def test_a_scan_saves_each_marker_folder(fw):
                    [b'/mnt/mmc/A/database.ignore', b'/mnt/mmc/B/C/.database.unignore'])
     assert world.written[RULES + b'.tmp'] == b'0/mnt/mmc/A\n1/mnt/mmc/B/C\n'
     assert world.of('rename') == [(RULES + b'.tmp', RULES)]
+    assert not fw.calls('fw___xstat')
 
 
 def test_unignore_wins_in_one_folder(fw):
@@ -8246,6 +8329,13 @@ def test_unignore_wins_in_one_folder(fw):
 def test_a_folder_of_that_name_is_no_marker(fw):
     world = walked(fw, {b'/mnt/mmc': [d(b'database.ignore')], b'/mnt/mmc/database.ignore': []})
     assert world.written[RULES + b'.tmp'] == b''
+
+
+def test_only_regular_marker_files_count_even_without_a_directory_entry_type(fw):
+    names = [d(b'.DATABASE.IGNORE', 0), d(b'database.unignore', 10), d(b'..database.unignore', 8)]
+    world = walked(fw, {b'/mnt/mmc': names}, [b'/mnt/mmc/.DATABASE.IGNORE'])
+    assert world.written[RULES + b'.tmp'] == b'0/mnt/mmc\n'
+    assert len(fw.calls('fw___xstat')) == 1
 
 
 def test_an_unknown_entry_is_looked_at(fw):
@@ -8282,7 +8372,7 @@ def test_a_rules_file_that_cant_open_leaves_none(fw):
 
 
 def test_a_failed_write_leaves_no_rules(fw):
-    world = World(fw, {b'/mnt/mmc/database.ignore': b''}, {b'/mnt/mmc': []})
+    world = World(fw, {b'/mnt/mmc/database.ignore': b''}, {b'/mnt/mmc': [d(b'database.ignore', 8)]})
     world.fail_write = lambda name: True
     fw.fn('library_scope_scan', None)()
     assert failed(world)
@@ -8803,6 +8893,82 @@ def test_a_covers_level_opens_cover_flow_over_its_page_once_its_pages_are_in(fw)
     assert p.pg.depth == 2 and p.top.op == b'op%d' % ADDON_ROWS  # the row's list
     press(-1)
     assert p.pg.leave
+
+
+APP_COVERS = 5  # coverflow.h's cf.scoped for an app's covers
+
+
+# covers <row> (caps word coverat) opens them on that row the first time the level shows; plain covers, as before, on
+# the first, and a row past the end on the last.
+@pytest.mark.parametrize('msg, at', ((b'covers', 0), (b'covers 3', 3), (b'covers 9', 4)))
+def test_covers_open_on_the_row_their_reply_names(fw, msg, at):
+    from test_coverflow import CLASSIC, Cf, Ui, themed
+    themed(fw, CLASSIC), Ui(fw), Deques(fw)  # stock's widgets and deques, so the covers' page opens
+    p = Page(fw)
+    fw.mock('window_manager_get_top_window', lambda *_: p.page)
+    p.answer(msg=msg, rows=rows_of(0, 5))
+    cf = fw.var('cf', Cf)
+    assert p.top.covers and cf.scoped == APP_COVERS and cf.album == at
+
+
+# An action from the covers (Centre on its row, or the row's Play/Pause hold) keeps them up: the level asked again
+# draws them anew in place, on the row they were on, or on the same place when that row is gone; a list row's Centre
+# closes them, as before. An error closes them for its page.
+def test_an_action_from_the_covers_keeps_them_and_its_reload_draws_them_on_the_same_row(fw):
+    from test_coverflow import CLASSIC, Cf, Ui, themed
+    themed(fw, CLASSIC), Ui(fw), Deques(fw)
+    p = Page(fw)
+    on = {'w': p.page}
+    fw.mock('window_manager_get_top_window', lambda *_: on['w'])
+    rows = [item(k, ctx=b'c%d' % k, hold=b'drop') for k in range(5)]
+    p.answer(msg=b'covers 1', rows=rows + [item(5, b'list')])
+    cf = fw.var('cf', Cf)
+    on['w'], page = cf.page, cf.page  # the covers over the page
+    press = fw.fn('addon_cover_press', C.c_int, C.c_int)
+    assert press(5) == 0 and press(2) == 1  # a list row's closes them, an action row's keeps them
+    struct.pack_into('<i', (C.c_char * 4096).from_address(cf.slide), O['SLIDE_INDEX'], 3)  # turned to row 3
+    assert fw.fn('addon_hold', C.c_int, C.c_void_p)(page) == 1 and p.request().endswith(b'\tdrop\tc3\n')
+    closes = len(fw.calls('window_manager_close_window_force'))
+    on['w'] = block(fw)  # its options' menu still closing over the covers as the replies come
+    p.answer()  # the action's reply: the level asked again
+    p.answer(msg=b'covers 1', rows=rows[:3] + rows[4:])  # row 3 gone
+    on['w'] = page
+    assert cf.page == page and cf.album == 3 and p.top.sel == 3 and p.top.n == 4
+    assert len(fw.calls('window_manager_close_window_force')) == closes  # drawn in place: nothing closed
+    struct.pack_into('<i', (C.c_char * 4096).from_address(cf.slide), O['SLIDE_INDEX'], 1)
+    assert press(1) == 1
+    fw.fn('addon__go', C.c_int, C.c_void_p)(None)
+    assert p.request().endswith(b'\top1\tc1\n')
+    p.answer()
+    p.answer(msg=b'covers', rows=[rows[4], *rows[:3]])  # the order changed: its row followed
+    assert cf.page == page and cf.album == 2 and p.top.sel == 2
+    struct.pack_into('<i', (C.c_char * 4096).from_address(cf.slide), O['SLIDE_INDEX'], 0)
+    assert press(0) == 1
+    fw.fn('addon__go', C.c_int, C.c_void_p)(None)
+    p.answer()
+    p.answer(status=b'error', msg=b'Gone')
+    assert fw.calls('window_manager_close_window_force')[-1][1][1] == page
+
+
+# An action's ok reply "options" (caps word options) is a menu of its action rows over the page, the hold menu's
+# dialog (qm_app), titled as the row: nothing is toasted and the level isn't asked again. A pick sends that row's uri
+# and context as an action of the held row; after it the level is asked again, as after any action.
+def test_an_action_s_options_reply_is_a_menu_and_a_pick_sends_its_row(fw):
+    p = answered(fw, rows=[item(1), item(2, ctx=b'c2', hold=b'more')])
+    p.sel = 1
+    assert fw.fn('addon_hold', C.c_int, C.c_void_p)(p.page) == 1 and p.request().endswith(b'\tmore\tc2\n')
+    asked, timers = p.req.id, len(fw.calls('timer_add'))
+    p.answer(msg=b'options', rows=[(b'action', b'next', b'Play Next', b'', b's 2', b''), (b'info', b'', b'Note', b'', b'', b''),
+                                   (b'action', b'x' * 16, b'Too long', b'', b'', b''),
+                                   (b'action', b'drop', b'Remove from Queue', b'', b's 2', b'')])
+    text = fw.fn('addon_menu_text', C.c_char_p, C.c_int)
+    assert [text(i) for i in range(-1, 3)] == [b'Row 2', b'Play Next', b'Remove from Queue', None]
+    assert p.req.id == asked and not p.toasts and p.pg.act == 0  # nothing asked again, nothing said
+    assert fw.calls('timer_add')[timers:][0][1][0] == C.cast(fw.lib.queue_menu__qm_open, C.c_void_p).value
+    fw.fn('addon_menu_pick', None, C.c_int)(1)
+    assert p.request().endswith(b'\tdrop\ts 2\n') and p.pg.act == 1 and p.pg.arow == 1
+    p.answer()
+    assert p.request().endswith(b'\tmenu\n')  # the level again
 
 
 @pytest.mark.parametrize('msg', (b'', b'pages', b'refresh'))

@@ -646,7 +646,7 @@ class Bar:
 
 @pytest.mark.parametrize('status, shown, image', [(2, 1, 'bar_play'), (3, 1, 'bar_pause'), (0, 0, None), (1, 0, None)])
 def test_the_bar_shows_whats_playing(fw, status, shown, image):
-    theme(fw, MODERN)
+    theme(fw, MODERN, TIMETITLE=b'1')
     bar = Bar(fw, status)
     bar.w['label_eq'].visible = 0
     bar.sync()
@@ -859,11 +859,14 @@ def test_minimal_ivory_lays_a_card_under_the_row(fw, st, layout):
     assert bright(lit) < bright(S.fill) <= bright(other)
 
 
-def test_minimal_rounded_card_is_a_pill_inset_from_the_glass(fw, layout):
-    page = Page(fw, MINIMAL, ROUNDED=b'1')
+@pytest.mark.parametrize('which', [MINIMAL, CLASSIC])
+def test_rounded_card_is_a_pill_inset_from_the_glass(fw, layout, which):
+    page = Page(fw, which, ROUNDED=b'1')
     page.paint()
     inset = O['SEL_INSET']
     assert page.canvas.boxes[0][0] == (inset, 48, 375 - 2 * inset, 48) and page.canvas.boxes[0][2] == 24
+    if which == CLASSIC:
+        assert page.canvas.boxes[0][1] == rgba(Scheme(fw, layout).tones[0])
 
 
 @pytest.mark.parametrize('coloured', [1, 0])
@@ -933,7 +936,7 @@ def test_the_band_takes_a_rows_whole_pitch_under_its_button(fw):
 
 def test_a_new_row_starts_its_marquee_timer_and_the_same_row_doesnt(fw, st):
     page = Page(fw, MODERN)
-    marq_moved = C.cast(fw.lib.navigation__marq_moved, C.c_void_p).value
+    marq_moved = C.cast(fw.lib.marquee__marq_moved, C.c_void_p).value
     page.paint()
     assert page.timers.count(marq_moved) == 1 and st('marq_row', C.c_void_p).value == page.rows[1].addr
     page.paint()
@@ -1891,19 +1894,18 @@ def test_remind_daily_off_in_config_reads_off(fw):
     assert pod_value(fw, 'POD_REMIND_DAILY') == 0
 
 
-def test_standby_limit_cycles_its_four_choices_and_saves_each(fw):
+def test_standby_limit_cycles_in_hour_order_and_keeps_existing_saved_values(fw):
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'powermanager_page', 'scroll_view_powermanager')
     fw.var('g_standbyflag', C.c_ubyte).value = 1  # Auto-standby on
     fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
     standby = view.children[0]
     texts = []
-    for _ in range(4):
+    for _ in range(5):
         click(ui, standby)
         texts.append(ui.text(label_of(standby)))
-    hours = [O[f'STANDBY_LIMIT_{k}'] for k in (1, 2, 3)]
-    assert [re.findall(r'\d+', t) for t in texts] == [[str(h)] for h in hours] + [[]]  # each limit's hours, then none
+    assert [re.findall(r'\d+', t) for t in texts] == [['1'], ['8'], ['12'], ['24'], []]
     assert texts[-1].endswith('Off')
-    assert settings.written == [('STANDBYLIMIT', v) for v in (1, 2, 3, 0)]
+    assert settings.written == [('STANDBYLIMIT', v) for v in (1, 2, 4, 3, 0)]
 
 
 def test_standby_limit_without_auto_standby_says_so_and_keeps_its_choice(fw):
@@ -2170,8 +2172,8 @@ def test_library_and_folders_is_stocks_page_again_with_the_library_rows(fw, st):
     opener = row(ui, view, 'Library & Folders')
     click(ui, opener)
     assert sub['name'] == b'playset/playset_page' and sub['title'] == ui.text(label_of(opener))  # titled as its row
-    ours = sub['rows'][:8]
-    skip, album_skip, art = sub['rows'][8:]
+    ours = sub['rows'][:9]
+    skip, album_skip, art = sub['rows'][9:]
     # stock's Folder skip, then Album Skip, then Folder Album Cover (a row of stock's Volume and Album Display), last
     assert skip.name == 's12' and icon(art) == 'playset_foldercover' and ui.text(label_of(art)) == 'Folder Album Cover'
     assert C.string_at(fw.calls('widget_set_tr_text')[-1][1][1]) == b'playset_foldercover'  # stock's row, stock's translation
@@ -2180,7 +2182,8 @@ def test_library_and_folders_is_stocks_page_again_with_the_library_rows(fw, st):
         click(ui, r)
     # the library's rows, by the setting each saves: Artists, Split Artists and Split Genres under it, Album View, Artist
     # album order, Year order, Disc Headings (on until then), Folder Root, Album Skip, Folder Album Cover
-    assert [key for key, _ in settings.written] == ['ARTISTTYPE', 'SPLITARTISTS', 'SPLITGENRES', 'ALBUMTYPE', 'ARTISTAZ',
+    assert [key for key, _ in settings.written] == ['ARTISTTYPE', 'SPLITARTISTS', 'SPLITGENRES', 'ALBUMTYPE', 'ADDEDALBUMS',
+                                                    'ARTISTAZ',
                                                     'YEAROLD', 'DISCHEADINGS', 'FOLDERROOT', 'ALBUMSKIP', 'FOLDERCOVER']
     assert ('DISCHEADINGS', 0) in settings.written
     assert g(fw, 'g_foldercover_flag') == (not was) and switch(art) == ('switch_off' if was else 'switch_on')

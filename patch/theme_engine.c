@@ -117,9 +117,9 @@ int client_h(void) { return UI_H - geom_val(V_BAR); }
  * 2 Carousel), 2 Battery, 3 Theme, 4 Shortcut, 5 Corners, 6 Light Mode, 7 Smart Awake, 8 Centred
  * Now Playing, 9 Click With Headphones (Controls, under Key Tone), 10 Single Press Scrub, 11 Time
  * in Title; 12 on: a theme's own options, SETTING_OWN + k for theme_keys[k]. */
-static const char *const setting_keys[] = { "ACCENT",    "HOME",      "BATTERY",     "THEME",
-                                            "SHORTCUT",  "ROUNDED",   "LIGHT",       "KEEPLIT",
-                                            "NPCENTRED", "KEYTONEHP", "SCRUBSINGLE", "TIMETITLE" };
+const char *const setting_keys[] = { "ACCENT",    "HOME",      "BATTERY",     "THEME",
+                                     "SHORTCUT",  "ROUNDED",   "LIGHT",       "KEEPLIT",
+                                     "NPCENTRED", "KEYTONEHP", "SCRUBSINGLE", "TIMETITLE" };
 const int setting_counts[] = { SETTING_N_ACCENT,
                                SETTING_N_HOME,
                                SETTING_N_BATTERY,
@@ -131,7 +131,7 @@ const int setting_counts[] = { SETTING_N_ACCENT,
                                SETTING_N_NP_LAYOUT,
                                2,
                                2,
-                               2 };
+                               SETTING_N_TIME_TITLE };
 int *const setting_values[] = { &st.accent,     &st.home,       &st.battery,      &st.theme,
                                 &st.shortcut,   &st.rounded,    &st.light,        &st.keep_lit,
                                 &st.np_centred, &st.keytone_hp, &st.scrub_single, &st.time_title };
@@ -160,37 +160,51 @@ const int *clock_now(int *buf) {
     long now = clock_back(wall);
     return wall == -1 ? (void *)0 : localtime_r(&now, buf);
 }
-/* Light Mode's Auto (LIGHT=2) is light from 7:00 to 19:00 by the clock. clock_show applies it each
- * minute: when Auto crosses either time it drops the cached images (ringnav_image_add bakes the
- * mode into them) and repaints, as setting_click does. */
-#define LIGHT_FROM 7
-#define LIGHT_UNTIL 19
-int light_day(const int *tm) { return tm && tm[2] >= LIGHT_FROM && tm[2] < LIGHT_UNTIL; }
-/* Night Shift's Auto (nightshift.c) is on while Light Mode's would be dark, 19:00 to 7:00, and
- * off while the clock cannot be read. */
+/* Light Mode's Auto (LIGHT=2) is light in its hours by the clock (nightshift.c auto_within: 7:00
+ * to 19:00 unless Light Mode's page sets them, settings.c DISPLAY_LIGHT). clock_show applies it
+ * each minute: when Auto crosses either time it drops the cached images (ringnav_image_add bakes
+ * the mode into them) and repaints, as setting_click does. */
+int light_day(const int *tm) { return tm && auto_within(1, tm[2] * 60 + tm[1]); }
+/* Night Shift's Auto (nightshift.c) is on in its own hours (19:00 to 7:00 unless set), and off
+ * while the clock cannot be read. */
 int clock_night(void) {
     int buf[11];
     const int *tm = clock_now(buf);
-    return tm && !light_day(tm);
+    return tm && auto_within(0, tm[2] * 60 + tm[1]);
 }
 void light_apply(const int *tm) {
-    if (st.light != 2 || st.card_page || light_day(tm) == st.light_day) return;
+    if (st.light != 2 || card_theme_sets(SETTING_LIGHT) || light_day(tm) == st.light_day) return;
     st.light_day = !st.light_day;
+    card_theme_light();
     np_fill(0);
     text_inks(window_manager());
     image_manager_unload_all(image_manager());
     widget_invalidate_force(window_manager(), (void *)0);
 }
+void light_now(void) {
+    int buf[11];
+    light_apply(clock_now(buf));
+}
+/* The two shared settings whose reading changes when theme_boot falls back to Minimal.
+ * Keep the battery style from before Classic's filter, including a card theme's choice.
+ * Only a missing or invalid ROUNDED takes Minimal's default. */
+static int boot_battery;
+void theme_fallback(void) {
+    st.theme = 0;
+    st.battery = boot_battery;
+    st.rounded = config_value("IPOD", setting_keys[SETTING_ROUNDED], SETTING_N_CORNERS, 1);
+}
 /* accent()'s first call: the [IPOD] keys. Its own function, so accent()'s every later call (each
  * colour Light Mode flips asks twice: ipod_light(), scheme()) skips this frame. */
 __attribute__((noinline)) static void settings_read(void) {
     /* Shortcut has no key, its default is none (see shortcut()); Rounded's is Round under Minimal;
-     * Light's is dark, 2 Auto; Time in Title's is the clock; the rest are off unless chosen. */
+     * Light's is dark, 2 Auto; Time in Title's is Only on Home; the rest are off unless chosen. */
     for (int i = 0; i < SETTING_OWN; ++i)
         *setting_values[i] = config_value("IPOD", setting_keys[i], setting_counts[i],
-                                          i == 4   ? SETTING_N_SHORTCUT
-                                          : i == 5 ? !st.theme
-                                                   : i == 11);
+                                          i == SETTING_SHORTCUT    ? SETTING_N_SHORTCUT
+                                          : i == SETTING_ROUNDED   ? !st.theme
+                                          : i == SETTING_TIMETITLE ? TIME_HOME
+                                                                   : 0);
     st.minimal_accent =
         config_value("IPOD", "MINIMAL_ACCENT", ACCENT_N, 0); /* Graphite, its preset */
     /* Shortcut's card app, SHORTCUT_APP's id: an older build's 0 (no key) was Rockbox and its 10
@@ -204,21 +218,23 @@ __attribute__((noinline)) static void settings_read(void) {
     /* the themes' own keys, after the thirteen, in table order */
     for (int k = 0; k < THEME_KEYS; ++k)
         st.own[k] = config_value("IPOD", theme_keys[k].key, theme_keys[k].n, theme_keys[k].def);
+    int buf[11]; /* Auto alone asks its times (nightshift.c's keys); a click to Auto asks then */
+    st.light_day = st.light == 2 && light_day(clock_now(buf));
     card_theme_load(); /* its battery style a value as stored ones are, BATTERY untouched */
+    boot_battery = st.battery;
     /* A stored value outside an option's values reads as its default (Classic's Ivory: Classic
      * Blue), the key untouched. A payload key is every theme's: only the live theme's reading
      * counts. */
     for (int t = 0; t < THEME_N; ++t)
         for (int k = 0; k < themes[t].n_opts; ++k) {
             const option_t *o = &themes[t].opts[k];
+            if (!o->values || o->def < 0 || (t != st.theme && o->setting != SETTING_ACCENT))
+                continue;
             int *v = option_slot(&themes[t], o->setting);
-            if (o->values && o->def >= 0 && !(o->values >> *v & 1) &&
-                (t == st.theme || o->setting == SETTING_ACCENT))
+            if (!(o->values >> *v & 1))
                 /* NOLINTNEXTLINE(bugprone-signed-char-misuse): def >= 0 is tested */
                 *v = o->def;
         }
-    int buf[11];
-    st.light_day = light_day(clock_now(buf));
     st.settings_read = 1;
 }
 int accent(void) {
@@ -263,7 +279,7 @@ static int theme_own(int k) { return option_of(theme(), SETTING_OWN + k) ? st.ow
 int home_lib_on(void) { return theme_own(OWN_HOMELIB); }
 int row_preview_on(void) { return theme_own(OWN_ROWPREVIEW); }
 /* Show Wordmark: Home's title in Classic's bar, on unless chosen (coverflow_home_title) */
-int show_q2pod(void) { return theme_own(OWN_SHOWQ2POD); }
+int show_q2pod(void) { return theme_own(OWN_SHOWQ2POD) && st.time_title != TIME_HOME; }
 const char *const np_pages[] = { "playing_page", "playing_page_stock", "playing_page_original" };
 _Static_assert(sizeof np_pages / sizeof *np_pages == NP_N, "one page per NP_* layout");
 _Static_assert(SETTING_N_NP_LAYOUT == NP_N, "one Appearance choice per layout");
@@ -425,19 +441,23 @@ unsigned accent_tone(int tone) {
  * Crimson is the identity. Light Mode (light) puts the red share over paper instead: a tint over
  * black becomes the same tint of tone over the light half's paper, its grey part flipped. */
 unsigned red_map(unsigned c, unsigned tone, unsigned glyph, int light) {
-    unsigned paper = light ? light_row()->paper : 0, ink = light ? light_row()->ink : 0;
+    unsigned out = c & 0xff000000u;
+    if ((c | 0xff000000u) == RGBA(STOCK_RED)) return out | (RGBA(tone) & 0xffffff);
+    int ch[3] = { c & 255, c >> 8 & 255, c >> 16 & 255 };
+    if (!light && glyph == 0xffffff && ch[0] == ch[1] && ch[1] == ch[2]) return c;
+    /* The three weights sum to zero, so subtracting the pixel's mean changes nothing.
+     * Cancel the common factor of three and let the compiler fold the denominator. */
     static const int red[3] = { STOCK_RED >> 16, STOCK_RED >> 8 & 255, STOCK_RED & 255 };
     const int sum = red[0] + red[1] + red[2];
-    int ch[3] = { c & 255, c >> 8 & 255, c >> 16 & 255 }, s = ch[0] + ch[1] + ch[2], d = 0, dd = 0;
-    for (int i = 0; i < 3; ++i) {
-        d += (3 * ch[i] - s) * (3 * red[i] - sum);
-        dd += (3 * red[i] - sum) * (3 * red[i] - sum);
-    }
+    const int r = 3 * red[0] - sum, g = 3 * red[1] - sum, b = 3 * red[2] - sum;
+    const int dd = red[0] * r + red[1] * g + red[2] * b;
+    int d = ch[0] * r + ch[1] * g + ch[2] * b, s = ch[0] + ch[1] + ch[2];
     int t = d * 4096 / dd;
     if (t < 256 && glyph != 0xffffff) t = 0; /* a neutral glyph pixel takes the glyph colour too */
     int k = (s * 4096 - t * sum) / (3 * 4096);
     if ((t && t < 256) || t > 4096 + 256 || k < -RED_TOLERANCE) return c;
-    unsigned out = c & 0xff000000u;
+    const scheme_t *S = light ? light_row() : 0;
+    unsigned paper = S ? S->paper : 0, ink = S ? S->ink : 0;
     for (int i = 0; i < 3; ++i) {
         int miss = ch[i] - (t * red[i] / 4096 + k);
         if (miss > RED_TOLERANCE || miss < -RED_TOLERANCE) return c;

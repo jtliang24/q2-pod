@@ -18,7 +18,9 @@
  * the answer goes to .player.done, written whole: "<seq> ok", or "<seq> error <N>: <why>" for line
  * N, the lines before it done and none after it run. A seq .player.done already answers is taken as
  * done, and a first line that isn't a seq is never answered. With the caps word "input" the
- * same request presses the Q2's keys, turns its wheel, touches its screen and wakes it (input). */
+ * same request presses the Q2's keys, turns its wheel, touches its screen and wakes it (input).
+ * After upnext the state's last line, played, has the last UPNEXT of playback_played, oldest
+ * first. */
 #include "navigation.h"
 
 #define PLAYER_FILE "/tmp/q2-player"
@@ -61,6 +63,16 @@ static void add(text_t *t, const char *s, char end) {
     t->p[t->n] = 0;
 }
 static void key(text_t *t, const char *k, const char *v) { add(t, k, '='), add(t, v, '\n'); }
+/* k=, then n queue indices, comma-separated */
+static void indices(text_t *t, const char *k, const unsigned *x, unsigned n) {
+    add(t, k, '=');
+    for (unsigned i = 0; i < n; ++i) {
+        char s[12];
+        snprintf(s, sizeof s, "%s%u", i ? "," : "", x[i]);
+        add(t, s, 0);
+    }
+    add(t, "", '\n');
+}
 static void num(text_t *t, const char *k, const char *fmt, int v) {
     char s[16];
     snprintf(s, sizeof s, fmt, v);
@@ -156,14 +168,13 @@ static unsigned state_text(char *out, unsigned size) {
     num(&t, "accent", "%06x", (int)(accent_tone(0) & 0xffffff)); /* as the theme draws it */
     key(&t, "screen", g_backlight_status ? "on" : "off");
     unsigned k = playback_upcoming(up, UPNEXT), own = 1;
+    /* the Shuffle button has no order past its next draw (View Queue's row, un_rows): that one,
+     * listed even where it is the queue's own next, as the songs after it are not */
+    int held = playback_held();
+    if (held >= 0) up[0] = (unsigned)held, k = 1, own = 0;
     for (unsigned i = 0; i < k; ++i) own &= up[i] == pos + 1 + i;
-    add(&t, "upnext=", 0);
-    for (unsigned i = 0; !own && i < k; ++i) {
-        char s[12];
-        snprintf(s, sizeof s, "%s%u", i ? "," : "", up[i]);
-        add(&t, s, 0);
-    }
-    add(&t, "", '\n');
+    indices(&t, "upnext", up, own ? 0 : k);
+    indices(&t, "played", up, playback_played(up, UPNEXT));
     return t.n;
 }
 
@@ -227,6 +238,21 @@ static int arg_number(const char *s) {
     return k && !*s ? v : -1;
 }
 
+/* app_album_songs gives songs in name order. Keep its first row for a shared path. */
+typedef struct {
+    void *record;
+    unsigned row;
+} song_ref;
+static const char *song_path(void *r) {
+    const char *p = P(r, REC_PATH);
+    return p ? p : ""; /* no card path matches an empty one */
+}
+static int path_before(const void *a, const void *b) {
+    const song_ref *x = a, *y = b;
+    int cmp = strcmp(song_path(x->record), song_path(y->record));
+    return cmp ? cmp : (x->row > y->row) - (x->row < y->row);
+}
+
 /* The app's /tmp/q2-<id>.list as songs, in its order: each line a card path (card_path), at most
  * QUEUE_LINES of them; one its folder's listing (app_album_songs) has no song of is skipped. *at,
  * an index among the list's lines (empty ones not counted), becomes the index of the first song
@@ -238,6 +264,8 @@ static void *list_songs(const char *id, unsigned *at) {
     snprintf(path, sizeof path, "/tmp/q2-%s.list", id);
     char *raw = calloc(1, LIST_MAX + 3);
     void *out = song_list(), *songs = 0;
+    song_ref *by_path = 0;
+    unsigned searches = 0;
     if (raw && state_read(path, raw, LIST_MAX + 3) > LIST_MAX) strrchr(raw, '\n')[1] = 0;
     unsigned entry = 0, want = *at;
     *at = ~0u;
@@ -251,21 +279,42 @@ static void *list_songs(const char *id, unsigned *at) {
         char *slash = strrchr(l, '/');
         *slash = 0;
         if (!songs || strcmp(l, dir)) {
+            free(by_path);
+            by_path = 0, searches = 0;
             if (songs) deque_destroy(songs);
             snprintf(dir, sizeof dir, "%s", l);
             songs = app_album_songs(dir);
         }
         *slash = '/';
-        for (unsigned i = 0, n = deque_size(songs); i < n; ++i) {
-            void *r = deque_at(songs, i);
-            const char *p = P(r, REC_PATH);
-            if (p && !strcmp(p, l)) {
-                _deque_push_back(out, r);
-                break;
+        unsigned n = deque_size(songs);
+        /* Scan small folders and short runs. Try the index only once per listing. */
+        if (n >= 32 && ++searches == 9 && (by_path = calloc(n, sizeof *by_path))) {
+            for (unsigned i = 0; i < n; ++i) by_path[i] = (song_ref){ deque_at(songs, i), i };
+            qsort(by_path, n, sizeof *by_path, path_before);
+        }
+        if (by_path) {
+            unsigned lo = 0, hi = n;
+            while (lo < hi) {
+                unsigned mid = lo + (hi - lo) / 2;
+                if (strcmp(song_path(by_path[mid].record), l) < 0)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            if (lo < n && !strcmp(song_path(by_path[lo].record), l))
+                _deque_push_back(out, by_path[lo].record);
+        } else {
+            for (unsigned i = 0; i < n; ++i) {
+                void *r = deque_at(songs, i);
+                if (!strcmp(song_path(r), l)) {
+                    _deque_push_back(out, r);
+                    break;
+                }
             }
         }
     }
     if (*at != ~0u && *at >= deque_size(out)) *at = ~0u;
+    free(by_path);
     if (songs) deque_destroy(songs);
     free(raw);
     return out;
@@ -451,7 +500,7 @@ static const char *run(char *l, const char *id) {
         if (at >= deque_size(lq)) return NO_SONG;
         if (at == pos) return BAD;
         if (l[0] == 'r') return playback_queue_remove(at) ? 0 : NO_SONG;
-        /* advanced play first, as Up Next's (playback_listable) or Next Group's (stock modes) */
+        /* Advanced play first, keeping shuffle on when the Shuffle button set it. */
         if (playback_move(at) < 0 &&
             (!(playback_listable() || playback_set(2, playback_option(2))) ||
              playback_move(at) < 0))

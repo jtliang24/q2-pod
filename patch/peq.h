@@ -390,7 +390,11 @@ void *staged_music(int (*query)(void *), void *arg, int *count);
 /* coverflow_albums.c; album_only: list down to r's album */
 int staged_into(void *into, int (*query)(void *), void *arg),
     album_only(void *list, void *r, int at);
-int coverflow_split(void *list), coverflow_split_artist(void *list);
+int coverflow_split(void *list);
+void *coverflow_split_artist(void *list);
+struct album_ref;
+struct album_ref *artist_names(void *list);
+int artist_album(void *list, struct album_ref *names, void *r);
 /* Cover Flow, ratings and tag splits, for navigation.h and coverflow.h (both include this file) */
 void *queue_now(unsigned *pos, unsigned *n); /* coverflow.c: the playing record, or 0 */
 int queue_loaded(void);
@@ -404,13 +408,19 @@ int tag_split_artists(void);
 int tag_split_has(const char *tag, const char *name, int artists);
 /* coverflow_albums.c: dst given src's rows; src destroyed */
 void songs_replace(void *dst, void *src);
+/* Exchange distinct rows and return row's new address. */
+void *song_swap(void *list, unsigned at, void *row);
 void *song_list(void);            /* coverflow_albums.c: an empty stSongInfo deque */
 void *favourites_of(void *songs); /* ratings.c: songs' My Fav ones, 0 for none */
 /* A card app's covers (coverflow.c) and the rows they show (addon.c) */
-int coverflow_app(int n), coverflow_app_at(widget_t *w);
+int coverflow_app(int n, int at), coverflow_app_at(widget_t *w), coverflow_app_row(void);
 const char *addon_cover_text(unsigned i, int sub);
 int addon_cover_art(unsigned i, char *url);
-void addon_cover_press(int i);
+int addon_cover_press(int i);
+/* A card app's options as the hold menu (queue_menu.c), their texts and pick addon.c's */
+void qm_app(void);
+const char *addon_menu_text(int i);
+void addon_menu_pick(int i);
 long file_size(const char *path);     /* coverflow_art.c: -1 when it can't be opened */
 int ff_reap(int pid, unsigned *left); /* coverflow_art.c: a child reaped within *left */
 int picture_size(const char *path, int *w, int *h);             /* coverflow_art.c */
@@ -436,13 +446,15 @@ int center_press(unsigned *timer, unsigned *at, int (*single)(const void *), int
 int config_value(const char *section, const char *key, int n,
                  int def); /* theme_engine.c: a config.ini decimal */
 int image_show(widget_t *img, const char *url, unsigned *size);
-int album_cmp(void *a, void *b);
+int album_cmp(void *a, void *b), folder_cmp(void *a, void *b);
+int track_cmp(void *a, void *b, int folder);
 int spoken(const char *path);         /* library_pages.c: under Podcasts or Audiobooks, or an M4B */
 int podcast(const char *path);        /* library_pages.c: under Podcasts */
 void peq_attach(void);                /* peq_ui.c */
 void peq_page_replace(widget_t *old); /* peq_ui.c: the open EQ page closed for a new one */
-/* resume.c: an app's place in a song on the card, for addon.c */
-void ringnav_place(const char *path, int sec);
+/* resume.c: 1 for a change to an app's place. Save once after all the lines in addon.c. */
+int ringnav_place(const char *path, int sec);
+void ringnav_places_save(void);
 /* settings.c: the settings rows pod_rows builds (pods and its Q2POD keys); pod_value(i) is
  * one's value (only rows with a pods entry), read once from config.ini. */
 enum {
@@ -522,6 +534,9 @@ enum {
     POD_HIDE_PODCASTS,
     POD_HIDE_AUDIOBOOKS,
     POD_HIDE_SCROBBLES,
+    POD_ADDED_ALBUMS,
+    POD_TIDAL_TITLE,
+    POD_NP_ANIM,
     POD_COUNT
 };
 int pod_value(int i);
@@ -545,7 +560,16 @@ int opt_on(int k);
 #define NS_COOL 5000
 #define NS_STEP 100
 #define NS_DEFAULT 3400
+/* a wheel tick's minutes; the day's last time is NS_DAY - NS_TICK */
+#define NS_TICK 5
+#define NS_DAY (24 * 60)
 int night_on(void), night_kelvin(void); /* night_on: 0 Off, 1 On, 2 Auto */
+/* The two Autos' times, a minute of the day each. i: 0 and 1 Night Shift's From and Until, 2 and 3
+ * Light Mode's. auto_within: whether minute is in Night Shift's hours, or with light in Light
+ * Mode's. */
+int auto_time(int i), auto_within(int light, int minute);
+void auto_set(int i, int minute);
+void light_now(void); /* theme_engine.c: Light Mode's Auto asked again */
 void night_set(int on, int kelvin), night_save(void), night_paint(canvas_t *canvas),
     night_clock(int dark);
 int clock_night(void); /* theme_engine.c: Night Shift's Auto hours now */
@@ -553,6 +577,7 @@ int worker_stop(unsigned long thread, int *running, volatile int *cancel, unsign
 void ringnav_select(widget_t *w, int id, int rows), ringnav_light(widget_t *list, int index);
 void ringnav_select_kept(widget_t *w, int id, int rows);
 int qm_blinking(void);              /* queue_menu.c: the hold menu's blink owns the keys */
+int qm_local_queue(void);           /* queue_menu.c: this queue has the hold menu */
 int library_scanning(void);         /* coverflow.c: a library scan's thread runs */
 int library_count(const char *sql); /* library_lists.c: sql's one number, -1 when it can't be had */
 int library_update(void *path, void *drop); /* library_scan.c: scanAllMusicFile's body */
@@ -568,6 +593,7 @@ void favourites_scanned(void); /* playlist_repair.c: the same, My Fav repaired a
 int thread_lower(int idle);    /* coverflow_loader.c: a worker's nice 19 and its I/O class */
 /* coverflow.c: the o32 statx syscall, as demo imports none */
 int ringnav_statx(int dirfd, const char *path, int flags, unsigned mask, void *buf);
+void *album_tracks_in_order(void *tracks, void *album); /* consumes the album name's tracks */
 void *coverflow_album_tracks(void *r);
 void *coverflow_cover_tracks(void *r); /* as Cover Flow lists them: Hide Duplicate Songs */
 /* coverflow_art.c: qsort's order of unsigned keys; whether key is in keys[0..n), sorted so, and the
@@ -582,11 +608,12 @@ void coverflow_letter(widget_t *w, unsigned letter, unsigned now);
 void coverflow_letter_hold(widget_t *w, unsigned letter);
 /* A letter with this bit is the Year sort's year instead, in its low bits, 0 undated. */
 #define CF_YEAR 0x80000000u
+/* persistence.c: whole files and fixed-size tables. */
 int blob_io(const char *path, const char *tmp, void *buf, unsigned size, int write);
 int blob_load(const char *path, void *buf, unsigned size, unsigned *fails);
+#define BLOB_IO(file, buf, write) blob_io(file, file ".tmp", &(buf), sizeof(buf), write)
 /* card_theme.c: 1 when path holds these n bytes, read at most max */
 int file_holds(const char *path, const void *b, unsigned n, unsigned max);
-#define BLOB_IO(file, buf, write) blob_io(file, file ".tmp", &(buf), sizeof(buf), write)
 int clip_within(canvas_t *canvas, int *old, int *clip, int x, int y, int w, int h);
 void play_folder(void *dq, int idx, int cls);
 int app_urls_play(const char *path); /* tidal.c: a card app's Q2URLS/1 queue, played */
@@ -615,8 +642,7 @@ void tidal_all(int press, char *out, unsigned size), tidal_poll(void), tidal_all
  * (ctx: its place by name). addon_forget and addon_quit: the Apps page replaces or removes the
  * files of the app in folder dir (".<id>"): asked to end and waited for on the Apps page's worker,
  * then, once replaced or removed, forgotten on the UI thread. */
-/* Card apps on the card at once: as many as the App Store lists (netupdate.c SH_MAX), not all of
- * them card apps, which leaves room for those put there by hand. ponytail: a fixed table in
+/* Card apps on the card at once, independent of the App Store catalogue. ponytail: a fixed table in
  * .scratch, 532 bytes a slot over addon.c, addon_library.c, addon_eq.c and navigation.h, its pages
  * untouched until a slot is used; an app past the last slot gets no row and nothing says so. A heap
  * table that grows, if a card ever holds more. */
@@ -724,7 +750,6 @@ void addon_open_id(const char *id); /* a card app's page by its id, hidden or no
 void airplay_poll(void);
 int airplay_more(widget_t *view); /* whether it added its row */
 int airplay_on(void), airplay_lyrics(int *ms);
-void up_next_more(widget_t *view); /* upnext.c: the ⋯ page's Queue row opens View Queue's */
 /* addon.c: a heart's press, appended to the app's fav.log for it to send (docs/librespot.md);
  * addon_fav_path's for a song in a card folder an app's q2app names as favdir, else nothing to do.
  * 0 when the card didn't take it. */
@@ -825,11 +850,21 @@ void stream_field(widget_t *w, const char *s, int title);
 void station_stop(void);
 void headset_volume_reset(void);
 void volume_save_flush(void); /* output_volume.c: a held volume save, written now */
+int volume_value(const char *section, const char *key, int def); /* pending level or config.ini */
 /* bt_volume.c: output way's saved level, in Max Volume; headset.c: the connected Bluetooth
  * device's volume key, 16 bytes */
 int output_volume(int way, int def);
 void headset_volume_key(char *key);
 void headset_poll(void), headset_eq_poll(void), headset_manual(void);
+/* headset.c publishes one word to Bluetooth settings. Zero means unreported, including for
+ * levels (left, right, case), stored as percent plus one. */
+typedef union {
+    unsigned word;
+    struct {
+        unsigned char mode, level[3];
+    };
+} airpods_t;
+void airpods_update(airpods_t pods), headset_listen(int mode);
 int headset_headphones(void); /* headset.c: Crossfeed's output: Bluetooth or a headphone jack */
 void crossfeed_sync(void);    /* crossfade.c: the level demo writes to CROSSFEED_FILE */
 int media_owner(void), media_playing(void), media_focused(void), media_receiving(void);
@@ -864,13 +899,13 @@ void t9_box(widget_t *page, widget_t *edit,
 const char *output_device(char *vol); /* output_volume.c */
 void dac_take(void);                  /* output_volume.c */
 void player_off(void);                /* output_volume.c */
-/* navigation.c: the theme's font for role on w, or stock's */
+/* theme_fonts.c: the theme's font for role on w, or stock's */
 int theme_font(widget_t *w, int role, int was);
 int font_as(widget_t *w, int face, int px, int role, int was);
 void face_states(widget_t *w, const char *face,
-                 int px);           /* navigation.c: the face in every label state */
+                 int px);           /* theme_fonts.c: the face in every label state */
 #define FONT_ROW (-2)               /* was: cache the answer in w's own "_font" prop */
-void marq_restart(widget_t *row);   /* navigation.c: its title changed, its marquee re-armed */
+void marq_restart(widget_t *row);   /* marquee.c: its title changed, its marquee re-armed */
 void list_stop_scroll(widget_t *w); /* navigation.c: its scroll animation stopped */
 /* script.c: per-script display (docs/internals.md#themes, Scripts) */
 /* w keeps the theme's bold intent where its text fell back to stock's face */
@@ -948,9 +983,10 @@ int lockscreen_input(widget_t *wm, event_t *e);
 void lockscreen_layout_turned(widget_t *win);
 void lock_face(widget_t *w, const char *face, int px);
 void lock_battery_ink(widget_t *w, unsigned a);
-/* now_playing.c: the playing track and its cover file, 0 none; navigation.c: a row lit again after
- * its list was rebuilt */
-unsigned np_art_key(void);
+/* now_playing.c */
+unsigned np_art_key(void);    /* the playing track and its cover file, 0 none */
+unsigned np_titles_key(void); /* the title and artist the two windows draw */
+/* navigation.c: a row lit again after its list was rebuilt */
 void ringnav_keep_row(widget_t *row);
 /* lock_glance.c: At a Glance's lock window, from lockscreen.c; a wheel tick with Wheel Unlocks on
  */
