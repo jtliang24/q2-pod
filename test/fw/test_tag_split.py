@@ -416,6 +416,7 @@ def row(keep, name, id_, field):
 @pytest.fixture
 def deques(fw):
     rows, keep = Rows(fw), []
+    fw.var('fw_ctx_tools_pdeq_directory', C.c_ulong).value = rows.rows()
 
     def push(q, v, *_):  # the copy, and the list's name string copied as the firmware's push copies it
         copy = C.create_string_buffer(C.string_at(v, O['REC_SIZE']), O['REC_SIZE'])
@@ -447,6 +448,10 @@ def test_split_names_are_listed_once_each_in_stock_order_and_unknown_last(fw, de
     spec = [('Alpha', 1), ('Beta; Gamma', 2), ('Delta / Alpha', 3), ('Zulu', 4), (None, -1)]
     assert run(fw, deques, 0xf004, spec) == (6, [('Alpha', 1), ('Beta', 2), ('Delta', 3), ('Gamma', 2), ('Zulu', 4),
                                                  (None, -1)])
+    rows, _ = deques
+    assert rows.peak == len(spec) + 3 and rows.live() == 6
+    assert len(fw.calls('fw__deque_push_back')) == 3
+    assert not fw.calls('fw__create_deque') and not fw.calls('fw_deque_assign')
 
 
 @pytest.mark.parametrize('cls, want', [(0xf004, ['Beta', 'Gamma']), (0xf005, ['Beta; Gamma'])])
@@ -454,9 +459,10 @@ def test_the_artists_list_is_split_as_it_loads(fw, deques, cls, want):
     Config(fw, SPLITARTISTS=1)
     rows, keep = deques
     FIELD['name'] = 'REC_ARTIST'
-    handle = rows.rows([row(keep, 'Beta; Gamma', 1, 'REC_ARTIST')])
+    handle = rows.rows()
     fw.var('fw_ctx_p_deque_showlist', C.c_ulong).value = handle
-    fw.mock('stock_localclass_trampoline', lambda *_: 1)
+    fw.mock('getAllArtist' if cls == 0xf004 else 'getAllComposer',
+            lambda *_: rows.push(handle, row(keep, 'Beta; Gamma', 1, 'REC_ARTIST')) or 1)
     assert fw.fn('ringnav_localclass', C.c_int, C.c_int)(cls) == len(want)
     assert [text(a, 'REC_ARTIST') for a in rows[handle]] == want
 
@@ -466,9 +472,14 @@ def test_the_genres_list_is_split_as_it_loads(fw, deques):
     Config(fw, SPLITGENRES=1)
     rows, keep = deques
     FIELD['name'] = 'REC_GENRE'
-    handle = rows.rows([row(keep, name, id_, 'REC_GENRE') for name, id_ in (('Pop', 1), ('Rock', 2), ('Rock; Pop', 3))])
+    handle = rows.rows()
     fw.var('fw_ctx_p_deque_showlist', C.c_ulong).value = handle
-    fw.mock('stock_localclass_trampoline', lambda *_: 3)
+
+    def genres(*_):
+        for name, id_ in (('Pop', 1), ('Rock', 2), ('Rock; Pop', 3)):
+            rows.push(handle, row(keep, name, id_, 'REC_GENRE'))
+        return 3
+    fw.mock('getAllGenre', genres)
     assert fw.fn('ringnav_localclass', C.c_int, C.c_int)(0xf006) == 2
     assert [text(a, 'REC_GENRE') for a in rows[handle]] == ['Pop', 'Rock']
 
@@ -631,9 +642,21 @@ def loaded(fw, cls, field, tags, at, name, unknown=0):
     recs = [C.create_string_buffer(O['REC_SIZE']) for _ in tags]
     for rec, tag in zip(recs, tags):
         C.c_void_p.from_buffer(rec, O[field]).value = libc.strdup(tag)
-    handle = rows.rows([C.addressof(r) for r in recs])  # the list holds its own copies of the rows
+    handle = rows.rows() if cls == 0xff03 else rows.rows([C.addressof(r) for r in recs])
     fw.var('fw_ctx_p_deque_showlist', C.c_ulong).value = handle
-    fw.mock('stock_localclass_trampoline', lambda *_: len(tags))
+    if cls == 0xff03:
+        staging = fw.var('fw_ctx_tools_pdeq_directory', C.c_ulong)
+        staging.value = rows.rows()
+
+        def albums(genre, *_):
+            assert (C.string_at(genre) if genre else None) == (None if unknown else name)
+            for r in recs:
+                rows.push(staging.value, C.addressof(r))
+            return len(recs)
+
+        fw.mock('getAlbumByGenre', albums)
+    else:
+        fw.mock('stock_localclass_trampoline', lambda *_: len(tags))
     assert fw.fn('ringnav_localclass', C.c_int, C.c_int)(cls) == len(tags)
     return [C.c_char_p.from_address(r + O[field]).value for r in rows[handle]]
 
@@ -695,10 +718,19 @@ def test_out_of_memory_for_the_longest_part_leaves_the_list_as_stock_has_it(fw, 
     assert faults.failed(fw) and got == (2, spec)
 
 
+def test_no_room_to_merge_drops_only_the_appended_rows(fw, deques):
+    Config(fw, SPLITARTISTS=1)
+    rows, _ = deques
+    spec = [('Alpha', 1), ('Beta; Alpha', 2), (None, -1)]
+    fw.mock('fw__deque_push_back', lambda q, v, *_: rows.push(q, v) or faults.arm(fw, calloc_from=1))
+    got = run(fw, deques, 0xf004, spec)
+    faults.arm(fw)
+    assert faults.failed(fw) and got == (len(spec), spec)
+    assert rows.peak == len(spec) + 1 and rows.live() == len(spec)
+
+
 def test_building_the_list_holds_nothing_after_it(fw, deques):
-    """The names it keeps to drop repeats, their table, the names it copies and the rows it sorts are freed, and its
-    own two lists of rows let go: what is held after is the list. Yes and Pink sit at the two ends of the names'
-    table."""
+    """Only the final rows survive the merge. Yes and Pink sit at the two ends of the names' table."""
     Config(fw, SPLITARTISTS=1)
     rows, _ = deques
     held = faults.held(fw)

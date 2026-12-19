@@ -3826,8 +3826,9 @@ def classinfo(fw, name=b'', artist=b'', unknown=0):
     C.memmove(C.addressof(info) + 0x10d, artist + b'\0', len(artist) + 1)
 
 
-SONG_QUERIES = {0xf001: 'getAllMusic', 0xf002: 'getAllHr', 0xf007: 'getAllRecentRecord',
-                0xf008: 'getAllOftenRecord', 0xf009: 'getAllRecentAddRecord', 0xf00a: 'getAllFav'}
+DIRECT_QUERIES = {0xf001: 'getAllMusic', 0xf002: 'getAllHr', 0xf004: 'getAllArtist', 0xf005: 'getAllComposer',
+                  0xf006: 'getAllGenre', 0xf007: 'getAllRecentRecord', 0xf008: 'getAllOftenRecord',
+                  0xf009: 'getAllRecentAddRecord', 0xf00a: 'getAllFav'}
 
 
 class Localclass:
@@ -3835,7 +3836,7 @@ class Localclass:
     def __init__(self, fw, lib, rows=None):
         self.fw, self.lib, self.rows = fw, lib, rows or []
         fw.mock('stock_localclass_trampoline', lambda cls, *_: self.stock())
-        for query in SONG_QUERIES.values():
+        for query in (*DIRECT_QUERIES.values(), 'getAllAlbum', 'GetAllAlbumArtist'):
             lib.query(query, self.rows)
         self.load = fw.fn('ringnav_localclass', C.c_int, C.c_int)
         self.timers = []
@@ -3969,7 +3970,8 @@ def test_many_albums_named_alike_keep_query_order_and_the_first_disc_without_res
     copies = [records.song(album=b'Greatest Hits', path=b'/m/Box/Disc 2/01.flac', kind=4),
               records.song(album=b'greatest hits', album_artist=b'ARTIST 127', kind=4)]
     lib.query('toolsQueryDbTable', albums + copies)
-    out = fw.fn('split', C.c_void_p, C.c_void_p, C.c_int)(stock, 0)
+    out = lib.d.new()
+    fw.fn('coverflow_split', None, C.c_void_p, C.c_void_p, C.c_int)(stock, out, 0)
     assert lib.d[out] == [other, *albums, unknown]
     assert len(fw.calls('fw_deque_at')) < 4 * len(albums)
 
@@ -4077,10 +4079,11 @@ def test_an_empty_list_in_an_unscanned_library_says_to_update(fw, st, records):
     assert [p[3] for p in prompts.seen] == ['Update Library first']
 
 
-@pytest.mark.parametrize('cls, query', SONG_QUERIES.items())
+@pytest.mark.parametrize('cls, query', [*DIRECT_QUERIES.items(), (0xf004, 'GetAllAlbumArtist')])
 @pytest.mark.parametrize('n', [0, 3])
-def test_songs_load_straight_into_the_showlist(fw, records, cls, query, n):
+def test_top_level_lists_load_straight_into_the_showlist(fw, records, cls, query, n):
     lib = Library(fw)
+    fw.var('fw_ctx_artist_type', C.c_int).value = int(query == 'GetAllAlbumArtist')
     songs = [records.song(title=b'%d' % i, path=b'/m/%d.flac' % i) for i in range(n)]
     lib.d[lib.show][:] = [records.song(title=b'stale')]
     lib.d[lib.dir][:] = [records.song(title=b'staged')]
@@ -4217,7 +4220,11 @@ def artist(fw, stand_in, records, rows, songs, view=b'1', title=b'Queen', **conf
     Config(fw, ARTISTCF=view, **config)
     stand_in(O['ARTIST_TITLE'], title.ljust(ARTIST_TITLE_SIZE, b'\0'))  # the whole buffer, put back whole
     classinfo(fw, artist=b'Queen')
-    fw.mock('stock_artist_trampoline', lambda tab, *_: lib.d[lib.show].extend(rows) or len(rows))
+    # The tab, the split and the grid each own their records. Reordering one cannot reorder another.
+    def copy(r):
+        return C.memmove(records.take(O['REC_SIZE']), r, O['REC_SIZE'])
+    fw.mock('stock_artist_trampoline', lambda tab, *_: lib.d[lib.show].extend(map(copy, rows)) or len(rows))
+    fw.mock('fw__deque_push_back', lambda q, r, *_: lib.d[q].append(copy(r)))
     lib.query('getMusicBySonger', songs)
     return lib
 
@@ -4249,7 +4256,10 @@ def test_an_artists_or_a_genres_album_list_names_its_rows_by_the_page(fw, record
     C.memmove(C.addressof(info) + at, b'Rock\0', 5)
     r = records.song(album=b'X', path=b'/m/X/1.flac', kind=4)
     tag(r, field, b'Pop; Rock')
-    fw.mock('stock_localclass_trampoline', lambda cls, *_: lib.d[lib.show].append(r) or 1)
+    if cls == 0xff03:
+        lib.query('getAlbumByGenre', [r])
+    else:
+        fw.mock('stock_localclass_trampoline', lambda cls, *_: lib.d[lib.show].append(r) or 1)
     fw.fn('ringnav_localclass', C.c_int, C.c_int)(cls)
     assert C.c_char_p.from_address(r + O[field]).value == (b'Rock' if on else b'Pop; Rock')
 
@@ -4266,11 +4276,11 @@ def test_an_artists_pages_albums_take_the_pages_name(fw, stand_in, records, on):
         # Tag after the last temporary list goes. Here an 8-byte pointer overlaps the album name.
         del lib.d.lists[q]
         if lib.d.lists.keys() == stock:
-            tag(rows[3], 'REC_ARTIST', b'Queen; David Bowie')
+            tag(lib.d[lib.show][1], 'REC_ARTIST', b'Queen; David Bowie')
 
     fw.mock('fw_deque_destroy', destroy)
     assert fw.fn('ringnav_artist_list', C.c_int, C.c_int)(1) == 4
-    assert C.c_char_p.from_address(rows[3] + O['REC_ARTIST']).value == (b'Queen' if on else b'Queen; David Bowie')
+    assert C.c_char_p.from_address(lib.d[lib.show][1] + O['REC_ARTIST']).value == (b'Queen' if on else b'Queen; David Bowie')
 
 
 def test_an_artists_albums_tab_orders_its_albums_and_notes_their_ids(fw, st, stand_in, records):
@@ -4281,7 +4291,8 @@ def test_an_artists_albums_tab_orders_its_albums_and_notes_their_ids(fw, st, sta
     assert fw.fn('ringnav_artist_list', C.c_int, C.c_int)(1) == 4
     # the artist's own albums in the albums' order (no year without the database: as listed), the Unknown album
     # after them, then an album the artist has no song on
-    assert lib.d[lib.show] == [rows[1], rows[3], rows[0], rows[2]]
+    assert [field(r, 'album') for r in lib.d[lib.show]] == [field(rows[i], 'album') for i in (1, 3, 0, 2)]
+    assert not fw.calls('fw_deque_assign')
     album_id = fw.fn('album_id', C.c_uint, C.c_void_p)
     ids = C.cast(st('art_ids', C.c_void_p).value, C.POINTER(C.c_uint))
     # each row's album_id for the hold menu's album rating; the Unknown row names no album
@@ -4324,7 +4335,7 @@ def test_an_artists_grid_and_art_keys_do_not_scan_the_albums_per_row(fw, st, sta
     fw.mock('fw_deque_at', at)
     assert fw.fn('ringnav_artist_list', C.c_int, C.c_int)(1) == len(rows)
     order = rows[::2] + rows[1::2]  # the matches first, then every unmatched row in its original order
-    assert lib.d[lib.show] == order
+    assert [field(r, 'album') for r in lib.d[lib.show]] == [field(r, 'album') for r in order]
     ids = C.cast(st('art_ids', C.c_void_p).value, C.POINTER(C.c_uint))
     album_id = fw.fn('album_id', C.c_uint, C.c_void_p)
     assert ids[:len(rows)] == [album_id(r) for r in order]
@@ -4419,7 +4430,7 @@ def test_cover_flow_for_a_page_no_longer_on_top_drops_its_albums(fw, st, stand_i
     fw.fn('ringnav_artist_list', C.c_int, C.c_int)(1)
     pending, guests = st('art_cf_list', C.c_void_p).value, st('art_cf_guests', C.c_void_p).value
     favs = st('art_cf_favs', C.c_void_p).value
-    assert lib.d[favs] == [songs[1]]
+    assert [field(r, 'path') for r in lib.d[favs]] == [field(songs[1], 'path')]
     ui.window('playing_page')
     destroyed = len(fw.calls('fw_deque_destroy'))
     run(timers[0])

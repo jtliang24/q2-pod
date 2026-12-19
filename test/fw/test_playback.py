@@ -21,7 +21,7 @@ SEEDS = (1, 7, 0x2545f491, 0xdeadbeef, 12345)
 
 
 class Entry(C.Structure):
-    _fields_ = [('index', C.c_uint), ('group', C.c_ushort), ('rank', C.c_ushort)]
+    _fields_ = [('index', C.c_uint), ('group', C.c_ushort), ('track', C.c_ushort)]
 
 
 def fields(names, ctype=C.c_int):
@@ -419,6 +419,13 @@ def test_an_album_is_its_name_case_aside_and_its_folder(player):
     assert [player.s.groups[i] for i in range(3)] == [0, 0, 2]
 
 
+def test_group_lookup_checks_directories_even_when_their_hashes_match(player):
+    a, b = b'/m/049e9bd2', b'/m/87d4148e'
+    assert fnv1a(a) == fnv1a(b)
+    player.load([player.song(p + b'/song.flac') for p in (a, b, b, a)])
+    assert player.set(2, 1) and list(player.s.groups[:4]) == [0, 1, 1, 0]
+
+
 def test_an_ordered_queue_plays_album_by_album_in_track_order(player):
     player.load(player.albums(3, 2, 2))
     assert player.set(1, ONE_PASS) == 1
@@ -453,6 +460,44 @@ def test_shuffle_groups_reuses_track_ranks_across_draws(fw, player, folder):
         draw(entries)
         assert not reads
         assert [e.index for e in entries[:6]] == ([1, 4, 0, 3, 2, 5] if folder else [4, 1, 3, 0, 5, 2])
+
+
+@pytest.mark.parametrize('shuffle', range(5))
+@pytest.mark.parametrize('seed', SEEDS)
+def test_draw_matches_group_and_track_rank_order(fw, player, shuffle, seed):
+    """Compare the whole draw with sorting the original ranks, including the second draw that
+    shuffles tracks inside the already shuffled groups."""
+    n = len(player.load(player.albums(1, 2, 12, 1, 5, 1, 7)))
+    assert player.set(0, shuffle)
+    groups = [next(j for j in range(n) if player.album(j) == player.album(i)) for i in range(n)]
+    expected = list(range(n))
+    rng = seed
+
+    def mix():
+        nonlocal rng
+        for i in range(n - 1, 0, -1):
+            rng = xorshift32(rng)
+            j = rng % (i + 1)
+            expected[i], expected[j] = expected[j], expected[i]
+
+    if shuffle in (1, 3, 4):
+        mix()
+    if shuffle != 1:
+        keys = [expected[g] for g in groups]
+        if shuffle in (2, 4):
+            mix()
+            expected.sort(key=lambda i: keys[i])
+        else:
+            expected.sort(key=lambda i: (keys[i], player.track(i)))
+
+    player.rng(seed)
+    fw.fn('playback__make_order', None, C.POINTER(Entry))(player.s.order)
+    assert player.order() == expected and fw.var('playback__rng', C.c_uint).value == rng
+
+
+def test_one_group_can_fill_the_queue(player):
+    player.load([player.song(b'/m/A')] * 65536)
+    assert player.set(0, 3) and player.order() == player.cycle() == list(range(65536))
 
 
 @pytest.mark.parametrize('field', ['disc', 'track', 'cue'])
@@ -2684,11 +2729,23 @@ def test_a_snapshot_restores_what_it_saved(saved):
     pos, shuffle, repeat = saved.mcl.pos, saved.s.shuffle, saved.s.repeat
     saved.rng(7)
     assert restore(saved) == pos
+    assert saved.fw.calls('mclLoadPlayList')[-1][1][0] == saved.out
     assert saved.fw.var('playback__rng', C.c_uint).value == 7  # both orders were in the snapshot
     assert saved.deques[saved.handle] == rows and saved.deques[saved.out] == rows
     assert (saved.s.active, saved.s.shuffle, saved.s.repeat) == (1, shuffle, repeat)
     assert (saved.order(), saved.cycle(), saved.seen(), saved.history(), saved.pending(), saved.s.cursor) == before
     assert saved.fw.calls('mclSetStartSeekTime')[-1][1][0] == 33
+
+
+@pytest.mark.parametrize('populated', [False, True])
+def test_an_incomplete_restore_leaves_the_callers_list_for_stock(saved, populated):
+    rows = full_queue(saved)
+    saved.checkpoint()
+    before = rows[:2] if populated else []
+    saved.deques[saved.out][:] = before
+    saved.fw.mock('fw__deque_push_back', lambda q, v, *_: saved.deques[q].append(v) if v != rows[1] else None)
+    assert restore(saved) == -7
+    assert saved.deques[saved.out] == before and not saved.deques[saved.handle]
 
 
 def test_restored_play_carries_on_as_it_would_have(saved):
@@ -2881,6 +2938,31 @@ def test_a_song_off_the_library_comes_from_its_folder(saved):
     saved.fw.mock('toolsLoadDirectory', lambda path, *_: asked.append(C.string_at(path)) or saved.fill(folder))
     assert restore(saved) == pos
     assert rows[8] in saved.deques[saved.handle] and asked == [b'/m/C']  # /m/C/08.flac's folder
+
+
+def test_interleaved_unindexed_tracks_visit_each_folder_once(saved):
+    a, b = b'/m/049e9bd2', b'/m/87d4148e'
+    assert fnv1a(a) == fnv1a(b)  # both the folders and their image paths collide
+    image = lambda folder, end: saved.song(folder + b'/image.flac', cue=(10, end))
+    first, other, lost = image(a, 20), image(b, 20), image(a, 30)
+    indexed = image(b, 40)
+    saved.load([first, other, lost, indexed, first, lost], 4)
+    saved.mcl.type = FOLDER
+    assert saved.set(1, ONE_PASS) == 1
+    saved.checkpoint(29)
+    saved.deques[saved.library][:] = [indexed]
+    folders = {a: saved.deques.new([saved.song(a + b'/sub', kind=4), first, image(a, 20)]),
+               b: saved.deques.new([image(b, 40), other])}
+    asked = []
+
+    def listing(path, *_):
+        asked.append(C.string_at(path))
+        return saved.fill(folders[asked[-1]])
+
+    saved.fw.mock('toolsLoadDirectory', listing)
+    assert restore(saved) == 3
+    assert saved.deques[saved.out] == [first, other, indexed, first]
+    assert asked == [a, b] and saved.fw.calls('mclSetStartSeekTime')[-1][1][0] == 29
 
 
 def snapshot_words(saved, n=9):
@@ -3564,25 +3646,20 @@ def tables(saved):
             saved.fw.var('playback__ids', C.c_void_p).value)
 
 
-def shuffle_pick(saved, rows, folder, own=None):
-    """playback_groups as the Q2 runs it: its own load, then the one Now Playing's player_start makes (play_folder's
-    playing_page, at the order's first track), both through ringnav_load. Returns the tables that second load found;
-    own, if given, gets the tables the pick's own load left."""
+def shuffle_pick(saved, rows, folder):
+    """Now Playing copies the library once, at the first track of the prepared order."""
     fw, found = saved.fw, []
     fw.mock('stock_load_trampoline', saved.stock_load)
-
-    def pick_load(q, at, kind, *_):
-        saved.ringnav_load(q, at, kind)
-        if own is not None:
-            own.append(tables(saved))
-    fw.mock('mclLoadPlayList', pick_load)
+    loads = fw.var('playback_loads', C.c_uint).value
 
     def now_playing(name, context, *_):
-        q, at = struct.unpack_from('<Qi', C.string_at(context, 12))
+        q, at, kind = struct.unpack_from('<Qii', C.string_at(context, 16))
         found.append(tables(saved))
-        saved.ringnav_load(q, at, 0xf001)
+        saved.ringnav_load(q, at, kind)
     fw.mock('navigator_to_with_context', now_playing)
     assert fw.fn('playback_groups', C.c_int, C.c_void_p, C.c_int)(saved.deques.new(rows), folder) == 1
+    assert not fw.calls('mclLoadPlayList')  # no preliminary load, even over advanced play
+    assert fw.var('playback_loads', C.c_uint).value == loads + 1
     return found
 
 
@@ -3624,13 +3701,10 @@ def test_now_playing_s_load_keeps_the_pick_s_tables(saved, folder):
 
 @pytest.mark.parametrize('shuffle', [0, 1, 2])
 def test_a_pick_over_advanced_play_groups_once(saved, shuffle):
-    """A pick made while advanced play has no group shuffle (a Repeat, All Songs, Songs in Album) ends it before its
-    own load, as shuffle_play does, so that load groups nothing, and ends as a pick from plain play does."""
+    """The old repeat or shuffle must not group the new library or consume an extra draw."""
     rows = saved.load(saved.albums(3, 1, 4, 2))
     assert saved.set(1, REPEAT_ALL) == 1 and saved.set(0, shuffle) == 1 and saved.s.active == 1
-    own = []
-    found, at = shuffle_pick(saved, rows, 0, own), saved.mcl.pos
-    assert own == [(None, None, None)]  # the pick's own load left no tables: it grouped nothing
+    found, at = shuffle_pick(saved, rows, 0), saved.mcl.pos
     assert found == [tables(saved)] and saved.s.active == 1 and saved.s.shuffle == 3 and saved.s.repeat == 2
     assert saved.s.cursor == 0 and saved.seen() == {at} and saved.history() == [at]
 
@@ -3660,18 +3734,33 @@ def test_another_queue_loaded_while_grouping_is_grouped_anew(saved, other):
     assert other != 'song' or saved.s.groups[j] == j != groups[j]
 
 
-def test_shuffle_groups_starts_at_an_albums_first_track(saved, fw):
-    rows = saved.albums(3, 3)
-    saved.deques[saved.handle][:] = rows
-    all_ = saved.deques.new(rows)
+def test_shuffle_groups_starts_at_an_albums_first_track(saved):
+    shuffle_pick(saved, saved.albums(3, 3), 0)
+    assert saved.track(saved.mcl.pos) == 1 and saved.s.shuffle == 3 and saved.s.active == 1
+
+
+def test_cancelled_shuffle_never_installs_the_library_over_the_playing_queue(saved, fw):
+    """Now Playing can still refuse the pick if the output disappears while the groups are being drawn."""
+    previous = saved.load(saved.albums(3), 2)
+    all_ = saved.deques.new(saved.albums(4, 2, 1))
     seen = []
-    def to_page(name, context, *_):
-        struct_ = C.string_at(context, 16)
-        seen.append((C.string_at(name), struct.unpack_from('<Q', struct_)[0], struct.unpack_from('<i', struct_, 8)[0], saved.s.grouping))
-    fw.mock('navigator_to_with_context', to_page)
+
+    def refuse(name, context, *_):
+        seen.append((C.string_at(name), C.c_void_p.from_address(context).value, saved.s.grouping, saved.s.active))
+    fw.mock('navigator_to_with_context', refuse)
     assert fw.fn('playback_groups', C.c_int, C.c_void_p, C.c_int)(all_, 0) == 1
-    assert seen[0][0] == b'playing_page' and seen[0][1] == all_ and seen[0][3] == 1 and saved.s.grouping == 0
-    assert saved.track(seen[0][2]) == 1 and saved.s.shuffle == 3 and saved.s.active == 1
+    assert seen == [(b'playing_page', all_, 1, 0)] and not fw.calls('mclLoadPlayList')
+    assert saved.deques[saved.handle] == previous and saved.mcl.pos == 2
+    assert not saved.s.active and not saved.s.grouping and tables(saved) == (None, None, None)
+
+
+def test_shuffle_songs_refused_by_now_playing_does_not_shuffle_the_old_queue(saved, fw):
+    previous = saved.load(saved.albums(3), 1)
+    saved.mcl.mode = 3
+    assert fw.fn('shuffle_play', C.c_int, C.c_void_p)(saved.deques.new(saved.albums(2, 2))) == 4
+    assert fw.calls('navigator_to_with_context') and not saved.s.active
+    assert saved.deques[saved.handle] == previous and saved.mcl.pos == 1
+    assert [c[1][:2] for c in fw.calls('config_playmode')] == [(2, 1), (3, 1)]
 
 
 def test_a_shuffle_albums_pick_starts_with_a_drawn_album(saved):
@@ -3702,12 +3791,10 @@ def test_more_songs_than_a_queue_takes_leave_the_queue_as_it_was(saved, fw):
     assert saved.s.active == 1 and saved.order() == order and saved.queue_file() == snapshot
 
 
-def test_a_library_of_exactly_the_queue_limit_still_shuffles(saved, fw):
-    """QUEUE_LIMIT songs are not too many, as rebuild takes them: the pick goes on to its load (the list's size
-    reported as the limit, its six rows loaded and grouped)."""
-    all_ = saved.deques.new(saved.albums(3, 3))
-    fw.mock('fw_deque_size', lambda q, *_: 65536 if (q & 0xffffffff) == all_ else len(saved.deques[q]))
-    assert fw.fn('playback_groups', C.c_int, C.c_void_p, C.c_int)(all_, 0) == 1 and fw.calls('mclLoadPlayList')
+def test_a_library_of_exactly_the_queue_limit_still_shuffles(saved):
+    a, b = saved.albums(1, 1)
+    shuffle_pick(saved, [a] * 65535 + [b], 0)
+    assert saved.s.active and sorted(saved.order()) == list(range(65536))
 
 
 def test_a_start_headphones_required_forbids_leaves_the_queue_as_it_was(saved, fw):

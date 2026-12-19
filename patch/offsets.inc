@@ -357,7 +357,7 @@ static inline int arc_out(int r, int y) {
  * stock hscroll_label insets the title and artist (margin_left, default 2, 0x5ff13c). */
 #define NP_CAPS_PX 15
 #define NP_CAPS_INSET 2
-#define PAGE_SLIDE_MS 120
+#define PAGE_SLIDE_MS 200
 #define GLIDE_MS 300 /* a remembered row's recall glide */
 #define HOME_SLIDE_MS 200 /* Cover Flow's and the carousel's wheel step */
 #define HOME_FAST_SLIDE_MS 120 /* ... and within HOME_FAST_WINDOW_MS of the last */
@@ -769,6 +769,7 @@ static inline int arc_out(int r, int y) {
 #define PLAYMORE_PLAYLIST 3
 #define PLAYMORE_SEARCH 4
 #define PLAYMORE_ALBUM 5
+#define PLAYMORE_ARTIST 6
 #define PLAYMORE_DELETE 7
 #define PLAYMORE_INTO_FIRST 2
 #define PLAYMORE_INTO_LAST 6

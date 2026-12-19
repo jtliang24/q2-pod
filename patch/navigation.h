@@ -193,6 +193,7 @@ typedef struct {
     int np_bold;                 /* the title's font: theme_font's face | px << 2, -1 not set yet */
     widget_t *np_slide, *np_lrc; /* the art/lyrics/info pages and the lyric lines' scroll_view */
     int np_full; /* Now Playing's full-screen lyrics (np_lyrics.c np_full): 2 the iPod page's */
+    unsigned *np_spin; /* theme_pictures.c's cropped source, only while a cover can turn */
     /* The full-screen art's song name, its shade and its window, the fade's step and timer
      * (ringnav_bigcover) */
     widget_t *bc[3];
@@ -238,8 +239,8 @@ typedef struct {
                                V2.3's (np_bar_touch) */
 #endif
     /* The lyrics (np_lyrics.c keeps the rest), of the song lyric_song, their rows built for
-     * lyric_rows_song: lyric_held once the wheel or a drag moved them; lyric_glide while the glide
-     * moves them. */
+     * lyric_rows_song: lyric_held once the wheel or a drag moved them (2 after a paused seek until
+     * Play); lyric_glide while the glide moves them. */
     int lyric_held, lyric_glide;
     unsigned lyric_song, lyric_rows_song;
     /* The Display settings, read from config.ini on first use, and the display page's value labels.
@@ -725,6 +726,7 @@ extern int *const setting_values[];
 #define CT_SMALL_MAX 65536
 #define CT_NAME 28 /* a name line's words: 24 characters, 27 bytes, and the NUL */
 void card_theme_load(void);
+unsigned card_colour(const char *q, const char *verb);
 int card_theme_pair(const char *text, char *id);
 void card_theme_light(void);
 const scheme_t *card_theme_row(const scheme_t *s);
@@ -746,15 +748,33 @@ int card_theme_icons_mono(int def);
 unsigned card_theme_icon_tint(void);
 void card_theme_disc(void *bitmap, unsigned char *px, const unsigned char *o, int icon, int square,
                      unsigned chevron);
-/* A built-in or app icon pixel, red low. A tint scales its brightness in each channel. */
+/* Stock's grey discs have white lines. Keep the disc and use the grey above it as the line's
+ * coverage, so its soft edge blends from the original grey to the stated tint. */
+static inline unsigned disc_tint(int grey, int base, unsigned tint) {
+    return grey <= base ? (unsigned)grey * 0x010101
+                        : mix((unsigned)base * 0x010101, tint, grey - base, 255 - base);
+}
+/* A built-in or app icon pixel, red low. Quick Settings' grey discs are #444444.
+ * Other icons scale the tint by brightness in each channel. */
 static inline __attribute__((always_inline)) unsigned mono_icon(unsigned r, unsigned g, unsigned b,
-                                                                unsigned tint) {
+                                                                unsigned tint, int control) {
     unsigned grey = r == g && g == b ? r : (r * 299 + g * 587 + b * 114) / 1000;
     if (!tint) return grey * 0x010101;
+    if (control && r == g && g == b) return RGBA(disc_tint((int)grey, 0x44, tint));
     return (grey * (tint >> 16 & 255) / 255) | (grey * (tint >> 8 & 255) / 255) << 8 |
            (grey * (tint & 255) / 255) << 16;
 }
 unsigned card_theme_home_mark_color(void);
+/* A card theme's own accents, which Appearance's Accent picks among (accent_pick.c) */
+int card_theme_accents(void);
+int card_theme_accent(void);
+const char *card_theme_accent_name(int i);
+unsigned card_theme_accent_rgb(int i);
+void card_theme_accent_pick(int i);
+void card_theme_accent_first(void);
+/* A card theme's corners line: the selected row's radius and insets under Rounded Corners */
+int card_theme_corners(const char *s, unsigned char v[3]);
+int card_theme_round(int *x, int *y);
 /* theme_pick.c: Appearance → Theme's installed themes and the Studio file, after the built-ins
  * (settings.c ringnav_display), the pick's copies gone, and IPOD THEME_ID read */
 void theme_pick_rows(widget_t *view);
@@ -783,6 +803,7 @@ int theme_pictures_slides(int x, int y);
 void theme_pictures_on(int on);
 void theme_pictures_pair(int other);
 void theme_pictures_bar(widget_t *bar, canvas_t *canvas);
+int theme_pictures_has_select(widget_t *w);
 int theme_pictures_select(widget_t *w, canvas_t *canvas, const rect_t *r);
 void theme_pictures_paint(widget_t *w, canvas_t *canvas);
 int theme_pictures_has_marks(void);
@@ -1115,6 +1136,7 @@ void quick_battery(widget_t *w, canvas_t *canvas); /* M1 Plus */
 
 /* now_playing.c */
 void scrub_end(void);
+void np_seek(unsigned track, int to);
 void keep_lit_poll(void);
 void np_cancel(void);
 widget_t *vol_top(void);

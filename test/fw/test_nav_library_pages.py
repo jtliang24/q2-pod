@@ -168,6 +168,7 @@ class Ui:
         elif name == 'playing_page':
             dq, idx, cls = struct.unpack('<Qii', C.string_at(info, 16))
             self.played.append((list(self.deques[dq]), idx, cls))  # playing_page copies the queue at once
+            self.fw.var('playback_loads', C.c_uint).value += 1
         else:
             self.went.append(name)
 
@@ -340,18 +341,25 @@ def test_hide_duplicate_songs_lists_a_title_and_artist_once(fw, song, on):
     artist, ASCII case aside, goes, whatever its disc and number. Untitled songs are never copies (disc folders'
     01.flac), and the Unknown card, every untagged song in the library, is left as it is."""
     Config(fw, CFDUPSONGS=b'1' if on else b'0')
-    q = Deques(fw)
+    q = HeldRows(fw)
     t = [song(b'/m/A/01 One.mp3', b'one', album=b'A', track=1), song(b'/m/A/01 One.flac', b'One', album=b'A', track=1),
          song(b'/m/A/02 Two.flac', b'Two', album=b'A', track=2), song(b'/m/A/CD1/01.flac', album=b'A'),
          song(b'/m/A/CD2/01.flac', album=b'A'), song(b'/m/A/01 One.flac', b'One', album=b'A', track=1, disc=2),
          song(b'/m/A/03 Two.flac', b'Two', album=b'A', track=3),
          song(b'/m/A/04 Two.flac', b'Two', b'Guest', album=b'A', track=4)]
     staging = fw.var('fw_ctx_tools_pdeq_directory', C.c_uint)
-    fw.mock('getMusicByAlbum', lambda *_: q[staging.value].extend(t) or len(t))
+
+    def album(*_):
+        for r in t:
+            q.push(staging.value, r)
+        return len(t)
+    fw.mock('getMusicByAlbum', album)
     tracks = fw.fn('coverflow_cover_tracks', C.c_void_p, C.c_void_p)
     order = [3, 4, 1, 0, 2, 6, 7, 5]
-    assert q[tracks(t[1])] == [t[k] for k in order if not (on and k in (0, 5, 6))]
-    assert q[tracks(song(id_=-1))] == [t[k] for k in order]  # the Unknown card: all of them, either way
+    def records(rows):
+        return [C.string_at(r, O['REC_SIZE']) for r in rows]
+    assert records(q[tracks(t[1])]) == records(t[k] for k in order if not (on and k in (0, 5, 6)))
+    assert records(q[tracks(song(id_=-1))]) == records(t[k] for k in order)  # Unknown keeps all
     assert len(q.lists) == 2
 
 
@@ -511,25 +519,20 @@ def test_shuffle_albums_and_folders_with_no_library(fw, ui, mcl, row, folders):
 @pytest.mark.parametrize('row, folders', [(1, 0), (2, 1)])
 def test_shuffle_albums_and_folders_play_the_whole_library_grouped(fw, ui, mcl, song, row, folders):
     songs = [song(b'/m/%c/%d.flac' % (65 + i % 2, i), album=b'%c' % (65 + i % 2)) for i in range(4)]
-    library = Library(fw, ui, songs)
-    queue = library.deques.new()
-    fw.var('fw_ctx_mcl_pdeqplaylist', C.c_uint).value = queue
-    fw.mock('mclLoadPlayList', lambda dq, *_: library.deques[queue].__setitem__(slice(None), library.deques[dq]))
+    Library(fw, ui, songs)
     call(fw, 'shuffle_menu')
     ui.click(ui.top(), row)
     (played, at, cls), = ui.played
-    assert played == songs and cls == LIBRARY and not ui.toasts
+    assert played == songs and cls == LIBRARY and not ui.toasts and not fw.calls('mclLoadPlayList')
     assert fw.fn('playback_option', C.c_int, C.c_int)(2) == folders  # grouped by album or by folder
 
 
 def test_shuffle_albums_over_the_queue_s_limit_says_so(fw, ui, mcl):
     library = Library(fw, ui, [0x100] * 65537)  # playback.c's QUEUE_LIMIT is 65536 songs
-    queue = ui.deques.new()
-    fw.var('fw_ctx_mcl_pdeqplaylist', C.c_uint).value = queue
-    fw.mock('mclLoadPlayList', lambda dq, *_: ui.deques[queue].__setitem__(slice(None), ui.deques[dq]))
     call(fw, 'shuffle_menu')
     ui.click(ui.top(), 1)
     assert ui.toasts == ['Too many songs to shuffle'] and not ui.played and library.asked == [3]
+    assert not fw.calls('mclLoadPlayList')
 
 
 @pytest.mark.parametrize('key, back, result', [(KEY_RETURN, 1, STOP), (KEY_CENTER, 0, 0), (KEY_PLAY, 0, 0)])

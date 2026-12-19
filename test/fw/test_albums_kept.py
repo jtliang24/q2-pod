@@ -375,10 +375,11 @@ def test_a_category_s_rows_are_not_albums_to_sort(lib):
     q, count = lib
     rows_ = [q.memory.record(kind=4, id_=i + 1, album=a, artist=b) for i, (a, b) in enumerate((('A', 'Zed'), ('B', 'Yan')))]
 
-    def category(cls, *_):
-        q.deques[q.showlist][:] = rows_
+    def category(*_):
+        q.deques[q.directory()][:] = rows_
         return len(rows_)
-    q.fw.mock('stock_localclass_trampoline', category)
+    for name in ('getAllArtist', 'GetAllAlbumArtist', 'getAllComposer', 'getAllGenre'):
+        q.fw.mock(name, category)
     order(q, 1)
     count.take()
     for cls in (0xf004, 0xf005, 0xf006):  # Artists, Genres, Composers
@@ -462,8 +463,8 @@ def test_rating_is_by_the_albums_hearts_most_first(lib):
     album_id, keep = q.fw.fn('album_id', C.c_uint, C.c_void_p), q.fw.fn('rate_keep', C.c_int, C.c_int, C.c_uint, C.c_int)
     for at, hearts in ((1, 2), (2, 5), (3, 1)):
         assert keep(1, album_id(q.rows()[at]), hearts) == 1
-    lists = len(q.deques.lists)
-    assert sort(q, SORT_RATING) == 1 and len(q.deques.lists) == lists  # in place: the order's own list is not left behind
+    before = copies(q)
+    assert sort(q, SORT_RATING) == 1 and copies(q) == before
     rest = first[:1] + first[4:]
     assert rows(q) == [first[2], first[1], first[3]] + rest and rest[-1][0] == -1  # the unrated after, as they were
 
@@ -505,7 +506,6 @@ def test_a_load_with_no_albums_forgets_the_album_held(lib):
     assert held.value
     q.library.db.execute('delete from songtable')
     q.fw.var('library_gen', C.c_uint).value += 2
-    q.fw.mock('stock_localclass_trampoline', lambda *_: 0)
     q.fw.fn('ringnav_localclass', C.c_int, C.c_int)(ALBUMS)
     assert not held.value
 

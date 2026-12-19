@@ -52,7 +52,7 @@ typedef struct {
      * in the library's order and sort their own order, one album's tracks alone
      * (coverflow_goto_album), or the playlists, albums holding their containers
      * (coverflow_playlists); all_albums, all_stock and all_sort the library's, back on close.
-     * No saved album. */
+     * saved_album belongs to the library alone. */
     int scoped, all_sort;
     void *all_albums, *all_stock;
     /* An artist's covers: the albums it appears on, or (appearing) its own, while albums is the
@@ -247,7 +247,6 @@ unsigned char *folders_shared(void *albums, unsigned count);
 void build_art(const job_t *j);
 
 /* coverflow_albums.c */
-unsigned album_ident(const char *album, const char *album_artist, const char *path);
 int coverflow_jump(widget_t *w, int from, int dir, unsigned *letter);
 int coverflow_letter_first(int i, unsigned *letter);
 unsigned coverflow_group(int i);
@@ -260,7 +259,6 @@ int albums(void *album);
 const char *album_name(void *r);
 void *album_copies(void *list);
 void *music_albums(void *list, int artist);
-void *split(void *stock, int artist);
 void *cover_albums(void *stock);
 void *sorted(void);
 void *appearances(void *guests, void *own);

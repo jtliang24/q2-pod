@@ -85,7 +85,7 @@ drawn with the anti-aliased rounded fill (square without a vgcanvas). Any other 
 card with its colour and leaves the rows' own (white) ink, as Classic's band does. Minimal's unselected
 secondary text, stock's `#AAAAAA`, is the quieter `SUDO_MUTED` (`#8C8C8C`) everywhere. **Theme:
 Classic** draws its accent's gloss band (`SEL_STOPS`) under white text, full width by default or an inset pill with Rounded Corners on. **Theme: Modern** draws the accent's
-flat bar (`SEL_BAR`), full width, or an inset pill under Rounded Corners ([Theme](#theme)). The background
+flat bar (`SEL_BAR`), full width, or an inset pill under Rounded Corners ([Theme](#theme)), its round ends shaded by each pixel's coverage; a picked theme's `corners` line gives the bar and Minimal's card their own insets and corner radius there ([Card themes](internals.md#themes)). The background
 hook resolves the selected row; the color hook maps its title to `#171717` and metadata to
 `#484848`, preserving alpha. Paint ancestry determines the colors, so no style overrides can
 remain on recycled rows or stale scrolling labels. Selected backgrounds stay transparent over
@@ -390,6 +390,8 @@ each side, where the lowest visible track row's text clears the bottom corners. 
 scroll within that. A card (an artist's Also Appears On… and All albums, the rated albums' Sort) uses the album line.
 Values are `coverflow.shelf` in Minimal's `theme.xml` and `CF_*` in `patch/offsets.inc`.
 
+From Home, Cover Flow centres the current song’s album when it can, otherwise the last album you highlighted. Playlists and Ratings → Albums each keep their own place until power-off. For the last 16 artists you opened in Cover Flow, the artist’s albums and **Also Appears On…** each keep a separate place. You only need to bring a cover to the middle. Opening it is optional.
+
 In every theme the wheel holds the covers directly ([internals](internals.md#coverflow-thumb)): turned slowly, about 70 degrees moves one album at the default Wheel Sensitivity (50%; half that at 100%) and a cover stays part-way while your thumb does; let go, it settles on the nearest. Turned faster they speed up smoothly to at most 20 albums a second, and from about a turn and a half a second the covers bend into an arch: the ones near the middle drop back level with the side covers and lean in gradually, none swinging out towards you, and as you slow or stop they open out again onto the album the caption names. (With Fast Navigation on there is no arch: the side covers form a narrower row that slides along as the caption goes on ahead.) Turned at about a turn a second (at 50%) for 0.7 s, sorted by album or artist, they go by letters (with Fast Navigation on, at about two turns a second for a quarter of a second), and a thumb re-gripping on the way doesn't start the wait again. Sorted by recently added, most played or at random, and on an artist's or the rated albums, they never do. With Fast Navigation off (Display → Cover Flow; off unless you turn it on) the letters are as they were: the big letter shows and the covers keep flowing through the alphabet, about six letters a second however hard you spin, and a gentler turn steps through them more slowly. Slowing down or turning back carries straight on album by album from where you are. Letting go lands on the letter's first album, and picking the spin back up while the letter still shows goes on by letters. With Fast Navigation on, sorted by year they go by years too, newest or oldest first as Playback → Library & Folders' Year Order has them, each year shown big ("1994") and the albums with no year last, shown as "–", and letters and years go like this. Going in, you overtake the cover facing you: it leaves the screen the way you were turning as the first letter shows big, and the row carries your speed on into that letter's first album. Each further letter is about one tick of turn, at any speed and either way: the big letter changes at once and the row slides to that letter's first album, faster the farther it is, the caption naming each album it passes. Letters last until your thumb lifts: slowing down or resting your thumb keeps them, and turning back steps back a letter. Past the last letter it goes round to the first, and back, as the albums do. Lifting lets the row reach the letter's first album, then the covers fold out onto it in about half a second, none passing through another; turning meanwhile doesn't steer it. Centre, Return, a touch or the screen going dark land on the caption's album at once. To go by letters smoothly Fast Navigation keeps a half-size copy of each cover beside its cache (about 26 MB for 1000 albums, or up to 128 MB on a card formatted with 128 KB clusters), made while it sits idle, about ten a second, which Refresh Cover Flow removes with the rest. The numbers are `coverflow.shelf`'s.
 
 Under Classic (`classic_pages()`), Centre on a cover turns it over: the album's query and its panel come first, so a slow album waits at the cover, and then over 270 ms, eased out (fastest at the press, a cubic), the cover turns 180 degrees about the vertical axis on the centre line, right edge toward the viewer, growing from its 160 × 160 place to the panel at (40, 35), while the side covers and their reflections part 24 pixels each way. The caption goes on the first frame and the turning cover has no reflection. Return runs the same path backwards, eased out as well, from the panel as it then stands. A key during the turn waits or does nothing: the wheel's ticks land after it, a Centre or Return is dropped. The covers stay insensitive behind the panel, parted.
@@ -398,7 +400,7 @@ The panel is 294 × 285 on paper, framed by a flat 1-pixel border just outside i
 
 Under Classic Modern the panel is the hold menu's round card ([Classic Modern](#classic-modern)), a pixel inside the same 294 × 285 so it turns with its border: the album and artist in the half's ink on the paper, the card's line under the header and no shadow, and only whole rows, six of 32 pixels (a playlist's four of 45) over 10 pixels of paper, so its border stays clear of the glass's corners as the hold menu's does.
 
-Under Classic, picking a song on the panel turns the panel over once more and lands it on Now Playing, as an iPod nano's does: the song plays at once, and the panel, its covers fading out behind it, turns about its centre from its back round to a cover leaning like Now Playing's art, shrinking and flying to the art's place over 400 ms, eased out with no overshoot. Now Playing fades in under it, and the cover stays there until the song's own art has loaded, or for 2 seconds at most. From the pick until the cover lands (Now Playing's first paint, about 0.7 seconds on the Q2, then the 400 ms) Centre is ignored; a touch, a turn of the wheel or Return ends the landing at once, Now Playing as it is, and the wheel or Return then works as it does on Now Playing; a Return in the first moment, before Now Playing is ready, only ends the landing. Without room for it, or with no art for the song (a placeholder), Now Playing opens as under Minimal. The numbers are `coverflow.land`'s ([internals](internals.md#coverflow-depth)). Return from a Now Playing opened that way goes back to the covers, not the panel, as in the Cover Flow lab (#507): the panel is gone at once, the side covers slide in from the edges, an album's cover a tenth of a second after the one before, and after a quarter of a second the cover leaves Now Playing's art and flies to the middle, each over 600 ms, eased out. A key or a touch ends it, the covers at rest. It needs the song still on the album in the middle and Now Playing's leaning art; a playlist's covers come back at once.
+Under Classic, picking a song on the panel turns the panel over once more and lands it on Now Playing, as an iPod nano's does: the song plays at once, and the panel, its covers fading out behind it, turns about its centre from its back round to a cover leaning like Now Playing's art, shrinking and flying to the art's place over 600 ms, eased out with no overshoot. Now Playing fades in under it, and the cover stays there until the song's own art has loaded, or for 2 seconds at most. From the pick until the cover lands (Now Playing's first paint, about 0.7 seconds on the Q2, then the 600 ms) Centre is ignored; a touch, a turn of the wheel or Return ends the landing at once, Now Playing as it is, and the wheel or Return then works as it does on Now Playing; a Return in the first moment, before Now Playing is ready, only ends the landing. Without room for it, or with no art for the song (a placeholder), Now Playing opens as under Minimal. The numbers are `coverflow.land`'s ([internals](internals.md#coverflow-depth)). Return from a Now Playing opened that way goes back to the covers, not the panel, as in the Cover Flow lab (#507): the panel is gone at once, the side covers slide in from the edges, an album's cover a tenth of a second after the one before, and after a quarter of a second the cover leaves Now Playing's art and flies to the middle, each over 600 ms, eased out. A key or a touch ends it, the covers at rest. It needs the song still on the album in the middle and Now Playing's leaning art; a playlist's covers come back at once.
 
 **Playlists as covers.** Display → Cover Flow's **Playlist View: Cover Flow** (`Q2POD PLAYLISTCF`, the default) opens the Playlists list ([internals.md](internals.md#playlist-art)) as covers, from every entry (Library, Home's list, the shortcut): the page opens veiled, and on the next pass the covers open over it, the playlists in the list's order, stopping at both ends. Return closes both and goes back to where Playlists was opened. With no playlists, or in the Add to Playlist picker, the list shows. A cover is the playlist's art at 160 pixels (a placeholder until it is made), in every theme and whatever Row Art says: the covers are the view; the caption is its name over "N songs" (or "1 song"), in the album's two lines. There are no letters, no Sort cards and no remembered position. Centre opens the playlist. Under Classic the cover turns over to the panel of its songs, audiobooks and podcasts left out as in its list: its header is the name over its song count, and its rows are 45 pixels, five showing, each the title in bold over the artist in `#AAAAAA`, both to 282, the title narrowed for a length as an album's are. Minimal and Modern open the playlist's own list over the covers, as a tap on its row does, and Return comes back to them. A song plays in the list's order; Now Playing's More then has no Delete, which for those songs would take the song out of the library, not the playlist, until another queue plays. Edits made from the covers show as they come back to them: after More…'s Rename or Delete a deleted playlist's cover goes and a renamed one shows its new name, a new playlist gets a cover, and a playlist whose songs changed shows its new count and art. Hold Play/Pause on a cover gives Play Next, Add to Queue, Shuffle and More… as on the list's row, then **New Playlist**, which closes the covers for stock's New over the Playlists page, and, under Classic, **Select Playlists…**, which closes them for its select mode, or under Minimal and Modern **Import Playlists**, which closes them for the page's own Import.
 
@@ -473,15 +475,17 @@ Pages slide with stock's own window animator. The build sets `anim_hint` to `SLI
 and the equalizer page. A hinted page slides in from the right, pushing the page below it out to the
 left, and Return reverses that; the status bar is not part of either page and stays still.
 
-Left immediate: Home (opened once, never closed), Now Playing (its open starts the player, which can
-hold the UI thread), the dialogs and quick settings, the
-queue, More and jump pages over Now Playing, and the pages that keep their stock assets: Tidal and
-the other online pages, Wi-Fi transfer and the firmware download. Moving between folders reloads the
+Page slides take 200 ms. Now Playing slides in and out over the same time unless you turn off
+**Animate Now Playing**. In Classic and Classic Modern, when the [Cover Flow](#cover-flow) cover
+flies into Now Playing or back to the shelf, the window stays still.
+
+Home, dialogs, Quick Settings, the queue, More and jump pages over Now Playing open immediately.
+So do Tidal, the other online pages, Wi-Fi transfer and the firmware download. Moving between folders reloads the
 folder page in place, so only opening and leaving that page slides. Stock drops every key and touch
 while a page slides; none is queued ([internals.md](internals.md#page-transitions-ipod)).
 
-A theme can set these from its `motion` view. Every built-in theme sets Cover Flow's alone: Cover
-Flow opens as an iPod classic's does. The page underneath splits at
+A theme can set these from its `motion` view. In every built-in theme, Cover Flow opens as
+an iPod classic's does. The page underneath splits at
 Home's split line (`HOME_SPLIT_W`, between Home's list and its art), its left half sliding off to
 the left and its right half off to the right, each by its own width, over 200 ms (`sin_inout`), and
 Cover Flow shows between them, still; Return closes it the same way back. Its covers are as its
@@ -495,10 +499,10 @@ The split is the payload's own animation, which stock's window manager runs as i
 
 Classic's other pages open and close as Minimal's, with stock's slide or none, as above, and
 confirms, add to playlist, the hold menu and every other dialog show at once, with no fade.
-Classic's own motion is inside a page: a level's list pushes in from the right over 120 ms, and
+In Classic and Classic Modern, a level's list pushes in from the right over 200 ms, and
 Return's from the left: a card app's levels (when their rows arrive), an artist's text albums and
 their tracks, and a folder and its sub-folders. A list that only refreshes stays
-still, and keys and the wheel work during the push. Home's Settings list slides in over 120 ms. The
+still, and keys and the wheel work during the push. Home's Settings list slides in over 200 ms. The
 selection jumps between rows with no glide or end bump, and a list shows its remembered row at once.
 
 ## Chevrons
@@ -696,8 +700,10 @@ to a new line glides too. While they follow, the wheel meets a list end's resist
 finger stays and springing back when it lets go, still following, so a stray touch keeps the follow.
 Lyrics moved by the wheel or a finger stay where they are, while the bar and the
 highlight go on, a swipe to another page and back included, until Now Playing closes or another
-song starts at the top. A tap shows them full screen, on either layout, and another brings the
-page back. See [internals.md](internals.md#scrub-ipod) and [Word-timed lyrics](internals.md#word-timed-lyrics).
+song starts at the top. Tap the lyrics to open them full screen on either layout. Scroll with
+your finger or the wheel and tap a synced line to jump to it. The lyrics follow the song again.
+If paused, the song stays paused and starts there on Play. Tap between lines, tap any untimed
+line or press Return to go back. See [internals.md](internals.md#scrub-ipod) and [Word-timed lyrics](internals.md#word-timed-lyrics).
 
 With the Languages app installed, Tamil and Hindi lyrics show here with their letters joined, in any language. See [internals.md](internals.md#tamil-and-hindi-lyrics).
 
@@ -780,7 +786,7 @@ pixels high). The build drops the fourth, Show Navigation Bar, then adds a "Smar
 Display page again (`display_open`, `display_sub` naming the sub-page while its init runs), which
 drops the stock rows, takes the sub-page's title and builds only its own rows:
 
-- Appearance, under Minimal (Classic's rows: [Theme](#theme)): "Theme: Minimal", "Status Bar: Theme", "Time in Title: Only on Home" ([Status bar and clock](#status-bar-and-clock)) and "Show Wordmark: Off" (`IPOD SHOWQ2POD`), "Light Mode: Off" ([Light Mode](#light-mode)), "Accent: Graphite" (opens a list with colour previews on the right)
+- Appearance, under Minimal (Classic's rows: [Theme](#theme)): "Theme: Minimal", "Status Bar: Theme", "Time in Title: Only on Home" ([Status bar and clock](#status-bar-and-clock)) and "Show Wordmark: Off" (`IPOD SHOWQ2POD`), "Light Mode: Off" ([Light Mode](#light-mode)), "Accent: Graphite" (opens a list with colour previews on the right; under a card theme that lists accents of its own, the list is the theme's, by its names: [Card themes](internals.md#themes))
   and a "Rounded Corners" switch (stock's `switch_on`/`switch_off`, via `list_toggle`) with the System settings Display icon (`system_display`), "Home: Split" and "Shortcut: Rockbox" (`playset_covermode`) and "Battery: Icon" (Icon,
   Percent, Icon + Percent, Percent Inside; see [Status bar and clock](#status-bar-and-clock)) with
   the power manager icon (`system_powermanager`), then "Now Playing" (`IPOD NPCENTRED`,

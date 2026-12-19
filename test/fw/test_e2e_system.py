@@ -9,7 +9,7 @@ import pytest
 
 import host
 from conftest import NAVIGATION_SOURCE, O, Files, in_fork
-from test_navigation import bt_device
+from test_navigation import A_KEY, A_MAC, B_KEY, B_MAC, bt_device
 
 W_PARENT, EVT_CLICK, TIMER_CTX = O['W_PARENT'], O['EVT_CLICK'], O['TIMER_CTX']
 EVT_KEY_DOWN, EVT_KEY_UP = O['EVT_KEY_DOWN'], O['EVT_KEY_UP']
@@ -1265,6 +1265,25 @@ def test_each_bluetooth_device_and_the_wire_keep_their_own_volumes_across_a_rest
     assert volume() == 40
 
 
+@pytest.mark.parametrize('adjusted', [False, True])
+def test_max_volume_limits_a_headset_without_replacing_its_level_on_disconnect(q2, adjusted):
+    q2.flash.ini[b'Q2POD', b'BTV001122334455'] = b'85'
+    q2.var('g_maxvolume').value = 40
+    set_volume(q2, 20)
+    bt_device(q2.fw, '00:11:22:33:44:55')
+    output(q2, 1)
+    assert q2.var('g_volume').value == 40
+    if adjusted:
+        set_volume(q2, 30)
+        set_volume(q2, 40)  # back at the cap by choice
+    output(q2, 0)
+    assert q2.var('g_volume').value == 20
+    assert q2.flash.get('Q2POD', 'BTV001122334455') == ('40' if adjusted else '85')
+    q2.var('g_maxvolume').value = 100
+    output(q2, 1)
+    assert q2.var('g_volume').value == (40 if adjusted else 85)
+
+
 def saves(q2):
     """Each volume save that reached config.ini, a rewrite of the whole file: (level, key)."""
     return [(a[0], C.string_at(a[2])) for _, a in q2.fw.calls('stock_write_config_trampoline')]
@@ -1341,6 +1360,45 @@ def test_failed_volume_saves_follow_their_devices_and_keep_only_the_latest_level
     q2.loop(ms=VOLUME_SAVE_MS)
     assert sorted(writes) == [(15, b'PLAYSET', b'VOLUME'), (20, b'Q2POD', b'BTV001122334455'),
                               (40, b'Q2POD', b'BTVAABBCCDDEEFF')]
+
+
+def test_wired_two_headsets_and_airplay_keep_their_levels_until_flash_recovers(q2):
+    from test_airplay import CAST_OFF, CAST_ON, Tap  # imports this file through test_language
+
+    fw = q2.fw
+    tap = Tap(fw)
+    fw.mock('mclGetOutputWay', lambda *_: q2.way)  # the output way follows the switches (q2.way), not Tap's
+    wired, first, second, speaker = (b'PLAYSET', b'VOLUME'), (b'Q2POD', A_KEY), (b'Q2POD', B_KEY), (b'Q2POD', b'AIRVOL')
+    old = {wired: b'55', first: b'18', second: b'26', speaker: b'33'}
+    q2.flash.ini.update(old)
+    fw.mock('stock_write_config_trampoline', lambda *_: -1)
+
+    set_volume(q2, 12)
+    bt_device(fw, A_MAC)
+    output(q2, 1)
+    set_volume(q2, 75)
+    bt_device(fw, B_MAC)  # the second headset takes over without going back to wired
+    fw.fn('bt_device_poll', None)()
+    assert tap.volume.value == 26
+    set_volume(q2, 28)
+    tap.shown(state=CAST_ON, spk=20)
+    assert tap.volume.value == 20
+    set_volume(q2, 49)
+    tap.shown(state=CAST_OFF)
+    assert tap.volume.value == 28
+
+    output(q2, 0)
+    assert tap.volume.value == 12 and tap.set()[-1] == (12, 1)  # the oldest pending level, still 55 on flash
+    tap.limit.value = 40
+    bt_device(fw, A_MAC)
+    output(q2, 1)
+    assert tap.volume.value == 40 and tap.set()[-1] == (40, 1)
+    output(q2, 0)  # disconnect without turning the wheel, so the headset should keep its pending 75
+    assert {key: q2.flash.ini[key] for key in old} == old
+
+    fw.mock('stock_write_config_trampoline', lambda v, s, k, *_: q2.put(s, k, b'%d' % v))
+    tap.settle()
+    assert {key: q2.flash.ini[key] for key in old} == {wired: b'12', first: b'75', second: b'28', speaker: b'49'}
 
 
 def test_a_volume_set_just_before_standby_or_a_power_off_is_saved_first(q2):

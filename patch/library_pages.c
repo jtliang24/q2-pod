@@ -87,13 +87,15 @@ int ringnav_art_name(char *buf, unsigned size, unsigned row, const char *album) 
 #endif
     return snprintf(buf, size, "%s", row < deque_size(list) ? art_key(key, list, row) : album);
 }
+#if M1PLUS
 /* albumcoverinfo_init's and foldercoverinfo_init's _deque_push_back of each row's cover task
- * (0x4f8264, 0x4f840c): the list's copy (0x5c9edc) duplicates the task's name and path, which stock
+ * (V2.3's COVER_PUSH sites): the list's copy duplicates the task's name and path, which stock
  * malloc'd for it and never freed. */
 void ringnav_cover_push(void *covers, void *task) {
     _deque_push_back(covers, task);
     free(P(task, 4)), free(P(task, 8));
 }
+#endif
 /* A list's albumcoverinfo_init: the art thread hashes each cover task's copy of its row's name
  * (+4, read under aclist_mutex): key renames a row's, or returns 0 to keep it. */
 static int rename_covers(void *list, const char *(*key)(char *, void *, unsigned)) {
@@ -166,7 +168,7 @@ void ringnav_cover_done(int row, int big, const char *key) {
     pthread_mutex_unlock((void *)aclist_mutex);
 }
 
-extern int coverflow_artist(void *albums, void *guests, void *favs);
+extern int coverflow_artist(void *albums, void *guests, void *favs, unsigned artist);
 extern void coverflow_by_year(void *albums);
 extern void *coverflow_artist_songs(int (*query)(void *), const char *name, void **guests);
 static const char *artist_name(void) {
@@ -207,16 +209,18 @@ static void artist_order(void *list, void *mine) {
         first[k] = i + 1;
     }
     free(names);
-    if (ordered) {
-        free(next);
-        return;
+    if (!ordered) {
+        /* Each link is free for the row's destination as soon as we follow it. */
+        unsigned at = 0;
+        for (unsigned k = 0; k <= m; ++k)
+            for (unsigned j = first[k]; j;) {
+                unsigned i = j - 1;
+                j = next[i];
+                next[i] = ++at;
+            }
+        songs_order(list, next, n);
     }
-    void *out = song_list();
-    for (unsigned k = 0; k <= m; ++k)
-        for (unsigned j = first[k]; j; j = next[j - 1])
-            _deque_push_back(out, deque_at(list, j - 1));
     free(next);
-    songs_replace(list, out);
 }
 static int artist_cf_gone(void *win, event_t *event) {
     if (win == lp.art_cf_win) lp.art_cf_win = (void *)0;
@@ -241,7 +245,7 @@ static int artist_cf_open(const void *unused) {
     widget_t *veiled = lp.art_cf_veil;
     lp.art_cf_timer = 0;
     lp.art_cf_list = lp.art_cf_veil = lp.art_cf_guests = lp.art_cf_favs = (void *)0;
-    if (veiled && top == veiled && coverflow_artist(all, guests, favs))
+    if (veiled && top == veiled && coverflow_artist(all, guests, favs, artist_id(artist_name())))
         lp.art_cf_win = top;
     else {
         deque_destroy(all);
@@ -296,7 +300,8 @@ static int artist_list(int tab) {
     if (tab != 1 || n <= 0 || !(st.art_keys = calloc((unsigned)n, sizeof(char *)))) return n;
     st.art_ids = calloc((unsigned)n, sizeof *st.art_ids);
     st.art_n = (unsigned)n;
-    all = coverflow_split_artist(list);
+    all = song_list();
+    coverflow_split(list, all, 1);
     /* Artist albums: Coverflow: the albums go to Coverflow once the page is up, once per page,
      * so coming back from it shows the stock grid; the covers' Also Appears On… card's songs come
      * from the same read. */
@@ -489,29 +494,34 @@ static void fav_titles(void *list, int n) {
     free(slot);
     if (songs) deque_destroy(songs);
 }
-/* Playlists bypass songtable; filter their displayed copies, never their stored rows (Cover
- * Flow's turned playlist too). */
-int music_records(void *list, int discovery) {
-    unsigned n = deque_size(list), kept = 0;
-    for (unsigned i = 0; i < n; ++i) {
-        void *r = deque_at(list, i);
-        const char *path = P(r, REC_PATH);
-        if (I(r, REC_TYPE) == 8 && (discovery ? library_scope_hidden(path) : spoken(path)))
-            continue;
-        if (kept != i) song_swap(list, kept, r);
-        ++kept;
-    }
-    for (; n > kept; --n) deque_pop_back(list);
-    return (int)kept;
+/* Playlists keep hidden music. The stored history and favourites views follow Discovery. */
+static int playlist_row(void *r) { return I(r, REC_TYPE) != 8 || !spoken(P(r, REC_PATH)); }
+static int stored_row(void *r) {
+    return I(r, REC_TYPE) != 8 || !library_scope_hidden(P(r, REC_PATH));
 }
-/* V1.39 load_localclass_list: each top-level song list runs one query, sets its title and
- * copies the staging deque to the showlist (0x517190). Fill the showlist directly instead. */
-static int songs_query(void *arg) {
+int music_records(void *list, int discovery) {
+    return (int)songs_keep(list, deque_size(list), discovery ? stored_row : playlist_row);
+}
+static const char *genre_name(void) {
+    return g_local_classinfo_save[0xc] ? (const char *)0
+                                       : (const char *)g_local_classinfo_save + 0x30d;
+}
+/* V1.39 load_localclass_list: each top-level list through My Fav runs its query, sets its
+ * title and copies the staging deque to the showlist (0x517190). Fill the showlist directly. */
+static int class_rows(void *arg) {
     switch (*(int *)arg) {
     case 0xf001:
         return getAllMusic(I(g_sort_flag, 0));
     case 0xf002:
         return getAllHr();
+    case 0xf004:
+        return I(g_artist_type, 0) ? GetAllAlbumArtist() : getAllArtist();
+    case 0xf005:
+        return getAllComposer();
+    case 0xf006:
+        return getAllGenre();
+    case 0xff03:
+        return getAlbumByGenre(genre_name());
     case 0xf007:
         return getAllRecentRecord();
     case 0xf008:
@@ -524,12 +534,18 @@ static int songs_query(void *arg) {
         return 0;
     }
 }
-static int songs_load(int cls) {
-    void *list = P(p_deque_showlist, 0);
+static int class_load(int cls) {
+    void *list = P(p_deque_showlist, 0), *dir = P(tools_pdeq_directory, 0);
     deque_clear(list);
-    staged_into(list, songs_query, &cls);
-    deque_clear(P(tools_pdeq_directory, 0)); /* as stock leaves it */
-    music_nagvation_title(cls);
+    if (cls == CLASS_ALBUMS) {
+        deque_clear(dir);
+        getAllAlbum(); /* 0x517208: stock's sorted names, including its Unknown row */
+        if (deque_size(dir)) coverflow_split(dir, list, 0);
+    } else
+        staged_into(list, class_rows, &cls);
+    deque_clear(dir); /* as stock leaves it */
+    /* Stock writes the genre name for its songs class alone. */
+    music_nagvation_title(cls == 0xff03 ? 0xff09 : cls);
     return (int)deque_size(list);
 }
 
@@ -540,9 +556,11 @@ int ringnav_localclass(int cls) {
     unsigned gen = library_gen, failed = library_failed;
     int saved = library_music, stored = cls == 0xf00a || cls == 0xf008 || cls == 0xf007;
     library_music = 1;
-    /* V2.3 has a separate native loader for the remaining classes. */
-    int direct = cls == 0xf001 || (!M1PLUS && (stored || cls == 0xf002 || cls == 0xf009));
-    n = direct ? songs_load(cls) : stock_localclass_trampoline(cls);
+    /* V2.3 has a separate native loader for the remaining classes. load_album_list saves the
+     * genre as 0xff03, but V1.39's dispatch at 0x5170c4 copies an empty staging deque for that
+     * class without running its query. */
+    int direct = M1PLUS ? cls == 0xf001 : (cls >= 0xf001 && cls <= 0xf00a) || cls == 0xff03;
+    n = direct ? class_load(cls) : stock_localclass_trampoline(cls);
     void *list = P(p_deque_showlist, 0), *dir = P(tools_pdeq_directory, 0), *a = album_opened();
     if (n > 0 && cls == 0xff20) n = music_records(list, 0);
     /* These stored lists bypass songtable too. Keep Discovery out of their displayed copies,
@@ -552,8 +570,15 @@ int ringnav_localclass(int cls) {
         fav_titles(list, n);
     }
     if (n > 0 && cls == 0xff10 && a) album_only(list, a, 0), n = (int)deque_size(list);
-    if (n > 0 && cls == CLASS_ALBUMS) n = coverflow_split(list);
 #if M1PLUS /* V2.3 loads an artist's albums here. The same page shows the library's Albums. */
+    if (n > 0 && cls == CLASS_ALBUMS) { /* V2.3's stock loader fills Albums: split its names */
+        void *names = _create_deque("stSongInfo");
+        deque_init_copy(names, list);
+        deque_clear(list);
+        coverflow_split(names, list, 0);
+        deque_destroy(names);
+        n = (int)deque_size(list);
+    }
     if (cls == CLASS_ARTIST_ALBUMS) artist_tab(1, n);
     if (cls == CLASS_ALBUMS) {
         for (unsigned i = 0; i < st.art_n; ++i) free(st.art_keys[i]);
@@ -564,8 +589,7 @@ int ringnav_localclass(int cls) {
 #else
     if (n > 0 && (cls == 0xf004 || cls == 0xf006)) n = tag_split_list(cls, list); /* tag_split.c */
     if (n > 0 && cls == 0xff01) tag_split_rows(list, REC_ARTIST, artist_name(), 1); /* albums */
-    if (n > 0 && cls == 0xff03 && !g_local_classinfo_save[0xc])
-        tag_split_rows(list, REC_GENRE, (const char *)g_local_classinfo_save + 0x30d, 0);
+    if (n > 0 && cls == 0xff03) tag_split_rows(list, REC_GENRE, genre_name(), 0);
 #endif
     /* an untagged song's row reads its file name without the extension (track_name). Bounded by
      * list's own size: Playlists (0xf00b) counts p_deque_playlist's rows, Baidu's (0xff26) its own.

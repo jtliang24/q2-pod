@@ -1,5 +1,28 @@
 # Changelog
 
+- **2.0.5**:
+  - **Memory Playback** restores long queues faster when the songs are on the card but outside the library.
+  - For songs on the card, **Now Playing → ⋯ → Song Options** opens the same menu as holding Play/Pause. Choose **Go to Artist** there. The separate **Look up Artist** shortcut is gone, and **Return** takes you straight back to Now Playing (#765).
+  - The App Store now lists **Yandex Music**. Open **Streaming → Yandex Music** to listen to My Wave, search for music and save songs, albums and playlists to the card.
+  - An installed theme can bring its own accent colours. **Display → Appearance → Accent** then lists them by name instead of reading **Accent: Theme**, and the one you pick is kept across restarts.
+  - With **Rounded Corners** on, the selected row's round ends in Modern and in installed themes are smooth curves instead of steps. An installed theme can also set how round its selected row is and how far it sits in from the row's edges.
+  - Library lists and search results load faster on large music collections. Loading cover art in Songs and Folder view, sorting albums and hiding duplicates use less memory.
+  - Browsing folders and importing playlists use less memory. So do the Artists and Genres lists when **Split Artists** or **Split Genres** is on.
+  - Loading a long queue takes less work, as does adding or removing songs with Shuffle on.
+  - **Shuffle Albums** and **Shuffle Folders** start faster. If the output disconnects before Now Playing opens, the old queue stays in place.
+  - Until you turn off the Q2, Cover Flow remembers the last cover you highlighted in Playlists, Ratings → Albums and the last 16 artists you browsed. Each artist’s Also Appears On… list keeps its own place.
+  - **Library → Genres** now shows the albums in each genre, including Unknown.
+  - In Classic and Classic Modern, Graphite keeps its dark grey highlight with Rounded Corners on.
+  - Page and Now Playing slides take 200 ms. In Classic and Classic Modern, the cover moves more slowly into Now Playing and returns to Cover Flow in one motion.
+  - Import Settings now replaces old choices such as Rounded Corners even when the other player saved their names with different spacing or capital letters.
+  - Card themes can use the dark startup logo even when Light Mode is on or set to Auto.
+  - Themes with an album cover mask use less memory. Spinning covers take less work to draw and stay still if memory runs low.
+  - A Bluetooth headset keeps its remembered volume when you disconnect it while **Max Volume** limits playback. Adjusting the volume still saves your new level.
+  - If the Q2 can’t save your **Now Playing** layout, it tells you and keeps the previous layout.
+  - Card themes can tint the lines on grey icons in More and Quick Settings while keeping the discs grey. A theme’s Home mark replaces its selection picture on Home, including the Settings list.
+  - On **Now Playing**, themes can show steady playing and paused indicators and set each label’s text colour to suit the artwork behind it.
+  - Card apps now see the Q2’s **Shuffle** and **Repeat** settings for local songs. Changing one in an app keeps the other. If an app turns off Repeat during Shuffle, the Q2 plays each remaining song once.
+  - In full-screen lyrics, tap a synced line to jump to it. You can scroll with your finger or the wheel. If the song is paused, it stays paused until you press Play.
 - **2.0.4**:
   - The App Store has room for 96 official listings and 16 of your own. It checks for new versions only for apps with a recorded installation version.
   - On Home, highlight **Library** and hold Play/Pause to open **Update Library**.

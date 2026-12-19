@@ -403,6 +403,59 @@ def test_played_lists_what_played_before_the_playing_song_oldest_first(fw, mcl, 
     assert player.state()['played'] == ','.join(map(str, was)) and mcl.pos not in was
 
 
+@pytest.mark.parametrize('mode, shuffle, repeat', [(0, '0', '2'), (1, '0', '3'), (2, '1', '5'), (3, '0', '5')])
+def test_the_state_says_stock_s_play_mode(player, mode, shuffle, repeat):
+    """With advanced play off, what stock's Play Mode (Playback) does: List Play, Repeat One, Shuffle, Repeat All."""
+    player.mcl.mode = mode
+    s = player.state()
+    assert (s['shuffle'], s['repeat']) == (shuffle, repeat)
+    player.mcl.type = 0xf1  # an online queue: these commands don't reach it
+    s = player.state()
+    assert (s['shuffle'], s['repeat']) == ('0', '2')
+
+
+def test_shuffle_off_from_stock_shuffle_plays_on_in_the_queue_s_order(fw, mcl, records):
+    player = Player(fw, mcl, records, paths=(A, B, C3, D))
+    mcl.mode = 2
+    assert player.state()['shuffle'] == '1'
+    assert player.ask(b'x\nshuffle 0\n') == b'x ok\n'
+    s = player.state()
+    assert (s['shuffle'], s['repeat']) == ('0', '5')  # Repeat stays as the state said
+    order = []
+    for _ in range(4):
+        fw.fn('ringnav_next', C.c_int, C.c_int)(1)
+        order.append(mcl.pos)
+    assert order == [1, 2, 3, 0]
+
+
+@pytest.mark.parametrize('mode, cmd, want', [(2, b'repeat 2', ('1', '2')), (2, b'shuffle 1', ('1', '5')),
+                                             (1, b'shuffle 1', ('1', '3')), (3, b'shuffle 1', ('1', '5')),
+                                             (0, b'shuffle 1', ('1', '2')), (0, b'repeat 5', ('0', '5'))])
+def test_shuffle_or_repeat_alone_keeps_the_other_as_stock_had_it(player, mode, cmd, want):
+    player.mcl.mode = mode
+    assert player.ask(b'x\n' + cmd + b'\n') == b'x ok\n'
+    s = player.state()
+    assert (s['shuffle'], s['repeat']) == want
+
+
+@pytest.mark.parametrize('advanced', [False, True])
+def test_turning_repeat_off_in_a_shuffle_plays_each_remaining_song_once(fw, mcl, records, advanced):
+    player = Player(fw, mcl, records, pos=2)  # the last row can be the first song drawn
+    mcl.mode = 2
+    next_song = fw.fn('ringnav_next', C.c_int, C.c_int)
+    played = [mcl.pos]
+    if advanced:
+        assert player.ask(b'a\nshuffle 1\n') == b'a ok\n'
+        assert next_song(1) >= 0
+        played.append(mcl.pos)
+    assert player.ask(b'x\nrepeat 2\n') == b'x ok\n'
+    while len(played) < 3:
+        assert next_song(1) >= 0
+        played.append(mcl.pos)
+    assert sorted(played) == [0, 1, 2]
+    assert next_song(1) == -1
+
+
 def test_play_next_under_stock_shuffle_turns_advanced_play_on(fw, player):
     """playnext turns stock Shuffle into Shuffle Songs (shuffle 1, repeat 5), the row first in Up Next."""
     player.mcl.mode = 2  # stock Shuffle

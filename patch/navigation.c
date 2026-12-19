@@ -1233,12 +1233,13 @@ static void pull_begin(event_t *event) {
  * Paint primitives
  **************************************************************************************************/
 
-/* A pill's end radius on a list row (h tall, its card inset px from the row's left): h / 2, less
- * where the round end would cut across a leading cover's square corner (search results' art, which
- * sits closer to the edge than the Library's), so the cover stays inside the card.
+/* A pill's end radius on a list row (h tall, its card inset px from the row's left and up px from
+ * its top): h / 2, less where the round end would cut across a leading cover's square corner
+ * (search results' art, which sits closer to the edge than the Library's), so the cover stays
+ * inside the card.
  * ponytail: only the row's direct, non-centred image children on the left; nested or right-hand
  * art is not checked. */
-static int pill_radius(widget_t *row, int h, int inset) {
+static int pill_radius(widget_t *row, int h, int inset, int up) {
     int r = h / 2;
     for (unsigned i = 0; row && i < widget_count_children(row); ++i) {
         widget_t *c = widget_get_child(row, i);
@@ -1246,44 +1247,66 @@ static int pill_radius(widget_t *row, int h, int inset) {
         if (tk_strcmp(widget_get_type(c), "image") || !widget_get_visible(c) ||
             widget_get_prop_int(c, "draw_type", 0) == IMAGE_DRAW_CENTER)
             continue;
-        int x = I(c, W_X) - inset, y = I(c, W_Y), ch = I(c, W_H);
+        int x = I(c, W_X) - inset, y = I(c, W_Y) - up, ch = I(c, W_H);
         if (I(c, W_W) <= 0 || ch <= 0 || x < 0 || x >= r) continue;
         if (h - y - ch < y) y = h - y - ch; /* the nearer of its top and bottom corners */
         while (r > 2 && y >= 0 && y < r && (r - x) * (r - x) + (r - y) * (r - y) > r * r) --r;
     }
     return r;
 }
+/* The selected row's bar under Rounded Corners (a pressed row's too), from the row's box at *r:
+ * SEL_INSET in from its sides, a pill; or as a picked theme's corners line has it
+ * (card_theme_round), in from its sides and from its top and bottom, its corners that radius, a
+ * pill's at most. The box, and its radius. */
+static int sel_shape(widget_t *row, rect_t *r) {
+    int in = SEL_INSET, up = 0, own = card_theme_round(&in, &up);
+    r->x += in, r->w -= 2 * in, r->y += up, r->h -= 2 * up;
+    int pill = pill_radius(row, r->h, in, up);
+    return own && own < pill ? own : pill;
+}
 
 /* A vertical gradient in one-pixel bands, then a one-pixel top highlight; equal ends give a solid
  * fill. r.h is at least 2. A pill (radius, at most r.h / 2) insets the bands at either end to that
- * radius's circle; 0 is square. Plain fills keep this off the stock gradient_t ABI, which is not
- * audited. */
+ * radius's circle; 0 is square. Each end pixel the arc crosses takes the band's colour at its
+ * coverage: the circle's chord at four heights in the band, to 1/16 pixel, so where the arc runs
+ * shallow, at a round end's top and bottom, it shades over every pixel it crosses and not just
+ * one. Plain fills keep this off the stock gradient_t ABI, which is not audited. */
 static void gradient(canvas_t *canvas, rect_t r, unsigned top, unsigned bottom, unsigned hi,
                      int radius) {
     for (int j = 0; j < r.h; ++j) {
-        int out = 0, D = 2 * radius, d = 2 * j + 1 - r.h;
-        d = (d < 0 ? -d : d) - (r.h - D); /* half pixels past the end circle's centre */
-        if (radius && d > 0) {            /* 1/16-pixel chord, sampled at the band's centre. */
-            int v = (D * D - d * d) * 64, k = 0;
-            int end = 8 * D;
-            while (k < end) {
-                int mid = (k + end + 1) / 2;
-                if (mid * mid <= v)
-                    k = mid;
-                else
-                    end = mid - 1;
+        int out[4] = { 0 }, D = 16 * radius, in = 0, first = 0;
+        /* a row of a round end, by the nearer of the box's top and foot: the others are whole */
+        for (int s = 0; (j < r.h - 1 - j ? j : r.h - 1 - j) < radius && s < 4; ++s) {
+            /* 1/8 pixels from the box's middle, then past the end circle's centre */
+            int d = 4 * (2 * j + 1 - r.h) + 2 * s - 3;
+            d = (d < 0 ? -d : d) - 4 * (r.h - 2 * radius);
+            if (d > 0) { /* the chord there, in 1/16 pixels */
+                int v = D * D - 4 * d * d, k = 0, end = D;
+                while (k < end) {
+                    int mid = (k + end + 1) / 2;
+                    if (mid * mid <= v)
+                        k = mid;
+                    else
+                        end = mid - 1;
+                }
+                out[s] = D - k - (4 * v >= (2 * k + 1) * (2 * k + 1)); /* to the nearest */
             }
-            out = 8 * D - k;
+            if ((out[s] + 15) / 16 > in) in = (out[s] + 15) / 16;
+            if (!s || out[s] / 16 < first) first = out[s] / 16;
         }
-        int in = (out + 15) / 16;
         unsigned color = RGBA(j ? mix(top, bottom, j, r.h - 1) : hi);
         canvas_set_fill_color(canvas, color);
         canvas_fill_rect(canvas, r.x + in, r.y + j, r.w - 2 * in, 1);
-        if (out & 15) {
-            canvas_set_fill_color(canvas,
-                                  (color & 0xffffff) | (unsigned)(16 - (out & 15)) * 17 << 24);
-            canvas_fill_rect(canvas, r.x + in - 1, r.y + j, 1, 1);
-            canvas_fill_rect(canvas, r.x + r.w - in, r.y + j, 1, 1);
+        for (int x = first; x < in; ++x) {
+            int cover = 0; /* of 64: a pixel's sixteenths at each of the four heights */
+            for (int s = 0; s < 4; ++s) {
+                int c = 16 * (x + 1) - out[s];
+                cover += c < 0 ? 0 : c > 16 ? 16 : c;
+            }
+            if (!cover) continue;
+            canvas_set_fill_color(canvas, (color & 0xffffff) | (unsigned)(cover * 255 / 64) << 24);
+            canvas_fill_rect(canvas, r.x + x, r.y + j, 1, 1);
+            canvas_fill_rect(canvas, r.x + r.w - 1 - x, r.y + j, 1, 1);
         }
     }
 }
@@ -1424,13 +1447,14 @@ static int clip_surface(canvas_t *canvas, menu_t *m, rect_t *old) {
 /* Library sorting ignores a leading "The ", "A " or "An " (Apple's rule) when a name follows it:
  * the length to skip, else 0. */
 unsigned article(const char *s) {
-    for (const char *a = "the a an "; *a;) {
-        unsigned n = 0;
-        while (a[n] != ' ' && (s[n] | 32) == a[n]) ++n;
-        if (a[n] == ' ' && s[n] == ' ' && (unsigned char)s[n + 1] > ' ') return n + 1;
-        while (*a++ != ' ') {}
-    }
-    return 0;
+    unsigned n;
+    if ((s[0] | 32) == 'a')
+        n = (s[1] | 32) == 'n' ? 2 : 1;
+    else if ((s[0] | 32) == 't' && (s[1] | 32) == 'h' && (s[2] | 32) == 'e')
+        n = 3;
+    else
+        return 0;
+    return s[n] == ' ' && (unsigned char)s[n + 1] > ' ' ? n + 1 : 0;
 }
 
 /* Text centred in r in the default font at px, in color; text color and alignment are restored,
@@ -1842,17 +1866,22 @@ static void paint_caps(widget_t *w, canvas_t *canvas) {
         if (!T->caps_np) return;
         widget_t *a = st.np_album;
         /* a card theme's rule: its size, or none drawn for a hidden album */
-        int px = st.card_rules >> CARD_PLAYING & 1 ? card_rule_px(a, NP_CAPS_PX) : NP_CAPS_PX;
+        int rules = st.card_rules >> CARD_PLAYING & 1;
+        int px = rules ? card_rule_px(a, NP_CAPS_PX) : NP_CAPS_PX;
         int old[4], clip[4];
         if (!px || !clip_within(canvas, old, clip, I(canvas, CANVAS_X) + I(a, W_X),
                                 I(canvas, CANVAS_Y) + I(a, W_Y), I(a, W_W), I(a, W_H)))
             return;
         canvas_set_clip_rect(canvas, clip);
         int room = I(a, W_W) - NP_CAPS_INSET;
+        /* Minimal paints the capitals itself, so take text_ink's final colour from the label. */
+        unsigned ink = rules ? (unsigned)widget_get_prop_int(a, "_final", 0) : 0;
+        unsigned raw = ui_ink_raw(st.raw_ink | !!ink);
         st.np_over = draw_spaced(canvas, widget_get_text(a), I(a, W_X) + NP_CAPS_INSET - st.np_off,
-                                 I(a, W_Y) + (I(a, W_H) - px) / 2, px, RGBA(NP_ALBUM_RGB),
-                                 room + st.np_off) -
+                                 I(a, W_Y) + (I(a, W_H) - px) / 2, px,
+                                 RGBA(ink ? ink & 0xffffff : NP_ALBUM_RGB), room + st.np_off) -
                      SUDO_TRACK - room;
+        ui_ink_raw(raw);
         canvas_set_clip_rect(canvas, old);
         if (st.np_over > 0 && !st.np_marquee)
             st.np_marquee = timer_add(np_marquee, (void *)0, MARQUEE_HOLD_MS);
@@ -1977,8 +2006,11 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     /* Classic: its stops band, Modern: the accent's bar, under the rows' own ink. Minimal: its card
      * (sel_widget), off-white with dark ink under its own accent, else the accent's under the rows'
      * own ink. */
-    int painter = theme()->painter[PAINT_SELECTION], band = painter != SEL_CARD,
-        corners = setting(SETTING_ROUNDED);
+    /* On Home an explicit mark replaces select.png. Use the same text as on a dot-only
+     * Home so the base's fallback band doesn't show behind the mark either. */
+    int mark = home ? card_theme_home_mark() : 0;
+    int painter = theme()->painter[PAINT_SELECTION], corners = setting(SETTING_ROUNDED);
+    int band = painter != SEL_CARD && !(mark && theme_pictures_has_select(w));
     /* Acknowledge Centre in the existing selection while its double press is undecided. */
     int pressed = st.center_timer && st.center_surface == w && painter != SEL_STOPS;
     const scheme_t *S = scheme();
@@ -1992,14 +2024,14 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
                         ? (home ? P(g_menu.at[i], W_PARENT) : g_menu.at[i])
                         : (void *)0;
     unsigned raw = ui_ink_raw(st.raw_ink | !!(S->flags & SCHEME_SEL)); /* a card theme's: final */
-    if (!tile && !st.sel_home && theme_pictures_select(w, canvas, &r))
+    if (!tile && !st.sel_home && !mark && theme_pictures_select(w, canvas, &r))
         ; /* a picked theme's select.png (theme_pictures.c) */
     else if (band && (!tile || g_menu.kind == 4)) {
         if (speed) st.sel_accent = speed;
         rect_t bar = r;
-        int pill = !tile && corners ? pill_radius(g_menu.at[i], r.h, SEL_INSET) : 0;
-        if (pill) bar.x += SEL_INSET, bar.w -= 2 * SEL_INSET;
+        int pill = !tile && corners ? sel_shape(g_menu.at[i], &bar) : 0;
         if (painter == SEL_STOPS && pill) {
+            ui_ink_raw(1); /* As on the square band, Graphite stays dark on paper. */
             fill_box(canvas, &bar, RGBA(S->tones[0]), pill);
         } else if (painter == SEL_STOPS) { /* Classic's full-width band */
             int lid = !!S->sel_top, tall = S->sel_tall_edge && r.h > geom(G_PITCH),
@@ -2022,16 +2054,14 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
         }
     } else if (!home) { /* Sudo's card: inset from the glass's edges, its corners rounded */
         int grid = tile && g_menu.kind != 4; /* pop-up buttons keep their row inset */
-        int square = !tile && !corners;      /* Corners: Square, full width */
-        int in = grid ? TILE_INSET : square ? 0 : SEL_INSET, vertical = grid ? TILE_INSET : 0;
+        /* Corners: Square, a row's card is full width; round, sel_shape insets it */
+        int in = grid ? TILE_INSET : tile ? SEL_INSET : 0, vertical = grid ? TILE_INSET : 0;
         rect_t card = { r.x + in, r.y + vertical, r.w - 2 * in, r.h - 2 * vertical };
-        int radius = !corners ? 0 : tile ? SEL_RADIUS : pill_radius(g_menu.at[i], card.h, in);
+        int radius = !corners ? 0 : tile ? SEL_RADIUS : sel_shape(g_menu.at[i], &card);
         unsigned color = S->flags & SCHEME_CARD ? S->fill : S->tones[0];
         fill_box(canvas, &card, RGBA(pressed ? mix(color, 0, 1, 5) : color), radius);
     }
-    /* An explicit dot goes over the selection, including a picked theme's select.png. */
     if (home) {
-        int mark = card_theme_home_mark();
         if (mark == HOME_MARK_DOT || (!mark && !band)) {
             unsigned mc = card_theme_home_mark_color();
             int size = HOME_DOT + 2 * pressed;
@@ -2919,9 +2949,8 @@ static int pressed_pill(widget_t *w, canvas_t *canvas) {
         return 0;
     }
     st.press_row = w;
-    int in = setting(SETTING_ROUNDED) ? SEL_INSET : 0;
-    rect_t pill = { in, 0, I(w, W_W) - 2 * in, I(w, W_H) };
-    fill_box(canvas, &pill, PRESS_GREY, in ? pill_radius(b, pill.h, SEL_INSET) : 0);
+    rect_t pill = { 0, 0, I(w, W_W), I(w, W_H) };
+    fill_box(canvas, &pill, PRESS_GREY, setting(SETTING_ROUNDED) ? sel_shape(b, &pill) : 0);
     return b == w; /* a page row's own (clear) background */
 }
 

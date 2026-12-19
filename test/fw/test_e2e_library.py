@@ -488,8 +488,12 @@ class Q2:
                           self.song_row)
 
     def all_albums(self, *_):
-        return self.query("select id,album,songer,fileurl from songtable where ifnull(album,'')<>'' "
-                          'group by album collate nocase order by album collate nocase', self.album_row)
+        count = self.query("select id,album,songer,fileurl from songtable where ifnull(album,'')<>'' "
+                           'group by album collate nocase order by album collate nocase', self.album_row)
+        staging = self.deques[self.directory()]
+        if staging:  # getAllAlbum appends an Unknown row whenever it has any
+            staging.append(self.memory.record(kind=4, id_=-1, album='Unknown Album'))
+        return count
 
     def by_album(self, name, *_):
         where = "ifnull(album,'')=''" if not name else "album='%s' collate nocase" % C.string_at(name).decode().replace("'", "''")
@@ -499,15 +503,10 @@ class Q2:
         return (C.c_char * 912).in_dll(self.fw.lib, 'fw_ctx_g_local_classinfo_save')
 
     def localclass(self, cls, *_):
-        """load_localclass_list: the class's query into the staging deque, then the showlist; getAllAlbum's list gains
-        an Unknown row (id -1) whenever it has any."""
+        """load_localclass_list copies detail queries from the staging deque to the showlist."""
         staging = self.deques[self.directory()]
         staging.clear()
-        if cls == ALBUMS:
-            self.all_albums()
-            if staging:
-                staging.append(self.memory.record(kind=4, id_=-1, album='Unknown Album'))
-        elif cls == ALBUM:
+        if cls == ALBUM:
             info = self.classinfo()
             self.by_album(None if info[9] != b'\0' else C.addressof(info) + 0xd)
         self.deques[self.showlist][:] = staging
@@ -1039,6 +1038,35 @@ def test_shuffle_albums_plays_each_album_whole_in_turn_as_up_next_said(q2):
         assert tracks == sorted(tracks)  # and in its order
 
 
+def test_a_replay_from_view_queue_replaces_the_gapless_preload_then_the_pass_plays_on(q2):
+    from test_e2e_shuffle_wake import hold_row  # that module imports this one, so not at the top
+
+    files, tags = music_card()
+    q = q2(files, tags)
+    C.c_ubyte.from_address(O['MCL_GAPLESS']).value = 1
+    q.mcl.fd = 7  # the player's socket
+    q.update()
+    shuffle_albums(q)
+    first = title_of(q, q.opened[0])
+    upcoming = [title for title, _ in up_next(q)]
+
+    q.play_for(SONG - 6)
+    assert [title_of(q, path) for path in q.preloads] == upcoming[:1]
+    hold_row(q, 1)  # already next, so the decoder opened ahead should take over
+    q.play_for(SONG)
+    assert q.gapless == q.opened[1:] and not q.sent
+    assert [title_of(q, path) for path in q.preloads] == upcoming[:2]
+
+    # Six seconds before the second change, ask to hear the first song again.
+    hold_row(q, 0)
+    assert q.sent == [rb'{mcl-closegapless\null}']
+    assert [title for title, _ in up_next(q)] == [first] + upcoming[1:]
+    q.back()
+    q.play_for(6 + len(upcoming) * SONG)
+    assert [title_of(q, path) for path in q.opened] == [first, upcoming[0], first] + upcoming[1:]
+    assert [title_of(q, path) for path in q.gapless] == upcoming and q.status == STOPPED
+
+
 def test_a_pick_from_up_next_plays_it_and_previous_gives_back_what_it_jumped(q2):
     files, tags = music_card()
     q = q2(files, tags)
@@ -1230,6 +1258,41 @@ def test_a_long_file_paused_and_powered_off_comes_back_at_its_place(q2, restart,
     q.previous_key()  # pressed again within the 3 s: from its start, and the place goes with it
     q.play_for(1)
     assert q.seeks == seeks + [0] and len(q.opened) == opened and q.elapsed() == 1 and place(q, path) is None
+
+
+def test_picking_another_file_before_play_after_a_restart_keeps_both_places(q2, restart):
+    files, tags = music_card()
+    tags[EPISODE]['seconds'] = tags[NOVEL]['seconds'] = 45 * 60
+    q = q2(files, tags)
+    q.fw.var('g_memory_play', C.c_ubyte).value = TRACK
+    q.update()
+
+    def pick_path(player, path):
+        folder, name = path.rsplit('/', 1)
+        player.folder(folder)
+        player.pick_file(name)
+
+    pick_path(q, NOVEL)
+    q.play_for(90)
+    pick_path(q, EPISODE)
+    q.play_for(45)
+    q.call('player_play_pause')
+    q.play_for(5)
+    assert place(q, NOVEL) == 90 and place(q, EPISODE) == 45
+    q.call('save_memoryplay_info')
+
+    q = restart(q, TRACK)
+    q.boot_resume()
+    q.play_for(3)
+    assert q.opened == [EPISODE] and q.status == PAUSED and q.elapsed() == 0 and not q.seeks
+
+    # Leave before Play. The paused zero mustn't replace the episode's place when the book opens.
+    pick_path(q, NOVEL)
+    q.play_for(3)
+    assert q.seeks == [90] and place(q, EPISODE) == 45
+    pick_path(q, EPISODE)
+    q.play_for(3)
+    assert q.opened == [EPISODE, NOVEL, EPISODE] and q.seeks == [90, 45]
 
 
 def test_a_podcast_skipped_to_its_end_goes_on_to_the_next_episode(q2):
