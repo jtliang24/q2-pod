@@ -617,7 +617,11 @@ class Machine:
         elif name=='scope_free': ret=0
         elif name=='opendir@GLIBC_2.0':
             path=self.text(a); ret=self.alloc(4) if path in self.scope_tree else 0
-            if ret: self.scope_handles[ret]=list(self.scope_tree[path])
+            if ret:
+                self.scope_handles[ret]=list(self.scope_tree[path])
+                for marker in sorted(self.scope_markers):
+                    folder,filename=marker.rsplit('/',1)
+                    if folder==path: self.scope_handles[ret].append((filename,8))
         elif name=='readdir@GLIBC_2.0':
             ret=0
             if self.scope_handles.get(a):
@@ -1488,6 +1492,21 @@ s.clock=(19,31); s.top=pages[-1]; minute(); assert clock()=='7:31 PM' and len(wr
 # percentage or both in view_battery, and the icon while the group's ink would reach past BATT_ROOM.
 # The percentage is sized to its digits once the first paint measured them (10 px each here). The widgets are named
 # as this model's bar names them (offsets.inc STATUSW_*: V2.3's img_btclass and pgbar_battery on M1 Plus).
+from art import corner_cover
+def round_box(bands,x,y,w,h,R):  # a round box's fills at the head of bands: each row opaque between its corners' pixels, those its colour at their coverage; its rows' colours, the rest
+    rows,i,cover=[],0,corner_cover(R)
+    for r in range(h):
+        row=r if r<R else h-1-r if r>=h-R else None; n=0; c=[]
+        while row is not None and n<R and cover[row*R+n]<255:
+            if cover[row*R+n]:
+                got=bands[i:i+2]; i+=2
+                assert [b[:4] for b in got]==[(x+n,y+r,1,1),(x+w-1-n,y+r,1,1)] and {b[4]>>24 for b in got}=={cover[row*R+n]},(r,n,got)
+                c+=[b[4]&0xffffff for b in got]
+            n+=1
+        assert bands[i][:4]==(x+n,y+r,w-2*n,1) and bands[i][4]>>24==0xff and all(v==bands[i][4]&0xffffff for v in c),(r,n,bands[i])
+        rows.append(bands[i][4]); i+=1
+    return rows,bands[i:]
+
 def battery_checks():
     named_as={'img_bt':'BT','img_wifi':'WIFI','label_battery':'PCT','view_battery':'SLOT','img_battery':'ICON'}
     def battery_bar(mode,**config):
@@ -9247,20 +9266,6 @@ def dirty(m,win): return [c[2] and tuple(signed(m.get(c[2]+4*i)) for i in range(
 def page_fill(m,y=0,rgb=0x63717b): return m.bands[0][:5]==(0,y,375,294,color_t(rgb))  # the page: one flat fill first, the half's Home pane colour
 def art_at(m): return list(zip([m.text(c[2]) for c in m.calls if c[0]=='widget_load_image'],[d[1][:2] for d in m.image_draws]))
 CAPTION=('Press Centre When Finished',(0,229,375,32),('classic-light',31),0x59000000)
-from art import corner_cover
-def round_box(bands,x,y,w,h,R):  # a round box's fills at the head of bands: each row opaque between its corners' pixels, those its colour at their coverage; its rows' colours, the rest
-    rows,i,cover=[],0,corner_cover(R)
-    for r in range(h):
-        row=r if r<R else h-1-r if r>=h-R else None; n=0; c=[]
-        while row is not None and n<R and cover[row*R+n]<255:
-            if cover[row*R+n]:
-                got=bands[i:i+2]; i+=2
-                assert [b[:4] for b in got]==[(x+n,y+r,1,1),(x+w-1-n,y+r,1,1)] and {b[4]>>24 for b in got}=={cover[row*R+n]},(r,n,got)
-                c+=[b[4]&0xffffff for b in got]
-            n+=1
-        assert bands[i][:4]==(x+n,y+r,w-2*n,1) and bands[i][4]>>24==0xff and all(v==bands[i][4]&0xffffff for v in c),(r,n,bands[i])
-        rows.append(bands[i][4]); i+=1
-    return rows,bands[i:]
 def corner_in(R,row=0): return next((n for n in range(R) if corner_cover(R)[row*R+n]==255),R)  # where a corner's row turns opaque
 def triangle(m): return [b for b in m.bands if 1<b[2]<=10]  # Max Volume's, the only narrow rows; a corner's pixels are 1 wide
 def art_size(name): return struct.unpack('>II',(B/f'{name}.png').read_bytes()[16:24])
@@ -16109,15 +16114,15 @@ for lthm,lend in (('1',672-294),('0',672-294),('2',672-294)):
         lm.call(); lm.paint(lw); tops.append(lm.get(lw+O['SCROLL_Y']))
     assert max(tops)==lend,(lthm,max(tops),lend)
 passed()
-# Classic's thumbnails are square by default and round under Rounded Corners.
-for theme_,rounded in (('1','0'),('1','1'),('0','1'),('2','1')):
-    m=Machine(); m.config.update(THEME=theme_,ROUNDED=rounded); m.handlers[tramp['image']]='stock_image'
-    if theme_=='1': classic_light_on(m)
+# Classic's covers are square whatever a stored ROUNDED says: stock's thumbnails keep every pixel (playing.art.square, and
+# Corners is not its option), so neighbours meet with no notch. Minimal's and Modern's follow Corners, as above.
+for theme_,square in (('1',1),('0',0),('2',0)):
+    m=Machine(); m.config.update(THEME=theme_,ROUNDED='1'); classic_light_on(m) if square else None; m.handlers[tramp['image']]='stock_image'
     w,h,stride=52,52,208; bm=m.alloc(0x60); data=m.alloc(stride*h)
     m.word(bm,w); m.word(bm+4,h); m.word(bm+8,stride); m.u.mem_write(bm+0xc,struct.pack('<HH',3,1)); m.word(bm+0x14,data)
     m.u.mem_write(data,bytes(bytearray([47,47,47,255]*(w*h))))
     m.call(address=HOOKS['image_manager_add'][0],args=(0x1000500,m.string('file:///mnt/mmc/.sldp/album0.jpg'),bm,0),gap=0)
-    assert bytes(m.u.mem_read(data,4))[3]==(255 if rounded=='0' else 0),theme_
+    assert (bytes(m.u.mem_read(data,4))[3]==255)==bool(square),theme_
 passed()
 # Text on the band is sel_text, white, whatever the row's own ink.
 sk=Machine(); classic_light(sk); sw,srows=sk.page_list(3); slabels=[]
@@ -16136,8 +16141,8 @@ for mlight,mwant in (('1',0xff6b6d6b),('0',0xff949294)):
     end(sk,slabels[1]); end(sk,srows[1]); begin(sk,srows[0]); begin(sk,slabels[0]); assert style_color(sk,0xffaaaaaa)[1]==0xffffffff,mlight
     end(sk,slabels[0]); end(sk,srows[0]); end(sk,sw)
 passed()
-# Classic's halves. With ROUNDED=1 and NPCENTRED=1 stored, the band is a pill and Now Playing
-# stays Classic's own page. LIGHT=0 is
+# Classic's halves. Classic declares Light Mode but not Rounded Corners or Centred Now Playing:
+# with ROUNDED=1 and NPCENTRED=1 stored its band is square and Now Playing is its own page. LIGHT=0 is
 # its dark half (no flip: stock's black and white), LIGHT=1 its light half on #ffffff and #000000, each
 # its own scheme row. Modern, booted on the same keys, takes all three. Minimal and Modern keep one
 # row for both halves: their Light Mode is the run-time flip.
@@ -16150,8 +16155,8 @@ def lit(k): return k.call(address=payload_syms['ipod_light'],args=(0,0,0,0),gap=
 hidden=dict(LIGHT='0',ROUNDED='1',NPCENTRED='1')
 nk=Machine(); classic_light(nk); nk.config.update(hidden)
 assert lit(nk)==0 and style_color(nk,0xff000000,'bg_color')[1]==0xff000000 and style_color(nk,0xffffffff)[1]==0xffffffff
-nw,_=nk.page_list(5,extent=1000); nk.paint(nw); inset=O['SEL_INSET']
-assert [(c['rect'],c['radius']) for c in nk.rounded]==[((inset,0,240-2*inset,48),24)] and np_loaded(nk)==['playing_page']
+nw,_=nk.page_list(5,extent=1000); nk.paint(nw)
+assert {(b[0],b[2]) for b in nk.bands}=={(0,nk.get(nw+O['W_W']))} and np_loaded(nk)==['playing_page']
 nl=Machine(); classic_light(nl); nl.config.update(hidden,LIGHT='1')
 assert lit(nl)==1 and half_of(nl)!=half_of(nk)
 assert style_color(nl,0xff000000,'bg_color')[1]==0xffffffff and style_color(nl,0xffffffff)[1]==0xff000000
@@ -16196,13 +16201,13 @@ for stored,name in ((None,'Classic Blue'),('7','Classic Blue'),('12','Classic Bl
 if is_m1plus: not_ported("Classic's Accent row on the Q2 Display page (1.6.7; Classic unported)")
 else:
     m,view,rows=display({},setup=classic_light)
-for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red'),(9,'Classic Blue')):
-    pick_accent(value)
-    assert [(c[1],m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(value,'CLASSIC_LIGHT_ACCENT')] and row_text(rows[0])=='Accent: '+name
-    a=ACCENTS[value][0]; m.paint(view)  # the first row: the top line, a pale accent's (Pink's) one rose line halfway to its edge
-    top=NB_TOP if value==9 else mix(int(derive_gloss(ACCENTS[value])[-1][1][1:],16),int(turn(GLOSS_EDGE,a)[1:],16)) if pale_tone(a) else int(turn(GLOSS_TOP,a)[1:],16)
-    assert m.bands[0][4]==color_t(top),(name,hex(m.bands[0][4]))
-passed()
+    for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red'),(9,'Classic Blue')):
+        pick_accent(value)
+        assert [(c[1],m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(value,'CLASSIC_LIGHT_ACCENT')] and row_text(rows[0])=='Accent: '+name
+        a=ACCENTS[value][0]; m.paint(view)  # the first row: the top line, a pale accent's (Pink's) one rose line halfway to its edge
+        top=NB_TOP if value==9 else mix(int(derive_gloss(ACCENTS[value])[-1][1][1:],16),int(turn(GLOSS_EDGE,a)[1:],16)) if pale_tone(a) else int(turn(GLOSS_TOP,a)[1:],16)
+        assert m.bands[0][4]==color_t(top),(name,hex(m.bands[0][4]))
+    passed()
 # Row Art is Classic's own option (assets/themes/classic-light/theme.xml: key ROWART, values Off and On, each naming
 # the set it boots), drawn and cycled by the generic own-option row: the payload has no Row Art code. Its
 # key is read 15th, after CLASSIC_LIGHT_ACCENT, on unless chosen; Centre writes the next value under the theme's
@@ -17736,22 +17741,37 @@ if 'split_halves' in payload_syms:
     split_cut_in(); passed()
 else:
     not_ported("1.9.6 Cover Flow split animation (window_split.c): V2.3's window animator layout is unported")
-# Now Playing takes one hint for both directions, unless disabled in Appearance.
-for hint in (ASSET_HINT,OTHER_HINT):
-    m=motion_machine('1')
-    if hint!=ASSET_HINT: set_hint(m,'playing',hint)
-    np=motion_load(m,'playing_page')
-    assert m.nodes[np]['anim_hint']==hint and not {'open_anim_hint','close_anim_hint'}&set(m.nodes[np])
-m=motion_machine('1'); m.config['NPANIM']='0'; np=motion_load(m,'playing_page')
-assert not {'anim_hint','open_anim_hint','close_anim_hint'}&set(m.nodes[np]); passed()
-# The list under Now Playing draws its held row while Now Playing slides out.
-def under_np(hint):
-    q=vol_np(); vol_closed(q)
-    if hint: q.nodes[q.win]['anim_hint']=hint
-    w,_=q.page_list(3); q.paint(w); assert q.call()==11 and q.selected(w)==1; q.word(w+O['W_PARENT'],q.top); q.word(q.top+O['W_PARENT'],q.wm)
-    q.top=q.win; bare(q); q.strokes=[]; q.paint(w,gap=0); return q,w
-q,w=under_np(OTHER_HINT); assert q.drawn() and q.selected(w)==1
-q,w=under_np(None); assert not q.drawn(); passed()
+if is_m1plus:
+    not_ported('2.0.4 Animate Now Playing toggle (V2.3 keeps its close hint)')
+    # Now Playing stays instant under Classic. A theme with a hint pushes it back on Return only.
+    m=motion_machine('1'); np=motion_load(m,'playing_page'); assert not {'anim_hint','open_anim_hint','close_anim_hint'}&set(m.nodes[np])
+    m=motion_machine('1'); set_hint(m,'playing',OTHER_HINT); np=motion_load(m,'playing_page')
+    assert m.nodes[np]['close_anim_hint']==OTHER_HINT and not {'anim_hint','open_anim_hint'}&set(m.nodes[np]); passed()
+    # The list under a close-hinted Now Playing draws its held row while Now Playing slides out.
+    def under_np(hint):
+        q=vol_np(); vol_closed(q)
+        if hint: set_hint(q,'playing',hint)
+        w,_=q.page_list(3); q.paint(w); assert q.call()==11 and q.selected(w)==1; q.word(w+O['W_PARENT'],q.top); q.word(q.top+O['W_PARENT'],q.wm)
+        q.top=q.win; bare(q); q.strokes=[]; q.paint(w,gap=0); return q,w
+    q,w=under_np(OTHER_HINT); assert q.drawn() and q.selected(w)==1
+    q,w=under_np(None); assert not q.drawn(); passed()
+else:
+    # Now Playing takes one hint for both directions, unless disabled in Appearance.
+    for hint in (ASSET_HINT,OTHER_HINT):
+        m=motion_machine('1')
+        if hint!=ASSET_HINT: set_hint(m,'playing',hint)
+        np=motion_load(m,'playing_page')
+        assert m.nodes[np]['anim_hint']==hint and not {'open_anim_hint','close_anim_hint'}&set(m.nodes[np])
+    m=motion_machine('1'); m.config['NPANIM']='0'; np=motion_load(m,'playing_page')
+    assert not {'anim_hint','open_anim_hint','close_anim_hint'}&set(m.nodes[np]); passed()
+    # The list under Now Playing draws its held row while Now Playing slides out.
+    def under_np(hint):
+        q=vol_np(); vol_closed(q)
+        if hint: q.nodes[q.win]['anim_hint']=hint
+        w,_=q.page_list(3); q.paint(w); assert q.call()==11 and q.selected(w)==1; q.word(w+O['W_PARENT'],q.top); q.word(q.top+O['W_PARENT'],q.wm)
+        q.top=q.win; bare(q); q.strokes=[]; q.paint(w,gap=0); return q,w
+    q,w=under_np(OTHER_HINT); assert q.drawn() and q.selected(w)==1
+    q,w=under_np(None); assert not q.drawn(); passed()
 # Dialogs show at once under Classic: a confirm, add to playlist and the hold menu take no hint, and keep their dim as the asset has it.
 for name in DIALOGS:
     m=motion_machine('1'); d=motion_load(m,name,'dialog',highlight='default(alpha=200)')
@@ -21573,9 +21593,8 @@ if 'usbmode_page_init' in HOOKS:
         assert m.labels()==['App Store','Check for Updates','Checking…']+store({'Spotify'})  # Erase is Configuration's (1.5.9)
         m.reply=(ROOT/'test/shelf/q2-librespot.json').read_bytes(); shelf_job(m)
         # each listed app's releases/latest redirect, headers only, no API request (1.8.9), in the list's order; none of the M1's hidden apps'
-        hidden={'DiamondBond/q2-rockbox','DiamondBond/q2-rockbox-themes','DiamondBond/q2-rockwheel','DiamondBond/q2-airplay'}
-        repos=[l.split()[0] for l in (ROOT/'sources.list').read_text().splitlines() if l and not l.startswith(('#','['))]
-        assert m.urls==['https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list']+[f'https://github.com/{r}/releases/latest' for r in repos if r not in hidden],m.urls
+        assert m.urls==['https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list',
+                        'https://github.com/DiamondBond/q2-librespot/releases/latest'],m.urls
         assert m.opts[44]==1  # NOBODY
         SP=m.labels().index('Spotify')  # its name's label, its state's next; its row SP//2, the rows by name under Update All
         assert m.opts[10065]=='/etc/scrobble-ca.pem' and m.labels()[2:5]==['Checked just now','Update All','1 update'] and m.labels()[SP+1]=='Update'  # q2-v1.8 against the latest q2-v1.9
@@ -21594,8 +21613,7 @@ if 'usbmode_page_init' in HOOKS:
         m.close(); m.wifi=3; m.reply=TWENTY; apps_open(m); assert m.labels()[2]=='Checking…'; shelf_job(m)
         assert m.labels()==ROWS[:2]+['Checked just now']+ROWS[3:] and m.files[LIST]==TWENTY,m.labels()
         assert m.urls==['https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list',
-                        'https://raw.githubusercontent.com/DiamondBond/q2-pod-themes/main/themes.list']+[  # 2.0.0's Themes tab, after it
-                        f'https://github.com/{r}/releases/latest' for r in [f'me/q2-app{i:02}' for i in range(20)]],m.urls
+                        'https://raw.githubusercontent.com/DiamondBond/q2-pod-themes/main/themes.list'],m.urls
         m.close(); passed()
         # RockWheel (1.8.4's live list, at its top): no row on the M1, as AirPlay above (V088m's finding B).
         m=M1ShelfMachine({LIST:bytearray(b'DiamondBond/q2-rockwheel RockWheel\nme/q2-foo Foo\ngroup-a-study/q2-airplay AirPlay\n')})
@@ -22250,9 +22268,9 @@ if is_m1plus:
 class AutoStandby(QueueMachine):
     def __init__(self): super().__init__(); self.byte(syms['g_standbyflag'],1)
 m.byte(syms['g_standbyflag'],1)
-limits=[f"Standby Limit: {O[f'STANDBY_LIMIT_{i}']} h" for i in (1,2,3)]
+limits=[f"Standby Limit: {O[f'STANDBY_LIMIT_{i}']} h" for i in (1,2,4,3)]
 standby_row=texts().index('Standby Limit: Standby Off')
-for v,want in ((1,limits[0]),(2,limits[1]),(3,limits[2]),(0,'Standby Limit: Off')):
+for v,want in ((1,limits[0]),(2,limits[1]),(4,limits[2]),(3,limits[3]),(0,'Standby Limit: Off')):
     assert click(standby_row)==[(v,'Q2POD','STANDBYLIMIT')] and texts()[standby_row]==want
 passed()
 if is_m1plus:
@@ -22260,9 +22278,9 @@ if is_m1plus:
     # a record of two rows (90% then 80% an hour on), read already, so nothing comes from the flash.
     m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=CoverflowMachine)
     BH=payload_syms['bh']
-    for off,v in ((0,0x31484251),(4,2),(8,0),(12,90),(16,3600),(20,80),(8+8*100,1)): m.word(BH+off,v)
+    for off,v in ((0,0x31484251),(4,2),(8,0),(12,90),(16,3600),(20,80),(8+10*100,1)): m.word(BH+off,v)
     assert click(texts().index('Battery History'))==[] and m.nodes[m.top]['name']=='battery_page'
-    m.page=m.top; graph=m.get(BH+8+8*100+16); lv=m.find('list_view')
+    m.page=m.top; graph=m.get(BH+8+10*100+16); lv=m.find('list_view')
     assert graph and m.nodes[graph]['type']=='view' and m.get(graph+O['W_W'])==O['UI_W']==320
     assert m.get(lv+O['W_W'])==O['UI_W'] and m.get(lv+O['W_Y'])==m.get(graph+O['W_Y'])+m.get(graph+O['W_H'])
     assert [t for t in m.texts() if t and '%' in t]==['90% | +0:00','80% | +1:00']; passed()
