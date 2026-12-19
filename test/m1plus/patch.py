@@ -1094,7 +1094,7 @@ def passed(tally=[0]):  # tally counts again, out of a scenario's reach: one tha
 def theme_at(m): return m.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0)&0xffffffff
 def set_motion(m,kind,ms,easing):  # the active theme's motion row for a widget kind (motion_t, THEME_MOTION_OFF)
     m.u.mem_write(theme_at(m)+THEME_MOTION_OFF+8*(MOTION_WINDOW+MOTION_WIDGET).index(kind)+4,struct.pack('<HB',ms,easing))
-def set_hint(m,kind,hint): m.word(theme_at(m)+THEME_MOTION_OFF+8*MOTION_WINDOW.index(kind),m.string(hint))  # a window kind's hint, as a theme with one has
+def set_hint(m,kind,hint): m.word(theme_at(m)+THEME_MOTION_OFF+8*MOTION_WINDOW.index(kind),m.string(hint) if hint is not None else 0)  # a window kind's hint, as a theme with one has
 def classic_light(m):  # Classic (THEME=1): its light half unless LIGHT is stored
     m.config['THEME']='1'; m.config.setdefault('LIGHT','1'); return m
 def classic_light_new(cls,**kw):  # a Classic cls machine: THEME is stored before its constructor reads it (QueueMachine's does)
@@ -17746,14 +17746,14 @@ else:
 if is_m1plus:
     not_ported('2.0.4 Animate Now Playing toggle (V2.3 keeps its close hint)')
     # A theme's hint applies only when closing Now Playing.
-    m=motion_machine('1'); set_hint(m,'playing',''); np=motion_load(m,'playing_page')
+    m=motion_machine('1'); set_hint(m,'playing',None); np=motion_load(m,'playing_page')
     assert not {'anim_hint','open_anim_hint','close_anim_hint'}&set(m.nodes[np])
     m=motion_machine('1'); set_hint(m,'playing',OTHER_HINT); np=motion_load(m,'playing_page')
     assert m.nodes[np]['close_anim_hint']==OTHER_HINT and not {'anim_hint','open_anim_hint'}&set(m.nodes[np]); passed()
     # The list under a close-hinted Now Playing draws its held row while Now Playing slides out.
     def under_np(hint):
         q=vol_np(); vol_closed(q)
-        if hint: set_hint(q,'playing',hint)
+        set_hint(q,'playing',hint)
         w,_=q.page_list(3); q.paint(w); assert q.call()==11 and q.selected(w)==1; q.word(w+O['W_PARENT'],q.top); q.word(q.top+O['W_PARENT'],q.wm)
         q.top=q.win; bare(q); q.strokes=[]; q.paint(w,gap=0); return q,w
     q,w=under_np(OTHER_HINT); assert q.drawn() and q.selected(w)==1
