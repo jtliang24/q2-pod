@@ -23,7 +23,7 @@ class PlaybackMachine(QueueMachine):
         self.allocations = 0; self.write_opens = 0; self.time_reads = 0; self.eq_boots = 0
         self.path_comparisons = 0; self.library_modes = []; self.fetched = 0  # library rows the queries staged
         self.missing = set(); self.starts = []; self.stops = 0; self.seek = None; self.stock_resume = None
-        self.handlers.pop(syms['mclLoadPlayList'], None)
+        self.stock_load=1  # Now Playing's player_start copies the queue synchronously
         # EQ storage uses FP64 odd registers Unicorn cannot execute; test/peq.py checks the real reset.
         self.handlers[ps['peq_boot']] = 'p:eq_boot'
         if 'stock_memory_trampoline' in ps: self.handlers[ps['stock_memory_trampoline']] = 'p:fallback'
@@ -67,8 +67,9 @@ class PlaybackMachine(QueueMachine):
         elif name=='eq_boot': self.eq_boots+=1
         elif name=='calloc':  # 'sql' fails songs_by_path's: any byte buffer but the snapshot's own
             self.allocations+=1
-            ret=0 if (self.fail=='alloc' or (self.fail=='lookup' and a==len(self.library_rows) and b==8) or
+            ret=0 if (self.fail=='alloc' or (self.fail=='lookup' and b==8) or
                       (self.fail=='sql' and b==1 and a!=len(self.files['/mnt/data/ringnav-queue']))) else self.alloc((a*b+7)&~3)
+            if self.fail=='folders' and b==8: self.fail='lookup'  # the folder set is the second 8-byte table
         elif name=='memcmp':
             x,y=bytes(u.mem_read(a,c)),bytes(u.mem_read(b,c)); ret=(x>y)-(x<y)
         elif name=='strcmp':
@@ -447,14 +448,15 @@ assert r.fn('ringnav_memory',r.deque([]))>=0 and r.seek==0
 r=PlaybackMachine(files); assert r.fn('ringnav_memory',r.deque([]))==-1
 # A failed index or SQL allocation must leave the snapshot and existing queue intact; the SQL's
 # fails before any query.
-for fail in ('lookup','sql'):
+for fail in ('lookup','folders','sql'):
     r=PlaybackMachine(files); r.byte(syms['g_memory_play'],2); r.fail=fail
+    if fail=='folders': r.library_rows=r.library_rows[:2]  # only part of the queue found
     before=r.names(); assert r.fn('ringnav_memory',r.deque([]))==-1 and r.names()==before and r.files==files
     assert (r.fetched==0)==(fail=='sql'), (fail,r.fetched)
 # An empty library still restores files found by the stock directory fallback.
 r=PlaybackMachine(files); r.byte(syms['g_memory_play'],2)
 r.found=list(r.library_rows); r.library_rows=[]
-assert r.fn('ringnav_memory',r.deque([]))==want and len(r.names())==7
+assert r.fn('ringnav_memory',r.deque([]))==want and r.names()==['a2','b1','a1','cue1','cue2','solo','a1']
 # Larger restored queues must not compare every saved path with the whole library, nor read the
 # library: only its rows of the saved paths.
 tracks=[(str(i),f'/perf/{i:04}.flac','Album',1,i,0,0) for i in range(256)]
@@ -464,6 +466,12 @@ r.library_rows.reverse(); r.byte(syms['g_memory_play'],2)
 assert r.fn('ringnav_memory',r.deque([]))==191 and r.names()==[str(i) for i in range(256)]
 assert r.fetched==256 and r.path_comparisons < 256*32, (r.fetched,r.path_comparisons)
 print('256-track restore path comparisons:',r.path_comparisons)
+# The same queue outside the library, with the directory in reverse order.
+r=PlaybackMachine(m.files); r.budget=10000000; r.install(tracks); r.byte(syms['g_memory_play'],2)
+r.listings['/perf']=r.library_rows[::-1]; r.library_rows=[]
+assert r.fn('ringnav_memory',r.deque([]))==191 and r.names()==[str(i) for i in range(256)]
+assert r.fetched==0 and r.path_comparisons < 256*32, (r.fetched,r.path_comparisons)
+print('256-track unindexed restore path comparisons:',r.path_comparisons)
 # A saved path with a quote in it comes back from the library too, not only from its folder.
 tracks=[('quote',"/Q/Don't.flac",'Q',1,1,0,0),('plain','/Q/02.flac','Q',1,2,0,0)]
 m=PlaybackMachine(); m.install(tracks,1); m.options(1,5,0); m.fn('playback_save')
@@ -611,6 +619,7 @@ for folder in (0,1):
     m=PlaybackMachine(); all=m.deque(list(m.items(m.get(syms['mcl_pdeqplaylist']))))
     assert m.fn('playback_groups',all,folder)==1
     assert m.mcl('MCL_TYPE')==0xf001 and m.opened[-1][3]==0xf001
+    assert m.get(ps['playback_loads'])==1 and m.mcl('MCL_POS')==m.opened[-1][2]
     checks+=1
 
 # V1 snapshots (pre-1.0, no queue class) and a bad class are refused.
