@@ -8185,3 +8185,31 @@ Songs. Go to Album isn't offered on an album's own songs, so no tapped path puts
 artist's album; the emulator test covers that case. Albums showed placeholder covers for the
 artist's three albums until scrolled, as the artist page did on the V0D5m pass. Screen Off and
 the config are restored; the queue is now Tug Of War.
+
+## 2.0.5-m1.1 (Dec 20)
+
+The user (Dec 20): run the release book for 2.0.5. The release carries what `staging` had at 0bb61bd3:
+the upstream 2.0.1–2.0.5 syncs and the V0D5m pass fixes, on stock V2.3.
+
+**Changelog:** ba40efa2 replaced the unpublished 2.0.3-m1.1 entry (c8984b5e, never released) with
+2.0.5-m1.1. It lists upstream's changes since 2.0.0 that run on the M1 Plus, the Soloify 0.0.3
+package and its rollback note, and the Go to Back fix (95ec651d), since 2.0.0-m1.1 has the bug. It
+keeps the "Not on the M1 Plus yet" bullet.
+
+**Flash:** skipped, at the user's choice. The release build is V0DBm's code with only the changelog
+changed, and V0DBm was device-checked on Dec 20. The M1 stays on V0DBm, which keeps q2remote, so
+Network update can be tried against the published release.
+
+**Package** (`tools/release_m1.py package`, from `work/gatetree` at ba40efa2, stock V2.3's ZIP,
+`work/release/2.0.5-m1.1`, log `work/release/2.0.5-m1.1.log`): `V2051`. It built twice with
+byte-identical `update.bin` (`582f6a24…`, 59,392,000 bytes). The release gates (peq, audit, patch,
+boot, playback, m4b, faults, ldac) and `test/release_m1.py` passed; patch and boot took about 6 and
+7 minutes. `source_sha256` is `6d7da549…`. The log's "Published:" line is from
+`test/release_m1.py`, which fakes the upload.
+
+**Released:** `staging` pushed (0bb61bd3 to ba40efa2). The draft was verified: one asset,
+`update.bin`, downloaded back and compared, and GitHub's digest `sha256:582f6a24…` matches
+`release.json`. It was published on Dec 20 (05:48Z) as Latest. The tag `2.0.5-m1.1` is ba40efa2,
+and `main` moved from a52bfc9b to ba40efa2.
+
+**Network update, end to end:** not yet run. The user will try it from V0DBm against this release.
