@@ -562,11 +562,10 @@ class Machine:
             x,y=signed(self.get(b)),signed(self.get(b+4))
             while a:  # stock's: each one's own offset (widget_get_offset) too, the first one's included
                 if self.nodes.get(a,{}).get('type')=='scroll_view': x+=signed(self.get(a+O['SCROLL_X'])); y+=signed(self.get(a+O['SCROLL_Y']))
-                # V2.3's adds each widget's own get_offset, the widget's too: a scroll_view's
-                # (SCROLL_X, SCROLL_Y) and a table_client's (0, TABLE_TOP), pinned below
+                # V2.3's adds each widget's own get_offset once, the widget's too: a scroll_view's
+                # (SCROLL_X, SCROLL_Y), added above, and a table_client's (0, TABLE_TOP), pinned below
                 t=self.nodes.get(a,{}).get('type') if is_m1plus else None
-                if t=='scroll_view': x+=signed(self.get(a+O['SCROLL_X'])); y+=signed(self.get(a+O['SCROLL_Y']))
-                elif t=='table_client': y+=signed(self.get(a+O['TABLE_TOP']))
+                if t=='table_client': y+=signed(self.get(a+O['TABLE_TOP']))
                 x-=signed(self.get(a+O['W_X'])); y-=signed(self.get(a+O['W_Y']))
                 a=self.get(a+O['W_PARENT'])
             self.word(b,x); self.word(b+4,y); ret=0
@@ -5777,6 +5776,7 @@ if is_m1plus:
     word=lambda a: struct.unpack('<I',bytes(code(a,4)))[0]
     to_local=syms['widget_to_local']
     assert word(to_local+0x34)==0x8e220000|O['W_VT'] and word(to_local+0xac)==0x8c590034  # lw vt; lw get_offset
+    assert [word(to_local+i) for i in range(0,0xdc,4)].count(0x0320f809)==1  # one jalr: each offset added once
     for vt,loads in ((syms['g_scroll_view_vtable'],[0x8c620000|O['SCROLL_X'],0x8c620000|O['SCROLL_Y']]),
                      (syms['g_table_client_vtable'],[0x8c620000|O['TABLE_TOP']])):
         body=[word(word(vt+0x34)+i) for i in range(0,0x60,4)]
@@ -11152,6 +11152,14 @@ if 'mclLoadExLyric' in HOOKS:
     assert tap_line(m,top+29)==[('player_seek_time',9)] and full_on(m)
     m.word(PLAY_STATUS,3)
     assert tap_line(m,top+29+38)==[('mclSetSeek',9)] and full_on(m); passed()
+    if is_m1plus:  # V0D5m on the device: Tell Me followed to its fourth line, paused; the fifth seeked to the third,
+        # the fourth found none (a widget_to_local stand-in that added the view's offset twice hid it)
+        m=centred(lines=[(t,'x'*(16*k-2)) for t,k in ((5,2),(11,4),(17,2),(25,3),(34,3),(45,1))],playtime=26); m.tap(); settle(m)
+        first=lambda i: line_y(m,i)-m.get(m.lyric_row(i)+O['W_H'])//2+29  # line i's first row
+        assert y(m)>200 and [m.get(m.lyric_row(i)+O['W_H']) for i in range(5)]==[SLOT+38,SLOT+3*38,SLOT+38,SLOT+76,SLOT+76]
+        m.word(PLAY_STATUS,3)
+        assert tap_line(m,first(4))==[('mclSetSeek',34)] and full_on(m)
+        assert tap_line(m,first(3))==[('mclSetSeek',25)] and full_on(m); passed()
     # Unsynced lines: full screen and back without a seek.
     m=centred(lines=((FAR,'x'*15),(FAR,'Two two'),(FAR,'Three'))); settle(m); m.tap(); settle(m); assert full_on(m)
     assert tap_line(m)==[] and not full_on(m); passed()

@@ -601,9 +601,6 @@ int lyrics_at(widget_t *lrc, int x, int y) {
     if (!lyrics_on(lrc)) return -1;
     int xy[2] = { x, y };
     widget_to_local(lrc, xy);
-#if M1PLUS /* V2.3's adds the view's own offset once more (m1plus_nav_lp_entry.c) */
-    xy[0] -= I(lrc, SCROLL_X), xy[1] -= I(lrc, SCROLL_Y);
-#endif
     if ((unsigned)(xy[0] - I(lrc, SCROLL_X)) >= (unsigned)I(lrc, W_W) ||
         (unsigned)(xy[1] - I(lrc, SCROLL_Y)) >= (unsigned)I(lrc, W_H))
         return -1;
