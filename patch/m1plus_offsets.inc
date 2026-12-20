@@ -795,6 +795,11 @@ static inline int arc_out(int r, int y) {
  * artist_tab). */
 #define CLASS_ARTIST_ALBUMS 0xff01
 #define CLASS_ARTISTS 0xf004     /* the Artists list: a row opens album_page with {0xf004, record} (0x537904) */
+/* Each page's own class word, which its init copies from classinfo_save (album_page 0x5264ac,
+ * albuminfo_page 0x5284b4): as the page comes back it reloads with this class if cur_classtype
+ * differs (0x526278, 0x528300). Go to puts both back as its page closes (m1plus_nav_goto.c). */
+#define ALBUM_PAGE_CLASS 0x9812b0
+#define ALBUMINFO_PAGE_CLASS 0x9812c0
 /* The hold menu's Go to (m1plus_nav_goto.c): albuminfo_page is the album's, and an artist's albums are
  * album_page with classinfo CLASS_ARTIST_ALBUMS, the Albums list's own page too */
 #define GOTO_ALBUM_PAGE "albuminfo_page"

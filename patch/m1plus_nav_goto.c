@@ -9,12 +9,17 @@
  * goes last in the showlist, which the page's load then replaces with the album's songs. Either
  * page sets cur_classtype and reloads the showlist, which a page underneath draws from again as it
  * comes back (Recent's showed the album's songs on the device), so both are put back as the page
- * closes, as qm_restore puts classinfo back. */
+ * closes, as qm_restore puts classinfo back. So is the class word album_page and albuminfo_page
+ * each keep, which the page's init sets and its return reloads with: the artist's album_page left
+ * 0xff01 in Albums', and Back past the album reloaded Albums as the artist. */
 static unsigned goto_class __attribute__((section(".scratch")));
+static unsigned goto_page_class[2] __attribute__((section(".scratch")));
 static void *goto_list __attribute__((section(".scratch")));
 static int goto_restore(void *page, event_t *event) {
     void *list = P(p_deque_showlist, 0);
     I(g_class_type, 0) = (int)goto_class;
+    I(ALBUM_PAGE_CLASS, 0) = (int)goto_page_class[0];
+    I(ALBUMINFO_PAGE_CLASS, 0) = (int)goto_page_class[1];
     if (goto_list && list) {
         deque_clear(list);
         deque_assign(list, goto_list);
@@ -27,6 +32,8 @@ static void m1plus_goto(void *r, int album) {
     void *wm = window_manager(), *page = window_manager_get_top_window(wm),
          *list = P(p_deque_showlist, 0);
     goto_class = (unsigned)I(g_class_type, 0);
+    goto_page_class[0] = (unsigned)I(ALBUM_PAGE_CLASS, 0);
+    goto_page_class[1] = (unsigned)I(ALBUMINFO_PAGE_CLASS, 0);
     if (goto_list) deque_destroy(goto_list);
     goto_list = list ? _create_deque("stSongInfo") : 0;
     if (goto_list) {

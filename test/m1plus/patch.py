@@ -5846,12 +5846,16 @@ m=KeepsMachine(cls=0xf004,page='localclass_page'); m.found=m.found[:1]; assert m
 # Go to album fills the album query as Now Playing's Album info and opens playerjumpinfo_page; Go to
 # artist opens artistinfo_page with {class, record}. Closing either puts the browsing state back.
 # M1 Plus: V2.3's pages (m1plus_nav_goto.c): albuminfo_page with the record copied last into the
-# showlist, as its row; album_page with {CLASS_ARTISTS, record}; closing puts cur_classtype back too.
-info=syms['g_local_classinfo_save']
+# showlist, as its row; album_page with {CLASS_ARTISTS, record}; closing puts cur_classtype back too,
+# and each page's class word, which the opened page's init overwrote: Back past the album reloaded
+# Albums as the artist.
+info=syms['g_local_classinfo_save']; slots=(O.get('ALBUM_PAGE_CLASS'),O.get('ALBUMINFO_PAGE_CLASS'))
 for row,want in ((4,'albuminfo_page' if is_m1plus else 'playerjumpinfo_page'),(5,'album_page' if is_m1plus else 'localmusic/artistinfo_page')):
     m=QueueMachine(); m.config['ARTISTCF']='0'; m.u.mem_write(info,bytes(range(256))*3+bytes(144)); before=bytes(m.u.mem_read(info,912))
     held=m.row(2); cls=m.get(syms['g_class_type']); n=len(m.items(m.get(syms['p_deque_showlist']))); shown_before=m.names(m.get(syms['p_deque_showlist']))
+    if is_m1plus: m.word(slots[0],0xf003); m.word(slots[1],0xff11)  # Albums' page, an artist's album
     page=m.top; assert m.run(row,steps=2) is None and m.opened[-1][0]==want and m.top!=page
+    if is_m1plus: m.word(*((slots[0],0xff01) if row==5 else (slots[1],0xff10)))  # the opened page's init
     if row==4 and is_m1plus:
         shown=m.items(m.get(syms['p_deque_showlist'])); assert len(shown)==n+1 and m.opened[-1][1]==n<<16|O['CLASS_ALBUMS']
         assert [m.text(m.get(shown[-1]+O[k])) for k in ('REC_NAME','REC_ALBUM')]==[m.text(m.get(held+O[k])) for k in ('REC_NAME','REC_ALBUM')]
@@ -5866,6 +5870,7 @@ for row,want in ((4,'albuminfo_page' if is_m1plus else 'playerjumpinfo_page'),(5
         if t==O['EVT_WINDOW_CLOSE']: m.call(address=f,args=(ctx,m.event,0,0),gap=0)
     assert m.get(syms['g_class_type'])==(cls if is_m1plus else 0xff10)
     if is_m1plus: assert m.names(m.get(syms['p_deque_showlist']))==shown_before  # the page underneath's list again
+    if is_m1plus: assert [m.get(a) for a in slots]==[0xf003,0xff11]  # so neither reloads as the opened page
     assert bytes(m.u.mem_read(info,912))==before and m.names()==['A','B','C']; passed()
 # A Folder play's Now Playing (FOLDER_PLAY, m1plus_nav_goto.c): one open under the folders closes
 # first, unanimated, and the new one opens over the folders; with none open, it only opens.
