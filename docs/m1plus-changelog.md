@@ -5,16 +5,19 @@ carries and an M1 revision, `<version>-m1.<n>`. `tools/release_m1.py` takes the 
 turns its text into the release notes, as `tools/release.py` does with [changelog.md](changelog.md).
 Upstream's changes are in that file.
 
-- **2.0.3-m1.1**:
-  - Q2 Pod 2.0.3 for Shanling M1 Plus, based on stock V2.3.
-  - Spotify and Soloify use the same card-app host as the Q2. Install Spotify's standalone
-    `.librespot` package from the App Store. Soloify 0.0.3 uses its own `.soloify` ZIP
-    and keeps existing pairing, Delay and Quality.
-  - **Streaming → Soloify → Configuration** follows Account. Changes apply on the
-    next relay connection. Stop and reopen Soloify to apply them immediately.
-  - Double-press Centre on a seekable source's Now Playing page to scrub. Install
-    [Soloify v0.0.2](https://github.com/jtliang24/q2-soloify/releases/tag/v0.0.2)
-    if you roll back to M1 Plus firmware before this release.
+- **2.0.5-m1.1**:
+  - Q2 Pod 2.0.5 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.0 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
+  - Spotify and Soloify are card apps on the same card-app host as the Q2. After you update, install Spotify's `.librespot` package from **Library → App Store**. Soloify 0.0.3 uses its own `.soloify` ZIP and keeps existing pairing, Delay and Quality. Install [Soloify v0.0.2](https://github.com/jtliang24/q2-soloify/releases/tag/v0.0.2) if you roll back to M1 Plus firmware before this release.
+  - **Streaming → Soloify → Configuration** follows Account. Changes apply on the next relay connection. Stop and reopen Soloify to apply them immediately.
+  - Double-press Centre on a seekable source's Now Playing page to scrub.
+  - In **Display → Appearance → Now Playing**, choose **Left**, **Centred** or **Centred 1.x**. Reopen Now Playing to see the change.
+  - In full-screen lyrics, tap a synced line to jump to it. If the song is paused, it stays paused until you press Play.
+  - Page and Now Playing slides take 200 ms.
+  - **Accent: Red**, after Pink, is the red of the red Q2.
+  - The App Store lists **Bandcamp**, **Listen Together**, **Upcoming** and **Yandex Music**.
+  - **Memory Playback** restores long queues faster when the songs are on the card but outside the library.
+  - Library: after **Go to Artist** or **Go to Album**, Back returns through the pages you came from. Albums reopened as the artist's albums.
+  - Not on the M1 Plus yet: a genre's albums in **Library → Genres**, **Song Options** from Now Playing's **⋯**, Export and Import Settings and **Run Setup Again**, the **NOS** digital filter, AirPods listening modes and battery levels, separate Light Mode and Night Shift Auto times, Recently Added albums, card themes' Now Playing artwork and icons, card apps' station lists and Cover Flow, and the rest of the port report (docs/m1plus-unported.md).
 
 - **2.0.0-m1.1**:
   - Q2 Pod 2.0.0 for the Shanling M1 Plus, now based on stock firmware V2.3. Upstream's changes since 1.9.9 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
