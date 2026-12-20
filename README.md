@@ -3,7 +3,7 @@
 <p align="center">
   An unofficial port of <a href="https://github.com/DiamondBond/q2-pod">Q2 Pod</a>, the firmware mod for the Shanling Q2, to the <b>Shanling M1 Plus</b>.<br>
   Q2 Pod's iPod UI, PEQ, Cover Flow, ratings, lyrics, Spotify and more, laid out for the M1 Plus's portrait screen and knob
-  on top of its stock firmware V2.1.
+  on top of its stock firmware V2.3.
 </p>
 
 <p align="center">
@@ -40,40 +40,53 @@
 
 [Q2 Pod](https://github.com/DiamondBond/q2-pod) by DiamondBond patches the Shanling Q2's stock firmware.
 The M1 Plus runs software from the same family (the same CPU, GUI toolkit, audio daemon and library database),
-so this fork builds Q2 Pod's features into the M1 Plus's stock firmware V2.1.
+so this fork builds Q2 Pod's features into the M1 Plus's stock firmware: V2.3 since 2.0.0-m1.1, V2.1 before.
 
 Since 1.7.0-m1.1 the M1 Plus runs **Q2 Pod's iPod UI** as its only UI, as the Q2 does, reflowed for the M1 Plus's
 portrait touchscreen and its knob. The port came first, then the fork went back to following upstream release by
-release. Releases up to 1.5.8-m1.1 kept V2.1's own look, with Q2 Pod's features behind a **Q2 Pod** card on Home.
+release. Releases up to 1.5.8-m1.1 kept the stock look, with Q2 Pod's features behind a **Q2 Pod** card on Home.
 
 Each release carries an upstream Q2 Pod release and an M1 revision: `1.4.2-m1.1` is Q2 Pod 1.4.2's first M1 Plus build.
 The fork follows upstream by merging each of its release tags.
 
 ## Features
 
-- **The iPod UI:** Home as **Split** (the playing album's cover over the menu), **Full** or **Carousel**; a status bar
-  with a back chevron on every page; the iPod's rows in Settings and the Library; its Now Playing, or V2.1's with
-  **Centred Now Playing**; Quick Settings and confirm sheets; the **Minimal** and **Modern** themes, in Light Mode or
-  dark, with your accent; and **Knob: Navigation**, the knob moving through the rows.
-- **Library:** Shuffle, Ratings, Most Played, Long Songs, Recently Added, Podcasts, Audiobooks, Photos, Books, Videos
-  and Cover Flow. Podcasts, Audiobooks, Photos, Books and Videos only show when their folder is on the card.
-- **EQ:** the 30-band parametric EQ with a live curve, Auto preamp for each sample rate, and **EQ per Output**.
-- **Playback:** Crossfade, ReplayGain, gapless Shuffle Albums and Folders, a queue that survives a reboot, and View Queue.
-- **Ratings:** rate songs and albums 0–5 hearts, then browse Top Rated, Loved and rated albums.
-- **Playlists:** hold a playlist's row to add songs (with a search), move them and remove them.
+- **Home:** **Split** puts the playing album's cover over the menu. **Full** and **Carousel** are the other layouts. The status bar shows the sample rate, the clock and a
+  back chevron on every page.
+- **Now Playing:** the cover, "11 of 33" in the queue, a heart to rate the song and **⋯** for its options, with the
+  controls and View Queue underneath. In **Display → Appearance → Now Playing**, pick **Left**, **Centred** or
+  **Centred 1.x**. Double-press Centre to scrub. In full-screen lyrics, tap a synced line to jump to it.
+- **Cover Flow:** iPod-style covers, with the side covers edge-on. It opens on the playing album and follows it.
+  **Fast Navigation** jumps a year at a time on a fast spin of the knob, a **Position Bar** shows where you are, and
+  **Playlist View: Cover Flow** shows Playlists as covers.
+- **Streaming:** Tidal, AirPlay and the streaming card apps you install, each with its own icon. **Soloify** plays
+  Spotify through Soloist, and Spotify (Premium) installs as a card app. Untick a service in **Configuration** to hide it.
+- **Apps and the App Store:** **Library → App Store** installs card apps from GitHub over Wi-Fi, checks each zip's
+  SHA-256 first, and shows **INSTALL**, **UPDATE** or **INSTALLED** on each row. **Check for Updates** checks them all
+  at once. Apps with a Library row, such as File Browser, Utilities and Vault, are listed under **Library → Apps**.
+- **Themes and knob:** **Minimal** and **Modern**, in Light Mode or dark, with your accent, and Night Shift.
+  **Knob: Navigation** turns the volume knob into list navigation.
+- **Library:** Shuffle, Era, Ratings, Most Played, Long Songs and Hi-Res, plus Podcasts and Audiobooks when their
+  folder is on the card.
+- **EQ:** the 30-band parametric EQ with a live curve, Auto preamp for each sample rate, **EQ per Output**, and presets
+  you can export to and import from the card.
+- **Playback:** Crossfade, ReplayGain, gapless playback and Shuffle Albums and Folders. The queue survives a reboot,
+  and View Queue lists it in play order, with **Save Queue as Playlist**.
+- **Ratings and playlists:** rate songs and albums 0–5 hearts, then browse Top Rated, Loved and rated albums. Hold a
+  playlist's row to add songs (with a search), move them and remove them.
 - **Lyrics and covers:** lyrics from a track's tags, and lyrics and covers found online.
-- **Podcasts and audiobooks:** `.m4b` audiobooks with chapters (including ones split by a CUE sheet), and podcasts resume where you stopped.
-- **Streaming:** Spotify (Premium), Soloify, Internet Radio and AirPlay. **System settings → Apps** installs Spotify, Deezer, Soulseek and File Browser over Wi-Fi.
-- **Lock screen:** a large clock and wallpapers, built-in or your own.
-- **Bluetooth:** LDAC HQ at 990 kbps, and Resume on Connect.
-- **Battery:** Standby Limit powers the player off after a long Standby.
+- **Audiobooks and podcasts:** `.m4b` audiobooks with chapters (including ones split by a CUE sheet), and podcasts
+  resume where you stopped.
+- **Lock screen, Bluetooth and battery:** a large clock and wallpapers, built-in or your own. LDAC HQ at 990 kbps and
+  Resume on Connect. Battery History, and Standby Limit, which powers the player off after a long Standby.
+- **Network update:** **System settings → System Update → Network update** installs new releases over Wi-Fi.
 
-Not on the M1 Plus yet: Theme: Classic, Night Shift and the extra time zones. Games need the wheel and
+Not on the M1 Plus yet: Theme: Classic, the Theme Store and card themes. Games need the wheel and
 aren't planned. [m1plus-unported.md](docs/m1plus-unported.md) lists each one and why.
 
 ## Install
 
-**Requirements:** a Shanling M1 Plus on stock firmware V2.1 (or any build from this repository), a microSD card,
+**Requirements:** a Shanling M1 Plus on stock firmware V2.1 or V2.3 (or any build from this repository), a microSD card,
 a USB-C cable and a computer.
 
 > [!IMPORTANT]
@@ -87,11 +100,12 @@ a USB-C cable and a computer.
 
 ## Using it
 
-- **Touch** works as on stock. Every Q2 Pod page has V2.1's title-bar back button.
-- **Long-press** a row to open the hold menu (Play/Pause's hold on the Q2): Go to Album and Artist, playlist and queue options, and ratings.
-- **Display → Knob: Navigation** turns the volume knob into list navigation: turn to move, press to open, and Previous goes back.
-  It works on Home's cards, the Q2 Pod pages and V2.1's settings pages.
-- **Q2 Pod's settings** live in V2.1's own settings pages: its EQ page opens Q2 Pod's PEQ, and Crossfade and the lock screen have their rows there.
+- **Back:** tap the chevron at the top left of every page. Hold it to return to Now Playing or Home.
+- **Long-press** a row, or hold Play/Pause, to open the hold menu: Go to Album and Artist, playlist and queue options, and ratings.
+- **Knob: Navigation**, the default, turns the volume knob into list navigation: turn to move, press to open, and
+  Previous goes back. **Knob: Volume** keeps it a volume knob. Both are in **Display → Controls**.
+- **Settings** use the iPod's rows. Display's **Appearance**, **Cover Flow** and **Controls** hold the theme, Light Mode,
+  accent, Home, Shortcut and the knob's settings.
 
 ## Updating
 
@@ -103,7 +117,7 @@ The updater refuses the build that's already installed, so only a different one 
 ## Restoring stock firmware
 
 Put the matching Shanling stock `update.bin` at the root of the card and run the same **TF card update**.
-Use V2.3 for builds from this source tree and V2.1 for the 1.9.9-m1.1 release.
+Use V2.3 for 2.0.0-m1.1 and later, and V2.1 for 1.9.9-m1.1 and earlier.
 
 ## For developers
 
@@ -123,8 +137,8 @@ If it has made your player better, consider [supporting Q2 Pod on Ko-fi](https:/
 
 The code, tools, tests, documentation and artwork, Q2 Pod's and this port's, are under the
 [GNU General Public License, version 3](LICENSE) (GPL-3.0-only), as upstream's are from Q2 Pod 1.7.2 on.
-The kernel-side files in `tools/` (`pwm_clock.c`, `pwm_clock.h`, `mcu_pwm_clock.c`, `aic_idle_wait.c`) are
-GPL-2.0-or-later, so they stay compatible with the kernel they build against. The fonts in `assets/fonts` keep their
-own licences: Liberation Sans (OFL, shipped cut down and renamed Q2 Pod Sans) and TeX Gyre Heros (GUST Font License,
-shipped cut down and renamed Q2 Pod Classic Light, see `assets/fonts/README-classic-light.txt`). The Shanling firmware
-included in release images remains Shanling's. Neither Q2 Pod nor this port is affiliated with Shanling.
+The fonts in `assets/fonts` keep their own licences: Liberation Sans (OFL, shipped cut down and unhinted, with a ▶
+added, and renamed Q2 Pod Sans) and TeX Gyre Heros (GUST Font License, shipped cut down and unhinted, with a ▶ added,
+and renamed Q2 Pod Classic Light, see `assets/fonts/README-classic-light.txt`). The Shanling firmware
+included in release images remains Shanling's. Neither Q2 Pod nor this port is affiliated with Shanling or Apple.
+Cover Flow, iPod and AirPlay are trademarks of Apple Inc.
