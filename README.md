@@ -20,6 +20,17 @@
   <b><a href="docs/m1plus-unported.md">Not ported yet</a></b>
 </p>
 
+<p align="center">
+  <img src="assets/screenshots/m1plus/home.png" width="200" alt="Home in Split: the playing album's cover over the menu">
+  <img src="assets/screenshots/m1plus/now-playing.png" width="200" alt="Now Playing with the cover, track, progress bar and controls">
+  <img src="assets/screenshots/m1plus/cover-flow.png" width="200" alt="Cover Flow browsing albums">
+</p>
+<p align="center">
+  <img src="assets/screenshots/m1plus/streaming.png" width="200" alt="Streaming lists Tidal, Podcasts, Soloify, AirPlay and Configuration">
+  <img src="assets/screenshots/m1plus/apps.png" width="200" alt="Library's Apps page lists installed card apps">
+  <img src="assets/screenshots/m1plus/app-store.png" width="200" alt="The App Store's Apps tab with apps to install">
+</p>
+
 > [!NOTE]
 > **Have a Shanling Q2?** This repository is the M1 Plus port. Get Q2 Pod for the Q2 from
 > [DiamondBond/q2-pod](https://github.com/DiamondBond/q2-pod), and report M1 Plus problems
