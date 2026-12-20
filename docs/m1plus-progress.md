@@ -8175,3 +8175,13 @@ Gates: all 25 passed on `V0DBm` from 95ec651d, run from `work/gatetree`
 Device checks: a tap on a line of full-screen lyrics after they have scrolled seeks that line;
 Albums, an album, a song's Go to Artist, then Back three times reaches Albums and the Library; an
 artist's album, a song's Go to Album, then Back returns to that album as it was.
+
+Device check (Dec 20, V0DBm, shots `work/fix/v0dbm-check/`): all passed. Tell Me, paused with
+line 4 lit after the follow: a tap on line 5 sought line 5, a tap on the lit line kept full screen
+and sought it, a tap on line 4 sought line 4. Albums, Dedicated, Go to Artist, then Back went to
+Dedicated, Albums at its scroll, and the Library. An artist's album kept its one-song list after
+Go to Artist and Back, and after Now Playing; All Songs, Go to Album, then Back returned to All
+Songs. Go to Album isn't offered on an album's own songs, so no tapped path puts it over an
+artist's album; the emulator test covers that case. Albums showed placeholder covers for the
+artist's three albums until scrolled, as the artist page did on the V0D5m pass. Screen Off and
+the config are restored; the queue is now Tug Of War.
