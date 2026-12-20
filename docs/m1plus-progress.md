@@ -8130,8 +8130,8 @@ The follow-ups:
 - V2.3's Now Playing calls the shared `np_seek` that chapter and lyric seeks use (`d5c34365`), and
   pages slide over 200 ms as upstream's do (`e2392333`).
 - The new `SHUFFLE_FILL` site is mirrored and classified unported (`f83b6be5`).
-- A lyric tap maps to its line through V2.3's `widget_to_local`, which adds the scroll view's own
-  offset once more than V1.39's; the M1 takes it off again (`cea929cb`).
+- A lyric tap took the scroll view's offset off a second time (`cea929cb`), which the V0D5m pass
+  showed wrong; `42d47759` reverts it (below).
 - The Q2's queue menu keeps upstream's chained `qm_choice = qm_search = 0`. The merge had split it
   into two stores in the other order, which q2compare caught (`08fe4213`).
 - The M1 suites take upstream's new cases (`2c936cb6`), and the M1 copy of the emulator takes the
@@ -8145,3 +8145,33 @@ Against V2001 (`work/release/2.0.0-m1.1/m1plus`), V0D5m changes 678 payload func
 and removes 152 of 2,585. The device checklist for the next pass adds, to 2.0.4's: a tap on a
 lyric line in full-screen lyrics after they have scrolled, chapter seeks, the 200 ms page slides,
 Albums and a genre's lists on V2.3, and the queue menu's rows and pickers.
+
+## The V0D5m pass fixes (Dec 19)
+
+Findings A and B of the V0D5m pass (`work/sync/2.0.5-pass/findings.md`; C closed as intended), one
+commit each on `fix/v0d5m-pass` from `e82c325a`; plan in `.plan/v0d5m-pass-fixes.md`.
+
+| Finding | Commit | What it does |
+|---|---|---|
+| A lyric tap | 42d47759 | `lyrics_at` maps a tap through `widget_to_local` as upstream does, without the M1 block |
+| B Go to's Back | 95ec651d | `m1plus_goto` keeps `album_page`'s and `albuminfo_page`'s class words and puts them back on close |
+
+- **A.** V2.3's `widget_to_local` (0x66dd88) calls each widget's `get_offset` once, as upstream's
+  AWTK does, so the shared code was right. The emulator's stand-in added a scroll view's offset
+  twice, which hid the extra subtraction; it adds it once now, pinned to the one `jalr`. Scrolled
+  taps landed as far above the finger as the lyrics had scrolled: in full screen, line 5 sought
+  line 3 and line 4 found none.
+- **B.** V2.3 has no `artistinfo_page`, so Go to Artist opens a second `album_page` with
+  `{CLASS_ARTISTS, record}`. Its init copies `0xff01` into the page class word that the Albums
+  list also uses (0x9812b0); back in front, Albums reloaded as the artist's albums. Go to Album
+  did the same to `albuminfo_page`'s word (0x9812c0), `0xff11` becoming `0xff10`. The Q2 opens
+  `artistinfo_page`, and Back goes artist, album, Albums, Library.
+
+Dev build: `work/fix/v0d5m-fixes` = `V0DBm`, `update.bin` sha256 `12a7e978…`.
+
+Gates: all 25 passed on `V0DBm` from 95ec651d, run from `work/gatetree`
+(`work/fix/v0d5m-fixes-gates`).
+
+Device checks: a tap on a line of full-screen lyrics after they have scrolled seeks that line;
+Albums, an album, a song's Go to Artist, then Back three times reaches Albums and the Library; an
+artist's album, a song's Go to Album, then Back returns to that album as it was.
