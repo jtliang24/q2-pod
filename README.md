@@ -63,7 +63,9 @@ The fork follows upstream by merging each of its release tags.
   Spotify through Soloist, and Spotify (Premium) installs as a card app. Untick a service in **Configuration** to hide it.
 - **Apps and the App Store:** **Library → App Store** installs card apps from GitHub over Wi-Fi, checks each zip's
   SHA-256 first, and shows **INSTALL**, **UPDATE** or **INSTALLED** on each row. **Check for Updates** checks them all
-  at once. Apps with a Library row, such as File Browser, Utilities and Vault, are listed under **Library → Apps**.
+  at once. Apps with a Library row, such as File Browser, Utilities and Vault, are listed under **Library → Apps**,
+  and games from the **Games** tab under **Library → Games**. The App Store's apps and games are written for the Q2.
+  Most work on the M1 Plus, but that isn't guaranteed, and ones that lean on the Q2's wheel may not work as expected.
 - **Themes and knob:** **Minimal** and **Modern**, in Light Mode or dark, with your accent, and Night Shift.
   **Knob: Navigation** turns the volume knob into list navigation.
 - **Library:** Shuffle, Era, Ratings, Most Played, Long Songs and Hi-Res, plus Podcasts and Audiobooks when their
@@ -81,8 +83,8 @@ The fork follows upstream by merging each of its release tags.
   Resume on Connect. Battery History, and Standby Limit, which powers the player off after a long Standby.
 - **Network update:** **System settings → System Update → Network update** installs new releases over Wi-Fi.
 
-Not on the M1 Plus yet: Theme: Classic, the Theme Store and card themes. Games need the wheel and
-aren't planned. [m1plus-unported.md](docs/m1plus-unported.md) lists each one and why.
+Not on the M1 Plus yet: Theme: Classic, the Theme Store and card themes.
+[m1plus-unported.md](docs/m1plus-unported.md) lists each one and why.
 
 ## Install
 
