@@ -8277,3 +8277,30 @@ By hand (Dec 21-22): the boot logo is V2.3's stock splash (now an unported row).
 connected its buttons work, but the Bluetooth page shows only its toggle: no device list, no Q2 Pod
 rows and no Headset Button Test (finding A, work/sync/2.0.6-pass/findings.md, to plan). Whether
 2.0.5-m1.1 did the same is unknown.
+
+## The V0DKm pass fix (Dec 22)
+
+Finding A of the V0DKm pass (`work/sync/2.0.6-pass/findings.md`), one commit on `fix/v0dkm-pass`
+from `8e82b4be`.
+
+| Finding | Commit | What it does |
+|---|---|---|
+| A Bluetooth page | 3823b6ac | the Headset Button Test row sizes and places its own list_item on the M1, not the list |
+
+- **A.** 2.0.6's Headset Button Test row (built in `ringnav_btrows` only with a headset linked)
+  took its label's grandparent as the row: the Q2's label sits in a list_button inside a list_item,
+  but V2.3's (`list_row_core`) sits in the list_item itself, so the grandparent was the Bluetooth
+  list. Each build of the page resized the list to 78 px, leaving the toggle, and restacked it.
+  On the M1 the row is now the label's parent, `BT_ROW_H` (64) high, after Q2 Pod's two rows
+  (index 6); the Q2's row stays 78 high at index 8. A new `test/m1plus/patch.py` case links a
+  headset and checks the list's size and place and the row's. `airpods_rows` climbs the same way;
+  AirPods support is unported on the M1, so it never runs there.
+
+Dev build: `work/sync/2.0.6-fixA` = `V0DLm`, `update.bin` sha256 `ffca6216…`.
+
+Checks: a fresh build, `test/m1plus/patch.py` and q2compare passed on `V0DLm` (not the other gates:
+one shared function changed).
+
+Device check (Dec 22, V0DLm, by hand): passed. With a headset connected, Bluetooth shows the device
+list, Resume on connect, Control Device Volume and Headset Button Test. The update was staged over
+q2remote (config backup `/mnt/mmc/.q2/config-before-fixA.ini`); Screen Off stayed 1 min.
