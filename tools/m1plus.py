@@ -642,51 +642,67 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
-    'toolsReplceQuote': ('unported', "2.0.4: V2.3 quote-helper callers and buffer sizes are unmapped"),
-    'toolsFixId3ErrorCode': ('unported', "2.0.4: V2.3 keeps stock tag text decoding"),
-    'systemset_reset_page_init': ('unported', "2.0.4: V2.3 keeps stock reset actions"),
-    'QUOTE_SIZES': ('unported', "2.0.4: V2.3 quote-helper callers and buffer sizes are unmapped"),
-    'SHUFFLE_FILL': ('unported', "2.0.5: V2.3's shuffle pool fill is unmapped"),
-    'LOW_BATTERY': ('unported', "2.0.6: playback saved and downloads paused at the last battery warning; V2.3's "
-                                'check_lowbattery_state site is unmapped'),
+    'toolsReplceQuote': ('unported', "2.0.4: a library query's quotes in one pass; V2.3's twin is at 0x5f1be8, its "
+                                     "callers' buffer sizes not mapped"),
+    'toolsFixId3ErrorCode': ('unported', "2.0.4: redundant tag text conversions skipped; V2.3's is at 0x5f05e0 and "
+                                         'overlaps TAG_TEXT'),
+    'systemset_reset_page_init': ('unported', "2.0.4: the settings backup, and 2.0.7's Backup & Reset name; V2.3's "
+                                              'page is at 0x4aad98'),
+    'QUOTE_SIZES': ('unported', "2.0.4: the quote helper's (toolsReplceQuote) buffer sizes at its callers; V2.3's "
+                                'not mapped'),
+    'SHUFFLE_FILL': ('unported', "2.0.5: the shuffle pool filled in one pass; V2.3's fill is in mclLoadPlayList "
+                                 '(0x5d482c, 0x5d4864)'),
+    'LOW_BATTERY': ('unported', "2.0.6: playback saved and downloads paused at the last battery warning; V2.3's call "
+                                'is at 0x4cf1d8'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
     'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
                                     '(BT_SERVICE), unported'),
-    'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing ends "
-                              '(headset.c); V2.3 keeps stock pairing'),
-    'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT)"),
+    'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing "
+                              "ends (headset.c); V2.3's prompt site is at 0x4d2658"),
+    'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is not found yet"),
     'tools_fix_kana_combining_marks': ('unported', "2.0.7: a name's combining kana marks closed up in one pass; "
                                                    "V2.3 keeps its own loop, whose text is the same"),
-    'SLIDE_START': ('unported', "2.0.6: Reduce Motion lands Home's carousel at once; V2.3's slide_menu_scroll_to "
-                                'site is unmapped'),
-    'HSCROLL_DRAW': ('unported', "2.0.6: a long title's two ends before it scrolls; V2.3's hscroll_label draw calls "
-                                 'are unmapped'),
+    'SLIDE_START': ('unported', "2.0.6: Reduce Motion lands Home's carousel at once; V2.3's glide calls through a "
+                                'jalr at 0x616538'),
+    'HSCROLL_DRAW': ('unported', "2.0.6: a long title's two ends before it scrolls; V2.3's hscroll_label draws "
+                                 'through a jalr at 0x60e244'),
     'playing_page_resume_timer': ('unported', "2.0.6: a paused seek's target back on the bar after a window closes over "
                                               "Now Playing; V2.3's page resume timer is unmapped"),
     'widget_vtable_on_detach_parent': ('unported', "2.0.6: a Search row's scrolling labels off the list's focus "
-                                                   "handlers as it leaves; V2.3's widget_vtable_on_detach_parent is "
-                                                   'not pinned'),
-    'GENRE_ALBUMS': ('unported', "2.0.4: V2.3 genre album navigation is unmapped"),
-    'SCAN_SLEEPS': ('unported', "2.0.4: V2.3 library scan sleep sites are unmapped"),
-    'get_mountdev': ('unported', "2.0.2: Q2's USB export geometry guard, at its stock get_mountdev"),
-    'FOLDER_MEMORY': ('unported', "2.0.3: Q2's folder-scroll free-memory call site"),
-    'updatemusic_page_init': ('unported', "1.9.9: V2.1 keeps stock Library Update"),
-    'SCAN_SUBFOLDER': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
-    'SCAN_RELIST': ('unported', "1.9.9: V2.1's subfolder listing frames are not mapped"),
-    'WIFI_NAME_CALLS': ('unported', "1.9.9: the V2.1 supplicant name decoder calls are not mapped"),
-    'DISC_ROWS': ('unported', "1.9.9: V2.1 keeps its stock album and song rows"),
+                                                   'handlers as it leaves; V2.3 has no such symbol, and whether it '
+                                                   'needs this is to be reproduced'),
+    'GENRE_ALBUMS': ('unported', "2.0.4: a genre's albums before its songs; V2.3's genre page navigation is not "
+                                 'mapped'),
+    'SCAN_SLEEPS': ('unported', "2.0.4: the library scan's delays skipped; V2.3's are in toolsLoadAllFile (0x5f41a4, "
+                                '0x5f4270)'),
+    'get_mountdev': ('unported', "2.0.2: USB Storage exports the card's largest partition (system.c "
+                                 "ringnav_mountdev); V2.3's get_mountdev (0x4d7cf0) names the first readable one"),
+    'FOLDER_MEMORY': ('unported', '2.0.3: with Folder Album Cover on, the folder scroll keeps the image cache while '
+                                  "memory is available (chapters.c mem_available_kb), not only free; V2.3's site is "
+                                  'not mapped'),
+    'updatemusic_page_init': ('unported', "1.9.9: the incremental Update Library; V2.3's own page is at 0x4afcbc and "
+                                          'its dialog at 0x47c1b8'),
+    'SCAN_SUBFOLDER': ('unported', "1.9.9: one listing per subfolder; V2.3's sites are in toolsLoadAllFile "
+                                   '(0x5f4260, 0x5f428c)'),
+    'SCAN_RELIST': ('unported', "1.9.9: one listing per subfolder; V2.3's sites are in toolsLoadAllFile (0x5f4260, "
+                                '0x5f428c)'),
+    'WIFI_NAME_CALLS': ('unported', "1.9.9: Wi-Fi names with escapes; V2.3's sites are 0x5daf7c, 0x5da3bc, 0x5dc730 "
+                                    'and 0x5dc8a4'),
+    'DISC_ROWS': ('unported', "1.9.9: V2.3 keeps its stock album and song rows"),
     'TAG_YEAR': ('unported', "1.9.8: V2.3's TagLib call at 0x5f0d04 still stores only the year"),
-    'ARTIST_ALBUM_MATCH': ('native', "V2.1's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
-    'PLAYLIST_ADD_THREAD': ('native', "V2.1's playlist picker calls batch_add_file synchronously at 0x53f0d4"),
-    'ALBUM_ROW_BOUND': ('native', "V2.1's Albums builder checks i < size at 0x526174 before creating a row"),
-    'library_name_cmp_pinyin': ('unported', "1.9.6: V2.1's pinyin comparator remains stock"),
-    'library_name_cmp': ('unported', "1.9.6: V2.1's name comparator remains stock"),
-    'JAPANESE_ORDER': ('unported', "1.9.6: V2.1's Japanese ordering flag and writer not pinned"),
-    'RECORD_SORTS': ('unported', "1.9.6: V2.1's sort call sites and deque record layout not pinned"),
-    'search_load_results': ('unported', "1.9.6: Search's kept results; V2.1 search paths not pinned"),
-    'search_dialog_on_foreground': ('unported', "1.9.6: Search's kept results; V2.1 search paths not pinned"),
-    'search_run_query': ('unported', "1.9.6: Search's kept results; V2.1 search paths not pinned"),
-    'toolsGetAlbumCover': ('unported', '1.7.0: oversized Ogg embedded artwork; V2.1 cover hook not pinned'),
+    'ARTIST_ALBUM_MATCH': ('native', "V2.3's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
+    'PLAYLIST_ADD_THREAD': ('native', "V2.3's playlist picker calls batch_add_file synchronously at 0x53f0d4"),
+    'ALBUM_ROW_BOUND': ('native', "V2.3's Albums builder checks i < size at 0x526174 before creating a row"),
+    'library_name_cmp_pinyin': ('unported', "1.9.6: the pinyin name order; V2.3's comparators are at 0x5e44d8 and "
+                                            '0x5e4df0, under SORT_TRIMS'),
+    'library_name_cmp': ('unported', "1.9.6: the name order; V2.3's comparators are at 0x5e44d8 and 0x5e4df0, under "
+                                     'SORT_TRIMS'),
+    'JAPANESE_ORDER': ('unported', "1.9.6: V2.3's Japanese ordering flag and writer not pinned"),
+    'RECORD_SORTS': ('unported', "1.9.6: V2.3's sort call sites and deque record layout not pinned"),
+    'search_load_results': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
+    'search_dialog_on_foreground': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
+    'search_run_query': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
+    'toolsGetAlbumCover': ('unported', "1.7.0: oversized Ogg embedded artwork; V2.3's is at 0x5eed2c, not hooked"),
     'dialog_search_dialog_init': ('unported', '1.7.0: Classic Search; Classic is unported'),
     'systemset_sleepshutdown_page_init': ('unported', '1.7.0: Classic sleep timer; Classic is unported'),
     'systemset_manualtime_page_init': ('unported', '1.7.0: Classic date and time; Classic is unported'),
@@ -694,133 +710,133 @@ M1PLUS_PORTS = {
     'TABLE_LOAD_CALL': ('unported', '1.7.0: Classic pooled-row faces; Classic is unported'),
 
     # Hooks
-    'on_wm_keydown_before_fun': ('q2only', "Key Tone's click on the wheel's press; V2.1 has no buzzer command (progress 15)"),
-    'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),
+    'on_wm_keydown_before_fun': ('q2only', "Key Tone's click on the wheel's press; V2.3 has no buzzer command (progress 15)"),
+    'buzzeer_switch': ('q2only', 'Key Tone; V2.3 has no buzzer command (progress 15)'),
     'localmusic_page_init': ('ported', "the Library's rows are the Q2 Pod page's Library page (progress 17)"),
-    'load_localartist_list': ('ported', "V2.1 has no such function: an artist's albums are loadLocalClassList(0xff01), "
+    'load_localartist_list': ('ported', "V2.3 has no such function: an artist's albums are loadLocalClassList(0xff01), "
                               'hooked as ringnav_localclass (progress 12)'),
-    'screensaver_rows': ('ported', "V2.1 has no rows hook: the Lock screen page's rows are lockscreen_page's (progress 28)"),
-    'stream_page_init': ('ported', 'V2.1 has no native Streaming page: streaming_open provides native Tidal, '
+    'screensaver_rows': ('ported', "V2.3 has no rows hook: the Lock screen page's rows are lockscreen_page's (progress 28)"),
+    'stream_page_init': ('ported', 'V2.3 has no native Streaming page: streaming_open provides native Tidal, '
                          'optional backends and apps, AirPlay and Configuration'),
-    'keylock_rows': ('native', "V2.1's Buttons lock has a switch and Volume, Keys and All modes (roadmap 4)"),
-    'quick_lock': ('native', "V2.1's Buttons lock (roadmap 4)"),
-    'read_artistype_value': ('native', "V2.1's Artists page has its own Artist/Album Artist switch (roadmap 4)"),
-    'saver_cover': ('native', "V2.1's image_base_set_image always invalidates (progress 29)"),
-    'toolsQueryContentDbTable': ('native', "an artist's albums tab's album-artist rewrite (1.2.9); V2.1's "
+    'keylock_rows': ('native', "V2.3's Buttons lock has a switch and Volume, Keys and All modes (roadmap 4)"),
+    'quick_lock': ('native', "V2.3's Buttons lock (roadmap 4)"),
+    'read_artistype_value': ('native', "V2.3's Artists page has its own Artist/Album Artist switch (roadmap 4)"),
+    'saver_cover': ('native', "V2.3's image_base_set_image always invalidates (progress 29)"),
+    'toolsQueryContentDbTable': ('native', "an artist's albums tab's album-artist rewrite (1.2.9); V2.3's "
                                  'getAlbumByAlbumArtist queries through toolsQueryDbTable (0x4eb7ec), which '
                                  'ringnav_library_query rewrites'),
-    'write_int_config': ('native', "Bluetooth's own saved level (1.3.8); V2.1 keeps it apart, [PLAYSET] BTVOLUME, "
+    'write_int_config': ('native', "Bluetooth's own saved level (1.3.8); V2.3 keeps it apart, [PLAYSET] BTVOLUME, "
                          '(m1plus_nav_btvol.c)'),
-    'mclSetOutputWay': ('native', "each output's own level on a switch (1.3.8); V2.1's set_devicevolume takes "
+    'mclSetOutputWay': ('native', "each output's own level on a switch (1.3.8); V2.3's set_devicevolume takes "
                         "btsource_volume while the output is Bluetooth"),
-    'localmusic_playlistsmore_page_init': ('ported', "V2.1 has no playlistsmore_page: a playlist row's hold opens "
+    'localmusic_playlistsmore_page_init': ('ported', "V2.3 has no playlistsmore_page: a playlist row's hold opens "
                                            "the hold menu's playlist rows, whose More… is its editor "
                                            '(m1plus_nav_playlist_hold.inc, ipod-ui 4.4)'),
     # The iPod UI's hooks (docs/m1plus-ipod-ui.md Phase 4): the shared C compiles with IPOD=1, but each of these is
     # unhooked until its item ports it
-    'list_get_img_pic': ('native', "song rows' format badge, which the iPod hides: V2.1 has no list_get_img_pic, and "
+    'list_get_img_pic': ('native', "song rows' format badge, which the iPod hides: V2.3 has no list_get_img_pic, and "
                          "its song rows draw no badge but img_mqa (music_create_tablerow) (ipod-ui 4.4)"),
     # Call sites
     'SONG_UNKNOWN_CALL': ('q2only', "a song row's empty artist line under a set without text-row artwork: Classic's only (1.6.7)"),
-    'ARTIST_ALBUMS': ('native', "V2.1's artist page lists the artist's albums (roadmap 4)"),
-    'BOOT_MODE_CALL': ('native', 'V2.1 saves ARTISTTYPE and reads it in config_init (roadmap 4)'),
-    'CLASS_ICON': ('native', 'V2.1 draws its own artist icon (roadmap 4)'),
-    'ARTIST_COVER_ROW': ('native', "V2.1 has no artist page of 160 px rows: an artist's albums are an album list, "
+    'ARTIST_ALBUMS': ('native', "V2.3's artist page lists the artist's albums (roadmap 4)"),
+    'BOOT_MODE_CALL': ('native', 'V2.3 saves ARTISTTYPE and reads it in config_init (roadmap 4)'),
+    'CLASS_ICON': ('native', 'V2.3 draws its own artist icon (roadmap 4)'),
+    'ARTIST_COVER_ROW': ('native', "V2.3 has no artist page of 160 px rows: an artist's albums are an album list, "
                          'whose covers COVER_PAUSE and ALBUM_ART cover (progress 12, 30)'),
     'HOLD_RETURN': ('ported', "long Return's Now Playing (compact_now_playing): on the M1, Previous's hold where it "
                     "is Back (ringnav_keylong's hold_previous, AWTK's 1000 ms key-long) and the chevron's (chevron_hold) "
                     '(ipod-ui 4.4)'),
-    'STANDBY_WAKE': ('q2only', "Standby resume staying dark goes with the Q2's Centre-key Wake; V2.1 has Double wake"),
+    'STANDBY_WAKE': ('q2only', "Standby resume staying dark goes with the Q2's Centre-key Wake; V2.3 has Double wake"),
     'WHEEL_TS_READ': ('q2only', 'the touch wheel'),
-    'MAINSCHEDULING_CALL': ('native', "demo's paced player scheduling (1.5.5), left V2.1's by decision (Nov 14): V2.1 inlines "
+    'MAINSCHEDULING_CALL': ('native', "demo's paced player scheduling (1.5.5), left V2.3's by decision (Nov 14): V2.3 inlines "
                             "player_mainscheduling in on_wm_idle_status, its round trip mclAutoChange's call at 0x4ceb3c; "
                             "the player's command-driven waits are ported (PLAYER_PROFILE's pause_wait, cmd_done, idle_wait)"),
-    'STREAM_POLL_CALLS': ('native', "V2.1 creates a Tidal URL worker per request (get_tidal_trackurl, 0x513ed8); "
+    'STREAM_POLL_CALLS': ('native', "V2.3 creates a Tidal URL worker per request (get_tidal_trackurl, 0x513ed8); "
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
-    'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.1's URL thread is another (0x51dd38); goes with Tidal "
-                     'Downloads (REC_TIDAL_ID)'),
+    'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.3's URL thread is another (0x51dd38); goes with Tidal "
+                                 'Downloads (REC_TIDAL_ID)'),
     'folder_click': ('unported', "Folder view's row click, a folder entered pushing its list in (1.9.0 dropped its "
-                     "videos); V2.1's folder row click is not yet found"),
-    'get_tidal_trackurl': ('native', "V2.1 launches an on-demand URL worker instead of waking a polling worker"),
+                     "videos); V2.3's folder row click is not yet found"),
+    'get_tidal_trackurl': ('native', "V2.3 launches an on-demand URL worker instead of waking a polling worker"),
     # 1.7.3
-    'COVERINFO_CALL': ('unported', "1.7.3: a card app's cover by URL (addon.c art); the M1's ADDON_CAPS offers no art"),
+    'COVERINFO_CALL': ('unported', "1.7.3: a card app's cover by URL (addon.c art); not mapped, and the M1's "
+                                   "ADDON_CAPS doesn't offer art"),
     'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
     'stream_row': ('unported', "1.7.3: Smart Wi-Fi's held Tidal row; Smart Wi-Fi is unported"),
     'netservice_row': ('unported', "1.7.3: Smart Wi-Fi's held Network service rows; Smart Wi-Fi is unported"),
     # 1.8.8's 853726a6: Scan Folders' Cancel drops every kept tick (scan_folders.c ringnav_cancelchoice)
-    'on_cancelchoice_onclick': ('q2only', "1.8.8: Scan Folders' Cancel; V2.1's page has none (its navbar holds Return, "
+    'on_cancelchoice_onclick': ('q2only', "1.8.8: Scan Folders' Cancel; V2.3's page has none (its navbar holds Return, "
                                           'Now Playing and Select All): the kept ticks go when the page is left'),
     # 1.7.6
     'playermore_online': ('unported', "1.7.3: Smart Wi-Fi's held online match; Smart Wi-Fi is unported"),
     # 1.8.1's V1.36 sites. Most hold V1.36's own behaviour back to V1.34's: V2.3 behaves as V1.32 there.
     'ALBUM_LABELS': ('q2only', "V1.36's Albums rows set their labels' focus through set_hscroll_label_attribute; "
-                               'V2.1 has no such function'),
-    'FOCUS_RESTORE': ('q2only', "V1.36's Menu Mode focus restore on a reloaded page; V2.1 has none"),
-    'HOME_KEYUP': ('q2only', "V1.36's home_page_init binds a key-up of its own; V2.1's binds none"),
-    'HSCROLL_GAP': ('q2only', "V1.36's set_hscroll_label_attribute loop gap; V2.1 has no such function"),
-    'KEYLOCK_LIT': ('q2only', "V1.36 applies Buttons lock on the lit lock window; V2.1's lock is V1.32's"),
-    'KEY_ABORTED': ('q2only', "V1.36's input_device_status times an ended press again; V2.1's keeps V1.32's record"),
-    'MORE_ARTIST_CLOSE': ('q2only', "Now Playing More's Artist info pages; V2.1 has no artistinfo_page"),
-    'NAV_SHOWN': ('q2only', "V1.36's Show Navigation Bar (SYSSET NAVHIDE); V2.1 has none"),
-    'NP_CENTRE': ('q2only', "V1.36's Now Playing key-up takes Centre; V2.1's is V1.32's"),
+                               'V2.3 has no such function'),
+    'FOCUS_RESTORE': ('q2only', "V1.36's Menu Mode focus restore on a reloaded page; V2.3 has none"),
+    'HOME_KEYUP': ('q2only', "V1.36's home_page_init binds a key-up of its own; V2.3's binds none"),
+    'HSCROLL_GAP': ('q2only', "V1.36's set_hscroll_label_attribute loop gap; V2.3 has no such function"),
+    'KEYLOCK_LIT': ('q2only', "V1.36 applies Buttons lock on the lit lock window; V2.3's lock is V1.32's"),
+    'KEY_ABORTED': ('q2only', "V1.36's input_device_status times an ended press again; V2.3's keeps V1.32's record"),
+    'MORE_ARTIST_CLOSE': ('q2only', "Now Playing More's Artist info pages; V2.3 has no artistinfo_page"),
+    'NAV_SHOWN': ('q2only', "V1.36's Show Navigation Bar (SYSSET NAVHIDE); V2.3 has none"),
+    'NP_CENTRE': ('q2only', "V1.36's Now Playing key-up takes Centre; V2.3's is V1.32's"),
     # 1.8.9
     'SCAN_CENTRE': ('q2only', "V1.34's Update Library key-up (updatemusic_dialog_on_keyup) stops the scan on Centre; "
-                              "V2.1's Update Local Music (dialog_scanmusic_dialog_init, 0x47c1b8) binds no key-up and "
+                              "V2.3's Update Local Music (dialog_scanmusic_dialog_init, 0x47c1b8) binds no key-up and "
                               'tests no key'),
     'rotate_bgra8888_image': ('q2only', "the flush's word-a-pixel turn is the Q2's 270 alone (the UI landscape, the "
-                                        "panel portrait); V2.1's panel and UI are both portrait, and its flush turns "
+                                        "panel portrait); V2.3's panel and UI are both portrait, and its flush turns "
                                         '0 or 180 only (tk_set_lcd_orientation from main, awtk_configinit and the '
                                         'screen-rotate page), so ringnav_rotate would always fall through to stock'),
-    'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.1 has none"),
+    'WHEEL_MODE': ('q2only', "V1.36's Wheel Function (SYSSET WHEELMODE); V2.3 has none"),
     # 1.9.1
-    'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every stock "
-                                   'text; V2.1 has locale_info_tr (0x65cfb4), not pinned; a new feature, not ported in a '
-                                   'merge step'),
+    'locale_info_tr': ('unported', "1.9.1's Languages (language.c): a card language pack's translation of every "
+                                   "stock text; V2.3's is at 0x65cfb4"),
     'systemset_language_page_init': ('unported', "1.9.1's Languages: the Language page's rows of the card's packs; "
-                                                 "V2.1's page is its own (0x4a8b10), and the M1's System Setting hides "
+                                                 "V2.3's page is its own (0x4a8b10), and the M1's System Setting hides "
                                                  'Language (1.8.4)'),
-    'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): checkBluetoothStatus' getBtService sites at V2.1's "
-                               "0x4d5d40 not pinned; the Bluetooth page's row is hidden on the M1"),
+    'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): V2.3's getBtService sites are in "
+                               "checkBluetoothStatus (0x4d6078, 0x4d6310); the M1's Bluetooth page has no row for it"),
     # 1.9.2
-    'NP_TICK': ('unported', "1.9.2's 0cf5606d: Now Playing's update skipped while the screen is off. V2.1's twin is its "
+    'NP_TICK': ('unported', "1.9.2's 0cf5606d: Now Playing's update skipped while the screen is off. V2.3's twin is its "
                             "500 ms player timer (0x53eb48, player_timer_start's), whose bal show_player_face (0x53d6b4) "
-                            "at 0x53ebfc passes no force; which of V2.1's flags (autochange_refresh, "
+                            "at 0x53ebfc passes no force; which of V2.3's flags (autochange_refresh, "
                             "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
     # 2.0.0
-    'toolsParseM3u8Format': ('unported', "2.0.0's ae7c1e2a: stock's converted and copied files take any name; V2.1's "
-                                         "M3U8 parser's system() calls are not pinned"),
-    'toolsLoadDirectory': ('unported', "2.0.0's ae7c1e2a: stock's converted and copied files take any name; V2.1's "
-                                       "directory loader's calls are not pinned"),
-    'COPY_CALLS': ('unported', "2.0.0's ae7c1e2a: the .lrc and thumbnail cp commands; V2.1's are not pinned"),
-    'png_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.1 has no "
-                              'png_thumb symbol and its thumbnailers are not pinned'),
-    'jpeg_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.1 has no "
-                               'jpeg_thumb symbol and its thumbnailers are not pinned'),
+    'toolsParseM3u8Format': ('unported', "2.0.0's ae7c1e2a: stock's converted and copied files take any name; V2.3's "
+                                         'is at 0x5ed884'),
+    'toolsLoadDirectory': ('unported', "2.0.0's ae7c1e2a: stock's converted and copied files take any name; V2.3's "
+                                       'is at 0x5ec414'),
+    'COPY_CALLS': ('unported', "2.0.0's ae7c1e2a: the .lrc and thumbnail cp commands; V2.3's are not mapped"),
+    'png_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.3's twin is at "
+                              '0x5e2e40, without a symbol'),
+    'jpeg_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.3's twin is at "
+                               '0x5e1928, without a symbol'),
     'toolsGetTidalPictureInfo': ('unported', "2.0.0's e3205bf6: a folder image or online cover too big for stock's "
-                                             'decoders goes to ffmpeg; V2.1 is not pinned'),
+                                             "decoders goes to ffmpeg; V2.3's is at 0x5eef40"),
     'toolsGetPictureInfo': ('unported', "2.0.0's fa398930: the thumbnailer's probe keeps big pictures from stock; "
-                                        'V2.1 is not pinned'),
+                                        "V2.3's is at 0x5e3100"),
     'airplaySetArtcoverInfo': ('unported', "2.0.0's fb70d09e: an AirPlay cover's name passed on only as the receiver "
-                                           "writes it; V2.3 exports the setter, whose hook is deferred to the next port round"),
-    'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.1's page keeps its own "
+                                           "writes it; V2.3's is at 0x5d0f3c, not hooked"),
+    'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.3's page keeps its own "
                                                '(datetime_24h, TIME24H)'),
-    'LOCK_CLOCK_FORMAT': ('native', "2.0.0's 295a38e1: V2.1's lock clock keeps its 12-hour pair (m1plus.py "
+    'LOCK_CLOCK_FORMAT': ('native', "2.0.0's 295a38e1: V2.3's lock clock keeps its 12-hour pair (m1plus.py "
                                     'LOCK_CLOCK_12H) and follows its own 24-hour row'),
-    'setsavepower_time': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's power settings are "
-                                      'not pinned'),
-    'SHUTDOWN_KEEP': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's config_init is not pinned"),
-    'SHUTDOWN_ROWS': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's Standby rows are not pinned"),
-    'SHUTDOWN_LABEL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's Standby rows are not "
-                                   'pinned'),
-    'SHUTDOWN_LABEL_CALL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.1's Standby rows are not "
+    'setsavepower_time': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's is at 0x4d8134, its "
+                                      'mode numbers not mapped'),
+    'SHUTDOWN_KEEP': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's config_init read is not "
+                                  'mapped'),
+    'SHUTDOWN_ROWS': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's Standby rows are not pinned"),
+    'SHUTDOWN_LABEL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's label table is at 0x74fe6c"),
+    'SHUTDOWN_LABEL_CALL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's Standby rows are not "
                                         'pinned'),
-    'MORE_ARTIST_ROW': ('unported', "2.0.0's 9b71dbfc: Now Playing's Artist info by album artist; V2.1's playermore "
-                                    'row is not pinned'),
-    'HOST_UART': ('native', "2.0.0's 384c0650: V2.1 has no AT command poll on a USB serial adapter (no ttyUSB0)"),
-    'TIDAL_URL_COPY': ('unported', "2.0.0's aa1875a9: a Tidal stream address too long for the player; V2.1's URL "
-                                   'worker (get_tidal_trackurl) is another and not pinned'),
+    'MORE_ARTIST_ROW': ('unported', "2.0.0's 9b71dbfc: Now Playing's Artist info by album artist; V2.3's more page "
+                                    'row is not mapped'),
+    'HOST_UART': ('native', "2.0.0's 384c0650: V2.3 has no AT command poll on a USB serial adapter (no ttyUSB0)"),
+    'TIDAL_URL_COPY': ('unported', "2.0.0's aa1875a9: a Tidal stream address too long for the player; V2.3's strcpy "
+                                   'is called at 0x51e4fc'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
