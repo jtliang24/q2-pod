@@ -21,6 +21,7 @@ to its [progress](m1plus-progress.md) section.
 
 | Feature | Since | Q2 Pod's pieces | Status |
 |---|---|---|---|
+| A reboot keeping the place | 1.5.0 | `device_reboot`, `dialog_checkfw_dialog_init` (the M1's `dialog_cardupdate_dialog_init`) | Ported; device check pending (§90). A shell reboot kept the place (§112), but it runs neither hook: a flash from the card is still to be checked |
 | [A card app's own Streaming icon](#a-card-apps-own-icon) | 1.5.0 | `addon_icon` (#88) | Ported; device check pending (§111) |
 | [Directory markers](#directory-markers) | 1.5.8 | `library_scope.c`, `MUSIC_WHERE`, `music_records`, Era SQL | Ported; device check pending (§111) |
 | [Automatic scrobble uploads](#automatic-scrobble-uploads) and their Network switch | 1.5.8, 1.9.8 | `scrobble_auto`, `[SCROBBLE] AUTO`; 1.9.8's Automatic Uploads switch in Network, `ringnav_netservice` (`316dea23`) | Planned. `ringnav_sleep` doesn't call `scrobble_auto` on the M1 (`ui_loop.c`), and the Network page (`netservice.c`) leaves out the switch. The upload code and an existing configuration already work; live uploads need an account |
@@ -160,7 +161,6 @@ Ported since, and passed on the device:
   charging guard with USB DAC Charging, and stock's Chinese text in English
   ([progress section 119](m1plus-progress.md#119-device-pass-v0a5m-the-large-items-round-dec-7), its fixes in
   [section 121](m1plus-progress.md#121-device-pass-v0a8m-the-v0a5m-passs-fixes-dec-7)).
-- A reboot keeping the place ([progress section 112](m1plus-progress.md#112-device-pass-v09dm-and-its-fixes-dec-2)).
 - Now Playing's Centred 1.x layout ([progress, the 2.0.7 sync](m1plus-progress.md#upstream-207-sync)).
 
 Closed without a port: the FLAC fast paths (the user's decision,
