@@ -60,7 +60,9 @@ def held_request():
     print('USB DAC at 48 kHz only: a 44.1 kHz album keeps one PCM across a natural change and a skip.')
 
 
-CASES = (*h.CASES, usb_buffer, held_request)
+# Night Listening (2.0.6) is not ported: the M1's player builds without its lift (peq_player.c's !M1PLUS block).
+NOT_PORTED = {'night_listening': "2.0.6 Night Listening (the M1's player has no lift)"}
+CASES = (*(c for c in h.CASES if c.__name__ not in NOT_PORTED), usb_buffer, held_request)
 
 
 if __name__ == '__main__':
@@ -70,6 +72,7 @@ if __name__ == '__main__':
     only = set(filter(None, os.environ.get('CASES', '').split(',')))
     signal.alarm(3000)  # a spinning player fails the run
     h.setup()
+    for reason in NOT_PORTED.values(): print(f'NOT PORTED: {reason}', flush=True)
     for case in CASES:
         if only and case.__name__ not in only: continue
         try:
