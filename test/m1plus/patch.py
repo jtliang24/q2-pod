@@ -21883,6 +21883,15 @@ if 'usbmode_page_init' in HOOKS:
         tab=lambda key: m.call(address=payload_syms['store_tabs_key'],args=(m.page,O[key],0,0),gap=0,count=5_000_000)
         assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK]+[s for n in GAMES for s in (n,'Install')],m.labels()
         assert tab('KEY_BACK_BTN')==1 and m.labels()[3:5]==['Ambient','Install']; passed()  # 1.8.8's Games tab, as the Q2's
+        # No Themes tab (the M1 has no theme picker): Next on Games stays there, and so does a tap at the strip's right end.
+        # A themes.list the card has from an earlier check is no row.
+        m.close(); m.files['/mnt/mmc/.q2/store/themes.list']=bytearray(b'nord  1.0  1  Nord\n'); apps_open(m); GAMES_TAB=[s for n in GAMES for s in (n,'Install')]
+        strip=lambda: [w for w in m.nodes[m.page]['children'] if '_tab' in m.nodes[w]][-1]  # new with each tab's rows
+        assert tab('KEY_FWD_BTN')==1 and tab('KEY_FWD_BTN')==1 and m.nodes[strip()]['_tab']==1 and m.labels()[3:]==GAMES_TAB,(m.nodes[strip()]['_tab'],m.labels())
+        assert tab('KEY_BACK_BTN')==1 and m.nodes[strip()]['_tab']==0
+        f,ctx=m.handler(strip(),O['EVT_POINTER_DOWN']); m.word(m.event+O['EVENT_X'],O['UI_W']-4); m.word(m.event+O['EVENT_Y'],10)
+        m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.advance(0,clear=False); assert m.nodes[strip()]['_tab']==1 and m.labels()[3:]==GAMES_TAB
+        assert tab('KEY_BACK_BTN')==1 and m.get(payload_syms['shelf_tn'])==0; passed()
         m.close(); m.wifi=3; m.dirs['/mnt/mmc/.librespot']=[]; apps_open(m)
         assert m.labels()==['App Store','Check for Updates','Checking…']+store({'Spotify'})  # Erase is Configuration's (1.5.9)
         m.reply=(ROOT/'test/shelf/q2-librespot.json').read_bytes(); shelf_job(m)
@@ -21906,8 +21915,7 @@ if 'usbmode_page_init' in HOOKS:
         assert m.labels()==ROWS and not m.threads,m.labels()
         m.close(); m.wifi=3; m.reply=TWENTY; apps_open(m); assert m.labels()[2]=='Checking…'; shelf_job(m)
         assert m.labels()==ROWS[:2]+['Checked just now']+ROWS[3:] and m.files[LIST]==TWENTY,m.labels()
-        assert m.urls==['https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list',
-                        'https://raw.githubusercontent.com/DiamondBond/q2-pod-themes/main/themes.list'],m.urls
+        assert m.urls==['https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list'],m.urls  # no themes.list
         m.close(); passed()
         # RockWheel (1.8.4's live list, at its top): no row on the M1, as AirPlay above (V088m's finding B).
         m=M1ShelfMachine({LIST:bytearray(b'DiamondBond/q2-rockwheel RockWheel\nme/q2-foo Foo\ngroup-a-study/q2-airplay AirPlay\n')})

@@ -1216,6 +1216,7 @@ static void cache_save(const char *pod, const char *old, char *text, unsigned n)
 /* The card's copy of themes.list into the Themes tab's rows, on the UI thread with no theme's job
  * running (the page opened with none, a check's end). */
 static void th_load(void) {
+    if (M1PLUS) return; /* no Themes tab (SH_TABS) */
     unsigned n = 0;
     char *text = read_all(cache_path(TH_LIST, SD_POD "/themes.list"), TH_CAP, &n);
     shelf_tn = shelf_themes_read(text, shelf_themes, TH_MAX);
@@ -1306,7 +1307,7 @@ static int check(void) {
     if (fresh) cache_save(SH_LIST, SD_POD "/sources.list", text, m);
     /* then the themes' list, kept as fetched when a line of it is a theme's (a bad list never
      * replaces one), for the UI thread to read at the check's end (th_load) */
-    char *themes = fresh ? get(TH_URL, &code) : 0;
+    char *themes = fresh && !M1PLUS ? get(TH_URL, &code) : 0; /* M1 Plus: no Themes tab */
     shelf_theme one;
     m = themes ? strlen(themes) : 0;
     if (m < TH_CAP && shelf_themes_read(themes, &one, 1))
@@ -1767,6 +1768,7 @@ static int sh_closed(void *ctx, event_t *event) {
 }
 
 static const char *const sh_tabs[3] = { N_("Apps"), N_("Games"), N_("Themes") };
+#define SH_TABS (M1PLUS ? 2 : 3) /* M1 Plus: no Themes, as it has no theme picker */
 
 /* The rows: Check for Updates, Update All on Apps and Games while an app on either offers Update,
  * then the open tab's apps (sh_shown) or themes by name; built again when a job's end
@@ -1789,7 +1791,7 @@ static void sh_rows(void) {
         memcpy(sh.map, map, sizeof map);
         sh.rows = 0;
         widget_t *view = page_list(sh.page, sh.page, 0, tr("App Store"), n, 64);
-        sh.strip = store_tabs(sh.page, view, sh_tabs, 3, shelf_tab);
+        sh.strip = store_tabs(sh.page, view, sh_tabs, SH_TABS, shelf_tab);
         for (int r = 0; r < n; ++r) {
             int i = map[r];
             /* sh_text writes the detail: a blank one, or a theme would centre the name over it */
