@@ -108,7 +108,11 @@ demo	0x4ddf14	0x4	parse_albumcovertask_thd	1st of 4 calls to toolsGetAlbumCover,
 demo	0x4deecc	0x4	parse_albumcovertask_thd	`b -1035 words` (17th of 28 such), before 3rd of 5 calls to strcmp, after "cp -f "%s" '%s'"; tools/m1plus.py COVER_PUSH, tools/m1plus.py CALL_SITES
 demo	0x4df110	0x4	parse_albumcovertask_thd	2nd of 4 calls to toolsGetAlbumCover, after "cp -f "%s" '%s'"; tools/m1plus.py GRID_COVER
 demo	0x4df1cc	0x4	parse_albumcovertask_thd	4th of 4 calls to toolsGetAlbumCover, after "cp -f "%s" '%s'"; tools/m1plus.py CALL_SITES
+demo	0x4df6e8	0x4	parseplaycover_thd	the load of $25 for 1st of 4 calls to toolsGetExternCover, after "/tmp/airplaypic.png"; tools/m1plus.py ONLINE_COVER
+demo	0x4df6ec	0x4	parseplaycover_thd	1st of 4 calls to toolsGetExternCover, after "/tmp/airplaypic.png"; tools/m1plus.py ONLINE_COVER
 demo	0x4df75c	0x4	parseplaycover_thd	the only call to usleep, after "/tmp/airplaypic.png"; tools/m1plus.py CALL_SITES
+demo	0x4df828	0x4	parseplaycover_thd	the load of $25 for 2nd of 4 calls to toolsGetExternCover, after "/tmp/externpic.jpg"; tools/m1plus.py CALL_SITES
+demo	0x4df82c	0x4	parseplaycover_thd	2nd of 4 calls to toolsGetExternCover, after "/tmp/externpic.jpg"; tools/m1plus.py CALL_SITES
 demo	0x4df858	0x4	parseplaycover_thd	`lw $4, GOT[a page]` (6th of 14 such), before 2nd of 6 calls to memset, after "/tmp/dlnadownpic.jpg"; tools/m1plus.py g_lastcover_url
 demo	0x4df9c0	0x4	parseplaycover_thd	2nd of 3 calls to snprintf, after "/tmp/externpic.jpg"; tools/m1plus.py COVER_PICK
 demo	0x4df9c4	0x4	parseplaycover_thd	`addiu $6, $6, -0xb54, forming "cp -f "%s" '%s'"`, the delay slot of 2nd of 3 calls to snprintf, after "/tmp/externpic.jpg"; tools/m1plus.py COVER_PICK
@@ -116,6 +120,8 @@ demo	0x4dfa0c	0x4	parseplaycover_thd	`lw $4, GOT[a page]` (8th of 14 such), befo
 demo	0x4dfa54	0x4	parseplaycover_thd	the load of $25 for the only call to toolsGetAlbumCover, after "/tmp/coverpic.jpg"; tools/m1plus.py PLAYER_COVER
 demo	0x4dfa84	0x4	parseplaycover_thd	the load of $25 for 3rd of 4 calls to toolsGetExternCover, after "/tmp/coverpic.jpg"; tools/m1plus.py PLAYER_COVER
 demo	0x4dfa94	0x4	parseplaycover_thd	3rd of 4 calls to toolsGetExternCover, after "btcode_ldacauto"; tools/m1plus.py PLAYER_COVER
+demo	0x4dfbc4	0x4	parseplaycover_thd	the load of $25 for 4th of 4 calls to toolsGetExternCover, after "/tmp/hifi_album.jpg"; tools/m1plus.py CALL_SITES
+demo	0x4dfbc8	0x4	parseplaycover_thd	4th of 4 calls to toolsGetExternCover, after "/tmp/hifi_album.jpg"; tools/m1plus.py CALL_SITES
 demo	0x4e07ac	0x4	get_id3info	the load of $25 for 1st of 2 calls to strcpy; tools/m1plus.py ID3_PATH
 demo	0x4e07b8	0x4	get_id3info	1st of 2 calls to strcpy; tools/m1plus.py ID3_PATH
 demo	0x4e08a4	0x4	get_id3info	`lw $4, 0x28($16)`, before 2nd of 2 calls to setparsecover_info; patch/m1plus_offsets.inc REC_COVER

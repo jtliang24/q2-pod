@@ -18802,7 +18802,7 @@ if is_m1plus:
         """V2.3's cover threads over a card's files: stock's finder runs under parse_cover_mutex alone, each lock is taken
         and dropped in turn, and every ffmpeg runs with none held. ffmpeg holds each one's source."""
         MOCKS=GridCoverMachine.MOCKS+('fread@GLIBC_2.0','memcmp@GLIBC_2.0','remove@GLIBC_2.0','time@GLIBC_2.0','srand@GLIBC_2.0',
-                                      'rand@GLIBC_2.0','taglib_album_picture','chapter_kill')
+                                      'rand@GLIBC_2.0','taglib_album_picture','chapter_kill','curl_http_request')
         P=syms['parse_cover_mutex']; A='/mnt/mmc/A/'; MARK=re.compile(r'/[0-9a-f]{8}\.jpg$')  # Coverflow's cover of the album
         def __init__(self,files={},out=None,extern=0,embedded=None,marked=False,hang=False):
             super().__init__(); self.files={k if k[0]=='/' else self.A+k:v for k,v in files.items()}; self.at={}
@@ -18834,6 +18834,7 @@ if is_m1plus:
             elif name=='access': ret=0 if self.text(a) in self.files else -1
             elif name=='remove': self.files.pop(self.text(a),None)
             elif name=='taglib_album_picture': self.files['/tmp/.tmp_picture']=self.embedded; ret=2 if self.embedded[0]==0xff else 1
+            elif name=='curl_http_request': ret=1  # the cover is there already
             elif name=='stock_thumbnailer': self.thumbs.append(self.text(a)); ret=1
             if ret is None: return super().hook(u,address,size,unused)
             self.seen.append(name); self.returns(ret,clobber=True)
@@ -18876,6 +18877,22 @@ if is_m1plus:
         m=CoverLockMachine(out=b'jpeg',embedded=head); m.dst='/tmp/x.jpg'; m.seen=[]; left=m.alloc(4); m.word(left,10000)
         assert m.call(address=payload_syms['album_art'],args=(m.string('/mnt/mmc/A/01.mp3'),m.string(m.dst),0,left),gap=0)==1
         assert (m.ffmpeg,m.thumbs,m.held)==(seen,thumbs,[]); passed()
+    # An AirPlay, DLNA or HiFi cover (ONLINE_COVER's m1plus_online_cover): the finder would pass over a downloaded picture
+    # stock would hold whole and take the folder's next, another track's, so ffmpeg alone makes it, or none; any other is
+    # the finder's.
+    for head,extern,out,want in ((whole,1,b'jpeg',(1,['a.jpg'],0)),(whole,1,b'',(0,['a.jpg'],0)),(whole,1,None,(0,['a.jpg'],0)),
+                                 (fits,1,b'jpeg',(1,[],1)),(fits,0,b'jpeg',(0,[],1))):
+        m=CoverLockMachine({'a.jpg':head},out,extern); assert m.under('m1plus_online_cover','a.jpg')==want,(extern,out,m.ffmpeg); passed()
+    # V2.3's own thread over each, from its test for the cover it last made to its unlock: the file's path is what is read,
+    # and the cover's type shows whether one was made.
+    air='/tmp/dirairplay/cover-0123456789abcdef0123456789abcdef.jpg'; page=0x750000
+    for src,dst,start,end,kind,made in ((air,'/tmp/airplaypic.png',0x4df690,0x4df714,'airplaycover_type',3),
+            ('/tmp/dlnadownpic.jpg','/tmp/externpic.jpg',0x4df7a0,0x4df854,'playcover_type',3),('/tmp/down_hifi_album.jpg','/tmp/hifi_album.jpg',0x4dfb70,0x4df854,'playcover_type',6)):
+        for head,out,extern,want in ((whole,b'jpeg',0,(made,[src],0)),(whole,b'',1,(1,[src],0)),(fits,b'jpeg',1,(made,[],1)),(fits,b'jpeg',0,(1,[],1))):
+            m=CoverLockMachine({src:head,'/tmp/coverpic.jpg':fits},out,extern); m.dst=dst; m.u.mem_write(0x70008028,src.encode()+b'\0')
+            m.thread(start,end,S0=page,S5=page)
+            assert (m.get(syms[kind]),m.ffmpeg,m.seen.count('toolsGetExternCover'))==want,(src,extern,out,m.ffmpeg,m.seen)
+            assert (m.files.get(dst)==b'jpeg')==(want[0]==made and bool(m.ffmpeg)); passed()
 
 def labels(w): return [m.nodes[x].get('text') for x in m.nodes if m.nodes[x]['type']=='hscroll_label' and m.get(x+O['W_PARENT']) in m.nodes and x in m.nodes[m.get(x+O['W_PARENT'])]['children'] and under(x,w)]
 def under(x,w):

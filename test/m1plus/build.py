@@ -2069,6 +2069,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x4ddf2c) == stock_syms['toolsGetExternCover'] and words(0x4df110, 1) == words(0x4df1cc, 1) == (0x0320f809,)
     # PLAYER_COVER: parseplaycover_thd's toolsGetExternCover after its toolsGetAlbumCover (0x4dfa54) missed.
     assert got(0x4dfa84) == stock_syms['toolsGetExternCover'] and stock_syms['parseplaycover_thd'] < 0x4dfa54 < 0x4dfa84
+    # ONLINE_COVER: the thread's other toolsGetExternCover calls, each jalr's delay slot the cover file's path: the one
+    # getparsecover_info copied to 0x28($sp), /tmp/dlnadownpic.jpg and /tmp/down_hifi_album.jpg.
+    assert all(got(a) == stock_syms['toolsGetExternCover'] and stock_syms['parseplaycover_thd'] < a < 0x4dfd14 for a in (0x4df6e8, 0x4df828, 0x4dfbc4))
+    assert [words(a, 1)[0] for a in (0x4df6c8, 0x4df6f0, 0x4df830, 0x4dfbcc)] == [0x27b70028, 0x02e02025, 0x26e4f564, 0x2604f5c0]
     # LYRIC_FOLLOW: Now Playing's timer's scroll_view_scroll_to(scroll_lrc, 0, y, 10).
     assert got(0x53c954) == stock_syms['scroll_view_scroll_to'] and words(0x53c958, 1) == (0x2407000a,)  # li $a3, 10
     # LYRIC_ROWS: show_player_face's bal to the lyric row builder, a PIC entry that zeroes scroll_lrc's

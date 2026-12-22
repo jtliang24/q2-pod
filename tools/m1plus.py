@@ -493,6 +493,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # parseplaycover_thd's toolsGetExternCover after a local track's embedded art failed (0x4dfa54),
         # under parse_cover_mutex: m1plus_player_cover drops it for ffmpeg (patch/m1plus_player_cover.c).
         'PLAYER_COVER': ((0x4dfa84, 0x8f99b8a4, None), (0x4dfa94, 0x0320f809, 'm1plus_player_cover')),
+        # Its three others, for a cover file downloaded by AirPlay's receiver, DLNA and HiFi, each lw $t9 pinned:
+        # m1plus_online_cover gives one demo would hold whole to ffmpeg, as the finder would take another picture.
+        'ONLINE_COVER': ((0x4df6e8, 0x8f99b8a4, None), (0x4df6ec, 0x0320f809, 'm1plus_online_cover'),
+                         (0x4df828, 0x8f99b8a4, None), (0x4df82c, 0x0320f809, 'm1plus_online_cover'),
+                         (0x4dfbc4, 0x8f99b8a4, None), (0x4dfbc8, 0x0320f809, 'm1plus_online_cover')),
         # Tidal's main page with no session opens its login page from its init (tidal_tidal_main_init, 0x4ba564):
         # bal navigator_to("tidal/tidal_userlongin"), its lw $t9 pinned, becomes jal m1_tidal_login, which replaces
         # the page when it stays unbuilt under the login (no saved login). Back from the login then unwinds to the
@@ -603,6 +608,7 @@ CALL_SITE_PURPOSES = {
     'DROP_CACHES': 'keep the page cache',
     'BT_INPUT': "a headset's keys are read once",
     'PLAYER_COVER': 'Now Playing art through ffmpeg',
+    'ONLINE_COVER': 'AirPlay, DLNA and HiFi covers through ffmpeg when very large',
     'BT_INIT': 'Bluetooth callbacks before control thread',
     'BT_PARAMS': 'Bluetooth state initialized before control thread',
     'BT_STATUS': 'Bluetooth: incoming link during a connect',
