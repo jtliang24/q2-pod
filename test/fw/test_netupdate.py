@@ -3390,8 +3390,8 @@ def test_updating_and_removing_one_source_leaves_the_other_running(fw, target):
         folder = f'.{name}'
         package = (f'{folder}/q2-{name}', f'{folder}/q2app')
         files.update({
-            f'/mnt/mmc/.q2/apps/{name}.files'.encode(): ('\n'.join(package) + '\n').encode(),
-            f'/mnt/mmc/.q2/apps/{name}.tag'.encode(): b'1.0',
+            f'/mnt/mmc/.q2/store/apps/{name}.files'.encode(): ('\n'.join(package) + '\n').encode(),
+            f'/mnt/mmc/.q2/store/apps/{name}.tag'.encode(): b'1.0',
             f'/mnt/mmc/{package[0]}'.encode(): b'old binary',
             f'/mnt/mmc/{package[1]}'.encode(): b'row=streaming\nsource=1\nseek=1\n',
             f'/mnt/mmc/{folder}/remote'.encode(): b'pairing',
