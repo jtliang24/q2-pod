@@ -380,6 +380,15 @@ over the art, the art in one state), so `msginfo_dialog`'s rewrite didn't apply.
 (`tools/m1plus_ipod.py`) now draws the box in styles (black, V2.3's `#666666` edge and its corners) and keeps the OK button,
 size and place. It shows only after a CD rip.
 
+### CD Ripper's disc names
+
+A fault in V2.3's own code (V1.39 has no CD Ripper): the rip thread put a disc's titles, which come from gnudb and
+MusicBrainz over plain HTTP, in double quotes into the `ffmpeg` command it runs as root, and copied them into fixed
+buffers. `patch/m1plus_cd_rip.c` (`CD_RIP`) single-quotes every name in that command and in the `pgrep` that finds the
+`ffmpeg` again, writes `:` for a command that doesn't fit (that track is passed over, as when `ffmpeg` fails), and cuts
+the title and the folder's album at 127 bytes between characters; the tags keep the whole names. It's checked in the
+emulator tests only: a device check needs a USB CD drive.
+
 ### Set Time Manually
 
 V2.3's `datetime_page` has two text-selector views in a `slide_view`; it isn't the Q2's `manualtime_page`. In Knob: Volume

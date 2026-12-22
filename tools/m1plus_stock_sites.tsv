@@ -190,6 +190,19 @@ demo	0x52a22c	0x4	music_create_tablerow	1st of 2 calls to widget_set_children_la
 demo	0x52a33c	0x4	music_create_tablerow	`addiu $6, $zero, 0xa`, before 1st of 2 calls to hscroll_label_create, after "view_info"; patch/m1plus_ipod.json immediates library row body: the inner button and its children, V2.3's 56 px (All Songs, the class lists) (title re-centred in the 60 px body (All Songs, Albums), font unchanged)
 demo	0x52a3c0	0x4	music_create_tablerow	`addiu $6, $zero, 0x1e`, before 2nd of 2 calls to view_create, after "srlabel_item_white_style"; patch/m1plus_ipod.json immediates title re-centred in the 60 px body (All Songs, Albums), font unchanged (All Songs' artist line re-centred in the 60 px body)
 demo	0x52e354	0x4	sub_52e1e8	`move $4, $2` (2nd of 5 such), before 2nd of 4 calls to widget_use_style, after "navbar_btnreturn_style"; patch/m1plus_np_view.c np_repaint
+demo	0x52e814	0x4	sub_52e800	`addiu $5, $zero, 0x200`; tools/m1plus.py CALL_SITES
+demo	0x52e818	0x4	sub_52e800	the load of $25 for the only call to snprintf; tools/m1plus.py CALL_SITES
+demo	0x52e840	0x4	sub_52e800	the only call to snprintf, after "pgrep -a -f 'ffmpeg -y -i %s -c:a'"; tools/m1plus.py CALL_SITES
+demo	0x5311c4	0x4	sub_531138	the only call to sub_530ec8; tools/m1plus.py CALL_SITES
+demo	0x531260	0x4	sub_531138	`addiu $22, $sp, 0x133c`; tools/m1plus.py CALL_SITES
+demo	0x53126c	0x4	sub_531138	the load of $25 for the only call to strcpy; tools/m1plus.py CALL_SITES
+demo	0x53128c	0x4	sub_531138	the only call to strcpy; tools/m1plus.py CALL_SITES
+demo	0x531460	0x4	sub_531384	3rd of 4 calls to a pointer, after "Unknown Album"; tools/m1plus.py CALL_SITES
+demo	0x53155c	0x4	sub_531384	the load of $25 for the only call to snprintf, after "/tmp/cdcover.jpg"; tools/m1plus.py CALL_SITES
+demo	0x531574	0x4	sub_531384	`addiu $5, $zero, 0x800` (1st of 2 such), after "/tmp/cdcover.jpg"; tools/m1plus.py CALL_SITES
+demo	0x5315a0	0x4	sub_531384	the only call to snprintf, after "ffmpeg -y -i "%s" -i "%s" -map 0:a -map 1 -c:a flac -metadata artist="%s" -metadata title="%s" -metadata album="%s" -metadata genre="%s" -metadata date="%s" "%s" -progress /tmp/progress.txt -nostats "; tools/m1plus.py CD_RIP
+demo	0x531664	0x4	sub_531384	`addiu $5, $zero, 0x800` (2nd of 2 such), after "Failed to execute command"; tools/m1plus.py CALL_SITES
+demo	0x531690	0x4	sub_531384	4th of 4 calls to a pointer, after "ffmpeg -y -i "%s" -c:a flac -compression_level 0 -metadata artist="%s" -metadata title="%s" -metadata album="%s" -metadata genre="%s" -metadata date="%s" "%s" -progress /tmp/progress.txt -nostats "; tools/m1plus.py CD_RIP
 demo	0x533a7c	0x4	sub_53397c	the load of $25 for the only call to navigator_to_with_context, after "stSongInfo"; tools/m1plus.py FOLDER_PLAY
 demo	0x533a94	0x4	sub_53397c	the only call to navigator_to_with_context, after "playing_page"; tools/m1plus.py FOLDER_PLAY
 demo	0x534ab4	0x4	folder_row_set_name	`addiu $5, $zero, 0x200`, before the only call to tk_snprintf, after "scrlabel_name"; tools/m1plus.py FOLDER_NAME

@@ -19737,6 +19737,126 @@ if is_m1plus:
     listing=lambda path: (m.call(address=syms['toolsLoadDirectory'],args=(m.string(path),0,0,0),gap=0),m.names(m.get(syms['tools_pdeq_directory'])))
     assert listing('/mnt/mmc/Music')==(3,['T1','dir','T2']),listing('/mnt/mmc/Music'); assert listing('/'+'a'*0x3ff)==(0,[]); passed()
 
+if is_m1plus:
+    # CD Ripper (patch/m1plus_cd_rip.c): V2.3's rip thread run from its entry over one disc row, its libc calls done here
+    # and each command it hands popen() run by the host's /bin/sh with a stub ffmpeg that records its arguments. A disc's
+    # names (gnudb's and MusicBrainz's, over plain HTTP) reach ffmpeg whole and none of them runs; stock's demo ran them.
+    class RipMachine(Machine):
+        LIBC=('strcpy@GLIBC_2.0 strncpy@GLIBC_2.0 strlen@GLIBC_2.0 strstr@GLIBC_2.0 memcpy@GLIBC_2.0 memset@GLIBC_2.0 sprintf@GLIBC_2.0 '
+              'snprintf@GLIBC_2.0 printf@GLIBC_2.0 puts@GLIBC_2.0 perror@GLIBC_2.0 fgets@GLIBC_2.0 '
+              'popen@GLIBC_2.2 pclose@GLIBC_2.2 fopen@GLIBC_2.2 access@GLIBC_2.0 remove@GLIBC_2.0 mkdir@GLIBC_2.0 usleep@GLIBC_2.0 '
+              'pthread_create@GLIBC_2.2 pthread_cancel@GLIBC_2.0 pthread_join@GLIBC_2.0 deque_size deque_at')
+        def __init__(self,root,patched=True):
+            super().__init__(patched); self.root=root; self.commands=[]; self.printed=[]; self.cover=False; self.calls_to=[]
+            (root/'cwd').mkdir(); (root/'bin').mkdir()
+            for name in ('ffmpeg','pgrep'):
+                (root/'bin'/name).write_text(f'#!/bin/sh\nfor a; do printf \'%s\\0\' "$a"; done > {root}/{name}.args\n'); (root/'bin'/name).chmod(0o755)
+            for n in self.LIBC.split():
+                self.handlers[syms[n]]='c:'+n.split('@')[0]
+            for slot,stub,n in ((0xa07864,0x1000020,'malloc'),(0xa079dc,0x1000024,'free')): self.word(slot,stub); self.handlers[stub]='c:'+n  # V2.3's lazy GOT slots
+            self.handlers.pop(syms['replace_slashes'],None)
+        def formatted(self,fmt,first):
+            """fmt's %s and %02d, filled from the call's arguments from the first-th on (o32)."""
+            def arg(i): return self.u.reg_read(REGS[i]) if i<4 else self.get(self.u.reg_read(UC_MIPS_REG_SP)+4*i)
+            at=iter(range(first,99))
+            return re.sub(rb'%(02d|d|s)',lambda m: self.raw(arg(next(at))) if m[1]==b's' else b'%02d'%arg(next(at)) if m[1]==b'02d' else b'%d'%arg(next(at)),self.raw(fmt))
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('c:'): return super().hook(u,address,size,unused)
+            name=name[2:]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=0; self.calls_to.append(name)
+            if name=='strcpy': u.mem_write(a,self.raw(b)+b'\0'); ret=a
+            elif name=='strncpy': u.mem_write(a,self.raw(b)[:c].ljust(c,b'\0')); ret=a
+            elif name=='strlen': ret=len(self.raw(a))
+            elif name=='strstr': i=self.raw(a).find(self.raw(b)); ret=a+i if i>=0 else 0
+            elif name=='memcpy': u.mem_write(a,bytes(u.mem_read(b,c))) if c else None; ret=a
+            elif name=='memset': u.mem_write(a,bytes([b&255])*c) if c else None; ret=a
+            elif name=='sprintf': out=self.formatted(b,2); u.mem_write(a,out+b'\0'); self.printed.append(out); ret=len(out)
+            elif name=='snprintf':
+                out=self.formatted(c,3); u.mem_write(a,out[:b-1]+b'\0') if b else None; ret=len(out)
+            elif name=='malloc': ret=self.alloc(a)
+            elif name=='popen':
+                cmd=self.raw(a); self.commands.append(cmd); ret=0x2000000
+                subprocess.run(['/bin/sh','-c',cmd],cwd=self.root/'cwd',env={**os.environ,'PATH':f'{self.root}/bin:{os.environ["PATH"]}'},capture_output=True)
+            elif name=='access': ret=0 if self.cover and self.text(a)=='/tmp/cdcover.jpg' else -1
+            elif name=='deque_size': ret=1
+            elif name=='deque_at': ret=self.row
+            self.returns(ret,clobber=True)
+        def args(self,name='ffmpeg'):
+            p=self.root/(name+'.args'); return p.read_bytes().split(b'\0')[:-1] if p.exists() else None
+        def ran(self): return sorted(p.name for p in (self.root/'cwd').iterdir())  # what a name's own commands left
+        def rip(self,title,album='Album',artist='Artist',genre='Genre',date='1999',source='/mnt/cdrom/Track 07.wav',cover=False,fmt=1):
+            """The rip thread over one row; fmt 1 is FLAC, 0 WAV (no ffmpeg)."""
+            self.cover=cover
+            self.row=self.alloc(0x14); self.u.mem_write(self.row+0x10,b'\x01')
+            for off,v in ((0,title),(4,source),(8,artist),(0xc,genre)): self.word(self.row+off,self.string(v))
+            for off,v in ((0,album),(0x100,date)): self.u.mem_write(0xa10af8+off,v.encode()+b'\0')
+            self.word(0xa0a190,fmt); track=self.alloc(4); self.word(track,1)
+            self.byte(0xa0b448,0)  # not running on: the thread ends after this row
+            return self.call(address=0x531138,args=(track,0,0,0),gap=0,count=2000000)
+    def ripping(run,patched=True):
+        with tempfile.TemporaryDirectory() as d: return run(RipMachine(pathlib.Path(d).resolve(),patched))
+    OUT='/mnt/mmc/Ripper/Album/01 '  # the one row's track
+    def flac_args(title,out,cover=False,album='Album',artist='Artist',genre='Genre',date='1999',source='/mnt/cdrom/Track 07.wav',folder='Album'):
+        head=['-y','-i',source]+(['-i','/tmp/cdcover.jpg','-map','0:a','-map','1','-c:a','flac'] if cover else ['-c:a','flac','-compression_level','0'])
+        tags=[x for k,v in (('artist',artist),('title',title),('album',album),('genre',genre),('date',date)) for x in ('-metadata',f'{k}={v}')]
+        return [x.encode() for x in head+tags+[f'{OUT.replace("Album",folder)}{out}.flac','-progress','/tmp/progress.txt','-nostats']]
+    HOSTILE='$(touch a)`touch b`";touch c;"it\'s \'$HOME 周杰伦'
+    SAFE='_(touch a)_touch b___touch c__it_s __HOME 周杰伦'  # HOSTILE as stock's replace_slashes leaves a file's name
+    for cover in (False,True):
+        # every name hostile: each reaches ffmpeg as it is (the file's and folder's own / turned to _ by stock), and nothing runs
+        names=dict(artist=HOSTILE+' artist',genre=HOSTILE+' genre',date=HOSTILE+' date',source=f'/mnt/cdrom/{HOSTILE}.wav')
+        assert ripping(lambda m: (m.rip(HOSTILE,HOSTILE,cover=cover,**names),m.ran(),m.args()))==(0,[],
+               flac_args(HOSTILE,SAFE,cover,HOSTILE,folder=SAFE,**names)),cover
+        assert ripping(lambda m: (m.rip(HOSTILE,HOSTILE,cover=cover,**names),m.ran())[1],False)==['a','b','c'],cover  # stock's ran them
+        passed()
+        # ordinary names: the very arguments stock's gives ffmpeg, an empty one too
+        for title in ("Don't Stop Me Now",'晴天 (Live)','Simple',''):
+            got=[ripping(lambda m: (m.rip(title,genre='',cover=cover),m.args())[1],patched) for patched in (True,False)]
+            assert got==[flac_args(title,title.replace("'",'_'),cover,genre='')]*2,(title,got)
+        passed()
+    # A title is cut to the thread's 0x80-byte buffer between UTF-8 characters, for the file's name only; stock's isn't cut.
+    for title,kept in (('a'*127,'a'*127),('a'*128,'a'*127),('a'*124+'周','a'*124+'周'),('a'*126+'周x','a'*126),('a'*150,'a'*127)):
+        assert ripping(lambda m: (m.rip(title),m.args())[1])==flac_args(title,kept),len(title.encode())
+        assert ripping(lambda m: (m.rip(title,fmt=0),m.printed[-1])[1])==f'{OUT}{kept}.wav'.encode(),len(title.encode()); passed()
+    assert ripping(lambda m: (m.rip('a'*150),m.args())[1],False)==flac_args('a'*150,'a'*150)
+    assert ripping(lambda m: (m.rip('a'*150,fmt=0),m.printed[-1])[1],False)==f'{OUT}{"a"*150}.wav'.encode(); passed()
+    # So is the album that names the output's folder (stock's helper sprintfs it into 0x100 bytes); its tag stays whole.
+    assert ripping(lambda m: (m.rip('T',album='周'*60),m.args())[1])==flac_args('T','T',album='周'*60,folder='周'*42); passed()
+    # A command of 0x7ff bytes runs; one byte more and popen() gets ":", which the thread closes and ends on, as after
+    # an ffmpeg that failed.
+    base=ripping(lambda m: (m.rip('a'*200),len(m.commands[0]))[1])
+    for extra,want in ((0,True),(1,False)):
+        def whole(m):
+            ret=m.rip('a'*(200+0x7ff-base+extra))
+            return ret,len(m.commands[0]) if want else m.commands,m.args() is not None,[c for c in m.calls_to if c in ('popen','pclose','pthread_cancel','pthread_join')]
+        assert ripping(whole)==(0,0x7ff if want else [b':'],want,['popen','pclose','pthread_cancel','pthread_join']),extra; passed()
+    # The builder alone, at every size up to the command's: whole or ":", and nothing past its bytes.
+    m=Machine(); m.mock('strstr@GLIBC_2.0')
+    fmt,values=m.string('f -i "%s" t="%s" "%s" -x'),[m.string(s) for s in ('a\'b','','/out')]
+    full="f -i 'a'\\''b' t='' '/out' -x"
+    for n in range(1,len(full)+3):
+        cmd=m.alloc(0x40); m.u.mem_write(cmd,b'\xaa'*0x40)
+        m.call(address=payload_syms['ringnav_rip_cmd'],args=(cmd,n,fmt,values[0]),stack=(values[1],values[2]),gap=0)
+        out=m.raw(cmd)
+        assert (out==full.encode() if n>len(full) else out==b':'[:n-1]) and bytes(m.u.mem_read(cmd+n,0x40-n))==b'\xaa'*(0x40-n),(n,out)
+    passed()
+    # pgrep finds the ripping ffmpeg to kill it: its pattern is quoted whole, so a ' in the track's path neither ends it
+    # nor runs what follows; for any other name the command is stock's, byte for byte.
+    def pgrep(name,patched=True):
+        def run(m):
+            m.u.mem_write(0xa0b330,name.encode()+b'\0'); m.call(address=0x52e800,args=(0,0,0,0),gap=0)
+            return m.commands[0],m.args('pgrep'),m.ran()
+        return ripping(run,patched)
+    QUOTE="/mnt/cdrom/x';touch a;'y.wav"
+    assert pgrep(QUOTE)[1:]==([b'-a',b'-f',f'ffmpeg -y -i {QUOTE} -c:a'.encode()],[])
+    assert pgrep(QUOTE,False)[2]==['a']; passed()
+    for name in ('/mnt/cdrom/Track 07.wav','/mnt/cdrom/$HOME `x` "周".wav'):
+        cmd,args,_=pgrep(name); assert cmd==pgrep(name,False)[0] and args==[b'-a',b'-f',f'ffmpeg -y -i {name} -c:a'.encode()]; passed()
+    # and that pattern still matches the ffmpeg the patched thread starts (pgrep -f reads its arguments joined by spaces)
+    argv=ripping(lambda m: (m.rip('Simple'),m.args())[1])
+    assert re.search(pgrep('/mnt/cdrom/Track 07.wav')[1][2],b' '.join([b'ffmpeg',*argv])); passed()
+    assert pgrep('/'+'a'*0x200)[:2]==(b':',None); passed()
+
 # A card app's page (patch/addon.c, docs/internals.md's Q2SPOT/1): each level a request on the app's
 # browse socket, sent and read on a pthread.
 class BrowseMachine(NetMachine):

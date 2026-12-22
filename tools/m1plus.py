@@ -377,6 +377,16 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'COPY_CALLS': ((0x5d3a74, 0x0320f809, 'ringnav_cover_copy'), (0x5d3a78, 0x24c6ac08, None),
                        (0x5e18f4, 0x0320f809, 'ringnav_cover_copy'), (0x5e18f8, 0x24c6b74c, None),
                        (0x5e3048, 0x0320f809, 'ringnav_cover_copy'), (0x5e304c, 0x24c6b74c, None)),
+        # CD Ripper (m1plus_cd_rip.c), V2.3's own: the rip thread's (0x531138) two ffmpeg snprintfs for popen() quote
+        # every name, its two strcpys of a title into 0x80 bytes and its bal to the output folder's helper (the album,
+        # in $a1) are bounded, and the pgrep (0x52e800) for that ffmpeg quotes its pattern. Pinned: the lws of snprintf
+        # and strcpy, cmd's size (addiu $a1) before each command, the title's buffer (addiu $s6,$sp,0x133c).
+        'CD_RIP': ((0x5315a0, 0x0320f809, 'ringnav_rip_cmd'), (0x531690, 0x0320f809, 'ringnav_rip_cmd'),
+                   (0x53128c, 0x0320f809, 'ringnav_rip_text'), (0x531460, 0x0320f809, 'ringnav_rip_text'),
+                   (0x5311c4, 0x0411ff40, 'ringnav_rip_dir'), (0x52e840, 0x0320f809, 'ringnav_rip_pgrep'),
+                   (0x53155c, 0x8f99f64c, None), (0x53126c, 0x8f99f384, None), (0x52e818, 0x8f99f64c, None),
+                   (0x531574, 0x24050800, None), (0x531664, 0x24050800, None), (0x52e814, 0x24050200, None),
+                   (0x531260, 0x27b6133c, None)),
         # Cover accept: preserve its native thumbnail and also save the JPEG beside the song.
         'COVER_SAVE': ((0x539710, 0x0320f809, 'm1plus_cover_save'),),
         # mclNextSong's bal to the shuffle pick (0x5d1fa0).
@@ -633,6 +643,7 @@ CALL_SITE_PURPOSES = {
     'FOLDER_RM': "a folder's delete quotes its path",
     'ICONV_CMD_CALLS': "a file's iconv command single-quotes its path",
     'COPY_CALLS': "a file's copy is made in C",
+    'CD_RIP': "CD Ripper's disc names never reach the shell, nor overflow its buffers",
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
@@ -1761,7 +1772,7 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
