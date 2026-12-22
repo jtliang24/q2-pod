@@ -860,6 +860,17 @@ M1PLUS_PORTS = {
 #   GLOBALS g_standbyflag and g_savepower_mode: V2.3's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
+# 2.0.6's (LOW_BATTERY, BT_TRACK, BT_RECEIVE_OPEN, SLIDE_START, HSCROLL_DRAW and playing_page_resume_timer are unported
+# above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
+# M1PLUS_CONFIG_EDITS):
+#   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.
+#   PINYIN_APPENDS, CUE_SORT_PATHS, SORT_DIGITS, DIRECTORY_STRINGS, DIRECTORY_FREE, M3U_STRINGS and QUEUE_ROWS' size
+#     load: V1.39's library and queue speed-ups, none of their code pinned on V2.3.
+#   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link); g_backlight_time: a zero stub, read only by
+#     the unported screen dim.
+#   LABELS' local_fav and fav (Favourites): not M1_LABELS', as the M1's Library has no Favourites row.
+#   thirdparty.py's WPA_RECONNECT: the M1 runs stock's wpa_supplicant (Smart Wi-Fi is unported).
+#   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.3 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
 # the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
