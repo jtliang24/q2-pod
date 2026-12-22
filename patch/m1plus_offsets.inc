@@ -1159,3 +1159,8 @@ extern unsigned char m1_return_latch;
 #define STB_INFO M1_UNPORTED /* theme_fonts.c picked_face: a store theme's fonts, never loaded on the M1 */
 #define DARK_PLAY_SLEEP_MS 1000
 #define NP_ICON_PAD 0 /* Source and station Now Playing heart */
+
+/* Now Playing's third page (theme_engine.c np_page) is Centred 1.x, V2.3's as stock lays it out, and
+ * its setting Left, Centred or 1.x (NP_1X): the Q2's switches are unported */
+#define NP_PAGE_BAR "playing_page_original"
+#define NP_LAYOUTS 3

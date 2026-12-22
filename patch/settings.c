@@ -1134,7 +1134,8 @@ void pinned_text(void) {
 /* Keep a layout's choices in their rows, out of the wheel and touch paths while unused. */
 static void show_setting(widget_t *label, int on) {
     if (!label) return;
-    widget_t *item = P(P(label, W_PARENT), W_PARENT);
+    widget_t *item = P(label, W_PARENT);
+    if (!M1PLUS) item = P(item, W_PARENT); /* M1 Plus: V2.3's row is the label's list_item itself */
     widget_set_sensitive(item, on);
     list_row_show(item, on);
 }
@@ -1143,8 +1144,10 @@ static void home_visibility(void) {
     show_setting(pinned_label, list);
     show_setting(sg.pod_label[POD_HIDE_FOLDER], list);
     show_setting(sg.pod_label[POD_HIDE_STREAM], list);
+#if !M1PLUS /* Classic's rows: its theme is unported */
     show_setting(st.setting_label[SETTING_OWN + OWN_HOMELIB], !st.home);
     show_setting(st.setting_label[SETTING_OWN + OWN_ROWPREVIEW], !st.home);
+#endif
 }
 void setting_text(int i) {
     if (!st.setting_label[i]) return; /* its row has gone (setting_gone) */
@@ -1195,6 +1198,15 @@ void setting_text(int i) {
         row_label(st.setting_label[i], text);
         return;
     }
+#if M1PLUS /* three pages (theme_engine.c np_page), no switches: np_centred.c is unported */
+    if (i == SETTING_NPCENTRED) {
+        int v = np_options();
+        row_label(st.setting_label[i], !(v & NP_CENTRED)    ? "Now Playing: Left"
+                                       : v & NP_CENTRED_BAR ? "Now Playing: Centred 1.x"
+                                                            : "Now Playing: Centred");
+        return;
+    }
+#endif
     if (i == SETTING_NPCENTRED) {
         int v = np_options(), centred = v & NP_CENTRED;
         row_label(st.setting_label[i], centred ? tr("Layout: Centred") : tr("Layout: Left"));
@@ -1316,7 +1328,7 @@ static int setting_click(void *ctx, event_t *event) {
         toast(tr("Set by theme"));
         return 0;
     }
-    if (i == SETTING_NPCENTRED) return np_click((void *)NP_CENTRED, event);
+    if (!M1PLUS && i == SETTING_NPCENTRED) return np_click((void *)NP_CENTRED, event);
     const theme_t *T = theme();
     int *value = option_slot(T, i), was = *value;
     const char *key = option_key(T, i);
@@ -1514,7 +1526,7 @@ static void setting_row(widget_t *view, int i) {
         list_row(view, icon, page ? display_open : setting_click, (void *)(long)(page ? page : i));
     widget_on(label, EVT_DESTROY, setting_gone, label);
     st.setting_label[i] = label;
-    if (i == SETTING_NPCENTRED)
+    if (!M1PLUS && i == SETTING_NPCENTRED)
         for (int k = 0; k < NP_SWITCHES; ++k) {
             widget_t *l = list_row(view, icon, np_click, (void *)(long)np_switches[k].flag);
             widget_on(l, EVT_DESTROY, setting_gone, l);

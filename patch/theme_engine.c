@@ -132,7 +132,7 @@ const int setting_counts[] = { SETTING_N_ACCENT,
                                SETTING_N_CORNERS,
                                SETTING_N_LIGHT,
                                2,
-                               NP_CHOICES,
+                               NP_LAYOUTS,
                                2,
                                2,
                                SETTING_N_TIME_TITLE };
@@ -405,7 +405,7 @@ int np_options(void) { return card_theme_playing(np_saved()); }
 int np_layout(void) { return np_options() & NP_CENTRED ? NP_CENTRED : theme()->np_layout; }
 const char *np_page(void) {
     if (np_layout() == NP_IPOD) return "playing_page";
-    return np_options() & NP_CENTRED_BAR ? "playing_page_bar" : "playing_page_stock";
+    return np_options() & NP_CENTRED_BAR ? NP_PAGE_BAR : "playing_page_stock";
 }
 /* Shortcut with no key (or a value this build does not know, such as an old build's reading of a
  * newer one) is Playlists. SHORTCUT_NONE is read as it is: the picker and Home's row ask for it
