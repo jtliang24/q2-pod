@@ -13272,15 +13272,6 @@ if 'GRID_COVER' in SITES:
     m.art={'/mnt/mmc/Other/9.flac'}
     assert m.folder('/mnt/mmc/Other/9.flac')==1 and m.tried==['/mnt/mmc/Other/9.flac']  # no listing: stock's song
     passed()
-    # Now Playing's folder art on M1 (PLAYER_COVER's m1plus_player_cover): stock's folder image keeps the
-    # lock; a folder cover.jpg stock refused goes to ffmpeg with parse_cover_mutex dropped, then retaken.
-    if is_m1plus and 'PLAYER_COVER' in SITES:
-        m=GridCoverMachine(); m.mock('snprintf@GLIBC_2.0')
-        assert m.cover('01.webp','m1plus_player_cover',extern=1)==1 and m.seen==['toolsGetExternCover'],m.seen
-        assert m.cover('01.webp','m1plus_player_cover',extern=0,out=b'jpeg')==1 and m.files[m.dst]==b'jpeg',m.seen
-        assert m.seen[:2]==['toolsGetExternCover','pthread_mutex_unlock'] and m.seen[-1]=='pthread_mutex_lock',m.seen
-        assert m.seen.count('pthread_mutex_unlock')==m.seen.count('pthread_mutex_lock')==1 and 'fork' in m.seen,m.seen
-        passed()
 else: not_ported('Ogg art in Albums and Folder view (GRID_COVER not patched in V2.3)')
 
 # Coverflow depth (docs/internals.md#coverflow-depth): the payload's renderer, run as MIPS, draws
@@ -18777,37 +18768,114 @@ passed()
 # jpeg_thumb) with the embedded picture's file: one of 1024 px goes on into stock's body, 12 bytes in, with the call's
 # arguments; one over it is no art and never gets there, and no ffmpeg starts here. A folder image goes on here whatever
 # its size: one of stock's two picture probes (below) checked it first.
-if is_m1plus: not_ported("2.0.0's big pictures kept from stock's thumbnailers and probes (png_thumb, jpeg_thumb, toolsGetTidalPictureInfo, toolsGetPictureInfo unported)")
-else:
-    for name in ('png_thumb','jpeg_thumb'):
-        for path,head,stock in (('/tmp/.tmp_picture',png_head(1024,1024),1),('/tmp/.tmp_picture',png_head(1025,1024),0),
-                                ('/tmp/.tmp_picture',frame_jpeg(0xc2,16,1025),0),('/mnt/mmc/a/cover.png',png_head(1025,1024),1)):
-            m=ThumbMachine({path:head}); m.handlers[HOOKS[name][0]+12]='stock_thumbnailer'
-            src,dst=m.string(path),m.string('/mnt/mmc/.sldp/x0.jpg')
-            assert m.call(address=HOOKS[name][0],args=(src,dst,110,110),gap=0)==0 and m.forks==0,(name,path,m.forks)
-            assert [c[:3] for c in m.calls if c[0]=='stock_thumbnailer']==([('stock_thumbnailer',src,dst)] if stock else []),(name,path,m.calls)
-    # Stock's picture probes (HOOKS), entered at their own addresses as their callers enter them for each picture before any
-    # decoder: toolsGetTidalPictureInfo by toolsGetExternCover (a folder's images: Now Playing, the Albums grid, Folder view)
-    # and toolsTidalSpecCover (Tidal's and AirPlay's covers), toolsGetPictureInfo by toolsThumbSpecCover (Folder view's own
-    # folder images, online thumbnails), the lock screen's reader and Now Playing cover's. One demo would hold whole (over
-    # 1024 px: a PNG, or a JPEG read in passes or with one component) never gets 12 bytes in, to stock's body, and is no
-    # picture; another goes on there with all six arguments, or five, those past four on the stack. No ffmpeg starts here.
-    class ProbeMachine(ThumbMachine):
+for name in ('png_thumb','jpeg_thumb'):
+    for path,head,stock in (('/tmp/.tmp_picture',png_head(1024,1024),1),('/tmp/.tmp_picture',png_head(1025,1024),0),
+                            ('/tmp/.tmp_picture',frame_jpeg(0xc2,16,1025),0),('/mnt/mmc/a/cover.png',png_head(1025,1024),1)):
+        m=ThumbMachine({path:head}); m.handlers[HOOKS[name][0]+12]='stock_thumbnailer'
+        src,dst=m.string(path),m.string('/mnt/mmc/.sldp/x0.jpg')
+        assert m.call(address=HOOKS[name][0],args=(src,dst,110,110),gap=0)==0 and m.forks==0,(name,path,m.forks)
+        assert [c[:3] for c in m.calls if c[0]=='stock_thumbnailer']==([('stock_thumbnailer',src,dst)] if stock else []),(name,path,m.calls)
+# Stock's picture probes (HOOKS), entered at their own addresses as their callers enter them for each picture before any
+# decoder: toolsGetTidalPictureInfo by toolsGetExternCover (a folder's images: Now Playing, the Albums grid, Folder view)
+# and toolsTidalSpecCover (Tidal's and AirPlay's covers), toolsGetPictureInfo by toolsThumbSpecCover (Folder view's own
+# folder images, online thumbnails), the lock screen's reader and Now Playing cover's. One demo would hold whole (over
+# 1024 px: a PNG, or a JPEG read in passes or with one component) never gets 12 bytes in, to stock's body, and is no
+# picture; another goes on there with all six arguments, or five, those past four on the stack. No ffmpeg starts here.
+class ProbeMachine(ThumbMachine):
+    def hook(self,u,address,size,unused):
+        if self.handlers.get(address)=='stock_probe':
+            sp=u.reg_read(UC_MIPS_REG_SP); self.probed.append((*[u.reg_read(r) for r in REGS],self.get(sp+16),self.get(sp+20)))
+        return super().hook(u,address,size,unused)
+for name,n in (('toolsGetTidalPictureInfo',6),('toolsGetPictureInfo',5)):
+    probe=HOOKS[name][0]
+    for path,head,stock in (('/mnt/mmc/a/cover.jpg',frame_jpeg(0xc0,4000,4000),1),('/mnt/mmc/a/folder.png',png_head(1024,1024),1),
+                            ('/tmp/dirairplay/cover-1.jpg',frame_jpeg(0xc2,640,640),1),('/mnt/mmc/a/cover.jpg',frame_jpeg(0xc2,16,1025),0),
+                            ('/mnt/mmc/a/cover.png',png_head(1025,1024),0),('/mnt/mmc/a/front.jpg',frame_jpeg(0xca,2000,2000),0),
+                            ('/mnt/mmc/a/folder.jpg',frame_jpeg(0xc0,4000,4000)[:-14]+b'\xff\xda\x00\x08\x01'+bytes(5),0)):
+        m=ProbeMachine({path:head}); m.probed=[]; m.handlers[probe+12]='stock_probe'
+        src,out=m.string(path),[m.alloc(4) for _ in range(n-1)]
+        assert m.call(address=probe,args=(src,*out[:3]),stack=out[3:],gap=0)==0 and m.forks==0,(name,path,m.forks)
+        assert [p[:n] for p in m.probed]==([(src,*out)] if stock else []),(name,path,m.probed)
+passed()
+if is_m1plus:
+    class CoverLockMachine(GridCoverMachine):
+        """V2.3's cover threads over a card's files: stock's finder runs under parse_cover_mutex alone, each lock is taken
+        and dropped in turn, and every ffmpeg runs with none held. ffmpeg holds each one's source."""
+        MOCKS=GridCoverMachine.MOCKS+('fread@GLIBC_2.0','memcmp@GLIBC_2.0','remove@GLIBC_2.0','time@GLIBC_2.0','srand@GLIBC_2.0',
+                                      'rand@GLIBC_2.0','taglib_album_picture','chapter_kill')
+        P=syms['parse_cover_mutex']; A='/mnt/mmc/A/'; MARK=re.compile(r'/[0-9a-f]{8}\.jpg$')  # Coverflow's cover of the album
+        def __init__(self,files={},out=None,extern=0,embedded=None,marked=False,hang=False):
+            super().__init__(); self.files={k if k[0]=='/' else self.A+k:v for k,v in files.items()}; self.at={}
+            self.out,self.extern,self.embedded,self.marked,self.hang=out,extern,embedded,marked,hang
+            self.held=[]; self.ffmpeg=[]; self.thumbs=[]; self.killed=False
+            self.u.hook_add(UC_HOOK_CODE,self.ran,begin=payload_syms['ff_run'],end=payload_syms['ff_run'])
+            if embedded:  # stock's toolsGetAlbumCover runs, over a picture taglib finds, down to its thumbnailers' bodies
+                self.handlers.pop(syms['toolsGetAlbumCover'])
+                for n in ('png_thumb','jpeg_thumb'): self.handlers[HOOKS[n][0]+12]='stock_thumbnailer'
+        def ran(self,u,*_): self.src=self.text(u.reg_read(REGS[0]))
         def hook(self,u,address,size,unused):
-            if self.handlers.get(address)=='stock_probe':
-                sp=u.reg_read(UC_MIPS_REG_SP); self.probed.append((*[u.reg_read(r) for r in REGS],self.get(sp+16),self.get(sp+20)))
-            return super().hook(u,address,size,unused)
-    for name,n in (('toolsGetTidalPictureInfo',6),('toolsGetPictureInfo',5)):
-        probe=HOOKS[name][0]
-        for path,head,stock in (('/mnt/mmc/a/cover.jpg',frame_jpeg(0xc0,4000,4000),1),('/mnt/mmc/a/folder.png',png_head(1024,1024),1),
-                                ('/tmp/dirairplay/cover-1.jpg',frame_jpeg(0xc2,640,640),1),('/mnt/mmc/a/cover.jpg',frame_jpeg(0xc2,16,1025),0),
-                                ('/mnt/mmc/a/cover.png',png_head(1025,1024),0),('/mnt/mmc/a/front.jpg',frame_jpeg(0xca,2000,2000),0),
-                                ('/mnt/mmc/a/folder.jpg',frame_jpeg(0xc0,4000,4000)[:-14]+b'\xff\xda\x00\x08\x01'+bytes(5),0)):
-            m=ProbeMachine({path:head}); m.probed=[]; m.handlers[probe+12]='stock_probe'
-            src,out=m.string(path),[m.alloc(4) for _ in range(n-1)]
-            assert m.call(address=probe,args=(src,*out[:3]),stack=out[3:],gap=0)==0 and m.forks==0,(name,path,m.forks)
-            assert [p[:n] for p in m.probed]==([(src,*out)] if stock else []),(name,path,m.probed)
-    passed()
+            name=self.handlers.get(address,'').split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=None
+            if name=='pthread_mutex_lock': assert a not in self.held,'locked twice'; self.held.append(a)
+            elif name=='pthread_mutex_unlock': assert self.held and self.held.pop()==a,'not the last lock taken'
+            elif name=='toolsGetExternCover': assert self.held==[self.P],'the finder without its lock'
+            elif name in ('fork','waitpid'):
+                assert not self.held,'ffmpeg under a lock'
+                if name=='fork': self.ffmpeg.append(self.src.removeprefix(self.A))
+                elif self.hang: ret=a if self.killed else 0; self.word(b,9)
+            elif name=='chapter_kill': self.killed=True
+            elif name=='sleep_ms': self.now+=a; ret=0
+            elif name=='fopen':
+                if self.marked and self.MARK.search(self.text(a)): self.files[self.text(a)]=b''
+                self.at[self.next]=0  # the handle to come
+            elif name=='fseek': self.at[a]=b if c==0 else len(self.files[self.handles[a]])
+            elif name=='fread':
+                chunk=self.files[self.handles[d]][self.at[d]:][:b*c]; self.at[d]+=len(chunk); u.mem_write(a,bytes(chunk)); ret=len(chunk)//b
+            elif name=='memcmp': ret=int(bytes(u.mem_read(a,c))!=bytes(u.mem_read(b,c)))
+            elif name=='access': ret=0 if self.text(a) in self.files else -1
+            elif name=='remove': self.files.pop(self.text(a),None)
+            elif name=='taglib_album_picture': self.files['/tmp/.tmp_picture']=self.embedded; ret=2 if self.embedded[0]==0xff else 1
+            elif name=='stock_thumbnailer': self.thumbs.append(self.text(a)); ret=1
+            if ret is None: return super().hook(u,address,size,unused)
+            self.seen.append(name); self.returns(ret,clobber=True)
+        def under(self,fn,track='01.mp3'):
+            """fn as its caller makes it, under parse_cover_mutex, which it gives back held."""
+            self.held=[self.P]; ret=self.cover(track,fn); assert self.held==[self.P],self.held
+            return ret,self.ffmpeg,self.seen.count('toolsGetExternCover')
+        def thread(self,start,end,**regs):
+            """V2.3's parseplaycover_thd from start to end, between its lock and unlock of each cover."""
+            self.seen=[]; sp=0x70008000; self.word(sp+0x18,GP)
+            for r,v in dict(regs,SP=sp,GP=GP).items(): self.u.reg_write(globals()['UC_MIPS_REG_'+r],v)
+            self.u.emu_start(start,end,count=self.budget); assert self.u.reg_read(UC_MIPS_REG_PC)==end and not self.held,self.held
+    whole,fits=frame_jpeg(0xc2,3000,3000),frame_jpeg(0xc2,640,640)
+    # Now Playing's folder art (PLAYER_COVER's m1plus_player_cover): a cover or folder image stock would hold whole goes to
+    # ffmpeg before the finder can take the folder's next picture; any other is the finder's, with no process; what the
+    # finder has none for goes to ffmpeg, the track's own picture last, unless Coverflow marked its album empty.
+    for files,extern,out,want in (({'cover.jpg':whole,'back.jpg':fits},1,b'jpeg',(1,['cover.jpg'],0)),
+            ({'folder.png':png_head(4000,4000)},1,b'jpeg',(1,['folder.png'],0)),({'cover.jpg':fits},1,None,(1,[],1)),({},1,None,(1,[],1)),
+            ({'cover.jpg':whole,'back.jpg':fits},1,b'',(1,['cover.jpg'],1)),  # ffmpeg can't decode it
+            ({'cover.jpg':whole},0,b'',(0,['cover.jpg','cover.jpg','01.mp3'],1)),({'cover.jpg':whole},0,None,(0,['cover.jpg','cover.jpg','01.mp3'],1)),
+            ({'cover.webp':b'RIFF'+bytes(40)},0,b'jpeg',(1,['cover.webp'],1)),({},0,b'jpeg',(1,['01.mp3'],1)),({},0,b'',(0,['01.mp3'],1))):
+        m=CoverLockMachine(files,out,extern); assert m.under('m1plus_player_cover')==want,(files.keys(),extern,out,m.ffmpeg,m.seen)
+        assert m.files.get(m.dst)==(b'jpeg' if out==b'jpeg' else None); passed()
+    m=CoverLockMachine(marked=True); m.u.mem_write(syms['playsong_id3info'],b'/mnt/mmc/A/01.mp3\0')
+    assert m.under('m1plus_player_cover')==(0,[],1); passed()
+    # One that hangs is killed once the call's 10 s are spent, and no other starts.
+    m=CoverLockMachine({'cover.jpg':whole},b'',hang=True); began=m.now
+    assert m.under('m1plus_player_cover')==(0,['cover.jpg'],1) and m.killed and 10000<=m.now-began<11000,m.now-began; passed()
+    # A track's embedded picture, through stock's toolsGetAlbumCover: one of 1024 px is stock's thumbnailer's; one over it
+    # never gets there, and the track goes to ffmpeg, in the grids and Folder view (GRID_COVER), Now Playing's thread
+    # (its lock, the call, the folder's finder, its unlock) and Cover Flow (album_art, which takes the lock itself).
+    for head,big in ((png_head(1024,1024),0),(png_head(1025,1024),1),(fits,0),(whole,1)):
+        seen=['01.mp3']*big; thumbs=['/tmp/.tmp_picture']*(not big)
+        for fn in ('coverflow_grid_cover','coverflow_album_cover'):
+            m=CoverLockMachine(out=b'jpeg',embedded=head)
+            assert m.under(fn)==(1,seen,int(big and fn=='coverflow_album_cover')) and m.thumbs==thumbs,(fn,big,m.ffmpeg,m.thumbs)
+        m=CoverLockMachine(out=b'jpeg',embedded=head); m.dst='/tmp/externpic.jpg' if big else '/tmp/coverpic.jpg'
+        m.thread(0x4dfa30,0x4dfa7c,S5=m.string('/mnt/mmc/A/01.mp3'),S0=0x750000,S7=0x750000,S6=syms['playcover_type'])
+        assert (m.get(syms['playcover_type']),m.ffmpeg,m.thumbs)==(3 if big else 2,seen,thumbs) and (m.dst in m.files)==bool(big)
+        m=CoverLockMachine(out=b'jpeg',embedded=head); m.dst='/tmp/x.jpg'; m.seen=[]; left=m.alloc(4); m.word(left,10000)
+        assert m.call(address=payload_syms['album_art'],args=(m.string('/mnt/mmc/A/01.mp3'),m.string(m.dst),0,left),gap=0)==1
+        assert (m.ffmpeg,m.thumbs,m.held)==(seen,thumbs,[]); passed()
 
 def labels(w): return [m.nodes[x].get('text') for x in m.nodes if m.nodes[x]['type']=='hscroll_label' and m.get(x+O['W_PARENT']) in m.nodes and x in m.nodes[m.get(x+O['W_PARENT'])]['children'] and under(x,w)]
 def under(x,w):
@@ -23209,23 +23277,51 @@ if 'toolsGetMusicInfo' in HOOKS:
     assert t.album_artist('/mnt/mmc/e.flac')=='Past the cover'
     assert not t.handles  # every file closed
 
+    def ogg_pages(*packets):  # each packet from a fresh page, 255 lacing values a page
+        out=bytearray(); seq=0
+        for p in packets:
+            lac=[255]*(len(p)//255)+[len(p)%255]; at=0
+            for j in range(0,len(lac),255):
+                seg=lac[j:j+255]; n=sum(seg)
+                out+=b'OggS\0'+bytes([(1 if j else 0)|(0 if seq else 2)])+bytes(8)+struct.pack('<III',1,seq,0)+bytes([len(seg)])+bytes(seg)+p[at:at+n]
+                at+=n; seq+=1
+        return out
+    def opus(*comments,picture=0):
+        items=([b'METADATA_BLOCK_PICTURE='+b'A'*picture] if picture else [])+list(comments)
+        tags=b'OpusTags'+struct.pack('<I',4)+b'test'+struct.pack('<I',len(items))+b''.join(struct.pack('<I',len(c))+c for c in items)
+        return ogg_pages(b'OpusHead'+bytes([1,2])+struct.pack('<HIhB',312,48000,0,0),tags,b'\xfc'*40)
+    big=opus(b'TITLE=Born Dead Buried Alive',b'ARTIST=Hypocrisy','artist=ピーター'.encode(),b'ALBUM=The Arrival',b'GENRE='+b'x'*200,
+             'COMPOSER=Peter Tägtgren'.encode(),b'ALBUMARTIST=Hypocrisy',b'DATE=2004',b'TRACKNUMBER=1/11',b'DISCNUMBER=2',
+             b'MQAENCODER=MQAEncode',picture=4500000)
+    # Embedded art (toolsGetAlbumCover's entry, so Now Playing's, the Albums grids' and Coverflow's): an .ogg whose
+    # comment header is over OGG_TAGS_MAX gets none from stock (get_oggfile_albumpic parses TagLib's whole header),
+    # so the grid's fallback hands it to ffmpeg; one under the cap goes to stock, as an .opus does, never measured.
+    assert struct.unpack_from('<I',demo,fileoff(demo,HOOKS['toolsGetAlbumCover'][0]))[0]==j(payload_syms['ringnav_album_cover'])
+    class OggCoverMachine(TagMachine):
+        def __init__(self,files):
+            super().__init__(files); self.stock_covers=[]; self.ffmpeg=0
+            self.handlers.pop(syms['toolsGetAlbumCover'],None)  # the hook runs; stock's body is mocked
+            tramp=int(manifest['patch_symbols']['stock_album_cover_trampoline'],16)
+            self.handlers[tramp]='stock_album_cover'; self.u.hook_add(UC_HOOK_CODE,self.hook,begin=tramp,end=tramp)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address)
+            if name=='stock_album_cover': self.stock_covers.append(self.text(u.reg_read(REGS[0]))); return self.returns(1,clobber=True)
+            if name!='b:waitpid@GLIBC_2.0': return super().hook(u,address,size,unused)
+            self.ffmpeg+=1; self.files[self.dst+'.ff']=bytearray(b'jpeg')  # ffmpeg wrote its picture and exited 0
+            self.word(u.reg_read(REGS[1]),0); self.returns(u.reg_read(REGS[0]),clobber=True)
+        def cover(self,track):
+            self.stock_covers=[]; self.ffmpeg=0; self.dst='/mnt/mmc/.sldp/x0.jpg'
+            return self.call(address=payload_syms['coverflow_grid_cover'],args=(self.string(track),self.string(self.dst),110,110),gap=0)
+    t=OggCoverMachine({'/mnt/mmc/big.ogg':big,'/mnt/mmc/small.ogg':opus(b'TITLE=Small',picture=100000),'/mnt/mmc/big.opus':big})
+    assert t.cover('/mnt/mmc/big.ogg')==1 and not t.stock_covers and t.ffmpeg==1 and t.files[t.dst]==b'jpeg'
+    for path in ('/mnt/mmc/small.ogg','/mnt/mmc/big.opus'):
+        assert t.cover(path)==1 and t.stock_covers==[path] and not t.ffmpeg,path
+    assert not t.handles; passed()
+
     if not is_m1plus:
         # An Ogg file whose comment header is over OGG_TAGS_MAX (4 MB; MusicBee's base64 pictures) is read by
         # xiph.c, not stock's TagLib, which held it ~4 times over and got demo OOM-killed in a scan: each text
         # field through stock's toolsFixId3ErrorCode, as libtag_c's (isLatin1, Latin-1, UTF-8) would reach it.
-        def ogg_pages(*packets):  # each packet from a fresh page, 255 lacing values a page
-            out=bytearray(); seq=0
-            for p in packets:
-                lac=[255]*(len(p)//255)+[len(p)%255]; at=0
-                for j in range(0,len(lac),255):
-                    seg=lac[j:j+255]; n=sum(seg)
-                    out+=b'OggS\0'+bytes([(1 if j else 0)|(0 if seq else 2)])+bytes(8)+struct.pack('<III',1,seq,0)+bytes([len(seg)])+bytes(seg)+p[at:at+n]
-                    at+=n; seq+=1
-            return out
-        def opus(*comments,picture=0):
-            items=([b'METADATA_BLOCK_PICTURE='+b'A'*picture] if picture else [])+list(comments)
-            tags=b'OpusTags'+struct.pack('<I',4)+b'test'+struct.pack('<I',len(items))+b''.join(struct.pack('<I',len(c))+c for c in items)
-            return ogg_pages(b'OpusHead'+bytes([1,2])+struct.pack('<HIhB',312,48000,0,0),tags,b'\xfc'*40)
         class OggTagMachine(TagMachine):
             def __init__(self,files):
                 super().__init__(files); self.fixes=[]; self.stock_calls=0
@@ -23241,9 +23337,6 @@ if 'toolsGetMusicInfo' in HOOKS:
                 info=self.alloc(0x6a0); self.u.mem_write(info,bytes(0x6a0)); self.fixes=[]; self.stock_calls=0
                 assert self.call(address=HOOKS['toolsGetMusicInfo'][0],args=(a,info,self.string(path),0),gap=0)==1
                 return info
-        big=opus(b'TITLE=Born Dead Buried Alive',b'ARTIST=Hypocrisy','artist=ピーター'.encode(),b'ALBUM=The Arrival',b'GENRE='+b'x'*200,
-                 'COMPOSER=Peter Tägtgren'.encode(),b'ALBUMARTIST=Hypocrisy',b'DATE=2004',b'TRACKNUMBER=1/11',b'DISCNUMBER=2',
-                 b'MQAENCODER=MQAEncode',picture=4500000)
         t=OggTagMachine({'/mnt/mmc/big.opus':big,'/mnt/mmc/cut.opus':big[:big.rfind(b'OggS',0,big.rfind(b'OggS'))],'/mnt/mmc/small.opus':opus(b'TITLE=Small',picture=100000),
                          '/mnt/mmc/flac.opus':flac(b'TITLE=no')})
         for a in (0,1):
@@ -23256,30 +23349,6 @@ if 'toolsGetMusicInfo' in HOOKS:
         assert t.stock_calls==0 and not t.fixes and t.u.mem_read(info,0x6a0)==bytes(0x6a0)
         for path in ('/mnt/mmc/small.opus','/mnt/mmc/flac.opus','/mnt/mmc/none.opus'):  # under the cap, not Ogg, missing: stock's
             t.info(path); assert t.stock_calls==1 and not t.fixes,path
-        assert not t.handles; passed()
-        # Embedded art (toolsGetAlbumCover's entry, so Now Playing's, the Albums grids' and Coverflow's): an .ogg whose
-        # comment header is over OGG_TAGS_MAX gets none from stock (get_oggfile_albumpic parses TagLib's whole header),
-        # so the grid's fallback hands it to ffmpeg; one under the cap goes to stock, as an .opus does, never measured.
-        assert struct.unpack_from('<I',demo,fileoff(demo,HOOKS['toolsGetAlbumCover'][0]))[0]==j(payload_syms['ringnav_album_cover'])
-        class OggCoverMachine(TagMachine):
-            def __init__(self,files):
-                super().__init__(files); self.stock_covers=[]; self.ffmpeg=0
-                self.handlers.pop(syms['toolsGetAlbumCover'],None)  # the hook runs; stock's body is mocked
-                tramp=int(manifest['patch_symbols']['stock_album_cover_trampoline'],16)
-                self.handlers[tramp]='stock_album_cover'; self.u.hook_add(UC_HOOK_CODE,self.hook,begin=tramp,end=tramp)
-            def hook(self,u,address,size,unused):
-                name=self.handlers.get(address)
-                if name=='stock_album_cover': self.stock_covers.append(self.text(u.reg_read(REGS[0]))); return self.returns(1,clobber=True)
-                if name!='b:waitpid@GLIBC_2.0': return super().hook(u,address,size,unused)
-                self.ffmpeg+=1; self.files[self.dst+'.ff']=bytearray(b'jpeg')  # ffmpeg wrote its picture and exited 0
-                self.word(u.reg_read(REGS[1]),0); self.returns(u.reg_read(REGS[0]),clobber=True)
-            def cover(self,track):
-                self.stock_covers=[]; self.ffmpeg=0; self.dst='/mnt/mmc/.sldp/x0.jpg'
-                return self.call(address=payload_syms['coverflow_grid_cover'],args=(self.string(track),self.string(self.dst),110,110),gap=0)
-        t=OggCoverMachine({'/mnt/mmc/big.ogg':big,'/mnt/mmc/small.ogg':opus(b'TITLE=Small',picture=100000),'/mnt/mmc/big.opus':big})
-        assert t.cover('/mnt/mmc/big.ogg')==1 and not t.stock_covers and t.ffmpeg==1 and t.files[t.dst]==b'jpeg'
-        for path in ('/mnt/mmc/small.ogg','/mnt/mmc/big.opus'):
-            assert t.cover(path)==1 and t.stock_covers==[path] and not t.ffmpeg,path
         assert not t.handles; passed()
         # A PNG that libpng refuses (cut short, damaged; a card too full to write one): stock's three libpng routines never
         # test their _setjmp, so the error's longjmp starts the read or the write again, forever. Each call after a

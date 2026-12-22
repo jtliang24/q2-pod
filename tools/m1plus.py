@@ -736,7 +736,6 @@ M1PLUS_PORTS = {
     'search_load_results': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
     'search_dialog_on_foreground': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
     'search_run_query': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
-    'toolsGetAlbumCover': ('unported', "1.7.0: oversized Ogg embedded artwork; V2.3's is at 0x5eed2c, not hooked"),
     'dialog_search_dialog_init': ('unported', '1.7.0: Classic Search; Classic is unported'),
     'systemset_sleepshutdown_page_init': ('unported', '1.7.0: Classic sleep timer; Classic is unported'),
     'systemset_manualtime_page_init': ('unported', '1.7.0: Classic date and time; Classic is unported'),
@@ -839,14 +838,6 @@ M1PLUS_PORTS = {
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
     # 2.0.0
-    'png_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.3's twin is at "
-                              '0x5e2e40, without a symbol'),
-    'jpeg_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.3's twin is at "
-                               '0x5e1928, without a symbol'),
-    'toolsGetTidalPictureInfo': ('unported', "2.0.0's e3205bf6: a folder image or online cover too big for stock's "
-                                             "decoders goes to ffmpeg; V2.3's is at 0x5eef40"),
-    'toolsGetPictureInfo': ('unported', "2.0.0's fa398930: the thumbnailer's probe keeps big pictures from stock; "
-                                        "V2.3's is at 0x5e3100"),
     'airplaySetArtcoverInfo': ('unported', "2.0.0's fb70d09e: an AirPlay cover's name passed on only as the receiver "
                                            "writes it; V2.3's is at 0x5d0f3c, not hooked"),
     'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.3's page keeps its own "
@@ -1084,6 +1075,8 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     'saver_pick': 0x4abf8c,
     'mcl_preload': 0x5d2a9c,  # the gapless pick and its open, hooked (M1PLUS_HOOKS) as on the Q2
     'mcl_open_preload': 0x5d27c8,
+    'png_thumb': 0x5e2e40,  # stock's PNG and JPEG thumbnailers, hooked (M1PLUS_HOOKS) as on the Q2
+    'jpeg_thumb': 0x5e1928,
     'btmenu_rows': 0x4a4194,  # the Bluetooth page's list: switch, name, quality, volume, search, devices
     # Now Playing's info page: its labels from the playing track, "Label:value" (show_player_face's bal, NP_INFO_CALL)
     'np_info': 0x53b840,
@@ -1306,6 +1299,14 @@ M1PLUS_HOOKS = {
     # Gapless: the next track's pick and its decoder's open, V1.32's moved
     'mcl_preload': (0x5d2a9c, 'ringnav_preload', 'preload'),
     'mcl_open_preload': (0x5d27c8, 'ringnav_open_preload', 'open_preload'),
+    # An embedded picture (coverflow_art.c): none from stock for an .ogg whose comment header is over OGG_TAGS_MAX, nor
+    # one demo would hold whole at the PNG and JPEG thumbnailers, which are V1.39's; ffmpeg reads the track instead
+    'toolsGetAlbumCover': (0x5eed2c, 'ringnav_album_cover', 'album_cover'),
+    'png_thumb': (0x5e2e40, 'ringnav_png_thumb', 'png_thumb'),
+    'jpeg_thumb': (0x5e1928, 'ringnav_jpeg_thumb', 'jpeg_thumb'),
+    # Stock's two picture probes, before any decoder: such a folder image or online cover is no picture to it
+    'toolsGetTidalPictureInfo': (0x5eef40, 'ringnav_picture_info', 'picture_info'),
+    'toolsGetPictureInfo': (0x5e3100, 'ringnav_picture_probe', 'picture_probe'),
     # The Bluetooth page's list builder, rebuilt whole on every search and switch: Resume on Connect
     'btmenu_rows': (0x4a4194, 'ringnav_btrows', 'btrows'),
     'memeory_startplayer': (0x4e390c, 'ringnav_memory', 'memory'),

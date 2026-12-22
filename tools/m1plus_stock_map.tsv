@@ -66,6 +66,8 @@ demo	0x5d2a9c	0x138	mcl_preload	the gapless pick and its open, hooked (M1PLUS_HO
 demo	0x5d6d08	0x444	mcl_send_play_url	Shared player start: mutes and waits for wired DACs, sends set-songurl or set-nexturl to hciplayer. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x5e07d0	0x58	tools_db_open	Opens stock's shared database connection lazily: sqlite3_open of its caller's path into the handle, no auto_vacuum after it. Named by what tools/m1plus.py and patch/m1plus_* say of it
 demo	0x5e0c5c	0x3ac	png_load_file	Reads a PNG file with libpng into row pixels; rejects images over 1024 px and unsupported color types. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x5e1928	0x34	jpeg_thumb	Sizes a JPEG file into a JPEG of the size asked for: checks its two paths, then branches to 0x5e15d8. Named as the Q2's V1.39 build names the function it aligns with
+demo	0x5e2e40	0x23c	png_thumb	Sizes a PNG file (png_load_file) into a JPEG of the size asked for; one smaller both ways is copied as it is. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x5e44d8	0x918	library_name_cmp_pinyin	Name comparator for sorted library lists that converts names to pinyin. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x5e4df0	0x884	library_name_cmp	Name comparator for sorted library lists; trims both names before comparing. Named as the Q2's V1.39 build names the function it aligns with
 demo	0x5eabdc	0x1264	tools_parse_cue_file	Parses a .cue sheet (FILE, TRACK, TITLE, PERFORMER, INDEX 01, REM) into song entries, converting encodings with iconv. Named as the Q2's V1.39 build names the function it aligns with

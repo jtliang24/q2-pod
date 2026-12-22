@@ -345,8 +345,8 @@ demo	0x5e0e90	0x4	png_load_file	`sw $zero, 0x28($sp)` (4th of 4 such), before 2n
 demo	0x5e0e94	0x4	png_load_file	the load of $25 for 2nd of 2 calls to png_destroy_read_struct, after "1.2.37"; tools/m1plus.py CALL_SITES
 demo	0x5e18f4	0x4	sub_5e15d8	the only call to snprintf; tools/m1plus.py CALL_SITES
 demo	0x5e18f8	0x4	sub_5e15d8	`addiu $6, $6, -0x48b4, forming "cp "%s" "%s""`, the delay slot of the only call to snprintf; tools/m1plus.py CALL_SITES
-demo	0x5e3048	0x4	sub_5e2e40	the only call to snprintf; tools/m1plus.py CALL_SITES
-demo	0x5e304c	0x4	sub_5e2e40	`addiu $6, $6, -0x48b4, forming "cp "%s" "%s""`, the delay slot of the only call to snprintf; tools/m1plus.py CALL_SITES
+demo	0x5e3048	0x4	png_thumb	the only call to snprintf; tools/m1plus.py CALL_SITES
+demo	0x5e304c	0x4	png_thumb	`addiu $6, $6, -0x48b4, forming "cp "%s" "%s""`, the delay slot of the only call to snprintf; tools/m1plus.py CALL_SITES
 demo	0x5e34a0	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 3 calls to fclose; tools/m1plus.py CALL_SITES
 demo	0x5e3514	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 2 calls to _setjmp, after "1.2.37"; tools/m1plus.py CALL_SITES
 demo	0x5e3528	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 2 calls to png_init_io, after "1.2.37"; tools/m1plus.py CALL_SITES
