@@ -956,7 +956,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert (table['sset_doublewake'], table['sset_tswake']) == ('Double Tap Wake', 'Tap to Wake')
     # System's title and rows in upstream's words: System, Wireless, Network, Display, Lock Screen
     assert [table[k] for k in ('sysset', 'sset_wifiset', 'sset_netservice', 'sset_display', 'sset_screenlock')] == [
-        'System', 'Wireless', 'Network', 'Display', 'Lock Screen']
+        'System', 'Wireless', 'Network Services', 'Display', 'Lock Screen']
     # Playback's labels in upstream's words: its title, Default Volume, Enlarged Album Art, Digital Filters, Memory Playback
     assert [table[k] for k in ('playset', 'pset_bootvol', 'pset_covermode', 'pset_filter', 'pset_memplay')] == [
         'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
