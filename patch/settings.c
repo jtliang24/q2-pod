@@ -127,9 +127,11 @@ static void value_row(widget_t *label, const char *title, const char *value, int
     widget_set_text_utf8(text, value);
     theme_font(text, ROLE_TITLE, FONT_ROW);
 }
+#if !M1PLUS /* the M1's: m1plus_nav_rows.c */
 void list_value(widget_t *label, const char *title, const char *value) {
     value_row(label, title, value, 142);
 }
+#endif
 
 /* Under a set without stock's toolbars (toolbar 0) a page's switch is a row: stock's img_switch
  * stays, hidden with its toolbar, for stock's callbacks to find by name, and the row's click is
