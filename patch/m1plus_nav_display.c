@@ -90,7 +90,7 @@ int ringnav_display(void *win, void *ctx) {
     }
     if (sub == DISPLAY_SHORTCUT) { /* shortcut_pick.c's rows (1.9.4), opened on the chosen one, as
                                       the Q2's */
-        shortcut_rows(view);
+        shortcut_rows(view, 0); /* the Shortcut; the Pinned app row is unported */
         theme_view = view;
         return result;
     }

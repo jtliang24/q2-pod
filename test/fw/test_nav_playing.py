@@ -1572,6 +1572,45 @@ def test_the_page_shows_its_tracks_place_album_and_time_left(fw, ui, now):
     assert now.value() == 50 and ui.ints[now.slider, b'max'] == 200
 
 
+@pytest.mark.parametrize('t', [CLASSIC, THEMES[3]], ids=['Classic', 'Classic Modern'])
+@pytest.mark.parametrize('layout, height', [(1, 24), (2, 20)])
+def test_classics_centred_title_count_and_plain_bar(fw, ui, mcl, st, t, layout, height):
+    theme(fw, st, t, CLASSIC_NP=layout)
+    page = Now(fw, ui, mcl, st, opened=False)
+    buttons = ui.widget(page.win, 'view_buttons', 0, 0, 375, 225)
+    ui.rename(page.pos, 'unused')
+    ui.rename(page.album, 'unused')
+    ui.resize(page.title, 335, height)
+    if layout == 2:
+        ui.rename(page.remain, 'unused')
+    assert page.open() == 41
+    assert ui.parent(st.np_pos) == buttons and ui.text(st.np_pos) == '3 of 12'
+    assert label_font(ui, page.title) == (b'classic-light', height)
+    theme(fw, st, t, CLASSIC_NP=0)  # picking Left only changes the next page
+    canvas = Canvas(fw)
+    scrubber(fw, page.slider, canvas)
+    assert not canvas.rects
+    for scrub, size in [(0, O['NP_BAR_MINIMAL']), (1, O['NP_BAR_CLASSIC'])]:
+        fw.fn('np_fill', None, C.c_int)(scrub)
+        assert ui.ints[page.slider, b'bar_size'] == size
+
+
+@pytest.mark.parametrize('centred', [False, True])
+def test_private_session_shows_a_reminder_on_now_playing(fw, ui, mcl, st, centred):
+    theme(fw, st, MINIMAL)
+    now = Now(fw, ui, mcl, st, opened=False)
+    if centred:
+        ui.rename(now.pos, 'unused')
+        buttons = ui.widget(now.win, 'view_buttons', 0, 0, 375, 221)
+    st.private_session = 1
+    now.open()
+    assert ui.text(st.np_pos) == 'Private'
+    assert ui.parent(st.np_pos) == (buttons if centred else now.win)
+    mcl.pos = 4
+    fw.fn('np_sync', C.c_int, C.c_void_p)(now.win)
+    assert ui.text(st.np_pos) == 'Private'
+
+
 def test_the_labels_are_written_only_when_their_source_changes(fw, ui, mcl, now, st):
     sync = fw.fn('np_sync', C.c_int, C.c_void_p)
     writes = len(fw.calls('widget_set_text_utf8'))
@@ -1776,6 +1815,22 @@ def test_a_paused_scrub_seeks_on_play_and_the_bar_holds_its_target(fw, ui, mcl, 
         assert ui.run(settle) == RET_REPEAT  # paused: the player's second stands still
     assert fw.calls('playing_timer_start') == []
     now.status, now.sec = 2, to  # Play: the player gets there
+    assert ui.run(settle) == 0 and len(fw.calls('playing_timer_start')) == 1 and st.held_sec == 0
+
+
+def test_a_paused_seek_a_second_away_still_waits_for_play(fw, ui, mcl, st):
+    """At a track's end the target can be the next second. The player's second, unmoved, is within one of it, yet
+    the seek is not taken until Play."""
+    theme(fw, st, CLASSIC)
+    now = Now(fw, ui, mcl, st, sec=199, total=200, status=3)
+    scrub(now)
+    ui.now += 300
+    now.key(KEY_NEXT)
+    press(now, ui.now + 1000)
+    settle, = ui.due('settle_poll')
+    assert now.value() == 200 and [ui.run(settle) for _ in range(3)] == [RET_REPEAT] * 3
+    assert fw.calls('playing_timer_start') == []
+    now.status = 2  # Play: a second from the target is there
     assert ui.run(settle) == 0 and len(fw.calls('playing_timer_start')) == 1
 
 
@@ -1805,6 +1860,38 @@ def test_reopening_the_page_mid_wait_shows_the_target_again(fw, ui, mcl, st):
     assert again.value() == to and ui.text(again.elapsed) == clock(to) and len(ui.due('settle_poll')) == 1
     third = Now(fw, ui, mcl, st, status=2)  # playing again: the target is gone
     assert third.value() == now.sec and st.held_sec == 0
+
+
+@pytest.mark.parametrize('case, held', [('waiting', 1), ('wait ended', 1), ('playing', 0), ('second moved', 0)])
+def test_a_window_closing_over_the_page_mid_wait_shows_the_target_again(fw, ui, mcl, st, case, held):
+    """The lock screen, the volume or a menu closes: stock's handler puts the bar on the player's second and restarts
+    its timer. The target comes back after it, also when a key under that window ended the wait (np_cancel)."""
+    theme(fw, st, CLASSIC)
+    now = Now(fw, ui, mcl, st, status=3)
+    scrub(now)
+    ui.now += 300
+    now.key(KEY_NEXT)
+    press(now, ui.now + 1000)
+    to = now.sec + O['SCRUB_STEP']
+    if case == 'wait ended':
+        fw.fn('np_cancel', None)()
+        assert ui.due('settle_poll') == []
+    now.status, now.sec = (2 if case == 'playing' else 3), now.sec + (case == 'second moved')
+
+    def stock(win, event, *_):
+        ui.ints[now.slider, b'value'] = now.sec
+        ui.set_text(now.elapsed, clock(now.sec))
+        return 7
+    fw.mock('stock_np_front_trampoline', stock)
+    front = fw.fn('ringnav_np_front', C.c_int, C.c_void_p, C.c_void_p)
+    assert front(now.win + 8, None) == 7 and now.value() == now.sec  # another window's: stock's alone
+    assert front(now.win, None) == 7
+    order = [name for name, _ in fw.calls() if name in ('stock_np_front_trampoline', 'playing_timer_clear')]
+    if held:
+        assert now.value() == to and ui.text(now.elapsed) == clock(to)
+        assert order[-2:] == ['stock_np_front_trampoline', 'playing_timer_clear'] and len(ui.due('settle_poll')) == 1
+    else:
+        assert now.value() == now.sec and st.held_sec == 0 and order[-1] == 'stock_np_front_trampoline'
 
 
 def test_a_single_press_turns_the_screen_off_as_stocks_release(fw, ui, now):
@@ -2374,9 +2461,10 @@ def tap_line(ui, lyr, y):
     return tap(ui, lyr.lyric, O['EVT_POINTER_UP_BEFORE'], 100, at)
 
 
+@pytest.mark.parametrize('t', [MINIMAL, CLASSIC], ids=['Minimal', 'Classic'])
 @pytest.mark.parametrize('layout', [1, 2])
-def test_centreds_tap_on_the_lyrics_takes_them_full_screen_and_back(fw, ui, mcl, st, layout):
-    theme(fw, st, MINIMAL, NPCENTRED=layout)  # Classic has no Centred layout
+def test_centreds_tap_on_the_lyrics_takes_them_full_screen_and_back(fw, ui, mcl, st, layout, t):
+    theme(fw, st, t, NPCENTRED=layout, CLASSIC_NP=layout)
     lyr = Lyrics(fw, ui, mcl, st, sec=35)
     col, slide, at = ui.box(lyr.col), ui.box(lyr.slide), ui.kids[lyr.win].index(lyr.col)
     tap(ui, lyr.lyric, O['EVT_POINTER_DOWN'], 100, 100)
@@ -2473,7 +2561,7 @@ def test_a_lyric_cannot_seek_in_the_next_song(fw, ui, mcl, st):
 
 @pytest.mark.parametrize('end', ['far', 'abort', 'page', 'reopen'])
 def test_full_screen_lyrics_end_with_a_swipe_or_off_their_page(fw, ui, mcl, st, end):
-    theme(fw, st, MINIMAL, NPCENTRED=1)  # Classic has no Centred layout
+    theme(fw, st, MINIMAL, NPCENTRED=1)
     lyr = Lyrics(fw, ui, mcl, st, sec=35)
     tap(ui, lyr.lyric, O['EVT_POINTER_DOWN'], 100, 100)
     tap(ui, lyr.lyric, O['EVT_POINTER_UP_BEFORE'], 100, 100)
@@ -2496,16 +2584,16 @@ def test_full_screen_lyrics_end_with_a_swipe_or_off_their_page(fw, ui, mcl, st, 
 
 
 def test_without_lyrics_a_tap_stays_in_the_column(fw, ui, mcl, st):
-    theme(fw, st, MINIMAL, NPCENTRED=1)  # Classic has no Centred layout
+    theme(fw, st, MINIMAL, NPCENTRED=1)
     lyr = Lyrics(fw, ui, mcl, st, lyrics=())
     tap(ui, lyr.lyric, O['EVT_POINTER_DOWN'], 100, 100)
     tap(ui, lyr.lyric, O['EVT_POINTER_UP_BEFORE'], 100, 100)
     assert st.np_full == 0 and fw.calls('widget_restack') == []
 
 
-@pytest.mark.parametrize('t, centred, switch', [(CLASSIC, 1, 0), (MINIMAL, 0, 0), (MINIMAL, 0, 1)])
-def test_the_ipod_pages_tap_takes_the_lyrics_over_the_whole_window_and_back(fw, ui, mcl, st, t, centred, switch):
-    theme(fw, st, t, NPCENTRED=centred)  # Classic leaves the option undeclared: it reads 0
+@pytest.mark.parametrize('t, switch', [(CLASSIC, 1), (MINIMAL, 0), (MINIMAL, 1)])
+def test_the_ipod_pages_tap_takes_the_lyrics_over_the_whole_window_and_back(fw, ui, mcl, st, t, switch):
+    theme(fw, st, t)
     lyr = Lyrics(fw, ui, mcl, st, sec=35)
     places = []  # widget_set_self_layout_params' x, y, w and h, as the C passes them
     fw.mock('widget_set_self_layout_params',
@@ -2526,7 +2614,7 @@ def test_the_ipod_pages_tap_takes_the_lyrics_over_the_whole_window_and_back(fw, 
     # pages) less the gap: the lines stop as far above the dots as the dots sit above the window's foot.
     assert places == [(lyr.dots, '0', str(foot), '100%', str(dots[3])), (view, '0', '0', '100%', str(-gap))]
     if switch:  # Centred switched on while full screen: it changes only the next Now Playing's page
-        theme(fw, st, t, NPCENTRED=1)
+        theme(fw, st, t, NPCENTRED=1, CLASSIC_NP=1)
         assert layout() != ipod
     lyr.scroll(0)
     tap_line(ui, lyr, ui.box(lyr.rows[0])[1] // 2)  # the blank slot over the first line: the column back

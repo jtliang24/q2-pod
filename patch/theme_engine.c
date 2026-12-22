@@ -1,5 +1,6 @@
 /* The theme engine: Light Mode's flip, the themes table, the settings it reads, accent(), theme(),
  * scheme() and the accent's tones. */
+#include "card_paths.h"
 #include "navigation.h"
 
 /* A setting under section in the stock config.ini, a decimal 0 to n - 1 (write_int_config writes
@@ -20,6 +21,7 @@ static int bin_available(const char *path) { return file_mode(path) == 0100000; 
 int rockbox_available(void) { return bin_available(ROCKBOX_BIN); }
 /* Shortcut's card app (SHORTCUT_APP): its id, as settings_read found it or the picker set it. */
 static char shortcut_id[16] __attribute__((section(".scratch")));
+static char pinned_id[16] __attribute__((section(".scratch"))); /* empty for None */
 
 /* Light Mode (docs/ipod.md#light-mode): a neutral colour, its channels within LIGHT_SPREAD, flipped
  * per channel from black to the light half's paper and white to its ink (LIGHT_PAPER and LIGHT_INK
@@ -94,7 +96,9 @@ const char *const accent_names[] = {
     N_("Accent: Cobalt"),   N_("Accent: Tangerine"),
     N_("Accent: Plum"),     N_("Accent: Ivory"),
     N_("Accent: Green"),    "", /* Classic Blue: its scheme's label */
-    N_("Accent: Pink"),     N_("Accent: Red")
+    N_("Accent: Pink"),     N_("Accent: Red"),
+    N_("Accent: Burgundy"), N_("Accent: Mountain Green"),
+    N_("Accent: Custom")
 };
 _Static_assert(sizeof accent_names / sizeof *accent_names == ACCENT_N, "one name per ACCENTS row");
 _Static_assert(sizeof st.setting_label / sizeof *st.setting_label == SETTING_OWN + THEME_KEYS,
@@ -135,6 +139,13 @@ const int setting_counts[] = { SETTING_N_ACCENT,
 int *const setting_values[] = { &st.accent,     &st.home,       &st.battery,      &st.theme,
                                 &st.shortcut,   &st.rounded,    &st.light,        &st.keep_lit,
                                 &st.np_centred, &st.keytone_hp, &st.scrub_single, &st.time_title };
+/* Before Classic offered the layout row, NPCENTRED belonged to the previous theme even when
+ * Classic was running. Keep that key for the themes that used it. */
+static const char *setting_key(const theme_t *T, int i) {
+    if (i == SETTING_NPCENTRED && (T->painter[PAINT_PAGES] & PAGES_CLASSIC_LIGHT))
+        return CLASSIC_NP_KEY;
+    return setting_keys[i];
+}
 /* An option's value and config key: the accent's are the theme's own, an own option's st.own[] and
  * theme_keys[], the rest setting_values'. */
 int *option_slot(const theme_t *T, int setting) {
@@ -145,13 +156,96 @@ int *option_slot(const theme_t *T, int setting) {
 const char *option_key(const theme_t *T, int setting) {
     return setting == SETTING_ACCENT ? T->accent_key
            : setting >= SETTING_OWN  ? theme_keys[setting - SETTING_OWN].key
-                                     : setting_keys[setting];
+                                     : setting_key(T, setting);
 }
 /* The option bound to setting, or NULL. */
 const option_t *option_of(const theme_t *T, int setting) {
     for (int k = 0; k < T->n_opts; ++k)
         if (T->opts[k].setting == setting) return &T->opts[k];
     return (void *)0;
+}
+
+/* Plum, Green, Pink and Red keep their original schemes until a choice is saved. */
+int accent_choice(int v) { return v == 6 || v == 8 || v == 10 || v == 11 ? CUSTOM_ACCENT : v; }
+unsigned accent_input(const theme_t *T) {
+    int v = *T->accent_slot;
+    if (accent_choice(v) != v) return accents[v][0];
+    int saved = saved_rgb(T);
+    if (saved >= 0) return (unsigned)saved;
+    const scheme_t *s = &T->schemes[v];
+    return s->flags & SCHEME_CARD            ? s->fill
+           : s->sel->n && v != CUSTOM_ACCENT ? s->sel->rgb[s->sel->n / 2]
+                                             : s->tones[0];
+}
+
+/* The narrow gap between 4.5:1 on white and on #171717 needs a closer curve than
+ * the marks. Linear sRGB x 50000, sampled every four codes and interpolated.
+ * The weighted sum fits in 32 bits even before division by four. */
+static unsigned selection_lum(unsigned rgb) {
+    static const unsigned short linear[] = {
+        0,     61,    121,   184,   259,   350,   457,   581,   722,   882,   1061,  1259,  1478,
+        1717,  1977,  2259,  2563,  2890,  3240,  3614,  4011,  4433,  4879,  5351,  5849,  6372,
+        6922,  7498,  8101,  8732,  9391,  10078, 10793, 11537, 12310, 13113, 13945, 14807, 15699,
+        16623, 17577, 18562, 19579, 20627, 21708, 22821, 23966, 25144, 26356, 27601, 28879, 30191,
+        31538, 32919, 34334, 35785, 37270, 38791, 40348, 41940, 43568, 45233, 46934, 48672, 50447
+    };
+    unsigned l = 0;
+    for (int k = 0; k < 3; ++k) {
+        unsigned v = rgb >> (16 - 8 * k) & 255, i = v / 4, f = v % 4;
+        l += (const unsigned short[]){ 2126, 7152, 722 }[k] *
+             (linear[i] * (4 - f) + linear[i + 1] * f);
+    }
+    return l / 40000;
+}
+
+/* The editor, swatch and both cached rows all start here, at the unadjusted input.
+ * Try both inks before mixing, then take the first 1/255 step that works. */
+unsigned custom_fill(unsigned rgb, unsigned *ink) {
+    for (int i = 0;; ++i) {
+        unsigned dark = mix(rgb, 0, i, 255), pale = mix(rgb, 0xffffff, i, 255);
+        if (selection_lum(dark) <= 9165) {
+            *ink = 0xffffff;
+            return dark;
+        }
+        if (selection_lum(pale) >= 10684) {
+            *ink = 0x171717;
+            return pale;
+        }
+    }
+}
+
+/* Keep the base row's layout, page and status bar. Even the stops painter gets a
+ * flat selection and a separate progress colour. Auto only picks a half. */
+static struct custom_row {
+    scheme_t row;
+    unsigned tones[5];
+    stops_t band, progress;
+} custom[THEME_N][2] __attribute__((section(".scratch")));
+
+void custom_cache(const theme_t *T, unsigned rgb) {
+    unsigned ink, fill = custom_fill(rgb, &ink);
+    for (int light = 0; light < 2; ++light) {
+        struct custom_row *c = &custom[T - themes][light];
+        scheme_t *s = &c->row;
+        *s = (light ? T->light : T->schemes)[CUSTOM_ACCENT];
+        s->flags = SCHEME_SEL | SCHEME_CUSTOM;
+        s->tones = c->tones;
+        c->tones[0] = c->tones[1] = c->tones[4] = fill;
+        unsigned progress = c->tones[TONE_LIGHT] = custom_mark(rgb, light, 1);
+        c->tones[TONE_RED] = custom_mark(rgb, light, 0);
+        c->band = (stops_t){ 2, { 0, 100 }, { fill, fill } };
+        c->progress = (stops_t){ 2, { 0, 100 }, { progress, progress } };
+        s->sel = &c->band;
+        s->sel_top = s->sel_edge = s->sel_tall_edge = s->sel_tall_line = s->sel_tall_top = 0;
+        s->sel_text = ink;
+        /* If the page and fill are close, the ink also outlines the row. */
+        unsigned l = selection_lum(fill);
+        if (light ? l > 13200 : l < 5000) s->sel_edge = ink;
+    }
+}
+
+const stops_t *progress_band(void) {
+    return accent() == CUSTOM_ACCENT ? &custom[st.theme][ipod_light()].progress : scheme()->sel;
 }
 /* The local time now into buf (struct tm: tm_sec @0, tm_min @4, tm_hour @8), or 0 when the clock
  * cannot be read. */
@@ -185,7 +279,7 @@ void light_now(void) {
     int buf[11];
     light_apply(clock_now(buf));
 }
-/* The two shared settings whose reading changes when theme_boot falls back to Minimal.
+/* The settings whose reading changes when theme_boot falls back to Minimal.
  * Keep the battery style from before Classic's filter, including a card theme's choice.
  * Only a missing or invalid ROUNDED takes Minimal's default. */
 static int boot_battery;
@@ -193,18 +287,21 @@ void theme_fallback(void) {
     st.theme = 0;
     st.battery = boot_battery;
     st.rounded = config_value("IPOD", setting_keys[SETTING_ROUNDED], SETTING_N_CORNERS, 1);
+    st.np_centred = config_value("IPOD", setting_keys[SETTING_NPCENTRED], NP_N, NP_IPOD);
 }
 /* accent()'s first call: the [IPOD] keys. Its own function, so accent()'s every later call (each
  * colour Light Mode flips asks twice: ipod_light(), scheme()) skips this frame. */
 __attribute__((noinline)) static void settings_read(void) {
     /* Shortcut has no key, its default is none (see shortcut()); Rounded's is Round under Minimal;
      * Light's is dark, 2 Auto; Time in Title's is Only on Home; the rest are off unless chosen. */
-    for (int i = 0; i < SETTING_OWN; ++i)
-        *setting_values[i] = config_value("IPOD", setting_keys[i], setting_counts[i],
+    for (int i = 0; i < SETTING_OWN; ++i) {
+        const char *key = setting_key(&themes[st.theme], i);
+        *setting_values[i] = config_value("IPOD", key, setting_counts[i],
                                           i == SETTING_SHORTCUT    ? SETTING_N_SHORTCUT
                                           : i == SETTING_ROUNDED   ? !st.theme
                                           : i == SETTING_TIMETITLE ? TIME_HOME
                                                                    : 0);
+    }
     st.minimal_accent =
         config_value("IPOD", "MINIMAL_ACCENT", ACCENT_N, 0); /* Graphite, its preset */
     /* Shortcut's card app, SHORTCUT_APP's id: an older build's 0 (no key) was Rockbox and its 10
@@ -215,6 +312,9 @@ __attribute__((noinline)) static void settings_read(void) {
     else
         toolsReadConfig("/mnt/data/config.ini", "IPOD", "SHORTCUT_APP", id, "rockbox");
     tk_snprintf(shortcut_id, sizeof shortcut_id, "%s", valid_id(id) ? id : "rockbox");
+    id[0] = 0;
+    toolsReadConfig("/mnt/data/config.ini", "IPOD", "PINNED_APP", id, "");
+    tk_snprintf(pinned_id, sizeof pinned_id, "%s", valid_id(id) ? id : "");
     /* the themes' own keys, after the thirteen, in table order */
     for (int k = 0; k < THEME_KEYS; ++k)
         st.own[k] = config_value("IPOD", theme_keys[k].key, theme_keys[k].n, theme_keys[k].def);
@@ -235,6 +335,16 @@ __attribute__((noinline)) static void settings_read(void) {
                 /* NOLINTNEXTLINE(bugprone-signed-char-misuse): def >= 0 is tested */
                 *v = o->def;
         }
+    for (int t = 0; t < THEME_N; ++t) {
+        const theme_t *T = &themes[t];
+        if (*T->accent_slot != CUSTOM_ACCENT) continue;
+        int rgb = saved_rgb(T);
+        if (rgb < 0) {
+            int def = (unsigned char)option_of(T, SETTING_ACCENT)->def;
+            *T->accent_slot = def < T->n_schemes && def != CUSTOM_ACCENT ? def : 0;
+        } else
+            custom_cache(T, (unsigned)rgb);
+    }
     st.settings_read = 1;
 }
 int accent(void) {
@@ -256,7 +366,9 @@ static int light_on(const theme_t *T, int v) {
 const scheme_t *scheme(void) {
     int v = accent();
     const theme_t *T = &themes[st.theme];
-    return card_theme_row(&(light_on(T, v) ? T->light : T->schemes)[v]);
+    int light = light_on(T, v);
+    return card_theme_row(v == CUSTOM_ACCENT ? &custom[st.theme][light].row
+                                             : &(light ? T->light : T->schemes)[v]);
 }
 /* scheme() for code that runs only where the flip is on (flip, red_map's light term), so after
  * ipod_light()'s accent(): the light row, or the card theme's copy of it while it sets a page
@@ -280,6 +392,9 @@ int home_lib_on(void) { return theme_own(OWN_HOMELIB); }
 int row_preview_on(void) { return theme_own(OWN_ROWPREVIEW); }
 /* Show Wordmark: Home's title in Classic's bar, on unless chosen (coverflow_home_title) */
 int show_q2pod(void) { return theme_own(OWN_SHOWQ2POD) && st.time_title != TIME_HOME; }
+/* Show EQ, the row of a theme whose bar shows stock's EQ mark (Minimal, Modern), is off. A theme
+ * without the row reads 0: its bar keeps the mark off-screen (tools/ipod.py) as stock set it. */
+int eq_hidden(void) { return option_of(theme(), SETTING_OWN + OWN_SHOWEQ) && !st.own[OWN_SHOWEQ]; }
 const char *const np_pages[] = { "playing_page", "playing_page_stock", "playing_page_original" };
 _Static_assert(sizeof np_pages / sizeof *np_pages == NP_N, "one page per NP_* layout");
 _Static_assert(SETTING_N_NP_LAYOUT == NP_N, "one Appearance choice per layout");
@@ -301,6 +416,12 @@ int shortcut(void) {
     return st.shortcut < SETTING_N_SHORTCUT && st.shortcut != 10 ? st.shortcut : 7;
 }
 const char *shortcut_app(void) { return accent(), shortcut_id; }
+const char *pinned_app(void) { return accent(), pinned_id; }
+void pinned_set(const char *id) {
+    accent();
+    tk_snprintf(pinned_id, sizeof pinned_id, "%s", id && valid_id(id) ? id : "");
+    toolsWriteConfig("/mnt/data/config.ini", "IPOD", "PINNED_APP", pinned_id);
+}
 /* The picker's choice: v, and for SHORTCUT_APP the app's id, saved. */
 void shortcut_set(int v, const char *id) {
     accent();
@@ -320,10 +441,12 @@ static int shortcut_target(void) {
 /* Whether the Shortcut opens a card app (coverflow_home.c's pane: its pane.png, else the Games
  * icon). */
 int shortcut_is_app(void) { return shortcut_target() == SHORTCUT_APP; }
-/* Whether the Shortcut's card app's binary is on the card, a stat (bar_sync asks it). */
-int shortcut_app_there(void) {
-    char bin[64];
-    tk_snprintf(bin, sizeof bin, "/mnt/mmc/.%s/q2-%s", shortcut_app(), shortcut_app());
+/* Whether a Home app's binary is on the card, a stat (bar_sync asks it). */
+int shortcut_app_there(const char *id) {
+    if (!*id) return 0;
+    char bin[64], dir[APP_DIR_SIZE];
+    card_app_dir(dir, id);
+    tk_snprintf(bin, sizeof bin, "%s/q2-%s", dir, id);
     return bin_available(bin);
 }
 int ipod_home(void) { return accent(), st.home; }
@@ -354,6 +477,7 @@ const theme_t *bar_theme(void) {
 /* Its row for its own stored accent, in the half this theme's Light Mode picks. */
 const scheme_t *bar_scheme(void) {
     const theme_t *B = bar_theme();
+    if (*B->accent_slot == CUSTOM_ACCENT) return &custom[B - themes][ipod_light()].row;
     return &(ipod_light() ? B->light : B->schemes)[*B->accent_slot];
 }
 int bar_geom_val(int v) {
@@ -365,8 +489,15 @@ int ipod_battery(void) { return accent(), st.battery; } /* lockscreen.c's Large 
  * while the card has it. */
 int ipod_home_shown(void) {
     int s = shortcut();
-    st.home_app = s == SHORTCUT_APP && shortcut_app_there();
+    st.home_app = s == SHORTCUT_APP && shortcut_app_there(shortcut_id);
     return s == SHORTCUT_NONE ? 0 : s != SHORTCUT_APP || st.home_app;
+}
+int pinned_shown(void) {
+    if (M1PLUS) return 0; /* Pinned App is not ported: Home binds no click to its row */
+    int shown = shortcut_app_there(pinned_app());
+    if (shown && !st.home_pin) addon_scan(); /* its name on a newly inserted card */
+    st.home_pin = shown;
+    return shown;
 }
 /* The Shortcut's values' names, in English, a card app's (SHORTCUT_APP) its own. */
 const char *const shortcut_names[SETTING_N_SHORTCUT] = {
@@ -387,15 +518,18 @@ const char *ipod_home_shortcut(void) {
  * folders of these names, case aside, browsed in folder_page from there.
  * The Library's rows (home.c) show them translated. */
 const char *const MEDIA[] = { N_("Podcasts"), N_("Audiobooks") };
+static int home_app_open(const char *id) {
+    char said[96];
+    if (addon_open_app(id) < 0) {
+        tk_snprintf(said, sizeof said, tr("%s is not on the card"), addon_name_of(id));
+        toast(said);
+    }
+    return 0;
+}
+int home_pinned_open(void *ctx, event_t *event) { return home_app_open(pinned_app()); }
 int home_shortcut_open(void *ctx, event_t *event) {
     int s = shortcut_target();
-    if (s == SHORTCUT_APP) { /* the app's row pressed, wherever it is */
-        char said[96];
-        if (addon_open_app(shortcut_app()) < 0)
-            tk_snprintf(said, sizeof said, tr("%s is not on the card"), ipod_home_shortcut()),
-                toast(said);
-        return 0;
-    }
+    if (s == SHORTCUT_APP) return home_app_open(shortcut_app());
     if (s == 4) return rated_albums(ctx, event);
     if (s == SHORTCUT_RATED_ARTISTS) return rated_artists(ctx, event);
     if (s == SHORTCUT_SLEEP) /* stock's Sleep Timer page, Power's first row */
@@ -426,6 +560,11 @@ unsigned tone_of(const unsigned *a, int tone) {
 }
 unsigned accent_tone(int tone) {
     const scheme_t *S = scheme();
+    if (S->flags & SCHEME_CUSTOM) {
+        unsigned c = S->tones[tone];
+        if (!tone || !ipod_paper() || !neutral(c)) return c;
+        return (unsigned)clamp_step((int)unflip(mean(c)), 255, 0) * 0x010101;
+    }
     if (tone == TONE_LIGHT && S->flags & SCHEME_CARD) return S->fill;
     /* a pale accent's fills, with nothing white on them, are the accent itself */
     return tone_of(S->tones, tone == TONE_LIGHT && bright_tone(S->tones[0]) ? 0 : tone);
@@ -472,14 +611,13 @@ unsigned red_map(unsigned c, unsigned tone, unsigned glyph, int light) {
 }
 unsigned accent_map(unsigned c, int preset, int tone) {
     const theme_t *T = theme(); /* once: this runs per colour */
-    const scheme_t *S = card_theme_row(&T->schemes[preset]);
+    const scheme_t *S = preset == CUSTOM_ACCENT ? scheme() : card_theme_row(&T->schemes[preset]);
     const unsigned *a = S->tones;
     int light = ipod_paper();
     if (light && (!(c >> 24) || neutral(c))) return ui_ink(c);
-    unsigned to = light ? flip_rgb(tone_of(a, tone)) : a[tone];
-    /* Crimson's reds; a card accent's own tone, itself a blend of stock red, stays */
-    if ((!light && S->flags & SCHEME_RAW_RED) ||
-        (a != T->schemes[preset].tones && !((c ^ RGBA(to)) & 0xffffff)))
-        return c;
+    unsigned to = light && !(S->flags & SCHEME_CUSTOM) ? flip_rgb(tone_of(a, tone)) : a[tone];
+    /* Crimson keeps stock red's blends on paper. Other final tones, including
+     * Burgundy and a card accent, may themselves look like a stock red blend. */
+    if (S->flags & SCHEME_RAW_RED ? !light : !((c ^ RGBA(to)) & 0xffffff)) return c;
     return red_map(c, to, 0xffffff, light);
 }

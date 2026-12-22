@@ -662,6 +662,20 @@ def test_idle_stays_hidden_under_eq(fw):
     assert bar.w['label_eq'].visible and not bar.w['label_idle'].visible
 
 
+@pytest.mark.parametrize('index, keys, lit, hidden', [
+    (MODERN, {'SHOWEQ': b'0'}, 1, 1), (MINIMAL, {'SHOWEQ': b'0'}, 1, 1), (MODERN, {}, 1, 0), (MODERN, {'SHOWEQ': b'1'}, 1, 0),
+    (MODERN, {'SHOWEQ': b'0'}, 0, 0),  # dark: as stock left it, so no write each second
+    (CLASSIC, {'SHOWEQ': b'0'}, 1, 0)])  # no row: its bar keeps the label off-screen, stock's left alone
+def test_show_eq_off_hides_the_eq_mark_each_second_and_the_wordmark_takes_its_place(fw, index, keys, lit, hidden):
+    theme(fw, index, TIMETITLE=b'1', **keys)
+    g(fw, 'g_backlight_status', lit)
+    bar = Bar(fw, 0)
+    for _ in range(2):
+        bar.w['label_eq'].visible = 1  # stock shows it again each second the EQ is on
+        bar.sync()
+        assert (bar.w['label_eq'].visible, bar.w['label_idle'].visible) == (not hidden, hidden)
+
+
 def test_a_second_sync_with_nothing_new_sets_no_image(fw):
     """The image is set only when it changes (a set image is a relayout and a repaint); visibility
     writes are stock's no-ops when unchanged."""
@@ -1799,15 +1813,16 @@ def test_power_adds_standby_charge_and_in_vehicle_rows_after_stocks(fw):
     fw.mock('stock_power_trampoline', build)
     assert fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None) == 3
     stock, ours = view.children[:2], view.children[2:]
-    assert [s.name for s in stock] == ['s0', 's1'] and len(ours) == 6
+    assert [s.name for s in stock] == ['s0', 's1'] and len(ours) == 7
     icons = [next(c.props['image'] for c in r.walk() if c.kind == 'image') for r in ours]
-    # Standby, Charge, USB DAC Charging, Smart Wi-Fi, In-Vehicle, Battery History
-    assert icons == ['system_powermanager', 'usb_chargeswitch', 'usb_chargeswitch', 'wifiset_wifi', 'system_carmode',
-                     'system_powermanager']
-    standby, charge, *_, history = (ui.text(label_of(r)) for r in ours)
+    # Standby, Charge Limit, Full Charge Once, USB DAC Charging, Smart Wi-Fi, In-Vehicle, Battery History
+    assert icons == ['system_powermanager', 'usb_chargeswitch', 'usb_chargeswitch', 'usb_chargeswitch',
+                     'wifiset_wifi', 'system_carmode', 'system_powermanager']
+    standby, charge, once, *_, history = (ui.text(label_of(r)) for r in ours)
+    assert once == 'Full Charge Once'
     assert standby.endswith('Off') and f'{O["CHARGE_STOP"]}%' in charge  # Standby off; where Charge stops
     assert history == 'Battery History' and 'list_into' in [c.props.get('image') for c in ours[-1].walk()]  # opens a page
-    assert [switch(r) for r in ours] == [None, 'switch_off', None, 'switch_off', 'switch_off', None]  # USB DAC Charging: a value
+    assert [switch(r) for r in ours] == [None, 'switch_off', 'switch_off', None, 'switch_off', 'switch_off', None]
     for r in ours:  # stock's settings row: its button, the title clear of the icon, both the row's height
         button, label = r.children[0], label_of(r)
         icon = next(c for c in r.walk() if c.kind == 'image')
@@ -1939,6 +1954,50 @@ def test_charge_limit_switches_and_takes_effect_on_the_next_pass(fw, st):
     assert switch(charge) == 'switch_off' and settings.written[-1] == ('CHARGELIMIT', 0)
 
 
+@pytest.mark.parametrize('limit, cable, otg, message', [
+    (0, 1, 0, b'Turn on Charge Limit first'),
+    (1, 0, 0, b'Connect a charger first'),
+    (1, 1, 1, b'Connect a charger first'),  # powering a USB device
+])
+def test_full_charge_once_needs_the_limit_and_a_charger(fw, limit, cable, otg, message):
+    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'powermanager_page', 'scroll_view_powermanager',
+                                               CHARGELIMIT=b'%d' % limit)
+    fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
+    g(fw, 'g_usbdet_value', cable)
+    g(fw, 'g_last_otgid', otg)
+    once, said = row(ui, view, 'Full Charge Once'), []
+    fw.mock('navigator_to_with_context', lambda name, info, *_: said.append(C.string_at(info + 8)) and 0)
+    click(ui, once)
+    assert said == [message] and switch(once) == 'switch_off' and not settings.written
+
+
+@in_fork  # a freed label's parent is 0
+def test_unplug_after_leaving_power_restores_the_limit_without_touching_the_closed_page(fw, st):
+    from test_nav_hold import Battery, STOP_AT
+
+    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'powermanager_page', 'scroll_view_powermanager',
+                                               CHARGELIMIT=b'1')
+    power = fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)
+    power(win.addr, None)
+    battery = Battery(fw, ui, st)
+    g(fw, 'g_usbdet_value', 1)
+    click(ui, row(ui, view, 'Full Charge Once'))
+    gone = {n.addr for n in win.walk()}
+    free(ui, win)
+    calls = len(fw.calls())
+    battery.poll(STOP_AT)
+    assert battery.switches() == []  # leaving Power did not cancel the exception
+    g(fw, 'g_usbdet_value', 0)
+    battery.poll(STOP_AT, state=0)
+    assert battery.switches() == [0] and not settings.written
+    assert not [c for c in fw.calls()[calls:] if gone & set(c[1])]
+
+    page = ui.window('powermanager_page')
+    view = ui.add('scroll_view', page, (0, 26, 375, 294), 'scroll_view_powermanager')
+    power(page.addr, None)
+    assert switch(row(ui, view, 'Full Charge Once')) == 'switch_off'
+
+
 def dac_power(fw, **charging):
     """The Power page over usb_charge.c's guard, its settings loaded (test_usb_charge.Charging); its USB DAC
     Charging row."""
@@ -1947,9 +2006,36 @@ def dac_power(fw, **charging):
     q = Charging(fw, **charging)
     q.config()
     fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
-    dac = view.children[2]
+    dac = view.children[3]
     assert ui.text(label_of(dac)).startswith('USB DAC Charging: ')
     return ui, win, dac, q
+
+
+@pytest.mark.parametrize('never, page, pin', [
+    (0, b'home_page', 0), (1, b'home_page', 1), (0, b'usbmode_page', 1), (0, b'airplay_page', 1),
+])
+def test_full_charge_once_respects_the_usb_guard_and_ends_even_on_a_quick_reconnect(fw, st, never, page, pin):
+    from test_nav_hold import Battery, STOP_AT
+
+    ui, win, _, usb = dac_power(fw, pref=0, cable=1, never=never)
+    once = row(ui, win.children[0], 'Full Charge Once')
+    battery = Battery(fw, ui, st)
+    g(fw, 'g_usbdet_value', 1)
+    fw.mock('switch_charge_enable', lambda on, *_: usb.charge(on))  # as hooked by tools/build.py
+    battery.poll(STOP_AT)
+    assert usb.gpio == 1
+    click(ui, once)
+    fw.mock('navigator_window_is_exist', lambda name, *_: C.string_at(name) == page)
+    battery.poll(STOP_AT, state=0)
+    assert usb.gpio == pin and switch(once) == 'switch_on'  # PE22 low enables charging
+
+    # Both detections before the next UI pass, so the UI still sees the cable in.
+    usb.cable = 0
+    usb.detect()
+    usb.cable = 1
+    usb.detect()
+    battery.poll(STOP_AT)
+    assert usb.gpio == 1 and switch(once) == 'switch_off'
 
 
 def test_usb_dac_charging_cycles_off_on_never_and_drives_the_pin_at_once(fw):
@@ -2002,11 +2088,33 @@ def test_charge_limits_hold_wins_over_usb_dac_charging_on(fw, st):
     assert q.gpio == 0
 
 
+@pytest.mark.parametrize('pod,flag', [
+    ('POD_KEYTONE', 'g_keytone_flag'), ('POD_TIME24H', 'g_time24h_flag'),
+    ('POD_CARMODE', 'g_carmode'), ('POD_COVERMODE', 'g_bigcovermode'),
+    ('POD_FOLDERCOVER', 'g_foldercover_flag'), ('POD_ARTISTS', 'fw_ctx_artist_type'),
+    ('POD_ALBUM_GRID', 'fw_ctx_album_modetype')])
+def test_a_refused_setting_keeps_the_row_and_its_live_value(fw, pod, flag):
+    ui, win, view, _, _ = settings_page(fw, MINIMAL, 'display_page', 'scroll_view_display')
+    live = fw.var(flag, C.c_int if flag.startswith('fw_ctx') else C.c_ubyte)
+    live.value = 1
+    g(fw, 'g_carmode_state', 4)
+    pod_rows(fw, win, 'scroll_view_display', POD[pod], 1)
+    row, = view.children
+    before = ui.text(label_of(row)), switch(row)
+    said = []
+    fw.mock('navigator_to_with_context', lambda name, info, *_: said.append(C.string_at(info + 8)))
+    fw.mock('write_int_config', lambda *_: -1)
+    click(ui, row)
+    assert said == [b'Could not save setting']
+    assert live.value == 1 and g(fw, 'g_carmode_state') == 4
+    assert (ui.text(label_of(row)), switch(row)) == before
+
+
 def test_in_vehicle_mode_is_stocks_byte_and_key(fw):
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'powermanager_page', 'scroll_view_powermanager')
     fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
     g(fw, 'g_carmode_state', 4)
-    standby, charge, dac, smart, car, history = view.children
+    standby, charge, once, dac, smart, car, history = view.children
     click(ui, car)
     assert (g(fw, 'g_carmode'), g(fw, 'g_carmode_state')) == (1, 0) and settings.written == [('CARMODE', 1)]
     assert switch(car) == 'switch_on'
@@ -2016,7 +2124,7 @@ def test_smart_wifi_switches_and_saves_its_own_key(fw, st):
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'powermanager_page', 'scroll_view_powermanager')
     fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
     car_mode = g(fw, 'g_carmode')
-    standby, charge, dac, smart, car, history = view.children
+    standby, charge, once, dac, smart, car, history = view.children
     click(ui, smart)
     assert switch(smart) == 'switch_on' and settings.written == [('SMARTWIFI', 1)] and st('smart_wifi').value == 1
     assert switch(charge) == switch(car) == 'switch_off' and g(fw, 'g_carmode') == car_mode  # the other rows as they were
@@ -2027,7 +2135,7 @@ def test_smart_wifi_switches_and_saves_its_own_key(fw, st):
 def test_classic_shows_a_switch_as_its_value(fw, st):
     ui, win, view, settings, build = settings_page(fw, CLASSIC, 'powermanager_page', 'scroll_view_powermanager', CHARGELIMIT=b'1')
     fw.fn('ringnav_powermanager', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
-    standby, charge, dac, smart, car, history = view.children
+    standby, charge, once, dac, smart, car, history = view.children
     assert value(ui, charge) == 'On' and value(ui, smart) == value(ui, car) == 'Off' and switch(charge) is None
     assert f'{O["CHARGE_STOP"]}%' in ui.text(label_of(charge))
     v = next(c for c in charge.walk() if c.name == '_setting_value')
@@ -2035,7 +2143,11 @@ def test_classic_shows_a_switch_as_its_value(fw, st):
     # the value in the trailing column to the row's end, the title's box ending where it starts
     assert title.box[0] + title.box[2] == v.box[0] and width // 2 < v.box[0] and v.box[0] + v.box[2] >= width
     assert ui.text(label_of(standby)).endswith('Off') and value(ui, standby) is None  # not a switch: its text whole
+    g(fw, 'g_usbdet_value', 1)
+    click(ui, once)
+    assert value(ui, once) == value(ui, charge) == 'On' and not settings.written
     click(ui, charge)
+    assert value(ui, once) == 'Off' and settings.written == [('CHARGELIMIT', 0)]
     assert value(ui, charge) == 'Off' and len([c for c in charge.walk() if c.name == '_setting_value']) == 1
 
 
@@ -2099,7 +2211,7 @@ def test_playback_orders_its_rows_and_ends_on_library_and_folders(fw):
     rows = view.children
     ids = [r.name for r in rows]
     # stock's Volume and Album Display is not offered; Folder skip is Library & Folders'
-    assert len(rows) == 20 and 's11' not in ids and 's12' not in ids
+    assert len(rows) == 21 and 's11' not in ids and 's12' not in ids
     at = {r.name or icon(r): k for k, r in enumerate(rows)}
     assert rows[-1] is row(ui, view, 'Library & Folders') and 'list_into' in [c.props.get('image') for c in rows[-1].walk()]
     assert (at['s3'], at['s2']) == (0, 1)  # Play Mode, then EQ
@@ -2107,9 +2219,10 @@ def test_playback_orders_its_rows_and_ends_on_library_and_folders(fw):
     assert at['s8'] == at['playset_memplay'] + 1  # Require Output, after Resume Songs
     balance = [k for k, r in enumerate(rows) if icon(r) == 'playset_balance']
     assert balance == [at['s10'] + 1, at['s10'] + 2, at['s10'] + 3]  # Mono Audio, Crossfeed, then Swap L/R
-    assert at['s5'] == at['s4'] + 1 == 18  # DSD Output, then USB Audio last but one
+    assert at['s5'] == at['s4'] + 1 == 19  # DSD Output, then USB Audio last but one
+    assert at['playset_replaygain'] == at['s9'] + 1  # Night Listening, after ReplayGain
     # that page's rows, where V1.32 had them: the two volumes before Balance, Enlarged Album Art after Swap L/R
-    assert [at['playset_maxvol'], at['playset_bootvol'], at['s10']] == list(range(at['s9'] + 1, at['s9'] + 4))
+    assert [at['playset_maxvol'], at['playset_bootvol'], at['s10']] == list(range(at['s9'] + 2, at['s9'] + 5))
     assert at['playset_covermode'] == balance[2] + 1
 
 
@@ -2199,7 +2312,7 @@ def test_library_and_folders_is_stocks_page_again_with_the_library_rows(fw, st):
     again = ui.add('scroll_view', ui.window('playset_page'), (0, 26, 375, 294), 'scroll_view_playset')
     playset(fw, ui, again)
     audioset(ui.top.addr, None)
-    assert len(again.children) == 20  # the next open is the main page again
+    assert len(again.children) == 21  # the next open is the main page again
 
 
 def test_artists_toggles_stocks_artist_type(fw):
@@ -2223,6 +2336,18 @@ def test_crossfeed_shows_its_level_and_steps_through_off_low_medium_and_high(fw)
         seen.append(ui.text(label_of(feed)))
     assert seen == ['Crossfeed: Medium', 'Crossfeed: High', 'Crossfeed: Off', 'Crossfeed: Low', 'Crossfeed: Medium']
     assert settings.written == [('CROSSFEED', 3), ('CROSSFEED', 0), ('CROSSFEED', 1), ('CROSSFEED', 2)]
+
+
+def test_night_listening_is_off_until_chosen_and_steps_through_low_and_high(fw):
+    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset')
+    pod_rows(fw, win, 'scroll_view_playset', POD['POD_NIGHT_LISTENING'], 1)
+    night = view.children[0]
+    seen = [ui.text(label_of(night))]
+    for _ in range(3):
+        click(ui, night)
+        seen.append(ui.text(label_of(night)))
+    assert seen == ['Night Listening: Off', 'Night Listening: Low', 'Night Listening: High', 'Night Listening: Off']
+    assert settings.written == [('NIGHTLISTEN', 1), ('NIGHTLISTEN', 2), ('NIGHTLISTEN', 0)]
 
 
 
@@ -2326,14 +2451,20 @@ def test_cover_flow_sort_steps_and_refresh_says_when(fw):
 
 
 
-def test_scan_song_durations_turned_off_cancels_a_pass(fw):
+@pytest.mark.parametrize('refused', [True, False])
+def test_scan_song_durations_only_cancels_a_pass_after_the_setting_is_saved(fw, refused):
     from test_durations import Ds
     ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'display_page', 'scroll_view_display', SCANDURATIONS=b'1')
     pod_rows(fw, win, 'scroll_view_display', POD['POD_SCAN_DURATIONS'], 1)
     state = fw.var('durations__ds', Ds)
     state.due = 1  # an update's end, its paths not read yet
+    if refused:
+        fw.mock('write_int_config', lambda *_: -1)
     click(ui, view.children[0])
-    assert settings.written == [('SCANDURATIONS', 0)] and state.cancel and not state.due
+    if refused:
+        assert state.due and not state.cancel
+    else:
+        assert settings.written == [('SCANDURATIONS', 0)] and state.cancel and not state.due
 
 
 @pytest.mark.parametrize('was', [0, 1])

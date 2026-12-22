@@ -207,9 +207,9 @@ if 'config_playmode' in syms:
     m.fn('ringnav_load',m.deque([m.song('album')]),0,0xff10)
     assert m.mcl('MCL_MODE')==3 and m.fn('playback_option',0)==0; checks+=1
     # Shuffle Albums straight after restores it too, and keeps its groups.
-    m=PlaybackMachine(); m.handlers.pop(syms['config_playmode'],None); all=m.deque(list(m.items(m.get(syms['mcl_pdeqplaylist'])))); mode(3)
+    m=PlaybackMachine(); m.handlers.pop(syms['config_playmode'],None); songs=m.deque(list(m.items(m.get(syms['mcl_pdeqplaylist'])))); mode(3)
     was=m.fn('playback_unshuffle'); mode(2,1); m.fn('ringnav_load',m.deque([m.song('a'),m.song('b')]),0,0xf001); m.fn('playback_shuffle',was)
-    assert m.fn('playback_groups',all,0)==1 and m.mcl('MCL_MODE')==3 and m.fn('playback_option',0)==3; checks+=1
+    assert m.fn('playback_groups',songs,0)==1 and m.mcl('MCL_MODE')==3 and m.fn('playback_option',0)==3; checks+=1
 else:  # M1 Plus: config_playmode is patch/m1plus_peq.h's inline, with no symbol to stand for the user's mode choice
     print("NOT PORTED: Shuffle Songs is one-shot (the case calls V1.32's config_playmode)")
 
@@ -229,6 +229,17 @@ for shuffle in (1,2,3,4):
     for _ in range(4): assert m.advance_song(1)>=0 and m.fn('playback_place',m.current())==place+1,shuffle; place+=1
     checks+=1
 m=PlaybackMachine(); m.options(0,5,0); assert m.fn('playback_place',m.current())==m.current(); checks+=1
+
+# Only a queue out of group and track order needs the sort, even if the
+# first inversion comes at the last track.
+for tracks in ((1, 2, 3, 4), (1, 2, 4, 3)):
+    m=PlaybackMachine()
+    m.install([(str(i),f'/L/{i}.flac','L',1,i,0,0) for i in tracks])
+    sorts=[]
+    m.u.hook_add(UC_HOOK_CODE, lambda *_: sorts.append(1), begin=syms['qsort@GLIBC_2.0'], end=syms['qsort@GLIBC_2.0'])
+    assert m.fn('playback_set',0,0)==1 and len(sorts)==int(tracks[-1]==3)
+    assert [tracks[i] for i in m.sequence()]==[1,2,3,4]
+    checks+=1
 
 # Over SAVE_LIMIT (999) tracks nothing is saved, and an older snapshot goes.
 for n,kept in ((999,True),(1000,False)):
@@ -271,6 +282,21 @@ for folder,want in ((0,[1,0]),(1,[1])):
     assert m.sequence()==want
 m=PlaybackMachine(); m.install([('a','/a/1','A',0,0,0,0),('b','/b/1','B',0,0,0,0),('c','/c/1','C',0,0,0,0)],1)
 m.options(0,2,0); assert m.sequence()==[1,2]
+# Play Next rotates the tail in place. One song makes a single cycle, twelve
+# make twelve. Every slot is looked up once, and only whole records move.
+for n in (1, 12):
+    m=PlaybackMachine()
+    m.install([(str(i),f'/L/{i}.flac','L',1,i,0,0) for i in range(97)])
+    q=m.get(syms['mcl_pdeqplaylist'])
+    add=m.deque([m.song(f'new {i}') for i in range(n)])
+    def records(d): return [bytes(m.u.mem_read(r,O['REC_SIZE'])) for r in m.items(d)]
+    old, new=records(q), records(add)
+    assert m.fn('playback_queue_insert',q,add,1)==1
+    assert records(q)==old[:1]+new+old[1:] and records(add)==new
+    assert sorted(c[2] for c in m.calls if c[:2]==('deque_at',q))==list(range(1,97+n))
+    assert sum(c[0]=='memcpy' and c[3]==O['REC_SIZE'] for c in m.calls)==96+2*n
+    checks+=1
+
 # Play Next of an album track the order sorts before the cursor plays next, then the album goes on;
 # a second Play Next before the first plays goes first and keeps the first.
 album=[(f't{k}',f'/a/0{k}','A',1,k,0,0) for k in range(1,7)]
@@ -616,8 +642,8 @@ for mode,want in ((1,6),(3,0)):
 
 # The Library's grouped shuffles are library queues, including when grouping by folders.
 for folder in (0,1):
-    m=PlaybackMachine(); all=m.deque(list(m.items(m.get(syms['mcl_pdeqplaylist']))))
-    assert m.fn('playback_groups',all,folder)==1
+    m=PlaybackMachine(); songs=m.deque(list(m.items(m.get(syms['mcl_pdeqplaylist']))))
+    assert m.fn('playback_groups',songs,folder)==1
     assert m.mcl('MCL_TYPE')==0xf001 and m.opened[-1][3]==0xf001
     assert m.get(ps['playback_loads'])==1 and m.mcl('MCL_POS')==m.opened[-1][2]
     checks+=1
@@ -1632,8 +1658,9 @@ for n in (8,128):
         m.install([(str(i),'/a/'+str(i),'A' if i==0 else 'B',0,i,0,0) for i in range(n)],0)
         m.options(0,repeat,0)
         cost=[0]; visits=[0]
-        # playback's o32 layout: order/cycle follow 88 words (scalar state, then Play Next's list).
-        tables=[m.get(ps['s']+352),m.get(ps['s']+356)]
+        # playback's o32 layout: 12 words, Play Next's 64 slots and 13 more words through resume_pos.
+        tables=[m.get(ps['s']+356),m.get(ps['s']+360)]
+        assert all(tables) and tables[0]!=tables[1]
         def count_traversal(u,access,address,size,value,unused):
             if any(start<=address<start+n*8 for start in tables): visits[0]+=1
         read_hook=m.u.hook_add(UC_HOOK_MEM_READ,count_traversal)

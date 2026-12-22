@@ -455,7 +455,8 @@ def test_a_grey_accents_silver_still_flips_in_the_light_half(fw, card):
     assert got == fw.fn('ui_ink', C.c_uint, C.c_uint)(rgba(0xd8d8d8)) != rgba(0xd8d8d8)
 
 
-@pytest.mark.parametrize('stored', [dict(MINIMAL_ACCENT=IVORY), dict(MINIMAL_ACCENT=CRIMSON), dict(THEME=2, ACCENT=CRIMSON)])
+@pytest.mark.parametrize('stored', [dict(MINIMAL_ACCENT=IVORY), dict(MINIMAL_ACCENT=CRIMSON), dict(THEME=2, ACCENT=CRIMSON),
+                                    dict(THEME=2, ACCENT=O['CUSTOM_ACCENT'], ACCENT_R=255, ACCENT_G=187, ACCENT_B=221)])
 def test_ivorys_card_and_crimsons_reds_give_way_to_the_accent(fw, card, stored):
     card_start(fw, card, **stored)
     assert scheme(fw)[1] == 0
@@ -1027,8 +1028,8 @@ def test_removing_the_picked_theme_takes_its_copy_and_count(fw, store, theme_id,
 EARLIER = {PICK: theme_file(b'name Ember', b'base modern')} | {COPY[f]: b'ember ' + f.encode() for f in FILES}
 
 
-def pick_copy(fw):
-    return fw.fn('theme_pick__pick_copy', C.c_int, C.c_char_p)(b'slate')
+def pick_copy(fw, variant=None):
+    return fw.fn('theme_pick__pick_copy', C.c_int, C.c_char_p, C.c_char_p)(b'slate', variant)
 
 
 def copies(card):
@@ -1086,6 +1087,39 @@ def test_a_file_past_its_cap_empty_or_unreadable_refuses_the_pick_and_keeps_ever
     else:
         past = STORE.ljust(16385, b'\n') if file == 'theme.txt' else bytes(SMALL.get(file, CAP) + 1)
         picks.files[THEME_DIR + file] = past if case == 'past its cap' else b''
+    assert pick_copy(fw) == -1
+    assert copies(picks) == EARLIER and not staged(picks)
+
+
+VARIANTS = theme_file(b'name Slate', b'base compact', b'color bg #123456', b'variant rose Rose', b'variant sky Sky Blue')
+
+
+@pytest.mark.parametrize('overlay', [b'color bg #abcdef', b'\xef\xbb\xbf' + theme_file(b'color bg #abcdef', nl=b'\r\n')])
+def test_an_update_keeps_the_chosen_variant_and_falls_back_to_the_root_per_file(fw, store, overlay):
+    store.files.update({THEME_DIR + 'theme.txt': VARIANTS, THEME_DIR + 'mask.png': b'shared',
+                        THEME_DIR + 'bar.png': b'root', THEME_DIR + 'variants/sky/bar.png': b'blue',
+                        THEME_DIR + 'variants/sky/theme.txt': overlay})
+    assert pick_copy(fw, b'sky') == INDEX['compact']
+    assert store.files[COPY['mask.png']] == b'shared' and store.files[COPY['bar.png']] == b'blue'
+    assert store.files[PICK].splitlines() == VARIANTS.splitlines()[:-1] + [b'color bg #abcdef', b'variant-id sky', b'end']
+    store.files[THEME_DIR + 'variants/sky/bar.png'] = b'new blue'
+    sync_pick = fw.fn('theme_sync', C.c_char_p, C.c_char_p)
+    assert sync_pick(b'slate') == b'Theme saved. Restart to apply'
+    assert store.files[COPY['bar.png']] == b'new blue'
+    store.files[THEME_DIR + 'theme.txt'] = VARIANTS.replace(b'variant sky Sky Blue\n', b'')
+    sync_pick(b'slate')
+    assert store.files[COPY['bar.png']] == b'root' and store.files[PICK].endswith(b'variant-id rose\nend\n')
+
+
+@pytest.mark.parametrize('overlay', [None, b'', b'x' * 16384, b'color bg #123456\0', b'q2theme 1\ncut', b'base modern',
+                                     b'variant nested Nested', b'pair night'])
+def test_an_unusable_variant_keeps_the_previous_pick(fw, picks, overlay):
+    path = THEME_DIR + 'variants/rose/theme.txt'
+    picks.files[THEME_DIR + 'theme.txt'] = VARIANTS
+    if overlay is None:
+        eio(fw, picks, path)
+    else:
+        picks.files[path] = overlay
     assert pick_copy(fw) == -1
     assert copies(picks) == EARLIER and not staged(picks)
 
@@ -1260,7 +1294,7 @@ def test_picking_or_updating_a_pair_copies_both_sets_of_pictures_but_only_the_pi
 def test_picking_a_pair_starts_on_the_picked_half_unless_auto(fw, store, st, mode):
     store.files.update({PICK: LIGHT, PAIR: DARK})
     st('light').value = mode
-    fw.fn('theme_pick__pick_lines', None)()
+    fw.fn('theme_pick__pick_lines', None, C.c_int)(-1)
     assert writes(fw) == ([] if mode == 2 else [('LIGHT', 1)])
 
 
@@ -1434,6 +1468,23 @@ def test_a_pair_with_a_list_in_one_half_alone_has_none(fw, card, st, reverse):
     assert not [a for _, a in fw.calls('toolsReadConfig') if C.string_at(a[2]) == b'THEME_ACCENT']
 
 
+def test_color_raw_applies_only_to_the_half_that_requests_it(fw, card, st):
+    light, dark = PAIRED
+    card.files[PICK] = light.replace(b'#336699', b'#ffffff')
+    card.files[PAIR] = dark.replace(b'#224488', b'#ffffff').replace(b'end\n', b'color raw\nend\n')
+    strings(fw)
+    start(fw, THEME=INDEX['compact'], THEME_ID='slate', LIGHT=0)
+    swatch = fw.fn('card_theme_accent_rgb', C.c_uint, C.c_int)
+    assert scheme(fw)[0][0] == swatch(0) == 0xffffff
+    st('light').value = 1
+    fw.fn('card_theme_light', None)()
+    assert scheme(fw)[0][0] == swatch(0) != 0xffffff
+    del card.files[PAIR]
+    st('light').value = 0
+    fw.fn('card_theme_load', None)()
+    assert scheme(fw)[0][0] == swatch(0) != 0xffffff
+
+
 def test_a_pick_recolours_both_halves_of_a_pair(fw, card, st):
     card.files.update({PICK: PAIRED[0], PAIR: PAIRED[1]})
     strings(fw)
@@ -1446,11 +1497,12 @@ def test_a_pick_recolours_both_halves_of_a_pair(fw, card, st):
     assert scheme(fw)[0] == tones(0x883344)
 
 
-def test_appearances_accent_names_the_pick_and_its_picker_lists_the_themes_own(fw, card):
+@pytest.mark.parametrize('stored', [{}, dict(ACCENT=O['CUSTOM_ACCENT'], ACCENT_R=255, ACCENT_G=255, ACCENT_B=255)])
+def test_appearances_accent_names_the_pick_and_its_picker_lists_the_themes_own(fw, card, stored):
     card.files[DST] = OWN
     ui = Ui(fw)
     seen = toasts(fw)
-    page = appearance(fw, ui, THEME=str(INDEX['compact']).encode())
+    page = appearance(fw, ui, THEME=str(INDEX['compact']).encode(), **stored)
     parent = page.view()
     assert labels(page, 'Accent') == ['Accent: Blue']
     ui.click(button_of(parent, 'Accent'))
@@ -1485,7 +1537,7 @@ def test_a_pick_of_a_theme_starts_on_the_first_of_its_accents(fw, store, st, sav
     if saved is not None:
         Config(fw, THEME_ID=b'slate', THEME_ACCENT=str(saved).encode())
     st('light').value = 2  # Auto: the pick writes no half
-    fw.fn('theme_pick__pick_lines', None)()
+    fw.fn('theme_pick__pick_lines', None, C.c_int)(-1)
     assert writes(fw) == written
 
 
@@ -1520,5 +1572,5 @@ def test_a_pick_with_a_corners_line_turns_rounded_corners_on(fw, store, st, line
     """As Home's and the clock's lines: the last one, written at the pick whatever the base's preset left."""
     store.files[PICK] = theme_file(b'name Slate', b'base compact', *lines)
     st('light').value = 2
-    fw.fn('theme_pick__pick_lines', None)()
+    fw.fn('theme_pick__pick_lines', None, C.c_int)(-1)
     assert writes(fw) == written

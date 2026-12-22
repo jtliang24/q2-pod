@@ -34,8 +34,12 @@
 #define RS_DEFAULT 30
 
 #if !M1PLUS
-static int feed_level;          /* Crossfeed: the level demo last wrote to CROSSFEED_FILE */
-static volatile int *feed_flag; /* its shared int, made on the first change */
+/* A level hciplayer's filter maps: what demo last wrote, and its shared int, made on the first
+ * change */
+typedef struct {
+    int last;
+    volatile int *flag;
+} level_file;
 #endif
 static struct {
     int read, on, seconds, done, key[8], stops, counted;
@@ -232,8 +236,13 @@ void peq_chain(void) {
  * Audio for hciplayer's filter and q2video, which map it (peq_player.c, video.c), so a change is
  * heard at once. The filter mixes after the EQ. */
 static const char *const opt_key[2] = { "MONO", "SWAPLR" };
+static const char *const mono_modes[] = { N_("Off"), N_("Both"), N_("Left"), N_("Right") };
+static const int opt_count[] = { 4, 2 };
 int opt_on(int k) {
-    if (!xf.opt_read[k]) xf.opt[k] = config_value("Q2POD", opt_key[k], 2, 0), xf.opt_read[k] = 1;
+    if (!xf.opt_read[k]) {
+        xf.opt[k] = config_value("Q2POD", opt_key[k], opt_count[k], 0);
+        xf.opt_read[k] = 1;
+    }
     return xf.opt[k];
 }
 void mono_sync(void) {
@@ -248,24 +257,42 @@ void mono_sync(void) {
 }
 
 #if !M1PLUS
+/* A level for hciplayer's filter, put in the chain while it is on, as Mono Audio's. The file is
+ * written only when the level changes, and not made until one is on; one a demo before this left in
+ * /tmp is written over. */
+static void level_sync(level_file *f, int level, const char *tmp, const char *path) {
+    if (level) peq_chain();
+    if (level == f->last && (f->flag || access(path, 0) != 0)) return;
+    if (!f->flag && !(f->flag = shared_int(tmp, path)))
+        return; /* nothing made yet: tried again at the next poll */
+    *f->flag = f->last = level;
+}
+
 /* Crossfeed (crossfeed.c): the level for the output playing, which hciplayer's filter mixes:
  * Playback's setting (POD_CROSSFEED) on a headphone output, 0 on Line Out, USB and with nothing
- * plugged in. Called from the 500 ms output poll (headset_eq_poll), so a change is within a second;
- * the file is written only when the level changes, and not made until a level is on; one a demo
- * before this left in /tmp is written over. */
+ * plugged in. Called from the 500 ms output poll (headset_eq_poll), so a change is within a second.
+ */
 void crossfeed_sync(void) {
-    int setting = pod_value(POD_CROSSFEED), level = setting && headset_headphones() ? setting : 0;
-    if (level) peq_chain(); /* as Mono Audio's: the filter in the chain while it is on */
-    if (level == feed_level && (feed_flag || access(CROSSFEED_FILE, 0) != 0)) return;
-    if (!feed_flag && !(feed_flag = shared_int(CROSSFEED_FILE ".tmp", CROSSFEED_FILE)))
-        return; /* nothing made yet: tried again at the next poll */
-    *feed_flag = feed_level = level;
+    static level_file feed;
+    int setting = pod_value(POD_CROSSFEED);
+    level_sync(&feed, setting && headset_headphones() ? setting : 0, CROSSFEED_FILE ".tmp",
+               CROSSFEED_FILE);
+}
+/* Night Listening (night_listening.c): Playback's setting (POD_NIGHT_LISTENING) on every output, at
+ * the same poll. */
+void night_listening_sync(void) {
+    static level_file night;
+    level_sync(&night, pod_value(POD_NIGHT_LISTENING), NIGHT_LISTENING_FILE ".tmp",
+               NIGHT_LISTENING_FILE);
 }
 #endif
 
 static void opt_text(int k) {
-    if (xf.opt_label[k])
-        list_toggle(xf.opt_label[k], k ? tr("Swap L/R") : tr("Mono Audio"), opt_on(k));
+    if (!xf.opt_label[k]) return;
+    if (k)
+        list_toggle(xf.opt_label[k], tr("Swap L/R"), opt_on(k));
+    else
+        list_value(xf.opt_label[k], tr("Mono Audio"), tr(mono_modes[opt_on(k)]));
 }
 
 /* Playback's rows (settings.c ringnav_audioset makes them): the label, kept for opt_click and let
@@ -281,7 +308,7 @@ static void opt_row(widget_t *label, int k) {
     opt_text(k);
 }
 static int opt_click(int k) {
-    xf.opt[k] = !opt_on(k);
+    xf.opt[k] = (opt_on(k) + 1) % opt_count[k];
     write_int_config(xf.opt[k], "Q2POD", opt_key[k]);
     mono_sync();
     opt_text(k);

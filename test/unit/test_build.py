@@ -186,23 +186,23 @@ def test_zero_pdr_refuses_anything_but_a_pdr_of_its_own_outside_every_segment(da
 # Stock's shape: sections of KEY=value lines. Only a key's own line counts, not one whose
 # name ends or starts with the key's.
 RESET_CONFIG = (b'[SYSTEM]\nLANGUAGE=1\nCOVERMODE=1\nXCOVERMODE=1\nSTANDBYMODE=1\nSTANDBYMODE2=1\n'
+                b'SAVEPOWERMODE=0\nXSAVEPOWERMODE=0\n'
                 b'[PLAY]\nWHEELMODE=1\nPLAYMODE=1\nNAVHIDE=0')
 
 
 def test_default_config():
-    # Enlarged Album Art, Standby and the Wheel Function start off and every other byte stays
+    # Auto-shutdown starts at 10 minutes. Enlarged Album Art, Standby and the Wheel Function start off.
     assert build.default_config(RESET_CONFIG) == (b'[SYSTEM]\nLANGUAGE=1\nCOVERMODE=0\nXCOVERMODE=1\nSTANDBYMODE=0\nSTANDBYMODE2=1\n'
+                                                  b'SAVEPOWERMODE=4\nXSAVEPOWERMODE=0\n'
                                                   b'[PLAY]\nWHEELMODE=0\nPLAYMODE=1\nNAVHIDE=0')
 
 
-@pytest.mark.parametrize('key', [b'COVERMODE', b'STANDBYMODE', b'WHEELMODE'])
-@pytest.mark.parametrize('wrong', ['gone', 'off already', 'twice'])
-def test_default_config_refuses_a_config_without_each_key_on_once(key, wrong):
-    # One key's line gone, off already or there a second time, on the next line, the other two as stock has them: the
-    # build stops
-    line = b'\n%s=1\n' % key
-    config = {'gone': RESET_CONFIG.replace(line, b'\n'), 'off already': RESET_CONFIG.replace(line, b'\n%s=0\n' % key),
-              'twice': RESET_CONFIG.replace(line, line + line[1:])}[wrong]
+@pytest.mark.parametrize('setting', [b'COVERMODE=1', b'STANDBYMODE=1', b'WHEELMODE=1', b'SAVEPOWERMODE=0'])
+@pytest.mark.parametrize('wrong', ['gone', 'changed', 'twice'])
+def test_default_config_requires_each_stock_setting_once(setting, wrong):
+    line = b'\n%s\n' % setting
+    replacement = {'gone': b'\n', 'changed': b'\n%s2\n' % setting[:-1], 'twice': line + line[1:]}[wrong]
+    config = RESET_CONFIG.replace(line, replacement)
     assert config != RESET_CONFIG
     with pytest.raises(ValueError, match=r'^Unexpected default config\.ini$'):
         build.default_config(config)
@@ -295,6 +295,20 @@ def test_timezone_offset(label, minutes):
     assert build.timezone_offset(label) == minutes
 
 
+def test_instruction_guard_checks_the_whole_sequence_including_the_delay_slot():
+    demo = image(size=64)
+    start = 0x400008
+    words = (0x8f99f69c, 0x0320f809, 0x8ea40000)
+    offset = build.fileoff(demo, start)
+    struct.pack_into('<3I', demo, offset, *words)
+    build.check_words(demo, start, words, 'queue size')
+    for i in range(len(words)):
+        demo[offset + 4*i] ^= 1
+        with pytest.raises(ValueError, match='^0x400008: unexpected queue size$'):
+            build.check_words(demo, start, words, 'queue size')
+        demo[offset + 4*i] ^= 1
+
+
 def test_filter_page_keeps_the_four_keys_and_accepts_nos_at_boot():
     demo = image()
     start = build.fileoff(demo, 0x781f20)
@@ -334,6 +348,22 @@ def test_dac_filter_refuses_an_unknown_module_or_a_function_that_would_not_fit(m
     patched = build.patch_dac_filter(raw)
     assert len(patched) == len(raw) and patched[0x135c:0x1360] == b'code'
     assert struct.unpack_from('<4I', patched, 0x6294) == (0x12ec, 0x1205, 0x12f0, 0x1206)
+
+
+def test_aic_clocks_require_the_stock_module_and_layout(monkeypatch):
+    raw = bytes(0x6800)
+    with pytest.raises(ValueError, match='Unexpected AIC module'):
+        build.patch_aic_clocks(raw)
+    monkeypatch.setattr(build, 'sha', lambda _: '97b141982aa39a0551aa0505cbf041ab4001d4a136bc3b5637ca11a1292d591c')
+    monkeypatch.setattr(build, 'assemble', lambda *_: (bytes(0x1508), {}))
+    with pytest.raises(ValueError, match='Unexpected AIC clock patch size'):
+        build.patch_aic_clocks(raw)
+    labels = dict(prepare=0x1146c, enable=0x11484, undo=0x114cc)
+    monkeypatch.setattr(build, 'assemble', lambda *_: (b'x' * 0x1504, labels))
+    patched = build.patch_aic_clocks(raw)
+    assert len(patched) == len(raw)
+    assert patched[0x70+0x5a4:0x70+0x5cc] == bytes(0x28)
+    assert struct.unpack_from('<4I', patched, 0x55c0) == (0x146c, 0x9205, 0x1470, 0x9206)
 
 
 def zones():

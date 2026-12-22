@@ -638,6 +638,27 @@ assert m.call(gap=500)==11 and not m.slides and m.get(w+O['SLIDE_ANIMATOR'])==0 
 assert 'widget_animator_scroll_create' not in [c[0] for c in m.calls]
 set_motion(m,'step',250,8); assert m.call(gap=500)==11 and slide(m,w)[3]==250
 set_motion(m,'step_fast',0,0); assert m.call(gap=50)==11 and m.get(w+O['SLIDE_ANIMATOR'])==0 and m.get(w+O['SLIDE_OFFSET'])==0; passed()
+# Stock's own glide of Home's cards: its arrows' (slide_menu_scroll_to_next and _prev) and a swipe's let-go, which calls
+# slide_menu_scroll_to (0x60a240). Reduce Motion lands it in the same call, over a glide already running too.
+def stock_glide():
+    for reduce in '01':
+        for name,step in (('slide_menu_scroll_to_next',1),('slide_menu_scroll_to_prev',-1),(0x60a240,1),('midway',1)):
+            m=Machine(); w=m.page('home_page','slide_menu')
+            for a in ('slide_menu_scroll_to_next','slide_menu_scroll_to_prev'): m.handlers.pop(syms[a],None)
+            m.config['REDUCEMOTION']='0' if name=='midway' else reduce; first=m.get(w+O['SLIDE_INDEX'])
+            if name=='midway':
+                m.call(address=syms['slide_menu_scroll_to_next'],args=(w,0,0,0),gap=0); m.advance(50); assert m.get(w+O['SLIDE_OFFSET'])
+                m.word(payload_syms['reduce_motion'],int(reduce))
+            at=0x60a240 if name==0x60a240 else syms['slide_menu_scroll_to_next' if name=='midway' else name]
+            m.call(address=at,args=(w,-240&0xffffffff if at==0x60a240 else 0,0,0),gap=0)
+            if reduce=='0':
+                assert m.slides and m.get(w+O['SLIDE_INDEX'])==first,name
+                m.advance(600)
+            elif name!='midway': assert not m.slides and not m.get(w+O['SLIDE_ANIMATOR']),name
+            m.advance(600)
+            assert not m.slides and not m.get(w+O['SLIDE_ANIMATOR']) and not m.get(w+O['SLIDE_OFFSET']),(reduce,name)
+            if name!='midway': assert m.get(w+O['SLIDE_INDEX'])==(first+step)%7 and m.nodes[m.nodes[w]['children'][(first+step)%7]]['focused']==1,(reduce,name)
+stock_glide(); passed()
 # Reversal at either speed starts at the live position and actually travels backward,
 # even when multiple intended destinations have accumulated.
 for fast in (False,True):
@@ -963,8 +984,10 @@ assert m.u.mem_read(syms['g_songerinfo_flag'],1)==b'\1'; passed()
 # Under Album Artist its row is named by the album artist (build.py MORE_ARTIST_ROW), as Go to Artist's: a copy, the
 # queue's row left as it was.
 m=LookupMachine(['home_page','playing_page','playermore_page'],lookup=False)
-m.byte(syms['g_play_id3_info']+0x504,1); m.word(O['MCL_POS'],1); m.word(syms['artist_type'],1)
+m.word(O['MCL_POS'],1); m.word(syms['artist_type'],1)
 row=m.items(m.get(syms['mcl_pdeqplaylist']))[1]; m.word(row+O['REC_ALBUM_ARTIST'],m.string('Band'))
+m.mock('player_set_coverinfo','usleep@GLIBC_2.0','toolsGetFileSize')
+m.call(address=syms['player_get_id3info'],args=(0,0,0,0),gap=0)  # stock leaves the album artist in the queue only
 assert m.call(address=0x53d41c,args=(m.top,m.event,0,0),gap=0)==0
 page,cls,r=m.opened[-1]
 assert page=='localmusic/artistinfo_page' and cls==0xf001 and r!=row and m.text(m.get(r+O['REC_ARTIST']))=='Band'
@@ -1402,7 +1425,7 @@ m=QueueMachine(); page=m.top
 m.press(5000); assert m.release()==1
 m.press(6000); assert m.hold()==11 and m.nodes[m.top]['name']=='sortselect_dialog'
 assert {c[1:] for c in m.calls if c[0]=='widget_off_by_func'}=={(m.top,O['EVT_KEY_UP'],O['SORTSELECT_KEYUP']),(m.back,O['EVT_CLICK'],O['SORTSELECT_CLOSE'])}
-assert m.nodes[m.title]['text']=='Row 0' and m.labels()==SONG_MENU
+assert m.nodes[m.title]['text']=='Row 0' and m.labels()==[*SONG_MENU,'Start Range']
 assert m.hold()==0 and not any(c[0]=='navigator_to' for c in m.calls) and len(m.stack)==2
 assert m.release()==0
 m.press(6500); assert m.release()==1; passed()
@@ -1489,16 +1512,16 @@ def menu(m,setup=None):
     if setup: setup(m)
     m.press(5); assert m.hold()==11; t=m.nodes[m.title]['text']; got=m.labels(); m.release(); return t,got
 GROUP=['Play Next','Add to Queue','Shuffle','Add to Playlist']
-for kw,setup,want in (({},None,('Row 0',SONG_MENU)),
-        ({},lambda m:m.favs.add('Row 0'),('Row 0',[*SONG_MENU[:2],'Remove from Favourites',*SONG_MENU[3:]])),
-        ({},lambda m:m.open_pages.update({'artistinfo_page','playerjumpinfo_page'}),('Row 0',SONG_MENU[:4])),
-        ({'cls':0xff10,'page':'album_page'},None,('Row 0',[*SONG_MENU[:4],'Go to Artist'])),
-        ({},lambda m:m.word(m.row(0)+O['REC_ALBUM'],0),('Row 0',[*SONG_MENU[:4],'Go to Artist'])),
+for kw,setup,want in (({},None,('Row 0',[*SONG_MENU,'Start Range'])),
+        ({},lambda m:m.favs.add('Row 0'),('Row 0',[*SONG_MENU[:2],'Remove from Favourites',*SONG_MENU[3:],'Start Range'])),
+        ({},lambda m:m.open_pages.update({'artistinfo_page','playerjumpinfo_page'}),('Row 0',[*SONG_MENU[:4],'Start Range'])),
+        ({'cls':0xff10,'page':'album_page'},None,('Row 0',[*SONG_MENU[:4],'Go to Artist','Start Range'])),
+        ({},lambda m:m.word(m.row(0)+O['REC_ALBUM'],0),('Row 0',[*SONG_MENU[:4],'Go to Artist','Start Range'])),
         ({'cls':0xf003,'page':'album_page'},None,('Album',[*GROUP[:3],'Add to Favourites','Rate Album',GROUP[3],'Go to Artist','Sort: Album'])),
         ({'cls':0xff01,'page':'album_page'},None,('Album',GROUP)),
         # An artist's tabs set classinfo +0, not g_class_type: Albums first, then Songs after an album.
         ({'cls':0xff07,'page':'artistinfo_page'},lambda m:m.word(syms['g_local_classinfo_save'],0xff01),('Album',GROUP)),
-        ({'cls':0xff01,'page':'artistinfo_page'},lambda m:(m.word(syms['g_local_classinfo_save'],0xff07),m.open_pages.add('artistinfo_page')),('Row 0',SONG_MENU[:5])),
+        ({'cls':0xff01,'page':'artistinfo_page'},lambda m:(m.word(syms['g_local_classinfo_save'],0xff07),m.open_pages.add('artistinfo_page')),('Row 0',[*SONG_MENU[:5],'Start Range'])),
         ({'cls':0xf004,'page':'localclass_page'},None,('Artist',[*GROUP[:3],'Add to Favourites','Rate Artist',GROUP[3]])),
         ({'cls':0xf006,'page':'localclass_page'},lambda m:m.word(m.row(0)+0x1c,m.string('Pop')),('Pop',GROUP)),
         ({'page':'folder_page','cls':1},lambda m:m.word(m.row(0)+O['REC_TYPE'],4),('Row 0',GROUP))):
@@ -2330,19 +2353,23 @@ m,w,es=walk(10,5,name='allmusic_page'); w2,es2=m.page_list(10,extent=1000,name='
 assert m.paint(w2)==0 and m.selected(w2)==5 and m.get(w2+O['SCROLL_Y'])==204
 assert [c[0] for c in m.moved()]==['scroll_view_set_offset']; passed()
 
-# Home is an ordinary list: the wheel walks the seven rows one by one, bumps at both ends and
+# Home is an ordinary list: the wheel walks all eight rows one by one, bumps at both ends and
 # wraps after a pause, Return selects Now Playing, the bar spans the list's width and centre
 # clicks the image.
 m=Machine(); view,imgs=home_list(m); click_target(m,imgs[2])
 m.paint(view)
 assert m.selected(view)==0
-for i in range(1,7): assert m.call()==11 and m.selected(view)==i and m.get(view+O['SCROLL_Y'])==0
+for i in range(1,8):
+    assert m.call()==11 and m.selected(view)==i
+    top=m.get(view+O['SCROLL_Y'])
+    assert 0<=i*SET0.home_row-top<=6*SET0.home_row and top<=SET0.home_row
+assert top==SET0.home_row
 m.paint(view); assert m.rounded[0]['rect']==(25,6*SET0.home_row+SET0.home_row//2-3,6,6)
-assert m.call(gap=50)==11 and m.selected(view)==6   # bumped
+assert m.call(gap=50)==11 and m.selected(view)==7   # bumped
 assert m.call(gap=O['EDGE_PAUSE_MS'])==11 and m.selected(view)==0
 assert m.call(O['KEY_PREV'],gap=50)==11 and m.selected(view)==0   # bumped
-assert m.call(O['KEY_PREV'],gap=O['EDGE_PAUSE_MS'])==11 and m.selected(view)==6
-for i in range(5,2,-1): assert m.call(O['KEY_PREV'])==11 and m.selected(view)==i
+assert m.call(O['KEY_PREV'],gap=O['EDGE_PAUSE_MS'])==11 and m.selected(view)==7
+for i in range(6,2,-1): assert m.call(O['KEY_PREV'])==11 and m.selected(view)==i
 assert m.call(O['KEY_RETURN'])==11 and m.selected(view)==0 and not destinations(m)
 for i in (1,2): assert m.call(gap=1000)==11 and m.selected(view)==i
 assert not m.slides and m.confirm()==11 and m.dispatched()[0][1]==imgs[2]; passed()
@@ -2506,6 +2533,7 @@ for virtual in (False,True):
     m.advance(1); assert any(c[:2]==('widget_invalidate_force',w) for c in m.calls)
     m.paint(w,gap=0); assert not m.letters and canvas_state(m)==before; passed()
 scenario('labels_edit')
+scenario('label_detach')
 # Native delivery is consumed too; closing during a press consumes its remaining release.
 m=PlaylistEditMachine(); m.open_editor(); key=O['KEY_FWD_BTN']
 assert m.call(key,address=HOOKS['widget_dispatch'][0],args=(m.view,m.event,0,0),event_type=O['EVT_KEY_LONG'],gap=0)==11
@@ -3483,7 +3511,7 @@ def hold_cl(light='1'):
     m.press(6000); assert m.hold()==11; d=m.top; m.word(d+O['W_PARENT'],m.wm); place(m,d,0,0,375,320); parents(m,d); m.clip=(0,0,375,320); m.calls=[]
     lst=named(m,d,'list_view'); place(m,m.view,0,0,294,wbox(m,lst)[3]); m.word(m.view+O['VIEW_CONTENT_H'],32*len(m.nodes[m.view]['children'])); return m,d,lst
 hm,hd,hl=hold_cl(); items=hm.nodes[hm.view]['children'][:]; nav=named(hm,hd,'view_navbar'); title=named(hm,nav,'scrlabel_title')
-assert wbox(hm,hl)==(40,99,294,192) and wbox(hm,nav)==(40,55,294,44) and len(items)==6
+assert wbox(hm,hl)==(40,99,294,192) and wbox(hm,nav)==(40,55,294,44) and len(items)==7
 assert [wbox(hm,i) for i in items]==[(0,32*k,294,32) for k in range(len(items))] and hm.nodes[nav].get('visible',1) and hm.nodes[named(hm,nav,'img_return')]['visible']==0
 assert hm.nodes[hd]['style:normal:bg_color']==0 and hm.nodes[hd]['highlight']=='' and hm.nodes[hl]['style:normal:bg_color']==0 and hm.nodes[nav]['style:normal:bg_color']==0
 assert wbox(hm,title)==(12,5,270,33) and (hm.nodes[title]['style:normal:font_name'],hm.nodes[title]['style:normal:font_size'])==(CL_FONT,31) and hm.nodes[title]['_final']&0xffffffff==0xffffffff
@@ -3811,6 +3839,16 @@ assert did(m,'playing_timer_clear')==[m.win]; step(m,5000,wait=True); assert not
 centre(m); step(m); assert m.nodes[m.slider]['value']==110; passed()
 centre(m,50); m.playtime=111; reopen(m); assert m.nodes[m.slider]['value']==111 and m.starts==[]
 m.playtime=100; reopen(m); assert m.nodes[m.slider]['value']==100; passed()
+# A window closing over the page (the lock screen, the volume's): stock's foreground handler (0x541510) puts the
+# bar on the player's second and restarts its timer; its hook then shows the paused seek's target again and clears
+# the timer, so a new scrub starts from the target.
+front=HOOKS['playing_page_resume_timer'][0]
+m=scrub_page(); m.handlers.pop(syms['mclGetPlayStatus']); m.word(PLAY_STATUS,3); m.playtime=100; m.handlers[front+12]='stock_np_front'
+centre(m); step(m); centre(m,50); assert did(m,'mclSetSeek')==[105]
+m.nodes[m.slider]['value']=100; m.nodes[m.elapsed]['text']='1:40'; step(m,address=front,args=(m.win,m.event,0,0),gap=0)
+assert [c[:2] for c in m.calls if c[0] in ('stock_np_front','playing_timer_clear')]==[('stock_np_front',m.win),('playing_timer_clear',m.win)]
+assert m.nodes[m.slider]['value']==105 and m.nodes[m.elapsed]['text']=='1:45'
+centre(m); step(m); assert m.nodes[m.slider]['value']==110; passed()
 # SCRUB_MS without input commits once and gives the wheel back to the volume, not a tick sooner.
 m=scrub_page(); centre(m); step(m)
 step(m,O['SCRUB_MS']-1,wait=True); assert m.seeks==[] and not m.starts
@@ -4637,7 +4675,7 @@ for expected in (2,1,0):
     assert m.get(m.slide+O['SLIDE_INDEX'])==expected
 passed()
 
-# The Home card is index 2 of seven; its click opens coverflow_page with every album as a cover
+# The Home row is index 2 of eight; its click opens coverflow_page with every album as a cover
 # and nothing after them, the wheel steps the stock slide_menu and centre confirms the cover.
 m=CoverflowMachine(); page=m.open()
 assert m.nodes[page]['name']=='coverflow_page' and m.slide and not m.threads
@@ -5116,12 +5154,12 @@ for failure in ('open','PRAGMA','select'):
     m=EraMachine(SONGS); m.fail=failure; top=m.top; m.open_era()
     assert m.top==top and m.toasts[-1][3]=='Era unavailable' and m.closed_db==1; passed()
 # The ratings' copy on the card (ratings.c rc_*): the tables' hashes named again from the library, a page a poll.
-RC_FILE='/mnt/mmc/.ratings.tsv'; RC_HEAD='#song\thearts\tpath\tcue_start\n#album\thearts\tname\talbum_artist\tfolder\n#artist\thearts\tname\n'
+RC_FILE='/mnt/mmc/.q2/data/ratings.tsv'; RC_HEAD='#song\thearts\tpath\tcue_start\n#album\thearts\tname\talbum_artist\tfolder\n#artist\thearts\tname\n'
 RC_END='#end 00000000\n'  # the last line once every rating is named (a song no longer in the library keeps it off); no copy read here
 class RatingsCopyMachine(FileMocks,EraMachine):
     FILE_FNS=FileMocks.FILE_FNS+('fseek@GLIBC_2.0',)  # a page of another Q2's copy (rc_lines)
     def __init__(self,songs,favs=()):
-        super().__init__(); self.budget=2_000_000; self.file_mocks('rc:',{'/proc/mounts':b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'}); self.writes=0
+        super().__init__(); self.budget=2_000_000; self.mock('mkdir@GLIBC_2.0'); self.file_mocks('rc:',{'/proc/mounts':b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'}); self.writes=0
         self.db.execute('drop table songtable')
         for t in ('songtable','myfav'): self.db.execute(f'create table {t}(id integer primary key,fileurl,time,album,albumsonger,songer)')
         self.db.executemany('insert into songtable(fileurl,time,album,albumsonger) values(?,?,?,?)',songs)
@@ -5161,7 +5199,7 @@ m.poll(1); text=m.copy_text()
 ktab,kgone=m.key('listen_key','/mnt/mmc/m/t\tab.flac'),m.key('listen_key','/mnt/mmc/gone.flac')
 assert text==RC_HEAD+'album\t1\tUnknown Album\t\t\nsong\t5\t/mnt/mmc/m/fav.flac\t\nalbum\t5\tAlpha\tBand\t\nartist\t4\tBand\nsong\t3\t/mnt/mmc/m/cue.flac\t30\n' \
     'album\t2\tSolo\t\t/mnt/mmc\n'+f'key\t1\t0\t{ktab&~7:08x}\nkey\t4\t0\t{kgone&~7:08x}\n#end 00000000\n',text
-assert m.writes==1 and m.closed_db==1 and not m.get(payload_syms['rc']+4) and '/mnt/mmc/.ratings.tsv.tmp' not in m.files; passed()
+assert m.writes==1 and m.closed_db==1 and not m.get(payload_syms['rc']+4) and '/mnt/mmc/.q2/data/ratings.tsv.tmp' not in m.files; passed()
 # Nothing due, nothing read; the same copy again isn't written; a change is, 5 s after the last of a run.
 sql=len(m.sql); m.poll(); m.poll(); assert len(m.sql)==sql
 due=payload_syms['ratings_copy_due']; m.call(address=due,args=(0,0,0,0),gap=0); m.poll(); assert len(m.sql)>sql and m.writes==1; passed()
@@ -5863,6 +5901,16 @@ m.advance(1); assert m.plays and m.top==m.np; land_paint(m)
 assert m.nodes[m.np]['open_anim_hint']==m.nodes[m.np]['close_anim_hint']==''  # only the cover flies, both ways
 assert m.call(O['KEY_CENTER'],gap=0)==11 and m.top==m.np and landing(m)==1
 m.advance(608); assert m.top==m.np and len(m.plays)==1 and landing(m)==1; passed()  # held over the art
+# Now Playing closing: the cover flies back onto the shelf, the panel shut; with Reduce Motion on, nothing flies and the shelf is there.
+def still_flight():
+    for still in (0,1):
+        m=land_click(); m.advance(1); land_paint(m); m.advance(3000); assert not landing(m)
+        m.nodes.setdefault(m.wm,{'type':'window_manager','handlers':[]})['children']=[m.page,m.np]; m.word(syms['mcl_pdeqplaylist'],m.deque([m.albums[0]])); m.word(O['MCL_POS'],0)
+        m.call(address=payload_syms['pod_value'],args=(POD['POD_REDUCE_MOTION'],0,0,0),gap=0); m.word(ps['reduce_motion'],still)
+        f,ctx=m.handler(m.np,O['EVT_WINDOW_CLOSE']); m.call(address=f,args=(ctx,m.event,0,0),gap=0)
+        flying=[t for t in m.timers.values() if t[1]==payload_syms['back_tick']]
+        assert len(flying)==(not still) and not m.panel() and m.nodes[m.slide].get('visible',1),still
+still_flight(); passed()
 for k in (O['KEY_NEXT'],O['KEY_RETURN']):
     m=land_click(); m.advance(1); land_paint(m); m.word(m.wm+O['W_KEY_TARGET'],m.np); m.advance(100)
     assert m.call(k,gap=0)!=11 and not landing(m) and len(m.plays)==1; passed()  # cut short, the key on to Now Playing
@@ -5893,7 +5941,7 @@ assert m.face(m.row_labels(0)[0])==('default',21)
 m=classic_light_new(FlipMachine); m.open(); m.found=[m.song('T')]; m.word(m.found[0]+O['REC_TITLE'],m.string('Выход')); m.tracks(0); m.advance(300)
 assert m.face(m.row_labels(0)[0])==('bold',21); passed()
 
-m=classic_light_new(FlipLengths); m.open(); paths=[m.text(m.get(r+O['REC_PATH'])) for r in m.found]; m.lengths=dict.fromkeys(paths,60); m.lengths[paths[0]]=3725
+m=built_with(FlipLengths,dict(THEME='1',LIGHT='1',HIDELONG='0')); m.open(); paths=[m.text(m.get(r+O['REC_PATH'])) for r in m.found]; m.lengths=dict.fromkeys(paths,60); m.lengths[paths[0]]=3725
 cached=duration_cache((paths[1],294)); m.files[DUR_CACHE]=cached
 m.threads=[]; flip_click(m); text=lambda i: m.nodes[m.row_labels(i)[1]].get('text','') if len(m.row_labels(i))>1 else ''
 assert text(0)=='' and text(1)=='4:54'; m.advance(300); assert m.nodes[m.panel()]['visible'] and text(0)=='' and text(1)=='4:54'
@@ -6011,7 +6059,7 @@ print(f'Home pan on MIPS: {frame_cost} instructions a frame (every DRIFT_TICK_MS
 ps=payload_syms; RED=(0xff,0x14,0x48)
 # WCAG contrast of each preset: white text on the bar's top, the progress fill on its track, and
 # white on the red tone (Graphite's silver is chosen for its lit look instead; Crimson is stock).
-for i,(top,bottom,light,tone,_) in enumerate(ACCENTS):
+for i,(top,bottom,light,tone,_) in enumerate(ACCENTS[:O['CUSTOM_ACCENT']]):
     pale=perceived(top)>O['GLYPH_LIGHT_MAX']  # Pink: near-black text on it, white on its light tone alone
     assert ratio(0x171717 if pale else 0xffffff,top)>=4.5 and ratio(light,O['TRACK_COLOR'])>=3,i
     assert i in (0,O['CRIMSON'],O['MINIMAL_ACCENT']) or ratio(0xffffff,light if pale else tone)>=3,i
@@ -6021,15 +6069,16 @@ assert ratio(O['NP_ARTIST_RGB'], 0) > ratio(0xaaaaaa, 0) >= 7
 passed()
 def rgba(r,g,b,a=255): return r|g<<8|b<<16|a<<24
 def blend(t,k,to,a=255): return rgba(*(round(t*x+k) for x in to),a)
-for (preset,accent),column in ((p,c) for p in enumerate(ACCENTS) for c in (2,3)):  # light and red tones
+for (preset,accent),column in ((p,c) for p in enumerate(ACCENTS[:O['CUSTOM_ACCENT']]) for c in (2,3)):  # light and red tones
     hi=(accent[column]>>16,accent[column]>>8&255,accent[column]&255)
     same=preset==O['CRIMSON']
-    # Red's tones sit near stock red, so its darkest blends would map again; nothing maps a colour
-    # twice (images as they decode, colours in the style hooks), so it alone may.
-    again=accent[0]!=0xc3281c
+    # Red and Burgundy overlap stock red's blends. Image edges are only mapped once,
+    # but a slider's final tone passes the style hook again and must stay exact.
+    again=accent[0] not in (0xc3281c,0x8f5958)
+    assert mapped(color_t(accent[column]),preset,column)==color_t(accent[column])
     for c in (rgba(0,0,0),rgba(255,255,255),rgba(0x80,0x80,0x80),rgba(0x2b,0x2b,0x2b,0x40),  # greys
               rgba(0xff,0x9f,0x0a),rgba(0x16,0x9a,0xa6),rgba(0xff,0,0xff),rgba(0x0a,0x84,0xff),  # other hues
-              *(color_t(c) for a in ACCENTS for c in a if a is not ACCENTS[1])):  # accents never map again
+              *(color_t(c) for a in ACCENTS for c in a if a not in (ACCENTS[1],ACCENTS[12]))):  # outside stock red blends
         assert mapped(c,preset,column)==c,(preset,hex(c))
     table=[(rgba(*RED),blend(1,0,hi)),                         # pure red
            (rgba(*RED,0x40),blend(1,0,hi,0x40)),               # translucent #FF144840: alpha kept
@@ -6063,11 +6112,11 @@ Machine.hook=hook
 C={'THEME':'1'}; K='CLASSIC_LIGHT_ACCENT'; BLUE=9  # Classic Blue's row
 M={'THEME':'2'}
 for config,preset in (({},0),({**C,K:'1'},1),({**C,K:'2'},2),({**C,K:'3','HOME':'1'},3),({**C,K:'7'},BLUE),({**C},BLUE),
-                      ({**C,K:'12'},BLUE),({**C,K:'4'},4),({**C,K:'5'},5),({**C,K:'6'},6),({**C,K:'9'},BLUE),({'ACCENT':'1'},0),
+                      ({**C,K:'15'},BLUE),({**C,K:'4'},4),({**C,K:'5'},5),({**C,K:'6'},6),({**C,K:'9'},BLUE),({'ACCENT':'1'},0),
                       ({'MINIMAL_ACCENT':'1'},1),({'MINIMAL_ACCENT':'6'},6),({'MINIMAL_ACCENT':'7'},0),({'MINIMAL_ACCENT':'8'},8),({**C,K:'8'},8),
                       ({**C,'MINIMAL_ACCENT':'2'},BLUE),({**C,'ACCENT':'2'},BLUE),({'ACCENT':'2','THEME':'0'},0),({'MINIMAL_ACCENT':'2','THEME':'9'},2),  # 9: past the themes, Minimal
                       ({**M,'ACCENT':'1'},1),({**M,'ACCENT':'2'},2),({**M,'ACCENT':'3','HOME':'1'},3),({**M,'ACCENT':'7'},0),({**M},0),
-                      ({**M,'ACCENT':'12'},0),({**M,'ACCENT':'10'},10),({**C,K:'10'},10),({'MINIMAL_ACCENT':'10'},10),({**M,'ACCENT':'4'},4),({**M,'ACCENT':'8'},8),({**M,'MINIMAL_ACCENT':'2'},0),({**M,K:'2'},0)):
+                      ({**M,'ACCENT':'15'},0),({**M,'ACCENT':'10'},10),({**C,K:'10'},10),({'MINIMAL_ACCENT':'10'},10),({**M,'ACCENT':'4'},4),({**M,'ACCENT':'8'},8),({**M,'MINIMAL_ACCENT':'2'},0),({**M,K:'2'},0)):
     m=Machine(); m.config=config
     ret,got,out=style_color(m,red)
     assert ret==out and got==(red if preset==O['CRIMSON'] else color_t(ACCENTS[preset][3])),(config,hex(got))
@@ -6077,7 +6126,7 @@ for config,preset in (({},0),({**C,K:'1'},1),({**C,K:'2'},2),({**C,K:'3','HOME':
         want=ACCENTS[preset][3 if name.endswith('text_color') else 2]
         assert style_color(m,red,name)[1]==(red if preset==O['CRIMSON'] else color_t(want)),(config,name)
     assert style_color(m,grey)[1]==grey
-    assert len(m.config_reads)==20,m.config_reads  # every key, once, on first use
+    assert len(m.config_reads)==22,m.config_reads  # every key, once, on first use
     passed()
 # Real paint order, no persistent widget styles: normal, metadata, disabled alpha,
 # recycled text, touch hiding, Home siblings, and every accent.
@@ -6148,37 +6197,37 @@ passed()
 
 m=Machine(); style_color(m,red)
 # config_value passes its default in decimal: SHORTCUT's SETTING_N_SHORTCUT (14) is out of range, so no shortcut
-assert m.config_reads==[('/mnt/data/config.ini','IPOD',key,'0') for key in ('ACCENT','HOME','BATTERY','THEME')]+[('/mnt/data/config.ini','IPOD','SHORTCUT','14'),('/mnt/data/config.ini','IPOD','ROUNDED','1'),('/mnt/data/config.ini','IPOD','LIGHT','0'),('/mnt/data/config.ini','IPOD','KEEPLIT','0'),('/mnt/data/config.ini','IPOD','NPCENTRED','0'),('/mnt/data/config.ini','IPOD','KEYTONEHP','0'),('/mnt/data/config.ini','IPOD','SCRUBSINGLE','0'),('/mnt/data/config.ini','IPOD','TIMETITLE','2'),('/mnt/data/config.ini','IPOD','MINIMAL_ACCENT','0'),('/mnt/data/config.ini','IPOD','SHORTCUT_APP','rockbox')]+[('/mnt/data/config.ini','IPOD',key,v) for key,v in (('STATUSBAR','0'),('SHOWQ2POD','1'),('CLASSIC_LIGHT_ACCENT','9'),('HOMELIB','1'),('ROWPREVIEW','1'),('ROWART','1'))]; passed()
+assert m.config_reads==[('/mnt/data/config.ini','IPOD',key,'0') for key in ('ACCENT','HOME','BATTERY','THEME')]+[('/mnt/data/config.ini','IPOD','SHORTCUT','14'),('/mnt/data/config.ini','IPOD','ROUNDED','1'),('/mnt/data/config.ini','IPOD','LIGHT','0'),('/mnt/data/config.ini','IPOD','KEEPLIT','0'),('/mnt/data/config.ini','IPOD','NPCENTRED','0'),('/mnt/data/config.ini','IPOD','KEYTONEHP','0'),('/mnt/data/config.ini','IPOD','SCRUBSINGLE','0'),('/mnt/data/config.ini','IPOD','TIMETITLE','2'),('/mnt/data/config.ini','IPOD','MINIMAL_ACCENT','0'),('/mnt/data/config.ini','IPOD','SHORTCUT_APP','rockbox')]+[('/mnt/data/config.ini','IPOD',key,v) for key,v in (('PINNED_APP',''),('STATUSBAR','0'),('SHOWEQ','1'),('SHOWQ2POD','1'),('CLASSIC_LIGHT_ACCENT','9'),('HOMELIB','1'),('ROWPREVIEW','1'),('ROWART','1'))]; passed()
 # theme()/scheme(): the active built-in and its scheme, settings read on first use. THEME out of
 # range is Minimal; Classic's stored Ivory and an out-of-range CLASSIC_LIGHT_ACCENT are Classic Blue, on Cobalt's
 # tones; Modern's stored Ivory and an out-of-range ACCENT are Graphite's scheme; a missing MINIMAL_ACCENT is Graphite, a stored Ivory
 # the card (flags 1); Crimson is raw red (flags 2) in each.
 K,BLUE='CLASSIC_LIGHT_ACCENT',9  # Classic Blue's row
 for config,name,want in (({},'Minimal',0),({'MINIMAL_ACCENT':'7'},'Minimal',7),({'THEME':'1'},'Classic',BLUE),({'THEME':'9','MINIMAL_ACCENT':'3'},'Minimal',3),
-                         ({'THEME':'1',K:'7'},'Classic',BLUE),({'THEME':'1',K:'12'},'Classic',BLUE),
+                         ({'THEME':'1',K:'7'},'Classic',BLUE),({'THEME':'1',K:'15'},'Classic',BLUE),
                          ({'THEME':'1',K:'1'},'Classic',1),({'MINIMAL_ACCENT':'1'},'Minimal',1),({'THEME':'1',K:'8'},'Classic',8),
-                         ({'THEME':'2'},'Modern',0),({'THEME':'2','ACCENT':'7'},'Modern',0),({'THEME':'2','ACCENT':'12'},'Modern',0),
+                         ({'THEME':'2'},'Modern',0),({'THEME':'2','ACCENT':'7'},'Modern',0),({'THEME':'2','ACCENT':'15'},'Modern',0),
                          ({'THEME':'2','ACCENT':'1'},'Modern',1),({'THEME':'2','ACCENT':'8'},'Modern',8)):
     k=Machine(); k.config=dict(config); k.seed={}
     t=k.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0)&0xffffffff
-    assert k.text(k.get(t))==name and len(k.config_reads)==20,config
+    assert k.text(k.get(t))==name and len(k.config_reads)==22,config
     s=k.call(address=payload_syms['scheme'],args=(0,0,0,0),gap=0)&0xffffffff
     flags=k.u.mem_read(s+4,1)[0]  # scheme_t: tones @0, flags @4
     assert k.get(s)==payload_syms['accents']+20*want and flags==(1 if name=='Minimal' and want==7 else 2 if want==1 else 0),(config,flags)
 passed()
 # A paint before any config read draws a built-in theme, never zeroed scratch.
 k=Machine(); k.config=dict(THEME='1'); kw,_=k.page_list(5,extent=1000); assert k.config_reads==[]
-k.paint(kw); assert len(k.config_reads)==20 and k.bands[0][4]==color_t(0x08a6e7),hex(k.bands[0][4])  # Classic Blue's band's top row: the dark half's, no light rim
+k.paint(kw); assert len(k.config_reads)==22 and k.bands[0][4]==color_t(0x08a6e7),hex(k.bands[0][4])  # Classic Blue's band's top row: the dark half's, no light rim
 k=Machine(); k.config=dict(THEME='2',ACCENT='4'); kw,_=k.page_list(5,extent=1000); assert k.config_reads==[]
-k.paint(kw); assert len(k.config_reads)==20 and [k.bands[i][4] for i in (0,1,47)]==[color_t(ACCENTS[4][i]) for i in (4,0,1)]
+k.paint(kw); assert len(k.config_reads)==22 and [k.bands[i][4] for i in (0,1,47)]==[color_t(ACCENTS[4][i]) for i in (4,0,1)]
 k=Machine(); k.config={}; kw,_=k.page_list(5,extent=1000); k.paint(kw)
 assert not k.bands and k.rounded[-1]['color']==color_t(O['MINIMAL_FILL']); passed()
 # THEME=1 is Classic, on its own CLASSIC_LIGHT_ACCENT, whose stored value outside
-# Classic's colours (12: none, 7: Ivory) is its default, Classic Blue (Cobalt's tones); Modern's ACCENT is not Classic's.
+# Classic's colours (15: none, 7: Ivory) is its default, Classic Blue (Cobalt's tones); Modern's ACCENT is not Classic's.
 for config,want in (({},9),({'CLASSIC_LIGHT_ACCENT':'2'},2),({'CLASSIC_LIGHT_ACCENT':'7'},9),({'CLASSIC_LIGHT_ACCENT':'10'},10),({'ACCENT':'2'},9)):
     k=classic_light(Machine()); k.config.update(config)
     t=k.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0)&0xffffffff
-    assert k.text(k.get(t))=='Classic' and len(k.config_reads)==20 and [r[2] for r in k.config_reads[14:]]==['STATUSBAR','SHOWQ2POD','CLASSIC_LIGHT_ACCENT','HOMELIB','ROWPREVIEW','ROWART'],config
+    assert k.text(k.get(t))=='Classic' and len(k.config_reads)==22 and [r[2] for r in k.config_reads[15:]]==['STATUSBAR','SHOWEQ','SHOWQ2POD','CLASSIC_LIGHT_ACCENT','HOMELIB','ROWPREVIEW','ROWART'],config
     s=k.call(address=payload_syms['scheme'],args=(0,0,0,0),gap=0)&0xffffffff
     assert k.get(s)==payload_syms['accents']+20*want,config
 passed()
@@ -6537,17 +6586,19 @@ cfv=display_page(m,2); cf,cf_pl,cf_sort,cf_refresh,cf_big,cf_durations,cf_positi
 assert m.icons_set==['playset_covermode']*3+['system_update','playset_covermode','switch_off','playset_covermode','switch_on','playset_covermode','switch_off','playset_covermode','switch_on','playset_covermode','switch_on','playset_covermode','switch_off'],m.icons_set  # Scan Song Durations and the Hide Duplicates: on by default
 ctl=display_page(m,3); wheel,hold,scrub_one,tone,hp,lock,wake,guard=m.nodes[ctl]['children']
 assert [row_text(r) for r in (hold,scrub_one)]==['Hold Return: Recent','Single Press Scrub']; passed()
-# Appearance's Hide page: Home's and the Library's hide switches, each off.
+# Appearance's Hide page: Favourites, Hi-Res and Long Songs hidden by default.
 hv=display_page(m,5)
-assert [row_text(r) for r in m.nodes[hv]['children']]==['Hide Streaming','Hide Folder','Hide Genres','Hide Era','Hide Ratings','Hide Recently Added','Hide Recently Played','Hide Most Played','Hide Hi-Res','Hide Long Songs','Hide Podcasts','Hide Audiobooks','Hide Apps','Hide Games','Hide App Store','Hide Upload Scrobbles']
-assert m.icons_set==['system_display','switch_off']*16,m.icons_set; passed()
+hides=[row_text(r) for r in m.nodes[hv]['children']]
+assert hides==['Hide Streaming','Hide Folder','Hide Genres','Hide Era','Hide Favourites','Hide Ratings','Hide Recently Added','Hide Recently Played','Hide Most Played','Hide Hi-Res','Hide Long Songs','Hide Podcasts','Hide Audiobooks','Hide Apps','Hide Games','Hide App Store','Hide Upload Scrobbles']
+assert m.icons_set[::2]==['system_display']*len(hides)
+assert m.icons_set[1::2]==['switch_on' if r in ('Hide Favourites','Hide Hi-Res','Hide Long Songs') else 'switch_off' for r in hides]; passed()
 view=display_page(m,1); rows=setting_rows(m,view)
-kids=m.nodes[view]['children']; status_row,time_title,show_q2,rate,light,corners,shortcut,centred,anim,hide=kids[1],kids[2],kids[3],kids[4],kids[5],kids[7],kids[9],kids[11],kids[12],kids[13]
-assert row_text(shortcut)=='Shortcut: Playlists'
-assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,anim,hide] and m.nodes[rows[0]].get('visible',1)==1  # Theme, Status Bar, Time in Title, Show Wordmark, Show Sample Rate, Light Mode, Accent, Corners, Home, Shortcut, Battery, Centred Now Playing, Animate Now Playing, Hide (Startup Screen: no GIF on the card, none in use)
-assert [row_text(r) for r in (show_q2,anim,hide)]==['Show Wordmark: Off','Animate Now Playing','Hide'],[row_text(r) for r in (show_q2,hide)]
+kids=m.nodes[view]['children']; status_row,time_title,show_eq,show_q2,rate,light,corners,shortcut,pinned,centred,anim,still,hide=kids[1],kids[2],kids[3],kids[4],kids[5],kids[6],kids[8],kids[10],kids[11],kids[13],kids[14],kids[15],kids[16]
+assert row_text(shortcut)=='Shortcut: Playlists' and row_text(pinned)=='Pinned App: None'
+assert kids==[rows[3],status_row,time_title,show_eq,show_q2,rate,light,rows[0],corners,rows[1],shortcut,pinned,rows[2],centred,anim,still,hide] and m.nodes[rows[0]].get('visible',1)==1  # Theme, Status Bar, Time in Title, Show EQ (Minimal's and Modern's alone), Show Wordmark, Show Sample Rate, Light Mode, Accent, Corners, Home, Shortcut, Pinned App, Battery, Centred Now Playing, Animate Now Playing, Reduce Motion, Hide (Startup Screen: no GIF on the card, none in use)
+assert [row_text(r) for r in (show_eq,show_q2,anim,still,hide)]==['Show EQ: On','Show Wordmark: Off','Animate Now Playing','Reduce Motion','Hide'],[row_text(r) for r in (show_eq,show_q2,hide)]
 assert [row_text(r) for r in (rate,kids[-1])]==['Show Sample Rate','Hide']  # the bar's rows, then the Hide page's row last
-assert m.icons_set==['system_display']*5+['switch_off']+['system_display']*3+['switch_off','playset_covermode','playset_covermode','system_powermanager','playset_covermode']+['system_display','switch_on','system_display','list_into'],m.icons_set
+assert m.icons_set==['system_display']*6+['switch_off']+['system_display']*3+['switch_off','playset_covermode','playset_covermode','playset_covermode','system_powermanager','playset_covermode']+['system_display','switch_on','system_display','switch_off','system_display','list_into'],m.icons_set
 assert all(m.nodes[r]['type']=='list_item' and m.nodes[r]['style']=='s_listitem_black' for r in rows)
 buttons=[m.nodes[r]['children'][0] for r in rows]; labels=[m.nodes[b]['children'][1] for b in buttons]
 for b,l in zip(buttons,labels):
@@ -6860,7 +6911,7 @@ into_m,into_icons,into_fills=into_paint('0','1')  # Minimal Light: the middle ha
 assert into_icons==[(25,24)] and [c[0] for c in into_fills]==['canvas_fill_rounded_rect']+into_restore
 assert [(r['kind'],r['rect'],r['color']) for r in into_m.rounded]==[('fill',(13,12,25,25),color_t(ACCENTS[1][0]))],into_m.rounded
 into_m,into_icons,into_fills=into_paint('0','0'); assert not into_icons and not into_fills; passed()  # Minimal dark: stock's own
-# Classic's Appearance: Theme, then its own options in order (Light Mode, Accent, Home, Shortcut, Battery, Time in
+# Classic's Appearance: Theme, then its own options in order (Light Mode, Accent, Home, Shortcut, Pinned App, Battery, Time in
 # Title, Rounded Corners, Library on Home, Row Preview, Row Art). Each is a title with its value right-aligned; no switch
 # images.
 def classic_light_display(config={},sub=1):
@@ -6873,8 +6924,8 @@ def title_value(r):  # (title, value) of a value row, or None
     v=[k['text'] for k in kids if k['name']=='_setting_value']
     return (kids[1]['text'],v[0]) if v else None
 assert [title_value(r) for r in dm.nodes[dv]['children']]==[('Theme','Classic'),('Status Bar','Theme'),('Time in Title','Only on Home'),('Show Wordmark','Off'),('Show Sample Rate','Off'),('Light Mode','On'),
-                                                           ('Accent','Classic Blue'),('Rounded Corners','Off'),('Home','Split'),('Shortcut','Playlists'),('Battery','Icon'),('Library on Home','On'),('Row Preview','On'),('Row Art','On'),
-                                                           ('Animate Now Playing','On'),None]  # Hide opens its page: no value (Startup Screen: no GIF)
+                                                           ('Accent','Classic Blue'),('Rounded Corners','Off'),('Home','Split'),('Shortcut','Playlists'),('Pinned App','None'),('Battery','Icon'),('Library on Home','On'),('Row Preview','On'),('Row Art','On'),
+                                                           ('Now Playing','Left'),('Animate Now Playing','On'),('Reduce Motion','Off'),None]  # Hide opens its page: no value (Startup Screen: no GIF)
 assert not {'switch_on','switch_off'} & set(dm.icons_set); passed()
 # Controls' switches read On/Off as values under Classic.
 dm,dv=classic_light_display(sub=3)
@@ -7026,12 +7077,12 @@ for value,text in ((1,'On'),(2,'Auto'),(0,'Off')):
 passed()
 # Theme: Modern, on Minimal's set, applies at once: its preset (Light Mode on, Cobalt, square corners, Split, Time
 # in Title off, Centred Now Playing on), Home laid out with its own text inset and chevron row, and the accent's bar; back to Minimal, its
-# preset (dark, Graphite, rounded, Time in Title on, Centred Now Playing off). Only changes are saved.
+# saved Ivory, rounded corners, Time in Title on and Centred Now Playing off. Only changes are saved.
 writes=pick_theme(2); assert [(w[0],m.text(w[1]),m.text(w[2])) for w in writes]==[(2,'IPOD','THEME'),(0,'IPOD','TIMETITLE'),(1,'IPOD','LIGHT'),(4,'IPOD','ACCENT'),(0,'IPOD','ROUNDED'),(1,'IPOD','NPCENTRED')]
 assert corners_switch()==['switch_off'] and m.nodes[light_label]['text']=='Light Mode: On'
 assert ('image_manager_unload_all',0x1000500) in [c[:2] for c in m.calls] and ('widget_invalidate_force',m.wm) in [c[:2] for c in m.calls]
 kids=m.nodes[view]['children']
-assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,anim,hide] and m.nodes[rows[0]].get('visible',1)==1
+assert kids==[rows[3],status_row,time_title,show_eq,show_q2,rate,light,rows[0],corners,rows[1],shortcut,pinned,rows[2],centred,anim,still,hide] and m.nodes[rows[0]].get('visible',1)==1
 assert texts()==['Accent: Cobalt','Home: Split','Battery: Icon','Theme: Modern']; home_bounds(False,True); passed()
 # Theme, the first row, keeps the selection, and the very next paint is the preset's Cobalt bar.
 m.paint(view); assert m.selected(view)==0 and [m.bands[i][4] for i in (0,1,47)]==[color_t(ACCENTS[4][i]) for i in (4,0,1)]; passed()
@@ -7040,7 +7091,7 @@ click(1); home_bounds(False,True); carousel(False); passed()
 # The preset's rows are the user's after it: Light Mode back off (On, Auto, Off) stays off.
 for _ in range(2): m.call(address=f_light,args=(ctx_light,m.event,0,0),gap=0)
 assert m.nodes[light_label]['text']=='Light Mode: Off'
-for value,name in ((5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red'),(0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine')):  # Ivory skipped
+for value,name in ((5,'Tangerine'),(12,'Burgundy'),(13,'Mountain Green'),(0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine')):  # Ivory skipped
     writes=pick_accent(value)
     assert len(writes)==1 and writes[0][0]==value and m.text(writes[0][1])=='IPOD' and m.text(writes[0][2])=='ACCENT'
     assert ('image_manager_unload_all',0x1000500) in [c[:2] for c in m.calls] and ('widget_invalidate_force',m.wm) in [c[:2] for c in m.calls]
@@ -7048,21 +7099,22 @@ for value,name in ((5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red')
     m.paint(view)
     assert {b[4]&0xffffff for b in m.bands if b[1]>m.bands[0][1]}=={color_t(ACCENTS[value][0])&0xffffff}
     assert m.bands[0][4]==color_t(ACCENTS[value][4]); passed()
-writes=pick_theme(0); assert [(w[0],m.text(w[2])) for w in writes]==[(0,'THEME'),(1,'TIMETITLE'),(0,'MINIMAL_ACCENT'),(1,'ROUNDED'),(0,'NPCENTRED')]
+writes=pick_theme(0); assert [(w[0],m.text(w[2])) for w in writes]==[(0,'THEME'),(1,'TIMETITLE'),(1,'ROUNDED'),(0,'NPCENTRED')]
 assert texts()[3]=='Theme: Minimal' and corners_switch()==['switch_on'] and m.nodes[light_label]['text']=='Light Mode: Off'
 m.paint(view); assert m.selected(view)==0
 kids=m.nodes[view]['children']
-assert kids==[rows[3],status_row,time_title,show_q2,rate,light,rows[0],corners,rows[1],shortcut,rows[2],centred,anim,hide] and texts()[0]=='Accent: Graphite' and texts()[1]=='Home: Split'
+assert kids==[rows[3],status_row,time_title,show_eq,show_q2,rate,light,rows[0],corners,rows[1],shortcut,pinned,rows[2],centred,anim,still,hide] and texts()[0]=='Accent: Ivory' and texts()[1]=='Home: Split'
 home_bounds(False)
-m.paint(view); assert not m.bands and m.rounded[0]['color']==color_t(ACCENTS[0][0]); passed()
+m.paint(view); assert not m.bands and m.rounded[0]['color']==color_t(0xeeeeec); passed()
 # Light Mode's Auto survives a Theme change; the other preset rows are the user's to change after.
 m.call(address=f_light,args=(ctx_light,m.event,0,0),gap=0); m.call(address=f_light,args=(ctx_light,m.event,0,0),gap=0)
 assert m.nodes[light_label]['text']=='Light Mode: Auto'
 for t in (2,0):
     writes=pick_theme(t); assert 'LIGHT' not in [m.text(w[2]) for w in writes] and m.nodes[light_label]['text']=='Light Mode: Auto'
+    assert texts()[0]==('Accent: Tangerine' if t==2 else 'Accent: Ivory')
 m.call(address=f_light,args=(ctx_light,m.event,0,0),gap=0); assert m.nodes[light_label]['text']=='Light Mode: Off'; passed()
 # Minimal's accents (MINIMAL_ACCENT): Ivory, then Modern's; a coloured one is the card's fill.
-for value,name in ((1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red'),(7,'Ivory'),(0,'Graphite')):
+for value,name in ((1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(12,'Burgundy'),(13,'Mountain Green'),(7,'Ivory'),(0,'Graphite')):
     writes=pick_accent(value); assert [(w[0],m.text(w[2])) for w in writes]==[(value,'MINIMAL_ACCENT')] and texts()[0]=='Accent: '+name
     m.paint(view); assert not m.bands and m.rounded[0]['color']==color_t(0xeeeeec if value==7 else ACCENTS[value][0])
 passed()
@@ -7362,11 +7414,11 @@ m.paint(view); assert m.selected(view)==1,m.selected(view)
 m,view=settings('display',sub=4,boot=lambda k:k.config.update(THEME='2')); lay(m,view); m.pressed=1
 m.paint(view); assert m.selected(view)==1,m.selected(view); passed()
 # Accent opens on the saved choice. The right-hand swatch is painted on the row after its children.
-for boot in (lambda k:k.config.update(THEME='2',ACCENT='2'), classic_light_on):
+for boot,chosen in ((lambda k:k.config.update(THEME='2',ACCENT='2'),'Tidal'), (classic_light_on,'Classic Blue')):
     m,view=settings('display',sub=8,boot=boot); lay(m,view)
     rows=m.nodes[view]['children']
     m.paint(view)
-    assert m.selected(view)==(len(rows)-1 if len(rows)==11 else 2)
+    assert row_text(rows[m.selected(view)])==chosen
     for r in rows:
         m.paint(r)
         assert m.rounded[-1]['rect'][2:]==(18,18) and m.rounded[-1]['radius']==9
@@ -7534,9 +7586,9 @@ pick_accent(3); m.paint(view); assert CL_SEL(3) in [b[4] for b in m.bands] and C
 m,view,rows=display({'THEME':'1','CLASSIC_LIGHT_ACCENT':'7'})
 assert [row_text(r) for r in m.nodes[view]['children']][:4]==['Theme: Classic','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off']
 m,view,rows=display({'THEME':'2','ACCENT':'7'})
-assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Modern','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate','Light Mode: Off','Accent: Graphite','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Now Playing: Left','Animate Now Playing','Hide']
+assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Modern','Status Bar: Theme','Time in Title: Only on Home','Show EQ: On','Show Wordmark: Off','Show Sample Rate','Light Mode: Off','Accent: Graphite','Rounded Corners','Home: Split','Shortcut: Playlists','Pinned App: None','Battery: Icon','Now Playing: Left','Animate Now Playing','Reduce Motion','Hide']
 m,view,rows=display({'THEME':'9'})
-assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Minimal','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate','Light Mode: Off','Accent: Ivory','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Now Playing: Left','Animate Now Playing','Hide']
+assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Minimal','Status Bar: Theme','Time in Title: Only on Home','Show EQ: On','Show Wordmark: Off','Show Sample Rate','Light Mode: Off','Accent: Ivory','Rounded Corners','Home: Split','Shortcut: Playlists','Pinned App: None','Battery: Icon','Now Playing: Left','Animate Now Playing','Reduce Motion','Hide']
 passed()
 # Classic's stops painter: a 52 px selected row is the #94c7de top line, Classic Blue's six stops over the
 # 50 rows below it and the #004184 edge on its last, full width and square, its colours final
@@ -7703,8 +7755,8 @@ for mlight,mwant in (('1',0xff6b6d6b),('0',0xff949294)):
     end(sk,slabels[1]); end(sk,srows[1]); begin(sk,srows[0]); begin(sk,slabels[0]); assert style_color(sk,0xffaaaaaa)[1]==0xffffffff,mlight
     end(sk,slabels[0]); end(sk,srows[0]); end(sk,sw)
 passed()
-# Classic's halves. With ROUNDED=1 and NPCENTRED=1 stored, the band is a pill and Now Playing
-# stays Classic's own page. LIGHT=0 is
+# Classic's halves. With ROUNDED=1 the band is a pill. NPCENTRED left by Modern still opens
+# Left in Classic until the owner chooses Centred in CLASSIC_NP. LIGHT=0 is
 # its dark half (no flip: stock's black and white), LIGHT=1 its light half on #ffffff and #000000, each
 # its own scheme row. Modern, booted on the same keys, takes all three. Minimal and Modern keep one
 # row for both halves: their Light Mode is the run-time flip.
@@ -7718,8 +7770,9 @@ nk=Machine(); classic_light(nk); nk.config.update(hidden)
 assert lit(nk)==0 and style_color(nk,0xff000000,'bg_color')[1]==0xff000000 and style_color(nk,0xffffffff)[1]==0xffffffff
 nw,_=nk.page_list(5,extent=1000); nk.paint(nw); inset=O['SEL_INSET']
 assert [(c['rect'],c['radius']) for c in nk.rounded]==[((inset,0,240-2*inset,48),24)] and np_loaded(nk)==['playing_page']
-nl=Machine(); classic_light(nl); nl.config.update(hidden,LIGHT='1')
+nl=Machine(); classic_light(nl); nl.config.update(hidden,LIGHT='1',CLASSIC_NP='1')
 assert lit(nl)==1 and half_of(nl)!=half_of(nk)
+assert np_loaded(nl)==['playing_page_stock']
 assert style_color(nl,0xff000000,'bg_color')[1]==0xffffffff and style_color(nl,0xffffffff)[1]==0xff000000
 # the image hook's glyph pass takes the half's ink: a white glyph turns black in the light half, stays white in the dark
 assert light_image({'LIGHT':'1'},'scover_wait0',False,prep=classic_light)[:4]==bytes([0,0,0,0xff])
@@ -7751,15 +7804,15 @@ for mode,stored,want in ((1,'0',light_row),(2,'1',dark_row)):
 passed()
 # THEME=1: its Appearance is Theme and Classic's own options.
 m,view,rows=display({'THEME':'1'},setup=classic_light)
-assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Classic','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate: Off','Light Mode: On','Accent: Classic Blue','Rounded Corners: Off','Home: Split','Shortcut: Playlists','Battery: Icon','Library on Home: On','Row Preview: On','Row Art: On','Animate Now Playing: On','Hide']; passed()
+assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Classic','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate: Off','Light Mode: On','Accent: Classic Blue','Rounded Corners: Off','Home: Split','Shortcut: Playlists','Pinned App: None','Battery: Icon','Library on Home: On','Row Preview: On','Row Art: On','Now Playing: Left','Animate Now Playing: On','Reduce Motion: Off','Hide']; passed()
 # Classic's Accent is Classic Blue (its own row) by default and for a stored value
-# Classic does not offer (Ivory, 7) or cannot read (12). The picker offers the shared colours,
+# Classic does not offer (Ivory, 7) or cannot read (15). The picker offers the shared colours,
 # then Classic Blue, each band its own gloss: Classic Blue's stops, the others derived from their tones.
-for stored,name in ((None,'Classic Blue'),('7','Classic Blue'),('12','Classic Blue'),('4','Cobalt')):
+for stored,name in ((None,'Classic Blue'),('7','Classic Blue'),('15','Classic Blue'),('4','Cobalt')):
     m,view,rows=display({} if stored is None else {'CLASSIC_LIGHT_ACCENT':stored},setup=classic_light)
     assert row_text(rows[0])=='Accent: '+name,stored
 m,view,rows=display({},setup=classic_light)
-for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(6,'Plum'),(8,'Green'),(10,'Pink'),(11,'Red'),(9,'Classic Blue')):
+for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(12,'Burgundy'),(13,'Mountain Green'),(9,'Classic Blue')):
     pick_accent(value)
     assert [(c[1],m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(value,'CLASSIC_LIGHT_ACCENT')] and row_text(rows[0])=='Accent: '+name
     a=ACCENTS[value][0]; m.paint(view)  # the first row: the top line, a pale accent's (Pink's) one rose line halfway to its edge
@@ -7770,23 +7823,23 @@ passed()
 # the set it boots), drawn and cycled by the generic own-option row: the payload has no Row Art code. Its
 # key is read 15th, after CLASSIC_LIGHT_ACCENT, on unless chosen; Centre writes the next value under the theme's
 # key; the stored value picks the set the first system_bar boots: Off classic-light-text, On (or unreadable) classic-light.
-m,view,rows=display({},setup=classic_light); art=m.nodes[view]['children'][13]
-assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Classic','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate: Off','Light Mode: On','Accent: Classic Blue','Rounded Corners: Off','Home: Split','Shortcut: Playlists','Battery: Icon','Library on Home: On','Row Preview: On','Row Art: On','Animate Now Playing: On','Hide']
-assert m.config_reads[14:20]==[('/mnt/data/config.ini','IPOD',k,v) for k,v in (('STATUSBAR','0'),('SHOWQ2POD','1'),('CLASSIC_LIGHT_ACCENT','9'),('HOMELIB','1'),('ROWPREVIEW','1'),('ROWART','1'))]
+m,view,rows=display({},setup=classic_light); art=m.nodes[view]['children'][14]
+assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Classic','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate: Off','Light Mode: On','Accent: Classic Blue','Rounded Corners: Off','Home: Split','Shortcut: Playlists','Pinned App: None','Battery: Icon','Library on Home: On','Row Preview: On','Row Art: On','Now Playing: Left','Animate Now Playing: On','Reduce Motion: Off','Hide']
+assert m.config_reads[15:22]==[('/mnt/data/config.ini','IPOD',k,v) for k,v in (('STATUSBAR','0'),('SHOWEQ','1'),('SHOWQ2POD','1'),('CLASSIC_LIGHT_ACCENT','9'),('HOMELIB','1'),('ROWPREVIEW','1'),('ROWART','1'))]
 assert art_boot({})==art_boot({'ROWART':'1'})==art_boot({'ROWART':'2'})==['classic-light_system_bar']
 assert art_boot({'ROWART':'0'})==['classic-light-text_system_bar']
 passed()
 # Battery under Classic takes Icon, Percent or Percent Inside (theme.xml's values, 9db418f7): the row cycles those three
 # and writes the key as usual. A stored Icon + Percent reads as Percent Inside and stays stored; a key that is not
 # stored reads as Icon. Minimal and Classic on the same build keep all four, whatever Classic's values say.
-m,view,_=display({},setup=classic_light); row=m.nodes[view]['children'][10]; f,ctx=m.handler(m.nodes[row]['children'][0],O['EVT_CLICK'])
+m,view,_=display({},setup=classic_light); row=m.nodes[view]['children'][11]; f,ctx=m.handler(m.nodes[row]['children'][0],O['EVT_CLICK'])
 assert row_text(row)=='Battery: Icon'
 for value,name in ((1,'Percent'),(3,'Percent Inside'),(0,'Icon'),(1,'Percent')):
     m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
     assert [(c[1],m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(value,'BATTERY')] and row_text(row)=='Battery: '+name
 passed()
 for stored in ('2',):
-    m,view,_=display({'BATTERY':stored},setup=classic_light); row=m.nodes[view]['children'][10]; f,ctx=m.handler(m.nodes[row]['children'][0],O['EVT_CLICK'])
+    m,view,_=display({'BATTERY':stored},setup=classic_light); row=m.nodes[view]['children'][11]; f,ctx=m.handler(m.nodes[row]['children'][0],O['EVT_CLICK'])
     assert row_text(row)=='Battery: Percent Inside' and not [c for c in m.calls if c[0]=='write_int_config'] and m.config['BATTERY']==stored
     assert m.call(address=payload_syms['ipod_battery'],args=(0,0,0,0),gap=0)==3
     m.calls=[]; m.call(address=f,args=(ctx,m.event,0,0),gap=0)  # from what it reads as: on to Icon
@@ -7836,7 +7889,7 @@ assert m.prompts==['Restart to apply?'] and not [c for c in m.calls if c[0]=='wr
 for answer,want in ((0,[]),(10,[(0,'ROWART')])):
     m,view,_=display({},cls=RestartMachine,setup=classic_light); m.answer=answer; m.prompts=[]
     m.handlers[payload_syms['stock_reboot_trampoline']]='stock_reboot'
-    art=m.nodes[view]['children'][13]; f,ctx=m.handler(m.nodes[art]['children'][0],O['EVT_CLICK']); m.calls=[]
+    art=m.nodes[view]['children'][14]; f,ctx=m.handler(m.nodes[art]['children'][0],O['EVT_CLICK']); m.calls=[]
     assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.prompts==['Restart to apply?']
     assert [(c[1],m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==want and row_text(art)=='Row Art: On'
     assert [c[0] for c in m.calls if c[0]=='stock_reboot']==['stock_reboot'][:answer==10]
@@ -7851,7 +7904,7 @@ assert [c[0] for c in m.calls if c[0]=='stock_reboot']==['stock_reboot']
 t=m.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0)&0xffffffff
 assert m.text(m.get(t))=='Classic'
 # Show Wordmark, Library on Home and Row Preview are plain choices (no set): on the booted set a click saves Off at once and asks nothing.
-for i,key,label in ((3,'SHOWQ2POD','Show Wordmark'),(11,'HOMELIB','Library on Home'),(12,'ROWPREVIEW','Row Preview')):
+for i,key,label in ((3,'SHOWQ2POD','Show Wordmark'),(12,'HOMELIB','Library on Home'),(13,'ROWPREVIEW','Row Preview')):
     m,view,_=display({'TIMETITLE':'1'},cls=RestartMachine,setup=classic_light); classic_light_on(m); m.prompts=[]
     row=m.nodes[view]['children'][i]; f,ctx=m.handler(m.nodes[row]['children'][0],O['EVT_CLICK']); m.calls=[]
     assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.prompts==[] and row_text(row)==label+': Off'
@@ -7927,7 +7980,7 @@ for config,listw,roww,shown in (({'HOME':'1'},375,O['HOME_FULL_ROW'],0),({},O['H
                                 ({'HOME':'1','THEME':'2'},375,O['HOME_MODERN_ROW'],0),({'THEME':'2'},O['HOME_SPLIT_W'],O['HOME_SPLIT_W'],1)):
     CONFIG.clear(); CONFIG.update(config); m=CoverflowMachine(); m.open()
     rowsw=[m.get(w+O['W_W']) for w in [m.list,*m.imgs]]
-    assert rowsw==[listw]+[roww]*7 and m.nodes[m.art].get('visible',1)==shown,(config,rowsw); passed()
+    assert rowsw==[listw]+[roww]*len(HOME_ROWS) and m.nodes[m.art].get('visible',1)==shown,(config,rowsw); passed()
 # A page list on the half's paper: page_list writes black inline, the colour hook answers the half's paper for it and the page.
 for light,paper in (('1',0xffffffff),('0',0xff000000)):
     SETUP[:]=[lambda k:(k.config.update(LIGHT=light),classic_light(k))]; pp=CoverflowMachine(); SETUP.clear(); classic_light_on(pp); pp.top=pp.node('window','era_page')
@@ -8032,8 +8085,8 @@ for table in (False,True):
             passed()
 # Home as built: the same, its ends bump then wrap after a pause, and Centre opens the row that is highlighted.
 m=Machine(); view,imgs=home_list(m); click_target(m,imgs[2]); m.paint(view)
-assert turn(m,view,(1000,100,100,1000,100,100,100,400))==[1,2,3,4,5,6,6,0]
-assert m.get(view+O['SCROLL_Y'])==0 and turn(m,view,(1000,400,100,100),PREV)==[0,6,5,4]
+assert turn(m,view,(1000,100,100,1000,100,100,1000,100,400))==[1,2,3,4,5,6,7,7,0]
+assert m.get(view+O['SCROLL_Y'])==0 and turn(m,view,(1000,400,100,100,100),PREV)==[0,7,6,5,4]
 assert m.confirm()==11 and m.dispatched()[0][1]==imgs[4]; passed()
 # A BUTTONS dialog: the same between its buttons, and nothing scrolls.
 m=Machine(); d=m.node('dialog','confirminfo_dialog'); m.word(d+O['W_PARENT'],m.wm); m.top=d
@@ -8083,7 +8136,7 @@ assert got==[(1,1),(1,2),(1,3),(1,4)],got; passed()
 # Slow ticks click on every row; Home's end bumps silently, then the wrap after a pause clicks;
 # a repaint and a long wait add nothing.
 m,view=home_machine()
-assert [tick(m) for _ in range(6)]==[1]*6 and m.selected(view)==6
+assert [tick(m) for _ in range(7)]==[1]*7 and m.selected(view)==7
 assert [tick(m,gap=gap) for gap in (1000,50,400,100)]==[0,0,1,1] and m.selected(view)==1
 m.paint(view); assert not buzzes(m)
 m.advance(10000); assert not buzzes(m); passed()
@@ -8217,15 +8270,15 @@ CONFIG.clear()
 # play-mode setting does and plays every song (library class 0xf001) from a random track, leaving the staging deque
 # as it was. Picks leave the page open; an empty library only says so. Most Played plays the
 # counted songs, most played first, and leaves the play mode alone.
-m=ShuffleMachine(); stock=[m.node('list_item') for _ in range(11)]
+m=built_with(ShuffleMachine,dict(HIDEFAV='0',HIDEHIRES='0',HIDELONG='0',SHORTCUT='3')); stock=[m.node('list_item') for _ in range(11)]
 view=m.node('scroll_view','scroll_view_localmusic',stock); m.top=m.node('window','localmusic_page',[view])
 assert m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)==0
 assert m.calls[0][:3]==('stock_localmusic',m.top,5)
-# Library order: Shuffle; Artist, Album, All Songs, Genre, Era, Playlist, Ratings (in My Fav's place, hidden);
+# Library order: Shuffle; Artist, Album, All Songs, Genre, Era, Playlist, Favourites, Ratings;
 # Recently Added, Recent, Most Played, Frequent (hidden: Most Played is its list), Hi-Res, Long Songs; Apps (hidden: no
 # card app for it), Games (hidden: no card game), App Store; then Update Library, last (stock rows by get_localmusic_showinfo index).
-kids=m.nodes[view]['children']; row,era,rated,top,long=kids[0],kids[5],kids[7],kids[11],kids[14]
-assert [kids[i] for i in (*range(1,5),6,8,9,10,12,13,18)]==[stock[i] for i in (3,2,1,4,10,6,9,8,7,5,0)] and m.nodes[row]['style']=='s_listitem_black'
+kids=m.nodes[view]['children']; row,era,rated,top,long=kids[0],kids[5],kids[8],kids[11],kids[14]
+assert [kids[i] for i in (*range(1,5),6,7,9,10,12,13,18)]==[stock[i] for i in (3,2,1,4,10,6,9,8,7,5,0)] and m.nodes[row]['style']=='s_listitem_black'
 icon,label,into=m.nodes[m.nodes[era]['children'][0]]['children']
 assert m.nodes[icon]['image']=='local_era' and m.nodes[label]['text']=='Era' and m.nodes[into]['image']=='list_into'
 icon,label,into=m.nodes[m.nodes[kids[16]]['children'][0]]['children']
@@ -8235,7 +8288,14 @@ for k,image,text,fn in ((15,'local_apps','Apps','addon_apps'),(17,'local_store',
     assert m.nodes[icon]['image']==image and m.nodes[label]['text']==text and m.handler(button,O['EVT_CLICK'])[0]==payload_syms[fn]
 icon,label,into=m.nodes[m.nodes[long]['children'][0]]['children']
 assert m.nodes[icon]['image']=='local_longsongs' and m.nodes[label]['text']=='Long Songs'
-assert [k for k in kids if not m.nodes[k].get('visible',1)]==[stock[6],stock[7],kids[15],kids[16]]  # My Fav, Frequent, and Apps and Games with no card app or game for them
+assert [k for k in kids if not m.nodes[k].get('visible',1)]==[stock[7],kids[15],kids[16]]  # Frequent, and Apps and Games with no card app or game for them
+# The stock click reads the button's original name. It opens Home's Favourites list.
+fav=m.node('button','6'); m.word(fav+0x10,m.string('6')); m.nodes[stock[6]]['children']=[fav]
+nav=m.handlers[syms['navigator_to_with_context']]; m.mock('navigator_to_with_context')
+for click in (0x538c2c,payload_syms['home_shortcut_open']):
+    assert m.call(address=click,args=(fav,m.event,0,0),gap=0)==0
+    assert [(m.text(c[1]),c[2]) for c in m.calls if c[0]=='navigator_to_with_context']==[('localmusic/allmusic_page',0xf00a)]
+m.handlers[syms['navigator_to_with_context']]=nav
 icon,label,into=m.nodes[m.nodes[top]['children'][0]]['children']
 assert m.nodes[icon]['image']=='local_frequentplay' and m.nodes[label]['text']=='Most Played'
 icon,label,into=m.nodes[m.nodes[rated]['children'][0]]['children']
@@ -8311,7 +8371,7 @@ cm=classic_light_on(classic_light_new(ShuffleMachine))  # its own names: the cas
 cview=cm.node('scroll_view','scroll_view_localmusic',[cm.node('list_item') for _ in range(11)]); cm.top=cm.node('window','localmusic_page',[cview])
 assert cm.call(address=HOOKS['localmusic_page_init'][0],args=(cm.top,5,0,0),gap=0)==0
 ckids=cm.nodes[cview]['children']; cbutton=cm.nodes[ckids[0]]['children'][0]; clabel=cm.nodes[cbutton]['children'][0]
-assert len(ckids)==20 and cm.nodes[clabel]['text']=='Search' and cm.nodes[cm.nodes[cm.nodes[ckids[1]]['children'][0]]['children'][1]]['text']=='Shuffle'
+assert len(ckids)==19 and cm.nodes[clabel]['text']=='Search' and cm.nodes[cm.nodes[cm.nodes[ckids[1]]['children'][0]]['children'][1]]['text']=='Shuffle'
 assert cm.handler(cbutton,O['EVT_CLICK'])==(syms['stock_search'],0); passed()
 def home_settings(full,modern=0):
         # Home's Rockbox row shows only while the card has Rockbox: hidden, it moves after Settings, so the
@@ -8319,10 +8379,10 @@ def home_settings(full,modern=0):
         CONFIG['THEME']=str(2*modern); CONFIG['SHORTCUT']='0'; CONFIG['HOME']=str(full); m=ShuffleMachine(); del CONFIG['THEME']; del CONFIG['SHORTCUT']; del CONFIG['HOME']; m.rockbox_mode=0; view,imgs=home_list(m)
         assert m.call(address=home_hook[0],args=(m.top,0,0,0),gap=0)==0
         btn=named(m,m.top,'btn_rockbox'); order=lambda: [m.nodes[r]['name'][4:] for r in m.nodes[view]['children']]
-        assert order()==['playing','localmusic','coverflow','folder','stream','settings','rockbox'] and not m.nodes[btn]['visible']
+        assert order()==['playing','localmusic','coverflow','folder','stream','settings','rockbox','pinned'] and not m.nodes[btn]['visible']
         assert m.nodes[btn]['sensitive']==0  # hidden rows keep their taps: Streaming's would launch Rockbox
         m.rockbox_mode=0o100755; m.call(address=payload_syms['coverflow_home_layout'],args=(0,0,0,0),gap=0)
-        assert order()==HOME_ROWS and m.nodes[btn]['visible'] and m.nodes[btn]['sensitive']==1; passed()
+        assert order()==['playing','localmusic','coverflow','folder','rockbox','stream','settings','pinned'] and m.nodes[btn]['visible'] and m.nodes[btn]['sensitive']==1; passed()
         # Its click and Settings' are bound at Home init. Settings slides the Settings list, stock's
         # Playback and System setting rows (stock binds them), into the list's place from the right,
         # the art staying; the wheel walks it, and Return slides the list back from the left with
@@ -8407,7 +8467,7 @@ f,ctx=m.handler(named(m,m.top,'img_settings'),O['EVT_CLICK']); m.call(address=f,
 m.call(O['KEY_RETURN']); assert ltitled()=='Q2 Pod'
 # Open it again: the list comes back with the same rows (the real constructor rebuilds them, the mock keeps them; stock's constructor runs, its count no longer stock's; Classic's Search first), in Home's shape.
 lbefore=list(m.nodes[lview]['children']); m.calls=[]; f,ctx=m.handler(named(m,m.top,'img_library'),O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
-assert m.nodes[lview]['children']==lbefore and len(lbefore)==20 and any(c[0]=='stock_localmusic' for c in m.calls) and not any(c[0]=='widget_restack' for c in m.calls)
+assert m.nodes[lview]['children']==lbefore and len(lbefore)==19 and any(c[0]=='stock_localmusic' for c in m.calls) and not any(c[0]=='widget_restack' for c in m.calls)
 assert m.nodes[lib]['visible'] and ltitled()=='Library'
 for r in lbefore:
     lb=m.nodes[r]['children'][0]; assert m.get(lb+O['W_X'])==0 and m.get(lb+O['W_W'])==O['HOME_SPLIT_W'],lb
@@ -8834,6 +8894,25 @@ for name in DIALOGS:
     m=motion_machine('1'); d=motion_load(m,name,'dialog',highlight='default(alpha=200)')
     assert 'anim_hint' not in m.nodes[d] and m.nodes[d]['highlight']=='default(alpha=200)' and hint_writes(m)==0,name
 passed()
+LOCK_CLOSE='slide_left(duration=200,easing=cubic_out)'  # saverscreen_page's, stock's
+# Reduce Motion: a page's own slide goes at its load, Now Playing and Cover Flow take none, and a page that has none is not touched.
+def still_windows():
+    for t in '0123':
+        m=motion_machine(t); m.config['REDUCEMOTION']='1'; motion_over(m,'home_page')
+        assert m.nodes[motion_load(m,'localmusic/albuminfo_page',anim_hint=ASSET_HINT)]['anim_hint']=='',t
+        assert not any('anim_hint' in m.nodes[w] for w in (motion_load(m,'playing_page'),motion_load(m,'wifi_page'),motion_open(m,'coverflow_page'),motion_open(m,'shuffle_page'))),t
+        # the lock screen slides away by a close hint of its own, and has no other
+        for on in '10':
+            m=motion_machine(t); m.config['REDUCEMOTION']=on; lock=m.nodes[motion_load(m,'saverscreen_page',close_anim_hint=LOCK_CLOSE)]
+            assert lock['close_anim_hint']==('' if on=='1' else LOCK_CLOSE) and 'anim_hint' not in lock,(t,on)
+    # An artist's covers then cut in with no hint to take back, and Return closes them at once.
+    m=at_theme('1',CoverflowMachine); m.handlers[syms['widget_set_prop_str']]='widget_set_prop_str'; m.config.update(ARTISTCF='1',REDUCEMOTION='1')
+    dq=m.deque(m.albums[:2]); m.top=m.node('window','artistinfo_page'); m.stack=[m.top]
+    assert m.call(address=payload_syms['coverflow_artist'],args=(dq,0,0,0),gap=0)==1
+    for t,f,ctx in m.nodes[m.top]['handlers']:
+        if t==O['EVT_WINDOW_OPEN']: m.call(address=f,args=(ctx,m.event,0,0),gap=0)
+    assert not any(m.nodes[m.top].get(k) for k in ('anim_hint','open_anim_hint','close_anim_hint'))
+still_windows(); passed()
 # The volume dialog is no window slide, and a dialog not named here stays as it is.
 m=motion_machine('1'); d=motion_load(m,'dialog/volume_dialog','dialog'); assert 'anim_hint' not in m.nodes[d]
 m=motion_machine('1'); d=motion_load(m,'dialog/other_dialog','dialog',highlight='default(alpha=200)'); assert 'anim_hint' not in m.nodes[d] and m.nodes[d]['highlight']=='default(alpha=200)'; passed()
@@ -8934,7 +9013,7 @@ assert m.queued==ranked and m.plays==[('playing_page',m.plays[0][1],2,0xf001,2)]
 # A Play/Pause hold on a row opens the song menu, as Coverflow's tracks do, over the ranked list.
 m.handlers[syms['navigator_to']]='q:navigator_to'; view=m.find('scroll_view'); m.paint(view); m.call()
 m.press(100); assert m.hold()==11 and m.nodes[m.title]['text']=='T7' and m.release()==0
-assert m.labels()==['Play Next','Add to Queue','Add to Favourites','Go to Artist']; passed()
+assert m.labels()==['Play Next','Add to Queue','Add to Favourites','Go to Artist','Start Range']; passed()
 # Opened again, the kept tracks are ranked again without reading the library; a library change reads it again.
 m.close(); m.found=m.found[:8]; m.calls=[]
 assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=50_000_000)==0 and not called('toolsQueryDbTable')
@@ -9044,7 +9123,7 @@ m.word(m.found[2]+O['REC_PATH'],m.string('/mnt/mmc/Audiobooks/C.m4b'))
 m.word(m.found[4]+O['REC_PATH'],m.string('/mnt/mmc/Podcasts/E.mp3'))
 m.top=m.node('window','localmusic_page'); view=m.node('scroll_view','scroll_view_localmusic',[m.node('list_item') for _ in range(11)])
 m.nodes[m.top]['children']=[view]; m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)
-f,ctx=m.handler(m.nodes[m.nodes[view]['children'][7]]['children'][0],O['EVT_CLICK'])
+f,ctx=m.handler(m.nodes[m.nodes[view]['children'][8]]['children'][0],O['EVT_CLICK'])
 assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0; menu=m.top; m.page=menu
 assert m.nodes[menu]['name']=='ratings_page' and m.texts()==['Ratings','Top Rated','Loved','Albums','Artists','All Rated','Disliked']
 want={0:['D','C'],1:['D'],2:['D','C','E','A'],3:['A']}
@@ -9080,7 +9159,7 @@ cost_line('ratings list 1000 songs 500 rated',cost[0]); passed()
 # one whose signature the cache lacks probed once by TagLib (a CUE track with both ends among them: the file's length
 # serves its other tracks), kept by path key in the shared duration cache; 0 for an unreadable file.
 cached=duration_cache(('/p/E',1200))
-m=RateMachine(); m.files[DUR_CACHE]=cached
+m=built_with(RateMachine,dict(HIDELONG='0')); m.files[DUR_CACHE]=cached
 m.found=[m.song(n) for n in 'ABCDE']; m.word(m.found[2]+O['REC_CUE_END'],900)
 m.lengths={'/p/A':700,'/p/B':300}
 m.top=m.node('window','localmusic_page'); view=m.node('scroll_view','scroll_view_localmusic',[m.node('list_item') for _ in range(11)])
@@ -9098,7 +9177,7 @@ assert m.call(address=g,args=(c,m.event,0,0),gap=0)==0 and m.queued==['E','C','A
 # Again: a whole pass covered this library, so no worker: the list at once. Cancel keeps what was measured.
 m.close(); m.probed=[]; m.threads=[]; m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.page=m.top
 assert not m.threads and not m.probed and m.texts()==want; m.close(); passed()
-m=RateMachine(); m.found=[m.song(n) for n in 'AB']; m.lengths={'/p/A':700,'/p/B':900}
+m=built_with(RateMachine,dict(HIDELONG='0')); m.found=[m.song(n) for n in 'AB']; m.lengths={'/p/A':700,'/p/B':900}
 m.top=m.node('window','localmusic_page'); view=m.node('scroll_view','scroll_view_localmusic',[m.node('list_item') for _ in range(11)])
 m.nodes[m.top]['children']=[view]; m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)
 f,ctx=m.handler(m.nodes[m.nodes[view]['children'][14]]['children'][0],O['EVT_CLICK']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.page=m.top
@@ -9106,7 +9185,7 @@ cancel=m.nodes[m.find('scroll_view')]['children'][0]; g,c=m.handler(cancel,O['EV
 worker,arg=m.threads[0]; m.call(address=worker,args=(arg,0,0,0),gap=0); assert m.probed==[]  # cancelled before the first
 m.advance(250); assert m.texts()==['Long Songs','No songs over 10 minutes'] and m.joins==[77]; passed()
 # Two CUE tracks to the end of one file probe it once and keep one cache entry.
-m=RateMachine(); m.found=[m.song('A'),m.song('A')]; m.lengths={'/p/A':1300}; m.word(m.found[1]+O['REC_CUE_START'],600)
+m=built_with(RateMachine,dict(HIDELONG='0')); m.found=[m.song('A'),m.song('A')]; m.lengths={'/p/A':1300}; m.word(m.found[1]+O['REC_CUE_START'],600)
 m.top=m.node('window','localmusic_page'); view=m.node('scroll_view','scroll_view_localmusic',[m.node('list_item') for _ in range(11)])
 m.nodes[m.top]['children']=[view]; m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)
 f,ctx=m.handler(m.nodes[m.nodes[view]['children'][14]]['children'][0],O['EVT_CLICK']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.page=m.top
@@ -9119,10 +9198,10 @@ assert m.texts()==['Long Songs','A','Artist · 21:40','A','Artist · 11:40']; pa
 # starts, a second press finds it running, and a timer reports the result once the thread ends.
 m=ShuffleMachine(); m.config.update(USER='u',PASSWORD='p',API_KEY='k')  # no API_SECRET: no row
 view=m.node('scroll_view','scroll_view_localmusic',[m.node('list_item') for _ in range(11)]); m.top=m.node('window','localmusic_page',[view])
-assert m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and len(m.nodes[view]['children'])==19
-assert ('/mnt/mmc/.scrobble.ini','LASTFM','API_SECRET','') in m.config_reads
+assert m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and len(m.nodes[view]['children'])==18
+assert ('/mnt/mmc/.q2/data/scrobble.ini','LASTFM','API_SECRET','') in m.config_reads
 m.config['TOKEN']='tok'; m.nodes[view]['children']=[m.node('list_item') for _ in range(11)]
-assert m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and len(m.nodes[view]['children'])==20
+assert m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and len(m.nodes[view]['children'])==19
 button=m.nodes[m.nodes[view]['children'][-2]]['children'][0]; icon,label=m.nodes[button]['children']
 assert m.nodes[icon]['image']=='local_scrobble' and m.nodes[label]['text']=='Upload Scrobbles' and not m.nodes[button].get('name')
 library_geometry(m,m.nodes[view]['children'][-2])
@@ -9734,7 +9813,7 @@ m=SlskMachine(); m.gone(); m.open()
 assert m.labels()==["Soulseek isn't on the card",'Install it again in Library → App Store'] and not m.systems and not m.threads
 m.row(0); assert not m.threads; m.poll(); assert not m.systems; m.close(); passed()
 # With it: started, the menu asked; no socket yet is the add-on starting, asked again; its rows.
-m=SlskMachine(); m.open(); assert m.systems==['/bin/sh /mnt/mmc/.soulseek/run'] and m.labels()==['Loading…']
+m=SlskMachine(); m.open(); assert m.systems==['Q2_APP_DIR=/mnt/mmc/.soulseek /bin/sh /mnt/mmc/.soulseek/run'] and m.labels()==['Loading…']
 m.worker(); assert m.labels()==['Starting Soulseek…']; m.advance(500)
 m.answer('ok','refresh','',SMENU); assert m.requests[-1]==('menu',) and m.labels()==SLABELS; passed()
 # A live level is asked again every 2 s while on top; the same rows aren't rebuilt, and changed texts in the
@@ -10077,7 +10156,8 @@ m.call(address=HOOKS['usbmode_page_init'][0],args=(0x55,0x66,0,0),gap=0,count=5_
 names=[c[0] for c in m.calls]
 assert m.systems==['kill 123 2>/dev/null || rm -f /tmp/q2-soulseek'] and names.index('stock_usbmode')>names.index('sleep_ms') and SPID not in m.files,(m.systems,names[-12:])
 m.open_pages={'usbmode_page'}; m.poll(); assert m.systems==['kill 123 2>/dev/null || rm -f /tmp/q2-soulseek']
-m.open_pages=set(); m.poll(); assert m.systems[-1]=='/bin/sh /mnt/mmc/.soulseek/run'; passed()
+m.files['/proc/mounts']=bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')
+m.open_pages=set(); m.poll(); assert m.systems[-1]=='Q2_APP_DIR=/mnt/mmc/.soulseek /bin/sh /mnt/mmc/.soulseek/run'; passed()
 # Stop Streaming Services stops it too.
 m.systems=[]; m.files[SPID]=bytearray(b'123'); run(m,'addon_stop'); assert m.systems==['kill 123 2>/dev/null || rm -f /tmp/q2-soulseek']; passed()
 # Requests no longer answered while the app may still run (its socket gone, or the app frozen): the
@@ -10093,7 +10173,7 @@ m.close(); m.files.pop(SPID); m.poll(); m.poll(); assert m.systems==[SKILL]; pas
 m=slsk_gone(); m.systems=[]; m.row(0); m.worker()
 assert m.systems==[SKILL] and m.labels()==['Starting Soulseek…'],(m.systems,m.labels())
 m.poll(); assert m.systems==[SKILL]  # the old loop still there
-m.files.pop(SPID); m.poll(); assert m.systems==[SKILL,'/bin/sh /mnt/mmc/.soulseek/run'],m.systems
+m.files.pop(SPID); m.poll(); assert m.systems==[SKILL,'Q2_APP_DIR=/mnt/mmc/.soulseek /bin/sh /mnt/mmc/.soulseek/run'],m.systems
 m.advance(500); m.answer('ok','refresh','',SMENU); assert m.labels()==SLABELS,m.labels(); passed()
 # A level loading for 3 s (a frozen app holding the request, which gives up at 15 s) shows Stop
 # Soulseek under Loading….
@@ -10105,10 +10185,10 @@ m.close(); passed()
 # An app that stopped by itself is started again by its page's next ask, the level on show kept (addon.c
 # revive). One that doesn't come back has nothing to stop: Retry alone, which starts it.
 m=SlskMachine(); m.open(); m.answer('ok','refresh','',SMENU); m.serve=None; m.systems=[]; m.advance(10000); m.poll(); m.worker()
-assert m.systems==['/bin/sh /mnt/mmc/.soulseek/run'] and m.labels()==SLABELS,(m.systems,m.labels())
-m.advance(10000); m.poll(); m.worker(); assert m.systems==['/bin/sh /mnt/mmc/.soulseek/run'],m.systems
+assert m.systems==['Q2_APP_DIR=/mnt/mmc/.soulseek /bin/sh /mnt/mmc/.soulseek/run'] and m.labels()==SLABELS,(m.systems,m.labels())
+m.advance(10000); m.poll(); m.worker(); assert m.systems==['Q2_APP_DIR=/mnt/mmc/.soulseek /bin/sh /mnt/mmc/.soulseek/run'],m.systems
 assert m.labels()==["Soulseek isn't running",'Retry'],m.labels()
-m.systems=[]; m.row(0); assert m.systems==['/bin/sh /mnt/mmc/.soulseek/run'],m.systems; m.close(); passed()
+m.systems=[]; m.row(0); assert m.systems==['Q2_APP_DIR=/mnt/mmc/.soulseek /bin/sh /mnt/mmc/.soulseek/run'],m.systems; m.close(); passed()
 
 # File Browser: q2-filebrowser from the card's .filebrowser folder, the same page on its own socket.
 # Its manifest's qr=1: turned on by its row, its QR code page opens once it answers, the menu behind
@@ -10121,7 +10201,7 @@ FLABELS=['File Browser','Open on Your Phone','http://192.168.1.23:8000 · PIN 54
          'The phone can upload, rename, move and delete','Turn Off File Browser','It also turns off after 15 minutes unused']
 m=FileBrowserMachine(); m.gone(); m.open()
 assert m.labels()==["File Browser isn't on the card",'Install it again in Library → App Store'] and not m.systems; m.close(); passed()
-m=FileBrowserMachine(); m.open(); assert m.systems==['/bin/sh /mnt/mmc/.filebrowser/run'] and m.labels()==['Loading…']
+m=FileBrowserMachine(); m.open(); assert m.systems==['Q2_APP_DIR=/mnt/mmc/.filebrowser /bin/sh /mnt/mmc/.filebrowser/run'] and m.labels()==['Loading…']
 m.worker(); assert m.labels()==['Starting File Browser…']; m.advance(500)
 m.files[FSTATE]=bytearray(f"addr=192.168.1.23:8000\nhold=0\nnote=Manage the card's files there\npin=548001\nqr={hexed}\nqrsize=21\nversion=q2f-v1.0\n".encode())
 m.answer('ok','refresh','',FMENU); assert m.requests[-1]==('menu',) and m.labels()==FLABELS
@@ -10150,7 +10230,7 @@ m.systems=[]; run(m,'addon_stop'); assert m.systems==['kill 9 2>/dev/null || rm 
 QSONG='/mnt/mmc/.qobuz/cache/album-a1/01 First [t1].flac'
 m=QobuzMachine(); m.top=m.node('window','playing_page'); m.mock('navigator_back')
 assert run(m,'addon_goto',m.string(QSONG),m.string('Record'),1)==1; m.page=m.top
-assert m.nodes[m.page]['name']=='addon_page' and m.systems==['/bin/sh /mnt/mmc/.qobuz/run'] and m.labels()==['Loading…']
+assert m.nodes[m.page]['name']=='addon_page' and m.systems==['Q2_APP_DIR=/mnt/mmc/.qobuz /bin/sh /mnt/mmc/.qobuz/run'] and m.labels()==['Loading…']
 m.answer('ok','','40',[('list','artist','The Band','Artist','5',''),('action','play','First','3:20','album-a1:t1','dl:album-a1:t1')])
 assert m.requests[-1]==('goto','album',QSONG) and m.labels()==['Record','The Band','Artist','First','3:20','More…',''],m.labels()
 m.pick(2); m.answer(*OK,[]); assert m.requests[-1]==('goto','album',QSONG,'40'),m.requests[-1]
@@ -10222,7 +10302,7 @@ m=DeezerMachine(); m.gone(); m.open()
 assert m.labels()==["Deezer isn't on the card",'Install it again in Library → App Store'] and not m.systems; m.close(); passed()
 # Started, the menu asked; signed out, its sign-in row opens the code over its status file (and only
 # then: Deezer's row doesn't open it by itself).
-m=DeezerMachine(); m.open(); assert m.systems==['/bin/sh /mnt/mmc/.deezer/run'] and m.labels()==['Loading…']
+m=DeezerMachine(); m.open(); assert m.systems==['Q2_APP_DIR=/mnt/mmc/.deezer /bin/sh /mnt/mmc/.deezer/run'] and m.labels()==['Loading…']
 m.worker(); assert m.labels()==['Starting Deezer…']; m.advance(500)
 DZOUT=[('remote','','Sign In from Your Phone','Press to show the code','',''),('action','stop','Stop Deezer','Downloads carry on next time','','')]
 m.files[DZSTATE]=bytearray(f"addr=192.168.1.23:8090\nhold=0\nnote=Paste your Deezer ARL there\npin=135790\nqr={hexed}\nqrsize=21\n".encode())
@@ -10666,8 +10746,8 @@ def woken(running,serve):
     m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False,count=20_000_000); names=[c[0].split('@')[0] for c in m.calls]
     return m.systems,names.count('connect'),names.count('usleep'),[m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']
 ANSWERS=lambda op,args: ('ok','','',[])
-assert woken(False,None)==(['/bin/sh /mnt/mmc/.deezer/run'],50,50,[LOCAL])  # it never answers: the song goes after 5 s
-assert woken(False,ANSWERS)==(['/bin/sh /mnt/mmc/.deezer/run'],1,0,[LOCAL])
+assert woken(False,None)==(['Q2_APP_DIR=/mnt/mmc/.deezer /bin/sh /mnt/mmc/.deezer/run'],50,50,[LOCAL])  # it never answers: the song goes after 5 s
+assert woken(False,ANSWERS)==(['Q2_APP_DIR=/mnt/mmc/.deezer /bin/sh /mnt/mmc/.deezer/run'],1,0,[LOCAL])
 assert woken(True,ANSWERS)==([],0,0,[LOCAL]); m.serve=None; passed()
 # Library update (addon_library.c library_poll): the app's /tmp/q2-<id>.library, "<seq>" then scan and import lines,
 # runs stock's Update Library (its dialog, which stops the player: not while one plays, nor while one is paused
@@ -10838,24 +10918,24 @@ scenario('requests_update')
 
 # Q2 Shelf (netupdate.c, docs/internals.md#q2-shelf): Library's App Store page, Check for Updates,
 # Update All while an app offers Update (here Rockbox, there by hand, moves the Spotify card app's row and labels on),
-# then a row per app with its state from .q2/apps/<id>.tag, a manual install's binary and, with Wi-Fi,
+# then a row per app with its state from .q2/store/apps/<id>.tag, a manual install's binary and, with Wi-Fi,
 # a check of GitHub's latest releases on opening, kept SH_STALE_MS, its end toasting how many apps can
 # be updated. Install and Update start a worker at once; Remove and Rockbox's first Install (the
 # power-on default) want a second press. A press on the running install cancels it; one during the
 # opening check stops the check.
-SPOT_TAG,SPOT_FILES='/mnt/mmc/.q2/apps/librespot.tag','/mnt/mmc/.q2/apps/librespot.files'
-LIST='/mnt/mmc/.q2/sources.list'
+SPOT_TAG,SPOT_FILES='/mnt/mmc/.q2/store/apps/librespot.tag','/mnt/mmc/.q2/store/apps/librespot.files'
+LIST='/mnt/mmc/.q2/store/sources.list'
 m=ShelfMachine({LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.librespot/run\n.librespot/q2-librespot\n'),
                 '/mnt/mmc/.librespot/run':bytearray(b'sh'),'/mnt/mmc/.librespot/q2-librespot':bytearray(b'ELF'),
                 '/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')})  # the card, for card_mounted before a remove
 m.rockbox_mode=0; m.wifi=-1; apps_open(m)
 BLANK=m.labels()[2]; assert BLANK in ('',' ')  # Check for Updates' blank detail: ' ' under a theme's separators
-assert m.labels()==['App Store','Check for Updates',BLANK,'AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Mixtape','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Install','RockWheel','Install','Snapify','Install','Soloify','Install','Soulseek','Install','Spotify','Installed','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install'] and not m.threads; passed()  # the Apps tab: no themes without Rockbox
+assert m.labels()==['App Store','Check for Updates',BLANK,'AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Install','RockWheel','Install','Snapify','Install','Soloify','Install','Soulseek','Install','Spotify','Installed','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install'] and not m.threads; passed()  # the Apps tab: no themes without Rockbox
 tab=lambda key: m.call(address=payload_syms['store_tabs_key'],args=(m.page,O[key],0,0),gap=0,count=5_000_000)
-assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK,'2048','Install','Arcade Games','Install','Artemis','Install','Buddy','Install','Cave Story','Install','Chess & Checkers','Install','ClassiCube','Install','Connect Four','Install','Daily Red','Install','Dino Runner','Install','Doom','Install','Emu Hub','Install','Flappy Bird','Install','iPod Classic: Collection','Install','Music Quiz','Install','Q2 Hero','Install','Q2A Miami','Install','Six Track','Install','Tic-Tac-Toe','Install','Wings','Install','Wordle','Install']
+assert tab('KEY_FWD_BTN')==1 and m.labels()==['App Store','Check for Updates',BLANK,'2048','Install','Airhead!','Install','Arcade Games','Install','Artemis','Install','Buddy','Install','Cave Story','Install','Chess & Checkers','Install','ClassiCube','Install','Connect Four','Install','Daily Red','Install','Dino Runner','Install','Doom','Install','Emu Hub','Install','Flappy Bird','Install','iPod Classic: Collection','Install','Magic 8 Ball','Install','Music Quiz','Install','Q2 Hero','Install','Q2 Pinball','Install','Q2A Miami','Install','Six Track','Install','Tic-Tac-Toe','Install','Wings','Install','Wordle','Install']
 assert tab('KEY_BACK_BTN')==1 and m.labels()[3:5]==['AirPlay','Install'] and tab('KEY_CENTER')==0; passed()  # Next opens Games, Previous Apps
 m.close(); m.wifi=3; m.rockbox_mode=0o100755; m.dirs['/mnt/mmc/.librespot']=[]; apps_open(m)
-assert m.labels()==['App Store','Check for Updates','Checking…','Update All','1 update','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Mixtape','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Update','Rockbox Themes','Install','RockWheel','Install','Snapify','Install','Soloify','Install','Soulseek','Install','Spotify','Installed','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install']
+assert m.labels()==['App Store','Check for Updates','Checking…','Update All','1 update','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Update','Rockbox Themes','Install','RockWheel','Install','Snapify','Install','Soloify','Install','Soulseek','Install','Spotify','Installed','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install']
 SP=m.labels().index('Spotify')  # its name's label, its state's next; its row SP//2, the rows by name under Update All
 m.reply=(ROOT/'test/shelf/q2-librespot.json').read_bytes(); shelf_job(m)
 assert m.opts[10002]=='https://github.com/DiamondBond/q2-librespot/releases/latest' and m.opts[10018]=='Q2Pod' and m.opts[44]==1  # only the app with a tag: its redirect, headers only, no API request
@@ -10880,26 +10960,26 @@ m.close(); m.wifi=3; m.now+=11*60*1000; apps_open(m); assert len(m.threads)==5
 m.row(3); assert m.toasts[-1][3]=='Stopped checking for updates'; shelf_job(m); assert len(m.threads)==5 and m.toasts[-1][3]=='Stopped checking for updates'; passed()
 m.close(); m.rockbox_mode=0; m.dirs.pop('/mnt/mmc/.librespot'); m.reply=(ROOT/'test/shelf/q2-rockbox.json').read_bytes()
 toasts=len(m.toasts); apps_open(m); shelf_job(m); assert len(m.toasts)==toasts  # the opening check: nothing to update, nothing said
-assert m.labels()==['App Store','Check for Updates','Checked just now','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Mixtape','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Install','RockWheel','Install','Snapify','Install','Soloify','Install','Soulseek','Install','Spotify','Install','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install']  # not stopped: checked again
+assert m.labels()==['App Store','Check for Updates','Checked just now','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Install','RockWheel','Install','Snapify','Install','Soloify','Install','Soulseek','Install','Spotify','Install','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install']  # not stopped: checked again
 RB=m.labels().index('Rockbox')  # its name's label; its row RB//2, the rows by name
 assert len(m.threads)==6
 m.row(RB//2); assert len(m.threads)==7 and m.labels()[RB+1]=='Checking…'; m.row(RB//2); shelf_job(m); assert m.toasts[-1][3]=='Download cancelled'
 m.free=10<<20; m.row(RB//2); shelf_job(m)  # the zip (13018581 bytes) and 64 MB left over
-assert m.toasts[-1][3]==f'Needs {(13018581+(54<<20)+(1<<20)-1)>>20} MB more space' and not [f for f in m.files if '.q2/staging/' in f]; passed()
+assert m.toasts[-1][3]==f'Needs {(13018581+(54<<20)+(1<<20)-1)>>20} MB more space' and not [f for f in m.files if '.q2/store/staging/' in f]; passed()
 m.free=1<<32; m.staged=[('.rockbox/rockbox',b'ELF3.2'),('.rockbox/codecs/flac.codec',b'c'),('.rockbox/fonts/a b.fnt',b'f')]
 m.listing=''.join(f'{len(d):9}  10-06-2026 13:18   {f}\n' for f,d in m.staged)
 m.row(RB//2); shelf_job(m)  # the download is reply, this JSON, not the zip whose SHA-256 it records: refused, nothing staged or moved
-assert m.toasts[-1][3]=='The download is not a usable app' and not [f for f in m.files if '.q2/staging/' in f or '/.rockbox/' in f]; passed()
+assert m.toasts[-1][3]=='The download is not a usable app' and not [f for f in m.files if '.q2/store/staging/' in f or '/.rockbox/' in f]; passed()
 m.reply=re.sub(rb'"digest":"sha256:[0-9a-f]{64}"',b'"digest":null',m.reply)  # as GitHub gives an upload before June 2025: no SHA-256 to check
 m.row(RB//2); m.rockbox_mode=0o100755; m.moves=[]; shelf_job(m)  # Rockbox on the card by the end
 assert m.toasts[-1][3]=='Rockbox is ready in Streaming'  # no q2app in this zip: any app's place without one
 assert [x for x in m.moves if x.startswith('/mnt/mmc/.rockbox/')][-1]=='/mnt/mmc/.rockbox/rockbox'  # the binary last
-assert m.moves[-2:]==['/mnt/mmc/.q2/apps/rockbox.files','/mnt/mmc/.q2/apps/rockbox.tag'] and m.files['/mnt/mmc/.q2/apps/rockbox.tag']==b'v3.2'
+assert m.moves[-2:]==['/mnt/mmc/.q2/store/apps/rockbox.files','/mnt/mmc/.q2/store/apps/rockbox.tag'] and m.files['/mnt/mmc/.q2/store/apps/rockbox.tag']==b'v3.2'
 assert m.files['/mnt/mmc/.rockbox/rockbox']==b'ELF3.2' and m.files['/mnt/mmc/.rockbox/fonts/a b.fnt']==b'f'
-assert m.files['/mnt/mmc/.q2/apps/rockbox.files']==b'.rockbox/rockbox\n.rockbox/codecs/flac.codec\n.rockbox/fonts/a b.fnt\n'
-assert not [f for f in m.files if '.q2/staging' in f] and 'sync' in m.systems; passed()
-assert m.labels()==['App Store','Check for Updates','Checked just now','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Mixtape','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Installed','Rockbox Themes','Install','RockWheel','Install','Snapify','Install','Soloify','Install','Soulseek','Install','Spotify','Install','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install']; passed()  # the rows built again
-m.listing='        1  10-06-2026 13:18   .rockbox/../../x\n'; m.files.pop('/mnt/mmc/.q2/apps/rockbox.tag'); m.row(RB//2); shelf_job(m)
+assert m.files['/mnt/mmc/.q2/store/apps/rockbox.files']==b'.rockbox/rockbox\n.rockbox/codecs/flac.codec\n.rockbox/fonts/a b.fnt\n'
+assert not [f for f in m.files if '.q2/store/staging' in f] and 'sync' in m.systems; passed()
+assert m.labels()==['App Store','Check for Updates','Checked just now','AirPlay','Install','Ambient','Install','Attune','Install','Bandcamp','Install','Books','Install','Deck','Install','Deezer','Install','Devices','Install','Ear Lab','Install','EQ Studio','Install','File Browser','Install','Groovebox','Install','Home Tunnel','Install','Internet Radio','Install','Jellyfin','Install','Languages','Install','Listen Together','Install','Live Music Archive','Install','Mixtape','Install','Music Sync','Install','Photos','Install','Plex','Install','Podcasts','Install','Rockbox','Installed','Rockbox Themes','Install','RockWheel','Install','Snapify','Install','Soloify','Install','Soulseek','Install','Spotify','Install','Subsonic','Install','Tailscale','Install','Toolbox','Install','Upcoming','Install','Utilities','Install','Vault','Install','Videos','Install','Yandex Music','Install']; passed()  # the rows built again
+m.listing='        1  10-06-2026 13:18   .rockbox/../../x\n'; m.files.pop('/mnt/mmc/.q2/store/apps/rockbox.tag'); m.row(RB//2); shelf_job(m)
 assert m.toasts[-1][3]=='The download is not a usable app' and m.files['/mnt/mmc/.rockbox/rockbox']==b'ELF3.2'; passed()
 m.close(); passed()
 # No list on the card yet: Check for Updates alone, which loads it with Wi-Fi. No reply says so; the
@@ -10962,7 +11042,7 @@ assert m.places()==[(fnv('/mnt/mmc/podcasts/Show/01.mp3'),61)]; passed()
 m=ResumeMachine(); r=m.items(m.get(syms['mcl_pdeqplaylist']))[0]  # Podcasts/Audiobooks: any length, never counted
 m.word(r+O['REC_PATH'],m.string('/mnt/mmc/audiobooks/Book/01.mp3')); playing(m,0,200,pos=0,n=110)
 assert m.places()==[(fnv('/mnt/mmc/audiobooks/Book/01.mp3'),61)] and '/mnt/data/ringnav-plays' not in m.files
-assert '/mnt/mmc/.scrobbler.log' not in m.files; passed()
+assert '/mnt/mmc/.q2/data/scrobbler.log' not in m.files; passed()
 
 # resume_held: a long track past RESUME_EDGE_S holds a place a restart would lose; ringnav_change asks then.
 def held(m): return m.call(address=payload_syms['resume_held'],args=(0,0,0,0),gap=0)
@@ -11022,34 +11102,34 @@ m.poll(0,200); playing(m,1,200,n=101); assert counts(m)==[(fnv('/p/A'),2)]; pass
 playing(m,0,200,pos=1,n=5); m.poll(150,200); playing(m,151,200,n=40); assert len(counts(m))==1; passed()  # seeked past half
 playing(m,0,20,pos=2,n=25); assert len(counts(m))==1; passed()  # too short
 playing(m,0,3600,pos=1,n=242); assert counts(m)[0]==(fnv('/p/B'),1); passed()  # 4 minutes of a long track
-log=m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')  # the same listens, scrobbled
+log=m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')  # the same listens, scrobbled
 assert log[:3]==['#AUDIOSCROBBLER/1.1','#TZ/UTC','#CLIENT/Q2 Pod'] and log[-1]=='' and len(log)==7
 assert log[3]==f'Artist\tAlbum\tA\t\t200\tL\t{1700000000-100}\t' and log[4]==log[3] and log[5].startswith('Artist\tAlbum\tB\t\t3600\tL\t'); passed()
 m=ResumeMachine(); m.epoch=2**32-1000; playing(m,0,200,pos=0,n=101); playing(m,100,200,n=50)  # 2106: time() wrapped
-assert m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')[3].endswith(f'\tL\t{2**32-1000-100}\t'); passed()
+assert m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')[3].endswith(f'\tL\t{2**32-1000-100}\t'); passed()
 m=ResumeMachine(); r=m.items(m.get(syms['mcl_pdeqplaylist']))[0]
 m.word(r+O['REC_ARTIST'],m.string('')); m.word(r+O['REC_TITLE'],m.string('Tab\tbed')); m.word(r+O['REC_TRACK'],7)
-playing(m,0,200,pos=0,n=110); assert counts(m) and '/mnt/mmc/.scrobbler.log' not in m.files  # no artist: counted only
+playing(m,0,200,pos=0,n=110); assert counts(m) and '/mnt/mmc/.q2/data/scrobbler.log' not in m.files  # no artist: counted only
 m.word(r+O['REC_ARTIST'],m.string('X')); m.poll(0,200); playing(m,1,200,n=110)  # the tag's title, not the file name
-assert m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')[3].startswith('X\tAlbum\tTab bed\t7\t200\t'); passed()
+assert m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')[3].startswith('X\tAlbum\tTab bed\t7\t200\t'); passed()
 m.word(r+O['REC_TITLE'],m.string('')); m.word(r+O['REC_NAME'],m.string('Song.flac')); m.word(r+O['REC_PATH'],m.string('/p/Song.flac'))
 m.poll(0,200); playing(m,1,200,n=110)  # untitled: the file name without its extension
-assert m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')[4].startswith('X\tAlbum\tSong\t7\t200\t'); passed()
+assert m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')[4].startswith('X\tAlbum\tSong\t7\t200\t'); passed()
 # ALBUM_ARTIST=1 (issue #15): the parsed album artist, as a folder queue's record has none; else the record's
 m.config['ALBUM_ARTIST']='1'; id3=syms['g_play_id3_info']; m.u.mem_write(id3,b'/p/Song.flac\0')
 m.u.mem_write(id3+O['ID3_ARTIST'],b'X\0'); m.u.mem_write(id3+O['ID3_ALBUM']+O['MUSIC_INFO_ALBUM_ARTIST'],b'AA\0')
-m.poll(0,200); playing(m,1,200,n=110); assert m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')[5].startswith('AA\t'); passed()
+m.poll(0,200); playing(m,1,200,n=110); assert m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')[5].startswith('AA\t'); passed()
 m.u.mem_write(id3+O['ID3_ALBUM']+O['MUSIC_INFO_ALBUM_ARTIST'],b'\0'); m.word(r+O['REC_ALBUM_ARTIST'],m.string('RA'))
-m.poll(0,200); playing(m,1,200,n=110); assert m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')[6].startswith('RA\t'); passed()
+m.poll(0,200); playing(m,1,200,n=110); assert m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')[6].startswith('RA\t'); passed()
 del m.config['ALBUM_ARTIST']
 # Issue #240: a Folder play's record has no title: the player's parsed one, not the file name; a CUE's is the chapter's.
 m.u.mem_write(id3+O['ID3_ARTIST'],b'X\0'); m.u.mem_write(id3+O['ID3_ALBUM'],b'Album\0'); m.u.mem_write(id3+O['ID3_TITLE'],b'Parsed\0')
-m.poll(0,200); playing(m,1,200,n=110); assert m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')[-2].startswith('X\tAlbum\tParsed\t7\t200\t'); passed()
+m.poll(0,200); playing(m,1,200,n=110); assert m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')[-2].startswith('X\tAlbum\tParsed\t7\t200\t'); passed()
 m.word(r+O['REC_TITLE'],m.string('Song')); m.poll(0,200); playing(m,1,200,n=110)  # a row that took its file name as title (ringnav_localclass)
-assert m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')[-2].startswith('X\tAlbum\tParsed\t7\t200\t'); passed()
+assert m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')[-2].startswith('X\tAlbum\tParsed\t7\t200\t'); passed()
 for parsed in (b'\0',b'(null)\0'):  # parsed but untitled: back to the file's
     m.u.mem_write(id3+O['ID3_TITLE'],parsed); m.poll(0,200); playing(m,1,200,n=110)
-    assert m.files['/mnt/mmc/.scrobbler.log'].decode().split('\n')[-2].startswith('X\tAlbum\tSong\t7\t200\t'),parsed; passed()
+    assert m.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().split('\n')[-2].startswith('X\tAlbum\tSong\t7\t200\t'),parsed; passed()
 # PERCENT=25: a quarter of the song scrobbles, while the play count still waits for half; 100 needs
 # all but the last 2 s; out of range keeps half or LISTEN_MAX_S.
 m=ResumeMachine(); m.config['PERCENT']='25'; playing(m,0,200,pos=0,n=45); assert logged(m)==-3
@@ -11060,7 +11140,7 @@ playing(m,190,200,n=10); assert logged(m)==1; passed()
 m=ResumeMachine(); m.config['PERCENT']='0'; playing(m,0,200,pos=0,n=90); assert logged(m)==-3
 playing(m,90,200,n=20); assert logged(m)==1; passed()
 m=ResumeMachine(); m.epoch=86400; playing(m,0,200,pos=0,n=110)  # clock never set: counted only
-assert counts(m) and '/mnt/mmc/.scrobbler.log' not in m.files; passed()
+assert counts(m) and '/mnt/mmc/.q2/data/scrobbler.log' not in m.files; passed()
 # q2app scrobble=0 (addon_scrobbles): a song in that app's folder counts but logs nothing, wherever under
 # it. A missing key or file, any other value, another app's song or one outside any app still logs.
 def app_listen(q2app,path='/mnt/mmc/.lma/cache/show/01 - Song.ogg',app='.lma'):
@@ -11177,15 +11257,18 @@ for radio,page in (('wifiswitch','systemset/wifi_page'),('btswitch','systemset/b
 # Charge limit, Audio settings gains Artists, after the stock rows in the same widgets
 # and styles; Centre or tap toggles and saves each. Artists is stock's own PLAYSET ARTISTTYPE.
 m,rows,texts,icons,click=settings_page('power','scroll_view_powermanager')
-assert all(switch_image(m,rows[i])=='switch_off' for i in (1,3,4))  # 2, USB DAC Charging, is a value
-assert len(rows)==6 and icons==['system_powermanager','usb_chargeswitch','usb_chargeswitch','wifiset_wifi','system_carmode','system_powermanager'] and all(m.nodes[r]['style']=='s_listitem_black' for r in rows)
-assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History']
+assert all(switch_image(m,rows[i])=='switch_off' for i in (1,2,4,5))  # 3, USB DAC Charging, is a value
+assert len(rows)==7 and icons==['system_powermanager','usb_chargeswitch','usb_chargeswitch','usb_chargeswitch','wifiset_wifi','system_carmode','system_powermanager'] and all(m.nodes[r]['style']=='s_listitem_black' for r in rows)
+assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','Full Charge Once','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History']
 assert click(1)==[(1,'Q2POD','CHARGELIMIT')] and texts()[1]==f"Charge Limit ({O['CHARGE_STOP']}%)"
-assert click(1)==[(0,'Q2POD','CHARGELIMIT')] and texts()==['Standby Limit: Standby Off','Charge Limit (80%)','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History']; passed()
+m.byte(syms['g_usbdet_value'],1)
+assert click(2)==[] and switch_image(m,rows[2])=='switch_on'
+assert click(1)==[(0,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[2])=='switch_off'
+assert texts()==['Standby Limit: Standby Off','Charge Limit (80%)','Full Charge Once','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History']; passed()
 # In-Vehicle Mode, System's stock row before (0x4d3b60): its byte, its key, and the state byte cleared.
 m.byte(syms['g_carmode_state'],1)
-assert click(4)==[(1,'SYSSET','CARMODE')] and m.u.mem_read(syms['g_carmode'],1)==b'\1' and m.u.mem_read(syms['g_carmode_state'],1)==b'\0' and switch_image(m,rows[4])=='switch_on'
-assert click(4)==[(0,'SYSSET','CARMODE')] and m.u.mem_read(syms['g_carmode'],1)==b'\0' and switch_image(m,rows[4])=='switch_off'; passed()
+assert click(5)==[(1,'SYSSET','CARMODE')] and m.u.mem_read(syms['g_carmode'],1)==b'\1' and m.u.mem_read(syms['g_carmode_state'],1)==b'\0' and switch_image(m,rows[5])=='switch_on'
+assert click(5)==[(0,'SYSSET','CARMODE')] and m.u.mem_read(syms['g_carmode'],1)==b'\0' and switch_image(m,rows[5])=='switch_off'; passed()
 # Standby limit (its alarm with the power poll's tests): with Auto-standby on, each click steps to the next
 # limit, then Off. Off, a click only toasts (test/fw/test_nav_painters.py).
 class AutoStandby(QueueMachine):
@@ -11556,7 +11639,7 @@ for double in ('0','1'):
     assert not press(DOWN,0) and not press(UP,50) and press(DOWN,O['WAKE_MS']) and press(UP,50),double
 passed()
 m,rows,texts,*_=settings_page('power','scroll_view_powermanager',{'CHARGELIMIT':'1','WAKEDOUBLE':'1','VOLGUARD':'1','STANDBYLIMIT':'2'},cls=AutoStandby)
-assert texts()==[limits[1],f"Charge Limit ({O['CHARGE_STOP']}%)",'USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History']
+assert texts()==[limits[1],f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Smart Wi-Fi','system_carmode','Battery History']
 m,rows,texts,*_=settings_page('display','scroll_view_display',{'WAKEDOUBLE':'1','VOLGUARD':'1'},stock_rows=3,sub=3)
 assert texts()[6:]==['Wake: Double Press','Volume Guard']
 assert m.get(payload_syms['wheel_guard'])==1; passed()
@@ -11579,7 +11662,7 @@ m.call(address=payload_syms['mono_sync'],args=(0,0,0,0),gap=0)
 assert 'mono:peq_attach' not in [c[0] for c in m.calls]; passed()
 # Playback Setting restacks by use (settings.c playset_order): stock's rows by id, then ours.
 def stacked(m,view_name): return [(m.entries+rows).index(c) for c in m.nodes[named(m,m.top,view_name)]['children'] if c in m.entries+rows]
-assert stacked(m,'scroll_view_playset')==[3,2,7,13,6,14,8,0,9,18,19,10,15,21,16,20,1,4,5,17]; passed()
+assert stacked(m,'scroll_view_playset')==[3,2,7,13,6,14,8,0,9,22,18,19,10,15,21,16,20,1,4,5,17]; passed()
 assert all(r in m.entries+rows for r in m.nodes[m.settings_view]['children'])  # no headings
 for i in (0,1,4,5,6):
     button=m.nodes[rows[i]]['children'][0]
@@ -12082,7 +12165,7 @@ scenario('source_page')
 for path in ('/mnt/mmc/Novel.m4b','/mnt/mmc/Music/Novel.M4B','/mnt/mmc/Novel.m4B'):
     m=ResumeMachine(); r=m.items(m.get(syms['mcl_pdeqplaylist']))[0]
     m.word(r+O['REC_PATH'],m.string(path)); playing(m,0,200,pos=0,n=110)
-    assert m.places()==[(fnv(path),61)] and '/mnt/data/ringnav-plays' not in m.files and '/mnt/mmc/.scrobbler.log' not in m.files
+    assert m.places()==[(fnv(path),61)] and '/mnt/data/ringnav-plays' not in m.files and '/mnt/mmc/.q2/data/scrobbler.log' not in m.files
     m.poll(110,200,n=3)
     files=m.files
     m=ResumeMachine(files); r=m.items(m.get(syms['mcl_pdeqplaylist']))[0]; m.word(r+O['REC_PATH'],m.string(path))
@@ -12452,7 +12535,7 @@ cm.call(address=HOOKS['ui_loader_load_widget_with_parent'][0],args=(cm.string('s
 assert [cm.text(c[1]) for c in cm.calls if c[0]=='stock_ui_load']==['compact_system_bar'] and {cm.get(a)&0xffff for a,v in SITES.items() if v=='pitch'}=={32}
 tramp={n:int(manifest['patch_symbols'][f'stock_{n}_trampoline'],16) for n in ('color','image','display')}  # display's, rebound since
 m,view,_=display({'THEME':'4'})
-assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Compact','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate','Light Mode: Off','Accent: Graphite','Rounded Corners','Home: Split','Shortcut: Playlists','Battery: Icon','Now Playing: Left','Animate Now Playing','Hide']
+assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Compact','Status Bar: Theme','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate','Light Mode: Off','Accent: Graphite','Rounded Corners','Home: Split','Shortcut: Playlists','Pinned App: None','Battery: Icon','Now Playing: Left','Animate Now Playing','Reduce Motion','Hide']
 m,view,_=display({'THEME':'4'},sub=4)
 assert [row_text(r) for r in m.nodes[view]['children']]==['Minimal','Modern','Classic','Classic Modern'] and m.icons_set==['unselect']*4; passed()
 # An installed theme picked (theme_pick.c): its copy, Slate on Compact, is this start's. The Theme row names it, and the
@@ -12461,7 +12544,10 @@ assert [row_text(r) for r in m.nodes[view]['children']]==['Minimal','Modern','Cl
 class PickMachine(QueueMachine):
     files={}  # read_all's answers, whole
     def __init__(self):
-        super().__init__(); self.present.add('/mnt/mmc/Q2Pod/theme.txt'); self.scope_tree['/mnt/mmc/Q2Pod/themes']=[('slate',4),('ember',4)]
+        super().__init__(); self.present.add('/mnt/mmc/Q2Pod/theme.txt')
+        self.present.update(p for p in self.files if p.startswith('/mnt/mmc/'))
+        self.scope_tree['/mnt/mmc/.q2/themes']=[('slate',4)]
+        self.scope_tree['/mnt/mmc/Q2Pod/themes']=[('ember',4)]
         self.mock('statfs@GLIBC_2.0')
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
@@ -12474,7 +12560,7 @@ class PickMachine(QueueMachine):
         if path not in self.files: return super().hook(u,address,size,unused)
         p=self.alloc(len(self.files[path])+1); u.mem_write(p,self.files[path]+b'\0'); self.word(u.reg_read(REGS[2]),len(self.files[path])); return self.returns(p)
 slate=b'q2theme 1\nname Slate\nbase compact\nend\n'  # a pick, which the guard counts
-PickMachine.files={'/mnt/data/q2pod-theme.pick':slate,'/mnt/mmc/Q2Pod/themes/slate/theme.txt':slate,
+PickMachine.files={'/mnt/data/q2pod-theme.pick':slate,'/mnt/mmc/.q2/themes/slate/theme.txt':slate,
                    '/mnt/mmc/Q2Pod/themes/ember/theme.txt':b'q2theme 1\nname Ember Glow\nbase Modern\nend\n'}
 m,view,_=display({'THEME':'4','THEME_ID':'slate'},cls=PickMachine)
 assert row_text(m.nodes[view]['children'][0])=='Theme: Slate'
@@ -12483,14 +12569,14 @@ assert [row_text(r) for r in m.nodes[view]['children']]==['Minimal','Modern','Cl
 assert m.icons_set==['unselect']*4+['select','unselect','unselect']
 font,picture=bytes(range(256))*512,b'\x89PNG\r\n\x1a\n'+bytes(range(250))*160  # 131,072 and 40,008 bytes
 got={'/mnt/data/q2pod-theme.pick':slate,'/mnt/data/q2pod-theme.pick.regular.ttf':font,'/mnt/data/q2pod-theme.pick.bar.png':picture}
-PickMachine.files.update({'/mnt/mmc/Q2Pod/themes/slate/regular.ttf':font,'/mnt/mmc/Q2Pod/themes/slate/bar.png':picture})
-m.present|={'/mnt/data/q2pod-theme.pick','/mnt/mmc/Q2Pod/themes/slate/regular.ttf','/mnt/mmc/Q2Pod/themes/slate/bar.png'}
+PickMachine.files.update({'/mnt/mmc/.q2/themes/slate/regular.ttf':font,'/mnt/mmc/.q2/themes/slate/bar.png':picture})
+m.present|={'/mnt/data/q2pod-theme.pick','/mnt/mmc/.q2/themes/slate/regular.ttf','/mnt/mmc/.q2/themes/slate/bar.png'}
 m.call(address=payload_syms['theme_sync'],args=(m.string('slate'),0,0,0),gap=0)
 assert {p:d for p,d in m.scope_files.items() if p.startswith('/mnt/data/')}==got,sorted(m.scope_files); passed()
 # The App Store's Themes tab (netupdate.c, docs/internals.md#q2-shelf): the card's themes.list read as the page opens,
 # its themes of this firmware's level after Next twice, each one's state from its theme.txt's version line; Previous
 # twice is Apps again.
-m=ShelfMachine({LIST:bytearray(b'me/q2-foo Foo\n'),'/mnt/mmc/.q2/themes.list':bytearray(b'# id  version  level  Name\nchalk  2  1  Chalk\nslate  1  1  Slate Night\nup  3  1  Up\nhigh  1  9  High\n'),
+m=ShelfMachine({LIST:bytearray(b'me/q2-foo Foo\n'),'/mnt/mmc/.q2/store/themes.list':bytearray(b'# id  version  level  Name\nchalk  2  1  Chalk\nslate  1  1  Slate Night\nup  3  1  Up\nhigh  1  9  High\n'),
                 '/mnt/mmc/Q2Pod/themes/chalk/theme.txt':bytearray(b'q2theme 1\nname Chalk\nversion 2\nbase compact\nend\n'),
                 '/mnt/mmc/Q2Pod/themes/up/theme.txt':bytearray(b'q2theme 1\nname Up\nversion 2\nbase compact\nend\n')})
 m.rockbox_mode=0; m.wifi=-1; apps_open(m)

@@ -44,14 +44,18 @@ static void square_disc(const char *name, void *bitmap, const unsigned char at[4
     while (i < sizeof discs / sizeof *discs && tk_strcmp(name, discs[i])) ++i;
     if (i == sizeof discs / sizeof *discs) return;
     int w = I(bitmap, 0), h = I(bitmap, 4), stride = bitmap_get_line_length(bitmap);
-    unsigned char *px =
-        w > 0 && h > 0 && stride >= w * 4 ? bitmap_lock_buffer_for_write(bitmap) : (void *)0;
+    unsigned char *px = cover_rows(w, h, stride) ? bitmap_lock_buffer_for_write(bitmap) : (void *)0;
     if (!px) return;
     const unsigned char *edge = px + 4 * (w / 2);
     if (edge[at[3]] == 255) {
         for (int y = 0; y < h; ++y)
             for (unsigned char *p = px + y * stride, *end = p + 4 * w; p < end; p += 4) {
                 unsigned a = p[at[3]];
+                if (a == 255) continue; /* the whole interior */
+                if (!a) {
+                    for (int c = 0; c < 4; ++c) p[c] = edge[c];
+                    continue;
+                }
                 for (int c = 0; c < 3; ++c)
                     p[at[c]] =
                         (unsigned char)((p[at[c]] * a + edge[at[c]] * (255 - a) + 127) / 255);
@@ -111,6 +115,7 @@ static void shrink_centred(void *bitmap, int to, int a) {
  * both */
 static int final_art(const theme_t *t, const char *name) {
     unsigned p = t->painter[PAINT_PAGES];
+    if (!t->art_final && qs_flat() && tk_str_start_with(name, FLAT_ART)) return 1;
     return t->art_final &&
            ((p & PAGES_CLASSIC_LIGHT && tk_str_start_with(name, "classic_light_")) ||
             (p & PAGES_FLAT && tk_str_start_with(name, FLAT_ART)));
@@ -122,7 +127,8 @@ static int final_art(const theme_t *t, const char *name) {
 static int pale_chevron(const scheme_t *S, const char *name, unsigned format) {
     return format < 4 && name &&
                    ((S->flags & SCHEME_SEL && !strncmp(name, LIST_INTO_WHITE, STOCK_XX)) ||
-                    (bright_tone(S->tones[0]) && !tk_strcmp(name, "classic_light_chevron")))
+                    ((S->flags & SCHEME_CUSTOM || bright_tone(S->tones[0])) &&
+                     !tk_strcmp(name, "classic_light_chevron")))
                ? (int)sel_text(S)
                : -1;
 }
@@ -196,7 +202,7 @@ int ringnav_image_add(void *manager, const char *name, void *bitmap) {
          (tk_str_start_with(name, "file:///mnt/mmc/.coverflow/pl") &&
           tk_str_end_with(name, "_s.jpg")))) {
         int w = I(bitmap, 0), h = I(bitmap, 4), stride = bitmap_get_line_length(bitmap);
-        if (w > 0 && h > 0 && w <= 4096 && h <= 4096 && stride >= w * 4) {
+        if (cover_rows(w, h, stride)) {
             unsigned char *px = bitmap_lock_buffer_for_write(bitmap);
             if (px) {
                 round_corners(px, w, h, stride, at[format][3]);
@@ -210,8 +216,12 @@ int ringnav_image_add(void *manager, const char *name, void *bitmap) {
     int dark = s && tk_str_start_with(s, CONFIRM_IMAGE);
     int control = s && tk_str_start_with(s, DROPDOWN_IMAGE) && !tk_str_start_with(s, DROPDOWN_SUN);
     int paper = ipod_paper(); /* Light Mode, a card page: tone_of's tones, flipped as drawn */
-    unsigned tone = dark ? CONFIRM_SURFACE : flip_if(paper, tone_of(tones_of(preset), TONE_RED)),
-             glyph = 0xffffff, light = flip_if(paper, tone_of(tones_of(preset), TONE_LIGHT));
+    int custom = sc->flags & SCHEME_CUSTOM;
+    unsigned tone = dark     ? CONFIRM_SURFACE
+                    : custom ? sc->tones[TONE_RED]
+                             : flip_if(paper, tone_of(tones_of(preset), TONE_RED)),
+             glyph = 0xffffff,
+             light = custom ? tone : flip_if(paper, tone_of(tones_of(preset), TONE_LIGHT));
     if (control && bright_tone(tone)) glyph = CONFIRM_SURFACE;
     while (s && *s && *s != '/' && *s != ':') ++s;
     /* Home: Carousel's cards keep stock's colours in every Theme, accent and Light Mode; its white

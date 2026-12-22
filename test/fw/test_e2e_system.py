@@ -9,6 +9,7 @@ import pytest
 
 import host
 from conftest import NAVIGATION_SOURCE, O, Files, in_fork
+from test_addon import card
 from test_navigation import A_KEY, A_MAC, B_KEY, B_MAC, bt_device
 
 W_PARENT, EVT_CLICK, TIMER_CTX = O['W_PARENT'], O['EVT_CLICK'], O['TIMER_CTX']
@@ -597,15 +598,39 @@ def test_centred_now_playing_loads_its_page_from_the_next_open_and_after_a_resta
         assert now_playing(q2) == page
 
 
+@pytest.mark.parametrize('theme, other', [('1', 'Classic Modern'), ('3', 'Classic')])
+@pytest.mark.parametrize('old', ['1', '2'])
+@in_fork
+def test_classic_starts_left_after_an_upgrade_and_remembers_its_own_choice(fw, library, tmp_path, theme, other, old):
+    # 2.0.5 left the previous theme's NPCENTRED in flash while both Classics always opened Left.
+    q = Q2(fw, library, tmp_path, Flash(IPOD_THEME=theme, IPOD_NPCENTRED=old))
+    boot(q)
+    appearance(q)
+    assert q.screen.row('Now Playing:') == 'Now Playing: Left'
+    assert now_playing(q).endswith(b'playing_page')
+    q.screen.click('Now Playing:')
+    q.power_on()
+    boot(q)
+    assert now_playing(q) == b'playing_page_stock'
+    appearance(q)
+    q.screen.click('Theme')
+    q.screen.click(other)
+    assert now_playing(q).endswith(b'playing_page')
+    q.screen.click('Classic' if theme == '1' else 'Classic Modern')
+    assert now_playing(q) == b'playing_page_stock'
+    q.close()
+
+
 # Home (docs/ipod.md#home): Split, Full or Carousel, and its Shortcut row.
 
 def home(q2):
     """Home (home_page_init, hooked: coverflow_home) with its list, art panel, carousel and Shortcut row."""
     win = q2.screen.window('home_page', 'img_homeart', 'list_view_home', 'slide_menu', 'img_left', 'img_right',
-                           ('btn_rockbox', 'button', 'list_view_home'), 'label_rockbox')
+                           ('btn_rockbox', 'button', 'list_view_home'), 'label_rockbox',
+                           ('btn_pinned', 'button', 'list_view_home'), ('label_pinned', 'label', 'btn_pinned'))
     q2.fw.fn('coverflow_home', C.c_int, C.c_void_p, C.c_void_p)(win, 0)
     return {name: q2.screen.lookup(win, name)
-            for name in ('img_homeart', 'list_view_home', 'slide_menu', 'label_rockbox')}
+            for name in ('img_homeart', 'list_view_home', 'slide_menu', 'label_rockbox', 'btn_pinned', 'label_pinned')}
 
 
 def test_home_takes_a_new_layout_at_once_and_boots_into_it(q2):
@@ -641,6 +666,35 @@ def test_the_shortcut_picked_names_homes_row_now_and_after_a_restart(q2):
     q2.power_on()
     w = home(q2)
     assert q2.screen.texts[w['label_rockbox']] == after
+
+
+def test_pinned_app_keeps_its_own_choice_across_restarts(q2):
+    apps = dict(alpha=b'name=Alpha\n', beats=b'name=Beats\ngame=1\n')
+    def insert(fw):
+        card(fw, **apps)
+        fw.mock('fw_fclose', lambda *_: 0)  # card's files have their own handles
+    insert(q2.fw)
+    w = home(q2)
+    assert not q2.screen.shown[w['btn_pinned']]
+    appearance(q2)
+    for pick in ('Alpha', 'Beats'):
+        q2.screen.click('Pinned App')
+        q2.screen.click(pick)
+        assert q2.screen.texts[w['label_pinned']] == pick and q2.screen.shown[w['btn_pinned']]
+        assert q2.screen.texts[w['label_rockbox']] == 'Playlists'
+    q2.screen.click('Shortcut')
+    q2.screen.click('Alpha')
+    assert q2.flash.get('IPOD', 'PINNED_APP') == 'beats' and q2.flash.get('IPOD', 'SHORTCUT_APP') == 'alpha'
+    insert(q2.power_on())
+    w = home(q2)
+    assert [q2.screen.texts[w[k]] for k in ('label_rockbox', 'label_pinned')] == ['Alpha', 'Beats']
+    appearance(q2)
+    q2.screen.click('Pinned App')
+    q2.screen.click('None')
+    assert not q2.screen.shown[w['btn_pinned']] and q2.screen.texts[w['label_rockbox']] == 'Alpha'
+    insert(q2.power_on())
+    w = home(q2)
+    assert not q2.screen.shown[w['btn_pinned']] and q2.screen.texts[w['label_rockbox']] == 'Alpha'
 
 
 # Display settings saved and read back after a restart.
@@ -992,6 +1046,69 @@ def test_a_lit_screen_idles_only_once_input_has_been_still_for_a_while(q2):
     assert len(q2.fw.calls('stock_sleep_trampoline')) == 4  # stock's own pacing follows each of the four passes
 
 
+# Screen Off Time. Stock counts down the seconds and restores the panel on wake.
+
+def panel_levels(q2):
+    return [a[0] for _, a in q2.fw.calls('toolSetBackLight')]
+
+
+def test_the_last_three_seconds_dim_once_and_a_timeout_never_relights_the_panel(q2):
+    left = q2.var('fw_ctx_g_backlight_time', C.c_int)
+    q2.var('g_lightness').value = 42
+    left.value = 4
+    lit(q2)
+    assert panel_levels(q2) == []
+    for left.value in (3, 3, 2, 1):
+        q2.loop()
+    assert panel_levels(q2) == [1] and q2.var('g_lightness').value == 42
+    left.value = 0
+    dark(q2)
+    left.value = 15
+    lit(q2)
+    assert panel_levels(q2) == [1]
+
+
+@pytest.mark.parametrize('end', [O['EVT_POINTER_UP_BEFORE'] - 1, O['EVT_POINTER_ABORT'], None])
+def test_a_touch_during_the_warning_wakes_without_dispatching_the_gesture(q2, end):
+    left = q2.var('fw_ctx_g_backlight_time', C.c_int)
+    q2.var('g_lightness').value = 67
+    left.value = 2
+    lit(q2)
+    down = O['EVT_POINTER_FIRST']
+    assert not q2.key(0, down)
+    assert panel_levels(q2) == [1, 68]
+    assert q2.fw.calls('reset_poweroptions_timer')[-1][1][:3] == (1, 1, 1)
+    left.value = 30  # the reset above
+    q2.loop()
+    assert not q2.key(0, O['EVT_POINTER_MOVE_BEFORE'] - 1)
+    if end is not None:
+        assert not q2.key(0, end)
+    assert q2.key(0, down) and q2.key(0, O['EVT_POINTER_UP_BEFORE'] - 1)
+    assert panel_levels(q2) == [1, 68]
+
+
+def test_a_button_still_acts_and_a_keep_awake_reset_cancels_a_later_warning(q2):
+    left = q2.var('fw_ctx_g_backlight_time', C.c_int)
+    left.value = 1
+    q2.var('g_lightness').value = 49
+    lit(q2)
+    assert q2.press(KEY_PLAY) == (True, True)
+    assert panel_levels(q2) == [1, 50]
+    left.value = 3
+    q2.loop()
+    left.value = 60
+    q2.loop()
+    assert panel_levels(q2) == [1, 50, 1, 50]
+
+
+@pytest.mark.parametrize('seconds, brightness', [(0, 42), (-1, 42), (3, 0)])
+def test_no_warning_means_no_extra_tap(q2, seconds, brightness):
+    q2.var('fw_ctx_g_backlight_time', C.c_int).value = seconds
+    q2.var('g_lightness').value = brightness
+    lit(q2)
+    assert q2.key(0, O['EVT_POINTER_FIRST']) and not panel_levels(q2)
+
+
 # Waking (docs/internals.md#wake).
 
 def test_wake_double_press_chosen_on_controls_wakes_only_on_a_second_press_after_a_restart(q2):
@@ -1105,6 +1222,64 @@ def test_without_a_limit_a_clock_or_an_alarm_standby_is_stocks(q2, limit, rtc, a
 
 # Power: the charge limit, the watchdog and the state record (docs/internals.md#charge-limit, #watchdog).
 
+def test_full_charge_once_can_be_chosen_before_the_limit_and_only_for_this_cable(q2):
+    level = q2.var('fw_ctx_g_power_capacity', C.c_int)
+    cable = q2.var('g_usbdet_value')
+    cable.value, level.value = 1, O['CHARGE_STOP'] - 1
+    q2.var('fw_ctx_g_power_chargestate', C.c_int).value = 1
+    q2.open('systemset/powermanager_page')
+    q2.screen.click('Charge Limit')
+    q2.screen.click('Full Charge Once')
+    q2.loop()
+    level.value += 1
+    q2.loop(ms=O['CHARGE_POLL_MS'])
+    assert not q2.fw.calls('switch_charge_enable')  # already charging, keep going
+
+    cable.value = 0
+    q2.loop(ms=1)
+    cable.value = 1
+    q2.loop(ms=O['CHARGE_POLL_MS'])
+    assert q2.screen.switch('Full Charge Once') == 'switch_off'
+    assert q2.fw.calls('switch_charge_enable')[-1][1][0] == 0
+
+
+@pytest.mark.parametrize('end', ['unplug', 'cancel', 'restart'])
+def test_full_charge_once_leaves_the_saved_limit_on(q2, end):
+    stop, poll = O['CHARGE_STOP'], O['CHARGE_POLL_MS']
+    cable = q2.var('g_usbdet_value')
+    level = q2.var('fw_ctx_g_power_capacity', C.c_int)
+    state = q2.var('fw_ctx_g_power_chargestate', C.c_int)
+    cable.value, level.value, state.value = 1, stop, 1
+    q2.open('systemset/powermanager_page')
+    q2.screen.click('Charge Limit')
+    q2.loop()
+    assert q2.fw.calls('switch_charge_enable')[-1][1][0] == 0
+
+    state.value = 0  # the limit has stopped charging
+    q2.screen.click('Full Charge Once')
+    q2.loop()
+    assert q2.fw.calls('switch_charge_enable')[-1][1][0] == 1
+    level.value, state.value = 100, 2  # Full, still on the same cable
+    q2.loop(ms=poll)
+    assert q2.screen.switch('Full Charge Once') == 'switch_on'
+    assert [args[0] for _, args in q2.fw.calls('switch_charge_enable')] == [0, 1]
+    assert q2.flash.get('Q2POD', 'CHARGELIMIT') == '1'
+
+    if end == 'unplug':
+        cable.value = 0
+    elif end == 'cancel':
+        q2.screen.click('Full Charge Once')
+    else:
+        q2.power_on()
+        q2.var('g_usbdet_value').value = 1
+        q2.var('fw_ctx_g_power_capacity', C.c_int).value = stop + 1
+        q2.open('systemset/powermanager_page')
+    q2.loop(ms=1)  # don't wait another five seconds for the limit
+    assert q2.screen.switch('Charge Limit') == 'switch_on'
+    assert q2.screen.switch('Full Charge Once') == 'switch_off'
+    assert q2.fw.calls('switch_charge_enable')[-1][1][0] == 0
+
+
 def test_a_charge_limit_chosen_on_power_holds_charging_between_its_resume_and_stop_levels_after_a_restart(q2):
     stop, resume, poll = O['CHARGE_STOP'], O['CHARGE_RESUME'], O['CHARGE_POLL_MS']
     enable = lambda: [args[0] for _, args in q2.fw.calls('switch_charge_enable')]  # noqa: E731
@@ -1200,6 +1375,29 @@ def test_a_state_record_not_written_whole_leaves_the_last_one(q2):
 
 
 # The headset (docs/internals.md#headset-controls-and-volume).
+
+def test_a_car_connects_sends_play_and_takes_a_dashboard_press_on_each_trip(q2):
+    from test_headset import PLAYKEY, PLAYPAUSE, hs, queue
+
+    q2.status, q2.way = PAUSED, 1
+    q2.var('g_bluetoothflag').value = 1
+    link = q2.var('bt_linkstatus')
+    for trip in range(2):
+        link.value = 1
+        q2.loop()
+        queue(q2.fw, PLAYKEY)  # the car sends Play automatically
+        q2.loop(ms=500)
+        assert q2.status == PAUSED and len(q2.fw.calls('stock_pause_trampoline')) == 2 * trip
+        queue(q2.fw, PLAYKEY)  # the driver presses Play well before five seconds
+        q2.loop(ms=300)
+        assert q2.status == PLAYING
+        queue(q2.fw, PLAYPAUSE)
+        q2.loop(ms=300)
+        assert q2.status == PAUSED
+        link.value = 0
+        q2.loop()
+        hs(q2.fw).running = 0  # the old worker exits on seeing its generation change
+
 
 @pytest.mark.parametrize('status, after', [(PLAYING, PAUSED), (PAUSED, PAUSED), (STOPPED, STOPPED)])
 def test_a_bluetooth_headset_going_pauses_what_plays_and_coming_back_resumes_nothing(q2, status, after):

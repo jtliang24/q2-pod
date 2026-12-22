@@ -232,7 +232,12 @@ def library_page(path):
 HOME_PAGE = 'home_page.bin'
 HOME_GRID = ['home_svview', 'home_bottomview']
 HOME_TEXT = {'playing': 'Now Playing', 'localmusic': 'Library', 'coverflow': 'Coverflow', 'folder': 'Folder',
-             'rockbox': 'Shortcut', 'stream': 'Streaming', 'settings': 'Settings', 'playset': 'Playback', 'sysset': 'System'}
+             'rockbox': 'Shortcut', 'pinned': 'Pinned App', 'stream': 'Streaming', 'settings': 'Settings',
+             'playset': 'Playback', 'sysset': 'System'}
+# 2.0.6's Pinned App row (coverflow_home.c pinned_shown) is in the list, as the payload restacks Home's rows by place,
+# and stays hidden: Display has no row to pin an app on the M1. The carousel's cards are the Q2's stock cards, none of
+# them pinned, so it has none.
+HOME_CARDS = [row for row in ipod.HOME_ROWS if row != 'pinned']
 HOME_LABEL_STYLE = 'srlabel_leftwhite20_style'  # patch/m1plus_offsets.inc STYLE_SCRLABEL_WHITE20L
 CARD_LABEL_STYLE = 'label_centerwhite20_style'  # STYLE_LABEL_WHITE20C
 # Carousel: V1.32's slide_menu card (a CARD square: its 190 px art 23 from the top, the caption at 232), centred
@@ -285,7 +290,7 @@ def home_page(root):
     menu = ['slide_menu', [ipod.UI_W // 2 - 750, menu_y, 1500, CARD],
             {'self_layout': f'default(x={ipod.UI_W // 2 - 750},y={menu_y},w=1500,h={CARD})', 'name': 'slide_menu',
              'min_scale': '1', 'value': '0', 'dirty_rect_tolerance': '4', 'style:normal:bg_color': '#00000000', **hidden},
-            [home_card(row) for row in ipod.HOME_ROWS]]
+            [home_card(row) for row in HOME_CARDS]]
     arrows = [['image', [x, menu_y, ARROW_W, CARD], {'name': name, 'image': name.replace('img_', 'home_'),
                                                     'draw_type': 'center', 'style:normal:y_offset': '-25',
                                                     'clickable': 'true', **hidden}, []]

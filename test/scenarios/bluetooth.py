@@ -28,15 +28,18 @@ for result in (0,-7):
     passed()
 # An incoming link while a link thread waits for the saved device (BT_STATUS) is adopted; auto-link
 # skips while a listed one is connected (BT_AUTOLINK).
-from build import BT_STATUS, BT_AUTOLINK
+from build import BT_STATUS, BT_AUTOLINK, BT_RECEIVE_OPEN
 assert struct.unpack_from('<I',demo,fileoff(demo,BT_STATUS[0]))[0]==jal(payload_syms['headset_status_register'])
 assert struct.unpack_from('<I',demo,fileoff(demo,BT_AUTOLINK[0]))[0]==jal(payload_syms['headset_bt_autolink'])
+# The timer must ask before the receiver page can stop the player. Keep its page argument.
+assert struct.unpack_from('<II',demo,fileoff(demo,BT_RECEIVE_OPEN[0]))==(jal(payload_syms['headset_bt_receive']),0x248460f0)
 
 link=BtLinkMachine([]); link.call(address=payload_syms['headset_status_register'],args=(0,0,0,0),gap=0)
 assert [c[:3] for c in link.calls]==[('btctl_device_status_callback',payload_syms['headset_bt_status'],0)]
 link=BtLinkMachine([(a_mac,5)])  # 5 while the thread's Connect runs
 link.call(address=payload_syms['headset_bt_status'],args=(3,link.string(b_mac),0,0),gap=0)
-assert link.links==[[a_mac,4],[b_mac,3]] and 'device_status' not in [c[0] for c in link.calls]; passed()
+assert link.links==[[a_mac,4],[b_mac,3]] and 'device_status' not in [c[0] for c in link.calls]
+assert link.calls[-1][0]=='stock_loop_futex' and link.calls[-1][2:]==(129,1); passed()
 # Otherwise stock's callback gets the event as libbtctl sent it: not connecting, thread ended or judged,
 # already listed, unpaired, empty list, target connected or not yet taken by the thread (1), a thread
 # for another device, other events.
@@ -46,7 +49,8 @@ for event,links,paired,connecting,saved in ((3,[(a_mac,5)],True,0,a_mac),(3,[(a_
         (4,[(a_mac,5)],True,1,a_mac)):
     link=BtLinkMachine(links,paired,connecting,saved); addr=link.string(b_mac)
     link.call(address=payload_syms['headset_bt_status'],args=(event,addr,0x1234,0x5678),gap=0)
-    assert link.links==[list(x) for x in links] and link.calls[-1]==('device_status',event,addr,0x1234,0x5678)
+    assert link.links==[list(x) for x in links] and link.calls[-2]==('device_status',event,addr,0x1234,0x5678)
+    assert link.calls[-1][0]=='stock_loop_futex' and link.calls[-1][2:]==(129,1)
     passed()
 for links,paired,want in (([],True,1),([],False,0),([(b_mac,3)],True,0),([(b_mac,4)],True,1),
                           ([(b_mac,5)],True,1),([(b_mac,3),(a_mac,5)],True,0)):
@@ -56,6 +60,15 @@ for links,paired,want in (([],True,1),([],False,0),([(b_mac,3)],True,0),([(b_mac
 link=BtLinkMachine([]); link.config['BTAUTO']='0'; link.present.add('/mnt/data/config.ini')  # Auto Reconnect off
 assert link.call(address=payload_syms['headset_bt_autolink'],args=(link.string(a_mac),0,0,0),gap=0)==0
 assert 'checkPairDev' not in [c[0] for c in link.calls]; passed()
+
+# Hide Track Info: stock's send at a track's start reaches libbtctl through ringnav_bt_track (BT_TRACK).
+from build import BT_TRACK
+assert struct.unpack_from('<I',demo,fileoff(demo,BT_TRACK[0]))[0]==jal(payload_syms['ringnav_bt_track'])
+song,nobody=(3,12,200,'Song','Artist','Album','Genre'),(-1,-1,-1,'Q2 Pod',None,None,None)
+track=BtTrackMachine([(a_mac,3)]); track.present.add('/mnt/data/config.ini')
+assert track.send()==[song]
+track.config['BTHAAAAAAAAAAAA']='1'; assert track.send()==[nobody]
+track.links=[[b_mac,3]]; assert track.send()==[song]; passed()
 
 ov=OutputVolumeMachine(); assert ov.output(1)==20  # first connection inherits the current level
 ov.save(65)

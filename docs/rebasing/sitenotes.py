@@ -14,7 +14,7 @@ import bisect, pathlib, re, subprocess, sys, tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'))
 import rebase
-from build import COVER_ROWS
+from build import COVER_ROWS, CUE_SORT_PATHS, DIRECTORY_STRINGS, M3U_STRINGS, PINYIN_APPENDS, QUEUE_ROWS, SORT_DIGITS
 
 SITES = rebase.STOCK_SITES
 HEAD = ("# How to find each stock code address our files name again, at stock {}'s addresses. docs/rebasing.md\n"
@@ -158,9 +158,28 @@ def table(stock, work):
             y = lits[n].value
             if b in bins and bins[b].e.text <= y < bins[b].e.end and not y & 3 and y not in bins[b].v.starts and owner(rel, lines, lits[n].line) not in NOT_SITES:
                 users.setdefault((list(bins).index(b), y), []).append(owner(rel, lines, lits[n].line))
-    # carry_stock_map checks every instruction in a site's span. Keep the six
-    # words patch_cover_rows replaces together when regenerating the table.
-    spans = {('demo', start): 6 * 4 for _, start, *_ in COVER_ROWS}
+    # carry_stock_map checks every instruction in a site's span. Keep the loop
+    # tests and the complete string copy sequences together across rebases.
+    spans = {}
+    for _, start, field, _, push, back, _ in COVER_ROWS:
+        spans['demo', start] = push - start
+        spans['demo', push] = back - push
+        spans['demo', back] = 112 if field == 'REC_NAME' else 8  # folder name copy after the loop
+    for at in PINYIN_APPENDS:
+        spans['demo', at] = 44 if at == PINYIN_APPENDS[-1] else 48
+    for at in CUE_SORT_PATHS:
+        spans['demo', at] = 156  # both path buffers through the gp restore
+    for start, _, _, _, key, jp in SORT_DIGITS:
+        spans['demo', start] = 352 if key == 'folder' and not jp else 348  # through the integer comparison
+    for size, *_ in (*COVER_ROWS, *QUEUE_ROWS):
+        spans['demo', size] = 6 * 4
+    for name, start, path, _ in DIRECTORY_STRINGS:
+        spans['demo', name] = 13 * 4
+        spans['demo', start] = path - start
+        spans['demo', path] = 14 * 4  # through the gp restore
+    for start, end in zip(M3U_STRINGS, M3U_STRINGS[1:]):
+        spans['demo', start] = end - start
+    spans['demo', M3U_STRINGS[-1]] = 16  # release through the loop's delay slot
     rows, loose = [], []
     for (i, y), used in sorted(users.items()):
         b = list(bins)[i]

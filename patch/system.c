@@ -1,5 +1,6 @@
 /* The background polls that keep the Q2 itself well: charge limit, Wi-Fi signal, watchdog and
  * the stall and state records, the standby limit and the boot logo. */
+#include "card_paths.h"
 #include "navigation.h"
 
 /* What the polls keep between passes. */
@@ -67,12 +68,21 @@ int ringnav_dialog_close(void *close, void *dialog) { return (int)idle_add(dialo
  * until the level falls to CHARGE_RESUME; then, or with the limit off, charging is handed back as
  * stock would have it: USB mode's and AirPlay's own choice while their page is open, else on. */
 static void charge_poll(void) {
+    /* Check the cable every UI pass, even between battery readings. A full battery or a
+     * paused USB DAC charge still belongs to this connection. */
+    if (st.charge_once &&
+        (g_usbdet_value != 1 || g_last_otgid || st.charge_unplugs != usb_unplugs())) {
+        st.charge_once = 0;
+        st.charge_at = 0;
+        pod_text(POD_FULL_ONCE);
+    }
     unsigned now = time_now_ms();
     if (st.charge_at && now - st.charge_at < CHARGE_POLL_MS) return;
     st.charge_at =
         now | !now; /* never 0, no poll yet; |1 would eat a millisecond when now is even */
     int level = ringnav_battery_level(), charging = (unsigned)I(g_power_chargestate, 0) - 1 < 2;
-    int hold = st.charge_limit && level > CHARGE_RESUME && (st.charge_held || level >= CHARGE_STOP);
+    int hold = st.charge_limit && !st.charge_once && level > CHARGE_RESUME &&
+               (st.charge_held || level >= CHARGE_STOP);
     if (hold && (!st.charge_held || charging))
         switch_charge_enable(0);
     else if (!hold && st.charge_held)
@@ -176,9 +186,12 @@ int ringnav_wifi_signal(void) {
     text[n > 0 ? n : 0] = 0;
     const char *s = strstr(text, "signal_strength:");
     int pct = 0;
-    if (s)
-        for (s += 16; *s >= '0' && *s <= '9'; ++s) pct = pct * 10 + *s - '0';
-    wifi.dbm = s ? pct - 100 : 0;
+    if (s) {
+        s += sizeof "signal_strength:" - 1;
+        while (*s == ' ' || *s == '\t') ++s;
+        while (pct <= 100 && *s >= '0' && *s <= '9') pct = pct * 10 + *s++ - '0';
+    }
+    wifi.dbm = s && pct <= 100 ? pct - 100 : 0;
     wifi.at = now | !now; /* never 0, not read yet */
     return wifi.dbm;
 }
@@ -529,6 +542,8 @@ static int config_matches(config_reader *old, config_reader *copy, const char *s
         }
         if (!have) break;
         if (boundary) inside = !strncmp(old->line, header, strlen(header));
+        /* Only EOF gets a newline. A full buffer in the middle of a line stays intact. */
+        if (have == 2 && !old->end) have = 1;
         if (config_line(copy) != have || strcmp(old->line, copy->line)) return 0;
     }
     if (!written && (config_line(copy) != 1 || strcmp(copy->line, header) ||
@@ -545,6 +560,18 @@ static int config_whole(const char *path, const char *fresh, const char *section
     if (old.f && fclose(old.f)) ok = 0;
     if (copy.f && fclose(copy.f)) ok = 0;
     return ok;
+}
+/* Stock adds a key or section straight after the last byte: a last line without its newline
+ * (a scrobble.ini written by hand) would run into it, and config_matches refuse every save. */
+static int config_end_line(const char *path) {
+    char last;
+    void *f = fopen(path, "rb+");
+    if (!f) return 0;
+    long size = fseek(f, 0, 2) ? -1 : ftell(f);
+    int ok = size == 0;
+    if (size > 0 && !fseek(f, -1, 2) && fread(&last, 1, 1, f) == 1)
+        ok = last == '\n' || (!fseek(f, 0, 2) && fwrite("\n", 1, 1, f) == 1);
+    return !fclose(f) && ok;
 }
 void sync_directory(const char *path) {
     void *dir = fopen(path, "rb");
@@ -563,7 +590,7 @@ int ringnav_config_write(const char *path, const char *section, const char *key,
         if (*__errno_location() == 2 /* ENOENT */)
             result = stock_config_write_trampoline(path, section, key, value);
     } else if ((unsigned)snprintf(fresh, sizeof fresh, "%s.new", path) < sizeof fresh) {
-        if (toolsCopyFile(path, fresh) >= 0 &&
+        if (toolsCopyFile(path, fresh) >= 0 && config_end_line(fresh) &&
             !stock_config_write_trampoline(fresh, section, key, value) &&
             config_whole(path, fresh, section, key, value) && !rename(fresh, path)) {
             char *slash = strrchr(fresh, '/');
@@ -663,7 +690,8 @@ int ringnav_standby_umount(const char *cmd) {
  * upright by stock ffmpeg; anything but a 320x375 baseline JPEG is refused and LOGO_DST kept. No
  * card file, no LOGO_DST: the stock logo again. The thread keeps ffmpeg and flash off the UI; the
  * poll toasts its failure. */
-#define LOGO_SRC "/mnt/mmc/Q2Pod/boot/boot-logo.jpg"
+#define LOGO_SRC SD_POD "/boot/boot-logo.jpg"
+#define LOGO_OLD SD_OLD "/boot/boot-logo.jpg"
 #define LOGO_DST "/mnt/data/boot-logo.jpg"
 #define LOGO_ROT "/tmp/boot-logo.jpg"
 #define LOGO_MAX (512 * 1024)
@@ -717,19 +745,31 @@ static void *logo_sync(void *unused) {
 #include "m1plus_nav_logo.inc"
 #if !M1PLUS
     const char *err = logo_refused;
-    if (access(LOGO_SRC, 0)) {
-        /* ENOENT on a mounted card only: another error, or a card gone since the mount, keeps it */
+    const char *src = LOGO_SRC;
+    if (card_absent(src)) src = LOGO_OLD;
+    if (access(src, 0)) {
+        /* Only two definite absences clear the internal copy. */
         err = 0;
         if (*__errno_location() == 2 && card_mounted()) unlink(LOGO_DST);
-    } else if ((b = read_all(LOGO_SRC, LOGO_MAX, &n)) && jpeg_size(b, n) == (375u << 16 | 320)) {
+    } else {
+        b = read_all(src, LOGO_MAX, &n);
+        unsigned size = b ? jpeg_size(b, n) : 0;
+        if (strcmp(src, LOGO_OLD) && size != (320u << 16 | 375) && size != (375u << 16 | 320) &&
+            !access(LOGO_OLD, 0)) {
+            free(b);
+            src = LOGO_OLD;
+            b = read_all(src, LOGO_MAX, &n);
+        }
+    }
+    if (b && jpeg_size(b, n) == (375u << 16 | 320)) {
         free(b),
             b = 0; /* landscape: ffmpeg turns it a quarter clockwise (coverflow_art.c's ff_thumb) */
         int pid = fork();
         if (!pid) {
             child_oom_first();
-            execl("/usr/bin/ffmpeg", "/usr/bin/ffmpeg", "-nostdin", "-v", "quiet", "-i", LOGO_SRC,
-                  "-vf", "transpose=1", "-pix_fmt", "yuvj444p", "-q:v", "2", "-f", "mjpeg", "-y",
-                  LOGO_ROT, (char *)0);
+            execl("/usr/bin/ffmpeg", "/usr/bin/ffmpeg", "-nostdin", "-v", "quiet", "-i", src, "-vf",
+                  "transpose=1", "-pix_fmt", "yuvj444p", "-q:v", "2", "-f", "mjpeg", "-y", LOGO_ROT,
+                  (char *)0);
             child_exit(127);
         }
         unsigned left = FF_WAIT_MS;
@@ -747,7 +787,7 @@ static void *logo_sync(void *unused) {
             unlink(LOGO_DST ".tmp"), err = N_("Could not save boot logo");
     }
     free(b);
-    if (err == logo_refused && told_once(LOGO_SRC, LOGO_SEEN, LOGO_SEEN ".tmp"))
+    if (err == logo_refused && told_once(src, LOGO_SEEN, LOGO_SEEN ".tmp"))
         err = 0; /* said at an earlier mount: once a file, not each power-on */
     else if (err != logo_refused)
         unlink(LOGO_SEEN); /* a good logo, or none: the same bad file put back is told again */
@@ -757,14 +797,43 @@ static void *logo_sync(void *unused) {
     pw.logo_busy = 0;
     return 0;
 }
-int card_mounted(void) {
+static int card_mount(void) {
     char m[4096]; /* ponytail: the Q2's few mounts fit (remote.c's card_mounted) */
     void *f = fopen("/proc/mounts", "rb");
     if (!f) return 0;
     unsigned n = fread(m, 1, sizeof m - 1, f);
     fclose(f);
     m[n] = 0;
-    return strstr(m, " /mnt/mmc ") != 0;
+    char *p = strstr(m, " /mnt/mmc ");
+    if (!p) return 0;
+    p += sizeof " /mnt/mmc " - 1;
+    while (*p && *p != ' ') ++p;
+    return !strncmp(p, " ro", 3) ? 1 : 2;
+}
+int card_mounted(void) { return card_mount() != 0; }
+
+/* The UI thread runs this before the first app scan or the mount's sync, whichever comes first.
+ * USB can unmount and remount between logo polls. Forget the edge explicitly then too. */
+static int prepared __attribute__((section(".scratch")));
+static void prepare(int mounted) {
+    if (mounted && !prepared && !pw.logo_busy) {
+        prepared = 1;
+        if (mounted == 2) card_layout();
+    }
+}
+int card_ready(void) {
+    int mounted = g_usblink_status == 2 ? 0 : card_mount();
+    prepare(mounted);
+    return mounted && prepared;
+}
+void card_prepare(void) {
+    if (!prepared) card_ready();
+}
+void card_away(void) {
+    prepared = pw.logo_mounted = pw.logo_at = 0;
+    scrobble_card_away();
+    ratings_card_away();
+    shelf_card_away();
 }
 /* The card's volume (stock's get_mountdev, for USB storage's export and the mount at its end): its
  * largest partition, the one q2mount mounts (tools/build.py Q2MOUNT_SH). Stock took the first, on a
@@ -791,9 +860,11 @@ static void logo_poll(void) {
     if (!g_backlight_status || pw.logo_busy || (pw.logo_at && now - pw.logo_at < CHARGE_POLL_MS))
         return;
     pw.logo_at = now | !now;
-    int mounted = card_mounted();
+    int mounted = g_usblink_status == 2 ? 0 : card_mount();
+    if (!mounted) prepared = 0;
     unsigned long tid;
     if (mounted && !pw.logo_mounted) {
+        prepare(mounted);
         ratings_copy_due(); /* another card, or the copy gone over USB storage */
         pw.logo_busy = 1;
         if (pthread_create(&tid, 0, logo_sync, 0)) {
@@ -802,7 +873,29 @@ static void logo_poll(void) {
         }
         pthread_detach(tid);
     }
-    pw.logo_mounted = mounted;
+    pw.logo_mounted = mounted != 0;
+}
+
+/* V1.39 calls this dialog only after confirming a critically low battery. The next
+ * page powers off. Keep the watchdog running and let stock finish its own shutdown. */
+int ringnav_low_battery(const char *page, const void *ctx) {
+    playback_save();
+    resume_checkpoint();
+    tidal_pause_downloads();
+    return navigator_to_with_context(page, ctx);
+}
+
+/* The pending list is on the card, so a new boot on the charger can offer it too.
+ * Leave the decision to the listener on Tidal Downloads, without starting Wi-Fi. */
+static void offer_downloads(void) {
+    static int offered;
+    if (g_usbdet_value != 1 || g_last_otgid || !pw.logo_mounted || g_usblink_status == 2) {
+        offered = 0;
+    } else if (!offered && !pw.ended && !g_poweroff_state && !st.confirm_win &&
+               !addon_game_front() && usable()) {
+        offered = 1;
+        if (tidal_paused()) toast(tr("Finish paused downloads in Tidal Downloads"));
+    }
 }
 
 /* Every UI loop pass (ui_loop.c ringnav_sleep): Power's settings, then each poll. */
@@ -815,6 +908,7 @@ void power_poll(void) {
     standby_poll();
     card_theme_poll();
     logo_poll();
+    offer_downloads();
     ratings_copy_poll();
     wdt_poll();
     state_poll();

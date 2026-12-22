@@ -7,7 +7,7 @@ writes every failing check, to rekey the list."""
 GAPS = {
     # Classic (1.6.7): its own geometry set boots V1.32 immediates (theme_boot), and its bar, rows, fonts, pane and
     # Library on Home with it; the M1 builds Minimal and Modern only (tools/m1plus.py m1_themes)
-    'cc7d75a39e': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14202 for config,preset in (({},0),({**C,K:'1'},1),({**C,K:'2'},2),({**C,K:'3','HOME':'1'},3),({
+    '0e3b6057a4': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14390 for config,preset in (({},0),({**C,K:'1'},1),({**C,K:'2'},2),({**C,K:'3','HOME':'1'},3),({
     'a361fff5ed': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14223 for preset in range(4):
     'de54ed5ea1': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14291 assert m.config_reads==[('/mnt/data/config.ini','IPOD',key,'0') for key in ('ACCENT','HOME
     '162a1d4cea': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14310 assert gradient({'CLASSIC_LIGHT_ACCENT':'1','THEME':'1'},[red,grey])[1]==[red,grey]; passe
@@ -115,7 +115,7 @@ GAPS = {
     '8be7e3e5e2': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16067 assert lit(au)==0 and half_of(au)!=day and style_color(au,0xff000000,'bg_color')[1]==0xff0
     'cb53aa2336': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16078 m,view,rows=display({'THEME':'1'},setup=classic_light)
     '81801177f7': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16079 assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Classic','Status Bar: Th
-    'e0cfd27827': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16083 for stored,name in ((None,'Classic Blue'),('7','Classic Blue'),('12','Classic Blue'),('4',
+    'f2b12a2d58': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16306 for stored,name in ((None,'Classic Blue'),('7','Classic Blue'),('12','Classic Blue'),('4',
     'a46a4d9b12': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16100 m,view,rows=display({},setup=classic_light); art=m.nodes[view]['children'][11+len(classic_
     '6890356cc7': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16100 m,view,rows=display({},setup=classic_light); art=m.nodes[view]['children'][11+len(classic_
     '81801177f7.2': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16101 assert [row_text(r) for r in m.nodes[view]['children']]==['Theme: Classic','Status Bar: Th
@@ -158,7 +158,7 @@ GAPS = {
     '22458ab634': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16244 for setup in (None,lambda k: k.config.update(THEME=MODERN)):  # Minimal and Modern
     'e339bdb653': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16288 for setup,face in ((lambda k: k.config.update(THEME=MODERN),'default'),(classic_light,'cla
     'ac97b6086a': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16295 for setup,face in ((classic_light,'classic-light'),(lambda k: None,'default'),(lambda k: k
-    '0b91f21f03': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16317 for config,listw,roww,shown in (({'HOME':'1'},375,O['HOME_FULL_ROW'],0),({},O['HOME_SPLIT_
+    '8cfe3deb1d': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16540 for config,listw,roww,shown in (({'HOME':'1'},375,O['HOME_FULL_ROW'],0),({},O['HOME_SPLIT_
     '9585f2ca3d': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16323 for light,paper in (('1',0xffffffff),('0',0xff000000)):
     'd7f4dc6863': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16997 m=classic_light_home(); lib=named(m,m.top,'list_view_homelib'); lview=named(m,m.top,'scrol
     'a8633bce4f': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:16998 sets=named(m,m.top,'list_view_homeset'); assert not m.nodes[lib]['visible'] and m.nodes[li
@@ -177,7 +177,7 @@ GAPS = {
     '4520f6257d.2': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:17019 m.call(O['KEY_RETURN']); assert ltitled()=='Q2 Pod'
     '79715657c2': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:17021 lbefore=list(m.nodes[lview]['children']); m.calls=[]; f,ctx=m.handler(named(m,m.top,'img_l
     'c0c3caab46.2': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:17021 lbefore=list(m.nodes[lview]['children']); m.calls=[]; f,ctx=m.handler(named(m,m.top,'img_l
-    '3279e23861': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:17022 assert m.nodes[lview]['children']==lbefore and len(lbefore)==20 and any(c[0]=='stock_local
+    'dbab9e0f28': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:17255 assert m.nodes[lview]['children']==lbefore and len(lbefore)==20 and any(c[0]=='stock_local
     '3a79e008f0': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:17023 assert m.nodes[lib]['visible'] and ltitled()=='Library'
     '0855bac06c': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:17024 for r in lbefore:
     '26fd422363': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:17026 m.call(O['KEY_RETURN']); assert m.nodes[lst]['visible'] and ltitled()=='Q2 Pod'; passed()

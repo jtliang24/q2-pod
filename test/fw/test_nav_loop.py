@@ -500,6 +500,36 @@ def logo_poll(fw):
     fw.fn('system__logo_poll', None)()
 
 
+def test_the_offer_to_finish_downloads_waits_for_the_card_and_an_unlocked_screen(fw, power):
+    clock = Clock(fw)
+    card = Card(fw, {'/mnt/mmc/.tidal/.paused': b'11\n'})
+    mounts = Mounts(fw, card, mounted=False)
+    offer = fw.fn('system__offer_downloads', None)
+    said = []
+    fw.mock('navigator_to_with_context', lambda page, ctx, *_: said.append(C.string_at(ctx + 8)))
+    fw.var('g_backlight_status', C.c_ubyte).value = 1
+    cable = fw.var('g_usbdet_value', C.c_ubyte)
+    cable.value = 1
+    logo_poll(fw)
+    offer()
+    mounts.set(True)
+    clock.now += O['CHARGE_POLL_MS']
+    logo_poll(fw)
+    locked = fw.var('g_lockscreen_pageflag', C.c_ubyte)
+    locked.value = 1
+    offer()
+    assert not said
+    locked.value = 0
+    offer()
+    offer()
+    assert said == [b'Finish paused downloads in Tidal Downloads']
+    cable.value = 0
+    offer()
+    cable.value = 1
+    offer()
+    assert len(said) == 2 and not fw.calls('fw_sem_post')
+
+
 def test_the_card_mounting_lit_syncs_the_logo(fw, power):
     clock = Clock(fw)
     card = Card(fw, {LOGO_SRC: jpeg(320, 375)})
@@ -706,7 +736,7 @@ def test_standby_unmount_retries_then_remounts_read_only_and_detaches(fw, fails,
 
 
 # The card's copy of the ratings (docs/internals.md#ratings).
-RC_FILE, RC_MINE = '/mnt/mmc/.ratings.tsv', '/mnt/data/ringnav-ratings-card'
+RC_FILE, RC_MINE = '/mnt/mmc/.q2/data/ratings.tsv', '/mnt/data/ringnav-ratings-card'
 RC_HEADER = b'#song\thearts\tpath\tcue_start\n#album\thearts\tname\talbum_artist\tfolder\n#artist\thearts\tname\n'
 
 
@@ -1099,6 +1129,17 @@ def test_a_shorter_copy_keeps_the_longer_one_as_dot_1(fw, st):
     assert lib.run()
     assert lib.card.files[RC_FILE + '.1'] == longer
     assert lib.copy() == RC_HEADER + b'song\t3\t/mnt/mmc/a.flac\t\n' + rc_end(longer)
+
+
+def test_a_failed_migration_rotates_ratings_at_the_root_only(fw, st):
+    path = '/mnt/mmc/.ratings.tsv'
+    longer = RC_HEADER + b'x\n' * 6
+    lib = Library(fw, {path: longer})
+    lib.song(b'/mnt/mmc/a.flac')
+    lib.rate(b'/mnt/mmc/a.flac', 3)
+    assert lib.run() and lib.card.files[path + '.1'] == longer
+    assert lib.card.files[path] == RC_HEADER + b'song\t3\t/mnt/mmc/a.flac\t\n' + rc_end(longer)
+    assert RC_FILE not in lib.card.files and RC_FILE + '.1' not in lib.card.files
 
 
 def test_a_dot_1_with_more_lines_still_is_kept(fw, st):

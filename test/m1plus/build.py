@@ -187,7 +187,7 @@ def boot_check(s90play=None):
             (r/'ran').write_text(''); (r/'order').write_text('')
             for marker in ready: marker.write_text('left by the preceding Bluetooth helpers\n')
             subprocess.run(['sh', '-c', script, 'S90play', 'start'], check=True, env=dict(os.environ, PATH=f'{r}/bin:' + os.environ['PATH']))
-            assert config.read_bytes() == saved_config
+            assert (config.read_bytes() if config.exists() else None) == saved_config
             ran = (r/'ran').read_text().split()
             assert all(not marker.exists() if any(p.startswith(f'{r}/mnt/mmc/.') for p in ran) else marker.exists() for marker in ready)
             return ran, target.exists() and target.read_text().strip()
@@ -221,6 +221,22 @@ def boot_check(s90play=None):
         assert (beat/'q2-beat.log').read_text() == 'exit 0\n'
         for bad in ('x/../beat', 'Beat', 'a b', '.beat', 'beat;x'):  # an id valid_id would refuse runs nothing
             target.write_text(bad); assert boot(False, False) == (['demo'], bad.strip())
+        # A Boot to app can move before the player starts. Its working directory and environment
+        # agree on both paths, even with an older installation alongside it.
+        target.write_text('beat')
+        (beat/'q2app').write_text('takeover=1\nrelocatable=1\r\n')
+        exe(beat/'q2-beat', f'[ "$PWD" = "$Q2_APP_DIR" ] && pwd >> {r}/ran; exit 0')
+        assert boot(False, False) == ([str(beat), 'demo'], 'beat')
+        (r/'proc/mounts').write_text(f'/dev/mmcblk0p1 {r}/mnt/mmc vfat rw 0 0\n')
+        nested = r/'mnt/mmc/.q2/apps/beat'
+        assert boot(False, False) == ([str(nested), 'demo'], 'beat') and not beat.exists()
+        beat.mkdir()
+        exe(beat/'q2-beat', f'pwd >> {r}/ran')
+        (beat/'q2app').write_text('takeover=1\n')
+        assert boot(False, False) == ([str(nested), 'demo'], 'beat')
+        (nested/'q2app').write_text('takeover=1\nrelocatable=0\n')
+        assert boot(False, False) == ([str(beat), 'demo'], 'beat')
+        (r/'proc/mounts').write_text('')
         shutil.rmtree(beat)
         target.unlink()
         # a takeover app's row: the app, then Q2 Pod again, as often as it is taken; the flag is gone after
@@ -271,6 +287,15 @@ if [ -e {r}/hang ]; then echo $$ > {video_pid}; exec sleep 30; fi
         target.write_text('rockbox')
         assert order(False, True, 1) == [*shown, *session]
         assert order(True, True) == [*shown, 'demo']
+        # Reduce Motion (config.ini's REDUCEMOTION=1 alone): nothing of it, and Play/Pause held is read as with no GIF
+        for line, plays in (('REDUCEMOTION=1', False), ('REDUCEMOTION=0', True), ('#REDUCEMOTION=1', True), ('REDUCEMOTION=10', True)):
+            was = saved_config; saved_config = was + f'{line}\nNPANIM=1\n'.encode(); config.write_bytes(saved_config)
+            assert order(False, True, 1) == [*(shown if plays else []), *session], line
+            assert order(True, True) == [*(shown if plays else []), 'demo'], line
+            config.write_bytes(was); saved_config = was
+        config.unlink(); saved_config = None                      # no config.ini yet: as off
+        assert order(False, True, 1) == [*shown, *session]
+        saved_config = was; config.write_bytes(was)
         for bad in ('c\nwave.gif', '../x\n', ''):
             mark.write_text(bad)
             assert order(False, True, 1) == session
@@ -2213,7 +2238,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its
     # arrows, and Split's placeholder.
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
-    added |= {xx+f'home_card_{row}{s}.png' for row in m1ipod.HOME_ROWS for s in ('', '_down')}
+    added |= {xx+f'home_card_{row}{s}.png' for row in m1plus_ipod.HOME_CARDS for s in ('', '_down')}  # no Pinned App card (unported)
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)  # Centred 1.x (upstream 8a4f0b06)
     replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
@@ -2246,12 +2271,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         # its own (Phase 4.5 fixes, item 3: not Favorites' heart, whatever the Shortcut's target).
         card = lambda n: pathlib.Path(new[xx+f'home_card_{n}.png']).read_bytes()
         art_of = lambda n: m1ipod.sized_art(pathlib.Path(old[xx+n]).read_bytes(), m1plus_ipod.CARD_ART)
-        assert set(m1ipod.HOME_ROWS) == {*m1plus_ipod.HOME_CARD_ART, 'rockbox'}
+        assert set(m1plus_ipod.HOME_CARDS) == {*m1plus_ipod.HOME_CARD_ART, 'rockbox'}
         for s in ('', '_down'):
             for row, art in m1plus_ipod.HOME_CARD_ART.items():
                 assert card(row+s) == art_of(f'{art}{s}.png'), row+s
             assert card('rockbox'+s) == m1plus_ipod.home_card_shortcut(down=bool(s))
-            assert all(m1ipod.png_header(card(row+s)) == (m1plus_ipod.CARD_ART,)*2 + (8, 6) for row in m1ipod.HOME_ROWS)
+            assert all(m1ipod.png_header(card(row+s)) == (m1plus_ipod.CARD_ART,)*2 + (8, 6) for row in m1plus_ipod.HOME_CARDS)
         assert card('rockbox') != card('rockbox_down') and card('rockbox') != art_of('fav.png')
         logo_new = pathlib.Path(new[logo]).read_bytes()
         assert sha(logo_new) == manifest['logo_sha256'] and (logo not in differ) == (manifest['logo_source'] == 'stock')
@@ -2416,6 +2441,8 @@ def validate_assets(directory):
     for path in WEB:  # Wi-Fi transfer's page: English, folder uploads
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == patch_web(path, old)
+        if path.endswith('/jquery.fileupload.js'):
+            assert re.search(rb'\bfile,\s*file\.uploadName \|\| file\.name\s*\);', new)  # raw filename in FormData.append
         assert changed[path] == dict(original_sha256=sha(old), sha256=sha(new))
     q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()  # the safe file-manager CGI replaces all five stock CGIs
     for n in ('create', 'delete', 'list', 'download', 'upload'):
@@ -2710,7 +2737,7 @@ def validate_assets(directory):
             assert shade[1] == [x, y + BC_ART - 50, BC_ART, 50] and shade[2] == decode(original)[3][1][2]
             assert title[1] == [x + BC_TITLE_PAD, y + BC_ART - 50 + 11, BC_ART - 2 * BC_TITLE_PAD, 28] and title[2] == decode(original)[3][2][2]
             continue
-        if short == HOME_PAGE:  # seven rows with the stock names, beside the art; bytes equal patch_asset above
+        if short == HOME_PAGE:  # eight rows with the stock names, beside the art; bytes equal patch_asset above
             art, (lv, lg, _, [sv]), (sl, sg, sp, [ss]), *carousel = root[3]
             assert lv == 'list_view' and sv[0] == 'scroll_view' and art[2]['name'] == 'img_homeart'
             # The Settings list: stock's Playback and System setting rows (stock binds them; their
@@ -2729,7 +2756,7 @@ def validate_assets(directory):
                 # Labels end before the chevron's glyph; longer ones scroll (only_focus) or end in an ellipsis.
                 assert label[1][0] + label[1][2] == image[1][2] - HOME_LABEL_END and label[1][2] >= 100
                 assert label[2]['only_focus'] == 'true' and label[2]['ellipses'] == 'true'
-            assert [r[3][0][2].get('text') for r in sv[3]] == [None, 'Library', 'Cover Flow', None, 'Rockbox', None, 'Settings']
+            assert [r[3][0][2].get('text') for r in sv[3]] == [None, 'Library', 'Cover Flow', None, 'Rockbox', None, None, 'Settings']
             assert lg == [0, HOME_TOP, HOME_LIST_W, 7*SET0.home_row] and HOME_TOP + 7*SET0.home_row <= BOTTOM - HOME_TOP
             # Home: Carousel's: stock's carousel and arrows after the lists, hidden and taking no taps
             # until chosen (coverflow_home_layout); its cards stock's in their places, Library's label

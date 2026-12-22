@@ -35,7 +35,7 @@ extern void albumskip_loaded(void *, int); /* albumskip.c */
 _Static_assert(QUEUE_LIMIT <= 65536, "group and rank must fit in 16 bits");
 typedef struct {
     unsigned index;
-    unsigned short group, track; /* scratch for make_order */
+    unsigned short group, track; /* scratch for make_order and moving a group */
 } entry;
 typedef struct {
     void *record;
@@ -344,6 +344,11 @@ __asm__(".set noreorder\n.globl ringnav_ts_read\nringnav_ts_read:\n"
         "lw $v0, 16($sp)\nlw $ra, 28($sp)\njr $ra\naddiu $sp, $sp, 32\n.set reorder\n");
 #endif
 static void *queue(void) { return P(mcl_pdeqplaylist, 0); }
+static void *rec_at(int at) {
+    void *q = queue();
+    return q && at >= 0 && (unsigned)at < deque_size(q) ? deque_at(q, (unsigned)at) : 0;
+}
+static const char *track_path(void *r) { return r && I(r, REC_TYPE) == 8 ? P(r, REC_PATH) : 0; }
 static void close_preload(void) {
     if (M(MCL_PRELOAD) == 1 && M(MCL_FD) != -1) send(M(MCL_FD), "{mcl-closegapless\\null}", 23, 0);
     M(MCL_PRELOAD) = 0;
@@ -357,9 +362,7 @@ typedef struct {
     unsigned mode;
 } folder_speed;
 
-static const char *track_path(int at);
-static int speed_folder(int at, char folder[1024]) {
-    const char *p = track_path(at);
+static int speed_folder(const char *p, char folder[1024]) {
     if (!p || *p != '/') return 0;
     const char *end = strrchr(p, '/');
     unsigned n = (unsigned)(end - p) + 1;
@@ -374,10 +377,10 @@ static void speed_file(char path[80], const char *folder) {
                 fnv(FNV_SEED, (const unsigned char *)folder));
 }
 
-static unsigned speed_read(int at) {
+static unsigned speed_read(const char *track) {
     char folder[1024], path[80];
     folder_speed saved;
-    if (!speed_folder(at, folder)) return 0;
+    if (!speed_folder(track, folder)) return 0;
     speed_file(path, folder);
     return blob_io(path, path, &saved, sizeof saved, 0) && saved.folder[1023] == 0 &&
                    !strcmp(saved.folder, folder) && saved.mode < 4
@@ -385,7 +388,9 @@ static unsigned speed_read(int at) {
                : 0;
 }
 
-void playback_speed_start(void) { g_playspeed_mode = (unsigned char)speed_read(M(MCL_POS)); }
+void playback_speed_start(void) {
+    g_playspeed_mode = (unsigned char)speed_read(track_path(rec_at(M(MCL_POS))));
+}
 /* A track's start: its folder's speed, sent to the decoder, which keeps the last track's otherwise.
  */
 void playback_track_speed(void) {
@@ -402,7 +407,7 @@ int ringnav_speed(int mode) {
         playback_speed_start();
         return stock_speed_trampoline(g_playspeed_mode);
     }
-    if (!speed_folder(M(MCL_POS), saved.folder)) { /* no folder (a Tidal stream): this track only */
+    if (!speed_folder(track_path(rec_at(M(MCL_POS))), saved.folder)) { /* stream: this track only */
         g_playspeed_mode = (unsigned char)mode;
         close_preload();
         return stock_speed_trampoline(mode);
@@ -421,23 +426,11 @@ int ringnav_speed(int mode) {
     return stock_speed_trampoline(mode);
 }
 
+/* mclStartPlayer and mcl_open_preload copy REC_PATH, whatever the record's type, into a 0x600
+ * stack buffer, then expand each } to %0x7d in place, unbounded (player_no_room). */
+static int no_room(void *r) { return r && player_no_room(P(r, REC_PATH)); }
 /* A local track whose MP4 index would not fit in RAM (mp4_fits) is never opened: the decoder
  * would take the whole device down with it, at boot again through Memory Playback. */
-static void *rec_at(int at) {
-    void *q = queue();
-    return q && at >= 0 && (unsigned)at < deque_size(q) ? deque_at(q, (unsigned)at) : 0;
-}
-static const char *track_path(int at) {
-    void *r = rec_at(at);
-    return r && I(r, REC_TYPE) == 8 ? P(r, REC_PATH) : 0;
-}
-/* Nor, silently, is a path stock's player has no room for: mclStartPlayer and mcl_open_preload
- * copy the record's REC_PATH, whatever its type, into a 0x600 stack buffer, then expand each } to
- * %0x7d in place, unbounded (player_no_room). */
-static int no_room(int at) {
-    void *r = rec_at(at);
-    return r && player_no_room(P(r, REC_PATH));
-}
 static int
     too_long; /* set where mclStartPlayer runs, maybe off the UI thread; toasted by the poll */
 /* The file the player holds: the last one started. A start closes it before it opens the next, yet
@@ -449,9 +442,10 @@ static int
 static char started[1024];
 static void *refused; /* the queue record last refused here, until a start fits (next_song) */
 int playback_start_fits(void) {
-    const char *path = track_path(M(MCL_POS));
-    refused = rec_at(M(MCL_POS));
-    if (no_room(M(MCL_POS))) return 0;
+    void *r = rec_at(M(MCL_POS));
+    refused = r;
+    if (no_room(r)) return 0;
+    const char *path = track_path(r);
     if (path && strcmp(path, started) && !mp4_start_fits(path, started)) {
         too_long = 1;
         return 0;
@@ -464,9 +458,9 @@ int playback_start_fits(void) {
 int ringnav_open_preload(void) {
     /* A gapless handoff does not run player_initconfig: reopen at a speed boundary. A track too
      * long to open goes through mclStartPlayer, whose hook declines it. */
-    const char *path = track_path(M(MCL_PREPOS));
-    if (speed_read(M(MCL_PREPOS)) != g_playspeed_mode || (path && !mp4_fits(path)) ||
-        no_room(M(MCL_PREPOS))) {
+    void *r = rec_at(M(MCL_PREPOS));
+    const char *path = track_path(r);
+    if (no_room(r) || speed_read(path) != g_playspeed_mode || (path && !mp4_fits(path))) {
         M(MCL_PRELOAD) = -1; /* stock's failed attempt: do not rescan on every auto-change tick */
         return 1;
     }
@@ -543,25 +537,32 @@ static void make_order(entry *v) {
         for (unsigned i = 0; i < n; ++i) v[s.ranks[i]] = (entry){ .index = i };
         return;
     }
-    for (unsigned i = 0; i < n; ++i) v[i] = (entry){ .index = i };
-    if (s.shuffle != 2) shuffle(v, n);
-    if (s.shuffle == 1) return;
+    if (s.shuffle == 2) {
+        /* Songs in Album keeps first-occurrence group order. Set the counts to zero
+         * in the same pass, before shuffling the tracks. */
+        for (unsigned i = 0; i < n; ++i)
+            v[i] = (entry){ .group = s.groups[i], .track = (unsigned short)i };
+    } else {
+        for (unsigned i = 0; i < n; ++i) v[i] = (entry){ .index = i };
+        shuffle(v, n);
+        if (s.shuffle == 1) return;
 
-    /* Each group's first queue index picks its place in the permutation. Line up the tracks
-     * in track order, or give them a separate draw starting with the first permutation. */
-    int songs = s.shuffle == 2 || s.shuffle == 4;
-    for (unsigned i = 0; i < n; ++i) {
-        unsigned track = songs ? v[i].index : i;
-        entry *e = &v[songs ? i : s.ranks[i]];
-        e->track = (unsigned short)track;
-        e->group = (unsigned short)v[s.groups[track]].index;
+        /* Each group's first queue index picks its place in the permutation. Line up the tracks
+         * in track order, or give them a separate draw starting with the first permutation. */
+        int songs = s.shuffle == 4;
+        for (unsigned i = 0; i < n; ++i) {
+            unsigned track = songs ? v[i].index : i;
+            entry *e = &v[songs ? i : s.ranks[i]];
+            e->track = (unsigned short)track;
+            e->group = (unsigned short)v[s.groups[track]].index;
+        }
+        for (unsigned i = 0; i < n; ++i) v[i].index = 0;
     }
-    if (songs) shuffle(v, n);
+    if (s.shuffle == 2 || s.shuffle == 4) shuffle(v, n);
 
     /* Stable counting sort by group. The permutation's index words are free for the counts,
      * then the start of each group, finally the play order. A count can reach 65,536, but
      * each destination fits in 16 bits. */
-    for (unsigned i = 0; i < n; ++i) v[i].index = 0;
     for (unsigned i = 0; i < n; ++i) ++v[v[i].group].index;
     for (unsigned i = 0, start = 0; i < n; ++i) {
         unsigned count = v[i].index;
@@ -597,23 +598,23 @@ static int group_queue(void *q, int keep) {
         playback_clear();
         return 0;
     }
-    unsigned char *oldseen = s.seen;
-    unsigned *oldhistory = s.history;
-    unsigned oldn = s.n, oldhn = s.hn;
     /* The cycle's storage holds the grouping sort first. A queue_row fits in an entry on
      * the Q2, but may be larger on a 64-bit host. */
     entry *order = calloc(n + 1, sizeof *order),
           *cycle =
               calloc(n + 1, sizeof(queue_row) > sizeof(entry) ? sizeof(queue_row) : sizeof(entry));
     unsigned short *groups = calloc(n + 1, 2 * sizeof *groups);
-    unsigned char *seen = calloc(n + 1, sizeof *seen);
-    unsigned *hist = calloc(HISTORY_LIMIT, sizeof *hist), *id = calloc(n + 1, sizeof *id);
-    if (!order || !cycle || !groups || !seen || !hist || !id) {
+    /* Inserts and deletes already remapped the played marks to the new size. The history
+     * has a fixed capacity, even when changing queues. */
+    int reuse = keep && n == s.n;
+    unsigned char *seen = reuse ? s.seen : calloc(n + 1, sizeof *seen);
+    if (!s.history) s.history = calloc(HISTORY_LIMIT, sizeof *s.history);
+    unsigned *id = calloc(n + 1, sizeof *id);
+    if (!order || !cycle || !groups || !seen || !s.history || !id) {
         free(order);
         free(cycle);
         free(groups);
-        free(seen);
-        free(hist);
+        if (!reuse) free(seen);
         free(id);
         playback_clear(); /* every caller ends advanced play: no older queue's snapshot stays */
         return 0;
@@ -627,16 +628,13 @@ static int group_queue(void *q, int keep) {
     s.cycle = cycle;
     s.groups = groups;
     s.ranks = groups + n;
-    s.seen = seen;
-    s.history = hist;
-    s.n = n;
-    s.hn = keep ? oldhn : 0;
-    if (keep) {
-        memcpy(hist, oldhistory, oldhn * sizeof *hist);
-        memcpy(seen, oldseen, (oldn < n ? oldn : n) * sizeof *seen);
+    if (!reuse) {
+        if (keep) memcpy(seen, s.seen, (s.n < n ? s.n : n) * sizeof *seen);
+        free(s.seen);
+        s.seen = seen;
     }
-    free(oldseen);
-    free(oldhistory);
+    s.n = n;
+    if (!keep) s.hn = 0;
     /* Shuffle Songs needs groups only for group repeat. Otherwise borrow both empty orders
      * for the group lookup and the records. Only modes that keep track order need a sort. */
     queue_row *rows = s.shuffle == 1 && !category_repeat() ? 0 : (void *)cycle;
@@ -647,11 +645,34 @@ static int group_queue(void *q, int keep) {
         if (rows) rows[i] = (queue_row){ r, i };
     }
     if (rows && (!s.shuffle || s.shuffle == 3)) {
-        qsort(rows, n, sizeof *rows, group_before);
+        /* An album or folder already in play order needs only the adjacent checks. */
+        for (unsigned i = 1; i < n; ++i)
+            if (group_before(rows + i - 1, rows + i) > 0) {
+                qsort(rows, n, sizeof *rows, group_before);
+                break;
+            }
         for (unsigned i = 0; i < n; ++i) s.ranks[rows[i].ordinal] = (unsigned short)i;
     }
     s.dirty = 1;
     return 1;
+}
+/* The first order entry from i on that plays queue index x; s.n when none does. */
+static unsigned order_find(unsigned i, unsigned x) {
+    while (i < s.n && s.order[i].index != x) ++i;
+    return i;
+}
+/* Order entry i moves back to place to, the entries from to on one place later. */
+static void move_back(unsigned i, unsigned to) {
+    if (i <= to) return;
+    entry t = s.order[i];
+    memmove(s.order + to + 1, s.order + to, (i - to) * sizeof t);
+    s.order[to] = t;
+}
+/* The next draw overwrites the previous order, so exchange buffers without copying it. */
+static void swap_orders(void) {
+    entry *old = s.order;
+    s.order = s.cycle;
+    s.cycle = old;
 }
 static int rebuild(int keep) {
     if (!group_queue(queue(), keep)) return 0;
@@ -660,32 +681,40 @@ static int rebuild(int keep) {
     unsigned char *seen = s.seen;
     unsigned short *groups = s.groups;
     make_order(order);
-    unsigned at = (unsigned)M(MCL_POS), k = 0;
+    unsigned at = (unsigned)M(MCL_POS);
     if (at < n) {
         if (!keep) history(at);
-        if (s.shuffle >= 3) {
-            /* Finish the current category before the other shuffled categories; keep its
-             * track order, even when the playing track is halfway through that category. */
-            for (unsigned i = 0; i < n; ++i)
-                if (groups[order[i].index] == groups[at]) cycle[k++] = order[i];
-            for (unsigned i = 0; i < n; ++i)
-                /* NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): order permutes 0..n-1 */
-                if (groups[order[i].index] != groups[at]) cycle[k++] = order[i];
-            memcpy(order, cycle, n * sizeof *order);
+        int pin = keep == 2 || (keep && s.shuffle == 1);
+        unsigned current = pin && s.shuffle < 2 ? 0 : order_find(0, at);
+        if (s.shuffle >= 2) {
+            /* make_order leaves each category in one run. Move only that run and the
+             * tracks before it to finish the current category first in a group shuffle. */
+            unsigned first = current;
+            while (first && groups[order[first - 1].index] == groups[at]) --first;
+            if (s.shuffle >= 3 && first) {
+                unsigned end = current + 1;
+                while (end < n && groups[order[end].index] == groups[at]) ++end;
+                unsigned count = end - first;
+                memcpy(cycle, order + first, count * sizeof *order);
+                memmove(order + count, order, first * sizeof *order);
+                memcpy(order, cycle, count * sizeof *order);
+                current -= first;
+                first = 0;
+            }
+            if (s.shuffle == 2 || s.shuffle == 4) {
+                move_back(current, first);
+                current = first;
+            }
         }
-        if (s.shuffle == 2 || s.shuffle == 4) {
-            unsigned first = 0, current = 0;
-            while (first < n && groups[order[first].index] != groups[at]) ++first;
-            while (current < n && order[current].index != at) ++current;
-            entry playing = order[current];
-            for (; current > first; --current) order[current] = order[current - 1];
-            order[first] = playing;
-        }
-        if (s.shuffle == 1 || keep == 2) {
+        if (s.shuffle == 1 && !keep) {
+            /* A fresh Shuffle Songs has no played entries to partition. */
+            move_back(current, 0);
+            s.cursor = 0;
+        } else if (pin) {
             /* Shuffle All, and an edit's new order (keep 2: Add to Queue, Play Next, a delete),
              * pin the current occurrence between visited and remaining entries, so nothing
              * unplayed is left behind the cursor. */
-            k = 0;
+            unsigned k = 0;
             for (unsigned i = 0; i < n; ++i)
                 if (order[i].index != at && seen[order[i].index]) cycle[k++] = order[i];
             s.cursor = k;
@@ -693,14 +722,10 @@ static int rebuild(int keep) {
             for (unsigned i = 0; i < n; ++i)
                 /* NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): order permutes 0..n-1 */
                 if (order[i].index != at && !seen[order[i].index]) cycle[k++] = order[i];
-            memcpy(order, cycle, n * sizeof *order);
+            swap_orders();
         } else {
-            for (unsigned i = 0; i < n; ++i)
-                if (order[i].index == at) {
-                    s.cursor = i;
-                    break;
-                }
-            for (unsigned i = 0; i < s.cursor; ++i) seen[order[i].index] = 1;
+            s.cursor = current;
+            for (unsigned i = 0; i < current; ++i) seen[order[i].index] = 1;
         }
         seen[at] = 1;
     } else if (s.cursor >= n) /* the playing last row deleted: the cursor stays inside the order */
@@ -708,9 +733,9 @@ static int rebuild(int keep) {
     /* Draw the following cycle on commit, never in the preload/peek path. With Shuffle Off
      * only an edit's pin (keep 2) has changed the order since the draw. */
     if (s.shuffle || keep == 2)
-        make_order(cycle);
+        make_order(s.cycle);
     else
-        memcpy(cycle, order, n * sizeof *cycle);
+        memcpy(s.cycle, s.order, n * sizeof *s.cycle);
     return 1;
 }
 /* Stock's own queue edit (View Queue's delete) takes entries out behind advanced play, so its
@@ -726,11 +751,19 @@ static int follow_queue(void) {
     if (m == s.n) return 0;
     if (pthread_self() != ui_thread) return 1;
     close_preload();
-    unsigned *map = ids && m < s.n ? calloc(s.n + 1, sizeof *map) : 0;
-    for (unsigned i = 0; map && i < s.n; ++i)
-        map[i] = j < m && rec_id(deque_at(queue(), j)) == ids[i] ? j++ : ~0u;
+    /* Either rebuild replaces ids. Reuse each slot as soon as its old key is consumed. */
+    unsigned *map = m < s.n ? ids : 0;
+    if (map) {
+        unsigned key = m ? rec_id(deque_at(queue(), 0)) : 0;
+        for (unsigned i = 0; i < s.n; ++i) {
+            if (j < m && key == map[i]) {
+                map[i] = j++;
+                if (j < m) key = rec_id(deque_at(queue(), j));
+            } else
+                map[i] = ~0u;
+        }
+    }
     if (!map || j != m) {
-        free(map);
         s.npend = 0;
         s.active = rebuild(0);
         return 0;
@@ -745,7 +778,6 @@ static int follow_queue(void) {
     for (unsigned i = 0; i < s.npend; ++i)
         if (s.pend[i] < s.n && map[s.pend[i]] != ~0u) s.pend[k++] = map[s.pend[i]];
     s.npend = k;
-    free(map);
     s.n = m;
     unsigned at = (unsigned)M(MCL_POS);
     /* the playing entry gone, stock's position names the one after it: Previous comes back here */
@@ -902,25 +934,14 @@ int playback_successor(int automatic) {
     }
     return s.next_value;
 }
-/* The first order entry from i on that plays queue index x; s.n when none does. */
-static unsigned order_find(unsigned i, unsigned x) {
-    while (i < s.n && s.order[i].index != x) ++i;
-    return i;
-}
-/* Order entry i moves back to place to, the entries from to on one place later. */
-static void move_back(unsigned i, unsigned to) {
-    entry t = s.order[i];
-    for (; i > to; --i) s.order[i] = s.order[i - 1];
-    s.order[to] = t;
-}
 /* A Play Next pick plays now: its order entry moves immediately after the cursor, leaving other
  * order intact, even when the order sorted it before the cursor (already marked seen). */
 static void play_now(unsigned next) {
     unsigned i = order_find(0, next);
     if (i < s.cursor) {
         entry t = s.order[i];
-        for (; i < s.cursor; ++i) s.order[i] = s.order[i + 1];
-        s.order[i] = t;
+        memmove(s.order + i, s.order + i + 1, (s.cursor - i) * sizeof t);
+        s.order[s.cursor] = t;
         --s.cursor;
     } else if (i > s.cursor && i < s.n) {
         move_back(i, s.cursor + 1);
@@ -936,7 +957,7 @@ static void commit(unsigned next, int replay) {
     if (pend_take(next)) play_now(next);
     unsigned i = order_find(s.cursor + 1, next), from = s.cursor + 1;
     if ((i == s.n || s.seen[next]) && !replay) {
-        memcpy(s.order, s.cycle, s.n * sizeof *s.order);
+        swap_orders();
         memset(s.seen, 0, s.n * sizeof *s.seen);
         make_order(s.cycle);
         i = order_find(0, next);
@@ -1376,8 +1397,21 @@ int playback_group_skip(int forward) {
          * past the track left; it moves in front of it, so the groups between still play. A plain
          * ordered Repeat All round is left as it was. */
         if (s.cursor > left && (s.shuffle || s.repeat != 5)) {
-            for (unsigned i = s.cursor, to = left; i < s.n; ++i)
-                if (s.groups[s.order[i].index] == group) move_back(i, to++);
+            /* A queue edit can split a group. Collect its tracks in the spare half
+             * of the order, then the displaced tracks, preserving both orders. */
+            unsigned to = left, end = s.cursor;
+            for (unsigned i = s.cursor; i < s.n; ++i) {
+                unsigned x = s.order[i].index;
+                if (s.groups[x] == group) {
+                    s.order[to++].track = (unsigned short)x;
+                    end = i + 1;
+                }
+            }
+            for (unsigned i = left; i < end; ++i) {
+                unsigned x = s.order[i].index;
+                if (s.groups[x] != group) s.order[to++].track = (unsigned short)x;
+            }
+            for (unsigned i = left; i < end; ++i) s.order[i].index = s.order[i].track;
             s.cursor = left;
         }
         for (unsigned i = 0; i < s.n; ++i)
@@ -1433,9 +1467,27 @@ void playback_insert(unsigned at, unsigned n, int next) {
         for (unsigned i = n < PEND_LIMIT ? n : PEND_LIMIT; i-- > 0;) pend_front(at + i);
     playback_save();
 }
-/* Reverses the queue's rows [from, to). */
-static void reverse_rows(void *queue, unsigned from, unsigned to) {
-    while (from + 1 < to) song_swap(queue, from++, deque_at(queue, --to));
+/* Exchange two adjacent runs in place. Save one whole owning row, then fill the gap
+ * from the row left positions ahead, wrapping at the end. Each cycle visits one
+ * residue class modulo gcd(left, right), so consecutive starts cover every row. */
+static void rotate_rows(void *queue, unsigned at, unsigned left, unsigned right) {
+    if (!left || !right) return;
+    char saved[REC_SIZE];
+    unsigned remaining = left + right;
+    for (unsigned start = 0; remaining; ++start) {
+        unsigned i = start;
+        void *gap = deque_at(queue, at + i);
+        memcpy(saved, gap, REC_SIZE);
+        for (;;) {
+            --remaining;
+            i = i < right ? i + left : i - right;
+            if (i == start) break;
+            void *row = deque_at(queue, at + i);
+            memcpy(gap, row, REC_SIZE);
+            gap = row;
+        }
+        memcpy(gap, saved, REC_SIZE);
+    }
 }
 /* Play Next or Add: the tracks land at pos+1 (next) or the end, and every queue index moves with
  * them. The stock side (deque, shuffle pool, last pick, previous index, gapless preload) is kept
@@ -1444,14 +1496,13 @@ static void reverse_rows(void *queue, unsigned from, unsigned to) {
 unsigned playback_queue_insert(void *queue, void *add, int next) {
     unsigned size = deque_size(queue), n = deque_size(add), pos = (unsigned)M(MCL_POS);
     unsigned at = next && pos < size ? pos + 1 : size;
+    if (!n) return at;
     void *pool = P(MCL_POOL, 0);
     for (unsigned i = 0; i < n; ++i) _deque_push_back(queue, deque_at(add, i));
     /* Play Next turns the new rows, the only copies, from the end to at in place: rebuilding the
      * deque held a library-wide queue twice, and two copies of 47,283 songs got demo OOM-killed. */
     if (at < size) {
-        reverse_rows(queue, at, size);
-        reverse_rows(queue, size, size + n);
-        reverse_rows(queue, at, size + n);
+        rotate_rows(queue, at, size - at, n);
         /* An append leaves every old index in place, even with a full shuffle pool. */
         for (unsigned i = 0, count = deque_size(pool); i < count; ++i) {
             int *index = deque_at(pool, i);
@@ -1486,8 +1537,7 @@ int playback_queue_remove(unsigned at) {
     unsigned size = q ? deque_size(q) : 0, pos = (unsigned)M(MCL_POS), k = 0;
     if (at >= size || at == pos) return 0;
     close_preload();
-    reverse_rows(q, at, size);
-    reverse_rows(q, at, size - 1);
+    rotate_rows(q, at, 1, size - at - 1);
     deque_pop_back(q);
     unsigned n = pool ? deque_size(pool) : 0;
     for (unsigned i = 0; i < n; ++i) {
@@ -2152,6 +2202,36 @@ int ringnav_load_directory(const char *dir) {
     void *dq = P(tools_pdeq_directory, 0);
     unsigned size = deque_size(dq), kept = songs_keep(dq, size, reachable);
     return kept == size ? got : (int)kept;
+}
+
+/* Both paths through toolsLoadDirectory use the original dirent. Only the display name gets kana
+ * composition. Stock counts a slash even when the directory already ends in one. The temporary row
+ * borrows this buffer only until the deque copies it. */
+char *ringnav_listing_path(const char *dir, const char *name, char *path) {
+    unsigned n = strlen(dir), len = strlen(name);
+    if (n + len + 2 >= 0x400) return 0;
+    /* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the name below supplies the NUL */
+    memcpy(path, dir, n);
+    if (!n || dir[n - 1] != '/') path[n++] = '/';
+    memcpy(path + n, name, len + 1);
+    return path;
+}
+
+/* toolsGetDirectoryM3u8 already found the final dot. The stack buffer holds
+ * only the display name, and the temporary row owns the path until the push.
+ * Unlike toolsLoadDirectory, this listing always inserts a slash. */
+char *ringnav_playlist_path(const char *dir, const char *name, const char *dot, char *title) {
+    unsigned n = strlen(dir), len = strlen(name), stem = (unsigned)(dot - name);
+    if (n + len + 2 > 512) return 0; /* V1.39's path buffer, including the NUL */
+    char *path = calloc(n + len + 2, 1);
+    if (!path) return 0;
+    /* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the name below supplies the NUL */
+    memcpy(path, dir, n);
+    path[n] = '/';
+    memcpy(path + n + 1, name, len + 1);
+    memcpy(title, name, stem);
+    title[stem] = 0;
+    return path;
 }
 
 /* Stock passes its audio extension list and the final dot suffix in folder and scan paths.

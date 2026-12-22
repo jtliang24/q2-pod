@@ -161,6 +161,21 @@ to its [progress](m1plus-progress.md) section.
 | V1.39 song, queue and cover row copies cut | 2.0.5 | `QUEUE_ROWS`, `DEQUE_STRINGS` (`5228ed5a`), `ROW_STRINGS` (`a52b6645`), `COVER_ROWS` (`0e387219`) | NOT PORTED. They patch V1.39's copy sites, and V2.3's are unmapped. |
 | Song Options from Now Playing's ⋯ | 2.0.5 | `65f2f878` | NOT PORTED. V2.3's ⋯ page keeps its stock rows. |
 | Go to Artist kept in the hold menu for local playback | 2.0.5 | `53767e9d` | NOT PORTED. The M1's hold menu keeps its own rows. |
+| Night Listening | 2.0.6 | `10e3b32f`, `010b50a1` | NOT PORTED. It is an hciplayer filter, and the M1's player stays off the Q2's DSP chain, as Crossfeed does. |
+| Reduce Motion | 2.0.6 | `58e98458`, `SLIDE_START` | NOT PORTED. The setting row is shared, but V2.3's carousel and page glides (`slide_menu_scroll_to`) are unmapped. |
+| Pinned App on Home | 2.0.6 | `2d27838b` | NOT PORTED. The row stays in Home's list for the restack and is hidden (`pinned_shown`); the M1 has no pinned picker. |
+| Custom accent editor and per-theme accent memory | 2.0.6 | `fc0bb3e7`, `992c3732` | NOT PORTED. The M1 keeps its accent cycle. |
+| Full Charge Once | 2.0.6 | `be617113` | NOT PORTED. The M1 has no Charge Limit. |
+| Private Session | 2.0.6 | `f6163aca` | NOT PORTED. The row goes with scrobbling's Q2 page. |
+| Screen dim before off | 2.0.6 | `0a87610b` | NOT PORTED. V2.3's backlight timer (`g_backlight_time`) is unmapped. |
+| Hide Track Info for Bluetooth | 2.0.6 | `cb2adf3b`, `BT_TRACK` | NOT PORTED. V2.3 keeps stock Bluetooth metadata. |
+| Ask before a phone interrupts | 2.0.6 | `2c71ab69`, `BT_RECEIVE_OPEN` | NOT PORTED. It goes with Receive Audio (`BT_SERVICE`), unported. |
+| Save at the last battery warning | 2.0.6 | `053715e2`, `LOW_BATTERY` | NOT PORTED. V2.3's `check_lowbattery_state` site is unmapped. |
+| Both ends of long titles | 2.0.6 | `8cbdf909`, `HSCROLL_DRAW` | NOT PORTED. V2.3's `hscroll_label` draw calls are unmapped. |
+| Paused seek target kept on the bar | 2.0.6 | `ddaea2ff` | NOT PORTED. V2.3's page resume timer is unmapped. |
+| Search rows' labels detached | 2.0.6 | `ded0cd67` | NOT PORTED. V2.3's `widget_vtable_on_detach_parent` is not pinned. |
+| Favourites in the Library | 2.0.6 | `4e772ff3` | NOT PORTED. The M1's Library keeps V2.3's rows. |
+| V1.39 sort, scan and queue speedups | 2.0.6 | `4207194f`, `3ee4aaf6`, `1cb16e3e` and others | NOT PORTED. They patch V1.39's library code; V2.3's is unmapped. |
 | HiFi Music, V2.1's own store, off the Streaming page | V2.3 | none: upstream has no HiFi Music row, and V2.3's Home drops it (`HOMEMENU` starts at 1) | Followed: the Streaming page has no HiFi Music row, and its login's Back word (`LOGIN_BACK`) and store pages' contexts go. Its pages' English and the `login.conf` mode (`app_user.c`) stay |
 | V2.3's playlist sort: Alphabetical, or Time added newest first | V2.3 | none: upstream has no sort dialog | Held at V2.1's stored order, which Edit Playlist's Move Up/Down keeps: no row opens `playlist_sort_dialog`, its key (`PLAYLISTSORTSELECT`) is never written, and `PLAYLIST_ORDER` gives a playlist's songs and its resume `getMusicByPlayList`'s select and no alphabet sort |
 

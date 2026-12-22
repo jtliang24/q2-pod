@@ -44,9 +44,14 @@ unsigned np_track(void) {
 static int settle_poll(const void *info) {
     int sec = -1, total, status = mclGetPlayStatus();
     player_playtime_and_length(&sec, &total);
-    if (status == 2) st.settle_played += SETTLE_MS;
+    if (status == 2) { /* Play took the seek: nothing left to show again (held_show) */
+        st.settle_played += SETTLE_MS;
+        ng.held_sec = 0;
+    }
+    /* still on the second a paused seek was sent from: not taken yet, however near its target */
+    int unsent = ng.held_sec && ng.held_sec == sec + 1;
     if (st.np_win && np_track() == st.scrub_track &&
-        (sec < st.scrub_to - 1 || sec > st.scrub_to + 1) &&
+        (unsent || sec < st.scrub_to - 1 || sec > st.scrub_to + 1) &&
         (status == 3 || (status == 2 && st.settle_played < SETTLE_PLAY_MS)))
         return 8; /* RET_REPEAT: paused, or not there yet */
     st.settle_timer = 0;
@@ -91,6 +96,37 @@ static int scrub_expire(const void *info) {
     return 0;
 }
 #endif
+
+/* A paused seek still waiting for Play, the player's second unmoved: the bar shows its target
+ * again, held as scrub_end holds it (settle_poll). Resumed or another track drops it.
+ * ponytail: a wait ended before Play (np_cancel) never polls, so held_sec lasts until the next
+ * call here; paused again on that very second, the old target would show. Clear it where the
+ * player resumes if that is ever seen. */
+static void held_show(widget_t *win) {
+    int sec = -1, total;
+    player_playtime_and_length(&sec, &total);
+    if (!ng.held_sec || ng.held_sec != sec + 1 || np_track() != st.scrub_track ||
+        mclGetPlayStatus() != 3 || !st.np_slider) {
+        ng.held_sec = 0;
+        return;
+    }
+    playing_timer_clear(win);
+    widget_set_prop_int(st.np_slider, "value", st.scrub_to);
+    clock_text(st.np_elapsed, 0, st.scrub_to);
+    st.settle_played = 0;
+    rearm(&st.settle_timer, settle_poll, SETTLE_MS);
+}
+
+/* The page back in front after a window closed over it (the lock screen, the volume's, a menu):
+ * stock's handler (playing_page_resume_timer, 0x541510) refreshes it, which sets the bar to the
+ * player's second, and restarts its timer. A paused seek's target comes back after it, as at the
+ * page's opening, whatever ended its wait meanwhile (np_cancel). */
+int stock_np_front_trampoline(widget_t *win, event_t *event);
+int ringnav_np_front(widget_t *win, event_t *event) {
+    int result = stock_np_front_trampoline(win, event);
+    if (win == st.np_win) held_show(win);
+    return result;
+}
 
 /* Smart Awake (#57): Now Playing lit in front, a song playing, on its lyrics, info or
  * visualizer page, or its full-screen art in front, holds the screen on as the lyrics wheel does;
@@ -495,7 +531,18 @@ int ringnav_playing(widget_t *win, void *ctx) {
     ng.genre_label = (void *)0;
     theme_cover_clear();
     st.np_win = win;
+    st.np_open_layout = np_layout();
     st.np_pos = widget_lookup(win, "label_ipod_pos", 1);
+    /* Between Return and the heart, Classic's count goes with the controls. Private takes
+     * its place on every theme. */
+    if (!st.np_pos && (st.private_session || classic_pages())) {
+        widget_t *buttons = widget_lookup(win, "view_buttons", 1);
+        if (buttons) {
+            int y = st.np_open_layout == NP_CENTRED ? 105 : 85;
+            st.np_pos = hscroll_label_create(buttons, 6, y, 70, 22);
+            widget_use_style(st.np_pos, "s_scrlabel_white16c");
+        }
+    }
     st.np_album = widget_lookup(win, "label_ipod_album", 1);
     st.np_slider = widget_lookup(win, "slider_play", 1);
     st.np_remain = widget_lookup(win, "label_ipod_remain", 1);
@@ -539,17 +586,7 @@ int ringnav_playing(widget_t *win, void *ctx) {
         widget_set_prop_int(st.np_slider, "max", total);
         widget_set_prop_int(st.np_slider, "value", sec);
     }
-    /* A paused seek still waiting for Play, the player's second unmoved: the bar shows its target
-     * again, held as scrub_end holds it (settle_poll). Resumed or another track drops it. */
-    if (ng.held_sec && ng.held_sec == sec + 1 && np_track() == st.scrub_track &&
-        mclGetPlayStatus() == 3 && st.np_slider) {
-        playing_timer_clear(win);
-        widget_set_prop_int(st.np_slider, "value", st.scrub_to);
-        clock_text(st.np_elapsed, 0, st.scrub_to);
-        st.settle_played = 0;
-        rearm(&st.settle_timer, settle_poll, SETTLE_MS);
-    } else
-        ng.held_sec = 0;
+    held_show(win); /* a paused seek still waiting for Play */
     /* The page opens fitted when the length is known; a track just picked reports 0 until stock's
      * status poll (mclSyncPlayerStatus) has it, so it opens on the build's widest bar and np_sync
      * narrows it for a long track.

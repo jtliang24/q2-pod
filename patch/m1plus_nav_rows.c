@@ -71,6 +71,15 @@ void list_toggle(widget_t *label, const char *title, int on) {
     image_base_set_image(image, on ? ICON_SWITCH_ON : ICON_SWITCH_OFF);
 }
 
+/* A value row in the M1's form, as its other settings show values: the title and value in the label
+ * ("Mono Audio: Left"). The Q2's (settings.c) right-aligns the value in a style V2.3 lacks. */
+void list_value(widget_t *label, const char *title, const char *value) {
+    if (!label) return;
+    char text[192];
+    tk_snprintf(text, sizeof text, "%s: %s", title, value);
+    widget_set_text_utf8(label, text);
+}
+
 /* A V2.3 switch row (playset's builder, 0x4a0fd8: a 57 px switch at x 251, its label at x 60 190
  * wide, Folder Album Cover's 220, under the switch) with its label narrowed clear of the switch as
  * list_toggle's, resting on its start (only_focus, at offset 0) until its row is selected and the

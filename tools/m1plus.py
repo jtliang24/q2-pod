@@ -74,13 +74,15 @@ M1PLUS_FUNCTIONS = {
  'dmrSendPlayMode': ('int', 'int'),
  'volume_refresh': ('void', 'widget_t *'),  # the volume dialog shows the output's level
  'text_edit_set_select': ('int', 'widget_t *, unsigned, unsigned'),  # the M1 Plus's edit_set_select (patch/m1plus_peq.h)
+ 'text_edit_get_cursor': ('unsigned', 'void *'),  # and its edit_get_cursor
  'navigator_replace': ('int', 'const char *'),  # Tidal's login in its main page's place (m1_tidal_login)
  # a System row's icon and label name by its syssetMenu id, -1 past the menu (Controls' Double Tap to Turn On)
  'get_systemset_showinfo': ('int', 'int, char *'),
  # Delete Playlist's ticked rows (m1plus_nav_playlist_delete.inc): pvec_selectrecord, a libcstl vector of int
  # (1 ticked), as V2.3's own select_recordempty (1 when none is) and batch_delete_file walk it
  'select_recordempty': ('int', 'void'),
- 'vector_size': ('unsigned', 'void *'),
+ # libcstl's vector_size, named apart: the name is also clang's vector attribute (nightshift.c's warm_four, 2.0.6)
+ 'cstl_vector_size': ('unsigned', 'void *'),
  'vector_at': ('void *', 'void *, unsigned'),
 }
 WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0x10800009, 0, 0x8c820088))
@@ -257,6 +259,13 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for sites in RECORD_SORTS.values() for a in sites),
         'QUOTE_SIZES': tuple((a, 0x0320f809, 0x24020000 | capacity) for capacity, sites in QUOTE_SIZES.items() for a in sites),
         'SHUFFLE_FILL': SHUFFLE_FILL,
+        # 2.0.6's: the last battery warning's save, Hide Track Info, the receiver's prompt, Reduce Motion's carousel
+        # landing and a long title's two ends
+        'LOW_BATTERY': ((0x4f214c, 0x04111572, 'ringnav_low_battery'),),
+        'BT_TRACK': ((0x4feab8, 0x0320f809, 'ringnav_bt_track'),),
+        'BT_RECEIVE_OPEN': ((0x4f5104, 0x04110992, 'headset_bt_receive'),),
+        'SLIDE_START': ((0x60a32c, 0x0320f809, 'ringnav_slide_start'),),
+        'HSCROLL_DRAW': ((0x600024, 0x0320f809, 'ringnav_marquee_text'), (0x600148, 0x0320f809, 'ringnav_marquee_text')),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
         # reader's genre copy (ringnav_genre_copy, 1.6.7). build() patches each by its constant.
         'START_MUTE_CALL': ((0x5c33f8, 0x0411fefa, 'start_mute'),),
@@ -634,6 +643,20 @@ M1PLUS_PORTS = {
     'systemset_reset_page_init': ('unported', "2.0.4: V2.3 keeps stock reset actions"),
     'QUOTE_SIZES': ('unported', "2.0.4: V2.3 quote-helper callers and buffer sizes are unmapped"),
     'SHUFFLE_FILL': ('unported', "2.0.5: V2.3's shuffle pool fill is unmapped"),
+    'LOW_BATTERY': ('unported', "2.0.6: playback saved and downloads paused at the last battery warning; V2.3's "
+                                'check_lowbattery_state site is unmapped'),
+    'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
+    'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
+                                    '(BT_SERVICE), unported'),
+    'SLIDE_START': ('unported', "2.0.6: Reduce Motion lands Home's carousel at once; V2.3's slide_menu_scroll_to "
+                                'site is unmapped'),
+    'HSCROLL_DRAW': ('unported', "2.0.6: a long title's two ends before it scrolls; V2.3's hscroll_label draw calls "
+                                 'are unmapped'),
+    'playing_page_resume_timer': ('unported', "2.0.6: a paused seek's target back on the bar after a window closes over "
+                                              "Now Playing; V2.3's page resume timer is unmapped"),
+    'widget_vtable_on_detach_parent': ('unported', "2.0.6: a Search row's scrolling labels off the list's focus "
+                                                   "handlers as it leaves; V2.3's widget_vtable_on_detach_parent is "
+                                                   'not pinned'),
     'GENRE_ALBUMS': ('unported', "2.0.4: V2.3 genre album navigation is unmapped"),
     'SCAN_SLEEPS': ('unported', "2.0.4: V2.3 library scan sleep sites are unmapped"),
     'get_mountdev': ('unported', "2.0.2: Q2's USB export geometry guard, at its stock get_mountdev"),
@@ -794,7 +817,7 @@ M1PLUS_PORTS = {
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:
 #     SCRATCH_MAX plus the M1's 32 KB);
 #   STOCK_PAGES: stock V1.36's coverflow, spectrum and vu pages, dropped from its image; V2.3 has none;
-#   WHEELMODE (DEFAULT_CONFIG_OFF): V1.36's Wheel Function key; V2.3 has none;
+#   WHEELMODE (DEFAULT_CONFIG_EDITS): V1.36's Wheel Function key; V2.3 has none;
 #   pane_icon: Classic's Streaming pane icons; Classic is unported.
 # 1.8.4's, each ruled out likewise:
 #   TIDAL_NO_URL and the TIDAL_ALL_RET checks: V1.36's stream-URL thread answers Download All without a URL; V2.3's
@@ -837,6 +860,17 @@ M1PLUS_PORTS = {
 #   GLOBALS g_standbyflag and g_savepower_mode: V2.3's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
+# 2.0.6's (LOW_BATTERY, BT_TRACK, BT_RECEIVE_OPEN, SLIDE_START, HSCROLL_DRAW and playing_page_resume_timer are unported
+# above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
+# M1PLUS_CONFIG_EDITS):
+#   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.
+#   PINYIN_APPENDS, CUE_SORT_PATHS, SORT_DIGITS, DIRECTORY_STRINGS, DIRECTORY_FREE, M3U_STRINGS and QUEUE_ROWS' size
+#     load: V1.39's library and queue speed-ups, none of their code pinned on V2.3.
+#   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link); g_backlight_time: a zero stub, read only by
+#     the unported screen dim.
+#   LABELS' local_fav and fav (Favourites): not M1_LABELS', as the M1's Library has no Favourites row.
+#   thirdparty.py's WPA_RECONNECT: the M1 runs stock's wpa_supplicant (Smart Wi-Fi is unported).
+#   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.3 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
 # the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
@@ -863,9 +897,10 @@ esac
 '''.encode()
 ROCKBOX_CHARGE_M1PLUS = (b'/usr/bin/cmd_gpio set_func PE22 output0', f'echo 1 > {CHARGER_SYSFS_M1PLUS}'.encode())
 # The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.3's config_init reads
-# STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.3's says COVERMODE=0 already, and
-# WHEELMODE is ruled out above.
-M1PLUS_CONFIG_OFF = (b'STANDBYMODE',)
+# STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.3's says COVERMODE=0 already,
+# WHEELMODE is ruled out above, and 2.0.6's Auto-shutdown default (SAVEPOWERMODE 4, the Q2's 10 minutes) waits for
+# V2.3's mode numbers to be mapped (docs/m1plus-unported.md).
+M1PLUS_CONFIG_EDITS = ((b'STANDBYMODE=1', b'STANDBYMODE=0'),)
 PDR_M1PLUS = (0x5f7f98, 0x660c0)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -1032,10 +1067,12 @@ M1PLUS_NAV_STANDINS = {
     'setup.c': 'm1plus_setup.c',  # first-run Setup (2.0.0): it never opens
     'startup_pick.c': 'm1plus_startup_pick.c',  # Startup Screen (2.0.0): no row, no GIF at boot
 }
-# No V2.3 hooks or live callers for these new Q2 features yet.
+# No V2.3 hooks or live callers for these new Q2 features yet. name_sort.c is compiled: 2.0.6 moved
+# ringnav_sort_key there from navigation.c, which the M1's SORT_TRIMS sites and Cover Flow call; its comparator
+# hooks stay unported.
 M1PLUS_UNPORTED_SOURCES = {
     'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
-    'name_sort.c', 'playlist_repair.c', 'record_sort.c', 'scan_subfolder.c',
+    'playlist_repair.c', 'record_sort.c', 'scan_subfolder.c',
     'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
@@ -1063,6 +1100,7 @@ M1PLUS_SHIMS = {
     'tk_sha256_done': ('ported', "its own C in m1plus_sha256.c: V2.3's AWTK lacks it"),
 }
 M1PLUS_FUNCTION_ALIASES = {
+    'cstl_vector_size': 'vector_size',  # M1PLUS_FUNCTIONS' libcstl vector_size
     'device_set_volume': 'set_devicevolume',
     'config_outputchannel': 'set_outputchannel',
     # ringnav_boot's paused boot resume (ipod-ui 4.5): (queue, index, class, mode), as playing_page_init (0x53ee8c) calls it
@@ -2450,7 +2488,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # so font_quotes maps the quotes to the straight glyphs and fits ♡ to ♥, as on the Q2. V2.3's libtag.so is V1.39's
     # (bed4f264), so its ID3v2 frames take the Q2's three words (patch_id3_frames, 1.9.9's 2b3769c5).
     patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (TAGLIB, patch_id3_frames, 'libtag.so.2.0.1'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
-                  (DEFAULT_CONFIG, lambda d: default_config(d, M1PLUS_CONFIG_OFF), 'config.ini'),
+                  (DEFAULT_CONFIG, lambda d: default_config(d, M1PLUS_CONFIG_EDITS), 'config.ini'),
                   *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:
         original = cat(path)

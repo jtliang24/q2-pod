@@ -217,13 +217,16 @@ unsigned long long now_ms_on(int clock);
                              */
 #define XF_MS 0xffff
 #define XF_STOPS 16
-/* Mono Audio: demo writes an int, 1 to mix both channels into each; hciplayer's filter and q2video
+/* Mono Audio: 0 stereo, 1 mean, 2 left, 3 right in both ears. hciplayer's filter and q2video
  * map it read-only (video.c keeps its own copy of the path). */
 #define MONO_FILE PEQ_ROOT "/tmp/q2mono"
 #define SWAP_FILE PEQ_ROOT "/tmp/q2swap"
 /* Crossfeed (crossfeed.c, docs/internals.md#crossfeed): demo writes an int, the level for the
  * output playing (0 Off, 1 Low, 2 Medium, 3 High); hciplayer's filter maps it read-only. */
 #define CROSSFEED_FILE PEQ_ROOT "/tmp/q2crossfeed"
+/* Night Listening (night_listening.c, docs/internals.md#night-listening): demo writes an int, the
+ * level (0 Off, 1 Low, 2 High); hciplayer's filter maps it read-only. */
+#define NIGHT_LISTENING_FILE PEQ_ROOT "/tmp/q2nightlisten"
 /* AirPlay (docs/internals.md#airplay-sender): the q2-airplay card app makes CAST_FILE, a cast_tap,
  * whole under another name and renames it, and keeps it. While the app reads (want, its CAST_CLOCK,
  * less than CAST_STALE old) hciplayer's filter puts what plays into ring[seq % CAST_RING] at
@@ -319,6 +322,18 @@ typedef struct {
 void xfeed_reset(xfeed_dsp *d, int rate);
 void xfeed_run(xfeed_dsp *d, float *audio, unsigned frames, int want);
 #endif
+/* Night Listening's filter (night_listening.c): one for every instance, so a track change keeps the
+ * lift. */
+#define NL_LEVELS 3 /* Off, Low, High */
+#if !M1PLUS /* hciplayer's filter, with Crossfeed's */
+typedef struct {
+    double heard;     /* the level heard, as mean square */
+    float lift, room; /* what it asks for, and the most the peaks allow */
+    float gain;       /* what the last frame got */
+    int on;
+} night_dsp;
+void night_run(night_dsp *d, float *audio, unsigned frames, int nch, int rate, int level);
+#endif
 /* id: one per filter instance, for crossfade and the carried filter memory; fresh: negotiated, not
  * yet played; ending: its last block was filtered near the track's end */
 typedef struct {
@@ -360,6 +375,7 @@ widget_t *page_open(const char *name, int (*closed)(void *, event_t *),
                     int (*keyup)(void *, event_t *));
 void motion_open(widget_t *page,
                  const char *name); /* navigation.c: page_open's page takes the theme's hint */
+void motion_cut(void);              /* navigation.c: Reduce Motion turned on over open windows */
 widget_t *page_title(widget_t *body, const char *caption, int n);
 void page_empty(widget_t *body, const char *name);
 #define PAGE_TITLE "_page_title" /* the caption the bar reads (status_bar.c page_caption) */
@@ -529,10 +545,6 @@ enum {
     POD_DISC_HEADS, /* Library & Folders' Disc Headings: discs.c disc_head, on by default */
     POD_TIME24H,    /* Date & Time's 24-Hour: stock's g_time24h_flag (SYSSET TIME24H), clock.c */
     POD_BT_AUTO,    /* Bluetooth's Auto Reconnect (headset_bt_autolink), on unless the key is 0 */
-#if M1PLUS
-    POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
-    POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
-#endif
     /* Appearance's Hide Genres to Hide Upload Scrobbles: the Library's other rows (home.c
      * ringnav_localmusic); Search, Shuffle, Artists, Albums, Songs, Playlists and Update Library
      * always show. Podcasts and Audiobooks in MEDIA's order. */
@@ -549,6 +561,15 @@ enum {
     POD_ADDED_ALBUMS,
     POD_TIDAL_TITLE,
     POD_NP_ANIM,
+    POD_FULL_ONCE, /* Power: bypass Charge Limit for the connected cable, never saved */
+    POD_PRIVATE,
+    POD_HIDE_FAV,
+    POD_NIGHT_LISTENING, /* Playback: 0 Off, 1 Low, 2 High (night_listening.c) */
+    POD_REDUCE_MOTION, /* Appearance: nothing moves by itself (docs/internals.md, Reduce Motion) */
+#if M1PLUS /* last, so the Q2's rows keep their numbers in the suites, which read this enum without the #if */
+    POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
+    POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
+#endif
     POD_COUNT
 };
 int pod_value(int i);
@@ -640,13 +661,16 @@ void loop_wait(unsigned ms); /* playback.c: the UI loop's idle, ended early by a
 void loop_wake(
     void); /* playback.c: ends that idle; any thread's, once its input is where a pass finds it */
 #define TIDAL_DIR "/mnt/mmc/.tidal" /* tidal.c's cache, Tidal Downloads' list */
+extern unsigned tidal_revision;     /* after a completed save and any cache trimming */
 void tidal_clear(void);
+void tidal_pause_downloads(void);
+int tidal_paused(void);
 /* Download All (tidal.c): Tidal Downloads' first row's caption, a press starting or ending it; its
  * once-a-second step (ringnav_sleep); its end (Stop Streaming Services); the row written again
  * (library_lists.c); every transfer ended for USB Storage (ringnav_usbmode) */
 void tidal_all(int press, char *out, unsigned size), tidal_poll(void), tidal_all_stop(void),
     tidal_all_show(void), tidal_card_away(void);
-/* addon.c: card apps, each a card folder .<id> holding its manifest q2app, its
+/* addon.c: card apps, each a folder .<id> or .q2/apps/<id> holding its manifest q2app, its
  * launcher run, its binary q2-<id> and its icons. addon_scan finds them again (how many rows: a
  * slot's index stays its app's), addon_name, addon_id and addon_icon (an image name: file://… or
  * the shared stream_app) are one's while it is on the card (else 0), addon_slot its slot (else -1),
@@ -694,13 +718,15 @@ int addon_is_icon(const char *name);     /* a card app's Streaming icon, by its 
 int addon_is_bar_icon(const char *name); /* and its status bar icon */
 void addon_poll(void), addon_stop(void), addon_paint(widget_t *w, canvas_t *canvas),
     addon_card_away(void);
-void addon_forget(const char *dir), addon_quit(const char *dir);
+void addon_forget(const char *dir);
+int addon_quit(const char *dir); /* 1 once the app has stopped */
 /* addon.c's card games (q2app game=1, or any app whose row=games), Games' rows after its own: how
  * many (a scan), one's name, its press (a game's start over the screen, another app's page: 1 when
  * it runs or opened), whether it is in front (addon_game_front: not behind Now Playing), whether
  * chord_gate leaves Centre to it (addon_game_keys), and ringnav_input's events for it */
 int addon_games(void), addon_game_start(int k);
 int addon_game_front(void), addon_game_keys(void);
+int addon_game_dimmed(void);
 int addon_game_audio(
     void); /* a card game with audio=1 runs: the sound and the media keys are its */
 int addon_open_app(const char *id); /* Home's Shortcut: the app with this id pressed, -1 none */
@@ -871,7 +897,10 @@ int volume_value(const char *section, const char *key, int def); /* pending leve
 int output_volume(int way, int def);
 void output_volume_save(void);
 void headset_volume_key(char *key);
+void btmeta_link_changed(void); /* btmeta.c: refresh the receiver's privacy setting on wake */
+int headset_phone_link(void);
 void headset_poll(void), headset_eq_poll(void), headset_manual(void);
+int headset_button_test(int code);
 /* headset.c publishes one word to Bluetooth settings. Zero means unreported, including for
  * levels (left, right, case), stored as percent plus one. */
 typedef union {
@@ -881,8 +910,9 @@ typedef union {
     };
 } airpods_t;
 void airpods_update(airpods_t pods), headset_listen(int mode);
-int headset_headphones(void); /* headset.c: Crossfeed's output: Bluetooth or a headphone jack */
-void crossfeed_sync(void);    /* crossfade.c: the level demo writes to CROSSFEED_FILE */
+int headset_headphones(void);    /* headset.c: Crossfeed's output: Bluetooth or a headphone jack */
+void crossfeed_sync(void);       /* crossfade.c: the level demo writes to CROSSFEED_FILE */
+void night_listening_sync(void); /* and to NIGHT_LISTENING_FILE */
 int media_owner(void), media_playing(void), media_focused(void), media_receiving(void);
 void media_set_playing(int playing), media_key(unsigned key);
 int station_media(unsigned key);
@@ -999,6 +1029,11 @@ int lockscreen_input(widget_t *wm, event_t *e);
 void lockscreen_layout_turned(widget_t *win);
 void lock_face(widget_t *w, const char *face, int px);
 void lock_battery_ink(widget_t *w, unsigned a);
+/* A decoded 32-bit cover: the row holds every pixel and the last row's end fits a
+ * signed byte offset on the Q2. Padding after the pixels is fine. */
+static inline int cover_rows(unsigned w, unsigned h, unsigned stride) {
+    return w && h && w <= 4096 && h <= 4096 && stride >= 4 * w && stride <= 0x7fffffffu / h;
+}
 /* now_playing.c */
 unsigned np_art_key(void);    /* the playing track and its cover file, 0 none */
 unsigned np_titles_key(void); /* the title and artist the two windows draw */
@@ -1031,6 +1066,10 @@ void card_rules_home(widget_t *list);
 unsigned card_rules_art(const char **cover, unsigned key);
 #define SPOT_GREY 0xffaaaaaau
 void toast(const char *text); /* navigation.c */
+/* playlists.c: a confirm whose second cell says verb; tray 1 the row action's tray, 0 the page; a
+ * newline in text starts its second line */
+int confirm_active(void);
+int confirm_over(const char *text, const char *verb, int tray);
 /* language.c: Q2 Pod's English in the language picked (the same pointer when it has no line; a
  * format keeps its checks), N_ marking a static table's English for the pack's list (translated
  * where it is shown), and the card's languages kept in step */
@@ -1038,7 +1077,7 @@ const char *tr(const char *en) __attribute__((format_arg(1)));
 #define N_(en) en
 void language_sync(void);
 void language_removing(const char *dir);
-/* An installed theme, the card's Q2Pod/themes/<id> (theme_pick.c), for the App Store's worker: the
+/* An installed theme, the card's .q2/themes/<id> (theme_pick.c), for the App Store's worker: the
  * pick's copies taken again after id's install or update, and gone before id's remove, while id is
  * the pick, each answering the toast that says so (0 when id isn't the pick); a theme.txt line's
  * words (card_theme.c: "version ", the update check's). THEME_LEVEL: the theme file's lines and
@@ -1053,9 +1092,13 @@ enum { HOME_MARK_DEFAULT, HOME_MARK_DOT, HOME_MARK_CHEVRON, HOME_MARK_NONE };
 int card_theme_home_mark(void);
 /* stock's T9 as it loads: a Chinese pack's starts in pinyin */
 void language_keyboard(widget_t *kb);
+void kb_cursor(widget_t *kb); /* kb_cursor.c: a held space bar slides the cursor */
 /* The firmware's own card folders, .<each>, never a card app's: the App Store lists no app by one
- * (a remove deletes .<id> whole), and a q2app in one is no manifest (valid_id). */
-#define CARD_RESERVED "coverflow", "downpic", "q2", "sldp", "tidal"
+ * (a remove deletes .<id> whole), and a q2app in one is no manifest (valid_id). Then its own files
+ * in /tmp, q2-<each>, which an app of that id would take for its pid file (addon.c). */
+#define CARD_RESERVED                                                                              \
+    "coverflow", "downpic", "q2", "sldp", "tidal", "art-file", "bt", "log", "player", "playing",   \
+        "scan-file"
 int valid_id(const char *s); /* addon.c: a card app's id */
 #define NEEDS_MAX 4          /* the most apps a card app's q2app needs= may name */
 #define QR_RAW 1536          /* an app's status file as far as it is read (addon.c, source.c) */
@@ -1077,7 +1120,7 @@ int addon_wifi_hold(void);             /* addon.c: launched app holding Wi-Fi vi
 void netupdate_poll(void);             /* power_poll: a newer release told on Home (netupdate.c) */
 const char *coverflow_sort_name(void); /* coverflow.c */
 void coverflow_home_layout(void);      /* coverflow_home.c: Home laid out for its HOME and rows */
-void ringnav_sort_key(char *s);        /* navigation.c: a name made to sort without its article */
+void ringnav_sort_key(char *s);        /* name_sort.c: a name made to sort without its article */
 void coverflow_sort_step(void), coverflow_refresh_art(void);
 void coverflow_clean_end(void); /* coverflow_art.c: a clean end mid-build strikes no album */
 /* Playlists as Cover Flow: coverflow.c's covers of lists (p_deque_playlist), 0 when it has none,

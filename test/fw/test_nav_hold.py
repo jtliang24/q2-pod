@@ -611,6 +611,45 @@ def test_move_down_saves_the_new_order_and_follows_the_song(editor, ui):
     assert ui.nodes[editor.view()].props['_ringnav_index'] == 4 and editor.table.log[-1] == 'commit'
 
 
+def test_move_and_remove_keep_the_highlight_on_the_right_song_past_row_512(fw, ui, recs, st):
+    use_set(st, MINIMAL)
+    e = Editor(fw, ui, recs, songs=('a',) * 510 + ('b', 'c', 'd'))
+    # The repeated lead-in shares one record. Only the three trailing songs are edited.
+    first = e.table.library[0]
+    e.table.recs = lambda path, title, id_: first if title == 'One' else recs(path=path, title=title, id_=id_)
+
+    def set_prop(w, key, value, *_):
+        name = cstr(key)
+        if name == 'yslidable':
+            C.c_ubyte.from_address(w + O['VIEW_VERTICAL']).value = value
+        if name == 'virtual_h':
+            C.c_int.from_address(w + O['VIEW_CONTENT_H']).value = value
+        return ui.set(w, name, C.c_int(value).value)
+
+    fw.mock('widget_set_prop_int', ui.guard(set_prop))
+    fw.mock('scroll_view_set_offset', lambda w, x, y, *_: setattr(C.c_int.from_address(w + O['SCROLL_Y']), 'value', y))
+    e.open(1, None)
+    e.pick('Two')
+    e.pick('Move Down')
+    assert e.rows()[-3:] == ['Three', 'Two', 'Twenty']
+    m = fw.var('g_menu', Menu)
+
+    def selected():
+        assert fw.fn('load', C.c_int, C.POINTER(Menu), C.c_void_p, C.c_int)(m, e.view(), 1)
+        cur = fw.fn('reconcile', C.c_int, C.POINTER(Menu), C.c_int)(m, 1)
+        assert 0 <= cur < m.n and m.rows == len(e.rows()) and m.id[cur] == 513
+        return m.at[cur]
+
+    target = selected()
+    assert ui.label(target) == 'Two'
+    ui.click(target)
+    ui.due('ple_run')
+    e.pick('Remove from Playlist')
+    e.pick('Remove from Playlist')
+    assert e.table.songs(3) == ['One'] * 510 + ['Three', 'Twenty']
+    assert ui.label(selected()) == 'Twenty'
+
+
 def test_move_up_saves_the_new_order(editor):
     editor.pick('Three')
     editor.pick('Move Up')
@@ -1506,12 +1545,15 @@ def artist_named(ui):
     return seen
 
 
+@pytest.mark.parametrize('playing', [False, True])
 @pytest.mark.parametrize('artist_type, album_artist, named', [(1, 'The Beatles', 'The Beatles'), (1, '', 'Paul McCartney'),
                                                              (0, 'The Beatles', 'Paul McCartney')])
-def test_go_to_artist_names_the_artist_as_artists_groups_them(fw, ui, recs, artist_type, album_artist, named):
+def test_go_to_artist_names_the_artist_as_artists_groups_them(fw, ui, recs, artist_type, album_artist, named, playing):
     seen = artist_named(ui)
     fw.var('fw_ctx_artist_type', C.c_int).value = artist_type
     r = recs(artist='Paul McCartney', album_artist=album_artist, path='/mnt/mmc/p.flac')
+    if playing:  # stock copies a Library song's path and artist but leaves its album artist empty
+        fw.var('fw_ctx_g_play_id3_info', C.c_char * 2716).value = b'/mnt/mmc/p.flac'
     fw.fn('queue_menu__qm_goto', None, C.c_void_p, C.c_int)(r, 0)
     assert seen == [named] and field(r, REC_ARTIST) == 'Paul McCartney'  # a copy is named, the row stays
 
@@ -2489,6 +2531,61 @@ def test_a_song_rows_add_to_playlist_stays_stocks_with_the_row_selected(hold, re
     assert ui.handlers(rows[0], EVT_CLICK) == [PLAYLIST_PICK]
 
 
+@pytest.mark.parametrize('start,end', [(1, 3), (3, 1), (2, 2)])
+def test_a_range_adds_both_ends_in_list_order(hold, recs, ui, fw, start, end):
+    songs = [song(recs, i) for i in range(5)]
+    rows, _ = picker(hold, recs, ui, fw)
+    lists = Lists(hold, fw)
+    hold.songs_page('allmusic_page', songs, sel=start)
+    hold.choose('Start Range')
+    assert ui.toasts == ['Hold the last song'] and not rows
+    fw.fn('ringnav_select', None, C.c_void_p, C.c_int, C.c_int)(hold.list, end, len(songs))
+    hold.choose('Add Range to Playlist')
+    pick(ui, rows[0])
+    assert lists.calls == [(0xf001, r, 1) for r in songs[min(start, end):max(start, end) + 1]]
+    assert not selections(fw)
+
+
+def test_a_folder_range_skips_directories_and_uses_folder_tags(hold, recs, ui, fw):
+    first, last = song(recs, 0), song(recs, 1)
+    rows, _ = picker(hold, recs, ui, fw)
+    lists = Lists(hold, fw)
+    C.memmove(C.addressof(fw.var('fw_ctx_g_folder_path', C.c_char)), b'/mnt/mmc/Music\0', 15)
+    hold.songs_page('folder_page', [first, recs(name='Jazz', kind=4), last], cls=1)
+    hold.choose('Start Range')
+    fw.fn('ringnav_select', None, C.c_void_p, C.c_int, C.c_int)(hold.list, 2, 3)
+    hold.choose('Add Range to Playlist')
+    pick(ui, rows[0])
+    assert lists.calls == [(1, first, 1), (1, last, 1)]
+
+
+def test_an_overlong_range_keeps_its_start_for_a_nearer_end(hold, recs, ui, fw):
+    rows, _ = picker(hold, recs, ui, fw)
+    hold.songs_page('allmusic_page', [song(recs, 0)] * 501)
+    select = fw.fn('ringnav_select', None, C.c_void_p, C.c_int, C.c_int)
+    hold.choose('Start Range')
+    C.c_int.from_address(hold.list + O['VIEW_CONTENT_H']).value = 501 * 72
+    fw.mock('scroll_view_set_offset', lambda w, x, y, *_: setattr(C.c_int.from_address(w + O['SCROLL_Y']), 'value', y))
+    select(hold.list, 500, 501)
+    hold.choose('Add Range to Playlist')
+    assert ui.toasts[-1] == 'Too many songs to add' and not rows
+    select(hold.list, 499, 501)
+    hold.choose('Add Range to Playlist')
+    assert rows and len(hold.deques[fw.fn('qm_songs', C.c_void_p)()]) == 500
+
+
+def test_a_range_can_be_cancelled_and_a_changed_first_song_drops_it(hold, recs, ui, fw):
+    songs = [song(recs, i) for i in range(3)]
+    hold.songs_page('allmusic_page', songs, sel=1)
+    hold.choose('Start Range')
+    hold.choose('Cancel Range')
+    hold.choose('Start Range')
+    show = fw.var('fw_ctx_p_deque_showlist', C.c_uint).value
+    hold.deques[show][1] = song(recs, 7)
+    hold.hold()
+    assert hold.menu()[-1] == 'Start Range'
+
+
 # Every row of more than a song adds its own songs, as Play Next queues them.
 def held_row(hold, recs, fw, kind, songs):
     """A held row of kind whose songs stock's query for it answers; the menu up. The class stock's add takes them as."""
@@ -2896,7 +2993,8 @@ def test_holding_play_on_a_song_row_opens_the_songs_menu(hold, recs, ui):
     songs = [song(recs, i) for i in range(3)]
     hold.songs_page('allmusic_page', songs, sel=2)
     assert hold.hold() == STOP
-    assert hold.menu() == ['Play Next', 'Add to Queue', 'Add to Favourites', 'Add to Playlist', 'Go to Album', 'Go to Artist']
+    assert hold.menu() == ['Play Next', 'Add to Queue', 'Add to Favourites', 'Add to Playlist', 'Go to Album', 'Go to Artist',
+                           'Start Range']
     assert hold.title() == 'Song 2'
 
 
@@ -3084,7 +3182,7 @@ def test_unknown_artists_row_has_no_rating(hold, recs, ui):
 SEARCH_VIEWS = {0xff15: 'scroll_view_track', 0xff16: 'scroll_view_album', 0xff17: 'scroll_view_artist',
                 0xff18: 'scroll_view_genre'}
 SEARCH_MENUS = {0xff15: ['Play Next', 'Add to Queue', 'Add to Favourites', 'Add to Playlist', 'Go to Album',
-                         'Go to Artist'],
+                         'Go to Artist', 'Start Range'],
                 0xff16: ['Play Next', 'Add to Queue', 'Shuffle', 'Add to Playlist', 'Go to Artist'],  # no rating
                 0xff17: ['Play Next', 'Add to Queue', 'Shuffle', 'Add to Favourites', 'Rate Artist', 'Add to Playlist'],
                 0xff18: ['Play Next', 'Add to Queue', 'Shuffle', 'Add to Playlist']}
@@ -3540,6 +3638,24 @@ def test_a_long_tracks_place_is_kept_each_minute_of_play(player, recs):
     assert player.places() == [(key_of(LONG), SAVE_S + 1)]
 
 
+@pytest.mark.parametrize('change', ['playing', 'stopped', 'next', 'pending'])
+def test_low_battery_keeps_only_the_settled_long_tracks_place(player, recs, fw, st, ui, change):
+    player.play([recs(path=LONG), recs(path='/mnt/mmc/next.flac')])
+    player.poll(100), player.poll(101), player.poll(120)
+    player.sec = 129
+    if change == 'next':
+        player.mcl.pos = 1
+    if change == 'pending':
+        st('rs_pending').value = 220
+    if change == 'stopped':
+        player.status, player.total = 1, 0
+    ctx = C.create_string_buffer(b'\0' * 8 + b'msg_autoshutdown')
+    fw.fn('ringnav_low_battery', C.c_int, C.c_char_p, C.c_void_p)(b'dialog/msginfo_dialog', ctx)
+    assert ui.toasts == ['msg_autoshutdown']
+    want = {'playing': 129, 'stopped': 120}.get(change)
+    assert player.places() == ([(key_of(LONG), want)] if want else [])
+
+
 def test_a_pause_keeps_the_place_after_two_still_polls(player, recs):
     player.play([recs(path=LONG)])
     player.poll(100), player.poll(101), player.poll(140)
@@ -3686,6 +3802,26 @@ def test_a_short_track_keeps_no_place(player, recs):
     player.play([recs(path=LONG)], total=29 * 60)
     player.poll(0), player.poll(1), player.poll(600), player.poll(600), player.poll(600)
     assert player.places() == [] and RESUME_FILE not in player.card.files
+
+
+@pytest.mark.parametrize('saved', [3600 - EDGE - 1, 3600 - EDGE, 3600, 4200])
+def test_resume_checks_the_current_files_end_before_seeking(player, recs, saved):
+    old = places_file((key_of(LONG), saved))
+    player.card.files[RESUME_FILE] = old
+    player.play([recs(path=LONG)], total=3600)
+    player.poll(0), player.poll(1)
+    player.poll(saved + 1 if saved < 3600 - EDGE else 2)  # the clock follows a successful seek
+    assert player.seeks == ([saved] if saved < 3600 - EDGE else [])
+    assert player.card.files[RESUME_FILE] == old
+
+
+def test_a_paused_resume_rechecks_the_length_when_play_starts(player, recs):
+    player.card.files[RESUME_FILE] = places_file((key_of(LONG), 4100))
+    player.play([recs(path=LONG)], total=5000)
+    player.poll(0), player.poll(0)
+    player.total = 3600
+    player.poll(1), player.poll(2)
+    assert player.seeks == []
 
 
 def test_a_stopped_long_track_started_again_goes_back_to_where_it_stopped(player, recs):
@@ -3862,14 +3998,14 @@ def test_half_a_song_heard_counts_a_play_and_scrobbles_it(player, recs):
     assert PLAYS_FILE not in player.card.files
     player.poll(101)
     assert plays(player.card.files[PLAYS_FILE]) == [(key_of('/mnt/mmc/Music/a.flac'), 1)]
-    log = player.card.files['/mnt/mmc/.scrobbler.log'].decode()
+    log = player.card.files['/mnt/mmc/.q2/data/scrobbler.log'].decode()
     assert log.startswith('#AUDIOSCROBBLER/1.1\n#TZ/UTC\n') and log.count('#AUDIOSCROBBLER') == 1
     assert log.splitlines()[-1] == f'The Beatles\tHelp!\tHelp!\t1\t200\tL\t{1700000000 - 100}\t'  # started: now less heard
 
 
 @pytest.mark.parametrize('takes', (True, False))
 def test_only_a_listen_the_card_takes_counts_for_an_upload(fw, player, recs, takes):
-    log = '/mnt/mmc/.scrobbler.log'
+    log = '/mnt/mmc/.q2/data/scrobbler.log'
 
     def fclose(f, *_):  # a full card: the log's close fails
         refused = not takes and player.card.open[f][0] == log
@@ -3908,7 +4044,7 @@ def test_a_podcast_is_never_counted(player, recs, ui):
     player.play([recs(path='/mnt/mmc/Podcasts/ep.mp3', artist='A')], total=200)
     for s in range(150):
         player.poll(s)
-    assert PLAYS_FILE not in player.card.files and '/mnt/mmc/.scrobbler.log' not in player.card.files
+    assert PLAYS_FILE not in player.card.files and '/mnt/mmc/.q2/data/scrobbler.log' not in player.card.files
 
 
 def counted(player, path):
@@ -3949,6 +4085,23 @@ def test_a_short_counts_file_keeps_what_it_holds(player, recs):
     assert plays(player.card.files[PLAYS_FILE]) == [(key_of('/mnt/mmc/Music/a.flac'), 1), (key_of('/mnt/mmc/Music/old.flac'), 9)]
 
 
+@pytest.mark.parametrize('start, end', [(0, 60), (0, 10), (35, 45)])
+def test_a_private_listen_never_enters_the_upload_log_but_a_later_repeat_can(player, recs, fw, st, start, end):
+    log = '/mnt/mmc/.q2/data/scrobbler.log'
+    player.play([recs(path='/mnt/mmc/Music/a.flac', artist='A')], total=100)
+    for sec in range(60):
+        st('private_session').value = start <= sec < end
+        player.poll(sec)
+    assert log not in player.card.files and PLAYS_FILE in player.card.files
+    assert fw.var('scrobble_ui__sa', C.c_uint).value == 0
+
+    st('private_session').value = 0
+    for sec in range(60):
+        player.poll(sec)
+    assert player.card.files[log].count(b'A\t') == 1
+    assert fw.var('scrobble_ui__sa', C.c_uint).value == 1
+
+
 def test_a_repeat_counts_again(player, recs):
     player.play([recs(path='/mnt/mmc/Music/a.flac', artist='A')], total=100)
     for s in list(range(60)) + list(range(60)):
@@ -3961,16 +4114,16 @@ def test_scrobble_percent_sends_at_its_share(player, recs, fw):
     player.play([recs(path='/mnt/mmc/Music/a.flac', artist='A')], total=202)
     for s in range(0, 181):
         player.poll(s)
-    assert '/mnt/mmc/.scrobbler.log' not in player.card.files and PLAYS_FILE in player.card.files
+    assert '/mnt/mmc/.q2/data/scrobbler.log' not in player.card.files and PLAYS_FILE in player.card.files
     player.poll(181)
-    assert '/mnt/mmc/.scrobbler.log' in player.card.files  # 90% of all but its last 2 s
+    assert '/mnt/mmc/.q2/data/scrobbler.log' in player.card.files  # 90% of all but its last 2 s
 
 
 def test_an_untagged_song_counts_but_isnt_scrobbled(player, recs):
     player.play([recs(path='/mnt/mmc/Music/a.flac')], total=100)
     for s in range(60):
         player.poll(s)
-    assert PLAYS_FILE in player.card.files and '/mnt/mmc/.scrobbler.log' not in player.card.files
+    assert PLAYS_FILE in player.card.files and '/mnt/mmc/.q2/data/scrobbler.log' not in player.card.files
 
 
 def test_a_clock_never_set_isnt_scrobbled(player, recs, fw):
@@ -3978,7 +4131,7 @@ def test_a_clock_never_set_isnt_scrobbled(player, recs, fw):
     player.play([recs(path='/mnt/mmc/Music/a.flac', artist='A')], total=100)
     for s in range(60):
         player.poll(s)
-    assert '/mnt/mmc/.scrobbler.log' not in player.card.files
+    assert '/mnt/mmc/.q2/data/scrobbler.log' not in player.card.files
 
 
 def test_album_artist_scrobbles_in_the_artists_place_when_asked(player, recs, fw):
@@ -3986,7 +4139,7 @@ def test_album_artist_scrobbles_in_the_artists_place_when_asked(player, recs, fw
     player.play([recs(path='/mnt/mmc/Music/a.flac', title='T', artist='A feat. B', album_artist='A')], total=100)
     for s in range(60):
         player.poll(s)
-    assert player.card.files['/mnt/mmc/.scrobbler.log'].decode().splitlines()[-1].startswith('A\t')
+    assert player.card.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().splitlines()[-1].startswith('A\t')
 
 
 CREDIT = '、'.join(['高坂穂乃果(CV.新田恵海)'] * 9).encode()  # 312 bytes: stock keeps 255 of a tag, inside 乃
@@ -4001,7 +4154,7 @@ def test_a_name_cut_inside_a_character_is_logged_without_it(player, recs, artist
     player.play([recs(path='/mnt/mmc/Music/a.flac', title=title, artist=artist, album=album)], total=100)
     for s in range(60):
         player.poll(s)
-    line = player.card.files['/mnt/mmc/.scrobbler.log'].splitlines()[-1]
+    line = player.card.files['/mnt/mmc/.q2/data/scrobbler.log'].splitlines()[-1]
     assert line.split(b'\t')[:3] == logged
     line.decode('utf-8')  # the whole line: AudioScrobbler's log is UTF-8, for any uploader
 
@@ -4010,7 +4163,7 @@ def test_a_tab_in_a_tag_stays_one_field(player, recs):
     player.play([recs(path='/mnt/mmc/Music/a.flac', title='a\tb', artist='x\ny')], total=100)
     for s in range(60):
         player.poll(s)
-    assert player.card.files['/mnt/mmc/.scrobbler.log'].decode().splitlines()[-1].split('\t')[:3] == ['x y', '', 'a b']
+    assert player.card.files['/mnt/mmc/.q2/data/scrobbler.log'].decode().splitlines()[-1].split('\t')[:3] == ['x y', '', 'a b']
 
 
 def test_a_counted_song_joins_most_played_kept_tracks_unless_its_page_shows(player, recs, st, fw, lists):
@@ -4156,11 +4309,13 @@ def test_next_in_stocks_shuffle_is_the_track_drawn_ahead_for_crossfade(fw, recs,
     (b'The Beatles', b'Beatles'), (b'A Tribe Called Quest', b'Tribe Called Quest'), (b'An Horse', b'Horse'),
     (b'THE WHO', b'WHO'), (b'the the', b'the'), (b'Theory', b'Theory'), (b'The', b'The'), (b'The ', b'The '),
     (b'The  Band', b'The  Band'), (b'Anna', b'Anna'), (b'A', b'A'), (b'', b''),
+    (b' \t\r\nThe Cure', b'Cure'), (b' \r\t\n', b''), (b' \vA Band', b'\vA Band'),
+    (b'\tA  Band', b'A  Band'), (b' An Apple', b'Apple'),
 ])
 def test_a_names_article_is_left_out_of_its_sort(fw, name, key):
     s = C.create_string_buffer(name, 32)
     fw.fn('ringnav_sort_key', None, C.c_char_p)(s)
-    assert s.value == key and len(fw.calls('toolsTrimLeft')) == 1
+    assert s.value == key and not fw.calls('toolsTrimLeft')
 
 
 # The charge limit (charge_poll): charging stops at CHARGE_STOP and is handed back at CHARGE_RESUME.

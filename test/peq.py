@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run the actual C parser/storage and PCM DSP checks."""
+import array
 import cmath
 import ctypes as C
 import math
@@ -877,6 +878,13 @@ def editor_check(lib, tmp):
     for _ in range(3): ui.shim_key(b'\b')
     ui.shim_blur(); click('Rename')
     assert title() == 'Renamed to HD650' and (saved/'HD650.peq').exists()
+    # The internal preset directory can hold two independent spellings.
+    original = (saved/'HD650.peq').read_bytes()
+    (saved/'hd650.peq').write_bytes(b'other curve')
+    click('Rename a preset'); click('HD650.peq'); ui.shim_type(b'hd650')
+    assert title() == 'Name taken; preset kept'
+    assert (saved/'HD650.peq').read_bytes() == original and (saved/'hd650.peq').read_bytes() == b'other curve'
+    (saved/'hd650.peq').unlink()
     # A name of any length a list shows (to 255 bytes) opens whole, so Done keeps it; one too long
     # to read back is refused, not taken as a cancel.
     long = 'L' * 250
@@ -1722,6 +1730,67 @@ static void feed_check(void) {
     puts("PEQ crossfeed: each level's filter, Mono Audio, only a gapless join carries it, Crossfade after it");
 }
 
+/* Night Listening in hciplayer's chain with the EQ bypassed: what plays is night_listening.c's filter on the same signal
+ * (night_check holds that to its curve) at the level in the file, one filter for every instance, and Crossfade comes after
+ * it. */
+static volatile int *lift_file;
+static night_dsp lift_want;
+static float lift_block(af_instance *af, unsigned *n, int rate, int level) {
+    static float in[2048], want[2048], out[2048];
+    float top = 0;
+    for (int i = 0; i < 2048; ++i) in[i] = 0.01f * sinf(0.1f * (*n + i / 2));
+    *n += 1024;
+    memcpy(out, in, sizeof in), memcpy(want, in, sizeof in);
+    night_run(&lift_want, want, 1024, 2, rate, level);
+    assert(feed_play(af, out, *n, rate) == 1024 && !memcmp(out, want, sizeof out));
+    for (int i = 0; i < 2048; ++i) if (fabsf(out[i]) > top) top = fabsf(out[i]);
+    return top;
+}
+static void lift_check(void) {
+    static float out[2048], want[2048];
+    af_instance a, b;
+    unsigned n = 0;
+    unlink(PEQ_ACTIVE);
+    xfade_view(0);
+    peq_length = 1000;
+    track(&a, 48000);
+    for (int i = 0; i < 50; ++i) lift_block(&a, &n, 48000, 0); /* no file: exact */
+    lift_file = mapped_file(NIGHT_LISTENING_FILE, sizeof(int));
+    *lift_file = 0;
+    for (int i = 0; i < 50; ++i) lift_block(&a, &n, 48000, 0); /* found within a second, and still Off */
+    assert(!lift_want.on);
+    float was = 0, got;
+    for (int level = 1; level < 3; ++level) {
+        *lift_file = level;
+        for (int i = 0; i < 400; ++i) got = lift_block(&a, &n, 48000, level);
+        assert(got > was * 1.5f && got > 0.0195f), was = got;
+    }
+    /* the next track, at another rate, carries on from the same lift */
+    track(&b, 44100);
+    got = lift_block(&b, &n, 44100, 2);
+    assert(got > 0.99f * was && was > 0.037f);
+    a.uninit(&a), b.uninit(&b);
+    /* Crossfade holds what was lifted: the hold's first frames come out as the filter made them */
+    xfade_view(1000);
+    peq_length = 10;
+    track(&a, 48000);
+    n = 7 * 48000;
+    for (int i = 0; i < 1024; ++i) want[2 * i] = want[2 * i + 1] = 0.01f * sinf(0.1f * i);
+    memcpy(out, want, sizeof out);
+    night_run(&lift_want, want, 1024, 2, 48000, 2);
+    assert(feed_play(&a, out, n + 1024, 48000) == 512 && !memcmp(out, want, 512 * 8));
+    a.uninit(&a);
+    xfade_view(0);
+    *lift_file = 0;
+    clock_skew += 31; /* the held tail has gone stale */
+    track(&a, 48000);
+    for (int i = 0; i < 60; ++i) lift_block(&a, &n, 48000, 0);
+    assert(!lift_want.on);
+    a.uninit(&a);
+    peq_length = peq_pts = clock_skew = 0;
+    puts("PEQ night listening: each level, one lift across tracks, Crossfade after it");
+}
+
 static void crossfade_check(void) {
     static float buf[2 * 1024];
     af_instance a, b;
@@ -1910,7 +1979,7 @@ static void crossfade_check(void) {
 }
 
 /* Mono Audio (peq_player.c play): demo's MONO_FILE, looked for once a second of audio; set, each
- * stereo frame is its channels' mean, live; cleared, the block plays exactly. */
+ * stereo frame plays the mean or the selected channel in both ears, even with Swap L/R. */
 static void mono_check(void) {
     static float buf[2 * 1024];
     af_instance a;
@@ -1922,6 +1991,15 @@ static void mono_check(void) {
     unsigned n = 0, k = 0;
     for (int i = 0; i < 60; ++i) k = block(&a, buf, 1024, &n, -1, 48000); /* found within a second */
     for (unsigned i = 0; i < k; ++i) assert(buf[2 * i] == buf[2 * i + 1] && buf[2 * i] == (n - k + i - 1.0f) * 0.5f);
+    for (int mode = 2; mode <= 3; ++mode) {
+        *f = mode;
+        k = block(&a, buf, 1024, &n, -1, 48000);
+        assert(k == 1024);
+        for (unsigned i = 0; i < k; ++i) {
+            float want = mode == 2 ? (float)(n - k + i) : -1;
+            assert(buf[2 * i] == want && buf[2 * i + 1] == want);
+        }
+    }
     *f = 0;
     k = block(&a, buf, 1024, &n, -1, 48000);
     for (unsigned i = 0; i < k; ++i) assert(buf[2 * i] == -1 && buf[2 * i + 1] == (float)(n - k + i));
@@ -1956,6 +2034,16 @@ static void cast_check(void) {
     }
     for (unsigned i = 1; i <= 1024; ++i) assert(t->ring[(t->seq - i) & (CAST_RING - 1)][0] == 8192 && !t->ring[(t->seq - i) & (CAST_RING - 1)][1]);
     *feed_file = 0;
+    *lift_file = 2; /* nor lifted, from the block the mute starts in: 0.02 stays */
+    for (int i = 0; i < 100; ++i) {
+        for (unsigned j = 0; j < 2048; ++j) buf[j] = 0.0200042725f;
+        t->mute = i == 99, t->volume = -1; /* until then the Q2 plays too, its lift up */
+        t->want = CAST_CLOCK(now_ns());
+        feed_play(&a, buf, n += 1024, CAST_RATE);
+        assert(i != 98 || buf[0] > 0.03f);
+    }
+    assert(t->ring[(t->seq - 1) & (CAST_RING - 1)][0] >= 655 && t->ring[(t->seq - 1) & (CAST_RING - 1)][0] <= 656);
+    *lift_file = 0;
     unsigned seq = t->seq;
     t->want = CAST_CLOCK(now_ns()) - CAST_STALE_PLAYER; /* the app stopped beating */
     t->volume = 40; /* demo still at the speaker's level: silent */
@@ -2357,6 +2445,7 @@ int main(void) {
 
     af.uninit(&af);
     assert(!af.data && !af.setup);
+    lift_check();
     feed_check(); /* before mono_check, which unlinks the Mono file the player has mapped */
     crossfade_check();
     midmix_check();
@@ -2478,6 +2567,82 @@ def crossfeed_check(tmp):
     print('crossfeed: Off bit-exact, bs2b impulse response, slide with no jump, carry, 8-384 kHz and a NaN burst')
 
 
+class Night(C.Structure):  # night_listening.c's night_dsp, as peq.h lays it out
+    _fields_ = [('heard', C.c_double), ('lift', C.c_float), ('room', C.c_float), ('gain', C.c_float), ('on', C.c_int)]
+
+def night_check(tmp):
+    """night_listening.c: Off is bit-exact, the lift's curve at both levels, loud passages left alone, no sample lifted past
+    -10 dBFS wherever a hit lands in a block and its channels in their ratio, and NaN, infinity and silence."""
+    so = compile_host(tmp, 'night.so', ROOT/'patch/night_listening.c')
+    so.night_run.argtypes = [C.POINTER(Night), C.POINTER(C.c_float), C.c_uint, C.c_int, C.c_int, C.c_int]
+    so.night_run.restype = None
+    def run(d, values, level, rate=48000, nch=2, block=1152):
+        out = array.array('f', values)
+        whole = (C.c_float * len(out)).from_buffer(out)
+        for at in range(0, len(out) // nch, block):
+            part = C.cast(C.byref(whole, 4 * at * nch), C.POINTER(C.c_float))
+            so.night_run(C.byref(d), part, min(block, len(out) // nch - at), nch, rate, level)
+        return out
+    def sine(db, frames, rate=48000, f=1000, nch=2):  # its mean square at db, on every channel
+        top = math.sqrt(2) * 10 ** (db / 20)
+        return array.array('f', [v for i in range(frames) for v in [top * math.sin(2 * math.pi * f * i / rate)] * nch])
+    def db(values): return 10 * math.log10(sum(v * v for v in values) / len(values))
+    rng = random.Random(4)
+    noise = array.array('f', [rng.uniform(-1, 1) for _ in range(2 * 4800)])
+
+    # Off, a level that isn't one, and Off again once the lift has gone: bit for bit
+    soft = sine(-45, 48000)
+    for level in (0, -1, 3, 1 << 30): assert run(Night(), noise, level) == noise and run(Night(), soft, level) == soft, level
+    d = Night()
+    assert run(d, sine(-45, 3 * 48000), 2) != sine(-45, 3 * 48000) and d.lift > 2
+    run(d, sine(-45, 48000), 0)
+    assert not d.on and run(d, noise, 0) == noise
+
+    # 2:1 under -20 dBFS, up to 6 and 12 dB; nothing above it is touched
+    for level, most in ((1, 6), (2, 12)):
+        for at in (-55, -45, -36, -30, -24, -15, -6):
+            got = db(run(Night(), sine(at, 8 * 48000), level)[-2 * 4800:]) - at
+            assert abs(got - min(most, max(0, (-20 - at) / 2))) < 0.15, (level, at, got)
+    loud = sine(-10, 48000)
+    assert run(Night(), loud, 2) == loud
+    def loudest(x, y):  # the most a sample came out over the louder of itself and -10 dBFS
+        return max(abs(b) - max(abs(a), 0.31623) for a, b in zip(x, y))
+    # a hit after a quiet passage, wherever it lands in a block: never louder than it was, its channels in their ratio while
+    # it is limited, and as it was within two steps
+    quiet = Night(); run(quiet, sine(-45, 8 * 48000), 2); assert quiet.lift > 3.9
+    for block in (64, 1152, 4096):
+        for hit in range(0, 2 * block, max(1, 2 * block // 41)):
+            for top in (0.9, 0.2):
+                d = Night.from_buffer_copy(quiet)
+                part = sine(-45, hit) + array.array('f', [v for i in range(1152) for v in (top / 9 * math.cos(0.05 * i), top * math.cos(0.05 * i))])
+                out = run(d, part, 2, block=block)
+                assert loudest(part, out) < 1e-6, (block, hit, top, loudest(part, out))
+                assert all(abs(r / 9 - l) < 1e-6 for l, r in zip(out[2 * hit::2], out[2 * hit + 1::2])), (block, hit, top)
+                assert top < 0.3 or out[2 * (hit + 128):] == part[2 * (hit + 128):], (block, hit)
+    # what the EQ already took past full scale is not lifted, nor pulled back
+    d = Night.from_buffer_copy(quiet)
+    over = sine(3, 4800); out = run(d, over, 2)
+    assert loudest(over, out) < 1e-6 and max(map(abs, out)) > 1.39 and out[-960:] == over[-960:]
+    # NaN, infinities and absurd samples, at every rate and channel count: finite, and the filter goes on working
+    poison = (math.nan, math.inf, -math.inf, 1e30, -1e7, 1e-42)
+    for rate in (8000, 44100, 192000, 384000):
+        for nch in (1, 2, 8):
+            d = Night()
+            out = run(d, [v for i in range(400) for v in [poison[i % 6]] * nch], 2, rate, nch)
+            assert all(map(math.isfinite, out)) and max(map(abs, out)) <= 1, (rate, nch)
+            run(d, sine(-40, rate // 4, rate, nch=nch), 2, rate, nch)
+            assert 1 < d.lift < 3.99, (rate, nch, d.lift)
+    # under -65 dBFS the lift stays about where it was, so a fade's end and hiss don't come up, and silence is silence
+    d = Night()
+    run(d, sine(-35, 6 * 48000), 2); was = d.lift
+    assert not any(run(d, [0.0] * 2 * 4800, 2))
+    run(d, sine(-80, 10 * 48000), 2); assert d.lift - was < 0.6, (was, d.lift)
+    # an EQ's tail (peq.c lets 2e-34 through) is squared as a double: a float's square would be a denormal, which a MIPS FPU traps on
+    fenv = C.CDLL('libm.so.6'); fenv.feclearexcept(0x10)  # FE_UNDERFLOW on x86
+    run(d, [1e-25] * 2 * 4800, 2); assert not fenv.fetestexcept(0x10)
+    print('night listening: Off bit-exact, the curve, no hit lifted or pulled to one side, bad samples and silence')
+
+
 def player_check(tmp):
     """hciplayer's filter: negotiation, track changes, live updates and cleanup."""
     root = tmp/'player'
@@ -2485,7 +2650,7 @@ def player_check(tmp):
     (root/'tmp').mkdir()
     (tmp/'player_test.c').write_text(PLAYER)
     binary = tmp/'player_test'
-    sources = [ROOT/'patch/peq_player.c', ROOT/'patch/peq.c', ROOT/'patch/crossfeed.c', tmp/'player_test.c']
+    sources = [ROOT/'patch/peq_player.c', ROOT/'patch/peq.c', ROOT/'patch/crossfeed.c', ROOT/'patch/night_listening.c', tmp/'player_test.c']
     subprocess.run(['cc', '-m32', '-DPEQ_HOST', f'-DPEQ_ROOT="{root}"', '-Dcalloc=test_calloc',
                     '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-I', str(ROOT/'patch'),
                     *map(str, sources), '-Wl,--wrap=clock_gettime', '-Wl,--wrap=free', '-lm', '-o', str(binary)], check=True)
@@ -2570,7 +2735,7 @@ static const char *cfg[7]; /* TOKEN, USER, PASSWORD, API_KEY, API_SECRET, ALBUM_
 int toolsReadConfig(const char *path, const char *section, const char *key, char *out, const char *def) {
     static const char *const keys[] = { "TOKEN", "USER", "PASSWORD", "API_KEY", "API_SECRET", "ALBUM_ARTIST", "AUTO" };
     static const char *const sections[] = { "LISTENBRAINZ", "LASTFM", "LASTFM", "LASTFM", "LASTFM", "SCROBBLE", "SCROBBLE" };
-    assert(strstr(path, "/mnt/mmc/.scrobble.ini"));
+    assert(strstr(path, "/mnt/mmc/.q2/data/scrobble.ini"));
     for (int i = 0; i < 7; i++)
         if (!strcmp(key, keys[i]) && !strcmp(section, sections[i]) && cfg[i]) { strcpy(out, cfg[i]); return 1; }
     return -1; /* stock leaves out alone for a missing file or key */
@@ -2801,10 +2966,10 @@ def video_check(tmp):
     lib.scale(pcm, 6, 0); assert list(pcm) == [0] * 6
     # Mono Audio: each frame's mean in both channels, never clipping at the ends.
     pcm = (C.c_short * 8)(32767, 32767, -32768, -32768, 1000, -3000, 7, 0)
-    lib.mono(pcm, 4); assert list(pcm) == [32767, 32767, -32768, -32768, -1000, -1000, 3, 3]
+    lib.mono(pcm, 4, 1); assert list(pcm) == [32767, 32767, -32768, -32768, -1000, -1000, 3, 3]
     pcm = (C.c_short * 4)(32767, -32768, 1000, -3000)
     lib.swap(pcm, 2); assert list(pcm) == [-32768, 32767, -3000, 1000]
-    lib.mono(pcm, 2); lib.swap(pcm, 2); assert list(pcm) == [-1, -1, -1000, -1000]
+    lib.mono(pcm, 2, 1); lib.swap(pcm, 2); assert list(pcm) == [-1, -1, -1000, -1000]
     # The station player (-r): the ICY tags in stock ffmpeg 4.2's report, in its input dump or as updates.
     out = C.create_string_buffer(16)
     def meta(line, key, n=16):
@@ -3019,6 +3184,8 @@ static void toast(const char *text) {}
 #define tr(en) (en) /* language.c's, with no language: English */
 static void reset_poweroptions_timer(int standby, int off, int screen) {}
 static void tidal_all_show(void) {}
+static void *read_all(const char *path, unsigned max, unsigned *size) { *size = 0; return NULL; }
+static int blob_io(const char *path, const char *tmp, void *buf, unsigned size, int write) { return 0; }
 #define mcl_pdeqplaylist (&queue)
 static int play_pos;
 #define MCL_POS (&play_pos)
@@ -3111,6 +3278,7 @@ static int renamed(const char *a, const char *b) { int r = rename(a, b); ++ended
 static int unlinked(const char *p) { int r = unlink(p); ++ended; return r; }
 #define rename renamed
 #define unlink unlinked
+#include "card_sync.h"
 TIDAL_SOURCE
 static void wait_for(_Atomic int *v, int want) { for (int i = 0; i < 3000 && *v != want; i++) usleep(1000); assert(*v == want); }
 static int has(const char *id) { char p[300]; snprintf(p, sizeof p, TIDAL_DIR "/%s-27.flac", id); return !access(p, 0); }
@@ -3232,7 +3400,7 @@ def shelf_check(tmp, lib):
     assert listed(b'.rockbox/a\0.rockbox/fonts/b\0', b'.rockbox/fonts/b') and not listed(b'.rockbox/a\0', b'.rockbox/') and not listed(None, b'x')
 
     # Install and remove on a scratch card, from zips laid out as the releases are.
-    card = tmp/'root/mnt/mmc'; staging = card/'.q2/staging'
+    card = tmp/'root/mnt/mmc'; staging = card/'.q2/store/staging'
     def zip_of(path, entries):
         with zipfile.ZipFile(path, 'w') as z:
             for name, data in entries: z.writestr(name, data)
@@ -3271,7 +3439,7 @@ def shelf_check(tmp, lib):
     ids = [a.id.decode() for a in apps[:7]]
     assert ids == ['rockbox', 'themes', 'rockwheel', 'librespot', 'deezer', 'soulseek', 'filebrowser'], ids
     def install(i, zip_path):
-        shutil.rmtree(staging, ignore_errors=True); staging.mkdir(parents=True); (card/'.q2/apps').mkdir(exist_ok=True)
+        shutil.rmtree(staging, ignore_errors=True); staging.mkdir(parents=True); (card/'.q2/store/apps').mkdir(exist_ok=True)
         shutil.copy(zip_path, staging/f'{ids[i]}.part')
         total = C.c_uint(); r = lib.shelf_list(i, C.byref(total))
         if r: return r
@@ -3279,7 +3447,7 @@ def shelf_check(tmp, lib):
         r = lib.shelf_place(i); shutil.rmtree(staging); return r
     def tree():
         return sorted(str(f.relative_to(card)) for f in card.rglob('*') if f.is_file() and '.q2' not in f.parts)
-    def files(i): return (card/f'.q2/apps/{ids[i]}.files').read_text().split('\n')[:-1]
+    def files(i): return (card/f'.q2/store/apps/{ids[i]}.files').read_text().split('\n')[:-1]
     shutil.rmtree(card, ignore_errors=True); (card/'.rockbox').mkdir(parents=True); (card/'.librespot/cache').mkdir(parents=True)
     (card/'.rockbox/config.cfg').write_bytes(b'mine'); (card/'.librespot/cache/credentials.json').write_bytes(b'login')
     (card/'Music').mkdir(); (card/'Music/a.flac').write_bytes(b'song')
@@ -3294,18 +3462,18 @@ def shelf_check(tmp, lib):
     assert font in files(0) and font in files(1)
     assert install(0, synthetic[0]) == 0 and tree() == have  # an update: the same files again
     lib.shelf_remove(1)  # the themes: the font Rockbox lists stays, and so does Rockbox
-    assert font in tree() and '.rockbox/rockbox' in tree() and not set(files(1) if (card/'.q2/apps/themes.files').exists() else []) and \
+    assert font in tree() and '.rockbox/rockbox' in tree() and not set(files(1) if (card/'.q2/store/apps/themes.files').exists() else []) and \
         not [f for f in tree() if f in set(have) - set(files(0)) and f.startswith('.rockbox/') and f != '.rockbox/config.cfg']
     lib.shelf_remove(0); lib.shelf_remove(3)
     assert tree() == ['.rockbox/config.cfg', 'Music/a.flac']  # a card app's folder goes whole, its login too
-    assert [d.name for d in (card/'.rockbox').iterdir()] == ['config.cfg'] and not list((card/'.q2/apps').iterdir())
+    assert [d.name for d in (card/'.rockbox').iterdir()] == ['config.cfg'] and not list((card/'.q2/store/apps').iterdir())
     # A failed codec replacement must leave the old binary and installed file list intact.
     (card/'.rockbox/rockbox').write_bytes(b'old')
     (card/'.rockbox/codecs').mkdir(); (card/'.rockbox/codecs/flac.codec').mkdir()
-    (card/'.q2/apps/rockbox.files').write_bytes(b'old list')
+    (card/'.q2/store/apps/rockbox.files').write_bytes(b'old list')
     assert install(0, synthetic[0]) == 3  # SH_CARD: a directory blocks the codec's rename
     assert (card/'.rockbox/rockbox').read_bytes() == b'old'
-    assert (card/'.q2/apps/rockbox.files').read_bytes() == b'old list'
+    assert (card/'.q2/store/apps/rockbox.files').read_bytes() == b'old list'
     evil = zip_of(tmp/'evil.zip', [('.rockbox/ok', b'x'), ('.rockbox/../../../escaped', b'x')])
     assert install(0, evil) == 5 and not (tmp/'escaped').exists() and not (card.parent/'escaped').exists()  # SH_BAD, nothing unpacked
     assert install(1, zip_of(tmp/'empty.zip', [('INSTALL.txt', b'readme')])) == 5  # nothing for the app's folder
@@ -3330,7 +3498,7 @@ def shelf_check(tmp, lib):
         (card/d/'stream').mkdir(); (card/d/'stream/01.flac').write_bytes(b'song')
         (card/f'{d}2').mkdir(); (card/f'{d}2/x').write_bytes(b'other')
         lib.shelf_remove(i)
-        assert not (card/d).exists() and not (card/f'.q2/apps/{ids[i]}.tag').exists(), i
+        assert not (card/d).exists() and not (card/f'.q2/store/apps/{ids[i]}.tag').exists(), i
         assert (card/'Music/a.flac').exists() and (card/f'{d}2/x').exists(), i
     print("Q2 Shelf: release JSON, unzip listing checks, install, update, failed move, remove and card apps passed.")
 
@@ -3557,7 +3725,7 @@ int main(void) {
     (tmp/'tidal_dl.c').write_text(TIDAL_DL.replace('TIDAL_SOURCE', body))
     binary = tmp/'tidal_dl'
     subprocess.run(['cc', '-pthread', '-D_GNU_SOURCE', f'-DTIDAL_DIR="{tmp}/tidal"', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
-                    str(tmp/'tidal_dl.c'), '-o', str(binary)], check=True)
+                    '-I', ROOT/'patch', str(tmp/'tidal_dl.c'), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=30)
     print('Tidal cache: stream file extensions, eviction at the chosen cap, failed deletion, Stop, re-fetch and skip downloads, Clear All under a download, Tidal lists paged to the end passed.')
 
@@ -3572,6 +3740,7 @@ if __name__ == '__main__':
         parser_check(lib, tmp)
         dsp_check(lib)
         crossfeed_check(tmp)
+        night_check(tmp)
         eq3_check(lib, tmp)
         editor_check(lib, tmp)
         output_check(tmp)

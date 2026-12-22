@@ -1048,6 +1048,25 @@ def clock_text(fw):
     fw.mock('toolsTimeItoa', lambda out, sec, *_: C.memmove(out, b'%d:%02d\0' % (sec // 60, sec % 60), 8) and 0)
 
 
+@pytest.mark.parametrize('page_name', ['Loved', 'Long Songs'])
+def test_a_long_song_list_keeps_the_last_row_and_plays_the_whole_queue(fw, ui, song, clock_text, page_name):
+    if page_name == 'Loved':
+        rated = Rated(fw, ui, song)
+        track = rated.fav
+        rated.library.songs = [track] * 600
+        call(fw, 'rated_open', 1)
+    else:
+        track = song(b'/m/a.flac', b'A')
+        Library(fw, ui, [track] * 600)
+        Files(fw, {LENGTHS: lengths((b'/m/a.flac', 700))})
+        call(fw, 'long_songs')
+    page = ui.top()
+    view = ui.view(page)
+    assert ui.props[view, '_ringnav_pitch'] * 600 == ui.props[view, 'virtual_h']
+    ui.click(page, 599)
+    assert ui.played == [([track] * 600, 599, LIBRARY)]
+
+
 def test_long_songs_lists_those_over_ten_minutes_longest_first(fw, ui, song, clock_text):
     """The songs longer than ten minutes, longest first, from four in the library's order that is sorted neither way;
     one of exactly ten minutes is left out."""
@@ -1153,6 +1172,7 @@ def test_long_songs_closed_while_measuring_keeps_what_was_measured(fw, ui, song,
 def test_long_songs_closed_with_the_switch_off_stops_its_pass(fw, ui, song, clock_text):
     Library(fw, ui, [song(b'/m/a.flac', b'A'), song(b'/m/b.flac', b'B'), song(b'/m/c.flac', b'C')])
     files = Files(fw, {LENGTHS: lengths((b'/m/a.flac', 700))})
+    Config(fw, SCANDURATIONS=b'0')
     seconds = {b'/m/b.flac': 800, b'/m/c.flac': 900}
     probe = Probe(fw, seconds)
     call(fw, 'long_songs')
@@ -1357,7 +1377,7 @@ def test_three_failed_automatic_uploads_in_a_row_turn_auto_off(fw, ui, usb):
     if usb:
         assert not writes and not ui.toasts and scrobbler.sa.failed == 3
     else:
-        assert writes == [(b'/mnt/mmc/.scrobble.ini', b'SCROBBLE', b'AUTO', b'0')]
+        assert writes == [(b'/mnt/mmc/.q2/data/scrobble.ini', b'SCROBBLE', b'AUTO', b'0')]
         assert ui.toasts == ['3 uploads failed: automatic uploads off'] and scrobbler.sa.failed == 0
 
 
@@ -2184,6 +2204,111 @@ def test_tidal_downloads_lists_newest_first_then_clear(fw, ui, song):
     assert card.paths(queue) == sorted(TIDAL_SONGS, key=lambda p: -TIDAL_SONGS[p]) and at == 1 and cls == LIBRARY
 
 
+@pytest.mark.parametrize('trim, clear', [(False, False), (True, False), (False, True)])
+def test_an_open_downloads_page_follows_the_song_or_clear_when_a_save_finishes(fw, ui, song, trim, clear):
+    tracks = {f'/mnt/mmc/.tidal/{i}-HIGH Song {i}.m4a'.encode(): i for i in range(1, 16)}
+    newest = max(tracks, key=tracks.__getitem__)
+    card = Card(fw, ui, song, tracks)
+    del card.files[newest.decode()]
+    call(fw, 'tidal_downloads')
+    page = ui.top()
+    view = ui.view(page)
+    pitch = fw.fn('page_h', C.c_int, C.c_int)(48)
+    row = 15 if clear else 9
+    top = (row - 3) * pitch
+    ui.props[view, '_ringnav_index'] = row
+    C.c_int.from_address(view + O['SCROLL_Y']).value = top
+    offsets = []
+    fw.mock('scroll_view_set_offset', lambda w, x, y, *_: offsets.append((w, y)))
+    card.files[newest.decode()] = b'new'
+    if trim:
+        del card.files[min(tracks, key=tracks.__getitem__).decode()]
+    fw.var('tidal_revision', C.c_uint).value += 1
+    refresh = fw.fn('tidal_refresh', None)
+    fw.mock('window_manager_get_pointer_pressed', lambda *_: 1)
+    refresh()
+    assert ui.view(page) == view and not offsets  # never replace a row under a finger
+    fw.mock('window_manager_get_pointer_pressed', lambda *_: 0)
+    refresh()
+    current = ui.view(page)
+    assert current != view and ui.props[current, '_ringnav_index'] == row + 1
+    assert ui.captions(page)[1] == 'Song 15'
+    height = C.c_int.from_address(current + O['W_H']).value
+    assert offsets == [(current, min(top + pitch, (17 - trim) * pitch - height))]
+    assert bool(ui.pending('above_expire')) == (not clear)
+    refresh()
+    assert ui.view(page) == current  # the same completion is consumed only once
+    ui.click(page, row + 1)
+    if clear:
+        assert ui.pending('td_show') and not ui.played
+    else:
+        (queue, at, cls), = ui.played
+        assert card.paths(queue)[at] == b'/mnt/mmc/.tidal/6-HIGH Song 6.m4a'
+
+
+class TestDownloadRefresh(faults.NoRoom):
+    @pytest.mark.parametrize('failure', ['allocation', 'stat', 'missing folder'])
+    def test_a_failed_refresh_keeps_the_rows_until_a_retry_of_the_same_save(self, fw, ui, song, failure):
+        card = Card(fw, ui, song, TIDAL_SONGS)
+        newest = '/mnt/mmc/.tidal/222-HI_RES New One.flac'
+        del card.files[newest]
+        call(fw, 'tidal_downloads')
+        page = ui.top()
+        view = ui.view(page)
+        ui.props[view, '_ringnav_index'] = 1
+        card.files[newest] = b'new'
+        fw.var('tidal_revision', C.c_uint).value += 1
+        refresh = fw.fn('tidal_refresh', None)
+        failed = faults.failed(fw)
+        if failure == 'allocation':
+            faults.arm(fw, calloc_from=1)
+        elif failure == 'stat':
+            fw.mock('fw___xstat', lambda v, p, info, *_: -1 if C.string_at(p).endswith(b'Middle.m4a') else card.stat(v, p, info))
+        else:
+            fw.mock('toolsLoadDirectory', lambda *_: 0)  # no rows and the folder itself is missing
+        refresh()
+        assert faults.failed(fw) == failed + (failure == 'allocation')
+        faults.arm(fw)
+        fw.mock('fw___xstat', card.stat)
+        fw.mock('toolsLoadDirectory', card.listing)
+        refresh()  # no retry on every loop pass
+        assert ui.view(page) == view and ui.captions(page)[1] == 'Middle'
+        ui.click(page, 1)
+        (queue, at, _), = ui.played
+        assert card.paths(queue)[at].endswith(b'Middle.m4a')
+        assert ui.pending('td_retry')[0][1] == 1000
+        ui.fire('td_retry')
+        refresh()
+        assert ui.captions(page)[1:3] == ['New One', 'Middle']
+        assert ui.props[ui.view(page), '_ringnav_index'] == 2 and ui.pending('above_expire')
+
+
+def test_trimming_above_the_download_clears_the_count_and_an_empty_cache_replaces_the_list(fw, ui, song):
+    card = Card(fw, ui, song, TIDAL_SONGS)
+    newest = '/mnt/mmc/.tidal/222-HI_RES New One.flac'
+    del card.files[newest]
+    call(fw, 'tidal_downloads')
+    page = ui.top()
+    ui.props[ui.view(page), '_ringnav_index'] = 1
+    revision = fw.var('tidal_revision', C.c_uint)
+    refresh = fw.fn('tidal_refresh', None)
+    card.files[newest] = b'new'
+    revision.value += 1
+    refresh()
+    assert ui.pending('above_expire') and ui.props[ui.view(page), '_ringnav_index'] == 2
+    del card.files[newest]
+    revision.value += 1
+    refresh()
+    assert not ui.pending('above_expire') and ui.props[ui.view(page), '_ringnav_index'] == 1
+    assert ui.captions(page)[1] == 'Middle'
+    card.files.clear()
+    fw.mock('toolsLoadDirectory', lambda *_: 0)
+    fw.mock('fw_access', lambda p, *_: 0 if C.string_at(p) == TIDAL_DIR.encode() else -1)
+    revision.value += 1
+    refresh()
+    assert ui.captions(page) == [DOWNLOAD_ALL] and not ui.pending('td_retry')
+
+
 def test_tidal_downloads_by_title_puts_the_queue_in_the_same_order(fw, ui, song):
     Config(fw, TIDALTITLE=b'1')
     files = [b'/mnt/mmc/.tidal/30-HIGH Zed - apple.m4a', b'/mnt/mmc/.tidal/10-HIGH Apple Pie.m4a',
@@ -2676,11 +2801,10 @@ LEADS = [(None, []), (b'1', ['Search'])]
 def test_the_library_s_rows_in_their_order(fw, ui, st, theme, lead):
     boot(fw, st, theme)
     win, view = library(fw, ui)
-    # My Fav and Frequent hidden, kept in the page for stock's index: Ratings and Most Played list theirs; Apps
-    # and Games hidden with no app or card game for them
-    assert page_rows(ui, view) == [(c, c not in ('My Fav', 'Frequent', 'Apps', 'Games')) for c in lead + [
-        'Shuffle', 'Artist', 'Album', 'All Songs', 'Genre', 'Era', 'Playlist', 'Ratings', 'My Fav', 'Recently Added', 'Recently Played',
-        'Most Played', 'Frequent', 'Hi-Res', 'Long Songs', 'Apps', 'Games', 'App Store', 'Update Library']]
+    # Hidden stock rows keep their indices. Long Songs is omitted, Apps and Games await a card app or game.
+    assert page_rows(ui, view) == [(c, c not in ('My Fav', 'Frequent', 'Hi-Res', 'Apps', 'Games')) for c in lead + [
+        'Shuffle', 'Artist', 'Album', 'All Songs', 'Genre', 'Era', 'Playlist', 'My Fav', 'Ratings', 'Recently Added', 'Recently Played',
+        'Most Played', 'Frequent', 'Hi-Res', 'Apps', 'Games', 'App Store', 'Update Library']]
 
 
 @pytest.mark.parametrize('hide, count', [(b'0', 1), (b'1', 0)])
@@ -2692,7 +2816,7 @@ def test_recently_added_albums_replaces_the_song_row_and_respects_hide(fw, ui, h
 def test_the_library_adds_the_card_s_media_folders_and_upload(fw, ui):
     # Books and Photos have no row: their folders are folders like any other
     win, view = library(fw, ui, folders=['/mnt/mmc/podcasts', '/mnt/mmc/AUDIOBOOKS', '/mnt/mmc/Books', '/mnt/mmc/Photos',
-                                         '/mnt/mmc/Music'], token=b'x')
+                                         '/mnt/mmc/Music'], token=b'x', HIDELONG=b'0')
     rows = [c for c, _ in page_rows(ui, view)]
     assert rows[rows.index('Long Songs'):] == ['Long Songs', 'Podcasts', 'Audiobooks', 'Apps', 'Games', 'App Store',
                                                'Upload Scrobbles', 'Update Library']
@@ -2722,7 +2846,7 @@ def row_click(ui, view, caption):
 def test_apps_lists_the_card_apps_whose_row_is_the_library_s_by_name_above_games(fw, ui):
     """row=library puts an app on Library's Apps page, not at the Library's root; each row presses as the app's
     Library row did."""
-    win, view = library(fw, ui, folders=['/mnt/mmc/Podcasts'], token=b'x', files={**deezer(), **BLOCKS, **TOOLS, **TAPE})
+    win, view = library(fw, ui, folders=['/mnt/mmc/Podcasts'], token=b'x', HIDELONG=b'0', files={**deezer(), **BLOCKS, **TOOLS, **TAPE})
     assert page_rows(ui, view)[-7:] == [(c, True) for c in ('Long Songs', 'Podcasts', 'Apps', 'Games', 'App Store',
                                                              'Upload Scrobbles', 'Update Library')]
     item, = [item for item in ui.kids[view] if row_text(ui, item) == 'Apps']
@@ -2811,7 +2935,7 @@ def test_the_apps_page_opens_once_and_again_after_return(fw, ui):
 def test_a_return_to_the_library_reads_the_card_only_after_a_store_job_or_usb_storage(fw, ui):
     disk, win, view = apps_library(fw, ui, deezer())
     sync = lambda w: CLICK(ui.fn('addon_apps_sync'))(w, 0)
-    opened = lambda: len(fw.calls('fw_opendir'))
+    opened = lambda: sum(C.string_at(a[0]) == b'/mnt/mmc' for _, a in fw.calls('fw_opendir'))
     disk.update(TAPE)
     before = opened()
     sync(win)  # back from Artists: the last scan's count, no read
@@ -2831,10 +2955,10 @@ def test_a_return_to_the_library_reads_the_card_only_after_a_store_job_or_usb_st
     assert opened() == before + 2 and ('Apps', False) in page_rows(ui, view)
 
 
-@pytest.mark.parametrize('sel, shown, after', [(14, True, 15), (3, True, 3), (13, True, 14), (15, False, 14), (13, False, 13)])
+@pytest.mark.parametrize('sel, shown, after', [(12, True, 13), (3, True, 3), (11, True, 12), (13, False, 12), (11, False, 11)])
 def test_the_library_s_highlight_stays_on_its_row_as_apps_shows_or_goes(fw, ui, sel, shown, after):
     """navigation.c's load drops a live list's selection when its count changes: the index and count it keeps move
-    with Apps. Shown rows before it: Shuffle to Long Songs, 13 (My Fav and Frequent hidden); App Store is 14 or 15,
+    with Apps. Shown rows before it: Shuffle to Most Played, 11. App Store is 12 or 13,
     and Apps' own highlight goes to Games."""
     disk, win, view = apps_library(fw, ui, {} if shown else TAPE)
     count = len([1 for _, v in page_rows(ui, view) if v])
@@ -2854,27 +2978,37 @@ def test_the_library_s_apps_handler_is_set_once(fw, ui):
 
 @pytest.mark.parametrize('key, gone', [('HIDEAPPS', 'Apps'), ('HIDEGAMES', 'Games'), ('HIDESTORE', 'App Store')])
 def test_each_hide_switch_takes_its_row_off_the_library(fw, ui, key, gone):
-    win, view = library(fw, ui, files={**TAPE, **BLOCKS}, **{key: b'1'})
+    win, view = library(fw, ui, files={**TAPE, **BLOCKS}, HIDELONG=b'0', **{key: b'1'})
     rows = [c for c, shown in page_rows(ui, view) if shown]
     assert rows[rows.index('Long Songs'):] == [c for c in ('Long Songs', 'Apps', 'Games', 'App Store', 'Update Library')
                                                if c != gone]
 
 
-@pytest.mark.parametrize('config, shown', [({}, True), ({'HIDEHIRES': b'1'}, False)])
+@pytest.mark.parametrize('config, shown', [({}, False), ({'HIDEHIRES': b'0'}, True), ({'HIDEHIRES': b'1'}, False)])
 def test_hide_hi_res_hides_stock_s_row_and_leaves_the_others_in_order(fw, ui, config, shown):
     win, view = library(fw, ui, files=TAPE, **config)
     rows = page_rows(ui, view)
     assert [(c, v) for c, v in rows if c == 'Hi-Res'] == [('Hi-Res', shown)]
-    assert [c for c, _ in rows][rows.index(('Genre', True)):][:6] == ['Genre', 'Era', 'Playlist', 'Ratings', 'My Fav', 'Recently Added']
+    assert [c for c, _ in rows][rows.index(('Genre', True)):][:6] == ['Genre', 'Era', 'Playlist', 'My Fav', 'Ratings', 'Recently Added']
     assert rows[[c for c, _ in rows].index('Frequent') + 1] == ('Hi-Res', shown)
     names = {row_text(ui, i): ui.name[ui.kids[i][0]] for i in ui.kids[view] if row_text(ui, i) in LIBRARY_STOCK}
     assert names['Hi-Res'] == '5' and names['Playlist'] == '10'  # stock's click reads the name, not the place
 
 
+@pytest.mark.parametrize('hide_ratings', [b'0', b'1'])
+def test_favourites_opens_from_its_stock_row_after_playlists_even_with_ratings_hidden(fw, ui, hide_ratings):
+    _, view = library(fw, ui, HIDEFAV=b'0', HIDERATINGS=hide_ratings, SHORTCUT=b'7')
+    rows = [c for c, shown in page_rows(ui, view) if shown]
+    assert rows[rows.index('Playlist'):rows.index('Recently Added')] == (
+        ['Playlist', 'My Fav', 'Ratings'] if hide_ratings == b'0' else ['Playlist', 'My Fav'])
+    item, = [i for i in ui.kids[view] if row_text(ui, i) == 'My Fav']
+    assert ui.name[ui.kids[item][0]] == '6'
+
+
 def test_every_library_hide_leaves_the_rows_that_always_show(fw, ui):
     """Hide's Library switches all on: Shuffle, Artists, Albums, Songs, Playlists and Update Library are left; stock's
     rows stay in the page, hidden, named for stock's click."""
-    keys = ('HIDEGENRES', 'HIDEERA', 'HIDERATINGS', 'HIDEADDED', 'HIDERECENT', 'HIDEPLAYED', 'HIDEHIRES', 'HIDELONG',
+    keys = ('HIDEGENRES', 'HIDEERA', 'HIDEFAV', 'HIDERATINGS', 'HIDEADDED', 'HIDERECENT', 'HIDEPLAYED', 'HIDEHIRES', 'HIDELONG',
             'HIDEPODCASTS', 'HIDEAUDIOBOOKS', 'HIDEAPPS', 'HIDEGAMES', 'HIDESTORE', 'HIDESCROBBLES')
     win, view = library(fw, ui, folders=['/mnt/mmc/Podcasts', '/mnt/mmc/Audiobooks'], token=b'x',
                         files={**TAPE, **BLOCKS}, **{k: b'1' for k in keys})
@@ -2894,7 +3028,7 @@ def test_the_app_store_row_opens_the_store_s_page_and_games_its_chooser(fw, ui):
 
 
 def test_the_library_s_added_rows_have_no_name_for_stock_s_click(fw, ui):
-    win, view = library(fw, ui)
+    win, view = library(fw, ui, HIDELONG=b'0')
     stock = {ui.kids[item][0] for item in ui.kids[view] if row_text(ui, item) in LIBRARY_STOCK}
     added = [ui.kids[item][0] for item in ui.kids[view] if row_text(ui, item) not in LIBRARY_STOCK]
     assert all(b in ui.name for b in stock) and not any(b in ui.name for b in added)
@@ -2929,11 +3063,12 @@ def test_home_s_library_list_is_the_library_s_rows(fw, ui, st, theme, lead):
     log = (C.c_long * 3)()
     stock_stub(O['LOCALMUSIC_BG'], 0, log)
     boot(fw, st, theme)
-    _, page = library(fw, ui, files=TAPE, HIDEGAMES=b'1')  # the Library page's own rows
+    _, page = library(fw, ui, files=TAPE, HIDEGAMES=b'1', HIDEFAV=b'0', HIDELONG=b'0')  # the Library page's own rows
     win, view = stock_page(ui, 'scroll_view_localmusic', *[(c, None, str(i)) for i, c in enumerate(LIBRARY_STOCK)])
     fw.fn('library_rows', None, C.c_void_p)(win)
     rows = [c for c, _ in page_rows(ui, view)]
     assert page_rows(ui, view) == page_rows(ui, page) and rows[:len(lead) + 2] == lead + ['Shuffle', 'Artist']
+    assert ('My Fav', True) in page_rows(ui, view)
     assert rows[-4:] == ['Long Songs', 'Apps', 'App Store', 'Update Library'] and ('Apps', True) in page_rows(ui, view)
     assert log[0] == win  # its play gif's timer stopped, as the page's background does
     assert [c[1][:2] for c in fw.calls('widget_off_by_ctx')] == [(win, win)]
@@ -3449,6 +3584,17 @@ class Albums:
             .extend(self.songs.get(C.string_at(name), [])) or 0
         fw.mock('getMusicByAlbum', lambda name, *_: self.load(name))
         fw.mock('fw_access', lambda p, *_: -1 if C.string_at(p) in gone else 0)
+
+
+def test_era_counts_both_controls_and_play_all_includes_albums_beyond_row_512(fw, ui, song):
+    Albums(fw, ui, song)
+    _, page = era_decade(fw, ui, [ERA_ALBUMS[1]] * 510 + [ERA_ALBUMS[2]])
+    view = ui.view(page)
+    assert ui.props[view, '_ringnav_pitch'] * 513 == ui.props[view, 'virtual_h']
+    assert ui.captions(page)[512] == 'Red'
+    ui.click(page, 0)
+    (queue, at, cls), = ui.played
+    assert len(queue) == 511 and field(queue[-1], 'title') == b'R1' and at == 0 and cls == LIBRARY
 
 
 def test_play_all_plays_the_decade_s_albums_in_order(fw, ui, song):
@@ -4027,7 +4173,7 @@ def asked(fw, ui, answer, ask=3, ok=1, sent=1):
 def test_remove_is_offered_once_the_app_keeps_the_logins(fw, ui):
     seen, saved = asked(fw, ui, 10)
     assert seen.count(PROMPT) == 1 and saved == []
-    assert seen[-1] == "Couldn't change .scrobble.ini"  # no file here: scrobble_strip fails
+    assert seen[-1] == "Couldn't save scrobble settings"  # no file here: scrobble_strip fails
 
 
 def test_any_other_answer_does_nothing(fw, ui):
@@ -4042,7 +4188,7 @@ def test_remove_isn_t_offered(fw, ui, why):
     assert PROMPT not in seen and saved == []
 
 
-@pytest.mark.parametrize('missing, says', [(1, 'Logins missing: add them back to .scrobble.ini'),
+@pytest.mark.parametrize('missing, says', [(1, 'Add your logins back to scrobble settings'),
                                            (2, "Vault didn't answer: try again")])
 def test_logins_the_app_can_t_fill_say_so(fw, ui, missing, says):
     """1: the app answered without them; 2: it didn't answer (secrets.c), so the copy may well be there."""

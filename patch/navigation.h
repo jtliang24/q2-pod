@@ -29,6 +29,8 @@
 typedef struct {
     int ctx, id; /* logical row + 1; 0 = unused */
     unsigned scope, hash, hash2;
+    unsigned song; /* path and CUE start in a local table */
+    int rows, y;
 } position_t;
 
 /* Writable state lives in the zero-filled page the builder maps past the payload text.
@@ -128,7 +130,8 @@ typedef struct {
         charge_held, artist_cf, year_old, resume, lock_clock, artist_az, hold_home, standby_limit,
         eq_output, smart_wifi, big_library, playlist_cf, scan_durations, cf_position, hide_stream,
         hide_folder, remind_daily, album_skip,
-        crossfeed; /* crossfeed: Playback's level, 0 Off .. 3 High */
+        crossfeed,       /* crossfeed: Playback's level, 0 Off .. 3 High */
+        night_listening; /* 0 Off, 1 Low, 2 High */
 #if M1PLUS
     int knob_mode;    /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
     int knob_reverse; /* Display's Knob Up: 0 List Up (Previous), 1 List Down (Next) */
@@ -192,6 +195,7 @@ typedef struct {
     widget_t *np_win, *np_pos, *np_album, *np_slider, *np_remain, *np_elapsed, *np_cover, *np_title;
     int np_bold;                 /* the title's font: theme_font's face | px << 2, -1 not set yet */
     widget_t *np_slide, *np_lrc; /* the art/lyrics/info pages and the lyric lines' scroll_view */
+    int np_open_layout;          /* NP_* on this page. Appearance changes the next one. */
     int np_full; /* Now Playing's full-screen lyrics (np_lyrics.c np_full): 2 the iPod page's */
     unsigned *np_spin; /* theme_pictures.c's cropped source, only while a cover can turn */
     /* The full-screen art's song name, its shade and its window, the fade's step and timer
@@ -245,8 +249,8 @@ typedef struct {
     unsigned lyric_song, lyric_rows_song;
     /* The Display settings, read from config.ini on first use, and the display page's value labels.
      */
-    int settings_read, accent, minimal_accent, home, battery, home_app,
-        theme,                               /* home_app: as last laid out */
+    int settings_read, accent, minimal_accent, home, battery, home_app, home_pin,
+        theme,                               /* app rows as last laid out */
         shortcut, rounded, light, light_day, /* light_day: Auto's answer for now (LIGHT=2) */
         keep_lit,                            /* Smart Awake (#57, keep_lit_poll) */
         np_centred,                          /* Centred Now Playing (ringnav_ui_load) */
@@ -286,6 +290,9 @@ typedef struct {
                              (ringnav_artist_list) */
     unsigned *art_ids;    /* and its rows' album_id, 0 for an album not found */
     unsigned art_n;
+    int charge_once;
+    unsigned charge_unplugs; /* USB disconnect count when Full Charge Once was chosen */
+    int private_session;     /* Skip new scrobbles until switched off or the player restarts. */
 #if M1PLUS
     void *
         lock_win; /* the lock window while it is open: Light Mode leaves it dark (ipod_lock_dark) */
@@ -390,7 +397,10 @@ enum {
     DISPLAY_ACCENT,
     DISPLAY_NIGHT,
     DISPLAY_LIGHT,
-    DISPLAY_LISTENING
+    DISPLAY_LISTENING,
+    DISPLAY_CUSTOM,
+    DISPLAY_PINNED,
+    DISPLAY_VARIANT
 };
 extern int library_music, library_first;
 extern void coverflow_paint(widget_t *w, canvas_t *canvas);
@@ -402,6 +412,14 @@ extern int xfade_open(void *ctx, event_t *event), xfade_key(widget_t *top, unsig
 extern const char *const ink_state[];
 #define COUNT "_ringnav_count"
 #define SEL "_ringnav_index"
+/* A page_list with one clickable child per row, in order, all the same height.
+ * Give the wheel its actual row pitch when the whole list won't fit in menu_t. */
+#define PAGE_PITCH "_ringnav_pitch"
+static inline widget_t *long_list(widget_t *page, const char *title, int n, int h) {
+    widget_t *view = page_list(page, page, 0, title, n, h);
+    if (n > MAX_ENTRIES) widget_set_prop_int(view, PAGE_PITCH, page_h(h));
+    return view;
+}
 /* library_query's rewrite of albumsonger: an Artists row's name under Album Artist */
 #define ALBUM_ARTIST_OR_ARTIST "ifnull(nullif(albumsonger,''),songer)"
 enum { SLIDER_LIGHT, SLIDER_MAX, SLIDER_BALANCE, SLIDER_BOOT }; /* st.slider_kind */
@@ -467,6 +485,8 @@ int search_key(unsigned key);
 int geom(int group);
 int load_rows(menu_t *m, widget_t *w);
 void reveal(menu_t *m, int id, int immediate);
+void wheel_offset(menu_t *m, int top);
+int sel_height(menu_t *m);
 int usable(void);
 int all_songs(void *music);
 void text_inks(widget_t *w);
@@ -541,6 +561,7 @@ extern int tone_dark;
 
 /* input_gates.c */
 void stale_heal(void);
+void dim_poll(void);
 int rim_centre(unsigned key);
 #define KEY_HOLD_MS 700
 void vol_step(unsigned key);
@@ -572,6 +593,8 @@ unsigned flat_on(void);
 unsigned flat_over(unsigned on);
 const char *flat_face(void);
 enum { BAR_PLAIN, BAR_SUNS, BAR_SPEAKERS }; /* flat_bar's marks */
+void flat_bar_on(widget_t *w, canvas_t *canvas, const rect_t *r, int part, unsigned rest, int marks,
+                 unsigned on, int custom_rest);
 void flat_bar(widget_t *w, canvas_t *canvas, const rect_t *r, int part, unsigned rest, int marks);
 void flat_box(canvas_t *canvas, rect_t *r, unsigned rgba, unsigned radius);
 void page_label(widget_t *w, int x, int y, int ww, int h, int px, const char *face, unsigned rgb);
@@ -641,6 +664,7 @@ void np_fill(int scrub);
 
 /* theme_engine.c */
 #define ACCENT_N SETTING_N_ACCENT /* the ACCENTS rows: theme_engine.c's accents[] has as many */
+#define CLASSIC_NP_KEY "CLASSIC_NP"
 enum {
     SETTING_ACCENT,
     SETTING_HOME,
@@ -664,10 +688,17 @@ enum { PODCASTS = 1, AUDIOBOOKS };
 enum { TIME_OFF, TIME_ON, TIME_HOME };
 enum { TONE_LIGHT = 2, TONE_RED = 3 }; /* columns of ACCENTS */
 int show_q2pod(void);
+int eq_hidden(void);
 int geom_val(int v) __attribute__((pure));
 extern const char *const MEDIA[];
 unsigned flip_if(int on, unsigned c) __attribute__((pure));
 int accent(void);
+int accent_choice(int v);
+unsigned accent_input(const theme_t *T);
+unsigned custom_fill(unsigned rgb, unsigned *ink);
+void custom_cache(const theme_t *T, unsigned rgb);
+const stops_t *progress_band(void);
+unsigned custom_mark(unsigned rgb, int light, int progress);
 void theme_fallback(void);
 unsigned accent_map(unsigned c, int preset, int tone);
 const int *clock_now(int *buf);
@@ -692,17 +723,28 @@ unsigned red_map(unsigned c, unsigned tone, unsigned glyph, int light);
 int setting(int i);
 int shortcut(void);
 const char *shortcut_app(void);
+const char *pinned_app(void);
+void pinned_set(const char *id);
 extern const char *const shortcut_names[];
 void shortcut_set(int v, const char *id);
-int shortcut_app_there(void);
+int shortcut_app_there(const char *id);
 unsigned tone_of(const unsigned *a, int tone);
 extern const char *const accent_names[];
 extern const char *const np_pages[];
 extern const char *const setting_keys[];
 extern const int setting_counts[];
 extern int *const setting_values[];
+/* theme_memory.c */
+typedef struct {
+    int value[SETTING_OWN + THEME_KEYS]; /* -1 for options outside the saved layout */
+    unsigned rgb;
+    int palette;
+} theme_look;
+void theme_remember(void);
+int theme_recall(const theme_t *T, const char *id, theme_look *look);
+
 /* card_theme.c */
-#define CT_SRC "/mnt/mmc/Q2Pod/theme.txt"
+#define CT_ACCENTS 16 /* a theme's own accents at most */
 #define CT_DST "/mnt/data/q2pod-theme"
 #define CT_PICK CT_DST ".pick"  /* the picked installed theme's copy (theme_pick.c) */
 #define CT_PAIR CT_PICK ".pair" /* the other palette and its pictures */
@@ -771,17 +813,25 @@ int card_theme_accent(void);
 const char *card_theme_accent_name(int i);
 unsigned card_theme_accent_rgb(int i);
 void card_theme_accent_pick(int i);
-void card_theme_accent_first(void);
+void card_theme_accent_restore(int value);
 /* A card theme's corners line: the selected row's radius and insets under Rounded Corners */
 int card_theme_corners(const char *s, unsigned char v[3]);
 int card_theme_round(int *x, int *y);
+enum { QS_COL_BG, QS_COL_TILE, QS_COL_TILE_ON, QS_COL_TEXT, QS_COL_ACCENT, QS_COL_N };
+int quick_style(void);
+unsigned panel_color(int role, unsigned fallback);
+static inline int qs_own(void) { return quick_style() != PAGES_STOCK; }
+static inline int qs_flat(void) { return !!(quick_style() & PAGES_FLAT); }
 /* theme_pick.c: Appearance → Theme's installed themes and the Studio file, after the built-ins
  * (settings.c ringnav_display), the pick's copies gone, and IPOD THEME_ID read */
 void theme_pick_rows(widget_t *view);
+const char *theme_variant_name(void);
+void theme_variant_rows(widget_t *view);
 void theme_unpick(void);
 int theme_id(char *id);
 int restart_confirm(int setting, int value); /* settings.c */
-void restart_into(int setting, int value);   /* settings.c: restart_confirm's writes, no reboot */
+/* settings.c: restart_confirm's writes, no reboot. Returns the saved palette index or -1. */
+int restart_into(int setting, int value, const char *id);
 /* card_rules.c (card_rules_apply: peq.h) */
 int card_words(char *to, const char *s, unsigned n);
 int card_whole(const char *w, unsigned n, int *v);
@@ -791,6 +841,8 @@ int card_rules_used(void);
 int card_rule_px(widget_t *w, int def);
 void card_rules_grow(widget_t *row, int add);
 int card_rules_art_hidden(void);
+int card_rules_bar_moved(void);
+int card_rules_vol(rect_t *bar, int dy);
 /* theme_fonts.c: a picked theme's regular.ttf and bold.ttf, and the face script.c's glyph hook
  * draws a character in; face_file: script.c */
 void theme_fonts(int on);
@@ -825,7 +877,7 @@ int theme_motion_off(void);
 
 static inline const unsigned *tones_of(int v) {
     const theme_t *T = theme();
-    return card_theme_row(&T->schemes[v])->tones;
+    return (v == CUSTOM_ACCENT ? scheme() : card_theme_row(&T->schemes[v]))->tones;
 }
 static inline const unsigned *tones(void) { return tones_of(accent()); }
 
@@ -859,8 +911,18 @@ void smart_poll(void);
 int smart_wifi_auto(void);
 void smart_wifi_release(void);
 
-/* navigation.c: the length of a leading "The ", "A " or "An " that library sorting skips, else 0 */
-unsigned article(const char *s);
+/* Library sorting ignores a leading "The ", "A " or "An " (Apple's rule) when a name follows it:
+ * the length to skip, else 0. */
+static inline __attribute__((always_inline)) unsigned article(const char *s) {
+    unsigned n;
+    if ((s[0] | 32) == 'a')
+        n = (s[1] | 32) == 'n' ? 2 : 1;
+    else if ((s[0] | 32) == 't' && (s[1] | 32) == 'h' && (s[2] | 32) == 'e')
+        n = 3;
+    else
+        return 0;
+    return s[n] == ' ' && (unsigned char)s[n + 1] > ' ' ? n + 1 : 0;
+}
 
 /* albumskip.c: Album Skip (Playback → Library & Folders). browsed: ringnav_album_detail's row of
  * list (cls its class) and Cover Flow's (0xff10); loaded: ringnav_load's queue and type, after
@@ -875,13 +937,18 @@ unsigned battery_log(char *out, unsigned size);
 int battery_history(void *ctx, event_t *event);
 void battery_paint(widget_t *w, canvas_t *canvas);
 
-/* shortcut_pick.c: Display's Shortcut picker (settings.c ringnav_display), and its row's label
- * written again (settings.c setting_text) */
-void shortcut_rows(widget_t *view);
+/* shortcut_pick.c: Display's Shortcut and Pinned App pickers, their labels in settings.c */
+void shortcut_rows(widget_t *view, int pinned);
+void pinned_text(void);
 void setting_text(int i);
 
 /* accent_pick.c */
 void accent_rows(widget_t *view);
+extern widget_t *accent_editor;
+void accent_edit(widget_t *win, widget_t *view);
+void accent_turn(widget_t *win, int dir);
+void accent_preview(canvas_t *canvas);
+void custom_selection(canvas_t *canvas, const scheme_t *s, rect_t *r, int radius, int pressed);
 void accent_paint(widget_t *row, canvas_t *canvas);
 
 /* startup_pick.c: Display's Startup Screen picker (settings.c ringnav_display) */
@@ -907,6 +974,8 @@ extern const char *const shutdown_names[SHUTDOWN_TIMES];
 
 /* settings_backup.c: Reset Settings' card backup */
 int settings_transfer(void *ctx, event_t *event);
+int saved_rgb(const theme_t *T);
+int save_accent(const theme_t *T, int value, unsigned rgb);
 
 /* setup.c: the first-run Setup over Home (docs/internals.md#setup), polled from power_poll */
 void setup_poll(void);
@@ -922,12 +991,14 @@ void window_split_register(void);
 
 /* usb_charge.c: wrappers for charging, configuration loading and USB gadget dispatch. */
 int ringnav_usb_charge(int on), usb_charge_held(void), usb_charge_wanted(void);
+unsigned usb_unplugs(void);
 void usb_charge_row(widget_t *win, widget_t *view); /* Power's USB DAC Charging */
 void sleep_row(widget_t *win); /* sleep_row.c: Power's Sleep Timer row, its time left */
 void row_label(widget_t *label, const char *text); /* settings.c: a settings row's "Title: value" */
 int ringnav_usb_config(void), ringnav_usb_detect(void), ringnav_usb_status(void);
 int stock_usb_config_trampoline(void), stock_usb_detect_trampoline(void);
 int stock_usb_status_trampoline(void);
+void btmeta_row(widget_t *view); /* btmeta.c: the Bluetooth page's Hide Track Info */
 
 /* album_sort.c: Library -> Albums' order (SORT_*), the hold menu's orders and a pick of one, and an
  * Albums list put in it */
@@ -941,7 +1012,7 @@ void *coverflow_artist_albums(void *all, void *songs);
 
 /* library_lists.c */
 int count_row(void *ctx, int n, char **v, char **c); /* a one-number row into *ctx */
-void album_view_toggle(void);
+int album_view_toggle(void);
 /* ringnav_localclass's: Albums' kept list for a load of cls (its size, else 0), and after an Albums
  * load from library_gen gen, whole when no read failed */
 int albums_again(int cls);
@@ -971,6 +1042,14 @@ int most_played(void *ctx, event_t *event);
 int shuffle_menu(void *ctx, event_t *event);
 int shuffle_play(void *all);
 int tidal_downloads(void *ctx, event_t *event);
+void tidal_refresh(void);
+
+/* list_position.c */
+void song_remember(menu_t *m, position_t *p);
+int song_restore(menu_t *m, position_t *p);
+int song_find(void *list, unsigned key, int first, int end);
+void new_above(widget_t *w, int count, int y);
+void paint_new_above(widget_t *w, canvas_t *canvas);
 
 /* tags.c */
 int scan_quote(char *sql, unsigned cap, unsigned *n, const char *s);
@@ -1016,9 +1095,11 @@ int search_del(widget_t *w);
 void search_over(widget_t *w, canvas_t *canvas);
 void slider_scrub(widget_t *w, canvas_t *canvas);
 int restart_asked(void); /* settings.c: the Restart to apply? confirm, yes or no */
-/* playlists.c: a confirm whose second cell says verb; tray 1 the row action's tray, 0 the page; a
- * newline in text starts its second line */
-int confirm_over(const char *text, const char *verb, int tray);
+
+/* playlist_range.c */
+int range_marked(widget_t *page, void *list, unsigned scope);
+void range_mark(widget_t *page, void *list, unsigned scope, int start);
+void *range_songs(widget_t *page, void *list, unsigned scope);
 
 /* playlists.c */
 void pl_title(widget_t *win, int adding); /* the title Working… while adding, else stock's */
@@ -1074,6 +1155,7 @@ int plays_load(unsigned *fails);
 char *scrobble_tag(char *o, char *end, const char *s);
 int spot_at(unsigned key);
 void resume_poll(void);
+void resume_checkpoint(void);
 
 /* row_layout.c */
 void row_meta(widget_t *w);

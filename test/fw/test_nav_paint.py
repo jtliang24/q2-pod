@@ -581,6 +581,18 @@ def test_square_art_fills_a_disc_placeholder_s_corners_with_its_edge(fw, bitmaps
     assert bm.flags & OPAQUE
 
 
+@pytest.mark.parametrize('fmt', [1, 2, 3, 4])
+def test_a_square_disc_blends_only_the_translucent_rim(fw, bitmaps, fmt):
+    theme(fw, MODERN, ROUNDED='0')
+    edge = (120, 130, 140, 255)
+    original = [(45, 52, 27, a) for a in range(256)]
+    bm = bitmaps(fw, [[edge] * 256, original], fmt=fmt)
+    image_add(fw, b'play_defaultcover', bm)
+    assert bm.rows()[1] == [tuple((p[c] * a + edge[c] * (255 - a) + 127) // 255 for c in range(3)) + (255,)
+                            for a, p in enumerate(original)]
+    assert bm.padding() == {b'\x5a' * 8}
+
+
 def test_a_disc_with_a_clear_edge_stays_round(fw, bitmaps):
     theme(fw, MODERN, ROUNDED='0')
     bm = bitmaps(fw, disc(10, (0x70, 0x70, 0x70, 0)))
@@ -3222,6 +3234,22 @@ def test_now_playing_loads_the_layout_centred_now_playing_picks(fw, world, st, c
     win = world.window('playing_page')
     _, asked = ui_load(fw, st, b'playing_page', win)
     assert asked[0].endswith(page)  # the set's own copy, if it has one, of that page
+
+
+@pytest.mark.parametrize('number', [CLASSIC, '3'], ids=['Classic', 'Classic Modern'])
+@pytest.mark.parametrize('layout, page', [('0', 'playing_page'), ('1', 'playing_page_stock'), ('2', 'playing_page_original')])
+def test_only_left_prepares_the_cover_flow_landing_and_return(fw, world, st, number, layout, page):
+    theme(fw, number, CLASSIC_NP=layout)
+    fw.var('fl', Flip).panel = world.window('coverflow_page')
+    # Left checks the memory for its landing. Refuse it there, before any cover is read.
+    Files(fw, {'/proc/meminfo': b'MemAvailable: 0 kB\n'})
+    start = fw.fn('land_start', C.c_int, C.c_void_p, C.c_int, C.c_uint)
+    assert not start(None, 0, 100)
+    assert any(C.string_at(a[0]) == b'/proc/meminfo' for _, a in fw.calls('fw_fopen')) == (layout == '0')
+    win = world.window('playing_page')
+    assert ui_load(fw, st, b'playing_page', win)[1][0].endswith(page)
+    fw.fn('back_arm', None)()
+    assert ('close_anim_hint' in world[win].props) == (layout == '0')
 
 
 @pytest.mark.parametrize('name', ['showsn_dialog', 'checkfw_dialog'])

@@ -120,6 +120,8 @@ class Ui:
 
     def prop_str(self, w, name, default, *_):
         value = self.by[w].props.get(C.string_at(name)) if w in self.by else None
+        if C.string_at(name) in (b'anim_hint', b'open_anim_hint', b'close_anim_hint') and value is None:
+            return 0  # a window's hint never set, whatever the default
         return self.cstr(value) if isinstance(value, bytes) else default
 
     def prop_int(self, w, name, default, *_):
@@ -407,6 +409,31 @@ def test_a_ring_list_bumps_at_its_end_and_wraps_after_a_pause(fw, ui):
     assert page.selected == 29  # a spin hard-stops at the end
     key(fw, ui, KEY_NEXT, ui.now + O['EDGE_PAUSE_MS'])
     assert page.selected == 0 and page.offset == 0  # a detent after a pause carries over
+
+
+def test_the_wheel_and_centre_cross_the_512_row_boundary_in_a_long_list(fw, ui):
+    page = Page(ui, titles(600), name='rated_page')
+    page.view.props[b'_ringnav_pitch'] = ROW_H
+    page.scroll(510 * ROW_H + 5)
+    paint(fw, page)
+    assert page.selected == 511
+    key(fw, ui, KEY_NEXT, ui.now + SLOW)
+    assert page.selected == 512 and page.shows(512)
+    clicks = Clicks(fw)
+    key(fw, ui, KEY_CENTER, ui.now + SLOW)
+    (confirm,) = ui.due('confirm_center')
+    ui.fire(confirm)
+    assert clicks.seen == [(page.rows[512].at, EVT_CLICK)]
+
+
+def test_a_long_list_wraps_to_the_real_end_then_back_to_the_start(fw, ui):
+    page = Page(ui, titles(600), name='longsongs_page')
+    page.view.props[b'_ringnav_pitch'] = ROW_H
+    paint(fw, page)
+    for direction, end in [(KEY_PREV, 599), (KEY_NEXT, 0)]:
+        key(fw, ui, direction, ui.now + SLOW)
+        key(fw, ui, direction, ui.now + O['EDGE_PAUSE_MS'])
+        assert page.selected == end and page.shows(end)
 
 
 def test_a_ring_list_wraps_from_its_top_to_its_last_row(fw, ui):
@@ -917,6 +944,70 @@ class Table:
     def holder(self, i):
         (row,) = [r for r in self.pool if r.int(O['ROW_INDEX']) == i]
         return row
+
+
+def show_songs(fw, records):
+    fw.var('fw_ctx_p_deque_showlist', C.c_ulong).value = Deques(fw).new(records)
+
+
+def above_text(fw, view):
+    canvas = Canvas(fw)
+    fw.fn('paint_new_above', None, C.c_void_p, C.c_void_p)(view.at, canvas.at)
+    if canvas.boxes:
+        assert canvas.clips[-1] == canvas.clip
+    return [text for text, _, _ in canvas.boxes]
+
+
+@pytest.mark.parametrize('reopen, above, below', [(False, 13, 2), (True, 1, 0), (False, 0, 4)])
+def test_songs_added_during_browsing_keep_the_row_and_centre_on_the_same_cue_track(fw, ui, reopen, above, below):
+    from test_nav_library_pages import Songs
+    song = Songs()
+    records = [song(b'/mnt/mmc/album.flac', cue=i * 60) for i in range(30)]
+    show_songs(fw, records)
+    table = chosen(fw, ui, Table(fw, ui, len(records)), 12)
+    top = table.client.int(O['TABLE_TOP'])
+    assert top > 0
+    # The rescan returns new records. Every song has the same title and file, but a different CUE start.
+    fresh = [song(b'/mnt/mmc/album.flac', cue=i * 60) for i in range(-above, 30 + below)]
+    show_songs(fw, fresh)
+    if reopen:
+        table = Table(fw, ui, len(fresh))
+    else:
+        table.n, table.names = len(fresh), titles(len(fresh))
+        table.client.int(O['TABLE_ROWS'], table.n)
+        table.bind(0)  # a stock reload can reset the viewport and recycle all the rows
+    paint(fw, table)
+    assert table.selected == 12 + above and table.client.int(O['TABLE_TOP']) == top + above * ROW_H
+    assert above_text(fw, table.view) == ([f'{above} new above'] if above else [])
+    if above:
+        ui.fire(ui.due('above_expire')[0])
+    paint(fw, table)
+    assert not ui.due('above_expire') and not above_text(fw, table.view)
+    clicks = Clicks(fw)
+    key(fw, ui, KEY_CENTER, ui.now + SLOW)
+    ui.fire(ui.due('confirm_center')[0])
+    assert clicks.seen == [(table.holder(12 + above).at, EVT_CLICK)]
+
+
+@pytest.mark.parametrize('change', ['other query', 'gone', 'mismatched count', 'touch'])
+def test_a_reload_never_follows_an_unverified_song_or_moves_a_row_under_a_finger(fw, ui, change):
+    from test_nav_library_pages import Songs
+    song = Songs()
+    tracks = [song(f'/mnt/mmc/{i}.flac'.encode()) for i in range(20)]
+    show_songs(fw, tracks)
+    table = chosen(fw, ui, Table(fw, ui, len(tracks)), 10)
+    if change == 'other query':
+        fw.var('fw_ctx_g_local_classinfo_save', C.c_ubyte * 912)[16] = 7
+    if change == 'gone':
+        tracks[10] = song(b'/mnt/mmc/other.flac')
+    if change != 'mismatched count':
+        show_songs(fw, [song(b'/mnt/mmc/new.flac'), *tracks])
+    ui.pressed = int(change == 'touch')
+    table.n, table.names = 21, titles(21)
+    table.client.int(O['TABLE_ROWS'], 21)
+    table.bind(0)
+    paint(fw, table)
+    assert table.client.int(O['TABLE_TOP']) == 0 and not ui.due('above_expire')
 
 
 def test_the_wheel_walks_a_virtual_tables_logical_rows(fw, ui):
@@ -1974,6 +2065,52 @@ class Marquee:
         st('marq_row', C.c_void_p).value = self.page.rows[row].at
         self.label = self.labels[row]
         self.moved = fw.fn('marquee__marq_moved', C.c_int, C.c_void_p)
+
+
+def draw_title(fw, label, text, width, ellipses=1):
+    drawn = []
+    def draw(w, c, s, n, r, dots):
+        drawn.append((''.join(map(chr, (C.c_uint * n).from_address(s))), dots))
+        return 17
+    fw.mock('canvas_measure_text', lambda c, s, n, *_: float(n * 10))
+    fw.mock('widget_draw_text_in_rect', draw)
+    paint = fw.fn('ringnav_marquee_text', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p, C.c_uint, C.c_void_p, C.c_int)
+    title = wide(text)
+    rect = (C.c_int * 4)(2, 0, width, 20)
+    assert paint(label.at, 1, title, len(text), rect, ellipses) == 17
+    assert list(title) == list(wide(text))
+    assert len(drawn) == 1
+    return drawn[0]
+
+
+@pytest.mark.parametrize('text, width, preview', [
+    ('Song from the long album Remastered', 150, 'Song…Remastered'),
+    ('Symphony recorded in Paris Live', 130, 'Symphony…Live'),
+    ('  夜曲 played in Paris Live    ', 70, '夜曲…Live'),
+    ('abcdefghij.flac', 90, 'abcd…flac'),
+    ('abcde\u0301fghijklmnop', 110, 'abcd…klmnop'),
+])
+def test_a_long_row_shows_both_ends_in_the_space_stock_allows(fw, ui, st, text, width, preview):
+    m = Marquee(fw, ui, st, len(text) * 10)
+    assert draw_title(fw, m.label, text, width) == (preview, 0)
+
+
+def test_the_preview_gives_way_to_the_full_title_as_the_selected_row_moves(fw, ui, st):
+    m = Marquee(fw, ui, st, 400)
+    text = 'Song from the concert in London Live'
+    assert draw_title(fw, m.label, text, 90, 0) == (text, 0)  # another scroller
+    m.moved(None)
+    assert draw_title(fw, m.label, text, 90, 0) == ('Song…Live', 0)
+    m.label.int(O['HSCROLL_XOFFSET'], 1)
+    assert draw_title(fw, m.label, text, 90, 0) == (text, 0)
+    m.label.int(O['HSCROLL_XOFFSET'], 0)
+    assert draw_title(fw, m.label, text, 90, 0) == ('Song…Live', 0)
+
+
+@pytest.mark.parametrize('width, focus', [(90, 1), (20, 1), (50, 0)])
+def test_fitting_tiny_or_unrelated_labels_keep_stocks_text_and_ellipsis(fw, ui, st, width, focus):
+    m = Marquee(fw, ui, st, 90, only_focus=focus)
+    assert draw_title(fw, m.label, 'A B C End', width) == ('A B C End', 1)
 
 
 def test_the_selected_rows_long_title_scrolls(fw, ui, st):
