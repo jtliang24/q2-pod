@@ -163,7 +163,8 @@ to its [progress](m1plus-progress.md) section.
 | Go to Artist kept in the hold menu for local playback | 2.0.5 | `53767e9d` | NOT PORTED. The M1's hold menu keeps its own rows. |
 | Night Listening | 2.0.6 | `10e3b32f`, `010b50a1` | NOT PORTED. It is an hciplayer filter, and the M1's player stays off the Q2's DSP chain, as Crossfeed does. |
 | Reduce Motion | 2.0.6 | `58e98458`, `SLIDE_START` | NOT PORTED. The M1's Appearance has no row, and V2.3's carousel and page glides (`slide_menu_scroll_to`) are unmapped. |
-| Pinned App on Home | 2.0.6 | `2d27838b` | NOT PORTED. The row stays in Home's list for the restack and is hidden (`pinned_shown`); the M1 has no pinned picker. |
+| Pinned App on Home | 2.0.6 | `2d27838b` | NOT PORTED. The row stays in Home's list for the restack and is hidden (`pinned_shown`); the M1 has no pinned picker. Seen on V0DKm (Dec 21): Home shows no Pinned App row. |
+| Q2 Pod's boot logo | 0.9.9 | `assets/boot-logo.jpg`, `tools/m1plus.py` `build` | NOT PORTED. The Q2 Pod logo is 320x375 and the M1's splash 320x480, so an M1 build without `--logo` keeps V2.3's stock splash. A card logo (`.q2/boot/boot-logo.jpg`, 320x480, `system.c` `logo_sync`) still replaces it but is unchecked on the device. Seen on V0DKm (Dec 21): the stock splash at power-on. |
 | Custom accent editor and per-theme accent memory | 2.0.6 | `fc0bb3e7`, `992c3732` | NOT PORTED. The M1 keeps its accent cycle. |
 | Full Charge Once | 2.0.6 | `be617113` | NOT PORTED. The M1 has no Charge Limit. |
 | Private Session | 2.0.6 | `f6163aca` | NOT PORTED. The row goes with scrobbling's Q2 page. |
