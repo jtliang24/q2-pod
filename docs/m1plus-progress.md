@@ -8352,3 +8352,8 @@ and removes 6 of 2,769. The device checklist for the next flash:
 - Start Selection to Add Selection to Playlist; Play Next with many songs while shuffled.
 - Cover Flow: Sort by Artist, Year and Recently Added, spin and slant; Split Home's cover pan.
 - The exact volume over the full-screen cover; lyrics and the visualizer.
+
+V0DQm was flashed and checked over q2remote on Dec 22: the checklist passed but for one finding, and
+Bluetooth with a headset linked is still to check by hand. The finding, older than 2.0.7: a playlist
+cover's hold → Import Playlists opens the Playlist page without the import prompt, as `pl_find`
+finds only New Playlist on the M1. The page's own Import playlist row works.
