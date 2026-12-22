@@ -21210,7 +21210,21 @@ if 'usbmode_page_init' in HOOKS:
     for _ in range(4): m.poll(); m.advance(0)
     assert len(m.plays)==n+1 and m.play_names==['01 - Lunch.flac'],(len(m.plays),m.play_names)
     assert m.files['/tmp/q2-subsonic.playing']==f'{STREAM}/01 - Lunch.flac\n'.encode(); passed()
-    if is_m1plus: not_ported("1.7.3 card apps' URL queues (urls; the M1's ADDON_CAPS offers none, COVERINFO_CALL unported)")
+    if is_m1plus:
+        not_ported("1.7.3 card apps' URL queues (urls; the M1's ADDON_CAPS offers none, COVERINFO_CALL unported)")
+        # An app that names its .urls anyway: the request is passed over once, app_urls_play (the Q2's stock addresses, no
+        # REC_TIDAL_ID) never entered, and a folder asked for after it still plays.
+        URLS='/tmp/q2-deezer.urls'
+        m=DeezerMachine(); m.open(); m.files[DZPID]=bytearray(b'4242'); m.plays=[]; ran=[]
+        for a in (payload_syms['app_urls_play'],0x5d6dc0):  # tidal.c's toolsFreeStSongInfo, V1.39's address
+            m.u.hook_add(UC_HOOK_CODE,lambda u,address,size,_: ran.append(address),begin=a,end=a)
+        m.files[URLS]=bytearray(b'#Q2URLS/1\tstart=0\tnow=1\nhttps://jf/a.flac\tOne\n/mnt/mmc/Music/b.flac\tTwo\n')
+        m.files['/tmp/q2-deezer.play']=bytearray(f'3200 {URLS}\n'.encode())
+        for _ in range(3): m.poll(); m.advance(0)
+        assert not ran and not m.plays and '/tmp/q2-deezer.now' not in m.files,([hex(a) for a in ran],m.plays)
+        STREAM='/mnt/mmc/.deezer/stream/3201'; m.files['/tmp/q2-deezer.play']=bytearray(f'3201 {STREAM}\n'.encode())
+        stream_songs('01 - Snow [12].flac'); m.poll(); m.advance(0)
+        assert m.play_names==['01 - Snow [12].flac'] and not ran,(m.play_names,ran); passed()
     else:
         # URL queues ("urls" in the caps; tidal.c app_urls_play): .play naming the app's own /tmp/q2-<id>.urls, a Q2URLS/1
         # queue, plays it at once through stock's Tidal player: stock Tidal records (REC_TYPE 8, +0x38 0xf1), ids

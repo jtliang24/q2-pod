@@ -855,7 +855,9 @@ static void stream_poll(app_t *a) {
         sm.m3u = k > 4 && !strcasecmp(sm.dir + k - 4, ".m3u");
         char own[40];
         tk_snprintf(own, sizeof own, "/tmp/q2-%s.urls", a->id);
-        sm.urls = !strcmp(sm.dir, own); /* the app's own alone, in /tmp */
+        /* the app's own alone, in /tmp; none on the M1, whose caps lack urls: app_urls_play calls
+         * the Q2's stock addresses */
+        sm.urls = !M1PLUS && !strcmp(sm.dir, own);
         tk_snprintf(own, sizeof own, "/tmp/q2-%s.stations", a->id);
         sm.stations = a->source && !strcmp(sm.dir, own); /* a source app's own alone */
         sm.next = sm.more = 0, sm.first[0] = sm.want[0] = 0;
