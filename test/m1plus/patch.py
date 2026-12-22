@@ -8809,17 +8809,31 @@ if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no pl
         def more_opened(m): return [c[1] for c in m.calls if c[0]=='ple_open'] if is_m1plus else [o[1] for o in m.opened if o[0]=='localmusic/playlistsmore_page']
         m=playlist_hold(0); m.press(7000); assert m.hold()!=11 and not m.opened  # Import (New on V2.3): stock keeps the hold
         m=playlist_hold(); m.press(7100); assert m.hold()==11 and m.release()==0  # the locked hold's release never toggles playback
-        assert m.labels()==['Play Next','Add to Queue','Shuffle','More…'] and m.nodes[m.title]['text']=='List 1'
-        m.pick(3); m.advance(0,clear=False); assert more_opened(m)[-1:]==[1] and m.names()==['A','B','C']; passed()
+        assert m.labels()==['Play Next','Add to Queue','Shuffle','Repair Playlist','More…'] and m.nodes[m.title]['text']=='List 1'
+        m.pick(4); m.advance(0,clear=False); assert more_opened(m)[-1:]==[1] and m.names()==['A','B','C']; passed()
         for row,want in ((0,['A','T1','T2','B','C']),(1,['A','B','C','T1','T2'])):
             m=playlist_hold(); assert m.run(row) is None and m.names()==want and m.query[:2]==('getMusicByPlayList',8)
             assert not m.playback(); passed()
         m=playlist_hold(1); m.found=[m.song('dir',4)]; assert m.run(0)=='Queue unchanged' and m.names()==['A','B','C']; passed()
         m=playlist_hold(); m.press(7100); assert m.hold()==11 and m.release()==0
-        m.word(syms['p_deque_playlist'],m.deque([m.song('Other',4)])); m.calls=[]; m.pick(3); m.advance(0,clear=False)
+        m.word(syms['p_deque_playlist'],m.deque([m.song('Other',4)])); m.calls=[]; m.pick(4); m.advance(0,clear=False)
         assert not more_opened(m); passed()  # the list changed: nothing
         m=playlist_hold(1); m.nodes[m.top]['_pl_mode']=1; m.press(7300)  # the page's own mode, not the global
         assert m.hold()!=11 and not more_opened(m); passed()
+        # Repair Playlist: a user playlist's row alone (cd_num 0 to 100). It starts one worker, for that playlist, which
+        # the page's close stops; with the card out it says so and starts none.
+        for cd in (-1,0,100,101):
+            m=playlist_hold(); m.word(m.items(m.get(syms['p_deque_playlist']))[1]+O['REC_DISC'],cd); m.press(7100); assert m.hold()==11
+            assert ('Repair Playlist' in m.labels())==(0<=cd<=100),(cd,m.labels()); passed()
+        for card in (1,0):
+            m=playlist_hold(); page=m.top; m.present|={'/tmp/mmc_add'} if card else set(); m.press(7100); assert m.hold()==11 and m.release()==0
+            m.pick(3); m.advance(0,clear=False); started=[c[3] for c in m.calls if c[0].startswith('pthread_create')]
+            assert started.count(payload_syms['rp_worker'])==len(started)==card and not more_opened(m)
+            assert [t[3] for t in m.toasts]==[[],['Storage unavailable']][not card] and m.names()==['A','B','C']
+            if card:
+                rp=payload_syms['rp']; assert (m.get(rp+32),m.get(rp+76),m.get(rp+64))==(8,1,0)  # cd, running, cancel
+                f,ctx=m.handler(page,O['EVT_DESTROY']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); assert m.get(rp+64)==1
+            passed()
     if not is_m1plus:  # the side keys (key-down hook): Q2 only
         for count in (0,1):
             m=PlaylistEditMachine(count); m.open_editor(); before=m.order()
@@ -8903,6 +8917,130 @@ if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no pl
     assert m.names()==['B','A','C'] and m.get(payload_syms['playback_loads'])==loads+1; passed()  # a card app's stream counts loads
 else:
     not_ported('The playlist editor and a playlist row\'s hold (localmusic_playlistsmore_page_init: V2.3 has no playlistsmore_page)')
+# Repair Playlist and My Fav's pass after a scan (playlist_repair.c), on SQLite files made by V2.3's own create
+# statements, so with all its 18 columns: every row is compared whole. The card is self.files.
+if is_m1plus:
+    RP_CREATE=[m[0].decode() for m in re.finditer(rb'create table %s\(id INTEGER PRIMARY KEY[^\0]*',(B/'stock-demo').read_bytes())]
+    RP_COLS=re.findall(r'(\w+) (?:VARCHAR|INTEGER)',RP_CREATE[0]); RP_KEPT=('id','cd_num')
+    assert len(RP_CREATE)==2 and RP_COLS==re.findall(r'(\w+) (?:VARCHAR|INTEGER)',RP_CREATE[1]) and len(RP_COLS)==18
+    def rp_song(ident,cd,path,title,**kw):
+        """A row, a list's as Add to Playlist copied it before its file moved (its own style, year...), or a song's."""
+        return {**dict(id=ident,cd_num=cd,fileurl=path,filename=path.rsplit('/',1)[1],name=title,album='Album',songer='Band',track=ident%100,
+                       time=0,time_end=0,**{c:f'old {c}' for c in ('style','composer','albumsonger')},**{c:7 for c in ('year','time_create','Initial','bitdepth','samprate')}),**kw}
+    def rp_new(ident,path,title,track,**kw):
+        return rp_song(ident,9,path,title,track=track,**{**{c:f'{c} {ident}' for c in ('style','composer','albumsonger')},
+                       **{c:1000*k+ident for k,c in enumerate(('year','time_create','Initial','bitdepth','samprate'),1)},**kw})
+    # Alpha moved; Beta twice, neither under its file's name; Delta's one twin is in the list; the CUE track moved
+    RP_LIBRARY=[rp_new(1,'/mnt/mmc/New/a.flac','ALPHA',1),rp_new(2,'/mnt/mmc/X/b1.flac','Beta',2),rp_new(3,'/mnt/mmc/Y/b2.flac','Beta',2),
+                rp_new(4,'/mnt/mmc/R/d.flac','Delta',3),rp_new(5,"/mnt/mmc/Z/it's.flac",'Cue',5,time=120,time_end=180),
+                rp_new(6,"/mnt/mmc/Z/it's.flac",'Cue',5,time=180,time_end=240)]
+    def rp_list(first,cd): return [rp_song(first+i,cd,'/mnt/mmc/'+p,t,track=k,**kw) for i,(p,t,k,kw) in enumerate((('Old/a.flac','Alpha',1,{}),
+        ('Old/b.flac','Beta',2,{}),('Old/d.flac','Delta',3,{}),('R/d.flac','Delta',3,{}),('Old/c.flac','Cue',5,dict(time=120,time_end=180)),('Old/gone.flac','Gone',6,{})))]
+    RP_TWINS={0:1,4:5}  # a list's row: the song it takes
+    class RepairMachine(PlaylistEditMachine):
+        budget=3000000
+        def __init__(self):
+            super().__init__(); self.db.close(); self.dir=tempfile.TemporaryDirectory(); self.path=self.dir.name+'/database.db'
+            self.files={'/tmp/mmc_add',*(r['fileurl'] for r in RP_LIBRARY)}; self.opened_db=0; self.in_scan=lambda: None; self.record_syscalls()
+            self.config['SCANDURATIONS']='0'  # its own pass after a scan has its own toast
+            self.handlers.pop(syms['toolsGetUserStop'],None)  # stock's own, on its flag
+            self.write(*[next(c for c in RP_CREATE if ('AUTOINCREMENT' in c)==(t!='playlist'))%t for t in ('playlist','myfav','songtable')])
+            self.add('songtable',RP_LIBRARY); self.add('myfav',rp_list(1,-1))
+            self.add('playlist',[rp_song(2,2,'/','Mix'),rp_song(3,3,'/','Other'),*rp_list(101,2),*rp_list(201,3)])
+        def write(self,*sqls):
+            db=sqlite3.connect(self.path)
+            for sql in sqls: db.execute(sql)
+            db.commit(); db.close()
+        def add(self,table,rows):
+            db=sqlite3.connect(self.path); db.executemany(f"insert into {table} values({','.join(':'+c for c in RP_COLS)})",rows); db.commit(); db.close()
+        def tables(self):
+            """What another connection reads, so only what was committed: table: id: column: value."""
+            db=sqlite3.connect(self.path); db.row_factory=sqlite3.Row
+            assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+            got={t:{r['id']:dict(r) for r in db.execute('select * from '+t)} for t in ('playlist','myfav','songtable')}; db.close(); return got
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name in ('stock_scan_all','stock_scan_folder'): self.in_scan()
+            if name=='c:access@GLIBC_2.0' and '/.coverflow/' not in (path:=self.text(u.reg_read(REGS[0]))):
+                return self.returns(0 if path in self.files else -1,clobber=True)
+            if name=='edit:sqlite3_open':
+                assert self.text(u.reg_read(REGS[0]))=='/mnt/data/database.db'
+                self.db=sqlite3.connect(self.path,isolation_level=None,timeout=0); self.opened_db+=1  # busy_timeout is the payload's to set
+            if name=='edit:sqlite3_close': self.db.close()
+            super().hook(u,address,size,unused)
+        def do(self,name,*args): return self.call(address=payload_syms[name],args=(*args,0,0,0,0)[:4],gap=0,clear=False)
+        def workers(self): return sum(t[0]==payload_syms['rp_worker'] for t in self.threads)
+        def rp(self,k): return self.get(payload_syms['rp']+dict(missing=24,repaired=28,cd=32,failed=36,done=68,running=76,fav_due=96)[k])
+        def work(self):
+            """The worker, then its poll: what was said, with every connection closed and nothing left running."""
+            said=len(self.toasts); self.syscalls.clear(); self.do('rp_worker'); assert self.rp('done') and self.opened_db==self.closed_db
+            assert [s[0] for s in self.syscalls[:3]]==[4222,4097,4314]  # it lowers itself first
+            self.advance(250); assert not self.rp('running'); return [t[3] for t in self.toasts[said:]]
+        def repair(self,cd=2): self.do('repair_playlist',0,cd); return self.work()
+    def rp_repaired(before,table,first):
+        """before with first's list repaired: the twins' columns, all but the row's id and cd_num."""
+        after=json.loads(json.dumps(before),object_hook=lambda d: {int(k) if k.isdigit() else k:v for k,v in d.items()})
+        for row,song in RP_TWINS.items(): after[table][first+row].update({c:v for c,v in before['songtable'][song].items() if c not in RP_KEPT})
+        return after
+if is_m1plus:
+    m=RepairMachine(); before=m.tables(); want=rp_repaired(before,'playlist',101)
+    assert want!=before and want['playlist'][101]['fileurl']=='/mnt/mmc/New/a.flac' and want['playlist'][101]['cd_num']==2
+    assert m.repair()==['2 songs repaired, 3 songs still missing'] and m.workers()==1
+    assert (m.rp('missing'),m.rp('repaired'),m.rp('failed'))==(5,2,0) and m.tables()==want; passed()
+    assert m.repair()==['3 songs still missing'] and m.tables()==want; passed()  # again: nothing more to do
+    m.files|={r['fileurl'] for r in want['playlist'].values()}; assert m.repair()==['No missing songs'] and m.tables()==want; passed()
+if is_m1plus:
+    # An error at any step keeps every row as it was and closes the connection; the next try repairs. second: the first
+    # row is written, the next refused. locked and reader: another connection holds the file for good.
+    for table,first,cd in (('playlist',101,2),('myfav',1,-1)):
+        for failure in ('open','begin','update','commit','second','locked','reader'):
+            m=RepairMachine(); before=m.tables(); m.fail=failure if failure in ('open','begin','update','commit') else ''; other=None
+            if failure=='second': m.write(f"create trigger refuse before update on {table} when old.id={first+4} begin select raise(abort,'refused'); end")
+            if failure in ('locked','reader'):
+                other=sqlite3.connect(m.path,isolation_level=None)
+                rows=other.execute('begin immediate' if failure=='locked' else 'select id from songtable'); rows.fetchone()
+            said=m.repair(cd); assert said==([] if cd<0 else ['Could not save playlist']),(table,failure,said)
+            assert (m.rp('failed'),m.rp('repaired'))==(1,0),(table,failure)
+            updates=sum(s.startswith('update ') for s in m.sql); assert updates=={'open':0,'begin':0,'update':1,'locked':0}.get(failure,2),(failure,updates)
+            if other: rows.close(); other.close()
+            assert m.tables()==before,(table,failure)
+            if failure=='second': m.write('drop trigger refuse')
+            m.fail=''; m.repair(cd); assert m.tables()==rp_repaired(before,table,first),(table,failure); passed()
+if is_m1plus:
+    # The card out: said, and no worker. Pulled out as the worker starts: every song is missing and so is every twin.
+    m=RepairMachine(); before=m.tables(); m.files.discard('/tmp/mmc_add'); m.do('repair_playlist',0,2)
+    assert [t[3] for t in m.toasts]==['Storage unavailable'] and not m.workers() and not m.opened_db and m.tables()==before; passed()
+    for cd in (2,-1):
+        m=RepairMachine(); before=m.tables(); m.do('repair_playlist',0,cd); m.files.clear()
+        assert m.work()==([] if cd<0 else ['6 songs still missing']) and m.rp('repaired')==0 and m.tables()==before; passed()
+    # The library being updated: said, and no worker. A scan that starts as the worker reads: its ids are stale, so nothing is written.
+    m=RepairMachine(); before=m.tables(); m.word(O['SCAN_THREAD'],1); m.do('repair_playlist',0,2)
+    assert [t[3] for t in m.toasts]==['Updating Library'] and not m.workers() and not m.opened_db; passed()
+    m=RepairMachine(); m.do('repair_playlist',0,2); m.word(payload_syms['library_gen'],m.get(payload_syms['library_gen'])+1)
+    assert m.work()==[] and not any(s.startswith(('begin','update')) for s in m.sql) and m.tables()==before; passed()
+RP_STOP=0xa0f7f8  # toolsStopUpdateMusic's flag, which toolsGetUserStop reads
+if is_m1plus:
+    # My Fav, after either scan (its hook, stock's body indexing the moved files): nothing starts until the scan's thread
+    # says it is over and the card is in, then the UI loop's poll starts one pass, which says nothing and leaves the playlists.
+    for writer in ('scanAllMusicFile','scanSpecFolder'):
+        m=RepairMachine(); m.write('delete from songtable'); m.word(O['SCAN_THREAD'],1); m.word(O['SCAN_DONE'],0); ran=[]
+        def in_scan(m=m,ran=ran): ran.append(1); m.add('songtable',RP_LIBRARY); assert not m.rp('fav_due')
+        m.in_scan=in_scan; m.do('power_poll'); assert not m.workers()
+        assert m.call(address=HOOKS[writer][0],args=(m.string('/mnt/mmc'),1,0,0),gap=0)==0 and ran==[1]; before=m.tables()
+        for _ in range(3): m.do('power_poll'); assert not m.workers() and m.rp('fav_due')==1
+        m.word(O['SCAN_DONE'],1); m.files.discard('/tmp/mmc_add'); m.do('power_poll'); assert not m.workers()
+        m.files.add('/tmp/mmc_add')
+        for _ in range(3): m.do('power_poll'); assert m.workers()==1 and m.rp('fav_due')==0
+        assert m.work()==[] and (signed(m.rp('cd')),m.rp('repaired'),m.rp('failed'))==(-1,2,0) and not m.toasts
+        assert m.tables()==rp_repaired(before,'myfav',1),writer
+        m.do('power_poll'); assert m.workers()==1; passed()
+if is_m1plus:
+    # A scan the user stopped, before it began or part way, starts no pass.
+    for writer in ('scanAllMusicFile','scanSpecFolder'):
+        for early in (1,0):
+            m=RepairMachine(); before=m.tables(); m.byte(RP_STOP,early); m.in_scan=lambda m=m: m.byte(RP_STOP,1); m.word(O['SCAN_THREAD'],1)
+            m.call(address=HOOKS[writer][0],args=(m.string('/mnt/mmc'),1,0,0),gap=0); m.word(O['SCAN_DONE'],1)
+            m.do('favourites_poll'); assert not m.workers() and not m.rp('fav_due') and m.tables()==before,(writer,early); passed()
 # Explicit stock loading order also reaches export and later playback loads through the shared query hook.
 m=LibraryQueryMachine(); m.db.execute('create table playlist(id,cd_num)')
 m.db.executemany('insert into playlist values(?,?)',[(103,0),(101,0),(102,0),(100,0),(104,1)])
@@ -11874,9 +12012,7 @@ m.close(); m.advance(0); assert not any(p[0]=='dialog/sortselect_dialog' for p i
 # read that list again under the covers after they copied it: More… opens the More page at its index there, and a
 # playlist gone from it holds nothing.
 if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… is the playlist's editor (m1_ple_open)
-    repair=[] if is_m1plus else ['Repair Playlist']
-    if is_m1plus: not_ported('Repair Playlist in the playlist cover hold menu (Q2 only)')
-    PL_COVER_MENU=['Play Next','Add to Queue','Shuffle',*repair,'More…','New Playlist','Select Playlists…']
+    PL_COVER_MENU=['Play Next','Add to Queue','Shuffle','Repair Playlist','More…','New Playlist','Select Playlists…']
     class PlaylistCoverMachine(CoverflowMachine):
         def __init__(self):
             super().__init__()
@@ -11910,7 +12046,7 @@ if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… 
         assert m.labels()==want and m.nodes[m.title]['text']=='List 1',(theme,m.labels()); passed()
     m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))  # read again, reordered
     m.press(100); assert m.hold()==11 and m.nodes[m.title]['text']=='List 0'
-    m.pick(3 if is_m1plus else 4); m.advance(0); assert m.more==[2] if is_m1plus else m.opened[-1]==('localmusic/playlistsmore_page',2); passed()
+    m.pick(4); m.advance(0); assert m.more==[2] if is_m1plus else m.opened[-1]==('localmusic/playlistsmore_page',2); passed()
     for row in (0,1):  # its songs, by cd_num 10's query
         m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))
         assert m.run(row) is None and m.query[:2]==('getMusicByPlayList',10) and len(m.names())==5; passed()
@@ -11925,7 +12061,7 @@ if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… 
         if w in m.stack: m.stack.remove(w); m.top=m.stack[-1]
         for t,f,ctx in list(m.nodes[w].get('handlers',())):
             if t==O['EVT_DESTROY']: m.call(address=f,args=(ctx,m.event,0,0),gap=0,clear=False)
-    for row,edit,theme in ((4,0,None),) if is_m1plus else ((5,0,None),(6,1,'1')):
+    for row,edit,theme in ((5,0,None),) if is_m1plus else ((5,0,None),(6,1,'1')):
         if theme: CONFIG.update(THEME=theme)
         try: m=ClosingCoverMachine()
         finally: CONFIG.pop('THEME',None)
@@ -11969,7 +12105,7 @@ if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… 
     new_one=m.song('Renamed',4); m.word(new_one+O['REC_TITLE'],m.string('Renamed')); m.word(new_one+O['REC_DISC'],11)
     m.heads=[m.lists[0],new_one,m.lists[2]]; pl_front(m); assert cover_cd(m)==11
     m.press(100); assert m.hold()==11 and m.release()==0 and m.nodes[m.title]['text']=='Renamed',m.nodes[m.title]['text']
-    m.pick(3 if is_m1plus else 4); m.advance(0); assert m.more==[1] if is_m1plus else m.opened[-1]==('localmusic/playlistsmore_page',1); passed()
+    m.pick(4); m.advance(0); assert m.more==[1] if is_m1plus else m.opened[-1]==('localmusic/playlistsmore_page',1); passed()
 if is_m1plus:
     # Playlists' centre cover at (160, 140): a tap clicks its stock row. A hold opens its menu and
     # even a release delivered to the covers' page cannot click that row.

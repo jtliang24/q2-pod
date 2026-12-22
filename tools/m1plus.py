@@ -1162,8 +1162,7 @@ M1PLUS_NAV_STANDINS = {
 # hooks stay unported.
 M1PLUS_UNPORTED_SOURCES = {
     'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
-    'playlist_repair.c', 'record_sort.c', 'scan_subfolder.c',
-    'tag_split.c', 'wifi_name.c', 'window_split.c',
+    'record_sort.c', 'scan_subfolder.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),

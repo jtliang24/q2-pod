@@ -498,10 +498,8 @@ static int qm_run(const void *unused) {
 #else
         if (r) navigator_to_with_context("localmusic/playlistsmore_page", (void *)(long)st.qm_idx);
 #endif
-#if !M1PLUS
     } else if (a == QA_REPAIR_PLAYLIST && r) {
         repair_playlist(qm.qm_page, I(r, REC_DISC));
-#endif
     } else if (edit <= 2) {
         /* the page's own, not the playlist's: qm_edit_due */
     } else if (a == QA_MORE) {
@@ -881,11 +879,9 @@ static int qm_open(const void *info) {
         if (!group_first && st.rate_win) acts[n++] = QA_RATE;
         if (np_more()) acts[n++] = QA_MORE; /* last: Now Playing's own menu */
     }
-#if !M1PLUS
     /* a user playlist's (cd_num 0-100): Repair Playlist, above its dots' page */
     if (qm.qm_kind == QM_PLAYLIST && I(r, REC_DISC) >= 0 && I(r, REC_DISC) <= 100)
         acts[n++] = QA_REPAIR_PLAYLIST;
-#endif
     if (qm.qm_kind == QM_PLAYLIST) acts[n++] = QA_MORE; /* its dots' page */
     /* the list's own rows, which its covers hide: Select Playlists… is Classic's select mode, which
      * holds Import; a toolbar's page imports from its Import tile */
