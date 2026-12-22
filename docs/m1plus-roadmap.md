@@ -486,13 +486,31 @@ These are skipped on M1 on purpose (marked `Q2 only` in the tests), not gaps:
 - Quick Settings' brightness/volume switch on a Play/Pause hold (1.3.8): the M1's knob stays volume
   in Quick Settings, which Knob: Navigation leaves to stock (the user's choice, Oct 25).
 - From the iPod UI port ([m1plus-ipod-ui.md](m1plus-ipod-ui.md) Phase 4.8, progress 85):
-  - Games (`games.c`; the card apps' games too): they need a design without the Return key and the wheel;
+  - Games (`games.c`), which upstream removed in 1.9.7. The M1 plays card games through the shared full-screen
+    runner, from Library's Games row and Home's Shortcut;
   - `chord_gate`'s rim presses, and Return's ghost and stale latch: the M1's knob press and side keys are
     apart, and its Return is synthetic, past `ringnav_input`;
   - the wheel's own Display rows: Corners (the glass is square), Wheel QS, Wheel Sensitivity, and Click
     With Headphones (no buzzer).
 - Cover Flow's raw-wheel thumb and follower (`coverflow_wheel_*`, `cf.thumb`, `EASE_FOLLOW`; 1.6.8 to 1.7.0):
   the M1 has no wheel, and keeps its knob steps and touch.
+- From the later syncs, for the wheel, the Q2's buttons or its DACs:
+  - Fast Navigation's thumb letters, hold, fold and half copies (1.8.0): they read the raw wheel. The row and the
+    Year sort's jumps are on the knob's fast steps (progress 112);
+  - Wheel Sensitivity down to 10% (1.8.4, `WHEEL_PCT_MIN`): the M1 has a detent knob;
+  - Centre's scrub taking the wheel on the lyrics page (1.8.4, `254d94f3`): the M1 scrubs by touch (`np_scrub_end`),
+    and its knob is volume on Now Playing;
+  - wheel and screen releases kept apart, with the two-input touchscreen filter (2.0.4, `de4f730a`): the M1 has one
+    touchscreen and keeps its own touch and key release path;
+  - Shortcut Gesture, Centre and Return together (2.0.7, `centre_return.c`): it reads the Q2's wheel and button gate
+    (`pair_input`);
+  - the CS43131's NOS emulation and filter driver (2.0.4, `41a6aacc`), and the filter restored after a failed NOS
+    switch (2.0.7, `3fae648d`, `dac_filter.S`): the M1's DAC is an ES9069Q.
+- From stock V1.36, for settings V2.3 doesn't have:
+  - Headphones Required, 1.8.4's boot resume skip for it (`19d9a8ee`) and its Require Output (Beta) label (1.8.9): V2.3
+    has no `check_forbid_play_no_headset`, and the M1's stand-in (`m1plus_nav_shims.c`) never forbids;
+  - Album View, List or Grid (1.8.4, `album_view_toggle`): V2.3's `album_page` has no grid, so `album_covermode` is a
+    stand-in that does nothing.
 
 The Rockbox dual boot stays: there is no Rockbox for the M1 Plus yet, but the hook serves as a boot-time
 diagnostic.
