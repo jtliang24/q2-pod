@@ -5,6 +5,9 @@ carries and an M1 revision, `<version>-m1.<n>`. `tools/release_m1.py` takes the 
 turns its text into the release notes, as `tools/release.py` does with [changelog.md](changelog.md).
 Upstream's changes are in that file.
 
+- **2.0.7-m1.1**:
+  - Playlists: holding a playlist's cover and choosing **Import Playlists** asks and imports. It closed the covers and did nothing.
+
 - **2.0.5-m1.1**:
   - Q2 Pod 2.0.5 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.0 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
   - Spotify and Soloify are card apps on the same card-app host as the Q2. After you update, install Spotify's `.librespot` package from **Library → App Store**. Soloify 0.0.3 uses its own `.soloify` ZIP and keeps existing pairing, Delay and Quality. Install [Soloify v0.0.2](https://github.com/jtliang24/q2-soloify/releases/tag/v0.0.2) if you roll back to M1 Plus firmware before this release.

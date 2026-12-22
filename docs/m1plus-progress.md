@@ -8379,3 +8379,9 @@ Finding A of the V0DQm pass (`work/sync/2.0.7-pass/findings.md`), one commit on
 Dev build: `work/fix/m1-import-playlists` = `V0DTm`, `update.bin` sha256 `3af067b8…`.
 
 Checks: all 25 M1 gates passed on `V0DTm`, and the Q2 `update.tar` is byte-identical to 2.0.7's.
+
+Device check (Dec 22, V0DTm, q2remote): passed, no findings. A playlist cover's hold → Import Playlists
+asks "Import Playlists?" once; Cancel leaves the library database's rows as they were, Previous closes
+it as from the page's own row, and OK imports the test `.m3u8` and lists its playlist. The page's
+own Import row and the hold's New Playlist still work. The test playlists and files were removed and
+Screen Off restored to 1 min.
