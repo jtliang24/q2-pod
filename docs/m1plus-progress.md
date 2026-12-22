@@ -8266,10 +8266,14 @@ back after the enum move; the phone link's headset controls; the logo from `.q2`
 apps: the store's files under `.q2/store`, and apps installed under 2.0.5 still shown as installed
 and launching.
 
-**Device check (V0DKm, Dec 21, q2remote):** no findings. The build booted after the scratch move with
+**Device check (V0DKm, Dec 21, q2remote):** no findings over q2remote. The build booted after the scratch move with
 the Knob, Mono Audio, accent and Shortcut settings kept. Home showed its seven rows without Pinned App
 and kept its place; Mono Audio cycled Off, Both, Left, Right; the accent cycled its eight 2.0.6 values.
 On mount, Deck, File Browser and Podcasts moved into `.q2/apps` and every record into `.q2/store/apps`;
 Podcasts and File Browser launched from there with their data, Soloify and Utilities from the card
-root, and the App Store showed Deck with an update and File Browser installed. The boot logo and the
-phone link's headset controls are left to a check by hand. Screen Off was restored to 1 min.
+root, and the App Store showed Deck with an update and File Browser installed. Screen Off was restored to 1 min.
+
+By hand (Dec 21-22): the boot logo is V2.3's stock splash (now an unported row). With a headset
+connected its buttons work, but the Bluetooth page shows only its toggle: no device list, no Q2 Pod
+rows and no Headset Button Test (finding A, work/sync/2.0.6-pass/findings.md, to plan). Whether
+2.0.5-m1.1 did the same is unknown.
