@@ -22,11 +22,12 @@ static const char *const sysset_ids[] = {
     0 /* 7 General */,
     0 /* 8 System */,
     0 /* 9 Certification, V1.39's: V2.3's sset_prove stays SYSSET_OTHER's */,
-    ICON_FOLDERJUMP /* 10 Controls */,
-    "system_time" /* 11 Date & Time */,
-    "system_update" /* 12 Update */,
-    "system_reset" /* 13 Reset */,
-    "sset_about" /* 14 About */,
+    0 /* 10 Appearance, Display's on the M1 */,
+    ICON_FOLDERJUMP /* 11 Controls */,
+    "system_time" /* 12 Date & Time */,
+    "system_update" /* 13 Update */,
+    "system_reset" /* 14 Reset */,
+    "sset_about" /* 15 About */,
 };
 _Static_assert(sizeof sysset_ids / sizeof *sysset_ids == sizeof sysset_order,
                "a role per sysset_order id");
@@ -36,11 +37,11 @@ static const struct {
 } sysset_extras[] = {
     { 0, "system_scrotate" },
     { 0, "sset_theme" },
-    { 13, "system_formatcard" },
+    { 14, "system_formatcard" },
+    { 14, SYSSET_OTHER },
     { 8, "sset_keylock" /* Buttons lock, Controls': hidden */ },
     { 8, "sset_doublewake" },
     { 8, "sset_tswake" } /* Double Tap to Turn On, Controls': hidden */,
-    { 8, SYSSET_OTHER },
 };
 #define SYSSET_EXTRAS (sizeof sysset_extras / sizeof *sysset_extras)
 #define SYSSET_ROLES (sizeof sysset_ids / sizeof *sysset_ids + SYSSET_EXTRAS)

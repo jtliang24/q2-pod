@@ -1,7 +1,7 @@
 """test/patch.py's emulator: Machine runs the payload and stock's code under Unicorn against mocked UI services;
 the machines and helpers its scenarios share. Imported by test/patch.py, test/scenarios/, test/playback.py and
 test/headset_io.py, with the build directory as argv[1]."""
-import ctypes, hashlib, io, json, math, os, pathlib, re, sqlite3, struct, subprocess, sys, tempfile
+import ctypes, hashlib, io, json, math, os, pathlib, re, sqlite3, struct, subprocess, sys, tempfile, weakref
 from functools import cache, cmp_to_key
 from unicorn import Uc, UcError, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_MODE_LITTLE_ENDIAN, UC_HOOK_CODE, UC_HOOK_BLOCK, UC_HOOK_INTR
 from unicorn.unicorn_py3.unicorn import uclib, uccallback, uc_hook_h, HOOK_CODE_CFUNC  # 2.1.4's own: Machine.hooked registers a C hook
@@ -56,14 +56,16 @@ def _loader(patched):
     just before one (the 64-bit integer's high word, as hscroll_label_step's 0x5ff3a8) is dropped:
     the W form doesn't read it, and under FR=0 it would overwrite the odd register beside it."""
     data=bytearray(demo if patched else stock_demo)
+    long_fmt,high=(0x11<<5)|0x15,(0x11<<5)|0x07  # COP1 L and MTHC1, the top 11 bits
     for _,(t,o,_,_,f,_,flags,_) in segments(data):
         if t!=1 or not flags&1: continue
-        words=struct.unpack_from(f'<{f//4}I',data,o)
-        for i,w in enumerate(words):
-            if w>>26&0x3f==0x11 and w>>21&0x1f==0x15:
-                struct.pack_into('<I',data,o+4*i,(w&~(0x1f<<21))|(0x14<<21))
-            elif w>>26&0x3f==0x11 and w>>21&0x1f==0x07 and any(x>>26&0x3f==0x11 and x>>21&0x1f==0x15 for x in words[i+1:i+4]):
-                struct.pack_into('<I',data,o+4*i,0)
+        # Walk complete words in place, with at most three untouched words of lookahead.
+        code=memoryview(data)[o:o+f//4*4]
+        for i,(w,) in enumerate(struct.iter_unpack('<I',code)):
+            if w>>21==long_fmt:
+                struct.pack_into('<I',code,4*i,(w&~(0x1f<<21))|(0x14<<21))
+            elif w>>21==high and any(x>>21==long_fmt for x, in struct.iter_unpack('<I',code[4*i+4:4*i+16])):
+                struct.pack_into('<I',code,4*i,0)
     return elf_loader(bytes(data))
 REGS=[UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3]
 SAVED=[UC_MIPS_REG_S0,UC_MIPS_REG_S1,UC_MIPS_REG_S2,UC_MIPS_REG_S3,
@@ -352,6 +354,7 @@ class Machine:
                 if k!='_': out.append(render(self,k,v))
             trace(name,*out)
         if name in ('memcpy','memmove'): self.u.mem_write(a,bytes(self.u.mem_read(b,c))); ret=a
+        elif name=='strcpy@GLIBC_2.0': self.u.mem_write(a,self.raw(b)+b'\0'); ret=a
         elif name=='strncpy@GLIBC_2.0': self.u.mem_write(a,self.raw(b)[:c].ljust(c,b'\0')); ret=a
         elif name=='memset': self.u.mem_write(a,bytes([b&255])*c); ret=a
         elif name=='thread:run': self.nested(c,d); ret=0
@@ -742,7 +745,14 @@ class Machine:
         self.u.reg_write(UC_MIPS_REG_PC,self.u.reg_read(UC_MIPS_REG_RA))
     def hooked(self,begin=1,end=0):
         """Hook begin..end (everything, as unicorn reads 1..0) with the hook behind FILTER; returns unicorn's handle."""
-        hook=self.hook; python=uccallback(self.u,HOOK_CODE_CFUNC)(lambda u,address,size,_: hook(u,address,size,None))
+        # Uc keeps the callback. A bound method or a strong uccallback argument would
+        # keep its native pages alive until cyclic GC. Capture the hook selected now
+        # (the style tests temporarily replace Machine.hook) and pass the real objects.
+        owner,hook=weakref.ref(self),type(self).hook
+        @uccallback(weakref.proxy(self.u),HOOK_CODE_CFUNC)
+        def python(_,address,size,unused):
+            m=owner()
+            hook(m,m.u,address,size,None)
         handle=uc_hook_h()
         assert not uclib.uc_hook_add(self.u._uch,ctypes.byref(handle),UC_HOOK_CODE,FILTER.filter,ctypes.cast(python,ctypes.c_void_p),begin,end)
         self.u._callbacks[handle.value]=python  # kept alive as Uc.hook_add's are, where hook_del looks
@@ -754,7 +764,7 @@ class Machine:
         self.hooked(0,BASE-1)
         self.hooked(SCRATCH,0xffffffff)
         for a in list(self.handlers):
-            if BASE<=a<SCRATCH: self.u.hook_add(UC_HOOK_CODE,self.hook,begin=a,end=a)
+            if BASE<=a<SCRATCH: self.hooked(a,a)
     budget=100000  # instructions per call
     def call(self,key=O['KEY_NEXT'],address=HOOKS['on_wm_keyup_before_fun'][0],args=None,event_type=0x114,gap=1000,stack=(),clear=True,debounce=False,count=None):
         # Independent input steps occur after the stock key debounce timer expires.
@@ -3127,7 +3137,6 @@ class TagTextMachine(Machine):
         self.handlers[syms['strcpy@GLIBC_2.0']]='t:strcpy'; self.handlers[syms['toolsIconvConvert']]='t:iconv'
         self.handlers[syms['strcmp@GLIBC_2.0']]='t:strcmp'  # on bytes: GBK isn't UTF-8
         self.mock('snprintf@GLIBC_2.0'); self.iconv=self.copies=0
-        self.handlers.pop(syms['tools_fix_kana_combining_marks'])
         self.handlers.pop(syms['toolsFixId3ErrorCode'])  # stock's own runs here (ogg_music_info calls it)
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
@@ -3598,10 +3607,9 @@ def drawn_list(config):
 
 from ipod import imagemagick
 
-def setting_rows(m,view):  # Accent, Home, Battery, Theme: as ringnav_display's index
-    lab=lambda r: m.nodes[m.nodes[m.nodes[r]['children'][0]]['children'][1]].get('text','')
-    kids=m.nodes[view]['children']
-    return [next(r for r in kids if lab(r).startswith(k)) for k in ('Accent','Home','Battery','Theme')]
+# Sub-pages of stock's display_page (navigation.h) and playset_page (settings.c).
+DISPLAY_HOME, DISPLAY_STATUS, DISPLAY_PLAYING, DISPLAY_CHARGING, DISPLAY_TAGS = range(17, 22)
+PLAY_RESUME, PLAY_VOLUME, PLAY_CHANNELS, PLAY_OUTPUT, PLAY_LIBRARY = range(1, 6)
 
 from ipod import AUDIT, VALUE_NAMES
 
@@ -3715,7 +3723,7 @@ def stacked_row(m,view):
 
 def row_labels(m,k):
     n=m.nodes[k]
-    if n['type']=='hscroll_label' and n.get('text') and not re.fullmatch(r'[a-z0-9_]+',n['text']): yield k
+    if n['type']=='hscroll_label' and n.get('text'): yield k
     for c in n.get('children',[]): yield from row_labels(m,c)
 def stock_rows(m,view,n):  # stock's own rows (list_item, button at x 20, its label), as its page built them
     for _ in range(n):
@@ -4674,8 +4682,10 @@ class ShelfMachine(NetMachine):
             elif 'unzip -o' in cmd:
                 for path,data in self.staged: self.files[cmd.split('-d ')[1].split(' ')[0]+'/'+path]=bytearray(data)
             elif ' find ' in cmd: self.files[out]=bytearray(''.join(path+'\n' for path,_ in self.staged).encode())
-            elif cmd.startswith('rm -rf /mnt/mmc/.q2/store/staging'):
-                for f in [f for f in self.files if f.startswith('/mnt/mmc/.q2/store/staging')]: del self.files[f]
+            elif cmd.startswith('rm -rf '):
+                folder=cmd.removeprefix('rm -rf ').strip("'")
+                self.dirs.pop(folder,None)
+                for path in [p for p in self.files if p==folder or p.startswith(folder+'/')]: del self.files[path]
         return super().hook(u,address,size,unused)
 def apps_open(m):
     assert m.call(address=payload_syms['shelf_open'],args=(0,m.event,0,0),gap=0,count=5_000_000)==0
@@ -4748,7 +4758,7 @@ def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,cls=Queu
     m=cls(); m.config.update(config); m.restack=True
     m.present.add('/mnt/data/config.ini')  # a slider page's close writes only into a settings file that is there
     if hook=='display': m.word(payload_syms['display_sub'],sub)  # 3: Controls
-    if hook=='audioset': m.word(payload_syms['playset_sub'],sub)  # 1: Library & Folders
+    if hook=='audioset': m.word(payload_syms['playset_sub'],sub)
     if boot:
         m.handlers[payload_syms['peq_boot']]='stock_peq_boot'  # FP64 storage checked by test/peq.py
         m.call(address=payload_syms['ringnav_bootmode'],args=(3,0,0,0),gap=0)  # config_init's play mode
@@ -5340,10 +5350,10 @@ def boot_row(value=None,app=True):
     assert m.calls[0][:3]==('stock_power',m.top,5)
     kids=m.nodes[view]['children']
     if not app:  # no Boot to
-        assert len(kids)==9  # stock's two, then Standby Limit, Charge Limit, Full Charge Once, USB DAC Charging, Smart Wi-Fi, In-Vehicle and Battery History
+        assert len(kids)==6  # stock's two, then Standby Limit, Battery & Charging, Smart Wi-Fi and In-Vehicle
         return m,None,None
-    assert len(kids)==10
-    button=m.nodes[kids[9]]['children'][0]
+    assert len(kids)==7
+    button=m.nodes[kids[-1]]['children'][0]
     label=m.nodes[button]['children'][1]
     return m,button,label
 def toggle_boot(m,button):

@@ -216,6 +216,7 @@ def sharpened(values):
 
 def test_sharpen_is_the_kernel_with_its_ends_their_own_neighbours(fw):
     g, rng = api(fw), random.Random(1)
+    g.home_sharpen(None, 0, 1)
     for n in (1, 2, 3, 8, 64):
         t = exact(C.c_uint, n)
         t[:] = [rng.getrandbits(32) for _ in range(n)]
@@ -235,10 +236,21 @@ def test_sharpen_leaves_a_flat_area_alone_and_clamps_an_edge(fw):
     assert [x & 255 for x in t] == [0, 0, 255, 255]  # would ring below 0 and past 255
 
 
+def test_sharpen_clips_red_and_blue_independently(fw):
+    # Sweep across both clipping thresholds with the other channel at the opposite end.
+    line = []
+    for x in range(256):
+        side = x | (255 - x) << 16
+        line.extend((side, 0xab8054, side, 0x5480ab))
+    t = (C.c_uint * len(line))(*line)
+    api(fw).home_sharpen(t, len(line), 1)
+    assert list(t) == sharpened(line)
+
+
 def test_sharpen_walks_a_column_by_its_step(fw):
     g, rng = api(fw), random.Random(2)
     step, n = 5, 7
-    data = [rng.getrandbits(32) for _ in range(step * n)]
+    data = [rng.getrandbits(32) for _ in range(step * (n - 1) + 1)]
     t = (C.c_uint * len(data))(*data)
     g.home_sharpen(t, n, step)
     assert list(t[::step]) == sharpened(data[::step])
@@ -265,6 +277,28 @@ def test_a_flat_cover_renders_flat_at_any_phase(fw):
     for u, v in ((0, 0), (128, 128), (257, 3), (1111, 2222), (18 * 256, 29 * 256)):
         g.home_render(d, HOME_PW, u, v)
         assert all(x == 0xff123456 for x in d), (u, v)
+    libc.free(C.addressof(d))
+    libc.free(C.addressof(tex))
+
+
+def test_pan_rounds_each_colour_independently_on_both_passes(fw):
+    g, rng = api(fw), random.Random(45)
+    tex = home_tex(fw, HOME_PW, HOME_H, lambda x, y: rng.getrandbits(32))
+    d = exact(C.c_uint, HOME_PW * HOME_H)
+    wx, wy = (C.c_uint * 4)(), (C.c_uint * 4)()
+    for u, v in ((0, 255), (127, 128), (41, 173)):
+        g.bspline_w(u, wx)
+        g.bspline_w(v, wy)
+        g.home_render(d, HOME_PW, u, v)
+        for y in (0, 73, HOME_H - 1):
+            for x in range(HOME_PW):
+                start = y * (HOME_PW + 3) + x
+                want = 0xff000000
+                for shift in (0, 8, 16):
+                    col = [(128 + sum((tex[p + i] >> shift & 255) * w for i, w in enumerate(wx))) >> 8
+                           for p in (start + j * (HOME_PW + 3) for j in range(4))]
+                    want |= ((128 + sum(c * w for c, w in zip(col, wy))) >> 8) << shift
+                assert d[y * HOME_PW + x] == want, (x, y, u, v)
     libc.free(C.addressof(d))
     libc.free(C.addressof(tex))
 
@@ -305,6 +339,16 @@ def test_render_honours_the_bitmap_s_pitch(fw):
     assert all(d[y * pitch + HOME_PW - 1] == 0xffffffff and d[y * pitch + HOME_PW] == 0 for y in range(0, HOME_H, 7))
     libc.free(C.addressof(d))
     libc.free(C.addressof(tex))
+
+
+def test_classic_slanted_cover_matches_the_mips_frame_including_edges_and_reflection(fw):
+    ptr, i, u = C.c_void_p, C.c_int, C.c_uint
+    render = fw.fn('slant_render', None, ptr, i, i, i, ptr, i, u)
+    # A changing colour in every channel exercises both half-column averages and the fade.
+    tex = (u * (64 * 64))(*(0xff000000 | k * 0xba7ded & 0xffffff for k in range(64 * 64)))
+    frame = (u * (35 * 40))()
+    render(frame, 35, 32, 40, tex, 64, 244)
+    assert fnv1a(bytes(frame)) == 0x1c6863ee
 
 
 # Home's pan
@@ -676,7 +720,10 @@ def test_decode_blends_a_transparent_pixel_over_the_black_page(fw):
     assert out[0] == 0xff000000 | (200 * 128 // 255) << 16 | (100 * 128 // 255) << 8 | 50 * 128 // 255
 
 
-@pytest.mark.parametrize('format, order', ((1, (0, 1, 2, 3)), (2, (3, 2, 1, 0)), (3, (2, 1, 0, 3)), (4, (1, 2, 3, 0))))
+BITMAP_ORDERS = ((0, 1, 2, 3), (3, 2, 1, 0), (2, 1, 0, 3), (1, 2, 3, 0))
+
+
+@pytest.mark.parametrize('format, order', tuple(enumerate(BITMAP_ORDERS, 1)))
 def test_decode_reads_each_32_bit_format(fw, format, order):
     r_, g_, b_ = 10, 20, 30
     colour = [0] * 4
@@ -684,6 +731,33 @@ def test_decode_reads_each_32_bit_format(fw, format, order):
     pixels = rgba(ART, ART, lambda x, y: colour)
     bitmap(fw, ART, ART, pixels, format)
     assert decoded(fw)[1][0] == 0xff000000 | r_ << 16 | g_ << 8 | b_
+
+
+@pytest.mark.parametrize('order', BITMAP_ORDERS)
+def test_home_filter_averages_alpha_over_paper_in_each_format(fw, order):
+    ptr, i, u = C.c_void_p, C.c_int, C.c_uint
+    draw = fw.fn('coverflow_home__box_filter', None, ptr, u, ptr, u, u, ptr, i, i, i, u)
+    rng, paper = random.Random(27), bytes((11, 125, 239))
+    for w, h, aw, ah in ((1, 1, 1, 1), (2, 3, 7, 5), (7, 5, 3, 3), (16, 16, 4, 4),
+                         (31, 23, 7, 4), (49, 73, 4, 5)):
+        stride = w * 4 + 3
+        data = rng.randbytes(h * stride)
+        out = (u * (ah * (aw + 1)))()
+        draw(data, stride, bytes(order), w, h, out, aw + 1, aw, ah, int.from_bytes(paper, 'little'))
+        for y in range(ah):
+            y0 = y * h // ah
+            y1 = max(y0 + 1, (y + 1) * h // ah)
+            for x in range(aw):
+                x0 = x * w // aw
+                x1 = max(x0 + 1, (x + 1) * w // aw)
+                pixels = [j * stride + k * 4 for j in range(y0, y1, (y1 - y0 + 3) // 4)
+                          for k in range(x0, x1, (x1 - x0 + 3) // 4)]
+                want = 0xff000000
+                for channel, bg in enumerate(paper):
+                    total = sum(bg * 255 + (data[p + order[channel]] - bg) * data[p + order[3]] for p in pixels)
+                    want |= total // (255 * len(pixels)) << (8 * channel)
+                assert out[y * (aw + 1) + x] == want
+            assert out[y * (aw + 1) + aw] == 0
 
 
 def test_decode_honours_the_stride(fw):
@@ -722,6 +796,17 @@ def tex_rig(fw, w, h, pixels, **kw):
     frame = C.create_string_buffer(0x40)
     fw.mock('bitmap_create_ex', lambda *_: C.addressof(frame))
     return fw.fn('coverflow_home__home_tex', C.c_int, C.c_char_p), fw.var('coverflow_home__home', Home), frame
+
+
+@pytest.mark.parametrize('stride', [7, 0x40000004, 0xffffffff])
+def test_home_and_classic_skip_bad_cover_rows_before_locking(fw, stride):
+    tex, home, _ = tex_rig(fw, 2, 4, (C.c_ubyte * 32)(), stride=stride)
+    assert tex(b'x') == 0 and not home.tex and fw.calls('widget_unload_image')
+    url = C.create_string_buffer(b'cover.jpg')
+    fw.mock('widget_get_prop_str', lambda *_: C.addressof(url))
+    fw.fn('coverflow_slant', None, C.c_void_p, C.c_void_p, C.c_uint)(None, None, 0)
+    assert len(fw.calls('widget_load_image')) == 2
+    assert not fw.calls('bitmap_lock_buffer_for_read')
 
 
 def test_home_tex_zooms_a_cover_by_a_tenth_with_its_pan_s_margin(fw):
@@ -1276,7 +1361,7 @@ class Albums:
 
 @pytest.mark.parametrize('name, want', (
     ('Abbey', 'A'), ('abbey', 'A'), ('zoo', 'Z'), ('1984', '#'), ('', '#'), ('!!!', '#'), (' Spaced', 'S'), ('The Wall', 'W'), ('A Night', 'N'),
-    (' \tThe Wall', 'W'), (' \r\n', '#'),
+    (' \tThe Wall', 'W'), (' \r\n', '#'), (' ' * 94 + 'Z', 'Z'), (' ' * 95 + 'Z', '#'),
     ('An Awesome', 'A'), ('the', 'T'), ('Thee', 'T'), ('Étude', 'É'), ('étude', 'é'), ('日本', '日'), ('Ñ', 'Ñ'), ('😀 Smile', '😀'),
     ('¿Qué?', '#'), ('«Live»', '#'), ('１２', '#'), ('‘Tis', '#'), ('　Wide', '#')))
 def test_initial_of_an_album(fw, name, want):
@@ -3407,7 +3492,7 @@ def test_the_shortcut_row_sits_after_folder_unless_rockbox_is_missing_or_none(fw
     assert ui[ui.named('label_rockbox')].text == label and ui[ui.lookup(h.carousel[0], 'label_rockbox')].text == label
 
 
-# Appearance → Hide's Hide Streaming / Hide Folder: the row goes last, as Rockbox's does, and takes no taps; the
+# Home Screen → Show Streaming / Show Folder off: the row goes last, as Rockbox's does, and takes no taps; the
 # others keep their order, Rockbox after Folder's place.
 @pytest.mark.parametrize('folder, stream', ((0, 0), (1, 0), (0, 1), (1, 1)))
 def test_hidden_folder_and_streaming_rows_go_last_and_take_no_taps(fw, folder, stream):

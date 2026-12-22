@@ -1,5 +1,27 @@
 # Changelog
 
+- **2.0.7**:
+  - If an app or theme update fails, the App Store restores the previous files. If the card also refuses the restore, it keeps the backup in `.q2/store`.
+  - The App Store reports a failed removal and keeps your active theme or language copy if it cannot remove the files from the card.
+  - If the card lists no songs, repeated quick scans keep your Library intact.
+  - **Add to Playlist** shows how many songs made it into the playlist if only some did. You can retry from the same screen.
+  - After you confirm **Import Playlists**, the screen shows **Importing…** until the import finishes.
+  - Theme authors can add `switch stock` to `theme.txt` to keep each switch’s usual colours when its row is selected.
+  - Open **Appearance** directly from **System**. Playback groups related settings together. To show a Library row, turn it on in **Playback → Library & Folders → Show in Library**. Your existing choices carry over.
+  - Card themes can move the **Now Playing** page dots, adjust margins and text colours on the lyrics, track details and visualizer pages, and keep **Left** or **Centred** selected while the theme is active.
+  - If a switch away from **NOS** reaches only some of the DACs, the Q2 tries your chosen filter again the next time they power up.
+  - When the album cover fills the screen, turning the wheel now shows the exact volume beside the bar.
+  - Under **System → Appearance → Now Playing**, **Left** and **Centred** each remember whether to show the status bar. **Centred** lets you switch **Fade Buttons** and **Coloured Background** on or off separately. If you used **Centred 1.x**, you keep the plain background, visible controls and status bar.
+  - Press **Centre + Return** together and release to open or close Quick Settings. Under **System settings → Controls → Shortcut Gesture**, choose an app, System Settings, Playback Settings, a Shortcut destination or None.
+  - Card apps that control the player can open **Now Playing** after you pick a song. Press **Return** once to go back to the app’s covers or list.
+  - Hold Play/Pause on the first song and choose **Start Selection**. Turn the wheel to the last song and hold Play/Pause again. **Add Selection to Playlist** and **Cancel Selection** now appear at the top of the menu.
+  - Car displays that browse Now Playing show the current song and its length.
+  - On compatible car displays, the playback clock follows a seek on the Q2.
+  - **Bluetooth** shows paired and nearby devices just below **Scan now**. Find **Bluetooth Options** at the end of the list.
+  - If a Bluetooth device disconnects during pairing, the Q2 closes its code prompt when it can identify the device. A retry asks for confirmation again.
+  - Sorting albums by Artist, Year or Recently Added uses less memory. Play Next handles large selections in one pass.
+  - The Q2 does less work when opening folders, playlists and Library lists, sorting songs and copying them into the queue.
+  - Cover Flow uses less processing time while scrolling. Split Home also spends less time preparing and panning across covers, and Classic draws new covers faster in Now Playing.
 - **2.0.6**:
   - **Before updating**, back up your card, including hidden files, if you might return to older firmware. Q2 Pod moves themes, artwork, Store records, ratings and compatible apps into the hidden `.q2` folder. Older firmware looks in the original locations.
   - If you use **Vault**, install [Vault v0.5](https://github.com/js-surya/q2-vault/releases/tag/q2-v0.5) or later before updating Q2 Pod so Vault recognises apps that move and keeps their saved logins.

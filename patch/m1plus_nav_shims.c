@@ -62,6 +62,5 @@ void favourites_scanned(void) {}
 void favourites_poll(void) {}
 /* 2.0.6's Hide Track Info row and its refresh on a link change (btmeta.c, unported on the M1:
  * M1PLUS_UNPORTED_SOURCES; V2.3 keeps stock Bluetooth metadata) */
-void btmeta_link_changed(void) {}
-void btmeta_row(widget_t *view) {}
+void btmeta_refresh(void) {}
 #endif

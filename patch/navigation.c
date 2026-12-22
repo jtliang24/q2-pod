@@ -2233,7 +2233,7 @@ static void paint_radio(widget_t *w, canvas_t *canvas) {
     int more = tk_str_start_with(widget_get_prop_str(w, "name", ""), "img_more");
     int dot = !tk_strcmp(image, CHOICE_CHECK), del = !tk_strcmp(image, "navbar_delete");
     if (!more && !dot && !del && tk_strcmp(image, "unselect") &&
-        !(sel && tk_str_start_with(image, "switch_")))
+        !(sel && tk_str_start_with(image, "switch_") && !card_theme_stock_switch()))
         return;
     void *row = P(w, W_PARENT);
     for (int depth = 0; row && row != lit && depth < 8; ++depth) row = P(row, W_PARENT);
@@ -2845,14 +2845,17 @@ widget_t *ringnav_ui_load(const char *name, widget_t *parent) {
         theme_boot();
     }
     int np = name && !tk_strcmp(name, "playing_page");
-    if (np) name = np_pages[np_layout()];
+    if (np) name = np_page();
     /* a Japanese pack's keyboard: build.py's kb_kana, kb_default_t9 with the kana pages */
     if (name && !tk_strcmp(name, "kb_default_t9") && language_ja()) name = "kb_kana";
     widget_t *root = stock_ui_load_trampoline(ui_redirect(name, path), parent);
-    if (shutdown_opening && name && !tk_strcmp(name, "dialog/confirminfo_dialog")) {
-        shutdown_opening = 0;
-        widget_t *ok = root ? widget_lookup(root, "img_enter", 0) : (void *)0;
-        if (ok) widget_set_tr_text(ok, N_("Shut Down"));
+    if (name && !tk_strcmp(name, "dialog/confirminfo_dialog")) {
+        headset_pair_window(root);
+        if (shutdown_opening) {
+            shutdown_opening = 0;
+            widget_t *ok = root ? widget_lookup(root, "img_enter", 0) : (void *)0;
+            if (ok) widget_set_tr_text(ok, N_("Shut Down"));
+        }
     }
     /* the two small dialogs stock leaves dimming what's under them; its others clear it themselves
      */

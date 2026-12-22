@@ -1,4 +1,4 @@
-/* Reset Settings: take player preferences to another Q2. The card supplies only bounded numbers.
+/* Backup & Reset: take player preferences to another Q2. The card supplies only bounded numbers.
  * All section and key names come from the firmware, all other lines from this player's config. */
 #include "navigation.h"
 #include "card_sync.h"
@@ -126,7 +126,7 @@ static void options(option *keys, unsigned *sum) {
     keys[n++] = (option){ pod_key(POD_HIDE_FAV), POD, pod_choices(POD_HIDE_FAV) };
     keys[n++] = (option){ pod_key(POD_NIGHT_LISTENING), POD, pod_choices(POD_NIGHT_LISTENING) };
     keys[n++] = (option){ pod_key(POD_REDUCE_MOTION), POD, pod_choices(POD_REDUCE_MOTION) };
-    keys[n++] = (option){ CLASSIC_NP_KEY, IPOD, NP_N };
+    keys[n++] = (option){ CLASSIC_NP_KEY, IPOD, NP_CHOICES };
     unsigned h = FNV_SEED;
     for (int i = 0; i < n; ++i) {
         h = fnv(h, (const unsigned char *)headers[keys[i].section]);
@@ -280,7 +280,7 @@ static int load_backup(backup *b, const option *keys, const unsigned *sum) {
     char extra_byte;
     unsigned bytes = fread(b, 1, sizeof *b, f);
     int ok = !fread(&extra_byte, 1, 1, f) && !ferror(f);
-    /* Q2S1 pads to four bytes. Hide Favourites occupies the RGB layout's padding,
+    /* Q2S1 pads to four bytes. HIDEFAV occupies the RGB layout's padding,
      * so only the checksum distinguishes those two. Ignore any old padding. */
     int n = 0;
     for (int l = 0; l < LAYOUTS; ++l)
