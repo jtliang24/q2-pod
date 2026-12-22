@@ -27888,6 +27888,17 @@ if is_m1plus:
         m.u.emu_start(0x51e228,0x51e25c,count=m.budget)  # both of the branch's ways end at 0x51e25c
         assert m.text(sp+0x1428)==m.text(path)==(url if kept else ''),len(url or '')
     passed()
+if is_m1plus:
+    # AirPlay's cover (coverflow_art.c ringnav_airplay_art, at airplaySetArtcoverInfo's entry): V2.3 keeps a name the
+    # receiver writes as /tmp/dirairplay/<name> and raises its changed flag; any other leaves both as they were.
+    m=Machine(); hex32='0123456789abcdef'*2
+    def art(name): m.word(0xa0f224,0); m.call(address=HOOKS['airplaySetArtcoverInfo'][0],args=(m.string(name),0,0,0),gap=0)
+    for name in ('cover-'+hex32+'.jpg','cover-'+hex32+'.png'):
+        art(name); assert m.text(0xa0f018)=='/tmp/dirairplay/'+name and m.get(0xa0f224)==1,name
+    for name in ('../../mnt/mmc/$(x).jpg','cover-'+hex32[1:]+'.jpg','cover-'+hex32.upper()+'.png','cover-'+hex32+'.gif',
+                 'cover-'+hex32+'.jpg/../x',''):
+        art(name); assert m.text(0xa0f018)=='/tmp/dirairplay/cover-'+hex32+'.png' and m.get(0xa0f224)==0,name
+    passed()
 if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     not_ported("1.8.9 the flat look: Modern's pages, prompts, hold menu, volume panel and Home pane (scenarios/flat_pages.py; "
                "held back from the M1's Modern, m1plus.py m1_themes)")

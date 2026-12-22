@@ -864,8 +864,6 @@ M1PLUS_PORTS = {
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
     # 2.0.0
-    'airplaySetArtcoverInfo': ('unported', "2.0.0's fb70d09e: an AirPlay cover's name passed on only as the receiver "
-                                           "writes it; V2.3's is at 0x5d0f3c, not hooked"),
     'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.3's page keeps its own "
                                                '(datetime_24h, TIME24H)'),
     'LOCK_CLOCK_FORMAT': ('native', "2.0.0's 295a38e1: V2.3's lock clock keeps its 12-hour pair (m1plus.py "
@@ -1341,6 +1339,8 @@ M1PLUS_HOOKS = {
     'playset_playset_page_init': (0x4a16e8, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d791c, 'ringnav_start_player', 'start_player'),
     'mcl_tidalStartPlayer': (0x5d714c, 'tidal_start', 'tidal'),
+    # The AirPlay receiver's artwork= name: passed on only in the form the receiver writes (coverflow_art.c)
+    'airplaySetArtcoverInfo': (0x5d0f3c, 'ringnav_airplay_art', 'airplay_art'),
     # Tidal's playlist, album and favourite-tracks threads: every page, not stock's first 50 (tidal.c tidal_pages)
     'tidalPlaylistDetailThd': (0x5183ec, 'ringnav_tidal_playlist', 'tidalplaylist'),
     'tidalAlbumDetailThd': (0x519378, 'ringnav_tidal_album', 'tidalalbum'),
