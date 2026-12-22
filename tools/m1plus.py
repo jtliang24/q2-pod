@@ -517,6 +517,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # the page when it stays unbuilt under the login (no saved login). Back from the login then unwinds to the
         # page that opened Tidal.
         'TIDAL_LOGIN': ((0x4ba5b4, 0x8f99a700, None), (0x4ba5b8, 0x04115ebe, 'm1_tidal_login')),
+        # The URL thread's (tidal_trackurl_thread, 0x51dd38) strcpy of the manifest's urls[0] into 1,024 bytes of its
+        # stack -> jal ringnav_tidal_url (tidal.c), which copies only a URL the player has room for. The URL comes on
+        # into the row's 0x400-byte path only when it isn't empty.
+        'TIDAL_URL_COPY': ((0x51e4fc, 0x0320f809, 'ringnav_tidal_url'), (0x51e4f0, 0x8f99f384, None),
+                           (0x51e500, 0xa3a01028, None)),
         # Tidal's playlist and album threads' done store, tidaldetail_thread_run = 2 (sb $3,0($2) -> nop): their hooks
         # (tidal.c tidal_pages) run them once per page and set the flag after the last. V2.3's favourite-tracks thread
         # (0x51cd80) has no done store: My Collection's poll (0x4c99f8) parses once the thread has ended.
@@ -666,6 +671,7 @@ CALL_SITE_PURPOSES = {
     'CD_RIP': "CD Ripper's disc names never reach the shell, nor overflow its buffers",
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
+    'TIDAL_URL_COPY': 'a Tidal URL too long for the player is none',
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
@@ -875,8 +881,6 @@ M1PLUS_PORTS = {
     'MORE_ARTIST_ROW': ('unported', "2.0.0's 9b71dbfc: Now Playing's Artist info by album artist; V2.3's more page "
                                     'row is not mapped'),
     'HOST_UART': ('native', "2.0.0's 384c0650: V2.3 has no AT command poll on a USB serial adapter (no ttyUSB0)"),
-    'TIDAL_URL_COPY': ('unported', "2.0.0's aa1875a9: a Tidal stream address too long for the player; V2.3's strcpy "
-                                   'is called at 0x51e4fc'),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):
 #   check_layout: build() here checks the same three (payload below SCRATCH, scratch start, M1PLUS_SCRATCH_MAX:

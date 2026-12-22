@@ -27870,6 +27870,24 @@ if not is_m1plus:
     assert m.image_draws[1:]==[((0,0,4,2),(0,0,4,2))],m.image_draws
     assert fn('theme_pictures_select',win,m.canvas,r)==1 and m.nine==[(m.made[1],(0,48,375,48))],m.nine
     fn('theme_pictures_paint',win,m.canvas); assert len(m.loads)==3 and len(m.made)==3 and len(m.image_draws)==3,(m.loads,m.image_draws); passed()
+if is_m1plus:
+    # A Tidal stream's URL (tidal.c ringnav_tidal_url, at TIDAL_URL_COPY): V2.3's URL thread (0x51dd38) strcpys the
+    # manifest's urls[0] into 1,024 bytes of its stack and from there, unless it is empty, on into the row's 0x400-byte
+    # path. Run over its own words, 0x51e4f0 to 0x51e504 and then 0x51e228 to 0x51e25c: a URL the player, which holds
+    # each } as %0x7d, has no room for is copied as none, so nothing lands past the first buffer and no path is written.
+    site_patched('TIDAL_URL_COPY')
+    for url,kept in (('a'*1023,True),('a'*1024,False),('a'*1018+'}',True),('a'*1019+'}',False),('a'*1100,False),(None,False)):
+        m=Machine(); m.handlers[0x1000040]='strcpy@GLIBC_2.0'
+        sp,gp=0x70008000,0xa08550; m.word(gp-0xc7c,0x1000040)  # its strcpy GOT slot
+        item=m.alloc(0x20); row=m.alloc(0x58); path=m.alloc(0x500)
+        m.word(item+0x10,m.string(url) if url else 0); m.word(row+O['REC_PATH'],path); m.u.mem_write(path,bytes(0x500))
+        m.u.mem_write(sp+0x1028,b'x'*0x900); m.word(sp+0x20,gp)
+        for r,v in ((UC_MIPS_REG_SP,sp),(UC_MIPS_REG_GP,gp),(UC_MIPS_REG_S3,row),(UC_MIPS_REG_S7,sp+0x1028),(UC_MIPS_REG_V0,item)): m.u.reg_write(r,v)
+        m.u.emu_start(0x51e4f0,0x51e504,count=m.budget)
+        assert bytes(m.u.mem_read(sp+0x1428,0x500))==b'x'*0x500,len(url or '')
+        m.u.emu_start(0x51e228,0x51e25c,count=m.budget)  # both of the branch's ways end at 0x51e25c
+        assert m.text(sp+0x1428)==m.text(path)==(url if kept else ''),len(url or '')
+    passed()
 if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     not_ported("1.8.9 the flat look: Modern's pages, prompts, hold menu, volume panel and Home pane (scenarios/flat_pages.py; "
                "held back from the M1's Modern, m1plus.py m1_themes)")
