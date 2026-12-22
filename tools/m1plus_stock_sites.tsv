@@ -78,6 +78,9 @@ demo	0x4ce0b4	0x4	on_wm_keylong_fun	`sb $3, -0x7728($2), forming g_power_longkey
 demo	0x4ce9dc	0x4	to_poweroptions	`sb $3, -0x773d($2)`, before 2nd of 2 calls to mclGetPlayStatus; patch/m1plus_offsets.inc BOOT_KEY_GUARD
 demo	0x4ceb3c	0x4	on_wm_idle_status	the only call to mclAutoChange; tools/m1plus.py M1PLUS_PORTS
 demo	0x4cef78	0x4	on_wm_idle_status	`addiu $3, $zero, 0x65`, before 1st of 8 calls to main_loop, after "playing_page"; tools/m1plus.py main_loop_post_key_event
+demo	0x4cf1d4	0x4	on_wm_idle_status	the load of $25 for the only call to navigator_to_with_context, after "msg_autoshutdown"; tools/m1plus.py LOW_BATTERY
+demo	0x4cf1d8	0x4	on_wm_idle_status	the only call to navigator_to_with_context, after "msg_autoshutdown"; tools/m1plus.py LOW_BATTERY
+demo	0x4cf1dc	0x4	on_wm_idle_status	`addiu $4, $4, -0x776c`, the delay slot of the only call to navigator_to_with_context, after "msg_autoshutdown"; tools/m1plus.py LOW_BATTERY
 demo	0x4cfbbc	0x4	on_wm_timer_dialogresponse	the only call to mclOrderStop, after "dialog/msginfo_dialog"; patch/m1plus_offsets.inc VIEW_QUEUE_RET
 demo	0x4cfbc4	0x4	on_wm_timer_dialogresponse	`b +62 words` (11th of 15 such), before 2nd of 2 calls to access, after "dialog/msginfo_dialog"; patch/m1plus_offsets.inc UNPLAYABLE_NEXT_RET
 demo	0x4d0044	0x4	on_wm_timer_dialogresponse	`b -290 words` (13th of 15 such), before the only call to sub_4cfdb8, after "dialog/msginfo_dialog"; patch/m1plus_offsets.inc VIEW_QUEUE_RET, tools/m1plus.py build

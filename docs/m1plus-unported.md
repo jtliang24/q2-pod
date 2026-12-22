@@ -138,7 +138,7 @@ to its [progress](m1plus-progress.md) section.
 | Screen dim before off | 2.0.6 | `0a87610b` | Planned. V2.3's `backlight_time` (`0xa0a198`) is the Q2's `g_backlight_time`, which is a zero stub on the M1 |
 | Hide Track Info for Bluetooth | 2.0.6 | `cb2adf3b`, `BT_TRACK` | Planned. With the Bluetooth metadata publisher. V2.3 keeps stock Bluetooth metadata |
 | Ask before a phone interrupts | 2.0.6 | `2c71ab69`, `BT_RECEIVE_OPEN` | Planned. With Receive Audio (`BT_SERVICE`) |
-| Save at the last battery warning | 2.0.6 | `053715e2`, `LOW_BATTERY` | Planned. V2.3 checks the battery in `on_wm_idle_status`, whose call at `0x4cf1d8` goes to `ringnav_low_battery` |
+| Save at the last battery warning | 2.0.6 | `053715e2`, `LOW_BATTERY` | Ported; device check pending. V2.3's call in `on_wm_idle_status` (`0x4cf1d8`) goes to `ringnav_low_battery`. To check, off the cable, run the battery down while a long track plays: one auto-shutdown message, power off, and after charging the queue and the track's place are back |
 | Both ends of long titles | 2.0.6 | `8cbdf909`, `HSCROLL_DRAW` | Planned. V2.3's draw is a `jalr` at `0x60e244` |
 | Paused seek target kept on the bar | 2.0.6 | `ddaea2ff` | Planned. V2.3's page resume timer is still to be mapped |
 | Search rows' labels detached | 2.0.6 | `ded0cd67` | Planned. Reproduce it on V2.3 first, and close this if it doesn't show: `widget_vtable_on_detach_parent` has no symbol there |

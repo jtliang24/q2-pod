@@ -27899,12 +27899,42 @@ if is_m1plus:
                  'cover-'+hex32+'.jpg/../x',''):
         art(name); assert m.text(0xa0f018)=='/tmp/dirairplay/cover-'+hex32+'.png' and m.get(0xa0f224)==0,name
     passed()
+if is_m1plus:
+    # The last battery warning (system.c ringnav_low_battery, at LOW_BATTERY), run from V2.3's own check in
+    # on_wm_idle_status, 0x4cf148 to 0x4cf200, its count of low passes at 4: under 3.45 V with no cable it saves the
+    # queue and a long track's place, then opens msg_autoshutdown and poweroff_page; above that, or on a cable, neither
+    # opens and nothing is written.
+    site_patched('LOW_BATTERY')
+    class WarningMachine(ResumeMachine):
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='q:navigator_to_with_context':
+                self.warned.append((self.text(u.reg_read(UC_MIPS_REG_A0)),self.get(u.reg_read(UC_MIPS_REG_A1)),self.places(),sorted(self.files)))
+            elif name=='q:navigator_to': self.warned.append((self.text(u.reg_read(UC_MIPS_REG_A0)),))
+            super().hook(u,address,size,unused)
+    for voltage,cable,low in ((3450000,0,True),(3450001,0,False),(3450000,1,False)):
+        m=WarningMachine(); m.warned=[]; playing(m,0,pos=0,n=70); before=dict(m.files)
+        assert [v for _,v in m.places()]==[61]
+        m.byte(syms['g_memory_play'],1); m.word(O['MCL_TYPE'],0xf001)  # a library queue, Memory Playback on: kept
+        m.play=(200,3600)  # no playback poll before the warning
+        m.handlers[0x4cceb8]='getFormatString'
+        sp,gp=0x70008000,0xa08550; m.word(sp+0x10,gp)
+        for r,v in ((UC_MIPS_REG_SP,sp),(UC_MIPS_REG_GP,gp)): m.u.reg_write(r,v)
+        m.word(0xa0a118,cable); m.word(0x98115c,voltage); m.word(0xa0a104,0); m.word(0xa088d4,4)
+        m.u.emu_start(0x4cf148,0x4cf200,count=m.budget)
+        if low:
+            (page,context,places,files),after=m.warned
+            assert (page,context,after)==('dialog/msginfo_dialog',1,('poweroff_page',)),m.warned
+            assert [v for _,v in places]==[200] and {'/mnt/data/ringnav-queue','/mnt/data/ringnav-queue-elapsed'}<=set(files)-set(before),(places,files)
+            assert m.get(0xa088d4)==0
+        else:
+            assert not m.warned and m.files==before,(voltage,cable,m.warned)
+    passed()
 if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     not_ported("1.8.9 the flat look: Modern's pages, prompts, hold menu, volume panel and Home pane (scenarios/flat_pages.py; "
                "held back from the M1's Modern, m1plus.py m1_themes)")
     not_ported('1.8.9 Classic Modern (scenarios/classic_modern.py; on Classic\'s sets, unported)')
     not_ported("1.8.9 the flush's word-a-pixel turn (scenarios/rotate.py; rotate_bgra8888_image is q2only: V2.3 turns 0 or 180)")
-    not_ported("2.0.6 the last battery warning's save before shutdown (LOW_BATTERY: V2.3's site not pinned)")
     not_ported("2.0.6 a search row's label detached from its old parent (scenarios/label_detach.py; widget_vtable_on_detach_parent unported)")
 print(f'{checks} MIPS execution scenarios passed; toolkit services mocked, stock lock filter executed.')
 if is_m1plus:

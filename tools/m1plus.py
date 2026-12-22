@@ -522,6 +522,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # into the row's 0x400-byte path only when it isn't empty.
         'TIDAL_URL_COPY': ((0x51e4fc, 0x0320f809, 'ringnav_tidal_url'), (0x51e4f0, 0x8f99f384, None),
                            (0x51e500, 0xa3a01028, None)),
+        # on_wm_idle_status's last battery warning (under 3.45 V with no cable, 5 passes counted): its
+        # navigator_to_with_context of msg_autoshutdown -> jal ringnav_low_battery (system.c), which saves first;
+        # poweroff_page opens next.
+        'LOW_BATTERY': ((0x4cf1d8, 0x04110ba8, 'ringnav_low_battery'), (0x4cf1d4, 0x8f99a978, None),
+                        (0x4cf1dc, 0x24848894, None)),
         # Tidal's playlist and album threads' done store, tidaldetail_thread_run = 2 (sb $3,0($2) -> nop): their hooks
         # (tidal.c tidal_pages) run them once per page and set the flag after the last. V2.3's favourite-tracks thread
         # (0x51cd80) has no done store: My Collection's poll (0x4c99f8) parses once the thread has ended.
@@ -672,6 +677,7 @@ CALL_SITE_PURPOSES = {
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
     'TIDAL_URL_COPY': 'a Tidal URL too long for the player is none',
+    'LOW_BATTERY': 'save before the final battery warning',
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
@@ -712,8 +718,6 @@ M1PLUS_PORTS = {
                                 'not mapped'),
     'SHUFFLE_FILL': ('unported', "2.0.5: the shuffle pool filled in one pass; V2.3's fill is in mclLoadPlayList "
                                  '(0x5d482c, 0x5d4864)'),
-    'LOW_BATTERY': ('unported', "2.0.6: playback saved and downloads paused at the last battery warning; V2.3's call "
-                                'is at 0x4cf1d8'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
     'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
                                     '(BT_SERVICE), unported'),
@@ -927,7 +931,7 @@ M1PLUS_PORTS = {
 #   GLOBALS g_standbyflag and g_savepower_mode: V2.3's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
-# 2.0.6's (LOW_BATTERY, BT_TRACK, BT_RECEIVE_OPEN, SLIDE_START, HSCROLL_DRAW and playing_page_resume_timer are unported
+# 2.0.6's (BT_TRACK, BT_RECEIVE_OPEN, SLIDE_START, HSCROLL_DRAW and playing_page_resume_timer are unported
 # above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
 # M1PLUS_CONFIG_EDITS):
 #   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.
