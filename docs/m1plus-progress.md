@@ -8213,3 +8213,55 @@ boot, playback, m4b, faults, ldac) and `test/release_m1.py` passed; patch and bo
 and `main` moved from a52bfc9b to ba40efa2.
 
 **Network update, end to end:** not yet run. The user will try it from V0DBm against this release.
+
+## Upstream 2.0.6 sync
+
+2.0.6 is structural: `patch/link.ld` moves the scratch area from `0xbf0000` to `0xc00000`, so its
+build is flashed and device-passed before 2.0.7 is merged.
+
+Merged 2.0.6 (`078df863`) in `99f15adf`, resolving the conflicts with upstream's side and the M1
+lines kept as seams:
+
+- `coverflow_home.c`: upstream's content height and Pinned App row; the M1's portrait
+  `home_width` counts its rows into `home.content` as the Q2's does.
+- `crossfade.c`, `headset.c`, `peq.h`, `peq_player.c`, `settings.c`: Night Listening, an
+  hciplayer filter, stays off the M1 with Crossfeed. `headset.c` takes `BT_STATUS_CB` with
+  `btmeta_link_changed`.
+- `addon.c`: upstream's `.q2` icon path with the M1's Network row order.
+- `coverflow.c`, `input_gates.c`, `marquee.c`, `np_bar.c`, `system.c`: Reduce Motion's wheel
+  landing, the screen dim, `ringnav_detach_parent`, `card_rules_bar_moved` and Full Charge Once
+  each before the M1's own seam.
+- `home.c`, `library_lists.c`, `queue_menu.c`, `navigation.c`, `navigation.h`,
+  `quick_settings.c`, `shortcut_pick.c`, `lyrics.c`, `visualizer.c`: upstream's changes beside
+  the M1's lines.
+- `tools/build.py`, `tools/ipod.py`, `test/bt_resample.py`, `test/hci_ao.py` and `test/patch.py`
+  take upstream's hunks in the M1's layout.
+
+The follow-ups:
+
+- 2.0.6's `offsets.inc` names get their V2.3 values (`ddbc9f9e`), and the M1 build compiles and
+  links (`0b906a7a`). The port report classifies the new hooks and sites (`5c9be2b8`), and the
+  `build.py` changes the M1 doesn't take are ruled out in `tools/m1plus.py` (`66fbe01e`).
+- Mono Audio's Off, Both, Left and Right show in the M1's row form (`1b3c850e`), and Home's Pinned
+  App row stays hidden (`fa549090`).
+- The Knob rows move to the end of the POD enum (`df5afec6`). The suites read that enum without
+  its `#if`, so the M1's two rows in the middle put every later Q2 row two off; 2.0.6's Reduce
+  Motion case was the first to read one and crashed q2compare. Settings save by name
+  (`KNOB`, `KNOBDIR`), so stored values are kept.
+- The M1 suites take upstream's new cases (`b218c939`): the Start Range row, eight Home rows with
+  the whole-row fit, the App Store's `.q2/store` paths, `Q2_APP_DIR` launches, Home Tunnel and
+  Music Sync, Mono Audio's four values and the accent cycle, with `not_ported` guards for the
+  unported features below. The unit and fw copies follow (`de19bf6b`, `3d6874b1`), the latter for
+  the App Store's records moving to `.q2/store/apps`.
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`797e2e71fc8c`). V0DKm passed all 25
+M1 gates; the unit gate's 2,020 tests and the fw gate's 15,294 passed. The port report classified
+953 hooks, sites and names. The new unported rows are in [m1plus-unported.md](m1plus-unported.md).
+
+Against V2051 (`work/release/2.0.5-m1.1/m1plus`), V0DKm changes 596 payload functions, adds 161
+and removes 12 of 2,733. The device checklist for the flash adds: boot and every page after the
+scratch move; Home showing six whole rows with Pinned App hidden; Mono Audio Off, Both, Left and
+Right; list positions kept; the accent cycle (Burgundy, Mountain Green); the Knob settings read
+back after the enum move; the phone link's headset controls; the logo from `.q2`; and the card
+apps: the store's files under `.q2/store`, and apps installed under 2.0.5 still shown as installed
+and launching.
