@@ -493,6 +493,7 @@ int ipod_home_shown(void) {
     return s == SHORTCUT_NONE ? 0 : s != SHORTCUT_APP || st.home_app;
 }
 int pinned_shown(void) {
+    if (M1PLUS) return 0; /* Pinned App is not ported: Home binds no click to its row */
     int shown = shortcut_app_there(pinned_app());
     if (shown && !st.home_pin) addon_scan(); /* its name on a newly inserted card */
     st.home_pin = shown;
