@@ -8359,3 +8359,23 @@ page, the headset's play/pause and track buttons work, and volume follows both w
 no volume presses, as the headset sends a level, not a key). The finding, older than 2.0.7: a playlist
 cover's hold → Import Playlists opens the Playlist page without the import prompt, as `pl_find`
 finds only New Playlist on the M1. The page's own Import playlist row works.
+
+## The V0DQm pass fix (Dec 22)
+
+Finding A of the V0DQm pass (`work/sync/2.0.7-pass/findings.md`), one commit on
+`fix/m1-import-playlists` from `5e9bcd4b`.
+
+| Finding | Commit | What it does |
+|---|---|---|
+| A Import Playlists | e01a75f5 | a playlist cover's hold → Import Playlists clicks V2.3's own Import button, which asks |
+
+- **A.** `pl_find` knew only New Playlist's row on V2.3's Playlist page, so `pl_due` had nothing to
+  click for Import. It now takes the second row's button bound to V2.3's Import click
+  (`PLAYLIST_IMPORT_ADDR`, 0x53fadc), and nothing on a page without it. The build checks that
+  `playlist_seconditem_layout` binds that handler. A new `test/m1plus/patch.py` case runs V2.3's
+  layout for real: the covers close and Import's button is clicked, with the art's builds stopped
+  first; with no covers up, or no Import row, nothing is. It failed on the old code.
+
+Dev build: `work/fix/m1-import-playlists` = `V0DTm`, `update.bin` sha256 `3af067b8…`.
+
+Checks: all 25 M1 gates passed on `V0DTm`, and the Q2 `update.tar` is byte-identical to 2.0.7's.
