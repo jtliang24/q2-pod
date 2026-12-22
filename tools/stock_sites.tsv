@@ -236,6 +236,7 @@ demo	0x4eda98	0x4	tidal_tidal_mycollection_page_init	the load of $25 for the onl
 demo	0x4ee358	0x4	tidal_tidal_playmore_page_init	the load of $25 for the only call to widget_move_resize, after "list_view_tidalplaymore"; patch/ipod.json navbar_resize_calls (a page's list keeps its asset's box: stock's resize for its navigation bar switch does nothing)
 demo	0x4eec24	0x4	tidal_tidal_user_loginout_page_init	the load of $25 for the only call to widget_move_resize, after "list_view_tidal_out"; patch/ipod.json navbar_resize_calls (a page's list keeps its asset's box: stock's resize for its navigation bar switch does nothing)
 demo	0x4f078c	0x4	tidal_viewall_rows	the load of $25 for the only call to widget_move_resize, after "s_listitem_black"; patch/ipod.json navbar_resize_calls (a page's list keeps its asset's box: stock's resize for its navigation bar switch does nothing)
+demo	0x4f214c	0x4	low_battery_warning	the only call to navigator_to_with_context, after "msg_autoshutdown"; tools/build.py LOW_BATTERY
 demo	0x4f25dc	0x4	set_hscroll_label_attribute	the only call to widget_set_prop_int; tools/build.py HSCROLL_GAP
 demo	0x4f2db8	0x4	on_wm_keyup_before_fun	`beqz $2, +17 words` (2nd of 3 such); tools/build.py KEYLOCK_LIT
 demo	0x4f305c	0x4	on_wm_keylong_fun	the only call to navigator_back_to_home, after "bluetoothrecv_page"; tools/build.py HOLD_RETURN
@@ -248,17 +249,18 @@ demo	0x4f4218	0x4	check_cardmount_status	`lw $2, -0x77f0($18)`, before the only 
 demo	0x4f4aa8	0x4	on_wm_idle_status	1st of 2 calls to device_reboot, after "dialog/msginfo_dialog"; patch/system.c BT_ABNORMAL
 demo	0x4f4ac4	0x4	on_wm_idle_status	the only call to player_mainscheduling, after "dialog/msginfo_dialog"; tools/build.py MAINSCHEDULING_CALL
 demo	0x4f4cbc	0x4	on_wm_idle_status	2nd of 2 calls to device_reboot, after "dialog/msginfo_dialog"; patch/system.c BT_ABNORMAL
+demo	0x4f5104	0x4	on_wm_timer_dialog	3rd of 5 calls to navigator_to, after "yes"; tools/build.py BT_RECEIVE_OPEN
 demo	0x4f54a0	0x4	on_wm_timer_dialog	`addiu $4, $17, 0x63d4, forming "/tmp/notfile"`, the delay slot of 1st of 2 calls to access, after "dialog/msginfo_dialog"; patch/crossfade.c fades_into
 demo	0x4f5564	0x4	on_wm_timer_dialog	`b +185 words` (1st of 13 such), before 2nd of 3 calls to navigator_window_is_exist, after "dialog/msginfo_dialog"; patch/playback.c UNPLAYABLE_NEXT_RET
 demo	0x4f5c54	0x4	navigator_create_page_by_name	`lw $25, GOT[dialog_modal]` (8th of 265 such), after "to_modal"; patch/library_scan.c full_click
-demo	0x4f8104	0x4	albumcoverinfo_init	the load of $25 for the only call to deque_size; tools/build.py COVER_ROWS
-demo	0x4f8168	0x18	albumcoverinfo_init	`lw $2, 0x14($2)` (1st of 2 such), before 2nd of 6 calls to deque_at; tools/build.py COVER_ROWS
-demo	0x4f8258	0x4	albumcoverinfo_init	the load of $25 for the only call to _deque_push_back; tools/build.py COVER_ROWS
-demo	0x4f826c	0x4	albumcoverinfo_init	`b -90 words`; tools/build.py COVER_ROWS
-demo	0x4f82f4	0x4	foldercoverinfo_init	the load of $25 for the only call to deque_size; tools/build.py COVER_ROWS
-demo	0x4f8378	0x18	foldercoverinfo_init	`lw $2, 0x8($2)` (1st of 2 such), before 3rd of 8 calls to deque_at; tools/build.py COVER_ROWS
-demo	0x4f8404	0x4	foldercoverinfo_init	the load of $25 for the only call to _deque_push_back; tools/build.py COVER_ROWS
-demo	0x4f843c	0x4	foldercoverinfo_init	`b -82 words` (2nd of 3 such), before 7th of 8 calls to deque_at; tools/build.py COVER_ROWS
+demo	0x4f8104	0x18	albumcoverinfo_init	the load of $25 for the only call to deque_size; tools/build.py COVER_ROWS
+demo	0x4f8168	0xf0	albumcoverinfo_init	`lw $2, 0x14($2)` (1st of 2 such), before 2nd of 6 calls to deque_at; tools/build.py COVER_ROWS
+demo	0x4f8258	0x14	albumcoverinfo_init	the load of $25 for the only call to _deque_push_back; tools/build.py COVER_ROWS
+demo	0x4f826c	0x8	albumcoverinfo_init	`b -90 words`; tools/build.py COVER_ROWS
+demo	0x4f82f4	0x18	foldercoverinfo_init	the load of $25 for the only call to deque_size; tools/build.py COVER_ROWS
+demo	0x4f8378	0x8c	foldercoverinfo_init	`lw $2, 0x8($2)` (1st of 2 such), before 3rd of 8 calls to deque_at; tools/build.py COVER_ROWS
+demo	0x4f8404	0x38	foldercoverinfo_init	the load of $25 for the only call to _deque_push_back; tools/build.py COVER_ROWS
+demo	0x4f843c	0x70	foldercoverinfo_init	`b -82 words` (2nd of 3 such), before 7th of 8 calls to deque_at; tools/build.py COVER_ROWS
 demo	0x4f8ba0	0x4	parse_albumcovertask_thd	the only call to usleep, after "/mnt/mmc/.downpic/fd_%s.jpg"; tools/build.py DARK_POLLS
 demo	0x4f8d5c	0x4	parse_albumcovertask_thd	`lw $25, GOT[set_albumcover_flag]` (14th of 187 such), before 1st of 2 calls to set_albumcover_flag, after "/mnt/mmc/.sldp/%s0.jpg"; tools/build.py build
 demo	0x4f8d60	0x4	parse_albumcovertask_thd	1st of 2 calls to set_albumcover_flag, after "/mnt/mmc/.sldp/%s0.jpg"; tools/build.py build
@@ -276,6 +278,7 @@ demo	0x4fe464	0x4	switchBtPriority	`addu $4, $2, $4`, before the only call to bt
 demo	0x4fe468	0x4	switchBtPriority	`lw $2, 0x0($4)`, before the only call to btctl_set_codec_priority; tools/build.py LDAC_HQ
 demo	0x4fe474	0x4	switchBtPriority	`nop` (1st of 4 such), before the only call to btctl_set_codec_priority; tools/build.py LDAC_HQ
 demo	0x4fe480	0x4	switchBtPriority	`addiu $4, $zero, 0x16`, before 1st of 2 calls to btctl_set_ldac_quality; tools/build.py LDAC_HQ
+demo	0x4feab8	0x4	sendBtHeadsetPlayInfo	the only call to btctl_notify_track_changed; tools/build.py BT_TRACK
 demo	0x4ff92c	0x4	autoLinkBluetooth	the only call to checkPairDev; tools/build.py BT_AUTOLINK
 demo	0x501164	0x4	checkBluetoothStatus	1st of 2 calls to getBtService, after "hciconfig -a hci0 noauth"; tools/build.py BT_SERVICE
 demo	0x5013fc	0x4	checkBluetoothStatus	2nd of 2 calls to getBtService, after "[%s]"; tools/build.py BT_SERVICE
@@ -360,6 +363,7 @@ demo	0x50efcc	0x4	SearchGenreByName	the only call to strlen; tools/build.py QUOT
 demo	0x5170c4	0x4	load_localclass_list	`sltiu $3, $2, 0x14`; patch/library_pages.c ringnav_localclass
 demo	0x517190	0x4	load_localclass_list	the load of $25 for 1st of 3 calls to deque_clear; patch/library_pages.c class_rows
 demo	0x517208	0x4	load_localclass_list	`lw $25, GOT[getAllAlbum]` (13th of 34 such), before the only call to getAllAlbum; patch/library_pages.c class_load
+demo	0x517d18	0x18	load_searchsong_list	the load of $25 for 1st of 2 calls to deque_size; tools/build.py QUEUE_ROWS
 demo	0x517e18	0x4	load_searchsong_list	the load of $25 for 2nd of 2 calls to deque_at; tools/build.py QUEUE_ROWS
 demo	0x5181a8	0x4	load_searchsong_list	the only call to toolsFreeStSongInfo; tools/build.py QUEUE_ROWS
 demo	0x51c218	0x4	importPlayList	the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/build.py M3U_DIR_CALL
@@ -375,15 +379,19 @@ demo	0x521b28	0x4	player_initconfig	the only call to set_equalizer_value; patch/
 demo	0x521b84	0x4	player_initconfig	the load of $25 for the only call to mclSetPlayMode; tools/build.py build
 demo	0x521b88	0x4	player_initconfig	the only call to mclSetPlayMode; patch/offsets.inc INITCONFIG_MODE_RET
 demo	0x521b90	0x4	player_initconfig	`lw $gp, 0x10($sp)` (8th of 9 such), before the only call to mclGetDsdMode; patch/offsets.inc INITCONFIG_MODE_RET
+demo	0x521dc4	0x18	player_load_songlist	the load of $25 for 1st of 2 calls to deque_size; tools/build.py QUEUE_ROWS
 demo	0x521ec4	0x4	player_load_songlist	the load of $25 for 2nd of 2 calls to deque_at; tools/build.py QUEUE_ROWS
 demo	0x522254	0x4	player_load_songlist	the only call to toolsFreeStSongInfo; tools/build.py QUEUE_ROWS
+demo	0x522314	0x18	player_refresh_playqueue	the load of $25 for 2nd of 4 calls to deque_size, after "stSongInfo"; tools/build.py QUEUE_ROWS
 demo	0x5223dc	0x4	player_refresh_playqueue	the load of $25 for 3rd of 3 calls to deque_at, after "stSongInfo"; tools/build.py QUEUE_ROWS
 demo	0x522730	0x4	player_refresh_playqueue	the only call to toolsFreeStSongInfo, after "stSongInfo"; tools/build.py QUEUE_ROWS
 demo	0x523088	0x4	player_get_id3info	the load of $25 for 1st of 2 calls to strcpy; tools/build.py ID3_PATH, tools/build.py build
 demo	0x523090	0x4	player_get_id3info	1st of 2 calls to strcpy; tools/build.py ID3_PATH
 demo	0x523180	0x4	player_get_id3info	`lw $4, 0x28($16)` (2nd of 4 such), before 2nd of 4 calls to player_set_coverinfo; patch/offsets.inc REC_COVER
+demo	0x524dfc	0x18	memeory_startplayer	the load of $25 for 2nd of 4 calls to deque_size; tools/build.py QUEUE_ROWS
 demo	0x5250f8	0x4	memeory_startplayer	the load of $25 for 3rd of 3 calls to deque_at; tools/build.py QUEUE_ROWS
 demo	0x525498	0x4	memeory_startplayer	the only call to toolsFreeStSongInfo; tools/build.py QUEUE_ROWS
+demo	0x529960	0x18	synclinkLoadSongList	the load of $25 for 1st of 2 calls to deque_size; tools/build.py QUEUE_ROWS
 demo	0x5299cc	0x4	synclinkLoadSongList	the load of $25 for 2nd of 2 calls to deque_at; tools/build.py QUEUE_ROWS
 demo	0x529d5c	0x4	synclinkLoadSongList	the only call to toolsFreeStSongInfo; tools/build.py QUEUE_ROWS
 demo	0x529f84	0x4	startPlayFolderSong	`addiu $18, $zero, 0x1`, before 2nd of 2 calls to getFormatString, after "stSongInfo"; patch/playback.c ringnav_player_start
@@ -520,11 +528,17 @@ demo	0x5c8bd4	0x4	networkGetSsidList	3rd of 6 calls to strchr, after "psk=""; pa
 demo	0x5c9f5c	0x4	albumcover_task_copy	the load of $25 for 1st of 2 calls to strlen; tools/build.py DEQUE_STRINGS
 demo	0x5ca244	0x4	stsonginfo_copy	the load of $25 for 1st of 11 calls to strlen; tools/build.py DEQUE_STRINGS
 demo	0x5ca720	0x4	platformTypeRegister	`addiu $4, $zero, 0x58`, after "stPlayCommandInfo"; patch/offsets.inc REC_SIZE
+demo	0x5cac78	0x9c	folder_cmp_pinyin	the load of $25 for 1st of 2 calls to strcmp; tools/build.py CUE_SORT_PATHS
+demo	0x5caf50	0x160	folder_cmp_pinyin	the load of $25 for 1st of 2 calls to strlen; tools/build.py SORT_DIGITS
+demo	0x5cb66c	0x15c	filename_cmp_pinyin	the load of $25 for 1st of 2 calls to strlen; tools/build.py SORT_DIGITS
 demo	0x5ccb30	0x4	tools_db_open	the load of $25 for the only call to sqlite3_open; tools/build.py STOCK_DB_OPEN, tools/build.py build
 demo	0x5ccb34	0x4	tools_db_open	the only call to sqlite3_open; tools/build.py STOCK_DB_OPEN
 demo	0x5cd0bc	0x4	png_load_file	the only call to png_init_io, after "1.2.37"; tools/build.py PNG_GUARDS
 demo	0x5cd1c0	0x4	png_load_file	`sw $zero, 0x28($sp)` (4th of 4 such), before 2nd of 2 calls to png_destroy_read_struct, after "1.2.37"; patch/offsets.inc PNG_READ_FAIL
 demo	0x5cdc24	0x4	jpeg_thumb_file	the only call to snprintf; tools/build.py COPY_CALLS
+demo	0x5cdf6c	0x9c	folder_cmp_japanese	the load of $25 for 1st of 2 calls to strcmp; tools/build.py CUE_SORT_PATHS
+demo	0x5ce244	0x15c	folder_cmp_japanese	the load of $25 for 1st of 2 calls to strlen; tools/build.py SORT_DIGITS
+demo	0x5ceab0	0x15c	filename_cmp_japanese	the load of $25 for 1st of 2 calls to strlen; tools/build.py SORT_DIGITS
 demo	0x5cf378	0x4	png_thumb	the only call to snprintf; tools/build.py COPY_CALLS
 demo	0x5cf42c	0x4	set_jplanguage	`sb $4, 0x5d5d($2)`; tools/build.py JAPANESE_ORDER
 demo	0x5cf7d0	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 3 calls to fclose; tools/build.py PNG_GRAY_WORDS
@@ -535,8 +549,10 @@ demo	0x5cf9a4	0x4	toolsGrayPngConvRgbPng	`sw $2, 0x4c($sp)`, before the only cal
 demo	0x5cfb0c	0x4	toolsGrayPngConvRgbPng	2nd of 2 calls to png_init_io, after "1.2.37"; tools/build.py PNG_GUARDS
 demo	0x5d0900	0x4	library_name_cmp_pinyin	1st of 2 calls to toolsTrimLeft; tools/build.py SORT_TRIMS
 demo	0x5d096c	0x4	library_name_cmp_pinyin	2nd of 2 calls to toolsTrimLeft; tools/build.py SORT_TRIMS
+demo	0x5d09cc	0x15c	library_name_cmp_pinyin	the load of $25 for 1st of 2 calls to strlen; tools/build.py SORT_DIGITS
 demo	0x5d1218	0x4	library_name_cmp	1st of 2 calls to toolsTrimLeft; tools/build.py SORT_TRIMS
 demo	0x5d1284	0x4	library_name_cmp	2nd of 2 calls to toolsTrimLeft; tools/build.py SORT_TRIMS
+demo	0x5d12e4	0x15c	library_name_cmp	the load of $25 for 1st of 2 calls to strlen; tools/build.py SORT_DIGITS
 demo	0x5d7040	0x4	tools_parse_cue_file	`addiu $6, $zero, 0x200` (1st of 8 such), before 1st of 16 calls to memset, after "X 01 "; tools/build.py ICONV_WORDS
 demo	0x5d7060	0x4	tools_parse_cue_file	the load of $25 for the only call to sprintf, after "X 01 "; tools/build.py ICONV_CMD_CALLS
 demo	0x5d7068	0x4	tools_parse_cue_file	`addiu $7, $18, 0x1294, forming "/tmp/tempcue.cue"`, before the only call to sprintf, after "X 01 "; tools/build.py ICONV_WORDS
@@ -550,8 +566,22 @@ demo	0x5d7b8c	0x4	tools_parse_cue_file	6th of 7 calls to toolsIconvConvert, afte
 demo	0x5d7e34	0x4	tools_parse_cue_file	`sw $2, 0x1420($sp)`, the delay slot of 10th of 10 calls to strcpy, after "utf-8"; patch/library_scan.c song_key
 demo	0x5d7f14	0x4	tools_parse_cue_file	7th of 7 calls to toolsIconvConvert, after "utf-8"; tools/build.py CUE_TEXT
 demo	0x5d8c5c	0x4	toolsLoadDirectory	2nd of 6 calls to strstr, after "lockscreenimage"; tools/build.py AUDIO_EXTENSION_CALLS
+demo	0x5d8ce8	0x34	toolsLoadDirectory	the load of $25 for 4th of 15 calls to strlen, after ".Iso"; tools/build.py DIRECTORY_STRINGS
+demo	0x5d8d34	0xb0	toolsLoadDirectory	the load of $25 for 5th of 15 calls to strlen, after ".Iso"; tools/build.py DIRECTORY_STRINGS
 demo	0x5d8d5c	0x4	toolsLoadDirectory	`slti $21, $21, 0x400`, before 7th of 14 calls to memset, after ".Iso"; tools/build.py build
+demo	0x5d8de4	0x38	toolsLoadDirectory	the load of $25 for 8th of 15 calls to strlen, after ".Iso"; tools/build.py DIRECTORY_STRINGS
+demo	0x5d8e58	0x4	toolsLoadDirectory	the only call to toolsFreeStSongInfo, after ".Iso"; tools/build.py DIRECTORY_FREE
+demo	0x5d92b0	0x4	toolsLoadDirectory	the only call to sub_5d8e44, after ".Iso"; tools/build.py patch_listing_strings
+demo	0x5d92f4	0x34	toolsLoadDirectory	the load of $25 for 11th of 15 calls to strlen, after ".Iso"; tools/build.py DIRECTORY_STRINGS
+demo	0x5d9340	0xb0	toolsLoadDirectory	the load of $25 for 12th of 15 calls to strlen, after ".Iso"; tools/build.py DIRECTORY_STRINGS
+demo	0x5d93f0	0x38	toolsLoadDirectory	the load of $25 for 15th of 15 calls to strlen, after ".Iso"; tools/build.py DIRECTORY_STRINGS
+demo	0x5d9428	0x4	toolsLoadDirectory	the load of $25 for 2nd of 2 calls to _deque_push_back, after ".Iso"; tools/build.py patch_listing_strings
 demo	0x5d9510	0x4	toolsLoadDirectory	the only call to algo_sort_if, after ".Iso"; tools/build.py RECORD_SORTS
+demo	0x5d99a8	0x6c	toolsGetDirectoryM3u8	the load of $25 for 1st of 2 calls to strrchr, after ".m3u8"; tools/build.py M3U_STRINGS
+demo	0x5d9a14	0x5c	toolsGetDirectoryM3u8	`addiu $16, $sp, 0x18`, before 2nd of 3 calls to memset, after ".m3u"; tools/build.py M3U_STRINGS
+demo	0x5d9a70	0x88	toolsGetDirectoryM3u8	the load of $25 for 1st of 2 calls to strlen, after ".m3u"; tools/build.py M3U_STRINGS
+demo	0x5d9af8	0x50	toolsGetDirectoryM3u8	the load of $25 for 2nd of 2 calls to strlen, after ".m3u"; tools/build.py M3U_STRINGS
+demo	0x5d9b48	0x10	toolsGetDirectoryM3u8	the only call to toolsFreeStSongInfo, after ".m3u"; tools/build.py M3U_STRINGS
 demo	0x5d9c24	0x4	toolsParseM3u8Format	`addiu $6, $zero, 0x400` (1st of 12 such), before 2nd of 15 calls to memset, after "A: B: C: D: E: F: G: H: I: J: K: L: M: N: O: P: Q: R: S: T: U: V: W: X: Y: Z:"; tools/build.py build
 demo	0x5d9c50	0x4	toolsParseM3u8Format	`addiu $6, $zero, 0x400` (2nd of 12 such), before 3rd of 15 calls to memset, after "A: B: C: D: E: F: G: H: I: J: K: L: M: N: O: P: Q: R: S: T: U: V: W: X: Y: Z:"; tools/build.py build
 demo	0x5d9d7c	0x4	toolsParseM3u8Format	`addiu $6, $zero, 0x400` (3rd of 12 such), before 4th of 15 calls to memset, after "A: B: C: D: E: F: G: H: I: J: K: L: M: N: O: P: Q: R: S: T: U: V: W: X: Y: Z:"; tools/build.py ICONV_WORDS
@@ -596,10 +626,16 @@ demo	0x5ff838	0x4	hscroll_label_on_timer_tick	`lbu $2, 0x7b($16)` (4th of 6 such
 demo	0x5ff8e0	0x4	hscroll_label_on_timer_tick	`lw $2, 0x80($16)` (6th of 6 such), before 2nd of 2 calls to sub_5ff278; tools/build.py HSCROLL_ONCE
 demo	0x5ff904	0x4	hscroll_label_on_timer_tick	the load of $25 for the only call to widget_add_timer; tools/build.py HSCROLL_LULL, tools/build.py build
 demo	0x5ff908	0x4	hscroll_label_on_timer_tick	the only call to widget_add_timer; tools/build.py HSCROLL_LULL
+demo	0x600010	0x4	hscroll_label_on_paint_self	the load of $25 for 1st of 2 calls to widget_draw_text_in_rect, after "focused"; tools/build.py HSCROLL_DRAW
+demo	0x600024	0x4	hscroll_label_on_paint_self	1st of 2 calls to widget_draw_text_in_rect, after "focused"; tools/build.py HSCROLL_DRAW
+demo	0x600144	0x4	hscroll_label_on_paint_self	the load of $25 for 2nd of 2 calls to widget_draw_text_in_rect, after "text_align_h"; tools/build.py HSCROLL_DRAW
+demo	0x600148	0x4	hscroll_label_on_paint_self	2nd of 2 calls to widget_draw_text_in_rect, after "text_align_h"; tools/build.py HSCROLL_DRAW
 demo	0x6011e4	0x4	children_layouter_list_view_layout	`lw $25, GOT[scroll_view_set_yslidable]` (21st of 54 such), before the only call to scroll_view_set_yslidable, after "animate:animating_time"; tools/ipod.py home_list
 demo	0x601434	0x4	children_layouter_list_view_layout	`bgtz $21, +5 words`, before the only call to widget_resize, after "animate:animating_time"; patch/peq_ui.c render
 demo	0x60689c	0x4	scroll_view_on_scroll	`lw $25, 0x100($4)`, before the only call to a pointer; patch/offsets.inc VIEW_ON_SCROLL
 demo	0x607778	0x4	scroll_view_on_event	`lbu $2, 0xa4($16)` (5th of 11 such); patch/peq_ui.c DRAG_PX
+demo	0x60a328	0x4	slide_menu_scroll_to	the load of $25 for the only call to widget_animator_start; tools/build.py SLIDE_START
+demo	0x60a32c	0x4	slide_menu_scroll_to	the only call to widget_animator_start; tools/build.py SLIDE_START
 demo	0x62afd8	0x4	edit_set_text_from_value	the load of $25 for the only call to text_edit_set_cursor; patch/addon.c search_box, patch/peq_ui.c render
 demo	0x62aff4	0x4	edit_set_text_from_value	the only call to sub_625f68; patch/addon.c search_box
 demo	0x63c9fc	0x4	slidebar_run	the only call to ts_read, after "slidebar_run"; tools/build.py WHEEL_TS_READ
@@ -635,6 +671,9 @@ demo	0x6b7608	0x4	input_device_status_handle_event	the load of $25 for the only 
 demo	0x6b7618	0x4	input_device_status_handle_event	the only call to timer_add, after "double clicked"; tools/build.py HOLD_KEYS
 demo	0x6b7968	0x4	input_device_status_on_long_press_timer	the only call to input_device_status_find_key_long_press_info; tools/build.py HOLD_KEYS
 demo	0x6b7a78	0x4	input_device_status_on_long_press_timer	`addiu $2, $zero, 0x1`; tools/build.py KEY_EMITTED
+demo	0x7740dc	0x30	utf8_to_pinyin	`lw $4, 0x34($fp)` (1st of 3 such), before 1st of 3 calls to a pointer; tools/build.py PINYIN_APPENDS
+demo	0x774144	0x30	utf8_to_pinyin	`lw $4, 0x34($fp)` (2nd of 3 such), before 2nd of 3 calls to a pointer; tools/build.py PINYIN_APPENDS
+demo	0x77423c	0x2c	utf8_to_pinyin	`lw $4, 0x34($fp)` (3rd of 3 such), before 3rd of 3 calls to a pointer; tools/build.py PINYIN_APPENDS
 demo	0x778e4c	0x4	wifiDelNetwork	`addiu $6, $zero, 0x3c`, before the only call to memset; patch/offsets.inc ACCENTS
 hciplayer	0x40a1e4	0x4	ff_flacdsp_init	`addiu $2, $2, -0x42f4, forming flac_lpc_16_c` (1st of 20 such); tools/peq.py FLAC_POINTERS
 hciplayer	0x40a1ec	0x4	ff_flacdsp_init	`lui $2, 0x5c` (2nd of 20 such); tools/peq.py FLAC_POINTERS

@@ -27,7 +27,7 @@
   </tr>
   <tr valign="top">
     <td><b>Ratings</b></td>
-    <td>Rate songs, albums and artists from 0 to 5 hearts, then browse Top Rated, Loved, rated albums and rated artists. Five hearts is a favourite. A copy stays on the card as <code>.ratings.tsv</code>.</td>
+    <td>Rate songs, albums and artists from 0 to 5 hearts, then browse Top Rated, Loved, rated albums and rated artists. Five hearts is a favourite. A copy stays on the card as <code>.q2/data/ratings.tsv</code>.</td>
   </tr>
   <tr valign="top">
     <td><b>Playback</b></td>
@@ -35,7 +35,7 @@
   </tr>
   <tr valign="top">
     <td><b>EQ</b></td>
-    <td>Simple has Low, Mid and High sliders with presets. Advanced is a parametric EQ with up to 30 bands, a live curve, Auto preamp and Balance. AutoEQ and Equalizer APO presets import from the card. Mono Audio and Swap L/R.</td>
+    <td>Simple has Low, Mid and High sliders with presets. Advanced is a parametric EQ with up to 30 bands, a live curve, Auto preamp and Balance. AutoEQ and Equalizer APO presets import from the card. Mono Audio mixes both channels or plays just the left or right in both ears. Swap L/R exchanges the channels.</td>
   </tr>
   <tr valign="top">
     <td><b>Lyrics and covers</b></td>

@@ -184,7 +184,7 @@ typedef struct {
 } entries_t;
 
 /* Visible, enabled tap targets in pre-order; a target's descendants belong to it.
- * ponytail: capped walk; raise MAX_ENTRIES if a real list outgrows 512. */
+ * ponytail: capped walk for mixed widgets. A long uniform list gives load_rows its pitch. */
 static void collect(widget_t *w, entries_t *s, int depth) {
     if (!w || !widget_get_visible(w) || !widget_get_prop_bool(w, "enable", 1)) return;
     if (depth == 16 || s->n == s->cap || --s->budget < 0) return;
@@ -332,6 +332,13 @@ static void motion_hint(widget_t *win, int kind) {
 }
 /* A window as it loads. Themes with no window hints read nothing. */
 static void motion_load(widget_t *root, int np) {
+    if (pod_value(POD_REDUCE_MOTION)) { /* stock's own slide goes too */
+        if (slides(root)) widget_set_prop_str(root, "anim_hint", "");
+        /* the lock screen's, its only one; a window with none answers 0, whatever the default */
+        const char *hint = widget_get_prop_str(root, "close_anim_hint", (void *)0);
+        if (hint && *hint) widget_set_prop_str(root, "close_anim_hint", "");
+        return;
+    }
     const motion_t *M = theme()->motion;
     if (!M[MOTION_PAGE].hint && !M[MOTION_PLAYING].hint) return;
     if (np) {
@@ -341,7 +348,17 @@ static void motion_load(widget_t *root, int np) {
 }
 /* page_open's page: Cover Flow's takes the theme's hint, if it has one. */
 void motion_open(widget_t *page, const char *name) {
-    if (!tk_strcmp(name, "coverflow_page")) motion_hint(page, MOTION_COVERFLOW);
+    if (!pod_value(POD_REDUCE_MOTION) && !tk_strcmp(name, "coverflow_page"))
+        motion_hint(page, MOTION_COVERFLOW);
+}
+/* Reduce Motion turned on: the windows already open close at once too. An empty anim_hint is both
+ * hints. Turned off again, they stay so until they next open. */
+void motion_cut(void) {
+    widget_t *wm = window_manager();
+    for (unsigned i = 0; i < widget_count_children(wm); ++i) {
+        widget_t *win = widget_get_child(wm, i);
+        if (!tk_strcmp(widget_get_type(win), "window")) widget_set_prop_str(win, "anim_hint", "");
+    }
 }
 
 /* The animator's destination is the intended icon, even before stock commits its index.
@@ -615,7 +632,8 @@ static void select(menu_t *m, int id) {
             int p = position(m);
             if (p < 0) p = POS_MEM - 1;
             for (; p > 0; --p) st.pos[p] = st.pos[p - 1];
-            st.pos[0] = (position_t){ ctx, id + 1, m->scope, hash, hash2 };
+            st.pos[0] = (position_t){ ctx, id + 1, m->scope, hash, hash2, 0, 0, 0 };
+            if (m->kind == 2) song_remember(m, &st.pos[0]);
         }
     }
     prop(m->w, SEL, id);
@@ -640,7 +658,18 @@ int load_rows(menu_t *m, widget_t *w) {
     if (m->kind == 2 && (m->row <= 0 || m->rows < 0 || m->rows > 0x7fffffff / m->row)) return 0;
     unsigned n = widget_count_children(w);
     if (m->kind == 1 && I(w, VIEW_CONTENT_H) < 0) return 0;
-    if (m->kind == 1 || m->kind == 4) {
+    if (m->kind == 1 && n > MAX_ENTRIES && (m->row = widget_get_prop_int(w, PAGE_PITCH, 0)) > 0) {
+        /* long_list's children already have absolute ids. Keep only those in view,
+         * including a cut row at either edge, as a table keeps its live rows. */
+        if (n > 0x7fffffffu / (unsigned)m->row) return 0;
+        m->rows = (int)n;
+        int first = clamp_step(I(w, SCROLL_Y) / m->row, m->rows - 1, 0);
+        int last = clamp_step(first, m->rows - 1, (m->height - 1) / m->row + 1);
+        for (int i = first; i <= last && m->n < MAX_ENTRIES; ++i) {
+            m->at[m->n] = widget_get_child(w, i);
+            m->id[m->n++] = i;
+        }
+    } else if (m->kind == 1 || m->kind == 4) {
         entries_t s = { m->at, 0, MAX_ENTRIES, 4096 };
         for (unsigned i = 0; i < n && s.n < s.cap && s.budget >= 0; ++i)
             collect(widget_get_child(w, i), &s, 1);
@@ -723,13 +752,22 @@ int load(menu_t *m, widget_t *w, int recall) {
     if (st.fx_surface && (st.fx_surface != w || scope != m->scope || count != m->rows)) fx_cancel();
     if (count != m->rows) {
         if (st.wheel_surface == w) drop_wheel();
+        int before = widget_get_prop_int(w, SEL, -1);
         prop(w, SEL, -1);
         prop(w, COUNT, m->rows);
+        /* A live reload and the first paint after a rescan can both have new rows above us.
+         * Never rebind the row under a finger or during synchronous click delivery. */
+        if (recall && m->kind == 2 && m->rows > count && !pointer_down()) {
+            int p = position(m);
+            if (p >= 0 && (count < 0 || (before == st.pos[p].id - 1 && count == st.pos[p].rows)) &&
+                song_restore(m, &st.pos[p]))
+                return 1;
+        }
     }
     /* A recreated page has never seen this surface (COUNT unset) and lost its selection: put the
-     * user back where they left off. A live page whose count changed resets the selection but
-     * keeps its viewport, so it does not re-read the table. A non-virtual list prefers the
-     * remembered first text, breaks ties by the second text and then by the remembered index,
+     * user back where they left off. Other live count changes keep the viewport.
+     * A non-virtual list prefers the remembered first text, breaks ties by the second text
+     * and then by the remembered index,
      * and falls back to the index when no text matches. */
     if (m->kind != 3 && count < 0 && (recall || theme()->set_text || w == theme_view)) {
         /* A picker opens on its current option rather than the row last chosen; the Theme picker
@@ -767,8 +805,8 @@ int load(menu_t *m, widget_t *w, int recall) {
             reveal(m, id, slides(window_manager_get_top_window(window_manager())));
             st.reveal_surface = m->w;
             st.reveal_id = id;
-            /* A synchronous table rebind changes the row pool; discard the pre-scroll snapshot. */
-            if (m->kind == 2) return load_rows(m, w);
+            /* A table or long list may now have a different set of visible rows. */
+            if (m->row > 0) return load_rows(m, w);
         }
     }
     return 1;
@@ -787,7 +825,7 @@ static int view_top(menu_t *m) {
 /* The height a selected row scrolls in: the surface's, cut at the set's list_end, a row of the
  * client under the bar (W_Y summed up to the window), where the rows below draw on to the glass but
  * a selected one's text would not show. */
-static int sel_height(menu_t *m) {
+int sel_height(menu_t *m) {
     int y = 0, end = geom_val(V_LIST_END);
     if (!end || m->kind == 3 || m->kind == 4) return m->height;
     widget_t *wm = window_manager();
@@ -856,7 +894,7 @@ void list_stop_scroll(widget_t *w) {
 
 /* Wheel offsets are synchronous; table setters can replace the recycled row pool. Scroll end
  * loads the covers in view, as after a touch scroll. */
-static void wheel_offset(menu_t *m, int top) {
+void wheel_offset(menu_t *m, int top) {
     stop_scroll(m);
     if (m->kind == 2) {
         table_client_set_yoffset(m->w, top);
@@ -877,7 +915,7 @@ static void wheel_offset(menu_t *m, int top) {
 void reveal(menu_t *m, int id, int immediate) {
     int top = view_top(m);
     int y, h;
-    if (m->kind == 2) {
+    if (m->row > 0) { /* table or long_list: the target may be outside the loaded rows */
         y = id / m->cols * m->row;
         h = m->row;
     } else {
@@ -914,7 +952,7 @@ void reveal(menu_t *m, int id, int immediate) {
 #endif
     want = clamp_step(want, scroll_end(m, sel_height(m)), 0);
     const theme_t *T = theme();
-    if (immediate || !T->recall_ms) {
+    if (immediate || !T->recall_ms || pod_value(POD_REDUCE_MOTION)) {
         wheel_offset(m, want);
         return;
     }
@@ -988,6 +1026,13 @@ int reconcile(menu_t *m, int settle) {
     if (cur >= 0) {
         rect_t r = bounds(m, cur);
         if (r.y < m->height && r.y + r.h > 0) {
+            if (settle && m->kind == 2 && m->ctx >= 0) {
+                /* Recall doesn't promote an entry, so the arriving row needn't be pos[0]. */
+                int p = st.reveal_surface == m->w ? position(m) : 0;
+                if (p >= 0 && st.pos[p].ctx == m->ctx && st.pos[p].scope == m->scope &&
+                    st.pos[p].id == id + 1)
+                    st.pos[p].y = r.y;
+            }
             st.reveal_surface = (void *)0; /* the glide arrived, or the user brought it back */
             return cur;
         }
@@ -997,7 +1042,7 @@ int reconcile(menu_t *m, int settle) {
     if (st.reveal_surface == m->w && st.reveal_id == id) {
         st.reveal_surface = (void *)0;
         reveal(m, id, 0);
-        if (m->kind == 2) return load_rows(m, m->w) ? index_of(m, id) : -1;
+        if (m->row > 0) return load_rows(m, m->w) ? index_of(m, id) : -1;
         return cur;
     }
     int best = -1, best_dist = 0, partial = -1, partial_dist = 0, had = id >= 0;
@@ -1442,19 +1487,6 @@ static int clip_surface(canvas_t *canvas, menu_t *m, rect_t *old) {
         return 0;
     canvas_set_clip_rect(canvas, clip);
     return 1;
-}
-
-/* Library sorting ignores a leading "The ", "A " or "An " (Apple's rule) when a name follows it:
- * the length to skip, else 0. */
-unsigned article(const char *s) {
-    unsigned n;
-    if ((s[0] | 32) == 'a')
-        n = (s[1] | 32) == 'n' ? 2 : 1;
-    else if ((s[0] | 32) == 't' && (s[1] | 32) == 'h' && (s[2] | 32) == 'e')
-        n = 3;
-    else
-        return 0;
-    return s[n] == ' ' && (unsigned char)s[n + 1] > ' ' ? n + 1 : 0;
 }
 
 /* Text centred in r in the default font at px, in color; text color and alignment are restored,
@@ -1954,7 +1986,8 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     if (i < 0 || (!shown && !home && g_menu.kind != 4)) return;
     rect_t r = bounds(&g_menu, i), old;
     /* A boundary detent nudges the selection against the end until it springs back. */
-    if (fx_live(w) && st.bump_dir) r.y -= st.bump_dir * theme()->bump_px;
+    if (fx_live(w) && st.bump_dir && !pod_value(POD_REDUCE_MOTION))
+        r.y -= st.bump_dir * theme()->bump_px;
     if (r.w < 5 || r.h < 5 || !P(canvas, CANVAS_LCD)) return;
     void *lcd = P(canvas, CANVAS_LCD);
     unsigned fill_color = (unsigned)I(lcd, LCD_FILL_COLOR);
@@ -2030,7 +2063,9 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
         if (speed) st.sel_accent = speed;
         rect_t bar = r;
         int pill = !tile && corners ? sel_shape(g_menu.at[i], &bar) : 0;
-        if (painter == SEL_STOPS && pill) {
+        if (S->flags & SCHEME_CUSTOM)
+            custom_selection(canvas, S, &bar, pill, pressed);
+        else if (painter == SEL_STOPS && pill) {
             ui_ink_raw(1); /* As on the square band, Graphite stays dark on paper. */
             fill_box(canvas, &bar, RGBA(S->tones[0]), pill);
         } else if (painter == SEL_STOPS) { /* Classic's full-width band */
@@ -2059,7 +2094,10 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
         rect_t card = { r.x + in, r.y + vertical, r.w - 2 * in, r.h - 2 * vertical };
         int radius = !corners ? 0 : tile ? SEL_RADIUS : sel_shape(g_menu.at[i], &card);
         unsigned color = S->flags & SCHEME_CARD ? S->fill : S->tones[0];
-        fill_box(canvas, &card, RGBA(pressed ? mix(color, 0, 1, 5) : color), radius);
+        if (S->flags & SCHEME_CUSTOM)
+            custom_selection(canvas, S, &card, radius, pressed);
+        else
+            fill_box(canvas, &card, RGBA(pressed ? mix(color, 0, 1, 5) : color), radius);
     }
     if (home) {
         if (mark == HOME_MARK_DOT || (!mark && !band)) {
@@ -2398,6 +2436,7 @@ int ringnav_paint(widget_t *w, canvas_t *canvas) {
     }
     edit_paint(w, canvas);
     rate_fill_paint(w, canvas);
+    if (w && w == accent_editor) accent_preview(canvas);
     if (theme_view && w && P(w, W_PARENT) == theme_view) accent_paint(w, canvas);
     source_paint(w, canvas);
     if (theme()->sb_w) {
@@ -2420,6 +2459,7 @@ int ringnav_paint(widget_t *w, canvas_t *canvas) {
     paint_radio(w, canvas);
     paint_into(w, canvas);
     paint_letter(w, canvas);
+    paint_new_above(w, canvas);
     paint_cover(w, canvas);
     if (w && w == st.np_cover) theme_cover_overlay(w, canvas);
     paint_scrubber(w, canvas);
@@ -2832,6 +2872,7 @@ widget_t *ringnav_ui_load(const char *name, widget_t *parent) {
             pl_box_open(root);
         if (time_form(root)) time_open(root);
     }
+    if (root) kb_cursor(root);
     if (root && g_usbmode != 1 && !tk_strcmp(widget_get_prop_str(root, "name", ""), "usbmode_page"))
         st.usb_lun = 0, usb_cover(root), widget_add_timer(root, usb_poll, 500);
     if (root) motion_load(root, np);
@@ -3044,7 +3085,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         else
             time_paint(w, canvas);
     }
-    if (own_pages() && P(canvas, CANVAS_LCD) &&
+    if (qs_own() && P(canvas, CANVAS_LCD) &&
         !tk_strcmp(widget_get_prop_str(w, "name", ""), QUICK_NAME))
         quick_page(w, canvas);
     if (w == st.msg_win || w == st.usb_win) msg_paint(w, canvas);
@@ -3655,15 +3696,6 @@ int ringnav_shuffle(int forward) {
     return result;
 }
 
-/* Replaces the name comparators' toolsTrimLeft calls (SORT_TRIMS): each trims its own copy of a
- * name, which then sorts without its article. */
-void ringnav_sort_key(char *s) {
-    toolsTrimLeft(s);
-    unsigned n = article(s);
-    if (n)
-        for (char *d = s; (*d = d[n]); ++d) {}
-}
-
 /***************************************************************************************************
  * Window paint and key press
  **************************************************************************************************/
@@ -4152,6 +4184,8 @@ static int wheel_move(widget_t *top, widget_t *w, int cur, int dir, unsigned now
         select(&g_menu, next);
         /* Stop momentum even when the selected row already fits the viewport. */
         reveal(&g_menu, next, 1);
+        if (g_menu.kind == 2 && g_menu.ctx >= 0 && st.pos[0].song && st.pos[0].ctx == g_menu.ctx)
+            st.pos[0].y = next * g_menu.row - view_top(&g_menu);
         /* Home's pane repaints in this frame, with the row. */
         if (home_menu(top) && index_of(&g_menu, next) >= 0)
             coverflow_home_row(w, g_menu.at[index_of(&g_menu, next)], next, 0);

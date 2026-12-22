@@ -494,10 +494,28 @@ def test_draw_matches_group_and_track_rank_order(fw, player, shuffle, seed):
     fw.fn('playback__make_order', None, C.POINTER(Entry))(player.s.order)
     assert player.order() == expected and fw.var('playback__rng', C.c_uint).value == rng
 
+    # Starting on a specific track preserves the draw outside the moved song or group.
+    player.clear()
+    player.mcl.pos = at = n // 2
+    player.rng(seed)
+    assert player.set(0, shuffle)
+    if shuffle >= 3:
+        expected.sort(key=lambda i: groups[i] != groups[at])
+    if shuffle in (1, 2, 4):
+        first = 0 if shuffle == 1 else next(i for i, x in enumerate(expected) if groups[x] == groups[at])
+        expected.remove(at)
+        expected.insert(first, at)
+    assert player.order() == expected and player.s.cursor == expected.index(at)
 
-def test_one_group_can_fill_the_queue(player):
+
+@pytest.mark.parametrize('shuffle', [2, 3])
+def test_one_group_can_fill_the_queue(player, shuffle):
     player.load([player.song(b'/m/A')] * 65536)
-    assert player.set(0, 3) and player.order() == player.cycle() == list(range(65536))
+    assert player.set(0, shuffle)
+    if shuffle == 3:
+        assert player.order() == player.cycle() == list(range(65536))
+    else:
+        assert sorted(player.order()) == sorted(player.cycle()) == list(range(65536))
 
 
 @pytest.mark.parametrize('field', ['disc', 'track', 'cue'])
@@ -1098,6 +1116,21 @@ def test_stocks_delete_of_a_middle_row_keeps_play_next_and_previous(fw, player):
     assert player.prev() == 0 and player.track(player.mcl.pos) == 1
 
 
+def test_deleting_a_run_reads_each_survivor_once_for_the_map_and_once_for_grouping(fw, player):
+    album(player, 12)
+    player.run(2)
+    seen, history = C.addressof(player.s.seen.contents), C.addressof(player.s.history.contents)
+    for _ in range(7):
+        delete(player, 3)
+    reads = []
+    fw.mock('fw_deque_at', lambda q, i, *_: reads.append(i) or player.deques[q][i])
+    assert fw.fn('playback__follow_queue', C.c_int)() == 0
+    assert reads == list(range(5)) * 2
+    assert (C.addressof(player.s.seen.contents), C.addressof(player.s.history.contents)) == (seen, history)
+    assert player.history() == [0, 1, 2] and player.seen() == {0, 1, 2}
+    assert tracks(player, player.run(5)) == [11, 12]
+
+
 def test_stocks_delete_of_the_playing_row_goes_back_to_the_one_before(fw, player):
     album(player, 5)
     player.run(2)  # 1, 2, 3, playing 3
@@ -1390,17 +1423,30 @@ def play_next(fw, player, mcl, size, pos, n):
 
 
 @pytest.mark.parametrize('pos', [0, 3, 5, 6])  # the first of 7, the middle, the one before the last, the last
-@pytest.mark.parametrize('n', [1, 2, 9])
+@pytest.mark.parametrize('n', [0, 1, 2, 6, 9])
 def test_play_next_lands_after_the_song_playing(fw, player, mcl, pos, n):
     queue, at, _ = play_next(fw, player, mcl, 7, pos, n)
     old, new = [b'/q/%d' % i for i in range(7)], [b'/n/%d' % i for i in range(n)]
     assert at == pos + 1 and queue == old[:pos + 1] + new + old[pos + 1:]
+    if not n: assert not fw.calls('fw_deque_at') and not player.s.dirty
 
 
 def test_play_next_copies_only_the_new_rows(fw, player, mcl):
     """The queue is never held twice: a library-wide one twice over got demo OOM-killed (staged_into)."""
     queue, _, rows = play_next(fw, player, mcl, 50, 10, 3)
     assert len(queue) == 53 and rows.peak == 53 == rows.live()
+    reads = [args[1] for _, args in fw.calls('fw_deque_at')]
+    assert reads[:3] == [0, 1, 2] and sorted(reads[3:]) == list(range(11, 53))
+
+
+def test_remove_moves_whole_rows_once_and_pops_only_the_rejected_song(fw, player):
+    queue = player.load(player.albums(50))
+    before = [C.string_at(r, O['REC_SIZE']) for r in queue]
+    C.c_uint64.from_address(O['MCL_POOL']).value = player.deques.new()
+    assert fw.fn('playback_queue_remove', C.c_int, C.c_uint)(7)
+    assert [C.string_at(r, O['REC_SIZE']) for r in queue] == before[:7] + before[8:] + [before[7]]
+    assert sorted(args[1] for _, args in fw.calls('fw_deque_at')) == list(range(7, 50))
+    assert player.deques[player.handle] == queue[:-1]
 
 
 def test_queue_add_goes_to_the_end(fw, player, mcl):
@@ -1506,6 +1552,17 @@ def test_a_group_skip_back_plays_where_it_lands(fw, player):
     assert player.group_skip(0) == 1 and player.mcl.pos == order[0]
     assert len(fw.calls('mclStartPlayer')) == started + 1 and player.mcl.preload == 0
     assert player.pending() == [] and player.history() == before[:before.index(order[3])] + [order[0]]
+
+
+def test_previous_album_regroups_split_tracks_without_reordering_the_rest(player):
+    order = [6, 1, 7, 5, 3, 4, 0, 2]
+    cycle = order[::-1]
+    plan(player, order, cursor=1, groups=[0, 1, 2, 1, 0, 0, 6, 7], cycle=cycle, shuffle=3)
+    player.load(player.albums(8), 1)
+    player.s.hn = 2
+    player.s.history[0], player.s.history[1] = 4, 1
+    assert player.group_skip(0) == 1 and player.mcl.pos == 5 and player.s.cursor == 1
+    assert player.order() == [6, 5, 4, 0, 1, 7, 3, 2] and player.cycle() == cycle
 
 
 def test_a_group_skip_back_at_a_rounds_start_leaves_no_album_behind(fw, player):
@@ -1653,14 +1710,13 @@ def test_audio_extension_any_name(fw):
             assert (got is not None) == (name in formats)
 
 
-def test_speed_folder_any_path(fw, player):
+def test_speed_folder_any_path(fw):
     folder = C.create_string_buffer(1024)
-    get = fw.fn('playback__speed_folder', C.c_int, C.c_int, C.c_void_p)
+    get = fw.fn('playback__speed_folder', C.c_int, C.c_char_p, C.c_void_p)
     for name in names(random.Random(0x5f), [b'/a/b.flac', b'/b', b'/' + b'x' * 1022 + b'/f', b'/' + b'y' * 1021 + b'/f']):
-        player.load([player.song(name)], 0)
         cut = name.rfind(b'/')
         fits = name[:1] == b'/' and cut + 1 < 1024 and cut + 1 < len(name)
-        assert get(0, folder) == fits and (not fits or folder.value == name[:cut + 1])
+        assert get(name, folder) == fits and (not fits or folder.value == name[:cut + 1])
 
 
 def test_a_speed_file_any_bytes(saved, fw):
@@ -2553,6 +2609,22 @@ def test_a_plain_queue_restores_without_advanced_play(saved):
     saved.save()
     assert restore(saved) == 1
     assert saved.s.active == 0 and saved.deques[saved.handle] == rows and saved.deques[saved.out] == rows
+
+
+def test_the_last_battery_warning_checkpoints_before_stock_and_restores_the_queue(fw, saved):
+    plain_queue(saved)
+    saved.sec = 11
+    saved.save()
+    saved.mcl.pos, saved.sec = 2, 48  # no playback poll before the warning
+    seen = []
+    def warning(page, ctx, *_):
+        seen.append((C.string_at(page), ctx, struct.unpack('<4I', saved.disk.files[CHECKPOINT])[2:]))
+        return 7
+    fw.mock('navigator_to_with_context', warning)
+    warn = fw.fn('ringnav_low_battery', C.c_int, C.c_char_p, C.c_void_p)
+    assert warn(b'dialog/msginfo_dialog', 123) == 7
+    assert seen == [(b'dialog/msginfo_dialog', 123, (2, 48))]
+    assert restore(saved) == 2 and fw.calls('mclSetStartSeekTime')[-1][1][0] == 48
 
 
 def test_a_plain_queues_track_change_writes_only_the_checkpoint(saved):
@@ -3490,16 +3562,18 @@ def test_a_failed_save_keeps_the_folders_speed(saved, fw):
 @pytest.mark.parametrize('path, ok', [
     (b'/a/b.flac', 1), (b'relative.flac', 0), (b'/a/', 0), (b'/' + b'x' * 1021 + b'/f', 1), (b'/' + b'x' * 1022 + b'/f', 0),
 ])
-def test_speed_folder_bounds(fw, player, path, ok):
-    player.load([player.song(path)], 0)
+def test_speed_folder_bounds(fw, path, ok):
     folder = C.create_string_buffer(1024)
-    assert fw.fn('playback__speed_folder', C.c_int, C.c_int, C.c_void_p)(0, folder) == ok
+    assert fw.fn('playback__speed_folder', C.c_int, C.c_char_p, C.c_void_p)(path, folder) == ok
 
 
 @pytest.mark.parametrize('at', [-1, 1])
 def test_speed_folder_of_no_track(fw, player, at):
-    player.load([player.song(b'/a/b.flac')], 0)
-    assert fw.fn('playback__speed_folder', C.c_int, C.c_int, C.c_void_p)(at, C.create_string_buffer(1024)) == 0
+    player.load([player.song(b'/a/b.flac')], at)
+    mode = fw.var('g_playspeed_mode', C.c_ubyte)
+    mode.value = 2
+    fw.fn('playback_speed_start', None)()
+    assert mode.value == 0 and not fw.calls('fw_deque_at')
 
 
 def test_manual_change_in_advanced_play_is_repeat_all_for_stock(fw, player, mcl):
@@ -3599,6 +3673,7 @@ def test_a_path_the_player_has_no_room_for_is_neither_started_nor_preloaded(save
         assert preload() == (7 if fits else 1) and mcl.preload == fits - 1
     assert fw.var('playback__too_long', C.c_int).value == 0  # no toast: nothing to split
     assert len(fw.calls('stock_open_preload_trampoline')) == 3
+    assert [args[1] for _, args in fw.calls('fw_deque_at')] == [i for i in range(len(rows)) for _ in range(2)]
 
 
 def refusing(saved, why):

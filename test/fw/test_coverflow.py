@@ -49,7 +49,8 @@ class Home(C.Structure):
                 ('app', C.c_void_p), ('app_name', C.c_char * 72), ('app_look', C.c_int),
                 *((k, C.c_int) for k in 'kind songs albums services games free_tenths counted counting got_songs got_albums'.split()),
                 ('count_thread', C.c_ulong), *((k, C.c_uint) for k in 'asked pane_read count_timer pane_timer'.split()),
-                ('ring', (C.c_uint * HOME_PW) * 4), ('clip', C.c_int * 4), ('clipped', C.c_int), ('playing', C.c_int)]
+                ('ring', (C.c_uint * HOME_PW) * 4), ('clip', C.c_int * 4), ('clipped', C.c_int), ('playing', C.c_int),
+                ('view', C.c_void_p), ('content', C.c_int)]
 
 
 class Row(C.Structure):
@@ -701,6 +702,13 @@ def test_decode_refuses_what_it_can_t_read(fw, w, h, format):
     assert decoded(fw)[0] == 0 and fw.calls('widget_unload_image')
 
 
+@pytest.mark.parametrize('stride', [7, 0x40000004, 0xffffffff])
+def test_decode_refuses_a_short_or_wrapping_cover_stride_before_locking(fw, stride):
+    bitmap(fw, 2, 4, (C.c_ubyte * 32)(), stride=stride)
+    assert decoded(fw)[0] == 0 and fw.calls('widget_unload_image')
+    assert not fw.calls('bitmap_lock_buffer_for_read')
+
+
 def test_decode_of_no_image_or_a_kept_one(fw):
     pixels = rgba(ART, ART, lambda x, y: (1, 2, 3, 255))
     bitmap(fw, ART, ART, pixels, loads=False)
@@ -1267,7 +1275,8 @@ class Albums:
 
 
 @pytest.mark.parametrize('name, want', (
-    ('Abbey', 'A'), ('abbey', 'A'), ('zoo', 'Z'), ('1984', '#'), ('', '#'), ('!!!', '#'), (' Spaced', '#'), ('The Wall', 'W'), ('A Night', 'N'),
+    ('Abbey', 'A'), ('abbey', 'A'), ('zoo', 'Z'), ('1984', '#'), ('', '#'), ('!!!', '#'), (' Spaced', 'S'), ('The Wall', 'W'), ('A Night', 'N'),
+    (' \tThe Wall', 'W'), (' \r\n', '#'),
     ('An Awesome', 'A'), ('the', 'T'), ('Thee', 'T'), ('Étude', 'É'), ('étude', 'é'), ('日本', '日'), ('Ñ', 'Ñ'), ('😀 Smile', '😀'),
     ('¿Qué?', '#'), ('«Live»', '#'), ('１２', '#'), ('‘Tis', '#'), ('　Wide', '#')))
 def test_initial_of_an_album(fw, name, want):
@@ -1732,6 +1741,7 @@ def job(track, key=0xabc, shared=0):
 
 def builder(fw, card, cover=False, thumb=False, ff=None):
     """The art calls: stock's cover read, stock's thumbnailer, and ffmpeg's exit status (None: a refused fork)."""
+    fw.mock('fw_statfs', room)
     fw.mock('toolsGetAlbumCover', lambda t, dst, *_: (card.files.update({C.string_at(dst).decode(): b'art'}), 1)[1] if cover else 0)
     fw.mock('toolsThumbSpecCover', lambda src, dst, *_: (card.files.update({C.string_at(dst).decode(): b'art'}), 1)[1] if thumb else 0)
     if ff is None:
@@ -1784,6 +1794,20 @@ def test_build_art_no_art_leaves_an_empty_marker(fw):
     j = job(b'/m/a.mp3')
     g.build_art(r(j))
     assert card.files[art(0xabc)] == b'' and art(0xabc, '.tmp') not in card.files
+
+
+def test_space_lost_during_an_album_write_leaves_it_for_the_next_open(fw):
+    g = api(fw)
+    card = Card(fw, {'/m/a.mp3': b''})
+    builder(fw, card, cover=True)
+    card.fail_rename = True
+    fw.mock('fw_statfs', lambda *_: 0)  # no blocks left
+    g.build_art(r(job(b'/m/a.mp3')))
+    assert set(card.files) == {'/m/a.mp3'}
+    card.fail_rename = False
+    fw.mock('fw_statfs', room)
+    g.build_art(r(job(b'/m/a.mp3')))
+    assert card.files[art(0xabc)] == b'art'
 
 
 def test_build_art_a_killed_ffmpeg_leaves_no_marker_so_the_next_open_retries(fw):
@@ -1847,10 +1871,17 @@ BUILDING = '/mnt/mmc/.coverflow/building'
 CRASH_LOG = '/mnt/mmc/q2-crash.log'
 
 
+def room(path, fs, *_):
+    """statfs: 256 MB free on the card, so the worker goes on to its next album."""
+    words = (C.c_uint * 32).from_address(fs)
+    words[1], words[7] = 4096, 65536
+
+
 def test_the_worker_notes_each_album_before_its_build_and_drops_the_note_after_the_last(fw):
     g = api(fw)
     card = Card(fw, {'/m/a.mp3': b'', '/m/b.mp3': b''})
     builder(fw, card, ff=0)
+    fw.mock('fw_statfs', room)
     noted = []
     fw.mock('toolsGetAlbumCover', lambda *_: noted.append(card.files.get(BUILDING)) or 0)
     jobs = (Job * 2)(Job(b'/m/a.mp3', 0xa, 0), Job(b'/m/b.mp3', 0xb, 0))
@@ -1898,6 +1929,7 @@ def test_a_clean_end_mid_build_stops_the_worker_before_the_next_album_s_note(fw,
     g = api(fw)
     card = Card(fw, {'/m/a.mp3': b'', '/m/b.mp3': b''})
     builder(fw, card, ff=0)
+    fw.mock('fw_statfs', room)
     if during == 'cover':
         fw.mock('toolsGetAlbumCover', lambda *_: g.coverflow_clean_end() or 0)
     else:
@@ -2679,6 +2711,18 @@ def test_the_track_list_and_its_scope_are_the_open_album_s(fw):
     assert tracks(0x7000) is None and scope(0x7000) == 0
 
 
+@pytest.mark.parametrize('remembered', [0, 2])
+def test_artist_favourites_never_borrow_the_previous_albums_position(fw, remembered):
+    c = cf(fw)
+    c.page, c.albums, c.tracks, c.screen = 0x7000, 0x5000, 0x5100, TRACKS
+    c.scoped, c.faving, c.album = ARTIST_ALBUMS, 1, remembered
+    fw.mock('fw_deque_size', lambda *_: 2)
+    rec = Rec('Help', artist='Beatles')
+    fw.mock('fw_deque_at', lambda *_: rec.p)
+    assert fw.fn('coverflow_scope', C.c_uint, C.c_void_p)(c.page) == 0
+    assert not fw.calls('fw_deque_at')
+
+
 def test_which_slide_menu_is_the_covers_and_which_stops_at_its_ends(fw):
     c = cf(fw)
     slide, bounded = fw.fn('coverflow_slide', C.c_int, C.c_void_p), fw.fn('coverflow_bounded', C.c_int, C.c_void_p)
@@ -2789,6 +2833,17 @@ def test_filtering_a_unique_list_leaves_the_original_records_in_place(fw):
     assert fw.fn('album_copies', C.c_void_p, C.c_void_p)(albums) == albums
     assert fw.fn('album_only', C.c_int, C.c_void_p, C.c_void_p, C.c_int)(tracks, recs[2].p, 1) == 1
     assert not fw.calls('fw__create_deque') and not fw.calls('fw_deque_assign')
+
+
+def test_song_order_looks_up_only_moved_rows_once_per_slot(fw):
+    q = Rows(fw)
+    recs = [Rec('A', f'/m/A/{i}.flac') for i in range(7)]
+    tracks = q.rows(r.p for r in recs)
+    before = [C.string_at(r, O['REC_SIZE']) for r in q[tracks]]
+    to = (C.c_uint * 7)(4, 2, 7, 5, 1, 3, 6)
+    fw.fn('songs_order', None, C.c_void_p, C.POINTER(C.c_uint), C.c_uint)(tracks, to, len(to))
+    assert [C.string_at(r, O['REC_SIZE']) for r in q[tracks]] == [before[i] for i in (4, 1, 5, 0, 3, 6, 2)]
+    assert sorted(args[1] for _, args in fw.calls('fw_deque_at')) == [0, 2, 3, 4, 5, 6]
 
 
 def test_order_album_tracks_borrows_a_row_from_the_same_list_and_never_copies_it(fw):
@@ -3136,7 +3191,7 @@ class Ui:
 class Homes:
     """A Home window as the asset lays it out: the art, the main list's rows, the Settings, Library and Streaming lists
     (hidden, two rows each: a button with its label and icon), and Carousel's slide_menu and arrows."""
-    ROWS = ('img_playing', 'img_library', 'img_cover_flow', 'img_folder', 'img_rockbox', 'img_services', 'img_settings')
+    ROWS = ('img_playing', 'img_library', 'img_cover_flow', 'img_folder', 'img_rockbox', 'img_pinned', 'img_services', 'img_settings')
 
     def __init__(self, ui, carousel=False, rockbox=False):
         self.ui = ui
@@ -3192,6 +3247,7 @@ def test_home_binds_its_cards_and_lists_and_asks_the_pane_s_counts_after_boot(fw
     assert list(home.carousel) == h.carousel
     assert not any(ui[w].sensitive for w in (h.art, h.sets, h.lib, h.stream))  # taps find the shown list's rows
     want = {'img_cover_flow': ('coverflow_open', 0), 'img_rockbox': ('home_shortcut_open', 0),
+            'img_pinned': ('home_pinned_open', 0),
             'img_settings': ('coverflow_home__home_settings', 0), 'img_library': ('coverflow_home__home_library', h.win),
             'img_services': ('coverflow_home__home_streaming', h.win)}
     for row, (fn, ctx) in want.items():
@@ -3415,14 +3471,14 @@ def test_the_row_going_moves_the_selection_with_its_rows(fw, mcl, sel, after):
     # selection goes to the row that takes its place
     ui, h = now_playing_home(fw, 1)
     h.open(fw)
-    ui[h.view].props.update({'_ringnav_count': 7, '_ringnav_index': sel})
+    ui[h.view].props.update({'_ringnav_count': 8, '_ringnav_index': sel})
     fw.var('fw_ctx_mcl_pdeqplaylist', C.c_void_p).value = 0
     fw.fn('coverflow_home_layout', None)()
-    assert ui[h.view].props == {'_ringnav_count': 6, '_ringnav_index': after}
+    assert ui[h.view].props == {'_ringnav_count': 7, '_ringnav_index': after}
     assert ui[h.view].kids[-1] == h.rows['img_playing'] and not ui[h.rows['img_playing']].visible
     fw.var('fw_ctx_mcl_pdeqplaylist', C.c_void_p).value = Deques(fw).new([1])
     fw.fn('coverflow_home_layout', None)()  # loaded again: back first, the selection on the same row (Library)
-    assert ui[h.view].props == {'_ringnav_count': 7, '_ringnav_index': after + 1 if after >= 0 else -1}
+    assert ui[h.view].props == {'_ringnav_count': 8, '_ringnav_index': after + 1 if after >= 0 else -1}
     assert ui[h.view].kids[0] == h.rows['img_playing'] and ui[h.rows['img_playing']].visible
 
 
@@ -3900,6 +3956,24 @@ def app_rig(fw, theme=CLASSIC, w=10, h=6, light=0, files=True):
         canvas.images.clear()
         fw.fn('home_pane_paint', None, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int)(canvas.p, 5, -3, HOME_PW, 294)
     return t, home, bitmaps, canvas, paint
+
+
+@pytest.mark.parametrize('theme', (CLASSIC, CLASSIC_MODERN))
+def test_split_repaints_between_two_apps_and_falls_back_to_games(fw, theme):
+    _, ui, h, home = home_open(fw, theme, SHORTCUT='0', SHORTCUT_APP='mixtape', PINNED_APP='beats')
+    other = 'file:///mnt/mmc/.beats/pane.png'
+    files = {path[7:]: png_head(8, 8) for path in (PANE, other)}
+    Files(fw, files)
+    bitmaps = Bitmaps(fw, {path: (8, 8, rgba(8, 8, lambda x, y: (255, 255, 255, 255))) for path in (PANE, other)})
+    canvas = Canvas(fw)
+    for name, path in [('img_rockbox', PANE), ('img_pinned', other), ('img_rockbox', PANE), ('img_pinned', None)]:
+        ui.dirty.clear()
+        home_row(fw, h.view, h.rows[name])
+        assert ui.dirty == [pane_rect(fw, h)]
+        if not path:
+            Files(fw, {})
+        fw.fn('home_pane_paint', None, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int)(canvas.p, 0, 0, HOME_PW, 294)
+        assert bitmaps.loads[-1] == (path or ('classic_light_icon_game' if theme == CLASSIC else 'flat_pane_icon_game'))
 
 
 def test_a_card_app_s_pane_png_takes_the_games_icon_s_place_in_classic_s_look(fw):

@@ -43,7 +43,7 @@ class Card(BaseCard):
 
 class Ns(C.Structure):
     _fields_ = [*((k, C.c_int) for k in 'read on kelvin built dark saved_on saved_kelvin at0 at1 at2 at3 saved0 saved1 saved2 saved3'.split()),
-                ('lcd', C.c_void_p), ('end', C.c_void_p), ('g', C.c_ubyte * 256), ('b', C.c_ubyte * 256)]
+                ('lcd', C.c_void_p), ('end', C.c_void_p), ('g', C.c_ubyte * 256), ('b', C.c_ubyte * 256), ('msa', C.c_int)]
 
 
 class Lcd:
@@ -141,6 +141,7 @@ def test_only_the_frame_s_rect_is_touched(fw):
 
 
 @pytest.mark.parametrize('rect, want', (
+    ((2, 1, 2**31 - 1, 2**31 - 1), [6, 7, 10, 11]), ((-2**31, 1, -1, 1), []),
     ((-2, -1, 3, 2), [0]), ((3, 2, 9, 9), [11]), ((0, 0, 99, 99), list(range(12))), ((3, 2, 1, 1), [11]),
     ((4, 0, 1, 1), []), ((0, 3, 1, 1), []), ((0, 0, 0, 3), []), ((0, 0, 3, 0), []), ((-5, 0, 3, 3), []), ((2, 1, -1, 1), [])))
 def test_a_rect_past_the_screen_is_clipped(fw, rect, want):
@@ -148,6 +149,39 @@ def test_a_rect_past_the_screen_is_clipped(fw, rect, want):
     lcd.pixels(0xffffffff)
     out = warm(fw, lcd)
     assert [i for i in range(12) if out[i] != 0xffffffff] == want
+
+
+@pytest.mark.parametrize('caps, want', [(b'', -1), (struct.pack('<II', 16, 0), -1),
+                                        (struct.pack('<III', 6, 4096, 16), -1), (struct.pack('<IIII', 6, 4096, 16, 3), 1)])
+def test_wide_paint_checks_linux_msa_support_just_once(fw, caps, want):
+    paths: list = []
+    fw.mock('fw_open', lambda path, *_: paths.append(C.string_at(path)) or 7)
+    fw.mock('fw_read', lambda fd, buf, *_: C.memmove(buf, caps, len(caps)) and len(caps))
+    lcd = Lcd(375, 1, rect=(0, 0, 31, 1))
+    warm(fw, lcd)
+    assert paths == []
+    lcd.dirty(0, 0, 375, 1)
+    warm(fw, lcd)
+    warm(fw, lcd)
+    assert ns(fw).msa == want and paths == [b'/proc/self/auxv']
+
+
+def test_four_pixels_match_the_tables_at_every_temperature_and_row_alignment(fw):
+    # A 375-pixel stride rotates the alignment on every row. Mix fresh and marked pixels.
+    lcd = Lcd(375, 4)
+    rng = random.Random(17)
+    pixels = [rng.getrandbits(32) if i % 5 else 0xf7123456 for i in range(375 * 4)]
+    s = ns(fw)
+    for k in range(2000, 5001, 100):
+        for x, width in ((0, 375), (1, 32), (2, 33), (3, 34)):
+            lcd.dirty(x, 0, width, 4)
+            s.msa = -1
+            lcd.fb[:] = pixels
+            ref = warm(fw, lcd, k)
+            s.msa = 1
+            lcd.fb[:] = pixels
+            assert warm(fw, lcd, k) == ref
+            assert warm(fw, lcd, k) == ref
 
 
 def test_another_layout_is_left_as_drawn(fw):
@@ -735,14 +769,13 @@ def test_a_mono_click_saves_and_tells_the_player(fw):
     _, cells = int_files(fw)
     label, button = C.create_string_buffer(0x60), C.create_string_buffer(0x60)
     struct.pack_into('<Q', label, 0x48, C.addressof(button))
-    fw.mock('widget_lookup', lambda *_: 0x7300)  # its switch, made
+    fw.mock('widget_lookup', lambda *_: 0x7300)  # its value, made
     fw.fn('mono_row', None, C.c_void_p)(label)
     written.clear()
     click = fw.fn('mono_click', C.c_int, C.c_void_p, C.c_void_p)
-    click(None, None)
-    assert written == [('MONO', 1)] and cells[0].value == 1
-    click(None, None)
-    assert written == [('MONO', 1), ('MONO', 0)] and cells[0].value == 0
+    for mode in (1, 2, 3, 0):
+        click(None, None)
+        assert written[-1] == ('MONO', mode) and cells[0].value == mode
 
 
 # The EQ page: its files and rules
@@ -888,12 +921,13 @@ def typed(fw, text):
     fw.mock('widget_get_text_utf8', lambda w, out, n, *_: (C.memmove(out, text + b'\0', min(len(text) + 1, n)), 0)[1])
 
 
-def renamer(fw, text, old='Rock', others=()):
+def renamer(fw, text, old='Rock', others=(), lookup_error=2):
     u = ui(fw)
     u.edit, u.screen = 0x7000, 11
     u.destination = f'{SAVED}/{old}.peq'.encode()
     u.name, u.applied = old.encode(), b'Other'
     card = Card(fw, {f'{SAVED}/{old}.peq': b'p', **{f'{SAVED}/{n}.peq': b'q' for n in others}})
+    card.errno()[0] = lookup_error  # errno when the fake access fails, normally ENOENT
     typed(fw, text)
     fw.fn('peq_ui__rename_preset', None)()
     return u, card
@@ -926,13 +960,34 @@ def test_a_name_taken_keeps_the_preset(fw):
     assert u.status == b'Name taken; preset kept' and card.files[f'{SAVED}/Rock.peq'] == b'p'
 
 
-def test_a_case_change_is_a_rename_though_fat_finds_the_name(fw):
-    u = ui(fw)
-    u.edit, u.destination, u.name = 0x7000, f'{SAVED}/Rock.peq'.encode(), b'Rock'
-    typed(fw, b'ROCK')
-    fw.mock('fw_access', lambda *_: 0)  # FAT: ROCK.peq "exists"
-    fw.fn('peq_ui__rename_preset', None)()
-    assert u.status == b'Renamed to ROCK' and u.name == b'ROCK'
+@pytest.mark.parametrize('target', [(1, 9), (1, 10), (2, 9), None])
+def test_a_case_change_can_only_replace_the_same_file(fw, target):
+    def stat(version, path, buf, *_):
+        identity = (1, 9) if C.string_at(path).endswith(b'/Rock.peq') else target
+        if identity is None:
+            return -1
+        words = C.cast(buf, C.POINTER(C.c_uint))
+        words[0], words[4] = identity
+        return 0
+    fw.mock('fw___xstat', stat)
+    u, card = renamer(fw, b'ROCK', others=('ROCK',))
+    if target == (1, 9):  # FAT resolves both spellings to one file
+        assert u.status == b'Renamed to ROCK' and u.name == b'ROCK'
+    else:
+        assert u.status == b'Name taken; preset kept' and u.name == b'Rock'
+        assert card.files == {f'{SAVED}/Rock.peq': b'p', f'{SAVED}/ROCK.peq': b'q'}
+        assert not fw.calls('fw_rename')
+
+
+def test_a_failed_lookup_does_not_make_the_new_name_available(fw):
+    u, card = renamer(fw, b'Jazz', lookup_error=5)  # EIO
+    assert not fw.calls('fw_rename') and u.name == b'Rock'
+    assert card.files == {f'{SAVED}/Rock.peq': b'p'}
+
+
+def test_a_case_change_to_an_unused_spelling_is_allowed(fw):
+    u, card = renamer(fw, b'rock')
+    assert u.name == b'rock' and card.files == {f'{SAVED}/rock.peq': b'p'}
 
 
 def test_the_same_name_does_nothing(fw):
@@ -945,6 +1000,7 @@ def test_a_failed_rename_says_so(fw):
     u.edit, u.destination = 0x7000, f'{SAVED}/Rock.peq'.encode()
     card = Card(fw, {f'{SAVED}/Rock.peq': b'p'})
     card.fail_rename = True
+    card.errno()[0] = 2
     typed(fw, b'Jazz')
     fw.fn('peq_ui__rename_preset', None)()
     assert u.status == b'Rename failed; preset kept'

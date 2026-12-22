@@ -19,6 +19,8 @@
 #define IM_WIDGET 0x04 /* input_method_t's editing target, input_method_request @0x65cc78 */
 #define IM_KEYBOARD                                                                                \
     0x0c /* the default input method's open keyboard window, 0 once it closes (@0x6a314c) */
+#define KB_LETTER_TIMER 0x104 /* keyboard_t: an opt: key's letter is open to its next press, keyboard_on_key */
+#define EDIT_MODEL 0xc8       /* edit_t's text_edit_t, edit_set_cursor */
 #define W_EMITTER 0x60
 #define W_ASTYLE 0x64 /* widget_update_style reads it at 0x675750; 0x74 is the vtable */
 #define ALIGN_H_LEFT 2 /* stock's align_h_t, in a style's text_align_h */
@@ -107,7 +109,7 @@
 #define FONT_GET_GLYPH 0x24     /* font_t's get_glyph, font_get_glyph @0x658890 calls it */
 #define STB_INFO 0x3c /* font_stb_t's stbtt_fontinfo: its get_glyph @0x68c054 passes it at 0x68c070 */
 #define FILL_RGB 0x2b2b2b /* the stock dark surface, under the letter and volume overlays */
-/* iPod accents, in the order of the Accent setting (IPOD/ACCENT in config.ini; 0 is the default):
+/* iPod accents, in stored order (IPOD/ACCENT in config.ini; 0 is the default):
  * { selection top, bottom, light tone, red tone, highlight }, 0xRRGGBB. Equal stops keep
  * selection flat on the Q2 panel; retain the fine top highlight. White text holds
  * 4.5:1 on every top. The light tone, the top lightened 12% toward white (Graphite keeps #6E6E6E),
@@ -128,7 +130,11 @@
                 { 0x647f34, 0x647f34, 0x778e4c, 0x778e4c, 0x778e4c }, /* Green, the green Q2 (#119: the shell's sage, darkened for white text); after Ivory so saved values keep */ \
                 { 0x2a6ad8, 0x2a6ad8, 0x447cdd, 0x447cdd, 0x447cdd }, /* Classic-Blue: Cobalt, Classic's own band fills */ \
                 { 0xffbbdd, 0xffbbdd, 0xc96396, 0xffb6de, 0xffbbdd }, /* Pink, pale */ \
-                { 0xc3281c, 0xc3281c, 0xca4237, 0xca4237, 0xca4237 }  /* Red, the red Q2 (Shanling's Chinese red); a new accent goes last, so saved values keep */
+                { 0xc3281c, 0xc3281c, 0xca4237, 0xca4237, 0xca4237 }, /* Red */ \
+                { 0x8f5958, 0x8f5958, 0x9c6c6c, 0x9c6c6c, 0x9c6c6c }, /* Burgundy */ \
+                { 0x5e785b, 0x5e785b, 0x71886e, 0x71886e, 0x71886e }, /* Mountain-Green */ \
+                { 0x424242, 0x424242, 0x6e6e6e, 0xd8d8d8, 0x555555 }  /* Custom: Graphite until set */
+#define CUSTOM_ACCENT 14
 #define CRIMSON 1
 #define MINIMAL_ACCENT 7 /* Ivory: Minimal theme only */
 /* The confirm pop-up's stock red discs (confirm_ok, confirm_cancel and their pressed images) take
@@ -377,6 +383,7 @@ static inline int arc_out(int r, int y) {
 #define HSCROLL_YOYO 0x7b       /* a char: it scrolls back instead of snapping (0x5ff838) */
 #define HSCROLL_DELAY 0x88      /* ms its start waits before the first step (hscroll_label_start) */
 #define HSCROLL_SPEED 0x8c      /* a float, px per ms; 0 runs a pass in its duration (0x5ff344) */
+#define HSCROLL_XOFFSET 0x90    /* hscroll_label_set_xoffset: 0 before the first step */
 #define HSCROLL_TEXT_W 0x94     /* its measured text width: hscroll_label_get_range */
 #define HSCROLL_TIMER 0xa4      /* its running timer's id; 0 stopped (stock paints the ellipsis) */
 /* Every pass's fastest pace, 0.05f px per ms: stock Now Playing's title and artist (0x540c08); its
@@ -659,6 +666,7 @@ static inline int arc_out(int r, int y) {
 #define SLIDE_SPACER 0x84
 #define SLIDE_OFFSET 0x94
 #define SLIDE_ANIMATOR 0xc8
+#define ANIM_WIDGET 0x04
 #define ANIM_ELAPSED 0x10
 #define ANIM_START_TIME 0x18
 #define ANIM_DURATION 0x20

@@ -12,6 +12,15 @@
 
 Run commands from the repository root. Start with the [test closest to your change](../CONTRIBUTING.md#find-the-code-and-tests).
 
+### Existing Windows checkouts
+
+Run `git ls-files --eol -- assets/web/q2cgi patch/usb_charge.sh`. If either script shows `w/crlf`, save any local edits first. Check that `git status --short -- assets/web/q2cgi patch/usb_charge.sh` prints nothing. Move both scripts outside the checkout as a backup, then run these commands from the repository root. Both scripts should now show `w/lf`.
+
+```sh
+git restore --worktree -- assets/web/q2cgi patch/usb_charge.sh
+git ls-files --eol -- assets/web/q2cgi patch/usb_charge.sh
+```
+
 ### Without a Q2 or stock ZIP
 
 In a Python virtual environment, install the dependencies and run the Python tool tests.
@@ -56,7 +65,7 @@ Try the affected controls, themes and audio outputs on the player. A [developmen
 - For the rebuilt third-party components ([third-party.md](third-party.md)): the network on the first build, which builds a MIPS toolchain and the pinned sources into `~/.cache/q2-thirdparty` (about a quarter of an hour with 16 jobs, once, and some 6 GB of disk meanwhile; it needs a C and C++ compiler, make, autoconf, automake, libtool, m4, bison, flex, texinfo, gawk, patch, perl, python3, pkg-config, the curses headers, and bzip2, xz, unzip, file and which); bwrap and qemu-mipsel for `test/thirdparty.py`
 - Alternatively, use the included Nix flake devshell for a hermetic build environment: `nix develop`
 - The original stock firmware:
-  - **Shanling Q2 (V1.39 ZIP):** SHA-256 `e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d`, or the `update.tar` in it, `3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66`
+  - **Shanling Q2 ([V1.39 ZIP](https://drive.google.com/file/d/1RkrLMuJQR3_6w4qNDK8skdnY4yVoc1zP/view?usp=drive_link), from Shanling; keep it intact):** SHA-256 `e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d`, or the `update.tar` in it, `3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66`
   - **Shanling M1 Plus (V2.3 ZIP):** SHA-256 `794e36a70515fd77bfe40ee519be31bb9dff53f2c5d0cd864d152ee54365d437`, or the `update.bin` in it, `eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4`
 
   `tools/build.py` refuses any other input.
@@ -122,7 +131,7 @@ python3 test/m1plus/build.py --build /tmp/m1plus-build    # audit a build: hook 
 python3 test/build.py --build BUILD         # a finished build's payloads, separate wheel and screen releases in tslib, and packaging
 python3 test/remote.py                     # q2remote's host shell, auth, shots and --prof
 python3 test/thirdparty.py BUILD           # the rebuilt OpenSSL, curl, zlib, SQLite, libpng, BusyBox, wpa_supplicant and FFmpeg in a bwrap chroot of BUILD's rootfs under qemu-mipsel: versions, links, BusyBox against stock's, TLS (network; --offline skips it) (third-party.md)
-bash test/wifi_transfer_cgi.sh             # Wi-Fi transfer's file manager (assets/web/q2cgi) under the host's busybox ash (the Q2's is 1.38.0 with stock 1.31.1's applets, [third-party.md](third-party.md#busybox)): no ZIP or build; on a tmpfs at /mnt/mmc (one already there, or its own as root); --fat for a FAT32 image and its short-name cases (root). GitHub runs it on every pull request
+bash test/wifi_transfer_cgi.sh             # Wi-Fi transfer's file manager (assets/web/q2cgi) under the host's busybox ash (the Q2's is 1.38.0 with stock 1.31.1's applets, [third-party.md](third-party.md#busybox)): no ZIP or build; on a tmpfs at /mnt/mmc (one already there, or its own as root); --fat for a FAT32 image and its short-name cases (root). GitHub runs both on every pull request
 python3 test/playback.py /tmp/q2-build     # grouped traversal, snapshots and the wheel's ticks (cc)
 python3 test/patch.py /tmp/q2-build        # the patched MIPS payload, wheel and UI scenarios (cc)
 python3 test/chapters.py                   # embedded chapter parsing, both MP4 formats and async extraction

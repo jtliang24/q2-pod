@@ -558,8 +558,8 @@ int lyrics_line_h(unsigned i) {
 #define LY_ROW_H(row, i) I(row, W_H) /* the Q2's: the row's, as upstream's */
 #endif
 
-/* The page's rows laid out at lrc's width, again when it changes: the iPod page's span the
- * screen, the centred (stock) page's its 225 px column, or the screen in full screen (np_lyrics.c
+/* The page's rows laid out at lrc's width, again when it changes: the iPod and Centred pages' span
+ * the screen, Centred 1.x's its 225 px column, or the screen in full screen (np_lyrics.c
  * np_full). The page ends with its last line in the middle (np_lyrics.c lyric_pad), so on M1
  * Plus the last row also holds the half view under that line (the Q2's rows stay upstream's): AWTK
  * lays scroll_lrc out again whenever a widget asks (a paint's relayout among them), sizing its

@@ -180,6 +180,16 @@
     <td></td>
   </tr>
   <tr valign="top">
+    <td><b><a href="https://github.com/hadad95/q2-musicsync">Music Sync</a></b></td>
+    <td>Mirror a music folder from your computer or NAS to the card over Wi-Fi using SMB, SFTP or WebDAV. In <b>Library → Apps → Music Sync</b>, choose <b>Check for changes</b> before <b>Sync now</b>. Files in the destination folder that are missing from the server will be deleted. The app stores the password in plain text on the card.</td>
+    <td><a href="https://github.com/hadad95/q2-musicsync#settings">Setup</a></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/YoYoGavri/q2-tunnel">Home Tunnel</a></b></td>
+    <td>Use Snapify, Jellyfin or Plex away from home with the same server addresses. You need a tunnel server at home. Open <b>System settings → Network → Home Tunnel</b>. It runs as root to set up those addresses. If internal storage is unavailable, the private key can remain on the card and setup may fail to reload.</td>
+    <td><a href="https://github.com/YoYoGavri/q2-tunnel#set-up">Setup</a></td>
+  </tr>
+  <tr valign="top">
     <td><b><a href="https://github.com/DiamondBond/q2-langs">Languages</a></b></td>
     <td>Q2 Pod in 33 more languages (<a href="https://github.com/DiamondBond/q2-langs#languages">the list</a>), Arabic among them, picked in <b>System settings → Language</b>; Arabic, Persian and Urdu titles, and Tamil and Hindi lyrics, show in any language.</td>
     <td></td>
@@ -201,7 +211,7 @@
   </tr>
   <tr valign="top">
     <td><b>Boot logo</b></td>
-    <td>Put your own JPEG at <code>/Q2Pod/boot/boot-logo.jpg</code> on the card. It shows from the next power-on.</td>
+    <td>Put your own JPEG at <code>/.q2/boot/boot-logo.jpg</code> on the card. It shows from the next power-on.</td>
   </tr>
 </table>
 
@@ -316,6 +326,21 @@ Install these from the App Store's **Games** tab. Open Artemis from **Streaming*
     <td><b><a href="https://github.com/lampsonlnguyen/q2-dailyred">Daily Red</a></b></td>
     <td>One battle a day against RED with six random level-100 Pokémon, the same team for everyone that day. Brings no game: patch your own English Pokémon FireRed v1.0 ROM on the <a href="https://lampsonlnguyen.github.io/q2-dailyred/">patcher page</a> and copy the result into <b>.dailyred</b>.</td>
     <td><a href="https://github.com/lampsonlnguyen/q2-dailyred/blob/main/USER_GUIDE.md">Guide</a></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/Airhead">Airhead!</a></b></td>
+    <td>Drag or use the buttons to steer each bounce onto the next platform. Unlock a hero every 100 floors. Your best floor and unlocked heroes stay on the card until you remove the game.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/q2-magic8">Magic 8 Ball</a></b></td>
+    <td>Think of a yes-or-no question and press Centre to shake the ball. One of 20 answers floats into view.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/q2pinball">Q2 Pinball</a></b></td>
+    <td>Previous and Next move the flippers. Hold Play/Pause to pull the plunger back, and release it to fire. Score 100,000 points to open the gate for 30 seconds, then shoot the ball through it to escape. Centre nudges the table.</td>
+    <td></td>
   </tr>
 </table>
 

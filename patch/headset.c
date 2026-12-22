@@ -19,10 +19,12 @@ static void headset_bt_status(int event, char *address, char *name, void *data) 
         if (status == 5 && !strcmp(target, (const char *)BTLINKMAC)) {
             addBtLinkItem(address, 3);
             updateBtLinkStatus(4, target);
+            btmeta_link_changed();
             return;
         }
     }
     ((void (*)(int, char *, char *, void *))BT_STATUS_CB)(event, address, name, data);
+    btmeta_link_changed();
 }
 void headset_status_register(void) { btctl_device_status_callback(headset_bt_status, 0); }
 /* The connected (3) link, its MAC in mac[32]. */
@@ -37,6 +39,15 @@ int headset_bt_autolink(char *address) {
     char item[32];
     return pod_value(POD_BT_AUTO) && !bt_connected(item) && checkPairDev(address);
 }
+
+/* The UI thread judges a link before its receiver page is requested. A phone whose request
+ * was declined is still connected, but it isn't a headset and mustn't own playback keys. */
+static int receive_phone __attribute__((section(".scratch")));
+
+int headset_phone_link(void) {
+    return *(const volatile int *)bt_a2dp_direction == 2 || bt__recv_pageflag || receive_phone;
+}
+
 /* checkBluetoothStatus' two getBtService calls (tools/build.py BT_SERVICE): 1 the device only sends
  * (the Q2 receives), 2 it only plays (the Q2 sends), 3 both, judged by /mnt/data/bta2dpfile or by
  * who connected first. Receive Audio off: both is plays and sends-only is neither, so the receiver
@@ -44,9 +55,38 @@ int headset_bt_autolink(char *address) {
  * ponytail: a record from while it was on applies again once it is back on, until an Unpair. */
 int headset_bt_service(char *address) {
     int service = getBtService(address);
+    receive_phone = 0; /* a new link, even if the same phone reconnected during the prompt */
     if (pod_value(POD_BT_RECEIVE)) return service;
     return service == 3 ? 2 : service == 1 ? 0 : service;
 }
+
+static int receive_ready(char *mac) {
+    return g_bluetoothflag && bt_linkstatus && pod_value(POD_BT_RECEIVE) && !g_poweroff_state &&
+           g_usblink_status != 2 && airplayGetFlag() != 2 && bt_connected(mac) && strlen(mac) == 17;
+}
+
+/* on_wm_timer_dialog's one open of bluetoothrecv_page. Its init stops the player, so ask
+ * before opening it. Consume the request first: the modal dialog runs the UI loop too. */
+int headset_bt_receive(const char *page) {
+    if (bt__recv_pageflag != 1 || confirm_active()) return 0;
+    if (receive_phone) { /* repeated request on a link we already handled */
+        bt__recv_pageflag = 0;
+        return 0;
+    }
+    receive_phone = 1;
+    if (media_owner() != 1 || mclGetPlayStatus() != 2 || !qm_local_queue())
+        return navigator_to(page);
+    bt__recv_pageflag = 0;
+    char mac[32] = { 0 }, still[32] = { 0 };
+    if (!receive_ready(mac)) return 0;
+    int answer = confirm_over(tr("Receive Bluetooth audio?"), tr("Accept"), 0);
+    /* A new request belongs to a later pass. Never give it this one's answer. */
+    if (answer != 10 || !receive_phone || bt__recv_pageflag || !receive_ready(still) ||
+        strcmp(mac, still))
+        return 0;
+    return navigator_to(page);
+}
+
 /* The control thread can discover a boot reconnect before openBluetooth powers the radio. */
 int headset_bt_init(void *thread) {
     initBluetoothParam(); /* Lists must exist before callbacks; the later reset would erase links.
@@ -66,6 +106,7 @@ static struct {
     unsigned char address[14];
     int airpods;
     unsigned pods, request;
+    int ignore_play;
 } hs __attribute__((section(".scratch")));
 
 void headset_manual(void) {
@@ -408,15 +449,19 @@ void headset_ears(unsigned report) {
         if (!hs.paused) hs.want = 0; /* first report never grants auto-resume */
     }
 }
-/* Resume on connect off (navigation.c, the default): AirPods send AVRCP PLAY as their link comes
- * up. The worker finds the AVRCP input within about a second of the link (retried every fifth
- * 200 ms pass), and the headset's PLAY follows A2DP setup by a second or two, so a start within
- * CONNECT_HOLD_MS of the link is dropped; a deliberate press after that plays. */
+/* Resume on Connect off: a car can send PLAY as soon as A2DP comes up. Drop the first start
+ * only, so the driver's next press works even inside the window. Keep the full window for
+ * AirPods, which can send more than one start. A Play/Pause that pauses is never a start. */
 #define CONNECT_HOLD_MS 5000
-static int connect_hold(unsigned now) {
-    return hs.linked && now - hs.linked_at < CONNECT_HOLD_MS && !pod_value(POD_RESUME);
+static int ignore_connect_play(int code, unsigned now) {
+    if (!hs.ignore_play || now - hs.linked_at >= CONNECT_HOLD_MS || pod_value(POD_RESUME) ||
+        (code == 164 && media_playing()))
+        return 0;
+    hs.ignore_play = hs.airpods;
+    return 1;
 }
 void headset_command(int code) {
+    if (headset_button_test(code)) return;
     unsigned now = time_now_ms();
     if (hs.last_key == code && now - hs.last_at < 150) return;
     hs.last_key = code;
@@ -425,7 +470,7 @@ void headset_command(int code) {
         media_key(code == 163 ? KEY_FWD_BTN : KEY_BACK_BTN);
     else if (code == 164) {
         if (hs.paused && now - hs.paused_at < 1500) return;
-        if (connect_hold(now) && !media_playing()) return;
+        if (ignore_connect_play(code, now)) return;
         media_key(KEY_PLAY);
     } else if (code == 119 || code == 201 || code == 166) {
         if (hs.paused && now - hs.paused_at < 1500) return;
@@ -437,7 +482,8 @@ void headset_command(int code) {
             media_set_playing(0);
         }
     } else if (code == 200 || code == 207) {
-        if (hs.paused || connect_hold(now)) return; /* insertion is governed by the ear count */
+        if (hs.paused || ignore_connect_play(code, now))
+            return; /* the ear count governs insertion */
         headset_manual();
         if (!hs.known || hs.ears) media_set_playing(1);
     }
@@ -479,6 +525,7 @@ void headset_eq_poll(void) {
     hs.eq_checked = now;
 #if !M1PLUS
     crossfeed_sync(); /* the output it follows, at this poll too */
+    night_listening_sync();
 #endif
     if (!pod_value(POD_EQ_OUTPUT)) return;
     char mac[32] = { 0 };
@@ -490,7 +537,11 @@ void headset_poll(void) {
     if (now - hs.checked < 100 && !hs_woke) return;
     hs.checked = now;
     hs_woke = 0;
-    int on = g_bluetoothflag && bt_linkstatus && !bt__recv_pageflag;
+    /* Direction 2 while A2DP comes up, then pageflag 1 when ready. Neither the request
+     * nor its cancellation is a headset disconnect, even if we saw the link first. */
+    int phone = headset_phone_link();
+    if (!g_bluetoothflag || !bt_linkstatus) receive_phone = 0;
+    int on = g_bluetoothflag && bt_linkstatus && !phone;
     if (on != hs.linked) {
         ++hs.generation;
         airpods_update((airpods_t){ 0 });
@@ -498,7 +549,9 @@ void headset_poll(void) {
         hs.known = hs.paused = hs.recent_owner = 0;
         hs.linked = on;
         hs.linked_at = now;
-        if (!on && media_playing()) media_set_playing(0);
+        hs.ignore_play = on;
+        hs.last_key = 0; /* a new link's first key cannot be a repeat of the old one's */
+        if (!on && !phone && media_playing()) media_set_playing(0);
     }
     if (!on) return;
     if (!hs.running) headset_start();

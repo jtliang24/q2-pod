@@ -54,7 +54,7 @@ int remain_due(const void *info) {
  * repaint. */
 int np_beside(void) {
     if (M1PLUS) return 0; /* no Classic iPod page; its NP_IPOD_* geometry is the Q2's */
-    if (!st.np_remain || !st.np_slider || !st.np_elapsed) return 0;
+    if (!st.np_remain || !st.np_slider || !st.np_elapsed || card_rules_bar_moved()) return 0;
     int bh = widget_get_prop_int(st.np_slider, "bar_size", 8);
     return I(st.np_elapsed, W_Y) < I(st.np_slider, W_Y) + (I(st.np_slider, W_H) + bh) / 2;
 }
@@ -76,9 +76,13 @@ int np_fit_due(const void *info) {
  * seek, a pause or a rate change keeps it. */
 int np_sync(widget_t *top) {
     if (!top || top != st.np_win) return 0;
-    /* the title, as it changes: Centred's bold */
-    st.np_bold = np_centred() ? font_as(st.np_title, FONT_BOLD, 0, ROLE_NP, st.np_bold)
-                              : theme_font(st.np_title, ROLE_NP, st.np_bold);
+    /* Classic's face fits the shorter title box under the art at the box's height. */
+    if (st.np_open_layout != NP_IPOD && classic_pages() && st.np_title)
+        st.np_bold =
+            font_as(st.np_title, theme()->font[ROLE_NP], I(st.np_title, W_H), ROLE_NP, st.np_bold);
+    else
+        st.np_bold = np_centred() ? font_as(st.np_title, FONT_BOLD, 0, ROLE_NP, st.np_bold)
+                                  : theme_font(st.np_title, ROLE_NP, st.np_bold);
     unsigned at, n;
     void *r = queue_now(&at, &n);
     const char *album = now_tag(r, REC_ALBUM);
@@ -89,7 +93,7 @@ int np_sync(widget_t *top) {
     if (h != st.np_hash) {
         st.np_hash = h;
         if (r) tk_snprintf(s, sizeof s, tr("%d of %d"), pos[0] + 1, n);
-        widget_set_text_utf8(st.np_pos, s);
+        widget_set_text_utf8(st.np_pos, st.private_session ? tr("Private") : s);
         widget_set_text_utf8(st.np_album, album ? album : "");
         st.np_off = 0;
         stop_timer(&st.np_marquee); /* the next paint restarts it if the album overflows */
@@ -102,6 +106,8 @@ int np_sync(widget_t *top) {
     if (left == st.np_left) return 0;
     st.np_left = left;
     clock_text(st.np_remain, 1, left);
+    /* A moved remaining time can fall outside the slider's repaint too. */
+    if (card_rules_bar_moved()) rearm(&st.np_remain_timer, remain_due, 0);
     return 1;
 }
 #endif
@@ -310,16 +316,29 @@ void np_fill(int scrub) {
     widget_invalidate_force(st.np_slider, (void *)0);
 }
 #else
+/* Both centred layouts keep a plain track on Classic. The reflected bar fits Left alone. */
+static int thin_bar(void) {
+    return np_centred() || (st.np_open_layout == NP_ORIGINAL && classic_pages());
+}
+/* Keep even the thicker scrub inside a small slider. */
+static int track_height(int h) {
+    if (card_rules_bar_moved()) {
+        if (I(st.np_slider, W_H) < h) h = I(st.np_slider, W_H);
+        if (I(st.np_slider, W_W) < h) h = I(st.np_slider, W_W);
+    }
+    return h;
+}
 void np_fill(int scrub) {
     if (!st.np_slider) return;
     slider_fill(st.np_slider, scrub ? 0xffffffff : RGBA(accent_tone(TONE_LIGHT)));
     /* Minimal's fill is near white already: its scrub thickens the line to Classic's, as
      * Centred's does. */
     const theme_t *T = theme();
-    if (np_centred())
+    if (thin_bar())
         widget_set_prop_int(st.np_slider, "bar_size", scrub ? NP_BAR_CLASSIC : NP_BAR_MINIMAL);
     else if (T->np_scrub != T->np_bar)
-        widget_set_prop_int(st.np_slider, "bar_size", scrub ? T->np_scrub : T->np_bar);
+        widget_set_prop_int(st.np_slider, "bar_size",
+                            track_height(scrub ? T->np_scrub : T->np_bar));
     widget_invalidate_force(st.np_slider, (void *)0);
 }
 #endif
@@ -349,8 +368,8 @@ int ipod_bar(canvas_t *canvas, int x, int y, int bw, int on, int mark) {
     unsigned saved = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR), paper = scheme()->paper,
              line = track->rgb[track->n - 1];
     const stops_t side = { 2, { 0, 100 }, { line, line } };
-    bar_part(canvas, T->np_fill->n && T->schemes[accent()].label ? T->np_fill : scheme()->sel, x, y,
-             on, T->np_bar, paper);
+    bar_part(canvas, T->np_fill->n && T->schemes[accent()].label ? T->np_fill : progress_band(), x,
+             y, on, T->np_bar, paper);
     bar_part(canvas, track, x + on, y, bw - on, T->np_bar, paper);
     bar_part(canvas, &side, x, y, 1, T->np_bar, paper);
     bar_part(canvas, &side, x + bw - 1, y, 1, T->np_bar, paper);
@@ -369,7 +388,7 @@ int ipod_bar(canvas_t *canvas, int x, int y, int bw, int on, int mark) {
 /* Classic's progress bar over stock's plain one, centred in the slider as stock's, the scrub's cue
  * on it while a scrub runs; the times sit beside it (tools/ipod.py np_ipod). */
 void paint_scrubber(widget_t *w, canvas_t *canvas) {
-    if (!w || w != st.np_slider || !P(canvas, CANVAS_LCD)) return;
+    if (!w || w != st.np_slider || st.np_open_layout != NP_IPOD || !P(canvas, CANVAS_LCD)) return;
     int bw = I(w, W_W), lo = widget_get_prop_int(w, "min", 0),
         n = widget_get_prop_int(w, "max", 100) - lo,
         v = clamp_step(0, n, widget_get_prop_int(w, "value", 0) - lo);
@@ -382,7 +401,7 @@ void paint_scrubber(widget_t *w, canvas_t *canvas) {
 void paint_rows_bar(canvas_t *canvas, int x, int y, int w, int h, int fill_w) {
     const theme_t *T = theme();
     const unsigned (*rows)[NP_ROWS] = T->np_rows + 2 * ipod_light();
-    const stops_t *band = T->schemes[accent()].label ? (const stops_t *)0 : scheme()->sel;
+    const stops_t *band = T->schemes[accent()].label ? (const stops_t *)0 : progress_band();
     unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR);
     for (int j = 0; j < h && j < NP_ROWS; ++j) {
         scrub_row(canvas, rows[0][j], x, y + j, w);
@@ -405,7 +424,8 @@ void np_theme(void) {
     widget_t *glyph = st.np_win ? widget_lookup(st.np_win, "img_playstate", 1) : (void *)0;
 #endif
     const theme_t *T = theme();
-    int h = np_centred() ? NP_BAR_MINIMAL : T->np_bar;
+    int h = thin_bar() ? NP_BAR_MINIMAL : T->np_bar;
+    if (st.np_slider) h = track_height(h);
     for (unsigned i = 0; st.np_slider && i < sizeof radius / sizeof *radius; ++i)
         widget_set_prop_int(st.np_slider, radius[i], h / 2);
     if (st.np_slider) widget_set_prop_int(st.np_slider, "bar_size", h);

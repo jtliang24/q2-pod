@@ -1,5 +1,6 @@
 /* Home (docs/ipod.md): its art and the pan, the pane beside the list, its lists and their layout;
  * and Classic's Now Playing art, slanted, which shares the pan's filter. */
+#include "card_paths.h"
 #include "coverflow.h"
 
 /* Home's without a theme's pane (home_pane_paint), at 290px (stock's: 110) */
@@ -37,7 +38,7 @@ static struct {
         *row_label; /* a Streaming row's image and name widgets, found once per row */
     void *svc;      /* a card app's icon at the pane's size (pane_scaled), its name */
     char svc_name[72];
-    /* the Shortcut's card app's pane.png in the theme's look (pane_app), its file and look; look
+    /* a Home app's pane.png in the theme's look (pane_app), its file and look; look
      * -1: the file can't be drawn */
     void *app;
     char app_name[72];
@@ -60,16 +61,19 @@ static struct {
 #endif
     int clip[4]; /* the canvas clip while the art paints, restored after */
     int clipped;
-    int playing; /* Now Playing's row shown, as last laid out (queue_loaded) */
+    int playing;    /* Now Playing's row shown, as last laid out (queue_loaded) */
+    widget_t *view; /* main list's scroll view */
+    int content;    /* height of its shown rows only */
 } home __attribute__((section(".scratch")));
-extern int ipod_home(void), ipod_home_shown(void), shortcut_is_app(void),
-    home_shortcut_open(void *, event_t *), home_lib_on(void), row_preview_on(void),
-    show_q2pod(void), library_search(void);
+extern int ipod_home(void), ipod_home_shown(void), pinned_shown(void), shortcut_is_app(void),
+    home_shortcut_open(void *, event_t *), home_pinned_open(void *, event_t *), home_lib_on(void),
+    row_preview_on(void), show_q2pod(void), library_search(void);
+extern void view_still(widget_t *w);
 extern void library_rows(widget_t *list), stream_rows(widget_t *list);
 extern void home_pane_read(int *services, int *games, int *free_tenths);
 extern int msg_counting(void);
 extern unsigned flat_ink[2]; /* flat.c */
-extern const char *ipod_home_shortcut(void), *shortcut_app(void);
+extern const char *ipod_home_shortcut(void), *shortcut_app(void), *pinned_app(void);
 /* Split's menu width; the art fills the rest. */
 
 /* player_parsecover_thd writes the playing track's cover and then sets g_playcover_type, as Now
@@ -153,7 +157,8 @@ enum {
     PANE_STREAM,
     PANE_SETTINGS,
     PANE_SERVICE, /* Streaming's list: home.row's icon and name */
-    PANE_SLEEP    /* the Shortcut's Sleep Timer: Settings' icon, no caption */
+    PANE_SLEEP,   /* the Shortcut's Sleep Timer: Settings' icon, no caption */
+    PANE_PINNED   /* distinct from the Shortcut so moving between apps repaints */
 };
 static const char *const pane_icons[] = { "classic_light_note",        "classic_light_note",
                                           "classic_light_icon_note",   "classic_light_icon_stack",
@@ -165,6 +170,7 @@ static int pane_covers(void) { return home.kind <= PANE_LIBRARY && !home.pane; }
  * ink's (_l) on the light half's pane; a flat pane that doesn't follow the rows shows the note. */
 static const char *pane_art(unsigned kind, char *to, unsigned size) {
     if (kind == PANE_SLEEP) kind = PANE_SETTINGS;
+    if (kind == PANE_PINNED) kind = PANE_GAMES;
     if (!flat_pages()) return pane_icons[kind];
     const char *name = pane_icons[kind] + sizeof "classic_light_" - 1;
     if (!theme()->pane_icon_x || !tk_strcmp(name, "icon_note"))
@@ -178,8 +184,9 @@ static const char *pane_art(unsigned kind, char *to, unsigned size) {
  * that shows it. */
 static int drift_live(void) {
     widget_t *wm = window_manager();
-    return home.tw && pane_covers() && g_backlight_status && !g_lockscreen_pageflag &&
-           window_manager_get_top_window(wm) == home.win && !window_manager_is_animating(wm);
+    return !pod_value(POD_REDUCE_MOTION) && home.tw && pane_covers() && g_backlight_status &&
+           !g_lockscreen_pageflag && window_manager_get_top_window(wm) == home.win &&
+           !window_manager_is_animating(wm);
 }
 
 /* The pan's step; once it no longer shows the timer goes, and the next Home paint arms it again
@@ -806,20 +813,22 @@ static int pane_tint(void *bitmap, int look) {
     return 1;
 }
 
-/* The Shortcut row's card app's own image in its pane: pane.png in its folder, white on clear and
+/* A Home app's own image in its pane: pane.png in its folder, white on clear and
  * at most PANE_APP_PX either way, in the theme's icons' look and place (pane_tint). Read once for
  * the app and look, and again after home_counts' card read; 0 when it has none, for the Games icon.
  * ponytail: a file that isn't there is looked for at each paint until that read. */
-static int pane_app(canvas_t *canvas, int x, int y) {
+static int pane_app(canvas_t *canvas, int x, int y, const char *id) {
     const theme_t *T = theme();
     int flat = flat_pages(), look = flat ? 1 + ipod_light() : 0, w = 0, h = 0;
-    unsigned bitmap[64]; /* bitmap_t */
-    char name[72];
+    unsigned bitmap[64];                   /* bitmap_t */
     if (flat && !T->pane_icon_x) return 0; /* a flat pane that doesn't follow the rows */
-    tk_snprintf(name, sizeof name, "file:///mnt/mmc/.%s/pane.png", shortcut_app());
-    if (tk_strcmp(home.app_name, name) || (home.app_look != look && home.app_look >= 0)) {
+    if (!*id) return 0;
+    if (tk_strcmp(home.app_name, id) || (home.app_look != look && home.app_look >= 0)) {
+        char dir[APP_DIR_SIZE], name[APP_DIR_SIZE + 16];
+        card_app_dir(dir, id);
+        tk_snprintf(name, sizeof name, "file://%s/pane.png", dir);
         home.app_look = -1;
-        tk_snprintf(home.app_name, sizeof home.app_name, "%s", name);
+        tk_snprintf(home.app_name, sizeof home.app_name, "%s", id);
         if (picture_size(name + 7, &w, &h) && w && h && w <= PANE_APP_PX && h <= PANE_APP_PX &&
             !widget_load_image(home.art, name, bitmap)) {
             if (pane_tint(bitmap, look)) home.app_look = look;
@@ -856,7 +865,9 @@ void home_pane_paint(canvas_t *canvas, int x, int y, int w, int h) {
     }
     int flat = flat_pages(), light = ipod_light();
     char name[40];
-    int app = home.kind == PANE_ROCKBOX && shortcut_is_app() && pane_app(canvas, x, y);
+    int app = home.kind == PANE_PINNED ? pane_app(canvas, x, y, pinned_app())
+                                       : home.kind == PANE_ROCKBOX && shortcut_is_app() &&
+                                             pane_app(canvas, x, y, shortcut_app());
     if (!app && !widget_load_image(home.art, pane_art(home.kind, name, sizeof name), bitmap)) {
         int note = home.kind <= PANE_SHUFFLE;
         int src[4] = { 0, 0, (int)bitmap[0], (int)bitmap[1] },
@@ -912,6 +923,7 @@ void coverflow_home_row(widget_t *surface, widget_t *row, int id, int painting) 
             if (names[i] && !tk_strcmp(name, names[i])) kind = (int)i;
         /* a set without home_lib: stock's name */
         if (!tk_strcmp(name, "img_stream")) kind = PANE_STREAM;
+        if (!tk_strcmp(name, "img_pinned")) kind = PANE_PINNED;
         if (kind == PANE_ROCKBOX) { /* the Shortcut row: the Games icon, its count only for Games;
                                      * the Podcasts and Audiobooks folders, Folder's icon */
             const char *s = ipod_home_shortcut();
@@ -1090,6 +1102,8 @@ void coverflow_home_clip(widget_t *w, canvas_t *canvas, int begin) {
         home.clipped = 0;
         return;
     }
+    /* A native list layout counts hidden children again. Keep touch and wheel bounds equal. */
+    if (w == home.list && home.view) I(home.view, VIEW_CONTENT_H) = home.content;
 #if M1PLUS /* portrait: the art's panel across the top; the menus, under it, each in its own       \
               bounds */
     int clip[4], art = w == home.art;
@@ -1119,9 +1133,12 @@ int coverflow_home_owns(widget_t *w) {
 static void home_width(widget_t *w, int outer, int inner, int x, int end, int depth) {
 #if M1PLUS /* the list starts under Split's art and reaches the window's foot, scrolling its rows  \
             */
-    int top = (ipod_home() ? 0 : HOME_PH) + theme()->home_top;
-    widget_move_resize(w, I(w, W_X), depth ? I(w, W_Y) : top, depth < 2 ? outer : inner,
-                       depth ? I(w, W_H) : BOTTOM - top);
+    int top = (ipod_home() ? 0 : HOME_PH) + theme()->home_top, y = depth ? I(w, W_Y) : top;
+    if (depth == 2 && P(w, W_PARENT) == home.view) { /* the Q2's count, below */
+        y = home.content;
+        if (widget_get_visible(w)) home.content += I(w, W_H);
+    }
+    widget_move_resize(w, I(w, W_X), y, depth < 2 ? outer : inner, depth ? I(w, W_H) : BOTTOM - top);
 #else
     if (!depth) {
         int mark = card_theme_home_mark();
@@ -1132,8 +1149,12 @@ static void home_width(widget_t *w, int outer, int inner, int x, int end, int de
             x = 39;
         }
     }
-    widget_move_resize(w, I(w, W_X), depth ? I(w, W_Y) : theme()->home_top,
-                       depth < 2 ? outer : inner, I(w, W_H));
+    int y = depth ? I(w, W_Y) : theme()->home_top;
+    if (depth == 2 && P(w, W_PARENT) == home.view) {
+        y = home.content;
+        if (widget_get_visible(w)) home.content += I(w, W_H);
+    }
+    widget_move_resize(w, I(w, W_X), y, depth < 2 ? outer : inner, I(w, W_H));
 #endif
     for (unsigned i = 0, n = widget_count_children(w); i < n; ++i) {
         widget_t *child = widget_get_child(w, i);
@@ -1166,20 +1187,21 @@ void coverflow_home_layout(void) {
     /* The art goes back to the panel; Split's next paint resumes the pan. */
     stop_timer(&home.drift);
     if (!home.list) return;
-    /* Now Playing, Folder, the Shortcut and Streaming in their places (HOME_ROWS), then the hidden
-     * ones last, as the native layout includes hidden rows; hidden, they take no taps (the Shortcut
-     * would take Streaming's). ponytail: Carousel keeps Now Playing's, Folder's and Streaming's
-     * cards, as it keeps the Shortcut's (below); Now Playing's card with nothing loaded opens
-     * nothing (ringnav_playing). Building the carousel's cards again would take it out. */
-    static const char *const rows[] = { "btn_playing", "btn_folder", "btn_rockbox", "btn_stream" };
-    static const unsigned char at[] = { 0, 3, 4, 5 };
+    /* Now Playing, Folder, both shortcuts and Streaming in their places (HOME_ROWS), then the
+     * hidden ones last, as the native layout includes hidden rows; hidden, they take no taps (the
+     * Shortcut would take Streaming's). ponytail: Carousel keeps Now Playing's, Folder's and
+     * Streaming's cards, as it keeps the Shortcut's (below); Now Playing's card with nothing loaded
+     * opens nothing (ringnav_playing). Building the carousel's cards again would take it out. */
+    static const char *const rows[] = { "btn_playing", "btn_folder", "btn_rockbox", "btn_pinned",
+                                        "btn_stream" };
+    static const unsigned char at[] = { 0, 3, 4, 5, 6 };
     int shown[] = { home.playing = queue_loaded(), !pod_value(POD_HIDE_FOLDER), ipod_home_shown(),
-                    !pod_value(POD_HIDE_STREAM) };
+                    pinned_shown(), !pod_value(POD_HIDE_STREAM) };
     for (int pass = 0; pass < 2; ++pass)
-        for (int i = 0; i < 4; ++i) {
+        for (unsigned i = 0; i < sizeof at; ++i) {
             widget_t *row = widget_lookup(home.list, rows[i], 1); /* not the carousel's cards */
             if (!row || (pass && shown[i])) continue;
-            widget_restack(row, pass ? 6 : at[i]);
+            widget_restack(row, pass ? 7 : at[i]);
             if (!i && !pass) list_row_show(row, shown[i]); /* in its place: the selection's row */
             home_show(row, shown[i]);
         }
@@ -1196,10 +1218,23 @@ void coverflow_home_layout(void) {
 #if M1PLUS /* portrait: Split's menu is Full's, under the art */
     full = 1;
 #endif
+    if (shown[3])
+        widget_set_text_utf8(widget_lookup(home.list, "label_pinned", 1),
+                             addon_name_of(pinned_app()));
     if (card_home & CARD_HOME_ROWS) card_rules_home(home.list); /* a card theme's, before widths */
     int split = HOME_SPLIT_W, outer = full ? UI_W : split, inner = !full ? split : T->home_full_row,
         x = T->home_text_x, end = T->home_label_end[full];
+    home.content = 0;
     home_width(home.list, outer, inner, x, end, 0);
+    if (home.view) {
+        int end_y = home.content - I(home.view, W_H);
+        I(home.view, VIEW_CONTENT_H) = home.content;
+        /* A row can disappear during a fling or with Settings scrolled into view. */
+        view_still(home.view);
+        if (end_y < 0) end_y = 0;
+        int top = I(home.view, SCROLL_Y);
+        if (top < 0 || top > end_y) scroll_view_set_offset(home.view, 0, top < 0 ? 0 : end_y);
+    }
     if (home.sets) home_width(home.sets, outer, inner, x, end, 0);
     widget_move_resize(home.art, HOME_ART_X, 0, HOME_PW, HOME_PH);
     widget_set_visible(home.art, !mode, 0);
@@ -1441,6 +1476,7 @@ int coverflow_home(widget_t *win, void *ctx) {
 #else
     widget_on(widget_lookup(win, "img_cover_flow", 1), EVT_CLICK, coverflow_open, 0);
     widget_on(widget_lookup(win, "img_rockbox", 1), EVT_CLICK, home_shortcut_open, 0);
+    widget_on(widget_lookup(win, "img_pinned", 1), EVT_CLICK, home_pinned_open, 0);
     widget_on(widget_lookup(win, "img_settings", 1), EVT_CLICK, home_settings, 0);
 #endif
     home.win = win;
@@ -1451,6 +1487,7 @@ int coverflow_home(widget_t *win, void *ctx) {
     if (art) widget_set_sensitive(art, 0);
     widget_t *list = widget_lookup(win, "list_view_home", 1);
     home.list = list; /* a new Home window's own, so still the asset's width */
+    home.view = widget_lookup(list, "scroll_view_home", 1);
     home.sets = widget_lookup(win, "list_view_homeset", 1);
     if (home.sets) widget_set_sensitive(home.sets, 0);
 #if !M1PLUS

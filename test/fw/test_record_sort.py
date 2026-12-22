@@ -110,8 +110,9 @@ def test_the_same_questions_and_order_as_stocks_sort(fw, case):
 
 
 @pytest.mark.parametrize('start', [0, 1, 7, 15, 16])
-def test_sort_starts_at_the_first_live_row_and_leaves_the_rest_of_each_block_alone(fw, start):
-    keys = list(range(33, 0, -1))
+@pytest.mark.parametrize('n', [33, 257])  # insertion and partition scans
+def test_sort_starts_at_the_first_live_row_and_leaves_the_rest_of_each_block_alone(fw, start, n):
+    keys = list(range(n, 0, -1))
     rows = Rows(fw, keys, start=start)
     less, *_ = asker(rows, RULES['key'])
     sort(fw, rows, less)
@@ -138,7 +139,7 @@ def test_a_comparator_stock_cannot_sort_with_stays_in_the_list(fw, n, how):
     rule = {'before': lambda *_: 1, 'flip': lambda *_: next(flips) & 1}[how]
     less, asked, others, kinds = asker(rows, rule)
     sort(fw, rows, less)
-    assert asked and len(others) <= 1 and (False, False) not in kinds  # one below row 0 is ~0u, the spare's index
+    assert asked and len(others) <= 1 and (False, False) not in kinds
     rows.whole()
 
 

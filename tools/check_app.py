@@ -6,7 +6,8 @@ import stat
 import zipfile
 
 # CARD_RESERVED in patch/peq.h, and the two special ids in patch/netupdate.c.
-RESERVED = {'coverflow', 'downpic', 'q2', 'sldp', 'tidal', 'rockbox', 'themes'}
+RESERVED = {'coverflow', 'downpic', 'q2', 'sldp', 'tidal', 'art-file', 'bt', 'log', 'player', 'playing', 'scan-file',
+            'rockbox', 'themes'}
 PERSONAL = {'userdata', 'settings', 'login', 'credentials', 'token', 'tokens'}
 
 
@@ -50,7 +51,7 @@ def check(repo, path, keep=()):
         flags = set()
         for line in text.split('\n'):
             key, _, value = line.rstrip('\r').partition('=')
-            if key in ('root', 'takeover', 'game', 'lang'):
+            if key in ('root', 'takeover', 'game', 'lang', 'relocatable'):
                 if value not in ('0', '1'):
                     raise ValueError(f'Use 0 or 1 for {key}')
                 if value == '1':

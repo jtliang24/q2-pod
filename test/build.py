@@ -95,7 +95,7 @@ def boot_check():
             (r/'ran').write_text(''); (r/'order').write_text('')
             for marker in ready: marker.write_text('left by the preceding Bluetooth helpers\n')
             subprocess.run(['sh', '-c', script], check=True, env=dict(os.environ, PATH=f'{r}/bin:' + os.environ['PATH']))
-            assert config.read_bytes() == saved_config
+            assert (config.read_bytes() if config.exists() else None) == saved_config
             ran = (r/'ran').read_text().split()
             assert all(not marker.exists() if any(p.startswith(f'{r}/mnt/mmc/.') for p in ran) else marker.exists() for marker in ready)
             return ran, target.exists() and target.read_text().strip()
@@ -129,6 +129,22 @@ def boot_check():
         assert (beat/'q2-beat.log').read_text() == 'exit 0\n'
         for bad in ('x/../beat', 'Beat', 'a b', '.beat', 'beat;x'):  # an id valid_id would refuse runs nothing
             target.write_text(bad); assert boot(False, False) == (['demo'], bad.strip())
+        # A Boot to app can move before the player starts. Its working directory and environment
+        # agree on both paths, even with an older installation alongside it.
+        target.write_text('beat')
+        (beat/'q2app').write_text('takeover=1\nrelocatable=1\r\n')
+        exe(beat/'q2-beat', f'[ "$PWD" = "$Q2_APP_DIR" ] && pwd >> {r}/ran; exit 0')
+        assert boot(False, False) == ([str(beat), 'demo'], 'beat')
+        (r/'proc/mounts').write_text(f'/dev/mmcblk0p1 {r}/mnt/mmc vfat rw 0 0\n')
+        nested = r/'mnt/mmc/.q2/apps/beat'
+        assert boot(False, False) == ([str(nested), 'demo'], 'beat') and not beat.exists()
+        beat.mkdir()
+        exe(beat/'q2-beat', f'pwd >> {r}/ran')
+        (beat/'q2app').write_text('takeover=1\n')
+        assert boot(False, False) == ([str(nested), 'demo'], 'beat')
+        (nested/'q2app').write_text('takeover=1\nrelocatable=0\n')
+        assert boot(False, False) == ([str(beat), 'demo'], 'beat')
+        (r/'proc/mounts').write_text('')
         shutil.rmtree(beat)
         target.unlink()
         # a takeover app's row: the app, then Q2 Pod again, as often as it is taken; the flag is gone after
@@ -181,6 +197,15 @@ def boot_check():
         assert order(False, True, 1, q2boot=f'[ -e {r}/released ] && exit 1; touch {r}/released; exit 0') == [*shown, 'demo']
         (r/'released').unlink()
         assert order(True, True) == [*shown, 'demo']
+        # Reduce Motion (config.ini's REDUCEMOTION=1 alone): nothing of it, and Play/Pause held is read as with no GIF
+        for line, plays in (('REDUCEMOTION=1', False), ('REDUCEMOTION=0', True), ('#REDUCEMOTION=1', True), ('REDUCEMOTION=10', True)):
+            was = saved_config; saved_config = was + f'{line}\nNPANIM=1\n'.encode(); config.write_bytes(saved_config)
+            assert order(False, True, 1) == [*(shown if plays else []), *session], line
+            assert order(True, True) == [*(shown if plays else []), 'demo'], line
+            config.write_bytes(was); saved_config = was
+        config.unlink(); saved_config = None                      # no config.ini yet: as off
+        assert order(False, True, 1) == [*shown, *session]
+        saved_config = was; config.write_bytes(was)
         for bad in ('c\nwave.gif', '../x\n', ''):                 # a slot BOOT_GIF can't name: nothing shown
             mark.write_text(bad); assert order(False, True, 1) == session
         # a frame that hangs: the whole run is killed at its bound (0.1 s a frame in the slot plus 0.5 s here) and the boot
@@ -466,6 +491,55 @@ def mount_check():
     print('Card mount: for the card apps\' uid, else as stock mounts it, and stock\'s own lines after a failed q2mount, passed.')
 mount_check()
 
+def row_guards(path, stock, payload):
+    """Reject a changed delay slot, skipped copy or cleanup even on an otherwise matching player."""
+    import build
+    syms = build.symbols(path) | build.PRIVATE_FUNCTIONS
+    lw = {name: 0x8f990000 | offset & 0xffff for name, offset in build.got(path, syms).items()}
+
+    def rejects(patch, sites, *args):
+        patch(bytearray(stock), lw, *args)
+        for site in sites:
+            image = bytearray(stock)
+            image[build.fileoff(image, site)] ^= 1
+            try:
+                patch(image, lw, *args)
+            except ValueError as error:
+                assert 'unexpected' in str(error)
+            else:
+                raise AssertionError(f'{patch.__name__} accepted changed instruction at {site:#x}')
+
+    sort_sites = [build.word(stock, build.GP - 32736) - 1180]  # snprintf's "%s"
+    for at in build.CUE_SORT_PATHS:
+        sort_sites.extend(range(at, at + 156, 4))
+    for start, _, _, _, key, jp in build.SORT_DIGITS:
+        setup = start - (264 if key == 'title' else 160)
+        sort_sites.extend(range(setup, start, 4))
+        sort_sites.extend(setup - d for d in ((4,) if key == 'folder' else (92, 68, 64, 60, 56)))
+        sort_sites.extend(range(start, start + (352 if key == 'folder' and not jp else 348), 4))
+    rejects(build.patch_sort_digits, sort_sites, syms, payload)
+    pin = syms['utf8_to_pinyin']
+    rejects(build.patch_pinyin, [*range(pin + 24, pin + 40, 4),
+                                 *(at + i for at in build.PINYIN_APPENDS
+                                   for i in range(0, 44 if at == build.PINYIN_APPENDS[-1] else 48, 4))], syms)
+    # Include every owned field's null test, copy and delay slots in both deque types.
+    owned = [site for first, count in build.DEQUE_STRINGS for site in range(first - 12, first + count*64 - 12, 4)]
+    rejects(build.patch_deque_strings, owned + [site for size, at, release, *_ in build.QUEUE_ROWS
+                                                for site in (size + 20, at + 56 + 10*64 + 48, release, release + 16)])
+    # Folder view's name copy follows the loop back. Check every skipped instruction too.
+    covers = []
+    for size, _, field, _, _, back, _ in build.COVER_ROWS:
+        covers.extend(range(size, size + 24, 4))
+        covers.extend(range(size + 72, back + (112 if field == 'REC_NAME' else 8), 4))
+    rejects(build.patch_cover_rows, covers)
+    listing = [build.word(stock, build.GP - 32736) - 18096, build.DIRECTORY_FREE]
+    listing.extend(range(build.M3U_STRINGS[0], build.M3U_STRINGS[-1] + 16, 4))
+    for name, start, path_copy, _ in build.DIRECTORY_STRINGS:
+        listing.extend(range(name, name + 52, 4))
+        listing.extend((name + 64, name + 68))
+        listing.extend(range(start, path_copy + 56, 4))
+    rejects(build.patch_listing_strings, listing, syms, payload)
+
 def library_queries(stock, demo):
     """V1.39's format strings in place. Its existence callback wants 18 columns and only needs one row."""
     import sqlite3
@@ -541,6 +615,64 @@ def pressure_filter(module):
             assert read(dev) is None  # the remote's extra BTN_TOUCH release
             assert u.mem_read(dev+36, 4) == b'XXXX'
 
+def aic_clocks(module):
+    """Run the packaged aic_startup and aic_shutdown with the kernel clock calls recorded."""
+    import struct
+    from unicorn import Uc, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_HOOK_CODE
+    from unicorn.mips_const import UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_RA, UC_MIPS_REG_SP, UC_MIPS_REG_V0
+
+    text, data, dai, stream = 0x10000, 0x20000, 0x30000, 0x31000
+    u = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32)
+    u.mem_map(text, 0x50000)
+    u.mem_write(text, module[0x70:0x70+0x2330])
+    # V1.39 .rel.text. Resolve the HI16 and LO16 of each clock call and aic_datas.
+    rate, prepare, enable, disable, unprepare = range(0x40000, 0x40050, 16)
+    symbols = {139: rate, 146: prepare, 153: data, 181: disable, 192: enable, 196: unprepare}
+    for off, info in struct.iter_unpack('<II', module[0x4d58:0x5db0]):
+        if (0x540 <= off < 0x5cc or 0x13c0 <= off < 0x1574) and info >> 8 in symbols:
+            base = symbols[info >> 8]
+            u.mem_write(text+off, struct.pack('<H', {5: base >> 16, 6: base & 0xffff}[info & 255]))
+    calls = []
+    def call(cpu, address, size, ctx):
+        calls.append((address, cpu.reg_read(UC_MIPS_REG_A0)))
+        cpu.reg_write(UC_MIPS_REG_V0, -5 if calls[-1] == fail else 0)
+        cpu.reg_write(UC_MIPS_REG_A0, 0)  # caller-saved
+    for address in (rate, prepare, enable, disable, unprepare):
+        u.mem_write(address, struct.pack('<II', 0x03e00008, 0))  # jr ra; nop
+        u.hook_add(UC_HOOK_CODE, call, begin=address, end=address)
+    def run(entry):
+        u.reg_write(UC_MIPS_REG_A0, stream)
+        u.reg_write(UC_MIPS_REG_A1, dai)
+        u.reg_write(UC_MIPS_REG_RA, 0x50000)
+        u.reg_write(UC_MIPS_REG_SP, 0x5fff0)
+        u.emu_start(text+entry, 0x50000, count=300)
+        assert u.reg_read(UC_MIPS_REG_SP) == 0x5fff0
+        return u.reg_read(UC_MIPS_REG_V0)
+    gate, rx, tx = 1, 2, 3
+    u.mem_write(dai+4, struct.pack('<I', 1))
+    u.mem_write(data+256+212, struct.pack('<3I', gate, rx, tx))
+    for direction, clk in enumerate((tx, rx)):
+        u.mem_write(stream+48, struct.pack('<I', direction))
+        take = [(prepare, clk), (enable, clk), (prepare, gate), (enable, gate)]
+        drop = [(disable, clk), (unprepare, clk)]
+        fail = None
+        for freq in (0, 44100):
+            # Stock changes rate on playback with sys_freq set, capture with it clear.
+            u.mem_write(data+256+232+16*direction, struct.pack('<I', freq))
+            before = [(rate, clk)] if bool(freq) != direction else []
+            calls.clear()
+            assert run(0x13c0) == 0
+            assert calls == before + take
+            calls.clear()
+            run(0x540)
+            assert calls == [(disable, gate), (unprepare, gate)] + drop
+        u.mem_write(data+256+232+16*direction, struct.pack('<I', direction))
+        for i, cleanup in enumerate(([], [(unprepare, clk)], drop, [(unprepare, gate)] + drop)):
+            fail = take[i]
+            calls.clear()
+            assert run(0x13c0) == 0xfffffffb  # -EIO
+            assert calls == take[:i+1] + cleanup
+
 def dac_filter(module):
     """Run V1.39's relocated dac_set_filter with I²C transfers and msleep recorded."""
     import struct
@@ -611,6 +743,7 @@ def validate_assets(directory):
     assert manifest['payload_room'] == SCRATCH - BASE - (directory/'patch.bin').stat().st_size
     assert manifest['state_room'] == SCRATCH + SCRATCH_MAX - payload_symbols['__scratch_end']
     assert manifest['rootfs_room'] == (directory/'stock.squashfs').stat().st_size - (directory/'rootfs.squashfs').stat().st_size - ROOTFS_FREE_MIN
+    row_guards(directory/'stock-demo', stock, payload_symbols)
     library_queries(stock, demo)
     from build import patch_timezones, TIMEZONES, CJK, english_ui
     zones = bytearray(stock)
@@ -673,7 +806,7 @@ def validate_assets(directory):
         return pages[key]
     # Stock's other executables and libraries ship their .pdr zeroed too (build.py zero_pdr), each otherwise stock's;
     # hciplayer's, patched, too.
-    from build import zero_pdr, DAC_CODEC, patch_dac_filter, PTHRES, patch_pthres
+    from build import zero_pdr, DAC_CODEC, patch_dac_filter, AIC, patch_aic_clocks, PTHRES, patch_pthres
     for rel in ('usr/bin/shairport', 'release/bin/libawtk.so', 'usr/lib/libasound.so.2.0.0'):
         old = read('stock.squashfs', rel)
         assert read('rootfs.squashfs', rel) == zero_pdr(old, rel) != old, rel
@@ -708,7 +841,7 @@ def validate_assets(directory):
     patched_ui = set(UI_ASSETS)
     assert set(changed) == {ui+p for p in patched_ui | set(STOCK_ROWS) | chinese} | {
         'release/assets/default/raw/styles/'+p for p in AUDIT['styles']} | {
-        xx+n for n in SETTINGS_ICONS | QUIET_ICONS | STATUS_ICONS | ART_PLACEHOLDERS} | {'release/assets/default/raw/strings/en_US.bin', FONT, TAG_C, TAGLIB, DAC_CODEC, PTHRES, *WEB} | {
+        xx+n for n in SETTINGS_ICONS | QUIET_ICONS | STATUS_ICONS | ART_PLACEHOLDERS} | {'release/assets/default/raw/strings/en_US.bin', FONT, TAG_C, TAGLIB, DAC_CODEC, AIC, PTHRES, *WEB} | {
         'usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')} | {
         xx+n for n in STOCK_NAMED_ICONS}
     master = (ROOT/'assets/icons/default_album_home.png').read_bytes()
@@ -742,6 +875,10 @@ def validate_assets(directory):
     assert changed[DAC_CODEC] == dict(original_sha256=sha(old), sha256=sha(new))
     assert new == patch_dac_filter(old) and len(new) == len(old)
     dac_filter(new)
+    old, new = read('stock.squashfs', AIC), read('rootfs.squashfs', AIC)
+    assert changed[AIC] == dict(original_sha256=sha(old), sha256=sha(new))
+    assert new == patch_aic_clocks(old) and len(new) == len(old)
+    aic_clocks(new)
     old, new = read('stock.squashfs', PTHRES), read('rootfs.squashfs', PTHRES)
     assert changed[PTHRES] == dict(original_sha256=sha(old), sha256=sha(new))
     assert new == patch_pthres(old) and len(new) == len(old)
@@ -757,6 +894,8 @@ def validate_assets(directory):
     for path in WEB:  # Wi-Fi transfer's page: English, folder uploads
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == patch_web(path, old)
+        if path.endswith('/jquery.fileupload.js'):
+            assert re.search(rb'\bfile,\s*file\.uploadName \|\| file\.name\s*\);', new)  # raw filename in FormData.append
         assert changed[path] == dict(original_sha256=sha(old), sha256=sha(new))
     q2cgi = (ROOT/'assets/web/q2cgi').read_bytes()  # the safe file-manager CGI replaces all five stock CGIs
     for n in ('create', 'delete', 'list', 'download', 'upload'):
@@ -1178,7 +1317,7 @@ def validate_assets(directory):
             assert shade[1] == [x, y + BC_ART - 50, BC_ART, 50] and shade[2] == decode(original)[3][1][2]
             assert title[1] == [x + BC_TITLE_PAD, y + BC_ART - 50 + 11, BC_ART - 2 * BC_TITLE_PAD, 28] and title[2] == decode(original)[3][2][2]
             continue
-        if short == HOME_PAGE:  # seven rows with the stock names, beside the art; bytes equal patch_asset above
+        if short == HOME_PAGE:  # eight rows with the stock names, beside the art; bytes equal patch_asset above
             art, (lv, lg, _, [sv]), (sl, sg, sp, [ss]), *carousel = root[3]
             assert lv == 'list_view' and sv[0] == 'scroll_view' and art[2]['name'] == 'img_homeart'
             # The Settings list: stock's Playback and System setting rows (stock binds them; their
@@ -1197,7 +1336,7 @@ def validate_assets(directory):
                 # Labels end before the chevron's glyph; longer ones scroll (only_focus) or end in an ellipsis.
                 assert label[1][0] + label[1][2] == image[1][2] - HOME_LABEL_END and label[1][2] >= 100
                 assert label[2]['only_focus'] == 'true' and label[2]['ellipses'] == 'true'
-            assert [r[3][0][2].get('text') for r in sv[3]] == [None, 'Library', 'Cover Flow', None, 'Rockbox', None, 'Settings']
+            assert [r[3][0][2].get('text') for r in sv[3]] == [None, 'Library', 'Cover Flow', None, 'Rockbox', None, None, 'Settings']
             assert lg == [0, HOME_TOP, HOME_LIST_W, 7*SET0.home_row] and HOME_TOP + 7*SET0.home_row <= BOTTOM - HOME_TOP
             # Home: Carousel's: stock's carousel and arrows after the lists, hidden and taking no taps
             # until chosen (coverflow_home_layout); its cards stock's in their places, Library's label

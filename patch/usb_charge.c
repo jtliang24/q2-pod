@@ -9,6 +9,7 @@ static struct {
     int ready, cable, requested, have_request, applied, have_applied;
     int never;     /* Q2POD DACCHARGENEVER: Off held from the cable's first moment, not stock's */
     widget_t *row; /* Power's USB DAC Charging label, while that page is built */
+    unsigned unplugs; /* Full Charge Once must see even a reconnect between UI passes */
 } usb_charge __attribute__((section(".scratch")));
 
 #if M1PLUS
@@ -103,11 +104,15 @@ int ringnav_usb_config(void) {
 int ringnav_usb_detect(void) {
     int result = stock_usb_detect_trampoline();
     pthread_mutex_lock(usb_charge.mutex);
+    if (usb_charge.cable == 1 && result != 1)
+        __atomic_fetch_add(&usb_charge.unplugs, 1, __ATOMIC_RELAXED);
     usb_charge.cable = result;
     charge_apply(0);
     pthread_mutex_unlock(usb_charge.mutex);
     return result;
 }
+
+unsigned usb_unplugs(void) { return __atomic_load_n(&usb_charge.unplugs, __ATOMIC_RELAXED); }
 
 int ringnav_usb_status(void) {
     /* A mode change must inhibit before stock starts the DAC gadget, not a poll later. */

@@ -10,7 +10,7 @@ import struct
 import pytest
 
 import host
-from conftest import O, rgba
+from conftest import O, Deques, rgba
 from test_card_theme import DST, INDEX, STYLES, TRY, card, parse, start, theme_file  # noqa: F401 (card: a fixture)
 from test_coverflow import Bitmaps, Home
 from test_coverflow import Ui as HomeUi
@@ -132,7 +132,8 @@ def studio_rules(data):
         elif word == 'size' and 'CR_SIZE' not in acts:
             w, h, flags = v[0], v[1], flags | SIZE
         elif word == 'size':
-            least, (bw, bh) = 12 if 'CR_FONT' in acts else 40, box
+            bw, bh = box
+            least = 12 if 'CR_FONT' in acts else 4 if rest[0] in ('slider_play', 'slider_vol') else 40
             if 'CR_SQUARE' in acts:
                 v, bw, bh = [min(v)] * 2, min(bw, bh), min(bw, bh)
             w, h, flags = min(max(v[0], least), max(bw, least)), min(max(v[1], least), max(bh, least)), flags | SIZE
@@ -175,7 +176,7 @@ def test_rules_take_what_the_studios_reader_takes(fw, cr_fields):
                            f'font  {name} {n()}', f'Hide {name}', f' hide {name}', f'hide {name} ', f'move\t{name} {n()} {n()}',
                            f'text {name}', f'text {name} ', f'text  {name} {t()}', f'text\t{name} {t()}', 'accent #c04a8a', 'end'])
     ends, seen, refused, arts = ['\n', '\n', '\n', '\r\n', '\r\r\n'], set(), 0, set()
-    for _ in range(6000):
+    for _ in range(8000):
         head, tail = rng.choice(['q2theme 1'] * 9 + ['q2theme 2']), rng.choice(['end'] * 9 + ['End'])
         parts = [head, f'page {rng.choice(pages[:3])}', *(line() for _ in range(rng.randrange(12))), tail]
         data = ''.join(part + rng.choice(ends) for part in parts).encode('latin-1')
@@ -386,6 +387,20 @@ def test_the_art_stays_square_and_takes_its_glyph_and_spinner(page):
     assert p.ui.screen(p.w['image_wait']) == (223, 149, 54, 54)  # the spinner too, a child of the window
 
 
+@pytest.mark.parametrize('t, height', [(MINIMAL, 290), (MODERN, 290), (COMPACT, 294)])
+def test_left_bars_and_times_keep_their_boxes_across_duration_changes(fw, page, st, t, height):
+    p = page(b'move label_playtime 20 120', b'size label_ipod_remain 50 12', b'move label_ipod_remain 400 400',
+             b'move slider_play 100 400', b'size slider_play 120 3', t=t)
+    p.ui.ints[p.w['slider_play'], b'max'] = 7200
+    fw.fn('np_fit_due', C.c_int, C.c_void_p)(None)
+    fw.fn('np_fill', None, C.c_int)(1)
+    assert p.box('label_playtime') == (20, 120, 80, 16)
+    assert p.box('label_ipod_remain') == (325, height - 12, 50, 12)
+    assert p.box('slider_play') == (100, height - 4, 120, 4)
+    assert p.ui.ints[p.w['slider_play'], b'bar_size'] == 4
+    assert fw.fn('np_beside', C.c_int)() == 0
+
+
 def test_a_hidden_art_hides_its_glyph_through_np_theme(fw, page):
     """Modern shows the play-state glyph (np_state_op 255): over a hidden art it would be an orphan, and the art's tap."""
     p = page(b'hide img_cover', t=MODERN)
@@ -402,9 +417,11 @@ def test_the_heart_moves_before_its_fill(page):
 
 
 @pytest.mark.parametrize('t', [MINIMAL, MODERN], ids=['minimal', 'modern'])
-def test_centred_now_playing_takes_none(fw, page, t):
+@pytest.mark.parametrize('layout', [1, 2])
+def test_centred_now_playing_takes_none(fw, page, t, layout):
     p = page(b'hide img_cover', b'move img_fav 0 0', b'font scrlabel_title 40', b'color scrlabel_title #123456',
-             t=t, NPCENTRED=1)
+             b'move slider_play 0 0', b'size label_playtime 20 12', t=t, NPCENTRED=layout)
+    assert p.box('slider_play') == (21, 233, 333, 44) and p.box('label_playtime') == (46, 265, 80, 16)
     assert p.box('img_fav') == (303, 133, 50, 50) and p.ui.shown.get(p.w['img_cover'], 1) == 1
     assert p.calls('widget_set_sensitive', 'img_cover') == [] and p.calls('widget_set_opacity', 'img_cover') == []
     assert p.calls('widget_set_opacity', 'img_playstate') == [t['np_state_op']]  # Centred's glyph, its art showing
@@ -546,7 +563,8 @@ class HomePage:
         self.ui = ui = HomeUi(fw)
         self.win = ui.make(0, 'window', 0, 30, 375, 290)
         ui.make(self.win, 'image', 0, 0, 375, 290, name='img_homeart')
-        self.view = ui.make(ui.make(self.win, 'list_view', 0, 0, 188, 273, name='list_view_home'), 'scroll_view', 0, 0, 188, 273)
+        self.view = ui.make(ui.make(self.win, 'list_view', 0, 0, 188, 273, name='list_view_home'), 'scroll_view', 0, 0, 188, 273,
+                            name='scroll_view_home')
         self.rows, self.labels = {}, {}
         for i, name in enumerate(HOME_ROWS):
             self.rows[name] = ui.make(self.view, 'view', 0, 39 * i, 188, 39, name=name)
@@ -590,15 +608,39 @@ def test_hidden_rows_go_last_in_order_and_take_no_taps(fw, home, t):
     order, the rest in it; that holds at the next layout, Rockbox there now. Today's restack alone puts the Shortcut row
     at its fixed index, among rows a rule sent last."""
     h = home(b'hide btn_playing', b'hide btn_stream', t=t, SHORTCUT=0, HIDEFOLDER=1)
-    hidden = ['btn_playing', 'btn_folder', 'btn_rockbox', 'btn_stream']
+    hidden = ['btn_playing', 'btn_folder', 'btn_rockbox', 'btn_pinned', 'btn_stream']
     assert h.order() == ['btn_localmusic', 'btn_coverflow', 'btn_settings', *hidden]
     for name, row in h.rows.items():
         assert h.ui[row].visible == h.ui[row].sensitive == (name not in hidden), name
     assert {w for w, v, *_ in (a for _, a in fw.calls('widget_set_opacity')) if not v} >= {h.rows['btn_playing'], h.rows['btn_stream']}
     h.rockbox = True
     fw.fn('coverflow_home_layout', None)()
-    assert h.order() == ['btn_localmusic', 'btn_coverflow', 'btn_rockbox', 'btn_settings', 'btn_playing', 'btn_folder', 'btn_stream']
+    assert h.order() == ['btn_localmusic', 'btn_coverflow', 'btn_rockbox', 'btn_settings', 'btn_playing', 'btn_folder', 'btn_pinned', 'btn_stream']
     assert h.ui[h.rows['btn_rockbox']].visible and h.ui[h.rows['btn_rockbox']].sensitive
+
+
+@pytest.mark.parametrize('shortcut, hide', [(7, False), (11, False), (7, True), (11, True)])
+def test_pinned_row_follows_the_card_and_its_own_theme_rules(fw, mcl, home, shortcut, hide):
+    fw.var('fw_ctx_mcl_pdeqplaylist', C.c_void_p).value = Deques(fw).new([1])
+    h = home(b'font btn_pinned 22', b'text btn_pinned Wrong', b'hide btn_pinned' if hide else b'',
+             SHORTCUT=shortcut, PINNED_APP='rockbox')
+    pin = h.rows['btn_pinned']
+    height = C.c_int.from_address(h.view + O['VIEW_CONTENT_H'])
+    offset = C.c_int.from_address(h.view + O['SCROLL_Y'])
+    fw.mock('scroll_view_set_offset', lambda w, x, y, *_: setattr(offset, 'value', y))
+    for present in (True, False, True):
+        h.rockbox = present
+        fw.fn('coverflow_home_layout', None)()
+        shown = present and not hide
+        assert h.ui[pin].visible == h.ui[pin].sensitive == shown
+        if shown:
+            assert h.text('btn_pinned') == 'rockbox' and h.fonts('btn_pinned') == dict.fromkeys(SIZES, 22)
+        rows = [n for n in HOME_ROWS if (n != 'btn_rockbox' or shortcut != 11) and (n != 'btn_pinned' or shown)]
+        assert [n for n in h.order() if h.ui[h.rows[n]].visible] == rows
+        assert height.value == 39 * len(rows)
+        assert offset.value == 0
+        if len(rows) == 8:
+            offset.value = 39  # Settings at the bottom when the card goes away
 
 
 def test_home_words_come_before_home_width(fw, home):
@@ -708,7 +750,7 @@ def test_no_home_rule_lays_home_out_as_with_no_rule(fw, home, card, t, file):
         return [(name, arguments(name, a)) for name, a in fw.calls() if name != 'timer_remove']  # the last timer's id
     alone = layout()
     assert {C.string_at(a[1]) for name, a in alone if name == 'widget_lookup'} == {b'btn_playing', b'btn_folder', b'btn_rockbox',
-                                                                                     b'btn_stream', b'label_rockbox'}
+                                                                                     b'btn_pinned', b'btn_stream', b'label_rockbox'}
     card.files[DST] = file
     fw.fn('card_theme_load', None)()
     assert fw.var('card_home', C.c_int).value == 0 and layout() == alone
@@ -760,6 +802,14 @@ class Art:
 @pytest.fixture
 def art(fw, home):
     return lambda line, pictures, **keys: Art(fw, home, line, pictures, **keys)
+
+
+@pytest.mark.parametrize('new,folder', [(picture(), '.q2'), (b'cut', 'Q2Pod')])
+def test_studio_prefers_a_usable_moved_picture(fw, art, new, folder):
+    a = art(b'homeart 5 j', {1: picture()})
+    a.h.card.files['/mnt/mmc/.q2/images/art01.jpg'] = new
+    a.paint(0)
+    assert f'file:///mnt/mmc/{folder}/images/art01.jpg' in a.bitmaps.loads
 
 
 def test_homeart_keeps_positional_numbers_over_jpegs(fw, art, cr_fields):

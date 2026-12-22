@@ -45,6 +45,23 @@ def load(fw, card, data, theme='compact', **config):
     return start(fw, THEME=INDEX[theme], **config)
 
 
+@pytest.mark.parametrize('layout', [0, 1, 2])
+def test_only_left_uses_the_card_volume_track_and_clears_the_original_bar(fw, card, st, world, layout):
+    from test_nav_paint import volume, vol_paint
+    load(fw, card, theme_file(b'page playing_page', b'move slider_vol 500 500', b'size slider_vol 100 20'),
+         'minimal', NPCENTRED=layout)
+    dialog, vol, _ = volume(fw, world, st, 50, under='playing_page', np=True)
+    st('np_open_layout').value = layout
+    world.box(st('np_win', C.c_void_p).value, 0, 30, 375, 290)
+    canvas = vol_paint(fw, dialog)
+    if layout == 0:
+        assert (66, 283, 243, 4, rgba(0)) in canvas.fills  # the entire progress track
+        assert world.at(vol) == (0, 30, 375, 290)
+        assert [r for r, *_ in canvas.rounded] == [(275, 316, 100, 4), (275, 316, 50, 4)]
+    else:
+        assert canvas.rounded[0][0] == (66, 283, 243, 4)
+
+
 # The reader
 def test_the_level_2_lines_are_read_as_written(fw, ct):
     assert parse(fw, ALL_LINES) == 1
@@ -158,6 +175,55 @@ def test_every_stated_colour_is_kept_as_stated(fw, card, ct, st, scheme_at):
     assert tones[0] == tones[1] == tones[4] == 0xb8471f
     assert fw.var('card_home', C.c_int).value & 1  # caps home: card_rules_home runs at Home's layout
     assert fw.fn('card_theme_on', C.c_int)() == 1 and fw.var('card_home', C.c_int).value & 1  # the tick keeps it
+
+
+def test_raw_keeps_only_explicit_colours_and_resets_on_the_next_load(fw, card, ct, scheme_at):
+    lines = (b'color bg #686868', b'color text #696969', b'color muted #676767', b'color bar #777777',
+             b'color bar-text #787878', b'accent #ffeecc Gold', b'accent #ffffff White', b'color select-text #ffffee')
+    load(fw, card, theme_file(*lines, b'color raw'))
+    assert row(fw, scheme_at, 'paper', 'ink', 'muted', 'sel_text') == [0x686868, 0x696969, 0x676767, 0xffffee]
+    assert [ink[0] for ink in flat(fw)] == [0x696969, 0x676767]
+    assert col(ct)[5] == 1 << 24 | 0x787878
+    assert ct('tones', C.c_uint * 5)[0] == 0xffeecc
+    assert fw.fn('card_theme_accent_rgb', C.c_uint, C.c_int)(1) == 0xffffff
+    fw.fn('card_theme_accent_pick', None, C.c_int)(1)
+    assert ct('tones', C.c_uint * 5)[0] == 0xffffff and col(ct)[3] == 1 << 24 | 0xffffee
+    assert row(fw, scheme_at, 'sel_text') == [0xffffee]
+    card.files[DST] = theme_file(*lines, b'color raw extra')
+    fw.fn('card_theme_load', None)()
+    assert ct('bg').value != 1 << 24 | 0x686868
+    paper, ink = row(fw, scheme_at, 'paper', 'ink')
+    assert paper == ct('bg').value & 0xffffff and ratio(paper, ink) >= 3
+    assert ratio(ct('tones', C.c_uint * 5)[0], 0xffffff) >= 3
+
+
+def test_removing_a_raw_theme_restores_the_base_palette(fw, card, st):
+    load(fw, card, theme_file(b'color raw', b'color bg #686868', b'accent #ffffff'))
+    del card.files[DST]
+    fw.fn('card_theme_load', None)()
+    assert not fw.fn('card_theme_on', C.c_int)() and not st('card_page').value
+
+
+def test_raw_keeps_default_text_readable_on_a_pale_accent_and_bar(fw, card, scheme_at, ct):
+    load(fw, card, theme_file(b'color raw', b'color bg #101010', b'accent #ffffff', b'color bar #ffffff'))
+    assert ratio(row(fw, scheme_at, 'sel_text')[0], 0xffffff) >= 3
+    assert ratio(col(ct)[5] & 0xffffff, 0xffffff) >= 3
+
+
+def test_raw_keeps_a_bright_green_page_and_fits_missing_text_colours(fw, card, scheme_at):
+    load(fw, card, theme_file(b'color raw', b'color bg #00d000'))
+    paper, ink, muted = row(fw, scheme_at, 'paper', 'ink', 'muted')
+    assert paper == 0x00d000 and ratio(paper, ink) >= 3 and ratio(paper, muted) >= 3
+    assert all(ratio(FLAT_REST[0], colours[0]) >= 3 for colours in flat(fw))
+
+
+def test_raw_accents_without_a_background_still_fit_the_default_selection_text(fw, card, scheme_at, ct):
+    load(fw, card, theme_file(b'color raw', b'accent #9c9c9c Grey', b'accent #111111 Black'))
+    for i, accent in enumerate((0x9c9c9c, 0x111111)):
+        if i:
+            fw.fn('card_theme_accent_pick', None, C.c_int)(i)
+        assert ct('tones', C.c_uint * 5)[0] == accent
+        assert ratio(accent, row(fw, scheme_at, 'sel_text')[0]) >= 3
 
 
 def test_without_a_page_colour_level_2_is_skipped(fw, card, ct, st, scheme_at):

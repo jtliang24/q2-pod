@@ -694,7 +694,7 @@ class CardApps:
     app served here listens on its page's socket half a second after it starts."""
     def __init__(self, w):
         self.w, self.started = w, {}
-        w.shell.hook(r'/bin/sh /mnt/mmc/\.([a-z0-9-]+)/run', self.run)
+        w.shell.hook(r'Q2_APP_DIR=/mnt/mmc/\.[a-z0-9-]+ /bin/sh /mnt/mmc/\.([a-z0-9-]+)/run', self.run)
         w.shell.hook(r'kill [0-9]+ 2>/dev/null \|\| rm -f (/tmp/q2-[a-z0-9-]+)', lambda m: w.card.drop(m[1]))
 
     def run(self, m):
@@ -820,9 +820,9 @@ def test_network_update_checks_downloads_and_hands_the_tar_to_stocks_tf_update(w
     assert seen == ['Downloading 25%', 'Downloading 50%', 'Downloading 75%', 'Downloading 100%']
     assert w.card.files[TAR] == UPDATE_TAR and PART not in w.card.files
     assert page.text == 'tr:update_online' and not w.ui.toasts
-    # the part whole on the card, renamed, and the rename's entry on the card, before stock flashes it
+    # The whole part, the final file and its directory entry precede the stock handoff.
     steps = [e for e in w.log if e[0] in ('fsync', 'rename', 'fwupdate_tf')]
-    assert steps == [('fsync', PART), ('rename', PART, TAR), ('fsync', '/mnt/mmc'), ('fwupdate_tf',)]
+    assert steps == [('fsync', PART), ('rename', PART, TAR), ('fsync', TAR), ('fsync', '/mnt/mmc'), ('fwupdate_tf',)]
     assert w.net.asked == [LATEST, API + NEWER, ASSET]
     assert w.card.reads[PART] == 3 and '/tmp/q2-update.json' not in w.card.files  # sized for the room, sized to carry on (none yet), then read back once
     held = w.calls('reset_poweroptions_timer')
@@ -971,7 +971,7 @@ def test_a_worker_done_before_pthread_create_returns_is_still_reported(w):
 
 LIST_URL = 'https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list'
 THEMES_URL = 'https://raw.githubusercontent.com/DiamondBond/q2-pod-themes/main/themes.list'  # asked after it, for the Themes tab
-STAGING = '/mnt/mmc/.q2/staging'
+STAGING = '/mnt/mmc/.q2/store/staging'
 
 
 def api(repo):
@@ -1055,8 +1055,8 @@ class AppStore:
 def installed(w, tag='1.0', extra=None, sources='me/q2-foo Foo\n'):
     """Foo as an install left it, with what it saved since."""
     for name, data in {'.foo/q2-foo': b'binary 1', '.foo/q2app': b'name=Foo\n', '.foo/run': b'#!/bin/sh\n',
-                       '.q2/apps/foo.files': b'.foo/q2-foo\n.foo/q2app\n.foo/run\n', '.q2/apps/foo.tag': tag.encode(),
-                       '.q2/sources.list': sources.encode(), **(extra or {})}.items():
+                       '.q2/store/apps/foo.files': b'.foo/q2-foo\n.foo/q2app\n.foo/run\n', '.q2/store/apps/foo.tag': tag.encode(),
+                       '.q2/store/sources.list': sources.encode(), **(extra or {})}.items():
         w.card.put('/mnt/mmc/' + name, data, count=False)
 
 
@@ -1076,7 +1076,7 @@ def test_the_app_store_lists_installs_and_streaming_finds_the_app(w):
     w.ui.run(500)
     assert store.rows() == [('Foo', 'Install')] and w.net.asked == [LIST_URL, THEMES_URL]
     assert not w.ui.toasts  # nothing installed to update, and the opening check isn't Check for Updates
-    assert w.card.files['/mnt/mmc/.q2/sources.list'] == b'me/q2-foo Foo\n'  # the page's list offline
+    assert w.card.files['/mnt/mmc/.q2/store/sources.list'] == b'me/q2-foo Foo\n'  # the page's list offline
     store.press('Foo')
     shown.append(store.detail('Foo'))
     w.shell.watch = lambda cmd: (w.ui.run(500), shown.append(store.detail('Foo')))
@@ -1087,9 +1087,9 @@ def test_the_app_store_lists_installs_and_streaming_finds_the_app(w):
     assert len(percents) == len(stages[1:-2]) and percents == sorted(percents) and percents[-1] == 100
     assert w.ui.toasts == ['Foo is ready in Streaming'] and store.rows() == [('Foo', 'Installed')]
     card = w.card.tree()
-    assert set(card) == FOO_FILES | {'.q2/apps/foo.files', '.q2/apps/foo.tag', '.q2/sources.list'}
-    assert card['.foo/q2-foo'] == b'x' * 40000 and card['.q2/apps/foo.tag'] == b'1.0'
-    assert set(card['.q2/apps/foo.files'].decode().split('\n')) == FOO_FILES | {''}
+    assert set(card) == FOO_FILES | {'.q2/store/apps/foo.files', '.q2/store/apps/foo.tag', '.q2/store/sources.list'}
+    assert card['.foo/q2-foo'] == b'x' * 40000 and card['.q2/store/apps/foo.tag'] == b'1.0'
+    assert set(card['.q2/store/apps/foo.files'].decode().split('\n')) == FOO_FILES | {''}
     assert STAGING not in w.card.dirs and not [p for p in w.card.files if p.startswith(STAGING)]
     moved = [e[2] for e in w.log if e[0] == 'rename' and e[2].startswith('/mnt/mmc/.foo/')]
     assert sorted(moved) == sorted('/mnt/mmc/' + f for f in FOO_FILES) and moved[-1] == '/mnt/mmc/.foo/q2-foo'  # the binary last
@@ -1114,18 +1114,18 @@ def test_the_app_store_updates_an_app_stopping_it_first_and_keeping_what_it_save
     assert store.update_all() is None
     card = w.card.tree()
     assert card['.foo/q2-foo'] == b'binary 2' and card['.foo/lib.so'] == b'new' and card['.foo/settings.cfg'] == b'volume=3'
-    assert card['.q2/apps/foo.tag'] == b'1.1' and '.foo/lib.so' in card['.q2/apps/foo.files'].decode().split('\n')
+    assert card['.q2/store/apps/foo.tag'] == b'1.1' and '.foo/lib.so' in card['.q2/store/apps/foo.files'].decode().split('\n')
     stop = w.log.index(('system', 'kill 321 2>/dev/null || rm -f /tmp/q2-foo'))
     first = next(i for i, e in enumerate(w.log) if e[0] == 'rename' and e[2].startswith('/mnt/mmc/.foo/'))
     assert stop < first and '/tmp/q2-foo' not in w.card.files
     assert streaming(w) == ['Foo']
     w.fn('addon_open', C.c_int, C.c_void_p, C.c_void_p)(0, None)  # Streaming's row starts the new one
-    assert w.shell.ran.count('/bin/sh /mnt/mmc/.foo/run') == 1
+    assert w.shell.ran.count('Q2_APP_DIR=/mnt/mmc/.foo /bin/sh /mnt/mmc/.foo/run') == 1
 
 
 def test_the_app_store_removes_an_app_with_what_it_saved_and_without_wifi(w):
     installed(w, extra={'.foo/login.json': b'{"token":1}', '.bar/q2-bar': b'b', '.bar/q2app': b'name=Bar\n', '.bar/run': b'',
-                        '.q2/apps/bar.files': b'.bar/q2-bar\n.bar/q2app\n.bar/run\n', '.q2/apps/bar.tag': b'2.0'},
+                        '.q2/store/apps/bar.files': b'.bar/q2-bar\n.bar/q2app\n.bar/run\n', '.q2/store/apps/bar.tag': b'2.0'},
               sources='me/q2-foo Foo\nme/q2-bar Bar\n')
     assert streaming(w) == ['Bar', 'Foo']
     store = AppStore(w)
@@ -1137,7 +1137,7 @@ def test_the_app_store_removes_an_app_with_what_it_saved_and_without_wifi(w):
     w.ui.run(500)
     assert w.ui.toasts == ['Foo removed'] and store.rows() == [('Bar', 'Installed'), ('Foo', 'Install')]
     assert not [p for p in w.card.tree() if 'foo' in p] and '/mnt/mmc/.foo' not in w.card.dirs
-    assert set(w.card.tree()) == {'.bar/q2-bar', '.bar/q2app', '.bar/run', '.q2/apps/bar.files', '.q2/apps/bar.tag', '.q2/sources.list'}
+    assert set(w.card.tree()) == {'.bar/q2-bar', '.bar/q2app', '.bar/run', '.q2/store/apps/bar.files', '.q2/store/apps/bar.tag', '.q2/store/sources.list'}
     assert not w.net.asked and streaming(w) == ['Bar']
 
 
@@ -1197,7 +1197,7 @@ def test_an_install_without_room_says_how_much_more_and_downloads_nothing(w):
     w.ui.run(500)
     short = -(-(len(data) + 64 * MB - have) // MB)  # its zip and 64 MB beside it, in whole MB
     assert w.ui.toasts == [f'Needs {short} MB more space'] and url not in w.net.asked
-    assert set(w.card.tree()) == {'.q2/sources.list'} and store.rows() == [('Foo', 'Install')]
+    assert set(w.card.tree()) == {'.q2/store/sources.list'} and store.rows() == [('Foo', 'Install')]
 
 
 @pytest.mark.refusal('addon:hash')
@@ -1217,6 +1217,29 @@ def test_an_update_whose_zip_isnt_the_release_s_leaves_the_app_as_it_was(w):
     assert w.card.tree() == before and before['.foo/q2-foo'] == b'binary 1' and STAGING not in w.card.dirs
 
 
+@pytest.mark.parametrize('upgrade', [False, True])
+@pytest.mark.parametrize('asset', ['.foo/lib.so', '.foo/q2-foo/lib.so'])
+@pytest.mark.refusal('addon:nobinary')
+def test_a_release_without_a_binary_keeps_the_app_files_and_tag_unchanged(w, upgrade, asset):
+    """The binary is missing or its name belongs to a directory."""
+    w.ui.wifi = 3
+    if upgrade:
+        installed(w)
+        w.card.put('/tmp/q2-foo', b'321')
+    hub = GitHub(w, 'me/q2-foo Foo\n')
+    hub.release('me/q2-foo', '1.1', {'.foo/q2app': 'name=New Foo\n', asset: 'new'})
+    store = AppStore(w)
+    w.ui.run(500)
+    before = w.card.tree()
+    store.press('Foo')
+    w.ui.run(500)
+    assert w.ui.toasts[-1] == 'The download is not a usable app'
+    assert store.rows() == [('Foo', 'Update' if upgrade else 'Install')]
+    assert w.card.tree() == before and STAGING not in w.card.dirs
+    if upgrade:
+        assert w.card.files['/tmp/q2-foo'] == b'321'
+
+
 @pytest.mark.refusal('addon:truncated')
 def test_an_install_cut_off_midway_leaves_the_card_as_it_was(w):
     w.ui.wifi = 3
@@ -1228,7 +1251,7 @@ def test_an_install_cut_off_midway_leaves_the_card_as_it_was(w):
     store.press('Foo')
     w.ui.run(500)
     assert w.ui.toasts == ["Can't reach GitHub"] and store.rows() == [('Foo', 'Install')]
-    assert set(w.card.tree()) == {'.q2/sources.list'} and STAGING not in w.card.dirs and w.card.room == room
+    assert set(w.card.tree()) == {'.q2/store/sources.list'} and STAGING not in w.card.dirs and w.card.room == room
 
 
 def test_a_second_press_cancels_an_install_and_another_app_waits(w):
@@ -1260,7 +1283,7 @@ def test_update_all_updates_each_app_in_turn(w):
     """Update All under Check for Updates: every app with an update, one after another, and the row gone after."""
     w.ui.wifi = 3
     installed(w, sources='me/q2-foo Foo\nme/q2-bar Bar\n')
-    for name, data in {'.bar/q2-bar': b'binary 1', '.q2/apps/bar.files': b'.bar/q2-bar\n', '.q2/apps/bar.tag': b'1.0'}.items():
+    for name, data in {'.bar/q2-bar': b'binary 1', '.q2/store/apps/bar.files': b'.bar/q2-bar\n', '.q2/store/apps/bar.tag': b'1.0'}.items():
         w.card.put('/mnt/mmc/' + name, data, count=False)
     hub = GitHub(w, 'me/q2-foo Foo\nme/q2-bar Bar\n')
     hub.release('me/q2-foo', '1.1', app_zip('binary 2'))
@@ -1356,7 +1379,7 @@ def test_an_installed_app_draws_its_page_and_its_sync_updates_the_library_once_t
     assert streaming(w) == ['Foo']
     w.fn('addon_open', C.c_int, C.c_void_p, C.c_void_p)(0, None)  # Foo's Streaming row
     page = w.ui.top()
-    assert w.shell.ran.count('/bin/sh /mnt/mmc/.foo/run') == 1
+    assert w.shell.ran.count('Q2_APP_DIR=/mnt/mmc/.foo /bin/sh /mnt/mmc/.foo/run') == 1
     w.ui.run(250)
     assert w.ui.texts(page) == ['Starting Foo…']  # no socket yet
     w.ui.run(1000)

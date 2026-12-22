@@ -1,16 +1,16 @@
-/* Card themes (docs/internals.md, Themes: Card themes): /Q2Pod/theme.txt, a Q2 Theme Studio file,
+/* Card themes (docs/internals.md, Themes: Card themes): /.q2/theme.txt, a Q2 Theme Studio file,
  * checked whole and copied to /mnt/data at a card mount (card_theme_sync, the boot logo's thread),
  * read from there once at the start, before the first frame: its accent, page colour, the colours
  * of level 2 and capitals, widget rules and Home's pictures (card_rules.c), under a theme that
  * takes a card theme's colours, and its battery style. An installed theme picked in Appearance →
  * Theme (theme_pick.c) has its own copy, read first and kept only under its base. A pair switches
  * colours and pictures with Light Mode, keeping the picked layout and fonts. */
+#include "card_paths.h"
 #include "navigation.h"
 
 #define CT_BAD CT_DST ".bad"   /* a copy that took two starts down: the card's bytes stay out */
 #define CT_SEEN CT_DST ".seen" /* the card file last refused: size, mtime (told_once) */
 #define CT_TRY_MS 15000
-#define CT_ACCENTS 16     /* a theme's own accents at most */
 #define CT_ACCENT_NAME 16 /* an accent's name with its NUL */
 /* accent, bg (the page colour; its half is st.card_page) and col (level 2's, C_*): 1 << 24 | its
  * 0xRRGGBB, 0 none, then load's final colours; caps: CAPS_* bits; battery: 1 + st.battery's value,
@@ -23,11 +23,13 @@
  * select-text, for a pick's refit; round: a corners line's R, X and Y, R 0 none. */
 enum { C_TEXT, C_MUTED, C_SELECT, C_SEL_TEXT, C_BAR, C_BAR_TEXT, C_LINE, C_N };
 static struct card_theme {
-    unsigned accent, bg, try_at, tones[5], col[C_N], icon_tint, home_mark_color, sel_text;
+    unsigned accent, bg, try_at, tones[5], col[C_N], icon_tint, home_mark_color, sel_text,
+        panel_col[QS_COL_N];
     unsigned list[CT_ACCENTS];
-    int battery, store, caps, home_mark, listed;
+    int battery, store, caps, home_mark, listed, raw;
     char name[CT_NAME], names[CT_ACCENTS][CT_ACCENT_NAME];
     unsigned char round[3];
+    int panel_style; /* 1 + PAGES_*, 0 follows the base */
     const char *note;
     const scheme_t *base;
     stops_t sep[2];
@@ -134,7 +136,9 @@ static int card_theme_parse(char *text, unsigned n) {
                                            "color select #", "color select-text #",
                                            "color bar #",    "color bar-text #",
                                            "color line #" };
-    const char *q = whole(text, n);
+    static const char *const panels[QS_COL_N] = { "panel bg #", "panel tile #", "panel tile-on #",
+                                                  "panel text #", "panel accent #" };
+    const char *q = text ? whole(text, n) : 0;
     drop(0), ct.battery = st.card_page = 0;
     if (!q) return 0;
     while (*q) {
@@ -143,9 +147,11 @@ static int card_theme_parse(char *text, unsigned n) {
         if (b) ct.bg = b;
         listed(q);
         if (!strncmp(q, "corners ", 8)) card_theme_corners(q + 8, ct.round);
-        if (!strncmp(q, "color ", 6)) /* a color line alone pays for level 2's verbs */
+        if (!strncmp(q, "color ", 6)) { /* a color line alone pays for level 2's verbs */
+            if (line(q, "color raw")) ct.raw = 1;
             for (int k = 0; k < C_N; ++k)
                 if ((a = card_colour(q, cols[k]))) ct.col[k] = a;
+        }
         for (int m = 0; m < 4; ++m)
             if (line(q, styles[m])) ct.battery = m + 1;
         ct.caps |= line(q, "caps bar") * CAPS_BAR | line(q, "caps home") * CAPS_HOME;
@@ -165,6 +171,15 @@ static int card_theme_parse(char *text, unsigned n) {
             ct.home_mark = HOME_MARK_CHEVRON, ct.home_mark_color = a;
         else if (line(q, "home mark none"))
             ct.home_mark = HOME_MARK_NONE, ct.home_mark_color = 0;
+        if (!strncmp(q, "panel ", 6)) {
+            if (line(q, "panel minimal"))
+                ct.panel_style = 1 + PAGES_STOCK;
+            else if (line(q, "panel modern"))
+                ct.panel_style = 1 + PAGES_FLAT;
+            else
+                for (int k = 0; k < QS_COL_N; ++k)
+                    if ((a = card_colour(q, panels[k]))) ct.panel_col[k] = a;
+        }
         card_rule_line(q);
         while (*q && *q++ != '\n') {}
     }
@@ -173,10 +188,13 @@ static int card_theme_parse(char *text, unsigned n) {
 /* What of the file doesn't apply: its colours, capitals and rules (a theme without the flag; the
  * battery style stays), or all of it (all, a start the guard runs without it). */
 static void drop(int all) {
-    ct.accent = ct.bg = ct.caps = ct.icon_tint = ct.home_mark_color = ct.sel_text = 0;
+    ct.accent = ct.bg = ct.caps = ct.icon_tint = ct.home_mark_color = ct.sel_text = ct.raw = 0;
+    ct.base = 0; /* rebuild the cached row even when the base scheme stays the same */
     ct.home_mark = ct.listed = 0;
+    ct.panel_style = 0;
     memset(ct.round, 0, sizeof ct.round);
     memset(ct.col, 0, sizeof ct.col);
+    memset(ct.panel_col, 0, sizeof ct.panel_col);
     if (all) ct.battery = ct.store = alt_page = 0;
     card_rules_clear();
     theme_motion_clear();
@@ -200,6 +218,14 @@ static unsigned readable(unsigned c, unsigned to, unsigned limit) {
     while (to ? lum(c) < limit * 255 * 255 : lum(c) > limit * 255 * 255) c = mix(c, to, 1, 16);
     return c;
 }
+/* Custom's controls use the same curve with room for its error. A switch needs its
+ * white knob to stand out as well as its track. Progress also lies on Classic's
+ * #585758 and #cecece tracks. These are final colours in each half. */
+unsigned custom_mark(unsigned rgb, int light, int progress) {
+    if (light) return readable(rgb, 0, progress ? 1600 : 1900);
+    return progress ? readable(rgb, 0xffffff, 4100)
+                    : readable(readable(rgb, 0xffffff, 2000), 0, 2850);
+}
 /* Text c (its 0xRRGGBB) on on: mixed 1/16 a step toward white on a dark on (luminance under 0.179,
  * where white and black read as well), else toward black, until the two read 3.3:1 by lum (3:1 by
  * WCAG's curve: lum's error is widest on dark colours). Either way it ends: black reads 4.5:1 on
@@ -212,9 +238,14 @@ static unsigned fit(unsigned c, unsigned on) {
         if (10 * (a > b ? a : b) >= 33 * (a > b ? b : a)) return c;
     }
 }
-/* Level 2's colours on the clamped page (light: its half), each text fitted to read on what it lies
- * on: the text and muted on the page, select-text on the selection, bar-text on the bar. Unless
- * stated, the text is the ink (Q2 Theme Studio's, #161616 or white), the selected row's text
+/* "color raw" preserves the file's text colours. Defaults still need contrast. */
+static unsigned text_on(const struct card_theme *p, unsigned stated, unsigned fallback,
+                        unsigned on) {
+    if (p->raw && stated) return stated & 0xffffff;
+    return fit(stated ? stated : fallback, on);
+}
+/* Level 2 fits text to its page, selection or bar unless the file supplies it raw.
+ * By default the text is the ink (Q2 Theme Studio's, #161616 or white), the selected row's text
  * near-black on a pale selection and white on another, and the bar's text the ink. A stated text
  * and muted are the flat pages' ink and quiet line too (flat_ink, flat_quiet, the page's half's),
  * fitted again to the control at rest they also lie on (flat_rest: further from the page, so they
@@ -222,52 +253,60 @@ static unsigned fit(unsigned c, unsigned on) {
  * line the separators are a line in the page's colour.
  * ponytail: flat_ink[1], the ink over a bright lit fill that isn't the stated select (that takes
  * select-text: flat_over), is a light page's text, fitted on the page and flat_rest, not on it. */
-/* The selected row's: a stated select as the accent's top tones, and its text fitted on it,
- * near-black on a pale selection and white on another unless stated (sel_text). With neither
- * stated, a theme with its own accents still has white there, which every accent is drawn to
- * read under (drawn): the row's marks are then the text's (SCHEME_SEL), where the checked dot of
- * the accent's own picker would be the accent on itself. */
+/* A raw accent can be too pale for white. Fit the default selection text to it even without a
+ * page. A normal list of accents already reads under white (drawn). Its selected row takes white
+ * marks too (SCHEME_SEL), so the picker's checked dot isn't the accent on itself. */
 static void selected(struct card_theme *p) {
     unsigned *k = p->col;
     if (k[C_SELECT]) p->tones[0] = p->tones[1] = p->tones[4] = k[C_SELECT] & 0xffffff;
     unsigned on = p->tones[0], text = bright_tone(on) ? 0x171717 : 0xffffff;
     k[C_SEL_TEXT] = 0;
-    if (p->accent && (k[C_SELECT] | p->sel_text))
-        k[C_SEL_TEXT] = 1u << 24 | fit(p->sel_text ? p->sel_text : text, on);
+    if (p->accent && (k[C_SELECT] || p->sel_text || p->raw))
+        k[C_SEL_TEXT] = 1u << 24 | text_on(p, p->sel_text, text, on);
     else if (p->accent && p->listed)
         k[C_SEL_TEXT] = 1u << 24 | 0xffffff;
 }
 static void level2(struct card_theme *p, unsigned page, int light) {
     unsigned *k = p->col, ink = light ? LIGHT_INK * 0x010101u : 0xffffff;
-    if (k[C_TEXT]) ink = fit(k[C_TEXT], page), flat_ink[light] = fit(ink, flat_rest[light]);
+    if (k[C_TEXT] || p->raw) {
+        ink = text_on(p, k[C_TEXT], ink, page);
+        flat_ink[light] = p->raw && k[C_TEXT] ? ink : fit(ink, flat_rest[light]);
+    }
     k[C_TEXT] = 1u << 24 | ink;
-    if (k[C_MUTED])
-        k[C_MUTED] = 1u << 24 | fit(k[C_MUTED], page),
-        flat_quiet[light] = fit(k[C_MUTED], flat_rest[light]);
+    if (k[C_MUTED] || p->raw) {
+        unsigned quiet = text_on(p, k[C_MUTED], flat_quiet[light], page);
+        flat_quiet[light] = p->raw && k[C_MUTED] ? quiet : fit(quiet, flat_rest[light]);
+        k[C_MUTED] = 1u << 24 | quiet;
+    }
     p->sel_text = k[C_SEL_TEXT];
     selected(p);
     if (k[C_BAR] | k[C_BAR_TEXT]) {
         if (!k[C_BAR]) k[C_BAR] = 1u << 24 | page;
-        k[C_BAR_TEXT] = 1u << 24 | fit(k[C_BAR_TEXT] ? k[C_BAR_TEXT] : ink, k[C_BAR]);
+        k[C_BAR_TEXT] = 1u << 24 | text_on(p, k[C_BAR_TEXT], ink, k[C_BAR]);
     }
     for (int h = 0; k[C_LINE] && h < 2; ++h) /* its last pixel row */
         p->sep[h] = (stops_t){ 2, { 0, 100 }, { page, k[C_LINE] & 0xffffff } };
 }
-/* The accent as drawn: darkened until white text on it reads 3:1. */
-static unsigned drawn(unsigned c) { return readable(c & 0xffffff, 0, 2900); }
+/* The accent as drawn: unless raw, darkened until white text on it reads 3:1. */
+static unsigned drawn(const struct card_theme *p, unsigned c) {
+    c &= 0xffffff;
+    return p->raw ? c : readable(c, 0, 2900);
+}
 static void accent_tones(struct card_theme *p) {
     if (!p->accent) return;
-    unsigned c = drawn(p->accent);
+    unsigned c = drawn(p, p->accent);
     p->tones[0] = p->tones[1] = c;
     p->tones[2] = p->tones[4] = mix(c, 0xffffff, 12, 100);
     p->tones[3] = neutral(p->tones[2]) ? 0xd8d8d8 : p->tones[2]; /* Graphite's silver */
+    if (p->raw && !p->bg) selected(p); /* an unadjusted accent still needs readable default ink */
 }
 static void colours(struct card_theme *p) {
     accent_tones(p);
     if (p->bg) {
         unsigned c = p->bg & 0xffffff;
         int light = page_half(p->bg) - 1;
-        p->bg = 1u << 24 | (c = light ? readable(c, 0xffffff, 5830) : readable(c, 0, 700));
+        if (!p->raw) c = light ? readable(c, 0xffffff, 5830) : readable(c, 0, 700);
+        p->bg = 1u << 24 | c;
         level2(p, c, light);
     }
 }
@@ -283,19 +322,22 @@ static void listed_accent(struct card_theme *p) {
 int card_theme_accents(void) { return palette()->listed; }
 int card_theme_accent(void) { return listed_at(palette()); }
 const char *card_theme_accent_name(int i) { return palette()->names[i]; }
-unsigned card_theme_accent_rgb(int i) { return drawn(palette()->list[i]); }
-/* theme_pick.c, a pick: it starts on the first of its accents, whatever the last pick's was. */
-void card_theme_accent_first(void) {
-    if (config_value("IPOD", "THEME_ACCENT", CT_ACCENTS, 0))
-        write_int_config(0, "IPOD", "THEME_ACCENT");
+unsigned card_theme_accent_rgb(int i) {
+    const struct card_theme *p = palette();
+    return drawn(p, p->list[i]);
+}
+/* A pick's saved palette row, or the first on a new pick. listed_at also checks
+ * against the actual palette when the copy loads. */
+void card_theme_accent_restore(int value) {
+    if (config_value("IPOD", "THEME_ACCENT", CT_ACCENTS, 0) != value)
+        write_int_config(value, "IPOD", "THEME_ACCENT");
 }
 /* accent_pick: accent i of the list, saved, and both halves' tones and selected row's text fitted
  * to it, their rows made again (card_theme_row).
  * ponytail: one THEME_ACCENT for both halves of a pair, whose lists load cuts to the shorter;
  * tools/check.py in q2-pod-themes holds them to the same names in the same order, and a half's
  * own names show in the picker only once it is opened again. A key each would let them differ.
- * A theme with no page colour has no level 2, so no selected row's text of its own: its checked
- * dot on the selected row stays the accent's. */
+ * With no page colour only a raw accent gets its own fitted selection text. */
 void card_theme_accent_pick(int i) {
     write_int_config(accent_at = i, "IPOD", "THEME_ACCENT");
     for (struct card_theme *p = &ct; p; p = p == &ct && alt_page ? &alt : 0) {
@@ -331,6 +373,12 @@ static void load_pair(const char *text, const char *id) {
     free(b);
 }
 
+static int panel_used(void) {
+    if (ct.panel_style) return 1;
+    for (int k = 0; k < QS_COL_N; ++k)
+        if (ct.panel_col[k]) return 1;
+    return 0;
+}
 /* settings_read, once, before the first frame: the /mnt/data copy (the card may mount later), the
  * pick's while THEME_ID names one and its base is the theme (else it goes: a Reset, a cut pick,
  * another Theme since), else the Studio's; a pick's set aside is deleted, its theme left on the
@@ -348,6 +396,7 @@ static void load_pair(const char *text, const char *id) {
  * (level2). */
 void card_theme_load(void) {
     unsigned n = 0;
+    alt_page = 0; /* only a matching partner on this load can supply the other palette */
     memcpy(flat_ink, flat_ink0, sizeof flat_ink); /* level2 writes a stated text's and muted's */
     memcpy(flat_quiet, flat_quiet0, sizeof flat_quiet);
     char *b = read_all(CT_PICK, CT_MAX, &n), id[256];
@@ -356,7 +405,7 @@ void card_theme_load(void) {
     ct.store = b != 0;
     if (b) load_pair(b, id);
     if (!b) b = read_all(CT_DST, CT_MAX, &n);
-    if (b) card_theme_parse(b, n);
+    card_theme_parse(b, n); /* a missing copy clears the previous palette too */
     free(b);
     if (!themes[st.theme].card_colors) drop(0); /* Classic: only a battery style */
     if (!ct.bg) memset(ct.col, 0, sizeof ct.col);
@@ -369,7 +418,7 @@ void card_theme_load(void) {
     if (!ct.accent) ct.accent = ct.col[C_SELECT];
     if (alt_page && !alt.accent) alt.accent = alt.col[C_SELECT];
     if (!(ct.store | ct.accent | ct.bg | ct.battery | ct.caps | ct.icon_tint | ct.home_mark |
-          card_rules_used()))
+          panel_used() | card_rules_used()))
         return;
     char raw[4];
     char starts = state_read(CT_TRY, raw, sizeof raw) ? raw[1] : '0';
@@ -428,15 +477,16 @@ static unsigned role(unsigned c) { return c & 0xffffff ? c & 0xffffff : 1; }
 const scheme_t *card_theme_row(const scheme_t *s) {
     struct card_theme *p = palette();
     if (!(p->accent | p->bg)) return s;
-    if (p->base != s) {
+    if (p->accent && (s->flags & SCHEME_CUSTOM)) s = &theme()->schemes[CUSTOM_ACCENT];
+    if (p->base != s || ((s->flags & SCHEME_CUSTOM) && p->row.sel_text != s->sel_text)) {
         p->row = *s;
         if (p->accent) p->row.tones = p->tones, p->row.flags = p->col[C_SEL_TEXT] ? SCHEME_SEL : 0;
         if (p->listed) p->row.label = p->names[listed_at(p)]; /* setting_text: "Accent: NAME" */
         if (p->bg) {
             p->row.paper = p->bg & 0xffffff, p->row.ink = p->col[C_TEXT] & 0xffffff;
             if (p->col[C_MUTED]) p->row.muted = role(p->col[C_MUTED]);
-            if (p->col[C_SEL_TEXT]) p->row.sel_text = role(p->col[C_SEL_TEXT]);
         }
+        if (p->col[C_SEL_TEXT]) p->row.sel_text = role(p->col[C_SEL_TEXT]);
         p->bar = p->row;
         p->bar.paper = p->col[C_BAR] & 0xffffff, p->bar.ink = p->col[C_BAR_TEXT] & 0xffffff;
         p->base = s;
@@ -528,6 +578,16 @@ int card_theme_round(int *x, int *y) {
 int card_theme_home_mark(void) { return palette()->home_mark; }
 /* 1 << 24 | 0xRRGGBB when home mark dot|chevron #rrggbb colours Home's mark; else 0. */
 unsigned card_theme_home_mark_color(void) { return palette()->home_mark_color; }
+/* A pair shares the picked layout, including the stock widgets hidden when the
+ * panel opens. Auto Light Mode can change the colours while it is open. */
+int quick_style(void) {
+    const theme_t *T = theme();
+    return ct.panel_style ? ct.panel_style - 1 : T->painter[PAINT_PAGES];
+}
+unsigned panel_color(int role, unsigned fallback) {
+    unsigned c = palette()->panel_col[role];
+    return c ? c & 0xffffff : fallback;
+}
 /* 1 while the card theme says caps for what (CAPS_*), and s's letters as capitals (script_upper)
  * into to, room characters with its NUL (0: none written; to may be s); else 0. */
 int card_theme_caps(unsigned *to, unsigned room, const unsigned *s, int what) {
@@ -567,6 +627,19 @@ int file_holds(const char *path, const void *b, unsigned n, unsigned max) {
     free(old);
     return is;
 }
+int studio_valid(const char *path) {
+    unsigned n;
+    char *b = read_all(path, CT_MAX, &n);
+    int ok = b && whole(b, n);
+    free(b);
+    return ok;
+}
+const char *studio_file(void) {
+    const char *pod = SD_POD "/theme.txt", *old = SD_OLD "/theme.txt";
+    if (card_absent(pod)) return old;
+    return !access(old, 0) && !studio_valid(pod) && studio_valid(old) ? old : pod;
+}
+
 /* logo_sync's thread at a card mount: the card's file copied whole to CT_DST, unless the copy or
  * the set-aside one holds the same bytes, a copy ending a pick (the last action wins); no file, and
  * the copy and its marks go, the count kept while a pick's copy is there (it counts the pick's
@@ -574,7 +647,8 @@ int file_holds(const char *path, const void *b, unsigned n, unsigned max) {
  * card. */
 void card_theme_sync(void) {
     const char *note = 0;
-    if (access(CT_SRC, 0)) {
+    const char *src = studio_file();
+    if (access(src, 0)) {
         /* ENOENT on a mounted card only: another error, or a card gone since the mount, keeps it */
         if (*__errno_location() != 2 || !card_mounted()) return;
         /* told only with no pick's copy: the pick runs on, the restart changes nothing */
@@ -584,9 +658,9 @@ void card_theme_sync(void) {
         if (access(CT_PICK, 0)) unlink(CT_TRY);
     } else {
         unsigned n = 0;
-        char *b = read_all(CT_SRC, CT_MAX, &n);
+        char *b = read_all(src, CT_MAX, &n);
         if (!b || !whole(b, n)) {
-            note = told_once(CT_SRC, CT_SEEN, CT_SEEN ".tmp") ? 0 : N_("Theme file can't be used");
+            note = told_once(src, CT_SEEN, CT_SEEN ".tmp") ? 0 : N_("Theme file can't be used");
         } else {
             unlink(CT_SEEN);
             /* the same bytes are not written again each mount */
@@ -636,8 +710,8 @@ int card_theme_head(char *text, unsigned n, char *name) {
  * capitals or rules kept, as load left them), 0 the built-in. */
 int card_theme_on(void) {
     return ct.store ? 2
-                    : (ct.accent | ct.bg | ct.caps | ct.icon_tint | ct.home_mark | st.card_rules |
-                       card_home) != 0;
+                    : (ct.accent | ct.bg | ct.caps | ct.icon_tint | ct.home_mark | panel_used() |
+                       st.card_rules | card_home) != 0;
 }
 /* The Theme row's: the pick's name, else the theme's. */
 const char *card_theme_name(void) { return ct.store ? ct.name : theme()->name; }

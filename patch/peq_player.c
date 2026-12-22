@@ -557,10 +557,10 @@ static af_data *play(af_instance *af, af_data *data) {
         static watched mono = {
             0, ~0u
         }; /* Mono Audio (crossfade.c mono_sync), after the EQ's sides */
-        int mixed = data->nch == 2 && watch(&mono, MONO_FILE, data->rate, frames);
+        int mixed = data->nch == 2 ? watch(&mono, MONO_FILE, data->rate, frames) : 0;
         if (mixed)
             for (float *a = data->audio, *end = a + 2 * frames; a < end; a += 2)
-                a[0] = a[1] = (a[0] + a[1]) * 0.5f;
+                a[0] = a[1] = mixed == 2 ? a[0] : mixed == 3 ? a[1] : (a[0] + a[1]) * 0.5f;
         static watched swap = { 0, ~0u };
         if (data->nch == 2 && watch(&swap, SWAP_FILE, data->rate, frames))
             for (float *a = data->audio, *end = a + 2 * frames; a < end; a += 2) {
@@ -577,6 +577,16 @@ static af_data *play(af_instance *af, af_data *data) {
         static watched feed = { 0, ~0u };
         int level = watch(&feed, CROSSFEED_FILE, data->rate, frames);
         if (data->nch == 2) xfeed_run(&s->feed, data->audio, frames, mixed || mute ? 0 : level);
+        /* Night Listening (night_listening.c), last of what shapes a track's own sound, so a held
+         * tail isn't lifted twice. One lift for every instance: a gapless join carries on. Mute
+         * takes it out at once, as the EQ, so a speaker gets none of a lift on its way out.
+         * ponytail: as Crossfeed, a station and a source app (q2video) get none, nor do DSD and
+         * DoP; their loud parts play no louder than a filtered song's. */
+        static watched lift = { 0, ~0u };
+        static night_dsp night;
+        int quiet = watch(&lift, NIGHT_LISTENING_FILE, data->rate, frames);
+        if (mute) quiet = night.on = 0;
+        night_run(&night, data->audio, frames, data->nch, data->rate, quiet);
 #endif
         frames = crossfade(s, data->audio, frames, data->nch, data->rate);
         data->len = (int)(frames * 4 * data->nch);
@@ -918,7 +928,12 @@ static int bt_margin(int rate) {
     if (*(volatile int *)MQA_MODE_ADDR == 2 && *(volatile int *)MQA_WIDTH_ADDR == 0x18) return 0;
     return AO_BUFFERSIZE - ao_free >= (unsigned)rate * BT_STAY_MS / 1000 * AO_BYTES;
 }
+/* ao_data already holds the next request at entry. Keep the last negotiated USB
+ * rate separately: ao_got caches a mismatched request across other opens. */
+#define USB_LEAD_MS 150
+static int pcm_lead(void *pcm, unsigned ms, unsigned *lead);
 int ao_init(int rate, int channels, int format, int flags) {
+    static int usb_rate;
     int asked[2] = { rate, format }, was_open = ALSA_PCM != 0;
     int held = OUTPUT_WAY == ao_way && rate == ao_asked[0] && format == ao_asked[1];
     if (OUTPUT_WAY && was_open && held && (rate != ao_got[0] || format != ao_got[1]) &&
@@ -960,8 +975,17 @@ int ao_init(int rate, int channels, int format, int flags) {
     }
     int r = ((int (*)(int, int, int, int))STOCK_AO_INIT_ADDR)(rate, channels, format, flags);
     ao_wait = 0;
+    int before = usb_rate;
+    usb_rate = 0;
     if (r > 0 && ALSA_PCM) {
         int got[2] = { AO_RATE, AO_FORMAT };
+        if (OUTPUT_WAY == 2 && !DSD_FILE && !dsd()) {
+            usb_rate = got[0];
+            if (was_open && before && before != usb_rate) {
+                unsigned lead = 0;
+                pcm_lead(ALSA_PCM, USB_LEAD_MS, &lead);
+            }
+        }
         if (!was_open || held || OUTPUT_WAY != ao_way || asked[0] != got[0] || asked[1] != got[1])
             ao_asked[0] = asked[0], ao_asked[1] = asked[1], ao_got[0] = got[0], ao_got[1] = got[1],
             ao_way = OUTPUT_WAY;
@@ -1084,32 +1108,33 @@ static struct {
     int rate;
 } ps; /* at: the next byte's place; fill: bytes held; lead: silent frames before them */
 
-/* Only a freshly prepared jack PCM. A short write advances by what ALSA took. If it stalls
- * or fails, leave recovery to stock's next write and still allow the line time to open. */
-static void dac_preroll(void *pcm, unsigned ms) {
+/* Only a freshly prepared PCM. Advance by what ALSA took. A stall or failure
+ * leaves recovery to stock's next write. */
+static int pcm_lead(void *pcm, unsigned ms, unsigned *lead) {
     static unsigned char silence[4096] __attribute__((aligned(8)));
     unsigned frame = AO_BYTES, rate = AO_RATE, fmt = AO_FORMAT, w = (fmt >> 3 & 3) + 1;
-    dac_seek = 0;
-    ps.fill = ps.lead = 0;
     if (!pcm || PCM_STATE(pcm) != PCM_PREPARED || !frame || frame > sizeof silence || frame % w ||
-        rate < 8000 || rate > 768000 || (fmt & ~63u) || DSD_FILE || dsd()) {
-        usleep(DAC_RELEASE_MS * 1000);
-        return;
-    }
+        rate < 8000 || rate > 768000 || (fmt & ~63u) || DSD_FILE || dsd())
+        return 0;
     memset(silence, 0, sizeof silence);
     if (fmt & 2) /* unsigned PCM has its midpoint's high bit set */
         for (unsigned b = fmt & 1 ? w - 1 : 0; b < sizeof silence; b += w) silence[b] = 0x80;
     unsigned step = sizeof silence / frame, total = rate * ms / 1000;
-    while (ps.lead < total) {
-        unsigned n = total - ps.lead;
+    while (*lead < total) {
+        unsigned n = total - *lead;
         if (n > step) n = step;
         long r = PCM_WRITEI(pcm, silence, n);
-        if (r <= 0 || (unsigned)r > n) {
-            usleep(DAC_RELEASE_MS * 1000);
-            return;
-        }
-        ps.lead += (unsigned)r;
+        if (r <= 0 || (unsigned)r > n) return 0;
+        *lead += (unsigned)r;
     }
+    return 1;
+}
+
+/* The jacks also need time for the mute line to open if the write failed. */
+static void dac_preroll(void *pcm, unsigned ms) {
+    dac_seek = 0;
+    ps.fill = ps.lead = 0;
+    if (!pcm_lead(pcm, ms, &ps.lead)) usleep(DAC_RELEASE_MS * 1000);
 }
 
 /* ao_alsa's play (0x43b47c), its one writei. A kept PCM can still run dry while the new track's

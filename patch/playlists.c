@@ -354,8 +354,8 @@ static void ple_show(void) {
                             : tr(PLAYLIST_REMOVE_TITLE),
                 ple.name);
     /* a bar that holds captions has room for the task's name alone, and no first line for it */
-    ple.view = page_list(ple.page, ple.page, 0,
-                         mode == 1 && !theme()->page_title_h ? tr("Add Songs") : title, n, 48);
+    ple.view =
+        long_list(ple.page, mode == 1 && !theme()->page_title_h ? tr("Add Songs") : title, n, 48);
     static const char *const actions[] = { N_("Move Up"), N_("Move Down"),
                                            N_("Remove from Playlist") };
     if (mode == 1) {
@@ -582,6 +582,13 @@ done:
         toast(message);
     } else
         toast(tr("Could not save playlist"));
+}
+
+/* A volume window can cover our modal dialog while its UI loop is running. */
+int confirm_active(void) {
+    if (st.confirm_verb) return 1;
+    widget_t *top = window_manager_get_top_window(window_manager());
+    return top && !strcmp(widget_get_prop_str(top, "name", ""), "confirminfo_dialog");
 }
 
 /* A confirm whose second cell says verb, under a theme that dresses it the tray (a row action's:

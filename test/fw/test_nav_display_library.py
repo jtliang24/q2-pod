@@ -165,6 +165,8 @@ class Ui:
         if name == 'name':
             return self.cstr(widget.name) if widget.name else default
         value = widget.props.get(name)
+        if name in ('anim_hint', 'open_anim_hint', 'close_anim_hint') and value is None:
+            return 0  # a window's hint never set, whatever the default
         return self.cstr(value) if isinstance(value, (bytes, str)) else default
 
     def get_text(self, w, out, n, *_):
@@ -313,9 +315,10 @@ def appearance(fw, ui, **config):
     return page
 
 
-HIDES = ['Hide Streaming', 'Hide Folder', 'Hide Genres', 'Hide Era', 'Hide Ratings', 'Hide Recently Added', 'Hide Recently Played',
-         'Hide Most Played', 'Hide Hi-Res', 'Hide Long Songs', 'Hide Podcasts', 'Hide Audiobooks', 'Hide Apps', 'Hide Games',
-         'Hide App Store', 'Hide Upload Scrobbles']
+HIDES = ['Hide Streaming', 'Hide Folder', 'Hide Genres', 'Hide Era', 'Hide Favourites', 'Hide Ratings', 'Hide Recently Added',
+         'Hide Recently Played', 'Hide Most Played', 'Hide Hi-Res', 'Hide Long Songs', 'Hide Podcasts', 'Hide Audiobooks',
+         'Hide Apps', 'Hide Games', 'Hide App Store', 'Hide Upload Scrobbles']
+HIDDEN_BY_DEFAULT = ('Hide Favourites', 'Hide Hi-Res', 'Hide Long Songs')
 
 
 def hide_page(fw, ui, **config):
@@ -342,13 +345,16 @@ def appearance_titles(t):
     Wordmark (last for a theme without it), then the Hide page's row every theme has (Startup Screen's shows only with a
     GIF to pick or one in use)."""
     rows = ['Theme'] + [o['label'] if o['setting'] == 'SETTING_OWN' else PAYLOAD[o['setting']][0] for o in t['opts']]
+    rows.insert(rows.index('Shortcut') + 1, 'Pinned App')
     at = rows.index('Show Wordmark') + 1 if 'Show Wordmark' in rows else len(rows)
-    return rows[:at] + ['Show Sample Rate'] + rows[at:] + ['Animate Now Playing', 'Hide']
+    return rows[:at] + ['Show Sample Rate'] + rows[at:] + ['Animate Now Playing', 'Reduce Motion', 'Hide']
 
 
 def stored_key(t, o):
     if o['setting'] == 'SETTING_OWN':
         return o['key']
+    if o['setting'] == 'SETTING_NPCENTRED' and t['id'] in ('classic-light', 'classic-modern'):
+        return 'CLASSIC_NP'
     return t['accent_key'] if o['setting'] == 'SETTING_ACCENT' else PAYLOAD[o['setting']][1]
 
 
@@ -397,7 +403,7 @@ def test_appearance_lists_theme_then_minimals_options_in_its_order(fw):
     assert titles(page.view()) == appearance_titles(t)
     # no set_text: a row reads "Title: value", a switch its On or Off
     switches = [PAYLOAD[o['setting']][0] for o in t['opts'] if o['setting'] in PAYLOAD and PAYLOAD[o['setting']][2]]
-    switches = [r for r in appearance_titles(t) if r in switches or r in ('Show Sample Rate', 'Animate Now Playing')]
+    switches = [r for r in appearance_titles(t) if r in switches or r in ('Show Sample Rate', 'Animate Now Playing', 'Reduce Motion')]
     assert switches and [row[0] for row in rows(page.view()) if row[1] is not None] == switches
     read = readings(page.view())
     # the running theme's name, and Accent at Minimal's own default, under its own key
@@ -406,7 +412,7 @@ def test_appearance_lists_theme_then_minimals_options_in_its_order(fw):
     assert (read['Light Mode'], read['Rounded Corners'], read['Home'], read['Shortcut'], read['Time in Title']) == \
         ('Off', 'On' if t['name'] == 'Minimal' else 'Off', 'Split', 'Playlists', 'Only on Home')
     assert read['Show Wordmark'] == 'Off' and read['Animate Now Playing'] == 'On'
-    assert read['Show Sample Rate'] == 'Off'
+    assert read['Show Sample Rate'] == 'Off' and read['Reduce Motion'] == 'Off'
     ui.click(button_of(page.view(), 'Show Sample Rate'))
     assert readings(page.view())['Show Sample Rate'] == 'On' and writes(fw) == [('SAMPLERATE', 1)]
     ui.click(button_of(page.view(), 'Animate Now Playing'))
@@ -422,16 +428,18 @@ def test_appearances_hide_rows_use_system_switches(fw, theme):
     for title in HIDES:
         button = button_of(page.view(), title)
         switch = button.find('_setting_switch')
-        assert switch and switch.props['image'] == b'switch_off'
+        initial, toggled = (b'switch_on', b'switch_off') if title in HIDDEN_BY_DEFAULT else (b'switch_off', b'switch_on')
+        assert switch and switch.props['image'] == initial
         ui.click(button)
-        assert switch.props['image'] == b'switch_on' and not button.find('_setting_value')
+        assert switch.props['image'] == toggled and not button.find('_setting_value')
         ui.click(button)
-        assert switch.props['image'] == b'switch_off'
+        assert switch.props['image'] == initial
 
 
 @pytest.mark.parametrize('title, key', [('Hide Apps', 'HIDEAPPS'), ('Hide Games', 'HIDEGAMES'),
                                         ('Hide App Store', 'HIDESTORE'), ('Hide Hi-Res', 'HIDEHIRES'),
                                         ('Hide Genres', 'HIDEGENRES'), ('Hide Era', 'HIDEERA'),
+                                        ('Hide Favourites', 'HIDEFAV'),
                                         ('Hide Ratings', 'HIDERATINGS'), ('Hide Recently Added', 'HIDEADDED'),
                                         ('Hide Recently Played', 'HIDERECENT'), ('Hide Most Played', 'HIDEPLAYED'),
                                         ('Hide Long Songs', 'HIDELONG'), ('Hide Podcasts', 'HIDEPODCASTS'),
@@ -441,7 +449,8 @@ def test_a_library_hide_switch_saves_its_key(fw, title, key):
     ui = Ui(fw)
     page = hide_page(fw, ui)
     ui.click(button_of(page.view(), title))
-    assert readings(page.view())[title] == 'On' and writes(fw) == [(key, 1)]
+    value = int(title not in HIDDEN_BY_DEFAULT)
+    assert readings(page.view())[title] == ('On' if value else 'Off') and writes(fw) == [(key, value)]
 
 
 def test_classic_appearance_rows_read_title_and_value_and_its_own_options(fw):
@@ -477,14 +486,14 @@ ACCENT_VALUE = {name.capitalize(): i for i, name in enumerate(host.tools_theme.A
 
 
 @pytest.mark.parametrize('look, key, extra', [(b'0', 'MINIMAL_ACCENT', ['Ivory']), (b'1', 'CLASSIC_LIGHT_ACCENT', ['Classic Blue']),
-                                             (b'2', 'ACCENT', [])])
+                                             (b'2', 'ACCENT', []), (b'3', 'CLASSIC_LIGHT_ACCENT', ['Classic Blue'])])
 def test_accent_picker_marks_the_active_colour_and_updates_the_appearance_row(fw, look, key, extra):
     ui = Ui(fw)
     page = appearance(fw, ui, THEME=look, **{key: b'0'})
     parent = page.view()
     ui.click(button_of(parent, 'Accent'))
     assert page.title() == 'Accent'
-    order = ['Graphite', 'Crimson', 'Tidal', 'Champagne', 'Cobalt', 'Tangerine', 'Plum', 'Green', 'Pink', 'Red'] + extra
+    order = ['Custom', 'Graphite', 'Crimson', 'Tidal', 'Champagne', 'Cobalt', 'Tangerine', 'Burgundy', 'Mountain Green'] + extra
     assert picks(page.view()) == [(name, 'select' if name == 'Graphite' else 'unselect') for name in order]
     ui.click(button_of(page.view(), 'Tidal'))
     ui.click(button_of(page.view(), 'Tidal'))
@@ -494,10 +503,10 @@ def test_accent_picker_marks_the_active_colour_and_updates_the_appearance_row(fw
 
 
 @pytest.mark.parametrize('look, stored, name', [
-    ('1', '9', 'Classic Blue'), ('1', '7', 'Classic Blue'), ('1', '8', 'Green'), ('1', '10', 'Pink'), ('1', '11', 'Red'),
-    ('1', '12', 'Classic Blue'), ('0', '7', 'Ivory'), ('0', '8', 'Green'), ('0', '9', 'Graphite'), ('0', '10', 'Pink'), ('0', '11', 'Red'),
-    ('2', '9', 'Graphite'), ('2', '10', 'Pink'), ('2', '11', 'Red')])
-def test_a_saved_accent_keeps_its_name(fw, look, stored, name):
+    ('1', '9', 'Classic Blue'), ('1', '7', 'Classic Blue'), ('1', '15', 'Classic Blue'), ('1', '12', 'Burgundy'),
+    ('0', '7', 'Ivory'), ('0', '9', 'Graphite'), ('2', '9', 'Graphite'), ('2', '13', 'Mountain Green'),
+    *((look, value, 'Custom') for look in '012' for value in ('6', '8', '10', '11'))])
+def test_a_saved_accent_in_appearance(fw, look, stored, name):
     ui = Ui(fw)
     key = {'0': 'MINIMAL_ACCENT', '1': 'CLASSIC_LIGHT_ACCENT', '2': 'ACCENT'}[look]
     page = appearance(fw, ui, THEME=look.encode(), **{key: stored.encode()})
@@ -550,12 +559,12 @@ def test_key_tone_under_a_closed_second_controls_writes_and_shows_nothing_freed(
 FIXED = ['Favourites', 'Shuffle', 'Rated Albums', 'Rated Artists', 'Playlists', 'Artists', 'Albums', 'Games', 'Podcasts', 'Audiobooks', 'Sleep Timer', 'None']
 
 
-def shortcut_page(fw, ui, **config):
-    """A card of apps and games, then Appearance's Shortcut row: the picker over it."""
+def shortcut_page(fw, ui, row='Shortcut', **config):
+    """A card of apps and games, then Appearance's picker over the row."""
     card(fw, zed=b'name=Zed\n', beats=b'name=Beats\ngame=1\n', alpha=b'name=alpha\nrow=library\n',
          snake=b'name=Snake\ngame=1\nrow=library\n', secret=b'name=Secret\nhidden=1\n')
     page = appearance(fw, ui, **config)
-    ui.click(button_of(page.view(), 'Shortcut'))
+    ui.click(button_of(page.view(), row))
     return page
 
 
@@ -581,6 +590,23 @@ def test_a_shortcut_pick_saves_it_and_goes_back(fw, row, saved, app):
     put = [tuple(C.string_at(a[k]) for k in (1, 2, 3)) for _, a in fw.calls('toolsWriteConfig')]
     assert put == ([(b'IPOD', b'SHORTCUT_APP', app)] if app else [])
     assert readings(page.pages[1].find('scroll_view_display'))['Shortcut'] == row
+
+
+@pytest.mark.parametrize('pin, chosen', [(b'', 'None'), (b'../alpha', 'None'), (b'alpha', 'alpha'), (b'snake', 'Snake')])
+def test_pinned_app_offers_none_then_apps_then_games_and_keeps_the_other_pick(fw, pin, chosen):
+    ui = Ui(fw)
+    page = shortcut_page(fw, ui, 'Pinned App', SHORTCUT=b'0', SHORTCUT_APP=b'zed', PINNED_APP=pin)
+    assert page.title() == 'Pinned App'
+    names = ['None', 'alpha', 'Zed', 'Beats', 'Snake']
+    assert picks(page.view()) == [(n, 'select' if n == chosen else 'unselect') for n in names]
+    parent = page.pages[1].find('scroll_view_display')
+    assert readings(parent)['Pinned App'] == chosen
+    row, saved = ('None', b'') if pin == b'snake' else ('Zed', b'zed')
+    ui.click(button_of(page.view(), row))
+    assert readings(parent)['Pinned App'] == row and readings(parent)['Shortcut'] == 'Zed'
+    assert not writes(fw) and fw.calls('navigator_back')
+    assert [tuple(C.string_at(a[k]) for k in (1, 2, 3)) for _, a in fw.calls('toolsWriteConfig')] == [
+        (b'IPOD', b'PINNED_APP', saved)]
 
 
 
@@ -1122,12 +1148,14 @@ def test_corners_drop_the_art_cache_only_where_art_takes_them(fw, theme):
     assert after[0] - before[0] == unload and after[1] > before[1]  # the screen repaints either way
 
 
-def test_now_playing_cycles_without_repainting_the_open_page(fw):
+@pytest.mark.parametrize('theme', [t['index'] for t in THEMES])
+def test_now_playing_cycles_without_repainting_the_open_page(fw, theme):
     ui = Ui(fw)
-    page = appearance(fw, ui)
+    page = appearance(fw, ui, THEME=b'%d' % theme)
     before = repaints(fw)
+    key = stored_key(theme_of(theme), {'setting': 'SETTING_NPCENTRED'})
     assert clicks_of(fw, ui, page, 'Now Playing', 3) == [
-        ('Centred', [('NPCENTRED', 1)]), ('Centred 1.x', [('NPCENTRED', 2)]), ('Left', [('NPCENTRED', 0)])]
+        ('Centred', [(key, 1)]), ('Centred 1.x', [(key, 2)]), ('Left', [(key, 0)])]
     assert repaints(fw) == before
 
 
@@ -1231,10 +1259,11 @@ def test_the_theme_picker_lists_minimal_modern_classic_classic_modern_marking_th
 
 
 def test_compacts_appearance_rows_are_moderns(fw):
-    """Compact runs Modern's options: its rows are Modern's, read as Modern's (no set_text), under its own name."""
+    """Compact runs Modern's options: its rows are Modern's, read as Modern's (no set_text), under its own name. But
+    Show EQ: its bar holds the title, and that row shows no EQ mark."""
     ui = Ui(fw)
     page = appearance(fw, ui, THEME=b'4')
-    assert titles(page.view()) == appearance_titles(theme_of(4)) == appearance_titles(theme_of(MODERN))
+    assert titles(page.view()) == appearance_titles(theme_of(4)) == [t for t in appearance_titles(theme_of(MODERN)) if t != 'Show EQ']
     assert readings(page.view())['Theme'] == 'Compact' and not theme_of(4)['set_text']
 
 
@@ -1287,6 +1316,43 @@ def test_picking_modern_applies_its_preset_live(fw, st):
     assert not fw.calls('navigator_to_with_context')
 
 
+def remember_looks(fw, **values):
+    config = Config(fw, **values)
+    fw.mock('toolsWriteConfig', lambda path, section, key, value, *_:
+            config.values.__setitem__(C.string_at(key), C.string_at(value)) or 0)
+    return config.values
+
+
+def test_returning_to_a_live_theme_restores_its_layout_and_accent(fw, st):
+    ui, page, _ = theme_picker(fw, HOME=1, ROUNDED=0, MINIMAL_ACCENT=3, NPCENTRED=2, LIGHT=2)
+    remember_looks(fw)
+    pick(ui, page, theme_of(MODERN))
+    assert st('home').value == 0
+    pick(ui, page, theme_of(MINIMAL))
+    assert (st('home').value, st('rounded').value, st('np_centred').value) == (1, 0, 2)
+    assert fw.fn('accent', C.c_int)() == 3 and st('light').value == 2
+
+
+def test_the_saved_row_art_choice_decides_whether_classic_needs_a_restart(fw, st, geometry):
+    names, _ = geometry
+    theme_picker(fw, THEME=CLASSIC, ROWART=0)
+    remember_looks(fw)
+    fw.fn('theme_remember', None)()
+    st('own', i=KEYS.index('ROWART')).value = 1
+    restart = fw.fn('theme_restart', C.c_int, C.c_int)
+    st('geom').value = names['GEOM_CLASSIC_LIGHT']
+    assert restart(CLASSIC)
+    st('geom').value = names['GEOM_CLASSIC_LIGHT_TEXT']
+    assert not restart(CLASSIC)
+
+
+def test_a_bad_saved_layout_falls_back_to_the_preset(fw, st):
+    ui, page, _ = theme_picker(fw, ROUNDED=1, HOME=1)
+    remember_looks(fw, **{f'LOOK_{MODERN}_': b'99' + b'0' * 26})
+    pick(ui, page, theme_of(MODERN))
+    assert (st('rounded').value, st('home').value, st('np_centred').value) == (0, 0, 1)
+
+
 def test_picking_the_running_theme_changes_nothing(fw):
     ui = Ui(fw)
     page = appearance(fw, ui)
@@ -1299,7 +1365,7 @@ def test_picking_the_running_theme_changes_nothing(fw):
 def test_picking_classic_asks_to_restart_and_saves_its_preset_alone(fw, st, answer):
     classic = theme_of(CLASSIC)
     # Light Mode on Auto, Home on Carousel, the clock in the title, the themes' own keys at their defaults
-    stored = {'LIGHT': 2, 'HOME': 2, 'TIMETITLE': 1, 'ROUNDED': 1} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
+    stored = {'LIGHT': 2, 'HOME': 2, 'TIMETITLE': 1, 'ROUNDED': 1, 'CLASSIC_NP': 2} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
     themes_page(ui, page)
@@ -1320,25 +1386,33 @@ def test_classic_and_classic_modern_switch_live(fw, st):
     cm = next(t for t in THEMES if t['id'] == 'classic-modern')
     restart = fw.fn('theme_restart', C.c_int, C.c_int)
     ui = Ui(fw)
-    page = appearance(fw, ui, THEME=b'%d' % CLASSIC)
+    page = appearance(fw, ui, THEME=b'%d' % CLASSIC, TIMETITLE=b'0')
     for g in range(len(host.tools_theme.geometry_sets(THEMES))):  # Classic's booted set
         st('geom').value = g
         if not restart(CLASSIC):
             break
     assert not restart(cm['index']) and restart(MINIMAL)
+    under = page.view()
     themes_page(ui, page)
+    remember_looks(fw)
     prompts = Prompts(fw, 0)
     pick(ui, page, cm)
     assert prompts.seen == [] and writes(fw)[0] == ('THEME', cm['index']) and st('theme').value == cm['index']
+    assert readings(under)['Time in Title'] == 'Only on Home'
+    st('time_title').value = 1  # the user chooses On in Classic Modern
+    pick(ui, page, theme_of(CLASSIC))
+    assert prompts.seen == [] and readings(under)['Time in Title'] == 'Off'
+    pick(ui, page, cm)
+    assert readings(under)['Time in Title'] == 'On'
 
 
-@pytest.mark.parametrize('frm', ['Classic', 'Classic Modern'])
-def test_classic_and_classic_modern_reset_corners_and_status_bar(fw, st, frm):
-    """A switch either way sets the status bar and squares the corners, keeping the other shared choices."""
+@pytest.mark.parametrize('frm, clock', [('Classic', 2), ('Classic Modern', 1)])
+def test_classic_and_classic_modern_preset_corners_status_bar_clock_and_layout(fw, st, frm, clock):
+    """The first pick sets the status bar, clock, corners and layout, keeping the other shared choices."""
     cm = next(t for t in THEMES if t['id'] == 'classic-modern')
     there, to = (CLASSIC, cm) if frm == 'Classic' else (cm['index'], theme_of(CLASSIC))
     bar = 0 if frm == 'Classic' else 1
-    stored = {'THEME': there, 'LIGHT': 0, 'CLASSIC_LIGHT_ACCENT': 2, 'HOMELIB': 0, 'ROWART': 0, 'TIMETITLE': 0, 'STATUSBAR': bar, 'ROUNDED': 1}
+    stored = {'THEME': there, 'LIGHT': 0, 'CLASSIC_LIGHT_ACCENT': 2, 'HOMELIB': 0, 'ROWART': 0, 'TIMETITLE': 0, 'STATUSBAR': bar, 'ROUNDED': 1, 'CLASSIC_NP': 1}
     restart = fw.fn('theme_restart', C.c_int, C.c_int)
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
@@ -1348,9 +1422,9 @@ def test_classic_and_classic_modern_reset_corners_and_status_bar(fw, st, frm):
             break
     themes_page(ui, page)
     pick(ui, page, to)
-    assert writes(fw) == [('THEME', to['index']), ('STATUSBAR', 1 - bar), ('ROUNDED', 0)] == [('THEME', to['index'])] + preset_writes(
-        to, stored, theme_of(there))
-    assert (st('light').value, st('time_title').value, st('rounded').value) == (0, 0, 0)
+    assert writes(fw) == [('THEME', to['index']), ('STATUSBAR', 1 - bar), ('TIMETITLE', clock), ('ROUNDED', 0), ('CLASSIC_NP', 0)]
+    assert (st('light').value, st('time_title').value, st('rounded').value) == (0, clock, 0)
+    assert st('np_centred').value == 0
 
 
 def test_a_pair_that_does_not_share_sets_every_preset_that_differs(fw):
@@ -1366,10 +1440,9 @@ def test_a_pair_that_does_not_share_sets_every_preset_that_differs(fw):
     assert saved == [('THEME', MINIMAL)] + preset_writes(minimal, stored, theme_of(MODERN)) and ('NPCENTRED', 0) in saved
 
 
-def test_minimal_to_classic_modern_saves_classic_s_preset(fw):
-    """Settings Classic Modern doesn't share: Classic's preset, as picking Classic saves it."""
+def test_minimal_to_classic_modern_saves_its_bar_and_home_clock_before_restart(fw):
     cm = next(t for t in THEMES if t['id'] == 'classic-modern')
-    stored = {'LIGHT': 0, 'HOME': 2, 'TIMETITLE': 0, 'ROUNDED': 1} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
+    stored = {'LIGHT': 0, 'HOME': 2, 'TIMETITLE': 0, 'ROUNDED': 1, 'NPCENTRED': 1, 'CLASSIC_NP': 0} | {k: d for k, (_, d, _) in host.tools_theme.theme_keys(THEMES).items()}
     ui = Ui(fw)
     page = appearance(fw, ui, **{k: b'%d' % v for k, v in stored.items()})
     themes_page(ui, page)
@@ -1377,9 +1450,8 @@ def test_minimal_to_classic_modern_saves_classic_s_preset(fw):
     pick(ui, page, cm)
     saved = writes(fw)
     assert saved == [('THEME', cm['index'])] + preset_writes(cm, stored) and saved[1:]
-    # Classic's preset, and Status Bar: Minimal
-    assert ('STATUSBAR', 1) in saved
-    assert [w for w in preset_writes(cm, stored) if w[0] != 'STATUSBAR'] == preset_writes(theme_of(CLASSIC), stored)
+    assert saved[1:3] == [('STATUSBAR', 1), ('TIMETITLE', 2)]
+    assert saved[3:] == [w for w in preset_writes(theme_of(CLASSIC), stored) if w[0] != 'TIMETITLE']
 
 
 # Installed themes (theme_pick.c): the card's Q2Pod/themes/<id> after the built-ins, by name, then "Theme" while the
@@ -1449,6 +1521,13 @@ def test_installed_themes_follow_the_built_ins_in_the_cards_order(fw, n, studio)
     _, page, _ = theme_picker(fw)
     assert picks(page.view()) == ([(t, 'select' if t == 'Minimal' else 'unselect') for t in BUILT_INS] +
                                   [(m.decode(), 'unselect') for m in names])
+
+
+@pytest.mark.parametrize('new,name', [(theme_txt(name=b'New'), 'New'), (b'broken', 'Slate')])
+def test_a_theme_in_both_layouts_gets_one_usable_row(fw, new, name):
+    ThemeCard(fw, [('slate', theme_txt())], {'/mnt/mmc/.q2/themes/slate/theme.txt': new})
+    _, page, _ = theme_picker(fw)
+    assert [label for label, _ in picks(page.view())] == BUILT_INS + [name]
 
 
 def test_a_folder_without_a_theme_to_pick_is_left_out(fw):
@@ -1524,16 +1603,64 @@ def test_a_pick_copies_its_file_names_it_writes_its_base_and_restarts(fw, st, an
     ember = theme_txt(b'accent #ff00aa', name=b'Ember Glow', base=theme_of(base)['name'].encode())
     card = ThemeCard(fw, [('ember', ember)], {TRY: b'1'})
     ui, page, _ = theme_picker(fw)
+    saved = remember_looks(fw)
     prompts = Prompts(fw, answer, st)
     tap(ui, page, 'Ember Glow')
     assert [p[3] for p in prompts.seen] == ['Restart to apply?']
     assert (card.files.get(PICK), TRY in card.files) == ((ember, False) if answer else (None, True))
-    assert config_writes(fw) == ([('THEME_ID', 'ember')] if answer else [])
-    # THEME_ID before the reboot, which on a Q2 never returns
+    assert list(saved) == ([f'LOOK_{MINIMAL}_'.encode(), b'THEME_ID'] if answer else [])
+    if answer:
+        assert saved[b'THEME_ID'] == b'ember'
+    # Save the running look before replacing THEME_ID and rebooting.
     assert [n for n, _ in fw.calls() if n in ('toolsWriteConfig', 'stock_reboot_trampoline')] == (
-        ['toolsWriteConfig', 'stock_reboot_trampoline'] if answer else [])
+        ['toolsWriteConfig', 'toolsWriteConfig', 'stock_reboot_trampoline'] if answer else [])
     assert writes(fw)[:1] == ([('THEME', base)] if answer and base != MINIMAL else [])
     assert len(fw.calls('stock_reboot_trampoline')) == (answer == 10) and st('theme').value == MINIMAL
+
+
+def test_an_installed_theme_remembers_its_own_choices_over_the_file_defaults(fw, st):
+    lines = (b'playing left', b'home split', b'clock off', b'corners 8 2 2', b'accent #ff0022 Red', b'accent #007733 Green')
+    theme = theme_txt(*lines)
+    ThemeCard(fw, [('slate', theme), ('other', theme_txt(name=b'Other'))], {PICK: theme})
+    ui, page, _ = theme_picker(fw, THEME=COMPACT, THEME_ID=b'slate', HOME=1, ROUNDED=0, TIMETITLE=1, NPCENTRED=2, THEME_ACCENT=1)
+    saved = remember_looks(fw, THEME_ID=b'slate', THEME_ACCENT=1)
+    fw.fn('theme_remember', None)()
+    assert f'LOOK_{COMPACT}_slate'.encode() in saved
+    assert f'LOOK_{COMPACT}_other'.encode() not in saved
+    # Choosing the saved theme again after another theme has changed the live keys.
+    st('home').value, st('rounded').value, st('time_title').value = 0, 1, 0
+    st('np_centred').value = 0
+    saved[b'THEME_ACCENT'] = b'0'
+    palette = fw.fn('restart_into', C.c_int, C.c_int, C.c_int, C.c_char_p)(3, COMPACT, b'slate')
+    fw.fn('theme_pick__pick_lines', None, C.c_int)(palette)
+    written = dict(writes(fw))
+    assert written['NPCENTRED'] == 2
+    assert [written[k] for k in ('HOME', 'ROUNDED', 'TIMETITLE', 'THEME_ACCENT')] == [1, 0, 1, 1]
+
+
+@pytest.mark.parametrize('answer', [0, 10])
+def test_variant_rows_and_switching_on_the_same_theme(fw, st, answer):
+    root = theme_txt(b'variant ../bad Bad', b'variant bad  Space', b'variant rose Rose', b'variant rose Again',
+                     b'variant sky Sky Blue', b'variant toolongforthisid Long')
+    card = ThemeCard(fw, [('slate', root)], {PICK: root, THEMES_DIR + '/slate/variants/sky/bar.png': b'blue'})
+    ui = Ui(fw)
+    page = appearance(fw, ui, THEME=b'4', THEME_ID=b'slate', NPCENTRED=b'2')
+    assert readings(page.view())['Variant'] == 'Rose'
+    ui.click(button_of(page.view(), 'Variant'))
+    assert page.title() == 'Variant' and picks(page.view()) == [('Rose', 'select'), ('Sky Blue', 'unselect')]
+    saved = remember_looks(fw, THEME_ID=b'slate')
+    prompts = Prompts(fw, answer, st)
+    tap(ui, page, 'Rose')
+    assert not prompts.seen
+    tap(ui, page, 'Sky Blue')
+    assert [p[3] for p in prompts.seen] == ['Restart to apply?']
+    assert bool(fw.calls('stock_reboot_trampoline')) == bool(answer)
+    if answer:
+        assert card.files[PICK + '.bar.png'] == b'blue' and card.files[PICK].endswith(b'variant-id sky\nend\n')
+        assert saved[b'THEME_ID'] == b'slate' and b'LOOK_4_slate' in saved
+        assert ('NPCENTRED', 0) not in writes(fw)
+    else:
+        assert card.files[PICK] == root and not writes(fw)
 
 
 def test_a_pick_that_cant_be_copied_says_so_and_changes_nothing(fw, st):
@@ -1563,12 +1690,19 @@ def pick_saves(fw, st, *lines, **config):
 
 
 @pytest.mark.parametrize('line, own', [(None, []), (b'home full', [('HOME', 1)]), (b'home split', [('HOME', 0)]),
-                                       (b'clock on', [('TIMETITLE', 1)]), (b'clock off', [('TIMETITLE', 0)])])
-def test_a_picks_home_or_clock_line_is_saved_after_its_bases_preset(fw, st, line, own):
+                                       (b'clock on', [('TIMETITLE', 1)]), (b'clock off', [('TIMETITLE', 0)]),
+                                       (b'playing left', [('NPCENTRED', 0)]), (b'playing centred', [('NPCENTRED', 1)]),
+                                       (b'playing centred 1.x', [('NPCENTRED', 2)])])
+def test_a_picks_layout_line_is_saved_after_its_bases_preset(fw, st, line, own):
     """From Minimal, which shares no settings with Compact: THEME, Compact's preset (Time in Title off among it), then the
     line, written whatever the preset wrote; without the line the preset stands."""
     saved = pick_saves(fw, st, *[line] if line else [], **SHOWN)
     assert saved == [('THEME', COMPACT)] + preset_writes(theme_of(COMPACT), SHOWN) + own and ('TIMETITLE', 0) in saved
+
+
+def test_an_installed_themes_layout_picked_from_classic_uses_its_bases_key(fw, st):
+    saved = pick_saves(fw, st, b'playing centred 1.x', THEME=CLASSIC, CLASSIC_NP=1)
+    assert ('NPCENTRED', 2) in saved and 'CLASSIC_NP' not in dict(saved)
 
 
 @pytest.mark.parametrize('line, own', [(None, []), (b'home split', [('HOME', 0)])])
@@ -1583,12 +1717,14 @@ def test_from_a_theme_sharing_its_settings_the_line_is_saved_all_the_same(fw, st
 
 @pytest.mark.parametrize('lines, own', [((b'home full', b'home split'), [('HOME', 0)]), ((b'home split', b'home full'), [('HOME', 1)]),
                                         ((b'clock on', b'home full'), [('HOME', 1), ('TIMETITLE', 1)]),
+                                        ((b'playing left', b'playing centred 1.x'), [('NPCENTRED', 2)]),
+                                        ((b'playing centred', b'playing centred 1.xx'), []),
                                         ((b'home full', b'home Full'), []),  # the last line, out of shape: none
                                         ((b'home carousel',), []), ((b'home  full',), []), ((b'home full ',), []),
                                         ((b'home\tfull',), []), ((b'clock 1',), []), ((b'Clock on',), [])])
-def test_the_last_home_and_clock_lines_count_as_the_base_line_does(fw, lines, own):
+def test_the_last_layout_lines_count_as_the_base_line_does(fw, lines, own):
     ThemeCard(fw, [], {PICK: theme_txt(*lines)})
-    fw.fn('theme_pick__pick_lines', None)()
+    fw.fn('theme_pick__pick_lines', None, C.c_int)(-1)
     assert writes(fw) == own
 
 
@@ -1743,7 +1879,7 @@ def test_card_apps_with_a_network_row_follow_stocks_network_rows(fw):
     Config(fw)
     card(fw, zeta=b'name=Zeta\nrow=network\n', alpha=b'name=Alpha\nrow=network\n', foo=b'name=Foo\n')
     page = Network(fw, ui)
-    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Alpha', 'Zeta']
+    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Private Session', 'Alpha', 'Zeta']
     # each opens its app's page by its place (test_addon.py PRESSES: the press itself)
     open_fn = C.cast(fw.lib.addon_network_open, C.c_void_p).value
     for k, title in enumerate(('Alpha', 'Zeta')):
@@ -1757,7 +1893,7 @@ def test_link_last_fm_follows_stocks_network_rows_while_the_api_pair_is_there(fw
     ui = Ui(fw)
     Config(fw, API_KEY='key', API_SECRET='secret')  # .scrobble.ini's [LASTFM]
     page = Network(fw, ui)
-    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Link Last.fm', 'Automatic Uploads']
+    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Link Last.fm', 'Automatic Uploads', 'Private Session']
     link = C.cast(fw.lib.lastfm_link, C.c_void_p).value
     assert [fn for w, evt, fn, ctx in ui.handlers if w == button_of(page.view, 'Link Last.fm').addr] == [link]
 
@@ -1767,7 +1903,7 @@ def test_link_last_fm_shows_with_only_q2_pods_own_api_pair(fw):
     ui = Ui(fw)
     Config(fw)
     app_pair(fw)
-    assert titles(Network(fw, ui).view) == ['stock_0', 'stock_1', 'stock_2', 'Link Last.fm', 'Automatic Uploads']
+    assert titles(Network(fw, ui).view) == ['stock_0', 'stock_1', 'stock_2', 'Link Last.fm', 'Automatic Uploads', 'Private Session']
 
 
 def test_automatic_uploads_shows_once_linked_and_its_switch_is_what_the_card_saved(fw):
@@ -1808,15 +1944,25 @@ def test_automatic_uploads_shows_with_listenbrainz_alone(fw):
     ui = Ui(fw)
     Config(fw, TOKEN='tok', AUTO=1)  # .scrobble.ini's [LISTENBRAINZ], no Last.fm pair in this build
     page = Network(fw, ui)
-    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Automatic Uploads']
+    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Automatic Uploads', 'Private Session']
     button = button_of(page.view, 'Automatic Uploads')
     assert button.parent.visible and row_of(button.labels()[0]) == ('Automatic Uploads', 'On')
 
 
-def test_network_without_card_apps_is_stocks(fw):
+def test_private_session_works_without_an_account_and_is_never_saved(fw):
     ui = Ui(fw)
     Config(fw)
-    assert titles(Network(fw, ui).view) == ['stock_0', 'stock_1', 'stock_2']
+    page = Network(fw, ui)
+    assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Private Session']
+    button = button_of(page.view, 'Private Session')
+    assert row_of(button.labels()[0]) == ('Private Session', 'Off')
+    ui.click(button)
+    assert row_of(button.labels()[0]) == ('Private Session', 'On')
+    button = button_of(Network(fw, ui).view, 'Private Session')
+    assert row_of(button.labels()[0]) == ('Private Session', 'On')
+    ui.click(button)
+    assert row_of(button.labels()[0]) == ('Private Session', 'Off')
+    assert not writes(fw) and not fw.calls('toolsWriteConfig')
 
 
 @pytest.mark.parametrize('keytone', [0, 1])

@@ -34,7 +34,7 @@ DC=O['DOUBLE_CLICK_MS']  # centre double-press window
 ACCENTS=[tuple(r) for r in ACCENT_TONES]
 # MINIMAL_ACCENT's row (Minimal only, Ivory) draws as Graphite.
 assert ACCENTS[O['MINIMAL_ACCENT']]==ACCENTS[0]
-CLASSIC=[p for p in range(len(ACCENTS)) if p not in (O['MINIMAL_ACCENT'],9)]  # the values Classic's and Modern's Accent rows both take
+CLASSIC=[p for p in range(O['CUSTOM_ACCENT']) if p not in (O['MINIMAL_ACCENT'],9)]  # the values Classic's and Modern's Accent rows both take
 def color_t(rgb): return 0xff000000|(rgb&255)<<16|(rgb>>8&255)<<8|rgb>>16
 O_GLYPH=re.search(r'#define BT_GLYPH "(\w+)"',INC)[1]  # the plain Bluetooth glyph a codec badge fades into
 CONFIG={}  # config.ini [IPOD] keys a new Machine starts with; the payload reads them on first use
@@ -554,6 +554,7 @@ class Machine:
             # An unnamed widget's name is NULL too, whatever the default: stock answers its value_str.
             ret=0 if self.text(b)=='text' else self.string(n.get(self.text(b),''))
             if self.text(b)=='name' and not n.get('name'): ret=0
+            if self.text(b).endswith('anim_hint') and self.text(b) not in n: ret=0  # a window's hint never set (window_base_get_prop, 0x6824e8)
             if self.text(b)=='image' and n.get('type')=='image' and not n.get('image'): ret=0  # so is an image's that names none
         elif name=='widget_get_text': ret=self.wide_string(n.get('text',''))
         elif name=='player_playtime_and_length' and hasattr(self,'playtime'): self.word(a,self.playtime); self.word(b,getattr(self,'length',225)); ret=0
@@ -1137,6 +1138,7 @@ def disturb(m,w,change,n):
 class GridMachine(Machine):
     def __init__(self,**kw):
         super().__init__(**kw); self.handlers[syms['deque_size']]='grid:deque_size'
+        self.mock('deque_at'); self.row_record=self.alloc(0x60)  # an album row, not a song
     def hook(self,u,address,size,unused):
         if self.handlers.get(address)=='grid:deque_size':
             assert u.reg_read(REGS[0])==self.showlist; return self.returns(self.albums)
@@ -1739,6 +1741,31 @@ class BtLinkMachine(Machine):
         self.returns(ret,clobber=True)
 a_mac,b_mac='AA:AA:AA:AA:AA:AA','BB:BB:BB:BB:BB:BB'
 
+class BtTrackMachine(BtLinkMachine):
+    """Stock's own sendBtHeadsetPlayInfo over a song in g_play_id3_info; sent: each track libbtctl was given."""
+    def __init__(self,links):
+        super().__init__(links); self.handlers.pop(syms['sendBtHeadsetPlayInfo']); self.sent=[]
+        self.mock('btctl_notify_track_changed','mclGetPlayPos','mclGetPlayStatus','deque_size','deque_at','player_playtime_and_length',
+                  'strcpy@GLIBC_2.0')
+        self.word(0xa3f74c,0x1000014); self.handlers[0x1000014]='malloc'  # lazy-bound, as RolloverMachine's
+        self.byte(syms['bt_linkstatus'],1); self.word(syms['bt_showcoding'],1)
+        for off,text in ((O['ID3_TITLE'],b'Song'),(O['ID3_ARTIST'],b'Artist'),(O['ID3_ALBUM'],b'Album'),(0x604,b'Genre')):
+            self.u.mem_write(syms['g_play_id3_info']+off,text+b'\0')
+    def hook(self,u,addr,size,_):
+        name=self.handlers.get(addr); a,b=[u.reg_read(r) for r in REGS[:2]]
+        if name=='btctl_notify_track_changed':
+            words=[self.get(a+4*i) for i in range(7)]
+            self.sent.append((*map(signed,words[:3]),*(self.text(w) if w else None for w in words[3:]))); return self.returns(0,clobber=True)
+        if name=='malloc': return self.returns(self.alloc(a),clobber=True)
+        if name=='strcpy@GLIBC_2.0': u.mem_write(a,self.raw(b)+b'\0'); return self.returns(a,clobber=True)
+        if name=='player_playtime_and_length': self.word(b,200); return self.returns(0,clobber=True)
+        fixed={'mclGetPlayPos':3,'mclGetPlayStatus':2,'deque_size':12,'deque_at':0}
+        if name in fixed: return self.returns(fixed[name],clobber=True)
+        super().hook(u,addr,size,_)
+    def send(self):
+        self.sent=[]; assert self.call(address=syms['sendBtHeadsetPlayInfo'],args=(0,0,0,0),gap=0)==1
+        return self.sent
+
 # Bluetooth volume runs through the shared hook. Mock only headset I/O
 # and stock gain; device_set_volume itself executes its native output routing.
 class OutputVolumeMachine(Machine):
@@ -1871,8 +1898,8 @@ class SongBindMachine(Machine):
         return super().hook(u,address,size,unused)
 
 class SortMachine(Machine):
-    def __init__(self):
-        super().__init__(); self.handlers.pop(syms['toolsTrimLeft']); self.mock('strlen@GLIBC_2.0','snprintf@GLIBC_2.0')
+    def __init__(self, patched=True):
+        super().__init__(patched); self.handlers.pop(syms['toolsTrimLeft']); self.mock('strlen@GLIBC_2.0','snprintf@GLIBC_2.0')
         for n in ('__ctype_b_loc@GLIBC_2.3','__ctype_tolower_loc@GLIBC_2.3','strncmp@GLIBC_2.0','atoi@GLIBC_2.0',
                   'strcasecmp@GLIBC_2.0','strcmp@GLIBC_2.0','strncpy@GLIBC_2.0'): self.handlers[syms[n]]='s:'+n
         b=self.alloc(0x400); t=self.alloc(0x600)  # glibc's tables from -128 to 255: the digit class, ASCII lowercase
@@ -4367,7 +4394,7 @@ class LyricSaveMachine(AlbumLyricsMachine):
         name=name[3:].split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=0
         if name=='fopen':
             path,mode=self.text(a),self.text(b)
-            if mode=='rb' and path in self.files or mode in ('wb','wbx') and not self.fail_write and not ('x' in mode and path in self.files):
+            if mode in ('r','rb') and path in self.files or mode in ('wb','wbx') and not self.fail_write and not ('x' in mode and path in self.files):
                 ret=0x2000000+16*len(self.open_files); self.open_files[ret]=[path,mode,0,b'']
         elif name=='fread':
             f=self.open_files[d]; data=self.files[f[0]][f[2]:f[2]+b*c]; f[2]+=len(data); u.mem_write(a,data); ret=len(data)//b
@@ -4637,6 +4664,9 @@ class ShelfMachine(NetMachine):
             finally: self.code,self.location,self.codes=saved
         if name=='c:statfs@GLIBC_2.0':
             b=u.reg_read(UC_MIPS_REG_A1); self.word(b+4,4096); self.word(b+28,self.free>>12); self.returns(0,clobber=True); return
+        if name=='rockbox_stat' and self.text(u.reg_read(UC_MIPS_REG_A1)) in self.files:
+            assert u.reg_read(UC_MIPS_REG_A0)==3
+            self.word(u.reg_read(UC_MIPS_REG_A2)+20,0o100644); self.returns(0,clobber=True); return
         if name=='b:rename@GLIBC_2.0': self.moves.append(self.text(u.reg_read(UC_MIPS_REG_A1)))
         if name=='s:system@GLIBC_2.0':
             cmd=self.text(u.reg_read(UC_MIPS_REG_A0)); out=cmd.split(' > ')[-1]
@@ -4644,8 +4674,8 @@ class ShelfMachine(NetMachine):
             elif 'unzip -o' in cmd:
                 for path,data in self.staged: self.files[cmd.split('-d ')[1].split(' ')[0]+'/'+path]=bytearray(data)
             elif ' find ' in cmd: self.files[out]=bytearray(''.join(path+'\n' for path,_ in self.staged).encode())
-            elif cmd.startswith('rm -rf /mnt/mmc/.q2/staging'):
-                for f in [f for f in self.files if f.startswith('/mnt/mmc/.q2/staging')]: del self.files[f]
+            elif cmd.startswith('rm -rf /mnt/mmc/.q2/store/staging'):
+                for f in [f for f in self.files if f.startswith('/mnt/mmc/.q2/store/staging')]: del self.files[f]
         return super().hook(u,address,size,unused)
 def apps_open(m):
     assert m.call(address=payload_syms['shelf_open'],args=(0,m.event,0,0),gap=0,count=5_000_000)==0
@@ -4666,7 +4696,7 @@ class ResumeMachine(QueueMachine):
         self.handlers[payload_syms['stock_seek_time_trampoline']]='r:player_seek_time'
         self.epoch=1700000000
         self.mock('tk_snprintf','strstr@GLIBC_2.0')
-        self.mock('pthread_mutex_lock@GLIBC_2.0','pthread_mutex_unlock@GLIBC_2.0')  # scrobble.c's log lock
+        self.mock('mkdir@GLIBC_2.0','pthread_mutex_lock@GLIBC_2.0','pthread_mutex_unlock@GLIBC_2.0')  # scrobble.c's data folder and log lock
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
         if not name.startswith('r:'): return super().hook(u,address,size,unused)
@@ -4712,7 +4742,7 @@ def chapter(m,r,start,end,path=book):
 
 def counts(m): return [(k,n) for k,n in struct.iter_unpack('<II',m.files.get('/mnt/data/ringnav-plays',b'')) if k]
 
-def logged(m): return len(m.files.get('/mnt/mmc/.scrobbler.log',b'').split(b'\n'))-4
+def logged(m): return len(m.files.get('/mnt/mmc/.q2/data/scrobbler.log',b'').split(b'\n'))-4
 
 def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,cls=QueueMachine,sub=0):
     m=cls(); m.config.update(config); m.restack=True
@@ -5310,10 +5340,10 @@ def boot_row(value=None,app=True):
     assert m.calls[0][:3]==('stock_power',m.top,5)
     kids=m.nodes[view]['children']
     if not app:  # no Boot to
-        assert len(kids)==8  # stock's two, then Standby Limit, Charge Limit, USB DAC Charging, Smart Wi-Fi, In-Vehicle and Battery History
+        assert len(kids)==9  # stock's two, then Standby Limit, Charge Limit, Full Charge Once, USB DAC Charging, Smart Wi-Fi, In-Vehicle and Battery History
         return m,None,None
-    assert len(kids)==9
-    button=m.nodes[kids[8]]['children'][0]
+    assert len(kids)==10
+    button=m.nodes[kids[9]]['children'][0]
     label=m.nodes[button]['children'][1]
     return m,button,label
 def toggle_boot(m,button):
@@ -5456,7 +5486,7 @@ class EqOutputMachine(BtLinkMachine):
         name=self.handlers.get(addr,'')
         if not name.startswith('eo:'): return super().hook(u,addr,size,_)
         if name=='eo:key': self.keys.append(self.text(u.reg_read(REGS[0])))
-        if name=='eo:on' and u.reg_read(REGS[0])==POD['POD_CROSSFEED']: self.returns(0); return  # its poll asks here too
+        if name=='eo:on' and u.reg_read(REGS[0]) in (POD['POD_CROSSFEED'],POD['POD_NIGHT_LISTENING']): self.returns(0); return  # its poll asks here too
         if name=='eo:on': assert u.reg_read(REGS[0])==POD['POD_EQ_OUTPUT']
         self.returns({'eo:way':self.way,'eo:on':self.on}.get(name,0))
     def poll(self): self.call(address=payload_syms['headset_eq_poll'],args=(0,0,0,0),gap=1000); return self.keys
