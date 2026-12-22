@@ -659,7 +659,7 @@ M1PLUS_PORTS = {
                                     '(BT_SERVICE), unported'),
     'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing "
                               "ends (headset.c); V2.3's prompt site is at 0x4d2658"),
-    'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is not found yet"),
+    'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is at 0x4cfd90"),
     'tools_fix_kana_combining_marks': ('unported', "2.0.7: a name's combining kana marks closed up in one pass; "
                                                    "V2.3 keeps its own loop, whose text is the same"),
     'SLIDE_START': ('unported', "2.0.6: Reduce Motion lands Home's carousel at once; V2.3's glide calls through a "
@@ -899,8 +899,8 @@ M1PLUS_PORTS = {
 # 2.0.7's (BT_PROMPT, BT_PAIR_CODE and tools_fix_kana_combining_marks are unported above):
 #   PINYIN_APPENDS, DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's library and queue
 #     speed-ups again, none of their code pinned on V2.3;
-#   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): V1.39's bluetoothd, another
-#     binary than V2.3's;
+#   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
+#     the same file as V1.39's;
 #   LABELS' system_reset (Backup & Reset): M1_LABELS keeps Reset Settings, the settings backup being unported;
 #   rewrite_pseudo, pseudo_inodes and pdr_span: build.py's own repack of root.pseudo; m1plus.build has its own.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.3 mounts the card as V1.32 does. Its mdev
@@ -2350,7 +2350,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     bluealsa2 = cat(BLUEALSA2)
     check(bluealsa2.count(BT_KEEPALIVE[0]) == 1, 'Unexpected bluealsa2')
     (out/'bluealsa2').write_bytes(bluealsa2.replace(*BT_KEEPALIVE))
-    # A connection the other side opens gets its stream in 1 s, not 30 (1.8.8): V2.3's bluetoothd is V1.36's binary
+    # A connection the other side opens gets its stream in 1 s, not 30 (1.8.8): V2.3's bluetoothd is V1.39's binary
     bluetoothd = cat(BLUETOOTHD)
     check(bluetoothd.count(BT_GRACE[0]) == 1, 'Unexpected bluetoothd')
     (out/'bluetoothd').write_bytes(bluetoothd.replace(*BT_GRACE))
