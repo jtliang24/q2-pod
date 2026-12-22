@@ -19606,10 +19606,10 @@ if 'LYRIC_SAVE' in SITES:
     m=LyricSaveMachine({}); assert cover_copy(m,src)==':' and not m.files; passed()  # gone since stock's access()
     # The lyrics loader's and the thumbnailers' cp snprintfs (COPY_CALLS) become the same copy (a long one's case is last).
     from build import COPY_CALLS
-    # M1 Plus: V2.3's two formats; its calls stay stock's (COPY_CALLS unported, tools/m1plus.py)
+    if is_m1plus: COPY_CALLS=SITES.get('COPY_CALLS',())[::2]  # V2.3's; each one's pinned delay slot follows it
     COPY_FMTS=(0x75ac08,0x75b74c) if is_m1plus else (0x78fb5c,0x7906ac)
     assert m.text(COPY_FMTS[0])=='cp "%s" %s' and m.text(COPY_FMTS[1])=='cp "%s" "%s"'
-    assert is_m1plus or all(m.get(call)==jal(payload_syms['ringnav_cover_copy']) for call,_ in COPY_CALLS)
+    assert COPY_CALLS and all(m.get(call)==jal(payload_syms['ringnav_cover_copy']) for call,*_ in COPY_CALLS)
     # A folder's delete (folder_delete.c ringnav_folder_rm, at FOLDER_RM_CALL): remove_file's rm -rf "<folder>" puts the
     # path in single quotes instead, so the shell expands nothing in it; test/fw runs the command through /bin/sh.
     from build import FOLDER_RM_CALL
@@ -19622,13 +19622,120 @@ if 'LYRIC_SAVE' in SITES:
     assert m.text(cmd)=="rm -rf '/mnt/mmc/$NOT/Guns N'\\'' Roses'"; passed()
     # A playlist's, a .lrc's and a .cue's conversions (playlists.c ringnav_iconv_cmd_0x400, _0x600 and _0x200, at
     # ICONV_CMD_CALLS) single-quote the path; test/fw runs the command through /bin/sh.
-    if is_m1plus: not_ported("2.0.0's single-quoted iconv paths (ICONV_CMD_CALLS: V2.3's toolsParseM3u8Format and its lyric and cue parsers are not pinned)")
+    if is_m1plus:  # V2.3's four formats and three outputs; the calls themselves run below
+        assert [m.text(a) for a in (0x753124,0x753150,0x753178,0x75c484)]==['iconv -f unicodelittle -t utf-8 "%s" > %s','iconv -f unicodebig -t utf-8 "%s" > %s',
+                                                                            'iconv -f gb18030 -t utf-8 "%s" > %s','iconv -c -f GB18030 -t utf-8 "%s" > %s']
+        assert m.text(0x7537b8)=='/tmp/templyric' and m.text(0x75c334)=='/tmp/tempcue.cue' and m.text(0x75c470)=='/tmp/tmploadm3u.txt'
+        assert [m.get(a)==jal(payload_syms['ringnav_iconv_cmd_'+n]) for a,n in ((0x5edaa0,'0x400'),(0x5edc10,'0x400'),(0x5d39c4,'0x600'),
+                                                                               (0x5d3d08,'0x600'),(0x5ead64,'0x200'))]==[True]*5; passed()
     else:
         from build import ICONV_CMD_CALLS
         assert m.text(0x78a0cc)=='iconv -f gb18030 -t utf-8 "%s" > %s' and m.text(0x78a7c4)=='/tmp/templyric' and m.text(0x791294)=='/tmp/tempcue.cue' and m.text(0x7913cc)=='/tmp/tmploadm3u.txt'
         assert all(m.get(call)==jal(payload_syms[entry]) for entry,call,*_ in ICONV_CMD_CALLS)
 else:
     not_ported("Download Cover & Lyrics saved beside the song (LYRIC_SAVE, 1.5.0)")
+
+if is_m1plus:
+    # V2.3's own playlist, lyrics and CUE parsers and its JPEG and PNG thumbnailers, run from their entries over files in a
+    # scratch directory that stands for the card and /tmp, each command they hand system() run by the host's /bin/sh with
+    # its iconv and cp: a file converts or copies whatever its name holds, and nothing in the name runs. Stock's demo ran it.
+    class CardFileMachine(Machine):
+        LIBC='fopen@GLIBC_2.2 fclose@GLIBC_2.2 fread@GLIBC_2.0 fwrite@GLIBC_2.0 fgetc@GLIBC_2.0 fseek@GLIBC_2.0 access@GLIBC_2.0 unlink@GLIBC_2.0 rename@GLIBC_2.0 strcpy@GLIBC_2.0 strcat@GLIBC_2.0 sprintf@GLIBC_2.0 system@GLIBC_2.0'
+        IMAGES={0x5e0c5c:'png',0x5e12a8:'jpeg'}  # the thumbnailers' decoders
+        def __init__(self,root,patched=True):
+            super().__init__(patched); self.root=root; self.commands=[]; self.files={}; self.cleared=0; self.encoding=None
+            for d in ('mnt/mmc/.downpic','tmp','cwd'): (root/d).mkdir(parents=True)
+            for n in self.LIBC.split()+['deque_clear','deque_at','toolsGetFileEncodetype']: self.handlers[syms[n]]='c:'+n.split('@')[0]
+            for a,n in self.IMAGES.items(): self.handlers[a]='c:'+n
+            for n in ('toolsParseM3u8Format','mclIsUtf8WithoutBOM'): self.handlers.pop(syms[n],None)
+            self.mock('strstr@GLIBC_2.0')
+            self.word(syms['mcl_pdeqplaylist'],self.alloc(0x20)); self.word(O['MCL_POS'],0)
+        def host(self,path): return self.root/path.lstrip('/')
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('c:'): return super().hook(u,address,size,unused)
+            name=name[2:]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=0
+            if name=='fopen':
+                try: f=open(self.host(self.text(a)),self.text(b).replace('wbx','xb').replace('b','')+'b'); ret=0x2000000+16*len(self.files); self.files[ret]=f
+                except OSError: pass
+            elif name=='fclose': self.files[a].close()
+            elif name=='fread': data=self.files[d].read(b*c); u.mem_write(a,data); ret=len(data)//b
+            elif name=='fwrite': self.files[d].write(bytes(u.mem_read(a,b*c))); ret=c
+            elif name=='fgetc': data=self.files[a].read(1); ret=data[0] if data else -1
+            elif name=='fseek': self.files[a].seek(signed(b),c)
+            elif name=='access': ret=0 if self.text(a).startswith('/mnt/') and self.host(self.text(a)).exists() else -1  # an output "missing": stock returns before it reads it
+            elif name=='unlink': self.host(self.text(a)).unlink(missing_ok=True)
+            elif name=='rename': self.host(self.text(a)).rename(self.host(self.text(b)))
+            elif name in ('strcpy','strcat'): u.mem_write(a+(len(self.raw(a)) if name=='strcat' else 0),self.raw(b)+b'\0'); ret=a
+            elif name=='sprintf': out=(self.text(b)%(self.text(c),self.text(d))).encode(); u.mem_write(a,out+b'\0'); ret=len(out)
+            elif name=='system':
+                cmd=self.text(a)
+                if cmd!='sync':
+                    self.commands.append(cmd)
+                    subprocess.run(['/bin/sh','-c',re.sub(r'/(?=(?:mnt/mmc|tmp)/)',lambda _: f'{self.root}/',cmd)],cwd=self.root/'cwd',capture_output=True)
+            elif name=='deque_clear': self.cleared+=1
+            elif name=='deque_at': ret=self.record
+            elif name=='toolsGetFileEncodetype':
+                if self.encoding: u.mem_write(b,self.encoding.encode()+b'\0'); ret=1
+            elif name=='png': self.word(b,10); self.word(c,10); ret=0x1170000  # 10 by 10, smaller than the 100 asked for
+            elif name=='jpeg': self.word(b,10); self.word(c,10); self.word(d,3); ret=0x1170000
+            self.returns(ret,clobber=True)
+        def put(self,path,data): self.host(path).parent.mkdir(exist_ok=True); self.host(path).write_bytes(data); return self.string(path)
+        def ran(self): return sorted(p.name for p in (self.root/'cwd').iterdir())  # what a name's own commands left
+        def output(self,name): return self.host('/tmp/'+name).read_bytes().decode().removeprefix('\ufeff')
+    HOSTILE='x$(touch a)`touch b`";touch c;"it\'s \'$HOME 周杰伦'  # as a folder and as a file: every quote, both substitutions, UTF-8
+    TEXT='周杰伦 晴天\n'
+    FILES={'UTF-16LE':b'\xff\xfe'+TEXT.encode('utf-16-le'),'UTF-16BE':b'\xfe\xff'+TEXT.encode('utf-16-be'),'GB18030':TEXT.encode('gb18030')}
+    def card_file(run,patched=True):
+        with tempfile.TemporaryDirectory() as d: return run(CardFileMachine(pathlib.Path(d).resolve(),patched))
+    def parse(m,kind,data,name=HOSTILE,encoding=None):
+        """Stock's parser over a .m3u, .lrc or .cue; the name of its /tmp output."""
+        path=m.put(f'/mnt/mmc/{name}/{name}.{kind}',data); m.encoding=encoding
+        if kind=='m3u': m.call(address=syms['toolsParseM3u8Format'],args=(path,0,0,0),gap=0); out='tmploadm3u.txt'
+        elif kind=='cue': m.call(address=0x5eabdc,args=(0,path,0,0),gap=0); out='tempcue.cue'
+        else:
+            m.record=m.alloc(0x60); m.word(m.record+O['REC_PATH'],m.string(f'/mnt/mmc/{name}/{name}.flac')); out='templyric'
+            m.word(m.record+O['REC_NAME'],m.string(name+'.flac')); m.call(address=0x5d3598,args=(0,0,0,0),gap=0)
+        return out
+    def parsed(m,*args): out=parse(m,*args); return m.output(out),m.ran(),len(m.commands)
+    # Each converts from the encodings V2.3 gives it to iconv: a .cue's GBK is read in process, with no command.
+    CASES=[(kind,data,None) for kind,encodings in (('m3u',('UTF-16LE','UTF-16BE','GB18030')),('lrc',('UTF-16LE','UTF-16BE','GB18030')),('cue',('UTF-16LE','UTF-16BE')))
+           for data in (FILES[e] for e in encodings)]+[('lrc',b'plain\n','GB18030')]  # the .lrc uchardet names GB18030
+    for kind,data,encoding in CASES:
+        want='plain\n' if encoding else TEXT
+        assert card_file(lambda m: parsed(m,kind,data,HOSTILE,encoding))==(want,[],1),(kind,data)
+        assert card_file(lambda m: parsed(m,kind,data,'plain name',encoding))==(want,[],1),(kind,data)
+        assert card_file(lambda m: (parse(m,kind,data,HOSTILE,encoding),m.ran())[1],False)==['a','b','c'],(kind,data)  # stock's ran the name
+        passed()
+    # A UTF-8 .lrc is copied, and so is a picture already smaller than asked for: system() gets ":".
+    assert card_file(lambda m: (parsed(m,'lrc',TEXT.encode()),m.commands))==((TEXT,[],1),[':'])
+    assert card_file(lambda m: (parse(m,'lrc',TEXT.encode()),m.ran())[1],False)==['a','b','c']; passed()
+    def thumb(m,address):
+        src=m.put(f'/mnt/mmc/{HOSTILE}/cover.x',b'picture'); dst=f'/mnt/mmc/.downpic/{HOSTILE}.jpg'
+        ret=m.call(address=address,args=(src,m.string(dst),100,100),gap=0); return ret,m.host(dst).exists() and m.host(dst).read_bytes(),m.ran(),m.commands
+    for address in (0x5e2e40,0x5e15d8):
+        assert card_file(lambda m: thumb(m,address))==(1,b'picture',[],[':']),hex(address)
+        assert card_file(lambda m: thumb(m,address),False)[2]==['a','b','c'],hex(address); passed()
+    # The longest path each entry's bytes take, and one a byte longer, which only empties the output.
+    m=Machine(); m.mock('strstr@GLIBC_2.0')
+    for n,fmt,out in ((0x400,0x753124,0x75c470),(0x600,0x753124,0x7537b8),(0x200,0x753124,0x75c334)):
+        head,tail=m.text(fmt).split('"%s" > %s')[0]+"'","' >"+m.text(out)
+        fits="/'"+'a'*(n-1-len(head)-len(tail)-5)  # a ' takes four
+        for path,want in ((fits,head+fits.replace("'","'\\''")+tail),(fits+'a',' >'+m.text(out))):
+            cmd=m.alloc(2*n); m.u.mem_write(cmd,b'\xaa'*2*n)
+            m.call(address=payload_syms[f'ringnav_iconv_cmd_{n:#x}'],args=(cmd,fmt,m.string(path),out),gap=0)
+            assert m.text(cmd)==want and m.u.mem_read(cmd+n,n)==b'\xaa'*n,(hex(n),m.text(cmd))
+        passed()
+    # A playlist path that is missing, not from the root or too long for stock's 0x400-byte copies empties the list: -1.
+    def refused(m):
+        parse=lambda a: m.call(address=syms['toolsParseM3u8Format'],args=(a,0,0,0),gap=0)
+        return [parse(a) for a in (0,m.string('a.m3u'),m.string('/'+'a'*0x3ff))],m.cleared,m.commands
+    assert card_file(refused)==([-1]*3,3,[]); passed()
+    # Folders: a folder of 0x400 bytes lists nothing, and a subfolder stock gave no path, as too long, isn't listed.
+    m=QueueMachine(); m.handlers.pop(syms['toolsLoadDirectory']); m.handlers[int(manifest['patch_symbols']['stock_load_directory_trampoline'],16)]='q:toolsLoadDirectory'
+    m.found=[m.song('T1'),m.song('dir',4),m.song('too long',4),m.song('T2')]; m.word(m.found[2]+O['REC_PATH'],0)
+    listing=lambda path: (m.call(address=syms['toolsLoadDirectory'],args=(m.string(path),0,0,0),gap=0),m.names(m.get(syms['tools_pdeq_directory'])))
+    assert listing('/mnt/mmc/Music')==(3,['T1','dir','T2']),listing('/mnt/mmc/Music'); assert listing('/'+'a'*0x3ff)==(0,[]); passed()
 
 # A card app's page (patch/addon.c, docs/internals.md's Q2SPOT/1): each level a request on the app's
 # browse socket, sent and read on a pthread.

@@ -356,6 +356,27 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # remove_file's snprintf(rm -rf "<folder>") for system(), its format's addiu (0x74f788) in the delay slot: the
         # path single-quoted (1.8.1's FOLDER_RM_CALL, folder_delete.c)
         'FOLDER_RM': ((0x4e1bd0, 0x0320f809, 'ringnav_folder_rm'), (0x4e1bd4, 0x24c6f788, None)),
+        # The iconv commands that toolsParseM3u8Format (0x400 bytes), the lyrics loader (0x5d3598, 0x600) and
+        # tools_parse_cue_file (0x200) sprintf for system() (2.0.0, playlists.c): each entry single-quotes the path
+        # within the bytes its name gives. Pinned: on each way to a call, the lw of sprintf, the output's name
+        # (addiu $a3) and cmd's size (its memset's addiu $a2). Last, the 0x400-byte path copies ringnav_m3u_parse rests
+        # on, and toolsLoadDirectory's length test (slti) ringnav_load_directory does.
+        'ICONV_CMD_CALLS': ((0x5edaa0, 0x0320f809, 'ringnav_iconv_cmd_0x400'), (0x5edc10, 0x0320f809, 'ringnav_iconv_cmd_0x400'),
+                            (0x5d39c4, 0x0320f809, 'ringnav_iconv_cmd_0x600'), (0x5d3d08, 0x0320f809, 'ringnav_iconv_cmd_0x600'),
+                            (0x5ead64, 0x0320f809, 'ringnav_iconv_cmd_0x200'),
+                            (0x5eda7c, 0x8f99f650, None), (0x5edc08, 0x8f99f650, None), (0x5d39a4, 0x8f99f650, None),
+                            (0x5d3c70, 0x8f99f650, None), (0x5d3d04, 0x8f99f650, None), (0x5ead40, 0x8f99f650, None),
+                            (0x5eda84, 0x2687c470, None), (0x5edc0c, 0x2627c470, None), (0x5d398c, 0x262737b8, None),
+                            (0x5d3c58, 0x262737b8, None), (0x5d3cec, 0x262737b8, None), (0x5ead48, 0x2647c334, None),
+                            (0x5eda5c, 0x24060400, None), (0x5edbe0, 0x24060400, None), (0x5edd34, 0x24060400, None),
+                            (0x5d3980, 0x24060600, None), (0x5d3c48, 0x24060600, None), (0x5d3cdc, 0x24060600, None),
+                            (0x5ead20, 0x24060200, None),
+                            (0x5ed904, 0x24060400, None), (0x5ed930, 0x24060400, None), (0x5eca3c, 0x2ab50400, None)),
+        # The cp commands that the lyrics loader (a UTF-8 .lrc) and the JPEG (0x5e15d8) and PNG (0x5e2e40) thumbnailers
+        # (a picture already small enough) snprintf for system(), each format's addiu in the delay slot: copied in C.
+        'COPY_CALLS': ((0x5d3a74, 0x0320f809, 'ringnav_cover_copy'), (0x5d3a78, 0x24c6ac08, None),
+                       (0x5e18f4, 0x0320f809, 'ringnav_cover_copy'), (0x5e18f8, 0x24c6b74c, None),
+                       (0x5e3048, 0x0320f809, 'ringnav_cover_copy'), (0x5e304c, 0x24c6b74c, None)),
         # Cover accept: preserve its native thumbnail and also save the JPEG beside the song.
         'COVER_SAVE': ((0x539710, 0x0320f809, 'm1plus_cover_save'),),
         # mclNextSong's bal to the shuffle pick (0x5d1fa0).
@@ -610,6 +631,8 @@ CALL_SITE_PURPOSES = {
     'LYRIC_SAVE': 'lyrics saved beside the song',
     'COVER_PICK': "a picked cover's file name never reaches the shell",
     'FOLDER_RM': "a folder's delete quotes its path",
+    'ICONV_CMD_CALLS': "a file's iconv command single-quotes its path",
+    'COPY_CALLS': "a file's copy is made in C",
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
@@ -805,11 +828,6 @@ M1PLUS_PORTS = {
                             "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
                             'a new feature, not ported in a merge step'),
     # 2.0.0
-    'toolsParseM3u8Format': ('unported', "2.0.0's ae7c1e2a: stock's converted and copied files take any name; V2.3's "
-                                         'is at 0x5ed884'),
-    'toolsLoadDirectory': ('unported', "2.0.0's ae7c1e2a: stock's converted and copied files take any name; V2.3's "
-                                       'is at 0x5ec414'),
-    'COPY_CALLS': ('unported', "2.0.0's ae7c1e2a: the .lrc and thumbnail cp commands; V2.3's are not mapped"),
     'png_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.3's twin is at "
                               '0x5e2e40, without a symbol'),
     'jpeg_thumb': ('unported', "2.0.0's a98e3a2c: an oversized embedded picture made by ffmpeg; V2.3's twin is at "
@@ -1202,6 +1220,9 @@ M1PLUS_HOOKS = {
     'folder_back': (0x4dc738, 'ringnav_folder_back', 'folder_back'),
     # Folder's roots (V1.36's folder_load_top): OTG only with a drive plugged in (g_otg_status)
     'load_rootfolder': (0x4dbd88, 'ringnav_folder_top', 'folder_top'),
+    # A playlist's path and a folder's bounded before stock's 0x400-byte copies (2.0.0), as V1.39's
+    'toolsParseM3u8Format': (0x5ed884, 'ringnav_m3u_parse', 'm3u_parse'),
+    'toolsLoadDirectory': (0x5ec414, 'ringnav_load_directory', 'load_directory'),
     'window_manager_dispatch_input_event': (0x67bd74, 'ringnav_input', 'input'),
     # SyncLink's (Eddict Player's) play/pause, previous and next pass the Buttons lock (#113): on_wm_idle_status posts
     # them as 213, 214 and 215, a press and a release (0x4cef78), and on_wm_keyup_fun drops them dark, locked, in a mode

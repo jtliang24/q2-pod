@@ -302,8 +302,20 @@ demo	0x5af66c	0x4	_ZN6google8protobuf5Arena3OwnIN2SL22GetArtistAlbumListRespEEEv
 demo	0x5d1c10	0x4	mclWaitAccept	the load of $25 for the only call to accept; tools/m1plus.py MQA_ACCEPT
 demo	0x5d1c20	0x4	mclWaitAccept	the only call to accept; tools/m1plus.py MQA_ACCEPT
 demo	0x5d340c	0x4	mclSyncPlayerStatus	2nd of 2 calls to usleep, after "no-playing-status"; tools/m1plus.py DARK_POLLS
+demo	0x5d3980	0x4	sub_5d3598	`addiu $6, $zero, 0x600`, before 5th of 5 calls to memset, after "/tmp/.downpic/%s"; tools/m1plus.py CALL_SITES
+demo	0x5d398c	0x4	sub_5d3598	`addiu $7, $17, 0x37b8, forming "/tmp/templyric"`, after "/tmp/.downpic/%s"; tools/m1plus.py CALL_SITES
+demo	0x5d39a4	0x4	sub_5d3598	`lw $25, GOT[sprintf]` (32nd of 32 such), after "/tmp/templyric"; tools/m1plus.py CALL_SITES
+demo	0x5d3a74	0x4	sub_5d39c4	the only call to snprintf, after "/tmp/templyric"; tools/m1plus.py COPY_CALLS
+demo	0x5d3a78	0x4	sub_5d39c4	`addiu $6, $6, -0x53f8, forming "cp "%s" %s"`, the delay slot of the only call to snprintf, after "/tmp/templyric"; tools/m1plus.py COPY_CALLS
 demo	0x5d3adc	0x4	sub_5d39c4	the only call to fopen, after "cp "%s" %s"; tools/m1plus.py LYRIC_OPEN
 demo	0x5d3c34	0x4	sub_5d3bb0	the only call to mclIsUtf8WithoutBOM, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py mclIsUtf8WithoutBOM
+demo	0x5d3c48	0x4	sub_5d3bb0	`addiu $6, $zero, 0x600` (1st of 3 such), before 1st of 7 calls to memset, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py CALL_SITES
+demo	0x5d3c58	0x4	sub_5d3bb0	`addiu $7, $17, 0x37b8` (1st of 2 such), before the only call to sub_5d39c4, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py CALL_SITES
+demo	0x5d3c70	0x4	sub_5d3bb0	the load of $25 for 2nd of 7 calls to memset, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py CALL_SITES
+demo	0x5d3cdc	0x4	sub_5d3bb0	`addiu $6, $zero, 0x600` (2nd of 3 such), before 3rd of 7 calls to memset, after "GB18030"; tools/m1plus.py CALL_SITES
+demo	0x5d3cec	0x4	sub_5d3bb0	`addiu $7, $17, 0x37b8` (2nd of 2 such), before the only call to sprintf, after "GB18030"; tools/m1plus.py CALL_SITES
+demo	0x5d3d04	0x4	sub_5d3bb0	the load of $25 for the only call to sprintf, after "GB18030"; tools/m1plus.py CALL_SITES
+demo	0x5d3d08	0x4	sub_5d3bb0	the only call to sprintf, after "GB18030"; tools/m1plus.py CALL_SITES
 demo	0x5d4b10	0x4	mclGetLyricSize	`addiu $4, $17, -0xda0`, the delay slot of the only call to pthread_mutex_lock; patch/m1plus_offsets.inc MCL_LYRICS
 demo	0x5d4b24	0x4	mclGetLyricSize	`lw $4, -0xdac($2)`, the delay slot of the only call to deque_size; patch/m1plus_offsets.inc MCL_LYRICS
 demo	0x5d669c	0x4	mclUsbAudioSetVol	the only call to snd_ctl_open, after "{mcl-softvolflag\1}"; patch/m1plus_offsets.inc USB_MIXER
@@ -318,6 +330,10 @@ demo	0x5e0d88	0x4	png_load_file	the load of $25 for the only call to png_init_io
 demo	0x5e0d8c	0x4	png_load_file	the only call to png_init_io, after "1.2.37"; tools/m1plus.py PNG_GUARDS
 demo	0x5e0e90	0x4	png_load_file	`sw $zero, 0x28($sp)` (4th of 4 such), before 2nd of 2 calls to png_destroy_read_struct, after "1.2.37"; patch/m1plus_offsets.inc PNG_READ_FAIL, tools/m1plus.py CALL_SITES
 demo	0x5e0e94	0x4	png_load_file	the load of $25 for 2nd of 2 calls to png_destroy_read_struct, after "1.2.37"; tools/m1plus.py CALL_SITES
+demo	0x5e18f4	0x4	sub_5e15d8	the only call to snprintf; tools/m1plus.py CALL_SITES
+demo	0x5e18f8	0x4	sub_5e15d8	`addiu $6, $6, -0x48b4, forming "cp "%s" "%s""`, the delay slot of the only call to snprintf; tools/m1plus.py CALL_SITES
+demo	0x5e3048	0x4	sub_5e2e40	the only call to snprintf; tools/m1plus.py CALL_SITES
+demo	0x5e304c	0x4	sub_5e2e40	`addiu $6, $6, -0x48b4, forming "cp "%s" "%s""`, the delay slot of the only call to snprintf; tools/m1plus.py CALL_SITES
 demo	0x5e34a0	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 3 calls to fclose; tools/m1plus.py CALL_SITES
 demo	0x5e3514	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 2 calls to _setjmp, after "1.2.37"; tools/m1plus.py CALL_SITES
 demo	0x5e3528	0x4	toolsGrayPngConvRgbPng	the load of $25 for 1st of 2 calls to png_init_io, after "1.2.37"; tools/m1plus.py CALL_SITES
@@ -337,6 +353,10 @@ demo	0x5e4ee8	0x4	library_name_cmp	1st of 2 calls to toolsTrimLeft; tools/m1plus
 demo	0x5e4f54	0x4	library_name_cmp	2nd of 2 calls to toolsTrimLeft; tools/m1plus.py CALL_SITES
 demo	0x5e8190	0x4	toolsWriteConfig	1st of 2 calls to toolsCopyFile, after "/tmp/tmp.cfg"; tools/m1plus.py toolsWriteConfig
 demo	0x5e8324	0x4	toolsWriteConfig	2nd of 2 calls to toolsCopyFile, after "cp %s %s -f"; tools/m1plus.py toolsWriteConfig
+demo	0x5ead20	0x4	tools_parse_cue_file	`addiu $6, $zero, 0x200` (1st of 8 such), before 1st of 16 calls to memset, after "X 01 "; tools/m1plus.py CALL_SITES
+demo	0x5ead40	0x4	tools_parse_cue_file	the load of $25 for the only call to sprintf, after "X 01 "; tools/m1plus.py CALL_SITES
+demo	0x5ead48	0x4	tools_parse_cue_file	`addiu $7, $18, -0x3ccc, forming "/tmp/tempcue.cue"`, before the only call to sprintf, after "X 01 "; tools/m1plus.py CALL_SITES
+demo	0x5ead64	0x4	tools_parse_cue_file	the only call to sprintf, after "iconv -f unicodelittle -t utf-8 "%s" > %s"; tools/m1plus.py CALL_SITES
 demo	0x5eafb8	0x4	tools_parse_cue_file	1st of 7 calls to toolsIconvConvert, after "gbk"; tools/m1plus.py CUE_TEXT
 demo	0x5eb07c	0x4	tools_parse_cue_file	2nd of 7 calls to toolsIconvConvert, after "gbk"; tools/m1plus.py CALL_SITES
 demo	0x5eb134	0x4	tools_parse_cue_file	3rd of 7 calls to toolsIconvConvert, after "gbk"; tools/m1plus.py CALL_SITES
@@ -346,6 +366,18 @@ demo	0x5eb86c	0x4	tools_parse_cue_file	6th of 7 calls to toolsIconvConvert, afte
 demo	0x5ebbf4	0x4	tools_parse_cue_file	7th of 7 calls to toolsIconvConvert, after "utf-8"; tools/m1plus.py CALL_SITES
 demo	0x5ec934	0x4	toolsLoadDirectory	the load of $25 for 2nd of 6 calls to strstr, after "lockscreenimage"; tools/m1plus.py AUDIO_EXTENSION_CALLS
 demo	0x5ec93c	0x4	toolsLoadDirectory	2nd of 6 calls to strstr, after "lockscreenimage"; tools/m1plus.py AUDIO_EXTENSION_CALLS
+demo	0x5eca3c	0x4	toolsLoadDirectory	`slti $21, $21, 0x400`, before 7th of 14 calls to memset, after ".Iso"; tools/m1plus.py CALL_SITES
+demo	0x5ed904	0x4	toolsParseM3u8Format	`addiu $6, $zero, 0x400` (1st of 12 such), before 2nd of 15 calls to memset, after "A: B: C: D: E: F: G: H: I: J: K: L: M: N: O: P: Q: R: S: T: U: V: W: X: Y: Z:"; tools/m1plus.py CALL_SITES
+demo	0x5ed930	0x4	toolsParseM3u8Format	`addiu $6, $zero, 0x400` (2nd of 12 such), before 3rd of 15 calls to memset, after "A: B: C: D: E: F: G: H: I: J: K: L: M: N: O: P: Q: R: S: T: U: V: W: X: Y: Z:"; tools/m1plus.py CALL_SITES
+demo	0x5eda5c	0x4	toolsParseM3u8Format	`addiu $6, $zero, 0x400` (3rd of 12 such), before 4th of 15 calls to memset, after "A: B: C: D: E: F: G: H: I: J: K: L: M: N: O: P: Q: R: S: T: U: V: W: X: Y: Z:"; tools/m1plus.py CALL_SITES
+demo	0x5eda7c	0x4	toolsParseM3u8Format	the load of $25 for 1st of 2 calls to sprintf, after "A: B: C: D: E: F: G: H: I: J: K: L: M: N: O: P: Q: R: S: T: U: V: W: X: Y: Z:"; tools/m1plus.py CALL_SITES
+demo	0x5eda84	0x4	toolsParseM3u8Format	`addiu $7, $20, -0x3b90, forming "/tmp/tmploadm3u.txt"`, before 1st of 2 calls to sprintf, after "A: B: C: D: E: F: G: H: I: J: K: L: M: N: O: P: Q: R: S: T: U: V: W: X: Y: Z:"; tools/m1plus.py CALL_SITES
+demo	0x5edaa0	0x4	toolsParseM3u8Format	1st of 2 calls to sprintf, after "iconv -f unicodelittle -t utf-8 "%s" > %s"; tools/m1plus.py ICONV_CMD_CALLS
+demo	0x5edbe0	0x4	toolsParseM3u8Format	`addiu $6, $zero, 0x400` (5th of 12 such), before 6th of 15 calls to memset, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py CALL_SITES
+demo	0x5edc08	0x4	toolsParseM3u8Format	the load of $25 for 2nd of 2 calls to sprintf, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py CALL_SITES
+demo	0x5edc0c	0x4	toolsParseM3u8Format	`addiu $7, $17, -0x3b90, forming "/tmp/tmploadm3u.txt"`, before 2nd of 2 calls to sprintf, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py CALL_SITES
+demo	0x5edc10	0x4	toolsParseM3u8Format	2nd of 2 calls to sprintf, after "/tmp/tmploadm3u.txt"; tools/m1plus.py ICONV_CMD_CALLS
+demo	0x5edd34	0x4	toolsParseM3u8Format	`addiu $6, $zero, 0x400` (6th of 12 such), after "/tmp/tmploadm3u.txt"; tools/m1plus.py CALL_SITES
 demo	0x5ee4f4	0x4	tools_scan_folder_list	3rd of 13 calls to strcmp, after "%s/%s"; tools/m1plus.py SCAN_DIRS
 demo	0x5ee4f8	0x4	tools_scan_folder_list	`addiu $5, $5, -0x7e5c`, the delay slot of 3rd of 13 calls to strcmp, after "%s/%s"; tools/m1plus.py SCAN_DIRS
 demo	0x5ee684	0x4	tools_scan_folder_list	the load of $25 for 2nd of 5 calls to strstr, after ".Trashes"; tools/m1plus.py CALL_SITES
