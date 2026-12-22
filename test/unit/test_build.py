@@ -3,6 +3,7 @@ import ctypes
 import gc
 import hashlib
 import io
+from mmap import mmap
 import pathlib
 import re
 import runpy
@@ -152,10 +153,33 @@ def test_pseudo_files_keeps_bytes_separate_from_inode_edits():
     metadata, files = build.pseudo_files(image)
     assert metadata == header and set(files) == {'a', 'b'}
     assert image[files['a']] == b'a\0b' and image[files['b']] == b'XY'
+    stream = io.BytesIO(image)
+    assert build.pseudo_inodes(stream) == [line.split()[:6] for line in header.splitlines()[:4]]
+    assert stream.read() == b'a\0bXY'
+    with pytest.raises(ValueError, match='Missing'):
+        build.pseudo_files(b'no marker')
+    with pytest.raises(ValueError, match='Missing'):
+        build.pseudo_inodes(io.BytesIO(b'no marker'))
+    with pytest.raises(ValueError, match='Incomplete'):
+        build.pseudo_inodes(io.BytesIO(header[:-2]))
     with pytest.raises(ValueError, match='Truncated pseudo file: b'):
         build.pseudo_files(image[:-1])
     with pytest.raises(ValueError, match='No stock file data'):
         build.pseudo_files(b'# START OF DATA - DO NOT MODIFY\n#\n')
+
+
+@pytest.mark.parametrize('name', [b'a', b'lib', b'long-library-name'])
+def test_rewrite_pseudo_moves_the_data_and_only_clears_the_pdr(tmp_path, name):
+    elf = sectioned()
+    header = (b'one R 1 644 0 0 3 0 0\nlib R 2 755 0 0 %d 3 0\n' % len(elf)
+              + b'# START OF DATA - DO NOT MODIFY\n#\n')
+    path = tmp_path/'root.pseudo'
+    path.write_bytes(header + b'x\0y' + elf + b'tail')
+    changed = header.replace(b'lib', name)
+    with path.open('r+b') as f, mmap(f.fileno(), 0) as image:
+        original, files = build.pseudo_files(image)
+        build.rewrite_pseudo(image, len(original), changed, files)
+    assert path.read_bytes() == changed + b'x\0y' + build.zero_pdr(elf, 'lib') + b'tail'
 
 
 @pytest.mark.parametrize('data,zeroed', [(sectioned(), True), (sectioned(e_type=2), True), (sectioned(flags=1), True),
@@ -1716,3 +1740,28 @@ def test_cjk_fonts_full_cuts_nothing_above_u_ffff_either(monkeypatch):
     monkeypatch.setattr(build, 'CJK_KEEP', 'full')
     cut, pack, macro = build.cjk_fonts(cjk_test_font([0x41, 0x4e02, 0x20000]), set())
     assert set(TTFont(io.BytesIO(cut)).getBestCmap()) == {0x41, 0x4e02, 0x20000}
+
+
+@pytest.mark.skipif(not shutil.which('llvm-objcopy'), reason='no LLVM')
+def test_bluetooth_player(tmp_path, monkeypatch):
+    raw = image(0x130000, 0, null=True)
+    for offset, word in [(0x11f6dc, 0x38c14), (0x3d0bc, 0x24040044), (0x3d260, 0x8f9995b0),
+                         (0x39c38, 0x8f8595b0), (0x3e930, 0x8e110000),
+                         (0x3e934, 0x9622002e), (0x3d474, 0x34440106), (0x3d488, 0x34422106)]:
+        struct.pack_into('<I', raw, offset, word)
+    with pytest.raises(ValueError, match='Unexpected bluetoothd'):
+        build.patch_avrcp(tmp_path, bytes(raw))
+    monkeypatch.setattr(build, 'sha', lambda _: '75282531b4c8f7ad5bfaa41a50b5ed0ab0b4c0974136df13b456300f2a2da6ee')
+    patched = build.patch_avrcp(tmp_path, bytes(raw))
+    assert patched[0x3bf74:0x3c260] != raw[0x3bf74:0x3c260]
+    assert struct.unpack_from('<I', patched, 0x11f6dc)[0] == 0x140100
+    assert struct.unpack_from('<I', patched, 0x3d260)[0] == 0x27991be0  # disconnect
+    assert struct.unpack_from('<I', patched, 0x39c38)[0] == 0x27851be0  # adapter removal
+    _, ph = build.segments(patched)[-1]
+    assert ph[6] == 5
+    for name, addr in [('disconnect', 0x140000), ('subscribe', 0x140100), ('tick', 0x140500), ('change', 0x140900)]:
+        code = (tmp_path / (name + '.bin')).read_bytes()
+        offset = ph[1] + addr - ph[2]
+        assert code and patched[offset:offset + len(code)] == code
+    with pytest.raises(ValueError, match='position hook mismatch'):
+        build.patch_avrcp(tmp_path, bytes(raw[:0x39c38] + bytes(4) + raw[0x39c3c:]))

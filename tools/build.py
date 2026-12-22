@@ -4,12 +4,13 @@
 --logo swaps the boot splash JPEG (320x375); it defaults to assets/boot-logo.jpg.
 """
 import argparse, copy, hashlib, io, json, os, pathlib, re, shlex, struct, subprocess, tarfile, zipfile
+from mmap import mmap
 from typing import TypeVar
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
 Q2_TAR_SHA = '3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66'  # the update.tar in the ZIP, alone
-VERSION = '2.0.6'  # major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.0.7'  # major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'DiamondBond/q2-pod'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -113,6 +114,7 @@ HOOKS = {
     # Tag reads: a FLAC's "ALBUM ARTIST" when stock's libtag finds no ALBUMARTIST
     'toolsGetMusicInfo': (0x5dcb48, 'ringnav_music_info', 'music_info'),
     'toolsFixId3ErrorCode': (0x5dc900, 'ringnav_tag_text', 'tag_text'),
+    'tools_fix_kana_combining_marks': (0x5cbdcc, 'ringnav_kana', None),
     # Embedded art: none from stock's TagLib for an .ogg whose comment header is over OGG_TAGS_MAX (coverflow_art.c)
     'toolsGetAlbumCover': (0x5db04c, 'ringnav_album_cover', 'album_cover'),
     # ... and none from the PNG or JPEG thumbnailer it calls, for a picture demo would hold whole (coverflow_art.c)
@@ -778,14 +780,16 @@ BT_PARAMS = (0x501be4, 0x0411f5ef)  # config_bt_init's reset moves before the co
 # autoLinkBluetooth's bal checkPairDev also skips while the link list holds a connected link.
 BT_STATUS = (0x4fe100, 0x0320f809)
 BT_AUTOLINK = (0x4ff92c, 0x0411fd04)
-# sendBtHeadsetPlayInfo's jalr btctl_notify_track_changed, the only one: jal ringnav_bt_track, which gives a
-# device with Hide Track Info on no track (btmeta.c).
+# The track-start callback wakes the UI to publish the shared record (btmeta.c).
 BT_TRACK = (0x4feab8, 0x0320f809)
 # checkBluetoothStatus' two bal getBtService, after the Q2's link and after the other side's: jal headset_bt_service,
 # which with Receive Audio off makes a device that plays and sends one the Q2 sends to (docs/internals.md).
 BT_SERVICE = ((0x501164, 0x0411f6a0), (0x5013fc, 0x0411f5fa))
 # on_wm_timer_dialog's bal navigator_to, the delay slot completing "bluetoothrecv_page".
 BT_RECEIVE_OPEN = (0x4f5104, 0x04110992)
+BT_PROMPT = 0x4fd738  # prompt callback, after the type 5 check
+BT_PAIR_CODE = 0x4f563c  # on_wm_timer_dialog, msg_paircode's navigator_to_with_context
+BT_PAIR_RESUME = 0x4f50b0  # reload gp after the common btctl_reply call and its delay slot
 # player_parsecover_thd's jalr toolsGetExternCover (lw $t9 at 0x52177c; Now Playing's folder art, after its
 # embedded art failed) becomes jal coverflow_player_cover, which gives ffmpeg what stock's decoder refuses.
 PLAYER_COVER = (0x52178c, 0x0320f809)
@@ -902,8 +906,8 @@ PLAYLIST_ADD_THREAD = 0x4b4cd0
 # The bal toolsTrimLeft on each name copy in the two library name comparators (0x5d0808, 0x5d1120, the
 # Chinese and other-language sorts); they become jal ringnav_sort_key, which also drops a leading article.
 SORT_TRIMS = (0x5d0900, 0x5d096c, 0x5d1218, 0x5d1284)
-# utf8_to_pinyin's three appends: ASCII, DEL and a table lookup.
-PINYIN_APPENDS = (0x7740dc, 0x774144, 0x77423c)
+# utf8_to_pinyin: the ASCII and DEL tests with their appends, then the table byte's append.
+PINYIN_APPENDS = (0x7740b8, 0x774120, 0x77423c)
 # The two folder orders compare CUE paths before reaching the file name sort.
 CUE_SORT_PATHS = (0x5cac78, 0x5cdf6c)  # strcmp load through the second copy's gp restore
 # V1.39's two number scans per comparator. First strlen load, bytes back to
@@ -934,11 +938,12 @@ QUEUE_ROWS = (
     (0x524dfc, 0x5250f8, 0x525498, 20, 21, 22, 3500),  # memeory_startplayer
     (0x529960, 0x5299cc, 0x529d5c, 20, 18, 30, 24),  # synclinkLoadSongList
 )
-# First strlen load and number of consecutive string fields, starting at +4.
-DEQUE_STRINGS = ((0x5ca244, 11),  # stsonginfo_copy
-                 (0x5c9f5c, 2))   # albumcover_task_copy
+# Destination memset load, row size and number of string fields starting at +4.
+DEQUE_STRINGS = ((0x5ca224, 88, 11),  # stsonginfo_copy
+                 (0x5c9f3c, 12, 2))   # albumcover_task_copy
 # toolsLoadDirectory: name copy, path length check, path copy and buffer register.
 DIRECTORY_STRINGS = ((0x5d8ce8, 0x5d8d34, 0x5d8de4, 21), (0x5d92f4, 0x5d9340, 0x5d93f0, 18))
+DIRECTORY_BUFFER = 0x5d9210  # the other 1 KB buffer, used before building the row
 DIRECTORY_FREE = 0x5d8e58  # both branches
 # toolsGetDirectoryM3u8: suffix test, path setup, path and name copies, release.
 M3U_STRINGS = (0x5d99a8, 0x5d9a14, 0x5d9a70, 0x5d9af8, 0x5d9b48)
@@ -1132,10 +1137,10 @@ LABELS = tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('replaygain_track', 'Audio', 'Song'),
     ('small_playset', 'Playback Setting', 'Playback'), ('small_sysset', 'System Setting', 'System'),
     ('system_wifiset', 'Wireless Setting', 'Wireless'), ('system_display', 'Display setting', 'Display'),
-    ('system_netservice', 'Network Service', 'Network'), ('system_time', 'Date and time', 'Date & Time'),
+    ('system_netservice', 'Network Service', 'Network Services'), ('system_time', 'Date and time', 'Date & Time'),
     ('netservice_wifitrans', 'Wi-Fi file transfer', 'Wi-Fi File Transfer'),
     ('system_keylock', 'Buttons lock', 'Buttons Lock'), ('system_keytone', 'Key tone', 'Key Tone'),
-    ('system_carmode', 'In-Vehicle mode', 'In-Vehicle Mode'), ('system_reset', 'Reset settings', 'Reset Settings'),
+    ('system_carmode', 'In-Vehicle mode', 'In-Vehicle Mode'), ('system_reset', 'Reset settings', 'Backup & Reset'),
     ('reset_initset', 'Reset only settings', 'Reset Settings Only'),
     ('reset_factory', 'Full factory reset', 'Full Factory Reset'),
     ('display_lighttime', 'Screen off time', 'Screen Off Time'), ('display_screenlock', 'Lock screen', 'Lock Screen'),
@@ -1496,10 +1501,10 @@ def font_bytes(font):
     return out.getvalue()
 
 def font_quotes(data):
-    """Only cmap is decompiled; fontTools copies every other table's bytes as they are, and head keeps
-    its stock timestamp so the build is reproducible."""
+    """Map the curly quotes and fit the hollow heart to the filled one.
+    Recalculate just the changed glyph here. Both final cuts recompute the font bounds."""
     from fontTools.ttLib import TTFont
-    font = TTFont(io.BytesIO(data), lazy=True, recalcTimestamp=False)
+    font = TTFont(io.BytesIO(data), lazy=True, recalcTimestamp=False, recalcBBoxes=False)
     for table in font['cmap'].tables:
         if table.isUnicode():
             check(all(c in table.cmap for c in QUOTES.values()), 'Font without straight quotes')
@@ -1549,7 +1554,8 @@ def font_letters(data):
     import unicodedata
     from fontTools.pens.ttGlyphPen import TTGlyphPen
     from fontTools.ttLib import TTFont
-    font = TTFont(io.BytesIO(data), recalcTimestamp=False)
+    # As in font_quotes, each new glyph gets its own recalcBounds below.
+    font = TTFont(io.BytesIO(data), recalcTimestamp=False, recalcBBoxes=False)
     glyf, hmtx, cmap = font['glyf'], font['hmtx'], font.getBestCmap()
     horn, dot, grave, circumflex, tilde = '\u031b', '\u0323', '\u0300', '\u0302', '\u0303'
     for m in (circumflex, dot):
@@ -1903,11 +1909,26 @@ def fileoff(b, a):
     raise ValueError(f'Unmapped address {a:x}')
 def word(d, a): return struct.unpack_from('<I', d, fileoff(d, a))[0]
 
+PSEUDO_MARKER = b'# START OF DATA - DO NOT MODIFY\n#\n'
+
+def pseudo_inodes(stream):
+    """Read just the inode list, ignoring file sizes and offsets that change on repack."""
+    marker, end = PSEUDO_MARKER.splitlines(keepends=True)
+    rows = []
+    for line in stream:
+        if line == marker:
+            check(stream.readline() == end, 'Incomplete root.pseudo data marker')
+            return sorted(rows)
+        if line.strip() and not line.startswith(b'#'):
+            rows.append(line.split()[:6])
+    raise ValueError('Missing root.pseudo data marker')
+
 def pseudo_files(image):
     """The editable inode list and each regular file's byte range in unsquashfs -pf output.
     R offsets count from the end of the marker, even after the list changes length."""
-    marker = b'# START OF DATA - DO NOT MODIFY\n#\n'
-    data = image.index(marker) + len(marker)
+    at = image.find(PSEUDO_MARKER)
+    check(at >= 0, 'Missing root.pseudo data marker')
+    data = at + len(PSEUDO_MARKER)
     header = bytes(image[:data])
     files = {}
     for m in re.finditer(rb'^(\S+) R \d+ \d+ \d+ \d+ (\d+) (\d+) \d+$', header, re.M):
@@ -1918,19 +1939,18 @@ def pseudo_files(image):
     check(files, 'No stock file data in root.pseudo')
     return header, files
 
-def zero_pdr(b, name):
-    """An executable or shared library (ELF32, little-endian) with its .pdr section zeroed, the same descriptors as
-    demo's PDR; anything else as it is. The size and every other byte stay the same. ponytail: kernel modules keep
-    theirs (187,104 bytes in stock's 24); 5.10's module loader skips unallocated sections, so they could be zeroed
-    once the Q2's kernel is shown to do the same."""
-    if b[:6] != b'\x7fELF\1\1' or struct.unpack_from('<H', b, 16)[0] not in (2, 3): return b
+def pdr_span(b, name):
+    """The isolated .pdr section of an ELF32 little-endian executable or shared library.
+    Kernel modules keep theirs until the Q2's module loader is known to skip it."""
+    if b[:6] != b'\x7fELF\1\1' or struct.unpack_from('<H', b, 16)[0] not in (2, 3): return None
     shoff, = struct.unpack_from('<I', b, 32)
     size, num, names = struct.unpack_from('<HHH', b, 46)
-    if not num: return b
+    if not num: return None
     check(size == 40, f'{name}: unexpected ELF section header size')
     sections = [struct.unpack_from('<10I', b, shoff+i*size) for i in range(num)]
-    pdr = [s for s in sections if b.startswith(b'.pdr\0', sections[names][4]+s[0])]
-    if not pdr: return b
+    strings = sections[names][4]
+    pdr = [s for s in sections if b[strings+s[0]:strings+s[0]+5] == b'.pdr\0']
+    if not pdr: return None
     _, kind, flags, _, off, length, *_ = pdr[0]
     segs = segments(b)
     used = [(0, max([52] + [o+32 for o, _ in segs])), (shoff, shoff+num*size), *((p[1], p[1]+p[4]) for _, p in segs),
@@ -1938,7 +1958,25 @@ def zero_pdr(b, name):
     check(len(pdr) == 1 and kind == 1 and not flags & 2 and off+length <= len(b) and
           all(end <= off or off+length <= at for at, end in used),
           f'{name}: .pdr is not a section of its own outside every segment')
-    return b[:off] + bytes(length) + b[off+length:]
+    return slice(off, off+length)
+
+def zero_pdr(b, name):
+    span = pdr_span(b, name)
+    if span is None: return b
+    return b[:span.start] + bytes(span.stop-span.start) + b[span.stop:]
+
+def rewrite_pseudo(image, data_start, header, files):
+    """Zero only the descriptors, then shift the embedded files together as the inode list changes."""
+    for path, span in files.items():
+        with memoryview(image)[span] as data:
+            section = pdr_span(data, path)
+            if section:
+                data[section] = bytes(section.stop-section.start)
+    length = len(image) - data_start
+    if len(header) > data_start: image.resize(len(header) + length)
+    image.move(len(header), data_start, length)
+    if len(header) < data_start: image.resize(len(header) + length)
+    image[:len(header)] = header
 
 # Every saved g_time_zone index, in stock's order (0-26) then the additions: its label and TZ. Labels
 # are literal, short enough for the 246 px row at 24 px; the offset is the standard one. The
@@ -2161,6 +2199,7 @@ FUNCTIONS = {
  'vgcanvas_set_fill_linear_gradient': ('int', 'vgcanvas_t *, float, float, float, float, unsigned, unsigned'),
  'vgcanvas_set_line_width': ('int', 'vgcanvas_t *, float'), 'vgcanvas_set_line_cap': ('int', 'vgcanvas_t *, const char *'),
  'pointer_event_init': ('event_t *', 'void *, int, widget_t *, int, int'),
+ 'on_wm_tsmove_fun': ('int', 'void *, event_t *'),
  'time_now_ms': ('unsigned', 'void'),
  'sleep_ms': ('int', 'unsigned'),
  'timer_add': ('unsigned', 'int (*)(const void *), void *, unsigned'),
@@ -2237,7 +2276,6 @@ FUNCTIONS = {
  'toolsCheckItemExist': ('int', 'void *, const char *, int'),
  'toolsGetMusicInfo': ('int', 'int, char *, const char *'),
  'toolsFixId3ErrorCode': ('void', 'int, const char *, char *, char *, int'),  # tags.c ogg_music_info
- 'tools_fix_kana_combining_marks': ('void', 'char *'),  # toolsFixId3ErrorCode's tidy-up of the UTF-8 copy
  'toolsUpdateDbTable': ('int', 'const char *, const char *'),
  'toolsTrimRight': ('void', 'char *'),
  'toolsHanziToPinyin': ('int', 'const char *, char *'),
@@ -2393,6 +2431,7 @@ FUNCTIONS = {
  'mclSetDacPwr': ('int', 'int'),
  'reset_poweroptions_timer': ('int', 'int, int, int'),
  'toolSetBackLight': ('int', 'int'),  # the panel's level, 1 its lowest; config_lightness gives it g_lightness + 1
+ 'btmenu_setting_row_build': ('void', 'widget_t *, int'),  # Bluetooth Options keeps the native controls
  'btctl_transport_get_volume': ('int', 'void'),
  'btctl_transport_set_volume': ('int', 'int'),
  'device_set_volume': ('int', 'int, int'),  # volume, notify: the DAC's or hciplayer's, as the volume dialog
@@ -2438,7 +2477,7 @@ FUNCTIONS = {
 }
 # Local stock routines in the SHA-256-pinned V1.39 executable.
 PRIVATE_FUNCTIONS = {
-    'tools_fix_kana_combining_marks': 0x5cbdcc,
+    'tools_fix_kana_combining_marks': HOOKS['tools_fix_kana_combining_marks'][0],
     'library_name_cmp_pinyin': 0x5d0808,
     'library_name_cmp': 0x5d1120,
     "playlist_delete_click": 0x4b6438,
@@ -2457,6 +2496,7 @@ PRIVATE_FUNCTIONS = {
     "slide_menu_on_scroll_done": 0x60a494,
     "mcl_preload": HOOKS['mcl_preload'][0],
     "mcl_open_preload": HOOKS['mcl_open_preload'][0],
+    "btmenu_setting_row_build": 0x4c3b58,
     "btmenu_rows": HOOKS['btmenu_rows'][0],  # systemset_bluetooth_page's list: rows, paired, found
     "mcl_shuffle_pick": 0x5be2d0,
     "album_row": 0x50a944,  # getAllAlbum's sqlite3_exec callback: id, album, songer, fileurl to a record
@@ -2491,7 +2531,7 @@ GLOBALS = ['tidal_albuminfo_thread_run', 'tidal_collection_thread_run',  # 2: a 
            'isFav_playing',  # Now Playing's heart on a 0xf1 track: 1 a favourite (tidal.c app_fav)
            'g_time_zone','g_playspeed_mode', 'g_time24h_flag', 'g_backlight_status', 'g_lockscreen_pageflag', 'g_testmode_flag',
            'g_keylock_flag', 'g_keylock_mode', 'g_screensaver_mode', 'g_lightness',
-           'g_bluetoothflag', 'bt_linkstatus', 'g_guideflag', 'g_poweroff_state', 'g_usblink_status', 'bt__recv_pageflag',
+           'g_bluetoothflag', 'g_btcoding', 'bt_linkstatus', 'g_guideflag', 'g_poweroff_state', 'g_usblink_status', 'bt__recv_pageflag',
            'g_power_longkey', 'g_ingore_bootkey_flag', 'g_equalizer_flag', 'g_navbar_status', 'g_playcover_type',
            'g_keytone_flag', 'g_folder_layer', 'g_otg_status', 'g_delete_flag', 'g_volume', 'g_maxvolume',
            'g_sleepflag',  # the Sleep Timer's switch: 1 while its count (g_sleep_time) runs (sleep_row.c)
@@ -2542,6 +2582,8 @@ CONTEXT_DATA = {'bt_showcoding': 4, 'bt_a2dp_direction': 4, 'g_memory_info': 347
                 'g_dropdown_menu_state': 4,  # Quick Settings: 1, 2 while it slides or follows a swipe, 3 open
                 # the lock screen's picture (SYSSET SCREENSAVERPATH) and the picker's list
                 'g_screensaver_picture': 256, 'p_deque_screensaverlist': 4,
+                'localBtName': 256,  # Bluetooth Name, filled when the radio is ready
+                'promptinfo_bt': 40,  # pending byte, prompt type and text
                 'bt_connectstatus': 4,  # a link thread runs (1), ended (2), checked (3)
                 'bt_initstatus': 4,  # Bluetooth's start-up status: -102 is stock's "Bluetooth abnormal" (system.c reboot_record)
                 'g_sleep_time': 4}  # the Sleep Timer's seconds left: OK sets it, check_to_poweroption counts it down
@@ -2584,7 +2626,7 @@ FLAGS = ['--target=mipsel-linux-gnu','-march=mips32r2','-mabi=32','-mfp64',
          '-Wshadow','-Wimplicit-int-conversion','-Wconditional-uninitialized','-Wmissing-variable-declarations',
          '-Wvla','-Wundef']
 # navigation.c and the files split out of it (patch/navigation.h), each its own object, linked in this order.
-NAVIGATION = ['navigation.c', 'dialogs.c', 'marquee.c', 'theme_images.c', 'library_query.c', 'theme_engine.c', 'playlists.c', 'classic_pages.c', 'home.c', 'np_bar.c', 'volume.c', 'smart_wifi.c', 'wifi_name.c', 'system.c', 'card_layout.c', 'usb_charge.c', 'tags.c', 'scrobble_ui.c', 'lastfm_link.c', 'library_lists.c', 'list_position.c', 'durations.c', 'library_scan.c', 'script.c', 'coverflow_position.c', 'ratings.c', 'scan_folders.c', 'scan_subfolder.c', 'folder_delete.c', 'battery.c', 'setup.c', 'settings_backup.c', 'np_lyrics.c', 'quick_settings.c', 'flat.c', 'clock.c', 'queue_menu.c', 'playlist_range.c', 'np_marks.c', 'np_centred.c', 'rotate.c', 'netservice.c', 'addon_bar.c', 'side_seek.c', 'language.c', 'kb_cursor.c', 'bidi_text.c', 'card_theme.c', 'card_rules.c', 'sleep_row.c', 'shortcut_pick.c', 'accent_pick.c', 'startup_pick.c', 'theme_pick.c', 'theme_memory.c', 'theme_fonts.c', 'theme_pictures.c', 'theme_motion.c', 'name_sort.c', 'record_sort.c', 'album_sort.c', 'discs.c', 'window_split.c', 'bt_handover.c', 'bt_volume.c', 'btmeta.c', 'samplerate.c', 'albumskip.c', 'tag_split.c', 'playlist_repair.c', 'resume.c', 'row_layout.c', 'setting_edit.c', 'library_pages.c', 'settings.c', 'status_bar.c', 'now_playing.c', 'carousel.c', 'chapters_page.c', 'output_volume.c', 'ui_loop.c', 'input_gates.c', 'source.c', 'station.c']
+NAVIGATION = ['navigation.c', 'dialogs.c', 'marquee.c', 'theme_images.c', 'library_query.c', 'theme_engine.c', 'playlists.c', 'classic_pages.c', 'home.c', 'np_bar.c', 'volume.c', 'smart_wifi.c', 'wifi_name.c', 'system.c', 'card_layout.c', 'usb_charge.c', 'tags.c', 'scrobble_ui.c', 'lastfm_link.c', 'library_lists.c', 'list_position.c', 'durations.c', 'library_scan.c', 'script.c', 'coverflow_position.c', 'ratings.c', 'scan_folders.c', 'scan_subfolder.c', 'folder_delete.c', 'battery.c', 'setup.c', 'settings_backup.c', 'np_lyrics.c', 'quick_settings.c', 'flat.c', 'clock.c', 'queue_menu.c', 'playlist_range.c', 'np_marks.c', 'np_centred.c', 'rotate.c', 'netservice.c', 'addon_bar.c', 'side_seek.c', 'language.c', 'kb_cursor.c', 'bidi_text.c', 'card_theme.c', 'card_rules.c', 'sleep_row.c', 'shortcut_pick.c', 'accent_pick.c', 'startup_pick.c', 'theme_pick.c', 'theme_memory.c', 'theme_fonts.c', 'theme_pictures.c', 'theme_motion.c', 'name_sort.c', 'record_sort.c', 'album_sort.c', 'discs.c', 'window_split.c', 'bt_handover.c', 'bt_volume.c', 'btmeta.c', 'samplerate.c', 'albumskip.c', 'tag_split.c', 'playlist_repair.c', 'resume.c', 'row_layout.c', 'setting_edit.c', 'library_pages.c', 'settings.c', 'status_bar.c', 'now_playing.c', 'carousel.c', 'chapters_page.c', 'output_volume.c', 'ui_loop.c', 'input_gates.c', 'centre_return.c', 'source.c', 'station.c']
 
 def lastfm_app(out):
     """Q2 Pod's own Last.fm API pair, which scrobble.c takes for a card whose file has none, as
@@ -2628,12 +2670,12 @@ def compile_payload(out):  # pragma: no mutate block
     run('clang',*FLAGS,'-c',out/'trampoline.S','-o',out/'trampoline.o')
     run('ld.lld','-m','elf32ltsmip','--gc-sections','-O2','--icf=safe','-T',ROOT/'patch/link.ld','-e','ringnav',
         *[f'--undefined={name}' for _, name, _ in HOOKS.values()], f'--undefined={GRADIENT_LEAF[2]}', '--undefined=ringnav_lrc_open',
-        '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_listing_path',
-        '--undefined=ringnav_playlist_path',
+        '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_listing_name',
+        '--undefined=ringnav_playlist_row',
         f'--undefined={WM_PAINT_LEAF[2]}', f'--undefined={QUEUE_LEAF[2]}', f'--undefined={FONT_GLYPH_LEAF[2]}', '--undefined=ringnav_audio_extension', '--undefined=ringnav_record_sort', '--undefined=start_mute', '--undefined=start_sleep', '--undefined=lock_clock_format', '--undefined=ringnav_genre_copy', '--undefined=ringnav_lyric_save', '--undefined=ringnav_lyric_drop', '--undefined=ringnav_cover_copy','--undefined=ringnav_folder_rm','--undefined=ringnav_bootmode', '--undefined=lockscreen_access','--undefined=lockscreen_dark','--undefined=ringnav_ts_read',
         '--undefined=ringnav_baidu_poll', '--undefined=ringnav_tidal_poll', '--undefined=ringnav_tidal_url', '--undefined=addon_m3u_dir', *[f'--undefined={e}' for e in sorted({e for e, *_ in ICONV_CMD_CALLS})], '--undefined=ringnav_playlist_add', f'--undefined={COVERINFO_CALL[2]}',
         '--undefined=coverflow_player_cover', '--undefined=coverflow_grid_cover', '--undefined=coverflow_album_cover', '--undefined=coverflow_folder_cover', '--undefined=headset_bt_init',
-        '--undefined=headset_status_register', '--undefined=headset_bt_autolink', '--undefined=headset_bt_service', '--undefined=headset_bt_receive', '--undefined=ringnav_bt_track', '--undefined=ringnav_scan_subfolder', *[f'--undefined={guard[2]}' for guard in PNG_GUARDS],
+        '--undefined=headset_status_register', '--undefined=headset_bt_autolink', '--undefined=headset_bt_service', '--undefined=headset_bt_receive', '--undefined=headset_pair_prompt', '--undefined=headset_pair_code', '--undefined=btmeta_refresh', '--undefined=ringnav_scan_subfolder', *[f'--undefined={guard[2]}' for guard in PNG_GUARDS],
         *[f'--undefined={name}' for *_, name in WIFI_NAME_CALLS],
         *nav,out/'trampoline.o',*extra,'-o',out/'patch.elf')
     run('llvm-objcopy','-O','binary',out/'patch.elf',out/'patch.bin')
@@ -2651,6 +2693,65 @@ def check_rootfs_size(size, stock_size):
     free = stock_size - size
     check(free >= ROOTFS_FREE_MIN, f'Repacked rootfs leaves {free:,} bytes of stock size free, '
                                    f'{ROOTFS_FREE_MIN - free:,} short of ROOTFS_FREE_MIN ({ROOTFS_FREE_MIN:,})')
+
+def patch_avrcp(out, daemon):
+    """V1.39 Now Playing attributes and playback position subscriptions."""
+    start, end = 0x3bf74, 0x3c260
+    check(sha(daemon) == '75282531b4c8f7ad5bfaa41a50b5ed0ab0b4c0974136df13b456300f2a2da6ee',
+          'Unexpected bluetoothd for GetItemAttributes')
+    obj = out/'btitem.o'
+    subprocess.check_call(['clang', *[f for f in FLAGS if f not in ('-mno-abicalls', '-G0', '-fno-pic')],
+                           '-fPIC', '-mabicalls', '-mnan=2008', '-mabs=2008', '-c',
+                           ROOT/'patch/btitem.c', ROOT/'patch/btposition.c'], cwd=out)
+    check('.rel.text' not in run('readelf', '-rW', obj), 'btitem needs relocation')
+    run('llvm-objcopy', '-O', 'binary', '--only-section=.text', obj, out/'btitem.bin')
+    code = (out/'btitem.bin').read_bytes()
+    check(0 < len(code) <= end - start, 'GetItemAttributes outgrew its handler')
+    data = bytearray(daemon)
+    data[start:start + len(code)] = code
+    def jump(pc, dest, op=0x10000000):
+        return op | (((dest - pc - 4) // 4) & 0xffff)
+    # Debug logging uses a3, the incoming length. Save it in the free word
+    # above the dispatcher's gp spill and restore it after the log call.
+    struct.pack_into('<I', data, 0x3ec44, jump(0x3ec44, 0x3c298, 0x14400000))
+    struct.pack_into('<I', data, 0x3ed30, jump(0x3ed30, 0x3c2a0))
+    struct.pack_into('<4I', data, 0x3c298, jump(0x3c298, 0x3ece8), 0xafa7001c,
+                     jump(0x3c2a0, 0x3ec4c), 0x8fa7001c)
+    obj = out/'btposition.o'
+    payload = bytearray()
+    for name, start in [('disconnect', 0), ('subscribe', 0x100), ('tick', 0x500), ('change', 0x900)]:
+        path = out/(name + '.bin')
+        check('.rel.' + name not in run('readelf', '-rW', obj), name + ' needs relocation')
+        run('llvm-objcopy', '-O', 'binary', '--only-section=.' + name, obj, path)
+        code = path.read_bytes()
+        check(0 < len(code) <= 1024 and len(payload) <= start, 'position hook size')
+        payload.extend(bytes(start-len(payload)) + code)
+    # In the unused tail of the replaced browsing handler call change(session, event)
+    # before stock checks the event mask. Preserve the loop's gp and return address.
+    dispatch = [
+        0x27bdffe0, 0xafbf001c, 0xafbc0018,  # frame, ra, gp
+        0x279924e0,                          # t9 = gp + 0x24e0 (change)
+        0x02202025, 0x0320f809, 0x02c02825,  # jalr with s1, s6
+        0x8fbc0018, 0x8fbf001c, 0x27bd0020,
+        0x03e00008, 0x9622002e,              # displaced lhu v0,0x2e(s1)
+    ]
+    struct.pack_into('<12I', data, 0x3c260, *dispatch)
+    # V1.39 relocates the handler table entry. Both frees use the same
+    # destructor at gp (0x13e420) + 0x1be0, the start of the new LOAD.
+    for offset, old, new in [
+            (0x11f6dc, 0x38c14, 0x140100),
+            (0x3d0bc, 0x24040044, 0x24040058),  # g_malloc0, 20 extra bytes
+            (0x3d260, 0x8f9995b0, 0x27991be0),  # disconnect: addiu t9,gp,0x1be0
+            (0x39c38, 0x8f8595b0, 0x27851be0),  # adapter: addiu a1,gp,0x1be0 for g_slist_free_full
+            (0x3e930, 0x8e110000, jump(0x3e930, 0x3c260, 0x04110000)),
+            (0x3e934, 0x9622002e, 0x8e110000),  # move lw s1 into delay slot
+            (0x3d474, 0x34440106, 0x34440126),  # capability masks
+            (0x3d488, 0x34422106, 0x34422126)]:
+        check(struct.unpack_from('<I', data, offset)[0] == old, 'position hook mismatch')
+        struct.pack_into('<I', data, offset, new)
+    append_payload(data, payload, 0x140000, len(payload), 'AVRCP position')
+    struct.pack_into('<I', data, segments(data)[-1][0] + 24, 5)
+    return bytes(data)
 
 def compile_helper(out, cat, src, name, rels):
     """Link patch/{src}.c and start.c as name against the stock rootfs's libraries rels."""
@@ -2846,21 +2947,57 @@ def check_words(data, start, expected, purpose):
     check(struct.unpack_from(f'<{len(expected)}I', data, fileoff(data, start)) == expected,
           f'{start:#x}: unexpected {purpose}')
 
-def patch_pinyin(data, lw, syms):  # pragma: no mutate block
-    """Keep the last output position in utf8_to_pinyin's saved second argument."""
+def check_kana(data, lw, syms):  # pragma: no mutate block
+    """Pin the entire V1.39 loop before hooking it for both file names and tags."""
     from ipod import branch
-    check_words(data, syms['utf8_to_pinyin'] + 24,
-                (0x03a0f025, 0xafbc0010, 0xafc40030, 0xafc50034), 'pinyin arguments')
-    for at in PINYIN_APPENDS:
-        source = (0x93c30020,) if at == PINYIN_APPENDS[-1] else (0x8fc30018, 0x80630000)
-        check_words(data, at, (0x8fc40034, 0x8f820000 | (lw['strlen'] & 0xffff), 0x0040c825,
-                               0x0320f809, 0, 0x8fdc0010, 0x00401825, 0x8fc20034, 0x00431021,
-                               *source, 0xa0430000), 'pinyin output append')
-        # Find the next NUL starting at the previous store. A zero table
-        # byte leaves that same position free. Keep stock's source and store.
-        code = (0x8fc20034, 0x90430000, branch(0x14600000, at + 8, at + 4), 0x24420001,
-                0x2442ffff, branch(0x10000000, at + 20, at + 36), 0xafc20034)
-        struct.pack_into(f'<{len(code)}I', data, fileoff(data, at), *code)
+    at = syms['tools_fix_kana_combining_marks']
+    check_words(data, at, (
+        0x3c1c0047, 0x279c4354, 0x0399e021, 0x27bdffd8, lw['strlen'], 0xafbc0010, 0xafb00018,
+        0x00008025, 0xafb1001c, 0xafb20020, 0xafbf0024, 0x0320f809, 0x00808825, 0x8fbc0010,
+        0x00409025, 0x0212102b, 0x14400007, 0x26030002, 0x8fb00018, 0x8fb1001c, 0x8fb20020,
+        0x8fbf0024, 0x03e00008, 0x27bd0028, 0x0072202b, 0x1080001e, 0x26020001, 0x02302021,
+        0x240500e3, 0x90860000, 0x14c50019, 0x02222821, 0x90a60000, 0x24050082, 0x14c50015,
+        0x02231821, 0x24050099, 0x90630000, 0x14650013, 0x2405009a, 0x1200000f, 0x24020001,
+        0x2602ffff, 0x02221021, 0x90430000, 0x24630001, 0x2646fffe, lw['memmove'], 0x26050003,
+        0xa0430000, 0x00d03023, 0x02252821, 0x0320f809, 0x2652fffd, 0x02001025, 0x8fbc0010,
+        0x1000ffd6, 0x00408025, 0x1465fffd, 0, 0x1200fffb, 0x24020001, 0x2602ffff,
+        0x02221021, 0x90430000, 0x1000ffec, 0x24630002), 'kana composition')
+    call = 0x5dcaa0
+    check_words(data, call, (branch(0x04110000, call, at), 0x02402025), 'kana composition on the UTF-8 tag')
+
+def patch_pinyin(data, lw, syms):  # pragma: no mutate block
+    """Copy ASCII runs and keep utf8_to_pinyin's output cursor in its saved second argument."""
+    from ipod import branch
+    start, delete, table = PINYIN_APPENDS
+    multi, loop = delete + 104, table + 56
+    check(start == syms['utf8_to_pinyin'] + 56 and delete == start + 104, 'unexpected pinyin input loop')
+    check_words(data, start - 32,
+                (0x03a0f025, 0xafbc0010, 0xafc40030, 0xafc50034, 0x8fc20030, 0xafc20018,
+                 branch(0x10000000, start - 8, loop), 0), 'pinyin arguments')
+    # The loop test leaves the signed byte in v0. Stock handles 1..126 and DEL separately.
+    append = (0x8fc40034, 0x8f820000 | (lw['strlen'] & 0xffff), 0x0040c825, 0x0320f809, 0,
+              0x8fdc0010, 0x00401825, 0x8fc20034, 0x00431021)
+    for at, gate, skip in ((start, 0x18400017, 0x10620012), (delete, 0x10400006, 0x14620012)):
+        check_words(data, at, (
+            0x8fc20018, 0x80420000, gate, 0, 0x8fc20018, 0x80430000, 0x2402007f, skip, 0,
+            *append, 0x8fc30018, 0x80630000, 0xa0430000, 0x8fc20018, 0x24420001, 0xafc20018,
+            branch(0x10000000, at + 96, loop), 0), 'pinyin ASCII append')
+    check_words(data, table, (*append, 0x93c30020, 0xa0430000, 0x8fc20018, 0x24420003, 0xafc20018,
+                              0x8fc20018, 0x80420000, branch(0x14400000, loop + 8, start), 0),
+                'pinyin table append and loop test')
+
+    # Walk a run of positive signed bytes (1..127) with v1=input and t0=output.
+    # Seek a NUL before each store, even if the caller left text past the previous NUL.
+    # A high byte takes stock's three-byte path with the input still on that byte.
+    code = (branch(0x18400000, start, multi), 0x8fc30018, 0x8fc80034,
+            0x91090000, branch(0x15200000, start + 16, start + 12), 0x25080001,  # while (*t0++)
+            0xa102ffff, 0x80620001, branch(0x1c400000, start + 32, start + 12), 0x24630001,
+            0xafc80034, j(loop), 0xafc30018)
+    struct.pack_into(f'<{len(code)}I', data, fileoff(data, start), *code)
+    # Keep stock's table byte and store. A zero byte leaves that same position free.
+    code = (0x8fc20034, 0x90430000, branch(0x14600000, table + 8, table + 4), 0x24420001,
+            0x2442ffff, branch(0x10000000, table + 20, table + 36), 0xafc20034)
+    struct.pack_into(f'<{len(code)}I', data, fileoff(data, table), *code)
 
 def sort_copies(data, setup, clears, copies, sort_copy):  # pragma: no mutate block
     """After checking a pair of buffers, replace the %s calls and omit their clears."""
@@ -2994,8 +3131,8 @@ def patch_sort_digits(data, lw, syms, ps):  # pragma: no mutate block
                    jal(ps['ringnav_sort_key']), 'sort without a leading article')
 
 def patch_listing_strings(data, lw, syms, ps):  # pragma: no mutate block
-    """Keep one mutable copy per listing row. The other string lasts through the push on the stack."""
-    from ipod import branch, patch_word
+    """Borrow both listing strings from the stack. Only the deque copies own them."""
+    from ipod import branch
     call = 0x0320f809
 
     def check_copy(start, src, field, gp):
@@ -3004,31 +3141,26 @@ def patch_listing_strings(data, lw, syms, ps):  # pragma: no mutate block
         check_words(data, start, expected, 'listing string copy')
         return start + 4 * len(expected)
 
-    def own_name(start):
-        resume = check_copy(start, 16, 3152, gp)
-        patch_word(data, start, lw['strlen'], lw['strdup'], 'duplicate the listing string')
-        # On failure take the loop back before passing a null name to kana composition.
-        patch_word(data, start + 16, lw['malloc'], branch(0x10400000, start + 16, DIRECTORY_FREE + 8),
-                   'skip a listing entry on allocation failure')
-        patch_word(data, start + 20, call, 0xafa20c50, 'store the duplicate')
-        patch_word(data, start + 24, 0x24440001, j(resume), 'skip the second string walk')
-        patch_word(data, start + 28, 0x02002825, 0, 'listing jump delay slot')
-
-    def release(at, field, slot, back, gp):
-        # Both rows start empty and fill only name and path. Free just the private copy.
-        check_words(data, at + 8, (back, gp), 'listing loop back')
-        patch_word(data, at - 4, lw['toolsFreeStSongInfo'], lw['free'], 'release the owned listing string')
-        patch_word(data, at, branch(0x04110000, at, syms['toolsFreeStSongInfo']), call, 'call free')
-        patch_word(data, at + 4, slot, 0x8fa40000 | field, 'load the owned listing string')
+    def check_release(at, slot, loop, gp):
+        check_words(data, at - 4, (lw['toolsFreeStSongInfo'], branch(0x04110000, at, syms['toolsFreeStSongInfo']),
+                                   slot, branch(0x10000000, at + 8, loop), gp), 'listing release and loop back')
 
     # Stock composes kana in the name, while the path needs the original dirent bytes.
     # Check both length tests and every skipped call, including the slash and the final gp restore.
-    gp = 0x8fbc0040
+    gp, loop = 0x8fbc0040, 0x5d8a0c
+    check_words(data, DIRECTORY_BUFFER, (lw['memset'], 0x24060400, 0x27a40448, call, 0x00002825),
+                'second directory buffer at sp+1096')
     slash = fileoff(data, word(data, GP - 32736) - 18096)
     check(data[slash:slash+2] == b'/\0', 'unexpected listing separator')
     for name, start, path, reg in DIRECTORY_STRINGS:
-        check(word(data, name + 64) == branch(0x04110000, name + 64, syms['tools_fix_kana_combining_marks'])
-              and word(data, name + 68) == 0x00402025, 'listing: unexpected kana composition on the copy')
+        row = 23 if reg == 21 else 21
+        check_words(data, name - 28, (lw['memset'], 0x27a00c48 | row << 16, 0x24060058,
+                                      0x00002825, call, row << 21 | 0x2025, gp), 'directory row clear')
+        check_copy(name, 16, 3152, gp)
+        kana = syms['tools_fix_kana_combining_marks']
+        check_words(data, name + 52, (gp, 0x8f99c2d8, 0x27390000 | (kana & 0xffff),
+                                     branch(0x04110000, name + 64, kana), 0x00402025, gp),
+                    'kana composition on the listing copy')
         resume = check_copy(path, reg, 3156, gp)
         arg = reg << 21 | 0x2025  # move a0,reg
         both = reg << 21 | reg << 16
@@ -3041,22 +3173,27 @@ def patch_listing_strings(data, lw, syms, ps):  # pragma: no mutate block
             0x02221021, 0x8043ffff, 0x2402002f, 0x10620007, gp, 0x8f858020, arg, lw['strcat'],
             call, 0x24a5b950, gp, lw['strcat'], 0x02002825, call, arg, gp), 'listing path setup')
         check_words(data, resume, (gp,), 'listing path return')
-        own_name(name)
-        # ringnav_listing_path(s1, s0, sp+72) returns the borrowed buffer or NULL.
-        struct.pack_into('<6I', data, fileoff(data, start), 0x02202025, 0x02002825, jal(ps['ringnav_listing_path']),
-                         0x27a60048, j(resume), 0xafa20c54)
-    check_words(data, DIRECTORY_FREE - 24, (lw['_deque_push_front'], call, 0, 0x02e02025, gp),
-                'folder push')
+        # ringnav_listing_name(s1, s0, sp+72, &row.path) returns the writable display name.
+        # Keep stock's kana call on that copy. The path already has the original bytes.
+        code = (0x02202025, 0x02002825, 0x27a60048, jal(ps['ringnav_listing_name']), 0x27a70c54,
+                branch(0x10400000, name + 20, loop), gp, j(name + 56), 0xafa20c50)
+        struct.pack_into(f'<{len(code)}I', data, fileoff(data, name), *code)
+        struct.pack_into('<II', data, fileoff(data, start), j(resume), 0)
     song, file = 0x5d92b0, 0x5d9428
+    check_words(data, DIRECTORY_FREE - 60, (0x9242000a, 0x8e640000, 0xafa00c90, 0xafa20c7c,
+                0x24020004, 0xafa00c94, 0x9243000a, branch(0x14620000, DIRECTORY_FREE - 32, song),
+                0x02e02825, lw['_deque_push_front'], call, 0, 0x02e02025, gp), 'folder type and push')
     check_words(data, song, (branch(0x10000000, song, DIRECTORY_FREE - 20), lw['_deque_push_back']), 'song push')
     check_words(data, file, (lw['_deque_push_back'], 0x24020001, 0x8e640000, 0x02a02825,
                              0xafa20c7c, 0xafa00c90, call, 0xafa00c94, 0x02a02025,
                              branch(0x10000000, file + 36, DIRECTORY_FREE - 4), gp), 'file push')
-    release(DIRECTORY_FREE, 3152, 0, 0x1000feea, gp)
+    check_release(DIRECTORY_FREE, 0, loop, gp)
+    # Both branches have restored gp. Skip the release and go straight to readdir.
+    struct.pack_into('<II', data, fileoff(data, DIRECTORY_FREE - 4), j(loop), 0)
 
     # Both extension checks leave strrchr's result at sp+624, just past the cleared row.
     suffix, start, path, name, at = M3U_STRINGS
-    gp = 0x8fbc0010
+    gp, loop = 0x8fbc0010, 0x5d9984
     check_words(data, suffix, (
         lw['strrchr'], 0x2451000b, 0x2405002e, call, 0x02202025, gp, 0x1040fff0, 0x00402025,
         lw['strcasecmp'], 0x02a02825, call, 0xafa20270, 0x10400008, gp, 0x8f858020, lw['strcasecmp'],
@@ -3074,11 +3211,11 @@ def patch_listing_strings(data, lw, syms, ps):  # pragma: no mutate block
     resume = check_copy(name, 16, 544, gp)
     check_words(data, resume, (0x03c02825, gp, lw['_deque_push_back'], call, 0x02602025, gp),
                 'playlist push')
-    # Keep s0=sp+24 and the gp restore. Borrow the title and skip a failed allocation.
-    code = (0x02802025, 0x02202825, 0x8fa60270, jal(ps['ringnav_playlist_path']), 0x02003825,
-            branch(0x10400000, start + 28, at + 8), 0xafa20224, j(resume), 0xafb00220)
+    check_release(at, 0x03c02025, loop, gp)
+    # s0=sp+24 points to the path, cleared row and saved dot. Push while the title is live.
+    code = (0x02802025, 0x02202825, 0x02603025, jal(ps['ringnav_playlist_row']), 0x02003825,
+            j(loop), gp)
     struct.pack_into(f'<{len(code)}I', data, fileoff(data, start + 8), *code)
-    release(at, 548, 0x03c02025, 0x1000ff8c, gp)
 
 def patch_row_count(data, lw, size, body, back, slot, arg, index, saved):  # pragma: no mutate block
     """Only the destination grows. Save the source size once, then loop to the comparison."""
@@ -3097,7 +3234,7 @@ def patch_deque_strings(data, lw):  # pragma: no mutate block
     from ipod import branch, patch_word
     call, gp = 0x0320f809, 0x8fbc0010  # jalr t9, lw gp,16(sp)
 
-    def string_copies(first, count, stack=0):
+    def check_copies(first, count, stack=0):
         # The same strlen/malloc/strcpy sequence copies s0 into a stack row or
         # s1 into an owning row at s0. Check even the instructions we jump over.
         src, dst = (16, 29) if stack else (17, 16)
@@ -3111,12 +3248,6 @@ def patch_deque_strings(data, lw):  # pragma: no mutate block
                         0x24440001, gp, 0x00402025, 0xac020000 | dst << 21 | (stack + field),
                         lw['strcpy'], call, 0x8c050000 | src << 21 | field, *((gp,) if restore else ()))
             check_words(data, test - 4, expected, 'deque string copy')
-            if not stack:
-                # Owning rows keep their null checks and old fields' frees. Store
-                # strdup's result in the delay slot of the jump past malloc/strcpy.
-                patch_word(data, start, lw['strlen'], lw['strdup'], 'duplicate a deque string')
-                patch_word(data, start + 16, lw['malloc'], j(resume), 'skip the second string walk')
-                patch_word(data, start + 20, call, 0xae020000 | field, 'store the duplicate in the row')
         return resume
 
     for size, at, release, source, index, row, stack in QUEUE_ROWS:
@@ -3125,8 +3256,10 @@ def patch_deque_strings(data, lw):  # pragma: no mutate block
         # including the queue's own class at +56. Clear the id and the flag's padding.
         load = (lw['deque_at'], index << 21 | 0x2825, call, 0x8c040000 | source << 21)
         first = at + 56  # first strlen after the second deque_at and memset
-        resume = string_copies(first, 11, stack)
-        check_words(data, at - 32, (*load, 0x8c430034), 'queue row lookup')
+        resume = check_copies(first, 11, stack)
+        check_words(data, at - 32, (*load, 0x8c430034, 0x24020008, branch(0x14620000, at - 8, release + 12),
+                                     gp, *load, 0x24060058, gp, 0x00408025, 0x00002825, lw['memset'],
+                                     call, row << 21 | 0x2025), 'queue row lookup and clear')
         check_words(data, resume, (0x8e020030, row << 21 | 0x2825, lw['_deque_push_back']), 'queue push')
         check_words(data, release - 4, (lw['toolsFreeStSongInfo'], call, row << 21 | 0x2025, gp), 'queue release')
         # Address the temporary row from sp, leaving its saved register (s6 or s8)
@@ -3134,18 +3267,148 @@ def patch_deque_strings(data, lw):  # pragma: no mutate block
         increment = 0x24000001 | index << 21 | index << 16
         patch_row_count(data, lw, size, at - 32, release + 12, increment, load[3], index, row)
         patch_word(data, resume + 4, row << 21 | 0x2825, 0x27a50000 | stack, 'pass the stack row to the push')
-        before = (0x24020008, branch(0x14620000, at - 8, release + 12), gp, *load,
-                  0x24060058, gp, 0x00408025, 0x00002825, lw['memset'], call, row << 21 | 0x2025)
-        after = (0x24080008, branch(0x14680000, at - 8, release + 12), gp,
-                 0x00408025, 0x24450004, 0x27a40000 | (stack + 4),  # s0=v0, a1=v0+4, a0=row+4
-                 lw['memcpy'], 0xafa00000 | stack, 0xafa00000 | (stack + 84),
-                 call, 0x2406002c, j(resume), gp, 0)
-        for i, (old, new) in enumerate(zip(before, after, strict=True)):
-            patch_word(data, at - 12 + 4*i, old, new, 'queue row borrows the source strings')
+        # Copy all eleven aligned pointers, including NULLs, without a trip through memcpy.
+        # Load a pair into t0 and t1 before storing either. The last store fills the jump slot.
+        code = [0x24080008, branch(0x14680000, at - 8, release + 12), gp, 0x00408025,
+                0xafa00000 | stack, 0xafa00000 | (stack + 84)]
+        for field in range(4, 44, 8):
+            code += [0x8e080000 | field, 0x8e090000 | (field + 4),
+                     0xafa80000 | (stack + field), 0xafa90000 | (stack + field + 4)]
+        code += [0x8e08002c, j(resume), 0xafa80000 | (stack + 44)]
+        struct.pack_into(f'<{len(code)}I', data, fileoff(data, at - 12), *code)
         patch_word(data, release, call, 0, 'skip freeing the borrowed strings')
 
-    for first, count in DEQUE_STRINGS:
-        string_copies(first, count)
+    for start, size, count in DEQUE_STRINGS:
+        # Stock tests each old pointer before freeing it. Clear it in the free's
+        # delay slot: a0 still holds the allocation, and a skipped slot was NULL.
+        # The first test saves the result pointer in s2 and reads through a0.
+        releases = [0x00808025, 0xafb1001c, 0x00a08825, 0xafb20020, 0xafbf0024,
+                    0x8c840004, 0x10800005, 0x00c09025]
+        slots = {}
+        for field in range(4, count * 4 + 1, 4):
+            if field > 4:
+                releases += [0x8e040000 | field, 0x10800004]
+            releases += [lw['free'], call, 0, gp]
+            slots[field] = len(releases) - 2
+        first = start - len(releases)*4
+        check_words(data, first, tuple(releases), 'deque destination releases')
+        check_words(data, start, (lw['memset'], 0x24060000 | size, 0x00002825, call, 0x02002025),
+                    'deque destination clear')
+        resume = check_copies(start + 32, count)
+        # Only the flags share a word with padding. Stock overwrites every other
+        # scalar in full, except that copying a row onto itself reads the cleared row.
+        if size == 88:
+            numbers = range(48, 84, 4)
+            tail = [0x8e220000, 0x8fbf0024, 0xae020000]
+            for offset in numbers:
+                tail += [0x8e220000 | offset, 0xae020000 | offset]
+            tail += [0x82220054, 0x8fb1001c, 0xa2020054]
+            check_words(data, resume, tuple(tail), 'deque song numbers and flag')
+            clear = [0xae000000 | offset for offset in (0, *numbers)]
+            code = [0x16110000 | (len(clear) + 1), 0xae000054, *clear]  # bne s0,s1,copies
+        else:
+            check_words(data, resume, (0x92220001, 0x8fbf0024, 0xa2020001, 0x92220000, 0x8fb1001c, 0xa2020000),
+                        'deque cover flags')
+            code = [0xae000000]
+        for field, slot in slots.items():
+            patch_word(data, first + slot*4, 0, 0xae000000 | field, 'clear the freed pointer')
+            copy = (lw['strdup'], call, 0, gp, 0xae020000 | field)
+            code += [0x8e240000 | field, 0x10800000 | len(copy), *copy]  # lw a0,field(s1); beqz a0,next
+        code += [j(resume), 0]
+        check(start + len(code)*4 <= resume, 'deque string copies overrun their block')
+        struct.pack_into(f'<{len(code)}I', data, fileoff(data, start), *code)
+
+def patch_library_rows(data, lw):  # pragma: no mutate block
+    """Borrow SQLite's text until _deque_push_back copies the row at sp+24."""
+    from ipod import branch, inc
+    call, gp, store_id = 0x0320f809, 0x8fbc0010, 0xafa20018
+    first = 24 + inc('REC_NAME')
+    for start, resume, release, reg, columns in ROW_STRINGS:
+        song = columns[0] != 0
+        row = 17 if song or reg == 18 else 18
+        name = 16 if reg == 18 else 17
+        # Pin the setup, all the old copies in their original order and the push.
+        # The song has eight nullable columns. Grouped rows keep a repeated value
+        # in s0 or s1 and spill a one-off value at sp+112 across strlen and malloc.
+        if song:
+            save = (0xafb10080, 0x27b10018, 0xafb0007c, 0x00c08025)
+            get_id = (lw['atoi'], call, 0x8e040000)
+            setup = (lw['memset'], 0x00002825, *save, 0x24060058, 0xafbc0010, 0xafbf0084,
+                     call, 0x02202025, gp, *get_id, 0x8e050004, gp)
+            order = (0, 1, 3, 4, 5, 2, 6, 7)
+            at = start - 4*len(setup)
+            code = [*save, 0xafbc0010, 0xafbf0084, *get_id]
+            unused = (4, 40, 44, 56, 84)  # including the flag's padding
+        else:
+            get_id = (0x8c040000 | reg << 21, lw['atoi'], call, 0xafa2004c)
+            setup = (lw['memset'], 0x27a00018 | row << 16, 0x24060058, 0x00002825, call,
+                     row << 21 | 0x2025, 0x24020004, gp, *get_id, name << 21 | 0x2025, gp, lw['strlen'])
+            if reg == 16:  # album, title, metadata and finally path
+                order = (3, 2, 4, 5, 6, 1)
+            else:
+                order = (7, 2, 4) if columns[7] else (4, 5, 6, 2)
+            # Album filters can branch to either the row address or the next word.
+            # Keep the address in place and start at that common entry.
+            at = start - 4*len(setup) + 8
+            if columns[1] == 3:  # the two album queries with a path in column 3
+                check_words(data, at - 72, (
+                    branch(0x10800000, at - 72, at - 4), lw['memset'], 0x80820000,
+                    branch(0x10400000, at - 60, at - 4), 0, 0x8cc50000 | columns[4]*4,
+                    branch(0x10a00000, at - 48, at), 0x27b20018, 0x80a20000,
+                    branch(0x10400000, at - 36, at), 0), 'album filter row entries')
+            code = [0x24020004, *get_id]  # type 4 in atoi's delay slot
+            fields = {inc('REC_NAME') + 4*i for i, col in enumerate(columns) if col}
+            fields.add(inc('REC_TYPE'))
+            unused = [off for off in range(4, inc('REC_SIZE'), 4) if off not in fields]
+        check_words(data, start - 4*len(setup), setup, 'library row setup')
+        copies = []
+        previous = 0
+        for i in order:
+            col = columns[i]
+            if not col: continue
+            store = 0xafa20000 | (first + 4*i)
+            if not song and columns.count(col) > 1:
+                if not previous:
+                    copies += [call, store_id]
+                else:
+                    copies += [gp]
+                    if col != previous: copies += [0x8e000000 | name << 16 | col*4]
+                    copies += [lw['strlen'], call, name << 21 | 0x2025]
+                copies += [gp, lw['malloc'], call, 0x24440001, name << 21 | 0x2825, gp,
+                           0x00402025, lw['strcpy'], call, store]
+            else:
+                if not previous:
+                    copies += [0x10a00010, store_id]
+                else:
+                    copies += [gp, 0x8e050000 | col*4]
+                    if song: copies += [0x10a0000f]
+                copies += [lw['strlen'], 0x00a02025, call, 0xafa50070, gp, lw['malloc'], call,
+                           0x24440001, gp, 0x00402025, 0x8fa50070, lw['strcpy'], call, store]
+            previous = col
+        check(start + 4*len(copies) == resume, 'unexpected library row copy length')
+        check_words(data, start, tuple(copies), 'library row copies')
+        tail = [row << 21 | 0x2825, gp]
+        if song:
+            numbers = [gp, lw['atoi'], call, 0x8e040024]
+            for col, store in enumerate((0xafa20048, 0xafa20054, 0xafa20058, 0xafa20060,
+                                         0xafa20064, 0xafa20068, 0xa3a2006c), 10):
+                numbers += [gp, 0x8e040000 | col*4, lw['atoi'], call, store]
+            tail = [*numbers, *tail, 0x7c420200, 0xafa2005c, 0x24020008, 0xafa2004c]
+        tail += [0x8f82a95c, lw['_deque_push_back'], call, 0x8c440000, gp,
+                 lw['toolsFreeStSongInfo'], call, row << 21 | 0x2025]
+        check(resume + 4*len(tail) == release + 8, 'unexpected library row tail length')
+        check_words(data, resume, tuple(tail), 'library row numbers, push and release')
+
+        # One load per distinct column. The deque still duplicates each field separately.
+        code.append(store_id)
+        code.extend(0xafa00000 | (24 + off) for off in unused)
+        for col in sorted(set(columns) - {0}):
+            code.append(0x8c080000 | reg << 21 | col*4)
+            code.extend(0xafa80000 | (first + 4*i) for i, c in enumerate(columns) if c == col)
+        code.insert(-1, j(resume))  # final store in the delay slot
+        check(at + len(code)*4 <= resume, 'library row copies overrun their block')
+        struct.pack_into(f'<{len(code)}I', data, fileoff(data, at), *code)
+        struct.pack_into('<II', data, fileoff(data, release - 8), j(release + 8), gp)
 
 def patch_cover_rows(patched, lw):  # pragma: no mutate block
     """Read each source row once. Only the pushed cover task owns its strings."""
@@ -3221,13 +3484,12 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     # original bytes must remain available for the manifest until all replacements are made.
     pseudo = out/'root.pseudo'
     run('unsquashfs', '-processors', '1', '-pf', pseudo, sq)
-    contents = bytearray(pseudo.stat().st_size)
-    with pseudo.open('rb') as f:
-        check(f.readinto(contents) == len(contents), 'Short read of root.pseudo')
+    with pseudo.open('r+b') as f:
+        contents = mmap(f.fileno(), 0)
     p, files = pseudo_files(contents)
     data_start = len(p)
     def cat(path):
-        if path in files: return bytes(memoryview(contents)[files[path]])
+        if path in files: return contents[files[path]]
         return subprocess.check_output(['unsquashfs', '-processors', '1', '-cat', str(sq), path])  # links
     def once(data, old, new, message): check(data.count(old) == 1, message); return data.replace(old, new)
     raw_demo = cat('release/bin/demo')
@@ -3235,12 +3497,16 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     check(word(raw_demo, 0x5c3cdc) == word(raw_demo, 0x5beb90) == 0x24060600,  # addiu a2, zero, 0x600: the memset of each
           "playback: stock's player no longer copies a song's path into 0x600 bytes, which player_no_room's bound rests on")
     (out/'libc-2.28.so').write_bytes(cat('lib/libc-2.28.so'))
+    btctl = cat('usr/lib/libbtctl.so')
+    check(sha(btctl) == 'e2f44ff0ef579b4f7096da251daf0a92bdca91b9d37d3adf9d976a261151d81f',
+          'Unexpected Bluetooth control library for the pairing reply loop')
+    (out/'libbtctl.so').write_bytes(btctl)
     # Every allowlisted context must be a window name. The runtime name is the root "name"
     # property of the UI asset, not the asset path, so check the stock rootfs assets directly:
     # a prefix-trimmed typo cannot silently disable a screen this way.
     from ipod import (AUDIT, ARTIST_ALBUMS, SETTINGS_ICONS, inc, UI_ASSETS, patch_asset,
                       QUIET_ICONS, quiet_icon, imagemagick, patch_code, CLOSE_LOAD, DUMMY_LOAD, patch_style, patch_word, branch, settings_icon,
-                      STATUS_ICONS, status_icon, row_icon, pane_icon, ART_PLACEHOLDERS, sized_art, PLAYING_STOCK, PLAYING_ORIGINAL,
+                      STATUS_ICONS, status_icon, row_icon, pane_icon, ART_PLACEHOLDERS, sized_art, PLAYING_STOCK, PLAYING_BAR,
                       PLAYING_PAGE, playing_stock,
                       set_assets, STOCK_ROWS, time_widths, NP_CENT_TIME_WS, NP_TIMES_PX)
     contexts = re.findall(r'"([^"]+)"', (ROOT/'patch/contexts.inc').read_text())
@@ -3303,6 +3569,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     ps = compile_payload(out)
     payload = (out/'patch.bin').read_bytes()
     check_layout(payload, ps)
+    check_kana(raw_demo, lw, syms)
     patched = bytearray(raw_demo)
     patch_timezones(patched)
     patch_filter_page(patched)
@@ -3450,11 +3717,20 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     patch_word(patched, *BT_AUTOLINK, jal(ps['headset_bt_autolink']), 'Bluetooth: auto-link keeps an incoming link')
     check(word(raw_demo, BT_TRACK[0] - 4) == lw['btctl_notify_track_changed'],
           'Bluetooth track: expected btctl_notify_track_changed')
-    patch_word(patched, *BT_TRACK, jal(ps['ringnav_bt_track']), 'Bluetooth: Hide Track Info')
+    patch_word(patched, *BT_TRACK, jal(ps['btmeta_refresh']), 'Bluetooth: publish on the next UI pass')
     for site in BT_SERVICE:
         patch_word(patched, *site, jal(ps['headset_bt_service']), 'Bluetooth: Receive Audio off sends')
     check(word(raw_demo, BT_RECEIVE_OPEN[0] + 4) == 0x248460f0, 'Bluetooth: expected receiver page argument')
     patch_word(patched, *BT_RECEIVE_OPEN, jal(ps['headset_bt_receive']), 'Bluetooth: ask before interrupting local music')
+    check_words(raw_demo, BT_PROMPT - 12, (0x24030005, 0x1483001b, 0, 0x27bdffe0, 0x8f82b258), 'Bluetooth prompt 5')
+    patch_word(patched, BT_PROMPT, 0x27bdffe0, j(ps['headset_pair_prompt']), 'Bluetooth: publish the complete code')
+    # Move the call and its delay slot over the unused load of t9. Manual replies now run
+    # on the Bluetooth loop. Always skip the UI reply, resuming at stock's gp reload.
+    check_words(raw_demo, BT_PAIR_CODE, (0x8f99a870, 0x04110835, 0x24840494, 0x2403000a, 0x8fbc0018,
+                                        0x8e040004, 0x14430004, 0x8f99fb48), 'Bluetooth pair code and reply')
+    check_words(raw_demo, BT_PAIR_RESUME - 8, (0x0320f809, 0, 0x8fbc0018), 'Bluetooth: btctl_reply and resume')
+    struct.pack_into('<III', patched, fileoff(raw_demo, BT_PAIR_CODE), jal(ps['headset_pair_code']),
+                     0x24840494, branch(0x10000000, BT_PAIR_CODE + 8, BT_PAIR_RESUME))
     patch_word(patched, *SCAN_REFRESH, jal(ps['ringnav_scan_refresh']), 'folder scan refreshes existing tags')
     for capacity, sites in QUOTE_SIZES.items():
         for site in sites:
@@ -3475,8 +3751,6 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
         check(word(raw_demo, site - 4) == lw['usleep'] and word(raw_demo, site + 4) == 0x24040000 | delay,
               f'toolsLoadAllFile: expected usleep({delay})')
         patch_word(patched, site, 0x0320f809, 0, 'skip the scan delay between entries')
-    check(word(raw_demo, 0x5dcaa0) == branch(0x04110000, 0x5dcaa0, syms['tools_fix_kana_combining_marks']),
-          'toolsFixId3ErrorCode: expected kana composition on the UTF-8 path')
     check(word(raw_demo, GENRE_COPY[0] - 4) == lw['strcpy'],
           'genre copy: expected strcpy import')
     patch_word(patched, *GENRE_COPY, jal(ps['ringnav_genre_copy']),
@@ -3582,23 +3856,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     patch_deque_strings(patched, lw)
     patch_sort_digits(patched, lw, syms, ps)
     patch_pinyin(patched, lw, syms)
-    # SQLite's strings live through the callback. Borrow them for the row at sp+24:
-    # _deque_push_back makes its own copy (0x5ca0ec) before returning. Leave stock's
-    # validation, number conversions and push in place, and skip freeing borrowed text.
-    for start, resume, release, reg, columns in ROW_STRINGS:
-        check(word(patched, start) in (0x10a00010, 0x0320f809) and word(patched, start + 4) == 0xafa20018 and
-              word(patched, resume) in (0x8fbc0010, 0x02202825, 0x02402825) and  # restore gp or move row to a1
-              word(patched, release - 20) == lw['_deque_push_back'] and
-              word(patched, release - 4) == lw['toolsFreeStSongInfo'], f'{start:#x}: unexpected library row')
-        code = [0xafa20018]  # sw v0,24(sp): id
-        for i, col in enumerate(columns):
-            if col:
-                code += [0x8c080000 | reg << 21 | col * 4,  # lw t0,col*4(argv)
-                         0xafa80000 | (24 + inc('REC_NAME') + i * 4)]  # sw t0,field(sp)
-        code += [j(resume), 0]
-        check(start + len(code)*4 <= resume, 'library row copies overrun their block')
-        struct.pack_into(f'<{len(code)}I', patched, fileoff(patched, start), *code)
-        patch_word(patched, release, 0x0320f809, 0, "library row borrows SQLite's strings")
+    patch_library_rows(patched, lw)
     for distance, calls in RECORD_SORTS.items():
         for address in calls:
             check(word(raw_demo, address-distance) == lw['algo_sort_if'], 'record sort: expected the algo_sort_if import')
@@ -3661,9 +3919,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     patched[PDR[0]:PDR[0]+PDR[1]] = bytes(PDR[1])
     append_payload(patched, payload, BASE, ps['__scratch_end']-BASE, 'demo')
     (out/'demo').write_bytes(patched)
-    def inodes(header):
-        return sorted(l.split()[:6] for l in header.splitlines() if l and not l.startswith(b'#'))
-    original_inodes = inodes(p)
+    original_inodes = pseudo_inodes(io.BytesIO(p))
     # mksquashfs takes "/" from the source dir, not the pseudo file; carry stock values over.
     root = need(re.search(rb'^/ D (\d+) (\d+) (\d+) (\d+)$',p,re.M), 'Missing root pseudo inode')
     t,mode,uid,gid = (x.decode() for x in root.groups())
@@ -3682,7 +3938,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     (out/'config.ini').write_bytes(default_config(cat(DEFAULT_CONFIG)))
     (out/'S11logo').write_bytes(once(cat(S11LOGO), *LOGO_HOOK, 'Unexpected S11logo_display_shell'))
     (out/'bluealsa2').write_bytes(once(cat(BLUEALSA2), *BT_KEEPALIVE, 'Unexpected bluealsa2'))
-    (out/'bluetoothd').write_bytes(zero_pdr(once(cat(BLUETOOTHD), BT_GRACE[0], BT_GRACE[1], 'Unexpected bluetoothd'), BLUETOOTHD))
+    (out/'bluetoothd').write_bytes(zero_pdr(once(patch_avrcp(out, cat(BLUETOOTHD)), BT_GRACE[0], BT_GRACE[1], 'Unexpected bluetoothd'), BLUETOOTHD))
     for path, hook in ((SD_MOUNT, SD_MOUNT_HOOK), (WIFI_CONNECT, WPA_HOOK), (PASSWD, PASSWD_HOOK), (GROUP, GROUP_HOOK)):
         (out/path.rsplit('/', 1)[-1]).write_bytes(once(cat(path), *hook, f'Unexpected {path}'))
     logo_data = logo.read_bytes()
@@ -3735,7 +3991,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     icons['default_album_flow.png'] = ('default_album_big.png', sized_art(art, 160))
     stock_playing = cat(ui+PLAYING_PAGE)
     pages = {ui+PLAYING_STOCK: (ui+PLAYING_PAGE, english_ui(PLAYING_PAGE, playing_stock(stock_playing))),
-             ui+PLAYING_ORIGINAL: (ui+PLAYING_PAGE, english_ui(PLAYING_PAGE, playing_stock(stock_playing, original=True))), **set_pages,
+             ui+PLAYING_BAR: (ui+PLAYING_PAGE, english_ui(PLAYING_PAGE, playing_stock(stock_playing, status_bar=True))), **set_pages,
              ui+KANA_UI: (ui+'kb_default_t9.bin', english_ui(KANA_UI, cat(ui+'kb_default_t9.bin')))}
     added = []
     changed_assets = {}
@@ -3821,14 +4077,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     # Shanling's outdated OpenSSL, curl, zlib and the rest, rebuilt from upstream (docs/third-party.md)
     from thirdparty import install as install_thirdparty
     p, thirdparty = install_thirdparty(p, out, cat, swap_inode, sq)
-    # The embedded files stay in place. Only the inode list changes size.
-    for path, span in files.items():
-        if contents.startswith(b'\x7fELF', span.start, span.stop):
-            contents[span] = zero_pdr(contents[span], path)
-    with pseudo.open('wb') as f:
-        f.write(p)
-        f.write(memoryview(contents)[data_start:])
-    del contents
+    with contents:
+        rewrite_pseudo(contents, data_start, p, files)
     (out/'empty').mkdir(exist_ok=True)
     newsq = out/'rootfs.squashfs'
     with sq.open('rb') as f:
@@ -3836,10 +4086,13 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     run('mksquashfs',out/'empty',newsq,'-pf',pseudo,'-noappend','-comp','lzo',
         '-b','131072','-Xcompression-level','9','-tailends','-mkfs-time',epoch,*rootargs,'-processors','1','-no-progress')
     # All inodes, including demo and the logo, keep name/type/mtime/mode/uid/gid (sizes/offsets shift).
-    repacked = subprocess.check_output(['unsquashfs', '-processors', '1', '-pf', '-', str(newsq)])
-    check(inodes(repacked[:repacked.index(b'\n# START OF DATA')]) == sorted([i for i in original_inodes if i not in removed]+added),
+    with subprocess.Popen(['unsquashfs', '-processors', '1', '-pf', '-', str(newsq)], stdout=subprocess.PIPE) as proc:
+        stream = need(proc.stdout, 'No output from unsquashfs')
+        repacked = pseudo_inodes(stream)
+        while stream.read(1 << 20): pass  # let unsquashfs verify the data without retaining it
+        check(proc.wait() == 0, 'Could not read repacked rootfs')
+    check(repacked == sorted([i for i in original_inodes if i not in removed]+added),
           'Repacked rootfs metadata differs from stock')
-    del repacked
     blobs['recovery-update/rootfs.squashfs'] = newsq.read_bytes()
     # Stock image proves this size fits; do not enlarge beyond its padded size, and keep the floor free under it.
     check_rootfs_size(len(blobs['recovery-update/rootfs.squashfs']), sq.stat().st_size)

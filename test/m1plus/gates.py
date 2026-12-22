@@ -81,13 +81,18 @@ def pytest(ctx, suite):
     else:
         sys.exit('No pytest: set GATES_PYTEST, or make work/sync/venv with pytest in it')
     # The devShell's clang can't link a host .so (no crti.o): put the wrapped clang first, as a short
-    # directory of two links rather than the wrapper's whole bin, which would shadow cc and ld too.
+    # directory of two scripts rather than the wrapper's whole bin, which would shadow cc and ld too.
     links = ctx.out/'clangbin'
     if not links.is_dir():
         wrapper = pathlib.Path(os.environ.get('GATES_CLANG') or nix_out('clang')/'bin/clang').parent
         links.mkdir()
+        plain = pathlib.Path(shutil.which('clang')).parent
         for tool in ('clang', 'clang++'):
-            (links/tool).symlink_to(wrapper/tool)
+            # MIPS code comes from the unwrapped clang, as in tools/build.py: the wrapper keeps frame pointers, and
+            # 2.0.7's bluetoothd handler (patch_avrcp) then outgrows its room.
+            (links/tool).write_text('#!/bin/sh\ncase " $* " in *" --target=mips"*) exec ' + f'{plain/tool} "$@" ;; esac\n'
+                                    f'exec {wrapper/tool} "$@"\n')
+            (links/tool).chmod(0o755)
     # 1.8.x's playlist art and durations tests run real SQLite, by ctypes.util.find_library('sqlite3'), which
     # finds nothing here: no ldconfig cache, and nixpkgs' libsqlite3.so has no SONAME. A preload would put it over
     # the harness's sqlite3_* mocks, so a sitecustomize names nixpkgs' library to that lookup alone.

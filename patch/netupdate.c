@@ -31,7 +31,7 @@ const char *netupdate_tag(const char *location) {
 #define SH_CUSTOM_MAX 16
 #define SH_MAX (SH_LIST_MAX + SH_CUSTOM_MAX)
 
-enum { SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY };
+enum { SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY, SH_RECOVERY };
 /* repo: its GitHub owner/name; id: the repo's name less "q2-", for the card folder .<id>, the tag
  * and file list; keep: unzip -x patterns an update never writes (the user's); bin: the app's
  * binary, present without a tag file meaning a manual install, and moved after every other file:
@@ -88,15 +88,18 @@ static int relocatable(const char *raw) {
     field(raw, "relocatable", v, sizeof v);
     return !strcmp(v, "1") || !strcmp(v, "1\r");
 }
+static int regular(const char *path) {
+#ifdef PEQ_HOST
+    struct stat st;
+    return !stat(path, &st) && S_ISREG(st.st_mode);
+#else
+    return file_mode(path) == 0100000;
+#endif
+}
 int card_app_at(const char *dir, const char *id, char raw[512]) {
     char path[sizeof SD_ROOT + 104];
     snprintf(path, sizeof path, "%s/q2-%s", dir, id);
-#ifdef PEQ_HOST
-    struct stat st;
-    if (stat(path, &st) || !S_ISREG(st.st_mode)) return 0;
-#else
-    if (file_mode(path) != 0100000) return 0;
-#endif
+    if (!regular(path)) return 0;
     snprintf(path, sizeof path, "%s/q2app", dir);
     return state_read(path, raw, 512) && relocatable(raw);
 }
@@ -359,136 +362,207 @@ static const char *inside(int i, const char *rel) {
     return !strncmp(rel, apps[i].dir, n) && rel[n] == '/' && rel[n + 1] ? rel + n + 1 : 0;
 }
 
-/* One staged file (rel, from the ZIP) renamed over the card's, its folders made.
- * 0 when moved. */
-static int move(int i, const char *rel, const char *dir) {
-    const char *name = inside(i, rel);
-    if (!name) return 1;
-    char from[512], to[512];
-    int at = (int)strlen(CARD "/"),
-        a = snprintf(from, sizeof from, STAGING "/%s/%s", apps[i].id, rel),
-        b = snprintf(to, sizeof to, "%s/%s", dir, name);
-    /* rel is a line of the staged list, a card file an app can write: nothing made off the card */
-    if (a < 0 || a >= (int)sizeof from || b < 0 || b >= (int)sizeof to || !card_path(to)) return 1;
-    for (char *s = to + at; (s = strstr(s, "/")); *s++ = '/') *s = 0, mkdir(to, 0755);
-    return rename(from, to) != 0;
+/* dir is built from a checked id, never a line from the file list. */
+static int remove_dir(const char *dir) {
+    char cmd[128];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    return system(cmd) || !card_absent(dir) ? SH_CARD : SH_OK;
 }
 
-/* Every staged file into place, the binary last (a rename: never half there), then the list of them
- * as .q2/store/apps/<id>.files. ponytail: a power cut part way leaves the files moved so far, the
- * old tag and list; a release that drops a file leaves the old one on the card and off the list. */
+/* Missing is fine on a retry. A failed lookup alone is no proof the file went. */
+static int erase(const char *path) { return !unlink(path) || card_absent(path); }
+
+#define APP_OLD SH_DIR "/%s.app-old"
+
+static void parents(char *path) {
+    for (char *s = path + strlen(CARD "/"); (s = strstr(s, "/")); *s++ = '/')
+        *s = 0, mkdir(path, 0755);
+}
+
+/* Leave the original in place until rename succeeds. A card that refuses the destination
+ * can refuse a rename back to the same name too. Copy only files the ZIP replaces. */
+static int save_old(const char *path, char *old) {
+    char buf[4096];
+    if (!regular(path) || !card_absent(old)) return 0;
+    void *in = fopen(path, "rb");
+    if (!in) return 0;
+    parents(old);
+    void *out = fopen(old, "wb");
+    int ok = out != 0;
+    unsigned n;
+    while (ok && (n = fread(buf, 1, sizeof buf, in))) ok = fwrite(buf, 1, n, out) == n;
+    if (ferror(in)) ok = 0;
+    if (fclose(in)) ok = 0;
+    if (ok && (fflush(out) || fsync(fileno(out)))) ok = 0;
+    if (out && fclose(out)) ok = 0;
+    return ok;
+}
+
+/* One byte per find entry records completed renames. A second call undoes that change
+ * without inferring that a file was new just because the backup can't be read. */
+enum { ADDED = 1, REPLACED };
+static int replace_file(const char *from, const char *to, char *old, unsigned char *change) {
+    if (*change == ADDED) return !erase(to);
+    if (*change == REPLACED) return rename(old, to);
+    int added = card_absent(to);
+    if (!added && !save_old(to, old)) return 1;
+    if (rename(from, to)) return 1;
+    *change = added ? ADDED : REPLACED;
+    return 0;
+}
+
+static int move(int i, const char *rel, const char *dir, unsigned char *change) {
+    const char *name = inside(i, rel);
+    if (!name) return 1;
+    char from[512], to[512], old[512];
+    int a = snprintf(from, sizeof from, STAGING "/%s/%s", apps[i].id, rel),
+        b = snprintf(to, sizeof to, "%s/%s", dir, name),
+        c = snprintf(old, sizeof old, APP_OLD "/%s", apps[i].id, rel);
+    /* rel comes from a card file. Only the checked suffix is used under either folder. */
+    if ((unsigned)a >= sizeof from || (unsigned)b >= sizeof to || (unsigned)c >= sizeof old ||
+        !card_path(to))
+        return 1;
+    if (!*change) parents(to);
+    return replace_file(from, to, old, change);
+}
+
+/* The binary follows its assets. The list and tag are part of the same update. */
 int shelf_place(int i) {
-    char cmd[256], list[96], files[96];
-    unsigned n = 0;
-    int err = 0;
-    if ((unsigned)i >= SH_MAX) return SH_BAD; /* an app's row only: install's */
-    char dir[APP_DIR_SIZE], nested[APP_DIR_SIZE], stage[sizeof CARD + 80];
+    if ((unsigned)i >= SH_MAX) return SH_BAD;
+    char cmd[256], list[96], files[96], backup[96], old_list[128];
+    snprintf(backup, sizeof backup, APP_OLD, apps[i].id);
+    if (!card_absent(backup)) return SH_RECOVERY;
+    snprintf(old_list, sizeof old_list, "%s/%s.files", backup, apps[i].id);
+    char dir[APP_DIR_SIZE], nested[APP_DIR_SIZE], stage[sizeof CARD + 80], raw[512];
     int moved = installed_dir(i, dir);
     snprintf(nested, sizeof nested, SD_APPS "/%s", apps[i].id);
     snprintf(stage, sizeof stage, STAGING "/%s/%s", apps[i].id, apps[i].dir);
-    char raw[512];
     int compatible = !special_id(apps[i].id) && card_app_at(stage, apps[i].id, raw);
     staged(list, sizeof list, i, ".files");
     app_file(files, sizeof files, apps[i].id, ".files");
     snprintf(cmd, sizeof cmd, "cd " STAGING "/%s && find %s -type f > %s", apps[i].id, apps[i].dir,
              list);
+    unsigned n = 0, count = 0;
     char *rel = system(cmd) ? 0 : lines(list, &n); /* FAT names hold no newline */
-    if (!rel || !n) {
+    const char *binary = 0;
+    for (const char *p = rel; p && p < rel + n; p += strlen(p) + 1) {
+        ++count;
+        if (*apps[i].bin && !strcasecmp(p, apps[i].bin)) binary = p;
+    }
+    if (!count) {
         free(rel);
         return SH_CARD;
     }
     int relocate = compatible && !moved && card_absent(nested);
-    if (relocate && card_absent(dir)) {
-        /* A fresh app has no saves to preserve. Publish the checked ZIP folder whole. */
+    int whole = relocate && card_absent(dir), back = moved && !compatible;
+    unsigned char *changes = 0, listed = 0;
+    int err = 0, result = SH_CARD;
+    if (whole) {
+        /* A fresh portable app can be published and withdrawn as a folder. */
         card_mkdir(SD_APPS);
-        err = rename(stage, nested);
-        relocate = 0;
+        if (rename(stage, nested)) goto out;
     } else {
-        /* find preserves the spelling in the ZIP. Match the binary as the card does, both
-         * for moving back to the root and for placing it after its assets. */
-        const char *binary = 0;
-        if (*apps[i].bin)
-            for (const char *p = rel; p < rel + n; p += strlen(p) + 1)
-                if (!strcasecmp(p, apps[i].bin)) {
-                    binary = p;
-                    break;
-                }
-        /* A portable app can run at the root too. Only move it back if that name is free and
-         * the replacement contains both the binary and the manifest. */
-        if (moved && !compatible) {
+        changes = calloc(count, 1);
+        if (!changes) goto out;
+        if (back) {
             char file[sizeof stage + 32];
             snprintf(file, sizeof file, "%s/q2app", stage);
             if (!state_read(file, raw, sizeof raw) || !binary) {
-                free(rel);
-                return SH_BAD;
+                result = SH_BAD;
+                goto out;
             }
             snprintf(dir, sizeof dir, CARD "/%s", apps[i].dir);
-            err = !card_absent(dir) || rename(nested, dir);
+            if (!card_absent(dir) || rename(nested, dir)) goto out;
         }
-        /* Publish a new opt-in only after the compatible binary reached the old location. */
-        for (int last = 0; last < 2 + relocate && !err; ++last)
-            for (const char *p = rel; p < rel + n; p += strlen(p) + 1) {
+        /* A new opt-in only follows the compatible binary. */
+        for (int last = 0; last < 2 + relocate && !err; ++last) {
+            const char *p = rel;
+            for (unsigned k = 0; k < count && !err; ++k, p += strlen(p) + 1) {
                 const char *name = inside(i, p);
-                int order = relocate && name && !strcmp(name, "q2app") ? 2 : p == binary;
-                if (order == last) err |= move(i, p, dir);
+                int order = relocate && name && !strcasecmp(name, "q2app") ? 2 : p == binary;
+                if (order == last) err = move(i, p, dir, &changes[k]);
             }
+        }
     }
-    free(rel);
-    err = err || rename(list, files);
-    if (!err && relocate && card_absent(nested)) {
+    if (!err) err = replace_file(list, files, old_list, &listed);
+#ifndef PEQ_HOST
+    if (!err && *apps[i].latest) {
+        char path[96], tmp[100];
+        app_file(path, sizeof path, apps[i].id, ".tag");
+        snprintf(tmp, sizeof tmp, "%s.tmp", path);
+        err = !blob_io(path, tmp, apps[i].latest, strlen(apps[i].latest), 1);
+        if (err) unlink(tmp);
+    }
+#endif
+    if (err) {
+        int lost = listed && replace_file(list, files, old_list, &listed);
+        if (whole)
+            lost |= rename(nested, stage);
+        else {
+            const char *p = rel;
+            for (unsigned k = 0; k < count; ++k, p += strlen(p) + 1)
+                if (changes[k]) lost |= move(i, p, dir, &changes[k]);
+            if (back) lost |= rename(dir, nested);
+        }
+        if (lost && !card_absent(backup)) result = SH_RECOVERY;
+    } else
+        result = SH_OK;
+    if (!err && relocate && !whole && card_absent(nested)) {
         card_mkdir(SD_APPS);
         rename(dir, nested); /* on failure this release still works in place */
     }
     system("sync");
-    return err ? SH_CARD : SH_OK;
+    if (result != SH_RECOVERY && !card_absent(backup) && remove_dir(backup)) result = SH_RECOVERY;
+out:
+    free(changes);
+    free(rel);
+    return result;
 }
 
 /* q2app's removes=: one more card folder of app i's own, ".<id>-<word>", deleted with it, as a
  * helper folder the app makes itself (Toolbox's .toolbox-apply). A name not under the app's id
  * and a dash, not one valid_id passes, or a listed app's is ignored, so no app names Music or
  * another app. Boot to's app gone, S90play starts Q2 Pod (build.py BOOT_HOOK). */
-static void remove_extra(int i, const char *dir) {
+static int remove_extra(int i, const char *dir) {
     char path[96], raw[512], name[32];
     snprintf(path, sizeof path, "%s/q2app", dir);
-    if (!state_read(path, raw, sizeof raw)) return;
+    if (!state_read(path, raw, sizeof raw)) return 0;
     field(raw, "removes", name, sizeof name);
     for (char *c = name; *c; ++c)
         if (*c == '\r') *c = 0; /* a CRLF line's */
     unsigned n = strlen(apps[i].id);
-    if (!valid_id(name) || strncmp(name, apps[i].id, n) || name[n] != '-') return;
+    if (!valid_id(name) || strncmp(name, apps[i].id, n) || name[n] != '-') return 0;
     for (int j = 0; j < shelf_n; ++j)
-        if (!strcmp(apps[j].dir + 1, name)) return;
-    snprintf(path, sizeof path, "rm -rf '" CARD "/.%s'", name);
-    system(path);
+        if (!strcmp(apps[j].dir + 1, name)) return 0;
+    snprintf(path, sizeof path, CARD "/.%s", name);
+    return remove_dir(path);
 }
 
-/* Remove: app i's listed files, but those another app lists too (two fonts are both Rockbox's and
- * the themes'), then the folders that left empty, up to and with its own; then its list and tag.
- * A card app's folder goes whole, with what the app saved there (a login among it). A listed path
- * with a ".." segment is skipped: it can name a file off the card, and this runs as root. */
-void shelf_remove(int i) {
-    char path[512], dir[APP_DIR_SIZE];
-    int nested = installed_dir(i, dir); /* pin it before unlinking the binary */
+/* Only apps sharing a folder need their lists. Keep shared files and nonempty directories. */
+static int remove_listed(int i, const char *dir) {
+    char path[512];
     unsigned n = 0, m[SH_MAX] = { 0 };
     char *other[SH_MAX] = { 0 };
-    for (int j = 0; j < shelf_n; ++j)
-        if (j != i)
-            app_file(path, sizeof path, apps[j].id, ".files"), other[j] = lines(path, &m[j]);
-    if (!nested && !special_id(apps[i].id)) remove_extra(i, dir); /* before q2app goes */
-    if (*apps[i].bin) { /* first: a part remove still boots Q2 Pod */
-        snprintf(path, sizeof path, "%s/%s", dir, inside(i, apps[i].bin));
-        unlink(path);
-    }
     app_file(path, sizeof path, apps[i].id, ".files");
     char *list = lines(path, &n);
-    for (const char *p = list; p && p < list + n; p += strlen(p) + 1) {
+    if (!list) return card_absent(path);
+    int ok = 1;
+    for (int j = 0; j < shelf_n && ok; ++j)
+        if (j != i && !strcmp(apps[j].dir, apps[i].dir)) {
+            app_file(path, sizeof path, apps[j].id, ".files");
+            other[j] = lines(path, &m[j]);
+            if (!other[j] && !card_absent(path)) ok = 0;
+        }
+    for (const char *p = list; ok && p < list + n; p += strlen(p) + 1) {
         int shared = 0;
         for (int j = 0; j < shelf_n; ++j) shared |= shelf_listed(other[j], m[j], p);
         const char *name = inside(i, p);
-        if (!name || (unsigned)snprintf(path, sizeof path, "%s/%s", dir, name) >= sizeof path ||
+        if (shared || !name ||
+            (unsigned)snprintf(path, sizeof path, "%s/%s", dir, name) >= sizeof path ||
             !card_path(path))
             continue; /* the list is a card file, an app's to write: nothing off the card */
-        if (!shared) unlink(path);
+        ok = erase(path);
+        if (!ok) break;
         for (char *s; (s = strrchr(path, '/')) >= path + strlen(dir);) {
             *s = 0;
             if (rmdir(path)) break; /* not empty: nor is any folder above */
@@ -496,14 +570,36 @@ void shelf_remove(int i) {
     }
     free(list);
     for (int j = 0; j < shelf_n; ++j) free(other[j]);
-    if (!special_id(apps[i].id)) {
-        snprintf(path, sizeof path, "rm -rf '%s'", dir);
-        system(path);
+    return ok;
+}
+
+/* Keep the list and tag for a retry until the files are gone. A card app owns its folder
+ * whole, including what it saved itself. */
+int shelf_remove(int i) {
+    char path[512], dir[APP_DIR_SIZE], pending[sizeof SD_APPS + 32];
+    int nested = installed_dir(i, dir), shared = special_id(apps[i].id);
+    /* Once its binary goes a nested app stops resolving. Park it until the tag goes too,
+     * so a retry cannot remove a second installation at the root. */
+    snprintf(pending, sizeof pending, SD_APPS "/%s.removing", apps[i].id);
+    int retry = !shared && !card_absent(pending);
+    if (retry) {
+        if (nested || access(pending, 0)) return SH_CARD;
+        snprintf(dir, sizeof dir, SD_APPS "/%s", apps[i].id);
+        nested = 1;
     }
+    if (!nested && !shared && remove_extra(i, dir)) return SH_CARD;
+    if (*apps[i].bin && !retry) { /* first: a part remove still boots Q2 Pod */
+        snprintf(path, sizeof path, "%s/%s", dir, inside(i, apps[i].bin));
+        if (nested ? rename(path, pending) : !erase(path)) return SH_CARD;
+    }
+    if (shared) {
+        if (!remove_listed(i, dir)) return SH_CARD;
+    } else if (remove_dir(dir))
+        return SH_CARD;
     app_file(path, sizeof path, apps[i].id, ".files");
-    unlink(path);
+    if (!erase(path)) return SH_CARD;
     app_file(path, sizeof path, apps[i].id, ".tag");
-    unlink(path);
+    return erase(path) && (!nested || erase(pending)) ? SH_OK : SH_CARD;
 }
 
 #ifndef PEQ_HOST
@@ -1137,29 +1233,28 @@ static int th_state_in(const char *dir, int i) {
     return strcmp(version, shelf_themes[i - TH_ROW].version) ? ST_UPDATE : ST_INSTALLED;
 }
 
-/* Theme row i's folder off the card (from 0); or, given from (the staged themes folder, holding
- * <id>), the card's moved aside into staging (install's end deletes it), from's renamed into its
- * place, the old one moved back if that fails, and the pick's copies taken again (theme_sync: none
- * from a folder that isn't there; its toast in sh.note). SH_OK; SH_BAD, the card's folder
- * untouched, when from's would not read INSTALLED (no theme.txt, or not the list's version);
- * SH_CARD when the rename fails. */
+/* Keep the old theme outside staging until the checked replacement is in place. A second
+ * failure restoring it must leave the backup intact, even across the next install. */
 static int th_move(int i, const char *from) {
     char cmd[64], old[64], staged_dir[96];
     const char *dir = card_theme_dir(sh_id(i));
-    if (!from) {
-        snprintf(cmd, sizeof cmd, "rm -rf '%s/%s'", dir, sh_id(i));
-        return system(cmd), SH_OK;
-    }
+    snprintf(cmd, sizeof cmd, "%s/%s", dir, sh_id(i));
+    if (!from) return remove_dir(cmd);
     if (th_state_in(from, i) != ST_INSTALLED) return SH_BAD;
     if (!strcmp(dir, SD_THEMES)) card_mkdir(SD_THEMES);
     snprintf(staged_dir, sizeof staged_dir, "%s/%s", from, sh_id(i));
-    snprintf(old, sizeof old, STAGING "/%s.old", sh_id(i));
-    snprintf(cmd, sizeof cmd, "%s/%s", dir, sh_id(i));
-    if (!access(cmd, 0) && th_state_in(dir, i) == ST_INSTALL) return SH_CARD;
-    rename(cmd, old); /* none on a first install */
-    int r = rename(staged_dir, cmd) ? (rename(old, cmd), SH_CARD) : SH_OK;
+    snprintf(old, sizeof old, SH_DIR "/%s.theme-old", sh_id(i));
+    if (!card_absent(old)) return SH_RECOVERY;
+    int installed = th_state_in(dir, i) != ST_INSTALL;
+    if (installed ? rename(cmd, old) : !card_absent(cmd)) return SH_CARD;
+    int r = SH_OK;
+    if (rename(staged_dir, cmd))
+        r = installed && rename(old, cmd) ? SH_RECOVERY : SH_CARD;
+    else {
+        if (installed && rename(old, staged_dir)) r = SH_RECOVERY;
+        sh.note = theme_sync(sh_id(i));
+    }
     system("sync");
-    sh.note = theme_sync(sh_id(i));
     return r;
 }
 
@@ -1275,7 +1370,7 @@ static int install(int i) {
         r = apps[i].dropped ? SH_MISSING : release(&apps[i], tag, url, &size, want);
     if (sh.cancel) return SH_CANCELLED;
     if (r) return r;
-    system("rm -rf " STAGING); /* an interrupted install's, too */
+    if (system("rm -rf " STAGING)) return SH_CARD; /* never mix two downloads */
     card_mkdir(SH_DIR);
     mkdir(STAGING, 0755);
     if (!th) mkdir(SH_DIR "/apps", 0755);
@@ -1299,7 +1394,7 @@ static int install(int i) {
         /* Require a regular file before stopping the installed app. Let the card match the case. */
         char bin[sizeof STAGING + 64];
         snprintf(bin, sizeof bin, STAGING "/%s/%s", apps[i].id, apps[i].bin);
-        if (file_mode(bin) != 0100000) r = SH_BAD;
+        if (!regular(bin)) r = SH_BAD;
     }
     if (!r && sh.cancel) r = SH_CANCELLED;
     if (!r && th) { /* its folder whole, as unzip staged it */
@@ -1309,11 +1404,7 @@ static int install(int i) {
     } else if (!r) {
         sh.stage = 3;
         if (!addon_quit(apps[i].dir)) r = SH_CARD;
-        app_file(path, sizeof path, apps[i].id, ".tag");
         if (!r) r = shelf_place(i);
-        char tmp[100];
-        snprintf(tmp, sizeof tmp, "%s.tmp", path);
-        if (!r && !blob_io(path, tmp, tag, strlen(tag), 1)) r = SH_CARD;
         if (!r) language_sync(); /* a language pack's update, copied for the next start */
     }
     system("rm -rf " STAGING);
@@ -1345,22 +1436,20 @@ static void *sh_worker(void *unused) {
     } else if (sh.job == JOB_LANG) {
         sh.result = languages();
     } else {
-        int stopped = i >= TH_ROW || addon_quit(apps[i].dir);
-        /* ponytail: read once; USB storage taking the card during the unlinks still says
-         * removed */
-        if (stopped && card_mounted()) {
-            if (i >= TH_ROW) { /* the pick's copies first, if it is the pick */
-                sh.note = theme_removing(sh_id(i));
-                th_move(i, 0);
-            } else {
-                if (is(i, "rockbox") && t >= 0) shelf_remove(t); /* no themes without Rockbox */
-                /* a language pack: English from the next start */
-                language_removing(apps[i].dir);
-                shelf_remove(i);
-            }
-        } else
-            sh.result = SH_CARD; /* the bare mount point: nothing removed */
+        int theme = i >= TH_ROW, lang = 0;
+        if ((!theme && !addon_quit(apps[i].dir)) || !card_mounted())
+            sh.result = SH_CARD;
+        else if (theme)
+            sh.result = th_move(i, 0);
+        else {
+            lang = language_pack(apps[i].dir);
+            if (is(i, "rockbox") && t >= 0) sh.result = shelf_remove(t);
+            if (!sh.result) sh.result = shelf_remove(i);
+        }
         system("sync");
+        if (!sh.result && !card_mounted()) sh.result = SH_CARD;
+        if (!sh.result && theme) sh.note = theme_removing(sh_id(i));
+        if (!sh.result && lang) language_removed();
     }
     sh.running = 0;
     return 0;
@@ -1514,6 +1603,7 @@ static int sh_wait(const void *unused) {
     static const char *const said[] = {
         [SH_NET] = N_("Can't reach GitHub"),
         [SH_CARD] = N_("Can't write to the card"),
+        [SH_RECOVERY] = N_("Check backup in .q2/store"),
         [SH_MISSING] = N_("No update for this build"),
         [SH_BAD] = N_("The download is not a usable app"),
         [SH_CANCELLED] = N_("Download cancelled"),

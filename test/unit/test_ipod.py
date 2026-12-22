@@ -357,10 +357,11 @@ def test_card_widgets_match_the_layout(col):
     parent = {c[2].get('name'): node[2].get('name') for node in ipod.walk(root) for c in node[3]}
     lock = (ipod.ROOT/'patch/lockscreen.c').read_text()
     home = {view[2]['name']: view for view in ipod.home_list('home', ipod.HOME_ROWS, ipod.SET0)[3][0][3]}
-    assert len(CARD_WIDGETS) == 30 and CARD_WIDGETS[0][1] == 'img_cover' and CARD_WIDGETS[6][1] == 'label_ipod_pos'  # card_rules.c's ART, POS
+    assert len(CARD_WIDGETS) == 33 and CARD_WIDGETS[0][1] == 'img_cover' and CARD_WIDGETS[6][1] == 'label_ipod_pos'  # card_rules.c's ART, POS
     assert [name for page_id, name, *_ in CARD_WIDGETS[-8:] if page_id == 'CARD_HOME'] == list(home)  # its HOME
     bars = ['label_playtime', 'label_ipod_remain', 'slider_play', 'slider_vol']
     assert [row[1] for row in CARD_WIDGETS[8:12]] == bars
+    assert [row[1] for row in CARD_WIDGETS[12:16]] == ['slide_indicator1', 'scroll_lrc', 'view_info', 'visualizer']
     room_h = 320 - (other if col else ipod.SET0).bar
     for page_id, name, acts, font, box in CARD_WIDGETS:
         if col and name == 'label_ipod_pos': box = OTHER_POS
@@ -377,6 +378,13 @@ def test_card_widgets_match_the_layout(col):
         if name == 'slider_vol':
             vol = (ipod.ROOT/'patch/volume.c').read_text()  # the M1's seam names the Q2's slider VIEW_VOL
             assert box == [375, room_h] and ('"slider_vol"' in vol or ('VIEW_VOL' in vol and '#define VIEW_VOL "slider_vol"' in (ipod.ROOT/'patch/m1plus_q2.inc').read_text()))
+            continue
+        if name == 'visualizer':
+            assert box == n['slide_view'][1][2:]
+            continue
+        if name in ('scroll_lrc', 'view_info'):  # both layouts, up to Centred's height
+            assert parent[name] == ('view_lrc' if name == 'scroll_lrc' else 'slide_view')
+            assert box == [375, ipod.NP_CENT_SLIDE_H - (20 if name == 'scroll_lrc' else 0)]
             continue
         x, y, w, h = n[name][1]
         if box != [0] * 2:
@@ -645,31 +653,18 @@ def audited(monkeypatch):
     return install
 
 
-def test_playing_original(audited):
-    root = ipod.decode(ipod.playing_stock(audited(stock_page()), original=True))
+def test_centred_with_status_bar(audited):
+    root = ipod.decode(ipod.playing_stock(audited(stock_page()), status_bar=True))
     n = named(root)
     assert root[2].get('fullscreen') != 'true'
-    assert n['slide_view_view'][1] == [80, 0, 225, 290] and n['img_cover'][1] == [22, 8, 180, 180]
+    assert n['img_cover'][1] == [96, 8, 183, 183]
+    assert n['slide_view'][1] == [0, 0, 375, 195]
+    assert n['view_album'][3][0] is n['view_buttons']
     assert n['view_info'][0] == 'clip_view'
-    assert n['img_fav'][1] == [2, 132, 86, 73] and n['img_playmode'][1] == [287, 129, 86, 73]
-    assert n['img_return'][1] == [3, 0, 85, 60] and n['img_more'][1] == [295, 0, 70, 60]
-    assert n['img_playstate'][1] == [52, 38, 120, 120] and n['image_wait'][1] == [165, 70, 54, 54]
-    assert n['slider_play'][1] == [50, 255 - ipod.NP_TOUCH // 2, 290, ipod.NP_TOUCH]
-    assert n['img_repeata'][1] == n['img_repeatb'][1] == [50, 250, 3, 10]
-    assert n['label_playtime'][1] == [52, 266, 48, 14]
-    assert 'label_ipod_remain' not in n and n['label_playlen'][1] == [288, 266, 48, 14]
-    assert n['view_lrc'][2]['self_layout'] == 'default(x=0,y=0,w=100%,h=-20)'
-    assert n['label_lyricmsg'][2]['self_layout'] == 'default(x=0,y=73,w=100%,h=28)'
-
-
-def test_the_slide_column_stays_off_the_1x_icons(audited):
-    """1.x's column is over view_buttons in the window and takes the touch where they overlap: from 20 to 354 it
-    would take all four icons' taps."""
-    n = named(ipod.decode(ipod.playing_stock(audited(stock_page()), original=True)))
-    ipod.np_column_clear(n)
-    n['slide_view_view'][1][::2] = 20, 335
-    with pytest.raises(ValueError, match='^The slide column covers img_return$'):
-        ipod.np_column_clear(n)
+    assert n['view_lrc'][2]['self_layout'] == 'default(x=0,y=8,w=100%,h=-20)'
+    assert n['scrlabel_title'][1] == [20, 199, 335, 24]
+    assert n['slide_indicator1'][1] == [0, 245, 375, 10]
+    assert n['slider_play'][1] == [83, 246, 209, 44]
 
 
 def test_playing_stock(audited):

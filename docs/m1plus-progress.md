@@ -8304,3 +8304,51 @@ one shared function changed).
 Device check (Dec 22, V0DLm, by hand): passed. With a headset connected, Bluetooth shows the device
 list, Resume on connect, Control Device Volume and Headset Button Test. The update was staged over
 q2remote (config backup `/mnt/mmc/.q2/config-before-fixA.ini`); Screen Off stayed 1 min.
+
+## Upstream 2.0.7 sync
+
+2.0.7 is not structural. Merged 2.0.7 (`8f8246c3`) in `cfc9f43a`, resolving 15 files' conflicts with
+upstream's side and the M1 lines kept as seams:
+
+- `settings.c`: upstream's regrouped pages. The M1's Bluetooth rows move to `m1plus_nav_btrows.c`, and
+  its Display, System and Playback builders follow the new helpers and `sysset_order`.
+- `input_gates.c`: the Centre + Return gesture (`pair_input`) stays off the M1 with `chord_gate`.
+- `headset.c`, `addon.c`, `tags.c`: `btmeta_refresh`, the `playernow` caps word and `ringnav_kana` on
+  the Q2's side.
+- `card_rules.c`, `coverflow_home.c`, `lyrics.c`, `now_playing.c`, `np_centred.c`, `usb_charge.c`,
+  `visualizer.c`: upstream's changes beside the M1's lines.
+- `tools/build.py`, `tools/ipod.py` and `test/fw/test_netupdate.py` take upstream's hunks.
+
+The follow-ups:
+
+- The M1's Appearance (`56594289`) follows 2.0.7's names: **Home Screen** opens Layout, Shortcut,
+  Show Folder and Show Streaming, and **Show in Library** opens Apps, Games and App Store. The keys
+  are as before, so saved choices carry over. Now Playing keeps one row: Left, Centred, Centred 1.x.
+  Appearance stays on Display, and Reset Settings keeps its name.
+- The Show in Library rows' labels (`64d2efcd`): 2.0.7 reads them through `locale_info_tr`'s hook,
+  unported on the M1, so they were blank. The M1 suite's new case found it.
+- The port report classifies the pairing prompt's two sites and the kana hook as unported.
+- The M1 suites take upstream's new cases (`96fbf54b`): Start Selection, the Year ranking's row
+  callback, Cover Flow's lower instruction ceilings and the settings pages.
+- The unit gate compiles MIPS code with the plain clang (`fccee34d`): nixpkgs' wrapper keeps frame
+  pointers, and 2.0.7's bluetoothd handler then outgrew its room in the test.
+
+The new unported rows are in [m1plus-unported.md](m1plus-unported.md).
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`a70a6819782f`). V0DQm (`work/sync/2.0.7`,
+`update.bin` sha256 `aa20a3be…`) passed all 25 M1 gates, run side by side from
+one build: unit 2,023 tests, fw 15,502 (12 skipped), patch 2,312 scenarios. The port report classified
+958 hooks, sites and names.
+
+Against V0DLm (`work/sync/2.0.6-fixA`, on the device), V0DQm changes 107 payload functions, adds 42
+and removes 6 of 2,769. The device checklist for the next flash:
+
+- Appearance: Home Screen's Layout (Carousel hides Show Folder and Show Streaming), Shortcut, the two
+  Show rows, and Show in Library's Apps, Games and App Store against the Library; earlier Hide choices
+  kept, now shown the other way round; Now Playing's three layouts.
+- System's order and Network Services; Bluetooth with a headset linked: devices, Q2 Pod's three rows.
+- App Store: install, update and remove an app (the rollback code is new).
+- Add to Playlist with several songs, a repeat of the same add, and Import Playlists' Importing….
+- Start Selection to Add Selection to Playlist; Play Next with many songs while shuffled.
+- Cover Flow: Sort by Artist, Year and Recently Added, spin and slant; Split Home's cover pan.
+- The exact volume over the full-screen cover; lyrics and the visualizer.

@@ -347,6 +347,7 @@ typedef struct {
 
 /* The payload's shared helpers: coverflow.c's pages, hashes and worker, navigation.c's. */
 widget_t *text(widget_t *parent, int x, int y, int w, int h);
+int ringnav_wm_paint(widget_t *wm);
 /* discs.c: "Disc N" headings on an album's song rows (coverflow.c's track page and its panel) */
 int disc_head(void *list, unsigned i); /* 1 when row i starts a disc */
 void disc_caption(widget_t *item, void *r, int right, int centred);
@@ -421,6 +422,10 @@ int rate_kept(int k, unsigned key); /* ratings.c: the kept hearts of row key in 
 /* tag_split.c: Split Artists is on, and whether a tag names a name (Also Appears On's own test). */
 int tag_split_artists(void);
 int tag_split_has(const char *tag, const char *name, int artists);
+/* coverflow_albums.c: whole stSongInfo moves. The copy is for a spare or a gap.
+ * It neither frees nor duplicates strings and must never create a second owner. */
+void song_copy_words(void *dst, const void *src);
+void song_exchange(void *a, void *b);
 /* Exchange distinct rows and return row's new address. */
 void *song_swap(void *list, unsigned at, void *row);
 #ifdef deque_at
@@ -509,16 +514,16 @@ enum {
     POD_FOLDERCOVER,
     POD_BIG_LIB, /* Display's Fast Navigation: Cover Flow's letters and their half copies
                     (coverflow_thumb.c, lettered, coverflow_halves); off unless the key is 1 */
-    POD_PL_CF,   /* Display's Playlist View: List or Cover Flow, as Artist View */
+    POD_PL_CF,   /* Library & Folders' Playlist View: List or Cover Flow, as Artist View */
     POD_SCAN_DURATIONS,
     POD_CF_POSITION,
-    POD_HIDE_STREAM, /* Appearance's Hide Streaming / Hide Folder (coverflow_home_layout) */
+    POD_HIDE_STREAM, /* Home Screen's Show Streaming / Show Folder (coverflow_home_layout) */
     POD_HIDE_FOLDER,
     POD_REMIND_DAILY, /* System Update's Update Notifications (netupdate_poll); netupdate.c passes
                          pod_rows 26 */
     POD_ALBUM_GRID,   /* Library & Folders' Album View: stock's value and PLAYSET key
                          (album_view_toggle) */
-    POD_HIDE_APPS,    /* Appearance's Hide Apps, Hide Games, Hide App Store and Hide Hi-Res:
+    POD_HIDE_APPS,    /* Show in Library switches for Apps, Games, App Store and Hi-Res,
                          Library's rows (home.c ringnav_localmusic) */
     POD_HIDE_GAMES,
     POD_HIDE_STORE,
@@ -535,17 +540,17 @@ enum {
                        shine, 2 Off, none while Return or the wheel unlocks */
     POD_LOCKRETURN, /* the Lock Screen's Return Unlocks: 1 (default) Return unlocks, 0 nothing */
     POD_LOCKWHEEL, /* At a Glance's Wheel Unlocks: 1 the wheel moves the knob, 0 (default) volume */
-    POD_SAMPLERATE, /* Appearance: show the audio output rate when it fits */
+    POD_SAMPLERATE, /* Status Bar: show the audio output rate when it fits */
     POD_CROSSFEED,  /* Playback: 0 Off, 1 Low, 2 Medium, 3 High; headphones and Bluetooth only */
 
-    /* Library & Folders' Split Artists and Split Genres (tag_split.c) */
+    /* Tags & Sorting's Split Artists and Split Genres (tag_split.c) */
     POD_SPLIT_ARTISTS,
     POD_SPLIT_GENRES,
-    POD_ALBUM_SKIP, /* Library & Folders' Album Skip: albumskip.c, off by default */
-    POD_DISC_HEADS, /* Library & Folders' Disc Headings: discs.c disc_head, on by default */
+    POD_ALBUM_SKIP, /* Resume & Skip's Album Skip: albumskip.c, off by default */
+    POD_DISC_HEADS, /* Tags & Sorting's Disc Headings: discs.c disc_head, on by default */
     POD_TIME24H,    /* Date & Time's 24-Hour: stock's g_time24h_flag (SYSSET TIME24H), clock.c */
     POD_BT_AUTO,    /* Bluetooth's Auto Reconnect (headset_bt_autolink), on unless the key is 0 */
-    /* Appearance's Hide Genres to Hide Upload Scrobbles: the Library's other rows (home.c
+    /* Show in Library: Genres through Upload Scrobbles (home.c
      * ringnav_localmusic); Search, Shuffle, Artists, Albums, Songs, Playlists and Update Library
      * always show. Podcasts and Audiobooks in MEDIA's order. */
     POD_HIDE_GENRES,
@@ -561,7 +566,7 @@ enum {
     POD_ADDED_ALBUMS,
     POD_TIDAL_TITLE,
     POD_NP_ANIM,
-    POD_FULL_ONCE, /* Power: bypass Charge Limit for the connected cable, never saved */
+    POD_FULL_ONCE, /* Battery & Charging: bypass Charge Limit until unplugged, never saved */
     POD_PRIVATE,
     POD_HIDE_FAV,
     POD_NIGHT_LISTENING, /* Playback: 0 Off, 1 Low, 2 High (night_listening.c) */
@@ -694,7 +699,7 @@ int addon_libs(void), addon_lib_open(void *ctx, event_t *event);
 const char *addon_lib_name(int k);
 int addon_apps(void *ctx, event_t *event), addon_apps_sync(void *win, event_t *event);
 void list_row_show(widget_t *row, int on); /* home.c: the Library's Apps row, Home's Now Playing */
-/* addon.c: System settings → Network's rows for apps whose q2app says row=network, as the Library's
+/* addon.c: System → Network Services rows for apps whose q2app says row=network, as the Library's
  * above: addon_network (how many, a scan), addon_network_name, addon_network_icon,
  * addon_network_open (ctx: its place by name). */
 int addon_network(void), addon_network_open(void *ctx, event_t *event);
@@ -897,10 +902,11 @@ int volume_value(const char *section, const char *key, int def); /* pending leve
 int output_volume(int way, int def);
 void output_volume_save(void);
 void headset_volume_key(char *key);
-void btmeta_link_changed(void); /* btmeta.c: refresh the receiver's privacy setting on wake */
+void btmeta_refresh(void); /* btmeta.c: publish on the next UI pass after a link or track change */
 int headset_phone_link(void);
 void headset_poll(void), headset_eq_poll(void), headset_manual(void);
 int headset_button_test(int code);
+void bt_options_poll(void);
 /* headset.c publishes one word to Bluetooth settings. Zero means unreported, including for
  * levels (left, right, case), stored as percent plus one. */
 typedef union {
@@ -1031,8 +1037,11 @@ void lock_face(widget_t *w, const char *face, int px);
 void lock_battery_ink(widget_t *w, unsigned a);
 /* A decoded 32-bit cover: the row holds every pixel and the last row's end fits a
  * signed byte offset on the Q2. Padding after the pixels is fine. */
+static inline int cover_rows_fit(unsigned w, unsigned h, unsigned stride, unsigned limit) {
+    return w && h && w <= limit && h <= limit && stride >= 4 * w && stride <= 0x7fffffffu / h;
+}
 static inline int cover_rows(unsigned w, unsigned h, unsigned stride) {
-    return w && h && w <= 4096 && h <= 4096 && stride >= 4 * w && stride <= 0x7fffffffu / h;
+    return cover_rows_fit(w, h, stride, 4096);
 }
 /* now_playing.c */
 unsigned np_art_key(void);    /* the playing track and its cover file, 0 none */
@@ -1058,6 +1067,9 @@ int ipod_square_art(void);   /* navigation.c: Classic, and Modern under Square *
 /* card_rules.c: a card theme's rules for a page, on its window as it opens */
 enum { CARD_PLAYING, CARD_LOCK, CARD_HOME };
 void card_rules_apply(widget_t *win, int page);
+unsigned card_lyric_ink(void);
+int card_lyric_margin(void);
+unsigned card_rules_visualizer(rect_t *r, int h);
 /* and Home's, for coverflow_home.c, which reads card_home first (CARD_HOME_ROWS: a Home row's rule,
  * CARD_HOME_ART: homeart names a JPEG) */
 enum { CARD_HOME_ROWS = 1, CARD_HOME_ART = 2 };
@@ -1076,9 +1088,10 @@ int confirm_over(const char *text, const char *verb, int tray);
 const char *tr(const char *en) __attribute__((format_arg(1)));
 #define N_(en) en
 void language_sync(void);
-void language_removing(const char *dir);
+int language_pack(const char *dir);
+void language_removed(void);
 /* An installed theme, the card's .q2/themes/<id> (theme_pick.c), for the App Store's worker: the
- * pick's copies taken again after id's install or update, and gone before id's remove, while id is
+ * pick's copies taken again after id's install or update, and gone after id's remove, while id is
  * the pick, each answering the toast that says so (0 when id isn't the pick); a theme.txt line's
  * words (card_theme.c: "version ", the update check's). THEME_LEVEL: the theme file's lines and
  * files this firmware reads, 1 name, version and base, 2 level 2's colour lines, 3 the fonts

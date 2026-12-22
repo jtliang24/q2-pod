@@ -285,7 +285,7 @@ for cls in (*range(0xf001,0xf00c),*range(0xff01,0xff15),0xff20):
 class LibraryRowMachine(Machine):
     def __init__(self, patched):
         super().__init__(patched)
-        for name in ('db_song_row_callback', 'album_row', 'tools_fix_kana_combining_marks'):
+        for name in ('db_song_row_callback', 'album_row'):
             self.handlers.pop(syms[name])
         self.word(0xa3f74c, 0x1000014)  # malloc and free after lazy binding
         self.handlers[0x1000014] = 'row:malloc'
@@ -317,8 +317,11 @@ class LibraryRowMachine(Machine):
         a, b = (u.reg_read(r) for r in REGS[:2])
         result = 0
         if name in ('row:malloc', 'row:calloc', 'row:strdup'):
-            if self.fail_copy:
+            if name == 'row:strdup': assert a
+            if self.fail_copy is True:
                 assert name in ('row:strdup', 'row:calloc') and not self.live
+                return self.returns(0, clobber=True)
+            if name == 'row:strdup' and a == self.fail_copy:
                 return self.returns(0, clobber=True)
             if name == 'row:calloc': result = self.alloc(a*b)
             elif name == 'row:malloc': result = self.alloc(a)
@@ -348,6 +351,7 @@ class LibraryRowMachine(Machine):
         else:
             assert a == 42
             self.front = name == 'row:front'
+            if isinstance(self.fail_copy, str): self.fail_copy = self.get(b + O[self.fail_copy])
             row = self.alloc(O['REC_SIZE'])
             self.rows.append(row)
             ok = self.alloc(4)
@@ -355,12 +359,16 @@ class LibraryRowMachine(Machine):
             assert self.get(ok) == 1
         self.returns(result, clobber=True)
 
-    def read(self, callback, values):
+    def read(self, callback, values, fail_column=None, artist=None):
         self.reset_rows()
+        # A preceding call can leave any bytes in the stack row, including the flag's padding.
+        self.u.mem_write(0x7000f000 - 136, b'\xa5' * 136)
         args = self.alloc(4 * len(values))
         strings = [self.string(v) if v is not None else 0 for v in values]
+        if fail_column is not None: self.fail_copy = strings[fail_column]
         for i, s in enumerate(strings): self.word(args + 4*i, s)
-        assert self.call(address=callback, args=(0, len(values), args, 0), gap=0) == 0
+        context = self.string(artist) if artist is not None else 0
+        assert self.call(address=callback, args=(context, len(values), args, 0), gap=0) == 0
         for s in strings:
             if s: self.byte(s, 0)
         return self.copied_row()
@@ -378,9 +386,26 @@ class LibraryRowMachine(Machine):
         return rows[0] if rows else None
 
 stock_rows, new_rows = LibraryRowMachine(False), LibraryRowMachine(True)
+# Compare bytes, including the marks stock folds into non-kana and truncated UTF-8.
+# Even a name full of marks needs no moves of the remaining suffix.
+voiced, semi = b'\xe3\x82\x99', b'\xe3\x82\x9a'
+for raw in (b'', b'Track 01.flac', voiced, semi + voiced, b'x' + voiced + semi, b'\xff' + voiced,
+            'か\u3099は\u309a'.encode() * 20, '音楽'.encode() + voiced[:2], b'a\xe3', b'b\xe3\x82\x9b'):
+    results = []
+    for m in (stock_rows, new_rows):
+        buf = m.alloc(len(raw) + 2)
+        m.u.mem_write(buf, raw + b'\0!')
+        m.calls.clear()
+        m.call(address=syms['tools_fix_kana_combining_marks'], args=(buf, 0, 0, 0), gap=0)
+        assert m.u.mem_read(buf + len(raw) + 1, 1) == b'!'
+        results.append(m.raw(buf))
+    assert results[0] == results[1], raw
+    assert not any(c[0] in ('memmove', 'strlen@GLIBC_2.0') for c in new_rows.calls)
+
 song = ['92', 'song.flac', '/m/song.flac', 'Album', 'Éva', 'Rock', 'Title', 'Writer', 'Band',
         '20000102', '7', '2', '301', '412', '1760000000', '82', '280', '96000']
 for callback, values in ((0x509ed8, song), (0x509ed8, song[:3] + [None, '', None, '歌', '', None] + song[9:]),
+                         (0x509ed8, [song[0], *([None] * 8), *song[9:]]),
                          (0x50a248, ['19', 'Band']), (0x50a3b4, ['20', 'Singer']),
                          (0x50a4e8, ['21', 'Album', 'Singer', 'Genre', '/path']),
                          (0x50a6dc, ['22', 'Composer']), (0x50a810, ['23', 'Genre']),
@@ -391,16 +416,31 @@ for callback, values in ((0x509ed8, song), (0x509ed8, song[:3] + [None, '', None
     assert current and current == original, hex(callback)
     assert stock_rows.frees == len(stock_rows.live) and new_rows.frees == 0, hex(callback)
     assert new_rows.duplicates == len(new_rows.live)
+    assert not any(c[0] == 'memset' and c[3] == O['REC_SIZE'] for c in new_rows.calls)
     assert new_rows.read(callback, values[:-1]) is None
     if len(values) != 18:
         for empty in ('', None): assert new_rows.read(callback, [values[0], empty, *values[2:]]) is None
+# Album and title share one column and artist and composer another. A failed strdup
+# leaves only its fields empty, and the other copies survive SQLite reusing the columns.
+album_values = ['24', 'Album', 'Singer', '/path']
+for col, fields in ((1, (4, 5)), (2, (6, 8)), (3, (3,))):
+    expected = stock_rows.read(0x50a944, album_values)
+    for field in fields: expected[field] = None
+    assert new_rows.read(0x50a944, album_values, fail_column=col) == expected
+for callback, values, artist in ((0x50a944, album_values, 'Singer'), (0x50ab70, album_values + ['Band'], 'Band')):
+    assert new_rows.read(callback, values, artist=artist) == stock_rows.read(callback, values, artist=artist)
+    assert new_rows.read(callback, values, artist='Other') is None
+    # A missing artist skips straight to the instruction after the row address.
+    missing = values.copy()
+    missing[values.index(artist)] = ''
+    assert new_rows.read(callback, missing, artist=artist) == stock_rows.read(callback, missing, artist=artist)
 passed()
 
 # Run a directory or playlist entry up to the next readdir.
 # Spoil the stack and dirent before reading what the deque kept.
 def listing_row(m, kind, directory, filename, fail=False):
     m.reset_rows(fail)
-    sp, entry, dest = 0x7000e000, m.alloc(280), m.alloc(4)
+    sp, entry, dest = 0x7000e000, m.alloc(max(280, 12 + len(filename.encode()))), m.alloc(4)
     m.u.mem_write(sp, b'\xff' * 3608)
     m.u.mem_write(entry + 11, filename.encode() + b'\0')
     m.word(dest, 42)
@@ -421,7 +461,8 @@ def listing_row(m, kind, directory, filename, fail=False):
         reads = sum(c[0].startswith('strlen@') and c[1] == regs[1] for c in m.calls)
         assert reads == (2 if m is stock_rows and m.appends else 1)
     assert m.raw(entry + 11) == filename.encode()
-    m.u.mem_write(sp, bytes(3608))
+    if kind: assert m.u.mem_read(sp + 0x848, 0x400) == b'\xff' * 0x400  # just past the second buffer
+    m.u.mem_write(sp - 1024, bytes(3608 + 1024))
     m.byte(entry + 11, 0)
     if m.rows: assert m.front == (kind == 4)
     return m.copied_row()
@@ -435,8 +476,8 @@ for kind, directory, filename in ((8, '/m', 'か\u3099.flac'), (4, '/m/', 'Sub')
     original = listing_row(stock_rows, kind, directory, filename)
     current = listing_row(new_rows, kind, directory, filename)
     assert current and current == original
-    assert new_rows.frees == 1 and stock_rows.frees == len(new_rows.live)
-    assert new_rows.duplicates == len(new_rows.live) + bool(kind)
+    assert new_rows.frees == 0 and stock_rows.frees == len(new_rows.live)
+    assert new_rows.duplicates == len(new_rows.live)
     if kind and current[3]:
         assert stock_rows.appends == 2 - directory.endswith('/') and not new_rows.appends
         assert current[3] == (directory.rstrip('/') + '/' + filename).encode()
@@ -447,14 +488,24 @@ for kind, directory, filename in ((8, '/m', 'か\u3099.flac'), (4, '/m/', 'Sub')
         assert not any(c[0] == 'memset' and c[3] == 512 for c in new_rows.calls)
     if kind == 8 and directory == '/m': assert current[2:4] == ['が.flac'.encode(), ('/m/' + filename).encode()]
     if filename == 'x': assert bool(current[3]) == (len(directory) == 1020)
-    assert listing_row(new_rows, kind, directory, filename, fail=True) is None and not new_rows.frees
+    for field in ('REC_NAME', 'REC_PATH'):
+        expected = current.copy()
+        expected[O[field] // 4] = None
+        assert listing_row(new_rows, kind, directory, filename, fail=field) == expected
+        assert not new_rows.frees
+    assert listing_row(new_rows, kind, directory, filename, fail=True)[2:4] == [None, None]
+    assert not new_rows.live and not new_rows.frees
 assert listing_row(new_rows, 0, '/' + 'a'*504, 'x.m3u8') is None and not new_rows.frees
+# Even an oversized directory entry cannot overrun the borrowed name buffer.
+assert listing_row(new_rows, 8, '/m', 'x'*1023)[2:4] == [b'x'*1023, None]
+assert listing_row(new_rows, 8, '/m', 'x'*1024) is None and not new_rows.live
 passed()
 
 # Each entire queue loop, including non-songs on both sides of the selected song.
 # The name/CUE or name/path match uses the destination's size after the push.
 def queue_rows(m, begin, kinds, sparse):
     m.reset_rows()
+    m.calls.clear()
     m.handlers[syms['deque_at']] = 'row:at'
     m.handlers[syms['deque_size']] = 'row:size'
     name, path, title = m.string('歌.flac'), m.string('/m/歌.flac'), m.string('Title')
@@ -462,6 +513,7 @@ def queue_rows(m, begin, kinds, sparse):
     m.sources = [m.alloc(O['REC_SIZE']) for _ in kinds]
     for source, kind in zip(m.sources, kinds):
         m.u.mem_write(source, struct.pack('<22I', *range(100, 122)))
+        m.word(source + 84, 0xaabbccdd)  # only the low byte belongs to the song
         m.word(source + O['REC_TYPE'], kind)
         for i, value in enumerate(strings, 1): m.word(source + 4*i, value)
     # With several songs only the last matches. Their other strings share source pointers.
@@ -493,24 +545,48 @@ for begin in (0x517d18, 0x521dc4, 0x522314, 0x524dfc, 0x529960):
         assert new_rows.counts == 1 and stock_rows.counts == len(kinds) + 1
         assert new_rows.lookups == len(kinds) and stock_rows.lookups == len(kinds) + kinds.count(8)
         assert new_rows.frees == 0 and new_rows.duplicates == len(new_rows.live) == stock_rows.frees
+        assert not any(c[0] in ('memcpy', 'memset') for c in new_rows.calls)
+        assert all(row[-1] == 0xdd for row in current)
 passed()
 
-# Queue assignments also replace populated rows, including the online fields
-# that a SQLite song never fills. A second copy clears every other field.
+# Assign over populated rows, including the online fields that SQLite never fills.
+# A sparse source and a failed strdup must both leave the old pointers cleared.
 m = new_rows
-src, dst, ok = m.alloc(O['REC_SIZE']), m.alloc(O['REC_SIZE']), m.alloc(4)
-for step in (1, 2):
-    m.duplicates = m.frees = 0
-    for i in range(1, 12):
-        m.word(src + 4*i, m.string(f'field {i}') if i % step == 0 else 0)
-    m.word(ok, 0)
-    m.call(address=0x5ca0ec, args=(dst, src, ok, 0), gap=0)
-    assert m.get(ok) == 1 and m.frees == (0 if step == 1 else 11)
-    assert m.duplicates == len(m.live) == 11 // step
-    for i in range(1, 12):
-        value = m.get(dst + 4*i)
-        if i % step == 0:
-            assert value in m.live and m.text(value) == f'field {i}'
-        else:
-            assert not value
+for copy, size, fields in ((0x5ca0ec, O['REC_SIZE'], 11), (0x5c9edc, 12, 2)):
+    src, dst, ok = m.alloc(size), m.alloc(size), m.alloc(4)
+    for step, fail in ((1, False), (2, False), (1, True), (1, False)):
+        old = len(m.live)
+        m.duplicates = m.frees = 0
+        m.fail_copy = fail
+        if fields == 11:
+            for off in (0, *range(48, 84, 4)):
+                m.word(src + off, 100 + off)
+                m.word(dst + off, 0xffffffff)
+        for i in range(1, fields + 1):
+            m.word(src + 4*i, m.string(f'field {i}') if i % step == 0 else 0)
+        flags = 84 if fields == 11 else 0
+        m.word(src + flags, 0xaabbccdd)
+        m.word(dst + flags, 0xffffffff)
+        m.word(ok, 0)
+        m.call(address=copy, args=(dst, src, ok, 0), gap=0)
+        assert m.get(ok) == 1 and m.frees == old
+        if fields == 11:
+            assert all(m.get(dst + off) == 100 + off for off in (0, *range(48, 84, 4)))
+        assert m.get(dst + flags) == (0xdd if fields == 11 else 0xccdd)
+        assert m.duplicates == len(m.live) == (0 if fail else fields // step)
+        for i in range(1, fields + 1):
+            value = m.get(dst + 4*i)
+            if not fail and i % step == 0:
+                assert value in m.live and m.text(value) == f'field {i}'
+            else:
+                assert not value
+    # Failure to copy one field leaves its slot clear and later fields independent.
+    m.fail_copy = m.get(src + 4)
+    m.call(address=copy, args=(dst, src, ok, 0), gap=0)
+    assert not m.get(dst + 4) and len(m.live) == fields - 1
+    assert all(m.get(dst + 4*i) in m.live for i in range(2, fields + 1))
+    # As in V1.39, self-assignment frees the old strings and reads a cleared source.
+    m.fail_copy = False
+    m.call(address=copy, args=(dst, dst, ok, 0), gap=0)
+    assert not m.live and m.u.mem_read(dst, size) == bytes(size)
 passed()

@@ -1,4 +1,5 @@
 """Bluetooth: LDAC quality, reconnects, auto-link adoption and the headset volume read-back."""
+from unicorn import UC_HOOK_MEM_WRITE
 from q2emu import *
 
 # LDAC: stock switchBtPriority sends quality 0x16 for both HQ and Standard; patched HQ sends 0x15.
@@ -26,9 +27,29 @@ for result in (0,-7):
         ('btctl_create_daemon_thread',thread,0)]
     assert bt_init.get(thread)==0x12345678
     passed()
+from build import BT_STATUS, BT_AUTOLINK, BT_RECEIVE_OPEN, BT_PAIR_CODE, BT_PROMPT
+assert struct.unpack_from('<I',demo,fileoff(demo,BT_PROMPT))[0]==j(payload_syms['headset_pair_prompt'])
+assert struct.unpack_from('<IIII',demo,fileoff(demo,BT_PAIR_CODE))==(
+    jal(payload_syms['headset_pair_code']),0x24840494,0x1000fe9a,0x2403000a)
+# Stock still ignores other prompts. An interrupted writer must not open or answer the old code.
+pairing=Machine(True)
+info=syms['promptinfo_bt']
+serial=payload_syms['bt_pairing']  # request is the first word
+digits=pairing.string('123456')
+assert pairing.call(address=0x4fd720,args=(1,digits,0,0),gap=0)==0 and not pairing.get(info)
+pairing.word(serial,1)
+pairing.call(address=payload_syms['headset_pair_code'],args=(0,0,0,0),gap=0)
+assert pairing.get(info)==1
+pairing.word(serial,0)
+pairing.byte(info,0)
+published=[]
+pairing.u.hook_add(UC_HOOK_MEM_WRITE,lambda u,*_:published.append(pairing.text(info+8)),begin=info,end=info)
+assert pairing.call(address=0x4fd720,args=(5,digits,0,0),gap=0)==1
+assert pairing.get(serial)==2 and pairing.get(info)==1 and pairing.get(info+4)==5
+assert published==['123456']
+passed()
 # An incoming link while a link thread waits for the saved device (BT_STATUS) is adopted; auto-link
 # skips while a listed one is connected (BT_AUTOLINK).
-from build import BT_STATUS, BT_AUTOLINK, BT_RECEIVE_OPEN
 assert struct.unpack_from('<I',demo,fileoff(demo,BT_STATUS[0]))[0]==jal(payload_syms['headset_status_register'])
 assert struct.unpack_from('<I',demo,fileoff(demo,BT_AUTOLINK[0]))[0]==jal(payload_syms['headset_bt_autolink'])
 # The timer must ask before the receiver page can stop the player. Keep its page argument.
@@ -61,14 +82,12 @@ link=BtLinkMachine([]); link.config['BTAUTO']='0'; link.present.add('/mnt/data/c
 assert link.call(address=payload_syms['headset_bt_autolink'],args=(link.string(a_mac),0,0,0),gap=0)==0
 assert 'checkPairDev' not in [c[0] for c in link.calls]; passed()
 
-# Hide Track Info: stock's send at a track's start reaches libbtctl through ringnav_bt_track (BT_TRACK).
+# The stock track-start call only signals the UI. No libbtctl send can bypass privacy.
 from build import BT_TRACK
-assert struct.unpack_from('<I',demo,fileoff(demo,BT_TRACK[0]))[0]==jal(payload_syms['ringnav_bt_track'])
-song,nobody=(3,12,200,'Song','Artist','Album','Genre'),(-1,-1,-1,'Q2 Pod',None,None,None)
-track=BtTrackMachine([(a_mac,3)]); track.present.add('/mnt/data/config.ini')
-assert track.send()==[song]
-track.config['BTHAAAAAAAAAAAA']='1'; assert track.send()==[nobody]
-track.links=[[b_mac,3]]; assert track.send()==[song]; passed()
+assert struct.unpack_from('<I',demo,fileoff(demo,BT_TRACK[0]))[0]==jal(payload_syms['btmeta_refresh'])
+track=BtTrackMachine([(a_mac,3)])
+assert track.send()==[]
+assert [c[2:] for c in track.calls if c[0]=='stock_loop_futex']==[(129,1)]; passed()
 
 ov=OutputVolumeMachine(); assert ov.output(1)==20  # first connection inherits the current level
 ov.save(65)

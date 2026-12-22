@@ -663,11 +663,14 @@ class Card:
         fw.mock('tk_str_start_with', lambda s, p, *_: C.string_at(s).startswith(C.string_at(p)))  # card_path's
         errno = fw.fn('fw___errno_location', C.POINTER(C.c_int))
         def access(p, *_):
-            if C.string_at(p) in self.files:
+            if C.string_at(p) in self.files or self.folder(C.string_at(p)):
                 return 0
             errno()[0] = 2  # ENOENT, as glibc's
             return -1
         fw.mock('fw_access', access)
+
+    def folder(self, name):
+        return name in self.dirs
 
     def of(self, kind):
         return [e[1:] for e in self.log if e[0] == kind]
@@ -693,7 +696,7 @@ def test_a_file_of_lines_over_4mb_is_refused(fw):
 
 
 def move(fw, rel):
-    return fw.fn('netupdate__move', C.c_int, C.c_int, C.c_char_p, C.c_char_p)(0, rel, b'/mnt/mmc/.foo')
+    return fw.fn('netupdate__move', C.c_int, C.c_int, C.c_char_p, C.c_char_p, C.c_void_p)(0, rel, b'/mnt/mmc/.foo', C.byref(C.c_ubyte()))
 
 
 def test_a_file_moves_with_its_folders_made(fw):
@@ -3134,6 +3137,78 @@ def test_an_app_installs_into_place_and_removes_without_a_trace(fw, q2app, where
     assert on_card() == before and looked.count((77, b'library_apps')) == 2
 
 
+@pytest.mark.parametrize('fail', [b'.foo/lib/x.so', b'.foo/q2app', b'.foo/q2-foo',
+                                  b'.q2/store/apps/foo.files', b'.q2/store/apps/foo.tag'])
+def test_an_update_rolls_back_every_replacement_and_new_file(fw, fail):
+    before = {FOO_APP: b'old executable', b'/mnt/mmc/.foo/lib/x.so': b'old library',
+              b'/mnt/mmc/.foo/q2app': b'name=Old\n', b'/mnt/mmc/.foo/userdata/login': b'mine',
+              b'/mnt/mmc/.q2/store/apps/foo.files': b'.foo/q2-foo\n.foo/q2app\n.foo/lib/x.so\n',
+              b'/mnt/mmc/.q2/store/apps/foo.tag': b'1.0'}
+    card = Disk(fw, before)
+    store_net(fw, {**FOO, '.foo/a-new-file': b'new', '.foo/q2app': b'name=New\n'})
+    s = Store(fw, card)
+    s.run()
+    assert s.labels() == ['Update']
+    saved = on_card(card)
+    def rename(a, b, *_):
+        if C.string_at(b) == b'/mnt/mmc/' + fail:
+            return -1
+        return card.rename(a, b)
+    fw.mock('fw_rename', rename)
+    s.click()
+    s.run()
+    assert s.toasts[-1] == "Can't write to the card" and s.labels() == ['Update']
+    assert on_card(card) == saved
+    fw.mock('fw_rename', card.rename)
+    s.click()
+    s.run()
+    assert s.labels() == ['Installed'] and card.files[FOO_APP] == FOO['.foo/q2-foo']
+    assert card.files[b'/mnt/mmc/.foo/userdata/login'] == b'mine'
+    assert not any(b'app-old' in k or b'staging' in k for k in card.files)
+
+
+def test_a_full_card_during_backup_keeps_the_old_app(fw):
+    card = Disk(fw, {FOO_APP: b'old executable' * 1024, b'/mnt/mmc/.foo/lib/x.so': b'old library' * 1024,
+                     b'/mnt/mmc/.q2/store/apps/foo.tag': b'1.0'})
+    store_net(fw)
+    s = Store(fw, card)
+    s.run()
+    before = on_card(card)
+    def write(buf, size, n, f, *_):
+        path = card.names[f]
+        if path.endswith(b'foo.app-old/.foo/q2-foo') and card.written[path]:
+            return 0
+        card.written[path] += C.string_at(buf, size * n)
+        return n
+    fw.mock('fw_fwrite', write)
+    s.click()
+    s.run()
+    assert s.toasts[-1] == "Can't write to the card" and s.labels() == ['Update']
+    assert on_card(card) == before
+
+
+def test_a_failed_restore_keeps_the_old_library_out_of_staging(fw):
+    card = Disk(fw, {FOO_APP: b'old executable', b'/mnt/mmc/.foo/lib/x.so': b'old library',
+                     b'/mnt/mmc/.q2/store/apps/foo.tag': b'1.0'})
+    store_net(fw)
+    s = Store(fw, card)
+    s.run()
+    def rename(a, b, *_):
+        if C.string_at(b) == FOO_APP or b'foo.app-old/' in C.string_at(a):
+            return -1
+        return card.rename(a, b)
+    fw.mock('fw_rename', rename)
+    s.click()
+    s.run()
+    assert s.toasts[-1] == 'Check backup in .q2/store'
+    fw.mock('fw_rename', card.rename)
+    s.click()
+    s.run()
+    assert s.toasts[-1] == 'Check backup in .q2/store'
+    assert card.files[b'/mnt/mmc/.q2/store/foo.app-old/.foo/lib/x.so'] == b'old library'
+    assert card.files[FOO_APP] == b'old executable' and not any(b'staging' in k for k in card.files)
+
+
 # An app whose q2app says needs= brings those apps with it, one install after the other.
 NEEDS_LIST = b'me/q2-plex Plex\nme/q2-vault Vault\nme/q2-x X\n'
 
@@ -3429,6 +3504,54 @@ def test_updating_and_removing_one_source_leaves_the_other_running(fw, target):
     assert {key: card.files.get(key) for key in keep} == keep
 
 
+@pytest.mark.parametrize('failure', ['binary', 'folder', 'helper', 'list', 'tag', 'unmounted'])
+def test_failed_remove_never_announces_success_and_can_be_retried(fw, failure):
+    card = Disk(fw)
+    store_net(fw, {**FOO, '.foo/q2app': b'name=Foo\nremoves=foo-helper\nlang=1\n'})
+    s = Store(fw, card)
+    s.run_click()
+    s.run()
+    tag, files = (b'/mnt/mmc/.q2/store/apps/foo.' + ext for ext in (b'tag', b'files'))
+    font = b'/mnt/data/q2-font.ttf'
+    card.files[font] = b'font'
+    mounts = card.files[MOUNTS]
+    def unlink(p, *_):
+        path = C.string_at(p)
+        if path == {'binary': FOO_APP, 'list': files, 'tag': tag}.get(failure):
+            return -1
+        card.files.pop(path, None)
+        return 0
+    def system(cmd):
+        if cmd == b"rm -rf '/mnt/mmc/.foo-helper'" and failure == 'helper':
+            return 1
+        if cmd == b"rm -rf '/mnt/mmc/.foo'":
+            if failure == 'folder':
+                return 1
+            if failure == 'unmounted':
+                card.files[MOUNTS] = b''
+                return 0
+        return card.shell(cmd)
+    fw.mock('fw_unlink', unlink)
+    card.system = system
+    s.click()
+    s.click()
+    s.run()
+    assert s.toasts[-1] == "Can't write to the card" and 'Foo removed' not in s.toasts
+    assert card.files[font] == b'font'
+    if failure in ('binary', 'helper'):
+        assert FOO_APP in card.files
+    if failure != 'tag':
+        assert files in card.files
+    assert tag in card.files
+    card.files[MOUNTS] = mounts
+    failure = None
+    s.click()
+    s.click()
+    s.run()
+    assert s.toasts[-1] == 'Foo removed'
+    assert not card.folder(b'/mnt/mmc/.foo') and files not in card.files and tag not in card.files
+
+
 # USB storage started during a remove's wait for the app: the card is gone, so nothing is removed and it says so, not
 # "Foo removed" with the app still there to start again once the card is back.
 def test_a_remove_cut_off_by_usb_storage_says_the_card_was_not_written(fw):
@@ -3574,6 +3697,21 @@ def test_rockbox_installs_keeping_its_config_and_says_where_its_row_is(fw):
     assert s.run() == 0 and s.toasts == ['Rockbox is ready in Streaming'] and s.labels() == ['Installed']
     assert card.files[b'/mnt/mmc/.rockbox/config.cfg'] == b'mine' and card.files[b'/mnt/mmc/.rockbox/rockbox'] == b'bin'
     assert card.moves(b'/mnt/mmc/.rockbox/') == [b'/mnt/mmc/.rockbox/fonts/a.fnt', b'/mnt/mmc/.rockbox/rockbox']
+
+
+def test_failed_shared_file_removal_stops_before_the_parent_app(fw):
+    before = {SOURCES: b'x/q2-rockbox Rockbox\nx/q2-rockbox-themes Rockbox Themes\n',
+              b'/mnt/mmc/.rockbox/rockbox': b'bin', b'/mnt/mmc/.rockbox/wps/a.wps': b'wps',
+              b'/mnt/mmc/.q2/store/apps/rockbox.files': b'.rockbox/rockbox\n', b'/mnt/mmc/.q2/store/apps/rockbox.tag': b'2.0',
+              b'/mnt/mmc/.q2/store/apps/themes.files': b'.rockbox/wps/a.wps\n', b'/mnt/mmc/.q2/store/apps/themes.tag': b'2.0'}
+    card = Disk(fw, before)
+    s = Store(fw, card, wifi=0)
+    fw.mock('fw_unlink', lambda *_: -1)
+    s.click(1)
+    s.click(1)
+    s.run()
+    assert s.toasts[-1] == "Can't write to the card" and s.labels() == ['Installed', 'Installed']
+    assert {k: card.files[k] for k in before} == before
 
 
 def test_the_themes_come_with_rockbox_and_go_before_it(fw):
@@ -4782,6 +4920,18 @@ def test_a_theme_installs_into_its_folder_and_removes_without_a_trace(fw):
     assert s.run() == 0 and s.toasts[-1].startswith('Foo is ready')
 
 
+def test_a_failed_theme_removal_keeps_the_active_copy(fw):
+    Config(fw, THEME_ID=b'chalk')
+    s = theme_store(fw, {CHALK: theme_txt()})
+    s.card.files[PICK] = theme_txt()
+    s.card.system = lambda cmd: 1 if cmd.startswith(b'rm -rf ') else s.card.shell(cmd)
+    s.click(1)
+    s.click(1)
+    s.run()
+    assert s.toasts[-1] == "Can't write to the card" and s.labels()[0] == 'Installed'
+    assert s.card.files[PICK] == s.card.files[CHALK] == theme_txt()
+
+
 def test_an_update_of_the_theme_in_use_whose_copy_fails_says_so(fw):
     """The pick's theme updated to a theme.txt its copy can't take (no base line): the folder is the new one, the
     pick's copy stays as it was, and the toast says the copy failed."""
@@ -4826,7 +4976,7 @@ def test_a_theme_update_that_fails_leaves_the_folder_there(fw, case, said):
 
 def test_a_theme_update_replaces_its_folder_whole(fw):
     """An update's folder takes the old one's place whole: a file the new version dropped goes with the old folder,
-    moved aside into staging and deleted with it."""
+    discarded only after the new one is in place."""
     s = theme_store(fw, {CHALK: theme_txt(b'1'), b'/mnt/mmc/.q2/themes/chalk/bar.png': b'old'})
     s.online_click(1)
     assert s.run() == 0 and s.toasts[-1] == 'Chalk is ready in Appearance' and s.labels()[0] == 'Installed'
@@ -4847,8 +4997,7 @@ def test_a_theme_of_formats_eight_files_installs(fw):
 
 @pytest.mark.parametrize('installed', (False, True))
 def test_a_theme_that_cant_move_into_place_says_so(fw, installed):
-    """The staged folder's rename into .q2/themes failing: the card's toast; the installed folder, moved aside into
-    staging first, back as it was (UPDATE), or none (INSTALL); the pick's copy as it was; staging gone."""
+    """A failed publish restores the old folder and leaves the pick's copy alone."""
     Config(fw, THEME_ID=b'chalk')
     old = {CHALK: theme_txt(b'1'), b'/mnt/mmc/.q2/themes/chalk/LICENSE.txt': b'old'} if installed else {}
     s = theme_store(fw, old)
@@ -4859,6 +5008,34 @@ def test_a_theme_that_cant_move_into_place_says_so(fw, installed):
     assert s.run() == 0 and s.toasts[-1] == "Can't write to the card" and s.labels()[0] == ('Update' if installed else 'Install')
     assert s.card.files[PICK] == theme_txt(b'1') and not [k for k in s.card.files if b'staging' in k]
     assert {k: v for k, v in s.card.files.items() if b'/.q2/themes/' in k} == old
+
+
+@pytest.mark.parametrize('fail', ['backup', 'restore'])
+def test_a_theme_survives_a_failed_backup_or_restore(fw, fail):
+    Config(fw, THEME_ID=b'chalk')
+    live = b'/mnt/mmc/.q2/themes/chalk'
+    backup = b'/mnt/mmc/.q2/store/chalk.theme-old'
+    old = {b'/theme.txt': theme_txt(b'1'), b'/bar.png': b'old'}
+    s = theme_store(fw, {live + p: v for p, v in old.items()})
+    s.card.files[PICK] = theme_txt(b'1')
+    def rename(a, b, *_):
+        if C.string_at(a if fail == 'backup' else b) == live:
+            return -1
+        return s.card.rename(a, b)
+    fw.mock('fw_rename', rename)
+    s.online_click(1)
+    s.run()
+    if fail == 'restore':
+        assert s.toasts[-1] == 'Check backup in .q2/store'
+        fw.mock('fw_rename', s.card.rename)
+        s.click(1)
+        s.run()
+        assert s.toasts[-1] == 'Check backup in .q2/store' and CHALK not in s.card.files
+    else:
+        assert s.toasts[-1] == "Can't write to the card"
+    kept = live if fail == 'backup' else backup
+    assert {p: s.card.files[kept + p] for p in old} == old
+    assert s.card.files[PICK] == theme_txt(b'1') and not [k for k in s.card.files if b'staging' in k]
 
 
 @pytest.mark.hostile('netupdate.c:th_move', 'netupdate.c:unzip')

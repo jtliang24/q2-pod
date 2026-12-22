@@ -28,8 +28,9 @@ static struct card_theme {
     unsigned list[CT_ACCENTS];
     int battery, store, caps, home_mark, listed, raw;
     char name[CT_NAME], names[CT_ACCENTS][CT_ACCENT_NAME];
-    unsigned char round[3];
+    unsigned char round[3], stock_switch;
     int panel_style; /* 1 + PAGES_*, 0 follows the base */
+    int playing;     /* 1 + NP_* for a fixed layout, 0 follows Appearance */
     const char *note;
     const scheme_t *base;
     stops_t sep[2];
@@ -155,6 +156,7 @@ static int card_theme_parse(char *text, unsigned n) {
         for (int m = 0; m < 4; ++m)
             if (line(q, styles[m])) ct.battery = m + 1;
         ct.caps |= line(q, "caps bar") * CAPS_BAR | line(q, "caps home") * CAPS_HOME;
+        if (line(q, "switch stock")) ct.stock_switch = 1;
         if (line(q, "icon color"))
             ct.icon_tint = 1;
         else if (line(q, "icon mono"))
@@ -180,7 +182,14 @@ static int card_theme_parse(char *text, unsigned n) {
                 for (int k = 0; k < QS_COL_N; ++k)
                     if ((a = card_colour(q, panels[k]))) ct.panel_col[k] = a;
         }
-        card_rule_line(q);
+        if (themes[st.theme].card_colors) { /* Classic keeps only the battery style. */
+            if (line(q, "playing lock left"))
+                ct.playing = 1 + NP_IPOD;
+            else if (line(q, "playing lock centred"))
+                ct.playing = 1 + NP_CENTRED;
+            else
+                card_rule_line(q);
+        }
         while (*q && *q++ != '\n') {}
     }
     return 1;
@@ -190,8 +199,8 @@ static int card_theme_parse(char *text, unsigned n) {
 static void drop(int all) {
     ct.accent = ct.bg = ct.caps = ct.icon_tint = ct.home_mark_color = ct.sel_text = ct.raw = 0;
     ct.base = 0; /* rebuild the cached row even when the base scheme stays the same */
-    ct.home_mark = ct.listed = 0;
-    ct.panel_style = 0;
+    ct.home_mark = ct.listed = ct.stock_switch = 0;
+    ct.panel_style = ct.playing = 0;
     memset(ct.round, 0, sizeof ct.round);
     memset(ct.col, 0, sizeof ct.col);
     memset(ct.panel_col, 0, sizeof ct.panel_col);
@@ -418,7 +427,7 @@ void card_theme_load(void) {
     if (!ct.accent) ct.accent = ct.col[C_SELECT];
     if (alt_page && !alt.accent) alt.accent = alt.col[C_SELECT];
     if (!(ct.store | ct.accent | ct.bg | ct.battery | ct.caps | ct.icon_tint | ct.home_mark |
-          panel_used() | card_rules_used()))
+          ct.playing | panel_used() | card_rules_used()))
         return;
     char raw[4];
     char starts = state_read(CT_TRY, raw, sizeof raw) ? raw[1] : '0';
@@ -496,6 +505,8 @@ const scheme_t *card_theme_row(const scheme_t *s) {
                ? &p->bar
                : &p->row;
 }
+/* Leave the row's own switch in place instead of painting a tinted copy over it. */
+int card_theme_stock_switch(void) { return palette()->stock_switch; }
 /* ringnav_image_add's two colours for an image it colours (pale_chevron's mark in both): on a
  * switch's stock image by path (paint_radio's, on the selected row), [1], a white pixel's, S's
  * tone, the row's own, so its knob shows on the track, and on switch_off [0], the track's, half way
@@ -597,11 +608,18 @@ int card_theme_caps(unsigned *to, unsigned room, const unsigned *s, int what) {
     return 1;
 }
 
+/* A lock selects only the layout. The two status bar choices and Centred's switches stay
+ * the owner's, even while a different layout is showing. */
+int card_theme_playing(int saved) {
+    return ct.playing ? (saved & ~NP_CENTRED) | (ct.playing - 1) : saved;
+}
+
 /* The card theme sets Accent while it supplies one, but a list of its own, which Accent picks
  * among, and Light Mode for a single fixed page.
  * Battery applies in every theme. Its value is
  * settings_read's: st.battery holds the style, BATTERY untouched. */
 int card_theme_sets(int i) {
+    if (i == SETTING_NPCENTRED) return ct.playing != 0;
     return i == SETTING_ACCENT  ? palette()->accent && !palette()->listed
            : i == SETTING_LIGHT ? ct.bg && !alt_page
                                 : i == SETTING_BATTERY && ct.battery;
@@ -689,6 +707,8 @@ int card_theme_words(const char *text, const char *key, char *to, unsigned max) 
         for (e = q; *e != '\n'; ++e)
             if (!*e) return ok;
         if (strncmp(q, key, k)) continue;
+        /* The live lock and the first-pick preset can appear in either order. */
+        if (!strcmp(key, "playing ") && !strncmp(q + k, "lock ", 5)) continue;
         unsigned n = (unsigned)(e - q) - k - (e[-1] == '\r');
         ok = n < max && card_words(to, q + k, n);
         if (!ok) *to = 0;
@@ -711,7 +731,7 @@ int card_theme_head(char *text, unsigned n, char *name) {
 int card_theme_on(void) {
     return ct.store ? 2
                     : (ct.accent | ct.bg | ct.caps | ct.icon_tint | ct.home_mark | panel_used() |
-                       st.card_rules | card_home) != 0;
+                       ct.playing | st.card_rules | card_home) != 0;
 }
 /* The Theme row's: the pick's name, else the theme's. */
 const char *card_theme_name(void) { return ct.store ? ct.name : theme()->name; }

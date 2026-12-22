@@ -493,21 +493,25 @@ mount_check()
 
 def row_guards(path, stock, payload):
     """Reject a changed delay slot, skipped copy or cleanup even on an otherwise matching player."""
+    from mmap import ACCESS_COPY, mmap
     import build
     syms = build.symbols(path) | build.PRIVATE_FUNCTIONS
     lw = {name: 0x8f990000 | offset & 0xffff for name, offset in build.got(path, syms).items()}
 
     def rejects(patch, sites, *args):
-        patch(bytearray(stock), lw, *args)
-        for site in sites:
-            image = bytearray(stock)
-            image[build.fileoff(image, site)] ^= 1
-            try:
+        # Each trial starts from stock and copies only the pages the patch writes.
+        with path.open('rb') as f:
+            with mmap(f.fileno(), 0, access=ACCESS_COPY) as image:
                 patch(image, lw, *args)
-            except ValueError as error:
-                assert 'unexpected' in str(error)
-            else:
-                raise AssertionError(f'{patch.__name__} accepted changed instruction at {site:#x}')
+            for site in sites:
+                with mmap(f.fileno(), 0, access=ACCESS_COPY) as image:
+                    image[build.fileoff(image, site)] ^= 1
+                    try:
+                        patch(image, lw, *args)
+                    except ValueError as error:
+                        assert 'unexpected' in str(error)
+                    else:
+                        raise AssertionError(f'{patch.__name__} accepted changed instruction at {site:#x}')
 
     sort_sites = [build.word(stock, build.GP - 32736) - 1180]  # snprintf's "%s"
     for at in build.CUE_SORT_PATHS:
@@ -518,26 +522,38 @@ def row_guards(path, stock, payload):
         sort_sites.extend(setup - d for d in ((4,) if key == 'folder' else (92, 68, 64, 60, 56)))
         sort_sites.extend(range(start, start + (352 if key == 'folder' and not jp else 348), 4))
     rejects(build.patch_sort_digits, sort_sites, syms, payload)
-    pin = syms['utf8_to_pinyin']
-    rejects(build.patch_pinyin, [*range(pin + 24, pin + 40, 4),
-                                 *(at + i for at in build.PINYIN_APPENDS
-                                   for i in range(0, 44 if at == build.PINYIN_APPENDS[-1] else 48, 4))], syms)
-    # Include every owned field's null test, copy and delay slots in both deque types.
-    owned = [site for first, count in build.DEQUE_STRINGS for site in range(first - 12, first + count*64 - 12, 4)]
-    rejects(build.patch_deque_strings, owned + [site for size, at, release, *_ in build.QUEUE_ROWS
-                                                for site in (size + 20, at + 56 + 10*64 + 48, release, release + 16)])
+    kana = syms['tools_fix_kana_combining_marks']
+    rejects(build.check_kana, [*range(kana, kana + 0x10c, 4), 0x5dcaa0, 0x5dcaa4], syms)
+    _, delete, table = build.PINYIN_APPENDS
+    rejects(build.patch_pinyin, [*range(syms['utf8_to_pinyin'] + 24, delete + 104, 4),
+                                 *range(table, table + 72, 4)], syms)
+    # Every old release through the flags, including delay slots in skipped copies.
+    deque = [*range(0x5ca104, 0x5ca558, 4), *range(0x5c9ef4, 0x5c9fe8, 4)]
+    for size, at, release, *_ in build.QUEUE_ROWS:
+        deque.extend(range(size, size + 24, 4))
+        deque.extend(range(at - 32, at + 56 + 10*64 + 56 + 12, 4))  # both lookups through the push load
+        deque.extend(range(release - 4, release + 20, 4))
+    rejects(build.patch_deque_strings, deque)
+    library = []
+    for start, _, release, _, columns in build.ROW_STRINGS:
+        # From the row's memset load to the free's delay slot, including skipped copies.
+        library.extend(range(start - (68 if columns[0] else 60), release + 8, 4))
+    for at in (0x50a98c, 0x50abb8):
+        library.extend(range(at, at + 44, 4))  # both ways into the album row
+    rejects(build.patch_library_rows, library)
     # Folder view's name copy follows the loop back. Check every skipped instruction too.
     covers = []
     for size, _, field, _, _, back, _ in build.COVER_ROWS:
         covers.extend(range(size, size + 24, 4))
         covers.extend(range(size + 72, back + (112 if field == 'REC_NAME' else 8), 4))
     rejects(build.patch_cover_rows, covers)
-    listing = [build.word(stock, build.GP - 32736) - 18096, build.DIRECTORY_FREE]
+    listing = [build.word(stock, build.GP - 32736) - 18096]
+    listing.extend(range(build.DIRECTORY_BUFFER, build.DIRECTORY_BUFFER + 20, 4))
+    listing.extend(range(build.DIRECTORY_FREE - 60, build.DIRECTORY_FREE + 16, 4))
+    listing.extend((0x5d92b0, 0x5d92b4, *range(0x5d9428, 0x5d9454, 4)))
     listing.extend(range(build.M3U_STRINGS[0], build.M3U_STRINGS[-1] + 16, 4))
-    for name, start, path_copy, _ in build.DIRECTORY_STRINGS:
-        listing.extend(range(name, name + 52, 4))
-        listing.extend((name + 64, name + 68))
-        listing.extend(range(start, path_copy + 56, 4))
+    for name, _, path_copy, _ in build.DIRECTORY_STRINGS:
+        listing.extend(range(name - 28, path_copy + 56, 4))
     rejects(build.patch_listing_strings, listing, syms, payload)
 
 def library_queries(stock, demo):
@@ -715,17 +731,138 @@ def dac_filter(module):
         return [(i, reg, val) for i in (0x31, 0x32, 0x30, 0x33)]
     failed = 0
     mute, release = chips(0x90003, 0xa3), chips(0x90003, 0xa0)
+    filters = (0x42, 0xc2, 0x02, 0x82, 0x22)
     for old in range(5):
-        for new, val in enumerate((0x42, 0xc2, 0x02, 0x82, 0x22)):
+        for new, val in enumerate(filters):
             change = chips(0x90000, val)
             assert run(old, new) == new
             assert writes == (mute + [150] + change + release if 4 in (old, new) else change)
-    for i in range(1, 5):
-        assert run(2, 4, fail=i) == 2 and writes == mute + release
-        assert run(4, 1, fail=i+5) == 4 and writes[-4:] == release
+    for new, val in enumerate(filters):
+        switch = mute + [150] + chips(0x90000, val) + release
+        for i in range(1, 14):
+            if i == 5: continue  # msleep
+            saved = run(2 if new == 4 else 4, new, fail=i)
+            assert writes == (mute + release if i <= 4 else switch)
+            # DAC init passes the saved byte back. Retry the requested filter
+            # under mute, even when leaving NOS failed on just one chip.
+            assert run(saved, saved) == new and writes == switch
+            assert run(saved, 2) == 2 and writes == mute + [150] + chips(0x90000, 2) + release
     assert run(0, 4, power=1) == 4 and not writes
     assert run(4, 1, clock=0) == 1 and not writes
     assert run(1, 255) == 0 and writes == chips(0x90000, 0x42)
+
+def check_avrcp(daemon):
+    """The packaged handlers with one live player and a receiver."""
+    import struct
+    from unicorn import UC_HOOK_CODE
+    from unicorn.mips_const import UC_MIPS_REG_PC, UC_MIPS_REG_RA, UC_MIPS_REG_SP, UC_MIPS_REG_V0
+    from mips import player, helpers
+    u = player(daemon)
+    w, r, arg, _, _, call = helpers(u)
+    session, target, pdu, link, channel = (0x3000000 + i * 1024 for i in range(5))
+    w(session + 4, link, 0, target)
+    w(target, target + 64)
+    w(link + 0x24, channel)
+    w(channel + 16, 672 << 16)
+    w(session + 0x2c, 32)
+    timers, sent, freed = {}, [], []
+    w(0x1379d0, 0x2800000)  # g_free
+    w(0x13764c, 0x2800004)  # strcasecmp in the stock status event
+    w(r(target) + 4, target + 128)
+    w(target + 128, session, 0)  # player's list of sessions
+
+    def stub(u, pc, size, _):
+        sp = u.reg_read(UC_MIPS_REG_SP)
+        result = 0
+        if pc == r(0x137570):  # g_list_prepend
+            result = arg(1)
+        elif pc == 0x36f38:  # control formatter
+            assert arg(0) == r(target) and arg(1) in (1, 2)
+            field = bytes.fromhex('00000001006a000158' if arg(1) == 1 else '00000002006a0000')
+            u.mem_write(arg(2), field)
+            u.mem_write(arg(3), struct.pack('<H', len(field)))
+        elif pc == 0x37324:  # GetPlayStatus
+            u.mem_write(arg(1) + 7, struct.pack('>IIB', 200000, now, status))
+            result = 12
+        elif pc == r(0x13749c):
+            assert not timers and arg(2) == session
+            timers[arg(0)] = arg(1)
+            result = 9
+        elif pc == r(0x137604):
+            assert timers and arg(0) == 9
+            timers.clear()
+        elif pc == 0x2800000:
+            assert not timers
+            freed.append(arg(0))
+        elif pc == 0x2800004:
+            result = 0
+        elif pc == 0x351f0:
+            sent.append((arg(1), bytes(u.mem_read(r(sp + 16), 12))))
+            if failing:
+                result = 0xffffffff
+        else:
+            return
+        u.reg_write(UC_MIPS_REG_V0, result)
+        u.reg_write(UC_MIPS_REG_PC, u.reg_read(UC_MIPS_REG_RA))
+
+    u.hook_add(UC_HOOK_CODE, stub)
+    u.mem_write(pdu, bytes.fromhex('73001003' + '00'*10 + '0100000001'))
+    call(0x3bf74, session, pdu, 1, 19)
+    assert bytes(u.mem_read(pdu, 14)) == bytes.fromhex('73000b040100000001006a000158')
+    u.mem_write(pdu, bytes.fromhex('73001003' + '00'*10 + '0100000002'))
+    call(0x3bf74, session, pdu, 1, 19)
+    assert bytes(u.mem_read(pdu, 13)) == bytes.fromhex('73000a040100000002006a0000')
+    def subscribe(seconds):
+        u.mem_write(pdu, bytes.fromhex('0019583100000505') + struct.pack('>I', seconds))
+        assert call(r(0x12f6dc), session, pdu, 7) == 15
+
+    def event(number):
+        call(0x3e7d8, r(target), number, pdu)  # stock dispatch through the patched event loop
+
+    event(2)  # no subscription, no position read or timer
+    assert not timers and not sent
+    now, status, failing = 4000, 1, False
+    subscribe(4294967)
+    assert 4294967000 in timers
+    subscribe(1)  # replace the old deadline
+    assert 1000 in timers
+    now = 84000
+    event(1)
+    event(2)
+    assert call(timers.pop(50), session) == 0 and not timers
+    assert sent == [(7, bytes.fromhex('0019583100000505') + struct.pack('>I', now))]
+    event(3)
+    assert not timers  # a successful reply consumed the request
+
+    status = 2  # paused
+    subscribe(1)
+    assert not timers
+    now = 20000
+    event(1)
+    assert call(timers.pop(50), session) == 0 and not timers
+    assert sent[-1][1][8:] == struct.pack('>I', now)
+
+    # On send failure wait for a player event.
+    status, failing = 1, True
+    subscribe(1)
+    now += 1000
+    assert call(timers.pop(1000), session) == 0 and not timers
+    failing = False
+    event(1)
+    assert call(timers.pop(50), session) == 0 and not timers
+    assert sent[-1] == (7, bytes.fromhex('0019583100000505') + struct.pack('>I', now))
+
+    subscribe(1)
+    w(r(target) + 0x24, 1)  # player reset rejects the existing label
+    event(5)
+    assert not timers
+    w(r(target) + 0x24, 0)
+    subscribe(1)
+    event(2)
+    assert 50 in timers
+    call(0x140000, session)
+    assert freed == [session] and not timers
+
 
 def validate_assets(directory):
     import functools, json, struct, subprocess
@@ -982,7 +1119,13 @@ def validate_assets(directory):
     assert demo[fileoff(demo, CARD_MOUNT_FMT):][:20] == CARD_MOUNT_LINE[1]
     assert read('rootfs.squashfs', BLUEALSA2) == read('stock.squashfs', BLUEALSA2).replace(*BT_KEEPALIVE)  # keep-alive 5 s, Receive Audio
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
-    assert read('rootfs.squashfs', BLUETOOTHD) == zero_pdr(daemon.replace(*BT_GRACE), BLUETOOTHD) != zero_pdr(daemon, BLUETOOTHD)
+    from build import patch_avrcp
+    import tempfile, pathlib
+    with tempfile.TemporaryDirectory() as tmp:
+        expected = zero_pdr(patch_avrcp(pathlib.Path(tmp), daemon).replace(*BT_GRACE), BLUETOOTHD)
+        installed = read('rootfs.squashfs', BLUETOOTHD)
+        assert installed == expected and BT_GRACE[1] in installed
+    check_avrcp(installed)
     # bluealsa: the A2DP Sink default, the two DROP jumps, the silence sites, and one appended LOAD payload.
     from build import BT_DROP, BT_DROP_HANDLER, BT_DROP_PAYLOAD, BT_SILENCE_SITES, BT_SINK_DEFAULT, patch_bluealsa
     old, new = read('stock.squashfs', BLUEALSA), read('rootfs.squashfs', BLUEALSA)

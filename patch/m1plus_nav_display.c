@@ -22,8 +22,8 @@ static int double_tap_click(void *label, event_t *event) {
  * Lamp), Smart Awake and Night Shift (1.6.0, with Brightness's icon) after Screen Off, as
  * upstream 1.6.4's, then Appearance and Coverflow (ipod-ui 4.3), each opening stock's page again
  * (display_open) with its stock rows dropped and its own instead, as the Q2's do. Appearance holds
- * Theme, Light Mode, Accent, Home, Shortcut (4.5, after Home as in the themes' options) and Battery
- * (4.5), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported);
+ * Theme, Light Mode, Accent, Home Screen (2.0.7's page: Layout, Shortcut, Show Folder and Show
+ * Streaming), Battery (4.5), Now Playing, the sample rate and Show in Library, Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported);
  * Coverflow Artist Albums, Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan
  * Song Durations and Position Bar. Controls is System's row (m1plus_nav_sysset.c), as
  * upstream 1.6.4's, on the same page: the volume knob's two rows in the wheel's place, Hold Return,
@@ -33,15 +33,10 @@ static int double_tap_click(void *label, event_t *event) {
  * no Volume Guard (the touch wheel's). ponytail: stock's page opened over itself; its own rows'
  * state is never touched on a sub-page. */
 int ringnav_display(void *win, void *ctx) {
-    static const char *const titles[] = { 0,       "Appearance", "Cover Flow", "Controls",
-                                          "Theme", "Hide",       "Shortcut" },
-                             *const sub_icons[] = { 0, ICON_DISPLAY, ICON_COVERMODE };
     static const char *const cf_icons[] = { ICON_COVERMODE, ICON_COVERMODE, "system_update" };
     static const char *const hold_icon[] = { ICON_FOLDERJUMP }, *const knob_icons[] = {
         ICON_FOLDERJUMP, ICON_FOLDERJUMP
     };
-    /* Click With Headphones (9): Key Tone, no buzzer */
-    static const unsigned char appearance[] = { 3, 6, 0, 1, 4, 2, 8 };
     int sub = display_sub, result = stock_display_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_DISPLAY, 1) : (void *)0;
     if (!view) return result;
@@ -64,9 +59,8 @@ int ringnav_display(void *win, void *ctx) {
         setting_row(view, 7); /* Smart Awake */
         night_row(list_row_into(view, ICON_DISPLAY, xfade_open,
                                 (void *)3)); /* crossfade.c's page, Night Shift's */
-        for (int i = DISPLAY_APPEARANCE; i <= DISPLAY_COVERFLOW; ++i)
-            widget_set_text_utf8(list_row_into(view, sub_icons[i], display_open, (void *)(long)i),
-                                 titles[i]);
+        display_link(view, ICON_DISPLAY, DISPLAY_APPEARANCE);
+        display_link(view, ICON_COVERMODE, DISPLAY_COVERFLOW);
         /* Upstream's main_order: Smart Awake and Night Shift after Brightness and Screen Off,
          * before Lock screen (V2.3's Atmosphere Lamp after it) */
         if (widget_count_children(view) == 8) {
@@ -76,8 +70,7 @@ int ringnav_display(void *win, void *ctx) {
         return result;
     }
     widget_destroy_children(view);
-    void *nav = widget_lookup(win, "view_navbar", 1), *title = nav ? widget_get_child(nav, 0) : 0;
-    if (title) widget_set_text_utf8(title, titles[sub]);
+    settings_title(win, display_titles[sub]);
     if (sub == DISPLAY_THEMES) { /* the Theme row's page (setting_row, 1.6.7): the M1's built-ins,
                                     as the Q2's */
         accent();
@@ -90,7 +83,7 @@ int ringnav_display(void *win, void *ctx) {
     }
     if (sub == DISPLAY_SHORTCUT) { /* shortcut_pick.c's rows (1.9.4), opened on the chosen one, as
                                       the Q2's */
-        shortcut_rows(view, 0); /* the Shortcut; the Pinned app row is unported */
+        shortcut_rows(view, sub); /* the Pinned App row is unported */
         theme_view = view;
         return result;
     }
@@ -117,21 +110,32 @@ int ringnav_display(void *win, void *ctx) {
         pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons);
         return result;
     }
-    if (sub == DISPLAY_APPEARANCE) { /* then Hide last, its own page (1.9.4), as the Q2's */
+    if (sub == DISPLAY_APPEARANCE) {
         static const char *const rate_icon[] = { ICON_DISPLAY };
-        for (unsigned k = 0; k < sizeof appearance; ++k) setting_row(view, appearance[k]);
+        setting_row(view, SETTING_THEME);
+        setting_row(view, SETTING_LIGHT);
+        setting_row(view, SETTING_ACCENT);
+        display_link(view, ICON_COVERMODE, DISPLAY_HOME);
+        setting_row(view, SETTING_BATTERY);
+        setting_row(view, SETTING_NPCENTRED);
         pod_rows(win, VIEW_DISPLAY, POD_SAMPLERATE, 1, rate_icon);
-        widget_set_text_utf8(list_row_into(view, ICON_DISPLAY, display_open, (void *)DISPLAY_HIDE),
-                             "Hide");
+        display_link(view, ICON_DISPLAY, DISPLAY_SHOW_LIBRARY);
         return result;
     }
-    if (sub == DISPLAY_HIDE) {
-        /* Hide Streaming and Hide Folder, Home's rows (1.8.4: coverflow_home_layout restacks them),
-         * then the Library's Apps, Games and App Store rows (1.8.9). */
-        static const char *const hide_icon[] = { ICON_DISPLAY, ICON_DISPLAY };
-        pod_rows(win, VIEW_DISPLAY, POD_HIDE_STREAM, 2, hide_icon);
-        pod_rows(win, VIEW_DISPLAY, POD_HIDE_APPS, 2, hide_icon);
-        pod_rows(win, VIEW_DISPLAY, POD_HIDE_STORE, 1, hide_icon);
+    if (sub == DISPLAY_HOME) {
+        /* Show Folder and Show Streaming are Home's rows (coverflow_home_layout restacks them),
+         * hidden under Carousel, which has its own cards (home_visibility) */
+        setting_row(view, SETTING_HOME);
+        setting_row(view, SETTING_SHORTCUT);
+        pod_row(view, POD_HIDE_FOLDER, ICON_DISPLAY);
+        pod_row(view, POD_HIDE_STREAM, ICON_DISPLAY);
+        home_visibility();
+        return result;
+    }
+    if (sub == DISPLAY_SHOW_LIBRARY) { /* the Library's Apps, Games and App Store rows (1.8.9) */
+        pod_row(view, POD_HIDE_APPS, ICON_DISPLAY);
+        pod_row(view, POD_HIDE_GAMES, ICON_DISPLAY);
+        pod_row(view, POD_HIDE_STORE, ICON_DISPLAY);
         return result;
     }
     /* Controls: the volume knob's role (read by knob_nav_active) and Navigation's direction, Hold

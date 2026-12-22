@@ -262,8 +262,12 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # 2.0.6's: the last battery warning's save, Hide Track Info, the receiver's prompt, Reduce Motion's carousel
         # landing and a long title's two ends
         'LOW_BATTERY': ((0x4f214c, 0x04111572, 'ringnav_low_battery'),),
-        'BT_TRACK': ((0x4feab8, 0x0320f809, 'ringnav_bt_track'),),
+        'BT_TRACK': ((0x4feab8, 0x0320f809, 'btmeta_refresh'),),
         'BT_RECEIVE_OPEN': ((0x4f5104, 0x04110992, 'headset_bt_receive'),),
+        # 2.0.7's: the pairing prompt's entry (a j, over its addiu $sp) and its code (a jal, the rest of the stock
+        # call skipped to BT_PAIR_RESUME)
+        'BT_PROMPT': ((0x4fd738, 0x27bdffe0, 'headset_pair_prompt'),),
+        'BT_PAIR_CODE': ((0x4f563c, 0x8f99a870, 'headset_pair_code'),),
         'SLIDE_START': ((0x60a32c, 0x0320f809, 'ringnav_slide_start'),),
         'HSCROLL_DRAW': ((0x600024, 0x0320f809, 'ringnav_marquee_text'), (0x600148, 0x0320f809, 'ringnav_marquee_text')),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
@@ -648,6 +652,11 @@ M1PLUS_PORTS = {
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
     'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
                                     '(BT_SERVICE), unported'),
+    'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing ends "
+                              '(headset.c); V2.3 keeps stock pairing'),
+    'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT)"),
+    'tools_fix_kana_combining_marks': ('unported', "2.0.7: a name's combining kana marks closed up in one pass; "
+                                                   "V2.3 keeps its own loop, whose text is the same"),
     'SLIDE_START': ('unported', "2.0.6: Reduce Motion lands Home's carousel at once; V2.3's slide_menu_scroll_to "
                                 'site is unmapped'),
     'HSCROLL_DRAW': ('unported', "2.0.6: a long title's two ends before it scrolls; V2.3's hscroll_label draw calls "
@@ -871,6 +880,13 @@ M1PLUS_PORTS = {
 #   LABELS' local_fav and fav (Favourites): not M1_LABELS', as the M1's Library has no Favourites row.
 #   thirdparty.py's WPA_RECONNECT: the M1 runs stock's wpa_supplicant (Smart Wi-Fi is unported).
 #   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
+# 2.0.7's (BT_PROMPT, BT_PAIR_CODE and tools_fix_kana_combining_marks are unported above):
+#   PINYIN_APPENDS, DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's library and queue
+#     speed-ups again, none of their code pinned on V2.3;
+#   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): V1.39's bluetoothd, another
+#     binary than V2.3's;
+#   LABELS' system_reset (Backup & Reset): M1_LABELS keeps Reset Settings, the settings backup being unported;
+#   rewrite_pseudo, pseudo_inodes and pdr_span: build.py's own repack of root.pseudo; m1plus.build has its own.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.3 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
 # the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
@@ -2110,7 +2126,7 @@ def m1_english_ui(rel, data, english=M1_ENGLISH, english_in=M1_ENGLISH_IN, keys=
 # language names (lan_*) stay in their own scripts.
 M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     'msg_playlistfull', 'powerm_deep_off', 'replaygain_track', 'system_time', 'netservice_wifitrans', 'system_keylock',
-    'system_reset', 'reset_initset', 'reset_factory', 'screenlock_timeshow', 'screenlock_about', 'screenlock_info1',
+    'reset_initset', 'reset_factory', 'screenlock_timeshow', 'screenlock_about', 'screenlock_info1',
     'screenlock_info3', 'about_sn', 'about_version', 'msg_poweroff', 'genre', 'player_era', 'batch_addplaylist',
     'msg_importplaylist', 'scan_startscan', 'msg_lowarn', 'msg_actionnotsupport'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
@@ -2121,8 +2137,9 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     # System's title and rows in upstream's words (LABELS' small_sysset, system_wifiset, system_netservice,
     # system_display and display_screenlock)
     ('sysset', 'System Setting', 'System'), ('sset_wifiset', 'Wireless Setting', 'Wireless'),
-    ('sset_netservice', 'Network Service', 'Network'), ('sset_display', 'Display setting', 'Display'),
+    ('sset_netservice', 'Network Service', 'Network Services'), ('sset_display', 'Display setting', 'Display'),
     ('sset_screenlock', 'Lock screen', 'Lock Screen'),
+    ('system_reset', 'Reset settings', 'Reset Settings'),  # not LABELS' Backup & Reset: the page's backup is unported
     # Playback's title and rows in upstream's words (LABELS' playset_ rows and small_playset)
     ('playset', 'Playback Setting', 'Playback'), ('pset_bootvol', 'Default Vol', 'Default Volume'),
     ('pset_covermode', 'Enlarged album art(10s wait)', 'Enlarged Album Art'),

@@ -103,24 +103,24 @@ def test_bad_battery_and_mode_packets_leave_the_whole_report_alone(fw):
 
 
 def test_bluetooth_shows_only_reported_airpods_features_and_tracks_the_stem(fw):
-    from test_nav_painters import MINIMAL, click, label_of, settings_page
+    from test_nav_painters import MINIMAL, bluetooth_options, click, label_of, settings_page
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'bluetooth_page', 'scroll_view_bluetooth', 7)
     fw.mock('stock_btrows_trampoline', build)
     flags(fw)
     player, state = Player(fw), hs(fw)
     state.running = state.linked = state.airpods = 1
-    fw.fn('ringnav_btrows', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
-    assert len(view.children) == 12
+    view = bluetooth_options(fw, ui, win, view)
+    assert len(view.children) == 7
     parse(fw, BATTERY)
     poll(fw, player)
-    assert len(view.children) == 13
-    battery = view.children[8]
+    assert len(view.children) == 8
+    battery = view.children[0]
     assert ui.text(label_of(battery)) == 'L 99%  R 100%  Case 17%'
     parse(fw, bytes.fromhex('04 00 04 00 04 00 01 08 01 ff 04 01'))  # case disconnected
     parse(fw, mode_packet(2))
     poll(fw, player)
-    mode = view.children[8]
-    assert view.children[9] == battery and ui.text(label_of(battery)) == 'L 99%  R 100%  Case -'
+    mode = view.children[0]
+    assert view.children[1] == battery and ui.text(label_of(battery)) == 'L 99%  R 100%  Case -'
     assert ui.text(label_of(mode)) == 'AirPods · Noise Cancellation'
     page = ui.window('display_page')
     choices = ui.add('scroll_view', page, name='scroll_view_display')
@@ -648,6 +648,41 @@ def test_no_window_is_no_focus(fw):
     assert fw.fn('media_focused', C.c_int)() == 0
 
 
+@pytest.mark.parametrize('change', [False, True])
+def test_ear_detection_restarts_only_the_station_session_it_stopped(fw, change):
+    from test_station import stn, url
+    radio = url(fw)
+    local = Player(fw, STOPPED)
+    station = stn(fw)
+    assert fw.fn('media_owner', C.c_int)() == 3
+    ears(fw, local, 3, 1)
+    assert station.active and not station.pid and radio.player.keys() == [b'q']
+    if change:
+        # A heart tap advances the station session without starting another stream.
+        assert fw.fn('station_fav', C.c_int)() == 1
+    ears(fw, local, 3, 3)
+    assert bool(station.pid) == (not change) and station.at == 1
+    assert len(radio.player.started) == (1 if change else 2)
+    assert local.toggles() == 0
+
+
+def test_headset_skips_follow_the_station_until_tidal_takes_focus(fw):
+    from test_station import stn, url
+    radio = url(fw)
+    local = Player(fw, STOPPED)
+    station = stn(fw)
+    top_window(fw, 'sourcenp_page')
+    command(fw, local, NEXT)
+    assert station.at == 2 and not fw.calls('player_next_music')
+    top_window(fw, 'home_page')
+    command(fw, local, PREV)
+    assert station.at == 1 and not fw.calls('player_prev_music')
+    top_window(fw, 'tidal_page')
+    command(fw, local, NEXT)
+    assert len(fw.calls('player_next_music')) == 1 and station.at == 1
+    assert len(radio.player.started) == 3 and local.toggles() == 0
+
+
 def test_other_keys_go_nowhere(fw):
     Player(fw)
     fw.fn('media_key', None, C.c_uint)(218)
@@ -810,15 +845,16 @@ def queue(fw, *codes):
         state.head += 1
 
 
-@pytest.mark.parametrize('end', ['click', 'close', 'another window'])
+@pytest.mark.parametrize('end', ['click', 'close', 'another window', 'round trip', 'reconnect during touch'])
 def test_headset_button_test_counts_commands_without_acting_on_them(fw, end):
-    from test_nav_painters import MINIMAL, click, free, label_of, row, settings_page
+    from test_nav_painters import MINIMAL, bluetooth_options, click, free, label_of, row, settings_page
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'bluetooth_page', 'scroll_view_bluetooth', 7)
     fw.mock('stock_btrows_trampoline', build)
     flags(fw)
     player = Player(fw)
     hs(fw).running = hs(fw).linked = 1
-    fw.fn('ringnav_btrows', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
+    view = bluetooth_options(fw, ui, win, view)
+    win = ui.top
     item = row(ui, view, 'Headset Button Test')
     click(ui, item)
     assert ui.text(label_of(item)) == 'Press a headset button'
@@ -834,6 +870,20 @@ def test_headset_button_test_counts_commands_without_acting_on_them(fw, end):
         assert ui.text(label_of(item)) == 'Headset Button Test'
     elif end == 'close':
         free(ui, win)
+    elif end == 'round trip':
+        ui.window('display_page')  # Listening Mode, no headset command until after Return
+        poll(fw, player)
+        ui.top = win
+        assert ui.text(label_of(item)) == 'Headset Button Test'
+    elif end == 'reconnect during touch':
+        ui.pressed = 1
+        flags(fw, link=0)
+        poll(fw, player)
+        assert item in view.children and ui.text(label_of(item)) == 'Headset Button Test'
+        flags(fw)
+        poll(fw, player)
+        ui.pressed = 0
+        hs(fw).worker_generation = hs(fw).generation
     else:
         ui.window('home_page')
     queue(fw, NEXT)
@@ -1301,6 +1351,56 @@ def test_the_worker_sends_a_pick_once_on_the_existing_socket(fw, mode):
     assert kernel.sent[4:] == [(mode_packet(mode), MSG_DONTWAIT)] and state.pods[0] == 2
 
 
+@pytest.mark.parametrize('linked, airpods, worker', [(0, 1, 5), (1, 0, 5), (1, 1, 4)])
+def test_mode_picks_require_a_matching_airpods_worker(fw, linked, airpods, worker):
+    state = hs(fw)
+    state.generation, state.worker_generation = 5, worker
+    state.linked, state.airpods = linked, airpods
+    fw.fn('headset_listen', None, C.c_int)(2)
+    assert state.request == 0
+
+
+@pytest.mark.parametrize('invalid', [0, 5])
+def test_an_invalid_mode_cannot_replace_the_pick_waiting_for_the_worker(fw, invalid):
+    state = hs(fw)
+    state.linked, state.worker_generation = 1, 5
+    pick = fw.fn('headset_listen', None, C.c_int)
+    class Pick(Kernel):
+        def idle(self):
+            if self.passes == 2:
+                pick(3)
+                pick(invalid)
+            super().idle()
+    kernel = Pick(fw, packets=[mode_packet(1)], passes=2)
+    kernel.run()
+    assert kernel.sent[4:] == [(mode_packet(3), MSG_DONTWAIT)]
+    assert state.pods[0] == 1  # sending a pick isn't the headset confirming it
+
+
+def test_a_partial_airpods_update_preserves_the_last_good_readings(fw):
+    state = Kernel(fw, packets=[mode_packet(4), BATTERY]).run()
+    assert list(state.pods) == [4, 100, 101, 18]  # left, right and case are level + 1
+    assert parse(fw, BATTERY[:6] + b'\x00') == 0  # a header with no readings
+    # An unrelated report can have exactly the right length. Neither it nor a bad
+    # second record may publish even the first battery in the packet.
+    for offset, value in ((4, 3), (6, 12), (8, 1), (9, 1)):
+        packet = bytearray(mode_packet(1))
+        packet[offset] = value
+        assert parse(fw, packet) == 0
+        assert state.pods[0] == 4
+    for offset, value in ((4, 5), (6, 2), (12, 7), (13, 0), (15, 3)):
+        packet = bytearray(BATTERY)
+        packet[9] = 20
+        packet[offset] = value
+        assert parse(fw, packet) == 0
+        assert list(state.pods) == [4, 100, 101, 18]
+    assert parse(fw, BATTERY[:6] + b'\x04' + BATTERY[7:] + BATTERY[-5:]) == 0
+    # Unknown on the right clears just that reading. The next stem report still applies.
+    assert parse(fw, bytes.fromhex('04 00 04 00 04 00 01 02 01 32 00 01')) == 1
+    assert parse(fw, mode_packet(1)) == 1
+    assert list(state.pods) == [1, 100, 0, 18]
+
+
 def test_a_connect_still_under_way_half_a_second_in_is_waited_for(fw):
     """A slow L2CAP connect, completing well inside the pass's second (docs/internals.md), is used: the first wait
     finding it still under way doesn't give it up."""
@@ -1385,6 +1485,44 @@ def test_a_closed_socket_is_closed_and_tried_again(fw):
     kernel = Kernel(fw, packets=[None], passes=12)
     kernel.run()
     assert kernel.closed.count(AAP) >= 2 and len(kernel.sockets) >= 2
+
+
+def test_airpods_recover_from_eof_after_reports_while_pause_still_works(fw):
+    """Only AACP drops. A pick racing the close belongs to the old socket, but AVRCP still controls playback."""
+    player, state = Player(fw), hs(fw)
+    flags(fw)
+    state.linked, state.worker_generation = 1, 5
+    listen = fw.fn('headset_listen', None, C.c_int)
+
+    class Reconnect(Kernel):
+        picked = False
+
+        def recv(self, *args):
+            n = super().recv(*args)
+            if n == 0:
+                listen(3)
+                self.before = list(state.pods), state.request
+                self.batches.append([(1, PAUSE, 1)])
+            return n
+
+        def idle(self):
+            if not self.packets and len(self.sockets) == 1:
+                poll(fw, player)
+                self.during = list(state.pods), player.status
+                self.packets.append(mode_packet(2))  # the new socket reports only the mode
+            elif state.pods[0] == 2 and not self.packets and not self.picked:
+                listen(1)
+                self.picked = True
+            super().idle()
+
+    # The new socket can get descriptor zero, which must still accept a fresh pick.
+    kernel = Reconnect(fw, packets=[mode_packet(4), BATTERY, None], aap=[AAP, 0])
+    kernel.run()
+    assert kernel.before == ([4, 100, 101, 18], 3)
+    assert kernel.during == ([0, 0, 0, 0], PAUSED) and player.toggles() == 1
+    assert kernel.closed.count(INPUT) == 1  # only at shutdown
+    assert len(kernel.sockets) == 2 and list(state.pods) == [2, 0, 0, 0]
+    assert [p for p, _ in kernel.sent if p[:7] == mode_packet(1)[:7]] == [mode_packet(1)]
 
 
 def test_airpods_without_an_avrcp_device_still_report_their_ears(fw):
@@ -1754,11 +1892,11 @@ def test_a_phone_dropping_during_a2dp_setup_is_not_a_headset_disconnect(fw, inco
 
 def test_bluetooth_settings_offer_the_button_test_only_for_a_headset(fw, incoming):
     from test_btmeta import bluetooth_page
-    from test_nav_painters import click, row, switch
+    from test_nav_painters import bluetooth_options, click, row, switch
     _, flag, _, timer = incoming
     def rows():
         ui, win, view = bluetooth_page(fw)
-        fw.fn('ringnav_btrows', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
+        view = bluetooth_options(fw, ui, win, view)
         return ui, view
     fw.mock('navigator_to_with_context', lambda *_: 4)
     assert timer() == 0 and flag.value == 0
@@ -1867,6 +2005,175 @@ def waiting(fw, target='AA:BB:CC:DD:EE:FF', status=5, linked=0, paired=1, thread
     fw.mock('getBtLinkStatus', lambda *_: linked)
     fw.mock('checkPairDev', lambda *_: paired)
     return changes
+
+
+def pair_dialog(fw):
+    show = fw.fn('headset_pair_code', None, C.c_char_p, C.c_void_p)
+    fw.mock('fw_g_idle_add_alone', lambda fn, data, *_: C.CFUNCTYPE(C.c_int, C.c_void_p)(fn)(data) or 1)
+
+    def choice(page, ctx):
+        before = len(fw.calls('fw_btctl_reply'))
+        show(page, ctx)
+        sent = fw.calls('fw_btctl_reply')[before:]
+        if not sent:
+            return 0
+        (_, (kind, text, *_)), = sent
+        assert kind == 5
+        return {b'yes': 10, b'no': 4}[C.string_at(text)]
+
+    return choice
+
+
+@pytest.mark.parametrize('answer', [10, 4])
+@pytest.mark.parametrize('event', ['retry', 'disconnect', 'queue failure'])
+def test_only_the_current_pairing_request_can_receive_a_queued_choice(fw, stock_status, answer, event):
+    status = status_callback(fw)
+    car = b'11:22:33:44:55:66'
+    status(3, car, None, None)
+    publish = fw.fn('headset_pair_prompt', C.c_int, C.c_int, C.c_char_p)
+    show = fw.fn('headset_pair_code', None, C.c_char_p, C.c_void_p)
+    fw.mock('navigator_to_with_context', lambda *_: answer)
+    queue = []
+    fw.mock('fw_g_idle_add_alone', lambda fn, data, *_: queue.append((fn, data)) or 1)
+
+    def choose():
+        assert publish(5, b'012345') == 1
+        fw.var('fw_ctx_promptinfo_bt', C.c_ubyte).value = 0
+        show(b'dialog/confirminfo_dialog', 1)
+
+    def dispatch():
+        fn, data = queue.pop(0)
+        assert C.CFUNCTYPE(C.c_int, C.c_void_p)(fn)(data) == 0
+
+    if event == 'queue failure':
+        fw.mock('fw_g_idle_add_alone', lambda *_: 0)
+        choose()
+        assert not fw.calls('fw_btctl_reply')
+        return
+    choose()
+    assert len(queue) == 1 and not fw.calls('fw_btctl_reply')
+    if event == 'disconnect':
+        status(4, car, None, None)
+        dispatch()
+        status(3, car, None, None)
+        choose()
+    else:
+        choose()  # identical digits, and the timer has already consumed the new pending byte
+        dispatch()
+    assert not fw.calls('fw_btctl_reply')
+    dispatch()
+    (_, (kind, text, *_)), = fw.calls('fw_btctl_reply')
+    assert kind == 5 and C.string_at(text) == (b'yes' if answer == 10 else b'no')
+
+
+def test_pair_code_cancels_only_its_own_disconnected_dialog_then_allows_a_retry(fw, st, stock_status):
+    from test_nav_paint import World, ui_load
+    world = World(fw)
+    first = world.window('confirminfo_dialog', 'dialog')
+    cover = world.window('confirminfo_dialog', 'dialog')
+    status = status_callback(fw)
+    publish = fw.fn('headset_pair_prompt', C.c_int, C.c_int, C.c_char_p)
+    car, other = b'11:22:33:44:55:66', b'AA:BB:CC:DD:55:66'
+    show = pair_dialog(fw)
+    poll = fw.fn('headset_poll', None)
+    pending = fw.var('fw_ctx_promptinfo_bt', C.c_ubyte)
+    closed = []
+    covered = []
+    fw.mock('dialog_quit', lambda win, code, *_: closed.append((win, code)) or 0)
+
+    def code():
+        assert publish(5, b'123456') == 1
+        assert pending.value == 1
+        assert C.string_at(C.addressof(pending) + 4, 11) == struct.pack('<I', 5) + b'123456\0'
+        pending.value = 0  # stock timer consumes the prompt before formatting
+
+    def prompt(name, ctx, *_):
+        world.top = first
+        ui_load(fw, st, C.string_at(name), first)
+        if ctx == 6:
+            return 4
+        if ctx == 5:
+            status(4, car, None, None)
+            return 10  # user accepts before the next UI poll
+        if ctx == 4:
+            assert publish(5, b'123456') == 1  # same digits again, without a disconnect
+            poll()
+            return 10
+        if ctx == 2:
+            status(4, other, None, None)
+            poll()
+            return 10
+        status(4, other, None, None)
+        poll()
+        world.top = cover
+        ui_load(fw, st, C.string_at(name), cover)
+        status(4, car, None, None)
+        if ctx == 3:
+            status(3, car, None, None)
+            publish(5, b'123456')
+        poll()
+        covered.append(len(closed))
+        world.top = first
+        poll()
+        poll()
+        return 4
+
+    fw.mock('navigator_to_with_context', prompt)
+    page = b'dialog/confirminfo_dialog'
+    code()
+    assert show(page, 2) == 10 and not closed  # no known requester
+    status(3, car, None, None)
+    code()
+    status(3, other, None, None)  # another connection between the prompt and the timer
+    assert show(page, 1) == 0 and closed == [(first, 4)]
+    status(3, car, None, None)
+    code()
+    status(4, car, None, None)
+    assert show(page, 2) == 0 and len(fw.calls('navigator_to_with_context')) == 2
+    status(3, car, None, None)
+    code()
+    assert show(page, 3) == 0 and closed == [(first, 4)] * 2  # no reply to the retry
+    assert covered == [0, 1] and pending.value == 1
+    pending.value = 0
+    assert show(page, 2) == 10 and len(closed) == 2
+    code()
+    assert show(page, 4) == 0 and closed == [(first, 4)] * 3
+    pending.value = 0  # next stock timer pass consumes the new prompt
+    assert show(page, 2) == 10 and len(closed) == 3
+    code()
+    assert show(page, 6) == 4 and len(closed) == 3  # manual Cancel still replies
+    code()
+    assert show(page, 5) == 0 and len(closed) == 3
+    status(3, car, None, None)
+    status(3, other, None, None)
+    code()  # no way to tell which link requested it
+    assert show(page, 2) == 10 and len(closed) == 3
+
+
+@pytest.mark.parametrize('events,answer', [
+    ('ABbB+b', 10),  # B reconnects while A stays. Neither can be inferred.
+    ('ABa+b', 0),    # A leaves before the code. Only B remains.
+    ('ABb+a', 0),
+    ('AA+a', 0),     # duplicate connection
+    ('ABaa+b', 0),   # a duplicate disconnect cannot clear B
+    ('A+BCa', 0),    # overflow leaves the current owner intact
+    ('A+aB', 0),     # reusing a slot cannot revive the previous code
+    ('ABCbc+a', 10),  # a third concurrent link makes ownership uncertain
+])
+def test_pair_code_across_overlapping_links(fw, stock_status, events, answer):
+    status = status_callback(fw)
+    publish = fw.fn('headset_pair_prompt', C.c_int, C.c_int, C.c_char_p)
+    show = pair_dialog(fw)
+    fw.mock('navigator_to_with_context', lambda *_: 10)
+    for event in events:
+        if event == '+':
+            assert publish(5, b'012345') == 1
+            fw.var('fw_ctx_promptinfo_bt', C.c_ubyte).value = 0
+        else:
+            address = ':'.join([event.upper() * 2] * 6).encode()
+            status(3 if event.isupper() else 4, address, None, None)
+    assert show(b'dialog/confirminfo_dialog', 1) == answer
+    assert len(fw.calls('navigator_to_with_context')) == int(answer == 10)
 
 
 def test_a_paired_device_connecting_while_the_target_s_connect_runs_is_adopted(fw, stock_status):

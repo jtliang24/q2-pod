@@ -177,6 +177,16 @@ to its [progress](m1plus-progress.md) section.
 | Search rows' labels detached | 2.0.6 | `ded0cd67` | NOT PORTED. V2.3's `widget_vtable_on_detach_parent` is not pinned. |
 | Favourites in the Library | 2.0.6 | `4e772ff3` | NOT PORTED. The M1's Library keeps V2.3's rows. |
 | V1.39 sort, scan and queue speedups | 2.0.6 | `4207194f`, `3ee4aaf6`, `1cb16e3e` and others | NOT PORTED. They patch V1.39's library code; V2.3's is unmapped. |
+| Shortcut Gesture (Centre + Return) | 2.0.7 | `d23777cd`, `7127e494`, `centre_return.c` | NOT PORTED. The gesture reads the Q2's wheel and button gate (`pair_input`), which the M1 doesn't run, so Controls has no row. |
+| Bluetooth Options page, with devices first | 2.0.7 | `2ce7afb6`, `btmenu_setting_row_build` | NOT PORTED. The M1 keeps V2.3's Bluetooth page with Q2 Pod's three rows (`m1plus_nav_btrows.c`). |
+| Pairing prompts closed when the pairing ends | 2.0.7 | `6e8c2165`, `15084d6f`, `BT_PROMPT`, `BT_PAIR_CODE` | NOT PORTED. V2.3 keeps stock pairing; its prompt sites are not pinned. |
+| Song, length and playback clock on car displays | 2.0.7 | `2283d5c6`, `da41de01`, `patch_avrcp` | NOT PORTED. It patches V1.39's bluetoothd; V2.3's is another binary. |
+| Appearance on System, and grouped Playback pages | 2.0.7 | `a854e1d3` | NOT PORTED. Appearance stays on the M1's Display page and Playback stays one list. Home Screen (Layout, Shortcut, Show Folder, Show Streaming) and Show in Library (Apps, Games, App Store) are followed there; the Status Bar, Battery & Charging and Tags & Sorting pages are not. |
+| Now Playing's Show Status Bar, Fade Buttons and Coloured Background | 2.0.7 | `774da08e` | NOT PORTED. The M1 keeps one Now Playing row: Left, Centred and Centred 1.x. |
+| Backup & Reset's name | 2.0.7 | `a854e1d3`, `systemset_reset_page_init` | NOT PORTED. The settings backup is unported, so the row stays Reset Settings. |
+| Card themes' page dots, later pages, layout lock and `switch stock` | 2.0.7 | `f05286ad`, `4aed860a` | NOT PORTED. Card themes are unported. |
+| The filter restored after a failed NOS switch | 2.0.7 | `3fae648d`, `dac_filter.S` | NOT PORTED. It drives the Q2's DACs. |
+| V1.39 kana, pinyin, listing and row-copy speedups | 2.0.7 | `a2b88d64`, `122583bd`, `52e69400`, `999fa134` and others, `tools_fix_kana_combining_marks` | NOT PORTED. They patch V1.39's library code; V2.3's is unmapped. |
 | HiFi Music, V2.1's own store, off the Streaming page | V2.3 | none: upstream has no HiFi Music row, and V2.3's Home drops it (`HOMEMENU` starts at 1) | Followed: the Streaming page has no HiFi Music row, and its login's Back word (`LOGIN_BACK`) and store pages' contexts go. Its pages' English and the `login.conf` mode (`app_user.c`) stay |
 | V2.3's playlist sort: Alphabetical, or Time added newest first | V2.3 | none: upstream has no sort dialog | Held at V2.1's stored order, which Edit Playlist's Move Up/Down keeps: no row opens `playlist_sort_dialog`, its key (`PLAYLISTSORTSELECT`) is never written, and `PLAYLIST_ORDER` gives a playlist's songs and its resume `getMusicByPlayList`'s select and no alphabet sort |
 

@@ -1451,7 +1451,9 @@ void playback_insert(unsigned at, unsigned n, int next) {
         return;
     }
     close_preload();
-    for (unsigned i = 0; i < s.n; ++i) seen[i >= at ? i + n : i] = s.seen[i];
+    unsigned prefix = at < s.n ? at : s.n;
+    memcpy(seen, s.seen, prefix);
+    if (prefix < s.n) memcpy(seen + prefix + n, s.seen + prefix, s.n - prefix);
     free(s.seen);
     s.seen = seen;
     s.n += n;
@@ -1459,12 +1461,16 @@ void playback_insert(unsigned at, unsigned n, int next) {
         if (s.history[i] >= at) s.history[i] += n;
     s.active = rebuild(2); /* 2: an edit, the played entries stay first */
     if (!s.active) return;
-    for (unsigned i = 0; i < s.npend; ++i)
-        if (s.pend[i] >= at) s.pend[i] += n;
-    /* The new tracks go first, in order. Past PEND_LIMIT every one would be pushed off
-     * the pending list again. All n tracks stay in the queue. */
-    if (next)
-        for (unsigned i = n < PEND_LIMIT ? n : PEND_LIMIT; i-- > 0;) pend_front(at + i);
+    /* The inserted indices are all new. Make space and remap the surviving picks in one
+     * backward pass. Only the pending list is capped, all n songs stay in the queue. */
+    unsigned head = next ? (n < PEND_LIMIT ? n : PEND_LIMIT) : 0;
+    unsigned keep = s.npend < PEND_LIMIT - head ? s.npend : PEND_LIMIT - head;
+    for (unsigned i = keep; i-- > 0;) {
+        unsigned x = s.pend[i];
+        s.pend[head + i] = x < at ? x : x + n;
+    }
+    for (unsigned i = 0; i < head; ++i) s.pend[i] = at + i;
+    s.npend = head + keep;
     playback_save();
 }
 /* Exchange two adjacent runs in place. Save one whole owning row, then fill the gap
@@ -1472,21 +1478,21 @@ void playback_insert(unsigned at, unsigned n, int next) {
  * residue class modulo gcd(left, right), so consecutive starts cover every row. */
 static void rotate_rows(void *queue, unsigned at, unsigned left, unsigned right) {
     if (!left || !right) return;
-    char saved[REC_SIZE];
+    unsigned saved[REC_SIZE / 4];
     unsigned remaining = left + right;
     for (unsigned start = 0; remaining; ++start) {
         unsigned i = start;
         void *gap = deque_at(queue, at + i);
-        memcpy(saved, gap, REC_SIZE);
+        song_copy_words(saved, gap);
         for (;;) {
             --remaining;
             i = i < right ? i + left : i - right;
             if (i == start) break;
             void *row = deque_at(queue, at + i);
-            memcpy(gap, row, REC_SIZE);
+            song_copy_words(gap, row);
             gap = row;
         }
-        memcpy(gap, saved, REC_SIZE);
+        song_copy_words(gap, saved);
     }
 }
 /* Play Next or Add: the tracks land at pos+1 (next) or the end, and every queue index moves with
@@ -2204,34 +2210,50 @@ int ringnav_load_directory(const char *dir) {
     return kept == size ? got : (int)kept;
 }
 
-/* Both paths through toolsLoadDirectory use the original dirent. Only the display name gets kana
- * composition. Stock counts a slash even when the directory already ends in one. The temporary row
- * borrows this buffer only until the deque copies it. */
-char *ringnav_listing_path(const char *dir, const char *name, char *path) {
+/* toolsLoadDirectory has two adjacent 1 KB buffers at sp+72 and sp+1096.
+ * The second is free by the time a row is built. Stock composes kana there,
+ * leaving the directory entry and the path in the first buffer untouched. */
+char *ringnav_listing_name(const char *dir, const char *name, char *buf, char **path) {
     unsigned n = strlen(dir), len = strlen(name);
-    if (n + len + 2 >= 0x400) return 0;
+    if (len >= 0x400) return 0;
+    char *display = buf + 0x400;
+    memcpy(display, name, len + 1);
+    /* Stock counts a slash even when the directory already ends in one.
+     * The cleared row keeps its name but no path if the join is too long. */
+    if (n + len + 2 >= 0x400) return display;
     /* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the name below supplies the NUL */
-    memcpy(path, dir, n);
-    if (!n || dir[n - 1] != '/') path[n++] = '/';
-    memcpy(path + n, name, len + 1);
-    return path;
+    memcpy(buf, dir, n);
+    if (!n || dir[n - 1] != '/') buf[n++] = '/';
+    memcpy(buf + n, name, len + 1);
+    *path = buf;
+    return display;
 }
 
-/* toolsGetDirectoryM3u8 already found the final dot. The stack buffer holds
- * only the display name, and the temporary row owns the path until the push.
- * Unlike toolsLoadDirectory, this listing always inserts a slash. */
-char *ringnav_playlist_path(const char *dir, const char *name, const char *dot, char *title) {
-    unsigned n = strlen(dir), len = strlen(name), stem = (unsigned)(dot - name);
-    if (n + len + 2 > 512) return 0; /* V1.39's path buffer, including the NUL */
-    char *path = calloc(n + len + 2, 1);
-    if (!path) return 0;
+/* V1.39 toolsGetDirectoryM3u8 at sp+24. Its extension check saved the final
+ * dot just after the cleared row. Both strings live through the push. */
+struct playlist_entry {
+    char path[512];
+    unsigned row[REC_SIZE / 4];
+    const char *dot;
+};
+_Static_assert(__builtin_offsetof(struct playlist_entry, row) == 536 - 24 &&
+                   __builtin_offsetof(struct playlist_entry, dot) == 624 - 24,
+               "toolsGetDirectoryM3u8 stack layout");
+
+void ringnav_playlist_row(const char *dir, const char *name, void *list, struct playlist_entry *e) {
+    unsigned n = strlen(dir), len = strlen(name);
+    if (n + len + 2 > sizeof e->path) return;
     /* NOLINTNEXTLINE(bugprone-not-null-terminated-result): the name below supplies the NUL */
-    memcpy(path, dir, n);
-    path[n] = '/';
-    memcpy(path + n + 1, name, len + 1);
+    memcpy(e->path, dir, n);
+    e->path[n] = '/'; /* a playlist always gets a slash */
+    memcpy(e->path + n + 1, name, len + 1);
+    char title[sizeof e->path];
+    unsigned stem = (unsigned)(e->dot - name);
     memcpy(title, name, stem);
     title[stem] = 0;
-    return path;
+    P(e->row, REC_NAME) = title;
+    P(e->row, REC_PATH) = e->path;
+    _deque_push_back(list, e->row);
 }
 
 /* Stock passes its audio extension list and the final dot suffix in folder and scan paths.

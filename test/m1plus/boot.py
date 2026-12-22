@@ -385,15 +385,17 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # Quick Settings (ipod-ui 4.7) is V2.3's pull-down: a drag down from the bar opens it over Home, a drag up closes it.
         ('quick', QUICK_OPEN, 4, ('not', 'home_knob_back')),
         ('quick_closed', QUICK_CLOSE, 4, ('as', 'home_knob_back')),
-        # The Carousel Home (ipod-ui 4.5): Appearance's Home row, Full then Carousel; out through Display and System,
+        # The Carousel Home (ipod-ui 4.5): Home Screen's Layout row, Full then Carousel; out through Display and System,
         # whose back lands on the Carousel. A swipe pages it (Library), the knob's press opens the card, Previous closes that.
         ('carousel_settings', home_row(SETTINGS), 4, ('not', 'quick_closed')),
         ('carousel_system', home_row(SYSTEM, loaded=True), 4, ('not', 'carousel_settings')),
         ('carousel_display', set_row(2), 4, ('not', 'carousel_system')),
         ('carousel_display_end', DOWN_LIST + ['wait 800'], 4, ('not', 'carousel_display')),
         ('appearance', set_row(4), 4, ('not', 'carousel_display_end')),
-        ('home_carousel', set_row(3), 4, ('not', 'appearance')),  # Home: Full, then Carousel (Appearance opens at its top: 1.9.2)
-        ('carousel_display_back', CHEVRON, 4, ('not', 'home_carousel')),
+        ('home_screen', set_row(3), 4, ('not', 'appearance')),  # Appearance's Home Screen page (2.0.7)
+        ('home_carousel', set_row(0), 4, ('not', 'home_screen')),  # Layout: Full, then Carousel
+        ('home_screen_back', CHEVRON, 4, ('not', 'home_carousel')),
+        ('carousel_display_back', CHEVRON, 4, ('not', 'home_screen_back')),
         ('carousel_system_back', CHEVRON, 4, ('as', 'carousel_system')),
         ('carousel', CHEVRON, 5, ('not', 'home_knob_back', 'carousel_settings')),
         ('carousel_next', NEXT_PAGE, 4, ('not', 'carousel')),

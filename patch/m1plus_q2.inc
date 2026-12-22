@@ -195,3 +195,7 @@
 #define ALBUMINFO_PLAY_RET 0x4ac178 /* a song list's Play All (localmusic_songs_play_all) */
 
 #define M1_BACK_W 48 /* M1-only page title clearance, unused on Q2 */
+
+/* Now Playing's third page (theme_engine.c np_page) and its setting's values */
+#define NP_PAGE_BAR "playing_page_bar"
+#define NP_LAYOUTS NP_CHOICES
