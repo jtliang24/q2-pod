@@ -375,7 +375,8 @@ def test_card_widgets_match_the_layout(col):
             assert f'"{name}"' in lock and box in ([0] * 2, [375, 320]), name
             continue
         if name == 'slider_vol':
-            assert box == [375, room_h] and '"slider_vol"' in (ipod.ROOT/'patch/volume.c').read_text()
+            vol = (ipod.ROOT/'patch/volume.c').read_text()  # the M1's seam names the Q2's slider VIEW_VOL
+            assert box == [375, room_h] and ('"slider_vol"' in vol or ('VIEW_VOL' in vol and '#define VIEW_VOL "slider_vol"' in (ipod.ROOT/'patch/m1plus_q2.inc').read_text()))
             continue
         x, y, w, h = n[name][1]
         if box != [0] * 2:
