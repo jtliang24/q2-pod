@@ -1166,5 +1166,6 @@ extern unsigned char m1_return_latch;
 /* Now Playing's third page (theme_engine.c np_page) is Centred 1.x, V2.3's as stock lays it out, and
  * its setting Left, Centred or 1.x (NP_1X): the Q2's switches are unported */
 #define M1_CD_RIP_DIR 0x530ec8u /* the rip thread's output folder helper (m1plus_cd_rip.c) */
+#define M1_CD_DTITLE 0xa130d8u  /* gnudb's DTITLE of the disc parseCdInfo reads */
 #define NP_PAGE_BAR "playing_page_original"
 #define NP_LAYOUTS 3

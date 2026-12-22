@@ -1,19 +1,69 @@
 /* M1 Plus: CD Ripper's names (V2.3's own code; V1.39 has no CD Ripper). Disc titles come from gnudb
- * and MusicBrainz over plain HTTP, and V2.3 puts them in shell commands for popen() as root
- * (CALL_SITES CD_RIP). */
+ * and MusicBrainz over plain HTTP, and V2.3 puts them in shell commands for popen() as root and
+ * copies them into fixed buffers without a bound (CALL_SITES CD_RIP). */
 #include "navigation.h"
 #include <stdarg.h>
 
 #define CD_TEXT 0x80 /* the rip thread's title buffer, and each field of a disc's details */
+#define CD_NAME 0x40 /* each stack buffer of extractSongName's three callers */
 
-/* The rip thread's two strcpys of a title into that buffer: cut between UTF-8 characters. */
-void ringnav_rip_text(char *dst, const char *src) {
+/* src's first len bytes (or up to its NUL) into dst's n, cut between UTF-8 characters. */
+static unsigned rip_cut(char *dst, const char *src, unsigned len, unsigned n) {
     unsigned k = 0;
-    while (k < CD_TEXT && src[k]) ++k;
-    if (k == CD_TEXT)
-        for (k = CD_TEXT - 1; k && (src[k] & 0xc0) == 0x80; --k) {}
+    while (k < len && k < n && src[k]) ++k;
+    if (k == n)
+        for (k = n - 1; k && (src[k] & 0xc0) == 0x80; --k) {}
     memcpy(dst, src, k);
     dst[k] = 0;
+    return k;
+}
+
+/* The rip thread's two strcpys of a title into that buffer, and a name's copy into a field of a
+ * disc's details. */
+void ringnav_rip_text(char *dst, const char *src) { rip_cut(dst, src ? src : "", ~0u, CD_TEXT); }
+
+/* One side of gnudb's "Artist / Title", its trailing spaces trimmed. */
+static void rip_side(char *dst, const char *src, unsigned len, unsigned n) {
+    unsigned k = rip_cut(dst, src, len, n);
+    while (k && dst[k - 1] == ' ') dst[--k] = 0;
+}
+
+/* Stock's extractSongName, each side cut to its buffer of n bytes: without a / neither is written,
+ * and one character is skipped after it. */
+static void rip_split_n(const char *dtitle, char *title, char *artist, unsigned n) {
+    const char *slash = strstr(dtitle, "/");
+    if (!slash) return;
+    rip_side(artist, dtitle, (unsigned)(slash - dtitle), n);
+    rip_side(title, slash + (slash[1] ? 2 : 1), ~0u, n);
+}
+
+/* parseCdInfo's and the other MusicBrainz lookup's extractSongName, into 0x40 bytes of stack each.
+ */
+void ringnav_rip_split(const char *dtitle, char *title, char *artist) {
+    rip_split_n(dtitle, title, artist, CD_NAME);
+}
+
+/* parseCdInfo's two strcpys of those into the disc's details, which hold more: split gnudb's DTITLE
+ * again. */
+void ringnav_rip_title(char *dst) {
+    char artist[CD_TEXT];
+    rip_split_n(*(const char **)M1_CD_DTITLE, dst, artist, CD_TEXT);
+}
+void ringnav_rip_artist(char *dst) {
+    char title[CD_TEXT];
+    rip_split_n(*(const char **)M1_CD_DTITLE, title, dst, CD_TEXT);
+}
+
+/* The list builder's extractSongName. Stock then keeps a heap copy of each name for the list's row;
+ * make those here, whole, in the frame's two slots above the title's buffer (CD_RIP skips stock's).
+ */
+void ringnav_rip_row(const char *dtitle, char *title, char *artist) {
+    unsigned n = (unsigned)strlen(dtitle) + 1;
+    char **row_title = (char **)(title + 0xc4), **row_artist = (char **)(title + 0xcc);
+    (void)artist;
+    *row_title = calloc(n, 1);
+    *row_artist = calloc(n, 1);
+    rip_split_n(dtitle, *row_title, *row_artist, n);
 }
 
 /* The thread's call of stock's helper (0x530ec8) that sprintfs the album into 0x100-byte paths of

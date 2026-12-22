@@ -143,6 +143,11 @@ demo	0x4e7698	0x4	screen_action	the only call to disable_fb; tools/m1plus.py LOC
 demo	0x4e7bf8	0x4	into_standby	4th of 4 calls to system, after "/tmp/mmc_add"; tools/m1plus.py STANDBY_UMOUNT
 demo	0x4e7bfc	0x4	into_standby	`addiu $4, $4, -0x1108, forming "umount /mnt/mmc"`, the delay slot of 4th of 4 calls to system, after "/tmp/mmc_add"; tools/m1plus.py STANDBY_UMOUNT
 demo	0x4e7d98	0x4	into_standby	the only call to stop_wifisynclink, after "PA09"; tools/m1plus.py check_cardmount_status
+demo	0x4e7f64	0x4	parseCdInfo	`lw $16, 0x4($17), forming gnudbtrack+0x4`; tools/m1plus.py CALL_SITES
+demo	0x4e7fc0	0x4	parseCdInfo	the only call to extractSongName; tools/m1plus.py CALL_SITES
+demo	0x4e805c	0x4	parseCdInfo	1st of 5 calls to strcpy; tools/m1plus.py CALL_SITES
+demo	0x4e80b4	0x4	parseCdInfo	2nd of 5 calls to strcpy; tools/m1plus.py CALL_SITES
+demo	0x4e80cc	0x4	parseCdInfo	3rd of 5 calls to strcpy; tools/m1plus.py CALL_SITES
 demo	0x4e8894	0x4	folderoverinfo_init	the load of $25 for the only call to _deque_push_back; tools/m1plus.py CALL_SITES
 demo	0x4e889c	0x4	folderoverinfo_init	the only call to _deque_push_back; tools/m1plus.py CALL_SITES
 demo	0x4eaa98	0x4	getAllAlbum	`addiu $6, $6, -0x65f8, forming album_row` (2nd of 2 such), before the only call to toolsQueryDbTable, after "select id,album,songer,fileurl from %s group by album COLLATE NOCASE"; tools/m1plus.py album_row
@@ -156,6 +161,7 @@ demo	0x4eeff8	0x4	loadAlbumList	`ori $2, $zero, 0xff01`, before 2nd of 4 calls t
 demo	0x4ef424	0x4	createPlayListItem	`lw $2, 0x0($2)`; tools/m1plus.py createPlayListItem
 demo	0x4efaf8	0x4	importPlayList	the load of $25 for the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
 demo	0x4efafc	0x4	importPlayList	the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
+demo	0x4f4928	0x4	sub_4f4554	the only call to extractSongName, after "CD Info========================"; tools/m1plus.py CALL_SITES
 demo	0x50142c	0x4	sub_501390	the only call to mcl_tidalStartPlayer; patch/m1plus_offsets.inc TIDAL_ID_REG
 demo	0x509470	0x4	online_loadexlyric	the load of $25 for the only call to mclIsUtf8WithoutBOM, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py mclIsUtf8WithoutBOM
 demo	0x50a890	0x4	online_lyricthd	`bnez $2, +7 words` (2nd of 3 such), before 1st of 3 calls to com163_obtainlyric, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
@@ -199,6 +205,15 @@ demo	0x52e354	0x4	sub_52e1e8	`move $4, $2` (2nd of 5 such), before 2nd of 4 call
 demo	0x52e814	0x4	sub_52e800	`addiu $5, $zero, 0x200`; tools/m1plus.py CALL_SITES
 demo	0x52e818	0x4	sub_52e800	the load of $25 for the only call to snprintf; tools/m1plus.py CALL_SITES
 demo	0x52e840	0x4	sub_52e800	the only call to snprintf, after "pgrep -a -f 'ffmpeg -y -i %s -c:a'"; tools/m1plus.py CALL_SITES
+demo	0x53038c	0x4	sub_530018	`addiu $fp, $sp, 0xa00`, before 3rd of 4 calls to memset, after "DTITLE"; tools/m1plus.py CALL_SITES
+demo	0x5303cc	0x4	sub_530018	the only call to extractSongName, after "DTITLE"; tools/m1plus.py CALL_SITES
+demo	0x5303d8	0x4	sub_530018	the load of $25 for 3rd of 4 calls to strlen, after "DTITLE"; tools/m1plus.py CALL_SITES
+demo	0x5303dc	0x4	sub_530018	3rd of 4 calls to strlen, after "DTITLE"; tools/m1plus.py CALL_SITES
+demo	0x530408	0x4	sub_530018	`sw $2, 0xac4($sp)`, the delay slot of 4th of 5 calls to strcpy, after "DTITLE"; tools/m1plus.py CALL_SITES
+demo	0x530440	0x4	sub_530018	`sw $2, 0xacc($sp)`, the delay slot of 5th of 5 calls to strcpy, after "DTITLE"; tools/m1plus.py CALL_SITES
+demo	0x5307ec	0x4	sub_5304b4	1st of 5 calls to strcpy, after "first-release-date"; tools/m1plus.py CALL_SITES
+demo	0x530800	0x4	sub_5304b4	2nd of 5 calls to strcpy, after "first-release-date"; tools/m1plus.py CALL_SITES
+demo	0x530eb0	0x4	sub_530a0c	5th of 5 calls to strcpy, after "first-release-date"; tools/m1plus.py CALL_SITES
 demo	0x5311c4	0x4	sub_531138	the only call to sub_530ec8; tools/m1plus.py CALL_SITES
 demo	0x531260	0x4	sub_531138	`addiu $22, $sp, 0x133c`; tools/m1plus.py CALL_SITES
 demo	0x53126c	0x4	sub_531138	the load of $25 for the only call to strcpy; tools/m1plus.py CALL_SITES

@@ -386,7 +386,21 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
                    (0x5311c4, 0x0411ff40, 'ringnav_rip_dir'), (0x52e840, 0x0320f809, 'ringnav_rip_pgrep'),
                    (0x53155c, 0x8f99f64c, None), (0x53126c, 0x8f99f384, None), (0x52e818, 0x8f99f64c, None),
                    (0x531574, 0x24050800, None), (0x531664, 0x24050800, None), (0x52e814, 0x24050200, None),
-                   (0x531260, 0x27b6133c, None)),
+                   (0x531260, 0x27b6133c, None),
+                   # The names' own buffers. extractSongName's three calls (parseCdInfo, the other lookup, the list
+                   # builder) split within their 0x40 bytes; parseCdInfo's two strcpys into the disc's details split
+                   # DTITLE again, at their 0x80. The list builder's call makes its row's heap copies itself, and a b
+                   # (its delay slot a nop) passes over stock's to 0x530218. The details' other copies, from a picked
+                   # row, the release's album and DGENRE, are cut as a title is. Pinned: the list builder's title
+                   # buffer and its row's two slots, and DTITLE's load.
+                   (0x4e7fc0, 0x04112d01, 'ringnav_rip_split'), (0x4f4928, 0x0411faa7, 'ringnav_rip_split'),
+                   (0x5303cc, 0x0320f809, 'ringnav_rip_row'), (0x5303d8, 0x8f99f710, 0x1000ff8f),
+                   (0x5303dc, 0x0320f809, 0), (0x4e80b4, 0x0320f809, 'ringnav_rip_title'),
+                   (0x4e80cc, 0x0320f809, 'ringnav_rip_artist'), (0x4e805c, 0x0320f809, 'ringnav_rip_text'),
+                   (0x5307ec, 0x0320f809, 'ringnav_rip_text'), (0x530800, 0x0320f809, 'ringnav_rip_text'),
+                   (0x530eb0, 0x0320f809, 'ringnav_rip_text'),
+                   (0x53038c, 0x27be0a00, None), (0x530408, 0xafa20ac4, None), (0x530440, 0xafa20acc, None),
+                   (0x4e7f64, 0x8e300004, None)),
         # Cover accept: preserve its native thumbnail and also save the JPEG beside the song.
         'COVER_SAVE': ((0x539710, 0x0320f809, 'm1plus_cover_save'),),
         # mclNextSong's bal to the shuffle pick (0x5d1fa0).

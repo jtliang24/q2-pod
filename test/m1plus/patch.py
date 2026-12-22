@@ -19942,6 +19942,110 @@ if is_m1plus:
     assert re.search(pgrep('/mnt/cdrom/Track 07.wav')[1][2],b' '.join([b'ffmpeg',*argv])); passed()
     assert pgrep('/'+'a'*0x200)[:2]==(b':',None); passed()
 
+    # Its names are also copied into fixed buffers: "Artist / Title" (extractSongName) into two of 0x40 bytes on three
+    # stacks, and a disc's details into 0x80-byte fields, the last of them ending where user_equalizer starts. No name
+    # writes past either, and one that shows whole in the details and the list still does. Each site runs as V2.3 reaches
+    # it, gnudb's file reader and MusicBrainz's requests answered here.
+    CD_DETAILS,CD_GP=0xa10af8,0xa08550
+    class CdNameMachine(RipMachine):
+        def __init__(self,root,patched=True):
+            super().__init__(root,patched); self.queries=[]; self.matches=[]; self.guards=[]; self.gnudb=('','')
+            for n in ('strchr@GLIBC_2.0','tk_snprintf','calloc@GLIBC_2.0','init_cdtrackdata','parsecdentryfile','parsesearchdiscid'):
+                self.handlers[syms[n]]='c:'+n.split('@')[0]
+            self.handlers[0x505eac]='c:query'  # initMusicBrainz's search
+            self.u.mem_write(0x7000c000,b'\xaa'*0x3000); self.u.mem_write(CD_DETAILS+0x200,b'\xaa'*0x40)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')[2:]; a,b,c=[u.reg_read(r) for r in REGS[:3]]; sp=u.reg_read(UC_MIPS_REG_SP)
+            if name=='memset' and a==CD_DETAILS+0x100 and not self.guards: self.guards.append(bytes(u.mem_read(sp+0x1e0,0x38)))  # past parseCdInfo's buffers
+            if name=='query' and self.guard_at: self.guards.append(bytes(u.mem_read(sp+self.guard_at,0x40)))
+            if name=='strchr': i=self.raw(a).find(bytes([b])); ret=a+i if i>=0 else 0
+            elif name=='tk_snprintf': out=self.formatted(c,3); u.mem_write(a,out[:b-1]+b'\0'); ret=len(out)
+            elif name=='parsecdentryfile':
+                for off,v in ((4,self.gnudb[0]),(0xc,self.gnudb[1])): self.word(a+off,self.string(v))
+                ret=0
+            elif name=='init_cdtrackdata': ret=0
+            elif name=='calloc': ret=self.alloc(a*b)
+            elif name=='query': self.queries.append(self.raw(b)); ret=1
+            elif name=='parsesearchdiscid': self.matches.append((self.raw(b),self.raw(c))); ret=0
+            else: return super().hook(u,address,size,unused)
+            self.returns(ret,clobber=True)
+        guard_at=0
+        def part(self,start,until,sp=0x7000e000,**regs):
+            """V2.3's code from start to until, in a frame at sp."""
+            self.u.reg_write(UC_MIPS_REG_SP,sp); self.u.reg_write(UC_MIPS_REG_GP,CD_GP)
+            for r,v in regs.items(): self.u.reg_write(globals()['UC_MIPS_REG_'+r],v)
+            self.u.emu_start(start,until,count=200000)
+            assert self.u.reg_read(UC_MIPS_REG_PC)==until and self.u.reg_read(UC_MIPS_REG_SP)==sp
+        def details(self):
+            assert bytes(self.u.mem_read(CD_DETAILS+0x200,0x40))==b'\xaa'*0x40,'past a disc\'s details'
+            return [self.raw(CD_DETAILS+off).decode() for off in (0,0x80,0x100,0x180)]
+    def cd_naming(run,patched=True):
+        with tempfile.TemporaryDirectory() as d: return run(CdNameMachine(pathlib.Path(d).resolve(),patched))
+    def cd_page(dtitle,genre='Genre',patched=True):
+        """parseCdInfo, the disc's details from gnudb: (title, artist, genre), MusicBrainz's query and match."""
+        def run(m):
+            m.gnudb=(dtitle,genre); m.call(address=0x4e7ef0,args=(m.string('/tmp/info.xmcd'),0,0,0),gap=0,count=2000000)
+            assert m.guards==[b'\xaa'*0x38] or not dtitle,'past parseCdInfo\'s 0x40 bytes'
+            title,artist,_,kind=m.details()
+            return (title,artist,kind),(m.queries,m.matches)
+        return cd_naming(run,patched)
+    def cd_listed(dtitle,patched=True):
+        """The list builder's row of a disc: (title, artist), as it stores them for the list."""
+        def run(m):
+            sp=0x7000e000; m.word(sp+0x20,CD_GP); m.word(sp+0xaec,m.string(dtitle)); m.part(0x530388,0x530218,sp)
+            assert bytes(m.u.mem_read(sp+0xa40,0x40))==b'\xaa'*0x40,'past the list builder\'s 0x40 bytes'
+            return tuple(m.raw(m.get(sp+off)).decode() for off in (0xac4,0xacc))
+        return cd_naming(run,patched)
+    def cd_looked_up(dtitle,patched=True):
+        """The other MusicBrainz lookup, from gnudb's title: its query and match."""
+        def run(m):
+            sp=0x7000e000; m.word(sp+0x28,CD_GP); m.guard_at=0xb48; m.part(0x4f48e0,0x4f4ac4,sp,S1=m.string(dtitle))
+            assert m.guards==([b'\xaa'*0x40] if m.queries else []),'past the lookup\'s 0x40 bytes'
+            return m.queries,m.matches
+        return cd_naming(run,patched)
+    def cd_picked(title,artist):
+        """A list row picked from MusicBrainz's search: the details its names are copied into."""
+        def run(m):
+            sp=0x7000e000; m.word(sp+0x10,CD_GP); row=m.alloc(0x14); m.word(row,m.string(title)); m.word(row+8,m.string(artist))
+            m.part(0x5307a8,0x530808,sp,S0=row); return m.details()[:2]
+        return cd_naming(run)
+    def cd_release(album):
+        """The album's title in MusicBrainz's release."""
+        def run(m):
+            sp=0x7000e000; m.word(sp+0x10,CD_GP); node=m.alloc(0x14); m.word(node+0x10,m.string(album))
+            m.part(0x530e90,0x530eb8,sp,A0=CD_DETAILS,S1=node); return m.details()[2]
+        return cd_naming(run)
+    def cd_cut(s,n): return s.encode()[:n].decode(errors='ignore')  # n bytes, between UTF-8 characters
+    def cd_shown(title,artist,genre='Genre'): return (cd_cut(title,127),cd_cut(artist,127),cd_cut(genre,127))
+    def cd_sought(title,artist): return ([cd_cut(title,63).replace(' ','+').encode()],[(cd_cut(artist,63).encode(),cd_cut(title,63).encode())])
+    def cd_disc(title,artist,genre='Genre'):
+        dtitle=f'{artist} / {title}'
+        assert cd_page(dtitle,genre)==(cd_shown(title,artist,genre),cd_sought(title,artist)),(len(title.encode()),len(artist.encode()))
+        assert cd_listed(dtitle)==(title,artist),len(title.encode())  # the list keeps names whole
+        assert cd_looked_up(dtitle)==([cd_cut(title,63).encode()],cd_sought(title,artist)[1]); passed()
+    cd_disc('t'*300,'Artist')                    # a long title
+    cd_disc('Title','a'*300)                     # a long artist
+    cd_disc('Title','Artist','g'*300)            # a long genre
+    cd_disc('t'*61+'周杰伦','a'*62+'周')          # a character across the 0x40 cut
+    cd_disc('t'*125+'周杰伦','a'*126+'周')        # and across the details' 0x80
+    cd_disc('T'*100,'A'*100)                     # whole in the details and the list, as before
+    # an ordinary name: what stock's shows, lists and looks up, trailing spaces gone and one character after the / skipped
+    for dtitle in ('Artist / Title','周杰伦 / 晴天  ','A/ B','A /x Title',' Artist  / Title '):
+        assert cd_page(dtitle)==cd_page(dtitle,patched=False),dtitle
+        assert cd_listed(dtitle)==cd_listed(dtitle,False),dtitle
+        assert cd_looked_up(dtitle)==cd_looked_up(dtitle,False),dtitle; passed()
+    # no / leaves the names empty, and so does nothing after it: nothing is looked up
+    for dtitle,artist in (('a'*300,''),('Artist /','Artist'),('Artist/','Artist'),('/',''),('   /   ','')):
+        assert cd_page(dtitle)==(('','','Genre'),([],[])),dtitle
+        assert cd_listed(dtitle)==('',artist),(dtitle,cd_listed(dtitle))
+        assert cd_looked_up(dtitle)==([],[]),dtitle; passed()
+    # MusicBrainz's names, picked from its search, and its release's album
+    assert cd_picked('t'*300,'Artist')==['t'*127,'Artist']; passed()
+    assert cd_picked('Title','a'*300)==['Title','a'*127]; passed()
+    assert cd_picked('t'*126+'周','a'*124+'周')==['t'*126,'a'*124+'周']; passed()
+    assert cd_release('b'*300)=='b'*127; passed()
+    assert cd_release('周'*60)=='周'*42; passed()
+
 # A card app's page (patch/addon.c, docs/internals.md's Q2SPOT/1): each level a request on the app's
 # browse socket, sent and read on a pthread.
 class BrowseMachine(NetMachine):

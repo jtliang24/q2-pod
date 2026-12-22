@@ -389,6 +389,12 @@ buffers. `patch/m1plus_cd_rip.c` (`CD_RIP`) single-quotes every name in that com
 the title and the folder's album at 127 bytes between characters; the tags keep the whole names. It's checked in the
 emulator tests only: a device check needs a USB CD drive.
 
+The same code copied a disc's names into fixed buffers elsewhere with no bound: gnudb's "Artist / Title" into two of
+0x40 bytes each time it is split, and names from gnudb and MusicBrainz into the 0x80-byte fields of a disc's details.
+`CD_RIP` cuts those at 63 and 127 bytes between characters. The details and the list still show what they showed whole,
+the list at any length, but MusicBrainz is searched and matched with the 63-byte cut, so a disc whose title or artist is
+longer finds no match. Device check, with a disc: its details and list show the names, and MusicBrainz's cover arrives.
+
 ### Set Time Manually
 
 V2.3's `datetime_page` has two text-selector views in a `slide_view`; it isn't the Q2's `manualtime_page`. In Knob: Volume
