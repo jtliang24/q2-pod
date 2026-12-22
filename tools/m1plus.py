@@ -259,6 +259,13 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'RECORD_SORTS': tuple((a, 0x0320f809, 'ringnav_record_sort') for sites in RECORD_SORTS.values() for a in sites),
         'QUOTE_SIZES': tuple((a, 0x0320f809, 0x24020000 | capacity) for capacity, sites in QUOTE_SIZES.items() for a in sites),
         'SHUFFLE_FILL': SHUFFLE_FILL,
+        # 2.0.6's: the last battery warning's save, Hide Track Info, the receiver's prompt, Reduce Motion's carousel
+        # landing and a long title's two ends
+        'LOW_BATTERY': ((0x4f214c, 0x04111572, 'ringnav_low_battery'),),
+        'BT_TRACK': ((0x4feab8, 0x0320f809, 'ringnav_bt_track'),),
+        'BT_RECEIVE_OPEN': ((0x4f5104, 0x04110992, 'headset_bt_receive'),),
+        'SLIDE_START': ((0x60a32c, 0x0320f809, 'ringnav_slide_start'),),
+        'HSCROLL_DRAW': ((0x600024, 0x0320f809, 'ringnav_marquee_text'), (0x600148, 0x0320f809, 'ringnav_marquee_text')),
         # mclStartPlayer's mute and its 100 ms sleep, a natural change's (1.6.7: start_mute, start_sleep); the tag
         # reader's genre copy (ringnav_genre_copy, 1.6.7). build() patches each by its constant.
         'START_MUTE_CALL': ((0x5c33f8, 0x0411fefa, 'start_mute'),),
@@ -636,6 +643,20 @@ M1PLUS_PORTS = {
     'systemset_reset_page_init': ('unported', "2.0.4: V2.3 keeps stock reset actions"),
     'QUOTE_SIZES': ('unported', "2.0.4: V2.3 quote-helper callers and buffer sizes are unmapped"),
     'SHUFFLE_FILL': ('unported', "2.0.5: V2.3's shuffle pool fill is unmapped"),
+    'LOW_BATTERY': ('unported', "2.0.6: playback saved and downloads paused at the last battery warning; V2.3's "
+                                'check_lowbattery_state site is unmapped'),
+    'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
+    'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
+                                    '(BT_SERVICE), unported'),
+    'SLIDE_START': ('unported', "2.0.6: Reduce Motion lands Home's carousel at once; V2.3's slide_menu_scroll_to "
+                                'site is unmapped'),
+    'HSCROLL_DRAW': ('unported', "2.0.6: a long title's two ends before it scrolls; V2.3's hscroll_label draw calls "
+                                 'are unmapped'),
+    'playing_page_resume_timer': ('unported', "2.0.6: a paused seek's target back on the bar after a window closes over "
+                                              "Now Playing; V2.3's page resume timer is unmapped"),
+    'widget_vtable_on_detach_parent': ('unported', "2.0.6: a Search row's scrolling labels off the list's focus "
+                                                   "handlers as it leaves; V2.3's widget_vtable_on_detach_parent is "
+                                                   'not pinned'),
     'GENRE_ALBUMS': ('unported', "2.0.4: V2.3 genre album navigation is unmapped"),
     'SCAN_SLEEPS': ('unported', "2.0.4: V2.3 library scan sleep sites are unmapped"),
     'get_mountdev': ('unported', "2.0.2: Q2's USB export geometry guard, at its stock get_mountdev"),
