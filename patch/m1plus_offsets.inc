@@ -37,6 +37,10 @@
 /* the default input method's open keyboard window, 0 once it closes: V2.3's close handler reads it
  * @0x69850c to close it (V1.32's 0x0c, @0x68bbec) */
 #define IM_KEYBOARD 0x08
+/* keyboard_t: an opt: key's letter is open to its next press, V2.3's keyboard_on_key arming its 800 ms timer
+ * @0x603dc8 (V1.32's 0x104) */
+#define KB_LETTER_TIMER 0xec
+#define EDIT_MODEL 0xbc /* edit_t's text_edit_t, V2.3's edit_set_cursor @0x62e48c (V1.32's 0xc8) */
 /* V2.3's widget_t has one field fewer before its parent: the block to the vtable is 4 lower (parent
  * window_close and widget_to_global, emitter widget_off_by_func, children layout
  * widget_set_children_layout, vtable widget_get_type 0x70); subclasses still start at 0x78. */
@@ -239,7 +243,11 @@
                 { 0x647f34, 0x647f34, 0x778e4c, 0x778e4c, 0x778e4c }, /* Green, the green Q2 (#119: the shell's sage, darkened for white text); after Ivory so saved values keep */ \
                 { 0x2a6ad8, 0x2a6ad8, 0x447cdd, 0x447cdd, 0x447cdd }, /* Classic-Blue: Cobalt, Classic's own band fills */ \
                 { 0xffbbdd, 0xffbbdd, 0xc96396, 0xffb6de, 0xffbbdd }, /* Pink, pale */ \
-                { 0xc3281c, 0xc3281c, 0xca4237, 0xca4237, 0xca4237 } /* Red, after the saved accents */
+                { 0xc3281c, 0xc3281c, 0xca4237, 0xca4237, 0xca4237 }, /* Red */ \
+                { 0x8f5958, 0x8f5958, 0x9c6c6c, 0x9c6c6c, 0x9c6c6c }, /* Burgundy */ \
+                { 0x5e785b, 0x5e785b, 0x71886e, 0x71886e, 0x71886e }, /* Mountain-Green */ \
+                { 0x424242, 0x424242, 0x6e6e6e, 0xd8d8d8, 0x555555 }  /* Custom: Graphite until set */
+#define CUSTOM_ACCENT 14
 #define CRIMSON 1
 #define MINIMAL_ACCENT 7 /* Minimal theme only; its default */
 /* The confirm pop-up's stock red discs (confirm_ok, confirm_cancel and their pressed images) take
@@ -691,6 +699,7 @@ static inline int arc_out(int r, int y) {
  * 0x127. widget_animator_t is 4 bytes on: time_elapse (0x677878) and scroll_set_params (0x690f04). */
 #define SLIDE_OFFSET 0x88
 #define SLIDE_ANIMATOR 0xb8
+#define ANIM_WIDGET 0x04 /* widget_animator_init (0x6776f8) */
 #define ANIM_ELAPSED 0x14
 #define ANIM_START_TIME 0x1c
 #define ANIM_DURATION 0x24
@@ -1115,6 +1124,7 @@ extern unsigned char m1_return_latch;
 #define HSCROLL_YOYO 0x7b  /* a char: it scrolls back instead of snapping (0x60db78) */
 #define HSCROLL_DELAY M1_UNPORTED
 #define HSCROLL_SPEED 0x88 /* a float, px per ms; 0 runs a pass in its duration (hscroll_label_set_speed) */
+#define HSCROLL_XOFFSET 0x8c /* hscroll_label_set_xoffset (0x60d328): 0 before the first step */
 #define HSCROLL_TIMER 0x98 /* its running timer's id; 0 stopped (hscroll_label_start) */
 #define HSCROLL_PACE 0x3d4ccccd
 #define TIMER_CTX 0x24 /* timer_info_t.ctx: V2.3's timer_info_create sets on_timer at 0x20, ctx at 0x24 */
