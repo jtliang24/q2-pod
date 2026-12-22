@@ -8353,7 +8353,9 @@ and removes 6 of 2,769. The device checklist for the next flash:
 - Cover Flow: Sort by Artist, Year and Recently Added, spin and slant; Split Home's cover pan.
 - The exact volume over the full-screen cover; lyrics and the visualizer.
 
-V0DQm was flashed and checked over q2remote on Dec 22: the checklist passed but for one finding, and
-Bluetooth with a headset linked is still to check by hand. The finding, older than 2.0.7: a playlist
+V0DQm was flashed and checked over q2remote on Dec 22: the checklist passed but for one finding. By
+hand, with a headset linked: Control Device Volume and Headset Button Test show on the Bluetooth
+page, the headset's play/pause and track buttons work, and volume follows both ways (the test shows
+no volume presses, as the headset sends a level, not a key). The finding, older than 2.0.7: a playlist
 cover's hold → Import Playlists opens the Playlist page without the import prompt, as `pl_find`
 finds only New Playlist on the M1. The page's own Import playlist row works.
