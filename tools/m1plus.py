@@ -2312,6 +2312,13 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         words = struct.unpack_from('<5I', raw_demo, fileoff(raw_demo, ret - 24))
         load = next((w for w in reversed(words[:4]) if w >> 16 == 0x8f99), 0)
         check(load and words[4] == 0x0320f809 and got_word(load) == syms[callee], f'{ret:#x}: unexpected {callee} call')
+    # playlist_page's Import click, which a playlist cover's hold looks up (playlists.c pl_find): the handler
+    # playlist_seconditem_layout's lw/addiu pass widget_on, its button in the page's second row.
+    load, hi, call, low = struct.unpack_from('<4I', raw_demo, fileoff(raw_demo, 0x53fe4c))
+    target = m1plus_inc('PLAYLIST_IMPORT_ADDR')
+    check(load >> 16 == 0x8f86 and hi >> 16 == 0x8f99 and got_word(hi) == syms['widget_on'] and call == 0x0320f809 and
+          low >> 16 == 0x24c6 and got_word(load) + ((low & 0xffff) ^ 0x8000) - 0x8000 == target and
+          pic_gp(raw_demo, target) == M1PLUS_GP, "playlist_seconditem_layout: unexpected Import click")
     # The unplayable skip's entry branches to the toast's jalr with next_music's slot in its delay slot (1.6.7).
     ret = m1plus_inc('UNPLAYABLE_NEXT_RET')
     entry = struct.unpack_from('<2I', raw_demo, fileoff(raw_demo, 0x4d0044))

@@ -284,6 +284,8 @@ demo	0x53f0b8	0x4	sub_53f028	`ori $5, $zero, 0xf00b`, before the only call to ba
 demo	0x53f0d4	0x4	sub_53f028	the only call to batch_add_file, after "unselect"; tools/m1plus.py PLAYLIST_ADD_THREAD
 demo	0x53f174	0x4	sub_53f028	`lw $2, GOT[a page]` (2nd of 3 such), before 2nd of 2 calls to memset, after "dialog/msginfo_dialog"; patch/m1plus_ipod.json playlist
 demo	0x53f38c	0x4	sub_53f1f8	`addiu $6, $6, -0x834, forming playlist_delete_click`, the delay slot of 2nd of 5 calls to widget_on, after "navbar_btndel_style"; tools/m1plus.py playlist_delete_click
+demo	0x53fe4c	0x4	playlist_seconditem_layout	`lw $6, GOT[sub_540000]` (1st of 2 such), before 1st of 2 calls to widget_on, after "playlist_btnitem_style"; tools/m1plus.py build
+demo	0x53fe54	0x4	playlist_seconditem_layout	1st of 2 calls to widget_on, after "playlist_btnitem_style"; patch/m1plus_offsets.inc PLAYLIST_IMPORT_ADDR
 demo	0x5402d0	0x4	playlist_listitem_layout	the load of $25 for 2nd of 2 calls to widget_set_name, after "right_arrow"; patch/m1plus_nav_playlist_hold.inc
 demo	0x5402ec	0x4	playlist_listitem_layout	the only call to widget_set_children_layout, after "right_arrow"; patch/m1plus_ipod.json row_layout_calls (fit ordinary row titles and their containers on every native relayout)
 demo	0x54061c	0x4	sub_5404e4	the only call to playlist_rebuild, after "msg_playlistexist"; patch/m1plus_ipod.json playlist

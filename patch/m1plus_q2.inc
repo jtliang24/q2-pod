@@ -98,6 +98,8 @@
 /* The playlist page's row click, which in add mode 2 (Now Playing's hold) adds the queue's selected
  * record, with the row as context. */
 #define PLAYLIST_PICK_ADDR 0x4b49b0
+/* playlist_page's Import button's click, in its toolbar or its tile row */
+#define PLAYLIST_IMPORT_ADDR 0x4b5f88
 #define PLAYLIST_REMOVE_TITLE Q2_PLAYLIST_REMOVE_TITLE
 /* playlist_page's Return (bound with its window as context, 0x4b6194), which Classic's Playlists wraps (pl_keyup):
  * on_common_keyup, the shared one stock binds since V1.34 */

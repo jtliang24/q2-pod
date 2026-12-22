@@ -919,7 +919,7 @@ enum { PL_SELECT_ALL, PL_NEW, PL_EDIT, PL_IMPORT, PL_EXPORT, PL_DELETE, PL_DONE,
 /* The page's rows' view. V2.3's (M1PLUS) holds list_items alone, each its own button: New
  * Playlist first, then a playlist's named its index, which stock's pick (PLAYLIST_PICK) reads. */
 #define PL_VIEW (M1PLUS ? "playlist_scrollview" : "scroll_view")
-static const unsigned pl_stock[PL_N] = { 0x4b4814, 0x4b4714, 0x4b4644, 0x4b5f88,
+static const unsigned pl_stock[PL_N] = { 0x4b4814, 0x4b4714, 0x4b4644, PLAYLIST_IMPORT_ADDR,
                                          0x4b5de0, 0x4b5c78, 0x4b475c };
 /* on_common_keyup: the page's own static key-up until stock V1.34, which binds the shared one */
 #define PLAYLIST_KEYUP ((int (*)(void *, event_t *))PLAYLIST_KEYUP_ADDR)
@@ -1010,9 +1010,15 @@ static widget_t *pl_target(widget_t *parent, unsigned fn) {
 /* The hidden widget stock binds action's handler to: in its toolbar, or its tile row. */
 static widget_t *pl_find(widget_t *win, int action) {
     widget_t *view = widget_lookup(win, PL_VIEW, 1);
-    if (M1PLUS) /* V2.3's page has no toolbar: its first row is New Playlist, a cover hold's edit */
-        return action == PL_NEW && view && widget_count_children(view) ? widget_get_child(view, 0)
-                                                                       : (widget_t *)0;
+    if (M1PLUS) {
+        /* V2.3's page has no toolbar, and a cover's hold edits it: its first row is New Playlist,
+         * its second, unless adding, holds Import's button */
+        unsigned n = view ? widget_count_children(view) : 0;
+        if (action == PL_NEW && n) return widget_get_child(view, 0);
+        return action == PL_IMPORT && n > 1
+                   ? pl_target(widget_get_child(view, 1), PLAYLIST_IMPORT_ADDR)
+                   : (widget_t *)0;
+    }
     return pl_target(widget_lookup(win, "view_navbar", 1), pl_stock[action])
                ?: pl_target(view && widget_count_children(view) ? widget_get_child(view, 0)
                                                                 : (void *)0,

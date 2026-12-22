@@ -4989,6 +4989,29 @@ if is_m1plus:
         if covers: m.covered()
         m.clicks=[]; m.call(address=payload_syms['playlists_edit'],args=(0,0,0,0),gap=0,clear=False); m.advance(0,clear=False)
         assert m.shut==1 and m.clicks==([rows[0]] if covers else []),(covers,m.clicks); passed()
+    # ... and its Import Playlists (playlists_edit 2; V0DQm pass, finding A: it clicked nothing). V2.3's
+    # playlist_seconditem_layout runs for real: Import's button in the page's second row, Export's in a row of its own
+    # after it. The covers close and the pass after stops the art's builds, then clicks the button bound to V2.3's
+    # Import click, never Export's or New Playlist's. With no covers up, or no Import row (an add mode's page): nothing.
+    class M1PlaylistImport(M1PlaylistCovers):
+        LAYOUTS=('playlist_firstitem_layout','playlist_listitem_layout')
+        def __init__(self,mode=0):
+            super().__init__(mode=mode,on='0'); self.stopped=None
+            self.mock('button_create','image_create','label_create','widget_use_style','image_base_set_image','widget_set_tr_text',
+                      'widget_set_focusable')
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address)=='pl:playlist_art_stop': self.stopped=len(self.clicks)  # the clicks before it
+            super().hook(u,address,size,unused)
+    for covers,mode in ((True,0),(False,0),(True,1)):
+        m=M1PlaylistImport(mode); rows=m.rebuild()
+        bound={m.handler(w,O['EVT_CLICK'])[0]:w for r in rows for w in m.nodes[r]['children'] if m.nodes[w].get('handlers')}
+        assert set(bound)==(set() if mode else {O['PLAYLIST_IMPORT_ADDR'],0x53f934}),bound  # Import's, Export's
+        if not mode: assert bound[O['PLAYLIST_IMPORT_ADDR']] in m.nodes[rows[1]]['children']
+        if covers: m.covered()
+        m.clicks=[]; m.call(address=payload_syms['playlists_edit'],args=(2,0,0,0),gap=0,clear=False); m.advance(0,clear=False)
+        ask=covers and not mode
+        assert m.shut==1 and m.clicks==([bound[O['PLAYLIST_IMPORT_ADDR']]] if ask else []),(covers,mode,m.clicks)
+        assert m.stopped==(0 if ask else None); passed()
     # A hold menu's Add to Playlist (V063m pass, finding C: it opened localmusic/playlist_page, which V2.3 doesn't
     # have, so nothing opened). V2.3's playlist_page init (0x540724) runs for real with the hold menu's context: it
     # keeps the class (0xa0b6c4) and add mode 1. Then its row click (PLAYLIST_PICK, 0x53ef00), also V2.3's, adds the
