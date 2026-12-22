@@ -664,13 +664,13 @@ def shared_checks(directory, manifest, stock, demo, read):
         hooks = [(a, j(ps[n])) for a, _, n in (*profile['probe_stop'], profile['stop_fill'], *profile['preload_close'],
                                                profile['preload_publish'], profile['flac_gate'], profile['seek_nosync'])]
         hooks += [(a, jal(ps[n])) for a, _, n in (*profile['stop_sites'], *profile['stop_stores'], profile['forced_eof'], profile['exit_hold'],
-                                                 profile['preload_failed'], profile['cold_clear'],
+                                                 profile['preload_failed'], profile['cold_clear'], profile['preload_spawn'], profile['preload_taken'],
                                                  profile['mp3_alloc'], profile['mp3_filter'], profile['mp3_read'],
                                                  profile['pause_wait'], profile['cmd_done'], profile['idle_wait'],
                                                  *profile['dac_release'])]
         hooks += [(a, w) for a, _, w in (*profile['stop_nops'], *profile['preload_fail_stores'], *profile['seek_words'],
                                          profile['lavf_priv'], profile['mov_edits'], *profile['usb_buffer'])]
-        assert len({a for a, _ in hooks}) == len(hooks) == 43
+        assert len({a for a, _ in hooks}) == len(hooks) == 45
         assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _ in hooks] == [w for _, w in hooks]
         # the MP3 trim's fill and close slots, in the audio demuxer's descriptor (rodata, outside .text)
         assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _, _ in (profile['mp3_fill'], profile['mp3_close'])] == \

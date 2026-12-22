@@ -210,14 +210,17 @@ album-worker cancellation and USB-storage shutdown covered in emulation, and the
 
 ## Known issues on the M1
 
-Found on the device and not fixed yet:
+Found on the device, not fixed yet unless its entry says so:
 - **G2. Now Playing shows a refused track.** After the player refuses a file (the oversized copy in
   section 54), Now Playing's position and the album list's highlight move to it while the previous
   track keeps playing. Cosmetic.
-- **G4. Play Next leaks the preload it replaces.** A Play Next while the next track is already preloaded plays the
-  edited-in song, as it should, but `hciplayer` keeps the abandoned preload's file open for good, and its memory
-  grows (13.2 to 14.9 MB after two). A plain new pick closes a preload. Found in round 2's pass
-  ([progress section 91](m1plus-progress.md#91-unported-round-2-nov-15)).
+- **G4. Play Next leaks the preload it replaces.** Ported; device check pending. A Play Next while the next track is
+  already preloaded played the edited-in song, as it should, but `hciplayer` kept the abandoned preload's file open for
+  good, and its memory grew (13.2 to 14.9 MB after two). Found in round 2's pass
+  ([progress section 91](m1plus-progress.md#91-unported-round-2-nov-15)). It's stock's, and the Q2's too. The player now
+  frees that preload when the next one starts, or when the next song does if none was preloaded
+  ([a closed preload](internals.md#a-closed-preload)). To check: several Play Nexts, each in a song's last seconds and
+  followed by the natural change, leave `/proc/<pid>/fd` no longer than the first did, and the changes stay gapless.
 - **G5. View Queue's playing row restarts the song.** Now Playing's queue ("List Play"), a tap on the playing row:
   the PCM reopens at 00:00 and the dialog stays on top, where 1.6.7 keeps it playing (`VIEW_QUEUE_RET`'s branch in
   `ringnav_start_queue` doesn't take). Round 2's pass.

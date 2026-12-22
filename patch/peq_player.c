@@ -1809,6 +1809,39 @@ int preload_failed(void) {
                                     __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
     return 0;
 }
+#if M1PLUS
+/* mcl-closegapless clears a 2 and leaves the context open. Stock frees one only on the way out of a
+ * stopped song; the next cold start and the next preload just zeroed it, a file and its demuxer
+ * leaked for each Play Next. Both free it now (cold_clear, preload_spawn), on the main thread and
+ * while no preload thread runs. Not in the close itself: that's the command thread, and the main
+ * loop may be copying the context into the playing song's. What says it's there to free is its
+ * demuxer (+0x28): every failed open and stock's free clear that, and preload_taken does once the
+ * song has it. Stock's open flag (0xb11fe4) can't: the thread sets it after its 2, so a swap or a
+ * close can come between. */
+#ifndef PRELOAD_CTX_ADDR
+#define PRELOAD_CTX_ADDR 0xafad90
+#endif
+#ifndef PTHREAD_CREATE_ADDR
+#define PTHREAD_CREATE_ADDR 0xadcb00
+#endif
+void preload_drop(void) {
+    if (*(void *volatile *)(PRELOAD_CTX_ADDR + 0x28)) ((void (*)(void))PRELOAD_FREE_ADDR)();
+}
+/* The preload thread's pthread_create (0x423634), its state already 1. */
+int preload_spawn(void *thread, const void *attr, void *(*run)(void *), void *arg) {
+    preload_drop();
+    return ((int (*)(void *, const void *, void *(*)(void *), void *))PTHREAD_CREATE_ADDR)(
+        thread, attr, run, arg);
+}
+/* cold_clear's end: unless a thread runs ($t8 0) and frees its own, drop. The main loop still
+ * wants $v0, and $v1, which the hook's delay slot sets. */
+#define COLD_DROP                                                                                  \
+    "beqz $t8, 2f\nnop\naddiu $sp, $sp, -32\nsw $ra, 28($sp)\nsw $v1, 20($sp)\n"                   \
+    "jal preload_drop\nsw $v0, 24($sp)\nlw $ra, 28($sp)\nlw $v0, 24($sp)\nlw $v1, 20($sp)\n"       \
+    "addiu $sp, $sp, 32\n2:\n"
+#else
+#define COLD_DROP
+#endif
 /* clang-format off */
 __asm__(".set push\n.set noreorder\n.set noat\n"
         /* From 0x42bb78: $v0 0xb10000, $v1 the thread's 0xb271d0, $a0 2, its saved registers restored. */
@@ -1819,7 +1852,15 @@ __asm__(".set push\n.set noreorder\n.set noat\n"
         /* From 0x421a9c, in the main loop, between stock's uses of $v0 and $v1: touches only $t8, $t9. */
         ".globl cold_clear\ncold_clear:\n"
         "1:\nll $t8, " PRELOAD_LO "($v1)\naddiu $t8, $t8, -1\nins $t8, $zero, 1, 1\nli $t9, 3\nmovn $t9, $zero, $t8\n"
-        "sc $t9, " PRELOAD_LO "($v1)\nbeqz $t9, 1b\nnop\njr $ra\nnop\n"
+        "sc $t9, " PRELOAD_LO "($v1)\nbeqz $t9, 1b\nnop\n" COLD_DROP "jr $ra\nnop\n"
+#if M1PLUS
+        /* From 0x4222e0, the main loop's swap, the context just copied into the song's: it's the song's alone now, so its
+         * stream, demuxer and sh_audio and sh_video go from here, then the word is cleared as stock does ($v0 0xb10000).
+         * Stock's free then finds nothing. Touches only $t9. */
+        ".globl preload_taken\npreload_taken:\nli $t9, " ASM_STR(PRELOAD_CTX_ADDR) "\n"
+        "sw $zero, 0x24($t9)\nsw $zero, 0x28($t9)\nsw $zero, 0x2c($t9)\nsw $zero, 0x30($t9)\n"
+        "jr $ra\nsw $zero, " PRELOAD_LO "($v0)\n"
+#endif
         /* mcl-closegapless and the direct stop, from the stock li $v1, 2 before their read of the word ($v0 0xb10000):
          * a running thread is stale now, so 1 becomes 3. $a0 is the value stock's next instruction tests, not 2 for a 1. */
         ".globl preload_close\npreload_close:\nli $v1, 2\n"

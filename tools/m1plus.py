@@ -1549,6 +1549,10 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     'preload_fail_stores': ((0x42bbe0, 0xac431fe8, 0), (0x42bc4c, 0xac431fe8, 0), (0x42bc74, 0xac431fe8, 0)),  # sw $v1, 0x1fe8($v0)
     'cold_clear': (0x421a9c, 0xac601fe8, 'cold_clear'),            # sw $zero, 0x1fe8($v1)
     'preload_close': ((0x42c2c4, 0x24030002, 'preload_close'), (0x42c9f4, 0x24030002, 'preload_stop')),  # li $v1, 2
+    # The M1's: a closed preload is freed when the next one starts (cold_clear frees it at a cold start), and the swap
+    # empties the context it copied
+    'preload_spawn': (0x423634, 0x0c2b72c0, 'preload_spawn'),      # jal 0xadcb00, pthread_create's PLT stub
+    'preload_taken': (0x4222e0, 0xac401fe8, 'preload_taken'),      # sw $zero, 0x1fe8($v0)
     # peq.py's FLAC_GATE (the decoder less 0x5a0), SEEK_NOSYNC and SEEK_WORDS (demux_audio_seek less 0x540); the
     # branches' sites and targets move together, so their words are V1.32's
     'flac_gate': (0x5b8ef4, 0x1000fd74, 'flac_gate'),     # b 0x5b84c8
@@ -1565,6 +1569,7 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     'probe_open_ra': 0x486380,
     'preload_state': 0xb11fe8,
     'preload_free': 0x42aa0c,
+    'preload_ctx': 0xafad90,
     'preload_publish_ret': 0x42bb7c,
     'preload_close_ret': 0x42c2cc,
     'preload_stop_ret': 0x42c9fc,
@@ -1635,7 +1640,7 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     # the PLT stubs, checked by their JUMP_SLOT symbols
     'plt': {'snd_pcm_state': 0xadcb70, 'snd_pcm_status': 0xadc0a0, 'snd_pcm_status_get_avail': 0xadccc0,
             'snd_pcm_drain': 0xadcba0, 'snd_pcm_drop': 0xadc440, 'snd_pcm_writei': 0xadc720, 'snd_pcm_pause': 0xadc1d0,
-            'snd_pcm_prepare': 0xadc7b0, 'ioctl': 0xadd0c0},
+            'snd_pcm_prepare': 0xadc7b0, 'ioctl': 0xadd0c0, 'pthread_create': 0xadcb00},
     # Stock words that pin them (address, word[, the key whose address's low half the word's immediate is]):
     # patch_player checks each
     'player_words': ((0x423314, 0x8ea4b030, 'mpctx'),  # forced EOF's lw $a0, -0x4fd0($s5): mpctx, $s5 0xb00000
@@ -1644,6 +1649,10 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
                      (0x48632c, 0x0320f809), (0x486334, 0x1440ffcd),  # jalr $t9; the unsafe pass's return: bnez $v0
                      (0x486378, 0x0320f809), (0x486380, 0x1040ffa3),  # jalr $t9; the open's return: beqz $v0
                      (0x42aa0c, 0x27bdffd8),  # the context free's addiu $sp, -0x28
+                     (0x42aa14, 0x3c1000b0), (0x42aa20, 0x2610ad90, 'preload_ctx'),  # its lui, addiu $s0: the context
+                     (0x422284, 0x3c0200b0), (0x422288, 0x2442ad90, 'preload_ctx'),  # the swap's
+                     (0x42aa84, 0x8e040028), (0x42aa98, 0xae000028),  # the free reads and clears + 0x28, the demuxer
+                     (0x42bad0, 0xae020028), (0x42bc94, 0xae000028),  # the thread's open sets it, its failure exit clears it
                      (0x42bb7c, 0x3c0200b1),  # after the publish: lui $v0, 0xb1
                      (0x42c2c8, 0x8c441fe8, 'preload_state'), (0x42c2cc, 0x1483ff4f),  # mcl-closegapless: lw $a0, 0x1fe8($v0); bne $a0, $v1
                      (0x42c9f8, 0x8c441fe8, 'preload_state'), (0x42c9fc, 0x14830002),  # the direct stop's: the same
@@ -1689,6 +1698,7 @@ PLAYER_MACROS = (
     ('DSD_FILE_ADDR', 'dsd_file'), ('AUDIO_DEMUXER', 'audio_demuxer'),
     ('PROBE_LOOP_RA', 'probe_loop_ra'), ('PROBE_OPEN_RA', 'probe_open_ra'),
     ('PRELOAD_STATE_ADDR', 'preload_state'), ('PRELOAD_FREE_ADDR', 'preload_free'),
+    ('PRELOAD_CTX_ADDR', 'preload_ctx'),
     ('PRELOAD_PUBLISH_RET', 'preload_publish_ret'), ('PRELOAD_CLOSE_RET', 'preload_close_ret'),
     ('PRELOAD_STOP_RET', 'preload_stop_ret'), ('FLAC_TARGET_ADDR', 'flac_target'), ('FLAC_PASS_RET', 'flac_pass_ret'),
     ('FLAC_EPILOGUE_RET', 'flac_epilogue_ret'), ('SEEK_NOSYNC_RET', 'seek_nosync_ret'),
@@ -1710,7 +1720,7 @@ PLAYER_MACROS = (
 PLAYER_PLT_MACROS = (('PCM_STATE_ADDR', 'snd_pcm_state'), ('PCM_STATUS_ADDR', 'snd_pcm_status'),
                      ('PCM_STATUS_AVAIL_ADDR', 'snd_pcm_status_get_avail'), ('PCM_DRAIN_ADDR', 'snd_pcm_drain'),
                      ('PCM_DROP_ADDR', 'snd_pcm_drop'), ('PCM_WRITEI_ADDR', 'snd_pcm_writei'), ('PCM_PAUSE_ADDR', 'snd_pcm_pause'),
-                     ('PCM_PREPARE_ADDR', 'snd_pcm_prepare'))
+                     ('PCM_PREPARE_ADDR', 'snd_pcm_prepare'), ('PTHREAD_CREATE_ADDR', 'pthread_create'))
 # libc/libcstl imports only the M1 payload uses, placed after peq.py's deque_pop_back.
 M1PLUS_LIBC = {
     # V2.3 imports no deque_pop_back; navigation.c erases the last element through these
@@ -1874,7 +1884,8 @@ def patch_player(raw, out):  # pragma: no mutate block
     check(prof['stop_fill'][1] & 0xffff == prof['stop_code'] - prof['player_globals'], 'Stop code')
     check({w for _, w, _ in prof['stop_sites']} == {0x3c020000 | prof['player_globals'] >> 16}, 'Player globals')
     check(all(w & 0xffff == prof['preload_state'] - prof['player_globals'] for _, w, _ in
-              (prof['preload_publish'], prof['cold_clear'], *prof['preload_fail_stores'])), 'Preload state')
+              (prof['preload_publish'], prof['cold_clear'], prof['preload_taken'], *prof['preload_fail_stores'])), 'Preload state')
+    check(prof['preload_spawn'][1] == jal(prof['plt']['pthread_create']), 'Preload thread')
     check(prof['preload_publish_ret'] == prof['preload_publish'][0] + 4 and prof['seek_nosync_ret'] == prof['seek_nosync'][0] + 8 and
           [r - 8 for r in (prof['preload_close_ret'], prof['preload_stop_ret'])] == [a for a, _, _ in prof['preload_close']], 'Return targets')
     check(prof['mp3_alloc'][1] == jal(0xadc3e0) and prof['mp3_filter'][1] == jal(prof['af_play']) and
@@ -1919,7 +1930,8 @@ def patch_player(raw, out):  # pragma: no mutate block
     # peq.py's bad-next, exit and preload hooks, its FLAC seek's, its MP3 trim's and its player waits (each (address,
     # stock word, symbol))
     hooks = (*prof['probe_stop'], *prof['stop_sites'], *prof['stop_stores'], prof['stop_fill'], *prof['preload_close'], prof['forced_eof'],
-             prof['exit_hold'], prof['preload_publish'], prof['preload_failed'], prof['cold_clear'], prof['flac_gate'],
+             prof['exit_hold'], prof['preload_publish'], prof['preload_failed'], prof['cold_clear'], prof['preload_spawn'],
+             prof['preload_taken'], prof['flac_gate'],
              prof['seek_nosync'], *(prof[k] for k in ('mp3_alloc', 'mp3_filter', 'mp3_read', 'mp3_fill', 'mp3_close')),
              prof['pause_wait'], prof['cmd_done'], prof['idle_wait'], *prof['dac_release'], prof['ao_init_slot'],
              prof['ao_uninit_slot'], prof['rs_open_slot'])
@@ -1977,6 +1989,8 @@ def patch_player(raw, out):  # pragma: no mutate block
     for address, stock, name in prof['preload_close']:
         patch_word(data, address, stock, j(ps[name]), 'Preload close')
     patch_site('cold_clear', jal(ps['cold_clear']), 'Cold clear')
+    patch_site('preload_spawn', jal(ps['preload_spawn']), 'Preload thread')
+    patch_site('preload_taken', jal(ps['preload_taken']), 'Preload taken')
     patch_site('flac_gate', j(ps['flac_gate']), 'FLAC gate')
     patch_site('seek_nosync', j(ps['seek_nosync']), 'Seek no sync')
     for address, stock, patched in prof['seek_words']:

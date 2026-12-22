@@ -489,16 +489,26 @@ demo	0x6f8868	0x4	emitter_on_with_tag	`lw $3, 0x0($16)` (2nd of 2 such), after "
 hciplayer	0x4091a4	0x4	sub_409024	`sw $4, 0x205c($5)`; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x421a9c	0x4	mplayer_main	`sw $zero, 0x1fe8($3)` (3rd of 9 such), after " '%s'"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x421e64	0x4	mplayer_main	`swc1 $f0, 0x2084($3)` (1st of 4 such), after "main"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x422284	0x4	mplayer_main	`lui $2, 0xb0` (88th of 131 such), after "av_init"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x422288	0x4	mplayer_main	`addiu $2, $2, -0x5270` (8th of 24 such), after "av_init"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x4222e0	0x4	mplayer_main	`sw $zero, 0x1fe8($2)` (33rd of 41 such), after "av_init"; patch/peq_player.c COLD_DROP, tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x422734	0x4	mplayer_main	`lui $4, 0x89` (26th of 37 such), after "xit}"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x423314	0x4	mplayer_main	`lw $4, -0x4fd0($21)` (14th of 17 such), after "key_events"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42331c	0x4	mplayer_main	`sw $5, 0x14($4)`, after "key_events"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x423634	0x4	mplayer_main	2nd of 2 calls to pthread_create, after "touch /tmp/notsupport"; patch/peq_player.c preload_spawn, tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42aa14	0x4	sub_42aa0c	`lui $16, 0xb0`, before the only call to pthread_mutex_lock; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42aa20	0x4	sub_42aa0c	`addiu $16, $16, -0x5270`, before the only call to pthread_mutex_lock; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42aa84	0x4	sub_42aa0c	`lw $4, 0x28($16)` (4th of 5 such), before the only call to sub_485f2c; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42aa98	0x4	sub_42aa0c	`sw $zero, 0x28($16)` (2nd of 7 such); tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42b1c4	0x4	mplayer_seek	the only call to hci_dac_mute, after "seek_audio_reset"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bad0	0x4	gapless_preload_thread	`sw $2, 0x28($16)` (2nd of 4 such), after "lavf"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42bb78	0x4	gapless_preload_thread	`sw $4, 0x1fe8($2)` (1st of 2 such), after "lavf"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42bb7c	0x4	gapless_preload_thread	`lui $2, 0xb1` (8th of 14 such), after "lavf"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42bbe0	0x4	gapless_preload_thread	`sw $3, 0x1fe8($2)` (3rd of 5 such), before 1st of 2 calls to sub_4a6864, after "lavf"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42bc04	0x4	gapless_preload_thread	`move $2, $zero`, after "lavf"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42bc4c	0x4	gapless_preload_thread	`sw $3, 0x1fe8($2)` (4th of 5 such), before 3rd of 3 calls to sub_44661c, after "lavf"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42bc74	0x4	gapless_preload_thread	`sw $3, 0x1fe8($2)` (5th of 5 such), before 2nd of 2 calls to sub_4a6864, after "lavf"; tools/m1plus.py PLAYER_PROFILE
+hciplayer	0x42bc94	0x4	gapless_preload_thread	`sw $zero, 0x28($16)` (9th of 9 such), after "lavf"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42bfbc	0x4	mcl_command_handler	`bnez $2, +291 words` (2nd of 16 such), after "get_cache_buffer"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42c0c8	0x4	mcl_command_handler	`beqz $3, +9 words` (2nd of 2 such), after "get-music-info"; tools/m1plus.py PLAYER_PROFILE
 hciplayer	0x42c0ec	0x4	mcl_command_handler	`sw $2, 0x1c($sp)`, after "get-music-info"; tools/m1plus.py PLAYER_PROFILE
