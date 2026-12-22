@@ -20151,6 +20151,13 @@ if is_m1plus:
     for query,offset in (('Title',0),('晴天+(Live)',30),('q'*63,0)):
         want=[f'{BRAINZ}release/?query={query}&limit=30&offset={offset}&fmt=json'.encode()]
         assert cd_url(0x505eac,'release',query,offset,'/tmp/o')==want==cd_url(0x505eac,'release',query,offset,'/tmp/o',patched=False); passed()
+    # the release's cover, asked for by the id MusicBrainz's reply gave
+    ARCHIVE=b'https://coverartarchive.org/'
+    want=[ARCHIVE+f'release/{MBID}?fmt=json'.encode()]
+    assert cd_url(0x505cc0,MBID,'/tmp/o')==want==cd_url(0x505cc0,MBID,'/tmp/o',patched=False); passed()
+    for n in (238,239,300,4000):
+        want=f'release/{"i"*n}?fmt=json'.encode()[:255]
+        assert cd_url(0x505cc0,'i'*n,'/tmp/o')==[ARCHIVE+want],n; passed()
     for n in (170,210,300,4000):
         want=f'recording?release={"i"*n}&limit=150&offset=0&fmt=json'.encode()[:255]
         assert cd_url(0x505db0,'i'*n,0,'/tmp/o')==[BRAINZ.encode()+want],n; passed()

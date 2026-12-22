@@ -397,9 +397,9 @@ longer finds no match. Device check, with a disc: its details and list show the 
 
 A reply also wrote outside buffers two other ways. gnudb's `TTITLE<n>` and `EXTT<n>` index an array with `n` unchecked,
 and fewer `EXTT` lines than titles made V2.3 free, and clear, past the `EXTT` array. `CD_RIP` passes over a line whose
-`n` isn't 0 to 98 and gives `EXTT` an array of every track. Two MusicBrainz lookups, by release id and by name, printed
-their path into 0x100 bytes of stack; it is cut there. Device check, with a disc: its track list shows every title, and
-MusicBrainz's search still answers.
+`n` isn't 0 to 98 and gives `EXTT` an array of every track. Two MusicBrainz lookups, by release id and by name, and the
+request for a release's cover printed their path into 0x100 bytes of stack; it is cut there. Device check, with a disc:
+its track list shows every title, MusicBrainz's search still answers and its cover arrives.
 
 ### Set Time Manually
 

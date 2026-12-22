@@ -7,7 +7,7 @@
 #define CD_TEXT 0x80 /* the rip thread's title buffer, and each field of a disc's details */
 #define CD_NAME 0x40 /* each stack buffer of extractSongName's three callers */
 #define CD_TRACKS 99 /* the most a CD has; gnudb numbers them from 0 */
-#define CD_URL 0x100 /* the stack buffer of a MusicBrainz lookup's path */
+#define CD_URL 0x100 /* the stack buffer of a MusicBrainz or cover request's path */
 
 /* src's first len bytes (or up to its NUL) into dst's n, cut between UTF-8 characters. */
 static unsigned rip_cut(char *dst, const char *src, unsigned len, unsigned n) {
@@ -127,7 +127,8 @@ void *ringnav_rip_extt(void *list, unsigned size) {
     return list ? list : calloc(CD_TRACKS, sizeof(char *));
 }
 
-/* The MusicBrainz lookups' sprintf of their path: cut to its buffer. */
+/* The sprintf of a request's path, in MusicBrainz's lookups and the release's cover: cut to its
+ * buffer. */
 int ringnav_rip_url(char *path, const char *fmt, const char *a, unsigned b, unsigned c) {
     return snprintf(path, CD_URL, fmt, a, b, c);
 }

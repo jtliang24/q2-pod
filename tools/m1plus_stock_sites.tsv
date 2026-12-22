@@ -169,6 +169,9 @@ demo	0x4f1fb4	0x4	parsecdentryfile	the load of $25 for 3rd of 3 calls to realloc
 demo	0x4f1fb8	0x4	parsecdentryfile	3rd of 3 calls to realloc, after "EXTT"; tools/m1plus.py CALL_SITES
 demo	0x4f4928	0x4	sub_4f4554	the only call to extractSongName, after "CD Info========================"; tools/m1plus.py CALL_SITES
 demo	0x50142c	0x4	sub_501390	the only call to mcl_tidalStartPlayer; patch/m1plus_offsets.inc TIDAL_ID_REG
+demo	0x505d24	0x4	sub_505cc0	`addiu $16, $sp, 0x420`, before the only call to sprintf; tools/m1plus.py CALL_SITES
+demo	0x505d30	0x4	sub_505cc0	the load of $25 for the only call to sprintf; tools/m1plus.py CALL_SITES
+demo	0x505d34	0x4	sub_505cc0	the only call to sprintf; tools/m1plus.py CALL_SITES
 demo	0x505e1c	0x4	sub_505db0	`addiu $16, $sp, 0x420`, before the only call to sprintf; tools/m1plus.py CALL_SITES
 demo	0x505e2c	0x4	sub_505db0	the load of $25 for the only call to sprintf; tools/m1plus.py CALL_SITES
 demo	0x505e30	0x4	sub_505db0	the only call to sprintf; tools/m1plus.py CALL_SITES
