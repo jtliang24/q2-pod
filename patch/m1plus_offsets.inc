@@ -1167,5 +1167,6 @@ extern unsigned char m1_return_latch;
  * its setting Left, Centred or 1.x (NP_1X): the Q2's switches are unported */
 #define M1_CD_RIP_DIR 0x530ec8u /* the rip thread's output folder helper (m1plus_cd_rip.c) */
 #define M1_CD_DTITLE 0xa130d8u  /* gnudb's DTITLE of the disc parseCdInfo reads */
+#define M1_CD_KEY_VALUE 0x4f1b40u /* extractKeyValue, a gnudb line's key and value */
 #define NP_PAGE_BAR "playing_page_original"
 #define NP_LAYOUTS 3

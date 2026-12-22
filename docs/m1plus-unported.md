@@ -395,6 +395,12 @@ The same code copied a disc's names into fixed buffers elsewhere with no bound: 
 the list at any length, but MusicBrainz is searched and matched with the 63-byte cut, so a disc whose title or artist is
 longer finds no match. Device check, with a disc: its details and list show the names, and MusicBrainz's cover arrives.
 
+A reply also wrote outside buffers two other ways. gnudb's `TTITLE<n>` and `EXTT<n>` index an array with `n` unchecked,
+and fewer `EXTT` lines than titles made V2.3 free, and clear, past the `EXTT` array. `CD_RIP` passes over a line whose
+`n` isn't 0 to 98 and gives `EXTT` an array of every track. Two MusicBrainz lookups, by release id and by name, printed
+their path into 0x100 bytes of stack; it is cut there. Device check, with a disc: its track list shows every title, and
+MusicBrainz's search still answers.
+
 ### Set Time Manually
 
 V2.3's `datetime_page` has two text-selector views in a `slide_view`; it isn't the Q2's `manualtime_page`. In Knob: Volume

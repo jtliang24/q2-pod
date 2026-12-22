@@ -20046,6 +20046,117 @@ if is_m1plus:
     assert cd_release('b'*300)=='b'*127; passed()
     assert cd_release('周'*60)=='周'*42; passed()
 
+    # gnudb's TTITLE<n> and EXTT<n> index parsecdentryfile's two arrays with the reply's n, and init_cdtrackdata then
+    # frees one entry of each per TTITLE. No reply writes outside them; an ordinary disc's reads as before.
+    class CdFileMachine(RipMachine):
+        """V2.3's reader of a gnudb reply, the reply's lines and the heap answered here, each block between guards."""
+        def __init__(self,root,patched=True):
+            super().__init__(root,patched); self.lines=[]; self.blocks={}; self.token=0
+            for n in ('strtok@GLIBC_2.0','strcmp@GLIBC_2.0','strdup@GLIBC_2.0','strcat@GLIBC_2.0','atoi@GLIBC_2.0',
+                      'strtol@GLIBC_2.0','realloc@GLIBC_2.0','calloc@GLIBC_2.0','fclose@GLIBC_2.2'):
+                self.handlers[syms[n]]='c:'+n.split('@')[0]
+        def block(self,n,fill=0xbb):
+            at=self.alloc(n+32)+16; self.blocks[at]=n; self.u.mem_write(at-16,b'\xaa'*(n+32))
+            if n: self.u.mem_write(at,bytes([fill])*n)
+            return at
+        def guards(self):
+            for at,n in self.blocks.items():
+                assert bytes(self.u.mem_read(at-16,16))==b'\xaa'*16 and bytes(self.u.mem_read(at+n,16))==b'\xaa'*16,'outside a block'
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')[2:]; a,b=[u.reg_read(r) for r in REGS[:2]]
+            def number(at):  # as glibc's, saturating
+                digits=re.match(rb'\s*([-+]?\d+)?',self.raw(at))[1]
+                return max(-0x80000000,min(0x7fffffff,int(digits or 0)))
+            def copy(data): at=self.block(len(data)+1); u.mem_write(at,data+b'\0'); return at
+            if name=='fopen': ret=0x2000000
+            elif name=='fclose': ret=0
+            elif name=='fgets': ret=a if self.lines else 0; u.mem_write(a,self.lines.pop(0)[:b-1]+b'\0') if ret else None
+            elif name=='strtok':
+                at=a or self.token; rest=self.raw(at); skip=len(rest)-len(rest.lstrip(self.raw(b))); at+=skip; rest=rest[skip:]
+                ret=at if rest else 0; end=next((i for i,c in enumerate(rest) if c in self.raw(b)),len(rest)); self.token=at+end
+                if end<len(rest): u.mem_write(at+end,b'\0'); self.token+=1
+            elif name=='strcmp': x,y=self.raw(a),self.raw(b); ret=(x>y)-(x<y)
+            elif name=='strcat': u.mem_write(a+len(self.raw(a)),self.raw(b)+b'\0'); ret=a
+            elif name in ('atoi','strtol'): ret=number(a)
+            elif name=='strdup': ret=copy(self.raw(a))
+            elif name=='calloc': ret=self.block(a*b,0)
+            elif name=='realloc':
+                assert not a or a in self.blocks,'realloc of no block'
+                ret=self.block(b) if 0<b<0x10000 else 0  # a size of 0 frees; a huge one fails
+                if a and (ret or not b):
+                    old=self.blocks.pop(a)
+                    if ret: u.mem_write(ret,bytes(u.mem_read(a,min(old,b)))) if min(old,b) else None
+            elif name=='free':
+                assert not a or a in self.blocks,'free of no block'
+                self.guards(); self.blocks.pop(a,None); ret=0
+            else: return super().hook(u,address,size,unused)
+            self.returns(ret,clobber=True)
+        def parse(self,lines):
+            """(DISCID, DTITLE, DYEAR, DGENRE, the TTITLEs, the EXTTs, EXTD, PLAYORDER) of a reply, then freed."""
+            self.lines=[x.encode()+b'\n' for x in lines]+[b'.\n']; out=self.alloc(0x24)
+            self.call(address=0x4f1bf0,args=(out,self.string('/tmp/info.xmcd'),0,0),gap=0,count=2000000)
+            self.guards(); disc=[self.get(out+4*i) for i in range(9)]; count=disc[8]
+            def text(at): assert not at or at in self.blocks,'not a string'; return self.raw(at).decode() if at else None
+            def array(at):
+                assert not at or at in self.blocks
+                got=[text(self.get(at+4*i)) for i in range(min(count,self.blocks[at]//4))] if at else []
+                while got and got[-1] is None: got.pop()
+                return got
+            read=(text(disc[0]),text(disc[1]),disc[2],text(disc[3]),array(disc[4]),array(disc[5]),text(disc[6]),text(disc[7]))
+            self.call(address=0x4f2050,args=(out,0,0,0),gap=0,count=2000000); self.guards()
+            return read,count
+    def cd_read(lines,patched=True):
+        with tempfile.TemporaryDirectory() as d: return CdFileMachine(pathlib.Path(d).resolve(),patched).parse(lines)
+    head=['DISCID=1a2b3c4d','DTITLE=Artist / Album','DYEAR=1999','DGENRE=Rock']
+    tail=['EXTD=notes','PLAYORDER=']
+    def disc_read(titles,extts,count,lines):
+        got=cd_read(head+lines+tail)
+        assert got==(('1a2b3c4d','Artist / Album',1999,'Rock',titles,extts,'notes',''),count),got
+        passed()
+    # an ordinary disc, as stock reads it
+    ordinary=['TTITLE0=One','TTITLE1=周杰伦 / 晴天  ','TTITLE2=Three','EXTT0=a','EXTT1=b','EXTT2=c']
+    assert cd_read(head+ordinary+tail)==cd_read(head+ordinary+tail,False)
+    disc_read(['One','周杰伦 / 晴天','Three'],['a','b','c'],3,ordinary)
+    # two lines for one track are one title, the last track a CD can have is kept
+    disc_read(['One,continued'],[],1,['TTITLE0=One,','TTITLE0=continued'])
+    last=[None]*98+['Last']
+    disc_read(last,last,99,['TTITLE98=Last','EXTT98=Last'])
+    # a line naming no track of a CD is passed over
+    for n in ('-1','-2','-1000000','99','100','1073741823','1073741824','2147483647','99999999999','-2147483648'):
+        for key in ('TTITLE','EXTT'):
+            disc_read(['One','Two'],['a'],2,['TTITLE0=One','EXTT0=a',f'{key}{n}=bad','TTITLE1=Two'])
+    # fewer EXTT lines than tracks, more, and in any order: init_cdtrackdata frees only what was read
+    disc_read(['One','Two','Three'],['a'],3,['TTITLE0=One','TTITLE1=Two','TTITLE2=Three','EXTT0=a'])
+    disc_read(['One'],['a'],1,['TTITLE0=One','EXTT5=f','EXTT0=a'])
+    disc_read(['One','Two','Three'],['a',None,'c'],3,['TTITLE0=One','TTITLE1=Two','TTITLE2=Three','EXTT2=c','EXTT0=a'])
+
+    # The MusicBrainz lookups sprintf their path, with a release id or a title from a reply, into 0x100 bytes of
+    # stack: it is cut there, and an ordinary request is stock's.
+    class CdUrlMachine(RipMachine):
+        def __init__(self,root,patched=True):
+            super().__init__(root,patched); self.urls=[]; self.handlers[0x5052c0]='c:get'
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address,'')!='c:get': return super().hook(u,address,size,unused)
+            self.urls.append(self.raw(u.reg_read(REGS[0]))); self.returns(1,clobber=True)
+    def cd_url(address,*args,patched=True):
+        with tempfile.TemporaryDirectory() as d:
+            m=CdUrlMachine(pathlib.Path(d).resolve(),patched)
+            assert m.call(address=address,args=(*[m.string(a) if isinstance(a,str) else a for a in args],0,0,0)[:4],gap=0,count=200000)==1
+            return m.urls
+    BRAINZ='https://musicbrainz.org/ws/2/'
+    MBID='f205627f-b70a-409d-adbe-66289b614e80'
+    for offset in (0,150):
+        want=[f'{BRAINZ}recording?release={MBID}&limit=150&offset={offset}&fmt=json'.encode()]
+        assert cd_url(0x505db0,MBID,offset,'/tmp/o')==want==cd_url(0x505db0,MBID,offset,'/tmp/o',patched=False); passed()
+    for query,offset in (('Title',0),('晴天+(Live)',30),('q'*63,0)):
+        want=[f'{BRAINZ}release/?query={query}&limit=30&offset={offset}&fmt=json'.encode()]
+        assert cd_url(0x505eac,'release',query,offset,'/tmp/o')==want==cd_url(0x505eac,'release',query,offset,'/tmp/o',patched=False); passed()
+    for n in (170,210,300,4000):
+        want=f'recording?release={"i"*n}&limit=150&offset=0&fmt=json'.encode()[:255]
+        assert cd_url(0x505db0,'i'*n,0,'/tmp/o')==[BRAINZ.encode()+want],n; passed()
+        want=f'release/?query={"q"*n}&limit=30&offset=0&fmt=json'.encode()[:255]
+        assert cd_url(0x505eac,'release','q'*n,0,'/tmp/o')==[BRAINZ.encode()+want],n; passed()
+
 # A card app's page (patch/addon.c, docs/internals.md's Q2SPOT/1): each level a request on the app's
 # browse socket, sent and read on a pthread.
 class BrowseMachine(NetMachine):

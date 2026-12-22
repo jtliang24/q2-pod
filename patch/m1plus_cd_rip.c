@@ -6,6 +6,8 @@
 
 #define CD_TEXT 0x80 /* the rip thread's title buffer, and each field of a disc's details */
 #define CD_NAME 0x40 /* each stack buffer of extractSongName's three callers */
+#define CD_TRACKS 99 /* the most a CD has; gnudb numbers them from 0 */
+#define CD_URL 0x100 /* the stack buffer of a MusicBrainz lookup's path */
 
 /* src's first len bytes (or up to its NUL) into dst's n, cut between UTF-8 characters. */
 static unsigned rip_cut(char *dst, const char *src, unsigned len, unsigned n) {
@@ -105,4 +107,27 @@ int ringnav_rip_pgrep(char *cmd, unsigned n, const char *fmt, const char *path) 
     unsigned at = len < sizeof pattern ? sh_quoted(cmd, n, "pgrep -a -f \"%s\"", pattern) : 0;
     (void)fmt; /* pgrep -a -f '<the pattern>' */
     return at ? (int)at : snprintf(cmd, n, ":");
+}
+
+/* parsecdentryfile's extractKeyValue: the reader indexes its two arrays with the n of gnudb's
+ * TTITLE<n> and EXTT<n> unchecked, so a line numbering no track of a CD loses its key and is passed
+ * over. */
+void ringnav_rip_key(char *line, char **key, char **value) {
+    const char *n;
+    ((void (*)(char *, char **, char **))M1_CD_KEY_VALUE)(line, key, value);
+    if (!*key) return;
+    n = strstr(*key, "TTITLE") ? *key + 6 : strstr(*key, "EXTT") ? *key + 4 : 0;
+    if (n && (unsigned)strtol(n, 0, 10) >= CD_TRACKS) *key = "";
+}
+
+/* Its realloc of the EXTT array, to the line's n + 1 entries, the new ones unset, while
+ * init_cdtrackdata frees one for each TTITLE: a zeroed array of every track instead. */
+void *ringnav_rip_extt(void *list, unsigned size) {
+    (void)size;
+    return list ? list : calloc(CD_TRACKS, sizeof(char *));
+}
+
+/* The MusicBrainz lookups' sprintf of their path: cut to its buffer. */
+int ringnav_rip_url(char *path, const char *fmt, const char *a, unsigned b, unsigned c) {
+    return snprintf(path, CD_URL, fmt, a, b, c);
 }

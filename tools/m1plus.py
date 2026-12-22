@@ -400,7 +400,15 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
                    (0x5307ec, 0x0320f809, 'ringnav_rip_text'), (0x530800, 0x0320f809, 'ringnav_rip_text'),
                    (0x530eb0, 0x0320f809, 'ringnav_rip_text'),
                    (0x53038c, 0x27be0a00, None), (0x530408, 0xafa20ac4, None), (0x530440, 0xafa20acc, None),
-                   (0x4e7f64, 0x8e300004, None)),
+                   (0x4e7f64, 0x8e300004, None),
+                   # The replies' other writes. parsecdentryfile indexes two arrays with a gnudb line's number: its
+                   # bal to extractKeyValue drops a line no CD has, and its realloc of the EXTT array makes one of
+                   # every track. Two MusicBrainz lookups sprintf their path into 0x100 bytes of stack. Pinned: the lw
+                   # of realloc and of sprintf, and each path's buffer (addiu $s0,$sp,0x420).
+                   (0x4f1d38, 0x0411ff81, 'ringnav_rip_key'), (0x4f1fb8, 0x0320f809, 'ringnav_rip_extt'),
+                   (0x505e30, 0x0320f809, 'ringnav_rip_url'), (0x505f38, 0x0320f809, 'ringnav_rip_url'),
+                   (0x4f1fb4, 0x8f99f8b4, None), (0x505e2c, 0x8f99f650, None), (0x505f34, 0x8f99f650, None),
+                   (0x505e1c, 0x27b00420, None), (0x505f20, 0x27b00420, None)),
         # Cover accept: preserve its native thumbnail and also save the JPEG beside the song.
         'COVER_SAVE': ((0x539710, 0x0320f809, 'm1plus_cover_save'),),
         # mclNextSong's bal to the shuffle pick (0x5d1fa0).

@@ -164,8 +164,17 @@ demo	0x4eeff8	0x4	loadAlbumList	`ori $2, $zero, 0xff01`, before 2nd of 4 calls t
 demo	0x4ef424	0x4	createPlayListItem	`lw $2, 0x0($2)`; tools/m1plus.py createPlayListItem
 demo	0x4efaf8	0x4	importPlayList	the load of $25 for the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
 demo	0x4efafc	0x4	importPlayList	the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
+demo	0x4f1d38	0x4	parsecdentryfile	the only call to extractKeyValue, after "DISCID"; tools/m1plus.py CALL_SITES
+demo	0x4f1fb4	0x4	parsecdentryfile	the load of $25 for 3rd of 3 calls to realloc, after "EXTT"; tools/m1plus.py CALL_SITES
+demo	0x4f1fb8	0x4	parsecdentryfile	3rd of 3 calls to realloc, after "EXTT"; tools/m1plus.py CALL_SITES
 demo	0x4f4928	0x4	sub_4f4554	the only call to extractSongName, after "CD Info========================"; tools/m1plus.py CALL_SITES
 demo	0x50142c	0x4	sub_501390	the only call to mcl_tidalStartPlayer; patch/m1plus_offsets.inc TIDAL_ID_REG
+demo	0x505e1c	0x4	sub_505db0	`addiu $16, $sp, 0x420`, before the only call to sprintf; tools/m1plus.py CALL_SITES
+demo	0x505e2c	0x4	sub_505db0	the load of $25 for the only call to sprintf; tools/m1plus.py CALL_SITES
+demo	0x505e30	0x4	sub_505db0	the only call to sprintf; tools/m1plus.py CALL_SITES
+demo	0x505f20	0x4	sub_505eac	`addiu $16, $sp, 0x420`, before the only call to sprintf; tools/m1plus.py CALL_SITES
+demo	0x505f34	0x4	sub_505eac	the load of $25 for the only call to sprintf; tools/m1plus.py CALL_SITES
+demo	0x505f38	0x4	sub_505eac	the only call to sprintf; tools/m1plus.py CALL_SITES
 demo	0x509470	0x4	online_loadexlyric	the load of $25 for the only call to mclIsUtf8WithoutBOM, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py mclIsUtf8WithoutBOM
 demo	0x50a890	0x4	online_lyricthd	`bnez $2, +7 words` (2nd of 3 such), before 1st of 3 calls to com163_obtainlyric, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
 demo	0x50a8b4	0x4	online_lyricthd	2nd of 3 calls to com163_obtainlyric, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
