@@ -8265,3 +8265,11 @@ Right; list positions kept; the accent cycle (Burgundy, Mountain Green); the Kno
 back after the enum move; the phone link's headset controls; the logo from `.q2`; and the card
 apps: the store's files under `.q2/store`, and apps installed under 2.0.5 still shown as installed
 and launching.
+
+**Device check (V0DKm, Dec 21, q2remote):** no findings. The build booted after the scratch move with
+the Knob, Mono Audio, accent and Shortcut settings kept. Home showed its seven rows without Pinned App
+and kept its place; Mono Audio cycled Off, Both, Left, Right; the accent cycled its eight 2.0.6 values.
+On mount, Deck, File Browser and Podcasts moved into `.q2/apps` and every record into `.q2/store/apps`;
+Podcasts and File Browser launched from there with their data, Soloify and Utilities from the card
+root, and the App Store showed Deck with an update and File Browser installed. The boot logo and the
+phone link's headset controls are left to a check by hand. Screen Off was restored to 1 min.
