@@ -90,6 +90,13 @@ static inline int edit_set_select(void *edit, unsigned start, unsigned end) {
     return model ? text_edit_set_select(model, start, end) : 0x10; /* RET_BAD_PARAMS, as V1.32's */
 }
 #endif
+#if !defined(edit_get_cursor) && defined(text_edit_get_cursor)
+/* V2.3 has none either: AWTK's, the text model's cursor (kb_cursor.c, 2.0.6) */
+static inline unsigned edit_get_cursor(void *edit) {
+    void *model = edit ? *(void **)((char *)edit + 0xbc) : 0;
+    return model ? text_edit_get_cursor(model) : 0;
+}
+#endif
 #ifndef slide_menu_scroll_to_prev
 static inline int slide_menu_scroll_to_prev(void *w) {
     (void)w;

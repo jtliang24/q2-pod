@@ -20,7 +20,7 @@ int ringnav_playlist_delete(void *ctx, event_t *event) {
     info.ms = 0;
     getFormatString("msg_delplaylist", info.text, 0x200);
     if (confirm_over(info.text, "Delete", 1) != 10) return 0; /* the tray, as the Q2 playlist delete's */
-    unsigned n = vector_size(chosen), rows = deque_size(list);
+    unsigned n = cstl_vector_size(chosen), rows = deque_size(list);
     int ok = 0;
     char sql[256];
     if (lib_db_open(&db, "PRAGMA busy_timeout=500")) goto done; /* waits out a reader, as upstream's delete */

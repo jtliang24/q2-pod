@@ -127,6 +127,7 @@ void vol_paint(widget_t *top, canvas_t *canvas) {
         area = (rect_t){ 0, from, I(win, W_W), to - from };
         bar = (rect_t){ I(slider, W_X), y + (I(slider, W_H) - bh) / 2, I(slider, W_W), bh };
         text = (rect_t){ 0, ty, area.w, I(times, W_H) };
+        lo = hi = progress = bar; /* unread: no card rules or times beside the bar (custom, beside 0) */
 #else
         widget_t *slider = st.np_slider, *times = st.np_elapsed;
         int dy = I(st.np_win, W_Y) - I(top, W_Y), y = dy + I(slider, W_Y),

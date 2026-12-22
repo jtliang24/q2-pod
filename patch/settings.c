@@ -1228,8 +1228,9 @@ static int setting_click(void *ctx, event_t *event) {
     const option_t *o = option_of(T, i);
     unsigned mask = o && o->values ? o->values : ~0u;
     if (M1PLUS && i == SETTING_ACCENT) {
-        /* Graphite through Red, then the theme's own accent. */
-        static const int next[] = { 1, 2, 3, 4, 5, 6, 8, 0, 10, MINIMAL_ACCENT, 11, 9 };
+        /* accent_pick.c's order but Custom, whose editor is unported, then the theme's own accent;
+         * a retired accent (Plum, Green, Pink, Red) moves on to Burgundy. */
+        static const int next[] = { 1, 2, 3, 4, 5, 12, 12, 0, 12, MINIMAL_ACCENT, 12, 12, 13, 9, 0 };
         _Static_assert(sizeof next / sizeof *next == ACCENT_N, "one per ACCENTS row");
         do {
             int v = *value >= ACCENT_N ? *value + 1 : next[*value];

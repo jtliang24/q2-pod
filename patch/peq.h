@@ -321,9 +321,11 @@ typedef struct {
 } xfeed_dsp;
 void xfeed_reset(xfeed_dsp *d, int rate);
 void xfeed_run(xfeed_dsp *d, float *audio, unsigned frames, int want);
+#endif
 /* Night Listening's filter (night_listening.c): one for every instance, so a track change keeps the
  * lift. */
 #define NL_LEVELS 3 /* Off, Low, High */
+#if !M1PLUS /* hciplayer's filter, with Crossfeed's */
 typedef struct {
     double heard;     /* the level heard, as mean square */
     float lift, room; /* what it asks for, and the most the peaks allow */
