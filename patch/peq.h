@@ -545,10 +545,6 @@ enum {
     POD_DISC_HEADS, /* Library & Folders' Disc Headings: discs.c disc_head, on by default */
     POD_TIME24H,    /* Date & Time's 24-Hour: stock's g_time24h_flag (SYSSET TIME24H), clock.c */
     POD_BT_AUTO,    /* Bluetooth's Auto Reconnect (headset_bt_autolink), on unless the key is 0 */
-#if M1PLUS
-    POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
-    POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
-#endif
     /* Appearance's Hide Genres to Hide Upload Scrobbles: the Library's other rows (home.c
      * ringnav_localmusic); Search, Shuffle, Artists, Albums, Songs, Playlists and Update Library
      * always show. Podcasts and Audiobooks in MEDIA's order. */
@@ -570,6 +566,10 @@ enum {
     POD_HIDE_FAV,
     POD_NIGHT_LISTENING, /* Playback: 0 Off, 1 Low, 2 High (night_listening.c) */
     POD_REDUCE_MOTION, /* Appearance: nothing moves by itself (docs/internals.md, Reduce Motion) */
+#if M1PLUS /* last, so the Q2's rows keep their numbers in the suites, which read this enum without the #if */
+    POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
+    POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
+#endif
     POD_COUNT
 };
 int pod_value(int i);

@@ -375,8 +375,6 @@ static const struct {
              { 0, 0 },               /* Disc Headings */
              { 0, 0 },               /* 24-Hour */
              { &bt_auto, "BTAUTO" }, /* Auto Reconnect: no row, but headset_bt_autolink reads it */
-             { &st.knob_mode, "KNOB" },
-             { &st.knob_reverse, "KNOBDIR" },
 #else
              { &st.crossfeed, "CROSSFEED" },
              { &split_on[0], "SPLITARTISTS" },
@@ -403,7 +401,12 @@ static const struct {
              { &st.private_session, 0 },
              { &hide_lib[14], "HIDEFAV" },
              { M1PLUS ? 0 : &st.night_listening, M1PLUS ? 0 : "NIGHTLISTEN" },
-             { &reduce_motion, "REDUCEMOTION" } };
+             { &reduce_motion, "REDUCEMOTION" },
+#if M1PLUS
+             { &st.knob_mode, "KNOB" },
+             { &st.knob_reverse, "KNOBDIR" },
+#endif
+};
 _Static_assert(sizeof pods / sizeof *pods == POD_COUNT, "a pods row per row");
 /* STANDBYLIMIT 3 stays 24 h. Cycle through 12 h (4) between 8 h and 24 h. */
 static const unsigned char standby_next[] = { 1, 2, 4, 0, 3 };
@@ -530,10 +533,6 @@ void pod_text(int i) {
         { N_("Disc Headings") },
         { N_("24-Hour") },
         { N_("Auto Reconnect") },
-#if M1PLUS
-        { N_("Knob: Volume"), N_("Knob: Navigation") },
-        { N_("Knob Up: List Up"), N_("Knob Up: List Down") },
-#endif
         { N_("Hide Genres") },
         { N_("Hide Era") },
         { N_("Hide Ratings") },
@@ -552,6 +551,10 @@ void pod_text(int i) {
         { N_("Hide Favourites") },
         { N_("Night Listening: Off"), N_("Night Listening: Low"), N_("Night Listening: High") },
         { N_("Reduce Motion") },
+#if M1PLUS
+        { N_("Knob: Volume"), N_("Knob: Navigation") },
+        { N_("Knob Up: List Up"), N_("Knob Up: List Down") },
+#endif
     };
     if (!sg.pod_label[i]) return; /* its row has gone (setting_gone) */
     _Static_assert(sizeof names / sizeof *names == POD_COUNT, "a names entry per row");
