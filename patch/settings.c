@@ -849,12 +849,13 @@ int ringnav_btrows(widget_t *win, void *ctx) {
     if (!bt_linkstatus || bt__recv_pageflag) return result;
     if (!headset_phone_link()) {
         widget_t *label = list_row_core(view, 0, 0, 0, 315, 0);
-        widget_t *button = P(label, W_PARENT), *item = P(button, W_PARENT);
+        /* M1 Plus: V2.3's row is the label's list_item itself, the button's parent the list */
+        widget_t *button = P(label, W_PARENT), *item = M1PLUS ? button : P(button, W_PARENT);
         widget_set_text_utf8(label, tr("Headset Button Test"));
         widget_on(button, EVT_CLICK, button_test_click, label);
         widget_on(label, EVT_DESTROY, setting_gone, label);
-        widget_resize(item, I(item, W_W), 78);
-        widget_restack(item, 8);
+        widget_resize(item, I(item, W_W), BT_ROW_H);
+        widget_restack(item, 4 + ours);
     }
     btmeta_row(view);
     if (sg.airpods.word) airpods_rows(view);

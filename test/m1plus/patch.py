@@ -23811,6 +23811,12 @@ if is_m1plus:  # from a row's click (the switch's, the search's), as V2.3 rebuil
     m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,via_row=True)
     assert texts()==['Resume on Connect','Control Device Volume']
     assert [m.nodes[named(m,m.top,NAMES['VIEW_BLUETOOTH'])]['children'].index(r) for r in rows]==[4,5]; passed()
+    # A headset linked: Headset Button Test follows ours, a row of the list's height; the list keeps its own size and place
+    m=QueueMachine(); m.byte(syms['bt_linkstatus'],1)
+    m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,cls=lambda:m)
+    view=m.settings_view; lv=m.get(view+O['W_PARENT'])
+    assert texts()==['Resume on Connect','Control Device Volume','Headset Button Test'] and m.get(view+O['W_H'])==240  # node()'s
+    assert m.nodes[lv]['children']==[view] and m.nodes[view]['children'].index(rows[2])==6 and m.get(rows[2]+O['W_H'])==O['BT_ROW_H']; passed()
 
 # Lock screen (docs/internals.md#lock-screen). The picture list gains the six built-ins between
 # stock's default and the card images, once however often it is rebuilt, and a picked built-in
