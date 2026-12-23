@@ -8424,3 +8424,28 @@ Home, Albums, Cover Flow and a playlist's 2x2 showed the right pictures or none.
 
 Found on the way, not fixed: an Ogg file with very large artwork takes its full 10 s to give none each
 time its row shows, and the list's other covers wait for it.
+
+## Unported queue: the rebuilt libraries (Dec 23)
+
+| Item | Commits | What it does |
+|---|---|---|
+| Tests | 15c8595a, b581be97 | the third-party suite runs on an M1 build, and checks BusyBox's links, the boot scripts and the player's SQL |
+| Libraries | e916b88d | the M1 installs the Q2's 22 rebuilt files ([third-party.md](third-party.md)) |
+
+- **HTTPS with a wrong clock works again.** 2.0.0-m1.1 dropped the code that stopped stock's curl checking
+  certificate dates, as the Q2's rebuilt curl doesn't check them, but the M1 still had stock's. With the clock at 2020-01-01, the App
+  Store's check failed on V0FIm and succeeds on V0FOm.
+- **Room.** The rootfs image grows by 786,432 bytes and keeps 544,768 over `ROOTFS_FREE_MIN`.
+- **A group shows its first song's text, not its last.** SQLite 3.55 picks the first row of a `GROUP BY`
+  where 3.19 picked the last, on the Q2 too. An album of several artists can show another of them, and a genre
+  another spelling. Its songs and ratings are the same.
+
+Dev build: `work/unported/i9g` = `V0FOm`, `update.bin` sha256 `916852fa…`.
+
+Checks: all 26 M1 gates passed on `V0FOm` (`thirdparty` is new), and the Q2 `update.tar` is byte-identical to 2.0.7's.
+
+Device check (Dec 23, V0FOm): passed, no findings. Over q2remote: Wi-Fi scan, disconnect and rejoin;
+HTTPS with the clock wrong; Update Local Music gives the same 492 rows; playlist import, Move Up/Down and
+Repair Playlist from a list row's hold menu; covers, also the very large ones; two restarts. By hand: touch, knob and
+buttons, a full power-off with the clock kept, Bluetooth, USB storage and USB DAC, the card out and in, and a new
+Wi-Fi network. Tidal, AirPlay, lyrics and scrobbling are still to be checked on these libraries.
