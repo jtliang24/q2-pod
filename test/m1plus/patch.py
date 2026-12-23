@@ -24461,12 +24461,18 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     assert click(1)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     m.mock('navigator_back')
     for value,name in ((5,'Shuffle'),(4,'Rated Albums'),(12,'Rated Artists'),(7,'Playlists'),(1,'Artists'),(2,'Albums'),(8,'Podcasts'),
-                       (9,'Audiobooks'),(11,'None'),(3,'Favourites')):
+                       (9,'Audiobooks'),(13,'Sleep Timer'),(11,'None'),(3,'Favourites')):
         m.calls=[]; m.call(address=payload_syms['shortcut_pick'],args=(value,m.event,0,0),gap=0)
         assert [(w[1],m.text(w[3])) for w in m.calls if w[0]=='write_int_config']==[(value,'SHORTCUT')] and did(m,'navigator_back')
         assert texts()[1]=='Shortcut: '+name,name
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=6)
-    assert texts()==['Favourites','Shuffle','Rated Albums','Rated Artists','Playlists','Artists','Albums','Podcasts','Audiobooks','None'],texts()
+    assert texts()==['Favourites','Shuffle','Rated Albums','Rated Artists','Playlists','Artists','Albums','Podcasts','Audiobooks','Sleep Timer','None'],texts()
+    passed()
+    # Sleep Timer (2.0.0): V2.3 has no sleepshutdown_page; its timer is Power's first slide.
+    CONFIG.clear(); CONFIG['SHORTCUT']='13'; d=Machine(); CONFIG.clear()
+    assert d.text(d.call(address=payload_syms['ipod_home_shortcut'],args=(0,0,0,0),gap=0))=='Sleep Timer'
+    d.calls=[]; d.call(address=payload_syms['home_shortcut_open'],args=(0,d.event,0,0),gap=0)
+    assert [(d.text(c[1]),c[2]) for c in d.calls if c[0]=='navigator_to_with_context']==[('systemset/powermanager_page',0)]
     passed()
     # Appearance: Home cycles Split, Full and Carousel, saved; Theme's preset is Split, saved only when it changes.
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)

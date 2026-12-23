@@ -101,7 +101,7 @@ to its [progress](m1plus-progress.md) section.
 | Smart Wi-Fi's `wifiplay=1` and `wifi_hold=1` for card apps | 2.0.0 | `smart_wifi.c`, caps words `wifiplay` and `wifihold` (`5aff2e2a`, `914bd63b`, `4e979bd3`) | Planned. With Smart Wi-Fi |
 | Card apps' lists as Cover Flow | 2.0.0 | `2b7cd0ee` | Planned. The code is shared; it needs a check in portrait, with touch and Back, before the M1 advertises `covers` |
 | Centred Now Playing filling the screen, on its cover's colour | 2.0.0 | `np_centred.c` (`0692b462`, `4e917d4b`), `NP_CENT_*` | Planned. The M1's Now Playing is its own page (`m1plus_np_view.c`), and the `NP_CENT_*` names are Q2-only |
-| Shortcut: the Sleep Timer | 2.0.0 | `SHORTCUT_SLEEP` (`429a9295`) | Planned. The M1's Shortcut picker has no Sleep Timer row (`shortcut_pick.c`'s `#if !M1PLUS`). It already defaults to Playlists, and a saved Games shortcut still resolves to Favourites (`theme_engine.c`) |
+| Shortcut: the Sleep Timer | 2.0.0 | `SHORTCUT_SLEEP` (`429a9295`) | Ported; device check pending. Set Shortcut to Sleep Timer: Home opens Power on its timer slide, and Back returns to Home with the timer set |
 | Bluetooth's Auto Reconnect row | 2.0.0 | `POD_BT_AUTO`, `BTAUTO`, `headset_bt_autolink` (`8d1e461f`) | Planned. The M1 stores `BTAUTO` and its headset code reads it, but `m1plus_nav_btrows.c` adds no row |
 | Auto-shutdown's 15 min to 1 h times | 2.0.0 | `setsavepower_time`, `SHUTDOWN_*` (`cba09d3d`) | Planned. V2.3's `setsavepower_time` is at `0x4d8134`, and its label table at `0x74fe6c`. V2.3's page has five fixed rows from its asset, so the new times need rows of their own |
 | Go to Artist and Artist info by album artist | 2.0.0 | `MORE_ARTIST_ROW` (`9b71dbfc`) | Planned. V2.3's ⋯ page row is still to be mapped |
@@ -495,7 +495,7 @@ These parts of upstream's Classic wait for it, and have no row of their own:
 
 1.6.5 and 1.6.7 add three Shortcuts (stored values 7 to 9): Playlists opens the Library's list, Podcasts and Audiobooks the
 card's folders. Since 1.9.4 the Shortcut row opens a picker (`shortcut_pick.c`): on the M1 it lists Favourites, Shuffle, Rated
-Albums, Playlists, Artists, Albums, Podcasts, Audiobooks and None, then the card's apps and games.
+Albums, Playlists, Artists, Albums, Podcasts, Audiobooks, Sleep Timer and None, then the card's apps and games.
 A stored Games, or no key, reads as Favourites. Card apps and games are chosen by id (`SHORTCUT_APP`),
 shown while the card has them. Playlists opens V2.3's `playlist_page`, and Podcasts and Audiobooks open the folder view's entry, as the Library's
 rows do. None hides Home's Shortcut row, and Carousel keeps its card.

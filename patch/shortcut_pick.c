@@ -48,9 +48,7 @@ void shortcut_rows(widget_t *view, int sub) {
 #endif
                                            8,
                                            9,
-#if !M1PLUS
                                            SHORTCUT_SLEEP,
-#endif
                                            SHORTCUT_NONE };
     const char *chosen = pinned ? pinned_app() : shortcut_app();
     int s = pinned ? (*chosen ? SHORTCUT_APP : SHORTCUT_NONE) : shortcut(), slots[APPS_MAX];

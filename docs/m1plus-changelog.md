@@ -20,6 +20,7 @@ Upstream's changes are in that file.
   - Appearance: **Display → Appearance** has **Reduce Motion**, which stops page slides, the Now Playing slide and the Home and Cover Flow glides.
   - Appearance: **Display → Appearance → Light Mode** and **Display → Night Shift** now open a page, with **Auto From** and **Auto Until** times for **Auto**. In **Knob: Navigation** the knob sets a time.
   - Appearance: after you come back from a page opened from **Display → Appearance**, such as **Home Screen**, its rows show a change again. They kept their old text.
+  - Home: **Shortcut** can be **Sleep Timer**, which opens the timer under **Power**.
   - Screen: the screen dims for the last 3 seconds before it turns off. A touch then only wakes it; the knob and buttons wake it and do their usual action.
   - Chapters: the program that reads a file's chapters has a memory limit, so a very large cover in the file can't use up the player's memory.
   - System: the open-source libraries and programs that Q2 Pod replaces, among them OpenSSL, curl, SQLite, BusyBox and wpa_supplicant, are now rebuilt from current releases on the M1 Plus too. HTTPS works again when the clock is wrong. An album or a genre whose songs differ in artist or spelling now shows its first song's, not its last's.
