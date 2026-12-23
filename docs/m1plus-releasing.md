@@ -43,8 +43,9 @@ About's **CFW. Version** row shows the name, and **FW. Version** the tag.
 
    Packaging builds twice and compares `update.bin` byte for byte. It validates the first
    build: the manifest's model, release, tag, update repo, stock input and splash; the archive against
-   V2.3's updater rule; then `peq`, `build --build`, `patch`, `boot`, `playback`, `m4b` and `ldac`. It
-   writes `update.bin`, `release-notes.md` and `release.json`. It uses no network.
+   V2.3's updater rule; then `peq`, `build --build`, `patch`, `boot`, `playback`, `m4b`, `faults`, `ldac` and `thirdparty`. It
+   writes `update.bin`, `release-notes.md` and `release.json`. It uses no network once the third-party
+   components are cached ([third-party.md](third-party.md#the-build-step)).
 3. Flash `m1plus/update.bin` from the output through the menu updater, run the device checklist, and
    stay on it: stock's `update.bin` is only for a catastrophic error (the roadmap's loop).
 4. Upload a draft, check it on GitHub, then publish:

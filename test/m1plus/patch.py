@@ -8599,7 +8599,7 @@ if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no pl
                     for sql in self.text(b).split(';'):
                         self.sql.append(sql)
                         if self.fail and sql.startswith(self.fail): raise sqlite3.OperationalError('injected write failure')
-                        # The firmware's SQLite 3.19.3 refuses this; the host's (3.39 and later) runs it.
+                        # Stock's SQLite 3.19.3 refuses this; the host's and the build's (3.39 and later) run it.
                         if re.search(r'\bhaving\b',sql,re.I) and not re.search(r'\bgroup\s+by\b',sql,re.I):
                             raise sqlite3.OperationalError('a GROUP BY clause is required before HAVING')
                         cur=self.db.execute(sql)

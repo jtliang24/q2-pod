@@ -565,6 +565,14 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert manifest['changed_assets'][TAG_C] == dict(original_sha256=sha(tag_old), sha256=sha(tag_new))
     tag_segment = segments(tag_new)[-1][1]
     assert tag_segment[0] == 1 and tag_segment[2] == 0x30000 and tag_segment[4:7] == (48, 48, 5)
+    # The rebuilt third-party components (tools/thirdparty.py, docs/third-party.md): every file it installs is the
+    # one the manifest records, in place of stock's.
+    import thirdparty
+    rebuilt = manifest['thirdparty']['files']
+    assert set(rebuilt) == {path for entries in thirdparty.INSTALL.values() for path in entries}
+    for rel, record in rebuilt.items():
+        assert sha(read('rootfs.squashfs', rel)) == record['sha256'] != record['original_sha256'], rel
+        assert sha(read('stock.squashfs', rel)) == record['original_sha256'], rel
     # q2video: an ELF with the stock binaries' ABI flags (nan2008, o32, mips32r2).
     helper = read('rootfs.squashfs', HELPER)
     assert sha(helper) == manifest['q2video_sha256'] and helper[:4] == b'\x7fELF'
@@ -2251,6 +2259,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]} | {
         raw_ui + p for p in changed_ui} | {'release/assets/default/raw/strings/en_US.bin'}  # english_ui's pages, relabel's labels
+    import thirdparty
+    replaced |= {path for entries in thirdparty.INSTALL.values() for path in entries}  # the rebuilt components
     logo = xx+'logo.jpg'
     with tempfile.TemporaryDirectory(prefix='m1-rootfs-') as tmp:
         trees = {}
@@ -2379,14 +2389,6 @@ def validate_assets(directory):
     for rel in ('usr/bin/shairport', 'release/bin/libawtk.so', 'usr/lib/libasound.so.2.0.0'):
         old = read('stock.squashfs', rel)
         assert read('rootfs.squashfs', rel) == zero_pdr(old, rel) != old, rel
-    # The rebuilt third-party components (tools/thirdparty.py, docs/third-party.md): every file it installs is the
-    # one the manifest records, in place of stock's.
-    import hashlib, thirdparty
-    rebuilt = manifest['thirdparty']['files']
-    assert set(rebuilt) == {path for entries in thirdparty.INSTALL.values() for path in entries}
-    for rel, record in rebuilt.items():
-        assert hashlib.sha256(read('rootfs.squashfs', rel)).hexdigest() == record['sha256'] != record['original_sha256'], rel
-        assert hashlib.sha256(read('stock.squashfs', rel)).hexdigest() == record['original_sha256'], rel
     player = read('rootfs.squashfs', 'usr/bin/hciplayer')
     assert zero_pdr(player, 'hciplayer') == player
     # Every stock UI asset with Chinese text is given in English (english_ui), the edited ones after their edit.

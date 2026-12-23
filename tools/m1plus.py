@@ -924,7 +924,7 @@ M1PLUS_PORTS = {
 #   STOCK_BY_ADDRESS and the stock_call_ stubs (99d35f4f, cf1e0a9c): the M1's stock calls stay direct casts
 #     (compile_common), with about 158 KB of room under SCRATCH;
 #   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
-#     demo's alone (PDR_M1PLUS); its rootfs has 1.4 MB over ROOTFS_FREE_MIN;
+#     demo's alone (PDR_M1PLUS); its rootfs has 0.5 MB over ROOTFS_FREE_MIN, with the rebuilt third-party files in;
 #   the build summary's room line: m1plus.build prints none.
 # 1.9.2's (NP_TICK is unported above; LABELS' msg_lowarn and msg_actionnotsupport are in M1_LABELS, V2.3's en_US.bin
 # holding both with the Q2's old text):
@@ -948,7 +948,8 @@ M1PLUS_PORTS = {
 #   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link); g_backlight_time: a zero stub, read only by
 #     the unported screen dim.
 #   LABELS' local_fav and fav (Favourites): not M1_LABELS', as the M1's Library has no Favourites row.
-#   thirdparty.py's WPA_RECONNECT: the M1 runs stock's wpa_supplicant (Smart Wi-Fi is unported).
+#   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join;
+#     nothing makes its /run/q2-wifi-first (Smart Wi-Fi is unported).
 #   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
 # 2.0.7's (BT_PROMPT, BT_PAIR_CODE and tools_fix_kana_combining_marks are unported above):
 #   PINYIN_APPENDS, DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's library and queue
@@ -2312,13 +2313,6 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     def cat(path): return subprocess.check_output(['unsquashfs', '-cat', str(sq), path])
     raw_demo = cat('release/bin/demo')
     (out/'libc-2.28.so').write_bytes(cat('lib/libc-2.28.so'))
-    # peq.h tls_untimed writes OpenSSL 1.1.1f's SSL_CTX->param (0x100) and its ->flags (0xc) itself, as
-    # build.py audits on the Q2: V2.3's rootfs has the same 1.1.1f, and these must still read those fields.
-    for lib, fn, at, word in (('libssl.so.1.1', 'SSL_CTX_get0_param', 4, 0x8c820100),         # lw v0, 0x100(a0)
-                              ('libcrypto.so.1.1', 'X509_VERIFY_PARAM_set_flags', 0, 0x8c86000c)):  # lw a2, 0xc(a0)
-        data = cat('usr/lib/'+lib); (out/lib).write_bytes(data)
-        address = symbols(out/lib)[fn+'@@OPENSSL_1_1_0']
-        check(struct.unpack_from('<I', data, address + at)[0] == word, f'{lib}: {fn} layout changed')
     from ipod import imagemagick, patch_word, sized_art
     import m1plus_ipod
     m1plus_names(sq, out)  # every V2.3 name the payload uses is in V2.3's rootfs
@@ -2687,6 +2681,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         target = out/'clear'/n; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
         p = swap_inode(p, path.encode(), target)
         changed_assets[path] = dict(original_sha256=sha(original), sha256=sha(data))
+    # Shanling's outdated OpenSSL, curl, zlib and the rest, rebuilt from upstream (docs/third-party.md), as build.py's
+    from thirdparty import install as install_thirdparty
+    p, thirdparty = install_thirdparty(p, out, cat, swap_inode, sq)
     pseudo.write_bytes(p)
     (out/'empty').mkdir(exist_ok=True)
     newsq = out/'rootfs.squashfs'
@@ -2717,7 +2714,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         update_sha256=sha(out_archive.read_bytes()), rootfs_sha256=sha(newsq.read_bytes()),
         kernel_sha256=sha(blobs['recovery-update/xImage']), patch_bytes=len(payload), ring_step_pixels=RING_STEP,
         audio_extension_calls=[dict(address=hex(a), original=f'{o:#010x}', replacement=hex(n)) for name, a, o, n in call_site_words(True, ps) if name == 'AUDIO_EXTENSION_CALLS' and n != o],
-        version=version, **({'release': m1_release[0]} if m1_release else {}), dev=dev, **({'dev_count': dev_count} if dev else {}), update_repo=M1_REPO, peq=audio, bluealsa_sha256=sha(bluealsa), q2video_sha256=sha((out/'q2video').read_bytes()), q2boot_sha256=sha((out/'q2boot').read_bytes()), **({'q2remote_sha256': sha((out/'q2remote').read_bytes())} if dev else {}), compact_code=compact_code, changed_assets=changed_assets, logo_sha256=sha(logo_data), logo_source=logo_source,
+        version=version, **({'release': m1_release[0]} if m1_release else {}), dev=dev, **({'dev_count': dev_count} if dev else {}), update_repo=M1_REPO, peq=audio, bluealsa_sha256=sha(bluealsa), q2video_sha256=sha((out/'q2video').read_bytes()), q2boot_sha256=sha((out/'q2boot').read_bytes()), **({'q2remote_sha256': sha((out/'q2remote').read_bytes())} if dev else {}), compact_code=compact_code, changed_assets=changed_assets, thirdparty=thirdparty, logo_sha256=sha(logo_data), logo_source=logo_source,
         patch_symbols={n:hex(v) for n,v in ps.items() if n.startswith('stock_')},
         tools={t:run(t,'--version').splitlines()[0] for t in ['clang','ld.lld','llvm-objcopy']} |
               {'imagemagick': imagemagick('-version', data=b'').decode().splitlines()[0]})

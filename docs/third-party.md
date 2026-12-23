@@ -1,6 +1,6 @@
 # Third-party components
 
-Shanling built the rootfs's open-source libraries and programs years before V1.39 shipped: its OpenSSL is from March 2020, its libpng from 2009. `tools/thirdparty.py` rebuilds eight of them from upstream releases and `tools/build.py` installs the results in place of stock's, under stock's own file names, so every symlink and every program's `DT_NEEDED` reaches the new copy. Nothing prebuilt is committed: the script fetches pinned sources, checks their SHA-256, compiles them and caches the output under `~/.cache/q2-thirdparty`.
+Shanling built the rootfs's open-source libraries and programs years before V1.39 shipped: its OpenSSL is from March 2020, its libpng from 2009. `tools/thirdparty.py` rebuilds eight of them from upstream releases and `tools/build.py` installs the results in place of stock's (`tools/m1plus.py` in the M1 Plus's V2.3, whose stock files are V1.39's but for BusyBox's build date), under stock's own file names, so every symlink and every program's `DT_NEEDED` reaches the new copy. Nothing prebuilt is committed: the script fetches pinned sources, checks their SHA-256, compiles them and caches the output under `~/.cache/q2-thirdparty`.
 
 | Component      | Stock            | Rebuilt                | Files replaced                                                                                     |
 | -------------- | ---------------- | ---------------------- | -------------------------------------------------------------------------------------------------- |
@@ -25,7 +25,7 @@ The toolchain's own glibc is only linked against: the rootfs keeps stock's. The 
 
 ## The build step
 
-`install` in `tools/thirdparty.py`, called from `tools/build.py` just before the rootfs is packed:
+`install` in `tools/thirdparty.py`, called from `tools/build.py` and `tools/m1plus.py` just before the rootfs is packed:
 
 1. builds each component in `INSTALL` (with its dependencies) unless the cache has it, stripping each file;
 2. unpacks the stock rootfs and runs `check_abi` (below), stopping the build on any problem;
@@ -45,7 +45,7 @@ python3 test/thirdparty.py BUILD QEMU_MIPSEL  # the replaced programs and librar
 
 `check_abi` reads every ELF file in the stock rootfs with `readelf`: its flags and FP ABI, its `DT_NEEDED` and run path, and its dynamic symbols. For each replacement it requires stock's flags and FP ABI. Then, with the replacements in place, it resolves every file's undefined symbols through its `DT_NEEDED` closure, as `ld.so` does: a versioned import (`curl_easy_init@CURL_OPENSSL_4`) must find that version, and an imported data object must keep its size (a copy relocation would truncate it). Problems stock already has (a plugin that imports from its host program, `libbtctl.so`'s undeclared GLib imports) are subtracted, so what is left is what a replacement broke. Any problem stops the build with the file and symbol.
 
-`test/thirdparty.py` then runs the results under `qemu-mipsel`: each program's version, `busybox --list` against stock's, its output against stock's ([BusyBox](#busybox)), `ld.so --list` on demo, hciplayer, bluetoothd, bluealsa, wpa_supplicant, ntpdate, shairport and ffmpeg, a libpng and zlib program, SQLite's FTS3 and R\*Tree, and an FFmpeg decode, stack, scale and encode like the payload's art paths. For TLS, the curl tool built beside libcurl verifies every host the firmware's own requests go to (GitHub and the asset host a download is redirected to, Last.fm, ListenBrainz, and lyrics' and covers' hosts) against `/etc/scrobble-ca.pem`, and refuses a wrong host, a self-signed certificate and example.com, whose root that bundle does not pin (against the host's bundle it verifies).
+`test/thirdparty.py` then runs the results under `qemu-mipsel`: each program's version, `busybox --list` against stock's, its output against stock's ([BusyBox](#busybox)), its mode and links, its shell's parse of every script in the rootfs, `ld.so --list` on demo, hciplayer, bluetoothd, bluealsa, wpa_supplicant, ntpdate, shairport and ffmpeg, a libpng and zlib program, SQLite's FTS3 and R\*Tree and the player's own SQL, and an FFmpeg decode, stack, scale and encode like the payload's art paths. For TLS, the curl tool built beside libcurl verifies every host the firmware's own requests go to (GitHub and the asset host a download is redirected to, Last.fm, ListenBrainz, and lyrics' and covers' hosts) against `/etc/scrobble-ca.pem`, and refuses a wrong host, a self-signed certificate and example.com, whose root that bundle does not pin (against the host's bundle it verifies).
 
 ## Components
 

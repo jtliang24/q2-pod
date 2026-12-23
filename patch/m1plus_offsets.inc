@@ -824,9 +824,9 @@ static inline int arc_out(int r, int y) {
 /* The playlist editor's tick (ple_tick) at the end of a compact row, before the scroll bar */
 #define PLE_TICK_X 284
 #define PLE_ROW_H LIB_PITCH
-/* ple_mutate's temporary id. V2.3's libsqlite3 is 3.19.3, which refuses HAVING without GROUP BY ("a
- * GROUP BY clause is required before HAVING"), so Move Up/Down said "Could not save playlist": a CASE
- * gives NULL at the top id instead, which ple_number refuses as the Q2's empty result is */
+/* ple_mutate's temporary id. Stock V2.3's libsqlite3, 3.19.3, refuses HAVING without GROUP BY ("a
+ * GROUP BY clause is required before HAVING"); a CASE runs on it and on the build's rebuilt SQLite alike,
+ * and gives NULL at the top id, which ple_number refuses as the Q2's empty result is */
 #define PLE_TEMP_ID_SQL                                                                                \
     "select case when ifnull(max(id),100)<2147483647 then max(100,ifnull(max(id),100))+1 end "         \
     "from playlist"
