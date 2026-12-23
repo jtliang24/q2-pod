@@ -3,17 +3,46 @@
  * are. */
 #if M1PLUS
 #ifndef PEQ_HOST
+/* Whether stock's finder makes art of src: a picture it needn't hold whole, a PNG of 1 MiB at most
+ * and in colour (its reader has none for greyscale), a JPEG of 6 MiB at most. */
+static int finder_takes(const char *src) {
+    int w, h, one, kind = picture_scan(src, &w, &h, &one);
+    if (kind != PICTURE_PNG) return kind && !big_picture(src) && file_size(src) <= 6 << 20;
+    unsigned char type = 0; /* IHDR's colour type */
+    void *f = fopen(src, "rb");
+    if (f && (fseek(f, 25, 0) || fread(&type, 1, 1, f) != 1)) type = 0;
+    if (f) fclose(f);
+    return type & 2 && !big_picture(src) && file_size(src) <= 1 << 20;
+}
+/* Whether one of the names the finder tries ahead of the folder's other pictures is there for it:
+ * the track's own, cover and folder. */
+static int finder_has_named(const char *track) {
+    static const char *const ends[] = { ".jpeg", ".jpg", ".png" };
+    const char *slash = strrchr(track, '/'), *dot = strrchr(track, '.');
+    if (!slash) return 0;
+    int folder = (int)(slash - track), base = dot > slash ? (int)(dot - track) : 1023;
+    char src[1024];
+    for (unsigned i = 0; i < 9; ++i) {
+        const char *end = ends[i % 3];
+        int n = i < 3 ? snprintf(src, sizeof src, "%.*s%s", base, track, end)
+                      : snprintf(src, sizeof src, "%.*s/%s%s", folder, track,
+                                 i < 6 ? "cover" : "folder", end);
+        if (n < (int)sizeof src && finder_takes(src)) return 1;
+    }
+    return 0;
+}
 /* toolsGetExternCover's entry, so for Now Playing (whose file Home shows), the Albums grid (its own
  * call after grid_cover's too) and Folder view's folder row, which keeps what it finds: none beside
- * a cover or folder image stock would hold whole. The finder's probe refuses that one, and the
- * finder would take the folder's next picture, a back cover, in its place. Counted in art_refused,
- * so an Albums row goes on to ffmpeg. */
+ * a cover or folder image stock would hold whole, unless a smaller picture of the names the finder
+ * tries first is there too. The finder's probe refuses the big one, and with no other of those
+ * names the finder would take the folder's next picture, a back cover, in its place. Counted in
+ * art_refused, so an Albums row goes on to ffmpeg. */
 static int kept_from_stock(const char *src);
 static int kept(const char *src, const char *dst, int w, int h, unsigned *left) {
     return kept_from_stock(src);
 }
 int ringnav_extern_cover(const char *track, const char *dst, int w, int h) {
-    return beside_art(track, dst, w, h, 0, 0, kept)
+    return beside_art(track, dst, w, h, 0, 0, kept) && !finder_has_named(track)
                ? 0
                : stock_extern_cover_trampoline(track, dst, w, h);
 }
@@ -22,9 +51,9 @@ int ringnav_extern_cover(const char *track, const char *dst, int w, int h) {
  * and Coverflow's hold too (V2.3 has no player cover lock), so the folder images and ffmpeg run
  * with it dropped, as grid_cover's ffmpeg does: the paths are the thread's own. Stock's finder runs
  * under it, after a cover or folder image stock would hold whole went to ffmpeg (ff_big), as
- * coverflow_player_cover orders them. One ffmpeg can't make leaves the finder nothing
- * (ringnav_extern_cover), then a smaller cover or folder image, the track's own picture, or none.
- */
+ * coverflow_player_cover orders them. One ffmpeg can't make leaves the finder a smaller picture of
+ * the names it tries first or nothing (ringnav_extern_cover), then a cover or folder image it can't
+ * read, the track's own picture, or none. */
 int m1plus_player_cover(const char *track, const char *dst, int w, int h) {
     unsigned left = FF_WAIT_MS; /* every ffmpeg in all, as coverflow_player_cover's */
     pthread_mutex_unlock((void *)parse_cover_mutex);

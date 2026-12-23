@@ -431,9 +431,7 @@ static int grid_cover(const char *track, const char *dst, int w, int h, int albu
         if (refused == art_refused && !ogg) return 0;
     }
     pthread_mutex_unlock((void *)parse_cover_mutex);
-    /* the M1's finder passes over a small cover or folder image beside a big one too */
-    ok = M1PLUS && album && beside_art(track, dst, w, h, 0, &left, ff_thumb);
-    if (!ok) ok = ff_run(track, dst, w, h, &exited, &left);
+    ok = ff_run(track, dst, w, h, &exited, &left);
     pthread_mutex_lock((void *)parse_cover_mutex);
     if (!ok && exited && miss && !access(track, 4)) miss[n++ % 1024] = key;
     return ok;

@@ -18955,7 +18955,9 @@ if is_m1plus:
             name=self.handlers.get(address,'').split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=None
             if name=='pthread_mutex_lock': assert a not in self.held,'locked twice'; self.held.append(a)
             elif name=='pthread_mutex_unlock': assert self.held and self.held.pop()==a,'not the last lock taken'
-            elif name=='toolsGetExternCover': assert self.held==[self.P],'the finder without its lock'
+            elif name=='toolsGetExternCover':
+                assert self.held==[self.P],'the finder without its lock'
+                if self.extern=='folder': self.took=self.finder(self.text(a)); ret=int(self.took is not None)
             elif name in ('fork','waitpid'):
                 assert not self.held,'ffmpeg under a lock'
                 if name=='fork':
@@ -18978,6 +18980,15 @@ if is_m1plus:
             elif name=='stock_thumbnailer': self.thumbs.append(self.text(a)); ret=1
             if ret is None: return super().hook(u,address,size,unused)
             self.seen.append(name); self.returns(ret,clobber=True)
+        def finder(self,track):
+            """The picture V2.3's finder takes: the track's name, cover and folder first (0x5ef798 to 0x5ef978), then the
+            folder's others, passing over one its probe refuses, one over 1 MiB (PNG) or 6 MiB (JPEG) or a greyscale PNG."""
+            folder,_,base=track.rpartition('/'); here=[p.rpartition('/')[2] for p in self.files if p.rpartition('/')[0]==folder]
+            named=[stem+end for stem in (base.rpartition('.')[0],'cover','folder') for end in ('.jpeg','.jpg','.png')]
+            for n in [n for n in named if n in here]+[n for n in here if n not in named and n.endswith(('.jpeg','.jpg','.png'))]:
+                data=self.files[folder+'/'+n]
+                if data[:2]==b'\x89P' and max(struct.unpack('>II',data[16:24]))<=1024 and data[25]&2 and len(data)<=1<<20: return n
+                if data[:2]==b'\xff\xd8' and (data[21]==0xc0 or max(struct.unpack('>HH',data[25:29]))<=1024) and len(data)<=6<<20: return n
         def under(self,fn,track='01.mp3'):
             """fn as its caller makes it, under parse_cover_mutex, which it gives back held."""
             self.held=[self.P]; ret=self.cover(track,fn); assert self.held==[self.P],self.held
@@ -19004,22 +19015,35 @@ if is_m1plus:
     # One that hangs is killed once the call's 10 s are spent, and no other starts.
     m=CoverLockMachine({'cover.jpg':whole},b'',hang=True); began=m.now
     assert m.under('m1plus_player_cover')==(0,['cover.jpg'],0) and m.killed and 10000<=m.now-began<11000,m.now-began; passed()
-    # A cover.jpg ffmpeg can't make, beside a back.jpg the finder would take: the small folder.jpg, else the track's own
-    # picture, else none, in Now Playing (whose file Home shows) and in the Albums grid, V2.3's own thread from its lock
-    # through its own call of the finder to its unlock.
-    BACK={'cover.jpg':whole,'back.jpg':fits}; path='/mnt/mmc/A/01.mp3'
-    for files,makes,want in ((BACK,[],(0,['cover.jpg','cover.jpg','01.mp3'],0)),(BACK,['01.mp3'],(1,['cover.jpg','cover.jpg','01.mp3'],0)),
-                             (dict(BACK,**{'folder.jpg':fits}),['folder.jpg'],(1,['cover.jpg','cover.jpg','folder.jpg'],0))):
-        m=CoverLockMachine(files,extern=1); m.makes=makes; assert m.under('m1plus_player_cover')==want,(makes,m.ffmpeg,m.seen); passed()
-        m=CoverLockMachine(files,extern=1); m.makes=makes; m.dst='/mnt/mmc/.sldp/x0.jpg'
+    # A cover.jpg ffmpeg can't make, beside a back.jpg the finder would take: a small picture of the names the finder tries
+    # first is still the finder's; else the track's own picture, else none, in Now Playing (whose file Home shows) and in
+    # the Albums grid, V2.3's own thread from its lock through its own call of the finder to its unlock. A file of such a
+    # name the finder would pass over too (no picture, a greyscale PNG, one too long) isn't one: Now Playing's ffmpeg has it.
+    BACK={'cover.jpg':whole,'back.jpg':fits}; path='/mnt/mmc/A/01.mp3'; rgb=bytearray(png_head(640,640)); rgb[25]=2; rgb=bytes(rgb)
+    twice=['cover.jpg','cover.jpg']
+    for more,makes,took,playing,grid in (({},[],None,(0,twice+['01.mp3'],0),(0,['cover.jpg','01.mp3'],0)),
+            ({},['01.mp3'],None,(1,twice+['01.mp3'],0),(1,['cover.jpg','01.mp3'],0)),
+            *(({n:data},[],n,(1,['cover.jpg'],1),(1,['cover.jpg'],1)) for n,data in (('folder.jpg',fits),('01.jpg',fits),('01.jpeg',fits),
+              ('cover.jpeg',fits),('folder.jpeg',fits),('cover.png',rgb),('01.png',rgb),('folder.png',rgb))),
+            *(({n:data},[n],None,(1,twice+[n],0),(0,['cover.jpg','01.mp3'],0)) for n,data in (('folder.jpg',b'no picture'*9),
+              ('folder.png',png_head(640,640)),('folder.png',rgb+bytes(1<<20)),('folder.jpg',fits+bytes(6<<20)))),
+            ({'02.jpg':fits},[],None,(0,twice+['01.mp3'],0),(0,['cover.jpg','01.mp3'],0))):
+        m=CoverLockMachine(dict(BACK,**more),extern='folder'); m.took=None; m.makes=makes
+        assert (m.under('m1plus_player_cover'),m.took)==(playing,took),(more.keys(),makes,m.ffmpeg,m.took,m.seen); passed()
+        m=CoverLockMachine(dict(BACK,**more),extern='folder'); m.took=None; m.makes=makes; m.dst='/mnt/mmc/.sldp/x0.jpg'
         m.thread(0x4ddef0,0x4ddf5c,S0=m.string(path),S2=m.string(m.dst),S3=100)
-        assert (m.u.reg_read(UC_MIPS_REG_S1),m.ffmpeg,m.seen.count('toolsGetExternCover'))==want and (m.dst in m.files)==want[0],(makes,m.ffmpeg,m.seen); passed()
+        assert ((m.u.reg_read(UC_MIPS_REG_S1),m.ffmpeg,m.seen.count('toolsGetExternCover')),m.took)==(grid,took),(more.keys(),makes,m.ffmpeg,m.took,m.seen); passed()
     # Folder view's folder row, V2.3's thread likewise: the finder first, then the songs' embedded art. No ffmpeg runs, and
-    # back.jpg isn't kept as the folder's picture; a folder with no such cover is still the finder's.
-    for files,found,want in ((BACK,1,(1,0,1)),(BACK,0,(0,0,1)),({'cover.jpg':fits,'back.jpg':fits},1,(1,1,0)),({'back.jpg':fits},1,(1,1,0))):
-        m=CoverLockMachine(files,extern=1); m.found=found; m.scope_tree={'/mnt/mmc/A':[('01.mp3',8)]}
+    # back.jpg isn't kept as the folder's picture; a small cover.jpg beside a big one is, and a folder with no big one is
+    # the finder's.
+    small={'cover.jpg':fits,'back.jpg':fits}; huge=png_head(4000,4000)
+    for files,found,took,want in ((BACK,1,None,(1,0,1)),(BACK,0,None,(0,0,1)),(small,1,'cover.jpg',(1,1,0)),({'back.jpg':fits},1,'back.jpg',(1,1,0)),
+            *((dict(small,**big),0,'cover.jpg',(1,1,0)) for big in ({'folder.png':huge},{'folder.jpg':whole},{'cover.png':huge})),
+            (dict(BACK,**{'01.jpg':fits}),0,'01.jpg',(1,1,0))):
+        m=CoverLockMachine(files,extern='folder'); m.took=None; m.found=found; m.scope_tree={'/mnt/mmc/A':[('01.mp3',8)]}
         m.thread(0x4df08c,0x4df0cc,S1=m.string(path),S3=m.string('/mnt/mmc/.downpic/fd_x.jpg'),S7=1)
-        assert (m.u.reg_read(UC_MIPS_REG_FP),m.seen.count('toolsGetExternCover'),m.seen.count('toolsGetAlbumCover'))==want and not m.ffmpeg,(files.keys(),found,m.seen); passed()
+        got=m.u.reg_read(UC_MIPS_REG_FP),m.seen.count('toolsGetExternCover'),m.seen.count('toolsGetAlbumCover')
+        assert (got,m.took)==(want,took) and not m.ffmpeg,(files.keys(),found,m.took,m.seen); passed()
     # A track's embedded picture, through stock's toolsGetAlbumCover: one of 1024 px is stock's thumbnailer's; one over it
     # never gets there, and the track goes to ffmpeg, in the grids and Folder view (GRID_COVER), Now Playing's thread
     # (its lock, the call, the folder's finder, its unlock) and Cover Flow (album_art, which takes the lock itself).
@@ -19105,19 +19129,52 @@ if is_m1plus:
             self.fifth=self.alloc(4); self.shim=self.alloc(48); f=payload_syms['ff_thumb']; hi,lo=(self.fifth+0x8000)>>16,self.fifth&0xffff
             for i,w in enumerate((0x27bdffe0,0xafbf001c,0x3c080000|hi,0x8d080000|lo,0xafa80010,0x3c190000|f>>16,0x37390000|f&0xffff,0x0320f809,0,0x8fbf001c,0x03e00008,0x27bd0020)):
                 self.word(self.shim+4*i,w)
-    m=FfTurnMachine(out=b'jpeg'); got=[]; m.second=lambda: got.append(m.ask(100))
-    assert m.ask(10000,1)[0]==1 and got==[(0,100,0)] and m.ffmpeg==['b.jpg'],(got,m.ffmpeg); passed()
+    m=FfTurnMachine(out=b'jpeg'); got=[]; m.second=lambda: got.append((*m.ask(100),m.get(payload_syms['ff_busy'])))
+    assert m.ask(10000,1)[0]==1 and got==[(0,100,0,1)] and m.ffmpeg==['b.jpg'],(got,m.ffmpeg); passed()
     assert m.ask(10000,1)[0]==1 and m.ffmpeg==['b.jpg']*2; passed()
     m=FfTurnMachine(out=b'jpeg'); m.word(payload_syms['ff_busy'],1); m.until=m.now+180
     ret,took,left=m.ask(3000,1); assert ret==1 and took==200 and 2700<=left<=2800 and m.ffmpeg==['b.jpg'],(ret,took,left); passed()
     m=FfTurnMachine({'cover.jpg':whole},b'jpeg'); m.word(payload_syms['ff_busy'],1); kills=m.get(payload_syms['ff_kills'])
-    ret,took,left=m.ask(3000,1); assert (ret,left,m.ffmpeg)==(0,0,[]) and 3000<=took<3020 and m.get(payload_syms['ff_kills'])==kills+1,(ret,took,left); passed()
+    ret,took,left=m.ask(3000,1); assert (ret,left,m.ffmpeg,m.get(payload_syms['ff_busy']))==(0,0,[],1) and 3000<=took<3020 and m.get(payload_syms['ff_kills'])==kills+1,(ret,took,left); passed()
     m=FfTurnMachine({'cover.jpg':whole},b'jpeg'); m.word(payload_syms['ff_busy'],1); began=m.now  # with stock's lock, given back
-    assert m.under('m1plus_player_cover')[:2]==(0,[]) and 10000<=m.now-began<10100; passed()
+    assert m.under('m1plus_player_cover')[:2]==(0,[]) and 10000<=m.now-began<10100 and m.get(payload_syms['ff_busy'])==1; passed()  # still the first's
     for how in (dict(out=b'',hang=True),dict(out=b'',stuck=True),dict(out=None)):  # killed; killed and never reaped; no fork
         stuck=how.pop('stuck',False); m=FfTurnMachine(**how); m.stuck=stuck
         assert m.ask(1000,1)[0]==0 and m.killed==(m.out is not None); passed()
         m.stuck=m.hang=False; m.out=b'jpeg'; assert m.ask(1000,1)[0]==1,how; passed()
+    # A playlist's 2x2 (playlist_art.c) takes the same turn: its worker, over a playlist of two albums Cover Flow has art
+    # for, waits for a running ffmpeg, starts its own once that ends and gives the turn back; with its 10 s spent it starts
+    # none and leaves the turn the other's.
+    class TileMachine(FfTurnMachine):
+        PAY=('thread_lower','art_strike','card_space','lib_db_open','thumb_within')
+        def __init__(self,**kw):
+            super().__init__({'/mnt/mmc/.coverflow':b''},b'jpeg',**kw); self.src='2x2'; self.busy=[]
+            for n in self.PAY: self.handlers[payload_syms[n]]='tile:'+n
+            self.handlers[syms['sqlite3_exec']]='tile:exec'; self.handlers[syms['sqlite3_close']]='tile:close'
+            self.job=self.alloc(28); self.word(self.job,self.string('Mix')); self.word(self.job+4,3)
+            self.word(payload_syms['pl'],self.job); self.word(payload_syms['pl']+4,1)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,''); a,b,c,d=[u.reg_read(r) for r in REGS]
+            if name.startswith('tile:'):
+                name=name[5:]; ret=int(name=='card_space')
+                if name=='lib_db_open': self.word(a,0xdb)
+                elif name=='thumb_within': self.files[self.text(b)]=b'small'; ret=1
+                elif name=='exec':
+                    for i in (1,2):
+                        row=self.alloc(24)
+                        for k,v in enumerate((f'{i}',f'/mnt/mmc/{i}/a.mp3',f'Album {i}','Artist','','3')): self.word(row+4*k,self.string(v))
+                        assert self.nested(c,d,6,row,row)==0
+                self.returns(ret,clobber=True); return
+            name=name.split('@')[0]
+            if name=='fopen' and self.MARK.search(self.text(a)): self.files[self.text(a)]=b'art'
+            elif name=='fork':
+                self.busy.append(self.get(payload_syms['ff_busy'])); self.dst=f"/mnt/mmc/.coverflow/pl_3_{self.get(self.job+20):08x}.tmp.jpg"
+            super().hook(u,address,size,unused)
+    for wait in (0,180,None):
+        m=TileMachine(); began=m.now; m.word(payload_syms['ff_busy'],int(wait!=0)); m.until=None if wait is None else m.now+wait
+        m.call(address=payload_syms['pl_worker'],args=(0,0,0,0),gap=0); made=wait is not None; took=m.now-began
+        assert (m.get(m.job+8),m.ffmpeg,m.busy,m.get(payload_syms['ff_busy']))==((1,['2x2'],[1],0) if made else (0,[],[],1)),(wait,m.get(m.job+8),m.ffmpeg,m.busy,m.seen)
+        assert took>=(10000 if wait is None else wait) and any(re.search(r'/pl_3_[0-9a-f]{8}\.jpg$',p) for p in m.files)==made,(wait,took,m.files.keys()); passed()
 
 def labels(w): return [m.nodes[x].get('text') for x in m.nodes if m.nodes[x]['type']=='hscroll_label' and m.get(x+O['W_PARENT']) in m.nodes and x in m.nodes[m.get(x+O['W_PARENT'])]['children'] and under(x,w)]
 def under(x,w):
