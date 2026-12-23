@@ -25681,6 +25681,28 @@ if is_m1plus:
     q,text,click=dac_power(pref=1,cable=1,never=0); q.dac_flag(0)
     f,ctx=q.handler(q.top,O['EVT_WINDOW_FOREGROUND']); q.call(address=f,args=(ctx,q.event,0,0),gap=0)
     assert text()=='USB DAC Charging: Off'; passed()
+if is_m1plus:
+    # Dim before screen off (docs/internals.md): V2.3's countdown, backlight_time, in its last three seconds sets the panel to
+    # level 1 and leaves lightness alone; a touch then only wakes, a key wakes and acts.
+    inp=HOOKS['window_manager_dispatch_input_event'][0]
+    DOWN,MOVE,UP=O['EVT_POINTER_FIRST'],O['EVT_POINTER_FIRST']+2,O['EVT_POINTER_UP_BEFORE']-1
+    def dimmer(left=2,lightness=67):
+        m=PowerMachine(); m.handlers[inp+12]='stock_input'; m.mock('toolSetBackLight','reset_poweroptions_timer')
+        m.byte(syms['g_backlight_status'],1); m.word(syms['g_lightness'],lightness); m.word(syms['backlight_time'],left)
+        return m
+    def panel(m): return [c[1] for c in m.calls if c[0]=='toolSetBackLight']
+    def resets(m): return [c[1:4] for c in m.calls if c[0]=='reset_poweroptions_timer']
+    def event(m,kind,key=0):
+        m.calls=[]; assert m.call(key,address=inp,args=(m.wm,m.event,0,0),event_type=kind,gap=100,clear=False)==0
+        return any(c[0]=='stock_input' for c in m.calls)
+    m=dimmer(); m.pass_(); assert panel(m)==[1] and m.get(syms['g_lightness'])==67; passed()
+    m.pass_(); assert panel(m)==[]; passed()  # once
+    assert not event(m,DOWN) and panel(m)==[68] and resets(m)==[(1,1,1)]; passed()
+    assert not event(m,MOVE) and not event(m,UP) and event(m,DOWN) and event(m,UP) and panel(m)==[]; passed()
+    m=dimmer(); m.pass_(); assert event(m,O['EVT_KEY_DOWN'],O['KEY_NEXT']) and panel(m)==[68] and resets(m)==[(1,1,1)]; passed()
+    m=dimmer(); m.pass_(); m.word(syms['backlight_time'],30); m.pass_(); assert panel(m)==[68]; passed()  # the countdown reset
+    for left,lightness in ((0,67),(4,67),(2,0)):  # Screen Off set to Off, not yet, and Brightness at its lowest
+        m=dimmer(left,lightness); m.pass_(); assert panel(m)==[] and event(m,DOWN) and resets(m)==[],(left,lightness); passed()
 # The screen-off pass idles SCREEN_OFF_SLEEP_MS, and a screen-on pass with no input or animation for
 # IDLE_MS idles IDLE_SLEEP_MS. No file is touched.
 inp_hook=HOOKS['window_manager_dispatch_input_event'][0]

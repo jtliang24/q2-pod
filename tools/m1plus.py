@@ -945,8 +945,7 @@ M1PLUS_PORTS = {
 #   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.
 #   PINYIN_APPENDS, CUE_SORT_PATHS, SORT_DIGITS, DIRECTORY_STRINGS, DIRECTORY_FREE, M3U_STRINGS and QUEUE_ROWS' size
 #     load: V1.39's library and queue speed-ups, none of their code pinned on V2.3.
-#   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link); g_backlight_time: a zero stub, read only by
-#     the unported screen dim.
+#   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link).
 #   LABELS' local_fav and fav (Favourites): not M1_LABELS', as the M1's Library has no Favourites row.
 #   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join;
 #     nothing makes its /run/q2-wifi-first (Smart Wi-Fi is unported).
@@ -1056,6 +1055,9 @@ M1PLUS_GLOBALS = ['g_btvolume', 'g_rotate_mode', 'g_doublewake_flag']
 M1PLUS_CONTEXT_DATA = {'theTidal': 2628}
 # Renamed in V2.3; each has the size of its V1.32 counterpart (checked in m1plus_symbols).
 M1PLUS_CONTEXT_ALIASES = {
+    # Screen Off Time's countdown, seconds left: reset_poweroptions_timer stores it, to_poweroptions and on_wm_idle_status
+    # count it down (the screen dim reads it).
+    'g_backlight_time': 'backlight_time',
     # The track whose cover the player's files hold (ipod-ui 4.5, Home's art): parseplaycover_thd clears it while it
     # parses (0x4df858) and writes the track's path once its files are written (0x4dfa0c), as V1.32's g_lastcover_url.
     'g_lastcover_url': 'savecover_path',

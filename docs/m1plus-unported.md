@@ -132,7 +132,7 @@ to its [progress](m1plus-progress.md) section.
 | Custom accent editor and per-theme accent memory | 2.0.6 | `fc0bb3e7`, `992c3732` | Planned. The first of the looks. The M1 keeps its accent cycle |
 | Full Charge Once | 2.0.6 | `be617113` | Planned. A row after Charge Limit on Power (`m1plus_nav_power.c`) |
 | Private Session | 2.0.6 | `f6163aca` | Ported; device check pending. To check: the row in Network Services toggles by knob and touch, Now Playing shows Private while it is on, a track played then adds no line to `scrobbler.log`, and a restart turns it off |
-| Screen dim before off | 2.0.6 | `0a87610b` | Planned. V2.3's `backlight_time` (`0xa0a198`) is the Q2's `g_backlight_time`, which is a zero stub on the M1 |
+| Screen dim before off | 2.0.6 | `0a87610b` | Ported; device check pending. To check: with Screen Off at 15 s the screen dims about 3 s before it goes off, a tap then only wakes, and a knob turn or side button restores brightness and acts |
 | Hide Track Info for Bluetooth | 2.0.6 | `cb2adf3b`, `BT_TRACK` | Planned. With the Bluetooth metadata publisher. V2.3 keeps stock Bluetooth metadata |
 | Ask before a phone interrupts | 2.0.6 | `2c71ab69`, `BT_RECEIVE_OPEN` | Planned. With Receive Audio (`BT_SERVICE`) |
 | Save at the last battery warning | 2.0.6 | `053715e2`, `LOW_BATTERY` | Ported; device check pending. V2.3's call in `on_wm_idle_status` (`0x4cf1d8`) goes to `ringnav_low_battery`. To check, off the cable, run the battery down while a long track plays: one auto-shutdown message, power off, and after charging the queue and the track's place are back |

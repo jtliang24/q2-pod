@@ -1769,6 +1769,12 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         'mclGetPlayStatus', 'mclGetPlayTime', 'mclSetSavePlayStatus', 'mclStop')]
     assert got(0x4e764c) == stock_syms['toolSetBackLight'] and got(0x4e7650) == stock_syms['lightness']
     assert words(0x4e7654, 3) == (0x8c440000, 0x0320f809, 0x24840001)
+    # The screen dim's countdown, g_backlight_time, is V2.3's backlight_time: reset_poweroptions_timer stores the
+    # Screen Off Time there, to_poweroptions and on_wm_idle_status count it down (lw; addiu -1; sw).
+    for lw in (0x4d81f0, 0x4ce8ec, 0x4cf444): assert got(lw) == stock_syms['backlight_time'], hex(lw)
+    assert words(0x4d81f4, 1) == (0xac620000,) and words(0x4ce8f0, 1) == (0x8c820000,)
+    assert words(0x4ce8f8, 3) == (0x2442ffff, 0x14400007, 0xac820000)
+    assert words(0x4cf448, 1) == (0x8c820000,) and words(0x4cf45c, 3) == (0x2442ffff, 0x1440ffa3, 0xac820000)
     # Library -> Songs (songs_load, 1.6.3): loadLocalClassList's default branch calls getAllMusic, then
     # musicNagvationTitle (music_nagvation_title) with 0xf001 (ori $a0); V2.3's getAllMusic reads sort_flag
     # (g_sort_flag) itself, so the payload's argument is ignored.

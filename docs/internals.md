@@ -1249,7 +1249,7 @@ The status bar, Auto Light Mode and timezone picker use `localtime_r` with their
 
 ## Dim before screen off
 
-Stock's `check_to_poweroption` decrements `g_backlight_time` once a second and switches the lit panel off at zero. `dim_poll` follows the last three seconds after the keep-awake checks. It sets only the panel to level 1, leaving the saved brightness alone. A reset restores `g_lightness + 1` while lit. A touch that starts during the warning resets the timer and stays out of the window manager through release or abort. Buttons still act normally. At minimum brightness there is no visible warning or extra tap. Games in front manage their own dimming.
+Stock's `check_to_poweroption` decrements `g_backlight_time` once a second and switches the lit panel off at zero (on the M1 Plus, V2.3's `to_poweroptions` and `on_wm_idle_status` count down `backlight_time`). `dim_poll` follows the last three seconds after the keep-awake checks. It sets only the panel to level 1, leaving the saved brightness alone. A reset restores `g_lightness + 1` while lit. A touch that starts during the warning resets the timer and stays out of the window manager through release or abort. Buttons still act normally. At minimum brightness there is no visible warning or extra tap. Games in front manage their own dimming.
 
 ## Lock screen
 
