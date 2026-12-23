@@ -16,18 +16,23 @@ int confirm_form(widget_t *win) {
     return st.confirm_tray && win == st.confirm_win ? FORM_TRAY : FORM_PAGE;
 }
 /* The confirm's second cell names what it does, in every theme: the verb confirm_over gave
- * or a delete's (stock's context kind 3, the only one with msg_delcheckbutton). All others
+ * or a delete's (stock's context kind 3, the only one with msg_delcheckbutton; the M1's kind 6,
+ * the CD ripper's Allow Repeat Writing, shares it, and opens only over cdripper_page). All others
  * keep their tr_text, set for Shut Down as its asset loads.
  * ponytail: stock's kind-1 prompts (its playlist Add and Delete, Remove from Playlist) and the
  * Line Out warning open with nothing to tell them by but their translated text; a hook on their
  * callers would name theirs. Runs in paints, so only if it differs. */
 static void confirm_verb(widget_t *w) {
-    const char *verb = w == st.confirm_win                         ? st.confirm_verb
-                       : widget_lookup(w, "msg_delcheckbutton", 0) ? tr("Delete")
-                                                                   : (const char *)0;
+    const char *verb = w == st.confirm_win ? st.confirm_verb
+                       : widget_lookup(w, "msg_delcheckbutton", 0)
+#if M1PLUS
+                               && !navigator_window_is_exist("cdripper_page")
+#endif
+                           ? tr("Delete")
+                           : (const char *)0;
     if (!verb) return;
 #if M1PLUS
-    const char *button = w == st.confirm_win && st.confirm_split ? "btn_enter" : "img_enter";
+    const char *button = "btn_enter"; /* V2.3's prompt has no img_enter */
 #else
     const char *button = "img_enter";
 #endif

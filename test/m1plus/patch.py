@@ -23723,6 +23723,35 @@ if is_m1plus:
                         ('shutdown',PowerConfirmMachine(limit=False))):
         assert p.switch(power_row)==9 and not p.prompts
         assert p.stock==[(f'stock_{power_row}_row_trampoline',p.page,p.event)]; passed()
+    # A confirm's button (V2.3's only one is btn_enter) names what it does: our one-line prompts' verb, and Delete on
+    # stock's delete prompts (msg_delcheckbutton). The CD ripper's Allow Repeat Writing shares that check, and it
+    # opens only from its page's button: it keeps OK.
+    class VerbMachine(Machine):
+        def __init__(self,pages=()):
+            super().__init__(); self.nodes[self.wm]={'type':'window_manager','children':[self.node('window',n) for n in pages]}
+            self.mock('navigator_to_with_context','navigator_window_is_exist',prefix='verb:'); self.said=[]
+        def paint(self,check=False,inside=False):  # the prompt as stock opens it, painted once: its button's text
+            ok=self.node('button','btn_enter',text='OK')
+            dialog=self.node('dialog','confirminfo_dialog',[ok,*([self.node('check_button','msg_delcheckbutton')] if check else [])])
+            self.word(dialog+O['W_PARENT'],self.wm); self.word(ok+O['W_PARENT'],dialog)
+            self.nodes[self.wm]['children'].append(dialog)
+            f=HOOKS['widget_on_paint_background'][0]
+            if inside: self.nested(f,dialog,self.canvas,0,0)
+            else: self.call(address=f,args=(dialog,self.canvas,0,0),gap=0)
+            self.nodes[self.wm]['children'].remove(dialog)
+            return self.nodes[ok]['text']
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='verb:navigator_window_is_exist':
+                want=self.text(u.reg_read(REGS[0]))
+                self.returns(int(any(self.nodes[w]['name']==want for w in self.nodes[self.wm]['children'])),clobber=True)
+            elif name=='verb:navigator_to_with_context':
+                self.said.append(self.paint(inside=True)); self.returns(10,clobber=True)
+            else: super().hook(u,address,size,unused)
+    p=VerbMachine(); assert p.call(address=payload_syms['restart_asked'],args=(0,0,0,0),gap=0)==1 and p.said==['Restart'],p.said
+    assert p.paint()=='OK' and p.paint(check=True)=='Delete'
+    assert VerbMachine(['playing_page']).paint(check=True)=='Delete'
+    assert VerbMachine(['cdripper_page']).paint(check=True)=='OK'; passed()
 # Standby limit (its alarm with the power poll's tests): with Auto-standby on, each click steps to the next
 # limit, then Off. Off, a click only toasts (test/fw/test_nav_painters.py).
 class AutoStandby(QueueMachine):

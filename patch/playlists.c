@@ -609,15 +609,9 @@ int confirm_over(const char *text, const char *verb, int tray) {
     }
     st.confirm_verb = verb;
     st.confirm_tray = tray;
-#if M1PLUS
-    st.confirm_split = prompt.kind == 7;
-#endif
     int answer = navigator_to_with_context("dialog/confirminfo_dialog", &prompt);
     st.confirm_verb = (const char *)0;
     st.confirm_win = (void *)0;
-#if M1PLUS
-    st.confirm_split = 0;
-#endif
     return answer;
 }
 #include "m1plus_nav_playlist_delete.inc"

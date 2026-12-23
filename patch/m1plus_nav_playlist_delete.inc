@@ -19,7 +19,7 @@ int ringnav_playlist_delete(void *ctx, event_t *event) {
     }
     info.ms = 0;
     getFormatString("msg_delplaylist", info.text, 0x200);
-    if (confirm_over(info.text, "Delete", 1) != 10) return 0; /* the tray, as the Q2 playlist delete's */
+    if (confirm_over(info.text, tr("Delete"), 1) != 10) return 0; /* the tray, as the Q2 playlist delete's */
     unsigned n = cstl_vector_size(chosen), rows = deque_size(list);
     int ok = 0;
     char sql[256];
