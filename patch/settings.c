@@ -1520,9 +1520,9 @@ static void setting_row(widget_t *view, int i) {
                                          ICON_KEYTONE, ICON_COVERMODE, ICON_DISPLAY };
     const char *icon = i < SETTING_OWN ? icons[i] : ICON_DISPLAY;
     /* Theme's row opens its page, and Light Mode's its own unless the card theme sets it */
-    int page = i == SETTING_THEME                                     ? DISPLAY_THEMES
-               : !M1PLUS && i == SETTING_LIGHT && !card_theme_sets(i) ? DISPLAY_LIGHT
-                                                                      : 0;
+    int page = i == SETTING_THEME                          ? DISPLAY_THEMES
+               : i == SETTING_LIGHT && !card_theme_sets(i) ? DISPLAY_LIGHT
+                                                           : 0;
     widget_t *label =
         list_row(view, icon, page ? display_open : setting_click, (void *)(long)(page ? page : i));
     widget_on(label, EVT_DESTROY, setting_gone, label);

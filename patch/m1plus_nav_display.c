@@ -23,7 +23,8 @@ static int double_tap_click(void *label, event_t *event) {
  * 1.6.4's, then Appearance and Coverflow (ipod-ui 4.3), each opening stock's page again
  * (display_open) with its stock rows dropped and its own instead, as the Q2's do. Appearance holds
  * Theme, Light Mode, Accent, Home Screen (2.0.7's page: Layout, Shortcut, Show Folder and Show
- * Streaming), Battery (4.5), Now Playing, the sample rate, Reduce Motion and Show in Library, Theme
+ * Streaming), Battery (4.5), Now Playing, the sample rate, Reduce Motion and Show in Library, Light
+ * Mode and Night Shift opening their pages (their Auto's From and Until, crossfade.c), Theme
  * opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist
  * Albums, Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan Song Durations,
  * Position Bar, Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork. Controls is
@@ -58,8 +59,7 @@ int ringnav_display(void *win, void *ctx) {
             hscroll_label_set_xoffset(label, 0);
         }
         setting_row(view, 7); /* Smart Awake */
-        night_row(list_row_into(view, ICON_DISPLAY, xfade_open,
-                                (void *)3)); /* crossfade.c's page, Night Shift's */
+        night_menu_row(list_row_into(view, ICON_DISPLAY, display_open, (void *)DISPLAY_NIGHT));
         display_link(view, ICON_DISPLAY, DISPLAY_APPEARANCE);
         display_link(view, ICON_COVERMODE, DISPLAY_COVERFLOW);
         /* Upstream's main_order: Smart Awake and Night Shift after Brightness and Screen Off,
@@ -86,6 +86,20 @@ int ringnav_display(void *win, void *ctx) {
                                       the Q2's */
         shortcut_rows(view, sub); /* the Pinned App row is unported */
         theme_view = view;
+        return result;
+    }
+    if (sub == DISPLAY_NIGHT) { /* Night Shift's slider page, then its Auto's two times' */
+        night_row(list_row_into(view, ICON_DISPLAY, xfade_open, (void *)3));
+        auto_row(list_row_into(view, ICON_DISPLAY, xfade_open, (void *)4), 0);
+        auto_row(list_row_into(view, ICON_DISPLAY, xfade_open, (void *)5), 1);
+        return result;
+    }
+    if (sub == DISPLAY_LIGHT) { /* Light Mode's switch and its Auto times */
+        light_row = list_row(view, ICON_DISPLAY, setting_click, (void *)SETTING_LIGHT);
+        widget_on(light_row, EVT_DESTROY, setting_gone, light_row);
+        setting_text(SETTING_LIGHT);
+        auto_row(list_row_into(view, ICON_DISPLAY, xfade_open, (void *)6), 2);
+        auto_row(list_row_into(view, ICON_DISPLAY, xfade_open, (void *)7), 3);
         return result;
     }
     if (sub == DISPLAY_COVERFLOW) {

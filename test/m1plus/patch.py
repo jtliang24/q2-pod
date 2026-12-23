@@ -24357,6 +24357,11 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     stock=[c for c in m.nodes[m.settings_view]['children'] if c not in rows]
     assert m.nodes[m.settings_view]['children']==stock[:2]+rows[:2]+stock[2:]+rows[2:] and len(stock)==4
     assert switch_image(m,rows[0])=='switch_off' and all(m.nodes[m.nodes[r]['children'][-1]].get('image')=='right_arrow' for r in rows[1:])
+    # Night Shift's row opens its page: its own row (crossfade.c's slider page), then its Auto's From and Until
+    assert row_click(m,rows[1])==(payload_syms['display_open'],10)  # DISPLAY_NIGHT
+    assert named(m,rows[1],'label_nightmenu') and click(1)==[] and m.opened[-1]==('systemset/display_page',None)
+    n,night_rows,night_texts=open_over(m,10)
+    assert night_texts()==['Night Shift: Off','Auto From: 7:00 PM','Auto Until: 7:00 AM'],night_texts()
     assert click(3)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     # Smart Awake (IPOD KEEPLIT), a switch that only saves; its label outlives a sub-page's opening over Display
     assert click(0)==[(1,'IPOD','KEEPLIT')] and switch_image(m,rows[0])=='switch_on'
@@ -24522,13 +24527,20 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
         # Over a second copy of itself the lower page's row keeps its old text: the slot was the closed copy's.
         assert texts()[2]==('Accent: Graphite' if sub!=1 else 'Accent: Ivory'),(sub,texts()[2])
         passed()
-    # Appearance's other rows: Light Mode cycles Off, On and Auto, dropping the image cache each time (the theme's
-    # images redraw); Accent steps through Minimal's accents; Battery through its four modes. Each saves its key.
+    # Appearance's other rows: Light Mode opens its page, whose row cycles Off, On and Auto, dropping the image cache
+    # each time (the theme's images redraw), Appearance's row following; Accent steps through Minimal's accents;
+    # Battery through its four modes. Each saves its key.
     CONFIG.clear()
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
     assert texts()[1:3]==['Light Mode: Off','Accent: Ivory'] and texts()[4]=='Battery: Icon'
+    assert row_click(m,rows[1])==(payload_syms['display_open'],11)  # DISPLAY_LIGHT
+    assert click(1)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
+    w2,light_rows,light_texts=open_over(m,11)
+    assert light_texts()==['Light Mode: Off','Auto From: 7:00 AM','Auto Until: 7:00 PM'],light_texts()
     for value,name in ((1,'On'),(2,'Auto'),(0,'Off')):
-        m.calls=[]; assert click(1)==[(value,'IPOD','LIGHT')] and texts()[1]=='Light Mode: '+name and did(m,'image_manager_unload_all'),name
+        assert row_tap(m,light_rows[0])==[(value,'IPOD','LIGHT')] and did(m,'image_manager_unload_all'),name
+        assert light_texts()[0]=='Light Mode: '+name==texts()[1],(name,light_texts()[0],texts()[1])
+    shut_page(m,w2); passed()
     # 2.0.6's picker order (accent_pick.c) less Custom, its editor unported (settings.c's M1 next[])
     for value,name in ((0,'Graphite'),(1,'Crimson'),(2,'Tidal'),(3,'Champagne'),(4,'Cobalt'),(5,'Tangerine'),(12,'Burgundy'),
                        (13,'Mountain Green'),(7,'Ivory'),(0,'Graphite')):
@@ -24774,15 +24786,17 @@ else:
                         ({'NIGHTSHIFT':'1','NIGHTK':'2750'},'3400K'),({'NIGHTSHIFT':'1','NIGHTK':'6500'},'3400K'),({'NIGHTK':'2000'},'Off')):
         m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4)
         assert texts()==['Smart Awake','Night Shift: '+text,'Appearance','Cover Flow'] and icons[1]=='sset_display',config
-        assert m.nodes[named(m,m.top,NAMES['VIEW_DISPLAY'])]['children'].index(rows[1])==3 and named(m,rows[1],'label_night'),config
+        assert m.nodes[named(m,m.top,NAMES['VIEW_DISPLAY'])]['children'].index(rows[1])==3 and named(m,rows[1],'label_nightmenu'),config
+        m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4,sub=10)
+        assert texts()[0]=='Night Shift: '+text and icons[0]=='sset_display' and named(m,rows[0],'label_night'),config
     passed()
     # Its row opens V2.3's Boot volume page re-dressed, as Crossfade's: titled Night Shift, the switch row named so and
     # cycling Off, On and Auto; +/- and the slider step 100K, warmer to the right, a move turning it on; each change
     # repaints the whole screen at once, a drag's every step too, and nothing is saved until the page closes (1.9.2).
-    m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4)
+    m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=10)
     m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
     page=m.prepare_bootvol(); CLICK,CHANGING=O['EVT_CLICK'],O['EVT_VALUE_CHANGING']
-    assert click(1)==[] and m.top==page and m.nodes[m.title]['text']=='Night Shift' and m.nodes[m.switch_label]['text']=='Night Shift'
+    assert click(0)==[] and m.top==page and m.nodes[m.title]['text']=='Night Shift' and m.nodes[m.switch_label]['text']=='Night Shift'
     assert m.nodes[m.switch]['visible']!=0 and m.nodes[m.vol]['text']=='Off' and m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
     assert (m.nodes[m.slider]['min'],m.nodes[m.slider]['max'],m.nodes[m.slider]['step'])==(0,30,1)
     def press(x,kind=CLICK):
@@ -24790,29 +24804,68 @@ else:
         return [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
     N,K=('Q2POD','NIGHTSHIFT'),('Q2POD','NIGHTK')
     def repaints(): return [c[1:3] for c in m.calls if c[0]=='widget_invalidate_force']==[(m.wm,0)]
-    assert press(m.switch)==[] and repaints() and m.nodes[m.vol]['text']=='3400K' and texts()[1]=='Night Shift: 3400K'
+    assert press(m.switch)==[] and repaints() and m.nodes[m.vol]['text']=='3400K' and texts()[0]=='Night Shift: 3400K'
     assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and m.nodes[m.slider]['value']==16
     assert press(m.add)==[] and repaints() and m.nodes[m.vol]['text']=='3300K' and press(m.dec)==[]
     m.nodes[m.slider]['value']=30; assert press(m.slider,O['EVT_VALUE_CHANGED'])==[] and press(m.add)==[]
-    m.nodes[m.slider]['value']=10; assert press(m.slider,CHANGING)==[] and repaints() and texts()[1]=='Night Shift: 4000K'
-    m.nodes[m.slider]['value']=0; assert press(m.slider,CHANGING)==[] and repaints() and texts()[1]=='Night Shift: 5000K'
+    m.nodes[m.slider]['value']=10; assert press(m.slider,CHANGING)==[] and repaints() and texts()[0]=='Night Shift: 4000K'
+    m.nodes[m.slider]['value']=0; assert press(m.slider,CHANGING)==[] and repaints() and texts()[0]=='Night Shift: 5000K'
     assert press(m.slider,O['EVT_VALUE_CHANGED'])==[] and press(m.dec)==[]
-    assert press(m.switch)==[] and repaints() and m.nodes[m.vol]['text']=='Auto' and texts()[1]=='Night Shift: Auto'
-    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and press(m.add)==[] and texts()[1]=='Night Shift: Auto'
-    assert press(m.switch)==[] and repaints() and m.nodes[m.vol]['text']=='Off' and texts()[1]=='Night Shift: Off'
+    assert press(m.switch)==[] and repaints() and m.nodes[m.vol]['text']=='Auto' and texts()[0]=='Night Shift: Auto'
+    assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_ON'] and press(m.add)==[] and texts()[0]=='Night Shift: Auto'
+    assert press(m.switch)==[] and repaints() and m.nodes[m.vol]['text']=='Off' and texts()[0]=='Night Shift: Off'
     assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
-    assert press(m.add)==[] and texts()[1]=='Night Shift: 4800K'  # a move turns it on
+    assert press(m.add)==[] and texts()[0]=='Night Shift: 4800K'  # a move turns it on
     assert press(page,O['EVT_DESTROY'])==[(1,*N),(4800,*K)]; passed()  # the page goes: what changed, once
+    # The Auto times' rows open the same page without its switch: From and Until on Light Mode's page (xf.ctx 6, 7) and
+    # on Night Shift's (4, 5). +/- step 5 minutes, a drag snaps to a quarter hour, the row follows, and the page's
+    # close saves HHMM. The clock's format is the bar's.
+    def time_page(sub,row,config={},setup=lambda m:None):  # Appearance, sub's page over it, its row's picker
+        CONFIG.clear(); CONFIG.update(config)
+        m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4,sub=1); CONFIG.clear()
+        setup(m); w2,sub_rows,sub_texts=open_over(m,sub)
+        m.stack=[m.top,w2]; m.top=w2; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
+        page=m.prepare_bootvol(); assert row_tap(m,sub_rows[row])==[] and m.top==page
+        return m,page,sub_texts
+    m,page,sub_texts=time_page(11,1)
+    assert m.nodes[m.title]['text']=='Auto From' and not m.nodes[m.switch]['visible']
+    assert [m.nodes[m.slider][k] for k in ('min','max','step','value')]==[0,1435,5,420] and m.nodes[m.vol]['text']=='7:00 AM'
+    assert press(m.add)==[] and m.nodes[m.vol]['text']=='7:05 AM' and sub_texts()[1]=='Auto From: 7:05 AM'
+    assert press(m.dec)==[] and m.nodes[m.vol]['text']=='7:00 AM'
+    m.nodes[m.slider]['value']=500; assert press(m.slider,CHANGING)==[] and m.nodes[m.vol]['text']=='8:15 AM'
+    assert sub_texts()[1]=='Auto From: 8:15 AM' and press(page,O['EVT_DESTROY'])==[(815,'IPOD','LIGHTFROM')]; passed()
+    m,page,sub_texts=time_page(10,2,setup=lambda m:m.byte(syms['g_time24h_flag'],1))
+    assert m.nodes[m.title]['text']=='Auto Until' and m.nodes[m.vol]['text']=='07:00' and sub_texts()[2]=='Auto Until: 07:00'
+    assert press(m.add)==[] and sub_texts()[2]=='Auto Until: 07:05'
+    assert press(page,O['EVT_DESTROY'])==[(705,'Q2POD','NIGHTUNTIL')]; passed()
+    # The knob sets a time in Knob: Navigation: volume-up later, volume-down earlier, 5 minutes each; a press goes
+    # back DOUBLE_CLICK_MS on, a double press turns the screen off and stays on the page.
+    def backs(m): return [c[0] for c in m.calls].count('navigator_back')
+    m,page,sub_texts=time_page(11,2); m.screens=[]
+    assert m.call(O['KEY_VOLUMEUP'])==11 and m.nodes[m.vol]['text']=='7:05 PM' and sub_texts()[2]=='Auto Until: 7:05 PM'
+    assert m.call(O['KEY_VOLUMEDOWN'])==11 and m.call(O['KEY_VOLUMEDOWN'])==11 and m.nodes[m.vol]['text']=='6:55 PM'
+    assert m.call(O['KEY_POWER'])==11 and not m.screens and not backs(m)
+    m.advance(DC,clear=False); assert backs(m)==1 and not m.screens and not m.timers; passed()
+    m,page,sub_texts=time_page(11,2); m.screens=[]
+    assert m.call(O['KEY_POWER'])==11 and m.call(O['KEY_POWER'],gap=100,clear=False)==11
+    m.advance(3000,clear=False); assert m.screens==[0] and not backs(m) and not m.timers; passed()
+    for config,guard in (({'KNOB':'0'},0),({},1)):  # V2.3's keys; V2.3 clears the boot guard at the release it drops
+        m,page,sub_texts=time_page(11,1,config)
+        m.mock('navigator_to_with_context')  # V2.3's volume panel
+        for key in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN','KEY_POWER'):
+            m.byte(O['BOOT_KEY_GUARD'],guard)
+            assert m.call(O[key])==0 and m.nodes[m.vol]['text']=='7:00 AM',(config,key)
+        m.advance(DC,clear=False); assert not backs(m),config; passed()
     # The knob's press on Crossfade's and Night Shift's page in Knob: Navigation. The page isn't one ringnav
     # navigates, so the knob keeps the volume and its press reached V2.3 as the power key: a double press turned
     # the screen off and its second press woke it. The press is the page's Centre (xfade_knob_key): a single
     # press turns the switch DOUBLE_CLICK_MS on; a double press stays V2.3's power key, the screen off, which
     # stays off with the switch unturned. Knob: Volume and a press the boot guard holds keep V2.3's key at once.
     def xf_knob(night,config={},setup=lambda m:None):
-        if night: m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4)
+        if night: m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],config,stock_rows=4,sub=10)
         else: m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15)
         m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
-        page=m.prepare_bootvol(); assert click(1 if night else 0)==[] and m.top==page  # Night Shift after Smart Awake
+        page=m.prepare_bootvol(); assert click(0)==[] and m.top==page  # each page's first row
         assert m.nodes[m.switch_icon]['image']==NAMES['ICON_SWITCH_OFF']
         setup(m); m.screens=[]; return m
     def xf_lit(m): return m.u.mem_read(syms['g_backlight_status'],1)[0]

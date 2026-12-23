@@ -594,16 +594,25 @@ int xfade_key(widget_t *top, unsigned key) {
 }
 
 #if M1PLUS
-int knob_gate(void); /* m1plus_nav_back.c */
+int knob_gate(void);                       /* m1plus_nav_back.c */
+int edit_key(widget_t *top, unsigned key); /* setting_edit.c */
 /* M1 Plus, m1plus_nav_knob.inc's call: the page isn't one ringnav navigates, so the knob keeps the
  * volume (knob_nav_active) and its press would be V2.3's power key, which turned the screen off
  * where Centre turns the switch, and woke it again at a double press's second. In Knob: Navigation
  * the press is the page's Centre, as Quick Settings' (quick_knob_key): a single press turns the
- * switch DOUBLE_CLICK_MS on, and a double press stays V2.3's power key, the screen off. Knob:
- * Volume, the boot guard and the pages without the switch keep V2.3's key. */
+ * switch DOUBLE_CLICK_MS on, and a double press stays V2.3's power key, the screen off. On an
+ * Auto time's page the knob sets the time, volume-up later, and its press is edit_key's: a single
+ * one goes back, a double one turns the screen off. Knob: Volume, the boot guard and the other
+ * pages keep V2.3's keys. */
 int xfade_knob_key(unsigned key, int boot_guard) {
     widget_t *top = window_manager_get_top_window(window_manager());
-    if (key != KEY_POWER || boot_guard || !knob_gate() || !xfade_page(top) || !switched()) return 0;
+    if (boot_guard || !knob_gate() || !xfade_page(top)) return 0;
+    if (xf.ctx >= 4) {
+        if (key == KEY_VOLUMEUP || key == KEY_VOLUMEDOWN)
+            return xfade_key(top, key == KEY_VOLUMEUP ? KEY_NEXT : KEY_PREV);
+        return key == KEY_POWER && edit_key(top, KEY_CENTER);
+    }
+    if (key != KEY_POWER || !switched()) return 0;
     /* 2: the double press, V2.3's; 0: an overdue first's single ran now, and this press is taken */
     return center_press(&xf.press, &xf.press_at, single, 0) != 2;
 }

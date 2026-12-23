@@ -18,6 +18,7 @@ Upstream's changes are in that file.
   - Cover Flow: **Display → Cover Flow** has **Hide Duplicate Albums**, **Hide Duplicate Songs** and **Log Failed Artwork**. The first two are on by default, as before.
   - Library: **Display → Appearance → Show in Library** now lists every row that can be hidden, and the Library has a **Favourites** row. **Favourites**, **Hi-Res** and **Long Songs** start hidden, so turn them on there.
   - Appearance: **Display → Appearance** has **Reduce Motion**, which stops page slides, the Now Playing slide and the Home and Cover Flow glides.
+  - Appearance: **Display → Appearance → Light Mode** and **Display → Night Shift** now open a page, with **Auto From** and **Auto Until** times for **Auto**. In **Knob: Navigation** the knob sets a time.
   - Appearance: after you come back from a page opened from **Display → Appearance**, such as **Home Screen**, its rows show a change again. They kept their old text.
   - Screen: the screen dims for the last 3 seconds before it turns off. A touch then only wakes it; the knob and buttons wake it and do their usual action.
   - Chapters: the program that reads a file's chapters has a memory limit, so a very large cover in the file can't use up the player's memory.
