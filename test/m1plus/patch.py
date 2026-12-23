@@ -12664,6 +12664,19 @@ if is_m1plus:
     x,y=signed(m.get(p+O['W_X'])),signed(m.get(p+O['W_Y']))
     assert touch_down(m,x+5,y+5) and m.panel()==p
     assert not touch_down(m,x-1,y+5) and m.panel() is None and m.top==m.page and m.kept()==[] and not song_side_effects(m); passed()
+    # Previous (and the chevron, previous_back) closes only the picker, saving nothing: no Return reaches Cover Flow, and a
+    # page's back button is not clicked over it. With no picker open, Previous goes back as before.
+    for page,cls in (('shuffle_page',None),('album_page',O['CLASS_ALBUMS'])):
+        pm=AlbumRateMachine(page=page,cls=cls) if cls else AlbumRateMachine(); pm.open(); pm.handlers[HOOKS['window_manager_dispatch_input_event'][0]+12]='stock_input'
+        if cls: pm.page=pm.top; back=pm.node('button',style='navbar_btnreturn_style'); pm.nodes[pm.page]['children'].append(back)
+        else: pm.word(pm.slide+O['SLIDE_INDEX'],1); back=None
+        previous=lambda: (pm.calls.clear(),pm.clicks.clear(),pm.call(address=payload_syms['previous_back'],args=(0,0,0,0),gap=0))[2]
+        assert pm.run(4) is None and pm.panel()
+        assert previous()==0 and pm.panel() is None and pm.top==pm.page and pm.kept()==[] and not song_side_effects(pm),page
+        assert not pm.clicks and not [c for c in pm.calls if c[0]=='stock_input'],page
+        assert previous()==0
+        assert (pm.clicks==[back]) if cls else any(c[0]=='stock_input' for c in pm.calls),page
+    passed()
 # Add, then Remove from Favourites: 5 hearts, then none; the other covers stay unrated.
 def fav_calls(m,name): return [c for c in m.calls if c[0]==name]
 assert m.run(3) is None and m.kept()==[(a1&~7)|5] and [c[2] for c in fav_calls(m,'batch_add_file')]==[0xf00a] and not fav_calls(m,'deleteMusicFromFav')

@@ -6,6 +6,7 @@ turns its text into the release notes, as `tools/release.py` does with [changelo
 Upstream's changes are in that file.
 
 - **2.0.7-m1.1**:
+  - Ratings: **Previous** and the back arrow close only the rating popup. Before, they also left the page under it, such as Cover Flow.
   - Prompts: on Q2 Pod's own questions, the button that confirms now says what it does, such as **Restart**, **Import**, **Replace** or **Remove**, instead of **OK**, and **Delete Song?** and deleting a playlist say **Delete**. Deleting an album, artist or file still says **OK**.
   - Scrobbling: **Network Services** has **Automatic Uploads**, once an account is set up, and **Private Session**. If your scrobble settings already have `AUTO=1`, uploads now start by themselves.
   - Playlists: holding a playlist's cover and choosing **Import Playlists** asks and imports. It closed the covers and did nothing.

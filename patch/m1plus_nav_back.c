@@ -38,7 +38,8 @@ static void *back_window(void) {
     return top;
 }
 /* Back, from Previous in Knob: Navigation (after its key's dispatch: the click closes the page) and
- * from the status bar's chevron: the top page's back button, clicked; else a dialog closes, as its
+ * from the status bar's chevron: the rating picker closes if it is up; else the top page's back
+ * button, clicked; else a dialog closes, as its
  * tap outside does; else a payload page (Coverflow, Books, a card source, the PEQ, the QR
  * page) takes a Return, which its key-up handler turns into a close or a step back a screen. Home's
  * back is its Settings list's, to the menu it opened from (coverflow_home_back); Home itself has
@@ -51,6 +52,8 @@ static int previous_back(const void *info) {
         return 0;
     }
     void *top = back_window(), *button = m1_back_of(top, 0);
+    /* The rating picker closes first, as on the Q2: not the page under it */
+    if (rate_key(top, KEY_RETURN)) return 0;
     if (coverflow_home_back(top)) return 0;
     char click[0x30];
     if (button && widget_get_prop_bool(button, "enable", 1))
