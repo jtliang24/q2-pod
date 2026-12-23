@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """The rebuilt third-party components (tools/thirdparty.py) in a build's root filesystem, run under
 qemu-mipsel in a bwrap chroot of it. Usage: test/thirdparty.py BUILD [QEMU_MIPSEL] [--offline]
-(QEMU_MIPSEL: the qemu-mipsel-static or qemu-mipsel on PATH unless named).
+(BUILD: a Q2 or M1 Plus build; QEMU_MIPSEL: the qemu-mipsel-static or qemu-mipsel on PATH unless named).
 
 Each replaced program reports the version the manifest records; every stock program that links a
 replaced library still resolves all of its libraries; busybox prints what stock's printed for the
-commands the firmware reads back, and its shell finds a command along PATH; the curl tool built beside libcurl verifies
+commands the firmware reads back, and its shell finds a command along PATH and parses every
+script in the rootfs, every link to it is one of its applets, and it is set-uid root's and init; the curl tool built beside libcurl verifies
 every host the firmware's own requests go to (GitHub and its asset host, Last.fm, ListenBrainz,
 lyrics' and covers') against the firmware's CA bundle, refuses example.com (whose root
 the bundle lacks), a wrong host and a self-signed certificate, and verifies example.com against the
 host's bundle (needs the network; --offline skips those); a small C program reads a stock PNG through
-libpng 1.2 and round-trips zlib; SQLite runs an FTS3 and an R*Tree query; ffmpeg decodes, stacks and
-encodes as the payload's art paths do. Needs bwrap, unsquashfs, and the toolchain and
+libpng 1.2 and round-trips zlib; SQLite runs an FTS3 and an R*Tree query, and the player's own statements; ffmpeg decodes, stacks and
+encodes as the payload's art paths do. A host with no binfmt_misc handler for MIPS gets a private one in a user
+namespace (Linux 6.7). Needs bwrap, unsquashfs, and the toolchain and
 component outputs tools/thirdparty.py caches (a build has made them).
 """
 import json, os, pathlib, re, shutil, ssl, subprocess, sys, tarfile, tempfile, zipfile
@@ -41,6 +43,62 @@ int main(int argc, char **argv) {
     return 0;
 }
 '''
+
+# The player's calls on SQLite: every argument through one sqlite3_exec, a row a line
+SQL_TEST = r'''
+#include <stdio.h>
+#include <sqlite3.h>
+static int row(void *p, int n, char **v, char **names) {
+    for (int i = 0; i < n; i++) printf("%s%s", i ? "|" : "", v[i] ? v[i] : "NULL");
+    putchar('\n');
+    return 0;
+}
+int main(int argc, char **argv) {
+    sqlite3 *db;
+    char *err = 0;
+    if (sqlite3_open(":memory:", &db)) return 2;
+    for (int i = 1; i < argc; i++)
+        if (sqlite3_exec(db, argv[i], row, 0, &err)) { printf("%s: %s\n", argv[i], err); return 1; }
+    return 0;
+}
+'''
+
+# A MIPS handler for this host's binfmt_misc, in the namespaces `unshare` made, then the command: $1 is the rule
+BINFMT = 'mount -t binfmt_misc none /proc/sys/fs/binfmt_misc && printf %s "$1" > /proc/sys/fs/binfmt_misc/register && shift && exec "$@"'
+BINFMT_RULE = r':q2-mipsel:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x08\x00:' \
+              r'\xff\xff\xff\xff\xff\xff\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\xfe\xff\xff\xff:/usr/libexec/qemu-binfmt/mipsel-binfmt-P:P'
+
+
+def player_sql(demo):
+    """The player's own SQL, from the strings of its patched demo, on three songs (the last untagged), and the rows it gives."""
+    strings = {s.decode('latin-1') for s in demo.split(b'\0') if b' ' in s}
+
+    def stock(sql, *values):
+        if sql not in strings:
+            sys.exit(f'test/thirdparty.py: demo has no {sql!r}')
+        return sql % values
+
+    create = next(s for s in strings if s.startswith('create table %s(id INTEGER PRIMARY KEY AUTOINCREMENT'))
+    add = "insert into %s values(NULL,'%s','%s','%s','%s','%s','%s','%s','%s',%d,%d,%d,%d,%d,%d,%d,%d,%d)"
+    temp_id = next(s for s in strings if s.startswith('select case when ifnull(max(id),100)<2147483647 then'))  # playlists.c
+    song = lambda n, album, artist, title: stock(add, 'songtable', f'{n}.flac', f'/mnt/mmc/{n}.flac', album, artist, '', title, '', artist,
+                                                 2000, n, 0, 0, 0, n, 0, 16, 44100)
+    albums = "select id,album,songer,fileurl from %s group by album COLLATE NOCASE"
+    return [('PRAGMA auto_vacuum=INCREMENTAL;', []), (create % 'songtable', []), (create % 'playlist', []),
+            (stock("select count(type) from sqlite_master where type='table' and name='%s'", 'songtable'), ['1']),
+            (song(1, 'Red', 'Ann', 'One'), []), (song(2, 'Blue', 'Bob', 'Two'), []), (song(3, '', '', ''), []),
+            (stock(albums, 'songtable'), ['3|||/mnt/mmc/3.flac', '2|Blue|Bob|/mnt/mmc/2.flac', '1|Red|Ann|/mnt/mmc/1.flac']),
+            (stock('select id,songer from %s where songer like \'%%%s%%\' group by songer COLLATE NOCASE', 'songtable', 'AN'), ['1|Ann']),
+            # "" is a string here, not a name: SQLite takes a double-quoted word that names no column as one
+            (stock('select id,album,songer,fileurl from %s where songer="" group by album COLLATE NOCASE', 'songtable'), ['3|||/mnt/mmc/3.flac']),
+            ('select id from (' + stock('select * from %s where (name like \'%%%s%%\') or (name=="" and filename like \'%%%s%%\')',
+                                        'songtable', '3', '3') + ')', ['3']),
+            (stock("update %s set track = track + 1 where filename='%s' and fileurl='%s'", 'songtable', '1.flac', '/mnt/mmc/1.flac'), []),
+            ('select track from songtable where id=1', ['2']),
+            (temp_id, ['101']), ("insert into playlist(id) values(2147483647)", []), (temp_id, ['NULL']),
+            (stock('delete from %s where id=(select min(id) from %s)', 'songtable', 'songtable'), []),
+            ('select id from songtable', ['2', '3']), (stock('select max(id) from %s', 'songtable'), ['3']),
+            ('PRAGMA incremental_vacuum(50);', []), (stock('drop table %s', 'songtable'), [])]
 
 
 def main(argv):
@@ -81,18 +139,30 @@ def main(argv):
             subprocess.run([*thirdparty.Env({}, 0).cc.split(), '-O2', f'-I{png}/usr/include/libpng12', f'-I{z}/usr/include',
                             tmp/'png.c', '-o', tools/'pngtest', f'-L{png}/usr/lib', f'-L{z}/usr/lib', '-lpng12', '-lz', '-lm'],
                            check=True)
+        if 'sqlite' in versions:
+            db = thirdparty.build('sqlite')
+            (tmp/'sql.c').write_text(SQL_TEST)
+            subprocess.run([*thirdparty.Env({}, 0).cc.split(), '-O2', f'-I{db}/usr/include', tmp/'sql.c', '-o', tools/'sqltest',
+                            f'-L{db}/usr/lib', '-lsqlite3'], check=True)
         resolv = pathlib.Path('/etc/resolv.conf').resolve()
 
+        handler = []  # the private binfmt_misc handler, once the host turns out to have none
+        nix = ['--ro-bind', '/nix/store', '/nix/store'] if str(qemu).startswith('/nix/store/') else []  # its qemu's own libraries
+
         def mips(*cmd, timeout=120):
-            p = subprocess.run(['bwrap', '--die-with-parent', '--unshare-pid', '--unshare-user', '--uid', '0', '--gid', '0',
+            p = subprocess.run([*handler, 'bwrap', '--die-with-parent', '--unshare-pid', '--unshare-user', '--uid', '0', '--gid', '0',
                                 '--bind', root, '/', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/run',
                                 '--ro-bind', qemu, '/usr/libexec/qemu-binfmt/mipsel-binfmt-P', '--ro-bind', resolv, '/tmp/resolv.conf',
-                                '--ro-bind', tools, '/opt/q2test', '--setenv', 'PATH', '/usr/bin:/bin:/usr/sbin:/sbin', *cmd],
+                                '--ro-bind', tools, '/opt/q2test', *nix, '--setenv', 'PATH', '/usr/bin:/bin:/usr/sbin:/sbin', *cmd],
                                capture_output=True, text=True, timeout=timeout)
             return p.returncode, p.stdout + p.stderr
 
         (root/'opt').mkdir(exist_ok=True)
         (root/'opt/q2test').mkdir(exist_ok=True)
+        if nix:
+            (root/'nix/store').mkdir(parents=True)
+        if mips('/bin/busybox', 'true')[0]:
+            handler[:] = ['unshare', '--user', '--map-root-user', '--mount', 'sh', '-c', BINFMT, 'sh', BINFMT_RULE]
 
         if 'openssl' in versions:
             _, out = mips('/opt/q2test/openssl', 'version')
@@ -137,6 +207,16 @@ def main(argv):
             expect('busybox ash, sed and ls work', out.strip() == '42 Ok /bin/busybox', out)
             _, out = mips('/bin/sh', '-c', 'type tar')
             expect('busybox ash finds a command along PATH, as stock\'s does', out.strip() == 'tar is /bin/tar', out)
+            # It is process 1 (/sbin/init), runs every script the boot does, and keeps stock's mode.
+            inode = subprocess.run(['unsquashfs', '-lln', build/'rootfs.squashfs', 'bin/busybox'], check=True, capture_output=True, text=True).stdout
+            expect('busybox is set-uid root, as stock\'s', re.search(r'^-rwsr-xr-x 0/0 .*/bin/busybox$', inode, re.M) is not None, inode)
+            links = {p.relative_to(root) for p in root.rglob('*') if p.is_symlink() and os.path.basename(os.readlink(p)) == 'busybox'}
+            lost = sorted(str(p) for p in links if (root/p).resolve() != (root/'bin/busybox').resolve() or p.name not in listed | {'linuxrc'})
+            expect('every link to busybox reaches it and is one of its applets', pathlib.Path('sbin/init') in links and not lost, str(lost))
+            scripts = [f'/{p.relative_to(root)}' for p in sorted(root.rglob('*')) if p.is_file() and not p.is_symlink() and
+                       (p.suffix == '.sh' or re.match(rb'#! ?/bin/(ba)?sh\b', p.open('rb').read(16)))]
+            code, out = mips('/bin/sh', '-c', 'for f; do sh -n "$f" || echo "bad $f"; done', 'sh', *scripts)
+            expect(f'busybox ash parses the rootfs\'s {len(scripts)} scripts', '/etc/init.d/rcS' in scripts and code == 0 and not out, f'exit {code}: {out}')
             # What the firmware reads back is what stock's busybox printed: the update's tar, the App Store's unzip
             # listing, the printf that marks the next boot, a date as stock sets one, ps's and lsmod's headings.
             stock = tools/'busybox-stock'
@@ -173,7 +253,10 @@ def main(argv):
                    "select id from r where x0 < 5;")
             _, out = mips('/opt/q2test/sqlite3', ':memory:', sql)
             expect('sqlite FTS3 and R*Tree work', out.splitlines() == ['shanling q2', '1'], out)
-        icon = 'release/assets/default/raw/images/xx/menu_music.png'
+            statements = player_sql((root/'release/bin/demo').read_bytes())
+            code, out = mips('/opt/q2test/sqltest', *(sql for sql, _ in statements))
+            expect('sqlite runs the player\'s own statements', code == 0 and out.splitlines() == [r for _, rows in statements for r in rows], f'exit {code}: {out}')
+        icon = 'release/assets/default/raw/images/xx/playset_foldercover.png'  # in both models' firmware
         if 'libpng' in versions:
             code, out = mips('/opt/q2test/pngtest', '/' + icon)
             expect(f'libpng {versions["libpng"]} reads a stock icon and zlib {versions["zlib"]} round-trips',
