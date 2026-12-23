@@ -3237,6 +3237,12 @@ assert m.call(gap=500)==11 and not m.slides and m.get(w+O['SLIDE_ANIMATOR'])==0 
 assert 'widget_animator_scroll_create' not in [c[0] for c in m.calls]
 set_motion(m,'step',250,8); assert m.call(gap=500)==11 and slide(m,w)[3]==250
 set_motion(m,'step_fast',0,0); assert m.call(gap=50)==11 and m.get(w+O['SLIDE_ANIMATOR'])==0 and m.get(w+O['SLIDE_OFFSET'])==0; passed()
+# Reduce Motion: a knob tick's card lands at once, whatever the theme's step takes.
+def still_step():
+    m=Machine(); m.config['REDUCEMOTION']='1'; w=m.page('home_page','slide_menu'); set_motion(m,'step',250,8)
+    assert m.call(gap=500)==11 and not m.slides and not m.get(w+O['SLIDE_ANIMATOR'])
+    assert m.get(w+O['SLIDE_INDEX'])==1 and not m.get(w+O['SLIDE_OFFSET']) and m.nodes[m.nodes[w]['children'][1]]['focused']==1
+still_step(); passed()
 # Stock's own glide of Home's cards: its arrows' (slide_menu_scroll_to_next and _prev) and a swipe's let-go, which calls
 # slide_menu_scroll_to (0x60a240). Reduce Motion lands it in the same call, over a glide already running too.
 def stock_glide():
@@ -3257,7 +3263,20 @@ def stock_glide():
             m.advance(600)
             assert not m.slides and not m.get(w+O['SLIDE_ANIMATOR']) and not m.get(w+O['SLIDE_OFFSET']),(reduce,name)
             if name!='midway': assert m.get(w+O['SLIDE_INDEX'])==(first+step)%7 and m.nodes[m.nodes[w]['children'][(first+step)%7]]['focused']==1,(reduce,name)
-if is_m1plus: not_ported('2.0.6 Reduce Motion on Home\'s card glide (slide_menu_scroll_to hook unported)')
+# V2.3 has no scroll_to_next or _prev: a swipe's let-go and the key step call its slide_menu_scroll_to (0x616478).
+def m1_stock_glide():
+    for reduce in '01':
+        for offset,step in ((-240,1),(240,-1)):
+            m=Machine(); m.config['REDUCEMOTION']=reduce; w=m.page('home_page','slide_menu'); first=m.get(w+O['SLIDE_INDEX'])
+            m.call(address=0x616478,args=(w,offset&0xffffffff,0,0),gap=0)
+            if reduce=='0':
+                assert m.slides and m.get(w+O['SLIDE_INDEX'])==first,offset
+                m.advance(600)
+            assert not m.slides and not m.get(w+O['SLIDE_ANIMATOR']) and not m.get(w+O['SLIDE_OFFSET']),(reduce,offset)
+            assert m.get(w+O['SLIDE_INDEX'])==(first+step)%7,(reduce,offset)
+            # carousel_glide focuses the card it lands on; V2.3's own finished glide leaves focus alone
+            if reduce=='1': assert m.nodes[m.nodes[w]['children'][(first+step)%7]].get('focused')==1,offset
+if is_m1plus: m1_stock_glide(); passed()
 else: stock_glide(); passed()
 # Reversal at either speed starts at the live position and actually travels backward,
 # even when multiple intended destinations have accumulated.
@@ -17830,6 +17849,25 @@ def m1_home_modes():
     for arrow,want in (('img_right',0),('img_right',1),('img_left',0)):
         f,ctx=m.handler(w[arrow],O['EVT_CLICK']); assert m.call(address=f,args=(ctx,home_tap(m,w[arrow]),0,0),gap=0)==0
         m.advance(1000); assert m.get(menu+O['SLIDE_INDEX'])==want,(arrow,want,m.get(menu+O['SLIDE_INDEX']))
+    # Reduce Motion: an arrow's card lands in its click, committed as the finished glide commits it (slide_settle).
+    def landed(want):
+        assert not m.slides and not m.get(menu+O['SLIDE_ANIMATOR']) and not m.get(menu+O['SLIDE_OFFSET'])
+        assert m.get(menu+O['SLIDE_INDEX'])==want and m.nodes[m.nodes[menu]['children'][want]]['focused']==1,(want,m.get(menu+O['SLIDE_INDEX']))
+    m.word(payload_syms['reduce_motion'],1)
+    for arrow,want in (('img_right',1),('img_left',0),('img_left',6),('img_right',0)):
+        f,ctx=m.handler(w[arrow],O['EVT_CLICK']); assert m.call(address=f,args=(ctx,home_tap(m,w[arrow]),0,0),gap=0)==0; landed(want)
+    # A finger's let-go (slide_swipe): one that comes back to its card, and one over a glide begun before the row went on.
+    e=m.node('event','e')
+    def swipe(kind,x):
+        m.word(e+O['EVENT_TYPE'],kind); m.word(e+O['EVENT_X'],x)
+        m.call(address=payload_syms['slide_swipe'],args=(menu,e,250,0),gap=0)
+    m.now+=1000; swipe(O['EVT_INPUT_POINTER_DOWN'],200); swipe(O['EVT_INPUT_POINTER_MOVE'],120); m.now+=500
+    swipe(O['EVT_INPUT_POINTER_MOVE'],200); swipe(O['EVT_POINTER_UP'],200); landed(0)
+    m.word(payload_syms['reduce_motion'],0)
+    m.call(address=payload_syms['slide_step'],args=(menu,1,0,0),gap=0); m.advance(50); assert m.slides and m.get(menu+O['SLIDE_OFFSET'])
+    m.word(payload_syms['reduce_motion'],1); swipe(O['EVT_INPUT_POINTER_DOWN'],200); swipe(O['EVT_POINTER_UP'],200); landed(1)
+    f,ctx=m.handler(w['img_left'],O['EVT_CLICK']); m.call(address=f,args=(ctx,home_tap(m,w['img_left']),0,0),gap=0); landed(0)
+    m.word(payload_syms['reduce_motion'],0)
     for card in (1,2,5):  # Library, Coverflow, Streaming, as their rows (home_clicks' index)
         assert m.handler(m.nodes[m.nodes[menu]['children'][card]]['children'][0],O['EVT_CLICK'])==(payload_syms['home_click'],card)
     passed()
@@ -24410,9 +24448,17 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
     # Home Screen (2.0.7: Layout, Shortcut, Show Folder and Show Streaming) and Show in Library (the Library's Apps, Games
     # and App Store rows, 1.8.9) open their own pages
-    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home Screen','Battery','Now Playing','Show Sample Rate','Show in Library'] and texts()[0]=='Theme: Minimal'
-    for i in (3,7): assert click(i)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
+    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home Screen','Battery','Now Playing','Show Sample Rate','Reduce Motion','Show in Library'] and texts()[0]=='Theme: Minimal'
+    for i in (3,8): assert click(i)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     assert icons[:6]==['sset_display']*3+['pset_covermode','sset_powermanager','pset_covermode'],icons
+    # Reduce Motion (Q2POD REDUCEMOTION), off until turned on: on, the windows already open lose their hints, the M1's
+    # Now Playing close hint with them (motion_cut); a window without one gains none.
+    top=m.top; open_np=m.node('window','playing_page'); plain=m.node('window','wifi_page')
+    m.nodes[open_np].update(anim_hint='htranslate',close_anim_hint='htranslate'); m.nodes[plain]['anim_hint']='htranslate'
+    m.nodes[m.wm]={'type':'window_manager','handlers':[],'children':[plain,open_np]}; assert switch_image(m,rows[7])=='switch_off'
+    assert click(7)==[(1,'Q2POD','REDUCEMOTION')] and switch_image(m,rows[7])=='switch_on'
+    assert m.nodes[plain]['anim_hint']==m.nodes[open_np]['anim_hint']==m.nodes[open_np]['close_anim_hint']=='' and 'close_anim_hint' not in m.nodes[plain]
+    assert click(7)==[(0,'Q2POD','REDUCEMOTION')] and switch_image(m,rows[7])=='switch_off'; m.top=top; del m.nodes[m.wm]
     # Now Playing (IPOD NPCENTRED, ipod-ui 4.6; 1.x from upstream's 8a4f0b06): Left, Centred (V2.3's own page) and Centred
     # 1.x cycle, saved; each the next Now Playing's, a page V2.3's navigator can open.
     load=HOOKS['ui_loader_load_widget_with_parent'][0]; m.handlers[int(manifest['patch_symbols']['stock_ui_load_trampoline'],16)]='stock_ui_load'

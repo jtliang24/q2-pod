@@ -454,6 +454,7 @@ demo	0x60dc1c	0x4	hscroll_label_on_timer_tick	the only call to widget_add_timer;
 demo	0x60dc28	0x4	hscroll_label_on_timer_tick	`sw $2, 0x98($16)` (2nd of 2 such); patch/m1plus_offsets.inc HSCROLL_LOOP
 demo	0x60df94	0x4	sub_60debc	`addiu $6, $zero, 0x2` (1st of 3 such), before 1st of 5 calls to style_get_int, after "font_name"; patch/m1plus_offsets.inc NP_CAPS_PX
 demo	0x616520	0x4	slide_menu_scroll_to	`lw $6, GOT[sub_610000]`, before the only call to widget_animator_on; tools/m1plus.py slide_menu_on_scroll_done
+demo	0x616538	0x4	slide_menu_scroll_to	the only call to widget_animator_start; tools/m1plus.py SLIDE_START
 demo	0x62e48c	0x4	edit_set_cursor	`lw $4, 0xbc($2)`; patch/m1plus_peq.h edit_set_select
 demo	0x63b834	0x4	tslib_run	`addiu $2, $zero, 0xff`, before the only call to a pointer, after "tslib_run"; patch/m1plus_offsets.inc EVT_POINTER_FIRST, patch/m1plus_offsets.inc EVT_INPUT_POINTER_DOWN, patch/m1plus_q2.inc
 demo	0x63c790	0x4	bt_thread_run	`addiu $gp, $gp, -0x423c`; tools/m1plus.py BT_INPUT

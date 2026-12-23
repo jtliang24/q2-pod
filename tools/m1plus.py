@@ -322,6 +322,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # V2.3's mclWaitAccept's jalr accept (its lw $t9 accept@GLIBC at 0x5d1c10); the delay slot's store of the
         # address length stays, and a positive descriptor is published at MCL_FD after it, as V1.32's.
         'MQA_ACCEPT': ((0x5d1c20, 0x0320f809, 'mqa_accept'),),
+        # V2.3 slide_menu_scroll_to's (0x616478) jalr widget_animator_start; its delay slot loads the animator.
+        'SLIDE_START': ((0x616538, 0x0320f809, 'ringnav_slide_start'),),
         # V2.3 toolsFixId3ErrorCode's round-trip strcmp, with the Latin-1 source in a1.
         'TAG_TEXT': ((0x5f0764, 0x0320f809, 'ringnav_gbk_tag'),),
         # V2.3 toolsGetMusicInfo's genre strcpy (dst info+0x200, the 0x80-byte style field before the title at
@@ -636,6 +638,7 @@ CALL_SITE_PURPOSES = {
     'BOOT_MODE_CALL': 'config_init preserves the saved queue when applying the boot play mode',
     'ARTIST_ALBUMS': 'artist detail opens on Albums',
     'SHUFFLE_CALL': 'shuffle honours Play next',
+    'SLIDE_START': 'Reduce Motion lands a stock carousel glide at once',
     'HOLD_RETURN': 'long Return destination after stock input gates',
     'STANDBY_WAKE': 'Standby resume stays dark',
     'BT_CONNECT_START': 'Bluetooth: Resume on connect',
@@ -734,8 +737,6 @@ M1PLUS_PORTS = {
     'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is at 0x4cfd90"),
     'tools_fix_kana_combining_marks': ('unported', "2.0.7: a name's combining kana marks closed up in one pass; "
                                                    "V2.3 keeps its own loop, whose text is the same"),
-    'SLIDE_START': ('unported', "2.0.6: Reduce Motion lands Home's carousel at once; V2.3's glide calls through a "
-                                'jalr at 0x616538'),
     'HSCROLL_DRAW': ('unported', "2.0.6: a long title's two ends before it scrolls; V2.3's hscroll_label draws "
                                  'through a jalr at 0x60e244'),
     'playing_page_resume_timer': ('unported', "2.0.6: a paused seek's target back on the bar after a window closes over "
@@ -939,7 +940,7 @@ M1PLUS_PORTS = {
 #   GLOBALS g_standbyflag and g_savepower_mode: V2.3's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
-# 2.0.6's (BT_TRACK, BT_RECEIVE_OPEN, SLIDE_START, HSCROLL_DRAW and playing_page_resume_timer are unported
+# 2.0.6's (BT_TRACK, BT_RECEIVE_OPEN, HSCROLL_DRAW and playing_page_resume_timer are unported
 # above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
 # M1PLUS_CONFIG_EDITS):
 #   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.

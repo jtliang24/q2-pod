@@ -20,6 +20,10 @@ static void slide_settle(void *s, int live, int goal) {
     void *a = P(s, SLIDE_ANIMATOR);
     int i = I(s, SLIDE_INDEX), n = (int)widget_count_children(s), stride = slide_stride(s);
     I(s, SLIDE_OFFSET) = live;
+    if (pod_value(POD_REDUCE_MOTION)) { /* ms 0: there at once, committed as home_done commits */
+        carousel_glide(s, goal, 0, 0);
+        return;
+    }
     if (!a) {
         a = widget_animator_scroll_create(s, HOME_SLIDE_MS, 0, SLIDE_EASING);
         if (a && !widget_animator_on(a, EVT_ANIM_END, home_done, s)) {

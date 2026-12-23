@@ -357,7 +357,12 @@ void motion_cut(void) {
     widget_t *wm = window_manager();
     for (unsigned i = 0; i < widget_count_children(wm); ++i) {
         widget_t *win = widget_get_child(wm, i);
-        if (!tk_strcmp(widget_get_type(win), "window")) widget_set_prop_str(win, "anim_hint", "");
+        if (tk_strcmp(widget_get_type(win), "window")) continue;
+        widget_set_prop_str(win, "anim_hint", "");
+#if M1PLUS /* Now Playing's slide is its close_anim_hint (motion_hint), which anim_hint leaves */
+        const char *hint = widget_get_prop_str(win, "close_anim_hint", (void *)0);
+        if (hint && *hint) widget_set_prop_str(win, "close_anim_hint", "");
+#endif
     }
 }
 

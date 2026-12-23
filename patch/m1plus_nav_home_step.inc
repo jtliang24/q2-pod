@@ -5,6 +5,7 @@ int carousel_glide(widget_t *w, int goal, unsigned ms, int easing) {
     /* coverflow.c's follow is the Q2's Cover Flow touch, not built here: Classic's, the one theme
      * that asks for it, isn't the M1's */
     if (easing == EASE_FOLLOW) easing = SLIDE_EASING;
+    if (pod_value(POD_REDUCE_MOTION)) ms = 0, widget_invalidate_force(w, 0);
     if (a && !ms) { /* ms 0 is the immediate move, also over a glide still running */
         widget_animator_pause(a);
         widget_animator_destroy(a);
@@ -74,5 +75,11 @@ void home_step(widget_t *w, int dir, unsigned now, int jump) {
     st.home_surface = w;
     ca.last_home = now;
     ca.home_dir = dir;
+}
+
+/* slide_menu_scroll_to's last step: a swipe's let-go, stock's own glide. */
+int ringnav_slide_start(widget_animator_t *a) {
+    return pod_value(POD_REDUCE_MOTION) ? carousel_glide(P(a, ANIM_WIDGET), I(a, ANIM_X_TO), 0, 0)
+                                        : widget_animator_start(a);
 }
 #endif

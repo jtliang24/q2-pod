@@ -126,7 +126,7 @@ to its [progress](m1plus-progress.md) section.
 | Song Options from Now Playing's ⋯ | 2.0.5 | `65f2f878` | Planned. V2.3's ⋯ page keeps its stock rows; its row builder is still to be mapped |
 | Go to Artist kept in the hold menu for local playback | 2.0.5 | `53767e9d` | Planned. With Song Options. The M1's hold menu keeps its own rows |
 | Night Listening | 2.0.6 | `10e3b32f`, `010b50a1` | Planned. After Crossfeed, on the same measurement: it is an hciplayer filter, and the M1's player stays off the Q2's DSP chain until then |
-| Reduce Motion | 2.0.6 | `58e98458`, `SLIDE_START` | Planned. V2.3's carousel glide calls through a `jalr` at `0x616538`, and landing it needs an M1 helper, as `carousel_glide` is the Q2's. The setting is read, but Appearance has no row |
+| Reduce Motion | 2.0.6 | `58e98458`, `SLIDE_START` | Ported; device check pending. Turn on **Appearance → Reduce Motion**: pages, Now Playing (also one already open), the lock screen, Home's carousel (knob, arrows, swipe) and Cover Flow move in one step. The queue and Home menu dialogs still slide, by their own assets |
 | Pinned App on Home | 2.0.6 | `2d27838b` | Planned. The row stays in Home's list for the restack and is hidden (`pinned_shown`); the M1 has no pinned picker |
 | Q2 Pod's boot logo | 0.9.9 | `assets/boot-logo.jpg`, `tools/m1plus.py` `build` | Planned. It needs 320x480 artwork: the Q2 Pod logo is 320x375, so an M1 build without `--logo` keeps V2.3's stock splash. A card logo (`.q2/boot/boot-logo.jpg`, 320x480, `system.c` `logo_sync`) still replaces it but is unchecked on the device |
 | Custom accent editor and per-theme accent memory | 2.0.6 | `fc0bb3e7`, `992c3732` | Planned. The first of the looks. The M1 keeps its accent cycle |

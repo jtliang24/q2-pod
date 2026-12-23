@@ -19,19 +19,20 @@ static int double_tap_click(void *label, event_t *event) {
     return 0;
 }
 /* systemset_display_page_init: V2.3's four rows (Brightness, Screen Off, Lock screen, Atmosphere
- * Lamp), Smart Awake and Night Shift (1.6.0, with Brightness's icon) after Screen Off, as
- * upstream 1.6.4's, then Appearance and Coverflow (ipod-ui 4.3), each opening stock's page again
+ * Lamp), Smart Awake and Night Shift (1.6.0, with Brightness's icon) after Screen Off, as upstream
+ * 1.6.4's, then Appearance and Coverflow (ipod-ui 4.3), each opening stock's page again
  * (display_open) with its stock rows dropped and its own instead, as the Q2's do. Appearance holds
  * Theme, Light Mode, Accent, Home Screen (2.0.7's page: Layout, Shortcut, Show Folder and Show
- * Streaming), Battery (4.5), Now Playing, the sample rate and Show in Library, Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported);
- * Coverflow Artist Albums, Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan
- * Song Durations, Position Bar, Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork. Controls is System's row (m1plus_nav_sysset.c), as
- * upstream 1.6.4's, on the same page: the volume knob's two rows in the wheel's place, Hold Return,
- * Buttons Lock (V2.3's keylock_page) and Double Tap to Turn On in Wake's place. No Corners (the
- * glass is square), no Centred Now Playing row here, no Wheel QS or Wheel Sensitivity (no wheel),
- * no Single Press Scrub (Centre's wheel scrub), no Key Tone or Click With Headphones (no buzzer),
- * no Volume Guard (the touch wheel's). ponytail: stock's page opened over itself; its own rows'
- * state is never touched on a sub-page. */
+ * Streaming), Battery (4.5), Now Playing, the sample rate, Reduce Motion and Show in Library, Theme
+ * opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported); Coverflow Artist
+ * Albums, Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan Song Durations,
+ * Position Bar, Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork. Controls is
+ * System's row (m1plus_nav_sysset.c), as upstream 1.6.4's, on the same page: the volume knob's two
+ * rows in the wheel's place, Hold Return, Buttons Lock (V2.3's keylock_page) and Double Tap to Turn
+ * On in Wake's place. No Corners (the glass is square), no Centred Now Playing row here, no Wheel
+ * QS or Wheel Sensitivity (no wheel), no Single Press Scrub (Centre's wheel scrub), no Key Tone or
+ * Click With Headphones (no buzzer), no Volume Guard (the touch wheel's). ponytail: stock's page
+ * opened over itself; its own rows' state is never touched on a sub-page. */
 int ringnav_display(void *win, void *ctx) {
     static const char *const cf_icons[] = { ICON_COVERMODE, ICON_COVERMODE, "system_update" };
     static const char *const hold_icon[] = { ICON_FOLDERJUMP }, *const knob_icons[] = {
@@ -123,6 +124,7 @@ int ringnav_display(void *win, void *ctx) {
         setting_row(view, SETTING_BATTERY);
         setting_row(view, SETTING_NPCENTRED);
         pod_rows(win, VIEW_DISPLAY, POD_SAMPLERATE, 1, rate_icon);
+        pod_rows(win, VIEW_DISPLAY, POD_REDUCE_MOTION, 1, rate_icon);
         display_link(view, ICON_DISPLAY, DISPLAY_SHOW_LIBRARY);
         return result;
     }
