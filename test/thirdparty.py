@@ -236,6 +236,11 @@ def main(argv):
                 (code, out), (was, old) = mips('/bin/busybox', *cmd), mips('/opt/q2test/busybox-stock', *cmd)
                 expect(f'busybox {" ".join(cmd)} prints what stock\'s did', (code, out.splitlines(True)[:lines]) == (was, old.splitlines(True)[:lines]),
                        f'exit {code}: {out!r}, stock exit {was}: {old!r}')
+            # checkappprocess.sh reboots the player whenever this finds no process whose argv[0] is demo's path: a qemu under that name.
+            for name in ('/bin/busybox', '/opt/q2test/busybox-stock'):
+                code, out = mips('--argv0', '/release/bin/demo', '/usr/libexec/qemu-binfmt/mipsel-binfmt-P', '/bin/sh', '-c',
+                                 f'{name} pgrep /release/bin/demo; echo $?; {name} pgrep /release/bin/demp; echo $?')
+                expect(f'{name} pgrep finds demo by its path, and only it', re.fullmatch(r'\d+\n0\n1\n', out) is not None, f'exit {code}: {out!r}')
             if not offline:  # wget does HTTPS itself, as stock's does: the rootfs has no openssl program for it to run
                 url = 'https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list'
                 (code, out), (was, old) = (mips(b, 'wget', '-q', '-T', '30', '-O', '-', url) for b in ('/bin/busybox', '/opt/q2test/busybox-stock'))
