@@ -1998,21 +1998,9 @@ static void about_label(widget_t *button, int x, int w, const char *style, const
 }
 #endif
 
-/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
-#include "m1plus_nav_about.c"
-#if !M1PLUS
-/* Wi-Fi MAC (row 4): its 17 characters overrun the value label, which scrolls only with AWTK's
- * focus, never the list's selection, so a tap or Centre toasts it whole, as Serial (row 6) opens
- * its own dialog (#459). */
-static int about_mac(void *label, event_t *event) {
-    char mac[64];
-    widget_get_text_utf8(label, mac, sizeof mac);
-    if (*mac) toast(mac);
-    return 0;
-}
-
-/* About's Credits row, before Tips: a page of thanks, the text in one wrapped label under the bar's
- * title (the names as they are, the rest through tr). Return leaves (page_keyup). */
+/* About's Credits row, before Tips on the Q2 and last on the M1: a page of thanks, the text in one
+ * wrapped label under the bar's title (the names as they are, the rest through tr). Return leaves
+ * (page_keyup). */
 static widget_t *credits;
 static int credits_closed(void *ctx, event_t *event) {
     credits = 0;
@@ -2023,22 +2011,44 @@ static int about_credits(void *ctx, event_t *event) {
     char t[640];
     tk_snprintf(
         t, sizeof t, "%s\n\n%s\n%s\n\n%s\n%s",
+#if M1PLUS
+        /* English only, as the M1 is: no key in the Q2's language packs */
+        "Thank you to Shanling, Shanling's software team and Frankie, for the M1 Plus and the "
+        "firmware & foundation Q2 Pod is built on.",
+#else
         tr("Thank you to Shanling, Shanling's software team and Frankie, for the Q2 and the "
            "firmware & foundation Q2 Pod is built on."),
+#endif
         tr("Code"),
         "Diamond, karanthakakr04, tyleree, js-surya, lampson, hadad95, wansimon91, "
         "rafs & jackngzx.",
         tr("Apps and games"), "lampsonlnguyen, Carbon-66, js-surya & tyleree.");
     widget_t *title = page_title(credits, tr("Credits"), 1);
     int x = page_x(), y = I(title, W_Y) + I(title, W_H) + 8;
-    widget_t *body = label_create(credits, x, y, 375 - 2 * x, client_h() - y);
-    widget_use_style(body, "s_label_white20l");
+    widget_t *body = label_create(credits, x, y, UI_W - 2 * x, client_h() - y);
+    widget_use_style(body, STYLE_LABEL_WHITE20L);
     widget_set_prop_int(body, "line_wrap", 1);
     widget_set_prop_int(body, "word_wrap", 1);
     widget_set_text_utf8(body, t);
     theme_font(body, ROLE_INFO, FONT_ROW);
     widget_set_prop_int(body, "style:normal:font_size", 16);
+#if M1PLUS /* V2.3's style centres it */
+    widget_set_prop_str(body, "style:normal:text_align_v", "top");
+#endif
     if (!theme()->page_title_h) bar_title_sync(credits);
+    return 0;
+}
+
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
+#include "m1plus_nav_about.c"
+#if !M1PLUS
+/* Wi-Fi MAC (row 4): its 17 characters overrun the value label, which scrolls only with AWTK's
+ * focus, never the list's selection, so a tap or Centre toasts it whole, as Serial (row 6) opens
+ * its own dialog (#459). */
+static int about_mac(void *label, event_t *event) {
+    char mac[64];
+    widget_get_text_utf8(label, mac, sizeof mac);
+    if (*mac) toast(mac);
     return 0;
 }
 

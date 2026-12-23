@@ -17,7 +17,7 @@ Each sheet writes into OUT_DIR/<sheet>/:
   settings  the settings pages in each theme, dark and Light: System, Display and its end, Controls, Screen Rotation's
          and Theme's pickers, Configuration and Erase's armed confirm, and Coverflow (four runs of about two minutes)
   pages  Appearance and its Status Bar, Now Playing and Light Mode pages, and Night Shift's, each Auto's first time open;
-         Playback, its groups and Tags & Sorting; in each theme, dark and Light (four runs of about three minutes)"""
+         Playback, its groups and Tags & Sorting; About and Credits; in each theme, dark and Light (four runs of about three minutes)"""
 import argparse, collections, configparser, contextlib, json, pathlib, shutil, subprocess, sys, tempfile, time
 
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parents[2]/'tools')]
@@ -264,7 +264,9 @@ def pages(s, out):
         ('resume', boot.UP_LIST + ['wait 1500'] + boot.set_row(4)), ('volume', back + boot.set_row(5)),
         ('channels', back + boot.DOWN_LIST + ['wait 1500'] + boot.set_row(3)), ('output', back + boot.set_row(4)),
         ('library_folders', back + boot.set_row(5)), ('tags_sorting', boot.set_row(3)),
-    ], {'playback': 13, 'resume': 6, 'volume': 6, 'channels': 8, 'output': 6, 'library_folders': 6, 'appearance': 9, 'now_playing': 6, 'light_mode': 6, 'night_shift': 13})
+        ('about', back * 3 + boot.home_row(boot.SYSTEM, loaded=True) + ['wait 2000'] + (boot.DOWN_LIST + ['wait 800']) * 2 + boot.set_row(5)),
+        ('about_end', boot.DOWN_LIST + ['wait 800']), ('credits', boot.set_row(5)),
+    ], {'playback': 13, 'resume': 6, 'volume': 6, 'channels': 8, 'output': 6, 'library_folders': 6, 'about': 16, 'appearance': 9, 'now_playing': 6, 'light_mode': 6, 'night_shift': 13})
 
 
 def each_theme(s, out, steps, wait):

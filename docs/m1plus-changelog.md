@@ -32,6 +32,7 @@ Upstream's changes are in that file.
     - **Playback**'s **Channel Balance**, **Mono Audio** and **Swap L/R** are now in **Playback → Channels**.
     - **Playback**'s **Digital Filters**, **DSD Output Mode**, **USB Audio Output**, **Digital Output** and **MQA** are now in **Playback → Audio Output**.
   - Appearance: **Status Bar → Style** gives the status bar the look of **Minimal** or **Modern** whatever the theme is. **Theme** follows the theme, as before.
+  - System: **About → Credits** thanks Shanling, its software team and everyone whose code or apps are in Q2 Pod.
   - Cover Flow: **Display → Cover Flow** lists its rows in Q2 Pod's order.
   - Appearance: **System settings → Appearance** has **Reduce Motion**, which stops page slides, the Now Playing slide and the Home and Cover Flow glides.
   - Appearance: **System settings → Appearance → Light Mode** and **Display → Night Shift** now open a page, with **Auto From** and **Auto Until** times for **Auto**. In **Knob: Navigation** the knob sets a time.

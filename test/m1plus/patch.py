@@ -22564,7 +22564,7 @@ if not is_m1plus:
     assert m.nodes[cbutton].get('handlers'); passed()
     m.nodes[view]['children']=rows[:7]; assert m.call(address=HOOKS['systemset_about_page_init'][0],args=(m.top,5,0,0),gap=0)==0 and m.nodes[view]['children']==rows[:7]; passed()
 else:  # M1 Plus: V2.3's About rows are in its asset; its init's widget_foreach visit fills them
-    m=QueueMachine(); m.restack=True; tramp=int(manifest['patch_symbols']['stock_about_trampoline'],16)
+    m=CoverflowMachine(); m.restack=True; tramp=int(manifest['patch_symbols']['stock_about_trampoline'],16)
     m.mock('getDiskMemoryInfo','getFormatString')
     page=m.v21_page('systemset/about_page'); m.top=page; view=named(m,page,NAMES['VIEW_ABOUT'])
     m.v21_init(tramp,page,only=('scrlabel0','scrlabel1'))  # stock's own Model and FW. Version
@@ -22572,7 +22572,7 @@ else:  # M1 Plus: V2.3's About rows are in its asset; its init's widget_foreach 
     assert m.nodes[model]['text']=='about_model:Shanling M1 Plus' and m.nodes[fw]['text']==f"about_version:{manifest['version']}"  # the tag in demo's literal
     rows=list(m.nodes[view]['children']); m.handlers[tramp]='stock_about'
     assert m.call(address=HOOKS['systemset_about_page_init'][0],args=(page,5,0,0),gap=0)==0 and m.calls[0][:3]==('stock_about',page,5)
-    kids=m.nodes[view]['children']; assert kids[:2]==rows[:2] and kids[3:]==rows[2:] and m.nodes[fw]['text']=='about_version:V2.3'
+    kids=m.nodes[view]['children']; assert kids[:2]==rows[:2] and kids[3:-1]==rows[2:] and m.nodes[fw]['text']=='about_version:V2.3'
     def tree(w):
         n=m.nodes[w]
         return (n['type'],[m.get(w+O[k]) for k in ('W_X','W_Y','W_W','W_H')],n.get('style'),[tree(c) for c in n['children']])
@@ -22580,6 +22580,23 @@ else:  # M1 Plus: V2.3's About rows are in its asset; its init's widget_foreach 
     assert tree(item)==tree(rows[1]) and m.nodes[item]['style']==NAMES['ROW_STYLE']  # stock's row and label alike
     assert m.nodes[label]['text']==f"CFW. Version:{manifest.get('release', VERSION)}{f" dev {manifest['dev_count']}" if manifest['dev'] else ''}"
     assert not m.nodes[item].get('name'); passed()
+    # Credits (2.0.0) is the last row, in the same widgets: a page of thanks under the bar, wrapped to the screen, naming
+    # the M1 Plus where the Q2's names the Q2, with upstream's names. Closed, a press opens it again.
+    credits=kids[-1]; assert tree(credits)==tree(rows[1]) and m.nodes[m.nodes[credits]['children'][0]]['text']=='Credits'
+    f,ctx=m.handler(credits,O['EVT_CLICK'])
+    for _ in range(2):
+        assert m.call(address=f,args=(ctx,0,0,0),gap=0)==0
+        shown=[k for k,n in m.nodes.items() if n.get('name')=='credits_page']; assert len(shown)==1
+        body=next(k for k,n in m.nodes.items() if str(n.get('text','')).startswith('Thank you'))
+        text=m.nodes[body]['text']
+        assert 'for the M1 Plus and the firmware' in text and ' Q2 and' not in text
+        assert text.split('\n\n')[1:]==['Code\nDiamond, karanthakakr04, tyleree, js-surya, lampson, hadad95, wansimon91, rafs & jackngzx.',
+                                       'Apps and games\nlampsonlnguyen, Carbon-66, js-surya & tyleree.']
+        x,w=m.get(body+O['W_X']),m.get(body+O['W_W']); assert x>0 and x+w<=320 and m.nodes[body]['style']==NAMES['STYLE_LABEL_WHITE20L']
+        f2,ctx2=m.handler(shown[0],O['EVT_DESTROY']); assert m.call(address=f2,args=(ctx2,0,0,0),gap=0)==0
+        for k in (shown[0],body): del m.nodes[k]
+        m.top=page
+    passed()
     # Wi-Fi MAC (1.8.9's about_mac): a click on its row toasts the address whole, the label's text after the title's
     # ':'; no address (V2.3's "%s:" with wifi_mac empty), no toast.
     mac=named(m,page,NAMES['ABOUT_MAC_LABEL']); row=m.get(mac+O['W_PARENT'])
@@ -22593,7 +22610,7 @@ else:  # M1 Plus: V2.3's About rows are in its asset; its init's widget_foreach 
     # them all in order, down and back up, as on the Q2: with Wi-Fi MAC's alone it stayed there.
     for r in kids:
         assert [t for t,f,ctx in m.nodes[r]['handlers']]==[O['EVT_CLICK']]
-        if r!=row: f,ctx=m.handler(r,O['EVT_CLICK']); m.toasts=[]; assert m.call(address=f,args=(ctx,0,0,0),gap=0)==0 and not m.toasts
+        if r not in (row,credits): f,ctx=m.handler(r,O['EVT_CLICK']); m.toasts=[]; assert m.call(address=f,args=(ctx,0,0,0),gap=0)==0 and not m.toasts
     for i,r in enumerate(kids): m.word(r+O['W_Y'],64*i); m.word(r+O['W_W'],310); m.word(r+O['W_H'],64)  # the view's children layout
     walk=[]
     for key in [O['KEY_NEXT']]*len(kids)+[O['KEY_PREV']]*len(kids): m.call(key,gap=1000); walk.append(m.selected(view))

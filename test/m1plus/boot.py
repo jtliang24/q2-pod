@@ -307,6 +307,10 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # About, the last row.
         ('sysset_end', DOWN_LIST + ['wait 800'] + DOWN_LIST, 4, ('not', 'sysset')),
         ('about', set_row(5), 4, ('not', 'sysset_end')),
+        # Its end's last row, Credits (2.0.0), a page the chevron closes.
+        ('about_end', DOWN_LIST + ['wait 800'], 4, ('not', 'about')),
+        ('credits', set_row(5), 4, ('not', 'about_end')),
+        ('credits_back', CHEVRON, 4, ('not', 'credits')),  # Serial Number's label scrolls
         # Back twice, Home's Settings list again, System (tapped) chosen.
         ('settings_again', CHEVRON + ['wait 2500'] + CHEVRON, 5, ('not', 'settings', 'about')),
         ('playset', home_row(PLAYBACK, loaded=True), 4, ('not', 'settings_again')),

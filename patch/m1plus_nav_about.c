@@ -1,5 +1,5 @@
-/* M1 Plus: About's CFW. Version row in V2.3's own rows. patch/navigation.c includes this where it
- * stood (docs/m1plus-roadmap.md U1c). */
+/* M1 Plus: About's CFW. Version and Credits rows in V2.3's own rows. patch/navigation.c includes
+ * this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* V2.3's About (systemset_about_page_init's widget_foreach callback, 0x4a1d20): each row is a
  * list_item holding one hscroll_label, getFormatString's title and the value as "%s:%s"; FW.
@@ -25,6 +25,15 @@ static int about_mac(void *label, event_t *event) {
  * (its clickable rows) and the knob's highlight walks them all in order, as on the Q2, whose stock
  * rows all click. */
 static int about_none(void *row, event_t *event) { return 0; }
+/* A row in V2.3's About's widgets and styles, at its end. */
+static void *about_item(void *view, const char *text) {
+    void *item = list_item_create(view, 0, 0, 0, 0);
+    widget_use_style(item, ROW_STYLE);
+    void *label = hscroll_label_create(item, 12, 20, 260, 21);
+    widget_use_style(label, ROW_LABEL_STYLE);
+    widget_set_text_utf8(label, text);
+    return item;
+}
 int ringnav_about(void *win, void *ctx) {
     int result = stock_about_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_ABOUT, 1) : (void *)0;
@@ -33,19 +42,16 @@ int ringnav_about(void *win, void *ctx) {
     if (mac && P(mac, W_PARENT)) widget_on(P(mac, W_PARENT), EVT_CLICK, about_mac, mac);
     if (view && fw) {
         about_row(fw, "about_version", STOCK_VERSION);
-        void *item = list_item_create(view, 0, 0, 0, 0);
-        widget_use_style(item, ROW_STYLE);
-        void *label = hscroll_label_create(item, 12, 20, 260, 21);
-        widget_use_style(label, ROW_LABEL_STYLE);
         char cfw[0x100];
         tk_snprintf(cfw, sizeof cfw, "CFW. Version:%s", Q2POD_VERSION);
-        widget_set_text_utf8(label, cfw);
-        widget_restack(item, 2);
+        widget_restack(about_item(view, cfw), 2);
     }
     for (unsigned i = 0, n = view ? widget_count_children(view) : 0; i < n; ++i) {
         void *row = widget_get_child(view, i);
         if (row && (!mac || row != P(mac, W_PARENT))) widget_on(row, EVT_CLICK, about_none, row);
     }
+    if (view && fw)
+        widget_on(about_item(view, tr("Credits")), EVT_CLICK, about_credits, 0); /* settings.c */
     return result;
 }
 #endif
