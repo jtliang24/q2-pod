@@ -1161,6 +1161,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     more = list(walk(decode(read('stock.squashfs', 'release/assets/default/raw/ui/dialog/playmore_dialog.bin'))))
     assert [n[2]['name'] for n in more if n[0] == 'list_item'] == [f'listitem{i}' for i in range(7)]
     assert next(n for n in more if n[2].get('name') == 'image3')[2]['image'] == 'p_onlinesearch'
+    # the rows Song Options hides by their place (PLAYMORE_PLAYLIST, _ALBUM, _ARTIST, _DELETE), and p_add for its icon
+    for row, icon in ((2, 'p_add'), (4, 'player_albuminfo'), (5, 'player_songerinfo'), (6, 'p_delete')):
+        assert next(n for n in more if n[2].get('name') == f'image{row}')[2]['image'] == icon
     assert next(n for n in more if n[2].get('name') == 'playmore_listview')[2]['item_height'] == '50'
     pins = {0x513fa0: 0x0320f809, 0x513fb4: 0x0320f809, 0x513fd8: 0x0320f809,
             0x513fdc: 0x24c6dd38, 0x513fe8: 0x0320f809, 0x51dda8: 0xa1230000,

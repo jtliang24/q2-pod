@@ -1,21 +1,41 @@
 /* V2.3 uses playmore_dialog, whose seven rows live in its UI asset, rather than a
- * PLAYMORE_ROWS kind table. Download Cover & Lyrics is listitem3. Keep the native
- * 50 px rows, 28 px icons and 20 px labels, with an unnamed new row under that one. */
-int ringnav_playermore(void *win, void *ctx) {
-    int result = stock_playermore_trampoline(win, ctx);
-    void *view = win ? widget_lookup(win, "playmore_scrollview", 1) : 0;
-    if (!view || widget_count_children(view) != PLAYMORE_COUNT || !al_playing()) return result;
+ * PLAYMORE_ROWS kind table. Keep the native 50 px rows, 28 px icons and 20 px labels, with
+ * an unnamed new row at position at. Returns its label. */
+widget_t *m1_more_row(widget_t *view, const char *icon, int (*click)(void *, event_t *), void *ctx,
+                      int at) {
     void *item = list_item_create(view, 0, 0, 310, 50);
     widget_use_style(item, ROW_STYLE);
-    widget_on(item, EVT_CLICK, al_click, 0);
-    image_base_set_image(image_create(item, 12, 11, 28, 28), "p_onlinesearch");
+    widget_on(item, EVT_CLICK, click, ctx);
+    image_base_set_image(image_create(item, 12, 11, 28, 28), icon);
     void *label = hscroll_label_create(item, 48, 15, 250, 20);
     widget_use_style(label, "srlabel_item_white_style");
     set_hscroll_label_attribute(label);
-    widget_restack(item, PLAYMORE_SEARCH + 1);
-    widget_on(label, EVT_DESTROY, al_gone, label);
-    al.label = label;
-    al_show();
+    widget_restack(item, at);
+    return label;
+}
+/* As upstream's ⋯ page: a local queue's Song Options goes first and hides the rows its menu
+ * has (Add to Playlist, Album info, Artist info), and Delete when a playlist's cover played the
+ * queue, as it would delete from the library. Download Album Lyrics goes under Download Cover
+ * & Lyrics. Another queue's rows are left as V2.3 built them. */
+int ringnav_playermore(void *win, void *ctx) {
+    int result = stock_playermore_trampoline(win, ctx);
+    void *view = win ? widget_lookup(win, "playmore_scrollview", 1) : 0;
+    if (!view || widget_count_children(view) != PLAYMORE_COUNT) return result;
+    int local = qm_local_queue();
+    if (local) {
+        static const unsigned char hide[] = { PLAYMORE_PLAYLIST, PLAYMORE_ALBUM, PLAYMORE_ARTIST };
+        for (unsigned i = 0; i < sizeof hide; ++i)
+            widget_set_visible(widget_get_child(view, hide[i]), 0, 0);
+        if (coverflow_playlist_queue())
+            widget_set_visible(widget_get_child(view, PLAYMORE_DELETE), 0, 0);
+        qm_more_row(win, view, 0);
+    }
+    if (al_playing()) {
+        void *label = m1_more_row(view, "p_onlinesearch", al_click, 0, PLAYMORE_SEARCH + 1 + local);
+        widget_on(label, EVT_DESTROY, al_gone, label);
+        al.label = label;
+        al_show();
+    }
     widget_layout(view);
     return result;
 }

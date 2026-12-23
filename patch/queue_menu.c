@@ -1032,9 +1032,13 @@ static int song_options(void *win, event_t *event) {
 }
 
 void qm_more_row(widget_t *win, widget_t *view, int at) {
+#if M1PLUS /* the ⋯ dialog's 50 px rows (m1plus_playermore.c); p_add's own row is hidden */
+    widget_set_text_utf8(m1_more_row(view, "p_add", song_options, win, at), tr("Song Options"));
+#else
     widget_t *label = list_row_core(view, "player_playlist", song_options, win, 220, 1);
     widget_set_text_utf8(label, tr("Song Options"));
     widget_restack(P(P(label, W_PARENT), W_PARENT), at);
+#endif
 }
 
 /* The hold: the same gates and row as a centre press, over the stock showlist or Coverflow's

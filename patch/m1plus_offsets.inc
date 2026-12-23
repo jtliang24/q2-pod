@@ -776,13 +776,16 @@ static inline int arc_out(int r, int y) {
 #define TAGLIB_FILE_NEW 0x98e0
 #define TAGLIB_PROPERTY_GET 0xb4dc
 #define TAGLIB_PROPERTY_FREE 0xb700
-/* V2.3's seven options rows are in playmore_dialog.bin, with search at index 3.
- * No kind table: the M1 hook uses the native asset's order, pinned by the build suite. */
+/* V2.3's seven options rows are in playmore_dialog.bin: A-B repeat, Speed, Add to Playlist,
+ * search, Album info, Artist info, Delete. No kind table: the M1 hook uses the native asset's
+ * order, pinned by the build suite. */
 #define PLAYMORE_ROWS 0
 #define PLAYMORE_COUNT 7
-#define PLAYMORE_PLAYLIST M1_UNPORTED /* Q2-only path */
+#define PLAYMORE_PLAYLIST 2
 #define PLAYMORE_SEARCH 3
-#define PLAYMORE_ALBUM M1_UNPORTED /* Q2-only path */
+#define PLAYMORE_ALBUM 4
+#define PLAYMORE_ARTIST 5
+#define PLAYMORE_DELETE 6
 #define CLASS_ALBUMS 0xf003     /* all albums: rows open getMusicByAlbum (load_localclass_list 0xff10) */
 /* album_page's grid (V1.36's album_modetype 1): V2.3's album_page has no grid and no album_modetype, whose
  * stand-in reads 0, so the grid's code (navigation.c's touch map) never runs; upstream's value, copied. */

@@ -892,8 +892,8 @@ M1PLUS_PORTS = {
     'SHUTDOWN_LABEL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's label table is at 0x74fe6c"),
     'SHUTDOWN_LABEL_CALL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's Standby rows are not "
                                         'pinned'),
-    'MORE_ARTIST_ROW': ('unported', "2.0.0's 9b71dbfc: Now Playing's Artist info by album artist; V2.3's more page "
-                                    'row is not mapped'),
+    'MORE_ARTIST_ROW': ('native', "2.0.0's 9b71dbfc: V2.3's loadAlbumList reads a Library record's album artist "
+                                  'itself; Artist info shows only for DLNA and AirPlay (m1plus_playermore.c)'),
     'HOST_UART': ('native', "2.0.0's 384c0650: V2.3 has no AT command poll on a USB serial adapter (no ttyUSB0)"),
 }
 # 1.8.1's other build() steps, each ruled out for the M1 (the rows docs/m1plus-unported.md takes):

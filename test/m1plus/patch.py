@@ -6026,6 +6026,40 @@ for row,want in ((4,'albuminfo_page' if is_m1plus else 'playerjumpinfo_page'),(5
     if is_m1plus: assert m.names(m.get(syms['p_deque_showlist']))==shown_before  # the page underneath's list again
     if is_m1plus: assert [m.get(a) for a in slots]==[0xf003,0xff11]  # so neither reloads as the opened page
     assert bytes(m.u.mem_read(info,912))==before and m.names()==['A','B','C']; passed()
+# M1 Plus: Song Options on Now Playing's ⋯ closes the dialog and opens the playing song's hold menu from a timer; a
+# song changed or another page on top before the timer opens nothing.
+if is_m1plus:
+    class SongOptions(QueueMachine):
+        def __init__(self):
+            super().__init__(); self.closed=[]; self.restack=True; self.stack=[self.node('window',n) for n in ('home_page','playing_page')]
+            self.top=self.stack[-1]; self.mock('window_manager_close_window_force',prefix='so:')
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address)!='so:window_manager_close_window_force': return super().hook(u,address,size,unused)
+            w=u.reg_read(REGS[1]); self.closed.append(self.nodes[w]['name']); self.stack.remove(w); self.top=self.stack[-1]
+            self.returns(0,clobber=True)
+    def song_options():
+        m=SongOptions(); CONFIG.clear(); m.config['ARTISTCF']='0'
+        m.handlers[HOOKS['playing_page_init'][0]+12]='stock_playing'
+        m.handlers[int(manifest['patch_symbols']['stock_playermore_trampoline'],16)]='stock_playermore'
+        win=m.stack[1]; m.word(win+O['W_PARENT'],m.wm); ctx=m.alloc(16)
+        for i,v in enumerate((m.get(syms['mcl_pdeqplaylist']),0,0xff,0)): m.word(ctx+4*i,v)
+        assert m.call(address=HOOKS['playing_page_init'][0],args=(win,ctx,0,0),gap=0)==0
+        m.word(O['MCL_POS'],1)
+        view=m.node('scroll_view','playmore_scrollview',[m.node('list_item') for _ in range(O['PLAYMORE_COUNT'])])
+        dialog=m.node('dialog','playmore_dialog',[view]); m.stack.append(dialog); m.top=dialog
+        assert m.call(address=HOOKS['playermore_page_init'][0],args=(dialog,0,0,0),gap=0)==0
+        f,c=m.handler(m.nodes[view]['children'][0],O['EVT_CLICK'])
+        assert m.call(address=f,args=(c,m.event,0,0),gap=0)==0 and m.top==dialog and m.timers  # the menu waits for the click's return
+        return m,dialog
+    m,dialog=song_options(); m.advance(0,clear=False)
+    assert m.closed==['playmore_dialog'] and dialog not in m.stack and [m.nodes[w]['name'] for w in m.stack[:-1]]==['home_page','playing_page']
+    assert m.labels()==SONG_MENU[:2]+['View Queue','Save Queue as Playlist']+SONG_MENU[2:]+['Shuffle','Repeat','Group by: Album'],m.labels()
+    assert m.nodes[m.title]['text']=='B'; passed()
+    for change in ('advance','other'):
+        m,dialog=song_options()
+        if change=='advance': m.word(O['MCL_POS'],2)
+        else: m.top=m.node('window','home_page')
+        m.advance(0,clear=False); assert not m.closed and not any(o[0]=='dialog/sortselect_dialog' for o in m.opened); passed()
 # A Folder play's Now Playing (FOLDER_PLAY, m1plus_nav_goto.c): one open under the folders closes
 # first, unanimated, and the new one opens over the folders; with none open, it only opens.
 if 'FOLDER_PLAY' in SITES:
@@ -11537,7 +11571,6 @@ if 'mclLoadExLyric' in HOOKS:
     m.tap(); assert m.full()[:6]==COLUMN[:5]+(None,),m.full(); passed()
 else:
     not_ported("A track's LYRICS tag without a .lrc (mclLoadExLyric not hooked on M1 Plus)")
-if is_m1plus: not_ported("Song Options heading the ⋯ page for a local queue (2.0.5; the M1's ⋯ page is m1plus_playermore.c)")
 if 'playermore_page_init' in HOOKS:
     # Download Album Lyrics (onlinematch.c ringnav_playermore): after stock's 8 ⋯ rows (its init mocked), one
     # more in stock's row widgets and 20 px label, under Download Cover & Lyrics (PLAYMORE_ROWS' kind 4), its
@@ -11566,21 +11599,42 @@ if 'playermore_page_init' in HOOKS:
             looked=self.accessed[:]; self.accessed.clear()  # over stock's rows the page looks for AirPlay's app (airplay.c)
             assert looked==(['/mnt/mmc/.airplay/q2-airplay'] if rows==8 else []),looked
             return self.nodes[view]['children']
-    m=AlbumLyricsMachine(); kids=m.more(); row=kids[4 if is_m1plus else 3]
-    assert len(kids)==O['PLAYMORE_COUNT']+1 and [k for k in kids if k!=row]==m.stock
+    # M1 Plus, a local queue: Song Options heads the rows, unnamed with p_add, and V2.3's rows it opens in the menu
+    # (Add to Playlist, Album info, Artist info) are hidden, as upstream's; so Download Album Lyrics is one row lower.
+    LYRICS_AT=5 if is_m1plus else 3
+    seen=lambda m,kids: [k for k in kids if m.nodes[k]['visible']]
+    m=AlbumLyricsMachine(); kids=m.more(); row=kids[LYRICS_AT]
+    if is_m1plus:
+        options,s=kids[0],m.stock
+        assert kids==[options,*s[:4],row,*s[4:]] and seen(m,kids)==[options,s[0],s[1],s[3],row,s[6]]
+        icon,label=m.nodes[options]['children'][:2]
+        assert not m.nodes[options].get('name') and m.nodes[label]['text']=='Song Options' and m.nodes[icon]['image']=='p_add'
+        assert [m.get(label+O[k]) for k in ('W_X','W_W','W_H')]==[48,250,20] and m.handler(options,O['EVT_CLICK'])[1]==m.top
+        assert [c[0] for c in m.calls if c[0]=='widget_layout']==['widget_layout'] and m.calls[-1][0]=='widget_layout'
+    assert len(kids)==O['PLAYMORE_COUNT']+1+is_m1plus and [k for k in kids if k!=row and (not is_m1plus or k!=kids[0])]==m.stock
     button=row if is_m1plus else m.nodes[row]['children'][0]
     icon,label=m.nodes[button]['children'][:2]
     assert not m.nodes[button].get('name') and m.nodes[label]['text']=='Download Album Lyrics'
     assert m.nodes[icon]['image']==('p_onlinesearch' if is_m1plus else 'player_onlinesearch')
     assert m.nodes[label]['style']==('srlabel_item_white_style' if is_m1plus else 's_scrlabel_white20l')
     assert [m.get(label+O[k]) for k in ('W_X','W_W','W_H')]==([48,250,20] if is_m1plus else [72,253,70]); passed()
-    m=AlbumLyricsMachine(cls=0xf1); assert len(m.more())==O['PLAYMORE_COUNT']; passed()
-    for off,v in (('REC_TYPE',4),('REC_ALBUM',0),('REC_PATH',0)):
-        m=AlbumLyricsMachine(); m.word(m.playing()+O[off],v); assert len(m.more())==O['PLAYMORE_COUNT']; passed()
-    m=AlbumLyricsMachine(); m.word(m.playing()+O['REC_PATH'],m.string('http://x/y')); assert len(m.more())==O['PLAYMORE_COUNT']; passed()
-    m=AlbumLyricsMachine(); assert len(m.more(2))==2; passed()
+    # A queue that isn't local (Tidal, AirPlay, DLNA) keeps V2.3's rows as it built them, with no Song Options.
+    for queue,receiver in ((dict(cls=0xf1),0),(dict(cls=2),0),({},2)):
+        m=AlbumLyricsMachine(**queue); m.airplay=receiver
+        kids=m.more(); assert seen(m,m.stock)==m.stock and not any(m.nodes[k].get('type')=='list_item' and k not in m.stock and
+            m.nodes[m.nodes[k]['children'][1]]['text']=='Song Options' for k in kids)
+        if queue.get('cls')==0xf1: assert kids==m.stock
+        passed()
+    # A local song with no album lyrics row (no album, a stream in a local queue) still has Song Options.
+    for off,v in (('REC_TYPE',4),('REC_ALBUM',0),('REC_PATH',0),('REC_PATH','http://x/y')):
+        m=AlbumLyricsMachine(); m.word(m.playing()+O[off],m.string(v) if isinstance(v,str) else v)
+        kids=m.more(); assert len(kids)==O['PLAYMORE_COUNT']+is_m1plus; passed()
+    m=AlbumLyricsMachine(); assert len(m.more(2))==2 and seen(m,m.stock)==m.stock; passed()
+    if is_m1plus:  # a playlist's cover played the queue: Delete would take the song from the Library
+        m=AlbumLyricsMachine(); m.word(payload_syms['playback_loads'],3); m.word(payload_syms['cover_load'],3)
+        kids=m.more(); assert m.stock[6] not in seen(m,kids) and m.stock[3] in seen(m,kids); passed()
     def album_lyrics_page(**queue):
-        m=AlbumLyricsMachine(**queue); row=m.more()[4 if is_m1plus else 3]; button=row if is_m1plus else m.nodes[row]['children'][0]; label=m.nodes[button]['children'][1]
+        m=AlbumLyricsMachine(**queue); row=m.more()[LYRICS_AT]; button=row if is_m1plus else m.nodes[row]['children'][0]; label=m.nodes[button]['children'][1]
         cue=m.song('Cue'); m.word(cue+O['REC_CUE_END'],90)
         m.found=[m.song('T1'),cue,m.song('T2')]
         def press():

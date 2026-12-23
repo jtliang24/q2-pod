@@ -91,7 +91,7 @@ class AlbumNoThread(AlbumLyricsMachine):
     def hook(self,u,address,size,unused):
         if address==syms['pthread_create@GLIBC_2.2'] and self.refuse: return self.returns(1,clobber=True)
         return super().hook(u,address,size,unused)
-m=AlbumNoThread(); row=m.more()[4]; m.found=[m.song('T1')]
+m=AlbumNoThread(); row=m.more()[5]; m.found=[m.song('T1')]
 f,ctx=m.handler(row,O['EVT_CLICK']); m.call(address=f,args=(ctx,m.event,0,0),gap=0)
 assert not m.threads and m.toasts[-1][3]=="Can't start the download"; passed()
 m.refuse=False; m.call(address=f,args=(ctx,m.event,0,0),gap=0)
