@@ -12,10 +12,14 @@ static int auto_click(void *label, event_t *event) {
     auto_text(label);
     return 0;
 }
+/* The list_item of a list_row label: V2.3's labels sit on it, V1.39's on its button. */
+static widget_t *row_of(widget_t *label) {
+    return M1PLUS ? P(label, W_PARENT) : P(P(label, W_PARENT), W_PARENT);
+}
 /* The row shows while an upload is possible, so it appears when Link Last.fm comes back to Network
  * linked. AUTO is read again too: three failed uploads write it 0. */
 static int auto_shown(void *label, event_t *event) {
-    widget_t *item = P(P(label, W_PARENT), W_PARENT);
+    widget_t *item = row_of(label);
     auto_text(label);
     widget_set_visible(item, scrobble_ready(0) != 0, 0);
     widget_layout(P(item, W_PARENT));
@@ -30,18 +34,18 @@ int ringnav_netservice(void *win, void *ctx) {
     int result = stock_netservice_trampoline(win, ctx), linkable = 0, ready = 0;
     const char *list = M1PLUS ? "netservice_scrollview" : "scroll_view_netservice";
     void *view = win ? widget_lookup(win, list, 1) : (void *)0;
-    if (!M1PLUS && view) ready = scrobble_ready(&linkable);
+    if (view) ready = scrobble_ready(&linkable);
     if (!M1PLUS && linkable)
         widget_set_text_utf8(list_row_core(view, "local_scrobble", lastfm_link, 0, 220, 1),
                              tr("Link Last.fm"));
-    if (!M1PLUS && (linkable || ready)) {
+    if ((!M1PLUS && linkable) || ready) {
         widget_t *label = list_row(view, "local_scrobble", 0, 0);
         widget_on(P(label, W_PARENT), EVT_CLICK, auto_click, label);
         widget_on(win, EVT_WINDOW_FOREGROUND, auto_shown, label);
         auto_text(label);
-        widget_set_visible(P(P(label, W_PARENT), W_PARENT), ready != 0, 0);
+        widget_set_visible(row_of(label), ready != 0, 0);
     }
-    pod_rows(win, "scroll_view_netservice", POD_PRIVATE, 1, (const char *[]){ "local_scrobble" });
+    pod_rows(win, list, POD_PRIVATE, 1, (const char *[]){ "local_scrobble" });
     for (int k = 0, n = view ? addon_network() : 0; k < n; ++k)
         widget_set_text_utf8(
             /* settings.c list_row_into's settings row, its label clear of the chevron */

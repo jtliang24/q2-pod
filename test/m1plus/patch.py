@@ -9189,6 +9189,11 @@ def repaint(w=win): m.call(address=HOOKS['widget_on_paint_background'][0],args=(
 assert m.call(address=playing,args=(win,7,0,0),gap=0)==0 and [c[:3] for c in m.calls if not c[0].startswith('deque_')][0]==('stock_playing',win,7)  # after queue_loaded's look
 assert shown()==['2 of 3','Album 1','-02:05'],shown(); passed()
 assert repaint()==[] and repaint(bar)==[]; passed()
+# Private Session (its row's click, settings.c pod_click): "Private" for the count, then the count again.
+if is_m1plus:
+    for want in ('Private','2 of 3'):
+        m.call(address=payload_syms['pod_click'],args=(POD['POD_PRIVATE'],m.event,0,0),gap=0); repaint(); assert shown()[0]==want,shown()
+    passed()
 m.nodes[slider]['value']=101; assert repaint()==['label_ipod_remain'] and shown()[2]=='-02:04'; passed()
 m.word(O['MCL_POS'],2); assert repaint(bar)==['label_ipod_pos','label_ipod_album'] and shown()[:2]==['3 of 3','Album 2']; passed()
 # The write is in a paint, which drops its own invalidates: on a Next within an album nothing else repaints the top row,
@@ -18625,7 +18630,6 @@ assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.toasts[-1][3]=='A
 m.advance(2000); assert m.toasts[-1][3]=='Already uploading' and not m.joins  # still uploading
 worker,arg=m.threads[0]; assert m.call(address=worker,args=(arg,0,0,0),gap=0)==0  # no log on the card
 m.advance(600); assert m.toasts[-1][3]=='Nothing to upload' and m.joins==[77] and not m.timers; passed()
-if is_m1plus: not_ported("Automatic scrobble uploads (1.5.8); pure scheduling arithmetic below only")
 # [SCROBBLE] AUTO=1 (scrobble_auto): the oldest unsent listen waits 3 h, 4 min less per listen, never under 1 h.
 auto=lambda n: m.call(address=payload_syms['scrobble_auto_ms'],args=(n,0,0,0),gap=0)
 assert [auto(n)//60000 for n in (0,1,10,30,31,1000)]==[180,176,140,60,60,60]; passed()
@@ -23316,8 +23320,8 @@ if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
         stock_calls=[c for c in m.calls if c[0]=='network:stock_netservice_trampoline']
         assert stock_calls==[('network:stock_netservice_trampoline',win,5)],stock_calls
         entries=m.nodes[view]['children']
-        assert entries[:3]==stock and len(entries)==3+count
-        for index,row in enumerate(entries[3:]):
+        assert entries[:3]==stock and len(entries)==4+count  # Private Session, then the card rows
+        for index,row in enumerate(entries[4:]):
             assert m.nodes[row]['style']=='list_item_style'
             icon,label,chevron=m.nodes[row]['children']
             assert m.nodes[icon]['image']=='stream_app' and m.nodes[chevron]['image']=='right_arrow'
@@ -23326,6 +23330,43 @@ if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
             assert m.call(address=click,args=(ctx,m.event,0,0),gap=0)==0
             assert m.calls[-1]==('network:addon_network_open',index)
         passed()
+
+    # Private Session, with or without an account, and Automatic Uploads (scrobble_ui.c) once an upload is possible.
+    def network(config):
+        m=NetworkMachine(0); m.config.update(config); m.mock('toolsWriteConfig','mkdir@GLIBC_2.0')
+        view=m.node('scroll_view','netservice_scrollview',[m.entry(0) for _ in range(3)])
+        win=m.node('window','netservice_page',[view]); m.top=win
+        for row in m.nodes[view]['children']: m.word(row+O['W_PARENT'],view)
+        assert m.call(address=HOOKS['systemset_netservice_page_init'][0],args=(win,5,0,0),gap=0)==0
+        def rows():  # ours: (title, row, its switch's image)
+            out=[]
+            for row in m.nodes[view]['children'][3:]:
+                kids={m.nodes[c]['type']:c for c in m.nodes[row]['children'] if m.nodes[c].get('name')!='_setting_switch'}
+                switch=[m.nodes[c]['image'] for c in m.nodes[row]['children'] if m.nodes[c].get('name')=='_setting_switch']
+                out.append((m.nodes[kids['hscroll_label']]['text'],row,switch[0] if switch else None))
+            return out
+        def click(row):
+            m.calls=[]; f,ctx=m.handler(row,O['EVT_CLICK'])
+            assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+        return m,view,win,rows,click
+    on,off=NAMES['ICON_SWITCH_ON'],NAMES['ICON_SWITCH_OFF']
+    m,view,win,rows,click=network({})
+    assert [(t,sw) for t,_,sw in rows()]==[('Private Session',off)],rows()
+    for want in (on,off):
+        click(rows()[0][1])
+        assert rows()[0][2]==want and not [c for c in m.calls if c[0] in ('write_int_config','toolsWriteConfig')]
+    passed()
+    m,view,win,rows,click=network({'TOKEN':'tok'})
+    assert [(t,sw) for t,_,sw in rows()]==[('Automatic Uploads',off),('Private Session',off)],rows()
+    auto_row=rows()[0][1]; assert m.nodes[auto_row]['visible'] and m.nodes[view]['visible']
+    for want,saved in ((on,'1'),(off,'0')):
+        click(auto_row); assert rows()[0][2]==want and m.config['AUTO']==saved
+    del m.config['TOKEN']; f,ctx=m.handler(win,O['EVT_WINDOW_FOREGROUND'])
+    assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+    assert not m.nodes[auto_row]['visible'] and m.nodes[view]['visible']; passed()  # the row, not the list
+    # Last.fm's API pair alone: no Link Last.fm row (unported) and no switch.
+    m,view,win,rows,click=network({'API_KEY':'k','API_SECRET':'s'})
+    assert [t for t,_,_ in rows()]==['Private Session'],rows(); passed()
 
 m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'])
 def switch_image(m,row):
@@ -25476,6 +25517,32 @@ for pct,charging,want in ((79,2,[]),(80,2,[0]),(79,0,[]),(78,2,[0]),(76,0,[]),(7
 level(m,90); assert m.pass_(O['CHARGE_POLL_MS']-1)[0]==[] and m.pass_(1)[0]==[0]; passed()  # polled, not every pass
 m.open_pages=['usbmode_page']; m.byte(syms['g_usbdac_chargeflag'],0); level(m,70); assert m.pass_()[0]==[0]; passed()
 m=PowerMachine(); level(m,95,2); assert m.pass_()[0]==[]; passed()  # the limit off: stock charges
+if is_m1plus:
+    # Automatic uploads (scrobble_ui.c's scrobble_auto, on ringnav_sleep's pass): a due listen uploads on Wi-Fi with
+    # [SCROBBLE] AUTO on, nothing is read without Wi-Fi, and three failed uploads in a row write AUTO=0.
+    SA=payload_syms.get('sa') or payload_syms['sa.0']  # the compiler may split the static struct into its fields, in order
+    assert all(payload_syms.get(f'sa.{i}',SA+4*i)==SA+4*i for i in range(8))
+    class AutoScrobble(PowerMachine):
+        def __init__(self,wifi=3):
+            super().__init__(); self.wifi=wifi; self.result=0; self.starts=self.flags=0
+            self.handlers[syms['get_wifisignal']]='s:wifi'
+            for n in ('start','poll','flag'): self.handlers[payload_syms['scrobble_'+n]]='s:'+n
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='s:wifi': self.returns(self.wifi&0xffffffff,clobber=True); return
+            if name=='s:start': self.starts+=1; self.returns(1); return
+            if name=='s:poll': self.returns(self.result&0xffffffff); return  # 0 running, else done
+            if name=='s:flag': self.flags+=1; self.returns(1); return
+            return super().hook(u,address,size,unused)
+        def due(self): self.word(SA,1); self.word(SA+4,self.now-4*3600*1000); self.word(SA+8,self.now-120000)  # pending, first_at, check_at
+    m=AutoScrobble(); m.due(); m.pass_(); assert (m.flags,m.starts)==(1,1),(m.flags,m.starts)
+    m.result=1; m.pass_(); m.pass_(60000); assert (m.starts,m.get(SA))==(1,0); passed()  # sent: nothing pending
+    m=AutoScrobble(wifi=-1); m.due(); m.pass_(); assert (m.flags,m.starts)==(0,0); passed()
+    m=AutoScrobble()
+    for n in (1,2,3):
+        m.due(); m.pass_(); m.result=-1; m.pass_(); m.result=0
+        assert m.starts==n and m.config.get('AUTO')==('0' if n==3 else None),(n,m.starts,m.config.get('AUTO'))
+    assert m.toasts[-1][3]=='3 uploads failed: automatic uploads off'; passed()
 if is_m1plus:
     # The USB charging guard (usb_charge.c; V2.3's toolsSetChargeSwitch, config_init, usb_detect and check_usb_status hooked,
     # test/m1plus/build.py): test/fw/test_usb_charge.py's cases on the M1's switch, the AXP2101's battery/charger, written

@@ -24,7 +24,7 @@ to its [progress](m1plus-progress.md) section.
 | A reboot keeping the place | 1.5.0 | `device_reboot`, `dialog_checkfw_dialog_init` (the M1's `dialog_cardupdate_dialog_init`) | Ported; device check pending (§90). A shell reboot kept the place (§112), but it runs neither hook: a flash from the card is still to be checked |
 | [A card app's own Streaming icon](#a-card-apps-own-icon) | 1.5.0 | `addon_icon` (#88) | Ported; device check pending (§111) |
 | [Directory markers](#directory-markers) | 1.5.8 | `library_scope.c`, `MUSIC_WHERE`, `music_records`, Era SQL | Ported; device check pending (§111) |
-| [Automatic scrobble uploads](#automatic-scrobble-uploads) and their Network switch | 1.5.8, 1.9.8 | `scrobble_auto`, `[SCROBBLE] AUTO`; 1.9.8's Automatic Uploads switch in Network, `ringnav_netservice` (`316dea23`) | Planned. `ringnav_sleep` doesn't call `scrobble_auto` on the M1 (`ui_loop.c`), and the Network page (`netservice.c`) leaves out the switch. The upload code and an existing configuration already work; live uploads need an account |
+| [Automatic scrobble uploads](#automatic-scrobble-uploads) and their Network switch | 1.5.8, 1.9.8 | `scrobble_auto`, `[SCROBBLE] AUTO`; 1.9.8's Automatic Uploads switch in Network, `ringnav_netservice` (`316dea23`) | Ported; device check pending. To check: Automatic Uploads shows in Network Services only with an account, keeps its setting across a restart, and an upload arrives by itself with the screen on and off (at least 1 h after a listen; needs an account) |
 | [An artist's albums tab's album-artist rewrite](#an-artists-albums-tab) | 1.2.9 | `toolsQueryContentDbTable` | Ported; device check pending (§111). Native: V2.3's `getAlbumByAlbumArtist` queries through `toolsQueryDbTable`, which `ringnav_library_query` already rewrites |
 | [The rip-complete toast in Light Mode](#the-rip-complete-toast) | the M1's own | `dialog/rippercompleted_dialog.bin` (`tools/m1plus_ipod.py` `REWRITES`) | Ported; device check pending (§111) |
 | [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487cfc`, `TIDAL_NO_URL`) | Planned. The M1's `tidal_start` passes no song id. V2.3's queue row keeps it where V1.39's does (`REC_TIDAL_ID` 4: the URL thread, `0x51dd38`, reads it at `0x51ddc0`). Download All needs Downloads. Needs a Tidal account |
@@ -131,7 +131,7 @@ to its [progress](m1plus-progress.md) section.
 | Q2 Pod's boot logo | 0.9.9 | `assets/boot-logo.jpg`, `tools/m1plus.py` `build` | Planned. It needs 320x480 artwork: the Q2 Pod logo is 320x375, so an M1 build without `--logo` keeps V2.3's stock splash. A card logo (`.q2/boot/boot-logo.jpg`, 320x480, `system.c` `logo_sync`) still replaces it but is unchecked on the device |
 | Custom accent editor and per-theme accent memory | 2.0.6 | `fc0bb3e7`, `992c3732` | Planned. The first of the looks. The M1 keeps its accent cycle |
 | Full Charge Once | 2.0.6 | `be617113` | Planned. A row after Charge Limit on Power (`m1plus_nav_power.c`) |
-| Private Session | 2.0.6 | `f6163aca` | Planned. `ringnav_netservice` adds the row to the Q2's list name, `scroll_view_netservice`, which V2.3's Network page doesn't have (`netservice_scrollview`) |
+| Private Session | 2.0.6 | `f6163aca` | Ported; device check pending. To check: the row in Network Services toggles by knob and touch, Now Playing shows Private while it is on, a track played then adds no line to `scrobbler.log`, and a restart turns it off |
 | Screen dim before off | 2.0.6 | `0a87610b` | Planned. V2.3's `backlight_time` (`0xa0a198`) is the Q2's `g_backlight_time`, which is a zero stub on the M1 |
 | Hide Track Info for Bluetooth | 2.0.6 | `cb2adf3b`, `BT_TRACK` | Planned. With the Bluetooth metadata publisher. V2.3 keeps stock Bluetooth metadata |
 | Ask before a phone interrupts | 2.0.6 | `2c71ab69`, `BT_RECEIVE_OPEN` | Planned. With Receive Audio (`BT_SERVICE`) |
@@ -435,9 +435,9 @@ rules.
 
 ### Automatic scrobble uploads
 
-The manual upload works from an existing configuration. `ringnav_sleep` doesn't call the `scrobble_auto` scheduler on the M1,
-so `[SCROBBLE] AUTO=1` starts nothing, and `ringnav_netservice` leaves out the Automatic Uploads switch. Its scheduling
-arithmetic can be tested without turning it on.
+`ringnav_sleep` runs `scrobble_auto` on the M1 too, so `[SCROBBLE] AUTO=1` in an existing configuration uploads by
+itself, and `ringnav_netservice` shows the Automatic Uploads switch while an upload is possible. The M1 has no Smart
+Wi-Fi, so an upload waits for a link. Link Last.fm stays the Q2's. A live upload needs an account.
 
 ### Simple EQ's Presets shortcut
 

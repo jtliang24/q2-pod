@@ -27,7 +27,7 @@ void np_write(np_view_t *v, const np_src_t *s) {
         char c[24] = "";
         v->hash = h;
         if (s->count) tk_snprintf(c, sizeof c, "%d of %d", s->index + 1, s->count);
-        if (v->counter) widget_set_text_utf8(v->counter, c);
+        if (v->counter) widget_set_text_utf8(v->counter, st.private_session ? tr("Private") : c);
         np_text(v->title, s->title);
         np_text(v->artist, s->artist);
         np_text(v->album, album);

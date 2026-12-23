@@ -143,7 +143,7 @@ int ringnav_sleep(void *loop) {
     airplay_poll();
     playback_poll();
     resume_poll();
-    if (!M1PLUS) scrobble_auto(); /* new automatic uploads await an M1 port */
+    scrobble_auto();
     power_poll();
     thumb_poll();
     lyric_poll();

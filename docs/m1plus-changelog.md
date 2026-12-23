@@ -6,6 +6,7 @@ turns its text into the release notes, as `tools/release.py` does with [changelo
 Upstream's changes are in that file.
 
 - **2.0.7-m1.1**:
+  - Scrobbling: **Network Services** has **Automatic Uploads**, once an account is set up, and **Private Session**. If your scrobble settings already have `AUTO=1`, uploads now start by themselves.
   - Playlists: holding a playlist's cover and choosing **Import Playlists** asks and imports. It closed the covers and did nothing.
   - Playlists: hold a playlist and choose **Repair Playlist** to find songs whose files you moved or renamed. Run **Update Local Music** first.
   - Library: after **Update Local Music** or **Scan Folders**, a favourite whose file you moved finds its song again. The 2.0.0-m1.1 notes said so, but it didn't work until now.
