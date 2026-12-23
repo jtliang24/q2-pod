@@ -1,5 +1,6 @@
 #ifndef Q2_CHAPTERS_H
 #define Q2_CHAPTERS_H
+#include "m1plus_model.h" /* M1PLUS 0 on the Q2, for -Wundef */
 #define CHAPTER_MAX 512
 #define CHAPTER_BYTES (256 * 1024)
 typedef struct {
@@ -37,4 +38,9 @@ int mp4_fits(const char *path); /* the index fits MemAvailable, less MP4_SPARE_K
 /* The same for a start, where the player first closes the file it holds (held, "" for none). */
 int mp4_start_fits(const char *path, const char *held);
 unsigned mem_available_kb(void); /* /proc/meminfo's MemAvailable, ~0 with none */
+#if M1PLUS
+/* In a forked child, before exec: at most bytes of address space; 0 if it can't be set
+ * (coverflow_art.c) */
+int ff_capped(unsigned bytes);
+#endif
 #endif

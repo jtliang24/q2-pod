@@ -21,6 +21,15 @@ __asm__(".set push\n.set noreorder\n"
 #define CH_NONBLOCK 0x80
 #define CH_CLOEXEC 0x80000
 #endif
+#if M1PLUS
+/* The M1 Plus has about 80 MB to spare, and ffmpeg decodes a file's cover while it probes: its
+ * child gets the file's MP4 index and 48 MiB, past which the cover is refused and the chapters
+ * still read. One thread, as each holds a picture of its own. */
+#define CH_CAP_SPARE (48u << 20)
+#define CH_READ_ONE "-threads", "1",
+#else
+#define CH_READ_ONE
+#endif
 
 static int decimal(char **p, unsigned long long *v) {
     *v = 0;
@@ -103,17 +112,26 @@ chapters *chapters_start(const char *path, unsigned long long now) {
         c->failed = c->done = 1;
         return c;
     }
+#if M1PLUS
+    unsigned long long index = mp4_index_bytes(path); /* before the fork: it reads the file */
+    unsigned cap = index < ~0u - CH_CAP_SPARE ? (unsigned)index + CH_CAP_SPARE : ~0u;
+#endif
     c->pid = fork();
     if (!c->pid) {
         child_oom_first();
-        char *const args[] = { "/usr/bin/ffmpeg", "-nostdin", "-v",         "error",  "-i",
-                               (char *)path,      "-f",       "ffmetadata", "pipe:1", 0 };
+        char *const args[] = {
+            "/usr/bin/ffmpeg", "-nostdin", "-v",         "error",  CH_READ_ONE "-i",
+            (char *)path,      "-f",       "ffmetadata", "pipe:1", 0
+        };
         if (p[1] == 1)
             fcntl(1, 2, 0); /* F_SETFD: clear CLOEXEC */
         else if (dup2(p[1], 1) < 0)
             child_exit(127);
         int err = open("/dev/null", 1);
         if (err >= 0) dup2(err, 2);
+#if M1PLUS
+        if (!ff_capped(cap)) child_exit(127);
+#endif
         execv(args[0], args);
         child_exit(127);
     }

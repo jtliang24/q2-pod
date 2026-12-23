@@ -19104,6 +19104,43 @@ if is_m1plus:
         ran=('execl','/usr/bin/ffmpeg','/usr/bin/ffmpeg','-nostdin','-v','quiet','-xerror','-filter_threads','1','-threads','1','-i','/mnt/mmc/A/cover.jpg','-frames:v','1',
              '-vf','scale=254:254:force_original_aspect_ratio=decrease','-pix_fmt','yuvj420p','-q:v','3','-threads','1','-f','mjpeg','-y','/tmp/x.jpg.ff')
         assert m.did==[(4075,6,80<<20,80<<20)]+[ran]*(not refuse)+[('exit',127)],m.did; passed()
+    # chapters_start's child, run as MIPS: its address space is capped at the file's MP4 index and 48 MiB before exec, with
+    # one thread, as ffmpeg decodes the cover while it probes. A refused cap runs no ffmpeg; a sum past 32 bits saturates.
+    class ChapterChildMachine(CoverLockMachine):
+        MOCKS=CoverLockMachine.MOCKS+('open@GLIBC_2.0','dup2@GLIBC_2.0')
+        def __init__(self,files,refuse=0):
+            super().__init__(files); self.did=[]; self.seen=[]
+            def syscall(u,intno,unused):
+                n,a,b=(u.reg_read(r) for r in (UC_MIPS_REG_V0,*REGS[:2])); ret=err=0
+                if n==4001:  # child_exit: back to call()'s return
+                    self.did.append(('exit',a))
+                    for i,r in enumerate(SAVED): u.reg_write(r,0x12340000+i)
+                    u.reg_write(UC_MIPS_REG_SP,0x7000f000); u.reg_write(UC_MIPS_REG_PC,0x1000000); return
+                if n==4328: self.word(a,10); self.word(a+4,11)  # pipe2
+                elif n==4011:
+                    argv=[]
+                    while (x:=self.get(b+4*len(argv))): argv.append(self.text(x))
+                    self.did.append(('execv',self.text(a),argv)); ret=err=1
+                else: self.did.append((n,a,self.get(b),self.get(b+4))); ret=err=refuse
+                u.reg_write(UC_MIPS_REG_A3,err); u.reg_write(UC_MIPS_REG_V0,ret)
+            self.u.hook_add(UC_HOOK_INTR,syscall)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'').split('@')[0]
+            if name=='fork': self.returns(0)
+            elif name=='open': self.returns(0xffffffff)
+            elif name=='dup2': self.returns(1)
+            else: super().hook(u,address,size,unused)
+    def mp4(samples):
+        box=struct.pack('>I4sIII',20,b'stsz',0,0,samples)
+        for kind in (b'stbl',b'minf',b'mdia',b'trak',b'moov'): box=struct.pack('>I4s',8+len(box),kind)+box
+        return box
+    for name,files,cap in (('01.mp3',{},48<<20),('b.m4b',{'b.m4b':mp4(3_600_000)},3_600_000*16+(48<<20)),
+                           ('c.m4b',{'c.m4b':mp4(1<<28)},0xffffffff)):
+        for refuse in (0,1):
+            m=ChapterChildMachine(files,refuse); path='/mnt/mmc/A/'+name
+            m.call(address=payload_syms['chapters_start'],args=(m.string(path),0,0,0),gap=0)
+            ran=('execv','/usr/bin/ffmpeg',['/usr/bin/ffmpeg','-nostdin','-v','error','-threads','1','-i',path,'-f','ffmetadata','pipe:1'])
+            assert m.did==[(4075,6,cap,cap)]+[ran]*(not refuse)+[('exit',127)],(name,refuse,m.did); passed()
     # One cover's ffmpeg at a time (ff_turn): a second caller waits, no lock held, and with its time spent starts none, a
     # failure as a kill is; it runs once the first has ended, been killed, been given up unreaped or been refused its fork.
     class FfTurnMachine(CoverLockMachine):

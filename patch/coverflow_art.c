@@ -151,8 +151,8 @@ int ff_wait(int pid, const char *tmp, const char *dst, int *exited, unsigned *le
 #define FF_READ_ONE "-filter_threads", "1", "-threads", "1",
 #define FF_WRITE_ONE "-threads", "1",
 int cf_syscall(int nr, long a, long b, long c); /* coverflow_loader.c, for the host tests too */
-static int ff_capped(void) {
-    unsigned cap[2] = { FF_CAP, FF_CAP }; /* struct rlimit: soft, hard */
+int ff_capped(unsigned bytes) {
+    unsigned cap[2] = { bytes, bytes }; /* struct rlimit: soft, hard */
     return !cf_syscall(SYS_SETRLIMIT, RLIMIT_AS, (long)cap, 0);
 }
 /* Two of those at once wouldn't fit, so one ffmpeg runs at a time, whichever thread asks (the
@@ -175,7 +175,7 @@ void ff_turn_end(void) { __atomic_store_n(&ff_busy, 0, __ATOMIC_RELEASE); }
 #else
 #define FF_READ_ONE
 #define FF_WRITE_ONE
-#define ff_capped() 1
+#define ff_capped(bytes) 1
 #endif
 
 /* Stock ffmpeg's first picture of src (an image, or an audio file's embedded one) fitted into w x h
@@ -194,7 +194,7 @@ static int ff_run(const char *src, const char *dst, int w, int h, int *exited, u
     int turn = ff_turn(left), pid = turn ? fork() : -1; /* less than a poll's: spent */
     if (!pid) {
         child_oom_first(); /* its one picture can need tens of MB (#169) */
-        if (ff_capped())
+        if (ff_capped(FF_CAP))
             execl(ART_FFMPEG, ART_FFMPEG, "-nostdin", "-v", "quiet", "-xerror", FF_READ_ONE "-i",
                   src, "-frames:v", "1", "-vf", vf, "-pix_fmt", "yuvj420p", "-q:v", "3",
                   FF_WRITE_ONE "-f", "mjpeg", "-y", tmp, (char *)0);
