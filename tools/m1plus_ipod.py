@@ -234,9 +234,8 @@ HOME_GRID = ['home_svview', 'home_bottomview']
 HOME_TEXT = {'playing': 'Now Playing', 'localmusic': 'Library', 'coverflow': 'Coverflow', 'folder': 'Folder',
              'rockbox': 'Shortcut', 'pinned': 'Pinned App', 'stream': 'Streaming', 'settings': 'Settings',
              'playset': 'Playback', 'sysset': 'System'}
-# 2.0.6's Pinned App row (coverflow_home.c pinned_shown) is in the list, as the payload restacks Home's rows by place,
-# and stays hidden: Display has no row to pin an app on the M1. The carousel's cards are the Q2's stock cards, none of
-# them pinned, so it has none.
+# 2.0.6's Pinned App row (coverflow_home.c pinned_shown) is in the list, hidden until an app is pinned. The carousel's
+# cards are the Q2's stock cards, none of them pinned, so it has none.
 HOME_CARDS = [row for row in ipod.HOME_ROWS if row != 'pinned']
 HOME_LABEL_STYLE = 'srlabel_leftwhite20_style'  # patch/m1plus_offsets.inc STYLE_SCRLABEL_WHITE20L
 CARD_LABEL_STYLE = 'label_centerwhite20_style'  # STYLE_LABEL_WHITE20C

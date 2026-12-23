@@ -1458,7 +1458,7 @@ static const char *const home_names[] = { "img_playing", "img_localmusic", "img_
                                           "img_settings" };
 /* Every Home row's, card's and arrow's click (coverflow_home's bindings, by HOME_CLICKS index): the
  * destination and its context. */
-enum { HOME_PLAYSET = 7, HOME_SYSSET, HOME_LEFT, HOME_RIGHT, HOME_CLICKS };
+enum { HOME_PLAYSET = 7, HOME_SYSSET, HOME_LEFT, HOME_RIGHT, HOME_PINNED, HOME_CLICKS };
 static const struct {
     int (*click)(void *, event_t *);
     const void *ctx;
@@ -1472,7 +1472,8 @@ static const struct {
                                { home_page, "playset/playset_page" },
                                { home_page, "systemset/sysset_page" },
                                { home_arrow, 0 },
-                               { home_arrow, (void *)1 } };
+                               { home_arrow, (void *)1 },
+                               { home_pinned_open, 0 } };
 extern int stock_dispatch_trampoline(void *target, void *event);
 /* V2.3's image_base_on_event (0x658644) sets an image's press (+147) on a pointer down and clears
  * it only on an abort (0x6587d8), not on the release that clicks: a later release over the image,
@@ -1532,6 +1533,7 @@ int coverflow_home(widget_t *win, void *ctx) {
                   HOME_PLAYSET + i);
     home_bind(win, "img_left", HOME_LEFT);
     home_bind(win, "img_right", HOME_RIGHT);
+    home_bind(menus[0], "img_pinned", HOME_PINNED); /* the list's alone: no carousel card */
 #else
     widget_on(widget_lookup(win, "img_cover_flow", 1), EVT_CLICK, coverflow_open, 0);
     widget_on(widget_lookup(win, "img_rockbox", 1), EVT_CLICK, home_shortcut_open, 0);

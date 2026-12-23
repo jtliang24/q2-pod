@@ -2257,7 +2257,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its
     # arrows, and Split's placeholder.
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
-    added |= {xx+f'home_card_{row}{s}.png' for row in m1plus_ipod.HOME_CARDS for s in ('', '_down')}  # no Pinned App card (unported)
+    added |= {xx+f'home_card_{row}{s}.png' for row in m1plus_ipod.HOME_CARDS for s in ('', '_down')}  # no Pinned App card, as upstream
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)  # Centred 1.x (upstream 8a4f0b06)
     replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, FONT, DEFAULT_CONFIG, *WEB, *CGIS,

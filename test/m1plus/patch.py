@@ -17421,15 +17421,16 @@ def m1_home_init():
     # Each is home_click with its index in home_clicks: (destination, context).
     lists=named(m,win,'list_view_home'),named(m,win,'slide_menu')
     for menu in lists:
-        # 2.0.6's Pinned App row is unported (theme_engine.c pinned_shown keeps it hidden): no click bound
+        # 2.0.6's Pinned App row is the list's alone (the carousel has no card for it), its index the table's last
         for i,row in enumerate(r for r in HOME_ROWS if r!='pinned'): assert m.handler(named(m,menu,'img_'+row),O['EVT_CLICK'])==(payload_syms['home_click'],i),row
+    assert m.handler(named(m,lists[0],'img_pinned'),O['EVT_CLICK'])==(payload_syms['home_click'],11)
     sets=named(m,win,'list_view_homeset')
     for i,name in enumerate(('img_playset','img_sysset','img_left','img_right')):
         assert m.handler(named(m,sets if i<2 else win,name),O['EVT_CLICK'])==(payload_syms['home_click'],7+i),name
     table=payload_syms['home_clicks']
     want=[('home_playing',None),('library_page_open',None),('coverflow_open',None),('home_page','folder_page'),('home_shortcut_open',None),
           ('streaming_open',None),('home_settings',None),('home_page','playset/playset_page'),('home_page','systemset/sysset_page'),
-          ('home_arrow',0),('home_arrow',1)]
+          ('home_arrow',0),('home_arrow',1),('home_pinned_open',None)]
     for i,(f,ctx) in enumerate(want):
         assert m.get(table+8*i)==payload_syms[f],(i,f)
         assert (m.text(m.get(table+8*i+4)) if isinstance(ctx,str) else m.get(table+8*i+4))==(ctx or 0),(i,ctx)
@@ -17765,6 +17766,18 @@ def m1_home_modes():
         assert names==[r for r in HOME_ROWS if r not in ('rockbox','pinned')]+['rockbox','pinned'],(mode,names)  # Pinned too: no app pinned
         assert (m.nodes[w['btn_rockbox']]['visible'],m.nodes[w['btn_rockbox']].get('sensitive',1))==(0,0),mode
         assert m.nodes[named(m,w['slide_menu'],'label_rockbox')]['text']=='Playlists',mode
+    passed()
+    # Pinned App (IPOD PINNED_APP, 2.0.6): its row under the Shortcut's, named for the app, the carousel with no card
+    # for it; the app gone from the card, the row goes last, hidden and taking no taps.
+    for mode in (0,1,2):
+        m,view,w=home(mode,0,PINNED_APP='rockbox')
+        names=lambda: [m.nodes[r]['name'][4:] for r in m.nodes[view]['children']]
+        row=named(m,view,'btn_pinned'); state=lambda: (m.nodes[row]['visible'],m.nodes[row].get('sensitive',1))
+        assert names()==list(HOME_ROWS) and state()==(1,1),(mode,names(),state())
+        assert m.nodes[named(m,view,'label_pinned')]['text']=='rockbox',mode  # its id: no q2app names it
+        assert not named(m,w['slide_menu'],'btn_pinned'),mode
+        m.rockbox_mode=0; m.call(address=payload_syms['coverflow_home_layout'],args=(0,0,0,0),gap=0)
+        assert names()[-1]=='pinned' and state()==(0,0),(mode,names(),state())
     passed()
     # Seven rows of HOME_ROW in Split's 250 px (Classic) under the art: the knob walks them (the list follows: the
     # QEMU walks scroll it, boot.py home_end), and Centre opens the chosen one.
@@ -24513,14 +24526,29 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     assert (0,'IPOD','HOME') in [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']; passed()
     # Home Screen: Layout cycles, saved, and Carousel, which has its own cards, hides Show Folder and Show Streaming
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=17)
-    assert texts()==['Layout: Split','Shortcut: Playlists','Show Folder','Show Streaming'],texts()
+    assert texts()==['Layout: Split','Shortcut: Playlists','Pinned App: None','Show Folder','Show Streaming'],texts()
+    assert click(2)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
     shown=lambda: [m.nodes[r].get('visible',1) for r in rows]
     for value,name in ((1,'Full'),(2,'Carousel'),(0,'Split')):
         assert click(0)==[(value,'IPOD','HOME')] and texts()[0]=='Layout: '+name
-        assert shown()==([1,1,0,0] if value==2 else [1]*4),(name,shown())
-    for i,key in ((2,'HIDEFOLDER'),(3,'HIDESTREAM')):  # the saved keys are Hide's, so a shown row is 0
+        assert shown()==([1,1,0,0,0] if value==2 else [1]*5),(name,shown())
+    for i,key in ((3,'HIDEFOLDER'),(4,'HIDESTREAM')):  # the saved keys are Hide's, so a shown row is 0
         assert switch_image(m,rows[i])=='switch_on',key
         for value in (1,0): assert click(i)==[(value,'Q2POD',key)] and switch_image(m,rows[i])==('switch_off' if value else 'switch_on'),(key,value)
+    passed()
+    # Pinned App's picker (DISPLAY_PINNED) offers None, then the card's apps (none here). A pick is saved, lays Home out
+    # and writes the row behind it; a destroyed row is let go (setting_gone), so a later pick writes no freed label.
+    CONFIG.clear(); CONFIG['PINNED_APP']='rockbox'
+    m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=17); CONFIG.clear()
+    assert texts()[2]=='Pinned App: rockbox',texts()
+    m.mock('navigator_back'); m.calls=[]
+    m.call(address=payload_syms['pinned_pick'],args=(11,m.event,0,0),gap=0)
+    assert m.config['PINNED_APP']=='' and did(m,'navigator_back') and texts()[2]=='Pinned App: None',texts()
+    label=m.get(payload_syms['pinned_label']); assert label
+    f,ctx=m.handler(label,O['EVT_DESTROY']); m.call(address=f,args=(ctx,m.event,0,0),gap=0)
+    assert not m.get(payload_syms['pinned_label'])
+    m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=14)  # DISPLAY_PINNED
+    assert texts()==['None'],texts()
     passed()
     # A sub-page opened over Appearance and closed leaves Appearance's rows live: each page lets go of its own labels as
     # they are destroyed (setting_gone), so the next tap writes the row's new text, and none a closed page's widget.
