@@ -18940,10 +18940,12 @@ if is_m1plus:
         MOCKS=GridCoverMachine.MOCKS+('fread@GLIBC_2.0','memcmp@GLIBC_2.0','remove@GLIBC_2.0','time@GLIBC_2.0','srand@GLIBC_2.0',
                                       'rand@GLIBC_2.0','taglib_album_picture','chapter_kill','curl_http_request')
         P=syms['parse_cover_mutex']; A='/mnt/mmc/A/'; MARK=re.compile(r'/[0-9a-f]{8}\.jpg$')  # Coverflow's cover of the album
+        makes=None  # the sources ffmpeg can decode, for some and not others
         def __init__(self,files={},out=None,extern=0,embedded=None,marked=False,hang=False):
             super().__init__(); self.files={k if k[0]=='/' else self.A+k:v for k,v in files.items()}; self.at={}
             self.out,self.extern,self.embedded,self.marked,self.hang=out,extern,embedded,marked,hang
             self.held=[]; self.ffmpeg=[]; self.thumbs=[]; self.killed=False
+            self.handlers[syms['toolsGetExternCover']+12]=self.handlers.pop(syms['toolsGetExternCover'])  # the finder's body, past its hook
             self.u.hook_add(UC_HOOK_CODE,self.ran,begin=payload_syms['ff_run'],end=payload_syms['ff_run'])
             if embedded:  # stock's toolsGetAlbumCover runs, over a picture taglib finds, down to its thumbnailers' bodies
                 self.handlers.pop(syms['toolsGetAlbumCover'])
@@ -18956,7 +18958,9 @@ if is_m1plus:
             elif name=='toolsGetExternCover': assert self.held==[self.P],'the finder without its lock'
             elif name in ('fork','waitpid'):
                 assert not self.held,'ffmpeg under a lock'
-                if name=='fork': self.ffmpeg.append(self.src.removeprefix(self.A))
+                if name=='fork':
+                    self.ffmpeg.append(self.src.removeprefix(self.A))
+                    if self.makes is not None: self.out=b'jpeg' if self.ffmpeg[-1] in self.makes else b''
                 elif self.hang: ret=a if self.killed else 0; self.word(b,9)
             elif name=='chapter_kill': self.killed=True
             elif name=='sleep_ms': self.now+=a; ret=0
@@ -18986,11 +18990,12 @@ if is_m1plus:
     whole,fits=frame_jpeg(0xc2,3000,3000),frame_jpeg(0xc2,640,640)
     # Now Playing's folder art (PLAYER_COVER's m1plus_player_cover): a cover or folder image stock would hold whole goes to
     # ffmpeg before the finder can take the folder's next picture; any other is the finder's, with no process; what the
-    # finder has none for goes to ffmpeg, the track's own picture last, unless Coverflow marked its album empty.
+    # finder has none for goes to ffmpeg, the track's own picture last, unless Coverflow marked its album empty. The finder's
+    # hook (ringnav_extern_cover) keeps it from the folder of a cover or folder image demo would hold whole.
     for files,extern,out,want in (({'cover.jpg':whole,'back.jpg':fits},1,b'jpeg',(1,['cover.jpg'],0)),
             ({'folder.png':png_head(4000,4000)},1,b'jpeg',(1,['folder.png'],0)),({'cover.jpg':fits},1,None,(1,[],1)),({},1,None,(1,[],1)),
-            ({'cover.jpg':whole,'back.jpg':fits},1,b'',(1,['cover.jpg'],1)),  # ffmpeg can't decode it
-            ({'cover.jpg':whole},0,b'',(0,['cover.jpg','cover.jpg','01.mp3'],1)),({'cover.jpg':whole},0,None,(0,['cover.jpg','cover.jpg','01.mp3'],1)),
+            ({'cover.jpg':whole,'back.jpg':fits},1,b'',(0,['cover.jpg','cover.jpg','01.mp3'],0)),  # ffmpeg can't decode it: never back.jpg
+            ({'cover.jpg':whole},0,b'',(0,['cover.jpg','cover.jpg','01.mp3'],0)),({'cover.jpg':whole},0,None,(0,['cover.jpg','cover.jpg','01.mp3'],0)),
             ({'cover.webp':b'RIFF'+bytes(40)},0,b'jpeg',(1,['cover.webp'],1)),({},0,b'jpeg',(1,['01.mp3'],1)),({},0,b'',(0,['01.mp3'],1))):
         m=CoverLockMachine(files,out,extern); assert m.under('m1plus_player_cover')==want,(files.keys(),extern,out,m.ffmpeg,m.seen)
         assert m.files.get(m.dst)==(b'jpeg' if out==b'jpeg' else None); passed()
@@ -18998,7 +19003,23 @@ if is_m1plus:
     assert m.under('m1plus_player_cover')==(0,[],1); passed()
     # One that hangs is killed once the call's 10 s are spent, and no other starts.
     m=CoverLockMachine({'cover.jpg':whole},b'',hang=True); began=m.now
-    assert m.under('m1plus_player_cover')==(0,['cover.jpg'],1) and m.killed and 10000<=m.now-began<11000,m.now-began; passed()
+    assert m.under('m1plus_player_cover')==(0,['cover.jpg'],0) and m.killed and 10000<=m.now-began<11000,m.now-began; passed()
+    # A cover.jpg ffmpeg can't make, beside a back.jpg the finder would take: the small folder.jpg, else the track's own
+    # picture, else none, in Now Playing (whose file Home shows) and in the Albums grid, V2.3's own thread from its lock
+    # through its own call of the finder to its unlock.
+    BACK={'cover.jpg':whole,'back.jpg':fits}; path='/mnt/mmc/A/01.mp3'
+    for files,makes,want in ((BACK,[],(0,['cover.jpg','cover.jpg','01.mp3'],0)),(BACK,['01.mp3'],(1,['cover.jpg','cover.jpg','01.mp3'],0)),
+                             (dict(BACK,**{'folder.jpg':fits}),['folder.jpg'],(1,['cover.jpg','cover.jpg','folder.jpg'],0))):
+        m=CoverLockMachine(files,extern=1); m.makes=makes; assert m.under('m1plus_player_cover')==want,(makes,m.ffmpeg,m.seen); passed()
+        m=CoverLockMachine(files,extern=1); m.makes=makes; m.dst='/mnt/mmc/.sldp/x0.jpg'
+        m.thread(0x4ddef0,0x4ddf5c,S0=m.string(path),S2=m.string(m.dst),S3=100)
+        assert (m.u.reg_read(UC_MIPS_REG_S1),m.ffmpeg,m.seen.count('toolsGetExternCover'))==want and (m.dst in m.files)==want[0],(makes,m.ffmpeg,m.seen); passed()
+    # Folder view's folder row, V2.3's thread likewise: the finder first, then the songs' embedded art. No ffmpeg runs, and
+    # back.jpg isn't kept as the folder's picture; a folder with no such cover is still the finder's.
+    for files,found,want in ((BACK,1,(1,0,1)),(BACK,0,(0,0,1)),({'cover.jpg':fits,'back.jpg':fits},1,(1,1,0)),({'back.jpg':fits},1,(1,1,0))):
+        m=CoverLockMachine(files,extern=1); m.found=found; m.scope_tree={'/mnt/mmc/A':[('01.mp3',8)]}
+        m.thread(0x4df08c,0x4df0cc,S1=m.string(path),S3=m.string('/mnt/mmc/.downpic/fd_x.jpg'),S7=1)
+        assert (m.u.reg_read(UC_MIPS_REG_FP),m.seen.count('toolsGetExternCover'),m.seen.count('toolsGetAlbumCover'))==want and not m.ffmpeg,(files.keys(),found,m.seen); passed()
     # A track's embedded picture, through stock's toolsGetAlbumCover: one of 1024 px is stock's thumbnailer's; one over it
     # never gets there, and the track goes to ffmpeg, in the grids and Folder view (GRID_COVER), Now Playing's thread
     # (its lock, the call, the folder's finder, its unlock) and Cover Flow (album_art, which takes the lock itself).

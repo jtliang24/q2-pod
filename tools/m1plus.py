@@ -1340,6 +1340,8 @@ M1PLUS_HOOKS = {
     # Stock's two picture probes, before any decoder: such a folder image or online cover is no picture to it
     'toolsGetTidalPictureInfo': (0x5eef40, 'ringnav_picture_info', 'picture_info'),
     'toolsGetPictureInfo': (0x5e3100, 'ringnav_picture_probe', 'picture_probe'),
+    # Stock's folder-image finder: none beside such a cover or folder image, whose place its next picture would take
+    'toolsGetExternCover': (0x5ef2d0, 'ringnav_extern_cover', 'extern_cover'),
     # The Bluetooth page's list builder, rebuilt whole on every search and switch: Resume on Connect
     'btmenu_rows': (0x4a4194, 'ringnav_btrows', 'btrows'),
     'memeory_startplayer': (0x4e390c, 'ringnav_memory', 'memory'),
@@ -1796,8 +1798,10 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
         # A routine V2.3 hooks where V1.32 does not (on_wm_keyup_fun, ringnav's): the payload's own
         # replays reach stock through its trampoline, not back into the hook.
         from build import HOOKS
-        # batch_add_file's hook only adds the watchdog's long count: the payload's own adds go through it too.
-        resumed = {n: x for n, (_, _, x) in M1PLUS_HOOKS.items() if x and n not in HOOKS and n != 'batch_add_file'}
+        # batch_add_file's hook only adds the watchdog's long count: the payload's own adds go through it too. So do
+        # its folder-image finds (toolsGetExternCover), which the hook keeps from a folder with a very large cover.
+        resumed = {n: x for n, (_, _, x) in M1PLUS_HOOKS.items()
+                   if x and n not in HOOKS and n not in ('batch_add_file', 'toolsGetExternCover')}
         for name, (ret, args) in (FUNCTIONS | M1PLUS_FUNCTIONS).items():
             if name in resumed:
                 header += [f'extern {ret} stock_{resumed[name]}_trampoline({args});',
