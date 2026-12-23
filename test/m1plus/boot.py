@@ -347,12 +347,12 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('lockscreen_off', tap(221, 53), 4, ('as', 'lockscreen')),
         ('lockscreen_back', CHEVRON, 4, ('as', 'display')),
         # Display's end: Brightness, Screen Off, Smart Awake, Night Shift, Lock screen (row 4), Atmosphere Lamp (upstream's
-        # main_order), then Appearance and Coverflow (ipod-ui 4.3), the last row. Controls is System's row after Display
-        # (upstream 1.6.4): the knob's two rows, Hold Return, Buttons Lock and Double Tap to Turn On; Knob becomes
+        # main_order), then Coverflow (ipod-ui 4.3), the last row. System's rows after Display are Appearance (2.0.7) and
+        # Controls (upstream 1.6.4): the knob's two rows, Hold Return, Buttons Lock and Double Tap to Turn On; Knob becomes
         # Navigation once tapped.
         ('display_end', DOWN_LIST + ['wait 800'], 4, ('not', 'lockscreen_back')),
         ('display_back', CHEVRON_EDGE, 4, ('as', 'knob_sysset')),
-        ('controls', set_row(3), 4, ('not', 'display_back')),
+        ('controls', set_row(4), 4, ('not', 'display_back')),
         ('knob_row', set_row(0), 3, ('as', 'controls', (set_band(1)[0], 480), set_band(0))),
         ('controls_back', CHEVRON, 4, ('as', 'knob_sysset')),
         ('knob_nav', [KNOB_UP, KNOB_UP], 3, ('kept', 'display_back', (0, 0, 60, 30))),
@@ -386,17 +386,19 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # Quick Settings (ipod-ui 4.7) is V2.3's pull-down: a drag down from the bar opens it over Home, a drag up closes it.
         ('quick', QUICK_OPEN, 4, ('not', 'home_knob_back')),
         ('quick_closed', QUICK_CLOSE, 4, ('as', 'home_knob_back')),
-        # The Carousel Home (ipod-ui 4.5): Home Screen's Layout row, Full then Carousel; out through Display and System,
+        # The Carousel Home (ipod-ui 4.5): Home Screen's Layout row, Full then Carousel; out through Appearance and System,
         # whose back lands on the Carousel. A swipe pages it (Library), the knob's press opens the card, Previous closes that.
         ('carousel_settings', home_row(SETTINGS), 4, ('not', 'quick_closed')),
         ('carousel_system', home_row(SYSTEM, loaded=True), 4, ('not', 'carousel_settings')),
-        ('carousel_display', set_row(2), 4, ('not', 'carousel_system')),
-        ('carousel_display_end', DOWN_LIST + ['wait 800'], 4, ('not', 'carousel_display')),
-        ('appearance', set_row(4), 4, ('not', 'carousel_display_end')),
+        ('appearance', set_row(3), 4, ('not', 'carousel_system')),
         ('home_screen', set_row(3), 4, ('not', 'appearance')),  # Appearance's Home Screen page (2.0.7)
         ('home_carousel', set_row(0), 4, ('not', 'home_screen')),  # Layout: Full, then Carousel
-        ('home_screen_back', CHEVRON, 4, ('not', 'home_carousel')),
-        ('carousel_display_back', CHEVRON, 4, ('not', 'home_screen_back')),
+        ('home_screen_back', CHEVRON, 4, ('as', 'appearance')),
+        # Status Bar's Style (2.0.7), the page over Appearance: Theme to Minimal, Modern and back; Appearance as it was
+        ('status_page', set_row(4), 4, ('not', 'appearance')),
+        ('status_style', set_row(0), 4, ('not', 'status_page')),
+        ('status_style_back', set_row(0) + ['wait 1500'] + set_row(0), 4, ('as', 'status_page')),
+        ('status_page_back', CHEVRON, 4, ('as', 'appearance')),
         ('carousel_system_back', CHEVRON, 4, ('as', 'carousel_system')),
         ('carousel', CHEVRON, 5, ('not', 'home_knob_back', 'carousel_settings')),
         ('carousel_next', NEXT_PAGE, 4, ('not', 'carousel')),

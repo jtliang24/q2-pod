@@ -1018,6 +1018,8 @@ M1PLUS_GLOBAL_ALIASES = {
     'bt__recv_pageflag': 'btrecv_pageflag',
     'g_maxvolume': 'max_volume',
     'g_carmode': 'car_mode',
+    # Enlarged Album Art (pod_click), a byte V2.3's row flips (0x4a0af8) and saves in [SYSSET]
+    'g_bigcovermode': 'cover_mode',
     'g_standbyflag': 'standbyflag',
     'g_savepower_mode': 'savepowermode',
     # In-Vehicle Mode's row (pod_click) zeroes it as V2.3's System row does (on_syssetback_onclick, 0x4ae358): a word of

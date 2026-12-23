@@ -20,22 +20,21 @@ static int double_tap_click(void *label, event_t *event) {
 }
 /* systemset_display_page_init: V2.3's four rows (Brightness, Screen Off, Lock screen, Atmosphere
  * Lamp), Smart Awake and Night Shift (1.6.0, with Brightness's icon) after Screen Off, as upstream
- * 1.6.4's, then Appearance and Coverflow (ipod-ui 4.3), each opening stock's page again
- * (display_open) with its stock rows dropped and its own instead, as the Q2's do. Appearance holds
- * Theme, Light Mode, Accent, Home Screen (2.0.7's page: Layout, Shortcut, Pinned App, Show Folder
- * and Show Streaming), Battery (4.5), Now Playing, the sample rate, Reduce Motion and Show in
- * Library, Light Mode and Night Shift opening their pages (their Auto's From and Until,
- * crossfade.c), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported);
- * Coverflow Artist Albums, Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan
- * Song Durations, Position Bar, Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork.
- * Controls is System's row (m1plus_nav_sysset.c), as upstream 1.6.4's, on the same page: the volume
- * knob's two rows in the wheel's place, Hold Return, Buttons Lock (V2.3's keylock_page) and Double
- * Tap to Turn On in Wake's place. No Corners (the glass is square), no Centred Now Playing row
- * here, no Wheel QS or Wheel Sensitivity (no wheel), no Single Press Scrub (Centre's wheel scrub),
- * no Key Tone or Click With Headphones (no buzzer), no Volume Guard (the touch wheel's). ponytail:
- * stock's page opened over itself; its own rows' state is never touched on a sub-page. */
+ * 1.6.4's, then Coverflow (ipod-ui 4.3), opening stock's page again (display_open) with its stock
+ * rows dropped and its own instead, as the Q2's do. Appearance and Controls are System's rows
+ * (m1plus_nav_sysset.c), as upstream's, on the same page. Appearance holds Theme, Light Mode,
+ * Accent, Home Screen (2.0.7's page: Layout, Shortcut, Pinned App, Show Folder and Show Streaming),
+ * Status Bar (2.0.7's: Style, Battery and Show Sample Rate; V2.3's bar has no widgets for Time in
+ * Title, Show Wordmark and Show EQ), Now Playing (2.0.7's: Layout and Enlarged Album Art), Reduce
+ * Motion and Show in Library, Light Mode and Night Shift opening their pages (their Auto's From and
+ * Until, crossfade.c), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is
+ * unported); Coverflow Artist Albums and Playlist View, then upstream's rows in its order.
+ * Controls: the volume knob's two rows in the wheel's place, Hold Return, Buttons Lock (V2.3's
+ * keylock_page) and Double Tap to Turn On in Wake's place. No Corners (the glass is square), no
+ * Wheel QS or Wheel Sensitivity (no wheel), no Single Press Scrub (Centre's wheel scrub), no Key
+ * Tone or Click With Headphones (no buzzer), no Volume Guard (the touch wheel's). ponytail: stock's
+ * page opened over itself; its own rows' state is never touched on a sub-page. */
 int ringnav_display(void *win, void *ctx) {
-    static const char *const cf_icons[] = { ICON_COVERMODE, ICON_COVERMODE, "system_update" };
     static const char *const hold_icon[] = { ICON_FOLDERJUMP }, *const knob_icons[] = {
         ICON_FOLDERJUMP, ICON_FOLDERJUMP
     };
@@ -60,11 +59,10 @@ int ringnav_display(void *win, void *ctx) {
         }
         setting_row(view, 7); /* Smart Awake */
         night_menu_row(list_row_into(view, ICON_DISPLAY, display_open, (void *)DISPLAY_NIGHT));
-        display_link(view, ICON_DISPLAY, DISPLAY_APPEARANCE);
         display_link(view, ICON_COVERMODE, DISPLAY_COVERFLOW);
         /* Upstream's main_order: Smart Awake and Night Shift after Brightness and Screen Off,
          * before Lock screen (V2.3's Atmosphere Lamp after it) */
-        if (widget_count_children(view) == 8) {
+        if (widget_count_children(view) == 7) {
             widget_restack(widget_get_child(view, 4), 2);
             widget_restack(widget_get_child(view, 5), 3);
         }
@@ -104,38 +102,49 @@ int ringnav_display(void *win, void *ctx) {
         return result;
     }
     if (sub == DISPLAY_COVERFLOW) {
-        pod_rows(win, VIEW_DISPLAY, POD_ARTIST_CF, 1, cf_icons);
-        /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers over
-         * V2.3's Playlists page (playlists.c ringnav_playlist), their art playlist_art.c's */
-        pod_rows(win, VIEW_DISPLAY, POD_PL_CF, 1, cf_icons);
-        pod_rows(win, VIEW_DISPLAY, POD_CF_SORT, 2, cf_icons + 1);
-        /* Fast Navigation (1.8.0): a switch; on, Year sorts go by years (lettered), the knob's fast
-         * steps a year at a time as they go a letter at a time by album or artist (home_step's
-         * coverflow_jump) */
-        pod_rows(win, VIEW_DISPLAY, POD_BIG_LIB, 1, cf_icons);
-        /* Scan Song Durations (1.8.1): a switch; on, coverflow_scan_all's end has durations.c
-         * measure the library */
-        pod_rows(win, VIEW_DISPLAY, POD_SCAN_DURATIONS, 1, cf_icons);
-        /* Position Bar (1.8.4): a switch; on, coverflow_position.c's strip under the captions shows
-         * while browsing */
-        pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons);
-        /* 1.9.1's three: Hide Duplicate Albums and Songs, then Log Failed Artwork, upstream's order
-         * (their ids are Log first) */
-        pod_rows(win, VIEW_DISPLAY, POD_CF_DUP_ALBUMS, 2, cf_icons);
-        pod_rows(win, VIEW_DISPLAY, POD_CF_ART_LOG, 1, cf_icons);
+        static const unsigned char rows[] = {
+            POD_ARTIST_CF,
+            /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers
+             * over V2.3's Playlists page (playlists.c ringnav_playlist), their art
+             * playlist_art.c's */
+            POD_PL_CF, POD_CF_SORT,
+            /* Fast Navigation (1.8.0): a switch; on, Year sorts go by years (lettered), the knob's
+             * fast steps a year at a time as they go a letter at a time by album or artist
+             * (home_step's coverflow_jump) */
+            POD_BIG_LIB,
+            /* Position Bar (1.8.4): a switch; on, coverflow_position.c's strip under the captions
+             * shows while browsing */
+            POD_CF_POSITION, POD_CF_REFRESH,
+            /* Scan Song Durations (1.8.1): a switch; on, coverflow_scan_all's end has durations.c
+             * measure the library */
+            POD_SCAN_DURATIONS,
+            /* 1.9.1's three: Hide Duplicate Albums and Songs, then Log Failed Artwork */
+            POD_CF_DUP_ALBUMS, POD_CF_DUP_SONGS, POD_CF_ART_LOG
+        };
+        for (unsigned i = 0; i < sizeof rows; ++i)
+            pod_row(view, rows[i], rows[i] == POD_CF_REFRESH ? "system_update" : ICON_COVERMODE);
         return result;
     }
     if (sub == DISPLAY_APPEARANCE) {
-        static const char *const rate_icon[] = { ICON_DISPLAY };
         setting_row(view, SETTING_THEME);
         setting_row(view, SETTING_LIGHT);
         setting_row(view, SETTING_ACCENT);
         display_link(view, ICON_COVERMODE, DISPLAY_HOME);
-        setting_row(view, SETTING_BATTERY);
-        setting_row(view, SETTING_NPCENTRED);
-        pod_rows(win, VIEW_DISPLAY, POD_SAMPLERATE, 1, rate_icon);
-        pod_rows(win, VIEW_DISPLAY, POD_REDUCE_MOTION, 1, rate_icon);
+        display_link(view, ICON_DISPLAY, DISPLAY_STATUS);
+        display_link(view, ICON_COVERMODE, DISPLAY_PLAYING);
+        pod_row(view, POD_REDUCE_MOTION, ICON_DISPLAY);
         display_link(view, ICON_DISPLAY, DISPLAY_SHOW_LIBRARY);
+        return result;
+    }
+    if (sub == DISPLAY_STATUS) { /* Style is the bar's look, Classic left out (m1_themes) */
+        setting_row(view, SETTING_OWN + OWN_STATUSBAR);
+        setting_row(view, SETTING_BATTERY);
+        pod_row(view, POD_SAMPLERATE, ICON_DISPLAY);
+        return result;
+    }
+    if (sub == DISPLAY_PLAYING) { /* Enlarged Album Art: V2.3's Playback row (audioset_rows) */
+        setting_row(view, SETTING_NPCENTRED);
+        pod_row(view, POD_COVERMODE, ICON_COVERMODE);
         return result;
     }
     if (sub == DISPLAY_HOME) {

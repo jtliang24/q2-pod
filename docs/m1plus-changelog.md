@@ -16,12 +16,20 @@ Upstream's changes are in that file.
   - Battery: the queue and a long track's place are saved when the last low-battery message opens.
   - Power: **Full Charge Once**, under Charge Limit, charges past the limit until you unplug.
   - Cover Flow: **Display → Cover Flow** has **Hide Duplicate Albums**, **Hide Duplicate Songs** and **Log Failed Artwork**. The first two are on by default, as before.
-  - Library: **Display → Appearance → Show in Library** now lists every row that can be hidden, and the Library has a **Favourites** row. **Favourites**, **Hi-Res** and **Long Songs** start hidden, so turn them on there.
-  - Appearance: **Display → Appearance** has **Reduce Motion**, which stops page slides, the Now Playing slide and the Home and Cover Flow glides.
-  - Appearance: **Display → Appearance → Light Mode** and **Display → Night Shift** now open a page, with **Auto From** and **Auto Until** times for **Auto**. In **Knob: Navigation** the knob sets a time.
-  - Appearance: after you come back from a page opened from **Display → Appearance**, such as **Home Screen**, its rows show a change again. They kept their old text.
+  - Library: **System settings → Appearance → Show in Library** now lists every row that can be hidden, and the Library has a **Favourites** row. **Favourites**, **Hi-Res** and **Long Songs** start hidden, so turn them on there.
+  - Settings: some rows have moved, as in Q2 Pod 2.0.7. The old place comes first:
+    - **Display → Appearance** is now **System settings → Appearance**, right under **Display**.
+    - **Appearance → Battery** is now **Appearance → Status Bar → Battery**.
+    - **Appearance → Show Sample Rate** is now **Appearance → Status Bar → Show Sample Rate**.
+    - **Appearance → Now Playing**, which cycled, is now a page: its choices are **Appearance → Now Playing → Layout**.
+    - **Playback → Enlarged Album Art** is now **Appearance → Now Playing → Enlarged Album Art**.
+  - Appearance: **Status Bar → Style** gives the status bar the look of **Minimal** or **Modern** whatever the theme is. **Theme** follows the theme, as before.
+  - Cover Flow: **Display → Cover Flow** lists its rows in Q2 Pod's order.
+  - Appearance: **System settings → Appearance** has **Reduce Motion**, which stops page slides, the Now Playing slide and the Home and Cover Flow glides.
+  - Appearance: **System settings → Appearance → Light Mode** and **Display → Night Shift** now open a page, with **Auto From** and **Auto Until** times for **Auto**. In **Knob: Navigation** the knob sets a time.
+  - Appearance: after you come back from a page opened from **System settings → Appearance**, such as **Home Screen**, its rows show a change again. They kept their old text.
   - Home: **Shortcut** can be **Sleep Timer**, which opens the timer under **Power**.
-  - Home: **Display → Appearance → Home Screen → Pinned App** adds a card app or game as its own row on Home, in **Split** and **Full**.
+  - Home: **System settings → Appearance → Home Screen → Pinned App** adds a card app or game as its own row on Home, in **Split** and **Full**.
   - Screen: the screen dims for the last 3 seconds before it turns off. A touch then only wakes it; the knob and buttons wake it and do their usual action.
   - Chapters: the program that reads a file's chapters has a memory limit, so a very large cover in the file can't use up the player's memory.
   - System: the open-source libraries and programs that Q2 Pod replaces, among them OpenSSL, curl, SQLite, BusyBox and wpa_supplicant, are now rebuilt from current releases on the M1 Plus too. HTTPS works again when the clock is wrong. An album or a genre whose songs differ in artist or spelling now shows its first song's, not its last's.

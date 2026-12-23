@@ -22,7 +22,7 @@ static const char *const sysset_ids[] = {
     0 /* 7 General */,
     0 /* 8 System */,
     0 /* 9 Certification, V1.39's: V2.3's sset_prove stays SYSSET_OTHER's */,
-    0 /* 10 Appearance, Display's on the M1 */,
+    0 /* 10 Appearance: our row draws Display's icon, so it follows Display */,
     ICON_FOLDERJUMP /* 11 Controls */,
     "system_time" /* 12 Date & Time */,
     "system_update" /* 13 Update */,
@@ -85,7 +85,8 @@ static void sysset_ipod_order(void *view) {
 }
 /* System settings in the iPod's order. Upstream 1.6.4 moved In-Vehicle Mode and Boot to onto Power
  * (m1plus_nav_power.c), and Buttons lock onto Controls, a row here opening Display's Controls page
- * (m1plus_nav_display.c), where Double Tap to Turn On is too. */
+ * (m1plus_nav_display.c), where Double Tap to Turn On is too. Appearance's row opens Display's
+ * Appearance page (2.0.7). */
 int ringnav_systemset(void *win, void *ctx) {
     /* V2.3's rows whose roles are other pages' rows now, and Language, as the Q2's (1.8.4): Q2
      * Pod's pages and labels are English only, so V2.3's other languages read half-blank; hidden
@@ -95,9 +96,8 @@ int ringnav_systemset(void *win, void *ctx) {
     int result = stock_systemset_trampoline(win, ctx);
     void *view = win ? widget_lookup(win, VIEW_SYSSET, 1) : (void *)0;
     if (!view) return result;
-    widget_set_text_utf8(
-        list_row_into(view, ICON_FOLDERJUMP, display_open, (void *)DISPLAY_CONTROLS),
-        tr("Controls"));
+    display_link(view, ICON_DISPLAY, DISPLAY_APPEARANCE);
+    display_link(view, ICON_FOLDERJUMP, DISPLAY_CONTROLS);
     sysset_ipod_order(view);
     for (unsigned i = 0, n = widget_count_children(view); i < n; ++i)
         for (unsigned k = 0; k < sizeof hidden / sizeof *hidden; ++k)

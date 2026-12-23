@@ -218,7 +218,8 @@ Each feature follows the same steps:
    - **The layout:** the list_view layout slot points at `ipod_list_layout`, which maps V2.1's buttonless rows.
    - **Back:** the chevron's tap is 64 px wide, and the hidden title bar's back button is still Previous's.
    - **Display:** Appearance (Theme, Light Mode, Accent, Battery), Coverflow and Controls (Smart Awake, the knob's
-     two rows).
+     two rows). Controls has since moved to System (1.6.4), and Appearance too (2.0.7), with Status Bar (Style,
+     Battery, Show Sample Rate) and Now Playing (Layout, Enlarged Album Art) pages of its own.
    - **Icons:** V2.1's settings icons keep their colours.
 
    `m1plus_nav_display.c` is retired. Three M1 files stay:

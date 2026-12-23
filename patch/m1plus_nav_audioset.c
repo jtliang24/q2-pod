@@ -2,11 +2,12 @@
  * where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
 /* Playback settings as upstream 1.6.4's (navigation.c ringnav_audioset): V2.3's rows less Folder
- * skip and Folder Album Cover, then Crossfade, Resume Songs, Mono Audio, Swap L/R, MQA and Library
- * & Folders. That row opens stock's page again (playset_open) with only those two of V2.3's rows,
- * after Artists, Artist Album Order, Year Order and Folder Root (library_order). V2.3's rows go by their icons (pset_jumpfolder, playset_foldercover); its click reads
- * a row's name, its index in playsetMenu, so the rows left keep theirs. The other
- * rows keep V2.3's order. */
+ * skip, Folder Album Cover and Enlarged Album Art (Appearance's Now Playing page's), then
+ * Crossfade, Resume Songs, Mono Audio, Swap L/R, MQA and Library & Folders. That row opens stock's
+ * page again (playset_open) with only those two of V2.3's rows, after Artists, Artist Album Order,
+ * Year Order and Folder Root (library_order). V2.3's rows go by their icons (pset_jumpfolder,
+ * playset_foldercover); its click reads a row's name, its index in playsetMenu, so the rows left
+ * keep theirs. The other rows keep V2.3's order. */
 void mqa_row(void *label); /* m1plus_mqa.c: upstream dropped MQA at 1.8.1 */
 int mqa_click(void *ctx, event_t *event);
 #define ICON_FOLDERCOVER                                                                           \
@@ -27,7 +28,8 @@ static void audioset_rows(void *win, int sub) {
     void *view = win ? widget_lookup(win, VIEW_PLAYSET, 1) : (void *)0;
     if (!view) return;
     for (int i = (int)widget_count_children(view); i-- > 0;)
-        if (library_row(widget_get_child(view, (unsigned)i)) != sub)
+        if (library_row(widget_get_child(view, (unsigned)i)) != sub ||
+            draws_image(widget_get_child(view, (unsigned)i), ICON_COVERMODE, 0))
             widget_destroy(widget_get_child(view, (unsigned)i));
     /* V2.3's switch rows' labels clear of their switch, as ours (Folder Album Cover's ran under it)
      */

@@ -2,7 +2,7 @@
 """M1 Plus: review sheets of the iPod UI, captured under qemu. Not gates: boot.py's walks check the UI; these draw it
 for a reviewer (theme also checks Theme's real renderer, as its pass did).
 
-    sheets.py BUILD OUT_DIR [bar|home|np|theme|settings|all ...]   (default all; ImageMagick's montage)
+    sheets.py BUILD OUT_DIR [bar|home|np|theme|settings|pages|all ...]   (default all; ImageMagick's montage)
 
 Each sheet writes into OUT_DIR/<sheet>/:
   bar    the status bar at its busiest (Wi-Fi, Bluetooth, the battery's percent), each theme in dark and Light Mode: Now
@@ -15,7 +15,9 @@ Each sheet writes into OUT_DIR/<sheet>/:
   theme  Theme and Appearance with V2.3's real renderer and input: the picker's marks, the preset tap's saved keys, the
          focus pills (one run of about three minutes; --record-only keeps the captures without the checks)
   settings  the settings pages in each theme, dark and Light: System, Display and its end, Controls, Screen Rotation's
-         and Theme's pickers, Configuration and Erase's armed confirm, and Coverflow (four runs of about two minutes)"""
+         and Theme's pickers, Configuration and Erase's armed confirm, and Coverflow (four runs of about two minutes)
+  pages  Appearance and its Status Bar, Now Playing and Light Mode pages, and Night Shift's, each Auto's first time open,
+         in each theme, dark and Light (four runs of about two minutes)"""
 import argparse, collections, configparser, contextlib, json, pathlib, shutil, subprocess, sys, tempfile, time
 
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parents[2]/'tools')]
@@ -194,10 +196,8 @@ def theme(s, out):
             boot.send(run, lines); time.sleep(3)
             return shot(out/(name + '.png'))
         step('settings', boot.home_row(boot.SETTINGS))
-        step('system', boot.home_row(boot.SYSTEM))
-        step('display', boot.set_row(2))
-        step('display-end', boot.DOWN_LIST)
-        step('appearance', boot.set_row(3))
+        step('system', boot.home_row(boot.SYSTEM, loaded=True))
+        step('appearance', boot.set_row(3))  # System's row after Display
         initial = step('theme', boot.set_row(0))
         if check: marks(initial, 0)
         # Modern's preset enables Light Mode. A real tap must write only these expected keys.
@@ -224,9 +224,8 @@ def theme(s, out):
         step('appearance-back', boot.CHEVRON)
         shots.append((step('appearance-focus', [boot.KNOB_UP]), 38))
         shots.append((step('appearance-end', [boot.KNOB_DOWN] * 6), 398))
-        # Theme and Appearance fit in their viewport. System's longer list exercises the
+        # Theme fits in its viewport. System's longer list exercises the
         # same mapped rows after an actual scroll, with its final row fully in view.
-        step('display-back', boot.CHEVRON)
         step('system-back', boot.CHEVRON)
         step('system-scroll', (boot.DOWN_LIST + ['wait 800']) * 3)
         shots.append((step('system-scrolled', [boot.KNOB_UP]), None))
@@ -239,11 +238,10 @@ def settings(s, out):
     """The settings pages and V2.3's pickers in each theme, dark and Light: System (and its selection bar after a knob
     turn), Display, Controls, Screen Rotation and Theme (and their focus frames), Streaming's Configuration with Erase's
     confirm armed, and Coverflow (the aesthetics pass's review sheet)."""
-    themes = {s.args.theme: THEMES[s.args.theme]} if s.args.theme is not None else THEMES
-    steps = [('system', boot.home_row(boot.SETTINGS) + ['wait 1500'] + boot.home_row(boot.SYSTEM)),
+    steps = [('system', boot.home_row(boot.SETTINGS) + ['wait 1500'] + boot.home_row(boot.SYSTEM, loaded=True)),
              ('system_knob', [boot.KNOB_DOWN]),  # the selection bar, its row's arrow
              ('display', boot.set_row(2)), ('display_end', boot.DOWN_LIST + ['wait 800']),
-             ('controls', boot.CHEVRON + ['wait 2000'] + boot.set_row(3)),  # System's row after Display
+             ('controls', boot.CHEVRON + ['wait 2000'] + boot.set_row(4)),  # System's row after Appearance
              ('system_end', boot.CHEVRON + ['wait 2000'] + (boot.DOWN_LIST + ['wait 800']) * 2),
              ('rotation', boot.set_row(0)), ('rotation_knob', [boot.KNOB_DOWN]),  # the picker's frame
              ('theme', boot.CHEVRON + ['wait 2000'] + boot.set_row(1)), ('theme_knob', [boot.KNOB_DOWN]),
@@ -251,7 +249,23 @@ def settings(s, out):
               boot.home_row(boot.STREAMING) + ['wait 2000'] + boot.page_row(5)),
              ('erase_armed', boot.page_row(2)),  # one tap arms the confirm; only a second erases
              ('coverflow', boot.CHEVRON + ['wait 2000'] + boot.CHEVRON + ['wait 2000'] + boot.home_row(boot.COVERFLOW))]
-    wait = {'system': 6, 'controls': 6, 'system_end': 7, 'theme': 6, 'configuration': 12, 'coverflow': 12}
+    each_theme(s, out, steps, {'system': 6, 'controls': 6, 'system_end': 7, 'theme': 6, 'configuration': 12, 'coverflow': 12})
+
+
+def pages(s, out):
+    """The pages under Appearance and Display that settings doesn't open."""
+    back = boot.CHEVRON + ['wait 2000']
+    each_theme(s, out, [
+        ('appearance', boot.home_row(boot.SETTINGS) + ['wait 1500'] + boot.home_row(boot.SYSTEM, loaded=True) + ['wait 2000'] + boot.set_row(3)),
+        ('status_bar', boot.set_row(4)), ('now_playing', back + boot.set_row(5)),
+        ('light_mode', back + boot.set_row(1)), ('light_from', boot.set_row(1)),
+        ('night_shift', back * 3 + boot.set_row(2) + ['wait 2000'] + boot.set_row(3)), ('night_from', boot.set_row(1)),
+    ], {'appearance': 9, 'now_playing': 6, 'light_mode': 6, 'night_shift': 13})
+
+
+def each_theme(s, out, steps, wait):
+    """A run of steps in each theme, dark and Light, each step a tile; wait is the seconds to settle where not STEP_S."""
+    themes = {s.args.theme: THEMES[s.args.theme]} if s.args.theme is not None else THEMES
     for t, theme in themes.items():
         for light in (0, 1):
             name = f'{theme}-{"light" if light else "dark"}'
@@ -264,10 +278,10 @@ def settings(s, out):
                     shot(out/name/f'{i:02d}-{step}.png')
         tiles = [a for light in ('dark', 'light') for shot in sorted((out/f'{theme}-{light}').glob('*.png'))
                  for a in ('-label', f'{light}: {shot.stem[3:]}', str(shot))]
-        s.sheet(tiles, f'{len(steps)}x2', '200x+6+6', out/f'settings-{theme}.png')
+        s.sheet(tiles, f'{len(steps)}x2', '200x+6+6', out/f'{out.name}-{theme}.png')
 
 
-SHEETS = {'bar': bar, 'home': home, 'np': np, 'theme': theme, 'settings': settings}
+SHEETS = {'bar': bar, 'home': home, 'np': np, 'theme': theme, 'settings': settings, 'pages': pages}
 
 
 def main():
@@ -275,7 +289,7 @@ def main():
     ap.add_argument('build', type=pathlib.Path)
     ap.add_argument('out', type=pathlib.Path)
     ap.add_argument('which', nargs='*', choices=[*SHEETS, 'all'], default=['all'])
-    ap.add_argument('--theme', type=int, choices=THEMES, help='bar, np, settings: this theme only')
+    ap.add_argument('--theme', type=int, choices=THEMES, help='bar, np, settings, pages: this theme only')
     ap.add_argument('--layout', type=int, choices=(0, 1), help="np: this layout only (0 the iPod's, 1 Centred)")
     ap.add_argument('--light', action='store_true', help='np: in Light Mode')
     ap.add_argument('--uv', type=int, default=4300000, help="bar: the battery's voltage file, which steadies V2.1's level")

@@ -54,8 +54,8 @@ The fork follows upstream by merging each of its release tags.
 - **Home:** **Split** puts the playing album's cover over the menu. **Full** and **Carousel** are the other layouts. The status bar shows the sample rate, the clock and a
   back chevron on every page.
 - **Now Playing:** the cover, "11 of 33" in the queue, a heart to rate the song and **⋯** for its options, with the
-  controls and View Queue underneath. In **Display → Appearance → Now Playing**, pick **Left**, **Centred** or
-  **Centred 1.x**. Double-press Centre to scrub. In full-screen lyrics, tap a synced line to jump to it.
+  controls and View Queue underneath. In **System settings → Appearance → Now Playing**, set
+  **Layout** to **Left**, **Centred** or **Centred 1.x**. Double-press Centre to scrub. In full-screen lyrics, tap a synced line to jump to it.
 - **Cover Flow:** iPod-style covers, with the side covers edge-on. It opens on the playing album and follows it.
   **Fast Navigation** jumps a year at a time on a fast spin of the knob, a **Position Bar** shows where you are, and
   **Playlist View: Cover Flow** shows Playlists as covers.
@@ -105,9 +105,9 @@ a USB-C cable and a computer.
 - **Back:** tap the chevron at the top left of every page. Hold it to return to Now Playing or Home.
 - **Long-press** a row, or hold Play/Pause, to open the hold menu: Go to Album and Artist, playlist and queue options, and ratings.
 - **Knob: Navigation**, the default, turns the volume knob into list navigation: turn to move, press to open, and
-  Previous goes back. **Knob: Volume** keeps it a volume knob. Both are in **Display → Controls**.
-- **Settings** use the iPod's rows. Display's **Appearance**, **Cover Flow** and **Controls** hold the theme, Light Mode,
-  accent, Home, Shortcut and the knob's settings.
+  Previous goes back. **Knob: Volume** keeps it a volume knob. Both are in **System settings → Controls**.
+- **Settings** use the iPod's rows. In **System settings**, **Appearance** holds the theme, Light Mode, accent, Home,
+  Shortcut, the status bar and Now Playing, **Display → Cover Flow** its rows, and **Controls** the knob's settings.
 
 ## Updating
 

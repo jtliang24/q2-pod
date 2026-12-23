@@ -608,7 +608,7 @@ void pod_text(int i) {
     /* Stock's rows, so stock's translations */
     if (i == POD_KEYTONE) widget_set_tr_text(sg.pod_label[i], "system_keytone");
     if (i == POD_CARMODE) widget_set_tr_text(sg.pod_label[i], STR_CARMODE);
-    if (i == POD_COVERMODE) widget_set_tr_text(sg.pod_label[i], "playset_covermode");
+    if (i == POD_COVERMODE) widget_set_tr_text(sg.pod_label[i], ICON_COVERMODE);
     if (i == POD_FOLDERCOVER) widget_set_tr_text(sg.pod_label[i], "playset_foldercover");
     if (i == POD_TIME24H) widget_set_tr_text(sg.pod_label[i], "timedate_24h");
 }
@@ -667,7 +667,8 @@ int pod_click(void *ctx, event_t *event) {
         g_carmode_state = 0;         /* as stock's row (0x4d3bd0) */
     } else if (i == POD_COVERMODE) { /* these two as stock's rows (0x4c0884) */
         unsigned char v = g_bigcovermode != 1;
-        if (write_int_config(v, "PLAYSET", "COVERMODE")) goto refused;
+        /* V2.3's config_init reads it from SYSSET */
+        if (write_int_config(v, M1PLUS ? "SYSSET" : "PLAYSET", "COVERMODE")) goto refused;
         g_bigcovermode = v;
     } else if (i == POD_FOLDERCOVER) {
         unsigned char v = !g_foldercover_flag;
@@ -1202,9 +1203,9 @@ void setting_text(int i) {
 #if M1PLUS /* three pages (theme_engine.c np_page), no switches: np_centred.c is unported */
     if (i == SETTING_NPCENTRED) {
         int v = np_options();
-        row_label(st.setting_label[i], !(v & NP_CENTRED)    ? "Now Playing: Left"
-                                       : v & NP_CENTRED_BAR ? "Now Playing: Centred 1.x"
-                                                            : "Now Playing: Centred");
+        row_label(st.setting_label[i], !(v & NP_CENTRED)    ? "Layout: Left"
+                                       : v & NP_CENTRED_BAR ? "Layout: Centred 1.x"
+                                                            : "Layout: Centred");
         return;
     }
 #endif
