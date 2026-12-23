@@ -130,7 +130,7 @@ to its [progress](m1plus-progress.md) section.
 | Pinned App on Home | 2.0.6 | `2d27838b` | Planned. The row stays in Home's list for the restack and is hidden (`pinned_shown`); the M1 has no pinned picker |
 | Q2 Pod's boot logo | 0.9.9 | `assets/boot-logo.jpg`, `tools/m1plus.py` `build` | Planned. It needs 320x480 artwork: the Q2 Pod logo is 320x375, so an M1 build without `--logo` keeps V2.3's stock splash. A card logo (`.q2/boot/boot-logo.jpg`, 320x480, `system.c` `logo_sync`) still replaces it but is unchecked on the device |
 | Custom accent editor and per-theme accent memory | 2.0.6 | `fc0bb3e7`, `992c3732` | Planned. The first of the looks. The M1 keeps its accent cycle |
-| Full Charge Once | 2.0.6 | `be617113` | Planned. A row after Charge Limit on Power (`m1plus_nav_power.c`) |
+| Full Charge Once | 2.0.6 | `be617113` | Ported; device check pending. To check: on a charger at 80% or more with Charge Limit on, Power → Full Charge Once starts charging, and replugging turns it off and holds again |
 | Private Session | 2.0.6 | `f6163aca` | Ported; device check pending. To check: the row in Network Services toggles by knob and touch, Now Playing shows Private while it is on, a track played then adds no line to `scrobbler.log`, and a restart turns it off |
 | Screen dim before off | 2.0.6 | `0a87610b` | Ported; device check pending. To check: with Screen Off at 15 s the screen dims about 3 s before it goes off, a tap then only wakes, and a knob turn or side button restores brightness and acts |
 | Hide Track Info for Bluetooth | 2.0.6 | `cb2adf3b`, `BT_TRACK` | Planned. With the Bluetooth metadata publisher. V2.3 keeps stock Bluetooth metadata |

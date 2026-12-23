@@ -23227,7 +23227,7 @@ if True:  # M1 Plus: V2.3's pull-down, dropdown_dialog (QUICK_NAME, ipod-ui 4.7)
     assert m.nodes[named(m,win,'label_lock')]['text']==('Lock' if is_m1plus else 'Off'); passed()
 
 # Battery & Charging on Power. Turning off Charge Limit cancels this cable's Full Charge Once.
-if is_m1plus: not_ported('2.0.7 Battery & Charging page (its rows are on the M1\'s Power, m1plus_nav_power.c; Full Charge Once unported)')
+if is_m1plus: not_ported('2.0.7 Battery & Charging page (its rows are on the M1\'s Power, m1plus_nav_power.c; Full Charge Once with the guard\'s cases)')
 else:
     m,rows,texts,icons,click=settings_page('display','scroll_view_display',sub=DISPLAY_CHARGING)
     assert switch_image(m,rows[0])==switch_image(m,rows[1])=='switch_off'
@@ -23377,14 +23377,13 @@ def switch_image(m,row):
     return {NAMES['ICON_SWITCH_ON']:'switch_on',NAMES['ICON_SWITCH_OFF']:'switch_off'}.get(image,image)
 if is_m1plus:
     # M1 Plus, Power (m1plus_nav_power.c): upstream's rows first on V2.3's standby list (Idle's second page, its row
-    # Power), in upstream's order and iconless as V2.3's rows: Standby Limit, Charge Limit, USB DAC Charging
-    # (usb_charge.c's; its cases with the guard's), In-Vehicle Mode (V2.3's own
-    # string) and Battery History (battery.c); Boot to appears only with a takeover app on the card. V2.3's
-    # rows after. No Wake row (V2.3 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
-    POWER=['Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'USB DAC Charging: Off','sset_carmode','Battery History']
-    assert texts()==POWER and icons==[None]*5 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
+    # Power), iconless as V2.3's rows: Standby Limit, Charge Limit, Full Charge Once, USB DAC Charging (usb_charge.c's;
+    # both rows' cases with the guard's), Battery History (battery.c), in view among the five rows, then In-Vehicle Mode
+    # (V2.3's own string); Boot to appears only with a takeover app on the card. V2.3's rows after. No Wake row (V2.3 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
+    POWER=['Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','sset_carmode']
+    assert texts()==POWER and icons==[None]*6 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
     assert m.nodes[m.settings_view]['children']==rows+m.entries and texts().index('Battery History')<5
-    assert [switch_image(m,rows[i]) for i in (1,3)]==['switch_off']*2
+    assert [switch_image(m,rows[i]) for i in (1,2,5)]==['switch_off']*3
     assert click(1)==[(1,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[1])=='switch_on'
     assert click(1)==[(0,'Q2POD','CHARGELIMIT')] and texts()==POWER; passed()
     # In-Vehicle Mode: as V2.3's System row (on_syssetback_onclick's case 6, 0x4ae2ac; test/m1plus/build.py), the switch
@@ -23392,14 +23391,14 @@ if is_m1plus:
     assert syms['g_carmode']==syms['car_mode'] and syms['g_carmode_state']==syms['carmode_startflag']
     def carmode(): return m.u.mem_read(syms['car_mode'],1)[0],m.get(syms['carmode_startflag'])
     m.word(syms['carmode_startflag'],2)
-    assert click(3)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[3])=='switch_on'
+    assert click(5)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[5])=='switch_on'
     m.word(syms['carmode_startflag'],1)
-    assert click(3)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[3])=='switch_off'
+    assert click(5)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[5])=='switch_off'
     assert texts()==POWER; passed()
     class CarMachine(QueueMachine):  # V2.3's config_init read CARMODE=1
         def __init__(self): super().__init__(); self.byte(syms['car_mode'],1)
     m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=CarMachine)
-    assert texts()==POWER and switch_image(m,rows[3])=='switch_on'; passed()
+    assert texts()==POWER and switch_image(m,rows[5])=='switch_on'; passed()
 else:
     WAKE_ROW=['Wake: Single Press','Volume Guard']
     assert all(switch_image(m,rows[i])=='switch_off' for i in (0,2))
@@ -25654,13 +25653,34 @@ if is_m1plus:
     level(m,80,2); m.pass_(); assert m.charger[-1]==b'0\n' and not shell(m) and m.held()==1
     level(m,75,0); m.pass_(); assert m.charger[-1]==b'1\n' and not shell(m) and m.held()==0
     m.fail=True; assert m.charge_switch(0)==-1 and m.charger[-1]==b'1\n' and m.held()==1; passed()  # no file: -1, the ask kept
+    # Power's Full Charge Once (upstream's row, after Charge Limit): refused with the limit off or no charger, it lets this
+    # cable charge past the limit until it leaves (usb_unplugs sees a replug between passes), OTG power, or the limit goes off.
+    def full_once(usbdet=1,limit='1'):
+        def make():
+            q=GuardMachine(pref=1,cable=1,never=0,config={'CHARGELIMIT':limit}); q.usb_config(); return q
+        q,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=make)
+        assert texts()[2]=='Full Charge Once' and icons[2] is None and switch_image(q,rows[2])=='switch_off'
+        q.byte(syms['g_usbdet_value'],usbdet); level(q,90,2)
+        def on(): return switch_image(q,rows[2])=='switch_on'
+        def once(): q.toasts=[]; click(2); return [t[3] for t in q.toasts]
+        return q,once,on,click
+    q,once,on,click=full_once(limit='0'); assert once()==['Turn on Charge Limit first'] and not on(); passed()
+    q,once,on,click=full_once(usbdet=0); assert once()==['Connect a charger first'] and not on(); passed()
+    q,once,on,click=full_once(); q.pass_(); assert q.sysfs==b'0'
+    assert once()==[] and on(); q.pass_(); assert q.sysfs==b'1' and on(); passed()
+    q.cable=0; q.usb_detect(); q.cable=1; q.usb_detect(); q.pass_(); assert q.sysfs==b'0' and not on(); passed()
+    assert once()==[] and on(); q.pass_(); assert q.sysfs==b'1'
+    click(1); assert not on(); passed()  # Charge Limit turned off
+    q,once,on,click=full_once(); q.pass_(); assert once()==[]; q.pass_(); assert q.sysfs==b'1' and on()
+    q.word(LAST_ID,0); q.pass_(); assert q.sysfs==b'0' and not on(); passed()
+    assert once()==['Connect a charger first'] and not on(); passed()
     # Power's USB DAC Charging (usb_charge.c's row, upstream's): Off, On, Never in turn, saved as PLAYSET DAC_CHARGE (V2.3's
     # DAC dialog's switch, "USB DAC Charging" too) and Q2POD DACCHARGENEVER, the charger written at the click, not a poll later
     def dac_power(**kw):
         def make(): q=GuardMachine(**kw); q.usb_config(); return q
         q,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=make)
-        assert texts()[2].startswith('USB DAC Charging: ') and icons[2] is None; q.saved=[]
-        return q,lambda:texts()[2],lambda:click(2)
+        assert texts()[3].startswith('USB DAC Charging: ') and icons[3] is None; q.saved=[]
+        return q,lambda:texts()[3],lambda:click(3)
     q,text,click=dac_power(cable=1,never=0)  # Audio and DAC, a wall charger: no host, no DAC screen
     assert text()=='USB DAC Charging: Off' and q.sysfs==b'1'
     click(); assert text()=='USB DAC Charging: On' and q.get(syms['g_usbdac_chargeflag'])&255==1 and q.sysfs==b'1'
@@ -26507,11 +26527,11 @@ def boot_row(value=None,app=True):
         assert m.call(address=HOOKS['systemset_powermanager_page_init'][0],args=(m.top,5,0,0),gap=0)==0
         kids=m.nodes[view]['children']
         if not app:  # no Boot to
-            assert len(kids)==7 and kids[5:]==entries
+            assert len(kids)==8 and kids[6:]==entries
             return m,None,None
-        assert len(kids)==8 and kids[6:]==entries
-        label=next(c for c in m.nodes[kids[5]]['children'] if m.nodes[c]['type']=='hscroll_label')
-        return m,kids[5],label
+        assert len(kids)==9 and kids[7:]==entries
+        label=next(c for c in m.nodes[kids[6]]['children'] if m.nodes[c]['type']=='hscroll_label')
+        return m,kids[6],label
     m.handlers[int(manifest['patch_symbols']['stock_power_trampoline'],16)]='stock_power'
     entries=[m.entry(0) for _ in range(2)]
     view=m.node('scroll_view','scroll_view_powermanager',entries.copy())

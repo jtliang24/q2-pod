@@ -14,6 +14,7 @@ Upstream's changes are in that file.
   - Covers: a very large picture, or an Ogg file with very large artwork, is read outside the player, which it could end. If there isn't enough memory for it, the song shows no cover.
   - Playback: **Play Next** no longer leaves the replaced song's file open in the player. A stop just after a song change no longer frees that song twice.
   - Battery: the queue and a long track's place are saved when the last low-battery message opens.
+  - Power: **Full Charge Once**, under Charge Limit, charges past the limit until you unplug.
   - Screen: the screen dims for the last 3 seconds before it turns off. A touch then only wakes it; the knob and buttons wake it and do their usual action.
   - Chapters: the program that reads a file's chapters has a memory limit, so a very large cover in the file can't use up the player's memory.
   - System: the open-source libraries and programs that Q2 Pod replaces, among them OpenSSL, curl, SQLite, BusyBox and wpa_supplicant, are now rebuilt from current releases on the M1 Plus too. HTTPS works again when the clock is wrong. An album or a genre whose songs differ in artist or spelling now shows its first song's, not its last's.
