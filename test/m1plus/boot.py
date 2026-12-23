@@ -314,9 +314,9 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # stay transparent), the chevron and the play state as they were. The wait outlasts V2.3's volume dialog,
         # which closes 3 s after the last turn: a 3 s settle caught it still open under a loaded host.
         ('knob', [KNOB_UP, KNOB_UP], 8, ('still', 'playset', (0, 0, 60, 30))),
-        ('eq', set_row(2), 5, ('not', 'playset')),  # the PEQ editor in stock's EQ page
+        ('eq', set_row(1), 5, ('not', 'playset')),  # the PEQ editor in stock's EQ page
         ('eq_closed', CHEVRON, 4, ('as', 'playset')),  # the PEQ's back: the chevron; stock's EQ page has its own button
-        ('eq_again', set_row(2), 5, ('as', 'eq')),
+        ('eq_again', set_row(1), 5, ('as', 'eq')),
         ('eq_previous', [PREVIOUS], 4, ('as', 'eq')),  # Previous is a media key, not Back: the PEQ stays
         # Back steps back one screen: Advanced's Preamp row, then Back to Advanced, then out.
         ('advanced', tap(250, 53), 4, ('not', 'eq')),           # the tab bar's right half
@@ -327,9 +327,8 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('playset_end', (DOWN_LIST + ['wait 800']) * 3 + DOWN_LIST, 6, ('not', 'playset')),
         ('crossfade', set_row(0), 4, ('not', 'playset_end')),  # the first row at the end, Library & Folders the last
         ('crossfade_slid', tap(230, 197), 4, ('not', 'crossfade')),  # its slider, up the hidden title bar's 50 px
-        # Back: the list as before (the rows V2.3 rebuilds, then ours again), Crossfade's row now 11 s. Resume Songs'
-        # label (row 1) is wider than its row and scrolls, so the rows compared are the last three.
-        ('crossfade_back', CHEVRON, 4, ('as', 'playset_end', (set_band(3)[0], 480), set_band(0))),
+        # Back: the list as before (the rows V2.3 rebuilds, then ours again), Crossfade's row now 11 s.
+        ('crossfade_back', CHEVRON, 4, ('as', 'playset_end', (set_band(1)[0], 480), set_band(0))),
         # Back at its top before leaving, so Playback Setting's reopening (which glides to its remembered row) starts there.
         ('playset_top', (UP_LIST + ['wait 800']) * 4, 4, ('not', 'crossfade_back')),
         # Controls' Knob: Navigation. The knob's turns then move System Setting's selection
@@ -363,13 +362,16 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         ('previous_home', [PREVIOUS], 4, ('as', 'previous_settings')),
         # V2.3's slider pages keep the knob's volume (no context) but Previous goes back there too: Max
         # Volume and Default Vol (bootvol_page, Crossfade's page too). On V039m it stayed a media key there.
-        # Playback Setting reopens where its list was left (playset_top): at its start, Max Volume the fifth row.
+        # Playback Setting reopens where its list was left (playset_top): at its start, the Volume
+        # group (2.0.7) the sixth row: Max Volume and Default Vol are its first two, and it comes back as itself.
         ('slider_playset', home_row(SETTINGS) + ['wait 1500'] + home_row(PLAYBACK, loaded=True) + ['wait 2000'],
          4, ('not', 'previous_home')),
-        ('maxvol', set_row(4), 4, ('not', 'slider_playset')),
-        ('maxvol_previous', [PREVIOUS], 4, ('as', 'slider_playset')),
-        ('bootvol', set_row(5), 4, ('not', 'slider_playset', 'maxvol')),
-        ('bootvol_previous', [PREVIOUS], 4, ('as', 'slider_playset')),
+        ('volume_page', set_row(5), 4, ('not', 'slider_playset')),
+        ('maxvol', set_row(0), 4, ('not', 'volume_page')),
+        ('maxvol_previous', [PREVIOUS], 4, ('as', 'volume_page')),
+        ('bootvol', set_row(1), 4, ('not', 'volume_page', 'maxvol')),
+        ('bootvol_previous', [PREVIOUS], 4, ('as', 'volume_page')),
+        ('volume_previous', [PREVIOUS], 4, ('as', 'slider_playset')),
         ('slider_home', [PREVIOUS] + ['wait 1500'] + [PREVIOUS], 4, ('as', 'previous_home')),
         # Home's Library row opens the Library (rows of 64 px under the 48 px title bar); its Shuffle row opens Shuffle,
         # which the chevron closes. Previous (Knob: Navigation) closes the Library, and so does the chevron.

@@ -1,90 +1,108 @@
 /* M1 Plus: Playback settings' rows again after V2.3's rebuild. patch/navigation.c includes this
  * where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
-/* Playback settings as upstream 1.6.4's (navigation.c ringnav_audioset): V2.3's rows less Folder
- * skip, Folder Album Cover and Enlarged Album Art (Appearance's Now Playing page's), then
- * Crossfade, Resume Songs, Mono Audio, Swap L/R, MQA and Library & Folders. That row opens stock's
- * page again (playset_open) with only those two of V2.3's rows, after Artists, Artist Album Order,
- * Year Order and Folder Root (library_order). V2.3's rows go by their icons (pset_jumpfolder,
- * playset_foldercover); its click reads a row's name, its index in playsetMenu, so the rows left
- * keep theirs. The other rows keep V2.3's order. */
+/* Playback settings in upstream 2.0.7's pages (settings.c ringnav_audioset), by role: the main
+ * list, then a page for each group, which opens stock's page again (playset_open) with only its own
+ * of V2.3's rows. V2.3's rows go by their icons; its click reads a row's name, its index in
+ * playsetMenu, so the rows left keep theirs. Digital Output is V2.3's alone and MQA the M1's: both
+ * are on Audio Output. Enlarged Album Art is on no page here: it is Appearance's Now Playing
+ * page's (m1plus_nav_display.c). */
 void mqa_row(void *label); /* m1plus_mqa.c: upstream dropped MQA at 1.8.1 */
 int mqa_click(void *ctx, event_t *event);
 #define ICON_FOLDERCOVER                                                                           \
     "playset_foldercover" /* V2.3's Folder Album Cover row (foldercover_flag, PLAYSET FOLDERCOVER) \
                            */
-/* Library & Folders by id: V2.3's Folder skip (0) and Folder Album Cover (5), ours as built (1-4),
- * and Album View (6), not on the M1 (docs/m1plus-unported.md). The Q2's grouped Playback pages are
- * unported too, so the rows keep this order. */
-static const unsigned char library_order[] = {
-    2 /* Artists */,     6 /* Album View */,  3 /* Artist album order */, 1 /* Year order */,
-    4 /* Folder Root */, 0 /* Folder skip */, 5 /* Folder art */,
+/* V2.3's rows, each page's in its order */
+static const struct {
+    const char *icon;
+    int page;
+} playset_rows[] = {
+    { "pset_playmode", PLAY_MAIN },   { "pset_eq", PLAY_MAIN },
+    { ICON_GAPLESS, PLAY_MAIN },      { ICON_MEMPLAY, PLAY_RESUME },
+    { ICON_FOLDERJUMP, PLAY_RESUME }, /* Folder Skip */
+    { "pset_maxvol", PLAY_VOLUME },   { "pset_bootvol", PLAY_VOLUME },
+    { "pset_gain", PLAY_VOLUME },     { "pset_replaygain", PLAY_VOLUME },
+    { ICON_BALANCE, PLAY_CHANNELS },  { "pset_filter", PLAY_OUTPUT },
+    { ICON_DSDOUTPUT, PLAY_OUTPUT },  { "pset_usbaudiovol", PLAY_OUTPUT },
+    { "pset_digital", PLAY_OUTPUT },  { ICON_FOLDERCOVER, PLAY_LIBRARY },
 };
-static int library_row(void *row) {
-    return draws_image(row, ICON_FOLDERJUMP, 0) || draws_image(row, ICON_FOLDERCOVER, 0);
-}
+static const struct {
+    const char *title, *icon;
+} playset_groups[] = {
+    [PLAY_RESUME] = { N_("Resume & Skip"), ICON_MEMPLAY },
+    [PLAY_VOLUME] = { N_("Volume"), "pset_maxvol" },
+    [PLAY_CHANNELS] = { N_("Channels"), ICON_BALANCE },
+    [PLAY_OUTPUT] = { N_("Audio Output"), "pset_dac" },
+    [PLAY_LIBRARY] = { N_("Library & Folders"), ICON_FOLDERJUMP },
+};
 static void audioset_rows(void *win, int sub) {
-    static const char *const icons[] = { ICON_COVERMODE, ICON_FOLDERJUMP };
     void *view = win ? widget_lookup(win, VIEW_PLAYSET, 1) : (void *)0;
     if (!view) return;
-    for (int i = (int)widget_count_children(view); i-- > 0;)
-        if (library_row(widget_get_child(view, (unsigned)i)) != sub ||
-            draws_image(widget_get_child(view, (unsigned)i), ICON_COVERMODE, 0))
-            widget_destroy(widget_get_child(view, (unsigned)i));
+    unsigned n = widget_count_children(view), at = 0;
+    for (unsigned k = 0; k < sizeof playset_rows / sizeof *playset_rows; ++k) {
+        if (playset_rows[k].page != sub) continue;
+        for (unsigned i = at; i < n; ++i) {
+            void *row = widget_get_child(view, i);
+            if (!draws_image(row, playset_rows[k].icon, 0)) continue;
+            widget_restack(row, at++);
+            break;
+        }
+    }
+    while (n > at) widget_destroy(widget_get_child(view, --n));
     /* V2.3's switch rows' labels clear of their switch, as ours (Folder Album Cover's ran under it)
      */
-    for (unsigned i = 0, n = widget_count_children(view); i < n; ++i)
-        stock_toggle_label(widget_get_child(view, i));
-    if (sub) {
-        /* By library_order's ids */
-        void *rows[7] = { 0 };
-        _Static_assert(sizeof library_order == sizeof rows / sizeof *rows,
-                       "a row per library_order id");
-        unsigned stock = widget_count_children(view), at = 0;
-        void *label = widget_lookup(win, "label_title", 1);
-        if (label) widget_set_text_utf8(label, tr("Library & Folders"));
-        pod_rows(win, VIEW_PLAYSET, POD_YEAR_OLD, 2, icons);
-        pod_rows(win, VIEW_PLAYSET, POD_ARTIST_AZ, 1, icons);
+    for (unsigned i = 0; i < n; ++i) stock_toggle_label(widget_get_child(view, i));
+    void *title = sub ? widget_lookup(win, "label_title", 1) : (void *)0;
+    if (title) widget_set_text_utf8(title, tr(playset_groups[sub].title));
+    if (sub == PLAY_MAIN) {
+        xfade_row(list_row_into(view, ICON_GAPLESS, xfade_open, (void *)0)); /* crossfade.c */
+        xfade_gapless_row(view); /* crossfade.c: Gapless stays on while Crossfade is (1.8.9) */
+        for (int i = PLAY_RESUME; i <= PLAY_LIBRARY; ++i)
+            widget_set_text_utf8(
+                list_row_into(view, playset_groups[i].icon, playset_open, (void *)(long)i),
+                tr(playset_groups[i].title));
+    } else if (sub == PLAY_RESUME) {
+        resume_row(list_row_into(view, ICON_MEMPLAY, xfade_open, (void *)2)); /* crossfade.c */
+        if (n) widget_restack(widget_get_child(view, n), 1); /* after Memory Playback */
+    } else if (sub == PLAY_CHANNELS) {
+        mono_row(list_row(view, ICON_BALANCE, mono_click, 0));
+        swap_row(list_row(view, ICON_BALANCE, swap_click, 0));
+    } else if (sub == PLAY_OUTPUT) {
+        mqa_row(list_row(view, ICON_DSDOUTPUT, mqa_click, 0)); /* m1plus_mqa.c */
+    } else if (sub == PLAY_LIBRARY) { /* no Album View (docs/m1plus-unported.md) */
+        pod_row(view, POD_ARTIST_CF, ICON_COVERMODE);
+        /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers over
+         * V2.3's Playlists page (playlists.c ringnav_playlist), their art playlist_art.c's */
+        pod_row(view, POD_PL_CF, ICON_COVERMODE);
+        display_link(view, ICON_DISPLAY, DISPLAY_SHOW_LIBRARY);
+        display_link(view, "pset_filter", DISPLAY_TAGS);
         char name[256];
         q2pod_read("FOLDERROOT", name);
         sg.root_label = list_row(view, ICON_FOLDERJUMP, root_click, 0);
+        widget_on(sg.root_label, EVT_DESTROY, setting_gone, sg.root_label);
         root_text(name);
-        for (unsigned i = 0, n = widget_count_children(view); i < n; ++i) {
-            void *row = widget_get_child(view, i);
-            if (i >= stock && i - stock < 4)
-                rows[1 + i - stock] = row;
-            else if (i < stock)
-                rows[draws_image(row, ICON_FOLDERJUMP, 0) ? 0 : 5] = row;
-        }
-        for (unsigned k = 0; k < sizeof library_order; ++k)
-            if (rows[library_order[k]]) widget_restack(rows[library_order[k]], at++);
-        return;
+        if (n) /* Folder Album Cover last */
+            widget_restack(widget_get_child(view, 0), widget_count_children(view) - 1);
     }
-    xfade_row(list_row_into(view, ICON_GAPLESS, xfade_open, (void *)0)); /* crossfade.c */
-    xfade_gapless_row(view); /* crossfade.c: Gapless stays on while Crossfade is (1.8.9) */
-    resume_row(list_row_into(view, ICON_MEMPLAY, xfade_open, (void *)2)); /* crossfade.c */
-    mono_row(list_row(view, ICON_BALANCE, mono_click, 0));
-    swap_row(list_row(view, ICON_BALANCE, swap_click, 0));
-    mqa_row(list_row(view, ICON_DSDOUTPUT, mqa_click, 0)); /* m1plus_mqa.c */
-    widget_set_text_utf8(list_row_into(view, ICON_FOLDERJUMP, playset_open, (void *)PLAY_LIBRARY),
-                         tr("Library & Folders"));
 }
 /* V2.3 rebuilds the list whole, stock's rows only, each time the page comes back to the front (from
  * EQ, Default Vol or Crossfade's page): its init binds EVT_WINDOW_FOREGROUND to the list's builder
  * (0x4a16b0), which destroys every row first. This adds ours again after it. AWTK runs a widget's
  * handlers newest first (emitter_on_with_tag puts each at the head, 0x6f8868), so it is bound
- * before stock's init binds its own. Its ctx is the window, its low bit set on Library & Folders:
- * playset_sub holds only while playset_open opens the page. */
-static int audioset_again(void *ctx, event_t *event) {
+ * before stock's init binds its own. The window keeps its page (PLAYSET_PAGE): playset_sub holds
+ * only while playset_open opens it. */
+#define PLAYSET_PAGE "_playset_page"
+static int audioset_again(void *win, event_t *event) {
     (void)event;
-    audioset_rows((void *)((unsigned long)ctx & ~1ul), (int)((unsigned long)ctx & 1));
+    audioset_rows(win, widget_get_prop_int(win, PLAYSET_PAGE, PLAY_MAIN));
     return 0;
 }
 int ringnav_audioset(void *win, void *ctx) {
-    int sub = playset_sub != 0;
-    if (win)
-        widget_on(win, EVT_WINDOW_FOREGROUND, audioset_again,
-                  (void *)((unsigned long)win | (unsigned long)sub));
+    int sub = playset_sub;
+    if (win) {
+        widget_set_prop_int(win, PLAYSET_PAGE, sub);
+        widget_on(win, EVT_WINDOW_FOREGROUND, audioset_again, win);
+    }
     int result = stock_audioset_trampoline(win, ctx);
     audioset_rows(win, sub);
     return result;

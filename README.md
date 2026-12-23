@@ -58,7 +58,7 @@ The fork follows upstream by merging each of its release tags.
   **Layout** to **Left**, **Centred** or **Centred 1.x**. Double-press Centre to scrub. In full-screen lyrics, tap a synced line to jump to it.
 - **Cover Flow:** iPod-style covers, with the side covers edge-on. It opens on the playing album and follows it.
   **Fast Navigation** jumps a year at a time on a fast spin of the knob, a **Position Bar** shows where you are, and
-  **Playlist View: Cover Flow** shows Playlists as covers.
+  **Playlist View: Cover Flow**, in **Playback → Library & Folders**, shows Playlists as covers.
 - **Streaming:** Tidal, AirPlay and the streaming card apps you install, each with its own icon. **Soloify** plays
   Spotify through Soloist, and Spotify (Premium) installs as a card app. Untick a service in **Configuration** to hide it.
 - **Apps and the App Store:** **Library → App Store** installs card apps from GitHub over Wi-Fi, checks each zip's

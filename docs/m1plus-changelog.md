@@ -16,13 +16,21 @@ Upstream's changes are in that file.
   - Battery: the queue and a long track's place are saved when the last low-battery message opens.
   - Power: **Full Charge Once**, under Charge Limit, charges past the limit until you unplug.
   - Cover Flow: **Display → Cover Flow** has **Hide Duplicate Albums**, **Hide Duplicate Songs** and **Log Failed Artwork**. The first two are on by default, as before.
-  - Library: **System settings → Appearance → Show in Library** now lists every row that can be hidden, and the Library has a **Favourites** row. **Favourites**, **Hi-Res** and **Long Songs** start hidden, so turn them on there.
+  - Library: **Playback → Library & Folders → Show in Library** now lists every row that can be hidden, and the Library has a **Favourites** row. **Favourites**, **Hi-Res** and **Long Songs** start hidden, so turn them on there.
   - Settings: some rows have moved, as in Q2 Pod 2.0.7. The old place comes first:
     - **Display → Appearance** is now **System settings → Appearance**, right under **Display**.
     - **Appearance → Battery** is now **Appearance → Status Bar → Battery**.
     - **Appearance → Show Sample Rate** is now **Appearance → Status Bar → Show Sample Rate**.
     - **Appearance → Now Playing**, which cycled, is now a page: its choices are **Appearance → Now Playing → Layout**.
     - **Playback → Enlarged Album Art** is now **Appearance → Now Playing → Enlarged Album Art**.
+    - **Appearance → Show in Library** is now **Playback → Library & Folders → Show in Library**.
+    - **Cover Flow → Artist View** and **Playlist View** are now in **Playback → Library & Folders**.
+    - **Playback → Library & Folders → Artists**, **Artist Album Order** and **Year Order** are now in **Playback → Library & Folders → Tags & Sorting**.
+    - **Playback → Library & Folders → Folder Skip** is now **Playback → Resume & Skip → Folder Skip**.
+    - **Playback**'s **Memory Playback** and **Resume Songs** are now in **Playback → Resume & Skip**.
+    - **Playback**'s **Max Volume**, **Default Volume**, **Gain** and **ReplayGain** are now in **Playback → Volume**.
+    - **Playback**'s **Channel Balance**, **Mono Audio** and **Swap L/R** are now in **Playback → Channels**.
+    - **Playback**'s **Digital Filters**, **DSD Output Mode**, **USB Audio Output**, **Digital Output** and **MQA** are now in **Playback → Audio Output**.
   - Appearance: **Status Bar → Style** gives the status bar the look of **Minimal** or **Modern** whatever the theme is. **Theme** follows the theme, as before.
   - Cover Flow: **Display → Cover Flow** lists its rows in Q2 Pod's order.
   - Appearance: **System settings → Appearance** has **Reduce Motion**, which stops page slides, the Now Playing slide and the Home and Cover Flow glides.

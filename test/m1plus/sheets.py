@@ -16,8 +16,8 @@ Each sheet writes into OUT_DIR/<sheet>/:
          focus pills (one run of about three minutes; --record-only keeps the captures without the checks)
   settings  the settings pages in each theme, dark and Light: System, Display and its end, Controls, Screen Rotation's
          and Theme's pickers, Configuration and Erase's armed confirm, and Coverflow (four runs of about two minutes)
-  pages  Appearance and its Status Bar, Now Playing and Light Mode pages, and Night Shift's, each Auto's first time open,
-         in each theme, dark and Light (four runs of about two minutes)"""
+  pages  Appearance and its Status Bar, Now Playing and Light Mode pages, and Night Shift's, each Auto's first time open;
+         Playback, its groups and Tags & Sorting; in each theme, dark and Light (four runs of about three minutes)"""
 import argparse, collections, configparser, contextlib, json, pathlib, shutil, subprocess, sys, tempfile, time
 
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent), str(pathlib.Path(__file__).resolve().parents[2]/'tools')]
@@ -253,14 +253,18 @@ def settings(s, out):
 
 
 def pages(s, out):
-    """The pages under Appearance and Display that settings doesn't open."""
+    """The pages under Appearance, Display and Playback that settings doesn't open."""
     back = boot.CHEVRON + ['wait 2000']
     each_theme(s, out, [
         ('appearance', boot.home_row(boot.SETTINGS) + ['wait 1500'] + boot.home_row(boot.SYSTEM, loaded=True) + ['wait 2000'] + boot.set_row(3)),
         ('status_bar', boot.set_row(4)), ('now_playing', back + boot.set_row(5)),
         ('light_mode', back + boot.set_row(1)), ('light_from', boot.set_row(1)),
         ('night_shift', back * 3 + boot.set_row(2) + ['wait 2000'] + boot.set_row(3)), ('night_from', boot.set_row(1)),
-    ], {'appearance': 9, 'now_playing': 6, 'light_mode': 6, 'night_shift': 13})
+        ('playback', back * 4 + boot.home_row(boot.PLAYBACK, loaded=True)), ('playback_end', boot.DOWN_LIST + ['wait 800']),
+        ('resume', boot.UP_LIST + ['wait 1500'] + boot.set_row(4)), ('volume', back + boot.set_row(5)),
+        ('channels', back + boot.DOWN_LIST + ['wait 1500'] + boot.set_row(3)), ('output', back + boot.set_row(4)),
+        ('library_folders', back + boot.set_row(5)), ('tags_sorting', boot.set_row(3)),
+    ], {'playback': 13, 'resume': 6, 'volume': 6, 'channels': 8, 'output': 6, 'library_folders': 6, 'appearance': 9, 'now_playing': 6, 'light_mode': 6, 'night_shift': 13})
 
 
 def each_theme(s, out, steps, wait):

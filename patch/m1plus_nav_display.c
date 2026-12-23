@@ -25,10 +25,11 @@ static int double_tap_click(void *label, event_t *event) {
  * (m1plus_nav_sysset.c), as upstream's, on the same page. Appearance holds Theme, Light Mode,
  * Accent, Home Screen (2.0.7's page: Layout, Shortcut, Pinned App, Show Folder and Show Streaming),
  * Status Bar (2.0.7's: Style, Battery and Show Sample Rate; V2.3's bar has no widgets for Time in
- * Title, Show Wordmark and Show EQ), Now Playing (2.0.7's: Layout and Enlarged Album Art), Reduce
- * Motion and Show in Library, Light Mode and Night Shift opening their pages (their Auto's From and
- * Until, crossfade.c), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is
- * unported); Coverflow Artist Albums and Playlist View, then upstream's rows in its order.
+ * Title, Show Wordmark and Show EQ), Now Playing (2.0.7's: Layout and Enlarged Album Art) and
+ * Reduce Motion, Light Mode and Night Shift opening their pages (their Auto's From and Until,
+ * crossfade.c), Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported);
+ * Coverflow upstream's rows in its order. Show in Library and Tags & Sorting open from Playback's
+ * Library & Folders (m1plus_nav_audioset.c).
  * Controls: the volume knob's two rows in the wheel's place, Hold Return, Buttons Lock (V2.3's
  * keylock_page) and Double Tap to Turn On in Wake's place. No Corners (the glass is square), no
  * Wheel QS or Wheel Sensitivity (no wheel), no Single Press Scrub (Centre's wheel scrub), no Key
@@ -103,11 +104,7 @@ int ringnav_display(void *win, void *ctx) {
     }
     if (sub == DISPLAY_COVERFLOW) {
         static const unsigned char rows[] = {
-            POD_ARTIST_CF,
-            /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers
-             * over V2.3's Playlists page (playlists.c ringnav_playlist), their art
-             * playlist_art.c's */
-            POD_PL_CF, POD_CF_SORT,
+            POD_CF_SORT,
             /* Fast Navigation (1.8.0): a switch; on, Year sorts go by years (lettered), the knob's
              * fast steps a year at a time as they go a letter at a time by album or artist
              * (home_step's coverflow_jump) */
@@ -133,13 +130,18 @@ int ringnav_display(void *win, void *ctx) {
         display_link(view, ICON_DISPLAY, DISPLAY_STATUS);
         display_link(view, ICON_COVERMODE, DISPLAY_PLAYING);
         pod_row(view, POD_REDUCE_MOTION, ICON_DISPLAY);
-        display_link(view, ICON_DISPLAY, DISPLAY_SHOW_LIBRARY);
         return result;
     }
     if (sub == DISPLAY_STATUS) { /* Style is the bar's look, Classic left out (m1_themes) */
         setting_row(view, SETTING_OWN + OWN_STATUSBAR);
         setting_row(view, SETTING_BATTERY);
         pod_row(view, POD_SAMPLERATE, ICON_DISPLAY);
+        return result;
+    }
+    if (sub == DISPLAY_TAGS) { /* Playback's Library & Folders (m1plus_nav_audioset.c) */
+        pod_row(view, POD_ARTISTS, ICON_FOLDERJUMP);
+        pod_row(view, POD_ARTIST_AZ, ICON_COVERMODE);
+        pod_row(view, POD_YEAR_OLD, ICON_COVERMODE);
         return result;
     }
     if (sub == DISPLAY_PLAYING) { /* Enlarged Album Art: V2.3's Playback row (audioset_rows) */
