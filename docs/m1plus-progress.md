@@ -8385,3 +8385,42 @@ asks "Import Playlists?" once; Cancel leaves the library database's rows as they
 it as from the page's own row, and OK imports the test `.m3u8` and lists its playlist. The page's
 own Import row and the hold's New Playlist still work. The test playlists and files were removed and
 Screen Off restored to 1 min.
+
+## Unported queue round 1 (Dec 22)
+
+Crashes, data loss and security from [the unported list](m1plus-unported.md), on
+`ports/unported-r1` from `16a22dfd`.
+
+| Item | Commits | What it does |
+|---|---|---|
+| List | fd1d553b, 1a2f6ef6, fe9c0622, 6aa79c48 | the unported rows and the port report brought up to V2.3 and 2.0.7 |
+| App Store and `.urls` | c4b837bd, fcb5c58c | a card app's `.urls` request is passed over, not a hang; no Themes tab |
+| File names | 92f7b570, aa12a72d | card file names and CD titles can't run as commands |
+| Covers | b79a878c, 4f9bcb2e, ed6a4555, 49202665, 0ec3c320 | very large pictures are made by ffmpeg, under a memory cap, one at a time |
+| CD Ripper | 53218f34, 17daabad, 8dd29484 | names and replies from the CD databases stay in their buffers |
+| Tidal, AirPlay | e02507dc, 321a64f9 | a URL too long for the player is passed over; only the receiver's cover names are taken |
+| Battery | 9d2cdf2e | the queue and place are saved at the last battery warning |
+| Play Next (G4) | 2bd4b491 | the replaced preload is closed, and not freed twice |
+| Playlist Repair | a7f74919 | playlists and favourites find moved songs |
+| Backup & Reset | 7e59a5a9 | settings export and import |
+
+- **Covers took two builds.** On V0F7m a 3000 px progressive JPEG took ffmpeg over 77 MB of the M1's
+  roughly 80 MB free: a 21 s stall, then a restart. A cover's ffmpeg now runs on one thread with an
+  80 MiB address-space limit (`ff_capped`), and one ffmpeg runs at a time (`ff_turn`). On the M1, a
+  2500 px progressive JPEG peaks at 64 MB of address space and a 3000 px PNG at 73 MB; a 3000 px
+  progressive JPEG and a 3500 px PNG are refused in under 0.2 s. `toolsGetExternCover` no longer
+  takes `back.jpg` in place of a cover too large to make.
+
+Dev build: `work/unported/r1c` = `V0FIm`, `update.bin` sha256 `ba3a6c61…`.
+
+Checks: all 25 M1 gates passed on `V0FIm`, and the Q2 `update.tar` is byte-identical to 2.0.7's.
+
+Device checks over q2remote, Dec 22. On V0F7m: six file names that ran as commands on V0DTm did
+nothing; Play Next left no file open over four rounds; a moved song and favourite were found again
+after Scan music now; all 103 settings came back from an export; the App Store showed Apps and Games.
+On V0FIm: the scroll past very large covers that restarted both earlier builds ran clean, with one
+player process throughout, at least 38 MB available and never two ffmpegs, and Folder, Now Playing,
+Home, Albums, Cover Flow and a playlist's 2x2 showed the right pictures or none.
+
+Found on the way, not fixed: an Ogg file with very large artwork takes its full 10 s to give none each
+time its row shows, and the list's other covers wait for it.
