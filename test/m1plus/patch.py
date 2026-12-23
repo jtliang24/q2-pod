@@ -19029,6 +19029,74 @@ if is_m1plus:
             m.thread(start,end,S0=page,S5=page)
             assert (m.get(syms[kind]),m.ffmpeg,m.seen.count('toolsGetExternCover'))==want,(src,extern,out,m.ffmpeg,m.seen)
             assert (m.files.get(dst)==b'jpeg')==(want[0]==made and bool(m.ffmpeg)); passed()
+    # ff_run's child, run as MIPS: its address space is capped (setrlimit, o32 4075, RLIMIT_AS 6 on MIPS, soft and hard)
+    # before exec, and each stage has one thread. Should the kernel refuse the cap, it ends as a failed exec does.
+    class FfChildMachine(CoverLockMachine):
+        MOCKS=CoverLockMachine.MOCKS+('execl@GLIBC_2.0','open@GLIBC_2.0')
+        def __init__(self,refuse=0):
+            super().__init__(out=b''); self.did=[]; self.seen=[]
+            def syscall(u,intno,unused):
+                n,a,b=(u.reg_read(r) for r in (UC_MIPS_REG_V0,*REGS[:2]))
+                if n==4001:  # child_exit: back to call()'s return
+                    self.did.append(('exit',a))
+                    for i,r in enumerate(SAVED): u.reg_write(r,0x12340000+i)
+                    u.reg_write(UC_MIPS_REG_SP,0x7000f000); u.reg_write(UC_MIPS_REG_PC,0x1000000); return
+                self.did.append((n,a,self.get(b),self.get(b+4)))
+                u.reg_write(UC_MIPS_REG_A3,refuse); u.reg_write(UC_MIPS_REG_V0,refuse)
+            self.u.hook_add(UC_HOOK_INTR,syscall)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'').split('@')[0]; args=[u.reg_read(r) for r in REGS]
+            if name=='fork': self.returns(0)
+            elif name=='open': self.returns(0xffffffff)
+            elif name=='execl':
+                sp=u.reg_read(UC_MIPS_REG_SP); n=16
+                while (x:=self.get(sp+n)): args.append(x); n+=4
+                self.did.append(('execl',*[self.text(x) for x in args])); self.returns(0xffffffff)
+            else: super().hook(u,address,size,unused)
+    for refuse in (0,1):
+        m=FfChildMachine(refuse); left=m.alloc(4); m.word(left,10000); m.dst='/tmp/x.jpg'
+        m.call(address=payload_syms['ff_thumb'],args=(m.string('/mnt/mmc/A/cover.jpg'),m.string(m.dst),254,254),stack=(left,),gap=0)
+        ran=('execl','/usr/bin/ffmpeg','/usr/bin/ffmpeg','-nostdin','-v','quiet','-xerror','-filter_threads','1','-threads','1','-i','/mnt/mmc/A/cover.jpg','-frames:v','1',
+             '-vf','scale=254:254:force_original_aspect_ratio=decrease','-pix_fmt','yuvj420p','-q:v','3','-threads','1','-f','mjpeg','-y','/tmp/x.jpg.ff')
+        assert m.did==[(4075,6,80<<20,80<<20)]+[ran]*(not refuse)+[('exit',127)],m.did; passed()
+    # One cover's ffmpeg at a time (ff_turn): a second caller waits, no lock held, and with its time spent starts none, a
+    # failure as a kill is; it runs once the first has ended, been killed, been given up unreaped or been refused its fork.
+    class FfTurnMachine(CoverLockMachine):
+        second=None; until=None; stuck=False
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'').split('@')[0]
+            if name=='waitpid' and self.second:  # another thread asks while this one's child runs
+                ask,self.second=self.second,None; ask()
+            if name=='waitpid' and self.stuck: self.returns(0); return
+            if name=='sleep_ms':
+                assert not self.held,'a wait under a lock'
+                if self.until is not None and self.now>=self.until: self.word(payload_syms['ff_busy'],0)
+            super().hook(u,address,size,unused)
+        def ask(self,ms,call=None):
+            left=self.alloc(4); self.word(left,ms); src,dst=self.string('/mnt/mmc/A/b.jpg'),self.string(self.dst if call else '/tmp/y.jpg'); began=self.now
+            if call: ret=self.call(address=payload_syms['ff_thumb'],args=(src,dst,254,254),stack=(left,),gap=0,clear=False)
+            else:
+                self.word(self.fifth,left); ret=self.nested(self.shim,src,dst,254,254)
+            return ret,self.now-began,self.get(left)
+        def __init__(self,*args,**kw):
+            super().__init__(*args,**kw); self.dst='/tmp/x.jpg'; self.seen=[]
+            # nested() passes four arguments: this puts ff_thumb's fifth on the stack
+            self.fifth=self.alloc(4); self.shim=self.alloc(48); f=payload_syms['ff_thumb']; hi,lo=(self.fifth+0x8000)>>16,self.fifth&0xffff
+            for i,w in enumerate((0x27bdffe0,0xafbf001c,0x3c080000|hi,0x8d080000|lo,0xafa80010,0x3c190000|f>>16,0x37390000|f&0xffff,0x0320f809,0,0x8fbf001c,0x03e00008,0x27bd0020)):
+                self.word(self.shim+4*i,w)
+    m=FfTurnMachine(out=b'jpeg'); got=[]; m.second=lambda: got.append(m.ask(100))
+    assert m.ask(10000,1)[0]==1 and got==[(0,100,0)] and m.ffmpeg==['b.jpg'],(got,m.ffmpeg); passed()
+    assert m.ask(10000,1)[0]==1 and m.ffmpeg==['b.jpg']*2; passed()
+    m=FfTurnMachine(out=b'jpeg'); m.word(payload_syms['ff_busy'],1); m.until=m.now+180
+    ret,took,left=m.ask(3000,1); assert ret==1 and took==200 and 2700<=left<=2800 and m.ffmpeg==['b.jpg'],(ret,took,left); passed()
+    m=FfTurnMachine({'cover.jpg':whole},b'jpeg'); m.word(payload_syms['ff_busy'],1); kills=m.get(payload_syms['ff_kills'])
+    ret,took,left=m.ask(3000,1); assert (ret,left,m.ffmpeg)==(0,0,[]) and 3000<=took<3020 and m.get(payload_syms['ff_kills'])==kills+1,(ret,took,left); passed()
+    m=FfTurnMachine({'cover.jpg':whole},b'jpeg'); m.word(payload_syms['ff_busy'],1); began=m.now  # with stock's lock, given back
+    assert m.under('m1plus_player_cover')[:2]==(0,[]) and 10000<=m.now-began<10100; passed()
+    for how in (dict(out=b'',hang=True),dict(out=b'',stuck=True),dict(out=None)):  # killed; killed and never reaped; no fork
+        stuck=how.pop('stuck',False); m=FfTurnMachine(**how); m.stuck=stuck
+        assert m.ask(1000,1)[0]==0 and m.killed==(m.out is not None); passed()
+        m.stuck=m.hang=False; m.out=b'jpeg'; assert m.ask(1000,1)[0]==1,how; passed()
 
 def labels(w): return [m.nodes[x].get('text') for x in m.nodes if m.nodes[x]['type']=='hscroll_label' and m.get(x+O['W_PARENT']) in m.nodes and x in m.nodes[m.get(x+O['W_PARENT'])]['children'] and under(x,w)]
 def under(x,w):

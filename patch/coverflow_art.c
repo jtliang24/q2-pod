@@ -139,6 +139,45 @@ int ff_wait(int pid, const char *tmp, const char *dst, int *exited, unsigned *le
     return 0;
 }
 
+#if M1PLUS
+/* The M1 Plus has about 80 MB to spare and no swap: an ffmpeg that takes more stalls all of it,
+ * until the kernel kills one or the watchdog restarts it. So its child gets 80 MiB of address
+ * space, past which ffmpeg fails at once, the picture's fault, and one thread a stage, as each
+ * holds a picture of its own: a progressive JPEG of 2500 px or a PNG of 3000 px fits. A child that
+ * can't be capped doesn't run. */
+#define FF_CAP (80u << 20)
+#define SYS_SETRLIMIT 4075 /* o32 */
+#define RLIMIT_AS 6        /* MIPS's own number */
+#define FF_READ_ONE "-filter_threads", "1", "-threads", "1",
+#define FF_WRITE_ONE "-threads", "1",
+int cf_syscall(int nr, long a, long b, long c); /* coverflow_loader.c, for the host tests too */
+static int ff_capped(void) {
+    unsigned cap[2] = { FF_CAP, FF_CAP }; /* struct rlimit: soft, hard */
+    return !cf_syscall(SYS_SETRLIMIT, RLIMIT_AS, (long)cap, 0);
+}
+/* Two of those at once wouldn't fit, so one ffmpeg runs at a time, whichever thread asks (the
+ * lists' and Now Playing's cover threads, Cover Flow's and playlist art's workers, the UI thread's
+ * source art, Tidal's download). The wait is taken from *left; 0 with it spent, and no turn to end.
+ * The callers hold no lock of stock's here. */
+static int ff_busy __attribute__((section(".scratch")));
+int ff_turn(unsigned *left) {
+    unsigned start = time_now_ms(), had = *left, slept = 0;
+    while (*left >= 20) {
+        if (!__atomic_exchange_n(&ff_busy, 1, __ATOMIC_ACQUIRE)) return 1;
+        sleep_ms(20), slept += 20;
+        unsigned ran = time_now_ms() - start;
+        if (ran < slept) ran = slept; /* as ff_reap: no clock makes it endless */
+        *left = ran < had ? had - ran : 0;
+    }
+    return 0;
+}
+void ff_turn_end(void) { __atomic_store_n(&ff_busy, 0, __ATOMIC_RELEASE); }
+#else
+#define FF_READ_ONE
+#define FF_WRITE_ONE
+#define ff_capped() 1
+#endif
+
 /* Stock ffmpeg's first picture of src (an image, or an audio file's embedded one) fitted into w x h
  * as a JPEG at dst: what stock's decoder refuses (WebP, a PNG over 1 MB, a JPEG over 6 MB). Uses no
  * lock: it writes only dst.ff, then renames it onto dst. ffmpeg creates its output before decoding,
@@ -152,15 +191,18 @@ static int ff_run(const char *src, const char *dst, int w, int h, int *exited, u
     char vf[80], tmp[1040];
     tk_snprintf(vf, sizeof(vf), "scale=%d:%d:force_original_aspect_ratio=decrease", w, h);
     tk_snprintf(tmp, sizeof(tmp), "%s.ff", dst);
-    int pid = *left >= 20 ? fork() : -1; /* less than a poll's: spent */
+    int turn = ff_turn(left), pid = turn ? fork() : -1; /* less than a poll's: spent */
     if (!pid) {
         child_oom_first(); /* its one picture can need tens of MB (#169) */
-        execl(ART_FFMPEG, ART_FFMPEG, "-nostdin", "-v", "quiet", "-xerror", "-i", src, "-frames:v",
-              "1", "-vf", vf, "-pix_fmt", "yuvj420p", "-q:v", "3", "-f", "mjpeg", "-y", tmp,
-              (char *)0);
+        if (ff_capped())
+            execl(ART_FFMPEG, ART_FFMPEG, "-nostdin", "-v", "quiet", "-xerror", FF_READ_ONE "-i",
+                  src, "-frames:v", "1", "-vf", vf, "-pix_fmt", "yuvj420p", "-q:v", "3",
+                  FF_WRITE_ONE "-f", "mjpeg", "-y", tmp, (char *)0);
         child_exit(127);
     }
-    return ff_wait(pid, tmp, dst, exited, left);
+    int ok = ff_wait(pid, tmp, dst, exited, left);
+    if (turn) ff_turn_end();
+    return ok;
 }
 
 /* shared with playlist_art.c, for a playlist's own picture, which stock's decoder never sees */

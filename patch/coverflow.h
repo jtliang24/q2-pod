@@ -241,6 +241,13 @@ int album_art(const char *track, const char *dst, int shared, unsigned *left);
 void art_note(const char *note, unsigned key, const char *track);
 void art_strike(const char *note);
 int ff_wait(int pid, const char *tmp, const char *dst, int *exited, unsigned *left);
+#if M1PLUS
+int ff_turn(unsigned *left); /* the one ffmpeg that may run, waited for within *left */
+void ff_turn_end(void);
+#else
+#define ff_turn(left) (*(left) >= 20)
+#define ff_turn_end() ((void)0)
+#endif
 int ff_thumb(const char *src, const char *dst, int w, int h, unsigned *left);
 char *art_path(char *out, unsigned key, const char *suffix);
 unsigned *art_keys(unsigned *n);

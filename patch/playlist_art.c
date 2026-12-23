@@ -285,7 +285,8 @@ static int tile(char (*cover)[540], unsigned k, const char *at, unsigned *left) 
     const char *in[4] = { cover[quad(k, 0)], cover[quad(k, 1)], cover[quad(k, 2)],
                           cover[quad(k, 3)] };
     tk_snprintf(ff, sizeof ff, "%s.ff", named(tmp, at, ".tmp.jpg"));
-    int exited, pid = *left >= 20 ? fork() : -1; /* none with its time spent: as a kill */
+    int exited, turn = ff_turn(left),
+                pid = turn ? fork() : -1; /* none with its time spent: as a kill */
     if (!pid) {
         child_oom_first();
         execl(ART_FFMPEG, ART_FFMPEG, "-nostdin", "-v", "quiet", "-xerror", "-i", in[0], "-i",
@@ -293,7 +294,9 @@ static int tile(char (*cover)[540], unsigned k, const char *at, unsigned *left) 
               "-pix_fmt", "yuvj420p", "-q:v", "3", "-f", "mjpeg", "-y", ff, (char *)0);
         child_exit(127);
     }
-    return ff_wait(pid, ff, tmp, &exited, left);
+    int ok = ff_wait(pid, ff, tmp, &exited, left);
+    if (turn) ff_turn_end();
+    return ok;
 }
 
 /* The 2x2 of s's albums, named at: the first four with art in song id order, so songs added after
