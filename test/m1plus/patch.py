@@ -23332,6 +23332,25 @@ def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=
     m.entries=entries
     m.settings_view=view
     return m,rows,lambda:[m.nodes[l]['text'] for l in labels],icons,click
+def open_over(m,sub):
+    """A Display sub-page over the page on top, as display_open's page init makes it: its window, its rows, and a
+    function giving their texts."""
+    view=m.node('scroll_view',NAMES['VIEW_DISPLAY'],[]); lv=m.node('list_view','list_view',[view]); w=m.node('window','page',[lv])
+    m.word(view+O['W_PARENT'],lv); m.word(lv+O['W_PARENT'],w); m.word(payload_syms['display_sub'],sub)
+    assert m.call(address=HOOKS['systemset_display_page_init'][0],args=(w,0,0,0),gap=0)==0
+    m.word(payload_syms['display_sub'],0)
+    rows=list(m.nodes[view]['children'])
+    return w,rows,lambda:[m.nodes[c]['text'] for r in rows for c in m.nodes[r]['children'] if m.nodes[c]['type']=='hscroll_label']
+def row_tap(m,row):  # its tap's write_int_config calls
+    m.calls=[]; f,ctx=row_click(m,row); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+    return [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
+def shut_page(m,w):  # w destroyed: each widget's destroy handlers run; returns its widgets
+    def every(x): return [x]+[d for c in m.nodes[x]['children'] for d in every(c)]
+    dead=every(w)
+    for x in dead:
+        for t,f,ctx in list(m.nodes[x].get('handlers',[])):
+            if t==O['EVT_DESTROY']: m.call(address=f,args=(ctx,m.event,0,0),gap=0)
+    return set(dead)
 if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
     # V2.3's Network page keeps its three stock entries and adds the card rows below them.
     class NetworkMachine(QueueMachine):
@@ -24492,6 +24511,17 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
         assert switch_image(m,rows[i])=='switch_on',key
         for value in (1,0): assert click(i)==[(value,'Q2POD',key)] and switch_image(m,rows[i])==('switch_off' if value else 'switch_on'),(key,value)
     passed()
+    # A sub-page opened over Appearance and closed leaves Appearance's rows live: each page lets go of its own labels as
+    # they are destroyed (setting_gone), so the next tap writes the row's new text, and none a closed page's widget.
+    for sub in (17,5,2,3,1):  # Home Screen, Show in Library, Cover Flow, Controls, a second Appearance
+        CONFIG.clear()
+        m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
+        dead=shut_page(m,open_over(m,sub)[0])
+        assert click(2)==[(0,'IPOD','MINIMAL_ACCENT')],sub  # Ivory to Graphite
+        assert not [c for c in m.calls if c[1] in dead],sub
+        # Over a second copy of itself the lower page's row keeps its old text: the slot was the closed copy's.
+        assert texts()[2]==('Accent: Graphite' if sub!=1 else 'Accent: Ivory'),(sub,texts()[2])
+        passed()
     # Appearance's other rows: Light Mode cycles Off, On and Auto, dropping the image cache each time (the theme's
     # images redraw); Accent steps through Minimal's accents; Battery through its four modes. Each saves its key.
     CONFIG.clear()

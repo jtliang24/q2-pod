@@ -88,11 +88,6 @@ int ringnav_display(void *win, void *ctx) {
         theme_view = view;
         return result;
     }
-    /* Only this page's rows keep a label (the Theme page keeps Appearance's, open under it), and
-     * Smart Awake's on Display's own page: a theme pick (theme_select) relabels the theme's
-     * options, and a closed page's label is a freed widget */
-    for (unsigned i = 0; i < sizeof st.setting_label / sizeof *st.setting_label; ++i)
-        if (i != 7) st.setting_label[i] = (void *)0;
     if (sub == DISPLAY_COVERFLOW) {
         pod_rows(win, VIEW_DISPLAY, POD_ARTIST_CF, 1, cf_icons);
         /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers over
