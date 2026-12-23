@@ -631,7 +631,7 @@ int pod_click(void *ctx, event_t *event) {
             toast(tr("Turn on Charge Limit first"));
             return 0;
         }
-        if (g_usbdet_value != 1 || g_last_otgid) {
+        if (g_usbdet_value != 1 || otg_powered()) {
             toast(tr("Connect a charger first"));
             return 0;
         }

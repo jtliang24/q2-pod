@@ -1012,6 +1012,15 @@ int side_seek(unsigned key, int phase);
 /* window_split.c: a theme's anim="split", given to stock's window animator factory (motion_hint) */
 void window_split_register(void);
 
+/* 1 while the player powers a USB device, whose 5 V then reads as a cable. */
+#if M1PLUS
+/* The M1 Plus: V2.3's check_otg_status keeps the ID pin PD18's last reading at OTG_LAST_ID, 0 then
+ * (the Q2's g_last_otgid is 1). */
+#define otg_powered() (*(volatile int *)OTG_LAST_ID == 0)
+#else
+#define otg_powered() g_last_otgid
+#endif
+
 /* usb_charge.c: wrappers for charging, configuration loading and USB gadget dispatch. */
 int ringnav_usb_charge(int on), usb_charge_held(void), usb_charge_wanted(void);
 unsigned usb_unplugs(void);

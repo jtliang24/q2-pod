@@ -39,7 +39,7 @@ static struct {
 
 static unsigned charge_minutes(int level, int cable, int target) {
     /* Stock leaves g_power_chargestate unchanged on a Discharging read (-1). */
-    if (!cable || g_last_otgid || st.charge_held || usb_charge_held() || level <= 0 ||
+    if (!cable || otg_powered() || st.charge_held || usb_charge_held() || level <= 0 ||
         level >= target || toolsGetChargeStatus() != 1) {
         charge.count = 0;
         return 0;

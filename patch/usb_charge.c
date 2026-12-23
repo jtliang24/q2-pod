@@ -29,15 +29,10 @@ static int charge_off(void) {
     if (fd >= 0) close(fd);
     return n == 1 && (c == '0' || c == '1') ? c == '0' : -1;
 }
-
-/* While the M1 Plus powers a USB device: V2.3's check_otg_status keeps the ID pin PD18's last
- * reading at OTG_LAST_ID, 0 then (the Q2's g_last_otgid is 1). */
-#define otg_powered() (*(volatile int *)OTG_LAST_ID == 0)
 #else
 /* The Q2's charge enable is GPIO PE22, active low. */
 #define charge_set(on) toolsGpioSetValue("PE22", !(on))
 #define charge_off() toolsGpioGetValue("PE22")
-#define otg_powered() g_last_otgid
 #endif
 
 /* Off allows what stock asks: usbmode_page_init asks for g_usbdac_chargeflag once a host links,

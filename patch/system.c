@@ -71,7 +71,7 @@ static void charge_poll(void) {
     /* Check the cable every UI pass, even between battery readings. A full battery or a
      * paused USB DAC charge still belongs to this connection. */
     if (st.charge_once &&
-        (g_usbdet_value != 1 || g_last_otgid || st.charge_unplugs != usb_unplugs())) {
+        (g_usbdet_value != 1 || otg_powered() || st.charge_unplugs != usb_unplugs())) {
         st.charge_once = 0;
         st.charge_at = 0;
         pod_text(POD_FULL_ONCE);
@@ -889,7 +889,7 @@ int ringnav_low_battery(const char *page, const void *ctx) {
  * Leave the decision to the listener on Tidal Downloads, without starting Wi-Fi. */
 static void offer_downloads(void) {
     static int offered;
-    if (g_usbdet_value != 1 || g_last_otgid || !pw.logo_mounted || g_usblink_status == 2) {
+    if (g_usbdet_value != 1 || otg_powered() || !pw.logo_mounted || g_usblink_status == 2) {
         offered = 0;
     } else if (!offered && !pw.ended && !g_poweroff_state && !st.confirm_win &&
                !addon_game_front() && usable()) {

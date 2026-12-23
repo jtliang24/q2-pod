@@ -25634,6 +25634,21 @@ if is_m1plus:
         for _ in range(3): q.usb_detect(); q.usb_status(); q.charge_switch(1); assert q.sysfs==b'0'  # its own 5 V reads as a cable; Charge Limit's hand-back
         assert set(q.charger[before:])=={b'0\n'}
         q.word(LAST_ID,1); q.usb_status(); assert q.sysfs==b'1'; passed()
+    # ... so nothing takes that 5 V for a charger: no time to full (battery.c) and no paused-downloads offer (system.c)
+    class OtgMachine(PowerMachine):
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address)=='otg:status': self.returns(1); return  # toolsGetChargeStatus: charging
+            return super().hook(u,address,size,unused)
+    def otg(last_id):
+        m=OtgMachine(); m.handlers[syms['toolsGetChargeStatus']]='otg:status'; m.word(LAST_ID,last_id)
+        m.byte(syms['g_usbdet_value'],1); m.byte(syms['g_backlight_status'],1); level(m,50,1)
+        return m
+    for last_id,powering in ((1,False),(0,True)):
+        m=otg(last_id); m.pass_(); assert m.get(payload_syms['charge']+16)==(0 if powering else 1),last_id; passed()  # charge.count
+    for last_id,powering in ((1,False),(0,True)):
+        m=otg(last_id); m.files['/mnt/mmc/.tidal/.paused']=b'1\n'
+        m.word(payload_syms['pw']+140,1); m.word(payload_syms['pw']+144,1)  # logo_mounted; logo_busy keeps logo_poll off
+        m.pass_(); assert m.get(payload_syms['offer_downloads.offered'])==(0 if powering else 1),last_id; passed()
     # Charge Limit through the guard, no shell; a hold reads as not charging (usb_charge_held, the bar's charge icon)
     m=GuardMachine(pref=1,config={'CHARGELIMIT':'1'}); m.usb_config(); assert m.held()==0
     level(m,80,2); m.pass_(); assert m.charger[-1]==b'0\n' and not shell(m) and m.held()==1
