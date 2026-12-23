@@ -7,4 +7,11 @@ void m1_qm_close(void) { qm_close(); } /* Previous and a tap outside close the m
 void *m1_page_tracks(void *page) {
     return page_tracks(page);
 } /* lp_page: the pages a touch hold acts on */
+/* The Sort row: a playlist song's is its playlist's (playlist_sort_by_alphabet) */
+static const char *qm_sort_text(int order) {
+    if (qm.qm_kind != QM_SONG) return sort_text(order);
+    return order ? tr("Sort: Alphabetical") : tr("Sort: Time added");
+}
+#else
+#define qm_sort_text sort_text
 #endif

@@ -352,6 +352,7 @@ class Machine:
                      'mclGetPlayType','networkGetConnectStatus','wifi_switch',  # Smart Wi-Fi's: stock's, as before it named them
                      'bitmap_get_physical_line_length','bitmap_get_physical_height',  # the flush's: stock's, as before it named them
                      'get_albumcover_listsize','local_songercover_task','local_albumsmallcover_task',  # the cover queue tests run stock
+                     'playlist_sort_by_alphabet',  # M1 Plus: a playlist's Sort, V2.3's own read of its byte
                      'tk_sha256_init','tk_sha256_hash','tk_sha256_done'):  # Network Update's read-back: stock's own SHA-256
             if name in syms: self.handlers.pop(syms[name],None)
         self.mock('widget_is_instance_of','widget_animator_scroll_create','widget_animator_on',
@@ -1079,6 +1080,7 @@ class Machine:
     def moved(self): return [x for x in self.calls if x[0] in ('scroll_view_set_offset','table_client_set_yoffset','scroll_view_scroll_delta_to','table_client_scroll_to','slide_menu_scroll_to_next','slide_menu_scroll_to_prev','widget_animator_scroll_set_params')]
     def dispatched(self): return [x for x in self.calls if x[0]=='stock_dispatch']
 
+PLAYLIST_BY_NAME=0xa0a5fc  # M1 Plus: V2.3's playlist Sort ([SYSSET] PLAYLISTSORTSELECT), which playlist_sort_by_alphabet returns
 # Here, above the pass counter, so test/m1plus/playback.py's fixture slice has it too (QueueMachine's V2.3 dialogs use it).
 def named(m,w,name):
     """The widget under w (or w) named name, else 0."""
@@ -5880,6 +5882,68 @@ if is_m1plus:
     m.mock('list_item_create','image_create','hscroll_label_create','widget_use_style','widget_set_name',
            'image_base_set_image','widget_foreach','widget_set_tr_text','get_sortselect_showinfo')
     assert m.nested_call(HOOKS['dialog_sortselect_dialog_init'][0],(page,0))==0 and 'to_modal' not in m.nodes[page]; passed()
+if is_m1plus:
+    # A song in a playlist's page (class 0xff13) has the playlists' Sort last, which opens V2.3's own dialog once the
+    # menu has gone. An album's songs, Songs, the recent lists and My Fav have no such row.
+    PLAYLIST_SONG_MENU=[*SONG_MENU[:4],'Go to Artist','Start Selection']
+    class PlaylistSortMachine(QueueMachine):
+        """The dialog from its asset, laid out as AWTK does (the list's two rows, then OK under it) and bound by V2.3's
+        own init. V2.3 runs it modal (navigator_to returns once it has closed), so its keys are tested on it alone."""
+        def sort_dialog(self):
+            d=self.v21_page('dialog/playlist_sort_dialog')
+            for name,box in (('playlist_sort_dialog',(30,135,260,210)),('list_view',(0,50,260,101)),('scrollview_sortselect',(0,0,260,101)),
+                             ('listitem_sort_alphabet',(0,0,260,50)),('listitem_sort_time',(0,50,260,50)),('btn_confirm',(0,150,260,60))):
+                for k,v in zip(('W_X','W_Y','W_W','W_H'),box): self.word(named(self,d,name)+O[k],v)
+            self.mock('widget_set_tr_text','image_base_set_image','widget_set_prop_bool','write_int_config','dialog_quit','navigator_back')
+            return d
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='widget_get_window' and self.nodes[self.top]['type']=='dialog': return self.returns(self.top)  # AWTK's stops at a dialog too
+            if name=='widget_set_prop_bool':
+                a,b,c=[u.reg_read(r) for r in REGS[:3]]; self.nodes[a][self.text(b)]=c; return self.returns(0)
+            if name=='q:navigator_to' and self.text(u.reg_read(REGS[0]))=='dialog/playlist_sort_dialog':
+                assert [self.nodes[w]['name'] for w in self.stack]==['allmusic_page'] and self.top==self.stack[0]  # the menu has gone
+                self.opened.append(('dialog/playlist_sort_dialog',None)); return self.returns(0,clobber=True)
+            super().hook(u,address,size,unused)
+        def click(self,w):
+            """V2.3's own click handler on w, as the row's or button's click runs it."""
+            f,ctx=self.handler(w,O['EVT_CLICK']); assert self.call(address=f,args=(ctx,self.event,0,0),gap=0)==0
+    for by_name,text in ((0,'Sort: Time added'),(1,'Sort: Alphabetical')):
+        m=PlaylistSortMachine(cls=0xff13); m.byte(PLAYLIST_BY_NAME,by_name); page=m.top; m.press(5); assert m.hold()==11 and m.release()==0
+        assert m.labels()==[*PLAYLIST_SONG_MENU,text],m.labels()
+        m.pick(len(PLAYLIST_SONG_MENU)); m.advance(0)
+        assert m.opened==[('dialog/sortselect_dialog',None),('dialog/playlist_sort_dialog',None)] and m.top==page and not m.timers
+        assert m.names()==['A','B','C'] and not m.toasts
+        m.press(9000); assert m.hold()==11 and m.labels()[-1]==text; passed()  # the menu kept nothing: the next hold opens it again
+    m=PlaylistSortMachine(cls=0xff13); m.press(5); assert m.hold()==11; m.release(); m.pick(len(PLAYLIST_SONG_MENU))
+    m.word(syms['p_deque_showlist'],m.deque([m.song('Other')])); m.advance(0)
+    assert m.opened==[('dialog/sortselect_dialog',None)]; passed()  # the list changed under the menu: nothing, as its other rows
+    for kw in ({},{'cls':0xff10,'page':'albuminfo_page'},{'cls':0xff10,'page':'album_page'},{'cls':0xf007},{'cls':0xf008},{'cls':0xf009},{'cls':0xf00a},
+               {'cls':0xf003,'page':'album_page'},{'cls':1,'page':'folder_page'}):
+        assert not [t for t in menu(QueueMachine(**kw))[1] if t.startswith('Sort')],kw; passed()
+    # Its two rows are in a scroll view and OK is outside it. In Knob: Navigation the knob goes over all three and stops
+    # at each end, and Centre presses the one it is on. V2.3's row click only moves the tick; OK saves and closes.
+    m=PlaylistSortMachine(cls=0xff13); m.config['KNOB']='1'; d=m.sort_dialog(); m.top=d; m.stack.append(d); m.clip=(0,0,320,480)
+    assert m.call(address=syms['playlist_sort_dialog_init'],args=(d,0,0,0),gap=0)==0
+    by_name,added,ok=targets=[named(m,d,n) for n in ('listitem_sort_alphabet','listitem_sort_time','btn_confirm')]
+    ticks=lambda:[m.nodes[named(m,d,n)]['image'] for n in ('img_sort_alphabet','img_sort_time')]
+    assert ticks()==['unselect','mulselected']
+    m.paint(d); assert m.selected(d)==0
+    for want in (1,2,2): assert m.call()==11 and m.selected(d)==want
+    for want in (1,0,0): assert m.call(O['KEY_PREV'])==11 and m.selected(d)==want
+    assert not m.moved()
+    for i,w in enumerate(targets):
+        m.nodes[d]['_ringnav_index']=i; m.clicks=[]; assert m.confirm()==11 and m.clicks==[w],(i,m.clicks)
+    saved=lambda:[(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
+    byte=lambda a:m.u.mem_read(a,1)[0]
+    m.byte(syms['sort_changeflag'],0); m.click(by_name)
+    assert ticks()==['mulselected','unselect'] and not saved() and byte(PLAYLIST_BY_NAME)==0
+    # Previous closes it with nothing saved: V2.3's back (previous_back), as the hold menu is gone.
+    m.call(O['KEY_BACK_BTN'],gap=1000); m.advance(0,clear=False)
+    did=[c[0] for c in m.calls]; assert did.count('navigator_back')==1 and 'window_close' not in did and 'on_wm_keyup_fun' not in did
+    assert not saved() and byte(PLAYLIST_BY_NAME)==0 and byte(syms['sort_changeflag'])==0; passed()
+    m.click(ok); assert saved()==[(1,'SYSSET','PLAYLISTSORTSELECT')] and byte(PLAYLIST_BY_NAME)==1 and byte(syms['sort_changeflag'])==1
+    assert [c[1:3] for c in m.calls if c[0]=='dialog_quit']==[(d,10)]; passed()
 # Favourites: Add runs batch-select's Add to My Fav for the row alone, which tags a folder file;
 # Remove deletes it, and on My Fav itself flags the list to reload as Now Playing's heart does.
 m=QueueMachine(); assert m.run(2,steps=3) is None and m.names()==['A','B','C']
@@ -7141,9 +7205,9 @@ class LibraryQueryMachine(Machine):
     def hook(self,u,address,size,unused):
         if is_m1plus and address==self.ALBUMS_RESUME:
             u.reg_write(UC_MIPS_REG_S4,u.reg_read(UC_MIPS_REG_V0)); u.reg_write(UC_MIPS_REG_PC,self.ALBUMS_EPILOGUE); return
-        if address in (syms['strcpy@GLIBC_2.0'],syms['sprintf@GLIBC_2.0']):  # getAlbumByAlbumArtist's SQL: %s only
+        if address in (syms['strcpy@GLIBC_2.0'],syms['sprintf@GLIBC_2.0']):  # getAlbumByAlbumArtist's SQL (%s only) and getMusicByPlayList's
             a,b,*v=[u.reg_read(r) for r in REGS]; v=iter(v)
-            u.mem_write(a,re.sub('%s',lambda _:self.text(next(v)),self.text(b)).encode()+b'\0')
+            u.mem_write(a,re.sub('%[sd]',lambda f:self.text(next(v)) if f[0]=='%s' else str(next(v)),self.text(b)).encode()+b'\0')
             self.returns(a); return
         if address not in self.tramps: return super().hook(u,address,size,unused)
         a,b,c,d=[u.reg_read(r) for r in REGS]; self.sql=self.text(b); self.route=self.tramps[address]
@@ -8049,11 +8113,10 @@ for name,cls,sort,shown in (('upnext_page',0xf001,0,False),('chapters_page',0xf0
                             ('allmusic_page',0xf001,3,False),('allmusic_page',0xf001,4,False),('allmusic_page',0xf001,1,True),
                             ('allmusic_page',0xf001,2,True),('allmusic_page',0xf001,5,True),('allmusic_page',0xf002,3,True),
                             ('localclass_page',0xf009,3,True)):
-    if is_m1plus:  # V2.3's getAllMusic reads its own sort (g_sort_flag a zero stub), and a playlist has one order, Time added
-        if cls==0xf001 and sort: continue
-        if cls==0xff13: shown=False
+    if is_m1plus and cls==0xf001 and sort: continue  # V2.3's getAllMusic reads its own sort (g_sort_flag a zero stub)
     m=Machine(); m.word(syms['g_class_type'],cls)
-    if not is_m1plus: m.word(syms['g_playlistsort_flag' if cls==0xff13 else 'g_sort_flag'],sort)
+    if is_m1plus: m.byte(PLAYLIST_BY_NAME,int(cls==0xff13 and not sort))  # V2.3's playlist sort is a byte, 1 by name
+    else: m.word(syms['g_playlistsort_flag' if cls==0xff13 else 'g_sort_flag'],sort)
     w,es=m.page_list(40,extent=40*48,name=name)
     for e in es: m.nodes[e]['text']='row'
     m.paint(w,gap=0)
@@ -8596,7 +8659,7 @@ if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no pl
             self.db.execute("insert into playlist values(200,1,'/p/other',0,0,'Other')")
             self.fail=''; self.sql=[]; self.closed_db=0
             for n in ('sqlite3_open','sqlite3_close','sqlite3_exec','sort_playlist_addtime','getAllMusic','checkPlayListExist','batch_add_file','navigator_back','_create_vector','vector_init','_vector_push_back'):
-                self.handlers[syms[n] if n in syms else payload_syms[n]]='edit:'+n  # M1 Plus: sort_playlist_addtime is a stand-in
+                self.handlers[syms[n]]='edit:'+n
             self.handlers[int(manifest['patch_symbols']['stock_playlistsmore_trampoline'],16)]='edit:more'
             r=self.song('Mix',4); self.word(r+O['REC_TITLE'],self.string('Mix')); self.word(r+O['REC_DISC'],0)
             self.word(syms['p_deque_playlist'],self.deque([r]))
@@ -9065,6 +9128,19 @@ m=LibraryQueryMachine(); m.db.execute('create table playlist(id,cd_num)')
 m.db.executemany('insert into playlist values(?,?)',[(103,0),(101,0),(102,0),(100,0),(104,1)])
 m.call(address=HOOKS['toolsQueryDbTable'][0],args=(m.string('/mnt/data/database.db'),m.string('select * from playlist where id > 100 and cd_num=0'),123,1),gap=0)
 assert m.sql.endswith('order by id asc') and m.results==[(101,0),(102,0),(103,0)]; passed()
+if is_m1plus:
+    # V2.3's own playlist queries through that hook, each with one order by (SQLite refuses two): the page's, resume's and
+    # export's (get_sorted_playlist_music) in the stored order, with toolsQueryDbTable's sort by name asked for only by the
+    # saved byte; and the plain one (getMusicByPlayList), which Edit Playlist and SyncLink read, never sorted.
+    for query,by_name,sort in ((0x4ee3ec,0,0),(0x4ee3ec,1,1),(0x4ee474,0,0),(0x4ee474,1,0)):
+        m.handlers.pop(query,None); m.mock('snprintf@GLIBC_2.0','memset@GLIBC_2.0'); m.byte(PLAYLIST_BY_NAME,by_name); m.sql=''
+        m.call(address=query,args=(0,0,0,0),gap=0)
+        assert m.sql=='select * from playlist where id > 100 and cd_num=0 order by id asc' and m.sql.lower().count('order by')==1,(hex(query),m.sql)
+        assert m.args[1]==sort and m.results==[(101,0),(102,0),(103,0)],(hex(query),by_name,m.args); passed()
+    # The names the payload calls them by: the hold menu's queries follow the Sort, Edit Playlist's never does; and the
+    # words that send V2.3's export to the sorted one.
+    assert (syms['getMusicByPlayList'],syms['sort_playlist_addtime'])==(0x4ee3ec,0x4ee474)
+    m=Machine(); assert (m.get(0x4ef628),m.get(0x4ef630))==(0x8f99b988,0x0411fb6e); passed()
 
 # Minimal: the art itself follows the playing track, when Home or the status bar paints, in
 # the right panel beside the Split list (the M1's, ipod-ui 4.5: across the top, the list under it): the Coverflow

@@ -519,6 +519,12 @@ static int qm_run(const void *unused) {
     } else if (r && a >= QA_ADV_SHUFFLE && a <= QA_GROUP) {
         qm.qm_choice = a - QA_ADV_SHUFFLE + 1;
         qm_open(0);
+#if M1PLUS
+    } else if (r && a == QA_SORT && qm.qm_kind == QM_SONG) {
+        /* V2.3's own dialog, in its own loop until it closes; its OK saves, and the page under it
+         * reloads (sort_changeflag, 0x529830) */
+        navigator_to("dialog/playlist_sort_dialog");
+#endif
     } else if (r && a == QA_SORT) {
         qm.qm_choice = QM_SORTS;
         qm_open(0);
@@ -893,6 +899,10 @@ static int qm_open(const void *info) {
     unsigned orders_n;
     int order;
     if (qm_orders(&orders_n, &order)) acts[n++] = QA_SORT; /* last: the list's, not the album's */
+#if M1PLUS /* a playlist's songs have no title bar here, which holds V2.3's Sort (0x528bf4) */
+    if (qm.qm_kind == QM_SONG && cls == 0xff13)
+        acts[n++] = QA_SORT, order = playlist_sort_by_alphabet();
+#endif
     static const char *const rows[] = { N_("Play Next"),
                                         N_("Add to Queue"),
                                         N_("Shuffle"),
@@ -944,7 +954,7 @@ static int qm_open(const void *info) {
         }
         widget_set_text_utf8(
             label, acts[i] == QA_RATE   ? rated
-                   : acts[i] == QA_SORT ? sort_text(order)
+                   : acts[i] == QA_SORT ? qm_sort_text(order)
                    : acts[i] == QA_GROUP
                        ? (playback_option(2) ? tr("Group by: Folder") : tr("Group by: Album"))
                    : acts[i] == QA_NEXT_GROUP && playback_option(2) ? tr("Next Folder")

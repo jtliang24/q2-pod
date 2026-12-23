@@ -1700,10 +1700,10 @@ static void draw_letter(canvas_t *canvas, const unsigned *c, unsigned n, rect_t 
 static int own_order(const char *page) {
     if (!tk_strcmp(page, "allmusic_page")) {
         int cls = I(g_class_type, 0), sort = I(g_sort_flag, 0);
-        /* M1 Plus: V2.3's playlist sort is held (g_playlistsort_flag a zero stub): its one order is
-         * Time added */
-        return (cls >= 0xf007 && cls <= 0xf009) ||
-               (cls == 0xff13 && (M1PLUS || I(g_playlistsort_flag, 0))) ||
+#if M1PLUS /* V2.3's own flag, 1 by name */
+        if (cls == 0xff13) return !playlist_sort_by_alphabet();
+#endif
+        return (cls >= 0xf007 && cls <= 0xf009) || (cls == 0xff13 && I(g_playlistsort_flag, 0)) ||
                (cls == 0xf001 && (sort == 3 || sort == 4));
     }
 #if !M1PLUS

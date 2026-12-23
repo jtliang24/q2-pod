@@ -51,3 +51,5 @@
 { "tidal_add_dialog", CTX_DYNAMIC, BUTTONS },
 { "tidal_add_albums", CTX_DYNAMIC, BUTTONS },
 { "sortmode_dialog", CTX_DYNAMIC, BUTTONS }, /* Tidal's sort */
+/* A playlist's Sort, from its songs' hold menu: two rows in a scroll view they fit, then OK */
+{ "playlist_sort_dialog", CTX_DYNAMIC, BUTTONS },

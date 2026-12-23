@@ -8,9 +8,6 @@
 int buzzeer_switch(int on) { return 0; } /* Key Tone: V2.3 has no buzzer command (progress 15) */
 /* Headphones Required (1.8.1): V2.3 has no such setting; playback is never forbidden */
 int check_forbid_play_no_headset(int notify) { return 0; }
-/* A playlist's songs in V1.36's Time added order: V2.3's getMusicByPlayList has only that one
- * (playlists.c ple_query) */
-int sort_playlist_addtime(int id) { return getMusicByPlayList(id); }
 /* Album View's grid switch (1.8.4, library_lists.c album_view_toggle): V2.3's album_page has no
  * grid, so no click */
 int album_covermode(void *page, event_t *event) { return 0; }

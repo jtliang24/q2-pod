@@ -937,6 +937,16 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     wifits = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/wifitransport_page.bin')))
               if 'name' in n[2]}
     assert 'length' not in wifits['label_title'] and wifits['scrlabel_info1']['loop'] == 'true'
+    # The playlist sort dialog's rows and OK show the selection's bar, painted on the dialog: none over it has a fill, but
+    # OK's while it is pressed
+    sort = decode(read('rootfs.squashfs', raw_ui + 'dialog/playlist_sort_dialog.bin'))
+    listing, = [n for n in sort[3] if n[0] == 'list_view']
+    rows, = listing[3]
+    assert rows[0] == 'scroll_view' and [n[2]['name'] for n in rows[3]] == ['listitem_sort_alphabet', 'listitem_sort_time']
+    assert {v for n in (listing, rows, *rows[3]) for k, v in n[2].items() if k.endswith(':bg_color')} == {'#00000000'}
+    confirm, = [n[2] for n in sort[3] if n[2]['name'] == 'btn_confirm']
+    assert {k.split(':')[1]: v for k, v in confirm.items() if k.endswith(':bg_color')} == {
+        'pressed': '#362221', **dict.fromkeys(('normal', 'over', 'disable', 'focused'), '#00000000')}
     # HiFi Music's sign-in fields' tips in English, a language pack's through tr_tips
     login = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'hifi/userlogin_page.bin'))) if 'name' in n[2]}
     assert [(login[n]['tips'], login[n]['tr_tips']) for n in ('ssid_edit', 'password_edit')] == [('Username',) * 2, ('Password',) * 2]
@@ -1797,7 +1807,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x5e0818, 1) == (0xae00f3e4,)
     # PLAYLIST_ORDER: get_sorted_playlist_music (0x4ee3ec) snprintfs its select from GOT -0x7fe0's page (0x750000) plus
     # 0xb00, the ORDER BY id DESC one, where getMusicByPlayList's plain one is 0xb40; then bal playlist_sort_by_alphabet,
-    # whose byte goes to toolsQueryDbTable as its last argument (move $a3, $v0). Its two callers load it by its GOT.
+    # left as V2.3's, whose byte goes to toolsQueryDbTable as its last argument (move $a3, $v0). Its two callers load it
+    # by its GOT.
     page = struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP - 0x7fe0))[0]
     assert page == 0x750000 and stock_syms['get_sorted_playlist_music'] == 0x4ee3ec
     for at, sql in ((0xb00, b'select * from %s where id > 100 and cd_num=%d ORDER BY id DESC\0'),
@@ -1805,7 +1816,19 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert stock[fileoff(stock, page + at):fileoff(stock, page + at) + len(sql)] == sql
     assert got(0x4ee434) == stock_syms['playlist_sort_by_alphabet'] and words(0x4ee43c, 4)[1:3] == (0x02002825, 0x8fbc0018)
     assert words(0x4ee448, 1) == (0x00403825,) and got(0x4ee454) == stock_syms['toolsQueryDbTable']
+    assert words(0x4ee434, 2) == (0x8f99ab38, 0x0411a3be) and bal(0x4ee438, 'playlist_sort_by_alphabet')
+    assert demo[fileoff(demo, 0x4ee41c):fileoff(demo, 0x4ee41c) + 4] == struct.pack('<I', 0x24c60b40)
+    assert demo[fileoff(demo, 0x4ee420):fileoff(demo, 0x4ee474)] == stock[fileoff(stock, 0x4ee420):fileoff(stock, 0x4ee474)]
     assert got(0x4eee10) == got(0x4e3b80) == stock_syms['get_sorted_playlist_music']
+    # PLAYLIST_EXPORT: saveExternM3uFile (0x4ef584) lists the playlist by lw $t9 and bal, the id in the lw's next word (move
+    # $a0, $s0): getMusicByPlayList's, now get_sorted_playlist_music's, whose GOT word its two callers load. SyncLink's list
+    # and play (0x5104a4, 0x5110f4) keep the plain one, both.
+    assert stock_syms['saveExternM3uFile'] == 0x4ef584 and words(0x4ef628, 4) == (0x8f99baf8, 0x02002025, 0x0411fb90, 0x00009025)
+    assert got(0x4ef628) == stock_syms['getMusicByPlayList'] == 0x4ee474 and bal(0x4ef630, 'getMusicByPlayList')
+    lw, call = (struct.unpack_from('<I', demo, fileoff(demo, at))[0] for at in (0x4ef628, 0x4ef630))
+    assert (lw, call) == (words(0x4eee10, 1)[0], 0x04110000 | ((0x4ee3ec - 0x4ef634) >> 2) & 0xffff) == (0x8f99b988, 0x0411fb6e)
+    for at in (0x5104a4, 0x5110f4):
+        assert got(at) == stock_syms['getMusicByPlayList'] and demo[fileoff(demo, at):fileoff(demo, at) + 4] == stock[fileoff(stock, at):fileoff(stock, at) + 4]
     # XFADE_BOOT_CALL (1.8.9's xfade_boot): config_init's read of [PLAYSET] GAPLESS, its jalr toolsReadConfig with the
     # key in the slot (a GOT page plus an addiu), then atoi and mclSetGaplessMode(value & 1) in the next jalr's slot.
     assert stock_syms['config_init'] < 0x4e59dc and got(0x4e59dc) == stock_syms['toolsReadConfig']

@@ -72,6 +72,7 @@ M1PLUS_FUNCTIONS = {
  # V2.3's Play mode page's other two calls (0x4a06e8): the M1 Plus's config_playmode (patch/peq.h)
  'notifyPlayMode': ('int', 'void'),
  'dmrSendPlayMode': ('int', 'int'),
+ 'playlist_sort_by_alphabet': ('int', 'void'),  # a playlist's Sort: 1 by name, 0 Time added
  'volume_refresh': ('void', 'widget_t *'),  # the volume dialog shows the output's level
  'text_edit_set_select': ('int', 'widget_t *, unsigned, unsigned'),  # the M1 Plus's edit_set_select (patch/m1plus_peq.h)
  'text_edit_get_cursor': ('unsigned', 'void *'),  # and its edit_get_cursor
@@ -578,17 +579,18 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # at 0x5e0800, pinned; a1 the handle in the jalr's slot) becomes jal stock_db_open, so stock's writers wait out
         # playlist art's reader (Playlist View, 1.8.0).
         'STOCK_DB_OPEN': ((0x5e0804, 0x0320f809, 'stock_db_open'), (0x5e0800, 0x8f99f7b4, None)),
-        # V2.3's playlist sort (playlist_sort_dialog, [SYSSET] PLAYLISTSORTSELECT) held at V2.1's order, the stored
-        # one, which Edit Playlist's Move Up/Down and pl_pick keep (playlists.c ple_query). A playlist's songs
-        # (loadLocalClassList's playlist class, 0x4eee10) and its resume (memeory_startplayer, 0x4e3b80) load through
-        # get_sorted_playlist_music (0x4ee3ec): its select adds ORDER BY id DESC, newest first, and its last argument
-        # is playlist_sort_by_alphabet's saved byte. The format's addiu takes getMusicByPlayList's plain one on the
-        # same page (0x750b00 -> 0x750b40), so ringnav_library_query adds its order by id asc as on V2.3 (after the
-        # DESC it would have made the select fail), and the bal to playlist_sort_by_alphabet (its lw $t9 pinned)
-        # becomes move $v0, $zero, so a key saved under stock V2.3 sorts nothing. Nothing on the M1 writes the key or
-        # opens the dialog: its button is on the album pages' title bar (0x528a1c), which the iPod pages hide.
-        'PLAYLIST_ORDER': ((0x4ee41c, 0x24c60b00, 0x24c60b40), (0x4ee434, 0x8f99ab38, None),
-                           (0x4ee438, 0x0411a3be, 0x00001025)),
+        # V2.3's playlist sort (playlist_sort_dialog, [SYSSET] PLAYLISTSORTSELECT) with upstream's two orders: by name,
+        # or Time added, the stored one, which Edit Playlist's Move Up/Down edits (playlists.c ple_query). A playlist's
+        # songs (loadLocalClassList's playlist class, 0x4eee10) and its resume (memeory_startplayer, 0x4e3b80) load
+        # through get_sorted_playlist_music (0x4ee3ec), whose last argument to the query is the saved byte (1 by name);
+        # its select adds ORDER BY id DESC, newest first. The format's addiu takes getMusicByPlayList's plain one on the
+        # same page (0x750b00 -> 0x750b40), so ringnav_library_query adds its order by id asc (after the DESC SQLite
+        # would refuse it). The dialog's button is on the album pages' title bar (0x528a1c), which the iPod pages hide:
+        # a playlist song's hold menu opens it (queue_menu.c QA_SORT).
+        'PLAYLIST_ORDER': ((0x4ee41c, 0x24c60b00, 0x24c60b40),),
+        # Its M3U export too, as upstream's: saveExternM3uFile's (0x4ef584) lw $t9 and bal, getMusicByPlayList's to
+        # get_sorted_playlist_music's.
+        'PLAYLIST_EXPORT': ((0x4ef628, 0x8f99baf8, 0x8f99b988), (0x4ef630, 0x0411fb90, 0x0411fb6e)),
         # 1.8.1's DIALOG_CLOSE at V2.3's twin: dialog_modal (0x653430) ends with bal idle_add(close, dialog), the close
         # (0x652f04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
         # dialog still open. V2.3's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
@@ -696,7 +698,8 @@ CALL_SITE_PURPOSES = {
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
-    'PLAYLIST_ORDER': "a playlist's songs keep their stored order, V2.3's sort held",
+    'PLAYLIST_ORDER': "a playlist's Time added is its stored order",
+    'PLAYLIST_EXPORT': "a playlist's export follows its Sort",
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
     'STOCK_DB_OPEN': "stock's database waits out a reader",
     'DIALOG_CLOSE': "a modal dialog's close skips one already gone",
@@ -1175,7 +1178,6 @@ M1PLUS_SHIMS = {
     # 1.8.1's V1.36 routines
     'check_forbid_play_no_headset': ('unported', "1.8.1: Headphones Required; V2.1 has no such setting, so nothing "
                                                  'is forbidden'),
-    'sort_playlist_addtime': ('ported', "V2.1's getMusicByPlayList, whose one order is V1.36's Time added"),
     # 1.8.4's V1.36 routines
     'album_covermode': ('q2only', "1.8.4: Album View's grid (library_lists.c album_view_toggle); V2.1's album_page has "
                                   'no grid or switch'),
@@ -1192,6 +1194,11 @@ M1PLUS_SHIMS = {
     'tk_sha256_done': ('ported', "its own C in m1plus_sha256.c: V2.3's AWTK lacks it"),
 }
 M1PLUS_FUNCTION_ALIASES = {
+    # A playlist's songs (CALL_SITES PLAYLIST_ORDER): V2.3's getMusicByPlayList has only the stored order, V1.36's Time
+    # added, and get_sorted_playlist_music follows the Sort, as V1.36's getMusicByPlayList. Applied in order: the first
+    # takes V2.3's own before the second renames it.
+    'sort_playlist_addtime': 'getMusicByPlayList',
+    'getMusicByPlayList': 'get_sorted_playlist_music',
     'cstl_vector_size': 'vector_size',  # M1PLUS_FUNCTIONS' libcstl vector_size
     'device_set_volume': 'set_devicevolume',
     'config_outputchannel': 'set_outputchannel',
@@ -2202,7 +2209,19 @@ def userlogin_page(data):
     for n, (_, new) in tips.items():
         named[n].update(tips=new, tr_tips=new)
     return encode(root)
+# V2.3's playlist sort dialog: the selection's bar is painted on the dialog, behind its rows and OK (m1plus_contexts.inc,
+# BUTTONS), so neither the list nor OK has a fill of its own over the dialog's black. OK keeps its pressed one.
+def playlist_sort_dialog(data):
+    from ipod import decode, encode, walk
+    root = decode(data)
+    fills = [(n[2], k) for n in walk(root) if n[2].get('name') in ('list_view', 'btn_confirm')
+             for k, v in n[2].items() if k.endswith(':bg_color') and v == '#000000']
+    check(encode(root) == data and len(fills) == 7, 'Unexpected playlist_sort_dialog')
+    for props, key in fills: props[key] = '#00000000'
+    return encode(root)
+
 M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.3 page -> its edit, before english_ui
+            'dialog/playlist_sort_dialog.bin': playlist_sort_dialog,
             'hifi/userlogin_page.bin': userlogin_page}
 M1_KEYS = {'kb_default_t9.bin': {'opt:《》': 'opt:«»', '，': ',', 'opt:。？！': 'opt:.?!'},
            'kb_ascii_t9.bin': {'opt:《》': 'opt:«»'}}

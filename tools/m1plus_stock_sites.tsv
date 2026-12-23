@@ -156,12 +156,12 @@ demo	0x4e889c	0x4	folderoverinfo_init	the only call to _deque_push_back; tools/m
 demo	0x4eaa98	0x4	getAllAlbum	`addiu $6, $6, -0x65f8, forming album_row` (2nd of 2 such), before the only call to toolsQueryDbTable, after "select id,album,songer,fileurl from %s group by album COLLATE NOCASE"; tools/m1plus.py album_row
 demo	0x4eb7ec	0x4	getAlbumByAlbumArtist	the only call to toolsQueryDbTable, after "/mnt/data/database.db"; tools/m1plus.py M1PLUS_PORTS
 demo	0x4ee41c	0x4	get_sorted_playlist_music	`addiu $6, $6, 0xb00, forming "select * from %s where id > 100 and cd_num=%d ORDER BY id DESC"` (1st of 2 such), before the only call to snprintf, after "playlist"; tools/m1plus.py PLAYLIST_ORDER
-demo	0x4ee434	0x4	get_sorted_playlist_music	`lw $25, GOT[playlist_sort_by_alphabet]` (2nd of 3 such), before the only call to playlist_sort_by_alphabet, after "select * from %s where id > 100 and cd_num=%d ORDER BY id DESC"; tools/m1plus.py PLAYLIST_ORDER
-demo	0x4ee438	0x4	get_sorted_playlist_music	the only call to playlist_sort_by_alphabet, after "select * from %s where id > 100 and cd_num=%d ORDER BY id DESC"; tools/m1plus.py CALL_SITES
 demo	0x4eecfc	0x4	loadLocalClassList	`lw $17, GOT[a page]` (2nd of 4 such), before 1st of 2 calls to deque_clear; tools/m1plus.py p_deque_playlist
 demo	0x4eee10	0x4	loadLocalClassList	the load of $25 for the only call to get_sorted_playlist_music; tools/m1plus.py PLAYLIST_ORDER
 demo	0x4eeff8	0x4	loadAlbumList	`ori $2, $zero, 0xff01`, before 2nd of 4 calls to memset; patch/m1plus_offsets.inc CLASS_ARTIST_ALBUMS
 demo	0x4ef424	0x4	createPlayListItem	`lw $2, 0x0($2)`; tools/m1plus.py createPlayListItem
+demo	0x4ef628	0x4	saveExternM3uFile	`lw $25, GOT[getMusicByPlayList]` (4th of 14 such), before the only call to getMusicByPlayList, after "%s/%s.m3u"; tools/m1plus.py PLAYLIST_EXPORT
+demo	0x4ef630	0x4	saveExternM3uFile	the only call to getMusicByPlayList, after "%s/%s.m3u"; tools/m1plus.py PLAYLIST_EXPORT
 demo	0x4efaf8	0x4	importPlayList	the load of $25 for the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
 demo	0x4efafc	0x4	importPlayList	the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
 demo	0x4f1d38	0x4	parsecdentryfile	the only call to extractKeyValue, after "DISCID"; tools/m1plus.py CALL_SITES
