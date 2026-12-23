@@ -722,8 +722,6 @@ M1PLUS_PORTS = {
                                      "callers' buffer sizes not mapped"),
     'toolsFixId3ErrorCode': ('unported', "2.0.4: redundant tag text conversions skipped; V2.3's is at 0x5f05e0 and "
                                          'overlaps TAG_TEXT'),
-    'systemset_reset_page_init': ('unported', "2.0.4: the settings backup, and 2.0.7's Backup & Reset name; V2.3's "
-                                              'page is at 0x4aad98'),
     'QUOTE_SIZES': ('unported', "2.0.4: the quote helper's (toolsReplceQuote) buffer sizes at its callers; V2.3's "
                                 'not mapped'),
     'SHUFFLE_FILL': ('unported', "2.0.5: the shuffle pool filled in one pass; V2.3's fill is in mclLoadPlayList "
@@ -957,7 +955,6 @@ M1PLUS_PORTS = {
 #     speed-ups again, none of their code pinned on V2.3;
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
 #     the same file as V1.39's;
-#   LABELS' system_reset (Backup & Reset): M1_LABELS keeps Reset Settings, the settings backup being unported;
 #   rewrite_pseudo, pseudo_inodes and pdr_span: build.py's own repack of root.pseudo; m1plus.build has its own.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.3 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
@@ -1269,6 +1266,7 @@ M1PLUS_HOOKS = {
     'main_loop_post_key_event': (0x697f9c, 'ringnav_post_key', 'post_key'),
     'systemset_sysset_page_init': (0x4ae4d8, 'ringnav_systemset', 'systemset'),
     'systemset_display_page_init': (0x4a6918, 'ringnav_display', 'display'),
+    'systemset_reset_page_init': (0x4aad98, 'ringnav_reset', 'reset'),
     'get_screensaver_image': (0x4d7e1c, 'lockscreen_images', 'saverlist'),
     'save_memoryplay_info': (0x4e3770, 'ringnav_savequeue', 'savequeue'),
     # A reboot and the card update are clean ends (ringnav_clean_end: the watchdog stops, no crash log at the next
@@ -2228,7 +2226,7 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     'msg_playlistfull', 'powerm_deep_off', 'replaygain_track', 'system_time', 'netservice_wifitrans', 'system_keylock',
     'reset_initset', 'reset_factory', 'screenlock_timeshow', 'screenlock_about', 'screenlock_info1',
     'screenlock_info3', 'about_sn', 'about_version', 'msg_poweroff', 'genre', 'player_era', 'batch_addplaylist',
-    'msg_importplaylist', 'scan_startscan', 'msg_lowarn', 'msg_actionnotsupport'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
+    'msg_importplaylist', 'scan_startscan', 'msg_lowarn', 'msg_actionnotsupport', 'system_reset'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
     ('sset_carmode', 'In-Vehicle mode', 'In-Vehicle Mode'),  # Power's row (LABELS' system_carmode)
     # Controls' Double Tap row (m1plus_nav_display.c), either GPIO's name, short enough to read whole before its switch
@@ -2239,7 +2237,6 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     ('sysset', 'System Setting', 'System'), ('sset_wifiset', 'Wireless Setting', 'Wireless'),
     ('sset_netservice', 'Network Service', 'Network Services'), ('sset_display', 'Display setting', 'Display'),
     ('sset_screenlock', 'Lock screen', 'Lock Screen'),
-    ('system_reset', 'Reset settings', 'Reset Settings'),  # not LABELS' Backup & Reset: the page's backup is unported
     # Playback's title and rows in upstream's words (LABELS' playset_ rows and small_playset)
     ('playset', 'Playback Setting', 'Playback'), ('pset_bootvol', 'Default Vol', 'Default Volume'),
     ('pset_covermode', 'Enlarged album art(10s wait)', 'Enlarged Album Art'),

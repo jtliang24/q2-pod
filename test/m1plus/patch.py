@@ -26285,6 +26285,229 @@ for failure in ('fopen','fwrite','fflush','fsync','fclose','rename'):
     passed()
 m,button,label=boot_row(); m.files.pop(BOOT_APP); toggle_boot(m,button)  # the app gone from the card: nothing saved
 assert m.nodes[label]['text']=='Boot to: Q2 Pod' and '/mnt/data/boot-target' not in m.files; passed()
+if is_m1plus:
+    # Backup & Reset (m1plus_nav_sysset.c ringnav_reset, settings_backup.c): the M1's own backup on the card.
+    M1_BACKUP,M1_CONFIG='/mnt/mmc/M1 Plus Settings.q2','/mnt/data/config.ini'
+    # Every key it carries, in the file's order: its section, its key and how many values it has (0 up). Stock's are
+    # checked against V2.3's own config_init below, the payload's against the sections its readers ask for.
+    M1_KEYS=[('PLAYSET','MEMORYPLAY',3),*(('PLAYSET',k,2) for k in ('GAPLESS','JUMPFOLDER')),('SYSSET','COVERMODE',2),
+             ('PLAYSET','FOLDERCOVER',2),('PLAYSET','ARTISTTYPE',2),
+             *(('SYSSET',k,2) for k in ('TIME24H','SCREENSAVER','SSAVERTIMESHOW','DOUBLEWAKE','ROTATEMODE')),
+             ('Q2POD','RESUMEMIN',121),('Q2POD','XFADE',2),('Q2POD','XFADESEC',16),('Q2POD','MONO',4),('Q2POD','SWAPLR',2),
+             ('Q2POD','NIGHTSHIFT',3),('Q2POD','NIGHTK',5001),('Q2POD','NIGHTFROM',2360),('Q2POD','NIGHTUNTIL',2360),
+             ('IPOD','LIGHTFROM',2360),('IPOD','LIGHTUNTIL',2360),('IPOD','MINIMAL_ACCENT',15),
+             ('Q2POD','ARTISTCF',3),*(('Q2POD',k,2) for k in (
+                 'YEAROLD','LOCKCLOCK','ARTISTAZ','HOLDRETURN','BIGLIBRARY','PLAYLISTCF','SCANDURATIONS','CFPOSITION','HIDESTREAM',
+                 'HIDEFOLDER','REMINDDAILY','HIDEAPPS','HIDEGAMES','HIDESTORE','HIDEHIRES','CFARTLOG','CFDUPALBUMS','CFDUPSONGS',
+                 'SAMPLERATE','HIDEGENRES','HIDEERA','HIDERATINGS','HIDEADDED','HIDERECENT','HIDEPLAYED','HIDELONG','HIDEPODCASTS',
+                 'HIDEAUDIOBOOKS','HIDESCROBBLES','HIDEFAV','REDUCEMOTION','KNOB','KNOBDIR')),
+             *(('IPOD',k,n) for k,n in (('ACCENT',15),('HOME',3),('BATTERY',4),('THEME',2),('ROUNDED',2),('LIGHT',3),('KEEPLIT',2),
+                                        ('NPCENTRED',3),('KEYTONEHP',2),('SCRUBSINGLE',2),('TIMETITLE',3),('STATUSBAR',4),('SHOWQ2POD',2),
+                                        ('ACCENT_R',256),('ACCENT_G',256),('ACCENT_B',256),
+                                        ('MINIMAL_ACCENT_R',256),('MINIMAL_ACCENT_G',256),('MINIMAL_ACCENT_B',256)))]
+    M1_FIRST={'NIGHTK':2000,'XFADESEC':1}  # the least value of a key that doesn't start at 0
+    M1_LOCAL=b'[ACCOUNT]\nUSER=someone\nPASSWORD=private account\n[Q2POD BTV]\n123ABCDEF456=73\n'
+    M1_PREFS=(b'[PLAYSET]\nVOLUME=35\nBTVOLUME=61\nMAXVOLUME=60\nMEMORYPLAY=1\nGAPLESS=1\nGAIN=1\nJUMPFOLDER=1\nEQMODE=4\n'
+              b'[SYSSET]\nWIFI=1\nBLUETOOTH=1\nCOVERMODE=1\nTIME24H=0\nTIMEZONE=22\nDOUBLEWAKE=1\nROTATEMODE=1\nTHEME=5\n'
+              b'QUALITY=3\nUNKNOWNKEY=some text\n[MAIN]\nHOMEMENU=1|2|3|\n'
+              b'[Q2POD]\nKNOB=0\nKNOBDIR=1\nHIDEAPPS=1\nCHARGELIMIT=1\nRESUMEMIN=45\nLOCKLAYOUT=1\n[IPOD]\nTHEME=1\nLIGHT=2\nSHORTCUT=2\n'
+              b'PINNED_APP=alpha\nSHOWEQ=0\n')
+    class ResetMachine(BootMachine):
+        budget=6000000
+        answer=10  # the confirm's: 10 is OK
+        def __init__(self,config=M1_PREFS+M1_LOCAL,backup=None):
+            super().__init__({'/proc/mounts':b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n',M1_CONFIG:config})
+            if backup is not None: self.files[M1_BACKUP]=backup
+            self.restack=True; self.prompts=[]; self.wrote=[]; self.during=None; self.late=''
+            self.mock('ferror@GLIBC_2.0','fflush@GLIBC_2.0','fsync@GLIBC_2.0','fileno@GLIBC_2.0','unlink@GLIBC_2.0')
+            self.handlers[payload_syms['stock_reboot_trampoline']]='stock_reboot'  # past ringnav_reboot's save
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,''); a,b,c=[u.reg_read(r) for r in REGS[:3]]
+            if name=='q:navigator_to_with_context' and self.text(a)=='dialog/confirminfo_dialog':
+                self.prompts.append(self.text(b+8))
+                if self.during: self.during()
+                self.returns(self.answer,clobber=True); return
+            if name=='rockbox_stat' and self.text(b)==M1_BACKUP:
+                self.word(c+20,0o100644); self.returns(0 if M1_BACKUP in self.files else 0xffffffff); return
+            if name=='r:fopen@GLIBC_2.2' and self.text(b)!='rb' and self.text(b)!='r': self.wrote.append(self.text(a)); self.failure=self.late
+            return super().hook(u,address,size,unused)
+        def click(self,importing):
+            """Export's or Import's click: (what it said, the prompts, the restarts, the files opened for writing)."""
+            self.calls=[]; self.toasts=[]; self.prompts=[]; self.wrote=[]
+            assert self.call(address=payload_syms['settings_transfer'],args=(importing,self.event,0,0),gap=0)==0
+            return [t[3] for t in self.toasts],self.prompts,sum(c[0]=='stock_reboot' for c in self.calls),self.wrote
+    def m1_export(config):
+        m=ResetMachine(config); assert m.click(0)==(['Settings saved to SD card'],[],0,[M1_BACKUP+'.tmp'])
+        assert m.files[M1_CONFIG]==config and set(m.files)=={'/proc/mounts',M1_CONFIG,M1_BACKUP}
+        return m.files[M1_BACKUP]
+    def m1_backup(values):
+        """The file for {key: value}, its checksum taken here: every section and key in order, then the slots."""
+        h=2166136261
+        for section,key,_ in M1_KEYS:
+            for text in (f'[{section}]',key): h=(fnv1a(text.encode(),h)*16777619)&0xffffffff
+        slots=b''.join(struct.pack('<H',values[k]+1 if k in values else 0) for _,k,_ in M1_KEYS)
+        return b'M1S1'+struct.pack('<I',fnv1a(slots,h))+slots
+    def m1_sections(text):
+        """config.ini's lines by section."""
+        out,at={},None
+        for line in text.decode().splitlines():
+            if line.startswith('['): at=line[1:-1]; assert at not in out; out[at]=[]
+            else: out[at].append(line)
+        return out
+    M1_IMPORT='Import settings and restart?'
+    data=m1_backup(dict(MEMORYPLAY=1,GAPLESS=1,JUMPFOLDER=1,COVERMODE=1,TIME24H=0,DOUBLEWAKE=1,ROTATEMODE=1,KNOB=0,KNOBDIR=1,
+                        HIDEAPPS=1,RESUMEMIN=45,THEME=1,LIGHT=2))  # M1_PREFS' backup
+    other=(b'[PLAYSET]\nVOLUME=12\nGAPLESS=0\nFOLDERCOVER=1\nGAIN=0\n[SYSSET]\nWIFI=0\nUNKNOWNKEY=kept\nCOVERMODE=0\nDOUBLEWAKE=0\n'
+           b'TIMEZONE=9\n; a note\n[MAIN]\nHOMEMENU=3|2|1|\nTHEME=7\n[Q2POD]\nKNOB=1\nCHARGELIMIT=0\nMONO=2\n'+M1_LOCAL)
+if is_m1plus:
+    # The page: V2.3's own asset, init and binder. Export Settings and Import Settings above its two rows, which keep
+    # their names, labels and clicks (Reset Settings Only 0x4aac7c, Full Factory Reset 0x4aab30). No Run Setup Again.
+    m=ResetMachine(); page=m.v21_page('systemset/reset_page'); view=named(m,page,'reset_scrollview')
+    stock=list(m.nodes[view]['children']); assert [m.nodes[w]['name'] for w in stock]==['listitem0','listitem1']
+    m.v21_init(HOOKS['systemset_reset_page_init'][0],page)
+    kids=m.nodes[view]['children']; assert len(kids)==4 and kids[2:]==stock
+    def row_label(r): return next(c for c in m.nodes[r]['children'] if m.nodes[c]['type']=='hscroll_label')
+    assert [m.nodes[row_label(r)]['text'] for r in kids]==['Export Settings','Import Settings','reset_initset','reset_factory']
+    assert m.nodes[named(m,page,'label_title')]['text']=='system_reset'
+    assert [m.handler(r,O['EVT_CLICK']) for r in kids[:2]]==[(payload_syms['settings_transfer'],i) for i in (0,1)]
+    assert [m.handler(r,O['EVT_CLICK'])[0] for r in stock]==[0x4aac7c,0x4aab30]
+    assert [signed(m.get(row_label(kids[0])+O[k])) for k in ('W_X','W_Y')]==[signed(m.get(row_label(stock[0])+O[k])) for k in ('W_X','W_Y')]==[12,20]
+    passed()
+if is_m1plus:
+    # Another number of rows, or no window: stock's page as it is.
+    m=ResetMachine(); m.handlers[int(manifest['patch_symbols']['stock_reset_trampoline'],16)]='stock_reset'
+    view=m.node('scroll_view','reset_scrollview',[m.entry(0) for _ in range(3)]); win=m.node('window','reset_page',[view])
+    for w in (win,0): assert m.call(address=HOOKS['systemset_reset_page_init'][0],args=(w,5,0,0),gap=0)==0
+    assert len(m.nodes[view]['children'])==3; passed()
+
+if is_m1plus:
+    # Export: the model's magic, one slot a key, and no volume, network, account or name in it.
+    assert m1_export(M1_PREFS+M1_LOCAL)==data
+    assert data[:4]==b'M1S1' and len(data)==160 and not any(s in data for s in (b'private',b'someone',b'123ABC',b'alpha',b'some text'))
+    # Other values of everything that stays on the player: the same file.
+    local=M1_PREFS
+    for old,new in ((b'\nVOLUME=35',b'\nVOLUME=12'),(b'\nGAIN=1',b'\nGAIN=0'),(b'EQMODE=4',b'EQMODE=2'),(b'WIFI=1',b'WIFI=0'),(b'QUALITY=3',b'QUALITY=0'),
+                    (b'TIMEZONE=22',b'TIMEZONE=3'),(b'CHARGELIMIT=1',b'CHARGELIMIT=0'),(b'LOCKLAYOUT=1',b'LOCKLAYOUT=0'),(b'\nTHEME=5',b'\nTHEME=2'),
+                    (b'SHORTCUT=2',b'SHORTCUT=9'),(b'alpha',b'beta'),(b'SHOWEQ=0',b'SHOWEQ=1')):
+        assert local.count(old)==1,old; local=local.replace(old,new)
+    assert m1_export(local)==data; passed()
+
+if is_m1plus:
+    # Import over other settings: each listed key back under its own section, once; one the backup lacks at its default;
+    # every other line as it was and in order; one restart, after the new file is in place.
+    m=ResetMachine(other,data); said,asked,restarts,wrote=m.click(1)
+    assert (said,asked,restarts,wrote)==([],[M1_IMPORT],1,[M1_CONFIG+'.new']) and m.files[M1_BACKUP]==data
+    assert set(m.files)>={M1_CONFIG,M1_BACKUP} and M1_CONFIG+'.new' not in m.files
+    got=m1_sections(m.files[M1_CONFIG])
+    assert got=={'PLAYSET':['MEMORYPLAY=1','GAPLESS=1','JUMPFOLDER=1','VOLUME=12','GAIN=0'],
+                 'SYSSET':['COVERMODE=1','TIME24H=0','DOUBLEWAKE=1','ROTATEMODE=1','WIFI=0','UNKNOWNKEY=kept','TIMEZONE=9','; a note'],
+                 'MAIN':['HOMEMENU=3|2|1|','THEME=7'],'Q2POD':['RESUMEMIN=45','HIDEAPPS=1','KNOB=0','KNOBDIR=1','CHARGELIMIT=0'],
+                 'IPOD':['THEME=1','LIGHT=2'],
+                 **m1_sections(M1_LOCAL)},got
+    assert m1_export(m.files[M1_CONFIG])==data; passed()  # and back out as it came
+if is_m1plus:
+    # After a reset (V2.3's default config.ini, no [Q2POD] or [IPOD]): the sections it lacks are added.
+    m=ResetMachine((B/'config.ini').read_bytes(),data); assert m.click(1)[:3]==([],[M1_IMPORT],1)
+    before,after=m1_sections((B/'config.ini').read_bytes()),m1_sections(m.files[M1_CONFIG])
+    listed={(s,k) for s,k,_ in M1_KEYS}
+    for s,lines in before.items(): assert [l for l in lines if (s,l.split('=')[0]) not in listed]==[l for l in after[s] if (s,l.split('=')[0]) not in listed]
+    assert after['Q2POD']==['RESUMEMIN=45','HIDEAPPS=1','KNOB=0','KNOBDIR=1'] and after['IPOD']==['THEME=1','LIGHT=2']
+    assert m1_export(m.files[M1_CONFIG])==data; passed()
+
+if is_m1plus:
+    # Every key at its least and its greatest value goes out and comes back, under its section.
+    for low in (True,False):
+        values={k:M1_FIRST.get(k,0) if low else 2359 if n==2360 else n-1 for _,k,n in M1_KEYS}
+        full=''.join(f'[{s}]\n'+''.join(f'{k}={values[k]}\n' for t,k,_ in M1_KEYS if t==s) for s in ('PLAYSET','SYSSET','Q2POD','IPOD')).encode()
+        assert m1_export(full)==m1_backup(values)
+        m=ResetMachine(b'[PLAYSET]\nVOLUME=1\n[SYSSET]\n',m1_backup(values)); assert m.click(1)[2]==1
+        assert m.files[M1_CONFIG]==full.replace(b'[SYSSET]',b'VOLUME=1\n[SYSSET]'); passed()
+
+if is_m1plus:
+    # Refused before any prompt, write or restart: the Q2's magic, a real Q2 export (test/fw/test_setup.py's PREFS), no
+    # magic, a file cut short, longer or empty, any damaged byte, and a value out of its range under a right checksum.
+    q2=bytearray(208); q2[:8]=bytes.fromhex('513253312f85fe58')
+    for at,v in ((8,3),(10,2),(24,2),(32,0x5b),(40,4),(68,2),(76,1),(88,2),(156,2),(170,3),(182,1)): struct.pack_into('<H',q2,at,v)
+    m=ResetMachine(other); files=dict(m.files)
+    def refused(bad,why):
+        m.files[M1_BACKUP]=bad; got=m.click(1)
+        assert got==(['No valid settings backup'],[],0,[]) and m.files=={**files,M1_BACKUP:bad},(why,got)
+    for why,bad in (("The Q2's magic",b'Q2S1'+data[4:]),('A Q2 export',bytes(q2)),('A Q2 export renamed',b'M1S1'+bytes(q2[4:])),
+                    ('No magic',bytes(4)+data[4:]),('No header',data[8:]),('Empty',b''),('A header alone',data[:8]),('A byte short',data[:-1]),
+                    ('A slot short',data[:-2]),('A byte over',data+b'\0'),('A word over',data+bytes(4)),('Text',M1_PREFS)): refused(bad,why)
+    for at in range(len(data)): refused(data[:at]+bytes([data[at]^1])+data[at+1:],at)
+    passed()
+    for _,k,n in M1_KEYS: refused(m1_backup({k:n}),k)
+    for k,v in (('NIGHTK',1900),('NIGHTK',2050),('XFADESEC',0),('RESUMEMIN',15),('RESUMEMIN',22),('NIGHTFROM',1260),('LIGHTUNTIL',99),
+                ('KNOB',65534)): refused(m1_backup({k:v}),(k,v))
+    m.files.pop(M1_BACKUP); assert m.click(1)==(['No valid settings backup'],[],0,[]); passed()
+
+if is_m1plus:
+    # Cancel, and each step of a write that fails: both files as they were, nothing left beside them, no restart.
+    for importing in (1,0):
+        for failure in ('','fopen','fwrite','fflush','fsync','fclose','rename'):
+            m=ResetMachine(other,data); files=dict(m.files); m.late=failure; m.answer=10 if failure else 0
+            said,asked,restarts,_=m.click(importing)
+            assert asked==[M1_IMPORT if importing else 'Replace the settings backup?'] and restarts==0
+            assert said==(['Could not import settings' if importing else 'Could not export settings'] if failure else []),(importing,failure,said)
+            assert m.files==files,(importing,failure,set(m.files)-set(files))
+            assert len(m.wrote)==(failure!=''); passed()
+if is_m1plus:
+    # The card pulled while the prompt is up, no card, or the card lent to a computer: nothing written.
+    m=ResetMachine(other,data); m.during=lambda: m.files.pop('/proc/mounts')
+    assert m.click(1)==(['Could not import settings'],[M1_IMPORT],0,[]) and m.files=={M1_CONFIG:other,M1_BACKUP:data}
+    for usb in (0,2):
+        m=ResetMachine(other,data); files=dict(m.files)
+        if usb: m.byte(syms['g_usblink_status'],2)
+        else: files.pop('/proc/mounts'); m.files=dict(files)
+        for importing in (0,1): assert m.click(importing)==(['SD card unavailable'],[],0,[]) and m.files==files
+    passed()
+if is_m1plus:
+    # A config.ini that can't be read whole (a section twice, a listed key twice, a NUL, a line past stock's limit, a value
+    # out of its range, no [SYSSET]) or whose merge would pass 32 KiB: neither file changes.
+    for bad in (M1_PREFS+b'[ sysset ]\n',M1_PREFS+b'THEME=0\n',M1_PREFS+b'X=a\0b\n',M1_PREFS+b'X='+b'a'*256+b'\n',M1_PREFS.replace(b'KNOB=0',b'KNOB=2'),
+                b'[PLAYSET]\nVOLUME=3\n',b'',None):
+        m=ResetMachine(bad or b'',data)
+        if bad is None: del m.files[M1_CONFIG]
+        files=dict(m.files)
+        assert m.click(0)==(['Could not export settings'],['Replace the settings backup?'],0,[]) and m.files==files,bad
+        if bad and (b'KNOB=2' in bad or bad.endswith(b'THEME=0\n')):  # an import puts the one good value there
+            assert m.click(1)[2]==1 and m1_sections(m.files[M1_CONFIG])['IPOD'][:2]==['THEME=1','LIGHT=2'] and b'KNOB=2' not in m.files[M1_CONFIG]
+            continue
+        assert m.click(1)==(['Could not import settings'],[M1_IMPORT],0,[]) and m.files==files,bad
+    m=ResetMachine(M1_PREFS+b''.join(b'NOTE%d=%s\n'%(i,b'x'*200) for i in range(160)),data); files=dict(m.files)
+    assert m.click(1)==(['Could not import settings'],[M1_IMPORT],0,[]) and m.files==files; passed()
+
+if is_m1plus:
+    # Stock's keys against V2.3's config_init: the section it reads each from, and the values it takes.
+    STOCK_KEYS=dict(MEMORYPLAY='memory_play',GAPLESS='mclSetGaplessMode',JUMPFOLDER='mclSetJumpFolder',COVERMODE='cover_mode',
+                    FOLDERCOVER='foldercover_flag',ARTISTTYPE='artist_type',TIME24H='time24hflag',SCREENSAVER='screensaver_mode',
+                    SSAVERTIMESHOW='screensaver_timeshow',DOUBLEWAKE='doublewake_flag',ROTATEMODE='rotate_mode')
+    counts={k:n for _,k,n in M1_KEYS}
+    def config_init(config):
+        m=ResetMachine(); m.config.clear(); m.config.update(config)
+        m.mock('mclSetGaplessMode','mclSetJumpFolder','mclSetDacNumer','mclSetDsdMode','mclSetFilter','mclSetGainMode','mclSetLineOut',
+               'mclSetPlayMode','mclSetReplayGain','readBtLinkMac','read_repeatinfo','read_user_equalizer','reset_user_eq','select_timezone',
+               'set_devicevolume','toolsGpioSetValue','puts@GLIBC_2.0','system@GLIBC_2.0','strcpy@GLIBC_2.0')
+        m.calls=[]; m.call(address=syms['config_init'],args=(0,0,0,0),gap=0)
+        def took(k):
+            at=STOCK_KEYS[k]
+            return next(c[1] for c in m.calls if c[0]==at) if at.startswith('mcl') else m.u.mem_read(syms[at],1)[0]
+        return {(s,k) for path,s,k,_ in m.config_reads if path==M1_CONFIG},{k:took(k) for k in STOCK_KEYS}
+    reads,took=config_init({k:str(counts[k]-1) for k in STOCK_KEYS})
+    assert {(s,k) for s,k,_ in M1_KEYS if k in STOCK_KEYS}<=reads and took=={k:counts[k]-1 for k in STOCK_KEYS},(reads,took)
+    _,took=config_init({k:str(counts[k]) for k in STOCK_KEYS}); assert not [k for k in STOCK_KEYS if took[k]==counts[k]],took
+    assert [(s,k) for s,k,_ in M1_KEYS if s in ('PLAYSET','SYSSET')]==[(s,k) for s,k,_ in M1_KEYS if k in STOCK_KEYS]; passed()
+if is_m1plus:
+    # The payload's: the section its own readers ask for each in.
+    reads=set()
+    for at in '01':  # Minimal's accent, then Modern's
+      CONFIG.update({k:'1' for _,k,n in M1_KEYS if n==256},THEME=at); m=ResetMachine(); CONFIG.clear()  # its first paint reads the themes' keys
+      for f,args in (('pod_value',(0,)),('theme',()),('xfade_boot',()),('resume_min',()),('opt_on',(0,)),('opt_on',(1,)),('night_on',())):
+        m.call(address=payload_syms[f],args=(*args,0,0,0,0)[:4],gap=0)
+      m.call(address=payload_syms['saved_rgb'],args=(m.call(address=payload_syms['theme'],args=(0,0,0,0),gap=0),0,0,0),gap=0)
+      reads|={(s,k) for path,s,k,_ in m.config_reads if path==M1_CONFIG}
+    unread={(s,k) for s,k,_ in M1_KEYS if s in ('Q2POD','IPOD')}-reads; assert not unread,unread; passed()
 if is_m1plus: not_ported('1.9.1 Languages: the Language row and page, a pack\'s texts (locale_info_tr, systemset_language_page_init)')
 # Q2 only: the wheel's centre press on Boot to.
 if not is_m1plus:

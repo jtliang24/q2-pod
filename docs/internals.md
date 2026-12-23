@@ -2071,6 +2071,8 @@ The nine RGB channels follow the original Q2S1 slots. `HIDEFAV` follows the chan
 
 In a 99-slot export, Reduce Motion uses the two padding bytes after slot 99, outside that checksum. Only the exact bytes `rm` (off) and `RM` (on) count. Other padding, including the two zero bytes written for an absent key, restores the default. Older readers ignore both bytes.
 
+The M1 Plus has its own file, `M1 Plus Settings.q2`, with an M1S1 header, one layout and one checksum over all of it, so each model refuses the other's. Its 76 slots are the settings V2.3 has: `COVERMODE` is in `[SYSSET]` there, Double Tap Wake (`DOUBLEWAKE`), Screen Rotation (`ROTATEMODE`) and the knob's two settings are added, and the Q2's wheel, Key Tone, Quick Settings volume and Classic keys are left out. A setting whose `pods[]` row has no key on the M1 must stay out of its table: the table ends at the first null key. `ringnav_reset` in `patch/m1plus_nav_sysset.c` puts Export Settings and Import Settings above V2.3's two rows. There is no Run Setup Again.
+
 ponytail: the merged config must fit in 32 KiB, allocated only during import or an accent save. A larger file needs a streaming merge. A change to the portable key table needs a reader for the old layout to keep accepting older backups.
 
 ## PNG errors

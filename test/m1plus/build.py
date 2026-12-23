@@ -948,6 +948,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert {k: (o, n) for (k, o), (_, n) in zip(before, after) if o != n} == renamed
     table = dict(after)
     assert table['sset_powermanager'] == 'Power' and table['sset_prove'] == 'Certification' and table['hifimusic'] == 'HiFi Music'
+    assert table['system_reset'] == 'Backup & Reset'  # System's row and its page's title (m1plus_nav_sysset.c ringnav_reset)
     assert table['sset_carmode'] == 'In-Vehicle Mode'  # Power's row (m1plus_nav_power.c), in upstream's words
     # Wi-Fi File Transfer's run-time lines: upstream's instruction, a three-line note
     assert (table['wifits_info1'], table['wifits_info2']) == (

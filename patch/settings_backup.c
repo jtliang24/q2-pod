@@ -1,12 +1,18 @@
-/* Backup & Reset: take player preferences to another Q2. The card supplies only bounded numbers.
+/* Backup & Reset: take player preferences to another player of the same model. The card supplies
+ * only bounded numbers.
  * All section and key names come from the firmware, all other lines from this player's config. */
 #include "navigation.h"
 #include "card_sync.h"
 
 #define CONFIG "/mnt/data/config.ini"
+#if M1PLUS /* a table of its own, so neither model reads the other's file */
+#define BACKUP "/mnt/mmc/M1 Plus Settings.q2"
+#define BACKUP_MAGIC 0x3153314d /* M1S1 */
+#else
 #define BACKUP "/mnt/mmc/Q2 Pod Settings.q2"
-#define CONFIG_MAX 32768
 #define BACKUP_MAGIC 0x31533251 /* Q2S1 */
+#endif
+#define CONFIG_MAX 32768
 extern int ringnav_reboot(void);
 
 enum { PLAY, SYS, POD, IPOD, SECTIONS };
@@ -23,16 +29,23 @@ static const option extra[] = {
     { "MEMORYPLAY", PLAY, 3 },
     { "GAPLESS", PLAY, 2 },
     { "JUMPFOLDER", PLAY, 2 },
-    { "COVERMODE", PLAY, 2 },
+    { "COVERMODE", M1PLUS ? SYS : PLAY, 2 }, /* V2.3 keeps it in [SYSSET] */
     { "FOLDERCOVER", PLAY, 2 },
     { "ARTISTTYPE", PLAY, 2 },
+#if !M1PLUS
     { "ALBUMTYPE", PLAY, 2 },
     { "KEYTONE", SYS, 2 },
+#endif
     { "TIME24H", SYS, 2 },
     { "SCREENSAVER", SYS, 2 },
     { "SSAVERTIMESHOW", SYS, 2 },
+#if M1PLUS
+    { "DOUBLEWAKE", SYS, 2 }, /* Double Tap Wake */
+    { "ROTATEMODE", SYS, 2 }, /* Screen Rotation */
+#else
     { "QSVOLUME", POD, 2 },
     { "WHEELSENSITIVITY", POD, 201 },
+#endif
     { "RESUMEMIN", POD, 121 },
     { "XFADE", POD, 2 },
     { "XFADESEC", POD, 16 },
@@ -48,6 +61,17 @@ static const option extra[] = {
 };
 
 /* Power's warnings, output and connection policies and the Home app shortcut stay local. */
+#if M1PLUS /* the rows V2.3 has: a row without a key would end the table there */
+static const unsigned char portable[] = {
+    POD_ARTIST_CF,   POD_YEAR_OLD,      POD_LOCKCLOCK,      POD_ARTIST_AZ,       POD_HOLD_HOME,
+    POD_BIG_LIB,     POD_PL_CF,         POD_SCAN_DURATIONS, POD_CF_POSITION,     POD_HIDE_STREAM,
+    POD_HIDE_FOLDER, POD_REMIND_DAILY,  POD_HIDE_APPS,      POD_HIDE_GAMES,      POD_HIDE_STORE,
+    POD_HIDE_HIRES,  POD_CF_ART_LOG,    POD_CF_DUP_ALBUMS,  POD_CF_DUP_SONGS,    POD_SAMPLERATE,
+    POD_HIDE_GENRES, POD_HIDE_ERA,      POD_HIDE_RATINGS,   POD_HIDE_ADDED,      POD_HIDE_RECENT,
+    POD_HIDE_PLAYED, POD_HIDE_LONG,     POD_HIDE_PODCASTS,  POD_HIDE_AUDIOBOOKS, POD_HIDE_SCROBBLES,
+    POD_HIDE_FAV,    POD_REDUCE_MOTION, POD_KNOB,           POD_KNOB_DIR,
+};
+#else
 static const unsigned char portable[] = {
     POD_WAKE,          POD_ARTIST_CF,       POD_YEAR_OLD,       POD_LOCKCLOCK,
     POD_ARTIST_AZ,     POD_VOL_GUARD,       POD_HOLD_HOME,      POD_SMART_WIFI,
@@ -62,6 +86,7 @@ static const unsigned char portable[] = {
     POD_HIDE_PODCASTS, POD_HIDE_AUDIOBOOKS, POD_HIDE_SCROBBLES, POD_ADDED_ALBUMS,
     POD_TIDAL_TITLE,   POD_NP_ANIM,
 };
+#endif
 /* Keep the original channels, even when the selection needs a slightly different fill. */
 static const char *const channels[][3] = {
     { "ACCENT_R", "ACCENT_G", "ACCENT_B" },
@@ -86,16 +111,25 @@ int saved_rgb(const theme_t *T) {
 
 enum {
     EXTRA = sizeof extra / sizeof *extra,
+    RGB_SETS = M1PLUS ? 2 : sizeof channels / sizeof *channels, /* the M1 has no Classic */
     OLD_SLOTS = EXTRA + sizeof portable + SETTING_OWN - 1 + THEME_KEYS - 1,
-    RGB_SLOTS = OLD_SLOTS + sizeof channels / sizeof **channels,
+    RGB_SLOTS = OLD_SLOTS + RGB_SETS * 3,
+#if M1PLUS
+    SLOTS = RGB_SLOTS
+#else
     FAV_SLOTS = RGB_SLOTS + 1,
     NIGHT_SLOTS = FAV_SLOTS + 1,
     MOTION_SLOTS = NIGHT_SLOTS + 1,
     SLOTS = MOTION_SLOTS + 1
+#endif
 };
 /* Each table an export was made with: a new key goes at the end, as a layout of its own. */
+#if M1PLUS
+static const unsigned char layouts[] = { SLOTS };
+#else
 static const unsigned char layouts[] = { OLD_SLOTS,   RGB_SLOTS,    FAV_SLOTS,
                                          NIGHT_SLOTS, MOTION_SLOTS, SLOTS };
+#endif
 enum { LAYOUTS = sizeof layouts };
 /* Night Listening's reader ignores the final two bytes. Keep its checksum and put "rm" or
  * "RM" there so an older Q2 can still restore every setting it knows. */
@@ -121,12 +155,14 @@ static void options(option *keys, unsigned *sum) {
      * slot after it. To carry it, add it at the end as a layout of its own. */
     for (int i = 0; i < THEME_KEYS; ++i)
         if (i != OWN_SHOWEQ) keys[n++] = (option){ theme_keys[i].key, IPOD, theme_keys[i].n };
-    for (unsigned i = 0; i < sizeof channels / sizeof *channels; ++i)
+    for (unsigned i = 0; i < RGB_SETS; ++i)
         for (int j = 0; j < 3; ++j) keys[n++] = (option){ channels[i][j], IPOD, 256 };
+#if !M1PLUS
     keys[n++] = (option){ pod_key(POD_HIDE_FAV), POD, pod_choices(POD_HIDE_FAV) };
     keys[n++] = (option){ pod_key(POD_NIGHT_LISTENING), POD, pod_choices(POD_NIGHT_LISTENING) };
     keys[n++] = (option){ pod_key(POD_REDUCE_MOTION), POD, pod_choices(POD_REDUCE_MOTION) };
     keys[n++] = (option){ CLASSIC_NP_KEY, IPOD, NP_CHOICES };
+#endif
     unsigned h = FNV_SEED;
     for (int i = 0; i < n; ++i) {
         h = fnv(h, (const unsigned char *)headers[keys[i].section]);
@@ -290,10 +326,12 @@ static int load_backup(backup *b, const option *keys, const unsigned *sum) {
             n = layouts[l];
     if (fclose(f) || !ok || !n || b->magic != BACKUP_MAGIC) return 0;
     int old = n == OLD_SLOTS;
+#if !M1PLUS
     if (n == NIGHT_SLOTS) {
         unsigned tag = b->value[n];
         if (tag == MOTION_OFF || tag == MOTION_ON) b->value[n++] = tag == MOTION_ON ? 2 : 1;
     }
+#endif
     if (n < SLOTS) memset(b->value + n, 0, sizeof b->value - n * sizeof *b->value);
     for (int i = 0; i < n; ++i)
         if (b->value[i] && (!valid(&keys[i], b->value[i] - 1) ||
@@ -328,8 +366,9 @@ int settings_transfer(void *ctx, event_t *event) {
             return 0;
         int ok =
             (!missing || *__errno_location() == 2 /* ENOENT */) && config_transfer(keys, &b, 0);
-        /* Keep the older export readable unless it needs a centred Classic layout. */
         unsigned bytes = sizeof b;
+#if !M1PLUS
+        /* Keep the older export readable unless it needs a centred Classic layout. */
         if (b.value[MOTION_SLOTS] <= 1) {
             bytes = 8 + MOTION_SLOTS * sizeof *b.value;
             b.checksum = hash_bytes(sum[LAYOUTS - 3], (const unsigned char *)b.value,
@@ -337,6 +376,7 @@ int settings_transfer(void *ctx, event_t *event) {
             if (b.value[NIGHT_SLOTS])
                 b.value[NIGHT_SLOTS] = b.value[NIGHT_SLOTS] == 2 ? MOTION_ON : MOTION_OFF;
         } else
+#endif
             b.checksum =
                 hash_bytes(sum[LAYOUTS - 1], (const unsigned char *)b.value, sizeof b.value);
         if (ok && card_mounted() && g_usblink_status != 2) {

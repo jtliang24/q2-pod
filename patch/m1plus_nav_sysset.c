@@ -105,4 +105,19 @@ int ringnav_systemset(void *win, void *ctx) {
                 widget_set_visible(widget_get_child(view, i), 0, 0);
     return result;
 }
+/* Backup & Reset (reset_page): Export Settings and Import Settings (settings_backup.c) above V2.3's
+ * two rows, which its page binds by name, so their place is free. No Run Setup Again: Setup is
+ * unported. */
+int ringnav_reset(widget_t *win, void *ctx) {
+    int result = stock_reset_trampoline(win, ctx);
+    widget_t *view = win ? widget_lookup(win, "reset_scrollview", 1) : (void *)0;
+    if (view && widget_count_children(view) == 2) {
+        widget_set_text_utf8(list_row(view, 0, settings_transfer, 0), tr("Export Settings"));
+        widget_set_text_utf8(list_row(view, 0, settings_transfer, (void *)1),
+                             tr("Import Settings"));
+        widget_restack(widget_get_child(view, 2), 0);
+        widget_restack(widget_get_child(view, 3), 1);
+    }
+    return result;
+}
 #endif
