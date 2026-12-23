@@ -7,6 +7,14 @@ Upstream's changes are in that file.
 
 - **2.0.7-m1.1**:
   - Playlists: holding a playlist's cover and choosing **Import Playlists** asks and imports. It closed the covers and did nothing.
+  - Playlists: hold a playlist and choose **Repair Playlist** to find songs whose files you moved or renamed. Run **Update Local Music** first.
+  - Library: after **Update Local Music** or **Scan Folders**, a favourite whose file you moved finds its song again. The 2.0.0-m1.1 notes said so, but it didn't work until now.
+  - System: **Reset Settings** is **Backup & Reset**, with **Export Settings** and **Import Settings**. The backup is `M1 Plus Settings.q2` at the top of the card. It leaves out volume, sound output, Wi-Fi, Bluetooth, accounts, the lamp, Auto Scan, automatic time, library sort order and CD settings, and the M1 doesn't take a Q2's.
+  - Covers: a very large picture, or an Ogg file with very large artwork, is read outside the player, which it could end. If there isn't enough memory for it, the song shows no cover.
+  - Playback: **Play Next** no longer leaves the replaced song's file open in the player. A stop just after a song change no longer frees that song twice.
+  - Battery: the queue and a long track's place are saved when the last low-battery message opens.
+  - Card apps: an app that asks for a queue of web addresses, which the M1 can't play yet, no longer hangs the player. The App Store no longer shows **Themes**, as the M1 has no theme picker.
+  - Security: names of files on the card, and of a CD's album and songs, can't run as commands. Long names and bad replies from the CD databases, too-long Tidal addresses and odd AirPlay cover names no longer reach the player's fixed buffers. A CD whose title or artist is over 63 bytes gets no cover from MusicBrainz.
 
 - **2.0.5-m1.1**:
   - Q2 Pod 2.0.5 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.0 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
