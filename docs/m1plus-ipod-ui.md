@@ -251,7 +251,9 @@ Each feature follows the same steps:
    Implemented and gated on Nov 7 (progress §69; plan `.plan/phase4-5.md`):
    - **Entry pages:** `library_page_open` is the complete Library (upstream's order, V2.1's categories bound to its
      Home card click `0x535780` by its Home ids, then CD Ripper and Update Local Music); `streaming_open` is
-     Streaming (native Tidal and HiFi Music, then the payload's services and Configuration).
+     Streaming (native Tidal and HiFi Music, then the payload's services and Configuration). Show in Library
+     (Display) hides the Library's rows upstream can hide; a hidden row is not made. Favourites (Home id 10),
+     Hi-Res and Long Songs start hidden.
    - **The asset:** `home_page.bin` drops V2.1's grid, dots and playing strip, keeping the serial-error label;
      the Q2's Home lists and a portrait carousel take their place. V2.1's initializer and refresh still run:
      their returns with the grid gone are pinned (`m1plus_ipod.json` `home`), the playing strip's pointer-up

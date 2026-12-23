@@ -947,7 +947,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 43
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 44
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     # 405: V2.1's 404 and V2.3's playlist_sort_time (the sort dialog's Time added); every other key and value is V2.1's

@@ -107,27 +107,37 @@ int library_page_open(void *ctx, event_t *event) {
     char path[sizeof st.media_root];
     /* Apps shows while it lists an app (addon_apps_sync, as the page comes back on top or an App
      * Store job ends) */
-    int media[AUDIOBOOKS], scrobbles = scrobble_ready(0), apps = !pod_value(POD_HIDE_APPS),
-                           store = !pod_value(POD_HIDE_STORE), games = !pod_value(POD_HIDE_GAMES);
+    int media[AUDIOBOOKS], scrobbles = !pod_value(POD_HIDE_SCROBBLES) && scrobble_ready(0),
+                           apps = !pod_value(POD_HIDE_APPS), store = !pod_value(POD_HIDE_STORE),
+                           games = !pod_value(POD_HIDE_GAMES);
+    /* 8 rows are always there; these show unless Show in Library hides them */
     int libs = apps || games ? addon_libs() : 0,
-        n = 16 + scrobbles + (apps && libs > 0) + (games && addon_games_last() > 0) + store;
-    for (int k = 0; k < AUDIOBOOKS; k++) n += media[k] = media_find(k + 1, path);
+        n = 8 + scrobbles + (apps && libs > 0) + (games && addon_games_last() > 0) + store;
+    n += !pod_value(POD_HIDE_GENRES) + !pod_value(POD_HIDE_ERA) + !pod_value(POD_HIDE_FAV) +
+         !pod_value(POD_HIDE_RATINGS) + !pod_value(POD_HIDE_ADDED) + !pod_value(POD_HIDE_RECENT) +
+         !pod_value(POD_HIDE_PLAYED) + !pod_value(POD_HIDE_HIRES) + !pod_value(POD_HIDE_LONG);
+    for (int k = 0; k < AUDIOBOOKS; k++)
+        n += media[k] = !pod_value(POD_HIDE_PODCASTS + k) && media_find(k + 1, path);
     void *view = page_list(st.lib_page, st.lib_page, 0, "Library", n, LIB_PITCH);
     library_row(view, "local_shuffle", shuffle_menu, 0, "Shuffle", 1);
     m1_native_row(view, "songer", "6", "Artists");
     m1_native_row(view, "album", "5", "Albums");
     m1_native_row(view, "songsort", "3", "All Songs");
-    m1_native_row(view, "genre", "7", "Genres");
-    library_row(view, "local_era", era_menu, 0, "Era", 1);
+    if (!pod_value(POD_HIDE_GENRES)) m1_native_row(view, "genre", "7", "Genres");
+    if (!pod_value(POD_HIDE_ERA)) library_row(view, "local_era", era_menu, 0, "Era", 1);
     m1_native_row(view, "playlist", "14", "Playlists");
-    library_row(view, "local_fav", ratings_menu, 0, "Ratings", 1);
-    m1_native_row(view, "recentadd", "13", "Recently Added");
-    m1_native_row(view, "recent", "12", "Recently Played");
-    library_row(view, "local_frequentplay", most_played, 0, "Most Played", 1);
+    /* V2.3's My Fav list, as Home's Shortcut opens it */
+    if (!pod_value(POD_HIDE_FAV)) m1_native_row(view, "local_fav", "10", "Favourites");
+    if (!pod_value(POD_HIDE_RATINGS)) library_row(view, "local_fav", ratings_menu, 0, "Ratings", 1);
+    if (!pod_value(POD_HIDE_ADDED)) m1_native_row(view, "recentadd", "13", "Recently Added");
+    if (!pod_value(POD_HIDE_RECENT)) m1_native_row(view, "recent", "12", "Recently Played");
+    if (!pod_value(POD_HIDE_PLAYED))
+        library_row(view, "local_frequentplay", most_played, 0, "Most Played", 1);
     /* no Frequent (V2.3's "many", 11): Most Played is its list, from every listen (upstream 1.7.3,
      * home.c) */
-    m1_native_row(view, "hr", "9", "Hi-Res");
-    library_row(view, "local_longsongs", long_songs, 0, "Long Songs", 1);
+    if (!pod_value(POD_HIDE_HIRES)) m1_native_row(view, "hr", "9", "Hi-Res");
+    if (!pod_value(POD_HIDE_LONG))
+        library_row(view, "local_longsongs", long_songs, 0, "Long Songs", 1);
     for (int k = 0; k < AUDIOBOOKS; k++)
         if (media[k]) library_row(view, icons[k], media_click, (void *)(long)(k + 1), MEDIA[k], 1);
     /* after the card's other media, as upstream's Library has them (1.8.9, home.c

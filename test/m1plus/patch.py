@@ -17197,7 +17197,7 @@ icon,label,into=parts(long)
 assert m.nodes[icon]['image']=='local_longsongs' and m.nodes[label]['text']=='Long Songs'
 assert [k for k in kids if not m.nodes[k].get('visible',1)]==[stock[7],kids[15],kids[16]]  # Frequent, and Apps and Games with no card app or game for them
 # The stock click reads the button's original name. It opens Home's Favourites list.
-if is_m1plus: not_ported("2.0.6 Library's Favourites row (V1.39's stock click; the M1's Library is m1plus_nav_library.c)")
+if is_m1plus: not_ported("2.0.6 Favourites row's V1.39 stock click (m1_entry_pages checks the M1's row)")
 else:
     fav=m.node('button','6'); m.word(fav+0x10,m.string('6')); m.nodes[stock[6]]['children']=[fav]
     nav=m.handlers[syms['navigator_to_with_context']]; m.mock('navigator_to_with_context')
@@ -17313,6 +17313,8 @@ if not is_m1plus:
     assert cm.handler(cbutton,O['EVT_CLICK'])==(syms['stock_search'],0); passed()
 else: not_ported('1.7.0 Classic Library Search row')
 
+LIBRARY_HIDES=['HIDE'+k for k in ('GENRES','ERA','FAV','RATINGS','ADDED','RECENT','PLAYED','HIRES','LONG','PODCASTS','AUDIOBOOKS',
+                                  'APPS','GAMES','STORE','SCROBBLES')]  # Show in Library's keys, in its rows' order
 def m1_entry_pages():
     # M1 Plus: Home's Library and Streaming rows (ipod-ui 4.5) open the payload's pages, V2.3 having neither: the
     # Library's rows in upstream's order, V2.3's own categories bound to its Home card click (0x535780) by their
@@ -17321,14 +17323,21 @@ def m1_entry_pages():
     def library(**config):
         m=ShuffleMachine(); m.top=m.node('window','home_page'); m.stack=[m.top]; m.config.update(config)
         return m
-    m=library(); m.card=[('Podcasts',4),('Photos',4),('Videos',4)]  # Videos (1.9.0) and Photos (2.0.0) are no media rows
+    def library_view(m):
+        m.page=m.top; view=m.find('scroll_view'); rows=m.nodes[view]['children']
+        labels=[m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]
+        # virtual_h counts the rows shown: Apps and Games with nothing for them are made, invisible
+        assert m.nodes[view]['virtual_h']==64*sum(m.nodes[r].get('visible',1) for r in rows),(m.nodes[view]['virtual_h'],labels)
+        return view,rows,labels
+    # Favourites, Hi-Res and Long Songs start hidden (upstream 2.0.6); shown here
+    shown={'HIDEFAV':'0','HIDEHIRES':'0','HIDELONG':'0'}
+    m=library(**shown); m.card=[('Podcasts',4),('Photos',4),('Videos',4)]  # Videos (1.9.0) and Photos (2.0.0) are no media rows
     assert m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)==0; page=m.top
     assert m.nodes[page]['name']=='library_page' and m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==page
-    m.page=page; view=m.find('scroll_view'); rows=m.nodes[view]['children']
+    view,rows,labels=library_view(m)
     lv=m.get(view+O['W_PARENT']); assert m.nodes[lv]['item_height']==64
     assert 'Library' in m.texts()
-    labels=[m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]
-    base=['Shuffle','Artists','Albums','All Songs','Genres','Era','Playlists','Ratings',
+    base=['Shuffle','Artists','Albums','All Songs','Genres','Era','Playlists','Favourites','Ratings',
           'Recently Added','Recently Played','Most Played','Hi-Res','Long Songs']  # no Frequent: Most Played is its list (1.7.3)
     assert labels==base+['Podcasts','Apps','Games','App Store','Composers','CD Ripper','Update Local Music'],labels
     # 1.8.9's regrouping: Apps (its page, addon_apps), hidden with no card app for it, and App Store, from System settings
@@ -17340,10 +17349,10 @@ def m1_entry_pages():
     assert [m.nodes[m.nodes[r]['children'][0]]['image'] for r in (apps,games,store)]==[
         'local_apps','local_games','local_store']
     # V2.3's Home ids (get_homemenu_showinfo's table at 0x980fd0), which its dispatcher indexes
-    native={'Artists':'6','Albums':'5','All Songs':'3','Genres':'7','Playlists':'14',
+    native={'Artists':'6','Albums':'5','All Songs':'3','Genres':'7','Playlists':'14','Favourites':'10',
             'Recently Added':'13','Recently Played':'12','Hi-Res':'9',
             'Composers':'8','CD Ripper':'15','Update Local Music':'2'}
-    assert [m.text(m.get(0x980fd0+4*int(i))) for i in native.values()]==['songer','album','mymusic','genre','playlist',
+    assert [m.text(m.get(0x980fd0+4*int(i))) for i in native.values()]==['songer','album','mymusic','genre','playlist','fav',
         'recentadd','recent','hr','composer','cdripper','sset_updatemusic']
     for row,title in zip(rows,labels):
         if title in native:
@@ -17359,14 +17368,16 @@ def m1_entry_pages():
     assert m.handler(stream_rows[0],O['EVT_CLICK'])==(syms['m1_home_click'],stream_rows[0]) and m.nodes[stream_rows[0]]['name']=='1'
     assert m.text(m.get(0x980fd0+4))=='tidal'
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==stream
-    m=library(TOKEN='tok'); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
+    m=library(TOKEN='tok',**shown); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
-    m.page=m.top; rows=m.nodes[m.find('scroll_view')]['children']
-    assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]==base+['Audiobooks','Apps','Games','App Store','Composers','Upload Scrobbles','CD Ripper','Update Local Music']; passed()
-    m=library(HIDEAPPS='1',HIDEGAMES='1',HIDESTORE='1')  # Appearance's Library switches
+    assert library_view(m)[2]==base+['Audiobooks','Apps','Games','App Store','Composers','Upload Scrobbles','CD Ripper','Update Local Music']; passed()
+    m=library()  # untouched switches: no Favourites, Hi-Res or Long Songs
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
-    m.page=m.top; rows=m.nodes[m.find('scroll_view')]['children']
-    assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in rows]==base+['Composers','CD Ripper','Update Local Music']; passed()
+    assert library_view(m)[2]==[l for l in base if l not in ('Favourites','Hi-Res','Long Songs')]+['Apps','Games','App Store','Composers','CD Ripper','Update Local Music']; passed()
+    # Show in Library's every switch off, over a card and account that would list each row
+    m=library(TOKEN='tok',**{k:'1' for k in LIBRARY_HIDES}); m.card=[('Podcasts',4),('Audiobooks',4)]
+    m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
+    assert library_view(m)[2]==['Shuffle','Artists','Albums','All Songs','Playlists','Composers','CD Ripper','Update Local Music']; passed()
 if is_m1plus: m1_entry_pages()
 def home_tap(m,w):
     """A click event whose target is w, as AWTK's image dispatches it."""
@@ -24448,11 +24459,17 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     assert switch_image(m,rows[6])=='switch_off'
     assert click(6)==[(1,'Q2POD','SAMPLERATE')] and switch_image(m,rows[6])=='switch_on'
     assert click(6)==[(0,'Q2POD','SAMPLERATE')] and switch_image(m,rows[6])=='switch_off'
-    # Show in Library: the Library's Apps, Games and App Store rows, saved as Q2POD HIDEAPPS, HIDEGAMES and HIDESTORE
+    # Show in Library: every Library row upstream can hide (hides[]), saved as Q2POD HIDE*; Favourites, Hi-Res and Long
+    # Songs start hidden
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=5)
-    assert texts()==['Apps','Games','App Store'],texts()
-    for i,key in ((0,'HIDEAPPS'),(1,'HIDEGAMES'),(2,'HIDESTORE')):
-        for value in (1,0): assert click(i)==[(value,'Q2POD',key)],(key,value,texts()[i])
+    names=['Genres','Era','Favourites','Ratings','Recently Added','Recently Played','Most Played','Hi-Res','Long Songs',
+           'Podcasts','Audiobooks','Apps','Games','App Store','Upload Scrobbles']
+    assert texts()==names,texts()
+    for i,(name,key) in enumerate(zip(names,LIBRARY_HIDES)):
+        off=name in ('Favourites','Hi-Res','Long Songs')
+        assert switch_image(m,rows[i])==('switch_off' if off else 'switch_on'),name
+        for value in ((0,1) if off else (1,0)):
+            assert click(i)==[(value,'Q2POD',key)] and switch_image(m,rows[i])==('switch_off' if value else 'switch_on'),(key,value)
     passed()
     # Cover Flow's rows: Artist View cycles Cover Flow, List and Grid (Q2POD ARTISTCF); Refresh Cover Flow drops both
     # art caches' folders and the image cache, with a toast, and saves nothing.

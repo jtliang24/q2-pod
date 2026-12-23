@@ -132,10 +132,8 @@ int ringnav_display(void *win, void *ctx) {
         home_visibility();
         return result;
     }
-    if (sub == DISPLAY_SHOW_LIBRARY) { /* the Library's Apps, Games and App Store rows (1.8.9) */
-        pod_row(view, POD_HIDE_APPS, ICON_DISPLAY);
-        pod_row(view, POD_HIDE_GAMES, ICON_DISPLAY);
-        pod_row(view, POD_HIDE_STORE, ICON_DISPLAY);
+    if (sub == DISPLAY_SHOW_LIBRARY) { /* the Library's rows that can be hidden (hides[]) */
+        for (unsigned i = 0; i < sizeof hides; ++i) pod_row(view, hides[i], ICON_DISPLAY);
         return result;
     }
     /* Controls: the volume knob's role (read by knob_nav_active) and Navigation's direction, Hold

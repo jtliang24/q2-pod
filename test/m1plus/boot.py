@@ -225,7 +225,8 @@ def start(image, out, seconds, sn_addr, net_addr, trace='', home_menu='', card=N
     # followed by |, as save_menu_file 0x4d820c writes them; V2.3's default drops HiFi Music's 0).
     # Knob: Volume, so the walk starts on V2.3's own knob; it turns Knob: Navigation on itself (patch.py has the default).
     # The media walk's Library steps go back and hold with Previous, so it starts in Navigation (the M1's default).
-    (root/'mnt/data/config.ini').write_text(f'[SYSSET]\nLANGUAGE=2\n[Q2POD]\nKNOB={CARD_KNOB if card else 0}\n' + IPOD_CLASSIC + home + (f'[MAIN]\nHOMEMENU={home_menu}\n' if home_menu else ''))
+    # With its card, Long Songs and Hi-Res are shown, as LIBRARY_WALK's rows count on (they start hidden).
+    (root/'mnt/data/config.ini').write_text(f'[SYSSET]\nLANGUAGE=2\n[Q2POD]\nKNOB={CARD_KNOB if card else 0}\n' + ('HIDELONG=0\nHIDEHIRES=0\n' if card else '') + IPOD_CLASSIC + home + (f'[MAIN]\nHOMEMENU={home_menu}\n' if home_menu else ''))
     if BATTERY_UV:
         (root/'sys/class/power_supply/battery').mkdir(parents=True, exist_ok=True)
         (root/'sys/class/power_supply/battery/voltage_now').write_text(f'{BATTERY_UV}\n')

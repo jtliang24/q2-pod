@@ -946,7 +946,7 @@ M1PLUS_PORTS = {
 #   PINYIN_APPENDS, CUE_SORT_PATHS, SORT_DIGITS, DIRECTORY_STRINGS, DIRECTORY_FREE, M3U_STRINGS and QUEUE_ROWS' size
 #     load: V1.39's library and queue speed-ups, none of their code pinned on V2.3.
 #   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link).
-#   LABELS' local_fav and fav (Favourites): not M1_LABELS', as the M1's Library has no Favourites row.
+#   LABELS' local_fav (Favourites): V2.3 has no such key; its fav is in M1_LABELS.
 #   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join;
 #     nothing makes its /run/q2-wifi-first (Smart Wi-Fi is unported).
 #   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
@@ -2233,7 +2233,7 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     'msg_playlistfull', 'powerm_deep_off', 'replaygain_track', 'system_time', 'netservice_wifitrans', 'system_keylock',
     'reset_initset', 'reset_factory', 'screenlock_timeshow', 'screenlock_about', 'screenlock_info1',
     'screenlock_info3', 'about_sn', 'about_version', 'msg_poweroff', 'genre', 'player_era', 'batch_addplaylist',
-    'msg_importplaylist', 'scan_startscan', 'msg_lowarn', 'msg_actionnotsupport', 'system_reset'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
+    'msg_importplaylist', 'scan_startscan', 'fav', 'msg_lowarn', 'msg_actionnotsupport', 'system_reset'}) + tuple((k.encode(), o.encode(), n.encode()) for k, o, n in (
     ('sset_powermanager', 'Idle', 'Power'), ('sset_prove', '技术证明', 'Certification'),
     ('sset_carmode', 'In-Vehicle mode', 'In-Vehicle Mode'),  # Power's row (LABELS' system_carmode)
     # Controls' Double Tap row (m1plus_nav_display.c), either GPIO's name, short enough to read whole before its switch
