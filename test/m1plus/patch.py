@@ -24346,11 +24346,14 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
                for l in labels),[(m.nodes[l]['text'],m.nodes[l].get('hscroll_label_set_only_focus'),m.nodes[l].get('hscroll_label_set_xoffset')) for l in labels]
     passed()
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=2)
-    assert texts()==['Artist View: Cover Flow','Playlist View: Cover Flow','Sort: Album','Refresh Cover Flow','Fast Navigation','Scan Song Durations','Position Bar']  # 1.6.7's names, 1.8.0's Playlist View (Cover Flow by default since 2.0.0), 1.8.4's Sort, 1.8.0's and 1.8.1's switches, 1.8.4's bar
-    assert icons==['pset_covermode','pset_covermode','pset_covermode','system_update','pset_covermode','pset_covermode','pset_covermode'] and m.nodes[m.settings_view]['children']==rows
+    assert texts()==['Artist View: Cover Flow','Playlist View: Cover Flow','Sort: Album','Refresh Cover Flow','Fast Navigation','Scan Song Durations','Position Bar',
+        'Hide Duplicate Albums','Hide Duplicate Songs','Log Failed Artwork']  # 1.6.7's names, 1.8.0's Playlist View (Cover Flow by default since 2.0.0), 1.8.4's Sort, 1.8.0's and 1.8.1's switches, 1.8.4's bar, 1.9.1's three
+    assert icons==['pset_covermode']*3+['system_update']+['pset_covermode']*6 and m.nodes[m.settings_view]['children']==rows
     assert switch_image(m,rows[4])=='switch_off'  # Fast Navigation: off unless the key is 1
     assert switch_image(m,rows[5])=='switch_on'  # Scan Song Durations: SEED's on
     assert switch_image(m,rows[6])=='switch_off'  # Position Bar: off until turned on
+    # Hide Duplicate Albums and Songs: on unless the key is 0; Log Failed Artwork: off unless it is 1
+    assert [switch_image(m,r) for r in rows[7:]]==['switch_on','switch_on','switch_off']
     # Playlist View (Q2POD PLAYLISTCF), a value row as Artist View is: Cover Flow, then List, and back
     assert click(1)==[(0,'Q2POD','PLAYLISTCF')] and texts()[1]=='Playlist View: List'
     assert click(1)==[(1,'Q2POD','PLAYLISTCF')] and texts()[1]=='Playlist View: Cover Flow'
@@ -24489,9 +24492,11 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     # Position Bar (1.8.4): a switch saved as Q2POD CFPOSITION
     assert click(6)==[(1,'Q2POD','CFPOSITION')] and switch_image(m,rows[6])=='switch_on'
     assert click(6)==[(0,'Q2POD','CFPOSITION')] and switch_image(m,rows[6])=='switch_off'; passed()
-    assert len(rows)==7,texts()  # no rows of 1.9.1's three: off, as their keys are unset
-    not_ported("1.9.1 Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork rows (the M1's own Display "
-               "page, m1plus_nav_display.c; off unless CFDUPALBUMS, CFDUPSONGS or CFARTLOG is 1)")
+    # Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork (1.9.1): Q2POD CFDUPALBUMS, CFDUPSONGS, CFARTLOG
+    for i,key,first in ((7,'CFDUPALBUMS',0),(8,'CFDUPSONGS',0),(9,'CFARTLOG',1)):
+        for value in (first,1-first):
+            assert click(i)==[(value,'Q2POD',key)] and switch_image(m,rows[i])==('switch_on' if value else 'switch_off'),(key,value)
+    passed()
 if is_m1plus:
     # Item 78 A: V2.3's rows own their icon directly. A pick and a reopened page must have
     # exactly one filled mark, including the saved THEME=1 (Modern, not unported Classic).

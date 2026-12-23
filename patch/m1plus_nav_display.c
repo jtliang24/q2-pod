@@ -25,7 +25,7 @@ static int double_tap_click(void *label, event_t *event) {
  * Theme, Light Mode, Accent, Home Screen (2.0.7's page: Layout, Shortcut, Show Folder and Show
  * Streaming), Battery (4.5), Now Playing, the sample rate and Show in Library, Theme opening the built-ins' page (1.6.7; Minimal and Modern, Classic is unported);
  * Coverflow Artist Albums, Playlist View, Coverflow Sort, Refresh Coverflow, Fast Navigation, Scan
- * Song Durations and Position Bar. Controls is System's row (m1plus_nav_sysset.c), as
+ * Song Durations, Position Bar, Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork. Controls is System's row (m1plus_nav_sysset.c), as
  * upstream 1.6.4's, on the same page: the volume knob's two rows in the wheel's place, Hold Return,
  * Buttons Lock (V2.3's keylock_page) and Double Tap to Turn On in Wake's place. No Corners (the
  * glass is square), no Centred Now Playing row here, no Wheel QS or Wheel Sensitivity (no wheel),
@@ -108,6 +108,10 @@ int ringnav_display(void *win, void *ctx) {
         /* Position Bar (1.8.4): a switch; on, coverflow_position.c's strip under the captions shows
          * while browsing */
         pod_rows(win, VIEW_DISPLAY, POD_CF_POSITION, 1, cf_icons);
+        /* 1.9.1's three: Hide Duplicate Albums and Songs, then Log Failed Artwork, upstream's order
+         * (their ids are Log first) */
+        pod_rows(win, VIEW_DISPLAY, POD_CF_DUP_ALBUMS, 2, cf_icons);
+        pod_rows(win, VIEW_DISPLAY, POD_CF_ART_LOG, 1, cf_icons);
         return result;
     }
     if (sub == DISPLAY_APPEARANCE) {

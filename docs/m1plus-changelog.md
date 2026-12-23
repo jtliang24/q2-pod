@@ -15,6 +15,7 @@ Upstream's changes are in that file.
   - Playback: **Play Next** no longer leaves the replaced song's file open in the player. A stop just after a song change no longer frees that song twice.
   - Battery: the queue and a long track's place are saved when the last low-battery message opens.
   - Power: **Full Charge Once**, under Charge Limit, charges past the limit until you unplug.
+  - Cover Flow: **Display → Cover Flow** has **Hide Duplicate Albums**, **Hide Duplicate Songs** and **Log Failed Artwork**. The first two are on by default, as before.
   - Library: **Display → Appearance → Show in Library** now lists every row that can be hidden, and the Library has a **Favourites** row. **Favourites**, **Hi-Res** and **Long Songs** start hidden, so turn them on there.
   - Screen: the screen dims for the last 3 seconds before it turns off. A touch then only wakes it; the knob and buttons wake it and do their usual action.
   - Chapters: the program that reads a file's chapters has a memory limit, so a very large cover in the file can't use up the player's memory.
