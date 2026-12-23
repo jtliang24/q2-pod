@@ -4786,7 +4786,6 @@ if not is_m1plus:  # M1 Plus: M1PLUS_PORTS MORE_ARTIST_ROW is unported
     page,cls,r=m.opened[-1]
     assert page=='localmusic/artistinfo_page' and cls==0xf001 and r!=row and m.text(m.get(r+O['REC_ARTIST']))=='Band'
     assert m.get(r+O['REC_PATH'])==m.get(row+O['REC_PATH']) and m.text(m.get(row+O['REC_ARTIST']))=='Artist'; passed()
-else: not_ported("Now Playing More's Artist info by album artist (MORE_ARTIST_ROW)")
 
 SONG_MENU=['Play Next','Add to Queue','Add to Favourites','Add to Playlist','Go to Album','Go to Artist']
 # Now Playing targets the queue even when the last browsed list has unrelated rows.
@@ -4832,6 +4831,23 @@ for action,page in ((6,'albuminfo_page' if is_m1plus else 'playerjumpinfo_page')
         shown=m.items(m.get(syms['p_deque_showlist'])); assert m.opened[-1][1]==(len(shown)-1)<<16|O['CLASS_ALBUMS']
         assert m.text(m.get(shown[-1]+O['REC_ALBUM']))==m.text(m.get(playing+O['REC_ALBUM']))
     passed()
+# M1 Plus: V2.3's album_page reads the album artist from the record itself under Album Artist (loadAlbumList
+# 0x4eefa0, +0x24), which a folder play's record lacks: Go to Artist hands it a copy naming the row's album artist,
+# else the playing file's, else the track artist; the queue's row is left as it was.
+if is_m1plus:
+    class Opened(list):  # the page's record as its init reads it: a copy on the caller's stack
+        def append(self,o):
+            if o[0]=='album_page': self.read=[self.m.text(self.m.get(o[2]+O[k])) for k in ('REC_ARTIST','REC_ALBUM_ARTIST','REC_PATH')]
+            super().append(o)
+    for own,parsed,want in ((None,'Band','Band'),('Own','Band','Own'),(None,'','Artist')):
+        m=playing_menu(); m.config['ARTISTCF']='0'; m.word(syms['artist_type'],1); m.opened=Opened(); m.opened.m=m
+        row=m.items(m.get(syms['mcl_pdeqplaylist']))[1]
+        if own: m.word(row+O['REC_ALBUM_ARTIST'],m.string(own))
+        id3=syms['g_play_id3_info']; m.u.mem_write(id3,b'/p/B\0'); m.u.mem_write(id3+O['ID3_ALBUM']+O['MUSIC_INFO_ALBUM_ARTIST'],parsed.encode()+b'\0')
+        before=bytes(m.u.mem_read(row,O['REC_SIZE']))
+        m.run(7); assert m.opened[-1][:2]==('album_page',O['CLASS_ARTISTS']) and m.opened[-1][2]!=row
+        assert m.opened.read==[want,want,'/p/B'],m.opened.read
+        assert bytes(m.u.mem_read(row,O['REC_SIZE']))==before; passed()
 for stage in ('open','action'):
     for change in ('advance','replace','resize','other','song','cue','stream'):
         m=playing_menu(); m.press(100)

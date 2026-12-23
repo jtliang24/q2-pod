@@ -358,9 +358,17 @@ static void *artist_row(void *r, unsigned *row) {
     if (!r || I(artist_type, 0) != 1) return r;
     const char *aa = P(r, REC_ALBUM_ARTIST);
     if (!aa || !*aa) aa = now_tag(r, REC_ALBUM_ARTIST);
+#if M1PLUS
+    /* V2.3's album_page reads REC_ALBUM_ARTIST itself (loadAlbumList), which a folder record
+     * lacks: with no album artist at all, the track artist's albums */
+    if (!aa || !*aa) aa = P(r, REC_ARTIST);
+#endif
     if (!aa || !*aa) return r;
     memcpy(row, r, REC_SIZE);
     P(row, REC_ARTIST) = (void *)aa;
+#if M1PLUS
+    P(row, REC_ALBUM_ARTIST) = (void *)aa;
+#endif
     return row;
 }
 /* Artist info's playing row (tools/build.py MORE_ARTIST_ROW), as Go to Artist's. */
