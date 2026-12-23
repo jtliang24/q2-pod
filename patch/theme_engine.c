@@ -462,7 +462,7 @@ int ipod_light(void) {
     return light_on(&themes[st.theme], v);
 }
 /* The Theme picker's rows, by stored THEME: Minimal, Modern, Classic, Classic Modern. Status Bar's
- * values are its first three. */
+ * values are its first three, on the M1 its two (tools/m1plus.py m1_themes masks Classic's). */
 #if M1PLUS
 const unsigned char theme_rows[] = { 0, 1 };
 #else

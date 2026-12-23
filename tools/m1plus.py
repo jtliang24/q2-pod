@@ -2042,6 +2042,10 @@ def m1_themes():
         t['cf.thumb'] = 0  # raw-wheel Cover Flow is unported on the M1 volume knob
         if theme.ANIMS[t['motion.coverflow.anim']] == 'split':
             t['motion.coverflow.ms'] = 0  # window_split.c's animator is unported
+        # Status Bar's names stay four, as Export Settings takes a stored 3; its row takes the first three, and a stored
+        # 3 (Classic, unported) reads as the theme's own (theme_engine.c theme_rows has no third theme)
+        for o in t['opts']:
+            if o.get('key') == 'STATUSBAR': o['values'] = 0b0111
     # 1.8.9's flat look (patch/flat.c, np_marks.c): Modern's own pages, prompts, hold menu, volume panel and Home pane in
     # flat painters. Laid out on the Q2's 375x320 screen and its statusbar_dialog, its flat_ images not in the M1's
     # rootfs (the M1 takes no theme art): not ported in this step (docs/m1plus-unported.md), so the M1's Modern keeps

@@ -24584,6 +24584,17 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     assert switch_image(m,rows[6])=='switch_off'
     assert click(6)==[(1,'Q2POD','SAMPLERATE')] and switch_image(m,rows[6])=='switch_on'
     assert click(6)==[(0,'Q2POD','SAMPLERATE')] and switch_image(m,rows[6])=='switch_off'
+    # Status Bar's look (IPOD STATUSBAR, theme_engine.c bar_theme): the theme's own, Minimal or Modern. A stored 3,
+    # Classic (unported), is the theme's own too, its key untouched.
+    for t in ('0','1'):
+        def look(config,name='bar_theme',t=t):
+            CONFIG.clear(); CONFIG.update(config,THEME=t); d=Machine(); CONFIG.clear()
+            at=d.call(address=payload_syms[name],args=(0,0,0,0),gap=0)
+            assert not [c for c in d.calls if c[0]=='write_int_config']; return at
+        built=[look({},'theme',i) for i in '01']; own=built[int(t)]
+        for stored,want in (({},own),({'STATUSBAR':'0'},own),({'STATUSBAR':'1'},built[0]),({'STATUSBAR':'2'},built[1]),({'STATUSBAR':'3'},own)):
+            assert look(stored)==want,(t,stored,hex(look(stored)))
+        passed()
     # Show in Library: every Library row upstream can hide (hides[]), saved as Q2POD HIDE*; Favourites, Hi-Res and Long
     # Songs start hidden
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=5)
