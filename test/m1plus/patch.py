@@ -23873,6 +23873,11 @@ if is_m1plus:
     assert p.press()==(11,[]); p.rounded=[]; p.paint(p.switch); assert p.rounded
     assert p.call(O['KEY_PREV'])==11 and p.left()==(1,3601) and p.nodes[p.top]['_edit_field']==1
     assert p.press()==(11,[]) and p.press()==(11,[p.switch]) and p.left()==(0,0) and not p.nodes[p.times]['visible']; passed()
+    # In Light Mode a field's frame is light, on V2.3's dark panel, and the row's dark.
+    p=built_with(SleepMachine,dict(LIGHT='1'),1,60).open(TIMER)
+    def frame(w): p.rounded=[]; p.paint(w); return {r['color'] for r in p.rounded}
+    seen=[frame(p.hour)]; p.press(); p.press(); seen.append(frame(p.switch))
+    assert all(seen) and all((c&255)>200 for c in seen[0]) and all((c&255)<60 for c in seen[1]),seen; passed()
     # A running timer: changed, it counts from the new time; in its last minute (00:00) a look at the page doesn't end it.
     p=SleepMachine(1,1830).open(TIMER); assert p.press()==(11,[]) and p.call()==11 and p.left()==(1,1860)
     p=SleepMachine(1,44).open(TIMER); p.emit(p.top,O['EVT_WINDOW_FOREGROUND']); p.emit(p.named('btn_return0'),O['EVT_CLICK'])
