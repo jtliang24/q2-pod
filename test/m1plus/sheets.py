@@ -15,7 +15,7 @@ Each sheet writes into OUT_DIR/<sheet>/:
   theme  Theme and Appearance with V2.3's real renderer and input: the picker's marks, the preset tap's saved keys, the
          focus pills (one run of about three minutes; --record-only keeps the captures without the checks)
   settings  the settings pages in each theme, dark and Light: System, Display and its end, Controls, Screen Rotation's
-         and Theme's pickers, Configuration and Erase's armed confirm, and Coverflow (four runs of about two minutes)
+         and Theme's pickers, Configuration, and Coverflow (four runs of about two minutes)
   power  Power, Sleep Timer off, on, set by the knob to 1:05 and on its switch's row, and Power with it running, then its
          end; in each theme, dark and Light (four runs of about two minutes)
   pages  Appearance and its Status Bar, Now Playing and Light Mode pages, and Night Shift's, each Auto's first time open;
@@ -163,10 +163,11 @@ def np(s, out):
 
 def pill(shot, y, height=72):
     """Compare top and bottom scanline widths through the actual focus fill."""
-    # Graphite's solid card: read its width at each scanline, excluding icons and labels.
+    # The solid focus card: read its width at each scanline, excluding icons and labels. With no row given it is
+    # the commonest colour off the page's black, whatever the accent.
     if y is None:
         colors = collections.Counter(shot[i:i + 3] for i in range(30 * 320 * 4, len(shot), 4)
-                                     if 48 <= shot[i] <= 128 and shot[i] == shot[i + 1] == shot[i + 2])
+                                     if shot[i:i + 3] != b'\0\0\0')
         color = colors.most_common(1)[0][0]
         y = next(row for row in range(30, 480)
                  if sum(shot[4 * (row * 320 + x):4 * (row * 320 + x) + 3] == color
@@ -216,10 +217,14 @@ def theme(s, out):
             c = configparser.ConfigParser(); c.read_string(text)
             return dict(c['IPOD'])
         a, b, c = map(values, (before, modern, minimal))
-        assert {k: v for k, v in b.items() if a.get(k) != v} == {
-            'theme': '1', 'light': '1', 'home': '0', 'accent': '4', 'timetitle': '0'}
-        assert {k: v for k, v in c.items() if b.get(k) != v} == {
-            'theme': '0', 'light': '0', 'minimal_accent': '0', 'timetitle': '1', 'rounded': '1'}
+        # Each tap saves the look it leaves in that theme's look_N_ (theme_memory.c) and takes the chosen one's: its
+        # preset, or the look saved when it was left, here Minimal's with its Home.
+        def changed(old, new): return {k: v for k, v in new.items() if old.get(k) != v and not k.startswith('look_')}
+        assert changed(a, b) == {'theme': '1', 'light': '1', 'home': '0', 'accent': '4', 'timetitle': '0', 'rounded': '0',
+                                 'npcentred': '1'}, changed(a, b)
+        assert changed(b, c) == {'theme': '0', 'light': '0', 'home': '1', 'timetitle': '2', 'rounded': '1',
+                                 'npcentred': '0'}, changed(b, c)
+        assert 'look_0_' in b and 'look_1_' in c
         # Touch hides focus: one knob turn brings it back. Test both rows, then Appearance.
         shots = [(step('theme-focus', [boot.KNOB_UP]), 38)]
         shots.append((step('theme-second', [boot.KNOB_DOWN]), 110))
@@ -238,8 +243,8 @@ def theme(s, out):
 
 def settings(s, out):
     """The settings pages and V2.3's pickers in each theme, dark and Light: System (and its selection bar after a knob
-    turn), Display, Controls, Screen Rotation and Theme (and their focus frames), Streaming's Configuration with Erase's
-    confirm armed, and Coverflow (the aesthetics pass's review sheet)."""
+    turn), Display, Controls, Screen Rotation and Theme (and their focus frames), Streaming's Configuration,
+    and Coverflow (the aesthetics pass's review sheet)."""
     steps = [('system', boot.home_row(boot.SETTINGS) + ['wait 1500'] + boot.home_row(boot.SYSTEM, loaded=True)),
              ('system_knob', [boot.KNOB_DOWN]),  # the selection bar, its row's arrow
              ('display', boot.set_row(2)), ('display_end', boot.DOWN_LIST + ['wait 800']),
@@ -248,8 +253,7 @@ def settings(s, out):
              ('rotation', boot.set_row(0)), ('rotation_knob', [boot.KNOB_DOWN]),  # the picker's frame
              ('theme', boot.CHEVRON + ['wait 2000'] + boot.set_row(1)), ('theme_knob', [boot.KNOB_DOWN]),
              ('configuration', boot.CHEVRON + ['wait 2000'] + boot.CHEVRON + ['wait 2000'] + boot.CHEVRON + ['wait 2000'] +
-              boot.home_row(boot.STREAMING) + ['wait 2000'] + boot.page_row(5)),
-             ('erase_armed', boot.page_row(2)),  # one tap arms the confirm; only a second erases
+              boot.home_row(boot.STREAMING) + ['wait 2000'] + boot.page_row(2)),
              ('coverflow', boot.CHEVRON + ['wait 2000'] + boot.CHEVRON + ['wait 2000'] + boot.home_row(boot.COVERFLOW))]
     each_theme(s, out, steps, {'system': 6, 'controls': 6, 'system_end': 7, 'theme': 6, 'configuration': 12, 'coverflow': 12})
 
