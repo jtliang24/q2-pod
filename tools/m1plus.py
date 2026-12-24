@@ -2223,9 +2223,32 @@ def playlist_sort_dialog(data):
     check(encode(root) == data and len(fills) == 7, 'Unexpected playlist_sort_dialog')
     for props, key in fills: props[key] = '#00000000'
     return encode(root)
+# Likewise the rows of ⋯ and the queue, whose own fill is over Modern's bar (white text on paper in Light Mode). The
+# dialogs are black, so ⋯'s look the same at rest; a queue row loses its grey. Each keeps its pressed fill.
+def clear_rows(data, prefix, fill, count):
+    from ipod import decode, encode, walk
+    root = decode(data)
+    fills = [(n[2], k) for n in walk(root) if n[2].get('name', '').startswith(prefix)
+             for k, v in n[2].items() if k.endswith(':bg_color') and v == fill]
+    check(encode(root) == data and len(fills) == count, f'Unexpected {prefix} rows')
+    for props, key in fills: props[key] = '#00000000'
+    return encode(root)
+# Tidal's quality rows name no fill, so they take the theme's white one.
+def tidal_playingmore_dialog(data):
+    from ipod import decode, encode, walk
+    root = decode(data)
+    rows = [n[2] for n in walk(root) if n[2].get('name', '').startswith('listitem_')]
+    check(encode(root) == data and len(rows) == 4 and not any(k.startswith('style') for r in rows for k in r),
+          'Unexpected tidal_playingmore_dialog')
+    for row in rows:
+        row.update({f'style:{state}:bg_color': '#00000000' for state in ('normal', 'over', 'disable', 'focused')})
+    return encode(root)
 
 M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.3 page -> its edit, before english_ui
             'dialog/playlist_sort_dialog.bin': playlist_sort_dialog,
+            'dialog/playmore_dialog.bin': lambda data: clear_rows(data, 'listitem', '#000000', 29),
+            'dialog/playqueue_dialog.bin': lambda data: clear_rows(data, 'btn_table_row', '#141414', 4),
+            'tidal/tidal_playingmore_dialog.bin': tidal_playingmore_dialog,
             'hifi/userlogin_page.bin': userlogin_page}
 M1_KEYS = {'kb_default_t9.bin': {'opt:《》': 'opt:«»', '，': ',', 'opt:。？！': 'opt:.?!'},
            'kb_ascii_t9.bin': {'opt:《》': 'opt:«»'}}
@@ -2271,6 +2294,8 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     ('sset_tswake', 'Tap the Screen to Activate Screen', 'Tap to Wake'),
     # Playback's Folder Album Cover row, short enough to read whole before its switch
     ('playset_foldercover', 'Folder Album Cover', 'Folder Covers'),
+    # ⋯'s speed row: its label is 60 px wide
+    ('player_multiple', 'Multiple Speed', 'Speed'),
     # Power's standby note, which the page's init sets over the asset's: 5 minutes is setstandby_time's 300 s
     ('powerm_standbyinfo', 'After 5 minute of idle,device will go into standby mode.',
      'After 5 minutes without playback or input, it goes into standby.'),

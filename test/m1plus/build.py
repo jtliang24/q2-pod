@@ -939,7 +939,6 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     update = {n[2].get('name'): n for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/updatemusic_page.bin')))}
     assert update['scrlabel_auto'][1] == [12, 20, 231, 20]
     # Wi-Fi File Transfer's title is whole (no 17-character length) and its instruction scrolls as the Q2's does
-    assert set(M1_PAGES) <= chinese
     wifits = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/wifitransport_page.bin')))
               if 'name' in n[2]}
     assert 'length' not in wifits['label_title'] and wifits['scrlabel_info1']['loop'] == 'true'
@@ -953,7 +952,20 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     confirm, = [n[2] for n in sort[3] if n[2]['name'] == 'btn_confirm']
     assert {k.split(':')[1]: v for k, v in confirm.items() if k.endswith(':bg_color')} == {
         'pressed': '#362221', **dict.fromkeys(('normal', 'over', 'disable', 'focused'), '#00000000')}
-    # HiFi Music's sign-in fields' tips in English, a language pack's through tr_tips
+    # So do ⋯'s rows, Tidal's quality rows and the queue's row: V2.3 fills each, over Modern's bar (painted on the
+    # dialog), which Light Mode turned into white text on paper. Each keeps the press it had.
+    def fills(page, kind, prefix):
+        return [{k.split(':')[1]: v for k, v in n[2].items() if k.endswith(':bg_color')}
+                for n in walk(decode(read('rootfs.squashfs', raw_ui + page)))
+                if n[0] == kind and n[2].get('name', '').startswith(prefix)]
+    clear = dict.fromkeys(('normal', 'over', 'disable', 'focused'), '#00000000')
+    press = {**clear, 'pressed': '#362221'}
+    assert fills('dialog/playmore_dialog.bin', 'list_item', 'listitem') == [
+        press, {**clear, 'pressed': '#00000000'}, press, press, press, press, press]
+    assert fills('tidal/tidal_playingmore_dialog.bin', 'list_item', 'listitem_') == [clear] * 4
+    assert fills('dialog/playqueue_dialog.bin', 'button', 'btn_table_row') == [press]
+    assert set(M1_PAGES) - chinese == {'dialog/playmore_dialog.bin', 'dialog/playqueue_dialog.bin',
+                                       'tidal/tidal_playingmore_dialog.bin'}
     login = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'hifi/userlogin_page.bin'))) if 'name' in n[2]}
     assert [(login[n]['tips'], login[n]['tr_tips']) for n in ('ssid_edit', 'password_edit')] == [('Username',) * 2, ('Password',) * 2]
     # Stock's English labels (relabel over M1_LABELS): Idle reads Power, sset_prove Certification, no Chinese
@@ -963,7 +975,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 46
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 47
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     # 405: V2.1's 404 and V2.3's playlist_sort_time (the sort dialog's Time added); every other key and value is V2.1's
@@ -974,6 +986,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert table['sset_powermanager'] == 'Power' and table['sset_prove'] == 'Certification' and table['hifimusic'] == 'HiFi Music'
     assert table['system_reset'] == 'Backup & Reset'  # System's row and its page's title (m1plus_nav_sysset.c ringnav_reset)
     assert table['sset_carmode'] == 'In-Vehicle Mode'  # Power's row (m1plus_nav_power.c), in upstream's words
+    assert table['player_multiple'] == 'Speed'  # ⋯'s speed row, whole in its 60 px label
     # Wi-Fi File Transfer's run-time lines: upstream's instruction, a three-line note
     assert (table['wifits_info1'], table['wifits_info2']) == (
         'Open this address in a browser:', 'Use the same Wi-Fi as your browser. Stay on this page: leaving it stops the transfer.')
@@ -990,7 +1003,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
     assert {k for k, v in after if CJK.search(v)} == {'lan_japanese', 'lan_simplified', 'lan_traditional'}
     assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, FONT, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
-        raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui}} | {
+        raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui, *set(M1_PAGES) - chinese}} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
     # TagLib's ID3v2 frames: V2.3's libtag.so is V1.39's, and takes build.py's three words as the Q2's does.
@@ -2320,7 +2333,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                 SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]} | {
-        raw_ui + p for p in changed_ui} | {'release/assets/default/raw/strings/en_US.bin'}  # english_ui's pages, relabel's labels
+        raw_ui + p for p in {*changed_ui, *set(M1_PAGES) - chinese}} | {'release/assets/default/raw/strings/en_US.bin'}  # english_ui's pages, relabel's labels
     import thirdparty
     replaced |= {path for entries in thirdparty.INSTALL.values() for path in entries}  # the rebuilt components
     logo = xx+'logo.jpg'
