@@ -35,5 +35,9 @@ int now_playing(void);
 widget_t *row_scroller(widget_t *w, int depth);
 int np_knob_key(void *top, unsigned key, int boot_guard);
 int m1_np_dispatch(void *top, void *wm, unsigned key, int *result);
-#define LP_TOUCH st.lp_touch /* qm_hold runs for a touch hold (lp_fire) */
+int m1_sleep_open(void *ctx, event_t *event); /* m1plus_nav_power.c: the Sleep Timer's page */
+int m1_sleep_page(widget_t *top); /* m1plus_nav_settime.c: the setting editors take it */
+#define SLEEP_ROW "_sleep_row"    /* Power's row, its label */
+#define SLEEP_EDIT "_sleep_page"  /* the window's prop: Power's page is the Sleep Timer */
+#define LP_TOUCH st.lp_touch      /* qm_hold runs for a touch hold (lp_fire) */
 #endif

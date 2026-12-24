@@ -188,6 +188,7 @@ int slider_page(widget_t *top) {
 int fields(widget_t *top) {
     if (accent_editor && top == window_of(accent_editor))
         return 3; /* Hue, Strength, Hex, then Apply */
+    if (m1_sleep_page(top)) return 2;
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
     return !tk_strcmp(name, "manualtime_page")      ? 5 + (time_form(top) && !g_time24h_flag)
            : !tk_strcmp(name, "sleepshutdown_page") ? 2
@@ -199,6 +200,7 @@ widget_t *field_widget(widget_t *top, int f) {
                                          "tselector_hour", "tselector_min",   "btn_enter" };
     if (set_time_page(top)) return set_time_widget(top, f);
     int n = fields(top);
+    if (f == n && m1_sleep_page(top)) return widget_lookup(top, "listitem_sleep", 1);
     if (n == 3) return 0;                   /* drawn together by accent_preview */
     if (n == 6 && f == 5) return (void *)0; /* AM/PM */
     /* NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): f is 0..n (field_at, time_rows) */
@@ -209,6 +211,7 @@ widget_t *field_widget(widget_t *top, int f) {
 int field_at(widget_t *top) {
     int n = fields(top), f = clamp_step(widget_get_prop_int(top, "_edit_field", 0), n, 0);
     widget_t *slide = n >= 5 && f < n ? widget_lookup(top, "slide_view", 1) : (void *)0;
+    if (sleep_off(top)) return n;
     if (slide && set_time_page(top))
         return set_time_field_on(f, widget_get_prop_int(slide, "value", 0) == 1);
     return slide ? field_on_page(f, widget_get_prop_int(slide, "value", 0) == 1) : f;
@@ -256,6 +259,7 @@ static int edit_single(const void *info) {
         widget_t *ok = field_widget(top, n);
         char click[0x30];
         if (ok) time_click(ok, pointer_event_init(click, EVT_CLICK, ok, 0, 0));
+        if (m1_sleep_page(top)) field_set(top, 0); /* switched on: the hour next */
     }
     return 0;
 }

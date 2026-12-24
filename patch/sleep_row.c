@@ -14,10 +14,14 @@
  * ponytail: read as Power opens and comes back to the front, it doesn't tick while Power stays
  * open; the page's timer would. */
 static int sleep_text(void *ctx, event_t *event) {
+#if M1PLUS /* m1plus_nav_power.c's row: V2.3's list has none */
+    widget_t *title = widget_lookup(ctx, SLEEP_ROW, 1);
+#else
     widget_t *view = widget_lookup(ctx, "scroll_view_powermanager", 1),
              *item = view ? widget_lookup(view, "0", 0) : (void *)0,
              *button = item ? widget_lookup(item, "0", 0) : (void *)0;
     widget_t *title = button ? widget_lookup_by_type(button, "hscroll_label", 0) : (void *)0;
+#endif
     if (!title) return 0;
     int s = I(g_sleep_time, 0), left = (s + 59) / 60;
     char t[96];

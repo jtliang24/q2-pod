@@ -23644,28 +23644,29 @@ def switch_image(m,row):
     return {NAMES['ICON_SWITCH_ON']:'switch_on',NAMES['ICON_SWITCH_OFF']:'switch_off'}.get(image,image)
 if is_m1plus:
     # M1 Plus, Power (m1plus_nav_power.c): upstream's rows first on V2.3's standby list (Idle's second page, its row
-    # Power), iconless as V2.3's rows: Standby Limit, Charge Limit, Full Charge Once, USB DAC Charging (usb_charge.c's;
-    # both rows' cases with the guard's), Battery History (battery.c), in view among the five rows, then In-Vehicle Mode
+    # Power), iconless as V2.3's rows: Sleep Timer (its page's cases are below), Standby Limit, Charge Limit, Full Charge
+    # Once, USB DAC Charging (usb_charge.c's; both rows' cases with the guard's), Battery History (battery.c), in view
+    # among the six rows, then In-Vehicle Mode
     # (V2.3's own string); Boot to appears only with a takeover app on the card. V2.3's rows after. No Wake row (V2.3 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
-    POWER=['Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','sset_carmode']
-    assert texts()==POWER and icons==[None]*6 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
-    assert m.nodes[m.settings_view]['children']==rows+m.entries and texts().index('Battery History')<5
-    assert [switch_image(m,rows[i]) for i in (1,2,5)]==['switch_off']*3
-    assert click(1)==[(1,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[1])=='switch_on'
-    assert click(1)==[(0,'Q2POD','CHARGELIMIT')] and texts()==POWER; passed()
+    POWER=['powerm_sleep','Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','sset_carmode']
+    assert texts()==POWER and icons==[None]*7 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
+    assert m.nodes[m.settings_view]['children']==rows+m.entries and texts().index('Battery History')<6
+    assert [switch_image(m,rows[i]) for i in (2,3,6)]==['switch_off']*3
+    assert click(2)==[(1,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[2])=='switch_on'
+    assert click(2)==[(0,'Q2POD','CHARGELIMIT')] and texts()==POWER; passed()
     # In-Vehicle Mode: as V2.3's System row (on_syssetback_onclick's case 6, 0x4ae2ac; test/m1plus/build.py), the switch
     # flips car_mode, saves SYSSET CARMODE and zeroes carmode_startflag, the window manager's car-mode state.
     assert syms['g_carmode']==syms['car_mode'] and syms['g_carmode_state']==syms['carmode_startflag']
     def carmode(): return m.u.mem_read(syms['car_mode'],1)[0],m.get(syms['carmode_startflag'])
     m.word(syms['carmode_startflag'],2)
-    assert click(5)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[5])=='switch_on'
+    assert click(6)==[(1,'SYSSET','CARMODE')] and carmode()==(1,0) and switch_image(m,rows[6])=='switch_on'
     m.word(syms['carmode_startflag'],1)
-    assert click(5)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[5])=='switch_off'
+    assert click(6)==[(0,'SYSSET','CARMODE')] and carmode()==(0,0) and switch_image(m,rows[6])=='switch_off'
     assert texts()==POWER; passed()
     class CarMachine(QueueMachine):  # V2.3's config_init read CARMODE=1
         def __init__(self): super().__init__(); self.byte(syms['car_mode'],1)
     m,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=CarMachine)
-    assert texts()==POWER and switch_image(m,rows[5])=='switch_on'; passed()
+    assert texts()==POWER and switch_image(m,rows[6])=='switch_on'; passed()
 else:
     WAKE_ROW=['Wake: Single Press','Volume Guard']
     assert all(switch_image(m,rows[i])=='switch_off' for i in (0,2))
@@ -23765,6 +23766,125 @@ if is_m1plus:
     assert p.paint()=='OK' and p.paint(check=True)=='Delete'
     assert VerbMachine(['playing_page']).paint(check=True)=='Delete'
     assert VerbMachine(['cdripper_page']).paint(check=True)=='OK'; passed()
+if is_m1plus:
+    # Power is one page, V2.3's list with Sleep Timer first, and the timer is another: V2.3's page of two slides opened
+    # over itself in either form (m1plus_nav_power.c). V2.3's own code runs here: Back (0x4a9c30), which stores the two
+    # selectors as the time left whatever they show, the switch's row (0x4aa540) and the refresh as the page comes back
+    # to the front (0x4aa58c).
+    V23_BACK,V23_SWITCH,V23_FRONT=0x4a9c30,0x4aa540,0x4aa58c
+    SLEEP_FLAG,SLEEP_TIME=syms['sleepflag'],syms['sleep_time']
+    class SleepMachine(QueueMachine):
+        def __init__(self,flag=0,left=0,knob='1'):
+            super().__init__(); self.config['KNOB']=knob; self.config['CHARGELIMIT']='1'; self.restack=True
+            self.byte(SLEEP_FLAG,flag); self.word(SLEEP_TIME,left)
+            self.mock('text_selector_get_value','text_selector_set_value','navigator_back','navigator_to_with_context','widget_remove_child',
+                      'widget_add_child',prefix='sleep:')
+            self.handlers[int(manifest['patch_symbols']['stock_power_trampoline'],16)]='stock_power'
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,''); a,b=[u.reg_read(r) for r in REGS[:2]]
+            if name=='sleep:text_selector_get_value': return self.returns(self.get(a+O['SELECTOR_INDEX']))
+            if name in ('sleep:text_selector_set_value','text_selector_set_selected_index'):
+                if self.get(a+O['SELECTOR_INDEX'])!=b:  # V2.3 dispatches the change once the index has moved (0x621da8)
+                    self.word(a+O['SELECTOR_INDEX'],b)
+                    for t,f,ctx in list(self.nodes[a].get('handlers',())):
+                        if t==O['EVT_VALUE_CHANGED']: self.nested(f,ctx,self.event)
+                return self.returns(0)
+            if name=='sleep:widget_remove_child': self.nodes[a]['children'].remove(b); return self.returns(0)
+            if name=='sleep:widget_add_child':
+                self.nodes[a]['children'].append(b); self.word(b+O['W_PARENT'],a); return self.returns(0)
+            if name=='sleep:navigator_to_with_context': self.calls.append((name[6:],a,b)); return self.returns(0)
+            if name=='sleep:navigator_back': self.calls.append(('navigator_back',)); return self.returns(0)
+            super().hook(u,address,size,unused)
+        def open(self,ctx=0):
+            """powermanager_page.bin's tree as V2.3's init leaves it, then the init's hook."""
+            N=self.node
+            def nav(i): return N('view',f'navigationbar_view{i}',[N('button',f'btn_return{i}',style='navbar_btnreturn_style')],visible=0)
+            self.hour,self.min=[N('text_selector',f'tselector_{n}',options=o) for n,o in (('hour',4),('min',60))]
+            for w,v in ((self.hour,self.get(SLEEP_TIME)//3600),(self.min,self.get(SLEEP_TIME)//60%60)):
+                self.word(w+O['SELECTOR_INDEX'],v)
+            on=self.u.mem_read(SLEEP_FLAG,1)[0]
+            self.times=N('view','view_selectors',[self.hour,self.min],visible=on)
+            self.switch=N('list_item','listitem_sleep',[N('hscroll_label','scrlabel_sleep'),N('image','imgswitch_sleep')])
+            self.sleep=N('view','view_sleep',[nav(0),self.switch,self.times])
+            self.stock=[self.entry(0) for _ in range(2)]
+            self.list=N('scroll_view',NAMES['VIEW_POWER'],list(self.stock))
+            self.standby=N('view','view_standby',[nav(1),N('list_view','standby_listview',[self.list])])
+            self.pager=N('slide_view','slide_view',[self.sleep,self.standby],value=0)
+            self.dots=N('slide_indicator','slide_indicator')
+            self.top=N('window','powermanager_page',[N('view','slide_view_view',[self.pager,self.dots])])
+            def own(w):
+                for c in self.nodes[w]['children']: self.word(c+O['W_PARENT'],w); own(c)
+            own(self.top)
+            for i in (0,1): self.nodes[self.named(f'btn_return{i}')]['handlers']=[(O['EVT_CLICK'],V23_BACK,self.top)]
+            self.nodes[self.switch]['handlers']=[(O['EVT_CLICK'],V23_SWITCH,self.top)]
+            self.nodes[self.top]['handlers']=[(O['EVT_WINDOW_FOREGROUND'],V23_FRONT,self.top)]
+            assert self.call(address=HOOKS['systemset_powermanager_page_init'][0],args=(self.top,ctx,0,0),gap=0)==0
+            return self
+        def named(self,name): return next(w for w,n in self.nodes.items() if n.get('name')==name)
+        def emit(self,w,kind):  # V2.3's emitter: the newest handler first, until one stops it
+            self.calls=[]
+            for t,f,ctx in reversed(self.nodes[w].get('handlers',[])):
+                if t==kind and self.call(address=f,args=(ctx,self.event,0,0),gap=0,clear=False)==11: break
+        def showing(self,w):  # w and all it sits in
+            while w!=self.top:
+                if not self.nodes[w]['visible']: return False
+                w=self.get(w+O['W_PARENT'])
+            return True
+        def left(self): return self.u.mem_read(SLEEP_FLAG,1)[0],self.get(SLEEP_TIME)
+        def rows(self): return [next((self.nodes[c].get('text') for c in self.nodes[r]['children'] if self.nodes[c]['type']=='hscroll_label'),None)
+                                for r in self.nodes[self.list]['children']]
+        def press(self):  # Centre, its tap on the switch's row answered by V2.3's handler
+            self.clicks=[]; ret=self.confirm(); taps=list(self.clicks)
+            for w in taps: self.emit(w,O['EVT_CLICK'])
+            return ret,taps
+        def writes(self): return [c for c in self.calls if c[0]=='write_int_config']
+    # The list: Sleep Timer first and no way to the timer's slide, by a swipe, the dots or the knob.
+    p=SleepMachine().open()
+    assert p.rows()[0]=='powerm_sleep' and p.rows()[1].startswith('Standby Limit'),p.rows()
+    assert p.showing(p.list) and not p.showing(p.switch) and not p.showing(p.dots); passed()
+    f,ctx=row_click(p,p.nodes[p.list]['children'][0]); p.calls=[]; p.call(address=f,args=(ctx,p.event,0,0),gap=0)
+    opened=[(p.text(c[1]),c[2]) for c in p.calls if c[0]=='navigator_to_with_context']
+    assert len(opened)==1 and opened[0][0]=='systemset/powermanager_page' and opened[0][1]!=0; TIMER=opened[0][1]
+    passed()
+    # The row reads the time left as Power opens and as it comes back to the front.
+    for flag,left,want in ((1,2700,'Sleep Timer: 45 min'),(1,5400,'Sleep Timer: 1:30'),(1,0,'powerm_sleep'),(0,2700,'powerm_sleep')):
+        p=SleepMachine(flag,left).open(); assert p.rows()[0]==want,(p.rows()[0],want)
+        p.byte(SLEEP_FLAG,1); p.word(SLEEP_TIME,61); p.emit(p.top,O['EVT_WINDOW_FOREGROUND'])
+        assert p.rows()[0]=='Sleep Timer: 2 min' and p.left()==(1,61); passed()
+    # Leaving Power never writes the timer, here one set over it since it opened: by its own Back, Previous and the chevron.
+    for leave in (lambda p:p.emit(p.named('btn_return1'),O['EVT_CLICK']),lambda p:p.emit(p.named('btn_return0'),O['EVT_CLICK'])):
+        p=SleepMachine().open(); p.byte(SLEEP_FLAG,1); p.word(SLEEP_TIME,1234); leave(p)
+        assert p.left()==(1,1234) and [c[0] for c in p.calls].count('navigator_back')==1; passed()
+    # The timer's page: no list for the knob. Off, only the switch: a turn does nothing and a press turns it on.
+    p=SleepMachine().open(TIMER); limit=p.config['CHARGELIMIT']
+    assert p.showing(p.switch) and not p.showing(p.list) and not p.showing(p.dots) and len(p.nodes[p.list]['children'])==2
+    p.paint(p.switch); assert [r['kind'] for r in p.rounded]==['stroke','stroke']  # framed as a field is, its label and switch left alone
+    assert p.call()==11 and p.selected(p.list)==-1 and p.left()==(0,0) and not p.writes()
+    assert p.press()==(11,[p.switch]) and p.left()==(1,0) and p.nodes[p.times]['visible']
+    # Then the hour, the minutes and the switch's row. The time counts as it is set, with no Back.
+    p.rounded=[]; p.paint(p.hour); assert p.rounded; p.rounded=[]; p.paint(p.switch); assert not p.rounded
+    assert p.call()==11 and p.left()==(1,3600)
+    assert p.press()==(11,[]) and p.call()==11 and p.call()==11 and p.left()==(1,3720)
+    assert p.call(O['KEY_PREV'])==11 and p.left()==(1,3660)
+    assert p.selected(p.list)==-1 and p.config['CHARGELIMIT']==limit and not p.writes()
+    p.word(SLEEP_TIME,3601); p.emit(p.named('btn_return0'),O['EVT_CLICK'])  # its Back takes no time off
+    assert p.left()==(1,3601) and [c[0] for c in p.calls].count('navigator_back')==1; passed()
+    # On the switch's row a turn goes back to the fields, and a press turns the timer off.
+    assert p.press()==(11,[]); p.rounded=[]; p.paint(p.switch); assert p.rounded
+    assert p.call(O['KEY_PREV'])==11 and p.left()==(1,3601) and p.nodes[p.top]['_edit_field']==1
+    assert p.press()==(11,[]) and p.press()==(11,[p.switch]) and p.left()==(0,0) and not p.nodes[p.times]['visible']; passed()
+    # A running timer: changed, it counts from the new time; in its last minute (00:00) a look at the page doesn't end it.
+    p=SleepMachine(1,1830).open(TIMER); assert p.press()==(11,[]) and p.call()==11 and p.left()==(1,1860)
+    p=SleepMachine(1,44).open(TIMER); p.emit(p.top,O['EVT_WINDOW_FOREGROUND']); p.emit(p.named('btn_return0'),O['EVT_CLICK'])
+    assert p.left()==(1,44); passed()
+    # Back from another page V2.3 reloads the selectors; a time set by the knob is still there.
+    p=SleepMachine(1,0).open(TIMER); p.press(); p.call(); p.call(); p.emit(p.top,O['EVT_WINDOW_FOREGROUND'])
+    assert p.left()==(1,120) and p.get(p.min+O['SELECTOR_INDEX'])==2; passed()
+    # In Knob: Volume the page is V2.3's, and a finger's change counts too.
+    p=SleepMachine(1,600,knob='0').open(TIMER); p.call(O['KEY_VOLUMEDOWN']); p.confirm()
+    assert p.left()==(1,600) and '_edit_field' not in p.nodes[p.top]
+    p.rounded=[]; p.paint(p.hour); assert not p.rounded
+    p.word(p.min+O['SELECTOR_INDEX'],25); p.emit(p.min,O['EVT_VALUE_CHANGED']); assert p.left()==(1,1500); passed()
 # Standby limit (its alarm with the power poll's tests): with Auto-standby on, each click steps to the next
 # limit, then Off. Off, a click only toasts (test/fw/test_nav_painters.py).
 class AutoStandby(QueueMachine):
@@ -24703,11 +24823,11 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=6)
     assert texts()==['Favourites','Shuffle','Rated Albums','Rated Artists','Playlists','Artists','Albums','Podcasts','Audiobooks','Sleep Timer','None'],texts()
     passed()
-    # Sleep Timer (2.0.0): V2.3 has no sleepshutdown_page; its timer is Power's first slide.
+    # Sleep Timer (2.0.0): V2.3 has no sleepshutdown_page; its timer is the other form of Power's page (SleepMachine).
     CONFIG.clear(); CONFIG['SHORTCUT']='13'; d=Machine(); CONFIG.clear()
     assert d.text(d.call(address=payload_syms['ipod_home_shortcut'],args=(0,0,0,0),gap=0))=='Sleep Timer'
     d.calls=[]; d.call(address=payload_syms['home_shortcut_open'],args=(0,d.event,0,0),gap=0)
-    assert [(d.text(c[1]),c[2]) for c in d.calls if c[0]=='navigator_to_with_context']==[('systemset/powermanager_page',0)]
+    assert [(d.text(c[1]),c[2]) for c in d.calls if c[0]=='navigator_to_with_context']==[('systemset/powermanager_page',TIMER)]
     passed()
     # Appearance (System's row since 2.0.7): Theme's preset is Split, saved only when it changes.
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
@@ -26094,10 +26214,10 @@ if is_m1plus:
         def make():
             q=GuardMachine(pref=1,cable=1,never=0,config={'CHARGELIMIT':limit}); q.usb_config(); return q
         q,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=make)
-        assert texts()[2]=='Full Charge Once' and icons[2] is None and switch_image(q,rows[2])=='switch_off'
+        assert texts()[3]=='Full Charge Once' and icons[3] is None and switch_image(q,rows[3])=='switch_off'
         q.byte(syms['g_usbdet_value'],usbdet); level(q,90,2)
-        def on(): return switch_image(q,rows[2])=='switch_on'
-        def once(): q.toasts=[]; click(2); return [t[3] for t in q.toasts]
+        def on(): return switch_image(q,rows[3])=='switch_on'
+        def once(): q.toasts=[]; click(3); return [t[3] for t in q.toasts]
         return q,once,on,click
     q,once,on,click=full_once(limit='0'); assert once()==['Turn on Charge Limit first'] and not on(); passed()
     q,once,on,click=full_once(usbdet=0); assert once()==['Connect a charger first'] and not on(); passed()
@@ -26105,7 +26225,7 @@ if is_m1plus:
     assert once()==[] and on(); q.pass_(); assert q.sysfs==b'1' and on(); passed()
     q.cable=0; q.usb_detect(); q.cable=1; q.usb_detect(); q.pass_(); assert q.sysfs==b'0' and not on(); passed()
     assert once()==[] and on(); q.pass_(); assert q.sysfs==b'1'
-    click(1); assert not on(); passed()  # Charge Limit turned off
+    click(2); assert not on(); passed()  # Charge Limit turned off
     q,once,on,click=full_once(); q.pass_(); assert once()==[]; q.pass_(); assert q.sysfs==b'1' and on()
     q.word(LAST_ID,0); q.pass_(); assert q.sysfs==b'0' and not on(); passed()
     assert once()==['Connect a charger first'] and not on(); passed()
@@ -26114,8 +26234,8 @@ if is_m1plus:
     def dac_power(**kw):
         def make(): q=GuardMachine(**kw); q.usb_config(); return q
         q,rows,texts,icons,click=settings_page('power',NAMES['VIEW_POWER'],cls=make)
-        assert texts()[3].startswith('USB DAC Charging: ') and icons[3] is None; q.saved=[]
-        return q,lambda:texts()[3],lambda:click(3)
+        assert texts()[4].startswith('USB DAC Charging: ') and icons[4] is None; q.saved=[]
+        return q,lambda:texts()[4],lambda:click(4)
     q,text,click=dac_power(cable=1,never=0)  # Audio and DAC, a wall charger: no host, no DAC screen
     assert text()=='USB DAC Charging: Off' and q.sysfs==b'1'
     click(); assert text()=='USB DAC Charging: On' and q.get(syms['g_usbdac_chargeflag'])&255==1 and q.sysfs==b'1'
@@ -26134,7 +26254,8 @@ if is_m1plus:
     click(); assert text()=='USB DAC Charging: On' and q.sysfs==b'0'; passed()
     # the DAC dialog's switch over this page shows in the row when Power is back in front
     q,text,click=dac_power(pref=1,cable=1,never=0); q.dac_flag(0)
-    f,ctx=q.handler(q.top,O['EVT_WINDOW_FOREGROUND']); q.call(address=f,args=(ctx,q.event,0,0),gap=0)
+    for f,ctx in [(f,ctx) for t,f,ctx in q.nodes[q.top]['handlers'] if t==O['EVT_WINDOW_FOREGROUND']]:
+        q.call(address=f,args=(ctx,q.event,0,0),gap=0)
     assert text()=='USB DAC Charging: Off'; passed()
 if is_m1plus:
     # Dim before screen off (docs/internals.md): V2.3's countdown, backlight_time, in its last three seconds sets the panel to
@@ -26962,11 +27083,11 @@ def boot_row(value=None,app=True):
         assert m.call(address=HOOKS['systemset_powermanager_page_init'][0],args=(m.top,5,0,0),gap=0)==0
         kids=m.nodes[view]['children']
         if not app:  # no Boot to
-            assert len(kids)==8 and kids[6:]==entries
+            assert len(kids)==9 and kids[7:]==entries
             return m,None,None
-        assert len(kids)==9 and kids[7:]==entries
-        label=next(c for c in m.nodes[kids[6]]['children'] if m.nodes[c]['type']=='hscroll_label')
-        return m,kids[6],label
+        assert len(kids)==10 and kids[8:]==entries
+        label=next(c for c in m.nodes[kids[7]]['children'] if m.nodes[c]['type']=='hscroll_label')
+        return m,kids[7],label
     m.handlers[int(manifest['patch_symbols']['stock_power_trampoline'],16)]='stock_power'
     entries=[m.entry(0) for _ in range(2)]
     view=m.node('scroll_view','scroll_view_powermanager',entries.copy())

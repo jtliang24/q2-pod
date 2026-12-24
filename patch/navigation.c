@@ -3776,7 +3776,11 @@ static void edit_paint(widget_t *w, canvas_t *canvas) {
     if (!w || !n || w != field_widget(top, f) || !P(canvas, CANVAS_LCD)) return;
     int ww = I(w, W_W), wh = I(w, W_H);
     if (ww < 5 || wh < 5) return;
+#if M1PLUS /* the Sleep Timer's switch row is framed as its fields are */
+    if (f == n && !m1_sleep_page(top)) {
+#else
     if (f == n) {
+#endif
         unsigned fill = (unsigned)I(P(canvas, CANVAS_LCD), LCD_FILL_COLOR), k = 0;
         rect_t r = { 0, 0, ww, wh };
         const unsigned *text = widget_get_text(w);

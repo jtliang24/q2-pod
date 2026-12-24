@@ -537,10 +537,12 @@ int shortcut_open(int s, const char *id, void *ctx, event_t *event) {
     if (s == SHORTCUT_APP) return home_app_open(id);
     if (s == 4) return rated_albums(ctx, event);
     if (s == SHORTCUT_RATED_ARTISTS) return rated_artists(ctx, event);
-    if (s == SHORTCUT_SLEEP) /* stock's Sleep Timer page, Power's first row; the M1's V2.3 has no
-                                page of its own for it, but Power's first slide */
-        return navigator_to_with_context(
-            M1PLUS ? "systemset/powermanager_page" : "systemset/sleepshutdown_page", (void *)0);
+    if (s == SHORTCUT_SLEEP) /* stock's Sleep Timer page, Power's first row */
+#if M1PLUS                   /* one of the two forms of V2.3's Power page */
+        return m1_sleep_open(ctx, event);
+#else
+        return navigator_to_with_context("systemset/sleepshutdown_page", (void *)0);
+#endif
     if (s == 5) return shuffle_menu(ctx, event);
     if (s == 6) return games_open(ctx, event);
     if (s == 8 || s == 9) return media_click((void *)(long)(s == 8 ? PODCASTS : AUDIOBOOKS), event);

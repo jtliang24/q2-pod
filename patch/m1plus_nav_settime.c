@@ -35,7 +35,18 @@ static void *set_time_widget(void *top, int f) {
 static int set_time_field_on(int f, int date) {
     return date != (f >= SET_TIME_DATE) ? (date ? SET_TIME_DATE : 0) : f;
 }
+/* Power's page as the Sleep Timer (m1plus_nav_power.c): hour, minutes, then the switch's row in
+ * OK's place, alone while the switch is off and the selectors hidden. */
+int m1_sleep_page(widget_t *top) {
+    return top && widget_get_prop_int(top, SLEEP_EDIT, 0) && ringnav_knob_nav();
+}
+static int sleep_off(widget_t *top) {
+    widget_t *time = m1_sleep_page(top) ? widget_lookup(top, "view_selectors", 1) : (void *)0;
+    return time && !widget_get_visible(time);
+}
 #else
+#define m1_sleep_page(top) 0
+#define sleep_off(top) 0
 static int set_time_page(void *top) {
     (void)top;
     return 0;

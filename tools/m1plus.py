@@ -67,6 +67,7 @@ M1PLUS_FUNCTIONS = {
  'widget_add_child': ('int', 'widget_t *, widget_t *'),
  'widget_remove_child': ('int', 'widget_t *, widget_t *'),  # out of its parent, not destroyed
  'widget_get_window': ('widget_t *', 'widget_t *'),
+ 'text_selector_get_value': ('int', 'widget_t *'),  # the Sleep Timer's (m1plus_nav_power.c), as V2.3's Back reads them
  # V2.3's Lock screen page: its pick of picture index (lockscreen.c lockscreen_page)
  'saver_pick': ('int', 'widget_t *, int'),
  # V2.3's Play mode page's other two calls (0x4a06e8): the M1 Plus's config_playmode (patch/peq.h)
@@ -933,8 +934,6 @@ M1PLUS_PORTS = {
 # 1.9.2's (NP_TICK is unported above; LABELS' msg_lowarn and msg_actionnotsupport are in M1_LABELS, V2.3's en_US.bin
 # holding both with the Q2's old text):
 #   LABELS' msg_noheadset and msg_no_storage: V2.3's en_US.bin has neither key;
-#   GLOBALS g_sleepflag and CONTEXT_DATA g_sleep_time (sleep_row.c): zero stubs, as Power's Sleep Timer row is unported
-#     (ringnav_powermanager is m1plus_nav_power.c's); V2.3's are sleepflag (1 B) and sleep_time (4 B);
 #   GLOBALS g_autochange_flag, g_forcerefresh_flag and g_playcover_finishflag: zero stubs, read only by
 #     ringnav_np_tick (NP_TICK).
 # 1.9.4's (LOCK_DARK_CALL and the Power switch callbacks are ported; BOOT_HOOK's takeover hand-over, TAKEOVER_FLAG for
@@ -1025,6 +1024,9 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_bigcovermode': 'cover_mode',
     'g_standbyflag': 'standbyflag',
     'g_savepower_mode': 'savepowermode',
+    # The sleep timer's switch (sleep_row.c, m1plus_nav_power.c), which the page's row flips (0x4aa540); its seconds left
+    # are g_sleep_time's (M1PLUS_CONTEXT_ALIASES)
+    'g_sleepflag': 'sleepflag',
     # In-Vehicle Mode's row (pod_click) zeroes it as V2.3's System row does (on_syssetback_onclick, 0x4ae358): a word of
     # 0-2 that the window manager's handlers read, so the payload's byte write of 0 clears it.
     'g_carmode_state': 'carmode_startflag',
@@ -1064,6 +1066,8 @@ M1PLUS_CONTEXT_ALIASES = {
     # Screen Off Time's countdown, seconds left: reset_poweroptions_timer stores it, to_poweroptions and on_wm_idle_status
     # count it down (the screen dim reads it).
     'g_backlight_time': 'backlight_time',
+    # The sleep timer's, which to_poweroptions counts down (0x4ceaa0), opening poweroff_page at 0.
+    'g_sleep_time': 'sleep_time',
     # The track whose cover the player's files hold (ipod-ui 4.5, Home's art): parseplaycover_thd clears it while it
     # parses (0x4df858) and writes the track's path once its files are written (0x4dfa0c), as V1.32's g_lastcover_url.
     'g_lastcover_url': 'savecover_path',

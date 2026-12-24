@@ -43,7 +43,9 @@ Upstream's changes are in that file.
   - Appearance: **System settings → Appearance** has **Reduce Motion**, which stops page slides, the Now Playing slide and the Home and Cover Flow glides.
   - Appearance: **System settings → Appearance → Light Mode** and **Display → Night Shift** now open a page, with **Auto From** and **Auto Until** times for **Auto**. In **Knob: Navigation** the knob sets a time.
   - Appearance: after you come back from a page opened from **System settings → Appearance**, such as **Home Screen**, its rows show a change again. They kept their old text.
-  - Home: **Shortcut** can be **Sleep Timer**, which opens the timer under **Power**.
+  - Power: **System settings → Power** is one page, with no second page to swipe to. Its first row, **Sleep Timer**, opens the timer and shows the time left while it runs.
+  - Sleep Timer: in **Knob: Navigation** the knob sets the hours and minutes, and a press moves on. The timer counts as soon as you set a time, and leaving **Power** no longer changes it. Before, the knob moved rows of **Power** that weren't showing, and a press could change one.
+  - Home: **Shortcut** can be **Sleep Timer**, which opens the timer.
   - Home: **System settings → Appearance → Home Screen → Pinned App** adds a card app or game as its own row on Home, in **Split** and **Full**.
   - Screen: the screen dims for the last 3 seconds before it turns off. A touch then only wakes it; the knob and buttons wake it and do their usual action.
   - Chapters: the program that reads a file's chapters has a memory limit, so a very large cover in the file can't use up the player's memory.

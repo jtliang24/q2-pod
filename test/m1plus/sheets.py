@@ -2,7 +2,7 @@
 """M1 Plus: review sheets of the iPod UI, captured under qemu. Not gates: boot.py's walks check the UI; these draw it
 for a reviewer (theme also checks Theme's real renderer, as its pass did).
 
-    sheets.py BUILD OUT_DIR [bar|home|np|theme|settings|pages|all ...]   (default all; ImageMagick's montage)
+    sheets.py BUILD OUT_DIR [bar|home|np|theme|settings|power|pages|all ...]   (default all; ImageMagick's montage)
 
 Each sheet writes into OUT_DIR/<sheet>/:
   bar    the status bar at its busiest (Wi-Fi, Bluetooth, the battery's percent), each theme in dark and Light Mode: Now
@@ -16,6 +16,8 @@ Each sheet writes into OUT_DIR/<sheet>/:
          focus pills (one run of about three minutes; --record-only keeps the captures without the checks)
   settings  the settings pages in each theme, dark and Light: System, Display and its end, Controls, Screen Rotation's
          and Theme's pickers, Configuration and Erase's armed confirm, and Coverflow (four runs of about two minutes)
+  power  Power, Sleep Timer off, on, set by the knob to 1:05 and on its switch's row, and Power with it running, then its
+         end; in each theme, dark and Light (four runs of about two minutes)
   pages  Appearance and its Status Bar, Now Playing and Light Mode pages, and Night Shift's, each Auto's first time open;
          Playback, its groups and Tags & Sorting; About and Credits; in each theme, dark and Light (four runs of about three minutes)"""
 import argparse, collections, configparser, contextlib, json, pathlib, shutil, subprocess, sys, tempfile, time
@@ -269,6 +271,15 @@ def pages(s, out):
     ], {'playback': 13, 'resume': 6, 'volume': 6, 'channels': 8, 'output': 6, 'library_folders': 6, 'about': 16, 'appearance': 9, 'now_playing': 6, 'light_mode': 6, 'night_shift': 13})
 
 
+def power(s, out):
+    """Power and the Sleep Timer's page, set in Knob: Navigation."""
+    each_theme(s, out, [
+        ('power', boot.home_row(boot.SETTINGS) + ['wait 1500'] + boot.home_row(boot.SYSTEM, loaded=True) + ['wait 2000'] + boot.set_row(5)),
+        ('timer_off', boot.set_row(0)), ('timer_on', [boot.PRESS]), ('hour', [boot.KNOB_DOWN]), ('minutes', [boot.PRESS] + [boot.KNOB_DOWN] * 5),
+        ('switch', [boot.PRESS]), ('running', [boot.PREVIOUS]), ('power_end', boot.DOWN_LIST + ['wait 800']),
+    ], {'power': 9, 'minutes': 7})
+
+
 def each_theme(s, out, steps, wait):
     """A run of steps in each theme, dark and Light, each step a tile; wait is the seconds to settle where not STEP_S."""
     themes = {s.args.theme: THEMES[s.args.theme]} if s.args.theme is not None else THEMES
@@ -287,7 +298,7 @@ def each_theme(s, out, steps, wait):
         s.sheet(tiles, f'{len(steps)}x2', '200x+6+6', out/f'{out.name}-{theme}.png')
 
 
-SHEETS = {'bar': bar, 'home': home, 'np': np, 'theme': theme, 'settings': settings, 'pages': pages}
+SHEETS = {'bar': bar, 'home': home, 'np': np, 'theme': theme, 'settings': settings, 'power': power, 'pages': pages}
 
 
 def main():
@@ -295,7 +306,7 @@ def main():
     ap.add_argument('build', type=pathlib.Path)
     ap.add_argument('out', type=pathlib.Path)
     ap.add_argument('which', nargs='*', choices=[*SHEETS, 'all'], default=['all'])
-    ap.add_argument('--theme', type=int, choices=THEMES, help='bar, np, settings, pages: this theme only')
+    ap.add_argument('--theme', type=int, choices=THEMES, help='bar, np, settings, power, pages: this theme only')
     ap.add_argument('--layout', type=int, choices=(0, 1), help="np: this layout only (0 the iPod's, 1 Centred)")
     ap.add_argument('--light', action='store_true', help='np: in Light Mode')
     ap.add_argument('--uv', type=int, default=4300000, help="bar: the battery's voltage file, which steadies V2.1's level")

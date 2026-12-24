@@ -36,14 +36,62 @@ int ringnav_m1_shutdown_row(widget_t *win, event_t *event) {
     return power_switch_allowed(win, 1) ? stock_shutdown_row_trampoline(win, event) : 0;
 }
 
+/* The Sleep Timer, V2.3's Idle page opened over Power or Home in its other form: the init's ctx
+ * says which, and V2.3's own ignores it. */
+#define SLEEP_PAGE ((void *)1)
+int m1_sleep_open(void *ctx, event_t *event) {
+    navigator_to_with_context("systemset/powermanager_page", SLEEP_PAGE);
+    return 0;
+}
+/* V2.3's Back (0x4a9c30, both slides') stores the two selectors as the time left whatever they
+ * show, so leaving Power would end a timer set over it, and leaving the Sleep Timer in its last
+ * minute (00:00) would too. This runs before it, and only goes back. */
+static int power_back(void *ctx, event_t *event) {
+    navigator_back();
+    return STOP;
+}
+/* The Sleep Timer counts from the time showing as soon as it changes, by the knob or a finger,
+ * where V2.3 waits for its Back: a dark screen, Now Playing or Home leave without one.
+ * ponytail: V2.3's reload of the selectors as the page comes back to the front (0x4aa384) changes
+ * them too, so the time left then loses its odd seconds. */
+static int sleep_set(void *win, event_t *event) {
+    widget_t *hour = widget_lookup(win, "tselector_hour", 1),
+             *min = widget_lookup(win, "tselector_min", 1);
+    if (!hour || !min || !g_sleepflag) return 0;
+    int left = text_selector_get_value(hour) * 60 + text_selector_get_value(min);
+    if (left != I(g_sleep_time, 0) / 60) I(g_sleep_time, 0) = left * 60;
+    return 0;
+}
+/* The form's slide moves out of the slide view, which a finger would drag even with one slide, and
+ * the other stays in it, hidden with the dots: V2.3's refresh still finds every widget by name. */
+static void power_form(widget_t *win, int timer) {
+    static const char *const names[] = { "btn_return0", "btn_return1", "tselector_hour",
+                                         "tselector_min" };
+    widget_t *w = widget_lookup(win, timer ? "view_sleep" : "view_standby", 1),
+             *slides = widget_lookup(win, "slide_view", 1);
+    if (w && slides) {
+        widget_remove_child(slides, w);
+        widget_add_child(P(slides, W_PARENT), w);
+        widget_set_visible(slides, 0, 0);
+    }
+    if ((w = widget_lookup(win, "slide_indicator", 1))) widget_set_visible(w, 0, 0);
+    for (unsigned i = 0; i < (timer ? 4 : 2); ++i)
+        if ((w = widget_lookup(win, names[i], 1)))
+            widget_on(w, i < 2 ? EVT_CLICK : EVT_VALUE_CHANGED, i < 2 ? power_back : sleep_set,
+                      win);
+    if (timer) prop(win, SLEEP_EDIT, 1);
+}
+
 /* V2.3's Idle page (powermanager_page), which System's row names Power (tools/m1plus.py M1_LABELS),
  * is two swipe pages: the sleep timer, then standby_scrollview's Auto-standby, Auto-shutdown, their
- * minutes and a note. Upstream's Power rows go first on that list: Standby Limit, Charge Limit,
+ * minutes and a note. Here each opens as a page of its own, without the other's slide or the dots:
+ * Power is the list, and its first row opens the timer (m1_sleep_open), as the Q2's does.
+ * Upstream's Power rows follow it: Standby Limit, Charge Limit,
  * Full Charge Once, USB DAC Charging (usb_charge.c's, the DAC_CHARGE that V2.3's DAC dialog
  * switches), Battery History, In-Vehicle Mode (V2.3's car_mode, its System row hidden:
  * m1plus_nav_sysset.c) and, with Rockbox on the card, Boot to; V2.3's rows follow. V2.3's page
- * finds its rows by name (widget_lookup), so their place is free. Its list shows five rows, so
- * Battery History is fifth, in view, not after In-Vehicle Mode as upstream has it. No icons, as
+ * finds its rows by name (widget_lookup), so their place is free. Its list shows six rows, so
+ * Battery History is sixth, in view, not after In-Vehicle Mode as upstream has it. No icons, as
  * V2.3's rows. No Smart Wi-Fi (m1plus_smart_wifi.c), no Wake row (V2.3 has its own Double Tap, and
  * the knob's press is not Centre) and no Volume Guard (the touch wheel's). */
 int ringnav_powermanager(widget_t *win, void *ctx) {
@@ -51,7 +99,11 @@ int ringnav_powermanager(widget_t *win, void *ctx) {
     int result = stock_power_trampoline(win, ctx);
     widget_t *view = win ? widget_lookup(win, VIEW_POWER, 1) : (void *)0;
     if (!view) return result;
+    power_form(win, ctx == SLEEP_PAGE);
+    if (ctx == SLEEP_PAGE) return result;
     unsigned stock = widget_count_children(view);
+    widget_set_name(list_row_into(view, 0, m1_sleep_open, 0), SLEEP_ROW);
+    sleep_row(win);
     pod_rows(win, VIEW_POWER, POD_STANDBY, 1, icons);
     pod_rows(win, VIEW_POWER, POD_CHARGE, 1, icons); /* Low Power left in 1.6.7 */
     pod_rows(win, VIEW_POWER, POD_FULL_ONCE, 1, icons);
