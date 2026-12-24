@@ -541,13 +541,14 @@ int xfade_open(void *ctx, event_t *event) {
     widget_on(xf.slider, EVT_VALUE_CHANGING, slid, 0);
     widget_on(xf.slider, EVT_VALUE_CHANGED, slid, 0);
     widget_on(page, EVT_DESTROY, gone, page);
-    widget_set_text_utf8(title, mode >= 4   ? tr(at_title[mode & 1])
-                                : mode == 3 ? tr("Night Shift")
-                                : mode == 2 ? tr("Resume Songs")
-                                : wheel     ? tr("Wheel Sensitivity")
-                                            : tr("Crossfade"));
-#if M1PLUS /* the switch row's */
-    widget_set_text_utf8(name, mode == 3 ? tr("Night Shift") : tr("Crossfade"));
+    const char *said = mode >= 4   ? tr(at_title[mode & 1])
+                       : mode == 3 ? tr("Night Shift")
+                       : mode == 2 ? tr("Resume Songs")
+                       : wheel     ? tr("Wheel Sensitivity")
+                                   : tr("Crossfade");
+    widget_set_text_utf8(title, said);
+#if M1PLUS /* the iPod pages hide V2.3's title bar: the switch row names the page */
+    widget_set_text_utf8(name, said);
 #endif
     /* Stock shows and enables it only while Boot volume's switch is on: disabled, touch misses the
      * slider and +/- (#140). */
@@ -556,7 +557,7 @@ int xfade_open(void *ctx, event_t *event) {
     slider_number(xf.label);
     xf.ctx = mode;
     page_values(xf.was);
-    if (!switched()) widget_set_visible(SW_ROW, 0, 0);
+    if (!switched()) widget_set_visible(xf.sw, 0, 0); /* on the M1 its row stays, as the title */
     slider_set_min(xf.slider, mode == 2 ? RS_MIN - 5 : wheel ? WHEEL_PCT_MIN : 0);
     slider_set_max(xf.slider, mode >= 4   ? NS_DAY - NS_TICK
                               : mode == 3 ? (NS_COOL - NS_WARM) / NS_STEP

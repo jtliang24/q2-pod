@@ -25352,7 +25352,10 @@ else:  # M1 Plus: Wheel Sensitivity is Q2 only; Crossfade's row opens the same p
     audio=m.top; m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
     page=m.prepare_bootvol()
     assert click(0)==[] and m.top==page and m.nodes[m.title]['text']=='Resume Songs'
-    assert m.nodes[m.switch]['visible']==0 and m.nodes[m.vol]['text']=='30 min'
+    # The title bar is hidden: the switch row names the page, without its switch.
+    def heads(m): return m.nodes[m.switch].get('visible',1)!=0 and m.nodes[m.switch_icon].get('visible',1)==0 and m.nodes[m.switch_label]['text']
+    assert heads(m)=='Resume Songs' and m.nodes[m.vol]['text']=='30 min'
+    assert press(m.switch)==[] and m.nodes[m.vol]['text']=='30 min'  # no switch: a tap on the row does nothing
     R='Q2POD','RESUMEMIN'
     assert press(m.add)==[] and m.nodes[m.vol]['text']=='35 min' and texts()[0]=='Resume Songs: 35 min'
     assert press(m.dec)==[] and press(m.dec)==[] and press(m.dec)==[]
@@ -25450,14 +25453,14 @@ else:
         page=m.prepare_bootvol(); assert row_tap(m,sub_rows[row])==[] and m.top==page
         return m,page,sub_texts
     m,page,sub_texts=time_page(11,1)
-    assert m.nodes[m.title]['text']=='Auto From' and not m.nodes[m.switch]['visible']
+    assert m.nodes[m.title]['text']=='Auto From' and heads(m)=='Auto From' and press(m.switch)==[] and m.nodes[m.vol]['text']=='7:00 AM'
     assert [m.nodes[m.slider][k] for k in ('min','max','step','value')]==[0,1435,5,420] and m.nodes[m.vol]['text']=='7:00 AM'
     assert press(m.add)==[] and m.nodes[m.vol]['text']=='7:05 AM' and sub_texts()[1]=='Auto From: 7:05 AM'
     assert press(m.dec)==[] and m.nodes[m.vol]['text']=='7:00 AM'
     m.nodes[m.slider]['value']=500; assert press(m.slider,CHANGING)==[] and m.nodes[m.vol]['text']=='8:15 AM'
     assert sub_texts()[1]=='Auto From: 8:15 AM' and press(page,O['EVT_DESTROY'])==[(815,'IPOD','LIGHTFROM')]; passed()
     m,page,sub_texts=time_page(10,2,setup=lambda m:m.byte(syms['g_time24h_flag'],1))
-    assert m.nodes[m.title]['text']=='Auto Until' and m.nodes[m.vol]['text']=='07:00' and sub_texts()[2]=='Auto Until: 07:00'
+    assert m.nodes[m.title]['text']=='Auto Until' and heads(m)=='Auto Until' and m.nodes[m.vol]['text']=='07:00' and sub_texts()[2]=='Auto Until: 07:00'
     assert press(m.add)==[] and sub_texts()[2]=='Auto Until: 07:05'
     assert press(page,O['EVT_DESTROY'])==[(705,'Q2POD','NIGHTUNTIL')]; passed()
     # The knob sets a time in Knob: Navigation: volume-up later, volume-down earlier, 5 minutes each; a press goes
