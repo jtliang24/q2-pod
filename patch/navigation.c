@@ -726,7 +726,7 @@ static int paint_rows(widget_t *w) {
  * dereferenced; a picker is its only caller in use. */
 widget_t *theme_view __attribute__((section(".scratch")));
 
-/* A row holding stock's "select" check image: a CHOICE picker's current option. */
+/* A row holding stock's check image (CHOICE_CHECK): a CHOICE picker's current option. */
 static int checked(widget_t *w, int depth, int *budget) {
     if (!w || depth == 16 || --*budget < 0 || !widget_get_visible(w)) return 0;
     if (!tk_strcmp(widget_get_prop_str(w, "image", ""), CHOICE_CHECK)) return 1;
@@ -2218,7 +2218,7 @@ static void paint_radio(widget_t *w, canvas_t *canvas) {
             stock_canvas_set_fill_color(canvas, fill);
             return;
         }
-        if (tk_strcmp(image, "select")) return;
+        if (tk_strcmp(image, CHOICE_CHECK)) return;
         stock_canvas_set_fill_color(canvas,
                                     RGBA(painting_in(st.sel_accent) ? sel_text(S) : S->ink));
         paint_tick(canvas, x, y);

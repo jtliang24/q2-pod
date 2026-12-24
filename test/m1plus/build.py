@@ -757,7 +757,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                        OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
-                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc, m1_q2cgi, web_page,
+                        call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
+                        M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
@@ -1196,6 +1197,27 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         if i >= 0: windows.add(data[i+5:data.index(b'\0', i+5)].decode('utf-8', 'replace'))
     m1_contexts = re.findall(r'"([^"]+)"', (ROOT/'patch/m1plus_contexts.inc').read_text())
     assert m1_contexts and not set(m1_contexts) - windows, set(m1_contexts) - windows
+    # Every choice mark's image the M1's code writes or compares with is in V2.3's assets: an image it lacks draws nothing
+    # ("select" is the Q2's; V2.3 checks with CHOICE_CHECK). The sources M1 Plus compiles, less their !M1PLUS branches.
+    images = set(re.findall(r'raw/images/xx/(\w+)\.png', listing))
+    check, = re.findall(r'#define CHOICE_CHECK "(\w+)"', (ROOT/'patch/m1plus_offsets.inc').read_text())
+    marks = {check}
+    for f in sorted((ROOT/'patch').glob('*.[ch]')) + sorted((ROOT/'patch').glob('*.inc')):
+        if f.name in M1PLUS_UNPORTED_SOURCES or f.name in M1PLUS_NAV_STANDINS or f.name == 'm1plus_q2.inc':
+            continue
+        on = []  # one entry per open #if: True or False under M1PLUS's, None under any other condition
+        for line in re.sub(r'/\*.*?\*/', '', f.read_text(), flags=re.S).splitlines():
+            word = re.match(r'\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b\s*(!?M1PLUS\b)?', line)
+            if word:
+                kind, m1 = word.groups()
+                if kind.startswith('if'): on.append(None if not m1 else m1 == 'M1PLUS')
+                elif kind == 'else' and on[-1] is not None: on[-1] = not on[-1]
+                elif kind == 'elif': on[-1] = None
+                elif kind == 'endif': on.pop()
+            elif False not in on:
+                for text in re.findall(r'"((?:[^"\\]|\\.)*)"', line):
+                    marks |= {t for t in text.split('\\0') if re.fullmatch(r'(mul)?(un)?select(ed)?', t)}
+    assert {'selected', 'unselect'} <= marks and not marks - images, f'choice marks V2.3 lacks: {sorted(marks - images)}'
     allowed = set()  # demo file offsets the build may change
     def jumped(address, name):
         off = fileoff(stock, address)

@@ -82,7 +82,8 @@ widget_t *list_row(widget_t *view, const char *icon, int (*click)(void *, event_
 
 /* A pick page's row: ticked when on, its click given ctx. */
 void pick_row(widget_t *view, int on, const char *name, int (*fn)(void *, event_t *), int ctx) {
-    widget_set_text_utf8(list_row(view, on ? "select" : "unselect", fn, (void *)(long)ctx), name);
+    widget_set_text_utf8(list_row(view, on ? CHOICE_CHECK : "unselect", fn, (void *)(long)ctx),
+                         name);
 }
 
 /* A settings row that opens a page, its label clear of the chevron. */
@@ -273,7 +274,8 @@ void lock_set(int choice) {
 static void check_pick(widget_t *view, int choice) {
     for (unsigned i = 0; view && i < widget_count_children(view); ++i) {
         widget_t *button = widget_get_child(widget_get_child(view, i), 0);
-        image_base_set_image(widget_get_child(button, 0), (int)i == choice ? "select" : "unselect");
+        image_base_set_image(widget_get_child(button, 0),
+                             (int)i == choice ? CHOICE_CHECK : "unselect");
     }
 }
 static int lock_pick(void *ctx, event_t *event) {

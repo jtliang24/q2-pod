@@ -295,7 +295,7 @@ static void set_child(widget_t *c, int row_w, int row_h, int shift) {
      * (Theme, Key Lock) stays, in the column of stock's own marks. */
     if (!icon && x < SET_RIGHT_SIDE && !tk_strcmp(widget_get_type(c), "image")) {
         const char *image = widget_get_prop_str(c, "image", "");
-        if (!tk_strcmp(image, "select") || !tk_strcmp(image, "unselect"))
+        if (!tk_strcmp(image, CHOICE_CHECK) || !tk_strcmp(image, "unselect"))
             widget_move_resize(c, row_w - SET_EDGE - 50, 0, 50, row_h);
         else
             widget_set_visible(c, 0, 0);

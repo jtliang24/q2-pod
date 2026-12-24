@@ -363,7 +363,7 @@ int ringnav_image_add(void *manager, const char *name, void *bitmap) {
     }
     /* A set_text theme (Classic): stock's radio rings are emptied; paint_radio draws the
      * tick. */
-    if (T->set_text && s && !*s && named_in("select\0unselect\0", name) && format < 4) {
+    if (T->set_text && s && !*s && named_in(CHOICE_CHECK "\0unselect\0", name) && format < 4) {
         clear_bitmap(bitmap);
         mapped = 1;
     }

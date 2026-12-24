@@ -31,7 +31,7 @@ static void refresh(int value) {
         widget_t *row = widget_get_child(view, i);
         int on = widget_get_prop_int(row, SWATCH, 0) == value + 1;
         image_base_set_image(widget_get_child(widget_get_child(row, 0), 0),
-                             on ? "select" : "unselect");
+                             on ? CHOICE_CHECK : "unselect");
     }
     np_fill(0);
     image_manager_unload_all(image_manager());
@@ -72,7 +72,7 @@ void accent_rows(widget_t *view) {
         int v = own ? k : k < (int)sizeof order ? order[k] : k - (int)sizeof order + ACCENT_N;
         if (!own && o && o->values && !(o->values >> v & 1)) continue;
         const char *name = own ? card_theme_accent_name(v) : T->schemes[v].label;
-        widget_t *label = list_row_core(view, v == on ? "select" : "unselect", accent_pick,
+        widget_t *label = list_row_core(view, v == on ? CHOICE_CHECK : "unselect", accent_pick,
                                         (void *)(long)v, 215, 0);
         widget_set_text_utf8(label, own    ? name /* the theme's words, as it wrote them */
                                     : name ? tr(name)

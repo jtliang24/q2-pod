@@ -157,8 +157,8 @@ static void ple_filter(void) {
             }
     }
 }
-/* Stock's "select" check at the row's end, as the Shuffle and Repeat menus; the caption stops short
- * of it. */
+/* Stock's check (CHOICE_CHECK) at the row's end, as the Shuffle and Repeat menus; the caption stops
+ * short of it. */
 static widget_t *ple_tick(widget_t *item) {
     widget_t *label = item ? widget_get_child(item, 0) : 0;
     if (!label) return 0;
@@ -941,7 +941,7 @@ void pl_fit(widget_t *button) {
             widget_move_resize(c, PL_MARK_X, 0, 26, h);
             /* stock's mark is a disc: as a picker's, for paint_radio's tick */
             if (!tk_strcmp(widget_get_prop_str(c, "image", ""), "mulselect"))
-                image_base_set_image(c, "select");
+                image_base_set_image(c, CHOICE_CHECK);
         }
     }
     widget_t *info = widget_lookup(button, "view_info", 0);

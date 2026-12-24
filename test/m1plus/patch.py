@@ -24921,6 +24921,22 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=14)  # DISPLAY_PINNED
     assert texts()==['None'],texts()
     passed()
+    # The chosen row carries V2.3's check (CHOICE_CHECK, "selected": V2.3 has no "select" image), the others "unselect",
+    # and both pickers open on it.
+    class PickerCard(CardMachine):
+        def __init__(self):
+            super().__init__({},{}); card_app(self,'zed','name=Zed\n')
+            t=int(manifest['patch_symbols']['stock_display_trampoline'],16); self.u.hook_add(UC_HOOK_CODE,self.hook,begin=t,end=t)
+    for sub,config,chosen in ((6,{'SHORTCUT':'7'},'Playlists'),(6,{'SHORTCUT':'0','SHORTCUT_APP':'zed'},'Zed'),
+                              (14,{'PINNED_APP':'zed'},'Zed'),(14,{},'None')):
+        CONFIG.clear(); CONFIG.update(config)
+        m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=sub,cls=PickerCard); CONFIG.clear()
+        assert chosen in texts() and icons==['selected' if t==chosen else 'unselect' for t in texts()],(sub,texts(),icons)
+        view=m.settings_view; m.nodes[m.top]['name']='display_page'
+        m.word(view+O['W_W'],375); m.word(view+O['W_H'],320); m.word(view+O['VIEW_CONTENT_H'],64*len(rows))
+        for i,r in enumerate(rows): m.word(r+O['W_Y'],64*i); m.word(r+O['W_W'],375); m.word(r+O['W_H'],64)
+        m.paint(view); assert m.selected(view)==texts().index(chosen),(sub,chosen,m.selected(view))
+    passed()
     # A sub-page opened over Appearance and closed leaves Appearance's rows live: each page lets go of its own labels as
     # they are destroyed (setting_gone), so the next tap writes the row's new text, and none a closed page's widget.
     for sub in (17,DISPLAY_STATUS,DISPLAY_PLAYING,DISPLAY_TAGS,5,2,3,1):  # Home Screen, Status Bar, Now Playing, Tags & Sorting, Show in Library, Cover Flow, Controls, a second Appearance
