@@ -210,17 +210,24 @@ static int knob_nav_active(void) {
            allowed_top(window_manager_get_top_window(window_manager()));
 }
 int ringnav_knob_nav(void) { return knob_nav_active(); }
-/* Previous is Back wherever ringnav navigates, and on V2.3's pages that keep the knob's volume but
- * have a back button: its sliders (Channel Balance, Startup and Max Volume, Brightness, Bluetooth
- * volume, and the payload's Crossfade, on Startup Volume's page) and the lock screen's About. On
- * V039m Previous stayed a media key there. Now Playing's enlarged art and a card source's page, with its
- * own back, keep it a media key, as Now Playing does. */
+/* The payload's pages that are no context (no list: the knob keeps the volume) and have no back
+ * button. A card source's page is one too, but keeps Previous. */
+static int unlisted_page(void *top) {
+    const char *name = top ? widget_get_prop_str(top, "name", "") : "";
+    return !tk_strcmp(name, "credits_page") || !tk_strcmp(name, "qrcode_page");
+}
+/* Previous is Back wherever ringnav navigates, on the payload's Credits and QR code pages, and on
+ * V2.3's pages that keep the knob's volume but have a back button: its sliders (Channel Balance,
+ * Startup and Max Volume, Brightness, Bluetooth volume, and the payload's Crossfade, on Startup
+ * Volume's page) and the lock screen's About. On V039m Previous stayed a media key there. Now
+ * Playing's enlarged art and a card source's page, with its own back, keep it a media key, as Now
+ * Playing does. */
 static int knob_back_active(void) {
     if (!knob_gate()) return 0;
     void *top = back_window(); /* a page under the keyboard too */
-    return allowed_top(top) || (m1_back_of(top, 0) &&
-                                tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") &&
-                                !source_page(top));
+    return allowed_top(top) || unlisted_page(top) ||
+           (m1_back_of(top, 0) &&
+            tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") && !source_page(top));
 }
 /* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.3's key-long
  * for it (after KEY_HOLD_MS: ringnav_hold_wait), opens Now Playing, as Return's hold does on the Q2

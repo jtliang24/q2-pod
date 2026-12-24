@@ -54,6 +54,7 @@ Upstream's changes are in that file.
   - Card apps: an app that asks for a queue of web addresses, which the M1 can't play yet, no longer hangs the player. The App Store no longer shows **Themes**, as the M1 has no theme picker.
   - Security: names of files on the card, and of a CD's album and songs, can't run as commands. Long names and bad replies from the CD databases, too-long Tidal addresses and odd AirPlay cover names no longer reach the player's fixed buffers. A CD whose title or artist is over 63 bytes gets no cover from MusicBrainz.
   - Home Screen: the **Shortcut** and **Pinned App** pages show a check on the chosen row and open on it.
+  - Knob: in **Knob: Navigation**, **Previous** closes **About → Credits** and a QR code page. It skipped the track there.
 
 - **2.0.5-m1.1**:
   - Q2 Pod 2.0.5 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.0 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.

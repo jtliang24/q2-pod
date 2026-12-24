@@ -21874,6 +21874,10 @@ if 'usbmode_page_init' in HOOKS:
     m.answer('ok','refresh','',FMENU); assert m.requests[-1]==('menu',) and m.labels()==FLABELS
     qp=m.top; assert m.nodes[qp]['name']=='qrcode_page'
     assert {'File Browser','192.168.1.23:8000','548 001',"Manage the card's files there",scan[0]}<=set(texts(qp)),texts(qp)
+    if is_m1plus:  # the Return Previous sends it in Knob: Navigation (below, finding E) goes back
+        f,ctx=next((f,ctx) for kind,f,ctx in m.nodes[qp]['handlers'] if kind==O['EVT_KEY_UP'])
+        m.mock('navigator_back'); m.calls=[]; assert m.call(O['KEY_RETURN'],address=f,args=(ctx,m.event,0,0),gap=0)==11
+        m.advance(0); assert [c[0] for c in m.calls].count('navigator_back')==1; m.top=qp
     m.destroy(qp); m.top=m.page
     # Asked again while on top: the same rows, and no second code page.
     m.advance(2000); m.worker(); assert m.requests[-1]==('menu',) and m.top==m.page and m.labels()==FLABELS; passed()
@@ -28317,6 +28321,41 @@ if is_m1plus:
         assert [knob(k,**kw) for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN')]==[O['KEY_VOLUMEUP'],O['KEY_VOLUMEDOWN']],kw
     assert knob('KEY_POWER',setup=lambda m:m.byte(syms['g_power_longkey'],1))==O['KEY_POWER']
     assert knob('KEY_POWER',setup=lambda m:m.byte(O['BOOT_KEY_GUARD'],1))==O['KEY_POWER']; passed()
+    # The payload's Credits page and a QR code page (a card app's, Last.fm's sign-in) are no context and have no
+    # back button, so Previous stayed the track key there (V0HCm pass, finding E). It is Back: a Return, as the
+    # chevron's, and no key-up of V2.3's. Held, it opens Now Playing, as on other pages; the knob keeps the volume.
+    def unbacked(page,key='KEY_BACK_BTN',mode='1',setup=lambda m:None):
+        m=input_machine(page); m.config['KNOB']=mode; m.mock('media_key'); setup(m); m.calls=[]
+        m.call(O[key],gap=1000); ran=[c[0] for c in m.calls]; m.advance(0)
+        return dispatched(m),'on_wm_keyup_fun' in ran,'media_key' in ran
+    for page in ('credits_page','qrcode_page'):
+        assert unbacked(page)==(RETURN,False,False),page
+        assert unbacked(page,setup=lambda m:m.mock('media_owner'))==(RETURN,False,False),page
+        assert unbacked(page,'KEY_FWD_BTN',setup=rotated)==(RETURN,False,False),page
+        assert unbacked(page,'KEY_FWD_BTN')==([],True,False),page
+        assert unbacked(page,mode='0')==([],True,False),page
+        unback=lambda m:setattr(m,'top',m.node('window',page,[m.node()]))
+        assert hold(page=page,setup=unback)==(True,False,False),page
+        assert hold(page=page,mode='0',setup=unback)==(False,False,True),page
+        assert [knob(k,page=page) for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN')]==[O['KEY_VOLUMEUP'],O['KEY_VOLUMEDOWN']],page
+    # A card source's page with a track keeps Previous, as its own playback key (an empty one took it as Back
+    # already, source_empty).
+    tracked=lambda m:m.handlers.__setitem__(payload_syms['source_empty'],'source_empty')
+    assert unbacked('sourcenp_page',setup=tracked)==([],False,True)
+    passed()
+    # The real Credits page: Previous's Return reaches its key-up handler, which goes back to About.
+    m=input_machine('about_page'); m.config['KNOB']='1'; m.mock('media_key','navigator_back'); hook=m.hook; made=[]
+    def credits_window(u,address,size,unused):  # about_credits' page: a window of the machine's own
+        if address==syms['window_create']: made.append(m.node('window')); return m.returns(made[-1],clobber=True)
+        return hook(u,address,size,unused)
+    m.u.hook_del(m.code_hook); m.code_hook=m.u.hook_add(UC_HOOK_CODE,credits_window)
+    m.call(address=payload_syms['about_credits'],args=(0,0,0,0),gap=0,count=5_000_000)
+    m.top=made[0]; assert m.nodes[m.top]['name']=='credits_page',m.nodes[m.top]
+    m.calls=[]; m.call(O['KEY_BACK_BTN'],gap=1000); ran=[c[0] for c in m.calls]; m.advance(0)
+    assert dispatched(m)==RETURN and 'on_wm_keyup_fun' not in ran and 'media_key' not in ran
+    f,ctx=next((f,ctx) for kind,f,ctx in m.nodes[m.top]['handlers'] if kind==O['EVT_KEY_UP'])
+    m.calls=[]; assert m.call(O['KEY_RETURN'],address=f,args=(ctx,m.event,0,0),gap=0)==11
+    assert [c[0] for c in m.calls].count('navigator_back')==1; passed()
     # Quick Settings keeps the knob's volume (not a page ringnav navigates), so its press was V2.3's power
     # key, the screen off (V063m pass, finding A). In Knob: Navigation a single press closes it, DOUBLE_CLICK_MS
     # on, and a double press stays V2.3's power key; Knob: Volume and a press the boot guard holds keep V2.3's key.
