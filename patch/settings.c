@@ -710,6 +710,9 @@ int pod_click(void *ctx, event_t *event) {
         if (i == POD_BT_RECEIVE) toast(tr("Turn Bluetooth off and on to apply"));
     }
     pod_text(i);
+#if M1PLUS /* the selected row's marquee again, at its new width (Playlist View: Cover Flow) */
+    if (sg.pod_label[i]) marq_restart(P(sg.pod_label[i], W_PARENT));
+#endif
     return 0;
 refused:
     toast(tr("Could not save setting"));

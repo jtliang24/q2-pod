@@ -453,6 +453,9 @@ int ipod_list_layout(void *layout, widget_t *view) {
     for (unsigned i = 0; i < n; ++i) {
         widget_t *item = widget_get_child(view, i);
         if (widget_get_visible(item)) set_row(item);
+#if M1PLUS
+        settings_row_rests(item);
+#endif
     }
     /* A set at stock's pitch (Minimal, Modern) keeps stock's lists of its 78 px rows (More, Update
      * Library, Lock Screen): each row's button, at the top of the row, is centred in the row the

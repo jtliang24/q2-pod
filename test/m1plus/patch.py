@@ -23568,6 +23568,141 @@ def shut_page(m,w):  # w destroyed: each widget's destroy handlers run; returns 
         for t,f,ctx in list(m.nodes[x].get('handlers',[])):
             if t==O['EVT_DESTROY']: m.call(address=f,args=(ctx,m.event,0,0),gap=0)
     return set(dead)
+if is_m1plus:
+    # A long label on a settings row rests on its start and, on the selected row, scrolls a whole pass, MARQUEE_PASSES
+    # times: each kind of row, built by the payload's page hooks, laid out by ipod_list_layout, measured with the built font.
+    class RowMachine(SettingsMachine,QueueMachine): pass
+    def text_w(text):  # V2.3's AWTK: each glyph's stb advance at 21 px, rounded, a space a pixel more (as measured under QEMU)
+        f=TTFont(B/'default.ttf',lazy=True); cmap=f.getBestCmap(); scale=21/(f['hhea'].ascent-f['hhea'].descent)
+        return sum(int(f['hmtx'][cmap[ord(c)]][0]*scale+0.5) for c in text)+text.count(' ')
+    assert [text_w(t) for t in ('Wireless','Scan Song Durations','Hide Duplicate Albums','Atmosphere Lamp Settings')]==[69,172,184,219]
+    def row_label(m,row): return next(c for c in m.nodes[row]['children'] if m.nodes[c]['type']=='hscroll_label')
+    def laid(m,view,window):  # as on the device: a settings list_view in its window, which the knob works
+        lv=m.get(view+O['W_PARENT']); m.nodes[m.wm]={'type':'window_manager','children':[m.top]}; m.nodes[m.top]['name']=window
+        m.word(m.top+O['W_PARENT'],m.wm); m.word(view+O['W_W'],320); m.word(lv+O['ROW_HEIGHT'],0); m.word(lv+O['LIST_DEFAULT_ITEM_HEIGHT'],SET['ROW'])
+        m.word(view+O['W_H'],SET['ROWS']*SET['ROW']); m.word(lv+O['W_H'],SET['ROWS']*SET['ROW'])
+        m.layouts=0
+        m.handlers[O['LIST_VIEW_LAYOUT']]='stock_list_layout'; assert lay(m,view)==0
+        return m,view
+    def m1_page(hook,view_name,window,sub=0):
+        m=settings_page(hook,view_name,sub=sub,cls=RowMachine,mock=('widget_resize',),stock_rows=4 if hook=='display' else 2)[0]
+        for r in m.nodes[m.settings_view]['children']: m.word(r+O['W_H'],0); m.word(r+O['W_W'],0)  # V2.3's are made 0x0
+        return laid(m,m.settings_view,window)
+    def m1_stock_list(window,texts,labelled=()):  # rows V2.3 built: a label at 12,20 each, their click V2.3's
+        m=RowMachine(); m.layouts=0; view=m.node('scroll_view','scroll_view'); lv=m.node('list_view','list_view',[view]); m.top=m.node('window',window,[lv])
+        m.word(view+O['W_PARENT'],lv); m.word(lv+O['W_PARENT'],m.top)
+        for text in texts:
+            item=m.node('list_item'); t=m.node('hscroll_label',text=text); m.nodes[item]['children']=[t]; click_target(m,item)
+            m.word(t+O['W_PARENT'],item); m.word(item+O['W_PARENT'],view); m.nodes[view]['children'].append(item)
+            for k,v in zip(('W_X','W_Y','W_W','W_H'),(12,20,258,21)): m.word(t+O[k],v)
+        return m,view
+    def scrolling(m):  # stock's own hscroll_label code from here, as hscroll_machine's
+        m.widget_timers=True; m.marquee=True
+        for name in ('hscroll_label_start','hscroll_label_stop','hscroll_label_set_xoffset'): m.handlers.pop(syms[name])
+        m.mock('widget_invalidate')
+    def stock_label(m,t):  # stock's defaults (hscroll_label above) on a label the payload made, its flags kept
+        only=m.u.mem_read(t+O['HSCROLL_ONLY_FOCUS'],1)[0]
+        m.u.mem_write(t+0x78,bytes(0x38)); m.word(t+0x84,5000); m.word(t+0x80,2000); m.u.mem_write(t+O['HSCROLL_SPEED'],struct.pack('<f',0.1))
+        m.byte(t+O['HSCROLL_ONLY_FOCUS'],only); m.word(t+O['HSCROLL_TEXT_W'],text_w(m.nodes[t].get('text','')))
+    only_focus=lambda m,t: m.u.mem_read(t+O['HSCROLL_ONLY_FOCUS'],1)[0]
+    def select(m,view,row):
+        m.call(); m.paint(view,gap=0)
+        for _ in range(len(m.nodes[view]['children'])+1):
+            if m.nodes[view]['children'][m.selected(view)]==row: return
+            m.call(); m.paint(view,gap=0)
+        raise AssertionError('the knob never reached the row')
+    def whole_pass(m,view,row,box):
+        t=row_label(m,row); W=signed(m.get(t+O['W_W'])); over=text_w(m.nodes[t].get('text',''))+4-W
+        assert W==box and over>0 and only_focus(m,t)==1 and m.get(t+XOFF)==0, (m.nodes[t]['text'],W,over,only_focus(m,t))
+        for r in m.nodes[view]['children']:
+            if any(m.nodes[c]['type']=='hscroll_label' for c in m.nodes[r]['children']): stock_label(m,row_label(m,r))
+        scrolling(m); select(m,view,row)
+        ms=over/0.05; runs=timeline_over(m,t,int(O['MARQUEE_PASSES']*(2*rest_ms+ms))+200,over)
+        for k in range(O['MARQUEE_PASSES']):
+            (a,start),(b,moving),(c,end)=runs[3*k:3*k+3]
+            assert (a,b,c)==('start','moving','end') and rest_ms<=start<rest_ms+60 and abs(moving+start-rest_ms-ms)<60 and end==rest_ms, (m.nodes[t]['text'],k,runs)
+        assert [r[0] for r in runs[3*O['MARQUEE_PASSES']:]]==['rest'] and m.get(t+XOFF)==0 and only_focus(m,t)==1, runs
+        passed()
+    rest_ms=O['MARQUEE_HOLD_MS']
+    def state_of(m,t,over):
+        if not m.get(t+O['HSCROLL_TIMER']): return 'rest'
+        x=m.get(t+XOFF); return 'start' if x==0 else 'end' if x==over else 'moving'
+    def timeline_over(m,t,ms,over):
+        runs=[]
+        for _ in range(ms):
+            m.advance(1); v=state_of(m,t,over)
+            if runs and runs[-1][0]==v: runs[-1][1]+=1
+            else: runs.append([v,1])
+        return runs
+    # A V2.3 switch row (Folder Album Cover's place), with a name longer than any it has: clear of its switch
+    m,view=m1_page('audioset',NAMES['VIEW_PLAYSET'],'playset_page',sub=PLAY_LIBRARY)
+    row=next(r for r in m.nodes[view]['children'] if any(m.nodes[c].get('image') in ('pset_jumpfolder','playset_foldercover') for c in m.nodes[r]['children']))  # AWTK's layout leaves it 151
+    m.word(row_label(m,row)+O['W_W'],151)
+    m.nodes[row_label(m,row)]['text']='Folder Album Cover Everywhere'; whole_pass(m,view,row,151)
+    # Ours with a switch, a value row with an arrow and one without, and an arrow row of Display's own
+    def texts(m,w): return [str(m.nodes[w].get('text',''))]+[t for c in m.nodes[w]['children'] for t in texts(m,c)]
+    def by_text(m,view,start):
+        rows=m.nodes[view]['children']
+        found=[r for r in rows if any(t.startswith(start) for t in texts(m,r))]
+        assert found,[texts(m,r) for r in rows]
+        return found[0]
+    m,view=m1_page('display',NAMES['VIEW_DISPLAY'],'display_page',sub=2)  # Coverflow
+    whole_pass(m,view,by_text(m,view,'Hide Duplicate Albums'),151)
+    CONFIG.clear(); CONFIG.update(RESUMEMIN='120')
+    m,view=m1_page('audioset',NAMES['VIEW_PLAYSET'],'playset_page',sub=PLAY_RESUME)
+    whole_pass(m,view,by_text(m,view,'Resume Songs: 120 min'),188); CONFIG.clear()
+    m,view=m1_page('audioset',NAMES['VIEW_PLAYSET'],'playset_page',sub=PLAY_LIBRARY)
+    row=by_text(m,view,'Playlist View'); m.nodes[row_label(m,row)]['text']='Pinned App: Audiobookshelf'; whole_pass(m,view,row,208)
+    m,view=m1_stock_list('display_page',['Brightness','Screen Off','Lock Screen','Atmosphere Lamp Settings'])
+    stock=list(m.nodes[view]['children']); m.handlers[int(manifest['patch_symbols']['stock_display_trampoline'],16)]='stock_display'; m.nodes[view]['name']=NAMES['VIEW_DISPLAY']
+    assert m.call(address=HOOKS['systemset_display_page_init'][0],args=(m.top,5,0,0),gap=0)==0; laid(m,view,'display_page')
+    m.word(row_label(m,stock[3])+O['W_W'],188)  # as AWTK's layout leaves it beside the chevron
+    whole_pass(m,view,stock[3],188)
+    # The selection leaving mid-scroll puts the start back
+    m,view=m1_page('display',NAMES['VIEW_DISPLAY'],'display_page',sub=2); row=by_text(m,view,'Scan Song Durations'); t=row_label(m,row)
+    for r in m.nodes[view]['children']: stock_label(m,row_label(m,r))
+    scrolling(m); select(m,view,row); m.advance(rest_ms+200); assert state_of(m,t,25) in ('moving','end')
+    m.call(); m.paint(view,gap=0); m.advance(1); assert state_of(m,t,25)=='rest' and m.get(t+XOFF)==0 and only_focus(m,t)==1; passed()
+    # A value changed in place, as long as its box, is armed again at its new width (Playlist View: List, then Cover Flow)
+    m,view=m1_page('audioset',NAMES['VIEW_PLAYSET'],'playset_page',sub=PLAY_LIBRARY); row=by_text(m,view,'Playlist View'); t=row_label(m,row)
+    for r in m.nodes[view]['children']:
+        if any(m.nodes[c]['type']=='hscroll_label' for c in m.nodes[r]['children']): stock_label(m,row_label(m,r))
+    scrolling(m); select(m,view,row); click=row_click(m,row)
+    for _ in range(2):  # to List, which fits, and back
+        assert m.call(address=click[0],args=(click[1],m.event,0,0),gap=0)==0
+        m.word(t+O['HSCROLL_TEXT_W'],text_w(m.nodes[t]['text'])); m.paint(view,gap=0); m.advance(1)
+    assert m.nodes[t]['text']=='Playlist View: Cover Flow' and m.get(t+O['HSCROLL_TIMER']) and only_focus(m,t)==0; passed()
+    # A row V2.3 built itself (Digital Filters', its long names from en_US) is armed by its list's layout: V2.3 leaves its
+    # label to scroll once as the page opens, every row at a time, and the selected row's never
+    filters=sorted(v for v in dict(read_table((B/'en_US.bin').read_bytes())).values() if 'phase' in v)
+    assert len(filters)>=7 and sum(text_w(v)+4>233 for v in filters)>=6, filters
+    m,view=m1_stock_list('filter_page',filters)
+    for r in m.nodes[view]['children']: m.u.mem_write(row_label(m,r)+O['HSCROLL_ONLY_FOCUS'],b'\0'); m.word(row_label(m,r)+XOFF,30)
+    laid(m,view,'filter_page')
+    for r in m.nodes[view]['children']:
+        t=row_label(m,r); assert only_focus(m,t)==1 and m.nodes[t].get('hscroll_label_set_xoffset')==0, m.nodes[t]
+        m.word(t+XOFF,0)  # as the setter leaves it
+    passed()
+    row=next(r for r in m.nodes[view]['children'] if m.nodes[row_label(m,r)]['text']=='Linear phase fast roll-off apodizing')
+    whole_pass(m,view,row,signed(m.get(row_label(m,row)+O['W_W'])))
+    # The audit: on every settings page the payload builds or adds to, a label longer than its box is the one its row's
+    # marquee runs (the row's first) and rests on its start; a later sync's long name fails here if it can't scroll
+    too_long=[]; en=dict(read_table((B/'en_US.bin').read_bytes()))  # V2.3's own keys in English
+    CONFIG.clear(); CONFIG.update(RESUMEMIN='120',XFADE='1',XFADESEC='15',LIGHT='2',NPCENTRED='1')
+    pages=[('display',NAMES['VIEW_DISPLAY'],'display_page',s) for s in (1,2,3,4,5,10,11,14,DISPLAY_HOME,DISPLAY_STATUS,DISPLAY_PLAYING,DISPLAY_TAGS)]
+    pages+=[('audioset',NAMES['VIEW_PLAYSET'],'playset_page',s) for s in range(PLAY_LIBRARY+1)]+[('power',NAMES['VIEW_POWER'],'powermanager_page',0)]
+    for hook,view_name,window,sub in pages:
+        m,view=m1_page(hook,view_name,window,sub=sub)
+        for r in m.nodes[view]['children']:
+            labels=[c for c in m.nodes[r]['children'] if m.nodes[c]['type']=='hscroll_label' and m.nodes[c].get('text')]
+            for c in labels:
+                name=en.get(m.nodes[c]['text'],m.nodes[c]['text'])
+                if text_w(name)+4<=signed(m.get(c+O['W_W'])): continue
+                too_long.append(name)
+                assert c==labels[0] and only_focus(m,c)==1 and m.get(c+XOFF)==0, (hook,sub,m.nodes[c]['text'])
+    CONFIG.clear()
+    assert {'Scan Song Durations','Hide Duplicate Albums','Resume Songs: 120 min','Show Sample Rate','Enlarged Album Art'}<=set(too_long), too_long
+    passed()
 if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
     # V2.3's Network page keeps its three stock entries and adds the card rows below them.
     class NetworkMachine(QueueMachine):

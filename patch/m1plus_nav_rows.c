@@ -30,6 +30,16 @@ void settings_row_border(void *row) {
         widget_set_prop_int(row, widths[i], 0);
 }
 
+/* A V2.3 settings row's own label (Digital Filters' long names) isn't only_focus: it scrolls once
+ * as its page opens, every row at a time, and never on the selected row (marq_moved). It rests on
+ * its start until then, as the payload's rows do. */
+void settings_row_rests(void *row) {
+    void *label = row_scroller(row, 2);
+    if (!label || B(label, HSCROLL_ONLY_FOCUS)) return;
+    hscroll_label_set_only_focus(label, 1);
+    hscroll_label_set_xoffset(label, 0);
+}
+
 /* A stock settings row as V2.3 builds them (playset's, 0x4a0fd8): a list_item_style list_item (64
  * high, the list's item height), a 40 px icon at 12,10, a 21 px srlabel_leftwhite21_style label at
  * 60,20 (no icon: at 12), and, opening a page, right_arrow at 295. The click is the row's. Returns

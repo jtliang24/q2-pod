@@ -31,6 +31,7 @@ void bar_play_input(void *e), bar_key_target(void *e);
 void *m1_back_of(void *w, int depth);
 void dispatch_key(unsigned key);
 void settings_row_border(void *row);
+void settings_row_rests(void *row); /* row_layout.c ipod_list_layout */
 int now_playing(void);
 widget_t *row_scroller(widget_t *w, int depth);
 int np_knob_key(void *top, unsigned key, int boot_guard);
