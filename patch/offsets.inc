@@ -600,6 +600,8 @@ static inline int arc_out(int r, int y) {
 #define BAR_VALUE 0x7c /* scroll_bar native value, maintained by list/table scroll callbacks */
 #define BAR_MAX 0x78 /* scroll_bar_set_params: the whole content, at least the bar's own h */
 #define KEY_CENTER 218
+/* The key stock asks Shut Down? for when held */
+#define SHUTDOWN_KEY KEY_CENTER
 #define KEY_PREV 172
 #define KEY_NEXT 173
 #define KEY_PLAY 171

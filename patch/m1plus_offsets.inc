@@ -654,6 +654,8 @@ static inline int arc_out(int r, int y) {
 #define KEY_FWD_BTN 215
 #define KEY_RETURN 170
 #define KEY_CENTER 218
+/* The key stock asks Shut Down? for when held (on_wm_keylong_fun, 0x4ce03c: Power) */
+#define SHUTDOWN_KEY KEY_POWER
 #define KEY_PREV 172
 #define KEY_NEXT 173
 #define WM_KEY_SLEEP KEY_POWER

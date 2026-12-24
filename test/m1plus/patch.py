@@ -23950,6 +23950,19 @@ if is_m1plus:
     assert p.paint()=='OK' and p.paint(check=True)=='Delete'
     assert VerbMachine(['playing_page']).paint(check=True)=='Delete'
     assert VerbMachine(['cdripper_page']).paint(check=True)=='OK'; passed()
+    # A held Power asks Shut Down? (V2.3's own keylong, 0x4ce03c). V2.3's init writes the button's key (msg_yes, OK)
+    # after the asset loads, so it is named as it paints.
+    class ShutdownMachine(VerbMachine):
+        def __init__(self,pages=()):
+            super().__init__(pages); self.mock('awake_screen',prefix='verb:')
+        def shut(self,key='KEY_POWER'):
+            self.said=[]; self.call(address=syms['on_wm_keylong_fun'],args=(self.wm,self.event,0,0),key=O[key],event_type=O['EVT_KEY_LONG'])
+            return self.said
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address,'')=='verb:awake_screen': return self.returns(0)
+            super().hook(u,address,size,unused)
+    p=ShutdownMachine(); assert p.shut()==['Shut Down'] and p.paint()=='OK',p.said  # any later prompt keeps its OK
+    p=ShutdownMachine(['confirminfo_dialog']); assert p.shut()==['OK'],p.said; passed()  # nor over another prompt
 if is_m1plus:
     # Power is one page, V2.3's list with Sleep Timer first, and the timer is another: V2.3's page of two slides opened
     # over itself in either form (m1plus_nav_power.c). V2.3's own code runs here: Back (0x4a9c30), which stores the two

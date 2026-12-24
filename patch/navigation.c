@@ -2847,7 +2847,9 @@ static int usb_poll(const void *info) {
     return 7; /* RET_REMOVE */
 }
 
+#if !M1PLUS
 static int shutdown_opening;
+#endif
 widget_t *ringnav_ui_load(const char *name, widget_t *parent) {
     char path[64]; /* this call's own: a window stock loads inside this one keeps its name */
     /* application_init's first window. theme_boot reads the settings through theme(). */
@@ -2862,11 +2864,13 @@ widget_t *ringnav_ui_load(const char *name, widget_t *parent) {
     widget_t *root = stock_ui_load_trampoline(ui_redirect(name, path), parent);
     if (name && !tk_strcmp(name, "dialog/confirminfo_dialog")) {
         headset_pair_window(root);
+#if !M1PLUS
         if (shutdown_opening) {
             shutdown_opening = 0;
             widget_t *ok = root ? widget_lookup(root, "img_enter", 0) : (void *)0;
             if (ok) widget_set_tr_text(ok, N_("Shut Down"));
         }
+#endif
     }
     /* the two small dialogs stock leaves dimming what's under them; its others clear it themselves
      */
@@ -3667,10 +3671,21 @@ int ringnav_keylong(void *ctx, event_t *event) {
         return STOP;
     /* Stock wakes the screen, then opens a modal confirm. Give that button its translation
      * key at load time so it keeps its name through a wake or another window painting over it. */
-    if (event && I(event, EVENT_KEY) == KEY_CENTER && !g_poweroff_state) {
+    if (event && I(event, EVENT_KEY) == SHUTDOWN_KEY && !g_poweroff_state) {
+#if M1PLUS /* V2.3's init rekeys the button after the load: confirm_verb names it, painting */
+        /* not over another confirm, which would take the name */
+        if (navigator_window_is_exist("confirminfo_dialog"))
+            return stock_keylong_trampoline(ctx, event);
+        st.confirm_verb = tr("Shut Down");
+        st.confirm_tray = 0;
+        int ret = stock_keylong_trampoline(ctx, event);
+        st.confirm_verb = (const char *)0;
+        st.confirm_win = (void *)0;
+#else
         shutdown_opening = 1;
         int ret = stock_keylong_trampoline(ctx, event);
         shutdown_opening = 0;
+#endif
         return ret;
     }
     if (!event || I(event, EVENT_KEY) != KEY_PLAY) return stock_keylong_trampoline(ctx, event);
