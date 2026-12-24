@@ -243,7 +243,7 @@ parts most worth trying:
 | **DLNA** | A track plays and skips. One with a cover over 1024 px shows its own art, never the last track's |
 | **USB CD drive** | A disc plays, its names are found, and a rip finishes with the right titles, including names with quotes or accents. The message at the end is readable in Light Mode. With **Knob: Navigation**, CD Ripper's pages work by the knob |
 
-Please say which version you have (**System → About → CFW. Version**), what you did, what you expected and what
+Please [open an issue](https://github.com/jtliang24/q2-pod/issues). Say which version you have (**System → About → CFW. Version**), what you did, what you expected and what
 happened. Leave out any account details.
 
 ## Test cases that need V1.32 code
