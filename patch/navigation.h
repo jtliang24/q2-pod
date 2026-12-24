@@ -483,6 +483,9 @@ void row_below(canvas_t *canvas, const rect_t *r, int R, unsigned c);
 const char *style_key(char *key, const char *state, const char *name);
 unsigned wide_len(const unsigned *s);
 widget_t *window_of(widget_t *w);
+#if M1PLUS
+int m1_speed_frame(widget_t *e, rect_t *r); /* m1plus_playermore.c: ⋯'s speed values */
+#endif
 extern const stops_t confirm_dark, confirm_tray, confirm_well;
 int search_key(unsigned key);
 int geom(int group);

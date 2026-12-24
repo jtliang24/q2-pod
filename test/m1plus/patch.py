@@ -1382,6 +1382,20 @@ for modern in (0,1):
             assert y==48*(selected//3)-g.get(gw+O['SCROLL_Y'])+2
             assert g.rounded[-1]['radius']==0  # Corners: Square
             assert g.rounded[-1]['color']==color_t(ACCENTS[2][0] if modern else O['MINIMAL_FILL']); passed()
+# ⋯'s speed values (M1) are 36x50 image targets whose 36x20 box is drawn 8 px down, over the row's note: the selection
+# frames that box, 2 px out, clear of the note, with no fill; in ink on Minimal's neutral selection, else the accent.
+if is_m1plus:
+    for theme,light in (('0','0'),('0','1'),(MODERN,'0'),(MODERN,'1')):
+        g=Machine(); g.config.update(THEME=theme,LIGHT=light,ACCENT='2'); gw=g.page('playmore_dialog')
+        row=g.node('list_item'); values=[g.entry(row) for _ in range(4)]
+        g.nodes[gw]['children']=[row]; g.nodes[row]['children']=values; g.word(row+O['W_PARENT'],gw); g.word(row+O['W_H'],50)
+        for i,(v,name) in enumerate(zip(values,('img_1x','img_1_25x','img_1_5x','img_2x'))):
+            g.nodes[v].update(type='image',name=name); g.word(v+O['W_X'],122+50*i); g.word(v+O['W_W'],36); g.word(v+O['W_H'],50)
+        g.paint(gw); g.nodes[gw]['_ringnav_index']=1; g.paint(gw)
+        assert [(r['kind'],r['rect']) for r in g.rounded]==[('stroke',(170,6,40,24)),('stroke',(171,7,38,22))],(theme,light,g.rounded)
+        ink=0xff161616 if light=='1' else 0xffffffff  # as the canvas draws white
+        assert {r['color'] for r in g.rounded}=={color_t(ACCENTS[2][0]) if theme==MODERN else ink},g.rounded
+        assert not g.bands; passed()
 # Touch mode draws nothing; the wheel brings the bar back.
 c=Machine(); cw,_=c.page_list(5,extent=1000); c.paint(cw)
 c.touch(); c.paint(cw); assert not c.drawn() and c.clip==(0,0,240,240)

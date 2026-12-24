@@ -2092,6 +2092,12 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
         } else {
             gradient(canvas, bar, S->tones[0], S->tones[1], S->tones[4], pill);
         }
+#if M1PLUS
+    } else if (m1_speed_frame(g_menu.at[i], &r)) { /* a frame, so the value's own image reads */
+        unsigned tone = S->tones[0];
+        frame_box(canvas, &r, RGBA(neutral(tone) || S->flags & SCHEME_CARD ? 0xffffff : tone),
+                  SEL_RADIUS);
+#endif
     } else if (!home) { /* Sudo's card: inset from the glass's edges, its corners rounded */
         int grid = tile && g_menu.kind != 4; /* pop-up buttons keep their row inset */
         /* Corners: Square, a row's card is full width; round, sel_shape insets it */

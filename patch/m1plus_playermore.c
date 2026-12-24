@@ -13,6 +13,19 @@ widget_t *m1_more_row(widget_t *view, const char *icon, int (*click)(void *, eve
     widget_restack(item, at);
     return label;
 }
+/* ⋯'s speed values are images in 36x50 targets, each drawn as a 36x20 box 8 px down, over the row's
+ * note. The knob's mark is a frame 2 px out from the box: r, e's target, becomes the frame's. */
+int m1_speed_frame(widget_t *e, rect_t *r) {
+    const char *name = widget_get_prop_str(e, "name", "");
+    if (tk_strcmp(name, "img_1x") && tk_strcmp(name, "img_1_25x") && tk_strcmp(name, "img_1_5x") &&
+        tk_strcmp(name, "img_2x"))
+        return 0;
+    r->x -= 2;
+    r->y += 6;
+    r->w += 4;
+    r->h = 24;
+    return 1;
+}
 /* As upstream's ⋯ page: a local queue's Song Options goes first and hides the rows its menu
  * has (Add to Playlist, Album info, Artist info), and Delete when a playlist's cover played the
  * queue, as it would delete from the library. Download Album Lyrics goes under Download Cover
