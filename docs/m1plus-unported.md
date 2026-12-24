@@ -230,6 +230,22 @@ These are on the M1 and pass the suites, but the passes so far had nothing to ch
 - **Ogg and Opus covers, a CUE track's file tags, WebP art and a folder rescan's refreshed tags**
   (`GRID_COVER`, `PLAYER_COVER`, `ID3_PATH`, `SCAN_REFRESH`): the card has none of these files.
 
+## Untested on a device: feedback welcome
+
+Tidal, AirPlay, DLNA and USB CD drives are untested with the current port: its changes to them pass the emulator tests, but
+nobody has tried them on an M1 Plus. If you use one, feedback is very welcome, whether it works or not. These are the
+parts most worth trying:
+
+| Feature | What to try |
+|---|---|
+| **Tidal** (needs an account) | Sign in, play a track and skip. Open a playlist, an album or your favourites with more than 50 tracks: the list goes past 50. With **Knob: Navigation**, move around the store's pages by the knob. Now Playing's ⋯ has V2.3's own rows |
+| **AirPlay** (the M1 as the receiver, from a phone) | The phone connects and plays. The cover shows, and changes with the track |
+| **DLNA** | A track plays and skips. One with a cover over 1024 px shows its own art, never the last track's |
+| **USB CD drive** | A disc plays, its names are found, and a rip finishes with the right titles, including names with quotes or accents. The message at the end is readable in Light Mode. With **Knob: Navigation**, CD Ripper's pages work by the knob |
+
+Please say which version you have (**System → About → CFW. Version**), what you did, what you expected and what
+happened. Leave out any account details.
+
 ## Test cases that need V1.32 code
 
 These features run on the M1, but a few of their suite cases can't run there:
