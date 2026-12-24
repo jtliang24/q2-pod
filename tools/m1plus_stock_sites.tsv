@@ -77,6 +77,7 @@ demo	0x4cdefc	0x4	on_wm_keyup_fun	`lbu $2, -0x7728($18)`, after "dialog/volume_d
 demo	0x4cdf40	0x4	on_wm_keyup_fun	`lw $2, GOT[a page]` (10th of 11 such), before the only call to window_manager, after "dialog/volume_dialog"; tools/m1plus.py g_screensaver_mode
 demo	0x4ce0b4	0x4	on_wm_keylong_fun	`sb $3, -0x7728($2), forming g_power_longkey`, the delay slot of the only call to awake_screen; tools/m1plus.py M1PLUS_RAW_GLOBALS
 demo	0x4ce9dc	0x4	to_poweroptions	`sb $3, -0x773d($2)`, before 2nd of 2 calls to mclGetPlayStatus; patch/m1plus_offsets.inc BOOT_KEY_GUARD
+demo	0x4ceaa0	0x4	to_poweroptions	`lw $2, 0x0($4), forming sleep_time` (2nd of 2 such), before 2nd of 2 calls to navigator_to, after "poweroff_page"; tools/m1plus.py g_sleep_time
 demo	0x4ceb3c	0x4	on_wm_idle_status	the only call to mclAutoChange; tools/m1plus.py M1PLUS_PORTS
 demo	0x4cef78	0x4	on_wm_idle_status	`addiu $3, $zero, 0x65`, before 1st of 8 calls to main_loop, after "playing_page"; tools/m1plus.py main_loop_post_key_event
 demo	0x4cf1d4	0x4	on_wm_idle_status	`lw $25, GOT[navigator_to_with_context]` (70th of 89 such), before 2nd of 2 calls to navigator_to_with_context, after "msg_autoshutdown"; tools/m1plus.py LOW_BATTERY
