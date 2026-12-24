@@ -644,7 +644,12 @@ def test_m1_settings_pickers(page):
     g = m1plus_ipod.ipod.SET0
     root = settings()
     root[3][1][3][1][1][3] = 372
+    label = w('scrlabel_auto', kind='hscroll_label', at=[12, 20, 160, 20])
+    if page == 'systemset/updatemusic_page.bin':
+        root[3][1][3][0][3].append(w('listitem_auto', label, w('img_autoswitch', kind='image', at=[251, 16, 57, 28]),
+                                     kind='list_item'))
     nav, lst = m1plus_ipod.REWRITES[page](root)[3]
+    assert label[1][2] == (231 if page == 'systemset/updatemusic_page.bin' else 160)  # up to the switch
     assert nav[2]['visible'] == nav[2]['enable'] == 'false' and page in m1plus_ipod.AUDIT['m1_only']
     assert lst[2]['default_item_height'] == str(g.set_row) and [c[1][3] for c in lst[3]] == [g.set_rows * g.set_row] * 2
 
@@ -678,7 +683,12 @@ def test_settings_page_slides(page):
     """Each slide loses its own toolbar, and its list runs from SET_TOP to the slide's foot, its scroll view and bar as
     tall."""
     g = m1plus_ipod.ipod.SET0
-    root = m1plus_ipod.REWRITES[page](slides())
+    stock = slides()
+    note = w('standby_labelinfo', kind='label', line_wrap='true')
+    if page == 'systemset/powermanager_page.bin':
+        stock[3][0][3][0][3][1][3][1][3][0][3].append(note)  # in the second slide's scroll view
+    root = m1plus_ipod.REWRITES[page](stock)
+    assert note[2].get('word_wrap') == ('true' if page == 'systemset/powermanager_page.bin' else None)
     holder, = root[3]
     for slide, height in zip(holder[3][0][3], (400, 380)):
         nav, lst = slide[3]

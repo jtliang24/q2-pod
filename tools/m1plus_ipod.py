@@ -176,6 +176,17 @@ def settings_page(path):
                 check(label[0] == 'hscroll_label' and label[1] == [12, 20, 160, 20] and
                       radio[0] == 'image' and radio[1][0] == 282, 'Unexpected keylock_page option')
                 label[1][2] = radio[1][0] - label[1][0] - 12
+        elif path == 'systemset/powermanager_page.bin':
+            # The standby note breaks at a space: with line_wrap alone it breaks mid-word.
+            note, = [n for n in ipod.walk(root) if n[2].get('name') == 'standby_labelinfo']
+            check(note[2].get('line_wrap') == 'true' and 'word_wrap' not in note[2], 'Unexpected standby note')
+            note[2]['word_wrap'] = 'true'
+        elif path == 'systemset/updatemusic_page.bin':
+            # Automatic Update's label uses the room up to its switch, as the other rows' do.
+            named = {n[2].get('name'): n for n in ipod.walk(root)}
+            label, switch = named['scrlabel_auto'], named['img_autoswitch']
+            check(label[1] == [12, 20, 160, 20] and switch[1][0] == 251, 'Unexpected updatemusic_page row')
+            label[1][2] = switch[1][0] - 8 - label[1][0]
         return root
     return rewrite
 

@@ -2176,7 +2176,7 @@ M1_ENGLISH = {
     '仅在熄屏状态下生效': 'Only effective when the screen is off', 'WiFi传歌': 'Wi-Fi File Transfer',
     '深度待机': 'Auto-standby', '省电关机': 'Auto-shutdown',
     '无播放或操作时,一分钟后进入深度待机，随时开启,无需关机':
-        'After a minute with no playback or input, it goes into standby: it wakes at once, no power-off needed.',
+        'After 5 minutes without playback or input, it goes into standby.',
     '开始扫描': 'Scan', '自动更新曲库': 'Automatic Update', '指定文件夹更新': 'Scan specified folders',
     '请在浏览器中输入以下网址:': 'Open this address in a browser:',
     '请确定此设备与浏览器处于同一WiFi下，请保持在当前页面，关闭页面将中断传输':
@@ -2265,6 +2265,11 @@ M1_LABELS = tuple(label for label in LABELS if label[0].decode() in {
     # Controls' Double Tap row (m1plus_nav_display.c), either GPIO's name, short enough to read whole before its switch
     ('sset_doublewake', 'Double Tap to Turn Screen On', 'Double Tap Wake'),
     ('sset_tswake', 'Tap the Screen to Activate Screen', 'Tap to Wake'),
+    # Playback's Folder Album Cover row, short enough to read whole before its switch
+    ('playset_foldercover', 'Folder Album Cover', 'Folder Covers'),
+    # Power's standby note, which the page's init sets over the asset's: 5 minutes is setstandby_time's 300 s
+    ('powerm_standbyinfo', 'After 5 minute of idle,device will go into standby mode.',
+     'After 5 minutes without playback or input, it goes into standby.'),
     # System's title and rows in upstream's words (LABELS' small_sysset, system_wifiset, system_netservice,
     # system_display and display_screenlock)
     ('sysset', 'System Setting', 'System'), ('sset_wifiset', 'Wireless Setting', 'Wireless'),

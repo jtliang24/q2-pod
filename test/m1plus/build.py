@@ -932,6 +932,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         label, radio = keylock[f'scrlabel{i}'], keylock[f'img_choice{i}']
         assert (label[0], label[1], label[2]['text']) == ('hscroll_label', [12, 20, 258, 20], text)
         assert radio[1] == [282, 17, 26, 26]
+    # Power's standby note breaks at a space, and Update Local Music's first label uses the room up to its switch
+    power = {n[2].get('name'): n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/powermanager_page.bin')))}
+    assert power['standby_labelinfo']['word_wrap'] == 'true'
+    update = {n[2].get('name'): n for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/updatemusic_page.bin')))}
+    assert update['scrlabel_auto'][1] == [12, 20, 231, 20]
     # Wi-Fi File Transfer's title is whole (no 17-character length) and its instruction scrolls as the Q2's does
     assert set(M1_PAGES) <= chinese
     wifits = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/wifitransport_page.bin')))
@@ -957,7 +962,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from langpack import read_table
     strings = 'release/assets/default/raw/strings/en_US.bin'
     old, new = read('stock.squashfs', strings), read('rootfs.squashfs', strings)
-    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 44
+    assert new == relabel(old, M1_LABELS) and len(M1_LABELS) == 46
     assert manifest['changed_assets'][strings] == dict(original_sha256=sha(old), sha256=sha(new))
     before, after = read_table(old), read_table(new)
     # 405: V2.1's 404 and V2.3's playlist_sort_time (the sort dialog's Time added); every other key and value is V2.1's
@@ -973,6 +978,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         'Open this address in a browser:', 'Use the same Wi-Fi as your browser. Stay on this page: leaving it stops the transfer.')
     # Controls' Double Tap row (m1plus_nav_display.c), either GPIO's, whole before its switch
     assert (table['sset_doublewake'], table['sset_tswake']) == ('Double Tap Wake', 'Tap to Wake')
+    # Folder Covers, whole before its switch, and the standby note, which the Power page's init sets over the asset's
+    assert (table['playset_foldercover'], table['powerm_standbyinfo']) == (
+        'Folder Covers', 'After 5 minutes without playback or input, it goes into standby.')
     # System's title and rows in upstream's words: System, Wireless, Network, Display, Lock Screen
     assert [table[k] for k in ('sysset', 'sset_wifiset', 'sset_netservice', 'sset_display', 'sset_screenlock')] == [
         'System', 'Wireless', 'Network Services', 'Display', 'Lock Screen']

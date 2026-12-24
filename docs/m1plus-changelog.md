@@ -36,6 +36,7 @@ Upstream's changes are in that file.
     - **Playback**'s **Max Volume**, **Default Volume**, **Gain** and **ReplayGain** are now in **Playback → Volume**.
     - **Playback**'s **Channel Balance**, **Mono Audio** and **Swap L/R** are now in **Playback → Channels**.
     - **Playback**'s **Digital Filters**, **DSD Output Mode**, **USB Audio Output**, **Digital Output** and **MQA** are now in **Playback → Audio Output**.
+  - Text: **Folder Album Cover** is now **Folder Covers**, so it reads whole beside its switch. **Power**'s standby note says 5 minutes and no longer breaks a word, and **Update Local Music** shows **Automatic Update** in full.
   - Appearance: **Status Bar → Style** gives the status bar the look of **Minimal** or **Modern** whatever the theme is. **Theme** follows the theme, as before.
   - System: **About → Credits** thanks Shanling, its software team and everyone whose code or apps are in Q2 Pod.
   - Cover Flow: **Display → Cover Flow** lists its rows in Q2 Pod's order.
