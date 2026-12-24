@@ -26,6 +26,9 @@ static int auto_shown(void *label, event_t *event) {
     return 0;
 }
 
+/* Q2 Pod's own two rows' icon: none on the M1, as V2.3's three rows have none. */
+#define NET_ICON (M1PLUS ? (const char *)0 : "local_scrobble")
+
 /* Stock's DLNA, AirPlay and Wi-Fi File Transfer, then Link Last.fm while .scrobble.ini has
  * Last.fm's API pair or the build has Q2 Pod's own (lastfm_link.c), and Automatic Uploads.
  * Private Session applies even without an account: the card log can be uploaded later.
@@ -39,13 +42,13 @@ int ringnav_netservice(void *win, void *ctx) {
         widget_set_text_utf8(list_row_core(view, "local_scrobble", lastfm_link, 0, 220, 1),
                              tr("Link Last.fm"));
     if ((!M1PLUS && linkable) || ready) {
-        widget_t *label = list_row(view, "local_scrobble", 0, 0);
+        widget_t *label = list_row(view, NET_ICON, 0, 0);
         widget_on(P(label, W_PARENT), EVT_CLICK, auto_click, label);
         widget_on(win, EVT_WINDOW_FOREGROUND, auto_shown, label);
         auto_text(label);
         widget_set_visible(row_of(label), ready != 0, 0);
     }
-    pod_rows(win, list, POD_PRIVATE, 1, (const char *[]){ "local_scrobble" });
+    pod_rows(win, list, POD_PRIVATE, 1, (const char *[]){ NET_ICON });
     for (int k = 0, n = view ? addon_network() : 0; k < n; ++k)
         widget_set_text_utf8(
             /* settings.c list_row_into's settings row, its label clear of the chevron */

@@ -23705,7 +23705,7 @@ if is_m1plus:
     passed()
 if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
     # V2.3's Network page keeps its three stock entries and adds the card rows below them.
-    class NetworkMachine(QueueMachine):
+    class NetworkMachine(RowMachine):
         def __init__(self,count):
             super().__init__()
             self.service_count=count
@@ -23751,12 +23751,31 @@ if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
             assert m.calls[-1]==('network:addon_network_open',index)
         passed()
 
+    # V2.3's three rows, a label and a switch or arrow each, as the page's asset builds them (and no icon).
+    from ipod import decode
+    def asset_rows(n):
+        kind,rect,props,children=n
+        if kind=='list_item': yield props['style'],[(c[0],c[1]) for c in children]
+        for c in children: yield from asset_rows(c)
+    asset=list(asset_rows(decode(subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),
+                                 'release/assets/default/raw/ui/systemset/netservice_page.bin']))))
+    assert [(style,[k for k,_ in kids]) for style,kids in asset]==[('list_item_style',['hscroll_label','image'])]*3,asset
+    def stock_row(m,style,kids):
+        item=m.node('list_item'); m.nodes[item]['style']=style  # V2.3's are made 0x0
+        m.word(item+O['W_W'],0); m.word(item+O['W_H'],0)
+        for kind,rect in kids:
+            w=m.node(kind); m.nodes[item]['children'].append(w); m.word(w+O['W_PARENT'],item)
+            for k,v in zip(('W_X','W_Y','W_W','W_H'),rect): m.word(w+O[k],v)
+        return item
+
     # Private Session, with or without an account, and Automatic Uploads (scrobble_ui.c) once an upload is possible.
     def network(config):
         m=NetworkMachine(0); m.config.update(config); m.mock('toolsWriteConfig','mkdir@GLIBC_2.0')
-        view=m.node('scroll_view','netservice_scrollview',[m.entry(0) for _ in range(3)])
-        win=m.node('window','netservice_page',[view]); m.top=win
+        view=m.node('scroll_view','netservice_scrollview',[stock_row(m,*row) for row in asset])
+        lv=m.node('list_view','netservice_listview',[view]); m.word(view+O['W_PARENT'],lv)
+        win=m.node('window','netservice_page',[lv]); m.top=win; m.word(lv+O['W_PARENT'],win)
         for row in m.nodes[view]['children']: m.word(row+O['W_PARENT'],view)
+        m.mock('widget_resize')
         assert m.call(address=HOOKS['systemset_netservice_page_init'][0],args=(win,5,0,0),gap=0)==0
         def rows():  # ours: (title, row, its switch's image)
             out=[]
@@ -23784,6 +23803,18 @@ if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
     del m.config['TOKEN']; f,ctx=m.handler(win,O['EVT_WINDOW_FOREGROUND'])
     assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
     assert not m.nodes[auto_row]['visible'] and m.nodes[view]['visible']; passed()  # the row, not the list
+    # Neither has an icon (finding F): a label and its switch, the label where stock's are and whole beside the
+    # switch, as built and as the knob's list lays it out.
+    m,view,win,rows,click=network({'TOKEN':'tok'})
+    def box(w): return tuple(signed(m.get(w+O[k])) for k in ('W_X','W_Y','W_W','W_H'))
+    def placed():
+        stock_at={box(m.nodes[r]['children'][0])[:2] for r in m.nodes[view]['children'][:3]}
+        for title,row,_ in rows():
+            kids=m.nodes[row]['children']
+            assert [(m.nodes[c]['type'],m.nodes[c].get('name','')) for c in kids]==[('hscroll_label',''),('image','_setting_switch')],(title,kids)
+            (x,y,w,_),switch=box(kids[0]),box(kids[1])
+            assert stock_at=={(x,y)} and x+w<=switch[0]-8 and text_w(title)+4<=w,(title,stock_at,x,y,w,switch)
+    placed(); laid(m,view,'netservice_page'); placed(); passed()
     # Last.fm's API pair alone: no Link Last.fm row (unported) and no switch.
     m,view,win,rows,click=network({'API_KEY':'k','API_SECRET':'s'})
     assert [t for t,_,_ in rows()]==['Private Session'],rows(); passed()

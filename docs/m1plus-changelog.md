@@ -8,7 +8,7 @@ Upstream's changes are in that file.
 - **2.0.7-m1.1**:
   - Ratings: **Previous** and the back arrow close only the rating popup. Before, they also left the page under it, such as Cover Flow.
   - Prompts: on Q2 Pod's own questions, the button that confirms now says what it does, such as **Restart**, **Import**, **Replace** or **Remove**, instead of **OK**, and **Delete Song?** and deleting a playlist say **Delete**. Deleting an album, artist or file still says **OK**.
-  - Scrobbling: **Network Services** has **Automatic Uploads**, once an account is set up, and **Private Session**. If your scrobble settings already have `AUTO=1`, uploads now start by themselves.
+  - Scrobbling: **Network Services** has **Automatic Uploads**, once an account is set up, and **Private Session**, both without an icon, as the rows above them. If your scrobble settings already have `AUTO=1`, uploads now start by themselves.
   - Playlists: holding a playlist's cover and choosing **Import Playlists** asks and imports. It closed the covers and did nothing.
   - Playlists: hold a playlist and choose **Repair Playlist** to find songs whose files you moved or renamed. Run **Update Local Music** first.
   - Playlists: a playlist's songs can be sorted by name. Hold a song in a playlist, choose **Sort**, then **Alphabetical** or **Time added** and **OK**; the choice is for all playlists. **Time added** is the playlist's own order, the one **Edit Playlist** shows and changes. If you chose **Alphabetical** in Shanling's firmware before Q2 Pod, it applies again after this update. **Play Next**, **Add to Queue** and **Shuffle** on a playlist, and its export, follow the Sort.
