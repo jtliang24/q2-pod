@@ -964,8 +964,20 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         press, {**clear, 'pressed': '#00000000'}, press, press, press, press, press]
     assert fills('tidal/tidal_playingmore_dialog.bin', 'list_item', 'listitem_') == [clear] * 4
     assert fills('dialog/playqueue_dialog.bin', 'button', 'btn_table_row') == [press]
+    # CD ripping's settings rows, on the rip page's tab and on their own page: the list_item_style and
+    # list_item_black_style they name are clear, their own fill isn't.
+    for page in ('cdripper_page.bin', 'systemset/rippingset_page.bin'):
+        assert fills(page, 'list_item', 'listitem0') + fills(page, 'list_item', 'item_timeask') == [
+            {**clear, 'pressed': '#00000000'}] * 2, page
+    # The Playlists page's Import and Export rows, filled by its style file: the row and its button
+    from ipod import style_props
+    states = ('normal', 'disable', 'focused', 'over', 'pressed')
+    assert {(w, state, v.hex()) for w, st, state, p, _, v in style_props(read('rootfs.squashfs', raw_styles + 'playlist_page.bin'))
+            if p == 'bg_color' and st in ('playlist_item_style', 'playlist_btnitem_style')} == {
+        *(('button', s, '2e2a19ff' if s == 'pressed' else '00000000') for s in states),
+        *(('list_item', s, '00000000') for s in states)}
     assert set(M1_PAGES) - chinese == {'dialog/playmore_dialog.bin', 'dialog/playqueue_dialog.bin',
-                                       'tidal/tidal_playingmore_dialog.bin'}
+                                       'tidal/tidal_playingmore_dialog.bin', 'cdripper_page.bin', 'systemset/rippingset_page.bin'}
     login = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'hifi/userlogin_page.bin'))) if 'name' in n[2]}
     assert [(login[n]['tips'], login[n]['tr_tips']) for n in ('ssid_edit', 'password_edit')] == [('Username',) * 2, ('Password',) * 2]
     # Stock's English labels (relabel over M1_LABELS): Idle reads Power, sset_prove Certification, no Chinese
@@ -1137,7 +1149,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         # 4.1's device pass).
         rows = [(st, state, v.hex()) for _, st, state, p, _, v in style_props(done) if p == 'bg_color' and st in (
             'list_item_style', 'list_item_black_style', 'list_itemsort_style', 'btn_tablerow_style')]
-        assert len(rows) == 20 and all(v == '00000000' or state == 'pressed' and v == '333333ff' for _, state, v in rows), rows
+        assert len(rows) == (20 if rel == 'default.bin' else 0) and all(v == '00000000' or state == 'pressed' and v == '333333ff'
+                                                                       for _, state, v in rows), rows
         # a wrong state count and an unaudited file are refused (patch_style's own checks)
         for bad, why in (({**audit, 'edits': [[*audit['edits'][0][:5], audit['edits'][0][5] + 1], *audit['edits'][1:]]}, 'expected'),
                          ({**audit, 'sha256': '0' * 64}, 'Unaudited')):

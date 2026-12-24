@@ -2223,8 +2223,8 @@ def playlist_sort_dialog(data):
     check(encode(root) == data and len(fills) == 7, 'Unexpected playlist_sort_dialog')
     for props, key in fills: props[key] = '#00000000'
     return encode(root)
-# Likewise the rows of ⋯ and the queue, whose own fill is over Modern's bar (white text on paper in Light Mode). The
-# dialogs are black, so ⋯'s look the same at rest; a queue row loses its grey. Each keeps its pressed fill.
+# Likewise the rows of ⋯, the queue and CD ripping's settings, whose own fill is over Modern's bar (white text on paper
+# in Light Mode). Their pages are black, so only a queue row looks different at rest: it loses its grey.
 def clear_rows(data, prefix, fill, count):
     from ipod import decode, encode, walk
     root = decode(data)
@@ -2247,6 +2247,8 @@ def tidal_playingmore_dialog(data):
 M1_PAGES = {'systemset/wifitransport_page.bin': wifitransport_page,  # V2.3 page -> its edit, before english_ui
             'dialog/playlist_sort_dialog.bin': playlist_sort_dialog,
             'dialog/playmore_dialog.bin': lambda data: clear_rows(data, 'listitem', '#000000', 29),
+            'cdripper_page.bin': lambda data: clear_rows(data, ('listitem0', 'item_timeask'), '#000000', 10),
+            'systemset/rippingset_page.bin': lambda data: clear_rows(data, ('listitem0', 'item_timeask'), '#000000', 10),
             'dialog/playqueue_dialog.bin': lambda data: clear_rows(data, 'btn_table_row', '#141414', 4),
             'tidal/tidal_playingmore_dialog.bin': tidal_playingmore_dialog,
             'hifi/userlogin_page.bin': userlogin_page}

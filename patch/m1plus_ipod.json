@@ -538,6 +538,28 @@
     "bar_wifi4.png": "4197d12d8f0972b4df801044ff03491b227243a82947f41f5e350b4fbd5073d8"
   },
   "styles": {
+    "playlist_page.bin": {
+      "sha256": "05728a5ebf4aa58e80b9701df407c1af7509290c952a2d06da097b491fa82361",
+      "why": "The Playlists page's Import and Export rows are filled twice, the row black and its button 131313: both over Modern's selection bar, and Light Mode turns them to paper under the selected row's white text. Clear, as New playlist's row beside them; the button keeps its pressed fill.",
+      "edits": [
+        [
+          "list_item",
+          "playlist_item_style",
+          "bg_color",
+          "000000ff",
+          "00000000",
+          5
+        ],
+        [
+          "button",
+          "playlist_btnitem_style",
+          "bg_color",
+          "131313ff",
+          "00000000",
+          4
+        ]
+      ]
+    },
     "default.bin": {
       "sha256": "24a8f765f315d836afa85731ca923512a506138930398683242ffaaa831b00c9",
       "why": "V2.3's list rows are opaque dark greys (131313, black) that hide the selection bar paint_bg draws behind them, and its pressed rows are a brown tint (362221); iPod rows are transparent with a grey press (333333). V2.3's accent text on rows (the gold of the playing item) turns white as the Q2's red does. The hold menu's list_itemsort_style rows (black, 362221 pressed) are clear too: opaque, they hid the bar, and Light Mode turned them to paper under the selected row's white text. Dialogs' notpress rows and Tidal's btn_tidal_more stay (4.7, 4.5).",

@@ -17,6 +17,7 @@ Upstream's changes are in that file.
   - Now Playing: **⋯** starts with **Song Options**, the playing song's hold menu, with Go to Album and Go to Artist. It replaces **Add to Playlist**, **Album info** and **Artist info** for songs on the card, and a song played from a playlist's cover has no **Delete** there, which would delete it from the library.
   - Now Playing: with **Modern**, the selected row in **⋯** and in the queue shows the selection bar. In Light Mode its text was white on white. The queue's songs no longer have a grey background of their own, and **Multiple Speed** is now **Speed**, which reads whole.
   - Now Playing: with **Knob: Navigation**, the selected speed in **⋯** has a frame round it, so the value and the note under it read.
+  - Playlists and CD ripping: with **Modern**, **Import playlist**, **Export playlist** and the ripping settings show the selection bar too.
   - System: **Reset Settings** is **Backup & Reset**, with **Export Settings** and **Import Settings**. The backup is `M1 Plus Settings.q2` at the top of the card. It leaves out volume, sound output, Wi-Fi, Bluetooth, accounts, the lamp, Auto Scan, automatic time, library sort order and CD settings, and the M1 doesn't take a Q2's.
   - Covers: a very large picture, or an Ogg file with very large artwork, is read outside the player, which it could end. If there isn't enough memory for it, the song shows no cover.
   - Playback: **Play Next** no longer leaves the replaced song's file open in the player. A stop just after a song change no longer frees that song twice.
