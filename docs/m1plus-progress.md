@@ -8546,3 +8546,30 @@ The device checklist for the next flash:
 - A long track's place after a power-off; Boot to Rockbox; covers from a progressive JPEG.
 - Bluetooth: a headset's volume with ReplayGain on; the page with a headset linked.
 - Wi-Fi transfer: an upload, and one with USB storage connected halfway.
+
+Device check (Dec 25, V0IUm): passed over q2remote and by hand, with four faults, fixed below. The cover's flight between
+Cover Flow and Centred, on the list above, is Classic's alone and off on the M1. A 3000 px progressive JPEG shows the stock
+picture, as very large covers do by design; a 2000 px one shows. Boot to Rockbox wasn't tried, as the M1 has no takeover app.
+
+## Fixes from the 2.0.8 device pass (Dec 25)
+
+| Fault | Commits | Fix |
+|---|---|---|
+| Play/Pause held on New, Import or Export playlist crashed the player, in every release since 1.7.0-m1.1 | 564018b1 | the hold tests for a row with no name |
+| Delete Song on a playlist's queue took the song from the library | a531dff6, d71f0d27 | it leaves the playlist, and the library only when its file goes too |
+| Delete Song on the Favourites queue did the same | 4feccecb | it leaves Favourites |
+| The first Now Playing kept the old song after a second one closed | c0d629e9 | the M1 binds its own foreground handler, which also keeps a paused seek's target on the bar |
+| Long names on the info page didn't scroll | aee7d9a7 | a check once a second while the page is in front and lit |
+
+- **V2.3's `delete_playqueue_file` (`0x4e4d08`) has neither of V1.39's branches**, for a playlist (class `0xff13`) and Favourites
+  (`0xf00a`). Its one library call goes to `m1_delete_playing` (`PLAYLIST_DELETE`), which adds both.
+- **A playlist's rows hold its number where a library row holds its disc.** `card_tags` wrote a song's disc over it when its record
+  had no album. The M1 leaves it alone now, and marks the number in the saved queue. A queue file without the mark
+  names no playlist, so Delete Song there takes the song out of the queue only.
+- **As on the Q2:** a playlist shuffled from its hold menu, and Favourites played from Cover Flow, are plain song lists, whose Delete
+  Song means the library. After a restart, a song added to a playlist's queue counts as the playlist's.
+
+Dev build: `work/unported/vfinal` = `V0JBm`, `update.bin` sha256 `f94643e3…`.
+
+Checks: `patch`, `playback`, `natural`, `audit`, `unit`, `ports`, `build.py` and `q2compare` passed on `V0JBm`, and the Q2 `update.tar` is
+byte-identical to 2.0.8's. The other gates run at the end of the unported queue's round 3, which has the device check too.
