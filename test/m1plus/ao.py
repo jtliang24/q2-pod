@@ -12,7 +12,7 @@ with a preload through stock's resampler on both routes, so they need no carry (
 Usage: test/m1plus/ao.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer, to
 see stock fail). CASES=name,... runs only those. Needs ffmpeg on PATH, as test/hci_ao.py: gates.py's step puts
 nixpkgs' there."""
-import os, pathlib, shutil, signal, sys, traceback
+import os, pathlib, shutil, signal, subprocess, sys, traceback, types
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
 from build import sha
@@ -24,8 +24,19 @@ import hci_emu  # 1.9.1: Emu(auth_off=True) hooks hci_emu.AUTH, not the runner's
 hci_emu.AUTH = 0x4308ac                 # the licence check, as player_faults.py's
 h.WAY, h.NEXT_FLAG = P['output_way'], P['next_flag']
 h.STOCK_UNINIT = P['stock_ao_uninit']
+h.RG_PLAY = 0x45cc1c                    # replaygain's play, stored by its open at 0x45cb9c
 h.HOLD_AFTER = P['exit_hold'][0] + 8    # past exit_hold's jal and its delay slot, as V1.32's 0x4226dc
 failures = []
+
+
+def ffmpeg(cmd, **kw):
+    """software_volume's gain.mp3 with ID3v2.3 tags. ffmpeg's default, ID3v2.4 with UTF-8 TXXX frames, has no gain on
+    the M1: V2.3 calls id3_gain 4 bytes into the tag, not the Q2's 10, so only stock's own walker reads it."""
+    if pathlib.Path(cmd[-1]).name == 'gain.mp3': cmd = [*cmd[:-1], '-id3v2_version', '3', cmd[-1]]
+    return subprocess.run(cmd, **kw)
+
+
+h.subprocess = types.SimpleNamespace(run=ffmpeg)
 
 
 def usb_buffer():
@@ -61,8 +72,7 @@ def held_request():
 
 
 # Night Listening (2.0.6) is not ported: the M1's player builds without its lift (peq_player.c's !M1PLUS block).
-NOT_PORTED = {'night_listening': "2.0.6 Night Listening (the M1's player has no lift)",
-              'software_volume': "2.0.8 software volume keeps ReplayGain's and the EQ's float (MIXER_VOLUME needs V2.3's mixer_setvolume)"}
+NOT_PORTED = {'night_listening': "2.0.6 Night Listening (the M1's player has no lift)"}
 CASES = (*(c for c in h.CASES if c.__name__ not in NOT_PORTED), usb_buffer, held_request)
 
 

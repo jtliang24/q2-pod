@@ -17,6 +17,7 @@ build = pathlib.Path(sys.argv[1]).resolve()
 player = pathlib.Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else build/'peq'/'hciplayer'
 work, root, aud = build/'hci_ao', build/'hci_ao'/'root', build/'hci_ao'/'aud'
 WAY, NEXT_FLAG, STOCK_UNINIT = 0xb12294, 0xb122ac, 0x4386bc
+RG_PLAY = 0x45cbec  # the replaygain filter's play
 ps = symbols(build/'peq'/'peq.elf')
 TONE, SECONDS = 660, 1.5
 FILES = {'a44.flac': (44100, 2, 's16', 'flac'), 'b44.flac': (44100, 2, 's16', 'flac'), 'b48.flac': (48000, 2, 's16', 'flac'),
@@ -521,7 +522,7 @@ def software_volume():
         def watch(e):
             # af_data.format on entry and the format negotiated into af_instance.data.
             formats.add((e.r32(e.a(1) + 16), e.r32(e.r32(e.a(0) + 20) + 16)))
-        p.e.watch_fn(ps['play'] if eq else 0x45cbec, watch)
+        p.e.watch_fn(ps['play'] if eq else RG_PLAY, watch)
         p.e.send_cmd('{mcl-replaygain\\%d}' % mode)
         if eq: p.e.send_cmd('{mcl-seteq\\0|0|0|0|0|0|0|0|0|0|1}')
         p.run(0.05)

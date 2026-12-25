@@ -679,10 +679,25 @@ typedef struct {
     af_data input, output;
 } af_stream;
 /* V1.39's af_info descriptors. Only one volume filter can be installed. */
-#define AF_VOLUME ((const void *)0x899960u)
-#define AF_FORMAT ((const void *)0x8954a0u)
-#define AF_DUMMY ((const void *)0x8951a0u)
-#define AF_REMOVE ((void (*)(af_stream *, af_instance *))0x44c604u)
+#ifndef AF_VOLUME_ADDR
+#define AF_VOLUME_ADDR 0x899960
+#endif
+#ifndef AF_FORMAT_ADDR
+#define AF_FORMAT_ADDR 0x8954a0
+#endif
+#ifndef AF_DUMMY_ADDR
+#define AF_DUMMY_ADDR 0x8951a0
+#endif
+#ifndef AF_REMOVE_ADDR
+#define AF_REMOVE_ADDR 0x44c604
+#endif
+#ifndef VOLUME_CURVE_ADDR
+#define VOLUME_CURVE_ADDR 0xafaf44
+#endif
+#define AF_VOLUME ((const void *)AF_VOLUME_ADDR)
+#define AF_FORMAT ((const void *)AF_FORMAT_ADDR)
+#define AF_DUMMY ((const void *)AF_DUMMY_ADDR)
+#define AF_REMOVE ((void (*)(af_stream *, af_instance *))AF_REMOVE_ADDR)
 
 static void mixer_full(af_stream *s) {
     af_instance *volume = 0, *dummy = 0;
@@ -726,7 +741,7 @@ int mixer_volume(af_stream *s, const float *level, float *gain) {
     }
     /* Either channel alone at 100 still needs Balance. Apply stock's curve to each side.
      * Choosing both slopes by the left level can give the right a negative gain before log10. */
-    double low = *(const float *)0xafaf44u * 0.0001;
+    double low = *(const float *)VOLUME_CURVE_ADDR * 0.0001;
     for (int i = 0; i < 2; i++)
         gain[i] = level[i] < 50 ? level[i] * low : 0.1 + (level[i] - 50) * 0.018;
     for (int i = 2; i < 8; i++)

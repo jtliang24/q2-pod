@@ -1672,6 +1672,17 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     # 0x4397ac and 0x439a90)
     'usb_buffer': ((0x4397dc, 0xafc2017c, 0),    # sw $v0, 0x17c($fp) -> nop (hw:2,0)
                    (0x439ac0, 0xafc3017c, 0)),   # sw $v1, 0x17c($fp) -> nop (hw:1,0)
+    # peq.py's MIXER_VOLUME and MIXER_WORDS: mixer_setvolume is V1.39's, but for the first word's saved-level offset
+    'mixer_volume': (0x428828, 0x45010003, 'mixer_volume'),  # bc1t
+    'mixer_words': ((0x428820, 0xc460755c, 0x00402025),   # move $a0, $v0
+                    (0x428824, 0x4600a032, 0x27a50038),   # addiu $a1, $sp, 0x38
+                    (0x42882c, 0x4600b132, 0x27a60018),   # addiu $a2, $sp, 0x18 (delay slot)
+                    (0x428830, 0x4504004d, 0x10400026),   # beqz $v0, 0x4288cc (delay slot already nop)
+                    (0x428838, 0x8c500004, 0x10000064),   # b 0x4289cc
+                    (0x42883c, 0x12000023, 0)),
+    # The addresses mixer_volume reads, as its macros (PLAYER_MACROS): the af_info descriptors V1.39's less 0x220
+    'af_volume': 0x899740, 'af_format': 0x895280, 'af_dummy': 0x894f80, 'af_remove': 0x44c634,
+    'volume_curve': 0xafad04,  # 20.0f
     # peq.py's RS_OPEN_SLOT: lavcresample's af_info (0x8a58e0, V1.32's 0x8a4540), its open at + 0x14; rs_open sets the
     # instance's play and uninit to rs_play and rs_uninit, which call stock's (the addresses open stores) and swr_free
     'rs_open_slot': (0x8a58f4, 0x4ad3f0, 'rs_open'),
@@ -1733,6 +1744,9 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
                      (0x439ab4, 0x3c030001), (0x439ab8, 0x346386a0),
                      (0x439450, 0x27c6017c), (0x43945c, 0x0c2b73b0),  # &0x17c($fp) to set_buffer_time_near (0xadcec0)
                      (0x890908, 0x4381bc),  # the descriptor's get_space
+                     (0x428834, 0x00000000), (0x428920, 0x1440ffbf),  # mixer_volume's branch slot; the filter walk's bnez to 0x428820
+                     (0x4288cc, 0xae20000c), (0x4289cc, 0x3c020088),  # its two ways on: done; the dB conversion
+                     (0x428a44, 0xc442ad04, 'volume_curve'),  # the conversion's lwc1 $f2, -0x52fc($v0)
                      (0x4ad3f4, 0x24050048),  # lavcresample's open: calloc(1, 0x48), the lavc_resample peq_player.c asserts
                      (0x4ad430, 0x2463d664), (0x4ad438, 0xae030008),  # addiu $v1, -0x299c: uninit, stored at af + 8
                      (0x4ad440, 0x2463d48c), (0x4ad44c, 0xae03000c),  # addiu $v1, -0x2b74: play, stored at af + 0xc
@@ -1766,7 +1780,9 @@ PLAYER_MACROS = (
     ('PREV_RATE_ADDR', 'prev_rate'), ('PREV_CHANNELS_ADDR', 'prev_channels'), ('MQA_MODE_ADDR', 'mqa_mode'),
     ('MQA_WIDTH_ADDR', 'mqa_width'), ('SEEK_PENDING_ADDR', 'seek_pending'),
     ('STOCK_RS_OPEN_ADDR', 'stock_rs_open'), ('STOCK_RS_PLAY_ADDR', 'stock_rs_play'),
-    ('STOCK_RS_UNINIT_ADDR', 'stock_rs_uninit'), ('SWR_FREE_ADDR', 'swr_free'))
+    ('STOCK_RS_UNINIT_ADDR', 'stock_rs_uninit'), ('SWR_FREE_ADDR', 'swr_free'),
+    ('AF_VOLUME_ADDR', 'af_volume'), ('AF_FORMAT_ADDR', 'af_format'), ('AF_DUMMY_ADDR', 'af_dummy'),
+    ('AF_REMOVE_ADDR', 'af_remove'), ('VOLUME_CURVE_ADDR', 'volume_curve'))
 # peq_player.c's PLT stub macros and the symbols PLAYER_PROFILE['plt'] holds them by
 PLAYER_PLT_MACROS = (('PCM_STATE_ADDR', 'snd_pcm_state'), ('PCM_STATUS_ADDR', 'snd_pcm_status'),
                      ('PCM_STATUS_AVAIL_ADDR', 'snd_pcm_status_get_avail'), ('PCM_DRAIN_ADDR', 'snd_pcm_drain'),
@@ -1975,6 +1991,9 @@ def patch_player(raw, out):  # pragma: no mutate block
           word(rs_stock + 0x4c) == word(rs_stock + 0x38) and
           [high + low(rs_stock + d) for d in (0x40, 0x50)] == [prof['stock_rs_uninit'], prof['stock_rs_play']] and
           word(prof['stock_rs_uninit'] + 0x3c) == jal(prof['swr_free']), 'lavcresample')
+    check([text(word(prof[k] + 4)) for k in ('af_volume', 'af_format', 'af_dummy')] == ['volume', 'format', 'dummy'] and
+          word(0x4288b0) == word(0x428950) == jal(prof['af_remove']) and
+          struct.unpack_from('<f', raw, fileoff(raw, prof['volume_curve']))[0] == 20, 'Software volume')
     script = out/'link.ld'
     script.write_text(f'SECTIONS {{ . = {PLAYER_BASE:#x}; .text : {{ *(.text*) }} .rodata : {{ *(.rodata*) }} '
                       '.data : { *(.data*) *(.sdata*) } .bss : { *(.bss*) *(.sbss*) } '
@@ -1987,7 +2006,7 @@ def patch_player(raw, out):  # pragma: no mutate block
              prof['preload_taken'], prof['flac_gate'],
              prof['seek_nosync'], *(prof[k] for k in ('mp3_alloc', 'mp3_filter', 'mp3_read', 'mp3_fill', 'mp3_close')),
              prof['pause_wait'], prof['cmd_done'], prof['idle_wait'], *prof['dac_release'], prof['ao_init_slot'],
-             prof['ao_uninit_slot'], prof['rs_open_slot'])
+             prof['ao_uninit_slot'], prof['rs_open_slot'], prof['mixer_volume'])
     def link(where, defines=()):
         """Compile and link the payload in where; its bytes."""
         where.mkdir(exist_ok=True)
@@ -2017,6 +2036,9 @@ def patch_player(raw, out):  # pragma: no mutate block
         patch_word(data, address, stock, patched, 'USB DAC buffer')
     for address, stock, name in prof['dac_release']:
         patch_word(data, address, stock, jal(ps[name]), 'DAC release wait')
+    patch_site('mixer_volume', jal(ps['mixer_volume']), 'Software volume')
+    for address, stock, patched in prof['mixer_words']:
+        patch_word(data, address, stock, patched, 'Software volume')
     patch_site('ao_init_slot', ps['ao_init'], 'Output init slot')
     patch_site('ao_uninit_slot', ps['ao_uninit'], 'Output uninit slot')
     patch_site('rs_open_slot', ps['rs_open'], 'Resampler open slot')
