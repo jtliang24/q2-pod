@@ -28490,6 +28490,68 @@ if is_m1plus:
     m=input_machine('volume_dialog'); m.config['KNOB']='1'; m.calls=[]
     m.call(O['KEY_BACK_BTN'],gap=1000); m.advance(0,clear=False)
     assert dispatched(m)==[] and not m.clicks and 'on_wm_keyup_fun' in [c[0] for c in m.calls]; passed()
+    # The volume dialog a knob turn opens over a slider page, Credits or a QR code page: Previous was the track key
+    # for its 3 s. Where the page under it takes Previous as Back, the press closes the dialog and does nothing else:
+    # no key for the page, no click on its back button and no key-up of V2.3's (which skips, or toasts No Song List).
+    # The next press is Back. Elsewhere the dialog changes nothing.
+    def volume(page,mode='1',keyboard=False,setup=lambda m:None):
+        m=input_machine(page); m.config['KNOB']=mode; m.mock('media_key','window_close','navigator_back')
+        back=m.node('button',style='navbar_btnreturn_style')
+        m.under=m.node('window',page,[m.node('view','navigationbar_view',[back]),m.node()])
+        if page in ('credits_page','qrcode_page'): m.under=m.node('window',page,[m.node()])
+        m.dlg=m.node('dialog','volume_dialog',[m.node()]); m.back=back
+        m.nodes.setdefault(m.wm,{})['children']=[m.under]+([m.node('keyboard','kb_default')] if keyboard else [])+[m.dlg]
+        m.top=m.dlg; setup(m); return m
+    def press(m,key='KEY_BACK_BTN'):
+        '''(the dialog closed, a back button clicked, keys dispatched, V2.3's key-up ran, the media key ran)'''
+        m.calls=[]; m.clicks.clear(); m.call(O[key],gap=1000); m.advance(0,clear=False)
+        ran=[c[0] for c in m.calls]
+        assert not [c for c in m.calls if c[0]=='window_close' and c[1]!=m.dlg] and 'navigator_back' not in ran
+        return 'window_close' in ran,bool(m.clicks),dispatched(m),'on_wm_keyup_fun' in ran,'media_key' in ran
+    CLOSED,TRACK=(True,False,[],False,False),(False,False,[],True,False)
+    for page in (*SLIDER_PAGES,'credits_page','qrcode_page','sysset_page'):
+        m=volume(page); assert press(m)==CLOSED,page
+        m.top=m.under; m.nodes[m.wm]['children'].remove(m.dlg)  # closed: the next press is the page's Back
+        assert press(m)==((False,False,RETURN,False,False) if page in ('credits_page','qrcode_page')
+                          else (False,True,[],False,False)),page
+        assert press(volume(page,setup=lambda m:m.mock('media_owner')))==CLOSED,page
+        assert press(volume(page,setup=rotated),'KEY_FWD_BTN')==CLOSED,page
+        assert press(volume(page),'KEY_FWD_BTN')==TRACK,page  # Next stays the track key
+        assert press(volume(page,mode='0'))==TRACK,page
+    assert press(volume('balance_page',keyboard=True))==CLOSED
+    for page in ('playing_page','home_page','bigcover_page','unknown_page'):
+        for mode in ('0','1'):
+            m=volume(page,mode)
+            if page=='unknown_page': m.nodes[m.under]['children']=[m.node()]  # no back button
+            assert press(m)==TRACK,(page,mode)
+    # A card source's page has no back button: with a track it keeps Previous, empty it is Back in Knob: Navigation.
+    def source(mode='1',empty=False):
+        def setup(m):
+            m.nodes[m.under]['children']=[m.node()]
+            if empty:  # source_empty: jr $ra; li $v0,1
+                m.word(payload_syms['source_empty'],0x03e00008); m.word(payload_syms['source_empty']+4,0x24020001)
+        return press(volume('sourcenp_page',mode,setup=setup))
+    assert source()==TRACK and source(empty=True)==CLOSED and source(mode='0',empty=True)==TRACK
+    passed()
+    # A dialog its own timer closes between the key and the payload's close: the page under it stays.
+    m=volume('balance_page'); m.calls=[]; m.call(O['KEY_BACK_BTN'],gap=1000)
+    m.nodes[m.wm]['children']=[m.under]; m.top=m.under; m.advance(0,clear=False)
+    assert not m.clicks and dispatched(m)==[] and not [c for c in m.calls if c[0] in ('window_close','navigator_back','on_wm_keyup_fun')]; passed()
+    # Held under the dialog it is the page's hold: the dialog closes, Now Playing opens, and the release is spent.
+    # Where the page's Previous is the track key, the hold stays V2.3's.
+    def volume_hold(page,mode='1'):
+        m=volume(page,mode); m.handlers[payload_syms['compact_now_playing']]='np_hold'; m.calls=[]
+        ret=m.call(O['KEY_BACK_BTN'],address=HOOKS['on_wm_keylong_fun'][0],event_type=O['EVT_KEY_LONG'],gap=0)
+        ran=[c[0] for c in m.calls]; held='np_hold' in ran
+        assert (ret==11)==held and ('window_close' in ran)==held
+        if not held: return held
+        m.calls=[]; m.call(O['KEY_BACK_BTN'],gap=1000); ran=[c[0] for c in m.calls]; m.advance(0,clear=False)
+        assert not m.clicks and dispatched(m)==[] and not {'on_wm_keyup_fun','media_key','window_close'}&set(ran)
+        assert not m.u.mem_read(payload_syms['m1_return_latch'],1)[0]
+        return held
+    for page in (*SLIDER_PAGES,'credits_page','qrcode_page'): assert volume_hold(page),page
+    for page,mode in (('playing_page','1'),('home_page','1'),('balance_page','0')): assert not volume_hold(page,mode),page
+    passed()
     # A focused source page takes the playback keys while local music owns them, as the
     # Q2's key-up does (headset.c media_focused): elsewhere they stay stock's.
     for page,want in (('sourcenp_page',True),('tidal_page',True),('sysset_page',False)):

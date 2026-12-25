@@ -202,7 +202,9 @@ When switched to **Navigation**:
   (`knob_back_active`): V2.1's sliders (Channel Balance, Startup and Max Volume, Brightness,
   Bluetooth volume, and the payload's Crossfade, on Startup Volume's page) and the lock screen's
   About. Elsewhere the knob keeps the volume (below), and Previous stays a media key: Now Playing,
-  its enlarged art, and a page with no back button, such as the volume dialog.
+  its enlarged art, and a page with no back button. The volume dialog a turn opens counts as the
+  page under it: where Previous is Back there, a press closes the dialog and nothing else, and a hold
+  opens Now Playing; elsewhere it stays a media key.
 - **Knob Push (`KEY_POWER` $\to$ `KEY_CENTER`)**:
   - In Navigation mode: Single press activates the selected row (`confirm_center`), while double press toggles the screen off (`DOUBLE_CLICK_MS`).
   - In Volume mode: Single press wakes or sleeps the display immediately (stock behavior).

@@ -26,16 +26,24 @@ static int keyboard(void *w) { return w && !tk_strcmp(widget_get_type(w), "keybo
 /* The top window, or under AWTK's input-method keyboard (a kb_* window over the page whose edit has
  * the focus, as on HiFi Music's login) the window it types into: Back is that page's, not a Return
  * in the keyboard, which only moves the focus to the next edit. */
-static void *back_window(void) {
-    void *wm = window_manager(), *top = window_manager_get_top_window(wm);
-    if (!keyboard(top)) return top;
-    int under = 0; /* past the keyboard, down the window manager's children */
+static void *window_under(void *top) {
+    void *wm = window_manager();
+    int under = 0; /* past it, down the window manager's children */
     for (unsigned i = widget_count_children(wm); i-- > 0;) {
         void *w = widget_get_child(wm, i);
         if (under && !keyboard(w)) return w;
         under |= w == top;
     }
     return top;
+}
+static void *back_window(void) {
+    void *top = window_manager_get_top_window(window_manager());
+    return keyboard(top) ? window_under(top) : top;
+}
+/* The window in front, or under V2.3's volume dialog (a knob turn opens it over a slider page). */
+static void *front_page(void) {
+    void *vol = vol_top();
+    return vol ? window_under(vol) : window_manager_get_top_window(window_manager());
 }
 /* Back, from Previous in Knob: Navigation (after its key's dispatch: the click closes the page) and
  * from the status bar's chevron: the rating picker closes if it is up; else the top page's back
@@ -222,9 +230,11 @@ static int unlisted_page(void *top) {
  * Volume's page) and the lock screen's About. On V039m Previous stayed a media key there. Now
  * Playing's enlarged art and a card source's page, with its own back, keep it a media key, as Now
  * Playing does. */
-static int knob_back_active(void) {
+static int knob_back_active(void *top) {
     if (!knob_gate()) return 0;
-    void *top = back_window(); /* a page under the keyboard too */
+    if (keyboard(top)) top = window_under(top); /* a page under the keyboard too */
+    /* knob_gate sees Now Playing in front only, not under the volume dialog */
+    if (!top || !tk_strcmp(widget_get_prop_str(top, "name", ""), "playing_page")) return 0;
     return allowed_top(top) || unlisted_page(top) ||
            (m1_back_of(top, 0) &&
             tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") && !source_page(top));
@@ -233,15 +243,23 @@ static int knob_back_active(void) {
  * for it (after KEY_HOLD_MS: ringnav_hold_wait), opens Now Playing, as Return's hold does on the Q2
  * (or goes Home, with Hold Return: Home). Home keeps Previous a track key but on its Settings list,
  * and Now Playing V2.3's own hold. The latch spends its release (m1plus_nav_knob.inc), which would
- * go back. */
+ * go back. Under the volume dialog, the page's hold: the dialog closes first. */
 static int previous_returns(unsigned key) {
-    void *top = window_manager_get_top_window(window_manager());
-    return key == (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN) && top && knob_back_active() &&
-           !(home_menu(top) && !coverflow_home_sets(top)) &&
-           tk_strcmp(widget_get_prop_str(top, "name", ""), "playing_page");
+    void *top = front_page();
+    return key == (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN) && top &&
+           knob_back_active(top) && !(home_menu(top) && !coverflow_home_sets(top));
+}
+/* Previous's Back under the volume dialog closes the dialog and nothing else. Not previous_back:
+ * a dialog gone by its own timer before this runs leaves the page as it is. */
+static int volume_close(const void *info) {
+    (void)info;
+    void *vol = vol_top();
+    if (vol) window_close(vol);
+    return 0;
 }
 static int hold_previous(unsigned key) {
     if (!previous_returns(key)) return 0;
+    volume_close((void *)0);
     compact_now_playing();
     m1_return_latch = 1;
     return 1;
