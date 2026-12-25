@@ -462,6 +462,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # The two name comparators, 0x5e44d8 and 0x5e4df0.
         'SORT_TRIMS': ((0x5e45d0, 0x0411ff86, 'ringnav_sort_key'), (0x5e463c, 0x0411ff6b, 'ringnav_sort_key'),
                        (0x5e4ee8, 0x0411fd40, 'ringnav_sort_key'), (0x5e4f54, 0x0411fd25, 'ringnav_sort_key')),
+        # 1.9.6's JAPANESE_ORDER at V2.3's twin: set_jplanguage's (0x5e30e8) sb $a0 becomes sb $zero, so the flag
+        # (0xa0f3ed) the lists' queries read never picks stock's Japanese orders. It is the flag's only writer.
+        'JAPANESE_ORDER': ((0x5e30fc, 0xa044f3ed, 0xa040f3ed),),
         # album_page, which lists the library's albums and an artist's: its row renderer's snprintf of the
         # name (the row in s2), its three albumcoverinfo_init calls, and the album page's big cover's.
         'ALBUM_ART': ((0x5255e4, 0x0320f809, 'ringnav_art_name'), (0x5255e8, 0x24c65a08, 0x02403025),
@@ -669,6 +672,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
 }
 CALL_SITE_PURPOSES = {
     'LANGUAGE_EN': 'every unit boots in English',
+    'JAPANESE_ORDER': "a Japanese pick keeps the lists' usual order",
     'XFADE_BOOT_CALL': 'Crossfade saved on boots with Gapless on',
     'START_MUTE_CALL': 'natural start: no mute before the end',
     'START_SLEEP_CALL': 'natural start: no sleep before the end',
@@ -805,11 +809,6 @@ M1PLUS_PORTS = {
     'ARTIST_ALBUM_MATCH': ('native', "V2.3's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
     'PLAYLIST_ADD_THREAD': ('native', "V2.3's playlist picker calls batch_add_file synchronously at 0x53f0d4"),
     'ALBUM_ROW_BOUND': ('native', "V2.3's Albums builder checks i < size at 0x526174 before creating a row"),
-    'library_name_cmp_pinyin': ('unported', "1.9.6: the pinyin name order; V2.3's comparators are at 0x5e44d8 and "
-                                            '0x5e4df0, under SORT_TRIMS'),
-    'library_name_cmp': ('unported', "1.9.6: the name order; V2.3's comparators are at 0x5e44d8 and 0x5e4df0, under "
-                                     'SORT_TRIMS'),
-    'JAPANESE_ORDER': ('unported', "1.9.6: V2.3's Japanese ordering flag and writer not pinned"),
     'search_load_results': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
     'search_dialog_on_foreground': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
     'search_run_query': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
@@ -1166,6 +1165,11 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     # sort_filename (0x4ea778) hands toolsQueryDbTableAndSort, as V1.39's sort_filename hands it 0x509ed8
     'db_song_row_callback': 0x4e9698,
     'gif_image_create': 0x5ff89c,
+    # The library's name comparators, V1.39's 0x5d0808 and 0x5d1120 but for their addresses, hooked (M1PLUS_HOOKS):
+    # the usual order, and the one the Japanese flag picks. toolsQueryDbTable, toolsQueryDbTableAndSort and the format
+    # comparator (0x5e5674) pass or call their entries.
+    'library_name_cmp_pinyin': 0x5e44d8,
+    'library_name_cmp': 0x5e4df0,
     'mcl_shuffle_pick': 0x5d1fa0,  # mclNextSong's and mclPrevSong's shuffle pick (SHUFFLE_CALL)
     # The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six
     # pictures' clicks to it): the picture's index into pdeq_screensaverlist, saved and checked
@@ -1218,9 +1222,7 @@ M1PLUS_NAV_STANDINS = {
     'setup.c': 'm1plus_setup.c',  # first-run Setup (2.0.0): it never opens
     'startup_pick.c': 'm1plus_startup_pick.c',  # Startup Screen (2.0.0): no row, no GIF at boot
 }
-# No V2.3 hooks or live callers for these new Q2 features yet. name_sort.c is compiled: 2.0.6 moved
-# ringnav_sort_key there from navigation.c, which the M1's SORT_TRIMS sites and Cover Flow call; its comparator
-# hooks stay unported.
+# No V2.3 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
     'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
     'raster.c', 'record_sort.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
@@ -1316,6 +1318,9 @@ M1PLUS_HOOKS = {
     'toolsQueryDbTable': (0x5f29a4, 'ringnav_library_query', 'dbquery'),
     # Songs by filename and by format (sort_filename, sort_format); V2.3's title sort runs toolsQueryDbTable
     'toolsQueryDbTableAndSort': (0x5f2bd4, 'ringnav_sorted_query', 'sorted_query'),
+    # The library's name order (name_sort.c). Stock's bodies, on SORT_TRIMS' calls, still answer the pairs it hands back.
+    'library_name_cmp_pinyin': (0x5e44d8, 'ringnav_name_cmp_pinyin', 'name_cmp_pinyin'),
+    'library_name_cmp': (0x5e4df0, 'ringnav_name_cmp', 'name_cmp'),
     'scanAllMusicFile': (0x4ea434, 'coverflow_scan_all', 'scan_all'),
     'scanSpecFolder': (0x4ea4d0, 'coverflow_scan_folder', 'scan_folder'),
     'deleteMusicFromMusicDb': (0x4ee50c, 'coverflow_delete_song', 'delete_song'),

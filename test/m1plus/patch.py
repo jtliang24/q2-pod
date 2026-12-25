@@ -2757,7 +2757,6 @@ kb=[k.entry(kd,220) for _ in range(2)]; k.nodes[kd]['children']=kb
 for b,x in zip(kb,pair): k.word(b+O['W_X'],x); k.word(b+O['W_W'],80); k.word(b+O['W_H'],80)
 k.paint(kd); strokes=[r['rect'] for r in k.rounded if r['kind']=='stroke']
 if is_m1plus:  # the M1's Modern keeps 1.8.8's confirm: framed over its accent bar (m1plus.py m1_themes)
-    not_ported("1.9.6 Unified name order and Japanese language choice (scenarios/name_sort.py): V2.3's sort hooks are unported")
     not_ported("1.8.9 the flat look's confirm under Modern (scenarios/flat_pages.py)")
     not_ported("1.9.6 Track and disc order (scenarios/record_sort.py): RECORD_SORTS needs V2.3 sites")
     assert k.bands and strokes==[(53,220,80,80),(54,221,78,78)]; passed()
@@ -6799,13 +6798,14 @@ def scenario_defs(scenario, *names, **given):
     return space
 sys.path.append(str(ROOT/'test/fw'))  # name_sort_cases.py, record_sort_cases.py: V1.39's answers
 if 'SORT_TRIMS' in SITES:
-    # Library sorts: both stock name comparators, on the patched trim calls, skip a leading article.
+    # Library sorts: both name comparators skip a leading article (their entries' hooks here; V2.3's own bodies, on the
+    # patched trim calls, below).
     site_patched('SORT_TRIMS')
     from functools import cmp_to_key
     class SortMachine(Machine):
         def __init__(self, patched=True):
-            super().__init__(patched); self.handlers.pop(syms['toolsTrimLeft']); self.mock('strlen@GLIBC_2.0','snprintf@GLIBC_2.0')
-            for n in ('__ctype_b_loc@GLIBC_2.3','__ctype_tolower_loc@GLIBC_2.3','strncmp@GLIBC_2.0','atoi@GLIBC_2.0',
+            super().__init__(patched); self.handlers.pop(syms['toolsTrimLeft']); self.mock('snprintf@GLIBC_2.0')
+            for n in ('strlen@GLIBC_2.0','__ctype_b_loc@GLIBC_2.3','__ctype_tolower_loc@GLIBC_2.3','strncmp@GLIBC_2.0','atoi@GLIBC_2.0',
                       'strcasecmp@GLIBC_2.0','strcmp@GLIBC_2.0','strncpy@GLIBC_2.0'): self.handlers[syms[n]]='s:'+n
             b=self.alloc(0x400); t=self.alloc(0x600)  # glibc's tables from -128 to 255: the digit class, ASCII lowercase
             for c in range(-128,256):
@@ -6815,6 +6815,7 @@ if 'SORT_TRIMS' in SITES:
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
             if not name.startswith('s:'): return super().hook(u,address,size,unused)
+            if name=='s:strlen@GLIBC_2.0': return self.returns(len(self.raw(u.reg_read(REGS[0]))))  # V2.3 asks at every byte of a name
             name=name[2:].split('@')[0]; a,b,c=[u.reg_read(r) for r in REGS[:3]]
             s=lambda x,n=None: bytes(u.mem_read(x,4096)).split(b'\0')[0][:n]
             if name.startswith('__ctype'): ret=self.tables[name=='__ctype_tolower_loc']
@@ -6835,10 +6836,93 @@ if 'SORT_TRIMS' in SITES:
     for cmp in ((0x5e4df0,0x5e44d8) if is_m1plus else (0x5d1120,0x5d0808)):
         assert ordered(names,cmp)==['Anthrax','Coldplay','The Cure','Daft Punk','an Orchestra','The','Them Crooked Vultures','Toto','A Tribe Called Quest'],ordered(names,cmp)
         passed()
+    # Names led by Han, kana or Hangul follow Z, by code point (name_sort.c); V2.3 put Chinese ones among A to Z by pinyin.
+    cjk=['안녕하세요','你好','𠮷野','さくら','世界','가나다','アイドル','あいしてる','月亮','사랑해','你好呀','你好A']
+    mixed=['Zebra',*cjk,'apple','Blue Sky']
+    for cmp in ((0x5e4df0,0x5e44d8) if is_m1plus else (0x5d1120,0x5d0808)):
+        assert ordered(mixed,cmp)==['apple','Blue Sky','Zebra',*sorted(cjk)],ordered(mixed,cmp)
+        # The callback's word result, not just its low byte, and the file name of an untitled song
+        out=m.alloc(4); a=sort_rec(''); m.word(a+8,m.string('你好.flac')); b=sort_rec('Zebra')
+        for x,y,want in ((a,b,0),(b,a,1),(a,a,0)):
+            m.word(out,0xffffffff); m.call(address=cmp,args=(x,y,out,0),gap=0,count=2_000_000)
+            assert m.get(out)==want
+        passed()
     key=lambda t: (m.u.mem_write(0x1100000,t.encode()+b'\0'), m.call(address=symbols(B/'patch.elf')['ringnav_sort_key'],args=(0x1100000,0,0,0),gap=0), m.text(0x1100000))[2]
     assert [key(t) for t in ('  The Cure','THE CURE','The ','The  Cure','A','An ','Ant','周杰伦','The 周杰伦')]==['Cure','CURE','The ','The  Cure','A','An ','Ant','周杰伦','周杰伦']; passed()
 else:
     not_ported('Article-free sort (SORT_TRIMS not patched in V2.3)')
+if is_m1plus:
+    import random
+    # The library's name order (name_sort.c) against V2.3's own two comparators (0x5e44d8, the usual order; 0x5e4df0, the
+    # Japanese flag's), run through their trampolines on the same records, each pair both ways round in both orders:
+    # test/scenarios/name_sort.py's cases, saturated numbers and generated names, by its own machine and generator.
+    from name_sort_cases import CASES as NAME_CASES, CLASSES, DEFAULT, JAPANESE, F, G, record
+    name_entry = [HOOKS['library_name_cmp_pinyin'][0], HOOKS['library_name_cmp'][0]]
+    name_stock = [int(manifest['patch_symbols'][f'stock_{n}_trampoline'], 16) for n in ('name_cmp_pinyin', 'name_cmp')]
+    space = scenario_defs('name_sort', 'NameMachine', 'rnd', 'WORDS', 'NUMS', 'MB', 'PUNCT', 'word', 'name', 'vary',
+                          STOCK=name_stock, FAST=payload_syms['name_less'], F=F, G=G, random=random)
+    m = space['NameMachine'](); answers = []  # each pair, its order and V2.3's two answers
+    def agree(jp, a, b):
+        got, runs = m.both(jp, a, b)
+        assert all(w == h for w, h in got), (a, b, jp, got)
+        answers.append((a, b, jp, [w for w, _ in got])); return answers[-1][3], runs
+    for label, a, b, default, japanese, handed in NAME_CASES:
+        for jp in (0, 1):
+            got, runs = agree(jp, record(a, F), record(b, G))
+            if 'PJ'[jp] in handed: assert runs == 2, (label, jp, runs)  # a pinyin stand-in answered: its answer isn't the device's
+            else: assert runs == 0 and ''.join(map(str, got)) == (default, japanese)[jp], (label, jp, got)
+    for jp, matrix in enumerate((DEFAULT, JAPANESE)):  # every pair of first-byte classes
+        for i, a in enumerate(CLASSES):
+            for k, b in enumerate(CLASSES[i:], i):
+                got, runs = agree(jp, (a, F, 0), (b, G, 0))
+                assert runs == 2 * (matrix[i][k] == '.'), (jp, i, k, got, runs)
+                assert matrix[i][k] == '.' or got == [int(matrix[i][k]), int(matrix[k][i])], (jp, i, k, got)
+    for a, b in (('Track 9999999999', 'Track 2147483647'), ('Track 2147483648', 'Track 2147483647'), ('Track 99999999999', 'Track 9999999999'),
+                 ('Vol 4294967296', 'Vol 1'), ('Part 3000000000', 'Part 2999999999'), ('x 00000000009', 'x 9')):
+        for jp in (0, 1): assert agree(jp, record(a, F), record(b, G))[1] == 0, (a, b, jp)
+    passed()
+    rnd, make, vary = space['rnd'], space['name'], space['vary']; asked = handed = 0
+    for n in range(1500):
+        a = make(); b = vary(a) if n % 2 else make()
+        ra = (a if rnd.randrange(40) else None, rnd.choice([F, b'', b'  x.mp3', make()]) if rnd.randrange(40) else None, rnd.choice([0, 0, 0, 1, 4, 8]))
+        rb = (b if rnd.randrange(40) else None, rnd.choice([G, b'', make()]) if rnd.randrange(40) else None, rnd.choice([0, 0, 0, 1, 4, 8]))
+        for jp in (0, 1): asked += 2; handed += agree(jp, ra, rb)[1]
+    assert 0.02 < handed / asked < 0.5, (handed, asked)  # most pairs answered by the hook, some by V2.3's body
+    passed()
+    # The same pairs through V2.3's entries, whose hooks add the CJK rule: a pair with a name led by such a character is
+    # answered there, that name last and two of them by their UTF-8 bytes, and never reaches V2.3's body; any other is as
+    # V2.3's body has it.
+    import unicodedata
+    def cjk_key(row):
+        """The name the rule looks at (blanks and an article dropped, the file name if blank), None if not led by CJK."""
+        text = (row[0] or b'').lstrip(b' \t\n\r') or (row[1] or b'').lstrip(b' \t\n\r')
+        text = re.sub(rb'(?i)^(the|an|a) (?=[^ ])', b'', text)
+        for n in (3, 4):
+            try: c = text[:n].decode()
+            except UnicodeDecodeError: continue
+            if len(c) == 1 and re.match('CJK UNIFIED|HIRAGANA|KATAKANA|HANGUL', unicodedata.name(c, '')): return text
+    led = 0
+    for ra, rb, jp, want in answers:
+        ka, kb = cjk_key(ra), cjk_key(rb); x, y = m.records(ra, rb); runs = m.stock_runs
+        got = [m.less(name_entry[jp], x, y), m.less(name_entry[jp], y, x)]
+        if ka is not None or kb is not None:
+            led += 1; assert m.stock_runs == runs, (ra, rb, jp)
+            want = [ka < kb, kb < ka] if ka is not None and kb is not None else [ka is None, kb is None]
+        assert got == want, (ra, rb, jp, got, want)
+    assert led > 350, led
+    passed()
+    # A pick of Japanese leaves the lists' order alone (JAPANESE_ORDER): V2.3's set_jplanguage leaves its byte 0 whatever
+    # it is handed and whatever the byte held, where stock's own stores what it is handed. Every register but $zero holds
+    # a value whose low byte is not 0, so a store of any other register shows.
+    site_patched('JAPANESE_ORDER')
+    for patched in (True, False):
+        for held, pick in ((0, 1), (1, 1), (1, 0), (0, 0)):
+            c = Machine(patched); c.byte(0xa0f3ed, held)
+            for r in range(UC_MIPS_REG_1, UC_MIPS_REG_31 + 1): c.u.reg_write(r, 0x5a5a5a5a)
+            for r, v in ((UC_MIPS_REG_A0, pick), (UC_MIPS_REG_T9, syms['set_jplanguage']), (UC_MIPS_REG_RA, 0x1000004)): c.u.reg_write(r, v)
+            c.u.emu_start(syms['set_jplanguage'], 0x1000004, count=100)
+            assert c.u.reg_read(UC_MIPS_REG_PC) == 0x1000004 and c.u.mem_read(0xa0f3ed, 1)[0] == (0 if patched else pick), (patched, held, pick)
+    passed()
 # iPod boots to Home: home_page_init's memory-play resume, run from its stock context build, starts
 # the restored queue paused (mode 3) through player_start as playing_page_init would, and opens no
 # page; a 0xff class starts nothing, as the page's init. Car mode (mode 2) opens Now Playing as stock.
