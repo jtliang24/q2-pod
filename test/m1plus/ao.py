@@ -12,7 +12,7 @@ with a preload through stock's resampler on both routes, so they need no carry (
 Usage: test/m1plus/ao.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer, to
 see stock fail). CASES=name,... runs only those. Needs ffmpeg on PATH, as test/hci_ao.py: gates.py's step puts
 nixpkgs' there."""
-import os, pathlib, shutil, signal, subprocess, sys, traceback, types
+import os, pathlib, shutil, signal, sys, traceback
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
 from build import sha
@@ -27,16 +27,6 @@ h.STOCK_UNINIT = P['stock_ao_uninit']
 h.RG_PLAY = 0x45cc1c                    # replaygain's play, stored by its open at 0x45cb9c
 h.HOLD_AFTER = P['exit_hold'][0] + 8    # past exit_hold's jal and its delay slot, as V1.32's 0x4226dc
 failures = []
-
-
-def ffmpeg(cmd, **kw):
-    """software_volume's gain.mp3 with ID3v2.3 tags. ffmpeg's default, ID3v2.4 with UTF-8 TXXX frames, has no gain on
-    the M1: V2.3 calls id3_gain 4 bytes into the tag, not the Q2's 10, so only stock's own walker reads it."""
-    if pathlib.Path(cmd[-1]).name == 'gain.mp3': cmd = [*cmd[:-1], '-id3v2_version', '3', cmd[-1]]
-    return subprocess.run(cmd, **kw)
-
-
-h.subprocess = types.SimpleNamespace(run=ffmpeg)
 
 
 def usb_buffer():

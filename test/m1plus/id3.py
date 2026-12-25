@@ -21,6 +21,9 @@ profile = PLAYER_PROFILE if is_m1plus else None
 id3_calls = profile['id3_calls'] if profile else ID3_CALLS
 stock_id3 = profile['stock_id3'] if profile else STOCK_ID3
 id3_gain = symbols(out/'peq.elf')['id3_gain']
+# On the M1 Plus stock_id3 only reads the header and returns the tag's size; demux_audio_open reads a leading tag's
+# frames after it, with (stream, size - 10) at 0x490094. A tag appended to the file gets the header call alone.
+M1_FRAMES = 0x48f040
 IMPORTS = 0x2800000  # each .got.plt slot gets IMPORTS + 4i, the way the loader binds it to libc
 PENDING, UNKNOWN = 0xafd990 if is_m1plus else 0xafdbd0, -0x80000000  # M1 Plus: its player keeps V1.32's
 for site in id3_calls:
@@ -31,16 +34,19 @@ def frame(v, fid, body): return fid + (syncsafe(len(body)) if v == 4 else struct
 def txxx(enc, key, val):
     if enc == 1: return b'\1' + b''.join(b'\xff\xfe' + s.encode('utf-16-le') + b'\0\0' for s in (key, val))[:-2]
     return bytes([enc]) + key.encode() + b'\0' + val.encode()
-def tag(v, frames, pad=64):
+def tag(v, frames, pad=64, ext=False):
     body = b''.join(frames) + bytes(pad)
-    return b'ID3' + bytes([v, 0, 0]) + syncsafe(len(body)) + body
+    # the extended header's size counts its own four bytes in 2.4, not in 2.3
+    if ext: body = (syncsafe(6) + b'\1\0' if v == 4 else struct.pack('>I', 6) + bytes(6)) + body
+    return b'ID3' + bytes([v, 0, 0x40 if ext else 0]) + syncsafe(len(body)) + body
 RG = (('REPLAYGAIN_TRACK_GAIN', '-6.50 dB'), ('REPLAYGAIN_TRACK_PEAK', '0.988123'),
       ('replaygain_album_gain', '-7.25 dB'), ('REPLAYGAIN_ALBUM_PEAK', '1.000000'))
 WANT = (-650000, 98812, -725000, 100000)
 ART = b'\0image/jpeg\0\3\0' + bytes(range(256)) * 40  # 10 KB of cover art: past the walker's 2 KB
 
-def run(data, entry):
-    """Pending gains after demux_audio_open's walker call, entered at entry, and the fd's offset."""
+def run(data, entry, start=0, leading=True):
+    """Pending gains after demux_audio_open has read the tag at start, its walker call entered at entry, and the
+    fd's offset."""
     u = machine(raw, 0x2000000)
     u.mem_map(0x3000000, 0x100000)
     u.mem_map(IMPORTS, 0x1000)
@@ -49,10 +55,13 @@ def run(data, entry):
     heap = [0x3000000]
     fd = {'at': 1234}
     s = 0x2000100  # stream_t: +0x14 fd, +0x1c flags (not seekable: the walker reads through), +0x28 buf_pos,
-    #                +0x2c buf_len, +0x30 pos, +0x64 buffer. MPlayer read the 10-byte header already.
+    #                +0x2c buf_len, +0x30 pos, +0x64 buffer. MPlayer has read the header's first bytes already: all 10 on
+    #                the Q2, only "ID3" and the version on the M1 Plus, whose walker reads the rest itself.
     u.mem_write(s, bytes(0x64))
     u.mem_write(s+0x14, struct.pack('<i', 3))
-    u.mem_write(s+0x30, struct.pack('<q', 10))
+    head = data[start:start+2048]
+    u.mem_write(s+0x64, head)
+    u.mem_write(s+0x28, struct.pack('<iiq', 4 if is_m1plus else 10, len(head), start + len(head)))
     def a(n): return u.reg_read((UC_MIPS_REG_A0, UC_MIPS_REG_A1, UC_MIPS_REG_A2, UC_MIPS_REG_A3)[n])
     def cstr(p):
         b = bytearray()
@@ -114,13 +123,18 @@ def run(data, entry):
     u.hook_add(UC_HOOK_CODE, hook)
     u.reg_write(UC_MIPS_REG_SP, 0x200f000)
     if is_m1plus:
-        u.reg_write(UC_MIPS_REG_A0, data[3])
+        u.reg_write(UC_MIPS_REG_A0, data[start+3])
         u.reg_write(UC_MIPS_REG_A1, s)
     else:
         u.reg_write(UC_MIPS_REG_A0, s)
-        u.reg_write(UC_MIPS_REG_A1, len(data) - 10)
+        u.reg_write(UC_MIPS_REG_A1, len(data) - start - 10)
     u.reg_write(UC_MIPS_REG_RA, 0x2000000)
     u.emu_start(entry, 0x2000000, count=5_000_000)
+    if is_m1plus and leading and (size := u.reg_read(UC_MIPS_REG_V0)):
+        u.reg_write(UC_MIPS_REG_A0, s)
+        u.reg_write(UC_MIPS_REG_A1, size - 10)
+        u.reg_write(UC_MIPS_REG_RA, 0x2000000)
+        u.emu_start(M1_FRAMES, 0x2000000, count=5_000_000)
     return struct.unpack('<iIiI', u.mem_read(PENDING, 16)), fd['at']
 
 none = (UNKNOWN, 0, UNKNOWN, 0)
@@ -134,13 +148,21 @@ cases = [  # name, tag, stock's result, the fix's
     ('2.3 UTF-16, cover art first', tag(3, [frame(3, b'APIC', ART), *rg(3, 1)]), none, WANT),
     ('2.3 Latin-1, gains first', tag(3, rg(3, 0)), WANT, WANT),
     ('no gains', tag(4, [title, frame(4, b'APIC', ART)]), none, none),
+    ('2.3 Latin-1, extended header', tag(3, rg(3, 0), ext=True), WANT, WANT),
+    ('2.4 UTF-8, extended header', tag(4, rg(4), ext=True), none, WANT),
 ]
-for name, data, stock, fixed in cases:
-    data += b'\xff\xfb\x90\0' + bytes(400)
-    # V2.3's own walker exports no gain from any of them, so the claim below is checked, not assumed.
-    assert run(data, stock_id3)[0] == (none if is_m1plus else stock), ('stock', name, run(data, stock_id3)[0])
-    got, at = run(data, id3_gain)
+def check(name, data, stock, fixed, **where):
+    got = run(data, stock_id3, **where)[0]
+    assert got == stock, ('stock', name, got)
+    got, at = run(data, id3_gain, **where)
     assert got == fixed, (name, got)
     assert at == 1234, (name, 'fd offset not restored', at)
-print(f'MP3 ReplayGain: {len(cases)} ID3v2 layouts reach ff_replaygain_export; stock misses '
-      f'{"all" if is_m1plus else sum(s != f for _, _, s, f in cases)} of them: OK')
+
+frames = b'\xff\xfb\x90\0' + bytes(400)
+for name, data, stock, fixed in cases:
+    check(name, data + frames, stock, fixed)
+# demux_audio_open's other calls: a tag found further into the file, whose frames stock leaves alone on the M1 Plus
+later = (frames * 8)[:3000]
+check('2.4 UTF-8, tag after the audio', later + tag(4, rg(4)) + frames, none, WANT, start=len(later), leading=False)
+print(f'MP3 ReplayGain: {len(cases) + 1} ID3v2 layouts reach ff_replaygain_export; stock misses '
+      f'{sum(s != f for _, _, s, f in cases) + 1} of them: OK')

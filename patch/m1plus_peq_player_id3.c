@@ -5,14 +5,15 @@
 #undef AV_DICT_SET
 #undef AV_DICT_FREE
 #undef RG_EXPORT
-/* V2.3's walker takes (version, stream). */
+/* V2.3's call takes (version, stream). It reads the rest of the header and returns the tag's size;
+ * the frames of a tag that leads the file are read after it, so our walk goes first. */
 #define STOCK_ID3 ((int (*)(int, void *))STOCK_ID3_ADDR)
 #define AV_DICT_SET ((int (*)(void **, const char *, const char *, int))AV_DICT_SET_ADDR)
 #define AV_DICT_FREE ((void (*)(void **))AV_DICT_FREE_ADDR)
 #define RG_EXPORT ((int (*)(void *, void *))RG_EXPORT_ADDR)
 int id3_gain(int version, void *s) {
-    long long at =
-        AT(s, 0x30, long long) + AT(s, 0x28, int) - AT(s, 0x2c, int) - 10; /* stream_tell */
+    /* stream_tell, less the "ID3" and version the caller has read */
+    long long at = AT(s, 0x30, long long) + AT(s, 0x28, int) - AT(s, 0x2c, int) - 4;
     int ret = STOCK_ID3(version, s);
     int fd = AT(s, 0x14, int);
     long long back = lseek64(fd, 0, 1);
