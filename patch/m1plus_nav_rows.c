@@ -34,7 +34,8 @@ void settings_row_border(void *row) {
  * as its page opens, every row at a time, and never on the selected row (marq_moved). It rests on
  * its start until then, as the payload's rows do. On a settings page (not Streaming, whose names
  * are the card apps') a name too long for its row, V2.3's or the payload's, ends in "..." while it
- * isn't scrolling: V2.3's paint (0x60e1b0) draws the dots, the label's text and width are whole. */
+ * isn't scrolling, or shows both its ends with Show Both Ends on (marquee.c, from V2.3's paint):
+ * the label's text and width are whole. */
 void settings_row_rests(void *row, int settings) {
     void *label = row_scroller(row, 2);
     if (!label) return;
