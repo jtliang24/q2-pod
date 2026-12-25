@@ -2125,8 +2125,8 @@ if is_m1plus:
                 db=sqlite3.connect(':memory:',isolation_level=None)
                 for table,auto in (('songtable',True),('playlist',False)):
                     db.execute(next(c for c in CREATE if ('AUTOINCREMENT' in c)==auto)%table)
-                for table,cd in (('songtable',0),('playlist',1),('playlist',2)):
-                    if cd: self.insert(db,table,cd,'/','aa' if cd==1 else 'bb')  # the playlist's own row
+                for table,cd in (('songtable',0),('playlist',0),('playlist',1),('playlist',2)):
+                    if table=='playlist': self.insert(db,table,cd,'/',f'list {cd}')  # the playlist's own row
                     for name,(start,end) in SONGS.items(): self.insert(db,table,cd,CARD+name.strip(),name,start,end)
             self.db=db
             self.handlers.pop(syms['deleteMusicFromPlaylist'],None)  # V2.3's own, as deleteMusicFromMusicDb's
@@ -2188,6 +2188,13 @@ if is_m1plus:
     # The same song twice in a playlist: V2.3's delete matches the file, not the row, so both go.
     m=DeleteMachine(disc=2); m.insert(m.db,'playlist',2,CARD+'a.flac','a.flac'); m.word(O['MCL_POS'],0)
     assert m.delete()=={'playlist':[(2,'a.flac')]} and (2,'a.flac') not in m.rows()['playlist']; checks+=1
+    def restored(m,cls,at,save=True):
+        """A restart: m's queue saved (or its files as they are), then restored on the same tables, the library's
+        rows with no disc."""
+        if save: m.byte(syms['g_memory_play'],2); m.fn('playback_save')
+        again=DeleteMachine(m.files,m.db,cls=cls,disc=0); again.byte(syms['g_memory_play'],2)
+        assert again.fn('ringnav_memory',again.deque([]))==at and again.mcl('MCL_TYPE')==cls
+        return again
     # A song with no album in its record takes its file's tags as it starts (card_tags): its disc is not the playlist's
     # number. Without and with a restart, which saves and restores the number with the queue.
     for restart in (False,True):
@@ -2196,11 +2203,7 @@ if is_m1plus:
             m.word(O['MCL_POS'],0); m.tagged=tag_disc; id3=m.alloc(0xa9c)
             m.call(address=ps['ringnav_id3_path'],args=(id3,m.string(CARD+'a.flac'),0,0),gap=0)
             assert m.text(m.get(r+O['REC_TITLE']))=='Title'  # it did read the tags
-            if restart:
-                m.byte(syms['g_memory_play'],2); m.fn('playback_save')
-                again=DeleteMachine(m.files,m.db,disc=0); again.byte(syms['g_memory_play'],2)  # the library's discs
-                out=again.deque([]); assert again.fn('ringnav_memory',out)==0 and again.mcl('MCL_TYPE')==0xff13
-                m=again
+            if restart: m=restored(m,0xff13,0)
             got=m.delete(); assert got=={'playlist':[(2,'a.flac')]},(restart,tag_disc,got); checks+=1
     # An added song (Play Next, Add to Queue) is in no playlist's queue by number: only the queue loses it, or with
     # the file, the library.
@@ -2209,6 +2212,24 @@ if is_m1plus:
         at=m.fn('playback_queue_insert',m.get(syms['mcl_pdeqplaylist']),m.deque([add]),0)
         row=m.items(m.get(syms['mcl_pdeqplaylist']))[at]; assert signed(m.get(row+O['REC_DISC']))==-1; m.word(O['MCL_POS'],at)
         got=m.delete(ticked); assert got==({'songtable':[(0,'a.flac')]} if ticked else {}) and not m.changed(),(ticked,got); checks+=1
+    # A saved playlist number without the M1's mark is an earlier release's, whose card_tags may have written a disc
+    # over it: the queue restores with none, so only the queue loses the song. Saved again, it stays without one.
+    def type_word(files): return struct.unpack_from('<I',files['/mnt/data/ringnav-queue'],52)[0]
+    def retype(files,kind):
+        data=bytearray(files['/mnt/data/ringnav-queue']); struct.pack_into('<I',data,52,kind); struct.pack_into('<I',data,12,0)
+        h=2166136261
+        for c in data: h=(h^c)*16777619&0xffffffff
+        struct.pack_into('<I',data,12,h); files['/mnt/data/ringnav-queue']=bytes(data); files.pop('/mnt/data/ringnav-queue-elapsed',None)
+    m=DeleteMachine(disc=2); m.byte(syms['g_memory_play'],2); m.fn('playback_save'); assert type_word(m.files)==0x8003ff13
+    retype(m.files,0x2ff13)  # 1 + 1: another playlist, which holds the same songs
+    again=restored(m,0xff13,1,save=False)
+    assert {signed(again.get(r+O['REC_DISC'])) for r in again.items(again.get(syms['mcl_pdeqplaylist']))}=={-1}
+    again.fn('playback_save'); assert type_word(again.files)==0xff13
+    again=restored(again,0xff13,1,save=False); assert again.delete()=={} and not again.changed(); checks+=1
+    # A marked number restores, playlist 0's too.
+    for number in (0,2):
+        m=DeleteMachine(disc=number); m=restored(m,0xff13,1); assert type_word(m.files)==0x8000ff13|(number+1)<<16
+        assert m.delete()=={'playlist':[(number,"it's b.flac")]}; checks+=1
     # Any other local queue's Delete still means the library, the box ticked or not: an album's, a disc its rows hold.
     for cls in (0xff10,0xf001):
         for ticked in (0,1):

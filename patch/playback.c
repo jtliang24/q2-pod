@@ -1506,6 +1506,9 @@ void m1_delete_playing(void *r, int remove) {
     }
     coverflow_delete_song(r, 0);
 }
+/* Marks a saved playlist number as one a playlist's queue kept: earlier releases wrote a song's
+ * disc number over it (tags.c card_tags), so a queue file without the mark names no playlist. */
+#define PLAYLIST_MARK 0x8000
 #endif
 /* Play Next or Add: the tracks land at pos+1 (next) or the end, and every queue index moves with
  * them. The stock side (deque, shuffle pool, last pick, previous index, gapless preload) is kept
@@ -1610,7 +1613,8 @@ int playback_move(unsigned from) {
  * history comes the pending Play Next list, npend indices. Version 2 had one run of it, forced and
  * force_end in the header, and restores as the list. Version 4 is version 3's layout for a queue
  * without advanced play (plain): queue order, no history or list, restored without advanced play.
- * A playlist queue's type has the playlist's number + 1 in its high half, for its rows' REC_DISC.
+ * A playlist queue's type has the playlist's number + 1 in its high half, for its rows' REC_DISC;
+ * the M1 Plus adds PLAYLIST_MARK there, and restores a number without it as none.
  * ponytail: firmware before this refuses such a type, so after a downgrade that queue comes back
  * once as stock's own resume has it. */
 typedef struct {
@@ -1725,6 +1729,9 @@ void playback_save(void) {
         memcpy(p, path, identity[0]);
         p += identity[0];
     }
+#if M1PLUS
+    if (type >> 16) type |= (unsigned)PLAYLIST_MARK << 16;
+#endif
     ((snapshot *)buf)->type = type;
     unsigned sum = ((snapshot *)buf)->checksum = hash_bytes(FNV_SEED, buf, size);
     int ok = blob_io(QUEUE_FILE, QUEUE_FILE ".tmp", buf, size, 1);
@@ -1851,6 +1858,9 @@ int ringnav_memory(void *out) {
     int list = (int)(h.type >> 16) - 1; /* a playlist queue's own, -1 none */
     h.type &= 0xffff;
     ok = ok && (list < 0 || h.type == PLAYLIST_QUEUE);
+#if M1PLUS
+    list = list >= PLAYLIST_MARK ? list - PLAYLIST_MARK : -1;
+#endif
     /* No more songs than playback_save writes: a damaged header asks for no more memory than a
      * real snapshot takes (about 1 MB). */
     ok = ok && local_class(h.type) && h.n && h.n <= SAVE_LIMIT && h.pos < h.n && h.cursor < h.n &&
