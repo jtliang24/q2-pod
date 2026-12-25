@@ -18,6 +18,9 @@ static struct {
     int held_sec; /* a paused seek to scrub_to on scrub_track: the player's second then, +1; 0 none
                    */
     unsigned keep_lit_at;
+#if M1PLUS
+    unsigned info_at; /* np_info_poll's last look */
+#endif
 } ng __attribute__((section(".scratch")));
 
 /* Use the same queue entry for the track key and its cover. */
@@ -842,6 +845,32 @@ static void info_fill(widget_t *win, widget_t *label, const char *text, struct i
     if (!same) stop_timer(&line->timer); /* the new text holds at its start */
     if (!line->timer && info_over(s) > 0) line->timer = timer_add(info_step, line, MARQUEE_HOLD_MS);
 }
+
+#if M1PLUS
+/* V2.3 fills the page (ringnav_np_info) on a song change or a forced refresh only, not every 250
+ * ms, so no later fill follows the paint that measures the text; and the page's first fill comes
+ * before the page is bound, so info_fill records nothing then. Once a second, on the info page, in
+ * front and lit, take its three scrollers (the column's: V2.3's page has no rows) and start any
+ * that is too long and has no timer. Nothing is written or repainted for text that fits. */
+void np_info_poll(void) {
+    if (!st.np_slide) return;
+    unsigned now = (unsigned)time_now_ms();
+    if (now - ng.info_at < 1000) return;
+    ng.info_at = now;
+    if (!g_backlight_status || window_manager_get_top_window(window_manager()) != st.np_win ||
+        widget_get_prop_int(st.np_slide, "value", 0) != 2) /* view_info */
+        return;
+    static const char *const names[] = { "ringnav_album_scroll", "ringnav_genre_scroll",
+                                         "ringnav_location_scroll" };
+    struct info_scroll *const lines[] = { &ng.album, &ng.genre, &ng.location };
+    for (unsigned i = 0; i < 3; ++i) {
+        struct info_scroll *line = lines[i];
+        line->label = widget_lookup(st.np_win, names[i], 1);
+        if (!line->timer && info_over(line->label) > 0)
+            line->timer = timer_add(info_step, line, MARQUEE_HOLD_MS);
+    }
+}
+#endif
 
 /* An info row's value in the info role's face and the theme's grey, written when it changes. */
 static void info_value_look(widget_t *value) {

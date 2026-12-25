@@ -28370,6 +28370,59 @@ if 'NP_INFO_CALL' in SITES:
         fill(); m.advance(pause); fill()
         assert m.nodes[source]['text']==field.title() and m.nodes[s]['text']==text and shift()==1
         m.advance(pause); assert shift()==0; passed()
+    # M1 Plus: V2.3 fills only on a song change or a forced refresh, and first in playing_page_init's stock
+    # part, before the page is bound. So there is one fill here, and a UI loop pass a second (np_info_poll)
+    # starts the lines that are too long.
+    if is_m1plus:
+        def m1_info(status,widths):
+            m=InfoPageMachine(queue=3,pos=1); m.handlers[syms['getFormatString']]='i:format'; m.handlers[np_page+12]='stock_playing'
+            m.handlers.pop(syms['hscroll_label_set_xoffset']); m.mock('widget_invalidate')
+            m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,status)
+            texts={'album':'Album:Marathon, Vol. I','genre':'Genre:Game Soundtrack','location':'SD:/Music/Radiohead'}
+            sources=[m.node('label','label_'+k,text=v) for k,v in texts.items()]
+            for w in sources: m.word(w+O['W_X'],10); m.word(w+O['W_W'],300)
+            page=m.node('view','view_info',sources); sv=m.node('slide_view','slide_view',value=2)
+            win=m.node('window','playing_page',[sv,page,m.node('slider','slider_play',max=225,value=100)])
+            for w in sources: m.word(w+O['W_PARENT'],page)
+            for w,parent in ((page,win),(sv,win),(win,m.wm)): m.word(w+O['W_PARENT'],parent)
+            m.top=win; m.call(address=payload_syms['ringnav_np_info'],args=(win,0,0,0),gap=0)  # the one fill
+            m.call(address=np_page,args=(win,7,0,0),gap=0); m.timers.clear()
+            lines=[next(w for w,n in m.nodes.items() if n.get('name')=='ringnav_'+k+'_scroll') for k in texts]
+            for w,text_w in zip(lines,widths): m.word(w+O['HSCROLL_TEXT_W'],text_w)  # the first paint
+            return m,win,sv,lines
+        def steps(m): return [t for t in m.timers.values() if t[1]==payload_syms['info_step']]
+        def shifts(m,lines): return [m.get(w+O['HSCROLL_XOFFSET']) for w in lines]
+        for status in (2,3):  # playing and paused
+            m,win,sv,lines=m1_info(status,(400,400,400)); assert not steps(m)
+            ui_pass(m,1000); assert len(steps(m))==3 and shifts(m,lines)==[0,0,0]
+            for _ in range(3): ui_pass(m,1000); assert len(steps(m))==3  # none twice
+            m.advance(pause); assert all(shifts(m,lines)); passed()
+        # Another slide, the screen off, a dialog over the page: no timer. Back in front: within a second.
+        for off_front,on_front in ((lambda:m.nodes[sv].update(value=0),lambda:m.nodes[sv].update(value=2)),
+                                   (lambda:m.byte(syms['g_backlight_status'],0),lambda:m.byte(syms['g_backlight_status'],1)),
+                                   (lambda:setattr(m,'top',m.node('window','dialog')),lambda:setattr(m,'top',win))):
+            m,win,sv,lines=m1_info(2,(400,400,400)); off_front(); ui_pass(m,1000); ui_pass(m,1000); assert not steps(m)
+            on_front(); ui_pass(m,1000); assert len(steps(m))==3; passed()
+        # Text that fits: no timer, nothing written, moved or repainted.
+        m,win,sv,lines=m1_info(2,(60,296,100))
+        for _ in range(3):
+            ui_pass(m,1000)
+            assert not steps(m) and not [c for c in m.calls if c[0] in ('widget_set_text_utf8','hscroll_label_set_xoffset') or c[0]=='widget_invalidate' and c[1] in lines]
+        passed()
+        # A song change while scrolling: the new text holds at its start, and one timer for each long line.
+        m,win,sv,lines=m1_info(2,(400,400,400)); ui_pass(m,1000); m.advance(pause+100); assert all(shifts(m,lines))
+        m.nodes[next(w for w,n in m.nodes.items() if n.get('name')=='label_album')]['text']='Album:Another long one'
+        m.call(address=payload_syms['ringnav_np_info'],args=(win,0,0,0),gap=0)
+        assert shifts(m,lines)[0]==0; ui_pass(m,1000); assert len(steps(m))==3; passed()
+        # Another Now Playing, then the first one bound again: its own lines scroll, with no new fill.
+        m,win,sv,lines=m1_info(2,(400,400,400)); ui_pass(m,1000); assert len(steps(m))==3
+        other=m.node('window','playing_page'); m.word(other+O['W_PARENT'],m.wm); m.top=other
+        m.call(address=np_page,args=(other,7,0,0),gap=0); assert not steps(m); ui_pass(m,1000); assert not steps(m)
+        m.top=win; m.call(address=payload_syms['ringnav_np_front'],args=(win,m.event,0,0),gap=0); assert not steps(m)
+        ui_pass(m,1000); assert len(steps(m))==3; passed()
+        # The page closing ends them, and a later pass finds no line of it.
+        f,ctx=m.handler(win,O['EVT_DESTROY']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); assert not steps(m)
+        ui_pass(m,1000); ui_pass(m,1000); assert not steps(m); passed()
 
     # Mock only player endpoints, exercising the actual routing and ear/AVRCP state machine.
     for owner in (1,4):

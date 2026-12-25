@@ -1291,6 +1291,7 @@ widget_t *vol_top(void);
 widget_t *vol_band(widget_t *wm);
 int np_key(widget_t *top, unsigned key);
 void np_art_poll(void);
+void np_info_poll(void); /* M1 Plus: starts the info page's scrolling lines (now_playing.c) */
 void np_update_poll(void);
 void bc_show(void);
 void bc_fit(widget_t *win);

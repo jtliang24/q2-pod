@@ -151,6 +151,9 @@ int ringnav_sleep(void *loop) {
     dim_poll();
     info_poll();
     np_art_poll();
+#if M1PLUS
+    np_info_poll();
+#endif
     if ((st.np_slide && widget_get_prop_int(st.np_slide, "value", 0)) || /* off the art page */
         (st.rate_on && classic_pages()))                                 /* over the picker */
         *(volatile BC_IDLE_T *)BC_IDLE = BC_IDLE_FULL;
