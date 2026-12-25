@@ -89,11 +89,55 @@ def test_an_existing_card_moves_only_known_files_once(fw):
     card.mount()
     want = {**keep, MOUNTS: RW, **{POD + k: v for k, v in moves.values()}}
     assert card.files == want
+    # FAT can lose any rename after the last sync on a power cut.
+    assert card.commands() == [b'sync'] and card.log[-1] == ('system', b'sync')
     card.again()
-    assert card.files == want and not card.of('rename')
+    assert card.files == want and not card.of('rename') and not card.commands()
+    scan(fw)
+    assert APP + b'q2-foo' in [a.bin for a in ap(fw).a[:ap(fw).n]]
     fw.fn('system__logo_sync', C.c_void_p, C.c_void_p)(None)
     assert card.files[b'/mnt/data/boot-logo.jpg'] == want[POD + b'boot/boot-logo.jpg']
     assert card.files[b'/mnt/data/q2pod-theme'] == want[POD + b'theme.txt']
+
+
+def test_the_ratings_backup_is_synced_under_its_new_name_before_the_live_move(fw):
+    old, live = ROOT + b'.ratings.tsv', POD + b'data/ratings.tsv'
+    card = Volume(fw, {old: b'current', old + b'.1': b'previous'})
+    card.mount()
+    assert [entry for entry in card.log if entry[0] in ('rename', 'fsync', 'system')] == [
+        ('rename', old + b'.1', live + b'.1'), ('fsync', live + b'.1'), ('rename', old, live), ('system', b'sync')]
+    assert card.files[live] == b'current' and card.files[live + b'.1'] == b'previous'
+    card.again()
+    assert not card.of('fsync') and not card.of('rename') and not card.commands()
+
+
+@pytest.mark.parametrize('rollback', [True, False], ids=['restored', 'split'])
+def test_a_failed_ratings_backup_sync_keeps_the_live_file_until_remount(fw, rollback):
+    old, live = ROOT + b'.ratings.tsv', POD + b'data/ratings.tsv'
+    card = Volume(fw, {old: b'current', old + b'.1': b'previous'})
+    if not rollback:
+        card.blocked.add(live + b'.1')
+    fw.mock('fw_fsync', lambda fd, *_: -1 if card.names[fd - 100] == live + b'.1' else 0)
+    card.mount()
+    assert card.files[old] == b'current' and live not in card.files
+    assert card.files[(old if rollback else live) + b'.1'] == b'previous'
+    assert card.commands() == [b'sync']
+    card.blocked.clear()
+    if not rollback:
+        card.again()  # The backup is already in .q2, but its sync still fails.
+        assert card.files[old] == b'current' and card.files[live + b'.1'] == b'previous'
+        assert not card.of('rename') and not card.commands()
+    fw.mock('fw_fsync', lambda *_: 0)
+    card.again()
+    assert card.files[live] == b'current' and card.files[live + b'.1'] == b'previous'
+    assert old not in card.files and old + b'.1' not in card.files
+
+
+def test_a_folder_cannot_stand_in_for_the_ratings_backup(fw):
+    old, saved = ROOT + b'.ratings.tsv', POD + b'data/ratings.tsv.1'
+    card = Volume(fw, {old: b'current', saved + b'/keep': b'personal'})
+    card.mount()
+    assert card.files[old] == b'current' and not card.of('fsync') and not card.of('rename')
 
 
 def test_read_only_busy_full_then_swapped_over_usb(fw):
@@ -122,6 +166,23 @@ def test_read_only_busy_full_then_swapped_over_usb(fw):
     assert scan(fw) == 1 and ap(fw).n == 1 and ap(fw).a[0].bin == OLD + b'q2-foo'
 
 
+@pytest.mark.parametrize('source, files', [
+    (b'.foo', {b'.foo/q2app': PORTABLE, b'.foo/q2-foo': b'app'}),
+    (b'Q2Pod/themes/slate', {b'Q2Pod/themes/slate/theme.txt': LIGHT}),
+    (b'.q2/staging', {b'.q2/staging/foo.part': b'part'}),
+    (b'.q2/apps/foo.tag', {b'.q2/apps/foo.tag': b'1'}),
+    (b'.ratings.tsv', {b'.ratings.tsv': b'rated'}),
+])
+def test_a_failed_move_syncs_only_on_the_mount_that_retries_it(fw, source, files):
+    card = Volume(fw, {ROOT + k: v for k, v in files.items()})
+    card.blocked.add(ROOT + source)
+    card.mount()
+    assert not card.of('rename') and not card.commands()
+    card.blocked.clear()
+    card.again()
+    assert card.of('rename')[0][0] == ROOT + source and card.commands() == [b'sync']
+
+
 @pytest.mark.parametrize('flag', [b'', b'relocatable=0', b'relocatable=10', b'relocatable=1x', b'otherrelocatable=1'])
 def test_only_an_explicit_opt_in_can_move(fw, flag):
     card = Volume(fw, {OLD + b'q2app': b'name=Root\n' + flag, OLD + b'q2-foo': b'app'})
@@ -148,17 +209,50 @@ def test_both_installations_one_slot_and_only_the_active_copy_removed(fw):
     assert scan(fw) == 1 and ap(fw).a[0].name == b'Root'
 
 
-def test_retrying_a_partial_removal_never_switches_to_the_root_copy(fw):
-    keep = {OLD + b'q2app': b'name=Root\n', OLD + b'q2-foo': b'old', OLD + b'userdata/save': b'mine'}
-    card = Volume(fw, {**keep, APP + b'q2app': PORTABLE, APP + b'q2-foo': b'new',
-                       POD + b'store/apps/foo.tag': b'1.0', SOURCES: b'me/q2-foo Foo\n'})
+@pytest.mark.parametrize('root', [False, True])
+def test_a_relocated_app_s_helper_folder_goes_with_it_unless_a_root_copy_is_there(fw, root):
+    keep = {OLD + b'q2app': b'name=Root\n', OLD + b'q2-foo': b'old'} if root else {}
+    card = Volume(fw, {**keep, APP + b'q2app': PORTABLE + b'removes=foo-helper\n', APP + b'q2-foo': b'new',
+                       ROOT + b'.foo-helper/x': b'1', POD + b'store/apps/foo.tag': b'1.0', SOURCES: b'me/q2-foo Foo\n'})
     s = Store(fw, card, wifi=0)
-    card.system = lambda cmd: 1 if cmd.startswith(b'rm -rf ') else card.shell(cmd)
+    s.click()
+    s.click()
+    assert s.run() == 0 and s.toasts[-1] == 'Foo removed'
+    assert (ROOT + b'.foo-helper/x' in card.files) == root and not card.folder(APP[:-1])
+    assert all(card.files.get(k) == v for k, v in keep.items())
+
+
+@pytest.mark.parametrize('failure', ['folder', 'files', 'tag', 'pending'])
+def test_retrying_a_partial_removal_never_switches_to_the_root_copy(fw, failure):
+    keep = {OLD + b'q2app': b'name=Root\n', OLD + b'q2-foo': b'old', OLD + b'userdata/save': b'mine'}
+    tag, files, pending = POD + b'store/apps/foo.tag', POD + b'store/apps/foo.files', POD + b'apps/foo.removing'
+    card = Volume(fw, {**keep, APP + b'q2app': PORTABLE, APP + b'q2-foo': b'new',
+                       tag: b'1.0', files: b'.foo/q2-foo\n.foo/q2app\n', SOURCES: b'me/q2-foo Foo\n'})
+    s = Store(fw, card, wifi=0)
+    refused = {'files': files, 'tag': tag, 'pending': pending}.get(failure)
+
+    def unlink(p, *_):
+        path = C.string_at(p)
+        if path == refused:
+            return -1
+        card.files.pop(path, None)
+        return 0
+
+    fw.mock('fw_unlink', unlink)
+    if failure == 'folder':
+        card.system = lambda cmd: 1 if cmd.startswith(b'rm -rf ') else card.shell(cmd)
     s.click()
     s.click()
     s.run()
-    assert s.toasts[-1] == "Can't write to the card" and s.labels() == ['Installed']
+    assert s.toasts[-1] == 'Removal incomplete. Try again' and card.files[pending] == b'new'
+    assert (tag in card.files) == (failure != 'pending')
+    refused = None
     card.system = card.shell
+    s.close()
+    s.wifi = 1
+    store_net(fw)  # a newer release exists, but the removal still needs a retry
+    s.open()
+    assert s.run() == 0 and s.labels() == ['Installed'] and s.all_label() is None
     s.click()
     s.click()
     s.run()

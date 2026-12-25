@@ -9,6 +9,7 @@ import subprocess
 
 import pytest
 
+import faults
 from conftest import FNV_PRIME, O, Deques, Files, Rows, claim, fnv1a, high_halves, in_fork, libc  # noqa: F401
 
 MAGIC = 0x5132524e
@@ -445,6 +446,40 @@ def test_grouping_and_both_draws_read_each_queue_row_once(fw, player, shuffle):
     assert read == list(range(len(rows)))
     if not shuffle: assert player.cycle() == player.order()
     check_order(player, shuffle, 0)
+
+
+class TestQueueTables(faults.NoRoom):
+    def test_new_modes_and_a_new_queue_of_the_same_size_reuse_the_tables(self, fw, player):
+        # Past SAVE_LIMIT so only the queue tables need memory. Shuffle Songs
+        # swaps the two orders before Shuffle Albums needs the sort space.
+        player.load(player.albums(500, 500))
+        assert player.set(1, ONE_PASS)
+        faults.arm(fw, calloc_from=1)
+        for shuffle in (1, 3, 2, 4, 0):
+            assert player.set(0, shuffle)
+            check_order(player, shuffle, 0)
+        player.s.seen[5] = 1
+        player.load([player.song(b'/m/A', b'A')] * 1000)
+        player.ringnav_load(player.handle, 0, LIBRARY)
+        assert player.s.active and player.seen() == {0}
+        assert player.s.groups[:1000] == [0] * 1000
+        assert not faults.failed(fw)
+
+    def test_resize_releases_the_old_orders_before_allocating_the_new_ones(self, fw, player):
+        live, peak = (fw.var(name, C.c_long) for name in ('q2m_live', 'q2m_peak'))
+        before = live.value
+        player.load(player.albums(1000))
+        assert player.set(0, 1)
+        peak.value = live.value
+        player.load(player.albums(1001))
+        player.ringnav_load(player.handle, 0, LIBRARY)
+        assert player.s.active and player.s.n == 1001
+        assert peak.value == live.value
+        faults.arm(fw, calloc_from=8000)  # fail only the orders, not the smaller tables
+        player.load(player.albums(1002))
+        player.ringnav_load(player.handle, 0, LIBRARY)
+        assert faults.failed(fw) and not player.s.active
+        assert live.value == before
 
 
 @pytest.mark.parametrize('folder', [0, 1])
@@ -2511,6 +2546,7 @@ def test_a_failed_write_stays_due(saved):
     saved.disk.fail_rename = True
     saved.save()
     assert saved.s.save_failed == 1 and saved.s.dirty == 1
+    assert QUEUE_FILE + '.tmp' not in saved.disk.files
     saved.disk.fail_rename = False
     saved.save()
     assert saved.s.save_failed == 0 and saved.s.dirty == 0 and QUEUE_FILE in saved.disk.files
@@ -2824,6 +2860,94 @@ def test_a_snapshot_restores_what_it_saved(saved):
     assert (saved.s.active, saved.s.shuffle, saved.s.repeat) == (1, shuffle, repeat)
     assert (saved.order(), saved.cycle(), saved.seen(), saved.history(), saved.pending(), saved.s.cursor) == before
     assert saved.fw.calls('mclSetStartSeekTime')[-1][1][0] == 33
+
+
+PLAYLIST = 0xff13
+
+
+def disc(record):
+    return C.c_int.from_address(record + O['REC_DISC'])
+
+
+def playlist_queue(saved, number, advanced=True):
+    """A playlist's own queue, its rows naming it as getMusicByPlayList's do, the library's their tags' discs."""
+    rows = full_queue(saved) if advanced else plain_queue(saved)
+    saved.mcl.type = PLAYLIST
+    saved.deques[saved.library][:] = [
+        saved.song(b'/m/%c/%02d.flac' % (65 + i % 3, i), b'%c' % (65 + i % 3), track=i, cue=(i, i * 2)) if advanced else
+        plain_song(saved, b'/m/%d.flac' % i, i) for i in range(len(rows))]
+    for i, (row, song) in enumerate(zip(rows, saved.deques[saved.library])):
+        disc(row).value, disc(song).value = number, i % 3
+    return rows
+
+
+@pytest.mark.parametrize('advanced', [True, False])
+@pytest.mark.parametrize('number', [0, 1, 7, 100])
+def test_a_playlist_s_restored_rows_name_that_playlist(saved, number, advanced):
+    """Now Playing's Delete puts the row's REC_DISC in its SQL as the playlist's number (toolsDeleteDbTable), and the
+    library's rows, which the restore reads, have the tag's disc there: here the song is in playlists 0 to 2 as well."""
+    count = len(playlist_queue(saved, number, advanced))
+    saved.checkpoint()
+    assert snapshot(saved.queue_file())['type'] == PLAYLIST | number + 1 << 16
+    for _ in range(2):  # and again after another restart
+        pos = restore(saved)
+        rows = saved.deques[saved.handle]
+        assert pos >= 0 and [disc(r).value for r in rows] == [number] * count and saved.s.active == advanced
+        assert saved.mcl.type == PLAYLIST == saved.fw.var('fw_ctx_g_memory_info', C.c_int).value
+        saved.checkpoint()
+    table = sqlite3.connect(':memory:')
+    table.execute('create table playmusic(fileurl, time, time_end, cd_num)')
+    song = (paths([rows[pos]])[0].decode(), C.c_int.from_address(rows[pos] + O['REC_CUE_START']).value,
+            C.c_int.from_address(rows[pos] + O['REC_CUE_END']).value)
+    lists = {0, 1, 2, number}
+    table.executemany('insert into playmusic values (?, ?, ?, ?)', [(*song, n) for n in lists])
+    table.execute('delete from playmusic where fileurl=? and time=? and time_end=? and cd_num=?', (*song, disc(rows[pos]).value))
+    assert {n for n, in table.execute('select cd_num from playmusic')} == lists - {number}
+
+
+def test_a_playlist_snapshot_without_its_number_names_none(saved):
+    """One an earlier build wrote: Delete then takes the song out of the queue and no playlist."""
+    playlist_queue(saved, 7)
+    saved.checkpoint()
+    data = bytearray(saved.queue_file())
+    struct.pack_into('<I', data, 13 * 4, PLAYLIST)
+    saved.disk.files[QUEUE_FILE] = sealed(data)
+    assert restore(saved) >= 0 and {disc(r).value for r in saved.deques[saved.handle]} == {-1}
+    saved.checkpoint()
+    assert snapshot(saved.queue_file())['type'] == PLAYLIST
+
+
+@pytest.mark.parametrize('kind', [LIBRARY, 0xff10, FOLDER])
+def test_only_a_playlist_s_snapshot_has_a_number(saved, kind):
+    """Any other class keeps its rows' discs and the type word it always had; one with a number is refused."""
+    playlist_queue(saved, 7)
+    saved.mcl.type = kind
+    saved.checkpoint()
+    data = bytearray(saved.queue_file())
+    assert struct.unpack_from('<I', data, 13 * 4) == (kind,)
+    assert restore(saved) >= 0 and [disc(r).value for r in saved.deques[saved.handle]] == [0, 1, 2] * 3
+    struct.pack_into('<I', data, 13 * 4, kind | 8 << 16)
+    saved.disk.files[QUEUE_FILE] = sealed(data)
+    assert restore(saved) == -7
+
+
+@pytest.mark.parametrize('next_', [0, 1])
+@pytest.mark.parametrize('kind, want', [(PLAYLIST, -1), (LIBRARY, 1), (FOLDER, 1)])
+def test_a_song_added_to_a_playlist_s_queue_names_no_playlist(saved, kind, want, next_):
+    """Play Next and Add to Queue put a library row in, whose disc 1 is the second playlist's number. The playlist's own
+    rows still give the snapshot its number, wherever the added one lands."""
+    playlist_queue(saved, 7)
+    saved.mcl.type, saved.mcl.pos = kind, 0
+    add = [saved.song(b'/m/N/1.flac', disc=1), saved.song(b'/m/N/2.flac', disc=1)]
+    queue_insert(saved.fw, saved, add, next_)
+    queue = saved.deques[saved.handle]
+    assert len(queue) == 11 and sorted(disc(r).value for r in queue) == sorted([7] * 9 + [want] * 2)
+    if kind == PLAYLIST:
+        added = [r for r in queue if disc(r).value == -1]
+        assert sorted(paths(added)) == [b'/m/N/1.flac', b'/m/N/2.flac']
+        saved.deques[saved.handle][:] = [*added, *(r for r in queue if r not in added)]
+        saved.checkpoint()
+        assert snapshot(saved.queue_file())['type'] == PLAYLIST | 8 << 16
 
 
 @pytest.mark.parametrize('populated', [False, True])
@@ -3348,6 +3472,24 @@ def test_a_pause_goes_within_5_s(polled):
     assert polled.after(6000)
 
 
+def test_a_checkpoint_retry_after_a_skip_restores_the_new_track_and_second(polled):
+    polled.clear()
+    plain_queue(polled)
+    polled.after(1, sec=10)
+    body, first = polled.queue_file(), polled.disk.files[CHECKPOINT]
+    polled.disk.fail_rename = True
+    polled.after(5000, sec=100)  # a seek on the original track
+    assert polled.s.save_failed and polled.disk.files[CHECKPOINT] == first
+
+    polled.disk.fail_rename = False
+    polled.mcl.pos = 2  # skip while the failed write is backing off
+    assert not polled.after(29999, sec=24) and polled.disk.files[CHECKPOINT] == first
+    assert polled.after(1, sec=24) and not polled.s.save_failed
+    assert polled.queue_file() == body
+    assert struct.unpack('<4I', polled.disk.files[CHECKPOINT])[2:] == (2, 24)
+    assert restore(polled) == 2 and polled.fw.calls('mclSetStartSeekTime')[-1][1][0] == 24
+
+
 def test_a_failed_write_retries_after_30_s(polled):
     polled.s.dirty, polled.disk.fail_rename = 1, True
     polled.after(1)
@@ -3665,6 +3807,33 @@ def test_another_book_starts_in_the_room_the_held_book_gives_back(saved, fw):
     assert start() == 0
 
 
+def test_a_refused_book_keeps_the_playing_index_until_a_start_fits(saved, fw, mcl):
+    """A start releases the old index. A preload has to fit beside the one still playing."""
+    saved.load([saved.song(b'/b/a.m4b'), saved.song(b'/b/b.m4b')], 0)
+    saved.disk.files['/b/a.m4b'] = mp4(1 << 19)  # 8 MiB
+    saved.disk.files['/b/b.m4b'] = mp4(1 << 20)  # 16 MiB
+    start = fw.fn('playback_start_fits', C.c_int)
+    preload = fw.fn('ringnav_open_preload', C.c_int)
+    fw.mock('stock_open_preload_trampoline', lambda *_: 7)
+
+    def available(kb):
+        saved.disk.files['/proc/meminfo'] = b'MemAvailable: %d kB\n' % kb
+
+    available(40000)
+    assert start() == 1
+    mcl.pos = 1
+    available(16383)  # B plus 8 MiB spare, less A
+    assert start() == 0 and start() == 0  # retrying must not count B as already open
+    available(16384)
+    assert start() == 1
+
+    mcl.prepos = 0
+    available(24575)  # A plus 16 MiB spare, no credit for B
+    assert preload() == 1 and mcl.preload == -1 and not fw.calls('stock_open_preload_trampoline')
+    available(24576)
+    assert preload() == 7 and len(fw.calls('stock_open_preload_trampoline')) == 1
+
+
 def test_a_preload_too_long_is_not_opened(saved, fw, mcl):
     saved.load([saved.song(b'/b/a.flac'), saved.song(b'/b/long.m4b')], 0)
     saved.disk.files['/b/long.m4b'] = mp4(1 << 26)
@@ -3803,13 +3972,14 @@ def test_a_pick_over_advanced_play_groups_once(saved, shuffle):
 
 @pytest.mark.parametrize('other', ['song', 'track', 'size'])
 def test_another_queue_loaded_while_grouping_is_grouped_anew(saved, other):
-    """Only the pick's own queue, entry for entry, at the order's first track, keeps its tables. Loaded while
+    """Only the pick's own queue, entry for entry, at the order's first track, keeps its draw. Loaded while
     s.grouping is set (another start landing during the pick), each of these is grouped anew and started where it
     is loaded, as rebuild(0) starts it: the rows with one song changed (an album of its own then), the same rows
     at another track, and the rows with one more song."""
     rows = saved.albums(3, 3)
     shuffle_pick(saved, rows, 0)
-    before, at, groups = tables(saved), saved.mcl.pos, [saved.s.groups[i] for i in range(6)]
+    rng = saved.fw.var('playback__rng', C.c_uint)
+    before, at, groups = rng.value, saved.mcl.pos, [saved.s.groups[i] for i in range(6)]
     j = max(i for i in range(6) if i != at and groups[i] != i)  # in an album an earlier entry starts
     queue, start = list(rows), at
     if other == 'song':
@@ -3821,7 +3991,7 @@ def test_another_queue_loaded_while_grouping_is_grouped_anew(saved, other):
     saved.s.grouping = 1
     saved.fw.fn('ringnav_load', C.c_int, C.c_void_p, C.c_int, C.c_int)(saved.deques.new(queue), start, 0xf001)
     saved.s.grouping = 0
-    assert tables(saved) != before and saved.s.active == 1 and saved.s.n == len(queue)
+    assert rng.value != before and saved.s.active == 1 and saved.s.n == len(queue)
     assert saved.order()[saved.s.cursor] == start and saved.history() == [start]
     assert other != 'song' or saved.s.groups[j] == j != groups[j]
 

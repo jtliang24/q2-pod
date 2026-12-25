@@ -50,6 +50,7 @@ class Shared:
         fw.mock('fw_write', lambda fd, data, n, *_: -1 if self.full else n)
         fw.mock('fw_mmap', lambda at, n, prot, flags, fd, *_: C.addressof(self.made[fd][1]))
         fw.mock('fw_rename', self.rename)
+        fw.mock('fw_unlink', lambda path, *_: 0 if self.files.pop(C.string_at(path).decode(), None) else -1)
 
     def open(self, path, *_):
         fd = 10 + len(self.made)
@@ -169,6 +170,17 @@ def test_the_fade_s_word_is_made_once_however_many_fades_follow(fade):
     fade.load('A', 'B', 'B', 'C')
     assert [fade.fade(pos) for pos in range(3)] == [7000, 0, 7000]  # another album, the same, another
     assert len(fade.shared.renamed) == 1
+
+
+def test_a_fade_an_earlier_demo_left_is_gone_before_the_player_can_map_it(fw, fade):
+    """Rockbox and back: demo and hciplayer are new, /tmp is not. The player mapped the old word and kept it, fading
+    inside an album and cutting a queue's last song short, with Crossfade off too."""
+    fade.shared.files[XFADE] = C.c_int(7000)
+    fw.fn('xfade_boot', None)()
+    assert XFADE not in fade.shared.files
+    fade.load('A', 'A', 'B')
+    assert fade.fade(0) == 0 and XFADE not in fade.shared.files  # an album stays gapless
+    assert fade.fade(1) == 7000 and len(fade.shared.renamed) == 1  # this demo's, the one the player will map
 
 
 def test_a_fade_s_word_that_cannot_be_mapped_is_never_put_in_place(fw, fade):
@@ -741,6 +753,22 @@ def test_a_drag_plays_each_value_and_saves_once_the_page_closes(fw):
     assert not page.config.written
     page.fire('page', DESTROY)
     assert page.config.written == [('XFADESEC', 11)]
+
+
+def test_width_previews_the_wheel_and_touch_and_only_saves_on_close(fw):
+    shared = Shared(fw)
+    page = opened(fw, 8)
+    assert page.text[page.title] == 'Stereo Width' and page.label() == '100%'
+    page.key(NEXT)
+    assert page.label() == '105%' and shared['/tmp/q2crossfeed'] == 17 << 3
+    for pos in (*range(21), 15):
+        page.shows = pos
+        page.fire('slider_bootvol', CHANGING)
+        saved = pos // 2 + (11 if pos % 2 else 0)
+        assert page.label() == f'{50 + 5 * pos}%' and shared['/tmp/q2crossfeed'] == (0 if pos == 10 else (saved + 1) << 3)
+    assert not page.config.written
+    page.fire('page', DESTROY)
+    assert page.config.written == [('STEREOWIDTH', 18)]
 
 
 def test_a_drag_to_off_keeps_the_length_for_the_switch(fw):

@@ -28,7 +28,7 @@ static struct card_theme {
     unsigned list[CT_ACCENTS];
     int battery, store, caps, home_mark, listed, raw;
     char name[CT_NAME], names[CT_ACCENTS][CT_ACCENT_NAME];
-    unsigned char round[3], stock_switch;
+    unsigned char round[3], stock_switch, no_arrows, menu_backdrop, keep_icons;
     int panel_style; /* 1 + PAGES_*, 0 follows the base */
     int playing;     /* 1 + NP_* for a fixed layout, 0 follows Appearance */
     const char *note;
@@ -121,15 +121,16 @@ int card_theme_pair(const char *text, char *id) {
     }
     return page_half(bg);
 }
+static void drop(int all);
 /* text (n bytes) into ct when whole: the lines as Q2 Theme Studio writes them, "accent #rrggbb",
  * "color bg #rrggbb" (hex in either case) and "battery icon|percent|both|inside", level 2's
  * "color text|muted|select|select-text|bar|bar-text|line #rrggbb" and "caps bar", "caps home",
  * each ending the line (CRLF too), the last of each, and the widget rules' (card_rule_line); any
  * other line (name, a newer verb, one with a tab, another space or a CR that isn't before its LF)
- * is skipped, as the Studio's reader skips it. And two lines of Q2 Pod's own, which that reader
- * skips: "accent #rrggbb NAME", each of them (listed), and "corners R X Y" (card_theme_corners).
- * 0 when refused. */
-static void drop(int all);
+ * is skipped, as the Studio's reader skips it. And Q2 Pod's own: "accent #rrggbb NAME", each of
+ * them (listed), "corners R X Y" (card_theme_corners), and the color raw, switch, list mark,
+ * backdrop, icon, home mark, panel and playing lines below. The rules' and playing's are read only
+ * under a theme that takes a card theme's colours. 0 when refused. */
 static int card_theme_parse(char *text, unsigned n) {
     static const char *const styles[] = { "battery icon", "battery percent", "battery both",
                                           "battery inside" };
@@ -157,6 +158,8 @@ static int card_theme_parse(char *text, unsigned n) {
             if (line(q, styles[m])) ct.battery = m + 1;
         ct.caps |= line(q, "caps bar") * CAPS_BAR | line(q, "caps home") * CAPS_HOME;
         if (line(q, "switch stock")) ct.stock_switch = 1;
+        if (line(q, "list mark none")) ct.no_arrows = 1;
+        if (line(q, "backdrop menus")) ct.menu_backdrop = 1;
         if (line(q, "icon color"))
             ct.icon_tint = 1;
         else if (line(q, "icon mono"))
@@ -171,6 +174,8 @@ static int card_theme_parse(char *text, unsigned n) {
             ct.home_mark = HOME_MARK_CHEVRON, ct.home_mark_color = 0;
         else if ((a = card_colour(q, "home mark chevron #")))
             ct.home_mark = HOME_MARK_CHEVRON, ct.home_mark_color = a;
+        else if (line(q, "home mark prompt"))
+            ct.home_mark = HOME_MARK_PROMPT, ct.home_mark_color = 0;
         else if (line(q, "home mark none"))
             ct.home_mark = HOME_MARK_NONE, ct.home_mark_color = 0;
         if (!strncmp(q, "panel ", 6)) {
@@ -187,6 +192,8 @@ static int card_theme_parse(char *text, unsigned n) {
                 ct.playing = 1 + NP_IPOD;
             else if (line(q, "playing lock centred"))
                 ct.playing = 1 + NP_CENTRED;
+            else if (line(q, "playing icons keep"))
+                ct.keep_icons = 1;
             else
                 card_rule_line(q);
         }
@@ -199,8 +206,8 @@ static int card_theme_parse(char *text, unsigned n) {
 static void drop(int all) {
     ct.accent = ct.bg = ct.caps = ct.icon_tint = ct.home_mark_color = ct.sel_text = ct.raw = 0;
     ct.base = 0; /* rebuild the cached row even when the base scheme stays the same */
-    ct.home_mark = ct.listed = ct.stock_switch = 0;
-    ct.panel_style = ct.playing = 0;
+    ct.home_mark = ct.listed = ct.stock_switch = ct.no_arrows = ct.menu_backdrop = 0;
+    ct.panel_style = ct.playing = ct.keep_icons = 0;
     memset(ct.round, 0, sizeof ct.round);
     memset(ct.col, 0, sizeof ct.col);
     memset(ct.panel_col, 0, sizeof ct.panel_col);
@@ -388,6 +395,12 @@ static int panel_used(void) {
         if (ct.panel_col[k]) return 1;
     return 0;
 }
+/* The file's own colours, capitals, marks and layout, for load's count and card_theme_on's tick.
+ * ponytail: a lone fade line shows and isn't seen here; it needs a test in theme_motion.c. */
+static int look_used(void) {
+    return (ct.accent | ct.bg | ct.caps | ct.icon_tint | ct.home_mark | ct.playing | ct.no_arrows |
+            ct.round[0] | panel_used()) != 0;
+}
 /* settings_read, once, before the first frame: the /mnt/data copy (the card may mount later), the
  * pick's while THEME_ID names one and its base is the theme (else it goes: a Reset, a cut pick,
  * another Theme since), else the Studio's; a pick's set aside is deleted, its theme left on the
@@ -426,9 +439,7 @@ void card_theme_load(void) {
     if (alt_page) listed_accent(&alt);
     if (!ct.accent) ct.accent = ct.col[C_SELECT];
     if (alt_page && !alt.accent) alt.accent = alt.col[C_SELECT];
-    if (!(ct.store | ct.accent | ct.bg | ct.battery | ct.caps | ct.icon_tint | ct.home_mark |
-          ct.playing | panel_used() | card_rules_used()))
-        return;
+    if (!(ct.store | ct.battery | look_used() | card_rules_used())) return;
     char raw[4];
     char starts = state_read(CT_TRY, raw, sizeof raw) ? raw[1] : '0';
     if (starts >= '2') {
@@ -443,7 +454,6 @@ void card_theme_load(void) {
     }
     ++starts;
     if (!blob_io(CT_TRY, CT_TRY ".tmp", &starts, 1, 1)) {
-        unlink(CT_TRY ".tmp");
         drop(1);
         return;
     }
@@ -530,8 +540,7 @@ int card_theme_muted(unsigned *color) {
     *color = (*color & 0xff000000u) | (RGBA(palette()->col[C_MUTED] & 0xffffff) & 0xffffff);
     return 1;
 }
-/* paint_caps, for Minimal's Home rows not selected: the stated muted as fitted (1 << 24 |
- * 0xRRGGBB, final); 0 none. */
+/* The stated muted as fitted: 1 << 24 | 0xRRGGBB, final (the flip would map it again); 0 none. */
 unsigned card_theme_quiet(void) { return palette()->col[C_MUTED]; }
 /* 1 when monochrome icons apply (icon mono / icon #rrggbb), 0 when icon color, else def. */
 int card_theme_icons_mono(int def) {
@@ -585,8 +594,14 @@ int card_theme_round(int *x, int *y) {
     if (ct.round[0]) *x = ct.round[1], *y = ct.round[2];
     return ct.round[0];
 }
+/* Layout stays with the pick when Light Mode switches palettes. */
+int card_theme_no_arrows(void) { return ct.no_arrows; }
+int card_theme_menu_backdrop(void) { return ct.menu_backdrop; }
 /* Home's selection mark (HOME_MARK_*). */
-int card_theme_home_mark(void) { return palette()->home_mark; }
+int card_theme_home_mark(void) {
+    int mark = palette()->home_mark;
+    return mark == HOME_MARK_PROMPT && !coverflow_home_main() ? 0 : mark;
+}
 /* 1 << 24 | 0xRRGGBB when home mark dot|chevron #rrggbb colours Home's mark; else 0. */
 unsigned card_theme_home_mark_color(void) { return palette()->home_mark_color; }
 /* A pair shares the picked layout, including the stock widgets hidden when the
@@ -613,6 +628,11 @@ int card_theme_caps(unsigned *to, unsigned room, const unsigned *s, int what) {
 int card_theme_playing(int saved) {
     return ct.playing ? (saved & ~NP_CENTRED) | (ct.playing - 1) : saved;
 }
+/* A theme made for Left must not rearrange Centred when the listener switches layouts. */
+int card_playing_layout(void) {
+    return st.np_open_layout == NP_IPOD || ct.playing == 1 + NP_CENTRED || ct.keep_icons;
+}
+int card_theme_keep_icons(void) { return ct.keep_icons; }
 
 /* The card theme sets Accent while it supplies one, but a list of its own, which Accent picks
  * among, and Light Mode for a single fixed page.
@@ -687,7 +707,7 @@ void card_theme_sync(void) {
                     unlink(CT_BAD), unlink(CT_TRY), theme_unpick(),
                         note = N_("Theme saved. Restart to apply");
                 else
-                    unlink(CT_DST ".tmp"), note = N_("Could not save theme");
+                    note = N_("Could not save theme");
             }
         }
         free(b);
@@ -707,8 +727,12 @@ int card_theme_words(const char *text, const char *key, char *to, unsigned max) 
         for (e = q; *e != '\n'; ++e)
             if (!*e) return ok;
         if (strncmp(q, key, k)) continue;
-        /* The live lock and the first-pick preset can appear in either order. */
-        if (!strcmp(key, "playing ") && !strncmp(q + k, "lock ", 5)) continue;
+        /* Layout rules can follow the first-pick preset. */
+        if (!strcmp(key, "playing ") &&
+            (!strncmp(q + k, "lock ", 5) || !strncmp(q + k, "icons ", 6) ||
+             !strncmp(q + k, "slide ", 6)))
+            continue;
+        if (!strcmp(key, "home ") && !strncmp(q + k, "mark ", 5)) continue;
         unsigned n = (unsigned)(e - q) - k - (e[-1] == '\r');
         ok = n < max && card_words(to, q + k, n);
         if (!ok) *to = 0;
@@ -726,12 +750,8 @@ int card_theme_head(char *text, unsigned n, char *name) {
             if (themes[t].card_colors && !strcasecmp(base, themes[t].name)) return t;
     return -1;
 }
-/* What Appearance → Theme ticks for this start: 2 the pick, 1 the Studio's copy (its colours,
- * capitals or rules kept, as load left them), 0 the built-in. */
-int card_theme_on(void) {
-    return ct.store ? 2
-                    : (ct.accent | ct.bg | ct.caps | ct.icon_tint | ct.home_mark | panel_used() |
-                       ct.playing | st.card_rules | card_home) != 0;
-}
+/* What Appearance → Theme ticks for this start: 2 the pick, 1 the Studio's copy (its look or
+ * rules kept, as load left them), 0 the built-in. */
+int card_theme_on(void) { return ct.store ? 2 : (look_used() | st.card_rules | card_home) != 0; }
 /* The Theme row's: the pick's name, else the theme's. */
 const char *card_theme_name(void) { return ct.store ? ct.name : theme()->name; }

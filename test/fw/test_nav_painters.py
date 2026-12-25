@@ -2228,7 +2228,7 @@ def bluetooth_options(fw, ui, win, view):
 
 
 @pytest.mark.parametrize('bt, count', [(0, 1), (1, 5), (1, 9)])
-def test_bluetooth_leaves_the_switch_scan_and_device_groups_ahead_of_options(fw, bt, count):
+def test_bluetooth_puts_options_between_the_switch_and_scan_now(fw, bt, count):
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'bluetooth_page', 'scroll_view_bluetooth', count, row_h=78)
     fw.mock('stock_btrows_trampoline', build)
     g(fw, 'g_bluetoothflag', bt)
@@ -2236,8 +2236,9 @@ def test_bluetooth_leaves_the_switch_scan_and_device_groups_ahead_of_options(fw,
     if not bt:
         assert [r.name for r in view.children] == ['s0']
         return
-    assert [r.name for r in view.children[:-1]] == ['s0', *[f's{i}' for i in range(4, count)]]
-    options = view.children[-1]
+    switch_row, options, scan, *devices = view.children
+    assert switch_row.name == 's0' and scan.name == 's4'
+    assert [r.name for r in devices] == [f's{i}' for i in range(5, count)]
     assert ui.text(label_of(options)) == 'Bluetooth Options' and options.box[3] == 78
     assert any(c.props.get('image') == 'list_into' for c in options.walk())
 
@@ -2387,8 +2388,8 @@ def test_now_playing_enlarged_art_is_stocks_switch(fw):
 @pytest.mark.parametrize('group, order', [
     ('Resume & Skip', ['s6', 'Resume Songs', 's12', 'Album Skip']),
     ('Volume', ['playset_maxvol', 'playset_bootvol', 's0', 's9', 'Night Listening']),
-    ('Channels', ['s10', 'Mono Audio', 'Crossfeed', 'Swap L/R']),
-    ('Audio Output', ['s8', 's1', 's4', 's5']),
+    ('Channels', ['s10', 'Mono Audio', 'Crossfeed', 'Realistic Surround', 'Stereo Width', 'Swap L/R']),
+    ('Audio Output', ['s8', 's1', 'DAC Boost (+1 dB)', 's4', 's5']),
     ('Library & Folders', ['Album View', 'Artist View', 'Playlist View', 'Recently Added', 'Show in Library',
                            'Tags & Sorting', 'Folder Root', 'Folder Album Cover']),
 ])
@@ -2440,6 +2441,35 @@ def test_playback_group_opens_stocks_page_again_and_keeps_stock_button_ids(fw, g
     assert len(again.children) == 9  # the next open is the main page again
 
 
+@pytest.mark.parametrize('saved,shown', [(None, 'On'), (b'1', 'On'), (b'0', 'Off'), (b'bad', 'On')])
+def test_dac_boost_keeps_the_running_level_if_the_save_fails(fw, saved, shown):
+    from test_nav_display_library import Prompts
+    config = {} if saved is None else {'DACBOOST': saved}
+    ui, win, view, _, _ = settings_page(fw, CLASSIC, 'playset_page', 'scroll_view_playset', **config)
+    fw.var('settings__playset_sub', C.c_int).value = c_enum('PLAY_MAIN')['PLAY_OUTPUT']
+    playset(fw, ui, view)
+    fw.fn('ringnav_audioset', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
+    boost = row(ui, view, 'DAC Boost (+1 dB)')
+    assert value(ui, boost) == shown and not fw.calls('write_int_config')
+    prompts = Prompts(fw, 10)
+    fw.mock('write_int_config', lambda *_: -1)
+    click(ui, boost)
+    assert [p[3] for p in prompts.seen] == ['Restart to apply?', 'Could not save setting']
+    assert value(ui, boost) == shown and not fw.calls('stock_reboot_trampoline')
+
+
+def test_a_folder_root_that_cannot_be_saved_says_so_and_keeps_its_row(fw):
+    ui, win, view, _, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset', FOLDERROOT=b'Music')
+    fw.var('settings__playset_sub', C.c_int).value = c_enum('PLAY_MAIN')['PLAY_LIBRARY']
+    playset(fw, ui, view)
+    fw.fn('ringnav_audioset', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
+    root, said = row(ui, view, 'Folder Root: Music'), []
+    fw.mock('navigator_to_with_context', lambda name, info, *_: said.append(C.string_at(info + 8)))
+    fw.mock('toolsWriteConfig', lambda *_: -1)
+    click(ui, root)  # the next root is the card itself
+    assert said == [b'Could not save setting'] and ui.text(label_of(root)) == 'Folder Root: Music'
+
+
 def test_artists_toggles_stocks_artist_type(fw):
     ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset')
     fw.var('fw_ctx_artist_type', C.c_int).value = 1
@@ -2449,6 +2479,28 @@ def test_artists_toggles_stocks_artist_type(fw):
     click(ui, artists)
     assert fw.var('fw_ctx_artist_type', C.c_int).value == 0 and ui.text(label_of(artists)) == 'Artists: Artist'
     assert settings.written == [('ARTISTTYPE', 0)]
+
+
+def test_selecting_one_headphone_effect_pauses_the_other_and_off_brings_it_back(fw):
+    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset', CROSSFEED=b'2')
+    for key in ('POD_CROSSFEED', 'POD_SURROUND'):
+        pod_rows(fw, win, 'scroll_view_playset', POD[key], 1)
+    feed, room = view.children
+    def levels():
+        return [ui.text(label_of(row)) for row in (feed, room)]
+    assert levels() == ['Crossfeed: Medium', 'Realistic Surround: Off']
+    click(ui, room)
+    assert levels() == ['Crossfeed: Paused', 'Realistic Surround: On']
+    click(ui, room)
+    assert levels() == ['Crossfeed: Medium', 'Realistic Surround: Off']
+    click(ui, room)
+    click(ui, feed)
+    assert levels() == ['Crossfeed: Medium', 'Realistic Surround: Paused']
+    click(ui, feed)
+    click(ui, feed)
+    assert levels() == ['Crossfeed: Off', 'Realistic Surround: On']
+    click(ui, feed)
+    assert levels() == ['Crossfeed: Low', 'Realistic Surround: Paused']
 
 
 def test_crossfeed_shows_its_level_and_steps_through_off_low_medium_and_high(fw):
@@ -3001,7 +3053,9 @@ class Scan:
         fw.mock('toolsHanziToPinyin', lambda s, key, *_: C.memmove(key, C.string_at(s) + b'\0', len(C.string_at(s)) + 1) and 0)
         fw.mock('toolsTrimLeft', lambda s, *_: self.trim(s, bytes.lstrip))
         fw.mock('toolsTrimRight', lambda s, *_: self.trim(s, bytes.rstrip))
-        fw.mock('toolsUpdateDbTable', lambda db, sql, *_: self.sql.append((C.string_at(db), C.string_at(sql).decode())) and 0)
+        fw.mock('sqlite3_exec', lambda db, sql, *_: self.sql.append(C.string_at(sql).decode()) and 0)
+        self.pending = C.c_int.from_address(O['SCAN_PENDING'])  # stock's count of songs its COMMIT is still to take
+        self.pending.value = 0
         self.refresh = fw.fn('ringnav_scan_refresh', C.c_int, C.c_void_p, C.c_char_p, C.c_int)
 
     def info(self, out):
@@ -3021,16 +3075,19 @@ def test_a_rescanned_song_keeps_its_row_and_takes_its_files_tags(fw, song_row):
     so saved queues and favourites still name the same song."""
     scan = Scan(fw)
     assert scan.refresh(song_row(b'01 Song.flac', b'/mnt/mmc/Band/01 Song.flac'), b'songtable', 0) == 1
-    assert scan.sql == [(b'/mnt/data/database.db',
-                         "update songtable set album='Record',songer='Band',style='Rock',name='Song',composer='Writer',"
-                         f"albumsonger='The Band',Initial={ord('S')},year=1999,track=7,cd_num=2 where filename='01 Song.flac' "
-                         "and fileurl='/mnt/mmc/Band/01 Song.flac' and time=0 and time_end=0")]
+    assert scan.sql == ['BEGIN;',
+                        "update songtable set album='Record',songer='Band',style='Rock',name='Song',composer='Writer',"
+                        f"albumsonger='The Band',Initial={ord('S')},year=1999,track=7,cd_num=2 where filename='01 Song.flac' "
+                        "and fileurl='/mnt/mmc/Band/01 Song.flac' and time=0 and time_end=0"]
+    # the next song's goes in the same transaction, which scanSpecFolder's own toolsDatabaseCommit ends
+    assert scan.refresh(song_row(b'02 Song.flac', b'/mnt/mmc/Band/02 Song.flac'), b'songtable', 0) == 1
+    assert scan.pending.value == 2 and [q[:6] for q in scan.sql] == ['BEGIN;', 'update', 'update']
 
 
 def test_a_quote_in_a_tag_or_path_is_doubled(fw, song_row):
     scan = Scan(fw, songer=b"Guns N' Roses")
     scan.refresh(song_row(b"It's.flac", b"/mnt/mmc/It's.flac"), b'songtable', 0)
-    sql = scan.sql[0][1]
+    sql = scan.sql[1]
     assert "songer='Guns N'' Roses'" in sql and "filename='It''s.flac'" in sql and "fileurl='/mnt/mmc/It''s.flac'" in sql
 
 
@@ -3038,7 +3095,7 @@ def test_a_quote_in_a_tag_or_path_is_doubled(fw, song_row):
 def test_the_initial_is_the_titles_else_the_file_names(fw, song_row, title, initial):
     scan = Scan(fw, name=title)
     scan.refresh(song_row(b'name.flac', b'/mnt/mmc/name.flac'), b'songtable', 0)
-    assert f',Initial={ord(initial)},' in scan.sql[0][1]
+    assert f',Initial={ord(initial)},' in scan.sql[1]
 
 
 @pytest.mark.parametrize('readable, info', [(0, 1), (1, 0)])

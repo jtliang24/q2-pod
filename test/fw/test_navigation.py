@@ -4,13 +4,14 @@ import datetime
 import random
 import re
 import struct
+import unicodedata
 
 import pytest
 
 import host
 from conftest import POD, text, Game, key_event, opus, pod_value, stock_stub
 from test_nav_painters import comments, mapped, strings
-from conftest import FNV_PRIME, O, Deques, Files, channels_low_first, claim, fnv1a, in_fork, rgba  # noqa: F401
+from conftest import FNV_PRIME, O, Deques, Files, Rows, channels_low_first, claim, fnv1a, in_fork, rgba  # noqa: F401
 
 STOCK_RED = O['STOCK_RED']
 PAPER, INK = O['LIGHT_PAPER'], O['LIGHT_INK']
@@ -884,22 +885,50 @@ def test_gbk_text_any_bytes(fw, heap):
         heap.free(block)
 
 
-def test_kana_marks_in_exact_size_buffers(fw, heap):
+KANA = [chr(c) for c in range(0x3000, 0x3100) if not unicodedata.combining(chr(c))]  # the CJK marks beside them too
+
+
+def test_a_kana_and_its_mark_become_unicode_s_one_letter(fw, heap):
+    """Every character of the kana blocks under either mark, against Python's own NFC; a pair with no letter of its
+    own keeps its mark. V1.39 made E3 82 C0, no UTF-8, of the katakana ta and U+3099."""
     compose = fw.fn('ringnav_kana', None, C.c_void_p)
-    seeds = [s.encode() for s in ('か\u3099は\u309a', '\u3099', 'a\u309a\u3099b', 'バンド', 'は\u309a' * 32)]
-    for raw in hostile(random.Random(0x3099), seeds):
-        # V1.39 removes one mark at a time, then checks the same position again.
-        expected = bytearray(raw)
-        i = 1
-        while i + 2 < len(expected):
-            if expected[i:i+3] in (b'\xe3\x82\x99', b'\xe3\x82\x9a'):
-                expected[i-1] = (expected[i-1] + expected[i+2] - 0x98) & 255
-                del expected[i:i+3]
-            else:
-                i += 1
+    for kana in KANA:
+        for mark in '\u3099\u309a':
+            text = 'x' + kana + mark + 'y'
+            block = heap.string(text.encode())
+            compose(block)
+            assert C.string_at(block).decode() == unicodedata.normalize('NFC', text), (hex(ord(kana)), hex(ord(mark)))
+            heap.free(block)
+
+
+@pytest.mark.parametrize('text, want', [
+    ('\u30bf\u3099\u30f3\u30b9', 'ダンス'), ('\u30a6\u3099\u30a1', 'ヴァ'), ('は\u309a' * 32, 'ぱ' * 32), ('バンド', 'バンド'),
+    ('\u3099', '\u3099'), ('か', 'か'), ('é\u3099', 'é\u3099'), ('~\u309a', '~\u309a'), ('\u00bf\u3099', '\u00bf\u3099'),
+    ('は\u309a\u3099', 'ぱ\u3099'), ('\U0001f3b5\u3099か\u3099', '\U0001f3b5\u3099が'),
+])
+def test_a_mark_takes_only_its_own_kana(fw, heap, text, want):
+    block = heap.string(text.encode())
+    fw.fn('ringnav_kana', None, C.c_void_p)(block)
+    assert C.string_at(block).decode() == want
+
+
+def test_kana_marks_in_exact_size_buffers(fw, heap):
+    """Any text of kana, marks and others: UTF-8 stays UTF-8 and is its NFC, an unmarked string is as it was, and no byte is read or written
+    past the block."""
+    compose = fw.fn('ringnav_kana', None, C.c_void_p)
+    rng = random.Random(0x3099)
+    pool = [*KANA, *'\u3099\u309a' * 40, *'ab~\x7f', '\xbf', '\u07ff', '\uffff', '\u4e2d', '\U0001f3b5']
+    for _ in range(3000):
+        text = ''.join(rng.choice(pool) for _ in range(rng.randrange(1, 24)))
+        block = heap.string(text.encode())
+        compose(block)
+        assert C.string_at(block).decode() == unicodedata.normalize('NFC', text)
+        heap.free(block)
+    for raw in hostile(rng, [s.encode() for s in ('か\u3099は\u309a', '\u3099', 'a\u309a\u3099b', 'バンド')]):
         block = heap.string(raw)
         compose(block)
-        assert C.string_at(block, len(expected) + 1) == expected + b'\0'
+        got = C.string_at(block)
+        assert len(got) <= len(raw) and (got == raw or b'\xe3\x82\x99' in raw or b'\xe3\x82\x9a' in raw)
         heap.free(block)
 
 
@@ -2190,29 +2219,35 @@ def listen_key(path, cue=0):
 def ranked_songs(fw, songs):
     index = (C.c_ushort * (2 * O['PLAYS_SLOTS']))()
     assert fw.fn('library_lists__plays_index', C.c_int, C.c_void_p)(index)
-    idx, score = (C.c_int * O['PLAYS_TOP'])(), (C.c_uint * O['PLAYS_TOP'])()
-    top = fw.fn('library_lists__mp_rank', C.c_int, *([C.c_void_p] * 4))(songs, idx, score, index)
-    return list(idx[:top])
+    deques = Rows(fw)
+    queue = deques.rows(songs)
+    score = (C.c_uint * O['PLAYS_TOP'])()
+    top = fw.fn('library_lists__mp_rank', C.c_int, *([C.c_void_p] * 3))(queue, score, index)
+    assert len(deques[queue]) == deques.live() == top and deques.peak == len(songs)
+    original = {C.string_at(r, O['REC_SIZE']): i for i, r in enumerate(songs)}
+    return [original[C.string_at(r, O['REC_SIZE'])] for r in deques[queue]]
 
 
 def test_most_played_ranks_by_count_then_recency(fw, st, scratch):
-    keep, deques = [], Deques(fw)
+    keep = []
     songs = [record(keep, b'/m/%d' % i) for i in range(5)]
     plays = (C.c_uint * 1024).from_address(C.addressof(fw.var('st', C.c_char)) + scratch['plays'])
     st('plays_read', C.c_uint).value = 1
     for slot, (i, n) in enumerate(((1, 2), (3, 9), (0, 2))):  # most recently counted first
         plays[2 * slot], plays[2 * slot + 1] = listen_key(b'/m/%d' % i), n
-    assert ranked_songs(fw, deques.new(songs)) == [3, 1, 0]
+    assert ranked_songs(fw, songs) == [3, 1, 0]
 
 
-def test_most_played_keeps_the_top_100(fw, st, scratch):
-    keep, deques = [], Deques(fw)
+@pytest.mark.parametrize('order', [list(range(149, -1, -1)), [*range(1, 100), 0, *range(100, 150)],
+                                   random.Random(23).sample(range(150), 150)], ids=['reverse', 'cycle', 'mixed'])
+def test_most_played_keeps_the_top_100(fw, st, scratch, order):
+    keep = []
     songs = [record(keep, b'/m/%d' % i) for i in range(150)]
     plays = (C.c_uint * 1024).from_address(C.addressof(fw.var('st', C.c_char)) + scratch['plays'])
     st('plays_read', C.c_uint).value = 1
-    for i in range(150):
-        plays[2 * i], plays[2 * i + 1] = listen_key(b'/m/%d' % i), i + 1
-    assert ranked_songs(fw, deques.new(songs)) == list(range(149, 49, -1))
+    for i, track in enumerate(reversed(order)):
+        plays[2 * i], plays[2 * i + 1] = listen_key(b'/m/%d' % track), i + 1
+    assert ranked_songs(fw, songs) == order[:100]
 
 
 # Ratings.
@@ -2263,7 +2298,7 @@ def test_a_rating_table_that_could_not_be_read_is_never_written_over(ratings):
 
 def test_a_rating_lookups_failed_read_doesnt_count_toward_a_set_aside(fw, ratings):
     files, keep, kept = ratings
-    fw.mock('fw_access', lambda path, *_: 0 if C.string_at(path).decode() in files.files else -1)
+    fw.mock('fw_access', files.access)
     old = struct.pack('<I', 0x100 | 2).ljust(O['RATE_SLOTS'] * 4, b'\0')
     files.files['/mnt/data/ringnav-ratings'], files.fail_open = old, 5
     for _ in range(5):
@@ -2501,16 +2536,14 @@ def test_era_name(fw, decade, name):
 
 
 # Playlists and SQL rows.
-def playlist_delete(fw, sql_fail=(), confirm=10, row_=0, ids=(3,)):
-    keep, deques = [], Deques(fw)
+def playlist_delete(fw, sql_fail=(), confirm=10, id_=3):
     sql = Sql(fw, fail=sql_fail)
     seen = []
     def navigate(name, *_):
         seen.append(C.string_at(name))
         return confirm if b'confirm' in seen[-1] else 0
     fw.mock('navigator_to_with_context', navigate)
-    fw.mock('widget_get_prop_int', lambda *_: row_)
-    fw.var('fw_ctx_p_deque_playlist', C.c_uint).value = deques.new([record(keep, id_=i) for i in ids])
+    fw.mock('widget_get_prop_int', lambda *_: id_)
     fw.fn('ringnav_playlist_delete', C.c_int, C.c_void_p, C.c_void_p)(None, None)
     return sql, seen
 
@@ -2555,9 +2588,9 @@ def test_a_failed_delete_rolls_back_and_says_so(fw):
     assert sql.log[-1] == b'rollback' and not fw.calls('navigator_back') and seen[-1] == b'dialog/msginfo_dialog'
 
 
-@pytest.mark.parametrize('row_, ids', [(-1, (3,)), (1, (3,)), (0, (100,)), (0, (-1,))])
-def test_a_row_that_is_no_playlist_is_left(fw, row_, ids):
-    sql, seen = playlist_delete(fw, row_=row_, ids=ids)
+@pytest.mark.parametrize('id_', [-1, 100])
+def test_a_page_of_no_playlist_deletes_nothing(fw, id_):
+    sql, seen = playlist_delete(fw, id_=id_)
     assert not sql.log and not seen
 
 

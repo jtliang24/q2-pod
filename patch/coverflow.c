@@ -1,7 +1,7 @@
 /* Coverflow (docs/internals.md): the stock Local Music albums on a stock slide_menu, the way
  * PictureFlow reads Rockbox's database. No tag reads: albums and tracks come from the stock library
  * queries, and the only thing Coverflow owns is a thumbnail cache, built on a modal screen by one
- * pthread that touches only files, the two stock art locks and the volatile counters below. */
+ * pthread that touches only files, the two stock art locks and cf's volatile counters. */
 #include "coverflow.h"
 #include "playlist_art.h"
 
@@ -47,11 +47,13 @@ static int library_write(int (*stock)(void *, void *), void *a, void *b) {
  * skipped the update without a word.
  *
  * So the scan's thread waits for the counts first (library_counting), outside SQLite; Back ends
- * the wait and the scan. */
+ * the wait and the scan. With no card, which stock doesn't ask, the walk would find nothing to put
+ * back in the dropped table, nor any folder's marker (library_scope_scan). */
 static int library_scan(int (*stock)(void *, void *), void *a, void *b, int drops) {
     if (drops) {
         while (library_counting() && !toolsGetUserStop()) usleep(100000);
-        if (toolsGetUserStop()) return 1; /* as wait_scan skips a stopped scan: nothing changes */
+        /* as wait_scan skips a stopped scan: nothing changes */
+        if (toolsGetUserStop() || !card_mounted()) return 1;
     }
     library_scope_scan();
     int result = library_write(stock, a, b);
@@ -104,7 +106,7 @@ void *coverflow_tracks(widget_t *page) {
     return page == cf.page && cf.screen == TRACKS ? cf.tracks : 0;
 }
 
-/* The live cover at the centre, an album's or a playlist's: never a Sort or All albums card, nor
+/* The live cover at the centre, an album's or a playlist's: never a Sort or All Albums card, nor
  * with a screen change due */
 static void *centred(widget_t *page, int playlists) {
     if (page != cf.page || cf.screen != COVERS || !cf.slide || cf.timer ||
@@ -114,7 +116,7 @@ static void *centred(widget_t *page, int playlists) {
     return cf.albums && i < deque_size(cf.albums) ? deque_at(cf.albums, i) : 0;
 }
 void *coverflow_album(widget_t *page) { return centred(page, 0); }
-/* The playlist a hold is on (navigation.c), its container record, a copy of the list's */
+/* The playlist a hold is on (queue_menu.c), its container record, a copy of the list's */
 void *coverflow_playlist(widget_t *page) { return centred(page, 1); }
 
 /* FNV-1a, shared with navigation.c */
@@ -732,7 +734,7 @@ void titles(unsigned c) {
     unsigned k = c - n; /* a card's place among the cards */
     const char *card = k < (unsigned)ALSO_CARD                 ? N_("Also Appears On\xe2\x80\xa6")
                        : k < (unsigned)(ALSO_CARD + FAVS_CARD) ? N_("Favourites")
-                                                               : N_("All albums");
+                                                               : N_("All Albums");
     widget_set_text_utf8(cf.name, r || app                     ? name ?: ""
                                   : cf.scoped == ARTIST_ALBUMS ? tr(card)
                                                                : tr(sort_names[cf.sort]));
@@ -834,10 +836,18 @@ static int cancel_row(void *ctx, event_t *event) {
     rearm(&cf.timer, to_covers, 0);
     return 0;
 }
+/* USB storage takes the card (ringnav_usbmode, over this page): the build, which writes ART_DIR,
+ * ends after the album in hand, and the covers show, as after Cancel. */
+void coverflow_card_away(void) {
+    if (!cf.running) return;
+    stop();
+    rearm(&cf.timer, to_covers, 0);
+}
 
 static int poll(const void *unused) {
     cf.timer = 0;
     if (cf.done == cf.total) return to_covers(0); /* stop() joins the thread's last steps */
+    reset_poweroptions_timer(1, 1, 0);            /* standby, auto power-off: not mid-build */
     char progress[128];
     tk_snprintf(progress, sizeof(progress), tr("Preparing artwork\xe2\x80\xa6 %d/%d"), cf.done,
                 cf.total);
@@ -911,7 +921,7 @@ static void load_albums(unsigned t0) {
     cf.body =
         widget_factory_create_widget(widget_factory(), "view", cf.page, 0, 0, UI_W, client_h());
     int n = 0;
-    unsigned gen = library_gen;
+    unsigned gen = library_gen, failed = library_failed;
     if ((cf.albums_gen != gen || stock_dups != pod_value(POD_CF_DUP_ALBUMS)) && !cf.scoped)
         drop_albums();
     if (cf.scoped)
@@ -942,6 +952,8 @@ static void load_albums(unsigned t0) {
         cf.albums = sorted();
         cf_trace(t0, "sorted albums=", deque_size(cf.albums), 0);
     }
+    /* A failed read can leave part of the list, or of its order: read again at the next open. */
+    if (failed != library_failed) cf.albums_gen = ~gen;
     if (n <= 0) {
         drop_albums();      /* only a real list is kept */
         cf.screen = COVERS; /* Return goes Home */
@@ -1138,7 +1150,7 @@ int coverflow_playlist_queue(void) { return cover_load && cover_load == playback
 
 /* A label's face at px, in every state the labels style: bold, the theme's (bold itself), by its
  * text as theme_font has it; else stock's regular, as the theme's rows' second lines. */
-void panel_font(widget_t *label, int px, int bold) { /* shared with navigation.c */
+void panel_font(widget_t *label, int px, int bold) { /* shared with queue_menu.c */
     const char *face = bold ? theme_face(widget_get_text(label), -1, &px) : (const char *)0;
     font_weight_mark(label, bold && !face && caption_bold());
     face_states(label, face ? face : "default", px);
@@ -1417,11 +1429,9 @@ static int to_tracks(const void *unused) {
     /* none in the text list; stock's hit test skips insensitive, not hidden, widgets, and the
      * covers' view over the list would take its taps and swipes */
     if (cf.covers) home_show(cf.covers, 0);
-    /* the album over its tracks, all centred, but under a theme's own rows; there, in a list with
-     * lengths, each track's artist (the album artist when the album has one) leads its line */
+    /* Centred lists show each song's artist beside its length. The album artist fills gaps. */
     int centred = theme()->page_title_h;
-    const char *aa = centred && r ? P(r, REC_ALBUM_ARTIST) : "";
-    if (!aa) aa = "";
+    const char *aa = centred && r ? P(r, REC_ALBUM_ARTIST) : 0;
     /* one row height a list, as stock's layouter forces item_height on every row: 64 px with a
      * line under each title once any track has a length, an unknown's left empty but for its
      * artist; without lengths the rows stay one line, so a screen holds as many songs */
@@ -1440,12 +1450,10 @@ static int to_tracks(const void *unused) {
     for (int i = 0; i < n; ++i) {
         char duration[24], detail[300];
         void *song = deque_at(cf.tracks, (unsigned)i);
-        /* A centred track list's artist for song: aa, the album artist, when set, else the song's
-         * own; "" for none, and under a theme's own rows (centred 0). */
-        const char *by = *aa || !centred ? aa : P(song, REC_ARTIST), *line = duration;
-        by = by ? by : "";
+        const char *by = centred ? P(song, REC_ARTIST) : 0, *line = duration;
+        if (!by || !*by) by = aa;
         row_time(duration, sizeof duration, i);
-        if (*by && tall) {
+        if (by && *by && tall) {
             tk_snprintf(detail, sizeof detail, "%s%s%s", by, *duration ? " · " : "", duration);
             line = detail;
         }
@@ -1463,7 +1471,7 @@ static int to_tracks(const void *unused) {
     return 0;
 }
 
-/* The All albums card: every album's tracks, the covers' order and each album's in album order,
+/* The All Albums card: every album's tracks, the covers' order and each album's in album order,
  * from the first, as a library queue (0xff10 would resume one album of the name). ponytail: a
  * query per album; one artist query split back into albums if a large artist drags. */
 static int play_all(const void *unused) {

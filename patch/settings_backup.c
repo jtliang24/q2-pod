@@ -13,7 +13,6 @@
 #define BACKUP_MAGIC 0x31533251 /* Q2S1 */
 #endif
 #define CONFIG_MAX 32768
-extern int ringnav_reboot(void);
 
 enum { PLAY, SYS, POD, IPOD, SECTIONS };
 static const char *const headers[] = { "[PLAYSET]", "[SYSSET]", "[Q2POD]", "[IPOD]" };
@@ -120,17 +119,42 @@ enum {
     FAV_SLOTS = RGB_SLOTS + 1,
     NIGHT_SLOTS = FAV_SLOTS + 1,
     MOTION_SLOTS = NIGHT_SLOTS + 1,
-    SLOTS = MOTION_SLOTS + 1
+    CLASSIC_SLOTS = MOTION_SLOTS + 1,
+    TITLE_SLOTS = CLASSIC_SLOTS + 1,
+    KEYBOARD_SLOTS = TITLE_SLOTS + 3,
+    KB_LAYOUT_SLOTS = KEYBOARD_SLOTS + 1,
+    SLOTS = KB_LAYOUT_SLOTS + 2
 #endif
 };
 /* Each table an export was made with: a new key goes at the end, as a layout of its own. */
 #if M1PLUS
-static const unsigned char layouts[] = { SLOTS };
+enum { LAYOUT_M1, LAYOUTS };
+static const unsigned char layouts[LAYOUTS] = { [LAYOUT_M1] = SLOTS };
 #else
-static const unsigned char layouts[] = { OLD_SLOTS,   RGB_SLOTS,    FAV_SLOTS,
-                                         NIGHT_SLOTS, MOTION_SLOTS, SLOTS };
+enum {
+    LAYOUT_OLD,
+    LAYOUT_RGB,
+    LAYOUT_FAV,
+    LAYOUT_NIGHT,
+    LAYOUT_MOTION,
+    LAYOUT_CLASSIC,
+    LAYOUT_TITLE,
+    LAYOUT_KEYBOARD,
+    LAYOUT_KB_LAYOUT,
+    LAYOUT_CHANNELS,
+    LAYOUTS
+};
+static const unsigned char layouts[LAYOUTS] = { [LAYOUT_OLD] = OLD_SLOTS,
+                                                [LAYOUT_RGB] = RGB_SLOTS,
+                                                [LAYOUT_FAV] = FAV_SLOTS,
+                                                [LAYOUT_NIGHT] = NIGHT_SLOTS,
+                                                [LAYOUT_MOTION] = MOTION_SLOTS,
+                                                [LAYOUT_CLASSIC] = CLASSIC_SLOTS,
+                                                [LAYOUT_TITLE] = TITLE_SLOTS,
+                                                [LAYOUT_KEYBOARD] = KEYBOARD_SLOTS,
+                                                [LAYOUT_KB_LAYOUT] = KB_LAYOUT_SLOTS,
+                                                [LAYOUT_CHANNELS] = SLOTS };
 #endif
-enum { LAYOUTS = sizeof layouts };
 /* Night Listening's reader ignores the final two bytes. Keep its checksum and put "rm" or
  * "RM" there so an older Q2 can still restore every setting it knows. */
 enum { MOTION_OFF = 0x6d72, MOTION_ON = 0x4d52 };
@@ -158,10 +182,11 @@ static void options(option *keys, unsigned *sum) {
     for (unsigned i = 0; i < RGB_SETS; ++i)
         for (int j = 0; j < 3; ++j) keys[n++] = (option){ channels[i][j], IPOD, 256 };
 #if !M1PLUS
-    keys[n++] = (option){ pod_key(POD_HIDE_FAV), POD, pod_choices(POD_HIDE_FAV) };
-    keys[n++] = (option){ pod_key(POD_NIGHT_LISTENING), POD, pod_choices(POD_NIGHT_LISTENING) };
-    keys[n++] = (option){ pod_key(POD_REDUCE_MOTION), POD, pod_choices(POD_REDUCE_MOTION) };
-    keys[n++] = (option){ CLASSIC_NP_KEY, IPOD, NP_CHOICES };
+    /* CLASSIC_NP went into the backup between Reduce Motion and Show Both Ends. */
+    for (int i = POD_HIDE_FAV; i <= POD_SURROUND; ++i) {
+        if (i == POD_TITLE_ENDS) keys[n++] = (option){ CLASSIC_NP_KEY, IPOD, NP_CHOICES };
+        keys[n++] = (option){ pod_key(i), POD, pod_choices(i) };
+    }
 #endif
     unsigned h = FNV_SEED;
     for (int i = 0; i < n; ++i) {
@@ -286,10 +311,7 @@ static int config_transfer(const option *keys, backup *b, int restore) {
     int ok = n >= 0;
     if (restore && ok) {
         ok = n && blob_io(CONFIG, CONFIG ".new", out, n, 1);
-        if (ok)
-            sync_directory("/mnt/data");
-        else
-            unlink(CONFIG ".new");
+        if (ok) sync_directory("/mnt/data");
     }
     pthread_mutex_unlock(config_mutex);
     free(out);
@@ -340,6 +362,18 @@ static int load_backup(backup *b, const option *keys, const unsigned *sum) {
     return 1;
 }
 
+/* Compare the exact export, including any Reduce Motion tag in an older layout's padding.
+ * One extra byte detects a longer file. Close the reader before replacing the last backup. */
+static int save_backup(backup *b, unsigned bytes) {
+    const char *tmp = BACKUP ".tmp";
+    if (!blob_io(tmp, tmp, b, bytes, 1)) return 0;
+    void *f = fopen(tmp, "rb");
+    if (!f) return 0;
+    unsigned char copy[sizeof *b + 1];
+    int ok = fread(copy, 1, bytes + 1, f) == bytes && !ferror(f) && !memcmp(copy, b, bytes);
+    return !fclose(f) && ok && !rename(tmp, BACKUP);
+}
+
 int settings_transfer(void *ctx, event_t *event) {
     if (g_usblink_status == 2 || !card_mounted()) {
         toast(tr("SD card unavailable"));
@@ -366,21 +400,30 @@ int settings_transfer(void *ctx, event_t *event) {
             return 0;
         int ok =
             (!missing || *__errno_location() == 2 /* ENOENT */) && config_transfer(keys, &b, 0);
+#if M1PLUS
         unsigned bytes = sizeof b;
-#if !M1PLUS
-        /* Keep the older export readable unless it needs a centred Classic layout. */
-        if (b.value[MOTION_SLOTS] <= 1) {
-            bytes = 8 + MOTION_SLOTS * sizeof *b.value;
-            b.checksum = hash_bytes(sum[LAYOUTS - 3], (const unsigned char *)b.value,
-                                    NIGHT_SLOTS * sizeof *b.value);
-            if (b.value[NIGHT_SLOTS])
-                b.value[NIGHT_SLOTS] = b.value[NIGHT_SLOTS] == 2 ? MOTION_ON : MOTION_OFF;
-        } else
+        b.checksum = hash_bytes(sum[LAYOUT_M1], (const unsigned char *)b.value, sizeof b.value);
+#else
+        /* Keep the oldest compatible export unless a non-default setting needs a newer slot. */
+        int layout = b.value[CLASSIC_SLOTS] > 1  ? LAYOUT_TITLE
+                     : b.value[MOTION_SLOTS] > 1 ? LAYOUT_CLASSIC
+                                                 : LAYOUT_NIGHT;
+        for (int i = TITLE_SLOTS; i < KEYBOARD_SLOTS; ++i)
+            if (b.value[i] > 1) layout = LAYOUT_KEYBOARD;
+        /* An explicit Off also overrides a Russian switch from an older build. */
+        if (b.value[KEYBOARD_SLOTS]) layout = LAYOUT_KB_LAYOUT;
+        if ((b.value[KB_LAYOUT_SLOTS] && b.value[KB_LAYOUT_SLOTS] != WIDTH_NORMAL + 1) ||
+            b.value[KB_LAYOUT_SLOTS + 1] > 1)
+            layout = LAYOUT_CHANNELS;
+        unsigned slots = layouts[layout];
+        unsigned bytes = 8 + ((slots + 1u) & ~1u) * sizeof *b.value;
+        b.checksum =
+            hash_bytes(sum[layout], (const unsigned char *)b.value, slots * sizeof *b.value);
+        if (slots == NIGHT_SLOTS && b.value[NIGHT_SLOTS])
+            b.value[NIGHT_SLOTS] = b.value[NIGHT_SLOTS] == 2 ? MOTION_ON : MOTION_OFF;
 #endif
-            b.checksum =
-                hash_bytes(sum[LAYOUTS - 1], (const unsigned char *)b.value, sizeof b.value);
         if (ok && card_mounted() && g_usblink_status != 2) {
-            if (blob_io(BACKUP, BACKUP ".tmp", &b, bytes, 1)) {
+            if (save_backup(&b, bytes)) {
                 int synced = sync_file(BACKUP);
                 sync_directory("/mnt/mmc");
                 toast(synced ? tr("Settings saved to SD card") : tr("Could not export settings"));

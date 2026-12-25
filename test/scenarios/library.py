@@ -296,12 +296,14 @@ class LibraryRowMachine(Machine):
         self.handlers[syms['strdup@GLIBC_2.0']] = 'row:strdup'
         self.handlers[syms['_deque_push_front']] = 'row:front'
         self.handlers[syms['_deque_push_back']] = 'row:push'
+        self.handlers[syms['toolsGetFileCreateTime']] = 'row:date'
         self.word(syms['tools_pdeq_directory'], 42)
 
     def reset_rows(self, fail=False):
         self.live, self.rows, self.frees, self.duplicates = set(), [], 0, 0
         self.fail_copy = fail
         self.lookups = self.counts = self.appends = 0
+        self.dates = []
 
     def run_loop(self, begin, end, sp, regs):
         for r, value in zip(SAVED, regs): self.u.reg_write(r, value)
@@ -337,6 +339,9 @@ class LibraryRowMachine(Machine):
             result = a
         elif name == 'row:end':
             return u.emu_stop()
+        elif name == 'row:date':
+            self.dates.append(self.raw(a) if a else None)
+            result = 1700000000
         elif name == 'row:at':
             assert a == 17
             self.lookups += 1
@@ -386,11 +391,13 @@ class LibraryRowMachine(Machine):
         return rows[0] if rows else None
 
 stock_rows, new_rows = LibraryRowMachine(False), LibraryRowMachine(True)
-# Compare bytes, including the marks stock folds into non-kana and truncated UTF-8.
+# Compare bytes with stock's, truncated UTF-8 too; a mark stock folds into a letter that takes none, which leaves
+# broken UTF-8 or another letter, stays as it is.
 # Even a name full of marks needs no moves of the remaining suffix.
 voiced, semi = b'\xe3\x82\x99', b'\xe3\x82\x9a'
 for raw in (b'', b'Track 01.flac', voiced, semi + voiced, b'x' + voiced + semi, b'\xff' + voiced,
-            'か\u3099は\u309a'.encode() * 20, '音楽'.encode() + voiced[:2], b'a\xe3', b'b\xe3\x82\x9b'):
+            'か\u3099は\u309a'.encode() * 20, '音楽'.encode() + voiced[:2], b'a\xe3', b'b\xe3\x82\x9b',
+            'タ\u3099'.encode()):
     results = []
     for m in (stock_rows, new_rows):
         buf = m.alloc(len(raw) + 2)
@@ -399,7 +406,9 @@ for raw in (b'', b'Track 01.flac', voiced, semi + voiced, b'x' + voiced + semi, 
         m.call(address=syms['tools_fix_kana_combining_marks'], args=(buf, 0, 0, 0), gap=0)
         assert m.u.mem_read(buf + len(raw) + 1, 1) == b'!'
         results.append(m.raw(buf))
-    assert results[0] == results[1], raw
+    own = {semi + voiced: semi + voiced, b'x' + voiced + semi: b'x' + voiced + semi,
+           b'\xff' + voiced: b'\xff' + voiced, 'タ\u3099'.encode(): 'ダ'.encode()}.get(raw)
+    assert results[1] == (results[0] if own is None else own) and (own is None or results[0] != own), raw
     assert not any(c[0] in ('memmove', 'strlen@GLIBC_2.0') for c in new_rows.calls)
 
 song = ['92', 'song.flac', '/m/song.flac', 'Album', 'Éva', 'Rock', 'Title', 'Writer', 'Band',
@@ -436,15 +445,171 @@ for callback, values, artist in ((0x50a944, album_values, 'Singer'), (0x50ab70, 
     assert new_rows.read(callback, missing, artist=artist) == stock_rows.read(callback, missing, artist=artist)
 passed()
 
+# Both walkers first test for CUE sheets, then check the audio formats.
+# Stop at the format call to inspect its actual argument, or at the early
+# readdir for an empty suffix. Short names can include bytes of the dirent.
+def listing_suffix(m, scan, cue, kind, filename):
+    sp, entry = 0x7000e000, m.alloc(280)
+    data = b'\xa5' * 9 + b'\0' + bytes([kind]) + filename + b'\0'
+    m.u.mem_write(entry, data)
+    m.word(sp + (56 if scan else 64), 0xa40120)
+    if cue:
+        begin, end = (0x5da668, 0x5da6a8) if scan else (0x5d8908, 0x5d8948)
+        m.u.reg_write(UC_MIPS_REG_V0, entry)
+        regs = (0, 0, 0, 0, sp + 3380) if scan else (0, 0, sp + 3492)
+    else:
+        begin, end = (0x5da924, 0x5da9ac) if scan else (0x5d8bd0, 0x5d8c5c)
+        regs = (entry + 11, 0, 0, entry, kind) if scan else (0, 0, entry, 0, 0, kind)
+    rejected = not cue and kind == 8 and data[7 + len(filename)] == 0
+    if rejected: end = 0x5da770 if scan else 0x5d8a10
+    m.calls.clear()
+    m.run_loop(begin, end, sp, regs)
+    del m.handlers[end]
+    assert m.u.mem_read(entry, len(data)) == data
+    assert m.u.reg_read(UC_MIPS_REG_GP) == 0xa40120
+    if not cue: assert m.u.reg_read(SAVED[0]) == entry + 11
+    if m is new_rows:
+        assert sum(c[0].startswith('strlen@') for c in m.calls) == 1
+        assert not any(c[0].startswith('strncpy@') for c in m.calls)
+    if rejected: return None
+    arg = m.u.reg_read(REGS[1])
+    if m is new_rows: assert entry <= arg < entry + len(data)
+    return m.raw(arg)
+
+for scan in (False, True):
+    for cue, kind in ((True, 8), (False, 4), (False, 8)):
+        for name in (b'', b'.', b'..', b'xyz', b'abcd', b'.mp3', b'.flac', b'a.CUE', b'book.M4B',
+                     b'.a.bc', b'x.ab.c', b'x.flac.', b'.x...', b'a.\xffmp3', b'a' * 250 + b'.flac',
+                     '音楽'.encode(), '歌.曲'.encode()):
+            original = listing_suffix(stock_rows, scan, cue, kind, name)
+            assert listing_suffix(new_rows, scan, cue, kind, name) == original, (scan, cue, kind, name)
+
+# Run both stock CUE passes through the push, erase and call to the parser.
+class CueMachine(LibraryRowMachine):
+    def __init__(self, patched):
+        super().__init__(patched)
+        self.handlers[syms['deque_size']] = 'row:size'
+        self.handlers[syms['_deque_push_back']] = 'cue:push'
+        self.mock('strstr@GLIBC_2.0')
+        for n in ('deque_begin', 'deque_end', 'iterator_equal', 'iterator_next', 'iterator_get_pointer', 'deque_erase'):
+            self.handlers[syms[n]] = 'cue:' + n
+        self.handlers[0x5d6efc] = 'cue:parse'
+
+    def hook(self, u, address, size, unused):
+        name = self.handlers.get(address, '')
+        if not name.startswith('cue:'): return super().hook(u, address, size, unused)
+        sp = u.reg_read(UC_MIPS_REG_SP)
+        a, b, c, d = (u.reg_read(r) for r in REGS)
+        args = [a, b, c, d] + [self.get(sp + 4*k) for k in range(4, 14)]
+
+        def position(i): return [i + 100*k for k in range(7)]
+        def write(i): u.mem_write(a, struct.pack('<7I', *position(i)))
+
+        result = 0
+        if name == 'cue:push':
+            assert a == 17 and self.pushed is None
+            self.pushed, self.borrowed = self.raw(b), b == self.entry + 11
+        elif name == 'cue:parse':
+            self.parsed = self.raw(a), self.raw(b), self.raw(c), d
+            result = self.success
+        elif name in ('cue:deque_begin', 'cue:deque_end'):
+            assert b == 17
+            write(0 if name == 'cue:deque_begin' else len(self.sources))
+        else:
+            offset = {'cue:deque_erase': 2, 'cue:iterator_next': 1}.get(name, 0)
+            i = args[offset]
+            assert args[offset:offset+7] == position(i)
+            if name == 'cue:iterator_equal':
+                assert args[7:] == position(len(self.sources))
+                result = i == len(self.sources)
+            elif name == 'cue:iterator_next': write(i + 1)
+            elif name == 'cue:iterator_get_pointer':
+                self.lookups += 1
+                result = self.sources[i]
+            else:
+                assert b == 17 and self.erased is None
+                self.erased = i
+                self.byte(self.sources[i], 0)  # the deque's copy dies here
+                write(i)
+        self.returns(result, clobber=True)
+
+    def collect(self, scan, filename, kind=8):
+        sp, cue = 0x7000e000, 0x5da668 if scan else 0x5d8908
+        self.pushed, self.borrowed = None, False
+        data = bytes(10) + bytes([kind]) + filename.encode() + b'\0'
+        self.entry = self.alloc(len(data))
+        self.u.mem_write(self.entry, data)
+        self.word(sp + (56 if scan else 64), 0xa40120)
+        formats = self.string('.cue.CUE')
+        regs = (0, 0, 17, self.entry, 0, 0, 0, formats) if scan else (0, 0, 0, 0, 17, 0, formats, 0, self.entry)
+        self.run_loop(cue - 40, cue - 20, sp, regs)
+        self.u.reg_write(UC_MIPS_REG_V0, self.entry)
+        self.calls.clear()
+        self.run_loop(cue, cue - 20, sp, ())
+        assert self.u.mem_read(self.entry, len(data)) == data
+        self.byte(self.entry + 11, 0)  # readdir can immediately reuse the name
+        return self.pushed
+
+    def find(self, scan, song, sheets, success):
+        self.reset_rows()
+        self.erased = self.parsed = None
+        self.sources = list(map(self.string, sheets))
+        self.success = success
+        sp = 0x7000e000
+        self.u.mem_write(sp, b'\xa5' * 3608)
+        self.word(sp + (56 if scan else 64), 0xa40120)
+        regs = (self.string(song), self.string('/m'), *((17, 0, 8) if scan else (0, 0, 17, 8)))
+        if scan: setup, read, begin, miss = 0x5da754, 0x5da76c, 0x5dac10, 0x5da9c8
+        else: setup, read, begin, miss = 0x5d89f0, 0x5d8a0c, 0x5d8ed0, 0x5d8c78
+        self.run_loop(setup, read, sp, regs)
+        del self.handlers[read]
+        self.calls.clear()
+        def stem(s): return s.encode()[:1023].rsplit(b'.', 1)[0]
+        match = next((i for i, s in enumerate(sheets) if stem(s) == stem(song)), None)
+        self.run_loop(begin, read + 4 if success and match is not None else miss, sp, ())
+        assert self.erased == match and self.counts == 1
+        return self.erased, self.parsed
+
+old_cue, new_cue = CueMachine(False), CueMachine(True)
+for scan in (False, True):
+    for filename, kind in (('song.mp3', 8), ('dir.cue', 4), ('曲.CUE', 8),
+                           ('a'*1019 + '.cue', 8), ('b'*1020 + '.cue', 8)):
+        original = old_cue.collect(scan, filename, kind)
+        assert new_cue.collect(scan, filename, kind) == original
+        assert original == (filename.encode()[:1023] if kind == 8 and filename.lower().endswith('.cue') else None)
+        assert new_cue.borrowed == (original is not None and len(filename.encode()) < 1024)
+        assert not any(c[0] == 'memset' for c in new_cue.calls)
+        assert sum(c[0].startswith('snprintf@') for c in new_cue.calls) == int(len(filename.encode()) >= 1024)
+    for song, sheets in (('a.flac', []), ('a.flac', ['A.cue', 'ab.cue', 'a.b.cue']),
+                         ('live.音楽.flac', ['live.cue', 'live.音楽.CUE', 'live.音楽.cue']),
+                         ('.mp3', ['.cue']), ('nodot', ['nodot']), ('mix.flac', ['mix.cue'] * 2),
+                         ('last.mp3', [str(i) + '.cue' for i in range(20)] + ['last.Cue']),
+                         ('x'*600 + '.flac', ['x'*600 + '.cue']), ('y'*1023 + 'a', ['y'*1023 + 'b'])):
+        for success in (0, 1):
+            original = old_cue.find(scan, song, sheets, success)
+            assert new_cue.find(scan, song, sheets, success) == original
+            erased, parsed = original
+            assert new_cue.lookups == (len(sheets) if erased is None else erased + 1)
+            assert sum(c[0] == 'memset' for c in new_cue.calls) == int(bool(parsed))
+            assert sum(c[0].startswith('snprintf@') for c in new_cue.calls) == int(bool(parsed))
+            assert not any(c[0] == 'memcpy' and c[3] == 28 for c in new_cue.calls)
+            if parsed: assert parsed == (b'/m', b'/m/' + sheets[erased].encode()[:511], song.encode(), scan)
+
 # Run a directory or playlist entry up to the next readdir.
 # Spoil the stack and dirent before reading what the deque kept.
-def listing_row(m, kind, directory, filename, fail=False):
+def listing_row(m, kind, directory, filename, fail=False, scan=False):
     m.reset_rows(fail)
     sp, entry, dest = 0x7000e000, m.alloc(max(280, 12 + len(filename.encode()))), m.alloc(4)
     m.u.mem_write(sp, b'\xff' * 3608)
     m.u.mem_write(entry + 11, filename.encode() + b'\0')
     m.word(dest, 42)
-    if kind == 0:  # toolsGetDirectoryM3u8
+    if scan:
+        begin, end = 0x5daa1c, 0x5da76c
+        m.byte(entry + 10, kind)
+        regs = (entry + 11, m.string(directory), 17, entry, kind)
+        m.word(sp + 56, 0xa40120)
+        m.word(sp + 3424, dest - 23896)
+    elif kind == 0:  # toolsGetDirectoryM3u8
         begin, end = 0x5d99a8, 0x5d9984
         m.u.reg_write(UC_MIPS_REG_V0, entry)
         regs = (0, 0, 0, 42, m.string(directory), m.string('.m3u8'), m.string('/'), m.string('%s') + 1180)
@@ -454,21 +619,34 @@ def listing_row(m, kind, directory, filename, fail=False):
         m.byte(entry + 10, kind)
         regs = (entry + 11, m.string(directory), entry, dest)
         m.word(sp + 64, 0xa40120)
+    # Include format detection for real names. Images reuse the suffix after
+    # the audio test misses. A folder's last four bytes can split a UTF-8 character.
+    if kind == 4 or filename.endswith(('.mp3', '.flac', '.jpg', '.jpeg')):
+        begin = 0x5da924 if scan else 0x5d8bd0
+        m.mock('strstr@GLIBC_2.0')
+        m.handlers[syms['deque_size']] = 'row:size'
+        m.sources = []  # no CUE sheets
+        m.word(sp + (3428 if scan else 3540), m.string('.mp3 .flac'))
+        if not scan:
+            if kind == 1: m.byte(entry + 10, 8)
+            regs += (17, 8 if kind == 1 else kind)
+            m.word(sp + 3536, m.string('.jpg .jpeg'))
     m.calls.clear()
     m.run_loop(begin, end, sp, regs)
     if kind and not fail:
-        # Only the length check reads the directory now. Stock measures it again for the slash.
+        # Only the path check reads the directory now. A rejected name never needs it.
         reads = sum(c[0].startswith('strlen@') and c[1] == regs[1] for c in m.calls)
-        assert reads == (2 if m is stock_rows and m.appends else 1)
+        assert reads == (2 if m is stock_rows and m.appends else int(bool(m.rows)))
     assert m.raw(entry + 11) == filename.encode()
-    if kind: assert m.u.mem_read(sp + 0x848, 0x400) == b'\xff' * 0x400  # just past the second buffer
+    if scan: assert m.u.mem_read(sp + 1088, 1024) == b'\xff' * 1024
+    elif kind: assert m.u.mem_read(sp + 0x848, 0x400) == b'\xff' * 0x400  # just past the second buffer
     m.u.mem_write(sp - 1024, bytes(3608 + 1024))
     m.byte(entry + 11, 0)
     if m.rows: assert m.front == (kind == 4)
     return m.copied_row()
 
 for kind, directory, filename in ((8, '/m', 'か\u3099.flac'), (4, '/m/', 'Sub'), (1, '/m', 'cover.jpg'),
-                                  (8, '/' + 'a'*1019, 'x'), (4, '/' + 'a'*1020, 'x'),
+                                  (1, '/m/', 'front.live.jpeg'), (8, '/' + 'a'*1019, 'x'), (4, '/' + 'a'*1020, 'x'),
                                   (1, '/' + 'a'*1018 + '/', 'x'), (1, '/' + 'a'*1019 + '/', 'x'),
                                   (4, '/', '音楽'), (8, '/歌/', 'か\u3099.mp3'),
                                   (0, '/m', '歌.live.m3u8'), (0, '/m/', 'Mix.M3U'), (0, '/', '.m3u8'),
@@ -499,12 +677,32 @@ assert listing_row(new_rows, 0, '/' + 'a'*504, 'x.m3u8') is None and not new_row
 # Even an oversized directory entry cannot overrun the borrowed name buffer.
 assert listing_row(new_rows, 8, '/m', 'x'*1023)[2:4] == [b'x'*1023, None]
 assert listing_row(new_rows, 8, '/m', 'x'*1024) is None and not new_rows.live
+
+# Unlike Folder view, the recursive walk keeps the dirent name byte for byte.
+# A song takes the date of the original path even when the deque can't copy it.
+for kind, directory, filename in ((8, '/m', 'か\u3099.flac'), (4, '/m/', 'Sub'), (8, '/', '音楽.mp3'),
+                                  (4, '/' + 'a'*1019, 'x'), (8, '/' + 'a'*1020, 'x')):
+    original = listing_row(stock_rows, kind, directory, filename, scan=True)
+    current = listing_row(new_rows, kind, directory, filename, scan=True)
+    assert original == current and current[2] == filename.encode()
+    dates = [current[3]] if kind == 8 else []
+    assert new_rows.dates == stock_rows.dates == dates
+    assert current[20] == (1700000000 if dates else 0)
+    assert not new_rows.frees and not new_rows.appends
+    assert stock_rows.frees == new_rows.duplicates == len(new_rows.live)
+    assert not any(c[0] == 'memset' and c[3] == 1024 for c in new_rows.calls)
+    for field in ('REC_NAME', 'REC_PATH', True):
+        expected = current.copy()
+        if field is True: expected[2:4] = [None, None]
+        else: expected[O[field] // 4] = None
+        assert listing_row(new_rows, kind, directory, filename, fail=field, scan=True) == expected
+        assert new_rows.dates == dates and not new_rows.frees
 passed()
 
 # Each entire queue loop, including non-songs on both sides of the selected song.
 # The name/CUE or name/path match uses the destination's size after the push.
-def queue_rows(m, begin, kinds, sparse):
-    m.reset_rows()
+def queue_rows(m, begin, kinds, sparse, first=None, fail=False):
+    m.reset_rows(fail)
     m.calls.clear()
     m.handlers[syms['deque_at']] = 'row:at'
     m.handlers[syms['deque_size']] = 'row:size'
@@ -516,10 +714,16 @@ def queue_rows(m, begin, kinds, sparse):
         m.word(source + 84, 0xaabbccdd)  # only the low byte belongs to the song
         m.word(source + O['REC_TYPE'], kind)
         for i, value in enumerate(strings, 1): m.word(source + 4*i, value)
-    # With several songs only the last matches. Their other strings share source pointers.
+    # Normally the earlier songs have another name. Also exercise a matching name
+    # with another path or CUE start, and two matching occurrences in a row.
     previous = m.string('Earlier.flac')
-    for source, kind in zip(m.sources[:-1], kinds):
-        if kind == 8: m.word(source + O['REC_NAME'], previous)
+    songs = [s for s, kind in zip(m.sources, kinds) if kind == 8]
+    chosen = len(songs) - 1 if first is None else first
+    for source in songs[:chosen]:
+        if first is None: m.word(source + O['REC_NAME'], previous)
+        else:
+            m.word(source + O['REC_PATH'], previous)
+            m.word(source + O['REC_CUE_START'], 119)
     sp, src = 0x7000e000, m.alloc(4)
     m.word(src, 17)
     m.u.mem_write(sp, b'\xff' * 3600)
@@ -531,8 +735,8 @@ def queue_rows(m, begin, kinds, sparse):
     elif begin == 0x529960: regs = (-1, 0, 42, src, name, 118, 0xf001, sp + 24)
     else: regs = (0xf001, 0, -1, 42, src, name, 118, sp + 24)
     m.run_loop(begin, begin + 24, sp, (0, *regs))
-    if 8 in kinds and begin != 0x522314:
-        assert m.u.reg_read(SAVED[3 if regs[2] == -1 else 1]) == kinds.count(8) - 1
+    if songs and begin != 0x522314:
+        assert m.u.reg_read(SAVED[3 if regs[2] == -1 else 1]) == chosen
     for s in [*strings, previous]:
         if s: m.byte(s, 0)
     return m.copied_rows()
@@ -547,11 +751,20 @@ for begin in (0x517d18, 0x521dc4, 0x522314, 0x524dfc, 0x529960):
         assert new_rows.frees == 0 and new_rows.duplicates == len(new_rows.live) == stock_rows.frees
         assert not any(c[0] in ('memcpy', 'memset') for c in new_rows.calls)
         assert all(row[-1] == 0xdd for row in current)
+    kinds = [8, 4, 8, 8]
+    expected = queue_rows(stock_rows, begin, kinds, False, first=1)
+    assert queue_rows(new_rows, begin, kinds, False, first=1) == expected
+    # The push can fail to duplicate the name. Selection still reads the borrowed
+    # name, and the deque owns every other field after the sources are erased.
+    for row in expected: row[O['REC_NAME'] // 4] = None
+    assert queue_rows(new_rows, begin, kinds, False, first=1, fail='REC_NAME') == expected
+    assert new_rows.frees == 0 and new_rows.duplicates == 10 * len(expected)
 passed()
 
 # Assign over populated rows, including the online fields that SQLite never fills.
 # A sparse source and a failed strdup must both leave the old pointers cleared.
 m = new_rows
+m.reset_rows()
 for copy, size, fields in ((0x5ca0ec, O['REC_SIZE'], 11), (0x5c9edc, 12, 2)):
     src, dst, ok = m.alloc(size), m.alloc(size), m.alloc(4)
     for step, fail in ((1, False), (2, False), (1, True), (1, False)):

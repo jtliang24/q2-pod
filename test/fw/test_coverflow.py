@@ -1286,6 +1286,18 @@ def test_by_name_and_by_album_sort_with_ties_in_order(fw):
 CMP = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)
 
 
+def test_an_ordered_album_index_needs_only_adjacent_comparisons(fw):
+    sort = fw.fn('coverflow_albums__sort_rows', None, C.c_void_p, C.c_uint, CMP)
+    v = (Row * 128)(*(Row(i + 1, i) for i in range(128)))
+    pairs = []
+    cmp = CMP(lambda a, b: pairs.append((a, b)) or a - b)
+    sort(v, len(v), cmp)
+    assert pairs == [(i, i + 1) for i in range(1, len(v))]
+    v[-1].a = 1  # the last pair is out of order, the two equal keys keep their order
+    sort(v, len(v), cmp)
+    assert [row.j for row in v] == [0, 127, *range(1, 127)]
+
+
 @pytest.mark.parametrize('values', ([], [5], [1, 3, 5], [1, 1, 1], [1, 2, 2, 2, 3], list(range(100))))
 def test_lower_is_the_first_not_before(fw, values):
     g = api(fw)
@@ -1493,9 +1505,9 @@ def test_blob_io_a_failed_sync_or_rename_is_a_failed_write(fw):
     card = Card(fw, {'/a': b'old!'})
     buf = (C.c_ubyte * 4)(1, 2, 3, 4)
     card.fail_sync = True
-    assert g.blob_io(b'/a', b'/a.tmp', buf, 4, 1) == 0 and card.files['/a'] == b'old!'
+    assert g.blob_io(b'/a', b'/a.tmp', buf, 4, 1) == 0 and card.files == {'/a': b'old!'}  # its part gone with it
     card.fail_sync, card.fail_rename = False, True
-    assert g.blob_io(b'/a', b'/a.tmp', buf, 4, 1) == 0 and card.files['/a'] == b'old!'
+    assert g.blob_io(b'/a', b'/a.tmp', buf, 4, 1) == 0 and card.files == {'/a': b'old!'}
 
 
 @pytest.mark.parametrize('step', ['fw_fflush', 'fw_fclose'])
@@ -1506,7 +1518,32 @@ def test_blob_io_a_failed_flush_or_close_is_a_failed_write_too(fw, step):
     card = Card(fw, {'/a': b'old!'})
     fw.mock(step, lambda *_: -1)
     buf = (C.c_ubyte * 4)(1, 2, 3, 4)
-    assert g.blob_io(b'/a', b'/a.tmp', buf, 4, 1) == 0 and card.files['/a'] == b'old!'
+    assert g.blob_io(b'/a', b'/a.tmp', buf, 4, 1) == 0 and card.files == {'/a': b'old!'}
+
+
+def test_blob_io_a_save_that_ran_out_of_room_gives_it_back_to_the_next(fw):
+    """A flash with 10 bytes free beside the old files: a 40-byte save fails with 10 of its bytes written. They go, so
+    the 8-byte save after it fits, and both old files were whole all along."""
+    g = api(fw)
+    card = Card(fw, {'/queue': b'q' * 20, '/ratings': b'r' * 8})
+    size = 28 + 10
+
+    def fwrite(p, n, count, f, *_):
+        free = size - sum(map(len, card.files.values()))
+        card.fwrite(p, 1, min(n * count, free), f)
+        return count if n * count <= free else 0
+    fw.mock('fw_fwrite', fwrite)
+    big, small = (C.c_ubyte * 40)(*[1] * 40), (C.c_ubyte * 8)(*[2] * 8)
+    assert g.blob_io(b'/queue', b'/queue.tmp', big, 40, 1) == 0
+    assert card.files == {'/queue': b'q' * 20, '/ratings': b'r' * 8}
+    assert g.blob_io(b'/ratings', b'/ratings.tmp', small, 8, 1) == 1
+    assert card.files == {'/queue': b'q' * 20, '/ratings': bytes(small)}
+
+
+def test_blob_io_an_empty_write_s_temporary_stays_for_copy_buf(fw):
+    g = api(fw)
+    card = Card(fw, {'/a': b'old!'})
+    assert g.blob_io(b'/a', b'/a.tmp', b'', 0, 1) == 0 and card.files == {'/a': b'old!', '/a.tmp': b''}
 
 
 FF_WAIT_MS = 10000
@@ -1760,7 +1797,7 @@ def pl_runs(fw, card, plan, cancel_at=None):
 def pl_albums(fw, card, n):
     tracks = [(str(100 + i), f'/m/{i}/a.flac', f'Album {i}', 'Artist', '') for i in range(n)]
     card.files.update({t[1]: b'' for t in tracks})
-    return test_playlist_art.songs(fw, tracks, collect=1)
+    return test_playlist_art.songs(fw, tracks)
 
 
 def test_a_playlist_of_artless_albums_then_four_with_art_still_gets_its_2x2(fw):
@@ -2000,6 +2037,19 @@ def test_strike_leaves_a_cover_that_was_made_and_no_note_marks_nothing(fw):
     assert card.files == {art(0xabc): b'art'}
 
 
+def test_a_build_holds_standby_and_auto_shutdown_off(fw):
+    """Nothing plays and no key is pressed while a big library's covers are made: stock's countdowns start again at
+    each of the page's polls, the screen's not."""
+    c = cf(fw)
+    c.total, c.running, held = 3, 1, []
+    fw.mock('reset_poweroptions_timer', lambda *a: held.append(a[:3]) or 0)
+    fw.mock('timer_add', lambda *_: 9)
+    poll = fw.fn('coverflow__poll', C.c_int, C.c_void_p)
+    for c.done in range(3):
+        assert poll(None) == 0 and c.timer == 9
+    assert held == [(1, 1, 0)] * 3
+
+
 def test_a_clean_end_drops_the_note(fw):
     g = api(fw)
     card = Card(fw, {BUILDING: struct.pack('<I', 0xabc), BUILDING.replace('building', 'pl-building'): struct.pack('<I', 0xdef)})
@@ -2024,6 +2074,21 @@ def test_a_clean_end_mid_build_stops_the_worker_before_the_next_album_s_note(fw,
     c.jobs, c.total, c.done, c.cancel = C.addressof(jobs), 2, 0, 0
     assert g.worker(None) is None and c.done == (during == 'cover')
     assert set(card.files) == {'/m/a.mp3', '/m/b.mp3'}  # a stopped mid-album gets no verdict either
+
+
+@pytest.mark.parametrize('mode, stops', [(0, True), (2, True), (1, False)], ids=['storage', 'charging', 'usb dac'])
+def test_usb_storage_joins_the_art_worker_before_stock_hands_over_the_card(fw, mode, stops):
+    """The build writes covers to the card, which the computer has: it ends first. USB DAC leaves the Q2 the card."""
+    c = cf(fw)
+    c.running, c.thread = 1, 0x55
+    fw.var('g_usbmode', C.c_byte).value = mode
+    order: list[tuple] = []
+    fw.mock('fw_pthread_join', lambda t, *_: order.append(('join', t, c.cancel)) and 0)
+    fw.mock('stock_usbmode_trampoline', lambda *_: order.append(('stock', c.running)) or 3)
+    fw.mock('timer_add', lambda *_: 9)
+    assert fw.fn('ringnav_usbmode', C.c_int, *[C.c_void_p] * 4)(None, None, None, None) == 3
+    assert order == ([('join', 0x55, 1), ('stock', 0)] if stops else [('stock', 1)])
+    assert c.timer == (9 if stops else 0)  # the covers follow
 
 
 def png(w, h):
@@ -2589,6 +2654,7 @@ def test_sort_next_in_the_page_s_own_orders(fw):
 def test_the_library_generation_moves_before_and_after_a_scan(fw):
     gen = fw.var('library_gen', C.c_uint)
     during = []
+    Files(fw, {'/proc/mounts': b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'})
     fw.mock('stock_scan_all_trampoline', lambda *_: during.append(gen.value))
     fw.fn('coverflow_scan_all', C.c_int, C.c_void_p, C.c_void_p)(None, None)
     assert during == [1] and gen.value == 2
@@ -2607,6 +2673,7 @@ def test_a_scan_ends_by_indexing_what_stock_looks_up_alone(fw, scan):
     """An album's songs, Recently Added and a file's row read the whole table without an index. Update
     Local Music drops the table, so the indexes come after stock's own writes."""
     made, during = [], []
+    Files(fw, {'/proc/mounts': b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'})
     fw.mock('toolsUpdateDbTable', lambda db, sql, *_: made.append((C.string_at(db), C.string_at(sql).decode())) or 1)
     fw.mock(f'stock_{scan}_trampoline', lambda *_: during.append(len(made)))
     fw.fn(f'coverflow_{scan}', C.c_int, C.c_void_p, C.c_void_p)(None, None)
@@ -2929,6 +2996,18 @@ def test_song_order_looks_up_only_moved_rows_once_per_slot(fw):
     fw.fn('songs_order', None, C.c_void_p, C.POINTER(C.c_uint), C.c_uint)(tracks, to, len(to))
     assert [C.string_at(r, O['REC_SIZE']) for r in q[tracks]] == [before[i] for i in (4, 1, 5, 0, 3, 6, 2)]
     assert sorted(args[1] for _, args in fw.calls('fw_deque_at')) == [0, 2, 3, 4, 5, 6]
+
+
+@pytest.mark.parametrize('sequence', [(0, 1, 2), (2, 1, 0, 4, 3), (*range(1, 32), 0), (4, 1, 5, 0, 3, 6, 2)])
+def test_track_sort_moves_whole_rows_using_only_the_original_lookups(fw, sequence):
+    q = Rows(fw)
+    recs = [Rec('A', f'/m/A/{i:02}.flac', id=i) for i in sequence]
+    tracks = q.rows(r.p for r in recs)
+    original = {i: C.string_at(r, O['REC_SIZE']) for i, r in zip(sequence, q[tracks])}
+    order = fw.fn('album_tracks_in_order', C.c_void_p, C.c_void_p, C.c_void_p)
+    assert order(tracks, q[tracks][0]) == tracks
+    assert [C.string_at(r, O['REC_SIZE']) for r in q[tracks]] == [original[i] for i in sorted(sequence)]
+    assert [args[1] for _, args in fw.calls('fw_deque_at')] == list(range(len(sequence)))
 
 
 def test_order_album_tracks_borrows_a_row_from_the_same_list_and_never_copies_it(fw):
@@ -4313,11 +4392,11 @@ def test_the_captions_name_the_centre_album_and_its_artist(fw):
 
 
 # An artist's covers: Also Appears On… only while there are albums it appears on and its own show, then All
-# albums; with none, All albums alone, as before; their own All albums while those albums show.
+# albums; with none, All Albums alone, as before; their own All Albums while those albums show.
 @pytest.mark.parametrize('scoped, also, appearing, at, card', ((ARTIST_ALBUMS, 0x6000, 0, 2, 'Also Appears On\u2026'),
-                                                               (ARTIST_ALBUMS, 0x6000, 0, 3, 'All albums'),
-                                                               (ARTIST_ALBUMS, 0, 0, 2, 'All albums'),
-                                                               (ARTIST_ALBUMS, 0x6000, 1, 2, 'All albums'), (2, 0, 0, 2, 'Sort: Rating')))
+                                                               (ARTIST_ALBUMS, 0x6000, 0, 3, 'All Albums'),
+                                                               (ARTIST_ALBUMS, 0, 0, 2, 'All Albums'),
+                                                               (ARTIST_ALBUMS, 0x6000, 1, 2, 'All Albums'), (2, 0, 0, 2, 'Sort: Rating')))
 def test_the_card_after_the_albums_is_named_for_what_it_does(fw, scoped, also, appearing, at, card):
     _, ui, c, titles = captions(fw, MINIMAL, scoped, also=also, appearing=appearing)
     c.sort = SORT_RATING
@@ -4325,11 +4404,11 @@ def test_the_card_after_the_albums_is_named_for_what_it_does(fw, scoped, also, a
     assert (ui[c.name].text, ui[c.artist].text) == (card, '')
 
 
-# An artist with songs in My Fav: Favourites after Also Appears On… (when it has one), before All albums; none while
+# An artist with songs in My Fav: Favourites after Also Appears On… (when it has one), before All Albums; none while
 # the albums it appears on show.
-@pytest.mark.parametrize('also, appearing, cards', ((0x6000, 0, ['Also Appears On\u2026', 'Favourites', 'All albums']),
-                                                   (0, 0, ['Favourites', 'All albums']),
-                                                   (0x6000, 1, ['All albums'])))
+@pytest.mark.parametrize('also, appearing, cards', ((0x6000, 0, ['Also Appears On\u2026', 'Favourites', 'All Albums']),
+                                                   (0, 0, ['Favourites', 'All Albums']),
+                                                   (0x6000, 1, ['All Albums'])))
 def test_an_artist_s_favourites_have_a_card_of_their_own(fw, also, appearing, cards):
     _, ui, c, titles = captions(fw, MINIMAL, ARTIST_ALBUMS, also=also, appearing=appearing, favs=0x7000)
     named = []
@@ -4662,6 +4741,46 @@ def test_the_landing_s_art_is_drawn_in_the_art_s_own_paint(fw, mcl):
     art(land.art, C.addressof(run.canvas))
     assert fills()[-1] == (0, 0, 178, 218) and land.got == 2
     assert rects == [[list(land.box), [0, 0, 178, 218]]] and list(land.box) == [16, 22, 178, 218]
+
+
+def test_centred_s_landing_is_a_whole_screen_and_draws_over_stock_s_art(fw, mcl):
+    """Full screen: the frame and the veil are 320 rows. Centred's art has no slanted paint of its own, so the image's
+    border hook fills its box, and the landed frame there is not opaque: the ground shows at its corners."""
+    run = Run(fw, mcl)
+    art, land = run.art, run.land
+    run.px = (C.c_uint * (375 * 320))()
+    struct.pack_into('<ii', art, W_W, 209, 209)
+    land.from_[:], land.to[:] = [40, 35, BACK_W, BACK_H], [83, 12, 209]
+    land.l_top, land.flat = 26, 1
+    fills, rects = lambda: [c[1][1:5] for c in fw.calls('canvas_fill_rect')], []
+    fw.mock('canvas_draw_image', lambda c, b, src, dst, *_: rects.append([list((C.c_int * 4).from_address(r)) for r in (src, dst)]))
+    paint = lambda w: run.paint_fn(w, C.addressof(run.canvas))
+    paint(land.win)
+    assert rects.pop() == [[0, 0, 375, 320]] * 2 and land.got == 1 and C.c_ushort.from_address(land.frame + 0xc).value & 1
+    paint(land.art)
+    assert fills() == [(0, 0, 209, 209)] and not rects  # in the motion: the ground alone
+    run.run_to(1120)
+    paint(land.win)
+    assert fills()[-1] == (0, 0, 375, 320) and rects.pop() == [list(land.box)] * 2
+    run.run_to(1400)
+    assert land.got == 2 and list(land.box) == [83, 12, 209, 209] and not C.c_ushort.from_address(land.frame + 0xc).value & 1
+    before = len(fills())
+    paint(land.win)
+    assert len(fills()) == before and not rects  # nothing over Now Playing's children
+    paint(land.art)
+    assert fills()[-1] == (0, 0, 209, 209) and rects == [[[83, 12, 209, 209], [0, 0, 209, 209]]]
+    assert run.tick(3400) == 0 and not land.front and run.invalidated() == (C.addressof(run.art), 0)
+    before = len(fills())
+    paint(C.addressof(run.art))
+    assert len(fills()) == before  # handed over: its own art
+
+
+def test_left_s_art_is_left_to_its_slanted_paint(fw, mcl):
+    run = Run(fw, mcl)
+    run.paint(2000)
+    assert run.paint(w=run.land.art) == (0, 0)
+    run.run_to(2400)
+    assert run.land.got == 2 and run.paint(w=run.land.art) == (0, 0)
 
 
 @pytest.mark.parametrize('n', (1, 2, 5, 80, 160))

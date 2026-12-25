@@ -13,21 +13,17 @@ static struct {
     int lyric_push, lyric_home; /* travel short of LYRIC_PUSH_DETENTS, and where it nudged from */
     unsigned lyric_push_at;
     unsigned lyric_at, lyric_follow_at;
-    int np_was[9]; /* the column before full screen (np_full) */
+    /* before full screen (np_full): the column (at: its place among the window's children), the
+     * slide's height, the lyric view and the dots */
+    struct {
+        int x, y, w, h, at, slide_h, view_y, view_h, dots_y;
+    } np_was;
     int np_tap_x, np_tap_y;
 #if M1PLUS
     unsigned np_tap_at; /* M1 Plus: a hold is no tap */
 #endif
 } nl __attribute__((section(".scratch")));
 
-/* scroll_lrc's rows are 20 px, or 25 a line when wrapped (0x53f358), and its 178 px are no whole
- * number of them, so the view's end (content height - view height), where stock's follow and the
- * wheel stop, cut the top row. The content grows to the first row top at or past that end plus the
- * view: under a row of blank space below the last. A relayout (scroll_view's, 0x6085e8) puts the
- * height back and clamps the offset; the next follow, tick or glide step pads it again. ponytail:
- * the wheel and a drag stop anywhere, so a row can be cut at the top until the page follows. iPod's
- * lyrics page (lyrics.c) ends with its last line in the middle: on M1 Plus its last row holds the
- * space under that line (lyrics_fit), so a relayout keeps it. */
 /* The offset that centres row i of lrc in its view: on M1 Plus's lyrics page, its line. */
 static int lyric_centre(widget_t *lrc, int i) {
     widget_t *row = widget_get_child(lrc, i);
@@ -40,6 +36,14 @@ static int lyric_centre(widget_t *lrc, int i) {
 #endif
 }
 
+/* scroll_lrc's rows are 20 px, or 25 a line when wrapped (0x53f358), and its 178 px are no whole
+ * number of them, so the view's end (content height - view height), where stock's follow and the
+ * wheel stop, cut the top row. The content grows to the first row top at or past that end plus the
+ * view: under a row of blank space below the last. A relayout (scroll_view's, 0x6085e8) puts the
+ * height back and clamps the offset; the next follow, tick or glide step pads it again. ponytail:
+ * the wheel and a drag stop anywhere, so a row can be cut at the top until the page follows. iPod's
+ * lyrics page (lyrics.c) ends with its last line in the middle: on M1 Plus its last row holds the
+ * space under that line (lyrics_fit), so a relayout keeps it. */
 static void lyric_pad(widget_t *lrc) {
     if (lyrics_on(lrc)) {
         I(lrc, VIEW_CONTENT_H) = lyric_centre(lrc, widget_count_children(lrc) - 1) + I(lrc, W_H);
@@ -201,25 +205,25 @@ void np_full(int on) {
     widget_t *col = P(st.np_slide, W_PARENT), *dots = widget_lookup(col, VIEW_DOTS, 1),
              *view = P(st.np_lrc, W_PARENT);
     /* off, the layout it started in: Centred's setting changes only the next Now Playing's */
-    int *was = nl.np_was,
-        ipod = on ? st.np_open_layout == NP_IPOD && dots && view : st.np_full == 2;
+    int ipod = on ? st.np_open_layout == NP_IPOD && dots && view : st.np_full == 2;
     int place_dots = ipod || (dots && card_dots_moved());
     if (on) {
-        int now[] = { I(col, W_X), I(col, W_Y),          I(col, W_W),
-                      I(col, W_H), widget_index_of(col), I(st.np_slide, W_H) };
-        memcpy(was, now, sizeof now);
-        if (ipod) was[6] = I(view, W_Y), was[7] = I(view, W_H);
-        if (place_dots) was[8] = I(dots, W_Y);
+        nl.np_was.x = I(col, W_X), nl.np_was.y = I(col, W_Y);
+        nl.np_was.w = I(col, W_W), nl.np_was.h = I(col, W_H);
+        nl.np_was.at = widget_index_of(col), nl.np_was.slide_h = I(st.np_slide, W_H);
+        if (ipod) nl.np_was.view_y = I(view, W_Y), nl.np_was.view_h = I(view, W_H);
+        if (place_dots) nl.np_was.dots_y = I(dots, W_Y);
     }
     st.np_full = on ? 1 + ipod : 0;
     /* M1 Plus: the column is view_local's child, beside the bar, as the Q2's are the window's */
-    widget_restack(col, on ? widget_count_children(M1PLUS ? P(col, W_PARENT) : st.np_win) : was[4]);
+    widget_restack(col, on ? widget_count_children(M1PLUS ? P(col, W_PARENT) : st.np_win) : nl.np_was.at);
     widget_set_prop_str(col, "style:normal:bg_color", on ? "#000000" : "#00000000");
-    int h = I(st.np_win, W_H), foot = on ? h - NP_FULL_FOOT : was[8];
+    int h = I(st.np_win, W_H), foot = on ? h - NP_FULL_FOOT : nl.np_was.dots_y;
     if (!on)
-        widget_move_resize(col, was[0], was[1], was[2], was[3]);
+        widget_move_resize(col, nl.np_was.x, nl.np_was.y, nl.np_was.w, nl.np_was.h);
     else
-        widget_move_resize(col, 0, ipod ? 0 : was[1], I(st.np_win, W_W), ipod ? h : was[3]);
+        widget_move_resize(col, 0, ipod ? 0 : nl.np_was.y, I(st.np_win, W_W),
+                           ipod ? h : nl.np_was.h);
     if (place_dots) {
         /* A theme can put the dots at the top. In full screen keep them below the lines. */
         if (on && !ipod) foot = I(col, W_H) - 10;
@@ -229,12 +233,12 @@ void np_full(int on) {
     }
     if (ipod) {
         char vy[12], vh[12];
-        tk_snprintf(vy, sizeof vy, "%d", on ? 0 : was[6]);
-        tk_snprintf(vh, sizeof vh, "%d", on ? -NP_FULL_FOOT : was[7]);
+        tk_snprintf(vy, sizeof vy, "%d", on ? 0 : nl.np_was.view_y);
+        tk_snprintf(vh, sizeof vh, "%d", on ? -NP_FULL_FOOT : nl.np_was.view_h);
         widget_set_self_layout_params(view, "0", vy, "100%", vh);
     }
     widget_resize(st.np_slide, I(col, W_W),
-                  on && dots ? (place_dots ? foot : I(dots, W_Y)) : was[5]);
+                  on && dots ? (place_dots ? foot : I(dots, W_Y)) : nl.np_was.slide_h);
     card_rules_lyrics();
     widget_layout(col);
     if (lyrics_fit(st.np_lrc)) lyric_pad(st.np_lrc);
@@ -351,8 +355,7 @@ void lyric_poll(void) {
  * a scrub, whose ticks move its target. */
 int np_lyrics(unsigned key) {
     widget_t *lrc = st.np_lrc;
-    if (st.scrub || !st.np_slide || !lrc || widget_get_prop_int(st.np_slide, "value", 0) != 1 ||
-        !widget_count_children(lrc) || mclGetLyricSize() <= 0)
+    if (st.scrub || !lyrics_page() || !widget_count_children(lrc) || mclGetLyricSize() <= 0)
         return 0;
     lyric_hold();
     lyric_pad(lrc);

@@ -10,6 +10,7 @@ import struct
 import pytest
 
 import host
+import test_lyrics
 import test_visualizer as vis
 from conftest import O, Deques, rgba
 from test_card_theme import DST, INDEX, STYLES, TRY, card, parse, start, theme_file  # noqa: F401 (card: a fixture)
@@ -17,7 +18,6 @@ from test_coverflow import Bitmaps, Home
 from test_coverflow import Ui as HomeUi
 from test_lockscreen import Bitmaps as LockBitmaps
 from test_lockscreen import Window
-from test_lyrics import lit_page
 from test_nav_display_library import Info, Ui
 from test_nav_loop import Clock, jpeg
 from test_nav_paint import strings, style_color
@@ -35,9 +35,9 @@ W_EMITTER, EMIT_TYPE, EVT_CLICK = O['W_EMITTER'], O['EMIT_TYPE'], O['EVT_CLICK']
 FAV_CLICK = 0x540488  # Now Playing's heart: stock's My Fav toggle (ratings.c rate_bind)
 # Every kind of line, on both pages: what the gate must drop whole.
 EVERY = theme_file(b'page playing_page', b'hide img_cover', b'move scrlabel_title 10 20', b'size label_ipod_album 100 30',
-                   b'color scrlabel_title #f2f3f5', b'playing lock centred', b'move slide_indicator1 80 2',
+                   b'color scrlabel_title #f2f3f5', b'playing lock centred', b'playing icons keep', b'move slide_indicator1 80 2',
                    b'size scroll_lrc 300 140', b'color view_info #123456', b'move visualizer 35 0',
-                   b'font scrlabel_artist 30', b'hide slider_play', b'page saverscreen_page', b'hide clock_time',
+                   b'font scrlabel_artist 30', b'volume font 22', b'hide slider_play', b'page saverscreen_page', b'hide clock_time',
                    b'move img_slide 5 9', b'page home_page', b'hide btn_playing', b'text btn_folder Albums',
                    b'font btn_settings 24', b'homeart 12 jgj', b'battery inside')
 
@@ -261,6 +261,8 @@ def test_rules_are_dropped_wherever_the_file_doesnt_apply(fw, card, t, tried):
 
 
 @pytest.mark.parametrize('file, used, home', [(rules(b'hide img_cover'), 1, 0),  # Now Playing's bit
+                                             (theme_file(b'playing icons keep'), 1, 0),
+                                             (theme_file(b'volume font 18'), 1, 0),
                                              (rules(b'color scrlabel_artist #000000'), 1, 0),
                                              (rules(b'text btn_folder Albums', page=b'home_page'), 5, 1),  # Home's, its rows'
                                              (theme_file(b'homeart 5 gj'), 2, 2)])  # its art's
@@ -268,6 +270,16 @@ def test_rules_alone_are_counted_by_the_guard(fw, card, file, used, home):
     card.files[DST] = file
     start(fw, THEME=INDEX['minimal'])
     assert card.files[TRY] == b'1' and whole_state(fw)[1:] == (home, used)
+
+
+@pytest.mark.parametrize('light', [0, 1])
+def test_a_pair_keeps_the_picked_themes_controls_and_volume_size(fw, card, light):
+    from test_card_theme import DARK, LIGHT, PAIR, PICK
+    card.files[PICK] = LIGHT.replace(b'end\n', b'playing icons keep\nvolume font 22\nend\n')
+    card.files[PAIR] = DARK.replace(b'end\n', b'volume font 12\nend\n')
+    start(fw, THEME=INDEX['compact'], THEME_ID='slate', LIGHT=light)
+    assert fw.fn('ipod_light', C.c_int)() == light
+    assert fw.fn('card_theme_keep_icons', C.c_int)() == 1 and fw.fn('card_volume_px', C.c_int)() == 22
 
 
 # Now Playing, as tools/ipod.py lays it out on the ipod set: (parent, name, box)
@@ -417,8 +429,60 @@ def test_a_hidden_art_hides_its_glyph_through_np_theme(fw, page):
 
 def test_the_heart_moves_before_its_fill(page):
     p = page(b'move img_fav 20 100')
-    fill = [w for w in p.ui.kids[p.w['view_album']] if not p.ui.names[w]]
+    fill = [w for w in p.ui.kids[p.w['view_album']] if p.ui.names[w] == 'rate_fill']
     assert p.box('img_fav') == (20, 100, 50, 50) and [p.ui.box(f) for f in fill] == [(20, 100, 50, 50)]
+
+
+@pytest.fixture
+def parents(fw, ui):
+    def add(p, w, *_):
+        ui.kids.setdefault(p, []).append(w)
+        C.c_void_p.from_address(w + O['W_PARENT']).value = p
+        return 0
+    fw.mock('widget_remove_child', lambda p, w, *_: ui.kids[p].remove(w) or 0)
+    fw.mock('widget_add_child', add)
+    def move(w, p):
+        ui.kids[ui.parent(w)].remove(w)
+        add(p, w)
+    return move
+
+
+@pytest.mark.parametrize('layout, y, top', [(0, 150, 150), (0, 200, 240), (0, 320, 268), (32, 320, 298)])
+def test_left_quality_below_the_slide_keeps_its_origin_and_fits_the_window(page, parents, layout, y, top):
+    p = page(f'move label_ipod_quality 5 {y}'.encode(), NPCENTRED=layout)
+    assert p.ui.parent(p.w[QUALITY]) == (p.win if y > 186 else p.w['view_album'])
+    assert p.box(QUALITY) == (5, top, 165, 22)
+
+
+@pytest.mark.parametrize('layout, height', [(1, 320), (2, 290), (17, 290)])
+@pytest.mark.parametrize('keep', [False, True])
+def test_only_a_theme_request_pins_centred_buttons_above_the_slide(fw, card, st, ui, mcl, parents, layout, height, keep):
+    card.files[DST] = rules(b'playing icons keep' if keep else b'playing lock centred',
+                            b'move img_fav 4 228', b'move img_playmode 288 228', b'move scrlabel_title 10 230',
+                            b'size img_cover 209 209', b'move slider_play 40 270', b'size slider_play 180 4',
+                            b'move label_ipod_quality 15 320', b'move slide_indicator1 180 303')
+    theme(fw, st, MINIMAL, NPCENTRED=layout)
+    now = Now(fw, ui, mcl, st, opened=False)
+    ui.resize(now.win, 375, height)
+    ui.place(now.col, 0, 0, 375, height - 35)
+    ui.place(now.slide, 0, 0, 375, height - 95)
+    parents(now.cover, now.art_page)
+    quality = ui.widget(now.win, QUALITY, 20, 298, 335, 22)
+    ui.shown[quality] = 0
+    buttons = ui.widget(now.art_page, 'view_buttons', 0, 0, 375, height - 95)
+    icons = [ui.widget(buttons, name, 0, 0, 83, 60) for name in ('img_return', 'img_fav', 'img_more', 'img_playmode')]
+    assert now.open() == 41
+    assert all(ui.parent(w) == (now.win if keep else buttons) for w in icons)
+    assert ui.parent(buttons) == now.art_page and ui.parent(now.slide) == now.col
+    assert [ui.box(w)[1] for w in icons[1::2]] == [228 if keep else height - 155] * 2
+    assert bool(ui.due('icons_fade')) == (not keep and layout != 2)
+    assert ui.box(now.cover)[2:] == (min(209, height - 95),) * 2
+    assert ui.box(now.title)[:2] == (10, 230)
+    assert ui.shown[quality] and ui.box(quality) == (15, height - 22, 335, 22)
+    assert ui.box(now.dots) == (0, min(303, height - 10), 375, 10)
+    assert ui.box(now.col)[3] == min(313, height) and ui.box(now.slide)[3] == height - 95
+    fw.fn('np_fill', None, C.c_int)(1)
+    assert ui.box(now.slider) == (40, 270, 180, 4) and ui.ints[now.slider, b'bar_size'] == 4
 
 
 @pytest.mark.parametrize('t', [MINIMAL, MODERN], ids=['minimal', 'modern'])
@@ -435,16 +499,15 @@ def test_centred_now_playing_skips_lefts_cover_and_controls(fw, page, t, layout)
 
 
 @pytest.mark.parametrize('layout, slide_h, col_h', [(0, 186, 192), (1, 225, 285), (2, 195, 255)])
-def test_dots_and_pages_after_the_cover_survive_full_screen_lyrics(fw, card, ui, mcl, st, layout, slide_h, col_h):
+def test_dots_and_pages_after_the_cover_survive_full_screen_lyrics(fw, card, ui, mcl, st, parents, layout, slide_h, col_h):
     card.files[DST] = rules(b'move slide_indicator1 93 8', b'move scroll_lrc 12 7', b'size scroll_lrc 300 150',
                             b'color scroll_lrc #abcdef', b'move view_info 24 8', b'size view_info 320 160',
                             b'color view_info #234567')
     theme(fw, st, MODERN, NPCENTRED=layout)
     now = Now(fw, ui, mcl, st, opened=False, lyrics=[('One', 1), ('Two', 2)])
     ui.place(now.col, 0, 0 if layout else 40, 375, col_h)
-    inset = (0, 12, 8)[layout]  # Centred's lyrics view and cover start together
-    if layout:
-        ui.place(now.cover, 80, inset, 209, 209)
+    inset = (0, 12, 8)[layout]
+    parents(now.lrc, ui.widget(now.lyric, 'view_lrc', 0, inset, 375, slide_h - 20))
     ui.resize(now.slide, 375, slide_h)
     ui.place(now.dots, 0, col_h - 10, 375, 10)
     msg = ui.widget(now.lyric, 'label_lyricmsg', 0, 73, 225, 28)
@@ -474,10 +537,25 @@ def test_dots_and_pages_after_the_cover_survive_full_screen_lyrics(fw, card, ui,
     assert ui.ints[msg, b'_final_n'] == 5 and ui.ints[msg, b'_final'] & 0xffffffff == 0xffabcdef
 
 
-def test_dots_stay_in_their_column(page):
-    p = page(b'move slide_indicator1 -1000 9999')
+@pytest.mark.parametrize('layout, t, height', [(0, MINIMAL, 250), (0, COMPACT, 254), (32, MINIMAL, 260)])
+def test_dots_grow_only_the_column_and_stop_at_the_window_edge(page, layout, t, height):
+    p = page(b'move slide_indicator1 -1000 9999', t=t, NPCENTRED=layout)
     assert p.ui.prop(p.w['slide_indicator1'], b'anchor_x') == b'28px'
-    assert p.box('slide_indicator1') == (0, 182, 375, 10)
+    assert p.box('slide_indicator1') == (0, height - 10, 375, 10)
+    assert p.box('slide_view_view')[3] == height and p.box('slide_view')[3] == 186
+
+
+@pytest.mark.parametrize('layout, rule', [(0, b''), (1, b'playing lock centred'), (2, b'playing icons keep'), (1, b'')])
+def test_dot_colour_and_hide_are_opt_in_on_centred(page, layout, rule):
+    p = page(rule, b'color slide_indicator1 #123456', b'hide slide_indicator1', NPCENTRED=layout)
+    dots = p.w['slide_indicator1']
+    if layout and not rule:
+        assert p.ui.shown.get(dots, 1) and (dots, b'style:normal:fg_color') not in p.ui.ints
+        return
+    assert not p.ui.shown[dots]
+    for state in ('normal', 'disable', 'focused', 'pressed'):
+        for prop, alpha in [('selected_fg_color', 255), ('fg_color', 77)]:
+            assert p.ui.ints[dots, f'style:{state}:{prop}'.encode()] & 0xffffffff == rgba(0x123456, alpha)
 
 
 @pytest.mark.parametrize('layout, slide_h, lyric_h', [(0, 186, 178), (1, 225, 205), (17, 195, 175)])
@@ -494,20 +572,36 @@ def test_full_height_boxes_fit_the_open_layout(fw, card, ui, mcl, st, layout, sl
     assert ui.box(loc) == (24, 128, 327, slide_h - 128)
 
 
-def test_a_genre_that_arrives_later_uses_the_same_margins_and_colour(fw, card):
-    card.files[DST] = rules(b'size view_info 327 180', b'color view_info #fedcba')
+@pytest.mark.parametrize('late', [False, True])
+def test_info_marquees_use_one_row_each_and_the_columns_margins_and_colour(fw, card, late):
+    card.files[DST] = rules(b'size view_info 327 200', b'color view_info #fedcba')
     start(fw, THEME=INDEX['minimal'])
-    info = Info(fw, Ui(fw), {'label_genre': 'Genre:Jazz'})
+    info = Info(fw, Ui(fw), {'label_album': 'Album:Kind of Blue', 'label_genre': 'Genre:Jazz', 'label_location': 'SD:/Music'})
+    info.labels['label_location'].box = (10, 160, 355, 60)
+    if not late:
+        info()
     fw.fn('card_rules_apply', None, C.c_void_p, C.c_int)(info.win.addr, 0)
     info()
-    assert info.genre().box == (24, 20, 327, 20)
-    assert info.genre().props['_final'] & 0xffffffff == 0xfffedcba
+    for y, line in [(0, info.album()), (20, info.genre()), (160, info.location())]:
+        assert line.box == (24, y, 327, 20)
+        assert line.props['_final'] & 0xffffffff == 0xfffedcba
+    assert info.labels['label_location'].box == (24, 160, 327, 40)
+
+
+@pytest.mark.parametrize('layout', [0, 1, 2])
+def test_moved_centred_lyrics_keep_room_for_the_highlight(fw, card, st, ui, mcl, layout):
+    card.files[DST] = rules(b'move scroll_lrc 12 7', b'size scroll_lrc 300 150')
+    theme(fw, st, MINIMAL, NPCENTRED=layout)
+    now = Now(fw, ui, mcl, st)
+    page = test_lyrics.Page(fw, [(1, '歌' * 28)], width=ui.box(now.lrc)[2])  # 280 px before bold
+    assert page.rows() == 1
+    assert (test_lyrics.field(page.label(0), 'W_H') > test_lyrics.SLOT) == bool(layout)
 
 
 def test_a_lyric_colour_keeps_word_highlighting_on_a_light_page(fw, card):
     card.files[DST] = rules(b'color bg #ffffff', b'color scroll_lrc #000000')
     start(fw, THEME=INDEX['minimal'])
-    lyrics = lit_page(fw, b'[00:01.00]<00:01.00>one <00:02.00>two\n[00:04.00]three\n', [(1, 'one two'), (4, 'three')])
+    lyrics = test_lyrics.lit_page(fw, b'[00:01.00]<00:01.00>one <00:02.00>two\n[00:04.00]three\n', [(1, 'one two'), (4, 'three')])
     lyrics.line(1500)
     assert {c for _, c, _ in lyrics.paint(0)[0]} == {0xff000000, 0x80000000}
     assert {c for _, c, _ in lyrics.paint(1)[0]} == {0x5f000000}

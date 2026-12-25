@@ -11,6 +11,7 @@ import pytest
 from conftest import O
 
 LOG, INI, CA = '/mnt/mmc/.q2/data/scrobbler.log', '/mnt/mmc/.q2/data/scrobble.ini', '/etc/scrobble-ca.pem'
+ROOT_LOG = '/mnt/mmc/.scrobbler.log'
 HEADER = b'#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/Q2 Pod\n'
 LB_URL, FM_URL = 'https://api.listenbrainz.org/1/submit-listens', 'https://ws.audioscrobbler.com/2.0/'
 BODY_MAX = 384 << 10
@@ -40,8 +41,8 @@ def config(fw, values):
 
 class Card:
     """The card's files as a dict: read, write and append, each fopen's mode; fail names what fails ('open:path',
-    'write:path', 'write+:path' for every write after the first, 'sync', 'close', 'rename', 'short' for a read that stops
-    early, 'readerr' for a read error)."""
+    'lookup:path', 'write:path', 'write+:path' when the output already holds bytes, 'seek', 'sync', 'close',
+    'rename', 'short' for a read that stops early, 'readerr' for a read error)."""
     def __init__(self, fw, files=None):
         self.files, self.open, self.fail, self.opened = dict(files or {}), {}, set(), []
         fw.mock('fw_fopen', self.fopen)
@@ -57,7 +58,16 @@ class Card:
         fw.mock('fw_ftruncate', self.ftruncate)
         fw.mock('fw_rename', self.rename)
         fw.mock('fw_unlink', lambda path, *_: self.files.pop(C.string_at(path).decode(), None) and 0)
-        fw.mock('fw_access', lambda path, *_: 0 if C.string_at(path).decode() in self.files else -1)
+        self.errno = fw.var('fw_errno', C.c_int)
+        fw.mock('fw_access', self.access)
+
+    def access(self, path, *_):
+        name = C.string_at(path).decode()
+        failed = f'lookup:{name}' in self.fail
+        if not failed and name in self.files:
+            return 0
+        self.errno.value = 5 if failed else 2  # EIO or ENOENT
+        return -1
 
     def fopen(self, path, mode, *_):
         path, mode = C.string_at(path).decode(), C.string_at(mode).decode()
@@ -79,6 +89,8 @@ class Card:
         return len(data) // size
 
     def fseek(self, f, offset, whence, *_):
+        if 'seek' in self.fail:
+            return -1
         state = self.open[f]
         end = len(self.files[state[0]] if state[2] is None else state[2])  # an append's file may be new
         state[1] = C.c_long(offset).value + {0: 0, 1: state[1], 2: end}[whence]
@@ -258,6 +270,37 @@ def test_a_listen_starts_the_log_with_its_header_once_under_the_lock(fw):
     assert {m for p, m in card.opened} == {'ab'}
 
 
+@pytest.mark.parametrize('path', (LOG, ROOT_LOG))
+def test_an_empty_log_gets_one_header_when_listening_resumes(fw, path):
+    card = Card(fw, {path: b''})
+    append = fw.fn('scrobble_append', C.c_int, C.c_char_p, C.c_uint)
+    for title in ('One', 'Two'):
+        entry = line(title=title)
+        assert append(entry, len(entry)) == 1
+    assert card.files == {path: HEADER + line(title='One') + line(title='Two')}
+
+
+@pytest.mark.parametrize('fault', ('close', 'seek'))
+def test_a_missed_lookup_and_failed_append_keep_the_queue_for_retry_and_upload(fw, fault):
+    config(fw, LB_ONLY)
+    first, second = line(title='One'), line(title='Two', time='1700000001')
+    card = Card(fw, {LOG: HEADER + first})
+    append = fw.fn('scrobble_append', C.c_int, C.c_char_p, C.c_uint)
+    card.fail.add(f'lookup:{LOG}')  # the lookup fails but opening the log still works
+    card.fail.add(fault)
+    assert append(second, len(second)) == 0
+    assert card.files == {LOG: HEADER + first} and not card.open
+    card.fail.remove(fault)
+    assert append(second, len(second)) == 1
+    assert card.files[LOG] == HEADER + first + second
+
+    card.fail.clear()
+    net = Net(fw)
+    assert Upload(fw).run() == (1, 1, 2)
+    assert net.listens() == [[(1700000000, 'Art', 'One', 'Album'), (1700000001, 'Art', 'Two', 'Album')]]
+    assert card.files == {LOG: HEADER, LOG + '.sent': first + second} and not card.open
+
+
 def test_a_listen_the_card_can_t_take_still_lets_go_of_the_lock(fw):
     card = Card(fw)
     card.fail.add(f'open:{LOG}')
@@ -280,13 +323,28 @@ def test_a_listen_the_card_takes_only_part_of_leaves_the_log_as_it_was(fw, fail)
     assert len(fw.calls('fw_pthread_mutex_lock')) == len(fw.calls('fw_pthread_mutex_unlock')) == 2
 
 
-def test_a_first_listen_the_card_can_t_take_leaves_no_log(fw):
-    card = Card(fw)
-    card.fail.add('close')
+@pytest.mark.parametrize('files', ({}, {LOG: b''}), ids=('missing', 'empty'))
+@pytest.mark.parametrize('fault', (f'write:{LOG}', f'write+:{LOG}', 'close'), ids=('header', 'entry', 'close'))
+def test_a_first_listen_the_card_can_t_take_leaves_no_log(fw, files, fault):
+    card = Card(fw, files)
+    card.fail.add(fault)
     append = fw.fn('scrobble_append', C.c_int, C.c_char_p, C.c_uint)
-    assert append(line(), len(line())) == 0 and LOG not in card.files  # a headerless log would stay so
+    assert append(line(), len(line())) == 0 and LOG not in card.files
     card.fail.clear()
     assert append(line(), len(line())) == 1 and card.files[LOG] == HEADER + line()
+
+
+@pytest.mark.parametrize('fault', (f'write:{ROOT_LOG}', f'write+:{ROOT_LOG}', 'close'), ids=('header', 'entry', 'close'))
+def test_a_failed_first_listen_keeps_the_desktop_log_in_use(fw, fault):
+    other = HEADER + line(title='Other')
+    card = Card(fw, {ROOT_LOG: b'', LOG: other})
+    card.fail.add(fault)
+    append = fw.fn('scrobble_append', C.c_int, C.c_char_p, C.c_uint)
+    assert append(line(), len(line())) == 0
+    assert card.files == {ROOT_LOG: b'', LOG: other} and not card.open
+    card.fail.clear()
+    assert append(line(), len(line())) == 1
+    assert card.files == {ROOT_LOG: HEADER + line(), LOG: other} and not card.open
 
 
 # read_all, which navigation.c shares.
@@ -475,6 +533,7 @@ def test_linking_a_card_without_the_file_writes_its_section_first(fw):
     adds the key, then the upload starts with that key."""
     app_pair(fw, key=b'key', secret=b'sec')
     made = []
+    fw.var('fw_errno', C.c_int).value = 2  # ENOENT
     fw.mock('fw_access', lambda path, mode, *_: -1)
     fw.mock('fw_fopen', lambda path, mode, *_: made.append([C.string_at(path), C.string_at(mode), b'']) or 0x6000)
     fw.mock('fw_fwrite', lambda p, size, n, f, *_: made[-1].__setitem__(2, made[-1][2] + C.string_at(p, size * n)) or n)
@@ -482,6 +541,16 @@ def test_linking_a_card_without_the_file_writes_its_section_first(fw):
     link = Link(fw, {})
     assert link.poll() == 0 and link.writes == SAVED and link.linked()
     assert made[0] == [b'/mnt/mmc/.q2/data/scrobble.ini', b'wb', b'[LASTFM]\n']
+
+
+def test_linking_over_a_file_that_cannot_be_looked_up_leaves_it_alone(fw):
+    """A card error on the lookup doesn't say the file is missing: it is never opened to be written anew."""
+    app_pair(fw, key=b'key', secret=b'sec')
+    fw.var('fw_errno', C.c_int).value = 5  # EIO
+    fw.mock('fw_access', lambda path, mode, *_: -1)
+    link = Link(fw, {}, write='refused')
+    assert link.poll() == 0 and link.shown() == REFUSED
+    assert not [c for c in fw.calls('fw_fopen') if C.string_at(c[1][1]).startswith(b'w')]
 
 
 def test_link_signs_both_calls_and_only_the_exchange_sends_the_token(fw):
@@ -548,6 +617,21 @@ def utf8_only(url, body):
     return Net.ok(url, body)
 
 
+@pytest.mark.parametrize('time, sent', [('1', 1), ('3600', 1), ('1033430399', 1), ('1033430400', 2), ('01033430400', 1), ('4294967295', 2)])
+def test_a_listen_from_before_listenbrainz_s_first_day_holds_up_no_other(fw, time, sent):
+    """ListenBrainz refuses a whole batch for one listen before October 2002 (its LISTEN_MINIMUM_TS), as a player logs with
+    its clock unset; a refused batch stays, so every upload after stopped at it. The line leaves unsent, with the junk."""
+    def dated(url, body):
+        if url == LB_URL and any(listen['listened_at'] < 1033430400 for listen in json.loads(body)['payload']):
+            return 400, '{"code":400,"error":"Value for key listened_at is too low."}'
+        return Net.ok(url, body)
+
+    old, new = line(title='Old', time=time), line(title='New', time='1700000001')
+    (_, result, count), card, net = upload(fw, HEADER + old + new, reply=dated)
+    assert (result, count) == (1, sent) and card.files[LOG] == HEADER
+    assert old in card.files[LOG + '.sent'] and new in card.files[LOG + '.sent']
+
+
 def test_a_name_cut_inside_a_character_goes_up_without_it(fw):
     """A tag stock kept 255 bytes of, its last character cut: the batch went up as it was, ListenBrainz refused it,
     and a refused batch stays, so every upload after stopped at it. The name goes up whole-charactered now, to both
@@ -607,6 +691,33 @@ def test_the_second_batch_refused_keeps_it_and_retires_the_first(fw):
     assert card.files[LOG + '.sent'].count(b'\n') == 50
 
 
+def test_a_listen_logged_during_a_refused_batch_follows_it_on_retry(fw):
+    config(fw, LB_ONLY)
+    first = b''.join(line(f'A{i}', time=str(1700000000 + i)) for i in range(50))
+    pending = line('Pending', time='1700000050')
+    latest = line('Latest', time='1700000051')
+    card = Card(fw, {LOG: HEADER + first + pending})
+    append = fw.fn('scrobble_append', C.c_int, C.c_char_p, C.c_uint)
+
+    def reply(url, body):
+        if len(net.requests) == 2:  # the next listen arrives while the service considers the last batch
+            append(latest, len(latest))
+            return 500, ''
+        return Net.ok(url, body)
+
+    net = Net(fw, reply)
+    job = Upload(fw)
+    assert job.run() == (1, -1, 50)
+    assert card.files[LOG] == HEADER + pending + latest and card.files[LOG + '.sent'] == first
+    assert job.run() == (1, 1, 2)
+    assert card.files[LOG] == HEADER and card.files[LOG + '.sent'] == first + pending + latest
+    assert job.run() == (1, 1, 0)
+    batches = net.listens()
+    assert [len(batch) for batch in batches] == [50, 1, 2]
+    assert batches[1] == [(1700000050, 'Pending', 'Song', 'Album')]
+    assert batches[2] == batches[1] + [(1700000051, 'Latest', 'Song', 'Album')]
+
+
 @pytest.mark.parametrize('fail', ('eof', 'close'))
 def test_a_sent_list_that_fails_midway_keeps_the_whole_log(fw, fail):
     """The log's second read stops short of what was uploaded, or .sent's last write fails: nothing is dropped."""
@@ -639,7 +750,7 @@ def test_a_batch_fits_its_json_body_and_a_line_too_big_for_it_is_retired_unsent(
     assert card.files[LOG] == HEADER and card.files[LOG + '.sent'].count(b'\n') == 50  # gone, not blocking
 
 
-@pytest.mark.parametrize('one, sent', ((line('&' * 2547, album='&', title='&', length='1', time='1'), 50),  # all sent fields escaped, at the cap
+@pytest.mark.parametrize('one, sent', ((line('&' * 2538, album='&', title='&', length='1', time='1033430400'), 50),  # all sent fields escaped, at the cap
                                        (line('&' * (BODY_MAX // 50 // 3)), 0)))  # over the cap: the form would overrun
 def test_a_batch_fits_its_form_and_a_line_too_big_for_it_is_retired_unsent(fw, one, sent):
     log = HEADER + one * 50

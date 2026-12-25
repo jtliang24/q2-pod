@@ -57,7 +57,7 @@ fi
 ## Start and stop
 
 - The player waits for `/bin/sh "$Q2_APP_DIR/run"` on the UI thread. Return immediately if the loop already runs. Otherwise start it in the background and do slow work there. Games and takeover apps launch `q2-example` directly.
-- Write the loop’s decimal PID to `/tmp/q2-example`. On TERM, stop child processes, release audio, finish writes, close card files and remove the PID file last. USB storage waits up to three seconds for all apps together. An update or removal waits up to 20 seconds. Keep shutdown short enough for USB storage.
+- Write the loop’s decimal PID to `/tmp/q2-example`. On TERM, stop child processes, release audio, finish writes, close card files and remove the PID file last. USB storage waits up to three seconds for all apps together. It ends a running game or screen row the same way, and kills one still there after that. An update or removal waits up to 20 seconds. Keep shutdown short enough for USB storage.
 - Write status to `/tmp/q2-example.state` by renaming a complete temporary file. Set `hold=1` only while you need to prevent standby and auto power-off. Clear holds when work ends. Expect temporary files to disappear on reboot.
 
 ## Menus and compatibility
@@ -113,7 +113,7 @@ python3 tools/check_app.py q2-example example.zip
 python3 tools/check_app.py q2-example example.zip --keep profiles --keep old.ini
 ```
 
-The checker reads the ZIP without running the app. It checks the layout, launcher, manifest size and unpacked size. It rejects `userdata`, `settings`, `login`, `credentials`, `token` and `tokens` at the top of the app folder, including extensions, and the paths you give it. Matching ignores case. **`--keep` only checks the ZIP.** The installer has no list of these paths. Review other files for personal data and test the app on a Q2.
+The checker reads the ZIP without running the app. It checks the layout, launcher, manifest size and unpacked size. It also unpacks every file in memory and refuses a ZIP with a damaged or encrypted one, or a name that a FAT32 or exFAT card can’t store. It rejects `userdata`, `settings`, `login`, `credentials`, `token` and `tokens` at the top of the app folder, including extensions, and the paths you give it. Matching ignores case. **`--keep` only checks the ZIP.** The installer has no list of these paths. Review other files for personal data and test the app on a Q2.
 
 ## Publish and disclose access
 

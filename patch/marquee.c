@@ -37,6 +37,8 @@ int ringnav_marquee_text(widget_t *w, canvas_t *c, const unsigned *text, unsigne
                          const rect_t *r, int ellipses) {
     if (length >= 4 && (w == mq.marq_label || (ellipses && B(w, HSCROLL_ONLY_FOCUS))) &&
         !I(w, HSCROLL_XOFFSET) && I(w, HSCROLL_TEXT_W) > r->w) {
+        /* Use stock's end ellipsis through the selected row's initial hold too. */
+        if (!pod_value(POD_TITLE_ENDS)) return widget_draw_text_in_rect(w, c, text, length, r, 1);
         const unsigned *s = text;
         unsigned n = length;
         while (n && *s == ' ') ++s, --n;
@@ -60,8 +62,15 @@ int ringnav_marquee_text(widget_t *w, canvas_t *c, const unsigned *text, unsigne
             memcpy(title, s, a * sizeof *s);
             title[a] = 0x2026;
             memcpy(title + a + 1, s + n - b, b * sizeof *s);
-            if (canvas_measure_text(c, title, a + b + 1) <= r->w)
-                return widget_draw_text_in_rect(w, c, title, a + b + 1, r, 0);
+            if (canvas_measure_text(c, title, a + b + 1) <= r->w) {
+                /* Stock skips the label's alignment on overflow. Draw the shorter preview
+                 * like a fitting title, even if the last draw centred the canvas. */
+                int align = I(c, CANVAS_ALIGN_H);
+                I(c, CANVAS_ALIGN_H) = style_get_int(P(w, W_ASTYLE), "text_align_h", ALIGN_H_LEFT);
+                int ret = widget_draw_text_in_rect(w, c, title, a + b + 1, r, 0);
+                I(c, CANVAS_ALIGN_H) = align;
+                return ret;
+            }
         }
     }
     return widget_draw_text_in_rect(w, c, text, length, r, ellipses);

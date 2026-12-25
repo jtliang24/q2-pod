@@ -17,8 +17,6 @@ static struct {
     widget_t *sp_page;
 } ll __attribute__((section(".scratch")));
 
-extern int stock_dbquery_trampoline(const char *, const char *, void *, int);
-
 /* songs_unsorted(0)'s rows whose path is one of paths, in its order, in a deque of their own; 0
  * without memory for the SQL. One IN list: one table scan (`not indexed`: songtable_time_create's
  * order would cost a row seek per song) for any n. A snapshot's 999 paths make at most about 2 MB
@@ -172,10 +170,10 @@ static unsigned play_slot(const play_index *ix, unsigned key) {
     return PLAYS_SLOTS;
 }
 
-/* The PLAYS_TOP most played of songs, their indices in idx, most played first and, among equal
- * counts, most recently counted first (the table keeps that order); returns how many. */
-static int mp_rank(void *songs, int *idx, unsigned *score, const play_index *ix) {
-    int top = 0, size = (int)deque_size(songs);
+/* Keep the PLAYS_TOP most played songs in place, most played first and, among
+ * equal counts, most recently counted first. Return how many remain. */
+static int mp_rank(void *songs, unsigned *score, const play_index *ix) {
+    int idx[PLAYS_TOP], top = 0, size = (int)deque_size(songs);
     for (int i = 0; i < size; i++) {
         unsigned j = play_slot(ix, listen_key(deque_at(songs, i)));
         if (j == PLAYS_SLOTS) continue;
@@ -186,6 +184,14 @@ static int mp_rank(void *songs, int *idx, unsigned *score, const play_index *ix)
         score[at] = c;
         idx[at] = i;
     }
+    /* Each source occurs once. If an earlier swap displaced it, follow the
+     * recorded destinations to its current slot. Move the whole owned row
+     * and let the deque release only the rows below the cut. */
+    for (int i = 0; i < top; ++i) {
+        while (idx[i] < i) idx[i] = idx[idx[i]];
+        if (idx[i] != i) song_swap(songs, i, deque_at(songs, idx[i]));
+    }
+    while (size-- > top) deque_pop_back(songs);
     return top;
 }
 
@@ -252,7 +258,8 @@ void album_plays(int (*album_of)(void *), unsigned *sum) {
 
 /* Where key is among Most Played's tracks, -1 when not (or none are kept). */
 static int mp_find(unsigned key) {
-    for (unsigned i = 0; st.mp_list && i < deque_size(st.mp_list); i++)
+    if (!st.mp_list) return -1;
+    for (unsigned i = 0, size = deque_size(st.mp_list); i < size; i++)
         if (listen_key(deque_at(st.mp_list, i)) == key) return (int)i;
     return -1;
 }
@@ -285,7 +292,6 @@ static int mp_closed(void *ctx, event_t *event) {
  * tags). */
 int most_played(void *ctx, event_t *event) {
     if (st.mp_page || !(st.mp_page = page_open("mostplayed_page", mp_closed, page_keyup))) return 0;
-    int idx[PLAYS_TOP];
     unsigned score[PLAYS_TOP], gen = library_gen;
     play_index ix;
     int any = plays_index(&ix);
@@ -298,12 +304,9 @@ int most_played(void *ctx, event_t *event) {
         if (!from) from = staged(songs_unsorted, (void *)1, &n);
         ll.mp_gen = st.plays_read && failed == library_failed && n >= 0 ? gen : ~gen;
     }
-    int top = mp_rank(from, idx, score, &ix);
-    void *ranked = song_list();
-    for (int i = 0; i < top; i++) _deque_push_back(ranked, deque_at(from, idx[i]));
+    int top = mp_rank(from, score, &ix);
     if (st.mp_list && st.mp_list != from) deque_destroy(st.mp_list);
-    deque_destroy(from);
-    st.mp_list = ranked;
+    st.mp_list = from;
     widget_t *view =
         page_list_or(st.mp_page, st.mp_page, tr("Most Played"), tr("No plays yet"), top, 64);
     char name[512], detail[300], count[64];
@@ -702,6 +705,8 @@ static void *era_record(unsigned i, void **songs, int *n) {
 static void *era_songs(void) {
     void *all = song_list();
     unsigned failed = 0;
+    /* a query an album: until a scan has made songtable_album, each reads the whole table */
+    ringnav_wdt_long();
     for (unsigned i = 0; i < era.m; ++i) {
         int n;
         void *songs, *r = era_record(i, &songs, &n);
@@ -741,7 +746,7 @@ static void *era_shuffle_songs(void) {
     if (n < 0) deque_destroy(out), out = 0; /* rows then an error: not the decade's songs */
     return out;
 }
-/* Play All from the first song as a library queue, as Coverflow's All albums; Shuffle is Shuffle
+/* Play All from the first song as a library queue, as Coverflow's All Albums; Shuffle is Shuffle
  * Songs over them; an album opens its tracks in Coverflow. */
 static int era_pick(void *ctx, event_t *event) {
     int i = (int)(long)ctx;
@@ -984,7 +989,7 @@ static struct {
     widget_t *page; /* the Albums page the deque aside waits for: its EVT_DESTROY frees it */
     unsigned gen, n, hash;
 #if !M1PLUS
-    int order; /* album_order_state */
+    int order, hires; /* album_order_state and which songs the albums were made from */
 #endif
 } al __attribute__((section(".scratch")));
 static unsigned albums_hash(void *list) {
@@ -1007,7 +1012,8 @@ int albums_again(int cls) {
 #if M1PLUS
         al.n && al.gen == library_gen && !library_scanning();
 #else
-        al.n && al.gen == library_gen && al.order == album_order_state() && !library_scanning();
+         al.n && al.gen == library_gen && al.hires == hires_active &&
+            al.order == album_order_state() && !library_scanning();
 #endif
     if (al.aside) { /* the Albums list back on show (read below if stale), or gone */
         if (same && cls == 0xff10) return 0; /* its songs again: it waits on */
@@ -1029,7 +1035,7 @@ int albums_again(int cls) {
     }
     /* as stock's load leaves them: the staging deque empty, the page's title its own again */
     deque_clear(P(tools_pdeq_directory, 0));
-    music_nagvation_title(!M1PLUS && albums_by_date ? 0xf009 : cls);
+    music_nagvation_title(!M1PLUS && albums_by_date ? 0xf009 : !M1PLUS && hires_active ? 0xf002 : cls);
     return (int)al.n;
 }
 /* Kept at gen, the generation it was read from: one a writer ran across never matches again. */
@@ -1039,7 +1045,10 @@ void albums_made(int whole, unsigned gen) {
 #if M1PLUS
     if (al.n) al.gen = gen, al.hash = albums_hash(list);
 #else
-    if (al.n) al.gen = gen, al.hash = albums_hash(list), al.order = album_order_state();
+    if (al.n) {
+        al.gen = gen, al.hash = albums_hash(list), al.order = album_order_state();
+        al.hires = hires_active;
+    }
 #endif
 }
 

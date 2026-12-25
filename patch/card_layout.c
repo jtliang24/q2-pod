@@ -2,6 +2,7 @@
  * Every move is a single rename within the card, with a reader for either side. */
 #include "navigation.h"
 #include "card_paths.h"
+#include "card_sync.h"
 
 int card_app_next(card_apps *it) {
     while (it->pass < 2) {
@@ -49,10 +50,19 @@ const char *card_theme_dir(const char *id) {
                : OLD_THEMES;
 }
 
+/* On FAT a rename can leave the new entry's size and first cluster waiting for writeback
+ * (card_sync.h). Sync once after all successful moves, before returning the card to the UI. */
+static int unsynced __attribute__((section(".scratch")));
+static int move(const char *from, const char *to) {
+    if (rename(from, to)) return 0;
+    unsynced = 1;
+    return 1;
+}
+
 static int move_file(const char *from, const char *to, const char *parent) {
     if (file_mode(from) != 0100000 || !card_absent(to)) return 0;
     card_mkdir(parent);
-    return !rename(from, to);
+    return move(from, to);
 }
 
 static void themes_move(void) {
@@ -65,7 +75,7 @@ static void themes_move(void) {
         snprintf(to, sizeof to, SD_THEMES "/%s", id);
         if (card_absent(to)) {
             card_mkdir(SD_THEMES);
-            rename(from, to);
+            move(from, to);
         }
     }
     if (d) closedir(d), rmdir(OLD_THEMES);
@@ -94,7 +104,7 @@ static void store_move(void) {
     move_file(SD_POD "/themes.list", SD_STORE "/themes.list", SD_STORE);
     if (file_mode(SD_POD "/staging") == 0040000 && card_absent(SD_STORE "/staging")) {
         card_mkdir(SD_STORE);
-        rename(SD_POD "/staging", SD_STORE "/staging");
+        move(SD_POD "/staging", SD_STORE "/staging");
     }
     void *d = opendir(SD_APPS);
     for (struct dirent *e; d && (e = readdir(d));) {
@@ -111,7 +121,7 @@ static void store_move(void) {
         if (file_mode(from) != 0100000 || !card_absent(to)) continue;
         card_mkdir(SD_STORE);
         mkdir(SD_STORE "/apps", 0755);
-        rename(from, to);
+        move(from, to);
     }
     if (d) closedir(d), rmdir(SD_APPS);
 }
@@ -127,23 +137,25 @@ static void apps_move(void) {
         char raw[512];
         if (!card_absent(to) || !card_app_at(from, id, raw) || addon_busy(id)) continue;
         card_mkdir(SD_APPS);
-        rename(from, to);
+        move(from, to);
     }
     if (d) closedir(d);
 }
 
 static void data_move(void) {
-    /* Backup first. Undo it if the live file can't follow. A cut between the two renames
-     * leaves a single live file, so the next mount can finish the move in either order. */
+    /* Sync the backup under its new name before moving the live file, so both renames
+     * never depend on the same final sync. Undo the move if the live file can't follow. */
     const char *old = SD_ROOT "/.ratings.tsv", *backup = SD_ROOT "/.ratings.tsv.1";
-    const char *saved = SD_DATA "/ratings.tsv.1";
+    const char *live = SD_DATA "/ratings.tsv", *saved = SD_DATA "/ratings.tsv.1";
     if (card_absent(old))
         move_file(backup, saved, SD_DATA);
-    else if (card_absent(SD_DATA "/ratings.tsv")) {
-        int moved = move_file(backup, saved, SD_DATA);
-        if ((moved || card_absent(backup)) && !move_file(old, SD_DATA "/ratings.tsv", SD_DATA) &&
-            moved && card_absent(backup))
-            rename(saved, backup);
+    else if (card_absent(live)) {
+        if (move_file(backup, saved, SD_DATA)) {
+            if ((!sync_file(saved) || !move_file(old, live, SD_DATA)) && card_absent(backup))
+                move(saved, backup);
+        } else if (card_absent(backup) &&
+                   (card_absent(saved) || (file_mode(saved) == 0100000 && sync_file(saved))))
+            move_file(old, live, SD_DATA);
     }
     if (scrobble_busy()) return;
     move_file(SD_ROOT "/.scrobble.ini", SD_DATA "/scrobble.ini", SD_DATA);
@@ -158,4 +170,6 @@ void card_layout(void) {
         apps_move();
     }
     data_move();
+    if (unsynced) system("sync");
+    unsynced = 0;
 }

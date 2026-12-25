@@ -1,6 +1,42 @@
-/* System → Network Services: Link Last.fm, then card apps (row=network, addon.c), a
- * VPN's say, after stock's rows. */
+/* System → Network Services: after stock's rows, Link Last.fm, Automatic Uploads, Private Session,
+ * then card apps (row=network, addon.c), such as a VPN's. And the DLNA receiver's stop on a lost
+ * link, on a worker (dlna_disconnect). */
 #include "navigation.h"
+
+/* On loss of the link, dmr_mainscheduling calls dmrStopService on the UI thread. Its
+ * stopRenderer joins the old receiver, which can outlast the watchdog. Let stock clear
+ * dmr_serverflag first so it sends no more notifications, then do the join on a worker.
+ * The DLNA switch, Standby and power-off still run their own stops in place. */
+extern int stock_dmr_poll_trampoline(void);
+static struct {
+    int pending, busy;
+} dlna __attribute__((section(".scratch")));
+
+void dlna_disconnect(void) { dlna.pending = 1; }
+
+static void *dlna_stop(void *unused) {
+    dmrStopService();
+    __atomic_store_n(&dlna.busy, 0, __ATOMIC_RELEASE);
+    return 0;
+}
+
+/* A new link can arrive before the old receiver has stopped. Only stock's next poll
+ * after the join may start another. A failed thread start leaves the stop pending. */
+int ringnav_dmr_poll(void) {
+    if (__atomic_load_n(&dlna.busy, __ATOMIC_ACQUIRE)) return 0;
+    int action = dlna.pending ? 0 : stock_dmr_poll_trampoline();
+    if (dlna.pending) {
+        unsigned long tid;
+        __atomic_store_n(&dlna.busy, 1, __ATOMIC_RELAXED);
+        if (pthread_create(&tid, 0, dlna_stop, 0))
+            __atomic_store_n(&dlna.busy, 0, __ATOMIC_RELAXED);
+        else {
+            dlna.pending = 0;
+            pthread_detach(tid);
+        }
+    }
+    return action;
+}
 
 /* Automatic Uploads: [SCROBBLE] AUTO (scrobble_ui.c's scrobble_auto). The switch reads the file
  * after each write, so it shows what was saved. */

@@ -1,6 +1,7 @@
 /* The background polls that keep the Q2 itself well: charge limit, Wi-Fi signal, watchdog and
  * the stall and state records, the standby limit and the boot logo. */
 #include "card_paths.h"
+#include "card_sync.h"
 #include "navigation.h"
 
 /* What the polls keep between passes. */
@@ -14,6 +15,7 @@ static struct {
                      */
     unsigned card_at;
     int card_read;  /* stock's free space is current for this mount */
+    int usb_retry;  /* USB storage detached a busy card read-only */
     char state[96]; /* the state record last written (state_poll) */
     /* Only a repeat of the failed state record waits to retry. */
     unsigned state_failed, state_failed_at;
@@ -420,9 +422,12 @@ static void state_poll(void) {
     }
 }
 
-/* Before each clean end and Standby's suspend, which the battery may not outlast. */
+/* Before each clean end and Standby's suspend, which the battery may not outlast. A long track's
+ * place first, when it moved since its last save (a paused one's may be older than one a card app
+ * set since), and once: a later clean end can be the update's, off the UI thread. */
 static void flush_saves(void) {
     volume_save_flush();
+    if (!pw.ended && st.rs_sec != st.rs_saved) resume_checkpoint();
     ringnav_places_save();
     playback_flush();
     xfade_save(); /* the slider page's, open as Power is held */
@@ -595,6 +600,7 @@ int ringnav_config_write(const char *path, const char *section, const char *key,
             config_whole(path, fresh, section, key, value) && !rename(fresh, path)) {
             char *slash = strrchr(fresh, '/');
             result = 0;
+            sync_file(path); /* scrobble.ini: the card gets its new name only then */
             if (slash) {
                 *slash = 0;
                 sync_directory(fresh);
@@ -656,34 +662,45 @@ static void standby_poll(void) {
     pw.standby_off = 0;
     if (!g_usbdet_value && mclGetPlayStatus() != 2) navigator_to("poweroff_page");
 }
-/* Standby's card unmount (docs/internals.md#standby-limit): device_standby runs
+/* The card's unmount (docs/internals.md#standby-limit): device_standby runs
  * system("umount /mnt/mmc") 100 ms after it stops the player, ignores the result and removes the
  * card's driver (rmmod soc_msc) next. A file still open on the card (the player letting go of its
  * track, a cover read, an app's download) fails that umount, and the driver's removal leaves the
  * volume marked dirty: the resume's "Volume was not properly unmounted", and whatever was still to
- * be written lost. STANDBY_UMOUNT (tools/build.py) has that call come here, with stock's command:
+ * be written lost. USB storage's page (usbmode_page_init) runs and ignores the same command with
+ * the card exported already, so there the Q2 and the computer would both write to the volume.
+ * CARD_UMOUNTS (tools/build.py) has both calls come here, with stock's command:
  * a sync, then the command again every UMOUNT_WAIT_US while /proc/mounts still has the card
- * (card_mounted), up to UMOUNT_TRIES. Still mounted, what holds it goes to UMOUNT_LOG (/mnt/data:
+ * (card_mounted: one that worked takes off only the last of two partitions mounted there), up to
+ * UMOUNT_TRIES. Still mounted, what holds it goes to UMOUNT_LOG (/mnt/data:
  * the card is going), the volume is remounted read-only, which writes it out and marks a FAT volume
  * clean only when no file on it is open for writing (readers don't matter; with a writer the kernel
  * refuses, EBUSY, and the refusal is in UMOUNT_LOG), and detached (umount -l). */
 #define UMOUNT_TRIES 20 /* tries, UMOUNT_WAIT_US apart: 2 s at most */
 #define UMOUNT_WAIT_US 100000
 #define UMOUNT_LOG "/mnt/data/q2-card-busy"
-int ringnav_standby_umount(const char *cmd) {
+int ringnav_card_umount(const char *cmd) {
     system("sync");
     for (int i = 0; i < UMOUNT_TRIES; ++i) {
         if (i) usleep(UMOUNT_WAIT_US);
-        if (!system(cmd) || !card_mounted()) return 0;
+        system(cmd);
+        if (!card_mounted()) return 0;
+        /* an upload past q2cgi's last card check when ringnav_usbmode ended the others had no head
+         * yet; it may by now, and would write for as long as the browser sends. Ended before the
+         * wait, so its page can remove the work file first */
+        if (g_usblink_status == 2) system("killall -q head");
     }
     /* each process with a file or its directory on the card: pid, name, the links */
     system("for p in /proc/[0-9]*; do l=$(ls -l $p/fd $p/cwd 2>/dev/null | grep /mnt/mmc) && "
            "echo \"${p#/proc/} $(cat $p/comm) $l\"; done > " UMOUNT_LOG " 2>&1");
-    system("mount -o remount,ro /mnt/mmc 2>>" UMOUNT_LOG);
-    /* ponytail: a file still open for writing after 2 s leaves the volume dirty, as stock did; stop
-     * that writer before the unmount if reports show it. */
+    int readonly = !system("mount -o remount,ro /mnt/mmc 2>>" UMOUNT_LOG);
+    /* ponytail: a file still open for writing after 2 s leaves the volume dirty, as stock did, and
+     * under USB storage goes on being written; stop that writer before the unmount if reports show
+     * it. */
     system("sync"); /* the first sync is up to 2 s old; the remount may have been refused */
-    return system("umount -l /mnt/mmc");
+    int result = system("umount -l /mnt/mmc");
+    pw.usb_retry = g_usblink_status == 2 && readonly && !result;
+    return result;
 }
 /* User boot logo (docs/boot.md): the card's LOGO_SRC is kept as LOGO_DST, which the splash shows at
  * power-on, each time the card is mounted (boot, the end of USB storage). A 375x320 one is turned
@@ -704,7 +721,7 @@ static const char logo_refused[] = N_("Boot logo must be a 320x375 JPEG");
 #endif
 /* tools/build.py's jpeg_size: w << 16 | h of a baseline 8-bit three-component JPEG, the only kind
  * stock display_logo draws right; 0 for anything else. */
-static unsigned jpeg_size(const unsigned char *b, unsigned n) {
+unsigned jpeg_size(const unsigned char *b, unsigned n) {
     unsigned i = 2, m, size;
     if (n < 2 || b[0] != 0xff || b[1] != 0xd8) return 0;
     while (i < n) {
@@ -784,7 +801,7 @@ static void *logo_sync(void *unused) {
         if (file_holds(LOGO_DST, b, n, LOGO_MAX) || blob_io(LOGO_DST, LOGO_DST ".tmp", b, n, 1))
             err = 0; /* the same bytes are not written again each boot */
         else
-            unlink(LOGO_DST ".tmp"), err = N_("Could not save boot logo");
+            err = N_("Could not save boot logo");
     }
     free(b);
     if (err == logo_refused && told_once(src, LOGO_SEEN, LOGO_SEEN ".tmp"))
@@ -799,11 +816,7 @@ static void *logo_sync(void *unused) {
 }
 static int card_mount(void) {
     char m[4096]; /* ponytail: the Q2's few mounts fit (remote.c's card_mounted) */
-    void *f = fopen("/proc/mounts", "rb");
-    if (!f) return 0;
-    unsigned n = fread(m, 1, sizeof m - 1, f);
-    fclose(f);
-    m[n] = 0;
+    if (!state_read("/proc/mounts", m, sizeof m)) return 0;
     char *p = strstr(m, " /mnt/mmc ");
     if (!p) return 0;
     p += sizeof " /mnt/mmc " - 1;
@@ -848,7 +861,7 @@ int ringnav_mountdev(char *dev) {
             !strncmp(name, "mmcblk4p", 8) && kb > most)
             most = kb, memcpy(best, name, sizeof best);
     if (!most) return stock_mountdev_trampoline(dev);
-    snprintf(dev, 32, "/dev/%s", best); /* both callers' buffers are 64 bytes */
+    snprintf(dev, 32, "/dev/%s", best); /* each caller supplies at least 64 bytes */
     return 1;
 }
 static void logo_poll(void) {
@@ -861,6 +874,15 @@ static void logo_poll(void) {
         return;
     pw.logo_at = now | !now;
     int mounted = g_usblink_status == 2 ? 0 : card_mount();
+    /* A reader can keep the detached volume read-only past USB exit. Retry stock's mount
+     * on the card poll until it succeeds or the card goes. Never remount the old volume rw. */
+    if (pw.usb_retry && (g_usblink_status == 0 || g_usblink_status == 3)) {
+        char cmd[80] = "q2mount ";
+        if (mounted || access("/tmp/mmc_add", 0))
+            pw.usb_retry = 0;
+        else if (ringnav_mountdev(cmd + strlen(cmd)) && !system(cmd))
+            pw.usb_retry = 0, mounted = card_mount();
+    }
     if (!mounted) prepared = 0;
     unsigned long tid;
     if (mounted && !pw.logo_mounted) {

@@ -31,7 +31,18 @@ const char *netupdate_tag(const char *location) {
 #define SH_CUSTOM_MAX 16
 #define SH_MAX (SH_LIST_MAX + SH_CUSTOM_MAX)
 
-enum { SH_OK, SH_NET, SH_SPACE, SH_CARD, SH_MISSING, SH_BAD, SH_CANCELLED, SH_BUSY, SH_RECOVERY };
+enum {
+    SH_OK,
+    SH_NET,
+    SH_SPACE,
+    SH_CARD,
+    SH_MISSING,
+    SH_BAD,
+    SH_CANCELLED,
+    SH_BUSY,
+    SH_RECOVERY,
+    SH_INCOMPLETE
+};
 /* repo: its GitHub owner/name; id: the repo's name less "q2-", for the card folder .<id>, the tag
  * and file list; keep: unzip -x patterns an update never writes (the user's); bin: the app's
  * binary, present without a tag file meaning a manual install, and moved after every other file:
@@ -52,10 +63,11 @@ int shelf_n;
 #define TH_MAX 32 /* themes.list's most (its FORMAT.md) */
 #define TH_ROW (SH_MAX + 2)
 _Static_assert(TH_MAX <= SH_MAX, "sh.map and sh.row hold a tab of themes");
-#define TH_UNPACK_MAX (1u << 20) /* TH_FILES of FORMAT.md's files come to 868,352 bytes at most */
-#define TH_FILES 8 /* FORMAT.md's most files; its tools/pack.py writes no folder entry */
+#define TH_UNPACK_MAX (1u << 20) /* one theme or one variant */
+#define TH_FILES 8               /* tools/pack.py writes no folder entries */
 typedef struct {
     char id[16], version[8], name[28];
+    unsigned char level;
 } shelf_theme;
 extern shelf_theme shelf_themes[TH_MAX]; /* global, as shelf_apps */
 extern int shelf_tn;
@@ -212,6 +224,12 @@ static int json_string(const char *p, char *out, unsigned n) {
     return i && p[i] == '"';
 }
 
+static int sha_digits(const char *s) {
+    for (int i = 0; i < 64; ++i)
+        if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return 0;
+    return 1;
+}
+
 /* The asset whose name is at p: its SHA-256 as 64 hex digits in sha (65 bytes), from its own
  * "digest": "sha256:…", GitHub's record of the bytes uploaded. 0 when it has none before its last
  * key, so never the next asset's (uploads before June 2025 have none). */
@@ -220,9 +238,7 @@ static int asset_sha(const char *p, char *sha) {
     const char *end = strstr(p, "\"browser_download_url\""), *d = json_at(p, "\"digest\"");
     if (!end || !d || d > end || !json_string(d, s, sizeof s)) return 0;
     /* NOLINTNEXTLINE(clang-analyzer-unix.cstring.UninitializedRead): strlen(s) is 71 */
-    if (strlen(s) != 71 || memcmp(s, "sha256:", 7)) return 0;
-    for (int i = 7; i < 71; ++i)
-        if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return 0;
+    if (strlen(s) != 71 || memcmp(s, "sha256:", 7) || !sha_digits(s + 7)) return 0;
     memcpy(sha, s + 7, 65);
     return 1;
 }
@@ -287,18 +303,27 @@ int shelf_unpacked(const char *listing, unsigned cap, unsigned *total) {
     return n;
 }
 
-/* Whether path is one of list's n bytes of NUL-terminated lines. */
-int shelf_listed(const char *list, unsigned n, const char *path) {
-    for (const char *p = list; p && p < list + n; p += strlen(p) + 1)
-        if (!strcmp(p, path)) return 1;
+/* The line in list's n bytes of NUL-terminated lines, counting from 1, or 0 if absent. */
+static int line_number(const char *list, unsigned n, const char *path) {
+    int line = 1;
+    for (const char *p = list; p && p < list + n; p += strlen(p) + 1, ++line)
+        if (!strcmp(p, path)) return line;
     return 0;
+}
+
+int shelf_listed(const char *list, unsigned n, const char *path) {
+    return line_number(list, n, path) != 0;
+}
+
+static void split_lines(char *p, unsigned n) {
+    for (unsigned i = 0; i < n; ++i)
+        if (p[i] == '\n') p[i] = 0;
 }
 
 /* A file of lines (find's), each NUL-terminated in place; n its bytes. */
 static char *lines(const char *path, unsigned *n) {
     char *p = read_all(path, 4u << 20, n);
-    for (unsigned i = 0; p && i < *n; ++i)
-        if (p[i] == '\n') p[i] = 0;
+    if (p) split_lines(p, *n);
     return p;
 }
 
@@ -317,19 +342,20 @@ static void staged(char *out, unsigned n, int i, const char *ext) {
     snprintf(out, n, STAGING "/%s%s", sh_id(i), ext);
 }
 
-/* The download's listing checked: SH_OK and the bytes it unpacks to in *total (SH_CAP at most, a
- * theme's TH_UNPACK_MAX in TH_FILES entries at most), or SH_BAD. */
+/* Only a level 5 row can bring a collection: the root and up to TV_MAX variant folders.
+ * Older players skip that row. Keep the smaller limits for single themes. */
 int shelf_list(int i, unsigned *total) {
     char path[96], after[100];
     unsigned n = 0;
     staged(path, sizeof path, i, ".list");
     snprintf(after, sizeof after, " > %s", path);
     char *listing = unzip(i, "-l -qq", after) ? 0 : read_all(path, 1u << 20, &n);
-    int entries =
-        listing ? shelf_unpacked(listing, i >= TH_ROW ? TH_UNPACK_MAX : SH_CAP, total) : -1;
+    int sets = i < TH_ROW ? 0 : shelf_themes[i - TH_ROW].level == 5 ? 1 + TV_MAX : 1;
+    unsigned cap = sets ? sets * TH_UNPACK_MAX : SH_CAP;
+    int entries = listing ? shelf_unpacked(listing, cap, total) : -1;
     free(listing);
     unlink(path);
-    return entries > 0 && (i < TH_ROW || entries <= TH_FILES) ? SH_OK : SH_BAD;
+    return entries > 0 && (!sets || entries <= sets * TH_FILES) ? SH_OK : SH_BAD;
 }
 
 /* Unpacked into staging/<id>/. ponytail: the card is FAT32 or exFAT, neither holding symlinks or
@@ -573,6 +599,8 @@ static int remove_listed(int i, const char *dir) {
     return ok;
 }
 
+#define APP_REMOVING SD_APPS "/%s.removing"
+
 /* Keep the list and tag for a retry until the files are gone. A card app owns its folder
  * whole, including what it saved itself. */
 int shelf_remove(int i) {
@@ -580,14 +608,16 @@ int shelf_remove(int i) {
     int nested = installed_dir(i, dir), shared = special_id(apps[i].id);
     /* Once its binary goes a nested app stops resolving. Park it until the tag goes too,
      * so a retry cannot remove a second installation at the root. */
-    snprintf(pending, sizeof pending, SD_APPS "/%s.removing", apps[i].id);
+    snprintf(pending, sizeof pending, APP_REMOVING, apps[i].id);
     int retry = !shared && !card_absent(pending);
     if (retry) {
         if (nested || access(pending, 0)) return SH_CARD;
         snprintf(dir, sizeof dir, SD_APPS "/%s", apps[i].id);
         nested = 1;
     }
-    if (!nested && !shared && remove_extra(i, dir)) return SH_CARD;
+    /* The folder may be the root copy's too: while there is one, its own Remove takes it. */
+    snprintf(path, sizeof path, CARD "/%s", apps[i].dir);
+    if (!shared && (!nested || card_absent(path)) && remove_extra(i, dir)) return SH_CARD;
     if (*apps[i].bin && !retry) { /* first: a part remove still boots Q2 Pod */
         snprintf(path, sizeof path, "%s/%s", dir, inside(i, apps[i].bin));
         if (nested ? rename(path, pending) : !erase(path)) return SH_CARD;
@@ -595,11 +625,11 @@ int shelf_remove(int i) {
     if (shared) {
         if (!remove_listed(i, dir)) return SH_CARD;
     } else if (remove_dir(dir))
-        return SH_CARD;
+        return SH_INCOMPLETE; /* already took the binary out of service */
     app_file(path, sizeof path, apps[i].id, ".files");
-    if (!erase(path)) return SH_CARD;
+    if (!erase(path)) return SH_INCOMPLETE;
     app_file(path, sizeof path, apps[i].id, ".tag");
-    return erase(path) && (!nested || erase(pending)) ? SH_OK : SH_CARD;
+    return erase(path) && (!nested || erase(pending)) ? SH_OK : SH_INCOMPLETE;
 }
 
 #ifndef PEQ_HOST
@@ -620,7 +650,10 @@ int netupdate_sha256(const char *path, char *hex, unsigned *size) {
         tk_sha256_hash(ctx, buf, n);
     }
     int ok = f && !ferror(f);
-    if (f) fclose(f), tk_sha256_done(ctx, digest);
+    if (f) {
+        if (fclose(f)) ok = 0;
+        tk_sha256_done(ctx, digest);
+    }
     free(buf);
     free(ctx);
     for (int i = 0; i < 64; ++i) hex[i] = "0123456789abcdef"[digest[i / 2] >> (i & 1 ? 0 : 4) & 15];
@@ -682,7 +715,25 @@ unsigned curl_save(const void *data, unsigned size, unsigned n, void *file) {
     return fwrite(data, size, n, file) * size;
 }
 
-/* xfer: a cancel flag followed by a percentage, nu's or the Apps page's. */
+/* A stalled transfer can deliver data before its next progress call, even after the USB wait. */
+static unsigned update_save(const void *data, unsigned size, unsigned n, void *file) {
+    return nu.cancel ? 0 : curl_save(data, size, n, file);
+}
+
+/* Stop even a response with no Content-Length before it can exceed the file's budget. */
+typedef struct {
+    void *file;
+    unsigned left;
+} limited_file;
+
+static unsigned save_limited(const void *data, unsigned size, unsigned n, void *ctx) {
+    limited_file *out = ctx;
+    if (!size || n > out->left / size) return 0;
+    out->left -= n * size;
+    return curl_save(data, size, n, out->file);
+}
+
+/* xfer: a cancel flag followed by a percentage, nu's or the App Store's. */
 static int progress(void *xfer, long long total, long long now, long long c, long long d) {
     volatile int *x = xfer;
     if (total >= 1024)
@@ -696,10 +747,12 @@ static int progress(void *xfer, long long total, long long now, long long c, lon
  * (connecting, or waiting for an answer) at once rather than at its timeout. curl's own code. With
  * keep (header-only requests alone: a download's options would stay set), the handle is *keep's,
  * made there if none, and stays there for the caller to clean up, so the next request goes on its
- * connection, or resumes its TLS session on a new one. */
-static int fetch_on(void **keep, const char *url, void *file, char *tag, unsigned n, long *code,
+ * connection, or resumes its TLS session on a new one. limit is the tag's capacity or the file's
+ * byte limit. Only the optional artwork has a file limit and a deadline for the whole transfer. */
+static int fetch_on(void **keep, const char *url, void *file, char *tag, unsigned limit, long *code,
                     volatile int *xfer, long from) {
-    void *c = keep && *keep ? *keep : tls_easy(url, 15, file ? 0 : 30); /* header-only: 30 s */
+    limited_file out = { file, limit };
+    void *c = keep && *keep ? *keep : tls_easy(url, 15, !file ? 30 : limit ? 15 : 0);
     char *location = 0;
     if (!c) return 1;
     curl_easy_setopt(c, 10002, url);     /* URL: a kept handle has the last one */
@@ -711,12 +764,17 @@ static int fetch_on(void **keep, const char *url, void *file, char *tag, unsigne
         curl_easy_setopt(c, 43, 0L);          /* NOPROGRESS off, for it */
     }
     if (file) {
-        curl_easy_setopt(c, 52, 1L);           /* FOLLOWLOCATION: to the asset host */
-        curl_easy_setopt(c, 20011, curl_save); /* WRITEFUNCTION */
-        curl_easy_setopt(c, 10001, file);      /* WRITEDATA */
-        curl_easy_setopt(c, 19, 1024L);        /* LOW_SPEED_LIMIT: a stalled transfer ends */
-        curl_easy_setopt(c, 20, 30L);          /* LOW_SPEED_TIME */
-        if (from) { /* RESUME_FROM: curl fails a reply that isn't the range */
+        curl_easy_setopt(c, 52, 1L); /* FOLLOWLOCATION: to the asset host */
+        /* WRITEFUNCTION and WRITEDATA */
+        curl_easy_setopt(c, 20011,
+                         limit                ? save_limited
+                         : xfer == &nu.cancel ? update_save
+                                              : curl_save);
+        curl_easy_setopt(c, 10001, limit ? &out : file);
+        curl_easy_setopt(c, 19, 1024L); /* LOW_SPEED_LIMIT: a stalled transfer ends */
+        curl_easy_setopt(c, 20, 30L);   /* LOW_SPEED_TIME */
+        /* RESUME_FROM: curl fails a reply that isn't the range */
+        if (from) {
             curl_easy_setopt(c, 21, from);
             curl_easy_setopt(
                 c, 45, 1L); /* FAILONERROR: a 403/429/5xx keeps the part, not its error page */
@@ -729,7 +787,7 @@ static int fetch_on(void **keep, const char *url, void *file, char *tag, unsigne
     if (!err) err = curl_easy_getinfo(c, 0x200002, code);            /* RESPONSE_CODE */
     if (!err && tag && !curl_easy_getinfo(c, 0x10001f, &location)) { /* REDIRECT_URL */
         const char *t = netupdate_tag(location);
-        tk_snprintf(tag, n, "%s", t ? t : "");
+        tk_snprintf(tag, limit, "%s", t ? t : "");
     }
     if (keep)
         *keep = c;
@@ -739,12 +797,14 @@ static int fetch_on(void **keep, const char *url, void *file, char *tag, unsigne
 }
 
 /* url's body (1 MB at most) through the file tmp, NUL-terminated; 0 unless a whole 200. */
-static char *get_by(const char *url, long *code, const char *tmp, volatile int *xfer) {
+static char *get_by(const char *url, long *code, const char *tmp, volatile int *xfer,
+                    unsigned limit) {
     unsigned n = 0;
     void *f = fopen(tmp, "wb");
-    int err = !f || fetch_on(0, url, f, 0, 0, code, xfer, 0);
+    int err = !f || fetch_on(0, url, f, 0, limit, code, xfer, 0);
     err = (f && fclose(f)) || err;
-    char *body = err || *code != 200 ? 0 : read_all(tmp, 1u << 20, &n);
+    char *body = err || *code != 200 ? 0 : read_all(tmp, limit ? limit : 1u << 20, &n);
+    if (body && strlen(body) != n) free(body), body = 0; /* a NUL would hide the rest of the text */
     unlink(tmp);
     /* NOLINTNEXTLINE(clang-analyzer-security.ArrayBound): percent follows cancel in nu and sh */
     xfer[1] = 0;
@@ -779,7 +839,7 @@ static int update(void) {
     /* That tag's release, for what GitHub recorded of its update.tar; then the tar by the same tag,
      * so a release published meanwhile can't pair one's bytes with the other's digest. */
     snprintf(url, sizeof url, NU_API "%s", tag);
-    char *json = get_by(url, &code, NU_JSON, &nu.cancel);
+    char *json = get_by(url, &code, NU_JSON, &nu.cancel, 0);
     int found = json != 0, listed = netupdate_asset(json, NU_ASSET, &size, want);
     free(json);
     if (nu.cancel) return NU_CANCELLED;
@@ -801,6 +861,10 @@ static int update(void) {
     int state = NU_RUNNING, tries = 0;
     while (state == NU_RUNNING) {
         long have = file_size(NU_FILE ".part");
+        if (nu.cancel) {
+            state = NU_CANCELLED;
+            break;
+        }
         if (have < 0 || (unsigned long)have > size) have = 0; /* none, or not this release's */
         if ((unsigned long)have == size) break;
         void *f = fopen(NU_FILE ".part", have ? "ab" : "wb");
@@ -898,14 +962,15 @@ static int wait_done(const void *unused) {
         tk_snprintf(s, sizeof s, tr("Needs %u MB more space"), nu.need), toast(s);
     else if (state != NU_DONE)
         toast(tr(said[state]));
-    else if (nu.label)
+    else if (nu.label && !nu.cancel && card_mounted())
         fwupdate_tf(); /* stock's TF card update: its battery check and confirm */
     else
+        /* USB storage may have taken the card and returned it since the worker finished. */
         toast(tr("Update downloaded: use TF card update"));
     return 0;
 }
 
-/* A second press cancels: the transfer ends at its next progress call. */
+/* A second press cancels: the transfer ends at its next write or progress call. */
 static int online_click(void *ctx, event_t *event) {
     if (nu.state == NU_RUNNING) {
         nu.cancel = 1;
@@ -937,6 +1002,18 @@ static int online_click(void *ctx, event_t *event) {
 static int label_gone(void *ctx, event_t *event) {
     if (nu.label == ctx) nu.label = 0, nu.cancel = nu.cancel ? nu.cancel : 2;
     return 0;
+}
+
+#define NU_AWAY_MS 10000 /* leave time for the other USB waits under the watchdog */
+
+/* USB storage opens over System Update, so label_gone won't run. Keep the part unless a press
+ * already cancelled it. Wait for the worker to close it and leave the join to wait_done.
+ * ponytail: update_save stops new chunks, but a stalled worker can still flush previously
+ * buffered bytes when it closes the part after NU_AWAY_MS. */
+void netupdate_card_away(void) {
+    if (nu.state == NU_IDLE) return;
+    if (!nu.cancel) nu.cancel = 2;
+    for (int k = 0; nu.state == NU_RUNNING && k < NU_AWAY_MS / 100; ++k) usleep(100000);
 }
 
 /* systemset_fwupdate_page_init: stock's two rows (0x4c8760), each button named by its index, which
@@ -1025,6 +1102,9 @@ void netupdate_poll(void) {
 #define SH_JSON "/tmp/q2-shelf.json"
 #define SH_LIST SH_DIR "/sources.list" /* the last list fetched, for the page offline */
 #define SH_LIST_URL "https://raw.githubusercontent.com/DiamondBond/q2-pod/main/sources.list"
+#define SH_ICONS_URL "https://raw.githubusercontent.com/DiamondBond/q2-pod/main/assets/icons/store"
+#define ICON_LIST_MAX (16u << 10) /* 199 repository lines and the sheet's digest */
+#define ICON_SHEET_MAX (1u << 20)
 #define SH_CUSTOM SD_POD "/custom-sources.list" /* the user's own, never fetched or copied */
 #define TH_REPO "DiamondBond/q2-pod-themes"     /* the themes' list and their releases */
 #define TH_URL "https://raw.githubusercontent.com/" TH_REPO "/main/themes.list"
@@ -1036,6 +1116,7 @@ void netupdate_poll(void) {
 #define SH_LOST 2 /* apps in a row with no answer from GitHub: a check ends there */
 enum { JOB_CHECK = 1, JOB_INSTALL, JOB_REMOVE, JOB_LANG };
 enum { ST_INSTALL, ST_UPDATE, ST_INSTALLED };
+enum { ALL_WAITING = 1, ALL_UPDATED, ALL_FAILED };
 /* map's rows that are no app: Check for Updates, the first, and Update All under it */
 enum { ROW_CHECK = SH_MAX, ROW_ALL };
 
@@ -1047,7 +1128,9 @@ static struct {
     unsigned need;                                        /* SH_SPACE's MB */
     unsigned long long checked;                           /* now_ms_on(7) of the last whole check */
     shelf_app next[SH_MAX]; /* the check's list (n apps), the page's once the check ends */
-    widget_t *page, *row[SH_MAX + 2];
+    widget_t *page, *view, *row[SH_MAX + 2];
+    char kept[sizeof apps->id];   /* selected row's sh_key, empty for none */
+    int kept_at;                  /* and its place, kept if its row goes */
     int tab;                      /* open: 0 Apps, 1 Games, 2 Themes; kept while the Q2 is on */
     widget_t *strip;              /* the tabs (app_store.c store_tabs) */
     int clicks;                   /* sh_click's running, which a job's end waits for (sh_wait) */
@@ -1057,6 +1140,8 @@ static struct {
     int wait[SH_MAX], waiting;    /* installs pressed while a job ran, and Update All's, in turn */
     int updates;                  /* the apps whose rows offer Update, both tabs' (sh_rows) */
     const char *note; /* the theme job's toast for the pick (theme_sync, theme_removing), else 0 */
+    unsigned char batch[SH_MAX]; /* Update All's result per app, 0 for other jobs in sh.wait */
+    unsigned char icons[SH_MAX]; /* square plus one (at most 200), zero without a sheet */
 } sh __attribute__((section(".scratch")));
 
 /* Whether row i is app id's: a theme's row (sh.app, TH_ROW on) is none. */
@@ -1082,9 +1167,24 @@ static int sh_find(const char *id) {
     return -1;
 }
 
+/* USB storage or a check can replace the sheet under an open page. Keep each row's state,
+ * but give the labels their full width and forget both tabs' squares. */
+static void icons_hide(void) {
+    for (int r = 0; sh.page && r < sh.rows; ++r) {
+        if (sh.map[r] >= SH_MAX || !sh.icons[sh.map[r]]) continue;
+        widget_t *row = sh.row[r];
+        int state = widget_get_prop_int(row, "_state", -1);
+        widget_set_prop_int(row, "_icon", -1);
+        widget_set_prop_int(row, "_state", -2);
+        store_state(row, state);
+    }
+    memset(sh.icons, 0, sizeof sh.icons);
+}
+
 int shelf_working(void) { return sh.running; }
 void shelf_card_away(void) {
     if (!sh.job && !sh.page) shelf_n = shelf_tn = 0;
+    icons_hide();
     sh.checked = 0;
 }
 
@@ -1109,7 +1209,7 @@ unsigned file_mode(const char *path) {
     return __xstat(3, path, info) ? 0 : info[5] & 0170000;
 }
 
-static char *get(const char *url, long *code) { return get_by(url, code, SH_JSON, &sh.cancel); }
+static char *get(const char *url, long *code) { return get_by(url, code, SH_JSON, &sh.cancel, 0); }
 
 /* The release's tag (also a->latest), its zip's URL and size, and its SHA-256, "" where GitHub
  * gives none. */
@@ -1186,6 +1286,7 @@ int shelf_themes_read(const char *text, shelf_theme *out, int max) {
                len[2] != 1 || *w[2] < '1' || *w[2] > '0' + THEME_LEVEL || nn >= sizeof t.name;
         for (const char *c = q; c < end; ++c) bad |= (unsigned char)*c < ' ' || *c == 127;
         if (bad) continue;
+        t.level = *w[2] - '0';
         memcpy(t.id, w[0], len[0]), memcpy(t.version, w[1], len[1]), memcpy(t.name, q, nn);
         if (valid_id(t.id)) out[n++] = t;
     }
@@ -1242,8 +1343,9 @@ static int th_move(int i, const char *from) {
     snprintf(cmd, sizeof cmd, "%s/%s", dir, sh_id(i));
     if (!from) return remove_dir(cmd);
     if (th_state_in(from, i) != ST_INSTALLED) return SH_BAD;
-    if (!strcmp(dir, SD_THEMES)) card_mkdir(SD_THEMES);
     snprintf(staged_dir, sizeof staged_dir, "%s/%s", from, sh_id(i));
+    if (shelf_themes[i - TH_ROW].level == 5 && !theme_collection_ok(staged_dir)) return SH_BAD;
+    if (!strcmp(dir, SD_THEMES)) card_mkdir(SD_THEMES);
     snprintf(old, sizeof old, SH_DIR "/%s.theme-old", sh_id(i));
     if (!card_absent(old)) return SH_RECOVERY;
     int installed = th_state_in(dir, i) != ST_INSTALL;
@@ -1259,13 +1361,119 @@ static int th_move(int i, const char *from) {
     return r;
 }
 
-/* With a tag file ST_INSTALLED, or ST_UPDATE when the latest differs; -1 without one. */
+/* ST_INSTALLED for a matching tag or unfinished removal, ST_UPDATE for an older tag, else -1. */
 static int sh_tagged(const shelf_app *a) {
     char path[96], tag[40];
     app_file(path, sizeof path, a->id, ".tag");
     state_read(path, tag, sizeof tag); /* "\n" and the tag */
-    if (!tag[1]) return -1;
-    return *a->latest && strcmp(tag + 1, a->latest) ? ST_UPDATE : ST_INSTALLED;
+    if (tag[1] && (!*a->latest || !strcmp(tag + 1, a->latest))) return ST_INSTALLED;
+    /* A nested removal can fail even after deleting the tag. Keep Remove available then,
+     * even if a check found an update or a separate root copy would offer one. */
+    snprintf(path, sizeof path, APP_REMOVING, a->id);
+    if (regular(path) && !special_id(a->id)) return ST_INSTALLED;
+    return tag[1] ? ST_UPDATE : -1;
+}
+
+typedef struct {
+    const char *digest;
+    unsigned squares;
+} icon_sheet;
+
+/* Only the last line names the sheet. Each line before it needs a square after the fallback. */
+static icon_sheet icons_index(const char *list, unsigned n) {
+    if (n && list[n - 1] == '\n') --n;
+    if (n < 64 || !sha_digits(list + n - 64)) return (icon_sheet){ 0 };
+    const char *digest = list + n - 64;
+    unsigned squares = 1;
+    for (const char *p = list, *e; p < digest; p = e + 1) {
+        e = strstr(p, "\n");
+        const char *slash = strstr(p, "/");
+        if (!e || e >= digest || !slash || slash >= e || !only(p, slash - p, 1) ||
+            !only(slash + 1, e - slash - 1, 2))
+            return (icon_sheet){ 0 };
+        ++squares;
+    }
+    return (icon_sheet){ digest, squares };
+}
+
+/* How many 40 px squares the named sheet holds, zero for a different or unusable sheet.
+ * Bound the read on the UI thread and the whole image demo decodes. */
+static unsigned sheet_squares(const char *path, const char *digest) {
+    char hex[65];
+    unsigned n, w, h;
+    if (png_header(path, ICON_SHEET_MAX, &w, &h) != 6 || w != STORE_COLS * STORE_ICON || !h ||
+        h > 1024 || h % STORE_ICON || !netupdate_sha256(path, hex, &n) || memcmp(hex, digest, 64))
+        return 0;
+    return h / STORE_ICON * STORE_COLS;
+}
+
+/* Verify the pair even offline. A cut can leave either file older than the other.
+ * Keep the indexes for both tabs so changing tabs needs no card read or new decode. */
+static void icons_load(void) {
+    unsigned n;
+    memset(sh.icons, 0, sizeof sh.icons);
+    image_manager_unload_bitmap_by_name(image_manager(), "file://" STORE_ART ".png");
+    char *list = read_all(STORE_ART ".list", ICON_LIST_MAX, &n);
+    if (!list) return;
+    icon_sheet sheet = icons_index(list, n);
+    if (sheet.digest && sheet_squares(STORE_ART ".png", sheet.digest) >= sheet.squares) {
+        n = sheet.digest - list;
+        split_lines(list, n);
+        for (int i = 0; i < shelf_n; ++i)
+            sh.icons[i] = (unsigned char)(line_number(list, n, apps[i].repo) + 1);
+    }
+    free(list);
+}
+
+/* Use a matching copy. Otherwise move the list aside until the sheet is in place.
+ * A failed restore leaves the backup alone and the rows without icons until the next check. */
+static int icons_ready(icon_sheet sheet) {
+    unsigned have = sheet_squares(STORE_ART ".png", sheet.digest);
+    if (have) return have >= sheet.squares;
+    long code = 0;
+    card_mkdir(SD_STORE);
+    void *f = fopen(STORE_ART ".tmp", "wb");
+    if (!f) return 0;
+    int ok = !fetch_on(0, SH_ICONS_URL ".png", f, 0, ICON_SHEET_MAX, &code, &sh.cancel, 0) &&
+             code == 200 && !ferror(f) && !fflush(f) && !fsync(fileno(f));
+    if (fclose(f) || !ok || sh.cancel ||
+        sheet_squares(STORE_ART ".tmp", sheet.digest) < sheet.squares)
+        return 0;
+    int saved = !card_absent(STORE_ART ".list");
+    if (saved && rename(STORE_ART ".list", STORE_ART ".list.old")) return 0;
+    if ((saved && !sync_file(SD_STORE)) || rename(STORE_ART ".tmp", STORE_ART ".png")) {
+        if (saved && !rename(STORE_ART ".list.old", STORE_ART ".list")) sync_file(SD_STORE);
+        return 0;
+    }
+    unlink(STORE_ART ".list.old");
+    sync_file(STORE_ART ".png");
+    sync_file(SD_STORE);
+    /* The rename took effect even if a final sync failed. Check what reads back. */
+    return sheet_squares(STORE_ART ".png", sheet.digest) >= sheet.squares;
+}
+
+/* Each fresh catalogue gets store.list. Leave an unchanged pair alone. */
+static void icons_fetch(void) {
+    long code = 0;
+    char *list = get_by(SH_ICONS_URL ".list", &code, SH_JSON, &sh.cancel, ICON_LIST_MAX);
+    if (!list) return;
+    unsigned n = strlen(list);
+    icon_sheet sheet = icons_index(list, n);
+    if (!sheet.digest || sh.cancel || !icons_ready(sheet)) {
+        unlink(STORE_ART ".tmp");
+        free(list);
+        return;
+    }
+    unsigned bytes;
+    char *old = read_all(STORE_ART ".list", ICON_LIST_MAX, &bytes);
+    if (!old || bytes != n || memcmp(old, list, n)) {
+        if (blob_io(STORE_ART ".list", STORE_ART ".list.tmp", list, n, 1)) {
+            sync_file(STORE_ART ".list");
+            sync_file(SD_STORE);
+        }
+    }
+    free(old);
+    free(list);
 }
 
 /* A check: the list fetched into sh.next with SH_CUSTOM's (custom_sources), kept as SH_LIST without
@@ -1333,6 +1541,7 @@ static int check(void) {
         curl_easy_cleanup(head);
     else if (!fresh) /* no list fetched and no installed tag checked: let the next press retry */
         sh.result = SH_NET, ok = 0;
+    if (fresh && !sh.cancel) icons_fetch(); /* optional artwork comes after the version checks */
     return ok;
 }
 
@@ -1502,10 +1711,25 @@ static const char *sh_stage(char *s) {
     return tr(stages[sh.stage]);
 }
 
+/* Update All's run (sh.batch): which of its apps is updating, counted from 1, of *of, those
+ * updated or failed, the one updating and those still waiting; one cancelled or taken off the
+ * queue (sh_next's skipped) counts in neither. -1 while another app's job runs before its next, 0
+ * with none of them updating or waiting. */
+static int sh_updating(int *of) {
+    int done = 0, left = 0,
+        now = sh.job == JOB_INSTALL && (unsigned)sh.app < SH_MAX && sh.batch[sh.app];
+    for (int k = 0; k < sh.waiting; ++k)
+        left += (unsigned)sh.wait[k] < SH_MAX && sh.batch[sh.wait[k]];
+    for (int i = 0; i < SH_MAX; ++i)
+        done += sh.batch[i] == ALL_UPDATED || sh.batch[i] == ALL_FAILED;
+    *of = done + 1 + left;
+    return now ? done + 1 : left ? -1 : 0;
+}
+
 static void sh_text(int r) {
     int i = sh.map[r], armed = sh.armed == r + 1, app = i != ROW_CHECK && i != ROW_ALL,
         busy = (sh.job == JOB_INSTALL || sh.job == JOB_REMOVE) && sh.app == i,
-        waits = app && sh_waits(i) >= 0;
+        waits = app && sh_waits(i) >= 0, of = 0, run = i == ROW_ALL ? sh_updating(&of) : 0;
     char s[96];
     const char *t = s;
     unsigned min =
@@ -1522,14 +1746,17 @@ static void sh_text(int r) {
     else if (i == ROW_CHECK)
         snprintf(s, sizeof s, min < 60 ? tr("Checked %u min ago") : tr("Checked %u h ago"),
                  min < 60 ? min : min / 60);
-    else if (!app) /* Update All */
+    else if (!app && run > 0) /* Update All's run: the one updating of N */
+        snprintf(s, sizeof s, tr("Updating %d/%d"), run, of);
+    else if (!app && !run)
         snprintf(s, sizeof s, sh.updates == 1 ? tr("%d update") : tr("%d updates"), sh.updates);
     else if (busy)
         t = sh_stage(s);
-    else if (waits)
+    else if (waits || !app) /* Update All's run: another app's job first */
         t = tr("Waiting…");
     else if (armed)
-        t = tr("Press again to remove");
+        t = i < SH_MAX && !special_id(apps[i].id) ? tr("Press again to delete app and data")
+                                                  : tr("Press again to remove");
     else { /* its GitHub owner, as an app's developer: 39 bytes at most, as GitHub's names are */
         int k = (int)(strstr(apps[i].repo, "/") - apps[i].repo);
         snprintf(s, sizeof s, "%.*s", k < 39 ? k : 39, apps[i].repo);
@@ -1538,7 +1765,7 @@ static void sh_text(int r) {
     if (app) store_state(sh.row[r], busy || armed || waits ? -1 : sh_state(i));
 }
 
-static void sh_rows(void);
+static void sh_rows(void), sh_keep(void);
 static void sh_refresh(void) {
     for (int r = 0; sh.page && r < sh.rows; ++r) sh_text(r);
 }
@@ -1586,17 +1813,37 @@ static void sh_next(void) {
         memmove(sh.wait, sh.wait + 1, --sh.waiting * sizeof *sh.wait);
         if (!sh_shown(i) || sh_state(i) == ST_INSTALLED) continue; /* installed by now */
         sh_start(JOB_INSTALL, i);
-        if (!sh.job) sh.waiting = 0;
+        if (!sh.job) {
+            if ((unsigned)i < SH_MAX && sh.batch[i]) sh.batch[i] = ALL_FAILED;
+            sh.waiting = 0;
+        }
         sh_refresh();
+    }
+    if (sh.job) return;
+    /* A later success can hide an earlier failure. Anything still waiting was cancelled,
+     * taken out of the queue or skipped when the connection failed. Clear before the toast. */
+    int done = 0, failed = 0, skipped = 0;
+    for (int i = 0; i < SH_MAX; ++i) {
+        done += sh.batch[i] == ALL_UPDATED;
+        failed += sh.batch[i] == ALL_FAILED;
+        skipped += sh.batch[i] == ALL_WAITING;
+        sh.batch[i] = 0;
+    }
+    if ((failed || skipped) && done + failed + skipped > 1) {
+        char s[96];
+        snprintf(s, sizeof s, tr("%d updated, %d failed, %d skipped"), done, failed, skipped);
+        toast(s);
     }
 }
 
 /* Update All: every app on either tab whose row offers Update, after those already waiting and
  * not the one installing, then the first of them unless a job runs. */
 static void sh_all(void) {
-    for (int i = 0; i < shelf_n && sh.waiting < SH_MAX; ++i)
-        if (sh_updatable(i) && sh_waits(i) < 0 && !(sh.job == JOB_INSTALL && sh.app == i))
-            sh.wait[sh.waiting++] = i;
+    for (int i = 0; i < shelf_n && sh.waiting < SH_MAX; ++i) {
+        if (!sh_updatable(i)) continue;
+        sh.batch[i] = ALL_WAITING;
+        if (sh_waits(i) < 0 && !(sh.job == JOB_INSTALL && sh.app == i)) sh.wait[sh.waiting++] = i;
+    }
     sh_next();
 }
 
@@ -1605,6 +1852,7 @@ static int sh_wait(const void *unused) {
         [SH_NET] = N_("Can't reach GitHub"),
         [SH_CARD] = N_("Can't write to the card"),
         [SH_RECOVERY] = N_("Check backup in .q2/store"),
+        [SH_INCOMPLETE] = N_("Removal incomplete. Try again"),
         [SH_MISSING] = N_("No update for this build"),
         [SH_BAD] = N_("The download is not a usable app"),
         [SH_CANCELLED] = N_("Download cancelled"),
@@ -1613,7 +1861,10 @@ static int sh_wait(const void *unused) {
     char s[192];
     if (sh.running) {
         if (sh.job != JOB_CHECK) reset_poweroptions_timer(1, 1, 0); /* standby, auto power-off */
-        sh_refresh();
+        /* The job's row, Check for Updates and Update All: the rest change with a press or the
+         * job's end, and each asks the card for its state and repaints. */
+        for (int r = 0; sh.page && r < sh.rows; ++r)
+            if (sh.map[r] == sh.app || sh.map[r] == ROW_CHECK || sh.map[r] == ROW_ALL) sh_text(r);
         return 8; /* RET_REPEAT */
     }
     /* A press's toast ("Stopped checking for updates", "Wait for the one in progress") runs this
@@ -1623,6 +1874,12 @@ static int sh_wait(const void *unused) {
     pthread_join(sh.thread, 0);
     int job = sh.job, r = sh.result, i = sh.app, manual = sh.manual;
     sh.job = 0;
+    if (job == JOB_INSTALL && i < TH_ROW && r != SH_CANCELLED) {
+        if ((unsigned)i >= SH_MAX)
+            r = SH_BAD;
+        else if (sh.batch[i])
+            sh.batch[i] = r ? ALL_FAILED : ALL_UPDATED;
+    }
     /* the language pack's: an install's end, apps[] the list's since (languages), so the rows and
      * the waiting indexes are made again; Setup builds its Language screen again */
     if (job == JOB_LANG) job = JOB_INSTALL, sh.rows = -1, sh.waiting = 0, setup_languages();
@@ -1643,9 +1900,12 @@ static int sh_wait(const void *unused) {
      * start again with the card */
     if (r == SH_OK && (job == JOB_REMOVE || job == JOB_INSTALL) && i < TH_ROW)
         addon_forget(apps[i].dir);
-    if (job == JOB_CHECK) /* the rows built again: the lists may have changed, and with them what
-                           * sh.wait's indexes name (a check started during a toast between) */
+    if (job == JOB_CHECK) {
+        /* Keep the selection before replacing the lists. The indexes in sh.wait may now
+         * name other apps if the check started during a toast between jobs. */
+        sh_keep();
         memcpy(apps, sh.next, sizeof apps), shelf_n = sh.n, sh.rows = -1, sh.waiting = 0, th_load();
+    }
     sh_rows();
     if (r == SH_OK && (job == JOB_REMOVE || job == JOB_INSTALL))
         addon_apps_sync(0, 0); /* Library's Apps row or page, if on top */
@@ -1701,8 +1961,10 @@ static void sh_start(int job, int i) {
     if (pthread_create(&sh.thread, 0, sh_worker, 0)) {
         sh.job = sh.running = 0;
         toast(tr("Can't start the download"));
-    } else
+    } else {
+        if (job == JOB_CHECK) icons_hide();
         timer_add(sh_wait, (void *)0, 500);
+    }
 }
 
 /* Install and Update at once, or while a job runs after it (sh.wait: pressed again, it stops
@@ -1757,18 +2019,36 @@ static int sh_click(void *ctx, event_t *event) {
         toast(tr("Install Rockbox first"));
     else
         sh_start(JOB_INSTALL, i);
+    /* A retry replaces the previous result, whether queued or started during a failure toast. */
+    if ((unsigned)i < SH_MAX && sh.batch[i] &&
+        ((sh.job == JOB_INSTALL && sh.app == i) || sh_waits(i) >= 0))
+        sh.batch[i] = ALL_WAITING;
     sh_refresh();
     --sh.clicks;
     return 0;
 }
 
 static int sh_closed(void *ctx, event_t *event) {
-    sh.page = sh.strip = store_tabs(0, 0, 0, 0, 0), sh.rows = sh.armed = 0;
+    sh.page = sh.view = sh.strip = store_tabs(0, 0, 0, 0, 0), sh.rows = sh.armed = 0;
     return 0;
 }
 
 static const char *const sh_tabs[3] = { N_("Apps"), N_("Games"), N_("Themes") };
 #define SH_TABS (M1PLUS ? 2 : 3) /* M1 Plus: no Themes, as it has no theme picker */
+
+/* Map entry i's id, which a new list keeps: its app's or theme's, "\1" for Check for Updates and
+ * "\2" for Update All. */
+static const char *sh_key(int i) { return i == ROW_CHECK ? "\1" : i == ROW_ALL ? "\2" : sh_id(i); }
+
+/* The selected row (sh.kept), for sh_rows to select again once the rows are built: their app or
+ * theme by id, else where it was. None on a new tab (shelf_tab drops sh.view), so it starts at the
+ * top. */
+static void sh_keep(void) {
+    int r = sh.view ? widget_get_prop_int(sh.view, "_ringnav_index", -1) : -1;
+    if (r < 0 || r >= sh.rows) r = -1;
+    snprintf(sh.kept, sizeof sh.kept, "%s", r < 0 ? "" : sh_key(sh.map[r]));
+    sh.kept_at = r;
+}
 
 /* The rows: Check for Updates, Update All on Apps and Games while an app on either offers Update,
  * then the open tab's apps (sh_shown) or themes by name; built again when a job's end
@@ -1776,6 +2056,7 @@ static const char *const sh_tabs[3] = { N_("Apps"), N_("Games"), N_("Themes") };
  * job's end changes them. */
 static void sh_rows(void) {
     int map[SH_MAX + 2] = { ROW_CHECK }, n = 1, updates[3] = { 0, 0, 0 };
+    if (sh.rows >= 0) sh_keep(); /* not built again for a new list, whose check kept it (sh_wait) */
     for (int i = 0; i < shelf_n; ++i) updates[(int)apps[i].game] += sh_updatable(i);
     for (int i = TH_ROW; i < TH_ROW + shelf_tn; ++i) updates[2] += sh_updatable(i);
     if ((sh.updates = updates[0] + updates[1]) && sh.tab != 2) map[n++] = ROW_ALL; /* not themes' */
@@ -1788,9 +2069,14 @@ static void sh_rows(void) {
              --k)
             map[k] = map[k - 1], map[k - 1] = i;
     if (sh.page && (n != sh.rows || memcmp(map, sh.map, sizeof map))) {
+        int keep = sh.kept_at;
+        for (int r = 0; *sh.kept && r < n; ++r)
+            if (!strcmp(sh_key(map[r]), sh.kept)) keep = r;
+        /* First open (0) or a new list (-1). A check can replace the sheet until it ends. */
+        if (sh.rows <= 0 && sh.job != JOB_CHECK) icons_load();
         memcpy(sh.map, map, sizeof map);
-        sh.rows = 0;
-        widget_t *view = page_list(sh.page, sh.page, 0, tr("App Store"), n, 64);
+        sh.rows = sh.armed = 0; /* a removal confirmation belongs to the old row */
+        widget_t *view = sh.view = page_list(sh.page, sh.page, 0, tr("App Store"), n, 64);
         sh.strip = store_tabs(sh.page, view, sh_tabs, SH_TABS, shelf_tab);
         for (int r = 0; r < n; ++r) {
             int i = map[r];
@@ -1800,9 +2086,12 @@ static void sh_rows(void) {
                                         : i == ROW_ALL ? tr("Update All")
                                                        : sh_name(i),
                                         theme()->sep[0].n ? " " : "", sh_click);
+            if (i < SH_MAX && sh.icons[i]) widget_set_prop_int(sh.row[r], "_icon", sh.icons[i] - 1);
         }
         sh.rows = n;
+        if (keep > 0) ringnav_select(view, keep < n ? keep : n - 1, n);
     }
+    *sh.kept = 0, sh.kept_at = -1;
     store_tabs_set(sh.strip, sh.tab, updates);
     sh_refresh();
 }
@@ -1811,7 +2100,7 @@ static void sh_rows(void) {
  * in app_store.c). */
 void shelf_tab(int tab) {
     if (!sh.page || tab == sh.tab) return;
-    sh.tab = tab, sh.armed = 0;
+    sh.tab = tab, sh.armed = 0, sh.view = 0;
     sh_rows();
 }
 
@@ -1840,9 +2129,11 @@ int shelf_hold_restart(void) {
  * into place or writes its list and tag, or a remove deletes. Cancel ends a download at once, else
  * the step it is in, and never lands once moving starts: the job stops before placing or finishes.
  * Polled, not joined: the join is the UI thread's (sh_wait), which this may be. ponytail:
- * SH_SETTLE_MS a call, so a stalled job doesn't hold the end; one still placing then is cut. */
+ * SH_SETTLE_MS a call, so a stalled job doesn't hold the end; one still placing then is cut. The
+ * apps waiting go with it: each would start in its turn with the card gone, or behind the update's
+ * dialog. */
 void shelf_settle(void) {
-    sh.cancel = 1;
+    sh.cancel = 1, sh.waiting = sh.queued = 0;
     for (int k = 0; sh.running && k < SH_SETTLE_MS / 100; ++k) usleep(100000);
 }
 
@@ -1868,15 +2159,14 @@ int shelf_open(void *ctx, event_t *event) {
         free(list);
     }
     if (!shelf_tn) th_load(); /* so no theme's job runs */
+    int stale = !sh.job && (!sh.checked || now_ms_on(7) - sh.checked > SH_STALE_MS);
+    int online = stale && get_wifisignal() > 0;
+    if (online) sh_start(JOB_CHECK, 0); /* skip loading the old sheet just to hide it */
     sh_rows();
-    if (!sh.job && (!sh.checked || now_ms_on(7) - sh.checked > SH_STALE_MS)) {
-        if (get_wifisignal() > 0)
-            sh_start(JOB_CHECK, 0), sh_refresh();
-        else
-            /* once Smart Wi-Fi's link is up; a row pressed while it waits takes its place and acts
-             * on the list shown (an install fetches the list first), and the next open checks */
-            smart_hold(sh_check, 0, "apps_page");
-    }
+    if (stale && !online)
+        /* once Smart Wi-Fi's link is up; a row pressed while it waits takes its place and acts
+         * on the list shown (an install fetches the list first), and the next open checks */
+        smart_hold(sh_check, 0, "apps_page");
     return 0;
 }
 

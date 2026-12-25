@@ -123,9 +123,9 @@ def fw(library):
     if os.environ.get('Q2_FW_PSEUDO'):
         pseudo(loaded)
     yield loaded
-    unknown = loaded.unknown()
+    unknown = os.environ.get('Q2_FW_STRICT') and loaded.unknown()
     loaded.close()
-    if unknown and os.environ.get('Q2_FW_STRICT'):
+    if unknown:
         pytest.fail(f'unmocked stubs with no known return type: {", ".join(unknown)}')
 
 
@@ -287,16 +287,18 @@ def in_fork(test):
         read, write = os.pipe()
         child = os.fork()
         if not child:
-            failure = b''
+            # ctypes sends a mock's exceptions to this hook. The child exits before pytest collects them.
+            errors: list[str] = []
+            sys.unraisablehook = lambda e: errors.extend(traceback.format_exception(e.exc_type, e.exc_value, e.exc_traceback))
             try:
                 test(*args, **kwargs)
             except BaseException:
-                failure = traceback.format_exc().encode()
+                errors.append(traceback.format_exc())
             for fixture in (*args, *kwargs.values()):
                 if isinstance(fixture, host.Fw):
                     fixture.close()
-            os.write(write, failure)
-            os._exit(1 if failure else 0)
+            os.write(write, ''.join(errors).encode())
+            os._exit(1 if errors else 0)
         os.close(write)
         failure = b''
         try:
@@ -443,6 +445,12 @@ class Files:
         fw.mock('fw_rename', self.rename)
         fw.mock('fw_unlink', lambda path, *_: self.files.pop(C.string_at(path).decode(), None) and 0)
 
+    def access(self, path, *_):
+        if C.string_at(path).decode() in self.files:
+            return 0
+        self.errno()[0] = 2  # ENOENT
+        return -1
+
     def fopen(self, path, mode, *_):
         path, mode = C.string_at(path).decode(), C.string_at(mode).decode()
         if mode[:1] not in ('r', 'w', 'a'):  # glibc refuses a mode that names no access: EINVAL
@@ -494,11 +502,12 @@ class Files:
 class Card:
     """A card's files as a dict, written through: fopen creates the entry, fwrite appends to it, fclose is a flag.
     fail_rename, fail_sync, fail_close and fail_ferror make those calls fail; unlinked lists the paths removed.
-    A read open of a missing file fails with ENOENT; fail_open, an errno, fails every read open with it.
+    Missing names give ENOENT. Set fail_access or fail_open to an errno to fail every lookup or read open.
     access=False leaves fw_access to the test (games' listing asks the real one)."""
     def __init__(self, fw, files=None, access=True):
         self.files, self.open, self.unlinked = dict(files or {}), {}, []
         self.fail_rename = self.fail_sync = self.fail_close = self.fail_ferror = False
+        self.fail_access = 0
         self.fail_open, self.errno = 0, fw.fn('fw___errno_location', C.POINTER(C.c_int))
         for name in 'fopen fread fwrite fseek ftell rename unlink'.split():
             fw.mock('fw_' + name, getattr(self, name))
@@ -507,7 +516,13 @@ class Card:
         fw.mock('fw_fsync', lambda *_: self.fail_sync)
         fw.mock('fw_ferror', lambda *_: self.fail_ferror)
         if access:
-            fw.mock('fw_access', lambda path, *_: self.name(path) not in self.files)
+            fw.mock('fw_access', self.access)
+
+    def access(self, path, *_):
+        if not self.fail_access and self.name(path) in self.files:
+            return 0
+        self.errno()[0] = self.fail_access or 2  # ENOENT
+        return -1
 
     def name(self, path):
         return C.string_at(path).decode()
@@ -579,7 +594,7 @@ class Game(C.Structure):
     """addon.c's gm: the running card game."""
     _fields_ = [*((k, C.c_int) for k in 'pid sock eat audio'.split()), *((k, C.c_uint) for k in 'seen held term'.split()),
                 ('path', C.c_char * 48), ('swap', C.c_int), ('back', C.c_int), ('seek', C.c_int), ('dim', C.c_int), ('polled', C.c_uint), ('id', C.c_char * 16),
-                *((k, C.c_int) for k in 'view down native stock screen'.split()), ('vreq', C.c_char * 8), ('vsent', C.c_char * 16)]
+                *((k, C.c_int) for k in 'view down native stock screen out status'.split()), ('vreq', C.c_char * 8), ('vsent', C.c_char * 16)]
 
 
 # Fixtures and fakes the navigation, playback and player tests share.

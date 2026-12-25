@@ -11,6 +11,7 @@
 #define SD_OLD SD_ROOT "/Q2Pod"
 #define SD_APPS SD_POD "/apps"
 #define SD_STORE SD_POD "/store"
+#define STORE_ART SD_STORE "/icons" /* .png, .list: netupdate.c icons_fetch */
 #define SD_DATA SD_POD "/data"
 #define SD_THEMES SD_POD "/themes"
 #define OLD_THEMES SD_OLD "/themes"
@@ -29,8 +30,11 @@ static inline void card_mkdir(const char *dir) {
 typedef struct {
     const char *file, *tmp, *backup;
 } card_files;
+static inline int card_in_data(const card_files *paths) {
+    return !strncmp(paths->file, SD_DATA "/", sizeof SD_DATA);
+}
 static inline void data_parent(const card_files *paths) {
-    if (!strncmp(paths->file, SD_DATA "/", sizeof SD_DATA)) card_mkdir(SD_DATA);
+    if (card_in_data(paths)) card_mkdir(SD_DATA);
 }
 #define CARD_FILES(path, ext) { path, path ".tmp", path ext }
 static inline const card_files *card_ratings(void) {
