@@ -509,59 +509,61 @@ def heard(way, transport=None, level=100):
     p.run(0.05)
     return p
 
-# Control Device Volume can send 100/100 at every wheel step. The mixer must leave the converters
-# around a float filter even when both ends of the chain are the same integer format.
-for name, codec in [('gain.mp3', ['-b:a', '320k']), ('gain.flac', ['-sample_fmt', 's32', '-bits_per_raw_sample', '24'])]:
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'sine=f={TONE}:r=48000:d=5', '-af', 'volume=5.66', '-ac', '2',
-                    '-metadata', 'REPLAYGAIN_ALBUM_GAIN=-6.04 dB', '-metadata', 'REPLAYGAIN_TRACK_GAIN=-3.43 dB', *codec, aud/name], check=True)
-def mixed(name, mode, level, changes, way=1, transport=48000, eq=False):
-    p = heard(way, transport, level)
-    formats = set()
-    def watch(e):
-        # af_data.format on entry and the format negotiated into af_instance.data.
-        formats.add((e.r32(e.a(1) + 16), e.r32(e.r32(e.a(0) + 20) + 16)))
-    p.e.watch_fn(ps['play'] if eq else 0x45cbec, watch)
-    p.e.send_cmd('{mcl-replaygain\\%d}' % mode)
-    if eq: p.e.send_cmd('{mcl-seteq\\0|0|0|0|0|0|0|0|0|0|1}')
-    p.run(0.05)
-    p.song(name)
-    parts = []
-    for i, change in enumerate([None, *changes]):
-        formats.clear()
-        if change is not None: setvol(p, *change)
-        p.run(0.45 if i else 0.9)
-        assert formats == ({(29, 29)} if mode or eq else set()), (name, mode, change, formats)
-        pcm = p.e.pcm
-        assert (pcm.rate, pcm.ch, pcm.fmt, pcm.lost) == (transport, 2, 10 if name == 'gain.flac' else 2, 0)
-        data = written(pcm.chunks)
-        # The last 4096 frames are clear of any audio already filtered at the change.
-        parts.append(array.array('h' if pcm.fmt == 2 else 'i', data[-4096 * pcm.bytes():]))
-    return data, parts
+def software_volume():
+    # Control Device Volume can send 100/100 at every wheel step. The mixer must leave the converters
+    # around a float filter even when both ends of the chain are the same integer format.
+    for name, codec in [('gain.mp3', ['-b:a', '320k']), ('gain.flac', ['-sample_fmt', 's32', '-bits_per_raw_sample', '24'])]:
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'sine=f={TONE}:r=48000:d=5', '-af', 'volume=5.66', '-ac', '2',
+                        '-metadata', 'REPLAYGAIN_ALBUM_GAIN=-6.04 dB', '-metadata', 'REPLAYGAIN_TRACK_GAIN=-3.43 dB', *codec, aud/name], check=True)
+    def mixed(name, mode, level, changes, way=1, transport=48000, eq=False):
+        p = heard(way, transport, level)
+        formats = set()
+        def watch(e):
+            # af_data.format on entry and the format negotiated into af_instance.data.
+            formats.add((e.r32(e.a(1) + 16), e.r32(e.r32(e.a(0) + 20) + 16)))
+        p.e.watch_fn(ps['play'] if eq else 0x45cbec, watch)
+        p.e.send_cmd('{mcl-replaygain\\%d}' % mode)
+        if eq: p.e.send_cmd('{mcl-seteq\\0|0|0|0|0|0|0|0|0|0|1}')
+        p.run(0.05)
+        p.song(name)
+        parts = []
+        for i, change in enumerate([None, *changes]):
+            formats.clear()
+            if change is not None: setvol(p, *change)
+            p.run(0.45 if i else 0.9)
+            assert formats == ({(29, 29)} if mode or eq else set()), (name, mode, change, formats)
+            pcm = p.e.pcm
+            assert (pcm.rate, pcm.ch, pcm.fmt, pcm.lost) == (transport, 2, 10 if name == 'gain.flac' else 2, 0)
+            data = written(pcm.chunks)
+            # The last 4096 frames are clear of any audio already filtered at the change.
+            parts.append(array.array('h' if pcm.fmt == 2 else 'i', data[-4096 * pcm.bytes():]))
+        return data, parts
 
-def sample_peak(samples):
-    return max(map(abs, samples))
+    def sample_peak(samples):
+        return max(map(abs, samples))
 
-full, low = (100, 100), (45, 45)
-for name, mode, way, rate, eq in [('gain.mp3', 2, 1, 48000, False), ('gain.flac', 1, 1, 48000, False),
-                                  ('gain.flac', 2, 1, 96000, False), ('gain.mp3', 2, 2, 48000, False),
-                                  ('gain.mp3', 0, 1, 48000, True), ('gain.flac', 0, 1, 48000, False)]:
-    ref, loud = mixed(name, mode, 100, [None] * 3, way, rate, eq)
-    repeat, _ = mixed(name, mode, 100, [full] * 3, way, rate, eq)
-    assert any(ref) and repeat == ref, (name, mode, way, rate, eq)
-    _, steps = mixed(name, mode, 45, [full, low, full], way, rate, eq)
-    assert steps[1::2] == loud[1::2], (name, mode, way, rate, eq)
-    for i in (0, 2): assert 0.08 < sample_peak(steps[i]) / sample_peak(loud[i]) < 0.10, (name, mode, way, rate, eq, i)
+    full, low = (100, 100), (45, 45)
+    for name, mode, way, rate, eq in [('gain.mp3', 2, 1, 48000, False), ('gain.flac', 1, 1, 48000, False),
+                                      ('gain.flac', 2, 1, 96000, False), ('gain.mp3', 2, 2, 48000, False),
+                                      ('gain.mp3', 0, 1, 48000, True), ('gain.flac', 0, 1, 48000, False)]:
+        ref, loud = mixed(name, mode, 100, [None] * 3, way, rate, eq)
+        repeat, _ = mixed(name, mode, 100, [full] * 3, way, rate, eq)
+        assert any(ref) and repeat == ref, (name, mode, way, rate, eq)
+        _, steps = mixed(name, mode, 45, [full, low, full], way, rate, eq)
+        assert steps[1::2] == loud[1::2], (name, mode, way, rate, eq)
+        for i in (0, 2): assert 0.08 < sample_peak(steps[i]) / sample_peak(loud[i]) < 0.10, (name, mode, way, rate, eq, i)
 
-_, off = mixed('gain.mp3', 0, 100, [])
-_, on = mixed('gain.mp3', 2, 100, [(100, 0), (0, 100), (0, 0), (75, 25), (25, 75), full])
-album = sample_peak(on[0])
-assert 0.49 < album / sample_peak(off[0]) < 0.51  # the tagged gain is still applied
-# Balance can put just one channel at full gain or the two on opposite sides of the curve's knee.
-for part, pair in zip(on[1:], [(1, 0), (0, 1), (0, 0), (0.55, 0.05), (0.05, 0.55), (1, 1)]):
-    for c, want in enumerate(pair):
-        got = sample_peak(part[c::2])
-        assert (abs(got / album - want) < 0.01 if want else got == 0), (pair, c, got)
-print('Software volume, repeated and switched: ReplayGain and EQ keep float, the balance and mute hold, plain 24-bit returns intact.')
+    _, off = mixed('gain.mp3', 0, 100, [])
+    _, on = mixed('gain.mp3', 2, 100, [(100, 0), (0, 100), (0, 0), (75, 25), (25, 75), full])
+    album = sample_peak(on[0])
+    assert 0.49 < album / sample_peak(off[0]) < 0.51  # the tagged gain is still applied
+    # Balance can put just one channel at full gain or the two on opposite sides of the curve's knee.
+    for part, pair in zip(on[1:], [(1, 0), (0, 1), (0, 0), (0.55, 0.05), (0.05, 0.55), (1, 1)]):
+        for c, want in enumerate(pair):
+            got = sample_peak(part[c::2])
+            assert (abs(got / album - want) < 0.01 if want else got == 0), (pair, c, got)
+    print('Software volume, repeated and switched: ReplayGain and EQ keep float, the balance and mute hold, plain 24-bit returns intact.')
+
 
 ROUTES = (1, None), (1, 96000), (2, None)  # Bluetooth at AAC's and SBC's 48 kHz, at LDAC's 96 kHz; a USB DAC
 def out_rate(way, transport, name):
@@ -923,6 +925,7 @@ CASES = (
     exit_hold_reopen,
     trims_stay_open,
     crossfade_level,
+    software_volume,
     outputs_cold,
     bluetooth_rate,
     outputs_reopen,

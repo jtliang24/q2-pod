@@ -61,7 +61,8 @@ def held_request():
 
 
 # Night Listening (2.0.6) is not ported: the M1's player builds without its lift (peq_player.c's !M1PLUS block).
-NOT_PORTED = {'night_listening': "2.0.6 Night Listening (the M1's player has no lift)"}
+NOT_PORTED = {'night_listening': "2.0.6 Night Listening (the M1's player has no lift)",
+              'software_volume': "2.0.8 software volume keeps ReplayGain's and the EQ's float (MIXER_VOLUME needs V2.3's mixer_setvolume)"}
 CASES = (*(c for c in h.CASES if c.__name__ not in NOT_PORTED), usb_buffer, held_request)
 
 
