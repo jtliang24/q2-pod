@@ -476,6 +476,7 @@ demo	0x60dc18	0x4	hscroll_label_on_timer_tick	the load of $25 for the only call 
 demo	0x60dc1c	0x4	hscroll_label_on_timer_tick	the only call to widget_add_timer; tools/m1plus.py HSCROLL_LULL
 demo	0x60dc28	0x4	hscroll_label_on_timer_tick	`sw $2, 0x98($16)` (2nd of 2 such); patch/m1plus_offsets.inc HSCROLL_LOOP
 demo	0x60df94	0x4	sub_60debc	`addiu $6, $zero, 0x2` (1st of 3 such), before 1st of 5 calls to style_get_int, after "font_name"; patch/m1plus_offsets.inc NP_CAPS_PX
+demo	0x60e1b0	0x4	sub_60debc	`lw $2, 0x90($18)` (2nd of 3 such), after "focused"; patch/m1plus_nav_rows.c settings_row_rests
 demo	0x60e244	0x4	sub_60debc	the only call to widget_draw_text_in_rect, after "focused"; tools/m1plus.py M1PLUS_PORTS
 demo	0x616520	0x4	slide_menu_scroll_to	`lw $6, GOT[sub_610000]`, before the only call to widget_animator_on; tools/m1plus.py slide_menu_on_scroll_done
 demo	0x616538	0x4	slide_menu_scroll_to	the only call to widget_animator_start; tools/m1plus.py SLIDE_START
