@@ -135,7 +135,7 @@ to its [progress](m1plus-progress.md) section.
 | Now Playing's Show Status Bar, Fade Buttons and Coloured Background | 2.0.7 | `774da08e` | Planned. After the full-screen Centred. The M1 keeps one Now Playing row: Left, Centred and Centred 1.x |
 | Card themes' page dots, later pages, layout lock and `switch stock` | 2.0.7 | `f05286ad`, `4aed860a` | Planned. With the Theme Store |
 | V1.39 kana, pinyin, listing and row-copy speedups | 2.0.7 | `a2b88d64`, `122583bd`, `52e69400`, `999fa134` and others, `tools_fix_kana_combining_marks` | Planned. Only the sites whose code V2.3 shares with V1.39 |
-| Tidal's playback, subscription and album requests over https | 2.0.8 | `TIDAL_HTTP` (`2fbee896`) | Planned. First of 2.0.8's. V2.3 has the same three plain `http://` strings, at `0x754400`, `0x75475c` and `0x754f28`, each with room for the longer one. To check: a Tidal account |
+| Tidal's playback, subscription and album requests over https | 2.0.8 | `TIDAL_HTTP` (`2fbee896`) | Ported; device check pending. `TIDAL_HTTP_M1PLUS` makes V2.3's three `http://` addresses `https`. To check, with a Tidal account: sign in, open an album (its tracks list) and play a track |
 | Bluetooth volume keeping ReplayGain, EQ and Balance | 2.0.8 | `mixer_volume`, `MIXER_VOLUME`, `MIXER_WORDS` (`58687c14`) | Planned. Check V2.3's `mixer_setvolume` for the fault first: with ReplayGain and Control Device Volume on, a volume change could give a burst of loud, garbled audio |
 | Hi-Res's Artists and Albums views | 2.0.8 | `hires.c`, `HIRESVIEW` (`af17488f`), the Hi-Res row's hold menu | Planned. On the M1, Hi-Res opens V2.3's list of songs |
 | Show Both Ends' switch | 2.0.8 | `POD_TITLE_ENDS` (`44441c9b`) | Planned. With both ends of long titles (2.0.6) |

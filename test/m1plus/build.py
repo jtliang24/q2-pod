@@ -801,7 +801,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
                         M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
-                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT)
+                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # The local page uses the V2.3 painters, and the source page uses the shared host.
@@ -2343,6 +2343,14 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     site, before, after = FORMAT_MOUNT_M1PLUS
     assert words(site, 1) == (before,) and struct.unpack_from('<I', demo, fileoff(stock, site))[0] == after
     allowed.update(range(fileoff(stock, site), fileoff(stock, site) + 4))
+    # Tidal's API over https alone (TIDAL_HTTP_M1PLUS): each address is loaded for an snprintf of 255 bytes.
+    for (address, url), (size, load) in zip(TIDAL_HTTP_M1PLUS, ((0x5166e4, 0x5166fc), (0x519420, 0x519448), (0x51e064, 0x51e098))):
+        off, end = fileoff(stock, address), fileoff(stock, address) + len(url) + 6
+        assert words(size, 1) == (0x240500ff,) and words(load, 1) == (0x24c60000 | address & 0xffff,)  # li $a1; addiu $a2
+        assert stock[off:end] == b'http' + url + bytes(2) and demo[off:end] == b'https' + url + b'\0'
+        assert stock[end:end+16] == demo[end:end+16]  # the string after it is stock's
+        allowed.update(range(off, end))
+    assert stock.count(b'http://api.tidal.com') == len(TIDAL_HTTP_M1PLUS) and b'http://api.tidal.com' not in demo
     off, size = PDR_M1PLUS  # .pdr, past every LOAD segment, ships zeroed
     assert demo[off:off+size] == bytes(size) and any(stock[off:off+size])
     assert all(p[1]+p[4] <= off for _, p in segments(stock) if p[0] == 1)

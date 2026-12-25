@@ -983,11 +983,17 @@ M1PLUS_PORTS = {
 #   GLYPH_ADDED and PIXEL_LEAVES: raster.c's, left out with its hooks (M1PLUS_UNPORTED_SOURCES);
 #   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's library and queue speed-ups again,
 #     none of their code pinned on V2.3;
-#   TIDAL_HTTP: V2.3's three plain http requests are at 0x754400, 0x75475c and 0x754f28 (docs/m1plus-unported.md);
 #   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround:
 #     unported with their settings rows (docs/m1plus-unported.md);
 #   Q2WLAN and WLAN_ON, patch_msc_remove, the clock module's cs43131_shutdown: V1.39's kernel modules; the M1's are another SoC's;
 #   STARTUP (q2startup): Startup Screen is unported, so BOOT_HOOK and LOGO_HOOK find no BOOT_PICK and pass over it.
+# build.py's TIDAL_HTTP at V2.3's strings (2.0.8): getTidalSubscriptionInfo, tidalAlbumDetailThd and
+# tidal_trackurl_thread ask over plain http with the login token in their headers. Each string has a NUL to spare before
+# the next and is snprintf'd into 255 bytes; httpRequest (0x4f7244), as for its https requests, checks no certificate.
+TIDAL_HTTP_M1PLUS = ((0x754400, b'://api.tidal.com/v1/users/%u/subscription'),
+                     (0x75475c, b'://api.tidal.com/v1/albums/%u/tracks?offset=%d&limit=%d&countryCode=%s'),
+                     (0x754f28, b'://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL'
+                                b'&audioquality=%s'))
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.3 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
 # the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
@@ -2544,6 +2550,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(patched[at+12:at+20] == b'mnt/mmc\0', "the System Update's folder (0x756c28) overwritten")
     check((0x74ef2c + 0x8000) >> 16 == (fmt + 0x8000) >> 16, "Format's mount lines are on two GOT pages")  # one lw, its addiu
     patch_word(patched, *FORMAT_MOUNT_M1PLUS, "Format mounts the new volume for card apps")
+    for address, url in TIDAL_HTTP_M1PLUS:  # build.py's TIDAL_HTTP loop
+        at = fileoff(patched, address)
+        size = len(url) + 6
+        check(patched[at:at+size] == b'http' + url + bytes(2), f'Unexpected Tidal address at {address:#x}')
+        patched[at:at+size] = b'https' + url + bytes(1)
     # The iPod UI's private entries and the event ids its code reads (m1plus_ipod.json), as V2.3 has them.
     for name, original in m1plus_ipod.AUDIT['private_prologues'].items():
         check(M1PLUS_PRIVATE_FUNCTIONS[name] == syms[name] and
