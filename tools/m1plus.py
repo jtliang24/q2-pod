@@ -610,6 +610,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # jal ringnav_hscroll_lull; its bnez on loop (lbu 0x7a) becomes b, so a label that doesn't loop holds its end too.
         'HSCROLL_LULL': ((0x60dc18, 0x8f99a840, None), (0x60dc1c, 0x0320f809, 'ringnav_hscroll_lull')),
         'HSCROLL_ONCE': ((0x60db5c, 0x14400025, 0x10000025),),
+        # 2.0.6's HSCROLL_DRAW at V2.3's twin: hscroll_label's paint (0x60debc) has one draw, a jalr
+        # widget_draw_text_in_rect (lw $t9 pinned) that its ellipsis and plain paths share; it becomes jal
+        # ringnav_marquee_text (marquee.c).
+        'HSCROLL_DRAW': ((0x60e230, 0x8f99d100, None), (0x60e244, 0x0320f809, 'ringnav_marquee_text')),
         # 1.9.4's LOCK_DARK_CALL at V2.3's twin: screen_action (0x4e7630) with 0 ends in bal disable_fb (0x4e7514), as
         # V1.39's (0x5059f0); it becomes jal lockscreen_dark, which clears the framebuffer first while the lock screen
         # is on (screensaver_mode) and no lock window is up (lockscreen_pageflag).
@@ -716,6 +720,7 @@ CALL_SITE_PURPOSES = {
     'DIALOG_CLOSE': "a modal dialog's close skips one already gone",
     'HSCROLL_LULL': 'a scrolling label holds at its start',
     'HSCROLL_ONCE': 'a single pass holds its end',
+    'HSCROLL_DRAW': 'both ends of a long title',
     'TIMEZONES': 'the extra time zones',
     'BT_SERVICE': 'Bluetooth: Receive Audio off sends',
     'CARD_UMOUNTS': "Standby's and USB storage's unmount waits for the card",
@@ -759,8 +764,6 @@ M1PLUS_PORTS = {
     'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is at 0x4cfd90"),
     'tools_fix_kana_combining_marks': ('unported', "2.0.7: a name's combining kana marks closed up in one pass; "
                                                    "V2.3 keeps its own loop, whose text is the same"),
-    'HSCROLL_DRAW': ('unported', "2.0.6: a long title's two ends before it scrolls; V2.3's hscroll_label draws "
-                                 'through a jalr at 0x60e244'),
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
                                             '(2.0.6) and refreshes a page that another Now Playing covered'),
@@ -961,7 +964,7 @@ M1PLUS_PORTS = {
 #   GLOBALS g_standbyflag and g_savepower_mode: V2.3's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
-# 2.0.6's (BT_TRACK, BT_RECEIVE_OPEN and HSCROLL_DRAW are unported
+# 2.0.6's (BT_TRACK and BT_RECEIVE_OPEN are unported
 # above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
 # M1PLUS_CONFIG_EDITS):
 #   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.

@@ -230,7 +230,7 @@ def theme(s, out):
         shots.append((step('theme-second', [boot.KNOB_DOWN]), 110))
         step('appearance-back', boot.CHEVRON)
         shots.append((step('appearance-focus', [boot.KNOB_UP]), 38))
-        shots.append((step('appearance-end', [boot.KNOB_DOWN] * 6), 398))
+        shots.append((step('appearance-end', [boot.KNOB_DOWN] * 7), 398))
         # Theme fits in its viewport. System's longer list exercises the
         # same mapped rows after an actual scroll, with its final row fully in view.
         step('system-back', boot.CHEVRON)

@@ -8266,8 +8266,8 @@ for only_focus,want,stepped in ((1,7,False),(0,None,True)):
 # own hscroll_label code, run from the image: start, its delay (V2.3's: the hook's own timer), tick, step, lull and stop.
 # A label shows its offset while it runs; stopped, stock paints its start with the ellipsis ('rest').
 if 'hscroll_label_start' in HOOKS:
-    def hscroll_machine():
-        m=Machine(); m.widget_timers=True
+    def hscroll_machine(cls=Machine):
+        m=cls(); m.widget_timers=True
         for name in ('hscroll_label_start','hscroll_label_stop','hscroll_label_set_xoffset'): m.handlers.pop(syms[name])
         m.mock('widget_invalidate'); return m
     XOFF=0x8c if is_m1plus else 0x90  # the label's offset (hscroll_label_set_xoffset)
@@ -8370,15 +8370,63 @@ if 'hscroll_label_start' in HOOKS:
     # passes, then rests on its start; it stops as the selection moves or the screen darkens; a title
     # that fits or stock scrolls by itself is left alone; in a table's pool, a new row in the same
     # widget counts as a move.
-    def marquee_list(over=True,only_focus=1):
-        m=hscroll_machine(); m.marquee=True; w,es=m.page_list(4,height=192,extent=192,name='folder_page')
+    def marquee_list(over=True,only_focus=1,cls=Machine):
+        m=hscroll_machine(cls); m.marquee=True; w,es=m.page_list(4,height=192,extent=192,name='folder_page')
         labels=[]
         for e in es:
             t=hscroll_label(m,text_w=300 if over else 150,loop=0,only_focus=only_focus); m.nodes[e]['children']=[t]; m.word(t+O['W_PARENT'],e); labels.append(t)
         m.call(); m.paint(w,gap=0)
         return m,w,labels
     from build import HSCROLL_DRAW
-    if is_m1plus: not_ported("2.0.6 a long label's both ends while it runs (HSCROLL_DRAW: V2.3's sites not pinned)")
+    if is_m1plus:
+        # Both ends of a long title (ringnav_marquee_text; test/fw/test_nav_lists.py has the Q2's cases): V2.3's own paint
+        # (0x60debc), run from the image, draws through HSCROLL_DRAW. A character is 10 px, the box the label's less
+        # V2.3's 2 px margins, and the last draw left the canvas centred.
+        site_patched('HSCROLL_DRAW')
+        class TitleMachine(Machine):
+            def __init__(self,patched=True):
+                super().__init__(patched); self.handlers[syms['widget_draw_text_in_rect']]='draw_title'; self.char_px=10
+            def hook(self,u,address,size,unused):
+                if self.handlers.get(address)!='draw_title': return super().hook(u,address,size,unused)
+                sp=u.reg_read(UC_MIPS_REG_SP); w,c,text,n=[u.reg_read(r) for r in REGS]
+                self.drawn.append((''.join(chr(self.get(text+4*i)) for i in range(n)),self.get(sp+20),self.get(c+O['CANVAS_ALIGN_H'])))
+                self.returns(0,clobber=True)
+        def title_machine(ends,patched=True):
+            m=TitleMachine(patched); m.config.update({} if ends is None else {'TITLEENDS':ends}); return m
+        def draw_title(m,t,text,box,align=None):
+            at=m.wide_string(text); style=m.alloc(); canvas=m.alloc(); m.word(canvas+0x30,1); m.word(canvas+O['CANVAS_ALIGN_H'],1)
+            m.word(t+0x40,at); m.word(t+0x38,len(text)); m.word(t+O['W_W'],box+4); m.word(t+0x60,style)
+            if align is not None: m.style_ints[(style,'text_align_h')]=align
+            m.drawn=[]; m.call(address=0x60debc,args=(t,canvas,0,0),gap=0)
+            assert ''.join(chr(m.get(at+4*i)) for i in range(len(text)))==text and m.get(t+O['HSCROLL_TEXT_W'])==10*len(text)
+            (drawn,)=m.drawn; return drawn
+        def title(m,only_focus=1,dots=1):
+            t=hscroll_label(m,text_w=0,only_focus=only_focus); m.byte(t+0x7c,dots); return t
+        long='Song from the long album Remastered'; LEFT=O['ALIGN_H_LEFT']
+        for text,box,want in ((long,150,'Song\u2026Remastered'),('Symphony recorded in Paris Live',130,'Symphony\u2026Live'),
+                              ('  \u591c\u66f2 played in Paris Live    ',70,'\u591c\u66f2\u2026Live'),('abcdefghij.flac',90,'abcd\u2026flac')):
+            m=title_machine('1'); assert draw_title(m,title(m),text,box)==(want,0,LEFT),text
+        passed()
+        # A preview is drawn with the label's own alignment, as text that fits is: its style's (W_ASTYLE) text_align_h.
+        for align in (LEFT,1,3):
+            m=title_machine('1'); assert draw_title(m,title(m),long,150,align)==('Song\u2026Remastered',0,align),align
+        passed()
+        # Off (no key, or any value but 1): the text whole, V2.3's end dots. V2.3's own draw is the same.
+        for ends in (None,'0','2','x'): m=title_machine(ends); assert draw_title(m,title(m),long,150)==(long,1,1),ends
+        m=title_machine('1',patched=False); assert draw_title(m,title(m),long,150)==(long,1,1); passed()
+        # Text that fits, a label that isn't only_focus (a second line), and one V2.3 asks no dots for (the Library's and
+        # Streaming's rows, the info page's lines) draw as V2.3's.
+        for kw,box in ((dict(),350),(dict(only_focus=0),150),(dict(dots=0),150)):
+            got=[]
+            for patched in (True,False): m=title_machine('1',patched); got.append(draw_title(m,title(m,**kw),long,box))
+            assert got[0]==got[1] and got[0][0]==long,(kw,box,got)
+        passed()
+        # The selected row's title: the preview (off: the dots) through its hold, the whole text once it moves.
+        for ends,want in (('1',('Song\u2026Remastered',0,LEFT)),(None,(long,1,LEFT))):
+            CONFIG.update({'TITLEENDS':ends} if ends else {}); m,w,labels=marquee_list(cls=TitleMachine); CONFIG.clear(); t=labels[m.selected(w)]; m.byte(t+0x7c,1); m.advance(1)
+            assert m.get(t+O['HSCROLL_TIMER']) and shown(m,t)=='start' and draw_title(m,t,long,150)==want,ends
+            m.advance(hold+100); assert shown(m,t)=='moving' and draw_title(m,t,long,150)==(long,0,LEFT),ends
+        passed()
     else:
         for _,call in HSCROLL_DRAW:
             assert struct.unpack_from('<I',demo,fileoff(demo,call))[0]==jal(payload_syms['ringnav_marquee_text'])
@@ -25306,11 +25354,14 @@ else:  # M1 Plus (ipod-ui 4.3): in upstream's main_order, V2.3's Brightness and 
     m,rows,texts,icons,click=settings_page('display',NAMES['VIEW_DISPLAY'],stock_rows=4,sub=1)
     # Home Screen (2.0.7: Layout, Shortcut, Show Folder and Show Streaming), Status Bar and Now Playing open their own
     # pages
-    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home Screen','Status Bar','Now Playing','Reduce Motion'] and texts()[0]=='Theme: Minimal'
+    assert [t.split(':')[0] for t in texts()]==['Theme','Light Mode','Accent','Home Screen','Status Bar','Now Playing','Reduce Motion','Show Both Ends'] and texts()[0]=='Theme: Minimal'
     for i,sub in ((3,DISPLAY_HOME),(4,DISPLAY_STATUS),(5,DISPLAY_PLAYING)):
         assert row_click(m,rows[i])==(payload_syms['display_open'],sub),i
         assert click(i)==[] and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0
-    assert icons[:7]==['sset_display']*3+['pset_covermode','sset_display','pset_covermode','sset_display'],icons
+    assert icons[:8]==['sset_display']*3+['pset_covermode','sset_display','pset_covermode','sset_display','sset_display'],icons
+    # Show Both Ends (Q2POD TITLEENDS), off until turned on.
+    assert switch_image(m,rows[7])=='switch_off' and click(7)==[(1,'Q2POD','TITLEENDS')] and switch_image(m,rows[7])=='switch_on'
+    assert click(7)==[(0,'Q2POD','TITLEENDS')] and switch_image(m,rows[7])=='switch_off'
     # Reduce Motion (Q2POD REDUCEMOTION), off until turned on: on, the windows already open lose their hints, the M1's
     # Now Playing close hint with them (motion_cut); a window without one gains none.
     top=m.top; open_np=m.node('window','playing_page'); plain=m.node('window','wifi_page')
@@ -27700,7 +27751,7 @@ if is_m1plus:
                  'YEAROLD','LOCKCLOCK','ARTISTAZ','HOLDRETURN','BIGLIBRARY','PLAYLISTCF','SCANDURATIONS','CFPOSITION','HIDESTREAM',
                  'HIDEFOLDER','REMINDDAILY','HIDEAPPS','HIDEGAMES','HIDESTORE','HIDEHIRES','CFARTLOG','CFDUPALBUMS','CFDUPSONGS',
                  'SAMPLERATE','HIDEGENRES','HIDEERA','HIDERATINGS','HIDEADDED','HIDERECENT','HIDEPLAYED','HIDELONG','HIDEPODCASTS',
-                 'HIDEAUDIOBOOKS','HIDESCROBBLES','HIDEFAV','REDUCEMOTION','KNOB','KNOBDIR')),
+                 'HIDEAUDIOBOOKS','HIDESCROBBLES','HIDEFAV','REDUCEMOTION','TITLEENDS','KNOB','KNOBDIR')),
              *(('IPOD',k,n) for k,n in (('ACCENT',15),('HOME',3),('BATTERY',4),('THEME',2),('ROUNDED',2),('LIGHT',3),('KEEPLIT',2),
                                         ('NPCENTRED',3),('KEYTONEHP',2),('SCRUBSINGLE',2),('TIMETITLE',3),('STATUSBAR',4),('SHOWQ2POD',2),
                                         ('ACCENT_R',256),('ACCENT_G',256),('ACCENT_B',256),
@@ -27741,12 +27792,13 @@ if is_m1plus:
         assert m.files[M1_CONFIG]==config and set(m.files)=={'/proc/mounts',M1_CONFIG,M1_BACKUP}
         return m.files[M1_BACKUP]
     def m1_backup(values):
-        """The file for {key: value}, its checksum taken here: every section and key in order, then the slots."""
+        """The file for {key: value}, its checksum taken here: every section and key in order, then the slots, and two
+        zero bytes after an odd count of them (the struct's padding, which the checksum leaves out)."""
         h=2166136261
         for section,key,_ in M1_KEYS:
             for text in (f'[{section}]',key): h=(fnv1a(text.encode(),h)*16777619)&0xffffffff
         slots=b''.join(struct.pack('<H',values[k]+1 if k in values else 0) for _,k,_ in M1_KEYS)
-        return b'M1S1'+struct.pack('<I',fnv1a(slots,h))+slots
+        return b'M1S1'+struct.pack('<I',fnv1a(slots,h))+slots+bytes(-len(slots)%4)
     def m1_sections(text):
         """config.ini's lines by section."""
         out,at={},None
@@ -27783,7 +27835,7 @@ if is_m1plus:
 if is_m1plus:
     # Export: the model's magic, one slot a key, and no volume, network, account or name in it.
     assert m1_export(M1_PREFS+M1_LOCAL)==data
-    assert data[:4]==b'M1S1' and len(data)==160 and not any(s in data for s in (b'private',b'someone',b'123ABC',b'alpha',b'some text'))
+    assert data[:4]==b'M1S1' and len(data)==164 and not any(s in data for s in (b'private',b'someone',b'123ABC',b'alpha',b'some text'))
     # Other values of everything that stays on the player: the same file.
     local=M1_PREFS
     for old,new in ((b'\nVOLUME=35',b'\nVOLUME=12'),(b'\nGAIN=1',b'\nGAIN=0'),(b'EQMODE=4',b'EQMODE=2'),(b'WIFI=1',b'WIFI=0'),(b'QUALITY=3',b'QUALITY=0'),
@@ -27835,7 +27887,7 @@ if is_m1plus:
     for why,bad in (("The Q2's magic",b'Q2S1'+data[4:]),('A Q2 export',bytes(q2)),('A Q2 export renamed',b'M1S1'+bytes(q2[4:])),
                     ('No magic',bytes(4)+data[4:]),('No header',data[8:]),('Empty',b''),('A header alone',data[:8]),('A byte short',data[:-1]),
                     ('A slot short',data[:-2]),('A byte over',data+b'\0'),('A word over',data+bytes(4)),('Text',M1_PREFS)): refused(bad,why)
-    for at in range(len(data)): refused(data[:at]+bytes([data[at]^1])+data[at+1:],at)
+    for at in range(8+2*len(M1_KEYS)): refused(data[:at]+bytes([data[at]^1])+data[at+1:],at)
     passed()
     for _,k,n in M1_KEYS: refused(m1_backup({k:n}),k)
     for k,v in (('NIGHTK',1900),('NIGHTK',2050),('XFADESEC',0),('RESUMEMIN',15),('RESUMEMIN',22),('NIGHTFROM',1260),('LIGHTUNTIL',99),

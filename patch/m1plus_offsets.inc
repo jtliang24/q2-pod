@@ -1084,7 +1084,7 @@ extern unsigned char m1_return_latch;
 #define FF_GRACE_MS 1000
 #define UI_FF_WAIT_MS 3000
 
-#define W_ASTYLE M1_UNPORTED
+#define W_ASTYLE 0x60 /* widget_update_style reads it at 0x66a994 */
 #define ALIGN_H_LEFT 2 /* stock's align_h_t, in a style's text_align_h */
 #define TABLE_LOAD_DATA M1_UNPORTED
 #define SLANT_FAR 224

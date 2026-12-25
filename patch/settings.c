@@ -422,7 +422,7 @@ static const struct {
              { &hide_lib[14], "HIDEFAV" },
              { M1PLUS ? 0 : &st.night_listening, M1PLUS ? 0 : "NIGHTLISTEN" },
              { &reduce_motion, "REDUCEMOTION" },
-             { &title_ends, M1PLUS ? 0 : "TITLEENDS" },
+             { &title_ends, "TITLEENDS" },
              { &keyboard[0], M1PLUS ? 0 : "KBRUSSIAN" },
              { &keyboard[1], M1PLUS ? 0 : "KBFULL" },
              { &keyboard[2], M1PLUS ? 0 : "KBWHEEL" },

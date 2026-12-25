@@ -2083,6 +2083,21 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x60d994, 1) == (0x8c840024,) and m1plus_inc('TIMER_CTX') == 0x24 and words(0x60d9c0, 1) == (0xac600098,)
     assert words(0x60d9bc, 1)[0] == branch(0x04110000, 0x60d9bc, 0x60d8d4) and words(0x60d934, 1)[0] == branch(0x04110000, 0x60d934, hs)
     assert 'ringnav_hscroll_start' in ps and 'ringnav_hscroll_lull' in ps
+    # 2.0.6's both ends of a long title (marquee.c ringnav_marquee_text, HSCROLL_DRAW): that label's paint (0x60debc) draws
+    # through one jalr to widget_draw_text_in_rect(w, canvas, text 0x40, length 0x38, rect, ellipsis at 0x14($sp)), where
+    # both its paths meet: with the ellipsis 1 (the ellipses flag 0x7c), or 0 by a branch from 0x60e350. The ellipsis path
+    # sets no alignment, so the preview takes the style's: the style is the widget's 0x60, as widget_update_style reads it
+    # and the paint passes it to style_get_int for text_align_h.
+    assert pic_gp(stock, 0x60debc) == M1PLUS_GP and words(0x60e1c0, 1) == (0x9242007c,)
+    assert words(0x60e224, 1) == (0x24020001,) and words(0x60e22c, 1) == (0xafa20014,) and words(0x60e350, 2) == (0x1000ffb7, 0xafa00014)
+    assert got(0x60e230) == stock_syms['widget_draw_text_in_rect'] and words(0x60e230, 3) == (0x8f99d100, 0x02202825, 0xafb70010)
+    assert words(0x60e23c, 4) == (0x02002025, 0x8e070038, 0x0320f809, 0x8e060040)
+    astyle = m1plus_inc('W_ASTYLE')
+    assert astyle == 0x60 and words(stock_syms['widget_update_style'] + 0x14, 1) == (0x8c840000 | astyle,)
+    assert got(0x60e2e8) == stock_syms['style_get_int'] and words(0x60e2e0, 1) == (0x8e040000 | astyle,)
+    assert stock[fileoff(stock, got(0x60e2e4) + half(0x60e2f0)):].startswith(b'text_align_h\0')
+    assert words(stock_syms['canvas_set_text_align'] + 0x1c, 1) == (0xac850000 | m1plus_inc('CANVAS_ALIGN_H'),)
+    assert words(0x60e164, 1) == (0xe6400000 | m1plus_inc('HSCROLL_TEXT_W'),) and words(0x60e318, 1) == (0x8e450000 | m1plus_inc('HSCROLL_XOFFSET'),)
     # 1.7.0's slide motion (m1plus_nav_home_step.inc home_step): a carousel's knob step takes the theme's step or
     # Cover Flow step row, fast within HOME_FAST_WINDOW_MS. V2.3's slide_menu_scroll_to (0x616478) creates its animator
     # as widget_animator_scroll_create(w, 200, 0, 8) and keeps it at SLIDE_ANIMATOR (0xb8): the M1's themes' rows give
