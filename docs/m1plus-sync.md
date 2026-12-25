@@ -195,7 +195,9 @@ release, or at once after a structural step.
      rewrites (`jal()`, `self.returns()`) can stay out. New cases land unguarded where upstream put
      them: the suite run on M1 names those that need a guard. A case for code the M1 doesn't run, or one that needs V1.32 code,
      goes behind its hook or site (`if 'NAME' in HOOKS`) with a `not_ported` line. Then run the copies
-     on a fresh M1 build: they find the rest.
+     on a fresh M1 build: they find the rest. The M1's `patch.py` is one file: for it, `suitemerge.py`
+     joins upstream's `q2emu.py` and `scenarios/` in case order. While fixing it, `GAPS_FROM` and
+     `GAPS_TO` (`gaprun.py`) run a range of its lines; the gate runs it whole.
    - **A conflict in a doc** takes upstream's text. The M1 docs are the `m1plus-*.md` files. `README.md`
      is the fork's own front page, so its conflicts keep ours; read upstream's changes to it for
      anything the M1 section should say. An upstream PR of the port takes upstream's README back.

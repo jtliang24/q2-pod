@@ -6,9 +6,10 @@ The copies in test/m1plus/ guard upstream's cases behind a hook or site (`if 'NA
 re-indents them, so `git merge-file` makes each guarded section a conflict. This merge matches lines by
 their text alone: each hunk of upstream's diff (OLD_BASE's test/SUITE.py to TAG's) goes where its lines
 are in the copy, at the copy's indentation there. A hunk whose lines the copy changed or moved is
-printed instead, for a hand merge. The copy is rewritten in place; run the suite on a fresh M1 build
-after (docs/m1plus-sync.md)."""
-import difflib, pathlib, subprocess, sys
+printed instead, for a hand merge. The M1's patch.py is one file, so for `patch` upstream's is joined first:
+test/q2emu.py, then test/scenarios/ in patch.py's order (its layout from 2.0.8). The copy is rewritten in
+place; run the suite on a fresh M1 build after (docs/m1plus-sync.md)."""
+import ast, difflib, pathlib, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -16,6 +17,21 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 def show(ref, path):
     return subprocess.run(['git', '-C', ROOT, 'show', f'{ref}:{path}'], check=True, capture_output=True,
                           text=True).stdout.splitlines(True)
+
+
+def upstream(ref, suite):
+    """ref's test/SUITE.py; for patch, the files it runs as one, without their docstrings and q2emu imports."""
+    lines = show(ref, f'test/{suite}.py')
+    if suite != 'patch': return lines
+    names = next(ast.literal_eval(n.value) for n in ast.parse(''.join(lines)).body
+                 if isinstance(n, ast.Assign) and n.targets[0].id == 'SCENARIOS')
+    out = show(ref, 'test/q2emu.py')
+    for name in names:
+        lines = show(ref, f'test/scenarios/{name}.py')
+        first = ast.parse(''.join(lines)).body[0]
+        at = first.end_lineno if isinstance(first, ast.Expr) else 0
+        out += [l for l in lines[at:] if l.strip() != 'from q2emu import *']
+    return out
 
 
 def indent(line):
@@ -56,7 +72,7 @@ if __name__ == '__main__':
     if len(sys.argv) != 4: sys.exit(__doc__)
     old, tag, suite = sys.argv[1:]
     copy = ROOT/'test/m1plus'/f'{suite}.py'
-    base, theirs = show(old, f'test/{suite}.py'), show(tag, f'test/{suite}.py')
+    base, theirs = upstream(old, suite), upstream(tag, suite)
     merged, manual = merge(copy.read_text().splitlines(True), base, theirs)
     copy.write_text(''.join(merged))
     for i1, i2, j1, j2 in manual:

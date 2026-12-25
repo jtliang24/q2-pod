@@ -37,7 +37,7 @@ def run(path, g, boot_line, gaps):
     for node, text, name in keys(source):
         if node.lineno <= boot_line:
             continue
-        if node.lineno < int(os.environ.get('GAPS_FROM', 0)) and 'passed()' in text and not isinstance(node, (ast.FunctionDef, ast.ClassDef)):  # debugging one check: skip the earlier ones
+        if not int(os.environ.get('GAPS_FROM', 0)) <= node.lineno < int(os.environ.get('GAPS_TO', 1 << 30)) and 'passed()' in text and not isinstance(node, (ast.FunctionDef, ast.ClassDef)):  # debugging one check: skip the others
             continue
         if node.lineno == int(os.environ.get('GAPS_TRACE', 0)): trail.clear()
         if os.environ.get('GAPS_PC') and not patched and 'Machine' in g:  # keep each call's last instructions
