@@ -2106,7 +2106,7 @@ m=guarded(StartMachine); m.word(ps['press_natural'],2); m.site(); m.word(ps['pre
 assert m.stock==['xf:player_start'] and m.site()==STOCK and m.at()==0  # a real pick's start mutes, and clears the mark it isn't for
 print('Start: a natural start on the jack skips demo\'s mute and sleep and marks the word; everything else keeps stock\'s')
 
-# Now Playing's Delete Song on a playlist's queue (M1 Plus): V2.3's own delete_playqueue_file takes every local queue's
+# Now Playing's Delete Song on a playlist's or Favourites' queue (M1 Plus): V2.3's own delete_playqueue_file takes every local queue's
 # track out of the library (deleteMusicFromMusicDb), a playlist's too; its call is m1_delete_playing (CALL_SITES
 # PLAYLIST_DELETE). Run whole, through V2.3's own SQL (toolsDeleteDbTable) on the tables its create statements make.
 if is_m1plus:
@@ -2123,13 +2123,13 @@ if is_m1plus:
             self.install([(n,CARD+n.strip(),'Album',disc,1,*cue) for n,cue in SONGS.items()],1)
             if db is None:
                 db=sqlite3.connect(':memory:',isolation_level=None)
-                for table,auto in (('songtable',True),('playlist',False)):
+                for table,auto in (('songtable',True),('myfav',True),('playlist',False)):
                     db.execute(next(c for c in CREATE if ('AUTOINCREMENT' in c)==auto)%table)
-                for table,cd in (('songtable',0),('playlist',0),('playlist',1),('playlist',2)):
+                for table,cd in (('songtable',0),('myfav',0),('playlist',0),('playlist',1),('playlist',2)):
                     if table=='playlist': self.insert(db,table,cd,'/',f'list {cd}')  # the playlist's own row
                     for name,(start,end) in SONGS.items(): self.insert(db,table,cd,CARD+name.strip(),name,start,end)
             self.db=db
-            self.handlers.pop(syms['deleteMusicFromPlaylist'],None)  # V2.3's own, as deleteMusicFromMusicDb's
+            for name in ('deleteMusicFromPlaylist','deleteMusicFromFav'): self.handlers.pop(syms[name],None)  # V2.3's own
             for name in ('stop_player','mclGetPlayPos','remove_file','toolsClearDeqItem','start_playqueue','toolsGetMusicInfo',
                          'mclGetCueFlag','strdup@GLIBC_2.0','strcpy@GLIBC_2.0','strlen@GLIBC_2.0','snprintf@GLIBC_2.0',
                          'memset@GLIBC_2.0','sqlite3_exec','sqlite3_close','sqlite3_free'):
@@ -2165,7 +2165,7 @@ if is_m1plus:
         def rows(self):
             """Each table's songs as (cd_num, filename); the playlists' own rows aside."""
             return {t:sorted((r[0],r[1]) for r in self.db.execute(f"select cd_num,filename from {t} where fileurl!='/'"))
-                    for t in ('songtable','playlist')}
+                    for t in ('songtable','myfav','playlist')}
         def delete(self,ticked=0):
             """V2.3's Delete Song, the track at MCL_POS: what the tables lost, and the queue's names."""
             before=self.rows(); self.removed=[]; names=self.names(); pos=self.current()
@@ -2212,6 +2212,15 @@ if is_m1plus:
         at=m.fn('playback_queue_insert',m.get(syms['mcl_pdeqplaylist']),m.deque([add]),0)
         row=m.items(m.get(syms['mcl_pdeqplaylist']))[at]; assert signed(m.get(row+O['REC_DISC']))==-1; m.word(O['MCL_POS'],at)
         got=m.delete(ticked); assert got==({'songtable':[(0,'a.flac')]} if ticked else {}) and not m.changed(),(ticked,got); checks+=1
+    # Favourites' queue: the favourite goes, and with the file the library's row; playlists keep theirs. Also after a
+    # restart's restore.
+    for restart in (False,True):
+        for ticked in (0,1):
+            for at,name in enumerate(SONGS):
+                m=DeleteMachine(cls=0xf00a,disc=1); m.word(O['MCL_POS'],at)
+                if restart: m=restored(m,0xf00a,at)
+                got=m.delete(ticked); want={'myfav':[(0,name)],**({'songtable':[(0,name)]} if ticked else {})}
+                assert got==want and not m.changed(),(restart,ticked,name,got); checks+=1
     # A saved playlist number without the M1's mark is an earlier release's, whose card_tags may have written a disc
     # over it: the queue restores with none, so only the queue loses the song. Saved again, it stays without one.
     def type_word(files): return struct.unpack_from('<I',files['/mnt/data/ringnav-queue'],52)[0]
@@ -2235,5 +2244,5 @@ if is_m1plus:
         for ticked in (0,1):
             m=DeleteMachine(cls=cls,disc=1); got=m.delete(ticked)
             assert got=={'songtable':[(0,"it's b.flac")]} and not m.changed(),(cls,ticked,got); checks+=1
-    print("Delete Song: a playlist's queue loses the song from its playlist, an album's from the library")
+    print("Delete Song: a playlist's queue loses the song from its playlist, Favourites' from the favourites, an album's from the library")
 print(f'{checks} advanced playback/wheel MIPS checks passed')

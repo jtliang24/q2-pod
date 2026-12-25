@@ -1492,13 +1492,18 @@ static void rotate_rows(void *queue, unsigned at, unsigned left, unsigned right)
 #define PLAYLIST_QUEUE 0xff13
 #if M1PLUS
 extern int coverflow_delete_song(void *, void *); /* the hooked deleteMusicFromMusicDb */
+#define FAVOURITES_QUEUE 0xf00a
 /* V2.3's delete_playqueue_file, unlike V1.39's, takes every local queue's track out of the
- * library, a playlist's included. Its call comes here (CALL_SITES PLAYLIST_DELETE), with its
- * "Also delete source file" choice in remove: a playlist's queue loses the song from the playlist,
- * and from the library only when the file goes too. A row with no number (-1) names none. */
+ * library, a playlist's and Favourites' included. Its call comes here (CALL_SITES
+ * PLAYLIST_DELETE), with its "Also delete source file" choice in remove: a playlist's queue loses
+ * the song from the playlist, Favourites' from the favourites, and either from the library only
+ * when the file goes too. A playlist row with no number (-1) names none. */
 void m1_delete_playing(void *r, int remove) {
-    if (M(MCL_TYPE) == PLAYLIST_QUEUE) {
-        if (I(r, REC_DISC) >= 0) {
+    int type = M(MCL_TYPE);
+    if (type == PLAYLIST_QUEUE || type == FAVOURITES_QUEUE) {
+        if (type == FAVOURITES_QUEUE)
+            deleteMusicFromFav(r);
+        else if (I(r, REC_DISC) >= 0) {
             deleteMusicFromPlaylist(r);
             playlist_art_changed();
         }
