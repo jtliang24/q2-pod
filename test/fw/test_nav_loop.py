@@ -215,7 +215,7 @@ def jpeg(w, h, marker=0xc0, bits=8, parts=3, before=b'', tag=b''):
 
 def jpeg_size(fw, data):
     block = C.create_string_buffer(data, len(data) or 1)
-    return fw.fn('system__jpeg_size', C.c_uint, C.c_void_p, C.c_uint)(block, len(data))
+    return fw.fn('jpeg_size', C.c_uint, C.c_void_p, C.c_uint)(block, len(data))
 
 
 @pytest.mark.parametrize('w, h', [(320, 375), (375, 320), (1, 1), (0xffff, 0xffff)])
@@ -706,13 +706,13 @@ def test_the_cards_volume_is_its_largest_partition(fw, parts, dev):
 
 
 @pytest.mark.parametrize('fails, mounted, gone, tries', [(0, 1, 0, 1), (99, 0, 0, 1), (3, 1, 0, 4), (99, 1, 3, 3),
-                                                        (99, 1, 0, 20)])
-def test_standby_unmount_retries_then_remounts_read_only_and_detaches(fw, fails, mounted, gone, tries):
+                                                        (99, 1, 0, 20), (0, 2, 0, 2), (3, 2, 0, 5)])
+def test_the_cards_unmount_retries_then_remounts_read_only_and_detaches(fw, fails, mounted, gone, tries):
     """A sync, then stock's command each 100 ms while the card is still in /proc/mounts (gone: the try it leaves
     after), up to 20 tries; then the holders' record, the read-only remount, a sync and umount -l, whose result is
-    returned."""
+    returned. mounted: two are partitions of one size, the second over the first, and a try takes off one."""
     mounts = Mounts(fw, Files(fw), mounted)
-    log, left = [], [fails]
+    log, left, layers = [], [fails], [mounted]
     def system(cmd, *_):
         cmd = C.string_at(cmd).decode()
         log.append(cmd)
@@ -720,11 +720,15 @@ def test_standby_unmount_retries_then_remounts_read_only_and_detaches(fw, fails,
             left[0] -= 1
             if fails - left[0] == gone:
                 mounts.set(False)
-            return int(left[0] >= 0)
+            if left[0] >= 0:
+                return 1
+            layers[0] -= 1
+            mounts.set(layers[0] > 0)
+            return 0
         return 7 if cmd == 'umount -l /mnt/mmc' else 0
     fw.mock('fw_system', system)
     fw.mock('fw_usleep', lambda us, *_: log.append(us))
-    result = fw.fn('ringnav_standby_umount', C.c_int, C.c_char_p)(b'umount /mnt/mmc')
+    result = fw.fn('ringnav_card_umount', C.c_int, C.c_char_p)(b'umount /mnt/mmc')
     expect = ['sync'] + [x for i in range(tries) for x in ([100000] if i else []) + ['umount /mnt/mmc']]
     if tries < 20:
         assert log == expect and result == 0
@@ -733,6 +737,72 @@ def test_standby_unmount_retries_then_remounts_read_only_and_detaches(fw, fails,
         busy, remount, sync, detach = log[len(expect):]
         assert 'q2-card-busy' in busy and remount == 'mount -o remount,ro /mnt/mmc 2>>/mnt/data/q2-card-busy'
         assert (sync, detach) == ('sync', 'umount -l /mnt/mmc')
+
+
+@pytest.mark.parametrize('usb', [2, 0], ids=['usb-storage', 'standby'])
+def test_an_upload_that_starts_writing_during_the_unmount_is_ended(fw, usb):
+    """One past q2cgi's card check when ringnav_usbmode ended the others: its head starts only now, and would write on
+    under the computer. Standby's unmount ends no upload."""
+    mounts = Mounts(fw, Files(fw), True)
+    log, uploads = [], [1]
+    def system(cmd, *_):
+        cmd = C.string_at(cmd).decode()
+        log.append(cmd)
+        if cmd == 'killall -q head':
+            uploads.clear()
+        if cmd == 'umount /mnt/mmc' and uploads:
+            return 256
+        if cmd.startswith('umount '):
+            mounts.set(False)
+        return 0
+    fw.mock('fw_system', system)
+    fw.mock('fw_usleep', lambda us, *_: log.append(us))
+    fw.var('g_usblink_status', C.c_ubyte).value = usb
+    assert fw.fn('ringnav_card_umount', C.c_int, C.c_char_p)(b'umount /mnt/mmc') == 0 and not mounts.mounted
+    if usb:
+        assert log == ['sync', 'umount /mnt/mmc', 'killall -q head', 100000, 'umount /mnt/mmc']  # its page cleans up in the wait
+    else:
+        assert log.count('umount /mnt/mmc') == 20 and log[-1] == 'umount -l /mnt/mmc' and 'killall -q head' not in log
+
+
+@pytest.mark.parametrize('end', ['busy', 'mounted', 'removed', 'idle', 'writer', 'standby'])
+def test_only_a_reader_outlasting_usb_storage_needs_another_mount(fw, end):
+    """A detached read-only volume refuses the usual read-write mount until its last reader closes."""
+    clock, usb = Clock(fw), fw.var('g_usblink_status', C.c_ubyte)
+    fw.var('g_backlight_status', C.c_ubyte).value = 1
+    card = Card(fw, {'/proc/partitions': PARTS + b' 179 1 204800 mmcblk4p1\n 179 2 2147245056 mmcblk4p2\n'})
+    mounts, tries = Mounts(fw, card), []
+
+    def system(cmd, *_):
+        cmd = C.string_at(cmd)
+        if cmd == b'umount /mnt/mmc' and end != 'idle':
+            return 256
+        if cmd.startswith(b'mount -o remount,ro') and end == 'writer':
+            return 256
+        if cmd.startswith(b'umount '):
+            mounts.set(False)
+        if cmd.startswith(b'q2mount '):
+            tries.append(cmd)
+            if len(tries) == 1:
+                return 256  # still held on the first poll after disconnect
+            mounts.set(True)
+        return 0
+    fw.mock('fw_system', system)
+    usb.value = 0 if end == 'standby' else 2
+    assert fw.fn('ringnav_card_umount', C.c_int, C.c_char_p)(b'umount /mnt/mmc') == 0
+    card.files['/tmp/mmc_add'] = b''
+    logo_poll(fw)
+    assert not mounts.mounted and not tries
+    if end == 'mounted':
+        mounts.set(True)  # stock's mount worked
+    if end == 'removed':
+        del card.files['/tmp/mmc_add']
+    for state in (3, 0, 0):  # USB exit, unplugged, then another poll after the successful retry
+        usb.value = state
+        clock.now += O['CHARGE_POLL_MS']
+        logo_poll(fw)
+    assert tries == ([b'q2mount /dev/mmcblk4p2'] * 2 if end == 'busy' else [])
+    assert mounts.mounted == (end in ('mounted', 'busy'))
 
 
 # The card's copy of the ratings (docs/internals.md#ratings).
@@ -1191,6 +1261,120 @@ def test_a_failed_ratings_replacement_keeps_the_old_copy_and_retries(fw, failed)
     fw.mock('fw_rename', lib.card.rename)
     assert lib.run() and lib.copy() == RC_HEADER + b'song\t3\t/mnt/mmc/a.flac\t\n' + RC_END
     assert lib.card.files[RC_FILE + '.1'] == original
+
+
+@pytest.mark.parametrize('path', [RC_FILE, '/mnt/mmc/.ratings.tsv'])
+@pytest.mark.parametrize('restore', [True, False], ids=['restore', 'restore-refused'])
+def test_a_failed_sync_of_the_rotated_ratings_copy_preserves_it_for_retry(fw, path, restore):
+    original = RC_HEADER + b'x\n' * 5
+    backup = path + '.1'
+    lib = Library(fw, {path: original, RC_MINE: fnv_mine(original)})
+    lib.song(b'/mnt/mmc/a.flac')
+    lib.rate(b'/mnt/mmc/a.flac', 3)
+    card, synced = lib.card, []
+
+    def sync(fd, *_):
+        if card.open[fd][0] == backup:
+            synced.append((card.files.get(path), card.files.get(backup)))
+            if len(synced) == 1:
+                card.fail_rename = not restore  # the move back can fail too
+                return -1
+            if not restore and len(synced) == 2:
+                return -1  # renames work again, but the backup still won't sync
+        return 0
+
+    fw.mock('fw_fileno', lambda f, *_: f)
+    fw.mock('fw_fsync', sync)
+    assert lib.run() and synced == [(None, original)]
+    assert not card.open and path + '.tmp' not in card.files
+    assert card.files[RC_MINE] == fnv_mine(original)
+    assert card.files[path if restore else backup] == original
+    assert (backup if restore else path) not in card.files
+
+    card.fail_rename = False
+    if not restore:
+        assert lib.run() and synced == [(None, original)] * 2
+        assert not card.open and path not in card.files and path + '.tmp' not in card.files
+        assert card.files[backup] == original and card.files[RC_MINE] == fnv_mine(original)
+
+    assert lib.run()
+    shorter = RC_HEADER + b'song\t3\t/mnt/mmc/a.flac\t\n' + RC_END
+    assert card.files[path] == shorter and card.files[backup] == original
+    assert card.files[RC_MINE] == fnv_mine(shorter)
+    assert synced == [(None, original)] * (2 if restore else 3)
+
+
+def test_the_ratings_copy_is_synced_under_its_final_name(fw):
+    lib = Library(fw)
+    lib.song(b'/mnt/mmc/a.flac')
+    lib.rate(b'/mnt/mmc/a.flac', 3)
+    card, log = lib.card, []
+
+    def rename(old, new, *_):
+        log.append(('rename', C.string_at(new).decode()))
+        return card.rename(old, new)
+
+    fw.mock('fw_fileno', lambda f, *_: f)
+    fw.mock('fw_fsync', lambda fd, *_: log.append(('fsync', card.open[fd][0])) or 0)
+    fw.mock('fw_rename', rename)
+    assert lib.run() and lib.copy() != RC_HEADER
+    at = log.index(('rename', RC_FILE))
+    assert ('fsync', RC_FILE + '.tmp') in log[:at] and log[at + 1] == ('fsync', RC_FILE)
+
+
+class MineFaults:
+    """A read error (EIO) at the open of RC_MINE, while bad; every other file as Files has it."""
+    def __init__(self, lib):
+        self.lib, self.bad = lib, True
+        lib.fw.mock('fw_fopen', self.fopen)
+        lib.fw.mock('fw_access', lib.card.access)
+
+    def fopen(self, path, mode, *_):
+        if self.bad and C.string_at(path) == RC_MINE.encode() and b'r' in C.string_at(mode):
+            self.lib.card.errno()[0] = 5
+            return 0
+        return self.lib.card.fopen(path, mode)
+
+    def polls(self, n):
+        for _ in range(n):
+            self.lib.clock.now += 5000
+            self.lib.poll()
+
+
+def rated_and_cleared(fw):
+    """A song rated and copied to the card, then its rating cleared, before the next copy."""
+    path, lib = b'/mnt/mmc/a.flac', Library(fw)
+    lib.song(path)
+    lib.rate(path, 3)
+    assert lib.run() and b'a.flac' in lib.copy()
+    lib.rate(path, 0)
+    return lib, lib.listen_key(record(lib.keep, path))
+
+
+def test_a_cleared_rating_stays_cleared_when_the_copys_record_cant_be_read(fw):
+    """Without its record the card's copy passes for another Q2's, whose ratings are taken in."""
+    lib, key = rated_and_cleared(fw)
+    was, faults = lib.copy(), MineFaults(lib)
+    faults.polls(2)
+    assert lib.kept(0, key) == 0 and lib.copy() == was and not lib.rc().db and not lib.card.open
+    faults.bad = False
+    assert lib.run() and lib.kept(0, key) == 0 and b'a.flac' not in lib.copy()
+
+
+def test_a_copys_record_that_stays_unreadable_is_set_aside_at_the_third_try_in_a_row(fw):
+    lib, _ = rated_and_cleared(fw)
+    faults = MineFaults(lib)
+    faults.polls(2)
+    faults.bad = False
+    assert lib.run()
+    faults.bad = True
+    lib.rate(b'/mnt/mmc/a.flac', 4)
+    faults.polls(2)
+    assert RC_MINE + '.bad' not in lib.card.files  # the read between starts the count again
+    faults.polls(1)
+    assert RC_MINE + '.bad' in lib.card.files
+    faults.bad = False
+    assert lib.run() and b'a.flac' in lib.copy()
 
 
 @pytest.mark.parametrize('error', ['open', 'read', 'close'])
@@ -2867,7 +3051,8 @@ def test_the_wheel_moves_the_selection_a_row_a_tick(fw, keys):
 class Land(C.Structure):  # coverflow_land.c's land, the landing's state
     _fields_ = [('from_', C.c_int * 4), ('to', C.c_int * 3), ('len', C.c_int), ('travel', C.c_int), ('out_at', C.c_int),
                 ('out_ms', C.c_int), ('np_at', C.c_int), ('np_ms', C.c_int), ('shelf', C.c_void_p), ('l_back', C.c_void_p),
-                ('l_front', C.c_void_p), ('paper', C.c_uint), ('win', C.c_void_p), ('art', C.c_void_p),
+                ('l_front', C.c_void_p), ('paper', C.c_uint), ('l_top', C.c_int), ('flat', C.c_int),
+                ('inset', C.c_void_p), ('win', C.c_void_p), ('art', C.c_void_p),
                 ('frame', C.c_void_p), ('top', C.c_void_p), ('back', C.c_void_p), ('front', C.c_void_p),
                 ('timer', C.c_uint), ('at', C.c_uint), ('t0', C.c_uint), ('path', C.c_uint), ('row', C.c_int),
                 ('ms', C.c_int), ('got', C.c_int), ('veil', C.c_int), ('box', C.c_int * 4)]
@@ -3309,6 +3494,105 @@ def test_the_wheel_over_the_keyboard_and_centre_over_the_volume_stay_stocks(fw, 
     assert keys(KEY_NEXT) == 0  # the volume
     ui.window('volume_dialog', 'dialog')
     assert keys(KEY_CENTER, 1000) == 0  # stock's screen off
+
+
+def typing(fw, on=1, edit='search_edit', name='kb_default_t9'):
+    Config(fw, KBWHEEL=on)
+    ui = Ui(fw)
+    ui.window('search_dialog', 'dialog')
+    search_edit(fw, ui, edit)
+    kb = ui.window(name, 'keyboard')
+    panel = kb.add(W(ui, 'pages', 'panel', active=0))
+    for page, rows in [('lower', ['. abc def del', 'ghi jkl mno shift', 'pqrs tuv wxyz action', 'sym 123 space']),
+                       ('symnum', ['1 2 3 del', '4 5 6 0', '7 8 9 action', '. abc space'])]:
+        group = panel.add(W(ui, 'clip_view', page))
+        for row in rows:
+            line = group.add(W(ui, 'view'))
+            for key in row.split():
+                line.add(W(ui, 'button', key, w=68, h=60))
+    fw.fn('kb_cursor', None, C.c_void_p)(kb.p)
+    return ui, kb, panel
+
+
+def test_wheel_typing_wraps_each_row_and_centre_uses_the_keys_own_click(fw, keys):
+    ui, kb, panel = typing(fw)
+    canvas = Canvas(fw)
+    focus = fw.var('kb_focus', C.c_void_p)
+    assert focus.value == kb.find(b'.').p
+    fw.fn('kb_wheel_paint', None, C.c_void_p, C.c_void_p)(focus.value, canvas.p)
+    assert 'canvas_fill_rect' in canvas.drawn and canvas.fill() == 0xff123456
+    sequence = [KEY_NEXT, KEY_CENTER, KEY_CENTER, KEY_CENTER, KEY_PLAY, KEY_CENTER, KEY_RETURN, KEY_PREV,
+                KEY_PREV, KEY_CENTER, KEY_RETURN, KEY_CENTER, KEY_NEXT, KEY_CENTER, KEY_PLAY, KEY_CENTER]
+    for key in sequence:
+        assert keys(key, 100) == STOP
+    assert ui.clicks == [(word, EVT_CLICK) for word in (b'abc', b'abc', b'abc', b'jkl', b'del', b'space', b'sym', b'.')]
+    assert not screen_offs(fw) and not fw.calls('input_method_request')
+    assert len(fw.calls('stock_keyup_trampoline')) == sum(k not in (KEY_PLAY, KEY_RETURN) for k in sequence)
+    # Touch and wheel page changes both go through the panel, including a direct jump to numbers.
+    panel.ints[b'active'] = 1
+    ui.emit(panel, O['EVT_VALUE_CHANGED'])
+    assert keys(KEY_CENTER) == STOP and ui.clicks[-1] == (b'1', EVT_CLICK)
+    assert keys(KEY_PLAY) == STOP and keys(KEY_CENTER) == STOP and ui.clicks[-1] == (b'4', EVT_CLICK)
+
+
+def test_wheel_typing_reaches_only_live_pinyin_candidates_and_returns_to_the_keypad(fw, keys):
+    ui, kb, panel = typing(fw)
+    focus = fw.var('kb_focus', C.c_void_p)
+    strip = kb.add(W(ui, 'candidates', 'candidates', w=100))
+    syllable = strip.add(W(ui, 'button', 'ni', text='ni', w=40))
+    hanzi = strip.add(W(ui, 'button', 'choice', text='你', x=80, w=40))
+    strip.add(W(ui, 'button', 'unused', text='old')).visible = 0
+    panel.children[0].name = b'chinese'
+    ui.emit(panel, EVT_VALUE_CHANGED)
+    assert keys(KEY_RETURN) == STOP and focus.value == syllable.p
+    assert keys(KEY_PREV) == STOP and focus.value == hanzi.p and strip.ints[b'xoffset'] == 20
+    assert keys(KEY_NEXT) == STOP and focus.value == syllable.p and strip.ints[b'xoffset'] == 0
+    assert keys(KEY_NEXT) == STOP and keys(KEY_CENTER) == STOP
+    assert ui.clicks == [(b'choice', EVT_CLICK)] and focus.value == kb.find(b'.').p
+    assert keys(KEY_RETURN) == STOP and focus.value == syllable.p
+    ui.emit(kb, O['EVT_POINTER_UP_BEFORE'])  # a tap can replace the suggestions
+    assert focus.value == kb.find(b'.').p
+    assert keys(KEY_RETURN) == STOP and keys(KEY_NEXT) == STOP
+    hanzi.visible = 0
+    assert keys(KEY_CENTER) == STOP and len(ui.clicks) == 1
+    syllable.set_text('')
+    assert keys(KEY_RETURN) == STOP and focus.value == kb.find(b'sym').p
+
+
+@pytest.mark.parametrize('on, name', [(0, 'kb_default_t9'), (2, 'kb_default_t9'), (1, 'other_keyboard')])
+def test_wheel_typing_needs_a_saved_opt_in_and_the_shared_keyboard(fw, keys, on, name):
+    ui, kb, panel = typing(fw, on, name=name)
+    assert keys(KEY_NEXT) == 0 and keys(KEY_CENTER) == STOP and not ui.clicks
+    assert keys(KEY_RETURN) == STOP and fw.calls('input_method_request')
+
+
+def test_wheel_typing_only_while_frontmost_and_lit(fw, keys):
+    ui, kb, panel = typing(fw)
+    ui.window('volume_dialog', 'dialog')
+    assert keys(KEY_CENTER) == 0 and not ui.clicks
+    ui.top = kb
+    lit = fw.var('g_backlight_status', C.c_ubyte)
+    lit.value = 0
+    keys(KEY_NEXT)
+    keys(KEY_PLAY)
+    assert len(fw.calls('stock_keyup_trampoline')) == 3
+    lit.value = 1
+    assert keys(KEY_CENTER) == STOP and ui.clicks == [(b'.', EVT_CLICK)]
+    ui.emit(kb, O['EVT_DESTROY'])
+    assert not fw.var('kb_focus', C.c_void_p).value
+    assert keys(KEY_NEXT) == 0  # even if a new window reuses the old address
+    assert keys(KEY_CENTER) == STOP and len(ui.clicks) == 1
+
+
+@pytest.mark.parametrize('edit', ['search_edit', EDIT_NAME, 'playlist_name'])
+def test_wheel_typing_hold_return_closes_the_edit_and_keeps_the_page(fw, keys, edit):
+    ui, kb, panel = typing(fw, edit=edit)
+    assert keys(KEY_RETURN) == STOP and not fw.calls('input_method_request')
+    C.c_ubyte.from_address(O['RETURN_RELEASE_LATCH']).value = 1
+    assert fw.fn('compact_now_playing', C.c_int)() == 0
+    assert len(fw.calls('input_method_request')) == 1
+    assert not fw.calls('navigator_back_to_home') and not fw.calls('navigator_to')
+    assert bool(fw.calls('widget_set_text_utf8')) == (edit == EDIT_NAME)
 
 
 def test_a_key_stock_takes_is_stocks_and_ends_the_run(fw, keys, st):

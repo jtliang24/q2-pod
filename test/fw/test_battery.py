@@ -166,6 +166,42 @@ def test_the_history_survives_a_power_off(q2):
     assert q2.rows() == [(NOON, 60), (NOON + 600, 59), (NOON + 2700, 58)]
 
 
+@pytest.mark.parametrize('restart', [False, True])
+def test_a_refused_history_write_recovers_on_the_next_drop_and_exports_after_reboot(fw, q2, restart):
+    fw.var('g_time24h_flag', C.c_ubyte).value = 1
+    q2.poll(60)
+    q2.poll(59, minutes=10)
+    original = q2.files.files[RECORD]
+    q2.files.fail_rename = True
+    attempts = len(fw.calls('fw_rename'))
+    q2.poll(58, minutes=10)
+    assert [C.string_at(a[1]) for _, a in fw.calls('fw_rename')[attempts:]] == [RECORD.encode()]
+    assert q2.files.files[RECORD] == original
+    assert q2.log().endswith('58% | 12:20\n')
+
+    if restart:
+        q2.reboot()  # only the first two samples reached flash
+    q2.files.fail_rename = False
+    q2.poll(57, minutes=10)
+    rows = [(NOON, 60), (NOON + 600, 59)]
+    if not restart:
+        rows.append((NOON + 1200, 58))
+    assert q2.rows() == rows + [(NOON + 1800, 57)]
+
+    q2.reboot()
+    q2.poll(57)
+    q2.files.files['/proc/mounts'] = MOUNTS
+    page = Page(fw)
+    page.open()
+    page.tap(0)
+    expected = '11 Nov 2026\n60% | 12:00\n59% | 12:10\n'
+    if not restart:
+        expected += '58% | 12:20\n'
+    assert page.toasts == ['Saved to battery-log.txt']
+    assert q2.files.files[LOG] == (expected + '57% | 12:30\n').encode()
+    assert LOG + '.tmp' not in q2.files.files
+
+
 def test_a_charge_while_powered_off_starts_again(q2):
     q2.poll(30)
     q2.reboot()
@@ -473,8 +509,23 @@ def test_an_export_the_card_refuses_leaves_no_temporary_file(fw, q2):
     q2.files.fail_rename = True
     page.open()
     page.tap(0)
-    assert page.toasts == ["Couldn't save"] and LOG not in q2.files.files
-    assert [C.string_at(a[0]).decode() for _, a in fw.calls('fw_unlink')] == [LOG + '.tmp']
+    assert page.toasts == ["Couldn't save"] and not {LOG, LOG + '.tmp'} & set(q2.files.files)
+
+
+@pytest.mark.parametrize('fails', [False, True])
+def test_an_export_says_saved_once_the_log_is_on_the_card_under_its_name(fw, q2, fails):
+    """The toast is when the card comes out: the log's first cluster and size are written with its new name's inode,
+    which only a sync under that name does at once."""
+    q2.poll(99)
+    page = Page(fw)
+    q2.files.files['/proc/mounts'] = MOUNTS
+    page.open()
+    events = []
+    rename = fw.fn('fw_rename', C.c_int, C.c_char_p, C.c_char_p)
+    fw.mock('fw_fsync', lambda *_: events.append(('sync', LOG in q2.files.files)) or -(fails and LOG in q2.files.files))
+    page.tap(0)
+    assert events == [('sync', False), ('sync', True)] and q2.files.files[LOG] == q2.log().encode()
+    assert page.toasts == ["Couldn't save" if fails else 'Saved to battery-log.txt']
 
 
 def test_every_row_takes_the_wheel(fw, q2):
@@ -492,8 +543,8 @@ def lit(fw, on):
     fw.var('g_backlight_status', C.c_ubyte).value = on
 
 
-@pytest.mark.parametrize('interrupted', [False, True])
-def test_the_charge_poll_updates_battery_history_for_the_current_target(fw, st, q2, interrupted):
+@pytest.mark.parametrize('interruption', [None, 'discharging', 'replug'])
+def test_the_charge_poll_updates_battery_history_for_the_current_target(fw, st, q2, interruption):
     lit(fw, 1)
     cable = fw.var('g_usbdet_value', C.c_ubyte)
     level = fw.var('fw_ctx_g_power_capacity', C.c_int)
@@ -503,6 +554,9 @@ def test_the_charge_poll_updates_battery_history_for_the_current_target(fw, st, 
     poll = fw.fn('system__charge_poll', None)
     Config(fw, CHARGELIMIT=b'1')
     cable.value = 1
+    if interruption == 'replug':
+        fw.mock('stock_usb_detect_trampoline', lambda *_: cable.value)
+        fw.fn('ringnav_usb_config', C.c_int)()
     page = Page(fw)
     page.open()
     for pct in (70, 71, 72):
@@ -514,17 +568,35 @@ def test_the_charge_poll_updates_battery_history_for_the_current_target(fw, st, 
     q2.now += 5
     poll()
     assert 'About 28 min to 100%' in page.texts.values() and RECORD not in q2.files.files
-    if interrupted:
+    if interruption == 'discharging':
         fw.mock('toolsGetChargeStatus', lambda *_: -1)
         page.texts.clear()
         q2.now += 5
         poll()
         assert 'Unplug to start' in page.texts.values() and RECORD not in q2.files.files
+    if interruption == 'replug':
+        # USB saw both edges, but the UI still sees a charging cable and the same level.
+        detect = fw.fn('ringnav_usb_detect', C.c_int)
+        for connected in (0, 1):
+            cable.value = connected
+            detect()
+        page.texts.clear()
+        q2.now += 1
+        poll()
+        assert not st('charge_once').value and 'Unplug to start' in page.texts.values()
+        level.value = 73
+        q2.now += 60
+        poll()
+        assert not any('min to' in text for text in page.texts.values())
+        level.value = 74
+        q2.now += 60
+        poll()
+        assert 'About 6 min to 80%' in page.texts.values() and RECORD not in q2.files.files
     builds = len(page.lists)
     cable.value = 0
     q2.now += 5
     poll()
-    assert page.captions[0] == 'Export Log' and q2.rows() == [(q2.now, 72)]
+    assert page.captions[0] == 'Export Log' and q2.rows() == [(q2.now, 74 if interruption == 'replug' else 72)]
     assert len(page.lists) == builds + 1
 
 

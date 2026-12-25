@@ -195,7 +195,9 @@ release, or at once after a structural step.
      rewrites (`jal()`, `self.returns()`) can stay out. New cases land unguarded where upstream put
      them: the suite run on M1 names those that need a guard. A case for code the M1 doesn't run, or one that needs V1.32 code,
      goes behind its hook or site (`if 'NAME' in HOOKS`) with a `not_ported` line. Then run the copies
-     on a fresh M1 build: they find the rest.
+     on a fresh M1 build: they find the rest. The M1's `patch.py` is one file: for it, `suitemerge.py`
+     joins upstream's `q2emu.py` and `scenarios/` in case order. While fixing it, `GAPS_FROM` and
+     `GAPS_TO` (`gaprun.py`) run a range of its lines; the gate runs it whole.
    - **A conflict in a doc** takes upstream's text. The M1 docs are the `m1plus-*.md` files. `README.md`
      is the fork's own front page, so its conflicts keep ours; read upstream's changes to it for
      anything the M1 section should say. An upstream PR of the port takes upstream's README back.
@@ -329,3 +331,4 @@ stay flat or fall.
 | Merge step to upstream 2.0.5 (Dec 19) | 2.0.5 (`0d1c7bc9`) | +5,540/−1,987 over 103 upstream files, from +5,514/−1,987 at 2.0.4. The lyric tap and the Q2 queue menu's reset add their seams. V0D5m's payload is 929,416 B ([progress](m1plus-progress.md#upstream-205-sync)). |
 | Merge step to upstream 2.0.6 (Dec 21) | 2.0.6 (`078df863`) | +5,584/−2,017 over 103 upstream files, from +5,540/−1,987 at 2.0.5. Mono Audio's row form, the Pinned App guard and the Knob rows' move to the end of the POD enum add their seams. V0DKm's payload is 981,144 B ([progress](m1plus-progress.md#upstream-206-sync)). |
 | Merge step to upstream 2.0.7 (Dec 22) | 2.0.7 (`8f8246c3`) | +5,702/−2,090 over 104 upstream files, from +5,584/−2,017 over 103 at 2.0.6. The M1's Bluetooth rows move to `m1plus_nav_btrows.c`, and Now Playing's page name and layout count become names (`NP_PAGE_BAR`, `NP_LAYOUTS`). V0DQm's payload is 990,952 B ([progress](m1plus-progress.md#upstream-207-sync)). |
+| Merge step to upstream 2.0.8 (Dec 25) | 2.0.8 (`3e91ffef`) | +6,134/−2,156 over 115 upstream files, from +6,040/−2,091 over 113 after the unported queue's round 2. The guards for the stereo stage, the keyboard rows and Hi-Res's views add their seams. V0IUm's payload is 1,036,936 B ([progress](m1plus-progress.md#upstream-208-sync)). |

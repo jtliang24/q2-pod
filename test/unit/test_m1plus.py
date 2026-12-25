@@ -85,8 +85,8 @@ def test_m1_q2cgi_guards_the_m1s_update_bin():
     found = re.search(rb'^firmware\(\) \{.*?^\}$', out, re.M | re.S)
     assert found
     guard = found[0]  # test/m1plus/build.py runs it
-    assert b'update.tar' not in guard and guard.count(b'update.bin|update.bin.part)') == 1
-    assert guard.count(b'"$CARD/update.bin" "$CARD/update.bin.part"') == 1
+    assert b'update.tar' not in guard and guard.count(b'update.bin|update.bin.part|q2remote.key|q2remote.key.part)') == 1
+    assert guard.count(b'for h in update.bin update.bin.part q2remote.key q2remote.key.part;') == 1
 
 
 def test_m1_q2cgi_wants_the_q2s_guard():

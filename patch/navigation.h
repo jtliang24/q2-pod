@@ -33,6 +33,15 @@ typedef struct {
     int rows, y;
 } position_t;
 
+/* AWTK's glyph_t (16 bytes, glyph_clone's copy): the ink's box from the pen, y its top from the
+ * baseline (up is negative); canvas_draw_text moves the pen by advance. */
+typedef struct {
+    short x, y;
+    unsigned short w, h, advance;
+    unsigned char format, pitch;
+    const void *data;
+} glyph_t;
+
 /* Writable state lives in the zero-filled page the builder maps past the payload text.
  * center_timer defers confirmation; wheel_* scale repeated fast detents; pos_* remember
  * the selected row per audited context across page recreation; reveal_* pin the recall glide so
@@ -246,7 +255,7 @@ typedef struct {
     /* The Display settings, read from config.ini on first use, and the display page's value labels.
      */
     int settings_read, accent, minimal_accent, home, battery, home_app, home_pin,
-        theme,                               /* app rows as last laid out */
+        theme,                               /* home_app, home_pin: the rows as last laid out */
         shortcut, rounded, light, light_day, /* light_day: Auto's answer for now (LIGHT=2) */
         keep_lit,                            /* Smart Awake (#57, keep_lit_poll) */
         np_centred,                          /* Now Playing layout and switches (np_options) */
@@ -256,7 +265,7 @@ typedef struct {
         raw_ink,                             /* a final colour's draw: ui_ink leaves it alone */
         geom;             /* the geometry set theme_boot wrote; 0, SET0, until then */
     int own[THEME_KEYS];  /* the themes' own keys' values (theme_keys[], tools/theme.py), read after
-                             the thirteen */
+                             the payload's */
     int card_page;        /* a card theme's page (card_theme_load): 0 none, 1 dark, 2 light */
     int card_rules;       /* the pages a card theme's rules reach (card_rules_used): 1 << CARD_* */
     widget_t *sel_accent; /* the row on a coloured selection, for Light Mode's ink */
@@ -343,7 +352,8 @@ extern int stock_keyup_trampoline(void *, event_t *), stock_touch_trampoline(voi
     stock_hscroll_start_trampoline(widget_t *), stock_wifi_page_trampoline(widget_t *, void *),
     stock_stream_row_trampoline(widget_t *, event_t *),
     stock_standby_row_trampoline(widget_t *, event_t *),
-    stock_netservice_row_trampoline(widget_t *, event_t *), stock_online_match_trampoline(void *);
+    stock_netservice_row_trampoline(widget_t *, event_t *), stock_online_match_trampoline(void *),
+    stock_dbquery_trampoline(const char *, const char *, void *, int);
 extern int scrobble_ready(int *linkable), scrobble_start(void), scrobble_poll(int *sent),
     scrobble_flag(const char *key), scrobble_value(const char *key);
 extern int scrobble_ask(const char **name), scrobble_strip(void), scrobble_missing(void),
@@ -403,7 +413,9 @@ enum {
     DISPLAY_STATUS,
     DISPLAY_PLAYING,
     DISPLAY_CHARGING,
-    DISPLAY_TAGS
+    DISPLAY_TAGS,
+    DISPLAY_KEYBOARD,
+    DISPLAY_KB_LAYOUT
 };
 extern int library_music, library_first;
 extern void coverflow_paint(widget_t *w, canvas_t *canvas);
@@ -456,11 +468,15 @@ void pick_row(widget_t *view, int on, const char *name, int (*fn)(void *, event_
 int language_offered(void); /* language.c */
 int language_zh(void);      /* language.c: the language pack in use is Chinese */
 int language_ja(void);      /* language.c: the language pack in use is Japanese */
+const char *keyboard_name(void);
+int keyboard_count(void);
+int keyboard_available(int i);
+int keyboard_fonts(void *ctx, event_t *event);
+const char *keyboard_label(int i);
+void keyboard_rows(widget_t *view, int (*pick)(void *, event_t *));
 /* language.c: the Language page's rows and pick, shared with Setup's Language screen */
 int language_rows(widget_t *view, void (*row)(widget_t *, int, const char *, int));
 int language_pick(int i, int ask);
-/* language.c: a key's text, as a label's tr_text shows it */
-const char *tr_key(const char *key);
 widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, event_t *),
                         void *ctx, int w, int into);
 void prop(widget_t *w, const char *name, int value);
@@ -505,6 +521,7 @@ void view_still(widget_t *w);
 int named_in(const char *names, const char *name);
 int bright_tone(unsigned tone);
 unsigned sel_text(const scheme_t *S);
+int ringnav(void *ctx, event_t *event); /* the wheel's and buttons' release */
 int ringnav_dispatch(widget_t *target, event_t *event);
 int compact_now_playing(void);
 /* A swipe between the date and time pages moves the field to that page's first. */
@@ -659,6 +676,7 @@ void bar_title(widget_t *bar, widget_t *top);
 int home_hold_row(widget_t *row);
 int home_menu(widget_t *top); /* Home's page in front (navigation.c) */
 int coverflow_home_main(void);
+int coverflow_home_settings(widget_t *win);
 const char *coverflow_home_title(void); /* Home's title (coverflow_home.c) */
 void slider_fill(widget_t *slider, unsigned color);
 void slider_knobless(widget_t *slider);
@@ -693,7 +711,7 @@ enum {
 #define INK_LABEL 1
 #define INK_EDIT 15
 #define INK_TAB 10
-#define INK_BUTTON 5
+#define INK_BUTTON 5 /* normal to focused: a button's, and a label stock keeps disabled */
 enum { PODCASTS = 1, AUDIOBOOKS };
 enum { TIME_OFF, TIME_ON, TIME_HOME };
 enum { TONE_LIGHT = 2, TONE_RED = 3 }; /* columns of ACCENTS */
@@ -725,6 +743,7 @@ const char *ipod_home_shortcut(void);
 void light_apply(const int *tm);
 int light_day(const int *tm);
 int neutral(unsigned c);
+#define NP_LEFT_PAD 20 /* Left's controls move down this far without a status bar. */
 int np_saved(void);
 int np_options(void);
 int np_layout(void);
@@ -786,6 +805,8 @@ int card_theme_pair(const char *text, char *id);
 void card_theme_light(void);
 const scheme_t *card_theme_row(const scheme_t *s);
 int card_theme_playing(int saved);
+int card_playing_layout(void);
+int card_theme_keep_icons(void);
 int card_theme_sets(int i);
 void card_theme_ran(void);
 void card_theme_poll(void);
@@ -798,6 +819,7 @@ int card_theme_caps(unsigned *to, unsigned room, const unsigned *s, int what);
 const stops_t *card_theme_sep(const stops_t *own);
 #define STOCK_XX (sizeof LIST_INTO_WHITE - sizeof "list_into.png") /* its folder's length */
 int card_theme_stock_switch(void);
+int card_theme_no_arrows(void);
 int card_theme_knob(const scheme_t *S, const char *name, unsigned tint[2]);
 int card_theme_muted(unsigned *color);
 unsigned card_theme_quiet(void);
@@ -854,6 +876,8 @@ void card_rule_line(const char *q);
 void card_rules_clear(void);
 int card_rules_used(void);
 int card_dots_moved(void);
+int card_dots_hidden(void);
+int card_volume_px(void);
 void card_rules_lyrics(void);
 int card_rule_px(widget_t *w, int def);
 void card_rules_grow(widget_t *row, int add);
@@ -878,6 +902,7 @@ void theme_pictures_paint(widget_t *w, canvas_t *canvas);
 int theme_pictures_has_marks(void);
 unsigned *theme_pictures_marks(void);
 void theme_cover_clear(void);
+int theme_cover_square(void);
 void theme_cover_overlay(widget_t *w, canvas_t *canvas);
 void theme_pictures_poll(void);
 void theme_pictures_volume(widget_t *top, canvas_t *canvas, const rect_t *area);
@@ -976,10 +1001,11 @@ void accent_paint(widget_t *row, canvas_t *canvas);
 
 /* startup_pick.c: Appearance's Startup Screen picker (settings.c ringnav_display) */
 void startup_rows(widget_t *view);
-int startup_offered(void);    /* startup_pick.c: a GIF to pick, or one in use */
+int startup_offered(void);    /* a picture or clip on the card */
 void startup_card_away(void); /* navigation.c ringnav_usbmode ends its job */
 
 /* system.c */
+unsigned jpeg_size(const unsigned char *b, unsigned n); /* a JPEG stock display_logo can draw */
 typedef struct {
     void *f;
     unsigned at, end;
@@ -1042,6 +1068,11 @@ void album_order_pick(int sort, void *r), album_sort(void *list, int n);
 extern int coverflow_sort(void *list, int sort); /* coverflow_albums.c */
 void *coverflow_artist_albums(void *all, void *songs);
 
+/* hires.c */
+extern int hires_active;
+int hires_view(void), hires_open(void *ctx, event_t *event);
+void hires_bind(widget_t *row), hires_pick(int view);
+
 /* library_lists.c */
 int count_row(void *ctx, int n, char **v, char **c); /* a one-number row into *ctx */
 int album_view_toggle(void);
@@ -1049,7 +1080,6 @@ int album_view_toggle(void);
  * load from library_gen gen, whole when no read failed */
 int albums_again(int cls);
 void albums_made(int whole, unsigned gen);
-extern unsigned library_failed; /* library_query.c: failed library reads, as albums_made's */
 int era_menu(void *ctx, event_t *event);
 int era_sql(const char *sql, int (*row)(void *, int, char **, char **), void *ctx);
 int long_songs(void *ctx, event_t *event);
@@ -1066,9 +1096,8 @@ extern int stock_updatemusic_trampoline(void *, void *);
 int durations_start(void *songs), durations_busy(int *done, int *total);
 void durations_cancel(void), durations_poll(void), durations_shutdown(int bounded);
 int duration_stat(const char *path, unsigned *stamp); /* size, mtime, its ns; any thread's */
-/* FNV-1a 64 over s, from FNV64_SEED */
+/* FNV-1a 64's start */
 #define FNV64_SEED 0xcbf29ce484222325ull
-unsigned long long fnv64(unsigned long long h, const char *s);
 void mp_counted(void *r, unsigned key, unsigned evicted);
 int most_played(void *ctx, event_t *event);
 int shuffle_menu(void *ctx, event_t *event);
@@ -1110,6 +1139,12 @@ void rate_fill_paint(widget_t *w, canvas_t *canvas);
 
 /* classic_pages.c */
 int kb_key(widget_t *w);
+extern widget_t *kb_wheel_win, *kb_focus; /* kb_cursor.c: only with Wheel Typing */
+void kb_wheel_key(unsigned key);
+void kb_wheel_exit(void);
+void kb_wheel_paint(widget_t *w, canvas_t *canvas);
+int kb_hangul_click(widget_t *w);
+int hangul_step(int prev, int key, int out[2]);
 void kb_open(widget_t *win);
 void kb_paint_key(widget_t *w, canvas_t *canvas);
 void msg_open(widget_t *win);
@@ -1224,7 +1259,6 @@ int song_folder(void *r, char *path);
 int root_dir(char *path);
 int switch_click(void *ctx, event_t *event);
 void pod_settings(void);
-const char *pod_key(unsigned i);
 int pod_choices(unsigned i);
 extern const unsigned standby_hours[];
 char *svc_find(char *hide, int i);

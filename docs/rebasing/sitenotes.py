@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'))
 import rebase
 from build import COVER_ROWS, CUE_SORT_PATHS, DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE, DIRECTORY_STRINGS, M3U_STRINGS, PINYIN_APPENDS, QUEUE_ROWS, ROW_STRINGS, SORT_DIGITS
-from build import BT_PAIR_CODE, BT_PROMPT
+from build import AUDIO_EXTENSION_CALLS, BT_PAIR_CODE, BT_PROMPT, CUE_MATCHES, IMAGE_SUFFIX, LISTING_SUFFIXES, SCAN_STRINGS
 
 SITES = rebase.STOCK_SITES
 HEAD = ("# How to find each stock code address our files name again, at stock {}'s addresses. docs/rebasing.md\n"
@@ -177,7 +177,7 @@ def table(stock, work):
     for size, *_ in (*COVER_ROWS, *QUEUE_ROWS):
         spans['demo', size] = 6 * 4
     for _, at, release, *_ in QUEUE_ROWS:
-        spans['demo', at] = 56 + 10*64 + 56 + 12  # second lookup through the push load
+        spans['demo', at] = release - at  # second lookup through selection and the release load
         spans['demo', release] = 20  # through the loop's delay slot
     for start, size, count in DEQUE_STRINGS:
         spans['demo', start] = 20 + count*64 + (96 if size == 88 else 24)  # through the flag stores
@@ -187,6 +187,21 @@ def table(stock, work):
         spans['demo', release] = 8  # through the free's delay slot
     spans['demo', DIRECTORY_BUFFER] = 20  # size and address of the second buffer
     spans['demo', DIRECTORY_FREE] = 16  # release through the loop's delay slot
+    for (cue, start, four), site in zip(LISTING_SUFFIXES, AUDIO_EXTENSION_CALLS, strict=True):
+        spans['demo', cue] = 172  # strlen through the push and loop delay slot
+        spans['demo', start] = site - start
+        spans['demo', site] = 28
+        spans['demo', four] = 28
+    spans['demo', IMAGE_SUFFIX] = 32
+    for scan, (setup, size, step) in enumerate(CUE_MATCHES):
+        spans['demo', setup] = 12 if scan else 16
+        spans['demo', size] = step - size  # name search through the copy, erase and parse
+        spans['demo', step] = 124  # both iterator loops
+    loop, start, release, song = SCAN_STRINGS
+    spans['demo', loop] = 28  # readdir and the name address
+    spans['demo', start] = release - start
+    spans['demo', release] = 16
+    spans['demo', song] = 36  # date lookup through the branch back to the push
     for name, start, path, _ in DIRECTORY_STRINGS:
         spans['demo', name] = start - name  # name copy through kana composition and the gp restore
         spans['demo', start] = path - start

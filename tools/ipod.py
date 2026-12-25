@@ -142,7 +142,7 @@ STATUS_PAD = 2
 STATUS_MARGIN = corner_x(7, 16) + STATUS_PAD
 CLOCK_MIN = 105
 CLOCK_TEXT = 70
-# Seven full-width Home rows share one left edge clear of the rounded glass. The payload lays them out
+# Home's full-width rows share one left edge clear of the rounded glass. The payload lays them out
 # at runtime (coverflow_home_layout): Split narrows the list to HOME_SPLIT_W, the art right of it.
 
 
@@ -318,7 +318,7 @@ def artist_tabs(root):
 
 # Home: Carousel's carousel: stock's cards, plus clones of Local Music for Coverflow at index 2 and
 # the Shortcut (rockbox) after Folder, each on its own icons; their
-# images (patch/coverflow.c binds them) are the click targets. Stock translates label_* by name and
+# images (patch/coverflow_home.c binds them) are the click targets. Stock translates label_* by name and
 # ignores these, so their text is literal (the Shortcut's is set at runtime). Local Music's label is
 # literal too, "Library": stock would set label_localmusic's text to small_local ("Local Songs"), a key only
 # Home uses. Each also has its English as tr_text, after it, which a language pack translates (language.c).
@@ -327,8 +327,7 @@ LIBRARY = {'name': 'label_library', 'text': 'Library', 'tr_text': 'Library'}
 
 
 def home_text(row, text):
-    """A literal label's text. Not the Shortcut's tr_text: coverflow_home_layout writes its text, translated, and a
-    language change (the first-boot guide's) would put the tr_text back over it."""
+    """A literal label's text. Not the Shortcut's tr_text: coverflow_home_layout writes its text, translated."""
     return {'text': text} if row == 'rockbox' else {'text': text, 'tr_text': text}
 
 
@@ -368,6 +367,7 @@ HOME_OURS = {'coverflow': 'cover_flow'}
 # The theme default list_view is a light rounded card; Home's lists clear it to transparent.
 LIST_CLEAR = {f'style:{state}:{prop}': '#00000000' for state in ('normal', 'disable', 'focused')
               for prop in ('bg_color', 'border_color')}
+BORDER_CLEAR = {f'style:{state}:border_color': '#00000000' for state in ('normal', 'disable', 'focused')}
 
 
 HOME_LISTED = {'localmusic': 'img_library', 'stream': 'img_services'}  # under home_lib: renamed, so stock's name match binds them nowhere
@@ -522,7 +522,7 @@ def status_bar(root, g=SET0):
     left, right = root[3]
     root[2]['style:normal:bg_color'] = '#000000'
     # Clear, not black: AWTK draws the border over the bar's fill, and Light Mode flips black to paper.
-    root[2].update({f'style:{s}:border_color': '#00000000' for s in ('normal', 'disable', 'focused')})
+    root[2].update(BORDER_CLEAR)
     check([left[2].get('name'), right[2].get('name')] == ['view_left', 'view_right'], 'Unexpected status bar')
     check(root[1][3] == left[1][3] == right[1][3] == 30, 'Unexpected status bar height')
     root[1][3] = left[1][3] = right[1][3] = g.bar
@@ -714,9 +714,8 @@ def playing_page(root, g=SET0):
     named['view_lrc'][2]['self_layout'] = f'default(x=0,y={lift},w=375,h=178)'
     info = named['view_info'][3]
     if g.np_ipod:  # Classic: the track's details as rows (now_playing.c ringnav_np_info), from the top row's end to the dots:
-        # stock's label the name, left, and a <name>_value hscroll_label beside it the value, right-aligned; both
-        # ellipsized as a settings row is (stock's label can't be, so the name's is an hscroll_label too: stock's
-        # np_info only looks it up and sets its text), in the info role's face, whose size the rows hold (test/build.py).
+        # stock's label the name, left, and a <name>_value hscroll_label beside it the value, right-aligned.
+        # The three values info_fill moves need the whole text even while holding at offset zero.
         row = NP_DOTS_Y // len(info)  # the page's rows from lift (the window's NP_TOP) to the dots at NP_DOTS_Y + lift
         x = max(g.text_x, *(corner_x(g.bar + NP_TOP + row * i, row) for i in range(len(info))))
         for i, n in enumerate(list(info)):
@@ -724,8 +723,10 @@ def playing_page(root, g=SET0):
             n[0] = 'hscroll_label'
             n[2] = {k: v for k, v in n[2].items() if k not in ('line_wrap', 'word_wrap', 'style:normal:text_align_v')}
             n[2].update({'style': 's_scrlabel_white20l', 'style:normal:text_align_h': 'left', 'only_focus': 'true', 'ellipses': 'true'})
+            scroll = n[2]['name'] in ('label_album', 'label_genre', 'label_location')
             info.append(['hscroll_label', [x + NP_INFO_NAME_W, n[1][1], 375 - 2 * x - NP_INFO_NAME_W, row], {
-                'name': n[2]['name'] + '_value', 'style': 's_scrlabel_white20r', 'only_focus': 'true', 'ellipses': 'true'}, []])
+                'name': n[2]['name'] + '_value', 'style': 's_scrlabel_white20r', 'only_focus': 'true',
+                'ellipses': 'false' if scroll else 'true'}, []])
     else:
         for n in info:
             n[1][0] += column
@@ -843,6 +844,7 @@ def playing_stock(data, *, status_bar=False):
     # Clip long labels to the area the slide repaints on a swipe.
     named['view_info'][0] = 'clip_view'
     check(dots[2].get('self_layout') == 'default(x=0,y=270,w=100%,h=10)', 'Unexpected stock page dots')
+    named['view_lrc'][1][1] = top  # also before layout, when a theme places the lyrics
     view['self_layout'] = f'default(x=0,y={top},w=100%,h=-20)'
     msg[1] = [0, (slide_h - 28) // 2, 375, 28]
     msg[2]['self_layout'] = f'default(x=0,y={msg[1][1]},w=100%,h=28)'
@@ -888,6 +890,12 @@ def playing_stock(data, *, status_bar=False):
     title[1] = [NP_CENT_TEXT_X, NP_CENT_TITLE_Y - inset, UI_W - 2 * NP_CENT_TEXT_X, 24]
     artist[1] = [NP_CENT_TEXT_X, NP_CENT_ARTIST_Y - inset, UI_W - 2 * NP_CENT_TEXT_X, 18]
     restyle(artist[2], ':text_color', NP_CENT_ARTIST)
+    # As on Left, only a theme's move or size shows the format line.
+    quality = copy.deepcopy(artist)
+    quality[1] = [NP_CENT_TEXT_X, 320 - inset - 22, 375 - 2 * NP_CENT_TEXT_X, 22]
+    quality[2].update(name='label_ipod_quality', text='', visible='false', sensitive='false')
+    restyle(quality[2], ':font_size', str(NP_META_PX))
+    root[3].append(quality)
     # The progress bar is the iPod page's (np_slider), so it takes the accent, NP_BAR_MINIMAL high on the track's white
     # (np_bar.c np_theme), where stock's images drew theirs; the A-B markers on it
     bar = named['slider_play']
@@ -999,7 +1007,7 @@ def confirm_dialog(root):
 def confirm_rows(root):
     """root's two buttons, Cancel then OK, as full-width text rows from CONFIRM_TOP (tools/m1plus_ipod.py's too)."""
     # Clear, as the status bar's: the dialog's border is drawn over the bar's ends, paper in Light Mode.
-    root[2].update({f'style:{s}:border_color': '#00000000' for s in ('normal', 'disable', 'focused')})
+    root[2].update(BORDER_CLEAR)
     # Two full-width text rows under the prompt instead of the disc tiles, so the wheel's selection
     # is the lists' own bar or card. Stock looks both up by name and binds the same callbacks.
     for i, n in enumerate(root[3]):
@@ -1025,7 +1033,7 @@ def volume_dialog(root):
             root[2].get('highlight') == 'default(alpha=200)', 'Unexpected volume dialog')
     del root[2]['highlight']
     # Clear, as the status bar's: stock's black border rings the screen, paper in Light Mode.
-    root[2].update({f'style:{s}:border_color': '#00000000' for s in ('normal', 'disable', 'focused')})
+    root[2].update(BORDER_CLEAR)
     # Snapshot paints can precede vol_paint; never expose the stock full-screen controls.
     check([(n[0], n[2].get('name')) for n in root[3]] ==
           [('slider', 'slider_vol'), ('label', 'label_vol')], 'Unexpected volume controls')

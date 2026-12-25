@@ -46,7 +46,7 @@ a.web { color: #2a7fcf; }
 .toc { page: toc; break-before: page; }
 .toc h1 { font: 600 22pt "Open Sans", sans-serif; margin: 0 0 0.3in; color: #1d1d1f; }
 .toc ol { list-style: none; margin: 0; padding: 0 0 0 0.45in; }
-.toc li { display: flex; position: relative; line-height: 1.38; font-size: 9.2pt; }
+.toc li { display: flex; position: relative; line-height: 1.32; font-size: 9.2pt; }
 .toc li .t { flex: 1; }
 .toc li .n { width: 0.4in; text-align: right; flex: none; color: #555; }
 .toc li.chap { margin-top: 0.12in; font-size: 11pt; color: #2a7fcf; break-after: avoid; }
@@ -162,6 +162,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><a class="t" href="#start">Play your first song</a><span class="n">{{p:start}}</span></li>
     <li><a class="t" href="#install">Install Q2 Pod</a><span class="n">{{p:install}}</span></li>
     <li><a class="t" href="#addmusic">Add music</a><span class="n">{{p:addmusic}}</span></li>
+    <li><a class="t" href="#sync-folder">Sync a folder over Wi-Fi</a><span class="n">{{p:sync-folder}}</span></li>
     <li><a class="t" href="#tagging">Music tags</a><span class="n">{{p:tagging}}</span></li>
     <li><a class="t" href="#card">Files on the microSD card</a><span class="n">{{p:card}}</span></li>
 
@@ -175,6 +176,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li class="chap" data-n="4"><a class="t" href="#c4">Ratings, Playlists and Shuffle</a><span class="n">{{p:c4}}</span></li>
     <li><a class="t" href="#ratings">Rate songs, albums and artists</a><span class="n">{{p:ratings}}</span></li>
     <li><a class="t" href="#playlists">Playlists</a><span class="n">{{p:playlists}}</span></li>
+    <li><a class="t" href="#manage-playlists">Manage playlists</a><span class="n">{{p:manage-playlists}}</span></li>
     <li><a class="t" href="#import">Import playlists</a><span class="n">{{p:import}}</span></li>
     <li><a class="t" href="#plfiles">Playlist files and pictures</a><span class="n">{{p:plfiles}}</span></li>
     <li><a class="t" href="#shuffle">Shuffle the library</a><span class="n">{{p:shuffle}}</span></li>
@@ -183,6 +185,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li class="chap" data-n="5"><a class="t" href="#c5">EQ and Sound</a><span class="n">{{p:c5}}</span></li>
     <li><a class="t" href="#eq3">Simple EQ</a><span class="n">{{p:eq3}}</span></li>
     <li><a class="t" href="#eq">Advanced EQ</a><span class="n">{{p:eq}}</span></li>
+    <li><a class="t" href="#eqgear">Switch headphones on the same jack</a><span class="n">{{p:eqgear}}</span></li>
     <li><a class="t" href="#eqimport">Import a preset</a><span class="n">{{p:eqimport}}</span></li>
     <li><a class="t" href="#eqout">A different EQ for each output</a><span class="n">{{p:eqout}}</span></li>
     <li><a class="t" href="#audio">Playback settings</a><span class="n">{{p:audio}}</span></li>
@@ -223,6 +226,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><a class="t" href="#status-bar">Status Bar</a><span class="n">{{p:status-bar}}</span></li>
     <li><a class="t" href="#now-playing-settings">Now Playing settings</a><span class="n">{{p:now-playing-settings}}</span></li>
     <li><a class="t" href="#settings-controls">Controls</a><span class="n">{{p:settings-controls}}</span></li>
+    <li><a class="t" href="#keyboard">Keyboard and Wheel Typing</a><span class="n">{{p:keyboard}}</span></li>
     <li><a class="t" href="#power">Power and battery</a><span class="n">{{p:power}}</span></li>
     <li><a class="t" href="#powerset">Power settings</a><span class="n">{{p:powerset}}</span></li>
     <li><a class="t" href="#charging">Battery &amp; Charging</a><span class="n">{{p:charging}}</span></li>
@@ -236,6 +240,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li class="chap" data-n="10"><a class="t" href="#c10">Updates, Apps and Rockbox</a><span class="n">{{p:c10}}</span></li>
     <li><a class="t" href="#update">Update Q2 Pod</a><span class="n">{{p:update}}</span></li>
     <li><a class="t" href="#apps">Install apps through Wi-Fi</a><span class="n">{{p:apps}}</span></li>
+    <li><a class="t" href="#installed-apps">Use installed apps and themes</a><span class="n">{{p:installed-apps}}</span></li>
     <li><a class="t" href="#rockbox">Rockbox with Q2 Pod</a><span class="n">{{p:rockbox}}</span></li>
     <li><a class="t" href="#custom-logo">Custom boot logo</a><span class="n">{{p:custom-logo}}</span></li>
     <li><a class="t" href="#restore">Restore the stock firmware</a><span class="n">{{p:restore}}</span></li>
@@ -281,11 +286,11 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>Put the Q2 to sleep (screen off)</td><td>Push Centre two times quickly. On Now Playing, push it one time. The music continues.</td></tr>
       <tr><td>Scroll a list</td><td>Turn the wheel. Each tick moves one row. Turn more quickly to move more rows.</td></tr>
       <tr><td>Select the highlighted item</td><td>Push Centre.</td></tr>
-      <tr><td>Go back</td><td>Push Return.</td></tr>
-      <tr><td>Play or pause</td><td>Push Play/Pause, on all pages.</td></tr>
+      <tr><td>Go back</td><td>Push Return. During <a href="#keyboard">Wheel Typing</a>, hold Return to close the keyboard.</td></tr>
+      <tr><td>Play or pause</td><td>Push Play/Pause. During Wheel Typing, it moves down a row.</td></tr>
       <tr><td>Go to the next or previous song</td><td>Push Next or Previous. After 10 s of a song, Previous goes to its start.</td></tr>
       <tr><td>Move forward or back in a song, screen off</td><td>Hold Next or Previous while a song plays. Release it to play from that point.</td></tr>
-      <tr><td>Change the volume</td><td>Turn the wheel when no list shows.</td></tr>
+      <tr><td>Change the volume</td><td>Turn the wheel when no list shows. During Wheel Typing, it moves along a row.</td></tr>
     </tbody>
   </table>
   <p class="task">The Centre button has different functions on different screens:</p>
@@ -294,6 +299,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <tbody>
       <tr><td>Menus and lists</td><td>Opens the highlighted item</td><td>Puts the Q2 to sleep</td><td>Shuts down the Q2</td></tr>
       <tr><td>Now Playing</td><td>Puts the Q2 to sleep</td><td>Starts the scrub (<a href="#np">Now Playing</a>)</td><td>Shuts down the Q2</td></tr>
+      <tr><td><a href="#keyboard">Wheel Typing</a></td><td>Types the highlighted key</td><td>Presses the key twice</td><td>Shuts down the Q2</td></tr>
     </tbody>
   </table>
   <p>With <b>Single Press Scrub</b> on (<a href="#settings-controls">Controls</a>), one push on Now Playing starts the scrub. Two pushes put the Q2 to sleep, as on other pages.</p>
@@ -315,7 +321,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
     <tbody>
-      <tr><td>Search your songs</td><td>Pull down in Library, or in Classic and Classic Modern turn to <b>Search</b> and push Centre. <b>Touch required</b> to type. To browse by letter, turn quickly in Songs.</td></tr>
+      <tr><td>Search your songs</td><td>Pull down in Library, or in Classic and Classic Modern turn to <b>Search</b> and push Centre. Type by touch or with <a href="#keyboard">Wheel Typing</a>. To browse by letter, turn quickly in Songs.</td></tr>
       <tr><td>Use quick settings</td><td>With the screen on, press <b>Centre + Return</b> together and release both. Repeat to close. You can also swipe down from the top edge.</td></tr>
       <tr><td>Rate a song</td><td>On Now Playing, hold the heart or hold Play/Pause and select <b>Rate</b>. Turn to 0–5 hearts and push Centre. For a favourite, tap the heart or hold Play/Pause and select <b>Add to Favourites</b>.</td></tr>
       <tr><td>Open the EQ</td><td>Hold <b>Playback</b> in quick settings or select <b>Settings → Playback → EQ</b>.</td></tr>
@@ -364,7 +370,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <h3>Menus and lists</h3>
   <ul>
     <li><b>&gt;</b> shows a row that opens a different list. Pages come in from the right, and go out on Return.</li>
-    <li>A long row title shows both ends, so you can spot a Live or Remastered version. Stop on the row to scroll the full title.</li>
+    <li>A long title ends in an ellipsis (…). Stop on the row to scroll the full title. To see both ends at a glance, turn on <a href="#appearance">Appearance → Show Both Ends</a>.</li>
     <li>Turn quickly through a long list to see the sort letter, for example C for The Cure.</li>
     <li>A list goes from its last row to its first after a pause at the end. Pop-up buttons stop.</li>
     <li>Recent songs, artists, albums, folders and playlists open at the same position until shutdown. A menu opens on its first row.</li>
@@ -376,7 +382,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <h3>Quick settings</h3>
   <p>Swipe down from the top edge or press and release <b>Centre + Return</b> together. By default the buttons open the panel and close it again. To change what the buttons do, choose <a href="#settings-controls">Controls → Shortcut Gesture</a>. Turn the wheel for brightness. Hold Play/Pause to switch the wheel to volume or back. The Q2 remembers your choice.</p>
   <ul>
-    <li>Tap Wi-Fi or Bluetooth to switch it on or off, or hold its icon for settings. With buttons, select <b>Settings → System → Wireless → Wi-Fi</b> or <b>Bluetooth</b>. Push Centre on the switch. <b>Touch required</b> to type a Wi-Fi password.</li>
+    <li>Tap Wi-Fi or Bluetooth to switch it on or off, or hold its icon for settings. With buttons, select <b>Settings → System → Wireless → Wi-Fi</b> or <b>Bluetooth</b>. Push Centre on the switch. Enter the password by touch or with <a href="#keyboard">Wheel Typing</a>.</li>
     <li>Hold <b>Playback</b> for the EQ, or select <b>Settings → Playback → EQ</b>. For brightness select <b>Settings → System → Display → Brightness</b>, turn and push Centre.</li>
     <li><b>Output Options</b> sets the headphone jack to Line Out for an amplifier or powered speakers. <b>Touch required</b> for this tile. Line Out sets volume to maximum. Disconnect headphones before confirming the prompt. Switch back before reconnecting them.</li>
   </ul>
@@ -435,6 +441,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li>Copy <code>update.tar</code> to the card’s <b>root</b>, not into a folder. Then eject the card and disconnect the Q2.</li>
     <li>On the Q2, select <b>System settings → System Update → TF card update</b>. Keep the card in the Q2 until the Q2 starts again.</li>
   </ol>
+  <p><b>“Memory is not enough” on a 2 TB card?</b> Look at <b>Remaining</b> under <b>System settings → About</b>. If the figure looks wrong, <a href="#check-card">check the card</a>. If the update still fails, try a separate, smaller microSD card. After the Q2 restarts, shut it down fully before putting your music card back. Keep the spare for later updates. <b>Network update</b> runs the same TF card check after downloading.</p>
   <p>Network update cannot move the Legacy build to this build. The steps above can.</p>
   </div>
 
@@ -445,19 +452,9 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li>Copy your music to the card through USB-C, in the folders that you want.</li>
     <li>On the Q2, select <b>Library → Update Library → Scan music now</b>.</li>
   </ol>
-  <p>To copy through Wi-Fi, select <b>System settings → Network Services → Wi-Fi File Transfer</b>. Open the address that it shows in a browser. <b>Upload Folder</b> keeps your folders.</p>
-  <p>After the first scan, <b>Scan music now</b> reads only the songs that are new or changed. It removes the songs that are not on the card. If a change to a song does not show, select <b>Library → Update Library → Full scan</b>, which reads all the songs again.</p>
+  <p>To copy through Wi-Fi, select <b>System settings → Network Services → Wi-Fi File Transfer</b>. Open the address that it shows in a browser. <b>Upload Folder</b> keeps your folders. Connecting USB storage ends an upload. Send that file again afterwards.</p>
+  <p>After the first scan, <b>Scan music now</b> reads new or changed songs and removes songs missing from the card. If the scan stops early, check the card and try again. If a change still does not show, <b>Library → Update Library → Full scan</b> rebuilds the library by reading all the songs again.</p>
   <p>The Library shows all the songs that the scan finds. The Q2 keeps settings, ratings, play counts and resume points in its own memory. They stay when you change the card.</p>
-  <div class="sub">
-  <h3>Sync a folder over Wi-Fi</h3>
-  <ol class="steps">
-    <li>Share a music folder from your computer or NAS over SMB, SFTP or WebDAV. Install <b>Music Sync</b> from the <a href="#apps">App Store</a>.</li>
-    <li>Open <b>Library → Apps → Music Sync</b> once. On your computer, fill in <a class="web" href="https://github.com/hadad95/q2-musicsync#settings"><code>.musicsync/settings.ini</code></a> on the card. Use a separate password because the app saves it in plain text.</li>
-    <li>Choose a dedicated folder on the card. <b>Sync now</b> deletes files in that folder that are missing from the server. The server’s files stay unchanged.</li>
-    <li>Back on the Q2, open <b>Music Sync → Check for changes</b>. Review the copies and deletions before you select <b>Sync now</b>.</li>
-    <li>After a sync changes the card, select <b>Library → Update Library → Scan music now</b>.</li>
-  </ol>
-  </div>
   <div class="sub">
   <h3>Add more albums</h3>
   <p>Select <b>Library → Update Library → Scan specified folders</b>. Tick the folders that you copied to, then select <b>Scan</b>. To tick the folders in a folder such as <code>Music</code>, open it. Ticks stay when you move between folders. If you tick a full folder, the scan reads all its songs again, as <b>Full scan</b> does.</p>
@@ -473,6 +470,17 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
 
   <div class="sec">
+  <h2 id="sync-folder">Sync a folder over Wi-Fi</h2>
+  <ol class="steps">
+    <li>Share a music folder from your computer or NAS over SMB, SFTP or WebDAV. Install <b>Music Sync</b> from the <a href="#apps">App Store</a>.</li>
+    <li>Open <b>Library → Apps → Music Sync</b> once. On your computer, fill in <a class="web" href="https://github.com/hadad95/q2-musicsync#settings"><code>.musicsync/settings.ini</code></a> on the card. Use a separate password because the app saves it in plain text.</li>
+    <li>Choose a dedicated folder on the card. <b>Sync now</b> deletes files in that folder that are missing from the server. The server’s files stay unchanged.</li>
+    <li>Back on the Q2, open <b>Music Sync → Check for changes</b>. Review the copies and deletions before you select <b>Sync now</b>.</li>
+    <li>After a sync changes the card, select <b>Library → Update Library → Scan music now</b>.</li>
+  </ol>
+  </div>
+
+  <div class="sec">
   <h2 id="tagging">Music tags</h2>
   <p>The Library uses your tags. Correct them on a computer (Mp3tag, MusicBrainz Picard or foobar2000), then start <b>Update Library</b> and <b>Refresh Cover Flow</b> (<a href="#cfset">Cover Flow settings</a>).</p>
   <ul>
@@ -481,6 +489,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><b>Disc numbers</b> show as <b>Disc 1</b>, <b>Disc 2</b> and so on at the first song of each disc. To hide them, turn off <b>Disc Headings</b> in <a href="#tags-sorting">Playback → Library &amp; Folders → Tags &amp; Sorting</a>.</li>
     <li><b>The Artists list</b> uses Album Artist (default) or Artist (<a href="#tags-sorting">Tags &amp; Sorting</a>). This does not change the albums.</li>
     <li><b>A song shows its genres as its title:</b> start Update Library one time. A playlist shows the previous title until you add the song again.</li>
+    <li><b>Japanese names show a broken character:</b> from Q2 Pod 2.0.8, start Update Library one time to correct them.</li>
   </ul>
   </div>
 
@@ -512,7 +521,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 │   ├── images/          Your Theme Studio pictures
 │   ├── boot/            Your boot-logo.jpg
 │   ├── custom-sources.list  Your own list of apps
-│   ├── store/           Catalogues, app versions and file lists
+│   ├── store/           Catalogues, versions, file lists and update backups
 │   └── data/
 │       ├── ratings.tsv  Ratings and favourites, with a .1 backup
 │       ├── scrobble.ini Account keys
@@ -548,13 +557,14 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <table>
     <thead><tr><th>Library row</th><th>What it shows</th></tr></thead>
     <tbody>
-      <tr><td>Artists</td><td>Select an artist, then an album to see its songs. In Cover Flow select <b>All albums</b> to play all of them. In Grid view, <b>touch required</b> to switch to the Songs tab or select several rows.</td></tr>
+      <tr><td>Artists</td><td>Select an artist, then an album to see its songs. In Cover Flow select <b>All Albums</b> to play all of them. In Grid view, <b>touch required</b> to switch to the Songs tab or select several rows.</td></tr>
       <tr><td>Albums, Songs</td><td>Your full library, A to Z. To change the sequence of Albums, hold Play/Pause on an album and select <b>Sort</b>. Most Played changes when the list is read again, not while you listen.</td></tr>
       <tr><td>Genres</td><td>Choose a genre to see its albums, then an album to see its songs.</td></tr>
       <tr><td>Era</td><td>Each decade, or each year, with dated albums (below)</td></tr>
       <tr><td>Long Songs</td><td>Songs longer than 10 minutes, longest first (below)</td></tr>
       <tr><td>Playlists, Favourites, Ratings</td><td>See <a href="#c4">Chapter 4</a></td></tr>
-      <tr><td>Recently Added, Recently Played, Most Played, Hi-Res</td><td>Your newest songs or albums, the songs you played recently, your 100 most played, and hi-res files</td></tr>
+      <tr><td>Recently Added, Recently Played, Most Played</td><td>Your newest songs or albums, the songs you played recently and your 100 most played</td></tr>
+      <tr><td>Hi-Res</td><td>Browse Hi-Res songs by artist and album. Hold <b>Play/Pause</b> on <b>Hi-Res</b> to choose <b>Artists</b> (default), <b>Albums</b> or <b>All Songs</b> (highest sample rate first). The Q2 remembers your choice.</td></tr>
       <tr><td>Shuffle</td><td>Shuffles the full library (<a href="#shuffle">Shuffle the library</a>)</td></tr>
       <tr><td>Podcasts, Audiobooks</td><td>Show when the card has these folders (<a href="#c7">Chapter 7</a>)</td></tr>
       <tr><td>Apps</td><td>Installed apps that open here, after you install one</td></tr>
@@ -566,7 +576,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 
   <div class="sec">
   <h3>Search</h3>
-  <p>In Classic and Classic Modern, turn to <b>Search</b> and push Centre. If there is no Search row, pull down until “Release to search” appears. <b>Touch required</b> for the pull, typing and changing result tabs. Search finds songs, artists, albums and genres. Hold Play/Pause on a result to see its options. In Cover Flow, turn quickly to go one letter at a time.</p>
+  <p>In Classic and Classic Modern, turn to <b>Search</b> and push Centre. If there is no Search row, pull down until “Release to search” appears. <b>Touch required</b> for the pull and to change result tabs. Tap the search field, then type by touch or with <a href="#keyboard">Wheel Typing</a>. Search finds songs, artists, albums and genres. Hold Play/Pause on a result to see its options. In Cover Flow, turn quickly to go one letter at a time.</p>
   </div>
 
   <div class="sec">
@@ -587,13 +597,13 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 
   <div class="sec">
   <h2 id="cf"><img class="hicon" src="../../assets/icons/menu_coverflow.png" alt="">Cover Flow</h2>
-  <p>Cover Flow shows your albums as covers. Start <b>Update Library</b> first. The first time, it prepares the artwork. <b>Cancel</b> keeps the completed part. After that, it adds only new albums, and tries again the albums that it could not complete.</p>
+  <p>Cover Flow shows your albums as covers. Start <b>Update Library</b> first. The first time, it prepares the artwork. You can leave a big library to finish: the screen goes off, but the Q2 stays on until it’s done. <b>Cancel</b>, or connecting USB storage, keeps the completed part. After that, it adds only new albums, and tries again the albums that it could not complete.</p>
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
     <tbody>
       <tr><td>Browse</td><td>Turn the wheel and lift your thumb to settle on a cover. Or swipe and tap to stop a flick.</td></tr>
       <tr><td>Move a cover to the middle</td><td>Turn slowly until it is in the middle, or tap it.</td></tr>
-      <tr><td>See an album’s songs</td><td>Push Centre, or tap the middle cover.</td></tr>
+      <tr><td>See an album’s songs</td><td>Push Centre, or tap the middle cover. In Minimal and Modern, the line with the song length shows the song’s artist. If that tag is empty, it shows the album artist.</td></tr>
       <tr><td>Move quickly</td><td>Turn quickly. The speed increases to 20 albums a second, and the Album and Artist sorts go by first letter, shown large. Turn slowly to go album by album.</td></tr>
       <tr><td>Rate, queue or add an album to favourites</td><td>Hold Play/Pause on it. You can also go to the album’s artist.</td></tr>
       <tr><td>Change the sequence</td><td>Hold Play/Pause on a cover. Select <b>Sort</b>, the last row, then the sequence. The cover stays in the middle.</td></tr>
@@ -619,6 +629,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <figure><img src="../../assets/screenshots/now-playing-classic.png" alt="Now Playing in the Classic theme, with the cover turned at an angle over its reflection">Classic</figure>
   </div>
   <p>Now Playing shows the song’s position in the queue (“25 of 40”), its cover and data, the play mode and heart buttons, and a progress bar. In Classic, the cover is at an angle above its reflection, as on an iPod classic. Tap the cover for full screen, or select <b>System settings → Appearance → Now Playing → Enlarged Album Art</b> and wait 10 s on Now Playing. <b>Touch required</b> to swipe between the cover, lyrics, song data and visualizer. The dots show the current page.</p>
+  <p>Swipe to the third page for song data. From Q2 Pod 2.0.8, long <b>Album</b>, <b>Genre</b> and <b>Location</b> values scroll automatically in both layouts. Location shows the folder that contains the song.</p>
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
     <tbody>
@@ -683,7 +694,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 
   <div class="sec">
   <h2 id="playlists">Playlists</h2>
-  <p>In <b>Library → Playlists</b>, select <b>New Playlist</b>. <b>Touch required</b> to type names and searches. To skip typing, use <a href="#queue">Save Queue as Playlist</a>. To add songs, hold Play/Pause on a song, album or artist, then add it to a playlist. A playlist’s <b>More</b> menu (its three dots, or hold Play/Pause and select <b>More…</b>) has <b>Rename</b>, <b>Delete Playlist</b> and <b>Edit Playlist</b>.</p>
+  <p>In <b>Library → Playlists</b>, select <b>New Playlist</b>. Type the name by touch or with <a href="#keyboard">Wheel Typing</a>. To skip typing, use <a href="#queue">Save Queue as Playlist</a>. To add songs, hold Play/Pause on a song, album or artist, then add it to a playlist. A playlist’s <b>More</b> menu (its three dots, or hold Play/Pause and select <b>More…</b>) has <b>Rename</b>, <b>Delete Playlist</b> and <b>Edit Playlist</b>.</p>
   <p>To <a href="#queue">shuffle a playlist</a> and go back several songs with Previous, hold Play/Pause on the playlist’s name or cover and select <b>Shuffle</b>.</p>
   <p class="task">When you edit a playlist:</p>
   <table>
@@ -705,8 +716,13 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li>Hold Play/Pause again. Choose <b>Add Selection to Playlist</b> at the top of the menu, then choose a playlist. To start over, choose <b>Cancel Selection</b> instead.</li>
   </ol>
   <p>The Q2 adds both songs and every song between them in list order. It skips folders. You can add up to 500 songs at once. If you see <b>Too many songs to add</b>, the first song stays marked. Choose a closer last song and try again.</p>
+  <p><b>7 of 10 songs in playlist</b> means three songs are still missing. <b>Could not verify playlist</b> means the Q2 could not confirm the count. In either case, choose the same playlist again to retry without reselecting the songs.</p>
   <p>On Q2 Pod 2.0.6, these options use the word <b>Range</b> and appear near the bottom of the menu.</p>
   </div>
+  </div>
+
+  <div class="sec">
+  <h2 id="manage-playlists">Manage playlists</h2>
   <div class="sub">
   <h3 id="playlist-repair">Repair Playlist</h3>
   <p>If songs are missing after you move or rename them, run <b>Update Library</b>. Then hold Play/Pause on the playlist and select <b>Repair Playlist</b>. It looks for the songs again and removes nothing. Your favourites find their songs again after <b>Update Library</b>.</p>
@@ -739,7 +755,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     </tbody>
   </table>
   <ol class="steps" start="3">
-    <li>When the Q2 shows <b>Import Playlists?</b>, select <b>OK</b>.</li>
+    <li>When the Q2 shows <b>Import Playlists?</b>, select <b>OK</b>. Wait for <b>Importing…</b> to disappear before using the Q2 again.</li>
   </ol>
   <p>If there are no playlists, the list always shows. Then, in the two Classic themes, <b>Import Playlists</b> is on the list.</p>
   <div class="sub">
@@ -837,20 +853,22 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 <section class="chapter" style="page: ch5">
   <div class="opener"><h1 id="c5">EQ and Sound</h1><div class="num">5</div></div>
   <p class="lead">Change the sound with three sliders or 30 bands, load a preset for your headphones, and select how one song goes into the next.</p>
-  <p>Select <b>Playback → EQ</b>, or hold <b>Playback</b> in quick settings. The EQ opens on <b>Simple</b>. <b>Advanced</b> is the other tab. Tap a tab, or turn the wheel above the top row and push Centre. One EQ plays at a time, Simple or Advanced, and each keeps its settings. The status bar shows <b>EQ</b> while an EQ is on (not in the Classic theme).</p>
+  <p>Select <b>Playback → EQ</b>, or hold <b>Playback</b> in Quick Settings. EQ opens on <b>Simple</b> after a restart, then remembers the last tab you used. Tap a tab, or turn the wheel above the top row and push Centre. One EQ plays at a time, Simple or Advanced, and each keeps its settings. The status bar shows <b>EQ</b> while an EQ is on (not in the Classic theme).</p>
 
   <div class="sec">
   <h2 id="eq3">Simple EQ</h2>
-  <p>A tone control, as in the Apple AirPods EQ: <b>Low</b>, <b>Mid</b> and <b>High</b>, each −6 to +6 dB in 0.5 dB steps. Boosts get an equal preamp cut, thus loud settings do not clip.</p>
+  <p>Adjust bass (<b>Low</b>), midrange (<b>Mid</b>) and treble (<b>High</b>) from −6 to +6 dB in 0.5 dB steps. The Q2 lowers the preamp to make room for boosts.</p>
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
     <tbody>
       <tr><td>Set a slider</td><td>Turn to it, push Centre, turn, then push Centre or Return. Or move it with your finger.</td></tr>
       <tr><td>Set Simple on or off</td><td>Select <b>Enabled</b>. On sets Advanced off. The Q2 keeps edits made while Simple is off. While the page is open, Off keeps the headroom cut, thus the sound is not suddenly louder when you compare.</td></tr>
-      <tr><td>Use a stock preset</td><td>Select <b>Presets</b> (Pop, Rock, Jazz and others). It plays immediately in Advanced, and the sliders become dim. Move a slider to go back to Simple.</td></tr>
+      <tr><td>Use a preset</td><td>Open <b>Presets</b>. Your saved and imported <code>.peq</code> files come first, followed by the built-in presets. For example, <b>Rock.peq</b> is your copy and <b>Rock</b> is the built-in curve. Choose one to hear it immediately through Advanced EQ, along with its <a href="#eqgear">saved output settings</a>.</td></tr>
+      <tr><td>Return to the sliders</td><td>While a preset plays, the switch shows its name and the sliders dim. Your three slider values stay in place. Move a slider to switch back to Simple.</td></tr>
       <tr><td>Reset</td><td>Select <b>R</b>: the three sliders go to 0 dB.</td></tr>
     </tbody>
   </table>
+  <p>Built-in presets and new imports leave your output settings alone. Older presets change only the settings saved with them. To add settings, open the preset in <b>Advanced</b> and <a href="#eqgear">save a copy for your headphones</a>.</p>
   </div>
 
   <div class="sec">
@@ -860,11 +878,12 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <thead><tr><th>Row</th><th>What it does</th></tr></thead>
     <tbody>
       <tr><td>Curve</td><td>The response, shown as you edit, with a ring on each band. Drag a band up or down, or select the band, <b>Gain</b> and the value you want.</td></tr>
-      <tr><td>Bands</td><td>Peaking, Low shelf or High shelf, with frequency, gain (−24 to +24 dB), Q, on/off and channel (both, L or R). Select <b>Frequency</b> or <b>Q</b>, turn to <b>Raise</b> or <b>Lower</b> and push Centre for each step. Tap the value to type it (<b>touch required</b>).</td></tr>
+      <tr><td>Bands</td><td>Peaking, Low shelf or High shelf, with frequency, gain (−24 to +24 dB), Q, on/off and channel (both, L or R). Select <b>Frequency</b> or <b>Q</b>, turn to <b>Raise</b> or <b>Lower</b> and push Centre for each step. Tap the value to open the keyboard (<b>touch required</b>), then type by touch or with <a href="#keyboard">Wheel Typing</a>.</td></tr>
       <tr><td>Preamp</td><td><b>Auto</b> cuts sufficiently for the boosts at the current sample rate, shown as, for example, <b>Auto (44.1: -9.2 / 48: -8.8)</b>. It is not a limiter. Or select +12 to −24 dB: this is the same at all rates, and can clip with large boosts.</td></tr>
       <tr><td>Balance</td><td>L 12.0 dB to R 12.0 dB in 0.5 dB steps. <b>R 1.0 dB</b> decreases the left by 1 dB.</td></tr>
-      <tr><td>Presets</td><td><b>Stock presets</b> loads the Shanling curves into the ten bands. <b>Import from SD /EQ</b> loads AutoEQ files (below). <b>Export to SD /EQ</b> copies all saved presets to the <code>EQ</code> folder on the card as <code>.txt</code> files. A file with the same name on the card does not change. <b>Rename a preset</b> needs touch to type the new name. Return keeps the previous name. <b>Save editor preset</b> saves the bands as Manual 01–10. <b>Delete a preset</b> removes one.</td></tr>
-      <tr><td>Apply changes</td><td>Edits and presets play only after you select this.</td></tr>
+      <tr><td>Presets</td><td>Choose a saved <code>.peq</code> file, open <b>Stock presets</b> for the Shanling curves or <a href="#eqimport">import a preset</a>. Use <a href="#eqgear">Save editor preset</a> to update a file or save a copy with its own output settings. Select <b>Rename a preset</b> and type by touch or with <a href="#keyboard">Wheel Typing</a>. To cancel, press Return or hold it if Wheel Typing is on. <b>Delete a preset</b> removes the file and leaves the active EQ playing.</td></tr>
+      <tr><td>Presets → Export to SD /EQ</td><td>Copies your saved presets to the card’s <code>EQ</code> folder as <code>.txt</code> files. The Q2 skips existing names. Output settings stay in the Q2’s <code>.peq</code> files.</td></tr>
+      <tr><td>Apply changes</td><td>Apply the curve and any output settings in the preset you loaded. Later band edits and switching EQ off and on leave those settings alone.</td></tr>
       <tr><td>Enabled</td><td>Sets Advanced on or off immediately. On sets Simple off.</td></tr>
       <tr><td>Reset to defaults</td><td>Asks first, then sets the bands, preamp and balance flat. Select Apply changes to hear it. Enabled and saved presets do not change.</td></tr>
       <tr><td>EQ per Output</td><td>Each output keeps its own EQ (<a href="#eqout">below</a>).</td></tr>
@@ -873,20 +892,41 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
 
   <div class="sec">
+  <h2 id="eqgear">Switch headphones on the same jack</h2>
+  <p>From Q2 Pod 2.0.8, a preset can recall the EQ, output gain and <a href="#channels">stereo settings</a> together. Save one for each pair of headphones you use on the same jack.</p>
+  <ol class="steps">
+    <li>Open <b>Playback → EQ → Advanced</b>. Set the curve or load a file under <b>Presets</b>.</li>
+    <li>Open <b>Presets → Save editor preset</b>. Tap <b>Output gain</b> or push Centre to cycle through <b>Keep current</b>, <b>Low</b> and <b>High</b>. This is the same <b>Gain</b> setting as in <a href="#volume">Playback → Volume</a> and Quick Settings. <b>Preamp</b> adjusts the curve’s level in dB separately.</li>
+    <li>Choose a <b>Crossfeed</b> level or turn on <b>Realistic Surround</b>. If you set both, the last one you turn on plays. The preset remembers which one is <b>Paused</b>.</li>
+    <li>Open <b>Stereo Width</b> and choose a percentage. <b>100%</b> restores the original width. <b>Keep current</b> on any row keeps your existing choice for that setting.</li>
+    <li>To make a copy, choose a free slot from <b>Save as Manual 01</b> to <b>Save as Manual 10</b>. To replace a loaded file, choose <b>Update</b> beside its name and confirm. Saving leaves playback unchanged.</li>
+    <li>Press Return and select <b>Rename a preset</b>. Name each copy after the headphones you use with it.</li>
+  </ol>
+  <h3>When you change headphones</h3>
+  <p>For example, save <b>Headphones</b> with High gain, Realistic Surround and 120% width. Save <b>IEMs</b> with Low gain, Low crossfeed, Surround off and 100% width. <b>Lower the volume before switching.</b> High gain can sound louder at the same volume. Line Out locks gain.</p>
+  <ul>
+    <li>In <b>Simple → Presets</b>, choose <b>IEMs.peq</b> to hear the preset and its settings immediately.</li>
+    <li>In <b>Advanced → Presets</b>, load the file, then select <b>Apply changes</b>. If the preset uses High gain, the Q2 shows <b>Apply will select High gain</b> first. Turn on <b>Enabled</b> to hear the curve if Advanced EQ is off.</li>
+  </ul>
+  <p>If an output setting fails to save, the EQ still changes. Check the message at the top. If gain is still High, lower the volume. Choose the preset again in <b>Simple</b> or select <b>Retry preset settings</b> in <b>Advanced</b> before editing. After leaving EQ or restarting, choose the preset again.</p>
+  </div>
+
+  <div class="sec">
   <h2 id="eqimport">Import a preset</h2>
-  <p class="task">To use an AutoEQ or Equalizer APO preset for your headphones:</p>
+  <p class="task">Use an AutoEQ or Equalizer APO preset for your headphones</p>
   <ol class="steps">
     <li>Copy its <code>.txt</code> file to the <code>EQ</code> folder at the card’s root. The Q2 reads <code>Channel: L</code>, <code>R</code> and <code>all</code> sections.</li>
-    <li>In Advanced, select <b>Presets → Import from SD /EQ</b>, then the file, or <b>Import all</b> for all the files on the page. Long lists have <b>Next page</b> and <b>Previous page</b>.</li>
-    <li>Select the saved preset, then <b>Apply changes</b>. Set <b>Enabled</b> to On.</li>
+    <li>In <b>Advanced → Presets → Import from SD /EQ</b>, choose the file. <b>Import all</b> skips saved names. On long lists, use <b>Import this page</b> and <b>Next page</b>.</li>
+    <li>Press Return and choose the new <code>.peq</code> file to edit it, or use <b>Simple → Presets</b> to hear it immediately. Imports start with <b>Preamp</b> on <b>Auto</b>.</li>
   </ol>
   </div>
 
   <div class="sec">
   <h2 id="eqout">A different EQ for each output</h2>
-  <p>With <b>EQ per Output</b> on, the 3.5 mm jack, the 4.4 mm jack, USB and each Bluetooth device keep their own EQ, Simple or Advanced. It is off by default.</p>
+  <p>With <b>Playback → EQ → Advanced → EQ per Output</b> on, the 3.5 mm jack, the 4.4 mm jack, USB and each Bluetooth device keep their own EQ. It is off by default.</p>
   <ul>
-    <li>Listen on an output, then set its EQ. The EQ page shows the output. That EQ comes back each time the output starts to play.</li>
+    <li>Play music, check the output shown on the EQ page and set its Simple or Advanced EQ. The Q2 restores that EQ when the output plays again.</li>
+    <li>Switching outputs leaves gain, Crossfeed, Realistic Surround and Stereo Width alone. To change them, <a href="#eqgear">choose a preset</a>. Two pairs on the same jack share one output.</li>
     <li>A new output starts with the current EQ.</li>
     <li>With the two jacks connected, the last one connected plays, with its EQ.</li>
     <li>The Q2 keeps a maximum of 32 Bluetooth devices, also when you pair a device again.</li>
@@ -906,7 +946,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>Crossfade</td><td>Fades one song into the next, 1–15 s (5 s by default). Turn fully down for Off. Centre sets it on or off. It fades only between different albums, thus albums stay gapless. On sets Gapless on, because a fade must have it. Off by default.</td></tr>
       <tr><td><a href="#resume-skip">Resume &amp; Skip</a></td><td>Choose where to resume and whether to continue into the next folder or album.</td></tr>
       <tr><td><a href="#volume">Volume</a></td><td>Set the volume limit, starting volume, gain, ReplayGain and Night Listening.</td></tr>
-      <tr><td><a href="#channels">Channels</a></td><td>Adjust balance, mix the channels or swap left and right.</td></tr>
+      <tr><td><a href="#channels">Channels</a></td><td>Adjust balance and stereo width, choose a headphone effect, listen in mono or swap left and right.</td></tr>
       <tr><td><a href="#audio-output">Audio Output</a></td><td>Choose how the Q2 sends sound to your headphones or another device.</td></tr>
       <tr><td><a href="#libset">Library &amp; Folders</a></td><td>Choose views, rows, tags, sorting and folder options. See Chapter 9.</td></tr>
     </tbody>
@@ -935,7 +975,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <tbody>
       <tr><td>Max Volume</td><td>Limits the volume: turn the wheel to set it, then push Centre. The volume bar shows a triangle at the limit.</td></tr>
       <tr><td>Default Volume</td><td>Choose the volume the Q2 uses at start-up.</td></tr>
-      <tr><td>Gain</td><td>Choose the output gain for your headphones.</td></tr>
+      <tr><td>Gain</td><td>Choose Low or High for your headphones. You can <a href="#eqgear">save the gain with an EQ preset</a>. Line Out locks gain.</td></tr>
       <tr><td>ReplayGain</td><td>Use the gain stored in music tags to even out playback levels.</td></tr>
       <tr><td>Night Listening</td><td>Makes quiet passages louder, so you hear them at a low volume at night. Loud passages do not change, except that one can start louder for a moment after a quiet passage. Off (default), Low or High. Not for DSD, Internet Radio, AirPlay or Spotify.</td></tr>
     </tbody>
@@ -944,16 +984,21 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 
   <div class="sec">
   <h2 id="channels">Channels</h2>
-  <p>Open <b>Playback → Channels</b>.</p>
+  <p>Open <b>Playback → Channels</b>. You can use these controls with Simple EQ, Advanced EQ or EQ off.</p>
   <table>
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
     <tbody>
       <tr><td>Channel Balance</td><td>Adjust the volume of the left and right channels relative to each other.</td></tr>
       <tr><td>Mono Audio</td><td>Push Centre to cycle through <b>Off</b> (stereo), <b>Both</b> (mix), <b>Left</b> and <b>Right</b>. On a split backing track, choose the side with the piano to hear it in both ears. Swap L/R comes after this choice. DSD and AirPlay stay stereo.</td></tr>
-      <tr><td>Crossfeed</td><td>Mixes some of each channel into the other: Off (default), Low, Medium or High. Not for Line Out, a USB DAC or Spotify.</td></tr>
+      <tr><td>Crossfeed</td><td>Blends a little of each channel into the other. Try <b>Low</b> if an instrument plays entirely in one ear. Push Centre to cycle through Off (default), Low, Medium and High.</td></tr>
+      <tr><td>Realistic Surround</td><td>Gives headphones the sound of two speakers in a room. Push Centre to turn it on or off (default). It works with stereo music at 44.1, 48, 88.2, 96, 176.4, 192, 352.8 and 384 kHz. Playback stays at the original rate. Other rates play without the effect.</td></tr>
+      <tr><td>Stereo Width</td><td>Turn the wheel or drag the slider from 50% to 150% in steps of 5%. Start at <b>100%</b> (original). Try <b>80%</b> to bring instruments closer together or <b>120%</b> to spread them out. Above 100%, centre sounds such as vocals get quieter to leave room for peaks. Push Centre or Return to save.</td></tr>
       <tr><td>Swap L/R</td><td>Swaps the left and right channels. DSD and AirPlay do not change.</td></tr>
     </tbody>
   </table>
+  <h3>Switch between headphone effects</h3>
+  <p>With Crossfeed on, turn on Realistic Surround. Crossfeed shows <b>Paused</b>. Turn Surround off to resume your previous Crossfeed level, or select the paused row to switch back. This works both ways. Stereo Width works with either effect. You can <a href="#eqgear">save all three with a preset</a>.</p>
+  <p>Crossfeed and Realistic Surround work on the headphone jacks and Bluetooth. Stereo Width also works on Line Out and USB DACs. All three need stereo music with Mono Audio off. They skip DSD, AirPlay to a speaker, internet radio and audio from apps such as Spotify.</p>
   </div>
 
   <div class="sec">
@@ -964,6 +1009,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <tbody>
       <tr><td>Require Output</td><td>Plays only to headphones, Bluetooth, a USB DAC or AirPlay. Off by default. If headphones do not play, set it off and on.</td></tr>
       <tr><td>Digital Filters</td><td>Choose one of the four original filters or <b>NOS</b>, which emulates non-oversampling for PCM on the Q2’s DAC.</td></tr>
+      <tr><td>DAC Boost (+1 dB)</td><td>On by default for the Q2’s original output level. Off makes both headphone jacks and Line Out about 1 dB quieter at every volume. Bluetooth and external USB DACs stay the same. Select <b>Restart</b> to apply the change.</td></tr>
       <tr><td>DSD Output Mode</td><td>Choose how to send DSD to a connected device.</td></tr>
       <tr><td>USB Audio Output</td><td>Set the audio output for a USB DAC.</td></tr>
     </tbody>
@@ -1000,7 +1046,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <h2 id="spuse">Use Spotify</h2>
   <ul>
     <li><b>Play:</b> select a song to play it in its playlist or album. Now Playing opens. Return goes back to the list.</li>
-    <li><b>More…</b> at the end of a list loads more. In <b>Search</b>, type the words (<b>touch required</b>), then select Tracks, Albums, Artists or Playlists.</li>
+    <li><b>More…</b> at the end of a list loads more. In <b>Search</b>, type by touch or with <a href="#keyboard">Wheel Typing</a>, then select Tracks, Albums, Artists or Playlists.</li>
     <li><b>Queue a song:</b> hold Play/Pause on it. <b>Now Playing</b>, <b>Queue</b> and <b>Playback Settings</b> (Shuffle and Repeat) show while a song plays.</li>
     <li><b>Account</b> shows the signed-in account, and signs out.</li>
     <li><b>Controls:</b> Play/Pause, Next, Previous and the wheel operate as for your own music. Centre operates as on Now Playing.</li>
@@ -1071,7 +1117,7 @@ TOKEN=12345678-1234-1234-1234-123456789abc</pre>
   <p class="task">To upload your listens:</p>
   <ol class="steps">
     <li>Put the card in the Q2 and open <b>Library</b>. <b>Upload Scrobbles</b> appears when the file has a ListenBrainz token, a Last.fm session key, your own Last.fm API key and secret, or <code>SECRETS=1</code> for a service whose login an app keeps.</li>
-    <li>Set the Q2’s date, time and time zone. An incorrect clock can stop uploads.</li>
+    <li>Set the Q2’s date, time and time zone. An incorrect clock can stop uploads. From Q2 Pod 2.0.8, uploads skip listens dated before October 2002, such as those from before you set the clock.</li>
     <li>Connect to Wi-Fi, then select <b>Upload Scrobbles</b>.</li>
   </ol>
   </div>
@@ -1119,7 +1165,7 @@ API_SECRET=fedcba9876543210fedcba9876543210</pre>
 
   <div class="sec">
   <h2 id="pods">Podcasts and audiobooks</h2>
-  <p>Put one folder for each show or book in <code>Podcasts</code> or <code>Audiobooks</code> at the card’s root.</p>
+  <p>Put one folder for each show or book in <code>Podcasts</code> or <code>Audiobooks</code> at the card’s root. To download episodes over Wi-Fi, install <b>Podcasts</b> from the <a href="#apps">App Store</a>, or <b>Pocket</b> to use your Pocket Casts account.</p>
   <ul>
     <li><b>Each file continues</b> where you stopped (the Q2 keeps the latest 512), but not in its first or last 30 s. It does not count as a play.</li>
     <li><b>Covers:</b> a row shows the folder’s or file’s name. To see each book’s cover in the list, set <b>Folder Album Cover</b> to on (<a href="#libset">Library &amp; Folders</a>).</li>
@@ -1206,7 +1252,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
 
   <div class="sec">
   <h2 id="bt-settings">Bluetooth settings</h2>
-  <p>With Bluetooth on, select <b>Bluetooth Options</b> at the end of the device list. To jump there from the Bluetooth switch, turn the wheel back one step, pause briefly and turn back one more step. You can choose Quality and set the four switches below before pairing.</p>
+  <p>With Bluetooth on, select <b>Bluetooth Options</b> one step below the Bluetooth switch. You can choose Quality and set the four switches below before pairing.</p>
   <p>From Q2 Pod 2.0.7, compatible car displays show the current song and its length when you browse Now Playing. When you skip ahead or back within a song on the Q2, the playback time on the display follows.</p>
   <table>
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
@@ -1250,10 +1296,10 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
 
   <div class="sec">
   <h2 id="system-settings">System settings</h2>
-  <p>Open <b>Wireless</b> for Wi-Fi and <a href="#bt">Bluetooth</a>. In <b>Network Services</b> you can transfer files, set up <a href="#airplay">AirPlay</a> or link a <a href="#scrobble">scrobbling account</a>.</p>
+  <p>Open <b>Wireless</b> for Wi-Fi and <a href="#bt">Bluetooth</a>. In <b>Network Services</b> you can transfer files, turn on DLNA, set up <a href="#airplay">AirPlay</a> or link a <a href="#scrobble">scrobbling account</a>.</p>
   <p>Choose <a href="#display">Display</a> for brightness and screen time, or <a href="#appearance">Appearance</a> for themes and layout. <a href="#settings-controls">Controls</a> sets up the wheel and buttons. <a href="#powerset">Power</a> includes timers and charging.</p>
   <p>In <b>Date &amp; Time</b>, <b>Automatic Time Set</b> gets the time from Wi-Fi. You can also select <b>Set Time Manually</b> and <b>Time Zone Selection</b>. <b>24-Hour</b> sets the clock in the status bar and on the lock screen to 24-hour time.</p>
-  <p>For a different language, install <b>Languages</b> from the App Store (<a href="#apps">Install apps</a>) and select it in <b>System settings → Language</b>. The Q2 starts again in it. Remove the app for English. Some Chinese, Japanese and Korean characters show as empty spaces until you install <b>Languages</b>.</p>
+  <p>For a different language, install <b>Languages</b> from the <a href="#apps">App Store</a> and choose your language in <b>System settings → Language</b>. The Q2 restarts. If new menus appear in English after a firmware update, update <b>Languages</b> in the App Store and restart the Q2. Remove the app for English. Some Chinese, Japanese and Korean characters show as empty spaces until you install <b>Languages</b>.</p>
   <p>Use <a href="#update">System Update</a> for firmware and <a href="#reset">Backup &amp; Reset</a> to save or restore settings. <b>About</b> shows the firmware version and device information. Find <b>Certification</b> there, above <b>Credits</b> and <b>Tips</b>.</p>
   </div>
 
@@ -1299,16 +1345,17 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
     <tbody>
       <tr><td>Theme</td><td><b>Minimal</b> is the default. <b>Modern</b> adds full-width bars in the accent colour. <b>Classic</b> has a glossy bar and smaller rows. <b>Classic Modern</b> adds flat Quick Settings and prompts to Classic. See <a href="#themes">Themes and colours</a>.</td></tr>
-      <tr><td>Variant</td><td>If an App Store theme offers several looks, choose one here. The Q2 restarts to apply it.</td></tr>
+      <tr><td>Variant</td><td>A theme collection installs in one download. Choose the collection under <b>Theme</b>, then choose a look here. The Q2 restarts to apply it. Updates keep your choice if it’s still available.</td></tr>
       <tr><td>Light Mode</td><td>Choose Off (dark), On (light) or Auto. <b>Auto From</b> and <b>Auto Until</b> set the light hours, 7:00 to 19:00 by default. Classic and Modern turn Light Mode on unless you chose Auto.</td></tr>
       <tr><td>Accent</td><td>Pick a colour to use it immediately or choose <a href="#themes">Custom</a> to make your own. Classic starts on Classic Blue and Modern on Cobalt.</td></tr>
       <tr><td>Rounded Corners</td><td>Turn it on for pill-shaped selection bars and rounded tiles. Each theme remembers your choice. It starts on in Minimal and off in Modern, Classic and Classic Modern.</td></tr>
       <tr><td><a href="#home-screen">Home Screen</a></td><td>Choose a layout and which rows to show on Home.</td></tr>
       <tr><td><a href="#status-bar">Status Bar</a></td><td>Choose a style, battery indicator, clock and other details.</td></tr>
       <tr><td><a href="#now-playing-settings">Now Playing</a></td><td>Set the cover position, controls, status bar and animation.</td></tr>
-      <tr><td>Reduce Motion</td><td>Makes pages and lists change at once. Stops automatic movement of covers, theme pictures and the lock slider’s shine. Skips the startup animation and overrides Animate Now Playing. Titles, lyrics, the visualizer and anything you drag still move. Off by default.</td></tr>
+      <tr><td>Reduce Motion</td><td>Makes pages and lists change at once. Stops automatic movement of covers, theme pictures and the lock slider’s shine. Skips startup videos and overrides Animate Now Playing. Titles, lyrics, the visualizer and anything you drag still move. Off by default.</td></tr>
+      <tr><td>Show Both Ends</td><td>Off by default. Turn it on to put the ellipsis in the middle of long list titles, so you can tell <b>Mozart…Vol. 3</b> from <b>Mozart…Vol. 4</b>.</td></tr>
       <tr><td>Row Art</td><td>Classic and Classic Modern show album covers in taller rows by default. Turn this off for one-line rows. Changing this setting restarts the Q2.</td></tr>
-      <tr><td>Startup Screen</td><td>Appears when a GIF is available or selected. Copy a GIF to <code>bootanimations</code> on the card and pick it here to play it each time the Q2 starts. Use 375 × 320 pixels, up to 512 KB, 3 seconds and 30 frames per second. Off by default.</td></tr>
+      <tr><td>Startup Screen</td><td>This row appears when the <code>bootanimations</code> folder at the root of the card contains a JPEG, PNG or MP4. Pick a picture up to 720 × 540 and 2.5 MB, or a silent H.264 clip at 376 × 320, up to 1 MB, 5 seconds and 25 fps. The Q2 saves a copy. Choose <b>Default</b> to restore the usual logo. See the <a class="web" href="https://github.com/DiamondBond/q2-pod/blob/main/docs/boot.md#startup-screen">startup guide</a> for the export command.</td></tr>
     </tbody>
   </table>
   </div>
@@ -1344,7 +1391,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <table>
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td>Style</td><td><b>Theme</b> (default) follows your theme. Choose Minimal, Modern or Classic to use that bar in every theme.</td></tr>
+      <tr><td>Style</td><td><b>Theme</b> follows your theme. Classic Modern starts with <b>Minimal</b>. The other built-in themes start with <b>Theme</b>. Choose Minimal, Modern or Classic to use that bar in every theme.</td></tr>
       <tr><td>Battery</td><td>Icon (default), Percent, Icon + Percent (not Classic) or Percent Inside.</td></tr>
       <tr><td>Time in Title</td><td><b>Only on Home</b> shows the clock on the left of the status bar in place of the wordmark on the main menu. This is the default on a new player and when you first choose Classic Modern. <b>On</b> shows the clock on other pages too. <b>Off</b> gives page titles the space.</td></tr>
       <tr><td>Show Wordmark</td><td>Shows Q2 Pod on Home. Only on Home turns this off. Turning it back on switches Time in Title to Off.</td></tr>
@@ -1362,8 +1409,8 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
     <tbody>
       <tr><td>Layout</td><td>Choose <b>Left</b> or <b>Centred</b>. <b>Left</b> puts the cover beside the song details. With <b>Neo</b> or <b>Neo Light</b>, the file format, bit depth and sample rate appear below the album when available. MP3 and AAC show bitrate in place of bit depth. <b>Centred</b> puts the cover above the title and artist. In Classic and Classic Modern, the queue number appears between the back arrow and the heart. Reopen Now Playing to see changes.</td></tr>
       <tr><td>Show Status Bar</td><td>Show or hide the status bar on Now Playing. Left and Centred remember this setting separately.</td></tr>
-      <tr><td>Fade Buttons</td><td>In Centred, hide the controls after two seconds. Tap beside the cover to show them again (<b>touch required</b>). You can still hold Play/Pause for Song Options on a local track.</td></tr>
-      <tr><td>Coloured Background</td><td>In Centred, use a colour from the cover. Turn this off for the theme’s plain background.</td></tr>
+      <tr><td>Fade Buttons</td><td>In Centred, hide the controls after two seconds. Tap beside the cover to show them again (<b>touch required</b>). Some card themes keep Return, More, the heart and play mode visible on all four pages, even with Fade Buttons on. Hold Play/Pause for Song Options on a local track.</td></tr>
+      <tr><td>Coloured Background</td><td>In Centred, use a colour from the cover. Turn this off to use the theme’s background colour. The theme’s background picture stays in place.</td></tr>
       <tr><td>Enlarged Album Art</td><td>Fills the screen with the cover after 10 s on Now Playing. Turn the wheel to see the exact volume over the cover.</td></tr>
       <tr><td>Animate Now Playing</td><td>Now Playing slides in and out. Turn this off to open and close it immediately.</td></tr>
     </tbody>
@@ -1381,6 +1428,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
       <tr><td>Hold Return</td><td>Recent (default): a hold opens Now Playing, and a second hold goes back. Home: a hold goes to Home.</td></tr>
       <tr><td>Shortcut Gesture</td><td>Set <b>Centre + Return</b> to open <b>Quick Settings</b> (default), <b>System Settings</b>, <b>Playback Settings</b>, a destination from Home’s Shortcut list, or an app or game on the card. Choose <b>None</b> to turn the gesture off. Home’s Shortcut stays as you set it.</td></tr>
       <tr><td>Single Press Scrub</td><td>Off by default. On: on Now Playing, one push starts the scrub and two pushes put the Q2 to sleep, as on other pages.</td></tr>
+      <tr><td><a href="#keyboard">Keyboard</a></td><td>Choose an Extra Layout, Full Keyboard or Wheel Typing. All three are off by default. Check Keyboard Fonts for missing letters.</td></tr>
       <tr><td>Key Tone</td><td>The Q2 speaker clicks for each row in a list, when no headphones, Bluetooth or USB DAC are connected.</td></tr>
       <tr><td>Click With Headphones</td><td>Shows with Key Tone on: the speaker continues to click with headphones connected.</td></tr>
       <tr><td>Wake</td><td>Single Press (default), or Double Press if the Q2 stops sleep in your pocket. Play/Pause and the volume operate in sleep.</td></tr>
@@ -1388,6 +1436,25 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
       <tr><td>Buttons Lock</td><td>With the screen off, locks <b>Everything</b>, <b>Buttons only</b> or <b>Volume only</b>. The lock tile in quick settings has the same values.</td></tr>
     </tbody>
   </table>
+  </div>
+
+  <div class="sec">
+  <h2 id="keyboard">Keyboard and Wheel Typing</h2>
+  <p>Open <b>System settings → Controls → Keyboard</b>. The settings apply to Search, playlist names and card apps that use the Q2 keyboard. You can use each option on its own.</p>
+  <h3>Switch layouts as you type</h3>
+  <p>Choose one of 35 keyboards in <b>Extra Layout</b>. In a text box, select the two-letter key to switch from English, then <b>EN</b> to switch back. Your text and menu language stay the same. Choose <b>Off</b> to return to the usual keyboard for your menu language.</p>
+  <ul>
+    <li>For <b>Russian</b>, switch between <b>RU</b> and <b>EN</b> to type “Кино live”. On the large keys, tap <b>деёжз</b> three times for <b>ё</b>. Pause before typing another letter on that key.</li>
+    <li>For <b>Japanese (Kana)</b>, select <b>JA</b>. Pick a row in the top two rows, then a character in the third. Switch between hiragana and katakana on the bottom row. There is no kanji conversion.</li>
+    <li>For <b>Chinese (Pinyin)</b>, select <b>ZH</b>. Press <b>MNO</b> then <b>GHI</b> for “ni” and choose a Simplified Chinese character from the suggestions above the keys.</li>
+    <li>For <b>Korean (2-set)</b>, select <b>KO</b>. Type consonants and vowels to build a syllable. Backspace undoes one step in the syllable you’re typing.</li>
+  </ul>
+  <p><b>Keyboard Fonts</b> checks for the extra fonts. Install <b>Languages</b> from the <a href="#apps">App Store</a> for Arabic, Persian and less common Chinese, Japanese and Korean characters. You can keep your menus in English.</p>
+  <h3>Choose key size and controls</h3>
+  <p>Turn on <b>Full Keyboard</b> and select <b>ABC</b> or <b>АБВ</b> for one letter per key. Try French for AZERTY or German for QWERTZ. Select <b>T9</b> for larger keys. Some layouts, including Colemak and Dvorak, always show individual letters.</p>
+  <p>Use the arrow for capitals, <b>+</b> for extra letters and accents where available, <b>123</b> for numbers and <b>sym</b> for symbols. Hold the space bar and slide your finger to move the text cursor.</p>
+  <p><b>Wheel Typing</b> highlights a key in orange. Turn the wheel to move along a row. Push Return to move up or Play/Pause to move down. Move up from the top row to reach pinyin suggestions. Push Centre once for each tap. Choose Enter to finish, or hold Return to close the keyboard.</p>
+  <p>Touch still works. The wheel and buttons resume their usual functions when the keyboard closes.</p>
   </div>
 
   <div class="sec">
@@ -1449,7 +1516,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
     <tbody>
       <tr><td>Album View</td><td>List (default) or Grid: Albums as rows or as a grid of covers.</td></tr>
-      <tr><td>Artist View</td><td>An artist’s albums as Cover Flow (default), a Grid or a List of names. In Cover Flow, an <b>Also Appears On…</b> card shows other albums with the artist’s songs, for example a soundtrack. A <b>Favourites</b> card lists the artist’s songs in Favourites, when there are any; select one to play them from it. An <b>All albums</b> card plays them all, and Return goes back to Artists.</td></tr>
+      <tr><td>Artist View</td><td>An artist’s albums as Cover Flow (default), a Grid or a List of names. In Cover Flow, an <b>Also Appears On…</b> card shows other albums with the artist’s songs, for example a soundtrack. A <b>Favourites</b> card lists the artist’s songs in Favourites, when there are any; select one to play them from it. An <b>All Albums</b> card plays them all, and Return goes back to Artists.</td></tr>
       <tr><td>Playlist View</td><td>Choose <a href="#playlist-covers">Cover Flow</a> (default) or List. With covers, hold Play/Pause for playlist options. From Q2 Pod 2.0.5, Playlists remembers the last cover until you turn off the Q2.</td></tr>
       <tr><td>Recently Added</td><td>Choose <b>Songs</b> (default) or <b>Albums</b>. Albums use the list or grid from Album View, ordered by the newest song in each album.</td></tr>
       <tr><td><a href="#hide">Show in Library</a></td><td>Choose which rows to show in the Library.</td></tr>
@@ -1540,27 +1607,37 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
 
   <div class="sec">
   <h2 id="apps">Install apps through Wi-Fi</h2>
-  <p><b>Library → App Store</b> installs and updates Rockbox, its themes, Spotify and card apps. Games have their own tab, and so do themes for Q2 Pod. Push Previous or Next to change tabs. Each app or theme shows <b>INSTALL</b>, <b>UPDATE</b> or <b>INSTALLED</b>.</p>
+  <p><b>Library → App Store</b> installs and updates apps, games and themes. Push Previous or Next to change tabs. The Q2 downloads app and game icons when it checks for updates and saves them on the card for offline use. New or custom apps may show a generic icon. Each row shows <b>INSTALL</b>, <b>UPDATE</b> or <b>INSTALLED</b>.</p>
   <div class="note important"><p><span class="label">Caution:</span> Check the GitHub owner under the app’s name. Install only apps you trust. Apps can read and change files on the card, including saved logins. Some run as root and can change the system.</p></div>
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
     <tbody>
       <tr><td>Install or update an app</td><td>Push Centre on it, and again to cancel. You can go out of the page: a message tells you when it is ready. An update replaces files included in the new release. It keeps settings and logins only if the app leaves those files out. Back up important files first.</td></tr>
       <tr><td>Install more than one app</td><td>While an app installs, push Centre on others. Each shows <b>Waiting…</b> and installs in turn. To take one out, push it again.</td></tr>
-      <tr><td>Update all apps</td><td>Select <b>Update All</b>, under <b>Check for Updates</b> when an app has an update. It updates the apps and games on the Apps and Games tabs, one at a time.</td></tr>
+      <tr><td>Update all apps</td><td>Select <b>Update All</b> under <b>Check for Updates</b>. It updates apps and games one at a time. If a batch ends early or an update fails, check the totals and select <b>Update All</b> again to retry the remaining updates.</td></tr>
       <tr><td>Check for updates</td><td>Select <b>Check for Updates</b>. The page also checks installed versions when it opens, up to once every 10 minutes. An app copied by hand shows <b>UPDATE</b> because its version is unknown.</td></tr>
-      <tr><td>Remove an app</td><td>Push an installed app’s row two times. This deletes the card app’s folder, including any settings, logins and downloads in it.</td></tr>
+      <tr><td>Remove an app</td><td>Push Centre on an installed app. Read the warning before you push Centre again. Removing a card app deletes its folder, including any settings, logins and downloads in it.</td></tr>
     </tbody>
   </table>
+  <p>The card must have space for the download, the unpacked files, and 64 MB more.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="installed-apps">Use installed apps and themes</h2>
   <ul>
     <li><b>Themes</b> show in <b>System settings → Appearance → Theme</b>, after the four built-in themes. The Themes tab has no <b>Update All</b>: push each theme that shows <b>UPDATE</b>.</li>
-    <li>A theme can have its own fonts and pictures: pictures on the status bar, behind the selected row, under Now Playing and under the lists. Cover Flow, the lock screen and Centred Now Playing keep their own look.</li>
+    <li>A theme can have its own fonts and pictures. In both <b>Left</b> and <b>Centred</b>, it can shape the cover, move the audio format line, move and colour the page dots and resize the volume number. It can also change the margins and text colours on the lyrics, track details and visualizer pages.</li>
     <li><b>Rockbox</b> shows in Library → Apps. Its themes show when Rockbox is installed, and go with it.</li>
     <li><b>When you remove Spotify</b>, its login and downloads go too.</li>
     <li><b>Home Tunnel</b> lets apps reach your home servers on other Wi-Fi networks. It runs as root to set up those addresses. Copy the <code>.conf</code> file for this Q2 to the top of the card, then open <b>System settings → Network Services → Home Tunnel → Set Up</b>. The app normally moves the file to internal storage. If it warns that the configuration stayed on the card, anyone with the card can use your private key. The app may also fail to reload it. Use <b>Tunnel Config → Forget Config</b> and check the card before sharing it. Add your <b>Home Servers</b> and mark your <b>Home Wi-Fi</b> so apps connect directly there. On another network, try <b>Check Connection</b>. See the <a class="web" href="https://github.com/YoYoGavri/q2-tunnel#set-up">setup guide</a>.</li>
-    <li><b>Card apps</b> show in Streaming or Library → Apps, and games in Library → Games. USB storage stops them until it ends: close a game first. Some apps update your library when nothing plays. For <b>Music Sync</b>, <a href="#addmusic">scan after syncing</a>. If an app does not start, select <b>Stop</b> and its name, then open it.</li>
-    <li><b>Space:</b> the card must have space for the download, the unpacked files, and 64 MB more.</li>
+    <li><b>Card apps</b> show in Streaming or Library → Apps, and games in Library → Games. USB storage stops apps until it ends. It also closes a running game, giving it up to three seconds to save. Some apps update your library when nothing plays. For <b>Music Sync</b>, <a href="#sync-folder">scan after syncing</a>. If an app does not start, select <b>Stop</b> and its name, then open it.</li>
   </ul>
+  <div class="sub">
+  <h3 id="store-recovery">If an update or removal fails</h3>
+  <p>If an app or theme update fails, the App Store tries to restore the previous files. If you see <b>Check backup in .q2/store</b>, open the card on a computer and <a href="#card">show hidden files</a>. Look in <code>.q2/store</code> for the matching folder ending in <code>.app-old</code> or <code>.theme-old</code>.</p>
+  <p>Copy the backup and the current app or theme folder to your computer first. An <code>.app-old</code> backup can contain only some files. Replacing the whole app with it could erase saved data. To retry the update, move just the backup out of <code>.q2/store</code>. Leave the other files in place.</p>
+  <p>If you see <b>Removal incomplete. Try again</b>, some files may already be gone. Check that you can write to the card, then retry from the same row. The Q2 keeps the active theme or language until removal succeeds.</p>
+  </div>
   </div>
 
   <div class="sec">
@@ -1587,7 +1664,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
 
   <div class="sec">
   <h2 id="custom-logo">Custom boot logo</h2>
-  <p>In Q2 Pod 2.0.5 and later, a card theme can show the dark startup logo even in Light Mode. This leaves your Light Mode schedule unchanged. A custom logo takes priority.</p>
+  <p>In Q2 Pod 2.0.5 and later, a card theme can show the dark startup logo even in Light Mode. This leaves your Light Mode schedule unchanged. A custom logo takes priority. To choose a picture or short clip on the Q2 instead, use <a href="#appearance">Appearance → Startup Screen</a>.</p>
   <p>Put <code>boot-logo.jpg</code> in <code>.q2/boot</code> on the card: a baseline RGB JPEG, 512 KB maximum, 375 × 320, or 320 × 375 turned 90° clockwise. Progressive, grayscale and CMYK JPEGs, and PNGs, do not operate. Start Q2 Pod with the card in, or go out of USB storage mode. The logo then shows from the next start. A start directly into Rockbox does not read it. To go back, delete the file and start Q2 Pod one time.</p>
   </div>
 
@@ -1614,9 +1691,9 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
     <li><b>Wheel too fast or slow?</b> Change Wheel Sensitivity in Controls.</li>
     <li><b>To limit the volume,</b> select <b>Playback → Volume → Max Volume</b>. Volume Guard does not limit it.</li>
     <li><b>Screen comes on in your pocket?</b> Select Wake: Double Press, or set Volume Guard to on.</li>
-    <li><b>Stock EQ presets</b> are in Advanced EQ → Presets → Stock presets.</li>
+    <li>For <b>stock EQ presets</b>, open <a href="#eq3">Simple → Presets</a> and scroll past your saved presets. To edit one first, use Advanced EQ → Presets → Stock presets.</li>
     <li><b>Added some albums?</b> Scan specified folders scans only those (<a href="#addmusic">Add music</a>).</li>
-    <li><b>Wi-Fi can stay on:</b> it goes into low power between transfers.</li>
+    <li><b>Wi-Fi can stay on:</b> it goes into low power between transfers. To save the most, turn off Wi-Fi and Bluetooth. The Wi-Fi chip switches off after 30 seconds.</li>
     <li><b>Is the Q2 always on the charger?</b> Select <a href="#charging">System settings → Power → Battery &amp; Charging → Charge Limit</a> to stop charging at 80%.</li>
   </ul>
   </div>
@@ -1624,13 +1701,14 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <div class="sec">
   <h2 id="trouble">Problems with the Q2 and your library</h2>
   <p><b>The Q2 does not start, does not charge, or is frozen.</b> Connect it to the charger. Hold Centre for 15 seconds, through the shutdown prompt, until it starts again (in Rockbox, hold Play/Pause). A Q2 that gives no response starts again in less than one minute, and <code>q2-crash.log</code> on the card can help identify where it stopped. A Q2 that freezes when it goes into or comes out of Standby does not start again by itself.</p>
+  <p><b>The Q2 freezes or restarts when you switch Wi-Fi networks.</b> On Q2 Pod 2.0.7, turn off <b>System settings → Network Services → DLNA</b> while still connected to the old network. Once the Q2 joins the new network, turn DLNA back on if you use it. From Q2 Pod 2.0.8, you can leave DLNA on.</p>
   <p><b>The charge sign shows, but the battery level decreases.</b> Hold Centre while you connect the Q2 to the charger. This resets its power controller.</p>
   <p><b>A song is missing.</b> Start Update Library. DRM-protected files do not show. Then examine its tags (<a href="#tagging">Music tags</a>).</p>
   <p><b>An album shows as two.</b> Give its tracks the same Album Artist, then start Update Library.</p>
   <p><b>The screen goes off when you select a row.</b> Centre pushed two times quickly puts the Q2 to sleep. Push one time and wait.</p>
   <p><b>Playback goes into a different folder.</b> Turn off <a href="#resume-skip">Playback → Resume &amp; Skip → Folder Skip</a>.</p>
   <p><b>The cover fills the screen.</b> Set <b>Enlarged Album Art</b> to off (<a href="#audio">Playback settings</a>).</p>
-  <p><b>An update does not install.</b> <code>update.tar</code> must be at the card’s root, not in a folder. Keep the card in until the Q2 starts again. If the Q2 does not start, see <a href="#restore">Restore the stock firmware</a>.</p>
+  <p><b>An update does not install.</b> <code>update.tar</code> must be at the card’s root, not in a folder. Keep the card in until the Q2 starts again. For <b>Memory is not enough</b>, see <a href="#install">Install Q2 Pod</a>. If the Q2 does not start, see <a href="#restore">Restore the stock firmware</a>.</p>
   </div>
 
   <div class="sec">

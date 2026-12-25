@@ -50,20 +50,26 @@ static struct {
 static int last_id;       /* the instance that played the last block, filtered or passed through */
 static long long last_at; /* now_ns of the last block filtered near its track's end */
 #if !M1PLUS
-/* Crossfeed's memory across a gapless join: the EQ's carry on its own, since a bypassed EQ sets no
- * ending. A track's end is what the EQ's carry asks too (ending); the instance that played last. */
-static xfeed_dsp feed_carry;
+/* The stereo stage also runs with EQ off. Only the last played instance can leave its
+ * history behind. Move the convolution buffer, never copy it on the audio thread. */
+static stereo_dsp feed_carry;
 static int feed_carry_id;
+static int stereo_on(const stereo_dsp *d) { return d->feed.on || d->room || d->width || d->ramp; }
 static void feed_leave(player_state *s) {
-    if (s->id != last_id || s->fresh) return; /* a new instance's own negotiation keeps it */
-    feed_carry_id = 0;
-    if (!s->ending || !s->feed.on || s->dsp.channels != 2) return; /* a mono track never ran it */
-    feed_carry = s->feed, feed_carry_id = s->id;
+    if (s->id == last_id && !s->fresh && s->ending && stereo_on(&s->stereo)) {
+        feed_carry = s->stereo;
+        feed_carry_id = s->id;
+    } else if (s->stereo.room)
+        free(s->stereo.room);
+    s->stereo = (stereo_dsp){ 0 };
 }
 static void feed_adopt(player_state *s) {
-    if (feed_carry_id && feed_carry_id == last_id && feed_carry.rate == s->feed.rate &&
-        now_ns() - last_at < CARRY_STALE_NS)
-        s->feed = feed_carry; /* the level asked is the next block's: a slide, if it differs */
+    if (feed_carry_id && feed_carry_id == last_id && s->dsp.channels == 2 &&
+        feed_carry.feed.rate == s->dsp.rate && now_ns() - last_at < CARRY_STALE_NS)
+        s->stereo = feed_carry;
+    else if (feed_carry.room)
+        free(feed_carry.room);
+    feed_carry.room = 0;
     feed_carry_id = 0;
 }
 #endif
@@ -89,15 +95,23 @@ static void adopt(player_state *s) {
         memcpy(s->dsp.current.z, carry.z, sizeof carry.z);
 }
 
+#define AF_CONTROL_REINIT 0x10000100
+#define AF_CONTROL_COMMAND_LINE 0x20000300
+#define AF_CONTROL_EQUALIZER_GAIN 0x40001d00 /* set; | 1 gets */
+#define AF_FORMAT_FLOAT_LE 0x1d
 static int control(af_instance *af, int command, void *arg) {
     player_state *s = af->setup;
-    if (command == 0x10000100) {
+    if (command == AF_CONTROL_REINIT) {
         af_data *in = arg;
         if (!in || in->nch < 1 || in->nch > PEQ_CHANNELS) return -2;
         leave(s);
         *af->data = *in;
 #if !M1PLUS
-        xfeed_reset(&s->feed, in->rate);
+        s->position = -1;
+#endif
+        s->ending = 0;
+#if !M1PLUS
+        xfeed_reset(&s->stereo.feed, in->rate);
 #endif
         if (in->rate < 8000 || in->rate > 384000 || (in->format & ~63) || dsd()) {
             s->dsp.channels = 0; /* play leaves every block alone */
@@ -106,15 +120,15 @@ static int control(af_instance *af, int command, void *arg) {
         peq_load_active(&s->preset);
         peq_reset(&s->dsp, in->rate, in->nch, &s->preset);
         s->fresh = 1;
-        af->data->format = 0x1d;
+        af->data->format = AF_FORMAT_FLOAT_LE;
         af->data->bps = 4;
-        if (in->format != 0x1d || in->bps != 4) {
+        if (in->format != AF_FORMAT_FLOAT_LE || in->bps != 4) {
             *in = *af->data;
             return 0;
         }
         return 1;
     }
-    if (command == 0x40001d00 || command == 0x40001d01) {
+    if ((command & ~1) == AF_CONTROL_EQUALIZER_GAIN) {
         struct {
             float *gain;
             int channel;
@@ -130,7 +144,7 @@ static int control(af_instance *af, int command, void *arg) {
         }
         return 1; /* Stock graphic gains never reach the replacement DSP. */
     }
-    if (command == 0x20000300) return 1;
+    if (command == AF_CONTROL_COMMAND_LINE) return 1;
     return -1;
 }
 
@@ -236,8 +250,8 @@ static struct {
 } xf;
 static int xf_ids;
 
-/* An int demo writes (XFADE_FILE, MONO_FILE), mapped read-only, looked for once a second of audio
- * until the file appears; 0 till then, or below. */
+/* An int demo writes in /tmp (XFADE_FILE, MONO_FILE and the like), mapped read-only, looked for
+ * once a second of audio until the file appears; 0 till then, or below. */
 typedef struct {
     volatile int *f;
     unsigned wait;
@@ -531,18 +545,34 @@ static void cast_tap_block(cast_tap *t, player_state *s, const float *a, unsigne
 
 static af_data *play(af_instance *af, af_data *data) {
     player_state *s = af->setup;
-    if (data && data->len > 0 && data->format == 0x1d && data->bps == 4 &&
+    if (data && data->len > 0 && data->format == AF_FORMAT_FLOAT_LE && data->bps == 4 &&
         data->nch == s->dsp.channels && data->rate == s->dsp.rate &&
         !(data->len % (4 * data->nch))) {
         unsigned frames = (unsigned)data->len / (4 * data->nch);
-        if (s->fresh) adopt(s);
-        /* only a track played to its end hands its memory on (the EQ's, or Crossfeed's) */
 #if M1PLUS
+        if (s->fresh) adopt(s);
+        /* only a track played to its end hands its memory on (the EQ's) */
         if (!s->dsp.current.bypass) {
 #else
-        if (!s->dsp.current.bypass || s->feed.on) {
+        if (s->fresh) {
+            adopt(s);
+            /* A held tail overlaps this song. Reuse the buffer, but its last
+             * reflections belong at the end of the mix, never at the start. */
+            if (xf.len && s->stereo.room) s->stereo.started = 0;
+        }
+        static watched feed = { 0, ~0u };
+        int level = watch(&feed, CROSSFEED_FILE, data->rate, frames);
+        /* Only a track played to its end hands its memory on. A seek within the
+         * same track starts the room afresh, as the AirPlay resampler does. */
+        if (!s->dsp.current.bypass || level || stereo_on(&s->stereo)) {
 #endif
             double pts = decoded();
+#if !M1PLUS
+            if (s->stereo.room && s->position >= 0 && pts >= 0 &&
+                __builtin_fabs(pts - (double)frames / data->rate - s->position) > CAST_SEEK_S)
+                s->stereo.started = 0;
+            s->position = pts;
+#endif
             s->ending = LENGTH > 0 && pts >= 0 && pts > LENGTH - XF_LEAD_S;
             if (s->ending) last_at = now_ns();
         }
@@ -569,14 +599,14 @@ static af_data *play(af_instance *af, af_data *data) {
                 a[1] = left;
             }
 #if !M1PLUS
-        /* Crossfeed (crossfeed.c), after Swap L/R (the two commute) and before crossfade, so a held
-         * tail (already crossfed in its own track) is not crossfed again. Mono Audio and mute (a
-         * speaker alone plays, AirPlay) slide it out, as mute leaves the EQ out. ponytail: a source
-         * app (q2video) gets no Crossfeed: only this filter has it. writer in video.c would
-         * need the same design to lift that. */
-        static watched feed = { 0, ~0u };
-        int level = watch(&feed, CROSSFEED_FILE, data->rate, frames);
-        if (data->nch == 2) xfeed_run(&s->feed, data->audio, frames, mixed || mute ? 0 : level);
+        /* Width, then one headphone effect, before crossfade so a held tail is processed once.
+         * Mono Audio and a muted AirPlay sender leave the stereo stage out. */
+        if (mute && stereo_on(&s->stereo)) {
+            if (s->stereo.room) free(s->stereo.room);
+            s->stereo = (stereo_dsp){ 0 };
+            xfeed_reset(&s->stereo.feed, data->rate);
+        }
+        if (data->nch == 2 && !mute) stereo_run(&s->stereo, data->audio, frames, mixed ? 0 : level);
         /* Night Listening (night_listening.c), last of what shapes a track's own sound, so a held
          * tail isn't lifted twice. One lift for every instance: a gapless join carries on. Mute
          * takes it out at once, as the EQ, so a speaker gets none of a lift on its way out.
@@ -594,6 +624,9 @@ static af_data *play(af_instance *af, af_data *data) {
         tap(data->audio, frames, data->nch, data->rate);
         if (mute) memset(data->audio, 0, (unsigned)data->len);
     } else if (data && data->len > 0 && !s->dsp.channels) {
+#if !M1PLUS
+        if (feed_carry_id) feed_adopt(s); /* discard any pending stereo history across DSD */
+#endif
         xf.len = xf.total =
             0; /* DSD or the like plays between: the tail has nothing to mix under */
         cast_tap *cast = cast_live(data->rate, 4096);
@@ -637,6 +670,70 @@ int peq_open(af_instance *af) {
 }
 
 #ifndef PEQ_HOST
+/* The software side of mixer_setvolume (0x428820). Stock removes every format filter when the
+ * two ends match, even with ReplayGain still expecting floats between them. Volume passes its
+ * format through, so removing just that filter leaves the others negotiated. Reinitializing
+ * the whole chain on each wheel step would reset the EQ. */
+typedef struct {
+    af_instance *first, *last;
+    af_data input, output;
+} af_stream;
+/* V1.39's af_info descriptors. Only one volume filter can be installed. */
+#define AF_VOLUME ((const void *)0x899960u)
+#define AF_FORMAT ((const void *)0x8954a0u)
+#define AF_DUMMY ((const void *)0x8951a0u)
+#define AF_REMOVE ((void (*)(af_stream *, af_instance *))0x44c604u)
+
+static void mixer_full(af_stream *s) {
+    af_instance *volume = 0, *dummy = 0;
+    int filtered = 0;
+    for (af_instance *f = s->first; f; f = f->next) {
+        if (f->info == AF_VOLUME)
+            volume = f;
+        else if (f->info == AF_DUMMY)
+            dummy = f;
+        else if (f->info != AF_FORMAT)
+            filtered = 1;
+    }
+    if (!volume) return;
+    AF_REMOVE(s, volume);
+    /* A resampler can need the leading S16 conversion even at full volume. Keep stock's
+     * whole conversion path whenever the two ends differ. */
+    if (s->input.rate != s->output.rate || s->input.nch != s->output.nch ||
+        s->input.format != s->output.format || s->input.bps != s->output.bps)
+        return;
+    af_instance *first = s->first;
+    if (!filtered && dummy) {
+        /* A 24-bit file through volume alone went down to S16 and back. */
+        for (af_instance *f = first, *next; f; f = next) {
+            next = f->next; /* af_remove frees f */
+            if (f->info == AF_FORMAT) AF_REMOVE(s, f);
+        }
+        *dummy->data = s->input;
+    } else if (first && first->info == AF_FORMAT && first->next && first->next->info == AF_FORMAT) {
+        /* Volume installed before ReplayGain can leave S32 -> S16 -> float. Ask only the
+         * second converter to take the original input, and drop the first if it can. */
+        af_instance *second = first->next;
+        af_data in = s->input;
+        if (second->control(second, AF_CONTROL_REINIT, &in) == 1) AF_REMOVE(s, first);
+    }
+}
+
+int mixer_volume(af_stream *s, const float *level, float *gain) {
+    if (level[0] == 100 && level[1] == 100) {
+        mixer_full(s);
+        return 0;
+    }
+    /* Either channel alone at 100 still needs Balance. Apply stock's curve to each side.
+     * Choosing both slopes by the left level can give the right a negative gain before log10. */
+    double low = *(const float *)0xafaf44u * 0.0001;
+    for (int i = 0; i < 2; i++)
+        gain[i] = level[i] < 50 ? level[i] * low : 0.1 + (level[i] - 50) * 0.018;
+    for (int i = 2; i < 8; i++)
+        gain[i] = level[0] < 50 ? (level[0] + level[1]) * low * 0.5 : gain[0];
+    return 1;
+}
+
 /* Bluetooth's resampler across a gapless change (docs/internals.md#bluetooth-resampler). ALSA runs
  * at 48 kHz there, so for any other rate the player appends lavcresample (af_info at 0x8a5b30), a
  * new instance each file. Its SwrContext holds the last half filter of input back until more comes:
@@ -1018,9 +1115,6 @@ static void ao_cut(void) { /* a press during ao_init's drain, on the command thr
 #define DAC_FD (*(volatile int *)DAC_FD_ADDR)
 #define DAC_MUTED (*(volatile int *)DAC_MUTED_ADDR)
 static void dac_preroll(void *pcm, unsigned ms);
-/* Whether PRESS_FILE holds a fresh stamp, each used once, so a short track's natural change after
- * the press's own start doesn't wait. Stale, from the future, 0 or no file: no. Read only at these
- * sites, never per block. */
 static int stamp_read(const char *path) { /* demo's word in a /tmp file; 0 without one */
     int at = 0, fd = open(path, 0);       /* O_RDONLY */
     if (fd < 0) return 0;
@@ -1028,6 +1122,9 @@ static int stamp_read(const char *path) { /* demo's word in a /tmp file; 0 witho
     close(fd);
     return at;
 }
+/* Whether PRESS_FILE holds a fresh stamp, each used once, so a short track's natural change after
+ * the press's own start doesn't wait. Stale, from the future, 0 or no file: no. Read only at these
+ * sites, never per block. */
 static int dac_word(int pressed) { /* odd: a press's stamp; even: start_mute's mark */
     static int seen;
     int at = stamp_read(PRESS_FILE);

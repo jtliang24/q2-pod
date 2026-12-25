@@ -1078,6 +1078,68 @@ def saved(reset):
     return q, said
 
 
+@pytest.mark.parametrize('interruption', ['unmount', 'usb'])
+def test_a_card_lost_during_export_confirmation_keeps_the_old_backup_until_retry(saved, monkeypatch, interruption):
+    q, said = saved
+    files = q.flash.files
+    previous = files[BACKUP]
+    files[CONFIG] = PREFS.replace(b'[IPOD]', b'TITLEENDS=1\n[IPOD]')
+    dialog = q.dialog
+
+    with monkeypatch.context() as fault:
+        def interrupt(name):
+            if name == CONFIRM:
+                if interruption == 'unmount':
+                    fault.delitem(files, '/proc/mounts')
+                else:
+                    fault.setattr(q.var('g_usblink_status'), 'value', 2)
+            return dialog(name)
+
+        fault.setattr(q, 'dialog', interrupt)
+        q.tap('Export Settings')
+
+    assert said[-1] == 'Could not export settings'
+    assert files[BACKUP] == previous and BACKUP + '.tmp' not in files
+    assert not q.fw.calls('stock_reboot_trampoline')
+
+    q.tap('Export Settings')
+    assert said[-1] == 'Settings saved to SD card' and files[BACKUP] != previous
+    files[CONFIG] = PREFS.replace(b'VOLUME=35', b'VOLUME=12')
+    q.tap('Import Settings')
+    assert len(q.fw.calls('stock_reboot_trampoline')) == 1
+    assert b'TITLEENDS=1' in files[CONFIG].splitlines() and b'VOLUME=12' in files[CONFIG].splitlines()
+
+
+@pytest.mark.parametrize('fault', ['short', 'extra', 'read', 'close'])
+def test_an_unverified_export_keeps_the_previous_settings_backup(saved, fault):
+    q, said = saved
+    files = q.flash.files
+    files[CONFIG] = PREFS.replace(b'THEME=1', b'THEME=2')
+    before = files.copy()
+    tmp = BACKUP + '.tmp'
+    checked = []
+
+    def close(f, *_):
+        path, _, written = q.disk.open[f]
+        result = q.disk.fclose(f)
+        if path == tmp:
+            if written is None:
+                checked.append(path)
+                if fault == 'close':
+                    return -1
+            elif fault == 'short':
+                files[tmp] = written[:-1]
+            elif fault == 'extra':
+                files[tmp] = written + b'\0'
+        return result
+
+    q.fw.mock('fw_fclose', close)
+    q.fw.mock('fw_ferror', lambda f, *_: int(fault == 'read' and q.disk.open[f][0] == tmp))
+    q.tap('Export Settings')
+    assert checked == [tmp] and not q.disk.open
+    assert said[-1] == 'Could not export settings' and files == before
+
+
 def test_a_failed_final_sync_does_not_report_a_successful_settings_export(saved):
     q, said = saved
     syncs = []
@@ -1099,6 +1161,7 @@ def test_local_preferences_and_accounts_do_not_change_the_backup(saved):
     files = q.flash.files
     original = files[BACKUP]
     files[CONFIG] = (PREFS.replace(b'VOLUME=35', b'VOLUME=12').replace(b'GAIN=1', b'GAIN=0')
+                     .replace(b'[Q2POD]\n', b'[Q2POD]\nDACBOOST=0\n')
                      .replace(b'STANDBYMODE=1', b'STANDBYMODE=0') + b'SHORTCUT=2\nPINNED_APP=alpha\n')
     q.tap('Export Settings')
     assert CONFIRM in q.dialogs and said == ['Settings saved to SD card'] * 2
@@ -1121,12 +1184,12 @@ def test_import_restores_portable_values_and_preserves_other_keys(saved):
     q, said = saved
     files = q.flash.files
     files[CONFIG] = (b'[PLAYSET]\nVOLUME=12\nMAXVOLUME=42\nGAIN=0\nGAPLESS=0\n'
-                     b'[SYSSET]\nWIFI=1\nSTANDBYMODE=0\n[Q2POD]\nSETUP=0\nEQOUTPUT=1\nSMARTWIFI=1\n' + PERSONAL)
+                     b'[SYSSET]\nWIFI=1\nSTANDBYMODE=0\n[Q2POD]\nSETUP=0\nEQOUTPUT=1\nDACBOOST=0\nSMARTWIFI=1\n' + PERSONAL)
     q.tap('Import Settings')
     assert q.dialogs[-1] == CONFIRM and len(q.fw.calls('stock_reboot_trampoline')) == 1
     text = files[CONFIG]
     assert PERSONAL in text and b'VOLUME=12\nMAXVOLUME=42\nGAIN=0\n' in text and b'WIFI=1\n' in text
-    assert b'SETUP=0\nEQOUTPUT=1\n' in text and b'SMARTWIFI' not in text
+    assert b'SETUP=0\nEQOUTPUT=1\nDACBOOST=0\n' in text and b'SMARTWIFI' not in text
     for value in (b'GAPLESS=1', b'MEMORYPLAY=2', b'TIME24H=1', b'STANDBYMODE=0', b'WHEELSENSITIVITY=90',
                   b'MONO=3', b'PLAYLISTCF=0', b'HIDEAPPS=1', b'VOLGUARD=1', b'THEME=1', b'ROWART=0', b'TIMETITLE=2'):
         assert text.count(value + b'\n') == 1
@@ -1227,6 +1290,54 @@ def test_settings_restore_classics_own_layout_and_clear_it_on_an_older_import(sa
     files[BACKUP] = previous
     q.tap('Import Settings')
     assert b'CLASSIC_NP' not in files[CONFIG]
+
+
+@pytest.mark.parametrize('classic', [b'', b'CLASSIC_NP=2\n'])
+def test_show_both_ends_round_trips_and_older_backups_restore_the_default(saved, classic):
+    q, _ = saved
+    files = q.flash.files
+    files[CONFIG] = PREFS + classic
+    q.tap('Export Settings')
+    previous = files[BACKUP]
+    files[CONFIG] = PREFS.replace(b'[IPOD]', b'TITLEENDS=1\n[IPOD]') + classic
+    q.tap('Export Settings')
+    files[CONFIG] = PREFS
+    q.tap('Import Settings')
+    assert b'TITLEENDS=1' in files[CONFIG].splitlines()
+    assert classic in files[CONFIG]
+    files[BACKUP] = previous
+    q.tap('Import Settings')
+    assert b'TITLEENDS' not in files[CONFIG] and classic in files[CONFIG]
+
+
+@pytest.mark.parametrize('key', [b'KBRUSSIAN', b'KBFULL', b'KBWHEEL', b'KBLAYOUT', b'STEREOWIDTH', b'SURROUND'])
+def test_keyboard_and_channel_settings_are_portable_and_older_backups_clear_them(saved, key):
+    q, _ = saved
+    files = q.flash.files
+    previous = PREFS.replace(b'[IPOD]', b'TITLEENDS=1\n[IPOD]')
+    files[CONFIG] = previous
+    q.tap('Export Settings')
+    old = files[BACKUP]
+    files[CONFIG] = previous.replace(b'[IPOD]', key + b'=1\n[IPOD]')
+    q.tap('Export Settings')
+    files[CONFIG] = PREFS
+    q.tap('Import Settings')
+    assert key + b'=1' in files[CONFIG].splitlines()
+    files[BACKUP] = old
+    q.tap('Import Settings')
+    assert key not in files[CONFIG] and b'TITLEENDS=1' in files[CONFIG].splitlines()
+
+
+@pytest.mark.parametrize('choice', [b'0', b'21', b'35'])
+def test_the_extra_layout_including_off_overrides_the_old_russian_switch_in_backups(saved, choice):
+    q, _ = saved
+    files = q.flash.files
+    layout = b'KBLAYOUT=' + choice
+    files[CONFIG] = PREFS.replace(b'[IPOD]', b'KBRUSSIAN=1\n' + layout + b'\n[IPOD]')
+    q.tap('Export Settings')
+    files[CONFIG] = PREFS
+    q.tap('Import Settings')
+    assert {b'KBRUSSIAN=1', layout} <= set(files[CONFIG].splitlines())
 
 
 def test_settings_restore_favourites_and_ignore_the_previous_layouts_padding(saved):

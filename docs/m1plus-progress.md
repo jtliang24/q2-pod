@@ -8495,3 +8495,54 @@ Digital Filters end in "..." and scroll whole; Night Shift's Auto pages show the
 On V0HCm, a 5 hour `.m4b` with 30 chapters and a 5000 px cover opened and jumped, with memory flat.
 Not tried: Download Album Lyrics' tap, as it saves files to the card, and what needs a scrobbling, Tidal or AirPlay
 account or device, or a CD drive.
+
+## Upstream 2.0.8 sync
+
+2.0.8 is structural: `patch/link.ld` moves the scratch area from `0xc00000` to `0xc10000`. V2.3 maps nothing past
+`0xa15738`, so the M1 follows. Merged 2.0.8 in `e302b099`, with upstream's side and the M1 lines kept as seams:
+
+- `queue_menu.c`, `now_playing.c`, `peq_ui.c`, `playback.c`: functions upstream split or moved take their M1 lines along
+  (`np_bind`, `screen_rows`, `render`).
+- `peq.h`, `peq_player.c`: the stereo stage (Stereo Width, Realistic Surround, Crossfeed) stays off the M1.
+- `settings.c`: Show Both Ends, the keyboard rows, Stereo Width and Realistic Surround have no key on the M1.
+- `library_lists.c`, `library_pages.c`, `navigation.c`: Hi-Res's Artists and Albums views stay on the Q2's side.
+- `settings_backup.c` keeps the M1 file's one layout, and `tools/build.py` its hand-off to the M1's build.
+- `addon.c`, `coverflow_albums.c`, `crossfade.c`, `input_gates.c`, `netupdate.c`, `np_bar.c`, `np_centred.c`, `np_lyrics.c`,
+  `playlists.c`, `ratings.c`, `shortcut_pick.c`, `source.c`, `status_bar.c`, `tags.c`, `theme_engine.c`, `visualizer.c`:
+  upstream's changes beside the M1's.
+
+The follow-ups:
+
+- `3703ff90`: the POD enum's Knob rows go back to its end, and the M1 stays off 2.0.8's Q2-only code. A preset saved on
+  a Q2 plays with the M1's own output settings.
+- `d7abcd5d`: USB storage's unmount waits for the card on the M1 too (`CARD_UMOUNTS`, `usbmode_page_init` at `0x547b00`). The
+  five new hooks are classified, and the Wi-Fi transfer script's `update.bin` rewrite follows its new guard.
+- `1cc57499`: `hires.c` opened a page path V2.3 doesn't have. The payload audit found it.
+- `84d21a19`: the EQ page's Presets value ended under its row's chevron, at the Q2's 316 px.
+- `11a595c5`, `f995fd98`, `73733fcc`: the suites. Upstream split `test/patch.py` into `test/scenarios/`, and `suitemerge.py` joins
+  them for the M1's one file. The USB storage case runs V2.3's own branch.
+- `0df36127`: `thirdparty`'s NTFS case runs with a private MIPS handler too, and the startup player's case is the Q2's alone.
+- `02be66fd`, `93c9be0d`: the dev shell gains cmake, for the rebuilt libjpeg-turbo, and ffmpeg, for its test.
+
+The App Store's icons and the rebuilt ntfs-3g and libjpeg-turbo come to the M1 with the shared code. The new unported
+rows are in [m1plus-unported.md](m1plus-unported.md).
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`a7b690df4dcb`). V0IUm (`work/sync/2.0.8`, `update.bin` sha256
+`97de0090…`) passed all 26 M1 gates from one build, `patch` with 2,722 scenarios. Two needed a second run: `boot`,
+where a list's scrollbar was still fading while ten gates ran at once, passed alone, and `thirdparty` passed once its new
+cases fitted the M1 and this host.
+
+Against V0ICm (`work/unported/gx`, on the device), V0IUm changes 300 payload functions, adds 92 and removes 10 of 2,926.
+The device checklist for the next flash:
+
+- The update itself, then settings, ratings, playlists and logins as before.
+- USB storage in and out, also with a song playing and with Cover Flow making art; the card is back afterwards.
+- App Store: icons beside the names, also offline; install, update and remove an app; Update All.
+- Now Playing: opened again through Go to Artist and Go to Folder, then back; long album, genre and folder names on the
+  info page; the cover's flight between Cover Flow and Centred; the volume display over the cover.
+- EQ: Presets lists the saved ones first and plays one at once; save, import and export a preset; EQ per Output.
+- Library: Most Played, Era's Play All, Hi-Res, album sorting; Scan music now with the card in.
+- A playlist's More… after making a new playlist; a song removed from a restored playlist queue.
+- A long track's place after a power-off; Boot to Rockbox; covers from a progressive JPEG.
+- Bluetooth: a headset's volume with ReplayGain on; the page with a headset linked.
+- Wi-Fi transfer: an upload, and one with USB storage connected halfway.

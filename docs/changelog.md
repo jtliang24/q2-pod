@@ -1,5 +1,100 @@
 # Changelog
 
+- **2.0.8**:
+  - **Updating from 2.0.5 or earlier?** Q2 Pod moves files into the hidden `.q2` folder. If you might switch back, [back up your card](https://diamondbond.github.io/q2-pod/guide/#update), including hidden files. If you use Vault, install [Vault v0.5](https://github.com/js-surya/q2-vault/releases/tag/q2-v0.5) or later first to keep your saved logins.
+  - On the **Now Playing** info page, long album names, genres and folder paths now scroll in both layouts.
+  - In [**Playback → Channels**](https://diamondbond.github.io/q2-pod/guide/#channels), adjust **Stereo Width** from 50% to 150% in 5% steps or try **Realistic Surround** on headphones with stereo music at 44.1 or 48 kHz and their 2×, 4× and 8× rates. Thanks to Joe0Bloggs and JamesDSP for the room sound. Switching on **Crossfeed** pauses Surround and vice versa.
+  - Save **Output gain**, **Crossfeed**, **Realistic Surround** and **Stereo Width** with an EQ preset under **Advanced → Presets → Save editor preset**. Pick it in **Simple → Presets** to switch in one step, even when [both pairs of headphones use the same jack](https://diamondbond.github.io/q2-pod/guide/#eqgear).
+  - After the player switches off the headphone jacks to save power, it waits for the audio clock before setting them up again.
+  - Playing a whole decade, or adding an album with a very large number of songs to your favourites, no longer risks a restart on a big library.
+  - Returning to **Now Playing** after choosing another song through **Go to Folder** or **Go to Artist** keeps the cover and progress bar in your theme’s style. The album and queue position follow the song, and ratings and the visualizer keep working.
+  - Card apps see the right queue order after one of them moves a song.
+  - Fixed a sudden burst of loud, garbled audio when changing Bluetooth volume with **ReplayGain** and **Control Device Volume** on. Volume changes also keep **EQ** and **Balance** working.
+  - **Upload Scrobbles** sets aside listens dated before October 2002, such as those logged with the clock unset. ListenBrainz refused the whole upload for one of them, so every later upload stopped there too.
+  - **Bluetooth Options** now sits directly below the Bluetooth switch, above **Scan now** and the device list.
+  - Over Bluetooth, a song with a broken character in its tags now shows on your car or headphones without that character. Before, they kept showing the previous song.
+  - **Playback → Audio Output → DAC Boost (+1 dB)** is on by default, keeping the Q2’s original sound. Turn it off and confirm the restart for slightly quieter headphone jacks and Line Out. Bluetooth and external USB DACs are unchanged.
+  - If **Artists**, **Albums** or **All Songs** is already open, the Centre + Return shortcut to it closes the open page first. Before, going back to that page could act on the wrong list.
+  - Under **System → Controls → Keyboard**, choose one of 35 extra layouts and switch between it and English as you type. These include Russian, Japanese kana, Chinese pinyin, Korean, AZERTY, QWERTZ, Colemak and Dvorak. **Full Keyboard** and **Wheel Typing** work independently. All three settings start off. **Keyboard Fonts** tells you where to get missing characters.
+  - Choosing a language when the Q2’s storage is too full to save the choice now keeps your current language and tells you. It used to restart in English.
+  - **EQ → Simple → Presets** lists your saved and imported presets above the built-in ones. Choose a preset to hear it immediately on the current output.
+  - If the Q2 can’t save **EQ per Output**, it says so and the setting stays as it was.
+  - Saving, importing or exporting an **EQ** preset now skips the file if the player can’t tell whether the name is already taken.
+  - If the player can’t read your saved **EQ** for a moment, a change made then says it wasn’t saved. It used to replace your other **EQ** settings with the defaults.
+  - The App Store installs a whole theme collection in one download. Choose a look under **System settings → Appearance → Variant**. Updates keep your choice when it’s still available.
+  - A card theme’s `home mark` line no longer undoes its choice of a split or full Home.
+  - Card themes can show a `>` to the left of the selected Home row, hide right-hand list arrows and keep the wallpaper on Home and Library while Settings uses a solid colour.
+  - Card themes can use full-screen pictures, cover masks and custom layouts on Centred Now Playing. Themes can keep all four buttons in place as you swipe and put the heart and play mode below the artwork.
+  - Turning the Q2 off, restarting it or opening Rockbox while a podcast, audiobook or long track plays now keeps your exact place. Before, it could start up to a minute back, or from the beginning after less than a minute of play.
+  - On Left and Centred, themes can place the audio format line and page dots lower, colour the dots and resize the volume number. The volume controls keep the picture behind them.
+  - Fixed a restart when choosing **Go to Artist** or **Go to Album** in **Now Playing** opened over a card app’s covers, then pressing Centre on one of those covers.
+  - **Library → Hi-Res** now opens at **Artists**. Hold Play/Pause on **Hi-Res** to choose **Artists**, **Albums** or the original **All Songs** list.
+  - After a restart, removing a song from a playlist in **Now Playing** takes it out of the playlist that’s playing. Before, the playlist kept the song, and a different playlist could lose it. The same happened with a song added by **Play Next** or **Add to Queue**, which now leaves only the queue.
+  - Songs whose Japanese tags or file names keep a kana’s voicing mark apart (ダ as タ and ゛), as some Mac apps write them, now show **ダ** and **ヴ** correctly. Before, **ダ** became a broken character, and a car or headphones could keep showing the song before. Run **Update Library** once to correct names already in your library.
+  - The App Store downloads app and game icons and keeps them on the card, so they show beside each name even offline.
+  - Opening Rockbox while music plays on an **AirPlay** speaker no longer leaves headphones, Bluetooth and USB silent afterwards. Your headphone volume and **Volume Limit** come back first.
+  - After an update moves apps, themes, logins and ratings into `.q2`, the Q2 saves those changes to the card immediately. If you have a ratings backup, the Q2 saves it in the new folder before moving your current ratings.
+  - When **Update All** runs several updates and some don’t finish, the Store tells you how many succeeded, failed or were skipped. Select **Update All** again to retry the remaining updates.
+  - After you leave Rockbox, **Crossfade** follows its setting again. Songs on the same album could fade into each other, even with **Crossfade** off, until the Q2 restarted.
+  - Before removing a card app, the Store warns that it will delete the app’s data. If removal stops partway through, you can retry from the same row even if another copy is on the card.
+  - Connecting **USB Storage** while **Cover Flow** prepares artwork now stops the work after the current album. Before, the Q2 could keep writing covers to the card while the computer was using it, which can damage files. The rest are made the next time you open Cover Flow.
+  - **Export Settings** checks the new backup before replacing the one on the card. If the check fails, the previous backup stays in place.
+  - With **EQ per Output** on, an output whose saved **EQ** can’t be read for a moment gets it as soon as it can. Before, it kept the last output’s **EQ** and lost its own.
+  - If **Power → Boot to** opens Rockbox, the Q2 now waits until the card is ready to use, up to three seconds. Before, it could start Q2 Pod instead. Rockbox also starts from a card that has become read-only.
+  - If the library is busy or a temporary read error interrupts **Scan music now**, your existing library stays intact. Run the scan again to pick up changes.
+  - **Scan music now** and **Full scan** keep your library and hidden folders if no card is in. Before, a full scan without a card emptied the library.
+  - Folder view and library scans do less work matching songs to CUE sheets, especially in folders with several sheets.
+  - Changing Shuffle or Repeat and editing a long queue use less memory.
+  - Sorting albums and their tracks uses less memory and skips a full sort when the list is already in order.
+  - **USB Storage** now retries for about two seconds if the Q2 is still reading the card. If a read takes longer, the Q2 detaches the card and retries mounting it after you disconnect.
+  - The Q2 no longer turns off or enters Standby by itself while **Cover Flow** prepares artwork, so you can leave a big library to finish. The screen still turns off.
+  - In Minimal and Modern, Cover Flow shows each song’s artist on compilations. It uses the album artist only when the song has no artist tag.
+  - In a playlist’s **More…**, **Delete Playlist**, **Edit Playlist** and **Rename** still act on that playlist after you make a new one from **Now Playing** with the page open. Before, they could act on a different one.
+  - Classic Modern now defaults to the Minimal status bar. It keeps your saved style.
+  - Lyrics cut short by a full or failing card are no longer kept as if they were whole.
+  - Long list titles end in an ellipsis again by default. Turn on **System → Appearance → Show Both Ends** to see the beginning and end before the title scrolls. These previews now line up with the other rows.
+  - If the Q2’s temporary storage is full, the visualizer stays still until there’s room. Before, opening it could crash the player.
+  - When stopping a card app that runs without root access, the Q2 checks that the process belongs to the app user. It also leaves the process running if its launch folder identifies a different app.
+  - **USB Storage** now closes a card game that’s still running, so it can save first. Before, the game ran on without the card and lost its next save.
+  - The Q2 turns the headphone jack back on when an app or game switches from Bluetooth or a USB DAC to wired headphones.
+  - Connecting **USB Storage** while the App Store installs several apps now ends the ones still waiting too. Before, each one started without the card and failed.
+  - The App Store keeps the selected row when an install, update or check finishes. If the row disappears, the selection stays nearby.
+  - If the Q2’s temporary storage is full when the audio output or volume changes, an app that plays its own sound still knows where to play. The Q2 now keeps the last output it told the app and tries again.
+  - **Update All** shows progress such as **Updating 2/5**. A retry counts once.
+  - Connecting **USB Storage** during a **Wi-Fi Transfer** upload now ends the upload first. Before, the Q2 could keep writing it to the card while the computer was using the card, which can damage files. Send the file again afterwards.
+  - If the player can’t read your ratings, play counts or listening positions and can’t set the file aside, it keeps the original and tries again on the next use.
+  - If a card app that runs without root access uses up the Q2’s memory, the system now stops the app first. It could stop the player instead, which restarts the Q2.
+  - If the card can’t tell the player whether the scrobble log exists, the player keeps earlier listens. An empty log at the card’s root stays in use after a failed write.
+  - If the card has no room for a crash log, the Q2 no longer leaves part of one there. The log stays in the player until there’s room.
+  - Turning **Automatic Uploads** on or off, or linking **Last.fm**, now writes your scrobble settings to the card at once. Before, taking the card out within about half a minute could lose the change and, later, your ListenBrainz and Last.fm sign-ins.
+  - **USB Storage** pauses a **Network Update** download. A delayed reply no longer adds another chunk to the card after cancellation. Press **Network Update** after disconnecting to resume it. USB DAC mode lets the download continue.
+  - If a card has two partitions of the same size, **USB Storage** and standby now unmount both. Before, the Q2 and a computer could write to the same partition at once.
+  - If the card can’t save a backup of your ratings, the player waits and retries before writing a shorter ratings file.
+  - If the player can’t read its record of the ratings backup, it waits and tries again, so ratings you cleared don’t come back from the card.
+  - Downloads write to the card in smaller bursts, so music from the card is less likely to stutter while one runs.
+  - **Wi-Fi Transfer** now has an uploaded file safely on the card before it says the upload is done. Before, losing power within a minute or so could leave the file empty, or cost you both it and an older one it replaced.
+  - With Wi-Fi and Bluetooth both off for 30 seconds, the Wi-Fi chip now switches off too, to save battery. Wi-Fi can take a moment longer to connect when you turn it back on.
+  - Three Tidal requests that carry your login now use an encrypted connection, as the others already do.
+  - Fixed a freeze that could restart the Q2 when switching Wi-Fi networks with **DLNA** on.
+  - When the Q2’s storage is almost full, a large queue that can’t be saved no longer uses up the last space. Settings, ratings and listening positions can still be saved.
+  - Text, icons, covers and wallpapers take less processing time to draw on every screen, especially covers and wallpapers shown at their original size.
+  - Exporting **EQ** presets or the **battery log** to the SD card now says it’s done only once the files are safely on the card. Before, a card taken out right after could hold empty files.
+  - **Scan Folders** updates songs already in your library faster.
+  - The App Store reads the card less and redraws only the rows that change while a download runs.
+  - If the Q2’s temporary storage is full as a song pauses, stops or changes, the app playing it hears of it as soon as there’s room. Before, your server could keep showing the song as playing.
+  - In Classic, picking a song on a Cover Flow album flies its cover to **Centred** Now Playing and back on Return, as it does with **Left**. It works with the status bar shown or hidden.
+  - If the card fills up while playlist covers are being made, the Q2 tries those covers again once there’s room. Before, the playlists could stay without one.
+  - **System settings → Appearance → [Startup Screen](https://github.com/DiamondBond/q2-pod/blob/main/docs/boot.md#startup-screen)** appears when the card’s `bootanimations` folder contains a JPEG, PNG or MP4. Choose a still picture or a silent H.264 clip up to five seconds long. The picker explains why a file cannot be used. The new boot player skips older GIFs and saved frame sequences.
+  - Security: the programs that open NTFS cards and drives and read JPEG covers, from 2017 and 2009, are rebuilt from current releases: ntfs-3g 2026.12.17 and libjpeg-turbo 3.2.2.
+  - If a library read fails, **Cover Flow** keeps the albums it can show and tries again the next time you open it.
+  - In **EQ → Simple**, touching a slider leaves its value unchanged if the player can’t switch away from Advanced EQ.
+  - The **Volume** label on **Now Playing** follows your menu language.
+  - If the Q2 can’t save **Folder Root** or a change to which streaming services appear, it tells you and keeps the previous setting.
+  - Linking **Last.fm** preserves your other scrobble settings if the card can’t tell the player whether the settings file exists.
+  - The Q2 writes the list of paused **TIDAL** downloads and your ratings backup to the card immediately. If **Repair Playlist** interrupts repairs to **My Favourites**, the ratings copy still gets the corrected paths.
+  - When you remove an app installed in `.q2/apps`, the **App Store** also removes its extra data folder unless a second copy still uses it at the card root.
+  - **Appearance → Theme** now shows a custom theme as active even when it changes only the corners of the selected row.
+  - The last card after an artist’s covers in Cover Flow now reads **All Albums**, with a capital A.
 - **2.0.7**:
   - If an app or theme update fails, the App Store restores the previous files. If the card also refuses the restore, it keeps the backup in `.q2/store`.
   - The App Store reports a failed removal and keeps your active theme or language copy if it cannot remove the files from the card.

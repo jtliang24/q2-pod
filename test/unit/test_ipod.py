@@ -382,14 +382,15 @@ def test_card_widgets_match_the_layout(col):
         if name == 'visualizer':
             assert box == n['slide_view'][1][2:]
             continue
-        if name in ('scroll_lrc', 'view_info'):  # both layouts, up to Centred's height
-            assert parent[name] == ('view_lrc' if name == 'scroll_lrc' else 'slide_view')
+        if name in ('img_cover', 'scroll_lrc', 'view_info'):  # both layouts, up to Centred's height
+            assert parent[name] == {'img_cover': 'view_album', 'scroll_lrc': 'view_lrc', 'view_info': 'slide_view'}[name]
             assert box == [375, ipod.NP_CENT_SLIDE_H - (20 if name == 'scroll_lrc' else 0)]
             continue
         x, y, w, h = n[name][1]
         if box != [0] * 2:
             up = 'slide_view' if parent[name] == 'view_album' else parent[name]
-            room = ([375, room_h] if up == 'playing_page'
+            room = ([375, 320] if name in ('label_ipod_quality', 'slide_indicator1')
+                    else [375, room_h] if up == 'playing_page'
                     else n[up][1][2:] if name != 'label_ipod_pos'
                     else [n['img_more'][1][0], n[up][1][3]])
             assert box == [*room] and x + w <= box[0] and y + h <= box[1], name
@@ -522,6 +523,19 @@ def test_playing_page_classic_ipod(g):
     assert all(t[2]['style:normal:text_color'] == '#FFFFFF' and t[2]['style:normal:font_size'] == str(ipod.NP_IPOD_TIME_PX)
                for t in (play, remain))
     assert play[2]['style:normal:text_align_h'] == 'right' and remain[2]['style:normal:text_align_h'] == 'left'
+
+
+def test_classic_keeps_the_complete_text_for_scrolling_info_values():
+    root = playing()
+    fields = ('label_album', 'label_genre', 'label_location', 'label_year')
+    named(root)['view_info'][3] = [w(key, kind='label') for key in fields]
+    ipod.playing_page(root, CLASSIC_NP)
+    n = named(root)
+    for key in fields:
+        value = n[key + '_value']
+        assert n[key][2]['ellipses'] == 'true'
+        assert value[0] == 'hscroll_label' and value[2]['only_focus'] == 'true'
+        assert value[2]['ellipses'] == ('true' if key == 'label_year' else 'false')
 
 
 def test_playing_page_classic_short_reflection(monkeypatch):
@@ -663,6 +677,7 @@ def test_centred_with_status_bar(audited):
     assert n['view_info'][0] == 'clip_view'
     assert n['view_lrc'][2]['self_layout'] == 'default(x=0,y=8,w=100%,h=-20)'
     assert n['scrlabel_title'][1] == [20, 199, 335, 24]
+    assert n['label_ipod_quality'][2]['visible'] == 'false'
     assert n['slide_indicator1'][1] == [0, 245, 375, 10]
     assert n['slider_play'][1] == [83, 246, 209, 44]
 
@@ -706,6 +721,9 @@ def test_playing_stock(audited):
     left = ipod.NP_CENT_TEXT_X
     assert n['scrlabel_title'][1] == [left, ipod.NP_CENT_TITLE_Y, 375 - 2 * left, 24]
     assert n['scrlabel_artist'][1] == [left, ipod.NP_CENT_ARTIST_Y, 375 - 2 * left, 18]
+    quality = n['label_ipod_quality']
+    assert quality in root[3] and quality[1] == [left, 298, 375 - 2 * left, 22]
+    assert quality[2]['visible'] == quality[2]['sensitive'] == 'false' and quality[2]['text'] == ''
     bar = n['slider_play']
     assert bar[1] == [x, ipod.NP_CENT_BAR_Y - ipod.NP_TOUCH // 2, 375 - 2 * x, ipod.NP_TOUCH]
     assert bar[2]['bar_size'] == str(ipod.inc('NP_BAR_MINIMAL')) and bar[2]['style:normal:bg_color'] == ipod.NP_CENT_TRACK

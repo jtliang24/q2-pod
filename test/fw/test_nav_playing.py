@@ -76,11 +76,11 @@ def has(runs, text):
 
 PTRS = set('''msg_win bar_bt bar_wifi bar_pct bar_slot bar_icon bar_idle bar_state bar_eq bar_title np_win np_pos
     np_album np_slider np_remain np_elapsed np_cover np_title np_slide np_lrc slider_win slider_w slider_sw slider_hint
-    t9_page t9_back kb_win search_win search_tabs pl_box stream_art genre_label number_face'''.split())
+    t9_page t9_back kb_win search_win search_tabs pl_box stream_art number_face'''.split())
 BYTES = {'slider_kind'}
 UNSIGNED = set('''codec_timer batt_key bar_timer np_hash np_art np_marquee np_remain_timer np_fit_timer np_press
     np_press_at scrub_timer scrub_track settle_timer lyric_song lyric_rows_song
-    bc_timer bc_track bc_repaint bc_key bc_box bc_shape bc_url clock_key clock_timer keep_lit_at genre_timer
+    bc_timer bc_track bc_repaint bc_key bc_box bc_shape bc_url clock_key clock_timer keep_lit_at
     last_input'''.split())
 
 
@@ -1047,6 +1047,25 @@ def test_showface_shows_the_play_state_and_answers_as_stock(fw, st, ui, status, 
     assert ui.shown[bar.idle] == (not shown)  # neither state nor EQ: the idle label
 
 
+def test_home_s_app_rows_are_looked_for_each_second_not_at_each_paint(fw, st, ui):
+    """The look reads the card: the bar paints with every frame of a moving screen."""
+    theme(fw, st, PINNED_APP='foo')
+    bar, looks = Bar(fw, ui), []
+    fw.mock('fw___xstat', lambda version, path, *_: looks.append(C.string_at(path)) or -1)
+    fw.mock('fw_fopen', lambda path, *_: looks.append(C.string_at(path)) or 0)
+    card = lambda: [p for p in looks if b'/mnt/mmc' in p]
+    lit = fw.var('g_backlight_status', C.c_ubyte)
+    showface = fw.fn('ringnav_showface', C.c_int, C.c_void_p)
+    for _ in range(3): bar.sync()
+    assert not card()
+    lit.value = 0
+    showface(bar.bar)
+    assert not card()  # nor with the screen off
+    lit.value = 1
+    showface(bar.bar)
+    assert any(b'foo' in p for p in card())
+
+
 def test_classics_play_state_is_its_own_art(fw, st, ui):
     theme(fw, st, CLASSIC, light=1)
     bar = Bar(fw, ui)
@@ -1381,7 +1400,7 @@ def test_classics_home_keeps_the_clock_with_time_in_title_on(fw, st, ui):
 LATIN, CYRILLIC, CJK = 'Albums', 'Альбом', '专辑'
 VIETNAMESE = ('Mỹ Anh', 'Tiếng Việt')  # letters with tone marks, past the Latin block
 TITLE_PX = CLASSIC['font_px[ROLE_TITLE]']
-FACES = [b'default', b'bold', b'classic-light']  # navigation.c's font_faces, by FONT_*
+FACES = [b'default', b'bold', b'classic-light']  # theme_fonts.c's font_faces, by FONT_*
 
 
 def first_face(ranges, text):
@@ -1543,6 +1562,11 @@ class Now:
     def open(self):
         return self.fw.fn('ringnav_playing', C.c_int, C.c_void_p, C.c_void_p)(self.win, 0x77)
 
+    def front(self):
+        self.ui.top = self.win
+        self.fw.mock('stock_np_front_trampoline', lambda w, event, *_: 7)
+        assert self.fw.fn('ringnav_np_front', C.c_int, C.c_void_p, C.c_void_p)(self.win, None) == 7
+
     def playtime(self, sec, total, *_):
         C.c_int.from_address(sec).value, C.c_int.from_address(total).value = self.sec, self.total
 
@@ -1577,6 +1601,10 @@ def test_left_without_the_status_bar(fw, ui, mcl, st):
     page = Now(fw, ui, mcl, st)
     assert ui.ints[page.win, b'fullscreen'] == 1
     assert ui.box(page.slider)[1] == 265
+    other = Now(fw, ui, mcl, st)
+    ui.emit(other.win, O['EVT_DESTROY'])
+    page.front()
+    assert st.np_slider == page.slider and ui.box(page.slider)[1] == 265  # shifted only once
 
 
 @pytest.mark.parametrize('t', [CLASSIC, THEMES[3]], ids=['Classic', 'Classic Modern'])
@@ -1598,6 +1626,13 @@ def test_classics_centred_title_count_and_plain_bar(fw, ui, mcl, st, t, layout):
     for scrub, size in [(0, O['NP_BAR_MINIMAL']), (1, O['NP_BAR_CLASSIC'])]:
         fw.fn('np_fill', None, C.c_int)(scrub)
         assert ui.ints[page.slider, b'bar_size'] == size
+    count = st.np_pos
+    other = Now(fw, ui, mcl, st)
+    assert fw.fn('np_centred', C.c_int)() == 0
+    page.front()
+    ui.emit(other.win, O['EVT_DESTROY'])
+    assert fw.fn('np_centred', C.c_int)() == 1 and st.np_pos == count
+    assert len(ui.due('icons_fade')) == (layout == 1)  # 1.x has fixed buttons
 
 
 @pytest.mark.parametrize('centred', [False, True])
@@ -2106,6 +2141,70 @@ def test_each_cover_a_url_queue_downloads_reloads_the_art_dark_or_lit(fw, ui, no
 # Classic's progress bar (ipod_bar, paint_scrubber) and the rows painter (paint_rows_bar).
 def scrubber(fw, w, canvas):
     fw.fn('paint_scrubber', None, C.c_void_p, C.c_void_p)(w, canvas.p)
+
+
+@pytest.mark.parametrize('t', THEMES, ids=lambda t: t['name'])
+@pytest.mark.parametrize('destroy_first', [False, True])
+def test_return_to_centred_now_playing_keeps_all_four_cover_corners_round(fw, ui, mcl, st, t, destroy_first):
+    theme(fw, st, t, light=1, NPCENTRED=1, CLASSIC_NP=1, ROUNDED=1)
+    page = Now(fw, ui, mcl, st)
+    side = O['NP_CENT_ART']
+    ui.resize(page.cover, side, side)
+    paint = fw.fn('ringnav_paint', C.c_int, C.c_void_p, C.c_void_p)
+
+    def corners():
+        canvas = Canvas(fw)
+        paint(page.cover, canvas.p)
+        return canvas.pixels()
+
+    before = corners()
+    assert all((x, y) in before for x in (0, side - 1) for y in (0, side - 1))
+    other = Now(fw, ui, mcl, st)
+    mcl.pos = 3
+    if destroy_first:
+        ui.emit(other.win, O['EVT_DESTROY'])
+    page.front()
+    if not destroy_first:
+        ui.emit(other.win, O['EVT_DESTROY'])
+    assert corners() == before
+    assert fw.fn('np_centred', C.c_int)()
+
+
+@pytest.mark.parametrize('t', [CLASSIC, THEMES[3]], ids=['Classic', 'Classic Modern'])
+@pytest.mark.parametrize('destroy_first', [False, True])
+def test_return_to_an_earlier_now_playing_restores_its_cover_and_bar(fw, ui, mcl, st, t, destroy_first):
+    theme(fw, st, t, light=1)
+    fw.mock('list_item_create', lambda p, x, y, w, h, *_: ui.widget(p, '', x, y, w, h))
+    page = Now(fw, ui, mcl, st)
+    ui.resize(page.cover, 178, 218)  # Classic leaves room for the reflection
+    ui.set_str(page.cover, b'image', b'file:///tmp/coverpic.jpg')
+    paint = fw.fn('navigation__paint_cover', None, C.c_void_p, C.c_void_p)
+
+    def draws():
+        canvas = Canvas(fw)
+        paint(page.cover, canvas.p)
+        scrubber(fw, page.slider, canvas)
+        return canvas.loaded, canvas.rects
+
+    before = draws()
+    assert before[0] and before[1]
+    other = Now(fw, ui, mcl, st)
+    handlers = list(ui.handlers)
+    mcl.pos = 3
+    if destroy_first:
+        ui.emit(other.win, O['EVT_DESTROY'])
+    page.front()
+    if not destroy_first:
+        ui.emit(other.win, O['EVT_DESTROY'])
+    assert draws() == before
+    assert ui.handlers == handlers
+    assert (ui.text(page.album), ui.text(page.pos)) == ('', '4 of 12')
+    ui.ints[page.slider, b'value'] = 80
+    fw.fn('np_sync', C.c_int, C.c_void_p)(page.win)
+    assert ui.text(page.remain) == '-2:00'
+    ui.ints[page.slide, b'value'] = len(ui.kids[page.slide]) - 1
+    ui.emit(page.slide, O['EVT_VALUE_CHANGED'])
+    assert len(ui.due('visualizer__tick')) == 1
 
 
 def test_the_played_part_is_the_accents_band_and_the_rest_the_tracks(fw, ui, now, st):
@@ -3329,6 +3428,14 @@ def test_the_keys_faces_and_labels(fw, st, ui):
     assert min(pr, pg, pb) > 200 and max(pr, pg, pb) - min(pr, pg, pb) < 8  # near white
     fr, fg, fb = channels_low_first(mid_row(fn, 60))
     assert max(fr, fg, fb) < min(pr, pg, pb) and fb >= fr  # a darker slate
+
+
+@pytest.mark.parametrize('letter', ['a', 's', 'p', 'k', 'ё', 'Ё'])
+def test_classic_full_keyboard_letters_keep_their_own_label_and_colour(fw, st, ui, letter):
+    theme(fw, st, CLASSIC)
+    kb, cand, row = keyboard(fw, ui)
+    text, down, lighter, px = label(paint_key(fw, ui, row, letter, letter, w=28))
+    assert (text, down > 0, lighter) == (letter, True, True) and px < 27
 
 
 def test_a_pinyin_letter_key_paints_as_a_letter(fw, st, ui):

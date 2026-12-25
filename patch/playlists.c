@@ -3,6 +3,7 @@
 #include "navigation.h"
 #include "playlist_art.h"
 
+enum { PLE_LIST, PLE_ADD, PLE_ACTIONS, PLE_REMOVE, PLE_SEARCH }; /* ple.mode: the editor's page */
 /* Entry IDs are stock's order. Keep our records separate from browsing and the live queue. */
 static struct {
     widget_t *page, *view;
@@ -123,8 +124,8 @@ done:
 /* The stored order (stock V1.39's Time added, V1.32's only one), not getMusicByPlayList's: a move
  * swaps two neighbours' ids, which means nothing in a list sorted by name. */
 static int ple_query(void *ctx) { return sort_playlist_addtime(ple.dest); }
-/* The editor shows the playlist's songs in that order (mode 0), not the A to Z Add Songs picker. */
-int ple_listing(void) { return ple.page && !ple.mode; }
+/* The editor shows the playlist's songs in that order (PLE_LIST), not Add Songs' A to Z. */
+int ple_listing(void) { return ple.page && ple.mode == PLE_LIST; }
 static void ple_reload(void) {
     int n;
     void *songs = staged(ple_query, 0, &n);
@@ -198,7 +199,7 @@ int ple_key(unsigned key, int phase) {
     if (!ple.page && !(ple.key & bit)) return 0;
     if (phase == 1 && !(ple.key & bit)) {
         ple.key |= bit;
-        if (live && !ple.mode && !ple.timer && usable())
+        if (live && ple.mode == PLE_LIST && !ple.timer && usable())
             ple_move(widget_get_prop_int(ple.view, SEL, ple.selected + 2) - 2,
                      key == KEY_FWD_BTN ? 1 : -1);
     }
@@ -209,13 +210,13 @@ static int ple_run(const void *unused);
 static int ple_back(void *ctx, event_t *event) {
     if (I(event, EVENT_KEY) != KEY_RETURN) return 0;
     /* The search box's text is applied by the next loop pass, never under its own key event. */
-    if (ple.mode == 4) {
+    if (ple.mode == PLE_SEARCH) {
         if (!ple.timer) ple.timer = timer_add(ple_run, 0, 0);
         return STOP;
     }
     stop_timer(&ple.timer);
-    if (ple.mode) {
-        ple.mode = 0;
+    if (ple.mode != PLE_LIST) {
+        ple.mode = PLE_LIST;
         ple_reload();
         ple_show();
     } else
@@ -228,7 +229,7 @@ static int ple_run(const void *unused) {
     ple.timer = 0;
     if (!ple.page) return 0;
     int action = ple.pending, mode = ple.mode;
-    if (!mode) {
+    if (mode == PLE_LIST) {
         if (action == 1) {
             navigator_back();
             return 0;
@@ -246,14 +247,14 @@ static int ple_run(const void *unused) {
                 ple.gen = n < 0 ? ~gen : gen;
             }
             ple_filter();
-            ple.mode = 1;
+            ple.mode = PLE_ADD;
         } else {
             ple.selected = action - 2;
-            ple.mode = 2;
+            ple.mode = PLE_ACTIONS;
         }
-    } else if (mode == 1) {
+    } else if (mode == PLE_ADD) {
         if (!action)
-            ple.mode = 4;
+            ple.mode = PLE_SEARCH;
         else if ((unsigned)(action - 1) >= (unsigned)ple.nmatch)
             return 0;
         else {
@@ -273,26 +274,26 @@ static int ple_run(const void *unused) {
             }
             return 0; /* picker stays on its selected song */
         }
-    } else if (mode == 4) {
+    } else if (mode == PLE_SEARCH) {
         if (!ple.edit || widget_get_text_utf8(ple.edit, ple.query, sizeof ple.query))
             ple.query[0] = 0;
-        ple.mode = 1;
+        ple.mode = PLE_ADD;
         ple_filter();
-    } else if (mode == 2) {
+    } else if (mode == PLE_ACTIONS) {
         if (action == 2)
-            ple.mode = 3;
+            ple.mode = PLE_REMOVE;
         else {
-            ple.mode = 0;
+            ple.mode = PLE_LIST;
             ple_move(ple.selected, action ? 1 : -1);
         }
-    } else {
+    } else { /* PLE_REMOVE */
         if (!action && (unsigned)ple.selected < deque_size(ple.songs)) {
             if (ple_mutate(ple.dest, deque_at(ple.songs, (unsigned)ple.selected), 0))
                 ple_reload();
             else
                 toast(tr("Could not save playlist"));
         }
-        ple.mode = 0;
+        ple.mode = PLE_LIST;
     }
     ple_show();
     return 0;
@@ -336,29 +337,29 @@ static void ple_search_show(void) {
 #define M1_PLAYLIST_REMOVE_TITLE N_("Remove from %s?")
 static void ple_show(void) {
     int mode = ple.mode;
-    if (mode == 4) {
+    if (mode == PLE_SEARCH) {
         ple_search_show();
         return;
     }
     ple.edit = 0;
     int shown = ple.nmatch < PLE_ROWS ? ple.nmatch : PLE_ROWS, rest = ple.nmatch > shown;
-    int n = mode == 0   ? (int)deque_size(ple.songs) + 2
-            : mode == 1 ? (ple.nmatch ? shown + 1 + rest : 2)
-            : mode == 2 ? 3
-                        : 2;
+    int n = mode == PLE_LIST      ? (int)deque_size(ple.songs) + 2
+            : mode == PLE_ADD     ? (ple.nmatch ? shown + 1 + rest : 2)
+            : mode == PLE_ACTIONS ? 3
+                                  : 2;
     char title[256], name[512];
     tk_snprintf(title, sizeof title,
-                mode == 0   ? tr("Editing: %s")
-                : mode == 1 ? tr("Add Songs: %s")
-                : mode == 2 ? tr("Song Actions: %s")
-                            : tr(PLAYLIST_REMOVE_TITLE),
+                mode == PLE_LIST      ? tr("Editing: %s")
+                : mode == PLE_ADD     ? tr("Add Songs: %s")
+                : mode == PLE_ACTIONS ? tr("Song Actions: %s")
+                                      : tr(PLAYLIST_REMOVE_TITLE),
                 ple.name);
     /* a bar that holds captions has room for the task's name alone, and no first line for it */
-    ple.view =
-        long_list(ple.page, mode == 1 && !theme()->page_title_h ? tr("Add Songs") : title, n, 48);
+    ple.view = long_list(
+        ple.page, mode == PLE_ADD && !theme()->page_title_h ? tr("Add Songs") : title, n, 48);
     static const char *const actions[] = { N_("Move Up"), N_("Move Down"),
                                            N_("Remove from Playlist") };
-    if (mode == 1) {
+    if (mode == PLE_ADD) {
         char search[192];
         tk_snprintf(search, sizeof search, tr("Search: %s"), ple.query);
         page_row_detail(ple.view, 0, *ple.query ? search : tr("Search"), 0, ple_pick);
@@ -377,11 +378,12 @@ static void ple_show(void) {
     } else
         for (int i = 0; i < n; i++) {
             const char *caption =
-                mode == 0 && i < 2 ? (i ? tr("Done") : tr("Add Songs"))
-                : mode == 2        ? tr(actions[i])
-                : mode == 3 ? (i ? tr("Cancel") : tr("Remove from Playlist"))
-                            : track_name(name, sizeof name,
-                                         deque_at(ple.songs, (unsigned)(i - (mode == 0 ? 2 : 0))));
+                mode == PLE_LIST && i < 2 ? (i ? tr("Done") : tr("Add Songs"))
+                : mode == PLE_ACTIONS     ? tr(actions[i])
+                : mode == PLE_REMOVE
+                    ? (i ? tr("Cancel") : tr("Remove from Playlist"))
+                    : track_name(name, sizeof name,
+                                 deque_at(ple.songs, (unsigned)(i - (mode == PLE_LIST ? 2 : 0))));
             page_row_detail(ple.view, i, caption, 0, ple_pick);
         }
     /* only the selected row's long title moves, as Songs' */
@@ -389,17 +391,19 @@ static void ple_show(void) {
         hscroll_label_set_only_focus(widget_get_child(widget_get_child(ple.view, i), 0), 1);
     /* the song the list was on; Remove song? on its Cancel, as every confirm opens */
     if (n)
-        ringnav_select(ple.view,
-                       mode == 0 ? ple.selected + 2 < n ? ple.selected + 2 : 0 : mode == 3, n);
+        ringnav_select(
+            ple.view,
+            mode == PLE_LIST ? ple.selected + 2 < n ? ple.selected + 2 : 0 : mode == PLE_REMOVE, n);
 }
-static int ple_open(void *ctx, event_t *event);
 #if M1PLUS
+static int ple_open(void *ctx, event_t *event);
 int m1_ple_open(void *ctx, event_t *event) { return ple_open(ctx, event); } /* m1plus_nav.h */
 #endif
+/* The editor on playlist ctx, its cd_num. */
 static int ple_open(void *ctx, event_t *event) {
     if (ple.page) return 0;
-    unsigned at = (unsigned)(long)ctx;
     void *lists = P(p_deque_playlist, 0);
+    unsigned at = playlist_index(lists, (int)(long)ctx);
     if (!lists || at >= deque_size(lists)) return 0;
     void *r = deque_at(lists, at);
     ple.dest = I(r, REC_DISC);
@@ -617,10 +621,8 @@ int confirm_over(const char *text, const char *verb, int tray) {
 #include "m1plus_nav_playlist_delete.inc"
 #if !M1PLUS
 int ringnav_playlist_delete(widget_t *win, event_t *event) {
-    void *list = P(p_deque_playlist, 0), *db = 0;
-    int row = widget_get_prop_int(win, "_playlist", -1), ok = 0;
-    if (!list || row < 0 || (unsigned)row >= deque_size(list)) return 0;
-    int id = I(deque_at(list, (unsigned)row), REC_ID);
+    void *db = 0;
+    int id = widget_get_prop_int(win, "_playlist", -1), ok = 0;
     if (id < 0 || id >= 100) return 0;
     if (confirm_over(tr("Delete Playlist?"), tr("Delete"), 1) != 10) return 0;
     char sql[256];
@@ -646,10 +648,24 @@ done:
 }
 #endif
 
+/* The More page in front again: the row stock's Rename reads, where its playlist is now.
+ * ponytail: a playlist deleted meanwhile has none, and Rename still takes the old row. */
+static int more_front(void *win, event_t *event) {
+    void *lists = P(p_deque_playlist, 0);
+    unsigned at = playlist_index(lists, widget_get_prop_int(win, "_playlist", -1));
+    if (lists && at < deque_size(lists)) I(PL_RENAME_ROW, 0) = (int)at;
+    return 0;
+}
 int ringnav_playlistsmore(widget_t *win, void *ctx) {
     int result = stock_playlistsmore_trampoline(win, ctx);
     if (win) {
-        widget_set_prop_int(win, "_playlist", (int)ctx);
+        /* The playlist itself, not its row: a playlist made while this page is open (Now Playing's
+         * Add to Playlist) loads the list again, and the row can then be another's. */
+        void *lists = P(p_deque_playlist, 0);
+        unsigned at = (unsigned)(long)ctx;
+        int id = lists && at < deque_size(lists) ? I(deque_at(lists, at), REC_DISC) : -1;
+        widget_set_prop_int(win, "_playlist", id);
+        widget_on(win, EVT_WINDOW_FOREGROUND, more_front, win);
         /* Stock's row says Delete Song; this page deletes the whole playlist. Rename only this
          * label, as Now Playing's Delete Song still deletes the song. As its translation key, so a
          * re-translation keeps it (stock's tables lack the key, so it reads as given or as a
@@ -669,7 +685,7 @@ int ringnav_playlistsmore(widget_t *win, void *ctx) {
         widget_use_style(item, "s_listitem_black");
         widget_t *button = button_create(item, 20, 0, UI_W - 40, inner);
         widget_use_style(button, "s_btn_listitem");
-        widget_on(button, EVT_CLICK, ple_open, ctx);
+        widget_on(button, EVT_CLICK, ple_open, (void *)(long)id);
         widget_t *image = image_create(button, 10, 0, 52, inner);
         image_base_set_image(image, "rename");
         image_set_draw_type(image, IMAGE_DRAW_CENTER);

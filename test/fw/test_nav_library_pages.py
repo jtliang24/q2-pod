@@ -325,6 +325,10 @@ def field(r, name):
     return C.string_at(C.c_void_p.from_address(r + NAME_AT + 4 * FIELDS.index(name)).value or 0)
 
 
+def records(rows):
+    return [C.string_at(r, O['REC_SIZE']) for r in rows]
+
+
 def test_a_record_reads_back_whole(fw, song):
     """The layout the rest stands on: the C's own track_name reads the title, else the file name less its
     extension, through the same 8-byte reads."""
@@ -356,8 +360,6 @@ def test_hide_duplicate_songs_lists_a_title_and_artist_once(fw, song, on):
     fw.mock('getMusicByAlbum', album)
     tracks = fw.fn('coverflow_cover_tracks', C.c_void_p, C.c_void_p)
     order = [3, 4, 1, 0, 2, 6, 7, 5]
-    def records(rows):
-        return [C.string_at(r, O['REC_SIZE']) for r in rows]
     assert records(q[tracks(t[1])]) == records(t[k] for k in order if not (on and k in (0, 5, 6)))
     assert records(q[tracks(song(id_=-1))]) == records(t[k] for k in order)  # Unknown keeps all
     assert len(q.lists) == 2
@@ -550,6 +552,7 @@ def plays(*counts):
 
 def test_most_played_lists_the_counted_songs_most_played_first(fw, ui, song):
     a, b, c, d = (song(b'/m/%c.flac' % x, b'Song %c' % x, artist) for x, artist in zip(b'abcd', (b'X', b'', b'Y', b'Z')))
+    expected = records([c, b, a])
     Files(fw, {PLAYS_FILE: plays((b'/m/b.flac', 1), (b'/m/c.flac', 5), (b'/m/a.flac', 1))})
     Library(fw, ui, [a, b, c, d])
     call(fw, 'most_played')
@@ -558,7 +561,8 @@ def test_most_played_lists_the_counted_songs_most_played_first(fw, ui, song):
     # equal counts: the more recently counted first (the table's order)
     assert ui.rows(page) == [('Song c', f'Y {DOT} 5 plays'), ('Song b', '1 play'), ('Song a', f'X {DOT} 1 play')]
     ui.click(page, 1)
-    assert ui.played == [([c, b, a], 1, LIBRARY)]
+    (queue, at, kind), = ui.played
+    assert (records(queue), at, kind) == (expected, 1, LIBRARY)
 
 
 def test_most_played_with_no_plays_says_so(fw, ui, song):
@@ -586,10 +590,12 @@ def test_most_played_ranks_its_kept_songs_again_without_the_library(fw, ui, song
     Files(fw, {PLAYS_FILE: plays((b'/m/a.flac', 2), (b'/m/b.flac', 1))})
     library = Library(fw, ui, [a, b])
     call(fw, 'most_played')
+    kept = st('mp_list', C.c_void_p).value
     ui.close(ui.top())
     st('plays', C.c_uint * 4)[:] = [listen_key(b'/m/b.flac'), 3, listen_key(b'/m/a.flac'), 2]  # b heard twice since
     call(fw, 'most_played')
     assert ui.captions(ui.top()) == ['B', 'A'] and len(library.passes()) == 1 and not library.asked
+    assert st('mp_list', C.c_void_p).value == kept and not fw.calls('fw__deque_push_back')
 
 
 def test_most_played_reads_the_library_again_after_it_changed(fw, ui, song):
@@ -702,6 +708,7 @@ def test_most_played_reads_only_the_counted_songs_as_the_library_gives_them(fw, 
     as the whole library was: a CUE image's tracks apart, a song in songtable twice listed twice, counted spoken and
     hidden songs found by the pass and left out by the fetch."""
     library, table, rows = counted_library(fw, ui, song)
+    original = records(library.songs)
     call(fw, 'most_played')
     slot = {key: j for j, (key, _) in reversed(list(enumerate(table)))}  # a key's first slot, as the C's scan
     order = sorted((i for i, row in enumerate(rows) if row[-1]), key=lambda i: -library.stamp(i))
@@ -712,7 +719,7 @@ def test_most_played_reads_only_the_counted_songs_as_the_library_gives_them(fw, 
     plays = [table[slot[listen_key(*rows[i][:2])]][1] for i in ranked]
     assert ui.rows(ui.top()) == [(rows[i][2].decode(), f'Ar {DOT} {n} play' + 's' * (n != 1)) for i, n in zip(ranked, plays)]
     ui.click(ui.top(), 0)
-    assert ui.played[0][0] == [library.songs[i] for i in ranked]
+    assert records(ui.played[0][0]) == [original[i] for i in ranked]
     (fetch,) = library.fetches()
     ids = host.tools_build.need(re.search(r'in \(([\d,]*)\)', fetch), 'no id list')[1]
     assert sorted(map(int, ids.split(','))) == [i + 1 for i in range(len(rows)) if listen_key(*rows[i][:2]) in slot]
@@ -1530,6 +1537,19 @@ def test_a_streamed_track_has_no_badge(fw, ui, song, mcl):
     mcl.type = 0x2000  # a stream's queue
     fw.fn('rate_bind', None, C.c_void_p)(heart.win)
     assert heart.badge() is None
+
+
+def test_a_return_to_the_first_heart_reuses_its_badge_and_hold(fw, ui, song, mcl):
+    first = Heart(fw, ui, song, mcl, kept=2)
+    struct.pack_into('<Q', first.item, 12, ui.fn('rate_fav_click'))  # the click rate_bind installed
+    second = Heart(fw, ui, song, mcl)
+    children, handlers = list(ui.kids[first.win]), list(ui.handlers)
+    fw.fn('rate_bind', None, C.c_void_p)(first.win)
+    assert ui.kids[first.win] == children and ui.handlers == handlers
+    ui.destroy(second.win)
+    assert len(ui.pending('rate_tick')) == 1 and first.badge() == '2'
+    first.hold()
+    assert first.picker() == ('2 of 5', hearts(2))
 
 
 def test_holding_the_heart_opens_the_picker_on_its_rating(fw, ui, song, mcl):
@@ -2710,6 +2730,17 @@ def test_a_service_hidden_on_configuration_goes_from_streaming_at_once(fw, ui):
     assert dict(page_rows(ui, view))['TIDAL'] is False
 
 
+def test_a_service_switch_that_cannot_be_saved_says_so_and_hides_nothing(fw, ui):
+    win, view = streaming(fw, ui, hide=b'')
+    button, = ui.kids[ui.kids[view][-1]]
+    ui.handler(button, EVT_CLICK)()  # Configuration
+    config = ui.top()
+    fw.mock('toolsWriteConfig', lambda *_: -1)
+    ui.click(config, 3 + 2)  # AirPlay's switch
+    assert ui.toasts == ['Could not save setting'] and switches(ui, config)[2] == ('AirPlay', True)
+    assert dict(page_rows(ui, view))['AirPlay'] is True
+
+
 def test_streaming_without_its_list_is_stock_s(fw, ui):
     Disk(fw)
     win = ui.new('window_create', 0, 0, 0, 0, 0)
@@ -3264,15 +3295,19 @@ def test_an_about_page_that_is_not_stock_s_is_left(fw, ui):
     assert about_rows(ui, view) == [*ABOUT[:6], ('about_more',)]
 
 
-def test_usb_mode_ends_the_card_s_apps_before_stock_unmounts_it(fw):
+@pytest.mark.parametrize('mode, uploads', [(0, ['uploads']), (1, []), (2, ['uploads'])], ids=['storage', 'usb dac', 'charging'])
+def test_usb_mode_ends_the_card_s_apps_and_uploads_before_stock_unmounts_it(fw, mode, uploads):
+    """A Wi-Fi transfer's upload is q2cgi's head, which holds its work file open for as long as the browser sends: the
+    unmount would be refused and the file written on under the computer. USB DAC leaves the Q2 the card."""
     disk = Disk(fw, {**deezer(), '/tmp/q2-deez': b'1234'})  # its pid file: running
     fw.fn('addon_scan', C.c_int)()
+    fw.var('g_usbmode', C.c_byte).value = mode
     order = []
-    fw.mock('fw_system', lambda cmd, *_: order.append('stop'))
+    fw.mock('fw_system', lambda cmd, *_: order.append('uploads' if C.string_at(cmd) == b'killall -q head' else 'stop'))
     fw.mock('sleep_ms', lambda *_: (order.append('wait'), disk.files.pop('/tmp/q2-deez', None)) and 0)
     fw.mock('stock_usbmode_trampoline', lambda *_: order.append('stock') or 3)
     assert fw.fn('ringnav_usbmode', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p)(None, None, None, None) == 3
-    assert order == ['stop', 'wait', 'stock']
+    assert order == ['stop', 'wait', *uploads, 'stock']
 
 
 def test_a_track_too_long_for_ram_does_not_start(fw, ui, song, mcl):
@@ -3609,6 +3644,22 @@ def test_play_all_plays_the_decade_s_albums_in_order(fw, ui, song):
     assert [field(r, 'title') for r in queue] == [b'B1', b'B2', b'G1', b'R1'] and at == 0 and cls == LIBRARY
 
 
+def long_span(power):
+    """The watchdog open, on its usual span; wdt_long is then 1 once a pass has asked for the long one."""
+    power('wdt').value, power('wdt_long').value, power('ended').value = 5, 0, 0
+    return lambda: power('wdt_long').value
+
+
+def test_play_all_reads_the_decade_s_albums_under_the_watchdog_s_long_span(fw, ui, song, power):
+    """A query an album in one pass: without songtable_album each reads the whole table."""
+    albums, seen = Albums(fw, ui, song), []
+    db, page = era_decade(fw, ui)
+    asked = long_span(power)
+    fw.mock('getMusicByAlbum', lambda name, *_: seen.append(asked()) or albums.load(name))
+    ui.click(page, 0)
+    assert seen == [1] * len(ERA_ALBUMS)
+
+
 def test_play_all_with_the_card_away_says_so(fw, ui, song):
     Albums(fw, ui, song, gone={b'/m/blue/1.flac'})
     db, page = era_decade(fw, ui)
@@ -3907,6 +3958,16 @@ def test_an_album_s_unfavourite_is_told_only_for_songs_that_were_favourites(fw, 
     fw.fn('rate_album_favs', None, C.c_void_p, C.c_int)(song(kind=4, disc=7), 0)
     assert files.files['/mnt/mmc/.jf/fav.log'] == b'\npath\t0\t/mnt/mmc/Jellyfin/A/2.flac\n'
     assert len(fw.calls('deleteMusicFromFav')) == 2  # My Fav is cleared of both as before
+
+
+@pytest.mark.parametrize('on, write', [(1, 'batch_add_file'), (0, 'deleteMusicFromFav')])
+def test_an_album_s_favourite_is_written_under_the_watchdog_s_long_span(fw, ui, song, qm, power, on, write):
+    """A write a song in one pass, and the Unknown Album card holds every song without an album."""
+    album_songs(fw, ui, song, qm)
+    seen, asked = [], long_span(power)
+    fw.mock(write, lambda *_: seen.append(asked()) or 0)
+    fw.fn('rate_album_favs', None, C.c_void_p, C.c_int)(song(kind=4, disc=7), on)
+    assert seen and set(seen) == {1}
 
 
 def test_an_album_s_favourite_stops_telling_at_the_first_refusal(fw, ui, song, qm):

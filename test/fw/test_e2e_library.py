@@ -228,7 +228,7 @@ class Library:
     row a CUE track, and toolsQueryDbTable, which runs a query and calls its row callback with each row's text, as
     sqlite3_exec does."""
     COLUMNS = ('id integer primary key, fileurl, filename, title, album, songer, albumsonger, genre, composer, track, '
-               'cd_num, year, time, time_end, time_create')
+               'cd_num, year, time, time_end, time_create, samprate')
 
     def __init__(self, tags):
         self.tags = tags
@@ -243,11 +243,11 @@ class Library:
             t = self.tags.get(path, {})
             for start, end, title in t.get('cue', [(0, 0, t.get('title', ''))]):
                 self.db.execute('insert into songtable (fileurl, filename, title, album, songer, albumsonger, genre, '
-                                'composer, track, cd_num, year, time, time_end, time_create) values '
-                                '(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                                'composer, track, cd_num, year, time, time_end, time_create, samprate) values '
+                                '(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                                 (path, path.rsplit('/', 1)[1], title, t.get('album', ''), t.get('artist', ''),
                                  t.get('album_artist', ''), '', '', t.get('track', 0), t.get('disc', 0), t.get('year', ''),
-                                 start, end, 0))
+                                 start, end, 0, t.get('rate', 44100)))
 
     def query(self, sql, row, ctx):
         rows = self.db.execute(sql)
@@ -268,6 +268,7 @@ class Q2:
     told to seek to (seeks), the toasts, the pages opened and each widget's text."""
     def __init__(self, fw, mcl, scratch, qm_fields, memory, files, tags=None, config=None, library=None):
         self.fw, self.mcl, self.scratch, self.qm_fields, self.memory = fw, mcl, scratch, qm_fields, memory
+        files.setdefault('/proc/mounts', b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')  # the card is in (card_mounted)
         self.disk = Disk(fw, files)
         self.library = library or Library(tags or {})
         self.config = dict(config or {})
@@ -856,6 +857,93 @@ def test_a_marked_folder_stays_out_of_the_songs_and_albums_until_its_marker_goes
                                                          ('Kept', 'Gamma'), ('Second', 'Beta')]
 
 
+@pytest.fixture
+def mixed_rates(q2, fw):
+    """Two editions with identical tags, a CD-only artist and an album with just one qualifying track."""
+    files, tags = music_card()
+    for path, t in list(tags.items()):
+        if path.startswith(ALPHA):
+            copy = path.replace('First/', 'First CD/')
+            files[copy], tags[copy] = files[path], t.copy()
+            t['rate'] = 96000
+        elif t['title'] == 'Rise':
+            t['rate'] = 88000
+        elif t['title'] == 'Gem':
+            t['rate'] = 87999
+        elif t['title'] in ('Demo', 'Novel', 'Episode 1'):
+            t['rate'] = 192000
+    q = q2(files, tags, config={'ALBUMSKIP': '1'})
+    q.update()
+    fw.mock('getAllHr', lambda *_: q.query('select * from songtable where samprate >= 88000 ORDER BY samprate DESC',
+                                          q.song_row))
+    return q
+
+
+def test_hi_res_albums_keep_their_own_rows_queue_and_next_album_after_return(mixed_rates, fw):
+    q = mixed_rates
+    regular = q.albums()
+    active = fw.var('hires_active', C.c_int)
+    active.value = 1
+    albums = [('First', 'Alpha'), ('Second', 'Beta')]
+    assert q.albums() == albums == q.albums()
+    paths = [ALPHA + name + '.flac' for name in ('01 Dawn', '02 Noon', '03 Dusk')]
+    cover = fw.fn('coverflow_cover_tracks', C.c_void_p, C.c_void_p)(q.rows()[0])
+    assert [text_of(r, 'path') for r in q.deques[cover]] == paths
+    q.menu(QM['ALBUM'], ALBUMS, 0, 2, q.rows()[0], QA['ADD'])
+    assert [text_of(r, 'path') for r in q.deques[q.queue]] == paths
+    assert q.open_album(*albums[0]) == ['Dawn', 'Noon', 'Dusk']
+    q.pick('Dawn')
+    active.value = 0
+    assert q.albums() == regular and len(regular) == 4
+    q.play_for(4 * SONG)
+    assert q.opened == paths + [BETA + 'Second/01 Rise.flac']
+    assert q.open_album(*albums[0]) == ['Dawn', 'Dawn', 'Noon', 'Noon', 'Dusk', 'Dusk']
+
+
+def test_opening_hi_res_does_not_filter_the_next_album_of_a_regular_queue(mixed_rates, fw):
+    q = mixed_rates
+    q.albums()
+    q.open_album('First', 'Beta')
+    q.pick('Other')
+    active = fw.var('hires_active', C.c_int)
+    active.value = 1
+    assert q.albums() == [('First', 'Alpha'), ('Second', 'Beta')]
+    q.play_for(SONG)
+    assert active.value and title_of(q, q.opened[-1]) == 'Gem'
+
+
+def test_hi_res_artist_hold_and_all_songs_share_the_scanned_rate_cutoff(mixed_rates, fw):
+    q = mixed_rates
+    fw.var('hires_active', C.c_int).value = 1
+    fw.mock('getAllArtist', lambda *_: q.query("select id,'',songer,fileurl from songtable group by songer", q.album_row))
+    fw.mock('getMusicBySonger', lambda who, *_: q.query("select * from songtable where songer like '%s'" %
+                                                      C.string_at(who).decode(), q.song_row))
+    assert q.call('load_localclass_list', 0xf004) == 2
+    assert [text_of(r, 'artist') for r in q.rows()] == ['Alpha', 'Beta']
+    q.menu(QM['GROUP'], 0xf004, 1, 2, q.rows()[1], QA['NEXT'])
+    assert [text_of(r, 'title') for r in q.deques[q.queue]] == ['Rise']
+    assert q.call('load_localclass_list', 0xf002) == 4
+    assert [text_of(r, 'title') for r in q.rows()] == ['Dawn', 'Noon', 'Dusk', 'Rise']
+
+
+def test_hi_res_keeps_the_view_and_memory_playback_queue_across_a_restart(mixed_rates, restart, fw):
+    q = mixed_rates
+    fw.var('g_memory_play', C.c_ubyte).value = TRACK
+    fw.mock('write_int_config', lambda v, section, key, *_: q.config.update({C.string_at(key).decode(): str(v)}) or 0)
+    fw.fn('hires_pick', None, C.c_int)(1)
+    fw.var('hires_active', C.c_int).value = 1
+    q.albums()
+    q.open_album('First', 'Alpha')
+    q.pick('Noon')
+    q.call('save_memoryplay_info')
+    q = restart(q, TRACK)
+    assert q.fw.fn('hires_view', C.c_int)() == 1 and not q.fw.var('hires_active', C.c_int).value
+    q.boot_resume()
+    q.call('player_play_pause')
+    q.play_for(2 * SONG)
+    assert q.opened == [ALPHA + '02 Noon.flac', ALPHA + '03 Dusk.flac']
+
+
 def test_cover_flow_s_most_played_sums_each_album_as_the_whole_library_did(q2):
     """Cover Flow's Most Played order (library_lists.c album_plays) sums each album's listens over the counted songs'
     rows alone, fetched by id, as it summed them over every record getAllMusic(3) gave through the query hook: the two
@@ -941,6 +1029,47 @@ def test_gapless_takes_over_the_next_opened_ahead_and_a_play_next_closes_a_stale
     q.play_for(3 * SONG)
     assert [title_of(q, p) for p in q.opened] == ['Dawn', 'Rise', 'Noon', 'Dusk'] and q.status == STOPPED
     assert q.gapless == q.preloads[1:] == [ALPHA + '02 Noon.flac', ALPHA + '03 Dusk.flac']  # the rest seamless
+
+
+@pytest.mark.parametrize('retry', [False, True])
+def test_a_folder_speed_change_with_a_gapless_track_open_only_replaces_it_after_a_save(q2, restart, retry):
+    q = q2(*music_card())
+    C.c_ubyte.from_address(O['MCL_GAPLESS']).value = 1
+    q.mcl.fd = 7
+    q.update()
+    q.albums()
+    q.open_album('First', 'Alpha')
+    q.pick('Dawn')
+    q.call('mclSetPlaySpeed', 2)
+    q.play_for(SONG - 6)
+    noon, dusk = ALPHA + '02 Noon.flac', ALPHA + '03 Dusk.flac'
+    assert q.preloads == [noon]
+    files = q.disk.files
+    speed, = [path for path in files if path.startswith('/mnt/data/ringnav-speed-')]
+    saved = files[speed]
+
+    def rename(src, dst, *_):
+        return -1 if C.string_at(dst) == speed.encode() else q.disk.rename(src, dst)
+
+    q.fw.mock('fw_rename', rename)
+    before = len(q.speeds)
+    q.call('mclSetPlaySpeed', 3)
+    assert q.toasts[-1] == 'Could not save folder speed' and q.speeds[before:] == [2]
+    assert files[speed] == saved and speed + '.tmp' not in files and not q.sent
+    q.fw.mock('fw_rename', q.disk.rename)
+    if retry:
+        q.call('mclSetPlaySpeed', 3)
+        assert q.sent == [rb'{mcl-closegapless\null}'] and files[speed] != saved
+
+    q.play_for(6 + SONG)
+    assert q.opened == [ALPHA + '01 Dawn.flac', noon, dusk]
+    assert q.gapless == ([dusk] if retry else [noon, dusk])
+    assert q.speeds[-1] == (3 if retry else 2)
+    q = restart(q)
+    q.albums()
+    q.open_album('First', 'Alpha')
+    q.pick('Dawn')
+    assert q.speeds == [3 if retry else 2]
 
 
 def test_a_folders_speed_holds_across_its_tracks_and_the_next_folder_plays_at_its_own(q2):
@@ -1149,6 +1278,35 @@ def test_crossfade_fades_into_another_album_only_and_never_into_dsd(q2):
     assert q.status == STOPPED and fade(q) == (0, 1)  # the queue's end is a stop, counted once
     q.play_for(3)
     assert fade(q) == (0, 1)
+
+
+def test_play_next_replaces_a_preloaded_fade_with_a_dsd_track(q2):
+    files, tags = music_card()
+    tags[ECHO] = dict(title='Echo', album='Second', artist='Beta', album_artist='Beta', track=3, seconds=SONG)
+    files[ECHO] = b'\0' * 64
+    q = q2(files, tags, config={'XFADE': '1', 'XFADESEC': '6'})
+    C.c_ubyte.from_address(O['MCL_GAPLESS']).value = 1
+    q.mcl.fd = 7
+    q.update()
+    q.albums()
+    q.open_album('First', 'Alpha')
+    q.pick('Noon')
+    q.songs()
+    q.hold('Rise', QA['NEXT'])
+    q.play_for(SONG - 6)
+    assert [title_of(q, p) for p in q.preloads] == ['Rise'] and fade(q) == (6000, 0)
+
+    # The gapless decoder already has Rise. Echo takes its slot but bypasses the fade filter.
+    q.hold('Echo', QA['NEXT'])
+    q.ui_pass()
+    assert q.sent == [rb'{mcl-closegapless\null}'] and fade(q) == (0, 0)
+    q.play_for(6)
+    assert q.opened[-1] == ECHO and not q.gapless
+    q.play_for(SONG)
+    assert title_of(q, q.opened[-1]) == 'Rise' and fade(q) == (6000, 0)  # Rise into Dusk
+    q.play_for(2 * SONG)
+    assert [title_of(q, p) for p in q.opened] == ['Noon', 'Echo', 'Rise', 'Dusk']
+    assert q.status == STOPPED and fade(q) == (0, 1)
 
 
 def test_under_stock_shuffle_crossfade_asks_about_the_very_track_that_plays_next(q2):

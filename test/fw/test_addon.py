@@ -125,12 +125,13 @@ class World:
         self.fw, self.files, self.dirs, self.now, self.ms = fw, dict(files or {}), dict(dirs or {}), now, 1000
         self.log, self.at, self.names, self.written, self.lists, self.mtime = [], {}, {}, {}, {}, {}
         self.owner = {}  # a path's st_uid, root's by default
+        self.links, self.names_of = {}, {}  # a symlink's target; a file's st_nlink, 1 by default
         self.fail_write = lambda name: False
         fw.mock('tk_str_start_with', lambda s, p, *_: C.string_at(s).startswith(C.string_at(p)))
         fw.mock('tk_str_end_with', lambda s, e, *_: C.string_at(s).endswith(C.string_at(e)))
         for stub, fn in (('fw_fopen', self.fopen), ('fw_fread', self.fread), ('fw_fseek', self.fseek), ('fw_fwrite', self.fwrite), ('fw_rename', self.rename),
                          ('fw_unlink', self.unlink), ('fw_system', self.system), ('chapter_kill', self.chapter_kill), ('fw_access', self.access), ('fw___xstat', self.stat),
-                         ('fw_opendir', self.opendir), ('fw_readdir', self.readdir)):
+                         ('fw___lxstat', self.lstat), ('fw_opendir', self.opendir), ('fw_readdir', self.readdir)):
             fw.mock(stub, fn)
         fw.mock('fw_time', self.time)
         fw.mock('time_now_ms', lambda *_: self.ms)
@@ -147,6 +148,7 @@ class World:
 
     def fopen(self, path, mode, *_):
         name, how = C.string_at(path), C.string_at(mode)
+        name = self.links.get(name, name)
         if b'r' in how and name not in self.files:
             return 0
         f = len(self.names) + 1
@@ -172,7 +174,7 @@ class World:
     def rename(self, a, b, *_):
         a, b = C.string_at(a), C.string_at(b)
         self.log.append(('rename', a, b))
-        self.files[b] = self.written.get(a, self.files.get(a, b''))
+        self.files[b] = self.written.get(a, self.files.pop(a, b''))
 
     def unlink(self, p, *_):
         self.log.append(('unlink', C.string_at(p)))
@@ -203,8 +205,16 @@ class World:
             return -1
         st = C.cast(info, C.POINTER(C.c_uint))
         st[5] = self.mode(name)
+        st[6] = self.names_of.get(name, 1)
         st[7] = self.owner.get(name, 0)
         st[16] = self.mtime.get(name, 1)
+
+    def lstat(self, version, path, info, *_):
+        name = C.string_at(path)
+        if name not in self.links:
+            return self.stat(version, path, info)
+        st = C.cast(info, C.POINTER(C.c_uint))
+        st[5], st[6], st[7] = 0o120777, 1, self.owner.get(name, 0)
 
     def opendir(self, path, *_):
         name = C.string_at(path)
@@ -399,6 +409,23 @@ def test_a_run_starts_as_app_uid_unless_root_1_or_the_card_isn_t_mounted_for_it(
     world, _, _ = woken(fw, manifest, owner, fork=4242)
     assert world.of('system') == ([] if user else [RUN])
     assert [(a[0], a[2]) for _, a in fw.calls('fw_waitpid')] == ([(4242, 0)] if user else [])  # waited for, as system() waits
+
+
+def test_a_runs_child_goes_before_demo_when_memory_runs_out(fw):
+    """Its score is set before it drops root and closes its files, and stays under a one-picture child's 1000."""
+    fw.mock('fw_open', lambda path, *_: 9 if C.string_at(path) == b'/proc/self/oom_score_adj' else -1)
+    _, calls, _ = woken(fw, b'name=A\n', APP_UID, fork=0)
+    order = [n for n, _ in calls]
+    at = order.index('fw_write')
+    fd, text, n = calls[at][1][:3]
+    assert (fd, C.string_at(text, n)) == (9, b'900')
+    assert order.index('fw_fork') < at < order.index('fw_close') < order.index('cf_syscall') < order.index('fw_execl')
+
+
+def test_a_runs_child_starts_without_a_score_it_cant_set(fw):
+    fw.mock('fw_open', lambda *_: -1)
+    _, calls, made = woken(fw, b'name=A\n', APP_UID, fork=0)
+    assert 'fw_write' not in [n for n, _ in calls] and made == DROP and fw.calls('fw_execl')
 
 
 def test_a_runs_child_closes_demos_files_drops_root_then_runs_the_launcher_in_a_shell(fw):
@@ -1331,6 +1358,56 @@ def test_stopping_an_app_asks_its_loop_or_clears_a_stale_pid(fw):
 @pytest.mark.parametrize('raw', [None, b'', b'\n', b'-9 -1', b'1234 -9 -1\n', b'1234\n-1', b'123 456', b'+5', b'0x10', b'10000000', b'4294967297', b'1', b'0', b'-5', b'x', b'99999999999'])
 def test_a_pid_file_that_is_not_one_pid_kills_nothing(fw, raw):
     assert stop(fw, raw) == b'rm -f /tmp/q2-foo'
+
+
+@pytest.mark.parametrize('file, names, link, process, stops', [
+    (APP_UID, 1, False, APP_UID, True), (APP_UID, 1, False, 0, False), (APP_UID, 1, False, None, False), (0, 1, False, 0, True),
+    (APP_UID, 1, True, 0, False), (APP_UID, 1, True, APP_UID, True), (0, 1, True, 0, False), (0, 2, False, 0, False),
+    (0, 0, False, 0, False), (99, 1, False, 0, False)],
+    ids=['its-loop', 'demo', 'gone', 'root-app', 'link-to-roots', 'link-to-its-own', 'root-symlink', 'hard-link-to-roots',
+         'unlinked', 'another-users'])
+def test_an_apps_pid_file_has_root_stop_only_the_app_users_processes(fw, file, names, link, process, stops):
+    """A pid file is its app's to write: whatever pid one of the app user's names, only a process of that user is signalled.
+    Root's own file (a root=1 app's loop) is trusted, but not through another name the app user gave it."""
+    pid, target = b'/tmp/q2-foo', b'/tmp/other.pid'
+    world = World(fw, {target if link else pid: b'1234\n'}, {} if process is None else {b'/proc/1234': []})
+    world.links, world.names_of = {pid: target} if link else {}, {pid: names}
+    world.owner = {pid: file, b'/proc/1234': process}
+    out = block(fw, size=96)
+    fw.fn('addon__stop_cmd', None, C.c_char_p, C.c_void_p, C.c_uint)(pid, out, 96)
+    assert C.string_at(out) == (b'kill 1234 2>/dev/null || ' if stops else b'') + b'rm -f /tmp/q2-foo'
+
+
+def stop_with_environment(fw, data):
+    pid = b'/tmp/q2-foo'
+    world = World(fw, {pid: b'321', b'/proc/321/environ': data}, {b'/proc/321': []})
+    world.owner = {pid: APP_UID, b'/proc/321': APP_UID}
+    out = block(fw, size=96)
+    fw.fn('addon__stop_cmd', None, C.c_char_p, C.c_void_p, C.c_uint)(pid, out, 96)
+    return C.string_at(out)
+
+
+@pytest.mark.parametrize('entry, stops', [
+    (b'Q2_APP_DIR=/mnt/mmc/.foo\0', True),
+    (b'Q2_APP_DIR=/mnt/mmc/.q2/apps/foo\0', True),
+    (b'Q2_APP_DIR=/mnt/mmc/.foobar\0', False),
+    (b'Q2_APP_DIR=/mnt/mmc/.q2/apps/bar\0', False),
+    (b'OTHER=Q2_APP_DIR=/mnt/mmc/.bar\0', True),
+    (b'Q2_APP_DIR=/mnt/mmc/.bar', True),  # incomplete entry
+    (b'Q2_APP_DIR=/mnt/mmc/.bar/assets\0', True),  # not a launcher directory
+    (b'LANG=C\0', True),
+])
+def test_only_a_complete_different_launcher_directory_rules_out_an_app_pid(fw, entry, stops):
+    cmd = stop_with_environment(fw, b'PATH=/bin\0' + entry)
+    assert cmd == (b'kill 321 2>/dev/null || ' if stops else b'') + b'rm -f /tmp/q2-foo'
+
+
+@pytest.mark.parametrize('extra', [0, 1])
+def test_only_a_directory_terminated_inside_the_read_counts(fw, extra):
+    marker = b'Q2_APP_DIR=/mnt/mmc/.bar\0'
+    data = b'X=' + b'x' * (4096 + extra - len(marker) - 3) + b'\0' + marker
+    cmd = stop_with_environment(fw, data)
+    assert cmd == (b'kill 321 2>/dev/null || ' if extra else b'') + b'rm -f /tmp/q2-foo'
 
 
 def test_the_longest_stop_command_fits_its_buffer(fw):
@@ -2884,6 +2961,35 @@ def test_places_apply_in_order_and_a_final_no_op_still_saves_the_earlier_changes
     assert places not in world.files and world.log.count(('rename', ring + b'.tmp', ring)) == 1
 
 
+def test_places_the_app_writes_during_the_save_wait_for_the_next_poll(fw):
+    """The save is a flash write long: a second file the app renames in meanwhile isn't the one that was read."""
+    world, _ = running(fw)
+    ring, places = b'/mnt/data/ringnav-resume', b'/tmp/q2-foo.places'
+    key = lambda name: fnv1a(b'/mnt/mmc/' + name) * 16777619 & 0xffffffff  # fnv over FNV_SEED
+    later = [b'200\t/mnt/mmc/b.mp3\n']
+    world.files[ring] = bytes(8 * O['RESUME_SLOTS'])
+
+    def saving(name):
+        if name == ring + b'.tmp' and later:
+            world.files[places] = later.pop()
+        return False
+
+    world.fail_write = saving
+    world.files[places] = b'100\t/mnt/mmc/a.mp3\n'
+    addon_poll(fw, world)
+    assert not later and world.files[places] == b'200\t/mnt/mmc/b.mp3\n'
+    addon_poll(fw, world)
+    kept = lambda: [p for p in struct.iter_unpack('<Ii', world.files[ring]) if p[0]]
+    assert kept() == [(key(b'b.mp3'), 200), (key(b'a.mp3'), 100)]
+    assert not [f for f in world.files if f.startswith(places)]
+    # demo ended in a save, so the file it had taken is still there: read first, the newer one after it
+    world.files |= {places + b'.read': b'300\t/mnt/mmc/a.mp3\n', places: b'400\t/mnt/mmc/a.mp3\n'}
+    addon_poll(fw, world)
+    assert kept()[0] == (key(b'a.mp3'), 300) and world.files[places] == b'400\t/mnt/mmc/a.mp3\n'
+    addon_poll(fw, world)
+    assert kept()[0] == (key(b'a.mp3'), 400) and not [f for f in world.files if f.startswith(places)]
+
+
 def test_importing_places_after_two_failed_reads_leaves_the_resume_ring_alone(fw):
     world, _ = running(fw)
     ring = b'/mnt/data/ringnav-resume'
@@ -3637,6 +3743,80 @@ def test_a_game_that_ends_with_the_sound_gives_it_back(fw):
     assert (gm.pid, gm.audio) == (0, 0) and [a[:1] for _, a in fw.calls('player_save_start')] == [(1,)]
 
 
+class Reaped:
+    """A game under USB storage's wait (addon_card_away): sleep_ms moves the clock, and the game goes after `goes` sleeps,
+    None never. Its end is waitpid's once, as the kernel's: asked again, -1."""
+    def __init__(self, fw, g, goes):
+        self.sleeps, self.pid = 0, g.PID
+
+        def sleep(ms, *_):
+            g.world.ms += ms
+            self.sleeps += 1
+
+        def waitpid(pid, status, options, *_):
+            assert pid == g.PID and options == 1  # WNOHANG
+            if goes is None or self.sleeps < goes:
+                return 0
+            pid, self.pid = self.pid, -1
+            if pid > 0:  # -1, no child left, writes no status
+                C.c_int.from_address(status).value = g.status
+            return pid
+        fw.mock('sleep_ms', sleep)
+        fw.mock('fw_waitpid', waitpid)
+        fw.fn('addon_card_away', None)()
+
+
+@pytest.mark.parametrize('app', [0, 1], ids=['alone', 'an app too'])
+def test_the_card_going_away_ends_a_game_and_waits_for_it(fw, app):
+    """A game runs from the card and saves there: it is gone before stock unmounts for USB storage."""
+    g = CardGame(fw)
+    assert g.start() == 1
+    if app:  # its loop outlasts the wait: the game's end alone doesn't stop it
+        g.world.files[b'/tmp/q2-a'] = b'1234'
+        a = ap(fw)
+        a.a[a.n].pid, a.n = b'/tmp/q2-a', a.n + 1
+    r = Reaped(fw, g, 4)
+    assert g.kills() == [(g.PID, 15)] and r.sleeps == (60 if app else 4)
+    g.poll()
+    assert g.on() == 0 and not g.toasts and g.kills() == [(g.PID, 15)]
+
+
+def test_a_game_that_couldn_t_start_is_told_after_usb_storage_s_wait_saw_it_end(fw):
+    g = CardGame(fw)
+    assert g.start() == 1
+    g.status = 127 << 8  # its exec failed: the wait takes the status, game_poll's own waitpid gets none
+    Reaped(fw, g, 1)
+    g.poll()
+    assert g.on() == 0 and g.toasts == [b"It couldn't start"]
+    fw.mock('fw_waitpid', lambda *_: -1)  # the next run ends with no status to read
+    assert g.start() == 1
+    g.poll()
+    assert g.on() == 0 and len(g.toasts) == 1  # and isn't told the last one's
+
+
+def test_a_game_still_there_when_usb_storage_s_wait_ends_is_killed(fw):
+    g = CardGame(fw)
+    assert g.start() == 1
+    assert Reaped(fw, g, None).sleeps == 60 and g.kills() == [(g.PID, 15), (g.PID, 9)]
+
+
+def test_usb_dac_mode_leaves_a_game_running(fw):
+    g = CardGame(fw)
+    assert g.start() == 1
+    fw.var('g_usbmode', C.c_ubyte).value = 1  # the card stays mounted
+    assert Reaped(fw, g, None).sleeps == 0 and not g.kills() and g.on() == g.PID
+
+
+@pytest.mark.parametrize('playing', [2, 3])
+def test_a_game_ended_for_usb_storage_starts_no_song_from_the_card(fw, playing):
+    g, gm = switched(fw, playing)
+    g.feed(SOUND, b'game', 500)
+    assert (gm.audio, gm.back) == (1, playing)
+    Reaped(fw, g, 1)
+    g.poll()
+    assert (gm.pid, gm.audio) == (0, 0) and not fw.calls('player_save_start')
+
+
 def played_at(fw, sec):
     def time(at, total, *_):
         C.c_int.from_address(at).value, C.c_int.from_address(total).value = sec, 300
@@ -3756,6 +3936,54 @@ def test_a_second_game_request_answers_without_readying_the_jack_again(fw):
     g.feed(SOUND, b'game\n', 500)
     assert len(fw.calls('mclSetMute')) == mutes and len(fw.calls('player_save_stop')) == 1
     assert g.world.files[SOUND] == b'plughw:0,0\n'
+
+
+@pytest.mark.parametrize('was, jack', [(2, 0), (2, 1), (3, 0), (3, 1)])
+def test_a_game_gets_the_jack_back_once_before_its_volume_and_sound_replies(fw, was, jack):
+    # Stock switches from Bluetooth to wired with the DAC off. On USB unplug with the player
+    # stopped even the way stays at USB until config_outputchannel runs.
+    out, way = fw.var('g_headset_output', C.c_ubyte), C.c_int(was - 1)
+    out.value = was
+    fw.var('g_volume', C.c_ubyte).value = 40
+    fw.mock('mclGetOutputWay', lambda *_: way.value)
+    fw.mock('config_outputchannel', lambda *_: setattr(way, 'value', 0))
+    g, _ = switched(fw)
+    g.feed(SOUND, b'game', 500)
+    g.poll()  # record the starting volume and output
+    assert not fw.calls('config_outputchannel')
+    out.value = jack
+    if was == 2:
+        way.value = 0
+    g.feed(SOUND, b'game', 500)
+    assert g.sent == [(b'/tmp/q2-switch.input.sock', b'v 40')]
+    assert g.world.files[SOUND] == b'plughw:0,0\n'
+    assert [a[:2] for _, a in fw.calls('config_outputchannel')] == [(jack, 2)]
+    g.feed(SOUND, b'game', 500)
+    assert len(fw.calls('config_outputchannel')) == 1
+
+
+def test_a_game_owning_audio_from_launch_only_readies_the_jack_on_return_from_bluetooth_or_usb(fw):
+    out = fw.var('g_headset_output', C.c_ubyte)
+    out.value = 2
+    fw.mock('mclGetOutputWay', lambda *_: max(0, out.value - 1))
+    g = CardGame(fw, snake=b'name=Snake\ngame=1\naudio=1\n')
+    assert g.start() == 1
+    for output in (0, 1, 0, 2, 3, 1):  # Bluetooth drops before the first poll
+        out.value = output
+        g.poll()
+    assert [a[:2] for _, a in fw.calls('config_outputchannel')] == [(0, 2), (1, 2)]
+
+
+def test_a_game_leaves_a_return_to_the_jack_to_stock_until_it_takes_the_sound(fw):
+    out = fw.var('g_headset_output', C.c_ubyte)
+    out.value = 2
+    g, _ = switched(fw)
+    out.value = 0
+    g.poll()
+    assert not fw.calls('config_outputchannel')
+    g.feed(SOUND, b'game', 500)
+    g.poll()
+    assert [a[:2] for _, a in fw.calls('config_outputchannel')] == [(0, 2)]
 
 
 def test_headphones_required_is_left_to_stock_s_resume(fw):
@@ -7052,6 +7280,29 @@ def test_go_to_replaces_the_page_already_open(fw):
     assert p.pg.depth == 1 and p.top.op == b'goto' and len(fw.calls('window_manager_close_window_force')) == 1
 
 
+def test_go_to_over_an_apps_covers_closes_them_with_the_page_they_read(fw):
+    """Now Playing over an app's covers, and Go to Artist there: the covers stayed up under it with their page gone, and
+    Centre on one read the page's level through a null pointer, so the player crashed and the Q2 restarted."""
+    from test_coverflow import CLASSIC, Cf, Ui, themed
+    themed(fw, CLASSIC), Ui(fw), Deques(fw)
+    p = Page(fw, b'name=Foo\ngoto=1\n')
+    fw.mock('window_create', lambda *_: block(fw, size=4096))  # a window of its own for the covers and the new page
+    fw.mock('window_manager_get_top_window', lambda *_: p.page)
+    p.answer(msg=b'covers', rows=rows_of(0, 5))
+    covers, old = fw.var('cf', Cf).page, p.pg.page
+    assert covers and covers != old
+    assert goto(fw, b'/mnt/mmc/.foo/a.flac', album=0) == 1
+    assert [a[1] for _, a in fw.calls('window_manager_close_window_force')] == [covers, old]
+    assert p.pg.depth == 1 and p.top.op == b'goto'
+
+
+@pytest.mark.parametrize('row', [0, 4, -1])
+def test_a_press_on_covers_with_no_page_under_them_only_closes_them(fw, row):
+    p = Page(fw, opens=False)
+    assert fw.fn('addon_cover_press', C.c_int, C.c_int)(row) == 0
+    assert not p.pg.leave and not p.pg.go and not p.pg.page
+
+
 class Qa(C.Structure):
     _fields_ = [('app', C.c_void_p), ('loads', C.c_uint)]
 
@@ -8807,6 +9058,48 @@ def test_stopping_the_apps_tells_a_stop_at_once(fw, mcl):
     n.step(status=STOPPED)
     fw.fn('addon_stop', None)()
     assert len(n.writes()) == writes
+
+
+def full_tmp(n, full=True):
+    """/tmp with no room for the .now file, or room again."""
+    n.world.fail_write = (lambda name: name == b'/tmp/q2-now.tmp') if full else (lambda name: False)
+
+
+@pytest.mark.parametrize('change, told', [
+    (dict(status=STOPPED), b'4\t0\tstopped\t30\t200\n'), (dict(status=PAUSED), b'4\t0\tpaused\t30\t200\n'),
+    (dict(pos=1, sec=0), b'4\t1\tplaying\t0\t200\n'), (dict(pos=1), b'4\t1\tplaying\t30\t200\n'),
+    (dict(sec=90), b'4\t0\tplaying\t90\t200\n')])
+def test_a_change_tmp_had_no_room_for_is_told_once_it_has(fw, mcl, change, told):
+    """The file is all the app sees: a stop, a pause or a song it never got would leave it reporting the old one for
+    good."""
+    n = Now(fw, mcl)
+    n.start()
+    n.step(sec=30)
+    was = n.now()
+    full_tmp(n)
+    n.step(**change), n.step(ms=3000), n.step()
+    assert n.now() == was == b'4\t0\tplaying\t30\t200\n'
+    full_tmp(n, False)
+    n.step()
+    assert n.now() == told
+    writes = len(n.writes())
+    n.step()
+    assert len(n.writes()) == writes
+
+
+def test_a_new_queue_says_nothing_of_the_old_one_s_unwritten_stop(fw, mcl):
+    """The old queue's stop found no room as the next one started: the new queue's file is not written before it
+    plays."""
+    n = Now(fw, mcl)
+    n.start()
+    n.step(sec=30)
+    full_tmp(n)
+    n.start(seq=b'5')
+    full_tmp(n, False)
+    n.step(status=STOPPED), n.step(ms=3000), n.step()
+    assert n.now() == b'4\t0\tplaying\t30\t200\n'
+    n.step(status=PLAYING, sec=2)
+    assert n.now() == b'5\t0\tplaying\t2\t200\n'
 
 
 def test_a_restart_tells_a_stop_for_every_song_left_playing(fw):

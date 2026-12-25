@@ -17,13 +17,14 @@ NAME, PATH = (h for h in high_halves(2))
 NAME_AT, PATH_AT = NAME << 32, PATH << 32 | NAME
 ROOT, STAMPS = '/mnt/mmc', '/mnt/data/q2-scan'
 MAGIC = b'Q2SCAN1\0'
+MOUNTS, MOUNTED = '/proc/mounts', b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'
 
 
 class Library:
     """card: path -> [size, mtime, title] and nanoseconds, or for a sheet's image a list of [start, end, year, title]
     rows. walk lists it."""
     def __init__(self, fw, db):
-        self.fw, self.path, self.card, self.files = fw, db, {}, Files(fw)
+        self.fw, self.path, self.card, self.files = fw, db, {}, Files(fw, {MOUNTS: MOUNTED})
         self.disk = sqlite3.connect(db, isolation_level=None)
         self.disk.execute(SONGTABLE)
         for table in ('playlist', 'myfav'):
@@ -247,7 +248,7 @@ def test_stamp_batches_keep_the_last_record_and_check_order_across_reads(lib):
     lib.scan()
     assert lib.stamps() == 129 and len(lib.fw.calls('fw_fwrite')) == 4  # header, 64, 64, 1
     lib.scan()
-    assert not lib.read and not lib.wrote() and len(lib.fw.calls('fw_fread')) == 5  # plus EOF
+    assert not lib.read and not lib.wrote() and len(lib.fw.calls('fw_fread')) == 7  # plus EOF, and /proc/mounts once a scan
     data = lib.files.files[STAMPS]
     at = len(MAGIC) + 63 * 12
     lib.files.files[STAMPS] = data[:at] + data[at + 12:at + 24] + data[at:at + 12] + data[at + 24:]
@@ -477,6 +478,23 @@ def test_repeated_empty_walks_keep_the_library_and_the_next_scan_quick(lib):
     assert 'Changed' in lib.rows('name') and lib.stamps() == 6
 
 
+@pytest.mark.parametrize('full', [False, True])
+def test_with_no_card_an_update_keeps_the_library_and_the_folder_markers(lib, full):
+    """Stock's dialog starts its scan with no card in. A full one drops the table before it walks the empty folder."""
+    lib.scan()
+    files, rows, ids, card = lib.files.files, lib.rows(), lib.rows('id'), lib.card
+    files['/mnt/data/q2-library-scope'] = b'0/A\n'
+    if full:
+        del files[STAMPS]
+    files[MOUNTS], lib.card = b'', {}
+    before = dict(files)
+    lib.scan()
+    assert files == before and lib.rows() == rows and lib.rows('id') == ids
+    files[MOUNTS], lib.card = MOUNTED, card
+    lib.scan()
+    assert lib.drops == full and lib.rows() == rows and lib.stamps() == 6
+
+
 def test_a_folder_hidden_renamed_or_in_another_case_leaves_one_row_a_song(lib):
     lib.card |= {f'{ROOT}/{name}/a.mp3': [1, 1, name] for name in 'HR'}
     lib.scan()
@@ -688,6 +706,33 @@ def test_a_delete_that_fails_makes_the_next_scan_full(lib):
     assert STAMPS not in lib.files.files and len(lib.rows()) == 6
 
 
+def test_a_failed_second_delete_batch_rebuilds_once_then_scans_quickly(lib):
+    """One batch is already gone when the flash fills. The remaining rows no longer match the old stamps."""
+    lib.card = {f'{ROOT}/{i:04}.mp3': [1, 1, 'Song'] for i in range(515)}
+    lib.scan()
+    for path in list(lib.card)[:513]:  # two batches of 256 and a final row
+        del lib.card[path]
+    deletes = []
+
+    def refuse(sql):
+        if sql.startswith(b'delete'):
+            deletes.append(sql)
+            if len(deletes) == 2:
+                return 13  # SQLITE_FULL
+        return 0
+
+    lib.refuse = refuse
+    lib.scan()
+    assert len(deletes) == 2 and len(lib.rows()) == 515 - 256
+    assert set(lib.card) <= set(lib.rows()) and STAMPS not in lib.files.files
+
+    lib.refuse = lambda sql: 0
+    lib.scan()
+    assert lib.drops == 1 and lib.rows() == sorted(lib.card) and lib.stamps() == 2
+    lib.scan()
+    assert not lib.drops and not lib.read and not lib.wrote() and lib.rows() == sorted(lib.card)
+
+
 def test_no_space_on_the_flash_makes_the_next_scan_full(lib):
     lib.scan()
     lib.card |= {f'{ROOT}/B/{i}.mp3': [1, 1, 'b'] for i in range(150)}
@@ -743,12 +788,49 @@ def test_stamps_cut_at_a_record_read_those_songs_again(lib):
     assert not lib.drops and len(lib.read) == 4 and lib.rows() == sorted(lib.card)
 
 
-def test_stamps_that_cant_be_read_or_written(lib):
+@pytest.mark.parametrize('fault', ['open', 'header', 'records', 'close', 'busy', 'io', 'back'])
+def test_a_quick_scan_interrupted_while_loading_keeps_the_library_for_a_retry(lib, fault):
     lib.scan()
-    lib.fw.mock('fw_ferror', lambda *_: 1)
+    before = list(lib.disk.execute('select * from songtable order by id'))
+    stamps = lib.files.files[STAMPS]
+    changed = f'{ROOT}/A/0.flac'
+    lib.card[changed][1:] = [6, 'Changed']
+    if fault == 'open':
+        lib.files.fail_open = 5  # EIO
+    elif fault in ('header', 'records', 'back'):
+        def short(out, size, count, f, *_):
+            if fault == 'back':
+                lib.stop.value = 1
+            elif fault == 'header' or count > len(MAGIC):
+                count = 3  # short header or partial record
+            return lib.files.fread(out, size, count, f)
+        lib.fw.mock('fw_fread', short)
+        lib.fw.mock('fw_ferror', lambda *_: fault != 'back')
+    elif fault == 'close':
+        lib.fw.mock('fw_fclose', lambda f, *_: lib.files.fclose(f) or -1)
+    else:
+        lib.refuse = lambda sql: (5 if fault == 'busy' else 10) if sql.startswith(b'select id,fileurl') else 0
+    lib.stop_at = 1  # Back at the first song would leave just one row after a drop
     lib.scan()
-    assert lib.drops == 1
+    assert not lib.drops and not lib.wrote() and not lib.files.open
+    assert list(lib.disk.execute('select * from songtable order by id')) == before
+    assert lib.files.files[STAMPS] == stamps
+
+    lib.stop_at = None
+    lib.files.fail_open = 0
+    lib.fw.mock('fw_fread', lib.files.fread)
+    lib.fw.mock('fw_fclose', lib.files.fclose)
     lib.fw.mock('fw_ferror', lambda *_: 0)
+    lib.refuse = lambda sql: 0
+    lib.scan()
+    assert not lib.drops and lib.read == [changed] and 'Changed' in lib.rows('name')
+    assert lib.rows('id') == [row[0] for row in before] and lib.stamps() == len(before)
+    lib.scan()
+    assert not lib.read and not lib.wrote()
+
+
+def test_a_failed_stamp_rename_discards_the_old_stamps(lib):
+    lib.scan()
     lib.files.fail_rename = True
     lib.card[f'{ROOT}/A/0.flac'][1] = 6
     lib.scan()
@@ -764,17 +846,19 @@ def test_a_library_that_cant_be_taken_row_by_row_makes_a_full_scan(lib, spoil):
     assert lib.drops == 1 and lib.rows() == sorted(lib.card)
 
 
-def test_a_library_that_cant_be_read_makes_a_full_scan(lib):
+def test_a_corrupt_library_makes_a_full_scan(lib):
     lib.scan()
     lib.refuse = lambda sql: 11 if sql.startswith(b'select') else 0
     lib.scan()
     assert lib.drops == 1 and len(lib.rows()) == 6
 
 
-def test_a_database_that_wont_open_scans_nothing(lib):
-    lib.fw.mock('toolsInitDatabase', lambda *_: -1)
-    lib.fw.mock('toolsLoadAllFile', lambda *_: pytest.fail('walked'))
-    assert lib.fw.fn('library_update', C.c_int, C.c_char_p, C.c_void_p)(ROOT.encode(), 1) == 1
+def test_a_database_that_wont_open_is_not_opened_again_to_drop_it(lib):
+    lib.scan()
+    stamps = lib.files.files[STAMPS]
+    lib.fw.mock('toolsInitDatabase', lambda db, table, drop, *_: lib.init(db, table, drop) if drop else -1)
+    lib.scan()
+    assert not lib.drops and not lib.read and lib.files.files[STAMPS] == stamps
 
 
 def test_an_older_drop_flag_is_stocks_own_scan(lib):

@@ -465,7 +465,7 @@ def test_sort_reads_ranks_without_making_another_albums_list(lib, by):
     lookups = len(q.fw.calls('fw_deque_at'))
     assert sort(q, by) == 1
     assert len(queries.sql) == reads + 1 and len(q.fw.calls('album_row')) == made
-    assert len(q.fw.calls('fw_deque_at')) - lookups <= 2 * len(before)  # once to index, once if moved
+    assert len(q.fw.calls('fw_deque_at')) - lookups == len(before)  # the index also supplies the moves
     assert sorted(rows(q)) == sorted(before) and rows(q)[-1][0] == -1
 
 
@@ -532,6 +532,23 @@ def covers(lib):
     c = q.fw.var('cf', Cf)
     assert c.page and len(q.deques[c.albums]) > 4
     return q, c
+
+
+@pytest.mark.parametrize('fails, late', [("ifnull(albumsonger,'') COLLATE NOCASE", False),
+                                         ('select id,album,songer,fileurl from', True)], ids=('split', 'stock after its rows'))
+def test_covers_retry_a_failed_album_query_on_the_next_open(lib, fails, late):
+    q, count = lib
+    c, gen = q.fw.var('cf', Cf), q.fw.var('library_gen', C.c_uint)
+    opened, closed = (q.fw.fn(f, C.c_int, C.c_void_p, C.c_void_p) for f in ('coverflow_open', 'coverflow__closed'))
+    q.fw.fn('cf_restyle', None)()
+    count.fail, count.late = fails, late
+    opened(None, None)
+    assert q.deques[c.albums] and c.albums_gen != gen.value
+    for reads in (1, 0):  # a whole list is kept
+        closed(c.page, None)
+        count.take()
+        opened(None, None)
+        assert count.take()['getAllAlbum'] == reads and c.albums_gen == gen.value
 
 
 def named(q, c, artist, album='Live'):

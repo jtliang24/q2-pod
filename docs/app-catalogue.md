@@ -131,7 +131,7 @@
   </tr>
   <tr valign="top">
     <td><b><a href="https://github.com/lampsonlnguyen/q2-toolbox">Toolbox</a></b></td>
-    <td>Wallpaper collections (Ambient shows them behind its music), Lock Screen pictures, fonts, the Now Playing background, default album art and the startup screen in one place, in <b>Library → Apps → Toolbox</b>. For a saved boot GIF, leave Toolbox and select the GIF in <b>System settings → Appearance → Startup Screen</b>. For other picks, run <b>Library → Apps → Apply Toolbox Changes</b> and set it in <b>System settings → Power → Boot to</b> to keep them after a restart.</td>
+    <td>Wallpaper collections (Ambient shows them behind its music), Lock Screen pictures, fonts, the Now Playing background, default album art and the startup screen in one place, in <b>Library → Apps → Toolbox</b>. For <a href="boot.md#startup-screen">Startup Screen</a>, choose a JPEG, PNG or MP4 from <code>bootanimations</code> in <b>System settings → Appearance</b>. For other picks, run <b>Library → Apps → Apply Toolbox Changes</b> and set it in <b>System settings → Power → Boot to</b> to keep them after a restart.</td>
     <td></td>
   </tr>
   <tr valign="top">
@@ -188,6 +188,16 @@
     <td><b><a href="https://github.com/YoYoGavri/q2-tunnel">Home Tunnel</a></b></td>
     <td>Use Snapify, Jellyfin or Plex away from home with the same server addresses. You need a tunnel server at home. Open <b>System settings → Network Services → Home Tunnel</b>. It runs as root to set up those addresses. If internal storage is unavailable, the private key can remain on the card and setup may fail to reload.</td>
     <td><a href="https://github.com/YoYoGavri/q2-tunnel#set-up">Setup</a></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/bryanmario/q2-recap">Recap</a></b></td>
+    <td>See your top songs, artists and albums over a week, a month, three months or a year. Recap uses the listening history on your Q2 and saves each screen as a picture on the card. Everything stays on the Q2. Removing Recap deletes the pictures. Requires Q2 Pod 2.0 or later.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/q2-pocket">Pocket</a></b></td>
+    <td>Your Pocket Casts shows, Up Next and places on the Q2. Episodes download to the card with ads and sponsor reads cut out. You can turn that off for one show or all of them. Works without an account too: search for a show or add its feed.</td>
+    <td></td>
   </tr>
   <tr valign="top">
     <td><b><a href="https://github.com/DiamondBond/q2-langs">Languages</a></b></td>
@@ -250,6 +260,16 @@ Install these from the App Store's **Games** tab. Open Artemis from **Streaming*
   <tr valign="top">
     <td><b><a href="https://github.com/lampsonlnguyen/q2-cavestory">Cave Story</a></b></td>
     <td>The 2004 freeware cave adventure: Previous and Next walk, Centre jumps and the wheel changes weapon, or play with a Bluetooth gamepad through Devices.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/lampsonlnguyen/q2-fish">Fishing</a></b></td>
+    <td>Cast near a shadow, press Centre when the bobber plunges, then turn the wheel to reel the fish in. Fill the Fishpedia across five locations and spend your coins on better tackle.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/lampsonlnguyen/q2-poker">Poker</a></b></td>
+    <td>Play Texas Hold’em tournaments with play money. Turn the wheel to choose a move or size a bet, then press Centre.</td>
     <td></td>
   </tr>
   <tr valign="top">
@@ -340,6 +360,11 @@ Install these from the App Store's **Games** tab. Open Artemis from **Streaming*
   <tr valign="top">
     <td><b><a href="https://github.com/causeburn/q2pinball">Q2 Pinball</a></b></td>
     <td>Previous and Next move the flippers. Hold Play/Pause to pull the plunger back, and release it to fire. Score 100,000 points to open the gate for 30 seconds, then shoot the ball through it to escape. Centre nudges the table.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/marblemayhem">Marble Mayhem</a></b></td>
+    <td>Drop marbles into the jar and merge matching pairs, from Jellyfish up to Sunset. Turn the wheel to aim and press Centre to drop. Play/Pause shakes the jar once you earn a Shake. Your top five scores stay on the card.</td>
     <td></td>
   </tr>
 </table>

@@ -498,6 +498,22 @@ def test_a_copy_flash_refuses_says_so_and_leaves_no_half_of_it(fw, picking):
     assert picking.files['/mnt/data/q2-lang-fr.tsv'] == b'# Old\n' and '/mnt/data/q2-lang-fr.tsv.new' not in picking.files
 
 
+@pytest.mark.parametrize('i', [1, -1], ids=['another table', 'English'])
+def test_a_pick_whose_setting_isnt_saved_keeps_the_language_and_its_copy(fw, picking, i):
+    """config.ini can't be written, as on a full /mnt/data: LANG still names de, so its copy stays, the new one gives its
+    flash back and nothing restarts. The same pick goes through once the setting can be saved."""
+    Config(fw, LANG='de')
+    picking.files[COPY] = b'# Deutsch\n'
+    fw.fn('language_offered', C.c_int)()
+    before = dict(picking.files)
+    fw.mock('toolsWriteConfig', lambda *_: -1)
+    assert picked(fw, picking, i) == (['Could not save setting'], 0)
+    assert picking.files == before
+    fw.mock('toolsWriteConfig', lambda *_: 0)
+    assert picked(fw, picking, i) == ([], 1)
+    assert COPY not in picking.files and ('/mnt/data/q2-lang-fr.tsv' in picking.files) == (i == 1)
+
+
 def test_a_pick_puts_its_copy_in_place_names_it_then_drops_the_old_copy_and_restarts_last(fw, picking):
     """language.c's order, so that a cut at any point keeps the old language, or English: LANG never names a table that
     isn't on flash yet, and the copy in use goes only once LANG names another."""
@@ -964,6 +980,60 @@ def test_a_japanese_pack_alone_opens_the_keyboard_with_the_kana_pages(fw, lang, 
     assert not load(b'kb_default_t9', 0x4000) and not load(b'search_dialog', 0x4000)
     assert asked == [asset, 'search_dialog']
     assert fw.fn('language_ja', C.c_int)() == (asset == 'kb_kana')
+
+
+@pytest.mark.parametrize('code', ['', 'ru', 'zh_CN', 'ja_JP'])
+@pytest.mark.parametrize('ru, full, name', [(1, 0, 'kb_ru'), (0, 1, 'kb_full'), (1, 1, 'kb_ru_full'), (2, 2, '')])
+def test_keyboard_choices_are_independent_of_language_and_wheel_typing(fw, lang, code, ru, full, name):
+    if code:
+        lang.files[f'/mnt/data/q2-lang-{code}.tsv'] = lines(('OK', 'OK', 'OK'))
+    Config(fw, LANG=code, KBRUSSIAN=ru, KBFULL=full, KBWHEEL=1)
+    asked = []
+    fw.mock('stock_ui_load_trampoline', lambda n, *_: asked.append(C.string_at(n).decode()))
+    load = fw.fn('ringnav_ui_load', C.c_void_p, C.c_char_p, C.c_void_p)
+    load(b'kb_default_t9', 0x4000)
+    load(b'search_dialog', 0x4000)
+    expected = (name or 'kb') + '_kana' if code == 'ja_JP' and ru != 1 else name or 'kb_default_t9'
+    assert asked == [expected, 'search_dialog']
+
+
+@pytest.mark.parametrize('full', [0, 1])
+def test_every_extra_layout_names_a_built_keyboard(fw, full):
+    Config(fw, KBFULL=full, KBLAYOUT=0, KBRUSSIAN=1)
+    name = fw.fn('keyboard_name', C.c_char_p)
+    assert name() == (b'kb_full' if full else b'kb_default_t9')  # Off overrides the old switch
+    pick = fw.fn('settings__keyboard_pick', C.c_int, C.c_void_p, C.c_void_p)
+    found = set()
+    for i in range(1, fw.fn('keyboard_count', C.c_int)()):
+        pick(i, None)
+        found.add(name().decode() + '.bin')
+    assert found == {key for key, (_, code, wide) in host.tools_build.KEYBOARDS.items() if code and wide == full}
+
+
+@pytest.mark.parametrize('choice, asset', [(2, b'kb_ar'), (24, b'kb_fa')])
+def test_an_alphabet_missing_from_the_builtin_font_waits_for_the_pack(fw, lang, choice, asset):
+    Config(fw, KBLAYOUT=1)
+    name = fw.fn('keyboard_name', C.c_char_p)
+    pick = fw.fn('settings__keyboard_pick', C.c_int, C.c_void_p, C.c_void_p)
+    pick(choice, None)
+    assert name() == b'kb_ru' and not fw.calls('write_int_config')
+    lang.files['/mnt/data/q2-font.ttf'] = b'font'
+    pick(choice, None)
+    assert name() == asset and [a[0] for _, a in fw.calls('write_int_config')] == [choice]
+    del lang.files['/mnt/data/q2-font.ttf']
+    assert name() == b'kb_default_t9'  # the user removed the pack
+    lang.files['/mnt/data/q2-font.ttf'] = b'font'
+    assert name() == asset
+
+
+@pytest.mark.parametrize('choice, strip', [(1, False), (7, True), (20, False), (21, False)])
+@pytest.mark.parametrize('field', [0, 1])
+def test_an_explicit_choice_starts_in_english_with_a_switch_even_in_a_card_field(fw, lang, choice, strip, field):
+    lang.files['/mnt/data/q2-lang-ja.tsv'] = lines(('OK', 'OK', 'OK'))
+    Config(fw, LANG='ja', KBLAYOUT=choice)
+    kb = Keyboard(fw, letters=field)
+    assert kb.open() == ([], []) and not kb.renamed
+    assert kb.strip()[0] == ([(kb.W['candidates'], 1)] if strip else [])
 
 
 def test_a_chinese_packs_keyboard_gets_stocks_strip_back_and_its_case_key_loses_the_arrow(fw, lang):

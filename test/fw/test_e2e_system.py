@@ -1517,6 +1517,40 @@ def test_a_state_record_not_written_whole_leaves_the_last_one(q2):
 
 # The headset (docs/internals.md#headset-controls-and-volume).
 
+def test_a_fast_reconnect_discards_the_old_headsets_keys_before_the_new_links_first_play(q2):
+    from test_headset import PLAYKEY, PLAYPAUSE, hs, queue, threads
+
+    fw = q2.fw
+    threads(fw)
+    q2.status, q2.way = PLAYING, 1
+    q2.var('g_bluetoothflag').value = 1
+    link = q2.var('bt_linkstatus')
+    link.value = 1
+    q2.loop()
+    worker = hs(fw)
+    assert worker.running and worker.worker_generation == worker.generation
+    queue(fw, PLAYKEY, PLAYPAUSE)
+    link.value = 0
+    q2.loop()
+    assert q2.status == PAUSED and len(fw.calls('stock_pause_trampoline')) == 1
+
+    # The old worker hasn't observed the disconnect yet. It must not feed the new link.
+    link.value = 1
+    q2.loop()
+    assert worker.worker_generation != worker.generation and q2.status == PAUSED
+    worker.running = 0
+    q2.loop()
+    assert worker.worker_generation == worker.generation and worker.head == worker.tail
+    assert q2.status == PAUSED and len(fw.calls('stock_pause_trampoline')) == 1
+
+    queue(fw, PLAYKEY)  # automatic Play on the new connection
+    q2.loop(ms=300)
+    assert q2.status == PAUSED
+    queue(fw, PLAYKEY)  # the listener's own press
+    q2.loop(ms=300)
+    assert q2.status == PLAYING and len(fw.calls('stock_pause_trampoline')) == 2
+
+
 def test_a_car_connects_sends_play_and_takes_a_dashboard_press_on_each_trip(q2):
     from test_headset import PLAYKEY, PLAYPAUSE, hs, queue
 
@@ -1752,6 +1786,38 @@ def test_a_volume_set_just_before_standby_or_a_power_off_is_saved_first(q2):
     set_volume(q2, 44)  # under the update's dialog, whose open was a clean end already
     q2.fw.fn('ringnav_clean_end', None)()  # its reboot's
     assert q2.flash.get('PLAYSET', 'VOLUME') == '44'
+
+
+def test_an_unreadable_config_keeps_the_quieter_level_through_an_output_switch(q2):
+    q2.var('g_maxvolume').value = 100
+    set_volume(q2, 70)
+    q2.loop(ms=VOLUME_SAVE_MS)
+    assert q2.flash.get('PLAYSET', 'VOLUME') == '70'
+
+    def unavailable(path, *_):
+        if C.string_at(path) != b'/mnt/data/config.ini':
+            return 0
+        q2.disk.errno()[0] = 5  # EIO, not the missing file after Reset Settings
+        return -1
+
+    q2.fw.mock('fw_access', unavailable)
+    set_volume(q2, 15)
+    q2.loop(ms=VOLUME_SAVE_MS)
+    bt_device(q2.fw, A_MAC)
+    output(q2, 1)
+    set_volume(q2, 9)
+    output(q2, 0)
+    assert [a[0] for _, a in q2.fw.calls('device_set_volume')] == [15, 15]
+    assert q2.flash.get('PLAYSET', 'VOLUME') == '70'
+
+    q2.fw.mock('fw_access', lambda *_: 0)
+    q2.loop(ms=VOLUME_SAVE_MS - 1)
+    assert saves(q2) == [(70, b'VOLUME')]
+    q2.loop(ms=1)
+    assert q2.flash.get('PLAYSET', 'VOLUME') == '15'
+    assert q2.flash.ini[b'Q2POD', A_KEY] == b'9'
+    q2.loop(ms=VOLUME_SAVE_MS)
+    assert sorted(saves(q2)) == [(9, A_KEY), (15, b'VOLUME'), (70, b'VOLUME')]
 
 
 def test_a_volume_still_to_save_after_reset_settings_removed_config_ini_is_dropped(q2):
