@@ -88,6 +88,9 @@ static void marq_stop(void) {
     widget_off_by_func(label, EVT_DESTROY, marq_gone, (void *)0);
     hscroll_label_stop(label);
     hscroll_label_set_only_focus(label, 1);
+#if M1PLUS /* V2.3's stop doesn't repaint: the text would stay where it had scrolled to */
+    widget_invalidate_force(label, (void *)0);
+#endif
 }
 #if !M1PLUS
 static

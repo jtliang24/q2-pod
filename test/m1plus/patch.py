@@ -23611,6 +23611,10 @@ if is_m1plus:
         m.u.mem_write(t+0x78,bytes(0x38)); m.word(t+0x84,5000); m.word(t+0x80,2000); m.u.mem_write(t+O['HSCROLL_SPEED'],struct.pack('<f',0.1))
         m.byte(t+O['HSCROLL_ONLY_FOCUS'],only); m.word(t+O['HSCROLL_TEXT_W'],text_w(m.nodes[t].get('text','')))
     only_focus=lambda m,t: m.u.mem_read(t+O['HSCROLL_ONLY_FOCUS'],1)[0]
+    # "..." on a name too long for its row: V2.3's own paint draws it while the label's timer is 0 (stopped), so a stop is
+    # followed by a repaint of the whole label, which V2.3's stop leaves where it had scrolled to
+    dotted=lambda m,t: m.nodes[t].get('hscroll_label_set_ellipses')==1
+    repainted=lambda m,t: any(c[:2]==('widget_invalidate_force',t) for c in m.calls)
     def select(m,view,row):
         m.call(); m.paint(view,gap=0)
         for _ in range(len(m.nodes[view]['children'])+1):
@@ -23628,6 +23632,7 @@ if is_m1plus:
             (a,start),(b,moving),(c,end)=runs[3*k:3*k+3]
             assert (a,b,c)==('start','moving','end') and rest_ms<=start<rest_ms+60 and abs(moving+start-rest_ms-ms)<60 and end==rest_ms, (m.nodes[t]['text'],k,runs)
         assert [r[0] for r in runs[3*O['MARQUEE_PASSES']:]]==['rest'] and m.get(t+XOFF)==0 and only_focus(m,t)==1, runs
+        assert dotted(m,t) and m.redrawn, m.nodes[t]['text']
         passed()
     rest_ms=O['MARQUEE_HOLD_MS']
     def state_of(m,t,over):
@@ -23637,6 +23642,7 @@ if is_m1plus:
         runs=[]
         for _ in range(ms):
             m.advance(1); v=state_of(m,t,over)
+            if v=='rest' and runs and runs[-1][0]!='rest': m.redrawn=repainted(m,t)
             if runs and runs[-1][0]==v: runs[-1][1]+=1
             else: runs.append([v,1])
         return runs
@@ -23668,7 +23674,8 @@ if is_m1plus:
     m,view=m1_page('display',NAMES['VIEW_DISPLAY'],'display_page',sub=2); row=by_text(m,view,'Scan Song Durations'); t=row_label(m,row)
     for r in m.nodes[view]['children']: stock_label(m,row_label(m,r))
     scrolling(m); select(m,view,row); m.advance(rest_ms+200); assert state_of(m,t,25) in ('moving','end')
-    m.call(); m.paint(view,gap=0); m.advance(1); assert state_of(m,t,25)=='rest' and m.get(t+XOFF)==0 and only_focus(m,t)==1; passed()
+    m.call(); m.paint(view,gap=0); m.calls=[]; m.advance(1); assert state_of(m,t,25)=='rest' and m.get(t+XOFF)==0 and only_focus(m,t)==1
+    assert dotted(m,t) and repainted(m,t); passed()
     # A value changed in place, as long as its box, is armed again at its new width (Playlist View: List, then Cover Flow)
     m,view=m1_page('audioset',NAMES['VIEW_PLAYSET'],'playset_page',sub=PLAY_LIBRARY); row=by_text(m,view,'Playlist View'); t=row_label(m,row)
     for r in m.nodes[view]['children']:
@@ -23686,7 +23693,7 @@ if is_m1plus:
     for r in m.nodes[view]['children']: m.u.mem_write(row_label(m,r)+O['HSCROLL_ONLY_FOCUS'],b'\0'); m.word(row_label(m,r)+XOFF,30)
     laid(m,view,'filter_page')
     for r in m.nodes[view]['children']:
-        t=row_label(m,r); assert only_focus(m,t)==1 and m.nodes[t].get('hscroll_label_set_xoffset')==0, m.nodes[t]
+        t=row_label(m,r); assert only_focus(m,t)==1 and m.nodes[t].get('hscroll_label_set_xoffset')==0 and dotted(m,t), m.nodes[t]
         m.word(t+XOFF,0)  # as the setter leaves it
     passed()
     row=next(r for r in m.nodes[view]['children'] if m.nodes[row_label(m,r)]['text']=='Linear phase fast roll-off apodizing')
@@ -23701,6 +23708,7 @@ if is_m1plus:
         m,view=m1_page(hook,view_name,window,sub=sub)
         for r in m.nodes[view]['children']:
             labels=[c for c in m.nodes[r]['children'] if m.nodes[c]['type']=='hscroll_label' and m.nodes[c].get('text')]
+            assert not labels or dotted(m,labels[0]), (hook,sub,m.nodes[labels[0]]['text'])
             for c in labels:
                 name=en.get(m.nodes[c]['text'],m.nodes[c]['text'])
                 if text_w(name)+4<=signed(m.get(c+O['W_W'])): continue
@@ -23708,6 +23716,14 @@ if is_m1plus:
                 assert c==labels[0] and only_focus(m,c)==1 and m.get(c+XOFF)==0, (hook,sub,m.nodes[c]['text'])
     CONFIG.clear()
     assert {'Scan Song Durations','Hide Duplicate Albums','Resume Songs: 120 min','Show Sample Rate','Enlarged Album Art'}<=set(too_long), too_long
+    passed()
+    # Lists that aren't settings keep V2.3's cut: Streaming's card apps, the Library's rows, and any list with an item height
+    for name,default,item_h in (('scroll_view_streamsset',O['LIB_PITCH'],O['LIB_PITCH']),('scroll_view',O['LIB_PITCH'],0),('scroll_view',SET['ROW'],O['LIB_PITCH'])):
+        m,view=m1_stock_list('streaming_page',['An App With a Name Too Long for Its Row']); lv=m.get(view+O['W_PARENT']); m.nodes[view]['name']=name
+        m.nodes[m.wm]={'type':'window_manager','children':[m.top]}; m.word(m.top+O['W_PARENT'],m.wm)
+        m.word(lv+O['LIST_DEFAULT_ITEM_HEIGHT'],default); m.word(lv+O['ROW_HEIGHT'],item_h)
+        m.handlers[O['LIST_VIEW_LAYOUT']]='stock_list_layout'; assert lay(m,view)==0 and m.layouts==1
+        assert 'hscroll_label_set_ellipses' not in m.nodes[row_label(m,m.nodes[view]['children'][0])], (name,default,item_h)
     passed()
 if is_m1plus and 'systemset_netservice_page_init' in HOOKS:
     # V2.3's Network page keeps its three stock entries and adds the card rows below them.
