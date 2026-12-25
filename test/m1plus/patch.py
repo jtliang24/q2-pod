@@ -11871,12 +11871,12 @@ if 'playermore_page_init' in HOOKS:
     m.found=[]; press(); assert m.toasts[-1][3]=='No album songs on the card' and len(m.threads)==1; passed()
 else:
     not_ported("Download Album Lyrics on Now Playing's ⋯ page (playermore_page_init, 1.5.0)")
-# Tag text (TAG_TEXT): stock toolsFixId3ErrorCode, run as patched, took a field TagLib found all Latin-1
+# Tag text (ringnav_tag_text): stock toolsFixId3ErrorCode took a field TagLib found all Latin-1
 # for GBK when its Latin-1 bytes went to UTF-8 and back unchanged ("Lo que la música me enseñó" does) and
-# showed Chinese; now only when they also read as GBK (ringnav_gbk_tag): a GBK-tagged MP3's Latin-1 frame
-# still shows Chinese, Western text its UTF-8 copy. Either is stored through its tidy-up (0x5b74e0) into
-# the 256-byte field.
-TAG_TEXT, CUE_TEXT, SCAN_DIRS = (SITES[n] for n in ('TAG_TEXT', 'CUE_TEXT', 'SCAN_DIRS'))
+# showed Chinese; now only when they also read as GBK (gbk_text): a GBK-tagged MP3's Latin-1 frame
+# still shows Chinese, Western text its UTF-8 copy. Only such a frame takes stock's two copies and two conversions, which
+# every field did; any other is stored at once in the 256-byte field, its combining kana closed up (ringnav_kana).
+CUE_TEXT, SCAN_DIRS = (SITES[n] for n in ('CUE_TEXT', 'SCAN_DIRS'))
 class TagTextMachine(Machine):
     def __init__(self,patched=True):
         super().__init__(patched)
@@ -11884,13 +11884,13 @@ class TagTextMachine(Machine):
         self.word((0xa08550-0xb74) if is_m1plus else 0xa3f8d4,0x1000010); self.handlers[0x1000010]='t:free'
         self.handlers[syms['strcpy@GLIBC_2.0']]='t:strcpy'; self.handlers[syms['toolsIconvConvert']]='t:iconv'
         self.handlers[syms['strcmp@GLIBC_2.0']]='t:strcmp'  # on bytes: GBK isn't UTF-8
-        self.mock('snprintf@GLIBC_2.0'); self.iconv=0
+        self.mock('snprintf@GLIBC_2.0'); self.iconv=self.copies=0
         self.handlers.pop(syms['toolsFixId3ErrorCode'],None)  # run the converter itself: 1.7.0 lists it in FUNCTIONS (ogg_music_info), which mocks it
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
         if not name.startswith('t:'): return super().hook(u,address,size,unused)
         a,b,c=[u.reg_read(r) for r in REGS[:3]]; ret=0
-        if name=='t:malloc': ret=self.alloc((a+3)&~3)
+        if name=='t:malloc': ret=self.alloc((a+3)&~3); self.copies+=1
         elif name=='t:strcpy': u.mem_write(a,self.raw(b)+b'\0'); ret=a
         elif name=='t:strcmp': x,y=self.raw(a),self.raw(b); ret=(x>y)-(x<y)
         elif name=='t:iconv':  # toolsIconvConvert(s, to, from) in place; a failed one leaves s
@@ -11898,18 +11898,28 @@ class TagTextMachine(Machine):
             try: u.mem_write(a,self.raw(a).decode(self.text(c)).encode(self.text(b))+b'\0'); ret=1
             except UnicodeError: pass
         self.returns(ret,clobber=True)
-if 'TAG_TEXT' in SITES:
-    assert struct.unpack_from('<I',demo,fileoff(demo,TAG_TEXT[0][0]))[0]==jal(payload_syms['ringnav_gbk_tag'])
-    for utf8,raw in (('Lo que la música me enseñó',None),('Ciencia Ficción',None),('Mateo Nieto',None),('今','今'.encode()),
-                     ('Ölüdeniz',None),('Canção do Mar',None),('Informações',None),('Grüße',None),('周杰伦','周杰伦'.encode('gbk')),('Jay 周杰伦 - 晴天','Jay 周杰伦 - 晴天'.encode('gbk'))):
-        m=TagTextMachine(); out=m.alloc(0x100); latin1=raw is None or raw!=utf8.encode()
-        raw=utf8.encode('latin-1') if raw is None else raw  # taglib_tag_<field>(tag, 0): its Latin-1 bytes
-        copy=raw.decode('latin-1') if latin1 else utf8  # (tag, 1): TagLib's UTF-8, of the bytes as Latin-1
-        rawp=m.alloc(len(raw)+4); m.u.mem_write(rawp,raw+b'\0')
-        m.call(address=syms['toolsFixId3ErrorCode'],args=(int(latin1),rawp,m.string(copy),out),stack=(1,),gap=0)
-        assert m.raw(out).decode()==utf8,(utf8,m.raw(out)); passed()
-else:
-    not_ported('Latin-1 tags kept out of GBK (TAG_TEXT, 1.4.5)')
+for utf8,raw in (('Lo que la música me enseñó',None),('Ciencia Ficción',None),('Mateo Nieto',None),('今','今'.encode()),
+                 ('Ölüdeniz',None),('Canção do Mar',None),('Informações',None),('Grüße',None),('周杰伦','周杰伦'.encode('gbk')),('Jay 周杰伦 - 晴天','Jay 周杰伦 - 晴天'.encode('gbk'))):
+    m=TagTextMachine(); out=m.alloc(0x100); latin1=raw is None or raw!=utf8.encode()
+    raw=utf8.encode('latin-1') if raw is None else raw  # taglib_tag_<field>(tag, 0): its Latin-1 bytes
+    copy=raw.decode('latin-1') if latin1 else utf8  # (tag, 1): TagLib's UTF-8, of the bytes as Latin-1
+    rawp=m.alloc(len(raw)+4); m.u.mem_write(rawp,raw+b'\0')
+    m.call(address=syms['toolsFixId3ErrorCode'],args=(int(latin1),rawp,m.string(copy),out),stack=(1,),gap=0)
+    assert m.raw(out).decode()==utf8,(utf8,m.raw(out))
+    assert m.iconv==m.copies==(2 if latin1 and raw.decode('latin-1')!=utf8 else 0),(utf8,m.iconv,m.copies); passed()
+# Combining kana: stock's loop, V2.3's too, added the mark to the last byte whatever it was, so U+30BF's became E3 82 C0,
+# which isn't UTF-8. A mark no kana takes stays.
+for text,want in (('か\u3099は\u309a','がぱ'),('タ\u3099','ダ'),('タ\u3099 ウ\u3099ォーク','ダ ヴォーク'),('あ\u3099','あ\u3099'),('カタカナ','カタカナ')):
+    m=TagTextMachine(); out=m.alloc(0x100)
+    m.call(address=syms['toolsFixId3ErrorCode'],args=(0,m.string(''),m.string(text),out),stack=(1,),gap=0)
+    assert m.raw(out)==want.encode() and not m.iconv and not m.copies,(text,m.raw(out)); passed()
+# A text over the field's 256 bytes is cut, and a field without a copy leaves the output alone, as stock's.
+for patched in (True,False):
+    m=TagTextMachine(patched); out=m.alloc(0x200); m.u.mem_write(out,b'\xa5'*0x200)
+    for latin1,copy in ((0,m.string('x')),(m.string('x'),0)): m.call(address=syms['toolsFixId3ErrorCode'],args=(0,latin1,copy,out),stack=(1,),gap=0)
+    assert m.u.mem_read(out,0x200)==b'\xa5'*0x200
+    m.call(address=syms['toolsFixId3ErrorCode'],args=(0,m.string(''),m.string('x'*300),out),stack=(1,),gap=0)
+    assert m.raw(out)==b'x'*255 and m.u.mem_read(out+0x100,0x100)==b'\xa5'*0x100; passed()
 # Multi-value genres (GENRE_COPY): TagLib's " / " join must fit style's 128 bytes without touching
 # the title at +0x80. Keep whole entries; an oversized first entry alone is cut at a whole character
 # within 127 bytes.

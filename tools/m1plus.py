@@ -340,8 +340,6 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'MQA_ACCEPT': ((0x5d1c20, 0x0320f809, 'mqa_accept'),),
         # V2.3 slide_menu_scroll_to's (0x616478) jalr widget_animator_start; its delay slot loads the animator.
         'SLIDE_START': ((0x616538, 0x0320f809, 'ringnav_slide_start'),),
-        # V2.3 toolsFixId3ErrorCode's round-trip strcmp, with the Latin-1 source in a1.
-        'TAG_TEXT': ((0x5f0764, 0x0320f809, 'ringnav_gbk_tag'),),
         # V2.3 toolsGetMusicInfo's genre strcpy (dst info+0x200, the 0x80-byte style field before the title at
         # +0x280; its delay slot moves the joined genre into a1), its lw $t9 strcpy pinned (1.6.7).
         'GENRE_COPY': ((0x5f0bc4, 0x0320f809, 'ringnav_genre_copy'), (0x5f0bc0, 0x8f99f384, None)),
@@ -713,7 +711,6 @@ CALL_SITE_PURPOSES = {
     'HOLD_KEYS': 'Play/Pause and Return hold time',
     'KEY_EMITTED': 'A hold released inside its own dispatch leaves no mark',
     'MAINSCHEDULING_CALL': 'pace player scheduling',
-    'TAG_TEXT': 'tag text GBK only when it reads as GBK',
     'GENRE_COPY': 'long genre tags stay inside the style field',
     'CUE_TEXT': 'CUE text read as UTF-8, GBK or Windows-1252',
     'SCAN_DIRS': 'the library scan skips hidden folders',
@@ -775,8 +772,6 @@ M1PLUS_PORTS = {
     'blend_image_bgra8888_bgra8888': ('unported', "2.0.8: as blend_image_bgra8888_rgba8888; V2.3's is at 0x6ba414"),
     'dmr_mainscheduling': ('unported', "2.0.8: the DLNA receiver's stop on a lost link, on a worker (netservice.c); V2.3 "
                                        'has no such symbol, and its dmrStopService is at 0x4f15c4'),
-    'toolsFixId3ErrorCode': ('unported', "2.0.4: redundant tag text conversions skipped; V2.3's is at 0x5f05e0 and "
-                                         'overlaps TAG_TEXT'),
     'SHUFFLE_FILL': ('unported', "2.0.5: the shuffle pool filled in one pass; V2.3's fill is in mclLoadPlayList "
                                  '(0x5d482c, 0x5d4864)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
@@ -785,8 +780,9 @@ M1PLUS_PORTS = {
     'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing "
                               "ends (headset.c); V2.3's prompt site is at 0x4d2658"),
     'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is at 0x4cfd90"),
-    'tools_fix_kana_combining_marks': ('unported', "2.0.7: a name's combining kana marks closed up in one pass; "
-                                                   "V2.3 keeps its own loop, whose text is the same"),
+    'tools_fix_kana_combining_marks': ('unported', "2.0.7: a name's combining kana marks closed up in one pass, valid "
+                                                   "UTF-8 since 2.0.8; V2.3's own loop (0x5dfa9c) still does file names, "
+                                                   'tags take ringnav_kana (toolsFixId3ErrorCode)'),
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
                                             '(2.0.6) and refreshes a page that another Now Playing covered'),
@@ -1448,6 +1444,7 @@ M1PLUS_HOOKS = {
     # A manual Play/Pause (V2.3's playpause_quick_click, DLNA, the payload's own) is marked, so a
     # headset's automatic resume doesn't undo it: V1.32's player_play_pause, (void) -> int as V2.3's
     'play_pause_music': (0x4e47e4, 'ringnav_play_pause', 'pause'),
+    'toolsFixId3ErrorCode': (0x5f05e0, 'ringnav_tag_text', 'tag_text'),
     # A FLAC's ALBUM ARTIST when libtag finds no ALBUMARTIST; V2.3's (a, info, path), V1.32's
     # instruction for instruction, keeps the album artist at +0x580
     'toolsGetMusicInfo': (0x5f0828, 'ringnav_music_info', 'music_info'),

@@ -109,7 +109,7 @@ to its [progress](m1plus-progress.md) section.
 | A genre's albums before its songs | 2.0.4 | `GENRE_ALBUMS` (`59f76983`) | Planned. V2.3's `getAlbumByGenre` (`0x4ebfe4`) and `getMusicByAlbumAndGenre` (`0x4edbe0`) hold the queries; its genre page's navigation is still to be mapped |
 | Stock library scan delays skipped | 2.0.4 | `SCAN_SLEEPS` (`4c542d55`) | Ported; device check pending. To check: Update Local Music takes no longer than before, and Back stops it promptly |
 | Stock library quoting streamlined | 2.0.4 | `toolsReplceQuote`, `QUOTE_SIZES` (`db5e1bf5`) | Ported; device check pending. To check: an artist, album, genre and composer with an apostrophe each open with their songs, and Search finds one |
-| Redundant tag text conversions skipped | 2.0.4 | `toolsFixId3ErrorCode` (`5f50eb10`) | Planned. V2.3's `toolsFixId3ErrorCode` is at `0x5f05e0`; it overlaps the M1's own tag text sites (`TAG_TEXT`) |
+| Redundant tag text conversions skipped | 2.0.4 | `toolsFixId3ErrorCode` (`5f50eb10`) | Ported; device check pending, file names' kana apart (V1.39 kana, below). To check: an accented Western title, a GBK-tagged MP3 and a Japanese title read right in the Library and in Now Playing |
 | Battery voltage recorded on drops | 2.0.4 | `8e508fc5`, `3ef8db1f` | Planned. V2.3 keeps the voltage in `power_voltage` (`0x98115c`); its unit is to be checked |
 | Recently Added albums and Tidal's sort order | 2.0.4 | `9cb9f6be` | Planned. The albums after Library Albums sorting, Tidal's order with Tidal's other rows. The M1 keeps its recent-song lists and stock Tidal browsing |
 | AirPods listening mode and battery levels | 2.0.4 | `18f742e3`, `5d71b23e` | Planned. Needs V2.3 page work and AirPods to check |

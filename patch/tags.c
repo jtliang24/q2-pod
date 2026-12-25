@@ -206,15 +206,6 @@ static int gbk_text(const char *s) {
     return high && !utf8_text(s);
 }
 
-#if M1PLUS
-/* Tag text (TAG_TEXT in tools/build.py): stock toolsFixId3ErrorCode took a field TagLib found all
- * Latin-1 for GBK when its Latin-1 bytes (latin1) went to UTF-8 and back unchanged (round, the
- * strcmp this replaces), and "Lo que la música me enseñó" does. It is GBK now only if it also reads
- * as GBK; anything else (nonzero) keeps TagLib's UTF-8 copy. */
-int ringnav_gbk_tag(const char *round, const char *latin1) {
-    return strcmp(round, latin1) || !gbk_text(latin1);
-}
-#else
 /* U+3099 or U+309A, the marks a Mac's file names and some tags keep apart from their kana. */
 static inline __attribute__((always_inline)) int kana_mark(const unsigned char *p) {
     return p[0] == 0xe3 && p[1] == 0x82 && (unsigned)(p[2] - 0x99) < 2;
@@ -272,8 +263,6 @@ void ringnav_tag_text(int latin, const char *latin1, char *utf8, char *out, int 
     if (!latin) ringnav_kana(utf8);
     snprintf(out, 0x100, "%s", utf8);
 }
-
-#endif
 
 /* The CUE sheet parser's fields (CUE_TEXT in tools/build.py), up to 500 bytes each in buffers of
  * 512 or more: stock took any field that wasn't Chinese UTF-8 for GBK ("Café" became Chinese).
