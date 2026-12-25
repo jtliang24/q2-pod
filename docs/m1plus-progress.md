@@ -8449,3 +8449,49 @@ HTTPS with the clock wrong; Update Local Music gives the same 492 rows; playlist
 Repair Playlist from a list row's hold menu; covers, also the very large ones; two restarts. By hand: touch, knob and
 buttons, a full power-off with the clock kept, Bluetooth, USB storage and USB DAC, the card out and in, and a new
 Wi-Fi network. Tidal, AirPlay, lyrics and scrobbling are still to be checked on these libraries.
+
+## Unported queue round 2 (Dec 24)
+
+`ports/unported-r2`, then the first device pass's fixes on `fix/v0hcm-pass`.
+
+| Item | Commits | What it does |
+|---|---|---|
+| Scrobbling | 67bc4b0b | Automatic Uploads and Private Session |
+| Screen and charging | b25ef341, b52eae70, e9b6660a | the screen dims before it goes off; Full Charge Once |
+| Library and Cover Flow | e49dac5e, bc2b2f23 | every Library row in Show in Library; Hide Duplicates and Log Failed Artwork |
+| Appearance | 96cf0f10, 5759b8d8, 19d6c25b, 588f2da3, 5c821876 | its own page on System, Reduce Motion, settable Auto times |
+| Home | 38433ecd, c6dfc966 | Sleep Timer as a shortcut; Pinned App |
+| Playback, About | b72a8ad2, b4e3bafe | Playback's groups; Credits |
+| Playlist Sort | 5a698d7e | by name or time added |
+| Song Options | 575a959c, e6222847 | in Now Playing's ⋯, with Go to Artist by album artist |
+| Labels | f38647a5, 32c78bd3, 55cf8e87 | confirm buttons say what they do; Previous closes only the rating popup |
+
+The first pass, on V0HCm, found six faults, and the second, on V0HZm, two more:
+
+| Fault | Commits | Fix |
+|---|---|---|
+| The knob on Power's timer worked the hidden list | 40db30f7, e8226524 | the Sleep Timer is a page of its own |
+| No mark on the chosen row of Shortcut and Pinned App | 989c69b9 | V2.3's own check image |
+| Now Playing's ⋯ showed no selection bar in Modern | 24ee6aaa, e48e1201, bf592040, 3f0523f8 | the rows' own fills and borders are cleared; the speeds get a frame |
+| Long settings names were cut | 2a959876, 8dbe6e74 | they scroll when selected and end in "..." at rest |
+| Previous skipped a track on Credits and under the volume display | ce3aa36b, b3652e70 | it is Back there, and closes the display first |
+| Private Session's icon, Shut Down?'s OK, the slider pages' names | 310188dd, 1246e358, 1a3c2538 | as the pages around them |
+| Power's first tap set Auto-shutdown | e64bb743 | hidden rows take no tap |
+
+- **A hidden widget keeps its taps.** AWTK's hit test (V2.3 `0x6789d4`) takes a list's last enabled and sensitive child at the point,
+  visible or not, and layout skips hidden rows, so they keep their old places. V2.3's hidden minute rows stood over the
+  rows added to Power: with Auto-shutdown off, a tap on Charge Limit, Full Charge Once, USB DAC Charging or Battery History set it to 1, 3,
+  5 or 10 minutes and asked nothing. ⋯'s hidden rows took Speed's and Download Album Lyrics' taps. The commit that put rows above
+  V2.3's (`b30bcd52`) is in 1.9.9-m1.1, 2.0.0-m1.1 and 2.0.5-m1.1.
+
+Dev build: `work/unported/gx` = `V0ICm`, `update.bin` sha256 `cd913907…`.
+
+Checks: all 26 M1 gates passed on `V0ICm`, and the Q2 `update.tar` is byte-identical to 2.0.7's.
+
+Device check (Dec 24, V0ICm): passed over q2remote. On a freshly opened Power, the first tap on each added row does its own job and
+Auto-shutdown stays off; its question, minutes and switch work; Previous closes the volume display and then the page, and the song goes
+on, on Resume Songs and Credits; ⋯'s speeds take a tap and its added rows' bars are whole; long names in Power, Display, Cover Flow and
+Digital Filters end in "..." and scroll whole; Night Shift's Auto pages show their names; a Sleep Timer of 1 minute turned the player off.
+On V0HCm, a 5 hour `.m4b` with 30 chapters and a 5000 px cover opened and jumped, with memory flat.
+Not tried: Download Album Lyrics' tap, as it saves files to the card, and what needs a scrobbling, Tidal or AirPlay
+account or device, or a CD drive.
