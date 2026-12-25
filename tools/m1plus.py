@@ -810,10 +810,10 @@ M1PLUS_PORTS = {
     'library_name_cmp': ('unported', "1.9.6: the name order; V2.3's comparators are at 0x5e44d8 and 0x5e4df0, under "
                                      'SORT_TRIMS'),
     'JAPANESE_ORDER': ('unported', "1.9.6: V2.3's Japanese ordering flag and writer not pinned"),
-    'RECORD_SORTS': ('unported', "1.9.6: V2.3's sort call sites and deque record layout not pinned"),
     'search_load_results': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
     'search_dialog_on_foreground': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
     'search_run_query': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
+    'RECORD_SORTS': ('unported', "1.9.6: V2.3's sort call sites and deque record layout not pinned"),
     'dialog_search_dialog_init': ('unported', '1.7.0: Classic Search; Classic is unported'),
     'systemset_sleepshutdown_page_init': ('unported', '1.7.0: Classic sleep timer; Classic is unported'),
     'systemset_manualtime_page_init': ('unported', '1.7.0: Classic date and time; Classic is unported'),

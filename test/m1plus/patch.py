@@ -2758,8 +2758,8 @@ for b,x in zip(kb,pair): k.word(b+O['W_X'],x); k.word(b+O['W_W'],80); k.word(b+O
 k.paint(kd); strokes=[r['rect'] for r in k.rounded if r['kind']=='stroke']
 if is_m1plus:  # the M1's Modern keeps 1.8.8's confirm: framed over its accent bar (m1plus.py m1_themes)
     not_ported("1.9.6 Unified name order and Japanese language choice (scenarios/name_sort.py): V2.3's sort hooks are unported")
-    not_ported("1.9.6 Track and disc order (scenarios/record_sort.py): RECORD_SORTS needs V2.3 sites")
     not_ported("1.8.9 the flat look's confirm under Modern (scenarios/flat_pages.py)")
+    not_ported("1.9.6 Track and disc order (scenarios/record_sort.py): RECORD_SORTS needs V2.3 sites")
     assert k.bands and strokes==[(53,220,80,80),(54,221,78,78)]; passed()
 else: assert k.bands and not strokes; passed()
 # A wide button (autoshutdown's Cancel) gets the full-width bar.
@@ -6787,6 +6787,17 @@ if 'CLASS_ICON' in SITES:
     passed()
 else:
     not_ported('Artists rows without the head picture (CLASS_ICON not patched in V2.3)')
+def scenario_defs(scenario, *names, **given):
+    """The Q2 scenario's own classes, functions and constants by name, over this suite's globals and the M1's given values."""
+    import ast
+    own = lambda n: isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name in names or \
+        isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') in names
+    path = ROOT/f'test/scenarios/{scenario}.py'
+    body = [n for n in ast.parse(path.read_text()).body if own(n)]
+    assert len(body) == len(names), [getattr(n, 'name', '') for n in body]
+    space = {**globals(), **given}; exec(compile(ast.Module(body, []), str(path), 'exec'), space)
+    return space
+sys.path.append(str(ROOT/'test/fw'))  # name_sort_cases.py, record_sort_cases.py: V1.39's answers
 if 'SORT_TRIMS' in SITES:
     # Library sorts: both stock name comparators, on the patched trim calls, skip a leading article.
     site_patched('SORT_TRIMS')
