@@ -1036,7 +1036,6 @@ void *sorted(void) {
     free(v);
     return out;
 }
-#if !M1PLUS
 /* v[i] names the row wanted at i, by address and original index. Save it and
  * fill its old slot from the next row in the cycle, marking each slot done.
  * Only whole owning rows move. The deque stays put until all cycles finish. */
@@ -1060,6 +1059,7 @@ static void apply_rows(row_t *v, unsigned n) {
         song_copy_words(gap.a, saved);
     }
 }
+#if !M1PLUS
 /* Library -> Albums' list in place, as the covers' (album_sort.c); 0, as it was, out of memory. */
 int coverflow_sort(void *list, int sort) {
     unsigned n = deque_size(list);

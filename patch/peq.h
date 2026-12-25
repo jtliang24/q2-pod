@@ -619,6 +619,10 @@ enum {
     POD_KB_LAYOUT,     /* Controls, Keyboard: 0 for the original, 1 for Russian, then the rest */
     POD_WIDTH,
     POD_SURROUND,
+#if M1PLUS /* last, so the Q2's rows keep their numbers in the suites, which read this enum without the #if */
+    POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
+    POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
+#endif
     POD_COUNT
 };
 /* The original ten-percent choices keep their IDs in settings, backups and presets.

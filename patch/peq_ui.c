@@ -712,7 +712,7 @@ static void load_draft(peq_preset *p, const char *name, int file) {
     draft_source(name, file);
     ui.screen = HOME;
     snprintf(ui.status, sizeof(ui.status), "%s",
-             p->output_gain == 2 ? tr("Apply will select High gain")
+             !M1PLUS && p->output_gain == 2 ? tr("Apply will select High gain")
                                  : tr("Preset loaded; choose Apply to activate"));
 }
 
@@ -1173,6 +1173,7 @@ static int screen_rows(widget_t *view, int rh, int fresh, int *offset) {
         fit(row(view, n++, tr("Replace existing preset? Confirm"), YES));
         row(view, n++, tr("Cancel replacement"), CANCEL);
     } else if (ui.screen == SAVES) {
+#if !M1PLUS /* the M1 saves no output settings with a preset (eq_preset_output) */
         /* Not tr("Low") and tr("High"), Simple's sliders: a translation says bass and treble.
          * Gain's words are stock's, Crossfeed's the ends of its Playback row's. */
         static const char *const levels[] = { N_("Crossfeed: Off"), N_("Crossfeed: Low"),
@@ -1197,6 +1198,7 @@ static int screen_rows(widget_t *view, int rh, int fresh, int *offset) {
             snprintf(value, sizeof(value), "%d%%", width_percent(ui.candidate.width - 1));
         row_dim(view, n++, tr("Stereo Width"), ui.candidate.width ? value : tr("Keep current"),
                 STEREO_WIDTH, INTO);
+#endif
         if (ui.from_file) row_dim(view, n++, tr("Update"), ui.name, UPDATE_PRESET, LONG);
         for (int i = 0; i < 10; ++i) {
             snprintf(value, sizeof(value), "Manual %02d", i + 1);

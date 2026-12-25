@@ -430,5 +430,9 @@ int tags_refresh(void *row, unsigned id) {
     if (n >= sizeof sql || !scan_quote(sql, sizeof sql, &n, path)) return 0;
     n += tk_snprintf(sql + n, sizeof sql - n, " and time=%d and time_end=%d", I(row, REC_CUE_START),
                      I(row, REC_CUE_END));
+#if M1PLUS /* no quick scan (library_scan.c), so no transaction to join */
+    return n < sizeof sql && toolsUpdateDbTable("/mnt/data/database.db", sql) == 1;
+#else
     return n < sizeof sql && scan_write(sql); /* scanSpecFolder commits the last of them */
+#endif
 }

@@ -491,6 +491,7 @@ int ringnav_eq_output_toggle(void) {
     return 1;
 }
 
+#if !M1PLUS /* the M1 has no Crossfeed, Realistic Surround or Stereo Width */
 /* Width's slider previews each step and writes once on close. */
 void width_preview(int step) {
     stereo_width = step;
@@ -548,6 +549,11 @@ const char *eq_preset_output(const peq_preset *p) {
     }
     return error;
 }
+#else
+/* A preset's output settings (peq_ui.c SAVES) are the Q2's: one brought from it keeps the M1's own. */
+const char *eq_preset_output(const peq_preset *p) { return 0; }
+void width_preview(int step) {} /* crossfade.c's slider, which no M1 row opens */
+#endif
 
 /* read_artistype_value (a Library list's or artist page's init) and boot (playback.c
  * ringnav_bootmode): Artists as stock reads it, PLAYSET ARTISTTYPE, but Album Artist when no choice
@@ -739,6 +745,7 @@ int pod_click(void *ctx, event_t *event) {
             return 0;
         }
     }
+#if !M1PLUS
     if (i == POD_CROSSFEED || i == POD_SURROUND) {
         int level = st.crossfeed;
         if (i == POD_CROSSFEED) {
@@ -750,6 +757,7 @@ int pod_click(void *ctx, event_t *event) {
         }
         return 0;
     }
+#endif
     if (i == POD_CF_SORT)
         coverflow_sort_step();
     else if (i == POD_CF_REFRESH) {

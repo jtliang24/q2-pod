@@ -567,10 +567,12 @@ static af_data *play(af_instance *af, af_data *data) {
         if (!s->dsp.current.bypass || level || stereo_on(&s->stereo)) {
 #endif
             double pts = decoded();
+#if !M1PLUS
             if (s->stereo.room && s->position >= 0 && pts >= 0 &&
                 __builtin_fabs(pts - (double)frames / data->rate - s->position) > CAST_SEEK_S)
                 s->stereo.started = 0;
             s->position = pts;
+#endif
             s->ending = LENGTH > 0 && pts >= 0 && pts > LENGTH - XF_LEAD_S;
             if (s->ending) last_at = now_ns();
         }
@@ -622,7 +624,9 @@ static af_data *play(af_instance *af, af_data *data) {
         tap(data->audio, frames, data->nch, data->rate);
         if (mute) memset(data->audio, 0, (unsigned)data->len);
     } else if (data && data->len > 0 && !s->dsp.channels) {
+#if !M1PLUS
         if (feed_carry_id) feed_adopt(s); /* discard any pending stereo history across DSD */
+#endif
         xf.len = xf.total =
             0; /* DSD or the like plays between: the tail has nothing to mix under */
         cast_tap *cast = cast_live(data->rate, 4096);

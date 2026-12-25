@@ -83,7 +83,9 @@ void kb_wheel_key(unsigned key) {
             if (!target) return;
         }
         unsigned click[12];
+#if !M1PLUS /* V2.3 has no wheel lockout */
         *(volatile unsigned char *)KEY_LOCKOUT = 0;
+#endif
         if (kb_hangul_click(target)) return;
         stock_dispatch_trampoline(target, pointer_event_init(click, EVT_CLICK, target, 0, 0));
         return; /* Done may have closed the keyboard */
