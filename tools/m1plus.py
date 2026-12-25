@@ -470,6 +470,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # toolsLoadDirectory's and the recursive scan's (0x5ee1b0) extension checks.
         'AUDIO_EXTENSION_CALLS': ((0x5ec934, 0x8f99f704, None), (0x5ec93c, 0x0320f809, 'ringnav_audio_extension'),
                                   (0x5ee684, 0x8f99f704, None), (0x5ee68c, 0x0320f809, 'ringnav_audio_extension')),
+        # 1.9.8's TAG_YEAR at V2.3's twin: toolsGetMusicInfo's taglib_tag_year(tag), whose result it keeps as the year.
+        # The lw $t9 becomes move $a1, $s3, the TagLib file; the tag's move $a0, $s0 stays in the slot.
+        'TAG_YEAR': ((0x5f0d00, 0x8f99f318, 0x02602825), (0x5f0d04, 0x0320f809, 'ringnav_tag_year')),
         # The two name comparators, 0x5e44d8 and 0x5e4df0.
         'SORT_TRIMS': ((0x5e45d0, 0x0411ff86, 'ringnav_sort_key'), (0x5e463c, 0x0411ff6b, 'ringnav_sort_key'),
                        (0x5e4ee8, 0x0411fd40, 'ringnav_sort_key'), (0x5e4f54, 0x0411fd25, 'ringnav_sort_key')),
@@ -715,6 +718,7 @@ CALL_SITE_PURPOSES = {
     'AUDIO_EXTENSION_CALLS': 'recognize M4B alongside existing audio extensions',
     'RECORD_SORTS': "a list's rows sorted by moving their bytes",
     'SORT_TRIMS': 'sort without a leading article',
+    'TAG_YEAR': "a song's full release date",
     'ALBUM_ART': 'same-named albums apart in art',
     'CLASS_ICON': 'Artists rows without the head picture',
     'COVER_PAUSE': 'album grids never pause the cover worker',
@@ -817,7 +821,6 @@ M1PLUS_PORTS = {
     'WIFI_NAME_CALLS': ('unported', "1.9.9: Wi-Fi names with escapes; V2.3's sites are 0x5daf7c, 0x5da3bc, 0x5dc730 "
                                     'and 0x5dc8a4'),
     'DISC_ROWS': ('unported', "1.9.9: V2.3 keeps its stock album and song rows"),
-    'TAG_YEAR': ('unported', "1.9.8: V2.3's TagLib call at 0x5f0d04 still stores only the year"),
     'ARTIST_ALBUM_MATCH': ('native', "V2.3's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
     'PLAYLIST_ADD_THREAD': ('native', "V2.3's playlist picker calls batch_add_file synchronously at 0x53f0d4"),
     'ALBUM_ROW_BOUND': ('native', "V2.3's Albums builder checks i < size at 0x526174 before creating a row"),

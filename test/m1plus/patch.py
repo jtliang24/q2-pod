@@ -12126,12 +12126,39 @@ if 'GENRE_COPY' in SITES:
                 info = self.alloc(0x6a0); self.u.mem_write(info, bytes(0x6a0))
                 entry = int(manifest['patch_symbols']['stock_music_info_trampoline'], 16) if self.patched else syms['toolsGetMusicInfo']
                 assert self.call(address=entry, args=(0, info, self.string(path), 0), gap=0) == 1 and self.opened == [path]
+                self.year = self.get(info + 0x680)
                 return [self.raw(info + o).decode() for o in (0x280, 0x100, 0, 0x200, 0x480, 0x580)]
         f = GenreInfoMachine.FIELDS
         want = [f['title'], f['artist'], f['album'], 'x' * 127, f['composer'], f['abmartist']]
         stock = GenreInfoMachine(False).info('/mnt/mmc/a.mp3')
         assert stock == ['x' * 72, f['artist'], f['album'], 'x' * 200, f['composer'], f['abmartist']], stock  # the title overrun
         assert GenreInfoMachine(True).info('/mnt/mmc/a.mp3') == want; passed()
+        # Full release dates (TAG_YEAR): the same read keeps a DATE of 2022-05-10 as 20220510 (ringnav_tag_year), where
+        # TagLib's year(), stock's, says 2022. No date, a bare year, a date that isn't one, or a TagLib call the loader
+        # hasn't bound yet (nothing to find the property calls by) leaves the year. The file is still open then.
+        site_patched('TAG_YEAR')
+        class DateInfoMachine(GenreInfoMachine):
+            def __init__(self, date, bound=True, patched=True):
+                super().__init__(patched); self.date = date; self.asked = []; lib = 0x1180000
+                if bound: self.word(O['TAGLIB_NEW_GOT'], lib + O['TAGLIB_FILE_NEW'])
+                for at, n in (('TAGLIB_FILE_NEW', 'new'), ('TAGLIB_PROPERTY_GET', 'get'), ('TAGLIB_PROPERTY_FREE', 'free')): self.handlers[lib + O[at]] = 'd:' + n
+            def hook(self, u, address, size, unused):
+                name = self.handlers.get(address, ''); a, b = u.reg_read(REGS[0]), u.reg_read(REGS[1]); ret = 0
+                if name == 'g:taglib_tag_year': assert a == 0x1170100; self.returns(2022, clobber=True); return
+                if name == 'g:taglib_file_free': self.asked.append('closed')
+                if not name.startswith('d:'): return super().hook(u, address, size, unused)
+                if name == 'd:new': self.opened.append(self.text(a)); ret = 0x1170000
+                elif name == 'd:get':
+                    assert a == 0x1170000 and self.text(b) == 'DATE'; self.asked.append('get')
+                    if self.date is not None: ret = self.values = self.alloc(8); self.word(ret, self.string(self.date)); self.word(ret + 4, 0)
+                else: assert a == self.values; self.asked.append('free')
+                self.returns(ret, clobber=True)
+        for date, stored in (('2022-05-10', 20220510), ('2022-05-10T12:30:00', 20220510), ('2022', 2022), ('2022-05', 2022), ('2022-13-10', 2022), ('', 2022), (None, 2022)):
+            m = DateInfoMachine(date); m.info('/mnt/mmc/a.flac'); assert m.year == stored, date
+            assert m.asked == ['get', *(['free'] if date is not None else []), 'closed'], (date, m.asked)
+        for given in ({'bound': False}, {'patched': False}):
+            m = DateInfoMachine('2022-05-10', **given); m.info('/mnt/mmc/a.flac'); assert m.year == 2022 and m.asked == ['closed'], given
+        passed()
 else:
     not_ported('Long multi-value genres kept out of the title (GENRE_COPY, 1.6.7)')
 if 'CUE_TEXT' in SITES:
@@ -28500,6 +28527,8 @@ if 'NP_INFO_CALL' in SITES:
     assert next(n for n in m.nodes.values() if n.get('name')=='ringnav_album_scroll')['text']=='Album: Kid A'
     assert next(n for n in m.nodes.values() if n.get('name')=='ringnav_genre_scroll')['text']=='Genres: Unknown'  # V2.3's word
     assert next(n for n in m.nodes.values() if n.get('name')=='ringnav_location_scroll')['text']=='Location: SD:/Music/Radiohead'
+    m.nodes[lines['label_year']]['text']='Era:20220510'  # a full date (TAG_YEAR), by stock's %d
+    m.call(address=payload_syms['ringnav_np_info'],args=(win,0,0,0),gap=0); assert m.nodes[lines['label_year']]['text']=='Era: 2022-05-10'
     passed()
     if not is_m1plus:  # Classic's info rows are unported (1.7.0)
         # Classic's page has rows (#204's): beside each of stock's labels a <name>_value one (tools/ipod.py np_ipod); stock's
