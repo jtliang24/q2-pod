@@ -1,6 +1,6 @@
 # M1 Plus: unported features
 
-The upstream Q2 Pod features still unported or awaiting validation through the 2.0.7 sync, against the M1's stock V2.3.
+The upstream Q2 Pod features still unported or awaiting validation through the 2.0.8 sync, against the M1's stock V2.3.
 Each row has a status:
 
 - **Planned:** to be ported. Most have a known way in on M1 stock, or a check to make first. The Status column's addresses
@@ -91,7 +91,7 @@ to its [progress](m1plus-progress.md) section.
 | Folder Album Cover's scroll keeping its cached covers | 2.0.3 | `FOLDER_MEMORY` (`mem_available_kb`, `chapters.c`) | Planned. Stock's folder scroll clears the image cache when free memory (`toolsGetSysMemFree`) is low, though Linux could give back memory it caches files in; the Q2 reads what is available instead. V2.3's site is at `0x53401c` |
 | First-run Setup and System settings' Tips row | 2.0.0 | `setup.c` (`3461f616`, `ebe22bb3`, `f8f22961`, `44732387`), `settings.c` `tips_click`, `system.c` `shutdown_asked` | Planned. The Tips first. Setup's screens are the Q2's settings pages; `m1plus_setup.c` never opens it, and `tips_click` and the Tips row are under `#if !M1PLUS` |
 | About's Credits row | 2.0.0 | `settings.c` `about_credits` (`6227d1fd`) | Ported; device check pending for its text in Light Mode, the rest passed ([progress](m1plus-progress.md#unported-queue-round-2-dec-24)). The last row of V2.3's About, in its own rows' widgets; the thanks name the M1 Plus |
-| Startup Screen: a GIF from the card's `bootanimations` at power-on | 2.0.0 | `startup_pick.c`, `BOOT_GIF` in `BOOT_HOOK` (`b340ee18`, `b2df9909`, `13c75a8f`), Display's Startup Screen row | Planned. The M1's Appearance has no Startup Screen row, and its boot hook plays no GIF (`m1plus_startup_pick.c`) |
+| Startup Screen: a short video or a picture at power-on | 2.0.0, 2.0.8 | `startup_pick.c`, `startup_play.c` (`q2startup`), `BOOT_PICK` in `BOOT_HOOK` (`a35dfd7e`, `718a8f97`, `8817e0ff`), Display's Startup Screen row | Planned. 2.0.8 plays a clip where 2.0.0 played a GIF. The M1's Appearance has no Startup Screen row, and its boot hook finds no `BOOT_PICK` (`m1plus_startup_pick.c`) |
 | Keyboard rework: bigger keys, one case key, and Japanese kana pages | 2.0.0 | `english_ui`'s T9 pages (`d8cff54f`, `41dc66f4`), `KANA_UI`, `language.c` | Planned. At 320 px, the kana pages after Languages. The M1 keeps V2.3's two T9 keyboards as before (`m1plus.py` `m1_english_ui`, `M1_KEYS`) |
 | Card apps as Now Playing's source, and their station lists | 2.0.0 | `source.c`, `station.c` (`6dbe8336`, `da249e55`, `b02828e6`), caps words `source` and `covers` | Planned. Source Now Playing and scrub are shared as of 2.0.5-m1.1, and the M1 advertises `source nowplaying`. Station lists are untested there |
 | Smart Wi-Fi's `wifiplay=1` and `wifi_hold=1` for card apps | 2.0.0 | `smart_wifi.c`, caps words `wifiplay` and `wifihold` (`5aff2e2a`, `914bd63b`, `4e979bd3`) | Planned. With Smart Wi-Fi |
@@ -135,6 +135,18 @@ to its [progress](m1plus-progress.md) section.
 | Now Playing's Show Status Bar, Fade Buttons and Coloured Background | 2.0.7 | `774da08e` | Planned. After the full-screen Centred. The M1 keeps one Now Playing row: Left, Centred and Centred 1.x |
 | Card themes' page dots, later pages, layout lock and `switch stock` | 2.0.7 | `f05286ad`, `4aed860a` | Planned. With the Theme Store |
 | V1.39 kana, pinyin, listing and row-copy speedups | 2.0.7 | `a2b88d64`, `122583bd`, `52e69400`, `999fa134` and others, `tools_fix_kana_combining_marks` | Planned. Only the sites whose code V2.3 shares with V1.39 |
+| Tidal's playback, subscription and album requests over https | 2.0.8 | `TIDAL_HTTP` (`2fbee896`) | Planned. First of 2.0.8's. V2.3 has the same three plain `http://` strings, at `0x754400`, `0x75475c` and `0x754f28`, each with room for the longer one. To check: a Tidal account |
+| Bluetooth volume keeping ReplayGain, EQ and Balance | 2.0.8 | `mixer_volume`, `MIXER_VOLUME`, `MIXER_WORDS` (`58687c14`) | Planned. Check V2.3's `mixer_setvolume` for the fault first: with ReplayGain and Control Device Volume on, a volume change could give a burst of loud, garbled audio |
+| Hi-Res's Artists and Albums views | 2.0.8 | `hires.c`, `HIRESVIEW` (`af17488f`), the Hi-Res row's hold menu | Planned. On the M1, Hi-Res opens V2.3's list of songs |
+| Show Both Ends' switch | 2.0.8 | `POD_TITLE_ENDS` (`44441c9b`) | Planned. With both ends of long titles (2.0.6) |
+| DLNA's stop off the player's thread | 2.0.8 | `dmr_mainscheduling`, `netservice.c` (`e48e8242`) | Planned. Reproduce the stall when DLNA loses its network first. V2.3 has no such symbol; its `dmrStopService` is at `0x4f15c4` |
+| Text, icons and covers drawn without a call a pixel | 2.0.8 | `raster.c`: `glyph_cache_lookup`, `lcd_mem_draw_glyph`, `blend_image_bgra8888_rgba8888`, `blend_image_bgra8888_bgra8888` (`c2fbc110`) | Planned. V2.3's lookup is at `0x6a8404` and its blends at `0x6bd7f4` and `0x6ba414`; its glyph drawing has no symbol |
+| Keyboard: 35 extra layouts, Full Keyboard and Wheel Typing | 2.0.8 | `tools/keyboards.py`, `hangul.c`, `KEYBOARDS` (`4f9c941a`, `45e5e084`) | Planned. V2.3's keyboard page and its layout files are still to be mapped |
+| An EQ preset's own output gain, Crossfeed, Surround and Width | 2.0.8 | `4b326146`, `123ed706` | Planned. After Crossfeed. Until then the M1 plays such a preset with its own output settings |
+| Realistic Surround and Stereo Width | 2.0.8 | `surround.c`, `stereo.c`, `assets/surround` (`123ed706`, `4925e01e`) | Planned. After Crossfeed, on the same measurement: both are hciplayer filters |
+| DAC Boost (+1 dB) | 2.0.8 | `DAC_HOOK`, `dac_no_boost` (`03c3851c`) | Unplanned: it is the Q2's CS43131 driver's, and the M1's DAC is an ES9069Q |
+| V1.39 CUE, suffix, sorting and queue speedups | 2.0.8 | `fb77da54`, `3a625385`, `c8e3bfd9`, `83ea585f`, `f75e3e5c` | Planned. Only the sites whose code V2.3 shares with V1.39 |
+| The Wi-Fi chip off with Wi-Fi and Bluetooth off, the card reader's removal and the headphone clock wait | 2.0.8 | `Q2WLAN`, `patch_msc_remove`, `cs43131_shutdown` (`a89c421a`, `a40be55e`) | Unplanned: they change the Q2's kernel modules, and the M1's are another chip's |
 
 Ported since, and passed on the device:
 - Network Update, with its update notice, SHA-256 checks and resumable downloads, and the App Store's SHA-256 check of
