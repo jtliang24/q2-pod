@@ -8956,6 +8956,35 @@ if 'localmusic_playlistsmore_page_init' in HOOKS or is_m1plus:  # M1 Plus: no pl
         for i,e in enumerate(es): m.nodes[e]['name']='img_new' if not i else str(i-1)
         m.word(O['PLAYLIST_ADD_MODE'],0); m.paint(m.surface); m.press(7000)
         assert m.hold()!=11 and m.nodes[m.top]['name']!='playlistedit_page'; passed()  # the New row
+        # New, Import and Export have no name, and stock reads an unnamed widget's as NULL, not the default: a
+        # key hold or a long touch on one does nothing. A playlist's row (named its index) keeps its menu.
+        def action_rows():
+            m=QueueMachine(page='playlist_page',rows=4); m.word(O['PLAYLIST_ADD_MODE'],0)
+            es=[m.nodes[r]['children'][0] for r in m.nodes[m.surface]['children']]
+            for e,name in zip(es,('','','','0')): m.nodes[e]['name']=name
+            m.word(syms['p_deque_playlist'],m.deque([m.song('List 0',4)])); m.word(m.surface+O['W_H'],192); m.paint(m.surface)
+            return m,es
+        m,es=action_rows()  # V2.3's own widget_get_prop_str on a widget with no name, then one with a name
+        del m.handlers[syms['widget_get_prop_str']]
+        for name,want in ((0,0),(m.string('0'),'0')):
+            m.word(es[0]+O['W_VT'],syms['g_label_vtable']); m.word(es[0]+0x10,name)
+            got=m.call(address=syms['widget_get_prop_str'],args=(es[0],m.string('name'),m.string('default'),0))
+            assert (m.text(got) if got else 0)==want,(got,want)
+        passed()
+        for row in range(3):
+            for touch in (False,True):
+                m,_=action_rows(); page=m.top
+                for _ in range(row): m.call(); m.paint(m.surface)
+                if touch: assert touch_hold(m,100,48*row+24) is None
+                else: m.press(7000); assert m.hold()!=11
+                assert m.top==page and not m.opened and not any(t[1]==payload_syms['qm_open'] for t in m.timers.values()); passed()
+        for touch in (False,True):
+            m,_=action_rows(); page=m.top
+            if touch: assert touch_hold(m,100,48*3+24)==page
+            else:
+                for _ in range(3): m.call(); m.paint(m.surface)
+                m.press(7000); assert m.hold()==11 and m.release()==0
+            assert m.labels()==['Play Next','Add to Queue','Shuffle','Repair Playlist','More…'] and m.nodes[m.title]['text']=='List 0'; passed()
     # Holding Play/Pause on a playlist row opens its menu: Play Next, Add to Queue and Shuffle take its
     # songs (getMusicByPlayList of its cd_num, spoken ones and folders left out as its opened list shows
     # them); More… opens the same More page as its trailing dots. The Add to Playlist picker shares
