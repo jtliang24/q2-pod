@@ -1,3 +1,5 @@
+void settings_row_border(void *row); /* m1plus_nav_rows.c */
+
 /* V2.3 uses playmore_dialog, whose seven rows live in its UI asset, rather than a
  * PLAYMORE_ROWS kind table. Keep the native 50 px rows, 28 px icons and 20 px labels, with
  * an unnamed new row at position at. Returns its label. */
@@ -6,6 +8,7 @@ widget_t *m1_more_row(widget_t *view, const char *icon, int (*click)(void *, eve
     void *item = list_item_create(view, 0, 0, 310, 50);
     widget_use_style(item, ROW_STYLE);
     widget_on(item, EVT_CLICK, click, ctx);
+    settings_row_border(item); /* or the style's bottom border cuts the selection pill */
     image_base_set_image(image_create(item, 12, 11, 28, 28), icon);
     void *label = hscroll_label_create(item, 48, 15, 250, 20);
     widget_use_style(label, "srlabel_item_white_style");

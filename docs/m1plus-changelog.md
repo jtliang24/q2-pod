@@ -53,6 +53,7 @@ Upstream's changes are in that file.
   - Sleep Timer: in **Knob: Navigation** the knob sets the hours and minutes, and a press moves on. The timer counts as soon as you set a time, and leaving **Power** no longer changes it. Before, the knob moved rows of **Power** that weren't showing, and a press could change one.
   - Power: with **Auto-shutdown** off, a tap on **Charge Limit**, **Full Charge Once**, **USB DAC Charging** or **Battery History** does what the row says. Before, the first tap could turn Auto-shutdown on without asking, at 1 to 10 minutes, and **In-Vehicle Mode** took no tap.
   - Now Playing: in the **⋯** menu, **Speed**'s values and **Download Album Lyrics** take their taps. Before, a tap opened the playlist picker or the album's info.
+  - Now Playing: in the **⋯** menu, the selection bar on **Download Album Lyrics** is no longer cut off at the bottom.
   - Settings: in Light Mode, the frame round the field the knob sets shows on **Sleep Timer** and **Set Time Manually**.
   - Home: **Shortcut** can be **Sleep Timer**, which opens the timer.
   - Home: **System settings → Appearance → Home Screen → Pinned App** adds a card app or game as its own row on Home, in **Split** and **Full**.

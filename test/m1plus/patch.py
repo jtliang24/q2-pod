@@ -11632,6 +11632,10 @@ if 'playermore_page_init' in HOOKS:
     icon,label=m.nodes[button]['children'][:2]
     assert not m.nodes[button].get('name') and m.nodes[label]['text']=='Download Album Lyrics'
     assert m.nodes[icon]['image']==('p_onlinesearch' if is_m1plus else 'player_onlinesearch')
+    if is_m1plus:  # list_item_style's opaque bottom border would cut the selection pill: our two rows drop it
+        widths=[f'style:{state}:border_width' for state in ('normal','disable','focused','over','pressed')]
+        assert [[m.nodes[k].get(w) for w in widths] for k in (options,row)]==[[0]*5]*2
+        assert not any(w in m.nodes[k] for k in m.stock for w in widths)
     assert m.nodes[label]['style']==('srlabel_item_white_style' if is_m1plus else 's_scrlabel_white20l')
     assert [m.get(label+O[k]) for k in ('W_X','W_W','W_H')]==([48,250,20] if is_m1plus else [72,253,70]); passed()
     # A queue that isn't local (Tidal, AirPlay, DLNA) keeps V2.3's rows as it built them, with no Song Options.
