@@ -4,6 +4,7 @@
 #include "chapters.h"
 #include "offsets.inc"
 #include "peq.h"
+#include "playlist_art.h"
 #include "stock.h"
 #define M(a) (*(volatile int *)(a))
 #define QUEUE_FILE "/mnt/data/ringnav-queue"
@@ -1489,6 +1490,23 @@ static void rotate_rows(void *queue, unsigned at, unsigned left, unsigned right)
  * of the playlist its row's REC_DISC names. Only that playlist's rows hold it: a library row has
  * its tag's disc there, 0 or 1 mostly, and those are playlists too. */
 #define PLAYLIST_QUEUE 0xff13
+#if M1PLUS
+extern int coverflow_delete_song(void *, void *); /* the hooked deleteMusicFromMusicDb */
+/* V2.3's delete_playqueue_file, unlike V1.39's, takes every local queue's track out of the
+ * library, a playlist's included. Its call comes here (CALL_SITES PLAYLIST_DELETE), with its
+ * "Also delete source file" choice in remove: a playlist's queue loses the song from the playlist,
+ * and from the library only when the file goes too. A row with no number (-1) names none. */
+void m1_delete_playing(void *r, int remove) {
+    if (M(MCL_TYPE) == PLAYLIST_QUEUE) {
+        if (I(r, REC_DISC) >= 0) {
+            deleteMusicFromPlaylist(r);
+            playlist_art_changed();
+        }
+        if (!remove) return;
+    }
+    coverflow_delete_song(r, 0);
+}
+#endif
 /* Play Next or Add: the tracks land at pos+1 (next) or the end, and every queue index moves with
  * them. The stock side (deque, shuffle pool, last pick, previous index, gapless preload) is kept
  * whether or not advanced play is on; the preload closes as mclSetPlayMode @0x5c14c0 does, flag -1,

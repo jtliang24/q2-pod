@@ -1875,6 +1875,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x69d84c, 1) == (0x2c6400f5,)
     assert bal(0x4dc778, 'clear_foldervariate') and stock_syms['folder_back'] < 0x4dc778
     assert bal(0x4e4eb0, 'start_playqueue') and stock_syms['delete_playqueue_file'] < 0x4e4eb0
+    # PLAYLIST_DELETE: delete_playqueue_file keeps its "Also delete source file" argument in $s3 (move $s3, $a0),
+    # which it uses again after the call site; the record is $a0 in that call's slot (move $a0, $v0).
+    assert stock_syms['delete_playqueue_file'] == 0x4e4d08 and words(0x4e4d30, 1) == (0x00809825,)
+    assert words(0x4e4da4, 1) == (0x00402025,) and words(0x4e4dac, 1) == (0x1260000b,)  # beqz $s3
     # 1.8.9's player_save_stop (addon.c, a game's audio) is V2.3's save_stop_player: the same calls in the same order.
     # g_lightness is V2.3's lightness, the level screen_action gives the panel plus one (lw; lw; lw $a0; addiu 1).
     stop = stock_syms['save_stop_player']

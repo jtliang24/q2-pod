@@ -73,6 +73,7 @@ M1PLUS_FUNCTIONS = {
  # V2.3's Play mode page's other two calls (0x4a06e8): the M1 Plus's config_playmode (patch/peq.h)
  'notifyPlayMode': ('int', 'void'),
  'dmrSendPlayMode': ('int', 'int'),
+ 'deleteMusicFromPlaylist': ('int', 'void *'),  # the record's row in the playlist its cd_num names
  'playlist_sort_by_alphabet': ('int', 'void'),  # a playlist's Sort: 1 by name, 0 Time added
  'volume_refresh': ('void', 'widget_t *'),  # the volume dialog shows the output's level
  'text_edit_set_select': ('int', 'widget_t *, unsigned, unsigned'),  # the M1 Plus's edit_set_select (patch/m1plus_peq.h)
@@ -594,6 +595,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # Its M3U export too, as upstream's: saveExternM3uFile's (0x4ef584) lw $t9 and bal, getMusicByPlayList's to
         # get_sorted_playlist_music's.
         'PLAYLIST_EXPORT': ((0x4ef628, 0x8f99baf8, 0x8f99b988), (0x4ef630, 0x0411fb90, 0x0411fb6e)),
+        # Now Playing's Delete Song: delete_playqueue_file (0x4e4d08) takes a local queue's track out of the library (bal
+        # deleteMusicFromMusicDb), a playlist's included. The bal goes to m1_delete_playing (playback.c), and the unused
+        # lw $t9 before it to move $a1, $s3: the function's "Also delete source file" argument, as it came.
+        'PLAYLIST_DELETE': ((0x4e4d9c, 0x8f99b940, 0x02602825), (0x4e4da0, 0x041125da, 'm1_delete_playing')),
         # 1.8.1's DIALOG_CLOSE at V2.3's twin: dialog_modal (0x653430) ends with bal idle_add(close, dialog), the close
         # (0x652f04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
         # dialog still open. V2.3's idle_info_t holds the dialog at 0x24 (IDLE_CTX).
@@ -703,6 +708,7 @@ CALL_SITE_PURPOSES = {
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
     'PLAYLIST_ORDER': "a playlist's Time added is its stored order",
     'PLAYLIST_EXPORT': "a playlist's export follows its Sort",
+    'PLAYLIST_DELETE': "Delete Song on a playlist's queue takes it out of the playlist",
     'MQA_ACCEPT': 'saved MQA mode on every player connection, including boot',
     'STOCK_DB_OPEN': "stock's database waits out a reader",
     'DIALOG_CLOSE': "a modal dialog's close skips one already gone",

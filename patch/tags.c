@@ -152,6 +152,9 @@ static void card_tags(char *id3, const char *path) {
     }
     /* stock's layout, as ogg_music_info fills it: the disc at +0x684, the track at +0x688 */
     if (I(info, 0x688) > 0) I(r, REC_TRACK) = I(info, 0x688);
+#if M1PLUS
+    if (I(MCL_TYPE, 0) == 0xff13) return; /* a playlist's rows hold its number there */
+#endif
     if (I(info, 0x684) > 0) I(r, REC_DISC) = I(info, 0x684);
 }
 /* player_get_id3info's copy of the parsed path (ID3_PATH in tools/build.py), after the tags and
