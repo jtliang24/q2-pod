@@ -760,6 +760,8 @@ static inline int arc_out(int r, int y) {
 #define REC_CUE_END 0x4c
 /* A row's size: platformTypeRegister registers stSongInfo with 0x58 (0x5de3f0), as V1.32 does. */
 #define REC_SIZE 0x58
+/* libcstl 2.2.0's deque, as offsets.inc's: the same library file. Its element type's record: the size, then the name */
+#define DEQUE_TYPE 0x100
 /* g_play_id3_info, as player_get_id3info (0x515d70) parses the playing file: its path, then tags. */
 #define ID3_ALBUM 0x404
 #define ID3_ARTIST 0x504

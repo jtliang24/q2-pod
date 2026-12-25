@@ -2758,7 +2758,6 @@ for b,x in zip(kb,pair): k.word(b+O['W_X'],x); k.word(b+O['W_W'],80); k.word(b+O
 k.paint(kd); strokes=[r['rect'] for r in k.rounded if r['kind']=='stroke']
 if is_m1plus:  # the M1's Modern keeps 1.8.8's confirm: framed over its accent bar (m1plus.py m1_themes)
     not_ported("1.8.9 the flat look's confirm under Modern (scenarios/flat_pages.py)")
-    not_ported("1.9.6 Track and disc order (scenarios/record_sort.py): RECORD_SORTS needs V2.3 sites")
     assert k.bands and strokes==[(53,220,80,80),(54,221,78,78)]; passed()
 else: assert k.bands and not strokes; passed()
 # A wide button (autoshutdown's Cancel) gets the full-width bar.
@@ -6797,6 +6796,67 @@ def scenario_defs(scenario, *names, **given):
     space = {**globals(), **given}; exec(compile(ast.Module(body, []), str(path), 'exec'), space)
     return space
 sys.path.append(str(ROOT/'test/fw'))  # name_sort_cases.py, record_sort_cases.py: V1.39's answers
+if is_m1plus:
+    # The library and folder sorts (RECORD_SORTS): ringnav_record_sort, libcstl 2.2.0's sort with each row moved by its
+    # 88 bytes, under V2.3's own comparators (0x4e9660: disc, then track; 0x4e9684: play count; 0x5de810: folders), on
+    # the lists stock's algo_sort_if sorted on the same libcstl: as many questions, the same order, every row whole.
+    # test/m1plus/build.py has the calls and the one left out. A list of another type, part of a deque or no comparator
+    # goes to stock's as it came.
+    import record_sort_cases
+    site_patched('RECORD_SORTS')
+    ALBUM_LESS, OFTEN_LESS, FOLDER_LESS = 0x4e9660, 0x4e9684, 0x5de810
+    RowsMachine = scenario_defs('record_sort', 'RowsMachine', ALBUM_LESS=ALBUM_LESS, SORT=payload_syms['ringnav_record_sort'])['RowsMachine']
+    def sorted_rows(m, **k):
+        """m's rows sorted, each whole and none by stock's sort: the instructions it took, whole blocks counted."""
+        n = [0]; m.u.hook_add(UC_HOOK_BLOCK, lambda u, a, size, x: n.__setitem__(0, n[0] + size // 4))
+        m.sort(**k); assert not m.stock; m.whole(); return n[0]
+    assert any(case['depth_limit'] for case in record_sort_cases.ALBUM_ORDER)
+    cost = 0
+    for case in record_sort_cases.ALBUM_ORDER:
+        m = RowsMachine(case['keys'], case['discs']); cost += sorted_rows(m)
+        assert m.asked == case['count'] and record_sort_cases.fnv(m.serials()) == case['order'], (case['n'], m.asked)
+        assert not any(c[0] == 'memcpy' for c in m.calls)  # copies of one row and swaps stay in the sorter
+    assert cost < 375_000, cost
+    m = RowsMachine(range(200), [0] * 200); cost = sorted_rows(m)  # in order already
+    assert m.serials() == list(range(200)) and m.asked == 398 and cost < 13_000, cost
+    m = RowsMachine(range(200, 0, -1), [0] * 200); cost = sorted_rows(m)  # each row goes to the front
+    assert m.serials() == list(range(199, -1, -1)) and m.asked == 199 and cost < 145_000, cost
+    passed()
+    m = RowsMachine([2, 9, 1, 9], [0] * 4); sorted_rows(m, less=OFTEN_LESS); assert m.serials() == [1, 3, 0, 2]
+    m = RowsMachine([0, 0], [0, 0])  # a folder before a song, whatever their names
+    for r, kind in zip(m.rows, (8, 4)): m.word(r + O['REC_TYPE'], kind)
+    m.sort(less=FOLDER_LESS); assert m.serials() == [1, 0] and not m.stock; passed()
+    for kind in ('size', 'name', 'first', 'last', 'no comparator'):
+        m = RowsMachine([3, 1, 2, 0], [0] * 4, size=0x50 if kind == 'size' else 0x58, name=b'stLyricInfo' if kind == 'name' else b'stSongInfo')
+        first = m.it(m.rows[0], 1, m.end[3]) if kind == 'first' else m.begin
+        last = m.it(m.rows[0], 3, m.end[3]) if kind == 'last' else m.end
+        less = 0 if kind == 'no comparator' else ALBUM_LESS
+        m.sort(first, last, less)
+        assert m.stock == [[*first, *last, less]] and not m.asked and m.serials() == [0, 1, 2, 3], (kind, m.stock)
+    passed()
+    # deque_pop_back (m1plus_nav_deque.c), which V2.3 doesn't import: the last row erased through the iterators it does,
+    # each seven words by value, over RowsMachine's 16-row blocks; an empty deque is left alone.
+    class PopMachine(RowsMachine):
+        def __init__(self, n):
+            super().__init__(range(n), [0] * n); self.erased = []
+            for name in ('iterator_next', 'iterator_equal', 'deque_erase'): self.handlers[syms[name]] = 'pop:' + name
+        def at(self, i):  # row i's iterator, or the end's
+            return self.end if i == len(self.rows) else self.it(self.rows[i] - i % 16 * 0x58, i % 16, self.begin[3] + 4 * (1 + i // 16))
+        def hook(self, u, address, size, unused):
+            name = self.handlers.get(address, '')
+            if not name.startswith('pop:'): return super().hook(u, address, size, unused)
+            assert u.reg_read(UC_MIPS_REG_T9) == address, name
+            sp = u.reg_read(UC_MIPS_REG_SP); args = [u.reg_read(r) for r in REGS] + [self.get(sp + 16 + 4 * k) for k in range(10)]; ret = 0
+            if name == 'pop:iterator_equal': ret = int(args[:7] == args[7:])
+            elif name == 'pop:iterator_next':
+                spots = [self.begin] + [self.at(i) for i in range(1, len(self.rows) + 1)]
+                for k, w in enumerate(spots[spots.index(args[1:8]) + 1]): self.word(args[0] + 4 * k, w)
+            else: assert args[1] == self.deque; self.erased.append(args[2:9])
+            self.returns(ret, clobber=True)
+    for n in (0, 1, 2, 16, 17, 40):
+        m = PopMachine(n); m.call(address=payload_syms['deque_pop_back'], args=(m.deque, 0, 0, 0), gap=0)
+        assert m.erased == ([m.begin if n == 1 else m.at(n - 1)] if n else []), (n, m.erased)
+    passed()
 if 'SORT_TRIMS' in SITES:
     # Library sorts: both name comparators skip a leading article (their entries' hooks here; V2.3's own bodies, on the
     # patched trim calls, below).

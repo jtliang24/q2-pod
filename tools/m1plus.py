@@ -117,6 +117,13 @@ M1PLUS_QUOTE_SIZES = {
           0x4ed9dc, 0x4edb34, 0x4edb6c, 0x4edca8, 0x4ede00, 0x4ede38),  # ...AndComposer, ...AndGenre
     512: (0x4edf3c, 0x4ee04c, 0x4ee158, 0x4ee264, 0x4ee370),  # Search
 }
+# V2.3's RECORD_SORTS (build.py): each jalr algo_sort_if on a list just read, by its distance from the lw $t9 it takes.
+# The tenth and last load of the import, 0x5f3120, is in a copy of toolsQueryDbTable's code (0x5f2f9c) nothing calls,
+# where V1.39 has toolsQueryContentDbTable: it stays stock's.
+M1PLUS_RECORD_SORTS = {
+    4: (0x5f2b20, 0x5f2d58, 0x5ed1f0),  # toolsQueryDbTable, toolsQueryDbTableAndSort, toolsLoadDirectory
+    36: (0x4ecdec, 0x4ed2e8, 0x4ed53c, 0x4ed808, 0x4edad4, 0x4edda0),  # getAllOftenRecord, the five getMusicByAlbum's
+}
 CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] = {
     'q2': {
         'GENRE_ALBUMS': GENRE_ALBUMS,
@@ -456,6 +463,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'DARK_POLLS': ((0x5d340c, 0x0320f809, 'ringnav_dark_usleep'),
                        (0x4ddd20, 0x0320f809, 'ringnav_dark_cover_usleep'),
                        (0x4df75c, 0x0320f809, 'ringnav_dark_cover_usleep')),
+        # The library's and folders' lists sorted by record_sort.c, which moves a row's bytes where libcstl copies and
+        # frees its strings.
+        'RECORD_SORTS': tuple(word for distance, sites in M1PLUS_RECORD_SORTS.items() for a in sites
+                              for word in ((a - distance, 0x8f99f728, None), (a, 0x0320f809, 'ringnav_record_sort'))),
         # toolsLoadDirectory's and the recursive scan's (0x5ee1b0) extension checks.
         'AUDIO_EXTENSION_CALLS': ((0x5ec934, 0x8f99f704, None), (0x5ec93c, 0x0320f809, 'ringnav_audio_extension'),
                                   (0x5ee684, 0x8f99f704, None), (0x5ee68c, 0x0320f809, 'ringnav_audio_extension')),
@@ -702,6 +713,7 @@ CALL_SITE_PURPOSES = {
     'LDAC_HQ': 'LDAC HQ sends 990 kbps',
     'WHEEL_TS_READ': 'wheel ticks',
     'AUDIO_EXTENSION_CALLS': 'recognize M4B alongside existing audio extensions',
+    'RECORD_SORTS': "a list's rows sorted by moving their bytes",
     'SORT_TRIMS': 'sort without a leading article',
     'ALBUM_ART': 'same-named albums apart in art',
     'CLASS_ICON': 'Artists rows without the head picture',
@@ -812,7 +824,6 @@ M1PLUS_PORTS = {
     'search_load_results': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
     'search_dialog_on_foreground': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
     'search_run_query': ('unported', "1.9.6: Search's kept results; V2.3 search paths not pinned"),
-    'RECORD_SORTS': ('unported', "1.9.6: V2.3's sort call sites and deque record layout not pinned"),
     'dialog_search_dialog_init': ('unported', '1.7.0: Classic Search; Classic is unported'),
     'systemset_sleepshutdown_page_init': ('unported', '1.7.0: Classic sleep timer; Classic is unported'),
     'systemset_manualtime_page_init': ('unported', '1.7.0: Classic date and time; Classic is unported'),
@@ -1225,7 +1236,7 @@ M1PLUS_NAV_STANDINS = {
 # No V2.3 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
     'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
-    'raster.c', 'record_sort.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
+    'raster.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),
@@ -1813,10 +1824,8 @@ PLAYER_PLT_MACROS = (('PCM_STATE_ADDR', 'snd_pcm_state'), ('PCM_STATUS_ADDR', 's
                      ('PCM_PREPARE_ADDR', 'snd_pcm_prepare'), ('PTHREAD_CREATE_ADDR', 'pthread_create'))
 # libc/libcstl imports only the M1 payload uses, placed after peq.py's deque_pop_back.
 M1PLUS_LIBC = {
-    # V2.3 imports no deque_pop_back; navigation.c erases the last element through these
-    'deque_begin': ('cstl_iter', 'const void *'), 'deque_end': ('cstl_iter', 'const void *'),
-    'deque_erase': ('cstl_iter', 'void *, cstl_iter'), 'iterator_next': ('cstl_iter', 'cstl_iter'),
-    'iterator_equal': ('int', 'cstl_iter, cstl_iter'),
+    # V2.3 imports no deque_pop_back; navigation.c erases the last element through these and peq.py's iterators
+    'deque_erase': ('row_it', 'void *, row_it'), 'iterator_equal': ('int', 'row_it, row_it'),
     # mqa_accept's (m1plus_mqa.c): peq.py's LIBC dropped it with V1.36's MQA at 1.8.1; V2.3 keeps MQA
     'accept': ('int', 'int, void *, unsigned *'),
 }
@@ -1839,8 +1848,7 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
         if len(words) >= 6 and 'UND' in words and re.fullmatch('[0-9a-f]{8}', words[0]):
             got[words[-1].split('@')[0]] = int(words[0], 16)
     gp = 0xb17950 if player else M1PLUS_GP
-    header = ['struct dirent { unsigned ino, off; unsigned short reclen; unsigned char d_type; char d_name[256]; };',
-              'typedef struct { void *w[7]; } cstl_iter; /* libcstl 2.2 iterator_t, passed by value */']
+    header = ['struct dirent { unsigned ino, off; unsigned short reclen; unsigned char d_type; char d_name[256]; };']
     asm = ['.set noreorder', '.text']
     for name, (ret, args) in m1plus_libc(LIBC).items():
         # Unused I/O is removed by --gc-sections in the player payload.

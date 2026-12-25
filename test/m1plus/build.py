@@ -802,7 +802,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
                         M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
-                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES)
+                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES, M1PLUS_RECORD_SORTS)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # The local page uses the V2.3 painters, and the source page uses the shared host.
@@ -1327,6 +1327,20 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert sorted(a for sites in M1PLUS_QUOTE_SIZES.values() for a in sites) == lengths
     for cap, sites in M1PLUS_QUOTE_SIZES.items():
         for a in sites: assert struct.unpack_from('<I', demo, fileoff(demo, a))[0] == 0x24020000 | cap, hex(a)
+    # Record sorts: every load of algo_sort_if's GOT slot, each with its one jalr. All go to ringnav_record_sort but the
+    # last, in 0x5f2f9c, which nothing reaches: no jal or branch to it, and its address is only in .pdr.
+    sorts = sorted((a - distance, a) for distance, sites in M1PLUS_RECORD_SORTS.items() for a in sites)
+    loads = [a for a, w in text if w >> 26 == 0x23 and w >> 21 & 31 == 28 and w & 0xffff == 0xf728]
+    assert loads == [a for a, _ in sorts] + [0x5f3120] and all(code[a] == 0x8f99f728 for a in loads)
+    for a, call in [*sorts, (0x5f3120, 0x5f3124)]:
+        assert [b for b in range(a, call + 4, 4) if code[b] == 0x0320f809] == [call], hex(a)
+        assert not any(code[b] >> 16 & 0xffe0 == 0x8f80 and code[b] >> 16 & 31 == 25 for b in range(a + 4, call, 4)), hex(a)
+        want = 0x0c000000 | ps['ringnav_record_sort'] >> 2 if a != 0x5f3120 else 0x0320f809
+        assert struct.unpack_from('<I', demo, fileoff(demo, call))[0] == want, hex(call)
+    dead = 0x5f2f9c
+    assert stock.count(struct.pack('<I', dead)) == 1
+    assert not any((w >> 26 == 3 or w >> 26 == 2) and (w & 0x3ffffff) << 2 == dead or
+                   (w >> 26 in (1, 4, 5, 6, 7)) and a + 4 + (((w & 0xffff) ^ 0x8000) - 0x8000) * 4 == dead for a, w in text)
     for name, address, replacement, words in (WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS):
         assert stock_syms[name] == address and struct.unpack_from('<III', stock, fileoff(stock, address)) == words
         jumped(address, replacement)
