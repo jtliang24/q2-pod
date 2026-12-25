@@ -10837,7 +10837,87 @@ centre(m,50); m.playtime=111; reopen(m); assert m.nodes[m.slider]['value']==111 
 m.playtime=100; reopen(m); assert m.nodes[m.slider]['value']==100; passed()
 # A window closing over the page: stock's foreground handler refreshes the bar, then its hook shows the paused seek's
 # target again (2.0.6, HOOKS' playing_page_resume_timer, np_front).
-if is_m1plus: not_ported("2.0.6 a paused seek's target back after a window closes over Now Playing (playing_page_resume_timer unported)")
+# M1: V2.3's playing_page has no foreground handler, so ringnav_playing binds its own (np_front_m1). A window closing
+# over the page shows the paused seek's target again, without a refresh.
+def foreground(m,win): f,ctx=m.handler(win,O['EVT_WINDOW_FOREGROUND']); return step(m,address=f,args=(ctx,m.event,0,0),gap=0)
+if is_m1plus:
+    m=scrub_page(); assert not did(m,'show_player_face')  # the open refreshes nothing: V2.3's own init draws the page
+    assert [t for t,f,ctx in m.nodes[m.win]['handlers']].count(O['EVT_WINDOW_FOREGROUND'])==1
+    m.handlers.pop(syms['mclGetPlayStatus']); m.word(PLAY_STATUS,3); m.playtime=100
+    centre(m); step(m); centre(m,50); assert did(m,'mclSetSeek')==[105]
+    m.nodes[m.slider]['value']=100; m.nodes[m.elapsed]['text']='01:40'  # as a redraw of the page's would leave it
+    foreground(m,m.win)
+    assert m.nodes[m.slider]['value']==105 and m.nodes[m.elapsed]['text']=='01:45' and m.timers and not m.starts
+    assert not did(m,'show_player_face') and not did(m,'playing_timer_start')
+    step(m,O['SCRUB_MS']+5000,wait=True); assert not m.starts; passed()
+# M1: a second Now Playing (Go to Artist, a song) closes over the first, which V2.3's own show_player_face, run for real
+# here, refreshes and the payload binds again: title, artist, album, "n of m", heart, time left and cover are the playing
+# song's, in either order of the closed page's EVT_DESTROY and the foreground (V2.3 frees it on an idle without a close
+# animation, before the event with one). Opening a page refreshes nothing and a dialog closing over it neither
+# refreshes nor binds; the Layout the first page opened with stays.
+if is_m1plus:
+    NP_NAMES=(('hscroll_label','scrlabel_title'),('hscroll_label','scrlabel_artist'),('button','btn_fav'),('label','label_index'),
+              ('image','img_playcover'),('slider','slider_play'),('label','label_playtime'),('label','label_playlen'),
+              ('label','label_ipod_pos'),('label','label_ipod_album'),('label','label_ipod_remain'))
+    def np_open(m):
+        w={n:m.node(t,n,**({'max':0,'value':0} if t=='slider' else {})) for t,n in NP_NAMES}
+        win=m.top=m.node('window','playing_page',list(w.values())); m.word(win+O['W_PARENT'],m.wm)
+        for c in w.values(): m.word(c+O['W_PARENT'],win)
+        assert m.call(address=playing,args=(win,7,0,0),gap=0)==0
+        return win,w
+    def np_close(m,first,second,destroy_first):
+        gone,ctx=m.handler(second,O['EVT_DESTROY']); m.top=first
+        def destroy(): m.call(address=gone,args=(ctx,m.event,0,0),gap=0,clear=False)
+        if destroy_first: destroy()
+        m.calls.clear(); foreground(m,first)
+        if not destroy_first: destroy()
+    def np_shows(m,w):
+        return [m.nodes[w[n]].get(k) for n,k in (('scrlabel_title','text'),('scrlabel_artist','text'),('label_ipod_album','text'),
+                ('label_ipod_pos','text'),('btn_fav','style'),('label_ipod_remain','text'),('img_playcover','image'))]
+    for destroy_first in (False,True):
+        m=QueueMachine(queue=3,pos=1); m.handlers[playing+12]='stock_playing'
+        m.handlers.pop(syms['show_player_face'],None); m.mock('playing_timer_start'); m.playtime=100
+        m.mock('widget_use_style','hscroll_label_stop','hscroll_label_start','hscroll_label_set_speed','widget_load_image',
+               'widget_unload_image','slider_set_max','slider_set_value','strcpy@GLIBC_2.0','mclGetLyricSize','mclGetPlayMode',
+               'getx_by_playtime','notifyFavor','mclGetHciplayerStatus','widget_destroy_children')
+        for i,r in enumerate(m.items(m.get(syms['mcl_pdeqplaylist']))): m.word(r+O['REC_ALBUM'],m.string(f'Album {i}'))
+        bar=m.node('window','system_bar'); m.word(syms['system_bar'],bar); m.word(bar+O['W_PARENT'],m.wm)
+        def playing_song(at,title,artist,kind):  # kind: the cover thread's file, 2 /tmp/coverpic.jpg, 3 externpic.jpg
+            m.word(O['MCL_POS'],at); m.byte(syms['g_playcover_type'],kind)
+            m.u.mem_write(syms['g_lastcover_url'],f'/p/{title}\0'.encode())
+            for n,v in (('song_name',title),('song_artist',artist)): m.u.mem_write(syms[n],v.encode()+b'\0')
+        m.present|={'/tmp/coverpic.jpg','/tmp/externpic.jpg'}
+        playing_song(1,'B','Artist B',2); first,w=np_open(m)
+        assert not did(m,'show_player_face') and not [c for c in m.calls if c[0]=='hscroll_label_stop']  # open refreshes once
+        second,_=np_open(m); assert not did(m,'playing_timer_start')
+        m.favs={'C'}; playing_song(2,'C','Artist C',3); m.playtime=30
+        np_close(m,first,second,destroy_first)
+        assert np_shows(m,w)==['C','Artist C','Album 2','3 of 3','btn_imgfav_style','-03:15','file:///tmp/externpic.jpg'],np_shows(m,w)
+        assert did(m,'playing_timer_start')==[first]
+        # ... bound: the next song's writes land on it
+        playing_song(0,'A','Artist A',2); m.call(address=HOOKS['widget_on_paint_background'][0],args=(first,m.canvas,0,0),gap=0)
+        assert np_shows(m,w)[2:4]==['Album 0','1 of 3'],np_shows(m,w)
+        # a dialog closing over it
+        m.calls.clear(); foreground(m,first)
+        assert not [c for c in m.calls if c[0] in ('hscroll_label_stop','playing_timer_start','widget_set_text_utf8')]; passed()
+# A page under another window is left alone
+if is_m1plus:
+    m=QueueMachine(queue=3,pos=1); m.handlers[playing+12]='stock_playing'
+    first,w=np_open(m); second,_=np_open(m); m.calls.clear(); m.top=m.node('window','sortselect_dialog')
+    foreground(m,first); assert not did(m,'show_player_face') and not did(m,'playing_timer_start'); passed()
+# The Layout the first page opened with stays: Centred's lyrics at full screen keep their place, where the iPod page's
+    # take the whole window (np_full), whatever Appearance shows by the time the first page is back
+if is_m1plus:
+    CONFIG['NPCENTRED']='1'; m=QueueMachine(queue=3,pos=1); del CONFIG['NPCENTRED']; m.handlers[playing+12]='stock_playing'
+    def lyric_views():
+        lrc=m.node('scroll_view','scroll_lrc'); view=m.node('view','view_lrc',[lrc]); slide=m.node('slide_view','slide_view',[view])
+        dots=m.node('view','slide_indicator'); col=m.node('view','col',[slide,dots]); win=m.top=m.node('window','playing_page',[col])
+        for w,p in ((lrc,view),(view,slide),(slide,col),(dots,col),(col,win),(win,m.wm)): m.word(w+O['W_PARENT'],p)
+        assert m.call(address=playing,args=(win,7,0,0),gap=0)==0
+        return win,view
+    first,view=lyric_views(); m.config['NPCENTRED']='0'; second,_=lyric_views(); np_close(m,first,second,False)
+    m.calls.clear(); m.call(address=payload_syms['np_full'],args=(1,0,0,0),gap=0)
+    assert [c for c in m.calls if c[0]=='widget_resize'] and not [c for c in m.calls if c[0]=='widget_set_self_layout_params' and c[1]==view]; passed()
 # M1: a touch on Now Playing's bar while paused is the scrub's (np_bar_touch, bound after V2.3's pair so it runs first, and
 # returning STOP so V2.3's value-changing never sets the mode its value-changed seeks in): it previews, its release seeks once
 # with mclSetSeek alone (V2.3's player_seek_time resumes) and the bar keeps the target until Play. Playing, the touch stays

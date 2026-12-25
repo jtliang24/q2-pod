@@ -67,6 +67,8 @@ M1PLUS_FUNCTIONS = {
  'widget_add_child': ('int', 'widget_t *, widget_t *'),
  'widget_remove_child': ('int', 'widget_t *, widget_t *'),  # out of its parent, not destroyed
  'widget_get_window': ('widget_t *', 'widget_t *'),
+ # Now Playing's refresh (now_playing.c np_front_m1): a non-zero second argument redraws the whole page
+ 'show_player_face': ('int', 'widget_t *, int'),
  'text_selector_get_value': ('int', 'widget_t *'),  # the Sleep Timer's (m1plus_nav_power.c), as V2.3's Back reads them
  # V2.3's Lock screen page: its pick of picture index (lockscreen.c lockscreen_page)
  'saver_pick': ('int', 'widget_t *, int'),
@@ -759,8 +761,9 @@ M1PLUS_PORTS = {
                                                    "V2.3 keeps its own loop, whose text is the same"),
     'HSCROLL_DRAW': ('unported', "2.0.6: a long title's two ends before it scrolls; V2.3's hscroll_label draws "
                                  'through a jalr at 0x60e244'),
-    'playing_page_resume_timer': ('unported', "2.0.6: a paused seek's target back on the bar after a window closes over "
-                                              "Now Playing; V2.3's page resume timer is unmapped"),
+    'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
+                                            'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
+                                            '(2.0.6) and refreshes a page that another Now Playing covered'),
     'widget_vtable_on_detach_parent': ('unported', "2.0.6: a Search row's scrolling labels off the list's focus "
                                                    'handlers as it leaves; V2.3 has no such symbol, and whether it '
                                                    'needs this is to be reproduced'),
@@ -958,7 +961,7 @@ M1PLUS_PORTS = {
 #   GLOBALS g_standbyflag and g_savepower_mode: V2.3's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
-# 2.0.6's (BT_TRACK, BT_RECEIVE_OPEN, HSCROLL_DRAW and playing_page_resume_timer are unported
+# 2.0.6's (BT_TRACK, BT_RECEIVE_OPEN and HSCROLL_DRAW are unported
 # above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
 # M1PLUS_CONFIG_EDITS):
 #   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.

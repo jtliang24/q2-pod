@@ -504,6 +504,8 @@ static int np_art_click(void *ctx, event_t *event) {
     navigator_to("bigcover_page");
     return 0;
 }
+
+static int np_front_m1(void *win, event_t *event);
 #endif
 
 static void np_bind(widget_t *win);
@@ -554,6 +556,10 @@ int ringnav_playing(widget_t *win, void *ctx) {
         widget_on(bar, EVT_VALUE_CHANGED, np_bar_touch, (void *)1);
     }
     st.np_drag = 0;
+    /* V2.3's page has no foreground handler to hook (np_front_m1). ringnav_np_front reads the
+     * Layout the page opened with from here, which np_centred_open sets on the Q2. */
+    widget_set_prop_int(win, "_np_centred", st.np_open_layout);
+    widget_on(win, EVT_WINDOW_FOREGROUND, np_front_m1, win);
 #endif
     np_bind(win);
     return result;
@@ -622,7 +628,11 @@ static void np_bind(widget_t *win) {
  * Playing, take back the original layout even if Appearance has changed since it opened. */
 int stock_np_front_trampoline(widget_t *win, event_t *event);
 int ringnav_np_front(widget_t *win, event_t *event) {
+#if M1PLUS
+    int result = 0; /* V2.3 has no such handler: np_front_m1 calls this */
+#else
     int result = stock_np_front_trampoline(win, event);
+#endif
     if (win == st.np_win)
         held_show(win);
     else if (win && win == window_manager_get_top_window(window_manager())) {
@@ -633,6 +643,20 @@ int ringnav_np_front(widget_t *win, event_t *event) {
     }
     return result;
 }
+
+#if M1PLUS
+/* The M1's foreground handler, bound by ringnav_playing: V2.3 has none to hook. A page another Now
+ * Playing covered is redrawn whole (the newer page's refreshes took the player's changed flags) and
+ * its timer, which a paused seek there can have left stopped, restarted. */
+static int np_front_m1(void *win, event_t *event) {
+    if (win != st.np_win && win == window_manager_get_top_window(window_manager())) {
+        show_player_face(win, 1);
+        playing_timer_start(win);
+    }
+    ringnav_np_front(win, event);
+    return 0;
+}
+#endif
 
 /* The song name and its shade fade out together, BC_STEPS steps BC_STEP_MS apart. */
 static int bc_fade(const void *info) {

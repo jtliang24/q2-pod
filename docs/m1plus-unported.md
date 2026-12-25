@@ -125,7 +125,7 @@ to its [progress](m1plus-progress.md) section.
 | Ask before a phone interrupts | 2.0.6 | `2c71ab69`, `BT_RECEIVE_OPEN` | Planned. With Receive Audio (`BT_SERVICE`) |
 | Save at the last battery warning | 2.0.6 | `053715e2`, `LOW_BATTERY` | Ported; device check pending. V2.3's call in `on_wm_idle_status` (`0x4cf1d8`) goes to `ringnav_low_battery`. To check, off the cable, run the battery down while a long track plays: one auto-shutdown message, power off, and after charging the queue and the track's place are back |
 | Both ends of long titles | 2.0.6 | `8cbdf909`, `HSCROLL_DRAW` | Planned. V2.3's draw is a `jalr` at `0x60e244` |
-| Paused seek target kept on the bar | 2.0.6 | `ddaea2ff` | Planned. V2.3's page resume timer is still to be mapped |
+| Paused seek target kept on the bar | 2.0.6 | `ddaea2ff` | Ported; device check pending. V2.3's Now Playing has no foreground handler, so the M1 binds its own, which also refreshes a Now Playing that a newer one covered. Check: pause, seek, open and close a dialog over Now Playing, and the bar stays on the target |
 | Search rows' labels detached | 2.0.6 | `ded0cd67` | Planned. Reproduce it on V2.3 first, and close this if it doesn't show: `widget_vtable_on_detach_parent` has no symbol there |
 | V1.39 sort, scan and queue speedups | 2.0.6 | `4207194f`, `3ee4aaf6`, `1cb16e3e` and others | Planned. Only the sites whose code V2.3 shares with V1.39 |
 | Bluetooth Options page, with devices first | 2.0.7 | `2ce7afb6`, `btmenu_setting_row_build` | Planned. The M1 keeps V2.3's Bluetooth page with Q2 Pod's three rows (`m1plus_nav_btrows.c`) |
