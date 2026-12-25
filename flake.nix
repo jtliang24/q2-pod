@@ -48,6 +48,7 @@
               ++ [
                 # tools/release.py package: the user guide's text check (docs/manual/build.py)
                 poppler-utils
+                ffmpeg-headless # test/thirdparty.py's JPEG case
                 # tools/thirdparty.py: the MIPS toolchain (crosstool-ng) and the rebuilt sources (docs/building.md)
                 cmake # libjpeg-turbo
                 autoconf
