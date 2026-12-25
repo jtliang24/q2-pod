@@ -243,9 +243,10 @@ def main(argv):
         nix = ['--ro-bind', '/nix/store', '/nix/store'] if str(qemu).startswith('/nix/store/') else []  # its qemu's own libraries
 
         def mips(*cmd, timeout=120, fuse=False):
-            user = (['bwrap', '--unshare-user', '--uid', '0', '--gid', '0'] if not fuse else
-                    ['unshare', '--user', '--map-root-user', '--map-auto', 'bwrap', '--cap-add', 'ALL'])
-            p = subprocess.run([*handler, *user, '--die-with-parent', '--unshare-pid',
+            user = [*handler, 'bwrap', '--unshare-user', '--uid', '0', '--gid', '0']
+            if fuse:  # a private handler goes in the same namespace: the user's range can't be mapped from inside another
+                user = ['unshare', '--user', '--map-root-user', '--map-auto', *handler[3:], 'bwrap', '--cap-add', 'ALL']
+            p = subprocess.run([*user, '--die-with-parent', '--unshare-pid',
                                 '--bind', root, '/', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/run',
                                 *(['--dev-bind', '/dev/fuse', '/dev/fuse', '--tmpfs', '/mnt'] if fuse else []),
                                 '--ro-bind', qemu, '/usr/libexec/qemu-binfmt/mipsel-binfmt-P', '--ro-bind', resolv, '/tmp/resolv.conf',
@@ -393,6 +394,7 @@ def main(argv):
                              ' && /usr/bin/ffmpeg -nostdin -v error -i a.jpg -f rawvideo -pix_fmt rgb24 - | wc -c', timeout=300)
             expect('ffmpeg decodes PNG, stacks, scales, writes and reads JPEG', code == 0 and out.split()[-1:] == ['9600'],
                    f'exit {code}: {out}')
+        if 'ffmpeg' in versions and (root/STARTUP).exists():  # not on the M1: Startup Screen is unported
             # Exercise the real player and its FFmpeg, including the last frame of a five-second clip.
             (tmp/'fb.c').write_text(FRAMEBUFFER)
             subprocess.run([*thirdparty.Env({}, 0).cc.split(), '-shared', '-fPIC', tmp/'fb.c', '-o', tools/'fb.so'], check=True)
