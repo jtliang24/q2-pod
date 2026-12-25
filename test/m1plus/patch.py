@@ -6704,6 +6704,56 @@ if 'SCAN_REFRESH' in SITES:
 else:
     not_ported('Folder scans refresh existing tags (SCAN_REFRESH not patched in V2.3)')
     not_ported("Update Local Music keeps each song's time_create (1.6.3, #170): its case builds on FolderTagsMachine, V1.32's scan")
+if is_m1plus:
+    # Library quoting (toolsReplceQuote, QUOTE_SIZES): V2.3's list and search queries passed the quote helper their
+    # name's strlen, where ringnav_db_quote takes the buffer's size. Each query, run to the SQL it hands over, asks
+    # what stock's asked, up to the longest quoted name its buffer holds; one longer, which ran past stock's buffer, is
+    # empty. The size each call passes is the one its caller cleared, and the calls run are QUOTE_SIZES' own, all of them.
+    site_patched('QUOTE_SIZES')
+    class ReaderMachine(Machine):
+        def __init__(self,patched=True):
+            super().__init__(patched); self.quotes=[]; self.mock('strcpy@GLIBC_2.0')
+            self.handlers[syms['toolsQueryDbTable']]='r:query'; self.handlers[syms['toolsReplceQuote']]='r:quote'; self.handlers[syms['sprintf@GLIBC_2.0']]='r:sprintf'
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('r:'): return super().hook(u,address,size,unused)
+            a,b,*v=[u.reg_read(r) for r in REGS]
+            if name=='r:quote':  # recorded, then run: (the replaced strlen call, the buffer, the size passed)
+                self.quotes.append((u.reg_read(UC_MIPS_REG_RA)-28,a,b)); return
+            if name=='r:sprintf':  # %s and %% alone
+                v+=[self.get(u.reg_read(UC_MIPS_REG_SP)+16+4*i) for i in range(2)]; fmt=self.text(b)
+                u.mem_write(a,(fmt%tuple(self.text(p) for p in v[:fmt.replace('%%','').count('%s')])).encode()+b'\0'); return self.returns(a)
+            self.sql=self.text(b)  # and back to the caller's caller: the rows aren't this test's
+            for i,r in enumerate(SAVED): u.reg_write(r,0x12340000+i)
+            u.reg_write(UC_MIPS_REG_SP,0x7000f000); u.reg_write(UC_MIPS_REG_RA,0x1000000); self.returns(0)
+        def ask(self,name,*args):
+            self.sql=None; self.quotes=[]; args=[self.string(v) if isinstance(v,str) else v for v in args]
+            self.call(address=syms[name],args=(*args,0,0,0)[:4],gap=0,count=3_000_000); return self.sql
+    READERS={'getAlbumByGenre':150,**{f'get{n}':300 for n in ('AlbumByArtist','AlbumByAlbumArtist','AlbumByComposer','MusicBySonger','MusicByComposer',
+                 'MusicByGenre','MusicByAlbum')},**{f'Search{n}ByName':512 for n in ('Music','Songer','AlbumSonger','Album','Genre')}}
+    BY_ALBUM=[f'getMusicByAlbumAnd{n}' for n in ('Songer','AlbumSonger','Composer','Genre')]
+    def fits(cap): return ("'"*((cap-1)//2)).ljust(cap-1-(cap-1)//2,'x')  # quoted, cap-1 bytes
+    sm,pm=ReaderMachine(False),ReaderMachine(); ran={}
+    for m in (sm,pm):
+        for name in (*READERS,*BY_ALBUM): m.handlers.pop(syms[name],None)  # run, not mocked
+    def same(name,*args):
+        want=sm.ask(name,*args); got=pm.ask(name,*args); assert want and got==want,(name,args,want,got)
+        for site,buf,cap in pm.quotes:
+            assert ('memset',buf+4,0,cap-4) in pm.calls,(name,hex(site),cap); ran[site]=cap
+        return got
+    for name,cap in READERS.items():
+        for text in ('Plain',"It's","'Round 'bout' ''74'",'Sigur Rós',fits(cap)):
+            got=same(name,text); assert f"{text.replace(chr(39),chr(39)*2)}" in got and len(pm.quotes)==1,(name,got)
+        same(name,'')
+        assert "like ''" in pm.ask(name,fits(cap)+'x') or "like '%%'" in pm.sql,(name,pm.sql); passed()
+    for name in BY_ALBUM:
+        for album in ('Plain',"It's","'Round 'bout' ''74'",fits(300)):
+            for who in ('','Plain',"D'Angelo","'n' 'n'",fits(300)):
+                for every in (0,1):  # 1: all of that artist's songs
+                    got=same(name,album,who,every); assert len(pm.quotes)==1+bool(who)
+                    assert every or f"'{album.replace(chr(39),chr(39)*2)}'" in got,(name,got)
+        passed()
+    assert ran=={a:new&0xffff for a,_,new in SITES['QUOTE_SIZES'] if new is not None} and len(ran)==25; passed()
 if 'CLASS_ICON' in SITES:
     # Library Artists rows hide the head picture (CLASS_ICON); Composers and Genres, sharing the rebound
     # rows, show theirs again through stock's setter.

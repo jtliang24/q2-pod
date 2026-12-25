@@ -107,6 +107,16 @@ HIFI_ACCOUNT = (b'navbar_signin_style\0' + '注册\0\0用户登录\0'.encode(), 
 # replacement is a jal to that payload symbol, None pins the word unchanged. A model without an entry
 # leaves that behaviour stock. build.py applies the Q2's with upstream's own code; build() here applies
 # the M1's; test/m1plus/build.py and test/m1plus/patch.py read both.
+# V2.3's QUOTE_SIZES (build.py): the list and search queries that pass toolsReplceQuote (0x5f1be8) strlen, by the
+# room each cleared. Its other 24 callers pass their buffer's size (test/m1plus/build.py counts them all).
+M1PLUS_QUOTE_SIZES = {
+    150: (0x4ec2ac,),  # getAlbumByGenre
+    300: (0x4eb5a8, 0x4eb9d8, 0x4ebe30,  # getAlbumByArtist, ByAlbumArtist, ByComposer
+          0x4ecf08, 0x4ed030, 0x4ed158, 0x4ed324,  # getMusicBySonger, ByComposer, ByGenre, ByAlbum
+          0x4ed444, 0x4ed59c, 0x4ed5d4, 0x4ed710, 0x4ed868, 0x4ed8a0,  # getMusicByAlbumAndSonger, ...AndAlbumSonger
+          0x4ed9dc, 0x4edb34, 0x4edb6c, 0x4edca8, 0x4ede00, 0x4ede38),  # ...AndComposer, ...AndGenre
+    512: (0x4edf3c, 0x4ee04c, 0x4ee158, 0x4ee264, 0x4ee370),  # Search
+}
 CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] = {
     'q2': {
         'GENRE_ALBUMS': GENRE_ALBUMS,
@@ -360,6 +370,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'SCAN_RELIST': ((0x5f428c, 0x0411e7c8, 0), (0x5f4290, 0x02402025, None)),
         'SCAN_SLEEPS': ((0x5f41a4, 0x0320f809, 0), (0x5f41a0, 0x8f99f824, None), (0x5f41a8, 0x24040001, None),
                         (0x5f4270, 0x0320f809, 0), (0x5f426c, 0x8f99f824, None), (0x5f4274, 0x24040002, None)),
+        # Each jalr strlen becomes li $v0, size; its lw $t9 and the quote call after it (lw, jalr, move $a1, $v0) pinned.
+        'QUOTE_SIZES': tuple(word for capacity, sites in M1PLUS_QUOTE_SIZES.items() for a in sites
+                             for word in ((a, 0x0320f809, 0x24020000 | capacity), (a - 4, 0x8f99f710, None),
+                                          (a + 16, 0x8f99ba68, None), (a + 20, 0x0320f809, None), (a + 24, 0x00402825, None))),
         # mclLoadExLyric's private loader: fopen of the final (possibly converted) .lrc.
         'LYRIC_OPEN': ((0x5d3adc, 0x0320f809, 'ringnav_lrc_open'),),
         # onlinesearch's accept: snprintf(cp -rf tmp, .downpic/name), after both access checks; and no lyrics chosen,
@@ -706,6 +720,7 @@ CALL_SITE_PURPOSES = {
     'SCAN_SUBFOLDER': 'a subfolder is listed into its own deque',
     'SCAN_RELIST': 'a folder is listed once by the scan',
     'SCAN_SLEEPS': "no wait between the library scan's entries",
+    'QUOTE_SIZES': 'a library query quotes within its buffer',
     'STREAM_POLL_CALLS': 'stream threads park while idle',
     'DARK_POLLS': 'stock polls idle while dark',
     'LYRIC_OPEN': 'lyric files read as tags are',
@@ -760,12 +775,8 @@ M1PLUS_PORTS = {
     'blend_image_bgra8888_bgra8888': ('unported', "2.0.8: as blend_image_bgra8888_rgba8888; V2.3's is at 0x6ba414"),
     'dmr_mainscheduling': ('unported', "2.0.8: the DLNA receiver's stop on a lost link, on a worker (netservice.c); V2.3 "
                                        'has no such symbol, and its dmrStopService is at 0x4f15c4'),
-    'toolsReplceQuote': ('unported', "2.0.4: a library query's quotes in one pass; V2.3's twin is at 0x5f1be8, its "
-                                     "callers' buffer sizes not mapped"),
     'toolsFixId3ErrorCode': ('unported', "2.0.4: redundant tag text conversions skipped; V2.3's is at 0x5f05e0 and "
                                          'overlaps TAG_TEXT'),
-    'QUOTE_SIZES': ('unported', "2.0.4: the quote helper's (toolsReplceQuote) buffer sizes at its callers; V2.3's "
-                                'not mapped'),
     'SHUFFLE_FILL': ('unported', "2.0.5: the shuffle pool filled in one pass; V2.3's fill is in mclLoadPlayList "
                                  '(0x5d482c, 0x5d4864)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
@@ -1305,6 +1316,7 @@ M1PLUS_HOOKS = {
     'playset_equalizer_page_init': (0x49edb8, 'peq_page_init', None),
     'set_equalizer_value': (0x4d8d88, 'peq_stock_eq', 'eq'),
     'home_page_init': (0x5368d4, 'coverflow_home', 'home'),
+    'toolsReplceQuote': (0x5f1be8, 'ringnav_db_quote', None),  # with QUOTE_SIZES
     'toolsQueryDbTable': (0x5f29a4, 'ringnav_library_query', 'dbquery'),
     # Songs by filename and by format (sort_filename, sort_format); V2.3's title sort runs toolsQueryDbTable
     'toolsQueryDbTableAndSort': (0x5f2bd4, 'ringnav_sorted_query', 'sorted_query'),

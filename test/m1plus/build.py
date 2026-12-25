@@ -802,7 +802,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
                         M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
-                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS)
+                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES)
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # The local page uses the V2.3 painters, and the source page uses the shared host.
@@ -1304,6 +1304,29 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     for _, address, _, _ in call_site_words(True, ps):
         off = fileoff(stock, address)
         allowed.update(range(off, off+4))
+    # Library quoting: ringnav_db_quote takes toolsReplceQuote's second argument for the buffer's size, so a caller left
+    # passing strlen would have its name emptied, and its list with it. Every way in, in stock's code: each load of the GOT
+    # slot (0x8f99ba68, no other register's), none by a jal, and its twin bal behind such a load.
+    # 24 pass a constant (addiu $a1, $zero, size, just before the load), 25 what strlen returned: M1PLUS_QUOTE_SIZES', all of them.
+    quote, text = stock_syms['toolsReplceQuote'], []
+    for _, (kind, o, v, _, size, _, flags, _) in segments(stock):
+        if kind == 1 and flags & 1: text += [(v + 4*i, w) for i, w in enumerate(struct.unpack_from(f'<{size//4}I', stock, o))]
+    code = dict(text)
+    def reaches(a, w): return (w >> 26 == 3 and (w & 0x3ffffff) << 2 == quote) or (
+        w >> 16 == 0x0411 and a + 4 + (((w & 0xffff) ^ 0x8000) - 0x8000) * 4 == quote)
+    loads = [a for a, w in text if w >> 26 == 0x23 and w >> 21 & 31 == 28 and w & 0xffff == 0xba68]
+    assert struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP + 0xba68 - 0x10000))[0] == quote
+    assert stock.count(struct.pack('<I', quote)) == 3, 'toolsReplceQuote: its address is kept elsewhere too'  # .dynsym, .got and .pdr
+    assert len(loads) == 49 and all(code[a] == 0x8f99ba68 for a in loads)
+    assert all(code[a+4] == 0x0320f809 or reaches(a+4, code[a+4]) for a in loads)
+    assert {a for a, w in text if reaches(a, w)} <= {a+4 for a in loads}
+    fixed = {a: code[a-8] & 0xffff for a in loads if code[a-8] >> 16 == 0x2405}
+    lengths = [a-16 for a in loads if (code[a-20], code[a-16], code[a+4], code[a+8]) == (0x8f99f710, 0x0320f809, 0x0320f809, 0x00402825)]
+    assert len(fixed) == 24 and set(fixed.values()) == {536, 1050, 280, 150}
+    assert len(lengths) == 25 and {*fixed, *(a+16 for a in lengths)} == set(loads)
+    assert sorted(a for sites in M1PLUS_QUOTE_SIZES.values() for a in sites) == lengths
+    for cap, sites in M1PLUS_QUOTE_SIZES.items():
+        for a in sites: assert struct.unpack_from('<I', demo, fileoff(demo, a))[0] == 0x24020000 | cap, hex(a)
     for name, address, replacement, words in (WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS):
         assert stock_syms[name] == address and struct.unpack_from('<III', stock, fileoff(stock, address)) == words
         jumped(address, replacement)
