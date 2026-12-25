@@ -351,6 +351,15 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
                      (0x5ebbf4, 0x0411ee31, 'ringnav_cue_text')),
         # toolsLoadAllFile's recursive directory walk (0x5ee1b0), first directory strcmp, ".".
         'SCAN_DIRS': ((0x5ee4f4, 0x0320f809, 'ringnav_scan_dir'), (0x5ee4f8, 0x24a581a4, None)),
+        # V2.3 toolsLoadAllFile's (0x5f3fc0) call of itself for a subfolder: its address, kept at sp+0x418, and its
+        # arguments (table, path) pinned, with the listing deque's address (SCAN_LISTING) at its first deque_size.
+        'SCAN_SUBFOLDER': ((0x5f4260, 0x0320f809, 'ringnav_scan_subfolder'), (0x5f4064, 0x24423fc0, None),
+                           (0x5f4258, 0x8fb90418, None), (0x5f425c, 0x02602825, None), (0x5f4264, 0x8fa4041c, None),
+                           (0x5f402c, 0x8f9180b4, None), (0x5f4038, 0x8e24f3e8, None)),
+        # ... its second listing of the folder after it (0x5ee1b0), and its usleep(1) an entry and usleep(2) a subfolder.
+        'SCAN_RELIST': ((0x5f428c, 0x0411e7c8, 0), (0x5f4290, 0x02402025, None)),
+        'SCAN_SLEEPS': ((0x5f41a4, 0x0320f809, 0), (0x5f41a0, 0x8f99f824, None), (0x5f41a8, 0x24040001, None),
+                        (0x5f4270, 0x0320f809, 0), (0x5f426c, 0x8f99f824, None), (0x5f4274, 0x24040002, None)),
         # mclLoadExLyric's private loader: fopen of the final (possibly converted) .lrc.
         'LYRIC_OPEN': ((0x5d3adc, 0x0320f809, 'ringnav_lrc_open'),),
         # onlinesearch's accept: snprintf(cp -rf tmp, .downpic/name), after both access checks; and no lyrics chosen,
@@ -694,6 +703,9 @@ CALL_SITE_PURPOSES = {
     'GENRE_COPY': 'long genre tags stay inside the style field',
     'CUE_TEXT': 'CUE text read as UTF-8, GBK or Windows-1252',
     'SCAN_DIRS': 'the library scan skips hidden folders',
+    'SCAN_SUBFOLDER': 'a subfolder is listed into its own deque',
+    'SCAN_RELIST': 'a folder is listed once by the scan',
+    'SCAN_SLEEPS': "no wait between the library scan's entries",
     'STREAM_POLL_CALLS': 'stream threads park while idle',
     'DARK_POLLS': 'stock polls idle while dark',
     'LYRIC_OPEN': 'lyric files read as tags are',
@@ -772,8 +784,6 @@ M1PLUS_PORTS = {
                                                    'needs this is to be reproduced'),
     'GENRE_ALBUMS': ('unported', "2.0.4: a genre's albums before its songs; V2.3's genre page navigation is not "
                                  'mapped'),
-    'SCAN_SLEEPS': ('unported', "2.0.4: the library scan's delays skipped; V2.3's are in toolsLoadAllFile (0x5f41a4, "
-                                '0x5f4270)'),
     'get_mountdev': ('unported', "2.0.2: USB Storage exports the card's largest partition (system.c "
                                  "ringnav_mountdev); V2.3's get_mountdev (0x4d7cf0) names the first readable one"),
     'FOLDER_MEMORY': ('unported', '2.0.3: with Folder Album Cover on, the folder scroll keeps the image cache while '
@@ -781,10 +791,6 @@ M1PLUS_PORTS = {
                                   'not mapped'),
     'updatemusic_page_init': ('unported', "1.9.9: the incremental Update Library; V2.3's own page is at 0x4afcbc and "
                                           'its dialog at 0x47c1b8'),
-    'SCAN_SUBFOLDER': ('unported', "1.9.9: one listing per subfolder; V2.3's sites are in toolsLoadAllFile "
-                                   '(0x5f4260, 0x5f428c)'),
-    'SCAN_RELIST': ('unported', "1.9.9: one listing per subfolder; V2.3's sites are in toolsLoadAllFile (0x5f4260, "
-                                '0x5f428c)'),
     'WIFI_NAME_CALLS': ('unported', "1.9.9: Wi-Fi names with escapes; V2.3's sites are 0x5daf7c, 0x5da3bc, 0x5dc730 "
                                     'and 0x5dc8a4'),
     'DISC_ROWS': ('unported', "1.9.9: V2.3 keeps its stock album and song rows"),
@@ -1210,7 +1216,7 @@ M1PLUS_NAV_STANDINS = {
 # hooks stay unported.
 M1PLUS_UNPORTED_SOURCES = {
     'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
-    'raster.c', 'record_sort.c', 'scan_subfolder.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
+    'raster.c', 'record_sort.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),

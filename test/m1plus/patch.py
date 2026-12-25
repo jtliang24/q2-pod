@@ -6542,132 +6542,90 @@ if 'specfolder_click' in HOOKS:
     m.enter(); m.ticks[1:]=[1]*39; m.enter(0); m.back(); assert m.ticks==[0]+[1]*39
     m.ticks[5:30]=[0]*25; m.enter(0); m.back(); assert m.ticks==[0]+[1]*4+[0]*25+[1]*10
     m.ticks=[1]*40; assert m.scan()==sorted(names); passed()
-if not is_m1plus:
-    # Update Library: the stock scanner, nested folders and all, has no song limit. Only the folder listing, paths and
-    # database insert are mocked.
-    SONGS,STOP,LISTING=0xa56164,0xa56168,0xa55d58  # toolsGetMusicNum's count, toolsStopUpdateMusic's flag, the listing deque
-    class ScanMachine(Machine):
-        def __init__(self,tree,songs,patched=True,stop_at=None):
-            super().__init__(patched); self.tree=tree; self.added=[]; self.stop_at=stop_at
-            for n in ('toolsSetScanFolderPath','toolsCheckItemExist','_create_deque','deque_init','deque_destroy','deque_size','deque_at',
-                      'sprintf@GLIBC_2.0'): self.handlers[syms[n]]='scan:'+n
-            self.handlers.pop(syms['toolsLoadAllFile'],None)  # stock's own code, as the payload calls it too
-            self.handlers[0x5da4d0]='scan:list'; self.handlers[0x5de02c]='scan:insert'  # private: lists a folder, adds a song
-            self.root=self.alloc(0x20); self.word(SONGS,songs); self.word(LISTING,self.root)
-            self.listings={self.root:[]}; self.listed=[]; self.trace=[]; self.paths={}; self.created=0
-        def hook(self,u,address,size,unused):
-            name=self.handlers.get(address,'')
-            if not name.startswith('scan:'): return super().hook(u,address,size,unused)
-            assert u.reg_read(UC_MIPS_REG_T9)==address
-            name=name[5:].split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=0
-            if name=='list':
-                path=self.text(a); self.listed.append(path); self.clear(listing:=self.listings[self.get(LISTING)])
-                for i,n in enumerate(self.tree[path]):
-                    r=self.alloc(0x60); self.word(r+O['REC_NAME'],self.string(n)); self.word(r+O['REC_PATH'],self.string(f'{path}/{n}'))
-                    folder=f'{path}/{n}' in self.tree; self.word(r+O['REC_TYPE'],4 if folder else 8); listing.append(r); self.paths[r]=f'{path}/{n}'
-                    self.word(r+O['REC_CUE_START'],self.tree[path][:i].count(n))  # a CUE sheet's songs, one name each
-            elif name=='_create_deque':
-                assert self.text(a)=='stSongInfo'; self.created+=1; ret=self.alloc(0x20); self.listings[ret]=None
-            elif name=='deque_init': assert self.listings[a] is None; self.listings[a]=[]
-            elif name=='deque_destroy': assert a not in (self.root,self.get(LISTING)); self.clear(self.listings.pop(a))
-            elif name=='deque_size': assert a==self.get(LISTING); ret=len(self.listings[a])
-            elif name=='deque_at': assert a==self.get(LISTING); ret=self.listings[a][b]
-            elif name=='toolsSetScanFolderPath': self.trace.append((name,self.text(a)))
-            elif name=='toolsCheckItemExist': self.trace.append((name,*self.record(a),self.text(b),c))
-            elif name=='sprintf': assert self.text(b)=='%s/%s'; u.mem_write(a,f'{self.text(c)}/{self.text(d)}'.encode()+b'\0')
-            elif name=='insert':
-                self.added.append(self.paths[a]); self.trace.append((name,*self.record(a),self.text(b) if b else b)); self.word(SONGS,self.get(SONGS)+1)
-                if len(self.added)==self.stop_at: self.byte(STOP,1)  # Back on the Update Library dialog
-            self.returns(ret)
-        def record(self,r): return *(self.text(self.get(r+O[k])) for k in ('REC_NAME','REC_PATH')),self.get(r+O['REC_CUE_START'])
-        def clear(self,listing):  # as libcstl frees a deque's records: a read of one after this is of a freed row
-            for r in listing: self.u.mem_write(self.get(r+O['REC_NAME']),b'freed\0'[:len(self.text(self.get(r+O['REC_NAME'])))]); self.u.mem_write(r,b'\xff'*0x58)
-            listing.clear()
-    def scan(songs,tree={'/m':['a']},**kw):
-        """(return, songs added, stop flag, count): 1 finished, 0 stopped."""
-        m=ScanMachine(tree,songs,**kw)
-        return m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m'),0,0,0),gap=0),m.added,m.u.mem_read(STOP,1)[0],m.get(SONGS)
-    for patched in (True,False):
-        for songs in (19999,20000,32767,32768,64999,65000,65001):
-            assert scan(songs,patched=patched)==(1,['/m/a'],0,songs+1),(patched,songs); passed()
-    nested={'/m':['a','sub','b'],'/m/sub':['c','d']}
-    assert scan(0,nested)==(1,['/m/a','/m/sub/c','/m/sub/d','/m/b'],0,4); passed()
-    assert scan(64998,nested)==(1,['/m/a','/m/sub/c','/m/sub/d','/m/b'],0,65002); passed()  # past 65,000 inside a subfolder
-    assert scan(0,nested,stop_at=2)==(0,['/m/a','/m/sub/c'],1,2); passed()  # stock's look at the stop flag before each entry
-    assert scan(0,{'/m':['a','b','c']},stop_at=1)==(0,['/m/a'],1,1); passed()
-    # Each folder is listed once: a subfolder into a deque of its own (scan_subfolder.c), where stock lists its parent again
-    # after it. The records, their order, the calls around them and the stop flag's effect are stock's, at every depth,
-    # with or without the folder scan's existing-song check.
-    assert {'SCAN_SUBFOLDER','SCAN_RELIST'} <= SITES.keys()
-    from build import SCAN_SUBFOLDER, SCAN_RELIST
-    for site,old,new in ((*SCAN_SUBFOLDER,jal(payload_syms['ringnav_scan_subfolder'])),(*SCAN_RELIST,0)):
-        assert (struct.unpack_from('<I',(B/'stock-demo').read_bytes(),fileoff(demo,site))[0],struct.unpack_from('<I',demo,fileoff(demo,site))[0])==(old,new)
-    deep={'/m':['first',"it's",'song.flac','empty','a.ape','a.ape','a.ape','last'],  # folders first and last, a CUE sheet's songs
-          '/m/first':["Don't.flac",'one'],'/m/first/one':['1.flac','two','2.flac'],'/m/first/one/two':['three','x.flac','none','y.flac'],
-          '/m/first/one/two/three':['z.flac'],'/m/first/one/two/none':[],"/m/it's":["who's"],"/m/it's/who's":["a'b.flac"],
-          '/m/empty':[],'/m/last':['l','l2'],'/m/last/l':['in.flac'],'/m/last/l2':['only']}
-    def walked(check,patched,tree=deep,stop_at=None):
-        m=ScanMachine(tree,0,patched,stop_at); m.budget=2_000_000
-        ret=m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m'),m.string('songtable'),check,0),gap=0)
-        assert m.get(LISTING)==m.root and list(m.listings)==[m.root]  # the deque put back and no other left, stopped or not
-        return (ret,m.trace,m.u.mem_read(STOP,1)[0],m.get(SONGS)),m
-    folders=[f'{p}/{n}' for p in deep for n in deep[p] if f'{p}/{n}' in deep]
-    for check in (0,1):
-        want,m=walked(check,False); assert len(m.added)==13 and len(m.listed)==1+2*len(folders)
-        # Stock waits once per entry, and once more on returning from each subfolder.
-        waits=sorted(c[1] for c in m.calls if c[0].startswith('usleep'))
-        assert waits==[1]*(len(m.added)+len(folders))+[2]*len(folders)
-        got,m=walked(check,True); assert got==want and sorted(m.listed)==sorted(deep) and m.created==len(folders)
-        assert not any(c[0].startswith('usleep') for c in m.calls)
-        for stop_at in range(1,14):
-            want,_=walked(check,False,stop_at=stop_at); got,m=walked(check,True,stop_at=stop_at)
-            assert got==want and got[0]==0 and len(m.listed)==len(set(m.listed)); passed()
-    # A root with its slash, and an empty card, which answers stock's -1.
-    m=ScanMachine({'/m/':['s','a'],'/m//s':['b']},0)
-    assert m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m/'),0,0,0),gap=0)==1 and m.added==['/m//s/b','/m//a']
-    assert m.listed==['/m/','/m//s']; passed()
-    assert walked(0,True,{'/m':[]})[0]==walked(0,False,{'/m':[]})[0]==(-1,[('toolsSetScanFolderPath','/m')],0,0); passed()
-if is_m1plus:
-    # Update Local Music: the stock scanner, nested folders and all. V2.3's has no song limit (V2.1's stopped at
-    # 20,000, which the M1 raised to 65,000): every 100 songs it stops only if /mnt/data runs short, as the Q2's
-    # does. Only the folder listing, paths and database insert are mocked.
-    # toolsGetMusicNum's count, toolsStopUpdateMusic's flag, the listing deque; the private routines that list a
-    # folder and add a song (V2.3's from toolsLoadAllFile's calls, 0x5f4020 and 0x5f4194)
-    SONGS,STOP,LISTING,LIST,INSERT=0xa0f7f4,0xa0f7f8,0xa0f3e8,0x5ee1b0,0x5f1d0c
-    class ScanMachine(Machine):
-        def __init__(self,tree,songs,patched=True,stop_at=None):
-            super().__init__(patched); self.tree=tree; self.added=[]; self.stop_at=stop_at
-            for n in ('toolsSetScanFolderPath','toolsCheckItemExist','deque_size','deque_at','sprintf@GLIBC_2.0'): self.handlers[syms[n]]='scan:'+n
-            self.handlers.pop(syms['toolsLoadAllFile'],None)  # execute V2.3's recursive scanner
-            self.handlers[LIST]='scan:list'; self.handlers[INSERT]='scan:insert'
-            self.word(SONGS,songs); self.word(LISTING,self.alloc(0x20))
-        def hook(self,u,address,size,unused):
-            name=self.handlers.get(address,'')
-            if not name.startswith('scan:'): return super().hook(u,address,size,unused)
-            assert u.reg_read(UC_MIPS_REG_T9)==address
-            name=name[5:].split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=0
-            if name=='list':
-                self.path=self.text(a); self.listing=[]
-                for n in self.tree[self.path]:
-                    r=self.alloc(0x60); self.word(r+O['REC_NAME'],self.string(n))
-                    self.word(r+O['REC_TYPE'],4 if f'{self.path}/{n}' in self.tree else 8); self.listing.append(r)
-            elif name=='deque_size': assert a==self.get(LISTING); ret=len(self.listing)
-            elif name=='deque_at': ret=self.listing[b]
-            elif name=='sprintf': assert self.text(b)=='%s/%s'; u.mem_write(a,f'{self.text(c)}/{self.text(d)}'.encode()+b'\0')
-            elif name=='insert':
-                self.added.append(f'{self.path}/{self.text(self.get(a+O["REC_NAME"]))}'); self.word(SONGS,self.get(SONGS)+1)
-                if len(self.added)==self.stop_at: self.byte(STOP,1)  # Back on the Update Library dialog
-            u.reg_write(UC_MIPS_REG_V0,ret); u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA))
-    def scan(songs,tree={'/m':['a']},**kw):
-        """(return, songs added, stop flag, count): 1 finished, 0 stopped."""
-        m=ScanMachine(tree,songs,**kw)
-        return m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m'),0,0,0),gap=0),m.added,m.u.mem_read(STOP,1)[0],m.get(SONGS)
-    nested={'/m':['a','sub','b'],'/m/sub':['c','d']}
-    assert scan(0,nested)==(1,['/m/a','/m/sub/c','/m/sub/d','/m/b'],0,4); passed()
-    assert scan(0,nested,stop_at=2)==(0,['/m/a','/m/sub/c'],1,2); passed()  # the bnez delay slot's stop flag
-    assert scan(0,{'/m':['a','b','c']},stop_at=1)==(0,['/m/a'],1,1); passed()
-if is_m1plus:
-    not_ported('Single listing per subfolder (SCAN_SUBFOLDER and SCAN_RELIST are Q2 only)')
+# Update Library (V2.3's Update Local Music): the stock scanner, nested folders and all, has no song limit (V2.1's
+# stopped at 20,000): every 100 songs it stops only if /mnt/data runs short. Only the folder listing, paths and
+# database insert are mocked.
+# toolsGetMusicNum's count, toolsStopUpdateMusic's flag, the listing deque; the private routines that list a folder and
+# add a song (V2.3's from toolsLoadAllFile's calls, 0x5f4020 and 0x5f4194)
+SONGS,STOP,LISTING,LIST,INSERT=(0xa0f7f4,0xa0f7f8,0xa0f3e8,0x5ee1b0,0x5f1d0c) if is_m1plus else (0xa56164,0xa56168,0xa55d58,0x5da4d0,0x5de02c)
+class ScanMachine(Machine):
+    def __init__(self,tree,songs,patched=True,stop_at=None):
+        super().__init__(patched); self.tree=tree; self.added=[]; self.stop_at=stop_at
+        for n in ('toolsSetScanFolderPath','toolsCheckItemExist','_create_deque','deque_init','deque_destroy','deque_size','deque_at',
+                  'sprintf@GLIBC_2.0'): self.handlers[syms[n]]='scan:'+n
+        self.handlers.pop(syms['toolsLoadAllFile'],None)  # stock's own code, as the payload calls it too
+        self.handlers[LIST]='scan:list'; self.handlers[INSERT]='scan:insert'
+        self.root=self.alloc(0x20); self.word(SONGS,songs); self.word(LISTING,self.root)
+        self.listings={self.root:[]}; self.listed=[]; self.trace=[]; self.paths={}; self.created=0
+    def hook(self,u,address,size,unused):
+        name=self.handlers.get(address,'')
+        if not name.startswith('scan:'): return super().hook(u,address,size,unused)
+        assert u.reg_read(UC_MIPS_REG_T9)==address
+        name=name[5:].split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]; ret=0
+        if name=='list':
+            path=self.text(a); self.listed.append(path); self.clear(listing:=self.listings[self.get(LISTING)])
+            for i,n in enumerate(self.tree[path]):
+                r=self.alloc(0x60); self.word(r+O['REC_NAME'],self.string(n)); self.word(r+O['REC_PATH'],self.string(f'{path}/{n}'))
+                folder=f'{path}/{n}' in self.tree; self.word(r+O['REC_TYPE'],4 if folder else 8); listing.append(r); self.paths[r]=f'{path}/{n}'
+                self.word(r+O['REC_CUE_START'],self.tree[path][:i].count(n))  # a CUE sheet's songs, one name each
+        elif name=='_create_deque':
+            assert self.text(a)=='stSongInfo'; self.created+=1; ret=self.alloc(0x20); self.listings[ret]=None
+        elif name=='deque_init': assert self.listings[a] is None; self.listings[a]=[]
+        elif name=='deque_destroy': assert a not in (self.root,self.get(LISTING)); self.clear(self.listings.pop(a))
+        elif name=='deque_size': assert a==self.get(LISTING); ret=len(self.listings[a])
+        elif name=='deque_at': assert a==self.get(LISTING); ret=self.listings[a][b]
+        elif name=='toolsSetScanFolderPath': self.trace.append((name,self.text(a)))
+        elif name=='toolsCheckItemExist': self.trace.append((name,*self.record(a),self.text(b),c))
+        elif name=='sprintf': assert self.text(b)=='%s/%s'; u.mem_write(a,f'{self.text(c)}/{self.text(d)}'.encode()+b'\0')
+        elif name=='insert':
+            self.added.append(self.paths[a]); self.trace.append((name,*self.record(a),self.text(b) if b else b)); self.word(SONGS,self.get(SONGS)+1)
+            if len(self.added)==self.stop_at: self.byte(STOP,1)  # Back on the Update Library dialog
+        self.returns(ret)
+    def record(self,r): return *(self.text(self.get(r+O[k])) for k in ('REC_NAME','REC_PATH')),self.get(r+O['REC_CUE_START'])
+    def clear(self,listing):  # as libcstl frees a deque's records: a read of one after this is of a freed row
+        for r in listing: self.u.mem_write(self.get(r+O['REC_NAME']),b'freed\0'[:len(self.text(self.get(r+O['REC_NAME'])))]); self.u.mem_write(r,b'\xff'*0x58)
+        listing.clear()
+def scan(songs,tree={'/m':['a']},**kw):
+    """(return, songs added, stop flag, count): 1 finished, 0 stopped."""
+    m=ScanMachine(tree,songs,**kw)
+    return m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m'),0,0,0),gap=0),m.added,m.u.mem_read(STOP,1)[0],m.get(SONGS)
+for patched in (True,False):
+    for songs in (19999,20000,32767,32768,64999,65000,65001):
+        assert scan(songs,patched=patched)==(1,['/m/a'],0,songs+1),(patched,songs); passed()
+nested={'/m':['a','sub','b'],'/m/sub':['c','d']}
+assert scan(0,nested)==(1,['/m/a','/m/sub/c','/m/sub/d','/m/b'],0,4); passed()
+assert scan(64998,nested)==(1,['/m/a','/m/sub/c','/m/sub/d','/m/b'],0,65002); passed()  # past 65,000 inside a subfolder
+assert scan(0,nested,stop_at=2)==(0,['/m/a','/m/sub/c'],1,2); passed()  # stock's look at the stop flag before each entry
+assert scan(0,{'/m':['a','b','c']},stop_at=1)==(0,['/m/a'],1,1); passed()
+# Each folder is listed once: a subfolder into a deque of its own (scan_subfolder.c), where stock lists its parent again
+# after it. The records, their order, the calls around them and the stop flag's effect are stock's, at every depth,
+# with or without the folder scan's existing-song check.
+for name in ('SCAN_SUBFOLDER','SCAN_RELIST','SCAN_SLEEPS'): site_patched(name)
+deep={'/m':['first',"it's",'song.flac','empty','a.ape','a.ape','a.ape','last'],  # folders first and last, a CUE sheet's songs
+      '/m/first':["Don't.flac",'one'],'/m/first/one':['1.flac','two','2.flac'],'/m/first/one/two':['three','x.flac','none','y.flac'],
+      '/m/first/one/two/three':['z.flac'],'/m/first/one/two/none':[],"/m/it's":["who's"],"/m/it's/who's":["a'b.flac"],
+      '/m/empty':[],'/m/last':['l','l2'],'/m/last/l':['in.flac'],'/m/last/l2':['only']}
+def walked(check,patched,tree=deep,stop_at=None):
+    m=ScanMachine(tree,0,patched,stop_at); m.budget=2_000_000
+    ret=m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m'),m.string('songtable'),check,0),gap=0)
+    assert m.get(LISTING)==m.root and list(m.listings)==[m.root]  # the deque put back and no other left, stopped or not
+    return (ret,m.trace,m.u.mem_read(STOP,1)[0],m.get(SONGS)),m
+folders=[f'{p}/{n}' for p in deep for n in deep[p] if f'{p}/{n}' in deep]
+for check in (0,1):
+    want,m=walked(check,False); assert len(m.added)==13 and len(m.listed)==1+2*len(folders)
+    # Stock waits once per entry, and once more on returning from each subfolder.
+    waits=sorted(c[1] for c in m.calls if c[0].startswith('usleep'))
+    assert waits==[1]*(len(m.added)+len(folders))+[2]*len(folders)
+    got,m=walked(check,True); assert got==want and sorted(m.listed)==sorted(deep) and m.created==len(folders)
+    assert not any(c[0].startswith('usleep') for c in m.calls)
+    for stop_at in range(1,14):
+        want,_=walked(check,False,stop_at=stop_at); got,m=walked(check,True,stop_at=stop_at)
+        assert got==want and got[0]==0 and len(m.listed)==len(set(m.listed)); passed()
+# A root with its slash, and an empty card, which answers stock's -1.
+m=ScanMachine({'/m/':['s','a'],'/m//s':['b']},0)
+assert m.call(address=syms['toolsLoadAllFile'],args=(m.string('/m/'),0,0,0),gap=0)==1 and m.added==['/m//s/b','/m//a']
+assert m.listed==['/m/','/m//s']; passed()
+assert walked(0,True,{'/m':[]})[0]==walked(0,False,{'/m':[]})[0]==(-1,[('toolsSetScanFolderPath','/m')],0,0); passed()
 # A folder rescan refreshes existing tags in place, including quoted paths/tags and CUE rows.
 # Run the actual recursive scanner and refresh wrapper against SQLite; full scans still add songs.
 if 'SCAN_REFRESH' in SITES:

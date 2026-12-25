@@ -928,6 +928,7 @@ static inline int arc_out(int r, int y) {
 #define GAPLESS_SW "img_gapless9"
 #define SCAN_THREAD 0xa08154
 #define SCAN_DONE 0xa08150
+#define SCAN_LISTING 0xa0f3e8 /* toolsLoadAllFile's deque of stSongInfo (made at 0x5e8f80) */
 #define BT_PAIRLIST 0xa088e0 /* stock pdeq_btpairlist (a symbol in V2.3) */
 #define BTLINKMAC 0xa088f0 /* readBtLinkMac's buffer (0x4d2b30: GOT page 0xa10000 - 0x7710) */
 #define BT_STATUS_CB 0x4d4a68 /* openBluetooth's status callback (0x4d3020), V1.32's 0x4f1a50 */
