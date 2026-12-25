@@ -598,8 +598,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # get_sorted_playlist_music's.
         'PLAYLIST_EXPORT': ((0x4ef628, 0x8f99baf8, 0x8f99b988), (0x4ef630, 0x0411fb90, 0x0411fb6e)),
         # Now Playing's Delete Song: delete_playqueue_file (0x4e4d08) takes a local queue's track out of the library (bal
-        # deleteMusicFromMusicDb), a playlist's and Favourites' included. The bal goes to m1_delete_playing (playback.c), and the unused
-        # lw $t9 before it to move $a1, $s3: the function's "Also delete source file" argument, as it came.
+        # deleteMusicFromMusicDb), a playlist's and Favourites' included. The bal goes to m1_delete_playing (playback.c),
+        # and the unused lw $t9 before it to move $a1, $s3: the function's "Also delete source file" argument, as it came.
         'PLAYLIST_DELETE': ((0x4e4d9c, 0x8f99b940, 0x02602825), (0x4e4da0, 0x041125da, 'm1_delete_playing')),
         # 1.8.1's DIALOG_CLOSE at V2.3's twin: dialog_modal (0x653430) ends with bal idle_add(close, dialog), the close
         # (0x652f04) in its slot's addiu (pinned); it becomes jal ringnav_dialog_close (system.c), which closes only a
