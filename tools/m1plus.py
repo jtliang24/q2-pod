@@ -37,8 +37,8 @@ def web_page(path, data):
 # Wi-Fi transfer's firmware() guard (assets/web/q2cgi) refuses uploads over the card root's update image and Network
 # Update's part, the Q2's update.tar and update.tar.part. The M1's are update.bin and update.bin.part (NU_FILE in
 # patch/m1plus_offsets.inc), so its q2cgi names those; the comment above the guard still names the Q2's.
-Q2CGI_FIRMWARE = [(b'case $n in update.tar|update.tar.part) return 0;; esac', b'case $n in update.bin|update.bin.part) return 0;; esac'),
-                  (b'for h in "$CARD/update.tar" "$CARD/update.tar.part"; do', b'for h in "$CARD/update.bin" "$CARD/update.bin.part"; do')]
+Q2CGI_FIRMWARE = [(b'case $n in update.tar|update.tar.part|', b'case $n in update.bin|update.bin.part|'),
+                  (b'for h in update.tar update.tar.part ', b'for h in update.bin update.bin.part ')]
 
 def m1_q2cgi(data):
     """The Q2's safe file-manager CGI with its firmware() guard on the M1's update.bin (Q2CGI_FIRMWARE)."""
@@ -298,9 +298,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # 1.8.5: config_init's jalr atoi of SYSSET LANGUAGE becomes li $v0, 2 (en_US), whatever an older version saved.
         'LANGUAGE_EN': ((0x5082d0, 0x0320f809, 0x24020002),),
         # 1.9.1: checkBluetoothStatus' two bal getBtService -> jal headset_bt_service (Receive Audio), and device_standby's
-        # jalr system("umount /mnt/mmc") -> jal ringnav_standby_umount, the command still in $a0 from the delay slot.
+        # jalr system("umount /mnt/mmc") -> jal ringnav_card_umount, the command still in $a0 from the delay slot; 2.0.8's
+        # usbmode_page_init runs the same (CARD_UMOUNTS).
         'BT_SERVICE': ((0x501164, 0x0411f6a0, 'headset_bt_service'), (0x5013fc, 0x0411f5fa, 'headset_bt_service')),
-        'STANDBY_UMOUNT': ((0x505e5c, 0x0320f809, 'ringnav_standby_umount'),),
+        'CARD_UMOUNTS': ((0x505e5c, 0x0320f809, 'ringnav_card_umount'), (0x546b48, 0x0320f809, 'ringnav_card_umount')),
         # 1.9.2: Now Playing's 250 ms timer (0x541330): its bal to the page update (0x540a28) -> jal ringnav_np_tick.
         'NP_TICK': ((0x541360, 0x0411fdb1, 'ringnav_np_tick'),),
         # 1.9.4: screen_action(0)'s bal disable_fb -> jal lockscreen_dark (black under the next lock screen).
@@ -482,9 +483,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'BT_STATUS': ((0x4d301c, 0x8f99f910, None), (0x4d3020, 0x0320f809, 'headset_status_register'),
                       (0x4d3024, 0x24844a68, None)),
         'BT_AUTOLINK': ((0x4d4814, 0x0411fd04, 'headset_bt_autolink'),),
-        # 1.9.1's STANDBY_UMOUNT: into_standby (V2.3's device_standby) runs system("umount /mnt/mmc") at its jalr, the
-        # command loaded in the delay slot (0x4e7bfc), before toolsIntoStandby's suspend: jal ringnav_standby_umount.
-        'STANDBY_UMOUNT': ((0x4e7bf8, 0x0320f809, 'ringnav_standby_umount'),),
+        # 1.9.1's and 2.0.8's CARD_UMOUNTS: into_standby (V2.3's device_standby) runs system("umount /mnt/mmc") at its jalr,
+        # the command loaded in the delay slot (0x4e7bfc), before toolsIntoStandby's suspend, and usbmode_page_init runs it
+        # (0x547b04) with the card exported already: jal ringnav_card_umount.
+        'CARD_UMOUNTS': ((0x4e7bf8, 0x0320f809, 'ringnav_card_umount'), (0x547b00, 0x0320f809, 'ringnav_card_umount')),
         # Now Playing's timer: scroll_view_scroll_to(scroll_lrc, 0, y, 10), its lyric follow, as V1.32's.
         'LYRIC_FOLLOW': ((0x53c954, 0x8f99ad00, None), (0x53c964, 0x0320f809, 'ringnav_lyric_follow')),
         # show_player_face's bal to the lyric row builder (LYRIC_ROW_BUILDER, $t9 set before it), after
@@ -708,7 +710,7 @@ CALL_SITE_PURPOSES = {
     'HSCROLL_ONCE': 'a single pass holds its end',
     'TIMEZONES': 'the extra time zones',
     'BT_SERVICE': 'Bluetooth: Receive Audio off sends',
-    'STANDBY_UMOUNT': "Standby's unmount waits for the card",
+    'CARD_UMOUNTS': "Standby's and USB storage's unmount waits for the card",
     'NP_TICK': "Now Playing's update rests while dark",
     'LOCK_DARK_CALL': 'black under the next lock screen',
 }
@@ -725,6 +727,14 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
+    'glyph_cache_lookup': ('unported', "2.0.8: a cached glyph found without walking the cache (raster.c); V2.3's is at "
+                                       '0x6a8404, and its glyph_cache_add stamps the hits at 0x6a82bc'),
+    'lcd_mem_draw_glyph': ('unported', "2.0.8: a glyph inked a word at a time (raster.c); V2.3 has no such symbol"),
+    'blend_image_bgra8888_rgba8888': ('unported', "2.0.8: a picture blended without a call a pixel (raster.c); V2.3's is "
+                                                  'at 0x6bd7f4'),
+    'blend_image_bgra8888_bgra8888': ('unported', "2.0.8: as blend_image_bgra8888_rgba8888; V2.3's is at 0x6ba414"),
+    'dmr_mainscheduling': ('unported', "2.0.8: the DLNA receiver's stop on a lost link, on a worker (netservice.c); V2.3 "
+                                       'has no such symbol, and its dmrStopService is at 0x4f15c4'),
     'toolsReplceQuote': ('unported', "2.0.4: a library query's quotes in one pass; V2.3's twin is at 0x5f1be8, its "
                                      "callers' buffer sizes not mapped"),
     'toolsFixId3ErrorCode': ('unported', "2.0.4: redundant tag text conversions skipped; V2.3's is at 0x5f05e0 and "
@@ -920,7 +930,7 @@ M1PLUS_PORTS = {
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
-# 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; STANDBY_UMOUNT and card apps
+# 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; CARD_UMOUNTS and card apps
 # without root, CARD_MOUNT_M1PLUS below, are ported; the A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
 # Receive Audio row BTRECEIVE stays unset, so bluealsa starts as the Q2's with Receive Audio on):
 #   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000 (V2.3 nothing past 0xa15738);
@@ -959,6 +969,16 @@ M1PLUS_PORTS = {
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
 #     the same file as V1.39's;
 #   rewrite_pseudo, pseudo_inodes and pdr_span: build.py's own repack of root.pseudo; m1plus.build has its own.
+# 2.0.8's (glyph_cache_lookup, lcd_mem_draw_glyph, the two blend_image_bgra8888 hooks and dmr_mainscheduling are unported
+# above; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
+#   GLYPH_ADDED and PIXEL_LEAVES: raster.c's, left out with its hooks (M1PLUS_UNPORTED_SOURCES);
+#   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's library and queue speed-ups again,
+#     none of their code pinned on V2.3;
+#   TIDAL_HTTP: V2.3's three plain http requests are at 0x754400, 0x75475c and 0x754f28 (docs/m1plus-unported.md);
+#   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround:
+#     unported with their settings rows (docs/m1plus-unported.md);
+#   Q2WLAN and WLAN_ON, patch_msc_remove, the clock module's cs43131_shutdown: V1.39's kernel modules; the M1's are another SoC's;
+#   STARTUP (q2startup): Startup Screen is unported, so BOOT_HOOK and LOGO_HOOK find no BOOT_PICK and pass over it.
 # Card apps without root (1.9.1's a53d8769 and 5579051d, build.py APP_UID): V2.3 mounts the card as V1.32 does. Its mdev
 # script (SD_MOUNT: boot, a card put in, and Standby's resume, where the card drops out over into_standby's suspend and
 # the script mounts it again, as into_standby's toolsCheckMount wait shows), wifi_connect.sh, passwd and group hold the
@@ -1172,7 +1192,7 @@ M1PLUS_NAV_STANDINS = {
 # hooks stay unported.
 M1PLUS_UNPORTED_SOURCES = {
     'album_sort.c', 'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c', 'library_scan.c',
-    'record_sort.c', 'scan_subfolder.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
+    'raster.c', 'record_sort.c', 'scan_subfolder.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),

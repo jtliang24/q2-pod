@@ -1029,7 +1029,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         assert manifest['changed_assets'][path] == dict(original_sha256=sha(old), sha256=sha(new))
     assert read('rootfs.squashfs', 'usr/share/web/index.html').count(b'<title>Shanling M1 Plus</title>') == 1
     q2cgi = m1_q2cgi((ROOT/'assets/web/q2cgi').read_bytes())  # its firmware() guard on update.bin, update.bin.part
-    assert b'update.tar|' not in q2cgi and b'"$CARD/update.bin.part"' in q2cgi
+    assert b'update.tar|' not in q2cgi and b'for h in update.bin update.bin.part ' in q2cgi
     for path in CGIS:
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
         assert new == q2cgi and old != q2cgi, path
