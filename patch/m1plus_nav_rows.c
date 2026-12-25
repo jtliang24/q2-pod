@@ -46,8 +46,9 @@ void settings_row_rests(void *row, int settings) {
 
 /* A stock settings row as V2.3 builds them (playset's, 0x4a0fd8): a list_item_style list_item (64
  * high, the list's item height), a 40 px icon at 12,10, a 21 px srlabel_leftwhite21_style label at
- * 60,20 (no icon: at 12), and, opening a page, right_arrow at 295. The click is the row's. Returns
- * the label. */
+ * 60,20 (no icon: at 12), and, opening a page, right_arrow at 295. With no arrow the label ends at
+ * 308, where V2.3's trailing images end (a switch narrows it: list_toggle). The click is the row's.
+ * Returns the label. */
 widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, event_t *),
                         void *ctx, int w, int into) {
     (void)w;
@@ -55,7 +56,8 @@ widget_t *list_row_core(widget_t *view, const char *icon, int (*click)(void *, e
     widget_use_style(item, ROW_STYLE);
     if (click) widget_on(item, EVT_CLICK, click, ctx);
     if (icon) image_base_set_image(image_create(item, 12, 10, 40, 40), icon);
-    void *label = hscroll_label_create(item, icon ? 60 : 12, 20, into ? 220 : 240, 21);
+    int x = icon ? 60 : 12;
+    void *label = hscroll_label_create(item, x, 20, into ? 220 : SET_STOCK_TRAIL + 50 - x, 21);
     widget_use_style(label, ROW_LABEL_STYLE);
     /* The label rests on its start (only_focus, at offset 0), as Display's V2.3 rows
      * (m1plus_nav_display.c): a toggle's narrowed label or any long one stays put until its row is

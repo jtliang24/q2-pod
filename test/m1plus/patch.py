@@ -23737,7 +23737,7 @@ if is_m1plus:
     m,view=m1_page('audioset',NAMES['VIEW_PLAYSET'],'playset_page',sub=PLAY_RESUME)
     whole_pass(m,view,by_text(m,view,'Resume Songs: 120 min'),188); CONFIG.clear()
     m,view=m1_page('audioset',NAMES['VIEW_PLAYSET'],'playset_page',sub=PLAY_LIBRARY)
-    row=by_text(m,view,'Playlist View'); m.nodes[row_label(m,row)]['text']='Pinned App: Audiobookshelf'; whole_pass(m,view,row,208)
+    row=by_text(m,view,'Playlist View'); m.nodes[row_label(m,row)]['text']='Pinned App: Audiobookshelf'; whole_pass(m,view,row,216)
     m,view=m1_stock_list('display_page',['Brightness','Screen Off','Lock Screen','Atmosphere Lamp Settings'])
     stock=list(m.nodes[view]['children']); m.handlers[int(manifest['patch_symbols']['stock_display_trampoline'],16)]='stock_display'; m.nodes[view]['name']=NAMES['VIEW_DISPLAY']
     assert m.call(address=HOOKS['systemset_display_page_init'][0],args=(m.top,5,0,0),gap=0)==0; laid(m,view,'display_page')
@@ -23753,6 +23753,7 @@ if is_m1plus:
     m,view=m1_page('audioset',NAMES['VIEW_PLAYSET'],'playset_page',sub=PLAY_LIBRARY); row=by_text(m,view,'Playlist View'); t=row_label(m,row)
     for r in m.nodes[view]['children']:
         if any(m.nodes[c]['type']=='hscroll_label' for c in m.nodes[r]['children']): stock_label(m,row_label(m,r))
+    m.word(t+O['W_W'],208)  # a box "Cover Flow" is too long for, as a longer name's in the row's own
     scrolling(m); select(m,view,row); click=row_click(m,row)
     for _ in range(2):  # to List, which fits, and back
         assert m.call(address=click[0],args=(click[1],m.event,0,0),gap=0)==0
@@ -23789,6 +23790,21 @@ if is_m1plus:
                 assert c==labels[0] and only_focus(m,c)==1 and m.get(c+XOFF)==0, (hook,sub,m.nodes[c]['text'])
     CONFIG.clear()
     assert {'Scan Song Durations','Hide Duplicate Albums','Resume Songs: 120 min','Show Sample Rate','Enlarged Album Art'}<=set(too_long), too_long
+    passed()
+    # Three names that only just miss fitting show whole: a row with no switch or arrow ends its label where those end
+    fit=[]
+    for hook,view_name,window,sub,name,clicks in (
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_LIBRARY,'Playlist View: Cover Flow',0),
+            ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'Standby Limit: Standby Off',0),
+            ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'USB DAC Charging: Never',2)):  # Off, On, Never
+        m,view=m1_page(hook,view_name,window,sub=sub); row=by_text(m,view,name.split(':')[0]); t=row_label(m,row)
+        for _ in range(clicks):
+            f,ctx=row_click(m,row); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+        W=signed(m.get(t+O['W_W'])); fit.append((m.nodes[t]['text'],text_w(name),W))
+        assert m.nodes[t]['text']==name and not any(m.nodes[c].get('image') in ('switch_on','switch_off','right_arrow') for c in m.nodes[row]['children']), m.nodes[t]['text']
+    assert all(w+4<=W for _,w,W in fit), fit
+    assert [W for _,_,W in fit]==[216,274,274], fit
+    print('M1 names that now fit (name, text, box):',fit)
     passed()
     # Lists that aren't settings keep V2.3's cut: Streaming's card apps, the Library's rows, and any list with an item height
     for name,default,item_h in (('scroll_view_streamsset',O['LIB_PITCH'],O['LIB_PITCH']),('scroll_view',O['LIB_PITCH'],0),('scroll_view',SET['ROW'],O['LIB_PITCH'])):
