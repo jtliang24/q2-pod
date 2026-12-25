@@ -458,7 +458,7 @@ static int qm_run(const void *unused) {
         const unsigned char *o = qm_orders(&n, &now);
         void *held = o ? qm_record() : 0;
 #if M1PLUS
-        if (held) coverflow_sort_pick(o[qm.qm_action - 100], held);
+        if (held) coverflow_sort_pick(o[qm.qm_action - QA_CHOICE], held);
 #else
         if (held)
             (qm.qm_kind == QM_ALBUM ? album_order_pick

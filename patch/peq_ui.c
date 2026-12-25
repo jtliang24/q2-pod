@@ -336,7 +336,7 @@ static widget_t *row_dim(widget_t *view, int index, const char *text, const char
         theme_font(label, ROLE_TITLE, FONT_ROW); /* by its text */
         if (!i && flags & SMALL) widget_set_prop_int(label, "style:normal:font_size", 16);
     }
-    if (value && flags & LONG && !option) label = long_value(item, value, rh, 130, 316);
+    if (value && flags & LONG && !option) label = long_value(item, value, rh, 130, UI_W - 59);
     if (flags & INTO) row_into(item, rh);
     if (option) {
         widget_resize(fit(label), UI_W / 2 + 4 - ROW_X, rh);
