@@ -2254,6 +2254,18 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert words(0x4ef070, 1)[0] == 0x10000000 | ((stock_syms['loadLocalClassList'] - (0x4ef070 + 4)) >> 2) & 0xffff
     # SCAN_REFRESH: toolsLoadAllFile's bal toolsCheckItemExist, V1.32's word.
     assert bal(0x5f4168, 'toolsCheckItemExist') and stock_syms['toolsLoadAllFile'] < 0x5f4168
+    # library_scan.c's words, each read where V2.3 uses it: SHARED_DB in toolsInitDatabase's and toolsDatabaseCommit's
+    # sqlite3_exec, SCAN_PENDING in the commit and the insert (0x5f1d0c, bal'd from the walk), which counts SCAN_SONGS,
+    # commits at 100 songs (slti 0x64), sets SCAN_STOP to 2 on a full /mnt/data and stores REC_CREATED.
+    assert stock_syms['toolsInitDatabase'] < 0x5f1998 < stock_syms['toolsDatabaseCommit'] == 0x5f1b60 and stock_syms['toolsReplceQuote'] < 0x5f1d0c
+    assert words(0x5f1d0c, 1) == (0x3c1c0041,) and words(0x5f4194, 1)[0] == 0x04110000 | ((0x5f1d0c - (0x5f4194 + 4)) >> 2) & 0xffff
+    for name, uses in (('SHARED_DB', ((0x5f198c, 0x5f1998, 0x8e24f3e4), (0x5f1b8c, 0x5f1ba0, 0x8e04f3e4))),
+                       ('SCAN_PENDING', ((0x5f1b74, 0x5f1b84, 0x8e22f7f0), (0x5f2128, 0x5f212c, 0x8e22f7f0))),
+                       ('SCAN_SONGS', ((0x5f2234, 0x5f2240, 0x8c62f7f4),)),
+                       ('SCAN_STOP', ((0x5f22c0, 0x5f22c4, 0xa043f7f8), (0x5f4048, 0x5f404c, 0x8282f7f8)))):
+        for page, use, word_ in uses: assert got(page) + half(use) == m1plus_inc(name) and words(use, 1) == (word_,), name
+    assert m1plus_inc('REC_CREATED') == 0x50 and words(0x5f21a4, 1) == (0x8e020050,) and words(0x5f2254, 1) == (0x28420064,)
+    assert words(0x5f22b8, 1) == (0x24030002,)
     # FOLDER_NAME: the folder row's text (0x534a34, a PIC entry bal'd from 0x534d24, V1.32's 0x522304):
     # tk_snprintf at -0x57a0, tk_strncpy at -0x32b4 from V2.3's GOT base.
     def slot(offset): return struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP + offset))[0]

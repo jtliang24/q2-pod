@@ -6633,15 +6633,16 @@ if 'SCAN_REFRESH' in SITES:
         def __init__(self,patched=True,cue=False,valid=True,songs=1,title="New artist's tags",card_removed=False):
             super().__init__({'/m':["it's.flac"]},songs,patched=patched)
             self.valid=valid; self.cue=cue; self.title=title; self.reads=0; self.updates=[]
-            self.card_removed=card_removed
+            self.card_removed=card_removed; self.refused=None; self.free=1
             self.db=sqlite3.connect(':memory:')
             self.db.execute('create table songtable(id primary key,filename,fileurl,album,songer,style,name,composer,albumsonger,year,track,cd_num,time,time_end,time_create,Initial)')
             self.old=(7,"it's.flac","/m/it's.flac",'Old album','Old artist','Old genre','Old title','Old composer','Old album artist',1990,1,1,10 if cue else 0,20 if cue else 0,123,ord('O'))
             self.db.execute('insert into songtable values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',self.old)
             # Another CUE segment in the same file must keep its own tags.
             self.db.execute('insert into songtable values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(8,*self.old[1:12],30,40,456,ord('O')))
-            for n in ('taglib_file_new','taglib_file_tag','taglib_file_free','toolsGetMusicInfo','toolsUpdateDbTable','toolsTrimLeft','toolsTrimRight','toolsHanziToPinyin'):
+            for n in ('taglib_file_new','taglib_file_tag','taglib_file_free','toolsGetMusicInfo','sqlite3_exec','toolsGetFreeSpace','toolsTrimLeft','toolsTrimRight','toolsHanziToPinyin'):
                 self.handlers[syms[n]]='refresh:'+n
+            self.word(O['SHARED_DB'],123)  # tools_db_open's
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
             a,b,c,d=[u.reg_read(r) for r in REGS]
@@ -6667,8 +6668,11 @@ if 'SCAN_REFRESH' in SITES:
                         return
                     for off in (0,0x100,0x200,0x280,0x480,0x580): u.mem_write(b+off,(self.title if off==0x280 else "New artist's tags").encode()+b'\0')
                     for off,v in ((0x680,2026),(0x684,2),(0x688,3)): self.word(b+off,v)  # year, disc, track
-                elif name=='toolsUpdateDbTable':
-                    assert self.text(a)=='/mnt/data/database.db'; self.updates.append(self.text(b)); self.db.execute(self.text(b)); ret=1
+                elif name=='toolsGetFreeSpace': assert self.text(a)=='/mnt/data'; ret=self.free
+                elif name=='sqlite3_exec':  # on stock's own connection, in the batch scanSpecFolder commits at its end
+                    assert a==123; sql=self.text(b); self.updates.append(sql)
+                    if sql[:6]==self.refused: ret=1
+                    elif sql not in ('BEGIN;','COMMIT;'): self.db.execute(sql)
             else: return super().hook(u,address,size,unused)
             self.returns(ret)
         def rescan(self):
@@ -6681,7 +6685,16 @@ if 'SCAN_REFRESH' in SITES:
                 changed=patched and (cue or valid)
                 assert row==((7,*m.old[1:3],*(["CUE's tags" if cue else "New artist's tags"]*6),2026,3,2,*m.old[12:15],ord('C' if cue else 'N')) if changed else m.old),(patched,cue,valid,row)
                 assert m.db.execute('select * from songtable where id=8').fetchone()==(8,*m.old[1:12],30,40,456,ord('O'))
+                assert [q[:6] for q in m.updates]==['BEGIN;','update']*changed and m.get(O['SCAN_PENDING'])==changed
                 passed()
+    # The updates join stock's transaction of 100 songs: BEGIN only when none is open, COMMIT at the hundredth. One that
+    # fails leaves the shared connection, and the songs waiting in it, as they were. A full /mnt/data stops the scan.
+    for pending,free,want in ((1,1,['update']),(98,0,['update']),(99,1,['update','COMMIT']),(99,0,['update','COMMIT'])):
+        m=FolderTagsMachine(); m.word(O['SCAN_PENDING'],pending); m.free=free; assert m.rescan()==(want!=['update','COMMIT'] or free)
+        assert [q[:6] for q in m.updates]==want and m.get(O['SCAN_PENDING'])==(pending+1)%100 and m.u.mem_read(STOP,1)[0]==2*(pending==99 and not free),(pending,m.updates)
+    m=FolderTagsMachine(); m.word(O['SCAN_PENDING'],7); m.refused='update'; assert m.rescan()==1
+    assert [q[:6] for q in m.updates]==['update'] and m.get(O['SCAN_PENDING'])==7 and m.get(O['SHARED_DB'])==123 and m.get(SONGS)==1
+    assert m.db.execute('select * from songtable where id=7').fetchone()==m.old; passed()
     m=FolderTagsMachine(card_removed=True)
     assert m.rescan()==1 and m.reads==1 and not m.updates
     assert m.db.execute('select * from songtable where id=7').fetchone()==m.old

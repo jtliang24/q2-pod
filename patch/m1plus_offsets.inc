@@ -758,6 +758,7 @@ static inline int arc_out(int r, int y) {
 #define REC_DISC 0x40
 #define REC_CUE_START 0x48      /* a CUE track's start and end seconds, 0 otherwise */
 #define REC_CUE_END 0x4c
+#define REC_CREATED 0x50        /* songtable's time_create (toolsGetFileCreateTime) */
 /* A row's size: platformTypeRegister registers stSongInfo with 0x58 (0x5de3f0), as V1.32 does. */
 #define REC_SIZE 0x58
 /* libcstl 2.2.0's deque, as offsets.inc's: the same library file. Its element type's record: the size, then the name */
@@ -930,6 +931,12 @@ static inline int arc_out(int r, int y) {
 #define GAPLESS_SW "img_gapless9"
 #define SCAN_THREAD 0xa08154
 #define SCAN_DONE 0xa08150
+/* The tools* functions' shared connection (tools_db_open), and the scan's, as offsets.inc's: songs in
+ * the open transaction, songs so far and the stop byte (toolsGetUserStop: 1 Back, 2 /mnt/data full) */
+#define SHARED_DB 0xa0f3e4
+#define SCAN_PENDING 0xa0f7f0
+#define SCAN_SONGS 0xa0f7f4
+#define SCAN_STOP 0xa0f7f8
 #define SCAN_LISTING 0xa0f3e8 /* toolsLoadAllFile's deque of stSongInfo (made at 0x5e8f80) */
 #define BT_PAIRLIST 0xa088e0 /* stock pdeq_btpairlist (a symbol in V2.3) */
 #define BTLINKMAC 0xa088f0 /* readBtLinkMac's buffer (0x4d2b30: GOT page 0xa10000 - 0x7710) */
