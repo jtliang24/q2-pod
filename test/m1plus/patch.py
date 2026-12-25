@@ -11625,6 +11625,8 @@ if 'playermore_page_init' in HOOKS:
         assert not m.nodes[options].get('name') and m.nodes[label]['text']=='Song Options' and m.nodes[icon]['image']=='p_add'
         assert [m.get(label+O[k]) for k in ('W_X','W_W','W_H')]==[48,250,20] and m.handler(options,O['EVT_CLICK'])[1]==m.top
         assert [c[0] for c in m.calls if c[0]=='widget_layout']==['widget_layout'] and m.calls[-1][0]=='widget_layout'
+        # A hidden row takes no tap: it stays where V2.3 had it, over Speed's place and Download Album Lyrics' (TapMachine)
+        assert [k for k in s if not m.nodes[k].get('sensitive',1)]==[k for k in s if not m.nodes[k]['visible']]==[s[2],s[4],s[5]]
     assert len(kids)==O['PLAYMORE_COUNT']+1+is_m1plus and [k for k in kids if k!=row and (not is_m1plus or k!=kids[0])]==m.stock
     button=row if is_m1plus else m.nodes[row]['children'][0]
     icon,label=m.nodes[button]['children'][:2]
@@ -11646,7 +11648,7 @@ if 'playermore_page_init' in HOOKS:
     m=AlbumLyricsMachine(); assert len(m.more(2))==2 and seen(m,m.stock)==m.stock; passed()
     if is_m1plus:  # a playlist's cover played the queue: Delete would take the song from the Library
         m=AlbumLyricsMachine(); m.word(payload_syms['playback_loads'],3); m.word(payload_syms['cover_load'],3)
-        kids=m.more(); assert m.stock[6] not in seen(m,kids) and m.stock[3] in seen(m,kids); passed()
+        kids=m.more(); assert m.stock[6] not in seen(m,kids) and m.stock[3] in seen(m,kids) and m.nodes[m.stock[6]]['sensitive']==0; passed()
     def album_lyrics_page(**queue):
         m=AlbumLyricsMachine(**queue); row=m.more()[LYRICS_AT]; button=row if is_m1plus else m.nodes[row]['children'][0]; label=m.nodes[button]['children'][1]
         cue=m.song('Cue'); m.word(cue+O['REC_CUE_END'],90)
@@ -23992,6 +23994,7 @@ if is_m1plus:
             if name=='sleep:navigator_to_with_context': self.calls.append((name[6:],a,b)); return self.returns(0)
             if name=='sleep:navigator_back': self.calls.append(('navigator_back',)); return self.returns(0)
             super().hook(u,address,size,unused)
+        def stock_rows(self): return [self.entry(0) for _ in range(2)]
         def open(self,ctx=0):
             """powermanager_page.bin's tree as V2.3's init leaves it, then the init's hook."""
             N=self.node
@@ -24003,7 +24006,7 @@ if is_m1plus:
             self.times=N('view','view_selectors',[self.hour,self.min],visible=on)
             self.switch=N('list_item','listitem_sleep',[N('hscroll_label','scrlabel_sleep'),N('image','imgswitch_sleep')])
             self.sleep=N('view','view_sleep',[nav(0),self.switch,self.times])
-            self.stock=[self.entry(0) for _ in range(2)]
+            self.stock=self.stock_rows()
             self.list=N('scroll_view',NAMES['VIEW_POWER'],list(self.stock))
             self.standby=N('view','view_standby',[nav(1),N('list_view','standby_listview',[self.list])])
             self.pager=N('slide_view','slide_view',[self.sleep,self.standby],value=0)
@@ -24087,6 +24090,55 @@ if is_m1plus:
     assert p.left()==(1,600) and '_edit_field' not in p.nodes[p.top]
     p.rounded=[]; p.paint(p.hour); assert not p.rounded
     p.word(p.min+O['SELECTOR_INDEX'],25); p.emit(p.min,O['EVT_VALUE_CHANGED']); assert p.left()==(1,1500); passed()
+    # V2.3 hides Auto-shutdown's minutes while it is off, and Auto-standby's note, and AWTK's hit test (0x6789d4) takes the
+    # list's last enabled and sensitive child at the point, hidden or not. The mock has no layout, so place() stands in for
+    # AWTK's: the rows that show, one under another, a hidden one left where it was, here its place in V2.3's own list. V2.3's
+    # row callbacks run here, and what they show and hide (0x4a9d04).
+    class TapMachine(SleepMachine):
+        ROWS=(0x4aa224,0x4aa0cc,0x4aa714,0x4aa6b0,0x4aa64c,0x4aa5e8)
+        def __init__(self,mode=0):
+            super().__init__(); self.word(syms['g_savepower_mode'],mode); self.byte(syms['g_standbyflag'],0); self.asked=0
+            self.mock('reset_poweroptions_timer',prefix='sleep:')
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='sleep:reset_poweroptions_timer': return self.returns(0)
+            if name=='sleep:navigator_to_with_context' and self.text(u.reg_read(REGS[0]))=='dialog/confirminfo_dialog':
+                self.asked+=1; return self.returns(10)
+            super().hook(u,address,size,unused)
+        def stock_rows(self):
+            on=self.mode()>0; rows=[]
+            for i in range(7):
+                kids=[self.node('hscroll_label',text=('Auto-standby','Auto-shutdown','1min','3min','5min','10min','note')[i])]
+                if i<6: kids.append(self.node('image',('imgswitch_standby','imgswitch_saver')[i] if i<2 else f'standby_imgchoice{i-1}'))
+                w=self.node('list_item',f'standby_listitem{i}',kids,visible=int(i<2 or on and i<6)); rows.append(w)
+                if i<6: self.nodes[w]['handlers']=[(O['EVT_CLICK'],self.ROWS[i],0)]
+            return rows
+        def open(self):
+            self.tops={}; super().open(); self.nodes[self.wm]={'type':'window_manager','children':[self.top]}; self.tops={w:72*i for i,w in enumerate(self.stock)}
+            for w in self.stock[:6]: self.nodes[w]['handlers']=[(t,f,self.top) for t,f,_ in self.nodes[w]['handlers']]
+            return self
+        def mode(self): return self.get(syms['g_savepower_mode'])
+        def place(self):
+            shown=[w for w in self.nodes[self.list]['children'] if self.nodes[w]['visible']]
+            self.tops.update((w,72*i) for i,w in enumerate(shown)); return shown
+        def row(self,name): return next(w for w,s in zip(self.nodes[self.list]['children'],self.rows()) if s and s.startswith(name))
+        def hit(self,row):
+            self.place(); y=self.tops[row]+36
+            return next(w for w in reversed(self.nodes[self.list]['children']) if self.nodes[w].get('sensitive',1) and self.tops[w]<=y<self.tops[w]+72)
+        def tap(self,name):
+            f,ctx=self.handler(self.hit(self.row(name)),O['EVT_CLICK']); self.call(address=f,args=(ctx,self.event,0,0),gap=0)
+    def misses(p): return [(p.nodes[p.nodes[r]['children'][0]].get('text'),p.nodes[p.nodes[p.hit(r)]['children'][0]].get('text')) for r in p.place() if p.hit(r)!=r]
+    for mode,count in ((0,0),(2,4)):
+        p=TapMachine(mode).open(); assert len(p.place())==len(p.nodes[p.list]['children'])-(5-count)
+        assert not misses(p),misses(p); passed()
+    p=TapMachine().open(); p.tap('Charge Limit'); assert [p.text(c[3]) for c in p.writes()]==['CHARGELIMIT'] and p.mode()==0 and not p.asked,p.writes(); passed()
+    # Auto-shutdown asks with Charge Limit on, then its minutes show and take their taps; off, they take none again, nor
+    # does the note once Auto-standby has shown it and hidden it.
+    p=TapMachine().open(); p.tap('Auto-shutdown'); assert p.asked==1 and p.mode()==1 and not misses(p)
+    for name,mode in (('10min',4),('3min',2),('1min',1),('5min',3)): p.tap(name); assert p.mode()==mode,(name,p.mode())
+    p.tap('Auto-shutdown'); assert p.asked==1 and p.mode()==0 and not misses(p)
+    p.tap('Auto-standby'); assert p.asked==2 and p.nodes[p.stock[6]]['visible'] and not misses(p)
+    p.tap('Auto-standby'); p.tap('Auto-shutdown'); assert p.asked==3 and p.mode()==1 and not p.nodes[p.stock[6]]['visible'] and not misses(p); passed()
 # Standby limit (its alarm with the power poll's tests): with Auto-standby on, each click steps to the next
 # limit, then Off. Off, a click only toasts (test/fw/test_nav_painters.py).
 class AutoStandby(QueueMachine):

@@ -36,11 +36,14 @@ int ringnav_playermore(void *win, void *ctx) {
     if (!view || widget_count_children(view) != PLAYMORE_COUNT) return result;
     int local = qm_local_queue();
     if (local) {
-        static const unsigned char hide[] = { PLAYMORE_PLAYLIST, PLAYMORE_ALBUM, PLAYMORE_ARTIST };
-        for (unsigned i = 0; i < sizeof hide; ++i)
-            widget_set_visible(widget_get_child(view, hide[i]), 0, 0);
-        if (coverflow_playlist_queue())
-            widget_set_visible(widget_get_child(view, PLAYMORE_DELETE), 0, 0);
+        static const unsigned char hide[] = { PLAYMORE_PLAYLIST, PLAYMORE_ALBUM, PLAYMORE_ARTIST,
+                                              PLAYMORE_DELETE };
+        unsigned hides = sizeof hide - !coverflow_playlist_queue();
+        for (unsigned i = 0; i < hides; ++i) {
+            void *row = widget_get_child(view, hide[i]);
+            widget_set_visible(row, 0, 0);
+            widget_set_sensitive(row, 0); /* or it takes its old place's taps */
+        }
         qm_more_row(win, view, 0);
     }
     if (al_playing()) {

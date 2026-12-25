@@ -28,12 +28,29 @@ static int power_switch_allowed(widget_t *win, int shutdown) {
     return 0;
 }
 
+/* V2.3's hidden rows (Auto-shutdown's minutes, Auto-standby's note) keep the places they last had,
+ * now under the rows added above them, and AWTK gives a tap to a hidden widget too, the list's last
+ * child first: only the rows that show take one. */
+static void power_taps(widget_t *win) {
+    widget_t *view = widget_lookup(win, VIEW_POWER, 1);
+    for (unsigned i = view ? widget_count_children(view) : 0; i--;) {
+        widget_t *row = widget_get_child(view, i);
+        widget_set_sensitive(row, widget_get_visible(row));
+    }
+}
+
 int ringnav_m1_standby_row(widget_t *win, event_t *event) {
-    return power_switch_allowed(win, 0) ? stock_standby_row_trampoline(win, event) : 0;
+    if (!power_switch_allowed(win, 0)) return 0;
+    int result = stock_standby_row_trampoline(win, event);
+    power_taps(win);
+    return result;
 }
 
 int ringnav_m1_shutdown_row(widget_t *win, event_t *event) {
-    return power_switch_allowed(win, 1) ? stock_shutdown_row_trampoline(win, event) : 0;
+    if (!power_switch_allowed(win, 1)) return 0;
+    int result = stock_shutdown_row_trampoline(win, event);
+    power_taps(win);
+    return result;
 }
 
 /* The Sleep Timer, V2.3's Idle page opened over Power or Home in its other form: the init's ctx
@@ -114,6 +131,7 @@ int ringnav_powermanager(widget_t *win, void *ctx) {
     boot_row(view);
     for (unsigned k = 0, n = widget_count_children(view); stock + k < n; ++k)
         widget_restack(widget_get_child(view, stock + k), k);
+    power_taps(win);
     return result;
 }
 #endif
