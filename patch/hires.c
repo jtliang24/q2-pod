@@ -21,7 +21,7 @@ int hires_open(void *ctx, event_t *event) {
     widget_t *wm = window_manager(), *before = window_manager_get_top_window(wm);
     hires_active = 1;
     if (view == 2)
-        navigator_to_with_context("localmusic/allmusic_page", (void *)0xf002);
+        navigator_to_with_context(LOCAL_UI "allmusic_page", (void *)0xf002);
     else
         shortcut_open(SHORTCUT_ARTISTS + view, 0, ctx, event); /* Home's Artists, then Albums */
     widget_t *page = window_manager_get_top_window(wm);
