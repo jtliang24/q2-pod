@@ -103,7 +103,7 @@ def boot_check(s90play=None):
     """S90play's dual boot under the host sh, with stand-in programs: build.py's BOOT_HOOK, or a
     built rootfs's whole S90play (its dbus start stubbed), run as init runs it."""
     import os, subprocess, tempfile, pathlib, shutil, time
-    from build import BOOT_HOOK, WHEEL_LOG_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF, BOOT_GIF, BOOT_GIF_FILE, BOOT_GIF_FRAME_MS, BOOT_GIF_GIF_MS, BOOT_GIF_MARGIN_MS
+    from build import BOOT_HOOK, WHEEL_LOG_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF, BOOT_PICK, BOOT_CLIP_MS, STARTUP
     with tempfile.TemporaryDirectory(prefix='q2-boot-') as tmp:
         r = pathlib.Path(tmp)
         def host(hook):
@@ -113,18 +113,19 @@ def boot_check(s90play=None):
                 assert script.count(stubs[0]) == 1, 'S90play: no dbus start'
                 for stub in stubs: script = script.replace(stub, ':')
                 script = script.replace('/bin/mkdir', 'mkdir').replace('/var/run/', f'{r}/var/run/')
-            for old in ('/mnt/', '/tmp/mmc_add', TAKEOVER_FLAG, '/usr/bin/q2boot', '/usr/bin/display_logo', '/usr/bin/q2mpris', '/tmp/q2-bt', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
+            for old in ('/mnt/', '/tmp/mmc_add', TAKEOVER_FLAG, '/usr/bin/q2boot', '/'+STARTUP, '/usr/bin/display_logo', '/usr/bin/q2mpris', '/tmp/q2-bt', '/release/bin/demo', '/proc/mounts', '/tmp/q2-demo.log',
                         '/tmp/q2-scan-file', '/tmp/q2-scan.log', '/tmp/q2-art-file', '/tmp/q2-art.log', '/tmp/rtk_init_success', '/tmp/bt_startup'):
                 script = script.replace(old, f'{r}{old}')
             script = script.replace('usleep 200000\n', ':\n').replace('usleep 500000', ':')
-            # The test stands in for ffmpeg and shortens the watchdog's wait. Its kill
-            # targets only the launched player and watchdog.
-            assert script.count('/usr/bin/ffmpeg -nostdin') == 2
-            script = script.replace('/usr/bin/ffmpeg -nostdin', f'{r}/usr/bin/ffmpeg -nostdin')
-            script = script.replace(f'+{BOOT_GIF_MARGIN_MS}))', '+500))')
-            script = script.replace(f'b={BOOT_GIF_GIF_MS}', 'b=500')
+            # Use the same watchdog as S90play, shortened for this test.
+            assert 5000 < BOOT_CLIP_MS <= 7000
+            timeout = f'usleep {BOOT_CLIP_MS * 1000}; kill -9 $p'
+            assert script.count(timeout) == 1
+            script = script.replace(timeout, 'usleep 800000; kill -9 $p')
             assert script.count('echo 1 > /proc/sys/kernel/print-fatal-signals\n') == 1  # the PC's is left alone
             script = script.replace('/proc/sys/kernel/print-fatal-signals', f'{r}/fatal-signals')
+            assert script.count('/proc/sys/') == script.count('/proc/sys/vm/') == 1
+            script = script.replace('/proc/sys/vm/', f'{r}/vm-')
             # demo's stderr file, and its cap's minute: one pass here while {r}/minute exists
             script = script.replace('/tmp/q2-demo.err', f'{r}/tmp/q2-demo.err')
             # a --dev log's own tmpfs (build.py LOG_HOOK): capfs stands in for mount, failing unless {r}/capfs-ok exists
@@ -152,9 +153,12 @@ def boot_check(s90play=None):
             return script
         # a --dev build's whole S90play runs here with its demo loop as a release build's; its LOG_HOOK runs below
         release_log, dev_log = map(m1_boot_without_publisher, LOG_HOOK) if s90play else LOG_HOOK
-        script = host((s90play or BOOT_HOOK[1]).replace(dev_log, release_log))
+        script = host((s90play or BOOT_HOOK[1]).replace(dev_log, release_log)
+                      .replace(b'usleep 200000\n', b'card\n'))  # Boot to's wait for the card: bin/card for each 0.2 s
         for d in ('proc', 'mnt/data', 'mnt/mmc/.rockbox', 'tmp', 'usr/bin', 'release/bin', 'bin'): (r/d).mkdir(parents=True)
         def exe(path, body): (r/path).write_text('#!/bin/sh\n' + body + '\n'); (r/path).chmod(0o755)
+        exe('bin/card', ':')
+        exe('bin/sync', f'echo >> {r}/syncs')  # not the PC's
         exe('bin/usleep', 'sleep $(printf %d.%06d $(($1/1000000)) $(($1%1000000)))')  # the bound's only one left: microseconds as seconds
         # Real host processes/GPIO must never be touched. A failed stand-in also checks that cleanup
         # cannot prevent demo from starting; reset observes whether both stale readiness files are gone.
@@ -229,7 +233,12 @@ def boot_check(s90play=None):
         assert boot(False, False) == ([str(beat), 'demo'], 'beat')
         (r/'proc/mounts').write_text(f'/dev/mmcblk0p1 {r}/mnt/mmc vfat rw 0 0\n')
         nested = r/'mnt/mmc/.q2/apps/beat'
-        assert boot(False, False) == ([str(nested), 'demo'], 'beat') and not beat.exists()
+        exe(beat/'q2-beat', f'[ "$PWD" = "$Q2_APP_DIR" ] && wc -l < {r}/syncs >> {r}/started && pwd >> {r}/ran; exit 0')
+        for _ in range(2):  # the folder's new name is on the card before the app runs, once
+            (r/'syncs').write_text('')
+            assert boot(False, False) == ([str(nested), 'demo'], 'beat') and not beat.exists()
+        moved, there = map(int, (r/'started').read_text().split())
+        assert moved == there + 1, (moved, there)
         beat.mkdir()
         exe(beat/'q2-beat', f'pwd >> {r}/ran')
         (beat/'q2app').write_text('takeover=1\n')
@@ -239,6 +248,29 @@ def boot_check(s90play=None):
         (r/'proc/mounts').write_text('')
         shutil.rmtree(beat)
         target.unlink()
+        # The card's marker with nothing mounted yet (stock's script makes it at the whole disk's event): Boot to's app
+        # is waited for until the mount, 15 times at most, and a mounted card isn't
+        card, slot, waits, mounted = launcher.parent, r/'slot', r/'waits', f'/dev/mmcblk0p1 {r}/mnt/mmc vfat rw 0 0\n'
+        (r/'tmp/mmc_add').write_text(''); target.write_text('rockbox')
+        for mount_at, runs, waited in ((3, True, 3), (15, True, 15), (16, False, 15)):
+            exe(launcher, f'pwd >> {r}/ran; exit 0'); manifest.write_text('takeover=1\n'); launcher.rename(launcher.with_name('later'))
+            waits.write_text(''); (r/'proc/mounts').write_text('')
+            exe('bin/card', f'echo >> {waits}; [ $(wc -l < {waits}) -eq {mount_at} ] || exit 0; mv {card}/later {launcher}; '
+                            f'echo "{mounted.strip()}" > {r}/proc/mounts')
+            (r/'ran').write_text(''); shortcuts.write_text('0\n'); (r/'code').write_text('0\n')
+            subprocess.run(['sh', '-c', script, 'S90play', 'start'], check=True, env=dict(os.environ, PATH=f'{r}/bin:' + os.environ['PATH']))
+            assert (r/'ran').read_text().split() == (rockbox if runs else ['demo']), mount_at
+            assert len(waits.read_text()) == waited, mount_at
+            (card/'later').unlink(missing_ok=True)
+        waits.write_text(''); (r/'proc/mounts').write_text(mounted)
+        assert boot(False, True, 1) == (rockbox, 'rockbox') and not waits.read_text()
+        # A card gone read-only: its log can't be opened (a folder in its place stands in), and the app runs without it
+        app_log = launcher.with_name('q2-rockbox.log')
+        app_log.unlink(); app_log.mkdir()
+        assert boot(False, True, 1) == (rockbox, 'rockbox')
+        target.unlink()
+        assert boot(True, True, 81, 1) == (['demo', *rockbox], False) and not any(app_log.iterdir())
+        app_log.rmdir(); exe('bin/card', ':'); (r/'tmp/mmc_add').unlink(); (r/'proc/mounts').write_text('')
         # a takeover app's row: the app, then Q2 Pod again, as often as it is taken; the flag is gone after
         assert boot(True, True, 81, 1) == (['demo', *rockbox], False)
         assert (r/'mnt/mmc/.rockbox/q2-rockbox.log').read_text() == 'exit 81\n'  # the launcher's log, beside it
@@ -267,48 +299,39 @@ def boot_check(s90play=None):
         assert order(True, True) == ['demo']                    # Play/Pause held
         target.write_text('q2pod'); assert order(False, True) == ['demo']; target.unlink()
         assert all(marker.exists() for marker in ready)  # no actual Rockbox execution: leave Bluetooth alone
-        # The GIF and a legacy JPEG slot each use one ffmpeg process before boot.
-        mark, video_pid = pathlib.Path(f'{r}{BOOT_GIF}'), r/'video.pid'
-        exe('usr/bin/ffmpeg', f"""
-while [ "$1" != -i ]; do shift; done
-shift
-echo video:${{1##*/}} >> {r}/order
-if [ -e {r}/hang ]; then echo $$ > {video_pid}; exec sleep 30; fi
-""")
-        slot = pathlib.Path(f'{r}{BOOT_GIF}-b')
-        slot.mkdir()
-        (slot/'001.jpg').write_bytes(b'')
-        assert order(False, True) == ['demo'] and not mark.exists()
-        mark.write_text('b\nwave.gif')
-        shown = ['video:%03d.jpg']
-        assert order(False, False) == [*shown, 'demo']
-        (slot/BOOT_GIF_FILE).write_bytes(b'')
-        shown = [f'video:{BOOT_GIF_FILE}']
-        target.write_text('rockbox')
-        assert order(False, True, 1) == [*shown, *session]
-        assert order(True, True) == [*shown, 'demo']
-        # Reduce Motion (config.ini's REDUCEMOTION=1 alone): nothing of it, and Play/Pause held is read as with no GIF
-        for line, plays in (('REDUCEMOTION=1', False), ('REDUCEMOTION=0', True), ('#REDUCEMOTION=1', True), ('REDUCEMOTION=10', True)):
-            was = saved_config; saved_config = was + f'{line}\nNPANIM=1\n'.encode(); config.write_bytes(saved_config)
-            assert order(False, True, 1) == [*(shown if plays else []), *session], line
-            assert order(True, True) == [*(shown if plays else []), 'demo'], line
-            config.write_bytes(was); saved_config = was
-        config.unlink(); saved_config = None                      # no config.ini yet: as off
-        assert order(False, True, 1) == [*shown, *session]
-        saved_config = was; config.write_bytes(was)
-        for bad in ('c\nwave.gif', '../x\n', ''):
+        # Only the marked slot's MP4 starts q2startup. A still needs no player.
+        mark, pid = pathlib.Path(f'{r}{BOOT_PICK}'), r/'player.pid'
+        clip = pathlib.Path(f'{mark}-b.mp4')
+        exe(STARTUP, f'echo "$1" >> {r}/order; grep -q hang "$1" && echo $$ > {pid} && exec sleep 30; exit 0')
+        clip.write_bytes(b'clip')
+        (r/'mnt/data/boot-gif').write_text('b\nold.gif')
+        assert order(False, True) == ['demo']
+        for bad in ('a\nstill.jpg', 'c\nbad.mp4', '../b\n', ''):
             mark.write_text(bad)
-            assert order(False, True, 1) == session
-        mark.write_text('b\nwave.gif')
-        (r/'hang').touch()
+            assert order(False, True) == ['demo']
+        mark.write_text('b\nwave.mp4')
+        assert order(False, False) == [str(clip), 'demo']
+        target.write_text('rockbox')
+        assert order(False, True, 1) == [str(clip), *session]
+        assert order(False, True, 1, q2boot=f'[ -e {r}/released ] && exit 1; touch {r}/released; exit 0') == [str(clip), 'demo']
+        (r/'released').unlink()
+        for line, plays in (('REDUCEMOTION=1', False), ('REDUCEMOTION=0', True), ('#REDUCEMOTION=1', True), ('REDUCEMOTION=10', True)):
+            was = saved_config
+            saved_config = was + f'{line}\nNPANIM=1\n'.encode()
+            config.write_bytes(saved_config)
+            assert order(False, True, 1) == [*([str(clip)] if plays else []), *session], line
+            assert order(True, True) == [*([str(clip)] if plays else []), 'demo'], line
+            config.write_bytes(was)
+            saved_config = was
+        clip.write_bytes(b'hang')
         started = time.monotonic()
-        assert order(False, True, 1) == [*shown, *session]
-        assert 0.45 <= time.monotonic() - started < 5
-        assert subprocess.run(['kill', '-0', video_pid.read_text().strip()], capture_output=True).returncode
-        (r/'hang').unlink()
+        assert order(False, True, 1) == [str(clip), *session]
+        assert 0.75 <= time.monotonic() - started < 2.5
+        assert subprocess.run(['kill', '-0', pid.read_text().strip()], capture_output=True).returncode
+        exe(STARTUP, 'exit 1')
+        assert order(False, True, 1) == session
         mark.unlink()
         target.unlink()
-        shutil.rmtree(slot)
         (r/'bt-fail').touch()
         for held, shortcut_count in ((False, 0), (True, 1)):
             target.write_text('rockbox')  # power-on's Rockbox, or a takeover's
@@ -345,9 +368,11 @@ if [ -e {r}/hang ]; then echo $$ > {video_pid}; exec sleep 30; fi
         assert card() == [fourth, third, second]  # two kept before the newest, the oldest dropped
         boot(True, False, status=0); assert card() == [fourth, third, second]  # nothing new: nothing moves
         # a full card: the copy fails, so nothing moves and the log stays on /mnt/data for the next boot
-        fifth = crashed(140); exe('bin/cp', 'exit 1')
+        # and the part that did fit goes, not to hold the card's last space
+        fifth = crashed(140); exe('bin/cp', 'for f; do :; done; printf part > "$f"; exit 1')
         boot(True, False, status=0); assert card() == [fourth, third, second] and crash.read_text() == fifth
-        (r/'bin/cp').unlink(); copy.with_name('q2-crash.log.new').unlink(missing_ok=True)
+        assert not copy.with_name('q2-crash.log.new').exists()
+        (r/'bin/cp').unlink()
         boot(True, False, status=0); assert card() == [fifth, fourth, third] and not crash.exists()
         for f in logs: f.unlink()
         out, cp = logged(139, False)
@@ -380,6 +405,8 @@ if [ -e {r}/hang ]; then echo $$ > {video_pid}; exec sleep 30; fi
         exe('release/bin/demo', 'i=0; while [ $i -lt 70 ]; do i=$((i+1)); echo "err $i" >&2; done; ' + demo)
         err.unlink(missing_ok=True); out, cp = logged(137, False)
         assert (r/'fatal-signals').read_text() == '1\n'  # the kernel logs a fatal signal's registers, for the dmesg tail
+        assert {p.name: p.read_text() for p in r.glob('vm-*')} == {
+            'vm-dirty_background_bytes': '2097152\n', 'vm-dirty_bytes': '8388608\n', 'vm-watermark_boost_factor': '0\n'}
         lines = out.split('== stderr\n')[1].splitlines()
         assert len(lines) == 60 and lines[0] == 'err 11' and lines[-1] == 'err 70' and err.read_text() == noise
         out, cp = logged(137, False)
@@ -469,7 +496,7 @@ def logo_check(s11logo=None):
     """S11logo_display_shell's splash choice under the host sh: build.py's LOGO_HOOK, or a built
     rootfs's whole script (its /dev/fb0 wait and ROTATEMODE choice included)."""
     import subprocess, tempfile, pathlib
-    from build import LOGO_HOOK, LOGO, LOGO_LIGHT, TIMEZONES
+    from build import LOGO_HOOK, LOGO, LOGO_LIGHT, TIMEZONES, BOOT_PICK
     with tempfile.TemporaryDirectory(prefix='q2-logo-') as tmp:
         tmp = pathlib.Path(tmp)
         user, config, dark, light = tmp/'boot-logo.jpg', tmp/'config.ini', tmp/'logo.jpg', tmp/'logo-light.jpg'
@@ -502,6 +529,21 @@ def logo_check(s11logo=None):
         user.write_bytes(b'')
         assert shown() == str(user)
         assert shown(ipod='[IPOD]\nLIGHT=1\n') == str(user)  # the card's logo wins in either mode
+        mark = tmp/pathlib.Path(BOOT_PICK).name
+        image, clip = pathlib.Path(f'{mark}-a.jpg'), pathlib.Path(f'{mark}-a.mp4')
+        image.write_bytes(b'picture')
+        assert shown() == str(user)  # incomplete pick
+        mark.write_text('a\nsky.jpg')
+        assert shown() == str(image)
+        assert shown(ipod='REDUCEMOTION=1\n') == str(image)  # stills stay visible
+        clip.write_bytes(b'clip')
+        mark.write_text('a\nwave.mp4')
+        assert shown(ipod='REDUCEMOTION=1\n') == str(user)  # skip the first frame too
+        assert shown(ipod='REDUCEMOTION=0\n') == str(image)
+        image.unlink()
+        assert shown() == str(user)
+        mark.unlink()
+
         user.unlink()
         config.write_text('[IPOD]\nLIGHT=2\n')
         assert at('0659') == str(dark) and at('0700') == str(light) and at('1859') == str(light) and at('1900') == str(dark)
@@ -1214,6 +1256,8 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert read('rootfs.squashfs', xx+'local_apps.png') == read('rootfs.squashfs', xx+'stream_app.png')
     assert struct.unpack('>II', read('rootfs.squashfs', xx+'local_apps.png')[16:24]) == (40,40)
     assert read('rootfs.squashfs', xx+'local_store.png') == read('stock.squashfs', xx+'system_update.png')
+    files = subprocess.run(['unsquashfs', '-l', str(directory/'rootfs.squashfs')], check=True, capture_output=True, text=True).stdout.splitlines()
+    assert not {'squashfs-root/'+xx+name for name in ('store.png', 'store.list')} & set(files)  # the App Store fetches them
     # Every page m1plus_contexts.inc lets ringnav navigate is a window V2.3's assets name, as build.py
     # checks contexts.inc's against V1.32's.
     listing = subprocess.run(['unsquashfs', '-l', str(directory/'stock.squashfs')], capture_output=True, text=True).stdout
@@ -2432,7 +2476,7 @@ mount_check()
 
 def validate_assets(directory):
     import functools, json, re, struct, subprocess
-    from build import sha, run, fileoff, symbols, BLUEALSA, GRADIENT_LEAF, WM_PAINT_LEAF, QUEUE_LEAF, HELPER, HELPER_LIKE, BOOT, BOOT_HOOK, REMOTE, REMOTE_HOOK, LOG_HOOK, WHEEL_LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, LOGO_LIGHT, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, RTC_WRITE, RTC_READ, WIFI_LPS, HOOKS, WATCHDOG, WATCHDOG_SLEEP, DROP_CACHES, STREAM_POLL_CALLS, TIDAL_URL_COPY, DARK_POLLS, WHEEL_TS_READ, PDR
+    from build import sha, run, fileoff, symbols, BLUEALSA, GRADIENT_LEAF, WM_PAINT_LEAF, QUEUE_LEAF, HELPER, HELPER_LIKE, BOOT, BOOT_HOOK, REMOTE, REMOTE_HOOK, LOG_HOOK, WHEEL_LOG_HOOK, S90PLAY, S11LOGO, LOGO_HOOK, LOGO_LIGHT, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, RTC_WRITE, RTC_READ, WIFI_LPS, HOOKS, WATCHDOG, WATCHDOG_SLEEP, DROP_CACHES, STREAM_POLL_CALLS, CARD_UMOUNTS, TIDAL_URL_COPY, DARK_POLLS, WHEEL_TS_READ, PDR
     from ipod import (ART_PLACEHOLDERS, sized_art, AUDIT, TOOLBAR_SWITCHES, BOTTOM, CONFIRM, VOLUME, BIGCOVER, BC_ART, BC_TITLE_PAD, QUICK_SETTINGS, QS_TOP, QS_LABEL_GAP, QS_LABEL_H,
                       QS_LABEL_W, QS_ROW_GAP, QS_PITCH, QS_BAR, QS_TOUCH, QS_EDGE, QS_SUN, HOME_LABEL_END, HOME_LIST_W, HOME_TEXT_X, HOME_TOP, PITCH, ARTIST_PAGE, HOME_OURS, HOME_PAGE, HOME_ROWS, NAVBAR_ONLY, PLAYING_PAGE, SET_ROW, SET_ROWS, SET_TOP, UI_ASSETS,
                       NP_BAR, NP_TOUCH, NP_MARGIN, NP_POS_X, NP_TOP, STATUS_BAR, STATUS_HIDDEN, STATUS_LEFT, STATUS_MARGIN, STATUS_RIGHT, CLOCK_MIN, CLOCK_TEXT, corner_inset, corner_x,
@@ -2489,7 +2533,10 @@ def validate_assets(directory):
     # language.c renames the capitals' first page:lower, which must be their one case key, the arrow (t9_layout), in
     # both keyboards: kb_default_t9.bin has T9_PAGES' pages alone, kb_kana.bin (a Japanese pack's) is its tree and
     # root name with the kana pages after them
-    from build import KANA_UI, T9_KANA, T9_PAGES
+    from build import KANA_UI, KEYBOARDS, T9_KANA, T9_PAGES
+    stock_keyboard = read('stock.squashfs', ui+'kb_default_t9.bin')
+    for name in KEYBOARDS:
+        assert read('rootfs.squashfs', ui+name) == english_ui(name, stock_keyboard), name
     t9, kana = (decode(read('rootfs.squashfs', ui+rel)) for rel in ('kb_default_t9.bin', KANA_UI))
     assert [page[2]['name'] for page in t9[3][1][3]] == list(T9_PAGES)
     assert [page[2]['name'] for page in kana[3][1][3][len(T9_PAGES):]] == list(T9_KANA)
@@ -2518,6 +2565,12 @@ def validate_assets(directory):
     # Library's Apps and App Store rows: the card app's 52 px square disc, stock's System Update icon
     assert read('rootfs.squashfs', xx+'local_apps.png') == (ROOT/'assets/icons/stream_app.png').read_bytes()
     assert read('rootfs.squashfs', xx+'local_store.png') == read('stock.squashfs', xx+'system_update.png')
+    # The Store ships the credits. Check the published sheet's fallback and every listed square.
+    art = ROOT/'assets/icons'
+    assert read('rootfs.squashfs', xx+'store-NOTICE.txt') == (art/'store-NOTICE.txt').read_bytes()
+    count = len((art/'store.list').read_bytes().splitlines())  # one per repo, plus the fallback in place of the digest
+    visible = imagemagick('png:-', '-crop', '40x40', '-alpha', 'extract', '-format', '%[fx:maxima] ', 'info:', data=(art/'store.png').read_bytes())
+    assert visible.split()[:count] == [b'1'] * count
     # Now Playing's heart: the rating fill (ratings.c) cuts play_fav's rows FAV_HEART_TOP for FAV_HEART_ROWS
     heart = imagemagick('png:-', '-format', '%@', 'info:', data=read('rootfs.squashfs', xx+'play_fav.png'))
     rows = {k: int(re.search(rf'#define {k} (\d+)', (ROOT/'patch/ratings.c').read_text())[1]) for k in ('FAV_HEART_TOP', 'FAV_HEART_ROWS')}
@@ -2530,6 +2583,7 @@ def validate_assets(directory):
         assert read('rootfs.squashfs', xx+name) == (ROOT/'assets/icons'/name).read_bytes(), name
     for name in STOCK_NAMED_ICONS:  # stock V1.39's Album Wall card icons have Cover Flow's names: ours take their place
         assert name in ICONS and changed[xx+name] == dict(original_sha256=sha(read('stock.squashfs', xx+name)), sha256=sha((ROOT/'assets/icons'/name).read_bytes()))
+    from build import DAC_LOADER, DAC_NO_BOOST
     taglib_old, taglib_new = read('stock.squashfs', TAGLIB), read('rootfs.squashfs', TAGLIB)
     assert taglib_new == patch_id3_frames(taglib_old)
     assert changed[TAGLIB] == dict(original_sha256=sha(taglib_old), sha256=sha(taglib_new))
@@ -2560,7 +2614,7 @@ def validate_assets(directory):
     assert [table[k] for k, _, _ in LABELS] == [v for _, _, v in LABELS] and table[b'powerm_sleep'] == b'Sleep Timer'
     # Settings icons: the audited 52px artwork, packaged as SET_ICON RGBA with the same transparency
     # and, on a plain background, the same average colour. Minimal greys them
-    # as they load (navigation.c ringnav_image_add: every disc MINIMAL_CHEVRON, glyphs white).
+    # as they load (theme_images.c ringnav_image_add: every disc MINIMAL_CHEVRON, glyphs white).
     def mean(png, bg):
         cmd = ['png:-', '-background', bg, '-flatten', '-format', '%[fx:mean.r],%[fx:mean.g],%[fx:mean.b]', 'info:']
         return [float(v) for v in imagemagick(*cmd, data=png).split(b',')]
@@ -2615,8 +2669,9 @@ def validate_assets(directory):
     assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
     assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
     letters = [u for lo, hi in STOCK_LETTERS for u in range(lo, hi + 1) if u not in old.getBestCmap()]
-    assert len(letters) == 94 and all(new['glyf'][new.getBestCmap()[u]].isComposite() for u in letters)
-    assert new['maxp'].numGlyphs == old['maxp'].numGlyphs + 94
+    assert len(letters) == 98 and set(map(ord, 'ȘșȚț')) <= set(letters)
+    assert all(new['glyf'][new.getBestCmap()[u]].isComposite() for u in letters)
+    assert new['maxp'].numGlyphs == old['maxp'].numGlyphs + len(letters)
     assert not any(hasattr(p, 'transform') for u in letters for p in new['glyf'][new.getBestCmap()[u]].components)
     assert all(new.reader[t] == old.reader[t] for t in old.reader.keys() if t not in ('cmap', 'head', 'glyf', 'loca', 'hmtx', 'hhea', 'maxp', 'post'))
     for t, grown in (('hhea', {'numberOfHMetrics'}), ('maxp', {'numGlyphs', 'maxComponentDepth', 'maxComponentElements', 'maxCompositeContours', 'maxCompositePoints'})):
@@ -3141,7 +3196,7 @@ def validate_assets(directory):
 if __name__ == '__main__':
     import argparse, json, pathlib, subprocess, tempfile
     from unittest.mock import patch
-    from build import build, run, sha
+    from build import build, check, run, sha
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('zip',type=pathlib.Path,nargs='?')
     ap.add_argument('--build', type=pathlib.Path)
@@ -3162,10 +3217,16 @@ if __name__ == '__main__':
             root=pathlib.Path(tmp)
             custom=root/"custom ' logo.jpg"
             custom.write_bytes(card_logo)
-            def change_source(*command):
-                if command[0]=='mksquashfs': custom.write_bytes(b'edited during compression')
-                return run(*command)
             a=root/"build ' a"
+            def change_source(*command):
+                if command[0]=='mksquashfs':
+                    custom.write_bytes(b'edited during compression')
+                    (a/'demo').rename(a/'demo.gone')  # a file it can't read stops it, not packed empty
+                    try: run(*command)
+                    except subprocess.CalledProcessError: pass
+                    else: check(False, 'mksquashfs packed a missing demo')
+                    (a/'demo.gone').rename(a/'demo')
+                return run(*command)
             with patch('build.run',side_effect=change_source), patch('m1plus.run',side_effect=change_source):
                 build(args.zip,a,custom)
             validate_assets(a)
