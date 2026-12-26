@@ -8635,3 +8635,35 @@ the release commit are `b969f213`.
 
 **Flash:** not before publishing, at the user's choice. Only docs differ from V0KXm, which passed its device check the same day. V0KXm takes any
 release's tag, so the M1 gets this one through Network update.
+
+## Upstream 2.0.9 sync
+
+2.0.9 isn't structural. Merged in `d5632715`, with upstream's side and the M1 lines kept as seams in `addon.c`, `coverflow_home.c`,
+`navigation.h`, `peq.h`, `settings.c`, `tools/build.py` and two test files.
+
+The follow-ups:
+
+- `968c1050`: **Refresh Cover Flow** leads Cover Flow's settings, as on the Q2. **Pinned App** offers All Apps, App Store and None before the
+  card's apps; Games is left out, as from Shortcut, and both open as full pages, as V2.3's Home has no list for them. Split Home's backdrop
+  takes `box_filter`'s new columns. `m1plus_typing.c` stands in for `typing.c`, and Shortcut Gesture's stereo choices stay off with it.
+- `1a924eb6`: the suite's own cases for Cover Flow's touch menu and automatic uploads.
+- `c68d38af`: 2.0.9 stops automatic uploads with Wi-Fi switched off (`g_wififlag`). The M1 build had no alias for V2.3's `wififlag`, so the
+  payload read a zero stub and would never have uploaded. The `patch` gate found it on `V0L3m`. No other line 2.0.9 adds reads a stub.
+
+The M1 gets these with the shared code: **Random Album** in Cover Flow's hold menu, more cover file names, holding **Shortcut** or **Pinned App**
+on Home to change it, Split Home keeping a cover the next song shares, Private Session keeping listens out of Most Played, and no uploads
+with Wi-Fi off.
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`101d3ee291f3`). V0L4m (`work/sync/2.0.9`, `update.bin`
+sha256 `e5305035…`) passed all 26 M1 gates from one build, `patch` with 3,013 scenarios. Not flashed.
+
+Against V0KXm (`work/unported/sfinal`), V0L4m changes 145 payload functions, adds 29 and removes 2 of 2,997. Its system image leaves
+430,080 bytes under the build's cap, and its payload 50,200 bytes under `SCRATCH`.
+
+The device checklist for the next flash:
+
+- Cover Flow: Random Album from a hold by key and by touch; an album whose cover is `front.jpg`; Refresh as the first row.
+- Home: hold Shortcut and Pinned App; pin All Apps and App Store, open each and go back; Split's cover across an album's songs, and a
+  change of cover, in dark and Light.
+- Private Session on for part of a song: Most Played doesn't count it.
+- The volume display over Now Playing, turned quickly both ways.

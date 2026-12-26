@@ -1,6 +1,6 @@
 # M1 Plus: unported features
 
-The upstream Q2 Pod features still unported or awaiting validation through the 2.0.8 sync, against the M1's stock V2.3.
+The upstream Q2 Pod features still unported or awaiting validation through the 2.0.9 sync, against the M1's stock V2.3.
 Each row has a status:
 
 - **Planned:** to be ported. Most have a known way in on M1 stock, or a check to make first. The Status column's addresses
@@ -52,7 +52,7 @@ to its [progress](m1plus-progress.md) section.
 | Bluetooth's Receive Audio row | 1.9.1 | `BT_SERVICE` (`c37ef8a9`) | Planned. Its two `getBtService` sites are in V2.3's `checkBluetoothStatus` (`0x4d6078`, `0x4d6310`), and `m1plus_nav_btrows.c` adds no row. The shared bluealsa patch and launcher still apply: they start bluealsa as the Q2 does with Receive Audio on, and the launcher passes `-p a2dp-sink` |
 | Held Next and Previous seek with the screen off | 1.9.1 | `side_seek.c` (`6f440c5a`) | Planned. `side_seek.c` builds for the M1 but returns at once there: V2.3's twin of `NP_KEY_LONG` isn't pinned (`b052a416`) |
 | Now Playing's forced update on a title change | 1.9.1 | `65a74b38`, `0382e009` | Planned. Reproduce a stale title first, and close this if there is none: the M1's own Now Playing page writes its labels (`np_write`) |
-| A card theme's widget rules on Now Playing and the lock screen | 1.9.1 | `card_theme.c`, `card_rules.c` (`e89cec82`) | Planned. With the Theme Store. A card theme's widget rules leave the M1's Now Playing and lock screen alone (`89057ed2`). Its accent, page colour, battery style and Home rows still apply |
+| A card theme's widget rules on Now Playing and the lock screen | 1.9.1, 2.0.9 | `card_theme.c`, `card_rules.c` (`e89cec82`), 2.0.9's `align`, `volume beside` and `volume font 0` (`725b5f14`, `37c634a8`) | Planned. With the Theme Store. A card theme's widget rules leave the M1's Now Playing and lock screen alone (`89057ed2`). Its accent, page colour, battery style and Home rows still apply |
 | Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork | 1.9.1 | `eaac85b0`, `fbebee75` | Ported; device check pending. Display's Cover Flow page has the three switches. Log Failed Artwork lists covers whose making was stopped, not ones refused for their size. To check, turn each by knob and touch, restart, and reopen Cover Flow with an album or a song held twice |
 | A key ending the dark idle | 1.9.1 | `DARK_IDLE_SLEEP_MS` 1000 (`e39f9287`) | Planned. Hook `main_loop_queue_event` (`0x65d118`). The M1 has no `QUEUE_LEAF`, and keeps 250 ms |
 | Build only: stock-call stubs, and zeroing `.pdr` in stock's other binaries | 1.9.1 | the stubs `99d35f4f`, `cf1e0a9c`; `.pdr` zeroing `2eb4894b` | Unplanned until rootfs space is short: the M1 zeroes the demo's `.pdr` alone and has 1.4 MB of rootfs above the floor. Portable, with its test changes |
@@ -140,6 +140,7 @@ to its [progress](m1plus-progress.md) section.
 | DAC Boost (+1 dB) | 2.0.8 | `DAC_HOOK`, `dac_no_boost` (`03c3851c`) | Unplanned: it is the Q2's CS43131 driver's, and the M1's DAC is an ES9069Q |
 | V1.39 CUE and suffix speedups | 2.0.8 | `CUE_MATCHES` (`fb77da54`), `LISTING_SUFFIXES` (`3a625385`), `SCAN_STRINGS` (`f75e3e5c`) | Unplanned: as the file listing's above. The release's sorted row references (`c8e3bfd9`) and queue tables (`83ea585f`) are shared code, which the M1 already runs |
 | The Wi-Fi chip off with Wi-Fi and Bluetooth off, the card reader's removal and the headphone clock wait | 2.0.8 | `Q2WLAN`, `patch_msc_remove`, `cs43131_shutdown` (`a89c421a`, `a40be55e`) | Unplanned: they change the Q2's kernel modules, and the M1's are another chip's |
+| Typing in a text field from a card app's keyboard | 2.0.9 | `typing.c`, `q2app`'s `typing=1`, caps word `typing` (`5080e611`) | Planned. With card apps' browsing words. `m1plus_typing.c` stands in for it. It needs V2.3's word for the Q2's `KEY_LOCKOUT`, and a check that V2.3's keyboard names its Backspace and Done keys the same |
 
 Ported since, and passed on the device:
 - Network Update, with its update notice, SHA-256 checks and resumable downloads, and the App Store's SHA-256 check of
