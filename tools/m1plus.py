@@ -1101,6 +1101,8 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_keylock_flag': 'keylock_flag',
     'g_keylock_mode': 'keylock_mode',
     'g_bluetoothflag': 'bluetoothflag',
+    # Wi-Fi's switch, which wifi_switch flips: automatic uploads stop with it off (scrobble_ui.c scrobble_auto, 2.0.9)
+    'g_wififlag': 'wififlag',
     'g_usblink_status': 'usblink_status',
     'g_equalizer_flag': 'equalizer_flag',
     'g_playcover_type': 'playcover_type',
@@ -1277,6 +1279,7 @@ M1PLUS_UNRESOLVED = {
 M1PLUS_NAV_STANDINS = {
     'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
     'setup.c': 'm1plus_setup.c',  # first-run Setup (2.0.0): it never opens
+    'typing.c': 'm1plus_typing.c',  # a card input app's typing=1 (2.0.9): no socket, no keys
     'startup_pick.c': 'm1plus_startup_pick.c',  # Startup Screen (2.0.0): no row, no GIF at boot
 }
 # No V2.3 hooks or live callers for these new Q2 features yet.

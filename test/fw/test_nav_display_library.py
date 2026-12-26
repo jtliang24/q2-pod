@@ -538,6 +538,29 @@ def free(ui, w):
     C.memset(w.addr, 0, 0x78)
 
 
+@pytest.mark.parametrize('look', [0, 1])  # Minimal, Classic
+@pytest.mark.parametrize('path, label', [
+    ('Controls', 'SETTING_KEYTONEHP'), ('Appearance', 'SETTING_THEME'),
+    ('Appearance/Light Mode', 'settings__light_row'), ('Appearance/Accent/Custom', 'accent_editor'),
+    ('Appearance/Home Screen', 'settings__pinned_label'), ('Appearance/Status Bar', 'SETTING_BATTERY'),
+    ('Appearance/Now Playing', 'SETTING_NPCENTRED')])
+def test_a_settings_page_that_closed_is_forgotten(fw, st, path, label, look):
+    Config(fw, THEME=look)
+    ui = Ui(fw)
+    system, page = Settings(fw, ui), Display(fw, ui)
+    view = system.view
+    for name in path.split('/'):
+        ui.click(button_of(view, name))
+        view = page.view()
+    settings = c_enum('SETTING_ACCENT')
+    slot = st('setting_label', C.c_void_p, settings[label]) if label in settings else fw.var(label, C.c_void_p)
+    win = page.pages[-1]
+    assert slot.value
+    ui.wm.children.remove(win)
+    free(ui, win)
+    assert slot.value is None
+
+
 @pytest.mark.parametrize('row, write', [('Accent', ('CLASSIC_LIGHT_ACCENT', ACCENT_VALUE['Tidal'])),
                                         ('Show Sample Rate', ('SAMPLERATE', 1))])
 @in_fork  # a freed label's parent is 0: the Q2's crash (1.9.9, Classic) read address 0 here
@@ -578,6 +601,8 @@ FIXED = ['Favourites', 'Shuffle', 'Rated Albums', 'Rated Artists', 'Playlists', 
 
 
 @pytest.mark.parametrize('saved, app, picked', [(None, b'', 'Quick Settings'), (15, b'', 'System Settings'),
+                                              (17, b'', 'EQ Presets'), (18, b'', 'Cycle Crossfeed'),
+                                              (19, b'', 'Toggle Surround'),
                                               (16, b'', 'Playback Settings'), (7, b'', 'Playlists'),
                                               (11, b'', 'None'), (0, b'snake', 'Snake'), (10, b'', 'Quick Settings'),
                                               (0, b'../alpha', 'Quick Settings'), (99, b'', 'Quick Settings')])
@@ -588,13 +613,16 @@ def test_centre_return_shares_shortcut_choices_and_keeps_its_own_selection(fw, s
     settings, page = Settings(fw, ui), Display(fw, ui)
     ui.click(button_of(settings.view, 'Controls'))
     ui.click(button_of(page.view(), 'Shortcut Gesture'))
-    names = ['Quick Settings', 'System Settings', 'Playback Settings'] + FIXED + ['alpha', 'Snake']
+    names = ['Quick Settings', 'System Settings', 'Playback Settings', 'EQ Presets', 'Cycle Crossfeed',
+             'Toggle Surround'] + FIXED + ['alpha', 'Snake']
     assert page.title() == 'Centre+Return'
     assert picks(page.view()) == [(n, 'select' if n == picked else 'unselect') for n in names]
     assert fw.fn('shortcut', C.c_int)() == 2
 
 
 @pytest.mark.parametrize('pick, value, app', [('Quick Settings', 14, None), ('System Settings', 15, None),
+                                               ('EQ Presets', 17, None), ('Cycle Crossfeed', 18, None),
+                                               ('Toggle Surround', 19, None),
                                                ('Playback Settings', 16, None), ('Sleep Timer', 13, None),
                                                ('None', 11, None), ('Snake', 0, b'snake')])
 def test_centre_return_saves_the_chosen_destination_or_app_id(fw, pick, value, app):
@@ -657,12 +685,13 @@ def test_a_shortcut_pick_saves_it_and_goes_back(fw, row, saved, app):
     assert readings(page.pages[-2].find('scroll_view_display'))['Shortcut'] == row
 
 
-@pytest.mark.parametrize('pin, chosen', [(b'', 'None'), (b'../alpha', 'None'), (b'alpha', 'alpha'), (b'snake', 'Snake')])
-def test_pinned_app_offers_none_then_apps_then_games_and_keeps_the_other_pick(fw, pin, chosen):
+@pytest.mark.parametrize('pin, chosen', [(b'', 'None'), (b'../alpha', 'None'), (b'alpha', 'alpha'), (b'snake', 'Snake'),
+                                         (b'@apps', 'All Apps'), (b'@games', 'Games'), (b'@store', 'App Store'), (b'@other', 'None')])
+def test_pinned_app_offers_lists_and_store_then_individual_apps_and_games_and_keeps_the_other_pick(fw, pin, chosen):
     ui = Ui(fw)
     page = shortcut_page(fw, ui, 'Pinned App', SHORTCUT=b'0', SHORTCUT_APP=b'zed', PINNED_APP=pin)
     assert page.title() == 'Pinned App'
-    names = ['None', 'alpha', 'Zed', 'Beats', 'Snake']
+    names = ['All Apps', 'Games', 'App Store', 'None', 'alpha', 'Zed', 'Beats', 'Snake']
     assert picks(page.view()) == [(n, 'select' if n == chosen else 'unselect') for n in names]
     parent = page.pages[-2].find('scroll_view_display')
     assert readings(parent)['Pinned App'] == chosen
@@ -672,6 +701,15 @@ def test_pinned_app_offers_none_then_apps_then_games_and_keeps_the_other_pick(fw
     assert not writes(fw) and fw.calls('navigator_back')
     assert [tuple(C.string_at(a[k]) for k in (1, 2, 3)) for _, a in fw.calls('toolsWriteConfig')] == [
         (b'IPOD', b'PINNED_APP', saved)]
+
+
+def test_a_pin_that_cannot_be_saved_leaves_the_picker_and_the_previous_pin_in_place(fw):
+    ui = Ui(fw)
+    page = shortcut_page(fw, ui, 'Pinned App', PINNED_APP=b'@apps')
+    fw.mock('toolsWriteConfig', lambda *_: -1)
+    ui.click(button_of(page.view(), 'App Store'))
+    assert not fw.calls('navigator_back') and picks(page.view())[0] == ('All Apps', 'select')
+    assert fw.fn('pinned_shown', C.c_int)() and fw.fn('pinned_target', C.c_int)() == 1
 
 
 
@@ -1389,6 +1427,21 @@ def test_status_bar_steps_its_looks_and_repaints_the_bar_without_a_restart(fw, s
     assert after[0] == before[0] and after[1] == before[1] + 4  # the bar alone, no art dropped
 
 
+def test_show_sample_rate_shows_as_its_row_is_switched_on(fw):
+    from test_bar_rate import Pcm
+    ui = Ui(fw)
+    page = appearance(fw, ui)
+    Pcm(fw)
+    bar = ui.add('view').addr
+    fw.var('fw_ctx_system_bar', C.c_void_p).value = bar
+    ui.click(button_of(page.view(), 'Status Bar'))
+    fw.var('fw_log_n', C.c_int).value = 0
+    ui.click(button_of(page.view(), 'Show Sample Rate'))
+    assert readings(page.view())['Show Sample Rate'] == 'On'
+    assert bar in [a[0] for _, a in fw.calls('widget_invalidate_force')]
+    assert fw.fn('bar_rate_stale', C.c_int)() == 0  # read then, not a second later
+
+
 class Prompts:
     """navigator_to_with_context's dialogs: (page, kind, ms, text); answer is what the confirm returns (10 OK). Given
     st, verbs holds each one's second cell's word (confirm_over's), None for OK."""
@@ -1563,6 +1616,19 @@ def test_picking_classic_asks_to_restart_and_saves_its_preset_alone(fw, st, answ
     # the running state stays Minimal's until the restart
     assert (st('theme').value, st('home').value, st('light').value) == (MINIMAL, 2, 2)
     assert len(fw.calls('stock_reboot_trampoline')) == (answer == 10)
+
+
+def test_a_theme_left_by_a_restart_keeps_the_same_look_as_one_left_live(fw, st):
+    """docs/changelog.md: each theme remembers its accent, rounded corners and layout."""
+    ui, page, _ = theme_picker(fw, HOME=1, ROUNDED=0, MINIMAL_ACCENT=3, NPCENTRED=2)
+    kept, look = remember_looks(fw), f'LOOK_{MINIMAL}_'.encode()
+    pick(ui, page, theme_of(MODERN))
+    live = kept[look]
+    pick(ui, page, theme_of(MINIMAL))
+    del kept[look]
+    Prompts(fw, 10, st)
+    pick(ui, page, theme_of(CLASSIC))
+    assert fw.calls('stock_reboot_trampoline') and kept[look] == live
 
 
 def test_classic_and_classic_modern_switch_live(fw, st):
@@ -1824,6 +1890,31 @@ def test_an_installed_theme_remembers_its_own_choices_over_the_file_defaults(fw,
     assert [written[k] for k in ('HOME', 'ROUNDED', 'TIMETITLE', 'THEME_ACCENT')] == [1, 0, 1, 1]
 
 
+THREE = b'accent #ff0022 Red', b'accent #007733 Green', b'accent #0044cc Blue'
+
+
+@pytest.mark.parametrize('own, at', [((), 0), (THREE, 0), (THREE, 2)])
+def test_an_installed_theme_comes_back_with_the_corners_and_accent_it_was_left_with(fw, st, own, at):
+    """docs/internals.md: the file's own presets apply on the first pick alone."""
+    theme = theme_txt(b'corners 8 2 2', *own)
+    ThemeCard(fw, [('slate', theme)], {PICK: theme})
+    theme_picker(fw, THEME=COMPACT, THEME_ID=b'slate', ROUNDED=0, THEME_ACCENT=at)
+    saved = remember_looks(fw, THEME_ID=b'slate', THEME_ACCENT=at)
+    fw.fn('theme_remember', None)()
+    st('rounded').value, saved[b'THEME_ACCENT'] = 1, b'1'  # as another theme left them
+    palette = fw.fn('restart_into', C.c_int, C.c_int, C.c_int, C.c_char_p)(3, COMPACT, b'slate')
+    fw.fn('theme_pick__pick_lines', None, C.c_int)(palette)
+    written = [v for k, v in writes(fw) if k == 'ROUNDED']
+    assert written == [0] and [v for k, v in writes(fw) if k == 'THEME_ACCENT'][-1:] == [at]
+
+
+def test_a_theme_without_variants_has_no_variant_row(fw):
+    root = theme_txt()
+    ThemeCard(fw, [('slate', root)], {PICK: root})
+    page = appearance(fw, Ui(fw), THEME=b'4', THEME_ID=b'slate')
+    assert titles(page.view())[:2] == ['Theme', 'Light Mode']
+
+
 @pytest.mark.parametrize('answer', [0, 10])
 def test_variant_rows_and_switching_on_the_same_theme(fw, st, answer):
     root = theme_txt(b'variant ../bad Bad', b'variant bad  Space', b'variant rose Rose', b'variant rose Again',
@@ -2002,7 +2093,7 @@ def test_cover_flow_page_keeps_navigation_and_artwork_settings(fw):
     ui.click(button_of(page.view(), 'Cover Flow'))
     assert page.title() == 'Cover Flow'
     found = titles(page.view())
-    assert found == ['Sort', 'Fast Navigation', 'Position Bar', 'Refresh Cover Flow', 'Scan Song Durations',
+    assert found == ['Refresh Cover Flow', 'Sort', 'Fast Navigation', 'Position Bar', 'Scan Song Durations',
                      'Hide Duplicate Albums', 'Hide Duplicate Songs', 'Log Failed Artwork']
 
 
@@ -2140,6 +2231,17 @@ def test_automatic_uploads_shows_with_listenbrainz_alone(fw):
     assert titles(page.view) == ['stock_0', 'stock_1', 'stock_2', 'Automatic Uploads', 'Private Session']
     button = button_of(page.view, 'Automatic Uploads')
     assert button.parent.visible and row_of(button.labels()[0]) == ('Automatic Uploads', 'On')
+
+
+def test_automatic_uploads_is_turned_off_as_it_was_turned_on(fw):
+    ui = Ui(fw)
+    config = Config(fw, TOKEN='tok')
+    fw.mock('toolsWriteConfig', lambda path, section, key, value, *_:
+            config.values.__setitem__(C.string_at(key), C.string_at(value)) or 0)
+    button = button_of(Network(fw, ui).view, 'Automatic Uploads')
+    for shown, saved in ('On', b'1'), ('Off', b'0'), ('On', b'1'):
+        ui.click(button)
+        assert row_of(button.labels()[0]) == ('Automatic Uploads', shown) and config.values[b'AUTO'] == saved
 
 
 def test_private_session_works_without_an_account_and_is_never_saved(fw):
@@ -4056,14 +4158,15 @@ def test_an_unknown_rows_menu_asks_for_the_untagged(fw, qm, records):
     (0xff01, 0, 0, ('getMusicByAlbumAndSonger', b'Blue', b'Miles Davis')),
     (0xff01, 1, 0, ('getMusicByAlbumAndAlbumSonger', b'Blue', b'Miles Davis')),
     (0xff01, 0, 1, ('getMusicByAlbumAndSonger', b'Blue', None)),  # an Unknown artist's album
+    (0xff02, 0, 0, ('getMusicByAlbumAndComposer', b'Blue', b'Gil Evans')),
     (0xff03, 0, 0, ('getMusicByAlbumAndGenre', b'Blue', b'Jazz'))])
 def test_an_albums_menu_under_a_group_keeps_the_group(fw, qm, records, cls, artist_type, unknown, query):
     fw.var('fw_ctx_g_artist_type', C.c_int).value = artist_type
     info = fw.var('fw_ctx_g_local_classinfo_save', C.c_char * 912)
     info[0xa + (cls & 0xf) - 1] = bytes([unknown])
-    if cls == 0xff03:
+    if cls != 0xff01:
         r = records.song(album=b'Blue')
-        put(records, r, 0x1c, b'Jazz')
+        put(records, r, {0xff02: 0x20, 0xff03: 0x1c}[cls], query[2])
     else:
         r = records.song(album=b'Blue', artist=b'Miles Davis')
     qm('qm_kind').value, qm('qm_cls', C.c_uint).value = QM_ALBUM, cls
@@ -4307,6 +4410,17 @@ def test_an_albums_row_opens_only_its_own_albums_songs(fw, records, opened, info
     load = Localclass(fw, lib, songs)
     n = load(0xff10)
     assert load.shown() == (want or [field(s, 'title') for s in songs]) and n == len(load.shown())
+
+
+def test_go_to_album_lists_its_own_albums_songs_of_two_with_one_name(fw, records):
+    lib = Library(fw)
+    songs = gh_songs(records)
+    playing = records.song(album=b'Greatest Hits', artist=b'Queen', album_artist=b'Queen',
+                           path=b'/m/Queen/GH/01.flac', id_=3)
+    load = Localclass(fw, lib, songs)
+    fw.fn('queue_menu__qm_goto', None, C.c_void_p, C.c_int)(playing, 1)
+    assert [C.string_at(a[0]) for _, a in fw.calls('navigator_to')] == [b'playerjumpinfo_page']
+    assert load(0xff10) == 2 and load.shown() == [b'Queen 1', b'Queen 2']
 
 
 def test_an_album_opened_from_elsewhere_forgets_the_last_albums_row(fw, records):
@@ -4749,6 +4863,21 @@ def test_an_artist_album_prefers_its_folder_then_the_first_album_artist(fw, reco
     libc.free(index)
 
 
+@pytest.mark.parametrize('others', [0, 8])
+def test_an_artists_albums_in_one_folder_are_each_their_own_and_no_one_else_s_lends(fw, records, others):
+    q = Deques(fw)
+    rows = [records.song(album=a, album_artist=aa, path=b'/m/All/%d.flac' % i)
+            for i, (a, aa) in enumerate([(b'First', b'Band'), (b'Second', b'Band'), (b'Live', b'Guests')])]
+    rows.extend(records.song(album=b'Studio %d' % i) for i in range(others))
+    albums = q.new(rows)
+    index = fw.fn('artist_names', C.c_void_p, C.c_void_p)(albums)
+    match = fw.fn('artist_album', C.c_int, C.c_void_p, C.c_void_p, C.c_void_p)
+    at = [match(albums, index, records.song(album=a, artist=b'Band', path=p))
+          for a, p in [(b'First', b'/m/All/8.flac'), (b'Second', b'/m/All/9.flac'), (b'Second', b'/m/Else/1.flac'), (b'Live', b'/m/Else/2.flac')]]
+    libc.free(index)
+    assert at == [0, 1, 1, -1]
+
+
 def test_an_artists_grid_and_art_keys_do_not_scan_the_albums_per_row(fw, st, stand_in, records):
     ArtistPage(fw, Ui(fw))
     rows = [records.song(album=b'Live %03d' % i, path=b'/m/%d/1.flac' % i, kind=4) for i in range(120)]
@@ -5090,6 +5219,7 @@ def test_hi_res_artist_views_take_only_qualifying_albums_art_and_years(fw, stand
     else:
         run(timers[0])
         assert [field(r, 'path') for r in lib.d[cf(fw).albums]] == paths
+        assert fw.var('library_music', C.c_int).value == 0  # Search still finds audiobooks and podcasts
 
 
 def test_an_artists_page_groups_only_its_tabs_names(fw, st, stand_in, records):
@@ -5172,6 +5302,15 @@ def test_an_artists_long_list_of_names_is_sent_whole(fw, st, stand_in, records):
         assert len(NAMED.findall(sql)) == 1 and "'Rock ''n'' Mix 007'" in sql and 'Album 00' not in sql, sql
         assert_of_names(db, sql, names)
     assert len(page) == len(flow) == len(tab) and page[-1][0] is None and flow[-1][3] == -1
+
+
+def test_an_artist_with_no_untagged_song_has_no_unknown_album(fw, st, stand_in, records):
+    """Stock's Unknown row over the artist's covers: the songs decide, not the row."""
+    tab: list[tuple[int, str | None, str]] = [(1 + i, VARIOUS[i], f'/mnt/mmc/Music/VA/{i:03}/01.flac') for i in range(12)]
+    tab.append((-1, None, '/mnt/mmc/Music/Else/loose.flac'))
+    songs = [s for s in VARIOUS_LIBRARY if s[3] != 'Various Artists' or s[0] <= 12]
+    _, flow, _ = artist_open(fw, st, stand_in, records, 'Various Artists', tab, songs)
+    assert len(flow) == 12 and all(r[3] != -1 for r in flow)
 
 
 GUESTS = [  # songs with Queen in their Artist tag beside LIBRARY's, as credits or not
@@ -5294,6 +5433,7 @@ def test_an_artists_term_quotes_its_name_as_written(fw, records, name, like, glo
     ('周杰伦、费玉清'.encode(), '费玉清'.encode(), 1),
     (b'Earth, Wind & Fire feat. The Emotions', b'Earth, Wind & Fire', 1), (b'Queen Latifah', b'Queen', 0),
     (b'Queensryche', b'Queen', 0), (b'Avalanche', b'Ava', 0), (b'The Queen Is Dead', b'Queen', 0),
+    (b'The Fresh Prince', b'Prince', 0), (b'U2 feat. Guest', b'U2', 1),
     (b'A feather B', b'A', 0), (b'Simon and Garfunkel', b'Simon', 0), (None, b'Queen', 0)))
 def test_a_tag_credits_a_name_it_holds_whole_or_joins_to_others(fw, tag, name, credited):
     assert fw.fn('coverflow_albums__credits', C.c_int, C.c_char_p, C.c_char_p)(tag, name) == credited

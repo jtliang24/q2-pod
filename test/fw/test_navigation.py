@@ -540,6 +540,26 @@ def test_a_bluetooth_level_is_saved_under_its_device_and_comes_back_with_it(fw):
     assert volume.value == 70
 
 
+def test_a_second_headphone_s_level_loads_though_stock_set_the_output_to_bluetooth_again(fw):
+    """Stock moves the output with the new device already in the link list (bt_volume.c). From Bluetooth to Bluetooth no
+    level loads there, so the device must still be new to the next look."""
+    config, now = Config(fw, **{A_KEY.decode(): b'60', B_KEY.decode(): b'20'}), [1000]
+    fw.mock('stock_write_config_trampoline', lambda v, s, k, *_: config.values.__setitem__(C.string_at(k), b'%d' % v) or 0)
+    fw.mock('time_now_ms', lambda *_: now[0])
+    way = [0]
+    fw.mock('mclGetOutputWay', lambda *_: way[0])
+    fw.var('g_maxvolume', C.c_ubyte).value = 100
+    volume, output = fw.var('g_volume', C.c_ubyte), fw.fn('ringnav_output', C.c_int, C.c_int)
+    for mac, want in ((A_MAC, 60), (B_MAC, 20), (A_MAC, 60)):
+        bt_device(fw, mac)
+        output(1)
+        way[0] = 1
+        now[0] += 500
+        fw.fn('bt_device_poll', None)()
+        assert volume.value == want and fw.calls('device_set_volume')[-1][1][0] == want
+    assert (config.values[A_KEY], config.values[B_KEY]) == (b'60', b'20')
+
+
 def test_the_device_look_waits_and_leaves_the_wire_alone(fw):
     now, way = [1000], [0]
     bt_device(fw, A_MAC)
@@ -1621,6 +1641,15 @@ def test_song_folder_refuses(fw, heap, path):
     assert song_folder(fw, heap, path)[0] == 0
 
 
+def test_a_shorter_folder_after_a_longer_one_keeps_none_of_it(fw, heap):
+    """The hold menu reads every song's folder into one buffer."""
+    keep, out = [], heap.string(b'', 1024)
+    song_folder(fw, heap, b'/mnt/mmc/x.flac')  # each folder is there
+    folder = fw.fn('song_folder', C.c_int, C.c_void_p, C.c_void_p)
+    assert folder(record(keep, b'/mnt/mmc/Music/Artist/Album/a.flac'), out) == 5
+    assert folder(record(keep, b'/mnt/mmc/Music/b.flac'), out) == 3 and C.string_at(out) == b'/mnt/mmc/Music'
+
+
 def test_song_folder_of_a_record_with_no_path(fw, heap):
     assert song_folder(fw, heap, None)[0] == 0
 
@@ -2588,6 +2617,23 @@ def test_a_failed_delete_rolls_back_and_says_so(fw):
     assert sql.log[-1] == b'rollback' and not fw.calls('navigator_back') and seen[-1] == b'dialog/msginfo_dialog'
 
 
+@pytest.mark.parametrize('fail, says', [((), b'Playlist deleted'), ((b'delete',), b'Could not delete playlist'),
+                                        ((b'commit',), b'Could not delete playlist')])
+def test_a_delete_is_called_done_only_once_it_is(fw, fail, says):
+    Sql(fw, fail=fail)
+    said = []
+
+    def navigate(name, info, *_):
+        if b'confirm' in C.string_at(name):
+            return 10
+        said.append(C.string_at(info + 8))
+        return 0
+    fw.mock('navigator_to_with_context', navigate)
+    fw.mock('widget_get_prop_int', lambda *_: 3)
+    fw.fn('ringnav_playlist_delete', C.c_int, C.c_void_p, C.c_void_p)(None, None)
+    assert said == [says] and len(fw.calls('navigator_back')) == (not fail)
+
+
 @pytest.mark.parametrize('id_', [-1, 100])
 def test_a_page_of_no_playlist_deletes_nothing(fw, id_):
     sql, seen = playlist_delete(fw, id_=id_)
@@ -2720,6 +2766,11 @@ def test_every_id_taken_is_refused(fw):
 
 def test_a_failed_insert_says_so(fw):
     made, sql = create(fw, b'Mine', fail=(b'insert',))
+    assert made == -1 and sql.log[-1] == b'rollback'
+
+
+def test_a_new_playlist_whose_commit_fails_is_none(fw):
+    made, sql = create(fw, b'Mine', fail=(b'commit',))
     assert made == -1 and sql.log[-1] == b'rollback'
 
 
@@ -2889,6 +2940,7 @@ def test_a_retry_comes_sooner_with_more_listens(fw):
 
 def auto(fw, now, wifi=1, flag=b'', page=0):
     fw.mock('time_now_ms', lambda *_: now)
+    fw.var('g_wififlag', C.c_ubyte).value = 1
     fw.mock('get_wifisignal', lambda *_: wifi)
     fw.mock('navigator_window_is_exist', lambda *_: page)
     Config(fw, AUTO=flag)
@@ -3117,6 +3169,15 @@ def test_an_edge_press_ends_centres_click(fw, st):
     assert st('centre_rim').value == 0  # a late edge press leaves the click
 
 
+def test_centre_clicks_again_after_a_press_whose_release_was_lost(fw, st):
+    gate = Gate(fw, 'chord_gate')
+    gate(DOWN, KEY_CENTER), gate(DOWN, KEY_PLAY, 30)  # the rim's Centre: no click; its release never comes
+    gate(UP, KEY_PLAY, 50)
+    assert st('centre_rim').value == 1
+    gate(DOWN, KEY_CENTER, 1000)
+    assert st('centre_rim').value == 0
+
+
 def test_a_ghost_after_return_held_is_dropped_whole(fw):
     gate = Gate(fw, 'chord_gate')
     gate(DOWN, KEY_RETURN), gate(UP, KEY_RETURN, 700)
@@ -3207,6 +3268,20 @@ def test_a_remote_key_passes_the_buttons_lock(fw, post, guard):
     assert seen == [0] and lock.value == 1
     send(None, input_event(DOWN, KEY_PLAY, 5000))
     assert seen == [0, 1]
+
+
+def test_a_remote_key_s_release_passes_the_buttons_lock_too(fw, post, guard):
+    """docs/internals.md: SyncLink's keys are posted as a press and a release, and stock acts on the release (#113)."""
+    lock, seen = fw.var('g_keylock_flag', C.c_ubyte), []
+    lock.value = 1
+    fw.mock('stock_input_trampoline', lambda wm, e, *_: seen.append(lock.value) and 0)
+    send = fw.fn('ringnav_input', C.c_int, C.c_void_p, C.c_void_p)
+    post(KEY_PLAY), post(KEY_PLAY)  # from 1001 to 1002, and to 1004
+    send(None, input_event(DOWN, KEY_PLAY, 1001))
+    send(None, input_event(UP, KEY_PLAY, 1003))
+    assert seen == [0, 0] and lock.value == 1
+    send(None, input_event(UP, KEY_PLAY, 5000))  # the button's own
+    assert seen == [0, 0, 1]
 
 
 def test_a_dropped_key_never_reaches_stock(fw, guard):

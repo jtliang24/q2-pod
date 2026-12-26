@@ -610,6 +610,22 @@ def test_the_rows_say_the_card_theme_sets_them_and_a_press_changes_nothing(fw, c
     assert fw.fn('ipod_battery', C.c_int)() == STYLES.index('inside')
 
 
+def test_a_card_theme_leaves_the_rows_it_doesn_t_set_to_their_owner(fw, card):
+    """docs/internals.md: only Accent, Light Mode and Battery can be the theme's."""
+    card.files[DST] = AUBERGINE
+    ui, seen = Ui(fw), toasts(fw)
+    page = appearance(fw, ui, THEME=str(INDEX['minimal']).encode(), ROUNDED=b'0')
+    assert labels(page, 'Rounded Corners') == ['Rounded Corners: Off']
+    ui.click(button_of(page.view(), 'Rounded Corners'))
+    assert not seen and writes(fw) == [('ROUNDED', 1)] and labels(page, 'Rounded Corners') == ['Rounded Corners: On']
+
+
+def test_a_card_theme_with_no_battery_line_keeps_the_owner_s_style(fw, card):
+    card.files[DST] = theme_file(b'name Plain', b'accent #c04a8a')
+    start(fw, BATTERY=STYLES.index('percent'))
+    assert fw.fn('card_theme_on', C.c_int)() == 1 and fw.fn('ipod_battery', C.c_int)() == STYLES.index('percent')
+
+
 @pytest.mark.parametrize('mode, saved, page_name, after_bar', [
     (b'left', 1, b'playing_page', 33),
     (b'centred', 0, b'playing_page_stock', 16),
@@ -1150,6 +1166,13 @@ def test_an_update_keeps_the_chosen_variant_and_falls_back_to_the_root_per_file(
     assert store.files[COPY['bar.png']] == b'root' and store.files[PICK].endswith(b'variant-id rose\nend\n')
 
 
+def test_a_variant_of_a_collection_with_windows_line_ends_keeps_its_first_line(fw, store):
+    store.files.update({THEME_DIR + 'theme.txt': VARIANTS.replace(b'\n', b'\r\n'),
+                        THEME_DIR + 'variants/sky/theme.txt': b'accent #445566\ncolor bg #abcdef\n'})
+    assert pick_copy(fw, b'sky') == INDEX['compact']
+    assert store.files[PICK].splitlines()[-4:] == [b'accent #445566', b'color bg #abcdef', b'variant-id sky', b'end']
+
+
 @pytest.mark.parametrize('overlay', [None, b'', b'x' * 16384, b'color bg #123456\0', b'q2theme 1\ncut', b'base modern',
                                      b'variant nested Nested', b'pair night'])
 def test_an_unusable_variant_keeps_the_previous_pick(fw, picks, overlay):
@@ -1271,6 +1294,60 @@ DARK = theme_file(b'name Ink', b'base compact', b'pair slate', b'color bg #12121
 INK_DIR = '/mnt/mmc/Q2Pod/themes/ink/'
 
 
+EXTRAS = (b'list mark none', b'backdrop menus', b'switch stock', b'panel tile #98989d', b'fade 120', b'cover spin')
+NONE = (0, 0, 0, 0x777777, 0, 0)
+
+
+@pytest.fixture(scope='module')
+def motion_at(library):
+    return host.offsets(library.parent/'theme_motion.o', 'tm')['l'], host.offsets(library.parent/'theme_pictures.o', 'tp')['spin']
+
+
+@pytest.fixture
+def extras(fw, motion_at):
+    """What EXTRAS set, in their order: the arrows gone, the menus' backdrop, stock's switch, the panel's tile (0x777777
+    when the theme gives none), the fade's ms and the cover's turn."""
+    fade, spin = motion_at
+    def read():
+        return (*(fw.fn(f'card_theme_{name}', C.c_int)() for name in ('no_arrows', 'menu_backdrop', 'stock_switch')),
+                fw.fn('panel_color', C.c_uint, C.c_int, C.c_uint)(1, 0x777777),
+                C.c_ushort.from_address(C.addressof(fw.var('theme_motion__tm', C.c_char)) + fade).value,
+                C.c_int.from_address(C.addressof(fw.var('theme_pictures__tp', C.c_char)) + spin).value)
+    return read
+
+
+@pytest.mark.parametrize('failed, left', [(b'1', (1, 1, 1, 0x98989d, 120, 33)), (b'2', NONE)])
+def test_a_theme_set_aside_after_two_failed_starts_leaves_nothing_of_itself(fw, card, extras, failed, left):
+    card.files.update({DST: theme_file(b'accent #336699', *EXTRAS), TRY: failed})
+    start(fw, THEME=INDEX['compact'])
+    assert (BAD in card.files) == (failed == b'2') and extras() == left
+
+
+def test_a_pairs_partner_gives_its_colours_and_none_of_its_layout(fw, card, extras):
+    card.files[PICK] = LIGHT
+    card.files[PAIR] = DARK.replace(b'end\n', b'\n'.join((*EXTRAS, b'end\n')))
+    start(fw, THEME=INDEX['compact'], THEME_ID='slate', LIGHT=1)
+    assert fw.fn('card_theme_on', C.c_int)() and extras() == NONE
+
+
+def test_a_pair_set_aside_stays_away_when_light_mode_changes(fw, card, st, scheme_at):
+    """Its partner's colours were read before the start was found to be the third: Light Mode must not bring them back."""
+    card.files.update({PICK: LIGHT, PAIR: DARK, TRY: b'2'})
+    start(fw, THEME=INDEX['compact'], THEME_ID='slate', LIGHT=1)
+    st('light').value = 0
+    fw.fn('card_theme_light', None)()
+    fw.fn('accent', C.c_int)()
+    assert PICK not in card.files and paper_ink(fw, scheme_at) not in ((0x121212, 0xedeeff), (0xf4ecd8, 0x112233))
+
+
+@pytest.mark.parametrize('line', [b'list mark none', b'playing lock centred', b'icon #ffcc88', b'icon mono', b'home mark dot', b'home mark none'])
+def test_a_line_that_shows_makes_the_file_count_its_starts(fw, card, line):
+    """Such a file changes what a start draws, so one that never finishes is set aside after two like any other."""
+    card.files[DST] = theme_file(line)
+    start(fw, THEME=INDEX['compact'])
+    assert card.files[TRY] == b'1' and fw.fn('card_theme_on', C.c_int)() == 1
+
+
 @pytest.mark.parametrize('reverse', [False, True])
 def test_a_pair_follows_the_stored_auto_hours_from_start_and_across_midnight(fw, card, clock, scheme_at, reverse):
     card.files.update({PICK: DARK, PAIR: LIGHT} if reverse else {PICK: LIGHT, PAIR: DARK})
@@ -1327,6 +1404,51 @@ def test_picking_or_updating_a_pair_copies_both_sets_of_pictures_but_only_the_pi
     assert store.files[PAIR + '.playing.png'] == b'new'
     fw.fn('theme_unpick', None)()
     assert not any(p.startswith(PICK) for p in store.files)
+
+
+def test_a_store_job_says_what_it_did_to_the_theme_in_use_and_another_theme_s_does_nothing(fw, store):
+    """docs/internals.md: theme_sync and theme_removing answer the toast for the next start, or 0: the job's own."""
+    store.files.update({THEME_DIR + 'theme.txt': LIGHT, INK_DIR + 'theme.txt': DARK})
+    assert pick_copy(fw) == INDEX['compact'] and store.files[PAIR] == DARK
+    sync_pick, remove = (fw.fn(name, C.c_char_p, C.c_char_p) for name in ('theme_sync', 'theme_removing'))
+    was = dict(store.files)
+    assert sync_pick(b'ember') is None and remove(b'ember') is None and store.files == was
+    store.files[INK_DIR + 'theme.txt'] = DARK[:-4]  # its download cut short
+    assert sync_pick(b'ink') == b'Could not save theme' and store.files[PAIR] == DARK
+    store.files[INK_DIR + 'theme.txt'] = newer = DARK.replace(b'#121212', b'#131313')
+    assert sync_pick(b'ink') == b'Theme saved. Restart to apply' and store.files[PAIR] == newer
+    assert remove(b'ink') == b'Theme removed. Restart to finish' and PAIR not in store.files and store.files[PICK] == LIGHT
+    fw.fn('theme_unpick', None)()  # a built-in theme picked: slate's id stays in config.ini
+    was = dict(store.files)
+    assert sync_pick(b'slate') is None and remove(b'slate') is None and store.files == was
+
+
+def test_a_theme_on_minimal_has_its_pair_its_variants_and_its_updates(fw, store):
+    """Minimal's number is 0, which is no failure."""
+    light, dark = (t.replace(b'base compact', b'base minimal') for t in (LIGHT, DARK))
+    store.files.update({THEME_DIR + 'theme.txt': light, INK_DIR + 'theme.txt': dark})
+    assert pick_copy(fw) == INDEX['minimal'] == 0 and (store.files[PICK], store.files[PAIR]) == (light, dark)
+    sync_pick = fw.fn('theme_sync', C.c_char_p, C.c_char_p)
+    assert sync_pick(b'slate') == sync_pick(b'ink') == b'Theme saved. Restart to apply'
+    store.files.update({THEME_DIR + 'theme.txt': VARIANTS.replace(b'base compact', b'base minimal'),
+                        THEME_DIR + 'variants/sky/theme.txt': b'color bg #abcdef'})
+    assert pick_copy(fw, b'sky') == 0 and store.files[PICK].endswith(b'color bg #abcdef\nvariant-id sky\nend\n')
+    store.files[THEME_DIR + 'variants/sky'] = b''  # its folder
+    assert fw.fn('theme_collection_ok', C.c_int, C.c_char_p)(THEME_DIR[:-1].encode()) == 1
+
+
+def test_a_pick_without_a_partner_keeps_none_of_the_last_one_s_and_leaves_light_mode(fw, store, st):
+    """docs/internals.md: ending a pick removes both sets."""
+    ember = '/mnt/mmc/Q2Pod/themes/ember/'
+    store.files.update({THEME_DIR + 'theme.txt': LIGHT, INK_DIR + 'theme.txt': DARK, INK_DIR + 'playing.png': b'night',
+                        ember + 'theme.txt': STORE.replace(b'Slate', b'Ember')})
+    assert pick_copy(fw) == INDEX['compact'] and PAIR + '.playing.png' in store.files
+    assert fw.fn('theme_pick__pick_copy', C.c_int, C.c_char_p, C.c_char_p)(b'ember', None) == INDEX['compact']
+    assert not any(p.startswith(PAIR) for p in store.files)
+    st('light').value = 0
+    store.files[PICK] = LIGHT  # names a partner the card hasn't
+    fw.fn('theme_pick__pick_lines', None, C.c_int)(-1)
+    assert writes(fw) == []
 
 
 @pytest.mark.parametrize('mode', [0, 1, 2])

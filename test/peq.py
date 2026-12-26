@@ -399,7 +399,7 @@ extern volatile unsigned char g_equalizer_flag, g_backlight_status;
 list_item_create label_create hscroll_label_create hscroll_label_set_only_focus hscroll_label_set_ellipses list_view_create scroll_view_create widget_use_style
 widget_set_text_utf8 widget_on widget_get_prop_int widget_set_prop_int widget_destroy_children
 widget_resize scroll_view_set_offset widget_invalidate_force timer_add timer_remove
-navigator_back write_int_config widget_factory widget_factory_create_widget widget_set_prop_str
+navigator_back navigator_to_with_context write_int_config widget_factory widget_factory_create_widget widget_set_prop_str
 widget_get_text widget_get_text_utf8 widget_set_focused widget_lookup window_manager pages_set_active_by_name edit_set_select
 input_method input_method_request widget_set_name
 canvas_set_fill_color canvas_fill_rect canvas_get_vgcanvas vgcanvas_save vgcanvas_restore vgcanvas_translate
@@ -665,6 +665,8 @@ int window_manager_close_window_force(void *wm, void *w) { return 0; }
 unsigned timer_add(int (*f)(const void *), void *ctx, unsigned ms) { timer_fn = f; return ++timers; }
 int timer_remove(unsigned id) { timer_fn = 0; ++removed; return 0; }
 int navigator_back(void) { return ++backs; }
+int navigator_to_with_context(const char *page, const void *ctx) { return 0; }
+void shortcut_notice(void *page, const char *text) {}
 static int eqflag = -1;
 int write_int_config(int v, const char *s, const char *k) { if (!strcmp(s, "PLAYSET") && !strcmp(k, "EQFLAG")) eqflag = v; return 0; }
 int shim_eqflag(void) { return eqflag; }
@@ -719,6 +721,7 @@ static int child(int bar) {
     return 0;
 }
 void stop_timer(unsigned *t) { if (*t) timer_remove(*t); *t = 0; }
+void rearm(unsigned *t, int (*fn)(const void *), unsigned ms) { stop_timer(t); *t = timer_add(fn, 0, ms); }
 int center_press(unsigned *timer, unsigned *at, int (*single)(const void *), int scrubbing) {
     single(0); return 1;
 }
@@ -1837,11 +1840,47 @@ static void room_check(int rate) {
     }
     unlink(PEQ_ACTIVE);
 }
+/* Turned on and off while a song plays, each effect blends over 20 ms in both ears with what plays without it, across
+ * blocks shorter than that. The room starts empty at the switch, as it does on a track of its own. */
+static void switch_block(af_instance *af, float *a, unsigned end, int effect) {
+    *feed_file = effect;
+    peq_pts = end / 48000.0;
+    af_data d = {a, 512 * 8, 48000, 2, 0x1d, 4};
+    assert(af->play(af, &d) == &d && d.audio == a && d.len == 512 * 8);
+}
+static void switch_check(int effect) {
+    static float in[12][1024], wet[12][1024];
+    af_instance af;
+    float mix = 0, out[2048] = {0};
+    peq_length = 100;
+    track(&af, 48000);
+    for (unsigned b = 0; b < 12; ++b) {
+        for (int i = 0; i < 1024; ++i) in[b][i] = wet[b][i] = 0.4f * sinf((b * 1024 + i) * (i % 2 ? 0.0137f : 0.01f));
+        switch_block(&af, wet[b], (b + 1) * 512, effect);
+    }
+    af.uninit(&af);
+    track(&af, 48000);
+    switch_block(&af, out, 512, 0);
+    memcpy(out + 1024, in[0], sizeof in[0]); /* the slide must leave the next 512 frames untouched */
+    for (unsigned b = 0; b < 12; ++b) {
+        memcpy(out, in[b], sizeof in[b]);
+        switch_block(&af, out, (b + 2) * 512, b < 6 ? effect : 0);
+        assert(!memcmp(out + 1024, in[0], sizeof in[0]));
+        for (int i = 0; i < 1024; ++i) {
+            if (i % 2 == 0) mix = fminf(1, fmaxf(0, mix + (b < 6 ? 1 : -1) / 960.0f));
+            assert(fabsf(out[i] - (in[b][i] + (wet[b][i] - in[b][i]) * mix)) < 1e-5f);
+        }
+    }
+    af.uninit(&af);
+}
 static void stereo_check(void) {
     af_instance af;
     float a[2048], in[2048];
     room_check(44100);
     room_check(48000);
+    switch_check(FEED_SURROUND);
+    switch_check((width_id(0) + 1) << WIDTH_SHIFT);  /* 50% */
+    switch_check((width_id(20) + 1) << WIDTH_SHIFT); /* 150% */
     for (int step = 0; step < WIDTH_STEPS; ++step) {
         *feed_file = (width_id(step) + 1) << WIDTH_SHIFT;
         track(&af, 48000);
@@ -2204,6 +2243,77 @@ static void mono_check(void) {
     peq_pts = -1;
 }
 
+/* What the tap says of the song (docs/internals.md#airplay-sender): four blocks from `from` seconds into it, a tone of
+ * its own in each ear. After a jump the ring holds the new place alone, from jump_seq. */
+static void cast_song(cast_tap *t, af_instance *af, int rate, double from, unsigned jump) {
+    static float a[2048];
+    unsigned at = t->seq, jumps = t->jumps + jump;
+    for (int b = 0; b < 4; ++b) {
+        for (int i = 0; i < 1024; ++i) {
+            double s = 6.283185307179586 * (from + (double)(b * 1024 + i) / rate);
+            a[2 * i] = 0.5f * (float)sin(441 * s), a[2 * i + 1] = 0.25f * (float)cos(1000 * s);
+        }
+        t->want = CAST_CLOCK(now_ns());
+        peq_pts = from + (b + 1) * 1024.0 / rate;
+        af_data d = {a, sizeof a, rate, 2, 0x1d, 4};
+        assert(af->play(af, &d) == &d);
+        assert(t->jumps == jumps && (!jump || t->jump_seq == at));
+        assert(t->id == (unsigned)((player_state *)af->setup)->id && t->pts_ms == (int)(peq_pts * 1000) && !t->dsd);
+    }
+    assert(fabs(t->seq - at - 4096.0 * CAST_RATE / rate) < 64);
+    for (unsigned i = rate == CAST_RATE ? 0 : 64; jump && i < t->seq - at; ++i) { /* past the resampler's run-in */
+        double s = 6.283185307179586 * (from + (double)i / CAST_RATE);
+        short *got = t->ring[(at + i) & (CAST_RING - 1)];
+        assert(fabs(got[0] - 16384 * sin(441 * s)) < 8 && fabs(got[1] - 8192 * cos(1000 * s)) < 8);
+    }
+}
+static void cast_song_check(cast_tap *t) {
+    af_instance a;
+    peq_length = 100;
+    const int rates[] = {44100, 48000, 96000};
+    for (unsigned r = 0; r < sizeof rates / sizeof *rates; ++r) {
+        int rate = rates[r];
+        double played = 4096.0 / rate;
+        track(&a, rate);
+        cast_song(t, &a, rate, 97.6, 1); /* a skip: the song before was not near its end */
+        unsigned id = t->id;
+        a.uninit(&a);
+        track(&a, rate);
+        cast_song(t, &a, rate, 0, 0); /* within 2.5 s of the end: it ran into this one */
+        assert(t->id != id);
+        id = t->id;
+        cast_song(t, &a, rate, played + 0.4, 0); /* under half a second off is no seek */
+        cast_song(t, &a, rate, 50, 1);
+        cast_song(t, &a, rate, 50 + played - 0.6, 1); /* back */
+        assert(t->id == id);
+        cast_song(t, &a, rate, 97.4 - played, 1);
+        a.uninit(&a);
+        track(&a, rate);
+        cast_song(t, &a, rate, 0, 1); /* more than 2.5 s before the end: a skip */
+        a.uninit(&a);
+    }
+    unsigned seq = t->seq;
+    track(&a, 7999); /* a song the filter leaves alone, as DSD */
+    float pass[2] = {0.5f, 0.5f};
+    af_data d = {pass, sizeof pass, 7999, 2, 0x1d, 4};
+    assert(a.play(&a, &d) == &d && t->dsd == 1 && t->seq == seq);
+    a.uninit(&a);
+    /* Muted, the Q2 leaves the EQ out, so the speaker gets the song without it; with the sound back it starts from rest. */
+    peq_preset p = active(-3, 6);
+    peq_dsp ref;
+    peq_reset(&ref, CAST_RATE, 2, &p);
+    track(&a, CAST_RATE);
+    t->mute = 0;
+    same(&a, &ref, CAST_RATE, 2);
+    t->mute = 1;
+    cast_song(t, &a, CAST_RATE, 50, 1);
+    t->mute = 0;
+    peq_reset(&ref, CAST_RATE, 2, &p);
+    same(&a, &ref, CAST_RATE, 2);
+    a.uninit(&a);
+    unlink(PEQ_ACTIVE);
+}
+
 /* AirPlay's tap (peq_player.c cast_live, cast_copy): CAST_FILE found within a second of audio; while the
  * app beats, what plays goes to the ring at CAST_RATE, 16-bit, and mute silences the Q2's own output;
  * a stale beat gives the sound back and writes nothing; another rate is resampled at unity gain. */
@@ -2260,6 +2370,7 @@ static void cast_check(void) {
         assert(level >= 8192 - 2 && level <= 8192 + 2);
     }
     a.uninit(&a);
+    cast_song_check(t);
     t->want = CAST_CLOCK(now_ns()) - CAST_STALE_PLAYER; /* the filter keeps its map: the app gone */
     munmap(t, sizeof *t);
     unlink(CAST_FILE);
@@ -2731,6 +2842,10 @@ def crossfeed_check(tmp):
         impulse = [1.0, 0.0] + [0.0] * (2 * 1999)
         got, want = run(d, impulse, level), bs2b(level, 48000, impulse)
         assert max(abs(g - w) for g, w in zip(got, want)) < 1e-6, level
+        # and each channel is, with a sound of its own in both
+        d = reset(48000)
+        run(d, [0.0] * 2 * 4800, level)
+        assert max(abs(g - w) for g, w in zip(run(d, noise, level), bs2b(level, 48000, noise))) < 1e-6, level
     # a level change or Mono Audio's switch is a slide: no step beyond what bs2b's steady output steps by
     sine = [0.5 * math.sin(2 * math.pi * 1000 * n / 48000) for n in range(4 * 9600)]
     stereo = [v for v in sine for _ in (0, 1)]
@@ -2753,7 +2868,7 @@ def crossfeed_check(tmp):
         out = run(d, body, 3)
         assert all(math.isfinite(v) for v in out) and max(abs(v) for v in out) < 4, rate
         poison = [math.nan, math.inf, -math.inf, math.nan] * 8
-        run(d, poison, 3)
+        assert all(math.isfinite(v) for v in run(d, poison, 3)), rate
         tail = run(d, [0.0] * (2 * rate), 3)
         assert all(v == 0 for v in tail[-2 * 1000:]), rate
         assert rest(d), rate  # not a tail of denormals

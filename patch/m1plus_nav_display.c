@@ -104,14 +104,14 @@ int ringnav_display(void *win, void *ctx) {
     }
     if (sub == DISPLAY_COVERFLOW) {
         static const unsigned char rows[] = {
-            POD_CF_SORT,
+            POD_CF_REFRESH, POD_CF_SORT,
             /* Fast Navigation (1.8.0): a switch; on, Year sorts go by years (lettered), the knob's
              * fast steps a year at a time as they go a letter at a time by album or artist
              * (home_step's coverflow_jump) */
             POD_BIG_LIB,
             /* Position Bar (1.8.4): a switch; on, coverflow_position.c's strip under the captions
              * shows while browsing */
-            POD_CF_POSITION, POD_CF_REFRESH,
+            POD_CF_POSITION,
             /* Scan Song Durations (1.8.1): a switch; on, coverflow_scan_all's end has durations.c
              * measure the library */
             POD_SCAN_DURATIONS,

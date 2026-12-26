@@ -300,6 +300,16 @@ def test_a_speaker_stopping_pauses_only_with_the_switch_on_none_connected_and_pl
     assert switch.value == on and pauses() == 0
 
 
+def test_a_speaker_stopping_plays_on_in_balanced_headphones(fw):
+    tap = Tap(fw)
+    switch, pauses = required(fw, 1)
+    fw.var('g_bal_status', C.c_ubyte).value = 1
+    tap.shown(state=CAST_ON, spk=20)
+    tap.status = PLAYING
+    tap.shown(state=CAST_OFF)
+    assert switch.value == 1 and pauses() == 0
+
+
 def test_the_switch_turned_on_while_a_speaker_plays_stays_on(fw):
     tap = Tap(fw)
     switch, _ = required(fw, 0, jack=1)
@@ -439,6 +449,30 @@ def test_the_lyrics_follow_the_speaker_s_place_in_the_song(fw):
     assert place(fw) == (1, 30000)  # paused there
     tap.app(id=8)  # the Q2 began the next song: the speaker still finishes the last
     assert place(fw) == (1, 0)
+
+
+def test_the_lyrics_clock_is_the_speaker_s_while_one_plays(fw):
+    tap, clock = Tap(fw), fw.fn('lyrics_now', C.c_int)
+
+    def playtime(sec, total, *_):
+        C.c_int.from_address(sec).value = 32
+    fw.mock('player_playtime_and_length', playtime)
+    tap.app(state=CAST_ON, spk=20, id=7, pos_id=7, pos_ms=30000, pos_run=0)
+    own = range(32000, 33000 + 250)  # the Q2's own second, and at most a poll past it
+    assert clock() in own  # no speaker yet
+    tap.poll()
+    assert clock() == 30000
+    tap.app(state=CAST_OFF)
+    tap.poll()
+    assert clock() in own
+
+
+def test_the_lyrics_follow_the_q2_again_once_the_speaker_has_stopped(fw):
+    tap = Tap(fw)
+    tap.shown(state=CAST_ON, spk=20, id=7, pos_id=7, pos_ms=30000, pos_at=NOW, pos_run=0)
+    assert place(fw) == (1, 30000)
+    tap.shown(state=CAST_OFF)  # its last place stays in the file
+    assert place(fw) == (0, -1)
 
 
 # Now Playing's ⋯ row.

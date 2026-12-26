@@ -701,6 +701,20 @@ def test_repeat_all_draws_each_pass_anew(player, shuffle):
     assert not all(same)
 
 
+def test_repeat_alls_shuffle_is_no_two_orders_in_turn(player):
+    """docs/manual/guide.html: each new cycle has a new shuffle, so the pass after the next is no replay of this one."""
+    player.load(player.albums(8))
+    for seed in SEEDS:
+        player.rng(seed)
+        player.clear()
+        assert player.set(0, 1) == 1 and player.set(1, REPEAT_ALL) == 1
+        player.run(8 - player.s.cursor - 1)  # to the end of the pass
+        third, fourth, fifth, sixth = [player.run(8) for _ in range(4)]
+        if third != fifth and fourth != sixth:
+            return
+    raise AssertionError('the same two orders in turn, whatever the seed')
+
+
 @pytest.mark.parametrize('shuffle', range(5))
 def test_repeat_group_stays_in_the_album(player, shuffle):
     player.load(player.albums(3, 4, 2), 2)
@@ -1151,6 +1165,24 @@ def test_stocks_delete_of_a_middle_row_keeps_play_next_and_previous(fw, player):
     assert player.prev() == 0 and player.track(player.mcl.pos) == 1
 
 
+def test_a_played_row_deleted_leaves_the_rest_to_play_once_each(player):
+    album(player, 6)
+    player.run(2)  # 1, 2, 3, playing 3
+    delete(player, 1)  # track 2, before the song playing: every row after it moves up
+    assert tracks(player, player.run(9)) == [4, 5, 6]
+
+
+def test_the_song_opened_ahead_and_then_deleted_does_not_play(fw, player):
+    """Gapless has track 2 open when View Queue deletes it: its index names track 3 now, so the decoder left open would
+    play the deleted song in track 3's place."""
+    album(player, 4)
+    player.mcl.preload, player.mcl.prepos, player.mcl.fd = 1, 1, 9
+    delete(player, 1)
+    assert player.next(1) >= 0 and player.track(player.mcl.pos) == 3
+    assert not fw.calls('stock_next_trampoline')  # stock's change plays what is open
+    assert player.mcl.preload == 0 and [c[1][0] for c in fw.calls('fw_send')] == [9]
+
+
 def test_deleting_a_run_reads_each_survivor_once_for_the_map_and_once_for_grouping(fw, player):
     album(player, 12)
     player.run(2)
@@ -1231,6 +1263,27 @@ def test_stocks_delete_off_the_ui_thread_waits_for_its_pass(fw, player):
     fw.mock('fw_pthread_self', lambda *_: 0)
     poll()
     assert player.s.n == 4 and player.pending() == [3]
+
+
+def test_after_stocks_delete_previous_and_the_preload_wait_for_the_ui_thread_too(fw, player):
+    """The UI thread is the one that polls, whatever its number (never 0 on the Q2). Until its pass a headset's Previous
+    is stock's and the player's thread preloads nothing: the tables still name the rows as they were."""
+    poll, thread = fw.fn('playback_poll', None), 7
+    fw.mock('fw_pthread_self', lambda *_: thread)
+    fw.mock('stock_prev_trampoline', lambda *_: 33)
+    album(player, 6)
+    player.run(2)  # 1, 2, 3 played
+    player.s.pend[0], player.s.npend = 5, 1  # Play Next: track 6
+    poll()
+    delete(player, 1)  # track 2
+    thread = 9
+    assert player.prev() == 33 and fw.fn('ringnav_preload', C.c_int)() == 1 and not fw.calls('mcl_open_preload')
+    assert player.s.n == 6 and player.history() == [0, 1, 2] and player.pending() == [5]
+    thread = 7
+    poll()
+    assert player.s.n == 5 and tracks(player, player.history()) == [1, 3] and tracks(player, player.pending()) == [6]
+    assert player.next(0) >= 0 and player.track(player.mcl.pos) == 6
+    assert player.prev() == 0 and player.track(player.mcl.pos) == 3
 
 
 def test_a_queue_stock_grew_gets_a_new_order(fw, player):
@@ -1460,6 +1513,17 @@ def test_queue_insert_shifts_the_shuffle_pool_and_last_index(fw, player, mcl):
     assert fw.fn('playback_queue_insert', C.c_uint, C.c_void_p, C.c_void_p, C.c_int)(player.handle, player.deques.new(add), 1) == 2
     assert paths(player.deques[player.handle]) == want
     assert list(held) == [0, 4, 6] and player.deques[pool][3:] == [2, 3] and mcl.lastpos == 5
+
+
+@pytest.mark.parametrize('last', [0, -1], ids=['before the song playing', 'none'])
+def test_play_next_leaves_a_last_pick_before_it_alone(fw, player, mcl, last):
+    """The Shuffle button's Previous plays the last pick: a song put in after it doesn't move it, and none stays none."""
+    player.load(player.albums(5), 1)
+    mcl.lastpos = last
+    C.c_uint64.from_address(O['MCL_POOL']).value = player.deques.new()
+    add = player.deques.new([player.song(b'/m/N/1.flac')])
+    assert fw.fn('playback_queue_insert', C.c_uint, C.c_void_p, C.c_void_p, C.c_int)(player.handle, add, 1) == 2
+    assert mcl.lastpos == last
 
 
 def play_next(fw, player, mcl, size, pos, n):
@@ -1869,6 +1933,19 @@ def test_a_mode_choice_ends_advanced_play_but_stock_shuffle_keeps_groups(fw, pla
     assert player.s.active == 1
     mode(0)
     assert player.s.active == 0
+
+
+@pytest.mark.parametrize('shuffle, repeat', [(1, ONE_PASS), (2, ONE_PASS), (0, REPEAT_GROUP)],
+                         ids=['shuffle all songs', 'songs in each album', 'repeat album'])
+def test_the_shuffle_button_ends_the_menus_shuffle_and_repeat(fw, player, shuffle, repeat):
+    """docs/manual/guide.html: a play mode chosen with the button clears these options, but not during Shuffle Albums
+    or Folders."""
+    player.load(player.albums(3, 3))
+    assert player.set(0, shuffle) == 1 and player.set(1, repeat) == 1
+    fw.fn('ringnav_mode', C.c_int, C.c_int)(2)
+    option = fw.fn('playback_option', C.c_int, C.c_int)
+    assert (option(0), option(1)) == (0, ONE_PASS)
+    assert [c[1][0] for c in fw.calls('stock_mode_trampoline')] == [2]
 
 
 def test_listable(fw, player, mcl):
@@ -4001,9 +4078,13 @@ def test_shuffle_groups_starts_at_an_albums_first_track(saved):
     assert saved.track(saved.mcl.pos) == 1 and saved.s.shuffle == 3 and saved.s.active == 1
 
 
-def test_cancelled_shuffle_never_installs_the_library_over_the_playing_queue(saved, fw):
+@pytest.mark.parametrize('advanced', [False, True])
+def test_cancelled_shuffle_never_installs_the_library_over_the_playing_queue(saved, fw, advanced):
     """Now Playing can still refuse the pick if the output disappears while the groups are being drawn."""
-    previous = saved.load(saved.albums(3), 2)
+    previous = saved.load(saved.albums(7 if advanced else 3), 2)
+    if advanced:
+        assert saved.set(0, 1) == 1 and saved.s.active
+    fw.mock('stock_next_trampoline', lambda *_: 33)
     all_ = saved.deques.new(saved.albums(4, 2, 1))
     seen = []
 
@@ -4014,6 +4095,7 @@ def test_cancelled_shuffle_never_installs_the_library_over_the_playing_queue(sav
     assert seen == [(b'playing_page', all_, 1, 0)] and not fw.calls('mclLoadPlayList')
     assert saved.deques[saved.handle] == previous and saved.mcl.pos == 2
     assert not saved.s.active and not saved.s.grouping and tables(saved) == (None, None, None)
+    assert saved.next(0) == 33  # the old queue continues in stock order
 
 
 def test_shuffle_songs_refused_by_now_playing_does_not_shuffle_the_old_queue(saved, fw):

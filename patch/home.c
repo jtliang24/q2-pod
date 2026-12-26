@@ -8,8 +8,8 @@ static void *row_of(void *label) {
 
 /* A Library row titled text; into: one that opens another list, with stock's own list_into
  * trailing image as the stock Local Music categories place it. Returns the row's list_item. */
-static widget_t *library_row(widget_t *view, const char *icon, int (*click)(void *, event_t *),
-                             void *ctx, const char *text, int into) {
+widget_t *library_row(widget_t *view, const char *icon, int (*click)(void *, event_t *), void *ctx,
+                      const char *text, int into) {
     widget_t *label = list_row_core(view, icon, click, ctx, into ? 210 : 260, into);
     widget_set_text_utf8(label, text);
     return row_of(label);
@@ -275,6 +275,31 @@ void stream_rows(widget_t *list) {
 }
 #endif
 
+/* Reuse Split's Streaming list for the two local lists. A switch between lists starts at
+ * the top even if the two have the same length. Only Streaming wakes Smart Wi-Fi. */
+void home_app_rows(widget_t *list, int target, int previous) {
+    widget_t *view = widget_lookup(list, "scroll_view_streamsset", 1);
+    if (view && (target || previous)) {
+        view_still(view);
+        widget_destroy_children(view);
+        if (target != previous) {
+            prop(view, COUNT, -1);
+            prop(view, SEL, -1);
+            scroll_view_set_offset(view, 0, 0);
+        }
+    }
+    if (!target)
+#if M1PLUS /* no Streaming list on the M1's Home */
+        return;
+#else
+        stream_rows(list);
+#endif
+    else if (view) {
+        addon_home_rows(view, target == PIN_GAMES);
+        library_look(view);
+    }
+}
+
 static int home_image(widget_t *row, const char *name) {
     return !tk_strcmp(widget_get_prop_str(row, "name", ""), name) || widget_lookup(row, name, 1);
 }
@@ -283,6 +308,10 @@ static int home_image(widget_t *row, const char *name) {
 int home_hold_row(widget_t *row) {
     if (home_image(row, "img_cover_flow"))
         display_open((void *)DISPLAY_COVERFLOW, 0);
+    else if (home_image(row, "img_rockbox"))
+        display_open((void *)DISPLAY_SHORTCUT, 0);
+    else if (home_image(row, "img_pinned"))
+        display_open((void *)DISPLAY_PINNED, 0);
     else if (home_image(row, "img_library") || home_image(row, "img_localmusic"))
         navigator_to("updatemusic_page");
     else

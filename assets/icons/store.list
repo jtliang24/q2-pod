@@ -21,6 +21,7 @@ DiamondBond/q2-groovebox
 DiamondBond/q2-langs
 DiamondBond/q2-librespot
 DiamondBond/q2-listen-together
+DiamondBond/q2-manga
 DiamondBond/q2-mixtape
 DiamondBond/q2-radio
 DiamondBond/q2-rockbox
@@ -33,8 +34,10 @@ andsuor/q2-subsonic
 bryanmario/q2-recap
 causeburn/airhead
 causeburn/marblemayhem
+causeburn/q2-latte
 causeburn/q2-magic8
 causeburn/q2-pocket
+causeburn/q2-yoinktron
 causeburn/q2pinball
 group-a-study/q2-deezer
 group-a-study/q2-soulseek
@@ -64,4 +67,4 @@ lampsonlnguyen/q2-quiiz
 lampsonlnguyen/q2-toolbox
 lampsonlnguyen/q2-utilities
 ozbytes/q2-yandexmusic
-c58265b6156b59f1bd73fc12f6e87640ebc02690b247121b61ae0de60c95b6bc
+bc3b7503ed9e4e826a68f6234839951f386cddd7e9d8c312acac45f4b555764b

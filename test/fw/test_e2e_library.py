@@ -120,7 +120,7 @@ class Disk:
         if 'r' in mode and path not in self.files:
             return 0
         f = self.handle()
-        self.handles[f] = [path, 0, b'' if 'w' in mode else None]
+        self.handles[f] = [path, 0, b'' if 'w' in mode else self.files.setdefault(path, b'') if 'a' in mode else None]
         return f
 
     def fread(self, out, size, count, f, *_):
@@ -900,6 +900,15 @@ def test_hi_res_albums_keep_their_own_rows_queue_and_next_album_after_return(mix
     assert q.open_album(*albums[0]) == ['Dawn', 'Dawn', 'Noon', 'Noon', 'Dusk', 'Dusk']
 
 
+def test_albums_is_the_whole_library_again_straight_after_hi_res(mixed_rates, fw):
+    q, active = mixed_rates, fw.var('hires_active', C.c_int)
+    regular = q.albums()
+    active.value = 1
+    assert q.albums() == [('First', 'Alpha'), ('Second', 'Beta')]
+    active.value = 0
+    assert q.albums() == regular and len(regular) == 4
+
+
 def test_opening_hi_res_does_not_filter_the_next_album_of_a_regular_queue(mixed_rates, fw):
     q = mixed_rates
     q.albums()
@@ -1167,6 +1176,24 @@ def test_shuffle_albums_plays_each_album_whole_in_turn_as_up_next_said(q2):
         assert tracks == sorted(tracks)  # and in its order
 
 
+def test_shuffle_albums_goes_on_to_its_next_album_where_the_speed_changes(q2):
+    """An album with a speed of its own can't be opened ahead from one at another speed (ringnav_open_preload): the
+    change then starts Up Next's song afresh, not the queue's next row."""
+    files, tags = music_card()
+    q = q2(files, tags)
+    C.c_ubyte.from_address(O['MCL_GAPLESS']).value = 1
+    q.update()
+    q.albums()
+    q.open_album('First', 'Alpha')
+    q.pick('Dawn')
+    q.call('mclSetPlaySpeed', 2)  # kept for Alpha's folder
+    shuffle_albums(q)
+    first, rows = len(q.opened), [title for title, _ in up_next(q)]
+    q.play_for(7 * SONG)
+    assert [title_of(q, p) for p in q.opened[first:]] == rows and q.status == STOPPED
+    assert 0 < len(q.gapless) < len(rows)  # the changes of speed were starts, the others gapless
+
+
 def test_a_replay_from_view_queue_replaces_the_gapless_preload_then_the_pass_plays_on(q2):
     from test_e2e_shuffle_wake import hold_row  # that module imports this one, so not at the top
 
@@ -1236,6 +1263,17 @@ def test_shuffle_songs_plays_each_song_once_a_pass_and_the_next_list_picked_play
     assert q.mcl.mode == LIST_PLAY
     q.play_for(2 * SONG)
     assert [title_of(q, p) for p in q.opened[14:]] == ['Rise', 'Fall'] and q.status == STOPPED
+
+
+def test_an_albums_own_shuffle_plays_only_its_songs_each_once_a_pass(q2):
+    files, tags = music_card()
+    q = q2(files, tags)
+    q.update()
+    q.albums()
+    q.menu(QM['ALBUM'], ALBUMS, 0, 4, q.rows()[0], QA['SHUFFLE'])
+    q.play_for(9 * SONG - 1)
+    played = [title_of(q, p) for p in q.opened]
+    assert [sorted(played[i:i + 3]) for i in range(0, len(played), 3)] == [['Dawn', 'Dusk', 'Noon']] * 3
 
 
 # Crossfade's fade for the next change, which hciplayer's filter reads from /tmp/q2xfade.
@@ -1491,6 +1529,29 @@ def test_a_shuffle_restarted_with_memory_playback_plays_on_in_the_order_it_had(q
     assert [title_of(q, p) for p in q.opened[1:]] == rows[2:]  # the rest of the pass, then the next as it was drawn
 
 
+@pytest.mark.parametrize('mode', [LIST_PLAY, SHUFFLE])
+def test_the_play_mode_put_back_at_start_up_is_no_choice_that_ends_the_shuffle(q2, restart, mode):
+    """The start puts the saved play mode back (ringnav_bootmode) before Memory Playback's queue. A mode the user
+    chooses ends the hold menu's shuffle and its saved queue; this one must not."""
+    files, tags = music_card()
+    q = q2(files, tags)
+    q.fw.var('g_memory_play', C.c_ubyte).value = TRACK
+    q.update()
+    shuffle_albums(q)
+    q.fw.fn('playback_set', C.c_int, C.c_int, C.c_int)(0, 1)
+    q.play_for(SONG + 5)
+    rows = [title for title, _ in up_next(q)]
+    q.call('save_memoryplay_info')
+
+    q = restart(q, TRACK)
+    q.fw.fn('ringnav_bootmode', C.c_int, C.c_int, C.c_int)(mode, 0)
+    q.boot_resume()
+    q.call('player_play_pause')
+    assert q.mcl.mode == mode and [title for title, _ in up_next(q)] == rows
+    q.play_for(len(rows) * SONG)
+    assert [title_of(q, p) for p in q.opened[1:]] == rows
+
+
 # Audiobooks: an M4B's chapters (ffmpeg's ffmetadata) and a CUE book's place.
 
 
@@ -1599,3 +1660,96 @@ def test_a_cue_books_place_is_the_files_and_resume_takes_it_back_into_the_chapte
     q.play_for(3)
     # the chapter holding the place, then into it once it plays (a new track waits a poll), and on from there
     assert q.opened[-1] == (SAGA, 600) and q.seeks == [100] and 100 < q.elapsed() <= 100 + 3
+
+
+def saga(q2, *others):
+    """A Q2 with a CUE book in three parts, others (files) beside it in its folder."""
+    files, tags = music_card()
+    tags[SAGA] = dict(album='Saga', artist='Teller', seconds=2400,
+                      cue=[(0, 600, 'Part 1'), (600, 1500, 'Part 2'), (1500, 0, 'Part 3')])
+    for path in (SAGA, *others):
+        files[path] = b'\0' * 64
+    q = q2(files, tags)
+    q.update()
+    return q
+
+
+def hear(q, part, seconds, start=0):
+    """A part of the book picked in its folder and heard from start, then a podcast."""
+    q.folder('/mnt/mmc/Audiobooks/Saga')
+    q.pick_file(part)
+    if start:
+        q.call('player_seek_time', start)
+    q.play_for(seconds)
+    q.folder('/mnt/mmc/Podcasts/Show')
+    q.pick_file('Episode 1.mp3')
+    q.play_for(3)
+
+
+def test_a_cue_book_left_near_the_end_of_a_middle_part_goes_on_there(q2):
+    """Only the last part's end is the book's: a place in the last 30 s of another is one to go on from."""
+    q = saga(q2)
+    hear(q, 'Part 2', 10, start=880)  # 10 s before Part 3
+    assert place(q, SAGA) == 600 + 890
+    q.folder('/mnt/mmc/Audiobooks/Saga')
+    q.hold('Part 1', QA['RESUME'])
+    q.play_for(3)
+    assert q.opened[-1] == (SAGA, 600) and q.seeks[-1] == 890
+    hear(q, 'Part 3', 10, start=880)
+    assert place(q, SAGA) is None  # the book's own end: finished
+
+
+def test_a_cue_books_first_part_is_a_part_as_the_others_are(q2):
+    """docs/manual/guide.html: a chapter you select plays from its start, and becomes your position after 30 seconds.
+    The first part starts where the file does, which makes it no plain file."""
+    q = saga(q2)
+    hear(q, 'Part 2', 100)
+    hear(q, 'Part 1', 20)
+    assert place(q, SAGA) == 700  # 20 s of Part 1 are no place yet
+    hear(q, 'Part 1', 100)
+    assert place(q, SAGA) == 100
+    q.folder('/mnt/mmc/Audiobooks/Saga')
+    q.pick_file('Part 1')
+    q.play_for(8)
+    assert q.opened[-1] == SAGA and q.seeks == [] and q.elapsed() == 8  # from its start, not from the place
+
+
+def test_the_first_chapter_picked_as_a_book_starts_is_where_it_plays(q2):
+    """The book's place would take it from its first seconds to where it was left (resume_poll): not once the user has
+    picked the chapter there."""
+    files, tags = music_card()
+    tags[NOVEL]['seconds'] = 3 * 3600
+    q = q2(files, tags)
+    Ffmpeg(q, CHAPTERS)
+    q.update()
+    q.disk.files[RESUME_FILE] = struct.pack('<2I', file_key(NOVEL.encode()), 3060).ljust(8 * O['RESUME_SLOTS'], b'\0')
+    q.folder('/mnt/mmc/Audiobooks/Novel')
+    q.pick_file('Novel.m4b')
+    chapters(q)
+    q.tap('Opening')
+    q.play_for(8)
+    assert q.seeks == [0] and q.elapsed() == 8
+
+
+def test_the_long_recording_playing_picked_again_goes_on_from_its_second(q2):
+    """Its row in View Queue leaves it playing; its row in another list starts that list on it, then takes it back."""
+    files, tags = music_card()
+    dawn = ALPHA + '01 Dawn.flac'
+    tags[dawn]['seconds'] = 45 * 60
+    q = q2(files, tags)
+    q.update()
+    q.songs()
+    q.pick('Dawn', SONGS)
+    q.fw.fn('playback_set', C.c_int, C.c_int, C.c_int)(0, 1)  # the hold menu's Shuffle All Songs: View Queue is Up Next
+    q.call('player_seek_time', 20 * 60)
+    q.play_for(5)
+    q.hold_playing(QA['QUEUE'])
+    # Now Playing as it is: playback_np's context is laid out for the device's 32-bit pointers, so navigate can't read it
+    q.fw.mock('navigator_switch_to_with_context', lambda name, *_: q.pages.append(C.string_at(name).decode()))
+    q.tap('\u25b6 Dawn')
+    q.play_for(3)
+    assert q.opened == [dawn] and q.seeks == [20 * 60] and q.elapsed() == 20 * 60 + 8 and q.pages[-1] == 'playing_page'
+    q.folder(ALPHA[:-1])
+    q.pick_file('01 Dawn.flac')
+    q.play_for(3)
+    assert q.opened == [dawn, dawn] and q.seeks[1:] == [20 * 60 + 8] and q.elapsed() > 20 * 60 + 8

@@ -402,7 +402,7 @@ for name,style in (('Minimal',{k:v for k,v in theme_builtins()[0].items() if k.s
 # cut short is none, its own art decoding instead.
 # The release build carries no dev-only code (the gap log's).
 assert ('gaps' in payload_syms)==bool(manifest['dev'])  # the gap log
-PAINT_BOUND=5_250_000
+PAINT_BOUND=3_500_000
 for cut in (False,True):
     m=classic_light_new(HalfMachine,albums=9); m.cut=cut; m.config['BIGLIBRARY']='1'
     n=[0]; h=m.u.hook_add(UC_HOOK_BLOCK,lambda u,a,size,x: n.__setitem__(0,n[0]+size//4),begin=BASE,end=SCRATCH-1)  # before any code runs
@@ -431,7 +431,7 @@ for cut in (False,True):
     host=host_render([tex[(c+sh+k-7)%9] for k in range(15)],[case],style,paper=0xffffff)[0]  # Light
     assert m.draws[-1][5]==host,(frac,lean,sh)
     # One whole paint going by letters, a pass on, the row still sliding (its window found twice, the loads all made, the
-    # render over Light's paper, the big letter): under PAINT_BOUND, set over the 5.0 million it measured (5.2 as clang 17 and 18 build it), the
+    # render over Light's paper, the big letter): under PAINT_BOUND, set over the 3.1 million it measured (3.6 with every pixel blended with the paper), the
     # last pass putting the paper under every pixel, opaque.
     tp(m); assert tfloat(m,'pos')!=tfloat(m,'goal'); draws=len(m.draws); n[0]=0
     tpaint(m); m.u.hook_del(h); assert len(m.draws)==draws+1 and n[0]<PAINT_BOUND,n[0]
@@ -603,6 +603,12 @@ m.advance(1); assert m.plays and m.top==m.np; land_paint(m)
 assert m.nodes[m.np]['open_anim_hint']==m.nodes[m.np]['close_anim_hint']==''  # only the cover flies, both ways
 assert m.call(O['KEY_CENTER'],gap=0)==11 and m.top==m.np and landing(m)==1
 m.advance(608); assert m.top==m.np and len(m.plays)==1 and landing(m)==1; passed()  # held over the art
+# What a tick of the motion costs, in instructions, up to the one that lands it (slant_render's): 11.5 M with every pixel blended.
+m=land_click(); m.advance(1); n=[0]; ticks=[]  # counted from before the first frame: Unicorn hooks no block it has run
+h=m.u.hook_add(UC_HOOK_BLOCK,lambda u,a,size,x: n.__setitem__(0,n[0]+size//4),begin=BASE,end=SCRATCH-1); land_paint(m)
+for _ in range(36): n[0]=0; m.advance(16); ticks.append(n[0])
+m.u.hook_del(h); assert landing(m)==1 and 1_000_000<max(ticks)<3_700_000,ticks
+cost_line('coverflow landing tick',max(ticks)); passed()
 # Now Playing closing: the cover flies back onto the shelf, the panel shut; with Reduce Motion on, nothing flies and the shelf is there.
 def still_flight():
     for still in (0,1):
@@ -768,7 +774,7 @@ assert drawn()==framed(c,t) and len(drifts(m))==1
 m.art_size=(1914,1914); m.pixels.clear(); m.byte(syms['g_playcover_type'],1)
 instructions[0]=0; paint_home(); big_cost=instructions[0]; m.u.hook_del(pan_counter); c=tex_of(1914,1914); assert drawn()==framed(c,t); passed()
 assert frame_cost < 4_200_000, frame_cost
-assert filter_cost < 24_000_000 and big_cost < 34_000_000, (filter_cost, big_cost)
+assert filter_cost < 17_000_000 and big_cost < 24_000_000, (filter_cost, big_cost)
 # A player cover too long for DRIFT_TEXELS stays still, even with a Coverflow thumbnail that
 # could pan; neither arms the timer.
 m.art_sizes={'externpic.jpg':(4000,100)}; m.byte(syms['g_playcover_type'],2); m.advance(TICK); paint_home(); m.advance(TICK); paint_home()

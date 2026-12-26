@@ -46,10 +46,10 @@ a.web { color: #2a7fcf; }
 .toc { page: toc; break-before: page; }
 .toc h1 { font: 600 22pt "Open Sans", sans-serif; margin: 0 0 0.3in; color: #1d1d1f; }
 .toc ol { list-style: none; margin: 0; padding: 0 0 0 0.45in; }
-.toc li { display: flex; position: relative; line-height: 1.32; font-size: 9.2pt; }
+.toc li { display: flex; position: relative; line-height: 1.23; font-size: 9.2pt; }
 .toc li .t { flex: 1; }
 .toc li .n { width: 0.4in; text-align: right; flex: none; color: #555; }
-.toc li.chap { margin-top: 0.12in; font-size: 11pt; color: #2a7fcf; break-after: avoid; }
+.toc li.chap { margin-top: 0.1in; font-size: 11pt; color: #2a7fcf; break-after: avoid; }
 .toc li.chap::before { content: attr(data-n); position: absolute; left: -0.45in; width: 0.3in; text-align: right; color: #1d1d1f; font-weight: 600; }
 .toc li.chap .n { color: #222; font-weight: 600; font-size: 9.2pt; padding-top: 1.5pt; }
 .toc li.chap:first-child { margin-top: 0; }
@@ -120,7 +120,7 @@ pre { background: #f1f2f3; padding: 7pt 10pt; font: 8.4pt/1.45 "DejaVu Sans Mono
 p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { break-after: avoid; }
 .toc ol { break-inside: auto; }
 .toc li.chap { break-after: avoid; }
-.pagebreak { break-before: page; }
+.pagebreak { break-before: page; margin-top: 0; }
 </style>
 </head>
 <body>
@@ -151,8 +151,8 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <ol>
     <li class="chap" data-n="1"><a class="t" href="#c1">Q2 Pod Basics</a><span class="n">{{p:c1}}</span></li>
     <li><a class="t" href="#glance">Q2 Pod at a glance</a><span class="n">{{p:glance}}</span></li>
-    <li><a class="t" href="#essentials">The controls</a><span class="n">{{p:essentials}}</span></li>
     <li><a class="t" href="#centre">Sleep, shutdown and restart</a><span class="n">{{p:centre}}</span></li>
+    <li><a class="t" href="#essentials">The controls</a><span class="n">{{p:essentials}}</span></li>
     <li><a class="t" href="#controls">Shortcuts and gestures</a><span class="n">{{p:controls}}</span></li>
     <li><a class="t" href="#ui">Home</a><span class="n">{{p:ui}}</span></li>
     <li><a class="t" href="#menus">Menus and quick settings</a><span class="n">{{p:menus}}</span></li>
@@ -162,12 +162,15 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><a class="t" href="#start">Play your first song</a><span class="n">{{p:start}}</span></li>
     <li><a class="t" href="#install">Install Q2 Pod</a><span class="n">{{p:install}}</span></li>
     <li><a class="t" href="#addmusic">Add music</a><span class="n">{{p:addmusic}}</span></li>
+    <li><a class="t" href="#formats">Supported formats</a><span class="n">{{p:formats}}</span></li>
     <li><a class="t" href="#sync-folder">Sync a folder over Wi-Fi</a><span class="n">{{p:sync-folder}}</span></li>
     <li><a class="t" href="#tagging">Music tags</a><span class="n">{{p:tagging}}</span></li>
+    <li><a class="t" href="#larger-card">Move to a larger card</a><span class="n">{{p:larger-card}}</span></li>
     <li><a class="t" href="#card">Files on the microSD card</a><span class="n">{{p:card}}</span></li>
 
     <li class="chap" data-n="3"><a class="t" href="#c3">Play Music</a><span class="n">{{p:c3}}</span></li>
     <li><a class="t" href="#browse">The Library</a><span class="n">{{p:browse}}</span></li>
+    <li><a class="t" href="#library-search">Search</a><span class="n">{{p:library-search}}</span></li>
     <li><a class="t" href="#more">More ways to find music</a><span class="n">{{p:more}}</span></li>
     <li><a class="t" href="#cf">Cover Flow</a><span class="n">{{p:cf}}</span></li>
     <li><a class="t" href="#np">Now Playing</a><span class="n">{{p:np}}</span></li>
@@ -175,12 +178,14 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 
     <li class="chap" data-n="4"><a class="t" href="#c4">Ratings, Playlists and Shuffle</a><span class="n">{{p:c4}}</span></li>
     <li><a class="t" href="#ratings">Rate songs, albums and artists</a><span class="n">{{p:ratings}}</span></li>
+    <li><a class="t" href="#keep-ratings">Find and keep your ratings</a><span class="n">{{p:keep-ratings}}</span></li>
     <li><a class="t" href="#playlists">Playlists</a><span class="n">{{p:playlists}}</span></li>
     <li><a class="t" href="#manage-playlists">Manage playlists</a><span class="n">{{p:manage-playlists}}</span></li>
     <li><a class="t" href="#import">Import playlists</a><span class="n">{{p:import}}</span></li>
     <li><a class="t" href="#plfiles">Playlist files and pictures</a><span class="n">{{p:plfiles}}</span></li>
     <li><a class="t" href="#shuffle">Shuffle the library</a><span class="n">{{p:shuffle}}</span></li>
     <li><a class="t" href="#queue">The queue, shuffle and repeat</a><span class="n">{{p:queue}}</span></li>
+    <li><a class="t" href="#shuffle-queue">How the queue changes during shuffle</a><span class="n">{{p:shuffle-queue}}</span></li>
 
     <li class="chap" data-n="5"><a class="t" href="#c5">EQ and Sound</a><span class="n">{{p:c5}}</span></li>
     <li><a class="t" href="#eq3">Simple EQ</a><span class="n">{{p:eq3}}</span></li>
@@ -193,6 +198,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><a class="t" href="#volume">Volume</a><span class="n">{{p:volume}}</span></li>
     <li><a class="t" href="#channels">Channels</a><span class="n">{{p:channels}}</span></li>
     <li><a class="t" href="#audio-output">Audio Output</a><span class="n">{{p:audio-output}}</span></li>
+    <li><a class="t" href="#usb-dac">USB modes and USB DACs</a><span class="n">{{p:usb-dac}}</span></li>
 
     <li class="chap" data-n="6"><a class="t" href="#c6">Streaming</a><span class="n">{{p:c6}}</span></li>
     <li><a class="t" href="#spinstall">Install Spotify</a><span class="n">{{p:spinstall}}</span></li>
@@ -275,6 +281,16 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
 
   <div class="sec">
+  <h2 id="centre">Sleep, shutdown and restart</h2>
+  <div class="note"><p><span class="label">Sleep and shutdown:</span> In sleep, the screen is off and the music continues. Shutdown stops the Q2. With <b>Standby Limit</b>, a Q2 in sleep can shut down after a time (<a href="#powerset">Power settings</a>).</p></div>
+  <p class="task">If the Q2 does not start, or the screen stays black and no button operates:</p>
+  <ol class="steps">
+    <li>Connect the Q2 to the charger.</li>
+    <li>Hold Centre for 15 seconds, through the shutdown prompt, until the Q2 starts again.</li>
+  </ol>
+  </div>
+
+  <div class="sec">
   <h2 id="essentials" class="pagebreak">The controls</h2>
   <p>In this guide, <b>select</b> means turn the wheel to highlight a row and push Centre. At each →, do the same again. <b>Touch required</b> marks a step that needs the screen.</p>
   <p>Hold Play/Pause on a song, album or playlist for options. Hold Return to open Now Playing. Hold it again to go back. See <a href="#controls">Shortcuts and gestures</a> for button routes to search, ratings and settings.</p>
@@ -306,23 +322,13 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
 
   <div class="sec">
-  <h2 id="centre">Sleep, shutdown and restart</h2>
-  <div class="note"><p><span class="label">Sleep and shutdown:</span> In sleep, the screen is off and the music continues. Shutdown stops the Q2. With <b>Standby Limit</b>, a Q2 in sleep can shut down after a time (<a href="#powerset">Power settings</a>).</p></div>
-  <p class="task">If the Q2 does not start, or the screen stays black and no button operates:</p>
-  <ol class="steps">
-    <li>Connect the Q2 to the charger.</li>
-    <li>Hold Centre for 15 seconds, through the shutdown prompt, until the Q2 starts again.</li>
-  </ol>
-  </div>
-
-  <div class="sec">
   <h2 id="controls">Shortcuts and gestures</h2>
   <p>To use the Q2 without touching the screen, start at Home. For <b>System</b> or <b>Playback</b>, select <b>Settings</b> first. Push Return to go up one level.</p>
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
     <tbody>
       <tr><td>Search your songs</td><td>Pull down in Library, or in Classic and Classic Modern turn to <b>Search</b> and push Centre. Type by touch or with <a href="#keyboard">Wheel Typing</a>. To browse by letter, turn quickly in Songs.</td></tr>
-      <tr><td>Use quick settings</td><td>With the screen on, press <b>Centre + Return</b> together and release both. Repeat to close. You can also swipe down from the top edge.</td></tr>
+      <tr><td>Use quick settings</td><td>Swipe down from the top edge. By default you can also press <b>Centre + Return</b> together and release both. Repeat to close. Change the shortcut in <a href="#settings-controls">Controls</a>.</td></tr>
       <tr><td>Rate a song</td><td>On Now Playing, hold the heart or hold Play/Pause and select <b>Rate</b>. Turn to 0–5 hearts and push Centre. For a favourite, tap the heart or hold Play/Pause and select <b>Add to Favourites</b>.</td></tr>
       <tr><td>Open the EQ</td><td>Hold <b>Playback</b> in quick settings or select <b>Settings → Playback → EQ</b>.</td></tr>
       <tr><td>Fix a typo</td><td><b>Touch required.</b> Hold the keyboard’s space bar until the keys fade, then slide left or right to move the cursor. Lift your finger to type there.</td></tr>
@@ -333,6 +339,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>Go to a point in a song</td><td>On Now Playing, push Centre two times, then turn the wheel. Each tick is 5 s, up to 40 s in a fast turn (<a href="#np">Now Playing</a>).</td></tr>
       <tr><td>Open Update Library</td><td>On Home, highlight <b>Library</b> and hold Play/Pause.</td></tr>
       <tr><td>Open the Cover Flow settings</td><td>Hold Play/Pause on the <a href="#cfset">Cover Flow</a> row of Home.</td></tr>
+      <tr><td>Change your <a href="#home-screen">Shortcut or Pinned App</a></td><td>On Home, highlight the row and hold Play/Pause. Choose a new destination or push Return to cancel.</td></tr>
       <tr><td>Stop a wheel that continues after you lift</td><td>Push Return two times quickly.</td></tr>
     </tbody>
   </table>
@@ -350,7 +357,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><b>Cover Flow:</b> your albums as covers (<a href="#cf">Cover Flow</a>).</li>
     <li><b>Folder:</b> the folders on the card. If an OTG drive is connected, select SD or OTG first.</li>
     <li><b>Shortcut:</b> Playlists. To change it, open <a href="#home-screen">System settings → Appearance → Home Screen → Shortcut</a>. It can also open a card app or game. <b>None</b> removes the row.</li>
-    <li>Use <b>Pinned App</b> in <a href="#home-screen">Home Screen</a> to add an app or game below Shortcut in Split and Full. The row hides while the app is missing and returns when the app is back on the card.</li>
+    <li>Use <b>Pinned App</b> in <a href="#home-screen">Home Screen</a> to put Apps, Games, App Store or an individual app or game below Shortcut in Split and Full.</li>
     <li><b>Streaming:</b> TIDAL, your card apps (Spotify is one), Tidal Downloads, AirPlay and Configuration (<a href="#c6">Chapter 6</a>).</li>
     <li><b>Settings:</b> shows <b>Playback</b> and <b>System</b> where the list was, as on an iPod.</li>
   </ul>
@@ -470,6 +477,21 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
 
   <div class="sec">
+  <h2 id="formats">Supported formats</h2>
+  <table>
+    <thead><tr><th>Type</th><th>Files</th></tr></thead>
+    <tbody>
+      <tr><td>Lossless</td><td>FLAC, ALAC (<code>.m4a</code>), WAV, AIFF, APE and TAK, up to 768 kHz and 32-bit</td></tr>
+      <tr><td>Compressed</td><td>MP3, AAC (<code>.m4a</code> or <code>.aac</code>), Ogg Vorbis, Opus, WMA, MP2, AC3 and DTS</td></tr>
+      <tr><td>DSD</td><td>DSF, DFF and SACD ISO, up to DSD512</td></tr>
+      <tr><td>Audiobooks</td><td>M4B, with <a href="#book-chapters">chapters</a></td></tr>
+      <tr><td>With your music</td><td><code>.lrc</code> lyrics, <code>.cue</code> sheets, <code>.m3u</code> and <code>.m3u8</code> <a href="#import">playlists</a></td></tr>
+    </tbody>
+  </table>
+  <p>The Q2 does not show other audio files, such as WavPack (<code>.wv</code>). MQA files play as usual FLAC files.</p>
+  </div>
+
+  <div class="sec">
   <h2 id="sync-folder">Sync a folder over Wi-Fi</h2>
   <ol class="steps">
     <li>Share a music folder from your computer or NAS over SMB, SFTP or WebDAV. Install <b>Music Sync</b> from the <a href="#apps">App Store</a>.</li>
@@ -491,6 +513,16 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><b>A song shows its genres as its title:</b> start Update Library one time. A playlist shows the previous title until you add the song again.</li>
     <li><b>Japanese names show a broken character:</b> from Q2 Pod 2.0.8, start Update Library one time to correct them.</li>
   </ul>
+  </div>
+
+  <div class="sec">
+  <h2 id="larger-card">Move to a larger card</h2>
+  <ol class="steps">
+    <li>Finish transfers and close apps. Shut down the Q2 fully before removing or inserting a card. Use a card reader to copy the old card to your computer, including hidden files.</li>
+    <li>Copy the contents to the new card’s root. Keep the same folder names so playlists and ratings still find your songs. Include <code>Q2 Pod Settings.q2</code> if you <a href="#reset">exported settings</a>.</li>
+    <li>Eject the card, put it in the Q2 and start the player. Run <b>Library → Update Library → Scan music now</b>. Try a playlist, check your ratings and play a download before reusing the old card.</li>
+  </ol>
+  <p>To save space you can skip <code>.coverflow/</code> and <code>.sldp/</code>. Keep Rockbox settings in <code>.rockbox/</code> and original playlist pictures in <code>_explaylist_data/</code>. <b>Refresh Cover Flow</b> rebuilds artwork as you browse. Leave at least 16 MB free for Cover Flow. Set download limits in <a href="#stream-config">Streaming Configuration</a>.</p>
   </div>
 
   <div class="sec">
@@ -533,16 +565,6 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <p>If you go back to older firmware, restore the card backup you made <a href="#update">before updating</a>. Older firmware may only find files in their original locations.</p>
   </div>
 
-  <div class="sec">
-  <h3>Move to a larger card</h3>
-  <ol class="steps">
-    <li>Finish transfers and close apps. Shut down the Q2 fully before removing or inserting a card. Use a card reader to copy the old card to your computer, including hidden files.</li>
-    <li>Copy the contents to the new card’s root. Keep the same folder names so playlists and ratings still find your songs. Include <code>Q2 Pod Settings.q2</code> if you <a href="#reset">exported settings</a>.</li>
-    <li>Eject the card, put it in the Q2 and start the player. Run <b>Library → Update Library → Scan music now</b>. Try a playlist, check your ratings and play a download before reusing the old card.</li>
-  </ol>
-  <p>To save space you can skip <code>.coverflow/</code> and <code>.sldp/</code>. Keep Rockbox settings in <code>.rockbox/</code> and original playlist pictures in <code>_explaylist_data/</code>. <b>Refresh Cover Flow</b> rebuilds artwork as you browse. Leave at least 16 MB free for Cover Flow. Set download limits in <a href="#stream-config">Streaming Configuration</a>.</p>
-  </div>
-
 </section>
 
 <!-- ============ 3 LISTENING ============ -->
@@ -575,7 +597,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
 
   <div class="sec">
-  <h3>Search</h3>
+  <h2 id="library-search">Search</h2>
   <p>In Classic and Classic Modern, turn to <b>Search</b> and push Centre. If there is no Search row, pull down until “Release to search” appears. <b>Touch required</b> for the pull and to change result tabs. Tap the search field, then type by touch or with <a href="#keyboard">Wheel Typing</a>. Search finds songs, artists, albums and genres. Hold Play/Pause on a result to see its options. In Cover Flow, turn quickly to go one letter at a time.</p>
   </div>
 
@@ -597,7 +619,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 
   <div class="sec">
   <h2 id="cf"><img class="hicon" src="../../assets/icons/menu_coverflow.png" alt="">Cover Flow</h2>
-  <p>Cover Flow shows your albums as covers. Start <b>Update Library</b> first. The first time, it prepares the artwork. You can leave a big library to finish: the screen goes off, but the Q2 stays on until it’s done. <b>Cancel</b>, or connecting USB storage, keeps the completed part. After that, it adds only new albums, and tries again the albums that it could not complete.</p>
+  <p>Run <b>Update Library</b> first. While Cover Flow prepares the artwork, the screen can turn off but the Q2 stays on. If you select <b>Cancel</b> or connect USB storage, it keeps finished covers. Next time it works only on new or unfinished albums.</p>
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
     <tbody>
@@ -606,18 +628,19 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>See an album’s songs</td><td>Push Centre, or tap the middle cover. In Minimal and Modern, the line with the song length shows the song’s artist. If that tag is empty, it shows the album artist.</td></tr>
       <tr><td>Move quickly</td><td>Turn quickly. The speed increases to 20 albums a second, and the Album and Artist sorts go by first letter, shown large. Turn slowly to go album by album.</td></tr>
       <tr><td>Rate, queue or add an album to favourites</td><td>Hold Play/Pause on it. You can also go to the album’s artist.</td></tr>
+      <tr><td>Find a random album</td><td>Hold Play/Pause on a cover and choose <b>Random Album</b>. Another album moves to the middle without changing playback or sort order.</td></tr>
       <tr><td>Change the sequence</td><td>Hold Play/Pause on a cover. Select <b>Sort</b>, the last row, then the sequence. The cover stays in the middle.</td></tr>
     </tbody>
   </table>
   <ul>
     <li><b>Sequence:</b> by album title, without a first “The”, “A” or “An”. <b>Sort</b> changes it, in the options of a cover or in <a href="#cfset">Cover Flow settings</a>.</li>
-    <li><b>Artwork:</b> embedded art first, then a <code>cover</code> or <code>folder</code> image (<code>.jpg</code>, <code>.png</code> or <code>.webp</code>) in the album folder, or a grey disc. The Q2 does not use the image of a folder with more than one album.</li>
+    <li>Cover Flow tries embedded art first. In a single-album folder it also looks for <code>cover</code>, <code>folder</code>, <code>front</code>, <code>albumart</code>, <code>album</code> or <code>artwork</code> with <code>.jpg</code>, <code>.jpeg</code>, <code>.png</code> or <code>.webp</code>. A grey disc means no cover was found.</li>
     <li><b>Audiobooks</b> do not show: albums of <code>.m4b</code> files, or albums in <code>Audiobooks/</code>.</li>
     <li><b>Go to Album</b> in a song’s options opens its album in Cover Flow.</li>
   </ul>
   <div class="sub">
   <h3 id="cf-position">Where Cover Flow opens</h3>
-  <p>From Home, Cover Flow opens on the current song’s album, even when paused. If it cannot find that album, it opens on the last album you stopped at. It keeps that place through a restart.</p>
+  <p>From Home, Cover Flow shows the current album, even when paused. If it’s missing, the last cover you browsed stays in the middle, even after a restart.</p>
   <p>In Q2 Pod 2.0.5 and later, <b>Playlists</b> and <b>Ratings → Albums</b> each remember the last cover in the middle. For each of the last 16 artists you browsed, the artist’s albums and <b>Also Appears On…</b> keep separate places. You can leave without opening a cover. These places last until you turn off the Q2.</p>
   </div>
   </div>
@@ -637,6 +660,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>Rate the song, or add it to favourites</td><td>Hold the heart or hold Play/Pause and select <b>Rate</b>. Turn to 0–5 hearts and push Centre. Tap the heart or hold Play/Pause and select <b>Add to Favourites</b>.</td></tr>
       <tr><td>Go to a point in the song</td><td>Drag the progress bar, or push Centre twice and turn the wheel (5 s a tick, up to 40 s in a fast turn). To go there, push Centre two times, push Return, touch the screen or wait 3 s. A paused song stays paused.</td></tr>
       <tr><td>Change the playback speed</td><td>Hold Play/Pause, select <b>More…</b>, turn to a speed and push Centre. It applies to all files in that folder, not its subfolders, from all lists. The Q2 keeps it until you set the usual speed.</td></tr>
+      <tr><td>Repeat part of a song</td><td>Tap <b>⋯</b>, turn on <b>AB Repeat</b> and go back to Now Playing. Tap the progress bar at the start of the part, then at its end (<b>touch required</b>). The part repeats until you turn AB Repeat off. The points clear when the song changes.</td></tr>
       <tr><td>Put the Q2 to sleep, or go back</td><td>Push Centre one time for sleep. If you came with a hold of Return, hold it again to go back.</td></tr>
     </tbody>
   </table>
@@ -680,7 +704,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
 
   <div class="sec">
-  <h3>Find and keep your ratings</h3>
+  <h2 id="keep-ratings">Find and keep your ratings</h2>
   <ul>
     <li><b>Library → Favourites</b> opens the same list as the Home shortcut. Turn on <a href="#hide">Show in Library → Favourites</a> to see it below <b>Playlists</b>. You can keep a different shortcut on Home.</li>
     <li><b>Library → Ratings</b> shows <b>Top Rated</b> (4 and 5 hearts), <b>Loved</b> (5), <b>All Rated</b> and <b>Disliked</b> (1). A row plays the list from that song. To shuffle a list, hold Play/Pause on it.</li>
@@ -836,7 +860,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
 
   <div class="sec">
-  <h3>How the queue changes during shuffle</h3>
+  <h2 id="shuffle-queue">How the queue changes during shuffle</h2>
   <ul>
     <li><b>A shuffle plays all songs one time</b> before a song plays again. Each new cycle has a new shuffle.</li>
     <li><b>With shuffle, Now Playing counts the songs in play order</b> (1 of 600, 2 of 600, and so on). Each new cycle starts at 1. With <b>Shuffle</b> from the button on Now Playing, the count starts at 1 when you set Shuffle, start a list or start the Q2. Going back one song lowers the count by one. A random pick with Previous leaves the count unchanged.</li>
@@ -976,7 +1000,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>Max Volume</td><td>Limits the volume: turn the wheel to set it, then push Centre. The volume bar shows a triangle at the limit.</td></tr>
       <tr><td>Default Volume</td><td>Choose the volume the Q2 uses at start-up.</td></tr>
       <tr><td>Gain</td><td>Choose Low or High for your headphones. You can <a href="#eqgear">save the gain with an EQ preset</a>. Line Out locks gain.</td></tr>
-      <tr><td>ReplayGain</td><td>Use the gain stored in music tags to even out playback levels.</td></tr>
+      <tr><td>ReplayGain</td><td>Evens out the volume between songs. <b>Off</b> (default). <b>Song</b> makes all songs equally loud. <b>Album</b> keeps the quiet and loud songs of an album as they are. It needs ReplayGain tags, which you add with a tag program on your computer. MP3 files must have them in ID3v2 tags: the Q2 does not read gain that is only in APEv2 tags.</td></tr>
       <tr><td>Night Listening</td><td>Makes quiet passages louder, so you hear them at a low volume at night. Loud passages do not change, except that one can start louder for a moment after a quiet passage. Off (default), Low or High. Not for DSD, Internet Radio, AirPlay or Spotify.</td></tr>
     </tbody>
   </table>
@@ -1008,12 +1032,60 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
     <tbody>
       <tr><td>Require Output</td><td>Plays only to headphones, Bluetooth, a USB DAC or AirPlay. Off by default. If headphones do not play, set it off and on.</td></tr>
-      <tr><td>Digital Filters</td><td>Choose one of the four original filters or <b>NOS</b>, which emulates non-oversampling for PCM on the Q2’s DAC.</td></tr>
+      <tr><td>Digital Filters</td><td>Choose one of five filters that shape the sound of the Q2’s DAC. See <a href="#digital-filters">Digital Filters</a> below.</td></tr>
       <tr><td>DAC Boost (+1 dB)</td><td>On by default for the Q2’s original output level. Off makes both headphone jacks and Line Out about 1 dB quieter at every volume. Bluetooth and external USB DACs stay the same. Select <b>Restart</b> to apply the change.</td></tr>
-      <tr><td>DSD Output Mode</td><td>Choose how to send DSD to a connected device.</td></tr>
-      <tr><td>USB Audio Output</td><td>Set the audio output for a USB DAC.</td></tr>
+      <tr><td>DSD Output Mode</td><td>Choose <a href="#dsd-output">how to send DSD</a> to a USB DAC.</td></tr>
+      <tr><td>USB Audio Output</td><td>Choose <a href="#usb-volume">who controls the volume</a> of a USB DAC.</td></tr>
     </tbody>
   </table>
+  <h3 id="digital-filters">Digital Filters</h3>
+  <p>A digital filter smooths the sound as the DAC changes your music from digital to analogue. The differences are small. Play a song that you know, open <b>Playback → Audio Output → Digital Filters</b> and select each filter to compare.</p>
+  <table>
+    <thead><tr><th>Filter</th><th>What it does</th><th>How it can sound</th></tr></thead>
+    <tbody>
+      <tr><td>Fast Roll-off</td><td>Keeps the full treble, then cuts sharply above it.</td><td>Clean, detailed and neutral</td></tr>
+      <tr><td>Slow Roll-off</td><td>Cuts more gradually above the treble.</td><td>A little softer and smoother</td></tr>
+      <tr><td>Low Delay Fast Roll-off</td><td>The sharp cut, with less delay and no echo before a drum hit.</td><td>Crisp, with firm attacks</td></tr>
+      <tr><td>Low Delay Slow Roll-off (default)</td><td>The gradual cut, with less delay and no echo before a drum hit.</td><td>Relaxed, with natural attacks</td></tr>
+      <tr><td>NOS</td><td>Emulates a DAC without oversampling, with the least processing. The highest treble is quieter at 44.1 and 48 kHz.</td><td>Warm, smooth and less bright</td></tr>
+    </tbody>
+  </table>
+  <p><b>The author recommends:</b> if you use <a href="#channels">Realistic Surround</a>, use <b>NOS</b> with it. Surround adds the reflections of a room and makes sounds at the far left and right a little brighter. NOS softens the highest treble, so the two balance each other. They are a natural pair: smooth, open and easy to listen to. Without Surround, use the default. The default provided by Shanling is <b>Low Delay Slow Roll-off</b>.</p>
+  <p>The filters work on both headphone jacks and Line Out. They do not change DSD, Bluetooth, USB DACs or AirPlay.</p>
+  </div>
+
+  <div class="sec">
+  <h2 id="usb-dac">USB modes and USB DACs</h2>
+  <p>The <b>USB</b> tile in <a href="#menus">Quick Settings</a> sets what the USB-C port does. <b>Touch required.</b> Tap the tile to go to the next mode. The Q2 remembers your choice.</p>
+  <table>
+    <thead><tr><th>Mode</th><th>Use it to</th></tr></thead>
+    <tbody>
+      <tr><td>USB AUDIO (default)</td><td>Play from the Q2 to a USB DAC or USB-C headphones. If you connect a computer, the card shows as a drive.</td></tr>
+      <tr><td>USB Storage</td><td>Copy files. The card shows as a drive on your computer.</td></tr>
+      <tr><td>USB DAC</td><td>Listen to your phone or computer through the Q2. The card stays with the Q2.</td></tr>
+    </tbody>
+  </table>
+  <h3>Use the Q2 as a USB DAC</h3>
+  <ol class="steps">
+    <li>Before you connect the cable, tap the <b>USB</b> tile until it shows <b>USB DAC</b>.</li>
+    <li>Connect the Q2 to your phone or computer. The Q2 shows <b>Connected</b>.</li>
+    <li>On the phone or computer, select the Q2 as the sound output. Windows can need a <a href="#trouble-sound">driver</a>.</li>
+    <li>When you finish, disconnect the cable and set the tile back to <b>USB AUDIO</b>.</li>
+  </ol>
+  <p>To choose if the phone or computer also charges the Q2, see <a href="#charging">USB DAC Charging</a>.</p>
+  <h3 id="usb-volume">Play to a USB DAC</h3>
+  <p>With <b>USB AUDIO</b> on, connect the DAC and play a song. Then open <b>Playback → Audio Output → USB Audio Output</b>. <b>Volume Variable</b> (default) lets the Q2 set the volume. <b>Volume Fixed</b> always sends full volume, for an amplifier with its own volume control. Turn that amplifier down before you select it, and do not use it with headphones that have no volume control.</p>
+  <h3 id="dsd-output">DSD Output Mode</h3>
+  <p>This setting is only for USB DACs. The headphone jacks and Bluetooth ignore it.</p>
+  <table>
+    <thead><tr><th>Mode</th><th>What it does</th><th>When to use it</th></tr></thead>
+    <tbody>
+      <tr><td>D2P (default)</td><td>Changes DSD to PCM.</td><td>With all DACs</td></tr>
+      <tr><td>DOP</td><td>Sends DSD inside a PCM signal.</td><td>If your DAC supports DoP</td></tr>
+      <tr><td>Native</td><td>Sends DSD without a change.</td><td>If your DAC supports native DSD</td></tr>
+    </tbody>
+  </table>
+  <p>A DAC that does not support the mode can play loud noise. Turn the volume down before you try <b>DOP</b> or <b>Native</b>. If you hear noise, go back to <b>D2P</b>.</p>
   </div>
 
 </section>
@@ -1079,6 +1151,16 @@ http://stream.radioparadise.com/mp3-128</pre>
   <h2 id="airplay">AirPlay</h2>
   <p><b>Streaming → AirPlay</b> opens <b>Network Services</b>. Set the AirPlay receiver to on there, then select the Q2 in your iPhone’s AirPlay menu. It is AirPlay 1: audio from one device, with Apple Music, but not AirPlay 2 multiroom.</p>
   <p>To play the Q2 music on AirPlay or Google Cast speakers, install <b>AirPlay</b> from the App Store. On Now Playing, tap <b>⋯</b> or hold Play/Pause on a local song and select <b>More…</b>. Select <b>AirPlay</b> at the top.</p>
+  <h3 id="dlna">DLNA</h3>
+  <p>With DLNA, a phone or computer sends its own music, or music from a home server, to the Q2.</p>
+  <ol class="steps">
+    <li>Connect the Q2 and the phone or computer to the same Wi-Fi network.</li>
+    <li>Turn on <b>System settings → Network Services → DLNA</b>. It is off by default.</li>
+    <li>In an app that supports DLNA, select the Q2 as the player, then play a song.</li>
+  </ol>
+  <p>You can pause and change the volume from the app. The music from the app replaces the queue on the Q2. The Q2 only receives: it does not share the music on its card through DLNA. Wi-Fi stays on while DLNA is on, thus turn it off when you do not use it to help the battery.</p>
+  <h3 id="synclink">Control the Q2 from your phone</h3>
+  <p>Shanling’s <b>Eddict Player</b> app can play and pause, change the song and browse the folders and playlists on the Q2. Open <b>System settings → Wireless → SyncLink</b> and select <b>Bluetooth</b> or <b>Wi-Fi</b>. For Wi-Fi, use the same network for the phone and the Q2. If the Q2 asks, disconnect your Bluetooth headphones first. Then connect to the Q2 from the SyncLink page of the app. SyncLink is off by default.</p>
   </div>
 
   <div class="sec">
@@ -1104,8 +1186,8 @@ http://stream.radioparadise.com/mp3-128</pre>
   <ol class="steps">
     <li>Connect the Q2 to Wi-Fi, then open <b>System settings → Network Services → Link Last.fm</b>.</li>
     <li>Scan the code with your phone, then approve access on Last.fm.</li>
-    <li>Select <b>Done</b> on the Q2. It saves your session key in <code>.q2/data/scrobble.ini</code> and uploads your listens.</li>
-    <li>To upload automatically, turn on <b>Automatic Uploads</b> below <b>Link Last.fm</b>.</li>
+    <li>Select <b>Done</b> on the Q2. It saves your session key in <code>.q2/data/scrobble.ini</code>. If <b>Automatic Uploads</b> is off, your listens stay on the card.</li>
+    <li>To send them now, choose <b>Library → Upload Scrobbles</b>. To upload automatically, turn on <b>Automatic Uploads</b> below <b>Link Last.fm</b>.</li>
   </ol>
   </div>
   <div class="sub">
@@ -1117,7 +1199,7 @@ TOKEN=12345678-1234-1234-1234-123456789abc</pre>
   <p class="task">To upload your listens:</p>
   <ol class="steps">
     <li>Put the card in the Q2 and open <b>Library</b>. <b>Upload Scrobbles</b> appears when the file has a ListenBrainz token, a Last.fm session key, your own Last.fm API key and secret, or <code>SECRETS=1</code> for a service whose login an app keeps.</li>
-    <li>Set the Q2’s date, time and time zone. An incorrect clock can stop uploads. From Q2 Pod 2.0.8, uploads skip listens dated before October 2002, such as those from before you set the clock.</li>
+    <li>Set the Q2’s date, time and time zone. An incorrect clock can stop uploads. The Q2 skips listens dated before October 2002, such as those from before you set the clock.</li>
     <li>Connect to Wi-Fi, then select <b>Upload Scrobbles</b>.</li>
   </ol>
   </div>
@@ -1125,9 +1207,9 @@ TOKEN=12345678-1234-1234-1234-123456789abc</pre>
   <div class="sec">
   <h2 id="scrobble-options">Scrobble options</h2>
   <p>The Q2 records a song after you play half of it or four minutes, the shorter of the two. If <b>Connect to Wi-Fi first</b> shows after Upload Scrobbles, the Q2 is not online.</p>
-  <h3>Listen without scrobbling</h3>
+  <h3 id="private-session">Listen without scrobbling</h3>
   <p>Turn on <b>System settings → Network Services → Private Session</b>. Now Playing shows <b>Private</b> in place of the queue number or beside the cover with the centred controls. Turn it off or restart to resume scrobbling with your next listen.</p>
-  <p>Private listens stay out of the card log and later uploads. Earlier log entries can still upload. Most Played still counts plays. Streaming services and card apps can keep their own history.</p>
+  <p>Private listens stay out of Most Played, the log and uploads even if you turn this off mid-song. Earlier entries can upload. Apps and services may keep their own history.</p>
   <div class="sub">
   <h3>Settings in the file</h3>
   <p>Add these lines, as necessary, below a <code>[SCROBBLE]</code> section in the same file:</p>
@@ -1240,14 +1322,19 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <p>Open <b>Settings → System → Wireless → Bluetooth</b> or hold Bluetooth in quick settings. Turn Bluetooth on. Paired devices and nearby devices appear below <b>Scan now</b>. Select a device to connect. To pair new headphones, put them in pairing mode and select <b>Scan now</b> if they do not appear.</p>
   <p>When headphones connect, the status bar shows the codec (AAC, LDAC…) for a short time. Music and Spotify play through Bluetooth. The Q2 keeps the volume of each device. A new device starts at the wired volume or lower.</p>
   <table>
-    <thead><tr><th>LDAC quality</th><th>Bitrate</th></tr></thead>
+    <thead><tr><th>Quality</th><th>What it does</th></tr></thead>
     <tbody>
       <tr><td>LDAC HQ</td><td>990 kbps (909 for 44.1 kHz music): the best sound, but it breaks up most easily</td></tr>
       <tr><td>LDAC Standard</td><td>660 kbps (606)</td></tr>
-      <tr><td>LDAC Connection (auto)</td><td>Changes with the connection, to a minimum of 492 and 396 kbps at 48/96 kHz. Try it if LDAC HQ breaks up</td></tr>
+      <tr><td>LDAC Connection (auto)</td><td>The default. Changes with the connection, to a minimum of 492 and 396 kbps at 48/96 kHz. Try it if LDAC HQ breaks up</td></tr>
+      <tr><td>aptX HD</td><td>Up to 576 kbps, 24-bit: for headphones with aptX HD but not LDAC</td></tr>
+      <tr><td>aptX</td><td>Up to 384 kbps, 16-bit: for headphones with aptX</td></tr>
+      <tr><td>AAC</td><td>The usual choice for AirPods and other Apple headphones</td></tr>
+      <tr><td>SBC HQ</td><td>SBC at a higher bitrate</td></tr>
+      <tr><td>SBC</td><td>Works with all Bluetooth headphones. Try it if the others break up</td></tr>
     </tbody>
   </table>
-  <p>Choose <b>Bluetooth Options → Quality</b> to set LDAC. Rockbox uses the last one that you selected.</p>
+  <p>Set it in <b>Bluetooth Options → Quality</b>. Your headphones must support the same codec, so look at the status bar when they connect. Rockbox uses the last LDAC quality that you selected.</p>
   </div>
 
   <div class="sec">
@@ -1296,7 +1383,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
 
   <div class="sec">
   <h2 id="system-settings">System settings</h2>
-  <p>Open <b>Wireless</b> for Wi-Fi and <a href="#bt">Bluetooth</a>. In <b>Network Services</b> you can transfer files, turn on DLNA, set up <a href="#airplay">AirPlay</a> or link a <a href="#scrobble">scrobbling account</a>.</p>
+  <p>Open <b>Wireless</b> for Wi-Fi and <a href="#bt">Bluetooth</a>. In <b>Network Services</b> you can transfer files, turn on <a href="#dlna">DLNA</a>, set up <a href="#airplay">AirPlay</a> or link a <a href="#scrobble">scrobbling account</a>.</p>
   <p>Choose <a href="#display">Display</a> for brightness and screen time, or <a href="#appearance">Appearance</a> for themes and layout. <a href="#settings-controls">Controls</a> sets up the wheel and buttons. <a href="#powerset">Power</a> includes timers and charging.</p>
   <p>In <b>Date &amp; Time</b>, <b>Automatic Time Set</b> gets the time from Wi-Fi. You can also select <b>Set Time Manually</b> and <b>Time Zone Selection</b>. <b>24-Hour</b> sets the clock in the status bar and on the lock screen to 24-hour time.</p>
   <p>For a different language, install <b>Languages</b> from the <a href="#apps">App Store</a> and choose your language in <b>System settings → Language</b>. The Q2 restarts. If new menus appear in English after a firmware update, update <b>Languages</b> in the App Store and restart the Q2. Remove the app for English. Some Chinese, Japanese and Korean characters show as empty spaces until you install <b>Languages</b>.</p>
@@ -1325,10 +1412,10 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <table>
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
     <tbody>
+      <tr><td>Refresh Cover Flow</td><td>Makes all artwork again when Cover Flow next opens, with Library album covers and playlist pictures. Use it after you change covers or tags.</td></tr>
       <tr><td>Sort</td><td>Album (default), Artist (then year), Year, Recently Added, Most Played or Random. Random shuffles again each time.</td></tr>
       <tr><td>Fast Navigation</td><td>Off by default. On: when you turn quickly, the Year sort also goes by years. The large letter stays until you lift your thumb. It keeps small copies of the covers on the card.</td></tr>
       <tr><td>Position Bar</td><td>Off by default. On: a thin bar shows your position. Drag it to jump (<b>touch required</b>), or turn the wheel quickly to move through albums.</td></tr>
-      <tr><td>Refresh Cover Flow</td><td>Makes all artwork again when Cover Flow next opens, with Library album covers and playlist pictures. Use it after you change covers or tags.</td></tr>
       <tr><td>Scan Song Durations</td><td>On by default: the song lists in Cover Flow show song lengths, measured after each <b>Scan music now</b>. Off: no lengths.</td></tr>
       <tr><td>Hide Duplicate Albums</td><td>On by default. Two copies of an album appear as one cover. Turn it off to show every copy.</td></tr>
       <tr><td>Hide Duplicate Songs</td><td>On by default. A song that appears twice on one album appears once in its track list. Turn it off to show both copies.</td></tr>
@@ -1376,7 +1463,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
     <tbody>
       <tr><td>Layout</td><td><b>Split</b> (default) puts the menu beside the cover. <b>Full</b> uses the whole screen for the menu. <b>Carousel</b> shows Shanling’s eight cards. Turn the wheel to move between them and push Centre to open one.</td></tr>
       <tr><td>Shortcut</td><td>The shortcut row on Home. Push it to see a list: Favourites, Shuffle, Rated Albums, Rated Artists, Playlists (default), Artists, Albums, Games, Podcasts, Audiobooks, Sleep Timer and None, then the card apps, then the card games. Select one.</td></tr>
-      <tr><td>Pinned App</td><td>Keep your Shortcut and add a second Home row for an app or game. Choose from the installed apps, then the games, each group in alphabetical order. Choose <b>None</b> (default) to remove the row. Carousel stays the same.</td></tr>
+      <tr><td>Pinned App</td><td><b>All Apps</b> puts <b>Apps</b> on Home and opens the same list as <b>Library → Apps</b>. Apps and <b>Games</b> open on the left in Split where the theme supports it, or as a full list elsewhere. <b>App Store</b> opens the full store. You can also pin one installed app or game. Its row hides while it’s missing. Choose <b>None</b> (default) to remove the pin. Carousel stays the same.</td></tr>
       <tr><td>Show Folder</td><td>Show the Folder row on Home. On by default.</td></tr>
       <tr><td>Show Streaming</td><td>Show the Streaming row on Home. On by default.</td></tr>
       <tr><td>Library on Home</td><td>In Split on Classic and Classic Modern, open the Library beside the preview pane (default). Turn this off to open it on a separate page.</td></tr>
@@ -1426,7 +1513,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
     <tbody>
       <tr><td>Wheel Sensitivity</td><td>10–200%, 50% by default (a seventh of a turn for each tick). Higher is more sensitive.</td></tr>
       <tr><td>Hold Return</td><td>Recent (default): a hold opens Now Playing, and a second hold goes back. Home: a hold goes to Home.</td></tr>
-      <tr><td>Shortcut Gesture</td><td>Set <b>Centre + Return</b> to open <b>Quick Settings</b> (default), <b>System Settings</b>, <b>Playback Settings</b>, a destination from Home’s Shortcut list, or an app or game on the card. Choose <b>None</b> to turn the gesture off. Home’s Shortcut stays as you set it.</td></tr>
+      <tr><td>Shortcut Gesture</td><td>Choose one action for <b>Centre + Return</b>. Open <b>Quick Settings</b> (default), <b>System Settings</b>, <b>Playback Settings</b>, a destination from Home’s Shortcut list, an app or a game. You can also choose a sound control below. Choose <b>None</b> to turn the gesture off. Home’s Shortcut stays as you set it.</td></tr>
       <tr><td>Single Press Scrub</td><td>Off by default. On: on Now Playing, one push starts the scrub and two pushes put the Q2 to sleep, as on other pages.</td></tr>
       <tr><td><a href="#keyboard">Keyboard</a></td><td>Choose an Extra Layout, Full Keyboard or Wheel Typing. All three are off by default. Check Keyboard Fonts for missing letters.</td></tr>
       <tr><td>Key Tone</td><td>The Q2 speaker clicks for each row in a list, when no headphones, Bluetooth or USB DAC are connected.</td></tr>
@@ -1436,6 +1523,12 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
       <tr><td>Buttons Lock</td><td>With the screen off, locks <b>Everything</b>, <b>Buttons only</b> or <b>Volume only</b>. The lock tile in quick settings has the same values.</td></tr>
     </tbody>
   </table>
+  <h3>Sound shortcuts</h3>
+  <ul>
+    <li><b>EQ Presets</b> opens <a href="#eq3">Simple → Presets</a>. Pick a preset to hear it immediately, including any saved output settings. You return to your screen with the preset name. Press Return to cancel.</li>
+    <li><b>Cycle Crossfeed</b> steps through Off → Low → Medium → High → Off. If Crossfeed is paused, the first press restores the last level.</li>
+    <li><b>Toggle Surround</b> turns <a href="#channels">Realistic Surround</a> on or off. When one effect pauses or resumes the other, both settings appear briefly on your screen.</li>
+  </ul>
   </div>
 
   <div class="sec">
@@ -1455,6 +1548,8 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <p>Use the arrow for capitals, <b>+</b> for extra letters and accents where available, <b>123</b> for numbers and <b>sym</b> for symbols. Hold the space bar and slide your finger to move the text cursor.</p>
   <p><b>Wheel Typing</b> highlights a key in orange. Turn the wheel to move along a row. Push Return to move up or Play/Pause to move down. Move up from the top row to reach pinyin suggestions. Push Centre once for each tap. Choose Enter to finish, or hold Return to close the keyboard.</p>
   <p>Touch still works. The wheel and buttons resume their usual functions when the keyboard closes.</p>
+  <h3 id="external-keyboard">Use a Bluetooth or USB keyboard</h3>
+  <p>Install <b>Devices</b> 1.3.0 or later from <a href="#apps">Library → App Store</a>. Pair a keyboard in <b>System settings → Wireless → Bluetooth</b> or connect a USB keyboard or its receiver with a USB-C OTG adapter. Open <b>Library → Apps → Devices → Try Typing</b> to test the US layout without saving any text.</p>
   </div>
 
   <div class="sec">

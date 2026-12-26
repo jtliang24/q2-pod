@@ -2080,6 +2080,31 @@ def test_full_charge_once_respects_the_usb_guard_and_ends_even_on_a_quick_reconn
     assert usb.gpio == 1 and switch(once) == 'switch_off'
 
 
+def test_full_charge_once_lasts_until_this_cable_is_out(fw, st):
+    """docs/manual/guide.html: unplugging ends it. A cable out before it was turned on doesn't, nor does the detector's
+    next look at the one that is in."""
+    from test_nav_hold import Battery, STOP_AT
+
+    ui, win, _, usb = dac_power(fw, cable=1, never=0)
+    once, battery = row(ui, win.children[0], 'Full Charge Once'), Battery(fw, ui, st)
+    g(fw, 'g_usbdet_value', 1)
+    fw.mock('switch_charge_enable', lambda on, *_: usb.charge(on))  # as hooked by tools/build.py
+    for cable in (0, 1):
+        usb.cable = cable
+        usb.detect()
+    battery.poll(STOP_AT)
+    assert usb.gpio == 1  # held at the limit
+    click(ui, once)
+    for _ in range(2):
+        usb.detect()
+        battery.poll(STOP_AT, state=0)
+        assert usb.gpio == 0 and switch(once) == 'switch_on'
+    usb.cable = 0
+    usb.detect()
+    battery.poll(STOP_AT)
+    assert usb.gpio == 1 and switch(once) == 'switch_off'
+
+
 def test_usb_dac_charging_cycles_off_on_never_and_drives_the_pin_at_once(fw):
     ui, win, dac, q = dac_power(fw, cable=1, never=0)  # Audio and DAC, a wall adapter: no host, no DAC screen
     assert ui.text(label_of(dac)) == 'USB DAC Charging: Off' and q.gpio == 0
@@ -2290,6 +2315,31 @@ def test_options_follow_the_radio_name_quality_and_output_and_stop_when_closed(f
     assert len(choices.children) == 6
 
 
+def test_bluetooth_options_and_listening_mode_that_closed_are_forgotten(fw, st):
+    """With AirPods on, whose reports write both pages, and the Headset Button Test running, which writes its row."""
+    from test_headset import BATTERY, Player, flags, hs, mode_packet, parse, poll
+    ui, win, view, _, build = settings_page(fw, MINIMAL, 'bluetooth_page', 'scroll_view_bluetooth', 7)
+    fw.mock('stock_btrows_trampoline', build)
+    flags(fw)
+    player, state = Player(fw), hs(fw)
+    state.running = state.linked = state.airpods = 1
+    view = bluetooth_options(fw, ui, win, view)
+    options = ui.top
+    parse(fw, BATTERY), parse(fw, mode_packet(2))
+    poll(fw, player)
+    click(ui, row(ui, view, 'Headset Button Test'))
+    listening = ui.window('display_page')
+    ui.add('scroll_view', listening, name='scroll_view_display')
+    fw.mock('navigator_to', lambda *_: fw.fn('ringnav_display', C.c_int, C.c_void_p, C.c_void_p)(listening.addr, None))
+    click(ui, view.children[0])
+    options_view, mode, button = (st(name, C.c_void_p) for name in ('bt_view', 'listening', 'button_test'))
+    assert options_view.value == view.addr and mode.value and button.value
+    free(ui, listening)
+    assert mode.value is None and options_view.value == view.addr
+    free(ui, options)
+    assert options_view.value is None and button.value is None
+
+
 @pytest.mark.parametrize('way, sent', [(1, 1), (0, 0)])
 def test_device_volume_off_gives_stock_its_gain_back_at_once(fw, way, sent):
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'bluetooth_page', 'scroll_view_bluetooth', 5, BTVOLLINK=b'1')
@@ -2458,6 +2508,18 @@ def test_dac_boost_keeps_the_running_level_if_the_save_fails(fw, saved, shown):
     assert value(ui, boost) == shown and not fw.calls('stock_reboot_trampoline')
 
 
+def test_cancelling_dac_boost_s_restart_changes_nothing(fw):
+    from test_nav_display_library import Prompts
+    ui, win, view, _, _ = settings_page(fw, CLASSIC, 'playset_page', 'scroll_view_playset', DACBOOST=b'1')
+    fw.var('settings__playset_sub', C.c_int).value = c_enum('PLAY_MAIN')['PLAY_OUTPUT']
+    playset(fw, ui, view)
+    fw.fn('ringnav_audioset', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
+    boost, prompts = row(ui, view, 'DAC Boost (+1 dB)'), Prompts(fw, 0)
+    click(ui, boost)
+    assert [p[3] for p in prompts.seen] == ['Restart to apply?'] and value(ui, boost) == 'On'
+    assert not fw.calls('write_int_config') and not fw.calls('stock_reboot_trampoline')
+
+
 def test_a_folder_root_that_cannot_be_saved_says_so_and_keeps_its_row(fw):
     ui, win, view, _, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset', FOLDERROOT=b'Music')
     fw.var('settings__playset_sub', C.c_int).value = c_enum('PLAY_MAIN')['PLAY_LIBRARY']
@@ -2605,6 +2667,22 @@ def test_album_view_runs_stocks_switch_on_an_open_albums_page(fw, acts):
     click(ui, row_)
     assert [a[0] for _, a in fw.calls('album_covermode')] == [albums.addr] and mode.value == 1
     assert ui.text(label_of(row_)) == 'Album View: Grid' and settings.written == ([] if acts else [('ALBUMTYPE', 1)])
+
+
+@pytest.mark.parametrize('pod, key, says', [
+    ('POD_ARTIST_CF', 'ARTISTCF', ('Artist View: Grid', 'Artist View: Cover Flow', 'Artist View: List')),
+    ('POD_PL_CF', 'PLAYLISTCF', ('Playlist View: List', 'Playlist View: Cover Flow')),
+    ('POD_ADDED_ALBUMS', 'ADDEDALBUMS', ('Recently Added: Songs', 'Recently Added: Albums')),
+    ('POD_ARTIST_AZ', 'ARTISTAZ', ('Artist Album Order: Year', 'Artist Album Order: A–Z')),
+    ('POD_YEAR_OLD', 'YEAROLD', ('Year Order: Newest First', 'Year Order: Oldest First'))])
+def test_a_library_and_folders_row_says_the_choice_each_saved_number_is(fw, pod, key, says):
+    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset', **{key: b'0'})
+    pod_rows(fw, win, 'scroll_view_playset', POD[pod], 1)
+    button, = view.children
+    for i, text in enumerate(says):
+        assert ui.text(label_of(button)) == text
+        click(ui, button)
+        assert settings.written[-1] == (key, (i + 1) % len(says))
 
 
 def pod_rows(fw, win, view_name, first, n):
@@ -3315,6 +3393,16 @@ def test_a_headset_resumes_only_what_was_going(fw, resume, saved, start):
     fw.mock('player_save_start', lambda pause, *_: 5)
     got = fw.fn('ringnav_bt_connect_start', C.c_int, C.c_int)(1)
     assert [c[1][0] for c in fw.calls('player_save_start')] == list(start) and got == (5 if start else 0)
+
+
+@pytest.mark.parametrize('saved', [2, 3])  # the queue left playing, or paused, before the app took the sound
+def test_a_headset_starts_no_queue_over_an_app_that_plays(fw, saved):
+    """docs/manual/guide.html, Resume on Connect off: a connection does not start or stop playback."""
+    from test_headset import source
+    Settings(fw, RESUME=b'0')
+    source(fw)
+    fw.mock('mclGetSavePlayStatus', lambda *_: saved)
+    assert fw.fn('ringnav_bt_connect_start', C.c_int, C.c_int)(1) == 0 and not fw.calls('player_save_start')
 
 
 # The lyrics' follow (LYRIC_FOLLOW) and the page's rebuild of its rows (LYRIC_ROWS).

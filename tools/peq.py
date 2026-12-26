@@ -135,6 +135,7 @@ LIBC = {
     'fflush': ('int', 'void *'), 'fileno': ('int', 'void *'), 'fsync': ('int', 'int'),
     'rename': ('int', 'const char *, const char *'), 'unlink': ('int', 'const char *'),
     '__xstat': ('int', 'int, const char *, void *'),
+    '__fxstat': ('int', 'int, int, void *'),
     '__lxstat': ('int', 'int, const char *, void *'),  # secrets.c: a socket's own owner, not a link's target
     'access': ('int', 'const char *, int'), 'mkdir': ('int', 'const char *, unsigned'),
     'rmdir': ('int', 'const char *'),  # Apps' Remove (netupdate.c)
@@ -193,6 +194,7 @@ LIBC = {
     'system': ('int', 'const char *'),
     'waitpid': ('int', 'int, int *, int'), '__errno_location': ('int *', 'void'), 'socket': ('int', 'int, int, int'), 'close': ('int', 'int'),
     'connect': ('int', 'int, const void *, unsigned'),
+    'bind': ('int', 'int, const void *, unsigned'),
     'recv': ('int', 'int, void *, unsigned, int'),
     'select': ('int', 'int, void *, void *, void *, void *'),
     'getsockopt': ('int', 'int, int, int, void *, unsigned *'),

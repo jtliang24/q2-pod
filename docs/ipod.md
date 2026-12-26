@@ -107,14 +107,19 @@ instead: the gloss band and the white chevron on the selected row (below, and [T
 `HOME_MODERN_TEXT_X` and Full's rows `HOME_MODERN_ROW` wide, with the chevron on the bar.
 
 Home lists Now Playing, Library, Cover Flow, Folder, Shortcut, Pinned App, Streaming and Settings.
-In **System → Appearance → Home Screen → Pinned App**, choose **None** (the default), an installed app or a game.
-Apps come first, then games, each group in alphabetical order. The app's name appears below Shortcut
+In **System → Appearance → Home Screen → Pinned App**, the first choices are **All Apps**, **Games**,
+**App Store** and **None** (the default). **All Apps** appears as **Apps** on Home and opens Library's
+Apps list. Apps and Games use the left side in Split where the theme supports it. Elsewhere they
+open their usual pages. App Store always opens its full page.
+
+Individual apps follow, then games, each group in alphabetical order. The pin appears below Shortcut
 in Split and Full. Either row can be turned off, and both can open the same app. The list scrolls
 when all eight rows don't fit. Carousel keeps its original cards.
 
-The pin stays on this player, outside settings backups. `IPOD/PINNED_APP` holds the app's ID.
-An empty or invalid ID means None. Removing the app or card hides the row until the app returns.
-Split uses the app's `pane.png` or the Games icon when the theme previews rows.
+The pin stays on this player, outside settings backups. `IPOD/PINNED_APP` holds the app's ID,
+`@apps`, `@games` or `@store`. An empty or unknown value means None. Removing an individually
+pinned app or its card hides that row until the app returns. Split uses the app's `pane.png` or
+the Games icon when the theme previews rows.
 
 As on an iPod, Now Playing is on Home only while a song is loaded (playing, paused or stopped on it;
 `queue_loaded`): after a start with nothing restored it is not there, and it comes back first once a song loads,
@@ -154,8 +159,8 @@ start at x 20 and end 20 pixels before the art in Split, 33 from the screen edge
 
 The art is the player's cover once `g_lastcover_url` matches the current queue path, else the
 current album's Cover Flow thumbnail, else the placeholder; the previous track's player file is
-never used as a fallback. It reloads only when its key (the queue path, usable player-cover type
-and parsed album tags) changes, and not at all in Full. The reload runs inside a paint, and AWTK
+never loaded as a fallback. Split checks the queue path, cover type, file size and modification time
+and parsed album tags for changes. Full skips that check. The reload runs inside a paint, and AWTK
 drops what a paint invalidates when the frame ends, so a 0 ms timer then repaints the whole screen;
 otherwise the new art and its fit would reach only the regions repainted later. `g_playcover_finishflag` remains
 stock-owned. Now Playing and a source app's page keep their black background behind the art.
@@ -163,6 +168,10 @@ stock-owned. Now Playing and a source app's page keep their black background beh
 **Carousel** replaces the lists and the art with stock's home carousel. It has eight cards: Now Playing, Library, Cover Flow, Folder, the Shortcut, Streaming, Playback Settings and System Settings. The Now Playing card stays with no song loaded, as the slide menu lays out hidden cards too, and its tap then opens nothing. The Shortcut card is the Shortcut row: it opens what the Shortcut setting chooses, and stays when that row is hidden (its card app not on the card), where tapping it shows a message. With Shortcut: None it stays too, and shows and opens what no choice would (Playlists): None applies to Home's list. The cards keep their own colours, as on the stock Home, whatever the Theme, accent or Light Mode. The wheel moves through the carousel ([internals.md](internals.md#home-carousel)), Centre opens the card and touch drags and taps as in stock; Return keeps stock's behaviour there. Leaving Carousel for Split or Full shows the main list.
 
 The player writes every track's cover to the same `/tmp` file, so before Split loads it `coverflow_home_art` drops AWTK's cached bitmap of that name, as the full-screen art does; otherwise the image manager hands back the last track's cover.
+
+The cover thread removes the old file before writing the new one. Split holds one file open for a panning cover of up to 128 KiB. This bounds the space held in `/tmp` and the work on the UI thread. For two files of the same size, `cover_same` compares their bytes. An exact match on the same background lets Home keep its filtered picture. A change of layout closes the file. Larger covers and still pictures load each time.
+
+While the next track's cover is pending, Split keeps the picture if both tracks share an artist and a nonempty album tag. A track with its own picture on that album shows the previous picture until the player reports the new cover or says it has none. Other tracks use the thumbnail or placeholder while waiting.
 
 In Split a cover pans slowly, as an iPod classic's menu art did: `home_tex` box filters it once
 (at most 4 × 4 samples a texel) to its fit zoomed `DRIFT_ZOOM_PCT` (110), and each axis runs its
@@ -177,11 +186,12 @@ rendering does. Bilinear would keep a whole-pixel frame's texels but mix a half-
 so the cover's sharpness would pulse with the pan's phase, most visibly in lettering. The
 B-spline blurs every phase about alike but is soft, so `home_tex` sharpens the filtered cover
 once, `[-1,6,-1]/4` across and down (`home_sharpen`), and keeps it inside a border of its edges (a
-texel left and above, two right and below) for the filter's reads past the panel. The art is about
+texel left and above, two right and below) for the filter's reads past the panel. Only the columns
+the pan reaches are made, 222 of a square cover's 319. The art is about
 twice as sharp as a `[1,2,1]/4` softening with bilinear, and its sharpness changes with the phase by
 about a tenth on a photo and a fifth on lettering. A frame costs about 3.65 million instructions,
 five frames a second while Home shows. Each step across a row reuses three of its four texels.
-Both sharpening passes together take about 8.2 million instructions once per 319 × 319 cover.
+Both sharpening passes together take about 5.7 million instructions once per square cover.
 They process red and blue in parallel.
 A cover whose zoomed fit passes `DRIFT_TEXELS` (four panels: wider
 than about 2:1, or taller than 5:1), a decode that is not 32-bit, the placeholder and Full stay still and unzoomed,
@@ -367,6 +377,12 @@ the images stay, named, with no image and no size, since stock looks them up. Th
 settings slider and custom volume overlay retain their layouts.
 
 ## Quick settings
+
+**Centre + Return** opens Quick Settings by default. In **System settings → Controls → Shortcut Gesture**
+you can assign one action instead. **EQ Presets** opens Simple's preset list. Pick one to apply it and
+return, or press Return to cancel. **Cycle Crossfeed** steps through Off, Low, Medium and High.
+**Toggle Surround** switches Realistic Surround on or off. A paused effect resumes at its previous
+setting on the first press. The result appears briefly on the current page.
 
 The pull-down (`dialog/statusbar_dialog.bin`) covers the whole screen when open. Under Minimal its eight 60-pixel
 controls keep their four columns in two rows from y 20. Every label is the stock 16-pixel white
@@ -827,7 +843,7 @@ pixels high). The build drops the fourth, Show Navigation Bar, and restacks the 
   or not, with no idle quit ([Card games](internals.md#card-apps)). Enlarged Album Art never opens off the art page (#57): while Now Playing's slide view is on
   another page, each `ringnav_sleep` pass holds stock's countdown (`BC_IDLE`) at its full 10 s; under Classic it holds it over the rating picker too, whose Return and taps the art would take.
   Before, the window opened and closed a pass later, flashing over the lyrics every 10 s (#153).
-- **Cover Flow** has Sort, Fast Navigation (`Q2POD BIGLIBRARY`, off), Position Bar (`CFPOSITION`, off), Refresh Cover Flow (clears the cached art, including playlists), Scan Song Durations (`SCANDURATIONS`, on), Hide Duplicate Albums and Hide Duplicate Songs (`CFDUPALBUMS`, `CFDUPSONGS`, on), and Log Failed Artwork (`CFARTLOG`, off). See [Cover Flow](internals.md#coverflow).
+- **Cover Flow** has Refresh Cover Flow (clears the cached art, including playlists), Sort, Fast Navigation (`Q2POD BIGLIBRARY`, off), Position Bar (`CFPOSITION`, off), Scan Song Durations (`SCANDURATIONS`, on), Hide Duplicate Albums and Hide Duplicate Songs (`CFDUPALBUMS`, `CFDUPSONGS`, on), and Log Failed Artwork (`CFARTLOG`, off). See [Cover Flow](internals.md#coverflow).
   **Artist View** (`ARTISTCF`) and **Playlist View** (`PLAYLISTCF`) are in **Playback → Library & Folders**. Both default to Cover Flow. Artists also offer Grid and List ([Artist albums](internals.md#artist-albums-in-coverflow)), and playlists offer List ([Playlists as covers](#cover-flow)).
 - Controls: Wheel Sensitivity, which opens its slider page; "Hold Return: Recent"
   (`Q2POD HOLDRETURN`, [Hold Return](#hold-return), `playset_folderjump`); a "Single Press Scrub" switch (`IPOD SCRUBSINGLE`, off; `np_key`): on Now Playing a single
