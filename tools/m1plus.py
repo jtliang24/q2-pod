@@ -657,6 +657,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # Its M3U export too, as upstream's: saveExternM3uFile's (0x4ef584) lw $t9 and bal, getMusicByPlayList's to
         # get_sorted_playlist_music's.
         'PLAYLIST_EXPORT': ((0x4ef628, 0x8f99baf8, 0x8f99b988), (0x4ef630, 0x0411fb90, 0x0411fb6e)),
+        # manage_myfav (0x4eff4c, Now Playing's heart and SyncLink's) returns -5 with the player stopped
+        # (mclGetPlayStatus 1) before touching My Fav, and the heart draws that as a removal. Its bne past the return
+        # becomes b. The play position, which the queue's end leaves on the last song, is still checked against the
+        # queue, so an empty queue changes nothing. The Q2's has no such test.
+        'STOPPED_FAVOURITE': ((0x4eff8c, 0x14430007, 0x10000007),),  # bne $v0, $v1 -> b 0x4effac
         # Now Playing's Delete Song: delete_playqueue_file (0x4e4d08) takes a local queue's track out of the library (bal
         # deleteMusicFromMusicDb), a playlist's and Favourites' included. The bal goes to m1_delete_playing (playback.c),
         # and the unused lw $t9 before it to move $a1, $s3: the function's "Also delete source file" argument, as it came.
@@ -781,6 +786,7 @@ CALL_SITE_PURPOSES = {
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
+    'STOPPED_FAVOURITE': "a stopped player's heart still adds and removes",
     'PLAYLIST_ORDER': "a playlist's Time added is its stored order",
     'PLAYLIST_EXPORT': "a playlist's export follows its Sort",
     'PLAYLIST_DELETE': "Delete Song on a playlist's or Favourites' queue takes it out of that list",

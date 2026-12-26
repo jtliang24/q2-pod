@@ -19817,6 +19817,8 @@ class RateMachine(FileMocks,ShuffleMachine):
             assert a==self.np; t=self.names()[self.get(O['MCL_POS'])]; self.favs^={t}
             self.nodes[self.fav]['image']='play_fav' if t in self.favs else 'play_unfav'
         elif name=='manage_myfav': t=self.names()[self.get(O['MCL_POS'])]; self.favs^={t}; ret=int(t in self.favs)
+        elif name=='deleteMusicFromFav': self.favs.discard(self.text(self.get(a+O['REC_NAME'])))
+        elif name=='addMyFav': self.favs.add(self.text(self.get(a+O['REC_NAME'])))
         elif name=='mclGetPlayType': ret=self.mcl('MCL_TYPE')
         for r in [UC_MIPS_REG_V1,*REGS,UC_MIPS_REG_T8,UC_MIPS_REG_T9]: u.reg_write(r,0xdeadbeef)
         u.reg_write(UC_MIPS_REG_V0,ret&0xffffffff); u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA))
@@ -19899,6 +19901,38 @@ m3.handlers[syms['navigator_to']]='q:navigator_to'; m3.press(100)
 assert m3.hold()==11 and m3.labels()[-2:]==['Rate','More…'] and m3.release()==0
 m3.pick(len(m3.labels())-1); m3.advance(0)
 assert [m3.get(c[2]) for c in m3.dispatched() if c[1]==more]==[O['EVT_CLICK']]; passed()
+if is_m1plus:  # CALL_SITES STOPPED_FAVOURITE: V2.3's manage_myfav returned -5 with the player stopped, before the database
+    # manage_myfav itself now runs, over a stand-in database (favs): its add and delete change it.
+    def fav_machine(status):
+        m=RateMachine(); del m.handlers[syms['manage_myfav']]; m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,status)
+        for n in ('deleteMusicFromFav','addMyFav'): m.handlers[syms[n]]='r:'+n
+        m.word(O['MCL_POS'],2)  # the queue's last song, C, as after the queue has ended
+        rec=m.items(m.get(syms['mcl_pdeqplaylist']))[2]  # its tags filled in, as the player's: an add copies none
+        for field in range(O['REC_TITLE'],O['REC_ALBUM_ARTIST']+4,4):
+            if not m.get(rec+field): m.word(rec+field,m.string(''))
+        return m
+    def changes(m): return [c[0] for c in m.calls if c[0] in ('deleteMusicFromFav','addMyFav')]
+    # Playing (2) and paused (3) as before, and stopped (1): the heart's click takes C out, puts it back and takes it out,
+    # the heart drawn as the database has it each time.
+    for status in (2,3,1):
+        m=fav_machine(status); m.favs={'C'}
+        for want in (set(),{'C'},set()):
+            assert m.tap()==0 and m.favs==want and m.lit()==bool(want), (status,want,m.favs,m.nodes[m.fav].get('style'))
+        # The picker's fifth heart is that click too: 5 puts C in, 3 takes it out and keeps 3.
+        m.heart()
+        for _ in range(5): m.call(O['KEY_NEXT'])
+        assert m.call(O['KEY_CENTER'])==11 and m.favs=={'C'} and m.lit() and m.kept()==[], (status,m.favs,m.kept())
+        m.heart()
+        for _ in range(2): m.call(O['KEY_PREV'])
+        assert m.call(O['KEY_CENTER'])==11 and m.favs==set() and not m.lit() and m.kept()==[(key_of('C')&~7)|3], (status,m.favs,m.kept())
+        # SyncLink's heart (handleSetFavorResponse), manage_myfav's other caller.
+        for want in ({'C'},set()):
+            assert m.call(address=syms['handleSetFavorResponse'],args=(m.alloc(4),0,0,0),gap=0)==1 and m.favs==want, (status,want,m.favs)
+        passed()
+    # An empty queue, stopped: the play position is outside it, so nothing changes.
+    m=fav_machine(1); m.favs={'C'}; m.items(m.get(syms['mcl_pdeqplaylist'])).clear(); m.word(O['MCL_POS'],0); m.calls=[]
+    assert m.tap()==0 and m.call(address=syms['handleSetFavorResponse'],args=(m.alloc(4),0,0,0),gap=0)==1
+    assert m.favs=={'C'} and not changes(m), (m.favs,changes(m)); passed()
 # Ratings: Top Rated (4-5), Loved (5), All Rated and Disliked (1), most hearts first, then title order.
 m=RateMachine(b''.join(struct.pack('<I',(fnv(path)&~7)|h) for path,h in (('/p/A',1),('/mnt/mmc/Audiobooks/C.m4b',4),('/mnt/mmc/Podcasts/E.mp3',2))).ljust(4*O['RATE_SLOTS'],b'\0'))
 m.found=[m.song(n) for n in ('A','B','C','D','E')]; m.fav_songs=[m.song('D')]
