@@ -758,6 +758,7 @@ static inline int arc_out(int r, int y) {
 #define REC_DISC 0x40
 #define REC_CUE_START 0x48      /* a CUE track's start and end seconds, 0 otherwise */
 #define REC_CUE_END 0x4c
+#define REC_TWIN REC_CUE_END    /* -1 on a sorted Albums row whose name is another album's too (art_key); its builder leaves 0 */
 #define REC_CREATED 0x50        /* songtable's time_create (toolsGetFileCreateTime) */
 /* A row's size: platformTypeRegister registers stSongInfo with 0x58 (0x5de3f0), as V1.32 does. */
 #define REC_SIZE 0x58

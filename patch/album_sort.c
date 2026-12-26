@@ -27,7 +27,7 @@ int added_albums_open(void *ctx, event_t *event) {
         void *record;
     } album = { CLASS_ALBUMS, 0 };
     albums_by_date = 1;
-    int result = navigator_to_with_context("localmusic/album_page", &album);
+    int result = navigator_to_with_context(LOCAL_UI "album_page", &album);
     widget_t *page = widget_lookup(window_manager(), "album_page", 0);
     if (!page) {
         albums_by_date = 0;
@@ -61,13 +61,25 @@ void album_order_pick(int sort, void *r) {
     at_read = i + 1;
     write_int_config(i, "Q2POD", "ALBUMSORT");
     held = I(r, REC_ID);
+#if M1PLUS /* V2.3's page loads again on its return only if asked to (0x526268) */
+    g_delete_flag = 1;
+#endif
 }
 /* The held album's row lit and in view, once the page has its table over the new list. */
 static int held_due(const void *info) {
     widget_t *page = window_manager_get_top_window(window_manager()),
              *table = page && !tk_strcmp(widget_get_prop_str(page, "name", ""), "album_page")
-                          ? widget_lookup(page, "table_client", 1)
+                          ? widget_lookup(page, VIEW_ALBUMS, 1)
                           : (widget_t *)0;
+#if M1PLUS
+    /* The menu still on its way out over the page: again once it has gone. */
+    if (page && !tk_strcmp(widget_get_type(page), "dialog") &&
+        widget_lookup(window_manager(), "album_page", 0)) {
+        timer_add(held_due, (void *)0, EMPTY_POLL_MS);
+        return 0;
+    }
+    if (table) widget_layout(P(table, W_PARENT)); /* its new rows have no places before a paint */
+#endif
     void *list = P(p_deque_showlist, 0);
     unsigned n = list ? deque_size(list) : 0, i = 0;
     while (i < n && I(deque_at(list, i), REC_ID) != held) ++i;

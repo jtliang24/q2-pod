@@ -1059,7 +1059,6 @@ static void apply_rows(row_t *v, unsigned n) {
         song_copy_words(gap.a, saved);
     }
 }
-#if !M1PLUS
 /* Library -> Albums' list in place, as the covers' (album_sort.c); 0, as it was, out of memory. */
 int coverflow_sort(void *list, int sort) {
     unsigned n = deque_size(list);
@@ -1072,7 +1071,6 @@ int coverflow_sort(void *list, int sort) {
     free(v);
     return 1;
 }
-#endif
 /* albums in place by year, as year_sql, or by name (Playback's Artist album order
  * A-Z), ranked over their names alone (of_names): the query's order, then the albums it missed,
  * then the Unknown album. library_pages.c's artist pages. Out of memory they keep their order. */

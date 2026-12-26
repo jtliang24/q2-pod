@@ -5821,8 +5821,7 @@ def menu(m,setup=None):
     m.press(5); assert m.hold()==11; t=m.nodes[m.title]['text']; got=m.labels(); m.release(); return t,got
 GROUP=['Play Next','Add to Queue','Shuffle','Add to Playlist']
 ARTIST_GROUP=[*GROUP[:3],'Add to Favourites','Rate Artist',GROUP[3]]
-LIBRARY_ALBUM_SORT=[] if is_m1plus else ['Sort: Album']
-if is_m1plus: not_ported('Album Sort in the Library Albums hold menu (Q2 only)')
+LIBRARY_ALBUM_SORT=['Sort: Album']
 for kw,setup,want in (({},None,('Row 0',[*SONG_MENU,'Start Selection'])),
         ({},lambda m:m.favs.add('Row 0'),('Row 0',[*SONG_MENU[:2],'Remove from Favourites',*SONG_MENU[3:],'Start Selection'])),
         ({},lambda m:m.open_pages.update({'artistinfo_page','playerjumpinfo_page'}) if not is_m1plus else
@@ -5870,7 +5869,7 @@ if is_m1plus:
         assert m.calls==[] or not any(c[0]=='navigator_to' for c in m.calls)  # nothing opens later
         return ((m.nodes[m.title]['text'],m.labels()) if opened else None),clicked
     for kw,setup,y,want in (({},None,60,('Row 1',[*SONG_MENU,'Start Selection'])),
-            ({'cls':0xf003,'page':'album_page'},None,10,('Album',[*GROUP[:3],'Add to Favourites','Rate Album',GROUP[3],'Go to Artist'])),
+            ({'cls':0xf003,'page':'album_page'},None,10,('Album',[*GROUP[:3],'Add to Favourites','Rate Album',GROUP[3],'Go to Artist',*LIBRARY_ALBUM_SORT])),
             ({'cls':0xff01,'page':'album_page'},None,60,('Album',GROUP)),
             ({'cls':0xf004,'page':'localclass_page'},None,60,('Artist',ARTIST_GROUP)),
             ({'page':'folder_page','cls':1},lambda m:m.word(m.row(1)+O['REC_TYPE'],4),60,('Row 1',GROUP))):
@@ -5985,7 +5984,7 @@ if is_m1plus:
     assert m.opened==[('dialog/sortselect_dialog',None)]; passed()  # the list changed under the menu: nothing, as its other rows
     for kw in ({},{'cls':0xff10,'page':'albuminfo_page'},{'cls':0xff10,'page':'album_page'},{'cls':0xf007},{'cls':0xf008},{'cls':0xf009},{'cls':0xf00a},
                {'cls':0xf003,'page':'album_page'},{'cls':1,'page':'folder_page'}):
-        assert not [t for t in menu(QueueMachine(**kw))[1] if t.startswith('Sort')],kw; passed()
+        assert [t for t in menu(QueueMachine(**kw))[1] if t.startswith('Sort')]==(LIBRARY_ALBUM_SORT if kw.get('cls')==0xf003 else []),kw; passed()  # Albums' own
     # Its two rows are in a scroll view and OK is outside it. In Knob: Navigation the knob goes over all three and stops
     # at each end, and Centre presses the one it is on. V2.3's row click only moves the tick; OK saves and closes.
     m=PlaylistSortMachine(cls=0xff13); m.config['KNOB']='1'; d=m.sort_dialog(); m.top=d; m.stack.append(d); m.clip=(0,0,320,480)
@@ -7381,6 +7380,131 @@ def albums_kept():
     count=[0]; counter=q.u.hook_add(UC_HOOK_CODE,lambda *a: count.__setitem__(0,count[0]+1))
     assert load(q)==500 and not read(q); q.u.hook_del(counter)
     cost_line('albums return 500 kept',count[0]); passed()
+if is_m1plus:
+    # Library > Albums' Sort (album_sort.c), the last row of an album's hold menu there: Cover Flow's orders less Random.
+    # V2.3 loads its page's list again on the return from the menu only when delete_flag asks for it, so a pick sets it.
+    from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+    class AlbumSortMachine(ClassMachine):
+        """The Albums page over a card of five albums, two of one name: each stock row is a name, the split's come from
+        split, and the orders' own queries run in sqlite over the songs, a song an album."""
+        #        id name artist folder year added plays
+        ALBUMS=((1,'Atlas','Mid','/m/a','',20,0),(2,'Best','The Aardvark','/m/b','2001',30,3),
+                (3,'Live','Zeta','/m/z','19990412',10,1),(4,'Live','Delta','/m/d','2005',40,7))
+        def __init__(self,**config):
+            super().__init__(page='album_page',cls=O['CLASS_ALBUMS'],rows=4); self.config.update(config); self.starved=0
+            self.db=sqlite3.connect(':memory:'); self.db.execute('create table songtable(id,album,songer,fileurl,albumsonger,year,time_create,track,cd_num,time,time_end)')
+            def record(i,name,artist,folder,*_):
+                r=self.song(name,4)
+                for k,v in (('REC_ID',i),('REC_ALBUM',self.string(name)),('REC_ARTIST',self.string(artist)),
+                            ('REC_ALBUM_ARTIST',self.string(artist)),('REC_PATH',self.string(folder+'/1.flac'))): self.word(r+O[k],v)
+                return r
+            self.split=[record(*a) for a in self.ALBUMS]
+            self.db.executemany('insert into songtable values(?,?,?,?,?,?,?,1,1,0,0)',[(i,n,a,f+'/1.flac',a,y,t) for i,n,a,f,y,t,_ in self.ALBUMS])
+            rows=[record(*a) for a in self.ALBUMS[:3]]+[record(-1,'Unknown Album','','')]; self.names_=rows
+            self.word(syms['p_deque_showlist'],self.deque([])); self.found=[self.song('Untagged')]
+            self.page=self.top; self.nodes[self.wm]={'children':[self.page]}; w=self.surface=self.node('scroll_view','album_scrollview')
+            self.nodes[self.page]['children']=[w]; self.word(w+O['W_PARENT'],self.page); self.word(w+O['W_H'],450)
+            self.word(syms['g_local_classinfo_save'],O['CLASS_ALBUMS']); self.word(0x9812b0,O['CLASS_ALBUMS'])  # the page's class
+            self.handlers[payload_syms['album_plays']]='sort:album_plays'
+            self.mock('write_int_config','scroll_view_set_offset','widget_layout','get_albumcover_listsize',
+                      'batchadd_albumcover_task','musicNagvationTitle','pthread_mutex_lock@GLIBC_2.0','pthread_mutex_unlock@GLIBC_2.0')
+            for a in (0x52493c,0x525950,0x525050,0x525dd8): self.handlers[a]=f'page:{a:x}'  # the page's covers and a row's own widgets
+            self.word(syms['pdeq_albumcoverlist'],self.deque([])); self.load(); self.fill()
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,''); a,b,c,d=[u.reg_read(r) for r in REGS]
+            if address==syms['toolsQueryDbTable'] and ' order by ' in (sql:=self.text(b)):
+                self.calls.append(('rank',a,b,c))
+                for row in self.db.execute(sql).fetchall():
+                    v=self.alloc(4*len(row))
+                    for i,x in enumerate(row): self.word(v+4*i,self.string(str(x)) if x is not None else 0)
+                    self.nested(c,d,len(row),v,0)
+                return self.returns(0,clobber=True)
+            if address==self.tramp: self.deqs[self.get(syms['p_deque_showlist'])][1]=[self.copy('stSongInfo',r) for r in self.names_]  # stock's own, a row a name
+            if name=='sort:album_plays':
+                for r,album in zip(self.split,self.ALBUMS):
+                    i=self.nested(a,r)
+                    if i>=0: self.word(b+4*i,self.get(b+4*i)+album[6])
+                return self.returns(0,clobber=True)
+            if name=='q:calloc@GLIBC_2.0' and self.starved and a==6: self.starved-=1; return self.returns(0,clobber=True)  # ordered()'s, five albums and one
+            super().hook(u,address,size,unused)
+        def load(self):
+            """The page's own load, as its init and its return run it."""
+            return self.call(address=HOOKS['load_localclass_list'][0],args=(O['CLASS_ALBUMS'],0,0,0),gap=0)
+        def fill(self):
+            """The rows V2.3's builder leaves: 64 px apart, each a tap target with a label."""
+            w=self.surface; self.nodes[w]['children']=[]; n=len(self.ids()); self.word(w+O['VIEW_CONTENT_H'],64*n)
+            for i in range(n):
+                e=self.entry(w,64*i); t=self.node('hscroll_label'); self.nodes[e]['children']=[t]; self.word(t+O['W_PARENT'],e); self.nodes[w]['children'].append(e)
+            self.paint(w)
+        def ids(self): return [signed(self.get(r+O['REC_ID'])) for r in self.items(self.get(syms['p_deque_showlist']))]
+        def keys(self):
+            """Each album's cover key, by V2.3's own row renderer (0x5255cc, the row in s2) as patched."""
+            sp=0x7000d000; self.word(sp+0x10,0xa08550); keys={}
+            for i,r in enumerate(self.items(self.get(syms['p_deque_showlist']))):
+                for reg,v in ((UC_MIPS_REG_SP,sp),(UC_MIPS_REG_GP,0xa08550),(UC_MIPS_REG_V0,r),(UC_MIPS_REG_S1,sp+0x18),(UC_MIPS_REG_S2,i)): self.u.reg_write(reg,v)
+                self.u.emu_start(0x5255cc,0x5255ec,count=self.budget); assert self.u.reg_read(UC_MIPS_REG_PC)==0x5255ec
+                keys[signed(self.get(r+O['REC_ID']))]=self.text(sp+0x18)
+            return keys
+        def sort_page(self,at=0):
+            """The menu on the row at, then its Sort."""
+            self.nodes[self.surface]['_ringnav_index']=at; self.t=getattr(self,'t',7000)+1; self.press(self.t); assert self.hold()==11; self.release()
+            rows=self.labels(); assert rows[-1].startswith('Sort: '),rows
+            self.pick(len(rows)-1); self.advance(0); return rows[-1]
+        def choices(self): return [next(self.nodes[c]['text'] for c in self.nodes[r]['children'] if 'text' in self.nodes[c]) for r in self.nodes[self.view]['children']]
+        def closed(self):
+            """The menu gone: AWTK tells the page under it, whose handler is V2.3's own (0x5261fc)."""
+            while self.top!=self.page: self.stack.remove(self.top); self.top=self.stack[-1]
+            old=self.nodes[self.surface]['children'][:]; assert self.call(address=0x5261fc,args=(self.page,self.event,0,0),gap=0)==0
+            loaded='stock_localclass' in [c[0] for c in self.calls]; rebuilt='widget_destroy_children' in [c[0] for c in self.calls]
+            assert loaded==rebuilt and (loaded or self.nodes[self.surface]['children']==old); return loaded
+    STOCK_ORDER=[1,2,3,4,-1]; ORDER_NAMES=['Album','Artist','Year','Recently Added','Most Played']
+    ORDERS=dict(zip(ORDER_NAMES,(STOCK_ORDER,[2,4,1,3,-1],[4,2,3,1,-1],[4,2,1,3,-1],[4,2,3,1,-1])))
+    def album_sorts():
+        m=AlbumSortMachine(); assert m.ids()==STOCK_ORDER; keys=m.keys()
+        assert keys=={1:'Atlas',2:'Best',3:'Live\x1fZeta',4:'Live\x1fDelta',-1:'Unknown Album'},keys; passed()
+        # Every saved order, the Unknown Album last in each and an album's cover its own; another value saved is Album.
+        for saved,want in (*enumerate(ORDER_NAMES),(5,'Album'),(9,'Album'),(300,'Album'),(-1,'Album'),('x','Album')):
+            m=AlbumSortMachine(ALBUMSORT=str(saved)); assert m.ids()==ORDERS[want] and m.keys()==keys,(saved,m.ids(),m.keys()); passed()
+        m=AlbumSortMachine(ALBUMSORT='2',YEAROLD='1'); assert m.ids()==[3,2,4,1,-1]; passed()  # Year Order: Oldest First
+        # No memory for the order: stock's whole list, every album once, and not kept, so the next load sorts it.
+        m=AlbumSortMachine(); m.config['ALBUMSORT']='2'; m.word(payload_syms['at_read'],0)
+        m.starved=1; m.load(); assert m.ids()==STOCK_ORDER and not m.starved; m.load(); assert m.ids()==ORDERS['Year']; passed()
+        # A list is kept while its order's inputs are: another order, Year Order and Artists (its names) each load it again.
+        loads=lambda m: (m.load(),'stock_localclass' in [c[0] for c in m.calls])[1]
+        m=AlbumSortMachine(ALBUMSORT='2'); assert not loads(m) and m.ids()==ORDERS['Year']
+        m.call(address=payload_syms['pod_click'],args=(POD['POD_YEAR_OLD'],m.event,0,0),gap=0); assert loads(m) and m.ids()==[3,2,4,1,-1] and not loads(m)
+        m.word(syms['artist_type'],1-m.get(syms['artist_type'])); assert loads(m); passed()
+        m=AlbumSortMachine(); m.word(syms['artist_type'],1-m.get(syms['artist_type'])); assert not loads(m); passed()  # Album's go by neither
+        # The menu's Sort, its choice page and a pick, from the last album: saved, the order's row found again by its album,
+        # lit and in view. The flag is one byte among others of V2.3's, and the only one written.
+        m=AlbumSortMachine(); assert m.sort_page(3)=='Sort: Album' and m.choices()==ORDER_NAMES
+        flag=syms['g_delete_flag']; around=bytes(range(0x51,0x59)); m.u.mem_write(flag-2,around[:2]+b'\0'+around[3:]); writes=[]
+        spy=m.u.hook_add(UC_HOOK_MEM_WRITE,lambda u,access,address,size,value,_: writes.append((address,size,value)),begin=flag-3,end=flag+8)
+        m.pick(2); m.advance(0,clear=False); m.u.hook_del(spy)
+        assert [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']==[(2,'Q2POD','ALBUMSORT')]
+        assert writes==[(flag,1,1)] and bytes(m.u.mem_read(flag-2,8))==around[:2]+b'\1'+around[3:],writes; passed()
+        assert m.closed() and m.ids()==ORDERS['Year'] and m.u.mem_read(flag,1)[0]==0
+        m.fill(); m.advance(0,clear=False); assert m.selected(m.surface)==0 and not m.closed(); passed()  # the next return keeps it
+        # A menu closed with nothing picked, or with the order it has, loads nothing.
+        m=AlbumSortMachine(); m.sort_page(); assert not m.closed(); passed()
+        m=AlbumSortMachine(ALBUMSORT='1'); assert m.sort_page()=='Sort: Artist'; m.pick(1); m.advance(0,clear=False)
+        assert not [c for c in m.calls if c[0]=='write_int_config'] and not m.closed(); passed()
+        # The held album's timer (held_due): with the menu still on its way out over the page it waits for the page; once
+        # the page has gone, under a menu or not, it ends and touches no widget.
+        def waiting(m): return sum(t[1]==payload_syms['held_due'] for t in m.timers.values())
+        def picked():
+            m=AlbumSortMachine(); m.sort_page(3); m.pick(2); m.advance(0,clear=False); assert m.closed() and waiting(m)==1
+            m.nodes[m.surface]['_ringnav_index']=-1; return m
+        m=picked(); m.top=m.node('dialog','sortselect_dialog'); m.fill()
+        for _ in range(3): m.advance(500); assert waiting(m)==1 and m.selected(m.surface)==-1 and m.get(payload_syms['held'])==4,(waiting(m),m.selected(m.surface),m.get(payload_syms['held']))
+        m.top=m.page; m.advance(500,clear=False); assert m.selected(m.surface)==0 and not waiting(m) and not m.get(payload_syms['held']); passed()
+        for kind,name in (('dialog','sortselect_dialog'),('window','localmusic_page')):
+            m=picked(); gone={m.page,m.surface,*m.nodes[m.surface]['children']}; m.top=m.node(kind,name); m.nodes[m.wm]['children']=[]
+            for w in gone: m.u.mem_write(w,b'\xa5'*0x100)  # freed
+            reads=[]; spy=m.u.hook_add(UC_HOOK_MEM_READ,lambda u,access,address,size,value,_: reads.append(address),begin=min(gone),end=max(gone)+0xff)
+            m.advance(500); m.u.hook_del(spy)
+            assert not waiting(m) and not m.get(payload_syms['held']) and not gone&{c[1] for c in m.calls} and not [a for a in reads if any(w<=a<w+0x100 for w in gone)],(kind,m.calls); passed()
+    album_sorts()
 if 'search_dialog_on_foreground' in HOOKS:
     # Search's rows stay while a new query would list the same records (library_lists.c search_kept). Stock's foreground
     # handler (0x49faa4), through the build's hook, with stock's builders and search_load_results running for real over the
@@ -8399,6 +8523,15 @@ for name,cls,sort,shown in (('upnext_page',0xf001,0,False),('chapters_page',0xf0
     m.paint(w,gap=0)
     for _ in range(4): m.call(gap=100)
     m.paint(w,gap=0); assert bool(m.letters)==shown,(name,hex(cls),sort); passed()
+# Nor over Library's Albums in another Sort (album_sort.c), but in Album order, and an artist's albums whatever that Sort.
+if is_m1plus:
+    for cls,saved,shown in ((0xf003,'0',True),(0xf003,'1',False),(0xf003,'2',False),(0xff01,'2',True)):
+        m=Machine(); m.config['ALBUMSORT']=saved; m.word(syms['g_class_type'],cls)
+        w,es=m.page_list(40,extent=40*48,name='album_page')
+        for e in es: m.nodes[e]['text']='row'
+        m.paint(w,gap=0)
+        for _ in range(4): m.call(gap=100)
+        m.paint(w,gap=0); assert bool(m.letters)==shown,(hex(cls),saved); passed()
 # Nor over Edit Playlist's songs (ple.mode 0, in the order they were added); its Add Songs picker (mode 1) is A to Z.
 for mode,shown in ((0,False),(1,True)):
     m=Machine(); m.word(payload_syms['ple'],1); m.word(payload_syms['ple']+28,mode)  # ple.page, ple.mode
@@ -13518,6 +13651,14 @@ m=AlbumRateMachine(page='album_page',cls=O['CLASS_ALBUMS']); m.page=m.top; a0=m.
 assert m.menu()==[*COVER_ALBUM,'Add to Playlist','Go to Artist',*LIBRARY_ALBUM_SORT]
 assert m.rate(4) is None and m.kept()==[(a0&~7)|4] and not song_side_effects(m)
 assert m.run(3) is None and m.kept()==[(a0&~7)|5]; passed()
+if is_m1plus:
+    # The Library's Sort and Cover Flow's (ringnav-coversort) are two settings: neither moves the other.
+    cover={'/mnt/data/ringnav-coversort':struct.pack('<i',1)}
+    s=AlbumRateMachine(page='album_page',cls=O['CLASS_ALBUMS'],files=dict(cover)); s.page=s.top; s.mock('write_int_config')
+    def orders(): return s.call(address=payload_syms['album_order'],args=(0,0,0,0),gap=0),s.text(s.call(address=payload_syms['coverflow_sort_name'],args=(0,0,0,0),gap=0)&0xffffffff)
+    assert orders()==(0,'Sort: Artist'); s.press(6999); assert s.hold()==11 and s.release()==0; s.pick(len(s.labels())-1); s.advance(0); s.pick(2); s.advance(0,clear=False)
+    assert [s.text(c[3]) for c in s.calls if c[0]=='write_int_config']==['ALBUMSORT'] and orders()==(6,'Sort: Artist') and s.files==cover
+    s.call(address=payload_syms['coverflow_sort_step'],args=(0,0,0,0),gap=0); assert orders()==(6,'Sort: Year'); passed()
 # A browse change under the picker saves nothing.
 assert m.run(4) is None; m.u.mem_write(syms['g_folder_path'],b'/elsewhere\0')
 assert m.call(O['KEY_CENTER'])==11 and m.toasts[-1][3]=='Album changed' and m.kept()==[(a0&~7)|5]; passed()

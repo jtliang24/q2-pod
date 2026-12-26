@@ -50,12 +50,8 @@ static int twin(void *o, void *r) {
 static const char *art_key(char *buf, void *list, unsigned i) {
     void *r = deque_at(list, i);
     const char *name = P(r, REC_ALBUM), *aa = P(r, REC_ALBUM_ARTIST), *path = P(r, REC_PATH);
-    if (!name || !(
-#if !M1PLUS
-                     I(r, REC_TWIN) == -1 ||
-#endif
-                     (i && twin(deque_at(list, i - 1), r)) ||
-                     (i + 1 < deque_size(list) && twin(deque_at(list, i + 1), r))))
+    if (!name || !(I(r, REC_TWIN) == -1 || (i && twin(deque_at(list, i - 1), r)) ||
+                   (i + 1 < deque_size(list) && twin(deque_at(list, i + 1), r))))
         return name;
     if (aa && *aa)
         snprintf(buf, 256, "%s\x1f%s", name, aa);
@@ -64,7 +60,6 @@ static const char *art_key(char *buf, void *list, unsigned i) {
                  path ? path : "");
     return buf;
 }
-#if !M1PLUS
 /* An Albums list's rows of a name with more than one album marked, for album_sort.c: art_key finds
  * them next to each other in stock's order alone. */
 void art_twins(void *list) {
@@ -72,7 +67,6 @@ void art_twins(void *list) {
     for (unsigned i = 0; i < deque_size(list); ++i)
         if (art_key(buf, list, i) == buf) I(deque_at(list, i), REC_TWIN) = -1;
 }
-#endif
 #if M1PLUS
 static const char *artist_key(char *buf, void *list, unsigned i);
 #endif
@@ -623,7 +617,7 @@ int ringnav_localclass(int cls) {
     /* A CD copy's year or play count must not decide the order of the Hi-Res albums. */
     library_music = !M1PLUS && hires_active ? 1 : saved;
     if (!M1PLUS && cls == CLASS_ALBUMS && albums_by_date) music_nagvation_title(0xf009);
-    if (!M1PLUS && cls == CLASS_ALBUMS) album_sort(list, n);
+    if (cls == CLASS_ALBUMS) album_sort(list, n);
     library_music = saved;
     if (cls == CLASS_ALBUMS) albums_made(n > 0 && failed == library_failed, gen);
     if (n <= 0) { /* say so, not a black page; once the page that loads it is up */

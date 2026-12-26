@@ -177,13 +177,8 @@ unsigned qm_artist_id(void *r) {
 /* The orders of the list the row is in, their count and the one it has; 0 for a list without. */
 static const unsigned char *qm_orders(unsigned *n, int *now) {
     if (qm.qm_kind == QM_COVERALBUM) return coverflow_sorts(n, now);
-#if M1PLUS
-    return 0; /* Library Albums still uses V2.3 order */
-#else
-    return qm.qm_kind == QM_ALBUM && qm.qm_cls == CLASS_ALBUMS && !qm.qm_search
-               ? album_orders(n, now)
-               : 0;
-#endif
+    return qm.qm_kind == QM_ALBUM && qm.qm_cls == CLASS_ALBUMS && !QM_SEARCH ? album_orders(n, now)
+                                                                             : 0;
 }
 
 /* A blink cut short, whichever way the menu goes: its timer, and the selection shown as before the
@@ -457,13 +452,9 @@ static int qm_run(const void *unused) {
         int now;
         const unsigned char *o = qm_orders(&n, &now);
         void *held = o ? qm_record() : 0;
-#if M1PLUS
-        if (held) coverflow_sort_pick(o[qm.qm_action - QA_CHOICE], held);
-#else
         if (held)
             (qm.qm_kind == QM_ALBUM ? album_order_pick
                                     : coverflow_sort_pick)(o[qm.qm_action - QA_CHOICE], held);
-#endif
         qm_close();
         return 0;
     }

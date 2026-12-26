@@ -169,6 +169,7 @@
 /* Update Local Music's dialog (durations.c), and Scan Folders' scan's (scan_folders.c) */
 #define SCAN_DIALOG "updatemusic_dialog"
 #define VIEW_UPDATEMUSIC "scroll_view" /* Update Library's rows (library_scan.c) */
+#define VIEW_ALBUMS "table_client" /* album_page's rows (album_sort.c) */
 #define GOTO_ARTIST_SHOWN navigator_window_is_exist("artistinfo_page")
 #define PLE_TICK_X 340 /* the playlist editor's tick on an Add Songs row (ple_tick), PLE_ROW_H tall */
 #define PLE_ROW_H 48
