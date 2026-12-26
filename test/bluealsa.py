@@ -268,11 +268,11 @@ def check_receiver(stock, patched):
     print("Bluetooth Receive Audio: mute on idle, resume on silence, retries and USB passed.")
 
 
-def check(directory):
+def check(directory, receive=True):
     directory = pathlib.Path(directory)
     def extract(name, path=BLUEALSA):
         return subprocess.check_output(['unsquashfs', '-cat', str(directory / name), path])
-    check_receiver(extract('stock.squashfs', BLUEALSA_APLAY), extract('rootfs.squashfs', BLUEALSA_APLAY))
+    if receive: check_receiver(extract('stock.squashfs', BLUEALSA_APLAY), extract('rootfs.squashfs', BLUEALSA_APLAY))
     stock, patched = extract('stock.squashfs'), extract('rootfs.squashfs')
     # Execute stock argument construction independently of the reset patch's
     # metadata: it must identify the actual caller's PCM tail, not nearby memory.
