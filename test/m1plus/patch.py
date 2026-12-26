@@ -12977,8 +12977,8 @@ if is_m1plus:
     assert touch_hold(m,O['CF_CX']+CF_SIDE1,y) is None and m.top==m.page
     m.word(m.slide+O['SLIDE_OFFSET'],-30); assert touch_hold(m,O['CF_CX'],y) is None; m.word(m.slide+O['SLIDE_OFFSET'],0)
     assert touch_hold(m,O['CF_CX'],y)==m.page and m.nodes[m.title]['text']=='Album 2'
-    assert m.labels()==[*COVER_ALBUM,'Add to Playlist','Go to Artist','Sort: Album']
-    m.pick(7); m.advance(0)
+    assert m.labels()==[*COVER_ALBUM,'Add to Playlist','Go to Artist','Random Album','Sort: Album']
+    m.pick(8); m.advance(0)
     assert m.nodes[m.title]['text']=='Sort' and m.labels()==['Album','Artist','Year','Recently Added','Most Played','Random']; passed()
     # The hold ends the covers' touch (lp_fire): its abort goes down the page's target chain, not to the page's own
     # handler, so a release the page sees after it (the hold's, the menu's OK, a row's) opens no album. A tap still does.
@@ -27696,7 +27696,7 @@ if is_m1plus:
     assert all(payload_syms.get(f'sa.{i}',SA+4*i)==SA+4*i for i in range(8))
     class AutoScrobble(PowerMachine):
         def __init__(self,wifi=3):
-            super().__init__(); self.wifi=wifi; self.result=0; self.starts=self.flags=0
+            super().__init__(); self.wifi=wifi; self.result=0; self.starts=self.flags=0; self.byte(syms['g_wififlag'],1)
             self.handlers[syms['get_wifisignal']]='s:wifi'
             for n in ('start','poll','flag'): self.handlers[payload_syms['scrobble_'+n]]='s:'+n
         def hook(self,u,address,size,unused):
@@ -27710,6 +27710,7 @@ if is_m1plus:
     m=AutoScrobble(); m.due(); m.pass_(); assert (m.flags,m.starts)==(1,1),(m.flags,m.starts)
     m.result=1; m.pass_(); m.pass_(60000); assert (m.starts,m.get(SA))==(1,0); passed()  # sent: nothing pending
     m=AutoScrobble(wifi=-1); m.due(); m.pass_(); assert (m.flags,m.starts)==(0,0); passed()
+    m=AutoScrobble(); m.byte(syms['g_wififlag'],0); m.due(); m.pass_(); assert (m.flags,m.starts)==(0,0); passed()  # Wi-Fi switched off, its bars still up
     m=AutoScrobble()
     for n in (1,2,3):
         m.due(); m.pass_(); m.result=-1; m.pass_(); m.result=0
