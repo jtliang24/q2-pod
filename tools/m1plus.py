@@ -1101,6 +1101,8 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_keylock_flag': 'keylock_flag',
     'g_keylock_mode': 'keylock_mode',
     'g_bluetoothflag': 'bluetoothflag',
+    # Wi-Fi's switch, which wifi_switch flips: automatic uploads stop with it off (scrobble_ui.c scrobble_auto, 2.0.9)
+    'g_wififlag': 'wififlag',
     'g_usblink_status': 'usblink_status',
     'g_equalizer_flag': 'equalizer_flag',
     'g_playcover_type': 'playcover_type',

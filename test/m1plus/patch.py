@@ -27696,7 +27696,7 @@ if is_m1plus:
     assert all(payload_syms.get(f'sa.{i}',SA+4*i)==SA+4*i for i in range(8))
     class AutoScrobble(PowerMachine):
         def __init__(self,wifi=3):
-            super().__init__(); self.wifi=wifi; self.result=0; self.starts=self.flags=0; self.byte(syms['g_wififlag'],1)
+            super().__init__(); self.wifi=wifi; self.result=0; self.starts=self.flags=0; self.byte(syms['wififlag'],1)
             self.handlers[syms['get_wifisignal']]='s:wifi'
             for n in ('start','poll','flag'): self.handlers[payload_syms['scrobble_'+n]]='s:'+n
         def hook(self,u,address,size,unused):
@@ -27710,7 +27710,7 @@ if is_m1plus:
     m=AutoScrobble(); m.due(); m.pass_(); assert (m.flags,m.starts)==(1,1),(m.flags,m.starts)
     m.result=1; m.pass_(); m.pass_(60000); assert (m.starts,m.get(SA))==(1,0); passed()  # sent: nothing pending
     m=AutoScrobble(wifi=-1); m.due(); m.pass_(); assert (m.flags,m.starts)==(0,0); passed()
-    m=AutoScrobble(); m.byte(syms['g_wififlag'],0); m.due(); m.pass_(); assert (m.flags,m.starts)==(0,0); passed()  # Wi-Fi switched off, its bars still up
+    m=AutoScrobble(); m.byte(syms['wififlag'],0); m.due(); m.pass_(); assert (m.flags,m.starts)==(0,0); passed()  # Wi-Fi switched off, its bars still up
     m=AutoScrobble()
     for n in (1,2,3):
         m.due(); m.pass_(); m.result=-1; m.pass_(); m.result=0
