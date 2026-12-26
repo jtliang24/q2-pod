@@ -19933,6 +19933,46 @@ if is_m1plus:  # CALL_SITES STOPPED_FAVOURITE: V2.3's manage_myfav returned -5 w
     m=fav_machine(1); m.favs={'C'}; m.items(m.get(syms['mcl_pdeqplaylist'])).clear(); m.word(O['MCL_POS'],0); m.calls=[]
     assert m.tap()==0 and m.call(address=syms['handleSetFavorResponse'],args=(m.alloc(4),0,0,0),gap=0)==1
     assert m.favs=={'C'} and not changes(m), (m.favs,changes(m)); passed()
+if is_m1plus:  # CALL_SITES LETTER_STRIP: All Songs' letter strip, V2.3's move handler (0x529a3c), took y from under a
+    # title bar that the iPod pages hide, so a drag landed letters early. The handler and getsidebarbyoffset run; each
+    # drawn letter is where the strip's image has it, in the built page's table view, under the status bar.
+    from ipod import imagemagick, png_header
+    png=subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),'release/assets/default/raw/images/xx/search_icon.png'])
+    width,height=png_header(png)[:2]
+    gray=imagemagick('png:-','-background','black','-flatten','-colorspace','gray','-depth','8','gray:-',data=png)
+    glyphs=[]  # [first, last] row of each mark down the image; the dots between the letters are a few rows
+    for y in (y for y in range(height) if max(gray[y*width:(y+1)*width])>120):
+        if glyphs and y==glyphs[-1][1]+1: glyphs[-1][1]=y
+        else: glyphs.append([y,y])
+    letters=[(a+b)//2 for a,b in glyphs if b-a>8]; assert len(letters)==8, glyphs
+    view=next(c for c in decode((B/'ui/allmusic_page.bin').read_bytes())[3] if c[0]=='table_view')
+    top=O['STATUS_H']+view[1][1]
+    class Strip(Machine):
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('s:'): return super().hook(u,address,size,unused)
+            a,b=[u.reg_read(r) for r in REGS[:2]]; name=name[2:]
+            if name=='widget_lookup': assert self.text(b)=='music_table_client'; ret=self.table
+            elif name=='table_client_cast': ret=a
+            elif name=='table_client_set_yoffset': self.offsets.append(b); ret=0
+            elif name=='deque_size': ret=len(self.records)
+            else: ret=self.records[b]
+            self.returns(ret,clobber=True)
+    m=Strip(); m.mock('widget_lookup','table_client_cast','table_client_set_yoffset','deque_size','deque_at',prefix='s:')
+    initials='*ABCDEFGHIJKLMNOPQRSTUVWXYZ#'; m.records=[]; m.offsets=[]
+    for c in (c for c in initials for _ in range(2)):  # two songs a letter, in the list's order
+        record=m.alloc(0x80); m.byte(record+0x54,ord(c)); m.records.append(record)
+    m.table=m.node('table_client','music_table_client'); m.word(m.table+0x78,64)  # its row height
+    win=m.node('window','allmusic_page',[m.table])
+    mode=syms['alphabet_sidebarmode']; m.word(mode-4,0)  # the word before it, the sort: by name
+    def drag(y,x=312):  # the songs a pointer move there jumps the list to
+        e=m.alloc(0x30); m.word(e+0x18,x); m.word(e+0x1c,y); m.word(mode,1); m.offsets=[]
+        assert m.call(address=0x529a3c,args=(win,e,0,0),gap=0)==0
+        return [initials[offset//64//2]+str(offset//64%2) for offset in m.offsets]
+    landed={letter:(top+row,drag(top+row)) for letter,row in zip('*AFKPUZ#',letters)}
+    assert all(got==[letter+'0'] for letter,(_,got) in landed.items()), landed
+    assert drag(top-1)==[] and drag(top)==['*0'], (drag(top-1),drag(top))
+    site_patched('LETTER_STRIP'); passed()
 # Ratings: Top Rated (4-5), Loved (5), All Rated and Disliked (1), most hearts first, then title order.
 m=RateMachine(b''.join(struct.pack('<I',(fnv(path)&~7)|h) for path,h in (('/p/A',1),('/mnt/mmc/Audiobooks/C.m4b',4),('/mnt/mmc/Podcasts/E.mp3',2))).ljust(4*O['RATE_SLOTS'],b'\0'))
 m.found=[m.song(n) for n in ('A','B','C','D','E')]; m.fav_songs=[m.song('D')]

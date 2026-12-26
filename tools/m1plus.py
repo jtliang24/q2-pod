@@ -136,6 +136,9 @@ M1PLUS_RECORD_SORTS = {
     4: (0x5f2b20, 0x5f2d58, 0x5ed1f0),  # toolsQueryDbTable, toolsQueryDbTableAndSort, toolsLoadDirectory
     36: (0x4ecdec, 0x4ed2e8, 0x4ed53c, 0x4ed808, 0x4edad4, 0x4edda0),  # getAllOftenRecord, the five getMusicByAlbum's
 }
+# The status bar's height, the screen y the iPod pages' lists start at (LETTER_STRIP).
+STATUS_H = int(need(re.search(r'^#define STATUS_H (\d+)', (ROOT/'patch/m1plus_offsets.inc').read_text(), re.M),
+                    'Missing M1 STATUS_H')[1])
 CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] = {
     'q2': {
         'GENRE_ALBUMS': GENRE_ALBUMS,
@@ -662,6 +665,12 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # becomes b. The play position, which the queue's end leaves on the last song, is still checked against the
         # queue, so an empty queue changes nothing. The Q2's has no such test.
         'STOPPED_FAVOURITE': ((0x4eff8c, 0x14430007, 0x10000007),),  # bne $v0, $v1 -> b 0x4effac
+        # All Songs' letter strip (Hi-Res's too): the move handler (0x529a3c, getsidebarbyoffset's only caller) ignores
+        # a touch above y 80 and takes 80 from the rest, the status bar and V2.3's 50 px title bar. The iPod pages hide
+        # that bar, so the strip starts under the status bar (m1plus_ipod.library_page checks it). The strip's image
+        # keeps its place in the table view, so both words take the status bar's height alone.
+        'LETTER_STRIP': ((0x529a74, 0x28420050, 0x28420000 | STATUS_H),             # slti $v0, $v0, 80 -> STATUS_H
+                         (0x529ab4, 0x2484ffb0, 0x24840000 | -STATUS_H & 0xffff)),  # addiu $a0, -80 -> -STATUS_H
         # Now Playing's Delete Song: delete_playqueue_file (0x4e4d08) takes a local queue's track out of the library (bal
         # deleteMusicFromMusicDb), a playlist's and Favourites' included. The bal goes to m1_delete_playing (playback.c),
         # and the unused lw $t9 before it to move $a1, $s3: the function's "Also delete source file" argument, as it came.
@@ -787,6 +796,7 @@ CALL_SITE_PURPOSES = {
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
     'STOPPED_FAVOURITE': "a stopped player's heart still adds and removes",
+    'LETTER_STRIP': "a drag on All Songs' letter strip lands on the letter touched",
     'PLAYLIST_ORDER': "a playlist's Time added is its stored order",
     'PLAYLIST_EXPORT': "a playlist's export follows its Sort",
     'PLAYLIST_DELETE': "Delete Song on a playlist's or Favourites' queue takes it out of that list",

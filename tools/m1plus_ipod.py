@@ -213,6 +213,8 @@ def library_page(path):
         check(len(lists) == 1 and lists[0][1][3] == ipod.BOTTOM - 50, f'{path}: unexpected list')
         ipod.library_page(path, root, nav[0], LIBRARY_STOCK)
         lst = lists[0]
+        if path == 'allmusic_page.bin':  # m1plus.py LETTER_STRIP: its letters are read from under the status bar
+            check(lst[1][1] == 0, f'{path}: the list moved from under the status bar')
         layout = lst[2].get('self_layout')
         if layout:  # Folders' table places itself (y=50, h=400), over its geometry
             check(layout == f'default(x=0,y=50,w=100%,h={ipod.BOTTOM - 50})', f'{path}: unexpected list layout')
