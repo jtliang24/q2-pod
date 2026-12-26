@@ -122,7 +122,7 @@
  * 1.9.1's playkept is the shared .play scan's (stream_poll); 1.9.4's playing is
  * addon_playing.c's, and takeover uses the shared hand-over to S90play. */
 #define ADDON_CAPS                                                                                 \
-    "playlist progress pages goto sleep playkept playing network takeover player input "           \
+    "playlist progress pages library goto sleep playkept playing network takeover player input "   \
     "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying"
 #else
 #define ADDON_CAPS                                                                                 \
@@ -1833,7 +1833,7 @@ void addon_poll(void) {
         if (!reread || !ap.a[i].relaunch) poll_one(&ap.a[i]);
     sleep_check();
     now_poll();
-    if (!M1PLUS) library_poll(); /* M1 Plus: the card apps' library update is unported (1.5.9) */
+    library_poll();
     addon_wifi_poll();
     addon_playing_poll();
     int player = 0; /* an app with player=1 launched or restarting: the state is kept */

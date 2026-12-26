@@ -30,7 +30,7 @@ to its [progress](m1plus-progress.md) section.
 | [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487cfc`, `TIDAL_NO_URL`) | Planned. The M1's `tidal_start` passes no song id. V2.3's queue row keeps it where V1.39's does (`REC_TIDAL_ID` 4: the URL thread, `0x51dd38`, reads it at `0x51ddc0`). Download All needs Downloads. Needs a Tidal account |
 | [Tidal's lists past 50](#tidal) | 1.5.0 | `tidalPlaylistDetailThd`, `tidalAlbumDetailThd`, `tidalColTracksThd`, `TIDAL_PAGE_DONE` | Ported; device check pending (§111): needs a Tidal account |
 | [Knob: Navigation on the Tidal store pages](#tidal) | the M1's own | `m1plus_contexts.inc` rows | Ported; device check pending (§111): needs a Tidal account |
-| [Card apps' library update](#card-apps-library-update) | 1.5.9 | `addon_library.c` (`library_poll`), the caps' `library` | Planned. `addon_poll` skips `library_poll` on the M1, and `addon_library.c` expects the Q2's dialog name. `M3U_DIR_CALL` is ported (progress 90) |
+| [Card apps' library update](#card-apps-library-update) | 1.5.9 | `addon_library.c` (`library_poll`, `library_safe`'s V2.3 page names), the caps' `library` | Ported; device check pending. To check: sync with a card app that asks (Subsonic, Jellyfin) and stay on its page: the scan opens by itself, then its songs and playlist are in the Library; while music plays or the screen is locked it waits |
 | [Classic](#classic) | 1.6.5 to 1.8.9 | `assets/themes/classic-light`, its geometry sets and `theme_boot`'s `boot_sites`, `home_pane_read`, `home_library` (`HOMELIB`, `ROWPREVIEW`, `ROWART`), `CLASSIC_LIGHT_RANGES`, `SONG_UNKNOWN_CALL`, `tools/art.py` | Planned. The last of the looks, one row until it starts: its base geometry comes first, then the parts the note lists |
 | Oversized Ogg embedded artwork | 1.6.8–1.7.0 | `toolsGetAlbumCover` (`ringnav_album_cover`); `xiph.c` | Ported; device check pending. To check: an `.ogg` with over 4 MB of artwork shows it, or none, in Now Playing and Cover Flow, and the player stays up |
 | Smart Wi-Fi: the radio off when nothing uses it, held presses that need the link | 1.7.2 | `smart_wifi.c`, `POD_SMART_WIFI`, `systemset_wifi_page_init`, `stream_row`, `netservice_row`, `playermore_online` | Planned. The `wpa_supplicant` change it needs is in the M1's build. It replaces `m1plus_smart_wifi.c`, which leaves the radio as the user left it and has `need_link` toast without Wi-Fi |
@@ -464,10 +464,12 @@ the three sliders; Presets opens Advanced's Stock presets, and Return or a pick 
 ### Card apps' library update
 
 1.5.9's request file (`/tmp/q2-<id>.library`: Update Local Music and the app's own playlist import) is
-answered on the Q2 alone: `addon_poll` skips `library_poll` on M1, and the caps the apps read leave out
-`library`, so an app doesn't ask. Its scan check and its request also name the Q2's scan dialog, `dialog/updatemusic_dialog`. The import reads V1.32's Playlists class (`0xf00b`) and patches
-`importPlayList`'s listing call (`M3U_DIR_CALL`). On V2.3 that call is at `0x4efafc` and is ported (progress 90),
-listing the whole folder under the watchdog's long count; `library_poll` and the caps stay Q2 only for now.
+answered on the M1 as on the Q2, and the caps the apps read include `library`. The scan is V2.3's
+`dialog/scanmusic_dialog` (`SCAN_DIALOG`) with sixteen zero bytes as its context, a whole quick scan. The import reads
+V1.32's Playlists class (`0xf00b`) and patches `importPlayList`'s listing call (`M3U_DIR_CALL`, `0x4efafc` on
+V2.3), listing only the request's files, under the watchdog's long count (progress 90). A request waits until
+every open window is one that holds no library records (`library_safe`): the list has V2.3's page names, with the
+M1's Streaming page, and not `screensaver_page`, which V2.3 names both its lock screen and that setting's page.
 
 ### Night Shift
 

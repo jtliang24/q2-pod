@@ -46,11 +46,9 @@ static struct {
 } libup __attribute__((section(".scratch")));
 enum { L_IDLE, L_WAIT, L_SCAN, L_IMPORT };
 
-/* The scan a request opened, seen: its thread running, or its dialog (dialog/updatemusic_dialog,
- * which starts the thread) still open. */
-static int scan_seen(void) {
-    return library_scanning() || navigator_window_is_exist("updatemusic_dialog");
-}
+/* The scan a request opened, seen: its thread running, or its dialog (dialog/SCAN_DIALOG, which
+ * starts the thread) still open. */
+static int scan_seen(void) { return library_scanning() || navigator_window_is_exist(SCAN_DIALOG); }
 
 /* "<seq> ok" (why 0) or "<seq> error <why>", then "exists <path>" for each add left alone, built
  * whole and written to libup.done through LIB_TMP (blob_io: renamed over only once all of it is
@@ -171,6 +169,22 @@ static const char *library_missing(char *why, unsigned size) {
  * p_deque_showlist under it; Q2 Pod's own keep records read from the database the scan rebuilds),
  * the user's own Update Library, and a page this list doesn't know. */
 static int library_safe(void) {
+#if M1PLUS
+    /* V2.3's names for the same pages, and its Streaming page. Its screensaver_page is left out: it
+     * names the lock screen's window (the Q2's saverscreen_page) as well as that setting's. */
+    static const char *const safe[] = {
+        "home_page",         "streaming_page",    "streamconf_page",   "addon_page",
+        "qrcode_page",       "playing_page",      "sysset_page",       "display_page",
+        "brightness_page",   "lighttime_page",    "keylock_page",      "language_page",
+        "datetime_page",     "autosynctime_page", "typedatetime_page", "powermanager_page",
+        "about_page",        "bluetooth_page",    "btquality_page",    "btvolume_page",
+        "wifi_page",         "wifiset_page",      "netservice_page",   "playset_page",
+        "audiosetting_page", "playmode_page",     "replaygain_page",   "filter_page",
+        "dsdmode_page",      "memplay_page",      "usbvolmode_page",   "maxvol_page",
+        "bootvol_page",      "balance_page",      "equalizer_page",    "usbset_page",
+        "screenrotate_page", "theme_page"
+    };
+#else
     static const char *const safe[] = {
         "home_page",      "stream_page",       "streamconf_page",    "addon_page",
         "qrcode_page",    "playing_page",      "sysset_page",        "display_page",
@@ -183,6 +197,7 @@ static int library_safe(void) {
         "memplay_page",   "usbvol_page",       "maxvol_page",        "bootvol_page",
         "balance_page",   "equalizer_page"
     };
+#endif
     if (media_playing() || airplayGetFlag() == 2 || (signed char)bt__recv_pageflag == 2 ||
         library_scanning())
         return 0;
@@ -263,7 +278,7 @@ static void library_step(void) {
         /* first: the dialog runs a loop of its own, whose polls look for the scan (library_poll) */
         libup.state = L_SCAN, libup.seen = 0;
         int ctx[4] = { 0 };
-        navigator_to_with_context("dialog/updatemusic_dialog", ctx);
+        navigator_to_with_context("dialog/" SCAN_DIALOG, ctx);
         libup.seen |= scan_seen();
         return;
     }

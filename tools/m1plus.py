@@ -369,8 +369,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # +0x280; its delay slot moves the joined genre into a1), its lw $t9 strcpy pinned (1.6.7).
         'GENRE_COPY': ((0x5f0bc4, 0x0320f809, 'ringnav_genre_copy'), (0x5f0bc0, 0x8f99f384, None)),
         # V2.3 importPlayList's (0x4efa5c) jalr toolsGetDirectoryM3u8, its lw $t9 pinned; the delay slot's addiu
-        # of the export folder stays. The card apps' library update is unported (addon.c library_poll), so
-        # addon_m3u_dir lists the whole folder: on M1 it is the watchdog's long count for the import (1.6.2).
+        # of the export folder stays. addon_m3u_dir lists only a card app's request's files while its library update
+        # imports (addon_library.c), else the whole folder, and gives the import the watchdog's long count (1.6.2).
         'M3U_DIR_CALL': ((0x4efafc, 0x0320f809, 'addon_m3u_dir'), (0x4efaf8, 0x8f99bb00, None)),
         # saveExternM3uFile's (0x4ef584) snprintf(path, 0x100, "%s/%s.m3u", folder, the playlist's name), build.py's
         # M3U_NAME_CALL (2.1.1): the characters FAT refuses become _. Its lw $t9 snprintf is pinned.
