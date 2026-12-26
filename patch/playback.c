@@ -2554,6 +2554,8 @@ int playback_restore_previous(void) {
     free(previous);
     previous = 0;
     playback_save();
+    /* Now Playing, open under the menu, redraws its title and artist, as after a queue pick */
+    if (FORCE_REFRESH) *(volatile unsigned char *)FORCE_REFRESH = 1;
     return 1;
 }
 /* The queue snapshot's startup position takes precedence over per-track long-song resume; one with

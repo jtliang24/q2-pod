@@ -1639,7 +1639,10 @@ m.word(O['MCL_TYPE'],0xf001); m.mock('pthread_mutex_lock@GLIBC_2.0','pthread_mut
 m.picked(q=m.other,at=0,cls=0xf001)
 assert m.names()==['/a/y','/a/z'] and m.starts==[0] and m.fn('playback_has_previous')
 m.elapsed=5
+if O['FORCE_REFRESH']: m.u.mem_write(O['FORCE_REFRESH'],b'\0')
 assert m.fn('playback_restore_previous') and m.names()==['x','1'] and m.starts==[0,1] and m.seek==37
+# Now Playing, open under the hold menu, redraws its title and artist too.
+if O['FORCE_REFRESH']: assert m.u.mem_read(O['FORCE_REFRESH'],1)==b'\1'
 assert not m.fn('playback_has_previous') and not m.fn('playback_restore_previous'); checks+=1
 # The return itself, through the real poll: stock's load plays the file from 0, the poll seeks back and the place stands.
 class ReturnMachine(RealKeyMachine):
