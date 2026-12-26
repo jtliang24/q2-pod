@@ -16284,8 +16284,8 @@ for name in (('stream_app','stream_radio') if is_m1plus else
     if name in ('list_folder','list_tidal','player_playlist'): assert got==sample,name
 passed()
 
-# M1 Plus: Minimal's Library discs are grey: V2.3's own seven are category icons as local_era is, dark and light. Modern keeps them:
-# Recently Added's and Hi-Res's red follows the accent, the other five stay as V2.3 drew them.
+# M1 Plus: Minimal's Library discs are grey: V2.3's own ten are category icons as local_era is, dark and light. Modern keeps them:
+# Recently Added's and Hi-Res's red follows the accent, the other eight stay as V2.3 drew them.
 if is_m1plus:
     import collections
     def art(name):
@@ -16298,12 +16298,12 @@ if is_m1plus:
     for light in ('0','1'):
         grey=disc_of(image_pixels({'LIGHT':light},'local_era',art('local_era')))
         assert grey>>16==(grey>>8&255)==(grey&255),hex(grey)
-        for name in ('recentadd','hr','album','songer','genre','playlist','recent'):
+        for name in ('recentadd','hr','album','songer','genre','playlist','recent','composer','cdripper','sset_updatemusic'):
             src=art(name)
             got=disc_of(image_pixels({'LIGHT':light},name,src))
-            # as a category icon takes the same art; each art's saturation puts its grey a few levels from local_era's
+            # as a category icon takes the same art; each art's saturation sets its grey, within local_*'s own spread (Long Songs' 0x77)
             assert got==disc_of(image_pixels({'LIGHT':light},'local_art',src)),(light,name,hex(got))
-            assert got>>16==(got>>8&255)==(got&255) and abs((got&255)-(grey&255))<=8,(light,name,hex(got),hex(grey))
+            assert got>>16==(got>>8&255)==(got&255) and 0x77<=got&255<=0x8f,(light,name,hex(got),hex(grey))
             modern=[disc_of(image_pixels({'THEME':MODERN,'LIGHT':light,'ACCENT':accent},name,src)) for accent in ('0','2')]
             if name in ('recentadd','hr'): assert modern[0]!=modern[1],(light,name,modern)
             else: assert modern==[disc_of(src)]*2,(light,name,modern)
