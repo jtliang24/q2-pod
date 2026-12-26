@@ -54,11 +54,19 @@ void *songs_by_id(const unsigned *ids, unsigned n) { /* and albumskip.c's */
     static const char head[] = "select * from songtable not indexed where id in (";
     static const char tail[] = ") and " MUSIC_WHERE " order by time_create desc,id";
     unsigned size = sizeof head + sizeof tail + 11 * n, at = sizeof head - 1;
+#if M1PLUS /* as music_where: a CD copy's plays aren't its Hi-Res album's (Most Played) */
+    static const char rate[] = ") and (samprate >= 88000";
+    unsigned hires = library_music && hires_active ? sizeof rate - 1 : 0;
+    size += hires;
+#endif
     char *sql = calloc(size, 1);
     if (!sql) return 0;
     memcpy(sql, head, at);
     for (unsigned i = 0; i < n; ++i) /* 10 digits and a comma at most */
         at += (unsigned)tk_snprintf(sql + at, size - at, i ? ",%u" : "%u", ids[i]);
+#if M1PLUS
+    memcpy(sql + at, rate, hires), at += hires;
+#endif
     memcpy(sql + at, tail, sizeof tail);
     char *expanded = library_scope_query(sql);
     int count;
@@ -989,9 +997,7 @@ static struct {
     widget_t *page; /* the Albums page the deque aside waits for: its EVT_DESTROY frees it */
     unsigned gen, n, hash;
     int order; /* album_order_state */
-#if !M1PLUS
     int hires; /* which songs the albums were made from */
-#endif
 } al __attribute__((section(".scratch")));
 static unsigned albums_hash(void *list) {
     unsigned h = FNV_SEED;
@@ -1009,10 +1015,7 @@ int albums_again(int cls) {
     if (cls == 0xf00b) return 0; /* Playlists: stock fills p_deque_playlist, not the showlist */
     void **show = &P(p_deque_showlist, 0);
     /* a scan rereads the card's folder markers before its writer moves library_gen */
-    int same = al.n && al.gen == library_gen &&
-#if !M1PLUS
-               al.hires == hires_active &&
-#endif
+    int same = al.n && al.gen == library_gen && al.hires == hires_active &&
                al.order == album_order_state() && !library_scanning();
     if (al.aside) { /* the Albums list back on show (read below if stale), or gone */
         if (same && cls == 0xff10) return 0; /* its songs again: it waits on */
@@ -1034,7 +1037,7 @@ int albums_again(int cls) {
     }
     /* as stock's load leaves them: the staging deque empty, the page's title its own again */
     deque_clear(P(tools_pdeq_directory, 0));
-    music_nagvation_title(albums_by_date ? 0xf009 : !M1PLUS && hires_active ? 0xf002 : cls);
+    music_nagvation_title(albums_by_date ? 0xf009 : hires_active ? 0xf002 : cls);
     return (int)al.n;
 }
 /* Kept at gen, the generation it was read from: one a writer ran across never matches again. */
@@ -1043,9 +1046,7 @@ void albums_made(int whole, unsigned gen) {
     al.n = whole && !library_scanning() ? deque_size(list) : 0;
     if (al.n) {
         al.gen = gen, al.hash = albums_hash(list), al.order = album_order_state();
-#if !M1PLUS
         al.hires = hires_active;
-#endif
     }
 }
 

@@ -788,7 +788,8 @@ static int qm_open(const void *info) {
         }
         if (choice == QM_HIRES) {
             static const char *const views[] = { N_("Artists"), N_("Albums"), N_("All Songs") };
-            names = views, count = 3, now = hires_view(), title = tr_key("local_hr");
+            names = views, count = 3, now = hires_view(),
+            title = M1PLUS ? tr("Hi-Res") : tr_key("local_hr");
         }
         qm_title(dialog, title);
         widget_destroy_children(view);
@@ -1085,8 +1086,9 @@ int qm_hold(void) {
     int coverflow = list != 0;
     widget_t *w = surface_under(top, (void *)0, (void *)0, 0);
 #if M1PLUS
-    if ((!coverflow && kind < CTX_FOLDER) || !w || !load(&g_menu, w, !LP_TOUCH) || g_menu.ctx < 0 ||
-        g_menu.kind == 3)
+    int library = !tk_strcmp(name, "library_page"); /* its Hi-Res row alone */
+    if ((!coverflow && !library && kind < CTX_FOLDER) || !w || !load(&g_menu, w, !LP_TOUCH) ||
+        g_menu.ctx < 0 || g_menu.kind == 3)
 #else
     int library = w && !tk_strcmp(widget_get_prop_str(w, "name", ""), "scroll_view_localmusic");
     /* Search's tab on show, while its rows are still its query's list; no position memory */
@@ -1097,18 +1099,21 @@ int qm_hold(void) {
         return 0;
 #if M1PLUS
     int cur = LP_TOUCH ? lp_entry(&g_menu) : reconcile(&g_menu, !moving(&g_menu));
-    if (cur < 0) return 0;
-#include "m1plus_nav_playlist_hold.inc"
 #else
     int cur = reconcile(&g_menu, !moving(&g_menu));
+#endif
     if (cur < 0) return 0;
     if (library) {
-        if (!key || !click_bound(g_menu.at[cur], hires_open)) return 0;
+        if ((!key && !LP_TOUCH) || !click_bound(g_menu.at[cur], hires_open)) return 0;
         qm.qm_choice = QM_HIRES;
         qm.qm_page = top;
         qm.qm_timer = timer_add(qm_open, (void *)0, 0);
-        return hold_taken(key);
+        if (LP_TOUCH) st.qm_press = 0;
+        return hold_taken(LP_TOUCH ? 0 : key);
     }
+#if M1PLUS
+#include "m1plus_nav_playlist_hold.inc"
+#else
     /* A playlist row's hold queues its songs; More… opens the page its trailing dots do. The Add
      * to Playlist picker shares playlist_page's name and keeps stock's hold: its add mode tells
      * the two apart, as the showlist under it is another page's. */

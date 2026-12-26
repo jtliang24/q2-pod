@@ -141,7 +141,10 @@ int library_page_open(void *ctx, event_t *event) {
         library_row(view, "local_frequentplay", most_played, 0, "Most Played", 1);
     /* no Frequent (V2.3's "many", 11): Most Played is its list, from every listen (upstream 1.7.3,
      * home.c) */
-    if (!pod_value(POD_HIDE_HIRES)) m1_native_row(view, "hr", "9", "Hi-Res");
+    if (!pod_value(POD_HIDE_HIRES)) { /* hires.c, in place of V2.3's list of songs (9) */
+        void *row = library_row(view, "hr", hires_open, 0, "Hi-Res", 1);
+        image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
+    }
     if (!pod_value(POD_HIDE_LONG))
         library_row(view, "local_longsongs", long_songs, 0, "Long Songs", 1);
     for (int k = 0; k < AUDIOBOOKS; k++)

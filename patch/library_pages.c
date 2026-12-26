@@ -385,13 +385,16 @@ int ringnav_art_header(char *buf, unsigned size, const char *fmt, const char *al
  * Return can reach it, with the forced close that path uses (its toast: "Update Library first" when
  * the library holds no song at all, else the class's "No …"). The page is its class's
  * (g_class_type), on top, whichever of the two list pages shows it, polled every EMPTY_POLL_MS
- * until it opens or stops being on top. */
+ * until it opens or stops being on top. On the M1 Plus, Hi-Res's All Songs (0xf002, the class
+ * before CLASS_ALBUMS) too: V2.3 leaves it empty with its letters beside it. */
 static int empty_toast(const void *unused) {
     static const char *const none[] = { N_("No albums"), N_("No artists"), N_("No composers"),
                                         N_("No genres") };
     widget_t *wm = window_manager(), *top = window_manager_get_top_window(wm);
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
-    int mine = (!tk_strcmp(name, "album_page") || !tk_strcmp(name, "localclass_page")) &&
+    int songs = M1PLUS && lp.empty_kind < 0;
+    int mine = (!tk_strcmp(name, "album_page") || !tk_strcmp(name, "localclass_page") ||
+                (songs && !tk_strcmp(name, "allmusic_page"))) &&
                I(g_class_type, 0) == CLASS_ALBUMS + lp.empty_kind;
     if (mine && widget_get_prop_int(top, "stage", 0) != WINDOW_STAGE_OPENED) {
         timer_add(empty_toast, (void *)0, EMPTY_POLL_MS);
@@ -403,8 +406,9 @@ static int empty_toast(const void *unused) {
      * the library's size.
      * ponytail: a failed read (-1) counts as no songs, so a database busy under a scan says Update
      * Library first; era_sql returning sqlite's code would tell busy from no table. */
-    toast(library_count("select 1 from songtable limit 1") > 0 ? tr(none[lp.empty_kind])
-                                                               : tr("Update Library first"));
+    toast(library_count("select 1 from songtable limit 1") <= 0 ? tr("Update Library first")
+          : songs                                               ? tr("No songs yet")
+                                                                : tr(none[lp.empty_kind]));
     return 0;
 }
 
@@ -604,6 +608,10 @@ int ringnav_localclass(int cls) {
     }
     if (cls < CLASS_ALBUMS || cls > 0xf006) {
         library_music = saved;
+        if (M1PLUS && hires_active && cls == 0xf002 && n <= 0) {
+            lp.empty_kind = cls - CLASS_ALBUMS;
+            timer_add(empty_toast, (void *)0, 0);
+        }
         return n;
     }
     if (n > 0 && I(deque_at(list, (unsigned)n - 1), REC_ID) == -1) {
@@ -615,7 +623,7 @@ int ringnav_localclass(int cls) {
         if (empty) deque_pop_back(list), n--;
     }
     /* A CD copy's year or play count must not decide the order of the Hi-Res albums. */
-    library_music = !M1PLUS && hires_active ? 1 : saved;
+    library_music = hires_active ? 1 : saved;
     if (cls == CLASS_ALBUMS && albums_by_date) music_nagvation_title(0xf009);
     if (cls == CLASS_ALBUMS) album_sort(list, n);
     library_music = saved;

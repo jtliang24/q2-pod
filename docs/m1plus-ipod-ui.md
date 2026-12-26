@@ -251,7 +251,8 @@ Each feature follows the same steps:
 
    Implemented and gated on Nov 7 (progress §69; plan `.plan/phase4-5.md`):
    - **Entry pages:** `library_page_open` is the complete Library (upstream's order, V2.1's categories bound to its
-     Home card click `0x535780` by its Home ids, then CD Ripper and Update Local Music); `streaming_open` is
+     Home card click `0x535780` by its Home ids but Hi-Res, which `hires_open` opens,
+     then CD Ripper and Update Local Music); `streaming_open` is
      Streaming (native Tidal and HiFi Music, then the payload's services and Configuration). Show in Library
      (Playback's Library & Folders since 2.0.7) hides the Library's rows upstream can hide; a hidden row is not made. Favourites (Home id 10),
      Hi-Res and Long Songs start hidden.

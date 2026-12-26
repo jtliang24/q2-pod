@@ -7166,6 +7166,16 @@ m=empty(0xf003,'album_page',leave=True)
 assert not closes(m) and m.toasts and not m.timers; passed()
 m=empty(0xf004,'localclass_page',shown=0xf006,machine=OneSong)  # Genres' page on top by now: not Artists' to close; songs, so the class's word
 assert not closes(m) and m.toasts==[('dialog/msginfo_dialog',1,2000,'No artists')]; passed()
+if is_m1plus:
+    # Hi-Res with no Hi-Res song says so in each view, and its page closes: All Songs too, which V2.3 leaves up, empty.
+    for cls,page,word in ((0xf004,'localclass_page','No artists'),(0xf003,'album_page','No albums'),(0xf002,'allmusic_page','No songs yet')):
+        class OneCd(OneSong):
+            def call(self,*a,**k): self.word(payload_syms['hires_active'],1); return super().call(*a,**k)
+        m=empty(cls,page,machine=OneCd)
+        assert closes(m)==[('window_manager_close_window_force',m.wm,m.stack[-1])] and m.toasts==[('dialog/msginfo_dialog',1,2000,word)] and not m.timers,(page,m.toasts); passed()
+    for cls in (0xf002,0xf001,0xf00a):  # V2.3's lists of songs outside Hi-Res stay as they are, empty or not
+        m=ClassMachine(page='allmusic_page',cls=cls,rows=0); m.call(address=HOOKS['load_localclass_list'][0],args=(cls,0,0,0),gap=0); assert not m.timers
+    m=ClassMachine(page='allmusic_page',cls=0xf002,rows=2); m.word(payload_syms['hires_active'],1); assert m.call(address=HOOKS['load_localclass_list'][0],args=(0xf002,0,0,0),gap=0)==2 and not m.timers; passed()
 # Library -> Songs reads straight into the showlist: stock's load holds its copy and the staging deque
 # together, the library twice. The staging pointer comes back, its deque cleared as stock leaves it.
 class SongsMachine(ClassMachine):
@@ -7421,9 +7431,10 @@ if is_m1plus:
                 return self.returns(0,clobber=True)
             if address==self.tramp: self.deqs[self.get(syms['p_deque_showlist'])][1]=[self.copy('stSongInfo',r) for r in self.names_]  # stock's own, a row a name
             if name=='sort:album_plays':
-                for r,album in zip(self.split,self.ALBUMS):
+                plays={album[0]:album[6] for album in self.ALBUMS}
+                for r in self.split:
                     i=self.nested(a,r)
-                    if i>=0: self.word(b+4*i,self.get(b+4*i)+album[6])
+                    if i>=0: self.word(b+4*i,self.get(b+4*i)+plays[self.get(r+O['REC_ID'])])
                 return self.returns(0,clobber=True)
             if name=='q:calloc@GLIBC_2.0' and self.starved and a==6: self.starved-=1; return self.returns(0,clobber=True)  # ordered()'s, five albums and one
             super().hook(u,address,size,unused)
@@ -7538,6 +7549,75 @@ if is_m1plus:
         # Not opened: Albums keeps its own order.
         m=AddedMachine(); m.nodes[m.page]['name']='library_page'; m.refused=1; assert m.open()==0; passed()
     added_albums()
+    def hires_albums():
+        # Hi-Res's Albums and the Library's are one page over one kept list: each opening has its own albums, whatever was
+        # loaded before it and whatever Sort was picked between, in an order its own songs decide, at its own place.
+        class HiresAlbums(AlbumSortMachine):
+            # Best and both Lives are Hi-Res; Atlas isn't. Live by Zeta is also a CD copy, dated and added after the rest.
+            CDS=((5,'Live','Zeta','/m/z','2020',99),)
+            def __init__(self,**config):
+                super().__init__(**config); self.all,self.stock_names=self.split,self.names_
+                self.db.execute('alter table songtable add column samprate'); self.db.execute("update songtable set samprate=case when id=1 then 44100 else 96000 end")
+                self.db.executemany('insert into songtable values(?,?,?,?,?,?,?,1,1,0,0,44100)',[(i,n,a,f+'/2.flac',a,y,t) for i,n,a,f,y,t in self.CDS])
+                self.word(payload_syms['library_gen'],self.get(payload_syms['library_gen'])+2)
+            def hook(self,u,address,size,unused):
+                if address in (syms['toolsQueryDbTable'],self.dbquery) and ' order by ' in (sql:=self.text(u.reg_read(REGS[1]))):
+                    if address!=self.dbquery: return  # the orders' queries through the payload's own hook, which picks the songs
+                    c,d=u.reg_read(REGS[2]),u.reg_read(REGS[3])
+                    for row in self.db.execute(sql).fetchall():
+                        v=self.alloc(4*len(row))
+                        for i,x in enumerate(row): self.word(v+4*i,self.string(str(x)) if x is not None else 0)
+                        self.nested(c,d,len(row),v,0)
+                    return self.returns(0,clobber=True)
+                super().hook(u,address,size,unused)
+            def hires(self,on):
+                self.word(payload_syms['hires_active'],on); self.split=self.all[1:] if on else self.all
+                self.names_=self.stock_names[1:3] if on else self.stock_names
+            def shows(self,on):
+                self.hires(on); self.load(); ids=self.ids(); assert set(ids)==({2,3,4} if on else {1,2,3,4,-1}),(on,ids); return ids
+            def queried(self): return 'stock_localclass' in [c[0] for c in self.calls]
+        # by Year and Recently Added the CD copy moves Live by Zeta in the whole Library, not in Hi-Res
+        FULL=dict(zip(ORDER_NAMES,(STOCK_ORDER,[2,4,1,3,-1],[3,4,2,1,-1],[3,4,2,1,-1],[4,2,3,1,-1]))); HR=dict(zip(ORDER_NAMES,([2,3,4],[2,4,3],[4,2,3],[4,2,3],[4,2,3])))
+        import itertools
+        for k,name in enumerate(ORDER_NAMES):
+            m=HiresAlbums(ALBUMSORT=str(k)); assert m.shows(0)==FULL[name],(name,m.ids()); assert m.shows(1)==HR[name],(name,m.ids()); passed()
+        class Counted(HiresAlbums):  # Most Played's counted songs, fetched by id (songs_by_id): the CD copy's plays aren't Hi-Res's
+            def hook(self,u,address,size,unused):
+                if address==self.dbquery and 'where id in' in (sql:=self.text(u.reg_read(REGS[1]))): self.fetched_={r[0] for r in self.db.execute(sql)}; return self.returns(0)
+                super().hook(u,address,size,unused)
+        m=Counted(); ids=m.alloc(8); m.word(ids,3); m.word(ids+4,5)
+        for music,on,want in ((1,1,{3}),(1,0,{3,5}),(0,1,{3,5})):
+            m.word(payload_syms['library_music'],music); m.word(payload_syms['hires_active'],on); m.call(address=payload_syms['songs_by_id'],args=(ids,2,0,0),gap=0); assert m.fetched_==want,(music,on,m.fetched_)
+        passed()
+        # Every order of opening, twice over: a list is kept for its own kind and read again for the other.
+        m=HiresAlbums(); m.shows(0); last=0
+        for on in (0,1,1,0,0,1,0,1,1): m.shows(on); assert m.queried()==(on!=last),(on,last); last=on
+        passed()
+        # A Sort picked in one, by its menu, orders the other's next opening as well.
+        for on in (0,1):
+            m=HiresAlbums(); m.shows(on); m.fill(); m.hires(on); assert m.sort_page()=='Sort: Album'; m.pick(2); m.advance(0,clear=False)
+            assert m.closed() and m.ids()==(FULL,HR)[on]['Year'] and m.shows(1-on)==(HR,FULL)[on]['Year'] and m.shows(on)==(FULL,HR)[on]['Year']; passed()
+        # The songs of an album: the list aside is the opening's own, and another kind's load drops it.
+        songs=lambda m: m.call(address=HOOKS['load_localclass_list'][0],args=(0xff10,0,0,0),gap=0)
+        for on in (0,1):
+            m=HiresAlbums(); m.shows(on); shown=m.get(syms['p_deque_showlist']); songs(m); assert m.get(syms['p_deque_showlist'])!=shown
+            m.shows(on); assert m.get(syms['p_deque_showlist'])==shown and not m.queried()
+            songs(m); m.shows(1-on); assert m.queried()
+            songs(m); m.hires(on); songs(m); m.shows(on); assert m.queried(); passed()
+        # The place: Albums, Hi-Res's and Recently Added's are three, each found again; Hi-Res's keeps it over an artist's detail.
+        def scope(m,on,dated=0):
+            m.hires(on); m.word(payload_syms['albums_by_date'],dated); m.load(); m.fill(); return m.nodes[m.surface]['_ringnav_scope']
+        for grid in (0,1):
+            m=HiresAlbums(); m.word(syms['album_modetype'],grid); seen=[scope(m,*k) for k in ((0,),(1,),(0,1))]; assert len(set(seen))==3 and seen==[scope(m,*k) for k in ((0,),(1,),(0,1))]
+            m.u.mem_write(syms['g_local_classinfo_save']+4,b'another artist'); assert scope(m,1)==seen[1]; passed()
+        titles=lambda m: [c[1] for c in m.calls if c[0]=='musicNagvationTitle']
+        for on,dated,title in ((0,0,0xf003),(1,0,0xf002),(0,1,0xf009),(1,1,0xf009)):  # as upstream: the date's first, then Hi-Res's, on a kept load
+            m=HiresAlbums(); m.hires(on); m.word(payload_syms['albums_by_date'],dated); m.load(); m.load(); assert not m.queried() and titles(m)==[title]; passed()
+        # Artists too: Hi-Res's row isn't the full list's.
+        def artists(m,on):
+            m.nodes[m.page]['name']='localclass_page'; m.word(syms['g_class_type'],0xf004); m.hires(on); m.paint(m.surface); return m.nodes[m.surface]['_ringnav_scope']
+        m=HiresAlbums(); assert artists(m,0)!=(hr:=artists(m,1)) and artists(m,1)==hr; passed()
+    hires_albums()
 if 'search_dialog_on_foreground' in HOOKS:
     # Search's rows stay while a new query would list the same records (library_lists.c search_kept). Stock's foreground
     # handler (0x49faa4), through the build's hook, with stock's builders and search_load_results running for real over the
@@ -7640,7 +7720,7 @@ class LibraryQueryMachine(Machine):
         if is_m1plus and address==self.ALBUMS_RESUME:
             u.reg_write(UC_MIPS_REG_S4,u.reg_read(UC_MIPS_REG_V0)); u.reg_write(UC_MIPS_REG_PC,self.ALBUMS_EPILOGUE); return
         if address in (syms['strcpy@GLIBC_2.0'],syms['sprintf@GLIBC_2.0']):  # getAlbumByAlbumArtist's SQL (%s only) and getMusicByPlayList's
-            a,b,*v=[u.reg_read(r) for r in REGS]; v=iter(v)
+            a,b,*v=[u.reg_read(r) for r in REGS]; v=(x for x in (*v,*(self.get(u.reg_read(UC_MIPS_REG_SP)+16+4*i) for i in range(2))))
             u.mem_write(a,re.sub('%[sd]',lambda f:self.text(next(v)) if f[0]=='%s' else str(next(v)),self.text(b)).encode()+b'\0')
             self.returns(a); return
         if address not in self.tramps: return super().hook(u,address,size,unused)
@@ -7707,6 +7787,28 @@ for order in ('id','id desc'):
     assert [r[0] for r in lm.results]==sorted([2,12,13],reverse=order.endswith('desc'))
 for column in ('genre','composer'): lm.db.execute(f'alter table songtable drop column {column}')
 lm.db.execute('delete from songtable where id >= 10')
+if is_m1plus:
+    # Hi-Res: every list its pages load, by V2.3's own statements, has the songs at 88 kHz or more, and no spoken one. An
+    # artist's or album's CD copies stay out at each step.
+    class ListQueries(LibraryQueryMachine):
+        def returns(self,*a,**k):
+            if (rows:=self.__dict__.pop('results',None)) is not None: self.rows=rows; raise QueryDone  # what stock does with them isn't emulated
+            super().returns(*a,**k)
+    hires_db=sqlite3.connect(':memory:')
+    hires_db.execute('create table songtable(id INTEGER PRIMARY KEY,album,songer,albumsonger,fileurl,track,cd_num,composer,style,samprate INTEGER)')
+    hires_db.executemany("insert into songtable values(?,?,?,?,?,1,1,'','',?)",[(1,'Kind','Miles','Miles','/mnt/mmc/Music/cd/1.flac',44100),(2,'Kind','Miles','Miles','/mnt/mmc/Music/hr/1.flac',96000),
+        (3,'Blue','Miles','Miles','/mnt/mmc/Music/b/1.flac',48000),(4,'Red','Coltrane','','/mnt/mmc/Music/r/1.flac',192000),(5,'Green','Evans','Evans','/mnt/mmc/Music/g/1.flac',44100),
+        (6,'Book','Reader','Reader','/mnt/mmc/Audiobooks/1.flac',96000),(7,'Edge','Dolphy','Dolphy','/mnt/mmc/Music/e/1.flac',88200)])
+    def asked(on,name,*args):
+        hm=ListQueries(); hm.db=hires_db; hm.handlers.pop(syms[name],None); hm.word(payload_syms['library_music'],1); hm.word(payload_syms['hires_active'],on)
+        try: hm.call(address=syms[name],args=tuple(hm.string(a) for a in args),gap=0)
+        except QueryDone: pass
+        return {r[0] for r in hm.rows}
+    for name,args,full,hires in (('getAllArtist',(),{1,4,5,7},{2,4,7}),('GetAllAlbumArtist',(),{1,4,5,7},{2,4,7}),('getAllAlbum',(),{1,3,4,5,7},{2,4,7}),
+            ('getAlbumByArtist',('Miles',),{1,3},{2}),('getAlbumByAlbumArtist',('Miles',),{1,3},{2}),('getAlbumByAlbumArtist',('Coltrane',),{4},{4}),('getMusicByAlbum',('Kind',),{1,2},{2}),
+            ('getMusicByAlbumAndSonger',('Kind','Miles'),{1,2},{2}),('getMusicByAlbumAndAlbumSonger',('Kind','Miles'),{1,2},{2}),('getMusicBySonger',('Miles',),{1,2,3},{2}),('getAllHr',(),{2,4,7},{2,4,7})):
+        got=[asked(on,name,*args) for on in (0,1)]; assert got==[full,hires],(name,args,got)
+    passed()
 # Music staging applies the scope for stock queries and restores either caller state.
 albums_kept()
 
@@ -18372,15 +18474,17 @@ def m1_entry_pages():
         'local_apps','local_games','local_store']
     # V2.3's Home ids (get_homemenu_showinfo's table at 0x980fd0), which its dispatcher indexes
     native={'Artists':'6','Albums':'5','All Songs':'3','Genres':'7','Playlists':'14','Favourites':'10',
-            'Recently Added':'13','Recently Played':'12','Hi-Res':'9',
+            'Recently Added':'13','Recently Played':'12',
             'Composers':'8','CD Ripper':'15','Update Local Music':'2'}
     assert [m.text(m.get(0x980fd0+4*int(i))) for i in native.values()]==['songer','album','mymusic','genre','playlist','fav',
-        'recentadd','recent','hr','composer','cdripper','sset_updatemusic']
+        'recentadd','recent','composer','cdripper','sset_updatemusic']
     for row,title in zip(rows,labels):
         if title in native:
             assert m.nodes[row]['name']==native[title]
             assert m.nodes[m.nodes[row]['children'][0]]['draw_type']==O['IMAGE_DRAW_SCALE_DOWN']
             assert m.handler(row,O['EVT_CLICK'])==(syms['m1_home_click'],row)
+    row=rows[labels.index('Hi-Res')]; icon=m.nodes[m.nodes[row]['children'][0]]  # hires.c's own open, with V2.3's icon
+    assert m.handler(row,O['EVT_CLICK'])==(payload_syms['hires_open'],0) and (icon['image'],icon['draw_type'])==('hr',O['IMAGE_DRAW_SCALE_DOWN'])
     f,ctx=m.handler(rows[0],O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.nodes[m.top]['name']=='shuffle_page'
     m.top=m.node('window','home_page'); m.stack=[m.top]
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0
@@ -18406,6 +18510,85 @@ def m1_entry_pages():
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     assert library_view(m)[2]==['Shuffle','Artists','Albums','All Songs','Playlists','Composers','CD Ripper','Update Local Music']; passed()
 if is_m1plus: m1_entry_pages()
+def m1_hires():
+    # M1 Plus: the Library's Hi-Res row opens the view saved as HIRESVIEW, Artists at first, with its filter up from the
+    # page's first load until that page goes; a hold on the row, by finger or with Play/Pause, picks the view.
+    VIEWS=['Artists','Albums','All Songs']; ROOTS=[('localclass_page',0xf004),('album_page',0xf003),('allmusic_page',0xf002)]
+    active=payload_syms['hires_active']
+    class HiresMachine(ShuffleMachine):
+        refused=0
+        def __init__(self,**config):
+            super().__init__(); self.top=self.node('window','home_page'); self.stack=[self.top]
+            self.config.update({k:'1' for k in LIBRARY_HIDES}); self.config.update(HIDEHIRES='0',**config)  # Hi-Res in the first screen
+            assert self.call(address=payload_syms['library_page_open'],args=(0,self.event,0,0),gap=0)==0
+            self.library=self.page=self.top; self.list=titled(self,self.find('scroll_view')); self.rows=self.nodes[self.list]['children']
+            self.names_=[self.nodes[self.nodes[r]['children'][1]]['text'] for r in self.rows]
+            for i,r in enumerate(self.rows):  # where the list's layout puts it, and its click's own item (click_bound)
+                self.word(r+O['W_Y'],64*i); self.word(r+O['W_H'],64); self.word(r+O['W_W'],320)
+                self.word(self.get(self.get(r+O['W_EMITTER']))+12,self.handler(r,O['EVT_CLICK'])[0])
+            self.handlers[syms['navigator_to']]='q:navigator_to'; self.mock('write_int_config'); self.paint(self.list); self.roots=[]
+        def hook(self,u,address,size,unused):
+            if address==syms['navigator_to_with_context']:
+                page,ctx=self.text(u.reg_read(REGS[0])),u.reg_read(REGS[1])
+                if page.split('/')[-1] in dict(ROOTS):
+                    ui_page(page); self.roots.append((page,ctx if ctx<0x10000 else (self.get(ctx),self.get(ctx+4)),self.get(active)))
+                    if not self.refused: self.top=self.node('window',page); self.stack.append(self.top)
+                    return self.returns(0,clobber=True)
+            super().hook(u,address,size,unused)
+        def y(self,name): return 48+64*self.names_.index(name)+32
+        def open(self):
+            f,ctx=self.handler(self.rows[self.names_.index('Hi-Res')],O['EVT_CLICK']); self.roots=[]
+            assert self.call(address=f,args=(ctx,self.event,0,0),gap=0)==0; return self.get(active)
+        def gone(self,w):
+            for t,f,ctx in list(self.nodes[w].get('handlers',[])):
+                if t==O['EVT_DESTROY']: self.call(address=f,args=(ctx,self.event,0,0),gap=0,clear=False)
+            self.stack.remove(w); self.top=self.stack[-1]
+        def ticked(self): return [self.labels()[i] for i,r in enumerate(self.nodes[self.view]['children']) if any('image' in self.nodes[c] for c in self.nodes[r]['children'])]
+        def saved(self): return [(c[1],self.text(c[2]),self.text(c[3])) for c in self.calls if c[0]=='write_int_config']
+        def select(self,name): self.nodes[self.list]['_ringnav_index']=self.names_.index(name)
+    for saved,view in ((None,0),('0',0),('1',1),('2',2),('3',0),('x',0)):
+        m=HiresMachine(**{} if saved is None else {'HIRESVIEW':saved}); page,cls=ROOTS[view]; assert not m.get(active)
+        assert m.open()==1 and m.roots==[(page,(cls,0) if view==1 else cls,1)],(saved,m.roots); root=m.top
+        # Pages over it, another of its own name among them, end nothing as they go; it does, from under one too.
+        for name in ('album_page','albuminfo_page','playing_page'): m.top=m.node('window',name); m.stack.append(m.top); m.gone(m.top); assert m.get(active)==1
+        m.stack.append(m.node('window','albuminfo_page')); m.top=m.stack[-1]; m.gone(root); assert m.get(active)==0
+        m.gone(m.top); assert m.top==m.library; passed()
+        m.refused=1; assert m.open()==0 and m.roots[0][2]==1 and m.top==m.library; passed()  # not opened: no filter left
+    # The finger: the menu with the saved view ticked, the press aborted; a pick saves the view, once, and opens nothing.
+    for view in range(3):
+        m=HiresMachine(HIRESVIEW=str(view)); assert touch_hold(m,100,m.y('Hi-Res'))==m.library
+        assert m.nodes[m.title]['text']=='Hi-Res' and m.labels()==VIEWS and m.ticked()==[VIEWS[view]] and m.selected(m.view)==view
+        assert not m.get(active) and not m.roots; pick=(view+1)%3; m.pick(pick); m.advance(0)
+        assert m.saved()==[(pick,'Q2POD','HIRESVIEW')] and m.top==m.library and not m.roots and not m.timers; passed()
+        m=HiresMachine(HIRESVIEW=str(view)); touch_hold(m,100,m.y('Hi-Res')); m.pick(view); m.advance(0); assert not m.saved() and m.top==m.library; passed()
+    # Closed with nothing picked, or gone before a pick is run (Home): nothing is saved.
+    m=HiresMachine(); touch_hold(m,100,m.y('Hi-Res')); f,ctx=m.handler(m.back,O['EVT_CLICK']); m.call(address=f,args=(ctx,m.event,0,0),event_type=O['EVT_CLICK'],gap=0); m.advance(0,clear=False)
+    assert m.top==m.library and not m.saved(); passed()
+    m=HiresMachine(); touch_hold(m,100,m.y('Hi-Res')); m.pick(1); m.gone(m.top); m.advance(0,clear=False); assert not m.saved() and not m.timers; passed()
+    # Every other row, the title and a press that moves or lifts first keep their press: no menu, no abort, and the release is V2.3's.
+    m=HiresMachine(); shown=[n for n in m.names_ if n!='Hi-Res' and m.y(n)<480]; assert {'Shuffle','Artists','Albums','All Songs','Composers'}<=set(shown)
+    released=lambda: [c for c in m.calls if c[0]=='stock_input']
+    for y,held in (*((m.y(n),None) for n in shown),(24,None),(m.y('Hi-Res'),O['LONG_PRESS_MS']-1)):
+        assert touch_hold(m,100,y,held) is None and m.top==m.library and not m.timers and len(released())==2,(y,m.calls)
+        assert not m.get(payload_syms['hires_active']); passed()
+    send=lambda y,kind: (m.word(m.event+O['EVENT_Y'],y),m.call(100,address=HOOKS['window_manager_dispatch_input_event'][0],args=(m.wm,m.event,0,0),event_type=O[kind],gap=0,clear=False))
+    y=m.y('Hi-Res'); m.calls=[]; m.pressed=1; send(y,'EVT_INPUT_POINTER_DOWN'); send(y-O['PULL_CLAIM_PX'],'EVT_INPUT_POINTER_MOVE'); m.advance(2*O['LONG_PRESS_MS'],clear=False)
+    m.pressed=0; send(y-O['PULL_CLAIM_PX'],'EVT_POINTER_UP'); assert m.top==m.library and len(released())==3; passed()
+    # Play/Pause held on the row: the same menu, and its release plays nothing. On another row, no menu.
+    m=HiresMachine(HIRESVIEW='2'); m.select('Hi-Res'); m.press(100); assert m.hold()==11 and m.release()==0
+    assert m.nodes[m.title]['text']=='Hi-Res' and m.labels()==VIEWS and m.ticked()==['All Songs']; passed()
+    m=HiresMachine(); m.select('Artists'); m.press(100); m.hold(); assert m.top==m.library and not m.timers; passed()
+    # The Library gone before the menu's timer runs: no menu, and nothing of the freed page read or called.
+    m=HiresMachine(); m.select('Hi-Res'); m.press(100); assert m.call(O['KEY_PLAY'],address=syms['on_wm_keylong_fun'],event_type=O['EVT_KEY_LONG'],gap=0)==11
+    assert [t[1] for t in m.timers.values()]==[payload_syms['qm_open']]
+    gone=[m.library,m.list,*m.rows]; m.stack=[m.stack[0]]; m.top=m.stack[0]
+    for w in gone: m.u.mem_write(w,b'\xa5'*0x100)
+    reads=[]; spy=m.u.hook_add(UC_HOOK_MEM_READ,lambda u,access,address,size,value,_: reads.append(address),begin=min(gone),end=max(gone)+0xff)
+    m.advance(500); m.u.hook_del(spy)
+    assert m.top==m.stack[0] and not m.timers and not set(gone)&{c[1] for c in m.calls} and not [a for a in reads if any(w<=a<w+0x100 for w in gone)]; passed()
+if is_m1plus:
+    from unicorn import UC_HOOK_MEM_READ
+    m1_hires()
 def home_tap(m,w):
     """A click event whose target is w, as AWTK's image dispatches it."""
     ev=m.alloc(0x30); m.word(ev+O['EVENT_TYPE'],O['EVT_CLICK']); m.word(ev+O['EVENT_TARGET'],w); return ev

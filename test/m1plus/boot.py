@@ -452,7 +452,7 @@ def media_db(path, songs=MEDIA_SONGS):
     for i, n in enumerate(songs):
         db.execute('insert into songtable values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                    (i + 1, n, f'/mnt/mmc/Music/{n}', ('Long', 'Longer')[i], 'Tester', '', f'Long {n}', '', 'Tester', 2024, i + 1, 1,
-                    0, 0, 0, 0, 16, 44100))
+                    0, 0, 0, 0, 16, (44100, 96000)[i]))  # the second album is Hi-Res's
     db.commit()
     db.close()
 
@@ -465,7 +465,8 @@ def media_db(path, songs=MEDIA_SONGS):
 LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 16, STATUS_H + 48, H - STATUS_H - 48, 320
 def drag(x, y0, y1, steps=20):
     return [line for i in range(steps + 1) for line in (f'{x} {y0 + (y1 - y0) * i // steps} 200', 'wait 24')] + ['wait 600', f'{x} {y1} 0']
-def page_row(i, scroll=0): return tap(160, LIB_LIST_Y + 64 * i - scroll + 32)
+def page_y(i, scroll=0): return LIB_LIST_Y + 64 * i - scroll + 32
+def page_row(i, scroll=0): return tap(160, page_y(i, scroll))
 MID = 2 * DRAG_PX
 # The Library (ipod-ui 4.4) and V2.3's library lists, from Home's rows in Split (the art above them): V2.3's lists
 # without their title bar, in LIB_PITCH rows from the top; each closes by the chevron or Previous (Knob: Navigation, the
@@ -518,6 +519,20 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('lib_mid', drag(160, 420, 420 - DRAG_PX) + ['wait 800'] + drag(160, 420, 420 - DRAG_PX), 4, ('not', 'lib')),
               ('long_songs', page_row(12, MID), 12, ('not', 'lib_mid')),  # measures, then lists
               ('long_songs_back', CHEVRON, 4, ('as', 'lib_mid')),
+              # Hi-Res: a hold opens its menu, closed by a tap on the view it has; a tap opens the artists, then the one's one album
+              # at 88 kHz or more, not both. Swiped Home from inside it, the Library's Albums lists both again.
+              ('hires_hold', [f'160 {page_y(11, MID)} 200', f'wait {M1["LONG_PRESS_MS"] + 400}', f'160 {page_y(11, MID)} 0'], 4, ('not', 'lib_mid')),
+              ('hires_hold_closed', tap(160, 140), 4, ('as', 'lib_mid')),
+              ('hires', page_row(11, MID), 5, ('not', 'lib_mid')),
+              ('hires_artist', lib_row(0), 5, ('not', 'hires', 'lib_albums')),
+              ('hires_album', lib_row(0), 5, ('not', 'hires_artist')),
+              ('hires_album_back', CHEVRON, 4, ('as', 'hires_artist')),
+              ('hires_artist_back', CHEVRON, 4, ('as', 'hires')),
+              ('hires_again', lib_row(0), 5, ('as', 'hires_artist')),
+              ('hires_home', swipe(160, H - 5, 160, 200), 5, ('as', 'home')),
+              ('hires_lib', home_row(LIBRARY, True), 5, ('as', 'lib')),
+              ('hires_all', page_row(2), 5, ('as', 'lib_albums')),
+              ('hires_all_back', CHEVRON, 4, ('as', 'lib')),
               ('lib_closed', CHEVRON, 4, ('as', 'home')),  # Home, its Library row chosen: its first, with no song loaded
               # Home's Folder row: V2.3's Folder view, closed by Previous.
               ('folder', home_row(FOLDER, True), 5, ('not', 'lib_closed')),

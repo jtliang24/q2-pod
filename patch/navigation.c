@@ -585,7 +585,7 @@ static int context_now(unsigned *scope) {
         }
         if (cls == CLASS_ALBUMS && albums_by_date)
             h ^= 1; /* its own place in Recently Added */
-        if (!M1PLUS && hires_active) h ^= 2; /* Hi-Res shares these pages, with different rows */
+        if (hires_active) h ^= 2; /* Hi-Res shares these pages, with different rows */
         *scope = hash_bytes(h, album_modetype, 4);
     } else if (contexts[ctx].kind == CTX_FIXED) {
         *scope = 1;

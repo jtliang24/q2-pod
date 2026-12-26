@@ -31,11 +31,11 @@ static int lp_select(void *top) {
 }
 
 /* The pages a hold can act on: V2.3's library pages, the payload's track lists (Most Played,
- * Ratings' and Long Songs', Coverflow's tracks), Coverflow's covers and the tracks.
- */
+ * Ratings' and Long Songs', Coverflow's tracks), Coverflow's covers and the tracks. On the Library
+ * qm_hold takes the Hi-Res row alone: a hold on another leaves its press to the row. */
 static int lp_page(void *top) {
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
-    if (!tk_strcmp(name, "addon_page")) return 1;
+    if (!tk_strcmp(name, "addon_page") || !tk_strcmp(name, "library_page")) return 1;
     int ctx = top ? context_id(name) : -1;
     return ctx >= 0 &&
            (contexts[ctx].kind >= CTX_FOLDER || m1_page_tracks(top) || coverflow_album(top) ||
