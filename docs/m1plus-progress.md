@@ -8667,3 +8667,34 @@ The device checklist for the next flash:
   change of cover, in dark and Light.
 - Private Session on for part of a song: Most Played doesn't count it.
 - The volume display over Now Playing, turned quickly both ways.
+
+## Upstream 2.1.0 sync
+
+2.1.0 isn't structural. Merged in `866d70c8`, with upstream's side and the M1 lines kept as seams in `coverflow_home.c`, `home.c`,
+`navigation.c`, `peq.h`, `peq_player.c`, `peq_ui.c`, `settings.c`, `settings_backup.c`, `ui_loop.c`, `tools/build.py` and `internals.md`.
+
+The follow-ups:
+
+- `04a65775`: `m1plus_sound_panel.c` stands in for `sound_panel.c`. A card theme's `playing bar` leaves the M1's Now Playing pages alone.
+  **Export Settings** asks before it replaces a backup: 2.1.0 moved that question into the part of the export that the M1 leaves out, so the
+  merge had lost it. The `patch` gate found it on `V0L5m`. Comparing the code the M1 compiles before and after the 2.0.9 and 2.1.0 merges
+  found no other line lost.
+- `f4e53989` and the commit after it: the suite's store list with Surfadelic, and an export whose settings can't be read, which now fails
+  before it asks.
+
+The M1 gets these with the shared code: steadier side covers in Cover Flow, and joining Wi-Fi networks secured with WPA3 only. The rebuilt
+`wpa_supplicant` is the Q2's. V2.3's app has V1.39's Wi-Fi strings, and its `rtl8733bs.ko` (5.14, the Q2's 5.15) has the external SAE calls
+the patch relies on. Smart Width, Dynamics and the DSP Panel are [unported](m1plus-unported.md). No line 2.1.0 adds reads a stub.
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`a2fc32278f2e`). V0L6m (`work/sync/2.1.0`, `update.bin`
+sha256 `c87cf491…`) passed all 26 M1 gates from one build, `patch` with 3,013 scenarios after the suite's last fix. Not flashed.
+
+Against V0L4m, V0L6m changes 73 payload functions and adds 13 of 3,010; against V0KXm on the device, it changes 196, adds 42 and removes 2.
+Its system image leaves 425,984 bytes under the build's cap, and its payload 45,576 bytes under `SCRATCH`.
+
+The device checklist for the next flash, with 2.0.9's:
+
+- Cover Flow scrolled slowly and flicked: side covers steady, no slower than before.
+- Export Settings with a backup on the card asks first; Cancel keeps the old one.
+- Wi-Fi: the saved network joins after a restart; a WPA3-only network joins from the list and again after a restart.
+- EQ: a preset saved before the update loads and plays as it did.

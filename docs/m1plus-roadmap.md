@@ -502,7 +502,7 @@ These are skipped on M1 on purpose (marked `Q2 only` in the tests), not gaps:
     and its knob is volume on Now Playing;
   - wheel and screen releases kept apart, with the two-input touchscreen filter (2.0.4, `de4f730a`): the M1 has one
     touchscreen and keeps its own touch and key release path;
-  - Shortcut Gesture, Centre and Return together (2.0.7, `centre_return.c`), with 2.0.9's EQ Presets, Crossfeed and Surround choices: it reads the Q2's wheel and button gate
+  - Shortcut Gesture, Centre and Return together (2.0.7, `centre_return.c`), with 2.0.9's EQ Presets, Crossfeed and Surround choices and 2.1.0's DSP Panel: it reads the Q2's wheel and button gate
     (`pair_input`);
   - the CS43131's NOS emulation and filter driver (2.0.4, `41a6aacc`), and the filter restored after a failed NOS
     switch (2.0.7, `3fae648d`, `dac_filter.S`): the M1's DAC is an ES9069Q.
