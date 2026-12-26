@@ -1351,6 +1351,34 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock.count(struct.pack('<I', dead)) == 1
     assert not any((w >> 26 == 3 or w >> 26 == 2) and (w & 0x3ffffff) << 2 == dead or
                    (w >> 26 in (1, 4, 5, 6, 7)) and a + 4 + (((w & 0xffff) ^ 0x8000) - 0x8000) * 4 == dead for a, w in text)
+    # The comparators' and utf8_to_pinyin's own code (SORT_SITES_M1PLUS, PINYIN_M1PLUS): V2.3's takes build.py's rewrites, a
+    # build has just those, and any word they check changed is refused.
+    import build
+    from m1plus import SORT_SITES_M1PLUS, PINYIN_M1PLUS
+    _, page_offset, cues, scans, _ = SORT_SITES_M1PLUS
+    lw = {n: 0x8f990000 | o & 0xffff for n, o in build.got(directory/'stock-demo', stock_syms).items()}
+    rewrites = ((build.patch_sort_digits, (stock_syms, ps, SORT_SITES_M1PLUS)), (build.patch_pinyin, (stock_syms, PINYIN_M1PLUS)))
+    want = bytearray(stock)
+    for patch, args in rewrites: patch(want, lw, *args)
+    changed = [i for i in range(0, len(stock), 4) if want[i:i+4] != stock[i:i+4]]
+    assert len(changed) == 116 and all(demo[i:i+4] == want[i:i+4] for i in changed), len(changed)
+    for i in changed: allowed.update(range(i, i+4))
+    pins = [[build.word(stock, M1PLUS_GP - 32736) + page_offset], []]  # the "%s"
+    for at in cues: pins[0] += range(at, at + 156, 4)
+    for start, _, _, _, key, jp in scans:
+        setup = start - (264 if key == 'title' else 160)
+        pins[0] += [*range(setup, start + (352 if key == 'folder' and not jp else 348), 4), *(setup - d for d in ((4,) if key == 'folder' else (92, 68, 64, 60, 56)))]
+    first, delete, table = PINYIN_M1PLUS
+    pins[1] += [*range(first - 32, delete + 104, 4), *range(table, table + 72, 4)]
+    image = bytearray(stock)
+    for (patch, args), sites in zip(rewrites, pins):
+        for site in sites:
+            at = fileoff(stock, site); image[at] ^= 1
+            try: patch(image, lw, *args)
+            except ValueError as error: assert 'unexpected' in str(error)
+            else: raise AssertionError(f'{patch.__name__} accepted a changed word at {site:#x}')
+            for i in (*changed, at): image[i:i+4] = stock[i:i+4]
+        assert image == stock
     # Glyphs (raster.c): lcd_mem_draw_glyph has no symbol. Its address is kept in .pdr alone, and one addiu makes it, in the
     # BGRA8888 lcd's constructor (CALL_SITES GLYPH_DRAW), for the slot lcd_draw_glyph tail-calls. The two one-pixel blends
     # the payload calls stay stock's.

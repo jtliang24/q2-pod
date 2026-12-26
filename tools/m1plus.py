@@ -13,7 +13,7 @@ from build import (ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SC
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN,
-                   LABELS, relabel, PIXEL_LEAVES, check_words)
+                   LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = 'eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4'
@@ -101,6 +101,12 @@ BODIES_M1PLUS = {
     'lcd_mem_draw_glyph': (247, '9c702bdb9660a5356da0e7446591fda46ff5d88376584a9505fb782cae677aee'),
     'tools_fix_kana_combining_marks': (67, 'ebd1b930df64d86dbcf287afb37b12146f2d2ee7f2a1e8df5680ad332df61ae1'),
 }
+# build.py's patch_sort_digits and patch_pinyin at V2.3's twins. The six comparators (folder_cmp_pinyin 0x5de810 to
+# library_name_cmp 0x5e4df0) are V1.39's code 0x13cd0 on, but for GOT slots and the "%s" they load; utf8_to_pinyin is at
+# 0x73e7f0. SORT_TRIMS' four calls are CALL_SITES'.
+SORT_SITES_M1PLUS = (M1PLUS_GP, 0x5a08, tuple(a + 0x13cd0 for a in CUE_SORT_PATHS),
+                     tuple((a + 0x13cd0, *scan) for a, *scan in SORT_DIGITS), ())
+PINYIN_M1PLUS = (0x73e828, 0x73e890, 0x73e9ac)
 BLUEALSA_SHA = '23a586376a3a90364247fe339419eec3b71a28d97e5daac768b937f5c48a8bb7'  # the same binary in Q2 V1.39 and M1 Plus V2.3
 # V2.3's lock clock formats: its 12-hour clock_time pair written as the 24-hour one (build.py's until 2.0.0, whose
 # V1.39 lock clock is 24-hour only).
@@ -1000,22 +1006,22 @@ M1PLUS_PORTS = {
 # above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
 # M1PLUS_CONFIG_EDITS):
 #   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.
-#   PINYIN_APPENDS, CUE_SORT_PATHS, SORT_DIGITS, DIRECTORY_STRINGS, DIRECTORY_FREE, M3U_STRINGS and QUEUE_ROWS' size
-#     load: V1.39's library and queue speed-ups, none of their code pinned on V2.3.
+#   DIRECTORY_STRINGS, DIRECTORY_FREE, M3U_STRINGS and QUEUE_ROWS' size load: V1.39's listing and queue speed-ups, unplanned
+#     (docs/m1plus-unported.md). PINYIN_APPENDS, CUE_SORT_PATHS and SORT_DIGITS are ported (SORT_SITES_M1PLUS, PINYIN_M1PLUS).
 #   GLOBALS bt_a2dp_direction: V2.3's own (headset.c headset_phone_link).
 #   LABELS' local_fav (Favourites): V2.3 has no such key; its fav is in M1_LABELS.
 #   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join;
 #     nothing makes its /run/q2-wifi-first (Smart Wi-Fi is unported).
 #   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
 # 2.0.7's (BT_PROMPT and BT_PAIR_CODE are unported above):
-#   PINYIN_APPENDS, DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's library and queue
-#     speed-ups again, none of their code pinned on V2.3;
+#   DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's listing and queue speed-ups again,
+#     unplanned; PINYIN_APPENDS is ported (PINYIN_M1PLUS);
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
 #     the same file as V1.39's;
 #   rewrite_pseudo, pseudo_inodes and pdr_span: build.py's own repack of root.pseudo; m1plus.build has its own.
 # 2.0.8's (dmr_mainscheduling is unported above; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
-#   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's library and queue speed-ups again,
-#     none of their code pinned on V2.3;
+#   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's listing and queue speed-ups again,
+#     unplanned;
 #   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround:
 #     unported with their settings rows (docs/m1plus-unported.md);
 #   Q2WLAN and WLAN_ON, patch_msc_remove, the clock module's cs43131_shutdown: V1.39's kernel modules; the M1's are another SoC's;
@@ -2244,7 +2250,7 @@ def compile_payload(out):  # pragma: no mutate block
     leaf_paint = WM_PAINT_LEAF_M1PLUS
     undefined = [f'--undefined={name}' for _, name, _ in active_hooks.values()]
     undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
-                  '--undefined=ringnav_boot']
+                  '--undefined=ringnav_boot', '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy']
     # every call site's payload routine: a jal from stock code is no reference the linker sees
     undefined += [f'--undefined={new}' for words in CALL_SITES['m1plus'].values() for _, _, new in words if isinstance(new, str)]
     # and each pinned site's, which nothing reaches until its word is switched on: test/m1plus/playback.py runs it in V2.3's code
@@ -2616,6 +2622,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(bluetoothd.count(BT_GRACE[0]) == 1, 'Unexpected bluetoothd')
     (out/'bluetoothd').write_bytes(bluetoothd.replace(*BT_GRACE))
     (out/'watchdog').write_bytes(cat(WATCHDOG).replace(*WATCHDOG_SLEEP))
+    lw = {n: 0x8f990000 | o & 0xffff for n, o in got(demo, syms).items()}
+    patch_sort_digits(patched, lw, syms, ps, SORT_SITES_M1PLUS)
+    patch_pinyin(patched, lw, syms, PINYIN_M1PLUS)
     for name, address, old, new in call_site_words(True, ps):
         patch_word(patched, address, old, new, CALL_SITE_PURPOSES[name])
     # The GOT load FOLDER_NAME writes, as build.py checks the Q2's: no stock word beside it names its slot.

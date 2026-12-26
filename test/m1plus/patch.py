@@ -6998,6 +6998,81 @@ if is_m1plus:
         assert got == want, (ra, rb, jp, got, want)
     assert led > 350, led
     passed()
+    # The six comparators' own bodies (folder, file and title, each in both orders) copy no name by snprintf, look for each
+    # number once and answer as V2.3's do: old is this build with V2.3's words back in them and in utf8_to_pinyin, but for
+    # SORT_TRIMS' calls and the two hooks. Both run the real pinyin table.
+    orders = {'folder': (0x5de810, 0x5e1b04), 'file': (0x5df1e0, 0x5e2624), 'title': tuple(name_stock), 'title entry': tuple(name_entry)}
+    original, old, m = space['NameMachine'](False), space['NameMachine'](), space['NameMachine']()
+    stock_demo = (B/'stock-demo').read_bytes()
+    kept = {a for a, _, _ in SITES['SORT_TRIMS']} | {a + o for a in name_entry for o in (0, 4)}; changed = 0
+    for lo, hi in ((0x5de810, 0x5e5400), (syms['utf8_to_pinyin'], syms['utf8_to_pinyin'] + 0x200)):
+        for a in range(lo, hi, 4):
+            word, = struct.unpack_from('<I', stock_demo, fileoff(stock_demo, a))
+            if a not in kept and word != old.get(a): old.word(a, word); changed += 1
+    assert changed > 100, changed
+    pinyin = syms['utf8_to_pinyin']
+    for q in (original, old, m): q.handlers.pop(pinyin)
+    frame = 0x7000f000 - 5832  # each comparator's stack: the two keys at 3168 and 4192
+    def compared(label, at, a, b, stock=0):
+        """a before b and b before a: old's answers, which m's are and, with no article to drop, V2.3's own at stock."""
+        out = []
+        for flip in (0, 1):
+            got = []
+            for q, body in ((old, at), (m, at), (original, stock))[:3 if stock else 2]:
+                q.records(a, b); x, y = q.recs[::-1] if flip else q.recs
+                q.u.mem_write(frame + 3168, b'9' * 2048); q.u.mem_write(frame + 5760, b'9' * 32); q.formats = 0; n = q.insns
+                got.append((q.less(body, x, y), *(() if label == 'title entry' else (q.raw(frame + 3168), q.raw(frame + 4192))))); q.cost = q.insns - n
+            assert all(g == got[0] for g in got), (label, hex(at), a, b, flip, got)
+            assert not m.formats and not any(c[0] == 'memset' and c[3] == 1024 for c in m.calls), (label, a, b)
+            out.append(got[0][0])
+        return out
+    digits = random.Random(0x5dec20)
+    pairs = [(b'', b'x'), (b'1', b'2'), (b'X2', b'X10'), (b'x02', b'x2'), (b'X2', b'x10'), (b'XYZ', b'XY9'), (b'X1y3', b'X1y12'),
+             (b'X2147483646', b'X2147483647'), (b'x2147483648', b'x2147483647'), (b'x999999999', b'x1000000000'),
+             (b'x00000000001', b'x00000000009'), (b'x2147483648', b'x99999999999'), (b'x00000000009', b'x9'),
+             ('音楽 2'.encode(), '音楽 10'.encode()), ('歌'.encode(), '風 1'.encode()), ('あ'.encode(), 'ア'.encode()),
+             (b'x' * 1022 + b'2', b'x' * 1022 + b'10'), (b'x' * 1023, b'y' * 1023), (b'x' * 1023 + b'Z', b'x' * 1023 + b'A'),
+             (b'a' * 1022 + '歌'.encode(), b'a' * 1022 + b'Z'), (None, b'(null)'), (b'', None)]
+    pairs += [tuple(b'Track ' + str(digits.randrange(10**n)).encode() + b'.flac' for _ in 'ab') for n in range(1, 13)]
+    for label, sites in orders.items():
+        for i, at in enumerate(sites):
+            for a, b in pairs:
+                compared(label, at, (a, a, 8), (b, b, 8), {'title': orders['title entry'][i], 'title entry': 0}.get(label, at))
+                if label != 'title entry' and len(a or b'') == 1023: assert sum(c[0].startswith('strlen@') for c in m.calls) <= 2, (label, a)
+            for n in range(120):
+                a = make(); b = vary(a) if n % 2 else make(); kinds = [rnd.choice([0, 1, 4, 8, 8, 8]) for _ in 'ab']
+                compared(label, at, (a, a if label != 'title' else make(), kinds[0]), (b, b if label != 'title' else make(), kinds[1]))
+        passed()
+    # Tracks of two CUE sheets are ordered by their paths, two of one sheet at once.
+    for at in orders['folder']:
+        for a, b in ((b'/same', b'/same'), (b'A', b'Z'), ('歌'.encode(), '風'.encode()), ('/音楽/a'.encode(), b'/music/b'),
+                     (b'/' + b'a' * 1021 + '歌'.encode(), b'/' + b'a' * 1021 + b'z'), (b'x' * 1023 + b'Z', b'x' * 1023 + b'A')):
+            got = []
+            for q in (original, old, m):
+                x, y = q.records((None, a, 8), (None, b, 8)); q.u.mem_write(frame + 3168, b'9' * 2048); q.formats = 0
+                for r, cue in ((x, 'REC_CUE_START'), (y, 'REC_CUE_END')): q.word(r + O[cue], 30); q.word(r + O['REC_PATH'], q.get(r + O['REC_NAME']))
+                got.append((q.less(at, x, y), q.less(at, y, x))); assert q.formats == (4 if q is not m and a != b else 0), (hex(at), a, b)
+                if a != b: assert (q.raw(frame + 3168), q.raw(frame + 4192)) == (a[:1023], b[:1023])
+            assert got[0] == got[1] == got[2], (hex(at), a, b, got)
+    passed()
+    # The first-letter converter with its own table: the same bytes, whatever the output held; one pass, no strlen.
+    for src in (b'', b'AB\x7fxyz', bytes(range(1, 128)), b'\x7f\x7f', '春の音楽 ABC 月'.encode(), 'A中B文\x7f歌C'.encode(), b'A\xe4',
+                b'B\xe4\xb8', b'ABC' * 200, '中文'.encode() * 100):
+        for prefix in (b'', b'old\0x\0yz'):
+            outputs = []
+            for q in (old, m):
+                text, out = q.strs[:2]; q.u.mem_write(text, src + b'\0'); q.u.mem_write(out, prefix.ljust(1024, b'\0') + b'END'); n = q.insns
+                q.call(address=pinyin, args=(text, out, 0, 0), gap=0); q.cost = q.insns - n
+                assert q.raw(text) == src; outputs.append(bytes(q.u.mem_read(out, 1027)))
+            assert outputs[0] == outputs[1] and outputs[1].endswith(b'END') and not any(c[0].startswith('strlen@') for c in m.calls), src
+    passed()
+    # Two 40-byte names alike but for their last byte
+    x, y = b'Midnight City (Extended Mix) Live 2019 A', b'Midnight City (Extended Mix) Live 2019 B'
+    for label, sites in orders.items():
+        compared(label, sites[0], (x, x, 8), (y, y, 8))
+        print(f'{label} order, a 40-byte pair: {old.cost} instructions before, {m.cost} after'); cost_line(f'{label} order pair 40 bytes', m.cost)
+        assert m.cost <= old.cost
+    passed()
     # A pick of Japanese leaves the lists' order alone (JAPANESE_ORDER): V2.3's set_jplanguage leaves its byte 0 whatever
     # it is handed and whatever the byte held, where stock's own stores what it is handed. Every register but $zero holds
     # a value whose low byte is not 0, so a store of any other register shows.
