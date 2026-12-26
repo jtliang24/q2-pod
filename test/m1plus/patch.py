@@ -5742,16 +5742,14 @@ assert m.run(0,steps=4) is None and m.names()==['A','Row 4','B','C']
 assert m.pool()==[0,2,3,1] and m.mcl('MCL_LASTPOS')==3 and m.mcl('MCL_POS')==0
 m.run(0); assert m.names()==['A','Row 4','Row 4','B','C'] and not m.playback(); passed()
 # Stock fills a separate shuffle pool on each load. Only that pool changes size in the loop.
-if 'SHUFFLE_FILL' in SITES:
-    m=QueueMachine()
-    for n in (1,37,0):
-        songs=m.deque([m.song(str(i)) for i in range(n)])
-        assert m.call(address=syms['mclLoadPlayList'],args=(songs,0,0xf001,0),gap=0)==0
-        assert m.pool()==list(range(n)) and m.names()==[str(i) for i in range(n)]
-        queue=m.get(syms['mcl_pdeqplaylist'])
-        assert sum(c[:2]==('deque_size',queue) for c in m.calls)==1
-    passed()
-else: not_ported("The shuffle pool's fill reading the queue size once (2.0.5's SHUFFLE_FILL; V2.3's fill is unmapped)")
+site_patched('SHUFFLE_FILL'); m=QueueMachine()
+for n in (1,37,0,1500,2):
+    songs=m.deque([m.song(str(i)) for i in range(n)])
+    assert m.call(address=syms['mclLoadPlayList'],args=(songs,0,0xf001,0),gap=0)==0
+    assert m.pool()==list(range(n)) and m.names()==[str(i) for i in range(n)]
+    queue=m.get(syms['mcl_pdeqplaylist'])
+    assert sum(c[:2]==('deque_size',queue) for c in m.calls)==1
+passed()
 # An artist's albums use the stock detail queries (Albums, below Coverflow's); a folder row loads
 # like folder_enter, then its subfolders in listing order, dot folders skipped. Only songs join, in
 # order, and the staging deque is restored.

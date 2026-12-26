@@ -457,6 +457,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'COVER_SAVE': ((0x539710, 0x0320f809, 'm1plus_cover_save'),),
         # mclNextSong's bal to the shuffle pick (0x5d1fa0).
         'SHUFFLE_CALL': ((0x5d8074, 0x0411e7ca, 'ringnav_shuffle'),),
+        # mclLoadPlayList's fill of the shuffle pool (build.py SHUFFLE_FILL): the queue's size read once, into $s3
+        'SHUFFLE_FILL': ((0x5d4828, 0x0222102b, 0x00409825), (0x5d482c, 0x14400008, 0x16330008),
+                         (0x5d4864, 0x1000ffed, 0x1000fff1), (0x5d4868, 0x8fbc0010, 0x00001025)),
         # V2.3's check_cpumem is the complete detached memory thread: open drop_caches,
         # write "3" every five one-second sleeps, forever; no other work. Return NULL at entry.
         'DROP_CACHES': ((0x50bee0, 0x3c1c0050, 0x03e00008), (0x50bee4, 0x279cc670, 0x00001025)),
@@ -706,6 +709,7 @@ CALL_SITE_PURPOSES = {
     'BOOT_MODE_CALL': 'config_init preserves the saved queue when applying the boot play mode',
     'ARTIST_ALBUMS': 'artist detail opens on Albums',
     'SHUFFLE_CALL': 'shuffle honours Play next',
+    'SHUFFLE_FILL': 'read the queue size once when filling the shuffle pool',
     'SLIDE_START': 'Reduce Motion lands a stock carousel glide at once',
     'HOLD_RETURN': 'long Return destination after stock input gates',
     'STANDBY_WAKE': 'Standby resume stays dark',
@@ -801,8 +805,6 @@ def call_site_words(m1plus, ps):
 M1PLUS_PORTS = {
     'dmr_mainscheduling': ('unported', "2.0.8: the DLNA receiver's stop on a lost link, on a worker (netservice.c); V2.3 "
                                        'has no such symbol, and its dmrStopService is at 0x4f15c4'),
-    'SHUFFLE_FILL': ('unported', "2.0.5: the shuffle pool filled in one pass; V2.3's fill is in mclLoadPlayList "
-                                 '(0x5d482c, 0x5d4864)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
     'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
                                     '(BT_SERVICE), unported'),
