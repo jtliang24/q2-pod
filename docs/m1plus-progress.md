@@ -8573,3 +8573,44 @@ Dev build: `work/unported/vfinal` = `V0JBm`, `update.bin` sha256 `f94643e3…`.
 
 Checks: `patch`, `playback`, `natural`, `audit`, `unit`, `ports`, `build.py` and `q2compare` passed on `V0JBm`, and the Q2 `update.tar` is
 byte-identical to 2.0.8's. The other gates run at the end of the unported queue's round 3, which has the device check too.
+
+## Unported queue round 3 (Dec 26)
+
+`ports/unported-r3`, on upstream 2.0.8.
+
+| Item | Commits | What it does |
+|---|---|---|
+| Labels | 6337f3f0 | three settings names show whole |
+| Tidal | 50209221 | three requests go over https |
+| Volume | 71e2be75 | software volume keeps ReplayGain and the EQ |
+| ReplayGain | d84d1a2b | read from more MP3s' ID3v2 tags |
+| Show Both Ends | d3f05783 | the start and end of a long name, off by default |
+| Library scan | 371a7328, a78adb62, f8435474 | each folder listed once, without stock's waits |
+| Order and dates | 27158dde, 192c8457, 694c9d93 | Chinese, Japanese and Korean names after Z; full release dates |
+| Quick scan | eab57dd5, acc65195 | Scan music now reads new and changed songs; Full scan reads all |
+| Albums | 17f875ed, fc4745bc, a8e932a6 | albums past the 512th, Sort, Recently Added: Albums |
+| Hi-Res | a51ab747 | opens at its artists, albums or songs |
+| Speed | 4c2d4d18, 913a62ad, 51a1b3fd, 42488f73 | drawing, kana in file names, the shuffle pool, folder sorting |
+
+Device check (Dec 26, V0KIm): passed over q2remote and by hand, with the four faults below. On the card's 492 songs the first Scan music now
+took 7.37 s, against 9.19 s on V0IUm, Full scan 4.94 and 4.78 s, and a Scan music now after them 1.31 s.
+Channel Balance has no effect on Bluetooth, as V2.3 skips it there, so the changelog no longer claims it.
+Not tried: Tidal, for want of an account.
+
+| Fault | Commits | Fix |
+|---|---|---|
+| After the queue had ended, Now Playing's heart emptied but the song stayed in Favourites | f773f39f | V2.3's `manage_myfav` no longer refuses a stopped player |
+| All Songs' letter strip landed four or five letters early, in every release since 1.7.0-m1.1 | 55b43ed6 | its handler counts from the status bar, not from the hidden title bar |
+| Long messages were cut off in their box | 91dc3f33 | the message is a label that wraps |
+| Minimal's Library mixed greys and colours | c396ecb9, e9ef6385 | V2.3's own ten discs count as category icons |
+
+Dev build: `work/unported/kfinal` = `V0KVm`, `update.bin` sha256 `2174ca99…`.
+
+Checks: all 26 M1 gates passed on `V0KVm`, and the Q2 `update.tar` is byte-identical to 2.0.8's.
+
+Device check (Dec 26, V0KVm): passed over q2remote. With the player stopped at the end of Favourites, the heart and the hearts picker change
+My Fav each time; the strip lands on every letter tried but T, and in Hi-Res's list too; a long message reads whole, in dark and Light, and a short
+one stays on one line; Minimal's Library is grey, dark and Light, and Modern's keeps its colours.
+
+- **Open:** T on the strip jumps near the top when a song like "The 1" is in the library. The list skips the article, so it sorts under 1, but V2.3's
+  initial for it is T, and its handler takes the first song with that initial.
