@@ -24293,7 +24293,7 @@ if 'usbmode_page_init' in HOOKS:
                 if self.handlers.get(address,'')=='r:curl_easy_perform': self.urls.append(self.opts.get(10002))
                 return super().hook(u,address,size,unused)
         APPS=['Ambient', 'Attune', 'Bandcamp', 'Books', 'Deck', 'Deezer', 'Devices', 'Ear Lab', 'EQ Studio', 'File Browser', 'Groovebox', 'Home Tunnel', 'Internet Radio', 'Jellyfin', 'Languages', 'Listen Together', 'Live Music Archive', 'Manga', 'Mixtape', 'Music Sync', 'Photos', 'Plex', 'Pocket', 'Podcasts', 'Recap', 'Snapify', 'Soloify', 'Soulseek', 'Spotify', 'Subsonic', 'Tailscale', 'Toolbox', 'Upcoming', 'Utilities', 'Vault', 'Videos', 'Yandex Music']  # the Apps tab, by name
-        GAMES=['2048', 'Airhead!', 'Arcade Games', 'Artemis', 'Buddy', 'Cave Story', 'Chess & Checkers', 'ClassiCube', 'Connect Four', 'Daily Red', 'Dino Runner', 'Doom', 'Emu Hub', 'Fishing', 'Flappy Bird', 'iPod Classic: Collection', 'Latte Problems', 'Magic 8 Ball', 'Marble Mayhem', 'Music Quiz', 'Poker', 'Q2 Hero', 'Q2 Pinball', 'Q2A Miami', 'Six Track', 'Tic-Tac-Toe', 'Wings', 'Wordle', 'Yoink-o-Tron 9000']
+        GAMES=['2048', 'Airhead!', 'Arcade Games', 'Artemis', 'Buddy', 'Cave Story', 'Chess & Checkers', 'ClassiCube', 'Connect Four', 'Daily Red', 'Dino Runner', 'Doom', 'Emu Hub', 'Fishing', 'Flappy Bird', 'iPod Classic: Collection', 'Latte Problems', 'Magic 8 Ball', 'Marble Mayhem', 'Music Quiz', 'Poker', 'Q2 Hero', 'Q2 Pinball', 'Q2A Miami', 'Six Track', 'Surfadelic', 'Tic-Tac-Toe', 'Wings', 'Wordle', 'Yoink-o-Tron 9000']
         def store(installed=()): return [s for n in APPS for s in (n,'Installed' if n in installed else 'Install')]
         m=M1ShelfMachine({SOURCES_LIST:bytearray((ROOT/'sources.list').read_bytes()),SPOT_TAG:bytearray(b'q2-v1.8'),SPOT_FILES:bytearray(b'.librespot/run\n.librespot/q2-librespot\n'),
                           '/mnt/mmc/.librespot/run':bytearray(b'sh'),'/mnt/mmc/.librespot/q2-librespot':bytearray(b'ELF')})
@@ -28998,7 +28998,7 @@ if is_m1plus:
         m=ResetMachine(bad or b'',data)
         if bad is None: del m.files[M1_CONFIG]
         files=dict(m.files)
-        assert m.click(0)==(['Could not export settings'],['Replace the settings backup?'],0,[]) and m.files==files,bad
+        assert m.click(0)==(['Could not export settings'],[],0,[]) and m.files==files,bad  # 2.1.0 reads the settings before it asks
         if bad and (b'KNOB=2' in bad or bad.endswith(b'THEME=0\n')):  # an import puts the one good value there
             assert m.click(1)[2]==1 and m1_sections(m.files[M1_CONFIG])['IPOD'][:2]==['THEME=1','LIGHT=2'] and b'KNOB=2' not in m.files[M1_CONFIG]
             continue
