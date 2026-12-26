@@ -376,8 +376,9 @@ static int home_tex(const char *url) {
                  dim = 0xff000000u | paper * 0x010101u;
         int ts = aw + 3;                   /* the backdrop's row, its border included */
         unsigned *tex = home.tex + ts + 1; /* texel 0, 0 */
-        box_filter(data, stride, at[format], w, h, tex, ts, aw, ah, paper);
-        box_filter(data, stride, at[format], w, h, home.tex + (ah + 3) * ts, fw, fw, fh, paper);
+        box_filter(data, stride, at[format], w, h, tex, ts, aw, ah, 0, aw, paper);
+        box_filter(data, stride, at[format], w, h, home.tex + (ah + 3) * ts, fw, fw, fh, 0,
+                   fw, paper);
         bitmap_unlock_buffer(bitmap);
         for (int y = 0; y < ah; ++y) {
             unsigned *row = tex + y * ts;

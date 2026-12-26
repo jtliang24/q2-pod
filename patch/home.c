@@ -289,7 +289,11 @@ void home_app_rows(widget_t *list, int target, int previous) {
         }
     }
     if (!target)
+#if M1PLUS /* no Streaming list on the M1's Home */
+        return;
+#else
         stream_rows(list);
+#endif
     else if (view) {
         addon_home_rows(view, target == PIN_GAMES);
         library_look(view);

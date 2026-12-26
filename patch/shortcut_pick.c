@@ -51,7 +51,9 @@ void shortcut_rows(widget_t *view, int sub) {
         s = centre_return_rows(view, press, &chosen);
     }
     if (pinned) {
-        for (int i = PIN_APPS; i <= PIN_NONE; ++i) pick_row(view, s == i, pinned_name(i), press, i);
+        for (int i = PIN_APPS; i <= PIN_NONE; ++i)
+            if (!M1PLUS || i != PIN_GAMES) /* as Shortcut: no Games */
+                pick_row(view, s == i, pinned_name(i), press, i);
     } else
         for (unsigned k = 0; k < sizeof fixed; ++k)
             pick_row(view, s == fixed[k], tr(shortcut_names[fixed[k]]), press, fixed[k]);

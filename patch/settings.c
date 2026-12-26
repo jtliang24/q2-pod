@@ -724,6 +724,9 @@ void pod_text(int i) {
     if (i == POD_TIME24H) widget_set_tr_text(sg.pod_label[i], "timedate_24h");
 }
 
+#if M1PLUS /* no Crossfeed or Realistic Surround, nor Shortcut Gesture to reach them */
+void channel_shortcut(widget_t *top, int i) {}
+#else
 /* A paused Crossfeed takes its turn at the remembered level before cycling again. */
 static int channel_step(int i) {
     int level = st.crossfeed;
@@ -749,6 +752,7 @@ void channel_shortcut(widget_t *top, int i) {
     } else
         shortcut_notice(top, value);
 }
+#endif
 
 /* Centre or tap toggles and saves. Charge limit takes effect on the next UI loop pass
  * (power_poll), Smart Wi-Fi within SMART_POLL_MS; Artists on the next load of an artist list, as
