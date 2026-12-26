@@ -28,7 +28,12 @@ int added_albums_open(void *ctx, event_t *event) {
     } album = { CLASS_ALBUMS, 0 };
     albums_by_date = 1;
     int result = navigator_to_with_context(LOCAL_UI "album_page", &album);
+#if M1PLUS /* its own window: another Albums page may be open under it */
+    widget_t *page = window_manager_get_top_window(window_manager());
+    if (page && tk_strcmp(widget_get_prop_str(page, "name", ""), "album_page")) page = 0;
+#else
     widget_t *page = widget_lookup(window_manager(), "album_page", 0);
+#endif
     if (!page) {
         albums_by_date = 0;
         return result;

@@ -616,7 +616,7 @@ int ringnav_localclass(int cls) {
     }
     /* A CD copy's year or play count must not decide the order of the Hi-Res albums. */
     library_music = !M1PLUS && hires_active ? 1 : saved;
-    if (!M1PLUS && cls == CLASS_ALBUMS && albums_by_date) music_nagvation_title(0xf009);
+    if (cls == CLASS_ALBUMS && albums_by_date) music_nagvation_title(0xf009);
     if (cls == CLASS_ALBUMS) album_sort(list, n);
     library_music = saved;
     if (cls == CLASS_ALBUMS) albums_made(n > 0 && failed == library_failed, gen);

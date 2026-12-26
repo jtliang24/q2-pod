@@ -1034,7 +1034,7 @@ int albums_again(int cls) {
     }
     /* as stock's load leaves them: the staging deque empty, the page's title its own again */
     deque_clear(P(tools_pdeq_directory, 0));
-    music_nagvation_title(!M1PLUS && albums_by_date ? 0xf009 : !M1PLUS && hires_active ? 0xf002 : cls);
+    music_nagvation_title(albums_by_date ? 0xf009 : !M1PLUS && hires_active ? 0xf002 : cls);
     return (int)al.n;
 }
 /* Kept at gen, the generation it was read from: one a writer ran across never matches again. */

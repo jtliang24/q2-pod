@@ -414,7 +414,7 @@ static const struct {
              { &hide_lib[11], "HIDEPODCASTS" },
              { &hide_lib[12], "HIDEAUDIOBOOKS" },
              { &hide_lib[13], "HIDESCROBBLES" },
-             { M1PLUS ? 0 : &added_albums, M1PLUS ? 0 : "ADDEDALBUMS" },
+             { &added_albums, "ADDEDALBUMS" },
              { M1PLUS ? 0 : &tidal_title, M1PLUS ? 0 : "TIDALTITLE" },
              { M1PLUS ? 0 : &np_anim, M1PLUS ? 0 : "NPANIM" },
              { &st.charge_once, 0 },

@@ -70,7 +70,7 @@ static const unsigned char portable[] = {
     POD_HIDE_GENRES,     POD_HIDE_ERA,       POD_HIDE_RATINGS, POD_HIDE_ADDED,
     POD_HIDE_RECENT,     POD_HIDE_PLAYED,    POD_HIDE_LONG,    POD_HIDE_PODCASTS,
     POD_HIDE_AUDIOBOOKS, POD_HIDE_SCROBBLES, POD_HIDE_FAV,     POD_REDUCE_MOTION,
-    POD_TITLE_ENDS,      POD_KNOB,           POD_KNOB_DIR,
+    POD_TITLE_ENDS,      POD_KNOB,           POD_KNOB_DIR,     POD_ADDED_ALBUMS,
 };
 #else
 static const unsigned char portable[] = {

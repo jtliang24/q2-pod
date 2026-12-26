@@ -74,6 +74,7 @@ static void audioset_rows(void *win, int sub) {
         /* Playlist View (1.8.0): List or Cover Flow; Cover Flow opens the playlists as covers over
          * V2.3's Playlists page (playlists.c ringnav_playlist), their art playlist_art.c's */
         pod_row(view, POD_PL_CF, ICON_COVERMODE);
+        pod_row(view, POD_ADDED_ALBUMS, ICON_COVERMODE);
         display_link(view, ICON_DISPLAY, DISPLAY_SHOW_LIBRARY);
         display_link(view, "pset_filter", DISPLAY_TAGS);
         char name[256];

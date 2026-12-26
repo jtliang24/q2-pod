@@ -583,7 +583,7 @@ static int context_now(unsigned *scope) {
             h = hash_bytes(FNV_SEED, g_class_type, 4);
             h = hash_bytes(h, g_artist_type, 4);
         }
-        if (!M1PLUS && cls == CLASS_ALBUMS && albums_by_date)
+        if (cls == CLASS_ALBUMS && albums_by_date)
             h ^= 1; /* its own place in Recently Added */
         if (!M1PLUS && hires_active) h ^= 2; /* Hi-Res shares these pages, with different rows */
         *scope = hash_bytes(h, album_modetype, 4);

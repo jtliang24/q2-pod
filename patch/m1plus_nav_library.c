@@ -129,7 +129,13 @@ int library_page_open(void *ctx, event_t *event) {
     /* V2.3's My Fav list, as Home's Shortcut opens it */
     if (!pod_value(POD_HIDE_FAV)) m1_native_row(view, "local_fav", "10", "Favourites");
     if (!pod_value(POD_HIDE_RATINGS)) library_row(view, "local_fav", ratings_menu, 0, "Ratings", 1);
-    if (!pod_value(POD_HIDE_ADDED)) m1_native_row(view, "recentadd", "13", "Recently Added");
+    if (!pod_value(POD_HIDE_ADDED)) {
+        if (pod_value(POD_ADDED_ALBUMS)) {
+            void *row = library_row(view, "recentadd", added_albums_open, 0, "Recently Added", 1);
+            image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
+        } else
+            m1_native_row(view, "recentadd", "13", "Recently Added");
+    }
     if (!pod_value(POD_HIDE_RECENT)) m1_native_row(view, "recent", "12", "Recently Played");
     if (!pod_value(POD_HIDE_PLAYED))
         library_row(view, "local_frequentplay", most_played, 0, "Most Played", 1);

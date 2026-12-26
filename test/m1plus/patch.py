@@ -7505,6 +7505,39 @@ if is_m1plus:
             m.advance(500); m.u.hook_del(spy)
             assert not waiting(m) and not m.get(payload_syms['held']) and not gone&{c[1] for c in m.calls} and not [a for a in reads if any(w<=a<w+0x100 for w in gone)],(kind,m.calls); passed()
     album_sorts()
+    def added_albums():
+        # Recently Added: Albums (Library & Folders, ADDEDALBUMS) is the Albums page by each album's newest song, whatever
+        # Albums' own Sort, under its own title, with no Sort row and its own place, until that window closes.
+        class AddedMachine(AlbumSortMachine):
+            refused=0
+            def hook(self,u,address,size,unused):
+                if self.refused and self.handlers.get(address)=='q:navigator_to_with_context': return self.returns(0,clobber=True)
+                super().hook(u,address,size,unused)
+            def open(self):
+                assert self.call(address=payload_syms['added_albums_open'],args=(0,self.event,0,0),gap=0)==0
+                self.nodes[self.wm]['children']=list(self.stack); return self.get(payload_syms['albums_by_date'])
+            def show(self):  # the page on top has the list
+                self.page=self.top; self.nodes[self.page]['children']=[self.surface]; self.word(self.surface+O['W_PARENT'],self.page); self.load(); self.fill()
+            def titles(self): return [c[1] for c in self.calls if c[0]=='musicNagvationTitle']
+            def close(self,w):
+                for t,f,ctx in self.nodes[w].get('handlers',[]):
+                    if t==O['EVT_DESTROY']: self.nested(f,ctx,self.event)
+                self.stack.remove(w); self.top=self.stack[-1]; self.nodes[self.wm]['children']=list(self.stack)
+        m=AddedMachine(ALBUMSORT='1'); assert m.ids()==ORDERS['Artist']; m.nodes[m.page]['name']='library_page'
+        assert m.open()==1 and m.opened[-1]==('album_page',O['CLASS_ALBUMS'],0) and m.nodes[m.top]['name']=='album_page'
+        m.show(); m.load(); assert m.ids()==ORDERS['Recently Added'] and m.titles()[-1]==0xf009
+        m.press(5); assert m.hold()==11 and m.release()==0 and not [t for t in m.labels() if t.startswith('Sort')]; m.closed(); passed()
+        added=m.top; scope=m.nodes[m.surface]['_ringnav_scope']; m.close(added); assert not m.get(payload_syms['albums_by_date'])
+        m.top=m.node('window','album_page'); m.stack.append(m.top); m.show(); m.load()
+        assert m.ids()==ORDERS['Artist'] and m.titles()[-1]==O['CLASS_ALBUMS'] and m.nodes[m.surface]['_ringnav_scope']!=scope; passed()
+        # With Albums open under it, and with an artist's albums (Go to Artist) over it, only its own window ends it.
+        m=AddedMachine(); under=m.page; assert m.open()==1; added=m.top; assert added!=under
+        more=m.node('window','album_page'); m.stack.append(more); m.top=more; m.close(more); assert m.get(payload_syms['albums_by_date'])==1
+        assert not [h for h in m.nodes[under].get('handlers',[]) if h[1]==payload_syms['added_closed']]
+        m.close(added); assert not m.get(payload_syms['albums_by_date']) and m.top==under; passed()
+        # Not opened: Albums keeps its own order.
+        m=AddedMachine(); m.nodes[m.page]['name']='library_page'; m.refused=1; assert m.open()==0; passed()
+    added_albums()
 if 'search_dialog_on_foreground' in HOOKS:
     # Search's rows stay while a new query would list the same records (library_lists.c search_kept). Stock's foreground
     # handler (0x49faa4), through the build's hook, with stock's builders and search_load_results running for real over the
@@ -18360,6 +18393,11 @@ def m1_entry_pages():
     m=library(TOKEN='tok',**shown); m.card=[('Audiobooks',4),('Books',4)]  # Books is no media row (1.9.0)
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     assert library_view(m)[2]==base+['Audiobooks','Apps','Games','App Store','Composers','Upload Scrobbles','CD Ripper','Update Local Music']; passed()
+    # Recently Added: Albums opens the Albums page by date (added_albums_open), its row and icon as V2.3's list's
+    m=library(ADDEDALBUMS='1',**shown); m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
+    view,rows,labels=library_view(m); row=rows[labels.index('Recently Added')]; icon=m.nodes[m.nodes[row]['children'][0]]
+    assert [l for l in labels if l in base]==base and m.handler(row,O['EVT_CLICK'])==(payload_syms['added_albums_open'],0)
+    assert (icon['image'],icon['draw_type'])==('recentadd',O['IMAGE_DRAW_SCALE_DOWN']); passed()
     m=library()  # untouched switches: no Favourites, Hi-Res or Long Songs
     m.call(address=payload_syms['library_page_open'],args=(0,m.event,0,0),gap=0)
     assert library_view(m)[2]==[l for l in base if l not in ('Favourites','Hi-Res','Long Songs')]+['Apps','Games','App Store','Composers','CD Ripper','Update Local Music']; passed()
@@ -24332,7 +24370,7 @@ PLAYBACK_PAGES=(('pset_playmode','pset_eq','pset_gapless','Crossfade: Off','Resu
                 ('pset_maxvol','pset_bootvol','pset_gain','pset_replaygain'),
                 ('pset_balance','Mono Audio: Off','Swap L/R'),
                 ('pset_filter','pset_dsdoutput','pset_usbaudiovol','pset_digital','MQA'),
-                ('Artist View: Cover Flow','Playlist View: Cover Flow','Show in Library','Tags & Sorting','Folder Root: Card','playset_foldercover'))
+                ('Artist View: Cover Flow','Playlist View: Cover Flow','Recently Added: Songs','Show in Library','Tags & Sorting','Folder Root: Card','playset_foldercover'))
 # Sub-pages of V2.3's display_page (navigation.h) and playset_page (settings.c)
 PLAY_RESUME,PLAY_VOLUME,PLAY_CHANNELS,PLAY_OUTPUT,PLAY_LIBRARY=range(1,6)
 def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=False,cls=QueueMachine,sub=0,mock=()):
@@ -25363,12 +25401,14 @@ if is_m1plus:
         passed()
     # Library & Folders: Artist View cycles Cover Flow, List and Grid (Q2POD ARTISTCF); Playlist View (Q2POD PLAYLISTCF)
     # Cover Flow and List. Show in Library and Tags & Sorting open Display's pages.
-    assert icons==['pset_covermode','pset_covermode','sset_display','pset_filter','pset_jumpfolder'],icons
+    assert icons==['pset_covermode','pset_covermode','pset_covermode','sset_display','pset_filter','pset_jumpfolder'],icons
     for value,name in ((2,'List'),(0,'Grid'),(1,'Cover Flow')):
         assert click(0)==[(value,'Q2POD','ARTISTCF')] and texts()[0]=='Artist View: '+name,name
     for value,name in ((0,'List'),(1,'Cover Flow')):
         assert click(1)==[(value,'Q2POD','PLAYLISTCF')] and texts()[1]=='Playlist View: '+name,name
-    for i,sub in ((2,5),(3,DISPLAY_TAGS)):  # DISPLAY_SHOW_LIBRARY
+    for value,name in ((1,'Albums'),(0,'Songs')):
+        assert click(2)==[(value,'Q2POD','ADDEDALBUMS')] and texts()[2]=='Recently Added: '+name,name
+    for i,sub in ((3,5),(4,DISPLAY_TAGS)):  # DISPLAY_SHOW_LIBRARY
         assert row_click(m,rows[i])==(payload_syms['display_open'],sub) and click(i)==[] and m.opened[-1]==('systemset/display_page',None)
     passed()
 # Tags & Sorting: Artists, Artist Album Order and Year Order
@@ -25740,11 +25780,11 @@ assert texts()[0]=='MQA'; passed()
 # config.ini line can't keep them). A saved folder gone moves on to the next name after it.
 card=[('Zeta',4),('.Trash',4),('Música ñ',4),('alpha',4),('notes.txt',8),(' Edge',4),('B'*200,4),('C'*201,4),('Unknown',0)]
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'FOLDERROOT':'Deleted'},stock_rows=15,cls=lambda:RootMachine(card=card),sub=PLAY_LIBRARY)
-assert texts()[4]=='Folder Root: Deleted'
+assert texts()[5]=='Folder Root: Deleted'
 saved=[]
 for _ in range(6):
-    assert click(4)==[] and [(m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='toolsWriteConfig']==[('Q2POD','FOLDERROOT')]
-    saved.append((m.config['FOLDERROOT'],texts()[4]))
+    assert click(5)==[] and [(m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='toolsWriteConfig']==[('Q2POD','FOLDERROOT')]
+    saved.append((m.config['FOLDERROOT'],texts()[5]))
 assert [v for v,_ in saved]==['Música ñ','Unknown','Zeta','','alpha','B'*200]
 assert [t for _,t in saved]==['Folder Root: '+(v or 'Card') for v,_ in saved]; passed()
 # Crossfade (crossfade.c): the row shows the saved length while on; an unreadable one is the default.
@@ -28342,7 +28382,7 @@ if is_m1plus:
                  'YEAROLD','LOCKCLOCK','ARTISTAZ','HOLDRETURN','BIGLIBRARY','PLAYLISTCF','SCANDURATIONS','CFPOSITION','HIDESTREAM',
                  'HIDEFOLDER','REMINDDAILY','HIDEAPPS','HIDEGAMES','HIDESTORE','HIDEHIRES','CFARTLOG','CFDUPALBUMS','CFDUPSONGS',
                  'SAMPLERATE','HIDEGENRES','HIDEERA','HIDERATINGS','HIDEADDED','HIDERECENT','HIDEPLAYED','HIDELONG','HIDEPODCASTS',
-                 'HIDEAUDIOBOOKS','HIDESCROBBLES','HIDEFAV','REDUCEMOTION','TITLEENDS','KNOB','KNOBDIR')),
+                 'HIDEAUDIOBOOKS','HIDESCROBBLES','HIDEFAV','REDUCEMOTION','TITLEENDS','KNOB','KNOBDIR','ADDEDALBUMS')),
              *(('IPOD',k,n) for k,n in (('ACCENT',15),('HOME',3),('BATTERY',4),('THEME',2),('ROUNDED',2),('LIGHT',3),('KEEPLIT',2),
                                         ('NPCENTRED',3),('KEYTONEHP',2),('SCRUBSINGLE',2),('TIMETITLE',3),('STATUSBAR',4),('SHOWQ2POD',2),
                                         ('ACCENT_R',256),('ACCENT_G',256),('ACCENT_B',256),
