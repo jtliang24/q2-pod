@@ -646,7 +646,7 @@ static inline int arc_out(int r, int y) {
  * same-direction detent after a pause of EDGE_PAUSE_MS moves to the other end of the same list. */
 #define BUMP_PX 6
 #define BUMP_MS 120
-#define EDGE_PAUSE_MS 300 /* well above WHEEL_RUN_MS, so a spin never counts as a pause */
+#define EDGE_PAUSE_MS 200 /* above WHEEL_RUN_MS, so a spin never counts as a pause */
 #define BAR_VALUE 0x7c /* scroll_bar native value, maintained by list/table scroll callbacks */
 #define KEY_VOLUMEDOWN 221
 #define KEY_VOLUMEUP 220
@@ -1179,7 +1179,7 @@ extern unsigned char m1_return_latch;
 #define NP_CENT_BAR_X M1_UNPORTED
 #define NP_CENT_TRACK M1_UNPORTED
 #define NP_CENT_PCT_PX M1_UNPORTED
-#define NP_CENT_ART M1_UNPORTED
+#define NP_CENT_ART 160 /* coverflow_render.c cf_pixels' largest square: Cover Flow's texture (ART_SIZE), the only one the M1 decodes */
 #define NP_CENT_ART_Y M1_UNPORTED
 #define STB_INFO M1_UNPORTED /* theme_fonts.c picked_face: a store theme's fonts, never loaded on the M1 */
 #define DARK_PLAY_SLEEP_MS 1000

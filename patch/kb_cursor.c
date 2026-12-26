@@ -171,7 +171,9 @@ int search_controls(widget_t *top, unsigned key) {
     } else {
         target = widget_lookup(top, "list_item_search", 1);
         if (!target) return 1;
+#if !M1PLUS
         *(volatile unsigned char *)KEY_LOCKOUT = 0;
+#endif
     }
     unsigned click[12];
     stock_dispatch_trampoline(target, pointer_event_init(click, EVT_CLICK, target, 0, 0));

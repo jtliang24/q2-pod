@@ -666,12 +666,13 @@ static int msg_sync(void) {
     tk_snprintf(cp.msg_seen, sizeof cp.msg_seen, "%s", now);
     int count = scan_number(now), total = cp.msg_total, bar = flat_pages() ? MSG_FLAT_W : MSG_BAR_W;
     cp.msg_part = -1;
-    if (count >= 0 && total && count <= total && *(volatile char *)SCAN_WHOLE == 1) {
+    if (!M1PLUS && count >= 0 && total && count <= total && *(volatile char *)SCAN_WHOLE == 1) {
         cp.msg_part = (short)(bar * count / total);
         if (cp.msg_part > bar * 99 / 100) cp.msg_part = (short)(bar * 99 / 100);
         tk_snprintf(line, sizeof line, tr("%d of %d songs"), count, total);
         widget_set_text_utf8(cp.msg_line, line);
-    } else if (!count && !total && *(volatile char *)SCAN_WHOLE == 1 && !*(volatile int *)SCAN_DONE)
+    } else if (!M1PLUS && !count && !total && *(volatile char *)SCAN_WHOLE == 1 &&
+               !*(volatile int *)SCAN_DONE)
         widget_set_text_utf8(cp.msg_line, tr("Reading folders…"));
     else
         widget_set_text_utf8(cp.msg_line, now);

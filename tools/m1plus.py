@@ -157,6 +157,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # Stock init builds the Songs view (0x4afa1c); it calls the stock Albums tab click handler
         # (0x4aec8c) instead, which sets the tab state, queries the artist's albums and builds them.
         'ARTIST_ALBUMS': ((0x4b142c, 0x2739fa1c, 0x2739c7ec), (0x4b1430, 0x0411f97a, 0x0411f705)),
+        # saveExternM3uFile's snprintf of the exported file's path (build.py M3U_NAME_CALL): a name FAT takes.
+        'M3U_NAME_CALL': ((0x51bd14, 0x0320f809, 'ringnav_m3u_name'),),
         # mclNextSong's bal mcl_shuffle_pick; the payload calls the stock pick, then applies a pending
         # Play next. Its delay slot (a0=1) stays.
         'SHUFFLE_CALL': ((0x5c43a4, 0x0411e7ca, 'ringnav_shuffle'),),
@@ -369,6 +371,9 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # of the export folder stays. The card apps' library update is unported (addon.c library_poll), so
         # addon_m3u_dir lists the whole folder: on M1 it is the watchdog's long count for the import (1.6.2).
         'M3U_DIR_CALL': ((0x4efafc, 0x0320f809, 'addon_m3u_dir'), (0x4efaf8, 0x8f99bb00, None)),
+        # saveExternM3uFile's (0x4ef584) snprintf(path, 0x100, "%s/%s.m3u", folder, the playlist's name), build.py's
+        # M3U_NAME_CALL (2.1.1): the characters FAT refuses become _. Its lw $t9 snprintf is pinned.
+        'M3U_NAME_CALL': ((0x4ef5f8, 0x0320f809, 'ringnav_m3u_name'), (0x4ef5f4, 0x8f99f64c, None)),
         # V2.3's CUE parser has seven bal conversions plus a shared jalr for track titles.
         # The jalr can call toolsIconvConvert or toolsIconvConvertNew (UTF-8 <- GBK).
         'CUE_TEXT': ((0x5eafb8, 0x0411f140, 'ringnav_cue_text'),
@@ -800,6 +805,7 @@ CALL_SITE_PURPOSES = {
     'LOW_BATTERY': 'save before the final battery warning',
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
+    'M3U_NAME_CALL': "an exported playlist's file name is one FAT takes",
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
@@ -2279,7 +2285,7 @@ def compile_payload(out):  # pragma: no mutate block
     leaf_paint = WM_PAINT_LEAF_M1PLUS
     undefined = [f'--undefined={name}' for _, name, _ in active_hooks.values()]
     undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
-                  '--undefined=ringnav_boot', '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy']
+                  '--undefined=ringnav_boot', '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_sort_file']
     # every call site's payload routine: a jal from stock code is no reference the linker sees
     undefined += [f'--undefined={new}' for words in CALL_SITES['m1plus'].values() for _, _, new in words if isinstance(new, str)]
     # and each pinned site's, which nothing reaches until its word is switched on: test/m1plus/playback.py runs it in V2.3's code
@@ -2524,7 +2530,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     def cat(path): return subprocess.check_output(['unsquashfs', '-cat', str(sq), path])
     raw_demo = cat('release/bin/demo')
     (out/'libc-2.28.so').write_bytes(cat('lib/libc-2.28.so'))
-    from ipod import imagemagick, patch_word, sized_art
+    from ipod import PNG_OUT, imagemagick, patch_word, sized_art
     import m1plus_ipod
     m1plus_names(sq, out)  # every V2.3 name the payload uses is in V2.3's rootfs
     demo = out/'stock-demo'; demo.write_bytes(raw_demo)
@@ -2775,6 +2781,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         icons[f'local_{n}.png'] = (like, sized_art(data, 40))
     # V1.32's Local Music icons Ratings and Most Played name, which V2.3 lacks: its Favourites and
     # Frequent cards' art at the rows' size.
+    # The Library's Search row (2.1.1) names V1.39's title-bar glass, which V2.3 lacks: its own, unscaled on the rows' 40 px.
+    icons['navbar_search.png'] = ('search.png', imagemagick('png:-', '-background', 'none', '-gravity', 'center',
+                                                            '-extent', '40x40', *PNG_OUT, data=cat(xx+'search.png')))
     icons['local_era.png'] = ('pset_playmode.png', sized_art(cat(xx+'genre.png'), 40))
     icons['local_fav.png'] = ('pset_playmode.png', sized_art(cat(xx+'fav.png'), 40))
     icons['local_frequentplay.png'] = ('pset_playmode.png', sized_art(cat(xx+'many.png'), 40))

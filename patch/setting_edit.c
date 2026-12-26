@@ -235,7 +235,7 @@ int field_key(widget_t *top, unsigned key) {
     if (!n || n == 3 || (key != KEY_FWD_BTN && key != KEY_BACK_BTN)) return 0;
     /* A pending Centre would step (or start the timer) on the new field. */
     stop_timer(&ed.edit_press);
-    field_set(top, clamp_step(field_at(top), n - (set_time_page(top) || n == 2 || time_form(top)),
+    field_set(top, clamp_step(field_at(top), n - (set_time_page(top) || (n == 2 && !m1_sleep_page(top)) || time_form(top)),
                               key == KEY_FWD_BTN ? 1 : -1));
     return 1;
 }
@@ -252,7 +252,7 @@ static int edit_single(const void *info) {
         accent_turn(top, 0);
     else if (!n) {
         if (slider_page(top)) navigator_back();
-    } else if (f < n - (set_time_page(top) || n == 2 || time_form(top)))
+    } else if (f < n - (set_time_page(top) || (n == 2 && !m1_sleep_page(top)) || time_form(top)))
         field_set(top, f + 1);
     else {
         widget_t *ok = field_widget(top, n);

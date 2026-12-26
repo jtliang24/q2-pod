@@ -1125,17 +1125,20 @@ int ringnav_load(void *q, int at, int type) {
     return result;
 }
 extern void ringnav_read_artistype(void);
+/* The return slot's mode and pool lasted only for the previous session. Reclaim its
+ * flash copy and any unfinished writes, leaving Memory Playback's files alone. */
+static void previous_boot(void) {
+    unlink(PREVIOUS_BIG);
+    unlink(PREVIOUS_BIG ".new");
+    unlink(PREVIOUS_BIG ".tmp");
+}
 /* config_init applies the saved mode before the Home page can restore the queue; Artists is read
  * here too, as stock reads it only when a Library list or artist page opens, and Night Shift's
  * setting, so no paint reads one (nightshift.c night_paint); and Crossfade's Gapless, saved
  * before config_init loads it (xfade_boot). */
 int ringnav_bootmode(int mode, int notify) {
 #if !M1PLUS
-    /* The return slot's mode and pool lasted only for the previous session. Reclaim its
-     * flash copy and any unfinished writes, leaving Memory Playback's files alone. */
-    unlink(PREVIOUS_BIG);
-    unlink(PREVIOUS_BIG ".new");
-    unlink(PREVIOUS_BIG ".tmp");
+    previous_boot();
     peq_boot();
     ringnav_read_artistype();
     night_on();
@@ -1166,7 +1169,10 @@ int ringnav_mode(int mode) {
      * own set_equalizer_value (0x521b28, before this call) has put it in already. */
     if (initconfig && !g_equalizer_flag) peq_chained = 0;
 #if M1PLUS /* V1.32's comes through ringnav_bootmode */
-    if (__builtin_return_address(0) == (void *)BOOT_MODE_RET) peq_boot();
+    if (__builtin_return_address(0) == (void *)BOOT_MODE_RET) {
+        previous_boot();
+        peq_boot();
+    }
 #endif
     if (s.restoring || initconfig
 #if M1PLUS

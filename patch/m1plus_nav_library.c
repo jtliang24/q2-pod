@@ -110,15 +110,17 @@ int library_page_open(void *ctx, event_t *event) {
     int media[AUDIOBOOKS], scrobbles = !pod_value(POD_HIDE_SCROBBLES) && scrobble_ready(0),
                            apps = !pod_value(POD_HIDE_APPS), store = !pod_value(POD_HIDE_STORE),
                            games = !pod_value(POD_HIDE_GAMES);
-    /* 8 rows are always there; these show unless Show in Library hides them */
+    /* 9 rows are always there; these show unless Show in Library hides them */
     int libs = apps || games ? addon_libs() : 0,
-        n = 8 + scrobbles + (apps && libs > 0) + (games && addon_games_last() > 0) + store;
+        n = 9 + scrobbles + (apps && libs > 0) + (games && addon_games_last() > 0) + store;
     n += !pod_value(POD_HIDE_GENRES) + !pod_value(POD_HIDE_ERA) + !pod_value(POD_HIDE_FAV) +
          !pod_value(POD_HIDE_RATINGS) + !pod_value(POD_HIDE_ADDED) + !pod_value(POD_HIDE_RECENT) +
          !pod_value(POD_HIDE_PLAYED) + !pod_value(POD_HIDE_HIRES) + !pod_value(POD_HIDE_LONG);
     for (int k = 0; k < AUDIOBOOKS; k++)
         n += media[k] = !pod_value(POD_HIDE_PODCASTS + k) && media_find(k + 1, path);
     void *view = page_list(st.lib_page, st.lib_page, 0, "Library", n, LIB_PITCH);
+    /* what pulling the list down opens, for the knob (home.c ringnav_localmusic) */
+    library_row(view, "navbar_search", stock_search, 0, "Search", 1);
     library_row(view, "local_shuffle", shuffle_menu, 0, "Shuffle", 1);
     m1_native_row(view, "songer", "6", "Artists");
     m1_native_row(view, "album", "5", "Albums");

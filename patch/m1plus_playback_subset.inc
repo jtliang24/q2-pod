@@ -27,7 +27,7 @@ static void subset_save(void) {
         unsigned len = path ? strlen(path) : 0;
         size = len && len < 1024 ? size + 12 + len + 1 : 0;
     }
-    unsigned char *buf = !s.active && M(MCL_TYPE) == 0xf001 && n && n <= SAVE_LIMIT && size ? calloc(size, 1) : 0;
+    unsigned char *buf = !s.active && M(MCL_TYPE) == 0xf001 && n && n <= SAVE_BATCH && size ? calloc(size, 1) : 0;
     if (!buf) {
         unlink(SUBSET_FILE);
         return;
@@ -53,7 +53,7 @@ static void subset_save(void) {
 static int subset_only(void *out, int at) {
     void *f = fopen(SUBSET_FILE, "rb");
     unsigned head[3] = { 0 }, n = deque_size(out);
-    int ok = f && fread(head, 12, 1, f) == 1 && head[1] && head[1] <= SAVE_LIMIT &&
+    int ok = f && fread(head, 12, 1, f) == 1 && head[1] && head[1] <= SAVE_BATCH &&
              head[2] >= 12 + head[1] * 14 && head[2] <= 12 + head[1] * 1036;
     unsigned char *buf = ok ? calloc(head[2], 1) : 0, extra;
     ok = buf && fread(buf + 12, head[2] - 12, 1, f) == 1 && !fread(&extra, 1, 1, f);
