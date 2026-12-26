@@ -200,6 +200,11 @@
     <td></td>
   </tr>
   <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/q2-somafm">SomaFM</a></b></td>
+    <td>Listen to every SomaFM station, with station pictures, Cover Flow and song titles. Browse by genre, see recent songs and what each station is playing, or turn on the data saver. Hold Play/Pause on a station to add it to Favourites. In <b>Streaming → SomaFM</b>. Needs Q2 Pod 2.0.8 for everything. This is a fan project, not made or supported by SomaFM.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
     <td><b><a href="https://github.com/DiamondBond/q2-manga">Manga</a></b></td>
     <td>Read manga while your music plays. Turn the wheel to follow panels or pages, bookmark a spot and pick up where you left off. Open CBZ, ZIP or image folders from the card, browse MangaDex or add a catalogue and save chapters offline. Open <b>Library → Apps → Manga</b>.</td>
     <td><a href="https://github.com/DiamondBond/q2-manga#sources">Sources</a></td>
@@ -386,6 +391,11 @@ Install these from the App Store's **Games** tab. Open Artemis from **Streaming*
     <td><b><a href="https://github.com/causeburn/q2-surfadelic">Surfadelic</a></b></td>
     <td>Surf for points or distance. Turn the wheel to carve a wave or spin in the air. Press Centre to boost when the meter fills. Starting the game stops your music. Removing it deletes your high scores from the card.</td>
     <td><a href="https://github.com/causeburn/q2-surfadelic#play">Guide</a></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/q2-infernal">Infernal Rhythms</a></b></td>
+    <td>Scratch demons out of haunted records. Turn the wheel to pull the demon out, stop when the record turns red and press Centre when the demon growls. Starting the game stops your music. Removing it deletes your settings and best level from the card.</td>
+    <td><a href="https://github.com/causeburn/q2-infernal#how-to-play">Guide</a></td>
   </tr>
 </table>
 

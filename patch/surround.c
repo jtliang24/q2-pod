@@ -339,8 +339,8 @@ static int load(struct surround *s, int fd, int rate) {
         return 0;
     prepare(s);
     /* The same recording has more samples to add up at 48 kHz, 0.74 dB louder. Match the
-     * quieter 44.1 kHz, so that the limiter never has more to do. */
-    float gain = 44100.0f / rate;
+     * quieter 44.1 kHz. 2 dB below that, only the loudest songs give the limiter much to do. */
+    float gain = 0.7943f * 44100 / rate;
     /* The four short partitions occupy the space after the long ones. */
     s->room.h = s->h;
     s->room.history = s->history;
@@ -595,14 +595,8 @@ static void high_run(struct surround *s, const float *a, unsigned n) {
  * with immediate attack and 100 ms release. No per-sample division below threshold. */
 static inline void limit(struct surround *s, float *l, float *r) {
     float a = __builtin_fabsf(*l), b = __builtin_fabsf(*r);
-    float over = (a > b ? a : b) - 1;
-    if (over < 0) over = 0;
-    s->peak = over >= s->peak ? over : over + (s->peak - over) * s->release;
-    if (s->peak > 1e-7f) {
-        float gain = (1.0f - 0x1p-23f) / (1 + s->peak);
-        *l *= gain, *r *= gain;
-    } else
-        s->peak = 0;
+    float gain = peak_gain(&s->peak, a > b ? a : b, s->release, 0);
+    *l *= gain, *r *= gain;
 }
 
 static inline int above_limit(four l, four r) {

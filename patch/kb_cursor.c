@@ -39,11 +39,10 @@ static unsigned candidates(void) {
     return n;
 }
 
-static void select_key(int step) {
+static void select_key(void) {
     widget_t *line = row == 4 ? strip : page ? widget_get_child(page, row) : 0;
     unsigned n = row == 4 ? candidates() : line ? widget_count_children(line) : 0;
     if (col >= n) col = n ? n - 1 : 0;
-    if (step && n) col = (col + n + step) % n;
     kb_focus = n ? widget_get_child(line, col) : 0;
     if (row == 4 && kb_focus) {
         int left = I(kb_focus, W_X), right = left + I(kb_focus, W_W) - I(strip, W_W);
@@ -53,11 +52,21 @@ static void select_key(int step) {
     }
 }
 
+/* Continue the next turn from the key that was actually tapped. */
+void kb_tap(widget_t *key) {
+    widget_t *line = P(key, W_PARENT);
+    if (!page || !line || P(line, W_PARENT) != page || key == kb_focus) return;
+    row = widget_index_of(line);
+    col = widget_index_of(key);
+    kb_focus = key;
+    widget_invalidate_force(page, (void *)0);
+}
+
 /* A tap or Centre can change all of the candidates, including the one under the
  * highlight. Leave the strip before stock updates it. */
 static void leave_strip(void) {
     row = col = 0;
-    select_key(0);
+    select_key();
     widget_invalidate_force(kb_wheel_win, (void *)0);
 }
 
@@ -68,7 +77,7 @@ static int new_page(void *panel, event_t *event) {
                 ? widget_lookup(kb_wheel_win, "candidates", 1)
                 : 0;
     row = col = 0;
-    select_key(0);
+    select_key();
     return 0;
 }
 
@@ -77,7 +86,7 @@ void kb_wheel_key(unsigned key) {
     if (key == KEY_CENTER) {
         widget_t *target = kb_focus;
         if (row == 4) {
-            select_key(0);
+            select_key();
             if (target != kb_focus) target = 0;
             leave_strip();
             if (!target) return;
@@ -90,11 +99,20 @@ void kb_wheel_key(unsigned key) {
         stock_dispatch_trampoline(target, pointer_event_init(click, EVT_CLICK, target, 0, 0));
         return; /* Done may have closed the keyboard */
     }
-    if (key == KEY_PLAY || key == KEY_RETURN) {
-        unsigned rows = candidates() ? 5 : 4;
-        row = (row + (key == KEY_PLAY ? 1 : rows - 1)) % rows;
+    /* One continuous turn through the rows, including any live pinyin suggestions. */
+    if (key == KEY_NEXT) {
+        unsigned n = row == 4 ? candidates() : widget_count_children(P(kb_focus, W_PARENT));
+        if (++col >= n) {
+            row = (row + 1) % (candidates() ? 5 : 4);
+            col = 0;
+        }
+    } else if (col) {
+        --col;
+    } else {
+        row = row ? row - 1 : candidates() ? 4 : 3;
+        col = ~0u; /* select_key clamps to this row's last key */
     }
-    select_key(key == KEY_NEXT ? 1 : key == KEY_PREV ? -1 : 0);
+    select_key();
     if (row == 4 && !kb_focus) return leave_strip();
     widget_invalidate_force(strip ? kb_wheel_win : page, (void *)0);
 }
@@ -125,6 +143,39 @@ widget_t *kb_edit(void) {
     input_method_t *im = input_method();
     widget_t *edit = im ? P(im, IM_WIDGET) : (void *)0;
     return edit && !tk_strcmp(widget_get_type(edit), "edit") ? edit : (void *)0;
+}
+
+/* Beyond either end of the results the wheel steps to the adjacent tab, with the field
+ * before Songs and after Genres. An empty list takes the turn straight away, Centre opens
+ * the field. The side buttons step tabs from any row. Stock binds clicks on list_item_search
+ * (the edit itself is disabled) and on the four tab buttons. */
+int search_controls(widget_t *top, unsigned key) {
+    if (!st.search_tabs || !top || window_of(st.search_tabs) != top) return 0;
+    if (pointer_down() || window_manager_is_animating(window_manager())) return 1;
+    widget_t *target = 0;
+    if (key != KEY_CENTER && widget_get_visible(P(st.search_tabs, W_PARENT))) {
+        widget_t *pages = widget_lookup(top, "pages", 1);
+        if (!pages) return 1;
+        int at = widget_get_prop_int(pages, "active", 0);
+        int to = at + (key == KEY_FWD_BTN || key == KEY_NEXT ? 1 : -1);
+        if ((unsigned)to < widget_count_children(st.search_tabs))
+            target = widget_get_child(st.search_tabs, to);
+        else if (key == KEY_FWD_BTN)
+            return 1;
+    }
+    drop_input(); /* a pending Centre on the old results must not follow the tab change */
+    st.touch_mode = 0;
+    if (target) {
+        /* A tap sets the button (and its page) before the dialog queries the new tab. */
+        widget_set_prop_int(target, "value", 1);
+    } else {
+        target = widget_lookup(top, "list_item_search", 1);
+        if (!target) return 1;
+        *(volatile unsigned char *)KEY_LOCKOUT = 0;
+    }
+    unsigned click[12];
+    stock_dispatch_trampoline(target, pointer_event_init(click, EVT_CLICK, target, 0, 0));
+    return 1;
 }
 
 /* The last character typed in this field, while it is still open to composition. Never
@@ -268,8 +319,14 @@ void kb_cursor(widget_t *kb) {
         ko.kb = kb;
         ko.last = 0;
     }
+    /* Library Search accepts touch and wheel together, however the field opened. */
+    widget_t *search = st.search_tabs ? window_of(st.search_tabs) : 0;
+    if (search && search != window_manager_get_top_window(window_manager())) {
+        widget_t *edit = kb_edit();
+        if (!edit || window_of(edit) != search) search = 0;
+    }
     if (panel && !tk_strcmp(widget_get_prop_str(kb, "name", ""), "kb_default_t9") &&
-        pod_value(POD_KB_WHEEL)) {
+        (search || pod_value(POD_KB_WHEEL))) {
         kb_wheel_win = kb;
         new_page(panel, 0);
         widget_on(panel, EVT_VALUE_CHANGED, new_page, panel);

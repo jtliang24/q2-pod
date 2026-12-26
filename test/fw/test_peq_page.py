@@ -2535,6 +2535,84 @@ def two_outputs(fw):
     return card, output
 
 
+def test_a_failed_owner_save_cannot_give_the_jack_the_usb_eq_after_a_restart(fw):
+    card, output = two_outputs(fw)
+    fw.mock('fw_rename', lambda old, new, *_: -1 if C.string_at(new) == f'{OUTPUTS}/owner'.encode() else card.rename(old, new))
+    output(b'usb')
+    fw.mock('fw_rename', card.rename)
+    fw.var('peq_ui__eq_owner', C.c_char * 20).value = b''
+    fw.fn('peq_boot', None)()
+    output(b'3.5mm')
+    assert owner(card) == '3.5mm' and card.state().eq3.bands[0].gain == 3
+    output(b'usb')
+    assert owner(card) == 'usb' and card.state().eq3.bands[0].gain == -4
+    output(b'3.5mm')
+    assert card.state().eq3.bands[0].gain == 3
+
+
+@pytest.mark.parametrize('cut', [1, 2, 3, 4, 5])
+def test_power_loss_at_each_rename_of_an_output_change(fw, cut):
+    card, output = two_outputs(fw)
+    images = []
+
+    def rename(old, new, *_):
+        card.rename(old, new)
+        images.append(dict(card.files))
+        return 0
+
+    fw.mock('fw_rename', rename)
+    output(b'usb')
+    fw.mock('fw_rename', card.rename)
+    card.files = images[cut - 1]
+    fw.var('peq_ui__eq_owner', C.c_char * 20).value = b''
+    fw.fn('peq_boot', None)()
+    output(b'3.5mm')
+    assert card.state().eq3.bands[0].gain == 3 and owner(card) == '3.5mm'
+    output(b'usb')
+    assert card.state().eq3.bands[0].gain == -4 and owner(card) == 'usb'
+    assert set(card.files) == {ACTIVE, *(f'{OUTPUTS}/{name}' for name in ('owner', '3.5mm', 'usb'))}
+
+
+@pytest.mark.parametrize('on', [0, 1])
+@pytest.mark.parametrize('restart', [False, True])
+def test_a_failed_output_switch_setting_is_recovered_with_the_curve(fw, on, restart):
+    modes = (EQ_OFF, EQ_3)
+    card = Card(fw, {ACTIVE: saved(state(fw, modes[1 - on])), f'{OUTPUTS}/usb': saved(state(fw, modes[on]))})
+    output = fw.fn('eq_output', None, C.c_char_p)
+    flag = fw.var('g_equalizer_flag', C.c_ubyte)
+    flag.value = 1 - on
+    Config(fw, EQFLAG=flag.value)
+    output(b'3.5mm')
+    fw.mock('write_int_config', lambda *_: -1)
+    output(b'usb')
+    assert card.state().mode == modes[on] and flag.value == on and f'{OUTPUTS}/owner.next' in card.files
+    if restart:
+        flag.value = 1 - on
+        fw.var('peq_ui__eq_owner', C.c_char * 20).value = b''
+        fw.fn('peq_boot', None)()
+    assert flag.value == on and f'{OUTPUTS}/owner.next' in card.files
+    writes = []
+    fw.mock('write_int_config', lambda v, s, k, *_: writes.append((C.string_at(s), C.string_at(k), v)))
+    output(b'usb')
+    assert writes == [(b'PLAYSET', b'EQFLAG', on)] and owner(card) == 'usb' and f'{OUTPUTS}/owner.next' not in card.files
+    output(b'3.5mm')
+    assert flag.value == 1 - on and card.state().mode == modes[1 - on]
+
+
+@pytest.mark.parametrize('fail', [ACTIVE, f'{OUTPUTS}/owner.next', ACTIVE + '.next'])
+def test_a_failed_output_change_retries_on_the_next_pass(fw, fail):
+    card, output = two_outputs(fw)
+    fw.mock('fw_rename', lambda old, new, *_: -1 if C.string_at(new) == fail.encode() else card.rename(old, new))
+    output(b'usb')
+    assert owner(card) == '3.5mm' and card.state().eq3.bands[0].gain == 3
+    assert not fw.calls('stock_eq_trampoline')
+    fw.mock('fw_rename', card.rename)
+    output(b'usb')
+    assert card.state().eq3.bands[0].gain == -4 and owner(card) == 'usb'
+    output(b'3.5mm')
+    assert card.state().eq3.bands[0].gain == 3
+
+
 @pytest.mark.parametrize('error', [24, 12, 5, None], ids=['EMFILE', 'ENOMEM', 'EIO', 'a failed read'])
 def test_an_output_s_eq_that_can_t_be_read_waits_for_the_next_pass(fw, error):
     """Taken for an output with none, USB kept the 3.5 mm EQ, and the next change filed that over its own. Nothing is

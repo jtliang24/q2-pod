@@ -27,7 +27,7 @@ class PlaybackMachine(QueueMachine):
         self.sent_speed = None; self.toasts = []
         for name in ('calloc@GLIBC_2.0','qsort@GLIBC_2.0','memcmp@GLIBC_2.0','strcmp@GLIBC_2.0',
                      'fopen@GLIBC_2.2','fread@GLIBC_2.0','fwrite@GLIBC_2.0','fclose@GLIBC_2.2',
-                     'rename@GLIBC_2.0','unlink@GLIBC_2.0','access@GLIBC_2.0','mclGetPlayTime',
+                     'rename@GLIBC_2.0','unlink@GLIBC_2.0','access@GLIBC_2.0','statfs@GLIBC_2.0','mclGetPlayTime',
                      'mclStartPlayer','mclStop','mclSetStartSeekTime','mcl_open_preload','toolsRandnum','getAllMusic'):
             self.handlers[syms[name]] = 'p:'+name.split('@')[0]
         self.word(0xa3f8d4, 0x1000010); self.handlers[0x1000010] = 'p:free'
@@ -87,6 +87,7 @@ class PlaybackMachine(QueueMachine):
             else: self.files[self.text(b)]=self.files.pop(self.text(a))
         elif name=='unlink': self.files.pop(self.text(a),None)
         elif name=='access': ret=-1 if self.text(a) in self.missing else 0
+        elif name=='statfs': self.word(b+4,4096); self.word(b+28,4096)  # 16 MiB free
         elif name=='speed': self.sent_speed=a; ret=1
         elif name=='toast': self.toasts.append(self.text(a))
         elif name=='mp4_fits': self.mp4_checks.append(self.text(a)); ret=self.fits
@@ -103,7 +104,8 @@ class PlaybackMachine(QueueMachine):
             self.deqs[self.get(syms['tools_pdeq_directory'])][1]=[self.copy('stSongInfo',e) for e in self.library_rows]; ret=len(self.library_rows)
         elif name=='dbquery':  # songs_by_path's SQL on stock's toolsQueryDbTable: select * rows (0x509ed8), unsorted
             assert self.text(a)=='/mnt/data/database.db' and (c,d)==(0x509ed8,0)
-            assert self.text(b).startswith('select * from songtable not indexed where fileurl in (')
+            assert self.text(b).startswith(('select * from songtable not indexed where fileurl in (',
+                                            'select * from songtable not indexed where id in ('))
             found=self.songtable(self.text(b),self.library_rows); self.fetched+=len(found)
             self.deqs[self.get(syms['tools_pdeq_directory'])][1]+=[self.copy('stSongInfo',e) for e in found]; ret=len(found)
         elif name=='folder_skip': self.folder_skips+=1
@@ -229,10 +231,27 @@ for tracks in ((1, 2, 3, 4), (1, 2, 4, 3)):
     assert [tracks[i] for i in m.sequence()]==[1,2,3,4]
     checks+=1
 
-# Over SAVE_LIMIT (999) tracks nothing is saved, and an older snapshot goes.
+# Unedited lists past one batch (999) still resume from their source.
 for n,kept in ((999,True),(1000,False)):
     m=PlaybackMachine({'/mnt/data/ringnav-queue':b'old'}); m.budget=100000000; m.install([(f't{i}',f'/L/{i}.flac','L',1,i,0,0) for i in range(n)])
     assert m.fn('playback_shuffle')==1 and ('/mnt/data/ringnav-queue' in m.files)==kept and m.files.get('/mnt/data/ringnav-queue')!=b'old'; checks+=1
+
+# Play Next at the end of a 999-track list. Home's stock load hands the temporary rows to
+# the queue, each once, with a full shuffle pool and the inserted track still next.
+tracks=[(f't{i}',f'/L/{i}.flac','L',1,i,0,0) for i in range(1000)]
+m=PlaybackMachine(); m.budget=100000000; m.install(tracks[:999],998)
+for i,row in enumerate(m.library_rows): m.word(row+O['REC_ID'],i)
+m.byte(syms['g_memory_play'],2); m.word(O['MCL_MODE'],2)
+extra=m.song('t999'); m.word(extra+O['REC_PATH'],m.string('/L/999.flac')); m.word(extra+O['REC_ID'],999)
+at=m.fn('playback_queue_insert',m.get(syms['mcl_pdeqplaylist']),m.deque([extra]),1)
+assert at==999
+m.fn('queue_force',at); m.fn('playback_save')
+r=PlaybackMachine(m.files); r.budget=100000000; r.install(tracks)
+r.byte(syms['g_memory_play'],2); r.word(O['MCL_MODE'],2)
+out=r.deque([]); assert r.fn('ringnav_memory',out)==998 and r.seek==37
+r.fn('ringnav_load',out,998,r.get(syms['g_memory_info']))
+assert not r.items(out) and r.names()==[t[0] for t in tracks] and r.pool()==list(range(1000))
+assert r.current()==998 and r.fn('shuffle_forced')==999; checks+=1
 
 # A second draw reuses the tables. Only saving asks for memory, so a failed
 # save leaves the last good snapshot. A resize really needs new tables: a
@@ -465,7 +484,8 @@ for corrupt in (b'',files['/mnt/data/ringnav-queue'][:-1],b'bad'+files['/mnt/dat
     r=PlaybackMachine({'/mnt/data/ringnav-queue':corrupt}); r.byte(syms['g_memory_play'],2)
     before=r.names(); assert r.fn('ringnav_memory',r.deque([]))==-1 and r.names()==before
 r=PlaybackMachine(files); r.byte(syms['g_memory_play'],1)
-assert r.fn('ringnav_memory',r.deque([]))>=0 and r.seek==0
+assert r.fn('ringnav_memory',r.deque([]))==want
+assert r.seek==r.get(r.items(r.get(syms['mcl_pdeqplaylist']))[want]+O['REC_CUE_START'])
 r=PlaybackMachine(files); assert r.fn('ringnav_memory',r.deque([]))==-1
 # A failed index or SQL allocation must leave the snapshot and existing queue intact; the SQL's
 # fails before any query.
@@ -1559,6 +1579,15 @@ class BodyMachine(PickMachine):
         self.handlers[ps['stock_load_trampoline']]='x:loaded'; self.handlers[syms['mclStartPlayer']]='x:started'
 m=BodyMachine(); r=[e for e in m.picked(q=m.rows_of('/a/1'),at=0) if e!='body']; assert r==['go_back','loaded','started'],r
 m=BodyMachine(); r=[e for e in m.picked() if e!='body']; assert r==[],r
+# Leave the second track at 37 seconds and return through stock's player_start and mclLoadPlayList.
+m=BodyMachine(); m.handlers.pop(ps['stock_load_trampoline'])
+m.handlers[syms['mclStartPlayer']]='p:mclStartPlayer'
+m.word(O['MCL_TYPE'],0xf001); m.mock('pthread_mutex_lock@GLIBC_2.0','pthread_mutex_unlock@GLIBC_2.0')
+m.picked(q=m.other,at=0,cls=0xf001)
+assert m.names()==['/a/y','/a/z'] and m.starts==[0] and m.fn('playback_has_previous')
+m.elapsed=5
+assert m.fn('playback_restore_previous') and m.names()==['x','1'] and m.starts==[0,1] and m.seek==37
+assert not m.fn('playback_has_previous') and not m.fn('playback_restore_previous'); checks+=1
 # The return itself, through the real poll: stock's load plays the file from 0, the poll seeks back and the place stands.
 class ReturnMachine(RealKeyMachine):
     def __init__(self):

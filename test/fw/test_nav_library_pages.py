@@ -1154,6 +1154,7 @@ def test_long_songs_lists_those_over_ten_minutes_longest_first(fw, ui, song, clo
     one of exactly ten minutes is left out."""
     a, b, c = song(b'/m/a.flac', b'A', b'X'), song(b'/m/b.flac', b'B'), song(b'/m/c.flac', b'C', b'Z')
     d, e = song(b'/m/d.flac', b'D'), song(b'/m/e.flac', b'E')
+    expected = records([e, b, d, a])
     Library(fw, ui, [d, a, e, b, c])
     Files(fw, {LENGTHS: lengths((b'/m/a.flac', 700), (b'/m/b.flac', 1200), (b'/m/c.flac', LONG_SONG_S),
                                 (b'/m/d.flac', 900), (b'/m/e.flac', 1500))})
@@ -1164,7 +1165,31 @@ def test_long_songs_lists_those_over_ten_minutes_longest_first(fw, ui, song, clo
     assert ui.rows(page) == [('E', '25:00'), ('B', '20:00'), ('D', '15:00'), ('A', f'X {DOT} 11:40')]
     assert not probe.threads  # every length known
     ui.click(page, 1)
-    assert ui.played == [([e, b, d, a], 1, LIBRARY)]
+    (queue, at, kind), = ui.played
+    assert (records(queue), at, kind) == (expected, 1, LIBRARY)
+
+
+def test_long_songs_keeps_one_copy_through_a_cycle_and_a_cut(fw, ui, song, clock_text):
+    """Each slot holds its own row. The longest tracks displace earlier ones, including a short song."""
+    ui.deques = held = HeldRows(fw)
+    staging = fw.var('fw_ctx_tools_pdeq_directory', C.c_uint)
+    paths = [b'/m/%d.flac' % i for i in range(20)]
+    tracks = [song(path, id_=i + 1) for i, path in enumerate(paths)]
+    order = [*range(1, 16), 0, 19, 17]
+    seconds = {i: 900 - pos for pos, i in enumerate(order)}
+    Files(fw, {LENGTHS: lengths(*[(path, seconds.get(i, 60)) for i, path in enumerate(paths)])})
+
+    def load(*_):
+        for r in tracks: held.push(staging.value, r)
+        return len(tracks)
+    fw.mock('getAllMusic', load)
+    call(fw, 'long_songs')
+    assert held.peak == len(tracks) and held.live() == len(order)
+    ui.click(ui.top(), 16)
+    (queue, at, kind), = ui.played
+    assert (records(queue), at, kind) == (records(tracks[i] for i in order), 16, LIBRARY)
+    ui.close(ui.top())
+    assert not held.live()
 
 
 @pytest.mark.parametrize('use', ['shuffle songs', 'long songs', 'most played', 'era play all'])
@@ -1204,6 +1229,24 @@ def test_long_songs_with_none_says_so(fw, ui, song):
     assert ui.rows(ui.top()) == [('No songs over 10 minutes', None)]
     call(fw, 'long_songs')  # pressed again while it is open
     assert len(ui.windows) == 1
+
+
+class TestLongSongs(faults.NoRoom):
+    def test_no_memory_to_rank_the_songs_and_a_later_retry(self, fw, ui, song, clock_text):
+        Library(fw, ui, [song(b'/m/a.flac', b'A')])
+        Files(fw)
+        probe = Probe(fw, {b'/m/a.flac': 900})
+        call(fw, 'long_songs')
+        probe.run()
+        failed = faults.failed(fw)
+        faults.arm(fw, calloc_from=1)
+        ui.fire('ls_poll')
+        faults.arm(fw)
+        assert faults.failed(fw) == failed + 1
+        assert ui.rows(ui.top()) == [('Not enough memory', None)]
+        ui.close(ui.top())
+        call(fw, 'long_songs')
+        assert ui.rows(ui.top()) == [('A', '15:00')]
 
 
 def test_long_songs_measures_the_unknown_first_then_lists_them(fw, ui, song, clock_text):
@@ -2985,17 +3028,13 @@ def boot(fw, st, theme=None):
     st('geom').value = fw.fn('theme_geom', C.c_int, C.c_void_p)(fw.fn('theme', C.c_void_p)())
 
 
-# Minimal's set has Library icons; Classic's has none, so its Library leads with Search (library_search).
-LEADS = [(None, []), (b'1', ['Search'])]
-
-
-@pytest.mark.parametrize('theme, lead', LEADS)
-def test_the_library_s_rows_in_their_order(fw, ui, st, theme, lead):
+@pytest.mark.parametrize('theme', [None, b'1'])
+def test_the_library_s_rows_in_their_order(fw, ui, st, theme):
     boot(fw, st, theme)
     win, view = library(fw, ui)
     # Hidden stock rows keep their indices. Long Songs is omitted, Apps and Games await a card app or game.
-    assert page_rows(ui, view) == [(c, c not in ('My Fav', 'Frequent', 'Hi-Res', 'Apps', 'Games')) for c in lead + [
-        'Shuffle', 'Artist', 'Album', 'All Songs', 'Genre', 'Era', 'Playlist', 'My Fav', 'Ratings', 'Recently Added', 'Recently Played',
+    assert page_rows(ui, view) == [(c, c not in ('My Fav', 'Frequent', 'Hi-Res', 'Apps', 'Games')) for c in [
+        'Search', 'Shuffle', 'Artist', 'Album', 'All Songs', 'Genre', 'Era', 'Playlist', 'My Fav', 'Ratings', 'Recently Added', 'Recently Played',
         'Most Played', 'Frequent', 'Hi-Res', 'Apps', 'Games', 'App Store', 'Update Library']]
 
 
@@ -3156,10 +3195,10 @@ def test_a_return_to_the_library_reads_the_card_only_after_a_store_job_or_usb_st
     assert opened() == before + 2 and ('Apps', False) in page_rows(ui, view)
 
 
-@pytest.mark.parametrize('sel, shown, after', [(12, True, 13), (3, True, 3), (11, True, 12), (13, False, 12), (11, False, 11)])
+@pytest.mark.parametrize('sel, shown, after', [(13, True, 14), (3, True, 3), (12, True, 13), (14, False, 13), (12, False, 12)])
 def test_the_library_s_highlight_stays_on_its_row_as_apps_shows_or_goes(fw, ui, sel, shown, after):
     """navigation.c's load drops a live list's selection when its count changes: the index and count it keeps move
-    with Apps. Shown rows before it: Shuffle to Most Played, 11. App Store is 12 or 13,
+    with Apps. Shown rows before it: Search to Most Played, 12. App Store is 13 or 14,
     and Apps' own highlight goes to Games."""
     disk, win, view = apps_library(fw, ui, {} if shown else TAPE)
     count = len([1 for _, v in page_rows(ui, view) if v])
@@ -3207,14 +3246,14 @@ def test_favourites_opens_from_its_stock_row_after_playlists_even_with_ratings_h
 
 
 def test_every_library_hide_leaves_the_rows_that_always_show(fw, ui):
-    """Show in Library switches all off: Shuffle, Artists, Albums, Songs, Playlists and Update Library are left; stock's
+    """Show in Library switches all off: Search, Shuffle, Artists, Albums, Songs, Playlists and Update Library are left; stock's
     rows stay in the page, hidden, named for stock's click."""
     keys = ('HIDEGENRES', 'HIDEERA', 'HIDEFAV', 'HIDERATINGS', 'HIDEADDED', 'HIDERECENT', 'HIDEPLAYED', 'HIDEHIRES', 'HIDELONG',
             'HIDEPODCASTS', 'HIDEAUDIOBOOKS', 'HIDEAPPS', 'HIDEGAMES', 'HIDESTORE', 'HIDESCROBBLES')
     win, view = library(fw, ui, folders=['/mnt/mmc/Podcasts', '/mnt/mmc/Audiobooks'], token=b'x',
                         files={**TAPE, **BLOCKS}, **{k: b'1' for k in keys})
     rows = page_rows(ui, view)
-    assert [c for c, shown in rows if shown] == ['Shuffle', 'Artist', 'Album', 'All Songs', 'Playlist', 'Update Library']
+    assert [c for c, shown in rows if shown] == ['Search', 'Shuffle', 'Artist', 'Album', 'All Songs', 'Playlist', 'Update Library']
     assert sorted(c for c, _ in rows if c in LIBRARY_STOCK) == sorted(LIBRARY_STOCK)
     names = {row_text(ui, i): ui.name[ui.kids[i][0]] for i in ui.kids[view] if row_text(ui, i) in LIBRARY_STOCK}
     assert names['Genre'] == '4' and names['Playlist'] == '10'
@@ -3247,7 +3286,6 @@ def test_a_library_that_is_not_stock_s_is_left(fw, ui):
 
 def test_classic_s_library_leads_with_search_and_drops_its_icons(fw, ui, st):
     boot(fw, st, b'1')
-    assert fw.fn('library_search', C.c_int)() == 1  # Classic's set has no Library icons
     win, view = library(fw, ui)
     assert page_rows(ui, view)[:2] == [('Search', True), ('Shuffle', True)]
     images = [w for item in ui.kids[view] for w in ui.subtree(item) if ui.kind[w] == 'image_create']
@@ -3258,9 +3296,9 @@ def test_classic_s_library_leads_with_search_and_drops_its_icons(fw, ui, st):
     assert [fn for w, e, fn, _ in ui.handlers if w == search and e == EVT_CLICK] == [C.cast(fw.lib.stock_search, C.c_void_p).value]
 
 
-@pytest.mark.parametrize('theme, lead', LEADS)
+@pytest.mark.parametrize('theme', [None, b'1'])
 @in_fork
-def test_home_s_library_list_is_the_library_s_rows(fw, ui, st, theme, lead):
+def test_home_s_library_list_is_the_library_s_rows(fw, ui, st, theme):
     log = (C.c_long * 3)()
     stock_stub(O['LOCALMUSIC_BG'], 0, log)
     boot(fw, st, theme)
@@ -3268,7 +3306,7 @@ def test_home_s_library_list_is_the_library_s_rows(fw, ui, st, theme, lead):
     win, view = stock_page(ui, 'scroll_view_localmusic', *[(c, None, str(i)) for i, c in enumerate(LIBRARY_STOCK)])
     fw.fn('library_rows', None, C.c_void_p)(win)
     rows = [c for c, _ in page_rows(ui, view)]
-    assert page_rows(ui, view) == page_rows(ui, page) and rows[:len(lead) + 2] == lead + ['Shuffle', 'Artist']
+    assert page_rows(ui, view) == page_rows(ui, page) and rows[:3] == ['Search', 'Shuffle', 'Artist']
     assert ('My Fav', True) in page_rows(ui, view)
     assert rows[-4:] == ['Long Songs', 'Apps', 'App Store', 'Update Library'] and ('Apps', True) in page_rows(ui, view)
     assert log[0] == win  # its play gif's timer stopped, as the page's background does

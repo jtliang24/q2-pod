@@ -6,6 +6,14 @@
 
 **The Q2 is frozen or won't start.** Connect it to the charger. Hold Centre for 15 seconds, past the shutdown prompt. In Rockbox, hold Play/Pause instead. If it still won't start, follow [Shanling recovery](../README.md#restoring-stock-firmware).
 
+**The Q2 won't charge, or the battery drops while it's plugged in.** Reset the power controller (PMIC). This isn't the 15-second hold above:
+
+1. Unplug the charger.
+2. Shut the Q2 down and wait until it's fully off.
+3. Hold Centre while you plug the charger in. Don't plug it in first.
+
+The reset needs some charge left in the battery. If the battery is empty and the Q2 keeps restarting on the charger, use the `recovery-update` folder from [Shanling recovery](../README.md#restoring-stock-firmware), then charge it before you install Q2 Pod again.
+
 **The update won't install.** On your computer, open the card. You should see `update.tar` alongside the folders. Leave it packed. Eject the card, unplug the cable and select **System settings → System Update → TF card update**. Leave the card in until the player restarts. Check **System settings → About → CFW. Version**.
 
 **“Memory is not enough” during TF card update.** [Stock V1.32 showed this on a nearly empty 2 TB card](https://github.com/DiamondBond/q2-pod/issues/937). The updater checks for about 100 MB free and can show this message if it can't read the free space. With USB unplugged, check **Card Capacity** and **Remaining** under **System settings → About**. If the figures look wrong, [back up and check the card](setup.md#check-the-card).
@@ -16,7 +24,7 @@ If the error persists, try the [install steps](setup.md#1-install-q2-pod) with a
 
 ## Music and artwork
 
-**My music is on the card but missing from Songs.** Look in **Folder** first. If the files are there, run **Library → Update Library → Scan music now**. A large card can show **No.0** while the player reads the folders. If the scan finishes and a whole folder is missing, check it and its parent folders for [`database.ignore`](library.md). If changed tags still don't appear, try **Update Library → Full scan**.
+**My music is on the card but missing from Songs.** Look in **Folder** first. If the files are there, run **Library → Update Library → Scan music now**. On a large card, the first scan may show **Reading folders…** for a while before it counts songs. If the scan finishes and a whole folder is missing, check it and its parent folders for [`database.ignore`](library.md). If changed tags still don't appear, try **Update Library → Full scan**.
 
 **One album appears twice.** Check that the tracks have the same Album and Album Artist tags. [Correct the tags](https://diamondbond.github.io/q2-pod/guide/#tagging), then scan again.
 

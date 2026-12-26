@@ -1311,7 +1311,7 @@ class QueueMachine(Machine):
         super().__init__()
         self.deqs={}; self.toasts=[]; self.sent=[]; self.picks=[]; self.airplay=0
         self.imports=[]; self.import_ret=1; self.m3u_files=[]; self.uncreated=set(); self.on_toast=None; self.on_open=None
-        for n in ('_create_deque','deque_init','deque_init_copy','deque_size','deque_at','_deque_push_back',
+        for n in ('_create_deque','deque_init','deque_init_copy','deque_size','deque_at','_deque_push_back','_deque_push_front',
                   'deque_assign','deque_clear','deque_destroy','deque_pop_back','send@GLIBC_2.0','window_manager_get_input_device_status',
                   'navigator_to','navigator_to_with_context','window_close','widget_on','widget_destroy_children',
                   'getMusicByAlbum','getMusicByAlbumAndSonger','getMusicByAlbumAndAlbumSonger','toolsLoadDirectory',
@@ -1382,6 +1382,7 @@ class QueueMachine(Machine):
         elif name=='deque_size': ret=len(self.items(a))
         elif name=='deque_at': ret=self.items(a)[b]
         elif name=='_deque_push_back': self.items(a).append(self.copy(self.deqs[a][0],b))
+        elif name=='_deque_push_front': self.items(a).insert(0,self.copy(self.deqs[a][0],b))
         elif name=='deque_destroy': del self.deqs[a]
         elif name=='deque_pop_back': self.items(a).pop()
         elif name=='send@GLIBC_2.0': self.sent.append((a,bytes(u.mem_read(b,c)),c,d)); ret=c
@@ -3538,13 +3539,14 @@ class LandMachine(FlipMachine):
                 place(self,self.np,0,0 if self.full else 26,375,320 if self.full else 294)
                 place(self,self.page,0,26,375,294)
                 self.bar=self.node('window','system_bar'); self.word(syms['system_bar'],self.bar); place(self,self.bar,0,0,375,26)
-                # Let Now Playing record the open layout as it does on the player.
-                init=HOOKS['playing_page_init'][0]; self.handlers[init+12]='stock_playing'
-                assert self.nested(init,self.np,ctx,0,0)==0
+            # Bind the layout and the playing track's artwork as on the player.
+            init=HOOKS['playing_page_init'][0]; self.handlers[init+12]='stock_playing'
+            assert self.nested(init,self.np,ctx,0,0)==0
         return ret
 def land_click(full=None):
     m=classic_light_new(LandMachine) if full is None else built_with(LandMachine,{'THEME':'1','LIGHT':'1','CLASSIC_NP':'1' if full else '17'})
     m.full=full; m.stock_load=1; m.open(); flip_click(m); m.advance(300); view=m.find('scroll_view'); r=m.nodes[view]['children'][1]
+    m.byte(syms['g_playcover_type'],3); m.u.mem_write(syms['g_lastcover_url'],b'/p/T2\0')  # no picture, use the album's
     f,ctx=m.handler(r,O['EVT_CLICK']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); assert not m.plays
     return m
 def landing(m): return m.call(address=payload_syms['coverflow_landing'],args=(0,0,0,0),gap=0)
@@ -3924,10 +3926,10 @@ class ShuffleMachine(CoverflowMachine):
         self.calls.append(('toolsQueryDbTable' if address==syms['toolsQueryDbTable'] else 'dbquery',a,b,c))
         self.returns(len(rows),clobber=True); return True
 
-def shuffle_note(m,row=0):  # row: Shuffle's (Classic's Library has Search first)
+def shuffle_note(m):  # Search comes first in every Library
     view=m.node('scroll_view','scroll_view_localmusic',[m.node('list_item') for _ in range(11)]); m.top=m.node('window','localmusic_page',[view])
     assert m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0)==0
-    f,ctx=m.handler(m.nodes[m.nodes[view]['children'][row]]['children'][0],O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+    f,ctx=m.handler(m.nodes[m.nodes[view]['children'][1]]['children'][0],O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
     note=m.nodes[m.top]['children'][-1]; assert m.nodes[note]['text']=='Albums and folders take a moment to shuffle' and m.nodes[note]['style:normal:font_size']==16
     return note
 
@@ -4220,6 +4222,7 @@ class CardMachine(DepthMachine):
         elif name=='sendto':
             sp=u.reg_read(UC_MIPS_REG_SP); to=self.get(sp+16)
             self.sent.append((a,bytes(self.u.mem_read(b,c)).decode('latin1'),c,d,self.get(to)&0xffff,self.text(to+2),self.get(sp+20)))
+            ret=c  # sendto returns the number of bytes accepted
         elif name=='canvas_draw_text':
             sp=u.reg_read(UC_MIPS_REG_SP)
             self.lines.append((''.join(chr(self.get(b+4*j)) for j in range(c)),signed(d),signed(self.get(sp+16)),
@@ -5075,13 +5078,20 @@ def warmed(c,k=3400):
     i=(k-2000)//100; g,b=[137,142,146,151,155,159,163,167,170,174,177,180,184,187,190,193,195,198,201,203,206,208,211,213,215,218,220,222,224,226,228][i],[14,27,39,50,61,70,79,87,95,103,110,117,123,129,135,141,146,151,157,161,166,171,175,179,183,187,191,195,199,202,206][i]
     return 0xf7000000|c&0xff0000|((c>>8&255)*g+127)//255<<8|((c&255)*b+127)//255
 
-def sleep_page(boot):
-    m,sels,ok,slide=time_page('sleepshutdown_page'); boot(m); sw=m.node('image','img_switch',image='switch_off'); fields_=m.node('view','view_sleep',[slide,ok],visible=0)
-    m.top=m.node('window','sleepshutdown_page',[m.node('view','view_navbar',[sw],visible=0),fields_]); m.word(m.top+O['W_PARENT'],m.wm); m.nodes[m.wm]={'children':[m.top]}
-    m.handlers[int(manifest['patch_symbols']['stock_sleeptimer_trampoline'],16)]='stock_sleeptimer'
-    m.mock('button_create','hscroll_label_create','widget_use_style','set_hscroll_label_attribute','widget_set_name','widget_on')
-    assert m.call(address=HOOKS['systemset_sleepshutdown_page_init'][0],args=(m.top,0,0,0),gap=0)==0 and m.calls[0][0]=='stock_sleeptimer'
-    return m,sw,fields_,ok
+def sleep_page(boot, last=30, left=0):
+    m=CoverflowMachine(); boot(m)
+    m.config['SLEEPMIN']=str(last)
+    m.byte(syms['g_sleepflag'],int(left>0)); m.word(syms['g_sleep_time'],left)
+    path='../classic-light_sleepshutdown_page.bin' if boot is classic_light_on else 'systemset/sleepshutdown_page.bin'
+    m.top=asset_tree(m,path); m.nodes[m.wm]={'children':[m.top]}
+    nav=named(m,m.top,'view_navbar')
+    m.mock('widget_set_enable','widget_set_visible','widget_set_name','widget_set_text_utf8','widget_use_style',
+           'hscroll_label_create','list_item_create','image_create','set_hscroll_label_attribute','navigator_back')
+    m.on_click=lambda w,e: m.nested(m.handler(w,O['EVT_CLICK'])[0],m.handler(w,O['EVT_CLICK'])[1],e)
+    assert m.call(address=HOOKS['systemset_sleepshutdown_page_init'][0],args=(m.top,0,0,0),gap=0)==0
+    assert m.nodes[nav]['enable'] and m.nodes[nav]['visible']
+    view=m.nodes[named(m,m.top,'_sleep_list')]['children'][0]
+    return m,view,named(m,m.top,'view_sleep')
 
 def hand_tip(m,x,y): return [b for b in m.bands if b[3]==1 and b[4]&0xffffff==0xffffff and b[0]<=x+1 and b[0]+b[2]>=x-1 and abs(b[1]-y)<=1]
 def screen_box(m,w):
@@ -5529,7 +5539,8 @@ def shows_empty(m,bar,message,name): assert message in [n.get('text') for n in m
 def empty_row(m):  # Local Music's row, opened
     view=m.node('scroll_view','scroll_view_localmusic',[m.node('list_item') for _ in range(11)]); m.top=m.node('window','localmusic_page',[view])
     assert m.call(address=HOOKS['localmusic_page_init'][0],args=(m.top,5,0,0),gap=0,count=5_000_000)==0
-    f,ctx=m.handler(m.nodes[m.nodes[view]['children'][11]]['children'][0],O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0; m.page=m.top
+    row,=(r for r in m.nodes[view]['children'] if m.nodes[r]['children'] and row_text(m,r)=='Most Played')
+    f,ctx=m.handler(m.nodes[row]['children'][0],O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0; m.page=m.top
 
 class EqOutputMachine(BtLinkMachine):
     def __init__(self,links=(),way=0,headset=0,po=0,bal=0,on=1):

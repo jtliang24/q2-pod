@@ -93,14 +93,15 @@ int context_id(const char *name) {
     return -1;
 }
 
-/* One rule for list ends: every list of two rows or more carries over after the pause, but a
+/* Every list of two rows or more carries over after the pause, but a
  * confirm's buttons (BUTTONS) and a list that loads more at its end (MORE), where the next rows
- * are still to come. By the top window's name, not m->ctx: a dynamic page (the hold menu) has no
- * memory context. */
+ * are still to come. Search carries over to the next tab even with a single row. By the top
+ * window's name, not m->ctx: a dynamic page (the hold menu) has no memory context. */
 static int ring_list(const menu_t *m) {
     widget_t *top = window_manager_get_top_window(window_manager());
     int ctx = context_id(top ? widget_get_prop_str(top, "name", (void *)0) : (void *)0);
-    return m->w && ctx >= 0 && !(contexts[ctx].flags & (BUTTONS | MORE)) && m->rows >= 2;
+    return m->w && ctx >= 0 && !(contexts[ctx].flags & (BUTTONS | MORE)) &&
+           (m->rows >= 2 || (st.search_tabs && window_of(st.search_tabs) == top));
 }
 
 /* The view kinds load() actually navigates: a vertical scroll view, a table client, a slide
@@ -3145,7 +3146,10 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
     if (qs_own() && P(canvas, CANVAS_LCD) &&
         !tk_strcmp(widget_get_prop_str(w, "name", ""), QUICK_NAME))
         quick_page(w, canvas);
-    if (w == st.msg_win || w == st.usb_win) msg_paint(w, canvas);
+    if (w == st.msg_win || w == st.usb_win)
+        msg_paint(w, canvas);
+    else if (*(volatile char *)SCAN_WHOLE == 1 && !*(volatile int *)SCAN_DONE)
+        msg_initial(w);
     if (w == st.search_win) search_paint(w, canvas);
     if (w && w == st.pl_box) pl_box_paint(w, canvas);
     if (w == st.t9_page && P(canvas, CANVAS_LCD)) {
@@ -3429,6 +3433,7 @@ int ringnav_dispatch(widget_t *target, event_t *event) {
 #if M1PLUS
         if (st.lp_swallow) return STOP; /* the release of a long press that opened a menu */
 #endif
+        if (kb_wheel_win) kb_tap(target);
         if (!M1PLUS && kb_hangul_click(target)) return STOP;
         for (widget_t *w = target; w; w = P(w, W_PARENT))
             if (widget_get_prop_int(w, PULL_SUPPRESS, 0)) return STOP;
@@ -3488,6 +3493,12 @@ int compact_now_playing(void) {
     fx_cancel();
     if (usable() && top && !window_manager_is_animating(wm)) {
         if (top == kb_wheel_win) return kb_wheel_exit(), 0;
+        /* Close the DSP Panel before routing the hold. Its destroy handler releases comparison. */
+        if (sound_panel_page(top)) {
+            if (window_manager_close_window_force(wm, top)) return 0;
+            top = window_manager_get_top_window(wm);
+            if (!top) return 0;
+        }
         const char *name = widget_get_prop_str(top, "name", "");
         if (!tk_strcmp(name, "statusbar_dialog")) {
             if (!dialog_quit(top, 0)) st.qs_hold = (unsigned)time_now_ms(); /* not one refused */
@@ -3698,7 +3709,7 @@ static int home_hold(widget_t *top) {
     widget_t *row = cur >= 0 ? g_menu.at[cur] : 0;
     return row && home_hold_row(row);
 }
-/* The DSP Panel takes Centre on EQ. Other holds here are Play/Pause. On
+/* The DSP Panel takes Centre on EQ and Smart Width. Other holds here are Play/Pause. On
  * Home it opens Cover Flow's settings or Update Library, on a card app's row its hold op
  * (addon_hold: a Deezer list downloaded whole), in Quick Settings the wheel's brightness/volume
  * switch, on View Queue's shuffle list Play Next (un_hold), on a Ratings list's row Shuffle
@@ -3928,12 +3939,13 @@ int search_key(unsigned key) {
 /* These pages get first refusal before the stock key-up filter. */
 static int priority_key(unsigned key) {
     widget_t *front = window_manager_get_top_window(window_manager());
-    if (front && front == kb_wheel_win && usable() &&
-        (key == KEY_PLAY ||
-         (key == KEY_RETURN && !*(volatile unsigned char *)RETURN_RELEASE_LATCH)))
-        return kb_wheel_key(key), STOP;
+    if (front && front == kb_wheel_win && usable() && key == KEY_RETURN &&
+        !*(volatile unsigned char *)RETURN_RELEASE_LATCH)
+        return kb_wheel_exit(), STOP;
     if (usable() && field_key(front, key)) return STOP;      /* before stock's track skip */
     if (usable() && store_tabs_key(front, key)) return STOP; /* the App Store's and Era's tabs */
+    if ((key == KEY_BACK_BTN || key == KEY_FWD_BTN) && usable() && search_controls(front, key))
+        return STOP;
     /* The restart toast's msginfo_dialog stops Previous and Next itself (0x49b948), for its 2 s of
      * the 3 s: the same key goes on. ponytail: the toast stays up its time; another key is still
      * stopped. */
@@ -4265,6 +4277,7 @@ static int wheel_move(widget_t *top, widget_t *w, int cur, int dir, unsigned now
         if (next == 0 || next == g_menu.rows - 1) drop_wheel();
         if (next == id) {
             if (!wheel_wrap(w, id, dir, now)) return STOP;
+            if (search_controls(top, dir > 0 ? KEY_NEXT : KEY_PREV)) return STOP;
             next = dir > 0 ? 0 : g_menu.rows - 1;
         }
         st.edge_id = -1; /* left the end: the next boundary detent bumps again */
@@ -4342,7 +4355,9 @@ int ringnav(void *ctx, event_t *event) {
     if (!dir) coverflow_wheel_land(); /* Centre opens the album the caption names */
     widget_t *w = surface_under(top, (void *)0, (void *)0, dir != 0);
     if (!is_home(top, w) || w != st.home_surface) st.home_surface = (void *)0;
-    if (!w || !load(&g_menu, w, 1)) {
+    int loaded = w && load(&g_menu, w, 1);
+    if ((!loaded || !g_menu.n) && search_controls(top, key)) return STOP;
+    if (!loaded) {
         drop_input();
         return dir ? hold_wheel(ctx, event, dir) : result;
     }

@@ -69,7 +69,8 @@ enum {
     QA_START_RANGE,
     QA_ADD_RANGE,
     QA_CANCEL_RANGE,
-    QA_RANDOM_ALBUM
+    QA_RANDOM_ALBUM,
+    QA_RESTORE_QUEUE
 };
 #define QA_CHOICE 100 /* a choice's row 0 (qm_open), past every QA_* */
 
@@ -277,15 +278,16 @@ void *qm_collect(void *r) {
     return add;
 }
 
+void queue_force(int at) {
+    /* Stock Shuffle's only: advanced Shuffle Songs (also MCL_MODE 2) plays its own order. */
+    st.qm_forced = at >= 0 && MCL(MCL_MODE) == 2 && !playback_option(0) ? at + 1 : 0;
+    if (at >= 0) st.qm_forced_hash = rec_hash(deque_at(P(mcl_pdeqplaylist, 0), (unsigned)at));
+}
 /* Insert at pos+1 or append; playback_queue_insert keeps every queue index right. Shuffle picks at
  * random, so the first inserted track is forced once (ringnav_shuffle). */
 void qm_insert(void *queue, void *add, int next) {
     unsigned at = playback_queue_insert(queue, add, next);
-    if (next) {
-        /* stock Shuffle's only: advanced Shuffle Songs (also MCL_MODE 2) plays its own order */
-        st.qm_forced = MCL(MCL_MODE) == 2 && !playback_option(0) ? at + 1 : 0;
-        st.qm_forced_hash = rec_hash(deque_at(queue, at));
-    }
+    if (next) queue_force((int)at);
 }
 
 static int qm_apply(void *add, int next) {
@@ -298,6 +300,7 @@ static int qm_apply(void *add, int next) {
     if (n && !size) { /* loads without starting playback; only a real folder is class 1 */
         if (album) album_memory(deque_at(add, 0));
         mclLoadPlayList(add, 0, qm.qm_kind == QM_FOLDER ? 1 : album ? 0xff10 : (int)qm.qm_cls);
+        playback_added();
     } else if (n)
         qm_insert(queue, add, next);
     return n != 0;
@@ -479,6 +482,9 @@ static int qm_run(const void *unused) {
         chapters_open(r);
     } else if (r && a == QA_SAVE_QUEUE) {
         playlist_save_queue(qm.qm_queue);
+    } else if (r && a == QA_RESTORE_QUEUE) {
+        if (!check_forbid_play_no_headset(0) && !playback_restore_previous())
+            toast(tr("Could not restore previous queue"));
     } else if (r && a == QA_QUEUE) {
         /* The Shuffle button draws one song at a time. Show its history and held next song
          * without starting a new shuffle or consuming a Play Next pick. */
@@ -866,6 +872,7 @@ static int qm_open(const void *info) {
         if (chapter_file(r)) acts[n++] = QA_CHAPTERS;
         acts[n++] = QA_QUEUE;
         acts[n++] = QA_SAVE_QUEUE;
+        if (playback_has_previous()) acts[n++] = QA_RESTORE_QUEUE;
     }
     if (!song) acts[n++] = QA_SHUFFLE;
     if (song) acts[n++] = checkFavExist(r) ? QA_UNFAV : QA_FAV;
@@ -942,7 +949,8 @@ static int qm_open(const void *info) {
                                         N_("Start Selection"),
                                         N_("Add Selection to Playlist"),
                                         N_("Cancel Selection"),
-                                        N_("Random Album") };
+                                        N_("Random Album"),
+                                        N_("Restore Previous Queue") };
     char rated[128];
     /* stock sortselect row styles */
     int painted = own_hold(), pitch = painted ? theme()->page_row : QM_ROW;

@@ -380,7 +380,6 @@ int ipod_home(void) { return home_mode; }
 int home_lib_on(void) { return 1; }
 int row_preview_on(void) { return 1; }
 int show_q2pod(void) { return 1; }
-int library_search(void) { return 1; }
 void library_rows(void *list) {}
 int addon_apps_sync(void *win, void *event) { return 0; }
 void home_app_rows(void *list, int target, int previous) {}
@@ -1941,10 +1940,16 @@ static void classic_light_shelf(void) {
     const unsigned *centre = ring[3];
     ring[3] = waves;
     coverflow_render(g, PITCH, 0, ring);
-    ring[3] = centre;
     int repeats = 0;
     for (int i = 0; i < 140; ++i) repeats += G(40 + i, 120) == G(41 + i, 120) || G(100, 50 + i) == G(100, 51 + i);
     assert(repeats <= 3);
+    /* A tick before the centre stops it is already on the shelf's pixel grid.
+       A rounded-down horizon used to blend two rows until draw_posed took over. */
+    cf_back_test(1, cb->land_back_at + cb->land_back_ms - 16, 20, 30);
+    coverflow_render(g, PITCH, 0, ring);
+    for (int y = 0; y < 160; ++y) for (int x = 0; x < 160; ++x)
+        assert(G(CF_CX - 80 + x, top + y) == waves[160 * x + y]);
+    ring[3] = centre;
     cf_back_test(1, 550, 20, 30);
     memcpy(g, f, sizeof g), coverflow_render(g, PITCH, 0, ring); /* f's guard pixels */
     assert(memcmp(f, g, sizeof f));
@@ -8295,7 +8300,7 @@ static void unknown_resume(void) {
    the landed art then stays over Now Playing's own until that is this song's (np_art_ready), land_hold at most.
    The fixture's Classic has none (cf.land_ms 0); these switch on the shipped values. */
 int coverflow_landing(void), coverflow_turning(void);
-void coverflow_slant(void *, void *, unsigned);
+void coverflow_slant(void *, void *, unsigned), coverflow_slant_close(void);
 int cf_decode(const char *, unsigned *, int, unsigned);
 static int land_canvas[32];
 static char land_lcd[0x200];
@@ -8320,7 +8325,7 @@ static void land_setup(int on) { /* on, then off again as it was */
         t->painter[PAINT_PAGES] = was[0], t->font[ROLE_TITLE] = was[1], classic = was[2], square_art = was[3];
         offline_ok = was[4], moves_ok = was[5], pressed = (unsigned)was[6];
     }
-    alpha_ok = np_opens = on;
+    alpha_ok = np_opens = np_ready = on; /* by default the player has answered without a picture */
     land_values(on);
     if (on) {
         for (int i = 0; i < 320 * 375; ++i) offline[i] = 0xff302010u; /* the panel as stock paints it */
@@ -8433,7 +8438,8 @@ static void land_lifecycle(void) {
     assert(moves == 1 && !memcmp(moved[0][0], ((int[]){ 16, 22, 178, 218 }), 16));
     assert(!memcmp(moved[0][1], ((int[]){ 0, 0, 178, 218 }), 16) && fills == 1 && fill[0].w == 178);
     moves = 0;
-    /* The player's cover written but Now Playing's art not this song's yet: held. Then it is: handed over. */
+    /* The player's file changed. Hold until Now Playing has loaded it. */
+    np_ready = 0;
     snprintf(shim_lastcover, sizeof shim_lastcover, "%s", paths[1]);
     clock_ms = 1950;
     assert(tick(0) == 8 && coverflow_landing());
@@ -8442,17 +8448,18 @@ static void land_lifecycle(void) {
     land_gone_all(panel);
     assert(navs == 1 && land_paint_now() == 0);
     np_ready = 0;
-    /* A click after: a landing again. Nothing arrives: handed over land_hold after the landing. */
+    /* Nothing arrives. Keep the panel until land_hold from the first paint, then
+       release the whole frame without ever enlarging the album thumbnail. */
     row->click(row->ctx, 0);
     press = timer_fn, nav_ms = 0;
     clock_ms = 2000, press(0), tick = timer_fn;
     land_paint_now();
-    land_run(tick, 2600);
-    clock_ms = 4599;
-    assert(tick(0) == 8);
-    clock_ms = 4600;
-    assert(tick(0) == 0);
+    assert(land_run(tick, 3999) == 8 && land_back && coverflow_turning());
+    assert(land_paint_now() == 1 && drawn_opaque && shown[120 * CF_VIEW_W + PANEL_X + 5] == 0xff102030u);
+    clock_ms = 4000;
+    assert(tick(0) == 0 && invalidated == np_win && invalid_whole);
     land_gone_all(panel);
+    np_ready = 1;
     /* Now Playing destroyed mid-motion, and mid-hold: it ends, the covers drawn again; another window's goes by. */
     for (int k = 0; k < 2; ++k) {
         row->click(row->ctx, 0);
@@ -8573,6 +8580,7 @@ static void land_clock(void) {
     assert(land_run(tick, end - 1) == 8 && coverflow_turning());
     clock_ms = end;
     assert(!coverflow_turning() && tick(0) == 0 && timer_fn == tick && timer_ms == 50 && coverflow_landing());
+    np_ready = 0;
     clock_ms = end + 1999; /* the hold's 50 ms ticks are never slid: land_hold from the end */
     assert(tick(0) == 8 && coverflow_landing());
     clock_ms = end + 2000;
@@ -8798,7 +8806,6 @@ static void centred_landing(void) {
         /* handed over as Left's: to its own art once that is this song's */
         np_ready = 1, clock_ms += 50;
         assert(tick(0) == 0 && invalidated == np_art);
-        np_ready = 0;
         land_gone_all(panel);
         fills = 0, coverflow_paint(np_art, land_canvas);
         assert(!fills); /* and its paint its own again */
@@ -8883,15 +8890,16 @@ static void centred_closed(void) {
     wm_n = 0, *(void **)system_bar = 0, np_ready = 0, np_close = 0, timer_fn = 0;
     centred_off();
 }
-/* Left and both sizes of Centred: the player's image arrives during the motion.
+/* Left and both sizes of Centred: the player's image arrives late.
    One-pixel stripes across its middle; the upper right and lower left must not trade places. */
 static void player_flights(void) {
+    static unsigned left[NP_IPOD_ART * (NP_IPOD_ART + 40)];
     land_setup(1);
     cf_style_t *c = &shim_themes[1].cf;
     c->land_back_ms = shipped.land_back_ms, c->land_back_at = shipped.land_back_at;
     c->land_back_step = shipped.land_back_step, c->land_back_out = shipped.land_back_out;
-    for (int k = 0; k < 4; ++k) {
-        int flat = k != 0, full = k == 1, fail = k == 3, n = flat ? (full ? NP_CENT_ART : 187) : NP_IPOD_ART;
+    for (int k = 0; k < 6; ++k) {
+        int flat = k > 0 && k < 4, full = k == 1, fail = k >= 3, n = flat ? (full ? NP_CENT_ART : 187) : NP_IPOD_ART;
         widget *panel = land_panel("Folder"), *row = row_under(panel, 0);
         if (flat) centred_page(full, n);
         back_bar = placed(make(0, "view"), 0, 0, 375, 26);
@@ -8907,24 +8915,40 @@ static void player_flights(void) {
                                               x < player_side / 3 ? 0xffff0000u : x % 2 ? ~0u : 0xff000000u;
         image_base_set_image(np_art, "player.jpg");
         land_paint_now();
-        assert(land_run(tick, 1240) == 8 && land_tex && !player_reads); /* not this track's yet */
-        np_ready = 1, calloc_fail = fail;
+        assert(land_run(tick, 1240) == 8 && land_back && land_tex && !player_reads);
+        /* Left needs 647 KiB over the 16 MiB reserve for the frame and its
+           temporary texture. A KiB short, don't even load the player's bitmap. */
+        int low = k == 5;
+        if (!flat) mem_kb = 16384 + 647 - low;
+        np_ready = 1, calloc_fail = fail && !low;
+        assert(tick(0) == 8 && land_ends_at(1240 + shipped.land_ms));
         assert(land_run(tick, 1490) == 8 && !land_back);
         calloc_fail = 0;
-        assert(player_reads == 1 && !!player_tex == !fail && !!land_tex == fail);
-        if (!fail) assert(((unsigned *)player_tex)[n - 1] == 0xffff0000u &&
-                          ((unsigned *)player_tex)[(n - 1) * n] == 0xff0000ffu);
-        /* Left halves the player's 356 px image, averaging the stripes. */
-        if (!flat) assert(((unsigned *)player_tex)[n * n - 1] == 0xff7f7f7fu);
-        assert(land_run(tick, 1600) == 0);
+        assert(player_reads == !low && !!player_tex == !fail && !!land_tex == fail);
+        if (!fail) {
+            /* The last moving frame must already show Now Playing's fine lines.
+               Left's slant samples them in perspective and settles a few ticks earlier. */
+            if (!flat) slant_render(left, n, n, n + 40, player_art, 2 * n, scheme()->paper & 255);
+            const unsigned *still = flat ? player_art : left;
+            for (int before = flat ? 8 : 56; before > 0; before -= 16) {
+                assert(land_run(tick, 1240 + shipped.land_ms - before) == 8 && land_paint_now() == 1);
+                int edge = before > 8; /* partial coverage until the last tick */
+                for (int j = 12; j < n - 12; ++j) {
+                    const unsigned *row = shown + (np_art_box[1] + j) * 375 + np_art_box[0];
+                    assert(!memcmp(row + edge, still + j * n + edge, (n - 2 * edge) * 4));
+                }
+            }
+        }
+        assert(land_run(tick, 1240 + shipped.land_ms) == 0);
         clock_ms += 50;
         if (fail) assert(!tick(0)); /* the usual hold with the small picture */
-        assert(!coverflow_landing() && !player_tex && !land_tex && player_reads == 1);
+        assert(!coverflow_landing() && !player_tex && !land_tex && player_reads == !low);
         wm_stack[0] = page, wm_stack[1] = np_win, wm_n = 2, timer_fn = 0;
-        if (fail) mem_kb = 1;
+        if (fail && !low) mem_kb = 1;
         np_close(np_close_ctx, 0);
+        coverflow_slant_close(); /* np_gone: Return must own the pixels it still needs */
         mem_kb = ~0u, top_window = page;
-        assert(timer_fn && !!player_tex == !fail && player_reads == 2u - fail);
+        assert(timer_fn && !!player_tex == !fail && player_reads == 2u - fail - low);
         back_screen(full);
         if (!fail) {
             int x = np_art_box[0], y = np_art_box[1] + (full ? 0 : 26);
@@ -8932,6 +8956,8 @@ static void player_flights(void) {
             assert(screen[(y + n / 2) * 375 + x + n / 5] == 0xff0000ffu);
             if (flat) for (int i = n / 2; i < n - 4; ++i)
                 assert(screen[(y + n / 2) * 375 + x + i] == (i % 2 ? ~0u : 0xff000000u));
+            if (!flat) for (int j = 12; j < n - 12; ++j) for (int i = 0; i < n; ++i)
+                assert(screen[(y + j) * 375 + x + i] == texel(left[j * n + i]));
             if (full) assert(screen[18 * 375 + 187] == 0xffff0000u);
         }
         clock_ms += 610;

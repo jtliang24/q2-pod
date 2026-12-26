@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
 Q2_TAR_SHA = '3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66'  # the update.tar in the ZIP, alone
-VERSION = '2.1.0'  # major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.1.1'  # major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'DiamondBond/q2-pod'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -32,7 +32,7 @@ def dev_tag(number):
     for _ in range(3): n, d = divmod(n, 36); digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[d] + digits
     return 'V' + digits + 'i'
 BASE = 0xb00000
-SCRATCH = 0xc10000  # 1,088 KiB of payload text below it, as in patch/link.ld
+SCRATCH = 0xc20000  # 1,152 KiB of payload text below it, as in patch/link.ld
 SCRATCH_MAX = 0x40000  # the most its state may fill, 256 KB: the segment is demo's last, the heap after it
 ROOTFS_FREE_MIN = 1 << 19  # bytes of stock's rootfs size a build must leave unused, 512 KiB (docs/building.md, Free space)
 RING_STEP = 48
@@ -176,7 +176,7 @@ HOOKS = {
     'search_load_results': (0x49caa4, 'ringnav_search_query', 'search_query'),
     'search_dialog_on_foreground': (0x49faa4, 'ringnav_search_foreground', 'search_foreground'),
     'search_run_query': (0x49fde8, 'ringnav_search_confirm', 'search_confirm'),
-    # The sleep timer's switch as a row, under a set that hides its toolbar (settings.c)
+    # Sleep Timer's presets and its Custom fields (sleep_row.c)
     'systemset_sleepshutdown_page_init': (0x4d18c4, 'ringnav_sleeptimer', 'sleeptimer'),
     # Classic's Set Date and Set Time: the title and the selectors' changes, after stock's init (clock.c)
     'systemset_manualtime_page_init': (0x4cc93c, 'ringnav_manualtime', 'manualtime'),
@@ -513,6 +513,8 @@ WHEEL_LOG_HOOK = (b'        # card folder .$1\'s binary $2 in demo\'s place, its
                   b'            mv -f $w $w.m && cat $w.m >> $c && sync && rm -f $w.m\n'
                   b'        ) &\n'
                   b'        # card folder .$1\'s binary $2 in demo\'s place, its log $2.log beside it\n')
+BLUEALSA_APLAY = 'usr/bin/bluealsa-aplay'
+BT_RECEIVE_BYTES = 128 * 1024  # aic_dma.c's maximum PCM buffer, zero-filled on demand
 BLUEALSA = 'usr/bin/bluealsa'
 # Its launcher: keep the A2DP transport open 5 s after hciplayer closes the PCM (a stop, a skip, a cold start), so
 # a track change doesn't restart the stream (true-wireless buds started one ear first).
@@ -943,6 +945,7 @@ LISTING_SUFFIXES = ((0x5d8908, 0x5d8bd0, 0x5d8eb4), (0x5da668, 0x5da924, 0x5dabf
 CUE_MATCHES = ((0x5d89fc, 0x5d8edc, 0x5d9194), (0x5da760, 0x5dac1c, 0x5daed4))
 IMAGE_SUFFIX = 0x5d92b8  # Folder view reuses the suffix when the audio test misses
 M3U_DIR_CALL = 0x51c218  # importPlayList's toolsGetDirectoryM3u8 listing (card apps' own imports)
+M3U_NAME_CALL = 0x51bd14  # saveExternM3uFile's snprintf(path, 0x100, "%s/%s.m3u", folder, the playlist's name)
 # toolsParseM3u8Format converts a UTF-16 file (either byte order: one call) and a GB18030 one for system() with
 # sprintf(cmd, one of ICONV_FORMATS, path, "/tmp/tmploadm3u.txt"); mcl_parse_lrc_file a .lrc, out "/tmp/templyric", with
 # one call for UTF-16 and GB18030 and one more for GB18030; tools_parse_cue_file a UTF-16 .cue, out "/tmp/tempcue.cue".
@@ -2807,11 +2810,11 @@ def compile_payload(out):  # pragma: no mutate block
     run('clang',*FLAGS,'-c',out/'trampoline.S','-o',out/'trampoline.o')
     run('ld.lld','-m','elf32ltsmip','--gc-sections','-O2','--icf=safe','-T',ROOT/'patch/link.ld','-e','ringnav',
         *[f'--undefined={name}' for _, name, _ in HOOKS.values()], f'--undefined={GRADIENT_LEAF[2]}', '--undefined=ringnav_lrc_open',
-        '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_listing_name',
+        '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_sort_file', '--undefined=ringnav_listing_name',
         '--undefined=ringnav_listing_path', '--undefined=ringnav_listing_suffix', '--undefined=ringnav_playlist_row',
         '--undefined=ringnav_find_cue',
         f'--undefined={WM_PAINT_LEAF[2]}', f'--undefined={QUEUE_LEAF[2]}', f'--undefined={FONT_GLYPH_LEAF[2]}', '--undefined=ringnav_glyph_added', '--undefined=ringnav_audio_extension', '--undefined=ringnav_record_sort', '--undefined=start_mute', '--undefined=start_sleep', '--undefined=lock_clock_format', '--undefined=ringnav_genre_copy', '--undefined=ringnav_lyric_save', '--undefined=ringnav_lyric_drop', '--undefined=ringnav_cover_copy','--undefined=ringnav_folder_rm','--undefined=ringnav_bootmode', '--undefined=lockscreen_access','--undefined=lockscreen_dark','--undefined=ringnav_ts_read',
-        '--undefined=ringnav_baidu_poll', '--undefined=ringnav_tidal_poll', '--undefined=ringnav_tidal_url', '--undefined=addon_m3u_dir', *[f'--undefined={e}' for e in sorted({e for e, *_ in ICONV_CMD_CALLS})], '--undefined=ringnav_playlist_add', f'--undefined={COVERINFO_CALL[2]}',
+        '--undefined=ringnav_baidu_poll', '--undefined=ringnav_tidal_poll', '--undefined=ringnav_tidal_url', '--undefined=addon_m3u_dir', '--undefined=ringnav_m3u_name', *[f'--undefined={e}' for e in sorted({e for e, *_ in ICONV_CMD_CALLS})], '--undefined=ringnav_playlist_add', f'--undefined={COVERINFO_CALL[2]}',
         '--undefined=coverflow_player_cover', '--undefined=coverflow_grid_cover', '--undefined=coverflow_album_cover', '--undefined=coverflow_folder_cover', '--undefined=headset_bt_init',
         '--undefined=headset_status_register', '--undefined=headset_bt_autolink', '--undefined=headset_bt_service', '--undefined=headset_bt_receive', '--undefined=headset_pair_prompt', '--undefined=headset_pair_code', '--undefined=btmeta_refresh', '--undefined=ringnav_scan_subfolder', *[f'--undefined={guard[2]}' for guard in PNG_GUARDS],
         *[f'--undefined={name}' for *_, name in WIFI_NAME_CALLS],
@@ -3052,6 +3055,19 @@ def bt_silence():
     """tools/bt_silence.S linked at BT_SILENCE: its bytes and symbols."""
     return assemble('bt_silence', BT_SILENCE, f'-DBUDGET={BT_SILENCE_SAMPLES}')
 
+def patch_bt_receive(raw):
+    """Mute the jacks over bluealsa-aplay's idle close and reopen."""
+    from ipod import patch_word
+    check(sha(raw) == 'b23d32462cf3a8537ae257349b25934ace806fefb08710151b6505eeb3320b3a',
+          'Unexpected bluealsa-aplay')
+    image = bytearray(zero_pdr(raw, BLUEALSA_APLAY))
+    base = 0x420000
+    code, syms = assemble('bt_receive', base, f'-DSILENCE_BYTES={BT_RECEIVE_BYTES}')
+    append_payload(image, code, base, len(code) + BT_RECEIVE_BYTES, 'bluealsa-aplay')
+    patch_word(image, 0x406948, jal(0x409020), jal(syms['idle']), 'Bluetooth receiver idle close')
+    patch_word(image, 0x406b88, jal(0x4092d0), jal(syms['ready']), 'Bluetooth receiver PCM ready')
+    return bytes(image)
+
 def patch_bluealsa(raw):
     """The A2DP Sink left to -p, DROP's flush in the control thread, and silence through a skip."""
     from ipod import patch_word
@@ -3166,17 +3182,9 @@ def patch_pinyin(data, lw, syms, appends=PINYIN_APPENDS):  # pragma: no mutate b
             0x2442ffff, branch(0x10000000, table + 20, table + 36), 0xafc20034)
     struct.pack_into(f'<{len(code)}I', data, fileoff(data, table), *code)
 
-def sort_copies(data, setup, clears, copies, sort_copy):  # pragma: no mutate block
-    """After checking a pair of buffers, replace the %s calls and omit their clears."""
-    from ipod import patch_word
-    for offset in clears:
-        patch_word(data, setup + offset, 0x0320f809, 0, 'the sort copy terminates the key')
-    for offset in copies:
-        patch_word(data, setup + offset, 0x0320f809, jal(sort_copy), 'copy the sort key without formatting')
-
-def patch_sort_buffers(data, lw, start, key, trim, sort_copy, text=SORT_FORMAT):  # pragma: no mutate block
-    """V1.39 copies into two 1 KB buffers. Keep the trim and blank-title fallback in place."""
-    from ipod import branch
+def patch_sort_buffers(data, lw, start, key, trim, ps, text=SORT_FORMAT):  # pragma: no mutate block
+    """Only titles need private copies. Keep the trim and blank-title fallback in place."""
+    from ipod import branch, patch_word
     title, folder = key == 'title', key == 'folder'
     text &= 0xffff
     setup = start - (264 if title else 160)
@@ -3190,6 +3198,12 @@ def patch_sort_buffers(data, lw, start, key, trim, sort_copy, text=SORT_FORMAT):
 
     zeros = tuple(range(0xafa01680, 0xafa016a0, 4))
     if title:
+        # The title sorts interleave the old loop's register setup with the eight stores.
+        zeros = (0x0000b025, zeros[0], 0x0000a825, zeros[1], 0x2413ffff, zeros[2], 0x27b40028, *zeros[3:])
+    entry = start - 4 * len(zeros)
+    check_words(data, entry, zeros, 'sort digit buffers')
+
+    if title:
         # Each title goes through toolsTrimLeft. Only an empty result loads the file name.
         def fallback(at, row, arg, load):
             return (0x8fbc0020, lw['toolsTrimLeft'], branch(0x04110000, at, trim), arg,
@@ -3202,9 +3216,10 @@ def patch_sort_buffers(data, lw, start, key, trim, sort_copy, text=SORT_FORMAT):
             lw['memset'], 0x27b10c60, 0x24060400, 0x00002825, 0x0320f809, 0x02202025,
             0x26660000 | text, 0x8fbc0020, 0x24050400, 0x8e870010, lw['snprintf'], 0x0320f809, 0x02202025,
             *fallback(setup + 168, 0x8e870008, 0x02202025, 0x83a20c60)), 'sort title buffers')
-        clears, copies = (12, 124), (44, 96, 152, 204)
-        # The title sorts interleave the old loop's register setup with the eight stores.
-        zeros = (0x0000b025, zeros[0], 0x0000a825, zeros[1], 0x2413ffff, zeros[2], 0x27b40028, *zeros[3:])
+        for offset in (12, 124):
+            patch_word(data, setup + offset, 0x0320f809, 0, 'the sort copy terminates the key')
+        for offset in (44, 96, 152, 204):
+            patch_word(data, setup + offset, 0x0320f809, jal(ps['ringnav_sort_copy']), 'copy the title sort key')
     else:
         check_words(data, setup, (
             0x27b01060, 0x24060400, 0x00002825, 0x0320f809, 0x02002025, 0x24050400, 0x8fbc0020,
@@ -3213,12 +3228,12 @@ def patch_sort_buffers(data, lw, start, key, trim, sort_copy, text=SORT_FORMAT):
             lw['memset'], 0x0320f809, 0x02202025, 0x26860000 | text, 0x8fbc0020, 0x24050400, 0x8e670008,
             0x02202025, 0x0000a025, lw['snprintf'], 0x0320f809, 0x00009825 if folder else 0x2413ffff,
             0x8fbc0020), 'sort file name buffers')
-        clears, copies = (12, 80), (56, 116)
-
-    # Both integers are written before either is read. Leave the pinyin output clears alone.
-    entry = start - 4 * len(zeros)
-    check_words(data, entry, zeros, 'sort digit buffers')
-    sort_copies(data, setup, clears, copies, sort_copy)
+        # Both entries have s0 = sp+4192 at setup+4. Keep the returned keys in
+        # s0 and s1 for the digit scan and every subsequent string comparison.
+        file = jal(ps['ringnav_sort_file'])
+        code = (0x8e250008, file, 0x02002025, 0x00408025,  # s0 = file(s0, s1->name)
+                0x8e650008, file, 0x27a40c60, j(entry), 0x00408825)  # s1 = file(sp+3168, s3->name)
+        struct.pack_into(f'<{len(code)}I', data, fileoff(data, setup + 4), *code)
     return entry
 
 def patch_sort_digits(data, lw, syms, ps, sites=SORT_SITES):  # pragma: no mutate block
@@ -3242,10 +3257,16 @@ def patch_sort_digits(data, lw, syms, ps, sites=SORT_SITES):  # pragma: no mutat
             0x00002825, lw['memset'], 0x0320f809, 0x02a02025, 0x26060000 | text, 0x8fbc0020,
             0x24050400, 0x8e67000c, 0x02a02025, lw['snprintf'], 0x0320f809, 0x27b00644,
             0x2406061b, 0x8fbc0020), 'CUE sort path buffers')
-        sort_copies(data, at, (44, 108), (84, 140), ps['ringnav_sort_copy'])
+        # The two path inputs live in s6 and s5. Stock still writes its pinyin
+        # output at sp+1604 and sp+40 and restores gp after the second call.
+        file = jal(ps['ringnav_sort_file'])
+        code = (0x02002825, file, 0x27a41060, 0x0040b025,  # s6 = file(sp+4192, s0)
+                0x8e65000c, file, 0x27a40c60, 0x0040a825,  # s5 = file(sp+3168, s3->path)
+                0x27b10028, j(at + 148), 0x27b00644)
+        struct.pack_into(f'<{len(code)}I', data, fileoff(data, at + 28), *code)
     for start, clear, left, right, key, jp in scans:
         folder = key == 'folder'
-        entry = patch_sort_buffers(data, lw, start, key, syms['toolsTrimLeft'], ps['ringnav_sort_copy'], text)
+        entry = patch_sort_buffers(data, lw, start, key, syms['toolsTrimLeft'], ps, text)
         # Guard the entire original block, including the two loop backs and their slots.
         x, _, first, _ = left
         y, _, second, _ = right
@@ -3290,6 +3311,13 @@ def patch_sort_digits(data, lw, syms, ps, sites=SORT_SITES):  # pragma: no mutat
             lw['strncmp'], 0x02603025, 0x02202825, 0x0320f809, 0x02002025, 0x14400000 | (skip - 10),
             0x8fbc0020, lw['atoi'], 0x0320f809, 0x27a41690, 0x27a41680, 0x8fbc0020, *convert, 0x0053182a),
             'sort prefix and number comparison')
+        if key != 'title':
+            # With first = 0 the branch takes its left initial from the delay
+            # slot, then the right at the target (one word later in Japanese).
+            right_byte = 0x93a20c60 if jp else slots[1]
+            patch_word(data, start + 272, slots[0], 0x92000000 | (slots[0] & 0x1f0000), 'left sort initial from s0')
+            patch_word(data, start + 272 + 4 * (skip + jp), right_byte, 0x92200000 | (right_byte & 0x1f0000),
+                       'right sort initial from s1')
         compare = start + 332 + 4 * len(convert)
         code = (0x02002025, 0x02202825, jal(ps['ringnav_sort_numbers']), 0x27a61680,  # a0=s0, a1=s1, a2=old digit buffer
                 0x8fbc0020, branch(0x10400000, entry + 20, start + 268), first << 11 | 0x25,
@@ -4128,6 +4156,8 @@ def patch_demo(raw_demo, ps, syms, lw):  # pragma: no mutate block
     check(word(raw_demo, M3U_DIR_CALL-4) == lw['toolsGetDirectoryM3u8'],
           'playlist import: expected toolsGetDirectoryM3u8 call')
     patch_word(patched, M3U_DIR_CALL, 0x0320f809, jal(ps['addon_m3u_dir']), "card apps import only their own playlists")
+    check(word(raw_demo, M3U_NAME_CALL-4) == lw['snprintf'], 'playlist export: expected the path snprintf')
+    patch_word(patched, M3U_NAME_CALL, 0x0320f809, jal(ps['ringnav_m3u_name']), "an exported playlist's file name is one FAT takes")
     check(all(raw_demo.count(b'\0' + f + b'\0') == 1 for f in ICONV_FORMATS) and
           word(raw_demo, 0x5d9c24) == word(raw_demo, 0x5d9c50) == 0x24060400 and  # addiu a2, zero, 0x400: each copy's memset
           all(word(raw_demo, a) == w for a, w in ICONV_WORDS),
@@ -4463,6 +4493,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
         removed.append(line.group().split()[:6])
         p = p[:line.start()]+p[line.end():]
     for path, fix, name in ((TAG_C, lambda d: zero_pdr(patch_m4b_cover(d), TAG_C), 'libtag_c.so.2.0.1'), (TAGLIB, patch_id3_frames, 'libtag.so.2.0.1'), (FONT, lambda d: cjk_default, 'default.ttf'),
+                            (BLUEALSA_APLAY, patch_bt_receive, 'bluealsa-aplay'),
                             (AIC, patch_aic_clocks, 'soc_aic.ko'),
                             (MSC, patch_msc_remove, 'soc_msc.ko'),
                             (PTHRES, patch_pthres, 'pthres.so'),
