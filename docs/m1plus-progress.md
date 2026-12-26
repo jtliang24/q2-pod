@@ -8615,3 +8615,7 @@ one stays on one line; Minimal's Library is grey, dark and Light, and Modern's k
 - **T on the strip jumped near the top** when a song like "The 1" was in the library. The list skips the article, so it sorts under 1, but V2.3's
   stored initial for it is T, and `getsidebarbyoffset` (`0x4d9d10`) takes the first song with that initial. `ringnav_strip_initial` now
   gives such a title the letter after its article.
+
+Dev build with that fix: `work/unported/sfinal` = `V0KXm`, `update.bin` sha256 `d1f2700d…`. All 26 M1 gates passed on it, and the Q2 `update.tar` is
+byte-identical to 2.0.8's. Device check (Dec 26): passed over q2remote. In All Songs every letter tried lands on its first song, T and `*` included,
+and in Hi-Res's list C finds "The Clear Blue Sky".
