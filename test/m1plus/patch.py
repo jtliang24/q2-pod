@@ -5931,6 +5931,23 @@ if is_m1plus:
            'image_base_set_image','widget_foreach','widget_set_tr_text','get_sortselect_showinfo')
     assert m.nested_call(HOOKS['dialog_sortselect_dialog_init'][0],(page,0))==0 and 'to_modal' not in m.nodes[page]; passed()
 if is_m1plus:
+    # V2.3's Albums list is a scroll view with a widget an album, 64 px apart, not a table: past the 512 rows the
+    # wheel's list holds it is read around the viewport. A row's menu opens by touch and by the knob, the knob wraps to
+    # the real last album, and an artist's albums are the same list.
+    def album_list(n,cls=O['CLASS_ALBUMS']):
+        m=QueueMachine(page='album_page',rows=n,cls=cls); w=m.surface=m.node('scroll_view','album_scrollview'); m.word(w+O['W_PARENT'],m.top)
+        m.nodes[m.top]['children']=[w]; m.word(w+O['W_H'],450); m.word(w+O['VIEW_CONTENT_H'],64*n)
+        m.nodes[w]['children']=[m.entry(w,64*i) for i in range(n)]
+        for e in m.nodes[w]['children']: t=m.node('hscroll_label'); m.nodes[e]['children']=[t]; m.word(t+O['W_PARENT'],e)
+        for i,r in enumerate(m.items(m.get(syms['p_deque_showlist']))): m.word(r+O['REC_ID'],i+1); m.word(r+O['REC_ALBUM'],m.string(f'Album {i}')); m.word(r+O['REC_TYPE'],4)
+        m.paint(w); return m
+    for n in (512,513,700):
+        opened,clicked=long_press(album_list(n),70); assert opened and opened[0]=='Album 1' and not clicked,(n,opened); passed()
+        m=album_list(n); m.call(O['KEY_PREV']); m.call(O['KEY_PREV']); assert m.selected(m.surface)==n-1,(n,m.selected(m.surface))
+        assert 0<=64*(n-1)-m.get(m.surface+O['SCROLL_Y'])<=450-48  # in view
+        m.press(5); assert m.hold()==11 and m.nodes[m.title]['text']==f'Album {n-1}'; passed()
+    opened,_=long_press(album_list(513,0xff01),70); assert opened and opened[0]=='Album 1'; passed()
+if is_m1plus:
     # A song in a playlist's page (class 0xff13) has the playlists' Sort last, which opens V2.3's own dialog once the
     # menu has gone. An album's songs, Songs, the recent lists and My Fav have no such row.
     PLAYLIST_SONG_MENU=[*SONG_MENU[:4],'Go to Artist','Start Selection']

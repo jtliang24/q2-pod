@@ -653,6 +653,18 @@ static void select(menu_t *m, int id) {
  * next frame clear it; compared, never dereferenced. Input, taps and timers use load_rows. */
 static widget_t *painted_rows __attribute__((section(".scratch")));
 
+#if M1PLUS
+/* V2.3's Albums list is a scroll view with a row for each album, not the Q2's table, and has no
+ * PAGE_PITCH: the step between its rows once they are laid out, 0 before that and for any other
+ * view. */
+static int album_pitch(widget_t *w) {
+    if (tk_strcmp(widget_get_prop_str(w, "name", ""), VIEW_ALBUMS)) return 0;
+    return I(widget_get_child(w, 1), W_Y) - I(widget_get_child(w, 0), W_Y);
+}
+#else
+#define album_pitch(w) 0
+#endif
+
 int load_rows(menu_t *m, widget_t *w) {
     painted_rows = (void *)0;
     m->w = w;
@@ -666,7 +678,8 @@ int load_rows(menu_t *m, widget_t *w) {
     if (m->kind == 2 && (m->row <= 0 || m->rows < 0 || m->rows > 0x7fffffff / m->row)) return 0;
     unsigned n = widget_count_children(w);
     if (m->kind == 1 && I(w, VIEW_CONTENT_H) < 0) return 0;
-    if (m->kind == 1 && n > MAX_ENTRIES && (m->row = widget_get_prop_int(w, PAGE_PITCH, 0)) > 0) {
+    if (m->kind == 1 && n > MAX_ENTRIES &&
+        (m->row = widget_get_prop_int(w, PAGE_PITCH, album_pitch(w))) > 0) {
         /* long_list's children already have absolute ids. Keep only those in view,
          * including a cut row at either edge, as a table keeps its live rows. */
         if (n > 0x7fffffffu / (unsigned)m->row) return 0;

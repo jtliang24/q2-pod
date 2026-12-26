@@ -986,6 +986,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     view = re.search(r'#define VIEW_UPDATEMUSIC "(\w+)"', (ROOT/'patch/m1plus_offsets.inc').read_text())[1]
     rows, = [n for n in walk(decode(read('stock.squashfs', raw_ui + 'systemset/updatemusic_page.bin'))) if n[0] == 'scroll_view']
     assert view == rows[2]['name'] == 'updatemusic_scrollview' and [n[2]['name'] for n in rows[3]] == [f'listitem_scan{i}' for i in range(3)]
+    # The Albums list (navigation.c album_pitch): V2.3's page has one scroll_view, under this name, empty until its builder's rows
+    view = re.search(r'#define VIEW_ALBUMS "(\w+)"', (ROOT/'patch/m1plus_offsets.inc').read_text())[1]
+    rows, = [n for n in walk(decode(read('stock.squashfs', raw_ui + 'album_page.bin'))) if n[0] == 'scroll_view']
+    assert view == rows[2]['name'] == 'album_scrollview' and not rows[3]
     # Wi-Fi File Transfer's title is whole (no 17-character length) and its instruction scrolls as the Q2's does
     wifits = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/wifitransport_page.bin')))
               if 'name' in n[2]}
