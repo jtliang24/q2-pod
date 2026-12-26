@@ -120,6 +120,8 @@ _at = fileoff(_demo, WM_PAINT_LEAF[1])
 assert _demo[_at:_at+8] == struct.pack('<II', 0x08000000 | payload_syms[WM_PAINT_LEAF[2]] >> 2, 0)
 PLAY_STATUS = 0xa0f354 if is_m1plus else 0xa55cc4
 OUTPUT_WAY = 0xa0f358 if is_m1plus else 0xa55cc8
+SCAN_DIALOG='dialog/scanmusic_dialog' if is_m1plus else 'dialog/updatemusic_dialog'  # V2.3's Scan opens its scan dialog
+SCAN_WINDOW=SCAN_DIALOG.split('/')[1]  # its window's name
 # The window manager's vtable slot and stock's vtable (window_manager_create's; V2.3 passes it to
 # window_manager_init as a2, which stores it at 0x88).
 WM_VT_SLOT, WM_VTABLE = (0x88, 0x981d20) if is_m1plus else (0x94, 0x9b98f0)
@@ -6524,7 +6526,6 @@ if 'specfolder_click' in HOOKS:
             assert self.order==['player_stop','navigator_back','navigator_to_with_context','deque_destroy','clear_specfoldervariate'] and not self.deqs, self.order
             (page,kind,folders,rest),=self.scans; assert (page,kind,rest)==(SCAN_DIALOG,'char*',[0,1,0]); return folders
         def all(self): return self.get(syms['g_allselect_flag'])&0xff
-    SCAN_DIALOG='dialog/scanmusic_dialog' if is_m1plus else 'dialog/updatemusic_dialog'  # V2.3's Scan opens its scan dialog
     TICK=O['TICK_COLUMN']  # stock's slti: V1.36's 81, V2.3's 91
     for index,x,want,listed in ((0,200,200,['/m/0']),(1,200,0,['/m/1']),(2,TICK,0,['/m/2']),(1,TICK-1,TICK-1,[])):
         m=SpecFolderMachine(); assert m.tap(index,x)==(listed,(0x77,want)),(index,x,m.listed,m.seen)
@@ -23602,10 +23603,10 @@ if 'usbmode_page_init' in HOOKS:
     assert not listed() and m.names()==['01 - Scan.flac'] and m.files['/tmp/q2-deezer.playing']==f'{X1}\n'.encode(),m.names()
     m.word(O['SCAN_THREAD'],0); m.poll(); assert m.names()==['01 - Scan.flac','02 - Scan.flac'],m.names()
     m.word(O['SCAN_THREAD'],0); m.word(O['SCAN_DONE'],0); passed()
-    # Nor while the scan's dialog (Update Library, updatemusic_page; a library request's, updatemusic_dialog, opens
+    # Nor while the scan's dialog (Update Library, updatemusic_page; a library request's, SCAN_WINDOW, opens
     # without the page) is still open once the scan is done: the first song would open Now Playing over it, so it
     # waits, an armed start too, and plays once the dialog closes.
-    for seq,win in ((2850,'updatemusic_page'),(2851,'updatemusic_dialog')):
+    for seq,win in ((2850,'updatemusic_page'),(2851,SCAN_WINDOW)):
         n=len(m.plays); m.word(O['SCAN_THREAD'],1); m.word(O['SCAN_DONE'],1); M3U=STR+'/dialog.m3u'; m3u(X1); m.open_pages={win}
         m.files['/tmp/q2-deezer.play']=bytearray(f'{seq} {M3U}\n'.encode()); m.poll(); m.advance(0); assert len(m.plays)==n and not listed(),win
         m.open_pages=set(); m.poll()  # closed: its start armed

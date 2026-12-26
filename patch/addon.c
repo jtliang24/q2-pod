@@ -716,11 +716,11 @@ static int m3u_ready(void) {
 }
 
 /* A scan running, or its window still open: the user's own Update Library page
- * (updatemusic_page), whose OK starts one, or its dialog (updatemusic_dialog), which a library
+ * (updatemusic_page), whose OK starts one, or its dialog (SCAN_DIALOG), which a library
  * request opens without the page and which stays up after the scan is done. */
 static int scanning(void) {
     return library_scanning() || navigator_window_is_exist("updatemusic_page") ||
-           navigator_window_is_exist("updatemusic_dialog");
+           navigator_window_is_exist(SCAN_DIALOG);
 }
 
 static int stream_start(const void *unused) {
