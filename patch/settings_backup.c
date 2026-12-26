@@ -404,6 +404,9 @@ int settings_transfer(void *ctx, event_t *event) {
         int ok =
             (!missing || *__errno_location() == 2 /* ENOENT */) && config_transfer(keys, &b, 0);
 #if M1PLUS
+        if (ok && !missing &&
+            confirm_over(tr("Replace the settings backup?"), tr("Replace"), 0) != 10)
+            return 0;
         unsigned bytes = sizeof b;
         b.checksum = hash_bytes(sum[LAYOUT_M1], (const unsigned char *)b.value, sizeof b.value);
 #else

@@ -640,7 +640,8 @@ int card_theme_caps(unsigned *to, unsigned room, const unsigned *s, int what) {
  * visible one, so setting just one bit forces the same choice on both layouts. */
 int card_theme_playing(int saved) {
     if (ct.playing) saved = (saved & ~NP_CENTRED) | (ct.playing - 1);
-    if (ct.bar_lock) saved = (saved & ~(NP_LEFT_FULL | NP_CENTRED_BAR)) | ct.bar_lock;
+    if (!M1PLUS && ct.bar_lock) /* the M1's rows pick a page, no bar switch: unported */
+        saved = (saved & ~(NP_LEFT_FULL | NP_CENTRED_BAR)) | ct.bar_lock;
     return saved;
 }
 /* A theme made for Left must not rearrange Centred when the listener switches layouts. */
