@@ -220,8 +220,18 @@ static unsigned clock_ms; /* the fake clock, time_now_ms's */
 static int decode_ms; /* a cache file's decode, on that clock */
 static int note_loads, note_drawn[4], note_fail; /* the pane image: a theme image, translucent */
 static char pane_image[32];
+/* Now Playing keeps its own cover loaded. */
+static unsigned player_art[4 * NP_IPOD_ART * NP_IPOD_ART], player_side, player_reads;
 int widget_load_image(void *x, const char *url, void *b) {
     struct stat s;
+    if (!strcmp(url, "player.jpg")) {
+        ++player_reads;
+        unsigned *bm = b;
+        bm[0] = bm[1] = player_side, bm[2] = player_side * 4;
+        ((unsigned short *)b)[7] = 1;
+        *(void **)((char *)b + 0x14) = player_art;
+        return 0;
+    }
     if (!strncmp(url, "classic_light_", 14)) {
         snprintf(pane_image, sizeof pane_image, "%s", url);
         memset(b, 0, 0x18);
@@ -597,8 +607,10 @@ static unsigned mem_kb = ~0u, mem_asks; /* /proc/meminfo's MemAvailable (chapter
 unsigned mem_available_kb(void) { return ++mem_asks, mem_kb; }
 #undef free /* the payload's free is this shim too, keeping land_tex and land_back */
 void free(void *);
+static void *player_tex;
 static void *land_tex, *land_back; /* the last art-sized (CF_TEXELS, 4) and back-sized calloc, until freed */
 void shim_free(void *p) {
+    if (p && p == player_tex) player_tex = 0;
     if (p && p == land_tex) land_tex = 0;
     if (p && p == land_back) land_back = 0;
     (free)(p);
@@ -608,6 +620,7 @@ void *shim_calloc(size_t n, size_t size) {
     more_asks += more;
     if (size == 160 * 160 * 4 && !more) tex_slots = (int)n;
     void *p = calloc_fail || (tex_fail && size == 160 * 160 * 4) || (more_fail && more) ? 0 : calloc(n, size);
+    if (size == 4 && player_side && (n == NP_IPOD_ART * NP_IPOD_ART || n == player_side * player_side)) player_tex = p;
     if (size == 4 && n == 160 * 160) land_tex = p;
     if (size == 4 && n == BACK_W * 285) land_back = p;
     return p;
@@ -1644,7 +1657,7 @@ static void land_frames(void) {
     for (int i = 0; i < W * H; ++i) shelf[i] = 0xff00ff00u;
     for (int i = 0; i < 285 * 294; ++i) back[i] = 0xff0000ffu, sback[i] = 0xff000000u | (unsigned)(40 + 60 * (i % 294 * 4 / 294));
     for (int i = 0; i < 160 * 160; ++i) front[i] = 0xffff0000u, sfront[i] = 0xff000000u | (unsigned)(40 + 60 * (i % 160 / 40));
-    land_t L = { { 40, 9, 294, 285 }, { 16, 22, S }, 400, 55, 0, 110, 90, 100, shelf, back, front, 0xff000000u, 0, 0, 0 };
+    land_t L = { { 40, 9, 294, 285 }, { 16, 22, S }, 400, 55, 0, 110, 90, 100, shelf, back, front, 0xff000000u, 0, 0, 0, 0 };
     float q[8], deg;
 #define A(p) ((p) >> 24)
 #define R(p) ((p) >> 16 & 255)
@@ -1742,7 +1755,7 @@ static void land_frames(void) {
     static unsigned short inset[160];
     for (int i = 0; i < W; ++i) c[W * (H + T) + i] = 0xdeadbeefu; /* a row past it, never written */
     for (int i = 0; i < 160 * 160; ++i) whole[i] = 0xff000000u | (unsigned)(i % 160) << 16 | (unsigned)(i / 160) << 8;
-    land_t C = { { 40, 9 + T, 294, 285 }, { 83, 12, FS }, 400, 55, 0, 110, 90, 100, shelf, back, front, 0xff000000u, T, 1, 0 };
+    land_t C = { { 40, 9 + T, 294, 285 }, { 83, 12, FS }, 400, 55, 0, 110, 90, 100, shelf, back, front, 0xff000000u, T, 1, 0, 0 };
     assert(land_frame(c, W, 0, &C, box, &veil) == 1 && veil == 255);
     assert(land_frame(f, W, 0, &L, box, &veil) == 1);
     for (int i = 0; i < W * T; ++i) assert(c[i] == 0xff000000u);
@@ -2302,9 +2315,10 @@ static void column_fuzz(void) {
                     sa[0] = (short)(s0 < s1 ? s0 : s1), sa[1] = (short)(s0 < s1 ? s1 : s0);
                 }
                 sb[0] = sa[0], sb[1] = sa[1];
+                if (h >= 16 && !sb[1] && (n & 1)) sb[0] = -1; /* an untouched column */
                 for (int y = 0; y < ROWS; ++y) {
                     unsigned k = RND() % 4, p = PIXEL();
-                    a[y * PITCH + col] = b[y * PITCH + col] = k == 0 ? 0 : k == 1 ? p | 0xff000000u : p;
+                    a[y * PITCH + col] = b[y * PITCH + col] = sb[0] < 0 || k == 0 ? 0 : k == 1 ? p | 0xff000000u : p;
                 }
                 ref_column(c, light ? scheme()->paper : 0, a, PITCH, sa, col, t, h, bright, inset);
                 cf_column(b, PITCH, sb, col, t, h, bright, inset);
@@ -2484,7 +2498,7 @@ static void screen_bytes(void) {
     }
     light = 0, card_page = 0;
     loads = was[0], unloads = was[1], reads = was[2], next_pixels = was[3];
-    assert(hash == 0x3b501743u);
+    assert(hash == 0xb80e4d29u);
 }
 
 static void depth(void) {
@@ -4144,12 +4158,11 @@ static void enter_frames(void) {
     classic = 0, square_art = 0;
 }
 
-/* ---- At rest, nothing moving (a whole album at the middle), each built-in theme's frame is the bytes
-   it has always been, dark and light, square and rounded art: only frames while the covers move draw
-   the cover coming in at the edge. ---- */
+/* ---- Pin each built-in shelf at rest, dark and light, square and rounded art.
+   Only moving frames draw the cover coming in at the edge. ---- */
 void cf_shelf_still(int still);
 static void rest_pinned(void) {
-    static const unsigned pinned[3] = { 0x09b59e69u, 0x40a22303u, 0x09b59e69u };
+    static const unsigned pinned[3] = { 0x4df84dedu, 0x73df61b1u, 0x4df84dedu };
     static unsigned f[300 * PITCH], art[15][160 * 160];
     const cf_style_t fixture = shim_themes[1].cf;
     for (int i = 0; i < 15; ++i)
@@ -8870,6 +8883,67 @@ static void centred_closed(void) {
     wm_n = 0, *(void **)system_bar = 0, np_ready = 0, np_close = 0, timer_fn = 0;
     centred_off();
 }
+/* Left and both sizes of Centred: the player's image arrives during the motion.
+   One-pixel stripes across its middle; the upper right and lower left must not trade places. */
+static void player_flights(void) {
+    land_setup(1);
+    cf_style_t *c = &shim_themes[1].cf;
+    c->land_back_ms = shipped.land_back_ms, c->land_back_at = shipped.land_back_at;
+    c->land_back_step = shipped.land_back_step, c->land_back_out = shipped.land_back_out;
+    for (int k = 0; k < 4; ++k) {
+        int flat = k != 0, full = k == 1, fail = k == 3, n = flat ? (full ? NP_CENT_ART : 187) : NP_IPOD_ART;
+        widget *panel = land_panel("Folder"), *row = row_under(panel, 0);
+        if (flat) centred_page(full, n);
+        back_bar = placed(make(0, "view"), 0, 0, 375, 26);
+        *(void **)system_bar = back_bar;
+        clock_ms = 1000, player_reads = np_ready = 0;
+        row->click(row->ctx, 0);
+        int (*press)(const void *) = timer_fn;
+        press(0);
+        int (*tick)(const void *) = timer_fn;
+        player_side = (unsigned)(flat ? n : 2 * n);
+        for (unsigned y = 0; y < player_side; ++y) for (unsigned x = 0; x < player_side; ++x)
+            player_art[y * player_side + x] = y < player_side / 3 ? 0xff0000ffu :
+                                              x < player_side / 3 ? 0xffff0000u : x % 2 ? ~0u : 0xff000000u;
+        image_base_set_image(np_art, "player.jpg");
+        land_paint_now();
+        assert(land_run(tick, 1240) == 8 && land_tex && !player_reads); /* not this track's yet */
+        np_ready = 1, calloc_fail = fail;
+        assert(land_run(tick, 1490) == 8 && !land_back);
+        calloc_fail = 0;
+        assert(player_reads == 1 && !!player_tex == !fail && !!land_tex == fail);
+        if (!fail) assert(((unsigned *)player_tex)[n - 1] == 0xffff0000u &&
+                          ((unsigned *)player_tex)[(n - 1) * n] == 0xff0000ffu);
+        /* Left halves the player's 356 px image, averaging the stripes. */
+        if (!flat) assert(((unsigned *)player_tex)[n * n - 1] == 0xff7f7f7fu);
+        assert(land_run(tick, 1600) == 0);
+        clock_ms += 50;
+        if (fail) assert(!tick(0)); /* the usual hold with the small picture */
+        assert(!coverflow_landing() && !player_tex && !land_tex && player_reads == 1);
+        wm_stack[0] = page, wm_stack[1] = np_win, wm_n = 2, timer_fn = 0;
+        if (fail) mem_kb = 1;
+        np_close(np_close_ctx, 0);
+        mem_kb = ~0u, top_window = page;
+        assert(timer_fn && !!player_tex == !fail && player_reads == 2u - fail);
+        back_screen(full);
+        if (!fail) {
+            int x = np_art_box[0], y = np_art_box[1] + (full ? 0 : 26);
+            assert(screen[(y + n / 5) * 375 + x + n / 2] == 0xffff0000u);
+            assert(screen[(y + n / 2) * 375 + x + n / 5] == 0xff0000ffu);
+            if (flat) for (int i = n / 2; i < n - 4; ++i)
+                assert(screen[(y + n / 2) * 375 + x + i] == (i % 2 ? ~0u : 0xff000000u));
+            if (full) assert(screen[18 * 375 + 187] == 0xffff0000u);
+        }
+        clock_ms += 610;
+        assert(timer_fn(0) == 8);
+        back_screen(!full);
+        assert(!land_key(KEY_NEXT) && !player_tex);
+        player_side = 0;
+        centred_closed();
+    }
+    c->land_back_ms = c->land_back_at = c->land_back_step = c->land_back_out = 0;
+    land_setup(0);
+}
 static void centred_way_back(void) {
     land_setup(1);
     cf_style_t *c = &shim_themes[1].cf;
@@ -9385,6 +9459,7 @@ int main(void) {
     land_clock();
     land_fallbacks();
     centred_landing();
+    player_flights();
     centred_way_back();
     centred_way_back_bars();
     reduced_motion();
@@ -9762,7 +9837,7 @@ def main():
     cf_style.append('-DCF_SHIPPED={ ' + ', '.join(f'.{f[3:]} = {v}' for f, v in classic_light.items() if f.startswith('cf.')) + ' }')
     cf_style.append('-DCF_SHIPPED0={ ' + ', '.join(f'.{f[3:]} = {v}' for f, v in builtins()[0].items() if f.startswith('cf.')) + ' }')
     cf_style.append('-DCF_SHIPPED2={ ' + ', '.join(f'.{f[3:]} = {v}' for f, v in builtins()[2].items() if f.startswith('cf.')) + ' }')
-    cf_style.append('-DPINNED_FRAMES=0x055534d4u')
+    cf_style.append('-DPINNED_FRAMES=0x3c0f81b4u')
     # The built-in numbers the checks use, as these files have them
     cf_style += [f'-D{k}={v}' for k, v in re.findall(r'^#define (CF_FOLD_MS|CF_ENTER_SPEED|FOLD_FROM|FOLD_TO|ENTER_RUN|LD_SLOTS|FX_ENTER_MS|FX_LETTERS_MS|FX_SLACK_MS|FX_LATE_MS|HALF_GAP_MS) (\d+)',
                                                  ''.join((ROOT/'patch'/f).read_text() for f in ('coverflow.h', 'coverflow_render.c', 'coverflow_letters.c', 'coverflow_loader.c')), re.M)]

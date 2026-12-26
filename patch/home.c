@@ -190,11 +190,13 @@ void library_rows(widget_t *list) {
 }
 
 #if !M1PLUS /* V2.3 has no Streaming page: the rows are on the Q2 Pod page (library_open) */
-/* Whether w, or a widget in it, shows the image name. */
-static int shows_image(widget_t *w, const char *name) {
-    if (!tk_strcmp(widget_get_prop_str(w, "image", ""), name)) return 1;
-    for (unsigned i = 0, n = widget_count_children(w); i < n; ++i)
-        if (shows_image(widget_get_child(w, i), name)) return 1;
+/* Stock's Streaming rows are identified by their leading image. */
+static widget_t *row_image(widget_t *w, const char *name) {
+    if (!tk_strcmp(widget_get_prop_str(w, "image", ""), name)) return w;
+    for (unsigned i = 0, n = widget_count_children(w); i < n; ++i) {
+        widget_t *image = row_image(widget_get_child(w, i), name);
+        if (image) return image;
+    }
     return 0;
 }
 
@@ -235,22 +237,25 @@ int ringnav_stream(widget_t *win, void *ctx) {
     int result = stock_stream_trampoline(win, ctx);
     widget_t *view = win ? widget_lookup(win, "scroll_view_streamsset", 1) : (void *)0;
     for (int i = view ? (int)widget_count_children(view) : 0; i-- > 0;)
-        if (shows_image(widget_get_child(view, (unsigned)i), "list_baidu"))
+        if (row_image(widget_get_child(view, (unsigned)i), "list_baidu"))
             widget_destroy(widget_get_child(view, (unsigned)i));
     if (view) {
         char hide[SVC_HIDE];
         int i = 1;
         st.svc_n = addon_scan(); /* at most APPS_MAX */
         svc_hidden(hide);
-        for (unsigned c = 0, stock = widget_count_children(view); c < stock; ++c)
-            if (shows_image(widget_get_child(view, c), "list_tidal"))
-                svc_row(widget_get_child(view, c), 0, hide);
+        for (unsigned c = 0, stock = widget_count_children(view); c < stock; ++c) {
+            widget_t *row = widget_get_child(view, c), *image = row_image(row, "list_tidal");
+            if (!image) continue;
+            image_base_set_image(image, "stream_tidal");
+            svc_row(row, 0, hide);
+        }
         for (int k = 0; k < st.svc_n; ++k)
             svc_row(library_row(view, addon_icon(k), addon_open, (void *)(long)addon_slot(k),
                                 addon_name(k), 1),
                     i++, hide);
-        svc_row(library_row(view, "list_tidal", tidal_downloads, 0, tr("Tidal Downloads"), 1), i++,
-                hide);
+        svc_row(library_row(view, "stream_tidal", tidal_downloads, 0, tr("Tidal Downloads"), 1),
+                i++, hide);
         /* Streaming's AirPlay row: stock's own receiver (Shairport 1.1.1, AirPlay 1), whose switch
          * is on System settings' Network service page; that page, one press from Streaming. */
         svc_row(library_row(view, "stream_airplay", to_page, (void *)"systemset/netservice_page",

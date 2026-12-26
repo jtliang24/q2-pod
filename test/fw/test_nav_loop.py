@@ -3238,7 +3238,7 @@ class Land(C.Structure):  # coverflow_land.c's land, the landing's state
     _fields_ = [('from_', C.c_int * 4), ('to', C.c_int * 3), ('len', C.c_int), ('travel', C.c_int), ('out_at', C.c_int),
                 ('out_ms', C.c_int), ('np_at', C.c_int), ('np_ms', C.c_int), ('shelf', C.c_void_p), ('l_back', C.c_void_p),
                 ('l_front', C.c_void_p), ('paper', C.c_uint), ('l_top', C.c_int), ('flat', C.c_int),
-                ('inset', C.c_void_p), ('win', C.c_void_p), ('art', C.c_void_p),
+                ('inset', C.c_void_p), ('pixels', C.c_int), ('win', C.c_void_p), ('art', C.c_void_p),
                 ('frame', C.c_void_p), ('top', C.c_void_p), ('back', C.c_void_p), ('front', C.c_void_p),
                 ('timer', C.c_uint), ('at', C.c_uint), ('t0', C.c_uint), ('path', C.c_uint), ('row', C.c_int),
                 ('ms', C.c_int), ('got', C.c_int), ('veil', C.c_int), ('box', C.c_int * 4)]
@@ -4861,7 +4861,7 @@ class Input:
 @pytest.mark.parametrize('reverse', [False, True])
 def test_centre_return_cancels_the_hold_and_toggles_quick_settings_after_both_releases(fw, stock_bytes, first, second, reverse):
     keys = Input(fw, stock_bytes)
-    Config(fw)
+    Config(fw, CENTRERETURN=14)
     keys.ui.window('playing_page')
     up = (second, first) if reverse else (first, second)
     timer = fw.fn('ringnav_hold_timer', C.c_uint, C.c_void_p, C.c_void_p, C.c_uint, C.c_int)
@@ -4900,7 +4900,7 @@ def test_centre_return_cancels_the_hold_and_toggles_quick_settings_after_both_re
 
 
 @pytest.mark.parametrize('value, page', [(15, b'systemset/sysset_page'), (16, b'playset/playset_page'),
-                                         (17, b'playset/equalizer_page'),
+                                         (17, b'playset/equalizer_page'), (22, b'dialog/sortselect_dialog'),
                                          (7, b'localmusic/playlist_page'), (13, b'systemset/sleepshutdown_page')])
 def test_centre_return_opens_the_selected_page(fw, stock_bytes, value, page):
     keys = Input(fw, stock_bytes)
@@ -4957,6 +4957,31 @@ def test_centre_return_explains_when_the_other_headphone_effect_pauses_or_resume
     assert press() == 'Could not save setting'
     fw.mock('write_int_config', lambda *_: 0)
     assert press() == 'Crossfeed: Medium'
+
+
+def test_centre_return_explains_how_to_hear_smart_at_the_default_width(fw, stock_bytes):
+    _, _, press = sound_gesture(fw, stock_bytes, 20)
+    assert press() == 'Smart Width: On\nSet Stereo Width above 100%'
+    assert press() == 'Smart Width: Off'
+
+
+def test_centre_return_width_and_dynamics_keep_the_percentage_and_each_other(fw, stock_bytes):
+    from test_crossfade import Shared
+    ui, config, press = sound_gesture(fw, stock_bytes, 20, STEREOWIDTH=16)
+    shared = Shared(fw)
+    assert press() == 'Smart Width: On'
+    width = 256 | (17 << 3)
+    assert shared['/tmp/q2crossfeed'] == width
+    config.values[b'CENTRERETURN'] = b'21'
+    for level, name in [(1, 'Low'), (2, 'High'), (0, 'Off'), (1, 'Low')]:
+        assert press() == 'Dynamics: ' + name
+        assert shared['/tmp/q2crossfeed'] == width | (level << 9)
+    config.values[b'CENTRERETURN'] = b'20'
+    assert press() == 'Smart Width: Off'
+    fw.mock('write_int_config', lambda *_: -1)
+    assert press() == 'Could not save setting'
+    assert shared['/tmp/q2crossfeed'] == (17 << 3) | 512
+    assert len(ui.top.children) == 1
 
 
 @pytest.mark.parametrize('case', ['single', 'successive', 'late', 'off', 'wake', 'dark', 'locked', 'game',

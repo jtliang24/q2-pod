@@ -137,8 +137,8 @@ static inline int ink_vgcanvas_set_fill_linear_gradient(vgcanvas_t *vg, float sx
  * cut, or an import's own until loaded), 2 picked (a card app's Preamp: line too), 0 never picked
  * (saved before 1.3.6: PEQ_PRESET_V2 bytes, or imported before 1.4.4), which the UI and PEQ
  * playback also take as Auto.
- * Each output choice is 0 for Keep current, otherwise Playback's value plus one. Width and
- * surround use the zero high bytes of the original little-endian gain and crossfeed fields. */
+ * Each output choice is 0 for Keep current, otherwise Playback's value plus one. The old
+ * little-endian automatic, gain and crossfeed fields had zero high bytes. */
 typedef struct {
     int enabled, type;
     double frequency, gain, q;
@@ -148,7 +148,8 @@ typedef struct {
     double preamp;
     peq_band bands[PEQ_BANDS];
     double balance;
-    int automatic;
+    unsigned short automatic;
+    unsigned char width_mode, dynamics;
     unsigned char output_gain, width, crossfeed, surround;
 } peq_preset;
 #define PEQ_PRESET_V2 __builtin_offsetof(peq_preset, automatic)
@@ -230,9 +231,16 @@ unsigned long long now_ms_on(int clock);
  * map it read-only (video.c keeps its own copy of the path). */
 #define MONO_FILE PEQ_ROOT "/tmp/q2mono"
 #define SWAP_FILE PEQ_ROOT "/tmp/q2swap"
-/* The headphone effect in the low three bits (0 Off, 1..3 Crossfeed, 4 Realistic Surround).
- * The rest is the width step plus one, or zero at normal width. */
-enum { FEED_SURROUND = 4, WIDTH_SHIFT = 3 };
+/* The headphone effect in bits 0..2, width ID plus one in 3..7 (zero at 100%),
+ * Smart widening in bit 8 and Dynamics above it. Zero leaves the chain idle. */
+enum {
+    FEED_SURROUND = 4,
+    WIDTH_SHIFT = 3,
+    WIDTH_MASK = 31,
+    WIDTH_SMART = 1 << 8,
+    DYNAMICS_SHIFT = 9,
+    DYNAMICS_LEVELS = 3
+};
 #define CROSSFEED_FILE PEQ_ROOT "/tmp/q2crossfeed"
 /* Night Listening (night_listening.c, docs/internals.md#night-listening): demo writes an int, the
  * level (0 Off, 1 Low, 2 High); hciplayer's filter maps it read-only. */
@@ -347,12 +355,24 @@ void xfeed_run(xfeed_dsp *d, float *audio, unsigned frames, int want);
 /* The stereo stage after the EQ and Swap L/R. Only a running Realistic Surround owns a
  * convolution buffer. Move it with the filter state across a gapless join. */
 typedef struct {
+    int choice, left;
+    float mix, to, step;
+} stereo_ramp;
+typedef struct {
+    stereo_ramp smart, dynamics;
+    float bass, treble, cut; /* Smart Width's two one-poles and peak protection */
+    float peak, body;        /* Dynamics' linked envelopes */
+} stereo_history;
+typedef struct {
     xfeed_dsp feed;
     struct surround *room;
     int started, unavailable;
-    int width, ramp;
-    float mix, to, step;
+    stereo_ramp width;
+    stereo_history history;
+    float low, high, release, follow;
 } stereo_dsp;
+static inline int ramp_on(const stereo_ramp *r) { return r->choice || r->left; }
+void stereo_reset(stereo_dsp *d, int rate);
 void stereo_run(stereo_dsp *d, float *a, unsigned frames, int setting);
 void surround_run(stereo_dsp *d, float *a, unsigned frames, int level);
 #endif
@@ -399,7 +419,7 @@ void land_quad(const int from[4], const int to[3], int ms, int len, int travel, 
  * (coverflow_land.c land_frame). from is the panel's box (x, y, w, h), to the art's (x, y, side),
  * in the frame's coordinates; the ms are the motion's, the covers' fade's and Now Playing's. The
  * pixels are the screen's BGRA: shelf the side covers' frame (CF_VIEW_W wide, or 0), back BACK_W x
- * BACK_H (0 once face up), front ART_SIZE square, by rows, a texel of alpha 0 left out. top: the
+ * BACK_H (0 once face up), front a square, by rows, a texel of alpha 0 left out. top: the
  * frame's rows above the shelf's, under a full-screen page the status bar's. flat: Centred's art,
  * facing the eye with no reflection, inset its corners (cf_inset), or 0. */
 typedef struct {
@@ -408,6 +428,7 @@ typedef struct {
     unsigned paper; /* opaque */
     int top, flat;
     const unsigned short *inset;
+    int pixels; /* side of the player's texture, 0 for the shelf's ART_SIZE */
 } land_t;
 int land_frame(unsigned *d, int pitch, int ms, const land_t *L, int box[4], int *veil);
 void panel_font(widget_t *label, int px, int bold);
@@ -528,6 +549,8 @@ int podcast(const char *path);        /* library_pages.c: under Podcasts */
 void peq_attach(void);                /* peq_ui.c */
 void peq_page_replace(widget_t *old); /* peq_ui.c: the open EQ page closed for a new one */
 void peq_presets(widget_t *top);      /* Centre + Return straight to Simple's Presets */
+void sound_eq_toggle(widget_t *top);
+int sound_eq_close(void); /* 0 while Simple's comparison level still needs releasing */
 void shortcut_notice(widget_t *page, const char *text);
 /* resume.c: 1 for a change to an app's place. Save once after all the lines in addon.c. */
 int ringnav_place(const char *path, int sec);
@@ -621,6 +644,8 @@ enum {
     POD_KB_LAYOUT,     /* Controls, Keyboard: 0 for the original, 1 for Russian, then the rest */
     POD_WIDTH,
     POD_SURROUND,
+    POD_WIDTH_MODE,
+    POD_DYNAMICS,
 #if M1PLUS /* last, so the Q2's rows keep their numbers in the suites, which read this enum without the #if */
     POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
     POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */

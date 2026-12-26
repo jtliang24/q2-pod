@@ -4316,7 +4316,7 @@ def stream_page(m):
     assert len(m.nodes[view]['children'])==4
     # Tidal Downloads, after the card apps (none here): the card's cached Tidal tracks, here none.
     tidal=m.nodes[m.nodes[view]['children'][1]]['children'][0]; icon,label=m.nodes[tidal]['children'][:2]
-    assert m.nodes[icon]['image']=='list_tidal' and m.nodes[label]['text']=='Tidal Downloads'
+    assert m.nodes[icon]['image']=='stream_tidal' and m.nodes[label]['text']=='Tidal Downloads'
     top=m.top; f,ctx=m.handler(tidal,O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0
     assert [m.text(c[1]) for c in m.calls if c[0]=='toolsLoadDirectory']==['/mnt/mmc/.tidal']
     assert m.nodes[m.top]['name']=='tidal_downloads' and 'Download Playing Songs' in [n.get('text') for n in m.nodes.values()]  # its first row, Download All's
@@ -5542,7 +5542,7 @@ class EqOutputMachine(BtLinkMachine):
         if name=='eo:key': self.keys.append(self.text(u.reg_read(REGS[0])))
         if name=='eo:on':
             key=u.reg_read(REGS[0])
-            if key in (POD['POD_CROSSFEED'],POD['POD_SURROUND'],POD['POD_NIGHT_LISTENING']): self.returns(0); return
+            if key in (POD['POD_CROSSFEED'],POD['POD_SURROUND'],POD['POD_NIGHT_LISTENING'],POD['POD_WIDTH_MODE'],POD['POD_DYNAMICS']): self.returns(0); return
             if key==POD['POD_WIDTH']: self.returns(5); return  # 100%
             assert key==POD['POD_EQ_OUTPUT']
         self.returns({'eo:way':self.way,'eo:on':self.on}.get(name,0))
