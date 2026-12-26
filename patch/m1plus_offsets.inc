@@ -753,6 +753,7 @@ static inline int arc_out(int r, int y) {
 #define REC_ARTIST 0x18
 #define REC_GENRE 0x1c
 #define REC_ALBUM_ARTIST 0x24   /* albumsonger; empty or null in folder-queue records */
+#define REC_INITIAL 0x54        /* the title's first letter, `*` or `#`: getsidebarbyoffset's lb (0x4d9f80) */
 #define REC_COVER 0x28          /* an online row's cover, as V2.3's get_id3info reads it (0x4e08a4) */
 #define REC_TYPE 0x34           /* 8 song, 4 directory */
 #define REC_TRACK 0x3c          /* the tag's track and disc numbers, 0 when untagged */

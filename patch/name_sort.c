@@ -222,3 +222,23 @@ void ringnav_name_cmp_pinyin(void *a, void *b, unsigned *out) {
 void ringnav_name_cmp(void *a, void *b, unsigned *out) {
     name_less(a, b, out, JAPANESE | (language_zh() ? 0 : CJK_LAST));
 }
+#if M1PLUS
+/* The letter V2.3's strip in All Songs finds a row under (CALL_SITES LETTER_STRIP). The scan stored
+ * the title's first letter, article and all, but the list sorts past the article: "The 1" stands
+ * with the numbers and "The Sea" among S. Such a title gets the letter after its article, by the
+ * scan's own rule (tags.c). ponytail: a Chinese title keeps its pinyin letter though it sorts after
+ * Z. */
+int ringnav_strip_initial(void *list, unsigned at) {
+    void *row = deque_at(list, at);
+    const char *title = trimmed(P(row, REC_TITLE));
+    if (!*title) title = trimmed(P(row, REC_NAME));
+    unsigned skip = article(title);
+    if (!skip) return B(row, REC_INITIAL);
+    char head[128], key[128] = "";
+    tk_snprintf(head, 31, "%s", title + skip);
+    toolsHanziToPinyin(head, key);
+    unsigned c = (unsigned char)*key;
+    if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
+    return c >= 'A' && c <= 'Z' ? c : c >= '0' && c <= '9' ? '*' : '#';
+}
+#endif

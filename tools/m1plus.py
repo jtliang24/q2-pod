@@ -668,9 +668,13 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # All Songs' letter strip (Hi-Res's too): the move handler (0x529a3c, getsidebarbyoffset's only caller) ignores
         # a touch above y 80 and takes 80 from the rest, the status bar and V2.3's 50 px title bar. The iPod pages hide
         # that bar, so the strip starts under the status bar (m1plus_ipod.library_page checks it). The strip's image
-        # keeps its place in the table view, so both words take the status bar's height alone.
+        # keeps its place in the table view, so both words take the status bar's height alone. getsidebarbyoffset takes
+        # the first song whose stored initial is the letter's: its deque_at call and the lb of that initial become
+        # ringnav_strip_initial (name_sort.c), which skips the article as the list's order does.
         'LETTER_STRIP': ((0x529a74, 0x28420050, 0x28420000 | STATUS_H),             # slti $v0, $v0, 80 -> STATUS_H
-                         (0x529ab4, 0x2484ffb0, 0x24840000 | -STATUS_H & 0xffff)),  # addiu $a0, -80 -> -STATUS_H
+                         (0x529ab4, 0x2484ffb0, 0x24840000 | -STATUS_H & 0xffff),   # addiu $a0, -80 -> -STATUS_H
+                         (0x4d9f78, 0x0320f809, 'ringnav_strip_initial'),           # jalr deque_at -> jal
+                         (0x4d9f80, 0x80430054, 0x00401825)),                       # lb $v1, 0x54($v0) -> move $v1, $v0
         # Now Playing's Delete Song: delete_playqueue_file (0x4e4d08) takes a local queue's track out of the library (bal
         # deleteMusicFromMusicDb), a playlist's and Favourites' included. The bal goes to m1_delete_playing (playback.c),
         # and the unused lw $t9 before it to move $a1, $s3: the function's "Also delete source file" argument, as it came.

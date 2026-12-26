@@ -19981,12 +19981,18 @@ if is_m1plus:  # CALL_SITES LETTER_STRIP: All Songs' letter strip, V2.3's move h
             elif name=='table_client_cast': ret=a
             elif name=='table_client_set_yoffset': self.offsets.append(b); ret=0
             elif name=='deque_size': ret=len(self.records)
+            elif name=='toolsHanziToPinyin': u.mem_write(b,self.text(a).encode()+b'\0'); ret=1  # no Chinese here
             else: ret=self.records[b]
             self.returns(ret,clobber=True)
-    m=Strip(); m.mock('widget_lookup','table_client_cast','table_client_set_yoffset','deque_size','deque_at',prefix='s:')
+    m=Strip(); m.mock('widget_lookup','table_client_cast','table_client_set_yoffset','deque_size','deque_at','toolsHanziToPinyin',prefix='s:'); m.mock('tk_snprintf')
     initials='*ABCDEFGHIJKLMNOPQRSTUVWXYZ#'; m.records=[]; m.offsets=[]
     for c in (c for c in initials for _ in range(2)):  # two songs a letter, in the list's order
         record=m.alloc(0x80); m.byte(record+0x54,ord(c)); m.records.append(record)
+    # Titles with an article are stored under it but sorted past it: "The 1" among the numbers, before T's songs, and so on.
+    for at,title in ((0,'The 1'),(initials.index('G')*2,'A Girl'),(initials.index('S')*2,' the Sea'),(initials.index('#')*2,'The (End)')):
+        m.byte(m.records[at]+0x54,ord(title.strip()[0].upper())); m.word(m.records[at]+O['REC_TITLE'],m.string(title))
+    untagged=m.records[initials.index('W')*2]; m.byte(untagged+0x54,ord('T'))  # no title: the file name
+    m.word(untagged+O['REC_NAME'],m.string('The Wall.mp3'))
     m.table=m.node('table_client','music_table_client'); m.word(m.table+0x78,64)  # its row height
     win=m.node('window','allmusic_page',[m.table])
     mode=syms['alphabet_sidebarmode']; m.word(mode-4,0)  # the word before it, the sort: by name
@@ -19997,6 +20003,9 @@ if is_m1plus:  # CALL_SITES LETTER_STRIP: All Songs' letter strip, V2.3's move h
     landed={letter:(top+row,drag(top+row)) for letter,row in zip('*AFKPUZ#',letters)}
     assert all(got==[letter+'0'] for letter,(_,got) in landed.items()), landed
     assert drag(top-1)==[] and drag(top)==['*0'], (drag(top-1),drag(top))
+    # the letters between, 12 px apart: those the articles moved, and T, which "The 1" took
+    between={letter:drag(landed[near][0]+12*step) for letter,near,step in (('G','F',1),('S','U',-2),('T','U',-1),('W','U',2))}
+    assert all(got==[letter+'0'] for letter,got in between.items()), between
     site_patched('LETTER_STRIP'); passed()
 # Ratings: Top Rated (4-5), Loved (5), All Rated and Disliked (1), most hearts first, then title order.
 m=RateMachine(b''.join(struct.pack('<I',(fnv(path)&~7)|h) for path,h in (('/p/A',1),('/mnt/mmc/Audiobooks/C.m4b',4),('/mnt/mmc/Podcasts/E.mp3',2))).ljust(4*O['RATE_SLOTS'],b'\0'))
