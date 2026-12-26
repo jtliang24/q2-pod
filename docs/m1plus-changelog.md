@@ -25,7 +25,7 @@ Upstream's changes are in that file.
   - Now Playing: with **Modern**, the selected row in **⋯** and in the queue shows the selection bar. In Light Mode its text was white on white. The queue's songs no longer have a grey background of their own, and **Multiple Speed** is now **Speed**, which reads whole.
   - Now Playing: with **Knob: Navigation**, the selected speed in **⋯** has a frame round it, so the value and the note under it read.
   - Playlists and CD ripping: with **Modern**, **Import playlist**, **Export playlist** and the ripping settings show the selection bar too.
-  - Settings: **Digital Filters**' long names now scroll on the selected row, and **Playlist View** scrolls again after a press that makes its name too long. A settings name too long for its row now ends in "..." while it isn't scrolling, and a name left while it was scrolling goes back to its start. **Playlist View: Cover Flow**, **Standby Limit: Standby Off** and **USB DAC Charging: Never** show whole: a row with no switch or arrow gives its name the room up to where those end.
+  - Settings: **Digital Filters**' long names now scroll on the selected row. A settings name too long for its row now ends in "..." while it isn't scrolling, and a name left while it was scrolling goes back to its start. **Playlist View: Cover Flow**, **Standby Limit: Standby Off** and **USB DAC Charging: Never** show whole: a row with no switch or arrow gives its name the room up to where those end.
   - System: **Reset Settings** is **Backup & Reset**, with **Export Settings** and **Import Settings**. The backup is `M1 Plus Settings.q2` at the top of the card. It leaves out volume, sound output, Wi-Fi, Bluetooth, accounts, the lamp, Auto Scan, automatic time, library sort order and CD settings, and the M1 doesn't take a Q2's.
   - Covers: a very large picture, or an Ogg file with very large artwork, is read outside the player, which it could end. If there isn't enough memory for it, the song shows no cover.
   - Playback: **Play Next** no longer leaves the replaced song's file open in the player. A stop just after a song change no longer frees that song twice.
@@ -69,6 +69,21 @@ Upstream's changes are in that file.
   - Security: names of files on the card, and of a CD's album and songs, can't run as commands. Long names and bad replies from the CD databases, too-long Tidal addresses and odd AirPlay cover names no longer reach the player's fixed buffers. A CD whose title or artist is over 63 bytes gets no cover from MusicBrainz.
   - Home Screen: the **Shortcut** and **Pinned App** pages show a check on the chosen row and open on it.
   - Knob: in **Knob: Navigation**, **Previous** closes **About → Credits** and a QR code page. It skipped the track there. While a knob turn's volume display is up over such a page or a slider page, **Previous** closes the display, and the next press goes back. It skipped the track too.
+  - Library: **Scan music now** in **Update Local Music** reads only new and changed songs, and removes the ones you deleted. The first scan after this update still reads every song, so let it finish: **Back** during a full scan leaves only the songs read so far, until you scan again.
+  - Library: **Update Local Music** has **Full scan**, which reads every song again. Use it if a tag edit doesn't show up: some editors keep a file's size and date, and then **Scan music now** can't tell that it changed.
+  - Library: **Update Local Music** and **Scan Folders** do less work: a folder with subfolders is read once, not again after each one.
+  - Library > **Albums**: hold an album and choose **Sort** to order the page by Album, Artist, Year, Recently Added or Most Played. Cover Flow keeps its own Sort.
+  - Library > **Albums**: with more than 512 albums, holding an album opens its menu, and the knob reaches the last one.
+  - Library: **Playback → Library & Folders → Recently Added: Albums** lists the newest albums instead of songs.
+  - Library: **Hi-Res** opens at its artists. Hold the row, or select it and hold Play/Pause, to choose **Artists**, **Albums** or **All Songs**; All Songs is the list it opened before.
+  - Library: names that start with Chinese, Japanese or Korean characters now come after Z, as on the Q2. Chinese names were among A to Z by pinyin. Folders keep the old order.
+  - Library: albums from the same year are listed by their full release dates when the tags have one, such as 2022-05-10, and Now Playing's info shows the date. The first scan after this update reads the dates.
+  - Library: Japanese tags and file names that store a voiced mark apart from its kana, as files from a Mac can, show the right letter, such as ダ. If you had made such a song a favourite from **Folders**, its heart may show off there: the favourite still plays.
+  - Appearance: **Show Both Ends**, off by default, shows the start and the end of a long name in lists and settings, as "Song from...Remastered", until it scrolls. With it off, the selected row's long name ends in "..." while it waits to scroll.
+  - Screens: text, covers and icons are drawn with less work, and look the same.
+  - Bluetooth: with **Control Device Volume** on, changing a headset's volume no longer risks a loud, garbled burst with ReplayGain or the EQ on, and **Channel Balance** holds. USB DACs whose volume the player sets get the same fix.
+  - Playback: **ReplayGain** is read from more MP3s: from ID3v2.4 UTF-8 tags, from tags with cover art before the gains, and from tags at the end of the file.
+  - Tidal: three requests that carry your login now use HTTPS, as the others do.
 
 - **2.0.5-m1.1**:
   - Q2 Pod 2.0.5 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.0 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
