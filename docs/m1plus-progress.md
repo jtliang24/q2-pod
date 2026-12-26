@@ -8619,3 +8619,19 @@ one stays on one line; Minimal's Library is grey, dark and Light, and Modern's k
 Dev build with that fix: `work/unported/sfinal` = `V0KXm`, `update.bin` sha256 `d1f2700d…`. All 26 M1 gates passed on it, and the Q2 `update.tar` is
 byte-identical to 2.0.8's. Device check (Dec 26): passed over q2remote. In All Songs every letter tried lands on its first song, T and `*` included,
 and in Hi-Res's list C finds "The Clear Blue Sky".
+
+## 2.0.8-m1.1 (Dec 26)
+
+The upstream 2.0.6 to 2.0.8 syncs, unported rounds 1 to 3 and their device-pass fixes, on stock V2.3.
+
+**Changelog:** `b969f213` opens the entry with the `.q2` move, the first full scan and the 2.0.6 to 2.0.8 changes the entry had missed, and ends it
+with what no device has tried and what the M1 doesn't have yet.
+
+**Package** (`tools/release_m1.py package`, from `b969f213`, stock V2.3's ZIP): `V2081`, built twice with a byte-identical `update.bin`
+(sha256 `f8b82c47…`, 60,354,560 bytes). The nine release gates and `test/release_m1.py` passed.
+
+**Released:** the draft's asset was downloaded back and compared, and GitHub's digest matches. Published as the latest release; `main`, the tag and
+the release commit are `b969f213`.
+
+**Flash:** not before publishing, at the user's choice. Only docs differ from V0KXm, which passed its device check the same day. V0KXm takes any
+release's tag, so the M1 gets this one through Network update.
