@@ -85,7 +85,7 @@ Upstream's changes are in that file.
   - Playback: **ReplayGain** is read from more MP3s: from ID3v2.4 UTF-8 tags, from tags with cover art before the gains, and from tags at the end of the file.
   - Tidal: three requests that carry your login now use HTTPS, as the others do.
   - Now Playing: the heart adds and removes a favourite after the queue has ended too. Before, it emptied while the song stayed in **Favourites**.
-  - Library: the letter strip in **All Songs** lands on the letter you drag to, **#** included. Before, it went four or five letters early.
+  - Library: the letter strip in **All Songs** lands on the letter you drag to, **#** included, and skips "The", "A" and "An" as the list's order does. Before, it went four or five letters early.
   - Messages: a long message, such as **On the last song, hold Play/Pause**, wraps in its box. Before, it was cut off.
   - Appearance: with **Minimal**, every coloured icon disc in the Library is now grey.
 

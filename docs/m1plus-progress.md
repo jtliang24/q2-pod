@@ -8612,5 +8612,6 @@ Device check (Dec 26, V0KVm): passed over q2remote. With the player stopped at t
 My Fav each time; the strip lands on every letter tried but T, and in Hi-Res's list too; a long message reads whole, in dark and Light, and a short
 one stays on one line; Minimal's Library is grey, dark and Light, and Modern's keeps its colours.
 
-- **Open:** T on the strip jumps near the top when a song like "The 1" is in the library. The list skips the article, so it sorts under 1, but V2.3's
-  initial for it is T, and its handler takes the first song with that initial.
+- **T on the strip jumped near the top** when a song like "The 1" was in the library. The list skips the article, so it sorts under 1, but V2.3's
+  stored initial for it is T, and `getsidebarbyoffset` (`0x4d9d10`) takes the first song with that initial. `ringnav_strip_initial` now
+  gives such a title the letter after its article.
