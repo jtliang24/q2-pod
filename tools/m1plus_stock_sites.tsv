@@ -34,6 +34,7 @@ demo	0x476544	0x4	dialog_dropdown_dialog_init	`addiu $5, $zero, 0x103`, before 1
 demo	0x476564	0x4	dialog_dropdown_dialog_init	`addiu $5, $zero, 0xff`, before 2nd of 4 calls to widget_on; patch/m1plus_ipod.json quick
 demo	0x476584	0x4	dialog_dropdown_dialog_init	`addiu $5, $zero, 0x101`, before 3rd of 4 calls to widget_on; patch/m1plus_ipod.json quick
 demo	0x4765a4	0x4	dialog_dropdown_dialog_init	`addiu $5, $zero, 0x12e`, before 4th of 4 calls to widget_on; patch/m1plus_ipod.json quick
+demo	0x478f8c	0x4	dialog_msginfo_dialog_init	the only call to a pointer, after "srlabel_msggray_style"; tools/m1plus.py TOAST_WRAP
 demo	0x47a6d8	0x4	queue_dialog_row_click	the only call to start_playqueue, after "Please check the network"; patch/m1plus_offsets.inc VIEW_QUEUE_RET
 demo	0x47a6e0	0x4	queue_dialog_row_click	`lw $gp, 0x10($sp)` (9th of 10 such), before the only call to sub_47a51c, after "Please check the network"; patch/m1plus_offsets.inc VIEW_QUEUE_RET
 demo	0x47a704	0x4	queue_dialog_row_click	`sb $3, 0x0($2), forming force_refreshflag`, after "Please check the network"; patch/m1plus_offsets.inc FORCE_REFRESH
@@ -203,6 +204,8 @@ demo	0x4ef628	0x4	saveExternM3uFile	`lw $25, GOT[getMusicByPlayList]` (4th of 14
 demo	0x4ef630	0x4	saveExternM3uFile	the only call to getMusicByPlayList, after "%s/%s.m3u"; tools/m1plus.py PLAYLIST_EXPORT
 demo	0x4efaf8	0x4	importPlayList	the load of $25 for the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
 demo	0x4efafc	0x4	importPlayList	the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
+demo	0x4eff8c	0x4	manage_myfav	`bne $2, $3, +8 words`; tools/m1plus.py STOPPED_FAVOURITE
+demo	0x4effac	0x4	manage_myfav	`lw $16, GOT[a page]`, before the only call to deque_size; tools/m1plus.py STOPPED_FAVOURITE
 demo	0x4f1d38	0x4	parsecdentryfile	the only call to extractKeyValue, after "DISCID"; tools/m1plus.py CALL_SITES
 demo	0x4f1fb4	0x4	parsecdentryfile	the load of $25 for 3rd of 3 calls to realloc, after "EXTT"; tools/m1plus.py CALL_SITES
 demo	0x4f1fb8	0x4	parsecdentryfile	3rd of 3 calls to realloc, after "EXTT"; tools/m1plus.py CALL_SITES
@@ -258,6 +261,8 @@ demo	0x528300	0x4	sub_528284	`beq $4, $3, +39 words`, before the only call to wi
 demo	0x5284b4	0x4	albuminfo_page_init	`sw $2, 0x12c0($3)` (2nd of 2 such), before the only call to sub_528114; patch/m1plus_offsets.inc ALBUM_PAGE_CLASS
 demo	0x528a1c	0x4	sub_5285ec	`addiu $6, $6, -0x740c`, the delay slot of 6th of 9 calls to widget_on, after "navbar_btnsongsort_style"; tools/m1plus.py PLAYLIST_ORDER
 demo	0x529520	0x4	sub_529418	the only call to widget_resize, after ".mqa"; tools/m1plus_ipod.py patch_code
+demo	0x529a74	0x4	sub_529a3c	`slti $2, $2, 0x50`; tools/m1plus.py LETTER_STRIP
+demo	0x529ab4	0x4	sub_529a3c	`addiu $4, $4, -0x50`, the delay slot of the only call to getsidebarbyoffset; tools/m1plus.py CALL_SITES
 demo	0x52a178	0x4	music_create_tablerow	`addiu $2, $zero, 0x3c`; patch/m1plus_ipod.json immediates pitch (library row height: V2.3's 60 px rows (All Songs, the class lists, Albums, an album's tracks))
 demo	0x52a1a8	0x4	music_create_tablerow	`addiu $17, $zero, 0x38`, the delay slot of the only call to table_row_create; patch/m1plus_ipod.json immediates body (library row body: the inner button and its children, V2.3's 56 px (All Songs, the class lists))
 demo	0x52a22c	0x4	music_create_tablerow	1st of 2 calls to widget_set_children_layout, after "btn_tablerow_style"; patch/m1plus_ipod.json row_layout_calls (fit ordinary row titles and their containers on every native relayout)
