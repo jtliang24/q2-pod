@@ -51,6 +51,7 @@ void child_oom_first(
     void); /* between fork and exec: the OOM killer takes this child, not demo (#169) */
 void ringnav_clean_end(
     void); /* a clean end begins: the watchdog stops, the state record goes (system.c) */
+void reboot_save(widget_t *win);  /* win: firmware update dialog, 0 for a reboot */
 void reboot_record(void *caller); /* a Bluetooth abnormal reboot's q2-crash.log (system.c) */
 /* The crash log's record of a long job's current file and demo's memory (tags.c) */
 void crash_note(const char *path, const char *file, const char *log, unsigned every, unsigned *n);
@@ -340,6 +341,20 @@ static inline int have_msa(void) {
     return 0;
 }
 
+/* One gain for all channels. Catch a sample overload immediately and release
+ * over 100 ms. Ease any remaining cut out by the last frame of a mix. */
+static inline float peak_gain(float *held, float top, float release, unsigned left) {
+    float over = top > 1 ? top - 1 : 0;
+    if (!over && !*held) return 1;
+    float next = over >= *held ? over : over + (*held - over) * release;
+    if (next > over && left) {
+        float end = *held - *held / left;
+        if (end < next) next = end > over ? end : over;
+    }
+    *held = next > 1e-7f ? next : 0;
+    return *held ? (1.0f - 0x1p-23f) / (1 + *held) : 1;
+}
+
 #if !M1PLUS
 /* Crossfeed's filter (crossfeed.c): bs2b's two one-poles a channel, the coefficients sliding to the
  * level asked. */
@@ -349,6 +364,7 @@ typedef struct {
     double c[5], to_c[5], dc[5];  /* a0lo, b1lo, a0hi, a1hi, b1hi (the gain in a0lo, a0hi, a1hi),
                                      now, the level's, and a step a frame */
     double lo[2], hi[2], prev[2]; /* the low-pass and high boost per channel, and the last input */
+    float peak, release, mix;     /* mix: 0 Off to 1 at any level, over the slide */
 } xfeed_dsp;
 void xfeed_reset(xfeed_dsp *d, int rate);
 void xfeed_run(xfeed_dsp *d, float *audio, unsigned frames, int want);
@@ -360,8 +376,8 @@ typedef struct {
 } stereo_ramp;
 typedef struct {
     stereo_ramp smart, dynamics;
-    float bass, treble, cut; /* Smart Width's two one-poles and peak protection */
-    float peak, body;        /* Dynamics' linked envelopes */
+    float bass, over; /* Smart Width's one-pole and peak protection */
+    float peak, body; /* Dynamics' linked envelopes */
 } stereo_history;
 typedef struct {
     xfeed_dsp feed;
@@ -369,7 +385,7 @@ typedef struct {
     int started, unavailable;
     stereo_ramp width;
     stereo_history history;
-    float low, high, release, follow;
+    float low, release, follow;
 } stereo_dsp;
 static inline int ramp_on(const stereo_ramp *r) { return r->choice || r->left; }
 void stereo_reset(stereo_dsp *d, int rate);
@@ -419,8 +435,9 @@ void land_quad(const int from[4], const int to[3], int ms, int len, int travel, 
  * (coverflow_land.c land_frame). from is the panel's box (x, y, w, h), to the art's (x, y, side),
  * in the frame's coordinates; the ms are the motion's, the covers' fade's and Now Playing's. The
  * pixels are the screen's BGRA: shelf the side covers' frame (CF_VIEW_W wide, or 0), back BACK_W x
- * BACK_H (0 once face up), front a square, by rows, a texel of alpha 0 left out. top: the
- * frame's rows above the shelf's, under a full-screen page the status bar's. flat: Centred's art,
+ * BACK_H (0 once face up), front the player's square by columns or the fallback thumbnail by
+ * rows, a texel of alpha 0 left out. top: the frame's rows above the shelf's, under a full-screen
+ * page the status bar's. flat: Centred's art,
  * facing the eye with no reflection, inset its corners (cf_inset), or 0. */
 typedef struct {
     int from[4], to[3], len, travel, out_at, out_ms, np_at, np_ms;
@@ -757,6 +774,7 @@ void coverflow_letter_hold(widget_t *w, unsigned letter);
 #define CF_YEAR 0x80000000u
 /* persistence.c: whole files and fixed-size tables. */
 int blob_io(const char *path, const char *tmp, void *buf, unsigned size, int write);
+int blob_finish(const char *path, const char *tmp, void *f, int ok);
 int blob_load(const char *path, void *buf, unsigned size, unsigned *fails);
 #define BLOB_IO(file, buf, write) blob_io(file, file ".tmp", &(buf), sizeof(buf), write)
 /* card_theme.c: 1 when path holds these n bytes, read at most max */
@@ -991,7 +1009,7 @@ struct unix_addr { /* sockaddr_un */
     unsigned short family;
     char path[108];
 };
-void dgram_send(int *sock, const char *path, const char *c, unsigned n);
+int dgram_send(int *sock, const char *path, const char *c, unsigned n);
 int hex(char c); /* a hex digit's value, -1 for any other character; headset.c's too */
 /* source.c's */
 widget_t *label(widget_t *parent, int x, int y, int w, int h, const char *style, int px,

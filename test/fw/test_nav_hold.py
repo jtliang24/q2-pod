@@ -1860,6 +1860,21 @@ def test_holding_play_on_now_playing_opens_its_menu(hold, recs, ui, st):
     assert st('qm_press', C.c_ulonglong).value == 0x51
 
 
+def test_now_playing_offers_restore_only_after_a_pick_replaces_the_queue(hold, recs, fw):
+    hold.now_playing([song(recs, i) for i in range(3)])
+    fw.mock('mclGetPlayStatus', lambda *_: 2)
+    begin, end = (fw.fn('playback_pick_' + step, None) for step in ('begin', 'end'))
+    begin()
+    end()  # no load
+    assert not fw.fn('playback_has_previous', C.c_int)()
+    begin()
+    fw.var('playback_loads', C.c_uint).value += 1
+    end()
+    hold.now_playing([song(recs, i) for i in range(4, 7)])
+    assert hold.hold() == STOP
+    assert hold.menu() == PLAYING_ROWS[:4] + ['Restore Previous Queue'] + PLAYING_ROWS[4:]
+
+
 def test_now_playings_menu_offers_its_folder_rating_and_more(hold, recs, ui, st):
     hold.now_playing([song(recs, i) for i in range(3)])
     hold.folders.add('/mnt/mmc/Music')
@@ -2064,7 +2079,7 @@ def test_save_queue_saves_all_of_the_queue_or_none(hold, recs, fw, ui, tmp_path,
         thread.value, done.value = was
     with sqlite3.connect(path) as db:
         assert db.execute('select count(*) from playlist').fetchone() == (0 if refused else 1 + songs,)
-    said = {None: 'Saved as Queue 1', 'too many': 'Too many songs to add'}.get(refused, 'Could not save playlist')
+    said = {None: 'Saved as Queue 1', 'too many': 'Save up to 500 songs. Queue unchanged.'}.get(refused, 'Could not save playlist')
     assert ui.toasts == [said] and bool(sqls) != bool(refused)
 
 

@@ -1,6 +1,6 @@
 # M1 Plus: unported features
 
-The upstream Q2 Pod features still unported or awaiting validation through the 2.1.0 sync, against the M1's stock V2.3.
+The upstream Q2 Pod features still unported or awaiting validation through the 2.1.1 sync, against the M1's stock V2.3.
 Each row has a status:
 
 - **Planned:** to be ported. Most have a known way in on M1 stock, or a check to make first. The Status column's addresses
@@ -144,6 +144,10 @@ to its [progress](m1plus-progress.md) section.
 | Smart Width and Dynamics, with their rows in Channels and in a saved EQ preset | 2.1.0 | `stereo.c`, `peq_player.c`, `POD_WIDTH_MODE`, `POD_DYNAMICS`, `settings_backup.c`'s `LAYOUT_DSP` | Planned. With Crossfeed, Stereo Width and Realistic Surround, whose stage in the player they share |
 | The DSP Panel | 2.1.0 | `sound_panel.c`, `peq_ui.c` `sound_eq_toggle` | Planned. With Shortcut Gesture and the stereo effects. `m1plus_sound_panel.c` stands in for it |
 | Joining WPA3-only Wi-Fi networks | 2.1.0 | `tools/thirdparty.py` `WPA_WPA3` | Ported; device check pending on a WPA3-only network. V2.3's app has V1.39's security names, and its older driver (5.14 to the Q2's 5.15) has the same external SAE path |
+| Sleep Timer's list of durations, with Custom and the last one remembered | 2.1.1 | `sleep_row.c`, `POD` key `SLEEPMIN` (`e52f7304`) | Planned. The M1's Sleep Timer is V2.3's page with its switch and two fields (`m1plus_nav_settime.c`) |
+| Choosing Library Search's categories with the buttons, and typing in it with the wheel | 2.1.1 | `kb_cursor.c` `search_controls` (`a22e34bd`) | Planned. With the keyboard rows. The Library's Search row is ported and opens V2.3's Search |
+| Headphone jacks muted while Receive Audio is idle | 2.1.1 | `patch_bt_receive` (`e26b4c8b`) | Planned. With Receive Audio (`BT_SERVICE`). It patches `bluealsa-aplay`, which the M1 leaves as stock's |
+| "Reading folders…" on the first library scan | 2.1.1 | `SCAN_WHOLE` | Planned. It needs V2.3's word for the Q2's whole-scan flag, not found yet; its reads are left out |
 
 Ported since, and passed on the device:
 - Network Update, with its update notice, SHA-256 checks and resumable downloads, and the App Store's SHA-256 check of

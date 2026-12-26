@@ -3166,6 +3166,37 @@ def counted(fw, world, st, whole, text, songs=704):
     return win, scan_bar(added(msg_paint(fw, win), before))
 
 
+@pytest.mark.parametrize('look', [CLASSIC, MODERN])
+@pytest.mark.parametrize('zero', ['Updating No.0', '正在更新第0首'])
+def test_the_first_scan_reads_folders_until_it_has_a_count(fw, world, st, whole, zero, look):
+    whole.value = 1
+    win, threads = scan_dialog(fw, world, st, zero, look=look)
+    line = world[named(world, win, 'msg_line')]
+    before = msg_paint(fw, win)
+    assert line.text == 'Reading folders…'
+    count(fw, threads, 0)
+    poll(world)
+    assert line.text == 'Reading folders…' and not added(msg_paint(fw, win), before)
+    world[named(world, win, 'label_msg')].text = 'Updating No.1'
+    poll(world)
+    assert line.text == 'Updating No.1'
+
+
+def test_minimal_changes_only_the_initial_count_on_a_full_scan(fw, world, st, whole):
+    win, threads = scan_dialog(fw, world, st, 'Updating No.0', look=MINIMAL)
+    line = world[named(world, win, 'label_msg')]
+    whole.value = 0
+    msg_paint(fw, win)
+    assert line.text == 'Updating No.0'
+    whole.value = 1
+    msg_paint(fw, win)
+    assert line.visible and line.text == 'Reading folders…' and not threads and not world.timers
+    for text in ('Updating No.1', 'Library updated'):
+        line.text = text
+        msg_paint(fw, win)
+        assert line.text == text
+
+
 def test_the_scan_counts_against_the_library_before_it(fw, world, st, whole):
     whole.value = 1
     win, threads = scan_dialog(fw, world, st, 'Scanned 312')

@@ -270,10 +270,12 @@ class Q2:
         self.fw, self.mcl, self.scratch, self.qm_fields, self.memory = fw, mcl, scratch, qm_fields, memory
         files.setdefault('/proc/mounts', b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')  # the card is in (card_mounted)
         self.disk = Disk(fw, files)
+        fw.mock('fw_statfs', lambda path, fs, *_: C.memmove(fs + 28, struct.pack('<I', 4096), 4) and
+                C.memmove(fs + 4, struct.pack('<I', 4096), 4) and 0)  # 16 MiB free
         self.library = library or Library(tags or {})
         self.config = dict(config or {})
         self.ms = 1_000_000
-        self.status, self.file_sec, self.start_seek = STOPPED, 0, 0
+        self.status, self.file_sec, self.start_seek = STOPPED, 0, None
         self.opened, self.seeks, self.toasts, self.pages, self.texts = [], [], [], [], {}
         self.blocks, self.keep, self.made, self.children, self.handlers, self.np = [], [], [], {}, {}, {}
         self.timers, self.timer_n = {}, 0
@@ -619,7 +621,9 @@ class Q2:
         if r is None:
             return -1
         self.opened.append(text_of(r, 'path') if not int_of(r, 'cue_start') else (text_of(r, 'path'), int_of(r, 'cue_start')))
-        self.status, self.file_sec, self.start_seek = PLAYING, int_of(r, 'cue_start') + self.start_seek, 0
+        # Stock takes the saved second instead of the CUE start, both relative to the file.
+        self.file_sec = int_of(r, 'cue_start') if self.start_seek is None else self.start_seek
+        self.status, self.start_seek = PLAYING, None
         self.mcl.preload, self.mcl.prepos = 0, -1
         return 0
 
@@ -1120,6 +1124,144 @@ def test_play_next_and_add_to_queue_join_the_album_playing(q2):
     assert [title_of(q, p) for p in q.opened] == ['Dawn', 'Rise', 'Noon', 'Dusk', 'Gem'] and q.status == STOPPED
 
 
+@pytest.mark.parametrize('memory', range(3), ids=['off', 'track', 'location'])
+def test_restore_previous_queue_returns_to_the_album_and_its_additions_once(q2, memory):
+    q = q2(*music_card())
+    q.fw.var('g_memory_play', C.c_ubyte).value = memory
+    available = q.fw.fn('playback_has_previous', C.c_int)
+    q.update()
+    q.albums()
+    q.open_album('First', 'Alpha')
+    q.pick('Dawn')
+    q.play_for(SONG + 14)
+    q.songs()
+    q.hold('Rise', QA['NEXT'])
+    q.hold('Gem', QA['ADD'])
+    assert not available()
+    q.pick('Other', SONGS)
+    q.play_for(6)
+    assert available()
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert not available() and q.elapsed() == 14 and q.status == PLAYING
+    assert q.now_playing() == ('2 of 5', 'First')
+    q.play_for(4 * SONG - 14)
+    assert [title_of(q, p) for p in q.opened] == ['Dawn', 'Noon', 'Other', 'Noon', 'Rise', 'Dusk', 'Gem']
+    assert q.status == STOPPED and not q.toasts
+
+
+def test_restore_keeps_the_latest_queue_and_waits_for_a_playable_output_and_card(q2):
+    files, tags = music_card()
+    q = q2(files, tags)
+    q.update()
+    q.songs()
+    q.pick('Gem', SONGS)
+    q.albums()
+    q.open_album('First', 'Alpha')
+    q.pick('Dusk')
+    q.play_for(12)
+    q.call('player_play_pause')
+    q.songs()
+    q.pick('Fall', SONGS)
+    q.play_for(4)
+    q.fw.mock('check_forbid_play_no_headset', lambda *_: 1)
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert q.elapsed() == 4 and title_of(q, q.opened[-1]) == 'Fall'
+    q.fw.mock('check_forbid_play_no_headset', lambda *_: 0)
+    missing = {p: files.pop(p) for p in list(files) if p.startswith(ALPHA)}
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert q.toasts == ['Could not restore previous queue']
+    assert q.elapsed() == 4 and title_of(q, q.opened[-1]) == 'Fall'
+    files.update(missing)
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert q.elapsed() == 12 and title_of(q, q.opened[-1]) == 'Dusk'
+    assert not q.fw.fn('playback_has_previous', C.c_int)()
+
+
+@pytest.mark.parametrize('change', ['place', 'refused', 'reordered', 'lost file', 'low space'])
+def test_picking_another_song_reuses_only_an_unchanged_large_return_queue(q2, change):
+    q = q2(*music_card())
+    q.update()
+    names = q.songs()
+    q.deques[q.showlist].extend([q.rows()[names.index('Gem')]] * (1000 - len(names)))
+    slot = '/mnt/data/ringnav-queue-previous'
+    writes = []
+    free = 3  # MiB, enough for the snapshot and two left over
+
+    def space(path, fs, *_):
+        words = (C.c_uint * 32).from_address(fs)
+        words[1], words[7] = 4096, free * 256
+
+    def opened(path, mode, *_):
+        if C.string_at(path).decode() == slot + '.tmp':
+            writes.append(free)
+        return q.disk.fopen(path, mode)
+
+    q.fw.mock('fw_statfs', space)
+    q.fw.mock('fw_fopen', opened)
+    q.pick('Dawn', SONGS)
+    q.play_for(5)
+    q.pick('Noon', SONGS)
+    assert slot in q.disk.files and writes == [3]
+    q.play_for(12)
+    if change in ('reordered', 'low space'):
+        rows = q.deques[q.queue]
+        rows[0], rows[-1] = rows[-1], rows[0]
+    if change == 'lost file':
+        del q.disk.files[slot]
+    if change == 'refused':
+        q.fw.mock('stock_player_start_trampoline', lambda *_: -1)
+    if change in ('place', 'low space'):
+        free = 2
+    q.pick('Dusk', SONGS)
+    q.fw.mock('stock_player_start_trampoline', q.player_start)
+    assert writes == ([3, 3] if change in ('reordered', 'lost file') else [3])
+    assert title_of(q, q.opened[-1]) == ('Noon' if change == 'refused' else 'Dusk')
+    if change == 'low space':
+        assert not q.fw.fn('playback_has_previous', C.c_int)() and slot not in q.disk.files
+        return
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert (title_of(q, q.opened[-1]), q.elapsed()) == (('Dawn', 5) if change == 'refused' else ('Noon', 12))
+    expected = list(names) + ['Gem'] * (1000 - len(names))
+    if change == 'reordered':
+        expected[0], expected[-1] = expected[-1], expected[0]
+    assert [text_of(r, 'title') for r in q.deques[q.queue]] == expected
+    assert slot not in q.disk.files
+
+
+@pytest.mark.parametrize('failure', ['save', 'publish', 'refused'])
+def test_restore_never_skips_back_two_queues(q2, failure):
+    q = q2(*music_card())
+    available = q.fw.fn('playback_has_previous', C.c_int)
+    q.update()
+    q.songs()
+    q.pick('Gem', SONGS)
+    q.albums()
+    q.open_album('First', 'Alpha')
+    q.pick('Dusk')
+    assert available()
+    slot = b'/tmp/q2-previous-queue'
+
+    def rename(src, dst, *_):
+        if C.string_at(dst) == (slot if failure == 'publish' else slot + b'.new'):
+            return -1
+        return q.disk.rename(src, dst)
+
+    q.songs()
+    q.fw.mock('fw_rename', rename)
+    if failure == 'refused':
+        q.fw.mock('stock_player_start_trampoline', lambda *_: -1)
+    q.pick('Fall', SONGS)
+    q.fw.mock('fw_rename', q.disk.rename)
+    q.fw.mock('stock_player_start_trampoline', q.player_start)
+    if failure == 'refused':  # Dusk never gave way to Fall, so Gem is still the previous queue
+        assert available() and title_of(q, q.opened[-1]) == 'Dusk'
+        q.hold_playing(QA['RESTORE_QUEUE'])
+        assert title_of(q, q.opened[-1]) == 'Gem'
+    else:
+        assert title_of(q, q.opened[-1]) == 'Fall' and not available()
+        assert not any(p.startswith(slot.decode()) for p in q.disk.files)
+
+
 # Library → Shuffle, and Up Next: View Queue while a shuffle is on.
 def shuffle_albums(q):
     q.fw.fn('shuffle_menu', C.c_int, C.c_void_p, C.c_void_p)(None, None)
@@ -1133,6 +1275,120 @@ def up_next(q):
     rows = q.rows_of(q.last('scroll_view_create'))
     playing, = [k for k, (title, _) in enumerate(rows) if title.startswith('\u25b6 ')]
     return rows[playing + 1:]
+
+
+@pytest.mark.parametrize('other', ['song', 'Shuffle Songs', 'Shuffle Albums'])
+def test_restore_previous_queue_keeps_shuffle_draws_history_and_play_next(q2, other):
+    q = q2(*music_card())
+    q.update()
+    q.fw.fn('shuffle_menu', C.c_int, C.c_void_p, C.c_void_p)(None, None)
+    shuffle = q.last('scroll_view_create')
+    q.tap('Shuffle Songs')
+    q.play_for(2 * SONG + 5)
+    last, playing = q.opened[-2:]
+    q.songs()
+    q.hold('Gem', QA['NEXT'])
+    before = up_next(q)
+    q.back()
+    if other == 'song':
+        q.albums()
+        q.open_album('First', 'Beta')
+        q.pick('Other')
+    else:
+        q.tap(other, shuffle)  # the same menu stays open beneath Now Playing
+    q.play_for(3)
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert q.mcl.mode == SHUFFLE and q.opened[-1] == playing and q.elapsed() == 5
+    assert up_next(q) == before and before[0][0] == 'Gem'
+    q.back()
+    q.previous_key()
+    assert q.opened[-1] == last
+    q.albums()
+    q.open_album('Second', 'Beta')
+    q.pick('Fall')
+    assert q.mcl.mode == LIST_PLAY  # Shuffle Songs still puts the original mode back
+
+
+def test_restore_while_walking_back_through_shuffle_songs(q2):
+    q = q2(*music_card())
+    q.update()
+    q.fw.fn('shuffle_menu', C.c_int, C.c_void_p, C.c_void_p)(None, None)
+    q.tap('Shuffle Songs')
+    q.play_for(4 * SONG)
+    path = q.opened[-4:]
+    for _ in range(3):
+        q.previous_key()
+    q.play_for(4)
+    assert q.opened[-1] == path[0]
+    before = up_next(q)
+    q.back()
+    q.albums()
+    q.open_album('Second', 'Beta')
+    q.pick('Rise' if title_of(q, path[0]) != 'Rise' else 'Fall')
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert q.opened[-1] == path[0] and q.elapsed() == 4 and up_next(q) == before
+    q.back()
+    q.play_for(3 * SONG - 4)
+    assert q.opened[-4:] == path
+
+
+@pytest.mark.parametrize('previous', [0, 2])
+def test_restore_the_shuffle_buttons_history_pool_and_held_draw(q2, previous):
+    q = q2(*music_card())
+    q.update()
+    q.call('mclSetPlayMode', SHUFFLE)
+    q.songs()
+    q.pick('Dawn', SONGS)
+    q.play_for(3 * SONG)
+    for _ in range(previous):
+        q.previous_key()
+    q.play_for(4)
+    here, pool, held = q.opened[-1], q.pool_left(), q.fw.fn('playback_held', C.c_int)()
+    q.albums()
+    q.open_album('Second', 'Beta')
+    q.pick('Rise')
+    q.call('mclSetPlayMode', LIST_PLAY)
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert q.opened[-1] == here and q.elapsed() == 4 and q.pool_left() == pool and q.mcl.mode == SHUFFLE
+    assert held >= 0 and q.fw.fn('playback_held', C.c_int)() == held
+    q.play_for(SONG - 4)
+    assert q.mcl.pos == held
+    q.previous_key()
+    assert q.opened[-1] == here
+
+
+@pytest.mark.parametrize('poll', [True, False], ids=['with display updates', 'quick presses'])
+def test_the_shuffle_button_retraces_listening_history_in_both_directions(q2, poll):
+    files, tags = music_card()
+    q = q2(files, tags)
+    q.update()
+    q.call('mclSetPlayMode', SHUFFLE)
+    q.songs()
+    q.pick('Dawn', SONGS)
+    q.ui_pass()
+    for _ in range(4):
+        q.call('mclNextSong', 1)
+        if poll:
+            q.ui_pass()
+    heard, pool = list(q.opened), q.pool_left()
+    assert len(heard) == len(set(heard)) == 5
+    for k in range(3, -1, -1):
+        q.previous_key()
+        if poll:
+            q.ui_pass()
+            assert q.now_playing()[0] == f'{k + 1} of 7'
+        assert q.opened[-1] == heard[k]
+        assert q.fw.fn('playback_held', C.c_int)() == [text_of(r, 'path') for r in q.deques[q.queue]].index(heard[k + 1])
+    q.previous_key()
+    assert q.opened[-1] == heard[0]
+    for k in range(1, 5):
+        q.next_key()
+        if poll:
+            q.ui_pass()
+        assert q.opened[-1] == heard[k]
+    assert q.pool_left() == pool and q.now_playing()[0] == '5 of 7'
+    q.play_for(SONG)
+    assert q.opened[-1] not in heard
 
 
 def test_view_queue_keeps_the_shuffle_buttons_history_and_next_song(q2):
@@ -1507,6 +1763,38 @@ def test_a_podcast_skipped_to_its_end_goes_on_to_the_next_episode(q2):
     assert q.seeks == [45 * 60 - 1] and q.opened == [EPISODE, second] and q.elapsed() == 2
 
 
+@pytest.mark.parametrize('large', [False, True], ids=['album', 'past 999'])
+def test_the_shuffle_button_keeps_play_next_across_a_restart_once(q2, restart, large):
+    q = q2(*music_card())
+    q.fw.var('g_memory_play', C.c_ubyte).value = LOCATION
+    q.update()
+    q.call('mclSetPlayMode', SHUFFLE)
+    q.songs()
+    q.pick('Dawn', SONGS)
+    if large:
+        songs = q.deques[q.queue]
+        songs[:] = [q.now()] * 999
+        q.mcl.pos = 998
+    q.play_for(6)
+    q.hold('Gem', QA['NEXT'])
+    q.call('save_memoryplay_info')
+
+    q = restart(q, LOCATION)
+    q.fw.fn('ringnav_bootmode', C.c_int, C.c_int, C.c_int)(SHUFFLE, 0)
+    q.boot_resume()
+    q.call('player_play_pause')
+    assert q.elapsed() == 6 and title_of(q, q.opened[-1]) == 'Dawn'
+    assert q.fw.fn('shuffle_forced', C.c_int)() == q.mcl.pos + 1
+    q.next_key()
+    assert title_of(q, q.opened[-1]) == 'Gem'
+    q.call('save_memoryplay_info')
+
+    q = restart(q, LOCATION)
+    q.fw.fn('ringnav_bootmode', C.c_int, C.c_int, C.c_int)(SHUFFLE, 0)
+    q.boot_resume()
+    assert q.fw.fn('shuffle_forced', C.c_int)() == -1
+
+
 def test_a_shuffle_restarted_with_memory_playback_plays_on_in_the_order_it_had(q2, restart):
     files, tags = music_card()
     q = q2(files, tags)
@@ -1629,6 +1917,31 @@ def test_an_audiobooks_chapter_takes_it_there_and_its_place_follows_it(q2):
 
 
 SAGA = '/mnt/mmc/Audiobooks/Saga/Saga.mp3'
+
+
+@pytest.mark.parametrize('mode, elapsed', [(TRACK, 0), (LOCATION, 105)])
+def test_restore_previous_queue_seeks_within_the_right_cue_track(q2, restart, mode, elapsed):
+    files, tags = music_card()
+    tags[SAGA] = dict(album='Saga', artist='Teller', seconds=2400,
+                      cue=[(0, 600, 'Part 1'), (600, 1500, 'Part 2'), (1500, 0, 'Part 3')])
+    files[SAGA] = b'\0' * 64
+    q = q2(files, tags)
+    q.fw.var('g_memory_play', C.c_ubyte).value = mode
+    q.update()
+    q.folder('/mnt/mmc/Audiobooks/Saga')
+    q.pick_file('Part 2')
+    q.play_for(100)
+    q.songs()
+    q.pick('Dawn', SONGS)
+    q.play_for(3)
+    q.hold_playing(QA['RESTORE_QUEUE'])
+    assert q.opened[-1] == (SAGA, 600) and q.elapsed() == 100
+    q.play_for(5)
+    assert q.elapsed() == 105 and not q.seeks
+    q.call('save_memoryplay_info')
+    q = restart(q, mode)
+    q.boot_resume()
+    assert q.opened == [(SAGA, 600)] and q.elapsed() == elapsed
 
 
 def test_a_cue_books_place_is_the_files_and_resume_takes_it_back_into_the_chapter(q2):

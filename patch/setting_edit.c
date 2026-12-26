@@ -173,9 +173,8 @@ void slider_switch(widget_t *w, canvas_t *canvas, widget_t *sw) {
 /* Stock's setting editors, which have no list. Brightness, maximum and startup volume and balance
  * step with the wheel through their own +/- (limits and saving stay stock's), and Centre goes back.
  * Quick Settings' brightness slider has no +/-: its value is set, firing stock's change callback.
- * Set date and time and the sleep timer edit one text_selector field at a time, outlined by
- * edit_paint: the wheel turns it, Centre moves to the next field and, after the last, to OK, which
- * Centre presses; a turn on OK goes back to the fields. A double Centre turns the screen off. */
+ * Set date and time and the sleep timer's Custom edit one text_selector at a time. The wheel
+ * turns it and Centre moves on. A double Centre turns the screen off. */
 /* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_settime.c"
 
@@ -190,9 +189,12 @@ int fields(widget_t *top) {
         return 3; /* Hue, Strength, Hex, then Apply */
     if (m1_sleep_page(top)) return 2;
     const char *name = top ? widget_get_prop_str(top, "name", "") : "";
-    return !tk_strcmp(name, "manualtime_page")      ? 5 + (time_form(top) && !g_time24h_flag)
-           : !tk_strcmp(name, "sleepshutdown_page") ? 2
-                                                    : 5 * set_time_page(top);
+    if (!tk_strcmp(name, "sleepshutdown_page")) {
+        widget_t *v = widget_lookup(top, "view_sleep", 1);
+        return v && !widget_get_visible(v) ? 0 : 2;
+    }
+    return !tk_strcmp(name, "manualtime_page") ? 5 + (time_form(top) && !g_time24h_flag)
+                                               : 5 * set_time_page(top);
 }
 
 widget_t *field_widget(widget_t *top, int f) {
@@ -229,11 +231,11 @@ void field_set(widget_t *top, int f) {
  * at the ends. */
 int field_key(widget_t *top, unsigned key) {
     int n = fields(top);
+    if (n == 2 && key == KEY_RETURN) stop_timer(&ed.edit_press); /* cancel Custom */
     if (!n || n == 3 || (key != KEY_FWD_BTN && key != KEY_BACK_BTN)) return 0;
-    /* a pending Centre would step (or press OK) again. ponytail: it's dropped, not run, so under
-     * Classic it can be the switched-off Sleep Timer's flip */
+    /* A pending Centre would step (or start the timer) on the new field. */
     stop_timer(&ed.edit_press);
-    field_set(top, clamp_step(field_at(top), n - (set_time_page(top) ? 1 : time_form(top)),
+    field_set(top, clamp_step(field_at(top), n - (set_time_page(top) || (n == 2 && !m1_sleep_page(top)) || time_form(top)),
                               key == KEY_FWD_BTN ? 1 : -1));
     return 1;
 }
@@ -246,14 +248,11 @@ static int edit_single(const void *info) {
     *(volatile unsigned char *)KEY_LOCKOUT = 0; /* stock's wheel lockout after the centre key */
 #endif
     int n = fields(top), f = field_at(top);
-    widget_t *hidden = n && !geom_val(V_TOOLBAR) ? widget_lookup(top, "view_sleep", 1) : (void *)0;
     if (n == 3)
         accent_turn(top, 0);
-    else if (hidden && !widget_get_visible(hidden)) /* the switch's off: only its row is showing */
-        switch_click(0, 0);
     else if (!n) {
         if (slider_page(top)) navigator_back();
-    } else if (f < n - (set_time_page(top) ? 1 : time_form(top)))
+    } else if (f < n - (set_time_page(top) || (n == 2 && !m1_sleep_page(top)) || time_form(top)))
         field_set(top, f + 1);
     else {
         widget_t *ok = field_widget(top, n);

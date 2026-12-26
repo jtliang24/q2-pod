@@ -217,7 +217,7 @@ typedef struct {
      * scan's dialog. usb_lun: USB Storage's card has read open (usb_poll). */
     widget_t *usb_win, *msg_win;
     int usb_lun;
-    /* Classic's T9 keyboard window, and Search with its tab group (search_open). */
+    /* Classic's keyboard and search windows. All themes use search_tabs for navigation. */
     widget_t *kb_win, *search_win, *search_tabs, *pl_box;
     const char *number_face; /* the slider page's value's, as slider_number last set it */
     unsigned char slider_kind;
@@ -1152,9 +1152,11 @@ void rate_fill_paint(widget_t *w, canvas_t *canvas);
 
 /* classic_pages.c */
 int kb_key(widget_t *w);
-extern widget_t *kb_wheel_win, *kb_focus; /* kb_cursor.c: only with Wheel Typing */
+extern widget_t *kb_wheel_win, *kb_focus; /* kb_cursor.c: Library Search or Wheel Typing */
+void kb_tap(widget_t *key);
 void kb_wheel_key(unsigned key);
 void kb_wheel_exit(void);
+int search_controls(widget_t *top, unsigned key);
 void kb_wheel_paint(widget_t *w, canvas_t *canvas);
 widget_t *kb_edit(void);
 void kb_move_cursor(widget_t *edit, int at);
@@ -1165,6 +1167,7 @@ int hangul_step(int prev, int key, int out[2]);
 void kb_open(widget_t *win);
 void kb_paint_key(widget_t *w, canvas_t *canvas);
 void msg_open(widget_t *win);
+void msg_initial(widget_t *win);
 void msg_paint(widget_t *w, canvas_t *canvas);
 void paint_field(widget_t *w, canvas_t *canvas, int x, int y, int fw);
 void paint_ramp(canvas_t *canvas, int top);
@@ -1275,7 +1278,6 @@ int song_folder(void *r, char *path);
 
 /* settings.c */
 int root_dir(char *path);
-int switch_click(void *ctx, event_t *event);
 void pod_settings(void);
 int pod_choices(unsigned i);
 extern const unsigned standby_hours[];

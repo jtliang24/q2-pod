@@ -104,27 +104,37 @@ static void adopt(player_state *s) {
 #define AF_CONTROL_COMMAND_LINE 0x20000300
 #define AF_CONTROL_EQUALIZER_GAIN 0x40001d00 /* set; | 1 gets */
 #define AF_FORMAT_FLOAT_LE 0x1d
+extern int hci_id(int number);
 static int control(af_instance *af, int command, void *arg) {
     player_state *s = af->setup;
     if (command == AF_CONTROL_REINIT) {
         af_data *in = arg;
         if (!in || in->nch < 1 || in->nch > PEQ_CHANNELS) return -2;
-        leave(s);
+        /* The command thread (gettid != getpid) adds or takes out stock's volume filter mid-song
+         * and asks every filter again, while the main thread may be inside play: in the format
+         * already playing there is nothing to reset, and the room it uses isn't freed. */
+        int same =
+            hci_id(4222) != hci_id(4020) && in->rate == s->dsp.rate && in->nch == s->dsp.channels;
+        if (!same) leave(s);
         *af->data = *in;
+        if (!same) {
 #if !M1PLUS
-        s->position = -1;
+            s->position = -1;
 #endif
-        s->ending = 0;
+            s->ending = 0;
 #if !M1PLUS
-        stereo_reset(&s->stereo, in->rate);
+            stereo_reset(&s->stereo, in->rate);
 #endif
+        }
         if (in->rate < 8000 || in->rate > 384000 || (in->format & ~63) || dsd()) {
             s->dsp.channels = 0; /* play leaves every block alone */
             return 1;
         }
-        peq_load_active(&s->preset);
-        peq_reset(&s->dsp, in->rate, in->nch, &s->preset);
-        s->fresh = 1;
+        if (!same) {
+            peq_load_active(&s->preset);
+            peq_reset(&s->dsp, in->rate, in->nch, &s->preset);
+            s->fresh = 1;
+        }
         af->data->format = AF_FORMAT_FLOAT_LE;
         af->data->bps = 4;
         if (in->format != AF_FORMAT_FLOAT_LE || in->bps != 4) {
@@ -246,6 +256,7 @@ static struct {
     unsigned head, len;   /* frames held from head */
     unsigned total, left; /* the mix: its frames at the next track's rate, and those still to go */
     double pos, step;     /* its read position in the held frames, and held frames per frame out */
+    float peak;           /* linked across the channels of this mix */
     int out, mixer;       /* the mix's output rate, and the instance that mixed last */
     int rate, nch, owner, length; /* the holder's format, instance and length when it began */
     int stops;      /* demo's stop count then: a stop since drops the tail (XF_STOPS) */
@@ -318,6 +329,7 @@ static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, i
         } else if (!xf.total) {
             if (!stopped && now - xf.last <= (xf.ended ? XF_COLD_NS : XF_STALE_NS)) {
                 xf.step = (double)xf.rate / rate, xf.pos = 0, xf.out = rate;
+                xf.peak = 0;
                 xf.total = xf.left = (unsigned)(xf.len / xf.step);
             }
             if (!xf.total) xf.len = 0;
@@ -326,6 +338,7 @@ static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, i
             int hn = xf.nch; /* the ring holds the holder's channels */
             unsigned hcap = XF_FLOATS / (unsigned)hn;
             unsigned n = frames < xf.left ? frames : xf.left;
+            float release = 1 - 10.0f / rate;
             /* The gains turn by a fixed angle a frame: exact at each block's start, rotated after,
              * in double (and cos d as 1 - 2 sin^2 d/2) or a long fade's rounding drifts to 1e-4. */
             float d = 1.5707963f / xf.total, p = (xf.total - xf.left + 0.5f) * d, h = sinf(d / 2);
@@ -336,11 +349,18 @@ static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, i
                 if ((at += xf.head) >= hcap) at -= hcap;
                 if ((next += xf.head) >= hcap) next -= hcap;
                 const float *h0 = xf.ring + at * hn, *h1 = xf.ring + next * hn;
+                float top = 0;
                 for (int c = 0; c < nch; ++c) {
                     /* stereo under mono is its mean, as Mono Audio's; mono is both sides */
                     int l = hn > nch ? 0 : c % hn, r = hn > nch ? 1 : l;
                     float x0 = (h0[l] + h0[r]) * 0.5f, x1 = (h1[l] + h1[r]) * 0.5f;
                     a[i * nch + c] = a[i * nch + c] * fi + (x0 + (x1 - x0) * frac) * fo;
+                    float v = __builtin_fabsf(a[i * nch + c]);
+                    if (v > top) top = v;
+                }
+                if (top > 1 || xf.peak) {
+                    float gain = peak_gain(&xf.peak, top, release, xf.left - i);
+                    for (int c = 0; c < nch; ++c) a[i * nch + c] *= gain;
                 }
                 double t = in * cd + out * sd;
                 out = out * cd - in * sd, in = t;
@@ -1778,7 +1798,6 @@ void hci_command(void *buf) {
 #ifndef PLAYER_GLOBALS
 #define PLAYER_GLOBALS 0xb10000 /* the lui 0xb1 base stock's code reads these words from */
 #endif
-extern int hci_id(int number);
 __asm__(".globl hci_id\nhci_id:\nmove $v0, $a0\nsyscall\njr $ra\nnop\n");
 /* The stop flag's low half: the probe loop reads it through $18 (lw $2, 0x22b0($18)). */
 #define STOP_LOW ((unsigned)&STOP_FLAG & 0xffff)

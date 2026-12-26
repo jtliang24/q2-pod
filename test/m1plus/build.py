@@ -1260,7 +1260,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
             # V2.3 animator easing callback, not Q2's 0x38 field.
             0x677748: 0xae120044}
     assert all(struct.unpack_from('<I', stock, fileoff(stock, a))[0] == word for a, word in pins.items())
-    for n in ('local_era', 'row_stream_config'):
+    for n in ('local_era', 'navbar_search', 'row_stream_config'):
         assert struct.unpack('>II', read('rootfs.squashfs', f'release/assets/default/raw/images/xx/{n}.png')[16:24]) == (40,40)
     # the Library's Apps and App Store rows: the card app's disc at the rows' 40 px, V2.3's System Update icon
     xx = 'release/assets/default/raw/images/xx/'
@@ -1361,7 +1361,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     want = bytearray(stock)
     for patch, args in rewrites: patch(want, lw, *args)
     changed = [i for i in range(0, len(stock), 4) if want[i:i+4] != stock[i:i+4]]
-    assert len(changed) == 116 and all(demo[i:i+4] == want[i:i+4] for i in changed), len(changed)
+    assert len(changed) == 158 and all(demo[i:i+4] == want[i:i+4] for i in changed), len(changed)
     for i in changed: allowed.update(range(i, i+4))
     pins = [[build.word(stock, M1PLUS_GP - 32736) + page_offset], []]  # the "%s"
     for at in cues: pins[0] += range(at, at + 156, 4)
@@ -2510,6 +2510,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                                                                     'longsongs', 'era')} | {
              xx+f'stream_{n}.png' for n in ('radio', 'airplay')} | {HELPER, SCROBBLE_CA, BOOT, Q2MOUNT, S12USBCHARGE} | ({REMOTE} if manifest['dev'] else set())
     added |= {xx+'bar_back.png'}  # the status bar's back chevron (ipod-ui 4.2)
+    added |= {xx+'navbar_search.png'}  # the Library's Search row (2.1.1)
     added |= {xx+'row_stream_config.png'}  # the Q2 Pod page's Streaming rows, at 40 px
     added |= {xx+'stream_app.png'}  # its card apps' rows (addon.c), at 40 px too
     added |= {xx+f'local_{n}.png' for n in ('apps', 'games', 'store')}  # the Library's Apps, Games and App Store rows
@@ -2651,6 +2652,7 @@ def validate_assets(directory):
     # Stock's other executables and libraries ship their .pdr zeroed too (build.py zero_pdr), each otherwise stock's;
     # hciplayer's, patched, too.
     from build import zero_pdr
+    from build import BLUEALSA_APLAY, patch_bt_receive
     for rel in ('usr/bin/shairport', 'release/bin/libawtk.so', 'usr/lib/libasound.so.2.0.0'):
         old = read('stock.squashfs', rel)
         assert read('rootfs.squashfs', rel) == zero_pdr(old, rel) != old, rel

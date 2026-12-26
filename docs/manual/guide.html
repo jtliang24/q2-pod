@@ -49,7 +49,7 @@ a.web { color: #2a7fcf; }
 .toc li { display: flex; position: relative; line-height: 1.2; font-size: 9.2pt; }
 .toc li .t { flex: 1; }
 .toc li .n { width: 0.4in; text-align: right; flex: none; color: #555; }
-.toc li.chap { margin-top: 0.1in; font-size: 11pt; color: #2a7fcf; break-after: avoid; }
+.toc li.chap { margin-top: 0.07in; font-size: 11pt; color: #2a7fcf; break-after: avoid; }
 .toc li.chap::before { content: attr(data-n); position: absolute; left: -0.45in; width: 0.3in; text-align: right; color: #1d1d1f; font-weight: 600; }
 .toc li.chap .n { color: #222; font-weight: 600; font-size: 9.2pt; padding-top: 1.5pt; }
 .toc li.chap:first-child { margin-top: 0; }
@@ -255,6 +255,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 
     <li class="chap" data-n="11"><a class="t" href="#c11">Tips and Troubleshooting</a><span class="n">{{p:c11}}</span></li>
     <li><a class="t" href="#tips">Useful tips</a><span class="n">{{p:tips}}</span></li>
+    <li><a class="t" href="#pmic-reset">The Q2 does not charge (PMIC reset)</a><span class="n">{{p:pmic-reset}}</span></li>
     <li><a class="t" href="#trouble">Problems with the Q2 and your library</a><span class="n">{{p:trouble}}</span></li>
     <li><a class="t" href="#check-card">Check and repair a microSD card</a><span class="n">{{p:check-card}}</span></li>
     <li><a class="t" href="#trouble-sound">Problems with Cover Flow, sound and streaming</a><span class="n">{{p:trouble-sound}}</span></li>
@@ -290,6 +291,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li>Connect the Q2 to the charger.</li>
     <li>Hold Centre for 15 seconds, through the shutdown prompt, until the Q2 starts again.</li>
   </ol>
+  <div class="note important"><p><span class="label">The Q2 does not charge?</span> There is a different reset for this: <a href="#pmic-reset">PMIC reset</a>.</p></div>
   </div>
 
   <div class="sec">
@@ -304,11 +306,11 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>Put the Q2 to sleep (screen off)</td><td>Push Centre two times quickly. On Now Playing, push it one time. The music continues.</td></tr>
       <tr><td>Scroll a list</td><td>Turn the wheel. Each tick moves one row. Turn more quickly to move more rows.</td></tr>
       <tr><td>Select the highlighted item</td><td>Push Centre.</td></tr>
-      <tr><td>Go back</td><td>Push Return. During <a href="#keyboard">Wheel Typing</a>, hold Return to close the keyboard.</td></tr>
-      <tr><td>Play or pause</td><td>Push Play/Pause. During Wheel Typing, it moves down a row.</td></tr>
+      <tr><td>Go back</td><td>Push Return. If the keyboard is open, Return closes it first.</td></tr>
+      <tr><td>Play or pause</td><td>Push Play/Pause.</td></tr>
       <tr><td>Go to the next or previous song</td><td>Push Next or Previous. After 10 s of a song, Previous goes to its start.</td></tr>
       <tr><td>Move forward or back in a song, screen off</td><td>Hold Next or Previous while a song plays. Release it to play from that point.</td></tr>
-      <tr><td>Change the volume</td><td>Turn the wheel when no list shows. During Wheel Typing, it moves along a row.</td></tr>
+      <tr><td>Change the volume</td><td>Turn the wheel when no list shows. If a key is highlighted, the wheel moves between keys.</td></tr>
     </tbody>
   </table>
   <p class="task">The Centre button has different functions on different screens:</p>
@@ -317,7 +319,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <tbody>
       <tr><td>Menus and lists</td><td>Opens the highlighted item</td><td>Puts the Q2 to sleep</td><td>Shuts down the Q2</td></tr>
       <tr><td>Now Playing</td><td>Puts the Q2 to sleep</td><td>Starts the scrub (<a href="#np">Now Playing</a>)</td><td>Shuts down the Q2</td></tr>
-      <tr><td><a href="#keyboard">Wheel Typing</a></td><td>Types the highlighted key</td><td>Presses the key twice</td><td>Shuts down the Q2</td></tr>
+      <tr><td><a href="#keyboard">Keyboard</a> with a key highlighted</td><td>Types the highlighted key</td><td>Presses the key twice</td><td>Shuts down the Q2</td></tr>
     </tbody>
   </table>
   <p>With <b>Single Press Scrub</b> on (<a href="#settings-controls">Controls</a>), one push on Now Playing starts the scrub. Two pushes put the Q2 to sleep, as on other pages.</p>
@@ -329,7 +331,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
     <tbody>
-      <tr><td>Search your songs</td><td>Pull down in Library, or in Classic and Classic Modern turn to <b>Search</b> and push Centre. Type by touch or with <a href="#keyboard">Wheel Typing</a>. To browse by letter, turn quickly in Songs.</td></tr>
+      <tr><td>Search your songs</td><td>Open <a href="#library-search">Library → Search</a>. Turn to a key and push Centre to type. From history or the Songs tab, push Previous to reopen the keyboard.</td></tr>
       <tr><td>Use quick settings</td><td>Swipe down from the top edge. To use <b>Centre + Return</b> to open and close the panel, choose <b>Quick Settings</b> under <a href="#settings-controls">Controls → Shortcut Gesture</a>.</td></tr>
       <tr><td>Rate a song</td><td>On Now Playing, hold the heart or hold Play/Pause and select <b>Rate</b>. Turn to 0–5 hearts and push Centre. For a favourite, tap the heart or hold Play/Pause and select <b>Add to Favourites</b>.</td></tr>
       <tr><td>Open the EQ</td><td>Hold <b>Playback</b> in quick settings or select <b>Settings → Playback → EQ</b>.</td></tr>
@@ -383,7 +385,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li>Turn quickly through a long list to see the sort letter, for example C for The Cure.</li>
     <li>A list goes from its last row to its first after a pause at the end. Pop-up buttons stop.</li>
     <li>Recent songs, artists, albums, folders and playlists open at the same position until shutdown. A menu opens on its first row.</li>
-    <li>Sliders and fields (brightness, Max Volume, balance, date, time, sleep timer) use the wheel. Turn to change the value. Push Centre to go back or to the next field, then select OK. Next and Previous also move between fields.</li>
+    <li>Sliders and fields (brightness, Max Volume, balance, date, time) use the wheel. Turn to change the value. Push Centre to go back or to the next field, then select OK. Next and Previous also move between fields.</li>
     <li>In a pop-up, turn the wheel to move between OK and Cancel.</li>
   </ul>
   </div>
@@ -470,7 +472,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
   <div class="sub">
   <h3>A large library</h3>
-  <p>Shanling rates the Q2 for 20,000 songs. Q2 Pod can scan more, but a much larger library is slower and possibly does not operate correctly. The scan can stay at <b>No.0</b> for a long time while it reads the folders. Let it continue, or push Return to stop it. On a very large card, Songs, Albums and Artists possibly do not show all songs. Folder can play all files.</p>
+  <p>Shanling rates the Q2 for 20,000 songs. Q2 Pod can scan more, but a much larger library is slower and possibly does not operate correctly. On the first scan, you may see <b>Reading folders…</b> for a while before the song count starts. Let it continue, or push Return to stop it. On a very large card, Songs, Albums and Artists possibly do not show all songs. Folder can play all files.</p>
   </div>
   <div class="sub">
   <h3>Hide a folder</h3>
@@ -513,7 +515,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><b>Disc numbers</b> show as <b>Disc 1</b>, <b>Disc 2</b> and so on at the first song of each disc. To hide them, turn off <b>Disc Headings</b> in <a href="#tags-sorting">Playback → Library &amp; Folders → Tags &amp; Sorting</a>.</li>
     <li><b>The Artists list</b> uses Album Artist (default) or Artist (<a href="#tags-sorting">Tags &amp; Sorting</a>). This does not change the albums.</li>
     <li><b>A song shows its genres as its title:</b> start Update Library one time. A playlist shows the previous title until you add the song again.</li>
-    <li><b>Japanese names show a broken character:</b> from Q2 Pod 2.0.8, start Update Library one time to correct them.</li>
+    <li>If a Japanese name has a broken character, select <b>Library → Update Library → Scan music now</b> on Q2 Pod 2.1.1 or later. On 2.0.8 through 2.1.0, choose <b>Full scan</b>.</li>
   </ul>
   </div>
 
@@ -600,7 +602,9 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
 
   <div class="sec">
   <h2 id="library-search">Search</h2>
-  <p>In Classic and Classic Modern, turn to <b>Search</b> and push Centre. If there is no Search row, pull down until “Release to search” appears. <b>Touch required</b> for the pull and to change result tabs. Tap the search field, then type by touch or with <a href="#keyboard">Wheel Typing</a>. Search finds songs, artists, albums and genres. Hold Play/Pause on a result to see its options. In Cover Flow, turn quickly to go one letter at a time.</p>
+  <p>In Library, turn to <b>Search</b> and push Centre, or pull down until “Release to search” appears. From search history, push <b>Previous</b> or turn past either end to open the keyboard. If the list is empty, push Centre.</p>
+  <p>Tap a key or turn the wheel and push Centre. You can switch between touch and wheel at any time, even with <a href="#keyboard">Wheel Typing</a> off. Push Return once to close the keyboard and keep your search.</p>
+  <p>From any result, push <b>Previous</b> or <b>Next</b> to move between <b>Songs</b>, <b>Artists</b>, <b>Albums</b> and <b>Genres</b>. Previous on Songs reopens the keyboard. With the wheel, turn to the end of a list, pause and turn again. On an empty list, just turn. Turning past the start of Songs or the end of Genres reopens the keyboard. Push Centre to open a result or hold Play/Pause for options.</p>
   </div>
 
   <div class="sec">
@@ -611,7 +615,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   </div>
   <div class="sub">
   <h3>Long Songs</h3>
-  <p><b>Library → Long Songs</b> shows songs longer than 10 minutes, with their length. The first time, it measures songs without a length (“Measuring songs… n/N”). Cancel keeps the lengths. With <b>Scan Song Durations</b> on (<a href="#cfset">Cover Flow settings</a>), it measures the remaining songs in the background.</p>
+  <p><b>Library → Long Songs</b> shows songs longer than 10 minutes, longest first. It measures any missing lengths (“Measuring songs… n/N”). Cancel keeps the lengths already measured. With <b>Scan Song Durations</b> on (<a href="#cfset">Cover Flow settings</a>), measurement continues in the background after you leave the page. If you see “Not enough memory”, close the list and try again.</p>
   </div>
   <div class="sub">
   <h3>Folder</h3>
@@ -721,7 +725,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <div class="sec">
   <h2 id="playlists">Playlists</h2>
   <p>In <b>Library → Playlists</b>, select <b>New Playlist</b>. Type the name by touch or with <a href="#keyboard">Wheel Typing</a>. To skip typing, use <a href="#queue">Save Queue as Playlist</a>. To add songs, hold Play/Pause on a song, album or artist, then add it to a playlist. A playlist’s <b>More</b> menu (its three dots, or hold Play/Pause and select <b>More…</b>) has <b>Rename</b>, <b>Delete Playlist</b> and <b>Edit Playlist</b>.</p>
-  <p>To <a href="#queue">shuffle a playlist</a> and go back several songs with Previous, hold Play/Pause on the playlist’s name or cover and select <b>Shuffle</b>.</p>
+  <p>To <a href="#queue">shuffle a playlist</a>, hold Play/Pause on the playlist’s name or cover and select <b>Shuffle</b>.</p>
   <p class="task">When you edit a playlist:</p>
   <table>
     <thead><tr><th>To</th><th>Do this</th></tr></thead>
@@ -800,7 +804,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <h2 id="plfiles">Playlist files and pictures</h2>
   <p>These rules are for the files in <code>_explaylist_data</code>:</p>
   <ul>
-    <li><b>The file’s name</b> is the playlist’s name: <code>Road Trip.m3u</code> makes the playlist <b>Road Trip</b>.</li>
+    <li><b>The file’s name</b> is the playlist’s name: <code>Road Trip.m3u</code> makes the playlist <b>Road Trip</b>. When you export a playlist, the Q2 writes <code>_</code> for each <code>\ / : * ? " &lt; &gt; |</code> in its name.</li>
     <li><b>One song on each line:</b> paths such as <code>A:\Music\Artist\Album\01 Song.m4a</code>, as iTunes exporters write them, or <code>/mnt/mmc/Music/…</code>.</li>
     <li><b>For emoji in a path,</b> save the file as UTF-8 with BOM.</li>
     <li><b>Comment lines</b> must contain <code>#EXT</code>, such as <code>#EXTM3U</code> and <code>#EXTINF</code>. Other lines that start with <code>#</code> show as broken songs. Remove them.</li>
@@ -835,11 +839,13 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <h2 id="queue">The queue, shuffle and repeat</h2>
   <p>To replay a song during shuffle, hold Play/Pause on Now Playing and select <b>View Queue</b>. The list shows up to 500 songs in play order. The current song is selected and marked ▶. Scroll up and select the song you want to hear again.</p>
   <ul>
-    <li>If you tap the <b>Shuffle</b> button on Now Playing (<b>touch required</b>), <b>Previous</b> goes back one song. Go back again and the Q2 picks a song at random. The Q2 chooses one song at a time, so <b>View Queue</b> shows the songs played since you turned on Shuffle, the current song and the next song once chosen. Opening the list keeps that choice. Holding Play/Pause on a row has no effect.</li>
-    <li>With <b>Shuffle</b> from the Play/Pause menu, each push of <b>Previous</b> takes you one song further back through your listening history. To shuffle a playlist this way, open <b>Library → Playlists</b>, hold Play/Pause on the playlist and select <b>Shuffle</b>. In <b>View Queue</b>, hold Play/Pause on a song to play it next.</li>
+    <li>The <b>Shuffle</b> button on Now Playing chooses one song at a time. <b>View Queue</b> shows recent songs, the current song and the next song once chosen. Opening the list keeps that choice.</li>
+    <li><b>Shuffle</b> in the Play/Pause menu sets the order for the whole queue. In <b>View Queue</b>, hold Play/Pause on a song to play it next.</li>
   </ul>
-  <p>In either mode, if the song has played for more than 10 seconds, Previous restarts it. Push Previous again to go back.</p>
-  <p><b>Save Queue as Playlist</b>, below <b>View Queue</b>, saves up to 500 songs from the card in queue order as <b>Queue 1</b>, <b>Queue 2</b>, and so on under <b>Library → Playlists</b>. The menu also sets <b>Shuffle</b>, <b>Repeat</b> and <b>Group by: Album / Folder</b>. Changes do not move the current song.</p>
+  <p>With either control, <b>Previous</b> goes back through the songs you heard. <b>Next</b> retraces your steps. After 10 seconds Previous restarts the song first. Push it again to go back.</p>
+  <p>To return to an album after playing something else, hold Play/Pause on Now Playing and select <b>Restore Previous Queue</b>. Your song resumes at the same second with the same shuffle order and upcoming songs, even with <a href="#resume-skip">Memory Playback</a> off.</p>
+  <p>You can restore the last queue of local music once. Starting another list replaces it and restarting the Q2 clears it. If internal storage is low, the Q2 may skip saving a large queue. The new song still plays. If a restore fails, the current queue stays in place and you can try again.</p>
+  <p><b>Save Queue as Playlist</b>, below <b>View Queue</b>, saves the whole queue of local songs in order as <b>Queue 1</b>, <b>Queue 2</b>, and so on under <b>Library → Playlists</b>. If the queue has more than 500 songs, it stays as it is and no playlist is created. The menu also sets <b>Shuffle</b>, <b>Repeat</b> and <b>Group by: Album / Folder</b>. Changes do not move the current song.</p>
   <table>
     <thead><tr><th>Shuffle</th><th>How the queue plays</th></tr></thead>
     <tbody>
@@ -870,7 +876,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
     <li><b>Albums</b> are the same as in Cover Flow (<a href="#tagging">Music tags</a>). With <b>Group by: Folder</b>, each folder is a group, and the menu shows Folder, not Album.</li>
     <li><b>Next Album</b> and <b>Previous Album</b> are at the top of the menu when Shuffle is Albums, or Albums and Songs.</li>
     <li>A play mode selected with the button on Now Playing clears these options, but not during Shuffle Albums or Folders.</li>
-    <li>Your queue, options and history come back after a restart, without missing files. A queue of more than 999 songs does not keep its shuffled sequence: start it again from Library → Shuffle.</li>
+    <li>With <a href="#resume-skip">Memory Playback</a> on, the Q2 restores the current queue after a restart and skips missing files. For lists over 999 songs, using <b>Play Next</b> or <b>Add to Queue</b> saves the edited queue, up to 65,536 songs, if the internal storage has room. An unedited list that large resumes from its source.</li>
   </ul>
   </div>
 </section>
@@ -907,7 +913,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>Bands</td><td>Peaking, Low shelf or High shelf, with frequency, gain (−24 to +24 dB), Q, on/off and channel (both, L or R). Select <b>Frequency</b> or <b>Q</b>, turn to <b>Raise</b> or <b>Lower</b> and push Centre for each step. Tap the value to open the keyboard (<b>touch required</b>), then type by touch or with <a href="#keyboard">Wheel Typing</a>.</td></tr>
       <tr><td>Preamp</td><td><b>Auto</b> cuts sufficiently for the boosts at the current sample rate, shown as, for example, <b>Auto (44.1: -9.2 / 48: -8.8)</b>. It is not a limiter. Or select +12 to −24 dB: this is the same at all rates, and can clip with large boosts.</td></tr>
       <tr><td>Balance</td><td>L 12.0 dB to R 12.0 dB in 0.5 dB steps. <b>R 1.0 dB</b> decreases the left by 1 dB.</td></tr>
-      <tr><td>Presets</td><td>Choose a saved <code>.peq</code> file, open <b>Stock presets</b> for the Shanling curves or <a href="#eqimport">import a preset</a>. Use <a href="#eqgear">Save editor preset</a> to update a file or save a copy with its own output settings. Select <b>Rename a preset</b> and type by touch or with <a href="#keyboard">Wheel Typing</a>. To cancel, press Return or hold it if Wheel Typing is on. <b>Delete a preset</b> removes the file and leaves the active EQ playing.</td></tr>
+      <tr><td>Presets</td><td>Choose a saved <code>.peq</code> file, open <b>Stock presets</b> for the Shanling curves or <a href="#eqimport">import a preset</a>. Use <a href="#eqgear">Save editor preset</a> to update a file or save a copy with its own output settings. Select <b>Rename a preset</b> and type by touch or with <a href="#keyboard">Wheel Typing</a>. To cancel, press Return. <b>Delete a preset</b> removes the file and leaves the active EQ playing.</td></tr>
       <tr><td>Presets → Export to SD /EQ</td><td>Copies your saved presets to the card’s <code>EQ</code> folder as <code>.txt</code> files. The Q2 skips existing names. Output settings stay in the Q2’s <code>.peq</code> files.</td></tr>
       <tr><td>Apply changes</td><td>Apply the curve and any output settings in the preset you loaded. Later band edits and switching EQ off and on leave those settings alone.</td></tr>
       <tr><td>Enabled</td><td>Sets Advanced on or off immediately. On sets Simple off.</td></tr>
@@ -986,7 +992,7 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <table>
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td>Memory Playback</td><td>At start-up, brings your queue back, paused: Track at the start of the song, Location where you stopped.</td></tr>
+      <tr><td>Memory Playback</td><td>Restores the current <a href="#queue">queue</a> after a restart, paused. Choose <b>Track</b> for the start of the song or <b>Location</b> for the point where you stopped.</td></tr>
       <tr><td>Resume Songs</td><td>Songs of this length or longer continue where you stopped, as podcasts do: 20 to 120 minutes, 30 by default, or Off.</td></tr>
       <tr><td>Folder Skip</td><td>On (default): at the end of a folder, playback continues into the next folder. Next or Previous at the ends also go to the next or previous folder. Library lists do not go to other folders.</td></tr>
       <tr><td>Album Skip</td><td>Off (default). On: at the end of an album, the next album in the same list plays. Shuffle, repeat or a changed queue stop this.</td></tr>
@@ -1014,13 +1020,13 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
   <p>Play a familiar stereo track on headphones or IEMs. Listen for a voice in the centre, instruments to either side and the first beat of a drum.</p>
   <ol>
     <li>Start with your usual <a href="#eqgear">headphone EQ preset</a> or leave EQ off. Open <a href="#channels">Playback → Channels</a> and set <b>Mono Audio</b> to <b>Off</b>.</li>
-    <li>Turn on <b>Realistic Surround</b>. It gives headphones the sound of two speakers in a room. Crossfeed pauses automatically.</li>
-    <li>Set <b>Stereo Width</b> to <b>110%</b> and turn <b>Smart Width</b> <b>On</b>. Try <b>105–115%</b>. The instruments should spread out while the voice stays at the same level.</li>
+    <li>Turn on <b>Realistic Surround</b>. It gives headphones the sound of two speakers in a room. In 2.1.1 it plays 2 dB quieter so the limiter has less work to do on loud tracks. Crossfeed pauses automatically.</li>
+    <li>Set <b>Stereo Width</b> to <b>110%</b> and turn <b>Smart Width</b> <b>On</b>. Try <b>105–115%</b>. Listen for the instruments to spread out around the voice. On loud peaks, both channels turn down together to keep that spread.</li>
     <li>Compare <b>Dynamics</b> at <b>Off</b>, <b>Low</b> and <b>High</b>. Listen for the attack of the drum. Leave it off if you prefer the original sound.</li>
     <li>For wired headphones or IEMs, try <b>NOS</b> under <a href="#digital-filters">Playback → Audio Output → Digital Filters</a>. It softens the highest treble. Skip this step on Bluetooth.</li>
   </ol>
   <p>The signal follows <b>EQ → Dynamics → Realistic Surround → Smart Width</b>. For wired headphones or IEMs, the DAC applies its filter last.</p>
-  <p>Use the <a href="#sound-shortcuts">DSP Panel</a> to compare one effect at a time. You can <a href="#eqgear">save the Channels settings with your EQ preset</a>. The DAC filter stays separate.</p>
+  <p>Use the <a href="#sound-shortcuts">DSP Panel</a> to compare one effect at a time. Hold <b>Smart Width</b> to adjust Stereo Width. You can <a href="#eqgear">save the Channels settings with your EQ preset</a>. The DAC filter stays separate.</p>
   </div>
 
   <div class="sec">
@@ -1032,9 +1038,9 @@ p:has(+ ul), p:has(+ ol), p:has(+ table), p:has(+ pre), .task, h2, h3, .lead { b
       <tr><td>Channel Balance</td><td>Adjust the volume of the left and right channels relative to each other.</td></tr>
       <tr><td>Mono Audio</td><td>Push Centre to cycle through <b>Off</b> (stereo), <b>Both</b> (mix), <b>Left</b> and <b>Right</b>. On a split backing track, choose the side with the piano to hear it in both ears. Swap L/R comes after this choice. DSD and AirPlay stay stereo.</td></tr>
       <tr><td>Crossfeed</td><td>Blends a little of each channel into the other. Try <b>Low</b> if an instrument plays entirely in one ear. Push Centre to cycle through Off (default), Low, Medium and High.</td></tr>
-      <tr><td>Realistic Surround</td><td>Gives headphones the sound of two speakers in a room. Push Centre to turn it on or off (default). It works with stereo music at 44.1, 48, 88.2, 96, 176.4, 192, 352.8 and 384 kHz. Playback stays at the original rate. Other rates play without the effect.</td></tr>
+      <tr><td>Realistic Surround</td><td>Gives headphones the sound of two speakers in a room. Push Centre to turn it on or off (default). It lowers the level by 2 dB to leave room for loud peaks, so turn the volume up a little when you compare. It works with stereo music at 44.1, 48, 88.2, 96, 176.4, 192, 352.8 and 384 kHz. Playback stays at the original rate. Other rates play without the effect.</td></tr>
       <tr><td>Stereo Width</td><td>Turn the wheel or drag the slider from 50% to 150% in steps of 5%. Start at <b>100%</b> (original). Try <b>80%</b> to bring instruments closer together or <b>110%</b> to spread them out. Push Centre or Return to save.</td></tr>
-      <tr><td>Smart Width</td><td>Push Centre to switch between <b>Off</b> (default) and <b>On</b>. Above 100% Stereo Width, Off makes the centre quieter. On keeps the centre level, widens mids and treble more than bass and eases off on loud peaks. At 100% or below, both sound the same.</td></tr>
+      <tr><td>Smart Width</td><td>Push Centre to switch between <b>Off</b> (default) and <b>On</b>. Above 100% Stereo Width, Off makes the centre quieter. On keeps the centre level and widens mids and treble more than bass. Peaks that would clip are eased back in both channels. At 100% or below, both sound the same.</td></tr>
       <tr><td>Dynamics</td><td>Push Centre to cycle through <b>Off</b> (default), <b>Low</b> and <b>High</b>. Try Low to bring out the start of a drum hit. Sustained notes return to their original level.</td></tr>
       <tr><td>Swap L/R</td><td>Swaps the left and right channels. DSD and AirPlay do not change.</td></tr>
     </tbody>
@@ -1461,7 +1467,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
       <tr><td>Reduce Motion</td><td>Makes pages and lists change at once. Stops automatic movement of covers, theme pictures and the lock slider’s shine. Skips startup videos and overrides Animate Now Playing. Titles, lyrics, the visualizer and anything you drag still move. Off by default.</td></tr>
       <tr><td>Show Both Ends</td><td>Off by default. Turn it on to put the ellipsis in the middle of long list titles, so you can tell <b>Mozart…Vol. 3</b> from <b>Mozart…Vol. 4</b>.</td></tr>
       <tr><td>Row Art</td><td>Classic and Classic Modern show album covers in taller rows by default. Turn this off for one-line rows. Changing this setting restarts the Q2.</td></tr>
-      <tr><td>Startup Screen</td><td>This row appears when the <code>bootanimations</code> folder at the root of the card contains a JPEG, PNG or MP4. Pick a picture up to 720 × 540 and 2.5 MB, or a silent H.264 clip at 376 × 320, up to 1 MB, 5 seconds and 25 fps. The Q2 saves a copy. Choose <b>Default</b> to restore the usual logo. See the <a class="web" href="https://github.com/DiamondBond/q2-pod/blob/main/docs/boot.md#startup-screen">startup guide</a> for the export command.</td></tr>
+      <tr><td>Startup Screen</td><td>Put a JPEG, PNG or MP4 in <code>bootanimations</code> at the root of the card. Pick a picture up to 720 × 540 and 2.5 MB, or a silent H.264 clip at 376 × 320, up to 1 MB, 5 seconds and 25 fps. The Q2 saves a copy. Choose <b>Default</b> to restore the usual logo even after removing the file or card. See the <a class="web" href="https://github.com/DiamondBond/q2-pod/blob/main/docs/boot.md#startup-screen">startup guide</a> for the export command.</td></tr>
     </tbody>
   </table>
   </div>
@@ -1548,7 +1554,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <h2 id="sound-shortcuts">Sound shortcuts</h2>
   <p>In <a href="#settings-controls">System settings → Controls → Shortcut Gesture</a>, choose <b>DSP Panel</b>. Press and release <b>Centre + Return</b> to open four controls over your current screen. Tap a control or turn the wheel and press Centre. The outline follows the wheel. A short line under a control means the effect is active.</p>
   <p>The wheel starts on <b>EQ</b> at the top. Turn clockwise for <b>Smart Width</b> on the right, <b>Dynamics</b> at the bottom and <b>Surround</b> on the left. Tap <b>EQ</b> or press Centre once to switch EQ off or back on. Hold <b>EQ</b> on the screen or hold Centre with EQ selected to open <a href="#eq3">Presets</a>. Your saved presets come first.</p>
-  <p>Turning on <b>Smart Width</b> at 100% or below opens the Stereo Width slider. If another slider is already open, the panel shows a reminder instead. Try 110%, press Return and tap Smart Width to compare On and Off. Tap a <b>Bypassed</b> control to see why it’s unavailable.</p>
+  <p>Hold <b>Smart Width</b> on the screen or hold Centre with it selected to change the <a href="#channels">Stereo Width</a>. Turning on Smart Width at 100% or below opens the same slider. If another slider is already open, the panel shows a reminder instead. Try 110%, press Return and tap Smart Width to compare On and Off. Tap a <b>Bypassed</b> control to see why it’s unavailable.</p>
   <p>The panel closes after five seconds of inactivity. You can also press Return or Centre + Return, tap × or tap outside it. The preset list and width slider stay open until you finish.</p>
   <p>Turning off Simple EQ keeps its level while you compare. If you see <b>EQ off. Level may still be reduced</b>, leave the volume where it is and open and close the panel again to retry.</p>
   <p>For a single action, assign one of these shortcuts instead.</p>
@@ -1576,8 +1582,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <h3>Choose key size and controls</h3>
   <p>Turn on <b>Full Keyboard</b> and select <b>ABC</b> or <b>АБВ</b> for one letter per key. Try French for AZERTY or German for QWERTZ. Select <b>T9</b> for larger keys. Some layouts, including Colemak and Dvorak, always show individual letters.</p>
   <p>Use the arrow for capitals, <b>+</b> for extra letters and accents where available, <b>123</b> for numbers and <b>sym</b> for symbols. Hold the space bar and slide your finger to move the text cursor.</p>
-  <p><b>Wheel Typing</b> highlights a key in orange. Turn the wheel to move along a row. Push Return to move up or Play/Pause to move down. Move up from the top row to reach pinyin suggestions. Push Centre once for each tap. Choose Enter to finish, or hold Return to close the keyboard.</p>
-  <p>Touch still works. The wheel and buttons resume their usual functions when the keyboard closes.</p>
+  <p><b>Library → Search</b> always accepts the wheel. Turn on <b>Wheel Typing</b> to use it in other text boxes too. Turn in either direction to move the orange outline through all the rows, including pinyin suggestions. Push Centre to type. Tap any key and the wheel continues from there. Choose Enter to finish or press Return to close the keyboard.</p>
   <h3 id="external-keyboard">Use a Bluetooth or USB keyboard</h3>
   <p>Install <b>Devices</b> 1.3.0 or later from <a href="#apps">Library → App Store</a>. Pair a keyboard in <b>System settings → Wireless → Bluetooth</b> or connect a USB keyboard or its receiver with a USB-C OTG adapter. Open <b>Library → Apps → Devices → Try Typing</b> to test the US layout without saving any text.</p>
   </div>
@@ -1601,7 +1606,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <table>
     <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td>Sleep Timer</td><td>Shuts down the Q2 after a set time, with or without playback. Set it to On, set the hours and minutes, then select OK. It counts from OK. Without OK, nothing occurs. It operates one time. Off cancels it. While it runs, the <b>Power</b> row shows <b>Sleep Timer: 45 min</b>.</td></tr>
+      <tr><td>Sleep Timer</td><td>Shuts down the Q2 once, with or without playback. Tap a duration or push Centre to start. The list opens at your last choice, initially 30 minutes. Presets run from 15 to 120 minutes in 15-minute steps. For an exact time, choose <b>Custom</b>. Set the hours, push Centre, set the minutes and push Centre again or tap <b>Start</b>. Return cancels an edit. Your last custom time appears in order among the presets. While the timer runs, <b>Power</b> shows the time left and Sleep Timer opens on <b>Off</b> so you can cancel it.</td></tr>
       <tr><td>Standby</td><td>Choose <a href="#power">Auto-standby or Auto-shutdown</a> and how long to wait.</td></tr>
       <tr><td>Standby Limit</td><td>Off by default. Choose 1, 8, 12 or 24 h to shut down the Q2 after that long in Standby. Standby Limit needs Auto-standby. When Auto-standby is off, the row shows <b>Standby Limit: Standby Off</b>.</td></tr>
       <tr><td><a href="#charging">Battery &amp; Charging</a></td><td>Manage charging or check your battery history.</td></tr>
@@ -1729,6 +1734,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   <p><b>Before updating from 2.0.5 or earlier</b>, back up the card, including hidden files, if you might go back. Q2 Pod moves files into the hidden <code>.q2</code> folder. If you use Vault, update it to <a class="web" href="https://github.com/js-surya/q2-vault/releases/tag/q2-v0.5">v0.5</a> or later first so it recognises apps that move and keeps their saved logins.</p>
   <p>On Wi-Fi, select <b>System settings → System Update → Network update</b>. It downloads and examines the newest release, then shows an install prompt. To cancel, push the row again. While Wi-Fi is on, Home tells you one time when a new release is available (<b>Update Notifications</b>). The row then shows <b>Update to</b> and the version number.</p>
   <p>Or do the <a href="#install">install steps</a> again with the newest <code>update.tar</code>. Your settings, ratings and play counts stay. The Q2 skips a version that is installed.</p>
+  <p>After updating to 2.1.1, allow extra time for the first <b>Library → Update Library → Scan music now</b>. It reads every song again to correct Japanese names. Later scans read only new or changed songs.</p>
   </div>
 
   <div class="sec">
@@ -1807,7 +1813,7 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
 <!-- ============ 11 TIPS ============ -->
 <section class="chapter" style="page: ch11">
   <div class="opener"><h1 id="c11">Tips and Troubleshooting</h1><div class="num">11</div></div>
-  <p class="lead">Find help with <a href="#trouble">power, updates and missing songs</a>, <a href="#check-card">card errors</a> or <a href="#trouble-sound">artwork, sound and streaming</a>. Look up unfamiliar terms in the <a href="#glossary">glossary</a>.</p>
+  <p class="lead">Find help with <a href="#pmic-reset">charging</a>, <a href="#trouble">power, updates and missing songs</a>, <a href="#check-card">card errors</a> or <a href="#trouble-sound">artwork, sound and streaming</a>. Look up unfamiliar terms in the <a href="#glossary">glossary</a>.</p>
 
   <div class="sec">
   <h2 id="tips">Useful tips</h2>
@@ -1825,10 +1831,21 @@ ffmpeg -ss HH:MM:SS -i book.m4b -map 0:a -c copy "book part 2.m4b"</pre>
   </div>
 
   <div class="sec">
+  <h2 id="pmic-reset">The Q2 does not charge (PMIC reset)</h2>
+  <p>The PMIC is the power controller that charges the battery. Reset it if the Q2 does not charge, or if the charge sign shows but the battery level decreases. The 15-second restart is not the same reset.</p>
+  <ol class="steps">
+    <li>Disconnect the charger.</li>
+    <li>Hold Centre, then select <b>Shut Down</b>. Wait until the Q2 is fully off.</li>
+    <li><b>Hold Centre while you connect the charger.</b> Do not connect the charger first.</li>
+  </ol>
+  <div class="note important"><p><span class="label">If the battery is empty,</span> this reset does not operate, because it needs some battery power. If the Q2 starts again and again on the charger, use the <code>recovery-update</code> folder (<a href="#restore">Restore the stock firmware</a>). Then charge the Q2 before you install Q2 Pod again.</p></div>
+  </div>
+
+  <div class="sec">
   <h2 id="trouble">Problems with the Q2 and your library</h2>
-  <p><b>The Q2 does not start, does not charge, or is frozen.</b> Connect it to the charger. Hold Centre for 15 seconds, through the shutdown prompt, until it starts again (in Rockbox, hold Play/Pause). A Q2 that gives no response starts again in less than one minute, and <code>q2-crash.log</code> on the card can help identify where it stopped. A Q2 that freezes when it goes into or comes out of Standby does not start again by itself.</p>
+  <p><b>The Q2 does not charge, or the battery level decreases on the charger.</b> Do a <a href="#pmic-reset">PMIC reset</a>.</p>
+  <p><b>The Q2 does not start, or is frozen.</b> Connect it to the charger. Hold Centre for 15 seconds, through the shutdown prompt, until it starts again (in Rockbox, hold Play/Pause). A Q2 that gives no response starts again in less than one minute, and <code>q2-crash.log</code> on the card can help identify where it stopped. A Q2 that freezes when it goes into or comes out of Standby does not start again by itself.</p>
   <p><b>The Q2 freezes or restarts when you switch Wi-Fi networks.</b> On Q2 Pod 2.0.7, turn off <b>System settings → Network Services → DLNA</b> while still connected to the old network. Once the Q2 joins the new network, turn DLNA back on if you use it. From Q2 Pod 2.0.8, you can leave DLNA on.</p>
-  <p><b>The charge sign shows, but the battery level decreases.</b> Hold Centre while you connect the Q2 to the charger. This resets its power controller.</p>
   <p><b>A song is missing.</b> Start Update Library. DRM-protected files do not show. Then examine its tags (<a href="#tagging">Music tags</a>).</p>
   <p><b>An album shows as two.</b> Give its tracks the same Album Artist, then start Update Library.</p>
   <p><b>The screen goes off when you select a row.</b> Centre pushed two times quickly puts the Q2 to sleep. Push one time and wait.</p>

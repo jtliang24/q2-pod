@@ -83,7 +83,7 @@ def ink(pixels):
 
 def bar(s, out):
     themes = {s.args.theme: THEMES[s.args.theme]} if s.args.theme is not None else THEMES
-    opened = [boot.home_row(boot.LIBRARY, True), boot.page_row(2), boot.lib_row(0), boot.tap(160, 160)]  # the album page's first track
+    opened = [boot.home_row(boot.LIBRARY, True), boot.page_row(3), boot.lib_row(0), boot.tap(160, 160)]  # the album page's first track
     back = boot.tap(10, 15)  # the bar's chevron
     for t, theme in themes.items():
         tiles = []
@@ -132,7 +132,7 @@ def np(s, out):
     themes = {s.args.theme: THEMES[s.args.theme]} if s.args.theme is not None else THEMES
     layouts = {0: 'iPod', 1: 'Centred'}
     if s.args.layout is not None: layouts = {s.args.layout: layouts[s.args.layout]}
-    opened = [boot.home_row(boot.LIBRARY, True), boot.page_row(2), boot.lib_row(0), boot.tap(160, 160)]  # the album page's first track, under its head
+    opened = [boot.home_row(boot.LIBRARY, True), boot.page_row(3), boot.lib_row(0), boot.tap(160, 160)]  # the album page's first track, under its head
     slide, unslide = boot.swipe(260, 150, 60, 150), boot.swipe(60, 150, 260, 150)
     steps = [('art', []), ('lyrics', slide), ('info', slide), ('visualizer', slide), ('art_again', unslide + ['wait 800'] + unslide + ['wait 800'] + unslide),
              ('volume', [boot.KNOB_UP]), ('bigcover', ['wait 3500'] + boot.tap(160, 150)), ('bigcover_title', ['wait 4000']), ('closed', boot.tap(160, 150)),

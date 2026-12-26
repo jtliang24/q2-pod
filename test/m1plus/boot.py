@@ -380,7 +380,7 @@ WALK = [('settings', home_row(SETTINGS), 4, ('not', 'home')),  # its Playback an
         # Home's Library row opens the Library (rows of 64 px under the 48 px title bar); its Shuffle row opens Shuffle,
         # which the chevron closes. Previous (Knob: Navigation) closes the Library, and so does the chevron.
         ('library', home_row(LIBRARY), 4, ('not', 'previous_home')),
-        ('library_shuffle', tap(160, 110), 4, ('not', 'library')),
+        ('library_shuffle', tap(160, 174), 4, ('not', 'library')),
         ('library_shuffle_back', CHEVRON, 4, ('as', 'library')),
         ('library_previous', [PREVIOUS], 4, ('not', 'library')),
         ('library_again', home_row(LIBRARY), 4, ('as', 'library')),
@@ -457,12 +457,12 @@ def media_db(path, songs=MEDIA_SONGS):
     db.close()
 
 # The Library page's rows (patch/m1plus_nav_library.c), 64 px under the 48 px title, upstream's order with V2.3's
-# categories: Shuffle, Artists, Albums, All Songs, Genres, Era, Playlists, Ratings, Recently Added, Recently Played,
+# categories: Search (2.1.1), Shuffle, Artists, Albums, All Songs, Genres, Era, Playlists, Ratings, Recently Added, Recently Played,
 # Most Played, Hi-Res, Long Songs (no Frequent since 1.7.3), then (the card's Books folder no row since
-# 1.9.0) Composers, CD Ripper and Update Local Music: 16 rows, six showing. A slow drag held before its release scrolls by its length (no fling),
-# from y 420 (a touch lower is V2.3's swipe up to Home): two of DRAG_PX bring Most Played to the top. Tap row centres:
+# 1.9.0) Composers, CD Ripper and Update Local Music: 17 rows, six showing. A slow drag held before its release scrolls by its length (no fling),
+# from y 420 (a touch lower is V2.3's swipe up to Home): two of DRAG_PX bring Recently Played to the top. Tap row centres:
 # a settling scroll must not pick the row above.
-LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 16, STATUS_H + 48, H - STATUS_H - 48, 320
+LIB_ROWS, LIB_LIST_Y, LIB_LIST_H, DRAG_PX = 17, STATUS_H + 48, H - STATUS_H - 48, 320
 def drag(x, y0, y1, steps=20):
     return [line for i in range(steps + 1) for line in (f'{x} {y0 + (y1 - y0) * i // steps} 200', 'wait 24')] + ['wait 600', f'{x} {y1} 0']
 def page_y(i, scroll=0): return LIB_LIST_Y + 64 * i - scroll + 32
@@ -479,11 +479,11 @@ HOME_END_LOADED = HOME_END + HOME_ROW
 def lib_row(i): return tap(160, STATUS_H + LIB_PITCH * i + LIB_PITCH // 2)
 CHEVRON_HOLD = [f'{BAR_BACK_W // 2} {STATUS_H // 2} 200', f'wait {M1["LONG_PRESS_MS"] + 400}', f'{BAR_BACK_W // 2} {STATUS_H // 2} 0']
 LIBRARY_WALK = [('lib', home_row(LIBRARY, True), 5, ('not', 'home')),
-                ('lib_songs', page_row(3), 5, ('not', 'lib')),
+                ('lib_songs', page_row(4), 5, ('not', 'lib')),
                 ('lib_songs_back', CHEVRON, 4, ('as', 'lib')),
-                ('lib_artists', page_row(1), 5, ('not', 'lib')),
+                ('lib_artists', page_row(2), 5, ('not', 'lib')),
                 ('lib_artists_back', CHEVRON, 4, ('as', 'lib')),
-                ('lib_albums', page_row(2), 5, ('not', 'lib')),
+                ('lib_albums', page_row(3), 5, ('not', 'lib')),
                 ('lib_album', lib_row(0), 5, ('not', 'lib_albums')),  # the first album's tracks
                 # With nothing loaded (1.9.2 ringnav_playing), the holds open no Now Playing to look at.
                 ('lib_hold', [f'hold {PREVIOUS} 1400'], 5, ('as', 'lib_album')),
@@ -510,20 +510,24 @@ MEDIA_WALK = LIBRARY_WALK + [
               # At the Library's top, a pull opens V2.3's search (4.4).
               ('lib_search', UP_LIST, 4, ('not', 'lib')),
               ('lib_search_back', CHEVRON, 4, ('as', 'lib')),
-              ('era', page_row(5), 4, ('not', 'lib')),
+              # Its first row (2.1.1) opens the same search.
+              ('lib_search_row', page_row(0), 4, ('as', 'lib_search')),
+              ('lib_search_row_back', CHEVRON, 4, ('as', 'lib')),
+              ('shuffle', page_row(1), 4, ('not', 'lib')),
+              ('shuffle_back', CHEVRON, 4, ('as', 'lib')),
+              ('lib_down', drag(160, 420, 420 - DRAG_PX), 4, ('not', 'lib')),
+              ('era', page_row(6, DRAG_PX), 4, ('not', 'lib_down')),
               ('era_decade', tap(160, 110), 4, ('not', 'era')),
               ('era_decade_back', CHEVRON, 4, ('as', 'era')),
-              ('era_back', CHEVRON, 4, ('as', 'lib')),
-              ('shuffle', page_row(0), 4, ('not', 'lib')),
-              ('shuffle_back', CHEVRON, 4, ('as', 'lib')),
-              ('lib_mid', drag(160, 420, 420 - DRAG_PX) + ['wait 800'] + drag(160, 420, 420 - DRAG_PX), 4, ('not', 'lib')),
-              ('long_songs', page_row(12, MID), 12, ('not', 'lib_mid')),  # measures, then lists
+              ('era_back', CHEVRON, 4, ('as', 'lib_down')),
+              ('lib_mid', drag(160, 420, 420 - DRAG_PX), 4, ('not', 'lib_down')),
+              ('long_songs', page_row(13, MID), 12, ('not', 'lib_mid')),  # measures, then lists
               ('long_songs_back', CHEVRON, 4, ('as', 'lib_mid')),
               # Hi-Res: a hold opens its menu, closed by a tap on the view it has; a tap opens the artists, then the one's one album
               # at 88 kHz or more, not both. Swiped Home from inside it, the Library's Albums lists both again.
-              ('hires_hold', [f'160 {page_y(11, MID)} 200', f'wait {M1["LONG_PRESS_MS"] + 400}', f'160 {page_y(11, MID)} 0'], 4, ('not', 'lib_mid')),
+              ('hires_hold', [f'160 {page_y(12, MID)} 200', f'wait {M1["LONG_PRESS_MS"] + 400}', f'160 {page_y(12, MID)} 0'], 4, ('not', 'lib_mid')),
               ('hires_hold_closed', tap(160, 140), 4, ('as', 'lib_mid')),
-              ('hires', page_row(11, MID), 5, ('not', 'lib_mid')),
+              ('hires', page_row(12, MID), 5, ('not', 'lib_mid')),
               ('hires_artist', lib_row(0), 5, ('not', 'hires', 'lib_albums')),
               ('hires_album', lib_row(0), 5, ('not', 'hires_artist')),
               ('hires_album_back', CHEVRON, 4, ('as', 'hires_artist')),
@@ -531,7 +535,7 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('hires_again', lib_row(0), 5, ('as', 'hires_artist')),
               ('hires_home', swipe(160, H - 5, 160, 200), 5, ('as', 'home')),
               ('hires_lib', home_row(LIBRARY, True), 5, ('as', 'lib')),
-              ('hires_all', page_row(2), 5, ('as', 'lib_albums')),
+              ('hires_all', page_row(3), 5, ('as', 'lib_albums')),
               ('hires_all_back', CHEVRON, 4, ('as', 'lib')),
               ('lib_closed', CHEVRON, 4, ('as', 'home')),  # Home, its Library row chosen: its first, with no song loaded
               # Home's Folder row: V2.3's Folder view, closed by Previous.
@@ -563,12 +567,12 @@ MEDIA_WALK = LIBRARY_WALK + [
               # image kept its press after its click, and on V04Fm the release opened Settings again (home_click).
               ('art_fling', swipe(160, 100, 160, home_y(SETTINGS, True, HOME_END)), 4, ('as', 'settings_back')),
               # Opened again, the Library starts at its top, as every fixed menu opened forward (1.9.2). The knob (Knob:
-              # Navigation) walks it six rows down to Playlists (Home id 14: V2.3's playlist_page), which Previous closes,
-              # then six back up to Shuffle at its top; the press opens Shuffle, its first row chosen (the tap that opened
+              # Navigation) walks it seven rows down to Playlists (Home id 14: V2.3's playlist_page), which Previous closes,
+              # then six back up to Shuffle, under Search; the press opens Shuffle, its first row chosen (the tap that opened
               # it before chose none), and that row shuffles the songs.
               ('home_top', swipe(160, 260, 160, 450), 4, ('not', 'settings_back')),
               ('lib_again', home_row(LIBRARY, True), 4, ('as', 'lib')),
-              ('playlists', [KNOB_DOWN] * 6 + [PRESS], 5, ('not', 'lib_again')),
+              ('playlists', [KNOB_DOWN] * 7 + [PRESS], 5, ('not', 'lib_again')),
               ('playlists_back', [PREVIOUS], 4, ('not', 'playlists')),
               ('lib_top', [KNOB_UP] * 6, 4, ('not', 'playlists_back')),
               ('shuffle_again', [PRESS], 4, ('not', 'lib_top')),
@@ -612,7 +616,7 @@ def png(pixels, path):
 # --now-playing (ipod-ui 4.6): for each theme, the iPod page and Centred, on a card's song: no chevron on the page and its own back
 # at the top left, the bar's track at its row, the art; the knob's volume band; the big cover, full screen with the bar gone, a tap
 # closing it back to the page; Back to the album. Centred's bar is V2.3's, inside the gesture view that V2.3's layout centres.
-NP_OPEN = [home_row(LIBRARY, True), page_row(2), lib_row(0), tap(160, 160)]  # the Library, Albums, the first album, its first track, under the head
+NP_OPEN = [home_row(LIBRARY, True), page_row(3), lib_row(0), tap(160, 160)]  # the Library, Albums, the first album, its first track, under the head
 def now_playing(build, captures=None):
     sn, net = symbols(build/'stock-demo')['product_sncode'], net_address(build)
     def px(shot, x, y): return shot[(y * W + x) * 4:(y * W + x) * 4 + 3]
@@ -839,7 +843,7 @@ def source_apps(build, captures=None):
             step(CHEVRON)
             step(swipe(160, STATUS_H + HOME_ART_H + 32, 160, 450))
             step(home_row(LIBRARY, True))
-            step(page_row(3))  # All Songs, so both local tracks are in the same queue.
+            step(page_row(4))  # All Songs, so both local tracks are in the same queue.
             local = step(lib_row(0), 6)
             playing_file = runtime/'q2-playing'
             first, second = (f'/mnt/mmc/Music/{song}' for song in songs)
