@@ -13,7 +13,7 @@ from build import (ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SC
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN,
-                   LABELS, relabel)
+                   LABELS, relabel, PIXEL_LEAVES, check_words)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = 'eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4'
@@ -95,6 +95,9 @@ WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0
 # style vtable's get_gradient (+0x18) tail-called. style_get_color's own bal to it returns to
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
 GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
+# lcd_mem_draw_glyph (raster.c) has no symbol in V2.3: its words and their SHA-256, checked before it is hooked. CALL_SITES'
+# GLYPH_DRAW pins the store that puts it in the screen's lcd.
+GLYPH_DRAW_M1PLUS = (247, '9c702bdb9660a5356da0e7446591fda46ff5d88376584a9505fb782cae677aee')
 BLUEALSA_SHA = '23a586376a3a90364247fe339419eec3b71a28d97e5daac768b937f5c48a8bb7'  # the same binary in Q2 V1.39 and M1 Plus V2.3
 # V2.3's lock clock formats: its 12-hour clock_time pair written as the 24-hour one (build.py's until 2.0.0, whose
 # V1.39 lock clock is 24-hour only).
@@ -458,6 +461,12 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # AVRCP device, which headset.c's worker reads too, so each press would act twice. It returns NULL at entry,
         # which main_loop_init stores and main_loop's teardown (0x63b378) tests, as a failed open's.
         'BT_INPUT': ((0x63c78c, 0x3c1c003d, 0x03e00008), (0x63c790, 0x279cbdc4, 0x00001025)),
+        # 2.0.8's GLYPH_ADDED at V2.3's twin: glyph_cache_add's jalr time_now_ms, its $t9 loaded at the first address
+        # (pinned), stamps a glyph by raster.c's count, as ringnav_glyph_lookup does its hits.
+        'GLYPH_ADDED': ((0x6a8330, 0x8f99c944, None), (0x6a83ec, 0x0320f809, 'ringnav_glyph_added')),
+        # Pinned: the BGRA8888 lcd's constructor (0x69d490) stores lcd_mem_draw_glyph (0x69dab8) in its draw_glyph (+0x48),
+        # which lcd_draw_glyph calls. Nothing else names it.
+        'GLYPH_DRAW': ((0x69d5e8, 0x8f82e2c0, None), (0x69d5ec, 0x2442dab8, None), (0x69d5f0, 0xae020048, None)),
         # mclSyncPlayerStatus's outer 200 ms wait, and both cover workers' idle waits.
         # Its inner 10 ms playback/seek settling wait stays native.
         'DARK_POLLS': ((0x5d340c, 0x0320f809, 'ringnav_dark_usleep'),
@@ -740,6 +749,8 @@ CALL_SITE_PURPOSES = {
     'SCAN_SLEEPS': "no wait between the library scan's entries",
     'QUOTE_SIZES': 'a library query quotes within its buffer',
     'STREAM_POLL_CALLS': 'stream threads park while idle',
+    'GLYPH_ADDED': 'a cached glyph is stamped by a count',
+    'GLYPH_DRAW': 'the screen draws its glyphs by lcd_mem_draw_glyph',
     'DARK_POLLS': 'stock polls idle while dark',
     'LYRIC_OPEN': 'lyric files read as tags are',
     'LYRIC_SAVE': 'lyrics saved beside the song',
@@ -785,12 +796,6 @@ def call_site_words(m1plus, ps):
 # docs/m1plus-ipod-ui.md item that ports it. A sync adds a row for each
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
-    'glyph_cache_lookup': ('unported', "2.0.8: a cached glyph found without walking the cache (raster.c); V2.3's is at "
-                                       '0x6a8404, and its glyph_cache_add stamps the hits at 0x6a82bc'),
-    'lcd_mem_draw_glyph': ('unported', "2.0.8: a glyph inked a word at a time (raster.c); V2.3 has no such symbol"),
-    'blend_image_bgra8888_rgba8888': ('unported', "2.0.8: a picture blended without a call a pixel (raster.c); V2.3's is "
-                                                  'at 0x6bd7f4'),
-    'blend_image_bgra8888_bgra8888': ('unported', "2.0.8: as blend_image_bgra8888_rgba8888; V2.3's is at 0x6ba414"),
     'dmr_mainscheduling': ('unported', "2.0.8: the DLNA receiver's stop on a lost link, on a worker (netservice.c); V2.3 "
                                        'has no such symbol, and its dmrStopService is at 0x4f15c4'),
     'SHUFFLE_FILL': ('unported', "2.0.5: the shuffle pool filled in one pass; V2.3's fill is in mclLoadPlayList "
@@ -1006,9 +1011,7 @@ M1PLUS_PORTS = {
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
 #     the same file as V1.39's;
 #   rewrite_pseudo, pseudo_inodes and pdr_span: build.py's own repack of root.pseudo; m1plus.build has its own.
-# 2.0.8's (glyph_cache_lookup, lcd_mem_draw_glyph, the two blend_image_bgra8888 hooks and dmr_mainscheduling are unported
-# above; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
-#   GLYPH_ADDED and PIXEL_LEAVES: raster.c's, left out with its hooks (M1PLUS_UNPORTED_SOURCES);
+# 2.0.8's (dmr_mainscheduling is unported above; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
 #   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's library and queue speed-ups again,
 #     none of their code pinned on V2.3;
 #   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround:
@@ -1214,6 +1217,12 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     # dialog/cardupdate_dialog, whose init (ringnav_checkfw) starts the update_firmware thread (0x471680). It reads
     # neither argument, so Network Update (netupdate.c) calls it with none.
     'fwupdate_tf': 0x4a7bc0,
+    # Text and pictures (raster.c): the glyph draw, hooked (M1PLUS_HOOKS), and what the payload's own bodies call: the
+    # screen's line length, and V1.39's two one-pixel blends word for word, leaves with no $gp (build.py PIXEL_LEAVES)
+    'lcd_mem_draw_glyph': 0x69dab8,
+    'lcd_mem_get_line_length': 0x69cdf0,
+    'glyph_pixel_bgra8888': 0x69d83c,
+    'blend_pixel_bgra8888': 0x6b9b70,
 }
 # V1.32 routines V2.3 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -1238,7 +1247,7 @@ M1PLUS_NAV_STANDINS = {
 # No V2.3 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
     'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c',
-    'raster.c', 'tag_split.c', 'wifi_name.c', 'window_split.c',
+    'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),
@@ -1500,6 +1509,11 @@ M1PLUS_HOOKS = {
     'on_startscan_onclick': (0x4ad458, 'ringnav_specfolder_scan', 'specfolder_scan'),
     # Every scrolling label's start (1.7.0): its hold and pace (m1plus_nav_marquee.inc ringnav_hscroll_start)
     'hscroll_label_start': (0x60d848, 'ringnav_hscroll_start', 'hscroll_start'),
+    # Text and pictures (raster.c): glyph lookup and ink, and pictures that need blending
+    'glyph_cache_lookup': (0x6a8404, 'ringnav_glyph_lookup', None),
+    'lcd_mem_draw_glyph': (0x69dab8, 'ringnav_draw_glyph', 'draw_glyph'),
+    'blend_image_bgra8888_rgba8888': (0x6bd7f4, 'ringnav_blend', 'blend_rgba'),
+    'blend_image_bgra8888_bgra8888': (0x6ba414, 'ringnav_blend', 'blend_bgra'),
 }
 
 def m1plus_symbols(syms, symbol_table):
@@ -2551,7 +2565,13 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(struct.unpack_from('<I', patched, fileoff(patched, ret - 8))[0] ==
           branch(0x04110000, ret - 8, GRADIENT_LEAF_M1PLUS[1]), 'style_get_color: unexpected gradient call')
     for name, address in M1PLUS_PRIVATE_FUNCTIONS.items():
-        check(pic_gp(raw_demo, address) == M1PLUS_GP, f'{name}: not a V2.3 PIC entry')
+        if name in PIXEL_LEAVES:
+            check_words(raw_demo, address, PIXEL_LEAVES[name], f'{name}: a one-pixel blend')
+        else:
+            check(pic_gp(raw_demo, address) == M1PLUS_GP, f'{name}: not a V2.3 PIC entry')
+    words, digest = GLYPH_DRAW_M1PLUS
+    draw = M1PLUS_PRIVATE_FUNCTIONS['lcd_mem_draw_glyph']
+    check(sha(raw_demo[fileoff(raw_demo, draw):][:4*words]) == digest, 'lcd_mem_draw_glyph: unexpected code')
     # ringnav_speed and ringnav_mode tell config_mplayer's re-applying calls, and config_init's
     # boot one, from a choice by their return addresses: each a jalr $t9 after lw $t9, <callee's
     # GOT slot>($gp). So do ringnav_player_start and ringnav_start_queue their picks (1.6.7).
@@ -2595,6 +2615,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # The GOT load FOLDER_NAME writes, as build.py checks the Q2's: no stock word beside it names its slot.
     check(got_word(CALL_SITES['m1plus']['FOLDER_NAME'][1][2]) == syms['tk_strncpy'],
           'tk_strncpy: the GOT load written for it names another slot')
+    check(got_word(CALL_SITES['m1plus']['GLYPH_ADDED'][0][1]) == syms['time_now_ms'], 'glyph_cache_add: unexpected clock')
+    page, low = (w for _, w, _ in CALL_SITES['m1plus']['GLYPH_DRAW'][:2])
+    check(got_word(page) + (low & 0xffff) - 0x10000 == draw, "lcd_mem_draw_glyph: the lcd's constructor stores another")
     (_, _, load), (bal_at, _, bal) = CALL_SITES['m1plus']['LOGIN_BACK']
     check(isinstance(load, int) and isinstance(bal, int) and
           got_word(load) == syms['navigator_back'] == bal_at + 4 + ((bal & 0xffff) ^ 0x8000) * 4 - 0x20000,

@@ -67,12 +67,18 @@ __attribute__((always_inline)) static inline unsigned swap_rb(unsigned c) { /* R
     return c >> 8 | c << 24;
 }
 
+#if M1PLUS
+#define LCD_TURNED 0 /* V2.3's AWTK draws no lcd turned: it has no such flag */
+#else
+#define LCD_TURNED (I(system_info(), SYSTEM_FLAGS) & 1)
+#endif
+
 /* lcd_mem_draw_glyph: stock blends each edge pixel by two calls, one a 4-byte memcpy. An
  * anti-aliased glyph on a BGRA8888 lcd of whole words; a 4-bit one or a turned lcd is stock's. */
 int ringnav_draw_glyph(void *lcd, const glyph_t *g, const int *r, int x, int y) {
     unsigned char *fb = P(lcd, LCD_OFFLINE_FB);
     unsigned line = lcd_mem_get_line_length(lcd);
-    if (g->format || I(system_info(), SYSTEM_FLAGS) & 1 || ((unsigned)(unsigned long)fb | line) & 3)
+    if (g->format || LCD_TURNED || ((unsigned)(unsigned long)fb | line) & 3)
         return stock_draw_glyph_trampoline(lcd, g, r, x, y);
     unsigned color = (unsigned)I(lcd, LCD_TEXT_COLOR), ink = swap_rb(color) | OPAQUE,
              alpha = (color >> 24) * B(lcd, LCD_GLOBAL_ALPHA) >> 8;

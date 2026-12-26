@@ -803,6 +803,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
                         M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
                         CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES, M1PLUS_RECORD_SORTS)
+    from build import PIXEL_LEAVES
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
     # The local page uses the V2.3 painters, and the source page uses the shared host.
@@ -1350,6 +1351,17 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert stock.count(struct.pack('<I', dead)) == 1
     assert not any((w >> 26 == 3 or w >> 26 == 2) and (w & 0x3ffffff) << 2 == dead or
                    (w >> 26 in (1, 4, 5, 6, 7)) and a + 4 + (((w & 0xffff) ^ 0x8000) - 0x8000) * 4 == dead for a, w in text)
+    # Glyphs (raster.c): lcd_mem_draw_glyph has no symbol. Its address is kept in .pdr alone, and one addiu makes it, in the
+    # BGRA8888 lcd's constructor (CALL_SITES GLYPH_DRAW), for the slot lcd_draw_glyph tail-calls. The two one-pixel blends
+    # the payload calls stay stock's.
+    draw = M1PLUS_HOOKS['lcd_mem_draw_glyph'][0]
+    assert stock.count(struct.pack('<I', draw)) == 1 and [a for a, w in text if w & 0xfc00ffff == 0x24000000 | draw & 0xffff] == [0x69d5ec]
+    assert not any(w >> 26 in (2, 3) and (w & 0x3ffffff) << 2 == draw or
+                   w >> 16 == 0x0411 and a + 4 + (((w & 0xffff) ^ 0x8000) - 0x8000) * 4 == draw for a, w in text)
+    assert code[stock_syms['lcd_draw_glyph'] + 8] == 0x8c990048
+    for name, words in PIXEL_LEAVES.items():
+        address = M1PLUS_PRIVATE_FUNCTIONS[name]
+        assert tuple(code[address + 4*i] for i in range(3)) == words, name
     for name, address, replacement, words in (WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS):
         assert stock_syms[name] == address and struct.unpack_from('<III', stock, fileoff(stock, address)) == words
         jumped(address, replacement)

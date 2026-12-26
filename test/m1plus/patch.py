@@ -30850,13 +30850,159 @@ if is_m1plus:
         else:
             assert not m.warned and m.files==before,(voltage,cable,m.warned)
     passed()
+if is_m1plus:
+    # Text and pictures (raster.c) against V2.3's own bodies, byte for byte, by test/scenarios/raster.py's machine: each
+    # draw from V2.3's entry, its jump to the payload, and from V2.3's body, on the same 320-pixel page with bytes kept
+    # either side. The cases are the M1's own: its screen, lines longer than it, and buffers off a word.
+    import random
+    site_patched('GLYPH_ADDED'); site_patched('GLYPH_DRAW')
+    POOL, DST, SRC, STRUCTS, GUARD = 0x6000000, 0x6100000, 0x6200000, 0x6300000, 64
+    raster_body = {n: int(manifest['patch_symbols'][f'stock_{n}_trampoline'], 16) for n in ('draw_glyph', 'blend_rgba', 'blend_bgra')}
+    rnd = random.Random(1225)
+    space = scenario_defs('raster', 'RasterMachine', 'pixels', 'both', POOL=POOL, POOL_SIZE=0x400000, DST=DST, SRC=SRC,
+                          STRUCTS=STRUCTS, GUARD=GUARD, BODY=raster_body, ALPHAS=(0, 1, 2, 9, 0x7f, 0x80, 0xf4, 0xf5, 0xf8, 0xf9, 0xfa, 0xfe, 0xff),
+                          rnd=rnd)
+    m = space['m'] = space['RasterMachine'](); pixels, both = space['pixels'], space['both']
+    LCD, GLYPH, RECT = STRUCTS, STRUCTS + 0x400, STRUCTS + 0x440
+    def ink(w=24, h=30, color=0xffffffff, glob=255, under='any', clip=None, fmt=0, x=11, y=7, coverage=None, shift=0, line=1280,
+            pitch=None, odd=0, rows=60):
+        m.word(LCD + O['LCD_W'], 320); m.word(LCD + O['LCD_H'], 480); m.word(LCD + O['LCD_LINE_LENGTH'], line); m.word(LCD + O['LCD_FORMAT'], 3)
+        m.word(LCD + O['LCD_OFFLINE_FB'], DST + GUARD + shift); m.word(LCD + O['LCD_TEXT_COLOR'], color); m.byte(LCD + O['LCD_GLOBAL_ALPHA'], glob)
+        m.u.mem_write(SRC + odd, coverage or rnd.randbytes(w * h))
+        m.u.mem_write(GLYPH, struct.pack('<hhHHHBBI', 0, -h, w, h, w, fmt, pitch if pitch is not None else (w + 1) // 2 if fmt else w, SRC + odd))
+        for i, v in enumerate(clip or (0, 0, w, h)): m.word(RECT + 4 * i, v)
+        page = rnd.randbytes(GUARD) + pixels((line or 1280) * rows // 4, under) + rnd.randbytes(GUARD)
+        return both(HOOKS['lcd_mem_draw_glyph'][0], raster_body['draw_glyph'], (LCD, GLYPH, RECT, x), page, (y,))
+    every = bytes(range(256)) * 3
+    for color in (0xffffffff, 0xff000000, 0xff3c82f6, 0x80ff8000, 0x01ffffff, 0x00ffffff):
+        for glob in (255, 254, 128, 1, 0):
+            for under in (255, 0, 'any'): assert not ink(24, 32, color, glob, under, coverage=every)[2]
+    passed()
+    # Any size clipped to any part, at any place up to each edge, lines longer than the screen, coverage off a word, and a
+    # pitch that isn't the width, which an 8-bit glyph's draw doesn't read
+    for n in range(60):
+        w, h = rnd.randint(1, 40), rnd.randint(1, 40); cx, cy = rnd.randrange(w), rnd.randrange(h)
+        cw, ch = rnd.randint(1, w - cx), rnd.randint(1, h - cy); line = rnd.choice((1280, 1280, 1284, 1536))
+        x = rnd.choice((0, 320 - cw, rnd.randint(0, 320 - cw))); y = rnd.choice((0, 60 - ch, rnd.randint(0, 60 - ch)))
+        assert not ink(w, h, rnd.getrandbits(32) | rnd.choice((0, 0xff000000)), rnd.choice((255, 255, 128)), clip=(cx, cy, cw, ch),
+                       x=x, y=y, line=line, odd=rnd.randrange(4), pitch=rnd.choice((w, 0, 7)))[2]
+    assert not ink(line=0)[2]  # the line's length from the screen's width and format, as lcd_mem_get_line_length has it
+    for clip in ((0, 0, 0, 9), (0, 0, 9, 0), (0, 0, 0, 0), (0, 0, -3, 9), (0, 0, 9, -3)): assert not ink(clip=clip)[2]
+    passed()
+    # V2.3's own: four bits a pixel, a format it doesn't draw, a buffer or a line off a word
+    for kw in (dict(fmt=4), dict(fmt=4, w=7, h=9), dict(fmt=1), dict(fmt=2), dict(shift=1), dict(shift=2), dict(shift=3), dict(line=1282)):
+        assert ink(**kw)[2] == 1, kw
+    passed()
+    soft = bytes(max(0, min(255, int((3.5 - abs(math.hypot(i % 16 - 7.5, i // 16 - 9) - 6)) * 160))) for i in range(16 * 20))
+    ours, stock, _ = ink(16, 20, under=255, coverage=soft)
+    assert ours * 5 < stock * 3.2, (ours, stock)
+    cost_line('glyph 16x20', ours); passed()
+
+    BLENDS = (('blend_image_bgra8888_bgra8888', 'blend_bgra', 3), ('blend_image_bgra8888_rgba8888', 'blend_rgba', 1))
+    def blend(kind=1, size=(40, 40), at=(3, 5), src=None, part=None, to=None, alpha=255, over='any', of='any', flags=0, line=0,
+              page_size=(64, 64), fmt=None, dst_line=0, dst_flags=0, dst_fmt=3, shift=0, src_shift=0):
+        entry, body, form = BLENDS[kind]; (w, h), (pw, ph) = size, page_size
+        line = line or w * 4; dst_line = dst_line or pw * 4
+        m.u.mem_write(SRC + src_shift, src or b''.join(pixels(w, of) + rnd.randbytes(line - w * 4) for _ in range(h)))
+        img = m.bitmap(STRUCTS, w, h, line, SRC + src_shift, form if fmt is None else fmt, flags)
+        dst = m.bitmap(STRUCTS + 0x40, pw, ph, dst_line, DST + GUARD + shift, dst_fmt, dst_flags); part = part or (0, 0, w, h)
+        for i, v in enumerate((*at, *(to or part[2:]))): m.u.mem_write(STRUCTS + 0x80 + 4 * i, struct.pack('<f', v))
+        for i, v in enumerate(part): m.u.mem_write(STRUCTS + 0x90 + 4 * i, struct.pack('<f', v))
+        page = rnd.randbytes(GUARD) + pixels((dst_line * ph + 3) // 4, over) + rnd.randbytes(GUARD)
+        return both(HOOKS[entry][0], raster_body[body], (dst, img, STRUCTS + 0x80, STRUCTS + 0x90), page, (alpha,))
+    # Every alpha of a source pixel over every kind of pixel, at every global alpha that is a case of its own, each flag
+    ramp = b''.join(rnd.randbytes(3) + bytes([i & 255]) for i in range(64 * 32))
+    for kind in (0, 1):
+        for flags in (0, 1, 2, 4, 8, O['BITMAP_PREMULTI'], O['BITMAP_PREMULTI'] | 3):
+            for under in (255, 0, 'any'):
+                for alpha in (255, 0xf9, 0xf8, 0x80, 9, 8, 0):
+                    assert blend(kind, (64, 32), (0, 1), ramp, alpha=alpha, over=under, flags=flags)[2] == (alpha < 9), (kind, flags, under, alpha)
+        for flags in (1, 2, O['BITMAP_PREMULTI']): assert not blend(kind, dst_flags=flags)[2]
+        passed()
+        for n in range(60):  # any part of a picture at any size, whole and fractional edges, to each edge, padded lines
+            w, h = rnd.randint(1, 60), rnd.randint(1, 60); x, y = rnd.randrange(w), rnd.randrange(h)
+            pw, ph = rnd.randint(1, w - x), rnd.randint(1, h - y)
+            half = rnd.choice((0, 0, .5, .25)) if x + pw < w and y + ph < h else 0
+            to = (rnd.randint(1, 50), rnd.randint(1, 50)) if n % 3 else (pw, ph)
+            at = tuple(rnd.choice((0, 64 - t, rnd.randrange(65 - t))) for t in to)
+            assert not blend(kind, (w, h), at, part=(x + half, y + half, pw, ph), to=to, line=w * 4 + rnd.choice((0, 0, 4, 28)),
+                             dst_line=256 + rnd.choice((0, 0, 4, 60)), alpha=rnd.choice((255, 255, 200, 128)))[2]
+        for to in ((80, 60), (20, 15), (13, 60), (64, 5)): assert not blend(kind, (40, 30), (0, 0), to=to, page_size=(80, 64))[2]  # up, down, one of each
+        passed()
+        # V2.3's own: a rectangle off either bitmap, nothing to draw, lines or pixels off a word, other formats
+        for kw in (dict(at=(30, 30)), dict(at=(-1, 0)), dict(at=(0, -1)), dict(at=(25, 0)), dict(at=(0, 25)), dict(part=(20, 0, 30, 30)),
+                   dict(part=(0, 20, 30, 30)), dict(part=(0, -2, 9, 9)), dict(part=(-2, 0, 9, 9)), dict(part=(0, 0, 0, 9)), dict(part=(0, 0, 9, 0)),
+                   dict(to=(0, 9)), dict(to=(9, 0)), dict(line=162), dict(dst_line=258), dict(shift=1), dict(shift=2), dict(src_shift=1),
+                   dict(src_shift=2), *(dict(fmt=f) for f in (2, 4, 5, 6)), *(dict(dst_fmt=f) for f in (1, 2, 5))):
+            assert blend(kind, **kw)[2] == 1, kw
+        passed()
+    for name, limit, kw in (('cover blend 160x160', .55, dict(size=(160, 160), at=(0, 0), of=255, over=255, page_size=(160, 160))),
+                            ('cover blend 160 to 320', .42, dict(size=(160, 160), at=(0, 0), to=(320, 320), of=255, over=255, page_size=(320, 320)))):
+        ours, stock, _ = blend(1, **kw); assert ours < stock * limit, (name, ours, stock)
+        cost_line(name, ours)
+    disc = b''.join(b'\x20\x80\xf0' + bytes([max(0, min(255, int((18 - math.hypot(i % 40 - 19.5, i // 40 - 19.5)) * 160)))]) for i in range(1600))
+    ours, stock, _ = blend(1, src=disc, over=255); assert ours * 5 < stock * 3.2, (ours, stock)
+    cost_line('icon blend 40x40', ours); passed()
+
+    # The glyph cache, 256 glyphs a face, V2.3's glyph_cache_add filling it. Its key of code and size finds each one, in
+    # two faces whose keys share raster.c's places; a full cache drops one glyph, by its destroy call, for each added.
+    CACHE, OUT, GONE = STRUCTS + 0x1000, STRUCTS + 0xf00, 0x1000030
+    m.handlers[GONE] = 'glyph_gone'
+    def glyph_at(n): return STRUCTS + 0x8000 + 16 * n
+    def fresh(at=CACHE, places=256): m.u.mem_write(at, struct.pack('<4I', 0, places, at + 0x40, GONE) + bytes(0x30 + 24 * places))
+    def add(code, size, n, cache=CACHE):
+        m.u.mem_write(glyph_at(n), struct.pack('<hhHHHBBI', n + 100, -n, code & 0xffff, size, 7, 0, 0, 0x1234 + n))
+        assert m.call(address=syms['glyph_cache_add'], args=(cache, code, size, glyph_at(n)), gap=0) == 0
+        assert not any(c[0] == 'time_now_ms' for c in m.calls)
+        return [(c[1] - STRUCTS - 0x8000) // 16 for c in m.calls if c[0] == 'glyph_gone']
+    def look(code, size, cache=CACHE, out=OUT, entry=HOOKS['glyph_cache_lookup'][0]):  # the glyph's number, or 'none' for V2.3's RET_NOT_FOUND
+        m.u.mem_write(OUT, b'\xaa' * 20); ret, n, _ = m.timed(entry, (cache, code, size, out)); got = bytes(m.u.mem_read(OUT, 20))
+        assert got[16:] == b'\xaa' * 4 and (ret == 0 or got == b'\xaa' * 20)
+        if ret == 0: assert got[:16] == bytes(m.u.mem_read(glyph_at(struct.unpack_from('<h', got)[0] - 100), 16))
+        return (struct.unpack_from('<h', got)[0] - 100 if ret == 0 else {9: 'none'}.get(ret, ret)), n
+    fresh(); second = CACHE + 0x2000; fresh(second)
+    assert look(65, 24)[0] == 'none' and look(65, 24, 0)[0] == 0x10 and look(65, 24, CACHE, 0)[0] == 0x10
+    keys = [(code, size) for size in (14, 18, 24, 30) for code in (*range(32, 80), *range(0x3041, 0x3051))]
+    for n, k in enumerate(keys): assert add(*k, n) == []
+    for n, k in enumerate(keys[:40]): assert add(*k, 400 + n, second) == []
+    for n, k in enumerate(keys):
+        assert look(*k)[0] == n and look(*k, second)[0] == (400 + n if n < 40 else 'none') and look(*k)[0] == n
+    assert [look(*k)[0] for k in ((65, 25), (0x4e2d, 24), (65, 24 + 0x10000))] == ['none'] * 3
+    stamps = [struct.unpack_from('<QH', m.u.mem_read(CACHE + 0x40 + 24 * n, 24)) for n in range(256)]
+    assert all(0 < s < 1 << 32 and size == keys[n][1] for n, (s, size) in enumerate(stamps)); passed()
+    again = [look(*keys[-1])[1] for _ in range(2)][1]; assert again < 80, again  # the last of 256
+    cost_line('glyph lookup', again)
+    # The one dropped is the one unused longest: every key but the 10th drawn again and one more added, then one over again
+    for k in keys[:10] + keys[11:]: look(*k)
+    assert add(0x263a, 24, 300) == [10] and look(*keys[10])[0] == 'none' and look(0x263a, 24)[0] == 300
+    assert all(look(*k)[0] == n for n, k in enumerate(keys) if n != 10)
+    for n in range(256):
+        if n not in (3, 10): look(*keys[n])
+    look(0x263a, 24); assert add(0x263b, 24, 301) == [3] and [n for n, k in enumerate(keys) if look(*k)[0] == 'none'] == [3, 10]
+    passed()
+    # A long run of draws from more glyphs than a face holds: each one dropped had gone unused as long as any other, give or
+    # take two of a stamp's steps of 64 uses, and about as many come back as if the oldest use of all always went
+    fresh(); held, uses, misses = {}, 0, 0; ideal, ideal_misses = {}, 0
+    glyphs = [(0x4e00 + n, rnd.choice((16, 24))) for n in range(330)]
+    for step in range(4500):
+        n = min(int(rnd.expovariate(1 / 90)), 329); uses += 1
+        got = look(*glyphs[n])[0]; assert got == (n if n in held else 'none'), (step, n, got)
+        if n not in held:
+            misses += 1; gone = add(*glyphs[n], n); assert len(gone) == (len(held) == 256), (step, gone)
+            for g in gone: assert held.pop(g) <= min(held.values()) + 128, (step, g)
+        held[n] = uses
+        if n not in ideal:
+            ideal_misses += 1
+            if len(ideal) == 256: del ideal[min(ideal, key=ideal.get)]
+        ideal[n] = uses
+    assert len(held) == 256 and misses > 300 and misses < ideal_misses * 1.05, (misses, ideal_misses)
+    passed()
 if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     not_ported("1.8.9 the flat look: Modern's pages, prompts, hold menu, volume panel and Home pane (scenarios/flat_pages.py; "
                "held back from the M1's Modern, m1plus.py m1_themes)")
     not_ported('1.8.9 Classic Modern (scenarios/classic_modern.py; on Classic\'s sets, unported)')
     not_ported("1.8.9 the flush's word-a-pixel turn (scenarios/rotate.py; rotate_bgra8888_image is q2only: V2.3 turns 0 or 180)")
     not_ported("2.0.6 a search row's label detached from its old parent (scenarios/label_detach.py; widget_vtable_on_detach_parent unported)")
-    not_ported("2.0.8 glyphs and pictures drawn without a call a pixel (scenarios/raster.py; raster.c's hooks unported)")
     not_ported("2.0.8 V1.39's CUE, suffix and queue row speed-ups (LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, QUEUE_ROWS)")
     not_ported("2.0.8 DLNA's stop on a worker (dmr_mainscheduling unported)")
     not_ported("2.0.8 Keyboard's settings and layouts, Output and Channels' rows, DAC Boost, and Show Both Ends (their settings rows unported)")

@@ -271,6 +271,7 @@
 /* bitmap_t (docs/internals.md#accent): format u16 @0xe, 1 RGBA, 2 ABGR, 3 BGRA, 4 ARGB, 4 bytes a pixel
  * by bitmap_get_bpp_of_format; per format, the byte offsets of r, g, b and a. */
 #define BITMAP_RGBA_AT { { 0, 1, 2, 3 }, { 3, 2, 1, 0 }, { 2, 1, 0, 3 }, { 1, 2, 3, 0 } }
+#define BITMAP_RGBA8888 1
 #define BITMAP_PREMULTI 16 /* AWTK's BITMAP_FLAG_PREMULTI_ALPHA in bitmap_t's u16 flags @0xc */
 #define STOCK_RED 0xff1448
 #define RED_TOLERANCE 8 /* per channel, 0-255: how far a color may sit from a red/neutral blend */
@@ -1078,6 +1079,7 @@ extern unsigned char m1_return_latch;
 #define LCD_DIRTY 0xf8       /* the frame's rect, x y w h; lcd_begin_frame sets it */
 #define LCD_OFFLINE_FB 0x110 /* the buffer drawn into */
 #define LCD_LINE_LENGTH 0x124
+#define LCD_GLOBAL_ALPHA 0xe4 /* a byte, lcd_mem_draw_glyph @0x69dab8 reads it */
 #define LCD_FORMAT 0x128
 /* AWTK's BITMAP_FMT_BGRA8888, V2.3's too (bitmap_t's format above): Cover Flow's frames since 1.8.1 (opaque_frame),
  * filled BGRA (bgra) for the Q2's screen, so the M1's must say so or they draw with no format */
