@@ -110,6 +110,50 @@ with tempfile.TemporaryDirectory() as tmp:
             else: assert failure is None
         assert all(c[:3] == ('gh', '--repo', r.REPO) for c in calls)
         assert any('--draft=false' in c for c in calls) == (failure is None)
+    # --prerelease marks the release, and a draft edited without it loses the mark; only --publish takes it live.
+    def upload_calls(existing, **kw):
+        calls = []
+        def gh(*args):
+            calls.append(args)
+            if args[4] == 'download': (pathlib.Path(args[-1])/'update.bin').write_bytes(data)
+            if args[4] == 'view': return json.dumps(dict(assets=[asset]))
+            return json.dumps([dict(tagName=name, isDraft=True)] if existing else []) if args[4] == 'list' else ''
+        with patch('release_m1.run', side_effect=gh): r.upload(out, **kw)
+        return calls
+    asset = dict(name='update.bin', size=len(data), digest=f'sha256:{build.sha(data)}')
+    for existing, kw, mark in ((False, dict(), []), (True, dict(), ['--prerelease=false']),
+                               (False, dict(prerelease=True), ['--prerelease']),
+                               (True, dict(prerelease=True, publish=True), ['--prerelease'])):
+        calls = upload_calls(existing, **kw)
+        assert calls[1][4] == ('edit' if existing else 'create')
+        assert [a for c in calls for a in c if str(a).startswith('--prerelease')] == mark, (kw, calls)
+        assert any('--draft=false' in c for c in calls) == kw.get('publish', False)
+        assert not any('--latest' in c for c in calls)
+
+    # promote(): only a published pre-release whose asset is still the local update.bin becomes the latest.
+    for failure in ('draft', 'full', 'download', 'corrupt', 'size', 'digest', None):
+        calls = []
+        def gh(*args):
+            calls.append(args)
+            command = args[4]
+            if command == failure: raise subprocess.CalledProcessError(1, args)
+            if command == 'download':
+                (pathlib.Path(args[-1])/'update.bin').write_bytes(data if failure != 'corrupt' else b'bad')
+            if command == 'view' and args[-1] != 'assets':
+                return json.dumps(dict(isDraft=failure == 'draft', isPrerelease=failure != 'full'))
+            if command == 'view':
+                changed = dict(size=dict(size=len(data) + 1), digest=dict(digest=f'sha256:{build.sha(b"bad")}'))
+                return json.dumps(dict(assets=[asset | changed.get(failure, {})]))
+            return ''
+        with patch('release_m1.run', side_effect=gh):
+            try: r.promote(out)
+            except (ValueError, subprocess.CalledProcessError): assert failure
+            else: assert failure is None
+        assert all(c[:3] == ('gh', '--repo', r.REPO) for c in calls)
+        assert {c[4] for c in calls} <= {'view', 'download', 'edit'}  # nothing created or uploaded again
+        edits = [c[5:] for c in calls if c[4] == 'edit']
+        assert edits == ([] if failure else [(name, '--prerelease=false', '--latest')]), (failure, edits)
+
     # A published release is never overwritten, and a changed update.bin fails before GitHub is contacted.
     with patch('release_m1.run', side_effect=lambda *a: json.dumps([dict(tagName=name, isDraft=False)])):
         try: r.upload(out)
@@ -120,5 +164,8 @@ with tempfile.TemporaryDirectory() as tmp:
         try: r.upload(out)
         except ValueError: pass
         else: raise AssertionError('Accepted a changed update.bin')
+        try: r.promote(out)
+        except ValueError: pass
+        else: raise AssertionError('Promoted a changed update.bin')
         gh.assert_not_called()
-print('M1 Plus release: tags, changelog entry, identity checks and build/upload failure paths passed.')
+print('M1 Plus release: tags, changelog entry, identity checks and build, upload and promote failure paths passed.')

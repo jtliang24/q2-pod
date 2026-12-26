@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Package the M1 Plus build locally; optionally upload and publish one verified release.
+"""Package the M1 Plus build locally; optionally upload and publish one verified release,
+as a pre-release to promote once checked on the M1.
 
 tools/release.py is upstream's and packages only the Q2. An M1 Plus release carries upstream's VERSION
 and an M1 revision, named <VERSION>-m1.<n> by docs/m1plus-changelog.md's top entry."""
@@ -125,15 +126,33 @@ def package(stock, out):
     print(f'{name} ({m1_tag(name)}) validated and reproducible: {out}')
 
 
-def upload(out, publish=False):
+def check_remote(gh, name, data):
+    """The release's asset is data, byte for byte, and GitHub's record of it, which Network Update
+    installs from, has its size and digest."""
+    with tempfile.TemporaryDirectory(prefix='m1-release-verify-') as tmp:
+        run(*gh, 'download', name, '--dir', tmp)
+        check((pathlib.Path(tmp)/ASSET).read_bytes() == data, f'Remote asset mismatch: {ASSET}')
+    assets = json.loads(run(*gh, 'view', name, '--json', 'assets'))['assets']
+    found = next((a for a in assets if a['name'] == ASSET), {})
+    check(found.get('size') == len(data) and found.get('digest') == f'sha256:{sha(data)}',
+          f"GitHub's record of {ASSET} has no matching size and digest: Network Update would refuse it")
+
+
+def released(out):
+    """package()'s record and update.bin in out, unchanged since."""
     record = json.loads((out/'release.json').read_text())
-    name = record['tag']
-    check(name == release_name() and record['source_sha256'] == source_sha256(), 'Wrong release source/tag')
     check(set(record['assets']) == {ASSET}, f'The release is {ASSET} alone')
-    # package() validated this tree; the update bytes and source hash prove it is unchanged.
     data = (out/ASSET).read_bytes()
     check(sha(data) == record['assets'][ASSET] and data == (out/'m1plus/update.bin').read_bytes(),
           'Release update mismatch')
+    return record, data
+
+
+def upload(out, publish=False, prerelease=False):
+    # package() validated this tree; the update bytes and source hash prove it is unchanged.
+    record, data = released(out)
+    name = record['tag']
+    check(name == release_name() and record['source_sha256'] == source_sha256(), 'Wrong release source/tag')
     (out/'release-notes.md').write_text(release_body(out, record))
     gh = ['gh', '--repo', REPO, 'release']
     # Listing distinguishes an absent tag from an authentication/network failure.
@@ -141,20 +160,28 @@ def upload(out, publish=False):
     existing = next((r for r in releases if r['tagName'] == name), None)
     if existing:
         check(existing['isDraft'], 'Refusing to overwrite a published release')
+    # A draft edited keeps its own pre-release mark unless told otherwise.
+    mark = ['--prerelease'] if prerelease else ['--prerelease=false'] if existing else []
     run(*gh, 'edit' if existing else 'create', name, '--draft', '--target', record['revision'],
-        '--title', f'{name} (M1 Plus)', '--notes-file', out/'release-notes.md')
+        '--title', f'{name} (M1 Plus)', '--notes-file', out/'release-notes.md', *mark)
     run(*gh, 'upload', name, out/ASSET, '--clobber')
-    with tempfile.TemporaryDirectory(prefix='m1-release-verify-') as tmp:
-        run(*gh, 'download', name, '--dir', tmp)
-        check((pathlib.Path(tmp)/ASSET).read_bytes() == data, f'Remote asset mismatch: {ASSET}')
-    # Network Update installs from GitHub's own record of update.bin: its size and its digest.
-    assets = json.loads(run(*gh, 'view', name, '--json', 'assets'))['assets']
-    found = next((a for a in assets if a['name'] == ASSET), {})
-    check(found.get('size') == len(data) and found.get('digest') == f'sha256:{sha(data)}',
-          f"GitHub's record of {ASSET} has no matching size and digest: Network Update would refuse it")
+    check_remote(gh, name, data)
     if publish:
         run(*gh, 'edit', name, '--draft=false')
-    print(f'{"Published" if publish else "Verified draft"}: https://github.com/{REPO}/releases/tag/{name}')
+    kind = ' pre-release' if prerelease else ''
+    print(f'{"Published" if publish else "Verified draft"}{kind}: https://github.com/{REPO}/releases/tag/{name}')
+
+
+def promote(out):
+    """The published pre-release, its asset still out's update.bin, becomes the latest full release."""
+    record, data = released(out)
+    name = record['tag']
+    gh = ['gh', '--repo', REPO, 'release']
+    state = json.loads(run(*gh, 'view', name, '--json', 'isDraft,isPrerelease'))
+    check(state['isPrerelease'] and not state['isDraft'], f'{name} is not a published pre-release')
+    check_remote(gh, name, data)
+    run(*gh, 'edit', name, '--prerelease=false', '--latest')
+    print(f'Promoted: https://github.com/{REPO}/releases/tag/{name}')
 
 
 if __name__ == '__main__':
@@ -166,6 +193,9 @@ if __name__ == '__main__':
     p = commands.add_parser('upload')
     p.add_argument('out', type=pathlib.Path)
     p.add_argument('--publish', action='store_true')
+    p.add_argument('--prerelease', action='store_true', help="Network update takes it on a --dev build only")
+    p = commands.add_parser('promote')
+    p.add_argument('out', type=pathlib.Path, help="package's --out, its pre-release published")
     a = ap.parse_args()
     try:
         if a.command == 'package':
@@ -173,7 +203,9 @@ if __name__ == '__main__':
             check(importlib.util.find_spec('unicorn') is not None,
                   'Release validation needs the requirements.txt environment: pip install -r requirements.txt')
             package(a.stock, a.out.resolve())
+        elif a.command == 'upload':
+            upload(a.out.resolve(), publish=a.publish, prerelease=a.prerelease)
         else:
-            upload(a.out.resolve(), publish=a.publish)
+            promote(a.out.resolve())
     except (OSError, ValueError, KeyError, StopIteration, subprocess.CalledProcessError) as exc:
         ap.error(str(exc))

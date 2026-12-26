@@ -24158,15 +24158,18 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
         """NetMachine with the card in and GitHub's API: release answers the request for the tag's
         release in reply's place; a transfer carried on from a byte (RESUME_FROM, froms) gets reply from
         there; a file opened to append is written at its end; the card's files opened to write are
-        written, and statfs has free bytes."""
+        written, and statfs has free bytes. listed answers the list of releases, urls every request made."""
         def __init__(self):
             super().__init__({'/proc/mounts':bytearray(b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')}); self.release=b''; self.froms=[]
+            self.listed=b'[]'; self.urls=[]
             self.word(syms['g_power_capacity'],80); self.written=[]; self.free=1<<32
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
+            if name=='r:curl_easy_perform': self.urls.append(self.opts[10002])
             if name=='r:curl_easy_perform' and 20011 in self.opts:
-                start=self.opts.get(21,0); self.froms.append(start); reply=self.reply
-                self.reply=self.release if '/releases/tags/' in self.opts[10002] else reply[start:]
+                start=self.opts.get(21,0); reply=self.reply; url=self.opts[10002]
+                if '/releases?' not in url: self.froms.append(start)  # the tag's release and the asset
+                self.reply=self.listed if '/releases?' in url else self.release if '/releases/tags/' in url else reply[start:]
                 try: return super().hook(u,address,size,unused)
                 finally: self.reply=reply
             if name=='c:statfs@GLIBC_2.0':
@@ -24213,17 +24216,27 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
         f,ctx=[(f,c) for t,f,c in m.nodes[online]['handlers'] if t==O['EVT_CLICK']][-1]
         assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0; m.advance(0,clear=False)
     RELEASES=f"https://github.com/{manifest['update_repo']}/releases"  # build.py --update-repo
+    # An M1 --dev build asks the API's list of releases, pre-releases among them; every other build only
+    # releases/latest, whose redirect names a full release.
+    newest=bool(is_m1plus and manifest['dev'])
+    LATEST=f"https://api.github.com/repos/{manifest['update_repo']}/releases?per_page=10" if newest else f'{RELEASES}/latest'
+    def listed(*releases):
+        """GitHub's list of releases, each (tag, prerelease); its notes quote a key, escaped."""
+        return json.dumps([{'tag_name':t,'prerelease':p,'assets':[],'body':'"tag_name": "99.9.9-m1.9"'} for t,p in releases]).encode()
     m.files[UPDATE]=bytearray(b'old')
     m.wifi=-1; press(); assert m.toasts[-1][3]=='Connect to Wi-Fi first' and not m.threads; m.wifi=3
-    def fetch(codes,tag,reply=b'',done=500,release=None):
+    def fetch(codes,tag,reply=b'',done=500,release=None,releases=None):
         press(); assert m.nodes[label]['text']=='Checking…'
         m.codes=list(codes); m.location=f'{RELEASES}/tag/{tag}'; m.reply=reply; m.release=record(reply) if release is None else release; m.froms=[]; m.written=[]
+        m.urls=[]; m.listed=listed((tag,False)) if releases is None else releases
+        if newest and m.codes[0]==302: m.codes[0]=200  # the list is a body, the latest tag a redirect
         m.advance(500,clear=False)  # while it runs: the percentage, and standby and auto power-off wait
         assert m.nodes[label]['text']=='Checking…' and ('reset_poweroptions_timer',1,1,0) in [c[:4] for c in m.calls]
         worker,arg=m.threads[-1]; assert m.call(address=worker,args=(arg,0,0,0),gap=0,count=5_000_000)==0
         threads=len(m.threads); press(); assert len(m.threads)==threads  # ended, not yet joined: nothing
         m.advance(done,clear=False)
         assert ('widget_set_tr_text',label) in [c[:2] for c in m.calls]
+        assert m.urls[0]==LATEST and sum('/releases?' in u or u.endswith('/latest') for u in m.urls)==1
     NEW=bytes(range(256))*70  # 17,920 bytes: more than one of the read-back's 16 KB pieces, and a padded last block
     fetch([302,200,200],'9.9.9',NEW)
     assert m.opts[10002]==f'{RELEASES}/download/9.9.9/{ASSET}' and m.opts[52]==1 and m.froms==[0,0] and 21 not in m.opts
@@ -24266,16 +24279,28 @@ if 'systemset_fwupdate_page_init' in HOOKS:  # M1 Plus: Network Update fetches t
     fetch([302,200,404],'9.9.9'); assert m.toasts[-1][3]=='No update for this build' and m.files[UPDATE]==b'old' and UPDATE+'.part' not in m.files
     m.word(syms['g_power_capacity'],15); threads=len(m.threads); press()  # under stock's own gate before the flash: said first
     assert m.toasts[-1][3]=='Charge the battery first' and len(m.threads)==threads; m.word(syms['g_power_capacity'],80)
-    fetch([200],'9.9.9'); assert m.toasts[-1][3]=="Can't reach GitHub"  # no redirect: no tag
+    if newest:
+        # The newest of the pre-releases and the full ones, by its tag: GitHub documents no order for the list.
+        for first,second in ((('9.9.8-m1.1',False),('9.9.9-m1.1',True)),(('9.9.8-m1.2',True),('9.9.9-m1.1',False))):
+            m.files[UPDATE]=bytearray(b'old'); fetch([200,200,200],'',NEW,releases=listed(first,second))
+            assert m.urls[1:]==[LATEST.split('?')[0]+'/tags/9.9.9-m1.1',f'{RELEASES}/download/9.9.9-m1.1/{ASSET}']
+            assert bytes(m.files[UPDATE])==NEW and 'fwupdate_tf' in [c[0] for c in m.calls]
+        m.files[UPDATE]=bytearray(b'old')
+        fetch([200],'',releases=listed()); assert m.toasts[-1][3]=='No update for this build' and len(m.urls)==1
+        fetch([403],''); assert m.toasts[-1][3]=='GitHub is busy, try later' and len(m.urls)==1
+        fetch([500],''); assert m.toasts[-1][3]=="Can't reach GitHub" and len(m.urls)==1
+    else:
+        fetch([200],'9.9.9'); assert m.toasts[-1][3]=="Can't reach GitHub"  # no redirect: no tag
     if not manifest['dev'] and (not is_m1plus or 'release' in manifest):  # --dev builds have no release tag, so always fetch (nor an M1 build but a release's)
         fetch([302],manifest.get('release',VERSION)); assert m.toasts[-1][3]=='Latest firmware installed' and m.files[UPDATE]==b'old'
         fetch([302],'1.0.0'); assert m.toasts[-1][3]=='Latest firmware installed'  # older: never a downgrade
     # Leaving the page cancels before the download starts: the card may be unmounted or shared next.
-    press(); m.codes=[302,200]; m.location=f'{RELEASES}/tag/9.9.9'; m.reply=b'NEW'
+    press(); m.codes=[200 if newest else 302,200]; m.location=f'{RELEASES}/tag/9.9.9'; m.listed=listed(('9.9.9',True)); m.reply=b'NEW'
     f,ctx=m.handler(label,O['EVT_DESTROY']); m.call(address=f,args=(ctx,m.event,0,0),gap=0)
     worker,arg=m.threads[-1]; assert m.call(address=worker,args=(arg,0,0,0),gap=0,count=5_000_000)==0
     m.advance(500,clear=False); assert m.toasts[-1][3]=='Download cancelled' and m.files[UPDATE]==b'old'
-    assert 'fwupdate_tf' not in [c[0] for c in m.calls]; passed()
+    assert 'fwupdate_tf' not in [c[0] for c in m.calls]
+    assert (b'/releases?per_page=' in (B/'patch.bin').read_bytes())==newest; passed()
 else:
     not_ported("Network Update (systemset_fwupdate_page_init: it fetches DiamondBond's Q2 update.tar)")
 BLANK=''  # Check for Updates' detail before any check, under a theme with no separators

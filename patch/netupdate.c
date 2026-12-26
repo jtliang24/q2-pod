@@ -821,14 +821,35 @@ static int room(unsigned long long bytes, unsigned *need) {
     return SH_SPACE;
 }
 
+#if M1PLUS && Q2POD_DEV
+/* A --dev build takes the newest release, pre-releases too, which releases/latest never names: the
+ * greatest tag among the ten GitHub lists first, as it documents no order for that list. */
+#define NU_LIST "https://api.github.com/repos/" Q2POD_REPO "/releases?per_page=10"
+static void newest_tag(const char *json, char tag[64]) {
+    char next[64];
+    for (const char *p = json; (p = json_at(p, "\"tag_name\""));)
+        if (json_string(p, next, sizeof next) && strcmp(next, tag) > 0)
+            memcpy(tag, next, sizeof next);
+}
+#endif
+
 /* A press's work, to the state it ends in. The old update.tar stays until the new one is whole:
  * only a part of the release's size and SHA-256, as the card gives it back, is renamed over it. */
 static int update(void) {
     char tag[64] = "", url[256], want[65], got[65];
     unsigned size = 0, n = 0;
     long code = 0;
+#if M1PLUS && Q2POD_DEV
+    char *list = get_by(NU_LIST, &code, NU_JSON, &nu.cancel, 0);
+    if (!list) /* 60 unauthenticated API requests an hour, as for the release below */
+        return nu.cancel ? NU_CANCELLED : code == 403 || code == 429 ? NU_BUSY : NU_NET;
+    newest_tag(list, tag);
+    free(list);
+    if (!*tag) return NU_MISSING;
+#else
     if (fetch_on(0, NU_REPO, 0, tag, sizeof tag, &code, &nu.cancel, 0) || code != 302 || !*tag)
         return nu.cancel ? NU_CANCELLED : NU_NET; /* a cancel ends this request itself */
+#endif
     /* Tags are single-digit x.y.z, so strcmp orders them: nothing older than this build, which
      * stock's updater would flash. Q2POD_TAG is empty in --dev builds, which take any tag.
      * ponytail: a beta (BETA in tools/build.py) refuses its own version's release too, so its
