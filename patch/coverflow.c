@@ -69,15 +69,7 @@ static int library_scan(int (*stock)(void *, void *), void *a, void *b, int drop
     if (!toolsGetUserStop()) durations_scanned(), favourites_scanned();
     return result;
 }
-#if M1PLUS
-/* V2.3 still uses its stock whole-card scanner. */
-extern int stock_scan_all_trampoline(void *, void *);
-int coverflow_scan_all(void *a, void *b) {
-    return library_scan(stock_scan_all_trampoline, a, b, 1);
-}
-#else
 int coverflow_scan_all(void *a, void *b) { return library_scan(library_update, a, b, 1); }
-#endif
 /* toolsGetFileCreateTime (0x5d4904) dates a song (time_create, Recently Added's order) by stat's
  * st_ctime, on FAT32 the directory entry's creation time, but by st_atime on exFAT cards, where
  * stat has no creation time; every read moves that, so a full update dated the whole library to

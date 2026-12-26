@@ -618,7 +618,7 @@ class Machine:
         elif name=='deque_at': ret=self.row_record
         elif name=='deque_size': ret=1
         elif name in ('tk_snprintf','snprintf@GLIBC_2.0'):
-            fmt=self.text(c); values=iter([d]+[self.get(u.reg_read(UC_MIPS_REG_SP)+off) for off in range(16,80,4)])
+            fmt=self.text(c); values=iter([d]+[self.get(u.reg_read(UC_MIPS_REG_SP)+off) for off in range(16,144,4)])
             params=[]  # %.*s takes a length, then the string (its bytes)
             for star,kind in re.findall(r'%(\.\*)?\d*(?:\.\d+)?([sdxXu])',fmt):  # %.500s: Python's % applies the precision
                 if star: n=next(values); params.append(bytes(self.u.mem_read(next(values),n)).split(b'\0')[0].decode())
@@ -8661,6 +8661,7 @@ class CoverflowMachine(QueueMachine):
         self.handlers[int(manifest['patch_symbols']['stock_dbquery_trampoline'],16)]='c:dbquery'
         self.handlers[home_hook[0]+12]='stock_home'
         for n,stub in WRITERS.items(): self.handlers[HOOKS[n][0]+12]=stub  # the writers' stock bodies
+        if 'library_update' in payload_syms: self.handlers[payload_syms['library_update']]='stock_scan_all'  # its payload one: QuickScanMachine runs it
         self.albums=[self.song('T0') for _ in range(albums)]
         for i,r in enumerate(self.albums): self.word(r+O['REC_ALBUM'],self.string(f'Album {i}'))
         self.found=[self.song('T1'),self.song('T2')]
@@ -12853,14 +12854,15 @@ if is_m1plus:
     assert not any(c[0] in ('enable_fb','screen_action','reset_poweroptions_timer') for c in m.calls)
     assert not m.queued(); passed()
 
-if not is_m1plus and 'SCAN_REFRESH' in SITES:
-    # Update Library's quick scan (library_scan.c) through stock's own toolsLoadAllFile and insert (0x5de02c): only the
+if 'SCAN_REFRESH' in SITES:
+    # Update Library's quick scan (library_scan.c) through stock's own toolsLoadAllFile and insert (INSERT): only the
     # folder listing, the tag read and SQLite's C API are ours, the last over a real database. The first scan is full; the
     # next one sends the insert new songs only, updates a changed one by its id, and takes away a deleted one; a CUE sheet
     # read the same costs no SQL, and an edited one updates its track from the sheet.
     class QuickScanMachine(FileMocks,ScanMachine):
+        stat_errno=2  # ENOENT
         def __init__(self,tree):
-            super().__init__(tree,0); self.file_mocks('qs:'); self.handlers.pop(0x5de02c); self.info={}; self.sqls=[]
+            super().__init__(tree,0); self.file_mocks('qs:'); self.handlers.pop(INSERT); self.info={}; self.sqls=[]
             self.db=sqlite3.connect(':memory:',isolation_level=None); self.cues={}; self.reads=[]; self.looked=0
             for n in ('toolsInitDatabase','toolsClearDbCount','toolsDatabaseCommit','toolsGetFreeSpace','toolsCheckItemExist','toolsGetMusicInfo',
                       'toolsTrimLeft','toolsTrimRight','toolsHanziToPinyin','utf8_to_pinyin','sqlite3_exec','sqlite3_free','taglib_file_new','taglib_file_tag',
@@ -12873,7 +12875,7 @@ if not is_m1plus and 'SCAN_REFRESH' in SITES:
                 assert u.reg_read(UC_MIPS_REG_V0)==4366; fd=signed(u.reg_read(REGS[0])); path=self.text(u.reg_read(REGS[1]))
                 at=self.stat(path if fd==-100 else f'/mnt/mmc/{path}'); buf=self.get(u.reg_read(UC_MIPS_REG_SP)+16); u.mem_write(buf,bytes(256))
                 if at is not None: self.word(buf+28,0o100644); self.word(buf+40,at[0]); self.word(buf+112,at[1])
-                u.reg_write(UC_MIPS_REG_A3,at is None); u.reg_write(UC_MIPS_REG_V0,2 if at is None else 0)  # ENOENT, as the kernel returns it
+                u.reg_write(UC_MIPS_REG_A3,at is None); u.reg_write(UC_MIPS_REG_V0,self.stat_errno if at is None else 0)  # as the kernel returns it
             self.u.hook_add(UC_HOOK_INTR,syscall)
         def stat(self,path):
             folder,name=path.rsplit('/',1)
@@ -12945,9 +12947,227 @@ if not is_m1plus and 'SCAN_REFRESH' in SITES:
     assert m.rows('id')==[1,2,3,5,6] and m.rows('name')==['1 2','One',"Two's",'1 1','1 1'] and m.rows('samprate')[0]==96000
     assert m.rows('filename')==["it's.flac",'One',"Two's",'z.mp3','new.mp3']; passed()
     assert m.update()==[] and not m.reads; passed()
-else:
-    not_ported('Incremental Update Library (stock Q2 scan and insert sites)')
+if is_m1plus:
+    # The same, whole, as the scan dialog's thread runs it: V2.3's wait_scan (0x47ba20) and all of its scan code on a database
+    # file, with only libc, SQLite's C API, TagLib's answers and the folder listing ours. Whatever stops a quick scan, no song
+    # leaves the library but one whose file is gone from a card that still answers, and the playlists and My Fav are never
+    # written: an authorizer on V2.3's connection notes any write to them.
+    WAIT_SCAN,STAMPS=0x47ba20,'/mnt/data/q2-scan'
+    CARD_FILES=['a.flac','b.flac','album/1.mp3','album/2.mp3','album/3.mp3','z.flac']
+    class LibraryScanMachine(QuickScanMachine):
+        def __init__(self):
+            super().__init__({}); self.dir=tempfile.TemporaryDirectory(); self.db_path=self.dir.name+'/database.db'; self.db=None
+            for n in ('toolsInitDatabase','toolsClearDbCount','toolsDatabaseCommit','toolsGetFreeSpace','toolsGetMusicInfo','toolsUpdateDbTable'): self.handlers.pop(syms[n],None)
+            for n in ('sqlite3_open','sqlite3_close','statfs@GLIBC_2.0','deque_clear','toolsClearScanFolderPath','usleep@GLIBC_2.0','ferror@GLIBC_2.0',
+                      '__errno_location@GLIBC_2.0','puts@GLIBC_2.0'): self.handlers[syms[n]]='ls:'+n
+            for n in ('open','read','fopen','fclose','sqlite3_exec'):
+                s=n+{'fopen':'@GLIBC_2.2','fclose':'@GLIBC_2.2','sqlite3_exec':''}.get(n,'@GLIBC_2.0'); self.handlers[syms[s]]='ls:'+s
+            self.handlers[HOOKS['toolsGetMusicInfo'][0]+12]='ls:music_info'; self.handlers[syms['taglib_file_new']]='ls:taglib_file_new'
+            disk=self.disk(); disk.execute(self.TABLE%'playlist'); disk.execute(self.TABLE%'myfav')
+            for t in ('playlist','myfav'):
+                disk.executemany(f'insert into {t}(id,filename,fileurl) values(?,?,?)',[(101+i,p.split('/')[-1],'/mnt/mmc/'+p) for i,p in enumerate(CARD_FILES)])
+            disk.commit(); disk.close()
+            self.card=True; self.info={'/mnt/mmc/'+p:(1000+i,1) for i,p in enumerate(CARD_FILES)}; self.fill(CARD_FILES)
+            self.no_tags=set(); self.during=lambda n,path: None; self.before=lambda sql: 0; self.fault=lambda what,path: 0
+            self.listed_files=0; self.errno=2; self.room=1<<20; self.foreign=[]; self.waits=0; self.closed=0; self.err=self.alloc(4)
+        TABLE=('create table %s(id INTEGER PRIMARY KEY AUTOINCREMENT,filename,fileurl,album,songer,style,name,composer,albumsonger,year,track,cd_num,'
+               'time,time_end,time_create,Initial,bitdepth,samprate)')
+        def fill(self,files):
+            self.tree={'/mnt/mmc':[]}
+            for p in files:
+                folder,_,name='/'.join(('/mnt/mmc',p)).rpartition('/')
+                if folder not in self.tree: self.tree[folder]=[]; self.tree['/mnt/mmc'].append(folder.rsplit('/',1)[1])
+                self.tree[folder].append(name)
+        def disk(self): return sqlite3.connect(self.db_path,timeout=0)
+        def stat(self,path):
+            if not self.card: return None
+            return super().stat(path)
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            a,b,c,d=[u.reg_read(r) for r in REGS]
+            if name=='scan:list' and not self.card:  # nothing under the mount point
+                self.clear(self.listings[self.get(LISTING)]); return self.returns(0)
+            if name.startswith('scan:sprintf') and self.text(b)!='%s/%s':  # toolsInitDatabase's, the table's name its one word
+                u.mem_write(a,self.text(b).replace('%s',self.text(c)).encode()+b'\0'); return self.returns(0)
+            if address==SCAN_ASKED:  # the walk's question for a song
+                self.listed_files+=1; self.during(self.listed_files,self.text(self.get(a+O['REC_PATH'])))
+            if not name.startswith('ls:'): return super().hook(u,address,size,unused)
+            name=name[3:].split('@')[0]; ret=0
+            if name=='sqlite3_open':
+                assert self.text(a)=='/mnt/data/database.db' and self.db is None
+                self.db=sqlite3.connect(self.db_path,isolation_level=None,timeout=0); self.db.set_authorizer(self.allow); self.word(b,123)
+            elif name=='sqlite3_close': assert a==123; self.db.set_authorizer(None); self.db.close(); self.db=None; self.closed+=1
+            elif name=='sqlite3_exec':
+                assert a==123; sql=self.text(b); self.sqls.append(sql); err=self.get(u.reg_read(UC_MIPS_REG_SP)+16); ret=self.before(sql)
+                if err: self.word(err,0)
+                if not ret:
+                    try:
+                        for part in (filter(str.strip,sql.split(';')) if sql[:6].lower() in ('drop i','create') else (sql,)):
+                            for row in self.db.execute(part).fetchall():
+                                values=self.alloc(4*len(row))
+                                for i,x in enumerate(row): self.word(values+4*i,self.string(str(x)) if x is not None else 0)
+                                if c and self.nested(c,d,len(row),values,0): ret=4; break
+                    except sqlite3.OperationalError as e: ret=5 if 'locked' in str(e) else 1
+                    except sqlite3.DatabaseError: ret=11
+            elif name=='statfs': self.word(b+4,4096); self.word(b+16,self.room); self.word(b+20,self.room); self.word(b+28,self.room)
+            elif name=='usleep': self.waits+=1
+            elif name=='__errno_location': self.word(self.err,self.errno); ret=self.err
+            elif name=='ferror': ret=int(self.fault('ferror',self.open_files[a][0]))
+            elif name=='open':
+                path=self.text(a); ret=-1
+                if path=='/mnt/mmc' and not self.fault('open',path): ret=9
+                elif path.startswith('/proc/self/fd/9/') and self.stat('/mnt/mmc'+path[15:]) and not self.fault('open',path): ret=10
+            elif name=='read': assert a==10; ret=-1 if self.fault('read','') else c
+            elif name=='fopen':
+                ret=0 if self.fault('fopen',self.text(a)) else self.file_op(u,name,a,b,c,d)
+                if ret and self.text(b)=='wb': self.files[self.text(a)]=b''  # there from the open, as on disk
+            elif name=='fclose': bad=self.fault('fclose',self.open_files[a][0]); self.file_op(u,name,a,b,c,d); ret=-1 if bad else 0
+            elif name=='taglib_file_new': ret=456*(self.stat(self.text(a)) is not None and self.text(a) not in self.no_tags)
+            elif name=='music_info':  # V2.3's answers 1 with nothing filled in for a file it can't open
+                path=self.text(c); self.reads.append(path); u.mem_write(b,bytes(0x694)); ret=1
+                if self.stat(path) and path not in self.no_tags: u.mem_write(b+0x280,f'{path[9:]} {self.stat(path)[1]}'.encode()); u.mem_write(b,b'Album')
+            self.returns(ret)
+        def allow(self,action,arg1,arg2,db,trigger):
+            if action in (9,18,23) and arg1 in ('playlist','myfav') or action==11 and arg1 in ('playlist','myfav'): self.foreign.append((action,arg1))
+            return 0  # SQLITE_DELETE, INSERT, UPDATE and DROP_TABLE; SQLITE_OK
+        mounted=True
+        def scan(self,full=0,pressed=0):
+            """The dialog's thread: how many songs' tags were read, and the first words of what it wrote."""
+            self.reads=[]; self.sqls=[]; self.count=self.budget=80_000_000; self.listed_files=0; self.waits=0; self.byte(STOP,pressed)
+            self.files['/proc/mounts']=b'/dev/root / squashfs ro 0 0\n'+b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n'*self.mounted
+            self.word(payload_syms['full_scan'],full); self.word(O['SCAN_DONE'],0)
+            assert self.call(address=WAIT_SCAN,args=(0,0,0,0),gap=0)==0 and self.get(O['SCAN_DONE'])==1
+            assert self.get(O['SHARED_DB'])==123*(self.db is not None) and not self.get(O['SCAN_PENDING']) and not self.foreign,self.foreign
+            assert not self.db or not self.db.in_transaction
+            assert self.kept()==self.first
+            return len(self.reads),[s.split(' ',1)[0] for s in self.sqls if s[:6] in ('insert','update','delete')]+['drop']*any(s.startswith('drop table') for s in self.sqls)
+        def kept(self):
+            disk=self.disk(); got=[disk.execute(f'select * from {t} order by id').fetchall() for t in ('playlist','myfav')]; disk.close(); return got
+        def songs(self,what='*'):  # what another connection reads: committed rows alone
+            disk=self.disk(); assert disk.execute('pragma integrity_check').fetchone()==('ok',)
+            got=disk.execute(f'select {what} from songtable order by id').fetchall(); disk.close(); return got
+    SCAN_ASKED=payload_syms['scan_known']
+    def scanned():
+        """A library whose first scan was full: its rows' ids are kept from here on."""
+        m=LibraryScanMachine(); m.first=m.kept(); n=len(CARD_FILES)
+        got=m.scan(); assert got==(n,['insert']*n+['drop']),(got,m.sqls)
+        assert len(m.files[STAMPS])==8+12*n and m.files[STAMPS][:8]==b'Q2SCAN1\0'
+        assert sorted(p for p,in m.songs('fileurl'))==sorted('/mnt/mmc/'+p for p in CARD_FILES) and [i for i,in m.songs('id')]==list(range(1,n+1))
+        assert m.songs('name')[0]==('a.flac 1',); return m
+    same=lambda m,rows,stamps: m.songs()==rows and m.files.get(STAMPS)==stamps
+    m=scanned(); rows,stamps=m.songs(),m.files[STAMPS]
+    assert m.scan()==(0,[]) and same(m,rows,stamps); passed()
+    # One changed, one new, one deleted: only those rows, every other with its id; the deleted song's playlist rows stay.
+    m.info['/mnt/mmc/b.flac']=(1001,9); m.info['/mnt/mmc/new.flac']=(7,7); m.fill([p for p in CARD_FILES if p!='album/2.mp3']+['new.flac'])
+    n,sqls=m.scan(); assert n==2 and sorted(sqls)==['delete','insert','update'],(n,sqls)
+    by={r[2]:r for r in m.songs()}; old={r[2]:r for r in rows}; gone,new='/mnt/mmc/album/2.mp3','/mnt/mmc/new.flac'
+    assert set(by)==set(old)-{gone}|{new} and by[new][0]==len(CARD_FILES)+1 and all(by[p]==old[p] for p in set(by)-{new,'/mnt/mmc/b.flac'})
+    assert by['/mnt/mmc/b.flac'][0]==old['/mnt/mmc/b.flac'][0] and ('b.flac 9',) in m.songs('name') and m.files[STAMPS]!=stamps; passed()
+    assert m.scan()==(0,[]); passed()
+    # The Full scan row's flag: the table dropped and every song read, once.
+    assert m.scan(full=1)==(len(by),['insert']*len(by)+['drop']) and not m.get(payload_syms['full_scan']) and m.scan()==(0,[]); passed()
+    # Nothing to scan. No card, or Back before the thread began: the database isn't opened. A card that lists nothing: opened,
+    # nothing deleted. The rows and the stamps stay, so the next scan is a quick one.
+    def emptied(m): m.card=False
+    def unmounted(m): m.card=m.mounted=False
+    for setup,pressed,opened in ((unmounted,0,0),(lambda m: None,1,0),(emptied,0,1)):
+        for full in ((0,1) if not opened else (0,)):
+            m=scanned(); rows,stamps=m.songs(),m.files[STAMPS]; setup(m)
+            assert m.scan(full,pressed)==(0,[]) and same(m,rows,stamps) and bool(m.sqls)==bool(opened),(pressed,opened)
+            m.card=m.mounted=True; assert m.scan()==(0,[]) and same(m,rows,stamps); passed()
+    # Back on any song of a quick scan, with one changed, one new and one deleted: every row stays, the deleted song's too,
+    # and the old stamps. The next scan does the rest.
+    for at in range(1,len(CARD_FILES)+1):
+        m=scanned(); rows,stamps=m.songs(),m.files[STAMPS]
+        m.info['/mnt/mmc/b.flac']=(1001,9); m.info['/mnt/mmc/new.flac']=(7,7); m.fill([p for p in CARD_FILES if p!='album/2.mp3']+['new.flac'])
+        m.during=lambda n,path: m.byte(STOP,1) if n==at else None; n,sqls=m.scan()
+        assert 'delete' not in sqls and 'drop' not in sqls and m.files[STAMPS]==stamps,(at,sqls)
+        assert {r[0] for r in rows}<={r[0] for r in m.songs()} and {r[2] for r in rows}<={r[2] for r in m.songs()},at
+        m.during=lambda n,path: None; assert 'delete' in m.scan()[1]
+        assert sorted(p for p,in m.songs('fileurl'))==sorted('/mnt/mmc/'+p for p in CARD_FILES+['new.flac'] if p!='album/2.mp3'); passed()
+    # The card pulled on any song: from there every file and folder is gone. Then a card that still lists but no longer reads
+    # (the last song walked, past the page cache), or whose root won't open. No row goes, and the old stamps stay.
+    for at in range(1,len(CARD_FILES)+1):
+        m=scanned(); rows,stamps=m.songs(),m.files[STAMPS]; m.during=lambda n,path: emptied(m) if n==at else None
+        n,sqls=m.scan(); assert 'delete' not in sqls and 'drop' not in sqls and same(m,rows,stamps),(at,sqls)
+        m.card=True; m.during=lambda n,path: None; assert m.scan()==(0,[]) and same(m,rows,stamps); passed()
+    for fault in (lambda what,path: what=='read',lambda what,path: what=='open' and path.startswith('/proc/'),lambda what,path: what=='open' and path=='/mnt/mmc'):
+        m=scanned(); rows,stamps=m.songs(),m.files[STAMPS]; m.fill(CARD_FILES[:3]); m.fault=fault
+        assert m.scan()==(0,[]) and same(m,rows,stamps)
+        m.fault=lambda what,path: 0; assert m.scan()==(0,['delete']) and len(m.songs())==3; passed()
+    # The rows or the stamps can't be read: another connection's lock before or as they are asked for, an I/O error in either
+    # file. The scan ends there: no walk, no drop, all kept.
+    class Locked:
+        def __init__(self,m,sql): self.m,self.sql,self.db=m,sql,None
+        def __call__(self,sql):
+            if sql.startswith(self.sql) and not self.db: self.db=self.m.disk(); self.db.execute('begin exclusive')
+            return 0
+    io_error=lambda sql: 10*sql.startswith('select id,fileurl')
+    for before,fault,errno in ((lambda m: Locked(m,'select count(type)'),None,2),(lambda m: Locked(m,'select id'),None,2),(lambda m: io_error,None,2),
+                               (None,lambda what,path: what=='fopen' and path==STAMPS,5),(None,lambda what,path: what=='ferror' and path==STAMPS,2),
+                               (None,lambda what,path: what=='fclose' and path==STAMPS,2)):
+        m=scanned(); rows,stamps=m.songs(),m.files[STAMPS]; m.info['/mnt/mmc/b.flac']=(1001,9); m.fill(CARD_FILES[:3]); m.errno=errno
+        if before: m.before=before(m)
+        if fault: m.fault=fault
+        m.kept_during,m.kept=m.kept,lambda m=m: m.first; got=m.scan(); m.kept=m.kept_during  # the lock is still held
+        assert got==(0,[]) and not m.listed_files,(got,m.sqls)
+        if isinstance(m.before,Locked): assert m.before.db; m.before.db.close()
+        assert same(m,rows,stamps) and m.kept()==m.first
+        m.before=lambda sql: 0; m.fault=lambda what,path: 0; m.errno=2; n,sqls=m.scan(); assert (n,sorted(sqls))==(1,['delete','update']); passed()
+    # A reader that outlasts the commit's ten tries: what was written is undone whole, and the next scan does it again.
+    m=scanned(); rows,stamps=m.songs(),m.files[STAMPS]; m.info['/mnt/mmc/b.flac']=(1001,9); m.fill(CARD_FILES[:3]); reader=[]
+    def hold(sql):
+        if sql.startswith('update') and not reader: reader.append(m.disk()); reader.append(reader[0].execute('select id from songtable')); reader[1].fetchone()
+        return 0
+    m.before=hold; n,sqls=m.scan(); assert (n,sqls)==(1,['update']) and m.waits==10 and reader; reader[1].close(); reader[0].close()
+    assert same(m,rows,stamps); m.before=lambda sql: 0; got=m.scan(); assert (got[0],sorted(got[1]))==(1,['delete','update']) and len(m.songs())==3,(got,m.sqls); passed()
+    # A changed file whose tags can't be read keeps its row as it was, and is read again by each scan until it can be.
+    m=scanned(); rows=m.songs(); m.info['/mnt/mmc/b.flac']=(1001,9); m.no_tags={'/mnt/mmc/b.flac'}
+    for _ in range(2): assert m.scan()[1]==[] and m.songs()==rows
+    m.no_tags=set(); assert m.scan()==(1,['update']) and [r[0] for r in m.songs()]==[r[0] for r in rows] and ('b.flac 9',) in m.songs('name') and m.scan()==(0,[]); passed()
+    # A file that is there but was not listed, and one that can't be asked about, keep theirs; so does a new file without tags,
+    # which V2.3 adds under its name and the next scan reads again.
+    m=scanned(); rows=m.songs(); stat=m.stat; m.fill(CARD_FILES[:3]); m.stat=lambda path: (1,1) if path=='/mnt/mmc/album/2.mp3' and m.card else stat(path)
+    assert m.scan()[1]==['delete'] and sorted(r[2] for r in m.songs())==sorted('/mnt/mmc/'+p for p in CARD_FILES[:3]+['album/2.mp3']); passed()
+    m=scanned(); rows,stamps=m.songs(),m.files[STAMPS]; m.fill(CARD_FILES[:3]); m.stat_errno=5  # EIO
+    assert m.scan()==(0,[]) and same(m,rows,stamps); m.stat_errno=2; assert m.scan()==(0,['delete']) and len(m.songs())==3; passed()
+    m=LibraryScanMachine(); m.first=m.kept(); m.no_tags={'/mnt/mmc/a.flac'}; m.scan(); ids=m.songs('id')
+    m.no_tags=set(); assert m.scan()==(1,['update']) and m.songs('id')==ids and m.songs('name')[0]==('a.flac 1',); passed()
+    # The stamp file missing, another version's, cut short, damaged or out of order, or a library V2.3 or a stopped scan left
+    # without its indexes: the next scan is a full one, which ends with the same songs and whole stamps.
+    good=stamps; recs=[good[8+i:20+i] for i in range(0,len(good)-8,12)]
+    for bad in (None,b'',b'Q2SC',b'Q2SCAN2\0'+good[8:],b'Q2SCAN1\0'+good[8:-5],b'Q2SCAN1\0'+b''.join(recs[::-1]),b'\xff'*len(good),'index'):
+        m=scanned(); rows=m.songs(); assert m.files[STAMPS]==good
+        if bad=='index': db=m.disk(); db.execute('drop index songtable_album'); db.commit(); db.close()
+        elif bad is None: del m.files[STAMPS]
+        else: m.files[STAMPS]=bad
+        n=len(CARD_FILES); assert m.scan()==(n,['insert']*n+['drop']) and [r[1:] for r in m.songs()]==[r[1:] for r in rows] and m.files[STAMPS]==good,bad
+        assert m.scan()==(0,[]); passed()
+    # Back in a full scan leaves what was read, as V2.3's own did, and no stamps: the next is full again.
+    m=scanned(); m.during=lambda n,path: m.byte(STOP,1) if n==3 else None; m.scan(full=1); assert len(m.songs())<len(CARD_FILES) and STAMPS not in m.files
+    m.during=lambda n,path: None; assert m.scan()==(len(CARD_FILES),['insert']*len(CARD_FILES)+['drop']); passed()
+    # /mnt/data without room for the stamps: they go, the library stays.
+    m=scanned(); rows=m.songs(); m.info['/mnt/mmc/b.flac']=(1001,9); m.room=1; assert m.scan()==(1,['update']) and [r[0] for r in m.songs()]==[r[0] for r in rows] and STAMPS not in m.files; passed()
 
+if is_m1plus:
+    # Update Local Music's page, V2.3's own asset and init: Full scan is its fourth row, last in the scroll view (V2.3's is
+    # updatemusic_scrollview), in stock's row and label style. Its click opens the scan dialog as Scan music now's does, with
+    # the full scan's flag up only while the dialog is there.
+    m=CoverflowMachine(); page=m.v21_page('systemset/updatemusic_page'); m.top=page; view=named(m,page,'updatemusic_scrollview')
+    native_init=int(manifest['patch_symbols']['stock_updatemusic_trampoline'],16); m.v21_init(native_init,page)
+    rows=list(m.nodes[view]['children']); assert [m.nodes[r]['name'] for r in rows]==['listitem_scan0','listitem_scan1','listitem_scan2']
+    m.handlers[native_init]='stock_updatemusic'
+    assert m.call(address=HOOKS['systemset_updatemusic_page_init'][0],args=(page,5,0,0),gap=0)==0 and m.calls[0][:3]==('stock_updatemusic',page,5)
+    *kept,item=m.nodes[view]['children']; label,arrow=m.nodes[item]['children']; stock_label,stock_arrow=m.nodes[rows[1]]['children']
+    assert kept==rows and m.nodes[label]['text']=='Full scan' and m.nodes[item]['style']==m.nodes[rows[1]]['style'] and m.nodes[item]['type']=='list_item'
+    assert m.nodes[label]['style']==m.nodes[stock_label]['style'] and m.nodes[arrow]['image']=='right_arrow'
+    assert [m.get(label+O[k]) for k in ('W_X','W_Y')]==[m.get(stock_label+O[k]) for k in ('W_X','W_Y')] and m.get(arrow+O['W_X'])==m.get(stock_arrow+O['W_X']); passed()
+    full=payload_syms['full_scan']; seen=[]
+    m.on_open=lambda name: seen.append((name,bytes(m.u.mem_read(m.calls[-1][2],16)),m.get(full)))
+    for row,flag in ((rows[1],0),(item,1)):
+        f,ctx=m.handler(row,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and not m.get(full)
+        assert ui_page(seen[-1][0])=='dialog/scanmusic_dialog' and seen[-1][1:]==(bytes(16),flag),seen
+    assert m.call(address=HOOKS['systemset_updatemusic_page_init'][0],args=(0,5,0,0),gap=0)==0; passed()  # no window: stock's answer alone
 # USB Storage's page, every theme: the card's LUN read open, then empty, is the computer's eject: OK to Disconnect, once.
 # Empty before it was ever open, or no file (no gadget), is no eject; Audio and DAC have no poll.
 USB_LUN='/sys/kernel/config/usb_gadget/storage_demo/functions/mass_storage.msg/lun.0/file'

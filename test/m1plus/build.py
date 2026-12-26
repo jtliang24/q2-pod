@@ -981,6 +981,11 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert power['standby_labelinfo']['word_wrap'] == 'true'
     update = {n[2].get('name'): n for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/updatemusic_page.bin')))}
     assert update['scrlabel_auto'][1] == [12, 20, 231, 20]
+    # Full scan's place (library_scan.c ringnav_updatemusic): V2.3's own page has one scroll_view, under this name, not the
+    # Q2's "scroll_view", with its three rows straight inside
+    view = re.search(r'#define VIEW_UPDATEMUSIC "(\w+)"', (ROOT/'patch/m1plus_offsets.inc').read_text())[1]
+    rows, = [n for n in walk(decode(read('stock.squashfs', raw_ui + 'systemset/updatemusic_page.bin'))) if n[0] == 'scroll_view']
+    assert view == rows[2]['name'] == 'updatemusic_scrollview' and [n[2]['name'] for n in rows[3]] == [f'listitem_scan{i}' for i in range(3)]
     # Wi-Fi File Transfer's title is whole (no 17-character length) and its instruction scrolls as the Q2's does
     wifits = {n[2]['name']: n[2] for n in walk(decode(read('rootfs.squashfs', raw_ui + 'systemset/wifitransport_page.bin')))
               if 'name' in n[2]}
@@ -2266,6 +2271,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
         for page, use, word_ in uses: assert got(page) + half(use) == m1plus_inc(name) and words(use, 1) == (word_,), name
     assert m1plus_inc('REC_CREATED') == 0x50 and words(0x5f21a4, 1) == (0x8e020050,) and words(0x5f2254, 1) == (0x28420064,)
     assert words(0x5f22b8, 1) == (0x24030002,)
+    # Update Local Music: the page's init, its Scan now click's dialog, opened with four zero words (0x18 to 0x24($sp)),
+    # and the dialog's thread, which passes the card and drop = 1 to the hooked scanAllMusicFile
+    assert M1PLUS_HOOKS['systemset_updatemusic_page_init'][0] == stock_syms['systemset_updatemusic_page_init'] == 0x4afcbc
+    assert got(0x4afae8) == stock_syms['navigator_to_with_context'] and stock[fileoff(stock, got(0x4afae0) + half(0x4afaf0)):].startswith(b'dialog/scanmusic_dialog\0')
+    assert {0xafa00018, 0xafa0001c, 0xafa00020, 0xafa00024} <= set(words(0x4afad0, 19))
+    assert got(0x47ba54) == stock_syms['scanAllMusicFile'] and words(0x47ba50, 1) == (0x24050001,) and got(0x47c368) == stock_syms['wait_scan'] == 0x47ba20
+    assert stock[fileoff(stock, got(0x47ba4c) + half(0x47ba5c)):].startswith(b'/mnt/mmc\0')
     # FOLDER_NAME: the folder row's text (0x534a34, a PIC entry bal'd from 0x534d24, V1.32's 0x522304):
     # tk_snprintf at -0x57a0, tk_strncpy at -0x32b4 from V2.3's GOT base.
     def slot(offset): return struct.unpack_from('<I', stock, fileoff(stock, M1PLUS_GP + offset))[0]

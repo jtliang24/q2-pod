@@ -826,6 +826,7 @@ static inline int arc_out(int r, int y) {
 #define GOTO_ALBUM_PAGE "albuminfo_page"
 /* dialog_scanmusic_dialog_init's: V2.3's Update Local Music, and Scan Folders' scan (on_startscan_onclick) */
 #define SCAN_DIALOG "scanmusic_dialog"
+#define VIEW_UPDATEMUSIC "updatemusic_scrollview" /* Update Local Music's rows (library_scan.c) */
 #define GOTO_ARTIST_SHOWN (I(g_local_classinfo_save, 0) == CLASS_ARTIST_ALBUMS)
 /* playlist_page_init's context >> 16 (0x54079c): Add to Playlist's mode, 0 when browsing; its row
  * click adds in a mode > 0 (0x53f070), as V1.32's 0xa27894 */

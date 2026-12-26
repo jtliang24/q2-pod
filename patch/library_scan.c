@@ -436,7 +436,7 @@ int library_update(void *path, void *drop) {
 static int full_click(void *ctx, event_t *event) {
     int scan[4] = { 0 }; /* as Scan music now (stock 0x545e28) */
     __atomic_store_n(&full_scan, 1, __ATOMIC_RELEASE);
-    navigator_to_with_context("dialog/updatemusic_dialog", scan);
+    navigator_to_with_context("dialog/" SCAN_DIALOG, scan);
     __atomic_store_n(&full_scan, 0, __ATOMIC_RELEASE);
     return 0;
 }
@@ -444,7 +444,7 @@ static int full_click(void *ctx, event_t *event) {
  * (s_scrlabel_white24l, which stock's bind gives them at 0x545bd0). */
 int ringnav_updatemusic(void *win, void *ctx) {
     int result = stock_updatemusic_trampoline(win, ctx);
-    void *view = win ? widget_lookup(win, "scroll_view", 1) : (void *)0;
+    void *view = win ? widget_lookup(win, VIEW_UPDATEMUSIC, 1) : (void *)0;
     if (view) {
         widget_t *label = list_row_core(view, 0, full_click, 0, 266, 1);
         widget_set_text_utf8(label, tr("Full scan"));

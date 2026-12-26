@@ -168,7 +168,7 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # autoLinkBluetooth's bal checkPairDev also skips while the link list holds a connected link.
         'BT_STATUS': ((0x4fe100, 0x0320f809, 'headset_status_register'),),
         'BT_AUTOLINK': ((0x4ff92c, 0x0411fd04, 'headset_bt_autolink'),),
-        # toolsLoadAllFile's existing-song check, folder scans only.
+        # toolsLoadAllFile's existing-song check: Update Library's songs (library_scan.c) and a folder scan's.
         'SCAN_REFRESH': ((0x5e0488, 0x0411fd8d, 'ringnav_scan_refresh'),),
         'SCAN_SUBFOLDER': ((0x5e0580, 0x0320f809, 'ringnav_scan_subfolder'),),
         'SCAN_RELIST': ((0x5e05ac, 0x0411e7c8, 0),),
@@ -536,7 +536,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # The Folder file click's navigator_to_with_context("playing_page", ...) (0x533838's), which doesn't
         # look for an open one as the album track click does: m1plus_play_page closes it first.
         'FOLDER_PLAY': ((0x533a7c, 0x8f99a978, None), (0x533a94, 0x0320f809, 'm1plus_play_page')),
-        # toolsLoadAllFile's existing-song check (bal toolsCheckItemExist), folder scans only: V1.32's word.
+        # toolsLoadAllFile's existing-song check (bal toolsCheckItemExist), Update Local Music's songs
+        # (library_scan.c) and a folder scan's: V1.32's word.
         'SCAN_REFRESH': ((0x5f4168, 0x0411fd8d, 'ringnav_scan_refresh'),),
         # The folder row's text (0x534a34, bal'd from 0x534d24; V1.32's 0x522304): tk_snprintf(buf, 512,
         # name) becomes tk_strncpy(buf, name, 511), its GOT slot -0x32b4 (checked in build).
@@ -816,8 +817,6 @@ M1PLUS_PORTS = {
     'FOLDER_MEMORY': ('unported', '2.0.3: with Folder Album Cover on, the folder scroll keeps the image cache while '
                                   "memory is available (chapters.c mem_available_kb), not only free; V2.3's site is "
                                   'not mapped'),
-    'updatemusic_page_init': ('unported', "1.9.9: the incremental Update Library; V2.3's own page is at 0x4afcbc and "
-                                          'its dialog at 0x47c1b8'),
     'WIFI_NAME_CALLS': ('unported', "1.9.9: Wi-Fi names with escapes; V2.3's sites are 0x5daf7c, 0x5da3bc, 0x5dc730 "
                                     'and 0x5dc8a4'),
     'DISC_ROWS': ('unported', "1.9.9: V2.3 keeps its stock album and song rows"),
@@ -1353,6 +1352,8 @@ M1PLUS_HOOKS = {
     # other than 1 (0x4cdce4), as it does the buttons
     'main_loop_post_key_event': (0x697f9c, 'ringnav_post_key', 'post_key'),
     'systemset_sysset_page_init': (0x4ae4d8, 'ringnav_systemset', 'systemset'),
+    # Update Local Music's page: Full scan (library_scan.c)
+    'systemset_updatemusic_page_init': (0x4afcbc, 'ringnav_updatemusic', 'updatemusic'),
     'systemset_display_page_init': (0x4a6918, 'ringnav_display', 'display'),
     'systemset_reset_page_init': (0x4aad98, 'ringnav_reset', 'reset'),
     'get_screensaver_image': (0x4d7e1c, 'lockscreen_images', 'saverlist'),
