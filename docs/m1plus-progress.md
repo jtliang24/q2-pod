@@ -8762,5 +8762,6 @@ code. V0LHm (`work/sync/2.1.1-fix`, `update.bin` sha256 `d8c99cf7…`) passed th
 a capture taken mid-gesture under load. Against V0LDm it changes 2 payload functions, one of them About's version, and adds 1. On the device,
 V0LHm keeps both callbacks valid through the same test and four play mode changes, and a restore shows the right title and artist.
 
-Left for the user by hand: an EQ preset change while playing, resuming at the second after a power-off, Cover Flow's smoothness, the volume turned
-quickly both ways, and a WPA3-only network. Private Session and exporting a playlist named with `?` weren't tried.
+By hand on V0LHm, all good: no thump on an EQ preset change while playing, a song resuming at its second after a power-off, Cover Flow's feel, and
+the volume turned on Now Playing. No WPA3-only network was at hand, so that is under
+[feedback welcome](m1plus-unported.md#untested-on-a-device-feedback-welcome). Private Session and exporting a playlist named with `?` weren't tried.
