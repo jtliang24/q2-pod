@@ -31145,7 +31145,7 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     not_ported('1.8.9 Classic Modern (scenarios/classic_modern.py; on Classic\'s sets, unported)')
     not_ported("1.8.9 the flush's word-a-pixel turn (scenarios/rotate.py; rotate_bgra8888_image is q2only: V2.3 turns 0 or 180)")
     not_ported("2.0.6 a search row's label detached from its old parent (scenarios/label_detach.py; widget_vtable_on_detach_parent unported)")
-    not_ported("2.0.8 V1.39's CUE, suffix and queue row speed-ups (LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, QUEUE_ROWS)")
+    not_ported("2.0.8 V1.39's CUE, suffix and queue row speed-ups (LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, QUEUE_ROWS): unplanned, for a few small copies a file")
     not_ported("2.0.8 DLNA's stop on a worker (dmr_mainscheduling unported)")
     not_ported("2.0.8 Keyboard's settings and layouts, Output and Channels' rows, DAC Boost, and Show Both Ends (their settings rows unported)")
 print(f'{checks} MIPS execution scenarios passed; toolkit services mocked, stock lock filter executed.')
