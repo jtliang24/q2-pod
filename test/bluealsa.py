@@ -3,7 +3,7 @@
 
 Usage: python test/bluealsa.py BUILD_DIRECTORY (requires the existing Unicorn).
 """
-import pathlib, struct, subprocess, sys
+import json, pathlib, struct, subprocess, sys
 from unicorn import UC_HOOK_CODE, UC_HOOK_INTR
 from unicorn.mips_const import *
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'tools'))
@@ -268,11 +268,12 @@ def check_receiver(stock, patched):
     print("Bluetooth Receive Audio: mute on idle, resume on silence, retries and USB passed.")
 
 
-def check(directory, receive=True):
+def check(directory):
     directory = pathlib.Path(directory)
     def extract(name, path=BLUEALSA):
         return subprocess.check_output(['unsquashfs', '-cat', str(directory / name), path])
-    if receive: check_receiver(extract('stock.squashfs', BLUEALSA_APLAY), extract('rootfs.squashfs', BLUEALSA_APLAY))
+    if json.loads((directory / 'manifest.json').read_text()).get('model') != 'Shanling M1 Plus':  # stock's there
+        check_receiver(extract('stock.squashfs', BLUEALSA_APLAY), extract('rootfs.squashfs', BLUEALSA_APLAY))
     stock, patched = extract('stock.squashfs'), extract('rootfs.squashfs')
     # Execute stock argument construction independently of the reset patch's
     # metadata: it must identify the actual caller's PCM tail, not nearby memory.

@@ -2984,7 +2984,8 @@ assert m.clicks==[ok] and [c[0] for c in m.calls].count('navigator_back')==1; pa
 m,sels,ok,slide=time_page('sleepshutdown_page')
 assert m.call()==11 and m.get(sels[0]+O['SELECTOR_INDEX'])==6
 assert m.call(O['KEY_FWD_BTN'])==11 and m.nodes[m.top]['_edit_field']==1 and m.call(O['KEY_BACK_BTN'])==11
-assert m.confirm()==11 and m.confirm()==11 and m.clicks==[ok]; passed()  # Centre on the minute starts the timer
+assert is_m1plus or m.confirm()==11  # the M1's Previous is Back on a listed page (contexts.inc), so its field is still the minute
+assert m.confirm()==11 and m.clicks==[ok]; passed()  # Centre on the minute starts the timer
 if is_m1plus:
     # Set Time Manually, V2.3's datetime_page (m1plus_nav_settime.c): the time's slide, then the date's, and no OK;
     # either slide's Return sets the clock and goes back. In Knob: Navigation the knob turns the outlined field and

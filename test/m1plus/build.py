@@ -680,7 +680,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert segments(new)[-1][1][2] == BT_DROP_PAYLOAD
     assert manifest['bluealsa_sha256'] == sha(new)
     from bluealsa import check as check_bluetooth_drop
-    check_bluetooth_drop(directory, receive=not m1plus)  # bluealsa-aplay is stock's there: Receive Audio is unported
+    check_bluetooth_drop(directory)
     from build import SCROBBLE_CA
     assert read('rootfs.squashfs', SCROBBLE_CA) == (ROOT/'assets/scrobble-ca.pem').read_bytes()
     if m1plus:
