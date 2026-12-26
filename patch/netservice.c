@@ -38,6 +38,10 @@ int ringnav_dmr_poll(void) {
     return action;
 }
 
+#if M1PLUS
+#include "m1plus_dlna.c"
+#endif
+
 /* Automatic Uploads: [SCROBBLE] AUTO (scrobble_ui.c's scrobble_auto). The switch reads the file
  * after each write, so it shows what was saved. */
 static void auto_text(widget_t *label) {

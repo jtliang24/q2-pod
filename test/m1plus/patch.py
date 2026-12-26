@@ -31386,6 +31386,35 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     not_ported("2.0.6 a search row's label detached from its old parent (scenarios/label_detach.py; widget_vtable_on_detach_parent unported)")
     not_ported("2.0.8 V1.39's CUE, suffix and queue row speed-ups (LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, QUEUE_ROWS): unplanned, for a few small copies a file")
     not_ported("2.0.8 DLNA's stop on a worker (dmr_mainscheduling unported)")
+    # The DLNA receiver's start (DLNA_START, m1plus_dlna.c): V2.3's own scheduler and service wrappers, stopping at
+    # libdmr_notqplay.so, which is startRenderer and the stop flag at their places in it. The stop flag a dead receiver
+    # thread left is cleared before the next start, and a link without an address starts nothing.
+    LIB=0x70000000; RENDERER=LIB+O['DLNA_LIB_START']; STOP_FLAG=LIB+O['DLNA_LIB_STOP']
+    class Dlna(MsgMachine):
+        def __init__(self,bound=True):
+            super().__init__()
+            for n in ('dmrStartService','dmrStopService'): self.handlers.pop(syms[n],None)
+            self.mock('startRenderer','stopRenderer','setDMRInfo','networkGetConnectStatus','networkGetIPAddr','dlnaRenderFetchMessage','mclGetDlnaStopFlag')
+            for a in (RENDERER,STOP_FLAG): self.u.mem_map(a&~0xfff,0x1000)
+            self.handlers[RENDERER]='startRenderer'
+            assert self.get(O['DLNA_START_GOT'])==O['DLNA_START_STUB']==syms['startRenderer']  # unbound, as demo ships
+            if bound: self.word(O['DLNA_START_GOT'],RENDERER)
+            self.byte(syms['dlnaflag'],1); self.link=1; self.ip=b'192.0.2.1'; self.starts=[]
+        def hook(self,u,address,size,unused):
+            if address==syms['networkGetConnectStatus']: return self.returns(self.link,clobber=True)
+            if address==syms['networkGetIPAddr']:
+                u.mem_write(u.reg_read(REGS[1]),(self.ip or b'0.0.0.0')+b'\0'); return self.returns(bool(self.ip),clobber=True)
+            if self.handlers.get(address)=='startRenderer':
+                self.starts.append((self.text(u.reg_read(REGS[0])),u.reg_read(REGS[1]),u.mem_read(STOP_FLAG,1)[0])); return self.returns(0,clobber=True)
+            return super().hook(u,address,size,unused)
+        def poll(self,link):
+            self.link=link; assert self.call(address=syms['dmr_serverstart'],gap=0)==0; return self.get(syms['dmr_serverflag'])
+    m=Dlna(); assert m.poll(1)==1 and m.poll(1)==1 and m.starts==[('192.0.2.1',55588,0)]; passed()
+    m.byte(STOP_FLAG,1); assert m.poll(0)==0  # the lost link's stop, its thread ended already: the flag stays
+    assert m.poll(1)==1 and m.starts[1:]==[('192.0.2.1',55588,0)]; passed()
+    m=Dlna(); m.ip=b''; assert m.poll(1)==0 and not m.starts and m.poll(0)==0 and 'stopRenderer' not in [c[0] for c in m.calls]
+    m.ip=b'192.0.2.2'; assert m.poll(1)==1 and m.starts==[('192.0.2.2',55588,0)]; passed()
+    m=Dlna(bound=False); m.byte(STOP_FLAG,1); assert m.poll(1)==1 and m.starts==[('192.0.2.1',55588,1)]; passed()  # no library yet: nothing written
     not_ported("2.0.8 Keyboard's settings and layouts, Output and Channels' rows, DAC Boost, and Show Both Ends (their settings rows unported)")
 print(f'{checks} MIPS execution scenarios passed; toolkit services mocked, stock lock filter executed.')
 if is_m1plus:

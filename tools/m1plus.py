@@ -54,6 +54,7 @@ INPUTS = {M1PLUS_ZIP_SHA: ('M1 Plus Firmware V2.3/update.bin', M1PLUS_BIN_SHA), 
 # Stock routines only the M1 Plus payload calls, beside build.py's FUNCTIONS (compile_common merges them).
 M1PLUS_FUNCTIONS = {
  'm1_home_click': ('int', 'void *, event_t *'),
+ 'dmrStartService': ('int', 'const char *, int'),  # the DLNA receiver's start, always 1 (m1plus_dlna.c)
  'main_loop_queue_event': ('int', 'void *, const void *'),  # card-player touch requests
  'toolsThumbSpecCover': ('int', 'const char *, const char *, int, int'),
  'set_hscroll_label_attribute': ('void', 'widget_t *'),
@@ -374,6 +375,12 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # saveExternM3uFile's (0x4ef584) snprintf(path, 0x100, "%s/%s.m3u", folder, the playlist's name), build.py's
         # M3U_NAME_CALL (2.1.1): the characters FAT refuses become _. Its lw $t9 snprintf is pinned.
         'M3U_NAME_CALL': ((0x4ef5f8, 0x0320f809, 'ringnav_m3u_name'), (0x4ef5f4, 0x8f99f64c, None)),
+        # dmr_serverstart's start of the DLNA receiver (m1plus_dlna.c), build.py's "DLNA address and start" (2.0.8):
+        # no start and no running flag while networkGetIPAddr finds no address (v0 0). The sw of the flag after it
+        # stores the call's own 1.
+        'DLNA_START': ((0x508b5c, 0x8f99bd78, 0x1040ffc7), (0x508b60, 0x0411a28b, 0),
+                       (0x508b64, 0x02002025, 'ringnav_dlna_start'), (0x508b68, 0x24020001, 0x02002025),
+                       (0x508b48, 0x8f99ae90, None), (0x508b70, 0xae220000, None)),
         # V2.3's CUE parser has seven bal conversions plus a shared jalr for track titles.
         # The jalr can call toolsIconvConvert or toolsIconvConvertNew (UTF-8 <- GBK).
         'CUE_TEXT': ((0x5eafb8, 0x0411f140, 'ringnav_cue_text'),
@@ -806,6 +813,7 @@ CALL_SITE_PURPOSES = {
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'M3U_NAME_CALL': "an exported playlist's file name is one FAT takes",
+    'DLNA_START': 'the DLNA receiver starts with an address and no stale stop',
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
@@ -841,7 +849,8 @@ def call_site_words(m1plus, ps):
 # new upstream hook or site it doesn't port, and the report fails until it has one.
 M1PLUS_PORTS = {
     'dmr_mainscheduling': ('unported', "2.0.8: the DLNA receiver's stop on a lost link, on a worker (netservice.c); V2.3 "
-                                       'has no such symbol, and its dmrStopService is at 0x4f15c4'),
+                                       "has no such symbol, and its dmrStopService is at 0x4f15c4. The same commit's start "
+                                       'only with an address is ported (DLNA_START)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
     'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
                                     '(BT_SERVICE), unported'),

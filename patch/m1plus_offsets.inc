@@ -1192,3 +1192,7 @@ extern unsigned char m1_return_latch;
 #define M1_CD_KEY_VALUE 0x4f1b40u /* extractKeyValue, a gnudb line's key and value */
 #define NP_PAGE_BAR "playing_page_original"
 #define NP_LAYOUTS 3
+#define DLNA_START_GOT 0xa0780c  /* demo's GOT entry for startRenderer (m1plus_dlna.c) */
+#define DLNA_START_STUB 0x747b20 /* and its lazy stub, the entry's value until the first call */
+#define DLNA_LIB_START 0x102ee0  /* startRenderer in V2.3's libdmr_notqplay.so */
+#define DLNA_LIB_STOP 0x3d0d68   /* and the byte its receiver thread stops on */
