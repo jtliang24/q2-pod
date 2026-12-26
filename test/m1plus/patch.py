@@ -2369,6 +2369,15 @@ if not is_m1plus:
     m.nodes[m.wm] = {'children': [home, np]}; m.top = np; m.call(170, gap=0); m.calls = []
     assert long_return(m) == 0 and [c[0] for c in m.calls if c[0] in ('navigator_back', 'navigator_back_to_home')] == ['navigator_back_to_home']
     passed()
+# The library scan's dialog (SCAN_DIALOG, which the M1's Update Local Music opens too): Return or Centre closes it once
+# its scan has ended, stock's own while it runs; the status bar's name for it is that of the row that opens it.
+for done, key in ((0, 170), (1, 170), (0, O['KEY_CENTER']), (1, O['KEY_CENTER'])):
+    m = Machine(); m.mock('dialog_quit'); m.top = m.node('dialog', SCAN_WINDOW); m.word(O['SCAN_DONE'], done)
+    m.call(key, gap=0); assert [c[1:3] for c in m.calls if c[0] == 'dialog_quit'] == ([(m.top, 0)] if done else []), (done, key)
+passed()
+m = Machine(); w = m.node('dialog', SCAN_WINDOW)
+title = m.text(m.call(address=payload_syms['bar_title_of'], args=(w, m.alloc(4), 0, 0), gap=0))
+assert title == ('Update Local Music' if is_m1plus else 'Update Library'), title; passed()
 # Other long-key paths remain byte-for-byte stock; exercise the inert keys and power gate.
 # Home is not a local list, so a Play/Pause hold there stays stock too (queue menu below).
 for key in (171, 172, 173, 222, 223, 218):

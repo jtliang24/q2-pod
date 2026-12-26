@@ -3974,9 +3974,11 @@ static int priority_key(unsigned key) {
          * a scan (0x4a26f4) and do nothing until its timer (0x4a2d2c) has counted SCAN_DONE to 3
          * and slept 2 s (1 s until V1.34), ~2.4 s, then close it itself; so a press there seemed
          * lost. The dialog's init clears SCAN_DONE (0x4a2f64). dialog_quit is safe twice, so the
-         * timer's own close after ours does nothing. */
+         * timer's own close after ours does nothing. V2.3's dialog is the same: wait_scan sets
+         * SCAN_DONE to 1 (0x47ba70), its init clears it (0x47c2b0), its timer (0x47c0c0) counts to
+         * 3 and sleeps 1 s, and its dialog_quit (0x653578) too returns once it has quit. */
         if (top && *(volatile int *)SCAN_DONE &&
-            !tk_strcmp(widget_get_prop_str(top, "name", ""), "updatemusic_dialog")) {
+            !tk_strcmp(widget_get_prop_str(top, "name", ""), SCAN_DIALOG)) {
             dialog_quit(top, 0);
             return STOP;
         }

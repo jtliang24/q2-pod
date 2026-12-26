@@ -188,9 +188,8 @@ static int startup_end(int ok) {
     slot_clear(ok ? (s == 'a' ? 'b' : 'a') : s);
     /* The toast, under durations_poll's conditions: AWTK's nested loops quit newest first, so a
      * toast over a closing dialog would take its quit. A skipped toast is not queued. */
-    if (!navigator_window_is_exist("updatemusic_dialog") &&
-        !navigator_window_is_exist("usbmode_page") && usable() && !g_poweroff_state && !st.toasts &&
-        !pointer_down())
+    if (!navigator_window_is_exist(SCAN_DIALOG) && !navigator_window_is_exist("usbmode_page") &&
+        usable() && !g_poweroff_state && !st.toasts && !pointer_down())
         toast(ok ? tr("Startup screen saved") : tr("Could not save startup screen"));
     return 0;
 }

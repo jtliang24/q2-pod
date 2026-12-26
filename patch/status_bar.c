@@ -527,8 +527,12 @@ const char *bar_title_of(widget_t *win, widget_t **label) {
     /* no wordmark (bar_title: no clock); the lock screen's date has the bar */
     if (!tk_strcmp(name, "usbmode_page") || !tk_strcmp(name, "saverscreen_page")) return "";
     if (!tk_strcmp(name, "search_dialog")) return tr("Search"); /* stock's toolbar has no label */
-    if (!tk_strcmp(name, "updatemusic_dialog"))
+    if (!tk_strcmp(name, SCAN_DIALOG))
+#if M1PLUS
+        return tr("Update Local Music"); /* the row that opens it */
+#else
         return tr("Update Library"); /* the row that opens it */
+#endif
     widget_t *nav = widget_lookup(win, "view_navbar", 1);
     if (nav) {
         for (int i = 0, k = widget_count_children(nav); i < k && !*label; ++i) {
