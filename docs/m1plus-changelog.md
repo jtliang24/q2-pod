@@ -6,6 +6,14 @@ turns its text into the release notes, as `tools/release.py` does with [changelo
 Upstream's changes are in that file.
 
 - **2.0.8-m1.1**:
+  - Q2 Pod 2.0.8 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.5 that run on the M1 Plus, and the M1 Plus's own fixes, are below; Q2 Pod's own changelog has the rest.
+  - **Before updating**, back up your card, including hidden files, if you might go back to 2.0.5-m1.1 or older. Q2 Pod moves artwork, App Store records, ratings and compatible apps into the card's hidden `.q2` folder, and older versions look in the old places. If you use **Vault**, install [Vault v0.5](https://github.com/js-surya/q2-vault/releases/tag/q2-v0.5) or later first to keep your saved logins.
+  - After updating, run **Scan music now** in **Update Local Music** once and let it finish. It reads every song this first time, for the new dates and names below.
+  - Playlists: hold a song and choose **Start Selection**, then hold the last song and choose **Add Selection to Playlist**.
+  - Playback: **Mono Audio** can be **Left** or **Right**, to hear one side of a recording in both ears, or **Both**.
+  - EQ: **Simple → Presets** lists your saved and imported presets above the built-in ones and plays one as soon as you choose it.
+  - App Store: apps show their icons, offline too, **Update All** counts its progress, and a failed update puts the previous files back.
+  - Bluetooth: with a headset connected, **Headset Button Test** shows which of its buttons reach the player.
   - Ratings: **Previous** and the back arrow close only the rating popup. Before, they also left the page under it, such as Cover Flow.
   - Prompts: on Q2 Pod's own questions, the button that confirms now says what it does, such as **Restart**, **Import**, **Replace** or **Remove**, instead of **OK**, and **Delete Song?** and deleting a playlist say **Delete**. Deleting an album, artist or file still says **OK**.
   - Power: after holding **Power**, **Shut Down?**'s button says **Shut Down**, as on the Q2, instead of **OK**.
@@ -88,6 +96,8 @@ Upstream's changes are in that file.
   - Library: the letter strip in **All Songs** lands on the letter you drag to, **#** included, and skips "The", "A" and "An" as the list's order does. Before, it went four or five letters early.
   - Messages: a long message, such as **On the last song, hold Play/Pause**, wraps in its box. Before, it was cut off.
   - Appearance: with **Minimal**, every coloured icon disc in the Library is now grey.
+  - Not tried on a device: Tidal, AirPlay, DLNA and USB CD drives. The changes to them pass the emulator tests; [reports](https://github.com/jtliang24/q2-pod/issues) are welcome.
+  - Not on the M1 Plus yet: **Stereo Width**, **Realistic Surround**, **Crossfeed** and **Night Listening**, the Theme Store and card themes, the accent editor, first-run Setup and its Tips, **Startup Screen**, the new keyboard and its extra layouts, language packs, the full-screen Centred Now Playing, a genre's albums in **Library → Genres**, **Bluetooth Options**, **Hide Track Info** and song details on car displays, AirPods listening modes and battery levels, Smart Wi-Fi, Auto-shutdown's longer times, Link Last.fm, card apps' station lists and Cover Flow, and the rest of the port report (docs/m1plus-unported.md).
 
 - **2.0.5-m1.1**:
   - Q2 Pod 2.0.5 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.0 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
