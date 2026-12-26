@@ -8726,7 +8726,7 @@ V2.3's `mclLoadPlayList`, `mclStartPlayer`, `home_page_init` and `playing_page_i
 fit. That is from the code; the device pass is the test.
 
 The Q2 V1.39 `update.tar` matched upstream byte for byte (`745e7af786e2`). V0LDm (`work/sync/2.1.1`, `update.bin`
-sha256 `bf589cc1…`) passed all 26 M1 gates from one build, `patch` with 3,013 scenarios after the suites' last fixes. Not flashed.
+sha256 `bf589cc1…`) passed all 26 M1 gates from one build, `patch` with 3,013 scenarios after the suites' last fixes.
 
 Against V0L6m, V0LDm changes 139 payload functions, adds 49 and removes 5 of 3,054; against V0KXm on the device, it changes 300, adds 90 and
 removes 6. Its system image leaves 417,792 bytes under the build's cap, and its payload 96,328 bytes under `SCRATCH`.
@@ -8742,3 +8742,25 @@ The device checklist for the flash, with 2.0.9's and 2.1.0's:
 - Scan music now: the first reads every song and ends; the second is quick. Playlists and My Fav are unchanged.
 - EQ: change presets while playing: no thump. Export a playlist named with `?`.
 - Sleep Timer by the knob: hour, minute, the switch's row.
+
+### Device pass, Dec 26
+
+V0LDm, over q2remote. These passed: the restored queue, its song and its second, also with Shuffle on and with Memory Playback off, its row gone
+after one use and after a restart; a queue with a Play Next pick over a restart; Previous and Next under Shuffle; the Library's Search row; Cover
+Flow's covers and **Random Album**; **Scan music now** (492 songs in under 9 seconds, the library's tables identical before and after); the Sleep
+Timer by the knob; Export Settings' question; Pinned App's list from a hold. Two findings, both fixed:
+
+- **A, the title after a restore** (`c2fdae46`). Now Playing kept the other song's title and artist until the next track. The restore now sets
+  `force_refreshflag`, as a pick in View Queue does.
+- **B, a crash in DLNA** (`f13460f4`). The player crashed once on a play mode change and the M1 restarted. V2.3's `libdmr_notqplay.so` clears its
+  stop flag only in the receiver's loop. With the flag left set, the next start frees the receiver at once and the library still says it is ready,
+  so the next play, pause or play mode notice calls freed memory. A start that fails leaves it so once the link drops again; what left it in the
+  crash wasn't seen. `m1plus_dlna.c` clears the flag before each start, and `DLNA_START` starts nothing without an address, as on the Q2.
+
+The fault was reproduced on V0LDm by setting the flag while DLNA was stopped: after the rejoin both of the library's callbacks pointed outside its
+code. V0LHm (`work/sync/2.1.1-fix`, `update.bin` sha256 `d8c99cf7…`) passed the same 26 M1 gates as V0LDm, `media` on a second run alone after
+a capture taken mid-gesture under load. Against V0LDm it changes 2 payload functions, one of them About's version, and adds 1. On the device,
+V0LHm keeps both callbacks valid through the same test and four play mode changes, and a restore shows the right title and artist.
+
+Left for the user by hand: an EQ preset change while playing, resuming at the second after a power-off, Cover Flow's smoothness, the volume turned
+quickly both ways, and a WPA3-only network. Private Session and exporting a playlist named with `?` weren't tried.
