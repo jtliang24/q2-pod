@@ -95,9 +95,12 @@ WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0
 # style vtable's get_gradient (+0x18) tail-called. style_get_color's own bal to it returns to
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
 GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
-# lcd_mem_draw_glyph (raster.c) has no symbol in V2.3: its words and their SHA-256, checked before it is hooked. CALL_SITES'
-# GLYPH_DRAW pins the store that puts it in the screen's lcd.
-GLYPH_DRAW_M1PLUS = (247, '9c702bdb9660a5356da0e7446591fda46ff5d88376584a9505fb782cae677aee')
+# Hooked bodies whose whole code is checked first: words and their SHA-256. lcd_mem_draw_glyph (raster.c) has no symbol in
+# V2.3; CALL_SITES' GLYPH_DRAW pins the store that puts it in the screen's lcd. The kana loop is V1.39's (build.py check_kana).
+BODIES_M1PLUS = {
+    'lcd_mem_draw_glyph': (247, '9c702bdb9660a5356da0e7446591fda46ff5d88376584a9505fb782cae677aee'),
+    'tools_fix_kana_combining_marks': (67, 'ebd1b930df64d86dbcf287afb37b12146f2d2ee7f2a1e8df5680ad332df61ae1'),
+}
 BLUEALSA_SHA = '23a586376a3a90364247fe339419eec3b71a28d97e5daac768b937f5c48a8bb7'  # the same binary in Q2 V1.39 and M1 Plus V2.3
 # V2.3's lock clock formats: its 12-hour clock_time pair written as the 24-hour one (build.py's until 2.0.0, whose
 # V1.39 lock clock is 24-hour only).
@@ -806,9 +809,6 @@ M1PLUS_PORTS = {
     'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing "
                               "ends (headset.c); V2.3's prompt site is at 0x4d2658"),
     'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is at 0x4cfd90"),
-    'tools_fix_kana_combining_marks': ('unported', "2.0.7: a name's combining kana marks closed up in one pass, valid "
-                                                   "UTF-8 since 2.0.8; V2.3's own loop (0x5dfa9c) still does file names, "
-                                                   'tags take ringnav_kana (toolsFixId3ErrorCode)'),
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
                                             '(2.0.6) and refreshes a page that another Now Playing covered'),
@@ -1005,7 +1005,7 @@ M1PLUS_PORTS = {
 #   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join;
 #     nothing makes its /run/q2-wifi-first (Smart Wi-Fi is unported).
 #   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
-# 2.0.7's (BT_PROMPT, BT_PAIR_CODE and tools_fix_kana_combining_marks are unported above):
+# 2.0.7's (BT_PROMPT and BT_PAIR_CODE are unported above):
 #   PINYIN_APPENDS, DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's library and queue
 #     speed-ups again, none of their code pinned on V2.3;
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
@@ -1223,6 +1223,8 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     'lcd_mem_get_line_length': 0x69cdf0,
     'glyph_pixel_bgra8888': 0x69d83c,
     'blend_pixel_bgra8888': 0x6b9b70,
+    # The combining kana loop toolsLoadDirectory (its bals at 0x5eca08 and 0x5ed014) and toolsFixId3ErrorCode (0x5f0780) call
+    'tools_fix_kana_combining_marks': 0x5dfa9c,
 }
 # V1.32 routines V2.3 has no twin of yet, called only from a Q2 hook the M1 leaves unported: declared
 # with no address, so the page compiles and --gc-sections drops it. The link fails if live code
@@ -1474,6 +1476,8 @@ M1PLUS_HOOKS = {
     # headset's automatic resume doesn't undo it: V1.32's player_play_pause, (void) -> int as V2.3's
     'play_pause_music': (0x4e47e4, 'ringnav_play_pause', 'pause'),
     'toolsFixId3ErrorCode': (0x5f05e0, 'ringnav_tag_text', 'tag_text'),
+    # Combining kana in a file's shown name (toolsLoadDirectory's two calls, each on its own copy); tags go by ringnav_tag_text
+    'tools_fix_kana_combining_marks': (0x5dfa9c, 'ringnav_kana', None),
     # A FLAC's ALBUM ARTIST when libtag finds no ALBUMARTIST; V2.3's (a, info, path), V1.32's
     # instruction for instruction, keeps the album artist at +0x580
     'toolsGetMusicInfo': (0x5f0828, 'ringnav_music_info', 'music_info'),
@@ -2569,9 +2573,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
             check_words(raw_demo, address, PIXEL_LEAVES[name], f'{name}: a one-pixel blend')
         else:
             check(pic_gp(raw_demo, address) == M1PLUS_GP, f'{name}: not a V2.3 PIC entry')
-    words, digest = GLYPH_DRAW_M1PLUS
-    draw = M1PLUS_PRIVATE_FUNCTIONS['lcd_mem_draw_glyph']
-    check(sha(raw_demo[fileoff(raw_demo, draw):][:4*words]) == digest, 'lcd_mem_draw_glyph: unexpected code')
+    for name, (words, digest) in BODIES_M1PLUS.items():
+        check(sha(raw_demo[fileoff(raw_demo, M1PLUS_HOOKS[name][0]):][:4*words]) == digest, f'{name}: unexpected code')
+    draw = M1PLUS_HOOKS['lcd_mem_draw_glyph'][0]
     # ringnav_speed and ringnav_mode tell config_mplayer's re-applying calls, and config_init's
     # boot one, from a choice by their return addresses: each a jalr $t9 after lw $t9, <callee's
     # GOT slot>($gp). So do ringnav_player_start and ringnav_start_queue their picks (1.6.7).

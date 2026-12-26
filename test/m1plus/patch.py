@@ -12367,6 +12367,75 @@ for text,want in (('か\u3099は\u309a','がぱ'),('タ\u3099','ダ'),('タ\u309
     m=TagTextMachine(); out=m.alloc(0x100)
     m.call(address=syms['toolsFixId3ErrorCode'],args=(0,m.string(''),m.string(text),out),stack=(1,),gap=0)
     assert m.raw(out)==want.encode() and not m.iconv and not m.copies,(text,m.raw(out)); passed()
+if is_m1plus:
+    # A file's shown name (toolsLoadDirectory's rows): V2.3's loop is hooked by ringnav_kana. Against V2.3's own body over
+    # every kana with either mark: the same letter where Unicode has one for the pair, else the text as it was, valid
+    # UTF-8. Other text is untouched, nothing past the text's own NUL is written, and no libc call is made.
+    import random, unicodedata
+    KANA,LIST_DIR=0x5dfa9c,0x5ec414
+    assert struct.unpack_from('<I',demo,fileoff(demo,KANA))[0]==j(payload_syms['ringnav_kana'])
+    composes=lambda a,b: len(unicodedata.normalize('NFC',a+b))==1
+    def composed(text):
+        out=''
+        for c in text: out=out[:-1]+unicodedata.normalize('NFC',out[-1]+c) if out and c in '\u3099\u309a' and composes(out[-1],c) else out+c
+        return out
+    stock,new=TagTextMachine(False),TagTextMachine()
+    for m in (stock,new): m.mock('strlen@GLIBC_2.0'); m.kana_buf=m.alloc(0x500)
+    def kana(m,raw):
+        m.u.mem_write(m.kana_buf,b'\xa5'*0x500); m.u.mem_write(m.kana_buf,raw+b'\0'); m.calls.clear()
+        m.call(address=KANA,args=(m.kana_buf,0,0,0),gap=0); out=m.raw(m.kana_buf)
+        assert len(out)<=len(raw) and m.u.mem_read(m.kana_buf+len(raw)+1,0x100)==b'\xa5'*0x100,raw
+        return out
+    wrong=[]
+    for c in [*range(0x3041,0x3097),0x309d,0x309e,*range(0x30a1,0x30fb),0x30fd,0x30fe]:
+        for mark in '\u3099\u309a':
+            text=chr(c)+mark; old,got=kana(stock,text.encode()),kana(new,text.encode())
+            assert got==composed(text).encode(),(text,got)
+            if composes(chr(c),mark) and old!=got: wrong.append(composed(text))
+    assert wrong==list('ゔヴダヷヸヹヺ'),wrong
+    assert kana(stock,'タ\u3099'.encode())==b'\xe3\x82\xc0'
+    rng=random.Random(25); plain=['a','.flac','é','歌','か','ハ','\u309b','🎵','가',' ','あ','タ']
+    for i in range(300):
+        text=''.join(rng.choice(plain+['\u3099','\u309a']*(i%3)) for _ in range(rng.randrange(0,60)))
+        assert kana(new,text.encode())==composed(text).encode(),text
+        if not i%3: assert kana(stock,text.encode())==text.encode()==kana(new,text.encode()),text
+    for raw in (b'\xe3',b'a\xe3\x82',b'\xe3\x82\x99'*20,b'\xff\xe3\x82\x99','タ\u3099'.encode()*160): kana(new,raw)
+    passed()
+    # Through V2.3's own toolsLoadDirectory: the row's name is composed, its path keeps the entry's bytes, so a playlist,
+    # a favourite or a Library song that holds the path still opens it.
+    class FolderListing(TagTextMachine):
+        budget=400000
+        def __init__(self,entries,patched=True):
+            super().__init__(patched); self.entries=list(entries); self.rows=[]; self.kept=[]; self.handlers.pop(LIST_DIR,None)
+            for n in ('opendir@GLIBC_2.0','readdir@GLIBC_2.0','closedir@GLIBC_2.0','_deque_push_back','_deque_push_front','_create_deque',
+                      'deque_init','deque_clear','deque_size','deque_begin','deque_end','iterator_equal','deque_destroy','algo_sort_if','deque_at','strcat@GLIBC_2.0','strrchr@GLIBC_2.0'): self.handlers[syms[n]]='f:'+n.split('@')[0]
+            self.mock('strlen@GLIBC_2.0','strstr@GLIBC_2.0','sprintf@GLIBC_2.0','strncpy@GLIBC_2.0')
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('f:'): return super().hook(u,address,size,unused)
+            name=name[2:]; a,b=[u.reg_read(r) for r in REGS[:2]]; ret=0
+            if name=='opendir': ret=self.alloc(4); self.left=list(self.entries)
+            elif name=='readdir' and self.left:
+                n,kind=self.left.pop(0); ret=self.alloc(280); self.byte(ret+10,kind); self.u.mem_write(ret+11,n+b'\0')
+            elif name in ('_deque_push_back','_deque_push_front'):
+                self.rows.append(tuple(self.raw(self.get(b+O[f])) if self.get(b+O[f]) else None for f in ('REC_NAME','REC_PATH')))
+                self.kept.append(self.alloc(O['REC_SIZE'])); self.u.mem_write(self.kept[-1],bytes(self.u.mem_read(b,O['REC_SIZE'])))
+            elif name=='deque_at': ret=self.kept[b]
+            elif name=='_create_deque': ret=self.alloc(0x20)
+            elif name=='deque_size': ret=len(self.rows)
+            elif name=='iterator_equal': ret=1  # no CUE sheet in the folder
+            elif name=='strcat': self.u.mem_write(a+len(self.raw(a)),self.raw(b)+b'\0'); ret=a
+            elif name=='strrchr': at=self.raw(a).rfind(bytes([b&0xff])); ret=a+at if at>=0 else 0
+            self.returns(ret,clobber=True)
+    names=['タ\u3099ウ\u3099.flac'.encode(),'か\u3099.mp3'.encode(),'Café 歌.flac'.encode(),'あ\u3099.flac'.encode()]
+    folder='タ\u3099ンス'.encode()
+    def listed(patched):
+        m=FolderListing([(n,8) for n in names]+[(folder,4)],patched)
+        m.call(address=LIST_DIR,args=(m.string('/mnt/mmc/Music'),0,0,0),gap=0); return m.rows
+    rows=listed(True)
+    assert [r[1] for r in rows]==[b'/mnt/mmc/Music/'+n for n in names+[folder]]==[r[1] for r in listed(False)],rows
+    assert [r[0].decode() for r in rows]==[composed(n.decode()) for n in names+[folder]],rows
+    assert listed(False)[0][0].startswith(b'\xe3\x82\xc0'); passed()
 # A text over the field's 256 bytes is cut, and a field without a copy leaves the output alone, as stock's.
 for patched in (True,False):
     m=TagTextMachine(patched); out=m.alloc(0x200); m.u.mem_write(out,b'\xa5'*0x200)
