@@ -472,11 +472,17 @@ def test_wpa_supplicant(env, calls, tmp_path):
     d.mkdir(parents=True)
     for f in ('wpa_supplicant', 'wpa_cli', 'libwpa_client.so'):
         (d/f).write_text(f)
-    for file, (old, _) in thirdparty.WPA_RECONNECT.items():
-        (d/file).write_text(old)
+    edits = {}
+    for patches in (thirdparty.WPA_RECONNECT, thirdparty.WPA_WPA3):
+        for file, (old, new) in patches.items():
+            edits.setdefault(file, []).append((old, new))
+    for file, file_edits in edits.items():
+        path = d/file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(''.join(old for old, _ in file_edits))
     thirdparty.build_wpa_supplicant(src, stage, env, log)
-    for file, (_, new) in thirdparty.WPA_RECONNECT.items():
-        assert (d/file).read_text() == new
+    for file, file_edits in edits.items():
+        assert (d/file).read_text() == ''.join(new for _, new in file_edits)
     for copies in (0, 2):
         (d/'wpa_supplicant.c').write_text(thirdparty.WPA_RECONNECT['wpa_supplicant.c'][0] * copies)
         with pytest.raises(SystemExit, match='unexpected wpa_supplicant/wpa_supplicant.c'):
@@ -491,6 +497,81 @@ def test_wpa_supplicant(env, calls, tmp_path):
     assert make == dict(expected, PKG_CONFIG='false', CFLAGS='-O2 -pipe -MMD')
     for f in ('usr/sbin/wpa_supplicant', 'usr/sbin/wpa_cli', 'usr/lib/libwpa_client.so'):
         assert (stage/f).read_text() == pathlib.Path(f).name
+
+
+def test_wpa_wpa3(tmp_path):
+    """The WPA3 inserts, with just the network block they read: demo's WPA-PSK networks can join by SAE,
+    in the file they stay WPA-PSK, and a network that offers WPA2-PSK is joined as before."""
+    code = {file: new for file, (_, new) in thirdparty.WPA_WPA3.items()}
+    source = """
+#include <stdbool.h>
+enum { NONE = 1, WPA_KEY_MGMT_PSK = 2, WPA_KEY_MGMT_SAE = 4, WPA_CAPABILITY_MFPR = 1 };
+enum { NO_MGMT_FRAME_PROTECTION, MGMT_FRAME_PROTECTION_OPTIONAL, MGMT_FRAME_PROTECTION_DEFAULT = 3 };
+struct wpa_ssid { int key_mgmt, ieee80211w; const char *passphrase; bool was_recently_reconfigured; };
+#define wpa_config_get(ssid, name) ((ssid)->key_mgmt)
+int pmf; /* the file's global setting */
+#define wpas_get_ssid_pmf(w, ssid) ((void)(w), (ssid)->ieee80211w == 3 ? pmf : (ssid)->ieee80211w)
+void set(struct wpa_ssid *ssid) {
+%s}
+int written(struct wpa_ssid *ssid) {
+    int value;
+%s    return value;
+}
+int skipped(struct wpa_ssid *ssid, int key_mgmt, int capabilities) {
+    void *wpa_s = 0;
+    struct { int key_mgmt, capabilities; } ie = { key_mgmt, capabilities };
+%s		    wpas_get_ssid_pmf(wpa_s, ssid) == NO_MGMT_FRAME_PROTECTION) return 1;
+    return 0;
+}
+int chosen(struct wpa_ssid *ssid, int key_mgmt) {
+    struct { int key_mgmt; } radio = { 0 }, *wpa_s = &radio;
+    int sel = key_mgmt & ssid->key_mgmt;
+    if (0) {
+%s    } else if (sel & WPA_KEY_MGMT_PSK) radio.key_mgmt = WPA_KEY_MGMT_PSK;
+    return radio.key_mgmt;
+}
+""" % tuple(code[f] for f in ('config.c', 'config_file.c', 'events.c', 'wpa_supplicant.c'))
+    so = tmp_path/'wpa3.so'
+    subprocess.run(['clang', '-shared', '-fPIC', '-x', 'c', '-', '-o', so], input=source, text=True, check=True)
+    wpa3 = ctypes.CDLL(str(so))
+
+    class Ssid(ctypes.Structure):
+        _fields_ = [('key_mgmt', ctypes.c_int), ('ieee80211w', ctypes.c_int), ('passphrase', ctypes.c_char_p),
+                    ('was_recently_reconfigured', ctypes.c_bool)]
+
+    NONE, PSK, SAE, UNSET, MFPR = 1, 2, 4, 3, 1
+
+    def block(key_mgmt, passphrase=b'password', ieee80211w=UNSET):
+        s = Ssid(key_mgmt, ieee80211w, passphrase)
+        wpa3.set(ctypes.byref(s))
+        return s
+
+    s = block(PSK, None)  # demo sends key_mgmt before psk
+    assert s.key_mgmt == PSK  # and a raw hexadecimal psk stays here
+    s.passphrase = b'password'
+    wpa3.set(ctypes.byref(s))
+    assert (s.key_mgmt, s.ieee80211w) == (PSK | SAE, UNSET)
+    assert block(NONE, None).key_mgmt == NONE
+
+    for key_mgmt in (PSK, SAE):  # SAE alone is what an AP's Transition Disable leaves
+        s = block(key_mgmt)
+        held = s.key_mgmt
+        assert wpa3.written(ctypes.byref(s)) == PSK and s.key_mgmt == held
+    assert wpa3.written(ctypes.byref(block(PSK, None))) == PSK
+    assert wpa3.written(ctypes.byref(block(NONE, None))) == NONE
+
+    s = block(PSK)
+    assert wpa3.chosen(ctypes.byref(s), PSK) == wpa3.chosen(ctypes.byref(s), PSK | SAE) == PSK
+    assert s.ieee80211w == UNSET  # no frame protection on a join that had none
+    assert not wpa3.skipped(ctypes.byref(s), SAE, MFPR)
+    assert wpa3.skipped(ctypes.byref(s), PSK, MFPR)
+    assert wpa3.chosen(ctypes.byref(s), SAE) == SAE and s.ieee80211w == 1
+    s = block(PSK, ieee80211w=0)  # the block's own setting stands
+    assert wpa3.skipped(ctypes.byref(s), SAE, MFPR)
+    assert wpa3.chosen(ctypes.byref(s), SAE) == SAE and s.ieee80211w == 0
+    ctypes.c_int.in_dll(wpa3, 'pmf').value = 2  # and so does the file's
+    s = block(PSK)
+    assert wpa3.chosen(ctypes.byref(s), SAE) == SAE and s.ieee80211w == UNSET
 
 
 def test_wpa_first_scan(tmp_path):

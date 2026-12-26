@@ -1,6 +1,6 @@
 # M1 Plus: unported features
 
-The upstream Q2 Pod features still unported or awaiting validation through the 2.0.9 sync, against the M1's stock V2.3.
+The upstream Q2 Pod features still unported or awaiting validation through the 2.1.0 sync, against the M1's stock V2.3.
 Each row has a status:
 
 - **Planned:** to be ported. Most have a known way in on M1 stock, or a check to make first. The Status column's addresses
@@ -126,7 +126,7 @@ to its [progress](m1plus-progress.md) section.
 | Song, length and playback clock on car displays | 2.0.7 | `2283d5c6`, `da41de01`, `patch_avrcp` | Planned. It patches `bluetoothd`, and V2.3's is V1.39's file. Needs a car or a display to check |
 | Appearance on System, and grouped Playback pages | 2.0.7 | `a854e1d3` | Partly ported. Following upstream's pages by role. Appearance is on System, with its Home Screen, Status Bar (Style, Battery, Show Sample Rate) and Now Playing (Layout, Enlarged Album Art) pages; Time in Title, Show Wordmark and Show EQ need widgets V2.3's bar doesn't have. Playback has upstream's five groups, with Digital Output (V2.3's) and MQA on Audio Output, and Library & Folders has Show in Library and Tags & Sorting; the rows upstream has there and the M1 doesn't have their own lines here. Power has no Battery & Charging page, which would take Battery History off its first screen. To check: Back returns to the same row from three levels down, Appearance's rows follow a change made on a sub-page, and Enlarged Album Art holds after a restart |
 | Now Playing's Show Status Bar, Fade Buttons and Coloured Background | 2.0.7 | `774da08e` | Planned. After the full-screen Centred. The M1 keeps one Now Playing row: Left, Centred and Centred 1.x |
-| Card themes' page dots, later pages, layout lock and `switch stock` | 2.0.7 | `f05286ad`, `4aed860a` | Planned. With the Theme Store |
+| Card themes' page dots, later pages, layout lock, `switch stock` and status bar lock (`playing bar`) | 2.0.7, 2.1.0 | `f05286ad`, `4aed860a`, 2.1.0's `card_theme_bar_locked` | Planned. With the Theme Store |
 | V1.39 kana in file names | 2.0.7, 2.0.8 | `a2b88d64`, `tools_fix_kana_combining_marks` | Ported. Checked on the device: in Folders, such a file shows its letter and plays. Still to check: a playlist and a favourite made before still open it |
 | V1.39 library row copies cut again | 2.0.7 | `patch_library_rows` (`999fa134`) | Unplanned, with the row copies of 2.0.5 above |
 | Tidal's playback, subscription and album requests over https | 2.0.8 | `TIDAL_HTTP` (`2fbee896`) | Ported; device check pending, as it needs a Tidal account. `TIDAL_HTTP_M1PLUS` makes V2.3's three `http://` addresses `https`. To check: sign in, open an album (its tracks list) and play a track |
@@ -141,6 +141,9 @@ to its [progress](m1plus-progress.md) section.
 | V1.39 CUE and suffix speedups | 2.0.8 | `CUE_MATCHES` (`fb77da54`), `LISTING_SUFFIXES` (`3a625385`), `SCAN_STRINGS` (`f75e3e5c`) | Unplanned: as the file listing's above. The release's sorted row references (`c8e3bfd9`) and queue tables (`83ea585f`) are shared code, which the M1 already runs |
 | The Wi-Fi chip off with Wi-Fi and Bluetooth off, the card reader's removal and the headphone clock wait | 2.0.8 | `Q2WLAN`, `patch_msc_remove`, `cs43131_shutdown` (`a89c421a`, `a40be55e`) | Unplanned: they change the Q2's kernel modules, and the M1's are another chip's |
 | Typing in a text field from a card app's keyboard | 2.0.9 | `typing.c`, `q2app`'s `typing=1`, caps word `typing` (`5080e611`) | Planned. With card apps' browsing words. `m1plus_typing.c` stands in for it. It needs V2.3's word for the Q2's `KEY_LOCKOUT`, and a check that V2.3's keyboard names its Backspace and Done keys the same |
+| Smart Width and Dynamics, with their rows in Channels and in a saved EQ preset | 2.1.0 | `stereo.c`, `peq_player.c`, `POD_WIDTH_MODE`, `POD_DYNAMICS`, `settings_backup.c`'s `LAYOUT_DSP` | Planned. With Crossfeed, Stereo Width and Realistic Surround, whose stage in the player they share |
+| The DSP Panel | 2.1.0 | `sound_panel.c`, `peq_ui.c` `sound_eq_toggle` | Planned. With Shortcut Gesture and the stereo effects. `m1plus_sound_panel.c` stands in for it |
+| Joining WPA3-only Wi-Fi networks | 2.1.0 | `tools/thirdparty.py` `WPA_WPA3` | Ported; device check pending on a WPA3-only network. V2.3's app has V1.39's security names, and its older driver (5.14 to the Q2's 5.15) has the same external SAE path |
 
 Ported since, and passed on the device:
 - Network Update, with its update notice, SHA-256 checks and resumable downloads, and the App Store's SHA-256 check of

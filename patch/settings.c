@@ -342,6 +342,8 @@ static int lock_rows[5] __attribute__((section(".scratch")));
 static int keyboard[4] __attribute__((section(".scratch")));
 static int stereo_width __attribute__((section(".scratch")));
 static int surround __attribute__((section(".scratch")));
+static int width_mode __attribute__((section(".scratch")));
+static int dynamics __attribute__((section(".scratch")));
 static const struct {
     int *value;
     const char *key;
@@ -429,6 +431,8 @@ static const struct {
              { &keyboard[3], M1PLUS ? 0 : "KBLAYOUT" },
              { &stereo_width, M1PLUS ? 0 : "STEREOWIDTH" },
              { &surround, M1PLUS ? 0 : "SURROUND" },
+             { &width_mode, M1PLUS ? 0 : "WIDTHMODE" },
+             { &dynamics, M1PLUS ? 0 : "DYNAMICS" },
 #if M1PLUS
              { &st.knob_mode, "KNOB" },
              { &st.knob_reverse, "KNOBDIR" },
@@ -447,6 +451,7 @@ int pod_choices(unsigned i) {
     if (i == POD_CROSSFEED) return 4;
     if (i == POD_WIDTH) return WIDTH_STEPS;
     if (i == POD_SURROUND) return 3;
+    if (i == POD_DYNAMICS) return DYNAMICS_LEVELS;
     if (i == POD_NIGHT_LISTENING) return NL_LEVELS;
     if (i == POD_KB_LAYOUT) return keyboard_count();
     return i == POD_ARTIST_CF || i == POD_LOCKGROUND || i == POD_LOCKSLIDER ? 3 : 2;
@@ -503,6 +508,8 @@ static int save_channel(int i, int value) {
     if (value < 0 || value == pod_value(i)) return 1;
     if (write_int_config(value, "Q2POD", pod_key(i))) return 0;
     *pods[i].value = value;
+    /* The two headphone labels depend on each other and refresh together below. */
+    if (i != POD_CROSSFEED && i != POD_SURROUND) pod_text(i);
     return 1;
 }
 
@@ -522,11 +529,13 @@ static int headphones(int level, int mode) {
 const char *eq_preset_output(const peq_preset *p) {
     int gain = p->output_gain - 1, level = p->crossfeed - 1;
     const char *error = 0;
+    int effects = p->width || p->width_mode || p->dynamics;
     int channels = !save_channel(POD_WIDTH, p->width - 1);
-    if (p->width) pod_text(POD_WIDTH);
-    if (level >= 0 || p->surround || p->width) {
+    channels |= !save_channel(POD_WIDTH_MODE, p->width_mode - 1);
+    channels |= !save_channel(POD_DYNAMICS, p->dynamics - 1);
+    if (level >= 0 || p->surround || effects) {
         if (!headphones(level, p->surround - 1)) {
-            if (p->width || p->surround || pod_value(POD_SURROUND))
+            if (effects || p->surround || pod_value(POD_SURROUND))
                 channels = 1;
             else
                 error = tr("EQ applied. Could not save crossfeed");
@@ -659,6 +668,8 @@ static const char *pod_name(int i, int v) {
         { N_("Stereo Width: %d%%") },
         { N_("Realistic Surround: Off"), N_("Realistic Surround: On"),
           N_("Realistic Surround: Paused") },
+        { N_("Smart Width: Off"), N_("Smart Width: On") },
+        { N_("Dynamics: Off"), N_("Dynamics: Low"), N_("Dynamics: High") },
 #if M1PLUS
         { N_("Knob: Volume"), N_("Knob: Navigation") },
         { N_("Knob Up: List Up"), N_("Knob Up: List Down") },
@@ -728,7 +739,13 @@ void pod_text(int i) {
 void channel_shortcut(widget_t *top, int i) {}
 #else
 /* A paused Crossfeed takes its turn at the remembered level before cycling again. */
-static int channel_step(int i) {
+int channel_step(int i) {
+    pod_settings();
+    if (i == POD_WIDTH_MODE || i == POD_DYNAMICS) {
+        if (!save_channel(i, (pod_value(i) + 1) % pod_choices(i))) return 0;
+        crossfeed_sync();
+        return 1;
+    }
     int level = st.crossfeed;
     if (i == POD_SURROUND)
         return headphones(-1, surround_active(level, surround) ? 0 : SURROUND_ON);
@@ -745,9 +762,14 @@ void channel_shortcut(widget_t *top, int i) {
         return;
     }
     const char *value = tr(pod_name(i, pod_value(i)));
-    if (pod_value(other) && active != surround_active(st.crossfeed, surround)) {
+    const char *detail = 0;
+    if (i == POD_WIDTH_MODE && width_mode && width_percent(stereo_width) <= 100)
+        detail = tr("Set Stereo Width above 100%");
+    else if (active != surround_active(st.crossfeed, surround) && pod_value(other))
+        detail = tr(pod_name(other, pod_value(other)));
+    if (detail) {
         char text[256];
-        tk_snprintf(text, sizeof text, "%s\n%s", value, tr(pod_name(other, pod_value(other))));
+        tk_snprintf(text, sizeof text, "%s\n%s", value, detail);
         shortcut_notice(top, text);
     } else
         shortcut_notice(top, value);
@@ -779,7 +801,7 @@ int pod_click(void *ctx, event_t *event) {
         }
     }
 #if !M1PLUS
-    if (i == POD_CROSSFEED || i == POD_SURROUND) {
+    if (i == POD_CROSSFEED || i == POD_SURROUND || i == POD_WIDTH_MODE || i == POD_DYNAMICS) {
         if (!channel_step(i)) goto refused;
         return 0;
     }
@@ -1263,6 +1285,8 @@ int ringnav_audioset(widget_t *win, void *ctx) {
         pod_row(view, POD_SURROUND, "playset_balance");
         pod_label(list_row_into(view, "playset_balance", xfade_open, (void *)XFADE_WIDTH),
                   POD_WIDTH);
+        pod_row(view, POD_WIDTH_MODE, "playset_balance");
+        pod_row(view, POD_DYNAMICS, "playset_replaygain");
         swap_row(list_row(view, "playset_balance", swap_click, 0));
     } else if (sub == PLAY_OUTPUT) {
         static const unsigned char order[] = { 3, 0, 4, 1, 2 }; /* boost after Digital Filters */
@@ -1484,6 +1508,10 @@ int display_open(void *ctx, event_t *event) {
 /* All four rows change one preference, also saved by theme_remember. */
 static int np_click(void *ctx, event_t *event) {
     int flag = (int)(long)ctx, v = np_saved();
+    if (flag == NP_CENTRED_BAR && card_theme_bar_locked()) {
+        toast(tr("Set by theme"));
+        return 0;
+    }
     if (flag == NP_CENTRED_BAR && !(card_theme_playing(v) & NP_CENTRED)) flag = NP_LEFT_FULL;
     v ^= flag; /* never write a card theme's layout lock into the preference */
     if (write_int_config(v, "IPOD", option_key(theme(), SETTING_NPCENTRED))) {

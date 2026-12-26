@@ -54,7 +54,12 @@ static long long last_at; /* now_ns of the last block filtered near its track's 
  * history behind. Move the convolution buffer, never copy it on the audio thread. */
 static stereo_dsp feed_carry;
 static int feed_carry_id;
-static int stereo_on(const stereo_dsp *d) { return d->feed.on || d->room || d->width || d->ramp; }
+static int shaping(const stereo_dsp *d) {
+    return ramp_on(&d->history.smart) || ramp_on(&d->history.dynamics);
+}
+static int stereo_on(const stereo_dsp *d) {
+    return d->feed.on || d->room || ramp_on(&d->width) || shaping(d);
+}
 static void feed_leave(player_state *s) {
     if (s->id == last_id && !s->fresh && s->ending && stereo_on(&s->stereo)) {
         feed_carry = s->stereo;
@@ -111,7 +116,7 @@ static int control(af_instance *af, int command, void *arg) {
 #endif
         s->ending = 0;
 #if !M1PLUS
-        xfeed_reset(&s->stereo.feed, in->rate);
+        stereo_reset(&s->stereo, in->rate);
 #endif
         if (in->rate < 8000 || in->rate > 384000 || (in->format & ~63) || dsd()) {
             s->dsp.channels = 0; /* play leaves every block alone */
@@ -554,23 +559,24 @@ static af_data *play(af_instance *af, af_data *data) {
         /* only a track played to its end hands its memory on (the EQ's) */
         if (!s->dsp.current.bypass) {
 #else
-        if (s->fresh) {
-            adopt(s);
-            /* A held tail overlaps this song. Reuse the buffer, but its last
-             * reflections belong at the end of the mix, never at the start. */
-            if (xf.len && s->stereo.room) s->stereo.started = 0;
-        }
+        int fresh = s->fresh;
+        if (fresh) adopt(s);
         static watched feed = { 0, ~0u };
         int level = watch(&feed, CROSSFEED_FILE, data->rate, frames);
-        /* Only a track played to its end hands its memory on. A seek within the
-         * same track starts the room afresh, as the AirPlay resampler does. */
+        /* A seek or a held tail overlapping this song breaks continuity. Reuse the
+         * room buffer, but leave the last reflections and envelopes with the tail. */
         if (!s->dsp.current.bypass || level || stereo_on(&s->stereo)) {
 #endif
             double pts = decoded();
 #if !M1PLUS
-            if (s->stereo.room && s->position >= 0 && pts >= 0 &&
-                __builtin_fabs(pts - (double)frames / data->rate - s->position) > CAST_SEEK_S)
-                s->stereo.started = 0;
+            int shaped = shaping(&s->stereo);
+            if (s->stereo.room || shaped) {
+                double start = pts - (double)frames / data->rate;
+                int jump = s->position >= 0 && pts >= 0 &&
+                           __builtin_fabs(start - s->position) > CAST_SEEK_S;
+                int resume = fresh && shaped && (pts < 0 || start > CAST_SEEK_S);
+                if (jump || resume || (fresh && xf.len)) s->stereo.started = 0;
+            }
             s->position = pts;
 #endif
             s->ending = LENGTH > 0 && pts >= 0 && pts > LENGTH - XF_LEAD_S;
@@ -599,12 +605,13 @@ static af_data *play(af_instance *af, af_data *data) {
                 a[1] = left;
             }
 #if !M1PLUS
-        /* Width, then one headphone effect, before crossfade so a held tail is processed once.
-         * Mono Audio and a muted AirPlay sender leave the stereo stage out. */
+        /* Process each track once, before crossfade. Don't let the side filter
+         * put a stereo tail back into Mono Audio. */
+        if ((mixed || !s->stereo.started) && shaping(&s->stereo))
+            s->stereo.history = (stereo_history){ 0 };
         if (mute && stereo_on(&s->stereo)) {
             if (s->stereo.room) free(s->stereo.room);
-            s->stereo = (stereo_dsp){ 0 };
-            xfeed_reset(&s->stereo.feed, data->rate);
+            stereo_reset(&s->stereo, data->rate);
         }
         if (data->nch == 2 && !mute) stereo_run(&s->stereo, data->audio, frames, mixed ? 0 : level);
         /* Night Listening (night_listening.c), last of what shapes a track's own sound, so a held
@@ -632,6 +639,10 @@ static af_data *play(af_instance *af, af_data *data) {
         cast_tap *cast = cast_live(data->rate, 4096);
         if (cast) cast->dsd = 1; /* played untouched: the app says so */
     }
+#if !M1PLUS
+    else if (data && data->len > 0 && shaping(&s->stereo))
+        s->stereo.started = 0; /* a block outside the negotiated format broke continuity */
+#endif
     /* Nothing held (a mix done, a tail dropped, DSD between): the ring goes back, and the next hold
      * callocs it again. ponytail: freed at the first block that finds nothing held, so a tail no
      * block drops (a stop in the hold with nothing played after it, a hold whose next track was
@@ -645,10 +656,14 @@ static af_data *play(af_instance *af, af_data *data) {
 static void uninit(af_instance *af) {
     if (af->setup) {
         player_state *s = af->setup;
-        leave(s);
         /* Before the idle loop clears them (0x42da70): a skip or stop has one up here, a file's end
          * neither. */
-        if (xf.len && xf.owner == s->id) xf.ended = !NEXT_FLAG && !STOP_FLAG;
+        int ended = !NEXT_FLAG && !STOP_FLAG;
+#if !M1PLUS
+        if (!ended && shaping(&s->stereo)) s->ending = 0;
+#endif
+        leave(s);
+        if (xf.len && xf.owner == s->id) xf.ended = ended;
     }
     free(af->data);
     free(af->setup);

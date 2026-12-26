@@ -1280,6 +1280,7 @@ M1PLUS_NAV_STANDINS = {
     'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
     'setup.c': 'm1plus_setup.c',  # first-run Setup (2.0.0): it never opens
     'typing.c': 'm1plus_typing.c',  # a card input app's typing=1 (2.0.9): no socket, no keys
+    'sound_panel.c': 'm1plus_sound_panel.c',  # Centre + Return's DSP Panel (2.1.0): it never opens
     'startup_pick.c': 'm1plus_startup_pick.c',  # Startup Screen (2.0.0): no row, no GIF at boot
 }
 # No V2.3 hooks or live callers for these new Q2 features yet.

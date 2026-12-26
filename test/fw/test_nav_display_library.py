@@ -600,12 +600,13 @@ def test_key_tone_under_a_closed_second_controls_writes_and_shows_nothing_freed(
 FIXED = ['Favourites', 'Shuffle', 'Rated Albums', 'Rated Artists', 'Playlists', 'Artists', 'Albums', 'Games', 'Podcasts', 'Audiobooks', 'Sleep Timer', 'None']
 
 
-@pytest.mark.parametrize('saved, app, picked', [(None, b'', 'Quick Settings'), (15, b'', 'System Settings'),
-                                              (17, b'', 'EQ Presets'), (18, b'', 'Cycle Crossfeed'),
-                                              (19, b'', 'Toggle Surround'),
+@pytest.mark.parametrize('saved, app, picked', [(None, b'', 'None'), (14, b'', 'Quick Settings'),
+                                              (15, b'', 'System Settings'),
+                                              (22, b'', 'DSP Panel'), (17, b'', 'EQ Presets'), (18, b'', 'Cycle Crossfeed'),
+                                              (19, b'', 'Toggle Surround'), (20, b'', 'Toggle Smart Width'), (21, b'', 'Cycle Dynamics'),
                                               (16, b'', 'Playback Settings'), (7, b'', 'Playlists'),
-                                              (11, b'', 'None'), (0, b'snake', 'Snake'), (10, b'', 'Quick Settings'),
-                                              (0, b'../alpha', 'Quick Settings'), (99, b'', 'Quick Settings')])
+                                              (11, b'', 'None'), (0, b'snake', 'Snake'), (10, b'', 'None'),
+                                              (0, b'../alpha', 'None'), (99, b'', 'None')])
 def test_centre_return_shares_shortcut_choices_and_keeps_its_own_selection(fw, saved, app, picked):
     ui = Ui(fw)
     card(fw, alpha=b'name=alpha\nrow=library\n', snake=b'name=Snake\ngame=1\n', hidden=b'name=Secret\nhidden=1\n')
@@ -613,16 +614,16 @@ def test_centre_return_shares_shortcut_choices_and_keeps_its_own_selection(fw, s
     settings, page = Settings(fw, ui), Display(fw, ui)
     ui.click(button_of(settings.view, 'Controls'))
     ui.click(button_of(page.view(), 'Shortcut Gesture'))
-    names = ['Quick Settings', 'System Settings', 'Playback Settings', 'EQ Presets', 'Cycle Crossfeed',
-             'Toggle Surround'] + FIXED + ['alpha', 'Snake']
+    names = ['Quick Settings', 'System Settings', 'Playback Settings', 'DSP Panel', 'EQ Presets', 'Cycle Crossfeed',
+             'Toggle Surround', 'Toggle Smart Width', 'Cycle Dynamics'] + FIXED + ['alpha', 'Snake']
     assert page.title() == 'Centre+Return'
     assert picks(page.view()) == [(n, 'select' if n == picked else 'unselect') for n in names]
     assert fw.fn('shortcut', C.c_int)() == 2
 
 
 @pytest.mark.parametrize('pick, value, app', [('Quick Settings', 14, None), ('System Settings', 15, None),
-                                               ('EQ Presets', 17, None), ('Cycle Crossfeed', 18, None),
-                                               ('Toggle Surround', 19, None),
+                                               ('DSP Panel', 22, None), ('EQ Presets', 17, None), ('Cycle Crossfeed', 18, None),
+                                               ('Toggle Surround', 19, None), ('Toggle Smart Width', 20, None), ('Cycle Dynamics', 21, None),
                                                ('Playback Settings', 16, None), ('Sleep Timer', 13, None),
                                                ('None', 11, None), ('Snake', 0, b'snake')])
 def test_centre_return_saves_the_chosen_destination_or_app_id(fw, pick, value, app):
@@ -649,7 +650,7 @@ def test_centre_return_stays_in_the_picker_if_the_card_app_choice_cannot_be_save
     fw.mock('toolsWriteConfig', lambda *_: -1)
     ui.click(button_of(page.view(), 'alpha'))
     assert not fw.calls('navigator_back') and not writes(fw)
-    assert picks(page.view())[0] == ('Quick Settings', 'select')
+    assert ('None', 'select') in picks(page.view())
 
 
 def shortcut_page(fw, ui, row='Shortcut', **config):
@@ -2000,6 +2001,7 @@ def test_from_a_theme_sharing_its_settings_the_line_is_saved_all_the_same(fw, st
                                         ((b'home mark none', b'home full'), [('HOME', 1)]), ((b'home mark dot',), []),
                                         ((b'playing left', b'playing centred 1.x'), [('NPCENTRED', 2)]),
                                         ((b'playing centred', b'playing lock left'), [('NPCENTRED', 1)]),
+                                        ((b'playing centred', b'playing bar off'), [('NPCENTRED', 1)]),
                                         ((b'playing centred', b'playing icons keep', b'playing slide 0 0 375 201'), [('NPCENTRED', 1)]),
                                         ((b'playing lock centred', b'playing left'), [('NPCENTRED', 0)]),
                                         ((b'playing lock centred',), []),

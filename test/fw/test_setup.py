@@ -26,8 +26,8 @@ FROM_1X = {'Q2POD_RESUME': '1', 'Q2POD_CHARGELIMIT': '1', 'PLAYSET_ARTISTTYPE': 
 # The Tips screen's rows in order, each caption over its line (setup.c tips)
 TIPS = [('Hold Play/Pause', 'Options for a song, album or playlist.'),
         ('Hold Return', 'Opens Now Playing. Hold it again to go back.'),
-        ('Press and release Centre + Return', 'Opens or closes Quick Settings by default.'),
-        ('Controls → Shortcut Gesture', 'Choose what Centre + Return does.'),
+        ('Controls → Shortcut Gesture', 'Set a shortcut for Centre + Return.'),
+        ('Press and release Centre + Return', 'Runs your shortcut. Off by default.'),
         ('Hold the heart', 'On Now Playing: rate the song, 0 to 5 hearts.'),
         ('Highlight Library on Home', 'Hold Play/Pause to open Update Library.'),
         ('Shortcut or Pinned App on Home', 'Highlight it and hold Play/Pause to change it.'),
@@ -1375,7 +1375,8 @@ def test_show_both_ends_round_trips_and_older_backups_restore_the_default(saved,
     assert b'TITLEENDS' not in files[CONFIG] and classic in files[CONFIG]
 
 
-@pytest.mark.parametrize('key', [b'KBRUSSIAN', b'KBFULL', b'KBWHEEL', b'KBLAYOUT', b'STEREOWIDTH', b'SURROUND'])
+@pytest.mark.parametrize('key', [b'KBRUSSIAN', b'KBFULL', b'KBWHEEL', b'KBLAYOUT', b'STEREOWIDTH', b'SURROUND',
+                                 b'WIDTHMODE', b'DYNAMICS'])
 def test_keyboard_and_channel_settings_are_portable_and_older_backups_clear_them(saved, key):
     q, _ = saved
     files = q.flash.files
@@ -1391,6 +1392,26 @@ def test_keyboard_and_channel_settings_are_portable_and_older_backups_clear_them
     files[BACKUP] = old
     q.tap('Import Settings')
     assert key not in files[CONFIG] and b'TITLEENDS=1' in files[CONFIG].splitlines()
+
+
+@pytest.mark.parametrize('key', [b'WIDTHMODE', b'DYNAMICS'])
+def test_replacing_a_backup_warns_only_when_a_new_effect_needs_newer_firmware(saved, key):
+    q, _ = saved
+    files = q.flash.files
+    old = files[BACKUP]
+    prompts = []
+
+    def cancel(name, info, *_):
+        assert C.string_at(name).decode() == CONFIRM
+        prompts.append((C.string_at(info + 8), C.string_at(info + 0x208)))
+        return 0
+
+    q.fw.mock('navigator_to_with_context', cancel)
+    for value in (b'0', b'1'):
+        files[CONFIG] = PREFS.replace(b'[IPOD]', key + b'=' + value + b'\n[IPOD]')
+        q.tap('Export Settings')
+        assert files[BACKUP] == old
+    assert prompts == [(b'Replace the settings backup?', b''), (b'Replace backup?', b"Older versions can't import it.")]
 
 
 @pytest.mark.parametrize('choice', [b'0', b'21', b'35'])

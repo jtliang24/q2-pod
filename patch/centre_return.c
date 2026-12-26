@@ -3,27 +3,43 @@
 #include "navigation.h"
 
 /* CENTRERETURN stores these numbers. Append new choices. */
-enum { QUICK = SETTING_N_SHORTCUT, SYSTEM, PLAYBACK, PRESETS, CROSSFEED, SURROUND, TARGETS };
-static const char *const actions[] = { N_("Quick Settings"),    N_("System Settings"),
-                                       N_("Playback Settings"), N_("EQ Presets"),
-                                       N_("Cycle Crossfeed"),   N_("Toggle Surround") };
+enum {
+    QUICK = SETTING_N_SHORTCUT,
+    SYSTEM,
+    PLAYBACK,
+    PRESETS,
+    CROSSFEED,
+    SURROUND,
+    WIDTH_MODE,
+    DYNAMICS,
+    SOUND_PANEL,
+    TARGETS
+};
+static const char *const actions[] = { N_("Quick Settings"),     N_("System Settings"),
+                                       N_("Playback Settings"),  N_("EQ Presets"),
+                                       N_("Cycle Crossfeed"),    N_("Toggle Surround"),
+                                       N_("Toggle Smart Width"), N_("Cycle Dynamics") };
 static char app[16] __attribute__((section(".scratch")));
 
 int centre_return_target(void) {
-    int s = config_value("Q2POD", "CENTRERETURN", TARGETS, QUICK);
+    int s = config_value("Q2POD", "CENTRERETURN", TARGETS, SHORTCUT_NONE);
     if (s == SHORTCUT_APP) {
         char id[256] = "";
         toolsReadConfig("/mnt/data/config.ini", "Q2POD", "CENTRERETURN_APP", id, "");
-        if (!valid_id(id)) return QUICK;
+        if (!valid_id(id)) return SHORTCUT_NONE;
         tk_snprintf(app, sizeof app, "%s", id);
     } else if (s < QUICK && !shortcut_names[s])
-        return QUICK;
+        return SHORTCUT_NONE;
     return s;
 }
 
 int centre_return_rows(widget_t *view, int (*press)(void *, event_t *), const char **chosen) {
     int s = centre_return_target();
-    for (int i = QUICK; i < TARGETS; ++i) pick_row(view, s == i, tr(actions[i - QUICK]), press, i);
+    for (int i = QUICK; i < SOUND_PANEL; ++i) {
+        /* First among the sound shortcuts, last in config.ini so the IDs stay put. */
+        if (i == PRESETS) pick_row(view, s == SOUND_PANEL, tr("DSP Panel"), press, SOUND_PANEL);
+        pick_row(view, s == i, tr(actions[i - QUICK]), press, i);
+    }
     *chosen = app;
     return s;
 }
@@ -46,11 +62,15 @@ void centre_return_open(widget_t *top, int target) {
         if (tk_strcmp(page, "sysset_page")) navigator_to("systemset/sysset_page");
     } else if (target == PLAYBACK) {
         if (tk_strcmp(page, "playset_page")) navigator_to("playset/playset_page");
-    } else if (target == PRESETS)
+    } else if (target == SOUND_PANEL)
+        sound_panel_open(top);
+    else if (target == PRESETS)
         peq_presets(top);
-    else if (target == CROSSFEED || target == SURROUND)
-        channel_shortcut(top, target == CROSSFEED ? POD_CROSSFEED : POD_SURROUND);
-    else {
+    else if (target >= CROSSFEED && target < SOUND_PANEL) {
+        static const unsigned char channel[] = { POD_CROSSFEED, POD_SURROUND, POD_WIDTH_MODE,
+                                                 POD_DYNAMICS };
+        channel_shortcut(top, channel[target - CROSSFEED]);
+    } else {
         /* These pages keep their class in one static word each. A second copy changes it, and the
          * first, back on top, acts on the second's list under its own rows. So an open copy
          * closes. */

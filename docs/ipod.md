@@ -363,9 +363,9 @@ place, keeping its inode metadata. The build fails if an input's hash or format 
 output is not 40-pixel 8-bit RGBA with the same transparency; the manifest records both hashes
 and the ImageMagick version under `changed_assets` and `tools`. `test/build.py` checks the
 packaged bytes, the sizes, and that each icon's average colour on black and on the Graphite
-selection grey matches the stock icon's, and that Minimal's runtime grey is neutral on black. Other 52-pixel images that land in settings rows, such as
-Streaming's Tidal logo (`list_tidal`, which the folder root may also use) and the card app rows'
-build-added icon (`stream_app`), keep their bytes and still scale down. A
+selection grey matches the stock icon's, and that Minimal's runtime grey is neutral on black.
+Streaming uses a 40-pixel copy (`stream_tidal`) for TIDAL and Tidal Downloads, like its other
+built-in row icons. Folder keeps the original 52-pixel `list_tidal`. A
 source app's Now Playing page uses Now Playing's layout (`NP_*`), rounded art included. The recolouring of accent-red artwork
 (`ringnav_image_add`) works on the decoded bitmap, so it applies at either size.
 
@@ -378,11 +378,19 @@ settings slider and custom volume overlay retain their layouts.
 
 ## Quick settings
 
-**Centre + Return** opens Quick Settings by default. In **System settings → Controls → Shortcut Gesture**
-you can assign one action instead. **EQ Presets** opens Simple's preset list. Pick one to apply it and
+**Centre + Return** is off by default. In **System settings → Controls → Shortcut Gesture**
+you can assign one action. **DSP Panel** opens a pop-up above your current screen. Tap a
+control or turn the wheel and press Centre. The wheel starts on **EQ** at the top and moves
+clockwise to **Smart Width**, **Dynamics** and **Surround**. With EQ selected, press Centre to switch
+EQ off or on. Hold Centre or touch and hold **EQ** to pick a preset. Press Return or
+Centre + Return, tap × or tap outside to close the panel. It also closes after five idle seconds.
+
+You can also choose a single action. **EQ Presets** opens Simple's preset list. Pick one to apply it and
 return, or press Return to cancel. **Cycle Crossfeed** steps through Off, Low, Medium and High.
 **Toggle Surround** switches Realistic Surround on or off. A paused effect resumes at its previous
-setting on the first press. The result appears briefly on the current page.
+setting on the first press. **Toggle Smart Width** turns it on or off, keeping the
+Stereo Width percentage. **Cycle Dynamics** steps through Off, Low and High. The result appears briefly
+on the current page.
 
 The pull-down (`dialog/statusbar_dialog.bin`) covers the whole screen when open. Under Minimal its eight 60-pixel
 controls keep their four columns in two rows from y 20. Every label is the stock 16-pixel white

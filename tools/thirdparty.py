@@ -429,13 +429,48 @@ WPA_RECONNECT = {
 }
 
 
+# WPA3-only networks (docs/internals.md#wi-fi-security). Demo knows no security name but WPA-PSK, so SAE is
+# added to its networks here, whichever of key_mgmt and psk it sends first; a raw hexadecimal psk can't do SAE.
+# The file keeps saying WPA-PSK: demo reads a saved password only beside exactly that, and sends a network
+# saved as SAE back as an open one. SAE, and the management frame protection it needs, is used only where the
+# network offers no WPA2-PSK, so every other join is as it was.
+WPA_WPA3 = {
+    'config.c': ('\tssid->was_recently_reconfigured = true;\n', """\tssid->was_recently_reconfigured = true;
+	if (ssid->passphrase && (ssid->key_mgmt & WPA_KEY_MGMT_PSK))
+		ssid->key_mgmt |= WPA_KEY_MGMT_SAE;
+"""),
+    'config_file.c': ('\tvalue = wpa_config_get(ssid, "key_mgmt");\n', """\tint key_mgmt = ssid->key_mgmt;
+	if (ssid->passphrase && (key_mgmt & WPA_KEY_MGMT_SAE))
+		ssid->key_mgmt = (key_mgmt & ~WPA_KEY_MGMT_SAE) | WPA_KEY_MGMT_PSK;
+	value = wpa_config_get(ssid, "key_mgmt");
+	ssid->key_mgmt = key_mgmt;
+"""),
+    'events.c': ('\t\tif ((ie.capabilities & WPA_CAPABILITY_MFPR) &&\n', """\t\tif ((ie.capabilities & WPA_CAPABILITY_MFPR) &&
+		    !(ssid->ieee80211w == MGMT_FRAME_PROTECTION_DEFAULT &&
+		      (ie.key_mgmt & ssid->key_mgmt & WPA_KEY_MGMT_SAE)) &&
+"""),
+    'wpa_supplicant.c': ("""\t} else if (sel & WPA_KEY_MGMT_SAE) {
+		wpa_s->key_mgmt = WPA_KEY_MGMT_SAE;
+""", """\t} else if ((sel & WPA_KEY_MGMT_SAE) && !(sel & WPA_KEY_MGMT_PSK)) {
+		wpa_s->key_mgmt = WPA_KEY_MGMT_SAE;
+		if (ssid->ieee80211w == MGMT_FRAME_PROTECTION_DEFAULT &&
+		    wpas_get_ssid_pmf(wpa_s, ssid) == NO_MGMT_FRAME_PROTECTION)
+			ssid->ieee80211w = MGMT_FRAME_PROTECTION_OPTIONAL;
+"""),
+    # The RTL8733BS driver runs SAE through external auth without necessarily advertising it.
+    '../src/drivers/driver_nl80211_capa.c': ('\tif (flags & NL80211_FEATURE_SAE)\n\t\tcapa->flags |= WPA_DRIVER_FLAGS_SAE;\n',
+                                             '\tcapa->flags |= WPA_DRIVER_FLAGS_SAE;\n'),
+}
+
+
 def build_wpa_supplicant(src, stage, env, log):
     d = src/'wpa_supplicant'
-    for file, (old, new) in WPA_RECONNECT.items():
-        source = (d/file).read_text()
-        if source.count(old) != 1:
-            sys.exit(f'thirdparty: unexpected wpa_supplicant/{file} for Smart Wi-Fi')
-        (d/file).write_text(source.replace(old, new))
+    for label, patches in (('Smart Wi-Fi', WPA_RECONNECT), ('WPA3 joins', WPA_WPA3)):
+        for file, (old, new) in patches.items():
+            source = (d/file).read_text()
+            if source.count(old) != 1:
+                sys.exit(f'thirdparty: unexpected wpa_supplicant/{file} for {label}')
+            (d/file).write_text(source.replace(old, new))
     ssl, nl = env.deps['openssl'], env.deps['libnl']
     (d/'.config').write_text(WPA_CONFIG + f'CFLAGS += -I{ssl}/usr/include -I{nl}/usr/include/libnl3\n'
                              f'LIBS += -L{ssl}/usr/lib -L{nl}/usr/lib\n')
