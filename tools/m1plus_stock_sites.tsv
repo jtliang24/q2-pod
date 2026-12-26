@@ -109,6 +109,8 @@ demo	0x4d7ea8	0x4	get_screensaver_image	the only call to access, after "screensa
 demo	0x4d8f30	0x4	config_mplayer	`lw $gp, 0x10($sp)` (1st of 9 such), before the only call to set_equalizer_value; patch/m1plus_offsets.inc INITCONFIG_SPEED_RET
 demo	0x4d8fa4	0x4	config_mplayer	`lw $gp, 0x10($sp)` (8th of 9 such), before the only call to mclGetDsdMode; patch/m1plus_offsets.inc INITCONFIG_MODE_RET
 demo	0x4d92b8	0x4	format_sdcard	`addiu $5, $5, -0x10d4, forming "mount %s /mnt/mmc"`, the delay slot of the only call to sprintf, after "touch  /tmp/mmc_add"; tools/m1plus.py FORMAT_MOUNT_M1PLUS
+demo	0x4d9f78	0x4	getsidebarbyoffset	the only call to deque_at, after "*ABCDEFGHIJKLMNOPQRSTUVWXYZ#"; tools/m1plus.py CALL_SITES
+demo	0x4d9f80	0x4	getsidebarbyoffset	`lb $3, 0x54($2)`, after "*ABCDEFGHIJKLMNOPQRSTUVWXYZ#"; patch/m1plus_offsets.inc REC_INITIAL, tools/m1plus.py CALL_SITES
 demo	0x4dd9dc	0x4	albumcoverinfo_init	the load of $25 for the only call to _deque_push_back; tools/m1plus.py COVER_PUSH
 demo	0x4dd9e8	0x4	albumcoverinfo_init	the only call to _deque_push_back; tools/m1plus.py COVER_PUSH
 demo	0x4ddd20	0x4	parse_albumcovertask_thd	the only call to usleep, after "/mnt/mmc/.downpic/fd_%s.jpg"; tools/m1plus.py CALL_SITES
