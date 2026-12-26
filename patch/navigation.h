@@ -297,7 +297,7 @@ typedef struct {
     unsigned art_n;
     int charge_once;
     unsigned charge_unplugs; /* USB disconnect count when Full Charge Once was chosen */
-    int private_session;     /* Skip new scrobbles until switched off or the player restarts. */
+    int private_session;     /* Skip play counts and scrobbles until switched off or restarted. */
 #if M1PLUS
     void *
         lock_win; /* the lock window while it is open: Light Mode leaves it dark (ipod_lock_dark) */
@@ -363,6 +363,7 @@ void scrobble_pair(char *key, char *secret);
 int lastfm_link(void *ctx, event_t *event);
 extern void *coverflow_tracks(widget_t *page);
 extern void *coverflow_album(widget_t *page);
+extern int coverflow_random_album(int pick);
 extern const unsigned char *coverflow_sorts(unsigned *n, int *now);
 extern void coverflow_sort_pick(int sort, void *r);
 extern const char *sort_text(int sort);
@@ -676,6 +677,7 @@ void bar_title(widget_t *bar, widget_t *top);
 int home_hold_row(widget_t *row);
 int home_menu(widget_t *top); /* Home's page in front (navigation.c) */
 int coverflow_home_main(void);
+int coverflow_home_apps(int target);
 int coverflow_home_settings(widget_t *win);
 const char *coverflow_home_title(void); /* Home's title (coverflow_home.c) */
 void slider_fill(widget_t *slider, unsigned color);
@@ -756,7 +758,7 @@ int setting(int i);
 int shortcut(void);
 const char *shortcut_app(void);
 const char *pinned_app(void);
-void pinned_set(const char *id);
+int pinned_set(int target, const char *id);
 extern const char *const shortcut_names[];
 void shortcut_set(int v, const char *id);
 int shortcut_open(int s, const char *id, void *ctx, event_t *event);
@@ -878,6 +880,7 @@ int card_rules_used(void);
 int card_dots_moved(void);
 int card_dots_hidden(void);
 int card_volume_px(void);
+int card_volume_beside(void);
 void card_rules_lyrics(void);
 int card_rule_px(widget_t *w, int def);
 void card_rules_grow(widget_t *row, int add);
@@ -1143,6 +1146,10 @@ extern widget_t *kb_wheel_win, *kb_focus; /* kb_cursor.c: only with Wheel Typing
 void kb_wheel_key(unsigned key);
 void kb_wheel_exit(void);
 void kb_wheel_paint(widget_t *w, canvas_t *canvas);
+widget_t *kb_edit(void);
+void kb_move_cursor(widget_t *edit, int at);
+void kb_end_composition(void);
+void typing_closed(widget_t *kb); /* typing.c */
 int kb_hangul_click(widget_t *w);
 int hangul_step(int prev, int key, int out[2]);
 void kb_open(widget_t *win);
@@ -1218,6 +1225,7 @@ static inline unsigned listen_path(const char *path, int cue) {
     return key | !key;
 }
 unsigned listen_key(void *r) __attribute__((pure));
+void private_listen(void);
 int plays_load(unsigned *fails);
 char *scrobble_tag(char *o, char *end, const char *s);
 int spot_at(unsigned key);
@@ -1265,6 +1273,7 @@ char *svc_find(char *hide, int i);
 void svc_hidden(char *s);
 int stream_config(void *ctx, event_t *event);
 int pod_click(void *ctx, event_t *event);
+void channel_shortcut(widget_t *top, int i);
 void pod_label(widget_t *label, int i);
 void pod_text(int i); /* a pod row's label written again, if it is still there */
 int theme_setup(int t);

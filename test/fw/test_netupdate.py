@@ -822,7 +822,8 @@ def test_a_card_app_goes_whole_with_its_list_and_tag(fw):
                                            (b'Music', None), (b'bar', None), (b'foo', None), (b'foo-../x', None),
                                            (b'foo-bar', None),  # foo-bar: a listed app's folder
                                            (b"foo-a';touch x;'", None), (b'foo-$(reboot)', None), (b'foo-`reboot`', None),
-                                           (b'foo-a b', None), (b'foo-' + b'a' * 12, None)])  # a shell's own bytes; 16 long
+                                           (b'foo-a b', None), (b'foo-' + b'a' * 12, None),  # a shell's own bytes; 16 long
+                                           (b'foobar', None), (b'bar-saves', None)])  # no name of this app's
 @pytest.mark.hostile('netupdate.c:remove_extra')
 def test_removes_takes_one_folder_of_the_app_s_own_with_it(fw, removes, gone):
     apps(fw, b'me/foo', b'me/foo-bar')
@@ -843,6 +844,21 @@ def test_a_file_two_apps_list_stays_and_q2_pods_own_folder_is_never_deleted_whol
     remove(fw, 1)
     assert (b'/mnt/mmc/.rockbox/wps/b',) in card.of('unlink') and (b'/mnt/mmc/.rockbox/fonts/a.fnt',) not in card.of('unlink')
     assert not [c for c in card.of('system') if c[0].startswith(b'rm')]
+
+
+@pytest.mark.parametrize('unread', [b'rockbox', b'themes'])
+def test_a_list_that_can_t_be_read_removes_no_file_and_keeps_its_row(fw, unread):
+    """The app's own list, or that of the app it shares its folder with: which files are whose isn't known."""
+    apps(fw, b'x/q2-rockbox', b'x/q2-rockbox-themes')
+    files = {b'/mnt/mmc/.q2/store/apps/rockbox.files': b'.rockbox/rockbox\n.rockbox/fonts/a.fnt\n',
+             b'/mnt/mmc/.q2/store/apps/themes.files': b'.rockbox/fonts/a.fnt\n', b'/mnt/mmc/.q2/store/apps/rockbox.tag': b'2.0',
+             b'/mnt/mmc/.rockbox/fonts/a.fnt': b'font', b'/mnt/mmc/.rockbox/rockbox': b'bin'}
+    card = Card(fw, files)
+    broken = b'/mnt/mmc/.q2/store/apps/%s.files' % unread
+    fw.mock('fw_fread', lambda buf, size, n, f, *_: 0 if card.names[f] == broken else card_fread(card, buf, size, n, f))
+    assert fw.fn('shelf_remove', C.c_int, C.c_int)(0) == SH_CARD
+    kept = {k: v for k, v in files.items() if k != b'/mnt/mmc/.rockbox/rockbox'}  # the binary goes first, always
+    assert {k: card.files.get(k) for k in kept} == kept
 
 
 def test_empty_folders_go_up_to_the_cards_root_and_no_further(fw):
@@ -1272,6 +1288,7 @@ def test_a_download_follows_redirects_to_its_file_and_verifies(fw):
     assert fetch(fw, file=7)[0] == 0
     assert net.opts[52] == 1 and net.opts[10001] == 7 and net.opts[64] == 1 and net.opts[81] == 2
     assert net.opts[78] == 15 and 13 not in net.opts  # no TIMEOUT: an update.tar takes as long as it takes
+    assert (net.opts[19], net.opts[20]) == (1024, 30)  # LOW_SPEED_LIMIT, LOW_SPEED_TIME: one that stalls ends
 
 
 def test_a_download_carried_on_asks_from_its_byte_and_a_new_one_asks_for_no_range(fw):
@@ -1901,6 +1918,40 @@ def test_a_job_that_can_t_start_at_its_turn_takes_the_rest_of_the_queue_with_it(
     install_ends(p)
     assert p.sh.job == 0 and waiting(p) == [] and p.toasts.count("Can't start the download") == 1
     assert [p.label(r) for r in (2, 3)] == ['Install', 'Install']
+
+
+def test_a_check_begun_during_an_install_s_toast_ends_the_queue_its_new_list_would_mix_up(fw):
+    """The apps waiting are kept by their places in the list, which the check replaces: none starts, or another app than the
+    one pressed would be installed."""
+    p = Page(fw, b'me/a', b'me/b', b'me/c')
+    p.click(1)
+    p.click(2)
+    assert waiting(p) == [1]
+
+    def toast(path, info, *_):
+        p.toasts.append(C.string_at(info + 8).decode())
+        if len(p.toasts) == 1:
+            p.click(0)  # Check for Updates, in the toast's own loop
+    fw.mock('navigator_to_with_context', toast)
+    install_ends(p)
+    assert p.sh.job == JOB_CHECK and waiting(p) == [1]  # b waits behind the check
+    p.sh.next = p.table
+    p.sh.next[1], p.sh.next[2] = p.table[2], p.table[1]  # GitHub's list has c before b now
+    p.sh.n, p.sh.running, p.sh.result = 3, 0, SH_OK
+    fw.fn('netupdate__sh_wait', C.c_int, C.c_void_p)(None)
+    assert p.table[1].id == b'c' and waiting(p) == [] and p.sh.job == 0
+
+
+def test_the_page_closed_during_a_check_is_not_touched_at_its_end(fw):
+    view = block(fw, size=0x200)
+    fw.mock('scroll_view_create', lambda *_: view)
+    s = Store(fw, Disk(fw))
+    s.net = store_net(fw)
+    assert s.sh.view == view and s.sh.job == JOB_CHECK
+    s.close()
+    asked = []
+    fw.mock('widget_get_prop_int', lambda w, k, d, *_: asked.append(w) or d)
+    assert s.run() == 0 and view not in asked and not s.sh.view
 
 
 def test_the_next_check_isnt_check_for_updates_unless_pressed_again(fw):
@@ -3800,6 +3851,22 @@ def test_failed_shared_file_removal_stops_before_the_parent_app(fw):
     assert {k: card.files[k] for k in before} == before
 
 
+def test_rockbox_stays_while_one_of_its_themes_files_can_t_go(fw):
+    """docs/internals.md: removing Rockbox stops if its themes could not be removed first."""
+    before = {SOURCES: b'x/q2-rockbox Rockbox\nx/q2-rockbox-themes Rockbox Themes\n',
+              b'/mnt/mmc/.rockbox/rockbox': b'bin', b'/mnt/mmc/.rockbox/wps/a.wps': b'wps',
+              b'/mnt/mmc/.q2/store/apps/rockbox.files': b'.rockbox/rockbox\n', b'/mnt/mmc/.q2/store/apps/rockbox.tag': b'2.0',
+              b'/mnt/mmc/.q2/store/apps/themes.files': b'.rockbox/wps/a.wps\n', b'/mnt/mmc/.q2/store/apps/themes.tag': b'2.0'}
+    card = Disk(fw, before)
+    s = Store(fw, card, wifi=0)
+    fw.mock('fw_unlink', lambda p, *_: -1 if C.string_at(p).endswith(b'.wps') else card.files.pop(C.string_at(p), None) and 0)
+    s.click(1)
+    s.click(1)
+    s.run()
+    assert s.toasts[-1] == "Can't write to the card" and s.labels() == ['Installed', 'Installed']
+    assert {k: card.files.get(k) for k in before} == before
+
+
 def test_the_themes_come_with_rockbox_and_go_before_it(fw):
     card = Disk(fw, {SOURCES: b'x/q2-rockbox Rockbox\nx/q2-rockbox-themes Rockbox Themes\n',
                      b'/mnt/mmc/.rockbox/rockbox': b'bin', b'/mnt/mmc/.rockbox/fonts/a.fnt': b'font',
@@ -3835,6 +3902,23 @@ def test_another_app_s_remove_leaves_rockbox_and_its_themes(fw):
     assert s.run() == 0 and s.toasts[-1] == 'Foo removed' and FOO_APP not in card.files
     assert {path: card.files.get(path) for path in rockbox} == rockbox  # the themes go with Rockbox alone
     assert s.labels() == ['Install', 'Installed', 'Installed']
+
+
+def test_removing_an_ordinary_app_leaves_the_language_in_use(fw):
+    """docs/internals.md: only a Remove of an app with lang=1 deletes the copies the menus are drawn from."""
+    Config(fw, LANG=b'de')
+    copies = {b'/mnt/data/q2-lang-de.tsv': b'#', b'/mnt/data/q2-font.ttf': b'ttf'}
+    pack = {b'/mnt/mmc/.german/q2-german': b'bin', b'/mnt/mmc/.german/q2app': b'name=German\nlang=1\n'}
+    tags = {b'/mnt/mmc/.q2/store/apps/%s.tag' % a: b'2.0' for a in (b'foo', b'german')}
+    card = Disk(fw, {SOURCES: b'me/q2-foo Foo\nme/q2-german German\n', FOO_APP: b'bin', **pack, **tags, **copies})
+    s = Store(fw, card, wifi=0)
+    s.click(1)
+    s.click(1)
+    assert s.run() == 0 and s.toasts[-1] == 'Foo removed' and FOO_APP not in card.files
+    assert {k: card.files.get(k) for k in copies} == copies
+    s.click(2)
+    s.click(2)
+    assert s.run() == 0 and s.toasts[-1] == 'German removed' and not copies.keys() & card.files.keys()
 
 
 def test_the_themes_pressed_once_rockbox_left_the_card_ask_for_it(fw):
@@ -4398,6 +4482,9 @@ def test_the_language_pack_is_the_lists_entry_under_languages_installed_as_an_ap
     s.close()
     assert stage(1) == 'Checking…'.encode() and s.sh.job == JOB_LANG and s.sh.app == -1
     assert s.run() == 0 and s.toasts[-1] == 'Languages is ready in System settings' and stage() is None
+    # Setup can be the first use of a card. Create each parent before staging the download.
+    folders = [row[1] for row in card.log if row[0] == 'mkdir']
+    assert folders.index(b'/mnt/mmc/.q2') < folders.index(b'/mnt/mmc/.q2/store') < folders.index(STAGING.encode())
     assert card.files[b'/mnt/mmc/.langs/lang/de.tsv'] == b'# Deutsch\n' and card.files[b'/mnt/mmc/.q2/store/apps/langs.tag'] == b'2.0'
     assert s.net.urls.count(LIST_URL) == 1  # the list fetched once, for the entry and the install
     table = (App * SH_MAX).in_dll(fw.lib, 'shelf_apps')
@@ -5444,6 +5531,20 @@ def test_a_theme_update_replaces_its_folder_whole(fw):
     assert {k: v for k, v in s.card.files.items() if b'/.q2/themes/' in k} == {
         CHALK: theme_txt(), b'/mnt/mmc/.q2/themes/chalk/LICENSE.txt': b'MIT'}
     assert not [k for k in s.card.files if b'staging' in k]
+
+
+def test_a_theme_takes_one_update_after_another(fw):
+    """docs/internals.md: an install leaves an old folder still in staging alone, so each update clears its own."""
+    s = theme_store(fw, {CHALK: theme_txt(b'1')})
+    for version in (b'2', b'3'):
+        s.net.replies[THEMES_URL] = (0, 200, None, b'chalk  %s  1  Chalk\n' % version)
+        s.net.replies[TH_GET] = (0, 200, None, theme_zip(files={'Q2Pod/themes/chalk/theme.txt': theme_txt(version)}))
+        s.seconds += 3600
+        s.online_click(0)  # Check for Updates
+        assert s.run() == 0 and s.labels() == ['Update']
+        s.online_click(1)
+        assert s.run() == 0 and s.toasts[-1] == 'Chalk is ready in Appearance' and s.labels() == ['Installed']
+        assert s.card.files[CHALK] == theme_txt(version) and not [k for k in s.card.files if b'theme-old' in k]
 
 
 def test_a_theme_of_formats_eight_files_installs(fw):

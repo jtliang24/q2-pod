@@ -130,7 +130,7 @@
     "more fav now fieldtext wake audio2 dim gameview eq screen volume wifi network bar switch "    \
     "playkept playing takeover player input needs bt seen secrets places wifiplay wifihold "       \
     "source nowplaying "                                                                           \
-    "covers cjkcustom coverat options playernow"
+    "covers cjkcustom coverat options playernow typing"
 #endif
 #define ADDON_SECTIONS 8  /* sections an app's first page may have */
 #define SWIPE_CLAIM_PX 24 /* a sideways move this far, twice as far as up or down, is a swipe's */
@@ -177,6 +177,7 @@ typedef struct {
     int wifi_hold; /* .state's wifi_hold=1: hold Smart Wi-Fi on while running */
     int source;    /* q2app's source=1: Now Playing's source when it plays (source.c) */
     int seek;      /* q2app's seek=1: its Now Playing scrubs, sending S and the ms (source.c) */
+    int typing;    /* q2app's typing=1: keys for the open keyboard (typing.c) */
 } app_t;
 enum { ROW_STREAMING, ROW_GAMES, ROW_LIBRARY, ROW_NETWORK }; /* as addon_scan's rows[] names them */
 
@@ -290,6 +291,7 @@ static void slots_read(void) {
         a->view = number(raw, "gameview") == 1;
         a->hidden = number(raw, "hidden") == 1;
         a->root = number(raw, "root") == 1;
+        a->typing = a->root && number(raw, "typing") == 1;
         a->takeover = number(raw, "takeover") == 1;
         a->player = number(raw, "player") == 1;
         a->source = number(raw, "source") == 1;
@@ -1835,11 +1837,15 @@ void addon_poll(void) {
     addon_wifi_poll();
     addon_playing_poll();
     int player = 0; /* an app with player=1 launched or restarting: the state is kept */
-    for (int i = 0; i < ap.n; ++i)
+    int typing = 0;
+    for (int i = 0; i < ap.n; ++i) {
+        if (ap.a[i].typing && ap.a[i].launched) typing = 1;
         if (ap.a[i].player && (ap.a[i].launched || ap.a[i].restart)) {
             player = 1;
             if (ap.a[i].launched) addon_player_ask(i, ap.a[i].id);
         }
+    }
+    typing_poll(typing);
     addon_player_poll(player);
     /* the status bar picks its icon as it paints (bar_sync): an app starting, stopping or changing
      * its bar= repaints nothing else, so the bar is repainted when the icon changes */
@@ -3373,6 +3379,24 @@ static int row_press(int row, void *ctx) {
  * link; holding the row as Streaming's (smart_hold) would cost every open up to SMART_CONNECT_MS
  * wherever there is no network. A q2app key for the wait, if an app ever needs the link first. */
 int addon_lib_open(void *ctx, event_t *event) { return row_press(ROW_LIBRARY, ctx); }
+
+/* Home's left list can survive a scan that reorders the card. Keep each click on the same
+ * slot, as Streaming does, but launch immediately as on the Library's Apps and Games pages. */
+static int home_press(void *ctx, event_t *event) {
+    int slot = (int)(long)ctx;
+    if (addon_slot_id(slot)) press(slot);
+    return 0;
+}
+void addon_home_rows(widget_t *view, int games) {
+    int row = games ? ROW_GAMES : ROW_LIBRARY;
+    int n = games ? addon_games() : addon_libs();
+    if (!n) library_row(view, "stream_app", 0, 0, games ? tr("No games") : tr("No apps"), 0);
+    for (int k = 0; k < n; ++k) {
+        int slot = ap.rows[row][k];
+        app_t *a = &ap.a[slot];
+        library_row(view, a->icon, home_press, (void *)(long)slot, a->name, 0);
+    }
+}
 
 /* Library's Apps page: its apps' rows by name, Games' chooser's (games.c), "No apps" with none. Its
  * rows are built again when their count changes (addon_apps_sync). ponytail: a count, not the

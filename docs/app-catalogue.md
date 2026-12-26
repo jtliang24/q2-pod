@@ -126,7 +126,7 @@
   </tr>
   <tr valign="top">
     <td><b><a href="https://github.com/DiamondBond/q2-devices">Devices</a></b></td>
-    <td>An Xbox controller turns the wheel and presses the Q2's buttons, a Bluetooth remote plays, pauses and skips, and card games can read the whole controller. Pair it in <b>System settings → Wireless → Bluetooth</b>; it runs while Bluetooth is on.</td>
+    <td>Use a Bluetooth Classic or LE keyboard, remote or gamepad to control the Q2. A keyboard can also type in text fields on Q2 Pod 2.0.9 or later. Pair in <b>System settings → Wireless → Bluetooth</b>. Devices starts when Bluetooth is on. It runs as root to send button presses and text to the Q2 and to claim USB keyboards. For controller compatibility it temporarily disables Bluetooth enhanced retransmission (ERTM) and restores the previous setting on exit.</td>
     <td></td>
   </tr>
   <tr valign="top">
@@ -198,6 +198,11 @@
     <td><b><a href="https://github.com/causeburn/q2-pocket">Pocket</a></b></td>
     <td>Your Pocket Casts shows, Up Next and places on the Q2. Episodes download to the card with ads and sponsor reads cut out. You can turn that off for one show or all of them. Works without an account too: search for a show or add its feed.</td>
     <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/DiamondBond/q2-manga">Manga</a></b></td>
+    <td>Read manga while your music plays. Turn the wheel to follow panels or pages, bookmark a spot and pick up where you left off. Open CBZ, ZIP or image folders from the card, browse MangaDex or add a catalogue and save chapters offline. Open <b>Library → Apps → Manga</b>.</td>
+    <td><a href="https://github.com/DiamondBond/q2-manga#sources">Sources</a></td>
   </tr>
   <tr valign="top">
     <td><b><a href="https://github.com/DiamondBond/q2-langs">Languages</a></b></td>
@@ -367,8 +372,18 @@ Install these from the App Store's **Games** tab. Open Artemis from **Streaming*
     <td>Drop marbles into the jar and merge matching pairs, from Jellyfish up to Sunset. Turn the wheel to aim and press Centre to drop. Play/Pause shakes the jar once you earn a Shake. Your top five scores stay on the card.</td>
     <td></td>
   </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/q2-yoinktron">Yoink-o-Tron 9000</a></b></td>
+    <td>Grab the toy shown and drop it down the chute before time runs out. Turn the wheel to aim the claw, hold Centre to lower it and release to grab. Your high score and sound setting stay on the card until you remove the game.</td>
+    <td></td>
+  </tr>
+  <tr valign="top">
+    <td><b><a href="https://github.com/causeburn/q2-latte">Latte Problems</a></b></td>
+    <td>Run a café and serve each order before the customer walks out. Press Centre to time espresso shots, turn the wheel to steam milk and spend tips on upgrades. Set <b>Sound</b> to <b>Off</b> to keep your music playing. Removing the game deletes your saved progress.</td>
+    <td><a href="https://github.com/causeburn/q2-latte#how-to-play">Guide</a></td>
+  </tr>
 </table>
 
-**Controllers:** with [Devices](https://github.com/DiamondBond/q2-devices) from the Apps tab, an Xbox controller over Bluetooth turns the wheel and presses the buttons, in games too.
+With [Devices](https://github.com/DiamondBond/q2-devices) from the Apps tab, a Bluetooth gamepad turns the wheel and presses the buttons. Games can also read the controller’s sticks, triggers and buttons directly.
 
 [guide]: https://github.com/DiamondBond/q2-pod/releases/tag/guide

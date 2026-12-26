@@ -65,6 +65,25 @@ def test_the_record_is_written_whole_on_a_change(fw, mcl, records):
     assert look() == record('Playing', 0, 19500, title='02 Moment.flac', track=2)  # written again on Bluetooth's return
 
 
+def test_a_place_picked_while_paused_is_the_car_s_only_until_the_song_plays_on(fw):
+    """btmeta_seek: stock keeps the old second until Play, so the picked one stands in for it, and only till then."""
+    receiver, at = Receiver(fw), {'status': PAUSED, 'sec': 12}
+    fw.mock('mclGetPlayStatus', lambda *_: at['status'])
+    fw.mock('player_playtime_and_length', lambda s, t, *_: C.memmove(s, struct.pack('<i', at['sec']), 4)
+            and C.memmove(t, struct.pack('<i', 200), 4) and 0)
+
+    def told(ms=250, **change):
+        at.update(change)
+        sent = receiver.poll(ms)
+        return sent and [line for line in sent.decode().split('\n') if line.startswith(('status=', 'position='))]
+    assert told() == ['status=Paused', 'position=12000']
+    fw.fn('btmeta_seek', None, C.c_int)(60)
+    assert told() == ['status=Paused', 'position=60000']
+    assert told(status=PLAYING, sec=60) == ['status=Playing', 'position=60000']
+    assert [told(1000, sec=60 + s) for s in range(1, 31)] == [None] * 30  # playing on, as the car counts
+    assert told(sec=20) == ['status=Playing', 'position=20000']  # a jump of the player's own
+
+
 CAR, HOME = '1A:2B:3C:4D:5E:6F', 'AA:BB:CC:DD:EE:FF'
 
 
@@ -149,6 +168,23 @@ def test_hide_track_info_on_switch_seek_and_skip(fw, mcl, records, stock_status)
     assert b'title=Private\n' in r.poll(ms=1)
 
 
+def test_a_record_begun_for_the_last_headphones_is_not_written_for_the_ones_that_hide(fw):
+    """Bluetooth's own thread asks for a refresh as the link changes, whatever the UI's pass is doing."""
+    r = Receiver(fw, BTH1A2B3C4D5E6F=1)
+    links(fw, (3, HOME))
+
+    def changes(sec, total, *_):
+        C.c_int.from_address(total).value = 200
+        links(fw, (3, CAR))
+        fw.fn('btmeta_refresh', None)()
+        return 0
+    fw.mock('player_playtime_and_length', changes)
+    assert r.poll() is None
+    fw.mock('player_playtime_and_length', lambda sec, total, *_: C.memmove(total, struct.pack('<i', 200), 4) and 0)
+    record = r.poll(ms=1)  # the next pass, at once
+    assert record.startswith(b'status=Playing\ntitle=Q2 Pod\nartist=\n') and not named(record)
+
+
 def bluetooth_page(fw):
     from test_nav_painters import MINIMAL, settings_page
     ui, win, view, settings, build = settings_page(fw, MINIMAL, 'bluetooth_page', 'scroll_view_bluetooth', 7)
@@ -225,9 +261,73 @@ def test_the_row_turns_it_on_and_off_for_the_device_connected(fw):
     assert not any(ui.text(w) == 'Hide Track Info' for w in view.walk())
 
 
+@pytest.mark.parametrize('saved', [0, 1])
+def test_the_row_opens_as_saved_and_says_when_a_change_can_t_be(fw, saved):
+    from test_nav_painters import click, switch
+    ui, win, view = bluetooth_page(fw)
+    r, said = Receiver(fw, BTH1A2B3C4D5E6F=saved), []
+    links(fw, (3, CAR))
+    r.poll()
+    fw.mock('navigator_to_with_context', lambda page, info, *_: said.append(C.string_at(info + 8)) or 0)
+    fw.mock('write_int_config', lambda *_: -1)
+    item = row(ui, bluetooth_options(fw, ui, win, view), 'Hide Track Info')
+    assert switch(item) == ('switch_on' if saved else 'switch_off') and not said
+    click(ui, item)
+    assert switch(item) == ('switch_on' if saved else 'switch_off') and said == [b'Could not save setting']
+
+
 def test_no_row_without_a_connected_device_s_address(fw):
     ui, win, view = bluetooth_page(fw)
     Receiver(fw)
     links(fw, (5, CAR))
     view = bluetooth_options(fw, ui, win, view)
     assert not any(ui.text(w) == 'Hide Track Info' for w in view.walk())
+
+
+@pytest.fixture
+def car(fw, mcl, records):  # noqa: F811
+    """A connected car and a queue of two songs: look() is what the next poll wrote for it, as (status, track, position
+    in seconds, duration in seconds), None for nothing new; at() is what the player reports from then on."""
+    files, now = Files(fw), {'ms': 10000, 'status': PLAYING, 'sec': 0}
+    fw.mock('time_now_ms', lambda *_: now['ms'])
+    fw.mock('mclGetPlayStatus', lambda *_: now['status'])
+    fw.mock('player_playtime_and_length', lambda s, t, *_: C.memmove(s, struct.pack('<i', now['sec']), 4)
+            and C.memmove(t, struct.pack('<i', 200), 4) and 0)
+    Queue(fw, mcl, [records.song(b'/mnt/mmc/A/01 Blue Train.flac'), records.song(b'/mnt/mmc/A/02 Moment.flac')])
+    fw.var('g_bluetoothflag', C.c_ubyte).value = 1
+    poll = fw.fn('btmeta_poll', None)
+
+    def look(ms=1000, **change):
+        now.update(change)
+        now['ms'] += ms
+        poll()
+        text = files.files.pop(FILE, None)
+        if text is None:
+            return None
+        said = dict(line.split('=', 1) for line in text.decode().splitlines())
+        return said['status'], int(said['track']), int(said['position']) // 1000, int(said['duration']) // 1000
+    return look
+
+
+def test_a_jump_back_within_a_song_reaches_the_car_as_one_ahead_does(car):
+    """One stock makes by itself, as a phone's over DLNA: the Q2's own seeks tell btmeta (btmeta_seek)."""
+    assert car(sec=100) == ('Playing', 1, 100, 200)
+    assert car(sec=98) is None  # a second or three either way is the player's own drift
+    assert car(sec=60) == ('Playing', 1, 60, 200)
+    assert car(sec=61) is None and car(sec=90) == ('Playing', 1, 90, 200)
+
+
+def test_a_song_chosen_while_paused_after_a_seek_shows_its_own_start(car, fw, mcl):
+    assert car(sec=12) == ('Playing', 1, 12, 200) and car(status=PAUSED) == ('Paused', 1, 12, 200)
+    fw.fn('btmeta_seek', None, C.c_int)(60)
+    assert car() == ('Paused', 1, 60, 200)  # stock says 12 until Play
+    mcl.pos = 1
+    assert car(sec=0) == ('Paused', 2, 0, 200) and car() is None
+    assert car(status=PLAYING, sec=1) == ('Playing', 2, 1, 200)
+
+
+def test_a_stop_shows_as_stopped_at_no_time_whatever_the_player_still_reports(car, fw):
+    assert car(sec=12) == ('Playing', 1, 12, 200)
+    assert car(status=1) == ('Stopped', 1, 0, 0) and car() is None
+    fw.fn('btmeta_seek', None, C.c_int)(60)  # Now Playing's slider, with nothing playing
+    assert car() is None

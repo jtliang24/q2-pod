@@ -4,11 +4,12 @@ import ctypes as C
 import pytest
 
 from conftest import Config
-from test_addon import ap, scan
+from test_addon import App, ap, bar_icon, goes, png, scan
 from test_card_theme import DARK, LIGHT, PAIR, PICK
 from test_language import MB, statfs_free
+from test_nav_library_pages import Up
 from test_nav_loop import jpeg
-from test_netupdate import Disk, FOO, MOUNTS, SOURCES, Store, store_net, theme_store, theme_txt
+from test_netupdate import Disk, FOO, MOUNTS, NEEDS_LIST, SOURCES, Sh, Store, app_zip, github, one_app, store_net, theme_store, theme_txt
 from test_scrobble import HEADER, LB_ONLY, LOG, Card, Net, Upload, config, line
 
 ROOT = b'/mnt/mmc/'
@@ -166,6 +167,25 @@ def test_read_only_busy_full_then_swapped_over_usb(fw):
     assert scan(fw) == 1 and ap(fw).n == 1 and ap(fw).a[0].bin == OLD + b'q2-foo'
 
 
+def test_a_mount_during_an_upload_or_a_store_job_moves_their_files_at_the_next(fw):
+    """scrobble.ini and the sent list are an upload's, an app's folder the App Store's job's, until each ends."""
+    names = {b'.scrobble.ini': b'data/scrobble.ini', b'.scrobbler.log.sent': b'data/scrobbler.log.sent',
+             b'.foo/q2app': b'apps/foo/q2app', b'.foo/q2-foo': b'apps/foo/q2-foo'}
+    old = {ROOT + k: PORTABLE if k.endswith(b'q2app') else k for k in names}
+    card = Volume(fw, dict(old))
+    upload, store = fw.var('scrobble__up', Up), fw.var('netupdate__sh', Sh)
+    upload.running, store.running = 1, 1
+    card.mount()
+    assert {p: v for p, v in card.files.items() if p != MOUNTS} == old
+    upload.running = 0
+    card.again()
+    moved = {POD + names[k] if b'scrobble' in k else ROOT + k: old[ROOT + k] for k in names}
+    assert {p: v for p, v in card.files.items() if p != MOUNTS} == moved
+    store.running = 0
+    card.again()
+    assert {p: v for p, v in card.files.items() if p != MOUNTS} == {POD + names[k]: old[ROOT + k] for k in names}
+
+
 @pytest.mark.parametrize('source, files', [
     (b'.foo', {b'.foo/q2app': PORTABLE, b'.foo/q2-foo': b'app'}),
     (b'Q2Pod/themes/slate', {b'Q2Pod/themes/slate/theme.txt': LIGHT}),
@@ -286,6 +306,66 @@ def test_unchanged_zip_layout_fresh_or_over_existing_then_launch_and_remove(fw, 
     assert s.run() == 0 and not card.folder(APP[:-1]) and not card.folder(OLD[:-1])
 
 
+NESTED = {APP + b'q2app': PORTABLE, APP + b'q2-foo': b'old', APP + b'userdata/save': b'keep'}
+
+
+@pytest.mark.parametrize('tag', [{}, {POD + b'store/apps/foo.tag': b'1.0'}], ids=['put there by hand', 'from the Store'])
+def test_the_store_updates_a_nested_app_where_it_is(fw, tag):
+    card = Volume(fw, {**NESTED, **tag, SOURCES: b'me/q2-foo Foo\n'})
+    store_net(fw, {**FOO, '.foo/q2app': PORTABLE})
+    s = Store(fw, card)
+    s.run()
+    assert s.labels() == ['Update']
+    s.click()
+    assert s.run() == 0 and s.labels() == ['Installed']
+    assert card.files[APP + b'q2-foo'] == FOO['.foo/q2-foo'] and card.files[APP + b'userdata/save'] == b'keep'
+    assert not card.folder(OLD[:-1])
+
+
+def test_a_nested_app_brings_the_app_it_needs(fw):
+    card = Volume(fw, {SOURCES: NEEDS_LIST})
+    zips = [app_zip(one_app('plex', PORTABLE + b'needs=vault\n')), app_zip(one_app('vault', PORTABLE))]
+    store_net(fw, listed=NEEDS_LIST, api=[(0, 200, None, github('2.0', ('app.zip', len(z)))) for z in zips],
+              zip=[(0, 200, None, z) for z in zips])
+    s = Store(fw, card)
+    s.run_click()
+    assert s.run() == 0 and s.toasts[-1] == 'Also installing Vault, which Plex needs'
+    assert s.run() == 0 and s.sh.job == 0 and s.labels() == ['Installed', 'Installed', 'Install']
+    assert POD + b'apps/plex/q2-plex' in card.files and POD + b'apps/vault/q2-vault' in card.files
+
+
+def test_a_nested_apps_status_bar_icon_is_its_own(fw):
+    card = Volume(fw, {**NESTED, APP + b'bar.png': png(16, 16), APP + b'bar-on.png': png(20, 16), b'/tmp/q2-foo': b'1'})
+    clock = [5000]
+    fw.mock('time_now_ms', lambda *_: clock[0])
+    assert scan(fw) == 1
+    app = ap(fw).a[0]
+    app.launched, app.launch_at = 1, clock[0]
+    for state, icon, wide in ((b'bar=1\n', b'bar.png', 16), (b'bar=on\n', b'bar-on.png', 20)):
+        card.files[b'/tmp/q2-foo.state'] = state
+        clock[0] += 1000
+        fw.fn('addon__poll_one', None, C.POINTER(App))(C.pointer(app))
+        assert bar_icon(fw) == b'file://' + APP + icon and app.barw == wide
+
+
+@pytest.mark.parametrize('flag, there', [(b'goto=1\n', 1), (b'', 0)])
+def test_go_to_on_a_nested_apps_song_opens_its_page(fw, flag, there):
+    Volume(fw, {**NESTED, APP + b'q2app': PORTABLE + flag})
+    assert scan(fw) == 1
+    assert goes(fw, APP + b'play/01.flac') == there
+
+
+def test_a_nested_airplay_has_its_row_in_now_playings_more(fw):
+    from test_onlinematch import More
+    air = POD + b'apps/airplay/'
+    card, more = Volume(fw, {air + b'q2app': PORTABLE}), More(fw)
+    more.open()
+    assert more.texts == []  # its files only half there
+    card.files[air + b'q2-airplay'] = b'ELF'
+    more.open()
+    assert more.texts == ['AirPlay'] and more.restacked == [(C.addressof(more.item), 0)]
+
+
 @pytest.mark.parametrize('collision', [False, True])
 def test_update_that_drops_support_needs_a_free_root_directory(fw, collision):
     card = Volume(fw, {APP + b'q2app': PORTABLE, APP + b'q2-foo': b'old', APP + b'userdata/save': b'keep',
@@ -320,6 +400,23 @@ def test_failed_tag_write_restores_the_prior_layout_and_saves(fw, installed):
     s.run()
     assert s.toasts[-1] == "Can't write to the card"
     assert {k: v for k, v in card.files.items() if k.startswith(ROOT)} == saved
+
+
+def test_a_failed_update_leaves_an_app_at_the_root_that_was_about_to_move(fw):
+    """docs/internals.md: the replaced files go back and a folder move is reversed. The old q2app has no relocatable=1."""
+    card = Volume(fw, {SOURCES: b'me/q2-foo Foo\n', OLD + b'q2app': b'name=Foo\n', OLD + b'q2-foo': b'old',
+                       OLD + b'userdata/save': b'mine', POD + b'store/apps/foo.tag': b'1.0', POD + b'store/apps/foo.files': b'.foo/q2-foo\n'})
+    store_net(fw, {**FOO, '.foo/q2app': PORTABLE})
+    s = Store(fw, card)
+    s.run()
+    saved = {k: v for k, v in card.files.items() if k.startswith(ROOT)}
+    card.blocked.add(POD + b'store/apps/foo.tag.tmp')
+    s.click()
+    s.run()
+    assert s.toasts[-1] == "Can't write to the card"
+    assert {k: v for k, v in card.files.items() if k.startswith(ROOT)} == saved
+    scan(fw)
+    assert ap(fw).n == 1 and ap(fw).a[0].id == b'foo'
 
 
 def test_a_mixed_case_binary_moves_back_to_the_root_after_its_assets(fw):
@@ -436,6 +533,16 @@ def test_bad_new_files_do_not_hide_the_usable_logo_studio_or_app(fw):
     fw.fn('system__logo_sync', C.c_void_p, C.c_void_p)(None)
     assert card.files[b'/mnt/data/boot-logo.jpg'] == good and card.files[b'/mnt/data/q2pod-theme'] == studio
     assert all(card.files[k] == v for k, v in files.items())
+
+
+def test_a_good_new_logo_and_studio_file_win_over_the_old_folder_s(fw):
+    """docs/internals.md#card-layout: readers prefer a usable copy under .q2."""
+    old, new = jpeg(320, 375), jpeg(320, 375) + b'new'
+    studio = b'q2theme 1\naccent 112233\nend\n'
+    card = Volume(fw, {ROOT + b'Q2Pod/boot/boot-logo.jpg': old, POD + b'boot/boot-logo.jpg': new,
+                       ROOT + b'Q2Pod/theme.txt': b'q2theme 1\naccent 445566\nend\n', POD + b'theme.txt': studio})
+    fw.fn('system__logo_sync', C.c_void_p, C.c_void_p)(None)
+    assert card.files[b'/mnt/data/boot-logo.jpg'] == new and card.files[b'/mnt/data/q2pod-theme'] == studio
 
 
 def test_empty_hidden_cache_and_tag_leave_the_offline_store_usable(fw):

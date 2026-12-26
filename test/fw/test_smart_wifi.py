@@ -6,14 +6,14 @@ import ctypes as C
 import pytest
 
 import host
-from conftest import Files, O
+from conftest import Config, Files, O
 from test_addon import Ap, Pg, card  # each file keeps its own state's mirror
 from test_nav_library_pages import Up
 from test_nav_painters import Ui, strings  # noqa: F401  the window stack
 from test_navigation import Sa
 from test_netupdate import JOB_INSTALL, NU_RUNNING, Nu, Sh
 from test_onlinematch import Al
-from test_station import Stn
+from test_station import KEY_PLAY, Player, Stn
 from test_streaming import Td
 
 IDLE, POLL, CONNECT = O['SMART_IDLE_MS'], O['SMART_POLL_MS'], O['SMART_CONNECT_MS']
@@ -248,6 +248,39 @@ def test_the_radio_goes_off_after_five_idle_minutes_associated_or_not_and_unsave
     assert q2.saved == []  # config.ini keeps the user's On: a reboot starts with Wi-Fi
     q2.pass_(2 * IDLE)
     assert q2.switched == ['off']  # once, not a toggle each poll
+
+
+def test_a_station_played_again_waits_for_the_link_of_the_radio_it_wakes(q2, fw):
+    """Stopped, a station lets the radio go. Play wakes it, and q2video starts once the link is up; Play again before
+    then ends the wait, and the link brings nothing."""
+    Config(fw, SMARTWIFI=1)
+    Files(fw, {'/tmp/q2-a.stations': b'#Q2STATIONS/1\nhttp://a.example/live\tAlpha\n'})
+    q2video = Player(fw)
+    fw.mock('fw_waitpid', lambda pid, *_: pid * (q2video.keys().count(b'q') == len(q2video.started)))  # on until a q
+    play = fw.fn('media_key', None, C.c_uint)
+
+    def on(ms):
+        for _ in range(ms // POLL):
+            q2.pass_(POLL)
+            fw.fn('station_poll', None)()
+        return len(q2video.started)
+    q2.up()
+    assert fw.fn('stations_play', C.c_int, *[C.c_char_p] * 3)(b'/tmp/q2-a.stations', b'a', b'Radio App') and on(IDLE) == 1
+    play(KEY_PLAY)
+    on(POLL + IDLE)
+    assert q2video.keys() == [b'q'] and q2.switched == ['off']
+    play(KEY_PLAY)
+    assert on(4 * POLL) == 1 and q2.switched == ['off', 'on']
+    q2.up()
+    assert on(POLL) == 2
+
+    play(KEY_PLAY)
+    on(POLL + IDLE)
+    play(KEY_PLAY)
+    on(POLL)
+    play(KEY_PLAY)
+    q2.up()
+    assert on(4 * POLL) == 2 and q2.switched == ['off', 'on'] * 2
 
 
 @pytest.mark.parametrize('link', [False, True])
@@ -549,6 +582,30 @@ def test_each_end_of_the_automatic_upload_s_try_lets_its_radio_go(q2, ending, of
     assert sa.running == 0 and sa.pending == (0 if ending == 'sent' else 1)
 
 
+@pytest.mark.parametrize('after_wake', [False, True])
+def test_wifi_off_blocks_a_due_upload_even_if_the_signal_bars_linger(q2, fw, after_wake):
+    Config(fw, AUTO=1, TOKEN='abc')
+    sa = fw.var('scrobble_ui__sa', Sa)
+    auto = fw.fn('scrobble_auto', None)
+    fw.mock('fw_pthread_create', lambda *_: 0)
+    sa.pending, sa.first_at = 1, (q2.now - 180 * 60000) & 0xffffffff
+    if after_wake:
+        q2.idle()
+        auto()
+        assert q2.switched == ['off', 'on']
+        q2.now += 60000
+    q2.switch()  # the user's Off
+    q2.bars = 1
+    auto()
+    assert not fw.calls('fw_pthread_create') and not sa.running and sa.pending == 1
+    assert not q2.wifi.value and not q2.off() and q2.saved == [SAVED_OFF]
+    q2.switch()
+    q2.up()
+    q2.now += 60000
+    auto()
+    assert sa.running and len(fw.calls('fw_pthread_create')) == 1
+
+
 def test_the_users_own_tap_is_saved_and_the_radio_is_the_users_again(q2):
     q2.idle()
     q2.pass_(IDLE)
@@ -717,6 +774,18 @@ def test_a_press_while_the_radio_comes_back_is_held_and_runs_once_the_link_is_up
     assert press.went == [5, 6] and q2.toasts == [WAIT]
     q2.pass_(2 * IDLE)
     assert q2.switched == ['off', 'on', 'off']
+
+
+def test_a_press_after_the_next_idle_minutes_is_held_as_the_first_was(q2):
+    press = Press(q2)
+    for n in 1, 2, 3:
+        q2.switched.clear(), q2.toasts.clear()
+        q2.idle()
+        press.click(n, 0x77)
+        assert len(press.went) == n - 1 and q2.toasts == [WAIT]
+        q2.up()
+        q2.tick()
+        assert press.went[-1] == n and q2.toasts == [WAIT] and q2.timers == []
 
 
 @pytest.mark.parametrize('refused', [0, 1])  # 1: stock would refuse its switch, so the radio is still off at the end
@@ -966,6 +1035,17 @@ def test_an_automatic_upload_that_finds_no_link_wakes_the_radio_less_and_less_of
     day = Listening(q2)
     day.run(8 * 60)
     assert day.gaps() == [31, 61, 121, 121] and not day.uploads
+
+
+def test_with_automatic_uploads_off_listening_never_wakes_the_radio(q2):
+    day = Listening(q2, network=True)
+
+    def read(path, section, key, out, default, *_):
+        value = {b'TOKEN': b'abc', b'AUTO': b'0'}.get(C.string_at(key), b'')
+        C.memmove(out, value + b'\0', len(value) + 1)
+    q2.fw.mock('toolsReadConfig', read)
+    day.run(6 * 60)
+    assert not day.wakes and not day.uploads
 
 
 def test_back_on_a_network_the_upload_goes_and_a_success_starts_the_waits_over(q2):

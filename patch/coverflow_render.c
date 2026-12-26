@@ -158,6 +158,20 @@ HOT void put(unsigned *px, unsigned colour, unsigned cov) {
 /* What dimming washes towards: black, or Light Mode's paper (set per frame). */
 static unsigned cf_paper;
 
+/* The paper under a row of the frame, every pixel's alpha 255 after. Most are in runs whole or
+ * clear, so five at a time: only a group with an edge or a reflection in it takes put. */
+_Static_assert(CF_VIEW_W % 5 == 0, "paper_row's groups");
+static void paper_row(unsigned *p) {
+    unsigned solid = cf_paper | 0xff000000u;
+    for (int x = CF_VIEW_W; x; x -= 5, p += 5) {
+        if ((p[0] & p[1] & p[2] & p[3] & p[4]) >= 0xff000000u) continue;
+        if (!(p[0] | p[1] | p[2] | p[3] | p[4]))
+            p[0] = p[1] = p[2] = p[3] = p[4] = solid;
+        else
+            for (int k = 0; k < 5; ++k) put(p + k, cf_paper, 256);
+    }
+}
+
 /* One texture column (its texels adjacent: coverflow.h's CF_TEXELS) h high (1/256 px) on the
  * horizon at frame column col, its partial end rows by coverage, then its reflection fading out
  * below. */
@@ -195,7 +209,9 @@ static void column(shelf_t *f, int col, const unsigned *tex, int h, int bright, 
         /* Full pixels up to the next edge or opaque span share one brightness. */
         int run = final < last ? final : last;
         if (y < solid_top && solid_top < run) run = solid_top;
-        if (whole) {
+        if (cf_lift_hz) { /* back_cover's, whole: tex a texel_line */
+            for (; y < run; ++y, v += step) put(d + y * pitch, texel_down(tex, v), 256);
+        } else if (whole) {
             for (; y < run; ++y, v += step) put(d + y * pitch, tex[v >> 16], 256);
         } else {
             for (; y < run; ++y, v += step)
@@ -246,6 +262,8 @@ void cf_column(unsigned *d, int pitch, short *solid, int col, const unsigned *te
     column(&f, col, tex, h, bright, inset);
     solid[0] = f.solid_top[col], solid[1] = f.solid_bottom[col];
 }
+/* test/coverflow.py's paper_fuzz: paper_row() alone. */
+void cf_paper_row(unsigned *p, unsigned paper) { cf_paper = paper, paper_row(p); }
 #endif
 
 unsigned short cf_inset[ART_SIZE] __attribute__((section(".scratch"))); /* 1/256 texel, symmetric */
@@ -310,6 +328,17 @@ static void draw_cover(shelf_t *f, int t, const unsigned *tex) {
     if (!back_pose(f, t, &p, tex)) draw_posed(f, &p, side, tex);
 }
 
+/* tex's column at x (1/256 texel, the first's centre at 128) into line, blended from the columns
+ * either side: a texel's neighbours are across apart in tex, a column's texels down apart. The last
+ * is there twice, for texel_down's read past it. */
+void texel_line(unsigned line[ART_SIZE + 1], const unsigned *tex, int across, int down, int x) {
+    x = x < 128 ? 0 : x > ART_SIZE * 256 - 128 ? (ART_SIZE - 1) * 256 : x - 128;
+    const unsigned *a = tex + (x >> 8) * across, *b = x & 255 ? a + across : a;
+    for (int y = 0; y < ART_SIZE; ++y, a += down, b += down)
+        line[y] = texel_mix(*a, *b, (unsigned)x & 255);
+    line[ART_SIZE] = line[ART_SIZE - 1];
+}
+
 /* A cover whose near and far edges have left its pose, between xl and xr (1/16 px right of the
  * centre line), its height hl to hr (1/256 px) straight across; the shorter edge is the far one. */
 void draw_quad(shelf_t *f, int xl, int xr, int hl, int hr, const unsigned *tex, int bright,
@@ -324,10 +353,13 @@ void draw_quad(shelf_t *f, int xl, int xr, int hl, int hr, const unsigned *tex, 
         int k = cf_texel(left ? xr - xl - dx : dx, xr - xl, q);
         k = left ? ART_SIZE - 1 - k : k;
         const unsigned *t = tex + k * ART_SIZE;
-        /* Only padding is clear. Tint it for Centred's return without changing the shelf's copy. */
-        unsigned line[ART_SIZE];
-        if (bar && (!t[0] || !t[ART_SIZE - 1])) {
-            for (int y = 0; y < ART_SIZE; ++y) line[y] = t[y] ? t[y] : bar;
+        unsigned line[ART_SIZE + 1];
+        if (cf_lift_hz) { /* the way back's, larger than its texels */
+            float u = left ? 1 - p : p, s = u * (float)q / (256 * (1 - u) + u * (float)q);
+            texel_line(line, tex, ART_SIZE, 1, (int)((left ? 1 - s : s) * (ART_SIZE * 256) + .5f));
+            /* Only padding is clear. Tint it for Centred's return without changing the shelf's
+             * copy. */
+            for (int y = 0; bar && y <= ART_SIZE; ++y) line[y] = line[y] ? line[y] : bar;
             t = line;
         }
         column(f, col, t, (int)((float)hl + (float)(hr - hl) * p), bright, cf_inset[k]);
@@ -380,11 +412,10 @@ void coverflow_render(unsigned *d, int pitch, int frac, const unsigned *const *r
      * texels are the screen's BGRA8888 already. */
     for (int y = 0; y < cfs.view_h; ++y) {
         unsigned *p = d + y * pitch;
-        int x = CF_VIEW_W; /* count-down loops, which -Oz keeps tight */
         if (cf_paper) {
-            do put(p, cf_paper, 256), ++p; /* put leaves every pixel's alpha 255 */
-            while (--x);
+            paper_row(p);
         } else {
+            int x = CF_VIEW_W; /* a count-down loop, which -Oz keeps tight */
 #pragma GCC unroll 5
             do *p++ |= 0xff000000u;
             while (--x);

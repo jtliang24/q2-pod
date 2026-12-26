@@ -235,6 +235,7 @@ def ui(fw):
         C.memset(a, 0, 1)
     C.memset(O['SCAN_DONE'], 0, 4)
     fw.var('g_backlight_status', C.c_ubyte).value = 1
+    fw.mock('stock_keyup_trampoline', lambda *_: 0)  # unlocked, so stock accepts the release
     yield Ui(fw)
     for a, b in zip(STOCK_BYTES + [O['SCAN_DONE']], saved):
         C.memmove(a, b, len(b))
@@ -602,8 +603,9 @@ def test_a_new_page_on_top_cancels_the_click(fw, ui):
 def chosen(fw, ui, page, row):
     """The user's pick on page: the wheel to row, then the page's paint."""
     paint(fw, page)
-    while page.selected < row:
+    while (before := page.selected) < row:
         key(fw, ui, KEY_NEXT, ui.now + SLOW)
+        assert page.selected > before
     paint(fw, page)
     return page
 
@@ -700,6 +702,23 @@ def test_hi_res_and_the_full_library_each_remember_their_own_row_on_return(fw, u
     again = Page(ui, titles(40), name=name)
     paint(fw, again)
     assert again.selected == 25
+
+
+def test_recently_addeds_albums_and_albums_each_remember_their_own_row(fw, ui):
+    """One page and one class for both; Recently Added's is by date (albums_by_date)."""
+    fw.var('fw_ctx_g_class_type', C.c_int).value = O['CLASS_ALBUMS']
+    by_date = fw.var('albums_by_date', C.c_int)
+
+    def opened(recent):
+        by_date.value = recent
+        page = Page(ui, titles(40), name='album_page')
+        paint(fw, page)
+        return page
+    chosen(fw, ui, opened(0), 25)
+    recent = opened(1)
+    assert recent.selected == 0  # its newest album
+    chosen(fw, ui, recent, 8)
+    assert [opened(r).selected for r in (0, 1, 0)] == [25, 8, 25]
 
 
 def folder(fw, path):
@@ -2667,6 +2686,14 @@ def test_a_text_shadow_is_its_text_in_black_at_its_alpha(fw):
     assert len(canvas.boxes) == 1
 
 
+def test_a_right_to_left_text_s_shadow_is_drawn_as_the_label_over_it(fw):
+    canvas, r, drawn = Canvas(fw), Rect(10, 20, 200, 30), []
+    fw.mock('canvas_draw_text_bidi_in_rect', lambda c, s, n, box, *_: drawn.append(((C.c_uint * n).from_address(s)[:], box)) or 0)
+    shadow = fw.fn('text_shadow', None, C.c_void_p, C.c_char_p, C.c_void_p, C.POINTER(Rect), C.c_uint, C.c_uint)
+    shadow(canvas.at, b'default', wide('שלום'), C.byref(r), 20, 0x4d)
+    assert drawn == [([ord(c) for c in 'שלום'], C.addressof(r))] and canvas.boxes == []
+
+
 def test_without_vgcanvas_the_letters_box_is_square(fw, ui):
     page, canvas = spun(fw, ui, titles(200))
     canvas.declines = 1
@@ -2866,3 +2893,17 @@ def test_a_source_takes_play_on_every_page_but_while_a_phone_plays_to_the_q2(fw,
     ui.top = ui.widget(kind, ui.wm, (0, 30, 375, 290), name=page)
     assert (key(fw, ui, O['KEY_PLAY']) == STOP) == (not flag)
     assert sent(fw) == ([] if flag else [b'p'])  # the source's Play/Pause, as test_headset.py sends it
+
+
+@pytest.mark.parametrize('button, command', [('KEY_FWD_BTN', b'n'), ('KEY_BACK_BTN', b'b')])
+@pytest.mark.parametrize('page', ['playing_page', 'songs_page'])
+def test_a_source_takes_next_and_previous_too_but_not_a_press_stock_refused(fw, ui, button, command, page):
+    """docs/internals.md: playing or paused, the source owns Play/Pause and the side buttons. A press stock's filter
+    stops (Buttons Lock, dark) is nobody's."""
+    source(fw)
+    ui.top = ui.widget('window', ui.wm, (0, 30, 375, 290), name=page)
+    refused = [STOP]
+    fw.mock('stock_keyup_trampoline', lambda *_: refused.pop() if refused else 0)
+    assert key(fw, ui, O[button]) == STOP and sent(fw) == []
+    assert key(fw, ui, O[button]) == STOP and sent(fw) == [command]
+    assert not fw.calls('next_quick_click') and not fw.calls('prev_quick_click')
