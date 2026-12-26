@@ -31213,6 +31213,54 @@ if is_m1plus:
         ideal[n] = uses
     assert len(held) == 256 and misses > 300 and misses < ideal_misses * 1.05, (misses, ideal_misses)
     passed()
+if is_m1plus:  # V2.3's message box (dialog_msginfo_dialog_init): a plain message is a label that wraps (dialogs.c ringnav_toast_label)
+    import langpack
+    from m1plus import M1PLUS_UNPORTED_SOURCES
+    MSGINFO_INIT=0x478c20
+    def message(kind,text,ms=2000):
+        m=Machine(); d=m.node('dialog','msginfo_dialog'); info=m.node()
+        m.word(info,kind); m.word(info+4,ms); m.u.mem_write(info+8,text.encode()+b'\0')
+        m.mock('set_dialog_highlight','widget_on','widget_use_style','widget_set_text_utf8','hscroll_label_set_speed','widget_get_prop',
+               'widget_add_timer','value_set_uint32','widget_set_prop','value_uint32','label_set_line_wrap','widget_set_prop_int')
+        m.mock('label_create','hscroll_label_create')
+        m.call(address=MSGINFO_INIT,args=(d,info,0,0),gap=0)
+        made=[(m.nodes[k]['type'],tuple(m.get(k+O[f]) for f in ('W_X','W_Y','W_W','W_H')),k) for k in m.nodes[d]['children']]
+        return m,d,made
+    site_patched('TOAST_WRAP'); passed()
+    for kind in (1,3):
+        m,d,made=message(kind,'Queue changed')
+        assert [c[:2] for c in made]==[('label',(2,45,256,90))],made
+        note=made[0][2]; p_=m.nodes[note]
+        assert ('label_set_line_wrap',note,1) in [c[:3] for c in m.calls] and (p_['word_wrap'],p_['style:normal:font_size'],p_['style:normal:text_color']&0xffffffff)==(1,20,0xffffffff),p_
+        assert [c for c in m.calls if c[0]=='widget_use_style'] and [c for c in m.calls if c[0]=='widget_set_text_utf8' and c[1]==note]; passed()
+    # its other kinds keep V2.3's widgets: two lines, the A/B prompt's three labels
+    assert [c[:2] for c in message(2,'x')[2]]==[('hscroll_label',(0,66,260,20)),('hscroll_label',(0,96,260,18))]
+    assert [c[:2] for c in message(4,'x')[2]]==[('label',(5,y,260,28)) for y in (52,80,108)]; passed()
+    # Every message fits three lines of the label, wrapped between words, each glyph as wide as V2.3 draws it (stb's advance at
+    # 20 px, cut to a pixel, plus one, as under QEMU): each tr()/N_() text of the files the M1 builds, the bare literals handed
+    # to toast(), and V2.3's msg_ texts.
+    ttf=TTFont(B/'default.ttf',lazy=True); cmap=ttf.getBestCmap(); scale=20/(ttf['hhea'].ascent-ttf['hhea'].descent)
+    def line_w(t): return sum(int(ttf['hmtx'][cmap[ord(c)]][0]*scale)+1 for c in t)
+    def wrapped(text,width):
+        out=[]
+        for para in text.split('\n'):
+            line=''
+            for word in para.split(' '):
+                longer=line+' '+word if line else word
+                if line and line_w(longer)>width: out.append(line); line=word
+                else: line=longer
+            out.append(line)
+        return out
+    assert line_w('Queue changed')<=256 and len(wrapped('On the last song, hold Play/Pause',256))==2  # one line stays one; the reported one wraps
+    said={text:where for text,where in langpack.own_strings() if where not in M1PLUS_UNPORTED_SOURCES}
+    for f in sorted((ROOT/'patch').glob('*.[ch]'))+sorted((ROOT/'patch').glob('*.inc')):
+        if f.name not in M1PLUS_UNPORTED_SOURCES:
+            for t in re.findall(r'\btoast\(\s*"((?:[^"\\\n]|\\.)*)"',f.read_text()): said[t]=f.name
+    said.update({v:k for k,v in langpack.read_table((B/'en_US.bin').read_bytes()) if k.startswith('msg_')})
+    NOT_A_MESSAGE=("Thank you to Shanling, Shanling's software team and Frankie, for the Q2 and the firmware & foundation Q2 Pod is built on.",)  # About's Credits page
+    assert all(t in said for t in NOT_A_MESSAGE) and 'On the last song, hold Play/Pause' in said and "Rockbox Themes are ready in Rockbox's Theme Settings" in said and 'Connect to Wi-Fi first' in said
+    long={t:(where,len(wrapped(t,256))) for t,where in said.items() if t not in NOT_A_MESSAGE and (len(wrapped(t,256))>3 or max(map(line_w,wrapped(t,256)))>256)}
+    assert not long,long; passed()
 if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     not_ported("1.8.9 the flat look: Modern's pages, prompts, hold menu, volume panel and Home pane (scenarios/flat_pages.py; "
                "held back from the M1's Modern, m1plus.py m1_themes)")

@@ -275,6 +275,22 @@ void hold_paint(widget_t *w, canvas_t *canvas, int over) {
                               I(nav, W_H) + I(list, W_H), over);
     stock_canvas_set_fill_color(canvas, fill);
 }
+#if M1PLUS
+/* V2.3's plain message (dialog_msginfo_dialog_init, CALL_SITES TOAST_WRAP) is a scrolling line,
+ * closed after 2 s, before a long one's end scrolls in: here a label that wraps between words, as
+ * the Q2's since V1.34, with room for three lines about the line's centre. V2.3 gives it the line's
+ * style, which no label has, so it is set here; the style hook still turns it to ink in Light Mode.
+ * The line's speed, set next, is refused for a label. */
+widget_t *ringnav_toast_label(widget_t *dialog, int x, int y, int w, int h) {
+    /* the line's 2 px margins: what fits one line there stays one line */
+    widget_t *label = label_create(dialog, x + 2, y + h / 2 - 45, w - 4, 90);
+    label_set_line_wrap(label, 1);
+    widget_set_prop_int(label, "word_wrap", 1);
+    widget_set_prop_int(label, "style:normal:font_size", 20);
+    widget_set_prop_int(label, "style:normal:text_color", (int)0xffffffffu);
+    return label;
+}
+#endif
 /* The toast (msginfo_dialog) and the update's dialog: stock's full-screen dialog, clear, under a
  * box sized to its lines, whichever half. The serial's QR takes the box's colour on its own rect.
  * Since V1.34 the plain toast (kind 1) is one word-wrapping label, sized here to its wrapped lines;

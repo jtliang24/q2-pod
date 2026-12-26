@@ -692,6 +692,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # V1.39's (0x5059f0); it becomes jal lockscreen_dark, which clears the framebuffer first while the lock screen
         # is on (screensaver_mode) and no lock window is up (lockscreen_pageflag).
         'LOCK_DARK_CALL': ((0x4e7698, 0x0411ff9e, 'lockscreen_dark'),),
+        # V2.3's message box (dialog_msginfo_dialog_init, 0x478c20) puts a plain message's text (its kinds but 2's two
+        # lines and 4's A/B) in one hscroll_label: its jalr hscroll_label_create(dialog, 0, 80, 260, 20), lw $t9 shared
+        # with kind 2 above, becomes jal ringnav_toast_label (dialogs.c), a wrapping label.
+        'TOAST_WRAP': ((0x478f8c, 0x0320f809, 'ringnav_toast_label'),),
         # 1.2.9's extra time zones (build.py patch_timezones) at V2.3's twins. Time zone's page builder (0x4a2e84) makes
         # Automatic and the caption, then timezone_listitem_layout(item, i) for zone i - 2, up to its li 29; the click
         # (0x4a3018) takes a row name below 30 as zone name - 2; config_init keeps a saved zone below 27, else 22. Each
@@ -807,6 +811,7 @@ CALL_SITE_PURPOSES = {
     'HSCROLL_ONCE': 'a single pass holds its end',
     'HSCROLL_DRAW': 'both ends of a long title',
     'TIMEZONES': 'the extra time zones',
+    'TOAST_WRAP': 'a long message wraps in its box',
     'BT_SERVICE': 'Bluetooth: Receive Audio off sends',
     'CARD_UMOUNTS': "Standby's and USB storage's unmount waits for the card",
     'NP_TICK': "Now Playing's update rests while dark",
