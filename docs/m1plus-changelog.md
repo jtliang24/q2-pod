@@ -81,9 +81,13 @@ Upstream's changes are in that file.
   - Library: Japanese tags and file names that store a voiced mark apart from its kana, as files from a Mac can, show the right letter, such as ダ. If you had made such a song a favourite from **Folders**, its heart may show off there: the favourite still plays.
   - Appearance: **Show Both Ends**, off by default, shows the start and the end of a long name in lists and settings, as "Song from...Remastered", until it scrolls. With it off, the selected row's long name ends in "..." while it waits to scroll.
   - Screens: text, covers and icons are drawn with less work, and look the same.
-  - Bluetooth: with **Control Device Volume** on, changing a headset's volume no longer risks a loud, garbled burst with ReplayGain or the EQ on, and **Channel Balance** holds. USB DACs whose volume the player sets get the same fix.
+  - Bluetooth: with **Control Device Volume** on, changing a headset's volume no longer risks a loud, garbled burst with ReplayGain or the EQ on. USB DACs whose volume the player sets get the same fix.
   - Playback: **ReplayGain** is read from more MP3s: from ID3v2.4 UTF-8 tags, from tags with cover art before the gains, and from tags at the end of the file.
   - Tidal: three requests that carry your login now use HTTPS, as the others do.
+  - Now Playing: the heart adds and removes a favourite after the queue has ended too. Before, it emptied while the song stayed in **Favourites**.
+  - Library: the letter strip in **All Songs** lands on the letter you drag to, **#** included. Before, it went four or five letters early.
+  - Messages: a long message, such as **On the last song, hold Play/Pause**, wraps in its box. Before, it was cut off.
+  - Appearance: with **Minimal**, every coloured icon disc in the Library is now grey.
 
 - **2.0.5-m1.1**:
   - Q2 Pod 2.0.5 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.0 that run on the M1 Plus are below; Q2 Pod's own changelog has the rest.
