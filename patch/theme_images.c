@@ -332,6 +332,10 @@ int ringnav_image_add(void *manager, const char *name, void *bitmap) {
                (settings_icon(name) || tk_str_start_with(name, "local_") ||
                 (tk_str_start_with(name, "list_") && !into) || tk_str_start_with(name, "small_") ||
                 tk_str_start_with(name, "player_"));
+#if M1PLUS
+    /* V2.3's own Library discs, whose names have no prefix above */
+    icon |= s && !*s && named_in("recentadd\0hr\0album\0songer\0genre\0playlist\0recent\0", name);
+#endif
     int icons_mono = card_theme_icons_mono(T->icons_mono),
         addon_mono = card_theme_icons_mono(T->icons_addon_mono);
     unsigned tint = card_theme_icon_tint();

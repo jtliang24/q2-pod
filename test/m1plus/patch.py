@@ -16284,6 +16284,31 @@ for name in (('stream_app','stream_radio') if is_m1plus else
     if name in ('list_folder','list_tidal','player_playlist'): assert got==sample,name
 passed()
 
+# M1 Plus: Minimal's Library discs are grey: V2.3's own seven are category icons as local_era is, dark and light. Modern keeps them:
+# Recently Added's and Hi-Res's red follows the accent, the other five stay as V2.3 drew them.
+if is_m1plus:
+    import collections
+    def art(name):
+        png=subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),
+                                     'release/assets/default/raw/images/xx/'+name+'.png'])
+        raw=imagemagick('png:-','-depth','8','rgba:-',data=png)
+        px=[(raw[i]<<16|raw[i+1]<<8|raw[i+2],raw[i+3]) for i in range(0,len(raw),4)]
+        return px[::len(px)//400 or 1]  # an even sample, within the emulator's instruction limit
+    def disc_of(px): return collections.Counter(c for c,a in px if a==255).most_common(1)[0][0]
+    for light in ('0','1'):
+        grey=disc_of(image_pixels({'LIGHT':light},'local_era',art('local_era')))
+        assert grey>>16==(grey>>8&255)==(grey&255),hex(grey)
+        for name in ('recentadd','hr','album','songer','genre','playlist','recent'):
+            src=art(name)
+            got=disc_of(image_pixels({'LIGHT':light},name,src))
+            # as a category icon takes the same art; each art's saturation puts its grey a few levels from local_era's
+            assert got==disc_of(image_pixels({'LIGHT':light},'local_art',src)),(light,name,hex(got))
+            assert got>>16==(got>>8&255)==(got&255) and abs((got&255)-(grey&255))<=8,(light,name,hex(got),hex(grey))
+            modern=[disc_of(image_pixels({'THEME':MODERN,'LIGHT':light,'ACCENT':accent},name,src)) for accent in ('0','2')]
+            if name in ('recentadd','hr'): assert modern[0]!=modern[1],(light,name,modern)
+            else: assert modern==[disc_of(src)]*2,(light,name,modern)
+    passed()
+
 # Display and the groups that reuse its stock list. The page selector applies to one open.
 def display_page(m,sub):
     m.word(payload_syms['display_sub'],sub)
