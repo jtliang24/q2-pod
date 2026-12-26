@@ -8698,3 +8698,47 @@ The device checklist for the next flash, with 2.0.9's:
 - Export Settings with a backup on the card asks first; Cancel keeps the old one.
 - Wi-Fi: the saved network joins after a restart; a WPA3-only network joins from the list and again after a restart.
 - EQ: a preset saved before the update loads and plays as it did.
+
+## Upstream 2.1.1 sync
+
+2.1.1 is structural: `patch/link.ld` moves the scratch area from `0xc10000` to `0xc20000`, 64 KiB more for the payload. V2.3 maps nothing
+past `0xa15738`, so the M1 follows. Merged in `cae5c06e`, with upstream's side and the M1 lines kept as seams in `library_lists.c`,
+`navigation.c`, `peq.h`, `peq_player.c`, `playback.c`, `setting_edit.c`, `tools/build.py` and `scenarios/app_store.py`; `README.md` keeps the M1's.
+
+The follow-ups:
+
+- `9a50095d`: what the merge alone would have broken on the M1, and what it had to follow by hand.
+  - Cover Flow's new cover loader bounds each cover by `NP_CENT_ART`, a placeholder 0 on the M1, so every cover would have been blank. The
+    `patch` gate found it on `V0LBm`; it is now the texture's 160.
+  - The scan message reads V1.39's whole-scan flag at every page paint. The M1 has only a placeholder address for it, so the player would
+    have crashed. Its reads are left out.
+  - The Library's first row is **Search**, as upstream's, in the M1's own page.
+  - The previous queue's files are cleared at start, an exported playlist takes a name the card accepts (`M3U_NAME_CALL`), and the M1's own
+    Sleep Timer keeps its walk to the switch's row.
+- `4f6f4dce` and the commit after it: the suites' cases for 2.1.1, and the QEMU walks a row lower in the Library.
+
+The M1 gets these with the shared code: **Restore Previous Queue** in Now Playing's hold menu, Play Next and Add to Queue kept over a restart in
+queues of up to 65,536 songs, Previous and Next along the listening history under Shuffle, sharp covers in Cover Flow, no thump on an EQ
+change, and Japanese names corrected by **Scan music now**. The first scan after the update reads every song again. Sleep Timer's list, Search's
+categories by button, the headphone mute under Receive Audio and "Reading folders…" are [unported](m1plus-unported.md).
+
+V2.3's `mclLoadPlayList`, `mclStartPlayer`, `home_page_init` and `playing_page_init` were read against what the restored queue asks of them, and
+fit. That is from the code; the device pass is the test.
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`745e7af786e2`). V0LDm (`work/sync/2.1.1`, `update.bin`
+sha256 `bf589cc1…`) passed all 26 M1 gates from one build, `patch` with 3,013 scenarios after the suites' last fixes. Not flashed.
+
+Against V0L6m, V0LDm changes 139 payload functions, adds 49 and removes 5 of 3,054; against V0KXm on the device, it changes 300, adds 90 and
+removes 6. Its system image leaves 417,792 bytes under the build's cap, and its payload 96,328 bytes under `SCRATCH`.
+
+The device checklist for the flash, with 2.0.9's and 2.1.0's:
+
+- Restore Previous Queue: play an album, then another; the row brings back the first at its second. The same with Shuffle on, and with
+  Memory Playback off. The row is gone after one use and after a restart.
+- A queue with Play Next songs survives a restart: the song, its second, the order and the picks. The same with All Songs playing.
+- Shuffle: three songs on, three Previous, three Next: the same songs each way.
+- Library: Search is first and opens V2.3's Search, back returns to the row; the knob's order through the rows.
+- Cover Flow: covers show at once and sharp, from Home, from a row and back from an album; the frame rate as before.
+- Scan music now: the first reads every song and ends; the second is quick. Playlists and My Fav are unchanged.
+- EQ: change presets while playing: no thump. Export a playlist named with `?`.
+- Sleep Timer by the knob: hour, minute, the switch's row.

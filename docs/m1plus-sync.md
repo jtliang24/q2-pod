@@ -139,6 +139,9 @@ release, or at once after a structural step.
      neither. A changed value counts too: `patch/m1plus_offsets.inc` copies upstream's tunables, so
      `git diff <old base> <tag> -- patch/offsets.inc` shows each `-#define` to follow there or rule out
      (1.2.9's `RESUME_SLOTS` 32 to 512). Nothing fails on a missed one.
+     Nor does anything fail on a name that is `M1_UNPORTED` already and that the tag's shared code starts to use: look for
+     those names among the tag's added `patch/` lines. 2.1.1's `cf_pixels` bounds every Cover Flow cover by `NP_CENT_ART`, 0 on
+     the M1 until then, so each cover would have been blank.
    - **A seam must survive upstream's host tests.** `test/peq.py` and `test/coverflow.py` compile
      shared C on the host after cutting it by text; 1.2.9's strips every `#endif` from `tidal.c`, which
      left an M1 `#if`/`#else` open. Prefer a name with each model's value over an `#if` in such a file.
@@ -334,3 +337,4 @@ stay flat or fall.
 | Merge step to upstream 2.0.8 (Dec 25) | 2.0.8 (`3e91ffef`) | +6,134/−2,156 over 115 upstream files, from +6,040/−2,091 over 113 after the unported queue's round 2. The guards for the stereo stage, the keyboard rows and Hi-Res's views add their seams. V0IUm's payload is 1,036,936 B ([progress](m1plus-progress.md#upstream-208-sync)). |
 | Merge step to upstream 2.0.9 (Dec 26) | 2.0.9 (`96429d86`) | +6,333/−2,186 over 119 upstream files, from +6,321/−2,185 over 119 at 2.0.8-m1.1. The guards for Pinned App's Games, Home's Streaming list and the stereo shortcuts add their seams. V0L4m's payload is 1,063,912 B ([progress](m1plus-progress.md#upstream-209-sync)). |
 | Merge step to upstream 2.1.0 (Dec 26) | 2.1.0 (`0d329e1c`) | +6,348/−2,192 over 120 upstream files, from +6,333/−2,186 over 119. The guards for Smart Width, Dynamics and the DSP Panel add their seams, and the M1's export keeps its own question. V0L6m's payload is 1,068,536 B ([progress](m1plus-progress.md#upstream-210-sync)). |
+| Merge step to upstream 2.1.1 (Dec 26) | 2.1.1 (`351ff8a7`) | +6,369/−2,203 over 122 upstream files, from +6,348/−2,192 over 120. The guards for the whole-scan flag and the M1's Sleep Timer add their seams. V0LDm's payload is 1,083,320 B ([progress](m1plus-progress.md#upstream-211-sync)). |
