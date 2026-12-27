@@ -22266,9 +22266,9 @@ if 'usbmode_page_init' in HOOKS:
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
-              b'sections art window field more fieldtext places typing covers coverat options playernow')
+              b'sections art window field more fieldtext places typing covers coverat options playernow urls now wake fav')
     if not is_m1plus:
-        expected+=b' urls sort fav now wake bt secrets'
+        expected+=b' sort bt secrets'
     assert set(caps.split())==set(expected.split()),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if is_m1plus:
@@ -23866,21 +23866,6 @@ if 'usbmode_page_init' in HOOKS:
     for _ in range(4): m.poll(); m.advance(0)
     assert len(m.plays)==n+1 and m.play_names==['01 - Lunch.flac'],(len(m.plays),m.play_names)
     assert m.files['/tmp/q2-subsonic.playing']==f'{STREAM}/01 - Lunch.flac\n'.encode(); passed()
-    if is_m1plus:
-        not_ported("1.7.3 card apps' URL queues (urls; the M1's ADDON_CAPS offers none, unported until its words are offered)")
-        # An app that names its .urls anyway: the request is passed over once, app_urls_play (the Q2's stock addresses, no
-        # REC_TIDAL_ID) never entered, and a folder asked for after it still plays.
-        URLS='/tmp/q2-deezer.urls'
-        m=DeezerMachine(); m.open(); m.files[DZPID]=bytearray(b'4242'); m.plays=[]; ran=[]
-        for a in (payload_syms['app_urls_play'],0x5d6dc0):  # tidal.c's toolsFreeStSongInfo, V1.39's address
-            m.u.hook_add(UC_HOOK_CODE,lambda u,address,size,_: ran.append(address),begin=a,end=a)
-        m.files[URLS]=bytearray(b'#Q2URLS/1\tstart=0\tnow=1\nhttps://jf/a.flac\tOne\n/mnt/mmc/Music/b.flac\tTwo\n')
-        m.files['/tmp/q2-deezer.play']=bytearray(f'3200 {URLS}\n'.encode())
-        for _ in range(3): m.poll(); m.advance(0)
-        assert not ran and not m.plays and '/tmp/q2-deezer.now' not in m.files,([hex(a) for a in ran],m.plays)
-        STREAM='/mnt/mmc/.deezer/stream/3201'; m.files['/tmp/q2-deezer.play']=bytearray(f'3201 {STREAM}\n'.encode())
-        stream_songs('01 - Snow [12].flac'); m.poll(); m.advance(0)
-        assert m.play_names==['01 - Snow [12].flac'] and not ran,(m.play_names,ran); passed()
     # URL queues ("urls" in the caps; tidal.c app_urls_play): .play naming the app's own /tmp/q2-<id>.urls, a Q2URLS/1
     # queue, plays it at once through stock's Tidal player: stock Tidal records (REC_TYPE 8, +0x38 0xf1), ids
     # app:<gen>:<n>, the title as the name (Unknown for none), artist, album and cover URL when given, and REC_PATH ""
@@ -23890,9 +23875,8 @@ if 'usbmode_page_init' in HOOKS:
     m=DeezerMachine(); m.open(); m.files[DZPID]=bytearray(b'4242'); m.plays=[]
     m.files[URLS]=bytearray(('#Q2URLS/1\tstart=1\nhttps://jf/a.flac?ApiKey=k\tOne\tBroadcast\tTender Buttons\thttps://jf/c.jpg\t200\n'
                              '/mnt/mmc/Music/b.flac\tTwo\n\tNo URL\t\t\t\t9\nhttp://jf/c.mp3\t\t\t\t\t\n').encode())
-    if is_m1plus: m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)
-    else: m.files['/tmp/q2-deezer.play']=bytearray(f'3200 {URLS}\n'.encode()); m.poll(); m.advance(0)
-    assert [p[2:4] for p in m.plays]==[(1,0xf1)] and (is_m1plus or m.natural==1) and m.get(payload_syms['press_natural'])==0,m.plays
+    m.files['/tmp/q2-deezer.play']=bytearray(f'3200 {URLS}\n'.encode()); m.poll(); m.advance(0)
+    assert [p[2:4] for p in m.plays]==[(1,0xf1)] and m.natural==1 and m.get(payload_syms['press_natural'])==0,m.plays
     def field(e,k): v=m.get(e+O[k]); return m.text(v) if v else None
     urecs=m.play_recs
     assert [(field(e,'REC_TIDAL_ID'),field(e,'REC_NAME'),field(e,'REC_TITLE'),field(e,'REC_ARTIST'),field(e,'REC_ALBUM'),
@@ -24058,7 +24042,28 @@ if 'usbmode_page_init' in HOOKS:
         # A URL can hold its server's token: it goes to the player alone, never into a record's path (V2.3 saves and sends
         # that one) nor a file but the app's own.
         assert [field(r,'REC_PATH') for r in m.items(m.get(syms['mcl_pdeqplaylist']))[:3]]==['','/mnt/mmc/Music/b.flac','']
-        assert all(p.endswith('.urls') for p,b in m.files.items() if b'ApiKey' in bytes(b)); passed()
+        assert all(p.endswith('.urls') for p,b in m.files.items() if b'ApiKey' in bytes(b))
+        # V2.3's own Memory Playback save (its record handed to write_memory_to_file) and SyncLink's notice name the song alone.
+        m.word(O['MCL_POS'],0); m.word(syms['memory_play'],1); m.byte(syms['syncLinkStatus'],1); told=[]
+        def tell(u,address,size,at): told.append(bytes(u.mem_read(at or u.reg_read(REGS[2]),0x600))); m.returns(1)
+        spies=[m.u.hook_add(UC_HOOK_CODE,tell,at,begin=f,end=f) for f,at in ((0x4e361c,0xa11268),(syms['responsePlayInfo'],0))]
+        save=payload_syms['stock_savequeue_trampoline']; m.handlers.pop(save,None)
+        was=m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,2); m.mock('get_playtimeandlength','toolsGetFileSize','strcpy@GLIBC_2.0')
+        for f in (save,syms['notifyPlayInfo']): m.call(address=f,args=(0,0,0,0),gap=0,clear=False,count=2_000_000)
+        assert len(told)==2 and all(b'One' in t and b'ApiKey' not in t and b'https' not in t for t in told),[t.replace(b'\0',b'') for t in told]
+        for h in spies: m.u.hook_del(h)
+        m.byte(syms['syncLinkStatus'],0); m.word(syms['memory_play'],0)
+        # Nor has Now Playing the hold menu's View Queue, Save Queue as Playlist or Restore Previous Queue for it, as on the Q2.
+        assert not call_payload(m,'qm_local_queue')
+        # The queue's now=1, from its .play to the app's .now: the song's place while it plays, never its URL.
+        m.files[URLS]=bytearray(b'#Q2URLS/1\tstart=0\tnow=1\nhttps://jf/d.flac?ApiKey=k\tThree\nhttps://jf/e.flac\tFour\n')
+        m.files['/tmp/q2-deezer.play']=bytearray(f'3290 {URLS}\n'.encode()); m.poll(); m.advance(0)
+        m.word(syms['mcl_pdeqplaylist'],m.deque(m.play_recs)); m.word(O['MCL_POS'],1)
+        kind=m.get(O['MCL_TYPE']); m.word(O['MCL_TYPE'],0xf1); m.playtime=7; m.mock('player_playtime_and_length'); m.advance(3000,clear=False); m.poll()
+        assert m.files.get('/tmp/q2-deezer.now',b'').startswith(b'3290\t1\tplaying\t'),m.files.get('/tmp/q2-deezer.now')
+        if was: m.handlers[syms['mclGetPlayStatus']]=was
+        m.word(O['MCL_POS'],0); m.word(O['MCL_TYPE'],kind); m.word(syms['mcl_pdeqplaylist'],m.deque([*recs,tidal_rec])); m.files[URLS]=bytearray(b'')
+        passed()
         # get_id3info itself, through its patched cover call: each song's title and cover though no song has a path, asked for
         # once; the cover by its URL (2), a Tidal song's by its image id (4), DLNA's by its URL.
         def id3(pos,kind=0xf1):
@@ -24102,25 +24107,35 @@ if 'usbmode_page_init' in HOOKS:
         ours,theirs=((B/n).read_bytes() for n in ('demo','stock-demo'))
         for a,b in ((0x4f6e10,0x4f6eec),(0x501400,0x501440)): assert ours[fileoff(ours,a):fileoff(ours,b)]==theirs[fileoff(theirs,a):fileoff(theirs,b)],hex(a)
         passed()
-    if not is_m1plus:  # M1 Plus: a card app's server isn't woken for its song yet
-        # A song on the app's own server (127.0.0.1, q2-jellyfin's relay, which adds its token) needs the app running: one
-        # that ended (its loop's pid file gone) starts as its page starts it, and the song's thread waits for its socket,
-        # AU_WAKE_MS (5 s) at most, before the URL goes to the player. A running app's song goes at once.
-        LOCAL='http://127.0.0.1:2317/song/1?q=hi'; m.files[URLS]=bytearray(f'#Q2URLS/1\n{LOCAL}\tLocal\n'.encode())
-        assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==1
-        m.word(syms['mcl_pdeqplaylist'],m.deque(m.play_recs)); m.handlers[NET]='one:net'
-        def woken(running,serve):
-            m.files.pop(DZPID,None)
-            if running: m.files[DZPID]=bytearray(b'4242')
-            m.now+=20000; m.systems=[]; m.serve=serve; assert track(0)[0]==1; job=m.threads[0]
-            m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False,count=20_000_000); names=[c[0].split('@')[0] for c in m.calls]
-            return m.systems,names.count('connect'),names.count('usleep'),[m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']
-        ANSWERS=lambda op,args: ('ok','','',[])
-        assert woken(False,None)==(['Q2_APP_DIR=/mnt/mmc/.deezer /bin/sh /mnt/mmc/.deezer/run'],50,50,[LOCAL])  # it never answers: the song goes after 5 s
-        assert woken(False,ANSWERS)==(['Q2_APP_DIR=/mnt/mmc/.deezer /bin/sh /mnt/mmc/.deezer/run'],1,0,[LOCAL])
-        assert woken(True,ANSWERS)==([],0,0,[LOCAL]); m.serve=None; passed()
-    else:
-        not_ported("A card app's server woken for its song (addon.c AU_WAKE_MS)")
+    # A line's item and heart (its 7th and 8th fields; tidal.c app_fav): the song's start sets stock's isFav_playing, which
+    # Now Playing's update (0x540c98) draws for a 0xf1 track; a song whose line named no item has none (0). Stock sets
+    # the flag only when a Tidal page checks its favourites, so a queue loading clears an app song's (app_fav_load).
+    m.files[URLS]=bytearray(b'#Q2URLS/1\nhttps://jf/e.flac\tFive\t\t\t\t\tid-e\t1\nhttps://jf/f.flac\tSix\n')
+    assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==1
+    m.word(syms['mcl_pdeqplaylist'],m.deque(m.play_recs)); m.byte(syms['isFav_playing'],0); m.handlers[NET]='one:net'
+    assert track(0)[0]==1 and m.u.mem_read(syms['isFav_playing'],1)[0]==1
+    assert track(1)[0]==1 and m.u.mem_read(syms['isFav_playing'],1)[0]==0
+    assert track(0)[0]==1 and m.u.mem_read(syms['isFav_playing'],1)[0]==1
+    m.call(address=payload_syms['app_fav_load'],args=(0,0,0,0),gap=0); assert m.u.mem_read(syms['isFav_playing'],1)[0]==0; passed()
+    # A song on the app's own server (127.0.0.1, q2-jellyfin's relay, which adds its token) needs the app running: one
+    # that ended (its loop's pid file gone) starts as its page starts it, and the song's thread waits for its socket,
+    # AU_WAKE_MS (5 s) at most, before the URL goes to the player. A running app's song goes at once.
+    LOCAL='http://127.0.0.1:2317/song/1?q=hi'; m.files[URLS]=bytearray(f'#Q2URLS/1\n{LOCAL}\tLocal\n'.encode())
+    assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==1
+    m.word(syms['mcl_pdeqplaylist'],m.deque(m.play_recs)); m.handlers[NET]='one:net'
+    def woken(running,serve):
+        m.files.pop(DZPID,None)
+        if running: m.files[DZPID]=bytearray(b'4242')
+        m.now+=20000; m.systems=[]; m.serve=serve; assert track(0)[0]==1; job=m.threads[0]
+        if is_m1plus: m.byte(ID3,0)
+        m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False,count=20_000_000)
+        if is_m1plus: assert byte(ID3)==(0 if running else ord('?'))  # an app just started: its cover is asked for again
+        names=[c[0].split('@')[0] for c in m.calls]
+        return m.systems,names.count('connect'),names.count('usleep'),[m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']
+    ANSWERS=lambda op,args: ('ok','','',[])
+    assert woken(False,None)==(['Q2_APP_DIR=/mnt/mmc/.deezer /bin/sh /mnt/mmc/.deezer/run'],50,50,[LOCAL])  # it never answers: the song goes after 5 s
+    assert woken(False,ANSWERS)==(['Q2_APP_DIR=/mnt/mmc/.deezer /bin/sh /mnt/mmc/.deezer/run'],1,0,[LOCAL])
+    assert woken(True,ANSWERS)==([],0,0,[LOCAL]); m.serve=None; passed()
     # Library update (addon_library.c library_poll): the app's /tmp/q2-<id>.library, "<seq>" then scan and import lines,
     # runs stock's Update Library (its dialog, which stops the player: not while one plays, nor while one is paused
     # with the screen on), then stock's playlist import (which replaces a same-named playlist) for the listed files

@@ -27,7 +27,7 @@ to its [progress](m1plus-progress.md) section.
 | [Automatic scrobble uploads](#automatic-scrobble-uploads) and their Network switch | 1.5.8, 1.9.8 | `scrobble_auto`, `[SCROBBLE] AUTO`; 1.9.8's Automatic Uploads switch in Network, `ringnav_netservice` (`316dea23`) | Ported; device check pending. To check: Automatic Uploads shows in Network Services only with an account, keeps its setting across a restart, and an upload arrives by itself with the screen on and off (at least 1 h after a listen; needs an account) |
 | [An artist's albums tab's album-artist rewrite](#an-artists-albums-tab) | 1.2.9 | `toolsQueryContentDbTable` | Ported; device check pending (§111). Native: V2.3's `getAlbumByAlbumArtist` queries through `toolsQueryDbTable`, which `ringnav_library_query` already rewrites |
 | [The rip-complete toast in Light Mode](#the-rip-complete-toast) | the M1's own | `dialog/rippercompleted_dialog.bin` (`tools/m1plus_ipod.py` `REWRITES`) | Ported; device check pending (§111) |
-| [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487cfc`, `TIDAL_NO_URL`) | Planned. The M1's `tidal_start` passes no song id. V2.3's queue row keeps it where V1.39's does (`REC_TIDAL_ID` 4: the URL thread, `0x51dd38`, reads it at `0x51ddc0`). Download All needs Downloads. Needs a Tidal account |
+| [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487cfc`, `TIDAL_NO_URL`) | Planned. The M1's `tidal_start` passes no song id. V2.3's queue row has it (`REC_TIDAL_ID` 4), and its start is hooked for [card apps' URL queues](#tidal). Until then **Download Playing Songs** finds nothing to download. Download All needs Downloads. Needs a Tidal account |
 | [Tidal's lists past 50](#tidal) | 1.5.0 | `tidalPlaylistDetailThd`, `tidalAlbumDetailThd`, `tidalColTracksThd`, `TIDAL_PAGE_DONE` | Ported; device check pending (§111): needs a Tidal account |
 | [Knob: Navigation on the Tidal store pages](#tidal) | the M1's own | `m1plus_contexts.inc` rows | Ported; device check pending (§111): needs a Tidal account |
 | [Card apps' library update](#card-apps-library-update) | 1.5.9 | `addon_library.c` (`library_poll`, `library_safe`'s V2.3 page names), the caps' `library` | Ported; device check pending. To check: sync with a card app that asks (Subsonic, Jellyfin) and stay on its page: the scan opens by itself, then its songs and playlist are in the Library; while music plays or the screen is locked it waits |
@@ -35,19 +35,18 @@ to its [progress](m1plus-progress.md) section.
 | Oversized Ogg embedded artwork | 1.6.8–1.7.0 | `toolsGetAlbumCover` (`ringnav_album_cover`); `xiph.c` | Ported; device check pending. To check: an `.ogg` with over 4 MB of artwork shows it, or none, in Now Playing and Cover Flow, and the player stays up |
 | Smart Wi-Fi: the radio off when nothing uses it, held presses that need the link | 1.7.2 | `smart_wifi.c`, `POD_SMART_WIFI`, `systemset_wifi_page_init`, `stream_row`, `netservice_row`, `playermore_online` | Planned. The `wpa_supplicant` change it needs is in the M1's build. It replaces `m1plus_smart_wifi.c`, which leaves the radio as the user left it and has `need_link` toast without Wi-Fi |
 | Card apps' sections, covers beside rows and page windows | 1.7.3 | `addon.c`'s caps `sections`, `art`, `window` | Ported; device check pending. To check: in Subsonic, swipe between sections (again with the screen turned 180°), while a vertical drag still scrolls; covers beside rows; Next page and Previous page |
-| Card apps' URL queues | 1.7.3 | `addon.c`'s cap `urls`; `COVERINFO_CALL`, a URL queue's cover | Planned. The `.urls` queue comes with Tidal's song id (the next row) |
-| A card app's `.urls` queue on the M1 | 1.7.3 | `addon.c` `stream_poll` (`sm.urls`); `tidal.c` `app_urls_play` | Ported; device check pending. The M1 passes over an app's `/tmp/q2-<id>.urls`: `app_urls_play` calls V1.39's addresses, and `REC_TIDAL_ID` is 0 there. The gate lifts with the queues themselves (the row above). To check: an app that asks for one plays nothing, and the player stays up |
+| Card apps' URL queues | 1.7.3 | `addon.c`'s cap `urls`; `tidal.c` `app_urls_play`; `COVERINFO_CALL`, a URL queue's cover; `m1plus_tidal.c` ([Tidal](#tidal)) | Ported; device check pending. To check, no account needed: Internet Radio plays a station, and a Bandcamp preview queue plays with the right title and cover on every song, through Next, Previous and a song's end; pause and seek; a skip while a song loads, and a local song started then, play only the last one asked for; a queue mixing card and streamed songs; Wi-Fi off stops it, and Play starts it again once Wi-Fi is back; a streamed song's lyrics. Then a Tidal song plays and skips as before (needs an account) |
 | Card apps' search icon in the title bar | 1.7.3 | `take_find`, `find_icon` (`s_img_search`) | Unplanned: V2.3's theme has no `s_img_search`, so the search row stays a row |
 | Card apps' sort icon beside the search icon | 1.7.6 | `addon.c`'s cap `sort`, `take_sort`, `find_icon` (`s_img_order_navbar`) | Unplanned: it follows a taken search, which the M1 never takes |
 | Playlist View: Cover Flow, and each playlist's art | 1.8.0 | `playlist_art.c`, `POD_PL_CF`, `STOCK_DB_OPEN` (stock's database waits out its reader) | Ported; device check pending (§111): the covers and their hold menu passed (§131); a playlist's own art is unchecked |
 | Scan Song Durations: lengths for every song after an update | 1.8.1 | `durations.c`'s background pass, `POD_SCAN_DURATIONS` | Ported; device check pending (§111): the rows show lengths (§116); the fill after an update with new music is unchecked |
 | AirPlay on Now Playing's ⋯ page | 1.8.1 | `airplay.c`, `airplay_more` (`onlinematch.c`) | Unplanned: blocked on the app. `q2-airplay` was rejected on the M1 (PipeWire), so the App Store hides it (`m1_hidden`, `netupdate.c`). V2.3 has its own AirPlay, which the Streaming page opens |
 | Card apps' field rows and ⋯ page | 1.8.0 | `addon.c`'s caps `field`, `more`; `q2app`'s `more=` | Ported; device check pending. To check: a field row (Jellyfin, Attune or Home Tunnel) opens the keyboard and its text is taken; ⋯ on Now Playing from a card app's queue (Mixtape or Plex) opens the app's page |
-| Card apps' hearts and now playing | 1.8.0 | `addon.c`'s caps `fav`, `now` | Planned. They come with the URL queues, after Tidal's song id is found |
+| Card apps' hearts and now playing | 1.8.0 | `addon.c`'s caps `fav`, `now` | Ported; device check pending. To check, with Jellyfin (needs a server): a streamed song's heart on Now Playing fills and empties at a tap, and Jellyfin shows it; Jellyfin shows what plays, its place and the pause; a Tidal song played next has its own heart |
 | Vietnamese letters in the font | 1.8.8 | `font_letters`, `FACE_RANGES` (`77e8b660`) | Ported; device check pending (§111). V2.3's `default.ttf` takes `font_letters` as is, and `FACE_RANGES` bundles nothing (the M1 has no bold face) |
 | Modern's flat look: pages, prompts, hold menu, volume panel, the flat Home pane and `np_marks` | 1.8.9 | `flat.c`, `np_marks.c`, `flat_` images, Modern's theme.xml keys `home.pane`, `pages`, `dialog.confirm`, `volume.panel` | Planned. With the looks, last (the user, Dec 1). The painters are laid out for the Q2's 375x320 screen and its `statusbar_dialog`, and the `flat_` images aren't in the M1's rootfs, so `m1_themes` resets those keys and the M1's Modern draws as in 1.8.8 (`c9079a32`) |
 | Card-app word `fieldtext` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | Ported; device check pending. To check: a field with a value to edit (Jellyfin, Attune or Home Tunnel) opens with it, the caret at its end |
-| Card-app word `wake` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | Planned. `wake` follows `urls`. The M1 already advertises `audio2` and `dim` |
+| Card-app word `wake` | 1.8.9 | `addon.c`'s `ADDON_CAPS` | Ported; device check pending. To check, with Jellyfin or Plex (needs a server): left alone until the app has ended, the next song starts it and plays within about 5 seconds. The M1 already advertises `audio2` and `dim` |
 | `systemset_netservice_page_init`'s hook, the network card-app rows | 1.9.0 | `systemset_netservice_page_init` (`0d7f06c8`), `row=network` | Ported; device check pending. A card app whose q2app says `row=network` gets a row after V2.3's stock entries on its Network page |
 | Card-app words `gameview`, `eq`, `screen`, `volume`, `wifi`, `network`, `bar` and `switch` | 1.9.0 | `addon.c`'s `ADDON_CAPS`: `gameview` (`2778f906`), `eq` (`2580f3e0`), `screen` (`9bcadeee`), `volume` (`215dc9cb`), `wifi` (`466dc2fe`), `network` (`0d7f06c8`), `bar` (`eeec3236`), `switch` (`9117c8dd`); `addon_eq.c`, `addon_wifi.c`, `addon_bar.c` | Ported; device check pending. EQ, Wi-Fi, network rows, status icons and switches use the common card-app path. `gameview`, `screen` and `volume` use the full-screen runner |
 | [Books and Videos card apps](#books-and-videos) | 1.9.0 | App Store rows `535b6d10`, `db445835` (the firmware's `books.c` and video player are deleted) | Unplanned: blocked on the apps. The App Store lists them, but Books v2.1.6 and Videos v1.0.4's full-screen playback need the Q2's 320×375 framebuffer, where the M1's is 320×480 |
@@ -92,7 +91,7 @@ to its [progress](m1plus-progress.md) section.
 | About's Credits row | 2.0.0 | `settings.c` `about_credits` (`6227d1fd`) | Ported; device check pending for its text in Light Mode, the rest passed ([progress](m1plus-progress.md#unported-queue-round-2-dec-24)). The last row of V2.3's About, in its own rows' widgets; the thanks name the M1 Plus |
 | Startup Screen: a short video or a picture at power-on | 2.0.0, 2.0.8 | `startup_pick.c`, `startup_play.c` (`q2startup`), `BOOT_PICK` in `BOOT_HOOK` (`a35dfd7e`, `718a8f97`, `8817e0ff`), Display's Startup Screen row | Planned. 2.0.8 plays a clip where 2.0.0 played a GIF. The M1's Appearance has no Startup Screen row, and its boot hook finds no `BOOT_PICK` (`m1plus_startup_pick.c`) |
 | Keyboard rework: bigger keys, one case key, and Japanese kana pages | 2.0.0 | `english_ui`'s T9 pages (`d8cff54f`, `41dc66f4`), `KANA_UI`, `language.c` | Planned. At 320 px, the kana pages after Languages. The M1 keeps V2.3's two T9 keyboards as before (`m1plus.py` `m1_english_ui`, `M1_KEYS`) |
-| Card apps as Now Playing's source, and their station lists | 2.0.0 | `source.c`, `station.c` (`6dbe8336`, `da249e55`, `b02828e6`), caps word `source` | Ported; device check pending. To check: SomaFM plays a station; its heart, Next and Previous, and the volume over Bluetooth; the heart's box overlaps the cover's lower right corner by 16 px. Internet Radio needs `urls` (Card apps' URL queues) to play |
+| Card apps as Now Playing's source, and their station lists | 2.0.0 | `source.c`, `station.c` (`6dbe8336`, `da249e55`, `b02828e6`), caps word `source` | Ported; device check pending. To check: SomaFM plays a station; its heart, Next and Previous, and the volume over Bluetooth; the heart's box overlaps the cover's lower right corner by 16 px |
 | Smart Wi-Fi's `wifiplay=1` and `wifi_hold=1` for card apps | 2.0.0 | `smart_wifi.c`, caps words `wifiplay` and `wifihold` (`5aff2e2a`, `914bd63b`, `4e979bd3`) | Planned. With Smart Wi-Fi |
 | Card apps' lists as Cover Flow | 2.0.0 | `2b7cd0ee` | Ported; device check pending. `addon.c`'s caps `covers`, `coverat`, `options`, `playernow`, and a finger held on the centre cover opens the app's options, as Play/Pause held does. To check: in Upcoming with a queue, the covers open on the song playing; a tap plays it and opens Now Playing, and Back returns to the covers; a hold on the centre cover opens the menu and the lift does nothing; flick, drag, knob, Previous in both Knob modes and the chevron; SomaFM's or Bandcamp's Cover Flow row loads its pictures; a long list keeps playing without dropouts |
 | Centred Now Playing filling the screen, on its cover's colour | 2.0.0 | `np_centred.c` (`0692b462`, `4e917d4b`), `NP_CENT_*` | Planned. The M1's Now Playing is its own page (`m1plus_np_view.c`), and the `NP_CENT_*` names are Q2-only |
@@ -240,7 +239,7 @@ parts most worth trying:
 
 | Feature | What to try |
 |---|---|
-| **Tidal** (needs an account) | Sign in, play a track and skip. Open a playlist, an album or your favourites with more than 50 tracks: the list goes past 50. With **Knob: Navigation**, move around the store's pages by the knob. Now Playing's ⋯ has V2.3's own rows |
+| **Tidal** (needs an account) | Sign in, play a track and skip. Open a playlist, an album or your favourites with more than 50 tracks: the list goes past 50. With **Knob: Navigation**, move around the store's pages by the knob. Skip while a song loads, and start a local song then: only the last one asked for plays. Now Playing's ⋯ has V2.3's own rows |
 | **AirPlay** (the M1 as the receiver, from a phone) | The phone connects and plays. The cover shows, and changes with the track |
 | **DLNA** | A track plays and skips. One with a cover over 1024 px shows its own art, never the last track's |
 | **USB CD drive** | A disc plays, its names are found, and a rip finishes with the right titles, including names with quotes or accents. The message at the end is readable in Light Mode. With **Knob: Navigation**, CD Ripper's pages work by the knob |
@@ -425,10 +424,16 @@ V2.3 makes a URL worker for each request (`0x51dd38`, from `get_tidal_trackurl`,
 a start flag to park, as 1.4.5 does on the Q2, and no Baidu Pan. The suites run that worker with mocked network and thread
 calls; a live start, change and stop still needs a signed-in account.
 
+Card apps' URL queues play through the same start, hooked as `ringnav_tidal_track`. A Tidal song goes on to stock's routine:
+the suites check the same calls, order and stores as V2.3's own. An app's song first ends a worker still fetching, as stock
+does before its next (`tidal_fetch_end` in `m1plus_tidal.c`: `playurl_id` cancelled, joined and cleared, `onlinewait` down),
+then sends its URL to the player and sets what the worker sets after its start (`tidal_url_started`). The URL never goes into
+the song's record, as stock's worker writes its own, since V2.3 saves that path and sends it to SyncLink.
+
 On the M1, `tidal_start` passes no song id, because neither of V2.3's two callers (`0x50142c`,
-`0x51e260`) keeps one. So Tidal streams uncached, and there is no Downloads row. V2.3's
-`get_tidal_trackurl` (`0x513ed8`) hands its URL thread (`0x51dd38`) the queue row, so the id is to
-be found there. The store pages' knob rows are in (`m1plus_contexts.inc`), unchecked without an account.
+`0x51e260`) passes one. So Tidal streams uncached, and **Download Playing Songs** finds nothing. V2.3's
+`get_tidal_trackurl` (`0x513ed8`) hands its URL thread (`0x51dd38`) the queue row, whose id is at
+`REC_TIDAL_ID` (4, read at `0x51ddc0`). The store pages' knob rows are in (`m1plus_contexts.inc`), unchecked without an account.
 
 1.5.0 loads Tidal's playlists, albums and favourite tracks past stock's first 50: the three list
 threads run once a page and the hooks set the page's flag after the last. V2.3's playlist and album pages wait for
@@ -437,13 +442,12 @@ favourite-tracks thread has no flag: My Collection parses once `pthread_kill` sa
 hook's last page is the thread's end. Unchecked on a device (no Tidal account).
 
 Nothing in the M1's hardware blocks the cache or Downloads. The way in:
-1. Read both callers and the URL thread for where the id is and how long it stays valid.
-2. Find the id's offset in V2.3's queue row for `REC_TIDAL_ID`.
-3. Size the cache by Streaming's Configuration, whose cache size caps `trim`. It is already on the M1
+1. Read both callers and the URL thread for how long the row's id stays valid.
+2. Size the cache by Streaming's Configuration, whose cache size caps `trim`. It is already on the M1
    ([progress section 50](m1plus-progress.md#50-five-feature-batch-on-150-oct-28)).
-4. Put the Downloads row on the M1's own Streaming page (`streaming_open`).
+3. Put the Downloads row on the M1's own Streaming page (`streaming_open`).
 
-Steps 1 and 2 can be done from the code. The device check needs a signed-in Tidal account.
+Step 1 can be done from the code. The device check needs a signed-in Tidal account.
 
 ### Directory markers
 
