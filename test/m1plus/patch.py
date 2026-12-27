@@ -23477,6 +23477,16 @@ if 'usbmode_page_init' in HOOKS:
     two,_=c.nodes[c.rows()[1]]['children']; assert rect(c,two)==[tx,0,width-x-tx,64],rect(c,two)
     c=covers((art_file('album','al-1'),),[COVERS[0],('list','album','Three','','al-3',''),COVERS[1]])
     assert heights(c)==[78,78,64] and [c.get(r+O['W_Y']) for r in c.rows()]==[0,78,156] and len(cover_images(c))==1; passed()
+    # The list is as tall as its rows, up to the room under its title, so cover rows are not cut at plain rows' heights.
+    def view_hs(c): v=c.find('scroll_view'); return (c.get(v+O['W_H']),c.get(c.get(v+O['W_PARENT'])+O['W_H']),c.get(v+O['VIEW_CONTENT_H']))
+    def tall_rows(n): return [('list','album',f'Row {i}','',f'al-{i+1}','playalbum') for i in range(n)]
+    fit=(art_file('album','al-1'),)
+    long=covers(fit,tall_rows(20)); room=view_hs(long)[0]; assert view_hs(long)==(room,room,20*78) and room>5*78,view_hs(long)
+    for n in (1,3,5):
+        c=covers(fit,tall_rows(n)); assert heights(c)==[78]*n and view_hs(c)==(n*78,)*3,(n,view_hs(c))
+    c=covers(fit,[COVERS[0],('list','album','Three','','al-3',''),COVERS[1]]); assert view_hs(c)==(220,)*3,view_hs(c)
+    # One cover row over plain ones that fill more than the room.
+    c=covers(fit,[COVERS[0],*[('info','',f'Row {i}','','','') for i in range(12)]]); assert view_hs(c)==(room,room,78+12*64),(room,view_hs(c)); passed()
     # Its later pages (page_next) join it, rows of a URI with no cover and the trailing Loading… one plain, the rows shown kept.
     more=[(*COVERS,*[('info','',f'Row {i}','','','') for i in range(8)]),[('info','','Last','','','')]]
     c=covers((art_file('album','al-1'),),more[0],'pages','c1'); rows=c.rows()
