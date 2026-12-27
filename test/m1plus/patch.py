@@ -21634,12 +21634,15 @@ assert m.execs==[('/usr/bin/q2video','/usr/bin/q2video','-r','plughw:0,0',('http
 m.play=1; m.forked=4343; assert stations(m)==1; np=m.top; assert m.nodes[np]['name']=='sourcenp_page'
 m.advance(500); assert m.labels(np)==['Tuner','Three','','','Connecting…','','','Nothing playing']
 # The heart, at local Now Playing's place, empty: the app's favourites are its own to know.
-heart=next(w for w in m.nodes[np]['children'] if m.nodes[w].get('image') in ('play_fav','play_unfav'))
+heart=next(w for w in m.nodes[np]['children'] if m.nodes[w]['type']=='image')  # the page's one picture outside its track view
+# Set or unset, it names a picture the build's rootfs has (one that isn't there draws nothing).
+PICTURES={pathlib.PurePosixPath(p).stem for p in subprocess.check_output(['unsquashfs','-l',str(B/'rootfs.squashfs'),'release/assets/default/raw/images/xx'],text=True).splitlines()}
+assert {HEART_ON,HEART_OFF}<=PICTURES
 if is_m1plus: heart_x,heart_y=O['UI_W']-72,O['NP_ART_Y']+O['SPOT_ART_PX']-50+O['NP_ICON_PAD']
 else:
     from ipod import NP_ICONS_END, NP_ICON
     heart_x,heart_y=NP_ICONS_END-NP_ICON,O['NP_ART_TOP']+O['SPOT_ART_PX']-50+O['NP_ICON_PAD']
-assert m.nodes[heart]['image']=='play_unfav' and [m.get(heart+O[k]) for k in ('W_X','W_Y','W_W','W_H')]==[heart_x,heart_y,50,50]; passed()
+assert m.nodes[heart]['image']==HEART_OFF and [m.get(heart+O[k]) for k in ('W_X','W_Y','W_W','W_H')]==[heart_x,heart_y,50,50]; passed()
 if not is_m1plus:  # Classic is unported
     # Classic (stream_ipod): the local page's places: the placeholder in the slanted art's box, the station, artist and song
     # in the title's, artist's and album's rows, the stream in "3 of 12"'s, the heart at local Now Playing's, the running
@@ -21677,9 +21680,9 @@ m.byte(syms['g_volume'],44); m.poll(); assert m.sent==[(m.sent[0][0],'v,',2,0x40
 # again, and the line says it no longer is.
 FAVLOG='/mnt/mmc/.tuner/fav.log'
 f,ctx=m.handler(heart,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0
-m.advance(500); assert m.files[FAVLOG]==b'\nitem\t1\thttps://three/c?x=1\n' and m.nodes[heart]['image']=='play_fav'
+m.advance(500); assert m.files[FAVLOG]==b'\nitem\t1\thttps://three/c?x=1\n' and m.nodes[heart]['image']==HEART_ON
 m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000); m.advance(500)
-assert m.files[FAVLOG]==b'\nitem\t1\thttps://three/c?x=1\n\nitem\t0\thttps://three/c?x=1\n' and m.nodes[heart]['image']=='play_unfav'
+assert m.files[FAVLOG]==b'\nitem\t1\thttps://three/c?x=1\n\nitem\t0\thttps://three/c?x=1\n' and m.nodes[heart]['image']==HEART_OFF
 assert '/mnt/mmc/Radio/favourites.m3u' not in m.files and not m.toasts; passed()
 # Play/Pause stops it (q, then its end) and starts it again; the side buttons step through the
 # app's list, round the ends; on any page.

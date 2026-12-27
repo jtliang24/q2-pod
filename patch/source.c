@@ -255,7 +255,7 @@ static void refresh(void) {
     }
     if (ui.station && ui.faved != station_session() + 1) { /* a new station, or its heart tapped */
         ui.faved = station_session() + 1;
-        image_base_set_image(ui.heart, station_faved() ? "play_fav" : "play_unfav");
+        image_base_set_image(ui.heart, station_faved() ? ICON_FAV : ICON_UNFAV);
     }
     char detail[160] = "";
     if (s->codec[0] || s->bitrate[0])
