@@ -5,7 +5,10 @@
 #ifndef Q2_M1PLUS_TIDAL_H
 #define Q2_M1PLUS_TIDAL_H
 #if M1PLUS
+int tidal_play(const char *url, const char *id, const char *reply); /* tidal.c's */
 void tidal_fetch_end(void);
+int tidal_wanted(void);
+void tidal_next_song(volatile unsigned *gen);
 int tidal_song(void *a, void *b, void *c, void *d);
 void tidal_app_song(const char *path);
 void tidal_url_started(int woken);
@@ -27,6 +30,8 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 
 #undef STREAM_THREAD
 #undef COVER_ROW
+#undef next_song
+#undef song_wanted
 #undef fetch_end
 #undef stock_song
 #undef app_song
@@ -35,6 +40,8 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #undef app_cover
 #define STREAM_THREAD 0
 #define COVER_ROW "$s0"
+#define next_song() tidal_next_song(&td.gen)
+#define song_wanted() tidal_wanted()
 #define fetch_end() tidal_fetch_end()
 #define stock_song(a, b, c, d) tidal_song(a, b, c, d)
 #define app_song(path) tidal_app_song(path)

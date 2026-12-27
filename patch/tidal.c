@@ -45,6 +45,29 @@ char *tidal_name(char *out, unsigned n, const char *key, const char *artist, con
 
 extern int stock_tidal_trampoline(const char *url);
 
+/* stock's, at build.py APP_URL_CALLS (checked against the demo's symbols) */
+#define mclSetPause ((int (*)(void))0x5c12f8u)
+#define tidal_playurl ((int (*)(int))0x5c0414u)
+#define toolsFreeStSongInfo ((void (*)(void *))0x5d6dc0u)
+#define curl_stop_httpget ((int (*)(void))0x509c18u)
+#define player_set_coverinfo ((int (*)(const char *, const char *, int))0x5212bcu)
+/* What differs on the M1 Plus, whose values are m1plus_tidal.h's: one stream thread fetches every
+ * Tidal song; the register COVERINFO_CALL's record is in; tidal_play's song a new one, and still
+ * the one to play, as this thread's always is; a fetch in flight ended, a Tidal song asked for, an
+ * app's song asked for, its URL with the player, the starts a queue's load waits for, and the type
+ * an app's cover is asked for by (2, a URL). */
+#define STREAM_THREAD 1
+#define COVER_ROW "$s1"
+#define next_song() (++td.gen)
+#define song_wanted() 1
+#define fetch_end() ((void)0)
+#define stock_song(a, b, c, d) stock_tidaltrack_trampoline(a, b, c, d)
+#define app_song(path) ((void)0)
+#define url_started(woken) (transposition = 1)
+#define starts_land() ((void)0)
+#define app_cover(cover, name, r) 2
+#include "m1plus_tidal.h"
+
 #define TIDAL_STOP_MS 3000 /* stopped this long, the player was stopped, not between tracks */
 /* One copy's bytes at most: a transfer said to be over this, or past it, ends and keeps nothing, so
  * one reply fills no more of the card, and trim no more of the cache. ponytail: a long 24-bit track
@@ -384,7 +407,7 @@ int tidal_play(const char *url, const char *id, const char *reply) {
     if (!all) {
         headset_manual();
         /* another track: cancels the download of the one before */
-        if (!id || strcmp(id, td.id)) ++td.gen;
+        if (!id || strcmp(id, td.id)) next_song();
     }
     int level = I(tidalStreamingLevelNow, 0);
     if (!id || !*id || strstr(id, "/") || strlen(id) > 40 || !tidal_ext(url, ext, sizeof ext)) {
@@ -403,7 +426,7 @@ int tidal_play(const char *url, const char *id, const char *reply) {
     pthread_mutex_lock(td.lock);
     void *q = all ? td.all : P(mcl_pdeqplaylist, 0);
     if ((all ? q && !td.busy : !td.busy || td.want != td.gen) && strlen(url) < sizeof td.url &&
-        (mkdir(TIDAL_DIR, 0755), card_space(TIDAL_DIR))) {
+        song_wanted() && (mkdir(TIDAL_DIR, 0755), card_space(TIDAL_DIR))) {
         /* The queue record this id came from (as get_tidal_trackurl finds it), or Download All's
          * copy of it, names the file. ponytail: read off the UI thread, as stock's URL thread reads
          * it; copied at once. */
@@ -543,25 +566,6 @@ char *ringnav_tidal_url(char *dst, const char *src) {
 }
 #define AU_ITEM 128     /* an item this long or longer is none: the song's heart stays stock's */
 #define AU_WAKE_MS 5000 /* the most a song waits for its app, started for it, to answer */
-/* stock's, at build.py APP_URL_CALLS (checked against the demo's symbols) */
-#define mclSetPause ((int (*)(void))0x5c12f8u)
-#define tidal_playurl ((int (*)(int))0x5c0414u)
-#define toolsFreeStSongInfo ((void (*)(void *))0x5d6dc0u)
-#define curl_stop_httpget ((int (*)(void))0x509c18u)
-#define player_set_coverinfo ((int (*)(const char *, const char *, int))0x5212bcu)
-/* What differs on the M1 Plus, whose values are m1plus_tidal.h's: one stream thread fetches every
- * Tidal song; the register COVERINFO_CALL's record is in; a fetch in flight ended, a Tidal song
- * asked for, an app's song asked for, its URL with the player, the starts a queue's load waits for,
- * and the type an app's cover is asked for by (2, a URL). */
-#define STREAM_THREAD 1
-#define COVER_ROW "$s1"
-#define fetch_end() ((void)0)
-#define stock_song(a, b, c, d) stock_tidaltrack_trampoline(a, b, c, d)
-#define app_song(path) ((void)0)
-#define url_started(woken) (transposition = 1)
-#define starts_land() ((void)0)
-#define app_cover(cover, name, r) 2
-#include "m1plus_tidal.h"
 static struct {
     unsigned lock[16];     /* a zeroed pthread mutex, as td.lock */
     char **urls;           /* the queue's URLs, 0 for a card path; n of them */

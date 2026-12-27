@@ -742,8 +742,7 @@ static inline int arc_out(int r, int y) {
 /* stSongInfo rows of p_deque_showlist and the mcl queue. */
 #define REC_ID 0x00             /* -1/-2: unknown album/artist */
 /* a Tidal queue row's song id: TIDAL_WORKER, which get_tidal_trackurl (0x513ed8) hands the whole
- * row, reads it at 0x51ddc0. tidal_start passes tidal_play no song id, so it is no download's name
- * yet. */
+ * row, reads it at 0x51ddc0. */
 #define REC_TIDAL_ID 0x04
 /* V2.3's Tidal player (m1plus_tidal.c): the thread that fetches one song's URL and starts it, its
  * handle while it runs (HiFi Music's worker's too), the byte it holds at 1 meanwhile, Now Playing's
@@ -754,8 +753,8 @@ static inline int arc_out(int r, int y) {
 #define ONLINEWAIT 0xa08e58
 #define AUTOCHANGE_REFRESH 0xa0a182
 #define MCL_CHANGED 0xa0f2ff
-/* tidal_start passes no song id: V2.3's two callers (0x50142c, 0x51e260) keep no audited id, so stock
- * streams, uncached (patch/tidal.c, roadmap U4). */
+/* tidal_start passes no song id: its one caller is HiFi Music's worker (0x50142c), whose songs aren't
+ * Tidal's and only stream. TIDAL_WORKER's call goes to tidal_worker_play instead (m1plus_tidal.c). */
 #define TIDAL_ID_REG "$zero"
 #define REC_NAME 0x08          /* the file name; REC_TITLE is the tag's, empty when untagged */
 #define REC_PATH 0x0c
@@ -883,9 +882,8 @@ static inline int arc_out(int r, int y) {
 #define MCL_FD 0xa0f35c
 #define INITCONFIG_SPEED_RET 0x4d8f30
 #define INITCONFIG_MODE_RET 0x4d8fa4
-/* tidal_start's way back for a song Download All asked for (tidal_play returns 1): V2.3's URL thread is another
- * (0x51dd38), and tidal_start passes no song id (TIDAL_ID_REG), so tidal_play never returns 1 here. */
-#define TIDAL_ALL_RET M1_UNPORTED
+/* tidal_worker_play's way on for a song that isn't to start: TIDAL_WORKER's epilogue, past its ending. */
+#define TIDAL_ALL_RET 0x51e320
 /* Where coverflow.c's PNG guards send a libpng error (1.8.8), at V2.3's twins: its embedded-PNG reader (0x5e0c5c)
  * and toolsGrayPngConvRgbPng (0x5e341c) are V1.36's instruction for instruction, each ending at the same offset. */
 #define PNG_READ_FAIL 0x5e0e90 /* the embedded-PNG reader, out of memory: the read structs destroyed, the file closed, no picture */

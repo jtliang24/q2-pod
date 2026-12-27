@@ -621,6 +621,13 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # into the row's 0x400-byte path only when it isn't empty.
         'TIDAL_URL_COPY': ((0x51e4fc, 0x0320f809, 'ringnav_tidal_url'), (0x51e4f0, 0x8f99f384, None),
                            (0x51e500, 0xa3a01028, None)),
+        # tidal_trackurl_thread's jalr mcl_tidalStartPlayer(url), made without a URL too -> jal tidal_worker_play
+        # (m1plus_tidal.c), which keeps the song. Pinned: the frame, the request's text (sp + 0x1828) and its format
+        # (0x754f28, TIDAL_HTTP_M1PLUS), the playback reply's file name (sp + 0x1a68), the call's lw $t9 and slot, and
+        # the epilogue it goes on at for a song not to start (TIDAL_ALL_RET), which needs no $gp.
+        'TIDAL_START': ((0x51e260, 0x0320f809, 'tidal_worker_play'), (0x51dd44, 0x27bde4e8, None), (0x51e08c, 0x27b61828, None),
+                        (0x51e098, 0x24c64f28, None), (0x51e11c, 0x27a41a68, None), (0x51e25c, 0x8f99bbf0, None),
+                        (0x51e264, 0x02002025, None), (0x51e324, 0x8fb01af0, None)),
         # tidal_trackurl_thread's writes that a cancelled worker, detached and still running, could make over the next
         # song's (m1plus_tidal.c tidal_worker_*): onlinewait raised at its start (dropped: tidal_song raises it), the
         # favourites check's isFav_playing, the URL copied to its queue row's path, and from its tidal_playurl(1) to its
@@ -831,6 +838,7 @@ CALL_SITE_PURPOSES = {
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
     'TIDAL_URL_COPY': 'a Tidal URL too long for the player is none',
+    'TIDAL_START': 'played Tidal songs are kept on the card',
     'TIDAL_WORKER_CALLS': "a cancelled Tidal worker changes nothing of the next song's",
     'TIDAL_OFFLINE': 'the Tidal worker ended offline leaves no handle',
     'LOW_BATTERY': 'save before the final battery warning',
@@ -954,8 +962,7 @@ M1PLUS_PORTS = {
                             "the player's command-driven waits are ported (PLAYER_PROFILE's pause_wait, cmd_done, idle_wait)"),
     'STREAM_POLL_CALLS': ('native', "V2.3 creates a Tidal URL worker per request (get_tidal_trackurl, 0x513ed8); "
                           "no boot worker or idle start-flag poll, and no Baidu Pan"),
-    'TIDAL_NO_URL': ('unported', "Download All (1.8.4): V2.3's URL thread is another (0x51dd38); goes with Tidal "
-                                 'Downloads (REC_TIDAL_ID)'),
+    'TIDAL_NO_URL': ('native', "V2.3's URL worker (0x51dd38) makes the call without a URL too (TIDAL_START)"),
     'folder_click': ('unported', "Folder view's row click, a folder entered pushing its list in (1.9.0 dropped its "
                      "videos); V2.3's folder row click is not yet found"),
     # 1.7.3
@@ -1026,8 +1033,7 @@ M1PLUS_PORTS = {
 #   WHEELMODE (DEFAULT_CONFIG_EDITS): V1.36's Wheel Function key; V2.3 has none;
 #   pane_icon: Classic's Streaming pane icons; Classic is unported.
 # 1.8.4's, each ruled out likewise:
-#   TIDAL_NO_URL and the TIDAL_ALL_RET checks: V1.36's stream-URL thread answers Download All without a URL; V2.3's
-#     URL thread is another (0x51dd38) and Download All rides on Tidal Downloads, unported (TIDAL_ALL_RET M1_UNPORTED);
+#   the TIDAL_ALL_RET checks: V1.36's stream-URL thread's frame; V2.3's is TIDAL_START's;
 #   CONTEXT_DATA's tidalsongid and tidalmutex: zero stubs on the M1 (V2.3 has tidalStreamingLevelNext); only
 #     tidal_poll reads them, which returns at once with no Download All run;
 #   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its

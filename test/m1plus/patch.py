@@ -31575,7 +31575,8 @@ if is_m1plus:
                'notifyPlayInfo','sendBtHeadsetPlayInfo','notifyRefreshLyric','reset_repeatinfo','cJSON_Parse','cJSON_GetObjectItem','cJSON_GetArrayItem',
                'cJSON_GetArraySize','cJSON_Delete','toolsBase64Decode','curl_slist_append','curl_slist_free_all','memset','memcpy','strcpy','strcmp','strlen','strstr',
                'atoi','atoll','snprintf','sprintf','printf','pthread_self','pthread_create','pthread_detach','pthread_cancel','pthread_join','pthread_mutex_lock',
-               'pthread_mutex_unlock','fopen','fseek','ftell','fread','fclose','malloc','free','usleep','deque_at')
+               'pthread_mutex_unlock','fopen','fseek','ftell','fread','fclose','malloc','free','usleep','deque_at','deque_size','opendir','readdir','closedir',
+               'mkdir','statfs')
         def __init__(self,patched=True,ids=('12345','67890')):
             super().__init__(patched=patched,cls=0xf1); self.patched=patched
             for n in self.MOCKS:
@@ -31592,17 +31593,18 @@ if is_m1plus:
                 for k,v in (('REC_TIDAL_ID',i),('REC_TITLE','Song '+i),('REC_ARTIST','Artist')): self.word(r+O[k],self.string(v))
                 self.word(r+O['REC_PATH'],self.alloc(0x400))
             self.rows=rows; self.word(syms['tidalStreamingLevelNext'],2); self.word(O['MCL_TYPE'],0xf1)
-            self.step=0; self.pcs={}; self.act=None; self.u.hook_add(UC_HOOK_CODE,self.stepped,begin=0x51dd38,end=TW_END)
+            self.step=0; self.pcs={}; self.act=None; self.whole=False; self.card=[]; self.dir=[]; self.loads=[]; self.unlocked=[]; self.u.hook_add(UC_HOOK_CODE,self.stepped,begin=0x51dd38,end=TW_END)
             if patched:
-                names=[n for n in payload_syms if n.startswith(('tidal_','m1_tidal')) or n in ('cached','card_space','headset_manual','wanted')]
+                names=[n for n in payload_syms if n.startswith('tidal_') or n in ('cached','card_room','headset_manual','wanted','request_id')]
                 for f in {payload_syms[n] for n in names if BASE<=payload_syms[n]<SCRATCH}:
                     self.u.hook_add(UC_HOOK_CODE,self.stepped,begin=f,end=min(x for x in payload_syms.values() if x>f)-1)
         def stepped(self,u,address,size,_):
             """An instruction of the worker's own: the act's turn, where a thread could be interrupted."""
             if self.me!=TW_A: return
             before=self.get(address-4)>>26; slot=before in (1,2,3,4,5,6,7,0x14,0x15,0x16,0x17) or before==0 and self.get(address-4)&0x3e==8
-            if self.held or slot: return  # a delay slot is one with its branch
+            if slot or payload_syms.get('tidal_worker') in self.held or self.held and self.whole: return  # a delay slot is one with its branch
             self.pcs[address]=1
+            if not self.held and address not in self.unlocked: self.unlocked.append(address)
             if self.act and address==self.step:
                 act,self.act=self.act,None; self.me=TW_UI; act(self); self.me=TW_A
         def args(self,first):
@@ -31621,7 +31623,9 @@ if is_m1plus:
                 assert not self.held,(name,'a cancellation point under a lock')
                 if self.me in self.cancelled: self.dead=True; u.reg_write(UC_MIPS_REG_PC,0x1000000); return u.emu_stop()
             quiet={'memset','memcpy','strcpy','strcmp','strlen','strstr','malloc','free','snprintf','sprintf','printf','pthread_self','pthread_mutex_lock','pthread_mutex_unlock','atoi','atoll','deque_at'}
-            if name not in quiet and not name.startswith(('cJSON','curl')): self.log.append((name,self.text(a) if name=='start' else a if name in ('pthread_cancel','pthread_join','pthread_detach') else None))
+            keeps={'mkdir','statfs','deque_size','opendir','readdir','closedir'}  # the song's copy, not the worker's
+            if name in keeps or name=='pthread_create' and c==payload_syms['download'] or name=='pthread_detach' and a==0x999000: pass
+            elif name not in quiet and not name.startswith(('cJSON','curl')): self.log.append((name,self.text(a) if name=='start' else a if name in ('pthread_cancel','pthread_join','pthread_detach') else None))
             if name=='memset': u.mem_write(a,bytes([b&255])*c); ret=a
             elif name=='memcpy': u.mem_write(a,bytes(u.mem_read(b,c))); ret=a
             elif name=='strcpy': u.mem_write(a,self.raw(b)+b'\0'); ret=a
@@ -31638,6 +31642,7 @@ if is_m1plus:
             elif name=='pthread_self': ret=self.me
             elif name=='pthread_mutex_lock': assert a not in self.held; self.held.append(a)
             elif name=='pthread_mutex_unlock': self.held.remove(a)
+            elif name=='pthread_create' and c==payload_syms['download']: self.word(a,0x999000); self.loads.append(self.job())
             elif name=='pthread_create': self.word(a,TW_A if not self.made else TW_B); self.made.append((c,d))
             elif name=='pthread_cancel': self.cancelled.add(a)
             elif name=='httpRequest':
@@ -31658,6 +31663,10 @@ if is_m1plus:
             elif name=='cJSON_GetArrayItem': v=self.json[self.get(a)]; ret=self.item(v[b]) if b<len(v) else 0
             elif name=='networkGetConnectStatus': ret=self.net
             elif name=='deque_at': ret=self.items(a)[b]
+            elif name=='deque_size': ret=len(self.items(a))
+            elif name=='opendir': assert self.text(a)=='/mnt/mmc/.tidal'; self.dir=list(self.card); ret=1
+            elif name=='readdir' and self.dir: ret=self.dirent=getattr(self,'dirent',0) or self.alloc(0x120); u.mem_write(ret+11,self.dir.pop(0).encode()+b'\0')
+            elif name=='statfs': self.word(b+4,4096); self.word(b+28,1<<20)
             elif name=='start': self.starts.append((self.me,self.text(a)))
             elif name=='mclGetPlayPos': ret=self.get(O['MCL_POS'])
             self.returns(ret,clobber=True)
@@ -31666,6 +31675,9 @@ if is_m1plus:
             at=self.alloc(0x20); self.json.append(v); self.word(at,len(self.json)-1)
             self.word(at+0xc,4 if isinstance(v,str) else 3); self.word(at+0x10,self.string(v) if isinstance(v,str) else 0); self.word(at+0x14,v if isinstance(v,int) else 0)
             return at
+        def job(self):
+            """The download asked for (tidal.c td): its id, URL and path, and its place in the count of songs."""
+            td=payload_syms['td']; return self.text(td+92),self.text(td+140),self.text(td+2188),self.get(td+80)==self.get(td+72)
         def pick(self,pos=0):
             """The queue's song at pos asked for on the UI thread, as mclStartPlayer does."""
             self.word(O['MCL_POS'],pos); f=HOOKS['get_tidal_trackurl'][0]
@@ -31699,21 +31711,24 @@ if is_m1plus:
     def freed(m):
         m.rowpath=m.get(m.rows[0]+O['REC_PATH']); m.u.mem_write(m.rowpath,b'\xaa'*0x400)  # its queue's row, gone with the queue
     def next_song(m): freed(m); m.pick(1)
+    def whole_song(m): next_song(m); m.me=TW_B; m.nested_call(*[(f,(row,0,0,0)) for f,row in m.made[1:]][0]); m.me=TW_UI  # and its own worker done first
     def app_song(m): freed(m); m.nested_call(payload_syms['tidal_fetch_end'],(0,0,0,0))
     def late_worker(act):
-        m=tidal_run(); assert m.work(TW_A); bad={}; seen=set(); steps=list(m.pcs)
+        m=tidal_run(); assert m.work(TW_A); bad={}; seen=set(); steps=list(m.unlocked if act is whole_song else m.pcs)
         for n,at in enumerate(steps):
             m.log=[]; m.starts=[]; m.made=[]; m.cancelled=set(); m.json=[None]; m.next=m.mark if hasattr(m,'mark') else m.next; m.mark=m.next; m.next_free=m.heap; m.replies={}
             m.u.mem_write(m.get(m.rows[0]+O['REC_PATH']),bytes(0x400)); m.byte(syms['isFav_playing'],0); m.word(syms['tidalStreamingLevelNow'],0); m.word(syms['playurl_id'],0); m.byte(syms['onlinewait'],0); m.pick()
-            def now(m): act(m); m.was=m.state(),len(m.starts),m.log.count(('mclSetPause',None))
+            m.whole=act is whole_song; m.u.mem_write(payload_syms['td'],bytes(2188))
+            def now(m): act(m); m.was=m.state(),len(m.starts),m.log.count(('mclSetPause',None)),m.job() if m.whole else 0
             m.was=None; m.work(TW_A,at,now); assert m.was,hex(at)
             if m.was[0][0]==0 and TW_A not in m.cancelled: continue  # it was over already
-            got=m.state(),len(m.starts),m.log.count(('mclSetPause',None)); path=bytes(m.u.mem_read(m.rowpath,0x400))==b'\xaa'*0x400
+            assert not m.whole or m.starts[-1]==(TW_B,m.urls['67890']) and m.was[3]==('67890',m.urls['67890'],'/mnt/mmc/.tidal/67890-2 Artist - Song 67890.flac',True),(hex(at),m.starts,m.was)
+            got=m.state(),len(m.starts),m.log.count(('mclSetPause',None)),m.job() if m.whole else 0; path=bytes(m.u.mem_read(m.rowpath,0x400))==b'\xaa'*0x400
             if (got,path)!=(m.was,True): bad[at]=(m.was,got,path)
             seen.add(m.dead)
             if act is next_song and n%8==0: k=len(m.starts); assert m.work(TW_B) and m.starts[k:]==[(TW_B,m.urls['67890'])] and m.state()==(0,0,1,0),at  # and the one picked plays
         assert not bad,(len(bad),len(steps),list(bad.items())[:3]); assert seen=={True,False},seen
-    for act in (next_song,app_song): late_worker(act); passed()
+    for act in (next_song,app_song,whole_song): late_worker(act); passed()
     # Cancelled before it has begun, it leaves no spinner.
     m=tidal_run(); m.call(address=payload_syms['tidal_fetch_end'],args=(0,0,0,0),gap=0,clear=False); m.work(TW_A); assert m.dead and m.state()[:2]==(0,0); passed()
     # Offline a song asked for leaves the last one's worker be, as V2.3's.
@@ -31727,6 +31742,32 @@ if is_m1plus:
         m.u.emu_start(0x4ceda8,0,count=m.budget); assert len(stops)==1 and m.state()[0]==0
         assert m.log==([('pthread_cancel',TW_A),('pthread_join',TW_A)] if handle else []),m.log; passed()
     site_patched('TIDAL_WORKER_CALLS'); site_patched('TIDAL_OFFLINE'); passed()
+    # Its song is kept on the card (tidal.c tidal_play, at TIDAL_START): named by the id in the worker's own request and the
+    # quality it asked for, tagged from the queue's row; one kept already plays by its path, and nothing is fetched.
+    KEPT='/mnt/mmc/.tidal/12345-%d Artist - Song 12345.flac'
+    for level in (2,3):
+        m=tidal_run(); m.word(syms['tidalStreamingLevelNext'],level); assert m.work(TW_A)
+        assert m.loads==[('12345',m.urls['12345'],KEPT%level,True)] and m.starts==[(TW_A,m.urls['12345'])],(m.loads,m.starts)
+        assert [m.text(payload_syms['td']+2484+200*i) for i in range(3)]==['title=Song 12345','artist=Artist','album=Album']
+        m=tidal_run(); m.card=['12345-2 Artist - Song 12345.flac']; m.word(syms['tidalStreamingLevelNext'],level); assert m.work(TW_A) and m.state()==(0,0,1,1)
+        assert (m.starts,len(m.loads))==(([(TW_A,KEPT%2)],0) if level==2 else ([(TW_A,m.urls['12345'])],1)); passed()
+    # The row another song's by the time the URL is there: still named by the song the URL is of, untitled when the queue no
+    # longer has it.
+    def other_row(m): m.word(m.rows[0]+O['REC_TIDAL_ID'],m.string('67890'))
+    m=tidal_run(); m.work(TW_A,0x51e10c,other_row); assert m.loads==[('12345',m.urls['12345'],'/mnt/mmc/.tidal/12345-2.flac',True)],m.loads; passed()
+    # A request without a whole id, and HiFi Music's worker (V2.3's own words at 0x501428): the URL plays, nothing is kept.
+    URL='https://cdn/x/0.flac?token=S'
+    for request in ('','https://api.tidal.com/v1/tracks/','https://api.tidal.com/v1/tracks/-1/playbackinfo','https://api.tidal.com/v1/tracks/123',
+                    'https://api.tidal.com/v1/tracks/../x/playbackinfo','https://api.tidal.com/v1/tracks/123456789012345678901/playbackinfo','https://api.tidal.com/v1/albums/12/tracks?offset=0'):
+        m=tidal_run(); m.me=TW_A; assert m.call(address=payload_syms['tidal_answer'],args=(m.string(URL),m.string(request),m.string('/tmp/tidal_1'),0),gap=0)==0
+        assert m.starts==[(TW_A,URL)] and not m.loads,(request,m.loads)
+    passed()
+    m=tidal_run(); m.me=TW_A; sp,gp=0x70008000,0xa08550; m.u.mem_write(sp+0x18,URL.encode()+b'\0')
+    for r,v in ((UC_MIPS_REG_SP,sp),(UC_MIPS_REG_GP,gp),(UC_MIPS_REG_S1,sp+0x18)): m.u.reg_write(r,v)
+    m.u.emu_start(0x501428,0x501434,count=m.budget); assert m.starts==[(TW_A,URL)] and not m.loads; passed()
+    # No URL (signed out, or a song not on the plan): nothing starts and nothing is kept.
+    m=tidal_run(url=False); assert m.work(TW_A) and not m.starts and not m.loads and m.state()[:2]==(0,0); passed()
+    site_patched('TIDAL_START'); passed()
 if is_m1plus:
     # AirPlay's cover (coverflow_art.c ringnav_airplay_art, at airplaySetArtcoverInfo's entry): V2.3 keeps a name the
     # receiver writes as /tmp/dirairplay/<name> and raises its changed flag; any other leaves both as they were.

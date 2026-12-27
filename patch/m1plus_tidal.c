@@ -93,6 +93,50 @@ void tidal_worker_end(void) {
     pthread_mutex_unlock(tidal_worker.lock);
 }
 
+/* Whether this worker's song is still the one to play. td.lock may be held, never the other way
+ * round. */
+int tidal_wanted(void) {
+    pthread_mutex_lock(tidal_worker.lock);
+    int on = wanted();
+    pthread_mutex_unlock(tidal_worker.lock);
+    return on;
+}
+
+/* tidal_play's count of songs started (td.gen), which ends the copy of the one before: a late
+ * worker's would end the newer song's. */
+void tidal_next_song(volatile unsigned *gen) {
+    pthread_mutex_lock(tidal_worker.lock);
+    if (wanted()) ++*gen;
+    pthread_mutex_unlock(tidal_worker.lock);
+}
+
+/* The song a request of TIDAL_WORKER's names (".../tracks/<id>/playbackinfopostpaywall?..."), in
+ * out, or "" for none. The request is the worker's own text, so it names what the URL is of; its
+ * queue row may be another song's by now, or freed. */
+static void request_id(const char *request, char out[21]) {
+    const char *at = strstr(request, "/tracks/");
+    unsigned n = 0;
+    for (at = at ? at + 8 : ""; n < 20 && at[n] >= '0' && at[n] <= '9'; ++n) out[n] = at[n];
+    out[at[n] == '/' ? n : 0] = 0;
+}
+
+/* TIDAL_WORKER's answer, at its call of mcl_tidalStartPlayer (tools/m1plus.py TIDAL_START), made
+ * with no URL ("") too: its song plays and is kept (tidal.c tidal_play). 1 once another has been
+ * asked for: nothing starts, nor is kept, and the worker goes on past its ending. */
+int tidal_answer(const char *url, const char *request, const char *reply) {
+    char id[21];
+    request_id(request, id);
+    return !tidal_wanted() || tidal_play(url, *id ? id : 0, reply);
+}
+
+/* The call itself: the URL in $a0, the request and the reply's file name on the worker's stack. 1
+ * goes on at the worker's epilogue (TIDAL_ALL_RET). */
+__asm__(".globl tidal_worker_play\n.set push\n.set noreorder\ntidal_worker_play:\n"
+        "addiu $a1, $sp, 0x1828\naddiu $sp, $sp, -24\nsw $ra, 20($sp)\n"
+        "jal tidal_answer\naddiu $a2, $sp, 0x1a80\n"
+        "lw $ra, 20($sp)\nbeqz $v0, 1f\naddiu $sp, $sp, 24\n"
+        "li $ra, " STR(TIDAL_ALL_RET) "\n1: jr $ra\nnop\n.set pop\n");
+
 /* get_id3info reads a song's tags and asks for its cover only when its path isn't the last one's
  * (0x4e0880). An app's songs have none (the URL, which can hold a token, stays in tidal.c), so the
  * last one's becomes no song's. */
