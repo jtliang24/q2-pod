@@ -2339,6 +2339,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # getparsecover_info copied to 0x28($sp), /tmp/dlnadownpic.jpg and /tmp/down_hifi_album.jpg.
     assert all(got(a) == stock_syms['toolsGetExternCover'] and stock_syms['parseplaycover_thd'] < a < 0x4dfd14 for a in (0x4df6e8, 0x4df828, 0x4dfbc4))
     assert [words(a, 1)[0] for a in (0x4df6c8, 0x4df6f0, 0x4df830, 0x4dfbcc)] == [0x27b70028, 0x02e02025, 0x26e4f564, 0x2604f5c0]
+    # m1plus_online_cover's toolsTidalSpecCover, with the scale V2.3's own call of it passes on the stack: 1, the download's.
+    assert got(0x4dfca4) == stock_syms['toolsTidalSpecCover'] and words(0x4dfca0, 1) == (0xafb00010,)  # sw $s0, 0x10($sp)
+    assert words(0x4dfc54, 1) == (0x24150001,) and words(0x4dfc78, 2) == (0x14550016, 0x00408025)  # bne $v0, $s5 (1); $s0 = $v0
     # LYRIC_FOLLOW: Now Playing's timer's scroll_view_scroll_to(scroll_lrc, 0, y, 10).
     assert got(0x53c954) == stock_syms['scroll_view_scroll_to'] and words(0x53c958, 1) == (0x2407000a,)  # li $a3, 10
     # LYRIC_ROWS: show_player_face's bal to the lyric row builder, a PIC entry that zeroes scroll_lrc's

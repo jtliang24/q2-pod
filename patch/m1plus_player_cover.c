@@ -67,11 +67,16 @@ int m1plus_player_cover(const char *track, const char *dst, int w, int h) {
     return ok;
 }
 /* The same thread's covers from AirPlay, DLNA and HiFi (ONLINE_COVER), a downloaded file src that
- * V2.3 gives the finder, where V1.39 has toolsTidalSpecCover read the one file. The finder's probe
- * refuses one stock would hold whole and goes on to the folder's next picture, in /tmp the last
- * track's cover, so ffmpeg alone makes it, with the lock dropped as above; none if it can't. */
+ * V2.3 gives the finder, where V1.39 has toolsTidalSpecCover read the one file. The finder goes on
+ * from a file it can't read (a server's error page, which curl_http_request takes for the picture,
+ * or an empty file) to the folder's next picture, in /tmp the last track's cover, so it is never
+ * asked. No JPEG or PNG is none, and so never gets to the shell and the uncapped ffmpeg stock's
+ * routine has for a WebP. ffmpeg makes one stock would hold whole or can't make (a PNG over 1 MiB),
+ * with the lock dropped as above; none if it can't. */
 int m1plus_online_cover(const char *src, const char *dst, int w, int h) {
-    if (!big_picture(src)) return toolsGetExternCover(src, dst, w, h);
+    int pw, ph, one;
+    if (!picture_scan(src, &pw, &ph, &one)) return 0;
+    if (!big_picture(src) && toolsTidalSpecCover(src, dst, w, h, 1) == 1) return 1;
     unsigned left = FF_WAIT_MS;
     pthread_mutex_unlock((void *)parse_cover_mutex);
     int ok = ff_thumb(src, dst, w, h, &left);

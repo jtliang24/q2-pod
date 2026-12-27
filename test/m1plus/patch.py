@@ -20579,13 +20579,13 @@ if is_m1plus:
         """V2.3's cover threads over a card's files: stock's finder runs under parse_cover_mutex alone, each lock is taken
         and dropped in turn, and every ffmpeg runs with none held. ffmpeg holds each one's source."""
         MOCKS=GridCoverMachine.MOCKS+('fread@GLIBC_2.0','memcmp@GLIBC_2.0','remove@GLIBC_2.0','time@GLIBC_2.0','srand@GLIBC_2.0',
-                                      'rand@GLIBC_2.0','taglib_album_picture','chapter_kill','curl_http_request')
+                                      'rand@GLIBC_2.0','taglib_album_picture','chapter_kill','curl_http_request','toolsTidalSpecCover')
         P=syms['parse_cover_mutex']; A='/mnt/mmc/A/'; MARK=re.compile(r'/[0-9a-f]{8}\.jpg$')  # Coverflow's cover of the album
         makes=None  # the sources ffmpeg can decode, for some and not others
         def __init__(self,files={},out=None,extern=0,embedded=None,marked=False,hang=False):
             super().__init__(); self.files={k if k[0]=='/' else self.A+k:v for k,v in files.items()}; self.at={}
             self.out,self.extern,self.embedded,self.marked,self.hang=out,extern,embedded,marked,hang
-            self.held=[]; self.ffmpeg=[]; self.thumbs=[]; self.killed=False
+            self.held=[]; self.ffmpeg=[]; self.thumbs=[]; self.spec=[]; self.killed=False
             self.handlers[syms['toolsGetExternCover']+12]=self.handlers.pop(syms['toolsGetExternCover'])  # the finder's body, past its hook
             self.u.hook_add(UC_HOOK_CODE,self.ran,begin=payload_syms['ff_run'],end=payload_syms['ff_run'])
             if embedded:  # stock's toolsGetAlbumCover runs, over a picture taglib finds, down to its thumbnailers' bodies
@@ -20599,6 +20599,11 @@ if is_m1plus:
             elif name=='toolsGetExternCover':
                 assert self.held==[self.P],'the finder without its lock'
                 if self.extern=='folder': self.took=self.finder(self.text(a)); ret=int(self.took is not None)
+            elif name=='toolsTidalSpecCover':
+                assert self.held==[self.P] and self.get(u.reg_read(UC_MIPS_REG_SP)+16)==1,'its lock, and scale'
+                self.spec.append(self.text(a)); made=self.takes(self.files.get(self.text(a),b''))
+                if made: self.files[self.text(b)]=b'spec'
+                ret=int(made)
             elif name in ('fork','waitpid'):
                 assert not self.held,'ffmpeg under a lock'
                 if name=='fork':
@@ -20627,9 +20632,11 @@ if is_m1plus:
             folder,_,base=track.rpartition('/'); here=[p.rpartition('/')[2] for p in self.files if p.rpartition('/')[0]==folder]
             named=[stem+end for stem in (base.rpartition('.')[0],'cover','folder') for end in ('.jpeg','.jpg','.png')]
             for n in [n for n in named if n in here]+[n for n in here if n not in named and n.endswith(('.jpeg','.jpg','.png'))]:
-                data=self.files[folder+'/'+n]
-                if data[:2]==b'\x89P' and max(struct.unpack('>II',data[16:24]))<=1024 and data[25]&2 and len(data)<=1<<20: return n
-                if data[:2]==b'\xff\xd8' and (data[21]==0xc0 or max(struct.unpack('>HH',data[25:29]))<=1024) and len(data)<=6<<20: return n
+                if self.takes(self.files[folder+'/'+n]): return n
+        def takes(self,data):
+            """Whether V2.3's finder, and toolsTidalSpecCover but for greyscale, makes art of a picture's bytes."""
+            if data[:2]==b'\x89P': return len(data)>25 and max(struct.unpack('>II',data[16:24]))<=1024 and data[25]&2 and len(data)<=1<<20
+            return data[:2]==b'\xff\xd8' and len(data)>28 and (data[21]==0xc0 or max(struct.unpack('>HH',data[25:29]))<=1024) and len(data)<=6<<20
         def under(self,fn,track='01.mp3'):
             """fn as its caller makes it, under parse_cover_mutex, which it gives back held."""
             self.held=[self.P]; ret=self.cover(track,fn); assert self.held==[self.P],self.held
@@ -20699,22 +20706,25 @@ if is_m1plus:
         m=CoverLockMachine(out=b'jpeg',embedded=head); m.dst='/tmp/x.jpg'; m.seen=[]; left=m.alloc(4); m.word(left,10000)
         assert m.call(address=payload_syms['album_art'],args=(m.string('/mnt/mmc/A/01.mp3'),m.string(m.dst),0,left),gap=0)==1
         assert (m.ffmpeg,m.thumbs,m.held)==(seen,thumbs,[]); passed()
-    # An AirPlay, DLNA or HiFi cover (ONLINE_COVER's m1plus_online_cover): the finder would pass over a downloaded picture
-    # stock would hold whole and take the folder's next, another track's, so ffmpeg alone makes it, or none; any other is
-    # the finder's.
-    for head,extern,out,want in ((whole,1,b'jpeg',(1,['a.jpg'],0)),(whole,1,b'',(0,['a.jpg'],0)),(whole,1,None,(0,['a.jpg'],0)),
-                                 (fits,1,b'jpeg',(1,[],1)),(fits,0,b'jpeg',(0,[],1))):
-        m=CoverLockMachine({'a.jpg':head},out,extern); assert m.under('m1plus_online_cover','a.jpg')==want,(extern,out,m.ffmpeg); passed()
-    # V2.3's own thread over each, from its test for the cover it last made to its unlock: the file's path is what is read,
-    # and the cover's type shows whether one was made.
+    # An AirPlay, DLNA or HiFi cover (ONLINE_COVER's m1plus_online_cover) is the downloaded file's or none, never another
+    # picture of its folder, which is what the finder made of a file it can't read (a server's error page). V2.3's
+    # toolsTidalSpecCover reads that one file; ffmpeg makes one it refuses or stock would hold whole. No JPEG or PNG gets
+    # to either. V2.3's own thread runs over each, from its test for the cover it last made to its unlock, beside a local
+    # cover (AirPlay's own folder: the last sender's); the cover's type shows whether one was made.
     air='/tmp/dirairplay/cover-0123456789abcdef0123456789abcdef.jpg'; page=0x750000
+    fat=rgb+bytes(1<<20); page500=b'<html><head><title>Error 500</title></head><body><h2>HTTP ERROR: 500</h2></body></html>\n'
     for src,dst,start,end,kind,made in ((air,'/tmp/airplaypic.png',0x4df690,0x4df714,'airplaycover_type',3),
             ('/tmp/dlnadownpic.jpg','/tmp/externpic.jpg',0x4df7a0,0x4df854,'playcover_type',3),('/tmp/down_hifi_album.jpg','/tmp/hifi_album.jpg',0x4dfb70,0x4df854,'playcover_type',6)):
-        for head,out,extern,want in ((whole,b'jpeg',0,(made,[src],0)),(whole,b'',1,(1,[src],0)),(fits,b'jpeg',1,(made,[],1)),(fits,b'jpeg',0,(1,[],1))):
-            m=CoverLockMachine({src:head,'/tmp/coverpic.jpg':fits},out,extern); m.dst=dst; m.u.mem_write(0x70008028,src.encode()+b'\0')
-            m.thread(start,end,S0=page,S5=page)
-            assert (m.get(syms[kind]),m.ffmpeg,m.seen.count('toolsGetExternCover'))==want,(src,extern,out,m.ffmpeg,m.seen)
-            assert (m.files.get(dst)==b'jpeg')==(want[0]==made and bool(m.ffmpeg)); passed()
+        for what,data,out,want,ffmpeg,spec in (
+                *((n,d,b'jpeg',None,0,0) for n,d in (('error page',page500),('empty',b''),('cut jpeg',fits[:12]),('cut png',rgb[:20]),
+                  ('gif',b'GIF89a'+bytes(64)),('webp',b'RIFF\x40\0\0\0WEBPVP8 '+bytes(64)),('playlist',b'#EXTM3U\nfile:///mnt/mmc/a.jpg\n'))),
+                ('jpeg',fits,b'',b'spec',0,1),('png',rgb,b'',b'spec',0,1),
+                ('png over 1 MiB',fat,b'jpeg',b'jpeg',1,1),('png over 1 MiB, ffmpeg refuses',fat,b'',None,1,1),
+                ('large',whole,b'jpeg',b'jpeg',1,0),('large, ffmpeg refuses',whole,b'',None,1,0),('large, no ffmpeg',whole,None,None,1,0)):
+            m=CoverLockMachine({src:data,'/tmp/coverpic.jpg':fits,'/tmp/dirairplay/cover-'+'f'*32+'.jpg':fits},out,'folder'); m.took=None; m.dst=dst
+            m.u.mem_write(0x70008028,src.encode()+b'\0'); m.thread(start,end,S0=page,S5=page)
+            assert (m.get(syms[kind]),m.files.get(dst),m.ffmpeg,m.spec,m.took)==(made if want else 1,want,[src]*ffmpeg,[src]*spec,None),(what,src,'took',m.took,m.ffmpeg,m.spec,m.seen)
+            assert 'toolsGetExternCover' not in m.seen; passed()
     # A card app's song with no cover URL, after one with: V2.3's thread run whole, from its loop's head to its sleep, on what
     # app_coverinfo asks for, then Now Playing's own refresh. A streamed one ends with no cover (1), the last one's file
     # gone; a card one is asked for as a local queue's song is: its own picture, the folder's, or a built-in cover.
@@ -20730,7 +20740,7 @@ if is_m1plus:
             if name=='curl_http_request':  # libcurl 7.73 as V2.3 has it: none:// is refused (3), and the file opened first is empty
                 url=self.text(a); self.fetched.append(url); good=url.startswith('http'); self.files[self.text(d)]=fits if good else b''
                 self.returns(1 if good else 0xffffffff,clobber=True)
-            elif name=='toolsGetExternCover' and self.text(a)=='/tmp/dlnadownpic.jpg':
+            elif name=='toolsTidalSpecCover' and self.text(a)=='/tmp/dlnadownpic.jpg':
                 self.files[self.text(b)]=fits; self.returns(1,clobber=True)
             elif name=='toolsGetExternCover':
                 dst=self.text(b); super().hook(u,address,size,unused)

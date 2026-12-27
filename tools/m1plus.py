@@ -57,6 +57,8 @@ M1PLUS_FUNCTIONS = {
  'dmrStartService': ('int', 'const char *, int'),  # the DLNA receiver's start, always 1 (m1plus_dlna.c)
  'main_loop_queue_event': ('int', 'void *, const void *'),  # card-player touch requests
  'toolsThumbSpecCover': ('int', 'const char *, const char *, int, int'),
+ # the one file's cover; the last divides its limit of 1 MiB a PNG, 1 as V2.3's own call has it (0x4dfca0)
+ 'toolsTidalSpecCover': ('int', 'const char *, const char *, int, int, int'),
  'set_hscroll_label_attribute': ('void', 'widget_t *'),
  'label_set_line_wrap': ('int', 'widget_t *, int'),
  # Home's art (ipod-ui 4.5): image_manager_unload_bitmap_by_name (patch/m1plus_nav_shims.c) is V2.3's lookup by name, which
@@ -603,7 +605,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # under parse_cover_mutex: m1plus_player_cover drops it for ffmpeg (patch/m1plus_player_cover.c).
         'PLAYER_COVER': ((0x4dfa84, 0x8f99b8a4, None), (0x4dfa94, 0x0320f809, 'm1plus_player_cover')),
         # Its three others, for a cover file downloaded by AirPlay's receiver, DLNA and HiFi, each lw $t9 pinned:
-        # m1plus_online_cover gives one demo would hold whole to ffmpeg, as the finder would take another picture.
+        # m1plus_online_cover has toolsTidalSpecCover read the one file, or ffmpeg one demo would hold whole, as the
+        # finder would take another picture for one it can't read.
         'ONLINE_COVER': ((0x4df6e8, 0x8f99b8a4, None), (0x4df6ec, 0x0320f809, 'm1plus_online_cover'),
                          (0x4df828, 0x8f99b8a4, None), (0x4df82c, 0x0320f809, 'm1plus_online_cover'),
                          (0x4dfbc4, 0x8f99b8a4, None), (0x4dfbc8, 0x0320f809, 'm1plus_online_cover')),
@@ -789,7 +792,7 @@ CALL_SITE_PURPOSES = {
     'DROP_CACHES': 'keep the page cache',
     'BT_INPUT': "a headset's keys are read once",
     'PLAYER_COVER': 'Now Playing art through ffmpeg',
-    'ONLINE_COVER': 'AirPlay, DLNA and HiFi covers through ffmpeg when very large',
+    'ONLINE_COVER': 'AirPlay, DLNA and HiFi covers from their own file, through ffmpeg when very large',
     'BT_INIT': 'Bluetooth callbacks before control thread',
     'BT_PARAMS': 'Bluetooth state initialized before control thread',
     'BT_STATUS': 'Bluetooth: incoming link during a connect',
