@@ -21392,22 +21392,22 @@ def stations(m,body=STATIONS,id='tuner',name='Tuner'):
 # The station player (patch/station.c, docs/internals.md#station-player): a source app's station list (URL mode,
 # addon.c stream_poll) played by q2video -r, its tags from STATION_STATE, on the sources' Now Playing.
 RSTATE,RSOCK='/tmp/q2station.state','/tmp/q2station.sock'
-if is_m1plus: not_ported("2.0.0 card apps' station lists on the sources' Now Playing (station.c, source.c; the M1's ADDON_CAPS has no source)")
+# A station: local music stops, then q2video -r on the headphone DAC's PCM with the URL as plain argv, Now Playing
+# under the app's name. The page says it connects.
+m=NetMachine(); m.top=m.node('window','home_page'); home=m.top
+m.play=2; m.forked=0; stations(m)  # local music playing, the child execs and never returns
+names=[c[0] for c in m.calls]; assert names.index('player_stop')<names.index('config_outputchannel')<names.index('mclSetMute')<names.index('fork')
+assert m.execs==[('/usr/bin/q2video','/usr/bin/q2video','-r','plughw:0,0',('https://three/c?x=1',0))]
+m.play=1; m.forked=4343; assert stations(m)==1; np=m.top; assert m.nodes[np]['name']=='sourcenp_page'
+m.advance(500); assert m.labels(np)==['Tuner','Three','','','Connecting…','','','Nothing playing']
+# The heart, at local Now Playing's place, empty: the app's favourites are its own to know.
+heart=next(w for w in m.nodes[np]['children'] if m.nodes[w].get('image') in ('play_fav','play_unfav'))
+if is_m1plus: heart_x,heart_y=O['UI_W']-72,O['NP_ART_Y']+O['SPOT_ART_PX']-50+O['NP_ICON_PAD']
 else:
-    # A station: local music stops, then q2video -r on the headphone DAC's PCM with the URL as plain argv, Now Playing
-    # under the app's name. The page says it connects.
-    m=NetMachine(); m.top=m.node('window','home_page'); home=m.top
-    m.play=2; m.forked=0; stations(m)  # local music playing, the child execs and never returns
-    names=[c[0] for c in m.calls]; assert names.index('player_stop')<names.index('config_outputchannel')<names.index('mclSetMute')<names.index('fork')
-    assert m.execs==[('/usr/bin/q2video','/usr/bin/q2video','-r','plughw:0,0',('https://three/c?x=1',0))]
-    m.play=1; m.forked=4343; assert stations(m)==1; np=m.top; assert m.nodes[np]['name']=='sourcenp_page'
-    m.advance(500); assert m.labels(np)==['Tuner','Three','','','Connecting…','','','Nothing playing']
-    # The heart, at local Now Playing's place, empty: the app's favourites are its own to know.
-    heart=next(w for w in m.nodes[np]['children'] if m.nodes[w].get('image') in ('play_fav','play_unfav'))
-    heart_y=O['NP_ART_TOP']+O['SPOT_ART_PX']-50+O['NP_ICON_PAD']
     from ipod import NP_ICONS_END, NP_ICON
-    heart_x=NP_ICONS_END-NP_ICON
-    assert m.nodes[heart]['image']=='play_unfav' and [m.get(heart+O[k]) for k in ('W_X','W_Y','W_W','W_H')]==[heart_x,heart_y,50,50]; passed()
+    heart_x,heart_y=NP_ICONS_END-NP_ICON,O['NP_ART_TOP']+O['SPOT_ART_PX']-50+O['NP_ICON_PAD']
+assert m.nodes[heart]['image']=='play_unfav' and [m.get(heart+O[k]) for k in ('W_X','W_Y','W_W','W_H')]==[heart_x,heart_y,50,50]; passed()
+if not is_m1plus:  # Classic is unported
     # Classic (stream_ipod): the local page's places: the placeholder in the slanted art's box, the station, artist and song
     # in the title's, artist's and album's rows, the stream in "3 of 12"'s, the heart at local Now Playing's, the running
     # time left of the page's bar; the app's name in the bar.
@@ -21432,50 +21432,50 @@ else:
     assert wbox(r,rbar)==(bx,by,bw,O['NP_BAR_IPOD']+O['SCRUB_REFLECT_ROWS']) and bw==227
     r.destroy(rnp); passed()
     CONFIG.clear()
-    # Playing: its tags (the StreamTitle as artist - title), the stream and the time since the sound
-    # started; standby and auto power-off held (not the screen's timer) and the DAC kept on.
-    m.word(syms['g_dacoff_time'],5)
-    m.files[RSTATE]=bytearray(f'state=playing\ntitle=Some Artist - A Song\ncodec=MP3\nbitrate=128\nat={m.now}\n'.encode())
-    m.poll(); assert ('reset_poweroptions_timer',1,1,0) in [c[:4] for c in m.calls] and m.get(syms['g_dacoff_time'])==0
-    m.advance(3000); assert m.labels(np)==['Tuner','Three','Some Artist','A Song','MP3 128 kbps','0:03','','Nothing playing']
-    # The volume reaches q2video for Bluetooth's and USB's soft volume, once a change.
-    m.byte(syms['g_volume'],44); m.poll(); assert m.sent==[(m.sent[0][0],'v,',2,0x40,1,RSOCK,110)]; m.poll(); assert not m.sent; passed()
-    # The heart: a tap is a line in the app's fav.log, the station's URL as a URL queue's item, and the heart flips;
-    # again, and the line says it no longer is.
-    FAVLOG='/mnt/mmc/.tuner/fav.log'
-    f,ctx=m.handler(heart,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0
-    m.advance(500); assert m.files[FAVLOG]==b'\nitem\t1\thttps://three/c?x=1\n' and m.nodes[heart]['image']=='play_fav'
-    m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000); m.advance(500)
-    assert m.files[FAVLOG]==b'\nitem\t1\thttps://three/c?x=1\n\nitem\t0\thttps://three/c?x=1\n' and m.nodes[heart]['image']=='play_unfav'
-    assert '/mnt/mmc/Radio/favourites.m3u' not in m.files and not m.toasts; passed()
-    # Play/Pause stops it (q, then its end) and starts it again; the side buttons step through the
-    # app's list, round the ends; on any page.
-    def forks(): return [c[0] for c in m.calls].count('fork')
-    def station(): m.advance(500); return m.labels(np)[1]
-    m.top=home; m.waited=4343
-    assert m.key(O['KEY_PLAY'])==11 and m.sent[0][1]=='q' and RSTATE not in m.files and not forks()
-    assert m.key(O['KEY_PLAY'])==11 and forks()==1 and station()=='Three'
-    assert m.key(O['KEY_FWD_BTN'])==11 and m.sent[0][1]=='q' and forks()==1 and station()=='http://two/b'
-    assert m.key(O['KEY_FWD_BTN'])==11 and station()=='One'
-    assert m.key(O['KEY_BACK_BTN'])==11 and station()=='http://two/b'; passed()
-    # Media keys reach the station even with local Now Playing visible.
-    m.top=m.node('window','playing_page')
-    assert m.key(O['KEY_FWD_BTN'])==11 and forks()==1
-    m.top=home; passed()
-    # Local music starting takes the output: q2video quits first, and the keys are local music's again.
-    names=start(); assert m.sent[0][1]=='q' and names.index('waitpid')<names.index('stock_start_player')
-    assert m.key(O['KEY_PLAY'])!=11 and not forks(); passed()
-    # A q2video that does not quit within STATION_QUIT_MS is killed.
-    assert stations(m)==1; m.waited=0; m.top=home
-    m.handlers[syms['waitpid@GLIBC_2.0']]='s:waitpid'  # WNOHANG polls say running; the blocking wait reaps
-    m.record_syscalls(); t0=m.now; assert m.key(O['KEY_PLAY'])==11 and 1500<=m.now-t0<=1540 and m.syscalls[-1][:3]==(4037,m.forked,9)  # kill(2)
-    m.handlers[syms['waitpid@GLIBC_2.0']]='b:waitpid@GLIBC_2.0'; passed()
-    # One that gives up says so.
-    assert m.key(O['KEY_PLAY'])==11; m.files[RSTATE]=bytearray(b'state=error\n'); m.waited=4343; m.poll()
-    m.advance(500); assert m.labels(np)[4]=="Can't play this station" and 'reset_poweroptions_timer' not in [c[0] for c in m.calls]
-    # Its ALSA reason, when it had no device, is shown.
-    assert m.key(O['KEY_PLAY'])==11; m.files[RSTATE]=bytearray(b'state=error\nerror=open: Device or resource busy\n'); m.waited=4343; m.poll()
-    m.advance(500); assert m.labels(np)[4]=="Can't play: open: Device or resource busy"; passed()
+# Playing: its tags (the StreamTitle as artist - title), the stream and the time since the sound
+# started; standby and auto power-off held (not the screen's timer) and the DAC kept on.
+m.word(syms['g_dacoff_time'],5)
+m.files[RSTATE]=bytearray(f'state=playing\ntitle=Some Artist - A Song\ncodec=MP3\nbitrate=128\nat={m.now}\n'.encode())
+m.poll(); assert ('reset_poweroptions_timer',1,1,0) in [c[:4] for c in m.calls] and m.get(syms['g_dacoff_time'])==0
+m.advance(3000); assert m.labels(np)==['Tuner','Three','Some Artist','A Song','MP3 128 kbps',CLOCK('0:03'),'','Nothing playing']
+# The volume reaches q2video for Bluetooth's and USB's soft volume, once a change.
+m.byte(syms['g_volume'],44); m.poll(); assert m.sent==[(m.sent[0][0],'v,',2,0x40,1,RSOCK,110)]; m.poll(); assert not m.sent; passed()
+# The heart: a tap is a line in the app's fav.log, the station's URL as a URL queue's item, and the heart flips;
+# again, and the line says it no longer is.
+FAVLOG='/mnt/mmc/.tuner/fav.log'
+f,ctx=m.handler(heart,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0
+m.advance(500); assert m.files[FAVLOG]==b'\nitem\t1\thttps://three/c?x=1\n' and m.nodes[heart]['image']=='play_fav'
+m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000); m.advance(500)
+assert m.files[FAVLOG]==b'\nitem\t1\thttps://three/c?x=1\n\nitem\t0\thttps://three/c?x=1\n' and m.nodes[heart]['image']=='play_unfav'
+assert '/mnt/mmc/Radio/favourites.m3u' not in m.files and not m.toasts; passed()
+# Play/Pause stops it (q, then its end) and starts it again; the side buttons step through the
+# app's list, round the ends; on any page.
+def forks(): return [c[0] for c in m.calls].count('fork')
+def station(): m.advance(500); return m.labels(np)[1]
+m.top=home; m.waited=4343
+assert m.key(O['KEY_PLAY'])==11 and m.sent[0][1]=='q' and RSTATE not in m.files and not forks()
+assert m.key(O['KEY_PLAY'])==11 and forks()==1 and station()=='Three'
+assert m.key(O['KEY_FWD_BTN'])==11 and m.sent[0][1]=='q' and forks()==1 and station()=='http://two/b'
+assert m.key(O['KEY_FWD_BTN'])==11 and station()=='One'
+assert m.key(O['KEY_BACK_BTN'])==11 and station()=='http://two/b'; passed()
+# Media keys reach the station even with local Now Playing visible.
+m.top=m.node('window','playing_page')
+assert m.key(O['KEY_FWD_BTN'])==11 and forks()==1
+m.top=home; passed()
+# Local music starting takes the output: q2video quits first, and the keys are local music's again.
+names=start(); assert m.sent[0][1]=='q' and names.index('waitpid')<names.index('stock_start_player')
+assert m.key(O['KEY_PLAY'])!=11 and not forks(); passed()
+# A q2video that does not quit within STATION_QUIT_MS is killed.
+assert stations(m)==1; m.waited=0; m.top=home
+m.handlers[syms['waitpid@GLIBC_2.0']]='s:waitpid'  # WNOHANG polls say running; the blocking wait reaps
+m.record_syscalls(); t0=m.now; assert m.key(O['KEY_PLAY'])==11 and 1500<=m.now-t0<=1540 and m.syscalls[-1][:3]==(4037,m.forked,9)  # kill(2)
+m.handlers[syms['waitpid@GLIBC_2.0']]='b:waitpid@GLIBC_2.0'; passed()
+# One that gives up says so.
+assert m.key(O['KEY_PLAY'])==11; m.files[RSTATE]=bytearray(b'state=error\n'); m.waited=4343; m.poll()
+m.advance(500); assert m.labels(np)[4]=="Can't play this station" and 'reset_poweroptions_timer' not in [c[0] for c in m.calls]
+# Its ALSA reason, when it had no device, is shown.
+assert m.key(O['KEY_PLAY'])==11; m.files[RSTATE]=bytearray(b'state=error\nerror=open: Device or resource busy\n'); m.waited=4343; m.poll()
+m.advance(500); assert m.labels(np)[4]=="Can't play: open: Device or resource busy"; passed()
 
 # Download Cover & Lyrics' lyrics (onlinematch.c ringnav_lyric_search, at kugou_obtainlyric's entry): LRCLIB
 # alone. keyinfo's title and artist are searched; the first result with synced lyrics goes to out with a BOM,
