@@ -861,8 +861,12 @@ int ringnav_tidal_track(void *a, void *b, void *c, void *d) {
     unsigned pos, n;
     void *r = queue_now(&pos, &n);
     const char *id = r ? P(r, REC_TIDAL_ID) : 0;
-    if (!STREAM_THREAD) /* stock's own way, which ends Download All's worker as any other */
+    if (!STREAM_THREAD) { /* stock's own way, which ends Download All's worker as any other */
+        /* V2.3 loads a streamed song's lyrics only once it starts. Now, the last song's go, and an
+         * app's own show while it loads. */
+        ringnav_lyric();
         return id && tk_str_start_with(id, "app:") ? app_track(r, id) : stock_song(a, b, c, d);
+    }
     /* A song to play comes before one Download All asked for: the fetch in flight's answer
      * tidal_play passes over (dropped), its flag is cleared, which stock raises again for its own
      * song (0x484198) and offline leaves down, so the thread doesn't fetch that song again, and

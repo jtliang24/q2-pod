@@ -551,6 +551,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # com163_obtainlyric if it found nothing, as V1.32's does, but then NetEase again in every case
         # (0x50a8b4), which overwrote a found lyric. A find now branches past both (bnez $v0, 0x50a8bc).
         'LYRIC_SOURCES': ((0x50a890, 0x14400006, 0x1440000a),),
+        # The lyric row builder (LYRIC_ROW_BUILDER) with lines in the list: mclGetPlayType() == 0xf1 (li at
+        # 0x53bf84) branched to No Lyrics, which V1.39's has not. A card app's streamed song has its own
+        # (lyrics.c); a Tidal song's list is empty from the ask on (tidal.c ringnav_tidal_track).
+        'LYRIC_GATE': ((0x53bf84, 0x240300f1, None), (0x53bf88, 0x1043ffd8, 0)),
         # Now Playing's info page: show_player_face's bal to its fill (np_info, 0x53b840; $t9 is set
         # before it), as the Q2's one call.
         'NP_INFO_CALL': ((0x53dabc, 0x0411f760, 'ringnav_np_info'),),
@@ -819,6 +823,7 @@ CALL_SITE_PURPOSES = {
     'COVER_DONE': 'discard stale cover completion',
     'LOCKSCREEN_ACCESS': 'a built-in wallpaper survives a reboot',
     'LYRIC_SOURCES': "a found lyric isn't overwritten by NetEase's",
+    'LYRIC_GATE': "a streamed song's lyrics show",
     'FOLDER_PLAY': 'a Folder play replaces the open Now Playing',
     'HOLD_KEYS': 'Play/Pause and Return hold time',
     'KEY_EMITTED': 'A hold released inside its own dispatch leaves no mark',

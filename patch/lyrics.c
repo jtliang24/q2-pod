@@ -322,7 +322,9 @@ int ringnav_lyric(void) {
     if (I(MCL_TYPE, 0) == 0xf1 && q && pos < deque_size(q) && (r = deque_at(q, pos)) &&
         app_lyrics(P(r, REC_TIDAL_ID), lp, sizeof lp) && (file = file_text(lp)) &&
         (n = lrc_parse(file + 3 * !memcmp(file, "\xef\xbb\xbf", 3), &l, &m)) > 0) {
-        lrc_push(l, n, 0);
+        /* M1 Plus: a song's ask loads them too (tidal.c ringnav_tidal_track), maybe while an
+         * earlier start's thread does: each replaces the other's, so no line is there twice */
+        lrc_push(l, n, M1PLUS);
         ret = 1;
     }
     /* every load sends its synced lines, or none (the rows hold unsynced ones): never the last's */

@@ -4578,6 +4578,7 @@ class QueueMachine(Machine):
         self.word(syms['mcl_pdeqplaylist'],self.deque([self.song(c) for c in 'ABC'[:queue]]))
         self.word(syms['tools_pdeq_directory'],self.deque([self.song('staged')]))
         self.word(O['MCL_POOL'],self.deque(list(range(queue)),'int'))
+        if is_m1plus: self.word(O['MCL_LYRICS'],self.deque([],'stLyricInfo'))  # initMclModule's: a streamed song's ask loads its lyrics
         for k,v in (('MCL_POS',pos),('MCL_MODE',mode),('MCL_TYPE',cls),('MCL_LASTPOS',-1),('MCL_PRELOAD',0),('MCL_FD',-1)): self.word(O[k],v)
         self.found=[self.song('T1'),self.song('dir',4),self.song('T2')]; self.listings={}; self.stack=[self.top]
         self.folder('/mnt/sd/Music'); self.paint(self.surface)
@@ -12031,6 +12032,84 @@ if 'mclLoadExLyric' in HOOKS:
         m=app_lrc('app:2:2'); assert m.load()==-1 and not m.lines; passed()  # an older queue's track
         m=app_lrc('app:3:1'); assert m.load()==-1 and not m.lines; passed()  # the app left none for it
         m=app_lrc('12345'); assert m.load()==-1 and not m.lines; passed()  # a Tidal track: none
+        if is_m1plus:
+            # A streamed song (0xf1) end to end, only the services mocked: its ask (get_tidal_trackurl), its thread, V2.3's
+            # own start (mcl_tidalStartPlayer) and V2.3's own row builder, which had a 0xf1 queue say No Lyrics whatever
+            # the list held (LYRIC_GATE), and so hid the last song's lines while the next one loaded.
+            class StreamLyricsMachine(LrcMachine):
+                SEND=0x5d6d08  # mcl_send_play_url
+                MOCKS=('mclGetLyricBuffer','mclGetLyricTime','widget_destroy_children','widget_update_style_recursive','widget_measure_text',
+                       'value_set_int32','widget_set_prop','getFormatString','widget_set_visible','scroll_view_set_offset','label_create',
+                       'widget_invalidate','networkGetConnectStatus','mclStop','tidal_playurl','pthread_create@GLIBC_2.2','strcpy@GLIBC_2.0','strchr@GLIBC_2.0')
+                def __init__(self,ids,texts,cls=0xf1,lines=()):
+                    super().__init__(files={f'/tmp/q2-jellyfin.lyrics/{i}.lrc':b for i,b in texts.items()})
+                    self.s_net=1; self.s_asked=0; self.s_jobs=[]; self.s_sent=[]; self.s_nest=None; recs=[self.song(f'S{i}') for i in range(len(ids))]
+                    for r,i in zip(recs,ids): self.word(r+O['REC_TIDAL_ID'],self.string(i)); self.word(r+O['REC_PATH'],self.string('')); self.word(r+0x38,cls)
+                    self.word(syms['mcl_pdeqplaylist'],self.deque(recs)); self.word(O['MCL_TYPE'],cls); self.lines=list(lines)
+                    # au: the queue's urls, n and gen (3), its lyrics folder and its items (none)
+                    au=payload_syms['au']; urls=self.alloc(4*len(ids)); self.word(au+64,urls); self.word(au+68,len(ids)); self.word(au+72,3)
+                    for i in range(len(ids)): self.word(urls+4*i,self.string(f'https://jf/{i}.flac'))
+                    items=self.alloc(4*len(ids)); self.u.mem_write(items,bytes(4*len(ids)))
+                    self.u.mem_write(au+80,b'/tmp/q2-jellyfin.lyrics\0'); self.word(au+208,items)
+                    for n in self.MOCKS: self.handlers[syms[n]]='s:'+n
+                    self.handlers[self.SEND]='s:send'; self.handlers[payload_syms['stock_tidaltrack_trampoline']]='s:tidaltrack'
+                    for n in ('mcl_tidalStartPlayer','mclGetPlayType'): self.handlers.pop(syms[n],None)
+                    self.handlers.pop(O['LYRIC_ROW_BUILDER'],None); self.word(0xa0f24c,0)  # no started callback
+                    self.s_lrc=self.node('scroll_view','scroll_lrc'); self.s_msg=self.node('label','label_lyricmsg')
+                    self.s_win=self.node('window','playing_page',[self.s_lrc,self.s_msg])
+                def hook(self,u,address,size,unused):
+                    name=self.handlers.get(address,''); a,b,c,d=[u.reg_read(r) for r in REGS[:4]]; ret=0
+                    if name=='k:fopen@GLIBC_2.2' and self.s_nest: f,self.s_nest=self.s_nest,None; f()  # another thread's turn
+                    if not name.startswith('s:'): return super().hook(u,address,size,unused)
+                    name=name[2:].split('@')[0]
+                    if name=='tidaltrack': self.s_asked+=1
+                    elif name=='send': self.s_sent.append(self.text(a))
+                    elif name=='networkGetConnectStatus': ret=self.s_net
+                    elif name=='pthread_create': self.s_jobs.append((c,d))
+                    elif name=='strcpy': u.mem_write(a,self.raw(b)+b'\0'); ret=a
+                    elif name=='strchr': i=self.raw(a).find(bytes([b&255])); ret=a+i if i>=0 else 0
+                    elif name=='mclGetLyricBuffer': u.mem_write(b,self.lines[a][1].encode()+b'\0')
+                    elif name=='mclGetLyricTime': ret=self.lines[a][0]
+                    elif name=='widget_destroy_children': self.nodes[a]['children']=[]
+                    elif name=='widget_measure_text': u.reg_write(UC_MIPS_REG_F0,struct.unpack('<I',struct.pack('<f',50.))[0])
+                    elif name=='value_set_int32': self.word(a+8,b); ret=a
+                    elif name=='widget_set_prop': self.nodes[a][self.text(b)]=self.get(c+8)
+                    elif name=='getFormatString': u.mem_write(b,self.raw(a)+b'\0')
+                    elif name=='widget_set_visible': self.nodes[a]['visible']=b&255
+                    elif name=='label_create': ret=self.node('label'); self.nodes[a]['children'].append(ret); self.word(ret+O['W_PARENT'],a)
+                    self.returns(ret,clobber=True)
+                def ask(self,pos=0): self.word(O['MCL_POS'],pos); return self.call(address=HOOKS['get_tidal_trackurl'][0],args=(0,0,0,0),gap=0,count=5000000)
+                def run(self,i=-1): f,job=self.s_jobs[i]; self.call(address=f,args=(job,0,0,0),gap=0,count=5000000)  # app_start, on its thread
+                def tidal(self): self.call(address=payload_syms['stock_tidal_trampoline'],args=(self.string('https://t/a'),0,0,0),gap=0,count=5000000)
+                def rows(self):  # what Now Playing shows: the rows, or None for No Lyrics
+                    self.call(address=O['LYRIC_ROW_BUILDER'],args=(self.s_win,0,0,0),gap=0,count=5000000); lrc,msg=self.nodes[self.s_lrc],self.nodes[self.s_msg]
+                    if msg['visible']: assert msg['text']=='player_nolyric' and not lrc['visible'] and not lrc['children']; return None
+                    assert lrc['visible']; return [(self.nodes[k]['lrc_time'],self.nodes[k]['text']) for k in lrc['children']]
+            SYNCED=b'[00:01.00]Hi\n[00:02.50]there\n'; HI=[(1,'Hi'),(2,'there')]; OLD=[(4,'old')]
+            APP=('app:3:0','app:3:1','app:3:2')
+            # Its rows show once it has started, and from the ask on, while it loads.
+            m=StreamLyricsMachine(APP,{0:SYNCED}); m.tidal(); assert m.lines==HI and m.rows()==HI,m.rows(); passed()
+            m=StreamLyricsMachine(APP,{0:SYNCED},lines=OLD); assert m.ask()==1 and m.lines==HI and m.rows()==HI and not m.s_sent,m.lines
+            m.run(); assert m.s_sent==['https://jf/0.flac'] and m.lines==HI and m.rows()==HI; passed()
+            # One the app left none for says No Lyrics, not the last song's, while it loads and after; so does a Tidal song after
+            # a local one with lyrics, and one asked for offline, whose start never comes.
+            m=StreamLyricsMachine(APP,{0:SYNCED},lines=OLD); assert m.ask(1)==1 and m.rows() is None; m.run(); assert m.rows() is None; passed()
+            m=StreamLyricsMachine(('12345',),{0:SYNCED},lines=OLD); m.ask(); assert m.s_asked==1 and not m.s_jobs
+            assert not m.lines and m.rows() is None; m.tidal(); assert m.rows() is None; passed()
+            for ids in (APP[1:2],('12345',)):
+                m=StreamLyricsMachine(ids,{},lines=OLD); m.s_net=0; m.ask(); assert not m.s_jobs and m.rows() is None,ids
+            passed()
+            # Next pressed fast: only the last song's lines, whichever start lands, a late one inside V2.3's start too.
+            m=StreamLyricsMachine(APP,{i:b'[00:0%d.00]song %d\n'%(i+1,i) for i in range(3)},lines=OLD); [m.ask(i) for i in range(3)]
+            for step in (lambda: None,lambda: m.run(0),m.tidal,lambda: m.run(1),lambda: m.run(2)): step(); assert m.lines==[(3,'song 2')]==m.rows(),m.lines
+            assert m.s_sent==['https://t/a','https://jf/2.flac']; passed()
+            # A start's load and an ask's at once, on their two threads: each replaces the other's lines.
+            m=StreamLyricsMachine(APP,{0:SYNCED}); m.s_nest=lambda: m.nested(HOOKS['mclLoadExLyric'][0],0,0,0,0); m.load(); assert m.lines==HI,m.lines; passed()
+            # Every other queue's rows are as they were, a local song's among them.
+            for cls in (0xf001,1,2,0xf0,0xf2):
+                m=StreamLyricsMachine(('x',),{},cls=cls,lines=OLD); assert m.rows()==OLD; m.lines=[]; assert m.rows() is None,cls
+            site_patched('LYRIC_GATE'); passed()
+
 
 
         # The lyrics page (lyrics.c, iPod). Each load sends its lines, milliseconds
@@ -24169,8 +24248,9 @@ if 'usbmode_page_init' in HOOKS:
     tidal_rec=m.song('Tidal'); m.word(tidal_rec+O['REC_TIDAL_ID'],m.string('12345'))
     m.word(syms['mcl_pdeqplaylist'],m.deque([*urecs,tidal_rec]))
     def track(pos):
-        m.word(O['MCL_POS'],pos); m.threads=[]; m.calls=[]
-        ret=m.call(address=HOOKS['get_tidal_trackurl'][0],args=(0,0,0,0),gap=0,clear=False)
+        m.word(O['MCL_POS'],pos); m.threads=[]; m.calls=[]; was=m.get(O['MCL_TYPE'])
+        m.word(O['MCL_TYPE'],0xf1)  # the one type mclStartPlayer asks for
+        ret=m.call(address=HOOKS['get_tidal_trackurl'][0],args=(0,0,0,0),gap=0,clear=False); m.word(O['MCL_TYPE'],was)
         return ret,[c[0].split('@')[0] for c in m.calls if c[0] in ('networkGetConnectStatus','one:net','tidal_playurl','mclStop','stock_tidaltrack','sem_post@GLIBC_2.2')]
     m.handlers[NET]='networkGetConnectStatus'  # 0: no link
     assert track(0)==(0,['networkGetConnectStatus']) and not m.threads

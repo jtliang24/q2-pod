@@ -783,6 +783,7 @@ int clip_within(canvas_t *canvas, int *old, int *clip, int x, int y, int w, int 
 void play_folder(void *dq, int idx, int cls);
 int app_urls_play(const char *path); /* tidal.c: a card app's Q2URLS/1 queue, played */
 int app_lyrics(const char *id, char *out, unsigned size); /* tidal.c: an app track's .lrc path */
+int ringnav_lyric(void);   /* lyrics.c: the song at MCL_POS's lyrics into stock's list, or none */
 int app_fav(void);         /* tidal.c: Now Playing's heart on an app's streamed song, -1 not one */
 void app_fav_load(void);   /* tidal.c: a queue loading clears an app song's heart */
 int app_urls_at(void);     /* tidal.c: the song playing's n in a now=1 URL queue playing; -1 none */
