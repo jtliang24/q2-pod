@@ -8819,3 +8819,32 @@ Settings and at a boot; the DLNA receiver after a scan and a Wi-Fi drop; Tidal D
 
 Not run: importing an older settings backup, an app following Bluetooth through a standby, and a Bluetooth keyboard. The Tidal checks wait for an
 account. A station's volume over Bluetooth can't be checked, as Bluetooth turns Wi-Fi off.
+
+### The device pass's fixes, Dec 27
+
+Each finding but D was traced before its fix. Four more faults came up on the way: Done in the EQ, the held touch at 180°, unchanged boxes and the
+missing-art picture. K, below, was only read in the code.
+
+| Finding | Commit | Cause and fix |
+|---|---|---|
+| G | `cd5a46d4` | V2.3's forced close (`0x695ed8`), unlike V1.39's, doesn't tell the window under it that it is in front, so the list had no key target. `m1_front_again` sends V2.3's own foreground event |
+| J | `49f056ae` | The input hook sees the panel's point, before V2.3 turns it. `screen_point` turns it for the back arrow and the status bar's play button |
+| I | `c805a434` | V2.3 swaps the knob's keys at 180° in its own handlers, after the payload's. `KNOB_UP_KEY` and `KNOB_DOWN_KEY` do it for lists, both scrubs and the Auto time pages |
+| H | `a7607ca5` | V2.3 takes a server's error page for the picture, and its finder then took the folder's next one. `m1plus_online_cover` reads the one file, and only a JPEG or PNG |
+| H | `50bd0a77` | `libdmr_notqplay.so` cut a cover's address at 255 characters. `dlna_cover_address` lets it have 1023 and gives demo's two callers the room, both or neither |
+| E | `ffd2ebc9` | The app's lines were loaded, but V2.3's lyrics page draws none for a streamed queue (`LYRIC_GATE`, `0x53bf88`). A streamed song's lyrics now load as it is asked for, so the last song's go at once |
+| A | `ca0c5a75` | V2.3's edit reports a change at every blur (`0x630984`), and a tap ends in one, so the page was drawn again over the keyboard's edit. V2.3's Done reports none, so a typed Frequency or Q was never saved: the edit takes Done's own event |
+| A's cause elsewhere | `6e5a1529` | The same false change left **Rename a preset** at a tap, and sent a card app's filled box (`edit_unchanged`) |
+| F | `c554d42b` | `source.c` names `ICON_FAV` and `ICON_UNFAV` |
+| B | `5c68cb14` | On a dialog the knob's press stays Power and Previous isn't Return, so the end guard missed both. `m1plus_nav_scan.c` takes every key until the dialog has gone, by the key's own time |
+| C | `be998a7a` | `page_row_height` gave every row 64 px. A taller one keeps its height |
+| J's cause elsewhere | `e26161d9` | At 180°, touch and hold, and a press outside the hold menu or the rating picker, read the unturned point |
+| Missing art | `7efc038f` | The image lacked `default_album_flow`: Cover Flow filled a missing cover grey, and an app's page showed none |
+
+**K, not fixed:** by the code, Previous and Next are exchanged at 180° while a source with its own player has them (`media_key`, before V2.3's swap).
+Podcasts was right on V0MXm, so the other apps are to be tried first.
+
+V0NQm (`work/sync/r4b`, `update.bin` sha256 `4d733b12…`) passes all 26 M1 gates, `patch` with 3,265 scenarios. Two failed in the first run. The
+host Tidal check in `q2compare` lacked a stand-in for the lyrics load (`e8d678b9`, test only). `media` caught Pull to search mid-gesture and passes
+on the same build in three more runs. The Q2's `update.tar` is byte-identical to 2.1.1's (`745e7af786e2`). The payload is 1,096,520 bytes. It has not
+been on a device.
