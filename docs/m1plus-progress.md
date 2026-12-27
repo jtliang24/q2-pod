@@ -8765,3 +8765,31 @@ V0LHm keeps both callbacks valid through the same test and four play mode change
 By hand on V0LHm, all good: no thump on an EQ preset change while playing, a song resuming at its second after a power-off, Cover Flow's feel, and
 the volume turned on Now Playing. No WPA3-only network was at hand, so that is under
 [feedback welcome](m1plus-unported.md#untested-on-a-device-feedback-welcome). Private Session and exporting a playlist named with `?` weren't tried.
+
+## Unported queue round 4: card-app capabilities, Dec 26-27
+
+The words a card app asks for that the M1 didn't offer, with Tidal's cache moved up from round 7 because both ride on V2.3's Tidal worker. Each
+item was written on its own and its diff read before the next began; the URL queues and the Tidal cache were each read by a second reviewer too.
+
+| Item | Commits | What |
+|---|---|---|
+| Pre-releases on dev builds | `507a8899` | A `--dev` build's Network update takes a pre-release too, and `release_m1.py` uploads one and promotes it. Release builds see full releases only |
+| Synced music | `7856ec7d`, `bb9ecccf` | `library`: an app's sync updates the library by itself. The scan dialog is looked up by V2.3's name |
+| Browsing pages | `d9e795db` to `d3bb91fd` | `sections art window field more fieldtext places typing`, and stations. `m1plus_typing.c` is gone: the shared code finds V2.3's keyboard |
+| Cover Flow for apps | `0e574820`, `1f9c3e10` | `covers coverat options playernow`. An EQ band's Frequency and Q open the keyboard on its digits |
+| URL queues | `42307413` to `492e6660` | `urls now wake fav`, on V2.3's Tidal player. A song without a cover's address shows the placeholder, or its own art from the card |
+| Tidal cache, Downloads, sort | `30eeeaf5` to `19fc2520` | Played songs kept, Tidal Downloads under Streaming, Download Playing Songs. A skipped song's worker can no longer change the next one's state |
+| Bluetooth and secrets | `e70e7fc8`, `37e529b7` | `bt` and `secrets` |
+| The end of a song | `2d1aa370` | `START_MUTE_CALL` sat on a branch the M1's player type (always `0xf`) never takes; it is now at `0x5d7134` |
+
+Two things were left out. Kept Tidal FLACs have no cover: where the Q2 gets a file from Tidal's image id wasn't settled. And **Remove**, after the
+logins are in a secrets app, takes off whatever `scrobble.ini` holds at the press, so a file changed while the question is up can lose newer
+logins; the Q2 has the same code.
+
+V2.3's hciplayer prints each address it opens. On a dev build that reaches `/tmp/q2-demo.log`, and after a crash `q2-crash.log` on the card, so a
+signed Tidal address can be in it. This was so before the round.
+
+V0MXm (`work/sync/r4`, `update.bin` sha256 `6f180aad…`) passed all 26 M1 gates, `patch` with 3,184 scenarios. `media` failed first because Tidal
+Downloads moved Streaming's rows down under the walk's taps; the walk now opens that page too (test only, the same build). The Q2's `update.tar` is
+byte-identical to 2.1.1's (`745e7af786e2`). Against V0LHm on the device it changes 39 payload functions, adds 32 and removes 2 of 3,085. Its payload is
+1,094,904 bytes, 84,744 under `SCRATCH`.
