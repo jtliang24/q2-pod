@@ -76,8 +76,7 @@ int streaming_open(void *ctx, event_t *event) {
     int apps = st.svc_n = addon_scan();
     char hide[SVC_HIDE];
     svc_hidden(hide);
-    void *view =
-        page_list(st.stream_page, st.stream_page, 0, "Streaming", 3 + apps, LIB_PITCH);
+    void *view = page_list(st.stream_page, st.stream_page, 0, "Streaming", 4 + apps, LIB_PITCH);
     widget_set_name(view, "scroll_view_streamsset");
     /* Native Tidal had no visibility switch; retain that behavior and all existing service ids. */
     m1_native_row(view, "tidal", "1", "Tidal");
@@ -91,6 +90,9 @@ int streaming_open(void *ctx, event_t *event) {
         image_set_draw_type(widget_get_child(row, 0), IMAGE_DRAW_SCALE_DOWN);
         m1_svc_row(row, k + 1, hide);
     }
+    void *kept = library_row(view, "tidal", tidal_downloads, 0, "Tidal Downloads", 1);
+    image_set_draw_type(widget_get_child(kept, 0), IMAGE_DRAW_SCALE_DOWN);
+    m1_svc_row(kept, st.svc_n + 1, hide);
     m1_svc_row(library_row(view, "stream_airplay", to_page, (void *)"systemset/netservice_page",
                            "AirPlay", 1),
                st.svc_n + SVC_FIXED - 1, hide);
@@ -176,10 +178,6 @@ int library_page_open(void *ctx, event_t *event) {
     m1_native_row(view, "sset_updatemusic", "2", "Update Local Music");
     return 0;
 }
-/* No Tidal Downloads row (navigation.c tidal_downloads, Streaming's on the Q2): on M1, tidal_start
- * passes no song id, so tidal_play downloads nothing (docs/m1plus-roadmap.md U4). Named here so the
- * M1 compile takes the unused page; nothing calls it, so it isn't linked. */
-static void *const m1_unported_tidal_downloads __attribute__((unused)) = (void *)tidal_downloads;
 /* No trailing dots on a playlist row (navigation.c more_image, the Q2's qm_hold, 1.3.8): they open
  * playlistsmore_page, which V2.3 doesn't have; the M1's hold opens the hold menu, whose More… is
  * the editor (m1plus_nav_playlist_hold.inc). */

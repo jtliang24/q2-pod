@@ -27,7 +27,7 @@ to its [progress](m1plus-progress.md) section.
 | [Automatic scrobble uploads](#automatic-scrobble-uploads) and their Network switch | 1.5.8, 1.9.8 | `scrobble_auto`, `[SCROBBLE] AUTO`; 1.9.8's Automatic Uploads switch in Network, `ringnav_netservice` (`316dea23`) | Ported; device check pending. To check: Automatic Uploads shows in Network Services only with an account, keeps its setting across a restart, and an upload arrives by itself with the screen on and off (at least 1 h after a listen; needs an account) |
 | [An artist's albums tab's album-artist rewrite](#an-artists-albums-tab) | 1.2.9 | `toolsQueryContentDbTable` | Ported; device check pending (§111). Native: V2.3's `getAlbumByAlbumArtist` queries through `toolsQueryDbTable`, which `ringnav_library_query` already rewrites |
 | [The rip-complete toast in Light Mode](#the-rip-complete-toast) | the M1's own | `dialog/rippercompleted_dialog.bin` (`tools/m1plus_ipod.py` `REWRITES`) | Ported; device check pending (§111) |
-| [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487cfc`, `TIDAL_NO_URL`) | Partly ported. The cache is ported; device check pending: needs a Tidal account. To check: a played song is one finished file in `.tidal`, plays from it the second time, and gets a second file at another quality; a skip, a stop, Wi-Fi gone or USB Storage mid-download leaves no file and no `.tmp`; past Configuration's size the oldest go. Tidal Downloads, and Download All in it, are planned |
+| [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487cfc`, `TIDAL_NO_URL`) | Partly ported. The cache is ported; device check pending: needs a Tidal account. To check: a played song is one finished file in `.tidal`, plays from it the second time, and gets a second file at another quality; a skip, a stop, Wi-Fi gone or USB Storage mid-download leaves no file and no `.tmp`; past Configuration's size the oldest go. **Tidal Downloads** is ported too: with Wi-Fi off its songs play with their title and artist, both orders are the page's and the queue's, its switch in Configuration hides only its row, and **Clear All Downloads…** asks first. **Download Playing Songs** in it is planned |
 | [Tidal's lists past 50](#tidal) | 1.5.0 | `tidalPlaylistDetailThd`, `tidalAlbumDetailThd`, `tidalColTracksThd`, `TIDAL_PAGE_DONE` | Ported; device check pending (§111): needs a Tidal account |
 | [Knob: Navigation on the Tidal store pages](#tidal) | the M1's own | `m1plus_contexts.inc` rows | Ported; device check pending (§111): needs a Tidal account |
 | [Card apps' library update](#card-apps-library-update) | 1.5.9 | `addon_library.c` (`library_poll`, `library_safe`'s V2.3 page names), the caps' `library` | Ported; device check pending. To check: sync with a card app that asks (Subsonic, Jellyfin) and stay on its page: the scan opens by itself, then its songs and playlist are in the Library; while music plays or the screen is locked it waits |
@@ -106,7 +106,7 @@ to its [progress](m1plus-progress.md) section.
 | Wi-Fi transfer: no framing, and no `update.tar` to the card's top | 2.0.0 | `WEB`'s frame guard (`3bab9b3b`), `assets/web/q2cgi` (`423657ba`) | Ported; device check pending. The M1 takes the shared `WEB` and `q2cgi` changes, its `q2cgi`'s guard on `update.bin` and `update.bin.part` (`Q2CGI_FIRMWARE`) |
 | A genre's albums before its songs | 2.0.4 | `GENRE_ALBUMS` (`59f76983`) | Planned. V2.3's `getAlbumByGenre` (`0x4ebfe4`) and `getMusicByAlbumAndGenre` (`0x4edbe0`) hold the queries; its genre page's navigation is still to be mapped |
 | Battery voltage recorded on drops | 2.0.4 | `8e508fc5`, `3ef8db1f` | Planned. V2.3 keeps the voltage in `power_voltage` (`0x98115c`); its unit is to be checked |
-| Recently Added albums and Tidal's sort order | 2.0.4 | `9cb9f6be` | Partly ported. The albums are ported and checked on the device. Tidal's order is planned with Tidal's other rows. |
+| Recently Added albums and Tidal's sort order | 2.0.4 | `9cb9f6be` | Ported. The albums are checked on the device; Tidal's order (**Streaming → Configuration → Tidal Downloads**) has its device check pending. Its choice stays out of Backup & Reset, whose file keeps its layout |
 | AirPods listening mode and battery levels | 2.0.4 | `18f742e3`, `5d71b23e` | Planned. Needs V2.3 page work and AirPods to check |
 | Card theme marks, cover mask and overlay, cover spin, and a custom CJK font | 2.0.4 | `05424ffb`, `170b6570`, `21379246`, `9160b419`, `ab1f04ad`, `3b28f3e6` | Planned. The theme parts with the Theme Store, and `cjkcustom` after Languages. The M1 advertises none of these until each is checked on V2.3 |
 | Shuffle pool fill in one pass | 2.0.5 | `SHUFFLE_FILL` (`a93c8864`) | Ported; device check pending. To check: with Shuffle on, a list of thousands of songs plays each once, and the next list too |
@@ -443,14 +443,16 @@ only streams. A worker whose song is no longer wanted starts and saves nothing. 
 Music's, goes through `tidal_start` with no id, and its songs aren't kept. **Download Playing Songs** finds nothing yet. The
 store pages' knob rows are in (`m1plus_contexts.inc`), unchecked without an account.
 
+**Tidal Downloads** is a row on the M1's own Streaming page (`streaming_open`), after the card apps, with the page, the switch
+and the order of the Q2's. Without **Download Playing Songs**, its first row is hidden.
+
 1.5.0 loads Tidal's playlists, albums and favourite tracks past stock's first 50: the three list
 threads run once a page and the hooks set the page's flag after the last. V2.3's playlist and album pages wait for
 `tidaldetail_thread_run`, so the two threads' done stores (`0x518590`, `0x5194e8`) are nopped (`TIDAL_PAGE_DONE`). The
 favourite-tracks thread has no flag: My Collection parses once `pthread_kill` says the thread has ended (`0x4c99f8`), so the
 hook's last page is the thread's end. Unchecked on a device (no Tidal account).
 
-Nothing in the M1's hardware blocks Downloads: its row goes on the M1's own Streaming page (`streaming_open`). The device
-check needs a signed-in Tidal account.
+The device check needs a signed-in Tidal account.
 
 ### Directory markers
 

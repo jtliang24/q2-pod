@@ -1,14 +1,17 @@
 """Extra V2.3 scenarios, executed in patch.py's MIPS harness namespace."""
 # Configuration changes the Q2 Pod page beneath it, using persistent service ids. Tidal's Home
-# card and unavailable Downloads have no switches; Configuration itself always remains visible.
+# row has no switch; Configuration itself always remains visible.
 m=AppMachine(); card_app(m,'deezer','name=Deezer\n')
 rows=streaming(m); lib=m.top
 m.nodes[m.wm]=dict(type='window_manager',name='',children=[lib],visible=1)  # settings.c svc_toggle finds the page by window
 m.click(rows['Configuration']); m.page=m.top
-assert m.labels()==['Configuration','Tidal Cache: 2 GB','Stop Streaming Services','Deezer','Soulseek','AirPlay'],m.labels()
-gap=m.rows()[2]
-assert m.nodes[gap]['style']==NAMES['STYLE_LISTITEM_BLACK']  # settings.c stream_config's gap, black as the page
-for index,key,label in ((3,'deezer','Deezer'),(5,'AIRPLAY','AirPlay')):
+assert m.labels()==['Configuration','Tidal Cache: 2 GB','Stop Streaming Services','Tidal Downloads: Newest','Deezer','Soulseek','Tidal Downloads','AirPlay'],m.labels()
+def order(): m.row(2); return m.labels()[3],[(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config'][-1]
+assert [order(),order()]==[('Tidal Downloads: Title',(1,'Q2POD','TIDALTITLE')),('Tidal Downloads: Newest',(0,'Q2POD','TIDALTITLE'))]; passed()
+# Tidal Downloads by its own key, which moves no other row; an AirPlay hidden before it had a switch stays hidden.
+m.row(5); assert m.config['STREAMHIDE']=='DOWNLOADS' and [l for l in rows if not m.nodes[rows[l]]['visible']]==['Tidal Downloads']
+m.row(5); assert m.config['STREAMHIDE']=='' and all(m.nodes[r]['visible'] for r in rows.values()); passed()
+for index,key,label in ((3,'deezer','Deezer'),(6,'AIRPLAY','AirPlay')):
     m.row(index)
     assert key in m.config['STREAMHIDE'].split(',') and not m.nodes[rows[label]]['visible'], (key,m.config,m.nodes[rows[label]])
     switch=m.nodes[m.rows()[index]]['children'][-1]
@@ -107,7 +110,7 @@ class MissingStreamHide(AppMachine):
 m=MissingStreamHide(); m.u.mem_write(0x70000000,b'\xa5'*0x10000)
 rows=streaming(m); assert m.nodes[rows['AirPlay']]['visible']
 m.nodes[m.wm]=dict(type='window_manager',name='',children=[m.top],visible=1)
-m.click(rows['Configuration']); m.page=m.top; m.row(m.labels().index('AirPlay'))
+m.click(rows['Configuration']); m.page=m.top; m.row(m.labels().index('AirPlay')-1)
 assert m.config['STREAMHIDE']=='AIRPLAY' and not m.nodes[rows['AirPlay']]['visible']; passed()
 
 # Execute V2.3's complete CUE parser with byte-oriented stdio mocks. Its eighth conversion

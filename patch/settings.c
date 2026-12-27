@@ -399,7 +399,7 @@ static const struct {
              { &hide_lib[12], "HIDEAUDIOBOOKS" },
              { &hide_lib[13], "HIDESCROBBLES" },
              { &added_albums, "ADDEDALBUMS" },
-             { M1PLUS ? 0 : &tidal_title, M1PLUS ? 0 : "TIDALTITLE" },
+             { &tidal_title, "TIDALTITLE" },
              { M1PLUS ? 0 : &np_anim, M1PLUS ? 0 : "NPANIM" },
              { &st.charge_once, 0 },
              { &st.private_session, 0 },
@@ -2102,9 +2102,7 @@ static void sc_text(void) {
  * case one, a card app's id (lower case, so never one of those), so a hidden app stays hidden
  * whatever its place. Missing, every row shows. Configuration is never hidden. */
 static const char *const svc_fixed[][2] = { { "TIDAL", "TIDAL" },
-#if !M1PLUS
                                             { "DOWNLOADS", N_("Tidal Downloads") },
-#endif
                                             { "AIRPLAY", "AirPlay" } };
 /* Service i's key (label 0) or row label (1), as Streaming last listed them. */
 static const char *svc(int i, int label) {
@@ -2152,7 +2150,7 @@ static int svc_toggle(int i) {
 static int sc_click(void *ctx, event_t *event) {
     int i = (int)(long)ctx;
     if (i > 2) return svc_toggle(i - 3 + M1PLUS);
-    if (!M1PLUS && i == 2) return pod_click((void *)POD_TIDAL_TITLE, event);
+    if (i == 2) return pod_click((void *)POD_TIDAL_TITLE, event);
     if (i == 1) {
         unsigned type = (unsigned)MCL(MCL_TYPE);
         station_stop();
@@ -2177,13 +2175,7 @@ int stream_config(void *ctx, event_t *event) {
     widget_t *view = page_list(st.sc_page, st.sc_page, 0, tr("Configuration"), 3 + n - M1PLUS, 48);
     st.sc_row = page_row_detail(view, 0, "", 0, sc_click), sc_text();
     page_row_detail(view, 1, tr("Stop Streaming Services"), 0, sc_click);
-#if M1PLUS
-    /* a gap before the toggles, clear as the rows (the theme's default list_item fills) */
-    int rh = page_h(48);
-    widget_use_style(list_item_create(view, 0, 2 * rh, UI_W, rh), STYLE_LISTITEM_BLACK);
-#else
     pod_label(widget_get_child(page_row_detail(view, 2, "", 0, sc_click), 0), POD_TIDAL_TITLE);
-#endif
     char hide[SVC_HIDE];
     svc_hidden(hide);
     for (int i = M1PLUS; i < n; ++i) {

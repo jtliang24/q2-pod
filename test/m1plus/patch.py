@@ -18761,7 +18761,7 @@ def m1_entry_pages():
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0
     stream=m.top; assert m.nodes[stream]['name']=='streaming_page'
     m.page=stream; stream_rows=m.nodes[m.find('scroll_view')]['children']
-    assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in stream_rows]==['Tidal','AirPlay','Configuration']
+    assert [m.nodes[m.nodes[r]['children'][1]]['text'] for r in stream_rows]==['Tidal','Tidal Downloads','AirPlay','Configuration']
     assert m.handler(stream_rows[0],O['EVT_CLICK'])==(syms['m1_home_click'],stream_rows[0]) and m.nodes[stream_rows[0]]['name']=='1'
     assert m.text(m.get(0x980fd0+4))=='tidal'
     assert m.call(address=payload_syms['streaming_open'],args=(0,m.event,0,0),gap=0)==0 and m.top==stream
@@ -21296,8 +21296,7 @@ def streaming(m):
         assert m.nodes[m.top]['name']=='streaming_page'
         page=m.top; view=next(w for w in m.nodes if m.nodes[w]['type']=='scroll_view' and m.get(m.get(w+O['W_PARENT'])+O['W_PARENT'])==page)
         rows=m.nodes[view]['children']; names=[m.nodes[m.nodes[row_button(m,r)]['children'][1]].get('text') for r in rows]
-        after=names[1:]  # after native Tidal: the card apps on the card (addon_scan), then AirPlay
-        assert 'AirPlay' in after,names
+        assert names[0]=='Tidal' and names[-3:]==['Tidal Downloads','AirPlay','Configuration'],names  # between: the card apps on the card (addon_scan)
         m.lib_page=page; m.streams={n:row_button(m,r) for n,r in zip(names,rows) if n}
         return m.streams
     else:
@@ -21309,13 +21308,13 @@ def streaming(m):
 def stream_page(m):
     """Streaming's rows: Tidal Downloads and AirPlay, each pressed."""
     rows=streaming(m)
-    if not is_m1plus:  # Tidal Downloads, after the card apps (none here): the card's cached Tidal tracks, here none. M1: no row (U4)
-        tidal=rows['Tidal Downloads']; icon,label=m.nodes[tidal]['children'][:2]
-        assert m.nodes[icon]['image']=='list_tidal' and m.nodes[label]['text']=='Tidal Downloads'
-        top=m.top; f,ctx=m.handler(tidal,O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0
-        assert [m.text(c[1]) for c in m.calls if c[0]=='toolsLoadDirectory']==['/mnt/mmc/.tidal']
-        assert m.nodes[m.top]['name']=='tidal_downloads' and 'Download Playing Songs' in [n.get('text') for n in m.nodes.values()]  # its first row, Download All's
-        f,ctx=m.handler(m.top,O['EVT_DESTROY']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.top=top
+    # Tidal Downloads, after the card apps (none here): the card's cached Tidal tracks, here none.
+    tidal=rows['Tidal Downloads']; icon,label=m.nodes[tidal]['children'][:2]
+    assert m.nodes[icon]['image']==('tidal' if is_m1plus else 'list_tidal') and m.nodes[label]['text']=='Tidal Downloads'
+    top=m.top; f,ctx=m.handler(tidal,O['EVT_CLICK']); m.calls=[]; assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0
+    assert [m.text(c[1]) for c in m.calls if c[0]=='toolsLoadDirectory']==['/mnt/mmc/.tidal']
+    assert m.nodes[m.top]['name']=='tidal_downloads' and 'Download Playing Songs' in [n.get('text') for n in m.nodes.values()]  # its first row, Download All's
+    f,ctx=m.handler(m.top,O['EVT_DESTROY']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); m.top=top
     # AirPlay, last: stock's own receiver, its switch on System settings' Network service page, one press away.
     airplay=rows['AirPlay']; icon,label=m.nodes[airplay]['children'][:2]
     assert m.nodes[icon]['image']=='stream_airplay' and m.nodes[label]['text']=='AirPlay'
@@ -22291,8 +22290,8 @@ if 'usbmode_page_init' in HOOKS:
     # Its own icon when it ships one: the rows' 40 px, else the 52 px one (addon_scan reads each one's size).
     for f in ('/mnt/mmc/.deezer/icon.png','/mnt/mmc/.deezer/icon-40.png','/mnt/mmc/.soulseek/icon.png'): m.files[f]=bytearray(png_head(40,40))
     rows=streaming(m) if is_m1plus else stream_rows(m)
-    if is_m1plus:  # the Streaming page: native Tidal, the card apps by name and AirPlay
-        assert list(rows)==['Tidal','Deezer','File Browser','Soulseek','AirPlay','Configuration'],list(rows)
+    if is_m1plus:  # the Streaming page: native Tidal, the card apps by name, Tidal Downloads and AirPlay
+        assert list(rows)==['Tidal','Deezer','File Browser','Soulseek','Tidal Downloads','AirPlay','Configuration'],list(rows)
     else: assert list(rows)==['Deezer','File Browser','Soulseek','Tidal Downloads','AirPlay','Configuration'],list(rows)
     icons={'Deezer':'file:///mnt/mmc/.deezer/icon-40.png',
            'Soulseek':'file:///mnt/mmc/.soulseek/icon.png','File Browser':'stream_app'}
@@ -22817,7 +22816,7 @@ if 'usbmode_page_init' in HOOKS:
         assert streaming()==[1,'Deezer','Tidal Downloads','Configuration']
         m.click(rows['Configuration']); m.page=m.top; assert ticks()==[True,True,False,True,False]; passed()  # SPOTIFY: a key from before Spotify was a card app, kept
     else:
-        passed()  # V2.3 has no Baidu row; its service switches run in feature_batch.py.
+        passed()  # V2.3 has no Baidu row; its service switches and the download order run in feature_batch.py.
     # Soulseek: q2-soulseek from the card's .soulseek folder.
     SSTATE,SPID='/tmp/q2-soulseek.state','/tmp/q2-soulseek'
     class SlskMachine(AppMachine): pass
@@ -23668,29 +23667,32 @@ if 'usbmode_page_init' in HOOKS:
     m.destroy(songs); m.top=m.page; m.found=recs[:1]; m.advance(2000); m.answer('ok','refresh','',DZMENU)
     m.pick(1); m.answer('ok','refresh','',LIKED); n=len(m.toasts); m.pick(2)
     assert m.toasts[n:] and m.toasts[-1][3]=="It isn't on the card any more",m.toasts[n:]; passed()
-    if 'tidal_downloads' in payload_syms:  # M1 Plus: no Tidal Downloads (m1plus-unported.md, Tidal)
-        # Tidal Downloads ends in Clear All Downloads…, which asks first:
-        # Cancel or Return keeps the songs; Remove deletes the files in .tidal, a .tmp too, but not .cache-size
-        # (Configuration's cap), and the page lists what is left: none.
-        T='/mnt/mmc/.tidal'; names=('11-2 A - One.flac','12-2 B - Two.m4a'); recs=[m.song(n) for n in names]
-        for r,n,t in zip(recs,names,(100,200)):
-            m.word(r+O['REC_PATH'],m.string(f'{T}/{n}')); m.files[f'{T}/{n}']=bytearray(); m.stats[f'{T}/{n}']=t
-        m.files[T+'/13-2 C.flac.tmp']=bytearray(); m.files[T+'/.cache-size']=bytearray(b'2048M'); m.files['/mnt/mmc/Music/keep.flac']=bytearray()
-        m.tree[T]=[(n,8) for n in (*names,'13-2 C.flac.tmp','.cache-size')]; m.found=recs
-        assert call_payload(m,'tidal_downloads',0,0)==0; td=m.top; tdrows=lambda: m.nodes[m.find('scroll_view',td)]['children']
-        LIST=['Tidal Downloads','Download Playing Songs','B - Two','A - One','Clear All Downloads…']  # Download All's row first
-        assert m.nodes[td]['name']=='tidal_downloads' and [l for l in m.labels(td) if l]==LIST,m.labels(td)
-        m.plays=[]; m.click(tdrows()[2]); assert [p[2:4] for p in m.plays]==[(1,0xf001)]; m.plays=[]  # a song's row plays from it: A - One, the second
-        ASK=['Remove Downloads?','2 tracks','Keeps settings','Cancel','Remove']
-        m.click(tdrows()[3]); assert [l for l in m.labels(td) if l]==ASK,m.labels(td)
-        m.click(tdrows()[1]); assert [l for l in m.labels(td) if l]==LIST  # Cancel, back on the Clear row
-        assert m.nodes[m.find('scroll_view',td)]['_ringnav_index']==3
-        m.click(tdrows()[3]); m.back(td); assert [l for l in m.labels(td) if l]==LIST and m.top==td  # Return is Cancel
-        m.click(tdrows()[3]); m.found=[]  # stock's listing of the emptied folder
-        m.click(tdrows()[2]); assert [p for p in m.files if p.startswith(T)]==[T+'/.cache-size'] and '/mnt/mmc/Music/keep.flac' in m.files
-        assert [l for l in m.labels(td) if l]==['Tidal Downloads','Download Playing Songs']; m.destroy(td); passed()  # its row stays
-    else:
-        not_ported("Tidal Downloads' Clear All Downloads (1.4.5): no Tidal Downloads on M1 Plus")
+    # Tidal Downloads ends in Clear All Downloads…, which asks first:
+    # Cancel or Return keeps the songs; Remove deletes the files in .tidal, a .tmp too, but not .cache-size
+    # (Configuration's cap), and the page lists what is left: none.
+    T='/mnt/mmc/.tidal'; names=('11-2 A - One.flac','12-2 B - Two.m4a'); recs=[m.song(n) for n in names]
+    for r,n,t in zip(recs,names,(100,200)):
+        m.word(r+O['REC_PATH'],m.string(f'{T}/{n}')); m.files[f'{T}/{n}']=bytearray(); m.stats[f'{T}/{n}']=t
+    m.files[T+'/13-2 C.flac.tmp']=bytearray(); m.files[T+'/.cache-size']=bytearray(b'2048M'); m.files['/mnt/mmc/Music/keep.flac']=bytearray()
+    m.tree[T]=[(n,8) for n in (*names,'13-2 C.flac.tmp','.cache-size')]; m.found=recs
+    assert call_payload(m,'tidal_downloads',0,0)==0; td=m.top; tdrows=lambda: m.nodes[m.find('scroll_view',td)]['children']
+    LIST=['Tidal Downloads','Download Playing Songs','B - Two','A - One','Clear All Downloads…']  # Download All's row first
+    assert m.nodes[td]['name']=='tidal_downloads' and [l for l in m.labels(td) if l]==LIST,m.labels(td)
+    m.plays=[]; m.click(tdrows()[2]); assert [p[2:4] for p in m.plays]==[(1,0xf001)]; m.plays=[]  # a song's row plays from it: A - One, the second
+    ASK=['Remove Downloads?','2 tracks','Keeps settings','Cancel','Remove']
+    m.click(tdrows()[3]); assert [l for l in m.labels(td) if l]==ASK,m.labels(td)
+    m.click(tdrows()[1]); assert [l for l in m.labels(td) if l]==LIST  # Cancel, back on the Clear row
+    assert m.nodes[m.find('scroll_view',td)]['_ringnav_index']==3
+    m.click(tdrows()[3]); m.back(td); assert [l for l in m.labels(td) if l]==LIST and m.top==td  # Return is Cancel
+    if is_m1plus:  # Configuration's order, Title: the page's and the queue's
+        m.destroy(td); m.word(payload_syms['tidal_title'],1); assert call_payload(m,'tidal_downloads',0,0)==0; td=m.top
+        assert [l for l in m.labels(td) if l]==[*LIST[:2],'A - One','B - Two',LIST[-1]]
+        m.click(tdrows()[2]); assert [p[2:4] for p in m.plays]==[(1,0xf001)] and m.play_names==[*names]; m.plays=[]; m.word(payload_syms['tidal_title'],0)
+        m.destroy(td); assert call_payload(m,'tidal_downloads',0,0)==0; td=m.top
+        assert not m.nodes[tdrows()[0]]['visible'] and all(m.nodes[r]['visible'] for r in tdrows()[1:])  # nothing asks for a queue's songs
+    m.click(tdrows()[3]); m.found=[]  # stock's listing of the emptied folder
+    m.click(tdrows()[2]); assert [p for p in m.files if p.startswith(T)]==[T+'/.cache-size'] and '/mnt/mmc/Music/keep.flac' in m.files
+    assert [l for l in m.labels(td) if l]==['Tidal Downloads','Download Playing Songs']; m.destroy(td); passed()  # its row stays
     # Stream mode (q2-deezer's stream.go, addon.c stream_poll): its .play file names a session's folder; its
     # first song, once there, plays as a local album does (Now Playing opening); songs that come later join the
     # queue's end, as Add to Queue does, while the queue is still the session's; the song playing is left in
@@ -29350,7 +29352,7 @@ if is_m1plus:
     data=m1_backup(dict(MEMORYPLAY=1,GAPLESS=1,JUMPFOLDER=1,COVERMODE=1,TIME24H=0,DOUBLEWAKE=1,ROTATEMODE=1,KNOB=0,KNOBDIR=1,
                         HIDEAPPS=1,RESUMEMIN=45,THEME=1,LIGHT=2))  # M1_PREFS' backup
     other=(b'[PLAYSET]\nVOLUME=12\nGAPLESS=0\nFOLDERCOVER=1\nGAIN=0\n[SYSSET]\nWIFI=0\nUNKNOWNKEY=kept\nCOVERMODE=0\nDOUBLEWAKE=0\n'
-           b'TIMEZONE=9\n; a note\n[MAIN]\nHOMEMENU=3|2|1|\nTHEME=7\n[Q2POD]\nKNOB=1\nCHARGELIMIT=0\nMONO=2\n'+M1_LOCAL)
+           b'TIMEZONE=9\n; a note\n[MAIN]\nHOMEMENU=3|2|1|\nTHEME=7\n[Q2POD]\nKNOB=1\nCHARGELIMIT=0\nTIDALTITLE=1\nMONO=2\n'+M1_LOCAL)
 if is_m1plus:
     # The page: V2.3's own asset, init and binder. Export Settings and Import Settings above its two rows, which keep
     # their names, labels and clicks (Reset Settings Only 0x4aac7c, Full Factory Reset 0x4aab30). No Run Setup Again.
@@ -29382,7 +29384,7 @@ if is_m1plus:
                     (b'TIMEZONE=22',b'TIMEZONE=3'),(b'CHARGELIMIT=1',b'CHARGELIMIT=0'),(b'LOCKLAYOUT=1',b'LOCKLAYOUT=0'),(b'\nTHEME=5',b'\nTHEME=2'),
                     (b'SHORTCUT=2',b'SHORTCUT=9'),(b'alpha',b'beta'),(b'SHOWEQ=0',b'SHOWEQ=1')):
         assert local.count(old)==1,old; local=local.replace(old,new)
-    assert m1_export(local)==data; passed()
+    assert m1_export(local)==m1_export(local.replace(b'[Q2POD]\n',b'[Q2POD]\nTIDALTITLE=1\n'))==data; passed()
 
 if is_m1plus:
     # Import over other settings: each listed key back under its own section, once; one the backup lacks at its default;
@@ -29393,7 +29395,7 @@ if is_m1plus:
     got=m1_sections(m.files[M1_CONFIG])
     assert got=={'PLAYSET':['MEMORYPLAY=1','GAPLESS=1','JUMPFOLDER=1','VOLUME=12','GAIN=0'],
                  'SYSSET':['COVERMODE=1','TIME24H=0','DOUBLEWAKE=1','ROTATEMODE=1','WIFI=0','UNKNOWNKEY=kept','TIMEZONE=9','; a note'],
-                 'MAIN':['HOMEMENU=3|2|1|','THEME=7'],'Q2POD':['RESUMEMIN=45','HIDEAPPS=1','KNOB=0','KNOBDIR=1','CHARGELIMIT=0'],
+                 'MAIN':['HOMEMENU=3|2|1|','THEME=7'],'Q2POD':['RESUMEMIN=45','HIDEAPPS=1','KNOB=0','KNOBDIR=1','CHARGELIMIT=0','TIDALTITLE=1'],
                  'IPOD':['THEME=1','LIGHT=2'],
                  **m1_sections(M1_LOCAL)},got
     assert m1_export(m.files[M1_CONFIG])==data; passed()  # and back out as it came
@@ -29732,7 +29734,7 @@ else:
 icon,label=m.nodes[conf]['children'][:2]
 assert m.nodes[icon]['image']==('row_stream_config' if is_m1plus else 'stream_config') and m.nodes[label]['text']=='Configuration'
 m.click(conf); m.page=m.top; assert m.nodes[m.page]['name']=='streamconf_page'
-assert m.labels()==['Configuration','Tidal Cache: 2 GB','Stop Streaming Services',*(['AirPlay'] if is_m1plus else ['TIDAL','Tidal Downloads','AirPlay'])],m.labels()
+assert m.labels()==['Configuration','Tidal Cache: 2 GB','Stop Streaming Services','Tidal Downloads: Newest',*([] if is_m1plus else ['TIDAL']),'Tidal Downloads','AirPlay'],m.labels()
 m.row(0); assert m.files[TCAP]==b'4096M' and m.labels()[1]=='Tidal Cache: 4 GB' and endpoint(m,'stream_cache')==3
 m.row(0); m.row(0); assert m.files[TCAP]==b'512M' and m.labels()[1]=='Tidal Cache: 512 MB'
 m.files[TCAP]=bytearray(b'9G'); assert endpoint(m,'stream_cache')==2  # not a choice: 2 GB
