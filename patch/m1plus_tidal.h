@@ -6,6 +6,7 @@
 #define Q2_M1PLUS_TIDAL_H
 #if M1PLUS
 void tidal_fetch_end(void);
+int tidal_song(void *a, void *b, void *c, void *d);
 void tidal_app_song(const char *path);
 void tidal_url_started(int woken);
 int tidal_app_cover(const char **cover, const char **name, void *r);
@@ -21,10 +22,13 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #define toolsFreeStSongInfo ((void (*)(void *))0x5eaaa0u)
 #define curl_stop_httpget ((int (*)(void))0x4e93d8u)
 #define player_set_coverinfo ((int (*)(const char *, const char *, int))0x4df420u)
+#define tidalCheckIsUserFavorites                                                                  \
+    ((int (*)(const char *, const char *, int, void *, unsigned char *))0x51da34u)
 
 #undef STREAM_THREAD
 #undef COVER_ROW
 #undef fetch_end
+#undef stock_song
 #undef app_song
 #undef url_started
 #undef starts_land
@@ -32,6 +36,7 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #define STREAM_THREAD 0
 #define COVER_ROW "$s0"
 #define fetch_end() tidal_fetch_end()
+#define stock_song(a, b, c, d) tidal_song(a, b, c, d)
 #define app_song(path) tidal_app_song(path)
 #define url_started(woken) tidal_url_started(woken)
 #define app_cover(cover, name, r) tidal_app_cover(cover, name, r)

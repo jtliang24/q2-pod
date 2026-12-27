@@ -621,6 +621,23 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # into the row's 0x400-byte path only when it isn't empty.
         'TIDAL_URL_COPY': ((0x51e4fc, 0x0320f809, 'ringnav_tidal_url'), (0x51e4f0, 0x8f99f384, None),
                            (0x51e500, 0xa3a01028, None)),
+        # tidal_trackurl_thread's writes that a cancelled worker, detached and still running, could make over the next
+        # song's (m1plus_tidal.c tidal_worker_*): onlinewait raised at its start (dropped: tidal_song raises it), the
+        # favourites check's isFav_playing, the URL copied to its queue row's path, and from its tidal_playurl(1) to its
+        # end, which tidal_worker_end does whole (b 0x51e320), autochange_refresh's store still in the jal's slot.
+        # Pinned: each call's lw $t9 and argument, and the stores passed over.
+        'TIDAL_WORKER_CALLS': (
+            (0x51dda8, 0xa1230000, 0), (0x51df00, 0x8f82c0c0, None), (0x51df04, 0x0411fecb, 'tidal_worker_heart'),
+            (0x51df08, 0xafa20010, None), (0x51e248, 0x8f99f384, None), (0x51e24c, 0x02002825, None),
+            (0x51e250, 0x0320f809, 'tidal_worker_path'), (0x51e254, 0x8e64000c, None), (0x51e2e4, 0x8f99bb74, None),
+            (0x51e2e8, 0x0320f809, 'tidal_worker_end'), (0x51e2ec, 0xa2a20000, None), (0x51e2f0, 0x8fbc0020, 0x1000000b),
+            (0x51e2f4, 0x8f82b964, 0), (0x51e304, 0x8f99b960, None), (0x51e314, 0x8f82b430, None),
+            (0x51e318, 0xa2800000, None), (0x51e31c, 0xac400000, None), (0x51e320, 0x00001025, None)),
+        # on_wm_idle_status's stop of an online song with Wi-Fi gone: its jalr pthread_cancel(playurl_id) -> jal
+        # tidal_fetch_end, which joins and clears the handle too, and its jalr pthread_join -> nop. Stock left the dead
+        # handle. Pinned: the handle's lw, and both calls' lw $t9.
+        'TIDAL_OFFLINE': ((0x4ceda8, 0x8f90b430, None), (0x4cedb8, 0x8f99f5a8, None), (0x4cedbc, 0x0320f809, 'tidal_fetch_end'),
+                          (0x4cedcc, 0x8f99f770, None), (0x4cedd0, 0x0320f809, 0)),
         # on_wm_idle_status's last battery warning (under 3.45 V with no cable, 5 passes counted): its
         # navigator_to_with_context of msg_autoshutdown -> jal ringnav_low_battery (system.c), which saves first;
         # poweroff_page opens next.
@@ -814,6 +831,8 @@ CALL_SITE_PURPOSES = {
     'COVER_SAVE': 'covers saved beside the song',
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
     'TIDAL_URL_COPY': 'a Tidal URL too long for the player is none',
+    'TIDAL_WORKER_CALLS': "a cancelled Tidal worker changes nothing of the next song's",
+    'TIDAL_OFFLINE': 'the Tidal worker ended offline leaves no handle',
     'LOW_BATTERY': 'save before the final battery warning',
     'COVERINFO_CALL': "a card app's streamed song takes its cover's URL",
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
@@ -1900,10 +1919,11 @@ PLAYER_PLT_MACROS = (('PCM_STATE_ADDR', 'snd_pcm_state'), ('PCM_STATUS_ADDR', 's
                      ('PCM_STATUS_AVAIL_ADDR', 'snd_pcm_status_get_avail'), ('PCM_DRAIN_ADDR', 'snd_pcm_drain'),
                      ('PCM_DROP_ADDR', 'snd_pcm_drop'), ('PCM_WRITEI_ADDR', 'snd_pcm_writei'), ('PCM_PAUSE_ADDR', 'snd_pcm_pause'),
                      ('PCM_PREPARE_ADDR', 'snd_pcm_prepare'), ('PTHREAD_CREATE_ADDR', 'pthread_create'))
-# build.py's APP_URL_CALLS and V2.3's own Tidal player's data, at V2.3's symbols: m1plus_tidal.h's five routines,
+# build.py's APP_URL_CALLS and V2.3's own Tidal player's data, at V2.3's symbols: m1plus_tidal.h's six routines,
 # player_set_coverinfo by its V2.3 name, and patch/m1plus_offsets.inc's addresses.
 APP_URL_CALLS_M1PLUS = {'mclSetPause': 0x5d4fc8, 'tidal_playurl': 0x5d40e4, 'curl_stop_httpget': 0x4e93d8,
-                        'toolsFreeStSongInfo': 0x5eaaa0, 'setparsecover_info': 0x4df420}
+                        'toolsFreeStSongInfo': 0x5eaaa0, 'setparsecover_info': 0x4df420,
+                        'tidalCheckIsUserFavorites': 0x51da34}
 TIDAL_DATA_M1PLUS = {'playurl_id': 'PLAYURL_ID', 'onlinewait': 'ONLINEWAIT', 'autochange_refresh': 'AUTOCHANGE_REFRESH'}
 
 # libc/libcstl imports only the M1 payload uses, placed after peq.py's deque_pop_back.

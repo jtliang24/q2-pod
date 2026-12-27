@@ -6,21 +6,91 @@
 #include "stock.h"
 #include "m1plus_tidal.h"
 
+extern int stock_tidaltrack_trampoline(void *a, void *b, void *c, void *d);
+
 #define FLAG(at) (*(volatile unsigned char *)(at))
 
+/* The worker whose song is still wanted (its pthread_self), 0 for none. A cancelled worker is
+ * detached and runs on to its next cancellation point, maybe past the start of the one after it, so
+ * each of its writes (tidal_worker_*) is made under this lock and only while it is still the one
+ * here. It can't have exited while it is, so ending it (tidal_fetch_end, stock's own in tidal_song)
+ * never acts on a dead handle. Nothing under the lock is a cancellation point, sleeps or takes
+ * another lock. */
+static struct {
+    unsigned lock[16]; /* a zeroed pthread mutex, as td.lock */
+    unsigned long now;
+} tidal_worker __attribute__((section(".scratch")));
+
+static int wanted(void) { return tidal_worker.now == pthread_self(); } /* under tidal_worker.lock */
+
 /* The Tidal or HiFi Music worker still fetching ends, as get_tidal_trackurl ends it before it
- * creates the next (0x513f90): cancelled, joined, its handle cleared, and onlinewait, which a
- * cancelled worker leaves set, with it. It is detached, so the join returns at once. Its start
- * can't come after this: stock's (0x5d6d08) sleeps and sends, both cancellation points. Never
- * called under a lock (td.lock, au.lock, au.start). */
+ * creates the next (0x513f90): cancelled, joined, its handle cleared, and onlinewait with it. It is
+ * detached, so the join returns at once. Its start can't come after this: stock's (0x5d6d08) sleeps
+ * and sends, both cancellation points. Never called under a lock (td.lock, au.lock, au.start).
+ * on_wm_idle_status's stop with Wi-Fi gone ends it here too (TIDAL_OFFLINE): stock's kept the dead
+ * handle, for the next start to cancel again. */
 void tidal_fetch_end(void) {
-    volatile unsigned long *worker = (volatile unsigned long *)PLAYURL_ID;
-    if (*worker) {
-        pthread_cancel(*worker);
-        pthread_join(*worker, 0);
-        *worker = 0;
+    volatile unsigned long *id = (volatile unsigned long *)PLAYURL_ID;
+    pthread_mutex_lock(tidal_worker.lock);
+    if (*id) {
+        pthread_cancel(*id);
+        pthread_join(*id, 0);
+        *id = 0;
     }
+    tidal_worker.now = 0;
     if (FLAG(ONLINEWAIT)) FLAG(ONLINEWAIT) = 0;
+    pthread_mutex_unlock(tidal_worker.lock);
+}
+
+/* A Tidal song is asked for: stock's get_tidal_trackurl, whose new worker is the one wanted once
+ * stock has its handle. onlinewait, Now Playing's spinner, is raised here, not by the worker, which
+ * may be cancelled before it has begun. Offline stock leaves things as they are, a worker still
+ * fetching too. */
+int tidal_song(void *a, void *b, void *c, void *d) {
+    pthread_mutex_lock(tidal_worker.lock);
+    int ret = stock_tidaltrack_trampoline(a, b, c, d);
+    tidal_worker.now = *(volatile unsigned long *)PLAYURL_ID;
+    if (tidal_worker.now) FLAG(ONLINEWAIT) = 1;
+    pthread_mutex_unlock(tidal_worker.lock);
+    return ret;
+}
+
+/* TIDAL_WORKER's own steps, each stock's while its song is still the one wanted and nothing once it
+ * isn't (tools/m1plus.py TIDAL_WORKER_CALLS). Its favourites check, whose answer is Now Playing's
+ * heart: */
+int tidal_worker_heart(const char *reply, const char *kind, int id, void *text,
+                       unsigned char *heart) {
+    unsigned char on = 0;
+    int ret = tidalCheckIsUserFavorites(reply, kind, id, text, &on);
+    pthread_mutex_lock(tidal_worker.lock);
+    if (wanted()) *heart = on;
+    pthread_mutex_unlock(tidal_worker.lock);
+    return ret;
+}
+
+/* The URL kept as its queue row's path, which goes with the queue: */
+void tidal_worker_path(char *path, const char *url) {
+    pthread_mutex_lock(tidal_worker.lock);
+    if (wanted()) memcpy(path, url, strlen(url) + 1);
+    pthread_mutex_unlock(tidal_worker.lock);
+}
+
+/* And its end, once its song has started: the queue may advance (tidal_playurl), a start that was
+ * to stay paused pauses, and the worker is over. mclSetPause sends, so it is outside the lock, with
+ * the worker still there to be cancelled. */
+void tidal_worker_end(void) {
+    pthread_mutex_lock(tidal_worker.lock);
+    int on = wanted();
+    if (on) tidal_playurl(1);
+    pthread_mutex_unlock(tidal_worker.lock);
+    if (on && savestartbt) savestartbt = 0, mclSetPause();
+    pthread_mutex_lock(tidal_worker.lock);
+    if (wanted()) {
+        tidal_worker.now = 0;
+        *(volatile unsigned long *)PLAYURL_ID = 0;
+        FLAG(ONLINEWAIT) = 0;
+    }
+    pthread_mutex_unlock(tidal_worker.lock);
 }
 
 /* get_id3info reads a song's tags and asks for its cover only when its path isn't the last one's

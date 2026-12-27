@@ -550,12 +550,13 @@ char *ringnav_tidal_url(char *dst, const char *src) {
 #define curl_stop_httpget ((int (*)(void))0x509c18u)
 #define player_set_coverinfo ((int (*)(const char *, const char *, int))0x5212bcu)
 /* What differs on the M1 Plus, whose values are m1plus_tidal.h's: one stream thread fetches every
- * Tidal song; the register COVERINFO_CALL's record is in; a fetch in flight ended, an app's song
- * asked for, its URL with the player, the starts a queue's load waits for, and the type an app's
- * cover is asked for by (2, a URL). */
+ * Tidal song; the register COVERINFO_CALL's record is in; a fetch in flight ended, a Tidal song
+ * asked for, an app's song asked for, its URL with the player, the starts a queue's load waits for,
+ * and the type an app's cover is asked for by (2, a URL). */
 #define STREAM_THREAD 1
 #define COVER_ROW "$s1"
 #define fetch_end() ((void)0)
+#define stock_song(a, b, c, d) stock_tidaltrack_trampoline(a, b, c, d)
 #define app_song(path) ((void)0)
 #define url_started(woken) (transposition = 1)
 #define starts_land() ((void)0)
@@ -850,8 +851,7 @@ int ringnav_tidal_track(void *a, void *b, void *c, void *d) {
     void *r = queue_now(&pos, &n);
     const char *id = r ? P(r, REC_TIDAL_ID) : 0;
     if (!STREAM_THREAD) /* stock's own way, and no Download All, whose songs that thread fetches */
-        return id && tk_str_start_with(id, "app:") ? app_track(r, id)
-                                                   : stock_tidaltrack_trampoline(a, b, c, d);
+        return id && tk_str_start_with(id, "app:") ? app_track(r, id) : stock_song(a, b, c, d);
     /* A song to play comes before one Download All asked for: the fetch in flight's answer
      * tidal_play passes over (dropped), its flag is cleared, which stock raises again for its own
      * song (0x484198) and offline leaves down, so the thread doesn't fetch that song again, and

@@ -430,6 +430,12 @@ does before its next (`tidal_fetch_end` in `m1plus_tidal.c`: `playurl_id` cancel
 then sends its URL to the player and sets what the worker sets after its start (`tidal_url_started`). The URL never goes into
 the song's record, as stock's worker writes its own, since V2.3 saves that path and sends it to SyncLink.
 
+V2.3 detaches each worker, so one it cancels at a skip runs on to its next cancellation point, perhaps past the start of the
+next song's. `tidal_worker` in `m1plus_tidal.c` holds the worker whose song is still wanted, under a lock of its own: the
+worker's heart, its queue row's path and its end (`TIDAL_WORKER_CALLS`) are made only while it is that one, so a late one
+starts no advance, pauses nothing and leaves the newer one's `playurl_id` and `onlinewait` alone. `onlinewait` is raised when
+the song is asked for, not by the worker. The stop with Wi-Fi gone clears `playurl_id` too (`TIDAL_OFFLINE`).
+
 On the M1, `tidal_start` passes no song id, because neither of V2.3's two callers (`0x50142c`,
 `0x51e260`) passes one. So Tidal streams uncached, and **Download Playing Songs** finds nothing. V2.3's
 `get_tidal_trackurl` (`0x513ed8`) hands its URL thread (`0x51dd38`) the queue row, whose id is at
