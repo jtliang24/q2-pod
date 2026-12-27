@@ -199,6 +199,18 @@ void bar_key_target(void *e) {
     if (bar && P(window_manager(), W_KEY_TARGET) == bar) widget_set_focused(back_window(), 1);
 }
 
+/* The window in front after a forced close (coverflow.c: an app's covers over its list) comes to
+ * the foreground. V2.3's forced close (0x695ed8) only takes the window away, and its key target
+ * with it; V1.39's, and V2.3's own animated or plain close, first tell the window under it. Untold,
+ * it stays suspended with no key target: Return never reaches its key-up handler and none of its
+ * edits takes the focus. A window that isn't suspended has been told, or its open event is still to
+ * come. */
+void m1_front_again(void) {
+    void *top = window_manager_get_top_window(window_manager());
+    if (top && widget_get_prop_int(top, "stage", 0) == WINDOW_STAGE_SUSPENDED)
+        window_manager_dispatch_window_event(top, EVT_WINDOW_FOREGROUND);
+}
+
 /* Display's Knob: Navigation. The knob's turns are Previous and Next (volume up is Previous, up the
  * list, unless Knob Up: List Down) and its press Centre, on their release, which is where V2.3
  * changes the volume (on_wm_keyup_fun opens the volume dialog for 220/221); V2.3 binds no key-down

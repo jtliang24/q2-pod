@@ -68,6 +68,7 @@ M1PLUS_FUNCTIONS = {
  'widget_add_child': ('int', 'widget_t *, widget_t *'),
  'widget_remove_child': ('int', 'widget_t *, widget_t *'),  # out of its parent, not destroyed
  'widget_get_window': ('widget_t *', 'widget_t *'),
+ 'window_manager_dispatch_window_event': ('int', 'widget_t *, int'),  # a window's open, background, foreground or close event
  # Now Playing's refresh (now_playing.c np_front_m1): a non-zero second argument redraws the whole page
  'show_player_face': ('int', 'widget_t *, int'),
  'text_selector_get_value': ('int', 'widget_t *'),  # the Sleep Timer's (m1plus_nav_power.c), as V2.3's Back reads them

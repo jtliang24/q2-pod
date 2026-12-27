@@ -1932,6 +1932,9 @@ static int app_pressed(const void *unused) {
     int row = cf.album;
     cf.timer = 0;
     if (!addon_cover_press(row)) window_manager_close_window_force(window_manager(), cf.page);
+#if M1PLUS
+    m1_front_again();
+#endif
     return 0;
 }
 int coverflow_app(int n, int at) {
@@ -1939,6 +1942,9 @@ int coverflow_app(int n, int at) {
     void *mine = n > 0 ? song_list() : 0;
     int up = cf.page && cf.scoped == APP_COVERS;
     if (up && n <= 0) window_manager_close_window_force(window_manager(), cf.page); /* no rows */
+#if M1PLUS
+    if (up && n <= 0) m1_front_again();
+#endif
     for (int i = 0; mine && i < n; ++i) _deque_push_back(mine, (void *)none);
     if (!mine || (!up && !scoped_open())) {
         if (mine) deque_destroy(mine);

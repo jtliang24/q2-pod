@@ -23169,6 +23169,46 @@ if 'usbmode_page_init' in HOOKS:
                 m=cv_open(knob=knob); m.calls=[]; m.call(O['KEY_BACK_BTN'])
                 assert (('timer_add',payload_syms['previous_back']) in [c[:2] for c in m.calls])==back,(knob,m.calls)
             passed()
+            # However the covers close, the app's list has the keys back, so its next Return is its own. V2.3's own forced
+            # close runs here (0x695ed8): it takes the key target with the window and sends no foreground event, which is
+            # what gives a window the target and ends its suspended stage (0x67ca18, window_base_on_event).
+            KEYS=m.wm+O['W_KEY_TARGET']; FRONT,CLOSE=O['EVT_WINDOW_FOREGROUND'],O['EVT_WINDOW_CLOSE']
+            class CvFront(CvApp):
+                def hook(self,u,address,size,unused):
+                    name=self.handlers.get(address,'')
+                    if not name.startswith('front:'): return super().hook(u,address,size,unused)
+                    a,b=u.reg_read(UC_MIPS_REG_A0),u.reg_read(UC_MIPS_REG_A1); ret=0
+                    if name=='front:widget_dispatch_recursive':
+                        kind=self.get(b); self.told.append((self.nodes[a]['name'],kind))
+                        if kind==FRONT: self.nodes[a]['stage']=O['WINDOW_STAGE_OPENED']
+                    elif name=='front:widget_remove_child': self.top=self.page_under
+                    elif name=='front:widget_is_window': ret=1
+                    self.returns(ret,clobber=True)
+            def cv_front(menu=True):
+                """The covers over the app's list (one it opened from its menu), as V2.3 leaves the two windows."""
+                m=CvFront(); m.open()
+                if menu: m.answer('ok','','',[('list','shelf','Shelf','','','')]); m.pick(0)
+                m.answer('ok','covers','',CV); assert cv_top(m)=='coverflow_page',cv_top(m)
+                m.page_under,m.cfp,m.told=m.page,m.top,[]; m.page=m.top; m.slide=m.find('slide_menu',m.cfp)
+                for w in (m.page_under,m.cfp): m.word(w+O['W_PARENT'],m.wm)
+                m.nodes[m.page_under]['stage']=O['WINDOW_STAGE_SUSPENDED']; m.nodes[m.cfp]['stage']=O['WINDOW_STAGE_OPENED']
+                m.word(m.wm+0x88,0x981d20); m.word(KEYS,m.cfp)  # window_manager_create's vtable (0x696f24)
+                for f in ('window_manager_close_window_force','window_manager_dispatch_window_event'): m.handlers.pop(syms[f],None)
+                m.mock('widget_dispatch_recursive','widget_dispatch','widget_remove_child','widget_is_window',prefix='front:')
+                m.mock('navigator_back'); m.calls=[]
+                return m
+            # V2.3's close alone: the target gone, the list told nothing.
+            m=cv_front(); m.call(address=syms['window_manager_close_window_force'],args=(m.wm,m.cfp,0,0),gap=0)
+            assert m.get(KEYS)==0 and m.told==[('coverflow_page',CLOSE)] and m.top==m.page_under,(m.get(KEYS),m.told)
+            def cv_return(m): m.back(m.cfp); m.advance(0,clear=False)
+            def cv_row(m): m.word(m.slide+O['SLIDE_INDEX'],2); cv_tap(m)
+            def cv_gone(m): m.call(address=payload_syms['coverflow_app'],args=(0,0,0,0),gap=0,clear=False)  # a reply with no covers
+            for close in (cv_return,cv_row,cv_gone):
+                m=cv_front(); close(m)
+                assert m.told==[('coverflow_page',CLOSE),('addon_page',FRONT)] and m.get(KEYS)==m.page_under,(close.__name__,m.told,m.get(KEYS))
+                assert m.nodes[m.page_under]['stage']==O['WINDOW_STAGE_OPENED']; passed()
+            # An action row's press keeps the covers up: nothing is told and they keep the keys.
+            m=cv_front(); cv_tap(m); assert m.told==[] and m.get(KEYS)==m.cfp,(m.told,m.get(KEYS)); passed()
         cv_checks()
 
     # Covers (addon.c art_rows, art_row): a row's cover is /tmp/q2-<id>.art/<key>.jpg, key the FNV-1a 32 of its URI, a

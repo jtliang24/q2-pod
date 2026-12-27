@@ -694,6 +694,8 @@ static inline int arc_out(int r, int y) {
 /* An empty Library list's page (navigation.c empty_toast): V2.3's window_base_on_event (0x67ad5c) sets the
  * window's stage 3 on EVT_WINDOW_OPEN (0x12b, 0x67ae24), as V1.32's. */
 #define WINDOW_STAGE_OPENED 3
+/* ... and 5 on the background event (0x12c, 0x67b018), 3 again on EVT_WINDOW_FOREGROUND (0x67af98). */
+#define WINDOW_STAGE_SUSPENDED 5
 #define EMPTY_POLL_MS 50
 /* V2.3 has no wheel lockout and no Return key latch. on_wm_keyup_fun (0x4cdc4c) drops a power
  * (knob) release while this byte or g_power_longkey (tools/build.py M1PLUS_RAW_GLOBALS) is set and

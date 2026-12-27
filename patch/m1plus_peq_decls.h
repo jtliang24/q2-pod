@@ -4,6 +4,7 @@
 int peq_back(void *top);        /* peq_ui.c: the chevron's back on the PEQ page, 1 if top is it */
 void dispatch_key_return(void); /* navigation.c: previous_back's Return, for a payload page */
 int ringnav_knob_nav(void);     /* navigation.c: the knob navigates here (Knob: Navigation) */
+void m1_front_again(void);      /* m1plus_nav_back.c: the window a forced close uncovers */
 #endif
 /* The PEQ tab bar's focus card (tabs_paint): where the wheel or knob is. The M1's knob moves it
  * only in Knob: Navigation; with Knob: Volume a tap's card marked a focus nothing could move
