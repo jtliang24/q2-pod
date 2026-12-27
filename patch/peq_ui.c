@@ -470,6 +470,16 @@ static int typed(void *ctx, event_t *event) {
     if (!ui.edit) return 0;
     char s[16];
     if (widget_get_text_utf8(ui.edit, s, sizeof s)) s[0] = 0;
+#if M1PLUS
+    /* V2.3 sends EVT_VALUE_CHANGED at every blur (0x630984), the Q2's stock only for a changed
+     * text, and a tap on the edit ends in one: a render would replace the edit the keyboard just
+     * opened for, before numbers() finds it. The text as edit_open wrote it is no edit. */
+    peq_band *b = &ui.draft.bands[ui.band];
+    char old[16];
+    snprintf(old, sizeof old, ui.adjust == QUALITY ? "%.2f" : "%.0f",
+             ui.adjust == QUALITY ? b->q : b->frequency);
+    if (!strcmp(s, old)) return 0;
+#endif
     if (peq_number(s, &ui.typed))
         action((void *)(long)TYPED, 0);
     else if (!ui.timer)
@@ -1393,9 +1403,12 @@ static void edit_open(void) {
                  ui.adjust == QUALITY ? b->q : b->frequency);
     widget_set_text_utf8(ui.edit, s);
     widget_on(ui.edit, EVT_VALUE_CHANGED, ui.screen == NAMING ? named : typed, 0);
-    if (ui.screen == ADJUST)
+    if (ui.screen == ADJUST) {
         widget_on(ui.edit, EVT_FOCUS, focused, 0);
-    else {
+#if M1PLUS /* V2.3's Done only closes the keyboard (0x630a90): no EVT_VALUE_CHANGED */
+        widget_on(ui.edit, EVT_IM_ACTION, typed, 0);
+#endif
+    } else {
         /* The name opens with the keyboard up and the cursor where stock's text setter leaves
          * it, at the end (0x62afd8). Stock's focus otherwise selects it all (an idle,
          * 0x6263a0), so a key replaced the name. Done confirms an unchanged name too. */

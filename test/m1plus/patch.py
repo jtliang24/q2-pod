@@ -31532,6 +31532,44 @@ if is_m1plus:
         assert [(c[1],m.text(c[2])) for c in m.calls if c[0]=='pages_set_active_by_name']==[(panel,'number')],(kb,m.calls)
     passed()
 
+# V2.3's edit sends EVT_VALUE_CHANGED at every blur, changed or not, and a tap on it ends in one; the Q2's sends it for
+# a changed text alone. So an unchanged value is no edit (peq_ui.c typed), or the page would be drawn again, and the
+# edit the keyboard opened for replaced, before numbers() finds it. V2.3's Done sends none: EVT_IM_ACTION applies it.
+if is_m1plus:
+    stock_bytes=(B/'stock-demo').read_bytes()
+    assert [struct.unpack_from('<I',stock_bytes,fileoff(stock_bytes,a))[0] for a in (0x630984,0x630994)]==[0x2405011c,0x0411ebff]  # the blur's, with no comparison before it
+    UI_SCREEN,UI_ADJUST,UI_TAB,UI_DRAFT,ADJUST,FREQUENCY,QUALITY=28,60,76,104,8,1022,1023  # peq_ui.c ui, its enums
+    class EditMachine(Machine):
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address)
+            if name=='snprintf@GLIBC_2.0' and self.text(u.reg_read(REGS[2])) in ('%.0f','%.2f'):  # a double, on the stack
+                out=(self.text(u.reg_read(REGS[2]))%struct.unpack('<d',bytes(u.mem_read(u.reg_read(UC_MIPS_REG_SP)+16,8)))).encode()
+                u.mem_write(u.reg_read(REGS[0]),out+b'\0'); return self.returns(len(out))
+            if name=='__isoc99_sscanf@GLIBC_2.7':  # peq_number's "%lf%n", which leaves *n when it reads no number
+                try: v=float(self.text(u.reg_read(REGS[0])))
+                except ValueError: return self.returns(0)
+                u.mem_write(u.reg_read(REGS[2]),struct.pack('<d',v)); self.word(u.reg_read(REGS[3]),len(self.text(u.reg_read(REGS[0])))); return self.returns(1)
+            if name!='list_view_create': return super().hook(u,address,size,unused)
+            parent=u.reg_read(REGS[0]); view=self.node('list_view'); self.word(view+O['W_PARENT'],parent)
+            self.nodes[parent]['children'].append(view); return self.returns(view)
+    for adjust,at,value,shown,new,wrong,over,limit in ((FREQUENCY,8,250.0,'250','100','4x0','10',20),(QUALITY,24,2**.5,'1.41','2.80','.','99',10)):
+        m=EditMachine(); m.mock('list_view_create','__isoc99_sscanf@GLIBC_2.7'); m.top=m.node('window','eq_page',[]); m.word(ui_at,m.top); m.word(ui_at+UI_SCREEN,ADJUST)
+        m.word(ui_at+UI_TAB,ADVANCED); m.word(ui_at+UI_ADJUST,adjust)
+        m.u.mem_write(ui_at+UI_DRAFT+16+30*32+8,b'\2\0')  # draft.automatic: a picked preamp, so no Auto to work out
+        band=ui_at+UI_DRAFT+16+at; m.u.mem_write(band,struct.pack('<d',value))
+        read=lambda: struct.unpack('<d',bytes(m.u.mem_read(band,8)))[0]
+        m.call(address=peq_local['render'],args=(0,0,0,0),gap=0); edit=m.get(ui_at+8)
+        on={e:f for e,f,_ in m.nodes[edit]['handlers']}
+        assert m.nodes[edit]['text']==shown and on.get(O['EVT_VALUE_CHANGED'])==on.get(O['EVT_IM_ACTION'])==peq_local['typed'],(shown,m.nodes[edit]['text'],on)
+        def close(text):
+            m.nodes[edit]['text']=text; m.word(ui_at+20,0)  # ui.timer: a render asked for
+            m.call(address=peq_local['typed'],args=(0,0,0,0),gap=0); return m.get(ui_at+20)
+        assert not close(shown) and read()==value,'an unchanged value drew the page again'
+        for text in ('',wrong): assert close(text) and read()==value,text  # shown again
+        # Done takes the value once: the blur that follows finds it unchanged. One out of range goes to its limit.
+        assert close(over) and read()==limit and close(new) and read()==float(new) and not close(new),new
+    passed()
+
 # EQ per Output (headset.c eq_output_key): what plays names the output; nothing is asked while the
 # setting is off, and with no output in use the EQ stays where it is.
 class EqOutputMachine(BtLinkMachine):
