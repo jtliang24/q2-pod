@@ -11,7 +11,7 @@ Upstream's changes are in that file.
   - Now Playing: **Restore Previous Queue**, in the hold menu, brings back the queue you were playing before this one, at the same song and second.
   - Queue: **Play Next** and **Add to Queue** picks survive a restart in queues of up to 65,536 songs. Under **Shuffle**, Previous and Next follow the songs you heard.
   - Library: **Search** is the first row.
-  - EQ: changing presets while a song plays no longer thumps. Editing a band's Frequency or Q opens the keyboard on its digits.
+  - EQ: changing presets while a song plays no longer thumps. Editing a band's Frequency or Q opens the keyboard on its digits, the first digit replaces the value, and **Done** saves it. A tap in **Rename a preset**'s name no longer leaves the page.
   - Playback: songs that follow on by themselves no longer cut off the last moment of the one before on wired headphones. This was with Gapless off, Shuffle, Repeat One or a folder's end.
   - Tidal: songs you play are kept on the card, up to **Tidal Cache**'s size, and play from there the next time. **Streaming** has **Tidal Downloads**: the songs kept, playable without Wi-Fi, by **Newest** or **Title** (**Configuration**), with **Clear All Downloads**. **Download Playing Songs** there saves the Tidal album or playlist that is playing.
   - Tidal: skipping quickly between songs no longer lets the earlier one start, pause or clear the spinner of the later one.
@@ -21,7 +21,10 @@ Upstream's changes are in that file.
   - Card apps that follow Bluetooth start and stop with it. **Devices** is one, but it drives the Q2's wheel and buttons, so on the M1 Plus it only partly works.
   - Scrobbling: a secrets app such as **Vault** can keep your logins, and **Remove** takes them off the card once it holds them. If you go back to an older version after **Remove**, type the logins back into `scrobble.ini` first.
   - DLNA: the player could crash on a play, pause or play mode change after Wi-Fi dropped and came back.
-  - Update Local Music: Return or Centre closes the dialog once the scan has finished.
+  - DLNA, AirPlay and HiFi: a cover that can't be downloaded shows the disc picture, not another album's art. DLNA covers can have addresses of up to 1,023 characters.
+  - Cover Flow: an album without a cover shows the disc picture, not plain grey.
+  - **Screen Rotate**: with the screen upside down, the knob moves lists and scrubs the right way, and the back arrow, the status bar's play button, touch and hold, and a press outside a menu act where you touch.
+  - Update Local Music: the knob's press closes the dialog once the scan has finished, as does Previous with **Knob: Navigation**. Keys pressed at that moment no longer turn the screen off or skip a song.
 - **2.0.8-m1.1**:
   - Q2 Pod 2.0.8 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.5 that run on the M1 Plus, and the M1 Plus's own fixes, are below; Q2 Pod's own changelog has the rest.
   - **Before updating**, back up your card, including hidden files, if you might go back to 2.0.5-m1.1 or older. Q2 Pod moves artwork, App Store records, ratings and compatible apps into the card's hidden `.q2` folder, and older versions look in the old places. If you use **Vault**, install [Vault v0.5](https://github.com/js-surya/q2-vault/releases/tag/q2-v0.5) or later first to keep your saved logins.
