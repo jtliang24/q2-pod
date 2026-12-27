@@ -8793,3 +8793,29 @@ V0MXm (`work/sync/r4`, `update.bin` sha256 `6f180aad…`) passed all 26 M1 gates
 Downloads moved Streaming's rows down under the walk's taps; the walk now opens that page too (test only, the same build). The Q2's `update.tar` is
 byte-identical to 2.1.1's (`745e7af786e2`). Against V0LHm on the device it changes 39 payload functions, adds 32 and removes 2 of 3,085. Its payload is
 1,094,904 bytes, 84,744 under `SCRATCH`.
+
+### Device pass: V0MXm, Dec 27
+
+Over q2remote and by hand, with Bandcamp, SomaFM, Upcoming, Internet Radio, Subsonic (on Navidrome's public demo), Pocket and small test apps
+installed for it. No crash or freeze.
+
+Passed: the endings of songs, by ear; streams from an app's queue, their titles and covers, and a local song tapped over a loading one,
+10 times of 10; a queue mixing card and streamed songs; Wi-Fi lost and Play after it; sections, covers and long lists; an app's Cover Flow, its hold
+menu and Previous in both Knob modes; an app's library update, places and heart; Vault asked and answering; an app following Bluetooth, from Quick
+Settings and at a boot; the DLNA receiver after a scan and a Wi-Fi drop; Tidal Downloads' order and switch.
+
+| Finding | What | Cause |
+|---|---|---|
+| A | Advanced EQ's Frequency and Q open the keyboard on letters in 5 of 6 tries; the one that opened on digits added to the value | Not settled: `peq_ui.c` `numbers()` gives up 20 tries of 16 ms after the focus |
+| B | In the last third of a second of a library scan, Centre turns the screen off and Previous skips a song | The dialog's key guard ends before V2.3's 1 s sleep does |
+| C | In an app's page opened from Now Playing's ⋯, the last row with a cover is cut | Rows with covers are 78 px, in a list 192 px tall |
+| D | With Shuffle off, an app's Play Next turns on Q2 Pod's album order | `addon_player.c` `playnext`; the Q2 has the same code, so it waits for a real Q2 |
+| E | A streamed song's lyrics from its app never show | Not settled |
+| F | A station's heart doesn't show | `source.c` names `play_fav` and `play_unfav`; V2.3 has `p_fav` and `p_unfav` |
+| G | After an app's Cover Flow closes, its list's back arrow does nothing until a row has been opened | Not settled |
+| H | Now Playing shows the last local cover for a DLNA track (BubbleUPnP) | The cover's address is cut to 255 characters, the phone answers with an error page, and V2.3's finder takes `/tmp`'s next picture for it |
+| I | With the screen at 180°, the knob moves through lists the wrong way | Not settled |
+| J | With the screen at 180°, the back arrow's touch area is at the bottom right | `m1plus_nav_back.c` `chevron_input` reads the panel's coordinates unturned |
+
+Not run: importing an older settings backup, an app following Bluetooth through a standby, and a Bluetooth keyboard. The Tidal checks wait for an
+account. A station's volume over Bluetooth can't be checked, as Bluetooth turns Wi-Fi off.
