@@ -21,6 +21,8 @@ void dispatch_key_return(void) { dispatch_key(KEY_RETURN); }
  * the finger). The native press is aborted, as a claimed pull is (pull_event), and the release's
  * click swallowed, so the row doesn't open as well. A press that moves is the list's scroll. */
 static int lp_select(void *top) {
+    /* A card app's covers: the centre one, whose row addon_hold takes */
+    if (coverflow_app_at(top) >= 0) return coverflow_centre(st.lp_x, st.lp_y);
     const char *name = widget_get_prop_str(top, "name", "");
     if (tk_strcmp(name, "addon_page")) return 0;
     void *w = surface_under(top, (void *)0, (void *)0, 0);
@@ -39,7 +41,7 @@ static int lp_page(void *top) {
     int ctx = top ? context_id(name) : -1;
     return ctx >= 0 &&
            (contexts[ctx].kind >= CTX_FOLDER || m1_page_tracks(top) || coverflow_album(top) ||
-            coverflow_playlist(top));
+            coverflow_playlist(top) || coverflow_app_at(top) >= 0);
 }
 
 static int lp_fire(const void *unused) {

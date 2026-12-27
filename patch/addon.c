@@ -125,7 +125,7 @@
     "playlist progress pages library goto sleep playkept playing network takeover player input "   \
     "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source "           \
     "nowplaying "                                                                                  \
-    "sections art window field more fieldtext places typing"
+    "sections art window field more fieldtext places typing covers coverat options playernow"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \

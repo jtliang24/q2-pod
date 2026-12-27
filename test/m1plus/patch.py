@@ -22243,7 +22243,7 @@ if 'usbmode_page_init' in HOOKS:
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
-              b'sections art window field more fieldtext places typing')
+              b'sections art window field more fieldtext places typing covers coverat options playernow')
     if not is_m1plus:
         expected+=b' urls sort fav now wake bt secrets'
     assert set(caps.split())==set(expected.split()),caps
@@ -22910,6 +22910,110 @@ if 'usbmode_page_init' in HOOKS:
         bw=335; fw=bw*470//1000; rows=[(0,i,bw,1) for i in range(17)]; fills=[(0,i,fw,1) for i in range(17)]
         assert [b[:4] for b in pn.bands if b[2]==bw]==rows and [b[:4] for b in pn.bands if b[2]==fw]==fills
         assert not [b for b in pn.bands if b[4]==0xff3a3a3a]; pn.close(); passed()
+    if is_m1plus:
+        # A card app's list as Cover Flow (caps words covers, coverat, options, playernow) in portrait: addon.c's
+        # covers over its page, V2.3's covers' touch, and the M1's touch hold on the centre cover (lp_select), which
+        # sends the row's hold op as Play/Pause held does.
+        def cv_checks():  # its own names: the cases after use m
+            class CvApp(SlskMachine): manifest='name=Soulseek\nplayer=1\n'
+            class CvNoPlayer(SlskMachine): manifest='name=Soulseek\n'
+            CV=[('action','play','One','Artist 1','c1','more'),('action','play','Two','Artist 2','c2',''),
+                ('list','album','Three','Artist 3','c3','')]
+            CV_Y=O['CF_TOP']+80; CV_SIDE=O['CF_CX']+round(128*256/(256+77))
+            CV_JPEG=lambda n: bytes.fromhex('ffd8ffc0001108')+n.to_bytes(2,'big')*2+bytes.fromhex('0301')+bytes(16)
+            def cv_file(uri,ctx): return f"/tmp/q2-soulseek.art/{fnv1a(f'{uri}{chr(9)}{ctx}'.encode()):08x}.jpg"
+            def cv_top(m): return m.nodes[m.top].get('name')
+            def cv_open(msg='covers',cls=CvApp,knob=None,art=160):
+                """The app's list answered as covers: page the covers' from here, addon the app's."""
+                m=cls()
+                if knob: m.config['KNOB']=knob
+                m.open(); m.files[cv_file('play','c1')]=bytearray(CV_JPEG(art)); m.answer('ok',msg,'',CV)
+                assert cv_top(m)=='coverflow_page',cv_top(m)
+                m.addon,m.cfp=m.page,m.top; m.page=m.top; m.slide=m.find('slide_menu',m.cfp); m.status=m.alloc(0x200)
+                return m
+            def cv_answer(m,*reply):
+                m.page=m.addon; m.answer(*reply); m.advance(0,clear=False); m.page=m.cfp
+            def cv_at(m): return m.get(m.slide+O['SLIDE_INDEX'])
+            def cv_tap(m,x=O['CF_CX']):
+                """A press and release on the covers, and the deferred action the tap queues."""
+                cf_touch(m,[('EVT_POINTER_DOWN',x,CV_Y,0),('EVT_POINTER_UP_BEFORE',x,CV_Y,10)])
+                m.advance(0,clear=False); m.advance(0,clear=False)
+            def cv_closed(m):
+                return [m.nodes.get(c[2],{}).get('name') for c in m.calls if c[0]=='window_manager_close_window_force']
+            # Over the app's page, with the row's caption; "covers 2" centres row 2; a picture up to 160 px is drawn.
+            m=cv_open(); assert cv_at(m)==0 and {'One','Artist 1'}<={n.get('text') for n in m.nodes.values()}
+            assert cv_at(cv_open('covers 2'))==2
+            for n,want in ((160,1),(161,0)):
+                m=cv_open(art=n); url=m.alloc(600); assert call_payload(m,'addon_cover_art',0,url)==want,n
+            passed()
+            # A hold on the centre cover: the row's hold op, once, and the lift opens nothing.
+            m=cv_open(); asked=len(m.threads)
+            cf_touch(m,[('EVT_POINTER_DOWN',O['CF_CX'],CV_Y,0)]); aborted=touch_hold(m,O['CF_CX'],CV_Y)
+            cf_touch(m,[('EVT_POINTER_UP_BEFORE',O['CF_CX'],CV_Y,10)]); m.advance(50,clear=False)
+            assert aborted==m.cfp and len(m.threads)==asked+1,(aborted,len(m.threads)-asked)
+            m.page=m.addon; m.worker(); assert m.requests[-1]==('more','c1'),m.requests[-1]; passed()
+            # A side cover's hold does nothing; a row with no hold op opens on the lift, as on the app's list.
+            m=cv_open(); asked=len(m.threads); assert touch_hold(m,CV_SIDE,CV_Y) is None and len(m.threads)==asked
+            m=cv_open(); m.word(m.slide+O['SLIDE_INDEX'],1); asked=len(m.threads)
+            cf_touch(m,[('EVT_POINTER_DOWN',O['CF_CX'],CV_Y,0)]); assert touch_hold(m,O['CF_CX'],CV_Y) is None and len(m.threads)==asked
+            cf_touch(m,[('EVT_POINTER_UP_BEFORE',O['CF_CX'],CV_Y,10)]); m.advance(0,clear=False); assert len(m.threads)==asked+1
+            m.page=m.addon; m.worker(); assert m.requests[-1]==('play','c2'),m.requests[-1]; passed()
+            # Options (caps word options): the hold's reply opens its action rows as the hold menu; a pick sends its op,
+            # toasts and draws the covers again from the list asked after it. An error there closes them.
+            for fails in (False,True):
+                m=cv_open(); asked=len(m.threads); assert touch_hold(m,O['CF_CX'],CV_Y)==m.cfp
+                cv_answer(m,'ok','options','',[('action','go','Go to it','','x',''),('list','no','Left out','','',''),
+                                              ('action','rm','Remove','','y','')])
+                texts=[n.get('text') for n in m.nodes.values() if n['type']=='hscroll_label']
+                assert cv_top(m)=='sortselect_dialog' and 'Go to it' in texts and 'Remove' in texts and 'Left out' not in texts,(cv_top(m),texts)
+                item=[w for w,n in m.nodes.items() if n['type']=='list_item' and any(m.nodes[c].get('text')=='Remove' for c in n['children'])][-1]
+                f,ctx=m.handler(item,O['EVT_CLICK']); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,clear=False,count=5_000_000)==0
+                for _ in range(12): m.advance(60,clear=False)
+                m.page=m.addon; m.calls=[]
+                m.answer('ok','Removed','',[]); assert m.toasts[-1][3]=='Removed' and m.wire[-1].endswith(b'\trm\ty\n'),m.wire[-1]
+                if fails: m.answer('fail','Gone','',[])
+                else: m.answer('ok','covers','',CV[1:])
+                m.advance(0,clear=False); m.page=m.cfp
+                if fails: assert cv_closed(m)==['coverflow_page'],cv_closed(m)
+                else: assert cv_closed(m)==[] and len(m.nodes[m.find('slide_menu',m.cfp)]['children'])==2
+                passed()
+            # A tap on an action row keeps the covers, on a list row closes them; a side cover's tap only glides.
+            for at,closes,op in ((0,[],('play','c1')),(2,['coverflow_page'],('album','c3'))):
+                m=cv_open(); m.word(m.slide+O['SLIDE_INDEX'],at); m.calls=[]; cv_tap(m)
+                got=cv_closed(m); m.page=m.addon; m.worker(); assert got==closes and m.requests[-1]==op,(at,got,m.requests[-1])
+            m=cv_open(); asked=len(m.threads); m.calls=[]; cv_tap(m,CV_SIDE)
+            assert [c for c in m.calls if 'scroll_set_params' in c[0]] and len(m.threads)==asked and cv_closed(m)==[]; passed()
+            # A drag glides the covers on and sends nothing.
+            m=cv_open(); m.slide_easing=O['EASE_CUBIC_OUT']; asked=len(m.threads); m.calls=[]
+            cf_touch(m,cf_drag(250,[240,200,160,120],y=CV_Y,ms=20))
+            assert [c for c in m.calls if 'scroll_set_params' in c[0]] and len(m.threads)==asked; passed()
+            # Play/Pause held sends the hold op too.
+            m=cv_open(); asked=len(m.threads); m.press(80); assert m.hold()==11 and len(m.threads)==asked+1
+            m.page=m.addon; m.worker(); assert m.requests[-1]==('more','c1'),m.requests[-1]; passed()
+            # playernow: an action's reply opens Now Playing, with a queue and player=1 only; else the covers stay.
+            for cls,queued in ((CvApp,True),(CvApp,False),(CvNoPlayer,True)):
+                m=cv_open(cls=cls)
+                m.word(syms['mcl_pdeqplaylist'],0)
+                if queued: load_song(m)
+                cv_tap(m); m.calls=[]; cv_answer(m,'ok','playernow','',[])
+                went=[m.text(c[1]) for c in m.calls if c[0].startswith('navigator_switch')]
+                assert went==(['playing_page'] if cls is CvApp and queued else []),(cls.__name__,queued,went)
+                passed()
+            # Return (the chevron's, and Previous with Knob: Navigation) closes them: from the first level the app's page
+            # goes too, from a list it opened only the covers, its level before asked again.
+            m=cv_open(); m.mock('navigator_back'); m.calls=[]; m.back(m.cfp); m.advance(0,clear=False)
+            assert cv_closed(m)==['coverflow_page'] and [c[0] for c in m.calls if c[0]=='navigator_back']==['navigator_back']; passed()
+            m=CvApp(); m.open(); m.answer('ok','','',[('list','shelf','Shelf','','','')]); m.pick(0); m.answer('ok','covers','',CV)
+            assert cv_top(m)=='coverflow_page'; m.mock('navigator_back'); m.calls=[]; asked=len(m.threads)
+            m.back(m.top); m.advance(0,clear=False); m.advance(0,clear=False)
+            assert cv_closed(m)==['coverflow_page'] and not [c for c in m.calls if c[0]=='navigator_back'] and len(m.threads)==asked+1
+            m.worker(); assert m.requests[-1]==('menu',),m.requests[-1]; passed()
+            for knob,back in (('1',True),('0',False)):
+                m=cv_open(knob=knob); m.calls=[]; m.call(O['KEY_BACK_BTN'])
+                assert (('timer_add',payload_syms['previous_back']) in [c[:2] for c in m.calls])==back,(knob,m.calls)
+            passed()
+        cv_checks()
+
     # Covers (addon.c art_rows, art_row): a row's cover is /tmp/q2-<id>.art/<key>.jpg, key the FNV-1a 32 of its URI, a
     # tab and its context, in 8 lowercase hex digits, at most 128 px either way. One cover in a list draws its rows as stock Tidal's: 78 px
     # high, the 64 px cover (scaled to fit) at the theme's left, the title over the subtitle beside it, a row without
