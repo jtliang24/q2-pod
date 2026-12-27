@@ -592,6 +592,7 @@ static inline int arc_out(int r, int y) {
 #define ICON_BIGCOVER "p_bigdefault"
 #define FAV_CLICK_ADDR 0x53d080
 #define STYLE_FAV "btn_imgfav_style"
+#define STYLE_UNFAV "btn_imgunfav_style"
 #define ICON_FAV "p_fav"
 #define ICON_UNFAV "p_unfav"
 /* The playlist page's row click, which in add mode 2 (Now Playing's hold) adds the queue's selected

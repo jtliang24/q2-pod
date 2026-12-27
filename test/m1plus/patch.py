@@ -86,8 +86,9 @@ if is_m1plus:
     # Q2 style named by a literal in shared C, not by its STYLE_* (patch/m1plus_q2.inc), would.
     import subprocess
     from ipod import style_props
-    THEME_STYLES = {s for _, s, *_ in style_props(subprocess.check_output(
-        ['unsquashfs', '-cat', str(B/'rootfs.squashfs'), 'release/assets/default/raw/styles/default.bin']))}
+    THEME_STYLES, PLAYING_STYLES = ({s for _, s, *_ in style_props(subprocess.check_output(
+        ['unsquashfs', '-cat', str(B/'rootfs.squashfs'), f'release/assets/default/raw/styles/{name}.bin']))}
+        for name in ('default', 'playing_page'))  # playing_page's window has its own besides
     # The pages V2.3's navigator can open: its ui/ and the payload's (V063m's hold menu opened a
     # localmusic/playlist_page V2.3 doesn't have, and nothing opened). The machines' navigator mocks check each.
     UI_PAGES = {l.split('raw/ui/',1)[1][:-4] for l in subprocess.check_output(
@@ -604,7 +605,7 @@ class Machine:
             n['style']=self.text(b); ret=0
             # the payload's own calls (stock code builds some names at run time, which the mocks don't)
             assert THEME_STYLES is None or not BASE <= u.reg_read(UC_MIPS_REG_RA) < SCRATCH or \
-                n['style'] in THEME_STYLES, f"No {n['style']} in V2.3's theme"
+                n['style'] in THEME_STYLES or n['style'] in PLAYING_STYLES and self.nodes.get(getattr(self,'np',0),{}).get('name')=='playing_page', f"No {n['style']} in V2.3's theme"
         elif name=='widget_set_text':
             chars=[]
             while self.get(b+4*len(chars)): chars.append(chr(self.get(b+4*len(chars))))
@@ -12007,22 +12008,20 @@ if 'mclLoadExLyric' in HOOKS:
                             '/g':'[00:01.00]你好\n'.encode('gb18030'),'/l':'[00:01.00]Café\n'.encode('latin-1')})
         def is_utf8(path): return m.call(address=HOOKS['mclIsUtf8WithoutBOM'][0],args=(m.string(path),0,0,0),gap=0)
         assert [is_utf8(p) for p in ('/e','/q','/k','/a','/g','/l','/none')]==[1,1,1,1,0,0,0]; passed()
-        if is_m1plus: not_ported("1.7.6 a card app's streamed songs' lyrics (app_lyrics): URL queues are unported")
-        else:
-            # A card app's streamed track (a 0xf1 queue, id app:<gen>:<n>; tidal.c app_urls_play) reads the .lrc the app left
-            # beside its queue (app_lyrics: /tmp/q2-<id>.lyrics/<n>.lrc), synced or plain, for the latest queue only. au:
-            # lock[16], urls, n, gen at 72, play, lyr at 80.
-            def app_lrc(rec_id,gen=3,body=b'[00:01.00]Hi\n[00:02.50]there\n'):
-                m=LrcMachine(files={'/tmp/q2-jellyfin.lyrics/2.lrc':body}); m.word(O['MCL_TYPE'],0xf1)
-                m.word(m.items(m.get(syms['mcl_pdeqplaylist']))[0]+O['REC_TIDAL_ID'],m.string(rec_id))
-                au=payload_syms['au']; m.word(au+72,gen); m.u.mem_write(au+80,b'/tmp/q2-jellyfin.lyrics\0')
-                return m
-            m=app_lrc('app:3:2'); assert m.load()==1 and m.lines==[(1,'Hi'),(2,'there')] and m.k_opened=='/tmp/q2-jellyfin.lyrics/2.lrc',m.lines; passed()
-            m=app_lrc('app:3:2'); m.zero_freed=1; assert m.load()==1; t=m.get(payload_syms['ly.1']); assert t and [m.get(m.get(t+16)+i*4) for i in range(2)]==[72,105]; passed()  # the published table's words, read before the text is freed
-            m=app_lrc('app:3:2',body=b'\xef\xbb\xbfPlain\nwords\n'); assert m.load()==1 and m.lines==[(FAR,'Plain'),(FAR,'words')],m.lines; passed()
-            m=app_lrc('app:2:2'); assert m.load()==-1 and not m.lines; passed()  # an older queue's track
-            m=app_lrc('app:3:1'); assert m.load()==-1 and not m.lines; passed()  # the app left none for it
-            m=app_lrc('12345'); assert m.load()==-1 and not m.lines; passed()  # a Tidal track: none
+        # A card app's streamed track (a 0xf1 queue, id app:<gen>:<n>; tidal.c app_urls_play) reads the .lrc the app left
+        # beside its queue (app_lyrics: /tmp/q2-<id>.lyrics/<n>.lrc), synced or plain, for the latest queue only. au:
+        # lock[16], urls, n, gen at 72, play, lyr at 80.
+        def app_lrc(rec_id,gen=3,body=b'[00:01.00]Hi\n[00:02.50]there\n'):
+            m=LrcMachine(files={'/tmp/q2-jellyfin.lyrics/2.lrc':body}); m.word(O['MCL_TYPE'],0xf1)
+            m.word(m.items(m.get(syms['mcl_pdeqplaylist']))[0]+O['REC_TIDAL_ID'],m.string(rec_id))
+            au=payload_syms['au']; m.word(au+72,gen); m.u.mem_write(au+80,b'/tmp/q2-jellyfin.lyrics\0')
+            return m
+        m=app_lrc('app:3:2'); assert m.load()==1 and m.lines==[(1,'Hi'),(2,'there')] and m.k_opened=='/tmp/q2-jellyfin.lyrics/2.lrc',m.lines; passed()
+        m=app_lrc('app:3:2'); m.zero_freed=1; assert m.load()==1; t=m.get(payload_syms['ly.1']); assert t and [m.get(m.get(t+16)+i*4) for i in range(2)]==[72,105]; passed()  # the published table's words, read before the text is freed
+        m=app_lrc('app:3:2',body=b'\xef\xbb\xbfPlain\nwords\n'); assert m.load()==1 and m.lines==[(FAR,'Plain'),(FAR,'words')],m.lines; passed()
+        m=app_lrc('app:2:2'); assert m.load()==-1 and not m.lines; passed()  # an older queue's track
+        m=app_lrc('app:3:1'); assert m.load()==-1 and not m.lines; passed()  # the app left none for it
+        m=app_lrc('12345'); assert m.load()==-1 and not m.lines; passed()  # a Tidal track: none
 
 
         # The lyrics page (lyrics.c, iPod). Each load sends its lines, milliseconds
@@ -19983,6 +19982,30 @@ assert m.nodes[m.nodes[m.get(m.fav+O['W_PARENT'])]['children'][-1]]['sensitive']
 # a STOP would skip the slide_view's own release and leave its grab on the window.
 assert m.tap()==0 and m.favs=={'B'} and m.lit() and m.kept()==[]
 assert m.tap()==0 and m.favs==set(); passed()
+if is_m1plus:
+    # A card app's streamed song (tidal.c app_fav): the tap flips its own heart, V2.3's button by its style as show_player_face
+    # draws a Tidal song's, and tells the app in its fav.log; stock's click, which would call Tidal, never runs. A song whose
+    # line named no item has no heart. A Tidal song's is stock's.
+    class AppHeart(RateMachine):
+        def file_op(self,u,name,a,b,c,d):
+            if name!='fopen' or self.text(b)!='ab': return super().file_op(u,name,a,b,c,d)
+            f=0x2000000+16*63; path=self.text(a); self.open_files[f]=[path,self.files.get(path,b''),0]; return f
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address)!='stock:click': return super().hook(u,address,size,unused)
+            self.calls.append(('fav_click',)); self.returns(0,clobber=True)
+    a=AppHeart(); a.handlers[FAV_CLICK]='stock:click'; a.word(O['MCL_TYPE'],0xf1); AU=payload_syms['au']
+    for r,t in zip(a.items(a.get(syms['mcl_pdeqplaylist'])),('app:3:0','app:3:1','12345')): a.word(r+O['REC_TIDAL_ID'],a.string(t))
+    items,hearts=a.alloc(8),a.alloc(4); a.word(items,a.string('id-e')); a.word(items+4,0); a.word(hearts,0)
+    for off,v in ((68,2),(72,3),(208,items),(212,hearts)): a.word(AU+off,v)  # n, gen, items, fav; the app's id at 216
+    a.u.mem_write(AU+216,b'deezer\0'); LOG='/mnt/mmc/.deezer/fav.log'
+    def streamed(at):
+        a.word(O['MCL_POS'],at); a.calls=[]; assert a.tap()==0
+        return a.lit(),'fav_click' in [c[0] for c in a.calls],a.u.mem_read(syms['isFav_playing'],1)[0]
+    a.byte(syms['isFav_playing'],0); assert streamed(0)==(True,False,1) and a.files[LOG]==b'\nitem\t1\tid-e\n'
+    assert not [c for c in a.calls if c[0]=='image_base_set_image']
+    assert streamed(0)==(False,False,0) and a.nodes[a.fav]['style']=='btn_imgunfav_style' and a.files[LOG]==b'\nitem\t1\tid-e\n\nitem\t0\tid-e\n'
+    n=len(a.toasts); assert streamed(1)==(False,False,0) and len(a.toasts)==n+1 and a.toasts[-1][3]=='This app has no favourites' and a.files[LOG].count(b'item')==2
+    assert streamed(2)==(False,True,0); passed()
 # A press shorter than the hold, then its click: still the tap.
 def aborts(): return [c for c in m.calls if c[0]=='widget_dispatch_event_to_target_recursive' and m.get(c[2])==O['EVT_POINTER_ABORT']]
 m.calls=[]; m.heart(O['RATE_HOLD_MS']-1); assert m.panel() is None and not aborts() and m.tap(press=False)==0 and m.favs=={'B'}; passed()

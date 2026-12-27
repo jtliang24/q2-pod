@@ -505,7 +505,11 @@ static int rate_fav_click(void *ctx, event_t *event) {
         return 0;
     }
     int app = app_fav();
+#if M1PLUS /* a button, whose styles show_player_face sets */
+    if (app >= 0) widget_use_style(ra.rate_fav, app ? STYLE_FAV : STYLE_UNFAV);
+#else
     if (app >= 0) image_base_set_image(ra.rate_fav, app ? "tidal_fav_add" : "tidal_fav_rm");
+#endif
     if (app == -2) toast(tr("Favourite not saved"));
     if (app == -3)
         toast(tr("This app has no favourites")); /* an app's song without an item: not Tidal's */
