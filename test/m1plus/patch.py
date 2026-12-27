@@ -11646,6 +11646,15 @@ m=scrub_page()
 assert m.call(O['KEY_POWER'])==11 and m.call(O['KEY_POWER'],gap=100,clear=False)==0 and 'on_wm_keyup_fun' in [c[0] for c in m.calls]
 keep(m); step(m,1000+O['SCRUB_MS'],wait=True)
 assert m.seeks==[] and not did(m,'playing_timer_clear') and not m.timers and m.call(O['KEY_VOLUMEUP'])==0; passed()
+# The clockwise turn is forward in time on a turned screen too, where V2.3 swaps the knob's two keys
+# (rotate_mode 1). Not scrubbing, a turn reaches V2.3 with its own key, to be swapped once, there.
+if is_m1plus:
+    for rotate,later,earlier in ((0,'KEY_VOLUMEUP','KEY_VOLUMEDOWN'),(1,'KEY_VOLUMEDOWN','KEY_VOLUMEUP')):
+        m=scrub_page(); m.byte(syms['g_rotate_mode'],rotate)
+        for key in (later,earlier): assert m.call(O[key])==0 and m.get(m.event+O['EVENT_KEY'])==O[key]
+        centre(m); assert step(m,O[later])==11 and step(m,O[later],gap=1500)==11 and m.nodes[m.slider]['value']==110,rotate
+        assert step(m,O[earlier],gap=1500)==11 and m.nodes[m.slider]['value']==105,rotate
+        centre(m,50); step(m,O['SCRUB_MS'],wait=True); ended(m,[105],rotate); passed()
 # Scrubbing, a single press commits at once and the screen stays on; a second as quick (a
 # double press) is swallowed too.
 for presses in (1,2):
@@ -21382,6 +21391,18 @@ m.say_playing(state='paused',position=60000); m.top=m.page; m.mock('on_wm_keyup_
 assert m.key(O['KEY_POWER'])==11 and m.key(O['KEY_POWER'])==11 and m.key(O['KEY_VOLUMEUP'])==11 and not m.sent
 m.advance(250); assert texts(m,info)[5]==CLOCK('1:05') and 'on_wm_keyup_fun' not in [c[0] for c in m.calls],texts(m,info)
 m.advance(O['SCRUB_MS'],clear=False); assert [x[1] for x in m.sent]==['S65000'],m.sent; passed()
+# On a turned screen (rotate_mode 1, where V2.3 swaps the knob's keys) the clockwise turn still goes forward.
+# A turn that scrubs nothing reaches V2.3 with its own key.
+if is_m1plus:
+    for rotate,later,earlier in ((0,'KEY_VOLUMEUP','KEY_VOLUMEDOWN'),(1,'KEY_VOLUMEDOWN','KEY_VOLUMEUP')):
+        m.byte(syms['g_rotate_mode'],rotate)
+        for key,at in ((later,'65000'),(earlier,'55000')):
+            m.say_playing(state='paused',position=60000); m.top=m.page; m.sent=[]
+            assert m.key(O[key])==0 and m.get(m.event+O['EVENT_KEY'])==O[key] and not m.sent
+            assert m.key(O['KEY_POWER'])==11 and m.key(O['KEY_POWER'])==11 and m.key(O[key])==11 and not m.sent
+            m.advance(O['SCRUB_MS'],clear=False); assert [x[1] for x in m.sent]==['S'+at],(rotate,key,m.sent)
+        passed()
+    m.byte(syms['g_rotate_mode'],0)
 def start():  # mclStartPlayer's hook with m, the calls it made
     m.calls=[]; m.sent=[]; m.call(address=HOOKS['mclStartPlayer'][0],args=(0,0,0,0),gap=0,clear=False,count=5_000_000)
     return [c[0] for c in m.calls]
@@ -27451,6 +27472,18 @@ else:
     m,page,sub_texts=time_page(11,2); m.screens=[]
     assert m.call(O['KEY_POWER'])==11 and m.call(O['KEY_POWER'],gap=100,clear=False)==11
     m.advance(3000,clear=False); assert m.screens==[0] and not backs(m) and not m.timers; passed()
+    # A turned screen (rotate_mode 1): V2.3 swaps the knob's two keys, and the page follows the turn, not the key.
+    # In Knob: Volume, and on a dark screen, the key reaches V2.3, whose own handler runs here and swaps it once.
+    if is_m1plus:
+        m,page,sub_texts=time_page(11,2,setup=lambda m:m.byte(syms['g_rotate_mode'],1))
+        assert m.call(O['KEY_VOLUMEDOWN'])==11 and m.nodes[m.vol]['text']=='7:05 PM' and sub_texts()[2]=='Auto Until: 7:05 PM'
+        assert m.call(O['KEY_VOLUMEUP'])==11 and m.call(O['KEY_VOLUMEUP'])==11 and m.nodes[m.vol]['text']=='6:55 PM'; passed()
+        for config,dark in (({'KNOB':'0'},0),({},1)):
+            m,page,sub_texts=time_page(11,1,config,setup=lambda m:m.byte(syms['g_rotate_mode'],1))
+            m.byte(syms['g_backlight_status'],0 if dark else 1); m.mock('navigator_to_with_context')
+            for key,swapped in (('KEY_VOLUMEUP','KEY_VOLUMEDOWN'),('KEY_VOLUMEDOWN','KEY_VOLUMEUP')):
+                assert m.call(O[key])==0 and m.get(m.event+O['EVENT_KEY'])==O[swapped] and m.nodes[m.vol]['text']=='7:00 AM',(config,dark,key)
+            passed()
     for config,guard in (({'KNOB':'0'},0),({},1)):  # V2.3's keys; V2.3 clears the boot guard at the release it drops
         m,page,sub_texts=time_page(11,1,config)
         m.mock('navigator_to_with_context')  # V2.3's volume panel
@@ -30736,6 +30769,16 @@ if is_m1plus:
     assert [knob(k,reverse='1') for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN','KEY_POWER')]==[O['KEY_NEXT'],O['KEY_PREV'],O['KEY_CENTER']]
     assert [knob(k,mode='0',reverse='1') for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN')]==[O['KEY_VOLUMEUP'],O['KEY_VOLUMEDOWN']]
     assert [knob(k,mode=None) for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN')]==[O['KEY_PREV'],O['KEY_NEXT']]
+    # A turned screen (rotate_mode 1): V2.3 swaps the two volume keys itself, after this hook, so the list
+    # swaps them first and Knob Up holds for the turn. Where the list leaves the knob alone, the key stays
+    # as it came, for V2.3 to swap once: Volume, a dark screen and the volume dialog.
+    turned=lambda m:m.byte(syms['g_rotate_mode'],1)
+    assert [knob(k,setup=turned) for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN','KEY_POWER')]==[O['KEY_NEXT'],O['KEY_PREV'],O['KEY_CENTER']]
+    assert [knob(k,setup=turned,reverse='1') for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN')]==[O['KEY_PREV'],O['KEY_NEXT']]
+    for kw in (dict(mode='0'),dict(page='volume_dialog'),dict(page='playing_page'),
+               dict(dark=True)):
+        setup=(lambda m:(turned(m),m.byte(syms['g_backlight_status'],0))) if kw.pop('dark',False) else turned
+        assert [knob(k,setup=setup,**kw) for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN')]==[O['KEY_VOLUMEUP'],O['KEY_VOLUMEDOWN']],kw
     # V2.3's own settings pages (m1plus_contexts.inc): Date and time's menu turned the volume on dev 4.
     for page in re.findall(r'"(\w+)"',(ROOT/'patch/m1plus_contexts.inc').read_text()):
         assert [knob(k,page=page) for k in ('KEY_VOLUMEUP','KEY_VOLUMEDOWN')]==[O['KEY_PREV'],O['KEY_NEXT']],page

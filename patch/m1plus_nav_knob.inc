@@ -4,8 +4,8 @@
     if (knob_nav_active()) {
         /* Knob Up: List Up, the default, takes the volume-up turn toward the list's top */
         unsigned up = st.knob_reverse ? KEY_NEXT : KEY_PREV, down = st.knob_reverse ? KEY_PREV : KEY_NEXT;
-        if (key == KEY_VOLUMEUP) key = up, I(event, EVENT_KEY) = up;
-        else if (key == KEY_VOLUMEDOWN) key = down, I(event, EVENT_KEY) = down;
+        if (key == KNOB_UP_KEY) key = up, I(event, EVENT_KEY) = up;
+        else if (key == KNOB_DOWN_KEY) key = down, I(event, EVENT_KEY) = down;
         else if (key == KEY_POWER && !boot_guard) key = KEY_CENTER, I(event, EVENT_KEY) = KEY_CENTER;
     }
     /* Quick Settings keeps the knob's volume; its press closes it (quick_knob_key) */

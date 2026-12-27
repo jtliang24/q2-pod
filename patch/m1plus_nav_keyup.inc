@@ -18,8 +18,8 @@
     if (source_page(source_top) && usable() && !boot_guard) {
         unsigned source_button = key == KEY_POWER ? KEY_CENTER : key;
         if (knob_gate()) {
-            if (key == KEY_VOLUMEUP) source_button = KEY_NEXT;
-            if (key == KEY_VOLUMEDOWN) source_button = KEY_PREV;
+            if (key == KNOB_UP_KEY) source_button = KEY_NEXT;
+            if (key == KNOB_DOWN_KEY) source_button = KEY_PREV;
         }
         if (source_key(source_top, source_button)) return STOP;
     }

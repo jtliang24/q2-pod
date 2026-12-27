@@ -642,7 +642,7 @@ int xfade_knob_key(unsigned key, int boot_guard) {
     if (boot_guard || !knob_gate() || !xfade_page(top)) return 0;
     if (xf.ctx >= XFADE_AUTO) {
         if (key == KEY_VOLUMEUP || key == KEY_VOLUMEDOWN)
-            return xfade_key(top, key == KEY_VOLUMEUP ? KEY_NEXT : KEY_PREV);
+            return xfade_key(top, key == KNOB_UP_KEY ? KEY_NEXT : KEY_PREV);
         return key == KEY_POWER && edit_key(top, KEY_CENTER);
     }
     if (key != KEY_POWER || !switched()) return 0;

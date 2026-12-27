@@ -37,7 +37,7 @@ int np_knob_key(void *top, unsigned key, int boot_guard) {
     }
     if (!st.scrub) return 0;
     if (key == KEY_VOLUMEUP || key == KEY_VOLUMEDOWN)
-        return np_key(top, key == KEY_VOLUMEUP ? KEY_NEXT : KEY_PREV);
+        return np_key(top, key == KNOB_UP_KEY ? KEY_NEXT : KEY_PREV);
     scrub_end();
     return 0;
 }

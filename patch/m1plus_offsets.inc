@@ -651,6 +651,10 @@ static inline int arc_out(int r, int y) {
 #define BAR_VALUE 0x7c /* scroll_bar native value, maintained by list/table scroll callbacks */
 #define KEY_VOLUMEDOWN 221
 #define KEY_VOLUMEUP 220
+/* The knob's clockwise (volume-up) and anticlockwise turns: V2.3 swaps the two keys on a turned
+ * screen (on_wm_keyup_fun and the volume dialog, rotate_mode 1), and the payload sees them first */
+#define KNOB_UP_KEY (g_rotate_mode == 1 ? KEY_VOLUMEDOWN : KEY_VOLUMEUP)
+#define KNOB_DOWN_KEY (g_rotate_mode == 1 ? KEY_VOLUMEUP : KEY_VOLUMEDOWN)
 #define KEY_POWER 210
 #define KEY_PLAY 213
 #define KEY_BACK_BTN 214 /* on_wm_keyup_fun: 214 prev_quick_click, 215 next_quick_click (0x4cddb4) */
