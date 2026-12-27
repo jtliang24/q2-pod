@@ -20767,6 +20767,9 @@ if is_m1plus:
             assert got==want and not [u for u in m.fetched[1:] if u!='none://'],(path,found,files,got,m.fetched)
             assert path or EXT not in m.files; passed()
             assert m.ask(URL,path)==(3,1,'file://'+EXT,'') and m.fetched[-1]==URL; passed()  # and the next with a URL has its own
+    # The longest address a request holds (setparsecover_info's 0x400) gets to libcurl whole, a shell's characters as they are.
+    m=AppCoverMachine(); m.extern='folder'; long=(URL+'?a=$(reboot);`reboot`|"\'%s&b='+'a'*1023)[:1020]+'END'
+    assert m.ask(long,'')==(3,1,'file://'+EXT,'') and m.fetched==[long] and not [c for c in m.calls if c[0].startswith('system')],(m.fetched,m.calls); passed()
     # ff_run's child, run as MIPS: its address space is capped (setrlimit, o32 4075, RLIMIT_AS 6 on MIPS, soft and hard)
     # before exec, and each stage has one thread. Should the kernel refuse the cap, it ends as a failed exec does.
     class FfChildMachine(CoverLockMachine):
@@ -20907,6 +20910,62 @@ if is_m1plus:
         assert took>=(10000 if wait is None else wait) and any(re.search(r'/pl_3_[0-9a-f]{8}\.jpg$',p) for p in m.files)==made,(wait,took,m.files.keys()); passed()
 
 
+# A DLNA track's cover address (dlna_cover_address), run as V2.3's two callers of parseDmrMetaData, one track (0x5066e8)
+# and a list (0x506a9c): the library, which writes up to the limit in the built image's own word, gives each record its
+# whole address to 1023 characters, the title, artist and album beside it stay right, and so do the caller's registers
+# (call()) and stack. Stock cuts it at 255; the longer limit in stock's frames, which the build refuses to make, spoils
+# the album and artist, and past 1000 characters the return address.
+if is_m1plus:
+    from m1plus import DLNA_COVER_DMR
+    class DlnaCoverMachine(Machine):
+        NAMES=('parseDmrMetaData','_create_deque','deque_init','deque_size','deque_at','_deque_push_back','deque_destroy','mclLoadPlayList',
+               'notifyRefleshList','toolsFreeStSongInfo','toolsTimeConvert','strlen@GLIBC_2.0','strcpy@GLIBC_2.0','strcmp@GLIBC_2.0',
+               'atoi@GLIBC_2.0','system@GLIBC_2.0','popen@GLIBC_2.2')
+        def __init__(self,limit,patched=True):
+            super().__init__(patched); self.limit=limit; self.records=[]
+            self.word(MALLOC_GOT,0x1000014); self.handlers[0x1000014]='dlna:malloc'  # lazy-bound, as SongCoversMachine's
+            for n in self.NAMES: self.handlers[syms[n]]='dlna:'+n.split('@')[0]
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if not name.startswith('dlna:'): return super().hook(u,address,size,unused)
+            name=name[5:]; a,b,c,d=(u.reg_read(r) for r in REGS); ret=1
+            if name=='parseDmrMetaData':  # each text snprintf'd to its room, the cover last
+                sp=u.reg_read(UC_MIPS_REG_SP); track=self.tracks[int(self.text(b))]
+                for at,text,room in zip((c,d,self.get(sp+16),self.get(sp+20)),track,(0x200,0x100,0x100,self.limit)):
+                    if text: u.mem_write(at,text[:room-1].encode()+b'\0')
+            elif name=='_deque_push_back': self.records.append(tuple(self.text(self.get(b+o)) for o in (8,0x18,0x14,0x28)))
+            elif name=='deque_size': ret=len(self.tracks)
+            elif name=='deque_at': ret=self.items+12*b
+            elif name=='strlen': ret=len(self.raw(a))
+            elif name=='malloc': ret=self.alloc(a)
+            elif name=='strcpy': u.mem_write(a,self.raw(b)+b'\0'); ret=a
+            elif name=='strcmp': x,y=self.raw(a),self.raw(b); ret=(x>y)-(x<y)
+            else: assert name not in ('system','popen'),name
+            self.returns(ret,clobber=True)
+        def load(self,entry,*tracks):
+            self.tracks=tracks; self.records=[]; self.items=self.alloc(12*len(tracks)); uri=self.string('http://h/a.flac')
+            meta=[self.string(str(i)) for i in range(len(tracks))]
+            for i,m in enumerate(meta):
+                for o,v in zip((0,4,8),(i+1,uri,m)): self.word(self.items+12*i+o,v)
+            above=bytes(range(256))*8; self.u.mem_write(0x7000f010,above); self.u.mem_write(0x70000000,b'\xa5'*0xf000)
+            assert self.call(address=entry,args=(uri,meta[0],0,0) if entry==0x5066e8 else (0x1000400,0,0,0),gap=0,clear=False)==1
+            assert self.u.mem_read(0x7000f010,len(above))==above,"the caller's stack"
+            return self.records
+    def dlna_address(n,text='http://h/'): return (text+'a'*n)[:n-3]+'END'
+    dlna_shell='http://h/$(reboot);`reboot`|reboot&&"\'x\'"\\ >/tmp/x?a=%s%n&b='
+    dlna_limit=struct.unpack_from('<I',(B/'libdmr_notqplay.so').read_bytes(),DLNA_COVER_DMR[0])[0]&0xffff
+    for entry in (0x5066e8,0x506a9c):
+        m=DlnaCoverMachine(dlna_limit)
+        for cover in (*(dlna_address(n) for n in (100,255,256,1023,1024,4000)),dlna_shell,dlna_address(1023,dlna_shell)):
+            tracks=[('Song','Artist','Album',cover)]*(1 if entry==0x5066e8 else 3)
+            assert m.load(entry,*tracks)==[('Song','Artist','Album',cover[:1023])]*len(tracks),(hex(entry),len(cover),m.records); passed()
+        most=('t'*0x1ff,'r'*0xff,'l'*0xff,dlna_address(1023)); assert m.load(entry,most)==[most]; passed()  # every text at its limit
+        none,=m.load(entry,('','','','')); assert len(set(none))==1 and none[0],none; passed()  # stock's own word for none
+        if entry==0x506a9c:  # a track with none after one with a long address
+            assert m.load(entry,most,('Song','','',''),most)==[most,('Song',*none[1:]),most]; passed()
+        whole=('Song','Artist','Album',dlna_address(1023))
+        assert DlnaCoverMachine(0x100,patched=False).load(entry,whole)==[(*whole[:3],whole[3][:255])]
+        whole=(*whole[:3],dlna_address(600)); assert DlnaCoverMachine(0x400,patched=False).load(entry,whole)[0][1:3]!=whole[1:3]; passed()
 def labels(m,w): return [m.nodes[x].get('text') for x in m.nodes if m.nodes[x]['type']=='hscroll_label' and m.get(x+O['W_PARENT']) in m.nodes and x in m.nodes[m.get(x+O['W_PARENT'])]['children'] and under(m,x,w)]
 def under(m,x,w):
     while x and x!=w: x=m.get(x+O['W_PARENT']) if m.get(x+O['W_PARENT']) in m.nodes else 0

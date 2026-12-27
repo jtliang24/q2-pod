@@ -802,7 +802,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
                         M1PLUS_UNPORTED_SOURCES, M1PLUS_NAV_STANDINS, m1_q2cgi, web_page,
-                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES, M1PLUS_RECORD_SORTS)
+                        CARD_MOUNT_M1PLUS, FORMAT_MOUNT_M1PLUS, DMR, DLNA_COVER_DEMO, DLNA_COVER_DMR, dlna_cover_address, S12USBCHARGE, HIFI_ACCOUNT, TIDAL_HTTP_M1PLUS, M1PLUS_QUOTE_SIZES, M1PLUS_RECORD_SORTS)
     from build import PIXEL_LEAVES
     CGIS = ['usr/share/web/cgi-bin/%s.cgi' % n for n in ('create', 'delete', 'list', 'download', 'upload')]
     ps = symbols(directory/'patch.elf')
@@ -1067,7 +1067,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [table[k] for k in ('playset', 'pset_bootvol', 'pset_covermode', 'pset_filter', 'pset_memplay')] == [
         'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
     assert {k for k, v in after if CJK.search(v)} == {'lan_japanese', 'lan_simplified', 'lan_traditional'}
-    assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, FONT, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
+    assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
         raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui, *set(M1_PAGES) - chinese}} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
@@ -1075,6 +1075,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     taglib_old, taglib_new = read('stock.squashfs', TAGLIB), read('rootfs.squashfs', TAGLIB)
     assert taglib_new == patch_id3_frames(taglib_old)
     assert manifest['changed_assets'][TAGLIB] == dict(original_sha256=sha(taglib_old), sha256=sha(taglib_new))
+    # A DLNA cover's address: the library's limit and the room demo's callers have for it, both or neither.
+    dmr_old, dmr_new = read('stock.squashfs', DMR), read('rootfs.squashfs', DMR)
+    frames = bytearray((directory/'stock-demo').read_bytes())
+    assert dmr_new == dlna_cover_address(frames, dmr_old) and dmr_new != dmr_old
+    built = (directory/'demo').read_bytes()
+    assert len(DLNA_COVER_DEMO) == 13 and all(built[fileoff(built, a):][:4] == struct.pack('<I', new) for a, _, new in DLNA_COVER_DEMO)
+    assert manifest['changed_assets'][DMR] == dict(original_sha256=sha(dmr_old), sha256=sha(dmr_new))
     # Wi-Fi transfer: the Q2's page with the M1's title, and q2cgi over all five stock CGIs, which V2.3 ships as V1.36's.
     for path in WEB:
         old, new = read('stock.squashfs', path), read('rootfs.squashfs', path)
@@ -2467,6 +2474,17 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     site, before, after = FORMAT_MOUNT_M1PLUS
     assert words(site, 1) == (before,) and struct.unpack_from('<I', demo, fileoff(stock, site))[0] == after
     allowed.update(range(fileoff(stock, site), fileoff(stock, site) + 4))
+    # A DLNA cover's address (dlna_cover_address): with the library's limit read as each frame's growth, the address ends
+    # at the frame's end, past the saved registers, and the frames stay 8-byte aligned. No other code loads parseDmrMetaData.
+    for site, before, after in DLNA_COVER_DEMO:
+        assert words(site, 1) == (before,) and struct.unpack_from('<I', demo, fileoff(stock, site))[0] == after
+        allowed.update(range(fileoff(stock, site), fileoff(stock, site) + 4))
+    room = {a: new & 0xffff for a, _, new in DLNA_COVER_DEMO}
+    limit = DLNA_COVER_DMR[2] & 0xffff
+    for enter, leave, buffer, old in ((0x5066f4, 0x506a98, 0x506728, 0x620), (0x506aa8, 0x506b9c, 0x506bb8, 0x638)):
+        assert room[enter] == 0x10000 - room[leave] and room[buffer] == old and room[leave] == old + limit and room[leave] % 8 == 0
+    parse = {a for a in range(0x470820, 0x745e30, 4) if words(a, 1)[0] & 0xffe0ffff == 0x8f80f1cc}  # lw reg, -0xe34($gp)
+    assert parse == {0x5067e4, 0x506c80} and got(0x5067e4) == stock_syms['parseDmrMetaData']
     # Tidal's API over https alone (TIDAL_HTTP_M1PLUS): each address is loaded for an snprintf of 255 bytes.
     for (address, url), (size, load) in zip(TIDAL_HTTP_M1PLUS, ((0x5166e4, 0x5166fc), (0x519420, 0x519448), (0x51e064, 0x51e098))):
         off, end = fileoff(stock, address), fileoff(stock, address) + len(url) + 6
@@ -2523,7 +2541,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+f'home_card_{row}{s}.png' for row in m1plus_ipod.HOME_CARDS for s in ('', '_down')}  # no Pinned App card, as upstream
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)  # Centred 1.x (upstream 8a4f0b06)
-    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
+    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
                 SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]} | {

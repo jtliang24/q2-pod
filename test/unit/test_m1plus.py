@@ -233,6 +233,49 @@ def test_pic_gp_wants_the_pic_prologue(index):
     assert m1plus.pic_gp(data, 0x400100) is None
 
 
+def dlna(monkeypatch):
+    """demo and the DLNA library with stock's words, and the library's pin on this one."""
+    demo, library = image(), image(0x200000, 0)
+    for data, table in ((demo, m1plus.DLNA_COVER_DEMO), (library, (m1plus.DLNA_COVER_DMR,))):
+        for address, old, _ in table:
+            struct.pack_into('<I', data, build.fileoff(data, address), old)
+    monkeypatch.setattr(m1plus, 'DMR_SHA', hashlib.sha256(library).hexdigest())
+    return demo, library
+
+
+def test_dlna_cover_address_changes_both_files(monkeypatch):
+    demo, library = dlna(monkeypatch)
+    want = [bytearray(demo), bytearray(library)]
+    for data, table in zip(want, (m1plus.DLNA_COVER_DEMO, (m1plus.DLNA_COVER_DMR,))):
+        for address, _, new in table:
+            struct.pack_into('<I', data, build.fileoff(data, address), new)
+    out = m1plus.dlna_cover_address(demo, bytes(library))
+    assert [demo, bytearray(out)] == want and out != bytes(library)
+
+
+def test_dlna_cover_address_wants_the_pinned_library(monkeypatch):
+    demo, library = dlna(monkeypatch)
+    library[-1] ^= 1
+    with pytest.raises(ValueError, match='^Unexpected DLNA library$'):
+        m1plus.dlna_cover_address(demo, bytes(library))
+
+
+@pytest.mark.parametrize('address', [row[0] for row in m1plus.DLNA_COVER_DEMO])
+def test_dlna_cover_address_wants_stocks_word(monkeypatch, address):
+    demo, library = dlna(monkeypatch)
+    demo[build.fileoff(demo, address)] ^= 1
+    with pytest.raises(ValueError, match=f"^{address:#x}: unexpected instruction .DLNA cover address: its callers' room.$"):
+        m1plus.dlna_cover_address(demo, bytes(library))
+
+
+def test_dlna_cover_address_wants_the_librarys_word(monkeypatch):
+    demo, library = dlna(monkeypatch)
+    library[build.fileoff(library, m1plus.DLNA_COVER_DMR[0])] ^= 1
+    monkeypatch.setattr(m1plus, 'DMR_SHA', hashlib.sha256(library).hexdigest())
+    with pytest.raises(ValueError, match="^0x103d5c: unexpected instruction .DLNA cover address: the library's limit.$"):
+        m1plus.dlna_cover_address(demo, bytes(library))
+
+
 def test_m1plus_inc():
     """offsets.inc as the M1 compiles it: its own values where they differ."""
     assert m1plus.m1plus_inc('W_H') == 12

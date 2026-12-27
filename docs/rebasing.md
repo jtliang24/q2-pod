@@ -109,6 +109,7 @@ analyzeHeadless PROJ demo -process demo -noanalysis -scriptPath docs/rebasing -p
 - Stock can bring back what it dropped: V1.39's player probes every FLAC and PCM stream for MQA again, as V1.32's did, with the mode that turns it off never sent. Read a rewritten function for what it calls, not only for the sites in it.
 - Stock can take over a patch's job (the dark volume dialog, `bluealsa`'s AAC 44.1 kHz bit) or undo one without touching its site (a new `hwclock -s` at boot against `RTC_WRITE`'s UTC clock). New strings and new calls in `platform_init` and `config_init` are where to look.
 - `libtag.so` is outside `rebase.py`: `patch_id3_frames`' file offsets and `test/m4b.py`'s addresses were found by hand, against the function each names.
+- The M1's `libdmr_notqplay.so` is outside it too: `DLNA_COVER_DMR` and `DLNA_COVER_DEMO` in `tools/m1plus.py` were found by hand. After a new M1 stock, check that `parseDmrMetaData` still has only two callers, and that each frame still ends with the saved registers.
 
 ## Writing hooks that survive
 

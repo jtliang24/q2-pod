@@ -875,6 +875,16 @@ CALL_SITE_PURPOSES = {
     'LOCK_DARK_CALL': 'black under the next lock screen',
 }
 def call_sites(m1plus): return CALL_SITES['m1plus' if m1plus else 'q2']
+def dlna_cover_address(demo, library):
+    """Patch demo in place for a DLNA cover's address of 1023 characters, and return the library that writes one. Both
+    or neither: the library's longer address in stock's frames would run over the album and the artist."""
+    from ipod import patch_word
+    check(sha(library) == DMR_SHA, 'Unexpected DLNA library')
+    library = bytearray(library)
+    patch_word(library, *DLNA_COVER_DMR, "DLNA cover address: the library's limit")
+    for word in DLNA_COVER_DEMO:
+        patch_word(demo, *word, "DLNA cover address: its callers' room")
+    return bytes(library)
 def call_site_words(m1plus, ps):
     """Each of the model's call-site words as (name, address, original, replacement), the
     replacement resolved against the payload's symbols ps (a pin's is its original)."""
@@ -1119,6 +1129,21 @@ CARD_MOUNT_M1PLUS = (0x756c1c, (0x5474b8, 0x24a50000 | 0x756c1c & 0xffff))  # ad
 # would leave a formatted card root's and every app root until the next mount. Its addiu at 0x4d92b8 takes q2mount's line
 # instead (q2mount reads only $1), so it mounts for APP_UID too, with stock's plain mount as q2mount's last try.
 FORMAT_MOUNT_M1PLUS = (0x4d92b8, 0x24a50000 | 0x74ef2c & 0xffff, 0x24a50000 | 0x756c1c & 0xffff)  # both on the 0x750000 page
+# M1 only: a DLNA cover's address of up to 1023 characters, not 255. V2.3's parseDmrMetaData cuts it to 0x100 bytes, the room
+# demo's two callers have for it (0x5066e8, one track; 0x506a9c, a list) at 0x228($sp), before the album and artist. Each
+# frame grows 0x400 and the address moves to its new top, past the saved registers; everything else keeps its offset, but
+# the list's $a0, in its caller's frame. What takes the address from there has room: a malloc for the record, 0x400 for
+# the request (setparsecover_info). (address, stock's word, its own) each.
+DMR = 'usr/lib/libdmr_notqplay.so'
+DMR_SHA = '9306848419570d4b0f5e701eee2caf00af5c5790a58c5adfa2f926d946e9b72f'
+DLNA_COVER_DEMO = (
+    (0x5066f4, 0x27bdf9e0, 0x27bdf5e0), (0x506a98, 0x27bd0620, 0x27bd0a20),  # one track's frame, 0x620
+    (0x506728, 0x27b30228, 0x27b30620),  # addiu $s3, $sp: the address
+    (0x506840, 0x83a20228, 0x83a20620), (0x50685c, 0x83a20228, 0x83a20620),  # lb $v0: is there one?
+    (0x506aa8, 0x27bdf9c8, 0x27bdf5c8), (0x506b9c, 0x27bd0638, 0x27bd0a38),  # a list's frame, 0x638
+    (0x506bb8, 0x27b30228, 0x27b30638), (0x506cd4, 0x83a20228, 0x83a20638), (0x506cec, 0x83a20228, 0x83a20638),
+    (0x506ab0, 0xafa40638, 0xafa40a38), (0x506b28, 0x8fa40638, 0x8fa40a38), (0x506ba8, 0x8fa40638, 0x8fa40a38))  # its $a0
+DLNA_COVER_DMR = (0x103d5c, 0x24050100, 0x24050400)  # li $a1: the address's snprintf in parseDmrMetaData
 # The USB charging guard's boot script and Rockbox's hand-back (build.py's S12usbcharge and BOOT_HOOK's PE22 line): the
 # M1's charge switch is the AXP2101's attribute (m1plus_offsets.inc CHARGER_SYSFS), a built-in driver's, so S12 holds
 # charging off before demo reads its DAC charging choice, and Rockbox, which never writes it, starts with charging on.
@@ -2744,6 +2769,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(patched[at+12:at+20] == b'mnt/mmc\0', "the System Update's folder (0x756c28) overwritten")
     check((0x74ef2c + 0x8000) >> 16 == (fmt + 0x8000) >> 16, "Format's mount lines are on two GOT pages")  # one lw, its addiu
     patch_word(patched, *FORMAT_MOUNT_M1PLUS, "Format mounts the new volume for card apps")
+    dmr = dlna_cover_address(patched, cat(DMR))
     for address, url in TIDAL_HTTP_M1PLUS:  # build.py's TIDAL_HTTP loop
         at = fileoff(patched, address)
         size = len(url) + 6
@@ -2907,7 +2933,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # boxes are V1.36's, give or take a unit, so the marks' offsets hold. Its curly quotes and hearts are V1.36's too,
     # so font_quotes maps the quotes to the straight glyphs and fits ♡ to ♥, as on the Q2. V2.3's libtag.so is V1.39's
     # (bed4f264), so its ID3v2 frames take the Q2's three words (patch_id3_frames, 1.9.9's 2b3769c5).
-    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (TAGLIB, patch_id3_frames, 'libtag.so.2.0.1'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
+    patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (TAGLIB, patch_id3_frames, 'libtag.so.2.0.1'), (DMR, lambda d: dmr, 'libdmr_notqplay.so'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
                   (DEFAULT_CONFIG, lambda d: default_config(d, M1PLUS_CONFIG_EDITS), 'config.ini'),
                   *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:
