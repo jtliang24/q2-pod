@@ -178,7 +178,8 @@ Ported in round 2 and passed on the device ([progress section 91](m1plus-progres
 the player's 1.6.5 to 1.6.7 fixes (stop, preload, seek, DSD/ISO probes, forced end, the DAC release wait), the MP3
 and lossy gapless trims (`mp3_gapless.c`, `lavf_gapless.c`), the command-driven player waits (`PAUSE_WAIT`,
 `IDLE_WAIT`, `CMD_DONE`; demo's paced scheduling, `MAINSCHEDULING_CALL`, stays V2.3's by the user's decision), the
-press and natural-change timing with Previous's restart ask, a USB DAC across a gapless change (`ao_init`,
+press and natural-change timing with Previous's restart ask (the jacks' natural start came later: V2.3 mutes it at
+`0x5d7134` for the M1's player type, `START_MUTE_CALL`), a USB DAC across a gapless change (`ao_init`,
 `USB_BUFFER`), the Bluetooth resampler's carry (`rs_open`), and the watchdog on release builds with Add to Playlist's
 long count.
 

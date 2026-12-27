@@ -669,11 +669,13 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'LOGIN_POLL': ((0x4c7148, 0x8f99f3bc, None), (0x4c7170, 0x00003825, None), (0x4c7174, 0x8f86b2a8, None),
                        (0x4c717c, 0x0320f809, 'm1_login_request'),
                        (0x4c71b0, 0x8f99f4ec, None), (0x4c71b4, 0x0320f809, 'm1_login_alive'), (0x4c71b8, 0x00002825, None)),
-        # 1.6.7's natural start (crossfade.c start_mute, start_sleep) at V2.3's twins of the Q2's, in the static start
-        # routine (0x5d6d08) that mclStartPlayer and mcl_tidalStartPlayer bal: the idle branch's bal mclSetMute (a0=1
-        # in its slot) and its jalr usleep (100000), which the 0xf/0x12 branch's 150000 also reaches. Skipping demo's
-        # mute leans on ao_init's after the drain and dac_ioctl's wait (PLAYER_PROFILE's ao_init_slot, dac_release).
-        'START_MUTE_CALL': ((0x5d70c8, 0x0411fefa, 'start_mute'),),
+        # 1.6.7's natural start (crossfade.c start_mute, start_sleep) in the static start routine (0x5d6d08) that
+        # mclStartPlayer and mcl_tidalStartPlayer bal, at the idle player's bal mclSetMute (a0=1 in its slot) and
+        # the jalr usleep after it. The player type (0xa0f36c) picks the mute: 0xd, 0x15, 0x17 and 0x18 take 0x5d70c8
+        # with 100 ms; 0xf and 0x12 take 0x5d7134 with 150 ms. The M1's is always 0xf (platform_init,
+        # 0x50c338, its one store at 0x5d4370), so the other stays stock's. Skipping demo's mute leans on ao_init's
+        # after the drain and dac_ioctl's wait (PLAYER_PROFILE's ao_init_slot, dac_release).
+        'START_MUTE_CALL': ((0x5d7134, 0x0411fedf, 'start_mute'), (0x50c338, 0x2404000f, None)),
         'START_SLEEP_CALL': ((0x5d70e0, 0x0320f809, 'start_sleep'),),
         # 1.8.5's LANGUAGE_EN at V2.3's twin: config_init (0x4e5460) reads [SYSSET] LANGUAGE from /mnt/data/config.ini,
         # then jalr atoi, its result stored to language (0xa0a1d8) in the next jalr's slot. V2.3's switch_language

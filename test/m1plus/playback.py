@@ -2003,12 +2003,11 @@ assert fades=={0,7000},fades  # both cases met along the way
 print('Crossfade: the next change\'s fade, album and Gapless gates, the shared file, the filter and Shuffle Songs passed')
 
 # V2.3's twins (work/unported/r2/2.2/firstcheck.md): on_wm_timer_dialogresponse's skip past a file it can't play enters at
-# 0x4d0044 and comes back at UNPLAYABLE_NEXT_RET; the start routine's idle branch runs from its jack test to its send, with
-# $s7 on V2.3's page of the running byte.
+# 0x4d0044 and comes back at UNPLAYABLE_NEXT_RET; the start routine runs whole, to the command it formats, as the player type
+# (0xa0f36c, always 0xf on the M1: platform_init, 0x50c338) picks the mute.
 CHANGE_MUSIC='change_music' if is_m1plus else 'player_change_music'
 UNPLAYABLE_ENTRY,UNPLAYABLE_RET=(0x4d0044,0x4cfbc4) if is_m1plus else (0x4f5860,0x4f5564)
-# The running byte's page is in $s7 on V2.3 (V2.1 kept it in $fp, as V1.32), as in V1.36's routine.
-if is_m1plus: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5d70b4,0x5d70f0),UC_MIPS_REG_S7,0xa10000,0xa0f358,0x5d70c8,0x5d70e0
+if is_m1plus: START_RUN,JACK,MUTE_AT,SLEEP_AT,PLAYER_TYPE,RUNNING=(0x5d6d08,0x5d6f38),0xa0f358,0x5d7134,0x5d70e0,0xa0f36c,0xa0f2fd
 else: START_RUN,START_REG,START_FP,JACK,MUTE_AT,SLEEP_AT=(0x5c33e4,0x5c3420),UC_MIPS_REG_S7,0xa50000,0xa55cc8,0x5c33f8,0x5c3410
 # What waits for the DAC (crossfade.c press_stamp, docs/internals.md#wired-start): demo's stamp in PRESS_FILE.
 class PressMachine(XfadeMachine):
@@ -2109,24 +2108,33 @@ m=guarded(); m.held=0; asks(m,CHANGE_MUSIC,1); assert m.at()==5001; m.held=1; m.
 m=guarded(); m.handlers.pop(syms['player_next_music'],None); m.u.reg_write(UC_MIPS_REG_GP,DEMO_GP)
 m.call(address=UNPLAYABLE_ENTRY,args=(0,0,0,0),gap=0); assert m.stock==['xf:change'] and m.nothing() and not m.get(ps['restart_ask'])
 print('Press: Next, Previous, a list pick and a user\'s seek stamp; a natural change forgets, stamps nothing and makes no file')
-# What mclStartPlayer does on the jack from the idle player, its own code run from the way's test to the send (START_RUN).
+# What mclStartPlayer does on the jack from the idle player, its own code run to the send (START_RUN; the M1's whole, idle or not).
 class StartMachine(PressMachine):
     def __init__(self):
         super().__init__(); self.quiet=[]
         if is_m1plus:  # V2.3's twins, in CALL_SITES['m1plus'] since DAC_RELEASE (round 2 step 6): the build's own words
             from m1plus import CALL_SITES
-            assert [w[:2] for k in ('START_MUTE_CALL','START_SLEEP_CALL') for w in CALL_SITES['m1plus'][k]]==[(MUTE_AT,0x0411fefa),(SLEEP_AT,0x0320f809)]
+            assert [w[:2] for k in ('START_MUTE_CALL','START_SLEEP_CALL') for w in CALL_SITES['m1plus'][k]]==[(MUTE_AT,0x0411fedf),(0x50c338,0x2404000f),(SLEEP_AT,0x0320f809)]
+            self.word(PLAYER_TYPE,0xf); self.url=self.string('/a.flac'); self.handlers[syms['memset@GLIBC_2.0']]='xf:memset'
         self.handlers[syms['mclSetMute']]='xf:mute'; self.handlers[syms['usleep@GLIBC_2.0']]='xf:usleep'
     def hook(self,u,address,size,unused):
         name=self.handlers.get(address,'')
         if name in ('xf:mute','xf:usleep'): self.quiet.append((name[3:],u.reg_read(REGS[0]))); return self.returns(0)
+        if name=='xf:memset': return self.returns(u.reg_read(REGS[0]))
         return super().hook(u,address,size,unused)
-    def site(self):
-        self.quiet=[]; sp=self.u.reg_read(UC_MIPS_REG_SP)-0x100
+    def site(self,running=0):
+        self.quiet=[]
+        if is_m1plus:
+            self.byte(RUNNING,running); sp=self.u.reg_read(UC_MIPS_REG_SP); self.u.reg_write(UC_MIPS_REG_T9,START_RUN[0])
+            for reg,value in zip(REGS,(self.url,0,0,0)): self.u.reg_write(reg,value)
+            self.u.emu_start(*START_RUN,count=200000)
+            assert self.text(self.u.reg_read(REGS[1])).startswith('{set-nexturl' if running else '{set-songurl')
+            self.u.reg_write(UC_MIPS_REG_SP,sp); return self.quiet
+        sp=self.u.reg_read(UC_MIPS_REG_SP)-0x100
         self.word(sp+0x20,DEMO_GP); self.u.reg_write(UC_MIPS_REG_SP,sp); self.u.reg_write(UC_MIPS_REG_GP,DEMO_GP); self.u.reg_write(START_REG,START_FP)
         self.u.emu_start(*START_RUN,count=200000); self.u.reg_write(UC_MIPS_REG_SP,sp+0x100)
         return self.quiet
-STOCK=[('mute',1),('usleep',100000)]
+STOCK=[('mute',1),('usleep',150000 if is_m1plus else 100000)]
 m=StartMachine(); assert m.get(MUTE_AT)==jal(ps['start_mute']) and m.get(SLEEP_AT)==jal(ps['start_sleep'])
 assert m.site()==STOCK and m.nothing()  # outside a natural change: a press, a boot, a resume, an app
 m.word(ps['press_natural'],1); assert m.site()==STOCK and m.nothing()  # the natural starts ringnav_next(1) doesn't make
@@ -2138,10 +2146,20 @@ m.now=5000
 m.word(ps['press_natural'],0); assert m.site()==STOCK and m.at()==0  # the skip doesn't outlast its start, and a start that mutes clears an unspent mark
 m=StartMachine(); m.fn('ringnav_change',1); assert m.at()==5001; m.site(); assert m.at()==5001  # a press's stamp stays
 m.word(ps['press_natural'],2); m.now=7001; assert m.site()==[] and m.at()==7000
-for cls in (0xf1,0xf2,2,3,5):  # DLNA and the online queues stay stock's
+for cls in (0xf1,0xf2,2,3,5):  # DLNA and the online queues (0xf1: Tidal and an app's URLs) stay stock's
     m=StartMachine(); m.word(ps['press_natural'],2); m.word(O['MCL_TYPE'],cls); assert m.site()==STOCK and m.nothing(),cls
 m=StartMachine(); m.word(ps['press_natural'],2); m.written=-1; assert m.site()==STOCK and '/tmp/q2press' not in m.files  # no word to tell hciplayer
 m=StartMachine(); m.word(ps['press_natural'],2); m.word(JACK,1); assert m.site()==[] and m.nothing()  # stock's own test: the jack's only
+if is_m1plus:
+    for way in 1,2:  # Bluetooth and USB: a press or not, no mute, no sleep, no mark
+        m=StartMachine(); m.word(JACK,way); assert m.site()==[] and m.nothing()
+    # A Next or a pick with a song playing (the running branch, set-nexturl) mutes and sleeps as stock's, even in a natural
+    # change's span, and leaves the word alone: the mark is the idle start's only.
+    m=StartMachine(); m.fn('ringnav_change',1); assert m.site(1)==STOCK and m.at()==5001
+    m=StartMachine(); m.word(ps['press_natural'],2); assert m.site(1)==STOCK and m.nothing() and m.site()==[] and m.at()==5000
+    m.word(ps['press_natural'],0); assert m.site(1)==STOCK and m.at()==5000  # a Next right after a natural start: hciplayer reopens for it
+    # An unplayable next: its error leaves the player idle, and the skip's own start mutes and clears the mark it never spent.
+    m.word(ps['press_natural'],1); assert m.site()==STOCK and m.at()==0
 # ringnav_next(1) is what sets it, and only for its own span; a rollover's load inside it keeps the local class.
 m=PressMachine(); m.options(1,5,0); m.stock=[]; m.advance_song(1); assert m.stock==['xf:start'] and m.start_natural==2 and m.get(ps['press_natural'])==0
 m=PressMachine(); m.nested_load=1; m.advance_song(1); assert m.get(ps['press_natural'])==0
