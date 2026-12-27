@@ -19,9 +19,21 @@ extern int stock_tidaltrack_trampoline(void *a, void *b, void *c, void *d);
 static struct {
     unsigned lock[16]; /* a zeroed pthread mutex, as td.lock */
     unsigned long now;
+    int all; /* now is Download All's ask (tidal_ask), whose song never plays */
 } tidal_worker __attribute__((section(".scratch")));
 
-static int wanted(void) { return tidal_worker.now == pthread_self(); } /* under tidal_worker.lock */
+/* Under tidal_worker.lock: whether this thread is that worker; it over; and any worker ended. */
+static int wanted(void) { return tidal_worker.now == pthread_self(); }
+static void worker_over(void) {
+    tidal_worker.now = 0, tidal_worker.all = 0;
+    *(volatile unsigned long *)PLAYURL_ID = 0;
+    if (FLAG(ONLINEWAIT)) FLAG(ONLINEWAIT) = 0;
+}
+static void worker_end(void) {
+    unsigned long id = *(volatile unsigned long *)PLAYURL_ID;
+    if (id) pthread_cancel(id), pthread_join(id, 0);
+    worker_over();
+}
 
 /* The Tidal or HiFi Music worker still fetching ends, as get_tidal_trackurl ends it before it
  * creates the next (0x513f90): cancelled, joined, its handle cleared, and onlinewait with it. It is
@@ -30,24 +42,18 @@ static int wanted(void) { return tidal_worker.now == pthread_self(); } /* under 
  * on_wm_idle_status's stop with Wi-Fi gone ends it here too (TIDAL_OFFLINE): stock's kept the dead
  * handle, for the next start to cancel again. */
 void tidal_fetch_end(void) {
-    volatile unsigned long *id = (volatile unsigned long *)PLAYURL_ID;
     pthread_mutex_lock(tidal_worker.lock);
-    if (*id) {
-        pthread_cancel(*id);
-        pthread_join(*id, 0);
-        *id = 0;
-    }
-    tidal_worker.now = 0;
-    if (FLAG(ONLINEWAIT)) FLAG(ONLINEWAIT) = 0;
+    worker_end();
     pthread_mutex_unlock(tidal_worker.lock);
 }
 
 /* A Tidal song is asked for: stock's get_tidal_trackurl, whose new worker is the one wanted once
  * stock has its handle. onlinewait, Now Playing's spinner, is raised here, not by the worker, which
  * may be cancelled before it has begun. Offline stock leaves things as they are, a worker still
- * fetching too. */
+ * fetching too; Download All's is ended first, so that one is never taken for this song's. */
 int tidal_song(void *a, void *b, void *c, void *d) {
     pthread_mutex_lock(tidal_worker.lock);
+    if (tidal_worker.all) worker_end();
     int ret = stock_tidaltrack_trampoline(a, b, c, d);
     tidal_worker.now = *(volatile unsigned long *)PLAYURL_ID;
     if (tidal_worker.now) FLAG(ONLINEWAIT) = 1;
@@ -63,15 +69,22 @@ int tidal_worker_heart(const char *reply, const char *kind, int id, void *text,
     unsigned char on = 0;
     int ret = tidalCheckIsUserFavorites(reply, kind, id, text, &on);
     pthread_mutex_lock(tidal_worker.lock);
-    if (wanted()) *heart = on;
+    if (wanted() && !tidal_worker.all) *heart = on;
     pthread_mutex_unlock(tidal_worker.lock);
     return ret;
 }
 
-/* The URL kept as its queue row's path, which goes with the queue: */
+/* The URL kept as its queue row's path, which goes with the queue (Download All's has none): */
 void tidal_worker_path(char *path, const char *url) {
     pthread_mutex_lock(tidal_worker.lock);
-    if (wanted()) memcpy(path, url, strlen(url) + 1);
+    if (wanted() && !tidal_worker.all) memcpy(path, url, strlen(url) + 1);
+    pthread_mutex_unlock(tidal_worker.lock);
+}
+
+/* The worker over, unless another is the one wanted by now. */
+static void worker_done(void) {
+    pthread_mutex_lock(tidal_worker.lock);
+    if (wanted()) worker_over();
     pthread_mutex_unlock(tidal_worker.lock);
 }
 
@@ -84,13 +97,7 @@ void tidal_worker_end(void) {
     if (on) tidal_playurl(1);
     pthread_mutex_unlock(tidal_worker.lock);
     if (on && savestartbt) savestartbt = 0, mclSetPause();
-    pthread_mutex_lock(tidal_worker.lock);
-    if (wanted()) {
-        tidal_worker.now = 0;
-        *(volatile unsigned long *)PLAYURL_ID = 0;
-        FLAG(ONLINEWAIT) = 0;
-    }
-    pthread_mutex_unlock(tidal_worker.lock);
+    worker_done();
 }
 
 /* Whether this worker's song is still the one to play. td.lock may be held, never the other way
@@ -110,6 +117,50 @@ void tidal_next_song(volatile unsigned *gen) {
     pthread_mutex_unlock(tidal_worker.lock);
 }
 
+/* Download All's songs (tidal.c tidal_poll) are fetched by the same worker, one at a time and only
+ * while none fetches a song to play. Whether this answer is to such an ask, and whether one is
+ * out: */
+int tidal_asked(void) {
+    pthread_mutex_lock(tidal_worker.lock);
+    int on = wanted() && tidal_worker.all;
+    pthread_mutex_unlock(tidal_worker.lock);
+    return on;
+}
+int tidal_asking(void) {
+    pthread_mutex_lock(tidal_worker.lock);
+    int on = tidal_worker.all && tidal_worker.now == *(volatile unsigned long *)PLAYURL_ID;
+    pthread_mutex_unlock(tidal_worker.lock);
+    return on;
+}
+
+/* Its thread: TIDAL_WORKER on a queue row of its own with the song's id alone, all the worker reads
+ * (its path is tidal_worker_path's). On this stack, the row lasts as long as the worker, cancelled
+ * or not, and no other ask shares it. */
+static void *tidal_ask_thread(void *arg) {
+    char id[48];
+    unsigned row[0x58 / 4] = { 0 };
+    tk_snprintf(id, sizeof id, "%s", (const char *)arg);
+    free(arg);
+    P(row, REC_TIDAL_ID) = id;
+    return ((void *(*)(void *))TIDAL_WORKER)(row);
+}
+
+/* The song asked for: 1 when its worker runs, as playurl_id, so a song to play ends it. It can't
+ * see itself unwanted before this lock goes. Under td.lock, on the UI thread. */
+int tidal_ask(const char *id) {
+    volatile unsigned long *worker = (volatile unsigned long *)PLAYURL_ID;
+    unsigned long t = 0;
+    char *arg = calloc(1, 48);
+    if (!arg) return 0;
+    tk_snprintf(arg, 48, "%s", id);
+    pthread_mutex_lock(tidal_worker.lock);
+    int ok = !*worker && !pthread_create(&t, 0, tidal_ask_thread, arg);
+    if (ok) pthread_detach(t), *worker = tidal_worker.now = t, tidal_worker.all = 1;
+    pthread_mutex_unlock(tidal_worker.lock);
+    if (!ok) free(arg);
+    return ok;
+}
+
 /* The song a request of TIDAL_WORKER's names (".../tracks/<id>/playbackinfopostpaywall?..."), in
  * out, or "" for none. The request is the worker's own text, so it names what the URL is of; its
  * queue row may be another song's by now, or freed. */
@@ -121,12 +172,16 @@ static void request_id(const char *request, char out[21]) {
 }
 
 /* TIDAL_WORKER's answer, at its call of mcl_tidalStartPlayer (tools/m1plus.py TIDAL_START), made
- * with no URL ("") too: its song plays and is kept (tidal.c tidal_play). 1 once another has been
- * asked for: nothing starts, nor is kept, and the worker goes on past its ending. */
+ * with no URL ("") too: its song plays and is kept (tidal.c tidal_play). 1 for Download All's song,
+ * only kept, and once another has been asked for: nothing starts, nor is kept then. The worker goes
+ * on past its ending, so it is over here. */
 int tidal_answer(const char *url, const char *request, const char *reply) {
     char id[21];
     request_id(request, id);
-    return !tidal_wanted() || tidal_play(url, *id ? id : 0, reply);
+    /* Download All's answer stays one with no id read, which tidal_play would take for HiFi's */
+    int past = !tidal_wanted() || tidal_play(url, *id || tidal_asked() ? id : 0, reply);
+    if (past) worker_done();
+    return past;
 }
 
 /* The call itself: the URL in $a0, the request and the reply's file name on the worker's stack. 1

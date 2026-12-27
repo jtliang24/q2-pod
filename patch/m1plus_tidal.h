@@ -8,6 +8,9 @@
 int tidal_play(const char *url, const char *id, const char *reply); /* tidal.c's */
 void tidal_fetch_end(void);
 int tidal_wanted(void);
+int tidal_asking(void);
+int tidal_ask(const char *id);
+int tidal_asked(void);
 void tidal_next_song(volatile unsigned *gen);
 int tidal_song(void *a, void *b, void *c, void *d);
 void tidal_app_song(const char *path);
@@ -30,6 +33,10 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 
 #undef STREAM_THREAD
 #undef COVER_ROW
+#undef asked_for
+#undef heart_back
+#undef asking
+#undef ask_song
 #undef next_song
 #undef song_wanted
 #undef fetch_end
@@ -40,6 +47,10 @@ int tidal_app_cover(const char **cover, const char **name, void *r);
 #undef app_cover
 #define STREAM_THREAD 0
 #define COVER_ROW "$s0"
+#define asked_for(id) tidal_asked()
+#define heart_back() ((void)0) /* an ask's favourites check stores none (tidal_worker_heart) */
+#define asking() tidal_asking()
+#define ask_song(id) tidal_ask(id)
 #define next_song() tidal_next_song(&td.gen)
 #define song_wanted() tidal_wanted()
 #define fetch_end() tidal_fetch_end()

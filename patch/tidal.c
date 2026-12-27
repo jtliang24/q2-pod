@@ -52,12 +52,17 @@ extern int stock_tidal_trampoline(const char *url);
 #define curl_stop_httpget ((int (*)(void))0x509c18u)
 #define player_set_coverinfo ((int (*)(const char *, const char *, int))0x5212bcu)
 /* What differs on the M1 Plus, whose values are m1plus_tidal.h's: one stream thread fetches every
- * Tidal song; the register COVERINFO_CALL's record is in; tidal_play's song a new one, and still
- * the one to play, as this thread's always is; a fetch in flight ended, a Tidal song asked for, an
+ * Tidal song; the register COVERINFO_CALL's record is in; whether this answer is to Download All's
+ * ask, and the playing song's heart put back after it; tidal_play's song a new one, and still the
+ * one to play, as this thread's always is; a fetch in flight ended, a Tidal song asked for, an
  * app's song asked for, its URL with the player, the starts a queue's load waits for, and the type
- * an app's cover is asked for by (2, a URL). */
+ * an app's cover is asked for by (2, a URL). asking and ask_song are the M1's alone. */
 #define STREAM_THREAD 1
 #define COVER_ROW "$s1"
+#define asked_for(id) (*td.asked && !strcmp(id, td.asked))
+#define heart_back() (isFav_playing = td.fav)
+#define asking() 1
+#define ask_song(id) 0
 #define next_song() (++td.gen)
 #define song_wanted() 1
 #define fetch_end() ((void)0)
@@ -391,12 +396,12 @@ int tidal_play(const char *url, const char *id, const char *reply) {
     /* all: the song tidal_poll asked for. mine: and no song to play was asked for since
      * (ringnav_tidal_track's dropped), and it is still the song Download All has reached. An ask
      * dropped before the thread took it is over at the thread's next answer, this one. */
-    int all = id && *td.asked && !strcmp(id, td.asked), mine = all && !td.dropped, start = 0;
+    int all = id && asked_for(id), mine = all && !td.dropped, start = 0;
     if (all || td.dropped) *td.asked = 0, td.dropped = 0;
     /* The thread's favourites check (tidalCheckIsUserFavorites, 0x487574) was of this song: the
      * heart is the playing one's again. Its reply file and its flag, which the ending passed over
      * would have seen to, go here; a song to play asked for since keeps the flag it set. */
-    if (all) isFav_playing = td.fav, unlink(reply);
+    if (all) heart_back(), unlink(reply);
     if (mine) tidalfurlstart = 0;
     mine = mine && td.all && td.at < (unsigned)deque_size(td.all) &&
            !strcmp(id, P(deque_at(td.all, td.at), REC_TIDAL_ID));
@@ -854,7 +859,7 @@ int ringnav_tidal_track(void *a, void *b, void *c, void *d) {
     unsigned pos, n;
     void *r = queue_now(&pos, &n);
     const char *id = r ? P(r, REC_TIDAL_ID) : 0;
-    if (!STREAM_THREAD) /* stock's own way, and no Download All, whose songs that thread fetches */
+    if (!STREAM_THREAD) /* stock's own way, which ends Download All's worker as any other */
         return id && tk_str_start_with(id, "app:") ? app_track(r, id) : stock_song(a, b, c, d);
     /* A song to play comes before one Download All asked for: the fetch in flight's answer
      * tidal_play passes over (dropped), its flag is cleared, which stock raises again for its own
@@ -985,7 +990,6 @@ void tidal_all(int press, char *out, unsigned size) {
             }
             unlink(PAUSED_IDS);
         }
-        if (!STREAM_THREAD) q = 0; /* nothing would fetch them */
         for (unsigned i = 0, n = !paused && q ? deque_size(q) : 0; i < n; ++i) {
             void *r = deque_at(q, i);
             const char *id = P(r, REC_TIDAL_ID);
@@ -1046,6 +1050,8 @@ void tidal_poll(void) {
         td.idle = 0;
         return;
     }
+    /* the M1's ask is over with its worker, whatever ended that */
+    if (!STREAM_THREAD && !asking()) *td.asked = 0;
     char key[64], path[300];
     unsigned n = deque_size(td.all), was = td.at;
     int level = I(tidalStreamingLevelNext, 0);
@@ -1072,7 +1078,10 @@ void tidal_poll(void) {
     if (!td.all || td.at != was) tidal_all_show();
     if (!td.all || *td.asked || !id) return;
     pthread_mutex_lock(td.lock);
-    if (!td.busy && !td.starting && !tidalfurlstart && networkGetConnectStatus() > 0) {
+    if (!STREAM_THREAD) {
+        if (!td.busy && networkGetConnectStatus() > 0 && ask_song(id))
+            tk_snprintf(td.asked, sizeof td.asked, "%s", id);
+    } else if (!td.busy && !td.starting && !tidalfurlstart && networkGetConnectStatus() > 0) {
         pthread_mutex_lock((void *)tidalmutex);
         tk_snprintf((char *)tidalsongid, 0x400, "%s", id);
         pthread_mutex_unlock((void *)tidalmutex);

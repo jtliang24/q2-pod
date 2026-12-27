@@ -1035,7 +1035,7 @@ M1PLUS_PORTS = {
 # 1.8.4's, each ruled out likewise:
 #   the TIDAL_ALL_RET checks: V1.36's stream-URL thread's frame; V2.3's is TIDAL_START's;
 #   CONTEXT_DATA's tidalsongid and tidalmutex: zero stubs on the M1 (V2.3 has tidalStreamingLevelNext); only
-#     tidal_poll reads them, which returns at once with no Download All run;
+#     tidal_poll reads them, on its stream-thread path, which the M1 never takes (tidal_ask);
 #   SCRATCH 0xbd0000: link.ld and SCRATCH are shared, so the M1's moves with it; V2.1's demo maps nothing past its
 #     data's end (0xa10fc8; V2.3's 0xa15738) and the payload's segment is its last, so the room above stays the M1's own.
 # 1.8.8's (PNG_GUARDS, BT_GRACE and toolsWriteConfig are ported; BOOT_HOOK's print-fatal-signals comes with BOOT_HOOK):

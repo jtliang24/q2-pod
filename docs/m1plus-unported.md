@@ -27,7 +27,7 @@ to its [progress](m1plus-progress.md) section.
 | [Automatic scrobble uploads](#automatic-scrobble-uploads) and their Network switch | 1.5.8, 1.9.8 | `scrobble_auto`, `[SCROBBLE] AUTO`; 1.9.8's Automatic Uploads switch in Network, `ringnav_netservice` (`316dea23`) | Ported; device check pending. To check: Automatic Uploads shows in Network Services only with an account, keeps its setting across a restart, and an upload arrives by itself with the screen on and off (at least 1 h after a listen; needs an account) |
 | [An artist's albums tab's album-artist rewrite](#an-artists-albums-tab) | 1.2.9 | `toolsQueryContentDbTable` | Ported; device check pending (§111). Native: V2.3's `getAlbumByAlbumArtist` queries through `toolsQueryDbTable`, which `ringnav_library_query` already rewrites |
 | [The rip-complete toast in Light Mode](#the-rip-complete-toast) | the M1's own | `dialog/rippercompleted_dialog.bin` (`tools/m1plus_ipod.py` `REWRITES`) | Ported; device check pending (§111) |
-| [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487cfc`, `TIDAL_NO_URL`) | Partly ported. The cache is ported; device check pending: needs a Tidal account. To check: a played song is one finished file in `.tidal`, plays from it the second time, and gets a second file at another quality; a skip, a stop, Wi-Fi gone or USB Storage mid-download leaves no file and no `.tmp`; past Configuration's size the oldest go. **Tidal Downloads** is ported too: with Wi-Fi off its songs play with their title and artist, both orders are the page's and the queue's, its switch in Configuration hides only its row, and **Clear All Downloads…** asks first. **Download Playing Songs** in it is planned |
+| [Tidal's cache and Tidal Downloads](#tidal) | 1.2.2, 1.8.4 | `tidal_play`, `tidal_downloads`, `REC_TIDAL_ID`; Download All (`362588ed`, `e308cce6`, `a0fe7702`, `548860d5`: `tidal_all`, `TIDAL_ALL_RET` `0x487cfc`, `TIDAL_NO_URL`) | Ported; device check pending: needs a Tidal account. To check: a played song is one finished file in `.tidal`, plays from it the second time, and gets a second file at another quality; a skip, a stop, Wi-Fi gone or USB Storage mid-download leaves no file and no `.tmp`; past Configuration's size the oldest go. **Tidal Downloads**: with Wi-Fi off its songs play with their title and artist, both orders are the page's and the queue's, its switch in Configuration hides only its row, and **Clear All Downloads…** asks first. **Download Playing Songs**: with an album playing its count rises while the music and its heart stay as they are; songs skipped to, or a local album, play during it, and no Tidal song starts by itself; a second press, **Stop Streaming Services** and Wi-Fi off end it with a count; **Finish Paused Downloads** after the last battery warning. A kept FLAC has no cover, since V2.3's queue row holds Tidal's image id, not a file |
 | [Tidal's lists past 50](#tidal) | 1.5.0 | `tidalPlaylistDetailThd`, `tidalAlbumDetailThd`, `tidalColTracksThd`, `TIDAL_PAGE_DONE` | Ported; device check pending (§111): needs a Tidal account |
 | [Knob: Navigation on the Tidal store pages](#tidal) | the M1's own | `m1plus_contexts.inc` rows | Ported; device check pending (§111): needs a Tidal account |
 | [Card apps' library update](#card-apps-library-update) | 1.5.9 | `addon_library.c` (`library_poll`, `library_safe`'s V2.3 page names), the caps' `library` | Ported; device check pending. To check: sync with a card app that asks (Subsonic, Jellyfin) and stay on its page: the scan opens by itself, then its songs and playlist are in the Library; while music plays or the screen is locked it waits |
@@ -239,7 +239,7 @@ parts most worth trying:
 
 | Feature | What to try |
 |---|---|
-| **Tidal** (needs an account) | Sign in, play a track and skip. Open a playlist, an album or your favourites with more than 50 tracks: the list goes past 50. With **Knob: Navigation**, move around the store's pages by the knob. Skip while a song loads, and start a local song then: only the last one asked for plays. Now Playing's ⋯ has V2.3's own rows |
+| **Tidal** (needs an account) | Sign in, play a track and skip. Open a playlist, an album or your favourites with more than 50 tracks: the list goes past 50. With **Knob: Navigation**, move around the store's pages by the knob. Skip while a song loads, and start a local song then: only the last one asked for plays. Now Playing's ⋯ has V2.3's own rows. Then the songs kept, Tidal Downloads and **Download Playing Songs** (the Tidal row above) |
 | **AirPlay** (the M1 as the receiver, from a phone) | The phone connects and plays. The cover shows, and changes with the track |
 | **DLNA** | A track plays and skips. One with a cover over 1024 px shows its own art, never the last track's |
 | **USB CD drive** | A disc plays, its names are found, and a rip finishes with the right titles, including names with quotes or accents. The message at the end is readable in Light Mode. With **Knob: Navigation**, CD Ripper's pages work by the knob |
@@ -440,11 +440,16 @@ A played Tidal song is kept on the card as on the Q2 ([Tidal cache](internals.md
 player (`0x51e260`, `TIDAL_START`) goes to `tidal_worker_play`, which passes the id in the worker's own request
 (`/tracks/<id>/`), so the file is the song its URL is of whatever its queue row holds by then; without a whole id the song
 only streams. A worker whose song is no longer wanted starts and saves nothing. V2.3's other caller (`0x50142c`), HiFi
-Music's, goes through `tidal_start` with no id, and its songs aren't kept. **Download Playing Songs** finds nothing yet. The
+Music's, goes through `tidal_start` with no id, and its songs aren't kept. The
 store pages' knob rows are in (`m1plus_contexts.inc`), unchecked without an account.
 
 **Tidal Downloads** is a row on the M1's own Streaming page (`streaming_open`), after the card apps, with the page, the switch
-and the order of the Q2's. Without **Download Playing Songs**, its first row is hidden.
+and the order of the Q2's. **Download Playing Songs** has no stream thread to ask, so `tidal_poll` runs V2.3's worker itself
+(`tidal_ask` in `m1plus_tidal.c`), on a thread with a queue row of its own on its stack, while no other worker runs. Its
+handle is in `playurl_id`, so whatever ends a song's worker ends this one. The answer is Download All's by the worker it comes
+from, never by its id: `tidal_answer` saves the song and goes on past the worker's ending (`TIDAL_ALL_RET`, `0x51e320`), and
+the worker's heart and path writes are skipped. A worker ended before it answers is asked again at the next pass. An expired
+sign-in gives no URL: V2.3 renews one only as Tidal's own page opens, and nothing here does.
 
 1.5.0 loads Tidal's playlists, albums and favourite tracks past stock's first 50: the three list
 threads run once a page and the hooks set the page's flag after the last. V2.3's playlist and album pages wait for

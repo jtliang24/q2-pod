@@ -480,8 +480,6 @@ static widget_t *songs_rows(const char *dir, const char *title, int tidal, int a
     if (tidal) {
         ll.td_view = view;
         ll.td_all = widget_get_child(page_row_detail(view, 0, "", 0, td_all), 0);
-        /* on the M1 nothing fetches a queue's songs */
-        if (M1PLUS) widget_set_visible(widget_get_child(view, 0), 0, 0);
         tidal_all_show();
     }
     for (int i = 0; i < n; i++) {
