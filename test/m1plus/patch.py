@@ -22202,9 +22202,10 @@ if 'usbmode_page_init' in HOOKS:
     m=AppMachine(); scan(m); caps=bytes(m.files[CAPS])
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
-              b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library')
+              b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
+              b'sections art window field more fieldtext places')
     if not is_m1plus:
-        expected+=b' sections art window urls sort field more fav now fieldtext wake bt secrets places'
+        expected+=b' urls sort fav now wake bt secrets'
     assert set(caps.split())==set(expected.split()),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if is_m1plus:
@@ -22745,46 +22746,66 @@ if 'usbmode_page_init' in HOOKS:
         # No animator (allocation failure): the level shows at x 0 at once.
         m=app_levels('1'); m.prop_fail=True; m.pick(2); m.answer('ok','','',[('info','','Row','','','')])
         assert m.x_pushes()==[] and m.get(m.get(m.find('scroll_view',m.page)+O['W_PARENT'])+O['W_X'])==0; passed()
-        # Sections (addon.c sec_take, swipe; docs/internals.md): a first reply whose message is "sections" makes
-        # its list rows the sections (other kinds left out), and the first opens at once in its place, titled
-        # with its name and position, no push. A sideways swipe on it opens the next (to the left) or the previous (to the
-        # right), its list pushed in from that side; none past the ends. The swipe's moves and lift are the
-        # page's (STOP), the rows told the touch is gone once; a short one, an up-and-down drag or a touch on a
-        # deeper level changes nothing, and Back from a deeper level returns to the section.
-        SECS=[('list','downloads','Downloads','','',''),('info','','Not a section','','',''),('list','shares','Shared','','bob',''),
-              ('list','search','Search','','','')]
-        def sec_touch(m,kind,x,y):
-            f,ctx=m.handler(m.page,O[kind]); m.word(m.event+O['EVENT_Y'],y)
-            return m.call(key=x,address=f,args=(ctx,m.event,0,0),event_type=O[kind],gap=0,clear=False)
-        def sec_swipe(m,dx,dy=0):
-            """A touch down at (200, 100), a move halfway and a lift at dx, dy on: the move's and the lift's answers."""
-            sec_touch(m,'EVT_POINTER_DOWN',200,100)
-            got=sec_touch(m,'EVT_POINTER_MOVE_BEFORE',200+dx//2,100+dy//2),sec_touch(m,'EVT_POINTER_UP_BEFORE',200+dx,100+dy)
-            m.advance(0,clear=False); return got
-        def sec_aborts(m):  # the rows told the touch is gone: an abort event made, and sent down the page
-            return [c[3] for c in m.calls if c[0]=='pointer_event_init' and c[2]==O['EVT_POINTER_ABORT']],[c[1] for c in m.calls if c[0]=='widget_dispatch_event_to_target_recursive']
-        m=at_theme('1',SlskMachine); m.mock('widget_animator_prop_create','widget_animator_prop_set_params','widget_animator_start','widget_dispatch_event_to_target_recursive')
-        m.open(); m.answer('ok','sections','',SECS); assert m.requests[-1]==('menu',) and m.labels()==['Loading…']
-        m.answer('ok','','',[('info','','No downloads yet','','','')]); assert m.requests[-1]==('downloads',) and m.labels()[:2]==['Downloads 1/3','No downloads yet'] and m.x_pushes()==[]; passed()
-        m.calls=[]; assert sec_swipe(m,-100)==(11,11) and sec_aborts(m)==([m.page],[m.page]) and m.labels()==['Loading…']
-        m.answer('ok','','',[('list','share','Music','','',''),('info','','Films','','','')]); assert m.requests[-1]==('shares','bob') and m.labels()[:2]==['Shared 2/3','Music'] and m.x_pushes()==[(375,0)]
-        sec_swipe(m,-100); m.answer('ok','','',[('info','','Find files','','','')]); assert m.labels()[:2]==['Search 3/3','Find files'] and m.x_pushes()==[(375,0)]*2
-        asked=len(m.threads); assert sec_swipe(m,-100)==(11,11) and len(m.threads)==asked and m.labels()[0]=='Search 3/3'  # past the last: nothing
-        sec_swipe(m,100); m.answer('ok','','',[('list','share','Music','','',''),('info','','Films','','','')])
-        assert m.requests[-1]==('shares','bob') and m.labels()[:2]==['Shared 2/3','Music'] and m.x_pushes()==[(375,0)]*2+[(-375,0)]; passed()
-        asked=len(m.threads)
-        assert sec_swipe(m,-50)==(11,11) and len(m.threads)==asked  # taken (25 px sideways), too short at the lift
-        m.calls=[]; assert sec_swipe(m,-70,100)==(0,0) and len(m.threads)==asked and sec_aborts(m)==([],[])  # the list's
-        m.pick(0); m.answer('ok','','',[('info','','Song','','','')]); assert m.labels()[:2]==['Music','Song']
-        asked=len(m.threads); assert sec_swipe(m,-100)==(0,0) and len(m.threads)==asked and m.labels()[0]=='Music'
-        m.back(); m.answer('ok','','',[('list','share','Music','','','')]); assert m.requests[-1]==('shares','bob') and m.labels()[:2]==['Shared 2/3','Music']; passed()
-        # The previous before the first: nothing. An app whose first reply has no "sections" never swipes.
-        sec_swipe(m,100); m.answer('ok','','',[('info','','No downloads yet','','','')]); asked=len(m.threads)
-        assert sec_swipe(m,100)==(11,11) and len(m.threads)==asked and m.labels()[0]=='Downloads 1/3'
-        m=SlskMachine(); m.open(); m.answer('ok','','',SMENU); asked=len(m.threads); assert sec_swipe(m,-100)==(0,0) and len(m.threads)==asked and m.labels()==SLABELS; passed()
-        # Sections are taken once: a section that answers "sections" as well shows its rows as a list, not asked again.
-        m=SlskMachine(); m.open(); m.answer('ok','sections','',SECS); asked=len(m.threads); m.answer('ok','sections','',SECS)
-        assert m.requests[-1]==('downloads',) and len(m.threads)==asked and m.labels()[:2]==['Downloads 1/3','Downloads'],m.labels(); passed()
+    # Sections (addon.c sec_take, swipe; docs/internals.md): a first reply whose message is "sections" makes
+    # its list rows the sections (other kinds left out), and the first opens at once in its place, titled
+    # with its name and position, no push. A sideways swipe on it opens the next (to the left) or the previous (to the
+    # right), its list pushed in from that side; none past the ends. The swipe's moves and lift are the
+    # page's (STOP), the rows told the touch is gone once; a short one, an up-and-down drag or a touch on a
+    # deeper level changes nothing, and Back from a deeper level returns to the section.
+    SECS=[('list','downloads','Downloads','','',''),('info','','Not a section','','',''),('list','shares','Shared','','bob',''),
+          ('list','search','Search','','','')]
+    def sec_touch(m,kind,x,y):
+        f,ctx=m.handler(m.page,O[kind]); m.word(m.event+O['EVENT_Y'],y)
+        return m.call(key=x,address=f,args=(ctx,m.event,0,0),event_type=O[kind],gap=0,clear=False)
+    def sec_swipe(m,dx,dy=0):
+        """A touch down at (200, 100), a move halfway and a lift at dx, dy on: the move's and the lift's answers."""
+        sec_touch(m,'EVT_POINTER_DOWN',200,100)
+        got=sec_touch(m,'EVT_POINTER_MOVE_BEFORE',200+dx//2,100+dy//2),sec_touch(m,'EVT_POINTER_UP_BEFORE',200+dx,100+dy)
+        m.advance(0,clear=False); return got
+    def sec_aborts(m):  # the rows told the touch is gone: an abort event made, and sent down the page
+        return [c[3] for c in m.calls if c[0]=='pointer_event_init' and c[2]==O['EVT_POINTER_ABORT']],[c[1] for c in m.calls if c[0]=='widget_dispatch_event_to_target_recursive']
+    # The pushes are Classic's motion, which the M1 doesn't have.
+    pushes=lambda *w: [] if is_m1plus else list(w)
+    m=SlskMachine() if is_m1plus else at_theme('1',SlskMachine)
+    m.mock('widget_animator_prop_create','widget_animator_prop_set_params','widget_animator_start','widget_dispatch_event_to_target_recursive')
+    m.open(); m.answer('ok','sections','',SECS); assert m.requests[-1]==('menu',) and m.labels()==['Loading…']
+    m.answer('ok','','',[('info','','No downloads yet','','','')]); assert m.requests[-1]==('downloads',) and m.labels()[:2]==['Downloads 1/3','No downloads yet'] and m.x_pushes()==[]; passed()
+    m.calls=[]; assert sec_swipe(m,-100)==(11,11) and sec_aborts(m)==([m.page],[m.page]) and m.labels()==['Loading…']
+    m.answer('ok','','',[('list','share','Music','','',''),('info','','Films','','','')]); assert m.requests[-1]==('shares','bob') and m.labels()[:2]==['Shared 2/3','Music'] and m.x_pushes()==pushes((375,0))
+    sec_swipe(m,-100); m.answer('ok','','',[('info','','Find files','','','')]); assert m.labels()[:2]==['Search 3/3','Find files'] and m.x_pushes()==pushes((375,0),(375,0))
+    asked=len(m.threads); assert sec_swipe(m,-100)==(11,11) and len(m.threads)==asked and m.labels()[0]=='Search 3/3'  # past the last: nothing
+    sec_swipe(m,100); m.answer('ok','','',[('list','share','Music','','',''),('info','','Films','','','')])
+    assert m.requests[-1]==('shares','bob') and m.labels()[:2]==['Shared 2/3','Music'] and m.x_pushes()==pushes((375,0),(375,0),(-375,0)); passed()
+    asked=len(m.threads)
+    assert sec_swipe(m,-50)==(11,11) and len(m.threads)==asked  # taken (25 px sideways), too short at the lift
+    m.calls=[]; assert sec_swipe(m,-70,100)==(0,0) and len(m.threads)==asked and sec_aborts(m)==([],[])  # the list's
+    m.pick(0); m.answer('ok','','',[('info','','Song','','','')]); assert m.labels()[:2]==['Music','Song']
+    asked=len(m.threads); assert sec_swipe(m,-100)==(0,0) and len(m.threads)==asked and m.labels()[0]=='Music'
+    m.back(); m.answer('ok','','',[('list','share','Music','','','')]); assert m.requests[-1]==('shares','bob') and m.labels()[:2]==['Shared 2/3','Music']; passed()
+    # The previous before the first: nothing. An app whose first reply has no "sections" never swipes.
+    sec_swipe(m,100); m.answer('ok','','',[('info','','No downloads yet','','','')]); asked=len(m.threads)
+    assert sec_swipe(m,100)==(11,11) and len(m.threads)==asked and m.labels()[0]=='Downloads 1/3'
+    m=SlskMachine(); m.open(); m.answer('ok','','',SMENU); asked=len(m.threads); assert sec_swipe(m,-100)==(0,0) and len(m.threads)==asked and m.labels()==SLABELS; passed()
+    # Sections are taken once: a section that answers "sections" as well shows its rows as a list, not asked again.
+    m=SlskMachine(); m.open(); m.answer('ok','sections','',SECS); asked=len(m.threads); m.answer('ok','sections','',SECS)
+    assert m.requests[-1]==('downloads',) and len(m.threads)==asked and m.labels()[:2]==['Downloads 1/3','Downloads'],m.labels(); passed()
+    # A field row's box opens with its position's text (caps word fieldtext), its text goes after the row's context and
+    # the reply takes the level's place. Each opening of the page is noted in /tmp/q2-<id>.open, its time.
+    FIELD=[('field','setname','Name','now','ctx','Old'),('info','','Below','','','')]
+    m=SlskMachine(); m.open(); m.worker(); m.advance(500); m.answer('ok','refresh','',FIELD)
+    m.pick(0); edit=m.find('edit'); node=m.nodes[edit]
+    assert (node['tips'],node['text'],node['select_none_when_focused'],node['keyboard'])==('Name','Old',1,'kb_default_t9'),node
+    node['text']='New one'; f,ctx=m.handler(edit,O['EVT_VALUE_CHANGED'])
+    assert m.call(address=f,args=(ctx,m.event,0,0),gap=0,count=5_000_000)==0; m.advance(0,clear=False)
+    m.answer('ok','','',[('field','setname','Name','New one','ctx','New one')])
+    assert m.requests[-1]==('setname','ctx','New one') and m.labels()==['Soulseek','Name','New one'],(m.requests[-1],m.labels())
+    assert m.files['/tmp/q2-soulseek.open'].endswith(b'\n') and m.files['/tmp/q2-soulseek.open'][:-1].isdigit(); passed()
+    # Its .places (caps word places): each line's place into the resume ring, a path off the card passed over, the file gone.
+    m.files['/tmp/q2-soulseek.places']=bytearray(b'95\t/mnt/mmc/Podcasts/a.mp3\r\nx\t/mnt/mmc/b.mp3\n70\t/etc/c.mp3\n'); m.now+=1000
+    m.call(address=payload_syms['addon_poll'],args=(0,0,0,0),gap=0,count=20_000_000,clear=False)
+    ring=bytes(m.files.get('/mnt/data/ringnav-resume',b''))
+    assert [(k,v) for k,v in struct.iter_unpack('<II',ring) if k]==[(fnv('/mnt/mmc/Podcasts/a.mp3'),95)],ring[:32]
+    assert not [f for f in m.files if '.places' in f]; passed()
     # Gone from the card since Streaming listed it: the page says so and nothing starts.
     m=SlskMachine(); m.gone(); m.open()
     assert m.labels()==["Soulseek isn't on the card",'Install it again in Library → App Store'] and not m.systems and not m.threads
@@ -22849,44 +22870,44 @@ if 'usbmode_page_init' in HOOKS:
         bw=335; fw=bw*470//1000; rows=[(0,i,bw,1) for i in range(17)]; fills=[(0,i,fw,1) for i in range(17)]
         assert [b[:4] for b in pn.bands if b[2]==bw]==rows and [b[:4] for b in pn.bands if b[2]==fw]==fills
         assert not [b for b in pn.bands if b[4]==0xff3a3a3a]; pn.close(); passed()
-    if is_m1plus: not_ported("1.7.3 card apps' cover rows (art; the M1's ADDON_CAPS offers none)")
-    else:
-        # Covers (addon.c art_rows, art_row): a row's cover is /tmp/q2-<id>.art/<key>.jpg, key the FNV-1a 32 of its URI, a
-        # tab and its context, in 8 lowercase hex digits, at most 128 px either way. One cover in a list draws its rows as stock Tidal's: 78 px
-        # high, the 64 px cover (scaled to fit) at the theme's left, the title over the subtitle beside it, a row without
-        # a file keeping the room empty when a row of its URI has one (art_tall), else a plain row's height, and a row that
-        # opens a page its chevron. Without a file for any row (another row's key is no match), or with a progress row, the
-        # list is as before.
-        def art_file(uri,ctx):
-            h=fnv1a(f'{uri}\t{ctx}'.encode())
-            return f'/tmp/q2-soulseek.art/{h:08x}.jpg'
-        ART_JPEG=bytes.fromhex('ffd8ffc0001108004000400301')+bytes(16)  # all picture_size reads
-        COVERS=[('list','album','One','An Artist','al-1','playalbum'),('local','/mnt/mmc/.soulseek/Two.flac','Two','','','')]
-        def covers(files=(),rows=COVERS,msg='',cursor=''):
-            c=SlskMachine(); c.open(); c.answer('ok','refresh','',SMENU)
-            for f in files: c.files[f]=bytearray(ART_JPEG)
-            c.pick(2); c.answer('ok',msg,cursor,rows); return c
-        def heights(c): return [c.get(r+O['W_H']) for r in c.rows()]
-        def cover_images(c): return [k for r in c.rows() for k in c.nodes[r]['children'] if c.nodes[k].get('image','').startswith('file://')]
-        for files in ((),(art_file('album','al-2'),)):
-            c=covers(files); assert c.labels()==['Downloads','One','An Artist','Two',''] and heights(c)==[64,64] and not cover_images(c),(c.labels(),heights(c))
-        c=covers((art_file('album','al-1'),),[COVERS[0],('progress','','Half','','','500')])
-        assert heights(c)==[64,64] and not cover_images(c); passed()
-        c=covers((art_file('album','al-1'),)); x=O['CF_EDGE']; tx=x+76; plain=covers()
-        assert c.labels()==['Downloads','One','An Artist','Two',''],c.labels()
-        assert c.nodes[c.get(c.find('scroll_view')+O['W_PARENT'])]['item_height']==0 and heights(c)==[78,64] and [c.get(r+O['W_Y']) for r in c.rows()]==[0,78]
-        title,detail,img,_=c.nodes[c.rows()[0]]['children']; cap,det=[box(plain,k) for k in plain.nodes[plain.rows()[0]]['children'][:2]]; dy=(78-heights(plain)[0])//2
-        assert c.nodes[img]['image']=='file://'+art_file('album','al-1') and c.nodes[img]['draw_type']==4 and box(c,img)==[x,7,64,64],box(c,img)
-        assert box(c,title)==[tx,cap[1]+dy,316-tx,cap[3]] and box(c,detail)==[tx,det[1]+dy,316-tx,det[3]] and chevron(c,0),(box(c,title),box(c,detail))
-        two,_=c.nodes[c.rows()[1]]['children']; assert box(c,two)==[tx,0,375-x-tx,64],box(c,two)
-        c=covers((art_file('album','al-1'),),[COVERS[0],('list','album','Three','','al-3',''),COVERS[1]])
-        assert heights(c)==[78,78,64] and [c.get(r+O['W_Y']) for r in c.rows()]==[0,78,156] and len(cover_images(c))==1; passed()
-        # Its later pages (page_next) join it, rows of a URI with no cover and the trailing Loading… one plain, the rows shown kept.
-        more=[(*COVERS,*[('info','',f'Row {i}','','','') for i in range(8)]),[('info','','Last','','','')]]
-        c=covers((art_file('album','al-1'),),more[0],'pages','c1'); rows=c.rows()
-        assert c.labels()[-2]=='Loading…' and heights(c)==[78]+[64]*10,(c.labels()[-3:],heights(c))
-        c.answer('ok','pages','',more[1]); assert c.requests[-1]==('downloads','c1') and c.rows()[:10]==rows[:10] and c.labels()[-2]=='Last'
-        assert heights(c)==[78]+[64]*10 and c.get(c.find('scroll_view')+O['VIEW_CONTENT_H'])==78+10*64 and len(cover_images(c))==1; passed()
+    # Covers (addon.c art_rows, art_row): a row's cover is /tmp/q2-<id>.art/<key>.jpg, key the FNV-1a 32 of its URI, a
+    # tab and its context, in 8 lowercase hex digits, at most 128 px either way. One cover in a list draws its rows as stock Tidal's: 78 px
+    # high, the 64 px cover (scaled to fit) at the theme's left, the title over the subtitle beside it, a row without
+    # a file keeping the room empty when a row of its URI has one (art_tall), else a plain row's height, and a row that
+    # opens a page its chevron. Without a file for any row (another row's key is no match), or with a progress row, the
+    # list is as before.
+    def art_file(uri,ctx):
+        h=fnv1a(f'{uri}\t{ctx}'.encode())
+        return f'/tmp/q2-soulseek.art/{h:08x}.jpg'
+    ART_JPEG=bytes.fromhex('ffd8ffc0001108004000400301')+bytes(16)  # all picture_size reads
+    COVERS=[('list','album','One','An Artist','al-1','playalbum'),('local','/mnt/mmc/.soulseek/Two.flac','Two','','','')]
+    def covers(files=(),rows=COVERS,msg='',cursor=''):
+        c=SlskMachine(); c.open(); c.answer('ok','refresh','',SMENU)
+        for f in files: c.files[f]=bytearray(ART_JPEG)
+        c.pick(2); c.answer('ok',msg,cursor,rows); return c
+    def rect(c,w): return list(wbox(c,w))
+    def heights(c): return [c.get(r+O['W_H']) for r in c.rows()]
+    def cover_images(c): return [k for r in c.rows() for k in c.nodes[r]['children'] if c.nodes[k].get('image','').startswith('file://')]
+    for files in ((),(art_file('album','al-2'),)):
+        c=covers(files); assert c.labels()==['Downloads','One','An Artist','Two',''] and heights(c)==[64,64] and not cover_images(c),(c.labels(),heights(c))
+    c=covers((art_file('album','al-1'),),[COVERS[0],('progress','','Half','','','500')])
+    assert heights(c)==[64,64] and not cover_images(c); passed()
+    c=covers((art_file('album','al-1'),)); x=O['CF_EDGE']; tx=x+76; plain=covers()
+    width,end=(O['UI_W'],O['UI_W']-38) if is_m1plus else (375,316)  # the screen's, and where a chevron row's labels end
+    assert c.labels()==['Downloads','One','An Artist','Two',''],c.labels()
+    assert c.nodes[c.get(c.find('scroll_view')+O['W_PARENT'])]['item_height']==0 and heights(c)==[78,64] and [c.get(r+O['W_Y']) for r in c.rows()]==[0,78]
+    title,detail,img,_=c.nodes[c.rows()[0]]['children']; cap,det=[rect(plain,k) for k in plain.nodes[plain.rows()[0]]['children'][:2]]; dy=(78-heights(plain)[0])//2
+    assert c.nodes[img]['image']=='file://'+art_file('album','al-1') and c.nodes[img]['draw_type']==4 and rect(c,img)==[x,7,64,64],rect(c,img)
+    assert rect(c,title)==[tx,cap[1]+dy,end-tx,cap[3]] and rect(c,detail)==[tx,det[1]+dy,end-tx,det[3]] and chevron(c,0),(rect(c,title),rect(c,detail))
+    two,_=c.nodes[c.rows()[1]]['children']; assert rect(c,two)==[tx,0,width-x-tx,64],rect(c,two)
+    c=covers((art_file('album','al-1'),),[COVERS[0],('list','album','Three','','al-3',''),COVERS[1]])
+    assert heights(c)==[78,78,64] and [c.get(r+O['W_Y']) for r in c.rows()]==[0,78,156] and len(cover_images(c))==1; passed()
+    # Its later pages (page_next) join it, rows of a URI with no cover and the trailing Loading… one plain, the rows shown kept.
+    more=[(*COVERS,*[('info','',f'Row {i}','','','') for i in range(8)]),[('info','','Last','','','')]]
+    c=covers((art_file('album','al-1'),),more[0],'pages','c1'); rows=c.rows()
+    assert c.labels()[-2]=='Loading…' and heights(c)==[78]+[64]*10,(c.labels()[-3:],heights(c))
+    c.answer('ok','pages','',more[1]); assert c.requests[-1]==('downloads','c1') and c.rows()[:10]==rows[:10] and c.labels()[-2]=='Last'
+    assert heights(c)==[78]+[64]*10 and c.get(c.find('scroll_view')+O['VIEW_CONTENT_H'])==78+10*64 and len(cover_images(c))==1; passed()
     # Search: the T9 box, its OK opening "search" for the text, escaped.
     m.pick(1); edit=m.find('edit'); assert m.nodes[edit]['tips']=='Search Soulseek'
     m.nodes[edit]['text']='aphex\ttwin'; f,ctx=m.handler(edit,O['EVT_VALUE_CHANGED'])
@@ -22973,12 +22994,11 @@ if 'usbmode_page_init' in HOOKS:
     s.answer('ok','pages','c1',arts(0)); assert s.requests[-1]==('downloads','c0'),s.requests[-1]; s.answer('ok','','',[*arts(1,49),('page','next','Next page','','c200','')])
     assert s.nodes[s.find('scroll_view')]['_ringnav_index']==99,s.nodes[s.find('scroll_view')]['_ringnav_index']
     s.back(); s.answer('ok','refresh','',SMENU); assert s.requests[-1]==('menu',) and s.labels()==SLABELS; passed()
-    if not is_m1plus:  # 1.7.3's cover rows are unported (above)
-        # In a list drawn with covers a page row is a row of that list: a plain row's height under the cover's, its
-        # caption centred in the covers' text column.
-        page_c=covers((art_file('album','al-1'),),[COVERS[0],('page','next','Next page','','c2','')]); page_tx=O['CF_EDGE']+76
-        assert heights(page_c)==[78,64] and [page_c.get(r+O['W_Y']) for r in page_c.rows()]==[0,78] and len(cover_images(page_c))==1,(heights(page_c),cover_images(page_c))
-        page_t=page_c.nodes[page_c.rows()[1]]['children'][0]; assert page_c.nodes[page_t]['text']=='Next page' and box(page_c,page_t)==[page_tx,0,375-O['CF_EDGE']-page_tx,64],box(page_c,page_t); passed()
+    # In a list drawn with covers a page row is a row of that list: a plain row's height under the cover's, its
+    # caption centred in the covers' text column.
+    page_c=covers((art_file('album','al-1'),),[COVERS[0],('page','next','Next page','','c2','')]); page_tx=O['CF_EDGE']+76
+    assert heights(page_c)==[78,64] and [page_c.get(r+O['W_Y']) for r in page_c.rows()]==[0,78] and len(cover_images(page_c))==1,(heights(page_c),cover_images(page_c))
+    page_t=page_c.nodes[page_c.rows()[1]]['children'][0]; assert page_c.nodes[page_t]['text']=='Next page' and rect(page_c,page_t)==[page_tx,0,(O['UI_W'] if is_m1plus else 375)-O['CF_EDGE']-page_tx,64],rect(page_c,page_t); passed()
     # A page kept holds its own size, its bytes and their NUL: realloc'd before its fields are cut (the mock moves it
     # and spoils the old block), not the request's 64 KB.
     s=SlskMachine(); s.open(); s.answer('ok','refresh','',SMENU); s.pick(2); s.resized.clear(); s.answer('ok','pages','c1',arts(0)); s.answer('ok','pages','',arts(1,3))
@@ -23501,6 +23521,16 @@ if 'usbmode_page_init' in HOOKS:
     STREAM='/mnt/mmc/.deezer/stream/1800'; m.files['/tmp/q2-deezer.play']=bytearray(f'1800 {STREAM}\n'.encode())
     stream_songs('01 - Bloodhound [20].flac'); m.poll(); m.advance(0)
     assert len(m.plays)==2 and m.play_names==['01 - Bloodhound [20].flac']; passed()
+    # q2app's more= (caps word more): Now Playing's ⋯ opens the app's page at that op while its queue plays.
+    mm=type('MoreMachine',(DeezerMachine,),{'manifest':DeezerMachine.manifest+'more=playlists Playlists\n'})()
+    mm.open(); mm.top=mm.node('window','playing_page'); mm.files[DZPID]=bytearray(b'4242')
+    assert mm.call(address=payload_syms['addon_more'],args=(0,0,0,0),gap=0,clear=False)==0  # no queue of its yet
+    song=mm.song('01.flac'); mm.word(song+O['REC_PATH'],mm.string(STREAM+'/01.flac')); mm.found=[song]
+    mm.tree[STREAM]=[('01.flac',8)]; mm.stats[STREAM]=1; mm.stats[STREAM+'/01.flac']=1
+    mm.files['/tmp/q2-deezer.play']=bytearray(f'3100 {STREAM}\n'.encode()); mm.poll(); mm.advance(0); assert len(mm.plays)==1
+    assert mm.call(address=payload_syms['addon_more'],args=(0,0,0,0),gap=0,clear=False,count=5_000_000)==1
+    assert mm.nodes[mm.top]['name']=='addon_page'; mm.page=mm.top; mm.answer('ok','','',[('info','','Row','','','')])
+    assert mm.requests[-1]==('playlists',) and mm.labels()[:2]==['Playlists','Row'],(mm.requests[-1],mm.labels()); passed()
     # Only a hidden folder of the card is played.
     m.files['/tmp/q2-deezer.play']=bytearray(b'1900 /mnt/mmc/Music\n'); m.tree['/mnt/mmc/Music']=[('a.flac',8)]; m.poll(); m.advance(0)
     assert len(m.plays)==2; passed()

@@ -935,8 +935,8 @@ M1PLUS_PORTS = {
                      "videos); V2.3's folder row click is not yet found"),
     'get_tidal_trackurl': ('native', "V2.3 launches an on-demand URL worker instead of waking a polling worker"),
     # 1.7.3
-    'COVERINFO_CALL': ('unported', "1.7.3: a card app's cover by URL (addon.c art); not mapped, and the M1's "
-                                   "ADDON_CAPS doesn't offer art"),
+    'COVERINFO_CALL': ('unported', "1.7.3: a URL queue's song's cover (tidal.c app_coverinfo_call); not mapped, and "
+                                   "the M1's ADDON_CAPS has no urls"),
     'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
     'stream_row': ('unported', "1.7.3: Smart Wi-Fi's held Tidal row; Smart Wi-Fi is unported"),
     'netservice_row': ('unported', "1.7.3: Smart Wi-Fi's held Network service rows; Smart Wi-Fi is unported"),

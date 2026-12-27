@@ -123,7 +123,9 @@
  * addon_playing.c's, and takeover uses the shared hand-over to S90play. */
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep playkept playing network takeover player input "   \
-    "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying"
+    "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source "           \
+    "nowplaying "                                                                                  \
+    "sections art window field more fieldtext places"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \
@@ -1193,7 +1195,7 @@ static void poll_one(app_t *a) {
     if (a->hold) reset_poweroptions_timer(1, 1, 0); /* standby, auto power-off; not the screen's */
     stream_poll(a);
     sleep_read(a);
-    if (!M1PLUS) places_read(a);
+    places_read(a);
     addon_eq_poll((int)(a - ap.a), a->id);
     if (access(a->pid, 0) && now - a->launch_at > ADDON_START_MS) {
         if (a->launched) a->wifi_off = a->wifi | a->bt; /* ended by itself: held off (wifi_off) */
@@ -3310,7 +3312,7 @@ static int page_at(int k, const char *op, const char *args, const char *title, i
         return free(pg.lv), free(pg.f), pg.lv = 0, pg.f = 0, 0;
     pg.a = k;
     app_t *a = app();
-    if (!M1PLUS) page_opened(a);
+    page_opened(a);
     int missing = access(a->bin, 0);
     if (startable(a)) launch(a), pg.code = qr && a->qr;
     pg.depth = 1;
