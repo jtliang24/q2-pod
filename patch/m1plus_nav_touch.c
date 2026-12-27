@@ -72,11 +72,12 @@ static void lp_input(void *e) {
         void *top = window_manager_get_top_window(window_manager());
         if (!lp_page(top)) return;
         st.lp_top = top;
-        st.lp_x = I(e, EVENT_X);
-        st.lp_y = I(e, EVENT_Y);
+        screen_point(e, &st.lp_x, &st.lp_y); /* the widgets', and the abort's (lp_fire) */
         rearm(&st.lp_timer, lp_fire, LONG_PRESS_MS);
     } else if (st.lp_timer && type == EVT_INPUT_POINTER_MOVE) {
-        int dx = I(e, EVENT_X) - st.lp_x, dy = I(e, EVENT_Y) - st.lp_y;
+        int x, y;
+        screen_point(e, &x, &y);
+        int dx = x - st.lp_x, dy = y - st.lp_y;
         if (dx >= PULL_CLAIM_PX || -dx >= PULL_CLAIM_PX || dy >= PULL_CLAIM_PX ||
             -dy >= PULL_CLAIM_PX)
             stop_timer(&st.lp_timer);
@@ -96,7 +97,8 @@ static int outside_of(void *w, int x, int y) {
 static int touch_closes(void *e) {
     if (!e || I(e, EVENT_TYPE) != EVT_INPUT_POINTER_DOWN || !usable()) return 0;
     void *top = window_manager_get_top_window(window_manager()), *panel;
-    int x = I(e, EVENT_X), y = I(e, EVENT_Y);
+    int x, y;
+    screen_point(e, &x, &y);
     if (st.qm_dialog && top == st.qm_dialog && outside_of(top, x, y)) {
         m1_qm_close();
         return 1;

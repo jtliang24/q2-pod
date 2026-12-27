@@ -78,7 +78,7 @@ static int previous_back(const void *info) {
 /* A pointer event's point on the screen. At this hook it is still the panel's: with Screen Rotate
  * on, V2.3 turns it 180 only as it goes to the widgets (input_device_status_on_input_event's
  * pointer_event_rotate, lcd_orientation 180). */
-static void screen_point(const void *e, int *x, int *y) {
+void screen_point(const void *e, int *x, int *y) {
     *x = I(e, EVENT_X);
     *y = I(e, EVENT_Y);
     if (g_rotate_mode == 1) *x = UI_W - 1 - *x, *y = UI_H - 1 - *y;

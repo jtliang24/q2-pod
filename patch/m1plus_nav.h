@@ -29,6 +29,7 @@ void m1_qm_close(void); /* queue_menu.c qm_close: Previous and a tap outside clo
 void *m1_page_tracks(void *page); /* queue_menu.c page_tracks: the pages a touch hold acts on */
 /* M1 Back and the input and editing units' calls into it. */
 int chevron_input(void *e);
+void screen_point(const void *e, int *x, int *y);
 void bar_play_input(void *e), bar_key_target(void *e);
 void *m1_back_of(void *w, int depth);
 void dispatch_key(unsigned key);

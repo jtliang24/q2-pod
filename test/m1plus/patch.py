@@ -1196,6 +1196,9 @@ def touch_hold(m,x,y,held=None):
     aborted=[c[1] for c in m.calls if c[0]=='widget_dispatch_event_to_target_recursive']
     m.pressed=0; send(O['EVT_POINTER_UP']); m.advance(0,clear=False)
     return aborted[0] if aborted else None
+def panel_point(x,y):
+    """The panel's point for screen point (x, y) on a turned screen (Screen Rotate): what reaches the input hook."""
+    return O['UI_W']-1-x,O['UI_H']-1-y
 def titled(m,view):
     """A page_list's list where page_list puts it, under the 48 px title (the harness's
     list_view_create keeps no position); returns view."""
@@ -5776,6 +5779,10 @@ if is_m1plus:
     m,page,d=menu_open('1'); m.call(O['KEY_BACK_BTN'],gap=1000); m.advance(0)
     assert m.top==page and not m.toasts; passed()
     m,page,d=menu_open(); m.call(O['KEY_BACK_BTN'],gap=1000); m.advance(0); assert m.top==d; passed()  # Volume mode: a media key
+if is_m1plus:  # Screen Rotate: inside and outside are the screen's, on a menu low enough that its mirror image is elsewhere
+    m,page,d=menu_open(); m.byte(syms['g_rotate_mode'],1); m.word(d+O['W_Y'],200); m.word(d+O['W_H'],270)
+    assert touch_down(m,*panel_point(160,450)) and m.top==d  # on it
+    assert not touch_down(m,*panel_point(160,100)) and m.top==page and not m.toasts; passed()  # above it
 # A dropped release (AWTK aborts keys when windows change) leaves a latch that must not eat a later
 # press: the press time differs.
 m=QueueMachine(); m.press(1); assert m.hold()==11
@@ -5899,11 +5906,14 @@ if is_m1plus:
     tslib=Machine().u.mem_read  # V2.3's input thread (tslib_run) queues 0xff, then 0x101 moves, then 0x103
     assert struct.unpack('<3I',bytes(tslib(0x63b834,8))+bytes(tslib(0x63b8f8,4)))==(0x240200ff,0x24020101,0x24020103)
     assert (O['EVT_INPUT_POINTER_DOWN'],O['EVT_INPUT_POINTER_MOVE'],O['EVT_POINTER_UP'])==(0xff,0x101,0x103)
-    def long_press(m,y,held=LONG,moves=(),x=100):
+    def long_press(m,y,held=LONG,moves=(),x=100,turn=False):
         """Press at (x, y), move by each of moves, hold held ms, then click the row under the finger
-        and lift. Returns the menu's (title, labels) or None, and whether the click reached the row."""
+        and lift. Returns the menu's (title, labels) or None, and whether the click reached the row. turn: Screen Rotate
+        on, (x, y) the screen's point and the events the panel's."""
+        if turn: m.byte(syms['g_rotate_mode'],1)
         m.handlers[LP_INPUT+12]='stock_input'; page=m.top
         def send(kind,x,y):
+            if turn: x,y=panel_point(x,y)
             m.word(m.event+O['EVENT_Y'],y)
             assert m.call(x,address=LP_INPUT,args=(m.wm,m.event,0,0),event_type=kind,gap=0,clear=False)==0
         m.calls=[]; m.pressed=1; send(O['EVT_INPUT_POINTER_DOWN'],x,y)
@@ -5912,7 +5922,8 @@ if is_m1plus:
         opened=m.top!=page and m.nodes[m.top]['name']=='sortselect_dialog'
         aborted=[c for c in m.calls if c[0]=='widget_dispatch_event_to_target_recursive']
         assert [c[1] for c in aborted]==([page] if opened else [])
-        if opened: assert m.get(aborted[0][2]+O['EVENT_TYPE'])==O['EVT_POINTER_ABORT']
+        if opened:  # the abort goes straight to the widgets, past V2.3's turn: the screen's point
+            assert m.pointer_inits[aborted[0][2]]==(O['EVT_POINTER_ABORT'],x,y)
         top=m.get(m.surface+O['TABLE_TOP'])  # rows sit at their content y; the finger's is on screen
         row=next(r for r in m.nodes[m.surface]['children'] if m.get(r+O['W_Y'])<=y+top<m.get(r+O['W_Y'])+48)
         m.calls=[]; m.call(address=HOOKS['widget_dispatch'][0],args=(m.nodes[row]['children'][0],m.event,0,0),event_type=O['EVT_CLICK'],gap=0,clear=False)
@@ -5943,6 +5954,11 @@ if is_m1plus:
     for kw in (dict(moves=((8,0),)),dict(moves=((0,-9),)),dict(held=LONG-1),dict(y=100),dict(x=250)):
         assert long_press(QueueMachine(),**{'y':60,**kw})==(None,True), kw; passed()
     assert long_press(QueueMachine(),60,moves=((7,-7),))[0]==('Row 1',[*SONG_MENU,'Start Selection']); passed()  # a tremor isn't a scroll
+if is_m1plus:  # Screen Rotate: the hold takes the row under the finger, though the hook sees the panel's point, and a tremor still isn't a scroll
+    for y,row in ((10,'Row 0'),(60,'Row 1')):
+        assert long_press(QueueMachine(),y,turn=True,moves=((7,-7),))==((row,[*SONG_MENU,'Start Selection']),False),y
+    assert long_press(QueueMachine(),60,turn=True,moves=((0,-9),))==(None,True)
+    m=QueueMachine(); m.byte(syms['g_rotate_mode'],1); assert touch_hold(m,100,60) is None; passed()  # the screen's point opposite a row is off the list
     m=QueueMachine(page='sysset_page'); assert long_press(m,60)==(None,True); passed()  # not a library page
     # V2.3's widget_to_local adds each widget's own scroll offset, the list's too (vtable +0x34,
     # get_offset), where the harness's stand-in follows it: scroll_view's is (SCROLL_X, SCROLL_Y),
@@ -13185,6 +13201,11 @@ if is_m1plus:
     m=CoverflowMachine(); m.open(); m.word(m.slide+O['SLIDE_INDEX'],2); y=m.get(m.slide+O['W_Y'])+80
     m.advance(O['LONG_PRESS_MS']); m.query=None  # the covers live, as at the hold
     cf_touch(m,[('EVT_POINTER_DOWN',O['CF_CX'],y,0),('EVT_POINTER_UP_BEFORE',O['CF_CX'],y,10)]); m.advance(100); assert m.query is not None; passed()
+if is_m1plus:  # Screen Rotate: a hold on the centre cover, near its top, takes it; one at the mirrored place, under it, takes nothing
+    for turn_to,taken in ((lambda x,y:(x,y),True),(panel_point,False)):
+        m=CoverflowMachine(); m.open(); m.word(m.slide+O['SLIDE_INDEX'],2); m.byte(syms['g_rotate_mode'],1); point=(O['CF_CX'],m.get(m.slide+O['W_Y'])+5)
+        assert touch_hold(m,*panel_point(*turn_to(*point)))==(m.page if taken else None) and (m.top!=m.page)==taken,taken
+    passed()
 m=CoverflowMachine(); m.open(); m.word(m.slide+O['SLIDE_INDEX'],1); m.press(100); assert m.hold()==11 and m.release()==0
 m.pick(m.labels().index('Random Album')); m.advance(0)
 assert m.get(m.slide+O['SLIDE_INDEX']) in (0,2) and m.top==m.page and m.names()==['A','B','C'] and not m.plays; passed()
@@ -13922,6 +13943,11 @@ if is_m1plus:
     x,y=signed(m.get(p+O['W_X'])),signed(m.get(p+O['W_Y']))
     assert touch_down(m,x+5,y+5) and m.panel()==p
     assert not touch_down(m,x-1,y+5) and m.panel() is None and m.top==m.page and m.kept()==[] and not song_side_effects(m); passed()
+if is_m1plus:  # Screen Rotate: the picker's outside is the screen's, on a panel low enough that its mirror image is elsewhere
+    m=AlbumRateMachine(); m.open(); m.word(m.slide+O['SLIDE_INDEX'],1); assert m.run(4) is None and m.panel(); p=m.panel(); m.byte(syms['g_rotate_mode'],1)
+    for k,v in (('W_X',30),('W_Y',300),('W_W',260),('W_H',150)): m.word(p+O[k],v)
+    assert touch_down(m,*panel_point(160,440)) and m.panel()==p  # on it
+    assert not touch_down(m,*panel_point(160,100)) and m.panel() is None and m.top==m.page and m.kept()==[] and not song_side_effects(m); passed()
     # Previous (and the chevron, previous_back) closes only the picker, saving nothing: no Return reaches Cover Flow, and a
     # page's back button is not clicked over it. With no picker open, Previous goes back as before.
     for page,cls in (('shuffle_page',None),('album_page',O['CLASS_ALBUMS'])):
