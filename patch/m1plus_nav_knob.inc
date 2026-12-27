@@ -1,6 +1,7 @@
 /* M1 Plus: ringnav's knob: in Knob: Navigation the turns move the list and Previous goes back. patch/navigation.c includes this where it stood (docs/m1plus-roadmap.md U1c). */
 #if M1PLUS
     int boot_guard = g_power_longkey || g_ingore_bootkey_flag || *(volatile unsigned char *)BOOT_KEY_GUARD;
+    if (scan_end_key(event, key)) return STOP; /* before the knob's own uses of its keys */
     if (knob_nav_active()) {
         /* Knob Up: List Up, the default, takes the volume-up turn toward the list's top */
         unsigned up = st.knob_reverse ? KEY_NEXT : KEY_PREV, down = st.knob_reverse ? KEY_PREV : KEY_NEXT;

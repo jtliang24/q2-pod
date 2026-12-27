@@ -2930,6 +2930,9 @@ widget_t *ringnav_ui_load(const char *name, widget_t *parent) {
         if (time_form(root)) time_open(root);
     }
     if (root) kb_cursor(root);
+#if M1PLUS
+    if (root) scan_dialog_open(root);
+#endif
     if (root && g_usbmode != 1 && !tk_strcmp(widget_get_prop_str(root, "name", ""), "usbmode_page"))
         st.usb_lun = 0, usb_cover(root), widget_add_timer(root, usb_poll, 500);
     if (root) motion_load(root, np);
@@ -3718,7 +3721,10 @@ static int home_hold(widget_t *top) {
 static int hold_previous(unsigned key); /* m1plus_nav_back.c */
 #endif
 int ringnav_keylong(void *ctx, event_t *event) {
-#if M1PLUS /* Previous held: Hold Return (ipod-ui 4.4) */
+#if M1PLUS /* a scan's end takes a hold, but Power's; Previous held: Hold Return (ipod-ui 4.4) */
+    if (event && I(event, EVENT_KEY) != SHUTDOWN_KEY &&
+        scan_end_key(event, (unsigned)I(event, EVENT_KEY)))
+        return STOP;
     if (event && hold_previous((unsigned)I(event, EVENT_KEY))) return STOP;
 #endif
     if (event &&
@@ -3805,6 +3811,8 @@ int ringnav_wm_paint(widget_t *wm) {
 
 /* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
 #include "m1plus_nav_back.c"
+/* NOLINTNEXTLINE(bugprone-suspicious-include): this fragment uses its owner's static helpers. */
+#include "m1plus_nav_scan.c"
 
 /* The keys a list takes: the wheel's ticks and Centre. */
 static int menu_key(unsigned key) {

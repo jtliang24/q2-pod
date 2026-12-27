@@ -10391,6 +10391,54 @@ class LoadPlain(UiLoad,Machine): pass
 def ui_loaded(m,name,root):
     m.root=root; m.handlers[int(manifest['patch_symbols']['stock_ui_load_trampoline'],16)]='load:stock_ui_load'
     m.call(address=HOOKS['ui_loader_load_widget_with_parent'][0],args=(m.string(name),0,0,0),gap=0)
+# The same dialog's end window, SCAN_DONE 1 to 3 and V2.3's 1 s sleep, by the M1's own keys (V2.3's knob press is
+# KEY_POWER, its side buttons KEY_BACK_BTN and KEY_FWD_BTN, a turn KEY_VOLUMEUP or DOWN): none reaches the player or
+# the screen. The press closes it, and so does Back (Previous in Knob: Navigation). Keys pressed during the sleep come
+# after the dialog has gone: their time says so. A held Power, a dark screen and a running scan are V2.3's.
+if is_m1plus:
+    def scan_end(done,knob='0',rotate=0):
+        m=LoadPlain(); m.config['KNOB']=knob; m.mock('dialog_quit','on_wm_keyup_fun'); m.handlers[payload_syms['stock_keylong_trampoline']]='stock_keylong'
+        m.byte(syms['g_backlight_status'],1); m.byte(syms['g_rotate_mode'],rotate); m.word(O['SCAN_DONE'],done)
+        d=m.node('dialog',SCAN_WINDOW); ui_loaded(m,SCAN_DIALOG,d); m.top=d
+        return m,d
+    def scan_press(m,key,at=None,hook='on_wm_keyup_fun',typ=O['EVT_KEY_UP'],got='on_wm_keyup_fun'):  # -> (dialog_quit's, what V2.3 got)
+        m.word(m.event+O['EVENT_TIME'],m.now if at is None else at)
+        m.call(O[key],address=HOOKS[hook][0],event_type=typ,gap=0)
+        return [c[1:3] for c in m.calls if c[0]=='dialog_quit'],[got]*any(c[0]==got for c in m.calls)
+    KEYS=('KEY_POWER','KEY_CENTER','KEY_BACK_BTN','KEY_FWD_BTN','KEY_PLAY','KEY_VOLUMEUP','KEY_VOLUMEDOWN','KEY_PREV','KEY_NEXT')
+    held=lambda m,key: scan_press(m,key,hook='on_wm_keylong_fun',typ=O['EVT_KEY_LONG'],got='stock_keylong')
+    for done,knob,rotate in ((1,'0',0),(2,'0',0),(3,'0',0),(1,'1',0),(2,'1',0),(3,'1',0),(2,'1',1),(2,'0',1)):
+        for key in KEYS:
+            m,d=scan_end(done,knob,rotate)
+            closes=key in ('KEY_POWER','KEY_CENTER') or knob=='1' and key==('KEY_FWD_BTN' if rotate else 'KEY_BACK_BTN')
+            assert scan_press(m,key)==([(d,0)] if closes else [],[]),(done,knob,rotate,key)
+        for key in ('KEY_BACK_BTN','KEY_FWD_BTN','KEY_PLAY'):
+            m,d=scan_end(done,knob,rotate); closes=knob=='1' and key==('KEY_FWD_BTN' if rotate else 'KEY_BACK_BTN')
+            assert held(m,key)==([(d,0)] if closes else [],[]),(done,knob,rotate,key)
+    passed()
+    # While it scans, every key is V2.3's: the knob's press still turns the screen off.
+    for knob in ('0','1'):
+        for key in ('KEY_POWER','KEY_FWD_BTN','KEY_PLAY'):
+            assert scan_press(scan_end(0,knob)[0],key)==([],['on_wm_keyup_fun']),(knob,key)
+        assert held(scan_end(0,knob)[0],'KEY_FWD_BTN')==([],['stock_keylong'])
+    passed()
+    # A held Power, and its release, are V2.3's (Shut Down?), and a dark screen's press wakes it.
+    for key,flag,value in (('KEY_POWER','g_power_longkey',1),('KEY_POWER','g_backlight_status',0)):
+        m,d=scan_end(2); m.byte(syms[flag],value); assert scan_press(m,key)==([],['on_wm_keyup_fun']),flag
+    assert held(scan_end(2)[0],'KEY_POWER')==([],['stock_keylong']); passed()
+    # The dialog closes: what was pressed before is dropped, what is pressed after is taken as ever. One closed
+    # while its scan ran (no end window) drops nothing.
+    for done in (3,0):
+        m,d=scan_end(done); m.now=50000
+        (cb,ctx),=[(b,c) for t,b,c in m.nodes[d]['handlers'] if t==O['EVT_WINDOW_CLOSE']]
+        m.call(address=cb,args=(ctx,m.event,0,0),gap=0); m.top=m.node('window','updatemusic_page')
+        for key in ('KEY_POWER','KEY_BACK_BTN','KEY_FWD_BTN','KEY_PLAY','KEY_VOLUMEUP'):
+            for at in (m.now,m.now-1400):
+                assert scan_press(m,key,at)==([],[] if done else ['on_wm_keyup_fun']),(done,key,at)
+            for at in (m.now+1,m.now-2001,m.now+10**8):  # the next press, an old event, weeks on
+                assert scan_press(m,key,at)==([],['on_wm_keyup_fun']),(done,key,at)
+        assert held(m,'KEY_FWD_BTN')==([],['stock_keylong'] if not done else [])
+    passed()
 def place(m,w,*g):
     for k,v in zip(('W_X','W_Y','W_W','W_H'),g): m.word(w+O[k],v)
 def wbox(m,w): return tuple(signed(m.get(w+O[k])) for k in ('W_X','W_Y','W_W','W_H'))

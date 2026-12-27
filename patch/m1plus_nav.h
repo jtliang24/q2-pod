@@ -21,6 +21,8 @@ int source_page(widget_t *top), source_empty(widget_t *top);
 int source_open_current(void);
 int knob_gate(void); /* m1plus_nav_back.c: Knob: Navigation, where ringnav may navigate */
 int quick_knob_key(unsigned key, int boot_guard); /* m1plus_nav_knob.inc's call */
+void scan_dialog_open(widget_t *win);             /* m1plus_nav_scan.c */
+int scan_end_key(const event_t *event, unsigned key);
 int xfade_knob_key(unsigned key,
                    int boot_guard); /* crossfade.c: Crossfade's and Night Shift's page, the same */
 void m1_qm_close(void); /* queue_menu.c qm_close: Previous and a tap outside close the menu */
