@@ -20706,6 +20706,48 @@ if is_m1plus:
             m.thread(start,end,S0=page,S5=page)
             assert (m.get(syms[kind]),m.ffmpeg,m.seen.count('toolsGetExternCover'))==want,(src,extern,out,m.ffmpeg,m.seen)
             assert (m.files.get(dst)==b'jpeg')==(want[0]==made and bool(m.ffmpeg)); passed()
+    # A card app's song with no cover URL, after one with: V2.3's thread run whole, from its loop's head to its sleep, on what
+    # app_coverinfo asks for, then Now Playing's own refresh. A streamed one ends with no cover (1), the last one's file
+    # gone; a card one is asked for as a local queue's song is: its own picture, the folder's, or a built-in cover.
+    class AppCoverMachine(CoverLockMachine):
+        MOCKS=CoverLockMachine.MOCKS+('printf@GLIBC_2.0','usleep@GLIBC_2.0')
+        def __init__(self,files={}):
+            super().__init__(files); self.fetched=[]; self.seen=[]; self.took=None
+            self.mock('strcmp@GLIBC_2.0','strcpy@GLIBC_2.0','strrchr@GLIBC_2.0','snprintf@GLIBC_2.0','system@GLIBC_2.0','widget_lookup','widget_destroy_children',
+                      'widget_load_image','widget_unload_image','image_base_set_image')
+            self.img=self.node('image','img_playcover',image='old'); self.page=self.node('window','playing_page',[self.img])
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'').split('@')[0]; a,b,c,d=[u.reg_read(r) for r in REGS]
+            if name=='curl_http_request':  # libcurl 7.73 as V2.3 has it: none:// is refused (3), and the file opened first is empty
+                url=self.text(a); self.fetched.append(url); good=url.startswith('http'); self.files[self.text(d)]=fits if good else b''
+                self.returns(1 if good else 0xffffffff,clobber=True)
+            elif name=='toolsGetExternCover' and self.text(a)=='/tmp/dlnadownpic.jpg':
+                self.files[self.text(b)]=fits; self.returns(1,clobber=True)
+            elif name=='toolsGetExternCover':
+                dst=self.text(b); super().hook(u,address,size,unused)
+                if self.took: self.files[dst]=fits
+            elif name=='toolsGetAlbumCover':
+                if self.found: self.files[self.text(b)]=fits
+                self.returns(self.found,clobber=True)
+            else: super().hook(u,address,size,unused)
+        def ask(self,cover,path,id='app:3:1',kind=4):
+            r=self.alloc(0x60)
+            for k,v in (('REC_TIDAL_ID',id),('REC_PATH',path),('REC_NAME','Two')): self.word(r+O[k],self.string(v))
+            for f in ('parsecover_finishflag','parsecover_screensaveflag','playcover_refresh'): self.byte(syms[f],0)
+            self.call(address=payload_syms['app_coverinfo'],args=(self.string(cover) if cover is not None else 0,self.string('Two'),kind,r),gap=0)
+            self.thread(0x4df63c,0x4df764,S1=0x750000,S3=0x750000,S4=0x74f5dc,S2=0x74f5f4)
+            self.nodes[self.img]['image']='old'; self.call(address=0x53c1d8,args=(self.page,0,0,0),gap=0)
+            return self.get(syms['playcover_type']),self.u.mem_read(syms['playcover_refresh'],1)[0],self.nodes[self.img]['image'],self.text(syms['savecover_path'])
+    URL,EXT='https://jf/c.jpg','/tmp/externpic.jpg'
+    for none in (None,''):
+        for path,found,files,want in (('',0,{},(1,1,'p_default','')),
+                (path:='/mnt/mmc/A/02 Two.mp3',1,{},(2,1,'file:///tmp/coverpic.jpg',path)),
+                (path,0,{'cover.jpg':fits},(3,1,'file://'+EXT,path)),(path,0,{},(4,1,'random_cover0',path))):
+            m=AppCoverMachine(files); m.extern='folder'; assert m.ask(URL,'')==(3,1,'file://'+EXT,'') and m.fetched==[URL] and EXT in m.files
+            m.found=found; m.files['/tmp/coverpic.jpg']=fits; got=m.ask(none,path)
+            assert got==want and not [u for u in m.fetched[1:] if u!='none://'],(path,found,files,got,m.fetched)
+            assert path or EXT not in m.files; passed()
+            assert m.ask(URL,path)==(3,1,'file://'+EXT,'') and m.fetched[-1]==URL; passed()  # and the next with a URL has its own
     # ff_run's child, run as MIPS: its address space is capped (setrlimit, o32 4075, RLIMIT_AS 6 on MIPS, soft and hard)
     # before exec, and each stage has one thread. Should the kernel refuse the cap, it ends as a failed exec does.
     class FfChildMachine(CoverLockMachine):
@@ -24045,7 +24087,7 @@ if 'usbmode_page_init' in HOOKS:
         assert all(p.endswith('.urls') for p,b in m.files.items() if b'ApiKey' in bytes(b))
         # V2.3's own Memory Playback save (its record handed to write_memory_to_file) and SyncLink's notice name the song alone.
         m.word(O['MCL_POS'],0); m.word(syms['memory_play'],1); m.byte(syms['syncLinkStatus'],1); told=[]
-        def tell(u,address,size,at): told.append(bytes(u.mem_read(at or u.reg_read(REGS[2]),0x600))); m.returns(1)
+        def tell(u,address,size,at): told.append(bytes(u.mem_read(at or u.reg_read(REGS[2]),0xd94 if at else 0xbb0))); m.returns(1)
         spies=[m.u.hook_add(UC_HOOK_CODE,tell,at,begin=f,end=f) for f,at in ((0x4e361c,0xa11268),(syms['responsePlayInfo'],0))]
         save=payload_syms['stock_savequeue_trampoline']; m.handlers.pop(save,None)
         was=m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,2); m.mock('get_playtimeandlength','toolsGetFileSize','strcpy@GLIBC_2.0')

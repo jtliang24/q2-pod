@@ -551,13 +551,15 @@ char *ringnav_tidal_url(char *dst, const char *src) {
 #define player_set_coverinfo ((int (*)(const char *, const char *, int))0x5212bcu)
 /* What differs on the M1 Plus, whose values are m1plus_tidal.h's: one stream thread fetches every
  * Tidal song; the register COVERINFO_CALL's record is in; a fetch in flight ended, an app's song
- * asked for, its URL with the player, and the starts a queue's load waits for. */
+ * asked for, its URL with the player, the starts a queue's load waits for, and the type an app's
+ * cover is asked for by (2, a URL). */
 #define STREAM_THREAD 1
 #define COVER_ROW "$s1"
 #define fetch_end() ((void)0)
 #define app_song(path) ((void)0)
 #define url_started(woken) (transposition = 1)
 #define starts_land() ((void)0)
+#define app_cover(cover, name, r) 2
 #include "m1plus_tidal.h"
 static struct {
     unsigned lock[16];     /* a zeroed pthread mutex, as td.lock */
@@ -833,7 +835,7 @@ static int app_track(void *r, const char *id) {
  * 320 px), not a Tidal image id (type 4: Tidal's server and session). */
 int app_coverinfo(const char *cover, const char *name, int type, void *r) {
     const char *id = r ? P(r, REC_TIDAL_ID) : 0;
-    if (id && tk_str_start_with(id, "app:")) type = 2;
+    if (id && tk_str_start_with(id, "app:")) type = app_cover(&cover, &name, r);
     return player_set_coverinfo(cover, name, type);
 }
 __asm__(".globl app_coverinfo_call\napp_coverinfo_call:\nmove $a3, " COVER_ROW

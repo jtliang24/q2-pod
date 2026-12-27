@@ -45,3 +45,23 @@ void tidal_url_started(int woken) {
     tidal_playurl(1);
     FLAG(MCL_CHANGED) = 1;
 }
+
+/* The cover an app's song r asks V2.3's thread (parseplaycover_thd) for, and its type. Its line's
+ * URL is 2's, the thread's download. With none, the thread passes an empty address over (0x4df77c),
+ * the last song's cover still up, so a song on the card is asked for as a local queue's is
+ * (0x4e067c: path, file name, 0), its own art or the placeholder a local song has, and a streamed
+ * one by an address libcurl refuses to parse: nothing is fetched, and the thread ends with the
+ * last cover's file removed, no cover (1) and its finish flag set. Not file:///, which libcurl
+ * opens: the empty download has the finder take another picture in /tmp. */
+int tidal_app_cover(const char **cover, const char **name, void *r) {
+    const char *path = P(r, REC_PATH);
+    if (*cover && **cover) return 2;
+    if (!path || !*path) {
+        *cover = "none://";
+        return 2;
+    }
+    const char *slash = strrchr(path, '/');
+    *cover = path;
+    *name = slash ? slash + 1 : path;
+    return 0;
+}

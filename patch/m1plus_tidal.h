@@ -8,6 +8,7 @@
 void tidal_fetch_end(void);
 void tidal_app_song(const char *path);
 void tidal_url_started(int woken);
+int tidal_app_cover(const char **cover, const char **name, void *r);
 
 /* stock's, at tools/m1plus.py APP_URL_CALLS (checked against the demo's symbols) */
 #undef mclSetPause
@@ -27,11 +28,13 @@ void tidal_url_started(int woken);
 #undef app_song
 #undef url_started
 #undef starts_land
+#undef app_cover
 #define STREAM_THREAD 0
 #define COVER_ROW "$s0"
 #define fetch_end() tidal_fetch_end()
 #define app_song(path) tidal_app_song(path)
 #define url_started(woken) tidal_url_started(woken)
+#define app_cover(cover, name, r) tidal_app_cover(cover, name, r)
 /* A queue loading waits for a URL already inside stock's start (100 to 300 ms), which would
  * otherwise land over the queue's first song; one still waiting drops itself (playback_loads). */
 #define starts_land() (pthread_mutex_lock(au.start), pthread_mutex_unlock(au.start))
