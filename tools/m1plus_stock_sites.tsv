@@ -80,6 +80,11 @@ demo	0x4ce0b4	0x4	on_wm_keylong_fun	`sb $3, -0x7728($2), forming g_power_longkey
 demo	0x4ce9dc	0x4	to_poweroptions	`sb $3, -0x773d($2)`, before 2nd of 2 calls to mclGetPlayStatus; patch/m1plus_offsets.inc BOOT_KEY_GUARD
 demo	0x4ceaa0	0x4	to_poweroptions	`lw $2, 0x0($4), forming sleep_time` (2nd of 2 such), before 2nd of 2 calls to navigator_to, after "poweroff_page"; tools/m1plus.py g_sleep_time
 demo	0x4ceb3c	0x4	on_wm_idle_status	the only call to mclAutoChange; tools/m1plus.py M1PLUS_PORTS
+demo	0x4ceda8	0x4	on_wm_idle_status	`lw $16, GOT[a page]` (1st of 3 such), before the only call to pthread_cancel; tools/m1plus.py TIDAL_OFFLINE
+demo	0x4cedb8	0x4	on_wm_idle_status	the load of $25 for the only call to pthread_cancel; tools/m1plus.py TIDAL_OFFLINE
+demo	0x4cedbc	0x4	on_wm_idle_status	the only call to pthread_cancel; tools/m1plus.py TIDAL_OFFLINE
+demo	0x4cedcc	0x4	on_wm_idle_status	the load of $25 for the only call to pthread_join; tools/m1plus.py CALL_SITES
+demo	0x4cedd0	0x4	on_wm_idle_status	the only call to pthread_join; tools/m1plus.py CALL_SITES
 demo	0x4cef78	0x4	on_wm_idle_status	`addiu $3, $zero, 0x65`, before 1st of 8 calls to main_loop, after "playing_page"; tools/m1plus.py main_loop_post_key_event
 demo	0x4cf1d4	0x4	on_wm_idle_status	`lw $25, GOT[navigator_to_with_context]` (70th of 89 such), before 2nd of 2 calls to navigator_to_with_context, after "msg_autoshutdown"; tools/m1plus.py LOW_BATTERY
 demo	0x4cf1d8	0x4	on_wm_idle_status	2nd of 2 calls to navigator_to_with_context, after "msg_autoshutdown"; tools/m1plus.py LOW_BATTERY
@@ -123,6 +128,7 @@ demo	0x4df1cc	0x4	parse_albumcovertask_thd	3rd of 3 calls to toolsGetAlbumCover,
 demo	0x4df6e8	0x4	parseplaycover_thd	the load of $25 for 1st of 4 calls to toolsGetExternCover, after "/tmp/airplaypic.png"; tools/m1plus.py ONLINE_COVER
 demo	0x4df6ec	0x4	parseplaycover_thd	1st of 4 calls to toolsGetExternCover, after "/tmp/airplaypic.png"; tools/m1plus.py ONLINE_COVER
 demo	0x4df75c	0x4	parseplaycover_thd	the only call to usleep, after "/tmp/airplaypic.png"; tools/m1plus.py CALL_SITES
+demo	0x4df77c	0x4	parseplaycover_thd	`beqz $2, -9 words` (3rd of 4 such), before the only call to printf, after "/tmp/airplaypic.png"; patch/m1plus_tidal.c tidal_app_cover
 demo	0x4df828	0x4	parseplaycover_thd	the load of $25 for 2nd of 4 calls to toolsGetExternCover, after "/tmp/externpic.jpg"; tools/m1plus.py CALL_SITES
 demo	0x4df82c	0x4	parseplaycover_thd	2nd of 4 calls to toolsGetExternCover, after "/tmp/externpic.jpg"; tools/m1plus.py CALL_SITES
 demo	0x4df858	0x4	parseplaycover_thd	`lw $4, GOT[a page]` (6th of 14 such), before 2nd of 6 calls to memset, after "/tmp/dlnadownpic.jpg"; tools/m1plus.py g_lastcover_url
@@ -134,12 +140,18 @@ demo	0x4dfa84	0x4	parseplaycover_thd	the load of $25 for 3rd of 4 calls to tools
 demo	0x4dfa94	0x4	parseplaycover_thd	3rd of 4 calls to toolsGetExternCover, after "btcode_ldacauto"; tools/m1plus.py PLAYER_COVER
 demo	0x4dfbc4	0x4	parseplaycover_thd	the load of $25 for 4th of 4 calls to toolsGetExternCover, after "/tmp/hifi_album.jpg"; tools/m1plus.py CALL_SITES
 demo	0x4dfbc8	0x4	parseplaycover_thd	4th of 4 calls to toolsGetExternCover, after "/tmp/hifi_album.jpg"; tools/m1plus.py CALL_SITES
+demo	0x4e067c	0x4	get_id3info	`move $6, $zero` (1st of 2 such), before 1st of 2 calls to setparsecover_info; patch/m1plus_tidal.c tidal_app_cover
 demo	0x4e07ac	0x4	get_id3info	the load of $25 for 1st of 2 calls to strcpy; tools/m1plus.py ID3_PATH
 demo	0x4e07b8	0x4	get_id3info	1st of 2 calls to strcpy; tools/m1plus.py ID3_PATH
-demo	0x4e08a4	0x4	get_id3info	`lw $4, 0x28($16)`, before 2nd of 2 calls to setparsecover_info; patch/m1plus_offsets.inc REC_COVER
+demo	0x4e0880	0x4	get_id3info	`nop`, the delay slot of the only call to a pointer; patch/m1plus_tidal.c tidal_answer
+demo	0x4e0898	0x4	get_id3info	`lw $25, GOT[setparsecover_info]` (24th of 31 such), before 2nd of 2 calls to setparsecover_info; tools/m1plus.py COVERINFO_CALL
+demo	0x4e08a4	0x4	get_id3info	`lw $4, 0x28($16)`, before 2nd of 2 calls to setparsecover_info; patch/m1plus_offsets.inc REC_COVER, tools/m1plus.py CALL_SITES
+demo	0x4e08a8	0x4	get_id3info	2nd of 2 calls to setparsecover_info; tools/m1plus.py COVERINFO_CALL
+demo	0x4e08ac	0x4	get_id3info	`nop`, the delay slot of 2nd of 2 calls to setparsecover_info; tools/m1plus.py CALL_SITES
 demo	0x4e0c9c	0x4	seek_starttime	the only call to player_playtime; tools/m1plus.py player_seek_start
 demo	0x4e1bd0	0x4	remove_file	the only call to snprintf, after "sync"; tools/m1plus.py FOLDER_RM
 demo	0x4e1bd4	0x4	remove_file	`addiu $6, $6, -0x878, forming "rm -rf "%s""`, the delay slot of the only call to snprintf, after "sync"; tools/m1plus.py FOLDER_RM
+demo	0x4e2ce8	0x4	save_start_player	`sb $18, 0x0($2), forming savestartbt`, before the only call to mclSetSavePlayStatus; patch/m1plus_tidal.c tidal_worker_end
 demo	0x4e3b80	0x4	memeory_startplayer	the load of $25 for the only call to get_sorted_playlist_music; tools/m1plus.py PLAYLIST_ORDER
 demo	0x4e4750	0x4	prev_music	the only call to seek_starttime; tools/m1plus.py player_seek_start
 demo	0x4e4d9c	0x4	delete_playqueue_file	`lw $25, GOT[deleteMusicFromMusicDb]` (6th of 17 such), before the only call to deleteMusicFromMusicDb; tools/m1plus.py PLAYLIST_DELETE
@@ -202,6 +214,8 @@ demo	0x4eecfc	0x4	loadLocalClassList	`lw $17, GOT[a page]` (2nd of 4 such), befo
 demo	0x4eee10	0x4	loadLocalClassList	the load of $25 for the only call to get_sorted_playlist_music; tools/m1plus.py PLAYLIST_ORDER
 demo	0x4eeff8	0x4	loadAlbumList	`ori $2, $zero, 0xff01`, before 2nd of 4 calls to memset; patch/m1plus_offsets.inc CLASS_ARTIST_ALBUMS
 demo	0x4ef424	0x4	createPlayListItem	`lw $2, 0x0($2)`; tools/m1plus.py createPlayListItem
+demo	0x4ef5f4	0x4	saveExternM3uFile	the load of $25 for 1st of 2 calls to snprintf; tools/m1plus.py M3U_NAME_CALL
+demo	0x4ef5f8	0x4	saveExternM3uFile	1st of 2 calls to snprintf; tools/m1plus.py M3U_NAME_CALL
 demo	0x4ef628	0x4	saveExternM3uFile	`lw $25, GOT[getMusicByPlayList]` (4th of 14 such), before the only call to getMusicByPlayList, after "%s/%s.m3u"; tools/m1plus.py PLAYLIST_EXPORT
 demo	0x4ef630	0x4	saveExternM3uFile	the only call to getMusicByPlayList, after "%s/%s.m3u"; tools/m1plus.py PLAYLIST_EXPORT
 demo	0x4efaf8	0x4	importPlayList	the load of $25 for the only call to toolsGetDirectoryM3u8, after "stSongInfo"; tools/m1plus.py M3U_DIR_CALL
@@ -222,17 +236,51 @@ demo	0x505e30	0x4	sub_505db0	the only call to sprintf; tools/m1plus.py CALL_SITE
 demo	0x505f20	0x4	sub_505eac	`addiu $16, $sp, 0x420`, before the only call to sprintf; tools/m1plus.py CALL_SITES
 demo	0x505f34	0x4	sub_505eac	the load of $25 for the only call to sprintf; tools/m1plus.py CALL_SITES
 demo	0x505f38	0x4	sub_505eac	the only call to sprintf; tools/m1plus.py CALL_SITES
+demo	0x508b48	0x4	dmr_serverstart	the load of $25 for the only call to networkGetIPAddr, after "www.shanling.com"; tools/m1plus.py CALL_SITES
+demo	0x508b5c	0x4	dmr_serverstart	`lw $25, GOT[dmrStartService]` (7th of 58 such), before the only call to dmrStartService, after "www.shanling.com"; tools/m1plus.py DLNA_START
+demo	0x508b60	0x4	dmr_serverstart	the only call to dmrStartService, after "www.shanling.com"; tools/m1plus.py DLNA_START
+demo	0x508b64	0x4	dmr_serverstart	`move $4, $16`, the delay slot of the only call to dmrStartService, after "www.shanling.com"; tools/m1plus.py CALL_SITES
+demo	0x508b68	0x4	dmr_serverstart	`addiu $2, $zero, 0x1` (1st of 3 such), before 2nd of 3 calls to networkGetConnectStatus, after "www.shanling.com"; tools/m1plus.py CALL_SITES
+demo	0x508b70	0x4	dmr_serverstart	`sw $2, 0x0($17), forming dmr_serverflag`, before 2nd of 3 calls to networkGetConnectStatus, after "www.shanling.com"; tools/m1plus.py CALL_SITES
 demo	0x509470	0x4	online_loadexlyric	the load of $25 for the only call to mclIsUtf8WithoutBOM, after "iconv -f unicodebig -t utf-8 "%s" > %s"; tools/m1plus.py mclIsUtf8WithoutBOM
 demo	0x50a890	0x68	online_lyricthd	`bnez $2, +7 words` (2nd of 3 such), before 1st of 2 calls to com163_obtainlyric, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
 demo	0x50a8b4	0x4	online_lyricthd	2nd of 2 calls to com163_obtainlyric, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
 demo	0x50a8bc	0x4	online_lyricthd	`addiu $3, $zero, 0x1`, after "/tmp/oslyric_%lu"; tools/m1plus.py LYRIC_SOURCES
 demo	0x50bee4	0x4	check_cpumem	`addiu $gp, $gp, -0x3990`; tools/m1plus.py DROP_CACHES
+demo	0x50c338	0x4	platform_init	`addiu $4, $zero, 0xf`, the delay slot of the only call to initMclModule, after "int"; tools/m1plus.py START_MUTE_CALL
 demo	0x50c4f4	0x4	platform_init	the load of $25 for the only call to btctl_create_daemon_thread, after "int"; tools/m1plus.py BT_INIT
 demo	0x50c4f8	0x4	platform_init	the only call to btctl_create_daemon_thread, after "int"; tools/m1plus.py BT_INIT
+demo	0x513f90	0x4	get_tidal_trackurl	`lw $16, GOT[a page]`, before the only call to pthread_cancel; patch/m1plus_tidal.c tidal_fetch_end
 demo	0x515d70	0x4	parseTidalPollAuthJson	`move $4, $16`, the delay slot of 1st of 2 calls to fseek; patch/m1plus_offsets.inc ID3_ALBUM
 demo	0x518590	0x4	tidalPlaylistDetailThd	`sb $3, 0x0($2), forming tidaldetail_thread_run`, after "/tmp/tidal_%u"; tools/m1plus.py TIDAL_PAGE_DONE
 demo	0x5194e8	0x4	tidalAlbumDetailThd	`sb $3, 0x0($2), forming tidaldetail_thread_run`, after "/tmp/tidal_%u"; tools/m1plus.py TIDAL_PAGE_DONE
-demo	0x51e260	0x4	tidal_trackurl_thread	the only call to mcl_tidalStartPlayer, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; patch/m1plus_offsets.inc TIDAL_ID_REG
+demo	0x51dd44	0x4	tidal_trackurl_thread	`addiu $sp, $sp, -0x1b18`; tools/m1plus.py TIDAL_START
+demo	0x51dda8	0x4	tidal_trackurl_thread	`sb $3, 0x0($9), forming onlinewait`, the delay slot of 1st of 11 calls to memset; tools/m1plus.py CALL_SITES
+demo	0x51ddc0	0x4	tidal_trackurl_thread	`lw $4, 0x4($19)`, the delay slot of the only call to atoi; patch/m1plus_offsets.inc REC_TIDAL_ID, tools/m1plus.py build
+demo	0x51df00	0x4	tidal_trackurl_thread	`lw $2, GOT[a page]` (2nd of 6 such), before the only call to tidalCheckIsUserFavorites, after "TRACK"; tools/m1plus.py CALL_SITES
+demo	0x51df04	0x4	tidal_trackurl_thread	the only call to tidalCheckIsUserFavorites, after "TRACK"; tools/m1plus.py CALL_SITES
+demo	0x51df08	0x4	tidal_trackurl_thread	`sw $2, 0x10($sp)`, the delay slot of the only call to tidalCheckIsUserFavorites, after "TRACK"; tools/m1plus.py CALL_SITES
+demo	0x51e08c	0x4	tidal_trackurl_thread	`addiu $22, $sp, 0x1828`, before 5th of 5 calls to snprintf, after "X-Tidal-SessionId:%s"; tools/m1plus.py TIDAL_START
+demo	0x51e098	0x4	tidal_trackurl_thread	`addiu $6, $6, 0x4f28, forming "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"` (3rd of 3 such), before 5th of 5 calls to snprintf, after "X-Tidal-SessionId:%s"; tools/m1plus.py CALL_SITES
+demo	0x51e11c	0x4	tidal_trackurl_thread	`addiu $4, $sp, 0x1a68`, before 3rd of 3 calls to sprintf, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e248	0x4	tidal_trackurl_thread	the load of $25 for 2nd of 3 calls to strcpy, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e24c	0x4	tidal_trackurl_thread	`move $5, $16` (2nd of 2 such), before 2nd of 3 calls to strcpy, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e250	0x4	tidal_trackurl_thread	2nd of 3 calls to strcpy, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e254	0x4	tidal_trackurl_thread	`lw $4, 0xc($19)`, the delay slot of 2nd of 3 calls to strcpy, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e25c	0x4	tidal_trackurl_thread	the load of $25 for the only call to mcl_tidalStartPlayer, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; patch/m1plus_tidal.c tidal_url_started, tools/m1plus.py CALL_SITES
+demo	0x51e260	0x4	tidal_trackurl_thread	the only call to mcl_tidalStartPlayer, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py TIDAL_START
+demo	0x51e264	0x4	tidal_trackurl_thread	`move $4, $16`, the delay slot of the only call to mcl_tidalStartPlayer, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e2e4	0x4	tidal_trackurl_thread	the load of $25 for the only call to tidal_playurl, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e2e8	0x4	tidal_trackurl_thread	the only call to tidal_playurl, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e2ec	0x4	tidal_trackurl_thread	`sb $2, 0x0($21), forming autochange_refresh`, the delay slot of the only call to tidal_playurl, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e2f0	0x4	tidal_trackurl_thread	`lw $gp, 0x20($sp)` (49th of 69 such), before the only call to mclSetPause, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e2f4	0x4	tidal_trackurl_thread	`lw $2, GOT[a page]` (5th of 6 such), before the only call to mclSetPause, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e304	0x4	tidal_trackurl_thread	the load of $25 for the only call to mclSetPause, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e314	0x4	tidal_trackurl_thread	`lw $2, GOT[a page]` (6th of 6 such), after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e318	0x4	tidal_trackurl_thread	`sb $zero, 0x0($20)`, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e31c	0x4	tidal_trackurl_thread	`sw $zero, 0x0($2), forming playurl_id`, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
+demo	0x51e320	0x4	tidal_trackurl_thread	`move $2, $zero`, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; patch/m1plus_offsets.inc TIDAL_ALL_RET, tools/m1plus.py TIDAL_WORKER_CALLS, tools/m1plus.py CALL_SITES
+demo	0x51e324	0x4	tidal_trackurl_thread	`lw $16, 0x1af0($sp)`, after "http://api.tidal.com/v1/tracks/%lld/playbackinfopostpaywall?playbackmode=STREAM&assetpresentation=FULL&audioquality=%s"; tools/m1plus.py CALL_SITES
 demo	0x51e4f0	0x4	tidal_trackurl_thread	the load of $25 for 3rd of 3 calls to strcpy, after "urls"; tools/m1plus.py TIDAL_URL_COPY
 demo	0x51e4fc	0x4	tidal_trackurl_thread	3rd of 3 calls to strcpy, after "urls"; tools/m1plus.py TIDAL_URL_COPY
 demo	0x51e500	0x4	tidal_trackurl_thread	`sb $zero, 0x1028($sp)`, the delay slot of 3rd of 3 calls to strcpy, after "urls"; tools/m1plus.py CALL_SITES
@@ -422,6 +470,7 @@ demo	0x5d3cdc	0x4	sub_5d3bb0	`addiu $6, $zero, 0x600` (2nd of 3 such), before 3r
 demo	0x5d3cec	0x4	sub_5d3bb0	`addiu $7, $17, 0x37b8` (2nd of 2 such), before the only call to sprintf, after "GB18030"; tools/m1plus.py CALL_SITES
 demo	0x5d3d04	0x4	sub_5d3bb0	the load of $25 for the only call to sprintf, after "GB18030"; tools/m1plus.py CALL_SITES
 demo	0x5d3d08	0x4	sub_5d3bb0	the only call to sprintf, after "GB18030"; tools/m1plus.py CALL_SITES
+demo	0x5d4370	0x4	initMclModule	`sw $10, -0xc94($17)`; tools/m1plus.py START_MUTE_CALL
 demo	0x5d4828	0x4	mclLoadPlayList	`sltu $2, $17, $2`; tools/m1plus.py SHUFFLE_FILL
 demo	0x5d482c	0x4	mclLoadPlayList	`bnez $2, +9 words`; tools/m1plus.py SHUFFLE_FILL
 demo	0x5d4864	0x4	mclLoadPlayList	`b -18 words`; tools/m1plus.py CALL_SITES
@@ -431,6 +480,7 @@ demo	0x5d4b24	0x4	mclGetLyricSize	`lw $4, -0xdac($2)`, the delay slot of the onl
 demo	0x5d669c	0x4	mclUsbAudioSetVol	the only call to snd_ctl_open, after "{mcl-softvolflag\1}"; patch/m1plus_offsets.inc USB_MIXER
 demo	0x5d70c8	0x4	mcl_send_play_url	3rd of 4 calls to mclSetMute, after "killall -9 hciplayer"; tools/m1plus.py START_MUTE_CALL
 demo	0x5d70e0	0x4	mcl_send_play_url	3rd of 3 calls to usleep, after "killall -9 hciplayer"; tools/m1plus.py START_SLEEP_CALL
+demo	0x5d7134	0x4	mcl_send_play_url	4th of 4 calls to mclSetMute, after "{set-songurl\%s|ss=%d|%d|%d|%d|%d|90}"; tools/m1plus.py START_MUTE_CALL
 demo	0x5d8074	0x4	mclNextSong	the only call to mcl_shuffle_pick, after "{mcl-orderstop\null}"; tools/m1plus.py SHUFFLE_CALL
 demo	0x5da3bc	0x4	networkGetConnectName	the only call to sub_5d8ecc; tools/m1plus.py WIFI_NAME_CALLS
 demo	0x5daf7c	0x4	networkGetWifiResult	1st of 2 calls to a pointer, after "/tmp/scan_result"; tools/m1plus.py WIFI_NAME_CALLS
