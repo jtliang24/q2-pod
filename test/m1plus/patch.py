@@ -23166,6 +23166,20 @@ if 'usbmode_page_init' in HOOKS:
     m.answer('ok','','',[('field','setname','Name','New one','ctx','New one')])
     assert m.requests[-1]==('setname','ctx','New one') and m.labels()==['Soulseek','Name','New one'],(m.requests[-1],m.labels())
     assert m.files['/tmp/q2-soulseek.open'].endswith(b'\n') and m.files['/tmp/q2-soulseek.open'][:-1].isdigit(); passed()
+    if is_m1plus:  # a tap on the filled box ends in a blur, whose unchanged value must not send it; Done sends it once
+        def box(m,kind,text):
+            edit=m.find('edit'); m.nodes[edit]['text']=text
+            f,ctx=m.handler(edit,O[kind]); assert m.call(address=f,args=(ctx,m.event,0,0),event_type=O[kind],gap=0,count=5_000_000)==0
+        def sent(m): return [r for r in m.requests if r[0]=='setname']
+        m=SlskMachine(); m.handlers[syms['widget_set_prop_str']]='widget_set_prop_str'; m.open(); m.worker(); m.advance(500); m.answer('ok','refresh','',FIELD)
+        m.pick(0); box(m,'EVT_VALUE_CHANGED','Old'); m.advance(0,clear=False)
+        assert not sent(m) and m.find('edit'),(sent(m),'an unchanged value was sent')
+        box(m,'EVT_IM_ACTION','Old'); box(m,'EVT_VALUE_CHANGED','Old'); m.advance(0,clear=False)
+        m.answer('ok','','',FIELD); assert sent(m)==[('setname','ctx','Old')],sent(m)
+        m.pick(0); box(m,'EVT_VALUE_CHANGED',''); m.advance(0,clear=False)  # cleared: the box closes, nothing sent
+        assert not m.find('edit') and len(sent(m))==1,sent(m)
+        m.pick(0); box(m,'EVT_VALUE_CHANGED','New'); m.advance(0,clear=False)  # a changed value, as the Q2 sends it
+        m.answer('ok','','',FIELD); assert sent(m)[1:]==[('setname','ctx','New')],sent(m); passed()
     # Its .places (caps word places): each line's place into the resume ring, a path off the card passed over, the file gone.
     m.files['/tmp/q2-soulseek.places']=bytearray(b'95\t/mnt/mmc/Podcasts/a.mp3\r\nx\t/mnt/mmc/b.mp3\n70\t/etc/c.mp3\n'); m.now+=1000
     m.call(address=payload_syms['addon_poll'],args=(0,0,0,0),gap=0,count=20_000_000,clear=False)
@@ -31568,6 +31582,22 @@ if is_m1plus:
         for text in ('',wrong): assert close(text) and read()==value,text  # shown again
         # Done takes the value once: the blur that follows finds it unchanged. One out of range goes to its limit.
         assert close(over) and read()==limit and close(new) and read()==float(new) and not close(new),new
+    passed()
+
+# The same blur in the edits whose Done acts on an unchanged text (peq_ui.c edit_unchanged): EQ's Rename and a card
+# app's filled box (below, with its field rows). The blur's event is ignored for the text the edit opened with; Done's
+# passes.
+if is_m1plus:
+    PRESETS,NAMING,UI_DESTINATION=2,11,UI_DRAFT+3*992+4  # its enum; past draft, candidate, named and names
+    for kind,text,left in (('EVT_VALUE_CHANGED','Night',False),('EVT_IM_ACTION','Night',True),('EVT_VALUE_CHANGED','Night 2',True)):
+        m=EditMachine(); m.mock('list_view_create'); m.handlers[syms['widget_set_prop_str']]='widget_set_prop_str'
+        m.top=m.node('window','eq_page',[]); m.word(ui_at,m.top); m.word(ui_at+UI_SCREEN,NAMING)
+        m.word(ui_at+UI_TAB,ADVANCED); m.u.mem_write(ui_at+UI_DESTINATION,b'/mnt/data/peq-presets/Night.peq\0')
+        m.call(address=peq_local['render'],args=(0,0,0,0),gap=0); edit=m.get(ui_at+8)
+        assert m.nodes[edit]['text']=='Night',m.nodes[edit]['text']
+        m.nodes[edit]['text']=text
+        f,ctx=next((f,c) for t,f,c in m.nodes[edit]['handlers'] if t==O[kind]); m.call(address=f,args=(ctx,m.event,0,0),event_type=O[kind],gap=0)
+        assert m.get(ui_at+UI_SCREEN)==(PRESETS if left else NAMING),(kind,text,m.get(ui_at+UI_SCREEN))
     passed()
 
 # EQ per Output (headset.c eq_output_key): what plays names the output; nothing is asked while the

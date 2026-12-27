@@ -1081,6 +1081,9 @@ int station_fav(void), station_faved(void);
  * keyboard is up. */
 #define EDIT_NAME "q2_edit"
 widget_t *edit_create(widget_t *item);
+#if M1PLUS
+int edit_unchanged(widget_t *edit, event_t *event);
+#endif
 void t9_box(widget_t *page, widget_t *edit,
             const char *tips);        /* classic_pages.c: a search box and its hint */
 const char *output_device(char *vol); /* output_volume.c */

@@ -487,9 +487,23 @@ static int typed(void *ctx, event_t *event) {
     return 0;
 }
 
+#if M1PLUS
+/* V2.3 sends EVT_VALUE_CHANGED at every blur (0x630984), the Q2's stock only for a changed text,
+ * and a tap on an edit ends in one. Whether event is that one with the text still the one the edit
+ * opened with (its _opened prop; none, empty). Done's EVT_IM_ACTION always passes. */
+int edit_unchanged(widget_t *edit, event_t *event) {
+    char s[256];
+    return I(event, EVENT_TYPE) == EVT_VALUE_CHANGED && !widget_get_text_utf8(edit, s, sizeof s) &&
+           !strcmp(s, widget_get_prop_str(edit, "_opened", ""));
+}
+#endif
+
 /* The rename edit's Done (EVT_IM_ACTION, and EVT_VALUE_CHANGED, which stock sends only for a
  * changed text) renames, once: Done sends both. */
 static int named(void *ctx, event_t *event) {
+#if M1PLUS
+    if (ui.edit && edit_unchanged(ui.edit, event)) return 0;
+#endif
     if (ui.edit && ui.screen == NAMING) action((void *)(long)NAMED, 0);
     return 0;
 }
@@ -1413,6 +1427,9 @@ static void edit_open(void) {
          * it, at the end (0x62afd8). Stock's focus otherwise selects it all (an idle,
          * 0x6263a0), so a key replaced the name. Done confirms an unchanged name too. */
         widget_set_prop_int(ui.edit, "select_none_when_focused", 1);
+#if M1PLUS
+        widget_set_prop_str(ui.edit, "_opened", s);
+#endif
         widget_on(ui.edit, EVT_IM_ACTION, named, 0);
         widget_set_focused(ui.edit, 1);
     }

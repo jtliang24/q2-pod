@@ -3035,6 +3035,9 @@ static int clicked(void *ctx, event_t *event) {
  * silently. */
 static int searched(void *ctx, event_t *event) {
     char t[256] = "";
+#if M1PLUS /* a tap on a filled box must not send it */
+    if (edit_unchanged(pg.edit, event)) return 0;
+#endif
     if (widget_get_text_utf8(pg.edit, t, sizeof t)) t[0] = 0;
     if (strlen(t) >= sizeof pg.term) { /* none of it goes: the box closes, the level stays */
         memset(t, 0, sizeof t);
@@ -3112,6 +3115,9 @@ static void search_box(int field) {
     if (field) widget_set_prop_int(pg.edit, "_ringnav_letters", 1);
     t9_box(pg.page, pg.edit, field ? cell(field - 1, 2) : app()->tips);
     if (field && cell(field - 1, 5)[0]) widget_set_text_utf8(pg.edit, cell(field - 1, 5));
+#if M1PLUS /* the reply's rows can change under the box: its own copy */
+    if (field) widget_set_prop_str(pg.edit, "_opened", cell(field - 1, 5));
+#endif
     widget_on(pg.edit, EVT_VALUE_CHANGED, searched, 0);
     widget_on(pg.edit, EVT_IM_ACTION, searched, 0);
     widget_on(pg.edit, EVT_BLUR, search_left, 0);
