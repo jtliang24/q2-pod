@@ -38,7 +38,11 @@ static void worker_end(void) {
 /* The Tidal or HiFi Music worker still fetching ends, as get_tidal_trackurl ends it before it
  * creates the next (0x513f90): cancelled, joined, its handle cleared, and onlinewait with it. It is
  * detached, so the join returns at once. Its start can't come after this: stock's (0x5d6d08) sleeps
- * and sends, both cancellation points. Never called under a lock (td.lock, au.lock, au.start).
+ * and sends, both cancellation points. On the jacks it mutes them before that, and takes the start
+ * seek, so tidal_play asks whether the song is wanted right before it. A cancel in the
+ * few instructions between is left: the lock can't be held over a sleep, and the next song, whose
+ * own start mutes and unmutes, is not playing yet. Never called under a lock (td.lock, au.lock,
+ * au.start).
  * on_wm_idle_status's stop with Wi-Fi gone ends it here too (TIDAL_OFFLINE): stock's kept the dead
  * handle, for the next start to cancel again. */
 void tidal_fetch_end(void) {
@@ -89,14 +93,16 @@ static void worker_done(void) {
 }
 
 /* And its end, once its song has started: the queue may advance (tidal_playurl), a start that was
- * to stay paused pauses, and the worker is over. mclSetPause sends, so it is outside the lock, with
- * the worker still there to be cancelled. */
+ * to stay paused pauses, and the worker is over. The flag is taken under the lock, as the next
+ * start sets it once its own worker is made (0x4e2ce8). mclSetPause sends, so it is outside the
+ * lock, with the worker still there to be cancelled. */
 void tidal_worker_end(void) {
     pthread_mutex_lock(tidal_worker.lock);
-    int on = wanted();
+    int on = wanted(), pause = on && savestartbt;
     if (on) tidal_playurl(1);
+    if (pause) savestartbt = 0;
     pthread_mutex_unlock(tidal_worker.lock);
-    if (on && savestartbt) savestartbt = 0, mclSetPause();
+    if (pause) mclSetPause();
     worker_done();
 }
 
@@ -178,8 +184,8 @@ static void request_id(const char *request, char out[21]) {
 int tidal_answer(const char *url, const char *request, const char *reply) {
     char id[21];
     request_id(request, id);
-    /* Download All's answer stays one with no id read, which tidal_play would take for HiFi's */
-    int past = !tidal_wanted() || tidal_play(url, *id || tidal_asked() ? id : 0, reply);
+    /* "" with no id read, never 0, which is HiFi Music's: its worker isn't one of these */
+    int past = !tidal_wanted() || tidal_play(url, id, reply);
     if (past) worker_done();
     return past;
 }

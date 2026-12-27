@@ -439,7 +439,8 @@ the song is asked for, not by the worker. The stop with Wi-Fi gone clears `playu
 A played Tidal song is kept on the card as on the Q2 ([Tidal cache](internals.md#tidal-cache)). The worker's call of the
 player (`0x51e260`, `TIDAL_START`) goes to `tidal_worker_play`, which passes the id in the worker's own request
 (`/tracks/<id>/`), so the file is the song its URL is of whatever its queue row holds by then; without a whole id the song
-only streams. A worker whose song is no longer wanted starts and saves nothing. V2.3's other caller (`0x50142c`), HiFi
+only streams. A worker whose song is no longer wanted starts and saves nothing: `tidal_play` looks last right
+before V2.3's start, which mutes the jacks and takes the start seek ahead of its first cancellation point. V2.3's other caller (`0x50142c`), HiFi
 Music's, goes through `tidal_start` with no id, and its songs aren't kept. The
 store pages' knob rows are in (`m1plus_contexts.inc`), unchecked without an account.
 

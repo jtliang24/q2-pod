@@ -31575,7 +31575,8 @@ if is_m1plus:
     class TidalWorkerMachine(QueueMachine):
         budget=3_000_000
         # Every one of these but the last line ends a cancelled thread, as glibc's do.
-        POINTS={'httpRequest','fopen','fread','usleep','mclSetPause','start'}
+        POINTS={'httpRequest','fopen','fread','usleep','mclSetPause','start','send'}
+        SEEK,STARTED,DAC=0xa0f334,0xa0f2fd,0xa0f368  # demo's start seek, player running byte and /dev/shanling_dac
         MOCKS=('httpRequest','mclSetPause','mclGetPlayPos','networkGetConnectStatus','mclStop','get_id3info','notifyPlayStatus','sendBtHeadsetPlayStatus',
                'notifyPlayInfo','sendBtHeadsetPlayInfo','notifyRefreshLyric','reset_repeatinfo','cJSON_Parse','cJSON_GetObjectItem','cJSON_GetArrayItem',
                'cJSON_GetArraySize','cJSON_Delete','toolsBase64Decode','curl_slist_append','curl_slist_free_all','memset','memcpy','strcpy','strcmp','strlen','strstr',
@@ -31599,17 +31600,28 @@ if is_m1plus:
                 self.word(r+O['REC_PATH'],self.alloc(0x400))
             self.cap=self.alloc(64); self.mock('reset_poweroptions_timer')
             self.rows=rows; self.word(syms['tidalStreamingLevelNext'],2); self.word(O['MCL_TYPE'],0xf1)
-            self.step=0; self.pcs={}; self.act=None; self.whole=False; self.kept=[]; self.dir=[]; self.loads=[]; self.unlocked=[]; self.u.hook_add(UC_HOOK_CODE,self.stepped,begin=0x51dd38,end=TW_END)
+            self.step=0; self.pcs={}; self.trail=[]; self.act=None; self.whole=False; self.kept=[]; self.dir=[]; self.loads=[]; self.unlocked=[]; self.u.hook_add(UC_HOOK_CODE,self.stepped,begin=0x51dd38,end=TW_END)
             if patched:
                 names=[n for n in payload_syms if n.startswith('tidal_') or n in ('cached','card_room','headset_manual','wanted','request_id')]
                 for f in {payload_syms[n] for n in names if BASE<=payload_syms[n]<SCRATCH}:
                     self.u.hook_add(UC_HOOK_CODE,self.stepped,begin=f,end=min(x for x in payload_syms.values() if x>f)-1)
+                # tidal.c started, by its call of the start (go)
+                f=payload_syms['tidal_play']; self.go=next(a for a in range(f,f+0x1000,4) if self.get(a)==jal(self.start_at))
+                self.u.hook_add(UC_HOOK_CODE,self.stepped,begin=self.go-0x20,end=self.go+0x10)
+        def real_start(self,running):
+            """V2.3's own start (0x5d714c, 0x5d6d08) from here on, on the jacks (way 0) of type 0xf (platform_init's, 0x50c338),
+            the player idle or running: the ioctl kept in mutes, the command sent in starts."""
+            self.mutes=[]
+            for a in (self.start_at,syms['mclSetMute']): self.handlers.pop(a,None)
+            for n in ('ioctl','send','strchr'): self.handlers[next(syms[s] for s in syms if s.split('@')[0]==n)]='tw:'+n
+            for a in (0x5d1c48,syms['mclLoadExLyric']): self.handlers[a]='tw:sent'  # what follows the send
+            self.word(0xa0f36c,0xf); self.word(OUTPUT_WAY,0); self.word(self.DAC,5); self.word(0xa0f35c,6); self.word(self.SEEK,0xffffffff); self.byte(self.STARTED,running)
         def stepped(self,u,address,size,_):
             """An instruction of the worker's own: the act's turn, where a thread could be interrupted."""
             if self.me!=TW_A: return
             before=self.get(address-4)>>26; slot=before in (1,2,3,4,5,6,7,0x14,0x15,0x16,0x17) or before==0 and self.get(address-4)&0x3e==8
             if slot or payload_syms.get('tidal_worker') in self.held or self.held and self.whole: return  # a delay slot is one with its branch
-            self.pcs[address]=1
+            self.pcs[address]=1; self.trail.append(address)
             if not self.held and address not in self.unlocked: self.unlocked.append(address)
             if self.act and address==self.step:
                 act,self.act=self.act,None; self.me=TW_UI; act(self); self.me=TW_A
@@ -31628,7 +31640,7 @@ if is_m1plus:
             if name in self.POINTS:
                 assert self.me not in self.held.values(),(name,'a cancellation point under a lock')
                 if self.me in self.cancelled: self.dead=True; u.reg_write(UC_MIPS_REG_PC,0x1000000); return u.emu_stop()
-            quiet={'memset','memcpy','strcpy','strcmp','strlen','strstr','malloc','free','snprintf','sprintf','printf','pthread_self','pthread_mutex_lock','pthread_mutex_unlock','atoi','atoll','deque_at'}
+            quiet={'memset','memcpy','strcpy','strcmp','strlen','strstr','strchr','malloc','free','snprintf','sprintf','printf','pthread_self','pthread_mutex_lock','pthread_mutex_unlock','atoi','atoll','deque_at'}
             keeps={'mkdir','statfs','deque_size','opendir','readdir','closedir'}  # the song's copy, not the worker's
             if name in keeps or name=='pthread_create' and c==payload_syms['download'] or name=='pthread_detach' and a==0x999000: pass
             elif name not in quiet and not name.startswith(('cJSON','curl')): self.log.append((name,self.text(a) if name=='start' else a if name in ('pthread_cancel','pthread_join','pthread_detach') else None))
@@ -31677,6 +31689,9 @@ if is_m1plus:
             elif name=='readdir' and self.dir: ret=self.dirent=getattr(self,'dirent',0) or self.alloc(0x120); u.mem_write(ret+11,self.dir.pop(0).encode()+b'\0')
             elif name=='statfs': self.word(b+4,4096); self.word(b+28,1<<20)
             elif name=='start': self.starts.append((self.me,self.text(a)))
+            elif name=='ioctl': assert (a,b)==(5,0xc0044d1f); self.mutes.append((self.me,self.get(c)))
+            elif name=='strchr': assert bytes([b]) not in self.raw(a)  # no } in these
+            elif name=='send': self.starts.append((self.me,re.match(r'\{set-(?:song|next)url\\(.*?)\|ss=',self.text(b))[1]))
             elif name=='mclGetPlayPos': ret=self.get(O['MCL_POS'])
             self.returns(ret,clobber=True)
         def item(self,v):
@@ -31692,8 +31707,14 @@ if is_m1plus:
             self.word(O['MCL_POS'],pos); f=HOOKS['get_tidal_trackurl'][0]
             return self.nested_call(f,(0,0,0,0)) if self.running else self.call(address=f,args=(0,0,0,0),gap=0,clear=False)
         running=False
+        def looked(self):
+            """The instructions from the last look at whether the song is still wanted (tidal_wanted's return) to the start's call:
+            the few no lock can cover."""
+            go=self.trail.index(self.go); w=payload_syms['tidal_wanted']; end=min(x for x in payload_syms.values() if x>w)
+            return self.trail[max(i for i in range(go) if w<=self.trail[i]<end)+1:go+1]
         def work(self,me,at=0,act=None):
             """Thread me's worker run to its end or its death, act done as it reaches the instruction at."""
+            self.trail=[]
             f,row=self.made[(TW_A,TW_B).index(me)]; assert f in (O['TIDAL_WORKER'],payload_syms.get('tidal_ask_thread'))
             self.me=me; self.step=at; self.act=act; self.dead=False; self.running=True; self.held={}
             for r,v in ((UC_MIPS_REG_SP,0x7000f000),(UC_MIPS_REG_RA,0x1000000),(UC_MIPS_REG_T9,f),(UC_MIPS_REG_A0,row)): self.u.reg_write(r,v)
@@ -31726,6 +31747,10 @@ if is_m1plus:
             m=tidal_run(patched,url,paused); assert m.work(TW_A); runs.append(([c for c in m.log if url or c[0]!='start'],m.state(),m.text(m.get(m.rows[0]+O['REC_PATH'])),m.flag('savestartbt'),[u.replace('http:','https:') for u in m.asked]))
             assert m.state()==(0,0,1,1)
         assert runs[0]==runs[1],runs; passed()
+    # Its start is V2.3's: the jacks muted and the start seek taken before its first cancellation point, the sleep.
+    for running in (0,1):
+        m=tidal_run(); m.real_start(running); m.word(m.SEEK,77); assert m.work(TW_A) and m.mutes==[(TW_A,1)] and m.starts==[(TW_A,m.urls['12345'])] and m.get(m.SEEK)==0xffffffff,(m.mutes,m.starts)
+    passed()
     # Something else asked for at each of its steps: the queue's next song, a card app's song (or its queue), Wi-Fi gone.
     def freed(m):
         m.rowpath=m.get(m.rows[0]+O['REC_PATH']); m.u.mem_write(m.rowpath,b'\xaa'*0x400)  # its queue's row, gone with the queue
@@ -31735,15 +31760,18 @@ if is_m1plus:
     def app_song(m): freed(m); m.nested_call(payload_syms['tidal_fetch_end'],(0,0,0,0))
     def late_worker(act,ask=False):
         m=tidal_run(ask=ask); assert m.work(TW_A); bad={}; seen=set(); steps=list(m.unlocked if act is whole_song else m.pcs)
-        for n,at in enumerate(steps):
+        last=[] if ask else m.looked(); assert ask or len(last)<=12,[hex(a) for a in last]
+        def out(m): return m.state(),len(m.starts),m.log.count(('mclSetPause',None)),m.job() if m.whole else 0,len(m.mutes),m.get(m.SEEK),m.flag('savestartbt')
+        for n,at in enumerate(a for a in steps if a not in last):
+            m.real_start(n%2); m.byte(syms['savestartbt'],0)
             m.log=[]; m.starts=[]; m.made=[]; m.cancelled=set(); m.json=[None]; m.next=m.mark if hasattr(m,'mark') else m.next; m.mark=m.next; m.next_free=m.heap; m.replies={}
             m.u.mem_write(m.get(m.rows[0]+O['REC_PATH']),bytes(0x400)); m.byte(syms['isFav_playing'],0); m.word(syms['tidalStreamingLevelNow'],0); m.word(syms['playurl_id'],0); m.byte(syms['onlinewait'],0); m.u.mem_write(payload_syms['td'],bytes(3308)); m.ask() if ask else m.pick()
             m.whole=act is whole_song
-            def now(m): act(m); m.was=m.state(),len(m.starts),m.log.count(('mclSetPause',None)),m.job() if m.whole else 0
+            def now(m): act(m); m.word(m.SEEK,77); m.byte(syms['savestartbt'],1); m.was=out(m)  # and the next start's own seek and pause, its to take
             m.was=None; m.work(TW_A,at,now); assert m.was,hex(at)
             if m.was[0][0]==0 and TW_A not in m.cancelled: continue  # it was over already
             assert not m.whole or m.starts[-1]==(TW_B,m.urls['67890']) and m.was[3]==('67890',m.urls['67890'],'/mnt/mmc/.tidal/67890-2 Artist - Song 67890.flac',True),(hex(at),m.starts,m.was)
-            got=m.state(),len(m.starts),m.log.count(('mclSetPause',None)),m.job() if m.whole else 0; path=bytes(m.u.mem_read(m.rowpath,0x400))==b'\xaa'*0x400
+            got=out(m); path=bytes(m.u.mem_read(m.rowpath,0x400))==b'\xaa'*0x400
             if (got,path)!=(m.was,True): bad[at]=(m.was,got,path)
             seen.add(m.dead)
             if act is same_song: assert m.work(TW_B) and m.starts==[(TW_B,m.urls['12345'])] and m.state()==(0,0,1,1),(hex(at),m.starts)

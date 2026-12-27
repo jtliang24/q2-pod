@@ -380,16 +380,17 @@ void tidal_clear(void) {
     pthread_mutex_unlock(td.lock);
 }
 
-/* The player started on url, unless the song is Download All's, which is only saved; whether it
- * is. */
-static int started(const char *url, int all) {
-    if (!all) stock_tidal_trampoline(url);
-    return all;
+/* The player started on url, unless the song is Download All's, which is only saved, or another has
+ * been asked for since (song_wanted; HiFi Music's, id 0, can't tell); whether it wasn't. */
+static int started(const char *url, int past) {
+    if (!past) stock_tidal_trampoline(url);
+    return past;
 }
 
 /* The stream thread's answer for the song id: url, or "" for none, as the build has it call here
  * even then (TIDAL_NO_URL). Returns 1 for a song Download All asked for (tidal_poll), which
- * tidal_start keeps from the thread's ending; reply is the thread's first reply's file. */
+ * tidal_start keeps from the thread's ending, and for one no longer wanted (the M1's); reply is the
+ * thread's first reply's file. */
 int tidal_play(const char *url, const char *id, const char *reply) {
     char ext[8], key[64], name[256], path[sizeof td.path];
     pthread_mutex_lock(td.lock);
@@ -410,6 +411,7 @@ int tidal_play(const char *url, const char *id, const char *reply) {
     /* no URL: nothing to start, as stock, which made no call; or Download All's no longer */
     if (!url || !*url || all != mine) return all;
     if (!all) {
+        if (id && !song_wanted()) return 1; /* an ask ended since tidal_answer looked, too */
         headset_manual();
         /* another track: cancels the download of the one before */
         if (!id || strcmp(id, td.id)) next_song();
@@ -417,14 +419,14 @@ int tidal_play(const char *url, const char *id, const char *reply) {
     int level = I(tidalStreamingLevelNow, 0);
     if (!id || !*id || strstr(id, "/") || strlen(id) > 40 || !tidal_ext(url, ext, sizeof ext)) {
         if (all) td.tried = 1;
-        return started(url, all);
+        return started(url, all || (id && !song_wanted()));
     }
     /* AAC comes in an .mp4, which stock's file lists skip: kept as .m4a, so Tidal Downloads lists
      * it. */
     if (!strcmp(ext, ".mp4")) memcpy(ext, ".m4a", 5);
     /* Keyed by quality too, so a higher Streaming quality never gets a lower one's copy. */
     tk_snprintf(key, sizeof key, "%s-%d", id, level);
-    if (cached(key, ext, path, sizeof path)) return started(path, all);
+    if (cached(key, ext, path, sizeof path)) return started(path, all || !song_wanted());
     /* One download at a time: while a skipped track's is still ending, this one waits as the job
      * its loop takes next; while this track's own runs (a re-fetch of its URL), nothing changes.
      * Download All's song waits for no other: tidal_poll asks for it again once none runs. */
@@ -465,7 +467,7 @@ int tidal_play(const char *url, const char *id, const char *reply) {
         td.busy = td.job = 0;
     else if (start)
         pthread_detach(td.thread);
-    return started(url, all);
+    return started(url, all || !song_wanted());
 }
 
 /* Stock's stream thread (docs/internals.md#tidal-cache) and Baidu's both polled a flag every 10 ms
