@@ -740,9 +740,19 @@ static inline int arc_out(int r, int y) {
 #define INPUT_KEY_TIME 0x08
 /* stSongInfo rows of p_deque_showlist and the mcl queue. */
 #define REC_ID 0x00             /* -1/-2: unknown album/artist */
-/* tidal_play's Downloads naming only: on M1, tidal_start passes no song id, so it streams stock's
- * way first. V2.3's get_tidal_trackurl (0x513ed8) hands its URL thread (0x51dd38) the whole row. */
-#define REC_TIDAL_ID M1_UNPORTED
+/* a Tidal queue row's song id: TIDAL_WORKER, which get_tidal_trackurl (0x513ed8) hands the whole
+ * row, reads it at 0x51ddc0. tidal_start passes tidal_play no song id, so it is no download's name
+ * yet. */
+#define REC_TIDAL_ID 0x04
+/* V2.3's Tidal player (m1plus_tidal.c): the thread that fetches one song's URL and starts it, its
+ * handle while it runs (HiFi Music's worker's too), the byte it holds at 1 meanwhile, Now Playing's
+ * refresh, which it sets at its end, and the player's byte (mclGetChangeFlag) that has
+ * on_wm_idle_status do what follows a start. */
+#define TIDAL_WORKER 0x51dd38
+#define PLAYURL_ID 0xa0804c
+#define ONLINEWAIT 0xa08e58
+#define AUTOCHANGE_REFRESH 0xa0a182
+#define MCL_CHANGED 0xa0f2ff
 /* tidal_start passes no song id: V2.3's two callers (0x50142c, 0x51e260) keep no audited id, so stock
  * streams, uncached (patch/tidal.c, roadmap U4). */
 #define TIDAL_ID_REG "$zero"

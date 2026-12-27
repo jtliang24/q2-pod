@@ -1644,6 +1644,30 @@ assert m.fn('playback_restore_previous') and m.names()==['x','1'] and m.starts==
 # Now Playing, open under the hold menu, redraws its title and artist too.
 if O['FORCE_REFRESH']: assert m.u.mem_read(O['FORCE_REFRESH'],1)==b'\1'
 assert not m.fn('playback_has_previous') and not m.fn('playback_restore_previous'); checks+=1
+if is_m1plus:
+    # A card app's URL queue (0xf1; tidal.c app_urls_play), played over a list as an app's .play is: no queue to restore
+    # while it plays, and nothing of it kept or saved. Its start still waiting (app_start) drops itself once the user picks a
+    # list, and once Restore Previous Queue goes back; neither queue is paused by the URL's own pause (savestartbt).
+    AU=ps['au']; TIDAL_START=ps['stock_tidal_trampoline']
+    class UrlQueueMachine(BodyMachine):
+        def __init__(self):
+            super().__init__(); self.handlers.pop(ps['stock_load_trampoline']); self.handlers[syms['mclStartPlayer']]='p:mclStartPlayer'
+            self.handlers[TIDAL_START]='x:url'; self.handlers[0x5d4fc8]='x:pause'
+            self.word(O['MCL_TYPE'],0xf001); self.mock('pthread_mutex_lock@GLIBC_2.0','pthread_mutex_unlock@GLIBC_2.0')
+        def urls(self):
+            q=self.rows_of('','')
+            for i,r in enumerate(self.items(q)): self.word(r+O['REC_TIDAL_ID'],self.string(f'app:1:{i}')); self.word(r+0x38,0xf1)
+            self.word(ps['press_natural'],1); self.picked(q=q,at=0,cls=0xf1); self.word(ps['press_natural'],0)
+        def job(self):
+            waiting=self.alloc(64); self.word(waiting,self.get(AU+76)); self.word(waiting+4,self.get(ps['playback_loads'])); self.u.mem_write(waiting+24,b'https://jf/a.flac\0'); return waiting
+        def url_start(self,waiting):
+            del self.seen[:]; self.byte(syms['savestartbt'],1); self.fn('app_start',waiting); return [e for e in self.seen if e in ('url','pause')]
+    m=UrlQueueMachine(); m.urls(); assert m.get(O['MCL_TYPE'])==0xf1 and not m.fn('playback_has_previous') and not m.fn('playback_restore_previous')
+    kept=dict(m.files); m.fn('playback_save'); assert m.files==kept and not any(b'https' in bytes(b) for b in m.files.values())
+    waiting=m.job(); assert m.url_start(waiting)==['url','pause']  # still its queue: it starts, and stays paused as asked
+    waiting=m.job(); m.picked(q=m.other,at=0,cls=0xf001); assert m.url_start(waiting)==[] and m.u.mem_read(syms['savestartbt'],1)==b'\1'
+    m=UrlQueueMachine(); m.picked(q=m.other,at=0,cls=0xf001); waiting=m.job(); assert m.fn('playback_has_previous')
+    assert m.fn('playback_restore_previous') and m.names()==['x','1'] and m.url_start(waiting)==[]; checks+=1
 # The return itself, through the real poll: stock's load plays the file from 0, the poll seeks back and the place stands.
 class ReturnMachine(RealKeyMachine):
     def __init__(self):

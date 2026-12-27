@@ -611,6 +611,11 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # the page when it stays unbuilt under the login (no saved login). Back from the login then unwinds to the
         # page that opened Tidal.
         'TIDAL_LOGIN': ((0x4ba5b4, 0x8f99a700, None), (0x4ba5b8, 0x04115ebe, 'm1_tidal_login')),
+        # get_id3info's bal setparsecover_info(REC_COVER, REC_NAME, type) for a record that is no local file's, the
+        # record in $s0: its lw $t9, the REC_COVER load before it and the empty slot pinned. A card app's song takes
+        # its cover's URL (tidal.c app_coverinfo); DLNA, HiFi and Tidal go on as they were.
+        'COVERINFO_CALL': ((0x4e08a8, 0x0411fadd, 'app_coverinfo_call'), (0x4e0898, 0x8f99ac8c, None),
+                           (0x4e08a4, 0x8e040028, None), (0x4e08ac, 0x00000000, None)),
         # The URL thread's (tidal_trackurl_thread, 0x51dd38) strcpy of the manifest's urls[0] into 1,024 bytes of its
         # stack -> jal ringnav_tidal_url (tidal.c), which copies only a URL the player has room for. The URL comes on
         # into the row's 0x400-byte path only when it isn't empty.
@@ -810,6 +815,7 @@ CALL_SITE_PURPOSES = {
     'TIDAL_PAGE_DONE': 'Tidal lists load every page',
     'TIDAL_URL_COPY': 'a Tidal URL too long for the player is none',
     'LOW_BATTERY': 'save before the final battery warning',
+    'COVERINFO_CALL': "a card app's streamed song takes its cover's URL",
     'TIDAL_NO_URL': 'the Tidal URL thread answers without a URL too',
     'M3U_DIR_CALL': 'card apps import only their own playlists',
     'M3U_NAME_CALL': "an exported playlist's file name is one FAT takes",
@@ -933,10 +939,7 @@ M1PLUS_PORTS = {
                                  'Downloads (REC_TIDAL_ID)'),
     'folder_click': ('unported', "Folder view's row click, a folder entered pushing its list in (1.9.0 dropped its "
                      "videos); V2.3's folder row click is not yet found"),
-    'get_tidal_trackurl': ('native', "V2.3 launches an on-demand URL worker instead of waking a polling worker"),
     # 1.7.3
-    'COVERINFO_CALL': ('unported', "1.7.3: a URL queue's song's cover (tidal.c app_coverinfo_call); not mapped, and "
-                                   "the M1's ADDON_CAPS has no urls"),
     'systemset_wifi_page_init': ('unported', '1.7.3: Smart Wi-Fi; its stand-ins are m1plus_smart_wifi.c'),
     'stream_row': ('unported', "1.7.3: Smart Wi-Fi's held Tidal row; Smart Wi-Fi is unported"),
     'netservice_row': ('unported', "1.7.3: Smart Wi-Fi's held Network service rows; Smart Wi-Fi is unported"),
@@ -1503,6 +1506,8 @@ M1PLUS_HOOKS = {
     'playset_playset_page_init': (0x4a16e8, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d791c, 'ringnav_start_player', 'start_player'),
     'mcl_tidalStartPlayer': (0x5d714c, 'tidal_start', 'tidal'),
+    # The 0xf1 queue's getinfo callback: a card app's song is answered in the payload (tidal.c app_track)
+    'get_tidal_trackurl': (0x513ed8, 'ringnav_tidal_track', 'tidaltrack'),
     # The AirPlay receiver's artwork= name: passed on only in the form the receiver writes (coverflow_art.c)
     'airplaySetArtcoverInfo': (0x5d0f3c, 'ringnav_airplay_art', 'airplay_art'),
     # Tidal's playlist, album and favourite-tracks threads: every page, not stock's first 50 (tidal.c tidal_pages)
@@ -1895,12 +1900,19 @@ PLAYER_PLT_MACROS = (('PCM_STATE_ADDR', 'snd_pcm_state'), ('PCM_STATUS_ADDR', 's
                      ('PCM_STATUS_AVAIL_ADDR', 'snd_pcm_status_get_avail'), ('PCM_DRAIN_ADDR', 'snd_pcm_drain'),
                      ('PCM_DROP_ADDR', 'snd_pcm_drop'), ('PCM_WRITEI_ADDR', 'snd_pcm_writei'), ('PCM_PAUSE_ADDR', 'snd_pcm_pause'),
                      ('PCM_PREPARE_ADDR', 'snd_pcm_prepare'), ('PTHREAD_CREATE_ADDR', 'pthread_create'))
+# build.py's APP_URL_CALLS and V2.3's own Tidal player's data, at V2.3's symbols: m1plus_tidal.h's five routines,
+# player_set_coverinfo by its V2.3 name, and patch/m1plus_offsets.inc's addresses.
+APP_URL_CALLS_M1PLUS = {'mclSetPause': 0x5d4fc8, 'tidal_playurl': 0x5d40e4, 'curl_stop_httpget': 0x4e93d8,
+                        'toolsFreeStSongInfo': 0x5eaaa0, 'setparsecover_info': 0x4df420}
+TIDAL_DATA_M1PLUS = {'playurl_id': 'PLAYURL_ID', 'onlinewait': 'ONLINEWAIT', 'autochange_refresh': 'AUTOCHANGE_REFRESH'}
+
 # libc/libcstl imports only the M1 payload uses, placed after peq.py's deque_pop_back.
 M1PLUS_LIBC = {
     # V2.3 imports no deque_pop_back; navigation.c erases the last element through these and peq.py's iterators
     'deque_erase': ('row_it', 'void *, row_it'), 'iterator_equal': ('int', 'row_it, row_it'),
     # mqa_accept's (m1plus_mqa.c): peq.py's LIBC dropped it with V1.36's MQA at 1.8.1; V2.3 keeps MQA
     'accept': ('int', 'int, void *, unsigned *'),
+    'pthread_cancel': ('int', 'unsigned long'),  # m1plus_tidal.c ends V2.3's Tidal worker, as stock does
 }
 
 def m1plus_libc(libc):
@@ -1994,7 +2006,7 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c']:
+    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'm1plus_tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c']:
         obj = out/(name+'.o')
         run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
@@ -2645,6 +2657,18 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(load >> 16 == 0x8f86 and hi >> 16 == 0x8f99 and got_word(hi) == syms['widget_on'] and call == 0x0320f809 and
           low >> 16 == 0x24c6 and got_word(load) + ((low & 0xffff) ^ 0x8000) - 0x8000 == target and
           pic_gp(raw_demo, target) == M1PLUS_GP, "playlist_seconditem_layout: unexpected Import click")
+    # A card app's URL queue (m1plus_tidal.c): stock's routines and data by symbol; get_tidal_trackurl's worker and
+    # its record's id (lw $a0, REC_TIDAL_ID($s3)); mclGetChangeFlag's byte.
+    for name, address in APP_URL_CALLS_M1PLUS.items():
+        check(syms.get(name) == address, f'{name}: not at {address:#x} in V2.3')
+    for name, macro in TIDAL_DATA_M1PLUS.items():
+        check(syms.get(name) == m1plus_inc(macro), f'{name}: not at {macro}')
+    check(pic_gp(raw_demo, m1plus_inc('TIDAL_WORKER')) == M1PLUS_GP and
+          struct.unpack_from('<I', raw_demo, fileoff(raw_demo, 0x51ddc0))[0] == 0x8e640000 | m1plus_inc('REC_TIDAL_ID'),
+          'Unexpected Tidal URL worker')
+    hi, _, low = struct.unpack_from('<3I', raw_demo, fileoff(raw_demo, syms['mclGetChangeFlag'] + 12))
+    check(low >> 16 == 0x9042 and got_word(hi) + (low & 0xffff) - 0x10000 == m1plus_inc('MCL_CHANGED'),
+          'mclGetChangeFlag: unexpected byte')
     # The unplayable skip's entry branches to the toast's jalr with next_music's slot in its delay slot (1.6.7).
     ret = m1plus_inc('UNPLAYABLE_NEXT_RET')
     entry = struct.unpack_from('<2I', raw_demo, fileoff(raw_demo, 0x4d0044))

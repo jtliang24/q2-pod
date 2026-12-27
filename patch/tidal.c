@@ -549,6 +549,16 @@ char *ringnav_tidal_url(char *dst, const char *src) {
 #define toolsFreeStSongInfo ((void (*)(void *))0x5d6dc0u)
 #define curl_stop_httpget ((int (*)(void))0x509c18u)
 #define player_set_coverinfo ((int (*)(const char *, const char *, int))0x5212bcu)
+/* What differs on the M1 Plus, whose values are m1plus_tidal.h's: one stream thread fetches every
+ * Tidal song; the register COVERINFO_CALL's record is in; a fetch in flight ended, an app's song
+ * asked for, its URL with the player, and the starts a queue's load waits for. */
+#define STREAM_THREAD 1
+#define COVER_ROW "$s1"
+#define fetch_end() ((void)0)
+#define app_song(path) ((void)0)
+#define url_started(woken) (transposition = 1)
+#define starts_land() ((void)0)
+#include "m1plus_tidal.h"
 static struct {
     unsigned lock[16];     /* a zeroed pthread mutex, as td.lock */
     char **urls;           /* the queue's URLs, 0 for a card path; n of them */
@@ -632,6 +642,7 @@ int app_urls_play(const char *path) {
     pthread_mutex_unlock(au.lock);
     for (unsigned i = 0; old && i < had; ++i) free(old[i]), free(old_items[i]);
     free(old), free(old_items), free(old_fav);
+    fetch_end(); /* its record goes with the queue */
     play_folder(q, start >= 0 && (unsigned)start < n ? start : 0,
                 0xf1); /* playing_page copies it */
     deque_destroy(q);
@@ -682,6 +693,7 @@ void app_fav_load(void) {
     pthread_mutex_lock(au.lock);
     if (au.hearts) au.hearts = 0, isFav_playing = 0;
     pthread_mutex_unlock(au.lock);
+    starts_land();
 }
 
 /* The song playing's place among the songs kept (its id's n, as start= counts) while the queue
@@ -749,7 +761,7 @@ static void *app_start(void *arg) {
         stock_tidal_trampoline(j->url);
         if (j->play == au.play && j->loads == playback_loads) { /* else a later one's or queue's */
             if (savestartbt) savestartbt = 0, mclSetPause();
-            transposition = 1;
+            url_started(*j->app);
         }
     }
     pthread_mutex_unlock(au.start);
@@ -772,6 +784,7 @@ static void *app_start(void *arg) {
  * A URL on 127.0.0.1 is the app's own server's: an app that ended (idle, or stopped) is started
  * here (addon_wake) and app_start waits for its socket, so the song doesn't fail. */
 static int app_track(void *r, const char *id) {
+    app_song(P(r, REC_PATH));
     pthread_mutex_lock(au.lock);
     unsigned play = ++au.play;
     int at = au_at(id);
@@ -823,7 +836,8 @@ int app_coverinfo(const char *cover, const char *name, int type, void *r) {
     if (id && tk_str_start_with(id, "app:")) type = 2;
     return player_set_coverinfo(cover, name, type);
 }
-__asm__(".globl app_coverinfo_call\napp_coverinfo_call:\nmove $a3, $s1\nj app_coverinfo\n");
+__asm__(".globl app_coverinfo_call\napp_coverinfo_call:\nmove $a3, " COVER_ROW
+        "\nj app_coverinfo\n");
 
 extern int stock_tidaltrack_trampoline(void *a, void *b, void *c, void *d);
 /* get_tidal_trackurl: any Tidal track asked for (a queue restored at power-on, a pick in Now
@@ -833,6 +847,9 @@ int ringnav_tidal_track(void *a, void *b, void *c, void *d) {
     unsigned pos, n;
     void *r = queue_now(&pos, &n);
     const char *id = r ? P(r, REC_TIDAL_ID) : 0;
+    if (!STREAM_THREAD) /* stock's own way, and no Download All, whose songs that thread fetches */
+        return id && tk_str_start_with(id, "app:") ? app_track(r, id)
+                                                   : stock_tidaltrack_trampoline(a, b, c, d);
     /* A song to play comes before one Download All asked for: the fetch in flight's answer
      * tidal_play passes over (dropped), its flag is cleared, which stock raises again for its own
      * song (0x484198) and offline leaves down, so the thread doesn't fetch that song again, and
@@ -962,6 +979,7 @@ void tidal_all(int press, char *out, unsigned size) {
             }
             unlink(PAUSED_IDS);
         }
+        if (!STREAM_THREAD) q = 0; /* nothing would fetch them */
         for (unsigned i = 0, n = !paused && q ? deque_size(q) : 0; i < n; ++i) {
             void *r = deque_at(q, i);
             const char *id = P(r, REC_TIDAL_ID);

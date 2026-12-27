@@ -23844,7 +23844,7 @@ if 'usbmode_page_init' in HOOKS:
     assert len(m.plays)==n+1 and m.play_names==['01 - Lunch.flac'],(len(m.plays),m.play_names)
     assert m.files['/tmp/q2-subsonic.playing']==f'{STREAM}/01 - Lunch.flac\n'.encode(); passed()
     if is_m1plus:
-        not_ported("1.7.3 card apps' URL queues (urls; the M1's ADDON_CAPS offers none, COVERINFO_CALL unported)")
+        not_ported("1.7.3 card apps' URL queues (urls; the M1's ADDON_CAPS offers none, unported until its words are offered)")
         # An app that names its .urls anyway: the request is passed over once, app_urls_play (the Q2's stock addresses, no
         # REC_TIDAL_ID) never entered, and a folder asked for after it still plays.
         URLS='/tmp/q2-deezer.urls'
@@ -23858,71 +23858,76 @@ if 'usbmode_page_init' in HOOKS:
         STREAM='/mnt/mmc/.deezer/stream/3201'; m.files['/tmp/q2-deezer.play']=bytearray(f'3201 {STREAM}\n'.encode())
         stream_songs('01 - Snow [12].flac'); m.poll(); m.advance(0)
         assert m.play_names==['01 - Snow [12].flac'] and not ran,(m.play_names,ran); passed()
-    else:
-        # URL queues ("urls" in the caps; tidal.c app_urls_play): .play naming the app's own /tmp/q2-<id>.urls, a Q2URLS/1
-        # queue, plays it at once through stock's Tidal player: stock Tidal records (REC_TYPE 8, +0x38 0xf1), ids
-        # app:<gen>:<n>, the title as the name (Unknown for none), artist, album and cover URL when given, and REC_PATH ""
-        # for a URL or the card path for a song on the card; played as a Tidal page plays one (0xf1), from start=. A line
-        # with no URL is passed over. The session then ends: the queue is stock's.
-        URLS='/tmp/q2-deezer.urls'
-        m=DeezerMachine(); m.open(); m.files[DZPID]=bytearray(b'4242'); m.plays=[]
-        m.files[URLS]=bytearray(('#Q2URLS/1\tstart=1\nhttps://jf/a.flac?ApiKey=k\tOne\tBroadcast\tTender Buttons\thttps://jf/c.jpg\t200\n'
-                                 '/mnt/mmc/Music/b.flac\tTwo\n\tNo URL\t\t\t\t9\nhttp://jf/c.mp3\t\t\t\t\t\n').encode())
-        m.files['/tmp/q2-deezer.play']=bytearray(f'3200 {URLS}\n'.encode()); m.poll(); m.advance(0)
-        assert [p[2:4] for p in m.plays]==[(1,0xf1)] and m.natural==1 and m.get(payload_syms['press_natural'])==0,m.plays
-        def field(e,k): v=m.get(e+O[k]); return m.text(v) if v else None
-        urecs=m.play_recs
-        assert [(field(e,'REC_TIDAL_ID'),field(e,'REC_NAME'),field(e,'REC_TITLE'),field(e,'REC_ARTIST'),field(e,'REC_ALBUM'),
-                 field(e,'REC_COVER'),field(e,'REC_PATH')) for e in urecs]==[
-            ('app:1:0','One','One','Broadcast','Tender Buttons','https://jf/c.jpg',''),
-            ('app:1:1','Two','Two',None,None,None,'/mnt/mmc/Music/b.flac'),('app:1:2','Unknown','Unknown',None,None,None,'')],urecs
-        assert all(m.get(e+O['REC_TYPE'])==8 and m.get(e+0x38)==0xf1 for e in urecs)
-        m.poll(); m.advance(0); assert len(m.plays)==1; passed()
-        # Only the app's own queue in /tmp: another app's, or one elsewhere, is never read.
-        for seq,path in ((3201,'/tmp/q2-subsonic.urls'),(3202,'/tmp/evil.urls')):
-            m.files[path]=m.files[URLS]; m.files['/tmp/q2-deezer.play']=bytearray(f'{seq} {path}\n'.encode()); m.poll(); m.advance(0)
-        assert len(m.plays)==1; passed()
-        # A track starting (get_tidal_trackurl, ringnav_tidal_track) never takes an app's record to stock's, so Tidal's API
-        # and its stream thread never see the id. Offline it gives up as stock does; online the player stops and the URL
-        # goes to stock's player (past tidal_start) on a thread of its own, which then pauses a start that was to stay
-        # paused and arms Now Playing's online tick (transposition). A later start drops an earlier one still waiting.
-        for a,n in ((payload_syms['stock_tidaltrack_trampoline'],'stock_tidaltrack'),(payload_syms['stock_tidal_trampoline'],'stock_tidal')):
-            m.handlers[a]=n; m.u.hook_add(UC_HOOK_CODE,m.hook,begin=a,end=a)
-        m.mock('sem_post@GLIBC_2.2'); m.handlers[syms['tidal_playurl']]='tidal_playurl'; NET=syms['networkGetConnectStatus']
-        tidal_rec=m.song('Tidal'); m.word(tidal_rec+O['REC_TIDAL_ID'],m.string('12345'))
-        m.word(syms['mcl_pdeqplaylist'],m.deque([*urecs,tidal_rec]))
-        def track(pos):
-            m.word(O['MCL_POS'],pos); m.threads=[]; m.calls=[]
-            ret=m.call(address=HOOKS['get_tidal_trackurl'][0],args=(0,0,0,0),gap=0,clear=False)
-            return ret,[c[0].split('@')[0] for c in m.calls if c[0] in ('networkGetConnectStatus','one:net','tidal_playurl','mclStop','stock_tidaltrack','sem_post@GLIBC_2.2')]
-        m.handlers[NET]='networkGetConnectStatus'  # 0: no link
-        assert track(0)==(0,['networkGetConnectStatus']) and not m.threads
-        m.handlers[NET]='one:net'; assert track(0)==(1,['one:net','tidal_playurl','mclStop']) and len(m.threads)==1
-        start,job=m.threads[0]; assert start==payload_syms['app_start']
-        m.byte(syms['savestartbt'],1); m.byte(syms['transposition'],0); m.calls=[]; m.call(address=start,args=(job,0,0,0),gap=0,clear=False)
-        assert [m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']==['https://jf/a.flac?ApiKey=k'] and 'mclSetPause' in [c[0] for c in m.calls]
-        assert m.u.mem_read(syms['savestartbt'],1)[0]==0 and m.u.mem_read(syms['transposition'],1)[0]==1
-        assert track(0)[0]==1; first=m.threads[0]; assert track(2)[0]==1; m.calls=[]
-        m.call(address=first[0],args=(first[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]
-        m.call(address=m.threads[0][0],args=(m.threads[0][1],0,0,0),gap=0,clear=False)
-        assert [m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']==['http://jf/c.mp3']; passed()
-        # A song on the card arms the auto-advance flag and returns at once: mclStartPlayer plays its REC_PATH as a local file.
-        assert track(1)==(1,['tidal_playurl']) and [c[1] for c in m.calls if c[0]=='tidal_playurl']==[1] and not m.threads; passed()
+    # URL queues ("urls" in the caps; tidal.c app_urls_play): .play naming the app's own /tmp/q2-<id>.urls, a Q2URLS/1
+    # queue, plays it at once through stock's Tidal player: stock Tidal records (REC_TYPE 8, +0x38 0xf1), ids
+    # app:<gen>:<n>, the title as the name (Unknown for none), artist, album and cover URL when given, and REC_PATH ""
+    # for a URL or the card path for a song on the card; played as a Tidal page plays one (0xf1), from start=. A line
+    # with no URL is passed over. The session then ends: the queue is stock's.
+    URLS='/tmp/q2-deezer.urls'
+    m=DeezerMachine(); m.open(); m.files[DZPID]=bytearray(b'4242'); m.plays=[]
+    m.files[URLS]=bytearray(('#Q2URLS/1\tstart=1\nhttps://jf/a.flac?ApiKey=k\tOne\tBroadcast\tTender Buttons\thttps://jf/c.jpg\t200\n'
+                             '/mnt/mmc/Music/b.flac\tTwo\n\tNo URL\t\t\t\t9\nhttp://jf/c.mp3\t\t\t\t\t\n').encode())
+    if is_m1plus: m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)
+    else: m.files['/tmp/q2-deezer.play']=bytearray(f'3200 {URLS}\n'.encode()); m.poll(); m.advance(0)
+    assert [p[2:4] for p in m.plays]==[(1,0xf1)] and (is_m1plus or m.natural==1) and m.get(payload_syms['press_natural'])==0,m.plays
+    def field(e,k): v=m.get(e+O[k]); return m.text(v) if v else None
+    urecs=m.play_recs
+    assert [(field(e,'REC_TIDAL_ID'),field(e,'REC_NAME'),field(e,'REC_TITLE'),field(e,'REC_ARTIST'),field(e,'REC_ALBUM'),
+             field(e,'REC_COVER'),field(e,'REC_PATH')) for e in urecs]==[
+        ('app:1:0','One','One','Broadcast','Tender Buttons','https://jf/c.jpg',''),
+        ('app:1:1','Two','Two',None,None,None,'/mnt/mmc/Music/b.flac'),('app:1:2','Unknown','Unknown',None,None,None,'')],urecs
+    assert all(m.get(e+O['REC_TYPE'])==8 and m.get(e+0x38)==0xf1 for e in urecs)
+    m.poll(); m.advance(0); assert len(m.plays)==1; passed()
+    # Only the app's own queue in /tmp: another app's, or one elsewhere, is never read.
+    for seq,path in ((3201,'/tmp/q2-subsonic.urls'),(3202,'/tmp/evil.urls')):
+        m.files[path]=m.files[URLS]; m.files['/tmp/q2-deezer.play']=bytearray(f'{seq} {path}\n'.encode()); m.poll(); m.advance(0)
+    assert len(m.plays)==1; passed()
+    # A track starting (get_tidal_trackurl, ringnav_tidal_track) never takes an app's record to stock's, so Tidal's API
+    # and its stream thread never see the id. Offline it gives up as stock does; online the player stops and the URL
+    # goes to stock's player (past tidal_start) on a thread of its own, which then pauses a start that was to stay
+    # paused and arms Now Playing's online tick (transposition; V2.3's twin is the player's changed byte). A later start
+    # drops an earlier one still waiting.
+    TICK=0xa0f2ff if is_m1plus else syms['transposition']
+    for a,n in ((payload_syms['stock_tidaltrack_trampoline'],'stock_tidaltrack'),(payload_syms['stock_tidal_trampoline'],'stock_tidal')):
+        m.handlers[a]=n; m.u.hook_add(UC_HOOK_CODE,m.hook,begin=a,end=a)
+    if not is_m1plus: m.mock('sem_post@GLIBC_2.2')
+    m.handlers[syms['tidal_playurl']]='tidal_playurl'; NET=syms['networkGetConnectStatus']
+    tidal_rec=m.song('Tidal'); m.word(tidal_rec+O['REC_TIDAL_ID'],m.string('12345'))
+    m.word(syms['mcl_pdeqplaylist'],m.deque([*urecs,tidal_rec]))
+    def track(pos):
+        m.word(O['MCL_POS'],pos); m.threads=[]; m.calls=[]
+        ret=m.call(address=HOOKS['get_tidal_trackurl'][0],args=(0,0,0,0),gap=0,clear=False)
+        return ret,[c[0].split('@')[0] for c in m.calls if c[0] in ('networkGetConnectStatus','one:net','tidal_playurl','mclStop','stock_tidaltrack','sem_post@GLIBC_2.2')]
+    m.handlers[NET]='networkGetConnectStatus'  # 0: no link
+    assert track(0)==(0,['networkGetConnectStatus']) and not m.threads
+    m.handlers[NET]='one:net'; assert track(0)==(1,['one:net','tidal_playurl','mclStop']) and len(m.threads)==1
+    start,job=m.threads[0]; assert start==payload_syms['app_start']
+    m.byte(syms['savestartbt'],1); m.byte(TICK,0); m.calls=[]; m.call(address=start,args=(job,0,0,0),gap=0,clear=False)
+    assert [m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']==['https://jf/a.flac?ApiKey=k'] and 'mclSetPause' in [c[0] for c in m.calls]
+    assert m.u.mem_read(syms['savestartbt'],1)[0]==0 and m.u.mem_read(TICK,1)[0]==1
+    assert track(0)[0]==1; first=m.threads[0]; assert track(2)[0]==1; m.calls=[]
+    m.call(address=first[0],args=(first[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]
+    m.call(address=m.threads[0][0],args=(m.threads[0][1],0,0,0),gap=0,clear=False)
+    assert [m.text(c[1]) for c in m.calls if c[0]=='stock_tidal']==['http://jf/c.mp3']; passed()
+    # A song on the card arms the auto-advance flag and returns at once: mclStartPlayer plays its REC_PATH as a local file.
+    assert track(1)==(1,['tidal_playurl']) and [c[1] for c in m.calls if c[0]=='tidal_playurl']==[1] and not m.threads; passed()
+    if not is_m1plus:  # V2.3's fetch is a worker per song: M1 Plus's own cases below
         # A Tidal fetch in flight (tidalfurlstart) is stopped as stock does, whichever start this is, so it can't start over this one.
         m.handlers[syms['curl_stop_httpget']]='curl_stop_httpget'; m.byte(syms['tidalfurlstart'],1); track(1)
         assert 'curl_stop_httpget' in [c[0] for c in m.calls] and m.u.mem_read(syms['tidalfurlstart'],1)[0]==0; passed()
-        # A start still waiting is dropped when a queue has loaded since (the user's album), and by any later start, a card song's too.
-        assert track(0)[0]==1; job=m.threads[0]; m.word(payload_syms['playback_loads'],m.get(payload_syms['playback_loads'])+1)
-        m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]
-        assert track(0)[0]==1; job=m.threads[0]; assert track(1)[0]==1
-        m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]; passed()
-        # A queue loaded while the job is inside stock's start: it isn't paused, nor Now Playing's tick armed, over that queue.
-        assert track(0)[0]==1; job=m.threads[0]; m.handlers[payload_syms['stock_tidal_trampoline']]='stock_tidal_load'
-        m.byte(syms['savestartbt'],1); m.byte(syms['transposition'],0); m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False)
-        assert 'mclSetPause' not in [c[0] for c in m.calls] and m.u.mem_read(syms['savestartbt'],1)[0]==1 and m.u.mem_read(syms['transposition'],1)[0]==0
-        m.handlers[payload_syms['stock_tidal_trampoline']]='stock_tidal'; m.byte(syms['savestartbt'],0); passed()
-        # A Tidal track is stock's, as before.
-        assert track(3)==(0,['stock_tidaltrack','sem_post']) and not m.threads; passed()
+    # A start still waiting is dropped when a queue has loaded since (the user's album), and by any later start, a card song's too.
+    assert track(0)[0]==1; job=m.threads[0]; m.word(payload_syms['playback_loads'],m.get(payload_syms['playback_loads'])+1)
+    m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]
+    assert track(0)[0]==1; job=m.threads[0]; assert track(1)[0]==1
+    m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]; passed()
+    # A queue loaded while the job is inside stock's start: it isn't paused, nor Now Playing's tick armed, over that queue.
+    assert track(0)[0]==1; job=m.threads[0]; m.handlers[payload_syms['stock_tidal_trampoline']]='stock_tidal_load'
+    m.byte(syms['savestartbt'],1); m.byte(TICK,0); m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False)
+    assert 'mclSetPause' not in [c[0] for c in m.calls] and m.u.mem_read(syms['savestartbt'],1)[0]==1 and m.u.mem_read(TICK,1)[0]==0
+    m.handlers[payload_syms['stock_tidal_trampoline']]='stock_tidal'; m.byte(syms['savestartbt'],0); passed()
+    # A Tidal track is stock's, as before.
+    assert track(3)==(0,['stock_tidaltrack'] if is_m1plus else ['stock_tidaltrack','sem_post']) and not m.threads; passed()
+    if not is_m1plus:  # no Download All: V2.3 has no stream thread for it (docs/m1plus-unported.md)
         # Download All (docs/internals.md#tidal-download-all), on stock's own stream thread from where it has its answer
         # (0x487c9c: the URL at 0x1428($sp) and in $s7, the song's id in $s2, its first reply's file in $s4). The thread now
         # calls mcl_tidalStartPlayer, so tidal_start, with no URL too (TIDAL_NO_URL). A song to play goes back to the thread's
@@ -23954,39 +23959,126 @@ if 'usbmode_page_init' in HOOKS:
         m.now+=1000; m.call(address=payload_syms['tidal_poll'],args=(0,0,0,0),gap=0,count=2_000_000)
         assert [m.text(c[2]+8) for c in m.calls if 'navigator_to_with_context' in c[0]]==['Downloaded 0 of 1 song']
         m.word(O['MCL_TYPE'],was_type); m.byte(HEART,0); passed()
-        # A queue replaced since has no URL for the old ids: the player stays stopped.
-        m.files[URLS]=bytearray(b'#Q2URLS/1\nhttps://jf/d.flac\tThree\n'); m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)
-        assert [p[2:4] for p in m.plays][-1]==(0,0xf1) and field(m.play_recs[0],'REC_TIDAL_ID')=='app:2:0'
-        assert track(0)==(1,['one:net','tidal_playurl','mclStop']) and not m.threads; passed()
-        # A queue whose header says now=1 tells its app which song plays (app_urls_at, for addon.c's .now): the n of the
-        # record at MCL_POS in the latest such 0xf1 queue; none (-1) for an older queue's song, a Tidal track, another
-        # queue class, or a queue that didn't ask.
-        NONE=0xffffffff; mtype=m.get(O['MCL_TYPE'])
-        m.files[URLS]=bytearray(b'#Q2URLS/1\tstart=0\tnow=1\nhttps://jf/d.flac\tThree\nhttps://jf/e.flac\tFour\n')
-        assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==1
-        m.word(syms['mcl_pdeqplaylist'],m.deque([*m.play_recs,urecs[0],tidal_rec])); m.word(O['MCL_TYPE'],0xf1)
-        def now_at(pos): m.word(O['MCL_POS'],pos); return m.call(address=payload_syms['app_urls_at'],args=(0,0,0,0),gap=0)&NONE
-        assert [now_at(p) for p in range(4)]==[0,1,NONE,NONE]
-        m.word(O['MCL_TYPE'],0xf001); assert now_at(1)==NONE; m.word(O['MCL_TYPE'],0xf1)
-        m.files[URLS]=bytearray(b'#Q2URLS/1\nhttps://jf/d.flac\tThree\n'); m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)
-        m.word(syms['mcl_pdeqplaylist'],m.deque(m.play_recs)); assert now_at(0)==NONE
-        m.word(O['MCL_TYPE'],mtype); passed()
-        # Not a queue (no #Q2URLS/1 first), or no song in it: nothing plays.
-        n=len(m.plays)
-        for body in (b'https://jf/d.flac\tThree\n',b'#Q2URLS/1\tstart=0\n',b''):
-            m.files[URLS]=bytearray(body); assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==0,body
-        assert len(m.plays)==n; passed()
-        # A URL or card path of 1024 bytes or more never reaches stock's strcpy into its 0x600 stack buffer (a } counted as the
-        # five it's expanded to, in place); start= counts the songs kept.
-        n=len(m.plays); m.files[URLS]=bytearray(('#Q2URLS/1\tstart=1\n'+f'https://jf/{"u"*1024}.flac\tBig\n'+f'/mnt/mmc/{"p"*1024}.flac\tBig\n'
-            +f'https://jf/{"}"*300}\tBrace\n'+f'https://jf/{"u"*1012}\tOne\n'+f'/mnt/mmc/{"p"*1014}\tTwo\n').encode())
-        assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==1
-        assert m.text(payload_syms['au']+80)==URLS[:-5]+'.lyrics'
-        assert [p[2:4] for p in m.plays][n:]==[(1,0xf1)] and [field(e,'REC_TITLE') for e in m.play_recs]==['One','Two'],m.play_recs; passed()
-        # get_onlineid3info's cover request takes an app's REC_COVER as a URL (type 2), a Tidal record's as stock's (4).
-        m.handlers[syms['player_set_coverinfo']]='player_set_coverinfo'
-        def cover(r): m.calls=[]; m.call(address=payload_syms['app_coverinfo'],args=(m.string('c'),m.string('n'),4,r),gap=0,clear=False); return [c[3] for c in m.calls if c[0]=='player_set_coverinfo']
-        assert cover(urecs[0])==[2] and cover(tidal_rec)==[4] and cover(0)==[4]; passed()
+    # A queue replaced since has no URL for the old ids: the player stays stopped.
+    m.files[URLS]=bytearray(b'#Q2URLS/1\nhttps://jf/d.flac\tThree\n'); m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)
+    assert [p[2:4] for p in m.plays][-1]==(0,0xf1) and field(m.play_recs[0],'REC_TIDAL_ID')=='app:2:0'
+    assert track(0)==(1,['one:net','tidal_playurl','mclStop']) and not m.threads; passed()
+    # A queue whose header says now=1 tells its app which song plays (app_urls_at, for addon.c's .now): the n of the
+    # record at MCL_POS in the latest such 0xf1 queue; none (-1) for an older queue's song, a Tidal track, another
+    # queue class, or a queue that didn't ask.
+    NONE=0xffffffff; mtype=m.get(O['MCL_TYPE'])
+    m.files[URLS]=bytearray(b'#Q2URLS/1\tstart=0\tnow=1\nhttps://jf/d.flac\tThree\nhttps://jf/e.flac\tFour\n')
+    assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==1
+    m.word(syms['mcl_pdeqplaylist'],m.deque([*m.play_recs,urecs[0],tidal_rec])); m.word(O['MCL_TYPE'],0xf1)
+    def now_at(pos): m.word(O['MCL_POS'],pos); return m.call(address=payload_syms['app_urls_at'],args=(0,0,0,0),gap=0)&NONE
+    assert [now_at(p) for p in range(4)]==[0,1,NONE,NONE]
+    m.word(O['MCL_TYPE'],0xf001); assert now_at(1)==NONE; m.word(O['MCL_TYPE'],0xf1)
+    m.files[URLS]=bytearray(b'#Q2URLS/1\nhttps://jf/d.flac\tThree\n'); m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)
+    m.word(syms['mcl_pdeqplaylist'],m.deque(m.play_recs)); assert now_at(0)==NONE
+    m.word(O['MCL_TYPE'],mtype); passed()
+    # Not a queue (no #Q2URLS/1 first), or no song in it: nothing plays.
+    n=len(m.plays)
+    for body in (b'https://jf/d.flac\tThree\n',b'#Q2URLS/1\tstart=0\n',b''):
+        m.files[URLS]=bytearray(body); assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==0,body
+    assert len(m.plays)==n; passed()
+    # A URL or card path of 1024 bytes or more never reaches stock's strcpy into its 0x600 stack buffer (a } counted as the
+    # five it's expanded to, in place); start= counts the songs kept.
+    n=len(m.plays); m.files[URLS]=bytearray(('#Q2URLS/1\tstart=1\n'+f'https://jf/{"u"*1024}.flac\tBig\n'+f'/mnt/mmc/{"p"*1024}.flac\tBig\n'
+        +f'https://jf/{"}"*300}\tBrace\n'+f'https://jf/{"u"*1012}\tOne\n'+f'/mnt/mmc/{"p"*1014}\tTwo\n').encode())
+    assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==1
+    assert m.text(payload_syms['au']+80)==URLS[:-5]+'.lyrics'
+    assert [p[2:4] for p in m.plays][n:]==[(1,0xf1)] and [field(e,'REC_TITLE') for e in m.play_recs]==['One','Two'],m.play_recs; passed()
+    # get_onlineid3info's cover request takes an app's REC_COVER as a URL (type 2), a Tidal record's as stock's (4).
+    m.handlers[syms['setparsecover_info' if is_m1plus else 'player_set_coverinfo']]='player_set_coverinfo'
+    def cover(r): m.calls=[]; m.call(address=payload_syms['app_coverinfo'],args=(m.string('c'),m.string('n'),4,r),gap=0,clear=False); return [c[3] for c in m.calls if c[0]=='player_set_coverinfo']
+    assert cover(urecs[0])==[2] and cover(tidal_rec)==[4] and cover(0)==[4]; passed()
+    if is_m1plus:
+        # V2.3's Tidal player fetches each song's URL on a worker of its own (tidal_trackurl_thread; its handle in
+        # playurl_id, onlinewait 1 meanwhile). An app's song, or its new queue, ends one still at it, HiFi Music's too, as
+        # get_tidal_trackurl does before its next: cancelled, joined and forgotten, once, before anything else and under
+        # no lock of the payload's.
+        from unicorn import UC_HOOK_MEM_WRITE
+        PLAYURL,WAIT,ID3=syms['playurl_id'],syms['onlinewait'],syms['playsong_id3info']; ADVANCE=0xa0f238
+        assert (PLAYURL,WAIT)==(O['PLAYURL_ID'],O['ONLINEWAIT']) and TICK==O['MCL_CHANGED']
+        ENDS=['pthread_cancel','pthread_join']; LOCKS=['pthread_mutex_lock','pthread_mutex_unlock']
+        for n in ENDS+LOCKS: m.mock(next(s for s in syms if s.split('@')[0]==n))
+        m.files[URLS]=bytearray(b'#Q2URLS/1\nhttps://jf/a.flac?ApiKey=k\tOne\tBroadcast\tTender Buttons\thttps://jf/c.jpg\n'
+                                b'/mnt/mmc/Music/b.flac\tTwo\nhttp://jf/c.mp3\tThree\tBroadcast\t\thttps://jf/d.jpg\n')
+        def worker(): m.word(PLAYURL,77); m.byte(WAIT,1)
+        def byte(at): return m.u.mem_read(at,1)[0]
+        def ended():
+            """The worker ended once, no lock held; the calls before and after it."""
+            seen=[(c[0].split('@')[0],c[1]) for c in m.calls]; names=[n for n,_ in seen]
+            assert [c for c in seen if c[0] in ENDS]==[(n,77) for n in ENDS] and m.get(PLAYURL)==0 and byte(WAIT)==0,seen
+            at=names.index('pthread_cancel'); assert names[at:at+2]==ENDS
+            before=names[:at]; assert before.count('pthread_mutex_lock')==before.count('pthread_mutex_unlock'),before
+            return before,names[at+2:]
+        def queue_of():
+            assert m.call(address=payload_syms['app_urls_play'],args=(m.string(URLS),0,0,0),gap=0)==1
+            m.word(syms['mcl_pdeqplaylist'],m.deque([*m.play_recs,tidal_rec])); m.word(O['MCL_TYPE'],0xf1); return m.play_recs
+        worker(); m.calls=[]; n=len(m.plays); recs=queue_of(); ended(); assert len(m.plays)==n+1
+        for net,pos,threads in (('one:net',0,1),('networkGetConnectStatus',0,0),('one:net',1,0)):  # a URL, no Wi-Fi, a card song
+            m.handlers[NET]=net; worker(); ret=track(pos)[0]; before,after=ended()
+            assert not {'one:net','networkGetConnectStatus','tidal_playurl','mclStop'}&set(before) and len(m.threads)==threads and ret==(net=='one:net' or pos),(before,ret)
+        m.handlers[NET]='one:net'; track(0); assert not [c for c in m.calls if c[0].split('@')[0] in ENDS]; passed()  # none running: nothing to end
+        # Wi-Fi lost with a start still waiting (its app being woken): the next song's asking drops it, offline or not.
+        job=m.threads[0]; m.handlers[NET]='networkGetConnectStatus'; assert track(2)==(0,['networkGetConnectStatus']) and not m.threads
+        m.calls=[]; m.call(address=job[0],args=(job[1],0,0,0),gap=0,clear=False); assert 'stock_tidal' not in [c[0] for c in m.calls]
+        m.handlers[NET]='one:net'; passed()
+        # What V2.3's worker does after its start: the queue may advance (tidal_playurl's word) and on_wm_idle_status refreshes
+        # (the player's changed byte), neither before the URL is with the player. A card song has both as it is asked for.
+        del m.handlers[syms['tidal_playurl']]
+        m.byte(TICK,0); track(0); assert signed(m.get(ADVANCE))==-1 and byte(TICK)==0 and byte(ID3)==ord('?')
+        start,job=m.threads[0]; m.byte(ID3,0); m.call(address=start,args=(job,0,0,0),gap=0,clear=False)
+        assert m.get(ADVANCE)==1 and byte(TICK)==1 and byte(ID3)==0  # its tags and cover, read since, aren't read again
+        m.byte(TICK,0); m.word(ADVANCE,0); track(1); assert m.get(ADVANCE)==1 and byte(TICK)==1 and byte(ID3)==ord('?'); passed()
+        # A URL can hold its server's token: it goes to the player alone, never into a record's path (V2.3 saves and sends
+        # that one) nor a file but the app's own.
+        assert [field(r,'REC_PATH') for r in m.items(m.get(syms['mcl_pdeqplaylist']))[:3]]==['','/mnt/mmc/Music/b.flac','']
+        assert all(p.endswith('.urls') for p,b in m.files.items() if b'ApiKey' in bytes(b)); passed()
+        # get_id3info itself, through its patched cover call: each song's title and cover though no song has a path, asked for
+        # once; the cover by its URL (2), a Tidal song's by its image id (4), DLNA's by its URL.
+        def id3(pos,kind=0xf1):
+            m.word(O['MCL_TYPE'],kind); m.word(O['MCL_POS'],pos); m.calls=[]; m.call(address=syms['get_id3info'],args=(0,0,0,0),gap=0,clear=False,count=2_000_000)
+            covers=[(m.text(c[1]),c[3]) for c in m.calls if c[0]=='player_set_coverinfo']; m.word(O['MCL_TYPE'],0xf1)
+            return m.text(ID3+O['ID3_TITLE']),covers
+        track(0); assert id3(0)==('One',[('https://jf/c.jpg',2)]) and id3(0)==('One',[])
+        track(2); assert id3(2)==('Three',[('https://jf/d.jpg',2)])
+        m.word(tidal_rec+O['REC_COVER'],m.string('ab-cd')); m.word(syms['mcl_pdeqplaylist'],m.deque([*recs,tidal_rec]))
+        assert id3(3)[1]==[('ab-cd',4)]; m.byte(ID3,ord('?')); assert id3(3,2)[1]==[('ab-cd',2)]; passed()
+        # Tidal Downloads' first row: nothing would fetch a Tidal queue's songs, nor an app's.
+        cap=m.alloc(64); m.toasts=[]; m.call(address=payload_syms['tidal_all'],args=(1,cap,64,0),gap=0,count=2_000_000)
+        assert m.text(cap)=='Download Playing Songs' and m.toasts[-1][3]=='Play a Tidal album or playlist first',(m.text(cap),m.toasts); passed()
+        # A queue loading waits for a URL already inside stock's start, once a start still waiting would drop itself.
+        m.calls=[]; m.call(address=payload_syms['app_fav_load'],args=(0,0,0,0),gap=0,clear=False)
+        held=[(c[0].split('@')[0],c[1]) for c in m.calls if c[0].split('@')[0] in LOCKS]
+        AU=payload_syms['au']; assert held==[(LOCKS[0],AU),(LOCKS[1],AU),(LOCKS[0],AU+144),(LOCKS[1],AU+144)],[(n,hex(a-AU)) for n,a in held]; passed()
+        # A Tidal song's start is stock's: the same calls in the same order and the same stores as V2.3's own demo, with a
+        # worker running and without, offline too. HiFi Music starts its songs through no hook but tidal_start.
+        SEEN={'networkGetConnectStatus':0,'mclGetPlayPos':0,'tidal_playurl':1,'mclStop':0,'pthread_cancel':1,'pthread_join':2,'pthread_create':4,'pthread_detach':1,'sem_post':1}
+        class StockStart(QueueMachine):
+            def __init__(self,patched,net):
+                super().__init__(patched=patched,cls=0xf1); self.net,self.log=net,[]
+                for s in syms:
+                    if s.split('@')[0] in SEEN: self.handlers[syms[s]]='st:'+s.split('@')[0]
+                self.word(self.items(self.get(syms['mcl_pdeqplaylist']))[0]+O['REC_TIDAL_ID'],self.string('12345'))
+                self.u.hook_add(UC_HOOK_MEM_WRITE,lambda u,kind,at,size,value,_: self.log.append(('store',at,size,value)),begin=0x9f0000,end=0xa15fff)
+            def hook(self,u,address,size,unused):
+                name=self.handlers.get(address,'')
+                if not name.startswith('st:'): return super().hook(u,address,size,unused)
+                name=name[3:]; a=[u.reg_read(r) for r in REGS[:SEEN[name]]]
+                if name=='pthread_create': self.word(a[0],78); a=[*a[1:3],a[3]==self.items(self.get(syms['mcl_pdeqplaylist']))[0]]  # the handle's place on its stack
+                self.log.append((name,*a)); self.returns(self.net if name=='networkGetConnectStatus' else 0,clobber=True)
+        def stock_start(patched,net,handle):
+            t=StockStart(patched,net); t.word(PLAYURL,handle); t.byte(WAIT,1); t.log.clear()
+            return t.call(address=syms['get_tidal_trackurl'],args=(0,0,0,0),gap=0),t.log
+        for net,handle in ((1,0),(1,77),(0,77)):
+            want=stock_start(False,net,handle); assert stock_start(True,net,handle)==want,(net,handle,want)
+            assert [c[0] for c in want[1] if c[0]!='store']==(['networkGetConnectStatus'] if not net else ['networkGetConnectStatus','mclGetPlayPos','tidal_playurl',*(ENDS if handle else []),'pthread_create','pthread_detach']),want
+        from build import fileoff
+        ours,theirs=((B/n).read_bytes() for n in ('demo','stock-demo'))
+        for a,b in ((0x4f6e10,0x4f6eec),(0x501400,0x501440)): assert ours[fileoff(ours,a):fileoff(ours,b)]==theirs[fileoff(theirs,a):fileoff(theirs,b)],hex(a)
+        passed()
     if not is_m1plus:  # M1 Plus: a card app's server isn't woken for its song yet
         # A song on the app's own server (127.0.0.1, q2-jellyfin's relay, which adds its token) needs the app running: one
         # that ended (its loop's pid file gone) starts as its page starts it, and the song's thread waits for its socket,
