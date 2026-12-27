@@ -22308,9 +22308,9 @@ if 'usbmode_page_init' in HOOKS:
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
               b'sections art window field more fieldtext places typing covers coverat options playernow urls now wake fav')
-    expected+=b' bt'
+    expected+=b' bt secrets'
     if not is_m1plus:
-        expected+=b' sort secrets'
+        expected+=b' sort'
     assert set(caps.split())==set(expected.split()),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if is_m1plus:
@@ -22513,6 +22513,77 @@ if 'usbmode_page_init' in HOOKS:
         eq_card_controls()
         bar_card_controls()
         switch_card_controls()
+    if is_m1plus:
+        # A secrets app (q2app secrets=1 and root=1, secrets.c) keeps scrobble.ini's logins. Remove is offered, and
+        # takes them off the card, only once the app has given back exactly what it was put.
+        VAULT_INI,VAULT_LOG,VAULT_SOCK='/mnt/mmc/.q2/data/scrobble.ini','/mnt/mmc/.q2/data/scrobbler.log','/tmp/q2-vault.sock'
+        VAULT_FILE,VAULT_STRIPPED=b'[LISTENBRAINZ]\nTOKEN=tok\n',b'[LISTENBRAINZ]\nSECRETS=1\n'
+        VAULT_HEAD=b'#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/Q2 Pod\n'
+        class VaultMachine(AppMachine):
+            app,manifest='vault','name=Vault\nsecrets=1\nroot=1\n'
+            def __init__(self,app=True,file=VAULT_FILE,manifest=None):
+                if manifest: self.manifest=manifest
+                super().__init__(); self.browse,self.serve=VAULT_SOCK,True  # serve: its socket takes a connection
+                if not app: self.tree['/mnt/mmc'].remove(('.vault',4))
+                self.files[VAULT_INI]=bytearray(file); self.files[VAULT_LOG]=bytearray(VAULT_HEAD+b'Art\tAlbum\tSong\t1\t200\tL\t1700000000\t\n')
+                self.kept=None; self.ops=[]; self.asked=[]; self.choice=10
+                self.starting=0  # looks at the socket before it is there
+                self.refuses=self.slow=None; self.gives=lambda kept: kept  # an op it refuses or answers too late; its get
+                streaming(self); self.mock('pthread_join@GLIBC_2.0','curl_slist_append','curl_slist_free_all')
+            def hook(self,u,address,size,unused):
+                name=self.handlers.get(address,''); a,b,c,d=[u.reg_read(r) for r in REGS]
+                if name=='toolsReadConfig' and VAULT_INI in getattr(self,'files',{}):  # stock's, from the card's file
+                    where=None; want=(self.text(b).lower(),self.text(c).lower())
+                    for line in bytes(self.files.get(self.text(a),b'')).decode().splitlines():
+                        line=line.strip()
+                        if line[:1]=='[': where=line[1:-1].strip().lower()
+                        elif '=' in line and (where,line.split('=',1)[0].strip().lower())==want:
+                            u.mem_write(d,line.split('=',1)[1].strip().encode()+b'\0'); return self.returns(1,clobber=True)
+                    return self.returns(-1,clobber=True)
+                if name=='s:__lxstat@GLIBC_2.0' and self.text(b)==VAULT_SOCK:
+                    if self.starting: self.starting-=1; return self.returns(-1,clobber=True)
+                    self.word(c+20,0o140000); self.word(c+28,0); return self.returns(0,clobber=True)  # root's socket
+                if name=='x:spot_shut':
+                    head,op,body=self.out.split(b'\n',2); assert head==b'Q2VAULT/1'
+                    op=op.decode(); self.ops.append(op); back='readback' if op=='get' and self.kept is not None else op
+                    self.stalled=self.slow in (op,back)
+                    if self.refuses in (op,back): answer=b'denied\n'
+                    elif op=='put': self.kept=body; answer=b'ok\n'
+                    else: answer=b'none\n' if self.kept is None else b'ok\n'+self.gives(self.kept)
+                    self.pending=b'Q2VAULT/1\n'+answer; return self.returns(0,clobber=True)
+                if name.endswith('navigator_to_with_context') and self.text(a)=='dialog/confirminfo_dialog':
+                    self.asked.append(self.text(b+8)); return self.returns(self.choice,clobber=True)
+                return super().hook(u,address,size,unused)
+            def upload(self):
+                assert call_payload(self,'upload_scrobbles')==0
+                worker,arg=self.threads[-1]; assert self.call(address=worker,args=(arg,0,0,0),gap=0,count=50_000_000)==0
+                self.advance(500,clear=False)
+                return bytes(self.files[VAULT_INI])
+
+        def secrets_card_apps():
+            found=lambda m: call_payload(m,'addon_secrets',m.alloc(16),m.alloc(32),0)
+            assert found(VaultMachine())==1 and found(VaultMachine(manifest='name=Vault\nsecrets=1\n'))==0; passed()
+            m=VaultMachine(); assert m.upload()==VAULT_STRIPPED and m.ops==['get','put','get'] and m.kept==b'TOKEN=tok\n'
+            assert m.asked==['Logins saved in Vault.'] and m.toasts[-1][3]=='Logins removed from the card'; passed()
+            m=VaultMachine(); m.choice=0; assert m.upload()==VAULT_FILE and len(m.asked)==1; passed()  # declined
+            m=VaultMachine(); m.starting=8; assert m.upload()==VAULT_STRIPPED; passed()  # late, but within the wait
+            def kept_on_card(m,file=VAULT_FILE):
+                assert m.upload()==file and not m.asked,(m.ops,m.asked)
+                assert call_payload(m,'scrobble_strip')==0 and bytes(m.files[VAULT_INI])==file
+                passed()
+            kept_on_card(VaultMachine(app=False))
+            m=VaultMachine(); m.starting=1000; kept_on_card(m); assert not m.ops  # its socket never comes
+            for op in ('get','put','readback'):
+                m=VaultMachine(); m.refuses=op; kept_on_card(m); assert m.ops[-1]==('get' if op=='readback' else op)
+            for op in ('get','put','readback'):  # answered after SECRETS_WAIT_MS
+                m=VaultMachine(); m.slow=op; kept_on_card(m); assert m.ops[-1]==('get' if op=='readback' else op)
+            m=VaultMachine(); m.gives=lambda kept: kept.replace(b'tok',b'tik'); kept_on_card(m); assert m.ops==['get','put','get']
+            m=VaultMachine(); m.gives=lambda kept: kept[:-2]; kept_on_card(m)
+            # A marked section with no app to fill it sends nothing and stays marked.
+            m=VaultMachine(app=False,file=VAULT_STRIPPED); assert m.upload()==VAULT_STRIPPED and not m.asked
+            assert m.toasts[-1][3]=='Add your logins back to scrobble settings' and b'Song' in m.files[VAULT_LOG]; passed()
+
+        secrets_card_apps()
     if is_m1plus:
         # A card app starts its installed dependency before its own launcher.
         class DependentMachine(AppMachine):

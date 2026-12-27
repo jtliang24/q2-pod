@@ -72,7 +72,7 @@ to its [progress](m1plus-progress.md) section.
 | Link Last.fm by QR | 1.9.6, 1.9.7 | `lastfm_link.c` (`37393cff`), Network's Link Last.fm (`050d94cf`), rejected-login recovery (`d9c28603`) and the embedded pair (`8a25b38e`) | Planned. The Network row and the embedded pair are the Q2's; whether an M1 build carries the pair is to be decided. Uploads from an existing configuration work, and a failed one keeps the backlog. Needs a Last.fm account |
 | Card player control and input | 1.9.6 | `addon_player.c`, `player=1` and caps `player input` (`f6c3dc64`, `28f163ab`) | Ported; device check pending. `player` shares playback state and commands with independent jack and Bluetooth levels. `input` uses V2.3's key and touch queue, with coordinates in its 320×480 view |
 | Bluetooth-following card apps | 1.9.6 | `bt=1`, `addon_wifi_poll` (`53c5c239`, `abafff53`, `611276ce`) | Ported; device check pending. Devices, the listed app that says `bt=1`, drives the Q2's wheel and key codes, so on the M1 it only partly works. To check, with a test app that logs its starts and stops (q2remote's Wi-Fi link goes while Bluetooth is on): Bluetooth on, from its page and from the panel, starts it; off, or Wi-Fi on, stops it; a boot with Bluetooth on starts it; it survives a standby; a `wifi=1` app still follows Wi-Fi |
-| Scrobble credentials from a card provider | 1.9.6 | `secrets=1`, `secrets.c` (`8666ba62`, `c3e279b3`) | Planned. `addon.c` reads no `secrets` key on the M1, and scrobbling reads its existing configuration |
+| Scrobble credentials from a card provider | 1.9.6 | `secrets=1`, `secrets.c` (`8666ba62`, `c3e279b3`) | Ported; device check pending. Going back to an older M1 build after **Remove** needs the logins typed back into `scrobble.ini`. To check, with no account: with Vault installed and only `SECRETS=1` under `[LISTENBRAINZ]`, **Upload Scrobbles** on Wi-Fi says **Add your logins back to scrobble settings** (Vault started and answered that it holds nothing), not that Vault didn't answer. The round trip has [feedback welcome](#untested-on-a-device-feedback-welcome) |
 | Cover Flow's Also Appears On… | 1.9.7 | `coverflow_artist`, `coverflow_guest_row`, the artist-filtered query (`522e2753`, `5d7fe50c`, `0a92b64b`) | Planned. The Q2's card is tied to `artistinfo_page`. V2.3 uses `album_page` and its own artist-album flow, which keeps the existing album list |
 | Card-app resume places and page-open timestamps | 1.9.8 | `places` capability, `places_read`, `page_opened` (`bbac7fe0`) | Ported; device check pending. To check: with Pocket, a place from the app resumes in the player, and opening its page syncs |
 | File name for an untitled track in View Queue | 1.9.8 | `stock_row_title_calls` (`8746f769`) | Planned. Reproduce it on V2.3's queue first, and close this if it doesn't show. The Q2 patches the stock queue's title call at `0x53ea90`; V2.3's is `0x47a960` |
@@ -233,7 +233,7 @@ These are on the M1 and pass the suites, but the passes so far had nothing to ch
 
 ## Untested on a device: feedback welcome
 
-Tidal, AirPlay, DLNA, USB CD drives and WPA3-only Wi-Fi are untested with the current port: its changes to them pass the
+Tidal, AirPlay, DLNA, USB CD drives, WPA3-only Wi-Fi and keeping scrobbling logins in Vault are untested with the current port: its changes to them pass the
 emulator tests, but nobody has tried them on an M1 Plus. If you use one, feedback is very welcome, whether it works or not. These are the
 parts most worth trying:
 
@@ -244,6 +244,7 @@ parts most worth trying:
 | **DLNA** | A track plays and skips. One with a cover over 1024 px shows its own art, never the last track's |
 | **USB CD drive** | A disc plays, its names are found, and a rip finishes with the right titles, including names with quotes or accents. The message at the end is readable in Light Mode. With **Knob: Navigation**, CD Ripper's pages work by the knob |
 | **WPA3-only Wi-Fi** (a router set to WPA3, not WPA2/WPA3) | The network joins from the Wi-Fi list with its password, and joins again by itself after a restart |
+| **Scrobbling logins in Vault** (the card app Vault, and a ListenBrainz or Last.fm account) | With your logins in `scrobble.ini` and a listen to send, **Upload Scrobbles**, then **Remove** at the prompt: the file keeps `SECRETS=1` in place of the login. After another listen, **Upload Scrobbles** still sends it |
 
 Please [open an issue](https://github.com/jtliang24/q2-pod/issues). Say which version you have (**System → About → CFW. Version**), what you did, what you expected and what
 happened. Leave out any account details.
