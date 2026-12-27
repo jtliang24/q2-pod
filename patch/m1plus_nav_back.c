@@ -75,6 +75,15 @@ static int previous_back(const void *info) {
     return 0; /* not RET_REPEAT: one shot */
 }
 
+/* A pointer event's point on the screen. At this hook it is still the panel's: with Screen Rotate
+ * on, V2.3 turns it 180 only as it goes to the widgets (input_device_status_on_input_event's
+ * pointer_event_rotate, lcd_orientation 180). */
+static void screen_point(const void *e, int *x, int *y) {
+    *x = I(e, EVENT_X);
+    *y = I(e, EVENT_Y);
+    if (g_rotate_mode == 1) *x = UI_W - 1 - *x, *y = UI_H - 1 - *y;
+}
+
 /* The status bar's back chevron (img_back, the left BAR_BACK_W of the bar): shown while the top
  * window is not Home (chevron_sync). Its tap area is BAR_BACK_HIT_W wide, the bar's height, and in
  * Minimal SET_TOP into the page, the gap above a settings list's first row (Classic's lists sit
@@ -112,7 +121,8 @@ int chevron_input(void *e) {
     }
     if (type != EVT_INPUT_POINTER_DOWN && type != EVT_INPUT_POINTER_MOVE && type != EVT_POINTER_UP)
         return 0;
-    int x = I(e, EVENT_X), y = I(e, EVENT_Y);
+    int x, y;
+    screen_point(e, &x, &y);
     int corner = chevron_np_corner();
     int in = x < BAR_BACK_HIT_W && y < STATUS_H + (corner ? NP_TOP_H : theme()->set_top);
     if (type == EVT_INPUT_POINTER_DOWN) {
@@ -148,7 +158,8 @@ int chevron_input(void *e) {
  * follows whichever player the key does; a drag is nothing. The rest of the bar keeps VOLUME, but
  * not on the lock screen, which V2.3's handler doesn't check: there a lift from a press in the bar
  * changes as the icon's does. A press from lower down is the lock screen's own gesture, its lift
- * left alone. */
+ * left alone. The x written is 0 on the panel: with Screen Rotate on it turns to UI_W - 1, out of
+ * that range too. */
 static int bar_play_key(const void *unused) {
     (void)unused;
     dispatch_key(KEY_PLAY);
@@ -166,17 +177,19 @@ static int bar_play_hit(int x, int y) {
 }
 void bar_play_input(void *e) {
     unsigned type = e ? (unsigned)I(e, EVENT_TYPE) : 0;
+    int x, y;
     if (type == EVT_INPUT_POINTER_DOWN) {
-        st.bar_play_x = I(e, EVENT_X);
-        st.bar_play_y = I(e, EVENT_Y);
+        screen_point(e, &st.bar_play_x, &st.bar_play_y);
         st.bar_play_down = bar_play_hit(st.bar_play_x, st.bar_play_y);
     } else if (type == EVT_POINTER_ABORT)
         st.bar_play_down = 0;
-    if (type == EVT_POINTER_UP && g_lockscreen_pageflag && st.bar_play_y < STATUS_H &&
-        I(e, EVENT_Y) < STATUS_H)
-        I(e, EVENT_X) = 0;
+    if (type == EVT_POINTER_UP && g_lockscreen_pageflag && st.bar_play_y < STATUS_H) {
+        screen_point(e, &x, &y);
+        if (y < STATUS_H) I(e, EVENT_X) = 0;
+    }
     if (!st.bar_play_down || (type != EVT_INPUT_POINTER_MOVE && type != EVT_POINTER_UP)) return;
-    int dx = I(e, EVENT_X) - st.bar_play_x, dy = I(e, EVENT_Y) - st.bar_play_y;
+    screen_point(e, &x, &y);
+    int dx = x - st.bar_play_x, dy = y - st.bar_play_y;
     if (dx >= PULL_CLAIM_PX || -dx >= PULL_CLAIM_PX || dy >= PULL_CLAIM_PX || -dy >= PULL_CLAIM_PX)
         st.bar_play_down = 2;
     if (type != EVT_POINTER_UP) return;

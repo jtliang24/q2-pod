@@ -30361,6 +30361,35 @@ if is_m1plus:
     for points in (((PRESS,200,y),(LIFT,200,y)),((PRESS,200,300),(LIFT,200,10)),((PRESS,200,10),(LIFT,200,y)),((PRESS,200,300),(MOVE,200,200),(LIFT,200,100))):
         m=play_bar(setup=lock); assert touch(*points,m=m)==[(k,x) for k,x,_ in points],points
     passed()
+    # Screen Rotate (ROTATEMODE, a 180 turn): an event reaches this hook with the panel's point, which V2.3 turns only later (input_device_status_on_input_event's
+    # pointer_event_rotate, before the widgets' handlers, on_wm_tsup_fun among them). The bar's arrow and play icon take the point turned: points below are the
+    # screen's, sent as the panel's; an event that reaches stock keeps the panel's.
+    def panel(x,y): return O['UI_W']-1-x,O['UI_H']-1-y
+    def turned(*points,m):
+        m.byte(syms['g_rotate_mode'],1)
+        return touch(*[(k,*panel(x,y)) for k,x,y in points],m=m)
+    m,_=chevron(); edge=(O['BAR_BACK_HIT_W']-1,O['STATUS_H']+O['SET_TOP']-1)
+    assert turned((PRESS,*edge),(MOVE,*edge),(LIFT,*edge),m=m)==[]; m.advance(0); assert dispatched(m)==RETURN
+    for points in (((PRESS,*panel(10,10)),(LIFT,*panel(10,10))),((PRESS,O['BAR_BACK_HIT_W'],10),(LIFT,O['BAR_BACK_HIT_W'],10))):
+        m,_=chevron(); assert turned(*points,m=m)==[(k,panel(x,y)[0]) for k,x,y in points],points; m.advance(0); assert dispatched(m)==[],points
+    m=corner(); m.handlers[payload_syms['compact_now_playing']]='held'; m.calls=[]  # the hold, and a drag that is none
+    assert turned((PRESS,10,10),m=m)==[]; m.advance(O['LONG_PRESS_MS'],clear=False); assert 'held' in [c[0] for c in m.calls]
+    m=corner(); m.handlers[payload_syms['compact_now_playing']]='held'; m.calls=[]
+    assert turned((PRESS,10,10),(MOVE,10,10+O['PULL_CLAIM_PX']),m=m)==[]; m.advance(O['LONG_PRESS_MS'],clear=False); assert 'held' not in [c[0] for c in m.calls]
+    m=np_corner(); assert turned((PRESS,40,foot-1),(LIFT,40,foot-1),m=m)==[]; m.advance(0); assert dispatched(m)==RETURN
+    # The play icon's lift, written x 0 on the panel, is the screen's right edge when turned: out of on_wm_tsup_fun's x 80 to 270 (addiu -0x50, sltiu 0xbf) either way.
+    assert [struct.unpack('<I',bytes(Machine().u.mem_read(a,4)))[0] for a in (0x4cdbc4,0x4cdbc8)]==[0x2442ffb0,0x2c4200bf] and panel(0,0)[0]>=80+0xbf
+    for x in (left,237,right-1):
+        m=play_bar(); assert turned((PRESS,x,10),(MOVE,x,11),(LIFT,x,11),m=m)==[(PRESS,panel(x,10)[0]),(MOVE,panel(x,11)[0]),(LIFT,0)],x
+        m.advance(0); assert dispatched(m)==PLAY,x
+    for points in (((PRESS,left-1,10),(LIFT,left-1,10)),((PRESS,*panel(237,10)),(LIFT,*panel(237,10)))):
+        m=play_bar(); assert turned(*points,m=m)==[(k,panel(x,y)[0]) for k,x,y in points],points; m.advance(0); assert dispatched(m)==[],points
+    m=play_bar(); d=O['PULL_CLAIM_PX']; assert turned((PRESS,237,10),(MOVE,237,10+d),(LIFT,237,10),m=m)[-1]==(LIFT,0); m.advance(0); assert dispatched(m)==[]
+    for y in (10,O['STATUS_H']-1):  # the lock screen's band is the screen's top too
+        m=play_bar(setup=lock); assert turned((PRESS,200,y),(LIFT,200,y),m=m)==[(PRESS,panel(200,y)[0]),(LIFT,0)],y
+    for points in (((PRESS,200,y:=O['STATUS_H']),(LIFT,200,y)),((PRESS,200,300),(LIFT,200,10)),((PRESS,*panel(200,10)),(LIFT,*panel(200,10)))):
+        m=play_bar(setup=lock); assert turned(*points,m=m)==[(k,panel(x,y)[0]) for k,x,y in points],points
+    passed()
     # A press takes AWTK's key target for the window under it, the bar's too, and only another press moves it (widget_on_pointer_down_children), so after a tap in the bar
     # a payload page's Return and other keys went to the bar. The lift or abort, after V2.3's dispatch, gives it to the page, or the page under a keyboard. V2.3 reads the
     # field where the offset says. Not on the press, and not while another window holds it, as VOLUME's dialog does until it closes.
