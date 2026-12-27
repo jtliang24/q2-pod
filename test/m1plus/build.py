@@ -2538,6 +2538,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # The Library's Ratings and Most Played row icons; the iPod Home's (ipod-ui 4.5) Carousel card art, pressed too, its
     # arrows, and Split's placeholder.
     added |= {xx+f'{n}.png' for n in ('local_fav', 'local_frequentplay', 'home_left', 'home_right', 'default_album_home')}
+    added |= {xx+'default_album_flow.png'}  # Cover Flow's and a card app's missing art (PLACEHOLDER)
     added |= {xx+f'home_card_{row}{s}.png' for row in m1plus_ipod.HOME_CARDS for s in ('', '_down')}  # no Pinned App card, as upstream
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)  # Centred 1.x (upstream 8a4f0b06)
@@ -2580,6 +2581,9 @@ def m1plus_checks(directory, manifest, stock, demo, read):
             assert card('rockbox'+s) == m1plus_ipod.home_card_shortcut(down=bool(s))
             assert all(m1ipod.png_header(card(row+s)) == (m1plus_ipod.CARD_ART,)*2 + (8, 6) for row in m1plus_ipod.HOME_CARDS)
         assert card('rockbox') != card('rockbox_down') and card('rockbox') != art_of('fav.png')
+        flow = pathlib.Path(new[xx+'default_album_flow.png']).read_bytes()  # decoded 1:1 by Cover Flow
+        assert flow == m1ipod.sized_art((ROOT/'assets/icons/default_album_home.png').read_bytes(), 160)
+        assert m1ipod.png_header(flow) == (160, 160, 8, 6)
         logo_new = pathlib.Path(new[logo]).read_bytes()
         assert sha(logo_new) == manifest['logo_sha256'] and (logo not in differ) == (manifest['logo_source'] == 'stock')
         # The boot hook's assumptions about V2.3: the card script announces a mounted card, and

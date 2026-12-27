@@ -2891,8 +2891,10 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         icons[f'home_card_rockbox{s}.png'] = (f'fav{s}.png', m1plus_ipod.home_card_shortcut(down=bool(s)))
     for n in ('home_left', 'home_right'):
         icons[f'{n}.png'] = ('arrow_left_n.png', m1plus_ipod.home_arrow(n))
-    icons['default_album_home.png'] = ('defaultcover.png', sized_art((ROOT/'assets/icons/default_album_home.png').read_bytes(),
-                                                                      m1plus_ipod.ipod.UI_W))
+    disc = (ROOT/'assets/icons/default_album_home.png').read_bytes()
+    icons['default_album_home.png'] = ('defaultcover.png', sized_art(disc, m1plus_ipod.ipod.UI_W))
+    # Cover Flow's and a card app's missing art (PLACEHOLDER), at a Cover Flow texture's side as build.py's
+    icons['default_album_flow.png'] = ('defaultcover.png', sized_art(disc, 160))
     icons['row_stream_config.png'] = ('pset_playmode.png', sized_art(cat(xx+'sset_netservice.png'), 40))
     icons['bar_back.png'] = ('bar_play.png', m1plus_ipod.back_chevron())  # the status bar's back chevron (ipod-ui 4.2)
     icons['stream_airplay.png'] = ('airplay.png', cat(xx+'airplay.png'))
