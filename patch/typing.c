@@ -38,13 +38,19 @@ static void type_key(widget_t *kb, widget_t *edit, unsigned key) {
         char s[] = { (char)key, 0 };
         input_method_commit_text(input_method(), s);
     } else if (key == 8 || key == 13) {
+#if M1PLUS /* V2.3's keyboards name their pages apart (kb_t9cn, pages): each one's first child */
+        widget_t *panel = widget_get_child(kb, 0);
+#else
         widget_t *panel = widget_lookup(kb, "panel", 1);
+#endif
         widget_t *page =
             panel ? widget_get_child(panel, widget_get_prop_int(panel, "active", 0)) : 0;
         widget_t *button = page ? widget_lookup(page, key == 8 ? "key:backspace" : "action", 1) : 0;
         if (!button) return;
         unsigned click[12];
+#if !M1PLUS /* V2.3 has no wheel lockout */
         *(volatile unsigned char *)KEY_LOCKOUT = 0;
+#endif
         stock_dispatch_trampoline(button, pointer_event_init(click, EVT_CLICK, button, 0, 0));
     } else if (key == 27) {
         kb_wheel_exit();

@@ -2378,6 +2378,46 @@ passed()
 m = Machine(); w = m.node('dialog', SCAN_WINDOW)
 title = m.text(m.call(address=payload_syms['bar_title_of'], args=(w, m.alloc(4), 0, 0), gap=0))
 assert title == ('Update Local Music' if is_m1plus else 'Update Library'), title; passed()
+# A card input app's typing=1 (typing.c, caps word typing): with a keyboard open it listens on TYPING, a byte a datagram;
+# a character goes to the box, Backspace and Done click the open layout's own keys. V2.3's two keyboards name the pages
+# widget apart, kb_default_t9's kb_t9cn and kb_ascii_t9's pages, each its keyboard's first child.
+if is_m1plus:
+    class TypingMachine(Machine):
+        def __init__(self,kb,pages):
+            super().__init__(); self.queue=[]; self.bound=[]
+            for n in ('socket','bind','recv','unlink','close'):
+                self.handlers[next(a for s,a in syms.items() if s.split('@')[0]==n)]='t:'+n
+            self.mock('input_method','input_method_commit_text','timer_modify','reset_poweroptions_timer','pointer_event_init','input_method_request')
+            self.mock('edit_get_cursor','edit_set_cursor','edit_set_select','text_edit_set_caret_visible','widget_invalidate_force')
+            self.record_syscalls(); self.byte(syms['g_backlight_status'],1)
+            self.views=[self.node('view',f'v{v}',[self.node('button','key:backspace'),self.node('button','action')]) for v in range(3)]
+            panel=self.node('pages',pages,self.views); self.nodes[panel]['active']=2
+            keyboard=self.node('keyboard',kb,[panel]); self.im=self.alloc(0x40); self.edit=self.node('edit','q2_edit',text='ab'); self.word(self.im+O['IM_WIDGET'],self.edit)
+            self.nodes[self.wm]=dict(type='window_manager',name='',children=[keyboard],visible=1); self.top=keyboard
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='input_method': self.calls.append((name,)); return self.returns(self.im)
+            if not name.startswith('t:'): return super().hook(u,address,size,unused)
+            a,b,c,d=[u.reg_read(r) for r in REGS]; op=name[2:]
+            if op=='recv':
+                if not self.queue: return self.returns(0xffffffff)
+                k=self.queue[0] if d&2 else self.queue.pop(0); u.mem_write(b,bytes([k])); return self.returns(1)
+            if op=='bind': self.bound.append(self.text(b+2))
+            return self.returns(7 if op=='socket' else 0)
+        def send(self,k):
+            self.queue.append(k); self.calls=[]
+            self.call(address=payload_syms['typing_poll'],args=(1,0,0,0),gap=0,count=2_000_000,clear=False)
+            return self.calls
+    for kb,pages in (('kb_default_t9','kb_t9cn'),('kb_ascii_t9','pages')):
+        t=TypingMachine(kb,pages); c=t.send(ord('A'))
+        assert t.bound==['/run/q2-typing'] and [t.text(x[2]) for x in c if x[0]=='input_method_commit_text']==['A'],(kb,t.bound,c)
+        for key,i in ((8,0),(13,1)):  # Backspace, Done: the key of the page shown
+            c=t.send(key); clicked=[x[3] for x in c if x[0]=='pointer_event_init']
+            assert clicked==[t.nodes[t.views[2]]['children'][i]],(kb,key,c)
+        c=t.send(5); assert [x[1:3] for x in c if x[0]=='edit_set_cursor']==[(t.edit,2)],(kb,c)  # Ctrl-E: the text's end
+        c=t.send(27); assert [x[1:3] for x in c if x[0]=='input_method_request']==[(t.im,0)],(kb,c)  # Esc: the box left
+        passed()
+
 # Other long-key paths remain byte-for-byte stock; exercise the inert keys and power gate.
 # Home is not a local list, so a Play/Pause hold there stays stock too (queue menu below).
 for key in (171, 172, 173, 222, 223, 218):
@@ -22203,7 +22243,7 @@ if 'usbmode_page_init' in HOOKS:
     assert caps.endswith(b'\n') and caps.count(b'\n')==1,caps
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
-              b'sections art window field more fieldtext places')
+              b'sections art window field more fieldtext places typing')
     if not is_m1plus:
         expected+=b' urls sort fav now wake bt secrets'
     assert set(caps.split())==set(expected.split()),caps
