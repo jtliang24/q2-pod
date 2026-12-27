@@ -548,14 +548,16 @@ MEDIA_WALK = LIBRARY_WALK + [
               ('cover_open', tap(160, 120), 5, ('not', 'coverflow')),               # the centre cover's tracks
               ('cover_back', CHEVRON, 4, ('as', 'coverflow')),
               ('coverflow_back', CHEVRON, 4, ('not', 'coverflow', 'folder_back')),
-              # Home's list, flung to its end: Streaming's row opens its page: native Tidal, AirPlay and
+              # Home's list, flung to its end: Streaming's row opens its page: native Tidal, Tidal Downloads, AirPlay and
               # Configuration, no card source being on the card (--soloify walks those). Each closes with
               # the chevron.
               ('home_end', DOWN_LIST, 4, ('not', 'coverflow_back')),
               ('streaming', home_row(STREAMING, True, HOME_END), 4, ('not', 'home_end')),
-              ('airplay', page_row(1), 4, ('not', 'streaming')),
+              ('tidal_downloads', page_row(1), 4, ('not', 'streaming')),
+              ('tidal_downloads_back', CHEVRON, 4, ('as', 'streaming')),
+              ('airplay', page_row(2), 4, ('not', 'streaming')),
               ('airplay_back', CHEVRON, 4, ('as', 'streaming')),
-              ('configuration', page_row(2), 4, ('not', 'streaming')),
+              ('configuration', page_row(3), 4, ('not', 'streaming')),
               ('configuration_back', CHEVRON, 4, ('as', 'streaming')),
              ] + LOGIN_WALK + [
               # Back at Home's end, Streaming chosen (the fling chose the visible row nearest the list's middle).
@@ -797,7 +799,7 @@ def source_apps(build, captures=None):
             step(DOWN_LIST)
             step(home_row(STREAMING, True, HOME_END))
             caps = (runtime/'q2-addon.caps').read_text().split()
-            assert {'source', 'nowplaying'} <= set(caps)
+            assert {'source', 'nowplaying', 'library'} <= set(caps)
             browser = step(page_row(1))
             assert apps[0].requests == ['menu'] and apps[1].requests == []
             step(page_row(1))
