@@ -22308,8 +22308,9 @@ if 'usbmode_page_init' in HOOKS:
     expected=(b'playlist progress pages goto sleep playkept playing network takeover player input '
               b'eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source nowplaying library '
               b'sections art window field more fieldtext places typing covers coverat options playernow urls now wake fav')
+    expected+=b' bt'
     if not is_m1plus:
-        expected+=b' sort bt secrets'
+        expected+=b' sort secrets'
     assert set(caps.split())==set(expected.split()),caps
     m=AppMachine(); m.files[CAPS]=bytearray(b'stale\n'); scan(m); assert m.files[CAPS]==caps; passed()  # a fresh scan: M1 Plus's page keeps its rows
     if is_m1plus:
@@ -22429,6 +22430,26 @@ if 'usbmode_page_init' in HOOKS:
             m.poll_controls(); assert len(m.systems)==stopped
             passed()
 
+        def bt_card_controls():
+            # A bt=1 app (hidden too) follows Bluetooth alone, wifi=1 or not: on starts it once the card is in, off
+            # stops it at the next pass (no hold), and a Stop holds it off until Bluetooth is turned on again.
+            class BluetoothMachine(ControlMachine):
+                manifest='name=Card Controls\nwifi=1\nbt=1\nhidden=1\nroot=1\n'
+                def radio(self,on): self.byte(syms['g_bluetoothflag'],on)
+            m=BluetoothMachine(); launch='Q2_APP_DIR=/mnt/mmc/.controls /bin/sh /mnt/mmc/.controls/run'; pid='/tmp/q2-controls'
+            m.link(0); m.radio(0); m.poll_controls(); assert not m.systems
+            m.file('/proc/mounts',b'/dev/mmcblk0p1 /mnt/mmc vfat rw 0 0\n')
+            m.link(3); m.poll_controls(1000); assert not m.systems  # the link alone: not a Wi-Fi app
+            m.link(0); m.radio(1); m.poll_controls(); assert m.systems==[launch],m.systems
+            m.file(pid,b'321\n')
+            m.radio(0); m.poll_controls(); m.poll_controls(); assert len(m.systems)==2 and pid in m.systems[-1],m.systems  # no hold
+            del m.files[pid]
+            m.radio(1); m.poll_controls(); assert m.systems[-1]==launch and len(m.systems)==3,m.systems
+            call_payload(m,'addon_stop'); stopped=len(m.systems)
+            m.poll_controls(); assert len(m.systems)==stopped
+            m.radio(0); m.poll_controls(); m.poll_controls(); m.radio(1); m.poll_controls(); assert m.systems[-1]==launch and len(m.systems)==stopped+1,m.systems
+            passed()
+
         def eq_card_controls():
             m=ControlMachine(); m.open()
             m.file('/tmp/q2-controls',b'321\n')
@@ -22488,6 +22509,7 @@ if 'usbmode_page_init' in HOOKS:
             passed()
 
         wifi_card_controls()
+        bt_card_controls()
         eq_card_controls()
         bar_card_controls()
         switch_card_controls()

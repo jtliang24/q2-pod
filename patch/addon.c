@@ -126,7 +126,7 @@
     "eq wifi bar switch needs game audio audio2 dim gameview screen volume seen source "           \
     "nowplaying "                                                                                  \
     "sections art window field more fieldtext places typing covers coverat options playernow "     \
-    "urls now wake fav"
+    "urls now wake fav bt"
 #else
 #define ADDON_CAPS                                                                                 \
     "playlist progress pages library goto sleep game audio sections art window urls sort field "   \
@@ -301,7 +301,7 @@ static void slots_read(void) {
         a->seek = number(raw, "seek") == 1;
         a->lang = number(raw, "lang") == 1;
         a->nneeds = needs_ids(raw, a->needs);
-        a->bt = !M1PLUS && number(raw, "bt") == 1;
+        a->bt = number(raw, "bt") == 1;
         a->secrets = !M1PLUS && number(raw, "secrets") == 1;
         /* its row where row says, else as firmware without the key lists it: Games for a game,
          * Streaming for any other */
