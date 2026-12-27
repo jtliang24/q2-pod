@@ -30870,6 +30870,30 @@ assert m.call(address=peq_local['e3_touch'],args=(0,m.event,0,0),event_type=O['E
 assert m.get(e3_at+16)==E3_PRESETS and m.get(ui_at+76)==ADVANCED and m.get(ui_at+88)==1  # ui.tab, ui.from_simple (after 1.9.2's ui.channel)
 passed()
 
+# A Frequency or Q edit's keyboard opens on its digits (peq_ui.c numbers). V2.3's two keyboards have no "panel" or
+# "symnum": each one's pages widget is its first child, and the digits page is "number", which types every character
+# the fields take.
+if is_m1plus:
+    def kb_text(n):
+        out=n[2].get('name','')[4:] if n[2].get('name','').startswith('opt:') else n[2].get('text','')
+        return out+''.join(kb_text(c) for c in n[3] if len(out)==0)
+    class DigitsMachine(Machine):
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address)=='input_method': return self.returns(self.im)
+            return super().hook(u,address,size,unused)
+    for kb,pages in (('kb_default_t9','kb_t9cn'),('kb_ascii_t9','pages')):
+        first=decode(subprocess.check_output(['unsquashfs','-cat',str(B/'rootfs.squashfs'),
+                                              f'release/assets/default/raw/ui/{kb}.bin']))[3][0]
+        number=[c for c in first[3] if c[2].get('name')=='number']
+        assert (first[0],first[2].get('name'))==('pages',pages) and len(number)==1,(kb,first[:3])
+        assert set('0123456789.-')<=set(''.join(kb_text(c) for c in number[0][3])),kb
+        m=DigitsMachine(); m.mock('input_method','pages_set_active_by_name','edit_set_select','text_edit_set_select','widget_get_text_utf8')
+        panel=m.node('pages',pages); root=m.node('keyboard',kb,[panel,m.node('candidates')])
+        m.im=m.alloc(0x40); edit=m.node('edit','q2_edit'); m.word(m.im+O['IM_WIDGET'],edit); m.word(m.im+O['IM_KEYBOARD'],root)
+        m.word(ui_at+8,edit); m.call(address=peq_local['numbers'],args=(0,0,0,0),gap=0)
+        assert [(c[1],m.text(c[2])) for c in m.calls if c[0]=='pages_set_active_by_name']==[(panel,'number')],(kb,m.calls)
+    passed()
+
 # EQ per Output (headset.c eq_output_key): what plays names the output; nothing is asked while the
 # setting is off, and with no output in use the EQ stays where it is.
 class EqOutputMachine(BtLinkMachine):

@@ -491,7 +491,11 @@ static int numbers(const void *unused) {
     input_method_t *im = input_method();
     widget_t *kb = im && ui.edit && P(im, IM_WIDGET) == ui.edit ? P(im, IM_KEYBOARD) : 0;
     char s[16];
+#if M1PLUS /* V2.3's keyboards: the pages widget is the first child, its digits page "number" */
+    if (kb) pages_set_active_by_name(widget_get_child(kb, 0), "number");
+#else
     if (kb) pages_set_active_by_name(widget_lookup(kb, "panel", 1), "symnum");
+#endif
     if (kb && ui.edit && !widget_get_text_utf8(ui.edit, s, sizeof s))
         edit_set_select(ui.edit, 0, strlen(s));
     if (kb || ++ui.tries >= 20) {
