@@ -1,6 +1,6 @@
 # M1 Plus: unported features
 
-The upstream Q2 Pod features still unported or awaiting validation through the 2.1.1 sync, against the M1's stock V2.3.
+The upstream Q2 Pod features still unported or awaiting validation through the 2.1.2 sync, against the M1's stock V2.3.
 Each row has a status:
 
 - **Planned:** to be ported. Most have a known way in on M1 stock, or a check to make first. The Status column's addresses
@@ -138,18 +138,23 @@ to its [progress](m1plus-progress.md) section.
 | Opaque covers decoded in the screen's pixel order | 2.0.8 | `stb_load_image`'s channel test (`b558679a`) | Planned. The row above draws a cover pixel by pixel until then. V2.3's `stb_load_image` (`0x68cf7c`) has no exact twin of the patched word: it decodes RGB to RGBA8888. Every reader of a picture's pixels must go by its format first |
 | Keyboard: 35 extra layouts, Full Keyboard and Wheel Typing | 2.0.8 | `tools/keyboards.py`, `hangul.c`, `KEYBOARDS` (`4f9c941a`, `45e5e084`) | Planned. V2.3's keyboard page and its layout files are still to be mapped. `kb_cursor.c` (the space-bar trackpad, Wheel Typing, Hangul) looks up `panel`, a name neither of V2.3's keyboards has: each one's pages are its first child (`typing.c`) |
 | An EQ preset's own output gain, Crossfeed, Surround and Width | 2.0.8 | `4b326146`, `123ed706` | Planned. After Crossfeed. Until then the M1 plays such a preset with its own output settings |
-| Realistic Surround and Stereo Width | 2.0.8 | `surround.c`, `stereo.c`, `assets/surround` (`123ed706`, `4925e01e`) | Planned. After Crossfeed, on the same measurement: both are hciplayer filters |
+| Realistic Surround and Stereo Width | 2.0.8, 2.1.2 | `surround.c`, `stereo.c`, `assets/surround` (`123ed706`, `4925e01e`), 2.1.2's Diamond Sound Engine (`stereo_dsp`) | Planned. After Crossfeed, on the same measurement: both are hciplayer filters |
 | DAC Boost (+1 dB) | 2.0.8 | `DAC_HOOK`, `dac_no_boost` (`03c3851c`) | Unplanned: it is the Q2's CS43131 driver's, and the M1's DAC is an ES9069Q |
 | V1.39 CUE and suffix speedups | 2.0.8 | `CUE_MATCHES` (`fb77da54`), `LISTING_SUFFIXES` (`3a625385`), `SCAN_STRINGS` (`f75e3e5c`) | Unplanned: as the file listing's above. The release's sorted row references (`c8e3bfd9`) and queue tables (`83ea585f`) are shared code, which the M1 already runs |
 | The Wi-Fi chip off with Wi-Fi and Bluetooth off, the card reader's removal and the headphone clock wait | 2.0.8 | `Q2WLAN`, `patch_msc_remove`, `cs43131_shutdown` (`a89c421a`, `a40be55e`) | Unplanned: they change the Q2's kernel modules, and the M1's are another chip's |
 | Typing in a text field from a card app's keyboard | 2.0.9 | `typing.c`, `q2app`'s `typing=1`, caps word `typing` (`5080e611`) | Ported; device check pending. To check: with Devices' page open and a keyboard paired to it, letters, Backspace and Enter in a search box and in the Wi-Fi password box, and Esc and the arrows |
-| Smart Width and Dynamics, with their rows in Channels and in a saved EQ preset | 2.1.0 | `stereo.c`, `peq_player.c`, `POD_WIDTH_MODE`, `POD_DYNAMICS`, `settings_backup.c`'s `LAYOUT_DSP` | Planned. With Crossfeed, Stereo Width and Realistic Surround, whose stage in the player they share |
+| Smart Width and Dynamics, with their rows in Channels and in a saved EQ preset | 2.1.0, 2.1.2 | `stereo.c`, `peq_player.c`, `POD_WIDTH_MODE`, `POD_DYNAMICS`, `settings_backup.c`'s `LAYOUT_DSP` | Planned. With Crossfeed, Stereo Width and Realistic Surround, whose stage in the player they share |
 | The DSP Panel | 2.1.0 | `sound_panel.c`, `peq_ui.c` `sound_eq_toggle` | Planned. With Shortcut Gesture and the stereo effects. `m1plus_sound_panel.c` stands in for it |
 | Joining WPA3-only Wi-Fi networks | 2.1.0 | `tools/thirdparty.py` `WPA_WPA3` | Ported; [feedback welcome](#untested-on-a-device-feedback-welcome) from a WPA3-only network. V2.3's app has V1.39's security names, and its older driver (5.14 to the Q2's 5.15) has the same external SAE path |
 | Sleep Timer's list of durations, with Custom and the last one remembered | 2.1.1 | `sleep_row.c`, `POD` key `SLEEPMIN` (`e52f7304`) | Planned. The M1's Sleep Timer is V2.3's page with its switch and two fields (`m1plus_nav_settime.c`) |
 | Choosing Library Search's categories with the buttons, and typing in it with the wheel | 2.1.1 | `kb_cursor.c` `search_controls` (`a22e34bd`) | Planned. With the keyboard rows. The Library's Search row is ported and opens V2.3's Search |
 | Headphone jacks muted while Receive Audio is idle | 2.1.1 | `patch_bt_receive` (`e26b4c8b`) | Planned. With Receive Audio (`BT_SERVICE`). It patches `bluealsa-aplay`, which the M1 leaves as stock's |
 | "Reading folders…" on the first library scan | 2.1.1 | `SCAN_WHOLE` | Planned. It needs V2.3's word for the Q2's whole-scan flag, not found yet; its reads are left out |
+| Blur, Popup Blur, Cover Flow's Blurred Background and Split Home's Full Cover | 2.1.2 | `cover_blur.c`, `POD_BLUR`, `POD_POPUP_BLUR`, `POD_CF_BLUR` (`5d45052d`), `POD_FULL_COVER` (`402511fa`) | Planned. Drawn for the Q2's 375 x 320. `m1plus_glass.c` stands in for it and `theme_blur_load` reads every theme's as off |
+| Card themes' glass and raised controls | 2.1.2 | `glass.c` (`5ac33db8`), `card_theme_raised` (`5d45052d`) | Planned. With the Theme Store, after Blur. `peq.h` answers 0 for both on the M1 |
+| Compact's inset album covers and its album header with track numbers | 2.1.2 | `card_theme_album_px` (`eb858c5f`), `album_header.c` (`5318fd2b`) | Planned. With the Theme Store and `discs.c` |
+| Show Action Covers | 2.1.2 | `POD_CF_CARDS` (`1dd04e0e`) | Planned. Display's Cover Flow rows are the M1's own page (`m1plus_nav_display.c`). The shared code reads `CFCARDS`, so only the row is missing |
+| A card app reading and changing the stereo effects | 2.1.2 | `addon_eq.c` `dsp_request`, caps word `dsp` (`3d4820aa`) | Planned. With the stereo effects. The M1's caps leave the word out and its `.eq` file answers `dsp` as a bad line |
 
 Ported since, and passed on the device:
 - Network Update, with its update notice, SHA-256 checks and resumable downloads, and the App Store's SHA-256 check of
