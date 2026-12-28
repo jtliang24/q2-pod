@@ -8951,3 +8951,20 @@ The device checklist, for the next flash, with [2.1.2's](#upstream-212-sync):
 - NTFS and exFAT cards, Wi-Fi and an App Store download, whose programs are rebuilt.
 - **Import Playlists** with an empty `.m3u` named as a playlist that is there: the playlist keeps its songs.
 - A scrub on a streaming app's page as its song ends: the next one starts at its beginning.
+
+### Device pass of V0OEm (Dec 28)
+
+Flashed by hand; it covers 2.1.2's checklist and 2.1.3's. No findings and no crash.
+
+- **Over q2remote:** playing and seeking on the jack with EQ on. **Import Playlists** with a file of two empty lines and with one of 0 bytes: the
+  playlist kept its songs. A playlist's queue with a favourite added, after a restart: **Delete Song** took the favourite out of the queue only, and the
+  playlist's own song out of the playlist. **Era → Play All** queued the decade's 172 songs, its one podcast left out. A 59 KB lyrics file showed to its last line.
+- **Pictures:** all 29 covers came back about 5 s after **Refresh Cover Flow**. A 2400 x 2400 PNG showed beside a song and inside one, with `ffmpeg` at
+  uid 1000 in no groups each of the 89 times it was seen. The M4B file resumed at its place and listed its chapters.
+- **Rebuilt programs:** Wi-Fi, an App Store download, a radio station, the exFAT card, and an NTFS image mounted, written and read back.
+- **By hand:** Bluetooth's volume steps and playback, EQ on the jack with no distortion, and the queue after a power-off.
+- **Not tested:** a night left on, a scrub on Soloify's page as its song ends (no Spotify account), and Tidal's and Navidrome's covers. A receiver
+  switched off mid-song, and Bluetooth headphones switched off while the jack plays, weren't reported on.
+
+V2.3 has no setting for which output plays. When the output in use goes away, `judge_outputdevice` (`0x4d79a4`) takes Bluetooth, then USB, then the
+jacks. A plug put into a jack takes the sound from Bluetooth (`set_hs_po_output`, `0x4e2d68`).
