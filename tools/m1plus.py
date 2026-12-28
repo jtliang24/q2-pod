@@ -556,6 +556,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # 0x53bf84) branched to No Lyrics, which V1.39's has not. A card app's streamed song has its own
         # (lyrics.c); a Tidal song's list is empty from the ask on (tidal.c ringnav_tidal_track).
         'LYRIC_GATE': ((0x53bf84, 0x240300f1, None), (0x53bf88, 0x1043ffd8, 0)),
+        # player_timer_tick's 500 ms update, with force 0.
+        'NP_TICK': ((0x53ebfc, 0x0411faad, 'ringnav_np_tick'),),
         # Now Playing's info page: show_player_face's bal to its fill (np_info, 0x53b840; $t9 is set
         # before it), as the Q2's one call.
         'NP_INFO_CALL': ((0x53dabc, 0x0411f760, 'ringnav_np_info'),),
@@ -1020,13 +1022,6 @@ M1PLUS_PORTS = {
                                                  'Language (1.8.4)'),
     'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): V2.3's getBtService sites are in "
                                "checkBluetoothStatus (0x4d6078, 0x4d6310); the M1's Bluetooth page has no row for it"),
-    # 1.9.2
-    'NP_TICK': ('unported', "1.9.2's 0cf5606d: Now Playing's update skipped while the screen is off. V2.3's twin is its "
-                            "500 ms player timer (0x53eb48, player_timer_start's), whose bal show_player_face (0x53d6b4) "
-                            "at 0x53ebfc passes no force; which of V2.3's flags (autochange_refresh, "
-                            "parsecover_finishflag, albumcover_finishflag) its update consumes isn't pinned, and the "
-                            "M1's np_update_poll, which runs the owed update, returns at once (m1plus_np_view.c); "
-                            'a new feature, not ported in a merge step'),
     # 2.0.0
     'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.3's page keeps its own "
                                                '(datetime_24h, TIME24H)'),
@@ -1077,11 +1072,9 @@ M1PLUS_PORTS = {
 #   zero_pdr on stock's other executables and libraries, bluealsa, bluetoothd and libtag_c (2eb4894b): the M1 zeroes
 #     demo's alone (PDR_M1PLUS); its rootfs has 0.5 MB over ROOTFS_FREE_MIN, with the rebuilt third-party files in;
 #   the build summary's room line: m1plus.build prints none.
-# 1.9.2's (NP_TICK is unported above; LABELS' msg_lowarn and msg_actionnotsupport are in M1_LABELS, V2.3's en_US.bin
+# 1.9.2's (LABELS' msg_lowarn and msg_actionnotsupport are in M1_LABELS, V2.3's en_US.bin
 # holding both with the Q2's old text):
 #   LABELS' msg_noheadset and msg_no_storage: V2.3's en_US.bin has neither key;
-#   GLOBALS g_autochange_flag, g_forcerefresh_flag and g_playcover_finishflag: zero stubs, read only by
-#     ringnav_np_tick (NP_TICK).
 # 1.9.4's (LOCK_DARK_CALL and the Power switch callbacks are ported; BOOT_HOOK's takeover hand-over, TAKEOVER_FLAG for
 # ROCKBOX_FLAG, comes with BOOT_HOOK; saver_unlock is in M1PLUS_PRIVATE_FUNCTIONS):
 #   WHEEL_LOG_HOOK's new anchor: --dev's wheel log is the touch wheel's; the M1 takes no WHEEL_LOG_HOOK;
@@ -1209,6 +1202,10 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_carmode_state': 'carmode_startflag',
     # Controls' Double Tap to Turn On (m1plus_nav_display.c), as V2.3's System row flips it (0x4ae390)
     'g_doublewake_flag': 'doublewake_flag',
+    # show_player_face clears these three bytes; albumcover_finishflag is the grids' own.
+    'g_autochange_flag': 'autochange_refresh',
+    'g_forcerefresh_flag': 'force_refreshflag',
+    'g_playcover_finishflag': 'parsecover_finishflag',
     # Matched by their users in both firmwares (config_init's first-boot guide; folder_enter and
     # folder_back clear the navbar state).
     'g_guideflag': 'first_guideflag',

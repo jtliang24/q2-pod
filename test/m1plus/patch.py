@@ -163,7 +163,6 @@ if is_m1plus:
         ('g_power_chargestate', 'pmucharge_status'),
         ('g_screensaver_picture', 'screensaver_picture'),
         ('p_deque_screensaverlist', 'pdeq_screensaverlist'),
-        ('g_playcover_finishflag', 'albumcover_finishflag'),
     ):
         if new in syms:
             syms[old] = syms[new]
@@ -11757,7 +11756,7 @@ if is_m1plus:
     def np_shows(m,w):
         return [m.nodes[w[n]].get(k) for n,k in (('scrlabel_title','text'),('scrlabel_artist','text'),('label_ipod_album','text'),
                 ('label_ipod_pos','text'),('btn_fav','style'),('label_ipod_remain','text'),('img_playcover','image'))]
-    for destroy_first in (False,True):
+    for destroy_first in (None,False,True):
         m=QueueMachine(queue=3,pos=1); m.handlers[playing+12]='stock_playing'
         m.handlers.pop(syms['show_player_face'],None); m.mock('playing_timer_start'); m.playtime=100
         m.mock('widget_use_style','hscroll_label_stop','hscroll_label_start','hscroll_label_set_speed','widget_load_image',
@@ -11772,6 +11771,56 @@ if is_m1plus:
         m.present|={'/tmp/coverpic.jpg','/tmp/externpic.jpg'}
         playing_song(1,'B','Artist B',2); first,w=np_open(m)
         assert not did(m,'show_player_face') and not [c for c in m.calls if c[0]=='hscroll_label_stop']  # open refreshes once
+        if destroy_first is None:
+            # Run the timer's bal and delay slot, stopping at its gp reload. Count real stock updates.
+            updates=[]
+            face=syms['show_player_face']
+            hook=m.u.hook_add(UC_HOOK_CODE,lambda u,a,n,_: updates.append(u.reg_read(UC_MIPS_REG_A1)),begin=face,end=face)
+            def tick(kind=1):
+                updates.clear(); m.word(O['MCL_TYPE'],kind); m.handlers.pop(syms['mclGetPlayType'],None)
+                m.u.reg_write(UC_MIPS_REG_S0,first); m.u.reg_write(UC_MIPS_REG_A1,0)
+                m.u.reg_write(UC_MIPS_REG_T9,face)
+                m.u.emu_start(0x53ebfc,0x53ec04,count=m.budget)
+                assert m.u.reg_read(UC_MIPS_REG_PC)==0x53ec04
+                return updates
+            m.byte(syms['g_backlight_status'],0)
+            assert tick()==[] and tick(0xf2)==[]
+            for flag in ('autochange_refresh','force_refreshflag','parsecover_finishflag'):
+                m.byte(syms[flag],1)
+                assert tick()==[0] and m.u.mem_read(syms[flag],1)==b'\0',flag
+            assert tick(0xf0)==[0] and tick(0xf1)==[0]
+            m.byte(syms['g_backlight_status'],1); assert tick()==[0]
+            m.byte(syms['g_backlight_status'],0); assert tick()==[]
+            playing_song(2,'C','Artist C',3); m.playtime=30
+            # V2.3 reads the scroll view's child array and each row's lrc_time to pick its style.
+            lines=[m.node('label') for _ in range(3)]
+            lrc=m.node('scroll_view','scroll_lrc',lines)
+            m.nodes[first]['children'].append(m.node('list_view','view_lrc',[lrc]))
+            arr,items=m.alloc(12),m.alloc(12); m.word(lrc+O['W_CHILDREN'],arr)
+            m.word(arr,3); m.word(arr+8,items)
+            for i,row in enumerate(lines): m.word(items+4*i,row)
+            def lyric_prop(u,address,size,_):
+                row=u.reg_read(UC_MIPS_REG_A0)
+                if address==syms['widget_get_prop']:
+                    assert m.text(u.reg_read(UC_MIPS_REG_A1))=='lrc_time'
+                    m.word(u.reg_read(UC_MIPS_REG_A2),20*lines.index(row))
+                    m.returns(0)
+                elif address==syms['value_int32']: m.returns(m.get(row))
+                else: m.returns(row)
+            for n in ('widget_get_prop','value_int32','scroll_view_cast'):
+                m.handlers.pop(syms[n],None)
+                m.u.hook_add(UC_HOOK_CODE,lyric_prop,begin=syms[n],end=syms[n])
+            m.mock('list_view_cast','widget_invalidate'); m.lyric_size=3
+            vt=m.alloc(16); m.word(m.wm+WM_VT_SLOT,vt); m.word(vt+0xc,0x400100)
+            m.handlers[0x400100]='wm_vt_paint'; m.byte(syms['g_backlight_status'],1)
+            for expected in ([1],[]):
+                updates.clear(); m.call(address=WM_PAINT_LEAF[1],args=(m.wm,0,0,0),gap=0)
+                assert updates==expected and did(m,'wm_vt_paint')==[m.wm]
+                assert np_shows(m,w)[:4]==['C','Artist C','Album 2','3 of 3'] and np_shows(m,w)[5]=='-03:15',np_shows(m,w)
+                # V2.3's branch at 0x53c9a0 keeps navbar_lyric_style on the current row.
+                assert [m.nodes[r].get('style') for r in lines]==['navbar_sellyric_style','navbar_lyric_style','navbar_sellyric_style']
+            m.u.hook_del(hook); passed()
+            continue
         second,_=np_open(m); assert not did(m,'playing_timer_start')
         m.favs={'C'}; playing_song(2,'C','Artist C',3); m.playtime=30
         np_close(m,first,second,destroy_first)
