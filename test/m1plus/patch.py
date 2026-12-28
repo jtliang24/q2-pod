@@ -6328,7 +6328,57 @@ if 'BT_INIT' in SITES:  # with BT_PARAMS, BT_STATUS and BT_AUTOLINK
     assert 'checkPairDev' not in [c[0] for c in link.calls]; passed()
 else:
     not_ported('Bluetooth callbacks before the control thread, and a link that comes in during a connect (BT_INIT, BT_STATUS not patched in V2.3)')
-    not_ported("2.0.6 the receiver prompt's ask before a phone interrupts (BT_RECEIVE_OPEN) and Hide Track Info (BT_TRACK): V2.3's sites not pinned")
+if is_m1plus:
+    not_ported("2.0.6 Hide Track Info (BT_TRACK): V2.3's sites not pinned")
+    site_patched('BT_SERVICE'); site_patched('BT_RECEIVE_OPEN')
+    class BtReceiveMachine(BtLinkMachine):
+        def __init__(self,answer=4,change=''):
+            super().__init__([(a_mac,3)])
+            self.answer=answer; self.change=change; self.asks=0
+            self.present.add('/mnt/data/config.ini')
+            self.byte(syms['g_bluetoothflag'],1); self.byte(syms['bt_linkstatus'],1)
+            self.word(syms['bt_showcoding'],3); self.word(PLAY_STATUS,2); self.word(O['MCL_TYPE'],1)
+            self.handlers.pop(syms['mclGetPlayStatus'],None)
+            self.handlers[syms['strcmp@GLIBC_2.0']]='strcmp'
+            self.handlers[payload_syms['confirm_over']]='stock_receive_prompt'
+            self.handlers[syms['navigator_to']]='one:receive'
+        def hook(self,u,addr,size,_):
+            if addr==syms['getBtService']:
+                self.returns(self.service,clobber=True); return
+            if addr==payload_syms['confirm_over']:
+                self.asks+=1
+                assert self.text(u.reg_read(REGS[0]))=='Receive Bluetooth audio?' and self.text(u.reg_read(REGS[1]))=='Accept'
+                assert not self.get(syms['bt__recv_pageflag']) and not self.get(syms['bt_showcoding'])
+                if self.change=='disconnect':
+                    self.links.clear(); self.byte(syms['bt_linkstatus'],0)
+                elif self.change=='replacement':
+                    self.links=[[b_mac,3]]; self.word(syms['bt_showcoding'],7)
+                elif self.change=='reconnect':
+                    self.service=1
+                    self.nested(payload_syms['headset_bt_service'],self.string(a_mac),0,0,0)
+                self.returns(self.answer,clobber=True); return
+            super().hook(u,addr,size,_)
+        def receive(self):
+            self.byte(syms['bt__recv_pageflag'],1)
+            self.call(address=payload_syms['headset_bt_receive'],args=(self.string('bluetoothrecv_page'),0,0,0),gap=0)
+            return [self.text(c[1]) for c in self.calls if c[0]=='one:receive']
+    for enabled,want in ((1,[0,1,2,3]),(0,[0,0,2,2])):
+        receiver=BtReceiveMachine(); receiver.config['BTRECEIVE']=str(enabled)
+        for receiver.service,expected in enumerate(want):
+            assert receiver.call(address=payload_syms['headset_bt_service'],args=(receiver.string(a_mac),0,0,0),gap=0)==expected
+        passed()
+    for answer,change,coding in ((4,'',0),(0,'',0),(10,'',3),(10,'disconnect',0),(10,'replacement',7),(10,'reconnect',0)):
+        receiver=BtReceiveMachine(answer,change)
+        assert receiver.call(address=syms['judge_outputdevice'],args=(0,0,0,0),gap=0)==2
+        assert receiver.receive()==(['bluetoothrecv_page'] if answer==10 and not change else [])
+        assert receiver.asks==1 and receiver.get(syms['bt_showcoding'])==coding
+        if answer!=10:
+            assert not receiver.receive() and receiver.asks==1
+            # The stock fallback uses bt_linkstatus and bt_showcoding to choose Bluetooth (2).
+            assert receiver.call(address=syms['judge_outputdevice'],args=(0,0,0,0),gap=0)==0
+        passed()
+    receiver=BtReceiveMachine(); receiver.word(PLAY_STATUS,3)
+    assert receiver.receive()==['bluetoothrecv_page'] and not receiver.asks; passed()
 # Bluetooth volume runs through the shared hook, on M1 Plus too, where V2.3's
 # mclSetVol sets the DAC and Bluetooth's gain in one (HOOKS['mclSetBtVol'] is that entry). Mock only
 # headset I/O and stock gain; device_set_volume itself executes its native output routing.
@@ -28122,9 +28172,9 @@ passed()
 # RESUME / BTVOLLINK is 1 (docs/internals.md#resume-on-connect, #headset-controls-and-volume); off, the Q2's volume is
 # its own gain and the device keeps its own volume. Receive Audio on unless BTRECEIVE is 0
 # (docs/internals.md#bluetooth-receive-audio), Auto Reconnect unless BTAUTO is 0 (docs/internals.md#bluetooth-boot-reconnect);
-# the M1 has neither row (BT_SERVICE is unported; it stores BTAUTO with no row). V2.3's builder takes any widget of the page, the window here.
+# V2.3's builder takes any widget of the page, the window here.
 m,rows,texts,icons,click=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7)  # 5 rows, 2 devices
-names=['Resume on Connect','Control Device Volume']+([] if is_m1plus else ['Receive Audio','Auto Reconnect'])
+names=['Resume on Connect','Control Device Volume','Receive Audio','Auto Reconnect']
 assert len(rows)==len(names) and icons==[None]*len(names) and texts()==names
 for k,row in enumerate(rows):
     kids=m.nodes[row_button(m,row)]['children']  # the label and its switch
@@ -28144,28 +28194,26 @@ if is_m1plus:  # while Bluetooth plays, either way the switch applies Bluetooth'
     b.word(syms['g_volume'],90); b.word(syms['g_btvolume'],20)
     for on in (1,0): assert tap(1)==[(on,'Q2POD','BTVOLLINK')] and [c[1] for c in b.calls if c[0]=='device_set_volume']==[20]
     passed()
-if is_m1plus: not_ported("1.9.1 Bluetooth's Receive Audio row (BT_SERVICE: V2.3's checkBluetoothStatus sites not pinned)")
-else:
-    assert click(2)==[(0,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_off'
-    assert m.toasts[-1][3]=='Turn Bluetooth off and on to apply'  # bluealsa's A2DP Sink changes at its next start
-    assert click(2)==[(1,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_on'
-    assert click(3)==[(0,'Q2POD','BTAUTO')] and switch_image(m,rows[3])=='switch_off'
-    assert click(3)==[(1,'Q2POD','BTAUTO')] and switch_image(m,rows[3])=='switch_on'
+assert click(2)==[(0,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_off'
+assert m.toasts[-1][3]=='Turn Bluetooth off and on to apply'  # bluealsa's A2DP Sink changes at its next start
+assert click(2)==[(1,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_on'
+assert click(3)==[(0,'Q2POD','BTAUTO')] and switch_image(m,rows[3])=='switch_off'
+assert click(3)==[(1,'Q2POD','BTAUTO')] and switch_image(m,rows[3])=='switch_on'
 assert texts()==names; passed()
 m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],{'RESUME':'1','BTVOLLINK':'1','BTRECEIVE':'0'},stock_rows=7)
-assert [switch_image(m,r) for r in rows]==['switch_on','switch_on']+([] if is_m1plus else ['switch_off']); passed()
+assert [switch_image(m,r) for r in rows]==['switch_on','switch_on','switch_off','switch_on']; passed()
 m,rows,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=1,bt=0)  # just the switch
 assert rows==[]; passed()
 if is_m1plus:  # from a row's click (the switch's, the search's), as V2.3 rebuilds the list
     m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,via_row=True)
-    assert texts()==['Resume on Connect','Control Device Volume']
-    assert [m.nodes[named(m,m.top,NAMES['VIEW_BLUETOOTH'])]['children'].index(r) for r in rows]==[4,5]; passed()
+    assert texts()==names
+    assert [m.nodes[named(m,m.top,NAMES['VIEW_BLUETOOTH'])]['children'].index(r) for r in rows]==[4,5,6,7]; passed()
     # A headset linked: Headset Button Test follows ours, a row of the list's height; the list keeps its own size and place
     m=QueueMachine(); m.byte(syms['bt_linkstatus'],1)
     m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,cls=lambda:m)
     view=m.settings_view; lv=m.get(view+O['W_PARENT'])
-    assert texts()==['Resume on Connect','Control Device Volume','Headset Button Test'] and m.get(view+O['W_H'])==240  # node()'s
-    assert m.nodes[lv]['children']==[view] and m.nodes[view]['children'].index(rows[2])==6 and m.get(rows[2]+O['W_H'])==O['BT_ROW_H']; passed()
+    assert texts()==names+['Headset Button Test'] and m.get(view+O['W_H'])==240  # node()'s
+    assert m.nodes[lv]['children']==[view] and m.nodes[view]['children'].index(rows[4])==8 and m.get(rows[4]+O['W_H'])==O['BT_ROW_H']; passed()
 
 # Lock screen (docs/internals.md#lock-screen). The picture list gains the six built-ins between
 # stock's default and the card images, once however often it is rebuilt, and a picked built-in

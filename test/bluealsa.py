@@ -162,7 +162,7 @@ def check_silence(stock, raw):
     assert call(0, timeout=100) == 0 and log['drained'] and log['timeout_after'] == -1, 'no budget: drain as stock'
 
 
-def receiver(raw, device, fail=None, frames=24000, fd=9):
+def receiver(raw, device, jack, fail=None, frames=24000, fd=9):
     """bluealsa-aplay's worker through two writes, an idle timeout and two resumes."""
     worker, name, pcm, data, sp = 0x1000000, 0x1000200, 0x1000300, 0x1000400, 0x100e000
     u = machine(raw, worker)
@@ -219,8 +219,10 @@ def receiver(raw, device, fail=None, frames=24000, fd=9):
             assert a0 == pcm
             events.append('close')
         elif address == 0x4096d0:  # strcmp
-            assert a0 == name and u.mem_read(a1, 10) == b'plug:hw:0\0'
-            return int(device != b'plug:hw:0')
+            assert a0 == name
+            left, right = (bytes(u.mem_read(p, 16)).split(b'\0', 1)[0] for p in (a0, a1))
+            assert right == jack
+            return int(left != right)
         return 0
 
     def syscall(u, interrupt, _):
@@ -255,16 +257,18 @@ def receiver(raw, device, fail=None, frames=24000, fd=9):
     return events
 
 
-def check_receiver(stock, patched):
-    jack = b'plug:hw:0'
+def check_receiver(stock, patched, jack):
+    def play_jack(**kwargs):
+        return receiver(patched, jack, jack, **kwargs)
+
     plain = ['write', 'write', 'close'] * 3
-    assert receiver(stock, jack) == receiver(patched, b'plug:hw:1') == plain
+    assert receiver(stock, jack, jack) == receiver(patched, b'plug:hw:1', jack) == plain
     play = ['write', 'write', 'open fd', 'mute', 'close']
     resume = ['release', 'close fd'] + play
-    assert receiver(patched, jack) == receiver(patched, jack, frames=32768, fd=0) == play + (['silence'] + resume) * 2
-    assert receiver(patched, jack, frames=32769) == play + resume * 2
-    assert receiver(patched, jack, 4005) == ['write', 'write', 'open fd', 'close'] * 3
-    assert receiver(patched, jack, 4054) == ['write', 'write', 'open fd', 'mute', 'close fd', 'close'] * 3
+    assert play_jack() == play_jack(frames=32768, fd=0) == play + (['silence'] + resume) * 2
+    assert play_jack(frames=32769) == play + resume * 2
+    assert play_jack(fail=4005) == ['write', 'write', 'open fd', 'close'] * 3
+    assert play_jack(fail=4054) == ['write', 'write', 'open fd', 'mute', 'close fd', 'close'] * 3
     print("Bluetooth Receive Audio: mute on idle, resume on silence, retries and USB passed.")
 
 
@@ -272,8 +276,9 @@ def check(directory):
     directory = pathlib.Path(directory)
     def extract(name, path=BLUEALSA):
         return subprocess.check_output(['unsquashfs', '-cat', str(directory / name), path])
-    if json.loads((directory / 'manifest.json').read_text()).get('model') != 'Shanling M1 Plus':  # stock's there
-        check_receiver(extract('stock.squashfs', BLUEALSA_APLAY), extract('rootfs.squashfs', BLUEALSA_APLAY))
+    m1plus = json.loads((directory / 'manifest.json').read_text()).get('model') == 'Shanling M1 Plus'
+    check_receiver(extract('stock.squashfs', BLUEALSA_APLAY), extract('rootfs.squashfs', BLUEALSA_APLAY),
+                   b'default' if m1plus else b'plug:hw:0')
     stock, patched = extract('stock.squashfs'), extract('rootfs.squashfs')
     # Execute stock argument construction independently of the reset patch's
     # metadata: it must identify the actual caller's PCM tail, not nearby memory.

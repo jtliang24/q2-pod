@@ -8,7 +8,7 @@ import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
 from build import (ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, SHUFFLE_FILL, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
-                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
+                   REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, patch_bt_receive, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
@@ -570,6 +570,10 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'BT_STATUS': ((0x4d301c, 0x8f99f910, None), (0x4d3020, 0x0320f809, 'headset_status_register'),
                       (0x4d3024, 0x24844a68, None)),
         'BT_AUTOLINK': ((0x4d4814, 0x0411fd04, 'headset_bt_autolink'),),
+        # checkBluetoothStatus' two calls, for the player's own link and the incoming one.
+        'BT_SERVICE': ((0x4d6078, 0x0411f695, 'headset_bt_service'), (0x4d6310, 0x0411f5ef, 'headset_bt_service')),
+        # on_wm_timer_dialogresponse's navigator_to("bluetoothrecv_page"), with the argument in the delay slot.
+        'BT_RECEIVE_OPEN': ((0x4cf54c, 0x04110ad9, 'headset_bt_receive'), (0x4cf550, 0x2484e0b4, None)),
         # 1.9.1's and 2.0.8's CARD_UMOUNTS: into_standby (V2.3's device_standby) runs system("umount /mnt/mmc") at its jalr,
         # the command loaded in the delay slot (0x4e7bfc), before toolsIntoStandby's suspend, and usbmode_page_init runs it
         # (0x547b04) with the card exported already: jal ringnav_card_umount.
@@ -804,6 +808,7 @@ CALL_SITE_PURPOSES = {
     'BT_PARAMS': 'Bluetooth state initialized before control thread',
     'BT_STATUS': 'Bluetooth: incoming link during a connect',
     'BT_AUTOLINK': 'Bluetooth: auto-link keeps an incoming link',
+    'BT_RECEIVE_OPEN': 'Bluetooth: ask before interrupting local music',
     'SCAN_REFRESH': 'folder scan refreshes existing tags',
     'FOLDER_NAME': 'folder names are literal text',
     'ID3_PATH': "a CUE track's file tags",
@@ -909,8 +914,6 @@ M1PLUS_PORTS = {
                                        "has no such symbol, and its dmrStopService is at 0x4f15c4. The same commit's start "
                                        'only with an address is ported (DLNA_START)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
-    'BT_RECEIVE_OPEN': ('unported', '2.0.6: asked before a phone interrupts local playback; it goes with Receive Audio '
-                                    '(BT_SERVICE), unported'),
     'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing "
                               "ends (headset.c); V2.3's prompt site is at 0x4d2658"),
     'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is at 0x4cfd90"),
@@ -1020,8 +1023,6 @@ M1PLUS_PORTS = {
     'systemset_language_page_init': ('unported', "1.9.1's Languages: the Language page's rows of the card's packs; "
                                                  "V2.3's page is its own (0x4a8b10), and the M1's System Setting hides "
                                                  'Language (1.8.4)'),
-    'BT_SERVICE': ('unported', "1.9.1's Receive Audio (c37ef8a9): V2.3's getBtService sites are in "
-                               "checkBluetoothStatus (0x4d6078, 0x4d6310); the M1's Bluetooth page has no row for it"),
     # 2.0.0
     'systemset_datetime_page_init': ('native', "2.0.0's 295a38e1 Date & Time 24-Hour row: V2.3's page keeps its own "
                                                '(datetime_24h, TIME24H)'),
@@ -1061,9 +1062,9 @@ M1PLUS_PORTS = {
 #   drawn's check that themes sharing art draw it alike, and art.py's flat_ images: the M1 takes no theme art, and
 #     the flat look is held back from its Modern (m1_themes);
 #   assets/themes/classic-modern: Classic's sets, left out with Classic (m1_themes).
-# 1.9.1's (BT_SERVICE, locale_info_tr and systemset_language_page_init are unported above; CARD_UMOUNTS and card apps
-# without root, CARD_MOUNT_M1PLUS below, are ported; the A2DP Sink default, BT_SINK_DEFAULT in patch_bluealsa and BT_KEEPALIVE's BTRECEIVE test, comes with them, and with no
-# Receive Audio row BTRECEIVE stays unset, so bluealsa starts as the Q2's with Receive Audio on):
+# 1.9.1's (locale_info_tr and systemset_language_page_init are unported above; CARD_UMOUNTS and card apps
+# without root, CARD_MOUNT_M1PLUS below, are ported; BT_SERVICE, BT_SINK_DEFAULT in patch_bluealsa and
+# BT_KEEPALIVE's BTRECEIVE test follow the Receive Audio row):
 #   SCRATCH 0xbf0000 and SCRATCH_MAX 256 KB: shared, as 1.8.4's move; V2.1 maps nothing in 0xa10fc8-0xc38000 (V2.3 nothing past 0xa15738);
 #   FONT_GLYPH_LEAF: Languages' glyph fallback (script.c ringnav_font_glyph); V2.3's font_get_glyph (0x654ab0) is the
 #     same leaf, left unhooked with Languages;
@@ -1081,7 +1082,7 @@ M1PLUS_PORTS = {
 #   GLOBALS g_standbyflag and g_savepower_mode: V2.3's standbyflag byte and savepowermode word.
 #   offsets.inc's CLOCK_EDGE (3376e0b6, the iPod bar's clock edge checked in test/build.py instead): gone from
 #     m1plus_offsets.inc too.
-# 2.0.6's (BT_TRACK and BT_RECEIVE_OPEN are unported
+# 2.0.6's (BT_TRACK is unported
 # above; link.ld's SCRATCH move to 0xc00000 follows, V2.3 mapping nothing past 0xa15738; the Auto-shutdown default is at
 # M1PLUS_CONFIG_EDITS):
 #   AIC (soc_aic.ko's clocks): V1.39's kernel module; the M1's kernel is another SoC's.
@@ -2762,6 +2763,11 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     bluealsa2 = cat(BLUEALSA2)
     check(bluealsa2.count(BT_KEEPALIVE[0]) == 1, 'Unexpected bluealsa2')
     (out/'bluealsa2').write_bytes(bluealsa2.replace(*BT_KEEPALIVE))
+    # bt_usb_output's jack command, loaded in the branch's delay slot. USB uses plug:hw:1.
+    jack = 'default'
+    check_words(raw_demo, 0x4d5a34, (0x8f868020, 0x1000ffee, 0x24c6e874), 'Bluetooth receiver jack')
+    command = f'bluealsa-aplay -D {jack} %s &\0'.encode()
+    check(raw_demo[fileoff(raw_demo, 0x74e874):][:len(command)] == command, 'Unexpected Bluetooth receiver jack')
     # A connection the other side opens gets its stream in 1 s, not 30 (1.8.8): V2.3's bluetoothd is V1.39's binary
     bluetoothd = cat(BLUETOOTHD)
     check(bluetoothd.count(BT_GRACE[0]) == 1, 'Unexpected bluetoothd')
@@ -2957,6 +2963,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     # so font_quotes maps the quotes to the straight glyphs and fits ♡ to ♥, as on the Q2. V2.3's libtag.so is V1.39's
     # (bed4f264), so its ID3v2 frames take the Q2's three words (patch_id3_frames, 1.9.9's 2b3769c5).
     patch_list = [(TAG_C, patch_m4b_cover, 'libtag_c.so.2.0.1'), (TAGLIB, patch_id3_frames, 'libtag.so.2.0.1'), (DMR, lambda d: dmr, 'libdmr_notqplay.so'), (FONT, lambda d: font_letters(font_quotes(d)), 'default.ttf'),
+                  (BLUEALSA_APLAY, lambda d: patch_bt_receive(d, jack), 'bluealsa-aplay'),
                   (DEFAULT_CONFIG, lambda d: default_config(d, M1PLUS_CONFIG_EDITS), 'config.ini'),
                   *((w, lambda d, w=w: web_page(w, d), w.rsplit('/', 1)[-1]) for w in WEB)]
     for path, fix, name in patch_list:

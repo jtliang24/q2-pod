@@ -240,6 +240,9 @@ tables, and the player payload starts at `0xe20000`, above stock's writable segm
 of stock functions and patch sites are [m1plus_stock_map.tsv](../tools/m1plus_stock_map.tsv) and
 [m1plus_stock_sites.tsv](../tools/m1plus_stock_sites.tsv).
 
+V2.3 has 89 call-site groups in `CALL_SITES['m1plus']`. `BT_SERVICE` checks both directions of a
+Bluetooth link against Receive Audio. `BT_RECEIVE_OPEN` asks before a phone interrupts local playback.
+
 ### V2.1 port reference
 
 The original port's hook inventory below describes the V2.1 layout. Use the current source
@@ -335,6 +338,7 @@ The payload is mapped through the player's final `PT_NULL` header, as the demo's
 | File | On the M1 build |
 | :--- | :--- |
 | **`usr/bin/bluealsa`** | The same binary as the Q2's (`BLUEALSA_SHA`), so upstream's [`patch_bluealsa`](../tools/build.py) applies unchanged. |
+| **`usr/bin/bluealsa-aplay`** | `patch_bt_receive` mutes the jacks over an idle close and releases them over silence on reopening. V2.3's `bt_usb_output` starts the worker with `-D default` for the jacks and `-D plug:hw:1` for USB. |
 | **`usr/lib/libtag_c.so.2.0.1`** | The same binary as the Q2's (`TAG_C_SHA`), so upstream's [`patch_m4b_cover`](../tools/build.py) applies unchanged. |
 | **`usr/lib/libtag.so.2.0.1`** | V2.3's is V1.39's (`TAGLIB_SHA`), so upstream's [`patch_id3_frames`](../tools/build.py) applies unchanged. |
 | **`usr/lib/libdmr_notqplay.so`** | One word (`dlna_cover_address`): a DLNA cover's address may have 1023 characters, not 255. The demo's two callers get the room for it from the same function, 13 words in `DLNA_COVER_DEMO`, so the build changes both files or stops. |

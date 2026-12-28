@@ -387,7 +387,7 @@ static const struct {
              { 0, 0 },               /* Album Skip */
              { 0, 0 },               /* Disc Headings */
              { 0, 0 },               /* 24-Hour */
-             { &bt_auto, "BTAUTO" }, /* Auto Reconnect: no row, but headset_bt_autolink reads it */
+             { &bt_auto, "BTAUTO" }, /* Auto Reconnect: headset_bt_autolink reads it */
 #else
              { &st.crossfeed, "CROSSFEED" },
              { &split_on[0], "SPLITARTISTS" },

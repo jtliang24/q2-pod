@@ -100,7 +100,10 @@ done:
     addiu $sp, $sp, 24
 
 .align 2
-jack: .asciz "plug:hw:0"
+#ifndef JACK
+#define JACK "plug:hw:0"
+#endif
+jack: .asciz JACK
 dac:  .asciz "/dev/shanling_dac"
 
 /* In the program's writable LOAD, as this code's own isn't. */

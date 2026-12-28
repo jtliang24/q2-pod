@@ -2,19 +2,18 @@
  * ringnav_btrows. */
 #if M1PLUS
 /* The Bluetooth page's list, rebuilt whole on every search and link change: V2.3's rows with
- * Bluetooth on, then the device lists. Resume on connect and Control Device Volume follow the
- * fourth row each time, then, with a headset connected, Headset Button Test. The Q2's Bluetooth
- * Options page is unported (docs/m1plus-unported.md), so the rows stay here. No Receive Audio,
- * whose BT_SERVICE sites are unported (V2.3's getBtService), nor Auto Reconnect. */
+ * Bluetooth on, then the device lists. The four preferences follow the fourth row each time,
+ * then, with a headset connected, Headset Button Test. The Q2's Bluetooth Options page is
+ * unported (docs/m1plus-unported.md), so the rows stay here. */
 int ringnav_btrows(widget_t *win, void *ctx) {
     static const char *const icons[] = { 0 };
-    enum { OURS = 2 };
+    static const unsigned char prefs[] = { POD_RESUME, POD_BT_LINK, POD_BT_RECEIVE, POD_BT_AUTO };
+    enum { OURS = sizeof prefs };
     int result = stock_btrows_trampoline(win, ctx);
     if (!g_bluetoothflag) return result;
     /* V2.3's (0x4a4194) takes any widget of the page, as its clicks pass their rows */
     win = win ? widget_get_window(win) : (void *)0;
-    pod_rows(win, VIEW_BLUETOOTH, POD_RESUME, 1, icons);
-    pod_rows(win, VIEW_BLUETOOTH, POD_BT_LINK, 1, icons);
+    for (unsigned k = 0; k < OURS; ++k) pod_rows(win, VIEW_BLUETOOTH, prefs[k], 1, icons);
     widget_t *view = win ? widget_lookup(win, VIEW_BLUETOOTH, 1) : (void *)0;
     unsigned n = view ? widget_count_children(view) : 0;
     if (n < OURS) return result;

@@ -177,11 +177,21 @@ int headset_bt_receive(const char *page) {
     bt__recv_pageflag = 0;
     char mac[32] = { 0 }, still[32] = { 0 };
     if (!receive_ready(mac)) return 0;
+#if M1PLUS
+    /* V2.3's judge_outputdevice sees a linked codec as a headset once the request is
+     * consumed. Keep the phone out of output selection during the prompt and on refusal. */
+    volatile int *coding = (volatile int *)bt_showcoding;
+    int saved = *coding;
+    *coding = 0;
+#endif
     int answer = confirm_over(tr("Receive Bluetooth audio?"), tr("Accept"), 0);
     /* A new request belongs to a later pass. Never give it this one's answer. */
     if (answer != 10 || !receive_phone || bt__recv_pageflag || !receive_ready(still) ||
         strcmp(mac, still))
         return 0;
+#if M1PLUS
+    *coding = saved; /* the same link still owns this request */
+#endif
     return navigator_to(page);
 }
 

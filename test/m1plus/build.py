@@ -690,6 +690,11 @@ def shared_checks(directory, manifest, stock, demo, read):
     assert mode.startswith('-rwx') and mode[9] == 'x', mode
     assert demo[fileoff(demo, CARD_MOUNT_FMT):][:20] == CARD_MOUNT_LINE[1]
     assert read('rootfs.squashfs', BLUEALSA2) == read('stock.squashfs', BLUEALSA2).replace(*BT_KEEPALIVE)  # keep-alive 5 s, Receive Audio
+    if m1plus:
+        old = read('stock.squashfs', q2.BLUEALSA_APLAY)
+        new = read('rootfs.squashfs', q2.BLUEALSA_APLAY)
+        assert new == q2.patch_bt_receive(old, 'default')
+        assert manifest['changed_assets'][q2.BLUEALSA_APLAY] == dict(original_sha256=sha(old), sha256=sha(new))
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
     assert read('rootfs.squashfs', BLUETOOTHD) == bare(daemon.replace(*BT_GRACE), BLUETOOTHD) != bare(daemon, BLUETOOTHD)
     # bluealsa: the A2DP Sink default, DROP jumps, silence sites and one appended LOAD payload.
@@ -829,7 +834,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     what the boot hook relies on."""
     import filecmp, os, pathlib, re, struct, subprocess, tarfile, tempfile
     from build import (sha, run, fileoff, segments, symbols, BASE, SCRATCH, RTC_WRITE, RTC_READ, WIFI_LPS, TAG_C, ICONS, STOCK_EQ,
-                       OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
+                       OBSOLETE, HELPER, BOOT, REMOTE, SCROBBLE_CA, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO,
                        Q2MOUNT, SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP)
     from m1plus import (pic_gp, M1PLUS_HOOKS, M1PLUS_GP, WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS, PDR_M1PLUS, LOCK_CLOCK_12H,
                         call_site_words, M1PLUS_PRIVATE_FUNCTIONS, M1PLUS_SHIMS, M1PLUS_UNRESOLVED, m1plus_inc,
@@ -1099,7 +1104,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert [table[k] for k in ('playset', 'pset_bootvol', 'pset_covermode', 'pset_filter', 'pset_memplay')] == [
         'Playback', 'Default Volume', 'Enlarged Album Art', 'Digital Filters', 'Memory Playback']
     assert {k for k, v in after if CJK.search(v)} == {'lan_japanese', 'lan_simplified', 'lan_traditional'}
-    assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
+    assert set(manifest['changed_assets']) == {TAG_C, TAGLIB, DMR, FONT, BLUEALSA_APLAY, DEFAULT_CONFIG, strings, *WEB, *CGIS} | {
         raw_ui + p for p in {*m1plus_ipod.REWRITES, *changed_ui, *set(M1_PAGES) - chinese}} | {
         raw_styles + p for p in M1_AUDIT['styles']} | {
         'release/assets/default/raw/images/xx/' + p for p in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']}}
@@ -2396,10 +2401,16 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert got(0x4d3018) + half(0x4d3024) == 0x4d4a68 and got(0x4d3000) + half(0x4d300c) == 0x4d2640 and stock_syms['openBluetooth'] < 0x4d3008
     assert pic_gp(stock, 0x4d4a68) == pic_gp(stock, 0x4d2640) == M1PLUS_GP and got(0x4d3034) == stock_syms['btrecvA2dpFunc']
     assert bal(0x4d4814, 'checkPairDev') and stock_syms['autoLinkBluetooth'] < 0x4d4814
+    # BT_SERVICE and BT_RECEIVE_OPEN: both directions, then the receiver page's argument in the delay slot.
+    assert all(bal(site, 'getBtService') for site in (0x4d6078, 0x4d6310))
+    assert bal(0x4cf54c, 'navigator_to') and words(0x4cf550, 1) == (0x2484e0b4,)
+    assert got(0x4d5a34) + half(0x4d5a3c) == 0x74e874 and got(0x4d59ec) + half(0x4d59f0) == 0x74e850
     # BTLINKMAC: readBtLinkMac's buffer, its GOT page and offset
     assert words(0x4d2b30, 1) == (0x8f9080b4,) and slot(-0x7f4c) == 0xa10000 and words(0x4d2b3c, 1) == (0x261088f0,)
     # FOLDER_PLAY: the Folder file click's navigator_to_with_context("playing_page", ...), after its loadSongList.
     def cstr(at): return stock[fileoff(stock, at):stock.index(b'\0', fileoff(stock, at))]
+    assert cstr(0x74e874) == b'bluealsa-aplay -D default %s &' and cstr(0x74e850) == b'bluealsa-aplay -D plug:hw:1 %s &'
+    assert cstr(got(0x4cf544) + half(0x4cf550)) == b'bluetoothrecv_page'
     assert got(0x533a7c) == stock_syms['navigator_to_with_context'] and got(0x533a48) == stock_syms['loadSongList']
     assert words(0x533a88, 1) == (0x24849e94,) and cstr(got(0x533a74) + half(0x533a88)) == b'playing_page'  # $a0 from -0x7fe0's page
     # Coverflow's covers (coverflow.c touch) and the photo viewer (navigation.c slide_swipe) take the
@@ -2594,7 +2605,7 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     added |= {xx+f'home_card_{row}{s}.png' for row in m1plus_ipod.HOME_CARDS for s in ('', '_down')}  # no Pinned App card, as upstream
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_STOCK)  # Centred Now Playing (4.6)
     added.add('release/assets/default/raw/ui/' + m1plus_ipod.PLAYING_ORIGINAL)  # Centred 1.x (upstream 8a4f0b06)
-    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
+    replaced = {'release/bin/demo', 'usr/bin/hciplayer', BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, BLUETOOTHD, WATCHDOG, S90PLAY, S11LOGO, TAG_C, TAGLIB, DMR, FONT, DEFAULT_CONFIG, *WEB, *CGIS,
                 SD_MOUNT, WIFI_CONNECT, PASSWD, GROUP} | {
         'release/assets/default/raw/' + p for p in [*('ui/' + q for q in m1plus_ipod.REWRITES), *('styles/' + q for q in M1_AUDIT['styles']),
                                                                       *('images/xx/' + q for q in {**M1_AUDIT['status_icons'], **M1_AUDIT['quiet_icons'], **M1_AUDIT['clear_icons']})]} | {

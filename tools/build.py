@@ -3042,14 +3042,15 @@ def bt_silence():
     """tools/bt_silence.S linked at BT_SILENCE: its bytes and symbols."""
     return assemble('bt_silence', BT_SILENCE, f'-DBUDGET={BT_SILENCE_SAMPLES}', f'-DSTATE={BT_SILENCE_STATE:#x}')
 
-def patch_bt_receive(raw):
+def patch_bt_receive(raw, jack='plug:hw:0'):
     """Mute the jacks over bluealsa-aplay's idle close and reopen."""
     from ipod import patch_word
     check(sha(raw) == 'b23d32462cf3a8537ae257349b25934ace806fefb08710151b6505eeb3320b3a',
           'Unexpected bluealsa-aplay')
     image = bytearray(zero_pdr(raw, BLUEALSA_APLAY))
     base, state = 0x420000, 0x430000
-    code, syms = assemble('bt_receive', base, f'-DSILENCE_BYTES={BT_RECEIVE_BYTES}', f'-DSTATE={state:#x}')
+    code, syms = assemble('bt_receive', base, f'-DSILENCE_BYTES={BT_RECEIVE_BYTES}', f'-DSTATE={state:#x}',
+                          f'-DJACK="{jack}"')
     # held (-1: no jack held), then the silence from the next 16 bytes on
     append_payload(image, code, base, 'bluealsa-aplay', (state, struct.pack('<i', -1), 16 + BT_RECEIVE_BYTES))
     patch_word(image, 0x406948, jal(0x409020), jal(syms['idle']), 'Bluetooth receiver idle close')
