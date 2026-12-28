@@ -10411,7 +10411,7 @@ def ui_loaded(m,name,root):
 # KEY_POWER, its side buttons KEY_BACK_BTN and KEY_FWD_BTN, a turn KEY_VOLUMEUP or DOWN): none reaches the player or
 # the screen. The press closes it, and so does Back (Previous in Knob: Navigation). Keys pressed during the sleep come
 # after the dialog has gone, with no time of their own (input_thread_run): what the main loop's queue held at the close
-# says so. A held Power, a dark screen and a running scan are V2.3's.
+# says so. A held Power, a dark screen and a running scan are V2.3's, but Back, which cancels the scan.
 if is_m1plus:
     def scan_end(done,knob='0',rotate=0):
         m=LoadPlain(); m.config['KNOB']=knob; m.mock('dialog_quit','on_wm_keyup_fun'); m.handlers[payload_syms['stock_keylong_trampoline']]='stock_keylong'
@@ -10433,11 +10433,14 @@ if is_m1plus:
             m,d=scan_end(done,knob,rotate); closes=knob=='1' and key==('KEY_FWD_BTN' if rotate else 'KEY_BACK_BTN')
             assert held(m,key)==([(d,0)] if closes else [],[]),(done,knob,rotate,key)
     passed()
-    # While it scans, every key is V2.3's: the knob's press still turns the screen off.
-    for knob in ('0','1'):
-        for key in ('KEY_POWER','KEY_FWD_BTN','KEY_PLAY'):
-            assert scan_press(scan_end(0,knob)[0],key)==([],['on_wm_keyup_fun']),(knob,key)
-        assert held(scan_end(0,knob)[0],'KEY_FWD_BTN')==([],['stock_keylong'])
+    # While it scans, keys are V2.3's: the knob's press still turns the screen off. Back is the dialog's Cancel.
+    for knob,rotate in (('0',0),('1',0),('1',1)):
+        back='KEY_FWD_BTN' if rotate else 'KEY_BACK_BTN'
+        for key in ('KEY_POWER','KEY_BACK_BTN','KEY_FWD_BTN','KEY_PLAY'):
+            m=scan_end(0,knob,rotate)[0]; m.u.mem_write(O['SCAN_STOP'],b'\0'); stops=knob=='1' and key==back
+            assert scan_press(m,key)==([],[] if stops else ['on_wm_keyup_fun']),(knob,rotate,key)
+            assert m.u.mem_read(O['SCAN_STOP'],1)[0]==stops,(knob,rotate,key)
+        assert held(scan_end(0,knob,rotate)[0],'KEY_PLAY')==([],['stock_keylong'])
     passed()
     # A held Power, and its release, are V2.3's (Shut Down?), and a dark screen's press wakes it.
     for key,flag,value in (('KEY_POWER','g_power_longkey',1),('KEY_POWER','g_backlight_status',0)):

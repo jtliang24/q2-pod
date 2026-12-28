@@ -46,14 +46,18 @@ void scan_dialog_open(widget_t *win) {
  * finished dialog is in front (SCAN_DONE from 1), and after it has gone when the key was pressed
  * before that (scan_gone). Its timer (0x47c0c0) sleeps 1 s on the UI thread and then quits it, so
  * such a press is dispatched once it has closed. scan_held lasts 2 s, so a release that never comes
- * can't take a later press. The knob's press and Back close the dialog. A running scan's keys,
- * a held Power and its release (g_power_longkey), and a dark screen's keys are V2.3's. */
+ * can't take a later press. The knob's press and Back close the dialog. While it scans, Back is the
+ * dialog's Cancel (0x47bbbc), as the Q2's Return is; other keys are V2.3's. So are a held Power and
+ * its release (g_power_longkey), and a dark screen's keys. */
 int scan_end_key(const event_t *event, unsigned key) {
     if (!g_backlight_status || g_power_longkey) return 0;
     widget_t *top = window_manager_get_top_window(window_manager());
     if (top && !tk_strcmp(widget_get_prop_str(top, "name", ""), SCAN_DIALOG)) {
         int back = key == (g_rotate_mode == 1 ? KEY_FWD_BTN : KEY_BACK_BTN) && knob_gate();
-        if (!*(volatile int *)SCAN_DONE) return 0;
+        if (!*(volatile int *)SCAN_DONE) {
+            if (back) *(volatile char *)SCAN_STOP = 1;
+            return back;
+        }
         if (key == KEY_RETURN) return 0; /* priority_key's */
         if (key == KEY_POWER || key == KEY_CENTER || back) dialog_quit(top, 0);
         return 1;
