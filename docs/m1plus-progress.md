@@ -8870,3 +8870,44 @@ held back arrow; and, by hand at 180°, the side buttons are right in Now Playin
 
 Not run: the card pulled during a scan, importing an older settings backup, a card app's filled box, a cover arriving after the disc picture, and an
 app following Bluetooth through a standby. The last needs Auto-standby, which its own prompt warns may leave the M1 Plus unresponsive.
+
+## Upstream 2.1.2 sync
+
+2.1.2 isn't structural. Merged in `03fa32f9`, with upstream's side and the M1 lines kept as seams in `addon.c`, `coverflow_home.c`,
+`mp3_gapless.c`, `peq.h`, `peq_player.c`, `settings.c`, `settings_backup.c`, `status_bar.c`, `video.c`, `visualizer.c`, `tools/build.py`,
+`docs/internals.md` and the suites; `README.md` keeps the M1's.
+
+The follow-ups:
+
+- `79711fe3`: what the M1 had to follow by hand.
+  - V2.3's `hciplayer` has the four new sites at its own addresses: the mark a seek sets (`SEEKED`, `0xb11f60`), the volume filter that takes
+    floats (`VOLUME_FLOAT`), the rounding to 16 bits (`PCM16`, `PCM16_SCALE`) and `swr_init`.
+  - 2.1.2 marks a saved queue's row that isn't the playlist's own. The M1 keeps a mark of its own on the saved number, so every row would have
+    differed and lost its playlist at a restart. The check leaves the M1's mark out. The `playback` gate found it.
+  - `m1plus_glass.c` stands in for the glass controls, Blur and the album header, which are drawn for the Q2's 375 x 320.
+- `b8d658b1` and the commit after it: the suites' cases for 2.1.2. The M1's Bluetooth seam now expects 17 frames short at the very end, where the
+  32-tap resampler keeps its last input; the change between two songs is still exact.
+
+The M1 gets these with the shared code: Bluetooth's treble at 48 kHz, a level at every volume step on Bluetooth and USB, EQ peaks turned down
+where they clipped, filters cleared by a seek and a late next song, Previous to a Play Next song within its shuffle round, a playlist queue's added
+songs kept apart from the playlist after a restart, no pause from headphones that aren't playing, Era's Play All over disc folders, 64 KB lyrics,
+accented station titles, chapters in a long file, and retried downloads. Blur, Full Cover, glass, Show Action Covers, the album header and the
+card apps' `dsp` request are [unported](m1plus-unported.md).
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`ff217f5f8712`). V0O7m (`work/sync/2.1.2`, `update.bin`
+sha256 `356ca8cc…`) passed all 26 M1 gates from one build, `patch` with 3,274 scenarios. `media` and `q2compare` needed a second run: Pull to
+search was caught mid-gesture, a Q2 player case ran late beside the other gates, and the `mp3` suite read an address by its old name. Not flashed.
+
+Against V0NZm on the device, V0O7m changes 274 payload functions, adds 39 and removes 2 of 3,130. Its system image leaves 397,312 bytes
+under the build's cap, and its payload 73,160 bytes under `SCRATCH`.
+
+The device checklist, for the next flash:
+
+- Bluetooth with **Control Device Volume** off: volume 1 is heard, and each step from 2 to 49 changes the level.
+- Seek in a song on Bluetooth and on the jack, with EQ on: no old sound at the new place.
+- Two songs in a row over Bluetooth at 48 kHz: no gap or click.
+- A playlist's queue with one song added: after a restart, removing that song leaves the playlist as it was, and a song of the playlist's own still
+  has **Delete**.
+- A loud song with an EQ boost: no distortion.
+- **Era → Play All** and a long lyrics file.
+- Bluetooth headphones linked while the jack plays: switching them off doesn't pause.

@@ -56,4 +56,11 @@ int stbtt_FindGlyphIndex(const void *info, int chr) { return 0; }
 /* 2.0.6's Hide Track Info row and its refresh on a link change (btmeta.c, unported on the M1:
  * M1PLUS_UNPORTED_SOURCES; V2.3 keeps stock Bluetooth metadata) */
 void btmeta_refresh(void) {}
+/* albumskip.c's, unported but for this: the first of q's songs with a file on the card; q's size
+ * when none has one */
+unsigned first_on_card(void *q) {
+    unsigned i = 0, n = deque_size(q);
+    while (i < n && access(P(deque_at(q, i), REC_PATH), 0)) ++i;
+    return i;
+}
 #endif

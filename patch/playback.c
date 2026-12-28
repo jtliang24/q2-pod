@@ -1000,7 +1000,11 @@ static void commit(unsigned next, int replay) {
         place_changed();
         return;
     }
-    if (pend_take(next)) play_now(next);
+    if (pend_take(next)) {
+        /* Previous can land on a song still held to play next: it plays again in this round. */
+        replay |= next == (unsigned)M(MCL_POS);
+        play_now(next);
+    }
     unsigned i = order_find(s.cursor + 1, next), from = s.cursor + 1;
     if ((i == s.n || s.seen[next]) && !replay) {
         swap_orders();
@@ -1660,6 +1664,8 @@ void m1_delete_playing(void *r, int remove) {
 /* Marks a saved playlist number as one a playlist's queue kept: earlier releases wrote a song's
  * disc number over it (tags.c card_tags), so a queue file without the mark names no playlist. */
 #define PLAYLIST_MARK 0x8000
+#else
+#define PLAYLIST_MARK 0
 #endif
 /* Play Next or Add: the tracks land at pos+1 (next) or the end, and every queue index moves with
  * them. The stock side (deque, shuffle pool, last pick, previous index, gapless preload) is kept
@@ -1711,6 +1717,7 @@ int playback_queue_remove(unsigned at) {
     void *q = queue(), *pool = P(MCL_POOL, 0);
     unsigned size = q ? deque_size(q) : 0, pos = (unsigned)M(MCL_POS), k = 0;
     if (at >= size || at == pos) return 0;
+    int forced = shuffle_forced(); /* the Shuffle button's Play Next, which moves with its row */
     close_preload();
     rotate_rows(q, at, 1, size - at - 1);
     deque_pop_back(q);
@@ -1733,6 +1740,7 @@ int playback_queue_remove(unsigned at) {
     if (back_to && (unsigned)back_to - 1 >= at)
         back_to = (unsigned)back_to - 1 == at ? 0 : back_to - 1;
     if (!s.active) {
+        if (forced > (int)at) queue_force(forced - 1);
         up_next_changed();
         s.dirty = QUEUE_CHANGED;
         return 1;
@@ -1972,6 +1980,11 @@ static int write_snapshot(const char *file, const char *tmp, unsigned n, unsigne
         order[i] = plain ? i : s.order[i].index;
         cycle[i] = plain ? i : s.cycle[i].index;
         if (!plain) seen[i] = s.seen[i];
+        /* Bit 1: a row that isn't the playlist's own, as an added song's. ponytail: older firmware
+         * rejects it as it does the type above. */
+        if (type >> 16 &&
+            (unsigned)(I(deque_at(queue(), i), REC_DISC) + 1) != (type >> 16 & ~PLAYLIST_MARK))
+            seen[i] |= 2;
         if (large) seen[n + hn + npend + i] = (unsigned)I(deque_at(queue(), i), REC_ID);
     }
     if (hn) memcpy(seen + n, s.history, hn * sizeof *s.history);
@@ -2293,8 +2306,9 @@ static int stock_memory(void *out) {
 /* Rows fit in one buffer for an ordinary queue. For a large one, reuse that buffer and a
  * fresh query for each batch. The map is global, so a removed file in an earlier batch shifts
  * every later position, including repeats of the same path or CUE track. */
-static int restore_rows(snapshot *h, int list, void *q, unsigned *map, const unsigned *rowids,
-                        const char **paths, void *f, unsigned char *p, unsigned left) {
+static int restore_rows(snapshot *h, int list, void *q, unsigned *map, const unsigned *seen,
+                        const unsigned *rowids, const char **paths, void *f, unsigned char *p,
+                        unsigned left) {
     unsigned kept = 0;
     unsigned char *batch = p;
     for (unsigned first = 0; first < h->n; first += SAVE_BATCH) {
@@ -2324,7 +2338,7 @@ static int restore_rows(snapshot *h, int list, void *q, unsigned *map, const uns
         for (unsigned i = first; ok && i < first + count; ++i) {
             if (map[i] == ~0u) continue;
             void *r = deque_at(all, map[i]);
-            if (h->type == PLAYLIST_QUEUE) I(r, REC_DISC) = list;
+            if (h->type == PLAYLIST_QUEUE) I(r, REC_DISC) = seen[i] & 2 ? -1 : list;
             _deque_push_back(q, r);
             map[i] = kept++;
         }
@@ -2416,7 +2430,8 @@ static int restore_snapshot(void *out, remembered *back) {
     const char **paths = ok ? calloc(large ? SAVE_BATCH : h.n, sizeof *paths) : 0;
     if (!map || !paths) ok = 0;
     for (unsigned i = 0; ok && i < h.n * 3 + h.hn + h.npend; ++i)
-        if (i >= h.n * 2 && i < h.n * 3 ? indices[i] > 1 : indices[i] >= h.n) ok = 0;
+        if (i >= h.n * 2 && i < h.n * 3 ? indices[i] > (list < 0 ? 1u : 3u) : indices[i] >= h.n)
+            ok = 0;
     for (unsigned cycle = 0; ok && cycle < 2; ++cycle) {
         memset(map, 0, h.n * sizeof *map);
         for (unsigned i = 0; i < h.n; ++i)
@@ -2429,8 +2444,8 @@ static int restore_snapshot(void *out, remembered *back) {
         /* Home passes a new song deque (V1.39, 0x538770). Leave an already populated list
          * alone until the whole restore succeeds. */
         q = deque_size(out) ? song_list() : out;
-        ok = restore_rows(&h, list, q, map, large ? pending + h.npend : 0, paths, f, buf + base,
-                          h.size - base);
+        ok = restore_rows(&h, list, q, map, indices + h.n * 2, large ? pending + h.npend : 0, paths,
+                          f, buf + base, h.size - base);
     }
     if (f && fclose(f)) ok = 0;
     traversal *t =
@@ -2483,7 +2498,7 @@ static int restore_snapshot(void *out, remembered *back) {
             for (unsigned i = h.hn - ahead; i < h.hn; ++i)
                 if (map[played[i]] != ~0u) s.history[s.hn + s.ahead++] = map[played[i]];
             for (unsigned i = 0; i < h.n; ++i)
-                if (map[i] != ~0u) s.seen[map[i]] = indices[h.n * 2 + i] != 0;
+                if (map[i] != ~0u) s.seen[map[i]] = indices[h.n * 2 + i] & 1;
             unsigned latest = s.history[s.hn + s.ahead - 1];
             s.seen[latest] = 1;
             unsigned found = order_find(0, latest);

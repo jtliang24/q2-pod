@@ -18,5 +18,6 @@ if __name__ == '__main__':
     stock = sha((b.out/'stock-hciplayer').read_bytes())
     assert stock == M1PLUS_PLAYER_SHA, f'not an M1 Plus build: {stock}'
     slot, stock_open, _ = P['rs_open_slot']
+    b.STOP, b.NEXT, b.SEEKED = P['stop_flag'], P['next_flag'], P['seeked']
     b.resampler(slot, stock_open)
     print('bt_resample: all as expected')

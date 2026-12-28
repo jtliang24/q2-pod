@@ -7,7 +7,7 @@ writes every failing check, to rekey the list."""
 GAPS = {
     # Classic (1.6.7): its own geometry set boots V1.32 immediates (theme_boot), and its bar, rows, fonts, pane and
     # Library on Home with it; the M1 builds Minimal and Modern only (tools/m1plus.py m1_themes)
-    '0e3b6057a4': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14390 for config,preset in (({},0),({**C,K:'1'},1),({**C,K:'2'},2),({**C,K:'3','HOME':'1'},3),({
+    '05032184dd': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14390 for config,preset in (({},0),({**C,K:'1'},1),({**C,K:'2'},2),({**C,K:'3','HOME':'1'},3),({
     'a361fff5ed': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14223 for preset in range(4):
     'de54ed5ea1': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14291 assert m.config_reads==[('/mnt/data/config.ini','IPOD',key,'0') for key in ('ACCENT','HOME
     '162a1d4cea': 'Classic and the theme engine on its own geometry set (1.6.7; Classic unported)',  # patch.py:14310 assert gradient({'CLASSIC_LIGHT_ACCENT':'1','THEME':'1'},[red,grey])[1]==[red,grey]; passe

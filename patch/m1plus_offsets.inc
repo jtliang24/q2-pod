@@ -1148,7 +1148,6 @@ extern unsigned char m1_return_latch;
 #define DARK_TURN_MS 500
 #define QS_HOLD_MS 1000
 #define VOL_PCT_PX 20 /* Classic's volume percentage: Classic is unported */
-#define REC_YEAR REC_CUE_END /* a Year ranking row's year (coverflow.c), matched, never played */
 /* 1.8.1: Shut Down?'s touch held below stock's pull band: V2.3's on_wm_tsmove_fun opens the pull-down for a touch
  * that began above y 81 (pressdown_y, 0x4cdad0; test/m1plus/build.py), QUICK_EDGE_PX's slti */
 #define QS_PULL_Y 81
