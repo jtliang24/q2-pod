@@ -3946,6 +3946,9 @@ int search_key(unsigned key) {
 
 /* These pages get first refusal before the stock key-up filter. */
 static int priority_key(unsigned key) {
+#if M1PLUS
+    key = side_key(key);
+#endif
     widget_t *front = window_manager_get_top_window(window_manager());
     if (front && front == kb_wheel_win && usable() && key == KEY_RETURN &&
         !*(volatile unsigned char *)RETURN_RELEASE_LATCH)

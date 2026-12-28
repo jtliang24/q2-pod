@@ -7,7 +7,7 @@
     if (key == KEY_PLAY && hold_released()) return STOP;
     if (!locked && (media_focused() || media_owner() != 1) &&
         (key == KEY_PLAY || key == KEY_FWD_BTN || key == KEY_BACK_BTN)) {
-        media_key(key);
+        media_key(side_key(key)); /* what a headset's Next and Previous give it */
         return STOP;
     }
     /* search_key (1.3.8) closes the library search's keyboard on Return, which the M1 doesn't

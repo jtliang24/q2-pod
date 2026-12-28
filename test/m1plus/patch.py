@@ -21800,6 +21800,11 @@ assert m.key(O['KEY_PLAY'])==11 and forks()==1 and station()=='Three'
 assert m.key(O['KEY_FWD_BTN'])==11 and m.sent[0][1]=='q' and forks()==1 and station()=='http://two/b'
 assert m.key(O['KEY_FWD_BTN'])==11 and station()=='One'
 assert m.key(O['KEY_BACK_BTN'])==11 and station()=='http://two/b'; passed()
+if is_m1plus:  # On a screen turned 180 degrees V2.3 exchanges the side buttons (on_wm_keyup_fun, rotate_mode 1), and so does a station's step.
+    m.byte(syms['g_rotate_mode'],1)
+    assert m.key(O['KEY_BACK_BTN'])==11 and station()=='One'
+    assert m.key(O['KEY_FWD_BTN'])==11 and station()=='http://two/b'
+    m.byte(syms['g_rotate_mode'],0); passed()
 # Media keys reach the station even with local Now Playing visible.
 m.top=m.node('window','playing_page')
 assert m.key(O['KEY_FWD_BTN'])==11 and forks()==1
@@ -22528,6 +22533,21 @@ for origin in ('sysset_page','home_page'):
     owner_page(source_owner(),'sourcenp_page',origin); passed()
 # Paused still owns it: F13's case.
 owner_page(source_owner('paused'),'sourcenp_page'); passed()
+# A source's side buttons on a screen turned 180 degrees: V2.3 exchanges the two, and so does what is sent to the app.
+for rotate,sent in ((0,['n','b']),(1,['b','n'])):
+    m=source_owner(); m.top=m.node('window','sysset_page'); hold_return(m); m.byte(syms['g_rotate_mode'],rotate); got=[]  # on its page neither is Back
+    for key in ('KEY_FWD_BTN','KEY_BACK_BTN'): m.sent=[]; m.call(O[key],gap=1000); got+=[x[1] for x in m.sent]
+    assert got==sent,(rotate,got); passed()
+# So do the App Store's tabs, the time fields and Search's tabs, which take the buttons before V2.3.
+TAKERS=('field_key','store_tabs_key','search_controls')
+for rotate in (0,1):
+    for key,other in (('KEY_FWD_BTN','KEY_BACK_BTN'),('KEY_BACK_BTN','KEY_FWD_BTN')):
+        m=Machine(); m.config['KNOB']='0'; m.mock(*TAKERS); m.byte(syms['g_backlight_status'],1); m.byte(syms['g_rotate_mode'],rotate)
+        m.top=m.node('window','sysset_page'); m.call(O[key],gap=1000); got={}
+        for c in m.calls:
+            if c[0] in TAKERS: got.setdefault(c[0],c[2])  # its entry
+        assert got==dict.fromkeys(TAKERS,O[other if rotate else key]),(rotate,key,got)
+    passed()
 # Nothing else owns it: V2.3's page, with the context its playing strip gives.
 m=SourceMachine({}); m.mock('navigator_back'); m.calls=[]; m.top=m.node('window','sysset_page'); hold_return(m)
 got=[c for c in m.calls if c[0]=='navigator_switch_to_with_context']

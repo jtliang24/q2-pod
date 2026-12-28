@@ -264,6 +264,12 @@ static int knob_back_active(void *top) {
            (m1_back_of(top, 0) &&
             tk_strcmp(widget_get_prop_str(top, "name", ""), "bigcover_page") && !source_page(top));
 }
+/* A side button by what it means: V2.3's on_wm_keyup_fun exchanges the two on a screen turned 180
+ * degrees (rotate_mode 1), so Q2 Pod's own uses of them, taken before it, do too. */
+static unsigned side_key(unsigned key) {
+    if (g_rotate_mode != 1) return key;
+    return key == KEY_FWD_BTN ? KEY_BACK_BTN : key == KEY_BACK_BTN ? KEY_FWD_BTN : key;
+}
 /* Hold Return (ipod-ui 4.4): Previous held wherever it is Back (knob_back_active), V2.3's key-long
  * for it (after KEY_HOLD_MS: ringnav_hold_wait), opens Now Playing, as Return's hold does on the Q2
  * (or goes Home, with Hold Return: Home). Home keeps Previous a track key but on its Settings list,
