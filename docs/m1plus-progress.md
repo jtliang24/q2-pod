@@ -8911,3 +8911,43 @@ The device checklist, for the next flash:
 - A loud song with an EQ boost: no distortion.
 - **Era → Play All** and a long lyrics file.
 - Bluetooth headphones linked while the jack plays: switching them off doesn't pause.
+
+## Upstream 2.1.3 sync
+
+2.1.3 is structural: `patch/link.ld` gives the payload's state a segment of its own. Merged in `39f10648`, with upstream's side and the M1
+lines kept as seams in `app_user.c`, `card_theme.c`, `chapters.c`, `coverflow_art.c`, `navigation.c`, `netupdate.c`, `peq.h`, `settings.c`,
+`settings_backup.c`, `source.c`, `tools/build.py` and `docs/third-party.md`; `README.md` keeps the M1's.
+
+The follow-ups:
+
+- `a3a04261`: what the M1 had to follow by hand.
+  - Code and state are separate segments in V2.3's `demo` and `hciplayer` too, so no memory is both written and run. The state's segment
+    takes stock's `PT_NOTE` header, as the Q2's does.
+  - The stand-ins for glass and the DSP Panel take 2.1.3's new functions, and the player leaves out the Listening Room with the other stereo
+    effects.
+- `fff7cdbd` and `a2a87871`: the suites' cases for 2.1.3. The audit checks both segments and every patched program's flags. The M1's own cases check
+  that **Import Playlists** keeps a playlist whose file is blank and that a scrub ends with its song. `q2compare` lists the `rooms` suite, which
+  needs NumPy and SciPy, so it runs by hand.
+
+The M1 gets these with the shared code: pictures and chapters read by an `ffmpeg` that isn't root, stack checks in the rebuilt third-party
+programs, **Import Playlists** leaving a playlist alone when its file is blank or can't be read, a scrub on a streaming app's page that ends with
+its song, ratings read again when the card's change under the copy, a damaged WAV file with EQ on, a FLAC file of zeros, and a listening log
+kept when its upload can't be copied. The Listening Room, Smooth Crossfade and themes with both looks are [unported](m1plus-unported.md).
+
+The Q2 V1.39 `update.tar` matched upstream byte for byte (`26ddea7383a9`). V0OEm (`work/sync/2.1.3`, `update.bin`
+sha256 `ecb4c73d…`) passed all 26 M1 gates from one build, `boot` and `q2compare` on a second run: the scroll bar hadn't faded when `boot`
+took a picture beside the other gates, and `q2compare` didn't know the `rooms` suite, which passes by hand. Not flashed.
+
+Against V0NZm on the device, V0OEm changes 334 payload functions, adds 76 and removes 6 of 3,163; 2.1.2's are among them. Its system image
+leaves 229,376 bytes under the build's cap, 167,936 fewer than V0O7m's: the rebuilt third-party files carry stack checks, and the added segments
+start on 64 KB boundaries. Its payload is 1,113,788 B, 65,860 bytes under `SCRATCH`.
+
+The device checklist, for the next flash, with [2.1.2's](#upstream-212-sync):
+
+- It starts, plays, and stays up overnight: the memory layout is new in `demo`, `hciplayer` and `bluealsa`.
+- After **Refresh Cover Flow**, covers come back, embedded ones and a large PNG included, and an M4B file shows its chapters.
+- A Tidal or Navidrome song's cover, and a playlist's own picture.
+- Bluetooth playback, with a receiver switched off mid-song.
+- NTFS and exFAT cards, Wi-Fi and an App Store download, whose programs are rebuilt.
+- **Import Playlists** with an empty `.m3u` named as a playlist that is there: the playlist keeps its songs.
+- A scrub on a streaming app's page as its song ends: the next one starts at its beginning.
