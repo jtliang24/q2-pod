@@ -46,6 +46,7 @@ SUITES = {
     # 2.0.0: the rebuilt third-party components under qemu-mipsel; both builds take them from the same
     # tools/thirdparty.py cache, which the update.tar comparison covers, and its TLS checks need the network
     'thirdparty': None,
+    'rooms': None,  # 2.1.3: DSE 1.0 and DSE X against independent filters; needs NumPy and SciPy, which no other suite does
 }
 # A suite's own environment: flac_sync's MIPS compile takes $CC, which the devShell sets to gcc.
 ENVS = {'flac_sync': {'CC': 'clang'}}
