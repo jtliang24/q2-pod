@@ -256,6 +256,19 @@ def flac_words(on, syms):
                       (lo, old_lo, 0x34420000 | (target & 0xffff))))
     return tuple(words)
 
+def idle_add_alone(out, got):  # pragma: no mutate block
+    """g_idle_add_alone for the payload, as C lines: out/libbtctl.so's own, found from demo's GOT slots."""
+    # demo has already called the registration function before a code can arrive.
+    # Its resolved GOT slot locates libbtctl's private loop, unlike GLib's default.
+    bt = symbols(out/'libbtctl.so')
+    slot = got['btctl_set_prompt_callback']
+    return ['static inline unsigned g_idle_add_alone(int (*fn)(void *), void *data) {',
+            f'    unsigned base = *(volatile unsigned *){slot:#x}u - {bt["btctl_set_prompt_callback"]:#x}u;',
+            '    if (!base || (base & 4095)) return 0;',
+            f'    if (!*(void *volatile *)(base + {bt["main_context"]:#x}u)) return 0;',
+            f'    return ((unsigned (*)(int (*)(void *), void *))(base + {bt["g_idle_add_alone"]:#x}u))(fn, data);',
+            '}']
+
 def compile_common(out, binary, player=False, flac_fast_paths=False):  # pragma: no mutate block
     got, listing = {}, run('readelf', '-AW', binary)
     for line in listing.splitlines():
@@ -269,16 +282,7 @@ def compile_common(out, binary, player=False, flac_fast_paths=False):  # pragma:
         # Unused I/O is removed by --gc-sections in the player payload.
         alias = {'fopen': 'fopen64', 'readdir': 'readdir64', 'pow': '__pow_finite'}.get(name, name) if player else name
         if name == 'g_idle_add_alone' and not player:
-            # demo has already called the registration function before a code can arrive.
-            # Its resolved GOT slot locates libbtctl's private loop, unlike GLib's default.
-            bt = symbols(out/'libbtctl.so')
-            slot = got['btctl_set_prompt_callback']
-            header += ['static inline unsigned g_idle_add_alone(int (*fn)(void *), void *data) {',
-                       f'    unsigned base = *(volatile unsigned *){slot:#x}u - {bt["btctl_set_prompt_callback"]:#x}u;',
-                       '    if (!base || (base & 4095)) return 0;',
-                       f'    if (!*(void *volatile *)(base + {bt["main_context"]:#x}u)) return 0;',
-                       f'    return ((unsigned (*)(int (*)(void *), void *))(base + {bt[name]:#x}u))(fn, data);',
-                       '}']
+            header += idle_add_alone(out, got)
             continue
         if name == 'localtime_r' and not player:
             libc = symbols(out/'libc-2.28.so')

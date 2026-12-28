@@ -695,6 +695,17 @@ def shared_checks(directory, manifest, stock, demo, read):
         new = read('rootfs.squashfs', q2.BLUEALSA_APLAY)
         assert new == q2.patch_bt_receive(old, 'default')
         assert manifest['changed_assets'][q2.BLUEALSA_APLAY] == dict(original_sha256=sha(old), sha256=sha(new))
+        # The pairing answer runs on libbtctl's own loop, found from its symbols (peq.py idle_add_alone): V1.39's library.
+        assert sha(read('rootfs.squashfs', 'usr/lib/libbtctl.so')) == sha((directory/'libbtctl.so').read_bytes()) == q2.BTCTL_SHA
+        # The code's site skips from the dialog's return to stock's gp reload, past btctl_reply; no other branch lands between.
+        from ipod import branch
+        site = {a: n for name, a, _, n in words if name == 'BT_PAIR_CODE'}
+        assert site[0x4cfd98] == branch(0x10000000, 0x4cfd98, 0x4cfdc0) and site[0x4cfd94] == struct.unpack_from('<I', stock, fileoff(stock, 0x4cfd98))[0]
+        into = []
+        for a in range(0x4cf480, 0x4d0100, 4):
+            w = struct.unpack_from('<I', stock, fileoff(stock, a))[0]
+            if w >> 26 in (1, 4, 5, 6, 7) and 0x4cfd90 < a + 4 + (((w & 0xffff) ^ 0x8000) - 0x8000) * 4 < 0x4cfdc0: into.append(a)
+        assert into == [0x4d0050]  # stock's "no", which only the skipped answer reaches
     daemon = read('stock.squashfs', BLUETOOTHD)  # a connection the other side opens: 30 s to 1 s
     assert read('rootfs.squashfs', BLUETOOTHD) == bare(daemon.replace(*BT_GRACE), BLUETOOTHD) != bare(daemon, BLUETOOTHD)
     # bluealsa: the A2DP Sink default, DROP jumps, silence sites and one appended LOAD payload.

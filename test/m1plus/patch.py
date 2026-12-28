@@ -6379,6 +6379,99 @@ if is_m1plus:
         passed()
     receiver=BtReceiveMachine(); receiver.word(PLAY_STATUS,3)
     assert receiver.receive()==['bluetoothrecv_page'] and not receiver.asks; passed()
+    # Pairing (2.0.7): the prompt callback hands over the whole code, the dialog closes when its pairing ends, and the
+    # answer goes to the agent on libbtctl's own loop. V2.3's callback and timer run around the payload's two sites.
+    site_patched('BT_PROMPT'); site_patched('BT_PAIR_CODE')
+    from build import fileoff; from m1plus import M1PLUS_GP; built=(B/'demo').read_bytes()
+    assert struct.unpack_from('<I',built,fileoff(built,0x4d2658))[0]==0x08000000|payload_syms['headset_pair_prompt']>>2  # a j: $ra is the caller's
+    assert 0x4cfd98+4+4*(struct.unpack_from('<I',built,fileoff(built,0x4cfd98))[0]&0xffff)==0x4cfdc0  # past btctl_reply
+    btctl_syms=symbols(B/'libbtctl.so'); BTCTL_AT=0x6000000
+    def import_slot(name): return next(int(l.split()[0],16) for l in run('readelf','-AW',B/'stock-demo').splitlines() if l.split()[-1:]==[name])
+    REPLY_SLOT,PROMPT_SLOT=import_slot('btctl_reply'),import_slot('btctl_set_prompt_callback')
+    class PairMachine(BtLinkMachine):
+        def __init__(self,answer=10,during=lambda pm:None):
+            super().__init__([]); self.answer=answer; self.during=during; self.idle=[]
+            self.mock('dialog_quit','awake_screen','getFormatString')
+            self.u.mem_map(BTCTL_AT,0x50000)  # libbtctl as loaded: the payload finds its loop from demo's resolved slot
+            self.word(PROMPT_SLOT,BTCTL_AT+btctl_syms['btctl_set_prompt_callback']); self.word(BTCTL_AT+btctl_syms['main_context'],1)
+            self.handlers[BTCTL_AT+btctl_syms['g_idle_add_alone']]='idle_add'
+            self.word(REPLY_SLOT,0x1000020); self.handlers[0x1000020]='btctl_reply'
+            self.handlers[syms['navigator_to_with_context']]='pair_dialog'
+            self.handlers[int(manifest['patch_symbols']['stock_ui_load_trampoline'],16)]='pair_load'  # the dialog's asset
+            self.dialog=self.node('dialog','confirminfo_dialog'); self.other=self.node('window','screensaver_page'); self.top=self.other
+        def hook(self,u,addr,size,_):
+            name=self.handlers.get(addr)
+            if name=='idle_add': self.idle.append((u.reg_read(REGS[0]),u.reg_read(REGS[1]))); self.returns(1,clobber=True); return
+            if name=='pair_load': self.returns(self.dialog,clobber=True); return
+            if name=='pair_dialog':
+                self.calls.append((name,self.text(u.reg_read(REGS[0])),u.reg_read(REGS[1])))
+                self.top=self.dialog; self.nested(HOOKS['ui_loader_load_widget_with_parent'][0],u.reg_read(REGS[0]),0)
+                self.during(self); self.top=self.other; self.returns(self.answer,clobber=True); return
+            super().hook(u,addr,size,_)
+        running=False
+        def reached(self,f,*args):  # on its own, or from the dialog's own loop
+            if self.running: self.nested(f,*args)
+            else: self.call(address=f,args=(*args,0,0,0,0)[:4],gap=0,clear=False)
+        def status(self,kind,mac): self.reached(payload_syms['headset_bt_status'],kind,self.string(mac),0,0)
+        def prompt(self,code='012345'): self.reached(O['BT_PROMPT_CB'],5,self.string(code),0,0)
+        def poll(self): self.reached(payload_syms['headset_poll'])
+        def timer(self):  # on_wm_timer_dialogresponse from its read of the pending byte, its frame at sp, to past the prompt
+            sp=0x70008000; self.word(sp+0x18,M1PLUS_GP); self.running=True
+            for r,v in ((UC_MIPS_REG_SP,sp),(UC_MIPS_REG_GP,M1PLUS_GP),(UC_MIPS_REG_S1,0),(UC_MIPS_REG_S2,0x5a5a)): self.u.reg_write(r,v)
+            self.u.emu_start(0x4cfcd0,0x4cfdc8,count=self.budget); self.running=False
+            assert self.u.reg_read(UC_MIPS_REG_PC) in (0x4cfdc4,0x4cfdc8) and self.u.reg_read(UC_MIPS_REG_SP)==sp and self.u.reg_read(UC_MIPS_REG_GP)==M1PLUS_GP
+        def control(self):  # libbtctl's loop runs what was queued; the replies it sends
+            before=len(self.calls)
+            while self.idle:
+                fn,data=self.idle.pop(0); assert self.call(address=fn,args=(data,0,0,0),gap=0,clear=False)==0
+            return [(c[1],self.text(c[2])) for c in self.calls[before:] if c[0]=='btctl_reply']
+        def shown(self): return [c for c in self.calls if c[0]=='pair_dialog']
+        def closed(self): return [c[1:3] for c in self.calls if c[0]=='dialog_quit']
+        def replied(self): return [c for c in self.calls if c[0]=='btctl_reply']
+    INFO=syms['promptinfo_bt']
+    # Another prompt type leaves the record alone; the code's pending byte is set after its digits, all six.
+    pm=PairMachine(); published=[]
+    assert pm.call(address=O['BT_PROMPT_CB'],args=(1,pm.string('123456'),0,0),gap=0)==0 and not pm.get(INFO)
+    pm.u.hook_add(UC_HOOK_MEM_WRITE,lambda u,*_:published.append(pm.text(INFO+8)),begin=INFO,end=INFO)
+    assert pm.call(address=O['BT_PROMPT_CB'],args=(5,pm.string('012345'),0,0),gap=0)==1
+    assert published==['012345'] and pm.get(INFO)==1 and pm.get(INFO+4)==5 and pm.get(payload_syms['bt_pairing'])==2; passed()
+    # Accept and Cancel, by stock's timer: one dialog with stock's page, no reply from the UI thread, one from the loop.
+    # Back's answers (0 pressed, 4 held) refuse as Cancel does.
+    for answer in (10,11,4,0):
+        pm=PairMachine(answer); pm.status(3,a_mac); pm.prompt(); pm.timer()
+        assert [c[1] for c in pm.shown()]==['dialog/confirminfo_dialog'] and pm.shown()[0][2]==0x70008020 and not pm.replied()
+        assert pm.control()==[(5,'yes' if answer==10 else 'no')] and not pm.closed()
+        pm.timer(); assert len(pm.shown())==1; passed()  # the byte is taken: nothing shows twice
+    # The other side leaves: Disconnected (4), its removal (2: Bluetooth turned off), or both. The dialog closes once,
+    # as Return, and nothing is answered. Under another window it waits to be on top again.
+    for events in ((4,),(2,),(4,2)):
+        def leave(k):
+            top,k.top=k.top,k.other
+            for e in events: k.status(e,a_mac)
+            k.poll(); assert not k.closed()
+            k.top=top; k.poll(); k.poll()
+        pm=PairMachine(4,leave); pm.status(3,a_mac); pm.prompt(); pm.timer()
+        assert pm.closed()==[(pm.dialog,4)] and not pm.idle and not pm.replied(); passed()
+        # ... before the timer shows it: no dialog at all
+        pm=PairMachine(); pm.status(3,a_mac); pm.prompt(); [pm.status(e,a_mac) for e in events]; pm.timer()
+        assert not pm.shown() and not pm.idle; passed()
+        # ... after Accept, before the loop runs the answer: not sent
+        pm=PairMachine(); pm.status(3,a_mac); pm.prompt(); pm.timer(); [pm.status(e,a_mac) for e in events]
+        assert pm.control()==[]; passed()
+    # The removal frees its own link alone: a's, already disconnected, comes late, when b holds a's slot and its prompt
+    # is up, and c, a device found by the search, was never linked. b's prompt stays and its answer goes.
+    def late(k): k.status(2,a_mac); k.status(2,'CC:CC:CC:CC:CC:CC'); k.poll()
+    pm=PairMachine(10,late); pm.status(3,a_mac); pm.status(4,a_mac); pm.status(3,b_mac); pm.prompt(); pm.timer()
+    assert len(pm.shown())==1 and not pm.closed() and pm.control()==[(5,'yes')]
+    links=[pm.text(payload_syms['bt_pairing']+12+18*i) for i in range(2)]; assert sorted(links)==['',b_mac]; passed()
+    # A link removed with no Disconnected gives its slot back, so a later prompt still knows whose it is.
+    pm=PairMachine(4,lambda k:(k.status(4,b_mac),k.poll())); pm.status(3,a_mac); pm.status(2,a_mac); pm.status(3,b_mac); pm.prompt(); pm.timer()
+    assert pm.closed()==[(pm.dialog,4)]; passed()
+    # A second code while the first is up closes it unanswered; the next timer pass shows the new one and answers it.
+    def again(k): k.during=lambda _:None; k.prompt('654321'); k.poll()
+    pm=PairMachine(10,again); pm.status(3,a_mac); pm.prompt(); pm.timer()
+    assert pm.closed()==[(pm.dialog,4)] and not pm.idle and pm.text(INFO+8)=='654321'
+    pm.timer(); assert len(pm.shown())==2 and pm.control()==[(5,'yes')]; passed()
 # Bluetooth volume runs through the shared hook, on M1 Plus too, where V2.3's
 # mclSetVol sets the DAC and Bluetooth's gain in one (HOOKS['mclSetBtVol'] is that entry). Mock only
 # headset I/O and stock gain; device_set_volume itself executes its native output routing.

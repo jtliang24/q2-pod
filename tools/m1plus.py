@@ -6,14 +6,14 @@ build.py keeps upstream's Q2 code; its build() hands an M1 Plus input to build()
 the same patch tables for them. The M1's demo and hciplayer tables use addresses from its own V2.3 binaries."""
 import hashlib, io, json, re, shlex, struct, subprocess, tarfile, zipfile
 from typing import Any, cast
-from build import (ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, SHUFFLE_FILL, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
+from build import (BTCTL_SHA, ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECORD_SORTS, SCAN_SLEEPS, SHUFFLE_FILL, TIMEZONES, TIMEZONE_ORDER, VERSION, TAG, BASE, SCRATCH, SCRATCH_MAX, RING_STEP, FLAGS, FUNCTIONS, GLOBALS, CONTEXT_DATA, HELPER,
                    HELPER_LIKE, HELPER_LIBS, BOOT, REMOTE, S90PLAY, TAKEOVER_FLAG, BOOT_HOOK, S11LOGO, LOGO_HOOK,
                    REMOTE_HOOK, LOG_HOOK, BLUEALSA, BLUEALSA2, BLUEALSA_APLAY, patch_bt_receive, BT_KEEPALIVE, BLUETOOTHD, BT_GRACE, SCROBBLE_CA, WATCHDOG, WATCHDOG_SLEEP, RTC_WRITE, RTC_READ, WIFI_LPS, ICONS,
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
                    PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN,
-                   LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS)
+                   LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS, j, jal)
 
 MODEL = 'Shanling M1 Plus'
 M1PLUS_BIN_SHA = 'eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183aef4'
@@ -121,7 +121,7 @@ LOCK_CLOCK_12H = (b'hh:mm\0\0\0HH:TT\0', b'hh:mm\0\0\0H:mm\0\0')
 HIFI_ACCOUNT = (b'navbar_signin_style\0' + '注册\0\0用户登录\0'.encode(), b'navbar_signin_style\0Sign Up\0Account\0\0\0\0\0\0')
 # Call-site patches: stock calls and words the payload replaces, per model, each found in that model's
 # own demo (docs/m1plus-roadmap.md section 4). Each entry is (address, original word, replacement): a str
-# replacement is a jal to that payload symbol, None pins the word unchanged. A model without an entry
+# replacement is a jal to that payload symbol ('j name': a j), None pins the word unchanged. A model without an entry
 # leaves that behaviour stock. build.py applies the Q2's with upstream's own code; build() here applies
 # the M1's; test/m1plus/build.py and test/m1plus/patch.py read both.
 # V2.3's QUOTE_SIZES (build.py): the list and search queries that pass toolsReplceQuote (0x5f1be8) strlen, by the
@@ -574,6 +574,15 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'BT_SERVICE': ((0x4d6078, 0x0411f695, 'headset_bt_service'), (0x4d6310, 0x0411f5ef, 'headset_bt_service')),
         # on_wm_timer_dialogresponse's navigator_to("bluetoothrecv_page"), with the argument in the delay slot.
         'BT_RECEIVE_OPEN': ((0x4cf54c, 0x04110ad9, 'headset_bt_receive'), (0x4cf550, 0x2484e0b4, None)),
+        # The prompt callback past its type 5 check: a j over its addiu $sp, as $ra is still its caller's.
+        'BT_PROMPT': ((0x4d264c, 0x24030005, None), (0x4d2650, 0x1483001b, None), (0x4d2654, 0, None),
+                      (0x4d2658, 0x27bdffe0, 'j headset_pair_prompt'), (0x4d265c, 0x8f82b478, None)),
+        # on_wm_timer_dialogresponse's navigator_to_with_context(confirminfo_dialog, $s1): the call and its delay slot move
+        # over the load of $t9, then b 0x4cfdc0 skips the answer's btctl_reply to stock's gp reload.
+        'BT_PAIR_CODE': ((0x4cfd84, 0x02202825, None), (0x4cfd8c, 0x8f848020, None),
+                         (0x4cfd90, 0x8f99a978, 'headset_pair_code'), (0x4cfd94, 0x041108b9, 0x24848840),
+                         (0x4cfd98, 0x24848840, 0x10000009), (0x4cfd9c, 0x2403000a, None),
+                         (0x4cfdb8, 0x0320f809, None), (0x4cfdbc, 0, None), (0x4cfdc0, 0x8fbc0018, None)),
         # 1.9.1's and 2.0.8's CARD_UMOUNTS: into_standby (V2.3's device_standby) runs system("umount /mnt/mmc") at its jalr,
         # the command loaded in the delay slot (0x4e7bfc), before toolsIntoStandby's suspend, and usbmode_page_init runs it
         # (0x547b04) with the card exported already: jal ringnav_card_umount.
@@ -809,6 +818,8 @@ CALL_SITE_PURPOSES = {
     'BT_STATUS': 'Bluetooth: incoming link during a connect',
     'BT_AUTOLINK': 'Bluetooth: auto-link keeps an incoming link',
     'BT_RECEIVE_OPEN': 'Bluetooth: ask before interrupting local music',
+    'BT_PROMPT': 'Bluetooth: publish the complete code',
+    'BT_PAIR_CODE': 'Bluetooth: pair code and reply',
     'SCAN_REFRESH': 'folder scan refreshes existing tags',
     'FOLDER_NAME': 'folder names are literal text',
     'ID3_PATH': "a CUE track's file tags",
@@ -900,8 +911,10 @@ def dlna_cover_address(demo, library):
     return bytes(library)
 def call_site_words(m1plus, ps):
     """Each of the model's call-site words as (name, address, original, replacement), the
-    replacement resolved against the payload's symbols ps (a pin's is its original)."""
-    return [(name, address, old, old if new is None else 0x0c000000 | ps[new] >> 2 if isinstance(new, str) else new)
+    replacement resolved against the payload's symbols ps (a pin's is its original): a jal to the
+    routine it names, or a j for 'j name'."""
+    def call(new): return j(ps[new[2:]]) if new.startswith('j ') else jal(ps[new])
+    return [(name, address, old, old if new is None else call(new) if isinstance(new, str) else new)
             for name, words in call_sites(m1plus).items() for address, old, new in words]
 # The port report (test/m1plus/ports.py): each Q2 hook and call site the M1 doesn't have by the same
 # name, or for a hook the same payload symbol, as (status, why). ported: by another route; native: V2.3
@@ -914,9 +927,6 @@ M1PLUS_PORTS = {
                                        "has no such symbol, and its dmrStopService is at 0x4f15c4. The same commit's start "
                                        'only with an address is ported (DLNA_START)'),
     'BT_TRACK': ('unported', "2.0.6's Hide Track Info (btmeta.c, unported): V2.3 keeps stock Bluetooth metadata"),
-    'BT_PROMPT': ('unported', "2.0.7: the pairing prompt's whole code, and a prompt that closes when the pairing "
-                              "ends (headset.c); V2.3's prompt site is at 0x4d2658"),
-    'BT_PAIR_CODE': ('unported', "2.0.7: the pairing prompt's (BT_PROMPT); V2.3's code dialog is at 0x4cfd90"),
     'playing_page_resume_timer': ('ported', "V2.3's playing_page has no foreground handler: ringnav_playing binds its "
                                             'own (now_playing.c np_front_m1), which shows a paused seek\'s target again '
                                             '(2.0.6) and refreshes a page that another Now Playing covered'),
@@ -1093,7 +1103,7 @@ M1PLUS_PORTS = {
 #   thirdparty.py's WPA_RECONNECT: comes with the M1's rebuilt wpa_supplicant, which writes /run/q2-wifi-joined at a join;
 #     nothing makes its /run/q2-wifi-first (Smart Wi-Fi is unported).
 #   BOOT_HOOK's portable apps, Q2_APP_DIR and the splash's REDUCEMOTION test: the M1 takes BOOT_HOOK as it is.
-# 2.0.7's (BT_PROMPT and BT_PAIR_CODE are unported above):
+# 2.0.7's:
 #   DEQUE_STRINGS, DIRECTORY_BUFFER, DIRECTORY_FREE and patch_library_rows: V1.39's listing and queue speed-ups again,
 #     unplanned; PINYIN_APPENDS is ported (PINYIN_M1PLUS);
 #   patch_avrcp (btitem.c, btposition.c: Now Playing's attributes and position over AVRCP): it patches bluetoothd, V2.3's
@@ -1997,7 +2007,7 @@ def m1plus_libc(libc):
 
 def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate block
     """peq.compile_common for V2.1: its imports, V2.1's symbols, and the player's addresses. defines: more -D flags."""
-    from peq import LIBC
+    from peq import LIBC, idle_add_alone
     got = {}
     for line in run('readelf', '-AW', binary).splitlines():
         words = line.split()
@@ -2009,6 +2019,9 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     for name, (ret, args) in m1plus_libc(LIBC).items():
         # Unused I/O is removed by --gc-sections in the player payload.
         alias = {'fopen': 'fopen64', 'readdir': 'readdir64', 'pow': '__pow_finite'}.get(name, name) if player else name
+        if name == 'g_idle_add_alone' and not player:
+            header += idle_add_alone(out, got)
+            continue
         if name == 'localtime_r' and not player:
             libc = symbols(out/'libc-2.28.so')
             delta = libc['localtime_r@@GLIBC_2.0'] - libc['tzset@@GLIBC_2.0']
@@ -2385,7 +2398,7 @@ def compile_payload(out):  # pragma: no mutate block
                   '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
                   '--undefined=ringnav_boot', '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_sort_file']
     # every call site's payload routine: a jal from stock code is no reference the linker sees
-    undefined += [f'--undefined={new}' for words in CALL_SITES['m1plus'].values() for _, _, new in words if isinstance(new, str)]
+    undefined += [f'--undefined={new.split()[-1]}' for words in CALL_SITES['m1plus'].values() for _, _, new in words if isinstance(new, str)]
     # and each pinned site's, which nothing reaches until its word is switched on: test/m1plus/playback.py runs it in V2.3's code
     run('ld.lld','-m','elf32ltsmip','--gc-sections','-O2','--icf=safe','-T',ROOT/'patch/link.ld','-e','ringnav',
         *undefined, *nav,out/'trampoline.o',*extra,'-o',out/'patch.elf')
@@ -2629,6 +2642,9 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     def cat(path): return subprocess.check_output(['unsquashfs', '-cat', str(sq), path])
     raw_demo = cat('release/bin/demo')
     (out/'libc-2.28.so').write_bytes(cat('lib/libc-2.28.so'))
+    btctl = cat('usr/lib/libbtctl.so')
+    check(sha(btctl) == BTCTL_SHA, 'Unexpected Bluetooth control library for the pairing reply loop')
+    (out/'libbtctl.so').write_bytes(btctl)
     from ipod import PNG_OUT, imagemagick, patch_word, sized_art
     import m1plus_ipod
     m1plus_names(sq, out)  # every V2.3 name the payload uses is in V2.3's rootfs

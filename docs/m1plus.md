@@ -240,8 +240,10 @@ tables, and the player payload starts at `0xe20000`, above stock's writable segm
 of stock functions and patch sites are [m1plus_stock_map.tsv](../tools/m1plus_stock_map.tsv) and
 [m1plus_stock_sites.tsv](../tools/m1plus_stock_sites.tsv).
 
-V2.3 has 89 call-site groups in `CALL_SITES['m1plus']`. `BT_SERVICE` checks both directions of a
+V2.3 has 91 call-site groups in `CALL_SITES['m1plus']`. `BT_SERVICE` checks both directions of a
 Bluetooth link against Receive Audio. `BT_RECEIVE_OPEN` asks before a phone interrupts local playback.
+`BT_PROMPT` takes a pairing's whole code, with a `j`, as the site is reached before the callback saves
+`$ra`. `BT_PAIR_CODE` shows it, and answers on the Bluetooth library's own loop unless the pairing has ended.
 
 ### V2.1 port reference
 

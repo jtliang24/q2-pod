@@ -102,11 +102,11 @@ def test_m1_dev_tag(number, tag):
 
 def test_call_site_words_resolve_each_models_replacements(monkeypatch):
     monkeypatch.setattr(m1plus, 'CALL_SITES', {
-        'm1plus': {'A': ((0x400000, 0x11, None), (0x400004, 0x22, 'fn')), 'B': ((0x400010, 0x33, 0x44),)},
+        'm1plus': {'A': ((0x400000, 0x11, None), (0x400004, 0x22, 'fn')), 'B': ((0x400010, 0x33, 0x44), (0x400014, 0x66, 'j fn'))},
         'q2': {'C': ((0x500000, 0x55, 'other'),)}})
     ps = {'fn': 0x800100, 'other': 0x900200}
     assert m1plus.call_site_words(True, ps) == [('A', 0x400000, 0x11, 0x11), ('A', 0x400004, 0x22, 0x0c000000 | 0x800100 >> 2),
-                                                ('B', 0x400010, 0x33, 0x44)]
+                                                ('B', 0x400010, 0x33, 0x44), ('B', 0x400014, 0x66, 0x08000000 | 0x800100 >> 2)]
     assert m1plus.call_site_words(False, ps) == [('C', 0x500000, 0x55, 0x0c000000 | 0x900200 >> 2)]
 
 

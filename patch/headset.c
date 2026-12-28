@@ -36,6 +36,9 @@ int headset_pair_prompt(int type, const char *text) {
 }
 
 static void pair_status(int event, const char *address) {
+    /* V2.3 turns Bluetooth off by killing bluetoothd: a linked device can go as removed (2), with
+     * no Disconnected. One already gone, or never linked, matches no link below. */
+    if (M1PLUS && event == 2) event = 4;
     if ((event != 3 && event != 4) || !address || strlen(address) != 17) return;
     char *empty = 0;
     for (int i = 0; i < 2; i++) {
