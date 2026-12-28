@@ -6,6 +6,18 @@ int mp3_toc(const unsigned char *h, unsigned n, double t, double *frac, double *
 unsigned id3_txxx(const unsigned char *f, unsigned n, char *out, unsigned cap);
 int peq_open(af_instance *af);
 
+/* Compare two renders frame for frame with delivery on the same sample.
+ * peq_rooms.inc exercises the real asynchronous handover and lifetime. */
+static int claimed;
+void room_setup(stereo_dsp *d, int continuing) {}
+struct surround *room_request(int key, int wait) {
+    if (wait || claimed == key) return NULL;
+    claimed = key;
+    return room_prepare(key);
+}
+void room_cancel(stereo_dsp *d) { claimed = d->request = 0; }
+void room_retire(struct surround *s) { free(s); }
+
 char *peq_mpctx; /* the player's MPContext pointer; null: no codec to check */
 double peq_pts = -1; /* written_audio_pts: seconds decoded */
 int peq_next_flag;   /* the next and stop flags, up at a press's uninit */
@@ -393,9 +405,13 @@ static void room_check(int rate) {
             if (!at) {
                 af.uninit(&af);
                 track(&af, rate);
+                /* Only DSE 1.0 is installed here. Asking for X at the join must
+                 * leave every remaining tap of the right speaker intact. */
+                if (side == 1) *feed_file |= ROOM_X << ROOM_SHIFT;
             }
             at += n;
         }
+        if (side == 1) assert(((player_state *)af.setup)->stereo.request == room_key(rate, ROOM_X));
         af.uninit(&af);
     }
     unlink(PEQ_ACTIVE);
@@ -1418,10 +1434,10 @@ static void mix_peak_check(void) {
 }
 /* A fade of ms over a track of the given seconds: the hold's tail comes out in order, and the next track's first
  * ms mix it in at equal power. */
-static void fade_check(float *buf, unsigned ms, unsigned seconds, int rate) {
+static void fade_check(float *buf, unsigned ms, unsigned seconds, int rate, int curve) {
     af_instance a, b;
     int length = peq_length;
-    xfade_view(ms);
+    xfade_view(ms | curve);
     peq_length = seconds;
     /* Outgoing: untouched until the hold window (2 x fade + 2 s before the end), then half of each
      * block until the fade's length is held; what comes out is the track in order, nothing skipped. */
@@ -1429,6 +1445,8 @@ static void fade_check(float *buf, unsigned ms, unsigned seconds, int rate) {
     unsigned n = 0, out = 0, held, m = 0, mixed = 0, hold = (seconds - 2 * ms / 1000 - 2) * rate;
     while (n < seconds * rate) {
         unsigned k = block(&a, buf, 1024, &n, 1, rate);
+        /* Changing the curve after the first held block is for the next fade. */
+        if (k < 1024 && n - 1024 == out) xfade_view(ms | (curve ^ XF_SMOOTH));
         if (n <= hold) assert(k == 1024);
         for (unsigned i = 0; i < k; ++i) assert(buf[2 * i] == (float)out++);
     }
@@ -1436,7 +1454,7 @@ static void fade_check(float *buf, unsigned ms, unsigned seconds, int rate) {
     assert(held == (rate == 48000 ? ms * 48 : 720896)); /* 3.75 s at 192 kHz: what fits */
     a.uninit(&a);
     /* Incoming: its first fade mixed with the held tail, equal power (ch 1: 1 out, 0 in, so the
-     * tail's cos), the tail's frames in order; then the track alone. Every frame comes out. */
+     * tail's gain), the tail's frames in order; then the track alone. Every frame comes out. */
     track(&b, rate);
     xfade_view(0); /* disabling the next fade must still finish the already held tail */
     while (m < held + rate) { /* the held tail, and a second of the track alone */
@@ -1445,8 +1463,14 @@ static void fade_check(float *buf, unsigned ms, unsigned seconds, int rate) {
         for (unsigned i = 0; i < k; ++i, ++mixed) {
             if (mixed < held) {
                 float p = (mixed + 0.5f) / held * 1.5707963f;
-                assert(fabsf(buf[2 * i + 1] - cosf(p)) < 1e-5f);
-                assert(fabsf(buf[2 * i] - ((start + i) * sinf(p) + (out + mixed) * cosf(p))) < rate / 96000.0f);
+                float in = sinf(p), tail = cosf(p);
+                if (curve) {
+                    double power = sin(p) * sin(p);
+                    power = power * power * (3 - 2 * power);
+                    in = sqrt(power), tail = sqrt(1 - power);
+                }
+                assert(fabsf(buf[2 * i + 1] - tail) < 1e-5f);
+                assert(fabsf(buf[2 * i] - ((start + i) * in + (out + mixed) * tail)) < rate / 96000.0f);
             } else
                 assert(buf[2 * i] == (float)(start + i) && buf[2 * i + 1] == 0);
         }
@@ -1491,10 +1515,11 @@ static void crossfade_check(void) {
     static float buf[2 * 1024];
     af_instance a, b;
     unlink(PEQ_ACTIVE); /* the defaults: bypass, so the filter leaves samples exact */
-    fade_check(buf, 1000, 10, 48000);
+    fade_check(buf, 1000, 10, 48000, 0);
+    fade_check(buf, 1000, 10, 48000, XF_SMOOTH);
     /* A 12 s fade holds 26 s of the track: more than the ring's 786,432 frames, so its head and reads wrap. */
-    fade_check(buf, 12000, 60, 48000);
-    fade_check(buf, 5000, 30, 192000);
+    fade_check(buf, 12000, 60, 48000, 0);
+    fade_check(buf, 5000, 30, 192000, 0);
     mono_fade_check(buf, 1);
     mono_fade_check(buf, 2);
     unsigned n = 0, out = 0, held, m = 0, mixed = 0;
@@ -1779,6 +1804,16 @@ static void cast_check(void) {
     unlink(PEQ_ACTIVE); /* bypass */
     track(&a, CAST_RATE);
     unsigned n = 0, k = 0;
+    /* An incompatible tap or a truncated one must not mute the player. Check the
+     * declared size independently of the file length, then repair both in place. */
+    for (int cut = 0; cut < 3; ++cut) {
+        t->size = cut ? sizeof *t : sizeof *t - 1;
+        if (cut) assert(!truncate(CAST_FILE, cut == 1 ? 4096 : sizeof *t - 1));
+        for (int i = 0; i < 60; ++i) k = block(&a, buf, 1024, &n, 0.25f, CAST_RATE);
+        assert(!t->seq);
+        for (unsigned i = 0; i < k; ++i) assert(buf[2 * i] == (float)(n - k + i) && buf[2 * i + 1] == 0.25f);
+    }
+    assert(!truncate(CAST_FILE, sizeof *t));
     for (int i = 0; i < 60; ++i) k = block(&a, buf, 1024, &n, 0.25f, CAST_RATE); /* found within a second */
     assert(t->seq && t->seq % 1024 == 0 && t->seq < n);
     for (unsigned i = 1; i <= 1024; ++i) assert(t->ring[(t->seq - i) & (CAST_RING - 1)][1] == 8192);
@@ -1929,6 +1964,43 @@ static void s16_check(void) {
     assert(fabs(sum / 65536 - 100.25) < 0.02);
     for (int i = 0; i < 4096; ++i) assert(s16(0.99999f) >= 32766 && s16(-0.99999f) <= -32766);
     assert(s16(1.5f) == 32767 && s16(-1.5f) == -32768 && !s16(__builtin_nanf("")));
+}
+
+/* One sample past any sound, as a damaged float file has, is silence and no more: every sample after it plays as if it
+ * had been 0, whichever filter runs, through the EQ's memory, the limiters' and the next track's. */
+static void past_sound_check(void) {
+    enum { N = 44100, AT = 3000 };
+    static float in[2 * N], got[2][2 * N];
+    static const float bad[] = { 3.4e38f, -3.4e38f, 1e30f, 1e6f, INFINITY, -INFINITY, NAN };
+    for (int i = 0; i < N; ++i) in[2 * i] = 0.9f * sinf(i * 0.1f), in[2 * i + 1] = in[2 * i] / 2;
+    active(0, 6);
+    for (unsigned b = 0; b < sizeof bad / sizeof *bad; ++b) {
+        for (int k = 0; k < 2; ++k) {
+            memcpy(got[k], in, sizeof in);
+            got[k][2 * AT] = k ? bad[b] : 0;
+            af_instance a;
+            track(&a, 44100);
+            for (int at = 0; at + 1024 <= N; at += 1024) {
+                if (at == 20 * 1024) a.uninit(&a), track(&a, 44100); /* the next track */
+                feed_play(&a, got[k] + 2 * at, 0, 44100);
+            }
+            for (int i = 0; i < 100; ++i) { /* the limiter's release, so the next play starts from rest */
+                float quiet[2048] = {0};
+                feed_play(&a, quiet, 0, 44100);
+            }
+            a.uninit(&a);
+        }
+        assert(!memcmp(got[0], got[1], sizeof got[0]));
+    }
+    unlink(PEQ_ACTIVE);
+    /* The shared gain lets go of any peak, for the mix and the volume after a held tail, which take samples no EQ saw. */
+    static const float tops[] = { 1.5f, 1e6f, 3.4e38f, INFINITY };
+    for (unsigned t = 0; t < sizeof tops / sizeof *tops; ++t) {
+        float held = 0, release = 1 - 10.0f / 44100, gain = peak_gain(&held, tops[t], release, 0);
+        assert(gain > 0 && gain < 1);
+        for (int i = 0; i < 2 * 44100; ++i) gain = peak_gain(&held, 0.25f, release, 0);
+        assert(gain > 0.99f);
+    }
 }
 
 /* The EQ's limiter (peq_player.c eq_limit): a boosted tone stays under full scale with its shape and both
@@ -2209,7 +2281,10 @@ static void tap_wait_check(void) {
     assert(negotiate(&af, &in) == 1);
     af_data d = {buf, sizeof buf, 44100, 1, 0x1d, 4};
     assert(af.play(&af, &d) == &d); /* the first look: no file */
-    vis_tap *t = tap_view();         /* demo makes it now */
+    vis_tap *t = tap_view();
+    assert(!truncate(VIS_FILE, sizeof *t - 1)); /* a byte short: the look a second on leaves it alone */
+    for (int i = 0; i < 46; ++i) assert(af.play(&af, &d) == &d && !t->seq);
+    assert(!truncate(VIS_FILE, sizeof *t));     /* demo makes it now */
     unsigned since = 0;              /* frames played since that look */
     for (; since < 44100; since += 1000)
         assert(af.play(&af, &d) == &d && !t->seq); /* not looked for again within the second */
@@ -2558,6 +2633,7 @@ int main(void) {
     mono_check();
     cast_check();
     s16_check();
+    past_sound_check();
     eq_limit_check();
     eq_release_check();
     volume_check();

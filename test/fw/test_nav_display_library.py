@@ -933,6 +933,8 @@ def test_the_child_saves_only_the_bytes_that_passed_the_check(fw, fail):
         if name == '/proc/self/oom_score_adj':
             return -1
         calls.append((name, flags))
+        if name.endswith('.jpg'):  # the picture, ffmpeg's stdout: what follows is ffmpeg's start (test_media_user.py)
+            fw.mock('fw_close', lambda *_: 0)
         return -1 if fail == 'open' else 7
     fw.mock('fw_open', open_file)
     fw.mock('fw_write', lambda fd, b, n, *_: calls.append((fd, C.string_at(b, n))) or n - (fail == 'short write'))
@@ -947,7 +949,7 @@ def test_the_child_saves_only_the_bytes_that_passed_the_check(fw, fail):
     # child_exit is noreturn. Check the writes in the child and really exit.
     fw.mock('fw_execl', lambda *args: calls.append('first frame') or -1)
     if not fail:
-        expected.append('first frame')
+        expected += [(f'{BOOT_PICK}-a.jpg', 0x501), 'first frame']
     fw.mock('child_exit', lambda code, *_: os._exit(0 if calls == expected and code == (1 if fail else 127) else 1))
     start.pick(ui, page, 'wave.mp4')
     pytest.fail('the save child returned')
@@ -1833,6 +1835,19 @@ def test_a_theme_in_both_layouts_gets_one_usable_row(fw, new, name):
     ThemeCard(fw, [('slate', theme_txt())], {'/mnt/mmc/.q2/themes/slate/theme.txt': new})
     _, page, _ = theme_picker(fw)
     assert [label for label, _ in picks(page.view())] == BUILT_INS + [name]
+
+
+@pytest.mark.parametrize('light', [0, 1, 2])
+def test_picking_a_bundle_stages_both_modes_and_leaves_light_mode(fw, st, light):
+    card = ThemeCard(fw, [('slate', theme_txt(b'bundle slate'))],
+                     {f'{THEMES_DIR}/slate/dark/theme.txt': b'color bg #101010\n',
+                      f'{THEMES_DIR}/slate/light/theme.txt': b'color bg #fafafa\n'})
+    ui, page, _ = theme_picker(fw, LIGHT=light)
+    saved = remember_looks(fw)
+    Prompts(fw, 10, st)
+    tap(ui, page, 'Slate')
+    assert saved[b'THEME_ID'] == b'slate' and PICK + '.pair' in card.files
+    assert 'LIGHT' not in dict(writes(fw))
 
 
 def test_a_folder_without_a_theme_to_pick_is_left_out(fw):

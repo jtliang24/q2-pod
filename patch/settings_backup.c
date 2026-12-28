@@ -60,7 +60,7 @@ static const option extra[] = {
 };
 
 /* Power's warnings, output and connection policies, the Home app shortcut and pinned app,
- * Show Action Covers and each theme's blur choices stay local. */
+ * Show Action Covers, Smooth Crossfade, Listening Room and each theme's blur choices stay local. */
 #if M1PLUS /* the rows V2.3 has: a row without a key would end the table there */
 static const unsigned char portable[] = {
     POD_ARTIST_CF,       POD_YEAR_OLD,       POD_LOCKCLOCK,    POD_ARTIST_AZ,

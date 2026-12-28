@@ -32,10 +32,7 @@ typedef struct {
 #include <signal.h>
 #define child_exit _exit
 #define chapter_kill kill
-static inline void child_oom_first(void) {
-    int fd = open("/proc/self/oom_score_adj", O_WRONLY);
-    if (fd >= 0) write(fd, "1000", 4), close(fd);
-}
+static inline void media_user(void) {} /* the device's processes only */
 static inline void crash_note(const char *path, const char *file, const char *log, unsigned every,
                               unsigned *n) {
     (void)path, (void)file, (void)log, (void)every, (void)n; /* the device's crash log only */
@@ -62,8 +59,10 @@ int cf_syscall(int nr, long a, long b, long c);
  * system() as APP_UID */
 int app_card(void);
 void app_user(void);
+void app_secrets(void);
 void app_system(const char *cmd);
 void app_own(const char *path);
+void media_user(void); /* the drop of a child about to run ffmpeg */
 #ifdef canvas_set_fill_color
 /* Light Mode: every colour the payload draws passes ui_ink (theme_engine.c) on its way to these
  * stock setters, as stock's own colours pass the style and image hooks. stock_* sets a colour read
@@ -226,7 +225,8 @@ unsigned long long now_ms_on(int clock);
 #define XFADE_FILE                                                                                 \
     PEQ_ROOT "/tmp/q2xfade" /* the next fade's ms (XF_MS), under demo's count of stops (XF_STOPS)  \
                              */
-#define XF_MS 0x7fff
+#define XF_MS 0x3fff
+#define XF_SMOOTH 0x4000
 #define XF_RESUMED 0x8000 /* demo sought the playing track to its saved place itself */
 #define XF_STOPS 16
 /* Mono Audio: 0 stereo, 1 mean, 2 left, 3 right in both ears. hciplayer's filter and q2video
@@ -234,14 +234,19 @@ unsigned long long now_ms_on(int clock);
 #define MONO_FILE PEQ_ROOT "/tmp/q2mono"
 #define SWAP_FILE PEQ_ROOT "/tmp/q2swap"
 /* The headphone effect in bits 0..2, width ID plus one in 3..7 (zero at 100%),
- * Smart widening in bit 8 and Dynamics above it. Zero leaves the chain idle. */
+ * Smart widening in bit 8, Dynamics in 9..10 and the listening room in bit 11
+ * only while Surround is active. Zero leaves the chain idle. */
 enum {
     FEED_SURROUND = 4,
     WIDTH_SHIFT = 3,
     WIDTH_MASK = 31,
     WIDTH_SMART = 1 << 8,
     DYNAMICS_SHIFT = 9,
-    DYNAMICS_LEVELS = 3
+    DYNAMICS_LEVELS = 3,
+    ROOM_SHIFT = 11,
+    ROOM_CLASSIC = 0,
+    ROOM_X,
+    ROOM_COUNT
 };
 #define CROSSFEED_FILE PEQ_ROOT "/tmp/q2crossfeed"
 /* Night Listening (night_listening.c, docs/internals.md#night-listening): demo writes an int, the
@@ -343,8 +348,11 @@ static inline int have_msa(void) {
 }
 
 /* One gain for all channels. Catch a sample overload immediately and release
- * over 100 ms. Ease any remaining cut out by the last frame of a mix. */
+ * over 100 ms. Ease any remaining cut out by the last frame of a mix. A peak past
+ * any sound is held as 1e6: one near a float's end would take 9 s to let go, and
+ * an infinite one never would. */
 static inline float peak_gain(float *held, float top, float release, unsigned left) {
+    if (!(top < 1e6f)) top = 1e6f;
     float over = top > 1 ? top - 1 : 0;
     if (!over && !*held) return 1;
     float next = over >= *held ? over : over + (*held - over) * release;
@@ -378,7 +386,7 @@ typedef struct {
 } stereo_output;
 unsigned xfeed_run(xfeed_dsp *d, float *audio, unsigned frames, int want, stereo_output *out);
 static inline void stereo_limit(xfeed_dsp *d, stereo_output *out, float *a, float dry, float bypass,
-                                int left) {
+                                int left, float ceiling) {
     if (out->dry)
         dry = *out->dry++;
     else if (out->smart)
@@ -388,8 +396,9 @@ static inline void stereo_limit(xfeed_dsp *d, stereo_output *out, float *a, floa
         --out->left;
     }
     float x = __builtin_fabsf(a[0]), y = __builtin_fabsf(a[1]), top = x > y ? x : y;
-    if (top <= 1 && !d->peak) return;
-    top *= 1 - out->cut, dry *= 1 - out->cut; /* full scale is what the volume leaves */
+    if (top <= ceiling && !d->peak) return;
+    float scale = (1 - out->cut) / ceiling; /* account for the volume after the filter */
+    top *= scale, dry *= scale;
     /* Fade an overload already on the dry input. Catch any added by the effects at once. */
     if (dry > 1 && bypass > 0 && __builtin_isfinite(dry)) top /= 1 + (dry - 1) * bypass;
     float gain = peak_gain(&d->peak, top, d->release, out->smart ? 0 : left);
@@ -411,11 +420,31 @@ typedef struct {
 typedef struct {
     xfeed_dsp feed;
     struct surround *room;
+    struct surround *incoming;
+    int selection, request, through_dry;
+    unsigned timed;
+    long long cost;
     int started, unavailable;
     stereo_ramp width, cross; /* cut from this channel and signed mix from the other */
     stereo_history history;
     float shelf, norm, follow, cut; /* cut: stereo_output's */
 } stereo_dsp;
+static inline int room_rate(int rate) {
+    while (rate > 48000 && !(rate & 1)) rate /= 2;
+    return rate == 44100 || rate == 48000 ? rate : 0;
+}
+/* A positive request identifies both the native PCM rate and the room. */
+static inline int room_key(int rate, int id) { return rate * ROOM_COUNT + id; }
+void room_setup(stereo_dsp *d, int continuing);
+struct surround *room_request(int key, int wait);
+struct surround *room_prepare(int key);
+void room_retire(struct surround *s);
+void room_cancel(stereo_dsp *d);
+static inline void stereo_discard(stereo_dsp *d) {
+    room_cancel(d);
+    room_retire(d->incoming);
+    room_retire(d->room);
+}
 static inline int ramp_on(const stereo_ramp *r) { return r->choice || r->left; }
 void stereo_reset(stereo_dsp *d, int rate);
 void stereo_run(stereo_dsp *d, float *a, unsigned frames, int setting);
@@ -704,6 +733,8 @@ enum {
     POD_CF_BLUR,
     POD_POPUP_BLUR,
     POD_FULL_COVER,
+    POD_XFADE_SMOOTH,
+    POD_ROOM,
 #if M1PLUS /* last, so the Q2's rows keep their numbers in the suites, which read this enum without the #if */
     POD_KNOB,     /* Display's Knob: 0 Volume (V2.3's own), 1 Navigation */
     POD_KNOB_DIR, /* Navigation's volume-up turn: 0 up the list, 1 down */
@@ -722,6 +753,7 @@ static inline int surround_active(int level, int mode) {
 }
 void width_preview(int step);
 int width_editing(void); /* crossfade.c: the slider owns the width until it closes */
+void show_smooth_crossfade(int on);
 
 int pod_value(int i);
 const char *pod_key(unsigned i);
@@ -1031,6 +1063,7 @@ void vol_set(int v);   /* now_playing.c: an open volume dialog's bar to v */
 void theme_pictures_page(widget_t *win); /* theme_pictures.c: Now Playing's slide paged */
 /* navigation.c: a rounded box in color, or a square one when the canvas declines to round it */
 void fill_box(canvas_t *canvas, rect_t *r, unsigned color, unsigned radius);
+void frame_box(canvas_t *canvas, const rect_t *r, unsigned color, unsigned radius);
 /* flat.c: the hold menu's card, which Cover Flow's flip panel wears under the flat look: HOLD_FOOT
  * of paper under its rows, and its ring no lower than QM_FOOT (the glass hides 38 px of the
  * screen's corners: the ring is at 39) */
@@ -1312,11 +1345,12 @@ void language_removed(void);
  * the pick, each answering the toast that says so (0 when id isn't the pick); a theme.txt line's
  * words (card_theme.c: "version ", the update check's). THEME_LEVEL: the theme file's lines and
  * files this firmware reads, 1 name, version and base, 2 level 2's colour lines, 3 the fonts
- * (theme_fonts.c), 4 the pictures (theme_pictures.c), 5 collections (theme_pick.c).
+ * (theme_fonts.c), 4 the pictures (theme_pictures.c), 5 collections, 6 bundled modes
+ * (theme_pick.c).
  */
-#define THEME_LEVEL 5
+#define THEME_LEVEL 6
 #define TV_MAX 16 /* variants in a collection, including its default */
-int theme_collection_ok(const char *folder);
+int theme_package_ok(const char *folder, const char *bundle);
 const char *theme_sync(const char *id);
 const char *theme_removing(const char *id);
 int card_theme_words(const char *text, const char *key, char *to, unsigned max);

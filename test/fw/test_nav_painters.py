@@ -2370,14 +2370,19 @@ def icon(item):
     return next((c.props.get('image') for c in item.walk() if c.kind == 'image' and c.box[0] < 72), None)
 
 
-def test_playback_orders_its_rows_and_ends_on_library_and_folders(fw):
-    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset')
+@pytest.mark.parametrize('crossfade', [0, 1])
+def test_playback_orders_its_rows_and_ends_on_library_and_folders(fw, crossfade):
+    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset', XFADE=str(crossfade).encode())
     playset(fw, ui, view)
     fw.fn('ringnav_audioset', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
     rows = view.children
     assert [r.name or ui.text(label_of(r)).split(': ')[0] for r in rows] == [
-        's3', 's2', 's7', 'Crossfade', 'Resume & Skip', 'Volume', 'Channels', 'Audio Output', 'Library & Folders']
-    assert all('list_into' in [c.props.get('image') for c in r.walk()] for r in rows[3:])
+        's3', 's2', 's7', 'Crossfade', 'Smooth Crossfade', 'Resume & Skip', 'Volume', 'Channels', 'Audio Output', 'Library & Folders']
+    assert all('list_into' in [c.props.get('image') for c in r.walk()] for r in rows[3:4] + rows[5:])
+    assert rows[4].visible == bool(crossfade) and switch(rows[4]) == 'switch_off'
+    if crossfade:
+        click(ui, rows[4])
+        assert switch(rows[4]) == 'switch_on' and settings.written == [('XFADESMOOTH', 1)]
 
 
 @pytest.mark.parametrize('crossfade', [0, 1])
@@ -2438,7 +2443,8 @@ def test_now_playing_enlarged_art_is_stocks_switch(fw):
 @pytest.mark.parametrize('group, order', [
     ('Resume & Skip', ['s6', 'Resume Songs', 's12', 'Album Skip']),
     ('Volume', ['playset_maxvol', 'playset_bootvol', 's0', 's9', 'Night Listening']),
-    ('Channels', ['s10', 'Mono Audio', 'Crossfeed', 'Realistic Surround', 'Stereo Width', 'Smart Width', 'Dynamics', 'Swap L/R']),
+    ('Channels', ['s10', 'Mono Audio', 'Crossfeed', 'Realistic Surround', 'Listening Room',
+                  'Stereo Width', 'Smart Width', 'Dynamics', 'Swap L/R']),
     ('Audio Output', ['s8', 's1', 'DAC Boost (+1 dB)', 's4', 's5']),
     ('Library & Folders', ['Album View', 'Artist View', 'Playlist View', 'Recently Added', 'Show in Library',
                            'Tags & Sorting', 'Folder Root', 'Folder Album Cover']),
@@ -2468,6 +2474,14 @@ def test_playback_group_opens_stocks_page_again_and_keeps_stock_button_ids(fw, g
     rows = sub['rows']
     assert [r.name or ui.text(label_of(r)).split(': ')[0] or icon(r) for r in rows] == order
     assert all(r.children[0].name == r.name[1:] for r in rows if r.name)
+    if group == 'Channels':
+        assert not rows[4].visible
+        click(ui, rows[3])
+        assert rows[4].visible and value(ui, rows[4]) == 'DSE X'
+        click(ui, rows[4])
+        assert value(ui, rows[4]) == 'DSE 1.0'
+        click(ui, rows[3])
+        assert not rows[4].visible and settings.written == [('SURROUND', 1), ('DSEXROOM', 0), ('SURROUND', 0)]
     if group == 'Library & Folders':
         art = rows[-1]
         assert icon(art) == 'playset_foldercover' and C.string_at(fw.calls('widget_set_tr_text')[-1][1][1]) == b'playset_foldercover'
@@ -2488,7 +2502,7 @@ def test_playback_group_opens_stocks_page_again_and_keeps_stock_button_ids(fw, g
     again = ui.add('scroll_view', ui.window('playset_page'), (0, 26, 375, 294), 'scroll_view_playset')
     playset(fw, ui, again)
     audioset(ui.top.addr, None)
-    assert len(again.children) == 9  # the next open is the main page again
+    assert len(again.children) == 10  # the next open is the main page again
 
 
 @pytest.mark.parametrize('saved,shown', [(None, 'On'), (b'1', 'On'), (b'0', 'Off'), (b'bad', 'On')])

@@ -332,6 +332,8 @@ static int stereo_width __attribute__((section(".scratch")));
 static int surround __attribute__((section(".scratch")));
 static int width_mode __attribute__((section(".scratch")));
 static int dynamics __attribute__((section(".scratch")));
+static int xfade_smooth __attribute__((section(".scratch")));
+static int listening_room __attribute__((section(".scratch")));
 static const struct {
     int *value;
     const char *key;
@@ -426,6 +428,8 @@ static const struct {
              { &blur[1], 0 },
              { &blur[2], 0 },
              { &blur[3], 0 },
+             { &xfade_smooth, "XFADESMOOTH" },
+             { &listening_room, M1PLUS ? 0 : "DSEXROOM" },
 #if M1PLUS
              { &st.knob_mode, "KNOB" },
              { &st.knob_reverse, "KNOBDIR" },
@@ -463,6 +467,7 @@ int pod_choices(unsigned i) {
     if (i == POD_WIDTH) return WIDTH_STEPS;
     if (i == POD_SURROUND) return 3;
     if (i == POD_DYNAMICS) return DYNAMICS_LEVELS;
+    if (i == POD_ROOM) return ROOM_COUNT;
     if (i == POD_NIGHT_LISTENING) return NL_LEVELS;
     if (i == POD_KB_LAYOUT) return keyboard_count();
     return i == POD_ARTIST_CF || i == POD_LOCKGROUND || i == POD_LOCKSLIDER ? 3 : 2;
@@ -474,7 +479,7 @@ void pod_settings(void) {
                             Notifications, Receive Audio, Return Unlocks, Disc Headings, Auto
                             Reconnect, Scan Song Durations, Hide Duplicate Albums and Songs, Show
                             Action Covers, Animate Now Playing to On. Favourites, Hi-Res and Long
-                            Songs start hidden. */
+                            Songs start hidden. DSE X is selected when Surround is enabled. */
             *pods[i].value = config_value(
                 "Q2POD", pods[i].key, pod_choices(i),
                 i == POD_WIDTH
@@ -484,7 +489,7 @@ void pod_settings(void) {
                           i == POD_DISC_HEADS || i == POD_BT_AUTO || i == POD_PL_CF ||
                           i == POD_SCAN_DURATIONS || i == POD_NP_ANIM || i == POD_CF_DUP_ALBUMS ||
                           i == POD_CF_DUP_SONGS || i == POD_CF_CARDS || i == POD_HIDE_FAV ||
-                          i == POD_HIDE_HIRES || i == POD_HIDE_LONG
+                          i == POD_HIDE_HIRES || i == POD_HIDE_LONG || i == POD_ROOM
 #if M1PLUS /* with no wheel, the knob defaults to Navigation */
                           || i == POD_KNOB
 #endif
@@ -524,6 +529,8 @@ static int save_channel(int i, int value) {
     return 1;
 }
 
+static void show_setting(widget_t *label, int on);
+
 /* Both headphone effects remember their choices. A click on the paused one takes over.
  * Publish the pair in one word, even when only part of a preset could be saved. */
 static int headphones(int level, int mode) {
@@ -531,6 +538,7 @@ static int headphones(int level, int mode) {
     int ok = save_channel(POD_CROSSFEED, level) && save_channel(POD_SURROUND, mode);
     pod_text(POD_CROSSFEED);
     pod_text(POD_SURROUND);
+    show_setting(sg.pod_label[POD_ROOM], surround_active(st.crossfeed, surround));
     crossfeed_sync();
     return ok;
 }
@@ -686,6 +694,8 @@ static const char *pod_name(int i, int v) {
         { N_("Blurred Background") },
         { N_("Popup Blur") },
         { N_("Full Cover") },
+        { N_("Smooth Crossfade") },
+        { N_("Listening Room") },
 #if M1PLUS
         { N_("Knob: Volume"), N_("Knob: Navigation") },
         { N_("Knob Up: List Up"), N_("Knob Up: List Down") },
@@ -700,6 +710,12 @@ static const char *pod_name(int i, int v) {
 void pod_text(int i) {
     if (!sg.pod_label[i]) return; /* its row has gone (setting_gone) */
     const char *name = pod_name(i, 0);
+    if (i == POD_ROOM) {
+        static const char *const rooms[] = { [ROOM_CLASSIC] = "DSE 1.0", [ROOM_X] = "DSE X" };
+        _Static_assert(sizeof rooms / sizeof *rooms == ROOM_COUNT, "one name per room");
+        value_row(sg.pod_label[i], tr(name), rooms[listening_room], 104);
+        return;
+    }
     if (i == POD_WIDTH) {
         char text[128];
         tk_snprintf(text, sizeof text, tr(name), width_percent(stereo_width));
@@ -757,7 +773,7 @@ void channel_shortcut(widget_t *top, int i) {}
 /* A paused Crossfeed takes its turn at the remembered level before cycling again. */
 int channel_step(int i) {
     pod_settings();
-    if (i == POD_WIDTH_MODE || i == POD_DYNAMICS) {
+    if (i == POD_WIDTH_MODE || i == POD_DYNAMICS || i == POD_ROOM) {
         if (!save_channel(i, (pod_value(i) + 1) % pod_choices(i))) return 0;
         crossfeed_sync();
         return 1;
@@ -801,6 +817,8 @@ static void show_setting(widget_t *label, int on) {
     list_row_show(item, on);
 }
 
+void show_smooth_crossfade(int on) { show_setting(sg.pod_label[POD_XFADE_SMOOTH], on); }
+
 /* For a theme that names it, on or off. Plain Split Home already fills the pane. */
 static void show_full_cover(void) {
     show_setting(sg.pod_label[POD_FULL_COVER],
@@ -832,7 +850,8 @@ int pod_click(void *ctx, event_t *event) {
         }
     }
 #if !M1PLUS
-    if (i == POD_CROSSFEED || i == POD_SURROUND || i == POD_WIDTH_MODE || i == POD_DYNAMICS) {
+    if (i == POD_CROSSFEED || i == POD_SURROUND || i == POD_WIDTH_MODE || i == POD_DYNAMICS ||
+        i == POD_ROOM) {
         if (!channel_step(i)) goto refused;
         return 0;
     }
@@ -1300,7 +1319,9 @@ int ringnav_audioset(widget_t *win, void *ctx) {
     if (sub == PLAY_MAIN) {
         static const unsigned char order[] = { 1, 0, 2 }; /* Play Mode, EQ, Gapless */
         reorder(view, order, sizeof order);
-        xfade_row(list_row_into(view, "playset_gapless", xfade_open, (void *)XFADE_LENGTH));
+        widget_t *fade = list_row_into(view, "playset_gapless", xfade_open, (void *)XFADE_LENGTH);
+        pod_row(view, POD_XFADE_SMOOTH, "playset_gapless");
+        xfade_row(fade);
         xfade_gapless_row(view);
         for (int i = PLAY_RESUME; i <= PLAY_LIBRARY; ++i)
             widget_set_text_utf8(list_row_into(view, groups[i].icon, playset_open, (void *)(long)i),
@@ -1325,6 +1346,8 @@ int ringnav_audioset(widget_t *win, void *ctx) {
         mono_row(list_row(view, "playset_balance", mono_click, 0));
         pod_row(view, POD_CROSSFEED, "playset_balance");
         pod_row(view, POD_SURROUND, "playset_balance");
+        pod_row(view, POD_ROOM, "playset_balance");
+        show_setting(sg.pod_label[POD_ROOM], surround_active(st.crossfeed, surround));
         pod_label(list_row_into(view, "playset_balance", xfade_open, (void *)XFADE_WIDTH),
                   POD_WIDTH);
         pod_row(view, POD_WIDTH_MODE, "playset_balance");
@@ -1493,11 +1516,13 @@ static void setting_put(int *value, int v, const char *key) {
  * and the Left layout. */
 static int theme_preset(const theme_t *T, const theme_t *from, int live, const char *id) {
     theme_look look;
+    int bundle = id && theme_picked_bundle(id);
     int saved = theme_recall(T, id, &look);
     int buf[11];
     if (live) st.light_day = light_day(clock_now(buf));
     for (int k = 0; k < T->n_opts; ++k) {
         const option_t *o = &T->opts[k];
+        if (bundle && o->setting == SETTING_LIGHT) continue;
         const char *key = option_key(T, o->setting);
         int *v = option_slot(T, o->setting), was = *v;
         int next = saved ? look.value[o->setting] : -1;

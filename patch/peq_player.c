@@ -57,23 +57,31 @@ static int shaping(const stereo_dsp *d) {
     return ramp_on(&d->history.smart) || ramp_on(&d->history.dynamics);
 }
 static int stereo_on(const stereo_dsp *d) {
+    if (d->request) return 1;
     return d->feed.on || d->room || ramp_on(&d->width) || shaping(d);
 }
 static void feed_leave(player_state *s) {
     if (s->id == last_id && !s->fresh && s->ending && stereo_on(&s->stereo)) {
         feed_carry = s->stereo;
         feed_carry_id = s->id;
-    } else if (s->stereo.room)
-        free(s->stereo.room);
+    } else
+        stereo_discard(&s->stereo);
     s->stereo = (stereo_dsp){ 0 };
 }
+static int feed_continues(const player_state *s) {
+    return feed_carry_id && feed_carry_id == last_id && s->dsp.channels == 2 &&
+           feed_carry.feed.rate == s->dsp.rate && now_ns() - last_at < CARRY_STALE_NS;
+}
 static void feed_adopt(player_state *s) {
-    if (feed_carry_id && feed_carry_id == last_id && s->dsp.channels == 2 &&
-        feed_carry.feed.rate == s->dsp.rate && now_ns() - last_at < CARRY_STALE_NS)
+    if (!feed_carry_id) return;
+    if (feed_continues(s)) {
+        stereo_discard(&s->stereo);
         s->stereo = feed_carry;
-    else if (feed_carry.room)
-        free(feed_carry.room);
-    feed_carry.room = 0;
+        /* Keep the working room and its tail. Give an unfulfilled switch a
+         * fresh attempt on this track, even after a gapless join. */
+        if (s->stereo.request) room_cancel(&s->stereo);
+    } else
+        stereo_discard(&feed_carry);
     feed_carry_id = 0;
 }
 #endif
@@ -128,6 +136,7 @@ static int control(af_instance *af, int command, void *arg) {
         if (!same) {
             peq_load_active(&s->preset);
             peq_reset(&s->dsp, in->rate, in->nch, &s->preset);
+            if (in->nch == 2) room_setup(&s->stereo, feed_continues(s));
             s->fresh = 1;
         }
         af->data->format = AF_FORMAT_FLOAT_LE;
@@ -158,6 +167,15 @@ static int control(af_instance *af, int command, void *arg) {
     return -1;
 }
 
+/* n bytes of a file another program made, mapped shared to read (prot 1) or to write too (3); 0
+ * unless it has them all: touching a page past a short file's end is a SIGBUS, which would end the
+ * player. ponytail: so would one cut short once mapped; their makers rename whole files in. */
+static void *map_whole(int fd, unsigned n, int prot) {
+    if (lseek64(fd, 0, 2) < (long long)n) return 0;
+    void *p = mmap64(0, n, prot, 1, fd, 0); /* MAP_SHARED */
+    return p == (void *)-1 ? 0 : p;
+}
+
 /* The visualizer's tap (peq.h): what plays, after the filter, while the visualizer shows. The file
  * appears when it first opens; until then it is looked for once a second of audio. Counting frames,
  * not time, keeps an idle tap to a compare per block. */
@@ -172,10 +190,8 @@ static void tap(const float *a, unsigned frames, int nch, int rate) {
         wait = 0;
         int fd = open(VIS_FILE, 2); /* O_RDWR */
         if (fd >= 0) {
-            void *p =
-                mmap64(0, sizeof(vis_tap), 3, 1, fd, 0); /* PROT_READ | PROT_WRITE, MAP_SHARED */
+            t = map_whole(fd, sizeof(vis_tap), 3);
             close(fd);
-            if (p != (void *)-1) t = p;
         }
     }
     if (!t) return;
@@ -260,6 +276,7 @@ static struct {
     int rate, nch, owner, length; /* the holder's format, instance and length when it began */
     int stops;      /* demo's stop count then: a stop since drops the tail (XF_STOPS) */
     int ended;      /* the holder's file ended by itself: no press up at its uninit */
+    int smooth;     /* keep the curve chosen when the hold began through the whole mix */
     int over;       /* a software volume let held frames go over full scale */
     long long last; /* now_ns of the last block held or mixed */
     double pts;     /* the last block's position, holding or mixing */
@@ -279,9 +296,8 @@ static int watch(watched *w, const char *path, int rate, unsigned frames) {
         w->wait = 0;
         int fd = open(path, 0); /* O_RDONLY */
         if (fd >= 0) {
-            void *p = mmap64(0, sizeof *w->f, 1, 1, fd, 0); /* PROT_READ, MAP_SHARED */
+            w->f = map_whole(fd, sizeof *w->f, 1);
             close(fd);
-            if (p != (void *)-1) w->f = p;
         }
     }
     return w->f && *w->f > 0 ? *w->f : 0;
@@ -350,6 +366,12 @@ static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, i
             for (unsigned i = 0; i < n; ++i, xf.pos += xf.step) {
                 unsigned at = (unsigned)xf.pos, next = at + 1 < xf.len ? at + 1 : at;
                 float frac = (float)(xf.pos - at), fi = (float)in, fo = (float)out;
+                if (xf.smooth) {
+                    /* Smoothstep each track's power. The two powers still add to one. */
+                    fi *= fi, fo *= fo;
+                    fi *= __builtin_sqrtf(3 - 2 * fi);
+                    fo *= __builtin_sqrtf(3 - 2 * fo);
+                }
                 if ((at += xf.head) >= hcap) at -= hcap;
                 if ((next += xf.head) >= hcap) next -= hcap;
                 const float *h0 = xf.ring + at * hn, *h1 = xf.ring + next * hn;
@@ -391,6 +413,7 @@ static unsigned crossfade(player_state *s, float *a, unsigned frames, int nch, i
     if (!xf.len) {
         xf.head = 0, xf.owner = s->id, xf.rate = rate, xf.nch = nch, xf.length = length;
         xf.stops = said >> XF_STOPS, xf.ended = xf.over = 0;
+        xf.smooth = said & XF_SMOOTH;
     }
     if (s->stereo.cut > 0) xf.over = 1;
     ring_copy(a, (xf.head + xf.len) % cap, frames, cap, nch, 1);
@@ -439,11 +462,8 @@ static cast_tap *cast_live(int rate, unsigned frames) {
         int fd = open(CAST_FILE, 2); /* O_RDWR */
         if (fd < 0) return 0;
         if (read(fd, head, sizeof head) == sizeof head && head[0] == CAST_MAGIC &&
-            head[1] == sizeof(cast_tap)) {
-            void *p =
-                mmap64(0, sizeof(cast_tap), 3, 1, fd, 0); /* PROT_READ | PROT_WRITE, MAP_SHARED */
-            if (p != (void *)-1) cs.t = p;
-        }
+            head[1] == sizeof(cast_tap))
+            cs.t = map_whole(fd, sizeof(cast_tap), 3);
         close(fd);
         if (!cs.t) return 0;
     }
@@ -629,6 +649,10 @@ static af_data *play(af_instance *af, af_data *data) {
             }
             s->ending = LENGTH > 0 && pts >= 0 && pts > LENGTH - XF_LEAD_S;
             if (s->ending) last_at = now_ns();
+            /* A sample past any sound (a damaged float file, or other data named one) is silence
+             * here: in a filter's memory or a limiter's it would hold down what plays after it. */
+            for (float *a = data->audio, *end = a + frames * data->nch; a < end; ++a)
+                if (!(__builtin_fabsf(*a) < 1e6f)) *a = 0;
         }
         /* AirPlay: the EQ is for the Q2's own output, so a speaker gets the song without it */
         cast_tap *cast = cast_live(data->rate, frames);
@@ -663,8 +687,10 @@ static af_data *play(af_instance *af, af_data *data) {
         if ((mixed || !s->stereo.started) && shaping(&s->stereo))
             s->stereo.history = (stereo_history){ 0 };
         if (mute && stereo_on(&s->stereo)) {
-            if (s->stereo.room) free(s->stereo.room);
+            stereo_discard(&s->stereo);
+            int unavailable = s->stereo.unavailable;
             stereo_reset(&s->stereo, data->rate);
+            s->stereo.unavailable = unavailable;
         }
 #endif
         /* What may play over full scale here, as the volume after this brings it under. AirPlay's
