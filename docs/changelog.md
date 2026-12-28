@@ -1,5 +1,17 @@
 # Changelog
 
+- **2.1.3**:
+  - Turn on **Playback → Channels → Realistic Surround** to show **Listening Room**. **DSE X** is the default room, with a wider spread of reflections. Choose **DSE 1.0** for the original sound.
+  - **Prism**, **Neo**, **Dial**, **CD Noir**, **Vinyl Strobe**, **Cupertino** and **Cupertino Compact** each include both looks in one download. **Appearance → Light Mode** switches the colours and pictures immediately. Cupertino Compact’s **Wine** variant works in both modes. If you use the other half of a pair, such as **CD Discman** or **Prism Light**, choose the combined theme once.
+  - **Prism** now uses Classic Modern’s transitions and compact Cover Flow track list. Buttons show when they’re pressed, and text and controls are easier to read in Light Mode.
+  - Turn on **Playback → Crossfade** to see **Smooth Crossfade**. It eases the start and end of each fade without changing the overlap length. Off by default.
+  - If the ratings on the card change while the Q2 prepares its copy, it checks them again before saving.
+  - With **EQ** on, a damaged WAV file no longer silences the songs that play after it.
+  - If the song changes while you scrub on a streaming app’s **Now Playing**, the next song no longer jumps to the place you had reached. Starting a station also cancels the scrub.
+  - The **DSP Panel** matches Quick Settings in every theme. A control lights up while its effect is active, and an outline follows the wheel.
+  - A damaged FLAC file that is mostly zeros no longer holds up **Update Library**.
+  - **Import Playlists** keeps a playlist if its file on the card is blank or can’t be read.
+  - **Upload Scrobbles** keeps the listening log for another try if it can’t copy all the unsent listens.
 - **2.1.2**:
   - Added the **Diamond Sound Engine (DSE)** for headphones and IEMs. It joins **Realistic Surround**, **Smart Width** and **Dynamics** in one chain, with a neutral room and headroom for loud songs. **Realistic Surround** plays about 4 dB quieter, so turn the volume up a little. See the [white paper](https://diamondbond.github.io/q2-pod/dse/diamond-sound-engine.pdf).
   - **Appearance → Home Screen → Full Cover** fills the right side of Split Home with album art without changing Blur on Now Playing. The switch appears only on Split Home, in themes that support it, while **Blur** is on or the theme uses `material glass`. Each theme remembers your choice.

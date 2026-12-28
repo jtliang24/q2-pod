@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ZIP_SHA = 'e70d0d16e2bfc843f563287d3554c0f746eba31f4a74751b1353b80447ff656d'
 DEMO_SHA = '64f6ffbeb8690bda210f32c8d16204fe16bb80fe0b7c10c3926703ac7352b04a'
 Q2_TAR_SHA = '3541221e15763e872dc2a39548a134b58c30c6861d6d152b71db0dc05d06ee66'  # the update.tar in the ZIP, alone
-VERSION = '2.1.2'  # major.minor.patch, single digits, shown as is (About and release tag)
+VERSION = '2.1.3'  # major.minor.patch, single digits, shown as is (About and release tag)
 BETA = 0  # a pre-release's beta number (1-9), 0 for the release itself
 REPO = 'DiamondBond/q2-pod'  # whose releases Network Update fetches (--update-repo) and release.py publishes
 # The updater's identity (firmware_v20.info and demo's version literal) must be 5 characters and
@@ -433,6 +433,10 @@ BOOT_HOOK = (b'    /release/bin/demo &\n', f'''    (
         # Every register in the kernel log when a signal ends demo or a helper (show_regs), where a fault otherwise
         # leaves its address, epc and ra alone; the crash log keeps the log's end (docs/boot.md#apps-that-take-over-the-device)
         echo 1 > /proc/sys/kernel/print-fatal-signals
+        # A card app without root can leave a link in /tmp, where root opens files by fixed names: there a link is
+        # followed only by its own user, or by all when it is root's, and no program can give a second name to a
+        # file it may not write (docs/boot.md#apps-that-take-over-the-device)
+        for v in symlinks hardlinks; do echo 1 > /proc/sys/fs/protected_$v; done
         # Card writes go out early and in small amounts, so a download doesn't hold up the playing song's reads
         # (docs/boot.md#apps-that-take-over-the-device)
         for v in dirty_background_bytes=2097152 dirty_bytes=8388608 watermark_boost_factor=0; do
@@ -659,6 +663,7 @@ BT_PCM_CALLERS = ((0x40647c, 0x74), (0x4150bc, 0x34), (0x41744c, 0x98),
 # ran dry: tools/bt_silence.S, linked at BT_SILENCE, returns silence from Drain's timeout instead,
 # for up to BT_SILENCE_SAMPLES (interleaved: 2 s at 48 kHz stereo, 1 s at 96 kHz) after real PCM.
 BT_SILENCE, BT_SILENCE_SAMPLES = 0x450400, 192000
+BT_SILENCE_STATE = 0x460000  # its two words
 # (address, stock word, patched with: j or jal to a bt_silence.S symbol, or a word):
 # poll's timeout, poll's timeout path (its delay slot takes the moved move a1,zero), the PCM read,
 # and the signal jump table's PAUSE entry: demo pauses hciplayer before some skips, so PAUSE takes
@@ -1309,6 +1314,11 @@ WEB = {
     ('"上传文件失败 \\"" + file.name + "\\" to \\"" + _path', '"Can\'t upload \\"" + file.name + "\\" to \\"" + data.formData.path'),
     ('"没有权限添加内容到\\""', '"Not allowed to add to \\""'), ('"新建文件夹"', '"New Folder"'),
     ('"没有权限移动内容到此目录 - \\""', '"Not allowed to move to \\""'), ('"当前已是顶级目录"', '"Already at the top folder"'),
+    # the breadcrumb: a folder's name is text there, as the listing's templates ({%=, which escapes) have it
+    ("""'<li data-path="' + subpath + '"><a style="cursor:pointer">' + components[i] + '</a></li>'""",
+     """'<li data-path="' + tmpl.encode(subpath) + '"><a style="cursor:pointer">' + tmpl.encode(components[i]) + '</a></li>'"""),
+    ("""'<li class="active">' + components[components.length - 1] + '</li>'""",
+     """'<li class="active">' + tmpl.encode(components[components.length - 1]) + '</li>'"""),
     ('//去掉后面的/', '// drop the trailing /'), ('//得到上一级目录，/结束', '// the parent folder, ending in /')],
   'usr/share/web/js/jquery.fileupload.js': [
     # q2cgi saves the multipart filename as sent. encodeURI turns spaces into literal %20 on the card.
@@ -2784,7 +2794,8 @@ def compile_payload(out):  # pragma: no mutate block
         '--undefined=headset_status_register', '--undefined=headset_bt_autolink', '--undefined=headset_bt_service', '--undefined=headset_bt_receive', '--undefined=headset_pair_prompt', '--undefined=headset_pair_code', '--undefined=btmeta_refresh', '--undefined=ringnav_scan_subfolder', *[f'--undefined={guard[2]}' for guard in PNG_GUARDS],
         *[f'--undefined={name}' for *_, name in WIFI_NAME_CALLS],
         *nav,out/'trampoline.o',*extra,'-o',out/'patch.elf')
-    run('llvm-objcopy','-O','binary',out/'patch.elf',out/'patch.bin')
+    run('llvm-objcopy','-O','binary','-R','.data',out/'patch.elf',out/'patch.bin')
+    run('llvm-objcopy','-O','binary','-j','.data',out/'patch.elf',out/'patch.data')
     return symbols(out/'patch.elf')
 
 def check_layout(payload, ps):
@@ -2855,8 +2866,7 @@ def patch_avrcp(out, daemon):
             (0x3d488, 0x34422106, 0x34422126)]:
         check(struct.unpack_from('<I', data, offset)[0] == old, 'position hook mismatch')
         struct.pack_into('<I', data, offset, new)
-    append_payload(data, payload, 0x140000, len(payload), 'AVRCP position')
-    struct.pack_into('<I', data, segments(data)[-1][0] + 24, 5)
+    append_payload(data, payload, 0x140000, 'AVRCP position')
     return bytes(data)
 
 def compile_helper(out, cat, src, name, rels):
@@ -2874,16 +2884,29 @@ def compile_helper(out, cat, src, name, rels):
         *objs, *libs, '-o', out/name)
     return (out/name).read_bytes()
 
-def append_payload(image, payload, base, memsz, label):
-    """Map payload at base through the image's final PT_NULL header, R/W/X: payloads keep static state."""
+def append_payload(image, payload, base, label, state=None):
+    """Map payload at base through the image's final PT_NULL header, readable and executable, never writable.
+    Its static state, if any, is (address, initial bytes, size in memory): a second LOAD, writable and never
+    executable, for which PT_NOTE goes (Linux and MIPS's ld.so make no use of a program's) and the headers
+    after it move up one."""
     segs = segments(image)
     nulls = [(o,p) for o,p in segs if p[0] == 0]
     check(len(nulls) == 1 and nulls[0][0] == segs[-1][0], f'{label}: no final PT_NULL slot')
     check(all(p[2]+p[5] < base for _,p in segs if p[0] == 1), f'{label}: payload mapping overlaps')
-    off = (len(image)+65535)&~65535
-    image.extend(bytes(off-len(image)))
-    image.extend(payload)
-    struct.pack_into('<8I',image,nulls[0][0],1,off,base,base,len(payload),memsz,7,65536)
+    at, loads = nulls[0][0], [(base, payload, len(payload), 5)]
+    if state:
+        notes = [o for o,p in segs if p[0] == 4]
+        check(len(notes) == 1, f'{label}: no single PT_NOTE to replace')
+        check(base+len(payload) <= state[0] and state[0]%65536 == 0, f'{label}: state not on a 64 KB boundary past its payload')
+        image[notes[0]:at] = image[notes[0]+32:at+32]
+        at -= 32
+        loads.append((*state, 6))
+    for address, data, memsz, flags in loads:
+        off = (len(image)+65535)&~65535
+        image.extend(bytes(off-len(image)))
+        image.extend(data)
+        struct.pack_into('<8I',image,at,1,off,address,address,len(data),memsz,flags,65536)
+        at += 32
 
 TAG_C = 'usr/lib/libtag_c.so.2.0.1'
 TAG_C_SHA = 'b00f06c20b33b1238d095fcbcd9e9e04594e715b44e8a9e1a0aa9e3962e8b2b1'
@@ -2895,8 +2918,7 @@ def patch_m4b_cover(raw):
     image = bytearray(raw)
     base, site = 0x30000, 0x125ac
     payload = assemble('m4b_cover', base, f'-DBASE={base:#x}')[0]
-    append_payload(image, payload, base, len(payload), 'TagLib cover')
-    struct.pack_into('<I', image, segments(image)[-1][0] + 24, 5)  # immutable code/data
+    append_payload(image, payload, base, 'TagLib cover')
     patch_word(image, site, 0x1040004a, branch(0x10000000, site, base), 'TagLib M4A cover branch')
     return bytes(image)
 
@@ -3018,7 +3040,7 @@ def patch_aic_clocks(raw):
 
 def bt_silence():
     """tools/bt_silence.S linked at BT_SILENCE: its bytes and symbols."""
-    return assemble('bt_silence', BT_SILENCE, f'-DBUDGET={BT_SILENCE_SAMPLES}')
+    return assemble('bt_silence', BT_SILENCE, f'-DBUDGET={BT_SILENCE_SAMPLES}', f'-DSTATE={BT_SILENCE_STATE:#x}')
 
 def patch_bt_receive(raw):
     """Mute the jacks over bluealsa-aplay's idle close and reopen."""
@@ -3026,9 +3048,10 @@ def patch_bt_receive(raw):
     check(sha(raw) == 'b23d32462cf3a8537ae257349b25934ace806fefb08710151b6505eeb3320b3a',
           'Unexpected bluealsa-aplay')
     image = bytearray(zero_pdr(raw, BLUEALSA_APLAY))
-    base = 0x420000
-    code, syms = assemble('bt_receive', base, f'-DSILENCE_BYTES={BT_RECEIVE_BYTES}')
-    append_payload(image, code, base, len(code) + BT_RECEIVE_BYTES, 'bluealsa-aplay')
+    base, state = 0x420000, 0x430000
+    code, syms = assemble('bt_receive', base, f'-DSILENCE_BYTES={BT_RECEIVE_BYTES}', f'-DSTATE={state:#x}')
+    # held (-1: no jack held), then the silence from the next 16 bytes on
+    append_payload(image, code, base, 'bluealsa-aplay', (state, struct.pack('<i', -1), 16 + BT_RECEIVE_BYTES))
     patch_word(image, 0x406948, jal(0x409020), jal(syms['idle']), 'Bluetooth receiver idle close')
     patch_word(image, 0x406b88, jal(0x4092d0), jal(syms['ready']), 'Bluetooth receiver PCM ready')
     return bytes(image)
@@ -3049,7 +3072,7 @@ def patch_bluealsa(raw):
     check(len(drop) <= BT_SILENCE - BT_DROP_PAYLOAD, 'Bluetooth DROP payload too long')
     code, sym = bt_silence()
     payload = drop.ljust(BT_SILENCE - BT_DROP_PAYLOAD, b'\0') + code
-    append_payload(image, payload, BT_DROP_PAYLOAD, len(payload), 'bluealsa')
+    append_payload(image, payload, BT_DROP_PAYLOAD, 'bluealsa', (BT_SILENCE_STATE, bytes(8), 8))
     struct.pack_into('<2I', image, fileoff(raw, BT_DROP), j(dsym['drop']), 0)
     # Never flush the new track's FIFO from this asynchronously handled signal.
     struct.pack_into('<2I', image, fileoff(raw, BT_DROP_HANDLER), j(dsym['reset']), 0)
@@ -4333,7 +4356,7 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
     check(re.search(r'\.pdr +PROGBITS +0+ +0*%x +0*%x ' % PDR, run('readelf', '-SW', demo)) and
           all(p[1]+p[4] <= PDR[0] for _,p in segments(patched) if p[0] == 1), '.pdr: not the audited section')
     patched[PDR[0]:PDR[0]+PDR[1]] = bytes(PDR[1])
-    append_payload(patched, payload, BASE, ps['__scratch_end']-BASE, 'demo')
+    append_payload(patched, payload, BASE, 'demo', (SCRATCH, (out/'patch.data').read_bytes(), ps['__scratch_end']-SCRATCH))
     (out/'demo').write_bytes(patched)
     original_inodes = pseudo_inodes(io.BytesIO(p))
     # mksquashfs takes "/" from the source dir, not the pseudo file; carry stock values over.
@@ -4430,7 +4453,8 @@ def build(zip_path, out, logo, dev=False, repo=REPO, stock_flac=False):  # pragm
                                MPRIS: (HELPER_LIKE, compile_helper(out, cat, 'mpris', 'q2mpris', MPRIS_LIBS)),
                                SCROBBLE_CA: ('etc/hosts', (ROOT/'assets/scrobble-ca.pem').read_bytes()),
                                **{'etc/' + n: ('etc/hosts', (ROOT/'assets/surround'/n).read_bytes()) for n in
-                                  ('surround-44100.wav', 'surround-48000.wav', 'surround-license.txt', 'surround-notice.txt')},
+                                  ('surround-44100.wav', 'surround-48000.wav', 'surround-license.txt', 'surround-notice.txt',
+                                   'room-x-44100.wav', 'room-x-48000.wav', 'room-notice.txt')},
                                Q2MOUNT: ('etc/init.d/S20urandom', Q2MOUNT_SH),  # an executable script's (wifi_connect.sh's is swapped)
                                Q2WLAN: ('etc/init.d/S20urandom', Q2WLAN_SH),
                                BOOT: (HELPER_LIKE, compile_helper(out, cat, 'boot', 'q2boot', HELPER_LIBS[:1])),

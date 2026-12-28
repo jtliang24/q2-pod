@@ -41,6 +41,7 @@ static struct {
     widget_t *top, *detail, *heart;
     unsigned timer, leave, shown, length, bar_drawn, playing, art_key, art_left, faved;
     unsigned press, press_at, scrub_at;    /* scrub: Centre's double press (source_key) */
+    unsigned scrub_track;                  /* the track_key it began on */
     int slot, ipod, seek, scrub, scrub_ms; /* seek: its q2app's seek=1 */
     char name[32];
     const char *station;
@@ -224,6 +225,18 @@ static unsigned position(const src_t *s) {
     return !s->duration || p < s->duration ? p : s->duration;
 }
 
+/* Without a track id, distinguish songs of the same title by their artist and album. */
+static unsigned track_key(const src_t *s) {
+    unsigned h = fnv((unsigned)s->slot, (const unsigned char *)s->track);
+    h = fnv(h, (const unsigned char *)s->title);
+    if (s->track[0]) return h;
+    return fnv(fnv(h, (const unsigned char *)s->artist), (const unsigned char *)s->album);
+}
+
+static int scrub_target(const src_t *s) {
+    return (s->playing || s->paused) && s->duration && track_key(s) == ui.scrub_track;
+}
+
 /* A Now Playing field's text, set only when it differs; title (the local page's first row) takes
  * ROLE_NP's font. */
 static void stream_field(widget_t *w, const char *s, int title) {
@@ -240,6 +253,8 @@ static void refresh(void) {
     char raw[QR_RAW];
     unsigned long long at;
     if ((ui.station = station_now(raw, sizeof raw, &at))) parse(&sta, raw), sta.at = at;
+    /* its track is over: a press meant to end it is no single one (center_press) */
+    if (ui.scrub && (ui.station || !scrub_target(&src))) ui.scrub = 0, ui.press_at = time_now_ms();
     const src_t *s = shown();
     int on = source_has_track();
     if (text_differs(ui.top, source_name())) widget_set_text_utf8(ui.top, source_name());
@@ -310,12 +325,18 @@ static void refresh(void) {
     }
 }
 
-/* A scrub's place sent to the app as S and the ms (q2app seek=1, docs/librespot.md). */
+/* A scrub's place sent to the app as S and the ms (q2app seek=1, docs/librespot.md), unless its
+ * track is over: the app's file is read again, as the last poll can be ADDON_POLL_MS old. */
 static void scrub_commit(void) {
-    char c[16], path[48];
+    char c[16], path[48], raw[QR_RAW];
     int n = tk_snprintf(c, sizeof c, "S%d", ui.scrub_ms);
+    src_t now;
     ui.scrub = 0;
-    if (M1PLUS && (ui.station || !source_has_track())) return;
+    if (station_status()) return; /* a station may have started since the page's last tick */
+    path_of(src.id, ".state", path, sizeof path);
+    state_read(path, raw, sizeof raw);
+    now.slot = src.slot, parse(&now, raw);
+    if (!scrub_target(&now)) return;
     path_of(src.id, ".sock", path, sizeof path);
     dgram_send(&src.sock, path, c, (unsigned)n);
 }
@@ -349,7 +370,7 @@ int source_key(widget_t *top, unsigned key) {
         if (ui.scrub)
             scrub_commit();
         else
-            ui.scrub = 1, ui.scrub_ms = (int)position(&src);
+            ui.scrub = 1, ui.scrub_ms = (int)position(&src), ui.scrub_track = track_key(&src);
     } else if (ui.scrub && (key == KEY_NEXT || key == KEY_PREV)) {
         int ms = ui.scrub_ms + (key == KEY_NEXT ? SRC_STEP_MS : -SRC_STEP_MS);
         ui.scrub_ms = ms<0 ? 0 : ms>(int) src.duration ? (int)src.duration : ms;

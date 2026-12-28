@@ -325,7 +325,7 @@ static int slides(widget_t *win) {
  * reads and writes nothing. No kind reaches a dialog: a clear one's snapshot would show black
  * under its animation. */
 static void motion_hint(widget_t *win, int kind) {
-    const char *hint = theme()->motion[kind].hint;
+    const char *hint = motion_theme()->motion[kind].hint;
     if (!hint || (M1PLUS && tk_str_start_with(hint, "split("))) return;
     if (!M1PLUS) window_split_register(); /* the payload's own animation, which a hint may name */
     const char *prop = M1PLUS && kind == MOTION_PLAYING ? "close_anim_hint" : "anim_hint";
@@ -340,7 +340,7 @@ static void motion_load(widget_t *root, int np) {
         if (hint && *hint) widget_set_prop_str(root, "close_anim_hint", "");
         return;
     }
-    const motion_t *M = theme()->motion;
+    const motion_t *M = motion_theme()->motion;
     if (!M[MOTION_PAGE].hint && !M[MOTION_PLAYING].hint) return;
     if (np) {
         if (M1PLUS || pod_value(POD_NP_ANIM)) motion_hint(root, MOTION_PLAYING);
@@ -974,7 +974,7 @@ void reveal(menu_t *m, int id, int immediate) {
     }
 #endif
     want = clamp_step(want, scroll_end(m, sel_height(m)), 0);
-    const theme_t *T = theme();
+    const theme_t *T = motion_theme();
     if (immediate || !T->recall_ms || pod_value(POD_REDUCE_MOTION)) {
         wheel_offset(m, want);
         return;
@@ -1566,7 +1566,7 @@ void fill_box(canvas_t *canvas, rect_t *r, unsigned color, unsigned radius) {
 /* A two-pixel frame in color, two concentric one-pixel rounded strokes, or a square one when the
  * box is too small to round or the canvas declines to (no vgcanvas). Leaves the stroke color set.
  */
-static void frame_box(canvas_t *canvas, const rect_t *r, unsigned color, unsigned radius) {
+void frame_box(canvas_t *canvas, const rect_t *r, unsigned color, unsigned radius) {
     rect_t in = { r->x + 1, r->y + 1, r->w - 2, r->h - 2 };
     if (r->w > 2 * (int)radius && r->h > 2 * (int)radius &&
         !canvas_stroke_rounded_rect(canvas, r, (void *)0, &color, radius, 1) &&
@@ -1994,7 +1994,7 @@ static void paint_confirm_cell(canvas_t *canvas, widget_t *w, int form, int i) {
     widget_t *e = g_menu.at[i];
     rect_t cell = { I(e, W_X), I(e, W_Y), I(e, W_W), I(e, W_H) };
     if (flat_dialogs() && card_theme_glass())
-        i = glass_lit(w, canvas, &cell, 18, 0, i);
+        i = glass_lit(w, canvas, &cell, 18, glass_down(e), i);
     else if (flat_dialogs())
         confirm_lit(canvas, &cell);
     else if (form == FORM_TRAY) {
@@ -2089,7 +2089,7 @@ static void paint_selection(widget_t *w, canvas_t *canvas) {
     rect_t r = bounds(&g_menu, i), old;
     /* A boundary detent nudges the selection against the end until it springs back. */
     if (fx_live(w) && st.bump_dir && !pod_value(POD_REDUCE_MOTION))
-        r.y -= st.bump_dir * theme()->bump_px;
+        r.y -= st.bump_dir * motion_theme()->bump_px;
     if (r.w < 5 || r.h < 5 || !P(canvas, CANVAS_LCD)) return;
     void *lcd = P(canvas, CANVAS_LCD);
     unsigned fill_color = (unsigned)I(lcd, LCD_FILL_COLOR);
@@ -3207,7 +3207,7 @@ int ringnav_paint_bg(widget_t *w, canvas_t *canvas) {
         stock_canvas_set_fill_color(canvas, fill);
     }
     if (!w || P(w, W_PARENT) != wm) return result;
-    if (sound_panel_page(w)) sound_panel_paint(canvas);
+    if (sound_panel_page(w)) sound_panel_paint(w, canvas);
     if (w == st.slider_win) { /* one sliding out too */
         if (st.slider_w)
             slider_paint(w, canvas);

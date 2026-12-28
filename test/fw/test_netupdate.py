@@ -936,7 +936,9 @@ def test_a_failed_unpack_is_a_card_error(fw):
 class Net:
     """libcurl: each transfer answered by the first of its URL's replies: (result, code, location[, body]), or a list
     of them, one a transfer and the last from then on. One carried on from a byte (RESUME_FROM) gets the body from
-    there as a 206, unless the reply's fifth is 'whole': a server that ignores the range. A body goes
+    there as a 206, unless the reply's fifth is 'whole': a server that ignores the range. A fifth of 'http' is a
+    redirect to a plain http address that has the body: curl's CURLE_UNSUPPORTED_PROTOCOL (1) where the handle
+    follows redirects to https alone. A body goes
     through the transfer's own write callback in CHUNKS pieces, its progress callback told after each and during(k)
     run then, as a UI timer might: a short write ends it as curl's CURLE_WRITE_ERROR (23), a progress callback's
     non-zero as CURLE_ABORTED_BY_CALLBACK (42). only: the URLs' start whose transfers run during."""
@@ -954,6 +956,9 @@ class Net:
                 reply = reply.pop(0) if len(reply) > 1 else reply[0]
             self.result, self.code, location, *body = reply
             self.froms.append(self.opts.get(21, 0))
+            if body[1:] == ['http'] and 10319 in self.opts and C.string_at(self.opts[10319]) == b'https':  # REDIR_PROTOCOLS_STR
+                self.code = 302
+                return 1
             if body and self.froms[-1] and body[1:] != ['whole']:
                 body, self.code = [body[0][self.froms[-1]:]], 206 if self.code == 200 else self.code
             self.location = C.create_string_buffer(location) if location else None
@@ -1031,6 +1036,7 @@ def test_a_newer_tag_is_checked_against_its_release_and_renamed_once_whole(fw):
     state, net, card = update(fw, card=slot(fw, {TAR: b'old'}))
     assert state == NU_DONE and net.urls == [LATEST, API + NEWER, ASSET]
     assert card.of('rename') == [(PART, TAR)] and card.files[TAR] == BODY and NU_JSON not in card.files
+    assert 13 not in net.opts  # no TIMEOUT, as in test_a_download_follows_redirects_to_its_file_and_verifies
 
 
 @pytest.mark.parametrize('tag', [TAG, OLDER])
@@ -1056,6 +1062,14 @@ def test_one_wrong_byte_is_never_named_update_tar(fw):
     state, _, card = update(fw, card=slot(fw, {TAR: b'old'}), asset=(0, 200, None, wrong))
     assert state == NU_BAD and card.written[PART] == wrong
     assert card.files[TAR] == b'old' and PART not in card.files and not card.of('rename')
+
+
+def test_an_update_never_follows_a_redirect_to_plain_http(fw):
+    """Not for the release's record, whose digest the tar is checked against, nor for the tar."""
+    record = tar_json()
+    for kind, said in (({'api': (0, 200, None, record, 'http')}, NU_NET), ({'asset': (0, 200, None, BODY, 'http')}, NU_NET)):
+        state, _, card = update(fw, card=slot(fw, {TAR: b'old'}), **kind)
+        assert state == said and card.files[TAR] == b'old' and not card.written.get(PART)
 
 
 @pytest.mark.parametrize('size', [len(BODY) - 1, len(BODY) + 1])
@@ -1130,6 +1144,33 @@ def test_a_part_longer_than_the_release_is_started_again(fw):
     card = slot(fw, {PART: BODY + b'more'})
     state, net, _ = update(fw, card=card)
     assert state == NU_DONE and net.froms == [0, 0, 0] and card.files[TAR] == BODY
+
+
+@pytest.mark.parametrize('held', [0, 70000])
+def test_a_tar_that_runs_past_the_release_s_size_stops_there(fw, held):
+    """No Content-Length need say so: the bytes the release has are all the card is given. One carried on may not be the
+    range asked for, so that starts again once."""
+    card = slot(fw, {TAR: b'old', PART: BODY[:held]} if held else {TAR: b'old'})
+    state, net, _ = update(fw, card=card, asset=(0, 200, None, BODY * 8), api=(0, 200, None, tar_json()))
+    assert state == NU_BAD and net.froms == ([0, 0, held, 0] if held else [0, 0, 0]) and len(card.written[PART]) <= len(BODY)
+    assert card.files[TAR] == b'old' and PART not in card.files
+
+
+@pytest.mark.parametrize('held', [0, 70000])
+@pytest.mark.parametrize('more, state', [(0, NU_DONE), (1, NU_BAD)])
+def test_the_last_byte_of_a_release_is_taken_and_no_other(fw, more, state, held):
+    card = slot(fw, {PART: BODY[:held]} if held else {})
+    got, net, _ = update(fw, card=card, asset=(0, 200, None, BODY + b'x' * more), api=(0, 200, None, tar_json()))
+    assert got == state and (card.files.get(TAR) == BODY) == (not more)
+    assert net.froms[2:] == ([held, 0] if held and more else [held])
+
+
+def test_a_release_s_record_past_a_megabyte_stops_there(fw):
+    card = slot(fw)
+    state, net, _ = update(fw, card=card, api=(0, 200, None, tar_json() + b' ' * (4 << 20)))
+    assert state == NU_NET and net.urls == [LATEST, API + NEWER] and len(card.written[NU_JSON]) <= 1 << 20
+    state, net, _ = update(fw, card=card, api=(0, 200, None, tar_json().ljust((1 << 20) - 1)))
+    assert state == NU_DONE
 
 
 def test_a_part_of_another_release_is_found_damaged_and_the_next_press_starts_again(fw):
@@ -1274,11 +1315,11 @@ def test_a_part_the_card_cant_give_back_is_a_card_error(fw):
     assert state == NU_CARD and card.files[TAR] == b'old' and PART not in card.files and not card.of('rename')
 
 
-def fetch(fw, url=b'https://x', tag_size=64, file=None, start=0):
+def fetch(fw, url=b'https://x', tag_size=64, file=None, start=0, limit=1 << 20):
     tag, code = block(fw, size=tag_size), C.c_long(0)
     xfer = (C.c_int * 2)()
-    fn = fw.fn('netupdate__fetch_on', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_void_p, C.c_uint, C.POINTER(C.c_long), C.c_void_p, C.c_long)
-    err = fn(None, url, file, tag if not file else None, 0 if file else tag_size, C.byref(code), xfer, start)
+    fn = fw.fn('netupdate__fetch_on', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_void_p, C.c_uint, C.c_long, C.POINTER(C.c_long), C.c_void_p, C.c_long)
+    err = fn(None, url, file, tag if not file else None, limit if file else tag_size, 0 if file else 30, C.byref(code), xfer, start)
     return err, C.string_at(tag), code.value
 
 
@@ -1290,9 +1331,11 @@ def test_a_header_fetch_sends_no_body_and_keeps_the_tag(fw):
 
 
 def test_a_download_follows_redirects_to_its_file_and_verifies(fw):
-    net = Net(fw, {b'https': (0, 200, None)})
-    assert fetch(fw, file=7)[0] == 0
-    assert net.opts[52] == 1 and net.opts[10001] == 7 and net.opts[64] == 1 and net.opts[81] == 2
+    net, wrote = Net(fw, {b'https': (0, 200, None, b'eight by')}), []
+    fw.mock('fw_fwrite', lambda p, size, n, f, *_: wrote.append((C.string_at(p, size * n), f)) or n)
+    assert fetch(fw, file=7, limit=8)[0] == 0 and wrote == [(b'ei', 7), (b'gh', 7), (b't ', 7), (b'by', 7)]
+    assert fetch(fw, file=7, limit=7)[0] == 23 and len(wrote) == 7  # the piece that would pass it isn't written
+    assert net.opts[52] == 1 and net.opts[64] == 1 and net.opts[81] == 2
     assert net.opts[78] == 15 and 13 not in net.opts  # no TIMEOUT: an update.tar takes as long as it takes
     assert (net.opts[19], net.opts[20]) == (1024, 30)  # LOW_SPEED_LIMIT, LOW_SPEED_TIME: one that stalls ends
 
@@ -1356,8 +1399,8 @@ class Hung:
 
 
 def head(fw, xfer):
-    fn = fw.fn('netupdate__fetch_on', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_void_p, C.c_uint, C.POINTER(C.c_long), C.c_void_p, C.c_long)
-    return fn(None, b'https://x', None, block(fw, size=64), 64, C.byref(C.c_long(0)), xfer, 0)
+    fn = fw.fn('netupdate__fetch_on', C.c_int, C.c_void_p, C.c_char_p, C.c_void_p, C.c_void_p, C.c_uint, C.c_long, C.POINTER(C.c_long), C.c_void_p, C.c_long)
+    return fn(None, b'https://x', None, block(fw, size=64), 64, 30, C.byref(C.c_long(0)), xfer, 0)
 
 
 def test_a_cancel_ends_a_header_request_that_hangs_at_once(fw):
@@ -3234,7 +3277,54 @@ def test_an_install_asks_for_the_list_then_the_release_and_its_zip(fw):
     s.online_click()
     assert s.run() == 0 and s.toasts == ['Foo is ready in Streaming'] and card.files[FOO_APP] == FOO['.foo/q2-foo']
     assert [u.split(b'/')[2] for u in net.urls] == [b'raw.githubusercontent.com', b'api.github.com', b'h']
+    assert 13 not in net.opts  # no TIMEOUT: a zip takes as long as it takes
     assert card.files[SOURCES] == b'me/q2-foo Foo\n' and s.labels() == ['Installed']  # the page's list is the check's to change
+
+
+def test_an_app_zip_that_runs_past_its_release_s_size_stops_a_megabyte_over(fw):
+    """The megabyte is for GitHub's error pages, which say more than a zip of a few KB: a 404 and a 503 of one still do."""
+    card = Disk(fw, {SOURCES: b'me/q2-foo Foo\n'})
+    whole = app_zip(FOO)
+    net = store_net(fw, zip=(0, 200, None, whole + bytes(8 << 20)))
+    s = Store(fw, card, wifi=0)
+    s.online_click()
+    assert s.run() == 0 and s.toasts == ['The download is not a usable app'] and FOO_APP not in card.files
+    part = [k for k in card.written if k.endswith(b'.part')]
+    assert len(part) == 1 and len(card.written[part[0]]) <= len(whole) + (1 << 20)
+    assert not [k for k in card.files if b'staging' in k]
+    for code, said in ((404, 'No update for this build'), (503, 'GitHub is busy, try later')):
+        net.replies[b'https://h/'] = (0, code, None, b'<html>' * 50000)
+        s.online_click()
+        assert s.run() == 0 and s.toasts[-1] == said
+
+
+@pytest.mark.parametrize('level, sets', [(1, 1), (5, 17)])
+def test_a_theme_zip_stops_a_megabyte_past_what_it_may_unpack_to(fw, level, sets):
+    """Its list line gives no size, so its limits do: one theme's megabyte, or a collection's 17."""
+    s = theme_store(fw, {CHALK: theme_txt(b'1')}, listed=b'chalk  2  %d  Chalk\n' % level, zip_=bytes(sets + 9 << 20))
+    s.online_click(1)
+    assert s.run() == 0 and s.toasts[-1] == 'The download is not a usable app' and s.labels() == ['Update']
+    part, = [k for k in s.card.written if k.endswith(b'.part')]
+    assert len(s.card.written[part]) <= sets + 1 << 20 and s.card.files[CHALK] == theme_txt(b'1')
+
+
+def test_a_theme_as_large_as_one_may_be_still_installs(fw):
+    """A picture that doesn't compress, just inside the megabyte a theme may unpack to."""
+    bar = random.Random(6).randbytes((1 << 20) - 1000)
+    s = theme_store(fw, zip_=theme_zip(files={'Q2Pod/themes/chalk/theme.txt': theme_txt(), 'Q2Pod/themes/chalk/bar.png': bar}))
+    s.online_click(1)
+    assert s.run() == 0 and s.toasts[-1] == 'Chalk is ready in Appearance'
+    assert s.card.files[b'/mnt/mmc/.q2/themes/chalk/bar.png'] == bar
+
+
+def test_a_list_past_a_megabyte_stops_there_and_the_card_s_stays(fw):
+    card = Disk(fw, {SOURCES: b'me/q2-foo Foo\n'})
+    net = store_net(fw, listed=b'me/q2-bar Bar\n' + b'#' * (4 << 20))
+    s = Store(fw, card)
+    s.click(0)  # ask for the opening check's result
+    assert s.run() == 0 and s.toasts == ["Can't reach GitHub"] and s.labels() == ['Install']
+    assert net.urls == [LIST_URL] and card.files[SOURCES] == b'me/q2-foo Foo\n'
+    assert all(len(v) <= 1 << 20 for v in card.written.values())
 
 
 def test_an_install_cancelled_while_it_asks_for_the_list_installs_nothing(fw):
@@ -5305,7 +5395,7 @@ TH_GET = b'https://github.com/DiamondBond/q2-pod-themes/releases/download/'
 CHALK = b'/mnt/mmc/.q2/themes/chalk/theme.txt'
 PICK = b'/mnt/data/q2pod-theme.pick'
 THEME_LEVEL = int(re.findall(r'#define THEME_LEVEL (\d)', (host.ROOT/'patch/peq.h').read_text())[0])
-assert THEME_LEVEL == 5  # FORMAT.md's level 5: a collection with variant folders
+assert THEME_LEVEL == 6  # FORMAT.md's bundled dark and light modes
 LISTED_THEMES = b'# id  version  level  Name\nchalk  2  1  Chalk\nslate  1  1  Slate Night\nabove  1  %d  Above\n' % (THEME_LEVEL + 1)
 
 
@@ -5452,7 +5542,7 @@ def on_card(card):
 
 
 def test_a_theme_installs_into_its_folder_and_removes_without_a_trace(fw):
-    """An install asks for its line's zip alone (no list, no API), unpacks Q2Pod/themes/<id> only, and moves the folder
+    """An install asks for the list and its line's zip (no API), unpacks Q2Pod/themes/<id> only, and moves the folder
     into place whole; no app's .files or tag; no app folder is busy meanwhile. The picked theme's copy is taken again
     (theme_sync), a restart applying it. Removed, the folder goes, and the pick's copy with it (theme_removing); an
     app's install then says its own toast."""
@@ -5463,7 +5553,7 @@ def test_a_theme_installs_into_its_folder_and_removes_without_a_trace(fw):
     s.online_click(1)  # Chalk's Install
     assert s.sh.job == JOB_INSTALL and s.sh.app == TH_ROW and fw.fn('shelf_busy', C.c_char_p)() is None
     assert s.run() == 0 and s.toasts[-1] == 'Theme saved. Restart to apply' and s.labels() == ['Installed', 'Install']
-    assert s.net.urls == [TH_GET + b'chalk-2/chalk.zip']
+    assert s.net.urls == [THEMES_URL, TH_GET + b'chalk-2/chalk.zip']
     added = {k: v for k, v in on_card(s.card).items() if before.get(k) != v}
     assert added == {CHALK: theme_txt(), b'/mnt/mmc/.q2/themes/chalk/LICENSE.txt': b'MIT', PICK: theme_txt()}
     assert not [k for k in s.card.files if b'staging' in k]
@@ -5545,6 +5635,43 @@ def test_a_theme_update_replaces_its_folder_whole(fw):
     assert not [k for k in s.card.files if b'staging' in k]
 
 
+@pytest.mark.parametrize('now, said', [((0, 200, None, b'slate  1  1  Slate Night\n'), 'No update for this build'),
+                                       ((0, 200, None, b'# chalk  2  1  Chalk\nslate  1  1  Slate\n'), 'No update for this build'),
+                                       ((0, 200, None, b'chalk  2  %d  Chalk\nslate  1  1  Slate\n' % (THEME_LEVEL + 1)), 'No update for this build'),
+                                       ((0, 200, None, b'# chalk  2  1  Chalk\n'), 'No update for this build'),
+                                       ((0, 200, None, b'chalk  2  %d  Chalk\n' % (THEME_LEVEL + 1)), 'No update for this build'),
+                                       ((7, 0, None), "Can't reach GitHub"), ((0, 404, None, b'chalk  2  1  Chalk\n'), "Can't reach GitHub")],
+                         ids=['gone', 'commented out', 'past this firmware', 'none left', 'none left for this firmware', 'no reply', 'no list'])
+@pytest.mark.parametrize('installed', [False, True])
+def test_a_theme_withdrawn_since_the_cards_list_is_not_installed(fw, now, said, installed):
+    """As an app's: the row is the card's list of days ago, and its zip is still there to be had."""
+    s = theme_store(fw, {CHALK: theme_txt(b'1')} if installed else {})
+    s.net.replies[THEMES_URL] = now
+    before = dict(s.card.files)
+    s.online_click(1)
+    assert s.run() == 0 and s.toasts[-1] == said and s.net.urls == [THEMES_URL]
+    assert s.card.files == before and s.labels()[0] == ('Update' if installed else 'Install')
+
+
+def test_a_theme_the_list_has_moved_on_from_still_installs(fw):
+    """Its line's version and name changed since: the row's own version comes, and reads Update at the next check."""
+    s = theme_store(fw)
+    s.net.replies[THEMES_URL] = (0, 200, None, b'slate  1  1  Slate Night\nchalk  3  2  Chalk Two\n')
+    s.online_click(1)
+    assert s.run() == 0 and s.toasts[-1] == 'Chalk is ready in Appearance' and s.card.files[CHALK] == theme_txt()
+    assert s.net.urls == [THEMES_URL, TH_GET + b'chalk-2/chalk.zip'] and s.labels()[0] == 'Installed'
+    s.seconds += 3600
+    s.online_click(0)  # Check for Updates
+    assert s.run() == 0 and s.labels()[0] == 'Update'
+
+
+def test_a_theme_install_cancelled_while_it_asks_for_the_list_installs_nothing(fw):
+    s = theme_store(fw)
+    s.net.during = lambda k: setattr(s.sh, 'cancel', 1)
+    s.online_click(1)
+    assert s.run() == 0 and s.net.urls == [THEMES_URL] and CHALK not in s.card.files and s.toasts[-1] == 'Download cancelled'
+
+
 def test_a_theme_takes_one_update_after_another(fw):
     """docs/internals.md: an install leaves an old folder still in staging alone, so each update clears its own."""
     s = theme_store(fw, {CHALK: theme_txt(b'1')})
@@ -5557,6 +5684,24 @@ def test_a_theme_takes_one_update_after_another(fw):
         s.online_click(1)
         assert s.run() == 0 and s.toasts[-1] == 'Chalk is ready in Appearance' and s.labels() == ['Installed']
         assert s.card.files[CHALK] == theme_txt(version) and not [k for k in s.card.files if b'theme-old' in k]
+
+
+@pytest.mark.parametrize('what', ['app zip', 'theme zip', 'app list', 'theme list'])
+def test_the_store_never_follows_a_redirect_to_plain_http(fw, what):
+    """A theme's zip has no digest and a list decides what is offered: the site's certificate is their only check."""
+    s = theme_store(fw)
+    if what.startswith('app'):
+        fw.fn('shelf_tab', None, C.c_int)(0)
+    url = {'app zip': b'https://h/', 'theme zip': TH_GET, 'app list': b'https://raw', 'theme list': THEMES_URL}[what]
+    body = {'app list': b'me/q2-evil Evil\n', 'theme list': b'evil  1  1  Evil\n'}.get(what) or s.net.replies[url][3]
+    s.net.replies[url] = (0, 200, None, body, 'http')
+    s.seconds += 3600
+    before = dict(s.card.files)
+    s.online_click(1 if what.endswith('zip') else 0)
+    s.run()
+    assert [u for u in s.net.urls if u.startswith(url)] and s.card.files == before
+    if what.endswith('zip'):
+        assert s.toasts[-1] == "Can't reach GitHub"
 
 
 def test_a_theme_of_formats_eight_files_installs(fw):
@@ -5582,7 +5727,7 @@ def test_one_download_updates_the_whole_collection_and_keeps_the_selected_varian
     s.card.files[PICK] = old[CHALK].replace(b'end\n', b'variant-id v8\nend\n')
     assert theme_rows(fw, s) == ['Chalk'] and s.labels() == ['Update']
     s.online_click(1)
-    assert s.run() == 0 and s.labels() == ['Installed'] and s.net.urls == [TH_GET + b'chalk-2/chalk.zip']
+    assert s.run() == 0 and s.labels() == ['Installed'] and s.net.urls == [THEMES_URL, TH_GET + b'chalk-2/chalk.zip']
     assert {k: v for k, v in s.card.files.items() if b'/.q2/themes/' in k} == {
         b'/mnt/mmc/.q2/' + k[6:].encode(): v for k, v in files.items()}
     assert s.card.files[PICK].endswith(b'color bg #123456\nvariant-id v8\nend\n')
@@ -5591,6 +5736,48 @@ def test_one_download_updates_the_whole_collection_and_keeps_the_selected_varian
     s.click(1)
     assert s.run() == 0 and s.labels() == ['Install']
     assert not [p for p in s.card.files if b'/.q2/themes/' in p or p.startswith(PICK)]
+
+
+@pytest.mark.parametrize('case', ['good', 'missing mode', 'wrong id', 'wrong half', 'wrong accents', 'bad variant', 'pair',
+                                  'whole theme in mode'])
+def test_a_level_six_update_checks_both_modes_before_replacing_the_old_folder(fw, case):
+    Config(fw, THEME_ID=b'chalk')
+    old = theme_txt(b'1').replace(b'end\n', b'pair ink\ncolor bg #17171a\nend\n')
+    partner = b'/mnt/mmc/.q2/themes/ink/theme.txt'
+    previous = {CHALK: old, partner: theme_txt(b'1')}
+    parts = {'theme.txt': theme_txt().replace(b'end\n', b'bundle chalk\nend\n'),
+             'dark/theme.txt': b'color bg #121212\n', 'light/theme.txt': b'color bg #ffffff\n',
+             'dark/bar.png': b'night', 'light/bar.png': b'day'}
+    if case == 'missing mode':
+        del parts['dark/theme.txt']
+    if case == 'wrong id':
+        parts['theme.txt'] = parts['theme.txt'].replace(b'bundle chalk', b'bundle other')
+    if case == 'wrong half':
+        parts['light/theme.txt'] = parts['dark/theme.txt']
+    if case == 'whole theme in mode':
+        parts['light/theme.txt'] = b'q2theme 1\ncolor bg #ffffff\nend\n'
+    if case == 'wrong accents':
+        parts['dark/theme.txt'] += b'accent #2266dd Blue\n'
+    if case == 'bad variant':
+        parts['theme.txt'] = parts['theme.txt'].replace(b'end\n', b'variant a First\nvariant b Second\nend\n')
+        parts['variants/b/theme.txt'] = b'color bg #111111\n'  # the light mode would turn dark
+    if case == 'pair':
+        parts['theme.txt'] = parts['theme.txt'].replace(b'end\n', b'pair ink\nend\n')
+    z = theme_zip(files={'Q2Pod/themes/chalk/' + k: v for k, v in parts.items()})
+    s = theme_store(fw, previous, listed=b'chalk  2  6  Chalk\n', zip_=z)
+    s.card.files[PICK] = old
+    s.online_click(1)
+    assert s.run() == 0
+    if case != 'good':
+        assert s.toasts[-1] == 'The download is not a usable app' and s.labels() == ['Update']
+        assert s.card.files[PICK] == old and all(s.card.files[p] == v for p, v in previous.items())
+        return
+    assert s.labels() == ['Installed'] and s.net.urls == [THEMES_URL, TH_GET + b'chalk-2/chalk.zip']
+    assert s.card.files[PICK + b'.bar.png'] == b'night' and s.card.files[PICK + b'.pair.bar.png'] == b'day'
+    s.click(1)
+    s.click(1)
+    assert s.run() == 0 and s.labels() == ['Install']
+    assert not any(p.startswith(PICK) for p in s.card.files) and s.card.files[partner] == previous[partner]
 
 
 @pytest.mark.parametrize('case', ['no variants', 'missing folder', 'bad overlay', 'too many files', 'too large'])

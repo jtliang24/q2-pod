@@ -5,9 +5,10 @@ import ctypes as C
 
 import pytest
 
-from conftest import Config
+from conftest import Config, POD, c_enum, pod_value
 from test_crossfade import Shared
 from test_headset import BLUETOOTH, HEADPHONE, USB, Player
+from test_nav_painters import MINIMAL, click, playset, row, settings_page, value
 
 
 @pytest.mark.parametrize('left, level', [(0, None), (1, 0)])
@@ -36,7 +37,7 @@ def test_crossfeed_follows_the_output_with_eq_per_output_off_too(fw):
     assert levels == [2, 0, 2]
 
 
-@pytest.mark.parametrize('level, mode, heard', [(2, 1, 4), (2, 2, 2), (0, 2, 4), (0, 0, 0)])
+@pytest.mark.parametrize('level, mode, heard', [(2, 1, 4 | 1 << 11), (2, 2, 2), (0, 2, 4 | 1 << 11), (0, 0, 0)])
 def test_width_follows_all_outputs_and_only_the_active_headphone_effect_follows_bluetooth(fw, level, mode, heard):
     player, shared, way = Player(fw), Shared(fw), [BLUETOOTH]
     Config(fw, EQOUTPUT=b'0', CROSSFEED=str(level).encode(), SURROUND=str(mode).encode(), STEREOWIDTH=b'7')
@@ -48,16 +49,63 @@ def test_width_follows_all_outputs_and_only_the_active_headphone_effect_follows_
         assert fw.var('peq_chained', C.c_int).value == 1
 
 
-def test_smart_width_and_dynamics_stay_on_when_surround_leaves_the_jack(fw):
+@pytest.mark.parametrize('choice', [0, 1])
+def test_smart_width_and_dynamics_stay_on_when_surround_leaves_the_jack(fw, choice):
     player, shared, way = Player(fw), Shared(fw), [HEADPHONE]
-    Config(fw, STEREOWIDTH=b'16', WIDTHMODE=b'1', DYNAMICS=b'2', SURROUND=b'1')
+    Config(fw, STEREOWIDTH=b'16', WIDTHMODE=b'1', DYNAMICS=b'2', SURROUND=b'1', DSEXROOM=str(choice).encode())
     fw.var('g_po_status', C.c_ubyte).value = 1
     fw.mock('mclGetOutputWay', lambda *_: way[0])
-    for way[0], line, room in [(HEADPHONE, 0, 4), (HEADPHONE, 1, 0), (USB, 0, 0), (BLUETOOTH, 0, 4)]:
+    active = 4 | choice << 11
+    for way[0], line, room in [(HEADPHONE, 0, active), (HEADPHONE, 1, 0), (USB, 0, 0), (BLUETOOTH, 0, active)]:
         fw.var('g_output_way', C.c_ubyte).value = line
         player.now += 500
         fw.fn('headset_eq_poll', None)()
         assert shared['/tmp/q2crossfeed'] == (2 << 9) | 256 | (17 << 3) | room
+
+
+def test_a_refused_room_change_keeps_the_live_mix_and_a_retry_updates_the_same_word(fw):
+    shared = Shared(fw)
+    Config(fw, SURROUND=b'1', DSEXROOM=b'0', STEREOWIDTH=b'16', WIDTHMODE=b'1', DYNAMICS=b'2')
+    fw.mock('mclGetOutputWay', lambda *_: BLUETOOTH)
+    fw.fn('crossfeed_sync', None)()
+    mapped = shared.files['/tmp/q2crossfeed']
+    classic = (2 << 9) | 256 | (17 << 3) | 4
+    assert mapped.value == classic
+    step = fw.fn('channel_step', C.c_int, C.c_int)
+    fw.mock('write_int_config', lambda *_: -1)
+    assert not step(POD['POD_ROOM'])
+    assert pod_value(fw, 'POD_ROOM') == 0 and mapped.value == classic
+    fw.mock('write_int_config', lambda *_: 0)
+    assert step(POD['POD_ROOM']) and mapped.value == classic | (1 << 11)
+    assert step(POD['POD_ROOM']) and mapped.value == classic
+
+
+def test_the_room_follows_surround_through_a_crossfeed_pause_without_losing_the_choice(fw):
+    ui, win, view, settings, _ = settings_page(fw, MINIMAL, 'playset_page', 'scroll_view_playset',
+                                              CROSSFEED=b'3', SURROUND=b'1', DSEXROOM=b'0', STEREOWIDTH=b'6')
+    playset(fw, ui, view)
+    shared = Shared(fw)
+    fw.mock('mclGetOutputWay', lambda *_: BLUETOOTH)
+    fw.var('settings__playset_sub', C.c_int).value = c_enum('PLAY_MAIN')['PLAY_CHANNELS']
+    fw.fn('ringnav_audioset', C.c_int, C.c_void_p, C.c_void_p)(win.addr, None)
+    room = row(ui, view, 'Listening Room')
+    assert room.visible and value(ui, room) == 'DSE 1.0'
+    click(ui, room)
+    mapped = shared.files['/tmp/q2crossfeed']
+    width = 7 << 3
+    assert value(ui, room) == 'DSE X' and mapped.value == width | 4 | (1 << 11)
+    feed = row(ui, view, 'Crossfeed: Paused')
+    click(ui, feed)
+    assert not room.visible and mapped.value == width | 3
+    click(ui, feed)
+    assert room.visible and value(ui, room) == 'DSE X' and mapped.value == width | 4 | (1 << 11)
+    assert settings.written == [('DSEXROOM', 1), ('SURROUND', 2), ('CROSSFEED', 0)]
+    click(ui, row(ui, view, 'Smart Width: Off'))
+    click(ui, row(ui, view, 'Dynamics: Off'))
+    effects = width | 256 | (1 << 9)
+    assert mapped.value == effects | 4 | (1 << 11)
+    click(ui, row(ui, view, 'Realistic Surround: On'))
+    assert not room.visible and mapped.value == effects
 
 
 @pytest.mark.parametrize('width, dynamics, word', [(5, 0, 0), (5, 1, 512), (4, 0, 5 << 3), (5, 3, 0)])

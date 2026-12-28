@@ -2185,7 +2185,7 @@ def patch_player(raw, out):  # pragma: no mutate block
           struct.unpack_from('<f', raw, fileoff(raw, prof['volume_curve']))[0] == 20, 'Software volume')
     script = out/'link.ld'
     script.write_text(f'SECTIONS {{ . = {PLAYER_BASE:#x}; .text : {{ *(.text*) }} .rodata : {{ *(.rodata*) }} '
-                      '.data : { *(.data*) *(.sdata*) } .bss : { *(.bss*) *(.sbss*) } '
+                      '.data ALIGN(0x10000) : { __data = .; *(.data*) *(.sdata*) *(.got) } .bss : { *(.bss*) *(.sbss*) } '
                       '__end = .; /DISCARD/ : { *(.comment) *(.note*) *(.pdr) *(.mdebug*) '
                       '*(.MIPS.abiflags) *(.reginfo) } }')
     # peq.py's bad-next, exit and preload hooks, its FLAC seek's, its MP3 trim's and its player waits (each (address,
@@ -2197,15 +2197,16 @@ def patch_player(raw, out):  # pragma: no mutate block
              prof['pause_wait'], prof['cmd_done'], prof['idle_wait'], *prof['dac_release'], prof['ao_init_slot'],
              prof['ao_uninit_slot'], prof['rs_open_slot'], prof['mixer_volume'], prof['pcm16'])
     def link(where, defines=()):
-        """Compile and link the payload in where; its bytes."""
+        """Compile and link the payload in where; its code's bytes, and its writable data's."""
         where.mkdir(exist_ok=True)
         objects = compile_common(where, binary, True, defines)
         run('ld.lld', '-m', 'elf32ltsmip', '--gc-sections', '-T', script, '-e', 'peq_open', '--undefined=mp3_seek', '--undefined=id3_gain',
             *(f'--undefined={name}' for _, _, name in hooks), *objects, '-o', where/'peq.elf')
-        run('llvm-objcopy', '-O', 'binary', where/'peq.elf', where/'peq.bin')
-        return (where/'peq.bin').read_bytes()
-    payload = link(out)
-    player_coverage(out/'coverage', payload, link)
+        run('llvm-objcopy', '-O', 'binary', '-R', '.data', where/'peq.elf', where/'peq.bin')
+        run('llvm-objcopy', '-O', 'binary', '-j', '.data', where/'peq.elf', where/'peq.data')
+        return (where/'peq.bin').read_bytes(), (where/'peq.data').read_bytes()
+    payload, state = linked = link(out)
+    player_coverage(out/'coverage', linked, link)
     ps = symbols(out/'peq.elf')
     data = bytearray(raw)
     off = fileoff(raw, prof['open_slot'])
@@ -2274,7 +2275,7 @@ def patch_player(raw, out):  # pragma: no mutate block
         patch_word(data, address, stock, replacement, label)
     for address in prof['id3_calls']:
         patch_word(data, address, jal(prof['stock_id3']), jal(ps['id3_gain']), 'MP3 ReplayGain')
-    append_payload(data, payload, PLAYER_BASE, max(len(payload), ps['__end']-PLAYER_BASE), 'player')
+    append_payload(data, payload, PLAYER_BASE, 'player', (ps['__data'], state, ps['__end']-ps['__data']))
     (out/'hciplayer').write_bytes(data)
     return dict(stock_sha256=raw_sha, sha256=sha(data), payload_sha256=sha(payload))
 
@@ -2388,7 +2389,8 @@ def compile_payload(out):  # pragma: no mutate block
     # and each pinned site's, which nothing reaches until its word is switched on: test/m1plus/playback.py runs it in V2.3's code
     run('ld.lld','-m','elf32ltsmip','--gc-sections','-O2','--icf=safe','-T',ROOT/'patch/link.ld','-e','ringnav',
         *undefined, *nav,out/'trampoline.o',*extra,'-o',out/'patch.elf')
-    run('llvm-objcopy','-O','binary',out/'patch.elf',out/'patch.bin')
+    run('llvm-objcopy','-O','binary','-R','.data',out/'patch.elf',out/'patch.bin')
+    run('llvm-objcopy','-O','binary','-j','.data',out/'patch.elf',out/'patch.data')
     return symbols(out/'patch.elf')
 
 def compile_helper(out, cat, src, name, rels):
@@ -2818,7 +2820,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(re.search(r'\.pdr +PROGBITS +0+ +0*%x +0*%x ' % (pdr_off, pdr_size), run('readelf', '-SW', demo)) and
           all(p[1]+p[4] <= pdr_off for _,p in segments(patched) if p[0] == 1), '.pdr: not the audited section')
     patched[pdr_off:pdr_off+pdr_size] = bytes(pdr_size)
-    append_payload(patched, payload, BASE, payload_end-BASE, 'demo')
+    append_payload(patched, payload, BASE, 'demo', (SCRATCH, (out/'patch.data').read_bytes(), payload_end-SCRATCH))
     (out/'demo').write_bytes(patched)
     # Pseudo-file round trip preserves every original inode's metadata and hardlinks.
     pseudo = out/'root.pseudo'

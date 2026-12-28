@@ -332,8 +332,6 @@ class Machine:
         self.u.reg_write(UC_MIPS_REG_CP0_STATUS, st | (1 << 26) | (1 << 29))
         data=(B/('demo' if patched else 'stock-demo')).read_bytes()
         load_elf(self.u,data)
-        # Payload text is execute-only; its top page holds the scratch cell.
-        if patched: self.u.mem_protect(BASE,SCRATCH-BASE,5)
         for v,w in FP64_FIX: self.u.mem_write(v,struct.pack('<I',w))
         self.u.mem_map(0x1000000,0x200000)
         self.u.mem_map(0x70000000,0x10000)
@@ -14992,6 +14990,8 @@ def host_render(textures,cases,style=None,paper=None,windows=False,still=False):
 static theme_t t = { .cf = { %s } };
 int client_h(void) { return 290; }
 const theme_t *theme(void) { return &t; }
+const theme_t *motion_theme(void) { return theme(); }
+int card_theme_glass(void) { return 0; }
 #include <stdio.h>
 void coverflow_render(unsigned *, int, int, const unsigned *const[7]);
 int ipod_light(void) { return %d; }
@@ -21621,6 +21621,7 @@ class SourceMachine(SpotMachine):
         """fm's status file says state, as poll_one hands it over (behind a newline, as state_read reads it), its cover beside it."""
         raw=(f'\nstate={state}\ntrack=t1\ntitle=Song\nartist=A, B\nalbum=LP\nduration=200000\nposition={position}\n'
              f'at={self.now+500}\ncover={cover}\ncodec=MP3\nbitrate=128\n')
+        self.files[SRC_STATE]=raw[1:].encode()  # a scrub's end reads it again
         self.files[SRC_STATE+'.jpg']=bytearray(b'cover'); self.calls=[]
         self.call(address=payload_syms['source_poll'],args=(0,self.string('fm'),self.string(raw),0),gap=0,count=5_000_000)
 # Before fm plays the page says Nothing playing; once it plays, the app's name, the cover (its art's size),
@@ -21658,6 +21659,11 @@ m.say_playing(state='paused',position=60000); m.top=m.page; m.mock('on_wm_keyup_
 assert m.key(O['KEY_POWER'])==11 and m.key(O['KEY_POWER'])==11 and m.key(O['KEY_VOLUMEUP'])==11 and not m.sent
 m.advance(250); assert texts(m,info)[5]==CLOCK('1:05') and 'on_wm_keyup_fun' not in [c[0] for c in m.calls],texts(m,info)
 m.advance(O['SCRUB_MS'],clear=False); assert [x[1] for x in m.sent]==['S65000'],m.sent; passed()
+# The song changes under a scrub, before the page has polled it: nothing is sent, so the next one doesn't jump.
+m.say_playing(state='paused',position=60000); m.top=m.page; m.sent=[]
+assert m.key(O['KEY_POWER'])==11 and m.key(O['KEY_POWER'])==11 and m.key(O['KEY_VOLUMEUP'])==11
+m.files[SRC_STATE]=m.files[SRC_STATE].replace(b'track=t1',b'track=t2')
+m.advance(O['SCRUB_MS'],clear=False); assert not m.sent,m.sent; passed()
 # On a turned screen (rotate_mode 1, where V2.3 swaps the knob's keys) the clockwise turn still goes forward.
 # A turn that scrubs nothing reaches V2.3 with its own key.
 if is_m1plus:
@@ -24784,6 +24790,11 @@ if 'usbmode_page_init' in HOOKS:
     recs=[m.song(n) for n in ('Mine.m3u','New.m3u','Mix.m3u')]
     for r in recs: m.word(r+O['REC_PATH'],m.string(f'{EXP}/'+m.text(m.get(r+O['REC_NAME'])))); m.files[m.text(m.get(r+O['REC_PATH']))]=bytearray(b'#EXTM3U\n')
     m.m3u_files=recs
+    # Stock deletes the playlist of a file's name before it reads the file: its own import leaves out a blank file whose
+    # playlist is there. One with a header and no songs goes on, as does a blank file no playlist is named for.
+    playlists('Mine','Mix'); m.files[f'{EXP}/Mine.m3u']=bytearray(b'\r\n'); m.files[f'{EXP}/New.m3u']=bytearray()
+    assert listing()==['New.m3u','Mix.m3u']; passed()
+    for name in ('Mine','New'): m.files[f'{EXP}/{name}.m3u']=bytearray(b'#EXTM3U\n')
     playlists('Mine'); k=len(m.imports); m.files[LIB]=bytearray(f'300\nadd {EXP}/New.m3u\n'.encode()); m.poll()
     assert m.files[DONE]==b'300 ok\n' and len(m.imports)==k+1 and imported()==['New.m3u'],(m.files[DONE],m.imports[k:]); passed()
     playlists('Mine'); pl=m.get(syms['p_deque_playlist']); k,t=len(m.imports),len(m.toasts)
@@ -29024,7 +29035,7 @@ if 'toolsIntoStandby' in HOOKS:
                 self.ioctls.append((a,b,self.get(c)) if b==WDT_START else (a,b))
                 if b!=WDT_FEED: self.events.append(('wdt',b))
                 self.returns(0xffffffff if b==WDT_START and self.refuse_start else 0); return
-            if name=='m3u_dir': self.listed.append((self.text(a),b,list(self.ioctls))); self.returns(7); return
+            if name=='m3u_dir': self.listed.append((self.text(a),b,list(self.ioctls))); self.returns(0xffffffff); return  # a failed listing: its files aren't read
             if name=='batchadd':  # its five arguments, the fifth on the stack
                 d,e=u.reg_read(REGS[3]),self.get(u.reg_read(UC_MIPS_REG_SP)+16)
                 self.added.append(((a,b,c,d,e),list(self.ioctls))); self.returns(5); return
@@ -29055,7 +29066,7 @@ if 'toolsIntoStandby' in HOOKS:
         m.u.hook_add(UC_HOOK_CODE,lambda u,a,s,x: u.reg_write(UC_MIPS_REG_PC,0x1000000),begin=site+8,end=site+8)
         m.call(address=site,args=(m.string('/mnt/mmc/_explaylist_data')-0xb90,0x4321,0,0),gap=0)  # the delay slot's addiu (V2.3's +0xb90)
         assert m.listed==[('/mnt/mmc/_explaylist_data',0x4321,[(3,WDT_STOP),(3,WDT_START,O['WDT_LONG_MS'])])],m.listed
-        assert m.u.reg_read(UC_MIPS_REG_V0)==7; m.ioctls=[]
+        assert m.u.reg_read(UC_MIPS_REG_V0)==0xffffffff; m.ioctls=[]
         m.pass_(1); assert m.ioctls==[(3,WDT_STOP),(3,WDT_START,O['WDT_MS'])],m.ioctls; passed()
         # Add to Playlist and Add to My Fav (2.9): V2.3's batch_add_file commits one song at a time on the UI
         # thread, so the long count starts before stock's add, which gets its five arguments. The stock pages'

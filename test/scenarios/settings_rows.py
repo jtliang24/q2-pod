@@ -3,12 +3,48 @@ from q2emu import *
 
 # Swap L/R uses its own persistent flag, after the stereo effects.
 m,rows,texts,icons,click=settings_page('audioset','scroll_view_playset',stock_rows=13,sub=PLAY_CHANNELS,cls=MonoMachine)
-assert texts()==['Mono Audio','Crossfeed: Off','Realistic Surround: Off','Stereo Width: 100%','Smart Width: Off','Dynamics: Off','Swap L/R']
-assert click(6)==[(1,'Q2POD','SWAPLR')] and texts()[6]=='Swap L/R' and m.get(m.flag)==1
-assert click(6)==[(0,'Q2POD','SWAPLR')] and texts()[6]=='Swap L/R' and m.get(m.flag)==0
+assert texts()==['Mono Audio','Crossfeed: Off','Realistic Surround: Off','Listening Room','Stereo Width: 100%','Smart Width: Off','Dynamics: Off','Swap L/R']
+assert click(-1)==[(1,'Q2POD','SWAPLR')] and texts()[-1]=='Swap L/R' and m.get(m.flag)==1
+assert click(-1)==[(0,'Q2POD','SWAPLR')] and texts()[-1]=='Swap L/R' and m.get(m.flag)==0
+assert not m.nodes[rows[3]]['visible']
+assert click(2)==[(1,'Q2POD','SURROUND')] and m.nodes[rows[3]]['visible']
+assert row_text(m,rows[3])=='Listening Room: DSE X'
+assert click(3)==[(0,'Q2POD','DSEXROOM')] and row_text(m,rows[3])=='Listening Room: DSE 1.0'
+assert click(2)==[(0,'Q2POD','SURROUND')] and not m.nodes[rows[3]]['visible']
+assert click(2) and m.nodes[rows[3]]['visible'] and row_text(m,rows[3])=='Listening Room: DSE 1.0'
+passed()
+
+# Saved room, paused Crossfeed and route changes. A failed write keeps the audible selection.
 cfg={'SWAPLR':'1','CROSSFEED':'2','SURROUND':'1','STEREOWIDTH':'9','WIDTHMODE':'1','DYNAMICS':'2'}
 m,rows,texts,*_=settings_page('audioset','scroll_view_playset',cfg,stock_rows=13,sub=PLAY_CHANNELS)
-assert texts()[1:]==['Crossfeed: Paused','Realistic Surround: On','Stereo Width: 140%','Smart Width: On','Dynamics: High','Swap L/R']; passed()
+assert texts()[1:]==['Crossfeed: Paused','Realistic Surround: On','Listening Room','Stereo Width: 140%','Smart Width: On','Dynamics: High','Swap L/R']
+for saved,name in [('0','DSE 1.0'),('1','DSE X'),('2','DSE X'),('-1','DSE X')]:
+    m,rows,texts,*_=settings_page('audioset','scroll_view_playset',dict(cfg,DSEXROOM=saved),stock_rows=13,sub=PLAY_CHANNELS)
+    assert m.nodes[rows[3]]['visible'] and row_text(m,rows[3])=='Listening Room: '+name
+class RoomMachine(MonoMachine):
+    refuse=False
+    def hook(self,u,address,size,unused):
+        if self.refuse and address==syms['write_int_config']:
+            self.returns(-1); return
+        return super().hook(u,address,size,unused)
+m,rows,texts,_,click=settings_page('audioset','scroll_view_playset',cfg,stock_rows=13,sub=PLAY_CHANNELS,cls=RoomMachine)
+m.handlers.pop(syms['mclGetOutputWay'])  # run the stock getter
+effects=(10<<3)|(1<<8)|(2<<9)  # Smart Width 140%, Dynamics High on every output
+for choice,(way,jack,po,bal,line,phones) in enumerate([
+        (1,0,0,0,0,1),(0,0,1,0,0,1),(0,1,0,1,0,1),  # Bluetooth and both jacks
+        (0,0,1,0,1,0),(2,0,1,0,0,0),(0,0,0,0,0,0),(0,0,1,0,0,1),(1,0,0,0,0,1)]):
+    m.word(OUTPUT_WAY,way)
+    for key,value in [('g_headset_output',jack),('g_po_status',po),('g_bal_status',bal),('g_output_way',line)]:
+        m.byte(syms[key],value)
+    assert click(3)==[(choice%2,'Q2POD','DSEXROOM')]
+    assert m.get(m.flag)==effects|((4|((choice%2)<<11)) if phones else 0)
+m.refuse=True
+assert not click(3) and row_text(m,rows[3])=='Listening Room: DSE X' and m.get(m.flag)==effects|4|(1<<11)
+m.refuse=False
+assert click(1) and m.get(m.flag)==effects|2 and not m.nodes[rows[3]]['visible']
+assert click(2) and m.get(m.flag)==effects|4|(1<<11) and m.nodes[rows[3]]['visible']
+passed()
+
 # Folder Root (#49): the row cycles the card's top-level folders, case aside, then the card, saving Q2POD
 # FOLDERROOT each time. Not offered: files, dot-folders, names with an edge space or over 200 bytes (a
 # config.ini line can't keep them). A saved folder gone moves on to the next name after it.
@@ -105,8 +141,9 @@ assert click(0)==[]
 m.nodes[m.slider]['value']=53; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[] and texts()[0]=='Resume Songs: 55 min'
 assert press(m.top,O['EVT_DESTROY'])==[(55,*R)] and texts()[0]=='Resume Songs: 55 min'; passed()
 # Crossfade's row opens it with its switch: Off or XF_MIN..XF_MAX s. Every change is live; the close
-# saves the keys that changed.
-m,rows,texts,icons,click=settings_page('audioset','scroll_view_playset',stock_rows=13)
+# saves the keys that changed. Off hides Smooth Crossfade without clearing its switch.
+m,rows,texts,icons,click=settings_page('audioset','scroll_view_playset',{'XFADESMOOTH':'1'},stock_rows=13)
+assert not m.nodes[rows[1]]['visible']
 m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
 assert click(0)==[] and m.nodes[m.title]['text']=='Crossfade' and m.nodes[m.vol]['text']=='Off'
 X=lambda on,sec: [(on,'Q2POD','XFADE'),(sec,'Q2POD','XFADESEC')]
@@ -114,11 +151,15 @@ X=lambda on,sec: [(on,'Q2POD','XFADE'),(sec,'Q2POD','XFADESEC')]
 # here, so the byte is set as it would set it), and later turns on save nothing more.
 m.byte(O['MCL_GAPLESS'],0)
 m.nodes[m.slider]['value']=7; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[(1,'PLAYSET','GAPLESS')] and m.nodes[m.vol]['text']=='7 s'
+assert m.nodes[rows[1]]['visible'] and switch_image(m,rows[1])=='switch_on'
 assert [c[1] for c in m.calls if c[0]=='mclSetGaplessMode']==[1]; m.byte(O['MCL_GAPLESS'],1)
 m.nodes[m.slider]['value']=9; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[] and press(m.slider,O['EVT_VALUE_CHANGED'])==[]
 assert texts()[0]=='Crossfade: 9 s' and press(m.switch)==[] and m.nodes[m.vol]['text']=='Off'
+assert not m.nodes[rows[1]]['visible']
 assert press(m.add)==[] and turn()==[] and m.nodes[m.vol]['text']=='2 s'  # up from Off is XF_MIN, 1 s
+assert m.nodes[rows[1]]['visible'] and switch_image(m,rows[1])=='switch_on'
 m.nodes[m.slider]['value']=0; assert press(m.slider,O['EVT_VALUE_CHANGING'])==[] and m.nodes[m.vol]['text']=='Off'
+assert not m.nodes[rows[1]]['visible']
 assert press(m.top,O['EVT_DESTROY'])==[(2,'Q2POD','XFADESEC')]  # Off as it opened: only the length is new
 passed()
 # Night Shift (nightshift.c): after Smart Awake on Display; Q2POD NIGHTSHIFT and NIGHTK, 3400K unless a hundred in 2000-5000.
