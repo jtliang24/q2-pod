@@ -66,7 +66,7 @@ static float soft_gain;
 #define AUDIO_DEMUXER 0x8a1230u
 ''' + ''.join(gapless[(s := gapless.index(n)):gapless.index(';\n', s) + 2] for n in ('const unsigned short mp3_rates', 'const unsigned short mp3_kbps')) \
     + cut('unsigned mp3_frame_bytes(', source=gapless) \
-    + cut('void mp3_seek(', 'static int frames_follow(', 'int forced_eof_c(', 'int mixer_volume(').replace('*(const float *)0xafaf44u', '20.0f')
+    + cut('void mp3_seek(', 'static int frames_follow(', 'int forced_eof_c(', 'int mixer_volume(').replace('*(const float *)VOLUME_CURVE_ADDR', '20.0f')
 check = r'''
 #include <assert.h>
 #include <math.h>
