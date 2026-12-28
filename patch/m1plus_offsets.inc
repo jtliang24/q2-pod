@@ -499,12 +499,9 @@ static inline int arc_out(int r, int y) {
  * second; screen-off keys (volume, play/pause, wake) wait at most this much longer. */
 #define SCREEN_OFF_SLEEP_MS 100
 /* Screen off, nothing playing (media_playing) and the DAC already off (check_dacoff_state, about 31
- * s after playback stops; g_dacoff_time -1): the turn idles DARK_IDLE_SLEEP_MS, about 4 turns a
- * second, so a Q2 left dark without Standby stops waking the CPU for nothing. The first key waits
- * at most that; Wake's second press is timed at the screen-off pace. */
-/* 1.9.1's is 1000, its loop_wait ended at once by a key (ringnav_queue_event's loop_wake); the M1 takes no
- * QUEUE_LEAF, so a key waits its idle out: 250 kept. */
-#define DARK_IDLE_SLEEP_MS 250
+ * s after playback stops; g_dacoff_time -1): the turn idles DARK_IDLE_SLEEP_MS, about one turn a
+ * second. A key ends the wait (ringnav_queue_event); Wake's second press is timed at the screen-off pace. */
+#define DARK_IDLE_SLEEP_MS 1000
 /* Stock's player status sync and cover pollers sleep at least this long a turn while ringnav_sleep finds
  * the player dark and quiet (ringnav_dark_usleep; tools/m1plus.py DARK_POLLS). */
 #define DARK_POLL_US 1000000
@@ -681,8 +678,8 @@ static inline int arc_out(int r, int y) {
 #define WHEEL_TICK_UNITS 28
 #define WHEEL_INFO_EVENT 0x20 /* event type: 0x110 key down, 0x114 key up */
 #define WHEEL_INFO_KEY 0x38   /* the event's key (EVENT_KEY) */
-/* main_loop_queue_event (0x65d118) is V2.3's leaf too, its queue_event slot at +0x18; the M1 doesn't take
- * upstream's QUEUE_LEAF (1.6.4: Wheel QS's lift flooded the queue with the touch thread's empty events).
+/* main_loop_queue_event (0x65d118) is V2.3's leaf too, its queue_event slot at +0x18.
+ * QUEUE_LEAF_M1PLUS wakes on keys and drops the touch thread's empty events.
  * main_loop_simple_init (0x698158) stores its 20-entry queue at +0x38; event_queue_send (0x6a8070)
  * uses the same four halfword counters as V1.36. The loop's poster drops the oldest on a full queue. */
 #define LOOP_POST 0x18

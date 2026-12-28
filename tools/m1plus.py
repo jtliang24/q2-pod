@@ -99,6 +99,7 @@ WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0
 # style vtable's get_gradient (+0x18) tail-called. style_get_color's own bal to it returns to
 # STYLE_COLOR_GRADIENT_RET (offsets.inc), which the payload's leaf tells apart.
 GRADIENT_LEAF_M1PLUS = ('style_get_gradient', 0x65e19c, 'ringnav_style_gradient', (0x10800009, 0, 0x8c820000))
+QUEUE_LEAF_M1PLUS = ('main_loop_queue_event', 0x65d118, 'ringnav_queue_event', (0x10800008, 0, 0x8c990018))
 # Hooked bodies whose whole code is checked first: words and their SHA-256. lcd_mem_draw_glyph (raster.c) has no symbol in
 # V2.3; CALL_SITES' GLYPH_DRAW pins the store that puts it in the screen's lcd. The kana loop is V1.39's (build.py check_kana).
 BODIES_M1PLUS = {
@@ -2382,7 +2383,8 @@ def compile_payload(out):  # pragma: no mutate block
     run('clang',*flags,'-c',out/'trampoline.S','-o',out/'trampoline.o')
     leaf_paint = WM_PAINT_LEAF_M1PLUS
     undefined = [f'--undefined={name}' for _, name, _ in active_hooks.values()]
-    undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
+    undefined += [f'--undefined={leaf_paint[2]}', f'--undefined={GRADIENT_LEAF_M1PLUS[2]}', f'--undefined={QUEUE_LEAF_M1PLUS[2]}',
+                  '--undefined=ringnav_audio_extension', '--undefined=ringnav_bootmode', '--undefined=playback_set',
                   '--undefined=ringnav_boot', '--undefined=ringnav_sort_numbers', '--undefined=ringnav_sort_copy', '--undefined=ringnav_sort_file']
     # every call site's payload routine: a jal from stock code is no reference the linker sees
     undefined += [f'--undefined={new}' for words in CALL_SITES['m1plus'].values() for _, _, new in words if isinstance(new, str)]
@@ -2701,7 +2703,7 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
         check(syms[name] == address, f'{name}: callback address mismatch')
         check(pic_gp(patched, address) == M1PLUS_GP, f'{name}: unexpected PIC prologue or GOT base')
         jump(fileoff(patched, address), replacement)
-    for name, address, replacement, words in [WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS]:
+    for name, address, replacement, words in [WM_PAINT_LEAF_M1PLUS, GRADIENT_LEAF_M1PLUS, QUEUE_LEAF_M1PLUS]:
         off = fileoff(patched, address)
         check(syms[name] == address and struct.unpack_from('<III', patched, off) == words, f'{name}: unexpected code')
         jump(off, replacement)

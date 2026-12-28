@@ -263,11 +263,11 @@ void loop_wait(unsigned ms) {
  * second ends it. Here, at the press, so a stalled UI doesn't move it. ponytail: a real turn with
  * two rim presses within WHEEL_ARM_MS in one touch stops until its lift; nothing else ever limits a
  * turn. */
-#if !M1PLUS /* the M1 takes no QUEUE_LEAF: only headset.c's worker ends its idle (loop_wake) */
 int ringnav_queue_event(void *loop, const unsigned *r) {
     int (*post)(void *, const void *) =
         loop ? *(int (**)(void *, const void *))((char *)loop + LOOP_POST) : 0;
     if (!post || !r) return 0x10; /* RET_BAD_PARAMS, as stock */
+#if !M1PLUS
     if (r[0] == EVT_KEY_DOWN && r[EVENT_KEY / 4] == KEY_RETURN && wh_anchor && !wheel_mute) {
         unsigned now = (unsigned)time_now_ms();
         if (!wh_armed || (int)(now - wh_armed_at) >= WHEEL_ARM_MS) {
@@ -279,6 +279,7 @@ int ringnav_queue_event(void *loop, const unsigned *r) {
             wheel_mute = 1;
         }
     }
+#endif
     int ret = r[0] ? post(loop, r) : 0;
     if (r[0] == EVT_KEY_DOWN || r[0] == EVT_KEY_UP ||
         (g_backlight_status && r[0] >= EVT_POINTER_FIRST && r[0] <= EVT_POINTER_ABORT))
@@ -286,6 +287,7 @@ int ringnav_queue_event(void *loop, const unsigned *r) {
     return ret;
 }
 
+#if !M1PLUS
 volatile int wheel_raw __attribute__((section(".scratch")));
 static int wh_raw __attribute__((section(".scratch")));
 volatile int wheel_travel __attribute__((section(".scratch")));

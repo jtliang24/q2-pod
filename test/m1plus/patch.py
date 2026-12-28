@@ -29018,6 +29018,20 @@ if is_m1plus:
 inp_hook=HOOKS['window_manager_dispatch_input_event'][0]
 m=PowerMachine()
 m.byte(syms['g_backlight_status'],0); assert m.pass_(1)[1]==[O['SCREEN_OFF_SLEEP_MS']] and not m.writes and not m.opens; passed()
+if is_m1plus:
+    m=PowerMachine(); m.handlers.pop(syms['mclGetPlayStatus'],None)
+    m.byte(syms['g_backlight_status'],0); m.word(syms['g_dacoff_time'],0xffffffff)
+    m.play=(20,100)
+    for tap,delay in ((0,1000),(1,250)):
+        m.byte(syms['doublewake_flag'],tap)
+        for status in (3,2):
+            m.word(PLAY_STATUS,status)
+            assert m.pass_(1)[1]==[delay],(status,tap,m.calls); passed()
+        m.play=(92,100)
+        assert m.pass_(1)[1]==[100]; passed()
+        m.play=(20,100)
+    m.call(address=payload_syms['loop_wake'],args=(0,0,0,0),gap=0)
+    assert m.pass_(1)[1]==[] and m.pass_(1)[1]==[250]; passed()
 # Dark with nothing playing and the DAC off (check_dacoff_state's -1), a pass idles DARK_IDLE_SLEEP_MS,
 # Low power or not; playing, a DAC still counting, or a Wake press that may get its second, SCREEN_OFF_SLEEP_MS.
 for config in ({},{'LOWPOWER':'1'}):

@@ -56,7 +56,7 @@ to its [progress](m1plus-progress.md) section.
 | Now Playing's forced update on a title change | 1.9.1 | `65a74b38`, `0382e009` | Planned. Reproduce a stale title first, and close this if there is none: the M1's own Now Playing page writes its labels (`np_write`) |
 | A card theme's widget rules on Now Playing and the lock screen | 1.9.1, 2.0.9 | `card_theme.c`, `card_rules.c` (`e89cec82`), 2.0.9's `align`, `volume beside` and `volume font 0` (`725b5f14`, `37c634a8`) | Planned. With the Theme Store. A card theme's widget rules leave the M1's Now Playing and lock screen alone (`89057ed2`). Its accent, page colour, battery style and Home rows still apply |
 | Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork | 1.9.1 | `eaac85b0`, `fbebee75` | Ported; device check pending. Display's Cover Flow page has the three switches. Log Failed Artwork lists covers whose making was stopped, not ones refused for their size. To check, turn each by knob and touch, restart, and reopen Cover Flow with an album or a song held twice |
-| A key ending the dark idle | 1.9.1 | `DARK_IDLE_SLEEP_MS` 1000 (`e39f9287`) | Planned. Hook `main_loop_queue_event` (`0x65d118`). The M1 has no `QUEUE_LEAF`, and keeps 250 ms |
+| A key ending the dark idle | 1.9.1 | `DARK_IDLE_SLEEP_MS` 1000 (`e39f9287`) | Ported; device check pending. Check keys mid-track and stopped, and Double Tap Wake with its 250 ms cap |
 | Build only: stock-call stubs, and zeroing `.pdr` in stock's other binaries | 1.9.1 | the stubs `99d35f4f`, `cf1e0a9c`; `.pdr` zeroing `2eb4894b` | Unplanned until rootfs space is short: the M1 zeroes the demo's `.pdr` alone and has 1.4 MB of rootfs above the floor. Portable, with its test changes |
 | Now Playing's update resting while the screen is off | 1.9.2 | `NP_TICK` (V1.36 `0x53d840`), `ringnav_np_tick` (`0cf5606d`) | Planned. V2.3's twin is its 500 ms player timer (`0x53eb48`), whose `bal show_player_face` (`0x53d6b4`) at `0x53ebfc` passes no force. To settle first: which of V2.3's flags its update consumes (`autochange_refresh`, `parsecover_finishflag`, `albumcover_finishflag`). The M1's `np_update_poll`, which runs the owed update, returns at once (`m1plus_np_view.c`) |
 | A volume change saved once it settles | 1.9.2 | `volume_save_flush`, `ringnav_write_config` (`c3e00665`) | Ported; device check pending. The jacks' level and Bluetooth's are each written 3 s after their last change, and at once at a power-off, a restart, an update or Standby. A crash, the watchdog's restart or a sudden power loss within the 3 s keeps the level from before. To check, change the level and power off within 3 s, on a jack and on Bluetooth, and go into Standby and back |
@@ -191,7 +191,7 @@ long count.
 
 Ported in round 1 and passed on the device ([progress section 90](m1plus-progress.md#90-unported-round-1-nov-14)):
 playlist allocation and deletion, an .lrc's UTF-8 test, the stale press backstop (`stale_heal`; `stale_note`,
-`LOOP_PRESSED`, `QUEUE_LEAF` and `WHEEL_LOG_HOOK` stay the Q2's), long multi-value genres, and the player's
+`LOOP_PRESSED` and `WHEEL_LOG_HOOK` stay the Q2's), long multi-value genres, and the player's
 `MEDIA_INFO_NULL` and `FLAC_META_EOF`.
 
 Ported and passed on the device earlier:

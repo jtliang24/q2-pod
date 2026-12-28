@@ -899,6 +899,28 @@ m=PlaybackMachine(); m.u.mem_map(0x1200000,0x1000000); q=m.get(syms['mcl_pdeqpla
 m.deqs[q][1]=[m.song('t')]*65537; before=m.allocations
 assert m.fn('playback_set',0,1)==0 and m.allocations==before and m.fn('playback_successor',1)==-1; checks+=1
 
+if is_m1plus:
+    # The input threads post through the patched leaf. The wake must follow the post.
+    m=PlaybackMachine(); loop,r=m.alloc(0x60),m.alloc(0x30)
+    slot=0x1000610
+    m.handlers.pop(syms['main_loop_queue_event'],None)
+    m.word(loop+O['LOOP_POST'],0)
+    m.handlers[slot]='one:post'; m.handlers[ps['loop_futex']]='stock_loop_futex'
+    def queue_event(kind,lit=0):
+        m.word(r,kind); m.byte(syms['g_backlight_status'],lit)
+        return m.call(address=syms['main_loop_queue_event'],args=(loop,r,0,0),gap=0)
+    assert queue_event(0x10f)==0x10 and not m.calls  # no slot
+    m.word(loop+O['LOOP_POST'],slot)
+    for args in ((0,r),(loop,0)):
+        assert m.call(address=syms['main_loop_queue_event'],args=args+(0,0),gap=0)==0x10 and not m.calls
+    assert queue_event(0)==0 and not m.calls
+    for kind,lit,wake in ((0x10f,0,1),(0x113,0,1),(0xff,1,1),(0xff,0,0),(0x1000,1,0)):
+        assert queue_event(kind,lit)==1
+        assert [c[0] for c in m.calls]==['one:post']+['stock_loop_futex']*wake, m.calls
+        assert m.calls[0][1:3]==(loop,r)
+        if wake: assert m.calls[1][2:]==(129,1)
+    checks+=1
+
 # Q2 only: the touch wheel's ticks (WHEEL_TS_READ); V2.3's touchscreen must keep stock ts_read.
 if not is_m1plus:
     # The wheel's ticks (wheel_sample): one per WHEEL_TICK_UNITS of travel, the rest carried; a reversal
