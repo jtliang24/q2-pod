@@ -3476,6 +3476,13 @@ int addon_open_app(const char *id) {
     }
     return -1;
 }
+#if M1PLUS
+/* The app's slot, on the card or not; -1 for one no read has found (source_open_current) */
+int addon_slot_of(const char *id) {
+    app_t *a = found(id);
+    return a ? (int)(a - ap.a) : -1;
+}
+#endif
 const char *addon_name_of(const char *id) {
     if (!ap.n) slots_read();
     app_t *a = found(id);

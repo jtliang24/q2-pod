@@ -269,6 +269,9 @@ int stations_play(const char *path, const char *id, const char *name) {
 }
 
 int station_status(void) { return stn.active ? (stn.pid || stn.wait ? 2 : 3) : 0; }
+#if M1PLUS
+const char *station_app(void) { return stn.id; } /* the app whose list plays */
+#endif
 unsigned station_session(void) { return stn.serial; }
 void station_set_playing(int playing) {
     if (!stn.active) return;

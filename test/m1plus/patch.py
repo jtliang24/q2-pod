@@ -22533,6 +22533,12 @@ for origin in ('sysset_page','home_page'):
     owner_page(source_owner(),'sourcenp_page',origin); passed()
 # Paused still owns it: F13's case.
 owner_page(source_owner('paused'),'sourcenp_page'); passed()
+# A station too, playing or stopped, whatever source or song was before it (V0NQm: the last stopped song's page opened).
+for stopped in (False,True):
+    m=NetMachine(); m.top=m.node('window','home_page'); m.forked=4343; m.waited=4343; m.files['/tmp/q2-tuner.stations']=bytearray(STATIONS)
+    assert m.call(address=payload_syms['stations_play'],args=(m.string('/tmp/q2-tuner.stations'),m.string('tuner'),m.string('Tuner'),0),gap=0,count=5_000_000)==1
+    if stopped: assert m.key(O['KEY_PLAY'])==11
+    page=owner_page(m,'sourcenp_page','home_page'); m.advance(500); assert m.labels(page)[1]=='Three',m.labels(page); passed()
 # A source's side buttons on a screen turned 180 degrees: V2.3 exchanges the two, and so does what is sent to the app.
 for rotate,sent in ((0,['n','b']),(1,['b','n'])):
     m=source_owner(); m.top=m.node('window','sysset_page'); hold_return(m); m.byte(syms['g_rotate_mode'],rotate); got=[]  # on its page neither is Back

@@ -19,6 +19,8 @@ void m1_rate_close(
  * `quick` is static) */
 int source_page(widget_t *top), source_empty(widget_t *top);
 int source_open_current(void);
+const char *station_app(void);     /* station.c */
+int addon_slot_of(const char *id); /* addon.c */
 int knob_gate(void); /* m1plus_nav_back.c: Knob: Navigation, where ringnav may navigate */
 int quick_knob_key(unsigned key, int boot_guard); /* m1plus_nav_knob.inc's call */
 void scan_dialog_open(widget_t *win);             /* m1plus_nav_scan.c */

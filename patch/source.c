@@ -474,6 +474,11 @@ int source_page(widget_t *top) { return top && top == ui.n.page; }
 int source_empty(widget_t *top) { return source_page(top) && !source_has_track(); }
 
 int source_open_current(void) {
+    if (station_status()) { /* the station has the keys, whatever source was before it */
+        const char *id = station_app();
+        source_open(addon_slot_of(id), addon_name_of(id));
+        return 1;
+    }
     if (!source_status()) return 0;
     source_open(src.slot - 1, addon_name_of(src.id));
     return 1;
