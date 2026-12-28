@@ -63,8 +63,11 @@ void album_order_pick(int sort, void *r) {
     int i = 0;
     while (orders[i] != sort) ++i;
     if (orders[i] == album_order()) return;
+    if (write_int_config(i, "Q2POD", "ALBUMSORT")) {
+        toast(tr("Could not save setting"));
+        return;
+    }
     at_read = i + 1;
-    write_int_config(i, "Q2POD", "ALBUMSORT");
     held = I(r, REC_ID);
 #if M1PLUS /* V2.3's page loads again on its return only if asked to (0x526268) */
     g_delete_flag = 1;
