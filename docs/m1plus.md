@@ -408,6 +408,9 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
 - `system.c`, `ringnav_shutdown_time`: V2.3's modes 1 to 4 are the Q2's, and its `config_init` takes the added ones
   at `SHUTDOWN_KEEP` (`0x4e64c0`). V2.3's Power page has its four times in its asset, so `ringnav_powermanager`
   (`patch/m1plus_nav_power.c`) adds the other six as rows, which V2.3's own routine (`0x4a9d04`) marks and saves.
+- `albumskip.c`: V2.3's search is `search_page` and its queue `playqueue_dialog`, whose `queue_table_client` counts
+  its rows once, as the Q2's does. Go to Album opens `albuminfo_page` on a record it puts in the showlist
+  (`patch/m1plus_nav_goto.c`), so that open keeps no order (`m1_order_class`).
 - `photos.c`, `moved`: V2.1's `slide_menu` has no spacer and steps by its height, so on M1 Plus the viewer
   takes the touch (`swiped`) and the paint spaces the photos a screen apart.
 - `radio.c`, `dac_take`: V2.1's `set_outputchannel` takes a third argument, which V1.32's lacks. On the output

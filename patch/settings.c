@@ -382,9 +382,9 @@ static const struct {
              { &sr_setting, "SAMPLERATE" },
 #if M1PLUS
              { &st.crossfeed, "CROSSFEED" },
-             { 0, 0 },               /* Split Artists */
-             { 0, 0 },               /* Split Genres */
-             { 0, 0 },               /* Album Skip */
+             { 0, 0 }, /* Split Artists */
+             { 0, 0 }, /* Split Genres */
+             { &st.album_skip, "ALBUMSKIP" },
              { 0, 0 },               /* Disc Headings */
              { 0, 0 },               /* 24-Hour */
              { &bt_auto, "BTAUTO" }, /* Auto Reconnect: headset_bt_autolink reads it */

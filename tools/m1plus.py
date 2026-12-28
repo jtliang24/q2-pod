@@ -1386,7 +1386,7 @@ M1PLUS_NAV_STANDINS = {
 }
 # No V2.3 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
-    'album_header.c', 'albumskip.c', 'btmeta.c', 'cover_blur.c', 'discs.c', 'lastfm_link.c',
+    'album_header.c', 'btmeta.c', 'cover_blur.c', 'discs.c', 'lastfm_link.c',
     'tag_split.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {

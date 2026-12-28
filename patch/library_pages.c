@@ -24,7 +24,11 @@ void album_open(void *r) {
 }
 int ringnav_album_detail(int cls, void *r) {
     album_open(cls == CLASS_ALBUMS ? r : 0);
-    if (!M1PLUS) albumskip_browsed(cls, P(p_deque_showlist, 0), r);
+#if M1PLUS
+    albumskip_browsed(m1_order_class(cls), P(p_deque_showlist, 0), r);
+#else
+    albumskip_browsed(cls, P(p_deque_showlist, 0), r);
+#endif
     return stock_detail_trampoline(cls, r);
 }
 /* The opened album, when the classinfo 0xff10 loads is still its name and artist. */

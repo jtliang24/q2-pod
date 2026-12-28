@@ -1106,9 +1106,7 @@ int ringnav_load(void *q, int at, int type) {
     /* After Shuffle Songs, before stock loads; ringnav_mode's playback_clear ends its shuffle. */
     if (unshuffle && !s.restoring) config_playmode(playback_unshuffle(), 1);
     int result = move ? load_restore(q, at, type) : stock_load_trampoline(q, at, type);
-#if !M1PLUS
     albumskip_loaded(queue(), type);
-#endif
     heard.n = heard.ahead = back_to = 0;
     queue_force(s.restoring == RESTORE_HOME_LOAD && !s.active && s.npend ? (int)s.pend[0] : -1);
     if (s.restoring == RESTORE_HOME_LOAD)
@@ -1227,9 +1225,7 @@ static int next_song(int automatic) {
         }
         if (list_end()) {
             close_preload();
-#if !M1PLUS
             if (automatic && albumskip_next()) return mclStartPlayer(); /* Album Skip */
-#endif
             mclStop();
             return -1;
         }
@@ -1239,11 +1235,9 @@ static int next_song(int automatic) {
     int next = playback_successor(automatic);
     if (next < 0) {
         close_preload();
-#if !M1PLUS
         /* Album Skip, with shuffle and repeat set back to Off: List Play */
         if (automatic && !s.shuffle && s.repeat == 2 && list_end() && albumskip_next())
             return mclStartPlayer();
-#endif
         mclStop();
         return -1;
     }

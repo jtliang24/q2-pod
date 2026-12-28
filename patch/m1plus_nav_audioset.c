@@ -64,6 +64,7 @@ static void audioset_rows(void *win, int sub) {
     } else if (sub == PLAY_RESUME) {
         resume_row(list_row_into(view, ICON_MEMPLAY, xfade_open, (void *)2)); /* crossfade.c */
         if (n) widget_restack(widget_get_child(view, n), 1); /* after Memory Playback */
+        pod_row(view, POD_ALBUM_SKIP, ICON_FOLDERJUMP);      /* after Folder Skip */
     } else if (sub == PLAY_VOLUME) {
         pod_row(view, POD_NIGHT_LISTENING, "pset_replaygain");
     } else if (sub == PLAY_CHANNELS) {

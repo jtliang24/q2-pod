@@ -26100,7 +26100,7 @@ PSET_ICONS=('pset_gain','pset_filter','pset_eq','pset_playmode','pset_maxvol','p
             'pset_memplay','pset_gapless','pset_replaygain','pset_digital','pset_balance','pset_covermode','playset_foldercover','pset_jumpfolder')
 # M1 Plus: Playback's pages by group (m1plus_nav_audioset.c, upstream 2.0.7's by role): V2.3's rows by icon, ours by text
 PLAYBACK_PAGES=(('pset_playmode','pset_eq','pset_gapless','Crossfade: Off','Resume & Skip','Volume','Channels','Audio Output','Library & Folders'),
-                ('pset_memplay','Resume Songs: 30 min','pset_jumpfolder'),
+                ('pset_memplay','Resume Songs: 30 min','pset_jumpfolder','Album Skip'),
                 ('pset_maxvol','pset_bootvol','pset_gain','pset_replaygain','Night Listening: Off'),
                 ('pset_balance','Mono Audio: Off','Crossfeed: Off','Stereo Width: 100%','Smart Width: Off','Dynamics: Off','Swap L/R'),
                 ('pset_filter','pset_dsdoutput','pset_usbaudiovol','pset_digital','MQA'),
