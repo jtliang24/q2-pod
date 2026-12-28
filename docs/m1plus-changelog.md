@@ -23,8 +23,9 @@ Upstream's changes are in that file.
   - DLNA: the player could crash on a play, pause or play mode change after Wi-Fi dropped and came back.
   - DLNA, AirPlay and HiFi: a cover that can't be downloaded shows the disc picture, not another album's art. DLNA covers can have addresses of up to 1,023 characters.
   - Cover Flow: an album without a cover shows the disc picture, not plain grey.
-  - **Screen Rotate**: with the screen upside down, the knob moves lists and scrubs the right way, and the back arrow, the status bar's play button, touch and hold, and a press outside a menu act where you touch.
-  - Update Local Music: the knob's press closes the dialog once the scan has finished, as does Previous with **Knob: Navigation**. Keys pressed at that moment no longer turn the screen off or skip a song.
+  - **Screen Rotate**: with the screen upside down, the knob moves lists and scrubs the right way, and the back arrow, the status bar's play button, touch and hold, and a press outside a menu act where you touch. The side buttons are the right way round in card apps that play their own sound, such as SomaFM and Internet Radio, on the App Store's and Search's tabs and in time fields.
+  - Update Local Music: the knob's press closes the dialog once the scan has finished, as does Previous with **Knob: Navigation**. Keys pressed at that moment no longer turn the screen off, skip a song or change the volume. While it scans, Previous with **Knob: Navigation** cancels the scan, as **Cancel** does, instead of playing a song.
+  - Card apps: with a station playing, Home's **Now Playing** and holding **Previous** open the station, not the last song.
 - **2.0.8-m1.1**:
   - Q2 Pod 2.0.8 for the Shanling M1 Plus, based on stock firmware V2.3. Upstream's changes since 2.0.5 that run on the M1 Plus, and the M1 Plus's own fixes, are below; Q2 Pod's own changelog has the rest.
   - **Before updating**, back up your card, including hidden files, if you might go back to 2.0.5-m1.1 or older. Q2 Pod moves artwork, App Store records, ratings and compatible apps into the card's hidden `.q2` folder, and older versions look in the old places. If you use **Vault**, install [Vault v0.5](https://github.com/js-surya/q2-vault/releases/tag/q2-v0.5) or later first to keep your saved logins.
