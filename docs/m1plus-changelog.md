@@ -21,7 +21,7 @@ Upstream's changes are in that file.
   - Card apps that follow Bluetooth start and stop with it. **Devices** is one, but it drives the Q2's wheel and buttons, so on the M1 Plus it only partly works.
   - Scrobbling: a secrets app such as **Vault** can keep your logins, and **Remove** takes them off the card once it holds them. If you go back to an older version after **Remove**, type the logins back into `scrobble.ini` first.
   - DLNA: the player could crash on a play, pause or play mode change after Wi-Fi dropped and came back.
-  - DLNA, AirPlay and HiFi: a cover that can't be downloaded shows the disc picture, not another album's art. DLNA covers can have addresses of up to 1,023 characters.
+  - DLNA, AirPlay and HiFi: a cover that can't be downloaded shows the disc picture, not another album's art. DLNA covers can have addresses of up to 1,023 characters, so BubbleUPnP's show.
   - Cover Flow: an album without a cover shows the disc picture, not plain grey.
   - **Screen Rotate**: with the screen upside down, the knob moves lists and scrubs the right way, and the back arrow, the status bar's play button, touch and hold, and a press outside a menu act where you touch. The side buttons are the right way round in card apps that play their own sound, such as SomaFM and Internet Radio, on the App Store's and Search's tabs and in time fields.
   - Update Local Music: the knob's press closes the dialog once the scan has finished, as does Previous with **Knob: Navigation**. Keys pressed at that moment no longer turn the screen off, skip a song or change the volume. While it scans, Previous with **Knob: Navigation** cancels the scan, as **Cancel** does, instead of playing a song.

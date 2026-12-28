@@ -8846,5 +8846,27 @@ Podcasts was right on V0MXm, so the other apps are to be tried first.
 
 V0NQm (`work/sync/r4b`, `update.bin` sha256 `4d733b12…`) passes all 26 M1 gates, `patch` with 3,265 scenarios. Two failed in the first run. The
 host Tidal check in `q2compare` lacked a stand-in for the lyrics load (`e8d678b9`, test only). `media` caught Pull to search mid-gesture and passes
-on the same build in three more runs. The Q2's `update.tar` is byte-identical to 2.1.1's (`745e7af786e2`). The payload is 1,096,520 bytes. It has not
-been on a device.
+on the same build in three more runs. The Q2's `update.tar` is byte-identical to 2.1.1's (`745e7af786e2`). The payload is 1,096,520 bytes.
+
+### Device passes: V0NQm and V0NZm, Dec 27-28
+
+V0NQm, over q2remote and by hand, with Bandcamp, Internet Radio and SomaFM. These passed: the back arrow after an app's Cover Flow, in both Knob
+modes; a streamed song's lyrics; the EQ's Frequency and Q and the Rename box; a station's heart, in Light Mode too; an app's last row with a cover;
+the picture for a missing cover; DLNA covers from BubbleUPnP; the knob and touch at 180°. K was real, B was only partly fixed, and two more came up:
+
+| Finding | Commit | Cause and fix |
+|---|---|---|
+| Keys in the last second of a scan's dialog still acted | `4945b1f0` | V2.3 gives a key press no time (`input_thread_run`, `0x63c070`), so the guard's comparison never matched. `scan_gone` marks the keys waiting in the main loop's queue as the dialog closes, and a key still held is dropped at its release |
+| Previous during a scan, with **Knob: Navigation**, played the song before | `a4956535` | The guard began at the scan's end. Back now sets V2.3's `SCAN_STOP`, as **Cancel** does |
+| K: side buttons exchanged at 180° in SomaFM and Internet Radio | `509366ed` | `side_key` turns them before `media_key` and `priority_key`, so the App Store's and Search's tabs and the time fields follow too |
+| Home's **Now Playing** and a held Previous opened the last song while a station played | `0e8372d9` | `source_open_current` asked only for a source's own status. It now opens the station's page |
+
+After **⋯** on an app's song, Now Playing's back arrow goes to Streaming, not the app's list. That is by design ([internals](internals.md#card-apps)).
+
+V0NZm (`work/sync/r4c`, `update.bin` sha256 `20f25ac8…`) passes all 26 M1 gates, `patch` with 3,272 scenarios and `media` on a run by itself. The Q2's
+`update.tar` is still byte-identical to 2.1.1's. On the device all four fixes pass: Centre, Previous, Next, Play/Pause and the knob 0.7 to 0.95
+seconds after a scan's end do nothing and work afterwards; Previous stops a running scan; the station's page opens from Home, a held Previous and a
+held back arrow; and, by hand at 180°, the side buttons are right in Now Playing and in the apps' own players.
+
+Not run: the card pulled during a scan, importing an older settings backup, a card app's filled box, a cover arriving after the disc picture, and an
+app following Bluetooth through a standby. The last needs Auto-standby, which its own prompt warns may leave the M1 Plus unresponsive.
