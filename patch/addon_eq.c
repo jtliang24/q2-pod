@@ -162,7 +162,7 @@ void addon_eq_poll(int slot, const char *id) {
     }
     char *body = raw + 2 + k;
     const char *bad = 0;
-    int on = is(body, "on"), get = is(body, "get"), dsp = !strncmp(body, "dsp ", 4);
+    int on = is(body, "on"), get = is(body, "get"), dsp = !M1PLUS && !strncmp(body, "dsp ", 4);
     peq_preset p;
     peq_error e = { 0, 0 };
     if (dsp)

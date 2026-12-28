@@ -1359,11 +1359,12 @@ M1PLUS_NAV_STANDINS = {
     'smart_wifi.c': 'm1plus_smart_wifi.c',  # Smart Wi-Fi (1.7.3): the radio as the user left it
     'setup.c': 'm1plus_setup.c',  # first-run Setup (2.0.0): it never opens
     'sound_panel.c': 'm1plus_sound_panel.c',  # Centre + Return's DSP Panel (2.1.0): it never opens
+    'glass.c': 'm1plus_glass.c',  # card themes' glass, cover_blur.c's backgrounds and album_header.c (2.1.2): never on
     'startup_pick.c': 'm1plus_startup_pick.c',  # Startup Screen (2.0.0): no row, no GIF at boot
 }
 # No V2.3 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
-    'albumskip.c', 'btmeta.c', 'discs.c', 'lastfm_link.c',
+    'album_header.c', 'albumskip.c', 'btmeta.c', 'cover_blur.c', 'discs.c', 'lastfm_link.c',
     'tag_split.c', 'wifi_name.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
@@ -1751,6 +1752,7 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     # set-nexturl sets the first at 0x42d400 (Q2 0x42d380)
     'next_flag': 0xb1206c,
     'stop_flag': 0xb12070,
+    'seeked': 0xb11f60,  # seek's own mark (0x42b0a4), which stock never reads; V1.39's less 0x240
     'av_dict_set': 0x6eb874,
     'av_dict_free': 0x6ebd2c,
     'rg_export': 0x539894,
@@ -1853,6 +1855,10 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
                     (0x428830, 0x4504004d, 0x10400026),   # beqz $v0, 0x4288cc (delay slot already nop)
                     (0x428838, 0x8c500004, 0x10000064),   # b 0x4289cc
                     (0x42883c, 0x12000023, 0)),
+    # peq.py's VOLUME_FLOAT, PCM16 and PCM16_SCALE: V1.39's words 0x30 on, lrintf at V2.3's PLT stub
+    'volume_float': (0x45ca54, 0x10600009, 0x10000009),   # beqz $v1, 0x45ca7c -> b
+    'pcm16': (0x4521d0, 0x0c2b720c, 's16'),               # jal lrintf
+    'pcm16_scale': (0x4521d4, 0x46146302, 0),             # mul.s $f12, $f12, $f20
     # The addresses mixer_volume reads, as its macros (PLAYER_MACROS): the af_info descriptors V1.39's less 0x220
     'af_volume': 0x899740, 'af_format': 0x895280, 'af_dummy': 0x894f80, 'af_remove': 0x44c634,
     'volume_curve': 0xafad04,  # 20.0f
@@ -1860,6 +1866,7 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
     # instance's play and uninit to rs_play and rs_uninit, which call stock's (the addresses open stores) and swr_free
     'rs_open_slot': (0x8a58f4, 0x4ad3f0, 'rs_open'),
     'stock_rs_open': 0x4ad3f0, 'stock_rs_play': 0x4ad48c, 'stock_rs_uninit': 0x4ad664, 'swr_free': 0x41e330,
+    'swr_init': 0x41e38c,  # V1.39's, the routine after swr_free and swr_close
     # The addresses the output hooks read, as their macros (PLAYER_MACROS): V1.39's less 0x240, as V2.3's RW segment
     'output_way': 0xb12054,   # V1.32's 0xb10e54 (V2.1's stop flag there)
     'alsa_pcm': 0xb22740,     # V1.32's 0xb115a8
@@ -1923,6 +1930,8 @@ PLAYER_PROFILE: dict[str, Any] = {  # heterogeneous audited words, word groups a
                      (0x4ad3f4, 0x24050048),  # lavcresample's open: calloc(1, 0x48), the lavc_resample peq_player.c asserts
                      (0x4ad430, 0x2463d664), (0x4ad438, 0xae030008),  # addiu $v1, -0x299c: uninit, stored at af + 8
                      (0x4ad440, 0x2463d48c), (0x4ad44c, 0xae03000c),  # addiu $v1, -0x2b74: play, stored at af + 0xc
+                     (0x42b09c, 0xafb20020), (0x42b0a4, 0xac431f60, 'seeked'),  # seek's sw $v1, 0x1f60($v0)
+                     (0x41e384, 0x0810788b), (0x41e38c, 0x27bdf798),  # swr_close's jump; swr_init's frame
                      (0x4ad6a0, 0x0c1078cc))  # uninit's jal swr_free
 }
 # peq_player.c's address macros (V1.32's values by default) and the PLAYER_PROFILE keys the M1 sets them from.
@@ -1953,7 +1962,8 @@ PLAYER_MACROS = (
     ('PREV_RATE_ADDR', 'prev_rate'), ('PREV_CHANNELS_ADDR', 'prev_channels'), ('MQA_MODE_ADDR', 'mqa_mode'),
     ('MQA_WIDTH_ADDR', 'mqa_width'), ('SEEK_PENDING_ADDR', 'seek_pending'),
     ('STOCK_RS_OPEN_ADDR', 'stock_rs_open'), ('STOCK_RS_PLAY_ADDR', 'stock_rs_play'),
-    ('STOCK_RS_UNINIT_ADDR', 'stock_rs_uninit'), ('SWR_FREE_ADDR', 'swr_free'),
+    ('STOCK_RS_UNINIT_ADDR', 'stock_rs_uninit'), ('SWR_FREE_ADDR', 'swr_free'), ('SWR_INIT_ADDR', 'swr_init'),
+    ('SEEKED_ADDR', 'seeked'),
     ('AF_VOLUME_ADDR', 'af_volume'), ('AF_FORMAT_ADDR', 'af_format'), ('AF_DUMMY_ADDR', 'af_dummy'),
     ('AF_REMOVE_ADDR', 'af_remove'), ('VOLUME_CURVE_ADDR', 'volume_curve'))
 # peq_player.c's PLT stub macros and the symbols PLAYER_PROFILE['plt'] holds them by
@@ -2148,6 +2158,7 @@ def patch_player(raw, out):  # pragma: no mutate block
         hi, lo = struct.unpack_from('<II', raw, fileoff(raw, stub))
         check(hi >> 16 == 0x3c0f and lo >> 16 == 0x8df9 and slots.get(((hi & 0xffff) << 16) + ((lo & 0xffff) ^ 0x8000) - 0x8000) == name,
               f'hciplayer 0x{stub:x}: not the {name} PLT stub')
+    check(prof['pcm16_scale'][0] == prof['pcm16'][0] + 4, '16-bit output')
     ao_slot, ao_init_stock, _ = prof['ao_init_slot']
     check(prof['ao_uninit_slot'][0] == ao_slot + 4 and (ao_init_stock, prof['ao_uninit_slot'][1]) == (prof['stock_ao_init'], prof['stock_ao_uninit']),
           'ao_alsa descriptor')
@@ -2184,7 +2195,7 @@ def patch_player(raw, out):  # pragma: no mutate block
              prof['preload_taken'], prof['flac_gate'],
              prof['seek_nosync'], *(prof[k] for k in ('mp3_alloc', 'mp3_filter', 'mp3_read', 'mp3_fill', 'mp3_close')),
              prof['pause_wait'], prof['cmd_done'], prof['idle_wait'], *prof['dac_release'], prof['ao_init_slot'],
-             prof['ao_uninit_slot'], prof['rs_open_slot'], prof['mixer_volume'])
+             prof['ao_uninit_slot'], prof['rs_open_slot'], prof['mixer_volume'], prof['pcm16'])
     def link(where, defines=()):
         """Compile and link the payload in where; its bytes."""
         where.mkdir(exist_ok=True)
@@ -2217,6 +2228,10 @@ def patch_player(raw, out):  # pragma: no mutate block
     patch_site('mixer_volume', jal(ps['mixer_volume']), 'Software volume')
     for address, stock, patched in prof['mixer_words']:
         patch_word(data, address, stock, patched, 'Software volume')
+    patch_site('pcm16', jal(ps['s16']), '16-bit output')
+    for name in ('volume_float', 'pcm16_scale'):
+        address, stock, patched = prof[name]
+        patch_word(data, address, stock, patched, 'Float volume and 16-bit output')
     patch_site('ao_init_slot', ps['ao_init'], 'Output init slot')
     patch_site('ao_uninit_slot', ps['ao_uninit'], 'Output uninit slot')
     patch_site('rs_open_slot', ps['rs_open'], 'Resampler open slot')

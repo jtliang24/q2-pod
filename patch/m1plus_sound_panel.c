@@ -7,4 +7,5 @@ int sound_panel_key(widget_t *top, unsigned key) { return 0; }
 int sound_panel_page(widget_t *top) { return 0; }
 int sound_panel_hold(void) { return 0; }
 void sound_panel_poll(void) {}
+void sound_panel_changed(void) {}
 void sound_panel_paint(canvas_t *canvas) {}

@@ -17,10 +17,10 @@
 #define HOME_ART_X HOME_SPLIT_W
 #define HOME_PW (375 - HOME_SPLIT_W)
 #define HOME_PH client_h()
+#endif
 #define HOME_COVER 128
 #define HOME_COVER_X ((HOME_PW - HOME_COVER) / 2)
 #define HOME_COVER_Y ((320 - HOME_COVER - 60) / 2) /* cover and two lines, centred */
-#endif
 /* iPod Home (docs/ipod.md): the playing track's art beside the list. */
 static struct {
     widget_t *win, *art, *list, *sets; /* sets: the Settings list, in the list's place while open */
@@ -231,6 +231,10 @@ static int home_drift(const void *unused) {
     return 8; /* RET_REPEAT */
 }
 
+/* Full Cover uses Split's usual pan. Glass otherwise keeps the square even without Blur. */
+static int glass_cover(void) { return card_theme_glass() && !pod_value(POD_FULL_COVER); }
+static int blurred_cover(void) { return pod_value(POD_BLUR) && !pod_value(POD_FULL_COVER); }
+
 #if M1PLUS
 /* The M1's Split shows the whole cover: a w x h image's size inside the panel at its proportions
  * (at least a pixel); unknown sizes fill it. */
@@ -249,10 +253,6 @@ static void home_fit(unsigned w, unsigned h, int *fw, int *fh) {
 /* and its backdrop's: the size just covering the panel, the Q2's home_fit */
 static void home_backdrop(unsigned w, unsigned h, int *fw, int *fh) {
 #else
-/* Full Cover uses Split's usual pan. Glass otherwise keeps the square even without Blur. */
-static int glass_cover(void) { return card_theme_glass() && !pod_value(POD_FULL_COVER); }
-static int blurred_cover(void) { return pod_value(POD_BLUR) && !pod_value(POD_FULL_COVER); }
-
 /* Fit the panel or its foreground square at the image's proportions. */
 static void home_fit(unsigned w, unsigned h, int *fw, int *fh) {
 #endif

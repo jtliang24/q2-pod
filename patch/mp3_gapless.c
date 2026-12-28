@@ -311,7 +311,7 @@ void *mp3_private_alloc(unsigned size) {
 
 void lavf_trim(void *d, void *sh, af_data *data);
 #ifndef SEEKED_ADDR
-#define SEEKED_ADDR 0xb121a0u
+#define SEEKED_ADDR 0xb121a0
 #endif
 #define SEEKED (*(volatile int *)SEEKED_ADDR) /* seek sets it (0x42b0a4), stock never reads it */
 int sought;

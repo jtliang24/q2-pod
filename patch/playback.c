@@ -1664,6 +1664,8 @@ void m1_delete_playing(void *r, int remove) {
 /* Marks a saved playlist number as one a playlist's queue kept: earlier releases wrote a song's
  * disc number over it (tags.c card_tags), so a queue file without the mark names no playlist. */
 #define PLAYLIST_MARK 0x8000
+#else
+#define PLAYLIST_MARK 0
 #endif
 /* Play Next or Add: the tracks land at pos+1 (next) or the end, and every queue index moves with
  * them. The stock side (deque, shuffle pool, last pick, previous index, gapless preload) is kept
@@ -1980,7 +1982,8 @@ static int write_snapshot(const char *file, const char *tmp, unsigned n, unsigne
         if (!plain) seen[i] = s.seen[i];
         /* Bit 1: a row that isn't the playlist's own, as an added song's. ponytail: older firmware
          * rejects it as it does the type above. */
-        if (type >> 16 && (unsigned)(I(deque_at(queue(), i), REC_DISC) + 1) != type >> 16)
+        if (type >> 16 &&
+            (unsigned)(I(deque_at(queue(), i), REC_DISC) + 1) != (type >> 16 & ~PLAYLIST_MARK))
             seen[i] |= 2;
         if (large) seen[n + hn + npend + i] = (unsigned)I(deque_at(queue(), i), REC_ID);
     }
