@@ -642,6 +642,12 @@ def bluetooth_rate():
     print('Bluetooth, 44.1 and 48 kHz files either way round: one PCM, the pitch right on each side, at 48 and 96 kHz.')
 
 
+def as_preload(pcm, other):
+    """Every frame in its place. Not bytes: the mix's gains are exact at each block's start, and the routes cut blocks apart, a 16-bit LSB at most, and a 16-bit output's dither moves each play up to 1.5. Bluetooth's resampler may keep a few more of the very last frames, by where the last blocks were cut."""
+    x, y = pcm.samples(), other.samples()
+    return abs(len(x) - len(y)) < 16 and all(abs(v - w) < 5 / 32768 for v, w in zip(x, y))
+
+
 def outputs_reopen():
     # Gapless off, another bit depth and channels: a reopen; nothing of the old track lost.
     for way, transport in ROUTES:
@@ -665,10 +671,7 @@ def outputs_reopen():
                 frames = len(data) // pcm.bytes() - lead
                 assert abs(frames - SECONDS * pcm.rate) < 64, (way, transport, second, frames)  # the resampler's few short of a file
     print('Bluetooth and USB: Gapless off, another bit depth and channels reopen, with what the buffer held drained first, tone and level right on both sides.')
-    def as_preload(pcm, other):
-        """Every frame in its place. Not bytes: the mix's gains are exact at each block's start, and the routes cut blocks apart, a 16-bit LSB at most, and a 16-bit output's dither moves each play up to 1.5. Bluetooth's resampler may keep a few more of the very last frames, by where the last blocks were cut."""
-        x, y = pcm.samples(), other.samples()
-        return abs(len(x) - len(y)) < 16 and all(abs(v - w) < 5 / 32768 for v, w in zip(x, y))
+
     # The same tone twice. A reopened PCM starts Crossfeed and the resampler from rest,
     # whether Gapless was turned off for the next song or the buffer ran dry first.
     for way, transport in ROUTES:

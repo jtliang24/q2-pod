@@ -167,11 +167,11 @@ def resampler(slot=RS_OPEN_SLOT, stock_open=RS_OPEN):
         x, y = change(first, second, rate, output_rate)
         assert x + y == whole, (rate, output_rate, len(x + y), len(whole))
         # Stock's own open loses the first file's tail and resets the second file's phase.
-        stock = play(instance(rate, output_rate, RS_OPEN), pcm)
+        stock = play(instance(rate, output_rate, stock_open), pcm)
         x, y = change(first, second, rate, output_rate, open_fn=stock_open)
         lost = (len(stock) - len(x + y)) // 4
         assert lost > 0 and x == stock[:len(x)], (rate, output_rate, lost)
-        assert y == play(instance(rate, output_rate, RS_OPEN), second), (rate, output_rate)
+        assert y == play(instance(rate, output_rate, stock_open), second), (rate, output_rate)
         # A skip, a pause past CARRY_STALE_NS, or another input rate starts fresh.
         assert change(first, second, rate, output_rate, ending=0)[1] == fresh
         for flag in (NEXT, STOP):  # even in the last two seconds
@@ -194,7 +194,7 @@ def resampler(slot=RS_OPEN_SLOT, stock_open=RS_OPEN):
         left = [s for s, _ in struct.iter_unpack('<hh', got)][500:-500]
         return -20 * math.log10(math.sqrt(2 * sum(s * s for s in left) / len(left)) / 16000)
     for rate, output_rate in ((44100, 48000), (96000, 48000)):
-        ours, stocks = loss(rate, output_rate, ps['rs_open']), loss(rate, output_rate, RS_OPEN)
+        ours, stocks = loss(rate, output_rate, ps['rs_open']), loss(rate, output_rate, stock_open)
         assert abs(ours) < 0.1 and stocks > 2.5, (rate, output_rate, ours, stocks)
     print('Bluetooth resampler: 18 kHz keeps its level to 48 kHz.')
 

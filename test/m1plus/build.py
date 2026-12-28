@@ -106,8 +106,10 @@ def boot_check(s90play=None):
     from build import BOOT_HOOK, WHEEL_LOG_HOOK, LOG_HOOK, TAKEOVER_FLAG, WIFI_OFF, BOOT_PICK, BOOT_CLIP_MS, STARTUP
     with tempfile.TemporaryDirectory(prefix='q2-boot-') as tmp:
         r = pathlib.Path(tmp)
-        def host(hook):
-            script = hook.decode().replace(' &\n', '\n')
+        def host(hook, *beside):  # beside: the texts whose & stays, run in the background as on the Q2
+            script = hook.decode()
+            for text in beside: script = script.replace(text + ' &\n', text + ' @\n')
+            script = script.replace(' &\n', '\n').replace(' @\n', ' &\n')
             if s90play:
                 stubs = ('/usr/bin/dbus-daemon --config-file=/etc/dbus-1/system.conf', '/usr/bin/q2remote')
                 assert script.count(stubs[0]) == 1, 'S90play: no dbus start'
@@ -153,8 +155,8 @@ def boot_check(s90play=None):
             return script
         # a --dev build's whole S90play runs here with its demo loop as a release build's; its LOG_HOOK runs below
         release_log, dev_log = map(m1_boot_without_publisher, LOG_HOOK) if s90play else LOG_HOOK
-        script = host((s90play or BOOT_HOOK[1]).replace(dev_log, release_log)
-                      .replace(b'usleep 200000\n', b'card\n'))  # Boot to's wait for the card: bin/card for each 0.2 s
+        whole = (s90play or BOOT_HOOK[1]).replace(dev_log, release_log)
+        script = host(whole.replace(b'usleep 200000\n', b'card\n'))  # Boot to's wait for the card: bin/card for each 0.2 s
         for d in ('proc', 'mnt/data', 'mnt/mmc/.rockbox', 'tmp', 'usr/bin', 'release/bin', 'bin'): (r/d).mkdir(parents=True)
         def exe(path, body): (r/path).write_text('#!/bin/sh\n' + body + '\n'); (r/path).chmod(0o755)
         exe('bin/card', ':')
@@ -239,6 +241,9 @@ def boot_check(s90play=None):
             assert boot(False, False) == ([str(nested), 'demo'], 'beat') and not beat.exists()
         moved, there = map(int, (r/'started').read_text().split())
         assert moved == there + 1, (moved, there)
+        takeover.write_text('beat')  # its row runs it there too, whatever Boot to says
+        assert boot(True, False, shortcut=1) == (['demo', str(nested), 'demo'], 'beat') and (nested/'q2-beat.log').read_text() == 'exit 0\n'
+        takeover.write_text('rockbox')
         beat.mkdir()
         exe(beat/'q2-beat', f'pwd >> {r}/ran')
         (beat/'q2app').write_text('takeover=1\n')
@@ -299,6 +304,15 @@ def boot_check(s90play=None):
         assert order(True, True) == ['demo']                    # Play/Pause held
         target.write_text('q2pod'); assert order(False, True) == ['demo']; target.unlink()
         assert all(marker.exists() for marker in ready)  # no actual Rockbox execution: leave Bluetooth alone
+        q2mpris = '/usr/bin/q2mpris 2>>/tmp/q2-demo.err'
+        if not s90play:  # the M1's has no publisher (m1_boot_without_publisher)
+            # q2mpris runs beside demo. It is told to end once demo has, and waited for: its player is withdrawn before an app starts
+            was, script = script, host(whole, q2mpris)
+            exe('usr/bin/q2mpris', f'trap "sleep .2; echo mpris-end >> {r}/order; exit" TERM; : > {r}/up; for i in $(seq 200); do sleep .05; done')
+            exe('release/bin/demo', f'for i in $(seq 100); do [ -f {r}/up ] && break; sleep .05; done; rm -f {r}/up; {demo}')
+            assert order(True, True, 81, 1) == ['demo', 'mpris-end', *handover, *session, 'mpris-end']
+            script = was
+            exe('usr/bin/q2mpris', f'echo mpris >> {mpris}; echo old > {record}'); exe('release/bin/demo', demo)
         # Only the marked slot's MP4 starts q2startup. A still needs no player.
         mark, pid = pathlib.Path(f'{r}{BOOT_PICK}'), r/'player.pid'
         clip = pathlib.Path(f'{mark}-b.mp4')
@@ -375,6 +389,15 @@ def boot_check(s90play=None):
         (r/'bin/cp').unlink()
         boot(True, False, status=0); assert card() == [fifth, fourth, third] and not crash.exists()
         for f in logs: f.unlink()
+        # demo starts at once, the log waiting for the card beside it: the card comes only once demo has run
+        was, script = script, host(whole.replace(b'usleep 500000', b'later'), q2mpris, 'rm -f $c\n        )')
+        exe('bin/later', f'sleep .05; [ ! -s {r}/ran ] || echo "/dev/mmcblk0p1 {r}/mnt/mmc vfat rw 0 0" > {mounts}')
+        crash.write_text(fifth); mounts.write_text(''); boot(True, False, status=0)
+        for _ in range(100):
+            if copy.exists() and not crash.exists(): break
+            time.sleep(.05)
+        assert card() == [fifth, False, False] and not crash.exists()
+        script = was; copy.unlink()
         out, cp = logged(139, False)
         assert 'demo exit 139' in out and cp is False
         assert logged(0, True) == (False, False) and logged(143, True) == (False, False)
@@ -710,7 +733,7 @@ def shared_checks(directory, manifest, stock, demo, read):
     gates = [fileoff(old, a) for a in (*(a for a, _, _ in profile['eq_rate_gates']), *profile['id3_calls'])]
     if m1plus:  # peq.py's bad-next, exit, preload, FLAC seek and gapless fixes at V2.3's sites: a j or jal to the payload's hook,
         # or the word peq.py writes (PLAYER_PROFILE's probe_stop .. seek_words, mp3_alloc .. mov_edits, pause_wait .. idle_wait,
-        # dac_release, usb_buffer, mixer_volume, mixer_words)
+        # dac_release, usb_buffer, mixer_volume, mixer_words, volume_float, pcm16, pcm16_scale)
         ps = symbols(directory/'peq'/'peq.elf')
         hooks = [(a, j(ps[n])) for a, _, n in (*profile['probe_stop'], profile['stop_fill'], *profile['preload_close'],
                                                profile['preload_publish'], profile['flac_gate'], profile['seek_nosync'])]
@@ -718,10 +741,11 @@ def shared_checks(directory, manifest, stock, demo, read):
                                                  profile['preload_failed'], profile['cold_clear'], profile['preload_spawn'], profile['preload_taken'],
                                                  profile['mp3_alloc'], profile['mp3_filter'], profile['mp3_read'],
                                                  profile['pause_wait'], profile['cmd_done'], profile['idle_wait'],
-                                                 *profile['dac_release'], profile['mixer_volume'])]
+                                                 *profile['dac_release'], profile['mixer_volume'], profile['pcm16'])]
         hooks += [(a, w) for a, _, w in (*profile['stop_nops'], *profile['preload_fail_stores'], *profile['seek_words'],
-                                         profile['lavf_priv'], profile['mov_edits'], *profile['usb_buffer'], *profile['mixer_words'])]
-        assert len({a for a, _ in hooks}) == len(hooks) == 52
+                                         profile['lavf_priv'], profile['mov_edits'], *profile['usb_buffer'], *profile['mixer_words'],
+                                         profile['volume_float'], profile['pcm16_scale'])]
+        assert len({a for a, _ in hooks}) == len(hooks) == 55
         assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _ in hooks] == [w for _, w in hooks]
         # the MP3 trim's fill and close slots, in the audio demuxer's descriptor (rodata, outside .text)
         assert [struct.unpack_from('<I', new, fileoff(old, a))[0] for a, _, _ in (profile['mp3_fill'], profile['mp3_close'])] == \

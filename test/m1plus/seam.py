@@ -20,7 +20,8 @@ stock_bluetooth = s.bluetooth
 
 def bluetooth(exe, root, aud, tmp):
     """player_seam's, and the M4A pair's length: rs_open's carry arms in the real player (V2.3's LENGTH and decoded
-    time), so the change loses none of the resampler's tail, as on the Q2. Stock V2.3 comes out 18 frames short."""
+    time), so the change loses none of the resampler's tail, as on the Q2: only the last file's 16 frames of input, 17 at
+    48 kHz, stay in its 32-tap filter (rs_open)."""
     lengths, play = [], s.Player.play
     def recorded(self, *args, **kwargs):
         got = play(self, *args, **kwargs)
@@ -31,7 +32,7 @@ def bluetooth(exe, root, aud, tmp):
         stock_bluetooth(exe, root, aud, tmp)
     finally:
         s.Player.play = play
-    s.check('Bluetooth carry, M4A frames', lengths[-1], 2 * s.SAMPLES * 48000 // 44100)
+    s.check('Bluetooth carry, M4A frames', lengths[-1], 2 * s.SAMPLES * 48000 // 44100 - 17)
 
 
 s.bluetooth = bluetooth

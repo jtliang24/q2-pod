@@ -5381,20 +5381,20 @@ if not is_m1plus:
         m.paint(m.view)
     def cpm_centre(m):  # Centre on the selected row, the row's click running as stock's dispatch does
         m.confirm(); m.advance(0,clear=False); m.stack_rows(); m.paint(m.view)
-    NEW,EDIT='New Playlist…','Select Playlists…'
+    NEW,EDIT,IMPORT='New Playlist…','Select Playlists…','Import Playlists'
     LISTS=['List 0','List 1','List 2']
 
     # The list: stock's rows two lines high, its tile row and toolbar hidden; New Playlist and Edit
-    # Playlists head it, each 32 px; the bar says Playlists; none of select mode's rows show.
+    # Playlists head it and Import Playlists ends it, each 32 px; the bar says Playlists; none of select mode's other rows show.
     m=ClassicPlaylistMachine(); kids=m.rebuild()
-    assert m.rows()==[NEW,EDIT]+LISTS and m.bar()=='Playlists'
+    assert m.rows()==[NEW,EDIT]+LISTS+[IMPORT] and m.bar()=='Playlists'
     assert m.nodes[kids[0]]['visible']==0 and m.nodes[m.nav]['visible']==0
     assert [m.row_text(m,r) for r in kids[1:4]]==['Select All',NEW,EDIT]
     for row,text in zip(kids[4:7],LISTS):
         button=m.nodes[row]['children'][0]; info=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name']=='view_info')
         title,second=m.nodes[info]['children']
         assert m.get(row+O['W_H'])==52 and m.get(button+O['W_H'])==52 and m.get(button+O['W_W'])==375
-        assert m.nodes[row]['name']==('' if text==LISTS[-1] else '_page_tall')
+        assert m.nodes[row]['name']=='_page_tall'
         # A label draws nothing in a box shorter than its font: 28 and 17 px under Classic.
         assert m.nodes[second]['text']=='3 Songs' and m.get(title+O['W_H'])==28 and m.get(second+O['W_H'])==18
         assert signed(m.get(title+O['W_Y']))==-1 and m.get(second+O['W_Y'])==28 and m.get(info+O['W_X'])==20 and m.get(info+O['W_W'])==289
@@ -5403,7 +5403,7 @@ if not is_m1plus:
     action=[r for r in kids if m.row_text(r)==NEW][0]
     assert m.get(action+O['W_H'])==32 and m.get(m.nodes[m.nodes[action]['children'][0]]['children'][0]+O['W_H'])==32>=27
     # ... the separators: every shown row but the list's last.
-    assert [m.nodes[r]['name'] for r in kids if m.nodes[r]['visible']]==['_page_tall']*4+['']; passed()
+    assert [m.nodes[r]['name'] for r in kids if m.nodes[r]['visible']]==['_page_tall']*5+['']; passed()
 
     # New Playlist and Select Playlists head the list; the page opens on its first playlist below them, as stock's and the
     # iPod's lists of playlists alone do. The wheel reaches them, and Centre reaches stock's own handlers.
@@ -5427,7 +5427,7 @@ if not is_m1plus:
     f,ctx=m.handler(m.top,O['EVT_KEY_UP']); assert f!=0x4f2a24
     ev=m.alloc(0x40); m.word(ev,O['EVT_KEY_UP']); m.word(ev+O['EVENT_KEY'],O['KEY_RETURN'])
     assert m.call(address=f,args=(ctx,ev,0,0),gap=0,clear=False)==11; m.advance(0,clear=False)
-    assert m.navbar()==0 and m.top in m.stack and m.rows()==[NEW,EDIT]+LISTS and m.bar()=='Playlists' and m.selected(m.view)==2
+    assert m.navbar()==0 and m.top in m.stack and m.rows()==[NEW,EDIT]+LISTS+[IMPORT] and m.bar()=='Playlists' and m.selected(m.view)==2
     # ... and out of it, Return is stock's: the page closes.
     assert m.call(address=f,args=(ctx,ev,0,0),gap=0,clear=False)==11 and any(c[0]=='q:window_close' or c[0]=='window_close' for c in m.calls); passed()
 
@@ -5457,7 +5457,7 @@ if not is_m1plus:
     assert m.confirms and m.exports==[(0,[0,1,0])] and not m.deletes
     # A dialog's close is stock's mode's end: its foreground handler rebuilds, and the rows follow.
     m.answer=0; assert m.call(address=m.REBUILD_DONE,args=(m.top,0,0,0),gap=0,clear=False)==0; m.stack_rows()
-    assert m.navbar()==0 and m.rows()==[NEW,EDIT]+LISTS and m.bar()=='Playlists'
+    assert m.navbar()==0 and m.rows()==[NEW,EDIT]+LISTS+[IMPORT] and m.bar()=='Playlists'
     # ... and Export all goes through Select All.
     m.tap(m.row_button(EDIT)); m.stack_rows(); m.tap(m.row_button('Select All')); m.answer=10; m.tap(m.row_button('Export 3 Playlists'))
     assert m.exports[-1]==(0,[1,1,1]); passed()
@@ -5475,14 +5475,17 @@ if not is_m1plus:
     m.answer=0; m.tap(m.row_button('Delete 2 Playlists…')); assert len(m.confirms)==1 and not m.deletes
     m.answer=10; m.tap(m.row_button('Delete 2 Playlists…')); assert len(m.confirms)==2 and m.deletes==[[0,1,1]]; passed()
 
-    # Import is inside Select Playlists, and on an empty list a row of its own beside New Playlist, over a label that holds its font.
+    # Import is a row of the list, empty or not, and of Select Playlists; an empty list's label holds its font.
     m=ClassicPlaylistMachine(0); kids=m.rebuild()
     assert m.rows()==[NEW,'Import Playlists'] and m.nodes[m.row_button(NEW)]['visible']
     note=next(k for k in m.nodes[m.top]['children'] if m.nodes[k]['name']=='_pl_none')
     assert m.nodes[note]['text']=='No Playlists' and m.nodes[note]['visible']==1 and m.get(note+O['W_H'])==32>=27 and m.get(note+O['W_Y'])==124
     m.tap(m.row_button('Import Playlists')); assert m.confirms and any(c[0]=='importPlayList' for c in m.calls)
-    m.lists('Made'); m.rebuild(); assert m.rows()==[NEW,EDIT,'Made'] and m.nodes[note]['visible']==0
-    m.tap(m.row_button(EDIT)); m.stack_rows(); m.tap(m.row_button('Import Playlists')); assert any(c[0]=='importPlayList' for c in m.calls); passed()
+    m.lists('Made'); m.rebuild(); assert m.rows()==[NEW,EDIT,'Made',IMPORT] and m.nodes[note]['visible']==0
+    for mode in (0,1):
+        if mode: m.tap(m.row_button(EDIT)); m.stack_rows()
+        n=sum(c[0]=='importPlayList' for c in m.calls); m.tap(m.row_button(IMPORT)); assert m.navbar()==mode and sum(c[0]=='importPlayList' for c in m.calls)==n+1
+    passed()
 
     # The picker: no toolbar, the list's rows without dots, New Playlist first (no Edit), opening on the first playlist,
     # and a tap where dots would be picks, never More.
@@ -5550,7 +5553,7 @@ if not is_m1plus:
     ev=m.alloc(0x30); m.word(ev,O['EVT_CLICK']); m.on_click(m.row_button('Delete 1 Playlist…'),ev)
     f,ctx=m.handler(m.top,O['EVT_KEY_UP']); key=m.alloc(0x40); m.word(key,O['EVT_KEY_UP']); m.word(key+O['EVENT_KEY'],O['KEY_RETURN'])
     assert m.call(address=f,args=(ctx,key,0,0),gap=0,clear=False)==11; m.advance(0,clear=False)
-    assert not m.confirms and not m.deletes and m.navbar()==0 and m.rows()==[NEW,EDIT]+LISTS
+    assert not m.confirms and not m.deletes and m.navbar()==0 and m.rows()==[NEW,EDIT]+LISTS+[IMPORT]
     m.tap(m.row_button(EDIT)); m.stack_rows()
     for w,v in m.nodes.items():  # stock's Done gone from every widget it was bound to
         if (O['EVT_CLICK'],0x4b475c) in [h[:2] for h in v.get('handlers',())]: m.word(m.get(m.get(w+O['W_EMITTER']))+12,0)
@@ -5605,7 +5608,7 @@ if not is_m1plus:
     # Classic with Row Art on: a playlist's row is an album row, its art at x 22 and 52 px, the text from 80 to the dots'
     # column; the dots, and select mode's marks, where they were.
     m=ClassicPlaylistMachine(rowart='1'); m.art={11:PL_ART(11)}; m.rebuild()
-    assert m.rows()==[NEW,EDIT]+LISTS and m.asks==[(10,'List 0',1),(11,'List 1',1),(12,'List 2',1)]
+    assert m.rows()==[NEW,EDIT]+LISTS+[IMPORT] and m.asks==[(10,'List 0',1),(11,'List 1',1),(12,'List 2',1)]
     for name,image in zip(LISTS,('playlist_default',PL_ART(11),'playlist_default')):
         button=m.row_button(name); art=pl_art_of(m,button); info=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name']=='view_info')
         more=next(k for k in m.nodes[button]['children'] if m.nodes[k]['name'].startswith('img_more'))
@@ -5739,7 +5742,7 @@ if not is_m1plus:
     page=m.node('window','playlist_page',[m.node('scroll_view','scroll_view')]); m.word(m.nodes[page]['children'][0]+O['W_PARENT'],page)
     m.nav=m.node('view','view_navbar',visible=0); m.nodes[page]['children'].insert(0,m.nav)
     m.stack[-1]=m.top=page; m.view=m.nodes[page]['children'][-1]; m.rebuild(); m.paint(m.view)
-    assert m.rows()==[NEW,EDIT,'Added']+LISTS and m.rows()[m.selected(m.view)]=='List 1'; passed()
+    assert m.rows()==[NEW,EDIT,'Added']+LISTS+[IMPORT] and m.rows()[m.selected(m.view)]=='List 1'; passed()
 
 # Short press toggles once; a hold opens one menu titled by its row, its release is swallowed and
 # the next short press toggles again. A repeated long event of the same press opens nothing.
@@ -13269,12 +13272,11 @@ assert m.call(O['KEY_PLAY'],address=syms['on_wm_keylong_fun'],event_type=O['EVT_
 m.close(); m.advance(0); assert not any(p[0]=='dialog/sortselect_dialog' for p in m.opened); passed()
 
 # Hold Play/Pause on a playlist's cover (queue_menu.c qm_hold): the list's own menu (playlist_hold), New Playlist, then
-# under Classic Select Playlists… (its select mode holds Import), under a toolbar's theme Import Playlists, which its
-# page's Import tile does. The playlist is found in the live list by its cd_num, as New, Rename and Delete
+# under Classic Select Playlists…, then Import Playlists. The playlist is found in the live list by its cd_num, as New, Rename and Delete
 # read that list again under the covers after they copied it: More… opens the More page at its index there, and a
 # playlist gone from it holds nothing.
 if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… is the playlist's editor (m1_ple_open)
-    PL_COVER_MENU=['Play Next','Add to Queue','Shuffle','Repair Playlist','More…','New Playlist','Select Playlists…']
+    PL_COVER_MENU=['Play Next','Add to Queue','Shuffle','Repair Playlist','More…','New Playlist','Select Playlists…','Import Playlists']
     class PlaylistCoverMachine(CoverflowMachine):
         def __init__(self):
             super().__init__()
@@ -13304,7 +13306,7 @@ if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… 
         finally: CONFIG.pop('THEME',None)
         if theme=='1' and not is_m1plus: classic_light_boot(m)  # its set, as the first load picks it
         m.word(m.slide+O['SLIDE_INDEX'],1); m.press(100); assert m.hold()==11 and m.release()==0
-        want=PL_COVER_MENU if theme=='1' and not is_m1plus else PL_COVER_MENU[:-1]+['Import Playlists']
+        want=[r for r in PL_COVER_MENU if (theme=='1' and not is_m1plus) or r!='Select Playlists…']
         assert m.labels()==want and m.nodes[m.title]['text']=='List 1',(theme,m.labels()); passed()
     m=PlaylistCoverMachine(); m.word(syms['p_deque_playlist'],m.deque(m.lists[::-1]))  # read again, reordered
     m.press(100); assert m.hold()==11 and m.nodes[m.title]['text']=='List 0'
@@ -13323,7 +13325,7 @@ if True:  # M1 Plus: no Select Playlists… (its themes have toolbars); More… 
         if w in m.stack: m.stack.remove(w); m.top=m.stack[-1]
         for t,f,ctx in list(m.nodes[w].get('handlers',())):
             if t==O['EVT_DESTROY']: m.call(address=f,args=(ctx,m.event,0,0),gap=0,clear=False)
-    for row,edit,theme in ((5,0,None),) if is_m1plus else ((5,0,None),(6,1,'1')):
+    for row,edit,theme in ((5,0,None),) if is_m1plus else ((5,0,None),(6,1,'1'),(7,2,'1')):
         if theme: CONFIG.update(THEME=theme)
         try: m=ClosingCoverMachine()
         finally: CONFIG.pop('THEME',None)
@@ -13383,7 +13385,7 @@ if is_m1plus:
         cf_touch(m,[('EVT_POINTER_DOWN',x,y,0)])
         if held:
             assert touch_hold(m,x,y,1000)==m.page
-            assert m.labels()==PL_COVER_MENU[:-1]+['Import Playlists'] and m.nodes[m.title]['text']=='List 1'
+            assert m.labels()==[r for r in PL_COVER_MENU if r!='Select Playlists…'] and m.nodes[m.title]['text']=='List 1'
         cf_touch(m,[('EVT_POINTER_UP_BEFORE',x,y,10)]); m.advance(0)
         assert m.clicks==([] if held else [row]); passed()
 if not is_m1plus:  # the M1's: M1PlaylistCovers, on V2.3's page
@@ -13410,6 +13412,7 @@ if not is_m1plus:  # the M1's: M1PlaylistCovers, on V2.3's page
         assert m.bar()==m.before or classic,(m.bar(),m.before); passed()  # Minimal's toolbar keeps its own words
     m=pl_edit(1); assert m.shut==1 and m.top==m.page and m.navbar()==1 and not m.dialogs
     assert m.rows()==['Select All']+LISTS+['Import Playlists','Done'] and m.bar()=='Select Playlists'; passed()
+    m=pl_edit(2); assert m.shut==1 and m.top==m.page and m.navbar()==0 and m.confirms and any(c[0]=='importPlayList' for c in m.calls); passed()  # Import, not select mode's
     m=pl_edit(0,classic=False,theme='2'); assert m.shut==1 and m.top==m.page and m.dialogs==['dialog/addplaylist_dialog'] and m.navbar()==0 and m.bar()==m.before; passed()
     for edit in (0,1):
         m=pl_edit(edit,covers=False); assert m.shut==1 and m.top==m.page and not m.dialogs and m.navbar()==0; passed()
@@ -14166,8 +14169,8 @@ class AllAlbums(CoverflowMachine):
     def hook(self,u,address,size,unused):
         if self.handlers.get(address)=='q:getMusicByAlbum': self.found=self.by_album[self.text(u.reg_read(REGS[0]))]
         return super().hook(u,address,size,unused)
-for albums,want in (([1,0],['c','d','a','b']),([0],None)):
-    m=AllAlbums(); m.by_album={'Album 0':[track(m,'b','/p/b',1,2),track(m,'a','/p/a',1,1)],
+for albums,want,config in (([1,0],['c','d','a','b'],{}),([0],None,{}),([1,0],None,{'CFCARDS':'0'})):  # and none with Show Action Covers off
+    m=AllAlbums(); m.config.update(config); m.by_album={'Album 0':[track(m,'b','/p/b',1,2),track(m,'a','/p/a',1,1)],
                                'Album 1':[track(m,'d','/p/d',2,1),track(m,'c','/p/c',1,1)]}
     m.top=m.node('window','artistinfo_page'); m.stack=[m.top]
     assert m.call(address=payload_syms['coverflow_artist'],args=(m.deque([m.albums[i] for i in albums]),0,0,0),gap=0)==1
@@ -14478,7 +14481,8 @@ m=EraMachine(); top=m.top; assert m.open_era() is not None and m.top==top and m.
 m=EraMachine([s for s in ERA_SONGS if s[4]==0]); top=m.top; m.open_era(); assert m.top==top and m.toasts[-1][3]=='No dated albums yet'; passed()
 
 # Library > Ratings > Albums: the rated albums as Coverflow, most hearts first, with the rated Sort card alone
-# (Rating, Album, Artist, Year, kept); closing it brings the library's covers back, with no card.
+# (Rating, Album, Artist, Year, kept), or no card with Show Action Covers off; closing it brings the library's covers
+# back, with no card.
 def ratings_albums(m):
     m.call(address=payload_syms['ratings_menu'],args=(0,m.event,0,0),gap=0)  # the Library's Ratings row
     menu_page=m.top; assert m.nodes[menu_page]['name']=='ratings_page'; row=m.nodes[m.find('scroll_view',menu_page)]['children'][2]; f,ctx=m.handler(row,O['EVT_CLICK'])
@@ -14487,6 +14491,8 @@ def ratings_albums(m):
 m=AlbumRateMachine(); ids=[m.aid(r) for r in m.albums]
 assert ratings_albums(m)==m.top and m.toasts[-1][3]=='No rated albums yet'; passed()
 data=b''.join(struct.pack('<I',(ids[i]&~7)|h) for i,h in ((0,2),(2,5))).ljust(4*O['RATE_SLOTS'],b'\0')
+m=AlbumRateMachine(files={ALBUM_RATES:data}); m.config['CFCARDS']='0'; ratings_albums(m); m.page=m.top
+assert len(m.nodes[m.find('slide_menu')]['children'])==2; passed()
 m=AlbumRateMachine(files={ALBUM_RATES:data}); menu_page=ratings_albums(m)
 m.page=m.top; m.slide=m.find('slide_menu'); assert m.page!=menu_page and m.nodes[m.page]['name']=='coverflow_page'
 def shown(m,i): m.word(m.slide+O['SLIDE_INDEX'],i); f,ctx=m.handler(m.slide,O['EVT_VALUE_CHANGED']); m.call(address=f,args=(ctx,m.event,0,0),gap=0); return m.texts()[0]
@@ -14992,6 +14998,10 @@ int ipod_light(void) { return %d; }
 int ipod_square_art(void) { return 0; }
 unsigned time_now_ms(void) { return 0; } /* the fold's clock: fold_at counts back from 0 */
 int pod_value(int i) { return 0; } /* the MIPS machines' own: Fast Navigation off */
+/* Default backgrounds never touch a bitmap. */
+const unsigned char *bitmap_lock_buffer_for_read(void *b) { __builtin_trap(); }
+unsigned bitmap_get_line_length(void *b) { __builtin_trap(); }
+int bitmap_unlock_buffer(void *b) { __builtin_trap(); }
 void cf_thumb_lead(float), cf_thumb_lean(int), cf_thumb_fold(int, unsigned), cf_thumb_enter(int, float, float);
 void cf_thumb_speed(float, float), cf_thumb_held(float, float, float, float, int);
 float cf_thumb_hold(int, float, int);
@@ -16172,7 +16182,7 @@ for config,preset in (({},0),({**C,K:'1'},1),({**C,K:'2'},2),({**C,K:'3','HOME':
         want=ACCENTS[preset][3 if name.endswith('text_color') else 2]
         assert style_color(m,red,name)[1]==(red if preset==O['CRIMSON'] else color_t(want)),(config,name)
     assert style_color(m,grey)[1]==grey
-    assert len(m.config_reads)==22,m.config_reads  # every key, once, on first use
+    assert len(m.config_reads)==23,m.config_reads  # every key, once, on first use
     passed()
 # Real paint order, no persistent widget styles: normal, metadata, disabled alpha,
 # recycled text, touch hiding, Home siblings, and every accent.
@@ -16634,11 +16644,12 @@ else:
     assert m.icons_set==['system_display','switch_off','display_backlight','list_into','playset_covermode','list_into']
     f,ctx=m.handler(m.nodes[kids[5]]['children'][0],O['EVT_CLICK']); m.calls=[]
     assert ctx==2 and m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0 and m.opened[-1]==('systemset/display_page',None) and m.get(payload_syms['display_sub'])==0; passed()
-    cfv=display_page(m,2); cf_refresh,cf_sort,cf_big,cf_position,cf_durations,cf_dup_albums,cf_dup_songs,cf_art_log=m.nodes[cfv]['children']
+    cfv=display_page(m,2); cf_refresh,cf_sort,cf_big,cf_position,cf_durations,cf_cards,cf_dup_albums,cf_dup_songs,cf_art_log,cf_blur=m.nodes[cfv]['children']
     assert [row_text(m,r) for r in m.nodes[cfv]['children']]==['Refresh Cover Flow','Sort: Album','Fast Navigation','Position Bar',
-        'Scan Song Durations','Hide Duplicate Albums','Hide Duplicate Songs','Log Failed Artwork']
+        'Scan Song Durations','Show Action Covers','Hide Duplicate Albums','Hide Duplicate Songs','Log Failed Artwork','Blurred Background']
     assert m.icons_set==['system_update','playset_covermode','playset_covermode','switch_off','playset_covermode','switch_off',
-                         'playset_covermode','switch_on','playset_covermode','switch_on','playset_covermode','switch_on','playset_covermode','switch_off']
+                         'playset_covermode','switch_on','playset_covermode','switch_on','playset_covermode','switch_on','playset_covermode','switch_on',
+                         'playset_covermode','switch_off','playset_covermode','switch_off']
     ctl=display_page(m,3); wheel,hold,gesture,scrub_one,keyboard,tone,hp,lock,wake,guard=m.nodes[ctl]['children']
     assert [row_text(m,r) for r in (hold,gesture,scrub_one,keyboard)]==['Hold Return: Recent','Shortcut Gesture','Single Press Scrub','Keyboard']
     assert m.handler(m.nodes[keyboard]['children'][0],O['EVT_CLICK'])[1]==DISPLAY_KEYBOARD
@@ -16654,8 +16665,9 @@ else:
     assert m.icons_set[::2]==['system_display']*len(shown)
     assert m.icons_set[1::2]==['switch_off' if r in ('Favourites','Hi-Res','Long Songs') else 'switch_on' for r in shown]; passed()
     home_rows=m.nodes[display_page(m,DISPLAY_HOME)]['children']
-    layout,shortcut,pinned,folder,stream=home_rows
-    assert [row_text(m,r) for r in home_rows]==['Layout: Split','Shortcut: Playlists','Pinned App: None','Show Folder','Show Streaming']
+    layout,shortcut,pinned,folder,stream,full_cover=home_rows
+    assert [row_text(m,r) for r in home_rows]==['Layout: Split','Shortcut: Playlists','Pinned App: None','Show Folder','Show Streaming','Full Cover']
+    assert not m.nodes[full_cover]['visible'] and switch_image(m,full_cover)=='switch_off'
     assert switch_image(m,folder)==switch_image(m,stream)=='switch_on'
     bar_rows=m.nodes[display_page(m,DISPLAY_STATUS)]['children']
     status_row,battery,time_title,show_q2,show_eq,rate=bar_rows
@@ -16665,11 +16677,12 @@ else:
     assert [row_text(m,r) for r in playing_rows]==['Layout: Left','Show Status Bar','Fade Buttons','Coloured Background','playset_covermode','Animate Now Playing']
     assert not m.nodes[fade_buttons]['visible'] and not m.nodes[colour_bg]['visible'] and m.nodes[np_status].get('visible',1)
     view=display_page(m,1); kids=m.nodes[view]['children']
-    theme,light,accent,corners,home_link,status_link,playing_link,still,ends=kids
-    assert [row_text(m,r) for r in kids]==['Theme: Minimal','Light Mode: Off','Accent: Ivory','Rounded Corners','Home Screen','Status Bar','Now Playing','Reduce Motion','Show Both Ends']
+    theme,light,accent,corners,home_link,status_link,playing_link,blur,popup_blur,still,ends=kids
+    assert [row_text(m,r) for r in kids]==['Theme: Minimal','Light Mode: Off','Accent: Ivory','Rounded Corners','Home Screen','Status Bar','Now Playing','Blur','Popup Blur','Reduce Motion','Show Both Ends']
     for r,sub in zip(kids[4:7],(DISPLAY_HOME,DISPLAY_STATUS,DISPLAY_PLAYING)):
         assert m.handler(m.nodes[r]['children'][0],O['EVT_CLICK'])==(payload_syms['display_open'],sub)
-    assert m.icons_set==['system_display']*4+['switch_off','playset_covermode','list_into','system_display','list_into','playset_covermode','list_into']+['system_display','switch_off']*2
+    assert m.icons_set==['system_display']*4+['switch_off','playset_covermode','list_into','system_display','list_into','playset_covermode','list_into']+['system_display','switch_off']*4
+    assert not m.nodes[popup_blur]['visible'] and switch_image(m,blur)==switch_image(m,cf_blur)=='switch_off'
     rows=[accent,layout,battery,theme]
     assert all(m.nodes[r]['type']=='list_item' and m.nodes[r]['style']=='s_listitem_black' for r in rows)
     buttons=[m.nodes[r]['children'][0] for r in rows]; labels=[m.nodes[b]['children'][1] for b in buttons]
@@ -17227,7 +17240,7 @@ else:
     assert corners_switch()==['switch_off'] and m.nodes[light_label]['text']=='Light Mode: On'
     assert ('image_manager_unload_all',0x1000500) in [c[:2] for c in m.calls] and ('widget_invalidate_force',m.wm) in [c[:2] for c in m.calls]
     kids=m.nodes[view]['children']
-    assert kids==[rows[3],light,rows[0],corners,home_link,status_link,playing_link,still,ends] and m.nodes[rows[0]].get('visible',1)==1
+    assert kids==[rows[3],light,rows[0],corners,home_link,status_link,playing_link,blur,popup_blur,still,ends] and m.nodes[rows[0]].get('visible',1)==1
     assert texts()==['Accent: Cobalt','Layout: Split','Battery: Icon','Theme: Modern']; home_bounds(False,True); passed()
     # Theme, the first row, keeps the selection, and the very next paint is the preset's Cobalt bar.
     m.paint(view); assert m.selected(view)==0 and [m.bands[i][4] for i in (0,1,47)]==[color_t(ACCENTS[4][i]) for i in (4,0,1)]; passed()
@@ -17248,7 +17261,7 @@ else:
     assert texts()[3]=='Theme: Minimal' and corners_switch()==['switch_on'] and m.nodes[light_label]['text']=='Light Mode: Off'
     m.paint(view); assert m.selected(view)==0
     kids=m.nodes[view]['children']
-    assert kids==[rows[3],light,rows[0],corners,home_link,status_link,playing_link,still,ends] and texts()[0]=='Accent: Ivory' and texts()[1]=='Layout: Split'
+    assert kids==[rows[3],light,rows[0],corners,home_link,status_link,playing_link,blur,popup_blur,still,ends] and texts()[0]=='Accent: Ivory' and texts()[1]=='Layout: Split'
     home_bounds(False)
     m.paint(view); assert not m.bands and m.rounded[0]['color']==color_t(0xeeeeec); passed()
     # Light Mode's Auto survives a Theme change; the other preset rows are the user's to change after.
@@ -27945,16 +27958,13 @@ if is_m1plus:  # from a row's click (the switch's, the search's), as V2.3 rebuil
 
 # Lock screen (docs/internals.md#lock-screen). The picture list gains the six built-ins between
 # stock's default and the card images, once however often it is rebuilt, and a picked built-in
-# survives stock's reset of a picture that is no file.
+# stays picked.
 WALLS=['q2pod:'+n for n in ('aurora','sunrise','graphite','tide','ember','black')]
 class LockMachine(QueueMachine):
-    reset=False
     def hook(self,u,address,size,unused):
         if address==syms['strcpy@GLIBC_2.0']:
             a,b=[u.reg_read(r) for r in REGS[:2]]
             self.u.mem_write(a,self.raw(b)+b'\0'); self.returns(a); return
-        if self.handlers.get(address)=='stock_saverlist' and self.reset:
-            self.u.mem_write(syms['g_screensaver_picture'],b'screensaver_default\0')
         if self.handlers.get(address)=='q:image_base_cast':  # the widget itself, an image
             u.reg_write(UC_MIPS_REG_V0,u.reg_read(REGS[0])); u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA)); return
         return super().hook(u,address,size,unused)
@@ -28034,14 +28044,14 @@ if is_m1plus:  # M1 Plus: 1.8.9's xfade_boot at V2.3's config_init (tools/m1plus
             assert c.config==(dict(before,GAPLESS='1') if wrote else before),(held,patched,c.config)
     passed()
 cards=['/mnt/mmc/lockscreenimage/a.jpg','/mnt/mmc/lockscreenimage/b.png']
-m=lock_machine('q2pod:tide'); m.reset=True
+m=lock_machine('q2pod:tide')
 m.word(syms['p_deque_screensaverlist'],m.deque([m.string(n) for n in ['screensaver_default',*cards]],'char*'))
 listed=lambda:[m.text(e) for e in m.items(m.get(syms['p_deque_screensaverlist']))]
 for _ in range(2):
     m.calls=[]; assert m.call(address=HOOKS['get_screensaver_image'][0],args=(0,0,0,0),gap=0)==0
     assert listed()==['screensaver_default',*WALLS,*cards] and m.text(syms['g_screensaver_picture'])=='q2pod:tide'
     assert not [c for c in m.calls if c[0]=='toolsWriteConfig']
-m.u.mem_write(syms['g_screensaver_picture'],cards[0].encode()+b'\0'); m.reset=False; m.calls=[]
+m.u.mem_write(syms['g_screensaver_picture'],cards[0].encode()+b'\0'); m.calls=[]
 assert m.call(address=HOOKS['get_screensaver_image'][0],args=(0,0,0,0),gap=0)==0
 assert listed()==['screensaver_default',*WALLS,*cards] and not [c for c in m.calls if c[0]=='toolsWriteConfig']; passed()
 # The Lock screen page's list: Layout right after Time show, then Clock and Return Unlocks, iconless and 78 high as stock's rows,
@@ -31960,7 +31970,8 @@ if not is_m1plus:
     tramp={n:int(manifest['patch_symbols'][f'stock_{n}_trampoline'],16) for n in ('color','image','display')}  # display's, rebound since
     m,view,_=display({'THEME':'4'})
     assert [row_text(m,r) for r in m.nodes[view]['children']]==['Theme: Compact','Light Mode: Off','Accent: Graphite',
-        'Rounded Corners','Home Screen','Status Bar','Now Playing','Reduce Motion','Show Both Ends']
+        'Rounded Corners','Home Screen','Status Bar','Now Playing','Blur','Popup Blur','Reduce Motion','Show Both Ends']
+    assert not m.nodes[m.nodes[view]['children'][8]]['visible']  # Popup Blur stays hidden while Blur is off
     assert [row_text(m,r) for r in m.nodes[display_page(m,DISPLAY_STATUS)]['children']]==[
         'Style: Theme','Battery: Icon','Time in Title: Only on Home','Show Wordmark: Off','Show Sample Rate']
     m,view,_=display({'THEME':'4'},sub=4)
