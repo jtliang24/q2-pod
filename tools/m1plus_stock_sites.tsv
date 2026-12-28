@@ -654,6 +654,7 @@ demo	0x6a8b60	0x4	input_device_status_key_long_timer	`bne $4, $5, +4 words`, bef
 demo	0x6a8b64	0x4	input_device_status_key_long_timer	`sltiu $2, $2, 0x3e8`, before the only call to window_manager; tools/m1plus.py HOLD_KEYS
 demo	0x6a8b68	0x4	input_device_status_key_long_timer	`bnez $2, +50 words` (3rd of 5 such), before the only call to window_manager; tools/m1plus.py CALL_SITES
 demo	0x6a8c24	0x4	input_device_status_key_long_timer	`addiu $2, $zero, 0x1`; tools/m1plus.py KEY_EMITTED
+demo	0x6a9064	0x4	input_device_status_on_input_event	`addiu $3, $zero, 0xd2`, before the only call to widget_on_keyup; patch/m1plus_nav_scan.c scan_gone
 demo	0x6f8868	0x4	emitter_on_with_tag	`lw $3, 0x0($16)` (2nd of 2 such), after "emitter_on_with_tag"; patch/m1plus_nav_audioset.c PLAYSET_PAGE
 demo	0x73e828	0x4	utf8_to_pinyin	`lw $2, 0x18($fp)` (1st of 13 such); tools/m1plus.py PINYIN_M1PLUS
 demo	0x73e890	0x4	utf8_to_pinyin	`lw $2, 0x18($fp)` (4th of 13 such); tools/m1plus.py PINYIN_M1PLUS
