@@ -101,19 +101,29 @@ static int bh_live(void) {
     return bh.page && g_backlight_status &&
            window_manager_get_top_window(window_manager()) == bh.page;
 }
+#if M1PLUS /* no CW2015: the AXP2101 driver takes three samples' median at each read, in uV */
+#define BH_VOLTAGE "/sys/class/power_supply/battery/voltage_now"
+#define BH_DIGITS 7
+#define BH_MV 1000
+#else
+#define BH_VOLTAGE "/sys/devices/i2c-0/0-0062/cw2015_voltage"
+#define BH_DIGITS 4
+#define BH_MV 1
+#endif
 /* The CW2015 driver caches the median of three samples, in mV. Read it only for a new row. */
 static unsigned short bh_voltage(void) {
-    void *f = fopen(PEQ_ROOT "/sys/devices/i2c-0/0-0062/cw2015_voltage", "r");
+    void *f = fopen(PEQ_ROOT BH_VOLTAGE, "r");
     if (!f) return 0;
-    char buf[6];
+    char buf[BH_DIGITS + 2];
     unsigned n = fread(buf, 1, sizeof buf, f), mv = 0;
     int err = ferror(f);
-    if (fclose(f) || err || (n != 4 && !(n == 5 && buf[4] == '\n'))) return 0;
-    for (int i = 0; i < 4; ++i) {
+    if (fclose(f) || err || (n != BH_DIGITS && !(n == BH_DIGITS + 1 && buf[BH_DIGITS] == '\n')))
+        return 0;
+    for (int i = 0; i < BH_DIGITS; ++i) {
         if (buf[i] < '0' || buf[i] > '9') return 0;
         mv = mv * 10 + buf[i] - '0';
     }
-    return bh_mv(mv);
+    return bh_mv(mv / BH_MV);
 }
 void battery_tick(int level, int cable) {
     unsigned target = st.charge_limit && !st.charge_once ? CHARGE_STOP : 100;

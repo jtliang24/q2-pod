@@ -369,6 +369,9 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
 
 - `app_user.c`, `app_user`: `/mnt/data/login.conf`, V2.1's HiFi Music login, is set to 600 with the Q2's secrets
   (V2.1 has no Baidu login, so `baidu_token.conf` is never there).
+- `battery.c`, `bh_voltage`: V2.3 has no CW2015, so a new row's voltage comes from
+  `/sys/class/power_supply/battery/voltage_now`, in µV. demo's `power_voltage` (`0x98115c`) isn't it: off the cable,
+  at 3.4 V or more, it holds the lowest reading since the last unplug.
 - `coverflow.c`, `build_art`: V2.1 has the one cover lock. Its player cover thread (`parseplaycover_thd`)
   holds `parse_cover_mutex` too (`test/m1plus/build.py`).
 - `coverflow.c`, `changed`: on M1 Plus the view under the carousel takes the touch (`touched`).

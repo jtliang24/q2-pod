@@ -26791,6 +26791,20 @@ if is_m1plus:
     assert graph and m.nodes[graph]['type']=='view' and m.get(graph+O['W_W'])==O['UI_W']==320
     assert m.get(lv+O['W_W'])==O['UI_W'] and m.get(lv+O['W_Y'])==m.get(graph+O['W_Y'])+m.get(graph+O['W_H'])
     assert [t for t in m.texts() if t and '%' in t]==['90% | +0:00','80% | +1:00']; passed()
+    # A new row takes V2.3's voltage_now, in uV, and only the log shows it: a missing or odd reading leaves the row plain. The
+    # record is read back with it after a restart, and one from before the voltages (808 bytes) keeps its levels.
+    VOLTAGE,HISTORY='/sys/class/power_supply/battery/voltage_now','/mnt/data/q2-battery'
+    def fall(uv,levels=(99,98),history=None):
+        b=AlbumRateMachine({p:v for p,v in ((VOLTAGE,uv),(HISTORY,history)) if v is not None}); b.mock('ferror@GLIBC_2.0'); b.wall=(600,600)
+        for level in levels: b.call(address=payload_syms['battery_tick'],args=(level,0,0,0),gap=0)
+        return b
+    def battery_rows(b):
+        out=b.alloc(8192); b.call(address=payload_syms['battery_log'],args=(out,8192,0,0),gap=0); return b.text(out).split('\n')[1:-1]
+    for uv,mv in ((b'3912000\n',' | 3912 mV'),(b'4199999',' | 4199 mV'),(None,''),(b'',''),(b'0\n',''),(b'-3912000\n',''),(b'39x2000\n',''),
+                  (b'391200\n',''),(b'9000000\n',''),(b'1999999\n',''),(b'39120000\n','')):
+        b=fall(uv); assert battery_rows(b)==[f'99% | +0:00{mv}',f'98% | +0:00{mv}'],(uv,battery_rows(b))
+        kept=b.files[HISTORY]; b=fall(None,(98,97),kept); assert battery_rows(b)==[f'99% | +0:00{mv}',f'98% | +0:00{mv}','97% | +0:00']
+    b=fall(b'3700000\n',(98,97),kept[:808]); assert len(kept)==1008 and battery_rows(b)==['99% | +0:00','98% | +0:00','97% | +0:00 | 3700 mV']; passed()
 # Wake (docs/internals.md#wake): screen off, a lone centre press and its release never reach the UI;
 # a second press within WAKE_MS passes, press and release. Other keys, the screen on, or the
 # setting off pass untouched, except one more centre press within WAKE_MS of the waking one (#45).
