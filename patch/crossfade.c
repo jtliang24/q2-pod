@@ -273,7 +273,7 @@ static void level_sync(level_file *f, int level, const char *tmp, const char *pa
 void crossfeed_sync(void) {
     static level_file feed;
     int level = pod_value(POD_CROSSFEED), mode = pod_value(POD_SURROUND);
-    int width = M1PLUS ? WIDTH_NORMAL : pod_value(POD_WIDTH);
+    int width = pod_value(POD_WIDTH);
     if (surround_active(level, mode)) level = FEED_SURROUND;
     if (level && !headset_headphones()) level = 0;
     if (level == FEED_SURROUND) level |= pod_value(POD_ROOM) << ROOM_SHIFT;
@@ -639,8 +639,8 @@ int edit_key(widget_t *top, unsigned key); /* setting_edit.c */
  * the press is the page's Centre, as Quick Settings' (quick_knob_key): a single press turns the
  * switch DOUBLE_CLICK_MS on, and a double press stays V2.3's power key, the screen off. On an
  * Auto time's page the knob sets the time, volume-up later, and its press is edit_key's: a single
- * one goes back, a double one turns the screen off. Knob: Volume, the boot guard and the other
- * pages keep V2.3's keys. */
+ * one goes back, a double one turns the screen off. Stereo Width's page is the same, volume-up
+ * wider. Knob: Volume, the boot guard and the other pages keep V2.3's keys. */
 int xfade_knob_key(unsigned key, int boot_guard) {
     widget_t *top = window_manager_get_top_window(window_manager());
     if (boot_guard || !knob_gate() || !xfade_page(top)) return 0;

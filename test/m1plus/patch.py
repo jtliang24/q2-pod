@@ -26102,7 +26102,7 @@ PSET_ICONS=('pset_gain','pset_filter','pset_eq','pset_playmode','pset_maxvol','p
 PLAYBACK_PAGES=(('pset_playmode','pset_eq','pset_gapless','Crossfade: Off','Resume & Skip','Volume','Channels','Audio Output','Library & Folders'),
                 ('pset_memplay','Resume Songs: 30 min','pset_jumpfolder'),
                 ('pset_maxvol','pset_bootvol','pset_gain','pset_replaygain','Night Listening: Off'),
-                ('pset_balance','Mono Audio: Off','Crossfeed: Off','Swap L/R'),
+                ('pset_balance','Mono Audio: Off','Crossfeed: Off','Stereo Width: 100%','Smart Width: Off','Dynamics: Off','Swap L/R'),
                 ('pset_filter','pset_dsdoutput','pset_usbaudiovol','pset_digital','MQA'),
                 ('Artist View: Cover Flow','Playlist View: Cover Flow','Recently Added: Songs','Show in Library','Tags & Sorting','Folder Root: Card','playset_foldercover'))
 # Sub-pages of V2.3's display_page (navigation.h) and playset_page (settings.c)
@@ -26314,6 +26314,8 @@ if is_m1plus:
     for hook,view_name,window,sub,name,clicks in (
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_LIBRARY,'Playlist View: Cover Flow',0),
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Crossfeed: Medium',2),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Stereo Width: 100%',0),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Dynamics: High',2),
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_VOLUME,'Night Listening: High',2),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'Standby Limit: Standby Off',0),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'USB DAC Charging: Never',2)):  # Off, On, Never
@@ -26321,9 +26323,9 @@ if is_m1plus:
         for _ in range(clicks):
             f,ctx=row_click(m,row); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
         W=signed(m.get(t+O['W_W'])); fit.append((m.nodes[t]['text'],text_w(name),W))
-        assert m.nodes[t]['text']==name and not any(m.nodes[c].get('image') in ('switch_on','switch_off','right_arrow') for c in m.nodes[row]['children']), m.nodes[t]['text']
+        assert m.nodes[t]['text']==name and not any(m.nodes[c].get('image') in ('switch_on','switch_off')+('right_arrow',)*(not name.startswith('Stereo Width')) for c in m.nodes[row]['children']), m.nodes[t]['text']
     assert all(w+4<=W for _,w,W in fit), fit
-    assert [W for _,_,W in fit]==[216,216,216,274,274], fit
+    assert [W for _,_,W in fit]==[216,216,188,216,216,274,274], fit
     print('M1 names that now fit (name, text, box):',fit)
     passed()
     # Lists that aren't settings keep V2.3's cut: Streaming's card apps, the Library's rows, and any list with an item height
@@ -27509,7 +27511,7 @@ class LevelMachine(QueueMachine):
         elif name=='lv:write': ret=4
         elif name=='lv:mmap': ret=self.alloc(4); self.shared[self.opened_at]=ret; self.word(ret,0)
         elif name=='lv:rename': self.shared[self.text(u.reg_read(REGS[1]))]=self.shared.pop(self.text(a))
-        elif name=='lv:access': ret=0 if self.text(a) in self.shared else -1
+        elif name=='lv:access': ret=0 if self.text(a) in (*self.shared,'/mnt/data/config.ini') else -1
         elif name=='lv:way': ret=self.way
         self.returns(ret)
     def level(self,name): return self.get(self.shared[name]) if name in self.shared else None
@@ -27546,6 +27548,54 @@ if is_m1plus:
         m.way=1; m.word(syms['bt_a2dp_direction'],1); m.byte(syms['bt__recv_pageflag'],0); m.word(payload_syms['receive_phone'],0)
         assert m.poll()==(2,1); m.way=2; assert m.poll()==(0,1),case  # headphones, then the USB DAC
     passed()
+    # Smart Width and Dynamics step as Crossfeed does, and play on every output, in its file's word: the width's ID + 1 in
+    # bits 3-7 (none at 100%), Smart Width in 8, only over 100%, and Dynamics in 9-10 (hciplayer's stereo.c reads it).
+    for title,key,names,icon,config,word in (('Smart Width','WIDTHMODE',('Off','On'),'pset_balance',{'STEREOWIDTH':'6'},lambda v:7<<3|v<<8),
+                                             ('Dynamics','DYNAMICS',('Off','Low','High'),'pset_replaygain',{},lambda v:v<<9)):
+        m,rows,texts,icons,click=level_page(PLAY_CHANNELS,config); at=texts().index(title+': Off'); assert icons[at]==icon
+        for way in 0,1,2:
+            m.way=way
+            for v in (*range(1,len(names)),0):
+                assert click(at)==[(v,'Q2POD',key)] and texts()[at]==f'{title}: {names[v]}' and m.level(FEED)==word(v),(title,way,v)  # at once
+        m.refuse=True; assert click(at)==[] and texts()[at]==title+': Off' and m.toasts[-1][3]=='Could not save setting' and m.level(FEED)==word(0); passed()
+    for config,want in (({},None),({'STEREOWIDTH':'5','WIDTHMODE':'1'},None),({'STEREOWIDTH':'0'},1<<3),({'STEREOWIDTH':'0','WIDTHMODE':'1'},1<<3),
+                        ({'STEREOWIDTH':'16','WIDTHMODE':'1','DYNAMICS':'2','CROSSFEED':'3'},2<<9|1<<8|17<<3|3),({'SURROUND':'1','DSEXROOM':'1'},None)):
+        m=LevelMachine(); m.config.update(config); m.way=1; assert m.poll()[0]==want,(config,m.poll())  # Realistic Surround has no key here
+        if 'CROSSFEED' in config: m.way=2; assert m.poll()[0]==want-3
+    for v,percent in ((0,50),(5,100),(11,55),(10,150),(18,125)): assert 'Stereo Width: %d%%'%percent in level_page(PLAY_CHANNELS,{'STEREOWIDTH':str(v)})[2]()
+    passed()
+    # Stereo Width's row opens V2.3's Boot volume page, titled so and without its switch, 50-150% by fives: +/-, the slider
+    # and the knob are heard at once, and the page's close saves the last one. One the card refuses goes back to the saved.
+    def width_page(config={}):
+        m,rows,texts,icons,click=level_page(PLAY_CHANNELS,config); at=next(i for i,t in enumerate(texts()) if t.startswith('Stereo Width'))
+        assert any(m.nodes[c].get('image')=='right_arrow' for c in m.nodes[rows[at]]['children'])
+        m.stack=[m.top]; m.nodes[m.wm]=dict(type='window_manager',name='',children=m.stack,visible=1)
+        page=m.prepare_bootvol(); assert click(at)==[] and m.top==page
+        def press(x,kind='EVT_CLICK'):
+            m.calls=[]; f,ctx=m.handler(x,O[kind]); assert m.call(address=f,args=(ctx,m.event,0,0),gap=0)==0
+            return [(c[1],m.text(c[2]),m.text(c[3])) for c in m.calls if c[0]=='write_int_config']
+        def shows(percent):
+            step=(percent-50)//5; v=step//2+(11 if step%2 else 0)
+            return m.nodes[m.vol]['text']==f'{percent}%' and texts()[at]==f'Stereo Width: {percent}%' and (m.level(FEED) or 0)==(0 if v==5 else v+1<<3|256*(percent>100 and config.get('WIDTHMODE')=='1'))
+        return m,page,press,shows,lambda: texts()[at]
+    m,page,press,shows,row=width_page()
+    assert m.nodes[m.title]['text']==m.nodes[m.switch_label]['text']=='Stereo Width' and m.nodes[m.switch_icon].get('visible',1)==0
+    assert [m.nodes[m.slider][k] for k in ('min','max','step','value')]==[0,20,1,10] and shows(100)
+    assert press(m.switch)==[] and shows(100) and press(m.add)==[] and shows(105) and press(m.dec)==[] and press(m.dec)==[] and shows(95)
+    for v in (*range(21),13): m.nodes[m.slider]['value']=v; assert press(m.slider,'EVT_VALUE_CHANGING')==[] and shows(50+5*v),v
+    assert press(m.slider,'EVT_VALUE_CHANGED')==[] and m.call(O['KEY_VOLUMEUP'])==11 and shows(120) and m.call(O['KEY_VOLUMEDOWN'])==11 and shows(115)
+    for v,button,percent in ((20,m.add,150),(0,m.dec,50)):  # an end stays
+        m.nodes[m.slider]['value']=v; press(m.slider,'EVT_VALUE_CHANGING'); assert press(button)==[] and shows(percent)
+    m.nodes[m.slider]['value']=13; press(m.slider,'EVT_VALUE_CHANGING')
+    assert press(page,'EVT_DESTROY')==[(17,'Q2POD','STEREOWIDTH')] and shows(115); passed()
+    m,page,press,shows,row=width_page(); m.call(O['KEY_VOLUMEUP']); m.call(O['KEY_VOLUMEDOWN']); assert press(page,'EVT_DESTROY')==[]; passed()  # as it was: no write
+    m,page,press,shows,row=width_page({'STEREOWIDTH':'18','WIDTHMODE':'1'}); assert shows(125) or m.poll() and shows(125); press(m.add); assert shows(130)
+    m.refuse=True; assert press(page,'EVT_DESTROY')==[] and row()=='Stereo Width: 125%' and m.level(FEED)==1<<8|19<<3 and m.toasts[-1][3]=='Could not save setting'; passed()
+    m,page,press,shows,row=width_page(); assert m.call(O['KEY_POWER'])==11; m.advance(DC,clear=False)  # its press goes back
+    assert [c[0] for c in m.calls].count('navigator_back')==1 and shows(100); passed()
+    # The knob in Knob: Volume keeps V2.3's keys here too
+    m,page,press,shows,row=width_page({'KNOB':'0'}); m.mock('navigator_to_with_context')
+    assert m.call(O['KEY_VOLUMEUP'])==0 and shows(100); passed()
 else: not_ported('Crossfeed and Night Listening rows (test/fw/test_nav_painters.py)')
 # Swap L/R uses its own persistent flag, below Mono Audio and the effects.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,cls=MonoMachine,sub=PLAY_CHANNELS)
@@ -33338,7 +33388,7 @@ if is_m1plus:  # 1.8.9's three scenario files, for code the M1 doesn't run
     m=Dlna(); m.ip=b''; assert m.poll(1)==0 and not m.starts and m.poll(0)==0 and 'stopRenderer' not in [c[0] for c in m.calls]
     m.ip=b'192.0.2.2'; assert m.poll(1)==1 and m.starts==[('192.0.2.2',55588,0)]; passed()
     m=Dlna(bound=False); m.byte(STOP_FLAG,1); assert m.poll(1)==1 and m.starts==[('192.0.2.1',55588,1)]; passed()  # no library yet: nothing written
-    not_ported("2.0.8 Keyboard's settings and layouts, Output and Channels' rows, DAC Boost, and Show Both Ends (their settings rows unported)")
+    not_ported("2.0.8 Keyboard's settings and layouts, Realistic Surround, DAC Boost, and Show Both Ends (their settings rows unported)")
 print(f'{checks} MIPS execution scenarios passed; toolkit services mocked, stock lock filter executed.')
 if is_m1plus:
     print(f'M1 Plus: {len(GAPS)} known gaps, {len(NOT_PORTED)} checks not ported (listed above).')

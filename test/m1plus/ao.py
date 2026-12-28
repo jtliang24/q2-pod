@@ -227,39 +227,44 @@ def ints(data, width):
     kind = {2: 'h', 4: 'i'}[width]
     return array.array(kind, data[:len(data) // width * width])
 def effects_seam():
-    """One noise cut in two files, played gapless with Crossfeed High: the whole file's output, so the filter's memory
-    crosses the join and no frame is lost or repeated. With Night Listening High too it is within 1 %, as its steps start
-    again at a block's edge. After a seek with Crossfeed, once its few ms of memory have gone, the frames stand where the
-    run without effects has them, and nothing jumps."""
-    part = lambda a, b, name: h.subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', h.aud/'n5.flac', '-af', f'atrim=start_sample={a}:end_sample={b}',
-                                                '-sample_fmt', 's16', '-c:a', 'flac', h.aud/name], check=True)
-    part(0, 176400, 's0.flac'); part(0, 88200, 's1.flac'); part(88200, 176400, 's2.flac')
+    """One noise cut in two files, played gapless with Crossfeed, Stereo Width, and Smart Width with Dynamics: the whole
+    file's output, so the filters' memory crosses the join and no frame is lost or repeated. With Night Listening it is
+    within 1 %, as its steps start again at a block's edge. A seek keeps every frame's place too: as many as without
+    effects, nothing in its silence and no jump after it, and past 50 ms Crossfeed and Stereo Width play it as straight."""
+    make = lambda *args: h.subprocess.run(['ffmpeg', '-v', 'error', '-y', *args], check=True)
+    noise = lambda seconds, seed: ['-f', 'lavfi', '-i', f'anoisesrc=d={seconds}:c=pink:r=44100:seed={seed}:a=0.4']
+    for name, seconds in ('wide.flac', 5), ('wide20.flac', 20):  # its channels apart, or width has nothing to widen
+        make(*noise(seconds, 31), *noise(seconds, 32), '-filter_complex', '[0][1]amerge=inputs=2', '-ac', '2', '-sample_fmt', 's32', '-c:a', 'flac', h.aud/name)
+    for name, a, b in ('s0.flac', 0, 176400), ('s1.flac', 0, 88200), ('s2.flac', 88200, 176400):
+        make('-i', h.aud/'wide.flac', '-af', f'atrim=start_sample={a}:end_sample={b}', '-sample_fmt', 's16', '-c:a', 'flac', h.aud/name)
     def whole(p): eq_on(p); p.song('s0.flac'); p.run(5)
     def cut(p):
         eq_on(p); p.song('s1.flac'); p.run(0.2); p.gapless('s2.flac'); assert p.until(p.ended, 5); p.run(3.5)
         assert len(p.e.streams) == 1 and not p.e.pcm.lost
     dry = ints(ran(whole), 2)
-    for on, off_by in ({FILES[0]: 3}, 0), ({FILES[0]: 3, FILES[1]: 2}, 0.01):
+    for on, off_by in ({FILES[0]: 3}, 0), ({FILES[0]: 1 << 3}, 0), ({FILES[0]: 21 << 3 | 1 << 8 | 2 << 9}, 0), ({FILES[0]: 3, FILES[1]: 2}, 0.01):
         a, b = (ints(ran(script, **on), 2) for script in (whole, cut))
         assert len(a) == len(b) == len(dry) == 2 * 176400, (len(a), len(b), len(dry))
         worst, changed = (max(abs(x - y) for x, y in zip(a, other)) for other in (b, dry))
         print(f'  gapless, {on}: within {worst} of 32768 of the whole file; the effects change it by {changed}')
         assert worst <= off_by * max(map(abs, a)) and changed > 500, (on, worst, changed)
     def seek(p):
-        eq_on(p); p.song('n20.flac'); p.run(2.5); p.press(); p.e.send_cmd('{mcl-seek\\9}'); p.run(1.5)
-    def straight(p): eq_on(p); p.song('n20.flac'); p.run(12)
-    feed = {FILES[0]: 3}
-    wet, dry, want = ints(ran(seek, **feed), 4), ints(ran(seek), 4), ints(ran(straight, **feed), 4)  # n20 is 24-bit
-    assert len(wet) == len(dry), (len(wet), len(dry))
+        eq_on(p); p.song('wide20.flac'); p.run(2.5); p.press(); p.e.send_cmd('{mcl-seek\\9}'); p.run(1.5)
+    def straight(p): eq_on(p); p.song('wide20.flac'); p.run(12)
+    dry = ints(ran(seek), 4)  # wide20 is 24-bit
     still = lambda s: next(i for i in range(0, len(s), 2) if not any(s[i:i + 4000]))
     gap = still(dry)  # the seek's silence, 250 ms
     start = next(i for i in range(gap, len(dry)) if dry[i]) & ~1
-    assert still(wet) == gap and not any(wet[gap:start]), (gap, still(wet), start)
-    rest = wet[start + 2 * 2205:start + 2 * 24255]
-    at = next((o for o in range(2 * 8 * 44100, 2 * 10 * 44100, 2) if want[o:o + 64] == rest[:64]), None)
-    assert at is not None and rest == want[at:at + len(rest)], at
-    assert max(map(abs, wet[start:start + 2 * 2205])) <= max(map(abs, want)), 'a jump after the seek'
-    print(f'  seek: {len(wet) // 2} frames with and without; from 50 ms after it, the song at {at / 2 / 44100 - 0.05:.3f} s as played straight')
+    for word in 3 | 21 << 3, 3 | 21 << 3 | 1 << 8 | 2 << 9:  # Crossfeed High at 145%, then with Smart Width and Dynamics High
+        wet, want = (ints(ran(script, **{FILES[0]: word}), 4) for script in (seek, straight))
+        assert len(wet) == len(dry) and still(wet) == gap and not any(wet[gap:start]), (word, len(wet), len(dry), gap, still(wet), start)
+        loud = lambda s: max(map(abs, s[start:start + 2 * 2205]))  # Dynamics lifts a first sound by up to 40 %, as a song's start
+        assert loud(wet) <= 1.45 * loud(dry), (word, 'a jump after the seek', loud(wet) / loud(dry))
+        if word >> 8: continue  # Dynamics hears the level afresh
+        rest = wet[start + 2 * 2205:start + 2 * 24255]
+        at = next((o for o in range(2 * 8 * 44100, 2 * 10 * 44100, 2) if want[o:o + 64] == rest[:64]), None)
+        assert at is not None and rest == want[at:at + len(rest)], at
+        print(f'  seek: {len(wet) // 2} frames with and without; from 50 ms after it, the song at {at / 2 / 44100 - 0.05:.3f} s as played straight')
 
 
 CASES = (*h.CASES, usb_buffer, held_request, unmuted, effects_off, effects_seam)

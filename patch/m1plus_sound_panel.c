@@ -1,5 +1,5 @@
 /* M1 Plus: the stand-in for patch/sound_panel.c, Centre + Return's DSP Panel. Unported with the
- * gesture that opens it and the Smart Width, Dynamics and Realistic Surround it switches. */
+ * gesture that opens it and the Realistic Surround it switches. */
 #include "navigation.h"
 
 void sound_panel_open(widget_t *top) {}

@@ -69,6 +69,9 @@ static void audioset_rows(void *win, int sub) {
     } else if (sub == PLAY_CHANNELS) {
         mono_row(list_row(view, ICON_BALANCE, mono_click, 0));
         pod_row(view, POD_CROSSFEED, ICON_BALANCE);
+        pod_label(list_row_into(view, ICON_BALANCE, xfade_open, (void *)XFADE_WIDTH), POD_WIDTH);
+        pod_row(view, POD_WIDTH_MODE, ICON_BALANCE);
+        pod_row(view, POD_DYNAMICS, "pset_replaygain");
         swap_row(list_row(view, ICON_BALANCE, swap_click, 0));
     } else if (sub == PLAY_OUTPUT) {
         mqa_row(list_row(view, ICON_DSDOUTPUT, mqa_click, 0)); /* m1plus_mqa.c */
