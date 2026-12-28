@@ -2472,6 +2472,15 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert compared(0x47e9c4, 0x47e9c8)[1] == b'BTVOLUME' and compared(0x47e9cc, 0x47e9dc)[1] == b'PLAYSET'
     assert got(0x47ea50) == volume and compared(0x47ea88, 0x47ea90)[1] == b'VOLUME'
     assert got(0x47e0d4) == volume and got(0x47e10c) == bt and got(0x5469b0) == bt
+    # Each of its three saves (up, down, the slider) reads the level back from memory after set_devicevolume, by its
+    # own name, so the payload's hook on write_int_config (output_volume.c) holds the level the output has.
+    # write_int_config itself is sprintf "%d", then toolsWriteConfig on config.ini, whose result it returns.
+    for save in (0x47e9d4, 0x47eb34, 0x47eca0):
+        assert got(save - 4) == stock_syms['write_int_config'] and words(save, 1) == (0x8e240000,)  # lw $a0, 0($s1)
+    write = M1PLUS_HOOKS['write_int_config'][0]
+    assert write == stock_syms['write_int_config'] == 0x4d7298 and got(0x4d7314) == stock_syms['toolsWriteConfig']
+    assert words(write, 4) == (0x3c1c0053, 0x279c12b8, 0x0399e021, 0x27bdffb0) and words(0x4d7318, 1) == (0x0320f809,)
+    assert compared(0x4d7310, 0x4d731c)[1] == b'/mnt/data/config.ini' and words(0x4d732c, 2) == (0x03e00008, 0x27bd0050)
     assert got(0x47e1c8) == stock_syms['progress_bar_set_value'] and got(0x47e308) == stock_syms['slider_set_value']
     # The hold menu is V2.3's sortselect_dialog (navigation.c qm_sortselect_init). V2.3's navigator
     # (0x4d03c0, navigator_to's) runs its init, and when that returns 0 tail-calls dialog_modal for a

@@ -29,7 +29,7 @@ static volume_save_t vsave[VOLUME_SLOTS] __attribute__((section(".scratch")));
 static const char *volume_name(const volume_save_t *v) {
     if (v->key == 1) return "VOLUME";
     if (v->key == 3) return "AIRVOL";
-    return v->bt[0] ? v->bt : "BT_VOLUME";
+    return v->bt[0] ? v->bt : M1PLUS ? "BTVOLUME" : "BT_VOLUME"; /* V2.3 has a level of its own */
 }
 static const char *volume_section(const volume_save_t *v) {
     return v->key == 1 || (v->key == 2 && !v->bt[0]) ? "PLAYSET" : "Q2POD";
@@ -66,13 +66,16 @@ void volume_save_poll(void) {
 
 /* Keep stock VOLUME for wired/USB and boot; Bluetooth saves its own level (bt_volume.c: each
  * device's), and an AirPlay speaker its own while it plays (airplay.c). Smart Wi-Fi's own toggles
- * of the Wi-Fi switch save nothing (smart_config). */
+ * of the Wi-Fi switch save nothing (smart_config). V2.3 names the level it saves, VOLUME or
+ * BTVOLUME, so on the M1 the name says which it is: a jack's can be saved while Bluetooth plays. */
 int ringnav_write_config(int value, const char *section, const char *key) {
     if (smart_config(section, key)) return 0;
     int volume = 0; /* vsave's key */
     if (!tk_strcmp(section, "PLAYSET") && !tk_strcmp(key, "VOLUME"))
-        volume = airplay_on() ? 3 : mclGetOutputWay() == 1 ? 2 : 1;
-    else if (!tk_strcmp(section, "Q2POD") && !tk_strcmp(key, "AIRVOL"))
+        volume = M1PLUS ? 1 : airplay_on() ? 3 : mclGetOutputWay() == 1 ? 2 : 1;
+    else if (M1PLUS && !tk_strcmp(section, "PLAYSET") && !tk_strcmp(key, "BTVOLUME"))
+        volume = 2;
+    else if (!M1PLUS && !tk_strcmp(section, "Q2POD") && !tk_strcmp(key, "AIRVOL"))
         volume = 3; /* airplay.c's own, as a speaker stops */
     if (!volume) return stock_write_config_trampoline(value, section, key);
     const char *bt = bt_volume_key();

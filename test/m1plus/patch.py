@@ -6496,6 +6496,75 @@ for way,soft in ((0,0),(1,0),(2,0),(2,1)):
     assert b.writes()==([25] if way==1 else [])
     assert any(c[0]=='notifyVolume' for c in b.calls); passed()
 
+if is_m1plus:
+    # A volume change is saved once it has settled (output_volume.c): V2.3's volume dialog saves each step through
+    # write_int_config, whose hook holds PLAYSET VOLUME and BTVOLUME for 3 s (VOLUME_SAVE_MS). V2.3 names the level, so
+    # the jacks' and Bluetooth's are held apart whatever the output. Every other key goes straight to V2.3's writer.
+    STEP_UP,STEP_DOWN=0x47e968,0x47eacc  # on_volume_tsup_fun's two, pinned in test/m1plus/build.py
+    CONFIG_INI='/mnt/data/config.ini'
+    class VolumeSaveMachine(BtVolumeMachine):
+        def __init__(self,way=1,jacks=20,bt=20,link=False,config=(),links=()):
+            super().__init__(link=link); self.way=way; self.config.update(config); self.present.add(CONFIG_INI)
+            self.links=[list(x) for x in links]; self.saved=[]; self.sent=[]; self.fail=0
+            self.word(syms['g_volume'],jacks); self.word(syms['g_btvolume'],bt); self.word(syms['g_headset_output'],2 if way==1 else 0)
+            self.word(syms['g_maxvolume'],100); self.byte(syms['g_output_way'],0)
+            self.handlers.pop(syms['write_int_config'])
+            for name,label in (('write_int_config','write_config'),('mclSetOutputWay','output')): self.handlers[syms[name]+12]='lv:'+label  # past a hook
+            for name in ('standby','reboot','checkfw'): self.handlers[payload_syms[f'stock_{name}_trampoline']]='lv:'+name
+            for name in ('getBtLinkSize','getBtLinkItem'): self.handlers[syms[name]]='lv:'+name
+        def hook(self,u,address,size,unused):
+            name=self.handlers.get(address,'')
+            if name=='stock_btvol': self.sent.append((self.way,signed(u.reg_read(REGS[0])),signed(u.reg_read(REGS[1]))))
+            if not name.startswith('lv:'): return super().hook(u,address,size,unused)
+            a,b,c=[u.reg_read(r) for r in REGS[:3]]; name=name[3:]; ret=0; self.calls.append((name,a,b,c))
+            if name=='write_config':  # past the hook: V2.3's writer, as it hands a value to toolsWriteConfig
+                if self.fail: ret=1
+                else: self.saved.append((self.text(b),self.text(c),signed(a))); self.config[self.text(c)]=str(signed(a))
+            elif name=='output': self.way=a; ret=1
+            elif name=='getBtLinkSize': ret=len(self.links)
+            elif name=='getBtLinkItem' and 0<=signed(a)<len(self.links): self.word(b,self.links[a][1]); self.u.mem_write(c,self.links[a][0].encode()+b'\0')
+            self.returns(ret)
+        def step(self,entry,clear=True): self.call(address=entry,args=(self.top or self.node('dialog','volume_dialog'),0,0,0),gap=0,clear=clear)
+        def write(self,value,section,key):
+            return self.call(address=syms['write_int_config'],args=(value,self.string(section),self.string(key),0),gap=0)
+        def flush(self): self.call(address=payload_syms['volume_save_flush'],args=(0,0,0,0),gap=0)
+        def level(self,name): return self.get(syms[name])
+        def take(self): got,self.saved=self.saved,[]; return got
+    for way,name,key in ((1,'g_btvolume','BTVOLUME'),(0,'g_volume','VOLUME')):
+        lev=VolumeSaveMachine(way,jacks=39,bt=39)
+        for _ in range(3): lev.step(STEP_UP); lev.poll(100)
+        assert lev.level(name)==42 and lev.take()==[]  # three steps: none on the flash yet
+        lev.poll(2800); assert lev.take()==[]
+        lev.poll(100); assert lev.take()==[('PLAYSET',key,42)]  # then the last one, once
+        lev.poll(4000); assert lev.take()==[]; passed()
+        lev.step(STEP_DOWN); lev.present.discard(CONFIG_INI); lev.poll(4000); assert lev.take()==[]  # Reset Settings: no file of this one key
+        lev.present.add(CONFIG_INI); lev.poll(4000); assert lev.take()==[]; passed()
+        lev.step(STEP_UP); lev.fail=1; lev.poll(3000); lev.fail=0; lev.poll(2900); assert lev.take()==[]  # a failed write is tried again
+        lev.poll(100); assert lev.take()==[('PLAYSET',key,42)]; passed()
+    # The jacks' level saved while Bluetooth plays (SyncLink, the Max Volume page) stays the jacks', and both are held.
+    lev=VolumeSaveMachine(1); lev.write(55,'PLAYSET','VOLUME'); lev.write(35,'PLAYSET','BTVOLUME'); lev.take(); lev.flush()
+    lev2=VolumeSaveMachine(1); lev2.write(35,'PLAYSET','BTVOLUME'); lev2.write(55,'PLAYSET','VOLUME'); lev2.write(36,'PLAYSET','BTVOLUME'); lev2.poll(3000)
+    assert lev.config['VOLUME']==lev2.config['VOLUME']=='55' and lev.config['BTVOLUME']=='35' and lev2.config['BTVOLUME']=='36'; passed()
+    # Every other key is written as it was: at once, V2.3's result returned, Wi-Fi's switch included (Smart Wi-Fi isn't ported).
+    lev=VolumeSaveMachine(1)
+    for section,key in (('SYSSET','WIFI'),('PLAYSET','MAXVOLUME'),('PLAYSET','BOOTVOLUME'),('OTHER','VOLUME'),('OTHER','BTVOLUME'),('Q2POD','AIRVOL')):
+        assert lev.write(7,section,key)==0 and lev.take()==[(section,key,7)],key
+        lev.fail=1; assert lev.write(7,section,key)==1 and lev.take()==[],key; lev.fail=0
+        assert not [c for c in lev.calls if c[0].startswith(('unlink','remove','access'))],key
+    passed()
+    # Each ordinary end writes a change made just before it: power-off (into_poweroff's save), Restart, the card update's dialog
+    # and Standby, before stock's part runs.
+    for entry in ('save_memoryplay_info','device_reboot','dialog_cardupdate_dialog_init','toolsIntoStandby'):
+        for way,key in ((1,'BTVOLUME'),(0,'VOLUME')):
+            lev=VolumeSaveMachine(way); lev.handlers.pop(syms['save_memoryplay_info'],None); lev.handlers[payload_syms['stock_savequeue_trampoline']]='lv:savequeue'
+            for n in ('wdt_set','rtc_alarm','resume_checkpoint'):
+                if n in payload_syms: lev.handlers[payload_syms[n]]=n
+            lev.step(STEP_UP); lev.poll(50); assert lev.take()==[]
+            lev.call(address=HOOKS[entry][0],args=(0,0,0,0),gap=0)
+            assert lev.take()==[('PLAYSET',key,21)],(entry,key)
+            did_=[c[0] for c in lev.calls if c[0] in ('write_config','standby','reboot','checkfw')]
+            assert did_==['write_config']+({'device_reboot':['reboot'],'dialog_cardupdate_dialog_init':['checkfw'],'toolsIntoStandby':['standby']}.get(entry,[])),did_; passed()
+
 # Screen off, the UI loop idles SCREEN_OFF_SLEEP_MS before stock's own pacing; screen on, stock alone.
 sleep_hook=HOOKS['main_loop_sleep_default'][0]
 for light,want in ((1,[]),(0,[O['SCREEN_OFF_SLEEP_MS']])):

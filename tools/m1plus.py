@@ -955,8 +955,6 @@ M1PLUS_PORTS = {
     'toolsQueryContentDbTable': ('native', "an artist's albums tab's album-artist rewrite (1.2.9); V2.3's "
                                  'getAlbumByAlbumArtist queries through toolsQueryDbTable (0x4eb7ec), which '
                                  'ringnav_library_query rewrites'),
-    'write_int_config': ('native', "Bluetooth's own saved level (1.3.8); V2.3 keeps it apart, [PLAYSET] BTVOLUME, "
-                         '(m1plus_nav_btvol.c)'),
     'mclSetOutputWay': ('native', "each output's own level on a switch (1.3.8); V2.3's set_devicevolume takes "
                         "btsource_volume while the output is Bluetooth"),
     'localmusic_playlistsmore_page_init': ('ported', "V2.3 has no playlistsmore_page: a playlist row's hold opens "
@@ -1588,6 +1586,8 @@ M1PLUS_HOOKS = {
     'change_music': (0x4e411c, 'ringnav_change', 'change'),
     # Bluetooth absolute volume: V2.3 merged V1.32's mclSetLocalVol and mclSetBtVol into mclSetVol
     'mclSetVol': (0x5d6a84, 'ringnav_btvol', 'btvol'),
+    # A volume change is saved once it has settled (output_volume.c). Every other key goes straight to V2.3's writer.
+    'write_int_config': (0x4d7298, 'ringnav_write_config', 'write_config'),
     # The hold menu: its sortselect_dialog opens non-modal, as V1.32's init leaves it
     'dialog_sortselect_dialog_init': (0x47db48, 'qm_sortselect_init', 'sortselect'),
     # A manual Play/Pause (V2.3's playpause_quick_click, DLNA, the payload's own) is marked, so a
