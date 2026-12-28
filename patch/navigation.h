@@ -998,6 +998,15 @@ void bar_addon_sync(int room);
 const char *bt_volume_key(void);
 void bt_volume_device(void);
 void bt_device_poll(void);
+#if M1PLUS
+/* V2.3 keeps Bluetooth's level apart, [PLAYSET] BTVOLUME: its volume dialog, status bar and
+ * set_devicevolume use it while the output is Bluetooth, and g_volume stays the jacks'. */
+#define BT_VOLUME g_btvolume
+void bt_volume_load(void);
+void bt_device_check(void);
+#else
+#define BT_VOLUME g_volume
+#endif
 
 /* smart_wifi.c */
 void smart_wake(void); /* Smart Wi-Fi's radio back now, if it had it off */

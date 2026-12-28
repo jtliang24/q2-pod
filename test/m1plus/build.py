@@ -2481,6 +2481,13 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert write == stock_syms['write_int_config'] == 0x4d7298 and got(0x4d7314) == stock_syms['toolsWriteConfig']
     assert words(write, 4) == (0x3c1c0053, 0x279c12b8, 0x0399e021, 0x27bdffb0) and words(0x4d7318, 1) == (0x0320f809,)
     assert compared(0x4d7310, 0x4d731c)[1] == b'/mnt/data/config.ini' and words(0x4d732c, 2) == (0x03e00008, 0x27bd0050)
+    # mclSetOutputWay stores the way (0xa0f358) and tells hciplayer. set_outputchannel calls it only for another way and
+    # sets no volume: ringnav_output does.
+    way, channel = M1PLUS_HOOKS['mclSetOutputWay'][0], stock_syms['set_outputchannel']
+    assert way == stock_syms['mclSetOutputWay'] == 0x5d4d14 and words(way, 4) == (0x3c1c0043, 0x279c383c, 0x0399e021, 0x27bdff98)
+    assert words(0x5d4d44, 1) == (0xac44f358,) and compared(0x5d4d2c, 0x5d4d3c)[1] == b'{mcl-setoutputway\\%d}'
+    loads = [got(a) for a in range(channel, channel + 324, 4) if words(a, 1)[0] >> 16 == 0x8f99]
+    assert loads.count(way) == 4 and not {stock_syms['set_devicevolume'], stock_syms['mclSetVol']} & set(loads)
     assert got(0x47e1c8) == stock_syms['progress_bar_set_value'] and got(0x47e308) == stock_syms['slider_set_value']
     # The hold menu is V2.3's sortselect_dialog (navigation.c qm_sortselect_init). V2.3's navigator
     # (0x4d03c0, navigator_to's) runs its init, and when that returns 0 tail-calls dialog_modal for a

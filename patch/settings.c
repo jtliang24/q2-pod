@@ -934,7 +934,7 @@ int pod_click(void *ctx, event_t *event) {
         /* Control Device Volume: off, stock's gain back at once; on, bt_volume_poll's next pass
          * sends the Q2's level to the device. */
         if (i == POD_BT_LINK && mclGetOutputWay() == 1)
-            headset_volume_reset(), device_set_volume(g_volume, 0);
+            headset_volume_reset(), device_set_volume(BT_VOLUME, 0);
         /* Receive Audio: the direction at the next link, bluealsa's sink at Bluetooth's next on */
         if (i == POD_BT_RECEIVE) toast(tr("Turn Bluetooth off and on to apply"));
     }

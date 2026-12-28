@@ -6335,7 +6335,7 @@ else:
 # headset I/O and stock gain; device_set_volume itself executes its native output routing.
 # V2.3 keeps Bluetooth's level apart from the jacks' g_volume (test/m1plus/build.py pins it).
 BTVOL='g_btvolume' if is_m1plus else 'g_volume'
-if 'mclSetOutputWay' in HOOKS:  # with write_int_config
+if not is_m1plus:  # with write_int_config; M1 Plus's two levels: VolumeSaveMachine and OutMachine, below
     class OutputVolumeMachine(Machine):
         def __init__(self,config=(),links=()):
             super().__init__(); self.way=0; self.config.update(config); self.present.add('/mnt/data/config.ini')
@@ -6389,9 +6389,6 @@ if 'mclSetOutputWay' in HOOKS:  # with write_int_config
         ov=OutputVolumeMachine({'BT_VOLUME':value}); assert ov.output(1)==20; passed()
     ov=OutputVolumeMachine(); ov.output(1); ov.save(7,'OTHER','VOLUME'); ov.save(8,'PLAYSET','OTHER')
     assert ov.config=={'VOLUME':'7','OTHER':'8'}; passed()  # other writes keep their section/key
-else:
-    not_ported('1.9.6 Per-device Bluetooth volume: V2.3 keeps a native Bluetooth level in BTVOLUME')
-# M1 Plus: native, V2.3 keeps Bluetooth's level apart ([PLAYSET] BTVOLUME, btsource_volume), above.
 
 class BtVolumeMachine(Machine):
     def __init__(self,link=True):
@@ -6416,6 +6413,7 @@ class BtVolumeMachine(Machine):
             if ret==0: self.absolute=a
         self.returns(ret)
     def volume(self,left,right):
+        if is_m1plus and max(left,right)<=100: self.byte(syms[BTVOL],max(0,left,right))  # V2.3 stores Bluetooth's level, then applies it
         self.call(address=HOOKS['mclSetBtVol'][0],args=(left,right,0,0),gap=0)
         return [(signed(c[1]),signed(c[2])) for c in self.calls if c[0]=='stock_btvol']
     def writes(self): return [c[1] for c in self.calls if c[0]=='btctl_transport_set_volume']
@@ -6564,6 +6562,81 @@ if is_m1plus:
             assert lev.take()==[('PLAYSET',key,21)],(entry,key)
             did_=[c[0] for c in lev.calls if c[0] in ('write_config','standby','reboot','checkfw')]
             assert did_==['write_config']+({'device_reboot':['reboot'],'dialog_cardupdate_dialog_init':['checkfw'],'toolsIntoStandby':['standby']}.get(entry,[])),did_; passed()
+
+if is_m1plus:
+    # Each Bluetooth device keeps its own level (bt_volume.c, output_volume.c). V2.3's set_outputchannel, set_devicevolume,
+    # SyncLink's responseSetVolume and the volume dialog run as they are; sent: each level past the hook on mclSetVol, with
+    # the output it went to. set_outputchannel sets no volume itself, so what an output change sends is the hook's.
+    KEY_A,KEY_B='BTVA0A1A2A3A4A5','BTVB0B1B2B3B4B5'
+    DEV_A,DEV_B=('A0:A1:A2:A3:A4:A5',3),('B0:B1:B2:B3:B4:B5',3); LEVELS={'BTVOLUME':'90',KEY_A:'60',KEY_B:'20'}
+    class OutMachine(VolumeSaveMachine):
+        def __init__(self,way=0,jacks=30,links=(),config=LEVELS,**k):
+            super().__init__(way,jacks=jacks,links=links,config=config,**k)
+            self.handlers.pop(syms['config_outputchannel'],None); self.mock('mclSetHeadsetMode','mclSetDacPwr','mclSetPcmMode','mclSetMute','freeCommonDataStruct')
+        def out(self,output):  # headset_output: 0 the 3.5 mm jack, 2 Bluetooth
+            self.word(syms['g_headset_output'],output); self.sent=[]
+            self.call(address=syms['config_outputchannel'],args=(output,2,1,0),gap=0); return self.sent
+        def set(self,level): self.sent=[]; self.call(address=syms['device_set_volume'],args=(level,1,0,0),gap=0); return self.sent
+        def mcl(self,left,right): self.sent=[]; self.call(address=HOOKS['mclSetBtVol'][0],args=(left,right,0,0),gap=0); return self.sent
+        def pass_(self,ms): self.sent=[]; self.poll(ms); return self.sent
+    # Bluetooth comes and goes, one device and the other: each its own level, the jacks theirs, V2.3's variables apart
+    lev=OutMachine(links=[DEV_A]); assert lev.out(2)==[(1,60,60)] and lev.level('g_btvolume')==60 and lev.level('g_volume')==30
+    assert lev.out(2)==[]  # no change: nothing sent
+    assert lev.out(0)==[(0,30,30)]; lev.links=[list(DEV_B)]; assert lev.out(2)==[(1,20,20)] and lev.out(0)==[(0,30,30)]
+    lev.links=[list(DEV_A)]; assert lev.out(2)==[(1,60,60)]; lev.poll(4000); assert lev.take()==[]; passed()  # known devices: nothing to save
+    # Another device linked in with the output still Bluetooth: V2.3 applies the last one's level, which never gets through
+    lev=OutMachine(links=[DEV_A]); lev.out(2); lev.poll(600); lev.links=[list(DEV_B)]
+    assert lev.set(60)==[(1,20,20)] and lev.level('g_btvolume')==20 and all(max(s[1:])<=20 for s in lev.pass_(600))
+    lev.links=[list(DEV_A)]; assert lev.set(20)==[(1,20,20)] and lev.pass_(600)==[(1,60,60)] and lev.pass_(600)==[]; passed()  # a louder one's at the next look
+    lev.links=[list(DEV_B)]; assert lev.pass_(600)==[(1,20,20)]; lev.links=[]; assert lev.pass_(600)==[] and lev.level('g_btvolume')==20; passed()
+    # A change still held as its device drops, or is replaced, goes under that device; the next device's own is left alone
+    for after in ((),(DEV_B,)):
+        lev=OutMachine(links=[DEV_A]); lev.out(2); lev.step(STEP_UP); lev.poll(50); lev.links=[list(x) for x in after]; assert lev.take()==[]
+        if after: lev.poll(600)
+        else: assert lev.out(0)==[(0,30,30)]
+        assert lev.take()==[('Q2POD',KEY_A,61)] and lev.config[KEY_B]=='20'; passed()
+    lev=OutMachine(links=[DEV_A]); lev.out(2); lev.poll(600); lev.links=[list(DEV_B)]; lev.sent=[]; lev.step(STEP_UP); lev.poll(4000)  # the step lands on B, at B's level
+    assert lev.config[KEY_A]=='60' and lev.config[KEY_B]=='20' and all(s[1]<=20 for s in lev.sent); passed()
+    # A device with no level yet: the lower of BTVOLUME and the jacks' level as it is now (Startup Volume isn't saved), which
+    # stays its own however loud the jacks are later
+    for shared,jacks,want in (('90',30,30),('10',30,10),(None,80,50)):
+        lev=OutMachine(links=[DEV_A],jacks=jacks,config={'VOLUME':'95',**({'BTVOLUME':shared} if shared else {})})
+        assert lev.out(2)==[(1,want,want)]; lev.poll(3000); assert lev.take()==[('Q2POD',KEY_A,want)]
+        lev.out(0); lev.word(syms['g_volume'],95); assert lev.out(2)==[(1,want,want)]; passed()
+    # Not known yet, then known: the lower level until the look, then its own
+    lev=OutMachine(jacks=30); assert lev.out(2)==[(1,30,30)]; lev.links=[list(DEV_A)]; assert lev.pass_(600)==[(1,60,60)] and lev.take()==[]; passed()
+    # Max Volume caps what is loaded; the cap isn't saved as the device's level, known or new
+    lev=OutMachine(links=[DEV_A]); lev.word(syms['g_maxvolume'],40); assert lev.out(2)==[(1,40,40)]; lev.poll(4000); lev.out(0)
+    assert lev.take()==[]; lev.word(syms['g_maxvolume'],100); assert lev.out(2)==[(1,60,60)]
+    lev=OutMachine(links=[DEV_A],jacks=80,config={'BTVOLUME':'70'}); lev.word(syms['g_maxvolume'],40); lev.out(2); lev.poll(4000); assert lev.level('g_btvolume')==40 and lev.take()==[]; passed()
+    # On Bluetooth no more than the device's level: the jacks' from SyncLink, DLNA or the USB volume mode page. Lower passes
+    # (AirPlay's receiver scales it), and so does the player's full scale. The jacks' output is not held.
+    lev=OutMachine(links=[DEV_B],jacks=90); lev.out(2)
+    assert lev.mcl(90,90)==[(1,20,20)] and lev.mcl(10,10)==[(1,10,10)] and lev.mcl(0,90)==[(1,0,20)] and lev.mcl(255,255)==[(1,255,255)]
+    req=lev.alloc(0x20); lev.word(req+0xc,100); lev.word(req+0x10,90); lev.sent=[]
+    lev.call(address=0x50f59c,args=(req,0,0,0),gap=0); assert lev.sent==[(1,20,20)] and lev.level('g_volume')==90  # responseSetVolume
+    lev.poll(3000); assert lev.config['VOLUME']=='90' and lev.config[KEY_B]=='20' and lev.level('g_btvolume')==20
+    lev.out(0); assert lev.mcl(90,90)==[(0,90,90)] and lev.mcl(90,40)==[(0,90,40)]; passed()
+    # A jack pulled while stopped: Bluetooth's level is stepped before it plays, and the DAC stays at the jacks'
+    lev=OutMachine(links=[DEV_A]); lev.out(2); lev.out(0); lev.word(syms['g_headset_output'],2); lev.sent=[]; lev.step(STEP_UP)
+    assert lev.sent==[(0,30,30)] and lev.level('g_btvolume')==61 and lev.out(2)==[(1,61,61)] and lev.config[KEY_A]=='61'; passed()
+    # A helper's gain on Bluetooth (stations, sources, card games) is Bluetooth's, not the jacks', Control Device Volume on or off
+    bt_gain=lambda lv: lev.call(address=payload_syms['headset_gain'],args=(0,0,0,0),gap=0)
+    for link,want in ((False,20),(True,100)):
+        lev=OutMachine(links=[DEV_B],jacks=90,link=link); lev.out(2); lev.poll(600); assert bt_gain(lev)==want,link
+        lev.out(0); assert bt_gain(lev)==90
+    lev.out(2); lev.sent=[]; lev.call(address=payload_syms['dac_take'],args=(0,0,0,0),gap=0); assert lev.absolute==25  # 20 of 100, never 90
+    lev=OutMachine(links=[DEV_A],jacks=10); lev.out(2); lev.sent=[]; lev.call(address=payload_syms['dac_take'],args=(0,0,0,0),gap=0); assert lev.sent==[(1,60,60)]; passed()
+    # Control Device Volume on: a new headset's own volume is not read as a key press, and it is sent its saved level
+    lev=OutMachine(links=[DEV_A],link=True); lev.out(2); lev.poll(600); assert lev.absolute==76
+    lev.links=[list(DEV_B)]; lev.absolute=127; lev.poll(450); lev.poll(450); assert lev.absolute==25; lev.poll(4000)
+    assert lev.take()==[] and lev.config[KEY_A]=='60' and lev.config[KEY_B]=='20'
+    lev.absolute=38; lev.poll(450); lev.poll(3000); assert lev.take()==[('Q2POD',KEY_B,30)]; passed()  # its own keys then are
+    # Power-off, Restart, an update and Standby with a held change: under the device's key
+    for entry in ('save_memoryplay_info','device_reboot','dialog_cardupdate_dialog_init','toolsIntoStandby'):
+        lev=OutMachine(links=[DEV_A]); lev.out(2); lev.handlers.pop(syms['save_memoryplay_info'],None); lev.handlers[payload_syms['stock_savequeue_trampoline']]='lv:savequeue'
+        lev.step(STEP_DOWN); assert lev.take()==[]; lev.call(address=HOOKS[entry][0],args=(0,0,0,0),gap=0)
+        assert lev.take()==[('Q2POD',KEY_A,59)],entry; passed()
 
 # Screen off, the UI loop idles SCREEN_OFF_SLEEP_MS before stock's own pacing; screen on, stock alone.
 sleep_hook=HOOKS['main_loop_sleep_default'][0]
@@ -28013,6 +28086,15 @@ assert click(0)==[(1,'Q2POD','RESUME')] and switch_image(m,rows[0])=='switch_on'
 assert click(0)==[(0,'Q2POD','RESUME')] and switch_image(m,rows[0])=='switch_off'
 assert click(1)==[(1,'Q2POD','BTVOLLINK')] and switch_image(m,rows[1])=='switch_on'
 assert click(1)==[(0,'Q2POD','BTVOLLINK')] and switch_image(m,rows[1])=='switch_off'
+if is_m1plus:  # while Bluetooth plays, either way the switch applies Bluetooth's level, not the jacks'
+    class BluetoothPlays(QueueMachine):
+        def hook(self,u,address,size,unused):
+            if self.handlers.get(address)=='mclGetOutputWay': self.returns(1); return
+            return super().hook(u,address,size,unused)
+    b,_,_,_,tap=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,cls=BluetoothPlays)
+    b.word(syms['g_volume'],90); b.word(syms['g_btvolume'],20)
+    for on in (1,0): assert tap(1)==[(on,'Q2POD','BTVOLLINK')] and [c[1] for c in b.calls if c[0]=='device_set_volume']==[20]
+    passed()
 if is_m1plus: not_ported("1.9.1 Bluetooth's Receive Audio row (BT_SERVICE: V2.3's checkBluetoothStatus sites not pinned)")
 else:
     assert click(2)==[(0,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_off'

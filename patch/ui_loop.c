@@ -134,7 +134,7 @@ int ringnav_sleep(void *loop) {
     headset_poll();
     headset_eq_poll();
     if (!M1PLUS) sound_panel_poll();
-    if (!M1PLUS) bt_device_poll(); /* V2.3 keeps its own Bluetooth level */
+    bt_device_poll();
     bt_volume_poll();
     volume_save_poll();
     station_poll();
