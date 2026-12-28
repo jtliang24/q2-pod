@@ -5,6 +5,8 @@
 #include "navigation.h"
 
 int glass_contact(widget_t *w) { return 0; }
+void glass_hit(widget_t *win, widget_t *hit) {}
+void glass_mute(canvas_t *canvas, const rect_t *r, int radius) {}
 int popup_blur(widget_t *w, canvas_t *canvas, const rect_t *r, int radius) { return 0; }
 int cover_blur(void **out, const unsigned char *data, const unsigned char *o, unsigned w,
                unsigned h, unsigned stride, int kind) {

@@ -428,7 +428,7 @@ static const struct {
              { &blur[1], 0 },
              { &blur[2], 0 },
              { &blur[3], 0 },
-             { &xfade_smooth, "XFADESMOOTH" },
+             { &xfade_smooth, M1PLUS ? 0 : "XFADESMOOTH" },
              { &listening_room, M1PLUS ? 0 : "DSEXROOM" },
 #if M1PLUS
              { &st.knob_mode, "KNOB" },

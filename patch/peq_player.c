@@ -136,7 +136,9 @@ static int control(af_instance *af, int command, void *arg) {
         if (!same) {
             peq_load_active(&s->preset);
             peq_reset(&s->dsp, in->rate, in->nch, &s->preset);
+#if !M1PLUS
             if (in->nch == 2) room_setup(&s->stereo, feed_continues(s));
+#endif
             s->fresh = 1;
         }
         af->data->format = AF_FORMAT_FLOAT_LE;
