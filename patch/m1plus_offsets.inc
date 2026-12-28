@@ -656,6 +656,9 @@ static inline int arc_out(int r, int y) {
 #define KEY_PLAY 213
 #define KEY_BACK_BTN 214 /* on_wm_keyup_fun: 214 prev_quick_click, 215 next_quick_click (0x4cddb4) */
 #define KEY_FWD_BTN 215
+/* Now Playing's side-button long press, a byte: set by the page's long-press handler (0x53b260, at 0x53b284),
+ * read by its key-down (0x53e634) and key-up (0x53e208), cleared by playing_page_init (0x53ee14) */
+#define NP_KEY_LONG 0xa0b6b0
 #define KEY_RETURN 170
 #define KEY_CENTER 218
 /* The key stock asks Shut Down? for when held (on_wm_keylong_fun, 0x4ce03c: Power) */

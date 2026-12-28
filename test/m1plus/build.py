@@ -2160,6 +2160,18 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     # The posted event (addiu $s3, $sp, 0x48) is stamped with time_now_ms at EVENT_TIME (sw $v0, 0x50($sp)).
     assert words(0x697fec, 1) == (0x27b30048,) and words(0x698028, 1) == (0xafa20050,) and m1['EVENT_TIME'] == 8
     assert got(0x698014) == stock_syms['time_now_ms']
+    # A dark hold of Previous or Next (side_seek.c). playing_page_init binds the page's long press, key-down and key-up,
+    # and the long press only sets the byte NP_KEY_LONG on 214 and 215: sb of 1 off GOT[-0x7f4c], the same byte the other
+    # two test before anything else and the init clears.
+    for li, lw, addiu, jalr, event, handler in ((0x53ee20, 0x53ee04, 0x53ee18, 0x53ee34, 0x110, 0x53b260),
+                                                (0x53ee3c, 0x53ee4c, 0x53ee58, 0x53ee54, 0x10f, 0x53e634),
+                                                (0x53ee5c, 0x53ee6c, 0x53ee78, 0x53ee74, 0x113, 0x53e208)):
+        assert words(li, 1) == (0x24050000 | event,) and words(jalr, 1) == (0x0320f809,), hex(jalr)
+        assert words(addiu, 1) == (0x24c60000 | handler & 0xffff,) and got(lw) == handler + 0x8000 & 0xffff0000, hex(handler)
+    assert words(0x53b260, 12) == (0x3c1c004d, 0x279cd2f0, 0x0399e021, 0x8ca20018, 0x2442ff2a, 0x2c420002, 0x10400003,
+                                   0x24030001, 0x8f8280b4, 0xa043b6b0, 0x03e00008, 0x00001025)
+    assert all(got(lw) == 0xa10000 for lw in (0x53b280, 0x53e218, 0x53e6cc)) and m1['NP_KEY_LONG'] == 0xa0b6b0
+    assert [words(k, 1)[0] for k in (0x53e244, 0x53e6d0, 0x53ee14)] == [0x9064b6b0, 0x9042b6b0, 0xa040b6b0]
     # Cover Flow's touch glides (coverflow.c release) ease cubic out: easing_get indexes its 24 callbacks (sltiu 0x18)
     # from GOT[-0x5780] - 0x6a44, and EASE_CUBIC_OUT's is 1 + (k - 1)^3 (sub.s, mul.s, then madd.s with 1).
     assert stock_syms['easing_get'] == 0x6f8308 and words(0x6f8314, 1) == (0x2c820018,)

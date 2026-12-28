@@ -21686,6 +21686,18 @@ def m1_card_games():
         for key in ('KEY_POWER','KEY_PLAY',next_key):
             assert not dispatch('EVT_KEY_UP',O[key],stock=True)
         assert enter('ringnav_knob_nav')==0  # Power goes to stock without a Centre remap
+        # A dark hold of Next, the music's key over a game without the sound, seeks (side_seek.c), and V2.3's record of held
+        # keys gets its release; Previous is the game's from its press on, so V2.3 sees neither end.
+        game.byte(syms['g_backlight_status'],0); game.handlers.pop(syms['mclGetPlayStatus'],None); game.word(PLAY_STATUS,2)
+        game.mock('player_playtime_and_length','player_seek_time'); game.playtime,game.length=60,200
+        def dark_hold(key,stock):
+            dispatch('EVT_KEY_DOWN',O[key],stock=stock)
+            game.call(O[key],address=HOOKS['on_wm_keylong_fun'][0],args=(0,game.event,0,0),event_type=O['EVT_KEY_LONG'],gap=0)
+            for _ in range(2): dispatch('EVT_KEY_DOWN',O[key])
+            dispatch('EVT_KEY_UP',O[key],stock=stock)
+            return [c[1] for c in game.calls if c[0]=='player_seek_time']
+        for _ in range(2): assert dark_hold(next_key,True)==[70]
+        game.byte(syms['g_backlight_status'],1)
         assert dispatch('EVT_KEY_DOWN',O[back])==[f'k d {O[back]}']
         game.record_syscalls()
         game.now+=699; enter('addon_poll'); assert not game.syscalls
@@ -31681,6 +31693,118 @@ if is_m1plus:
         if 'longkey' in kw: m.byte(syms['g_power_longkey'],1)
         assert m.call(O['KEY_POWER'])==0 and np_stock(m) and not m.timers,kw
         m.advance(DC+O['SCRUB_MS'],clear=False); assert not np_did(m,'playing_timer_clear'),kw; passed()
+
+if is_m1plus:
+    # A dark hold of Previous or Next (side_seek.c) seeks on every page and the lock screen: 5 s a repeat, one seek at the
+    # release, no skip. Events go through ringnav_input, V2.3's own Now Playing handlers and then ringnav, in V2.3's order
+    # (widget_on_keydown and widget_on_keyup: the page first, which puts the event's key back). stock_input is V2.3's
+    # record of held keys: a press it saw must have its release there too.
+    SIDE_LONG,SIDE_DOWN,SIDE_UP,SIDE_FLAG=0x53b260,0x53e634,0x53e208,O['NP_KEY_LONG']
+    SBACK,SNEXT=O['KEY_BACK_BTN'],O['KEY_FWD_BTN']
+    class SideMachine(QueueMachine):
+        filtered=False; owner=focus=None
+        def hook(self,u,address,size,unused):
+            if address==payload_syms['media_owner'] and self.owner is not None: return self.returns(self.owner,clobber=True)
+            if address==payload_syms['media_focused'] and self.focus is not None: return self.returns(self.focus,clobber=True)
+            if address==syms['widget_get_value']:  # a float, which V2.3's page truncates
+                u.reg_write(UC_MIPS_REG_F0,struct.unpack('<I',struct.pack('<f',self.nodes[u.reg_read(UC_MIPS_REG_A0)]['value']))[0]); return self.returns(0)
+            if address!=HOOKS['window_manager_dispatch_input_event'][0]+12: return super().hook(u,address,size,unused)
+            event=u.reg_read(UC_MIPS_REG_A1); kind,key=self.get(event+O['EVENT_TYPE']),self.get(event+O['EVENT_KEY'])
+            self.record.append((kind,key)); ret=0
+            if not self.filtered:
+                if self.top==self.win: ret=self.nested(SIDE_UP if kind==O['EVT_KEY_UP'] else SIDE_DOWN,self.win,event)
+                self.word(event+O['EVENT_KEY'],key)
+                if kind==O['EVT_KEY_UP'] and ret!=11: self.nested(HOOKS['on_wm_keyup_fun'][0],0,event)
+            self.word(event+O['EVENT_KEY'],SBACK+SNEXT-key)  # nothing after the dispatch may read the event's key
+            return self.returns(0,clobber=True)
+        def flag(self): return self.u.mem_read(SIDE_FLAG,1)[0]
+        def did(self,name): return [c[1] for c in self.calls if c[0]==name]
+        def send(self,kind,key): self.call(key,address=HOOKS['window_manager_dispatch_input_event'][0],args=(self.wm,self.event,0,0),event_type=kind,gap=0,clear=False)
+        def press(self,key): self.send(O['EVT_KEY_DOWN'],key)
+        def release(self,key): self.send(O['EVT_KEY_UP'],key)
+        def long(self,key):
+            for f,ctx in ([(SIDE_LONG,self.win)] if self.top==self.win else [])+[(HOOKS['on_wm_keylong_fun'][0],0)]:
+                self.call(key,address=f,args=(ctx,self.event,0,0),event_type=O['EVT_KEY_LONG'],gap=0,clear=False)
+        def hold(self,key,repeats=4,mid=lambda m:None):
+            """A press, its long press, repeats and release; mid runs before the last repeat. Returns (seeks, skips)."""
+            self.calls=[]; self.record=[]; self.press(key); self.long(key)
+            for i in range(repeats):
+                if i==repeats-1: mid(self)
+                self.press(key)
+            self.release(key); self.advance(0,clear=False)
+            assert (O['EVT_KEY_DOWN'],key)==self.record[0] and (O['EVT_KEY_UP'],key)==self.record[-1],self.record
+            return self.did('player_seek_time'),len(self.did('on_wm_keyup_fun'))
+    def side(page='sysset_page',lit=0,status=2,at=60,length=200,rotate=0,mode='1',**kw):
+        m=SideMachine(queue=3,pos=1); m.config['KNOB']=mode; m.record=[]
+        m.handlers[HOOKS['window_manager_dispatch_input_event'][0]+12]='stock_input'
+        m.mock('player_playtime_and_length','player_seek_time','navigator_back','strcpy@GLIBC_2.0')
+        # the payload's own, set without mock(), whose second code hook would count each call twice
+        m.handlers[payload_syms['stock_keyup_trampoline']]='on_wm_keyup_fun'; m.handlers[payload_syms['media_key']]='media_key'
+        m.handlers.pop(syms['mclGetPlayStatus'],None); m.word(PLAY_STATUS,status); m.playtime,m.length=at,length
+        m.slider=m.node('slider','slider_play',max=length,value=10)  # rested since the screen went dark
+        m.win=m.node('window','playing_page',[m.slider,m.node('label','label_playtime')]); m.word(m.win+O['W_PARENT'],m.wm)
+        m.back=m.node('button',style='navbar_btnreturn_style')
+        m.top=m.win if page=='playing_page' else m.node('window',page,[m.node('view','navigationbar_view',[m.back]),m.node()])
+        m.byte(syms['g_backlight_status'],lit); m.byte(syms['g_rotate_mode'],rotate); m.byte(SIDE_FLAG,0)
+        if page=='lockscreen_page': m.byte(syms['g_lockscreen_pageflag'],1)
+        for name,value in kw.items(): setattr(m,name,value)
+        return m
+    SIDE_PAGES=('sysset_page','home_page','lockscreen_page','playing_page')
+    for page in SIDE_PAGES:
+        for rotate in (0,1):
+            for key,to in ((SNEXT,80),(SBACK,40)):
+                m=side(page,rotate=rotate); assert m.hold(key)==([to if not rotate else 120-to],0),(page,rotate,key)
+                assert not m.flag() and m.nodes[m.slider]['value']==10  # the page's own seek never started
+                assert m.hold(key,2)==([70 if (key==SNEXT)!=bool(rotate) else 50],0),(page,rotate)  # and again
+                # A short press skips once, with no seek.
+                m.calls=[]; m.record=[]; m.press(key); m.release(key)
+                assert not m.did('player_seek_time') and len(m.did('on_wm_keyup_fun'))==1 and len(m.record)==2,(page,rotate,key)
+    passed()
+    # Lit, the hold is V2.3's: Now Playing's own seek from its slider, a skip elsewhere, also when the screen goes dark under it.
+    def go(name,value): return lambda m:m.byte(syms[name],value)
+    for mid in (lambda m:None,go('g_backlight_status',0)):
+        m=side('playing_page',lit=1); seeks,skips=m.hold(SNEXT,mid=mid)
+        assert seeks==[30] and not skips and len(m.record)==6 and not m.flag(),(seeks,skips)
+        m=side('home_page',lit=1); assert m.hold(SNEXT,mid=mid)==([],1) and len(m.record)==6
+    passed()
+    # Dark but not armed, the page's flag goes all the same, so its resting slider (10 s) seeks nothing: paused or stopped,
+    # the release skips; under Buttons lock it reaches V2.3's lock test, whose mode 1 alone leaves these keys alone.
+    for page in SIDE_PAGES:
+        for status in (1,3):
+            m=side(page,status=status); assert m.hold(SNEXT)==([],1) and not m.flag() and m.nodes[m.slider]['value']==10,(page,status)
+        for mode,seeks in ((0,[]),(1,[80]),(2,[])):
+            m=side(page); m.byte(syms['g_keylock_flag'],1); m.byte(syms['g_keylock_mode'],mode)
+            assert m.hold(SNEXT)==(seeks,not seeks) and not m.flag(),(page,mode)
+    # ... which drops them there: V2.3's own key-up, with the skip mocked.
+    for mode,skips in ((0,0),(1,1),(2,0)):
+        m=side(status=3); m.handlers.pop(payload_syms['stock_keyup_trampoline']); m.byte(syms['g_keylock_flag'],1); m.byte(syms['g_keylock_mode'],mode)
+        m.mock('next_quick_click'); m.hold(SNEXT); assert len(m.did('next_quick_click'))==skips,mode
+    passed()
+    # The song's ends; a length the player can't tell is no end.
+    for key,at,length,to in ((SBACK,7,200,0),(SNEXT,192,200,200),(SNEXT,60,0,80)):
+        m=side(at=at,length=length); assert m.hold(key)==([to],0),(key,at)
+    passed()
+    # A song that changes by itself, or stops, under the hold gets neither a seek nor a skip.
+    for page in SIDE_PAGES:
+        m=side(page); assert m.hold(SNEXT,mid=lambda m:m.word(O['MCL_POS'],2))==([],0),page
+        m=side(page); assert m.hold(SNEXT,mid=lambda m:m.word(PLAY_STATUS,3))==([],0),page
+    passed()
+    # The screen comes on under the hold: it still seeks, on a page where Previous is Back too (Knob: Navigation), or if
+    # Now Playing or the lock page came up. So it does when stock filters the release before ringnav.
+    for page in SIDE_PAGES:
+        for rotate in (0,1):
+            for key in (SNEXT,SBACK):
+                m=side(page,rotate=rotate); forward=(key==SNEXT)!=bool(rotate)
+                assert m.hold(key,mid=go('g_backlight_status',1))==([80 if forward else 40],0),(page,rotate,key)
+                assert not m.clicks and not m.did('navigator_back') and not m.u.mem_read(payload_syms['m1_return_latch'],1)[0]
+                m=side(page,rotate=rotate,filtered=True); assert m.hold(key)==([80 if forward else 40],0),(page,rotate,key)
+                assert not m.u.mem_read(payload_syms['m1_return_latch'],1)[0]
+    m=side(); assert m.hold(SNEXT,mid=lambda m:setattr(m,'top',m.win))==([80],0); passed()
+    # A source app or a station in front, or owning playback: its own Next at the release, which V2.3's record still gets.
+    for kw in (dict(owner=4),dict(owner=3),dict(owner=1,focus=1)):
+        for page in ('sourcenp_page','playing_page'):
+            m=side(page,**kw); assert m.hold(SNEXT)==([],0) and m.did('media_key')==[SNEXT] and not m.flag(),(kw,page)
+    passed()
 
 if 'MAINSCHEDULING_CALL' in SITES:
     # on_wm_idle_status's player_mainscheduling (its status round trip) runs every MAINSCHEDULING_MS, a second

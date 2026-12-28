@@ -4076,7 +4076,8 @@ static int priority_key(unsigned key) {
 static int filter_release(void *ctx, event_t *event, unsigned key, int *owned, int boot_guard) {
     if (ple_key(key, 2)) return STOP;
     if (side_seek(key, 2)) { /* stock's filter still ends the press: its click latch, the timer */
-        if (!usb_prompt()) stock_keyup_trampoline(ctx, event);
+        /* the M1's is on_wm_keyup_fun itself, which would skip */
+        if (!M1PLUS && !usb_prompt()) stock_keyup_trampoline(ctx, event);
         return STOP;
     }
     /* The hold menu's blink owns the menu's keys, the wheel and Centre; every other key, its

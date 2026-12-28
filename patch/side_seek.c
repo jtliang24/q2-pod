@@ -2,34 +2,46 @@
  * Scrub (iPod)): stock's long press arms it, each repeat of the held key moves the target
  * SIDE_SEEK_S, and the release seeks there once instead of skipping. Lit, Now Playing's own key
  * seek has the hold as stock's; stock's key-up ignores it dark (0x54157c tests
- * g_backlight_status) and skips, leaving its long byte set, so a dark hold is taken everywhere. */
+ * g_backlight_status) and skips, leaving its long byte set, so a dark hold is taken everywhere.
+ * M1 Plus: V2.3's page seeks dark too (0x53e208 has no such test), but from its slider, which rests
+ * while the screen is off (ringnav_np_tick), and under Buttons lock. So every dark hold clears the
+ * page's long byte, armed or not: the page then passes its repeats and release on. */
 #include "navigation.h"
 
-#define SIDE_SEEK_S 5        /* stock's key seek step, one per repeat (0x541b20) */
-#define NP_KEY_LONG 0xa544c0 /* stock: Now Playing's side-button long press (0x53eff0) */
+#define SIDE_SEEK_S 5 /* stock's key seek step, one per repeat (0x541b20) */
 
 static struct {
     unsigned key, track; /* the held key, 0 none; np_track() when it armed */
     int to, total;       /* the target and the song's length, in seconds */
 } ss __attribute__((section(".scratch")));
 
-/* phase: 1 a press or its repeat, 2 the release, 3 stock's long press. Returns 1 to stop the
- * event. Only local music playing arms it, not under Buttons lock's Everything or Buttons only.
+#if M1PLUS
+/* The hooks see the key pressed; V2.3 swaps the two on a screen turned 180 degrees. */
+#define SIDE_FORWARD(key) ((key == KEY_FWD_BTN) != (g_rotate_mode == 1))
+#define SIDE_LOCKED (g_keylock_mode != 1) /* 1 is Volume only (m1plus_nav_keyup.inc) */
+#else
+#define SIDE_FORWARD(key) (key == KEY_FWD_BTN)
+#define SIDE_LOCKED (g_keylock_mode == 2 || g_keylock_mode == 3)
+#endif
+
+/* phase: 0 asks whether key's hold is armed, 1 a press or its repeat, 2 the release, 3 stock's long
+ * press. Returns 1 to stop the event. Only local music playing arms it, not under Buttons lock's
+ * Everything or Buttons only.
  * ponytail: no sound while held; the seek lands at the release, as stock's lit key seek. A lost
  * release (Standby mid-hold) leaves it armed: that key's next press seeks to the old target, once.
  */
 int side_seek(unsigned key, int phase) {
-    if (M1PLUS) return 0; /* unported: V2.3's NP_KEY_LONG isn't pinned */
     if (key != KEY_BACK_BTN && key != KEY_FWD_BTN) return 0;
+    if (M1PLUS && phase == 3 && !g_backlight_status) *(volatile unsigned char *)NP_KEY_LONG = 0;
     if (phase == 3 && !ss.key && !g_backlight_status && mclGetPlayStatus() == 2 &&
         media_owner() == OWNER_LOCAL && !media_focused() && !addon_game_audio() &&
-        !(g_keylock_flag && (g_keylock_mode == 2 || g_keylock_mode == 3))) {
+        !(g_keylock_flag && SIDE_LOCKED)) {
         player_playtime_and_length(&ss.to, &ss.total);
         if (ss.to >= 0) ss.key = key, ss.track = np_track();
     }
     if (ss.key != key) return 0;
     if (phase == 1) {
-        ss.to += key == KEY_FWD_BTN ? SIDE_SEEK_S : -SIDE_SEEK_S;
+        ss.to += SIDE_FORWARD(key) ? SIDE_SEEK_S : -SIDE_SEEK_S;
         if (ss.to < 0) ss.to = 0;
         if (ss.total > 0 && ss.to > ss.total) ss.to = ss.total;
     } else if (phase == 2) {

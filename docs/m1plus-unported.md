@@ -52,7 +52,7 @@ to its [progress](m1plus-progress.md) section.
 | [Books and Videos card apps](#books-and-videos) | 1.9.0 | App Store rows `535b6d10`, `db445835` (the firmware's `books.c` and video player are deleted) | Unplanned: blocked on the apps. The App Store lists them, but Books v2.1.6 and Videos v1.0.4's full-screen playback need the Q2's 320×375 framebuffer, where the M1's is 320×480 |
 | Languages: a language pack and the Language row | 1.9.1 | `locale_info_tr`, `systemset_language_page_init`, `FONT_GLYPH_LEAF`, `language.c` (`47ccae00`, `8ef06ea8`, `e0a1cd78`) | Planned. V2.3 has the routines: `locale_info_tr` (`0x65cfb4`), `systemset_language_page_init` (`0x4a8b10`) and `font_get_glyph` (`0x654ab0`). System settings hides Language since 1.8.4 |
 | Bluetooth's Receive Audio row | 1.9.1 | `BT_SERVICE` (`c37ef8a9`) | Ported; device check pending. Turn Receive Audio off, cycle Bluetooth and check that a phone can link without opening the receiver. Headphones still play |
-| Held Next and Previous seek with the screen off | 1.9.1 | `side_seek.c` (`6f440c5a`) | Planned. `side_seek.c` builds for the M1 but returns at once there: V2.3's twin of `NP_KEY_LONG` isn't pinned (`b052a416`) |
+| Held Next and Previous seek with the screen off | 1.9.1 | `side_seek.c` (`6f440c5a`) | Ported; device check pending. Dark holds on every page and the lock screen, one seek at the release. To check, with the screen off hold each key about 2 s on Home, Now Playing and the lock screen, then press each once; also turned 180 degrees, under each Buttons lock mode, and paused, where a hold skips |
 | Now Playing's forced update on a title change | 1.9.1 | `65a74b38`, `0382e009` | Planned. Reproduce a stale title first, and close this if there is none: the M1's own Now Playing page writes its labels (`np_write`) |
 | A card theme's widget rules on Now Playing and the lock screen | 1.9.1, 2.0.9 | `card_theme.c`, `card_rules.c` (`e89cec82`), 2.0.9's `align`, `volume beside` and `volume font 0` (`725b5f14`, `37c634a8`) | Planned. With the Theme Store. A card theme's widget rules leave the M1's Now Playing and lock screen alone (`89057ed2`). Its accent, page colour, battery style and Home rows still apply |
 | Hide Duplicate Albums, Hide Duplicate Songs and Log Failed Artwork | 1.9.1 | `eaac85b0`, `fbebee75` | Ported; device check pending. Display's Cover Flow page has the three switches. Log Failed Artwork lists covers whose making was stopped, not ones refused for their size. To check, turn each by knob and touch, restart, and reopen Cover Flow with an album or a song held twice |
@@ -218,9 +218,10 @@ Found on the device, not fixed yet unless its entry says so:
 - **G2. Now Playing shows a refused track.** After the player refuses a file (the oversized copy in
   section 54), Now Playing's position and the album list's highlight move to it while the previous
   track keeps playing. Cosmetic.
-- **G5. View Queue's playing row restarts the song.** Now Playing's queue ("List Play"), a tap on the playing row:
-  the PCM reopens at 00:00 and the dialog stays on top, where 1.6.7 keeps it playing (`VIEW_QUEUE_RET`'s branch in
-  `ringnav_start_queue` doesn't take). Round 2's pass.
+- **G5. View Queue's playing row restarts the song.** Upstream's design, not a fault of the port: a tap on the playing
+  row of Now Playing's queue ("List Play") starts an ordinary song again, as stock does. Only a song that holds a place
+  (`resume_held`: a long or spoken one, not near an end) plays on, and Now Playing opens (`VIEW_QUEUE_RET`'s branch in
+  `ringnav_start_queue`). Seen in round 2's pass. Still to check: that the dialog closes for a song that holds a place.
 - **G6. Paused, the player's command thread wakes about 20 times a second.** Round 2 brought the main thread from
   20 to 1 a second, but the command thread rose from 11 to 18 (jack) or 21 (USB), in step with demo's 20/s polls.
   Stopped, the whole player wakes 3 times a second. Round 2's pass. It stays: the fix would reverse the user's

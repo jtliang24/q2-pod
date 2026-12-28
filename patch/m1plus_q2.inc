@@ -198,6 +198,8 @@
 #define ALBUM_PLAY_RET 0x4a9930 /* the album page's play (0x4a9830), which stays on its page */
 #define ALBUMINFO_PLAY_RET 0x4ac178 /* a song list's Play All (localmusic_songs_play_all) */
 
+#define NP_KEY_LONG 0xa544c0 /* stock: Now Playing's side-button long press (0x53eff0) */
+
 #define M1_BACK_W 48 /* M1-only page title clearance, unused on Q2 */
 
 /* Now Playing's third page (theme_engine.c np_page) and its setting's values */
