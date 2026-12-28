@@ -12,7 +12,7 @@ from build import (BTCTL_SHA, ROOT, NAVIGATION, GENRE_ALBUMS, QUOTE_SIZES, RECOR
                    STOCK_EQ, OBSOLETE, TAG_C, TAGLIB, WEB, FONT, append_payload, check, check_rootfs_size, need, dev_build, dev_tag, fileoff, jpeg_size, patch_bluealsa, patch_m4b_cover, patch_id3_frames,
                    font_letters, font_quotes, patch_web, run, segments, sha, source_sha256, symbols, DEFAULT_CONFIG, default_config,
                    APP_UID, GLYPH_FALLBACK_MACRO, Q2MOUNT, Q2MOUNT_SH, SD_MOUNT, SD_MOUNT_HOOK, WIFI_CONNECT, PASSWD,
-                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, CJK, ENGLISH, ENGLISH_IN,
+                   PASSWD_HOOK, GROUP, GROUP_HOOK, CARD_MOUNT_LINE, WIFI_RESCAN, CJK, ENGLISH, ENGLISH_IN,
                    LABELS, relabel, PIXEL_LEAVES, check_words, got, patch_pinyin, patch_sort_digits, CUE_SORT_PATHS, SORT_DIGITS, j, jal)
 
 MODEL = 'Shanling M1 Plus'
@@ -20,8 +20,10 @@ M1PLUS_BIN_SHA = 'eddbec78d1994e64973461fe46ebcfad5022a448bde529fd0cbadbf6e183ae
 M1PLUS_ZIP_SHA = '794e36a70515fd77bfe40ee519be31bb9dff53f2c5d0cd864d152ee54365d437'
 M1PLUS_DEMO_SHA = 'e6d2f957a9b7c9812aae8c9e81c477de9907954a995f7a545d9740f639974bd1'
 M1PLUS_GP = 0xa08550
-# V2.3 keeps the supplicant's credential permissions without Q2's rescan watcher.
-M1PLUS_WPA_HOOK = (b'\twpa_supplicant -Dnl80211', b'\tumask 077\n\tchmod 600 $WPA_CONF\n\twpa_supplicant -Dnl80211')
+# V2.3's wifi_connect.sh is V1.39's, and gets what build.py's WPA_HOOK adds but q2wlan: the saved passwords root's alone,
+# and the rescan watcher (WIFI_RESCAN) after the supplicant.
+WPA_LINE = b'\twpa_supplicant -Dnl80211 -i$INTERFACE -c$WPA_CONF -B\n'
+M1PLUS_WPA_HOOK = (WPA_LINE, b'\tumask 077\n\tchmod 600 $WPA_CONF\n' + WPA_LINE + WIFI_RESCAN)
 # The M1's edition letter in the tag where the Q2's is I (build.py TAG, V159I): V159M, and dev builds
 # end in m (V02Gm), so no M1 tag equals a Q2 one.
 M1_TAG = TAG[:-1] + 'M'
@@ -579,6 +581,12 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         'BT_SERVICE': ((0x4d6078, 0x0411f695, 'headset_bt_service'), (0x4d6310, 0x0411f5ef, 'headset_bt_service')),
         # on_wm_timer_dialogresponse's navigator_to("bluetoothrecv_page"), with the argument in the delay slot.
         'BT_RECEIVE_OPEN': ((0x4cf54c, 0x04110ad9, 'headset_bt_receive'), (0x4cf550, 0x2484e0b4, None)),
+        # Wi-Fi names (wifi_name.c): V2.3's copies of the Q2 table's four calls, the decoder's (networkGetWifiResult's
+        # jalr, networkGetConnectName's bal) and networkGetSsidList's two strchr jalrs for a closing quote.
+        'WIFI_NAME_CALLS': ((0x5daf7c, 0x0320f809, 'wifi_name_scan'),
+                            (0x5da3bc, 0x0411fac3, 'wifi_name_scan'),
+                            (0x5dc730, 0x0320f809, 'wifi_name_close'),
+                            (0x5dc8a4, 0x0320f809, 'wifi_name_close')),
         # The prompt callback past its type 5 check: a j over its addiu $sp, as $ra is still its caller's.
         'BT_PROMPT': ((0x4d264c, 0x24030005, None), (0x4d2650, 0x1483001b, None), (0x4d2654, 0, None),
                       (0x4d2658, 0x27bdffe0, 'j headset_pair_prompt'), (0x4d265c, 0x8f82b478, None)),
@@ -825,6 +833,7 @@ CALL_SITE_PURPOSES = {
     'BT_RECEIVE_OPEN': 'Bluetooth: ask before interrupting local music',
     'BT_PROMPT': 'Bluetooth: publish the complete code',
     'BT_PAIR_CODE': 'Bluetooth: pair code and reply',
+    'WIFI_NAME_CALLS': 'Wi-Fi names: escapes and quotes',
     'SCAN_REFRESH': 'folder scan refreshes existing tags',
     'FOLDER_NAME': 'folder names are literal text',
     'ID3_PATH': "a CUE track's file tags",
@@ -945,8 +954,6 @@ M1PLUS_PORTS = {
     'FOLDER_MEMORY': ('unported', '2.0.3: with Folder Album Cover on, the folder scroll keeps the image cache while '
                                   "memory is available (chapters.c mem_available_kb), not only free; V2.3's site is "
                                   'not mapped'),
-    'WIFI_NAME_CALLS': ('unported', "1.9.9: Wi-Fi names with escapes; V2.3's sites are 0x5daf7c, 0x5da3bc, 0x5dc730 "
-                                    'and 0x5dc8a4'),
     'DISC_ROWS': ('unported', "1.9.9: V2.3 keeps its stock album and song rows"),
     'ARTIST_ALBUM_MATCH': ('native', "V2.3's getAlbumByAlbumArtist matches ASCII case variants with LIKE and no second comparison"),
     'PLAYLIST_ADD_THREAD': ('native', "V2.3's playlist picker calls batch_add_file synchronously at 0x53f0d4"),
@@ -1378,7 +1385,7 @@ M1PLUS_NAV_STANDINS = {
 # No V2.3 hooks or live callers for these new Q2 features yet.
 M1PLUS_UNPORTED_SOURCES = {
     'album_header.c', 'albumskip.c', 'btmeta.c', 'cover_blur.c', 'discs.c', 'lastfm_link.c',
-    'tag_split.c', 'wifi_name.c', 'window_split.c',
+    'tag_split.c', 'window_split.c',
 }
 M1PLUS_SHIMS = {
     'buzzeer_switch': ('q2only', 'Key Tone; V2.1 has no buzzer command (progress 15)'),

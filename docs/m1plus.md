@@ -240,12 +240,14 @@ tables, and the player payload starts at `0xe20000`, above stock's writable segm
 of stock functions and patch sites are [m1plus_stock_map.tsv](../tools/m1plus_stock_map.tsv) and
 [m1plus_stock_sites.tsv](../tools/m1plus_stock_sites.tsv).
 
-V2.3 has 91 call-site groups in `CALL_SITES['m1plus']`. `BT_SERVICE` checks both directions of a
+V2.3 has 92 call-site groups in `CALL_SITES['m1plus']`. `BT_SERVICE` checks both directions of a
 Bluetooth link against Receive Audio. `BT_RECEIVE_OPEN` asks before a phone interrupts local playback.
 `BT_PROMPT` takes a pairing's whole code, with a `j`, as the site is reached before the callback saves
 `$ra`. `BT_PAIR_CODE` shows it, and answers on the Bluetooth library's own loop unless the pairing has ended.
 Bluetooth Options (`bt_options`) is a sub-page of V2.3's `display_page`. Its Quality, Headset Volume Control and
 Name rows are V2.3's own builders, and the first two bind V2.3's row click (`0x4a44dc`), which goes by the row's name.
+`WIFI_NAME_CALLS` is upstream's [Wi-Fi names](internals.md#wi-fi-names) on V2.3's copies of the same four calls, and
+`M1PLUS_WPA_HOOK` adds its [Wi-Fi rescan](internals.md#wi-fi-rescan) to `usr/bin/wifi_connect.sh`.
 
 ### V2.1 port reference
 

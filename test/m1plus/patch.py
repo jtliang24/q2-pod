@@ -6199,40 +6199,53 @@ for row,pos,closed in ((0,0,True),(1,0,False),(1,2,True)):
     assert (m.sent==[(9,b'{mcl-closegapless\\null}',23,0)] and m.mcl('MCL_PRELOAD')==-1) if closed else (not m.sent and m.mcl('MCL_PRELOAD')==1)
     passed()
 demo=(B/'demo').read_bytes()
-if not is_m1plus and 'WIFI_NAME_CALLS' in SITES:
-    from build import WIFI_NAME_CALLS
-    # Wi-Fi names: the two decoder calls and a saved name's and password's closing quote are the payload's
-    # (patch/wifi_name.c). Stock's own code around each call, on what wpa_supplicant writes for a name: its row on the
-    # Wi-Fi page, the network joined (which stock compares with the row) and the saved name are the name's own bytes.
-    def wifi_names():
-        for address, _, name in WIFI_NAME_CALLS: assert struct.unpack_from('<I',demo,fileoff(demo,address))[0]==jal(payload_syms[name])
-        m=Machine(); sp,gp=0x70008000,GP
-        def run(start,end,saved_gp,**regs):  # part of a stock function: its frame at sp, its gp, the registers it holds there
-            m.word(sp+saved_gp,gp)
-            for r,v in dict(regs,SP=sp,GP=gp).items(): m.u.reg_write(globals()['UC_MIPS_REG_'+r],v)
-            m.u.emu_start(start,end,count=100_000); assert m.u.reg_read(UC_MIPS_REG_PC) in (end-4,end)  # unicorn may name the last one run
-        for escaped,name in ((b'Home',b'Home'),(b'A',b'A'),(b' two words ',b' two words '),(b'x'*32,b'x'*32),(b'100%s',b'100%s'),
-                             (b'a\\"b',b'a"b'),(b'\\"',b'"'),(b'\\"Home\\"',b'"Home"'),(b'a\\\\b',b'a\\b'),(b'end\\\\',b'end\\'),
-                             (b'\\\\x41',b'\\x41'),(b'\\\\\\"',b'\\"'),(b'Sam\\xe2\\x80\\x99s',b'Sam\xe2\x80\x99s'),
-                             (b'\\xd0\\x96'*16,b'\xd0\x96'*16),(b'\\xc4\\xe3',b'\xc4\xe3'),(b'a\\tb\\e',b'a\tb\x1b'),
-                             (b'',b''),(b'\\x00'*8,b'')):  # the last two are hidden networks
+# Wi-Fi names: the two decoder calls and a saved name's and password's closing quote are the payload's
+# (patch/wifi_name.c). Stock's own code around each call, on what wpa_supplicant writes for a name: its row on the
+# Wi-Fi page, the network joined (which stock compares with the row) and the saved name are the name's own bytes.
+# A name with no escape but \xHH and no quote comes out of stock's code, unpatched, as the same bytes.
+def wifi_names():
+    from m1plus import M1PLUS_GP
+    site_patched('WIFI_NAME_CALLS')
+    # V2.3's copies of the four stretches of code are V1.39's, 0x13cd0 up, its frames the same
+    shift,decoder,gp,state=(0x13cd0,0x5d8ecc,M1PLUS_GP,0xa0f3a4) if is_m1plus else (0,0x5c51fc,0xa40120,0xa55d14)
+    ours,stock=Machine(),Machine(patched=False); sp=0x70008000
+    # stock's own C library calls, which the payload's machine never makes: its closing-quote search, and its
+    # decoder's toupper table, indexed from -128
+    table=stock.alloc(4*384); loc=stock.alloc(4); stock.word(loc,table+4*128)
+    for i in range(-128,256): stock.word(table+4*(i+128),ord(chr(i).upper()) if 0<=i<128 else i&0xffffffff)
+    def strchr(a,c): i=stock.raw(a).find(bytes([c])); return a+i if i>=0 else 0
+    for libc,does in (('strchr',strchr),('__ctype_toupper_loc',lambda a,c: loc)):
+        def call(u,address,size,_,does=does):
+            u.reg_write(UC_MIPS_REG_V0,does(u.reg_read(UC_MIPS_REG_A0),u.reg_read(UC_MIPS_REG_A1)))
+            u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA))
+        at=next(syms[n] for n in syms if n.split('@')[0]==libc); stock.u.hook_add(UC_HOOK_CODE,call,begin=at,end=at)
+    def run(m,start,end,saved_gp,**regs):  # part of a stock function: its frame at sp, its gp, the registers it holds there
+        m.word(sp+saved_gp,gp)
+        for r,v in dict(regs,SP=sp,GP=gp).items(): m.u.reg_write(globals()['UC_MIPS_REG_'+r],v)
+        m.u.emu_start(start+shift,end+shift,count=100_000)
+        assert m.u.reg_read(UC_MIPS_REG_PC) in (end+shift-4,end+shift)  # unicorn may name the last one run
+    for escaped,name in ((b'Home',b'Home'),(b'A',b'A'),(b' two words ',b' two words '),(b'x'*32,b'x'*32),(b'100%s',b'100%s'),
+                         (b'a\\"b',b'a"b'),(b'\\"',b'"'),(b'\\"Home\\"',b'"Home"'),(b'a\\\\b',b'a\\b'),(b'end\\\\',b'end\\'),
+                         (b'\\\\x41',b'\\x41'),(b'\\\\\\"',b'\\"'),(b'Sam\\xe2\\x80\\x99s',b'Sam\xe2\x80\x99s'),
+                         (b'\\xd0\\x96'*16,b'\xd0\x96'*16),(b'\\xc4\\xe3',b'\xc4\xe3'),(b'a\\tb\\e',b'a\tb\x1b'),
+                         (b'',b''),(b'\\x00'*8,b'')):  # the last two are hidden networks
+        as_stock=b'"' not in name and not re.search(rb'\\[^x]',escaped)
+        for m in (ours,stock) if as_stock else (ours,):
             row=b'aa:bb:cc:dd:ee:ff\t2412\t-40\t[WPA2-PSK-CCMP][ESS]\t'+escaped+b'\n'
-            m.u.mem_write(sp+0x40,row+b'\0'); m.word(sp+0x31c,0x5c51fc)
-            run(0x5c7284,0x5c72e8,0x38,S3=sp+0x40,S6=sp+0x40+row.rindex(b'\t'),S4=0)
+            m.u.mem_write(sp+0x40,row+b'\0'); m.word(sp+0x31c,decoder)
+            run(m,0x5c7284,0x5c72e8,0x38,S3=sp+0x40,S6=sp+0x40+row.rindex(b'\t'),S4=0)
             assert m.raw(sp+0x144)==name,(escaped,m.raw(sp+0x144))
             m.u.mem_write(syms['g_wifiStatus'],bytes(0xf8)); m.u.mem_write(syms['g_wifiStatus']+0x12,escaped)
-            m.word(0xa55d14,2); out=m.alloc(256)
+            m.word(state,2); out=m.alloc(256)
             assert m.call(address=syms['networkGetConnectName'],args=(out,0,0,0),gap=0)==1 and m.raw(out)==name,(escaped,m.raw(out))
             if not name or min(name)<32 or max(name)>126: continue  # the supplicant saves such a name in hex, stock's to read
             for key,start,end,ptr in ((b'ssid="',0x5c8a48,0x5c8aa8,'S2'),(b'psk="',0x5c8bc4,0x5c8c18,'V0')):
                 block=b'network={\n\t'+key+name+b'"\n\tkey_mgmt=WPA-PSK\n}\nnetwork={\n\tssid="B"\n}\n'
                 conf=m.alloc(256); m.u.mem_write(conf,block+b'\0')
-                run(start,end,0x10,**{'V0':0,'S0':sp+0x98,ptr:conf+block.index(key)})
+                run(m,start,end,0x10,**{'V0':0,'S0':sp+0x98,ptr:conf+block.index(key)})
                 assert m.raw(sp+0x98)==name,(key,name,m.raw(sp+0x98))
-        passed()
-    wifi_names()
-else:
-    not_ported('Wi-Fi names with backslashes and quotes (WIFI_NAME_CALLS is Q2 only)')
+    passed()
+wifi_names()
 if 'SHUFFLE_CALL' in SITES:
     # Shuffle: the patched mclNextSong call runs the stock pick, then plays the Play next track once.
     site_patched('SHUFFLE_CALL')
