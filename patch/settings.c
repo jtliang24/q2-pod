@@ -381,7 +381,7 @@ static const struct {
              { &lock_rows[4], "LOCKWHEEL" },
              { &sr_setting, "SAMPLERATE" },
 #if M1PLUS
-             { 0, 0 },               /* Crossfeed */
+             { &st.crossfeed, "CROSSFEED" },
              { 0, 0 },               /* Split Artists */
              { 0, 0 },               /* Split Genres */
              { 0, 0 },               /* Album Skip */
@@ -413,7 +413,7 @@ static const struct {
              { &st.charge_once, 0 },
              { &st.private_session, 0 },
              { &hide_lib[14], "HIDEFAV" },
-             { M1PLUS ? 0 : &st.night_listening, M1PLUS ? 0 : "NIGHTLISTEN" },
+             { &st.night_listening, "NIGHTLISTEN" },
              { &reduce_motion, "REDUCEMOTION" },
              { &title_ends, "TITLEENDS" },
              { &keyboard[0], M1PLUS ? 0 : "KBRUSSIAN" },
@@ -512,7 +512,6 @@ int ringnav_eq_output_toggle(void) {
     return 1;
 }
 
-#if !M1PLUS /* the M1 has no Crossfeed, Realistic Surround or Stereo Width */
 /* Width's slider previews each step and writes once on close. */
 void width_preview(int step) {
     stereo_width = step;
@@ -543,6 +542,7 @@ static int headphones(int level, int mode) {
     return ok;
 }
 
+#if !M1PLUS
 /* A preset the listener chose, once its EQ is saved. Line Out locks gain, as on Playback
  * (0x4bd18c). After a settings failure we can still lower gain, never raise it. */
 const char *eq_preset_output(const peq_preset *p) {
@@ -580,7 +580,6 @@ const char *eq_preset_output(const peq_preset *p) {
 #else
 /* A preset's output settings (peq_ui.c SAVES) are the Q2's: one brought from it keeps the M1's own. */
 const char *eq_preset_output(const peq_preset *p) { return 0; }
-void width_preview(int step) {} /* crossfade.c's slider, which no M1 row opens */
 #endif
 
 /* read_artistype_value (a Library list's or artist page's init) and boot (playback.c
@@ -767,9 +766,6 @@ void pod_text(int i) {
     if (i == POD_TIME24H) widget_set_tr_text(sg.pod_label[i], "timedate_24h");
 }
 
-#if M1PLUS /* no Crossfeed or Realistic Surround, nor Shortcut Gesture to reach them */
-void channel_shortcut(widget_t *top, int i) {}
-#else
 /* A paused Crossfeed takes its turn at the remembered level before cycling again. */
 int channel_step(int i) {
     pod_settings();
@@ -785,6 +781,9 @@ int channel_step(int i) {
     return headphones(level, -1);
 }
 
+#if M1PLUS /* no Shortcut Gesture to reach it */
+void channel_shortcut(widget_t *top, int i) {}
+#else
 void channel_shortcut(widget_t *top, int i) {
     pod_settings();
     int other = i == POD_CROSSFEED ? POD_SURROUND : POD_CROSSFEED;
@@ -849,13 +848,14 @@ int pod_click(void *ctx, event_t *event) {
             return 0;
         }
     }
-#if !M1PLUS
     if (i == POD_CROSSFEED || i == POD_SURROUND || i == POD_WIDTH_MODE || i == POD_DYNAMICS ||
         i == POD_ROOM) {
         if (!channel_step(i)) goto refused;
+#if M1PLUS
+        goto shown;
+#endif
         return 0;
     }
-#endif
     if (i == POD_CF_SORT)
         coverflow_sort_step();
     else if (i == POD_CF_REFRESH) {
@@ -940,6 +940,7 @@ int pod_click(void *ctx, event_t *event) {
     }
     pod_text(i);
 #if M1PLUS /* the selected row's marquee again, at its new width (Playlist View: Cover Flow) */
+shown:
     if (sg.pod_label[i]) marq_restart(P(sg.pod_label[i], W_PARENT));
 #endif
     return 0;

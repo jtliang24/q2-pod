@@ -364,7 +364,6 @@ static inline float peak_gain(float *held, float top, float release, unsigned le
     return *held ? (1.0f - 0x1p-23f) / (1 + *held) : 1;
 }
 
-#if !M1PLUS
 /* Crossfeed's filter (crossfeed.c): bs2b's two one-poles a channel, the coefficients sliding to the
  * level asked. */
 typedef struct {
@@ -449,11 +448,9 @@ static inline int ramp_on(const stereo_ramp *r) { return r->choice || r->left; }
 void stereo_reset(stereo_dsp *d, int rate);
 void stereo_run(stereo_dsp *d, float *a, unsigned frames, int setting);
 unsigned surround_run(stereo_dsp *d, float *a, unsigned frames, int level, stereo_output *out);
-#endif
 /* Night Listening's filter (night_listening.c): one for every instance, so a track change keeps the
  * lift. */
 #define NL_LEVELS 3 /* Off, Low, High */
-#if !M1PLUS /* hciplayer's filter, with Crossfeed's */
 typedef struct {
     double heard;      /* the level heard, as mean square */
     double lift, room; /* even a one-frame step at 384 kHz must move the gain */
@@ -461,19 +458,12 @@ typedef struct {
     int on;
 } night_dsp;
 void night_run(night_dsp *d, float *audio, unsigned frames, int nch, int rate, int level);
-#endif
 /* id: one per filter instance, for crossfade and the carried filter memory; fresh: negotiated, not
  * yet played; ending: its last block was filtered near the track's end */
 typedef struct {
     peq_dsp dsp;
     peq_preset preset;
-#if !M1PLUS
     stereo_dsp stereo;
-#else
-    struct {
-        float cut;
-    } stereo; /* 1 - a software volume's gain after the filter */
-#endif
     int id, fresh, ending;
 } player_state;
 /* mp3_filter: the block going through the filters is the first since a seek, by stock's own mark.

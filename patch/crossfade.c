@@ -35,14 +35,12 @@ _Static_assert(XF_MAX * 1000 <= XF_MS, "the fade length fits below the curve bit
 #define RS_MAX 120
 #define RS_DEFAULT 30
 
-#if !M1PLUS
 /* A level hciplayer's filter maps: what demo last wrote, and its shared int, made on the first
  * change */
 typedef struct {
     int last;
     volatile int *flag;
 } level_file;
-#endif
 static struct {
     int read, on, seconds, done, key[8], stops, counted;
     int ctx;             /* the setting whose page it is (XFADE_LENGTH and on) */
@@ -259,7 +257,6 @@ void mono_sync(void) {
     }
 }
 
-#if !M1PLUS
 /* A level for hciplayer's filter, put in the chain while it is on, as Mono Audio's. The file is
  * written only when the level changes, and not made until one is on; one a demo before this left in
  * /tmp is written over. */
@@ -276,7 +273,7 @@ static void level_sync(level_file *f, int level, const char *tmp, const char *pa
 void crossfeed_sync(void) {
     static level_file feed;
     int level = pod_value(POD_CROSSFEED), mode = pod_value(POD_SURROUND);
-    int width = pod_value(POD_WIDTH);
+    int width = M1PLUS ? WIDTH_NORMAL : pod_value(POD_WIDTH);
     if (surround_active(level, mode)) level = FEED_SURROUND;
     if (level && !headset_headphones()) level = 0;
     if (level == FEED_SURROUND) level |= pod_value(POD_ROOM) << ROOM_SHIFT;
@@ -292,7 +289,6 @@ void night_listening_sync(void) {
     level_sync(&night, pod_value(POD_NIGHT_LISTENING), NIGHT_LISTENING_FILE ".tmp",
                NIGHT_LISTENING_FILE);
 }
-#endif
 
 static void opt_text(int k) {
     if (!xf.opt_label[k]) return;

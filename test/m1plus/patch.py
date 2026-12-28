@@ -26101,8 +26101,8 @@ PSET_ICONS=('pset_gain','pset_filter','pset_eq','pset_playmode','pset_maxvol','p
 # M1 Plus: Playback's pages by group (m1plus_nav_audioset.c, upstream 2.0.7's by role): V2.3's rows by icon, ours by text
 PLAYBACK_PAGES=(('pset_playmode','pset_eq','pset_gapless','Crossfade: Off','Resume & Skip','Volume','Channels','Audio Output','Library & Folders'),
                 ('pset_memplay','Resume Songs: 30 min','pset_jumpfolder'),
-                ('pset_maxvol','pset_bootvol','pset_gain','pset_replaygain'),
-                ('pset_balance','Mono Audio: Off','Swap L/R'),
+                ('pset_maxvol','pset_bootvol','pset_gain','pset_replaygain','Night Listening: Off'),
+                ('pset_balance','Mono Audio: Off','Crossfeed: Off','Swap L/R'),
                 ('pset_filter','pset_dsdoutput','pset_usbaudiovol','pset_digital','MQA'),
                 ('Artist View: Cover Flow','Playlist View: Cover Flow','Recently Added: Songs','Show in Library','Tags & Sorting','Folder Root: Card','playset_foldercover'))
 # Sub-pages of V2.3's display_page (navigation.h) and playset_page (settings.c)
@@ -26313,6 +26313,8 @@ if is_m1plus:
     fit=[]
     for hook,view_name,window,sub,name,clicks in (
             ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_LIBRARY,'Playlist View: Cover Flow',0),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_CHANNELS,'Crossfeed: Medium',2),
+            ('audioset',NAMES['VIEW_PLAYSET'],'playset_page',PLAY_VOLUME,'Night Listening: High',2),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'Standby Limit: Standby Off',0),
             ('power',NAMES['VIEW_POWER'],'powermanager_page',0,'USB DAC Charging: Never',2)):  # Off, On, Never
         m,view=m1_page(hook,view_name,window,sub=sub); row=by_text(m,view,name.split(':')[0]); t=row_label(m,row)
@@ -26321,7 +26323,7 @@ if is_m1plus:
         W=signed(m.get(t+O['W_W'])); fit.append((m.nodes[t]['text'],text_w(name),W))
         assert m.nodes[t]['text']==name and not any(m.nodes[c].get('image') in ('switch_on','switch_off','right_arrow') for c in m.nodes[row]['children']), m.nodes[t]['text']
     assert all(w+4<=W for _,w,W in fit), fit
-    assert [W for _,_,W in fit]==[216,274,274], fit
+    assert [W for _,_,W in fit]==[216,216,216,274,274], fit
     print('M1 names that now fit (name, text, box):',fit)
     passed()
     # Lists that aren't settings keep V2.3's cut: Streaming's card apps, the Library's rows, and any list with an item height
@@ -27488,14 +27490,70 @@ if 'KEY_EMITTED' in SITES:
 else:
     not_ported('Hold released in a modal loop (KEY_EMITTED)')
 
-if is_m1plus: not_ported('Crossfeed in Playback Settings (Q2 only)')
-# Swap L/R uses its own persistent flag, immediately below Mono Audio.
+# Crossfeed under Mono Audio and Night Listening under ReplayGain (settings.c channel_step, crossfade.c crossfeed_sync and
+# night_listening_sync): a tap steps and saves; one the card refuses changes nothing. Each word has its own file under
+# /tmp, made the first time it isn't 0. Crossfeed's follows the output at the 500 ms poll (headset.c headset_headphones):
+# Bluetooth, or the jack last plugged in with its plug still in and not Line Out. Night Listening's is on every output.
+class LevelMachine(QueueMachine):
+    refuse=False; way=0
+    def __init__(self):
+        super().__init__(); self.word(syms['g_equalizer_flag'],1); self.shared={}; self.opened_at=''  # the filter is in
+        for n in ('open','write','rename','mmap','close','access'): self.handlers[syms[n+'@GLIBC_2.0']]='lv:'+n
+        self.handlers[syms['mclGetOutputWay']]='lv:way'
+    def hook(self,u,address,size,unused):
+        name=self.handlers.get(address,''); a=u.reg_read(REGS[0])
+        if name=='write_int_config' and self.refuse: self.returns(-1); return
+        if not name.startswith('lv:'): return super().hook(u,address,size,unused)
+        ret=0
+        if name=='lv:open': self.opened_at=self.text(a); ret=3
+        elif name=='lv:write': ret=4
+        elif name=='lv:mmap': ret=self.alloc(4); self.shared[self.opened_at]=ret; self.word(ret,0)
+        elif name=='lv:rename': self.shared[self.text(u.reg_read(REGS[1]))]=self.shared.pop(self.text(a))
+        elif name=='lv:access': ret=0 if self.text(a) in self.shared else -1
+        elif name=='lv:way': ret=self.way
+        self.returns(ret)
+    def level(self,name): return self.get(self.shared[name]) if name in self.shared else None
+    def poll(self): self.call(address=payload_syms['headset_eq_poll'],args=(0,0,0,0),gap=500); return self.level(FEED),self.level(LIFT)
+FEED,LIFT='/tmp/q2crossfeed','/tmp/q2nightlisten'
+def level_page(sub,config={}):
+    out=settings_page('audioset',NAMES['VIEW_PLAYSET'],config,stock_rows=15,cls=LevelMachine,sub=sub)
+    out[0].byte(syms['g_headset_output'],0); out[0].byte(syms['g_po_status'],1); return out  # 3.5 mm, its plug in
+if is_m1plus:
+    for sub,title,key,names,icon,path in ((PLAY_CHANNELS,'Crossfeed','CROSSFEED',('Off','Low','Medium','High'),'pset_balance',FEED),
+                                          (PLAY_VOLUME,'Night Listening','NIGHTLISTEN',('Off','Low','High'),'pset_replaygain',LIFT)):
+        for v,name in enumerate(names):
+            m,rows,texts,icons,click=level_page(sub,{key:str(v)})
+            at=next((i for i,t in enumerate(texts()) if t.startswith(title)),None)
+            assert at is not None and texts()[at]==f'{title}: {name}' and icons[at]==icon,(title,name,texts())
+        m,rows,texts,icons,click=level_page(sub)
+        assert m.poll()==(None,None)  # no file for an effect never on
+        for v in (*range(1,len(names)),0):
+            assert click(at)==[(v,'Q2POD',key)] and texts()[at]==f'{title}: {names[v]}',(title,v,texts())
+            m.poll(); assert m.level(path)==v,(title,v)
+        m.refuse=True; assert click(at)==[] and texts()[at]==title+': Off' and m.toasts[-1][3]=='Could not save setting'
+        m.poll(); assert m.level(path)==0; passed()
+    # The output: (way, the jack last plugged in, 3.5 mm in, 4.4 mm in, Line Out, a phone linked), then whether Crossfeed plays
+    for case,on in (((0,0,1,0,0,0),1),((0,1,0,1,0,0),1),((0,0,0,0,0,0),0),((0,1,1,0,0,0),0),((0,0,0,1,0,0),0),((0,0,1,0,1,0),0),((0,1,0,1,1,0),0),
+                    ((2,0,1,1,0,0),0),((1,0,0,0,0,0),1),((1,0,1,0,1,0),1),((1,0,0,0,0,'linking'),0),((1,0,0,0,0,'plays'),0),((1,0,0,0,0,'refused'),0)):
+        way,jack,po,bal,line,phone=case
+        m=LevelMachine(); m.config.update(CROSSFEED='2',NIGHTLISTEN='1'); assert m.poll()==(None,1) and m.level(FEED) is None
+        m.way=way; m.byte(syms['g_headset_output'],jack); m.byte(syms['g_po_status'],po); m.byte(syms['g_bal_status'],bal); m.byte(syms['g_output_way'],line)
+        m.byte(syms['bt_linkstatus'],1 if way==1 else 0); m.byte(syms['g_bluetoothflag'],1 if way==1 else 0)
+        if phone=='linking': m.word(syms['bt_a2dp_direction'],2)
+        elif phone=='plays': m.byte(syms['bt__recv_pageflag'],1)
+        elif phone: m.word(payload_syms['receive_phone'],1)  # its audio refused: the link stays, showing no codec (item 33)
+        assert m.poll()==(2 if on else None,1),(case,m.shared)
+        m.way=1; m.word(syms['bt_a2dp_direction'],1); m.byte(syms['bt__recv_pageflag'],0); m.word(payload_syms['receive_phone'],0)
+        assert m.poll()==(2,1); m.way=2; assert m.poll()==(0,1),case  # headphones, then the USB DAC
+    passed()
+else: not_ported('Crossfeed and Night Listening rows (test/fw/test_nav_painters.py)')
+# Swap L/R uses its own persistent flag, below Mono Audio and the effects.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,cls=MonoMachine,sub=PLAY_CHANNELS)
-assert texts()[1]=='Swap L/R'
-assert click(1)==[(1,'Q2POD','SWAPLR')] and texts()[1]=='Swap L/R' and m.get(m.flag)==1
-assert click(1)==[(0,'Q2POD','SWAPLR')] and texts()[1]=='Swap L/R' and m.get(m.flag)==0
+swap=texts().index('Swap L/R'); assert swap==len(rows)-1
+assert click(swap)==[(1,'Q2POD','SWAPLR')] and texts()[swap]=='Swap L/R' and m.get(m.flag)==1
+assert click(swap)==[(0,'Q2POD','SWAPLR')] and texts()[swap]=='Swap L/R' and m.get(m.flag)==0
 m,rows,texts,*_=settings_page('audioset',NAMES['VIEW_PLAYSET'],{'SWAPLR':'1'},stock_rows=15,sub=PLAY_CHANNELS)
-assert texts()[1]=='Swap L/R'; passed()
+assert texts()[swap]=='Swap L/R'; passed()
 # MQA (crossfade.c mqa_click): off by default, saved as Q2POD MQA, and sent to a connected hciplayer
 # at once: 2 skips its start-of-track probe, 0 is its default. No player socket, nothing sent.
 m,rows,texts,icons,click=settings_page('audioset',NAMES['VIEW_PLAYSET'],stock_rows=15,sub=PLAY_OUTPUT)
@@ -32337,8 +32395,8 @@ class EqOutputMachine(BtLinkMachine):
         name=self.handlers.get(addr,'')
         if not name.startswith('eo:'): return super().hook(u,addr,size,_)
         if name=='eo:key': self.keys.append(self.text(u.reg_read(REGS[0])))
-        if name=='eo:on': assert u.reg_read(REGS[0])==POD['POD_EQ_OUTPUT']
-        self.returns({'eo:way':self.way,'eo:on':self.on}.get(name,0))
+        on=self.on if u.reg_read(REGS[0])==POD['POD_EQ_OUTPUT'] else 5 if u.reg_read(REGS[0])==POD['POD_WIDTH'] else 0  # WIDTH_NORMAL
+        self.returns({'eo:way':self.way,'eo:on':on}.get(name,0))
     def poll(self): self.call(address=payload_syms['headset_eq_poll'],args=(0,0,0,0),gap=1000); return self.keys
 for kw,want in ((dict(headset=0,po=1),['3.5mm']),(dict(headset=1,bal=1),['4.4mm']),(dict(headset=1,po=1,bal=1),['4.4mm']),
                 (dict(headset=0,po=1,bal=1),['3.5mm']),(dict(headset=0),[]),(dict(headset=1),[]),(dict(headset=0,bal=1),[]),

@@ -64,8 +64,11 @@ static void audioset_rows(void *win, int sub) {
     } else if (sub == PLAY_RESUME) {
         resume_row(list_row_into(view, ICON_MEMPLAY, xfade_open, (void *)2)); /* crossfade.c */
         if (n) widget_restack(widget_get_child(view, n), 1); /* after Memory Playback */
+    } else if (sub == PLAY_VOLUME) {
+        pod_row(view, POD_NIGHT_LISTENING, "pset_replaygain");
     } else if (sub == PLAY_CHANNELS) {
         mono_row(list_row(view, ICON_BALANCE, mono_click, 0));
+        pod_row(view, POD_CROSSFEED, ICON_BALANCE);
         swap_row(list_row(view, ICON_BALANCE, swap_click, 0));
     } else if (sub == PLAY_OUTPUT) {
         mqa_row(list_row(view, ICON_DSDOUTPUT, mqa_click, 0)); /* m1plus_mqa.c */

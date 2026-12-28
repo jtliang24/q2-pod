@@ -269,6 +269,9 @@ def idle_add_alone(out, got):  # pragma: no mutate block
             f'    return ((unsigned (*)(int (*)(void *), void *))(base + {bt["g_idle_add_alone"]:#x}u))(fn, data);',
             '}']
 
+# Only the convolver needs MSA. room_loader.c checks the kernel's HWCAP before calling it.
+AUDIO_FLAGS = {'stereo.c': ['-O3'], 'surround.c': ['-O3', '-march=mips32r5', '-mmsa', '-ffp-contract=fast']}
+
 def compile_common(out, binary, player=False, flac_fast_paths=False):  # pragma: no mutate block
     got, listing = {}, run('readelf', '-AW', binary)
     for line in listing.splitlines():
@@ -341,9 +344,7 @@ def compile_common(out, binary, player=False, flac_fast_paths=False):  # pragma:
     if player: flags += ['-mnan=2008']
     names = (['peq.c', 'peq_player.c', 'crossfeed.c', 'stereo.c', 'surround.c', 'room_loader.c', 'night_listening.c', 'mp3_gapless.c', 'lavf_gapless.c'] + (list(FLAC_SOURCES) if flac_fast_paths else [])) if player else UI_SOURCES
     objects = [out/(name+'.o') for name in names]
-    # Only the convolver needs MSA. room_loader.c checks the kernel's HWCAP before calling it.
-    audio_flags = {'stereo.c': ['-O3'], 'surround.c': ['-O3', '-march=mips32r5', '-mmsa', '-ffp-contract=fast']}
-    compile_all(('clang', *flags, *audio_flags.get(name, []), '-I', out, '-c', ROOT/'patch'/name, '-o', obj) for name, obj in zip(names, objects))
+    compile_all(('clang', *flags, *AUDIO_FLAGS.get(name, []), '-I', out, '-c', ROOT/'patch'/name, '-o', obj) for name, obj in zip(names, objects))
     obj = out/'peq_imports.o'
     run('clang', *flags, '-c', out/'peq_imports.S', '-o', obj)
     return [*objects, obj]

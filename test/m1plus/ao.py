@@ -9,11 +9,12 @@ ring's frames from the fade (dac_resume); a natural start that skipped demo's mu
 stock's 100 ms (usb_buffer), and on a USB DAC that negotiated 48 kHz for a 44.1 kHz album the next track's same request
 keeps the PCM open (ao_init's held request) where stock closes and reopens it. The jacks' DAC never stays muted after a
 natural start, whatever follows it (unmuted). Bluetooth's cases compare a cold change
-with a preload through stock's resampler on both routes, so they need no carry (2.6, round 2 step 7).
+with a preload through stock's resampler on both routes, so they need no carry (2.6, round 2 step 7). With Crossfeed and
+Night Listening off every byte is as without them, and on, neither a gapless join nor a seek loses a frame.
 Usage: test/m1plus/ao.py BUILD_DIR [PLAYER]  (PLAYER: another V2.3 hciplayer, e.g. BUILD_DIR/peq/stock-hciplayer, to
 see stock fail). CASES=name,... runs only those. Needs ffmpeg on PATH, as test/hci_ao.py: gates.py's step puts
 nixpkgs' there."""
-import os, pathlib, shutil, signal, struct, sys, traceback
+import array, os, pathlib, shutil, signal, struct, sys, traceback
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]/'tools'))
 from build import sha
@@ -154,9 +155,114 @@ def unmuted():
     print(f'DAC: {done} natural starts, then a skip, pause, stop, another output, an unplayable file or Crossfade: unmuted and playing.')
 
 
-# Night Listening (2.0.6) is not ported: the M1's player builds without its lift (peq_player.c's !M1PLUS block).
-NOT_PORTED = {'night_listening': "2.0.6 Night Listening (the M1's player has no lift)"}
-CASES = (*(c for c in h.CASES if c.__name__ not in NOT_PORTED), usb_buffer, held_request, unmuted)
+def put(p, name, value):
+    (p.e.tmp/name).write_bytes(struct.pack('<i', value))
+def live(p, symbol, value):
+    """A mapped file's word, changed while the player runs: the runner maps a copy."""
+    p.e.w32(p.e.r32(h.ps[symbol]), value & 0xffffffff)
+def eq_on(p, *bands):
+    """An EQ preset of these (Hz, dB), or a flat one, in the chain; again for a live change."""
+    rows = [(1, 0, f, g, 0.7) for f, g in bands]
+    preset = lambda rows, off: struct.pack('<2id', len(rows), off, 0) + b''.join(
+        struct.pack('<2i3d', *r) for r in rows + [(1, 0, 1000, 0, 1)] * (30 - len(rows))) + struct.pack('<dH6B', 0, 2, *[0] * 6)
+    (p.e.tmp/'mnt_data_peq-active').write_bytes(b'Q2PEQ03\0' + struct.pack('<2i', 2, 0) + preset(rows, 0) + preset([(1, 0, 1000, 0, 1)] * 3, 0))
+    p.e.send_cmd('{mcl-seteq\\0|0|0|0|0|0|0|0|0|0|1}')
+def everything(p):
+    """All that left the player, every PCM's chunks in order."""
+    return b''.join(h.written(c) for pcm in p.e.streams for c in (*pcm.epochs, pcm.chunks))
+
+
+# What peq_player.c's play does besides the effects, each run (way, then the script).
+def off_plain(p, name='n1.flac'):
+    eq_on(p); p.song(name); p.run(2)
+def off_mp3(p): off_plain(p, 'c1.mp3')
+def off_192(p): off_plain(p, 'a192.flac')
+def off_mono_song(p): off_plain(p, 'd44.flac')
+def off_eq_live(p):
+    eq_on(p, (100, 6), (3000, -4)); p.song('n2.flac'); p.run(0.8)
+    eq_on(p, (200, -5)); p.run(0.8)
+    eq_on(p); p.run(1.8)
+def off_gapless(p):
+    eq_on(p, (60, 6)); p.preloaded('n1.flac', 'n2.flac'); p.run(1.5)
+def off_mono_swap(p):
+    eq_on(p, (60, 6)); put(p, 'tmp_q2mono', 1); put(p, 'tmp_q2swap', 1); p.song('n2.flac')
+    for mono, swap in (2, 1), (3, 0), (0, 1), (0, 0): p.run(0.5); live(p, 'play.mono', mono); live(p, 'play.swap', swap)
+    p.run(1.5)
+def off_seek(p):
+    eq_on(p, (60, 6)); p.song('n20.flac'); p.run(1)
+    for to in 7, 2: p.press(); p.e.send_cmd('{mcl-seek\\%d}' % to); p.run(1.2)
+def off_crossfade(p):
+    put(p, 'tmp_q2xfade', 1000); eq_on(p, (60, 6)); p.song('n5.flac'); assert p.until(p.ended, 8); p.song('n6.flac'); p.run(4)
+def off_mute(p):  # AirPlay's: demo holds the earphones' volume, then gives it back
+    tap = bytearray(160 + 262144 * 4)
+    tap[:8] = struct.pack('<2I', 0x31544351, len(tap)); tap[144:148] = struct.pack('<i', -1)
+    (p.e.tmp/'tmp_q2cast').write_bytes(tap)
+    eq_on(p, (60, 6)); p.song('n2.flac'); p.run(0.7)
+    volume = p.e.r32(h.ps['cs.0']) + 144  # cs.t, which the compiler keeps apart
+    p.e.w32(volume, 40); p.run(0.8); p.e.w32(volume, 0xffffffff); p.run(2)
+    assert bytes(4 * 22050) in everything(p), 'never muted'
+def off_dsd(p):
+    eq_on(p, (60, 6)); p.song('n1.flac'); assert p.until(p.ended, 8); p.song('z.dsf'); p.run(1.5); p.song('n1.flac'); p.run(1)
+OFF = (off_plain, off_mp3, off_192, off_mono_song, off_eq_live, off_gapless, off_mono_swap, off_seek, off_crossfade, off_mute, off_dsd)
+FILES = 'tmp_q2crossfeed', 'tmp_q2nightlisten'
+def ran(script, way=0, **words):
+    p = h.Player(way) if not way else h.heard(way)
+    for name in 'tmp_q2mono', 'tmp_q2swap', 'tmp_q2cast': (p.e.tmp/name).unlink(missing_ok=True)
+    for name, value in words.items(): put(p, name, value)
+    script(p)
+    return everything(p)
+def effects_off():
+    """Crossfeed's and Night Listening's files absent, then holding Off: every byte alike, whatever else play does. The
+    digests are for another build's player, whose own run prints them."""
+    for script in OFF:
+        for way in (0, 1, 2) if script in (off_eq_live, off_gapless, off_seek) else (0,):
+            none = ran(script, way)
+            zero = ran(script, way, **dict.fromkeys(FILES, 0))
+            print(f'  {script.__name__[4:]} on way {way}: {len(none)} bytes, {sha(none)[:16]}', flush=True)
+            assert any(none) and none == zero, (script.__name__, way)
+    for name in 'tmp_q2mono', 'tmp_q2swap', 'tmp_q2cast': (h.work/'tmp'/name).unlink(missing_ok=True)
+
+
+def ints(data, width):
+    kind = {2: 'h', 4: 'i'}[width]
+    return array.array(kind, data[:len(data) // width * width])
+def effects_seam():
+    """One noise cut in two files, played gapless with Crossfeed High: the whole file's output, so the filter's memory
+    crosses the join and no frame is lost or repeated. With Night Listening High too it is within 1 %, as its steps start
+    again at a block's edge. After a seek with Crossfeed, once its few ms of memory have gone, the frames stand where the
+    run without effects has them, and nothing jumps."""
+    part = lambda a, b, name: h.subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', h.aud/'n5.flac', '-af', f'atrim=start_sample={a}:end_sample={b}',
+                                                '-sample_fmt', 's16', '-c:a', 'flac', h.aud/name], check=True)
+    part(0, 176400, 's0.flac'); part(0, 88200, 's1.flac'); part(88200, 176400, 's2.flac')
+    def whole(p): eq_on(p); p.song('s0.flac'); p.run(5)
+    def cut(p):
+        eq_on(p); p.song('s1.flac'); p.run(0.2); p.gapless('s2.flac'); assert p.until(p.ended, 5); p.run(3.5)
+        assert len(p.e.streams) == 1 and not p.e.pcm.lost
+    dry = ints(ran(whole), 2)
+    for on, off_by in ({FILES[0]: 3}, 0), ({FILES[0]: 3, FILES[1]: 2}, 0.01):
+        a, b = (ints(ran(script, **on), 2) for script in (whole, cut))
+        assert len(a) == len(b) == len(dry) == 2 * 176400, (len(a), len(b), len(dry))
+        worst, changed = (max(abs(x - y) for x, y in zip(a, other)) for other in (b, dry))
+        print(f'  gapless, {on}: within {worst} of 32768 of the whole file; the effects change it by {changed}')
+        assert worst <= off_by * max(map(abs, a)) and changed > 500, (on, worst, changed)
+    def seek(p):
+        eq_on(p); p.song('n20.flac'); p.run(2.5); p.press(); p.e.send_cmd('{mcl-seek\\9}'); p.run(1.5)
+    def straight(p): eq_on(p); p.song('n20.flac'); p.run(12)
+    feed = {FILES[0]: 3}
+    wet, dry, want = ints(ran(seek, **feed), 4), ints(ran(seek), 4), ints(ran(straight, **feed), 4)  # n20 is 24-bit
+    assert len(wet) == len(dry), (len(wet), len(dry))
+    still = lambda s: next(i for i in range(0, len(s), 2) if not any(s[i:i + 4000]))
+    gap = still(dry)  # the seek's silence, 250 ms
+    start = next(i for i in range(gap, len(dry)) if dry[i]) & ~1
+    assert still(wet) == gap and not any(wet[gap:start]), (gap, still(wet), start)
+    rest = wet[start + 2 * 2205:start + 2 * 24255]
+    at = next((o for o in range(2 * 8 * 44100, 2 * 10 * 44100, 2) if want[o:o + 64] == rest[:64]), None)
+    assert at is not None and rest == want[at:at + len(rest)], at
+    assert max(map(abs, wet[start:start + 2 * 2205])) <= max(map(abs, want)), 'a jump after the seek'
+    print(f'  seek: {len(wet) // 2} frames with and without; from 50 ms after it, the song at {at / 2 / 44100 - 0.05:.3f} s as played straight')
+
+
+CASES = (*h.CASES, usb_buffer, held_request, unmuted, effects_off, effects_seam)
 
 
 if __name__ == '__main__':
@@ -166,7 +272,6 @@ if __name__ == '__main__':
     only = set(filter(None, os.environ.get('CASES', '').split(',')))
     signal.alarm(3000)  # a spinning player fails the run
     h.setup()
-    for reason in NOT_PORTED.values(): print(f'NOT PORTED: {reason}', flush=True)
     for case in CASES:
         if only and case.__name__ not in only: continue
         try:

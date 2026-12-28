@@ -1124,7 +1124,7 @@ M1PLUS_PORTS = {
 # 2.0.8's (dmr_mainscheduling is unported above; CARD_UMOUNTS' second call is ported; link.ld's SCRATCH move to 0xc10000 follows, V2.3 mapping nothing past 0xa15738):
 #   LISTING_SUFFIXES, CUE_MATCHES, SCAN_STRINGS, IMAGE_SUFFIX and QUEUE_ROWS' push: V1.39's listing and queue speed-ups again,
 #     unplanned;
-#   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround:
+#   DAC_HOOK and dac_no_boost (DAC Boost), KEYBOARDS (the extra layouts, Full Keyboard and Wheel Typing), assets/surround (Realistic Surround):
 #     unported with their settings rows (docs/m1plus-unported.md);
 #   Q2WLAN and WLAN_ON, patch_msc_remove, the clock module's cs43131_shutdown: V1.39's kernel modules; the M1's are another SoC's;
 #   STARTUP (q2startup): Startup Screen is unported, so BOOT_HOOK and LOGO_HOOK find no BOOT_PICK and pass over it.
@@ -1205,6 +1205,8 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_volume': 'volume',
     'g_po_status': 'po_status',
     'g_bal_status': 'bal_status',
+    # Line Out (headset.c headset_headphones), the byte V2.3's config_init reads from [SYSSET] OUTPUTWAY
+    'g_output_way': 'output_way',
     'g_usbvol_mode': 'usbvol_mode',
     'g_usbdac_chargeflag': 'usbdac_chargeflag',
     'g_memory_play': 'memory_play',
@@ -2020,9 +2022,12 @@ def m1plus_libc(libc):
         if name == 'deque_pop_back': out.update(M1PLUS_LIBC)
     return out
 
+# peq.py's player files less Realistic Surround's two (m1plus_peq_player_room.c)
+PLAYER_SOURCES = ('peq.c', 'peq_player.c', 'crossfeed.c', 'stereo.c', 'night_listening.c', 'mp3_gapless.c', 'lavf_gapless.c')
+
 def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate block
     """peq.compile_common for V2.1: its imports, V2.1's symbols, and the player's addresses. defines: more -D flags."""
-    from peq import LIBC, idle_add_alone
+    from peq import AUDIO_FLAGS, LIBC, idle_add_alone
     got = {}
     for line in run('readelf', '-AW', binary).splitlines():
         words = line.split()
@@ -2105,9 +2110,9 @@ def compile_common(out, binary, player=False, defines=()):  # pragma: no mutate 
     flags = [*FLAGS, '-fno-math-errno', '-ffunction-sections', '-fdata-sections', '-DM1PLUS=1', *defines]
     if player: flags += ['-mnan=2008', '-DPEQ_PLAYER=1']
     objects = []
-    for name in ['peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c'] if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'm1plus_tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c']:
+    for name in PLAYER_SOURCES if player else ['peq.c', 'peq_ui.c', 'persistence.c', 'coverflow.c', 'coverflow_home.c', 'coverflow_art.c', 'coverflow_albums.c', 'coverflow_render.c', 'coverflow_thumb.c', 'coverflow_letters.c', 'coverflow_loader.c', 'coverflow_land.c', 'playlist_art.c', 'library_scope.c', 'm1plus_batch_add.c', 'scrobble.c', 'secrets.c', 'games.c', 'visualizer.c', 'playback.c', 'upnext.c', 'q2spot.c', 'addon.c', 'addon_library.c', 'addon_eq.c', 'addon_wifi.c', 'addon_playing.c', 'addon_player.c', 'app_user.c', 'tidal.c', 'm1plus_tidal.c', 'netupdate.c', 'app_store.c', 'onlinematch.c', 'crossfade.c', 'nightshift.c', 'headset.c', 'lockscreen.c', 'lock_glance.c', 'chapters.c', 'lyrics.c', 'xiph.c', 'airplay.c', 'm1plus_mqa.c', 'm1plus_sha256.c', 'm1plus_cd_rip.c']:
         obj = out/(name+'.o')
-        run('clang', *flags, '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
+        run('clang', *flags, *AUDIO_FLAGS.get(name, []), '-I', out, '-c', ROOT/'patch'/name, '-o', obj)
         objects.append(obj)
     obj = out/'peq_imports.o'
     run('clang', *flags, '-c', out/'peq_imports.S', '-o', obj)
@@ -2122,7 +2127,7 @@ def player_defaults():
     """The address macros the player's C defaults to V1.32's values (#ifndef NAME / #define NAME 0x...), by name."""
     found = {}
     for path in (ROOT/'patch').glob('*.c'):
-        if path.name in ('peq.c', 'peq_player.c', 'mp3_gapless.c', 'lavf_gapless.c') or path.name.startswith('m1plus_peq_player_'):
+        if path.name in PLAYER_SOURCES or path.name.startswith('m1plus_peq_player_'):
             for name, value in re.findall(r'^#ifndef (\w+)\n#define \1 (0x[0-9a-fA-F]+)\b', path.read_text(), re.M):
                 found[name] = int(value, 16)
     return found
