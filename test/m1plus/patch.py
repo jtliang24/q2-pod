@@ -10410,7 +10410,8 @@ def ui_loaded(m,name,root):
 # The same dialog's end window, SCAN_DONE 1 to 3 and V2.3's 1 s sleep, by the M1's own keys (V2.3's knob press is
 # KEY_POWER, its side buttons KEY_BACK_BTN and KEY_FWD_BTN, a turn KEY_VOLUMEUP or DOWN): none reaches the player or
 # the screen. The press closes it, and so does Back (Previous in Knob: Navigation). Keys pressed during the sleep come
-# after the dialog has gone: their time says so. A held Power, a dark screen and a running scan are V2.3's.
+# after the dialog has gone, with no time of their own (input_thread_run): what the main loop's queue held at the close
+# says so. A held Power, a dark screen and a running scan are V2.3's.
 if is_m1plus:
     def scan_end(done,knob='0',rotate=0):
         m=LoadPlain(); m.config['KNOB']=knob; m.mock('dialog_quit','on_wm_keyup_fun'); m.handlers[payload_syms['stock_keylong_trampoline']]='stock_keylong'
@@ -10442,18 +10443,46 @@ if is_m1plus:
     for key,flag,value in (('KEY_POWER','g_power_longkey',1),('KEY_POWER','g_backlight_status',0)):
         m,d=scan_end(2); m.byte(syms[flag],value); assert scan_press(m,key)==([],['on_wm_keyup_fun']),flag
     assert held(scan_end(2)[0],'KEY_POWER')==([],['stock_keylong']); passed()
-    # The dialog closes: what was pressed before is dropped, what is pressed after is taken as ever. One closed
-    # while its scan ran (no end window) drops nothing.
-    for done in (3,0):
-        m,d=scan_end(done); m.now=50000
+    # The dialog closes: a key pressed before it, still in V2.3's own queue, is dropped, and so is one whose release comes
+    # after; what is pressed after is taken as ever. One closed while its scan ran (no end window) drops nothing.
+    DOWN,UP=O['EVT_KEY_DOWN'],O['EVT_KEY_UP']
+    def scan_close(done,queue,read=0,down=()):  # the dialog closing over a queue of (type, key); -> m, each event as V2.3 takes it out
+        m,d=scan_end(done); m.now=50000; loop=m.alloc(0x70); q=m.alloc(8+20*0x30); ids=m.wm+0xf8  # m1plus_peq.h
+        m.handlers.pop(syms['main_loop'],None); m.call(address=syms['main_loop_set'],args=(loop,0,0,0),gap=0)
+        m.u.mem_write(ids+O['INPUT_KEYS'],bytes(O['INPUT_KEY_SIZE']*O['INPUT_KEY_COUNT'])); m.word(loop+O['LOOP_QUEUE'],q); n=len(queue); full=n==20
+        m.u.mem_write(q,struct.pack('<4H',read,(read+n)%20,full,20))
+        slot=lambda i: q+8+(read+i)%20*0x30
+        for i,(typ,key) in enumerate(queue): m.word(slot(i)+O['EVENT_TYPE'],typ); m.word(slot(i)+O['EVENT_KEY'],O[key])
+        for i,key in enumerate(down): m.word(ids+O['INPUT_KEYS']+i*O['INPUT_KEY_SIZE'],O[key])
         (cb,ctx),=[(b,c) for t,b,c in m.nodes[d]['handlers'] if t==O['EVT_WINDOW_CLOSE']]
         m.call(address=cb,args=(ctx,m.event,0,0),gap=0); m.top=m.node('window','updatemusic_page')
-        for key in ('KEY_POWER','KEY_BACK_BTN','KEY_FWD_BTN','KEY_PLAY','KEY_VOLUMEUP'):
-            for at in (m.now,m.now-1400):
-                assert scan_press(m,key,at)==([],[] if done else ['on_wm_keyup_fun']),(done,key,at)
-            for at in (m.now+1,m.now-2001,m.now+10**8):  # the next press, an old event, weeks on
-                assert scan_press(m,key,at)==([],['on_wm_keyup_fun']),(done,key,at)
-        assert held(m,'KEY_FWD_BTN')==([],['stock_keylong'] if not done else [])
+        assert struct.unpack('<4H',m.u.mem_read(q,8))==(read,(read+n)%20,full,20)  # nothing taken out
+        return m,[(typ,key,m.get(slot(i)+O['EVENT_TIME'])) for i,(typ,key) in enumerate(queue)]
+    def after(m,key,at=0,typ=UP):  # a key's event once the dialog has gone, untimed as the hardware's
+        return scan_press(m,key,at) if typ==UP else held(m,key)
+    LATE=('KEY_POWER','KEY_BACK_BTN','KEY_FWD_BTN','KEY_PLAY','KEY_VOLUMEUP','KEY_VOLUMEDOWN')
+    STOCK,GONE=([],['on_wm_keyup_fun']),([],[])
+    for done in (3,0):
+        for key in LATE:
+            for read in (0,19):  # the queue's wrap too
+                m,events=scan_close(done,[(DOWN,key),(UP,key)],read)
+                assert after(m,key,events[1][2])==(GONE if done else STOCK),(done,key,read)
+                assert after(m,key)==STOCK,(done,key,read)  # the next press
+        m,events=scan_close(done,[(t,k) for k in LATE for t in (DOWN,UP)]+[(DOWN,'KEY_PLAY'),(UP,'KEY_PLAY')]*4)  # a full queue
+        assert len(events)==20 and all(after(m,k,at)==(GONE if done else STOCK) for t,k,at in events if t==UP),done
+        # Down before the close, up after it: this release alone, for 2 s; the hold is dropped too.
+        for key in LATE:
+            m,_=scan_close(done,[(DOWN,key)]); other='KEY_PLAY' if key!='KEY_PLAY' else 'KEY_POWER'
+            assert after(m,other)==STOCK and after(m,key)==(GONE if done else STOCK) and after(m,key)==STOCK,(done,key)
+            m,_=scan_close(done,[(DOWN,key)]); m.now+=2001; assert after(m,key)==STOCK,(done,key)
+        m,_=scan_close(done,[(DOWN,'KEY_PLAY')])
+        assert held(m,'KEY_PLAY')==([],['stock_keylong'] if not done else []) and after(m,'KEY_PLAY')==(GONE if done else STOCK)
+        # Down before the sleep: V2.3 delivers the knob's release alone.
+        m,_=scan_close(done,[],down=('KEY_POWER',)); assert after(m,'KEY_POWER')==(GONE if done else STOCK) and after(m,'KEY_POWER')==STOCK
+        m,events=scan_close(done,[(UP,'KEY_POWER')],down=('KEY_POWER',)); assert after(m,'KEY_POWER',events[0][2])==(GONE if done else STOCK) and after(m,'KEY_POWER')==STOCK
+        m,_=scan_close(done,[],down=('KEY_PLAY',)); assert after(m,'KEY_PLAY')==STOCK
+        # Touches waiting there are left as they are.
+        m,events=scan_close(done,[(O['EVT_POINTER_UP'],'KEY_PLAY')]); assert events[0][2]==0
     passed()
 def place(m,w,*g):
     for k,v in zip(('W_X','W_Y','W_W','W_H'),g): m.word(w+O[k],v)

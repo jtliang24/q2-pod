@@ -687,6 +687,7 @@ static inline int arc_out(int r, int y) {
  * uses the same four halfword counters as V1.36. The loop's poster drops the oldest on a full queue. */
 #define LOOP_POST 0x18
 #define LOOP_QUEUE 0x38
+#define LOOP_EVENT_SIZE 0x30 /* a queued event, from the queue's +8 (event_queue_recv 0x6a7fd4) */
 #define WHEEL_QUEUE_FREE 8
 /* The stale press backstop (navigation.c stale_heal, 1.6.4) runs on the M1 too: m1plus_nav_input.inc notes
  * each finger that reaches the window manager. Its --dev note (stale_note, q2-wheel.log) is the Q2's alone,
