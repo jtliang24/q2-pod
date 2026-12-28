@@ -244,6 +244,8 @@ V2.3 has 91 call-site groups in `CALL_SITES['m1plus']`. `BT_SERVICE` checks both
 Bluetooth link against Receive Audio. `BT_RECEIVE_OPEN` asks before a phone interrupts local playback.
 `BT_PROMPT` takes a pairing's whole code, with a `j`, as the site is reached before the callback saves
 `$ra`. `BT_PAIR_CODE` shows it, and answers on the Bluetooth library's own loop unless the pairing has ended.
+Bluetooth Options (`bt_options`) is a sub-page of V2.3's `display_page`. Its Quality, Headset Volume Control and
+Name rows are V2.3's own builders, and the first two bind V2.3's row click (`0x4a44dc`), which goes by the row's name.
 
 ### V2.1 port reference
 

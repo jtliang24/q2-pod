@@ -26082,7 +26082,7 @@ PLAYBACK_PAGES=(('pset_playmode','pset_eq','pset_gapless','Crossfade: Off','Resu
                 ('Artist View: Cover Flow','Playlist View: Cover Flow','Recently Added: Songs','Show in Library','Tags & Sorting','Folder Root: Card','playset_foldercover'))
 # Sub-pages of V2.3's display_page (navigation.h) and playset_page (settings.c)
 PLAY_RESUME,PLAY_VOLUME,PLAY_CHANNELS,PLAY_OUTPUT,PLAY_LIBRARY=range(1,6)
-def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=False,cls=QueueMachine,sub=0,mock=()):
+def settings_page(hook,view_name,config={},stock_rows=2,boot=False,cls=QueueMachine,sub=0,mock=()):
     m=cls(); m.config.update(config); m.restack=True; m.mock(*mock)
     m.present.add('/mnt/data/config.ini')  # a slider page's close writes only into a settings file that is there
     if hook=='display' and sub: m.word(payload_syms['display_sub'],sub)  # 3: Display's Controls page (Q2 only)
@@ -26090,7 +26090,6 @@ def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=
     if boot:
         m.handlers[payload_syms['peq_boot']]='stock_peq_boot'  # FP64 storage checked by test/peq.py
         m.call(address=payload_syms['ringnav_bootmode'],args=(3,0,0,0),gap=0)  # config_init's play mode
-    if hook=='btrows': m.byte(syms['g_bluetoothflag'],bt)
     m.handlers[int(manifest['patch_symbols'][f'stock_{hook}_trampoline'],16)]='stock_'+hook
     if is_m1plus and hook=='audioset': stock_rows=len(PSET_ICONS)  # V2.3's 16 rows, as its builder draws them
     entries=[m.entry(0) for _ in range(stock_rows)]
@@ -26108,9 +26107,8 @@ def settings_page(hook,view_name,config={},stock_rows=2,bt=1,boot=False,via_row=
     lv=m.node('list_view','list_view',[view]); m.top=m.node('window','page',[lv])
     if is_m1plus and hook=='audioset': m.nodes[m.top]['children'].insert(0,m.node('label','label_title'))  # its title bar's
     m.word(view+O['W_PARENT'],lv); m.word(lv+O['W_PARENT'],m.top)
-    target={'power':'systemset_powermanager_page_init','audioset':'playset_playset_page_init','btrows':'btmenu_rows','display':'systemset_display_page_init'}[hook]
-    arg=entries[0] if via_row else m.top  # V2.3's Bluetooth builder is also called with a row
-    assert m.call(address=HOOKS[target][0],args=(arg,5,0,0),gap=0)==0 and [c[:3] for c in m.calls if c[0]==f'stock_{hook}']==[('stock_'+hook,arg,5)]
+    target={'power':'systemset_powermanager_page_init','audioset':'playset_playset_page_init','display':'systemset_display_page_init'}[hook]
+    assert m.call(address=HOOKS[target][0],args=(m.top,5,0,0),gap=0)==0 and [c[:3] for c in m.calls if c[0]==f'stock_{hook}']==[('stock_'+hook,m.top,5)]
     m.init_calls=list(m.calls)
     rows=sorted(r for r in set(m.nodes[view]['children'])-set(entries)
                 if is_m1plus or m.nodes[r]['children'] and m.nodes[m.nodes[r]['children'][0]]['type']=='button')  # ours, as made (the page may restack)
@@ -28259,54 +28257,124 @@ for clock,hooked in (((22,0),True),((6,59),True),((7,0),False),('localtime',Fals
     m,fb,end=tint_machine({'NIGHTSHIFT':'2'},clock=clock); m.call(address=payload_syms['night_paint'],args=(m.canvas,0,0,0),gap=0)
     assert (m.get(m.lcd+0x7c)==payload_syms['night_end'])==hooked,clock
 passed()
-# Bluetooth's list (btmenu_rows, rebuilt on every search) gains Resume on connect, Control Device Volume,
-# Receive Audio and Auto Reconnect with Bluetooth on, right after its fourth row, Bluetooth Headset Volume Control, as
-# stock's rows: no icon, 78 high (V2.3's 64, its label at 12 as V2.3's rows place it). The first two off unless Q2POD
-# RESUME / BTVOLLINK is 1 (docs/internals.md#resume-on-connect, #headset-controls-and-volume); off, the Q2's volume is
-# its own gain and the device keeps its own volume. Receive Audio on unless BTRECEIVE is 0
-# (docs/internals.md#bluetooth-receive-audio), Auto Reconnect unless BTAUTO is 0 (docs/internals.md#bluetooth-boot-reconnect);
-# V2.3's builder takes any widget of the page, the window here.
-m,rows,texts,icons,click=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7)  # 5 rows, 2 devices
-names=['Resume on Connect','Control Device Volume','Receive Audio','Auto Reconnect']
-assert len(rows)==len(names) and icons==[None]*len(names) and texts()==names
-for k,row in enumerate(rows):
-    kids=m.nodes[row_button(m,row)]['children']  # the label and its switch
-    assert len(kids)==2 and m.get(kids[0]+O['W_X'])==(12 if is_m1plus else 10) and m.get(row+O['W_H'])==O['BT_ROW_H']
-    assert switch_image(m,row)==('switch_on' if k>=2 else 'switch_off')
-    assert m.nodes[named(m,m.top,NAMES['VIEW_BLUETOOTH'])]['children'].index(row)==4+k
-assert click(0)==[(1,'Q2POD','RESUME')] and switch_image(m,rows[0])=='switch_on'
-assert click(0)==[(0,'Q2POD','RESUME')] and switch_image(m,rows[0])=='switch_off'
-assert click(1)==[(1,'Q2POD','BTVOLLINK')] and switch_image(m,rows[1])=='switch_on'
-assert click(1)==[(0,'Q2POD','BTVOLLINK')] and switch_image(m,rows[1])=='switch_off'
-if is_m1plus:  # while Bluetooth plays, either way the switch applies Bluetooth's level, not the jacks'
-    class BluetoothPlays(QueueMachine):
+# Bluetooth's list (btmenu_rows, rebuilt on every search and link change): with Bluetooth on the switch, Bluetooth
+# Options, Scan now, then the devices; Options, a Display sub-page, holds the rest (2.0.7). V2.3's own builder, row
+# builders and row click run here, so a row still answers its tap from its new place.
+if is_m1plus:
+    DISPLAY_BT_OPTIONS=16
+    PREFS=['Resume on Connect','Control Device Volume','Receive Audio','Auto Reconnect']; TEST_ROW='Headset Button Test'
+    class BluetoothPages(RowMachine):
+        way=0; devices=2
+        def __init__(self):
+            super().__init__(); self.restack=True; self.handlers[int(manifest['patch_symbols']['stock_display_trampoline'],16)]='stock_display'
+            self.mock('btStartSearch','btdevice_listitem_layout','getBluetoothNum','getBtMessageIndex','get_bluetoothcoding_text')
+            for name in ('btname_listitem_layout','bluetoothquality_listitem_layout','btvoladj_listitem_layout','btmenu_row_click'): self.handlers.pop(syms.get(name),0)
+            self.present.add('/mnt/data/config.ini'); self.byte(syms['g_bluetoothflag'],1)
+            self.bt_view=self.node('scroll_view',NAMES['VIEW_BLUETOOTH'],[]); lv=self.node('list_view','list_view',[self.bt_view])
+            self.bt_page=self.top=self.node('window','bluetooth_page',[lv]); self.word(self.bt_view+O['W_PARENT'],lv); self.word(lv+O['W_PARENT'],self.bt_page)
         def hook(self,u,address,size,unused):
-            if self.handlers.get(address)=='mclGetOutputWay': self.returns(1); return
-            return super().hook(u,address,size,unused)
-    b,_,_,_,tap=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,cls=BluetoothPlays)
-    b.word(syms['g_volume'],90); b.word(syms['g_btvolume'],20)
-    for on in (1,0): assert tap(1)==[(on,'Q2POD','BTVOLLINK')] and [c[1] for c in b.calls if c[0]=='device_set_volume']==[20]
+            name=self.handlers.get(address,''); a,b=[u.reg_read(r) for r in REGS[:2]]
+            if name=='mclGetOutputWay': self.returns(self.way); return
+            if name=='getBluetoothNum': self.returns(6+self.devices if self.u.mem_read(syms['g_bluetoothflag'],1)[0] else 1,clobber=True); return
+            if name=='getBtMessageIndex': self.word(a,5); self.word(b,0xffffffff); self.returns(0,clobber=True); return  # Paired's heading
+            if name=='get_bluetoothcoding_text': self.u.mem_write(b,b'coding%d\0'%a); self.returns(0,clobber=True); return
+            if name=='getFormatString': self.u.mem_write(b,self.text(a).encode()+b':%s\0'); self.returns(0,clobber=True); return
+            if name=='btdevice_listitem_layout':  # named by its place in V2.3's list, as V2.3 does
+                self.nodes[a]['name']=str(b); self.word(a+0x10,self.string(str(b))); self.nodes[a]['device']=b
+                self.returns(0,clobber=True); return
+            if name=='widget_set_name': self.word(a+0x10,self.string(self.text(b)))  # V2.3's click reads the field
+            super().hook(u,address,size,unused)
+        def page_rows(self,via=None):
+            """The Bluetooth page, built through the hook by V2.3's own code, from its window or from a row's click."""
+            self.calls=[]; self.call(address=HOOKS['btmenu_rows'][0],args=(via or self.bt_page,0,0,0),gap=0,count=5_000_000)
+            return self.nodes[self.bt_view]['children']
+        def options(self):
+            self.sub_page,self.rows,_=open_over(self,DISPLAY_BT_OPTIONS); self.top=self.sub_page; self.word(self.top+O['W_PARENT'],self.wm)
+            self.options_view=self.get(self.rows[0]+O['W_PARENT']); return self.labels()
+        def children(self): return self.nodes[self.options_view]['children']
+        def labels(self): return [[self.nodes[c]['text'] for c in self.nodes[r]['children'] if self.nodes[c]['type']=='hscroll_label'] for r in self.children()]
+        def watch(self): self.calls=[]; self.call(address=payload_syms['bt_options_poll'],gap=0,args=(0,0,0,0)); return self.labels()
+        def tap(self,row):
+            f,ctx=row_click(self,row); self.calls=[]; n,top,stack=len(self.opened),self.top,list(self.stack)
+            assert self.call(address=f,args=(ctx,self.event,0,0),gap=0)==0; self.top=top; self.stack[:]=stack; return self.opened[n:]
+        def headset(self,on=1): self.byte(syms['bt_linkstatus'],on); self.word(syms['bt_showcoding'],3*on)
+    OPTIONS=[['bt_quality','coding0']]+[[t] for t in PREFS]; LINKED=OPTIONS+[['bt_adjvol'],[TEST_ROW]]
+    m=BluetoothPages(); rows=list(m.page_rows()); kids=lambda r: [m.nodes[c] for c in m.nodes[r]['children']]
+    texts=lambda r: [k['text'] for k in kids(r) if k['type']=='hscroll_label']
+    assert [m.nodes[r].get('name') for r in rows]==['0','','4','','6','7'] and texts(rows[1])==['Bluetooth Options']
+    assert [k.get('image') for k in kids(rows[1])][1:]==['right_arrow'] and m.get(rows[1]+O['W_H'])==O['BT_ROW_H']==m.get(rows[2]+O['W_H'])
+    assert row_click(m,rows[1])==(payload_syms['display_open'],DISPLAY_BT_OPTIONS) and m.tap(rows[1])==[('systemset/display_page',None)]
+    assert m.tap(rows[2])==[] and [c[0] for c in m.calls if c[0]=='btStartSearch']==['btStartSearch']
+    assert [m.nodes[r]['device'] for r in rows[4:]]==[6,7]  # a device's click takes its number from that name
+    assert row_click(m,rows[4])==(0x4a44dc,rows[4]); passed()
+    # Rebuilt from a row's own click or the page's timer, once each time; off, just the switch
+    for via in (rows[0],m.bt_page):
+        rows=list(m.page_rows(via)); assert len(rows)==6 and texts(rows[1])==['Bluetooth Options']
+    m.byte(syms['g_bluetoothflag'],0); assert [m.nodes[r]['name'] for r in m.page_rows()]==['0']
+    m.devices=0; m.byte(syms['g_bluetoothflag'],1); assert texts(m.page_rows()[1])==['Bluetooth Options']; passed()
+    # Options with nothing linked: Quality, then the four preferences, off, off, on and on, each its own key
+    m=BluetoothPages(); m.page_rows(); assert m.options()==OPTIONS
+    rows=m.children(); switches=lambda: [switch_image(m,r) for r in rows[1:5]]
+    for r in rows[1:5]: assert len(m.nodes[r]['children'])==2 and m.get(m.nodes[r]['children'][0]+O['W_X'])==12  # no icon, as V2.3's rows here
+    assert switches()==['switch_off','switch_off','switch_on','switch_on']
+    for k,(key,first) in enumerate((('RESUME',1),('BTVOLLINK',1),('BTRECEIVE',0),('BTAUTO',0))):
+        for value in (first,1-first):
+            assert row_tap(m,rows[1+k])==[(value,'Q2POD',key)] and switches()[k]==('switch_on' if value else 'switch_off')
+            if key=='BTRECEIVE' and not value: assert m.toasts[-1][3]=='Turn Bluetooth off and on to apply'  # bluealsa's A2DP Sink changes at its next start
+    assert m.labels()==OPTIONS; passed()
+    m=BluetoothPages(); m.config.update(RESUME='1',BTVOLLINK='1',BTRECEIVE='0'); m.options()
+    assert [switch_image(m,r) for r in m.children()[1:5]]==['switch_on','switch_on','switch_off','switch_on']; passed()
+    # While Bluetooth plays, either way Control Device Volume applies Bluetooth's level, not the jacks'
+    m=BluetoothPages(); m.way=1; m.options(); m.word(syms['g_volume'],90); m.word(syms['g_btvolume'],20)
+    for on in (1,0): assert row_tap(m,m.children()[2])==[(on,'Q2POD','BTVOLLINK')] and [c[1] for c in m.calls if c[0]=='device_set_volume']==[20]
     passed()
-assert click(2)==[(0,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_off'
-assert m.toasts[-1][3]=='Turn Bluetooth off and on to apply'  # bluealsa's A2DP Sink changes at its next start
-assert click(2)==[(1,'Q2POD','BTRECEIVE')] and switch_image(m,rows[2])=='switch_on'
-assert click(3)==[(0,'Q2POD','BTAUTO')] and switch_image(m,rows[3])=='switch_off'
-assert click(3)==[(1,'Q2POD','BTAUTO')] and switch_image(m,rows[3])=='switch_on'
-assert texts()==names; passed()
-m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],{'RESUME':'1','BTVOLLINK':'1','BTRECEIVE':'0'},stock_rows=7)
-assert [switch_image(m,r) for r in rows]==['switch_on','switch_on','switch_off','switch_on']; passed()
-m,rows,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=1,bt=0)  # just the switch
-assert rows==[]; passed()
-if is_m1plus:  # from a row's click (the switch's, the search's), as V2.3 rebuilds the list
-    m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,via_row=True)
-    assert texts()==names
-    assert [m.nodes[named(m,m.top,NAMES['VIEW_BLUETOOTH'])]['children'].index(r) for r in rows]==[4,5,6,7]; passed()
-    # A headset linked: Headset Button Test follows ours, a row of the list's height; the list keeps its own size and place
-    m=QueueMachine(); m.byte(syms['bt_linkstatus'],1)
-    m,rows,texts,*_=settings_page('btrows',NAMES['VIEW_BLUETOOTH'],stock_rows=7,cls=lambda:m)
-    view=m.settings_view; lv=m.get(view+O['W_PARENT'])
-    assert texts()==names+['Headset Button Test'] and m.get(view+O['W_H'])==240  # node()'s
-    assert m.nodes[lv]['children']==[view] and m.nodes[view]['children'].index(rows[4])==8 and m.get(rows[4]+O['W_H'])==O['BT_ROW_H']; passed()
+    # A headset linked and the radio named: Headset Volume Control, the Button Test and the name last. Quality and Volume
+    # open V2.3's pages; the name's row has no name of its own and no click, which would read it.
+    m=BluetoothPages(); m.headset(); m.u.mem_write(syms['localBtName'],b'M1 Plus\0')
+    assert m.options()==LINKED+[['bt_name:M1 Plus']]
+    rows=list(m.children()); assert m.tap(rows[0])==[('systemset/btquality_page',None)] and m.tap(rows[5])==[('systemset/btvolume_page',None)]
+    assert not [h for h in m.nodes[rows[7]].get('handlers',[]) if h[0]==O['EVT_CLICK']] and not m.nodes[rows[7]]['name']
+    assert all(m.nodes[r]['visible'] for r in rows); passed()
+    # The poll leaves the rows until something changed: Quality, the link or the name; never under a finger, nor while
+    # another page covers it. The Button Test ends as the link goes, even under a finger.
+    assert m.watch()==LINKED+[['bt_name:M1 Plus']] and m.children()==rows
+    m.word(syms['g_btcoding'],2); m.top=m.bt_page; m.watch(); assert m.children()==rows
+    m.top=m.sub_page; m.pressed=1; m.watch(); assert m.children()==rows
+    m.pressed=0; assert m.watch()[0]==['bt_quality','coding2'] and not set(m.children())&set(rows)
+    test=m.children()[6]; m.tap(test); assert m.labels()[6]==['Press a headset button']
+    assert m.call(address=payload_syms['headset_button_test'],args=(163,0,0,0),gap=0)==1 and m.labels()[6]==['1 · Next (163)']
+    m.pressed=1; m.headset(0); m.watch(); assert m.children()[6]==test and m.labels()[6]==[TEST_ROW]
+    assert m.call(address=payload_syms['headset_button_test'],args=(163,0,0,0),gap=0)==0
+    m.pressed=0; assert m.watch()==[['bt_quality','coding2']]+OPTIONS[1:]+[['bt_name:M1 Plus']]
+    m.u.mem_write(syms['localBtName'],bytes(8)); assert m.watch()==[['bt_quality','coding2']]+OPTIONS[1:]; passed()
+    # Covered by another page, the test ends; closed, the page is forgotten and the poll writes nothing.
+    m=BluetoothPages(); m.headset(); m.options(); m.tap(m.children()[6]); m.top=m.bt_page; m.watch(); assert m.labels()[6]==[TEST_ROW]
+    m.top=m.sub_page; m.tap(m.children()[6]); shut_page(m,m.sub_page); m.top=m.bt_page; m.headset(0)
+    assert m.call(address=payload_syms['headset_button_test'],args=(163,0,0,0),gap=0)==0
+    m.calls=[]; m.call(address=payload_syms['bt_options_poll'],args=(0,0,0,0),gap=0); assert not m.calls; passed()
+    # A phone that was refused stays linked with its codec cleared (headset_bt_receive): no headset rows, and Quality,
+    # which is the setting, unchanged. A headset that takes its place brings them; AirPods' reports add no row (unported).
+    m=BluetoothPages(); m.byte(syms['bt_linkstatus'],1); m.word(syms['bt_showcoding'],0); m.word(payload_syms['receive_phone'],1); m.word(syms['g_btcoding'],1)
+    assert m.options()==[['bt_quality','coding1']]+OPTIONS[1:]; rows=list(m.children())
+    m.watch(); assert m.children()==rows and m.get(syms['bt_showcoding'])==0 and m.get(syms['g_btcoding'])==1
+    m.word(payload_syms['receive_phone'],0); m.headset(); assert m.watch()==[['bt_quality','coding1']]+LINKED[1:]
+    m.call(address=payload_syms['airpods_update'],args=(0x02323232,0,0,0),gap=0); assert m.labels()==[['bt_quality','coding1']]+LINKED[1:]
+    m.word(syms['g_btcoding'],0); assert m.watch()==LINKED; passed()
+    # Laid out, Quality's two lines stay inside its row, one over the other, at each of V2.3's codecs. A label longer than its
+    # box in English is a row's first, resting on its start for the marquee: only V2.3's own Volume Control's.
+    en=dict(read_table((B/'en_US.bin').read_bytes())); too_long=[]
+    m=BluetoothPages(); m.headset(); m.u.mem_write(syms['localBtName'],b'M1 Plus\0'); m.options(); laid(m,m.options_view,'display_page')
+    lines=lambda r: [c for c in m.nodes[r]['children'] if m.nodes[c]['type']=='hscroll_label']
+    title,detail=lines(m.children()[0]); (ty,th),(dy,dw,dh)=[m.get(title+O[k]) for k in ('W_Y','W_H')],[m.get(detail+O[k]) for k in ('W_Y','W_W','W_H')]
+    assert 0<=ty and ty+th<=dy and dy+dh<=m.get(m.children()[0]+O['W_H'])==SET['ROW'], (ty,th,dy,dh)
+    codecs=[m.text(p) for p in struct.unpack('<8I',m.u.mem_read(0x981098,32))]; assert 'btcode_ldacauto' in codecs, codecs
+    assert m.nodes[detail]['style']=='srlabel_item_gray18_style' and all(text_w(en[c])*18/21+4<=dw for c in codecs)  # 18 px of text_w's 21
+    for r in m.children():
+        for c in lines(r):
+            name,_,value=m.nodes[c]['text'].partition(':'); name=en.get(name,name).replace('%s',value)
+            if text_w(name)+4<=signed(m.get(c+O['W_W'])): continue
+            too_long.append(name); assert c==lines(r)[0] and m.u.mem_read(c+O['HSCROLL_ONLY_FOCUS'],1)[0]==1 and m.get(c+XOFF)==0 and dotted(m,c), name
+    assert too_long==['Bluetooth Headset Volume Control'], too_long; passed()
 
 # Lock screen (docs/internals.md#lock-screen). The picture list gains the six built-ins between
 # stock's default and the card images, once however often it is rebuilt, and a picked built-in

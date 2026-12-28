@@ -93,6 +93,11 @@ M1PLUS_FUNCTIONS = {
  # libcstl's vector_size, named apart: the name is also clang's vector attribute (nightshift.c's warm_four, 2.0.6)
  'cstl_vector_size': ('unsigned', 'void *'),
  'vector_at': ('void *', 'void *, unsigned'),
+ # Bluetooth Options' rows of V2.3's (settings.c bt_setting): each one's builder, and the click the page binds
+ 'btname_listitem_layout': ('void', 'widget_t *'),
+ 'bluetoothquality_listitem_layout': ('void', 'widget_t *'),
+ 'btvoladj_listitem_layout': ('void', 'widget_t *'),
+ 'btmenu_row_click': ('int', 'void *, event_t *'),
 }
 WM_PAINT_LEAF_M1PLUS = ('window_manager_paint', 0x67bd44, 'ringnav_wm_paint', (0x10800009, 0, 0x8c820088))
 # style_get_gradient (docs/m1plus-ipod-ui.md 4.1) is the Q2's leaf again: beqz a0; nop; lw v0, 0(a0), then the
@@ -1181,6 +1186,7 @@ M1PLUS_GLOBAL_ALIASES = {
     'g_keylock_flag': 'keylock_flag',
     'g_keylock_mode': 'keylock_mode',
     'g_bluetoothflag': 'bluetoothflag',
+    'g_btcoding': 'btcoding',  # Bluetooth Quality's choice, an int below 8: its low byte (settings.c bt_options)
     # Wi-Fi's switch, which wifi_switch flips: automatic uploads stop with it off (scrobble_ui.c scrobble_auto, 2.0.9)
     'g_wififlag': 'wififlag',
     'g_usblink_status': 'usblink_status',
@@ -1314,6 +1320,8 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     'png_thumb': 0x5e2e40,  # stock's PNG and JPEG thumbnailers, hooked (M1PLUS_HOOKS) as on the Q2
     'jpeg_thumb': 0x5e1928,
     'btmenu_rows': 0x4a4194,  # the Bluetooth page's list: switch, name, quality, volume, search, devices
+    # Its rows' click, the row its ctx: by the row's name, 2 opens Quality and 3 Bluetooth Headset Volume Control.
+    'btmenu_row_click': 0x4a44dc,
     # Now Playing's info page: its labels from the playing track, "Label:value" (show_player_face's bal, NP_INFO_CALL)
     'np_info': 0x53b840,
     'volume_refresh': 0x47e0c4,  # the volume dialog's label, bar and slider from the output's level (on_volume_tsup_fun)
@@ -2752,6 +2760,13 @@ def build(target_path, out, logo, dev=False, m1_release=None):  # pragma: no mut
     check(load >> 16 == 0x8f86 and hi >> 16 == 0x8f99 and got_word(hi) == syms['widget_on'] and call == 0x0320f809 and
           low >> 16 == 0x24c6 and got_word(load) + ((low & 0xffff) ^ 0x8000) - 0x8000 == target and
           pic_gp(raw_demo, target) == M1PLUS_GP, "playlist_seconditem_layout: unexpected Import click")
+    # btmenu_rows binds a row's click to btmenu_row_click ($s4) with the row as its ctx; Bluetooth Options does too.
+    load, = struct.unpack_from('<I', raw_demo, fileoff(raw_demo, 0x4a4248))
+    low, = struct.unpack_from('<I', raw_demo, fileoff(raw_demo, 0x4a4254))
+    on, *bind = struct.unpack_from('<6I', raw_demo, fileoff(raw_demo, 0x4a42d0))
+    check(load >> 16 == 0x8f94 and low >> 16 == 0x2694 and got_word(load) + (low & 0xffff) == syms['btmenu_row_click'] and
+          on >> 16 == 0x8f99 and got_word(on) == syms['widget_on'] and
+          bind == [0x2405010c, 0x02003825, 0x02803025, 0x0320f809, 0x02002025], "btmenu_rows: unexpected row click")
     # A card app's URL queue (m1plus_tidal.c): stock's routines and data by symbol; get_tidal_trackurl's worker and
     # its record's id (lw $a0, REC_TIDAL_ID($s3)); mclGetChangeFlag's byte.
     for name, address in APP_URL_CALLS_M1PLUS.items():
