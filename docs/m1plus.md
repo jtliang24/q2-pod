@@ -405,6 +405,9 @@ comments, so a sync never conflicts on a comment (roadmap U1c). By file and func
   `switchBluetooth` stop the player, change the output and call `set_devicevolume` before they restart it.
 - `peq_ui.c`, `render` and `bar`: there is no Back row; the M1 Plus's back button, over the title bar's left
   end, steps back as Return does, created after the page's other widgets so it takes the taps there.
+- `system.c`, `ringnav_shutdown_time`: V2.3's modes 1 to 4 are the Q2's, and its `config_init` takes the added ones
+  at `SHUTDOWN_KEEP` (`0x4e64c0`). V2.3's Power page has its four times in its asset, so `ringnav_powermanager`
+  (`patch/m1plus_nav_power.c`) adds the other six as rows, which V2.3's own routine (`0x4a9d04`) marks and saves.
 - `photos.c`, `moved`: V2.1's `slide_menu` has no spacer and steps by its height, so on M1 Plus the viewer
   takes the touch (`swiped`) and the paint spaces the photos a screen apart.
 - `radio.c`, `dac_take`: V2.1's `set_outputchannel` takes a third argument, which V1.32's lacks. On the output

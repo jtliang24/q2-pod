@@ -1181,10 +1181,10 @@ def m1plus_checks(directory, manifest, stock, demo, read):
     assert abs(g[empty].xMin - g[full].xMin) <= 1 and abs(g[empty].xMax - g[full].xMax) <= 1
     assert abs(g[empty].yMin - g[full].yMin) <= 1 and abs(g[empty].yMax - g[full].yMax) <= 1
     # The config a reset copies: Enlarged Album Art and Standby off, as the Q2's default_config makes it. V2.3's own
-    # already says COVERMODE=0, so only STANDBYMODE changes; V2.3 has no WHEELMODE.
+    # already says COVERMODE=0, so only STANDBYMODE and SAVEPOWERMODE change; V2.3 has no WHEELMODE.
     config, stock_config = read('rootfs.squashfs', DEFAULT_CONFIG), read('stock.squashfs', DEFAULT_CONFIG)
-    assert stock_config.count(b'\nSTANDBYMODE=1\n') == 1 and b'WHEELMODE' not in stock_config and stock_config.endswith(b'\n')
-    assert config == stock_config.replace(b'\nSTANDBYMODE=1\n', b'\nSTANDBYMODE=0\n') and config.count(b'\nCOVERMODE=0\n') == 1
+    assert stock_config.count(b'\nSTANDBYMODE=1\n') == stock_config.count(b'\nSAVEPOWERMODE=0\n') == 1 and b'WHEELMODE' not in stock_config and stock_config.endswith(b'\n')
+    assert config == stock_config.replace(b'\nSTANDBYMODE=1\n', b'\nSTANDBYMODE=0\n').replace(b'\nSAVEPOWERMODE=0\n', b'\nSAVEPOWERMODE=4\n') and config.count(b'\nCOVERMODE=0\n') == 1
     assert manifest['changed_assets'][DEFAULT_CONFIG] == dict(original_sha256=sha(stock_config), sha256=sha(config))
     stock_syms = symbols(directory/'stock-demo')
     # Each V2.3 iPod page is the stock page the inventory hashed, decodes and re-encodes exactly, and its init

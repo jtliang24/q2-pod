@@ -17,7 +17,7 @@ Each sheet writes into OUT_DIR/<sheet>/:
   settings  the settings pages in each theme, dark and Light: System, Display and its end, Controls, Screen Rotation's
          and Theme's pickers, Configuration, and Coverflow (four runs of about two minutes)
   power  Power, Sleep Timer off, on, set by the knob to 1:05 and on its switch's row, and Power with it running, then its
-         end; in each theme, dark and Light (four runs of about two minutes)
+         end, Auto-shutdown turned on, its times and 1 h picked; in each theme, dark and Light (four runs of about two minutes)
   pages  Appearance and its Status Bar, Now Playing and Light Mode pages, and Night Shift's, each Auto's first time open;
          Playback, its groups, Stereo Width's slider and Tags & Sorting; About and Credits; in each theme, dark and Light (four runs of about three minutes)"""
 import argparse, collections, configparser, contextlib, json, pathlib, shutil, subprocess, sys, tempfile, time
@@ -281,6 +281,7 @@ def power(s, out):
         ('power', boot.home_row(boot.SETTINGS) + ['wait 1500'] + boot.home_row(boot.SYSTEM, loaded=True) + ['wait 2000'] + boot.set_row(5)),
         ('timer_off', boot.set_row(0)), ('timer_on', [boot.PRESS]), ('hour', [boot.KNOB_DOWN]), ('minutes', [boot.PRESS] + [boot.KNOB_DOWN] * 5),
         ('switch', [boot.PRESS]), ('running', [boot.PREVIOUS]), ('power_end', boot.DOWN_LIST + ['wait 800']),
+        ('shutdown', boot.set_row(5)), ('times', (boot.DOWN_LIST + ['wait 800']) * 3), ('time_picked', boot.set_row(5)),
     ], {'power': 9, 'minutes': 7})
 
 

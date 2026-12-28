@@ -28,13 +28,41 @@ static int power_switch_allowed(widget_t *win, int shutdown) {
     return 0;
 }
 
-/* V2.3's hidden rows (Auto-shutdown's minutes, Auto-standby's note) keep the places they last had,
- * now under the rows added above them, and AWTK gives a tap to a hidden widget too, the list's last
- * child first: only the rows that show take one. */
+/* Auto-shutdown's times past V2.3's four (docs/internals.md#auto-shutdown-times): rows of ours that
+ * V2.3's page marks by its own image name, standby_imgchoice<mode + 1>. */
+#define POWER_STOCK_TIMES 4
+#define POWER_TIME "shutdown_time"
+static int power_time(void *mode, event_t *event) {
+    shutdown_pick(window_manager_get_top_window(window_manager()), (int)(long)mode);
+    reset_poweroptions_timer(0, 1, 0);
+    return 0;
+}
+/* Under standby_listitem5, V2.3's last time, and above Auto-standby's note, which stays last. */
+static void power_times(widget_t *win, widget_t *view) {
+    unsigned at = widget_count_children(view) - 1;
+    for (int mode = POWER_STOCK_TIMES + 1; mode <= SHUTDOWN_TIMES; ++mode) {
+        char name[32];
+        widget_t *label = list_row(view, 0, power_time, (void *)(long)mode),
+                 *row = P(label, W_PARENT), *mark = image_create(row, 282, 17, 26, 26);
+        widget_set_text_utf8(label, tr(shutdown_names[mode - 1]));
+        tk_snprintf(name, sizeof name, "standby_imgchoice%d", mode + 1);
+        widget_set_name(mark, name);
+        image_base_set_image(mark, "unselect");
+        widget_set_name(row, POWER_TIME);
+        widget_restack(row, at++);
+    }
+    shutdown_pick(win, *(volatile int *)&g_savepower_mode); /* the saved time's mark */
+}
+
+/* Our times show with V2.3's own. Its hidden rows (Auto-shutdown's minutes, Auto-standby's note)
+ * keep the places they last had, now under the rows added above them, and AWTK gives a tap to a
+ * hidden widget too, the list's last child first: only the rows that show take one. */
 static void power_taps(widget_t *win) {
     widget_t *view = widget_lookup(win, VIEW_POWER, 1);
     for (unsigned i = view ? widget_count_children(view) : 0; i--;) {
         widget_t *row = widget_get_child(view, i);
+        if (!tk_strcmp(widget_get_prop_str(row, "name", ""), POWER_TIME))
+            widget_set_visible(row, !power_switch_off(1), 0);
         widget_set_sensitive(row, widget_get_visible(row));
     }
 }
@@ -131,6 +159,7 @@ int ringnav_powermanager(widget_t *win, void *ctx) {
     boot_row(view);
     for (unsigned k = 0, n = widget_count_children(view); stock + k < n; ++k)
         widget_restack(widget_get_child(view, stock + k), k);
+    power_times(win, view);
     power_taps(win);
     return result;
 }

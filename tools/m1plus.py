@@ -78,6 +78,7 @@ M1PLUS_FUNCTIONS = {
  'text_selector_get_value': ('int', 'widget_t *'),  # the Sleep Timer's (m1plus_nav_power.c), as V2.3's Back reads them
  # V2.3's Lock screen page: its pick of picture index (lockscreen.c lockscreen_page)
  'saver_pick': ('int', 'widget_t *, int'),
+ 'shutdown_pick': ('int', 'widget_t *, int'),
  # V2.3's Play mode page's other two calls (0x4a06e8): the M1 Plus's config_playmode (patch/peq.h)
  'notifyPlayMode': ('int', 'void'),
  'dmrSendPlayMode': ('int', 'int'),
@@ -718,6 +719,8 @@ CALL_SITES: dict[str, dict[str, tuple[tuple[int, int, int | str | None], ...]]] 
         # then jalr atoi, its result stored to language (0xa0a1d8) in the next jalr's slot. V2.3's switch_language
         # takes en_US at 2, as V1.36's, and the M1 hides System Setting's Language row as the Q2 does (1.8.4).
         'LANGUAGE_EN': ((0x4e699c, 0x0320f809, 0x24020002),),
+        # 2.0.0's SHUTDOWN_KEEP at V2.3's twin: config_init's sltiu of [SYSSET] SAVEPOWERMODE, 5 -> SHUTDOWN_TIMES + 1.
+        'SHUTDOWN_KEEP': ((0x4e64c0, 0x2c430005, 0x2c43000b),),
         # 1.8.9's xfade_boot (crossfade.c), which the Q2 runs from ringnav_bootmode: V2.3's config_init reads [PLAYSET]
         # GAPLESS (0x4e59d8: toolsReadConfig, its lw $t9 pinned, the key's addiu in the jalr's slot), then atoi and
         # mclSetGaplessMode. The jalr becomes jal m1_gapless_read, which saves Gapless on for Crossfade saved on first,
@@ -894,6 +897,7 @@ CALL_SITE_PURPOSES = {
     'TIDAL_LOGIN': "Tidal's login replaces its unbuilt main page",
     'LOGIN_BACK': 'Back from the Tidal login goes back, not Home',
     'LOGIN_POLL': "the Tidal login's poll never reads an ended request thread",
+    'SHUTDOWN_KEEP': "a saved Auto-shutdown time past V2.3's four stays",
     'STOPPED_FAVOURITE': "a stopped player's heart still adds and removes",
     'LETTER_STRIP': "a drag on All Songs' letter strip lands on the letter touched",
     'PLAYLIST_ORDER': "a playlist's Time added is its stored order",
@@ -1050,14 +1054,10 @@ M1PLUS_PORTS = {
                                                '(datetime_24h, TIME24H)'),
     'LOCK_CLOCK_FORMAT': ('native', "2.0.0's 295a38e1: V2.3's lock clock keeps its 12-hour pair (m1plus.py "
                                     'LOCK_CLOCK_12H) and follows its own 24-hour row'),
-    'setsavepower_time': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's is at 0x4d8134, its "
-                                      'mode numbers not mapped'),
-    'SHUTDOWN_KEEP': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's config_init read is not "
-                                  'mapped'),
-    'SHUTDOWN_ROWS': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's Standby rows are not pinned"),
-    'SHUTDOWN_LABEL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's label table is at 0x74fe6c"),
-    'SHUTDOWN_LABEL_CALL': ('unported', "2.0.0's cba09d3d: Auto-shutdown's added times; V2.3's Standby rows are not "
-                                        'pinned'),
+    'SHUTDOWN_ROWS': ('native', "2.0.0's cba09d3d: V2.3's Power rows come from its page's asset; the added times are "
+                                "ringnav_powermanager's (m1plus_nav_power.c)"),
+    'SHUTDOWN_LABEL': ('native', "2.0.0's cba09d3d: V2.3's Power rows have their own labels, SHUTDOWN_ROWS"),
+    'SHUTDOWN_LABEL_CALL': ('native', "2.0.0's cba09d3d: V2.3's Power rows have their own labels, SHUTDOWN_ROWS"),
     'MORE_ARTIST_ROW': ('native', "2.0.0's 9b71dbfc: V2.3's loadAlbumList reads a Library record's album artist "
                                   'itself; Artist info shows only for DLNA and AirPlay (m1plus_playermore.c)'),
     'HOST_UART': ('native', "2.0.0's 384c0650: V2.3 has no AT command poll on a USB serial adapter (no ttyUSB0)"),
@@ -1176,10 +1176,9 @@ esac
 '''.encode()
 ROCKBOX_CHARGE_M1PLUS = (b'/usr/bin/cmd_gpio set_func PE22 output0', f'echo 1 > {CHARGER_SYSFS_M1PLUS}'.encode())
 # The config a reset copies to /mnt/data, as build.py's default_config: Standby starts off (V2.3's config_init reads
-# STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0). V2.3's says COVERMODE=0 already,
-# WHEELMODE is ruled out above, and 2.0.6's Auto-shutdown default (SAVEPOWERMODE 4, the Q2's 10 minutes) waits for
-# V2.3's mode numbers to be mapped (docs/m1plus-unported.md).
-M1PLUS_CONFIG_EDITS = ((b'STANDBYMODE=1', b'STANDBYMODE=0'),)
+# STANDBYMODE into standbyflag, and to_poweroptions never stands by with it 0), and Auto-shutdown at 10 minutes (2.0.6;
+# V2.3's modes are the Q2's). V2.3's says COVERMODE=0 already, and WHEELMODE is ruled out above.
+M1PLUS_CONFIG_EDITS = ((b'STANDBYMODE=1', b'STANDBYMODE=0'), (b'SAVEPOWERMODE=0', b'SAVEPOWERMODE=4'))
 PDR_M1PLUS = (0x5f7f98, 0x660c0)  # demo's .pdr, as build.py's PDR
 M1PLUS_GLOBAL_ALIASES = {
     'g_usbmode': 'usb_mode',  # V2.1 usbmode_page_init's saved storage/DAC choice
@@ -1303,6 +1302,7 @@ M1PLUS_PRIVATE_FUNCTIONS = {
     'playlist_delete_click': 0x53f7cc,  # playlist_page's Delete button click (widget_on at 0x53f38c), hooked
     'standby_row': 0x4aa224,  # Power's standby_listitem0 with the window as ctx
     'shutdown_row': 0x4aa0cc,  # Power's standby_listitem1, Auto-shutdown
+    'shutdown_pick': 0x4a9d04,  # Power's window and a mode: its mark moved to standby_imgchoice<mode + 1>, the mode saved
 
     # The status bar's 1 s tick (docs/m1plus-ipod-ui.md 4.2): systembar_timer_start (0x546fc8) arms a 1000 ms timer on
     # 0x546f94, which calls this with 0. It finds the bar's widgets by name from the system_bar global, as the Q2's
@@ -1587,6 +1587,7 @@ M1PLUS_HOOKS = {
     'systemset_powermanager_page_init': (0x4aa778, 'ringnav_powermanager', 'power'),
     'standby_row': (0x4aa224, 'ringnav_m1_standby_row', 'standby_row'),
     'shutdown_row': (0x4aa0cc, 'ringnav_m1_shutdown_row', 'shutdown_row'),
+    'setsavepower_time': (0x4d8134, 'ringnav_shutdown_time', None),
     'playset_playset_page_init': (0x4a16e8, 'ringnav_audioset', 'audioset'),
     'mclStartPlayer': (0x5d791c, 'ringnav_start_player', 'start_player'),
     'mcl_tidalStartPlayer': (0x5d714c, 'tidal_start', 'tidal'),

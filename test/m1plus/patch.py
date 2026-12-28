@@ -26465,9 +26465,10 @@ if is_m1plus:
     # Once, USB DAC Charging (usb_charge.c's; both rows' cases with the guard's), Battery History (battery.c), in view
     # among the six rows, then In-Vehicle Mode
     # (V2.3's own string); Boot to appears only with a takeover app on the card. V2.3's rows after. No Wake row (V2.3 has its own; the knob's press is not Centre), no Volume Guard (the touch wheel's).
-    POWER=['powerm_sleep','Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','sset_carmode']
-    assert texts()==POWER and icons==[None]*7 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
-    assert m.nodes[m.settings_view]['children']==rows+m.entries and texts().index('Battery History')<6
+    POWER=['powerm_sleep','Standby Limit: Standby Off',f"Charge Limit ({O['CHARGE_STOP']}%)",'Full Charge Once','USB DAC Charging: Off','Battery History','sset_carmode',
+           '15min','20min','25min','30min','45min','1h']  # Auto-shutdown's added times, over V2.3's last row (its note)
+    assert texts()==POWER and icons==[None]*13 and all(m.nodes[r]['style']=='list_item_style' for r in rows)
+    assert m.nodes[m.settings_view]['children']==rows[:7]+m.entries[:-1]+rows[7:]+m.entries[-1:] and texts().index('Battery History')<6
     assert [switch_image(m,rows[i]) for i in (2,3,6)]==['switch_off']*3
     assert click(2)==[(1,'Q2POD','CHARGELIMIT')] and switch_image(m,rows[2])=='switch_on'
     assert click(2)==[(0,'Q2POD','CHARGELIMIT')] and texts()==POWER; passed()
@@ -26729,10 +26730,10 @@ if is_m1plus:
         ROWS=(0x4aa224,0x4aa0cc,0x4aa714,0x4aa6b0,0x4aa64c,0x4aa5e8)
         def __init__(self,mode=0):
             super().__init__(); self.word(syms['g_savepower_mode'],mode); self.byte(syms['g_standbyflag'],0); self.asked=0
-            self.mock('reset_poweroptions_timer',prefix='sleep:')
+            self.mock('reset_poweroptions_timer',prefix='sleep:'); self.resets=[]; self.handlers.pop(syms['shutdown_pick'],None)
         def hook(self,u,address,size,unused):
             name=self.handlers.get(address,'')
-            if name=='sleep:reset_poweroptions_timer': return self.returns(0)
+            if name=='sleep:reset_poweroptions_timer': self.resets.append(tuple(u.reg_read(r) for r in REGS[:3])); return self.returns(0)
             if name=='sleep:navigator_to_with_context' and self.text(u.reg_read(REGS[0]))=='dialog/confirminfo_dialog':
                 self.asked+=1; return self.returns(10)
             super().hook(u,address,size,unused)
@@ -26740,7 +26741,7 @@ if is_m1plus:
             on=self.mode()>0; rows=[]
             for i in range(7):
                 kids=[self.node('hscroll_label',text=('Auto-standby','Auto-shutdown','1min','3min','5min','10min','note')[i])]
-                if i<6: kids.append(self.node('image',('imgswitch_standby','imgswitch_saver')[i] if i<2 else f'standby_imgchoice{i-1}'))
+                if i<6: kids.append(self.node('image',('imgswitch_standby','imgswitch_saver')[i] if i<2 else f'standby_imgchoice{i}'))
                 w=self.node('list_item',f'standby_listitem{i}',kids,visible=int(i<2 or on and i<6)); rows.append(w)
                 if i<6: self.nodes[w]['handlers']=[(O['EVT_CLICK'],self.ROWS[i],0)]
             return rows
@@ -26759,8 +26760,8 @@ if is_m1plus:
         def tap(self,name):
             f,ctx=self.handler(self.hit(self.row(name)),O['EVT_CLICK']); self.call(address=f,args=(ctx,self.event,0,0),gap=0)
     def misses(p): return [(p.nodes[p.nodes[r]['children'][0]].get('text'),p.nodes[p.nodes[p.hit(r)]['children'][0]].get('text')) for r in p.place() if p.hit(r)!=r]
-    for mode,count in ((0,0),(2,4)):
-        p=TapMachine(mode).open(); assert len(p.place())==len(p.nodes[p.list]['children'])-(5-count)
+    for mode,hidden in ((0,11),(2,1),(9,1)):
+        p=TapMachine(mode).open(); assert len(p.place())==len(p.nodes[p.list]['children'])-hidden
         assert not misses(p),misses(p); passed()
     p=TapMachine().open(); p.tap('Charge Limit'); assert [p.text(c[3]) for c in p.writes()]==['CHARGELIMIT'] and p.mode()==0 and not p.asked,p.writes(); passed()
     # Auto-shutdown asks with Charge Limit on, then its minutes show and take their taps; off, they take none again, nor
@@ -26770,6 +26771,25 @@ if is_m1plus:
     p.tap('Auto-shutdown'); assert p.asked==1 and p.mode()==0 and not misses(p)
     p.tap('Auto-standby'); assert p.asked==2 and p.nodes[p.stock[6]]['visible'] and not misses(p)
     p.tap('Auto-standby'); p.tap('Auto-shutdown'); assert p.asked==3 and p.mode()==1 and not p.nodes[p.stock[6]]['visible'] and not misses(p); passed()
+    # Auto-shutdown's added times (2.0.0) follow V2.3's four, over the note, and show with them. V2.3's own routine marks and
+    # saves each, and the idle countdown starts again; the page opens with the saved one marked and writes nothing.
+    TIMES=['1min','3min','5min','10min','15min','20min','25min','30min','45min','1h']
+    def times(p): return [p.nodes[p.nodes[w]['children'][0]].get('text') for w in p.place()][-10:]
+    def marked(p): return [n['name'] for n in p.nodes.values() if n['type']=='image' and n.get('image')==CHECK]
+    CHECK='selected'
+    for mode in range(11):
+        p=TapMachine(mode).open(); assert (times(p)==TIMES)==(mode>0) and marked(p)==([f'standby_imgchoice{mode+1}'] if mode else []),(mode,times(p),marked(p))
+        assert p.mode()==mode and not p.writes() and p.nodes[p.nodes[p.list]['children'][-1]]['name']=='standby_listitem6'
+    p=TapMachine(1).open()
+    for mode in (5,6,7,8,9,10,4,10,1):
+        p.calls=[]; p.tap(TIMES[mode-1])
+        assert p.mode()==mode and marked(p)==[f'standby_imgchoice{mode+1}'],(mode,p.mode(),marked(p))
+        assert [(c[1],p.text(c[2]),p.text(c[3])) for c in p.writes()]==[(mode,'SYSSET','SAVEPOWERMODE')] and p.resets==[(0,1,0)],(mode,p.calls)
+        p.resets=[]; assert not misses(p),misses(p)
+    # Off, on again (1 min), and Auto-standby, which turns it off: the added rows hide and show with V2.3's.
+    p=TapMachine(10).open(); p.tap('Auto-shutdown'); assert p.mode()==0 and not marked(p) and not set(times(p))&set(TIMES) and not misses(p)
+    p.tap('Auto-shutdown'); assert p.mode()==1 and times(p)==TIMES and marked(p)==['standby_imgchoice2'] and not misses(p); p.tap('45min')
+    p.tap('Auto-standby'); assert p.mode()==0 and not marked(p) and not set(times(p))&set(TIMES) and not misses(p); passed()
 # Standby limit (its alarm with the power poll's tests): with Auto-standby on, each click steps to the next
 # limit, then Off. Off, a click only toasts (test/fw/test_nav_painters.py).
 class AutoStandby(QueueMachine):
@@ -29528,7 +29548,21 @@ if 'toolsIntoStandby' in HOOKS:
     # and reads a later one as off. Stock's Standby rows (0x4d211c) and its row builder, run as stock with Auto-shutdown on,
     # list Auto-standby, Auto-shutdown and the ten times, the mode's row selected; a click on the last time row, through
     # ringnav_standby_row to stock's handler, picks the last mode and moves the selection there.
-    if is_m1plus: not_ported("2.0.0 Auto-shutdown's added times (setsavepower_time, SHUTDOWN_KEEP, SHUTDOWN_ROWS unported)")
+    # V2.3's config_init (0x4e64b0, its atoi) and the time left that reset_poweroptions_timer stores; its page's rows are TapMachine's.
+    if is_m1plus:
+        n=O['SHUTDOWN_TIMES']
+        for k,seconds in zip(range(-1,n+2),(0,0,60,180,300,600,900,1200,1500,1800,2700,3600,0)):
+            m=Machine(); m.handlers.pop(syms['reset_poweroptions_timer'],None); m.word(syms['g_savepower_mode'],k&0xffffffff); m.word(syms['savepower_time'],77)
+            assert m.call(address=syms['setsavepower_time'],args=(k,0,0,0),gap=0)==seconds
+            m.call(address=syms['reset_poweroptions_timer'],args=(0,1,0,0),gap=0); assert m.get(syms['savepower_time'])==seconds,(k,m.get(syms['savepower_time']))
+        passed()
+        for held in ('0','4','5','10','11','-1'):
+            for patched in (True,False):
+                c=Machine(patched); c.word(syms['g_savepower_mode'],0x7f); at=c.alloc(0x100); c.u.mem_write(at,held.encode()+b'\0')
+                for r,v in ((UC_MIPS_REG_SP,0x7000f000),(UC_MIPS_REG_S0,at)): c.u.reg_write(r,v)
+                c.word(0x7000f000+0x18,M1PLUS_GP); c.u.emu_start(0x4e64a8,0x4e64e0,count=100000)
+                assert c.u.reg_read(UC_MIPS_REG_PC)==0x4e64e0 and c.get(syms['g_savepower_mode'])==(int(held) if 0<=int(held)<=(n if patched else 4) else 0),(held,patched)
+        passed()
     else:
         n=O['SHUTDOWN_TIMES']; m=Machine()
         assert [m.call(address=syms['setsavepower_time'],args=(k,0,0,0),gap=0) for k in range(-1,n+2)]==[0,0,60,180,300,600,900,1200,1500,1800,2700,3600,0]; passed()
@@ -30277,7 +30311,7 @@ def boot_row(value=None,app=True):
         lv=m.node('list_view','standby_listview',[view]); m.top=m.node('window','powermanager_page',[lv])
         m.word(view+O['W_PARENT'],lv); m.word(lv+O['W_PARENT'],m.top)
         assert m.call(address=HOOKS['systemset_powermanager_page_init'][0],args=(m.top,5,0,0),gap=0)==0
-        kids=m.nodes[view]['children']
+        kids=[k for k in m.nodes[view]['children'] if m.nodes[k].get('name')!='shutdown_time']  # less Auto-shutdown's added times
         if not app:  # no Boot to
             assert len(kids)==9 and kids[7:]==entries
             return m,None,None

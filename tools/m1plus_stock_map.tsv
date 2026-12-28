@@ -10,6 +10,7 @@ demo	0x4a4194	0x2f4	btmenu_rows	the Bluetooth page's list: switch, name, quality
 demo	0x4a7680	0x1c0	fwupdate_visit	systemset_fwupdate_page_init's widget_foreach visit: binds btn_return, btn_backtoplayer, listitem_sd (fwupdate_tf) and listitem_online (fwupdate_online) to their clicks by name, the window their ctx, and sets the title and rows' text
 demo	0x4a7840	0x380	fwupdate_online	System Update's second row, Shanling's server: check_otginfo, then msg_update's "%s%s?" ("Confirmed%s?") and fwdownload_page. FWUPDATE_ONLINE: ringnav_fwupdate takes it off for Network Update
 demo	0x4a7bc0	0x2b0	fwupdate_tf	System Update's TF card update, V1.36's fwupdate_tf: confirm (msg_confirmupdate), check_updatefw_exist (battery, card, update.bin, room), then dialog/cardupdate_dialog, whose thread calls update_firmware
+demo	0x4a9d04	0x3c8	shutdown_pick	Power's window and a mode: shows or hides standby_listitem2 to 5, moves the mark to standby_imgchoice<mode + 1> and saves a changed SAVEPOWERMODE
 demo	0x4aa0cc	0x158	shutdown_row	Power's standby_listitem1, Auto-shutdown
 demo	0x4aa224	0x160	standby_row	Power's standby_listitem0 with the window as ctx
 demo	0x4abf8c	0x2d0	saver_pick	The Lock screen page's pick (systemset_screensaver_page_init's visit binds the first six pictures' clicks to it): the picture's index into pdeq_screensaverlist, saved and checked

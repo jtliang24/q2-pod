@@ -1185,7 +1185,7 @@ extern unsigned char m1_return_latch;
 #define CF_THIRD 1    /* 1: the third out stays, gone half a step past it */
 
 /* 2.0.0's names the shared code the M1 builds uses */
-#define SHUTDOWN_TIMES 10 /* system.c's tables' size: Auto-shutdown's added times are unported (setsavepower_time), and V2.3's Standby page keeps its own four */
+#define SHUTDOWN_TIMES 10 /* system.c's tables' size: V2.3's four times, on Power's asset, then ours (m1plus_nav_power.c) */
 #define PLAYMORE_QUEUE M1_UNPORTED
 /* Centred Now Playing (np_centred.c) is unported: np_bar.c's tables name its boxes */
 #define NP_CENT_TIME_W1 M1_UNPORTED
